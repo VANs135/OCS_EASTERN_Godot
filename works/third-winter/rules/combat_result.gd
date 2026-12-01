@@ -6,6 +6,7 @@ extends RefCounted
 ## 突袭（overrun）收尾已接：守方清空自动进格，未清空保留余量；突袭拆分订单仍未接。
 
 const Result := preload("res://scripts/core/result.gd")
+const SeriesOutcome := preload("res://scripts/rules/series/combat_outcome.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
@@ -493,39 +494,14 @@ static func _finish_overrun(state: Dictionary, combat: Dictionary, empty: bool, 
 	return Result.success({"state": entered, "entrants": survivors})
 
 
-## §9.10/§9.11b 结果义务：强制损失截断到剩余步数；选项损失不得超过 min(选项, 剩余−强制)。
+## §9.10/§9.11b 结果义务：判定在通规 combat_outcome.gd，本层只做转发。
 static func _combat_obligations(result: Dictionary, available: int, choice: Dictionary) -> Dictionary:
-	var mandatory: int = mini(available, int(result.get("loss", 0)))
-	var options: int = 0 if choice.get("ignoreOption", false) == true else int(result.get("option", 0))
-	var option_losses: int = int(choice.get("optionLosses", 0))
-	if option_losses < 0 or option_losses > mini(options, available - mandatory):
-		return Result.failure("combat_option_losses", "战斗选项损失分配无效")
-	var losses: int = mandatory + option_losses
-	var unmet: int = options - option_losses
-	var retreat_distance: int = unmet if available > losses else 0
-	return Result.success({"mandatoryLosses": mandatory, "availableOptions": options,
-		"optionLosses": option_losses, "totalLosses": losses, "unmetOptions": unmet,
-		"retreatDistance": retreat_distance})
+	return SeriesOutcome.obligations(result, available, choice)
 
-
-## §9.10d/§9.13b 进击标记资格：CRT 给 e#、非突袭、战斗阶段、选项全吃损失、至多两相邻原点、
-## 逐单位 AR≥阈值且非 DG。
+## §9.10d/§9.13b 进击标记资格：判定在通规 combat_outcome.gd，邻接由本层盘面图注入。
 static func _exploit_eligibility(input: Dictionary) -> Array:
-	var threshold: Variant = input.get("threshold")
-	if threshold == null or input.get("overrun", false) == true \
-			or input.get("combatPhase", false) != true or int(input.get("unmetOptions", 0)) != 0:
-		return []
-	var origins: Array = input.get("origins", [])
-	if origins.is_empty() or origins.size() > 2:
-		return []
-	if origins.size() == 2 and not _adjacent(input.get("data", {}), str(origins[0]), str(origins[1])):
-		return []
-	var granted: Array = []
-	for unit: Dictionary in input.get("attackers", []):
-		if unit.get("disorganized", false) != true and int(unit.get("rating", 0)) >= int(threshold):
-			granted.append(str(unit.get("id", "")))
-	return granted
-
+	var data: Dictionary = input.get("data", {})
+	return SeriesOutcome.exploit_eligibility(input, func(a: String, b: String) -> bool: return _adjacent(data, a, b))
 
 static func _adjacent(data: Dictionary, a: String, b: String) -> bool:
 	var neighbors: Variant = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
@@ -541,25 +517,6 @@ static func _has_survivor(state: Dictionary, attackers: Array) -> bool:
 	return false
 
 
-## 解析 OCS 战斗结果码（series/tables/ground-combat.ts parseCombatResult）。
+## 解析 OCS 战斗结果码：正则与字段拆分在通规 combat_outcome.gd。
 static func _parse_combat_result(code: String) -> Dictionary:
-	var regex := RegEx.create_from_string(
-		"^A(?:L([1-9]))?(?:o([1-9]))?(?:\\s*e([1-5]))?(?:\\s+D(?:L([1-9]))?(?:o([1-9]))?(DG)?)?$")
-	var match: Variant = regex.search(code)
-	if match == null:
-		return Result.failure("combat_result_code", "无效 OCS 战斗结果：%s" % code)
-	var captured := false
-	for group_index in range(1, 7):
-		if match.get_string(group_index) != "":
-			captured = true
-	if not captured:
-		return Result.failure("combat_result_code", "无效 OCS 战斗结果：%s" % code)
-	var attacker_loss := int(match.get_string(1)) if match.get_string(1) != "" else 0
-	var attacker_option := int(match.get_string(2)) if match.get_string(2) != "" else 0
-	var exploit: Variant = int(match.get_string(3)) if match.get_string(3) != "" else null
-	var defender_loss := int(match.get_string(4)) if match.get_string(4) != "" else 0
-	var defender_option := int(match.get_string(5)) if match.get_string(5) != "" else 0
-	var disorganize: bool = match.get_string(6) != ""
-	return Result.success({"attacker": {"loss": attacker_loss, "option": attacker_option},
-		"defender": {"loss": defender_loss, "option": defender_option},
-		"exploit": exploit, "disorganize": disorganize})
+	return SeriesOutcome.parse_result_code(code)
