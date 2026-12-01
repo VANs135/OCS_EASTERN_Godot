@@ -66,7 +66,8 @@ static func _test_enemy_sets(expect: Callable) -> void:
 ## 4.5a-B/D：铁路运输、转换、海运与预备模式不受 ZOC 阻断；卡车侧动作可被抵消。
 static func _test_policy(expect: Callable) -> void:
 	expect.call(not SeriesZoc.zoc_affects("truckMovement", false, false), "无原始 ZOC 时不阻断")
-	for action: String in ["railTransport", "railConversion", "shipping", "reserveMode"]:
+	for action: String in ["railTransport", "railConversion", "shipping", "reserveMode",
+			"stratMode", "stratMovement", "rebuild", "retreat"]:
 		expect.call(SeriesZoc.zoc_affects(action, true, true), "%s 不受 ZOC 抵消影响" % action)
 	for action: String in ["truckMovement", "truckSupply", "railSupply", "portSupply", "aircraftRefit"]:
 		expect.call(not SeriesZoc.zoc_affects(action, true, true), "%s 在未抵消 ZOC 中受阻" % action)
