@@ -6,7 +6,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
-const Victory := preload("res://works/third-winter/rules/dnieper_victory.gd")
+const Victory := preload("res://works/third-winter/rules/campaign_victory.gd")
 
 const ARMY_HQ_DESTROYED_VP := 1
 const ARMY_GROUP_HQ_DESTROYED_VP := 2

@@ -1,8 +1,8 @@
 ## TTW SR §1.7a/b 的重建与特殊补员，以及 OCS v4.3 §13.9-1 地面整编。
 ## 印刷步数、行动值、费用与资格取自双方手册 p.3 的重建表。
-const Supply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const Losses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
+const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Consolidation := preload("res://scripts/rules/series/consolidation.gd")
 
 const SPECIAL_CATEGORIES := ["artillery", "assault", "flak", "aa", "hq", "pontoon", "tiger"]

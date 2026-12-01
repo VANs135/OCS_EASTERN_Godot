@@ -5,8 +5,8 @@ extends RefCounted
 ## 表体取自 01 数据包的 campaign.events.table。缺少规则入口的效果保留在 pending。
 
 const Result := preload("res://scripts/core/result.gd")
-const DnieperVictory := preload("res://works/third-winter/rules/dnieper_victory.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 
 const TYPE_RESOLVE := "resolve-campaign-event"
 
@@ -61,9 +61,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var history: Array = next.get("eventLog", [])
 	history.append(log)
 	next["eventLog"] = history
-	var sudden := DnieperVictory.sudden_death(DnieperVictory.score(next))
+	var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 	if sudden != "":
-		next = DnieperVictory.finish(next, sudden, "sudden-death")
+		next = CampaignVictory.finish(next, sudden, "sudden-death")
 		return Result.success(next)
 	next["cursor"] = _next_after_event(next)
 	return Result.success(next)
@@ -163,7 +163,7 @@ static func _apply_effects(state: Dictionary, entry: Dictionary) -> Dictionary:
 			applied.append(effect.duplicate(true))
 		elif kind == "vp":
 			var delta := int(effect.get("delta", 0))
-			DnieperVictory.credit(state, str(effect.get("source", "event")), delta, str(entry.get("id", "")))
+			CampaignVictory.credit(state, str(effect.get("source", "event")), delta, str(entry.get("id", "")))
 			applied.append(effect.duplicate(true))
 		elif kind == "replacement":
 			var side := str(effect.get("side", ""))

@@ -1,15 +1,15 @@
 extends RefCounted
 
 ## 剧本 01 的反应阶段（OCS 7.0）：非阶段方按 `actingSide` 放行地面移动、预备释放与轰炸，
-## 复用 `dnieper_movement` 的 check/apply（reaction 口径）；收口推进到战斗。
+## 复用 `campaign_movement` 的 check/apply（reaction 口径）；收口推进到战斗。
 ##
-## 轰炸（§7.0a 已释放预备中的火炮、§7.0c 激活的飞机；01 无舰船）由 `dnieper_combat`
+## 轰炸（§7.0a 已释放预备中的火炮、§7.0c 激活的飞机；01 无舰船）由 `campaign_combat`
 ## 照常结算，本文件只做过桥：射击段的门在轰炸模块里（`barrage_segment`），
 ## 预备与反应资格审查也在那里（`barrage_reserve` / `barrage_reaction`）。
 
 const Result := preload("res://scripts/core/result.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_RELEASE := "release-campaign-reserve"
@@ -21,23 +21,23 @@ const TYPE_BARRAGE_LOSS := "assign-campaign-barrage-loss"
 
 
 static func acting_side(state: Dictionary) -> String:
-	return DnieperMovement.acting_side(state.get("cursor", {}))
+	return CampaignMovement.acting_side(state.get("cursor", {}))
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	if kind == TYPE_MOVE:
-		return DnieperMovement.apply(state, actor, action, data, true)
+		return CampaignMovement.apply(state, actor, action, data, true)
 	if kind == TYPE_RELEASE:
 		return _release(state, actor, action)
 	if kind == TYPE_END:
 		return _complete(state, actor)
 	if kind == TYPE_SEGMENT:
-		return DnieperCombat.apply(state, actor, action, data)
+		return CampaignCombat.apply(state, actor, action, data)
 	if kind in [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS]:
 		# OCS 7.0b：反应阶段的轰炸与突袭"照常结算"。射击段的门在轰炸模块里
 		# （barrage_segment），不在分派层——分派层自己拦会把"还没到射击段"报成"没实现"。
-		return DnieperCombat.apply(state, actor, action, data)
+		return CampaignCombat.apply(state, actor, action, data)
 	return Result.failure("campaign_action_unavailable", "这项反应阶段操作尚未迁移")
 
 

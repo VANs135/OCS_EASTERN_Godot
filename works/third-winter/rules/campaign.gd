@@ -14,23 +14,23 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const CampaignTurnEngine := preload("res://works/third-winter/rules/campaign_turn_engine.gd")
-const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperVolga := preload("res://works/third-winter/rules/dnieper_volga.gd")
-const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
-const DnieperRailTransport := preload("res://works/third-winter/rules/dnieper_rail_transport.gd")
-const DnieperSupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
-const DnieperReaction := preload("res://works/third-winter/rules/dnieper_reaction.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperSetup := preload("res://works/third-winter/rules/dnieper_setup.gd")
-const DnieperOverrun := preload("res://works/third-winter/rules/dnieper_overrun.gd")
-const DnieperKampfgruppe := preload("res://works/third-winter/rules/dnieper_kampfgruppe.gd")
-const DnieperFortress := preload("res://works/third-winter/rules/dnieper_fortress.gd")
-const DnieperEvents := preload("res://works/third-winter/rules/dnieper_events.gd")
-const DnieperInitiative := preload("res://works/third-winter/rules/dnieper_initiative.gd")
-const DnieperVictory := preload("res://works/third-winter/rules/dnieper_victory.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
+const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
+const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignEvents := preload("res://works/third-winter/rules/campaign_events.gd")
+const CampaignInitiative := preload("res://works/third-winter/rules/campaign_initiative.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const SKIP_SUPPLY := "skip-campaign-supply-tables"
 const SKIP_REPLACEMENTS := "skip-campaign-replacement-tables"
@@ -90,7 +90,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 			"replacementPools": ReplacementBank.initial(campaign_block.get("replacementPools", {})),
 			"fronts": (campaign_block.get("fronts", []) as Array).duplicate(true),
 			"barrageMarkers": (campaign_block.get("barrageMarkers", []) as Array).duplicate(true),
-			"vp": DnieperVictory.initial(int(facts.get("vp", 0)), campaign_block.get("vp", {}))},
+			"vp": CampaignVictory.initial(int(facts.get("vp", 0)), campaign_block.get("vp", {}))},
 		"totalTurns": int(scenario_cfg.get("turns", 0)),
 	}
 	return Result.success(CommandLog.create_record(state))
@@ -116,9 +116,9 @@ static func submit(record: Dictionary, seat: String, command: Dictionary, data: 
 		"apply": func(state: Dictionary, actor: String, action: Dictionary, payload: Dictionary) -> Dictionary:
 			return _apply(state, actor, action, payload),
 		"victory": {
-			"score": Callable(DnieperVictory, "score"),
-			"sudden_death": Callable(DnieperVictory, "sudden_death"),
-			"finish": Callable(DnieperVictory, "finish"),
+			"score": Callable(CampaignVictory, "score"),
+			"sudden_death": Callable(CampaignVictory, "sudden_death"),
+			"finish": Callable(CampaignVictory, "finish"),
 		},
 	})
 
@@ -143,46 +143,46 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		var which := "supply" if kind == SKIP_SUPPLY else "replacements"
 		return CampaignTurnEngine.skip_first_turn_tables(state, actor, which, data, SKIP_SOURCE)
 	# TTW 2.4a 要塞宣布可在敌方移动段立即执行，故在阶段路由之前接管。
-	if kind == DnieperFortress.TYPE_DECLARE:
-		return DnieperFortress.apply(state, actor, action, data)
+	if kind == CampaignFortress.TYPE_DECLARE:
+		return CampaignFortress.apply(state, actor, action, data)
 	# OCS 8.0 突袭与 TTW 2.4e KG 反应跨阶段（移动/反应/进击），在阶段路由之前接管。
-	if kind == DnieperOverrun.TYPE_OVERRUN:
-		return DnieperOverrun.apply(state, actor, action, data,
+	if kind == CampaignOverrun.TYPE_OVERRUN:
+		return CampaignOverrun.apply(state, actor, action, data,
 			str(cursor.get("phase", "")) == "reaction")
-	if kind in [DnieperKampfgruppe.TYPE_ROLL, DnieperKampfgruppe.TYPE_CLAIM,
-			DnieperKampfgruppe.TYPE_SUPPLY]:
-		return DnieperKampfgruppe.apply(state, actor, action, data)
+	if kind in [CampaignKampfgruppe.TYPE_ROLL, CampaignKampfgruppe.TYPE_CLAIM,
+			CampaignKampfgruppe.TYPE_SUPPLY]:
+		return CampaignKampfgruppe.apply(state, actor, action, data)
 	# TTW 1.5/1.5a：渡口操作由舟桥模块按移动阶段校验，不随阶段路由落到战斗。
-	if kind in [DnieperVolga.TYPE_DEPLOY_FERRY, DnieperVolga.TYPE_REMOVE_FERRY]:
-		return DnieperMovement.apply(state, actor, action, data)
+	if kind in [CampaignVolga.TYPE_DEPLOY_FERRY, CampaignVolga.TYPE_REMOVE_FERRY]:
+		return CampaignMovement.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "setup":
-		return DnieperSetup.apply(state, actor, action, data)
+		return CampaignSetup.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "aircraft-refit":
 		return CampaignTurnEngine.complete_refit(state, actor, kind, data, REFIT_ACTION,
 			func(next: Dictionary, caller: String, payload: Dictionary) -> void:
 				FrontBarrage.recover(next, caller, payload))
 	if str(cursor.get("phase", "")) == "reinforcement":
 		if str(state.get("reinforcement", {}).get("stage", "")) in ["ordinary", "closing"]:
-			return DnieperReinforcement.apply(state, actor, action, data)
+			return CampaignReinforcement.apply(state, actor, action, data)
 		return CampaignTurnEngine.close_reinforcement_opening(state, actor, kind,
 			REINFORCEMENT_OPENING_ACTION)
 	if str(cursor.get("phase", "")) == "movement":
 		# OCS §13.3：铁路运输的登车/运行/卸货只活在移动阶段，先于普通地面移动接管。
-		if kind in [DnieperRailTransport.TYPE_LOAD, DnieperRailTransport.TYPE_MOVE,
-				DnieperRailTransport.TYPE_UNLOAD]:
-			return DnieperRailTransport.apply(state, actor, action, data)
+		if kind in [CampaignRailTransport.TYPE_LOAD, CampaignRailTransport.TYPE_MOVE,
+				CampaignRailTransport.TYPE_UNLOAD]:
+			return CampaignRailTransport.apply(state, actor, action, data)
 		if state.get("movementSegment") == "barrage" and kind in [
-				DnieperCombat.TYPE_BARRAGE, DnieperCombat.TYPE_BARRAGE_TERRAIN, DnieperCombat.TYPE_BARRAGE_LOSS]:
-			return DnieperCombat.apply(state, actor, action, data)
+				CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN, CampaignCombat.TYPE_BARRAGE_LOSS]:
+			return CampaignCombat.apply(state, actor, action, data)
 		if kind == "fuel-campaign-unit":
-			return DnieperFuel.apply(state, actor, action, data)
-		return DnieperMovement.apply(state, actor, action, data)
+			return CampaignFuel.apply(state, actor, action, data)
+		return CampaignMovement.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "supply":
-		return DnieperSupplyStage.apply(state, actor, action, data)
+		return CampaignSupplyStage.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "reaction":
-		return DnieperReaction.apply(state, actor, action, data)
+		return CampaignReaction.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) in ["combat", "exploitation", "cleanup"]:
-		return DnieperCombat.apply(state, actor, action, data)
+		return CampaignCombat.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) != "pre-turn":
 		return Result.failure("campaign_preturn_closed", "预回合已经结束")
 	match kind:
@@ -190,10 +190,10 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			return _weather(state, data)
 		"roll-campaign-event":
 			return CampaignTurnEngine.event_step(state, str(state.get("opening", {}).get("seat", "")))
-		DnieperEvents.TYPE_RESOLVE:
-			return DnieperEvents.apply(state, actor, action, data)
-		DnieperInitiative.TYPE_ROLL, DnieperInitiative.TYPE_ELECT:
-			return DnieperInitiative.apply(state, actor, action, data)
+		CampaignEvents.TYPE_RESOLVE:
+			return CampaignEvents.apply(state, actor, action, data)
+		CampaignInitiative.TYPE_ROLL, CampaignInitiative.TYPE_ELECT:
+			return CampaignInitiative.apply(state, actor, action, data)
 		_:
 			return Result.failure("campaign_action_unavailable", "这项战役操作尚未迁移")
 
@@ -202,8 +202,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 static func _weather(state: Dictionary, data: Dictionary = {}) -> Dictionary:
 	return CampaignTurnEngine.weather_step(state, data,
 		func(next: Dictionary) -> Dictionary:
-			return DnieperVictory.finish(next,
-				DnieperVictory.result_for(DnieperVictory.score(next)), "april-mud"),
+			return CampaignVictory.finish(next,
+				CampaignVictory.result_for(CampaignVictory.score(next)), "april-mud"),
 		bool(data.get("view", {}).get("scenario", {}).get("randomEvents", true)))
 
 

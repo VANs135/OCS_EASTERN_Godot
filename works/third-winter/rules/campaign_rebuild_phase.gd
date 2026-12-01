@@ -3,8 +3,8 @@ extends RefCounted
 ## 剧本 01 重建与整编窗口。TTW SR §1.7a 的 Pax/Ally 余额跨回合结转。
 
 const Result := preload("res://scripts/core/result.gd")
-const Rebuild := preload("res://works/third-winter/rules/dnieper_rebuild.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
+const Rebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const ACTION_TYPES := ["rebuild-campaign-unit", "apply-campaign-special-replacement",
 	"consolidate-campaign-units", "place-campaign-hq-recovery",
 	"complete-campaign-rebuilds", "complete-campaign-reinforcement"]

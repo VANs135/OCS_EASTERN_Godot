@@ -8,8 +8,8 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
-const Supply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const Reinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
+const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 
 const TOKENS_PER_SP := 4
 

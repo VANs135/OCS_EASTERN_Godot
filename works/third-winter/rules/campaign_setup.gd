@@ -5,7 +5,7 @@ extends RefCounted
 ## 双方各自完成后进入回合前天气判定。
 
 const Result := preload("res://scripts/core/result.gd")
-const Reserve := preload("res://works/third-winter/rules/dnieper_reserve.gd")
+const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 
 const TYPE_MARK := "mark-campaign-reserve"
 const TYPE_UNMARK := "unmark-campaign-reserve"

@@ -6,11 +6,11 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const DnieperVolga := preload("res://works/third-winter/rules/dnieper_volga.gd")
-const Reserve := preload("res://works/third-winter/rules/dnieper_reserve.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
-const DnieperFortress := preload("res://works/third-winter/rules/dnieper_fortress.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
@@ -37,15 +37,15 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if str(opening_cursor.get("phase", "")) == "movement" \
 			and str(opening_cursor.get("phasing", "")) == actor:
 		# TTW 1.5b：第五个移动阶段开始时启用修好的桥；敌占桥端则清空进度。
-		DnieperVolga.begin_movement_phase(state, actor, data)
+		CampaignVolga.begin_movement_phase(state, actor, data)
 	if reaction and kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "反应阶段只接地面移动与阶段收口")
-	if kind == DnieperVolga.TYPE_DEPLOY_FERRY:
-		return DnieperVolga.deploy_ferry(state, actor, action, data)
-	if kind == DnieperVolga.TYPE_REMOVE_FERRY:
-		return DnieperVolga.remove_ferry(state, actor, action, data)
-	if kind == DnieperVolga.TYPE_REPAIR_BRIDGE:
-		return DnieperVolga.declare_repair(state, actor, action, data)
+	if kind == CampaignVolga.TYPE_DEPLOY_FERRY:
+		return CampaignVolga.deploy_ferry(state, actor, action, data)
+	if kind == CampaignVolga.TYPE_REMOVE_FERRY:
+		return CampaignVolga.remove_ferry(state, actor, action, data)
+	if kind == CampaignVolga.TYPE_REPAIR_BRIDGE:
+		return CampaignVolga.declare_repair(state, actor, action, data)
 	if kind == TYPE_END_BREAKOUT:
 		return _complete_breakout(state, actor)
 	if kind == TYPE_END_MOVEMENT:
@@ -81,10 +81,10 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	# TTW 1.4a：苏军战斗单位首次进入伏尔加桥端时，轴心须当场选择炸或不炸。
 	var settled := state
 	var mover: Dictionary = state.get("opening", {}).get("units", {}).get(unit_ids[0], {})
-	var offers := DnieperVolga.decisions_for_path(state, data.get("view", {}).get("mapGraph", {}),
+	var offers := CampaignVolga.decisions_for_path(state, data.get("view", {}).get("mapGraph", {}),
 		mover, path)
 	if not offers.is_empty():
-		var decided := DnieperVolga.settle_decisions(state, offers, action.get("bridgeDecisions"))
+		var decided := CampaignVolga.settle_decisions(state, offers, action.get("bridgeDecisions"))
 		if not decided.ok:
 			return decided
 		settled = decided.value
@@ -111,7 +111,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	progress["moved"] = moved
 	next["groundMovement"] = progress
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
-	DnieperVolga.reconcile_repairs(next, data)
+	CampaignVolga.reconcile_repairs(next, data)
 	return Result.success(next)
 
 
@@ -142,8 +142,8 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	var movers := []
 	for id: String in unit_ids:
 		movers.append(units.get(id, {}))
-	var charges := DnieperVolga.ferry_charges(state, graph, actor, movers, path)
-	if DnieperVolga.ferry_capacity_error(state, charges) != "":
+	var charges := CampaignVolga.ferry_charges(state, graph, actor, movers, path)
+	if CampaignVolga.ferry_capacity_error(state, charges) != "":
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges}
 
@@ -191,7 +191,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			and unit.get("exploit", false) != true and unit.get("released", false) != true:
 		return _refuse("movement_exploit", "进击阶段只有带进击标记或已释放的预备可以移动")
 	# TTW 1.5a：渡口未撤除前，舟桥单位不能移动。
-	if DnieperVolga.ferry_of(state, unit_id) != null:
+	if CampaignVolga.ferry_of(state, unit_id) != null:
 		return _refuse("movement_ferry_lock", "舟桥须先撤除渡口才能移动")
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
@@ -217,7 +217,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_weather", "解冻天气禁止移动")
 	if path.is_empty():
 		return _refuse("movement_path", "请选择移动路线")
-	var facts := DnieperSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
+	var facts := CampaignSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
 	var enemy_combat := {}
 	for hex: Variant in facts.get("enemyCombat", []):
 		enemy_combat[str(hex)] = true
@@ -232,7 +232,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var to := str(path[index])
 		var last := index == path.size() - 1
 		# TTW 2.4a：要塞城内的轴心地面单位不得自愿移出城市。
-		if DnieperFortress.exit_refusal(state, unit_id, from, to) != "":
+		if CampaignFortress.exit_refusal(state, unit_id, from, to) != "":
 			return _refuse("fortress_city_no_exit", "要塞城内的轴心单位不得移出城市")
 		if enemy_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
@@ -242,17 +242,17 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if mode == "strat" and to in facts.enemyZoc:
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方 ZOC")
 		var step: Variant
-		if DnieperVolga.is_volga(graph, from, to):
-			step = DnieperVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
+		if CampaignVolga.is_volga(graph, from, to):
+			step = CampaignVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
 		else:
 			step = TerrainCost.campaign_ordinary_step_cost(graph, from, to, mobility, weather, data)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 1.5a：每阶段每渡口河岸两侧合计 ≤3 RE。
-		if DnieperVolga.ferry_crossing(state, graph, actor, from, to, mobility):
+		if CampaignVolga.ferry_crossing(state, graph, actor, from, to, mobility):
 			var key := TerrainCost.edge_key(from, to)
 			var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
-			if DnieperVolga.ferry_capacity_error(state, {key: re}) != "":
+			if CampaignVolga.ferry_capacity_error(state, {key: re}) != "":
 				return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 		# OCS 地面移动：第一步不够付时可耗尽剩余 MP，但只能停在那一格。
 		if step is String:
@@ -278,7 +278,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 				return _refuse("movement_must_stop", "移动力已用尽")
 		from = to
 	if mode == "strat":
-		var network := DnieperSupply.network_for(state, data, actor)
+		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
 	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat}
@@ -366,7 +366,7 @@ static func _mode_check(state: Dictionary, data: Dictionary, side: String, unit_
 	if target in ["strat", "reserve"]:
 		if unit.get("disorganized", false) == true:
 			return _refuse("movement_mode_disorganized", "混乱单位不能进入战略或预备模式")
-		var facts := DnieperSupply.facts(data, side, units, state.get("opening", {}).get("hexControl", {}))
+		var facts := CampaignSupply.facts(data, side, units, state.get("opening", {}).get("hexControl", {}))
 		if str(unit.hex) in facts.enemyZoc:
 			return _refuse("movement_mode_zoc", "敌方 ZOC 内不能进入战略或预备模式")
 	if target == "reserve" and not Reserve.can_add(units, data, side, str(unit.hex)):
@@ -458,7 +458,7 @@ static func _complete_movement(state: Dictionary, actor: String, data: Dictionar
 		if unit.get("mode") != "strat" or id in progress.get("moved", []):
 			continue
 		if network == null:
-			network = DnieperSupply.network_for(state, data, actor)
+			network = CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(str(unit.get("hex", "")), _trace_mobility(unit)):
 			return Result.failure("movement_strategic_trace", "新切换战略模式的单位必须在有追溯补给的格结束移动")
 	var next: Dictionary = state.duplicate(true)
@@ -478,7 +478,7 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 		return Result.failure("front_barrage_pending", "先结束方面军炮兵标记及待决炮击")
 	var next: Dictionary = state.duplicate(true)
 	# TTW 1.5b：整段未移动的舟桥使修复进度 +1，四回合后于下个移动阶段启用。
-	DnieperVolga.finish_repair_phase(next, actor, data)
+	CampaignVolga.finish_repair_phase(next, actor, data)
 	next.erase("movementSegment")
 	next.erase("khersonFerryPhase")
 	next.erase("supplyPhase")

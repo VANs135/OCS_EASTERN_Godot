@@ -7,10 +7,10 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Schedule := preload("res://works/third-winter/rules/reinforcement_schedule.gd")
 const Arrivals := preload("res://works/third-winter/rules/campaign_arrivals.gd")
-const SupplyPhase := preload("res://works/third-winter/rules/dnieper_supply_phase.gd")
-const ReplacementPhase := preload("res://works/third-winter/rules/dnieper_replacement_phase.gd")
-const RebuildPhase := preload("res://works/third-winter/rules/dnieper_rebuild_phase.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
+const ReplacementPhase := preload("res://works/third-winter/rules/campaign_replacement_phase.gd")
+const RebuildPhase := preload("res://works/third-winter/rules/campaign_rebuild_phase.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const HQ_CLASS := {
 	"army": "army", "pz_army": "army", "ags": "army-group",
@@ -172,7 +172,7 @@ static func _place_supply(state: Dictionary, actor: String, order: Dictionary, i
 	var tokens := int(item.get("supply", 0)) * 4
 	if tokens <= 0:
 		return Result.failure("campaign_reinforcement_bad_placement", "补给点数量不合法")
-	DnieperSupply.credit_dump(state, actor, hex, tokens)
+	CampaignSupply.credit_dump(state, actor, hex, tokens)
 	_settle(state, str(order.id))
 	return Result.success(state)
 
@@ -226,7 +226,7 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 
 static func _sites(state: Dictionary, data: Dictionary) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	var detrainable := DnieperSupply.detrainable_hexes(data)
+	var detrainable := CampaignSupply.detrainable_hexes(data)
 	var networks := {}
 	var sites := []
 	for id: String in units:
@@ -252,7 +252,7 @@ static func _sites(state: Dictionary, data: Dictionary) -> Array:
 		if hex == "" or side == "":
 			continue
 		if not networks.has(side):
-			networks[side] = DnieperSupply.network_for(state, data, side)
+			networks[side] = CampaignSupply.network_for(state, data, side)
 		sites.append({"kind": "airbase", "side": side, "hex": hex,
 			"level": int(airbase.get("level", 0)),
 			"inTrace": (networks[side] as RefCounted).has_trace(hex, "truck")})
@@ -297,7 +297,7 @@ static func _supply_index(data: Dictionary) -> Dictionary:
 
 static func _supply_hexes(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
 	var result := {}
-	var detrainable := DnieperSupply.detrainable_hexes(data)
+	var detrainable := CampaignSupply.detrainable_hexes(data)
 	var enemy := _enemy_hexes(state, side)
 	for hex: String in detrainable:
 		if not enemy.has(hex):

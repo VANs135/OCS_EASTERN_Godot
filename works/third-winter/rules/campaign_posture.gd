@@ -10,7 +10,7 @@ extends RefCounted
 ## 适用于 overrun 与普通战斗。
 ##
 ## 数据缺口（Q07）：01 数据包没有方面军边界几何与 Assigned Army HQ 关系。
-## 因此本模块只落规格与资格谓词；要接入 `dnieper_combat.gd` 的战斗序列，
+## 因此本模块只落规格与资格谓词；要接入 `campaign_combat.gd` 的战斗序列，
 ## 必须先由地图/剧本数据补出 `frontBoundaries` 与 `assignedArmyHqs`。
 
 const DEFENSIVE_BARRAGE := {

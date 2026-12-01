@@ -9,7 +9,7 @@ extends RefCounted
 ##   义务计算与进击资格一律委托通规 `combat_outcome`；撤退窗口已接（r 选项 → 9.12 撤退），
 ##   撤退距离、敌占格禁入、进敌方 ZOC 整堆 DG 与第二步 DG 的判定统一走通规 §9.12（SeriesRetreat）；
 ##   本文件只留盘面事实（哪格有原始 ZOC、谁在格内）与落位顺序；
-## - 损失经 dnieper_combat_losses 落账（4.6 折算、HQ VP/恢复掷骰）。
+## - 损失经 campaign_combat_losses 落账（4.6 折算、HQ VP/恢复掷骰）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
@@ -19,15 +19,15 @@ const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperVolga := preload("res://works/third-winter/rules/dnieper_volga.gd")
-const DnieperFlak := preload("res://works/third-winter/rules/dnieper_flak.gd")
-const DnieperFortress := preload("res://works/third-winter/rules/dnieper_fortress.gd")
-const DnieperPosture := preload("res://works/third-winter/rules/dnieper_posture.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const Losses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const DnieperVictory := preload("res://works/third-winter/rules/dnieper_victory.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const TYPE_SEGMENT := "complete-campaign-late-segment"
 const TYPE_END := "complete-campaign-combat"
@@ -75,7 +75,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_CLEANUP_END:
 			return _complete_cleanup(state, actor)
 		TYPE_MOVE:
-			return DnieperMovement.apply(state, actor, action, data, false)
+			return CampaignMovement.apply(state, actor, action, data, false)
 		TYPE_RELEASE:
 			return _release_exploit_reserve(state, actor, action)
 		TYPE_DEFENDER_OPTION:
@@ -110,7 +110,7 @@ static func _complete_segment(state: Dictionary, actor: String, action: Dictiona
 	var phase := str(cursor.get("phase", ""))
 	if not SEGMENTS.has(phase):
 		return Result.failure("campaign_segment_phase", "当前阶段没有战斗环节")
-	if DnieperMovement.acting_side(cursor) != actor:
+	if CampaignMovement.acting_side(cursor) != actor:
 		return Result.failure("campaign_segment_wrong_side", "该方不能推进当前战斗环节")
 	var segment := str(action.get("segment", ""))
 	var sequence: Array = SEGMENTS[phase]
@@ -190,10 +190,10 @@ static func _complete_cleanup(state: Dictionary, actor: String) -> Dictionary:
 	next.erase("groundMovement")
 	next.erase("lateTurnSegment")
 	next.erase("movementSegment")
-	DnieperVictory.settle_cleanup(next, actor)
-	var sudden := DnieperVictory.sudden_death(DnieperVictory.score(next))
+	CampaignVictory.settle_cleanup(next, actor)
+	var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 	if sudden != "":
-		return Result.success(DnieperVictory.finish(next, sudden, "sudden-death"))
+		return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
 	if phasing == first:
 		# 第一玩家清理后交给第二玩家：从飞机整备开始，不跳增援与补给。
 		next.cursor = {"first": first, "phasing": _opponent(first), "phase": "aircraft-refit"}
@@ -201,8 +201,8 @@ static func _complete_cleanup(state: Dictionary, actor: String) -> Dictionary:
 		# 第二玩家清理后进回合末，下一回合重新从天气判定开始。
 		# TTW 5.0：第 63 回合（1944-04-26）打完即按 VP 判定胜负。
 		if int(next.get("turn", 1)) >= int(next.get("totalTurns", 63)):
-			var winner := DnieperVictory.result_for(DnieperVictory.score(next))
-			return Result.success(DnieperVictory.finish(next, winner, "turn-63"))
+			var winner := CampaignVictory.result_for(CampaignVictory.score(next))
+			return Result.success(CampaignVictory.finish(next, winner, "turn-63"))
 		next["turn"] = int(next.get("turn", 1)) + 1
 		# 事件给的 KG 修正只作用于本回合。
 		next.erase("kgReactionModifier")
@@ -227,7 +227,7 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 	var cursor: Dictionary = state.get("cursor", {})
 	var front_volley := FrontBarrage.window_open(state, actor)
 	if not front_volley and (not BARRAGE_PHASES.has(str(cursor.get("phase", ""))) \
-			or DnieperMovement.acting_side(cursor) != actor):
+			or CampaignMovement.acting_side(cursor) != actor):
 		return Result.failure("barrage_phase", "当前阶段不能炮击")
 	if not front_volley and str(state.get("lateTurnSegment", "")) != "shooting":
 		return Result.failure("barrage_segment", "炮击只在射击段进行")
@@ -341,14 +341,14 @@ static func _pay_barrage(state: Dictionary, actor: String, action: Dictionary,
 	var dump_hex := str(source.get("hex", ""))
 	if str(source.get("kind", "")) != "dump" or dump_hex == "":
 		return Result.failure("barrage_supply", "本版只支持从具象补给堆直取炮击费用")
-	var network := DnieperSupply.network_for(state, data, actor)
+	var network := CampaignSupply.network_for(state, data, actor)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for battery: Dictionary in batteries:
 		var unit: Dictionary = units[str(battery.unitId)]
 		var mobility := str(unit.get("mobility", "leg"))
 		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, mobility):
 			return Result.failure("barrage_supply", "有火炮 trace 不到该补给堆")
-	if not DnieperSupply.debit_dump(state, actor, dump_hex, cost):
+	if not CampaignSupply.debit_dump(state, actor, dump_hex, cost):
 		return Result.failure("barrage_supply", "补给堆不足以支付 %d T" % cost)
 	return Result.success(state)
 
@@ -361,7 +361,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	# 10.0e-D：战斗阶段只有炮兵可以炮击。
 	if str(cursor.get("phase", "")) == "combat":
 		return Result.failure("barrage_air_phase", "战斗阶段只有炮兵可以炮击")
-	if not BARRAGE_PHASES.has(str(cursor.get("phase", ""))) or DnieperMovement.acting_side(cursor) != actor:
+	if not BARRAGE_PHASES.has(str(cursor.get("phase", ""))) or CampaignMovement.acting_side(cursor) != actor:
 		return Result.failure("barrage_phase", "当前阶段不能炮击")
 	if str(state.get("lateTurnSegment", "")) != "shooting":
 		return Result.failure("barrage_segment", "炮击只在射击段进行")
@@ -425,7 +425,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		"aircraft": ids, "strength": strength, "initialColumn": column, "cost": 0,
 		"hedgehog": 0, "kind": "air", "shortRange": short_range,
 		# TTW 1.6a：目标格敌方战斗面高射炮每格只取一个最高印值（+1/+2）。
-		"flakDrm": DnieperFlak.value_at(state, data, target, defender)}
+		"flakDrm": CampaignFlak.value_at(state, data, target, defender)}
 	return Result.success(next)
 
 
@@ -619,7 +619,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 			phase_ok = str(cursor.get("phasing", "")) == actor \
 				and str(state.get("movementSegment", "")) == "movement"
 		elif phase == "reaction":
-			phase_ok = DnieperMovement.acting_side(cursor) == actor \
+			phase_ok = CampaignMovement.acting_side(cursor) == actor \
 				and str(state.get("lateTurnSegment", "")) == "movement"
 		elif phase == "exploitation":
 			phase_ok = str(cursor.get("phasing", "")) == actor \
@@ -627,7 +627,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if not phase_ok:
 			return Result.failure("combat_phase", "当前移动段不能宣告突袭")
 	else:
-		if not (phase in ["combat", "exploitation"]) or DnieperMovement.acting_side(cursor) != actor:
+		if not (phase in ["combat", "exploitation"]) or CampaignMovement.acting_side(cursor) != actor:
 			return Result.failure("combat_phase", "当前阶段不能宣告战斗")
 		if str(state.get("lateTurnSegment", "")) != "ground-combat":
 			return Result.failure("combat_segment", "地面战斗只在 ground-combat 段进行")
@@ -672,13 +672,13 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if hex == "" or not (target in (neighbors.get(hex, []) as Array)):
 			return Result.failure("combat_attacker", "攻方单位必须与目标格相邻：%s" % unit_id)
 		# TTW 1.4c：跨伏尔加级河攻击的资格由桥况/渡口/冰面决定。
-		if not DnieperVolga.attack_eligible(state, graph, actor, hex, target,
+		if not CampaignVolga.attack_eligible(state, graph, actor, hex, target,
 				str(unit.get("mobility", "leg"))):
 			return Result.failure("combat_volga_crossing", "跨伏尔加级河攻击资格不符：%s" % unit_id)
 		attackers.append(unit_id)
 	# TTW 3.3d-B：战斗序列第 2 步后，对每个攻击堆免费打一次 12-16 栏守势炮击。
 	# 缺 frontBoundaries/assignedArmyHqs 时 plan 为空，盘面与既有流程不变（D0）。
-	var posture_barrages := DnieperPosture.plan_defensive_barrages(state, data, actor, attackers, defenders)
+	var posture_barrages := CampaignPosture.plan_defensive_barrages(state, data, actor, attackers, defenders)
 	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(target, [])
 	var terrain := str(action.get("terrain", ""))
 	if terrain == "" and not terrains.is_empty():
@@ -696,12 +696,12 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if attacking_terrain is Dictionary and (attacking_terrain as Dictionary).has(origin):
 			side_terrain = str(attacking_terrain[origin])
 		# TTW 1.4c：跨伏尔加级河按 Major 河倍率减力；跨渡口再 ×¼。
-		var volga := DnieperVolga.is_volga(graph, origin, target)
+		var volga := CampaignVolga.is_volga(graph, origin, target)
 		if volga:
 			side_terrain = "major-river"
 		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true))
 		if volga:
-			strength *= DnieperVolga.ferry_attack_factor(state, graph, actor, origin, target)
+			strength *= CampaignVolga.ferry_attack_factor(state, graph, actor, origin, target)
 		attack += strength
 	var supply_res := _pay_combat_supply(state, actor, action, attackers, defenders, units, data)
 	if not supply_res.ok:
@@ -733,10 +733,10 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var next: Dictionary = state.duplicate(true)
 	next["rng"] = rolls.rng
 	var plan: Dictionary = supply_res.value
-	DnieperSupply.debit_dump(next, actor, str(plan.get("attackerDump", "")),
+	CampaignSupply.debit_dump(next, actor, str(plan.get("attackerDump", "")),
 		int(plan.get("attackerCost", 0)))
 	if not bool(plan.get("defenderWithheld", true)):
-		DnieperSupply.debit_dump(next, _opponent(actor), str(plan.get("defenderDump", "")),
+		CampaignSupply.debit_dump(next, _opponent(actor), str(plan.get("defenderDump", "")),
 			int(plan.get("defenderCost", 0)))
 	# OCS 9.12a：DG 结果在掷骰后立即生效，必须先于任何撤退（9.12e 依赖此状态）。
 	if bool(roll.value.get("disorganize", false)):
@@ -775,7 +775,7 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 	var attacker_cost := 0
 	for id: String in attackers:
 		attacker_cost += Losses.remaining(units.get(id, {}))
-	var network := DnieperSupply.network_for(state, data, actor)
+	var network := CampaignSupply.network_for(state, data, actor)
 	for id: String in attackers:
 		var unit: Dictionary = units[id]
 		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg"))):
@@ -791,7 +791,7 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 	for id: String in defenders:
 		re += float(units[id].get("printedRe", 1))
 	var defender_cost := 1 if re <= 1.0 else 2
-	var defender_network := DnieperSupply.network_for(state, data, defender)
+	var defender_network := CampaignSupply.network_for(state, data, defender)
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(defender, {})
 	for candidate: String in dumps:
 		if int(dumps[candidate]) < defender_cost:
@@ -861,7 +861,7 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 	if not settled.get("ok", false):
 		return settled
 	var next: Dictionary = settled.value
-	DnieperVolga.drop_ferries(next)
+	CampaignVolga.drop_ferries(next)
 	var distance := int(obligations.get("retreatDistance", 0))
 	var raw_plans: Variant = action.get("retreats", [])
 	if not raw_plans is Array:
@@ -983,7 +983,7 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 				var at := str(units[id].get("hex", ""))
 				for raw: Variant in route.get("path", []):
 					var to := str(raw)
-					if DnieperFortress.exit_refusal(state, id, at, to) != "":
+					if CampaignFortress.exit_refusal(state, id, at, to) != "":
 						return Result.failure("fortress_city_no_exit", "要塞城内的轴心单位不得撤出城市")
 					at = to
 	var raw_zoc := _enemy_zoc(state, side, data)
@@ -1024,7 +1024,7 @@ static func _retreat_path(state: Dictionary, side: String, origin: String, dista
 	for hex: String in held:
 		blocked[hex] = true
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	var fortress_city := DnieperFortress.city_hexes_at(state, origin) if side == "axis" else []
+	var fortress_city := CampaignFortress.city_hexes_at(state, origin) if side == "axis" else []
 	var frontier := [[origin]]
 	var guard := 0
 	while not frontier.is_empty() and guard < 64:
@@ -1065,7 +1065,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 	var from := str(state.opening.units[moving[0]].get("hex", ""))
 	for id: String in moving:
 		var mobility := str(state.opening.units[id].get("mobility", "leg"))
-		if not DnieperVolga.retreat_eligible(state, graph, from, to, mobility):
+		if not CampaignVolga.retreat_eligible(state, graph, from, to, mobility):
 			return Result.failure("combat_retreat", "该单位不能经此伏尔加级河岸撤退")
 	if not _retreat_hex_ok(state.opening.units, to, side):
 		return Result.failure("combat_retreat", "撤退穿过敌占格")
@@ -1107,8 +1107,8 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		if next.opening.units.has(id) and str(next.opening.units[id].get("hex", "")) != "":
 			next.opening.units[id]["hex"] = to
 	# TTW 1.5a：舟桥被逼撤退时其渡口立即移除。
-	DnieperVolga.remove_ferries_of(next, moving)
-	DnieperVolga.reconcile_repairs(next, data)
+	CampaignVolga.remove_ferries_of(next, moving)
+	CampaignVolga.reconcile_repairs(next, data)
 	if bool(effects.get("disorganize", false)):
 		for id: String in next.opening.units:
 			var unit: Dictionary = next.opening.units[id]
@@ -1160,7 +1160,7 @@ static func _enemy_zoc(state: Dictionary, side: String, data: Dictionary) -> Dic
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) == side or str(unit.get("hex", "")) == "":
 			continue
-		if not DnieperSupply.projects_zoc(unit):
+		if not CampaignSupply.projects_zoc(unit):
 			continue
 		for raw: Variant in neighbors.get(str(unit.get("hex", "")), []):
 			zoc[str(raw)] = true
@@ -1211,10 +1211,10 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 		var unit: Dictionary = next.opening.units[id]
 		if str(unit.get("hex", "")) == "":
 			continue
-		if DnieperVolga.is_volga(graph, str(unit.get("hex", "")), target):
-			var key := DnieperVolga.TerrainCost.edge_key(str(unit.get("hex", "")), target)
+		if CampaignVolga.is_volga(graph, str(unit.get("hex", "")), target):
+			var key := CampaignVolga.TerrainCost.edge_key(str(unit.get("hex", "")), target)
 			var used := int(ledger.get(key, 0)) + int(unit.get("currentRe", unit.get("printedRe", 0)))
-			if used > DnieperVolga.ADVANCE_RE_LIMIT:
+			if used > CampaignVolga.ADVANCE_RE_LIMIT:
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
 	for id: String in current.get("attackers", []):
@@ -1233,7 +1233,7 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 		controls[target] = actor
 		next.opening.hexControl = controls
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
-	DnieperVolga.reconcile_repairs(next, data)
+	CampaignVolga.reconcile_repairs(next, data)
 	next.erase("combat")
 	return Result.success(next)
 

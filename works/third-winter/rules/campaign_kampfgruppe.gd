@@ -8,7 +8,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 
 const TYPE_ROLL := "roll-campaign-kampfgruppe"
 const TYPE_CLAIM := "claim-campaign-kampfgruppe"
@@ -143,7 +143,7 @@ static func _reaction_gate(state: Dictionary, actor: String) -> Dictionary:
 		return Result.failure("kampfgruppe_phase", "KG 特别反应只在反应阶段")
 	if actor != "axis":
 		return Result.failure("kampfgruppe_side", "只有轴心有 KG 特别反应能力")
-	if DnieperMovement.acting_side(cursor) != actor:
+	if CampaignMovement.acting_side(cursor) != actor:
 		return Result.failure("kampfgruppe_wrong_side", "当前不是轴心的反应阶段")
 	if str(state.get("lateTurnSegment", "")) != "movement":
 		return Result.failure("kampfgruppe_segment", "反应移动段已经结束")

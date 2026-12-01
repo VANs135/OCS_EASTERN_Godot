@@ -4,7 +4,7 @@ extends RefCounted
 ## printed rail gauge, printed unloading sites, TTW terrain costs and the Axis Kessel exception.
 
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
-const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesBoard := preload("res://scripts/rules/series/supply_board.gd")
 
@@ -70,7 +70,7 @@ static func rail_can_trace(graph: Dictionary, from: String, to: String, side: St
 
 
 static func _gauge(graph: Dictionary, from: String, to: String) -> String:
-	return DnieperRail.gauge_side(str(graph.get("railGauge", {}).get(TerrainCost.edge_key(from, to), "axis")))
+	return CampaignRail.gauge_side(str(graph.get("railGauge", {}).get(TerrainCost.edge_key(from, to), "axis")))
 
 
 ## Kind is renamed to the work vocabulary: the series 'self-contained' source is the Axis Kessel.

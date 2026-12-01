@@ -12,8 +12,8 @@ extends RefCounted
 ##   unload-campaign-rail  卸货（13.3c：卸货格须有节点、己方控制、铁路路径通补给源）
 
 const Result := preload("res://scripts/core/result.gd")
-const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const AXIS_CAPACITY := 10.0
@@ -52,10 +52,10 @@ static func route_board(graph: Dictionary, ledger: Dictionary, side: String, blo
 	var trainbusting: Dictionary = blockers.get("trainbusting", {})
 	return {
 		"edge": func(from: String, to: String) -> Dictionary:
-			var edge := DnieperRail.edge(graph, ledger, from, to)
+			var edge := CampaignRail.edge(graph, ledger, from, to)
 			if edge.is_empty():
 				return {}
-			return {"usableGauge": DnieperRail.gauge_side(str(edge.gauge)) == side,
+			return {"usableGauge": CampaignRail.gauge_side(str(edge.gauge)) == side,
 				"multiTrack": edge.multiTrack == true},
 		"rawEnemyZocAt": func(hex: String) -> bool: return enemy_zoc.has(hex),
 		"enemyCombatAt": func(hex: String) -> bool: return enemy_combat.has(hex),
@@ -109,7 +109,7 @@ static func _window(state: Dictionary, actor: String) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if not RailTransport.capacity_usable_in(str(cursor.get("phase", ""))):
 		return Result.failure("rail_phase", "铁路运力只在移动阶段可用")
-	if DnieperMovement.acting_side(cursor) != actor:
+	if CampaignMovement.acting_side(cursor) != actor:
 		return Result.failure("rail_side", "只有行动方可以调度铁路运输")
 	if not RailTransport.capacity_carries_over() and int(state.get("turn", 1)) > TURN_MAX:
 		return Result.failure("rail_capacity_unavailable", "回合超出剧本范围")
@@ -229,10 +229,10 @@ static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: Str
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var ledger: Dictionary = data.get("view", {}).get("railGauge", {})
 	for to: String in graph.get("neighbors", {}).get(hex, []):
-		var edge := DnieperRail.edge(graph, ledger, hex, to)
+		var edge := CampaignRail.edge(graph, ledger, hex, to)
 		if edge.is_empty():
 			continue
-		if DnieperRail.gauge_side(str(edge.gauge)) == side:
+		if CampaignRail.gauge_side(str(edge.gauge)) == side:
 			return true
 	return false
 

@@ -1,14 +1,14 @@
 extends RefCounted
 
 ## 剧本 01 的补给阶段（`playerPhases` 里的 supply），与增援阶段的补给表分开：
-## `dnieper_supply_phase.gd` 管增援窗口的掷骰/落点，本模块管 12.6/12.8/12.10e 的
+## `campaign_supply_phase.gd` 管增援窗口的掷骰/落点，本模块管 12.6/12.8/12.10e 的
 ## 「恢复 → 喂食 → 损耗 → 收口」。
 ## 当前落地分段：内部补给恢复结算 + 打开喂食窗口（trace 覆盖与编队锚点）。
 ## 喂食付款、损耗掷骰与 assign 按 campaign-supply-phase.ts 结构排在下一段。
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
-const Supply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"

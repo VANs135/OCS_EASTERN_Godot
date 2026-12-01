@@ -6,7 +6,7 @@ extends RefCounted
 ## 分界留下两个假端头。这里只做纯规则与拒绝原因，单位是否具备 rail_repair
 ## 由 is_repair_unit 单独判定，回合计数/MA 由调用方提供。
 
-const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const SeriesRailConversion := preload("res://scripts/rules/series/rail_conversion.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
@@ -31,7 +31,7 @@ static func plan(graph: Dictionary, ledger: Dictionary, hex: String, side: Strin
 
 	var rail_edges := []
 	for to: String in graph.get("neighbors", {}).get(hex, []):
-		var edge := DnieperRail.edge(graph, ledger, hex, to)
+		var edge := CampaignRail.edge(graph, ledger, hex, to)
 		if not edge.is_empty():
 			rail_edges.append({"to": to, "gauge": str(edge.gauge)})
 	if rail_edges.is_empty():
@@ -45,7 +45,7 @@ static func plan(graph: Dictionary, ledger: Dictionary, hex: String, side: Strin
 		if not found:
 			return {"ok": false, "reason": "rail-edge-not-convertible", "hex": hex}
 
-	var gauge := DnieperRail.side_gauge(side)
+	var gauge := CampaignRail.side_gauge(side)
 	var edges: Dictionary = ledger.duplicate()
 	var changed := []
 	for item: Dictionary in rail_edges:

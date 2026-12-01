@@ -1,15 +1,15 @@
 extends RefCounted
 
 ## OCS 8.0/8.1 — 突袭（overrun）：移动段内同堆出发的攻方花 3 MP 攻击相邻敌格。
-## 与普通战斗共用 `dnieper_combat` 的宣告与结算，但：
+## 与普通战斗共用 `campaign_combat` 的宣告与结算，但：
 ## - 只在移动段（movement / reaction / exploitation 的移动段）宣告；
 ## - 进格成本按格与格边计，公路/桥梁不参与降成本（8.1c），地形 All 不可突袭（8.1b）；
 ## - 永不给进击标记（8.1e）；攻方选项撤退即结束本阶段移动（8.1f）；
 ## - 守方撤退或被消灭时，全体攻击单位无额外成本进入该格（8.0）。
 
 const Result := preload("res://scripts/core/result.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
 
@@ -27,7 +27,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var combat_action := {"type": "declare-campaign-combat", "overrun": true,
 		"target": str(action.get("target", "")), "attackers": action.get("attackers", []),
 		"supply": action.get("supply", {}), "terrain": str(action.get("terrain", ""))}
-	var declared := DnieperCombat.apply(state, actor, combat_action, data)
+	var declared := CampaignCombat.apply(state, actor, combat_action, data)
 	if not declared.ok:
 		return declared
 	var next: Dictionary = declared.value
@@ -89,7 +89,7 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _refuse("overrun_moved", "该单位本阶段已经动过：%s" % unit_id)
 		if SeriesOverrun.origins_missing(origins, unit_id):
 			return _refuse("overrun_stack_start", "缺少本阶段开始时的堆叠记录：%s" % unit_id)
-		var profile := DnieperMovement.movement_profile(unit, data, reaction)
+		var profile := CampaignMovement.movement_profile(unit, data, reaction)
 		var allowance := float(profile.get("allowance", 0))
 		if not reaction and phase == "exploitation" and unit.get("released", false) != true:
 			allowance *= 0.5
@@ -157,7 +157,7 @@ static func _phase_gate(state: Dictionary, cursor: Dictionary, actor: String,
 	if reaction:
 		if phase != "reaction":
 			return _refuse("overrun_phase", "当前不是反应阶段")
-		if DnieperMovement.acting_side(cursor) != actor:
+		if CampaignMovement.acting_side(cursor) != actor:
 			return _refuse("overrun_phase", "反应阶段只有非行动方可以突袭")
 		if str(state.get("lateTurnSegment", "")) != "movement":
 			return _refuse("overrun_phase", "反应移动段已经结束")

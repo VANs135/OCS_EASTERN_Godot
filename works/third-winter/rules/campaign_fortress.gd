@@ -7,7 +7,7 @@ extends RefCounted
 ## 移出城市（含后续入城者）。要塞状态持续到该城每格均苏控。
 
 const Result := preload("res://scripts/core/result.gd")
-const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 
 const TYPE_DECLARE := "declare-campaign-fortress"
 const SECOND_UNIT_CITIES := ["Odessa", "Kiev", "Poltava"]
@@ -76,11 +76,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var next: Dictionary = state.duplicate(true)
 	var units: Dictionary = next.get("opening", {}).get("units", {})
 	var first_id := str((available[0] as Dictionary).get("definition", ""))
-	units["fortress:%s" % hex] = DnieperReinforcement._counter("axis",
+	units["fortress:%s" % hex] = CampaignReinforcement._counter("axis",
 		first_id, definitions.get(first_id, {}), hex)
 	if second != "":
 		var second_id := str((available[1] as Dictionary).get("definition", ""))
-		units["fortress:%s" % second] = DnieperReinforcement._counter("axis",
+		units["fortress:%s" % second] = CampaignReinforcement._counter("axis",
 			second_id, definitions.get(second_id, {}), second)
 	next.opening.units = units
 	if not _has_hedgehog(state, hex):

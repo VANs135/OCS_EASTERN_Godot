@@ -8,7 +8,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const TYPE_FUEL := "fuel-campaign-unit"
 ## 未选单位时列出全部具象站，只用于总览，不参与距离判定。
@@ -41,7 +41,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not _drawable(state, data, actor, source_hex, unit):
 		return Result.failure("fuel_source", "该补给站不在单位的直拖范围，也不在任何本方 HQ 的投送范围内")
 	var next: Dictionary = state.duplicate(true)
-	if not DnieperSupply.debit_dump(next, actor, source_hex, SeriesFuel.single_unit_tokens()):
+	if not CampaignSupply.debit_dump(next, actor, source_hex, SeriesFuel.single_unit_tokens()):
 		return Result.failure("fuel_source", "该补给站没有足够的 T")
 	next.opening.units[unit_id].fueled = true
 	return Result.success(next)
@@ -62,7 +62,7 @@ static func sources(state: Dictionary, data: Dictionary, side: String, unit_id :
 		if unit_hex.is_empty():
 			return rows
 		mobility = _mobility(unit)
-		net = DnieperSupply.network_for(state, data, side)
+		net = CampaignSupply.network_for(state, data, side)
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(side, {})
 	for hex: String in dumps:
 		var tokens := int(dumps[hex])
@@ -84,7 +84,7 @@ static func _drawable(state: Dictionary, data: Dictionary, side: String, dump_he
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(side, {})
 	if int(dumps.get(dump_hex, 0)) <= 0:
 		return false
-	var net := DnieperSupply.network_for(state, data, side)
+	var net := CampaignSupply.network_for(state, data, side)
 	return net.can_use_dump(unit_hex, dump_hex, _mobility(unit))
 
 

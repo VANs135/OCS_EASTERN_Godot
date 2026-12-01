@@ -3,7 +3,7 @@ extends RefCounted
 ## TTW SR §3.3a–c、§3.4。集团军隶属、方面军标记与免费射击范围。
 
 const Result := preload("res://scripts/core/result.gd")
-const Supply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 const ASSIGN := "assign-campaign-army-hq"
