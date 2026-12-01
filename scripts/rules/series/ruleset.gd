@@ -49,6 +49,7 @@ const GLIDER := "air.glider"
 const AIR_MISSION := "air.mission"
 const AIR_TRANSPORT := "air.transport"
 const ROUNDING := "numbers.rounding"
+const AIRBASE_BASE := "airbase.base"
 const NAVAL_CARRIER := "naval.carrier"
 const NAVAL_LANDING := "naval.landing"
 const NAVAL_SHIPS := "naval.ships"
@@ -61,7 +62,10 @@ const NAVAL_PORTS := "naval.ports"
 const NAVAL_SEALIFT := "naval.sealift"
 
 const RULES := {
-	ROUNDING: {
+	AIRBASE_BASE: {
+		"source": "OCS v4.3 §15.0a–d、§15.1、§15.2", "window": "空军基地容量、整备费用与次数、防空值、缩减与堆叠",
+		"script": preload("res://scripts/rules/series/airbase.gd"),
+	},	ROUNDING: {
 		"source": "OCS v4.3 §4.1–§4.3", "window": "半进位取整、先合并后取整、修正累乘",
 		"script": preload("res://scripts/rules/series/rounding.gd"),
 	},

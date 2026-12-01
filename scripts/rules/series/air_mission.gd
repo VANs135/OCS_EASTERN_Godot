@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 条款：§14.2a–§14.2f（飞机堆叠与任务流程）、§14.4a–§14.4g（防空）。
+## 条款：§14.2a–§14.2f（飞机堆叠与任务流程）、§14.4a–§14.4g（防空）、§14.1e（战略轰炸机限制）、§14.7a–§14.7d（轰炸与低空扫射）。
 ## 通规只回答：一次任务最多几架、任务在哪个环节结算、防空是否影响该类任务、
 ## 巡逻区半径、防空掷骰是否命中、损失后的载货容量。盘面（哪格有基地、谁激活、
 ## 货载与掷骰流）由作品层注入。
@@ -90,3 +90,51 @@ static func cargo_capacity_after_loss(capacity: int, step_lost: bool) -> int:
 	if capacity <= 1:
 		return capacity
 	return int(ceil(float(capacity) / 2.0))
+## §14.7c — 近距离轰炸：全部任务飞机都在起飞基地 10 格内才成立。
+const CLOSE_RANGE_HEXES := 10
+
+
+## §14.1eA — 战略轰炸机的轰炸永远视为没有观察员。
+static func strategic_bomber_has_observer() -> bool:
+	return false
+
+
+## §14.1eB/§14.7d — 战略轰炸机永远不能低空扫射，也不能执行反舰轰炸。
+static func strategic_bomber_can_strafe() -> bool:
+	return false
+
+
+## §14.1eC/§14.7c — 战略轰炸机永远不获得近距离轰炸横移。
+static func strategic_bomber_gets_close_range() -> bool:
+	return false
+
+
+## §14.7d-B — 低空扫射只能由单独一架飞机执行，且该国籍须在专规里具备此能力。
+static func can_strafe(is_strategic_bomber: bool, aircraft_count: int, has_national_capability: bool) -> bool:
+	if is_strategic_bomber or not has_national_capability:
+		return false
+	return aircraft_count == 1
+
+
+## §14.7c — 所有飞机都在起飞基地 10 格以内时才有近距离横移；战略轰炸机永远没有。
+static func close_range_bonus_ok(max_distance_from_takeoff: int, is_strategic_bomber: bool) -> bool:
+	if is_strategic_bomber:
+		return false
+	return max_distance_from_takeoff >= 0 and max_distance_from_takeoff <= CLOSE_RANGE_HEXES
+
+
+## §14.7a — 空军轰炸永远不能与火炮或舰船合并；轰炸本身不消耗补给。
+static func combines_with_guns() -> bool:
+	return false
+
+
+## §14.7a — 空军轰炸从不需要任何补给消耗。
+static func bombing_supply_cost() -> int:
+	return 0
+
+
+## §14.7/§14.7dA — 常规轰炸每阶段对同一格只能一次；低空扫射不计入该限制。
+static func bombing_hex_limit_per_phase(kind: String) -> int:
+	if kind == "hip-shoot" or kind == "strafing":
+		return -1
+	return 1

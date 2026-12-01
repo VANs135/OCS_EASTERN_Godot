@@ -20,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_patrol_zone_and_roll(expect)
 	_test_combat_eligibility(expect)
 	_test_cargo_capacity(expect)
+	_test_bombing_rules(expect)
 
 
 static func _test_registration(expect: Callable) -> void:
@@ -103,3 +104,18 @@ static func _test_cargo_capacity(expect: Callable) -> void:
 	expect.call(SeriesAirMission.cargo_capacity_after_loss(2, true) == 1, "2T 吃一步损失降到 1T")
 	expect.call(SeriesAirMission.cargo_capacity_after_loss(3, true) == 2, "3T 吃一步损失降到 2T")
 	expect.call(SeriesAirMission.cargo_capacity_after_loss(4, true) == 2, "4T 吃一步损失降到 2T")
+static func _test_bombing_rules(expect: Callable) -> void:
+	expect.call(not SeriesAirMission.strategic_bomber_has_observer(), "战略轰炸机的轰炸没有观察员")
+	expect.call(not SeriesAirMission.strategic_bomber_can_strafe(), "战略轰炸机不能低空扫射或反舰轰炸")
+	expect.call(not SeriesAirMission.strategic_bomber_gets_close_range(), "战略轰炸机永远没有近距离横移")
+	expect.call(SeriesAirMission.can_strafe(false, 1, true), "具备国籍能力的单机可以低空扫射")
+	expect.call(not SeriesAirMission.can_strafe(false, 2, true), "两架飞机不能一起低空扫射")
+	expect.call(not SeriesAirMission.can_strafe(false, 1, false), "专规未授予国籍能力时不能低空扫射")
+	expect.call(not SeriesAirMission.can_strafe(true, 1, true), "战略轰炸机不能低空扫射")
+	expect.call(SeriesAirMission.close_range_bonus_ok(10, false), "全部飞机在十格内才有近距离横移")
+	expect.call(not SeriesAirMission.close_range_bonus_ok(11, false), "十一格没有近距离横移")
+	expect.call(not SeriesAirMission.close_range_bonus_ok(5, true), "战略轰炸机不享受近距离横移")
+	expect.call(not SeriesAirMission.combines_with_guns(), "空军轰炸不能与火炮或舰船合并")
+	expect.call(SeriesAirMission.bombing_supply_cost() == 0, "空军轰炸不消耗补给")
+	expect.call(SeriesAirMission.bombing_hex_limit_per_phase("barrage") == 1, "常规轰炸每阶段每格一次")
+	expect.call(SeriesAirMission.bombing_hex_limit_per_phase("hip-shoot") == -1, "低空扫射不限次数")
