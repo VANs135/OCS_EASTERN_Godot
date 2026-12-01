@@ -6,8 +6,6 @@ extends RefCounted
 
 const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
 
-const SEAT := "soviet"
-
 
 static func create_record(facts: Dictionary, seed: float = 20261127.0, campaign_data: Dictionary = {}) -> Dictionary:
 	return DnieperCampaign.create_record(facts, seed, campaign_data)

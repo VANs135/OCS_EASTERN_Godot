@@ -32,9 +32,6 @@ const DnieperVictory := preload("res://works/third-winter/rules/dnieper_victory.
 const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
 
-const DNEPER := "01-dnepr-battles"
-const SEAT := "soviet"
-const DATE := "1943-09-26"
 const SKIP_SUPPLY := "skip-campaign-supply-tables"
 const SKIP_REPLACEMENTS := "skip-campaign-replacement-tables"
 const REFIT_ACTION := "complete-campaign-refit"
@@ -43,11 +40,23 @@ const REINFORCEMENT_OPENING_ACTION := "complete-campaign-reinforcement-opening"
 const SKIP_SOURCE := "TTW S02 p.11"
 
 
+## 席位、起始日期、总回合、首回合天气与 VP 全在数据包（`view.scenario` / `view.firstTurn`）；
+## 本函数不再持有任何剧本字面，缺数据就干净拒绝，免得代码里再藏一份"第二真相"。
 static func create_record(facts: Dictionary, seed: float, campaign_data: Dictionary = {}) -> Dictionary:
-	var scenario_id := str(facts.get("scenarioId", DNEPER))
-	var date := str(facts.get("date", DATE))
+	var scenario_cfg: Dictionary = campaign_data.get("view", {}).get("scenario", {})
+	var first_turn: Dictionary = campaign_data.get("view", {}).get("firstTurn", {})
+	if scenario_cfg.is_empty() or first_turn.is_empty():
+		return Result.failure("campaign_setup_missing", "初设缺少 view.scenario / view.firstTurn")
+	var scenario_id := str(campaign_data.get("scenarioId", facts.get("scenarioId", "")))
+	if scenario_id == "":
+		return Result.failure("campaign_setup_missing", "初设缺少剧本号")
+	var seat := str(scenario_cfg.get("first", ""))
+	if seat != "axis" and seat != "soviet":
+		return Result.failure("campaign_setup_invalid", "先手方必须是 axis 或 soviet")
+	var date := str(first_turn.get("date", ""))
+	var campaign_block: Dictionary = campaign_data.get("campaign", campaign_data)
 	var opening := {
-		"seat": SEAT,
+		"seat": seat,
 		"rng": {},
 		"units": facts.units,
 		"pieces": facts.pieces,
@@ -62,7 +71,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"railheads": facts.get("railheads", []),
 		"hexControl": facts.get("hexControl", {}),
 		"weather": facts.get("weather", {"ground": "dry", "flight": "normal"}),
-		"first": facts.get("first", SEAT),
+		"first": seat,
 	}
 	var state := {
 		"kind": "campaign",
@@ -78,11 +87,11 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"ferries": [],
 		"supplyDumps": _opening_dumps(facts.get("dumps", {})),
 		"campaign": {
-			"replacementPools": ReplacementBank.initial(campaign_data.get("replacementPools", {})),
-			"fronts": (campaign_data.get("fronts", []) as Array).duplicate(true),
-			"barrageMarkers": (campaign_data.get("barrageMarkers", []) as Array).duplicate(true),
-			"vp": DnieperVictory.initial(int(facts.get("vp", 0)), campaign_data.get("vp", {}))},
-		"totalTurns": int(facts.get("turns", 63)),
+			"replacementPools": ReplacementBank.initial(campaign_block.get("replacementPools", {})),
+			"fronts": (campaign_block.get("fronts", []) as Array).duplicate(true),
+			"barrageMarkers": (campaign_block.get("barrageMarkers", []) as Array).duplicate(true),
+			"vp": DnieperVictory.initial(int(facts.get("vp", 0)), campaign_block.get("vp", {}))},
+		"totalTurns": int(scenario_cfg.get("turns", 0)),
 	}
 	return Result.success(CommandLog.create_record(state))
 
@@ -180,7 +189,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		"determine-campaign-weather":
 			return _weather(state, data)
 		"roll-campaign-event":
-			return CampaignTurnEngine.event_step(state, SEAT)
+			return CampaignTurnEngine.event_step(state, str(state.get("opening", {}).get("seat", "")))
 		DnieperEvents.TYPE_RESOLVE:
 			return DnieperEvents.apply(state, actor, action, data)
 		DnieperInitiative.TYPE_ROLL, DnieperInitiative.TYPE_ELECT:

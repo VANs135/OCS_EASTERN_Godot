@@ -8,9 +8,4 @@ const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaig
 
 
 static func create_record(facts: Dictionary, seed: float, data: Dictionary = {}) -> Dictionary:
-	var input: Dictionary = facts.duplicate(true)
-	input["scenarioId"] = "02-gotterdammerung"
-	input["date"] = "1944-01-26"
-	input["first"] = str(input.get("first", "soviet"))
-	input["turns"] = int(input.get("turns", 27))
-	return DnieperCampaign.create_record(input, seed, data.get("campaign", {}))
+	return DnieperCampaign.create_record(facts.duplicate(true), seed, data)
