@@ -1,14 +1,31 @@
 extends RefCounted
 
-## 剧本 01 铁路运输事实：运力表、当前轨距路线板与路线检查包装。
-## 真正的登车/卸货/货载结算仍属 campaign-rail-transport，尚未迁移。
+## 剧本 01 铁路运输（OCS §13.3）：运力表、路线板、登车 / 铁路移动 / 卸货。
+##
+## 判据一律取自通规 `rail_transport.gd`（§4.7a-c 当量、§13.3a 倍率、§13.3b 窗口、
+## §13.3c 卸货格、§13.3e-f 逐格检查）；本文件只保留作品事实：哪条边是哪方轨距、
+## 运力表的三个台阶（6/24/58 回合）与盘面的节点地形。
+##
+## 三类动作：
+##   load-campaign-rail    登车（13.3b：只在移动阶段，登车本身不扣运力）
+##   move-campaign-rail    沿铁路移动（13.3a：按当量扣运力，破路/复线各按倍率）
+##   unload-campaign-rail  卸货（13.3c：卸货格须有节点、己方控制、铁路路径通补给源）
 
+const Result := preload("res://scripts/core/result.gd")
 const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
+const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
 const TURN_MAX := 63
+
+const TYPE_LOAD := "load-campaign-rail"
+const TYPE_MOVE := "move-campaign-rail"
+const TYPE_UNLOAD := "unload-campaign-rail"
+
+## §13.3c 卸货格有"村庄/城市/港口/工程指挥部"。01 盘面只有前两类（港口与 HQ 无数据）。
+const NODE_TERRAINS := ["Village", "Minor City", "Major City"]
 
 
 ## TTW_Soviet_OOA：苏军运力按 6/24/58 回合提高；轴心固定 10。
@@ -49,3 +66,204 @@ static func route_board(graph: Dictionary, ledger: Dictionary, side: String, blo
 
 static func inspect(path: Array, graph: Dictionary, ledger: Dictionary, side: String, blockers := {}) -> Dictionary:
 	return RailTransport.inspect_route(path, route_board(graph, ledger, side, blockers))
+
+
+## §13.3a/§4.7a-c：这批货物的运力当量。cargo 由调用方按盘面事实给出
+## （{kind:"unit", re, mobility, moveMa} 或 {kind:"sp", amount}）。
+static func cargo_cost(cargo: Array, has_trainbusting: bool, entire_multitrack: bool) -> Dictionary:
+	return RailTransport.capacity_cost(cargo, has_trainbusting, entire_multitrack)
+
+
+## §13.3b：运力不结转，按"本回合本阶段已用"记账。
+static func spent(state: Dictionary, side: String) -> float:
+	var ledger: Variant = state.get("railTransport", null)
+	if not ledger is Dictionary:
+		return 0.0
+	if int((ledger as Dictionary).get("turn", -1)) != int(state.get("turn", 1)):
+		return 0.0
+	if str((ledger as Dictionary).get("side", "")) != side:
+		return 0.0
+	return float((ledger as Dictionary).get("used", 0.0))
+
+
+static func remaining(state: Dictionary, side: String, turn: int) -> float:
+	var total := capacity(side, turn)
+	if total < 0.0:
+		return -1.0
+	return maxf(0.0, total - spent(state, side))
+
+
+static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
+	match str(action.get("type", "")):
+		TYPE_LOAD:
+			return _load(state, actor, action, data)
+		TYPE_MOVE:
+			return _move(state, actor, action, data)
+		TYPE_UNLOAD:
+			return _unload(state, actor, action, data)
+	return Result.failure("campaign_action_unavailable", "这项铁路操作尚未迁移")
+
+
+## §13.3b：铁路运力只在移动阶段可用，且只有行动方能用它运自己的东西。
+static func _window(state: Dictionary, actor: String) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if not RailTransport.capacity_usable_in(str(cursor.get("phase", ""))):
+		return Result.failure("rail_phase", "铁路运力只在移动阶段可用")
+	if DnieperMovement.acting_side(cursor) != actor:
+		return Result.failure("rail_side", "只有行动方可以调度铁路运输")
+	if not RailTransport.capacity_carries_over() and int(state.get("turn", 1)) > TURN_MAX:
+		return Result.failure("rail_capacity_unavailable", "回合超出剧本范围")
+	if capacity(actor, int(state.get("turn", 1))) < 0.0:
+		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+	return Result.success({})
+
+
+static func _load(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var unit_id := str(action.get("unitId", ""))
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+	if unit.is_empty() or str(unit.get("side", "")) != actor:
+		return Result.failure("rail_unit", "请选择本方的地面单位登上铁路")
+	if unit.get("combat") == true and str(unit.get("mode", "combat")) == "strat":
+		return Result.failure("rail_unit", "战略模式单位不能登车")
+	if str(unit.get("kind", "land")) != "land":
+		return Result.failure("rail_unit", "只有地面单位可以登车")
+	var hex := str(unit.get("hex", ""))
+	if not _on_rail(state, data, hex, actor):
+		return Result.failure("rail_hex", "登车必须在可用轨距的铁路格内")
+	var aboard: Array = _aboard(state)
+	if aboard.has(unit_id):
+		return Result.failure("rail_aboard", "该单位已经在车上")
+	var next: Dictionary = state.duplicate(true)
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	(ledger["aboard"] as Array).append(unit_id)
+	next["railTransport"] = ledger
+	return Result.success(next)
+
+
+## §13.3e-f：逐格检查全走通规；§13.3a：按当量×倍率扣运力，不够就整笔拒绝。
+static func _move(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var unit_id := str(action.get("unitId", ""))
+	if not _aboard(state).has(unit_id):
+		return Result.failure("rail_aboard", "该单位还没有登车")
+	var path: Array = action.get("path", [])
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var side := actor
+	var checked := inspect(path, graph, data.get("view", {}).get("railGauge", {}), side,
+		_rail_blockers(state, data, actor))
+	if not checked.get("ok", false):
+		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
+	var unit: Dictionary = state.opening.units.get(unit_id, {})
+	var cargo := [{"kind": "unit", "re": float(unit.get("printedRe", 1)),
+		"mobility": str(unit.get("mobility", "")), "moveMa": float(unit.get("moveMa", 0))}]
+	var cost := cargo_cost(cargo, bool(checked.get("hasTrainbustingZone", false)),
+		bool(checked.get("entirePathMultiTrack", false)))
+	var left := remaining(state, side, int(state.get("turn", 1)))
+	if left < 0.0:
+		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+	if float(cost.get("cost", 0.0)) > left:
+		return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+			% [float(cost.get("cost", 0.0)), left])
+	var next: Dictionary = state.duplicate(true)
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
+	ledger["lastCost"] = cost
+	(ledger["aboard"] as Array).erase(unit_id)
+	(ledger["moved"] as Array).append({"unitId": unit_id, "cost": cost})
+	next.railTransport = ledger
+	next.opening.units[unit_id]["hex"] = str(path.back())
+	return Result.success(next)
+
+
+## §13.3c：卸货格须有节点、己方控制、且铁路路径能通到补给源。
+## "路径通补给源"由调用方按补给 trace 给出事实（action.railPathToSourceClear）。
+static func _unload(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var unit_id := str(action.get("unitId", ""))
+	if not _aboard(state).has(unit_id):
+		return Result.failure("rail_aboard", "该单位还没有登车")
+	var unit: Dictionary = state.opening.units.get(unit_id, {})
+	var hex := str(unit.get("hex", ""))
+	var has_node := _has_node(data, hex)
+	var controlled := str(state.get("opening", {}).get("hexControl", {}).get(hex, "")) == actor
+	var clear: bool = action.get("railPathToSourceClear", false) == true
+	if not RailTransport.train_unload_ok(has_node, controlled, clear):
+		if not has_node:
+			return Result.failure("rail_unload_hex", "卸货格不是村庄/城市")
+		if not controlled:
+			return Result.failure("rail_unload_control", "卸货格不在本方控制下")
+		return Result.failure("rail_unload_trace", "卸货格的铁路路径没有通到补给源")
+	var next: Dictionary = state.duplicate(true)
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	(ledger["aboard"] as Array).erase(unit_id)
+	next.railTransport = ledger
+	return Result.success(next)
+
+
+static func _ledger(state: Dictionary, side: String, turn: int) -> Dictionary:
+	var ledger: Variant = state.get("railTransport", null)
+	if ledger is Dictionary and int((ledger as Dictionary).get("turn", -1)) == turn \
+			and str((ledger as Dictionary).get("side", "")) == side:
+		return (ledger as Dictionary).duplicate(true)
+	return {"turn": turn, "side": side, "used": 0.0, "aboard": [], "moved": [], "lastCost": {}}
+
+
+static func _aboard(state: Dictionary) -> Array:
+	var ledger: Variant = state.get("railTransport", null)
+	if not ledger is Dictionary:
+		return []
+	return ((ledger as Dictionary).get("aboard", []) as Array).duplicate()
+
+
+## 该格是否处在"本方可用轨距"的铁路网里：任一邻边是可用铁路边即算。
+static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: String) -> bool:
+	if hex == "":
+		return false
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var ledger: Dictionary = data.get("view", {}).get("railGauge", {})
+	for to: String in graph.get("neighbors", {}).get(hex, []):
+		var edge := DnieperRail.edge(graph, ledger, hex, to)
+		if edge.is_empty():
+			continue
+		if DnieperRail.gauge_side(str(edge.gauge)) == side:
+			return true
+	return false
+
+
+static func _has_node(data: Dictionary, hex: String) -> bool:
+	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(hex, [])
+	for name: String in terrains:
+		if NODE_TERRAINS.has(name):
+			return true
+	return false
+
+
+## 13.3e-f 的事实：敌方战斗单位格、敌 ZOC、控制阻断、破路区。
+## 由盘面算，不从调用方猜：敌方战斗单位取 opening.units，破路区取 state.trainbusting。
+static func _rail_blockers(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var enemies := {}
+	var enemy_combat := {}
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		var owner := str(unit.get("side", ""))
+		if owner == side or owner == "":
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		enemies[hex] = true
+		if unit.get("combat") == true:
+			enemy_combat[hex] = true
+	var busting := {}
+	for hex: String in state.get("trainbusting", {}):
+		busting[hex] = true
+	return {"enemyZoc": enemies, "enemyCombat": enemy_combat, "controlBlocked": {},
+		"trainbusting": busting}

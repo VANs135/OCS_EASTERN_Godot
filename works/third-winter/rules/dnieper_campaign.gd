@@ -18,6 +18,7 @@ const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_re
 const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
 const DnieperVolga := preload("res://works/third-winter/rules/dnieper_volga.gd")
 const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
+const DnieperRailTransport := preload("res://works/third-winter/rules/dnieper_rail_transport.gd")
 const DnieperSupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
 const DnieperReaction := preload("res://works/third-winter/rules/dnieper_reaction.gd")
 const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
@@ -157,6 +158,10 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignTurnEngine.close_reinforcement_opening(state, actor, kind,
 			REINFORCEMENT_OPENING_ACTION)
 	if str(cursor.get("phase", "")) == "movement":
+		# OCS §13.3：铁路运输的登车/运行/卸货只活在移动阶段，先于普通地面移动接管。
+		if kind in [DnieperRailTransport.TYPE_LOAD, DnieperRailTransport.TYPE_MOVE,
+				DnieperRailTransport.TYPE_UNLOAD]:
+			return DnieperRailTransport.apply(state, actor, action, data)
 		if state.get("movementSegment") == "barrage" and kind in [
 				DnieperCombat.TYPE_BARRAGE, DnieperCombat.TYPE_BARRAGE_TERRAIN, DnieperCombat.TYPE_BARRAGE_LOSS]:
 			return DnieperCombat.apply(state, actor, action, data)
