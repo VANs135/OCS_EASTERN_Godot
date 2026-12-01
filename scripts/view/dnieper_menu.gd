@@ -3,15 +3,15 @@ extends RefCounted
 ## 剧本 01 地图右键菜单：只产出操作结构（type + 参数），由会话提交给规则层。
 ## 不可用项直接不出现；不写描述文字，条款号留给界面 tooltip/帮助。
 
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperOverrun := preload("res://works/third-winter/rules/dnieper_overrun.gd")
-const DnieperSetup := preload("res://works/third-winter/rules/dnieper_setup.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const Losses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const DnieperRebuild := preload("res://works/third-winter/rules/dnieper_rebuild.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 
 static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
@@ -24,7 +24,7 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 	if phase == "setup":
 		rows = _setup_rows(state, data, viewer, hex, unit_id, revision)
 	elif phase == "reinforcement":
-		var options: Variant = DnieperRebuild.options(state, viewer, data)
+		var options: Variant = CampaignRebuild.options(state, viewer, data)
 		if options is Dictionary:
 			var selected := str(selection.get("unitId", ""))
 			if selected != unit_id:
@@ -100,13 +100,13 @@ static func front_barrage_capacity(state: Dictionary, data: Dictionary, id: Stri
 	if not (strength is int or strength is float) or float(strength) < 1 or int(face.get("range", -1)) < 0:
 		return 0
 	var capacity := Losses.remaining(unit) if int(unit.get("printedRe", 1)) > 1 else 1
-	return capacity - DnieperCombat._used_re(state, id)
+	return capacity - CampaignCombat._used_re(state, id)
 
 
 static func _add_front_volley(rows: Array, state: Dictionary, data: Dictionary, side: String,
 		hex: String, revision: int, batteries: Array, label: String) -> void:
 	var action := {"type": "declare-campaign-barrage", "target": hex, "batteries": batteries}
-	if DnieperCombat._declare_barrage(state, side, action, data).ok:
+	if CampaignCombat._declare_barrage(state, side, action, data).ok:
 		rows.append(_row(revision, rows.size(), "免费炮击 · %s" % label, [action]))
 
 
@@ -118,7 +118,7 @@ static func _setup_rows(state: Dictionary, data: Dictionary, viewer: String, hex
 			if str(units[id].get("hex", "")) != hex:
 				continue
 			var side := str(units[id].get("side", ""))
-			if units[id].has("reserve") or bool(DnieperSetup.reserve_check(state, side, id, data).get("ok", false)):
+			if units[id].has("reserve") or bool(CampaignSetup.reserve_check(state, side, id, data).get("ok", false)):
 				unit_id = id
 				break
 	if unit_id == "":
@@ -133,7 +133,7 @@ static func _setup_rows(state: Dictionary, data: Dictionary, viewer: String, hex
 	if unit.has("reserve"):
 		return [_row(revision, 0, "取消预备", [{"type": "unmark-campaign-reserve",
 			"unitId": unit_id, "side": side}])]
-	if not bool(DnieperSetup.reserve_check(state, side, unit_id, data).get("ok", false)):
+	if not bool(CampaignSetup.reserve_check(state, side, unit_id, data).get("ok", false)):
 		return []
 	return [_row(revision, 0, "标为预备", [{"type": "mark-campaign-reserve",
 		"unitId": unit_id, "side": side}])]
@@ -142,7 +142,7 @@ static func _setup_rows(state: Dictionary, data: Dictionary, viewer: String, hex
 static func _release_rows(state: Dictionary, viewer: String, hex: String, unit_id: String,
 		revision: int) -> Array:
 	var cursor: Dictionary = state.get("cursor", {})
-	if DnieperMovement.acting_side(cursor) != viewer:
+	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var ids := [unit_id] if unit_id != "" else []
@@ -163,14 +163,14 @@ static func _release_rows(state: Dictionary, viewer: String, hex: String, unit_i
 static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictionary,
 		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
 	var cursor: Dictionary = state.get("cursor", {})
-	if DnieperMovement.acting_side(cursor) != viewer:
+	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	if not _enemy_combat_at(units, viewer, hex):
 		return []
 	var batteries := _batteries(state, selection, data, viewer, unit_id, hex)
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(viewer, {})
-	var network := DnieperSupply.network_for(state, data, viewer)
+	var network := CampaignSupply.network_for(state, data, viewer)
 	var rows := []
 	if not batteries.is_empty():
 		for dump_hex: String in dumps:
@@ -191,7 +191,7 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	# OCS 10.2/14.7：现役飞机可对同格做空军炮击（无补给费，最多四架）；战斗阶段只有炮兵。
 	var aircraft := _aircraft_for(state, data, viewer, hex)
 	if not aircraft.is_empty() and str(cursor.get("phase", "")) != "combat" \
-			and not DnieperCombat._phase_barraged(state, hex):
+			and not CampaignCombat._phase_barraged(state, hex):
 		rows.append(_row(revision, rows.size(), "空军炮击", [{"type": "declare-campaign-barrage",
 			"aircraft": aircraft, "target": hex}]))
 	return rows
@@ -228,7 +228,7 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 			continue
 		if not (range is int or range is float):
 			continue
-		var distance := DnieperCombat._distance(neighbors, base_hex, target, int(range))
+		var distance := CampaignCombat._distance(neighbors, base_hex, target, int(range))
 		if distance > int(range):
 			continue
 		candidates.append({"id": str(piece.get("id", "")), "bombing": float(bombing)})
@@ -246,7 +246,7 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictionary,
 		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
 	var cursor: Dictionary = state.get("cursor", {})
-	if DnieperMovement.acting_side(cursor) != viewer:
+	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	if not _enemy_combat_at(units, viewer, hex):
@@ -265,7 +265,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	for id: String in ids:
 		cost += Losses.remaining(units[id])
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(viewer, {})
-	var network := DnieperSupply.network_for(state, data, viewer)
+	var network := CampaignSupply.network_for(state, data, viewer)
 	var reaction := str(cursor.get("phase", "")) == "reaction"
 	var rows := []
 	for dump_hex: String in dumps:
@@ -282,7 +282,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 			continue
 		var action := {"type": "declare-campaign-overrun", "attackers": ids, "target": hex,
 			"terrain": terrain, "supply": {"source": {"kind": "dump", "hex": dump_hex}}}
-		if not bool(DnieperOverrun.check(state, viewer, action, data, reaction).get("ok", false)):
+		if not bool(CampaignOverrun.check(state, viewer, action, data, reaction).get("ok", false)):
 			continue
 		rows.append(_row(revision, rows.size(), "突袭", [action]))
 	return rows
@@ -291,7 +291,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 static func _combat_rows(state: Dictionary, selection: Dictionary, data: Dictionary,
 		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
 	var cursor: Dictionary = state.get("cursor", {})
-	if DnieperMovement.acting_side(cursor) != viewer:
+	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	if not _enemy_combat_at(units, viewer, hex):
@@ -310,7 +310,7 @@ static func _combat_rows(state: Dictionary, selection: Dictionary, data: Diction
 	for id: String in ids:
 		cost += Losses.remaining(units[id])
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(viewer, {})
-	var network := DnieperSupply.network_for(state, data, viewer)
+	var network := CampaignSupply.network_for(state, data, viewer)
 	for dump_hex: String in dumps:
 		if int(dumps[dump_hex]) < cost:
 			continue
@@ -392,12 +392,12 @@ static func _attacker_result_rows(combat: Dictionary, state: Dictionary, revisio
 	var option_limit := mini(option, available - mandatory)
 	var total := mandatory + option_limit
 	var rows := []
-	var order := DnieperCombat._default_loss_order(remaining, leader, total, ids)
+	var order := CampaignCombat._default_loss_order(remaining, leader, total, ids)
 	if total == 0 or order.size() == total:
 		rows.append(_row(revision, 200, "结算战斗（损失 %d 步）" % total,
 			[{"type": "resolve-campaign-combat", "lossOrder": order, "optionLosses": option_limit}]))
 	if option > 0:
-		var retreat_order := DnieperCombat._default_loss_order(remaining, leader, mandatory, ids)
+		var retreat_order := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
 		rows.append(_row(revision, 210, "选项：撤退 %d 格" % option,
 			[{"type": "resolve-campaign-combat", "lossOrder": retreat_order, "optionLosses": 0}]))
 	return rows
@@ -421,20 +421,20 @@ static func _defender_result_rows(combat: Dictionary, state: Dictionary, revisio
 	var option_limit := mini(option, available - mandatory)
 	var total := mandatory + option_limit
 	var rows := []
-	var candidates := DnieperCombat._candidate_allocations(remaining, leader, total, ids)
+	var candidates := CampaignCombat._candidate_allocations(remaining, leader, total, ids)
 	for index in range(candidates.size()):
 		var alloc: Dictionary = candidates[index]
-		var order := DnieperCombat._order_from_counts(alloc, leader, ids)
+		var order := CampaignCombat._order_from_counts(alloc, leader, ids)
 		var label := "结算守方结果" if total == 0 else "损失：" + _allocation_label(alloc, units)
 		rows.append(_row(revision, 300 + index, label,
 			[{"type": "settle-campaign-combat-defender", "lossOrder": order,
 				"optionLosses": option_limit}]))
 	if option > 0:
-		var base := DnieperCombat._default_loss_order(remaining, leader, mandatory, ids)
+		var base := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
 		rows.append(_row(revision, 350, "选项：撤退 %d 格" % option,
 			[{"type": "settle-campaign-combat-defender", "lossOrder": base, "optionLosses": 0}]))
 	if bool(combat.get("defenderMayIgnore", false)):
-		var base2 := DnieperCombat._default_loss_order(remaining, leader, mandatory, ids)
+		var base2 := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
 		rows.append(_row(revision, 351, "忽略选项（损失 %d 步）" % mandatory,
 			[{"type": "settle-campaign-combat-defender", "lossOrder": base2, "optionLosses": 0,
 				"ignoreDefenderOption": true}]))
@@ -466,7 +466,7 @@ static func _batteries(state: Dictionary, selection: Dictionary, data: Dictionar
 		var printed_range := int(face.get("range", -1))
 		if printed_range < 0 or str(unit.get("mode", "combat")) == "strat":
 			continue
-		if DnieperCombat._distance(neighbors, str(unit.get("hex", "")), target, printed_range) > printed_range:
+		if CampaignCombat._distance(neighbors, str(unit.get("hex", "")), target, printed_range) > printed_range:
 			continue
 		batteries.append({"unitId": id})
 	return batteries

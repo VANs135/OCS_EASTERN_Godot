@@ -22,14 +22,14 @@ const RumanianOpening := preload("res://works/third-winter/scenarios/06-rumanian
 const RumanianMatch := preload("res://works/third-winter/scenarios/06-rumanian-finish/rumanian_match.gd")
 const HubeOpening := preload("res://works/third-winter/scenarios/07-hubes-pocket/opening.gd")
 const HubeMatch := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_match.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignScenario := preload("res://works/third-winter/runtime/campaign_scenario.gd")
-const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/opening.gd")
 const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_match.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const Result := preload("res://scripts/core/result.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -272,7 +272,7 @@ func _actor() -> String:
 			return str(pending.defender)
 		var cursor: Dictionary = _record.state.get("cursor", {})
 		if cursor.has("phasing"):
-			return DnieperMovement.acting_side(cursor)
+			return CampaignMovement.acting_side(cursor)
 		return str((_record.state.get("opening", {}) as Dictionary).get("seat", "soviet"))
 	if _is_kirovograd_session():
 		return KirovogradView.decision_side(_record.state)
@@ -462,7 +462,7 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 		_command_count += 1
 		var seat := _actor() if seat_override == "" else seat_override
 		if _is_dnieper_session():
-			var dnieper := DnieperCampaign.submit(next, seat,
+			var dnieper := Campaign.submit(next, seat,
 				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
 			if not dnieper.ok:
 				return dnieper
@@ -569,7 +569,7 @@ func _actions_of(control: Dictionary) -> Array:
 func _begin_reinforcement(order_id: String) -> Dictionary:
 	var state: Dictionary = _record.state
 	var side := str(state.get("cursor", {}).get("phasing", ""))
-	for entry: Dictionary in DnieperReinforcement.progress(state, _data, side):
+	for entry: Dictionary in CampaignReinforcement.progress(state, _data, side):
 		if str(entry.get("id", "")) != order_id:
 			continue
 		if str(entry.get("status", "")) != "ready":
@@ -584,7 +584,7 @@ func _place_reinforcement(hex: String) -> Dictionary:
 	var order_id := str(_selection.get("reinforcementOrder", ""))
 	var state: Dictionary = _record.state
 	var side := str(state.get("cursor", {}).get("phasing", ""))
-	for entry: Dictionary in DnieperReinforcement.progress(state, _data, side):
+	for entry: Dictionary in CampaignReinforcement.progress(state, _data, side):
 		if str(entry.get("id", "")) != order_id:
 			continue
 		var candidates: Dictionary = entry.get("candidates", {})

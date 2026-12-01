@@ -6,19 +6,19 @@ extends RefCounted
 
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
-const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
-const DnieperSetup := preload("res://works/third-winter/rules/dnieper_setup.gd")
-const Losses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const DnieperSupplyPhase := preload("res://works/third-winter/rules/dnieper_supply_phase.gd")
-const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperSupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
-const DnieperRebuild := preload("res://works/third-winter/rules/dnieper_rebuild.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
+const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
+const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
-const Reserve := preload("res://works/third-winter/rules/dnieper_reserve.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
+const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -53,7 +53,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	var turn := int(state.get("turn", 1))
 	var date := str(state.get("when", {}).get("date", ""))
 	var label := _phase_label(cursor, state)
-	var rebuild: Variant = DnieperRebuild.options(state, viewer, data)
+	var rebuild: Variant = CampaignRebuild.options(state, viewer, data)
 	var roster := RebuildView.roster(rebuild, state, data) if rebuild is Dictionary else _roster(state, data, viewer)
 	var unit_id := str(selection.get("unitId", ""))
 	var selected_hex := str(selection.get("hex", ""))
@@ -91,7 +91,7 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 		if bool(done.get(viewer, false)):
 			return []
 	elif phase in ["movement", "reaction", "combat", "exploitation"]:
-		if DnieperMovement.acting_side(cursor) != viewer:
+		if CampaignMovement.acting_side(cursor) != viewer:
 			return []
 	elif not assigning:
 		return []
@@ -113,7 +113,7 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 				or str(unit.get("hex", "")) == "":
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
-		var profile := DnieperMovement.movement_profile(unit, data)
+		var profile := CampaignMovement.movement_profile(unit, data)
 		var strategic: bool = unit.get("mode") == "strat"
 		var label := str(definition.get("name", id))
 		if assigning:
@@ -204,7 +204,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			var side := str(unit.get("side", ""))
 			var done: Dictionary = state.get("setup", {}).get("done", {})
 			if side in ["axis", "soviet"] and not bool(done.get(side, false)):
-				var checked := DnieperSetup.reserve_check(state, side, unit_id, data)
+				var checked := CampaignSetup.reserve_check(state, side, unit_id, data)
 				if bool(checked.get("ok", false)):
 					if unit.has("reserve"):
 						rows.append({"key": "action:%d:reserve-unmark" % revision, "label": "取消预备",
@@ -216,8 +216,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		for side: String in ["soviet", "axis"]:
 			if bool(done_map.get(side, false)):
 				continue
-			var used := DnieperSetup.reserve_hexes(state.get("opening", {}).get("units", {}), side).size()
-			var limit := DnieperSetup.marker_limit(data, side)
+			var used := CampaignSetup.reserve_hexes(state.get("opening", {}).get("units", {}), side).size()
+			var limit := CampaignSetup.marker_limit(data, side)
 			rows.append({"key": "action:%d:setup-%s" % [revision, side],
 				"label": "结束%s初设（预备 %d/%d）" % ["苏军" if side == "soviet" else "轴心", used, limit],
 				"actions": [{"type": "complete-campaign-setup", "side": side}]})
@@ -255,7 +255,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "ordinary" \
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "scheduled":
 		var side := str(cursor.get("phasing", ""))
-		var progress := DnieperReinforcement.progress(state, data, side)
+		var progress := CampaignReinforcement.progress(state, data, side)
 		var rows := []
 		for entry: Dictionary in progress:
 			if str(entry.get("status", "")) != "ready":
@@ -264,7 +264,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
 				"label": "放置增援 · %s" % str(entry.get("ref", order_id)),
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
-		if rows.is_empty() and DnieperReinforcement.outstanding(progress).is_empty():
+		if rows.is_empty() and CampaignReinforcement.outstanding(progress).is_empty():
 			rows.append({"key": "action:%d:reinforcement-close" % revision,
 				"label": "完成增援日程（1.7）",
 				"actions": [{"type": "complete-scheduled-reinforcements"}]})
@@ -273,14 +273,14 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "supply":
 		var side := str(cursor.get("phasing", ""))
 		var award: Variant = state.get("reinforcement", {}).get("window", {}).get("supplyAward")
-		if award == null and DnieperCampaign.first_turn_skip(data, state, "supply"):
+		if award == null and Campaign.first_turn_skip(data, state, "supply"):
 			return [{"key": "action:%d:supply-skip" % revision, "label": "按剧本 2 跳过补给表（SP 已就位）",
-				"actions": [{"type": DnieperCampaign.SKIP_SUPPLY}]}]
+				"actions": [{"type": Campaign.SKIP_SUPPLY}]}]
 		if award == null:
 			return [{"key": "action:%d:supply-roll" % revision, "label": "掷补给表（1.7c）",
 				"actions": [{"type": "roll-campaign-supply"}]}]
 		if award is Dictionary and str((award as Dictionary).get("status", "")) == "awaiting-placement":
-			var placements := DnieperSupplyPhase.default_placements(state, data, side)
+			var placements := CampaignSupplyPhase.default_placements(state, data, side)
 			if not placements.is_empty():
 				return [{"key": "action:%d:supply-place" % revision, "label": "按配额放置补给（1.7c）",
 					"actions": [{"type": "place-campaign-supply", "placements": placements}]}]
@@ -289,9 +289,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "variable-replacements":
 		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 		var award: Variant = window.get("replacementAward")
-		if award == null and DnieperCampaign.first_turn_skip(data, state, "replacements"):
+		if award == null and Campaign.first_turn_skip(data, state, "replacements"):
 			return [{"key": "action:%d:replacement-skip" % revision, "label": "按剧本 2 跳过补员表",
-				"actions": [{"type": DnieperCampaign.SKIP_REPLACEMENTS}]}]
+				"actions": [{"type": Campaign.SKIP_REPLACEMENTS}]}]
 		if award == null:
 			return [{"key": "action:%d:replacement-roll" % revision, "label": "掷补员表（1.7a）",
 				"actions": [{"type": "roll-campaign-replacements"}]}]
@@ -309,7 +309,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return [{"key": "action:%d:reinforcement-finish" % revision, "label": "结束增援阶段",
 			"actions": [{"type": "complete-campaign-reinforcement"}]}]
 	if phase == "supply":
-		var stage := DnieperSupplyStage.view(state, data, str(cursor.get("phasing", "")))
+		var stage := CampaignSupplyStage.view(state, data, str(cursor.get("phasing", "")))
 		var supply_rows := []
 		match str(stage.get("segment", "")):
 			"stock-recovery":
@@ -376,7 +376,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 					"actions": [{"type": FrontBarrage.CLOSE}]})
 		return rows
 	if phase == "reaction":
-		var side := DnieperMovement.acting_side(cursor)
+		var side := CampaignMovement.acting_side(cursor)
 		if viewer != "" and side != viewer:
 			return []
 		var reaction_rows := []
@@ -393,7 +393,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				"actions": [{"type": "complete-campaign-reaction"}]})
 		return reaction_rows
 	if phase == "combat" or phase == "exploitation":
-		var side := DnieperMovement.acting_side(cursor)
+		var side := CampaignMovement.acting_side(cursor)
 		if viewer != "" and side != viewer:
 			return []
 		if state.get("combat") != null or state.get("barrage") != null:
@@ -451,7 +451,7 @@ static func _mode_actions(state: Dictionary, data: Dictionary, side: String, sel
 	if unit_id.is_empty() or str(state.get("movementSegment", "")) != "movement":
 		return []
 	var rows := []
-	for option: Dictionary in DnieperMovement.mode_options(state, data, side, unit_id):
+	for option: Dictionary in CampaignMovement.mode_options(state, data, side, unit_id):
 		var mode := str(option.get("mode", ""))
 		var orientation := str(option.get("orientation", ""))
 		var suffix := mode if orientation == "" else "%s-%s" % [mode, orientation]
@@ -476,7 +476,7 @@ static func _stack_action(state: Dictionary, data: Dictionary, side: String, sel
 	var ids := []
 	for id: String in units:
 		var unit: Dictionary = units[id]
-		var profile := DnieperMovement.movement_profile(unit, data)
+		var profile := CampaignMovement.movement_profile(unit, data)
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex \
 				or unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"] \
 				or moved.has(id) or float(profile.get("allowance", 0)) <= 0.0 \
@@ -496,12 +496,12 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 	if unit_id.is_empty():
 		return []
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
-	var profile := DnieperMovement.movement_profile(unit, data)
+	var profile := CampaignMovement.movement_profile(unit, data)
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true \
 			or str(profile.get("mobility", "leg")) == "leg" or unit.get("fueled") == true:
 		return []
 	var rows := []
-	for source: Dictionary in DnieperFuel.sources(state, data, side, unit_id):
+	for source: Dictionary in CampaignFuel.sources(state, data, side, unit_id):
 		rows.append({"key": "action:%d:fuel:%s" % [revision, str(source.key)],
 			"label": "加油 · %s" % str(source.label),
 			"actions": [{"type": "fuel-campaign-unit", "unitId": unit_id, "sourceKey": str(source.key)}]})

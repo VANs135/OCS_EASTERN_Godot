@@ -7,7 +7,7 @@ extends RefCounted
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 const Deployment := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/deployment.gd")
 const Turn := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_turn.gd")
-const SupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
+const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏军"}
