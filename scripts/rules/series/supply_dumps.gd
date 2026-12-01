@@ -5,6 +5,7 @@ extends RefCounted
 ## 条款：§12.1a–§12.1d、§12.2a–§12.2b（补给站与接力运输）。TS oracle: src/match/scorpion-dumps.ts.、§3.3a（补给点数为非战斗条目）
 ## A phase stamp restricts reloading, while all of the dump remains available for expenditure.
 const SeriesTransport := preload("res://scripts/rules/series/supply_transport.gd")
+const Board := preload("res://scripts/rules/series/contracts/board.gd")
 
 
 static func same_phase(cursor: Dictionary, stamp: Dictionary) -> bool:
@@ -14,13 +15,13 @@ static func same_phase(cursor: Dictionary, stamp: Dictionary) -> bool:
 static func unloaded_tokens(state: Dictionary, id: String, dump: Dictionary) -> int:
 	var stamp: Variant = dump.get("unloaded")
 	if stamp is Dictionary:
-		return SeriesTransport.restricted_tokens(int(dump.get("tokens", 0)), stamp, state.cursor)
+		return SeriesTransport.restricted_tokens(int(dump.get("tokens", 0)), stamp, Board.cursor_of(state))
 	if dump.get("location") != "on-map":
 		return 0
 	# TS legacy saves can carry deliveries only in the air mission history.
 	var delivered := 0
-	for report: Dictionary in state.get("airHistory", []):
-		if not same_phase(state.cursor, report):
+	for report: Dictionary in Board.air_history(state):
+		if not same_phase(Board.cursor_of(state), report):
 			continue
 		var target: Dictionary = report.get("target", {})
 		var airlift: Dictionary = report.airlift if report.get("airlift") is Dictionary else {}
@@ -35,7 +36,7 @@ static func credit(state: Dictionary, side: String, hex: String, tokens: int) ->
 	var id := "%s:hex:%s" % [side, hex]
 	var prior: Dictionary = dumps.get(id, {})
 	var restricted := unloaded_tokens(state, id, prior) + tokens
-	var stamp: Dictionary = state.cursor.duplicate()
+	var stamp: Dictionary = Board.stamp_of(Board.cursor_of(state))
 	dumps[id] = {"side": side, "location": "on-map", "tokens": int(prior.get("tokens", 0)) + tokens,
 		"unloaded": {"turn": stamp.turn, "phasing": stamp.phasing, "phase": stamp.phase, "tokens": restricted}}
 	return dumps
@@ -45,8 +46,9 @@ static func credit(state: Dictionary, side: String, hex: String, tokens: int) ->
 static func spend(state: Dictionary, id: String, dump: Dictionary, tokens: int) -> Dictionary:
 	var next: Dictionary = dump.duplicate(true)
 	next.tokens = int(dump.get("tokens", 0)) - tokens
+	var cursor := Board.cursor_of(state)
 	var restricted := unloaded_tokens(state, id, dump)
 	if restricted > 0:
-		next.unloaded = {"turn": state.cursor.turn, "phasing": state.cursor.phasing,
-			"phase": state.cursor.phase, "tokens": SeriesTransport.spend_restricted(restricted, tokens)}
+		next.unloaded = {"turn": cursor.turn, "phasing": cursor.phasing,
+			"phase": cursor.phase, "tokens": SeriesTransport.spend_restricted(restricted, tokens)}
 	return next
