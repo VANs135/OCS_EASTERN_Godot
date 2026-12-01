@@ -8,7 +8,7 @@ const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-poc
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const PARENT := "setup:land:id:3064:1"
 const COUNTER := "land:id:2575"
 const TARGET := "s4.13"

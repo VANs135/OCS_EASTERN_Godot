@@ -7,7 +7,7 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
 const DnieperVictory := preload("res://works/third-winter/rules/dnieper_victory.gd")
 
-const PACK := "data/packs/03-opening-data.json"
+const PACK := "works/third-winter/data/packs/03-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:
@@ -86,7 +86,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 
 
 static func _test_rules(data: Dictionary, expect: Callable) -> void:
-	var raw := FileAccess.get_file_as_string("res://scenarios/03-red-thunder/scenario.json")
+	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/03-red-thunder/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "03 剧本清单可读")
 	var rules: Dictionary = {}

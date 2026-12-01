@@ -9,9 +9,9 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 
-const DIST_REL := "data/packs"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
-const VECTOR_REL := "data/packs/08-scorpion.json"
+const DIST_REL := "works/third-winter/data/packs"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
+const VECTOR_REL := "works/third-winter/data/packs/08-scorpion.json"
 
 
 static func run(ctx: Dictionary) -> void:

@@ -7,7 +7,7 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
 const Rules := preload("res://works/third-winter/scenarios/04-mansteins-fire-brigade/fire_brigade_rules.gd")
 
-const PACK := "data/packs/04-opening-data.json"
+const PACK := "works/third-winter/data/packs/04-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:
@@ -104,7 +104,7 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(float(Rules.RAIL_CAPACITY.soviet) == 8.5, "04 苏军铁路运力 8.5")
 	expect.call(float(Rules.RAIL_CAPACITY.axis) == 10.0, "04 轴心铁路运力 10")
 	expect.call(bool(Rules.RVGK) == false, "04 不用 RVGK")
-	var raw := FileAccess.get_file_as_string("res://scenarios/04-mansteins-fire-brigade/scenario.json")
+	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/04-mansteins-fire-brigade/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "04 剧本清单可读")
 	if manifest is Dictionary:

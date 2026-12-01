@@ -228,7 +228,7 @@ static func _check_manifests(expect: Callable) -> void:
 		"workRules": {"prefix": "TTW SR", "version": "Living", "document": "第三冬 Living 专规"},
 		"capabilities": ["ground.terrain-cost", "supply.trace"],
 		"data": {"version": "2026-11-30", "fingerprint": "pending"},
-		"scenarios": [{"scenarioId": "08-korsun-pocket", "path": "scenarios/08-korsun-pocket/scenario.json",
+		"scenarios": [{"scenarioId": "08-korsun-pocket", "path": "works/third-winter/scenarios/08-korsun-pocket/scenario.json",
 			"status": "playable"}],
 	}
 	var scenario := {
@@ -256,7 +256,7 @@ static func _check_manifests(expect: Callable) -> void:
 	expect.call(not missing_work_id.ok and missing_work_id.get("errorCode") == "series:manifest-workId",
 		"缺 workId 的作品清单被拒")
 	var bad_path := Manifests.validate_work(_with(work, "scenarios", [{
-		"scenarioId": "08-korsun-pocket", "path": "scenarios/08/scenario.json", "status": "playable"}]))
+		"scenarioId": "08-korsun-pocket", "path": "works/third-winter/scenarios/08/scenario.json", "status": "playable"}]))
 	expect.call(not bad_path.ok and bad_path.get("errorCode") == "series:manifest-scenarios.path",
 		"清单路径不符被拒")
 

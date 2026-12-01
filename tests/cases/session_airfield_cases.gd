@@ -9,7 +9,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const HQ := "setup:hq:id:4129:1"
 const HQ_REDUCE := "setup:hq:id:4141:1"
 const BUILD_HEX := "s15.01"

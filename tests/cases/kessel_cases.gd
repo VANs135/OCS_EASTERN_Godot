@@ -7,7 +7,7 @@ const Kessel := preload("res://works/third-winter/rules/kessel.gd")
 const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

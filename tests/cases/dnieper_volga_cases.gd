@@ -10,7 +10,7 @@ const CampaignWeather := preload("res://works/third-winter/rules/campaign_weathe
 const DnieperVolga := preload("res://works/third-winter/rules/dnieper_volga.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const BRIDGE := "D24.4|D25.4"
 
 

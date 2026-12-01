@@ -77,7 +77,7 @@ static func _slice(state: Dictionary) -> Dictionary:
 		"trainbusting": state.get("trainbusting", []), "airfieldCapacityChoice": state.get("airfieldCapacityChoice")}
 
 static func _read(name: String) -> Dictionary:
-	var path := (ProjectSettings.globalize_path("res://") + "/data/packs/" + name).simplify_path()
+	var path := (ProjectSettings.globalize_path("res://") + "/works/third-winter/data/packs/" + name).simplify_path()
 	var result: Dictionary = JsonFile.read(path)
 	return result.value.document if result.ok else {}
 

@@ -7,8 +7,8 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Retreat := preload("res://works/third-winter/rules/retreat.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
 
-const FIXTURE_REL := "data/packs/08-retreat.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-retreat.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

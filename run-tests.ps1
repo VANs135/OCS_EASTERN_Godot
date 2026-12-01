@@ -14,12 +14,12 @@ if (-not (Test-Path -LiteralPath $Godot)) {
 $project = $PSScriptRoot
 $godotArgs = @(
     '--headless', '--path', $project, '--script', 'res://tests/runner.gd', '--',
-    'data/packs/08-opening-data.json',
-    'data/packs/08-scorpion.json',
-    'data/packs/08-supply.json',
-    'data/packs/08-terrain.json',
-    'data/packs/08-trace.json',
-    'data/packs/08-arrivals.json'
+    'works/third-winter/data/packs/08-opening-data.json',
+    'works/third-winter/data/packs/08-scorpion.json',
+    'works/third-winter/data/packs/08-supply.json',
+    'works/third-winter/data/packs/08-terrain.json',
+    'works/third-winter/data/packs/08-trace.json',
+    'works/third-winter/data/packs/08-arrivals.json'
 )
 
 & $Godot @godotArgs

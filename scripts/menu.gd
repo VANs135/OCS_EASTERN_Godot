@@ -473,7 +473,7 @@ func _resume_slot(slot: Dictionary) -> void:
 		state.scenario_id = scenario_id
 		state.scenario_label = "%s · %s" % [str(scenario.no), str(scenario.zh)]
 	if scenario_id == "01-dnepr-battles":
-		OS.set_environment("OCS_NATIVE_DATA", "data/packs/01-opening-data.json")
+		OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/01-opening-data.json")
 	else:
 		OS.unset_environment("OCS_NATIVE_DATA")
 	OS.set_environment("OCS_NATIVE_SAVE", str(slot.get("path", "")))
@@ -557,28 +557,28 @@ func _enter_scenario() -> void:
 		or scenario_id == "07-hubes-pocket")
 	if native:
 		if scenario_id == "01-dnepr-battles":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/01-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/01-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://dnieper-01.json")
 		elif scenario_id == "02-gotterdammerung":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/02-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/02-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://gotterdammerung-02.json")
 		elif scenario_id == "03-red-thunder":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/03-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/03-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://red-thunder-03.json")
 		elif scenario_id == "04-mansteins-fire-brigade":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/04-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/04-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://manstein-04.json")
 		elif scenario_id == "05-ii-ss-pz-corps-strike":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/05-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/05-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://ii-ss-05.json")
 		elif scenario_id == "06-rumanian-finish":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/06-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/06-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://rumanian-06.json")
 		elif scenario_id == "07-hubes-pocket":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/07-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/07-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://hube-07.json")
 		elif scenario_id == "09-kirovograd-armor-defense":
-			OS.set_environment("OCS_NATIVE_DATA", "data/packs/09-opening-data.json")
+			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/09-opening-data.json")
 			OS.set_environment("OCS_NATIVE_SAVE", "user://kirovograd-09.json")
 		else:
 			# 08 仍按 bridge.config.json 的数据/存档设置，清掉上一次 01 留下的覆盖。

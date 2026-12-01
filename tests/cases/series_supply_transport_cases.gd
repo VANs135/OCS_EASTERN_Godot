@@ -14,8 +14,8 @@ const SERIES_PATH := "res://scripts/rules/series/supply_transport.gd"
 const WORK_DUMPS_PATH := "res://works/third-winter/rules/supply_dumps.gd"
 const WORK_LOAD_PATH := "res://works/third-winter/rules/transport_load.gd"
 const WORK_AIR_PATH := "res://works/third-winter/rules/air_transport.gd"
-const FIXTURE_REL := "data/packs/08-logistics.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-logistics.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 const CURSOR := {"turn": 1, "phasing": "soviet", "phase": "movement"}
 

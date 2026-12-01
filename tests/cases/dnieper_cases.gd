@@ -10,8 +10,8 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
-const TERRAIN_REL := "data/packs/01-terrain.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
+const TERRAIN_REL := "works/third-winter/data/packs/01-terrain.json"
 
 # 随源库验收基线：四图可玩格、去重格边随地图库改动同步更新，不是规则常量。
 const HEX_COUNT := 8677

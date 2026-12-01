@@ -8,7 +8,7 @@ const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

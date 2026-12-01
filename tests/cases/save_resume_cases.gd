@@ -9,8 +9,8 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const NativeBridge := preload("res://scripts/session/native_bridge.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
-const VECTOR_REL := "data/packs/08-scorpion.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
+const VECTOR_REL := "works/third-winter/data/packs/08-scorpion.json"
 
 
 static func run(ctx: Dictionary) -> void:

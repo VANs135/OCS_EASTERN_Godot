@@ -11,7 +11,7 @@ signal bridge_log(message: String)
 
 const SESSION_SCRIPT := preload("res://scripts/session/local_session.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
-const DEFAULT_DATA := "data/packs/08-opening-data.json"
+const DEFAULT_DATA := "works/third-winter/data/packs/08-opening-data.json"
 const DEFAULT_SAVE := "user://scorpion-08.json"
 const DNEPER_SAVE := "user://dnieper-01.json"
 const KIROVOGRAD_SAVE := "user://kirovograd-09.json"
@@ -173,7 +173,7 @@ func _resolve_path(value: String) -> String:
 	return (base + "/" + value).simplify_path().replace("\\", "/")
 
 
-## 地图随项目走：开局包给 res://assets/images，这里解析成运行时绝对路径；
+## 地图随项目走：开局包给 res://works/third-winter/assets/images，这里解析成运行时绝对路径；
 ## 计数图仍按同一 imageDirectory 拼接，地图与辅助图都不再依赖外部素材根。
 func _native_model(raw_model: Dictionary) -> Dictionary:
 	var next: Dictionary = raw_model.duplicate(true)

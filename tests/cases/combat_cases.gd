@@ -10,8 +10,8 @@ const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 
-const FIXTURE_REL := "data/packs/08-combat.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-combat.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

@@ -191,7 +191,7 @@ static func _recovery_choices(ctx: Dictionary, stock: Dictionary, data: Dictiona
 
 
 static func _read(name: String) -> Dictionary:
-	var path := (ProjectSettings.globalize_path("res://").trim_suffix("/") + "/data/packs/" + name).simplify_path()
+	var path := (ProjectSettings.globalize_path("res://").trim_suffix("/") + "/works/third-winter/data/packs/" + name).simplify_path()
 	var result: Dictionary = JsonFile.read(path)
 	return result.value.document if result.ok else {}
 

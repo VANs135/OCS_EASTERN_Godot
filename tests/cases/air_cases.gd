@@ -16,7 +16,7 @@ const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const FIXTURE_REL := "data/packs/08-air.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-air.json"
 const AIR_TYPES := ["launch-air-mission", "respond-interception", "choose-air-aborts",
 	"choose-air-combat-unit", "choose-flak-loss", "return-aircraft", "settle-airfield-capacity",
 	"choose-airlift-landing", "choose-airlift-cargo", "choose-airdrop-cargo",

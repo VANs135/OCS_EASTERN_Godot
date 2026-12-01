@@ -7,7 +7,7 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
 const Rules := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_rules.gd")
 
-const PACK := "data/packs/07-opening-data.json"
+const PACK := "works/third-winter/data/packs/07-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:
@@ -122,7 +122,7 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(Rules.FRONT_BOUNDARIES.multiUnitFormationsPerFront) == 8, "07 每方面军 8 个多单位编制")
 	expect.call((Rules.OFF_MAP_AIR.hexes as Array).size() == 2, "07 两个地图外空军基地")
 	expect.call(bool(Rules.OFF_MAP_AIR.luftflotte4Immobile), "07 Luftflotte 4 不得移动")
-	var raw := FileAccess.get_file_as_string("res://scenarios/07-hubes-pocket/scenario.json")
+	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/07-hubes-pocket/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "07 剧本清单可读")
 	if manifest is Dictionary:

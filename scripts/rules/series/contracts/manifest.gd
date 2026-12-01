@@ -60,7 +60,7 @@ static func validate_work(value: Variant) -> Dictionary:
 		id_pattern.compile("^\\d{2}-[a-z0-9-]+$")
 		if id_pattern.search(scenario_id) == null:
 			return _fail("scenarios.id", "剧本 id %s 必须是 两位序号-kebab" % scenario_id)
-		var expected_path := "scenarios/%s/scenario.json" % scenario_id
+		var expected_path := "works/third-winter/scenarios/%s/scenario.json" % scenario_id
 		if str(item.get("path", "")) != expected_path:
 			return _fail("scenarios.path", "剧本 %s 的清单路径应为 %s" % [scenario_id, expected_path])
 		var declared_status := str(item.get("status", ""))

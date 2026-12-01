@@ -9,8 +9,8 @@ const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
-const BUNDLE_08_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
+const BUNDLE_08_REL := "works/third-winter/data/packs/08-opening-data.json"
 const SCENARIO_08 := "08-korsun-pocket"
 
 # 随源库验收基线：铁路边数随地图库改动同步更新，不是规则常量。

@@ -13,7 +13,7 @@ const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const UNIT := "campaign-setup:8"
 const UNIT_HEX := "D55.25"
 const ZOC_UNIT := "campaign-setup:84"

@@ -6,7 +6,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 
-const OPENING_REL := "data/packs/08-opening-data.json"
+const OPENING_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

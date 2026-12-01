@@ -9,7 +9,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 
-const FIXTURE_REL := "data/packs/08-combat-terrain.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-combat-terrain.json"
 const EPSILON := 1e-9
 
 

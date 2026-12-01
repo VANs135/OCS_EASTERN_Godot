@@ -10,7 +10,7 @@ const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd
 const DnieperCombatLosses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

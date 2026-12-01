@@ -9,7 +9,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 const S01 := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 
 const OPENING_FRONTS := [
 	{"front": 1, "posture": "offensive", "turnsInPosture": 3},

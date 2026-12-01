@@ -13,8 +13,8 @@ const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-poc
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 
-const FIXTURE_REL := "data/packs/08-retreat.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-retreat.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

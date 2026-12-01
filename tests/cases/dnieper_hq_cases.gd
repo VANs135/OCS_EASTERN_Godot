@@ -11,7 +11,7 @@ const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 
 ## Sov HQ 44th Army：combatStats.dropRange 10 / moveStats.dropRange 7。
 const HQ := "campaign-setup:661"

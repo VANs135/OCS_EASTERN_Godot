@@ -8,7 +8,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const RailConversion := preload("res://works/third-winter/rules/dnieper_rail_conversion.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const COMBAT := {"face": "combat", "marker": ""}
 
 

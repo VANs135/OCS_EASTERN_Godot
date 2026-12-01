@@ -13,7 +13,7 @@ const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

@@ -9,7 +9,7 @@ const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-poc
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const AirRefit := preload("res://works/third-winter/rules/air_refit.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const BASE_HEX := "s13.11"
 const BASE_DUMP := "axis:hex:s13.11"
 

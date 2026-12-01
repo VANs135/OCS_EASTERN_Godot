@@ -11,8 +11,8 @@ const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
-const RETREAT_REL := "data/packs/08-retreat.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
+const RETREAT_REL := "works/third-winter/data/packs/08-retreat.json"
 const WORKER := "setup:land:id:4114:1"
 const BUILD_HEX := "s15.01"
 const BUILD_DUMP := "axis:hex:s15.01"

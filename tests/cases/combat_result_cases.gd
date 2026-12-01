@@ -8,7 +8,7 @@ const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const ATTACKER := "setup:land:id:2069:1"
 const DEFENDER := "setup:land:id:3967:1"
 const TARGET := "s4.11"

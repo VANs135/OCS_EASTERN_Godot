@@ -37,7 +37,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_opening(expect: Callable, code: String, scenario: String) -> Dictionary:
-	var path := "data/packs/%s-opening-data.json" % code
+	var path := "works/third-winter/data/packs/%s-opening-data.json" % code
 	var loaded := ScorpionData.read_for(path, scenario)
 	expect.call(loaded.ok, loaded.get("errorMessage", "%s 实际开局数据可读" % code))
 	if not loaded.ok:

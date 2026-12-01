@@ -184,7 +184,7 @@ static func _test_session_branch(expect: Callable) -> void:
 
 static func _test_declarations(expect: Callable) -> void:
 	var root := ProjectSettings.globalize_path("res://")
-	var scenario := FileAccess.get_file_as_string(root + "scenarios/%s/scenario.json" % S09)
+	var scenario := FileAccess.get_file_as_string(root + "works/third-winter/scenarios/%s/scenario.json" % S09)
 	var scenario_data: Variant = JSON.parse_string(scenario)
 	expect.call(scenario_data is Dictionary, "09 scenario.json 可读")
 	if scenario_data is Dictionary:

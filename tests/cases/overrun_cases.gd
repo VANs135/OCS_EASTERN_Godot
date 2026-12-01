@@ -7,7 +7,7 @@ const Overrun := preload("res://works/third-winter/rules/overrun.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const ATTACKER := "setup:land:id:4031:1"
 const DEFENDER_HEX := "s4.12"
 

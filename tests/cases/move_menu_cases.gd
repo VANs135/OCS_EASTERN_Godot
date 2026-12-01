@@ -12,7 +12,7 @@ const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
 const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
 
-const OPENING_REL := "data/packs/08-opening-data.json"
+const OPENING_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

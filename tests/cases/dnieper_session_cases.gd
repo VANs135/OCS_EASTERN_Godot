@@ -9,7 +9,7 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const MAP_WIDTH := 11815
 const MAP_HEIGHT := 7590
 const CLICK_HEX := "D59.29"

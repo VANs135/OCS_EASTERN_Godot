@@ -88,7 +88,7 @@ static func _test_nine_status(expect: Callable) -> void:
 	if entry.ok:
 		expect.call(bool(entry.value.playable), "09 的 Godot 作品层入口已接通")
 		expect.call(str(entry.value.dataStatus) == "wired", "09 的 Godot 数据面已接线")
-	var raw := FileAccess.get_file_as_string("res://scenarios/09-kirovograd-armor-defense/scenario.json")
+	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/09-kirovograd-armor-defense/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "09 剧本清单可读")
 	if manifest is Dictionary:

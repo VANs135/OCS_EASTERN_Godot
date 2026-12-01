@@ -10,7 +10,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
-const FIXTURE_REL := "data/packs/08-barrage.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-barrage.json"
 const EPSILON := 1e-9
 
 

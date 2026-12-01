@@ -9,7 +9,7 @@ const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movemen
 const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const KIEW_HEX := "B3.24"
 const KIEW_SECOND := "B4.24"
 const GE_FORTRESS_IDS := ["campaign-setup:655", "campaign-setup:656",

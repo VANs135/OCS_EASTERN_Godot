@@ -81,7 +81,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_printed_replacements(expect: Callable) -> void:
-	var bundle := ScorpionData.read_for("data/packs/01-opening-data.json", "01-dnepr-battles")
+	var bundle := ScorpionData.read_for("works/third-winter/data/packs/01-opening-data.json", "01-dnepr-battles")
 	expect.call(bundle.ok, bundle.get("errorMessage", "读取印刷事件表"))
 	if not bundle.ok:
 		return

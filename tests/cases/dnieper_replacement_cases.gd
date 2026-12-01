@@ -11,7 +11,7 @@ const Reinforcement := preload("res://works/third-winter/rules/dnieper_reinforce
 const Rng := preload("res://scripts/core/rng.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

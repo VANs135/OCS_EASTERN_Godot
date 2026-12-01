@@ -8,8 +8,8 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const Remnants := preload("res://works/third-winter/rules/remnants.gd")
 
-const FIXTURE_REL := "data/packs/08-remnant-gen.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-remnant-gen.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
 
 static func run(ctx: Dictionary) -> void:

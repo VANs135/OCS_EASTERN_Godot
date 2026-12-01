@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="EASTERN OCS - Godot"
-config/description="EASTERN OCS 第三冬 · 纯 GDScript 引擎与客户端"
+config/name="OCS_EASTERN"
+config/description="OCS_EASTERN · 通规级 GDScript 引擎（v4.3），TTW 第三冬为 works/third-winter 下的一作"
 run/main_scene="res://menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

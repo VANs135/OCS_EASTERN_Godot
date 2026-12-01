@@ -8,7 +8,7 @@ const DnieperRailTransport := preload("res://works/third-winter/rules/dnieper_ra
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const SCENARIO := "01-dnepr-battles"
-const BUNDLE_REL := "data/packs/01-opening-data.json"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const BROAD_PATH := ["D55.5", "D56.5", "D56.6", "D56.7", "D55.8", "D55.9"]
 
 

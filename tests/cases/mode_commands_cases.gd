@@ -9,8 +9,8 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Reserves := preload("res://works/third-winter/rules/reserves.gd")
 
-const FIXTURE_REL := "data/packs/08-mode-commands.json"
-const BUNDLE_REL := "data/packs/08-opening-data.json"
+const FIXTURE_REL := "works/third-winter/data/packs/08-mode-commands.json"
+const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const EPSILON := 1e-9
 
 
