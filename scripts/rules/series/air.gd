@@ -42,3 +42,22 @@ static func flak_loss_candidates(ratings: Array, die: int) -> Array:
 		if is_equal_approx(float(ratings[index]), target):
 			candidates.append(index)
 	return candidates
+## §14.3a — 带括号的空战值不能发起空战（但仍可进入敌机所在格）。
+static func bracketed_value(value: int, printed_bracket: bool) -> bool:
+	return printed_bracket
+
+
+## §14.3a/§14.3c — 这一格是否还会打空战：只要有非括号值的一侧存在就继续；
+## 双方全是带括号值时，现存的飞机互不理会，任务直接继续。
+static func combat_possible(attacker_non_bracketed: int, defender_non_bracketed: int) -> bool:
+	return attacker_non_bracketed > 0 or defender_non_bracketed > 0
+
+
+## §14.3c — 攻击方全是带括号值时角色互换；双方全是时战斗结束。
+static func roles_swap(attacker_non_bracketed: int) -> bool:
+	return attacker_non_bracketed <= 0
+
+
+## §14.3b — 空战除 §21.4 远距离可选规则外没有其他修正。
+static func combat_modifier(_long_range_option: bool) -> int:
+	return 0

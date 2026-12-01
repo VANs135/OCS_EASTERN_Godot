@@ -3,11 +3,11 @@
 来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
 推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
 
-规则点 RULES：46 条；条款登记 CLAUSES：30 条。
+规则点 RULES：47 条；条款登记 CLAUSES：30 条。
 
 | 状态 | 条数 |
 | --- | --- |
-| 两层共用 | 43 |
+| 两层共用 | 44 |
 | 通规层已覆盖 | 33 |
 
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
@@ -43,6 +43,7 @@
 | `visibility.fog` | CLAUSES | OCS v4.3 §4.9a–e、§4.8b | 两层共用 | scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/stacking.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/stacking.gd |
 | `weather` | CLAUSES | OCS v4.3 §17.0a–d | 通规层已覆盖 | scripts/rules/series/weather.gd | — |
 | `air.glider` | RULES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
+| `air.mission` | RULES | OCS v4.3 §14.2a–f、§14.4a–g | 两层共用 | scripts/rules/series/air_mission.gd<br>scripts/rules/series/airbase.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/hex_grid.gd<br>scripts/rules/series/air.gd | works/third-winter/rules/air_operations.gd<br>works/third-winter/rules/air_refit.gd |
 | `airbase.work` | RULES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `artillery` | RULES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `barrage.limits` | RULES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/table_loader.gd | works/third-winter/rules/barrage.gd |

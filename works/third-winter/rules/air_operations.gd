@@ -10,6 +10,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const Air := preload("res://scripts/rules/series/air.gd")
+const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
@@ -19,12 +20,11 @@ const Airdrop := preload("res://works/third-winter/rules/airdrop.gd")
 const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 
 ## 14.2a：单次任务最多四架。
-const MAX_AIRCRAFT := 4
+const MAX_AIRCRAFT := AirMission.MAX_AIRCRAFT_PER_MISSION
 ## 空中开火源：移动、反应、追击三个阶段（series/fire-timing.ts）。
 const AIR_PHASES := ["movement", "reaction", "exploitation"]
 ## 14.2e：任务归属段。`barrage` 与 `trainbusting` 属炮击段，其余属移动段。
-const MISSION_SEGMENTS := {"barrage": "barrage", "trainbusting": "barrage", "hip-shoot": "movement",
-	"fighter-sweep": "movement", "base-transfer": "movement", "transport": "movement", "air-drop": "movement"}
+const MISSION_SEGMENTS := AirMission.MISSION_SEGMENTS
 const LAUNCHABLE := ["barrage", "trainbusting", "hip-shoot", "fighter-sweep", "base-transfer", "transport", "air-drop"]
 const CARGO_MISSIONS := ["transport", "air-drop"]
 
