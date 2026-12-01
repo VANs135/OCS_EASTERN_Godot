@@ -5,12 +5,15 @@ extends RefCounted
 ## 本版口径：
 ## - 炮击只接地面火炮（定义 combatStats/moveStats.barrage），费用从单个具象堆直取；
 ## - 地面战斗沿用 08 的 CRT 掷骰（surprise→shift→combat），守方补给按有补给处理，
-##   战斗选项（o）一律按额外步损结算，撤退窗口尚未迁移；
+##   战斗选项（o）一律按额外步损结算；撤退窗口已接（r 选项 → 9.12 撤退），撤退距离、
+##   敌占格禁入、进敌方 ZOC 整堆 DG 与第二步 DG 的判定统一走通规 §9.12（SeriesRetreat）；
+##   本文件只留盘面事实（哪格有原始 ZOC、谁在格内）与落位顺序；
 ## - 损失经 dnieper_combat_losses 落账（4.6 折算、HQ VP/恢复掷骰）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 const SeriesLossOrder := preload("res://scripts/rules/series/combat_loss_order.gd")
+const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
@@ -1114,12 +1117,15 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 
 
 static func _retreat_hex_ok(units: Dictionary, hex: String, side: String) -> bool:
+	var enemy_combat_present := false
 	for id: String in units:
 		var unit: Dictionary = units[id]
 		if str(unit.get("hex", "")) == hex and str(unit.get("side", "")) != side \
 				and unit.get("combat") == true:
-			return false
-	return true
+			enemy_combat_present = true
+			break
+	## §9.12f：战斗开始时/当前含敌方战斗单位的格不可穿越。
+	return not SeriesRetreat.entry_blocked(enemy_combat_present)
 
 
 ## OCS 9.12e：进入敌方未抵消 ZOC 时整堆 DG；进入前已 DG 的战斗单位须再吃一步损失。
@@ -1130,13 +1136,16 @@ static func _retreat_step_effects(entered_raw_enemy_zoc: bool, second_retreat_he
 		if unit.get("combat") == true:
 			combat_present = true
 			break
-	var entered_zoc := entered_raw_enemy_zoc and combat_present
+	## §9.12e：进敌方未抵消 ZOC 且堆内有战斗单位才整堆 DG。
+	var entered_zoc: bool = SeriesRetreat.ezoc_takes_dg(entered_raw_enemy_zoc, combat_present)
 	var candidates := []
 	if entered_zoc:
 		for unit: Dictionary in units:
 			if unit.get("combat") == true and unit.get("disorganized") == true:
 				candidates.append(str(unit.get("id", "")))
-	return {"disorganize": entered_zoc or (second_retreat_hex and combat_present),
+	## §9.12a/§9.12e：进 ZOC 即 DG；第二步（step_index 1）战斗单位再吃一次 DG。
+	var disorganize: bool = SeriesRetreat.hex_takes_dg(entered_zoc, 1 if second_retreat_hex else 0, combat_present)
+	return {"disorganize": disorganize,
 		"lossCandidates": candidates}
 
 
