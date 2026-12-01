@@ -13,7 +13,7 @@
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
 | --- | --- | --- | --- | --- | --- |
 | `air.glider` | CLAUSES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
-| `airbase.work` | CLAUSES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
+| `airbase.work` | CLAUSES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `airdrop` | CLAUSES | OCS v4.3 §14.10b–d | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
 | `artillery` | CLAUSES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `barrage.limits` | CLAUSES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/table_loader.gd | works/third-winter/rules/barrage.gd |
@@ -45,7 +45,8 @@
 | `air.glider` | RULES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
 | `air.mission` | RULES | OCS v4.3 §14.2a–f、§14.4a–g | 两层共用 | scripts/rules/series/air_mission.gd<br>scripts/rules/series/airbase.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/hex_grid.gd<br>scripts/rules/series/air.gd | works/third-winter/rules/air_operations.gd<br>works/third-winter/rules/air_refit.gd |
 | `air.transport` | RULES | OCS v4.3 §14.9a–f | 两层共用 | scripts/rules/series/air_transport.gd | works/third-winter/rules/air_transport.gd |
-| `airbase.work` | RULES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
+| `airbase.base` | RULES | OCS v4.3 §15.0a–d、§15.1、§15.2 | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/airfield_work.gd | works/third-winter/rules/airfield_work.gd |
+| `airbase.work` | RULES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `artillery` | RULES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `barrage.limits` | RULES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/table_loader.gd | works/third-winter/rules/barrage.gd |
 | `barrage.observation` | RULES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/table_loader.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
@@ -75,7 +76,6 @@
 | `naval.ports` | RULES | OCS v4.3 §19.0a–e | 通规层已覆盖 | scripts/rules/series/naval/ports.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/sealift.gd | — |
 | `naval.sealift` | RULES | OCS v4.3 §19.0f | 通规层已覆盖 | scripts/rules/series/naval/sealift.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/ports.gd | — |
 | `naval.ships` | RULES | OCS v4.3 §18.1 | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ships.gd | — |
-| `numbers.rounding` | RULES | OCS v4.3 §4.1–§4.3 | 两层共用 | scripts/rules/series/rounding.gd | works/third-winter/rules/dnieper_combat_losses.gd |
 | `overrun` | RULES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
 | `phase.exploitation` | RULES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
 | `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |
