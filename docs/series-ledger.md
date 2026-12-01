@@ -35,7 +35,7 @@
 | `naval.landing` | CLAUSES | OCS v4.3 §18.4d | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ports.gd | — |
 | `overrun` | CLAUSES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
 | `phase.exploitation` | CLAUSES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
-| `phase.reaction` | CLAUSES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |
+| `phase.reaction` | CLAUSES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/phase_order.gd<br>scripts/rules/series/reaction_phase.gd | — |
 | `sequence.simulcast` | CLAUSES | OCS v4.3 §2.4 | 两层共用 | scripts/rules/series/simulcast.gd<br>scripts/rules/series/step_loss.gd | works/third-winter/rules/combat_losses.gd<br>works/third-winter/rules/dnieper_fortress.gd<br>works/third-winter/rules/dnieper_kampfgruppe.gd<br>works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd<br>works/third-winter/rules/remnants.gd |
 | `supply.capture` | CLAUSES | OCS v4.3 §12.11 | 通规层已覆盖 | scripts/rules/series/capture.gd | — |
 | `supply.special` | CLAUSES | OCS v4.3 §12.9a–c | 通规层已覆盖 | scripts/rules/series/supply_requirements.gd | — |
@@ -82,7 +82,7 @@
 | `numbers.rounding` | RULES | OCS v4.3 §4.1–§4.3 | 两层共用 | scripts/rules/series/rounding.gd | works/third-winter/rules/dnieper_combat_losses.gd |
 | `overrun` | RULES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
 | `phase.exploitation` | RULES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
-| `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |
+| `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/phase_order.gd<br>scripts/rules/series/reaction_phase.gd | — |
 | `reinforcement` | RULES | OCS v4.3 §13.6a–§13.6c | 两层共用 | scripts/rules/series/reinforcement.gd | works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd |
 | `replacement` | RULES | OCS v4.3 §13.5a–§13.5c | 通规层已覆盖 | scripts/rules/series/replacement.gd | — |
 | `sequence.simulcast` | RULES | OCS v4.3 §2.4 | 两层共用 | scripts/rules/series/simulcast.gd<br>scripts/rules/series/step_loss.gd | works/third-winter/rules/combat_losses.gd<br>works/third-winter/rules/dnieper_fortress.gd<br>works/third-winter/rules/dnieper_kampfgruppe.gd<br>works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd<br>works/third-winter/rules/remnants.gd |
