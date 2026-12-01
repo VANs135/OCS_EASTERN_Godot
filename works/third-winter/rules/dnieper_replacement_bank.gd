@@ -16,6 +16,16 @@ static func initial(pools: Dictionary) -> Dictionary:
 			var key := "eq%d" % rating
 			pool[key] = int(source.get(key, 0))
 		result[side] = pool
+		var declared: Variant = source.get("special", [])
+		if declared is Array:
+			pool.special = []
+			for category: Variant in declared:
+				(pool.special as Array).append(str(category))
+		elif int(declared) > 0:
+			# 旧数据/印刷表只给"特殊补员 n 个"、没给类别：留未分类占位，
+			# 重建时按未知类别干净拒绝，别在不存在的类别上瞎猜。
+			for _index in range(int(declared)):
+				(pool.special as Array).append("untyped")
 	return result
 
 
@@ -57,7 +67,13 @@ static func credit_special(state: Dictionary, side: String, results: Array) -> v
 
 static func special_results(state: Dictionary, side: String) -> Array:
 	var pool: Dictionary = _pools(state)[side]
-	var results: Array = pool.special.duplicate()
+	var special: Variant = pool.get("special", [])
+	var results: Array = []
+	if special is Array:
+		results = (special as Array).duplicate()
+	elif int(special) > 0:
+		for _index in range(int(special)):
+			results.append("untyped")
 	for _index in range(int(pool.tiger)):
 		results.append("tiger")
 	return results
@@ -104,7 +120,8 @@ static func _publish(state: Dictionary, pools: Dictionary) -> void:
 static func _pools(state: Dictionary) -> Dictionary:
 	var existing: Variant = state.get("campaign", {}).get("replacementPools")
 	if existing is Dictionary:
-		return existing
+		# 数据包按印刷表给形状（special 可能是个数量），一律先归一成 standard 池。
+		return initial(existing)
 	var pools := initial({})
 	for side: String in SIDES:
 		var legacy: Dictionary = state.get("replacementHoldings", {}).get(side, {})
