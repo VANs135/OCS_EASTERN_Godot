@@ -274,6 +274,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		for rule: String in CampaignReinforcement.optional_rules(data):
 			if (state.get("optionalRules", []) as Array).has(rule):
 				continue
+			# 可选规则只在原文允许的回合起才给启用入口（"on or after this turn"）。
+			var first_turn := CampaignReinforcement.optional_rule_turn(data, rule)
+			if first_turn > 0 and int(state.get("turn", 1)) < first_turn:
+				continue
 			rows.append({"key": "action:%d:optional:%s" % [revision, rule],
 				"label": "启用可选规则 %s%s" % [rule, "（Operation Margarethe，苏军 +2 VP）" if rule == "4.1" else ""],
 				"actions": [{"type": "enable-campaign-optional-rule", "rule": rule}]})

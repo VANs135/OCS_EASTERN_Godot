@@ -190,6 +190,26 @@ static func optional_rules(data: Dictionary) -> Array:
 	return result
 
 
+## 某条可选规则最早可在哪一回合启用（原文 "on or after this turn"）；包里没有则返回 0。
+static func optional_rule_turn(data: Dictionary, rule: String) -> int:
+	var earliest := 0
+	var root: Dictionary = schedule(data)
+	for turn: Variant in root:
+		var window: Variant = root[turn]
+		if not window is Dictionary:
+			continue
+		for side: Variant in (window as Dictionary):
+			var list: Variant = (window as Dictionary)[side]
+			if not list is Array:
+				continue
+			for raw: Variant in list:
+				if raw is Dictionary and str((raw as Dictionary).get("optional", "")) == rule:
+					var number := int(turn)
+					if earliest == 0 or number < earliest:
+						earliest = number
+	return earliest
+
+
 static func _execute(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
 		window: Dictionary) -> Dictionary:
 	var order_id := str(action.get("orderId", ""))

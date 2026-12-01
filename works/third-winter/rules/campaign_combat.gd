@@ -73,7 +73,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_EXPLOIT_END:
 			return _complete_exploitation(state, actor)
 		TYPE_CLEANUP_END:
-			return _complete_cleanup(state, actor)
+			return _complete_cleanup(state, actor, data)
 		TYPE_MOVE:
 			return CampaignMovement.apply(state, actor, action, data, false)
 		TYPE_RELEASE:
@@ -166,7 +166,7 @@ static func _complete_exploitation(state: Dictionary, actor: String) -> Dictiona
 
 
 ## 清整（OCS 13.8/12.5b）：解除 DG、清油料与阶段账本，然后换手或进下一回合。
-static func _complete_cleanup(state: Dictionary, actor: String) -> Dictionary:
+static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary = {}) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "cleanup":
 		return Result.failure("campaign_cleanup_closed", "当前不是清整阶段")
@@ -210,7 +210,7 @@ static func _complete_cleanup(state: Dictionary, actor: String) -> Dictionary:
 		if when_value is Dictionary:
 			var date := str((when_value as Dictionary).get("date", ""))
 			if date != "":
-				next.when.date = _next_date(date)
+				next.when.date = _next_date(date, int(next.get("turn", 1)), data)
 		next.erase("weather")
 		next.cursor = {"first": first, "phasing": first, "phase": "pre-turn", "segment": "weather"}
 	return Result.success(next)
@@ -1607,7 +1607,18 @@ static func _load_table(file_name: String) -> Dictionary:
 	return Crt.load_table(path)
 
 
-static func _next_date(date: String) -> String:
+## 回合日期轨（TTW 半周轨）：数据包 `view.turnDates` 按回合号给日期；
+## 缺表时退回"每回合 +1 天"，仅作无日历数据的兜底。
+static func _next_date(date: String, turn: int, data: Dictionary) -> String:
+	var dates: Variant = (data.get("view", {}) as Dictionary).get("turnDates", [])
+	if dates is Array and turn >= 1 and turn <= (dates as Array).size():
+		var scheduled := str((dates as Array)[turn - 1])
+		if scheduled != "":
+			return scheduled
+	return _next_date_plus_day(date)
+
+
+static func _next_date_plus_day(date: String) -> String:
 	var parts := date.split("-")
 	if parts.size() != 3:
 		return date
