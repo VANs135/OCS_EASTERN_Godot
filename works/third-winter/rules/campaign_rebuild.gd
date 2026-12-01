@@ -1,6 +1,8 @@
 ## TTW SR §1.7a/b 的重建与特殊补员，以及 OCS v4.3 §13.9-1 地面整编。
 ## 印刷步数、行动值、费用与资格取自双方手册 p.3 的重建表。
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Consolidation := preload("res://scripts/rules/series/consolidation.gd")
@@ -408,6 +410,7 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 		return [{"kind": "rvgk", "key": "RVGK-1"}, {"kind": "rvgk", "key": "RVGK-2"}]
 	var result: Array = []
 	var network: Variant = Supply.network_for(state, data, "axis")
+	var enemy_zoc := _unnegated_enemy_zoc(state, actor, data)
 	var units: Dictionary = _units(state)
 	for raw_id: Variant in units:
 		var hq: Dictionary = units[raw_id]
@@ -415,6 +418,9 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 			continue
 		var hex := str(hq.get("hex", ""))
 		if hex == "" or _in_dead_pile(hq):
+			continue
+		# 13.5a：重建落点不可在未抵消的敌方 ZOC 内（格内有己方战斗单位即抵消，4.5b）。
+		if enemy_zoc.has(hex):
 			continue
 		var kessel := bool((hq.get("headquarters", {}) as Dictionary).get("kessel", false)) \
 			or str(hq.get("hqKind", "")) == "kessel"
@@ -434,6 +440,22 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 		if not result.has(site):
 			result.append(site)
 	return result
+
+
+## OCS v4.3 §13.5a + §4.5b：未抵消的敌方 ZOC 格集合。
+## 格内有己方战斗单位即抵消该格敌方 ZOC（该单位本阶段不再消耗 MP，由移动规则施加）。
+static func _unnegated_enemy_zoc(state: Dictionary, side: String, data: Dictionary) -> Array:
+	var units: Dictionary = _units(state)
+	var raw: Array = SupplyPosition.enemy_zoc(units, side, data)
+	var friendly := {}
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != side or unit.get("combat") != true:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex != "":
+			friendly[hex] = true
+	return SeriesZoc.unnegated(raw, friendly)
 
 
 static func _consolidation_groups(state: Dictionary, actor: String, data: Dictionary) -> Array:
