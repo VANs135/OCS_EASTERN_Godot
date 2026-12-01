@@ -11,19 +11,7 @@ const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-poc
 const ScorpionOpening := preload("res://works/third-winter/scenarios/08-korsun-pocket/opening.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
-const DnieperOpening := preload("res://works/third-winter/scenarios/01-dnepr-battles/opening.gd")
-const GotterdammerungOpening := preload("res://works/third-winter/scenarios/02-gotterdammerung/opening.gd")
-const GotterdammerungMatch := preload("res://works/third-winter/scenarios/02-gotterdammerung/gotterdammerung_match.gd")
-const FireBrigadeOpening := preload("res://works/third-winter/scenarios/04-mansteins-fire-brigade/opening.gd")
-const FireBrigadeMatch := preload("res://works/third-winter/scenarios/04-mansteins-fire-brigade/fire_brigade_match.gd")
-const IiSsOpening := preload("res://works/third-winter/scenarios/05-ii-ss-pz-corps-strike/opening.gd")
-const IiSsMatch := preload("res://works/third-winter/scenarios/05-ii-ss-pz-corps-strike/ii_ss_match.gd")
-const RumanianOpening := preload("res://works/third-winter/scenarios/06-rumanian-finish/opening.gd")
-const RumanianMatch := preload("res://works/third-winter/scenarios/06-rumanian-finish/rumanian_match.gd")
-const HubeOpening := preload("res://works/third-winter/scenarios/07-hubes-pocket/opening.gd")
-const HubeMatch := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_match.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
-const CampaignScenario := preload("res://works/third-winter/runtime/campaign_scenario.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/opening.gd")
@@ -59,20 +47,9 @@ static func open(data: Dictionary, seed: float) -> Dictionary:
 	if not assembly.ok:
 		return assembly
 	var opening: Dictionary
-	if _is_dnieper(data):
-		opening = DnieperOpening.create_record(data.opening, seed, data)
-	elif _is_gotterdammerung(data):
-		opening = GotterdammerungOpening.create_record(data.opening, seed, data)
-	elif _is_red_thunder(data):
-		opening = CampaignScenario.create_record(data.opening, seed, data)
-	elif _is_fire_brigade(data):
-		opening = FireBrigadeOpening.create_record(data.opening, seed, data)
-	elif _is_ii_ss(data):
-		opening = IiSsOpening.create_record(data.opening, seed, data)
-	elif _is_rumanian(data):
-		opening = RumanianOpening.create_record(data.opening, seed, data)
-	elif _is_hube(data):
-		opening = HubeOpening.create_record(data.opening, seed, data)
+	if _is_dnieper(data) or _is_gotterdammerung(data) or _is_red_thunder(data) \
+			or _is_fire_brigade(data) or _is_ii_ss(data) or _is_rumanian(data) or _is_hube(data):
+		opening = Campaign.create_record(data.opening, seed, data)
 	elif _is_kirovograd(data):
 		opening = KirovogradOpening.create_record(data.opening, seed, data)
 	else:
@@ -461,54 +438,13 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 	for action: Dictionary in actions:
 		_command_count += 1
 		var seat := _actor() if seat_override == "" else seat_override
-		if _is_dnieper_session():
-			var dnieper := Campaign.submit(next, seat,
+		if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
+				or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
+			var campaign := Campaign.submit(next, seat,
 				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not dnieper.ok:
-				return dnieper
-			next = dnieper.value.record
-			continue
-		if _is_gotterdammerung_session():
-			var gotterdammerung := GotterdammerungMatch.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not gotterdammerung.ok:
-				return gotterdammerung
-			next = gotterdammerung.value.record
-			continue
-		if _is_red_thunder_session():
-			var red_thunder := CampaignScenario.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not red_thunder.ok:
-				return red_thunder
-			next = red_thunder.value.record
-			continue
-		if _is_fire_brigade_session():
-			var fire_brigade := FireBrigadeMatch.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not fire_brigade.ok:
-				return fire_brigade
-			next = fire_brigade.value.record
-			continue
-		if _is_ii_ss_session():
-			var ii_ss := IiSsMatch.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not ii_ss.ok:
-				return ii_ss
-			next = ii_ss.value.record
-			continue
-		if _is_rumanian_session():
-			var rumanian := RumanianMatch.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not rumanian.ok:
-				return rumanian
-			next = rumanian.value.record
-			continue
-		if _is_hube_session():
-			var hube := HubeMatch.submit(next, seat,
-				{"id": "native:%d" % _command_count, "expectedRevision": next.revision, "action": action}, _data)
-			if not hube.ok:
-				return hube
-			next = hube.value.record
+			if not campaign.ok:
+				return campaign
+			next = campaign.value.record
 			continue
 		if _is_kirovograd_session():
 			var kirovograd := KirovogradMatch.submit(next, seat,
