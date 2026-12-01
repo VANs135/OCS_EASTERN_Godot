@@ -31,9 +31,17 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	for key: String in ["units", "dumps"]:
 		if not opening.get(key) is Dictionary:
 			return Result.failure("opening_data_shape", "%s 初设缺少 %s" % [scenario_id, key])
-	for key: String in ["pieces", "lossChoices", "pool"]:
-		if not opening.get(key) is Array:
-			return Result.failure("opening_data_shape", "%s 初设缺少 %s" % [scenario_id, key])
+	# lossChoices 只有战役家族（走 Campaign）用；09 的初设器不带这一步，缺省即空表。
+	if not opening.get("pieces") is Array:
+		return Result.failure("opening_data_shape", "%s 初设缺少 pieces" % scenario_id)
+	if opening.has("lossChoices") and not opening.get("lossChoices") is Array:
+		return Result.failure("opening_data_shape", "%s 初设的 lossChoices 不是数组" % scenario_id)
+	# 池子两种叫法：08/02–07 用 pool，09 用 alertPool（它抽的是警戒营）。至少有一个，且是数组。
+	if not opening.has("pool") and not opening.has("alertPool"):
+		return Result.failure("opening_data_shape", "%s 初设缺少 pool/alertPool" % scenario_id)
+	for key: String in ["pool", "alertPool"]:
+		if opening.has(key) and not opening.get(key) is Array:
+			return Result.failure("opening_data_shape", "%s 初设的 %s 不是数组" % [scenario_id, key])
 	for unit: Variant in opening.units.values():
 		if not unit is Dictionary or not hexes.has(unit.get("hex")):
 			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
@@ -43,9 +51,13 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 
 
 static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Dictionary) -> bool:
-	if not data is Dictionary or not data.get("airBases") is Array or not data.get("alertProfiles") is Dictionary \
-			or not data.get("controlSites") is Array or not data.get("frontControl") is Dictionary:
+	# 三作通用：只有 airBases 必填。控制点、方面军线、警戒营档案不是每本剧本都有，
+	# 09 的部署块里连键都没有——缺项按空表处理，不按"数据坏了"处理。
+	if not data is Dictionary or not data.get("airBases") is Array:
 		return false
+	var profiles: Dictionary = data.get("alertProfiles", {}) if data.get("alertProfiles") is Dictionary else {}
+	var sites: Array = data.get("controlSites", []) if data.get("controlSites") is Array else []
+	var front: Dictionary = data.get("frontControl", {}) if data.get("frontControl") is Dictionary else {}
 	var bases: Dictionary = {}
 	for base: Variant in data.airBases:
 		if not base is Dictionary or not hexes.has(base.get("hex")) or bases.has(base.hex) \
@@ -54,18 +66,18 @@ static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Diction
 		bases[base.hex] = true
 	# 只有 08 那类"警戒营档案池"才做逐条对表：02–07 的 pool 是飞机池（definition 是机型 id），
 	# alertProfiles 为空，拿它去查必然落空——不是数据有问题，是拿错了尺子。
-	if not data.alertProfiles.is_empty():
+	if not profiles.is_empty():
 		for alert: Variant in opening.pool:
 			if not alert is Dictionary or not alert.get("definition") is String:
 				return false
-			var profile: Variant = data.alertProfiles.get(alert.definition)
+			var profile: Variant = profiles.get(alert.definition)
 			if not profile is Dictionary or profile.get("definition") != alert.definition or profile.get("side") != "axis" \
 					or not (profile.get("printedRe") is int or profile.get("printedRe") is float) or profile.get("stepsLost") != 0:
 				return false
-	for hex: Variant in data.controlSites:
+	for hex: Variant in sites:
 		if not hex is String or not hexes.has(hex):
 			return false
-	for hex: String in data.frontControl:
-		if not hexes.has(hex) or data.frontControl[hex] not in ["axis", "soviet"]:
+	for hex: String in front:
+		if not hexes.has(hex) or front[hex] not in ["axis", "soviet"]:
 			return false
 	return true
