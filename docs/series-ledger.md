@@ -3,11 +3,11 @@
 来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
 推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
 
-规则点 RULES：53 条；条款登记 CLAUSES：30 条。
+规则点 RULES：54 条；条款登记 CLAUSES：30 条。
 
 | 状态 | 条数 |
 | --- | --- |
-| 两层共用 | 50 |
+| 两层共用 | 51 |
 | 通规层已覆盖 | 33 |
 
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
@@ -85,6 +85,7 @@
 | `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/phase_order.gd<br>scripts/rules/series/reaction_phase.gd | — |
 | `reinforcement` | RULES | OCS v4.3 §13.6a–§13.6c | 两层共用 | scripts/rules/series/reinforcement.gd | works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd |
 | `replacement` | RULES | OCS v4.3 §13.5a–§13.5c | 通规层已覆盖 | scripts/rules/series/replacement.gd | — |
+| `retreat` | RULES | OCS v4.3 §9.12–§9.12g | 两层共用 | scripts/rules/series/retreat.gd | works/third-winter/rules/retreat.gd |
 | `sequence.simulcast` | RULES | OCS v4.3 §2.4 | 两层共用 | scripts/rules/series/simulcast.gd<br>scripts/rules/series/step_loss.gd | works/third-winter/rules/combat_losses.gd<br>works/third-winter/rules/dnieper_fortress.gd<br>works/third-winter/rules/dnieper_kampfgruppe.gd<br>works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd<br>works/third-winter/rules/remnants.gd |
 | `supply.attrition` | RULES | OCS v4.3 §12.8b–c、Charts p.2 | 两层共用 | scripts/rules/series/step_loss.gd<br>scripts/rules/series/attrition.gd<br>scripts/rules/series/breakout.gd | works/third-winter/rules/dnieper_supply_stage.gd |
 | `supply.board` | RULES | OCS v4.3 §12.3 | 两层共用 | scripts/rules/series/hq.gd<br>scripts/rules/series/supply_network.gd<br>scripts/rules/series/supply_requirements.gd<br>scripts/rules/series/trace_targets.gd | works/third-winter/rules/dnieper_fuel.gd |

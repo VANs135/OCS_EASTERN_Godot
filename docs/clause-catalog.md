@@ -3,14 +3,14 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 429 条，未引用 27 条。
+条款 451 条，已引用 431 条，未引用 26 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
 | §1.0 | 比例 | — |
 | §2.0 | 游戏流程 | — |
-| §2.1 | 游戏回合 | — |
-| §2.2 | 游戏流程概览 | exploitation_phase、fire_timing、ground_activity、reaction_phase |
+| §2.1 | 游戏回合 | phase_order |
+| §2.2 | 游戏流程概览 | exploitation_phase、fire_timing、ground_activity、phase_order、reaction_phase、ruleset |
 | §2.3 | 游戏流程概述 | fire_timing |
 | §2.4 | 同步操作回合 | ruleset、simulcast |
 | §3.0 | 单位和标记 | — |
@@ -122,10 +122,10 @@
 | §6.3 | 移动的限制 | overrun |
 | §6.3a | 只有指定的玩家才能在给定的阶段中移动他的地 | overrun |
 | §6.3b | 接敌。除非 | overrun |
-| §7.0 | 反应阶段 | reaction_phase、ruleset |
-| §7.0a | 在此阶段唯一可以行动的地面单位，是非阶段玩家 | reaction_phase、ruleset |
-| §7.0b | 反应阶段中，轰炸和突袭的结算照常 | reaction_phase、ruleset |
-| §7.0c | 非阶段玩家的舰船和激活的飞机均可在此阶段使 | reaction_phase、ruleset |
+| §7.0 | 反应阶段 | phase_order、reaction_phase、ruleset |
+| §7.0a | 在此阶段唯一可以行动的地面单位，是非阶段玩家 | phase_order、reaction_phase、ruleset |
+| §7.0b | 反应阶段中，轰炸和突袭的结算照常 | phase_order、reaction_phase、ruleset |
+| §7.0c | 非阶段玩家的舰船和激活的飞机均可在此阶段使 | phase_order、reaction_phase、ruleset |
 | §8.0 | 突袭 | overrun、reaction_phase、ruleset |
 | §8.1 | 突袭的限制 | constants、overrun、ruleset |
 | §8.1a | 移动中的单位每突袭一次便消耗 | constants、overrun、ruleset |
@@ -176,13 +176,13 @@
 | §9.11b | 以”L”开头，后加数字的战斗结果，必须作为军力 | combat_outcome、combat_steps、ruleset、step_loss |
 | §9.11c | 军力损失的分配。在战斗中，AR | combat_loss_order、combat_steps、ruleset、step_loss |
 | §9.11d | 军力损失的效果。损失了一点或多点军力的多军 | combat_steps、combat_terrain、ruleset、step_loss |
-| §9.12 | 撤退及战后推进 | combat_steps、ruleset |
-| §9.12a | 战斗表上的”DG”结果会强制所有防御单位立即进 | combat_steps、ruleset |
-| §9.12b | MA | combat_steps、ruleset |
-| §9.12c | 方向。双方玩家分别撤退自己的单位。撤退单位 | combat_steps、ruleset |
-| §9.12d | 跟随。未参加战斗的战斗单位和编内卡车可以在 | combat_steps、ruleset |
-| §9.12e | 敌方 | combat_steps、ruleset |
-| §9.12g | 战后推进。如果所有防御方单位都被摧毁或撤退 | combat_steps、ruleset |
+| §9.12 | 撤退及战后推进 | combat_steps、retreat、ruleset |
+| §9.12a | 战斗表上的”DG”结果会强制所有防御单位立即进 | combat_steps、retreat、ruleset |
+| §9.12b | MA | combat_steps、retreat、ruleset |
+| §9.12c | 方向。双方玩家分别撤退自己的单位。撤退单位 | combat_steps、retreat、ruleset |
+| §9.12d | 跟随。未参加战斗的战斗单位和编内卡车可以在 | combat_steps、retreat、ruleset |
+| §9.12e | 敌方 | combat_steps、retreat、ruleset |
+| §9.12g | 战后推进。如果所有防御方单位都被摧毁或撤退 | combat_steps、retreat、ruleset |
 | §9.13 | 进击结果 | combat_outcome、combat_steps、ruleset |
 | §9.13a | 被标记为进击的单位可以在之后的进击阶段(11.0) | combat_steps、ruleset |
 | §9.13b | 在下列情况下忽略战斗表的进击结果 | combat_outcome、combat_steps、ruleset |
@@ -463,7 +463,6 @@
 
 - §1.0 比例
 - §2.0 游戏流程
-- §2.1 游戏回合
 - §3.0 单位和标记
 - §3.1 地面单位
 - §3.1a 移动类型。颜色表示地面单位的移动类型：步行

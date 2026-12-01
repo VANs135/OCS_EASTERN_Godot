@@ -17,6 +17,7 @@ const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
+const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
 
@@ -241,7 +242,7 @@ static func _retreat_neighbors(origin: String, path: Array, side: String, combat
 	var last := str(path[-1] if path.size() > 0 else origin)
 	var result: Array = []
 	for hex_id: String in graph.get("neighbors", {}).get(last, []):
-		if hex_id == origin or path.has(hex_id) or held.has(hex_id) or sources.has(hex_id):
+		if hex_id == origin or path.has(hex_id) or SeriesRetreat.entry_blocked(held.has(hex_id)) or sources.has(hex_id):
 			continue
 		result.append(hex_id)
 	return result
@@ -383,15 +384,15 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 	# retreatStepEffects（§9.12a/§9.12e）：撤退 ZOC 不可抵消；第二格强制 DG。
 	var combat_present: bool = moving.any(func(id): return units[str(id)].get("combat") == true)
 	var entered_zoc: bool = raw_zoc.has(to) and combat_present
-	var second_hex: bool = index == 1
-	var disorganize_hex: bool = entered_zoc or (second_hex and combat_present)
+	var disorganize_hex := SeriesRetreat.hex_takes_dg(entered_zoc, index, combat_present)
 	var candidates: Array = []
 	if entered_zoc:
 		for id: String in moving:
 			var unit: Dictionary = units[str(id)]
 			if unit.get("combat") == true and unit.get("disorganized", false) == true:
 				candidates.append(str(id))
-	if candidates.size() > 0 and (loss == null or not candidates.has(str(loss))):
+	if SeriesRetreat.ezoc_stack_loses_step(entered_zoc, not candidates.is_empty()) \
+			and (loss == null or not candidates.has(str(loss))):
 		var descriptor := {"kind": "retreat-zoc-loss", "origin": str(route.get("origin", "")),
 			"hex": to, "step": index, "candidates": candidates, "group": str(route.get("group", ""))}
 		var pending := Result.failure("retreat_zoc_loss_choice", "请选择在敌方 ZOC 内被迫损一步的 DG 单位")

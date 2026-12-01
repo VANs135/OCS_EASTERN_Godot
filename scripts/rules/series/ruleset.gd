@@ -64,6 +64,7 @@ const NAVAL_AMPHIBIOUS := "naval.amphibious"
 const NAVAL_BEACH_ASSAULT := "naval.beach-assault"
 const NAVAL_PORTS := "naval.ports"
 const NAVAL_SEALIFT := "naval.sealift"
+const RETREAT := "retreat"
 
 const RULES := {
 	AIRBASE_BASE: {
@@ -88,6 +89,10 @@ const RULES := {
 	},	PHASE_ORDER: {
 		"source": "OCS v4.3 §2.2（§7.0 反应阶段归属）", "window": "玩家回合八阶段顺序、反应阶段由非阶段玩家执行、清理后换手",
 		"script": preload("res://scripts/rules/series/phase_order.gd"),
+	},
+	RETREAT: {
+		"source": "OCS v4.3 §9.12–§9.12g", "window": "完整撤退距离与终点格、第二步 DG 与 ZOC 失序、不可移动单位摧毁、可跟随范围、战斗开始时敌方格禁入、战后推进门槛",
+		"script": preload("res://scripts/rules/series/retreat.gd"),
 	},
 	GROUND_TERRAIN: {
 		"source": "OCS v4.3 §6.1d、§6.2", "window": "地面移动、追溯补给",
