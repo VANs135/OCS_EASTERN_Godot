@@ -60,7 +60,7 @@ static func open(data: Dictionary, seed: float) -> Dictionary:
 		return assembly
 	var opening: Dictionary
 	if _is_dnieper(data):
-		opening = DnieperOpening.create_record(data.opening, seed, data.get("campaign", {}))
+		opening = DnieperOpening.create_record(data.opening, seed, data)
 	elif _is_gotterdammerung(data):
 		opening = GotterdammerungOpening.create_record(data.opening, seed, data)
 	elif _is_red_thunder(data):
@@ -81,7 +81,7 @@ static func open(data: Dictionary, seed: float) -> Dictionary:
 		return opening
 	var session: RefCounted = load(SESSION_PATH).new(assembly.value)
 	session._record = opening.value
-	session._shown = session.project(DnieperOpening.SEAT if (_is_dnieper(data) or _is_gotterdammerung(data) \
+	session._shown = session.project(str((opening.value.state.get("opening", {}) as Dictionary).get("seat", "soviet")) if (_is_dnieper(data) or _is_gotterdammerung(data) \
 		or _is_red_thunder(data) or _is_fire_brigade(data) or _is_ii_ss(data) or _is_rumanian(data) \
 		or _is_hube(data)) \
 		else (KirovogradView.decision_side(opening.value.state) if _is_kirovograd(data) else "axis"))
@@ -273,7 +273,7 @@ func _actor() -> String:
 		var cursor: Dictionary = _record.state.get("cursor", {})
 		if cursor.has("phasing"):
 			return DnieperMovement.acting_side(cursor)
-		return DnieperOpening.SEAT
+		return str((_record.state.get("opening", {}) as Dictionary).get("seat", "soviet"))
 	if _is_kirovograd_session():
 		return KirovogradView.decision_side(_record.state)
 	return ScorpionView.decision_side(_record.state)
