@@ -1,0 +1,54 @@
+# 通规台账（自动生成）
+
+来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
+推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
+
+规则点 RULES：13 条；条款登记 CLAUSES：27 条。
+
+| 状态 | 条数 |
+| --- | --- |
+| 两层共用 | 20 |
+| 通规层已覆盖 | 20 |
+
+| 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
+| --- | --- | --- | --- | --- | --- |
+| `air.glider` | CLAUSES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
+| `airbase.work` | CLAUSES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
+| `artillery` | CLAUSES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
+| `barrage.limits` | CLAUSES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
+| `barrage.observation` | CLAUSES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
+| `barrage.supply` | CLAUSES | OCS v4.3 §10.1b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
+| `breakout` | CLAUSES | OCS v4.3 §12.8e | 两层共用 | scripts/rules/series/breakout.gd | works/third-winter/rules/dnieper_supply_stage.gd |
+| `combat.special` | CLAUSES | OCS v4.3 §9.14b–f | 两层共用 | scripts/rules/series/special_combat.gd | works/third-winter/rules/capture.gd |
+| `combat.terrain` | CLAUSES | OCS v4.3 §9.3–§9.4 | 通规层已覆盖 | scripts/rules/series/combat_terrain.gd | — |
+| `engineering` | CLAUSES | OCS v4.3 §13.8b | 两层共用 | scripts/rules/series/engineering.gd<br>scripts/rules/series/airfield_work.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
+| `formation.splitSources` | CLAUSES | OCS v4.3 §13.7a | 通规层已覆盖 | scripts/rules/series/formation.gd | — |
+| `ground.consolidation` | CLAUSES | OCS v4.3 §13.9 | 两层共用 | scripts/rules/series/consolidation.gd | works/third-winter/rules/dnieper_rebuild.gd |
+| `ground.zoc` | CLAUSES | OCS v4.3 §4.5a | 两层共用 | scripts/rules/series/rail_transport.gd<br>scripts/rules/series/zoc.gd | works/third-winter/rules/dnieper_supply.gd<br>works/third-winter/rules/supply_position.gd |
+| `hq` | CLAUSES | OCS v4.3 §13.1a–d | 通规层已覆盖 | scripts/rules/series/hq.gd | — |
+| `modes.dg` | CLAUSES | OCS v4.3 §5.10e | 两层共用 | scripts/rules/series/rail_conversion.gd<br>scripts/rules/series/modes.gd | works/third-winter/rules/dnieper_rail_conversion.gd<br>works/third-winter/rules/ground_activity.gd |
+| `modes.reserve` | CLAUSES | OCS v4.3 §5.4a、§5.7 | 两层共用 | scripts/rules/series/reserve_markers.gd<br>scripts/rules/series/modes.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/ground_mode_actions.gd<br>works/third-winter/rules/dnieper_reaction.gd<br>works/third-winter/rules/dnieper_setup.gd<br>works/third-winter/rules/ground_activity.gd |
+| `naval.carrier` | CLAUSES | OCS v4.3 §18.2c | 通规层已覆盖 | scripts/rules/series/naval/carriers.gd | — |
+| `naval.landing` | CLAUSES | OCS v4.3 §18.4d | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ports.gd | — |
+| `overrun` | CLAUSES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
+| `phase.exploitation` | CLAUSES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
+| `phase.reaction` | CLAUSES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |
+| `sequence.simulcast` | CLAUSES | OCS v4.3 §2.4 | 两层共用 | scripts/rules/series/simulcast.gd<br>scripts/rules/series/step_loss.gd | works/third-winter/rules/combat_losses.gd<br>works/third-winter/rules/dnieper_fortress.gd<br>works/third-winter/rules/dnieper_kampfgruppe.gd<br>works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd<br>works/third-winter/rules/remnants.gd |
+| `supply.capture` | CLAUSES | OCS v4.3 §12.11 | 通规层已覆盖 | scripts/rules/series/capture.gd | — |
+| `supply.special` | CLAUSES | OCS v4.3 §12.9a–c | 通规层已覆盖 | scripts/rules/series/supply_requirements.gd | — |
+| `supply.transport` | CLAUSES | OCS v4.3 §12.2 | 两层共用 | scripts/rules/series/supply_transport.gd | works/third-winter/rules/sp_payment.gd<br>works/third-winter/rules/supply_dumps.gd<br>works/third-winter/rules/transport_load.gd |
+| `visibility.fog` | CLAUSES | OCS v4.3 §4.9a–e、§4.8b | 两层共用 | scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/stacking.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/stacking.gd |
+| `weather` | CLAUSES | OCS v4.3 §17.0a–d | 通规层已覆盖 | scripts/rules/series/weather.gd | — |
+| `ground.modes` | RULES | OCS v4.3 §5.4–§5.10、§9.6 | 两层共用 | scripts/rules/series/reserve_markers.gd<br>scripts/rules/series/modes.gd<br>scripts/rules/series/rail_conversion.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/ground_mode_actions.gd<br>works/third-winter/rules/dnieper_rail_conversion.gd<br>works/third-winter/rules/ground_activity.gd |
+| `ground.stacking` | RULES | OCS v4.3 §4.8a | 两层共用 | scripts/rules/series/stacking.gd<br>scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/stacking.gd<br>works/third-winter/rules/dnieper_reserve.gd |
+| `ground.terrain-cost` | RULES | OCS v4.3 §6.1d、§6.2 | 两层共用 | scripts/rules/series/ground_terrain.gd | works/third-winter/rules/terrain_cost.gd<br>works/third-winter/rules/dnieper_fuel.gd<br>works/third-winter/rules/dnieper_movement.gd<br>works/third-winter/rules/ground_activity.gd<br>works/third-winter/rules/ground_move.gd<br>works/third-winter/rules/transport_points.gd |
+| `naval.amphibious` | RULES | OCS v4.3 §18.5 | 通规层已覆盖 | scripts/rules/series/naval/amphibious.gd | — |
+| `naval.beach-assault` | RULES | OCS v4.3 §18.6 | 通规层已覆盖 | scripts/rules/series/naval/amphibious.gd<br>scripts/rules/series/naval/beach_assault.gd | — |
+| `naval.carriers` | RULES | OCS v4.3 §18.2 | 通规层已覆盖 | scripts/rules/series/naval/carriers.gd | — |
+| `naval.combat` | RULES | OCS v4.3 §18.3 | 通规层已覆盖 | scripts/rules/series/naval/combat.gd | — |
+| `naval.landing-craft` | RULES | OCS v4.3 §18.4 | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ports.gd | — |
+| `naval.ports` | RULES | OCS v4.3 §19.0a–e | 通规层已覆盖 | scripts/rules/series/naval/ports.gd<br>scripts/rules/series/naval/sealift.gd | — |
+| `naval.sealift` | RULES | OCS v4.3 §19.0f | 通规层已覆盖 | scripts/rules/series/naval/sealift.gd<br>scripts/rules/series/naval/ports.gd | — |
+| `naval.ships` | RULES | OCS v4.3 §18.1 | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ships.gd | — |
+| `supply.attrition` | RULES | OCS v4.3 §12.8b–c、Charts p.2 | 两层共用 | scripts/rules/series/breakout.gd | works/third-winter/rules/dnieper_supply_stage.gd |
+| `supply.trace` | RULES | OCS v4.3 §12.3、§12.6 | 两层共用 | scripts/rules/series/hq.gd<br>scripts/rules/series/supply_network.gd<br>scripts/rules/series/supply_requirements.gd | works/third-winter/rules/dnieper_fuel.gd<br>works/third-winter/rules/dnieper_supply_stage.gd |
