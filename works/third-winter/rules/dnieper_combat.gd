@@ -5,13 +5,15 @@ extends RefCounted
 ## 本版口径：
 ## - 炮击只接地面火炮（定义 combatStats/moveStats.barrage），费用从单个具象堆直取；
 ## - 地面战斗沿用 08 的 CRT 掷骰（surprise→shift→combat），守方补给按有补给处理，
-##   战斗选项（o）一律按额外步损结算；撤退窗口已接（r 选项 → 9.12 撤退），撤退距离、
-##   敌占格禁入、进敌方 ZOC 整堆 DG 与第二步 DG 的判定统一走通规 §9.12（SeriesRetreat）；
+##   战斗选项（o）按 9.10a 可拆成"步损 + 撤退格"任意组合（未吃满部分折算撤退距离），
+##   义务计算与进击资格一律委托通规 `combat_outcome`；撤退窗口已接（r 选项 → 9.12 撤退），
+##   撤退距离、敌占格禁入、进敌方 ZOC 整堆 DG 与第二步 DG 的判定统一走通规 §9.12（SeriesRetreat）；
 ##   本文件只留盘面事实（哪格有原始 ZOC、谁在格内）与落位顺序；
 ## - 损失经 dnieper_combat_losses 落账（4.6 折算、HQ VP/恢复掷骰）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
+const SeriesOutcome := preload("res://scripts/rules/series/combat_outcome.gd")
 const SeriesLossOrder := preload("res://scripts/rules/series/combat_loss_order.gd")
 const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
@@ -1283,20 +1285,12 @@ static func _leader(ids: Array, units: Dictionary, data: Dictionary = {}) -> Str
 
 ## OCS 9.10/9.11b：强制损失先截断到剩余步数；选项损失须在剩余额度内；
 ## 未以损失满足的选项转为撤退格数（9.12）。
+## §9.10/§9.10a/§9.11b：强制损失截断、选项损失上限、"未吃满的选项折算撤退格"全在通规
+## `combat_outcome.obligations`，本层只补一个"守方忽略选项"的入参。
 static func _combat_result_obligations(result: Dictionary, available: int, ignore: bool,
 		option_losses: int) -> Dictionary:
-	var loss := int(result.get("loss", 0))
-	var option := int(result.get("option", 0))
-	var mandatory := mini(available, loss)
-	var options := 0 if ignore else option
-	var limit := mini(options, available - mandatory)
-	if option_losses < 0 or option_losses > limit:
-		return Result.failure("combat_option", "可选损失不得超过 %d 步" % maxi(0, limit))
-	var losses := mandatory + option_losses
-	var unmet := options - option_losses
-	return Result.success({"mandatoryLosses": mandatory, "availableOptions": options,
-		"optionLosses": option_losses, "totalLosses": losses, "unmetOptions": unmet,
-		"retreatDistance": (unmet if available > losses else 0)})
+	return SeriesOutcome.obligations(result, available,
+		{"ignoreOption": ignore, "optionLosses": option_losses})
 
 
 ## 玩家给定的承受顺序；缺省为 allocation（{unitId, steps}）或按 9.11c 自动均摊。
@@ -1437,25 +1431,25 @@ static func _combat_loss_allocation(remaining: Dictionary, leader: String, order
 
 
 ## OCS 9.13b：进击标记资格——非突袭、战斗阶段、选项全吃损失、至多两处相邻出发格、逐单位 AR 达标且非 DG。
+## §9.10d/§9.13b：进击资格判定在通规 `combat_outcome.exploit_eligibility`；
+## 本层只提供盘面事实（在场单位、AR、DG）与相邻判定（mapGraph）。
 static func _exploit_eligible(threshold: Variant, origins: Variant, ids: Array, units: Dictionary,
 		data: Dictionary) -> Array:
 	if not (threshold is int or threshold is float):
 		return []
-	var from: Array = origins if origins is Array else []
-	if from.size() > 2:
-		return []
-	if from.size() == 2:
-		var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
-		if not (str(from[1]) in (neighbors.get(str(from[0]), []) as Array)):
-			return []
-	var granted := []
+	var attackers := []
 	for id: String in ids:
 		var unit: Dictionary = units.get(id, {})
-		if str(unit.get("hex", "")) == "" or unit.get("disorganized") == true:
+		if str(unit.get("hex", "")) == "":
 			continue
-		if int(unit.get("actionRating", 0)) >= int(threshold):
-			granted.append(id)
-	return granted
+		attackers.append({"id": id, "rating": int(unit.get("actionRating", 0)),
+			"disorganized": unit.get("disorganized") == true})
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var adjacent := func(a: String, b: String) -> bool:
+		return str(b) in (neighbors.get(str(a), []) as Array)
+	return SeriesOutcome.exploit_eligibility({
+		"threshold": threshold, "overrun": false, "combatPhase": true, "unmetOptions": 0,
+		"origins": origins if origins is Array else [], "attackers": attackers}, adjacent)
 
 
 static func _held_at_start(units: Dictionary) -> Dictionary:
