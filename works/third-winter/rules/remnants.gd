@@ -11,6 +11,7 @@ const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const GroundMode := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Result := preload("res://scripts/core/result.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 ## Scenario booklet p.55 supplies two interchangeable battalions; the first unused printed copy
 ## goes on the board (src/match/scorpion-remnants.ts `scorpionRemnantDefinitions`).
@@ -294,38 +295,24 @@ static func _soviet_occupied(state: Dictionary, data: Dictionary) -> Dictionary:
 
 
 static func _column(hex: String) -> int:
-	var parts := _normalize_hex(hex).split(".")
-	if parts.size() != 2:
+	var normalized := HexGrid.hex_id(hex)
+	if normalized == "":
 		return 0
-	return int(parts[0])
+	return HexGrid.column(normalized)
 
 
 ## Axial hex distance (src/import/hex-id.ts `scorpionHexDistance`).
 static func _hex_distance(a: String, b: String) -> int:
-	var ax := _axial(a)
-	var bx := _axial(b)
-	var q: int = ax[0] - bx[0]
-	var r: int = ax[1] - bx[1]
-	return maxi(absi(q), maxi(absi(r), absi(q + r)))
+	return HexGrid.distance(a, b)
 
 
 static func _axial(hex: String) -> Array:
-	var normalized := _normalize_hex(hex)
-	var parts := normalized.substr(1).split(".")
-	if parts.size() != 2:
-		return [0, 0]
-	var col := int(parts[0])
-	var row := int(parts[1])
-	return [col, row - int(floor(float(col - 1) / 2.0))]
+	return HexGrid.axial(hex)
 
 
 ## Normalize a printed hex to `s<col>.<row two digits>`; invalid input returns an empty string.
 static func _normalize_hex(source: String) -> String:
-	var match := RegEx.create_from_string("^s(\\d+)\\.(\\d{1,2})$")
-	var result: Variant = match.search(source)
-	if result == null:
-		return ""
-	return "s%s.%s" % [result.get_string(1), result.get_string(2).pad_zeros(2)]
+	return HexGrid.hex_id(source)
 
 
 ## src/match/scorpion-ground-activity.ts — the books reset when the player turn or phase moves.

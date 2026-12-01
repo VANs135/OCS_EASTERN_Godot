@@ -17,6 +17,7 @@ const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_a
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const SeriesBarrage := preload("res://scripts/rules/series/barrage.gd")
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const SERIES_TABLE_DIR_REL := "data/tables"
 const BARRAGE_RULE := "OCS v4.3 §10.0"
@@ -644,29 +645,12 @@ static func _map_has_hex(data: Dictionary, hex: String) -> bool:
 
 
 static func _hex_id(source: String) -> String:
-	var match := RegEx.create_from_string("^s(\\d+)\\.(\\d{1,2})$").search(source)
-	if match == null:
-		return ""
-	return "s%s.%s" % [match.get_string(1), match.get_string(2).pad_zeros(2)]
+	return HexGrid.hex_id(source)
 
 
 ## 与 src/import/hex-id.ts `scorpionHexDistance` 同口径的轴向格距。
 static func _hex_distance(from: String, to: String) -> int:
-	var from_id := _hex_id(from)
-	var to_id := _hex_id(to)
-	if from_id == "" or to_id == "":
-		return 999
-	var from_col := int(from_id.substr(1).split(".")[0])
-	var from_row := int(from_id.substr(1).split(".")[1])
-	var to_col := int(to_id.substr(1).split(".")[0])
-	var to_row := int(to_id.substr(1).split(".")[1])
-	var aq := from_col
-	var ar := from_row - int(floor(float(from_col - 1) / 2.0))
-	var bq := to_col
-	var br := to_row - int(floor(float(to_col - 1) / 2.0))
-	var q := aq - bq
-	var r := ar - br
-	return maxi(maxi(absi(q), absi(r)), absi(q + r))
+	return HexGrid.distance(from, to)
 
 
 static func _match_row_index(rows: Array, value: int) -> int:

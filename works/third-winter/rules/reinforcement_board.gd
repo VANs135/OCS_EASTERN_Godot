@@ -4,6 +4,7 @@ extends RefCounted
 ## Phase occupancy, OCS 13.6 arrival destinations with the 13.6b map-edge substitute, and the
 ## TTW 1.7a/2.4b Alert HQ locations.
 
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
@@ -35,8 +36,10 @@ static func occupancy(state: Dictionary, data: Dictionary) -> Dictionary:
 
 
 static func _columns(hex: String) -> Array:
-	var parts: PackedStringArray = hex.substr(1).split(".")
-	return [int(parts[0]), int(parts[1])]
+	var normalized := HexGrid.hex_id(hex)
+	if normalized == "":
+		return [0, 0]
+	return [HexGrid.column(normalized), HexGrid.row(normalized)]
 
 
 static func on_perimeter(hex: String) -> bool:
@@ -46,15 +49,7 @@ static func on_perimeter(hex: String) -> bool:
 
 ## Cube distance on the inverted-row printed grid (scorpionHexDistance).
 static func hex_distance(from: String, to: String) -> int:
-	var a := _columns(from)
-	var b := _columns(to)
-	var aq: int = a[0]
-	var ar: int = a[1] - int((a[0] - 1) / 2)
-	var bq: int = b[0]
-	var br: int = b[1] - int((b[0] - 1) / 2)
-	var q := aq - bq
-	var r := ar - br
-	return maxi(maxi(absi(q), absi(r)), absi(q + r))
+	return HexGrid.distance(from, to)
 
 
 ## OCS 13.6b — printed interior sites have no map-edge substitution.

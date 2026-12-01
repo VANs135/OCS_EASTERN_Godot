@@ -56,3 +56,22 @@ static func distance(from: String, to: String) -> int:
 	var q := aq - bq
 	var r := ar - br
 	return maxi(maxi(absi(q), absi(r)), absi(q + r))
+
+
+## 印刷格号的行值；非法输入返回 -1。
+static func row(hex: String) -> int:
+	var normalized := hex_id(hex)
+	if normalized == "":
+		return -1
+	return int(normalized.substr(1).split(".")[1])
+
+
+## 轴向坐标 [q, r]（r 以奇数列错行折算）；非法输入返回 [0, 0]，与旧作品层同口径。
+static func axial(hex: String) -> Array:
+	var normalized := hex_id(hex)
+	if normalized == "":
+		return [0, 0]
+	var parts := normalized.substr(1).split(".")
+	var column_value := int(parts[0])
+	var row_value := int(parts[1])
+	return [column_value, row_value - int(floor(float(column_value - 1) / 2.0))]

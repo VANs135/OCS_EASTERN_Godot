@@ -5,6 +5,7 @@ extends RefCounted
 ## 离场后按 `kesselReturnAfterRemoval` 记「回合 + 3」再可入盘。
 
 const Result := preload("res://scripts/core/result.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
@@ -217,10 +218,10 @@ static func _has_phase_barrage(state: Dictionary) -> bool:
 
 
 static func _column(hex: String) -> int:
-	var dot := hex.find(".")
-	if dot <= 1:
+	var normalized := HexGrid.hex_id(hex)
+	if normalized == "":
 		return 0
-	return int(hex.substr(1, dot - 1))
+	return HexGrid.column(normalized)
 
 
 static func _turn(state: Dictionary) -> int:
