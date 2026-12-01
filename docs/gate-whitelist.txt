@@ -1,6 +1,7 @@
 # 剧本门禁（tools/check-scenarios.ps1）的迁移期豁免清单。
-  逐行等于一条违规文本；命中即跳过。只能减不能增：修完一条就把这一行删掉，
-  以后新增的剧本/命名问题必须当场修，不许再往这里写。
+# 逐行等于一条违规文本；命中即跳过。只能减不能增：修完一条就把这一行删掉，
+# 以后新增的剧本/命名问题必须当场修，不许再往这里写。
+# 已不成立的豁免会被门禁当成违规报出来，必须当场删。
 R2 专规层出现剧本标识「dnieper_campaign.gd」（剧本实现应住 works/<work>/scenarios/）
 R2 专规层出现剧本标识「dnieper_combat_losses.gd」（剧本实现应住 works/<work>/scenarios/）
 R2 专规层出现剧本标识「dnieper_combat.gd」（剧本实现应住 works/<work>/scenarios/）
@@ -31,7 +32,6 @@ R2 专规层出现剧本标识「dnieper_supply.gd」（剧本实现应住 works
 R2 专规层出现剧本标识「dnieper_victory.gd」（剧本实现应住 works/<work>/scenarios/）
 R2 专规层出现剧本标识「dnieper_volga.gd」（剧本实现应住 works/<work>/scenarios/）
 R3b 缺 opening 模块：03-red-thunder
-R3b 缺 rules 模块：01-dnepr-battles
 R3b 缺 rules 模块：03-red-thunder
 R3b 缺 rules 模块：08-korsun-pocket
 R3b 缺 rules 模块：09-kirovograd-armor-defense

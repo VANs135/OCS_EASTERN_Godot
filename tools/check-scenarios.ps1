@@ -110,11 +110,21 @@ if (Test-Path -LiteralPath $whitelistPath) {
         Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('#') } |
         ForEach-Object { $_.Trim() })
     $kept = New-Object System.Collections.Generic.List[string]
+    $used = New-Object System.Collections.Generic.List[string]
     foreach ($v in $violations) {
-        if ($allowed -contains $v) { continue }
+        if ($allowed -contains $v) {
+            if (-not $used.Contains($v)) { $used.Add($v) }
+            continue
+        }
         $kept.Add($v)
     }
     $violations = $kept
+    # 豁免只能减不能增：已经不成立的豁免必须当场删掉，否则清单会一直骗人。
+    foreach ($a in $allowed) {
+        if (-not $used.Contains($a)) {
+            $violations.Add("豁免过期，请从 docs/gate-whitelist.txt 删除：$a")
+        }
+    }
 }
 
 if ($violations.Count -eq 0) {
