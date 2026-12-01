@@ -81,10 +81,27 @@ else {
 
 if ($stray.Count -eq 0) {
     Write-Host '表归属检查通过：v4.3 三张表只在通规集内，作品层无副本。'
-    exit 0
+} else {
+    Write-Host ("表归属违规 {0} 条：" -f $stray.Count)
+    $stray | ForEach-Object { Write-Host ("  - " + $_.FullName.Substring($root.Length + 1)) }
+    exit 1
 }
 
-Write-Host ("表归属违规 {0} 条：" -f $stray.Count)
-$stray | ForEach-Object { Write-Host ("  - " + $_.FullName.Substring($root.Length + 1)) }
+# 条款注释门禁：通规集的每个模块都必须在注释里写清它实现的 OCS v4.3 条款号
+# （`## 条款：§…`），确属基础设施的写明 `## 条款：无（…）`。
+# 目的是让"规则书哪一条由哪个文件实现"能双向查得到，而不是靠记忆。
+$unlabeled = @()
+Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Filter *.gd | ForEach-Object {
+    $text = [System.IO.File]::ReadAllText($_.FullName)
+    if ($text -match '§' -or $text -match '##\s*条款：无') { return }
+    $unlabeled += $_.FullName.Substring($root.Length + 1)
+}
+if ($unlabeled.Count -eq 0) {
+    Write-Host '条款注释检查通过：通规集全部模块都标了条款号。'
+    exit 0
+}
+Write-Host ("条款注释缺失 {0} 个模块：" -f $unlabeled.Count)
+$unlabeled | ForEach-Object { Write-Host "  - $_" }
 exit 1
+
 

@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§12.6c（追溯补给线）、§6.1d（进入格费用）
 ## Bounded Dijkstra over MP costs (packages/series/src/trace-path.ts), shared by the forward
 ## reach and the reverse coverage used by the supply trace.
 

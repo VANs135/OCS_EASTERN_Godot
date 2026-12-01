@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§9.7–§9.9 的掷骰顺序（§9.8 奇袭、§9.9 战斗结算）
 ## 对应 src/match/scorpion-reroll.ts `scorpionRolls`：把分组骰面绑到本局 rng 流。
 ## 战斗要按 surprise(2d6) → surprise-shift(1d6，仅在极端时抽) → combat(2d6) 的顺序消耗 rng；
 ## site 里的 kind 同时是 offer 回放的键（TS 的重掷窗口用它把已记录的骰面重放给原命令）。

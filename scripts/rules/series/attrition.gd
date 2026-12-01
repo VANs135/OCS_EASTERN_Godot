@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§12.8a–§12.8d（断补与损耗判定：掷两骰查损耗表）
 ## OCS v4.3 Charts p.2 — attrition losses by stack steps and AR (0–5). Rows list the upper bounds
 ## for 0, 1, 2 and 4 losses.
 const THRESHOLDS := [[1, 3, 5, 7], [2, 4, 6, 8], [3, 5, 7, 9], [5, 7, 9, 11], [7, 9, 10, 11],

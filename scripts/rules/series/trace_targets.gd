@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§12.6a（补给源）、§12.3a（直接拖取补给）
 ## Index a target and its neighbors, preserving target insertion order
 ## (packages/series/src/trace-targets.ts). Used to answer "does this reach touch a source".
 

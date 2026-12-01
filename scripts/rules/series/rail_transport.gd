@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§13.3a、§13.3e、§13.3f（铁路运输）；§4.7a–§4.7c（运输当量）
 ## OCS 13.3a/e/f 铁路运输的纯算法（TS packages/series/src/rail-transport.ts）。
 ## 只算路线合法性、复线/破路倍率与运力当量；登车、卸货、控制与 ZOC 事实由调用方给。
 

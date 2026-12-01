@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §12.9a–c — 专门补给等级。
+## 条款：§12.9a–§12.9d — 专门补给等级。
 ## 结构照搬斯摩棱斯克 `trace-supply.ts` 的 `requiresTraceSupply`（＝单位是否战斗单位）、
 ## `UnitSupplyAssessment.status` 四档分类，以及 `workbench-air.ts` 的整备补给来源合并。
 ## 非战斗单位（SP、运输点数、环形工事、空军基地、港口）永远不需要追溯或燃料补给；

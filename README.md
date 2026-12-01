@@ -4,7 +4,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 **TTW（第三冬）是本工程下的第一个作品**，挂在 `works/third-winter/`；以后新增作品按同样形状放进 `works/<work-id>/`，通规层与作品层不混写。
 
 - **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
-- **通规层**：`scripts/rules/series`（59 个脚本，含 `naval/`、`contracts/`）+ `data/tables`（v4.3 的 crt / barrage / facility 三张表）+ `scripts/core`（`rng`、`command_log`、`result`）
+- **通规层**：`scripts/rules/series`（59 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
 - **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `dnieper_campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
 - **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`
 - **尚未下沉**：`scripts/session`、`scripts/view`、`menu.gd` 仍直接绑定 TTW 的剧本与存档常量。加第二作之前必须把这三处收口到 registry（见 `docs/2026-12-01-第三冬架构梳理.md` §9）
@@ -15,7 +15,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 | --- | --- | --- |
 | `scripts/core` | 通规 | 随机序列、命令修订与回执、返回契约 |
 | `scripts/rules/series` | 通规 | OCS v4.3 通规判定、计算、流程片段（无状态） |
-| `data/tables` | 通规 | crt / barrage / facility 三张数据表 |
+| `scripts/rules/series/data/tables` | 通规 | OCS v4.3 的 crt / barrage / facility 三张印刷表（作品层不留副本） |
 | `works/third-winter/rules` | 作品 | 第三冬专规，唯一的对局状态写入者 |
 | `works/third-winter/runtime` | 作品 | 01–07 统一进入 `dnieper_campaign.gd` |
 | `works/third-winter/scenarios` | 作品 | 九个剧本的脚本、清单与 `registry.json` |
@@ -60,12 +60,13 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ## 层界与通规台账
 
-两个脚本只看源码、不跑引擎，改完层级或改完 `ruleset.gd` 后各跑一次：
+这些脚本只看源码、不跑引擎，改完层级、改完 `ruleset.gd` 或改完注释后各跑一次：
 
 ```powershell
 .\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
 .\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 43 + CLAUSES 33）
-.\tools\duplicate-scan.ps1 # 重复实现扫描：L2 里与 L1 同名且仍是真实现的函数（委托壳不计）
+.\tools\duplicate-scan.ps1    # 重复实现扫描：L2 里与 L1 同名且仍是真实现的函数（委托壳不计）
+.\tools\clause-coverage.ps1   # 条款覆盖：规则书 451 条 ↔ 通规集注释的 § 引用（-Write 重生成 docs/clause-catalog.md）
 ```
 
 台账按各 `.gd` 头部注释里的条款号推定条款落在 L1 还是 L2，只作对账基线，不作判定结论；要判断"哪份实现是对的"必须逐条读代码。

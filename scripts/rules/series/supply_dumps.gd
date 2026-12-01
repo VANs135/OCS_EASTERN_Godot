@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 通规实现：本文件是 OCS 通规判定本体，作品差异走作品层包装或 ruleset 选项。
 
-## OCS v4.3 §12.2a–b. TS oracle: src/match/scorpion-dumps.ts.
+## 条款：§12.1a–§12.1d、§12.2a–§12.2b（补给站与接力运输）。TS oracle: src/match/scorpion-dumps.ts.
 ## A phase stamp restricts reloading, while all of the dump remains available for expenditure.
 const SeriesTransport := preload("res://scripts/rules/series/supply_transport.gd")
 

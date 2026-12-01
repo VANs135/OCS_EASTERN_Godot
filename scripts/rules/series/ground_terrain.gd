@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§6.2a–§6.2c（地形效果与额外消耗）
 ## OCS 6.2a–d terrain/side selection (packages/series/src/ground-terrain.ts).
 ## Costs are Variant: a number, "all" (motorised may not enter at all) or null (impassable).
 

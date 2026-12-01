@@ -7,6 +7,7 @@ extends RefCounted
 ## `extenderDisplacementCandidates`：对象视图 → 逐物件结果，dump 分 capturedT/destroyedT，
 ## 延补队给合法落点集，工事按 21.11c 降一级，空军基地逐机掷表并转移。
 ##
+## 条款：§9.14b/d/e/f、§16.0a（工事等级）、§16.0h（战斗与轰炸结果不缩减工事）。
 ## 本模块只覆盖 9.14b/d/e/f。9.14c 运输点夺取仍由作品层按现有骰序结算；
 ## 格号、骰序、控制记录与作品例外（TTW 1.1b/2.2h）留在作品层。
 

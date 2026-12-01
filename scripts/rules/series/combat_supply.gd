@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 通规实现：本文件是 OCS 通规判定本体，作品差异走作品层包装或 ruleset 选项。
 
-## OCS v4.3 §9.5b / §12.10h 战斗补给支付（src/match/scorpion-combat-supply.ts）。
+## 条款：§9.5a–§9.5b、§12.10h 战斗补给支付（src/match/scorpion-combat-supply.ts）。
 ## 攻方在宣告时按存活步数付 token；守方整堆只付一次（≤1 RE 付 1T，否则 2T），
 ## 或由参战单位自身内部库存消耗。本模块只做支付口径，不触碰状态机步骤。
 

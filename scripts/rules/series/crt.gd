@@ -1,6 +1,6 @@
 extends RefCounted
 
-## CRT 取表（OCS 9.9）。
+## 条款：§9.9（CRT 取表）。
 ## 移植自 packages/series/src/tables/crt.ts 与 packages/series/src/tables/lookup.ts。
 ## 表默认经 table_loader 从通规集自带目录 scripts/rules/series/data/tables 装载；
 ## 环境变量 OCS_V43_CRT 或显式路径仅作本机覆盖（同 TS loadLocalScorpion 口径）。

@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：无（通规基础设施；服务 §12.5c 燃料表、§18.5f ALT、§19.0b 港口伤害的抽取）
 ## Finite physical pool, corresponding to packages/series/src/pool-draw.ts.
 
 const Rng := preload("res://scripts/core/rng.gd")

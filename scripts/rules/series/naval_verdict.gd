@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§18.0–§19.0（海军与港口判定的结果形状）
 ## OCS v4.3 18–19 海军／港口判定的结果形状，与 TypeScript NavalVerdict 同键：
 ## 通过 {ok:true, rule, blank}；拒绝 {ok:false, rule, reason, blank}。
 ## series 层只产生判定；to_result 供 match／作品层转成 Godot Result 后再写入状态。

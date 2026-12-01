@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§12.3a–§12.3e（图上补给）、§12.6a–§12.6h（追溯补给）、§12.7a–§12.7h（延补队）
 ## OCS 12.3, 12.6 and 12.7 supply network (packages/series/src/supply-network.ts).
 ## One instance is an immutable board snapshot: sources, rail connectivity, extender relays,
 ## HQ throw and the Kessel self-contained source.

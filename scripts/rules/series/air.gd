@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§14.3e（空战流程）、§14.4f（防空损失）
 ## OCS v4.3 空战表与任务损失表（packages/series/src/tables/air.ts）。
 ## 两个纯函数：空战判定与 Flak 任务损失候选；掷骰顺序由调用方（air_operations.gd）掌握。
 
