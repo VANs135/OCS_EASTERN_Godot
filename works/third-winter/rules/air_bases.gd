@@ -7,12 +7,14 @@ extends RefCounted
 
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
+const SeriesAirMission := preload("res://scripts/rules/series/air_mission.gd")
+const SeriesAircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 ## 巡逻区半径（OCS 14.5）：目标格与拦截机基地格相距不超过 10 格。
-const PATROL_RADIUS := 10
+const PATROL_RADIUS := SeriesAirMission.PATROL_ZONE_RANGE
 ## 14.11：转场可用两倍印刷航程。
-const BASE_TRANSFER_RANGE_MULTIPLIER := 2
+const BASE_TRANSFER_RANGE_MULTIPLIER := SeriesAircraft.TRANSFER_RANGE_MULTIPLIER
 
 
 ## 规范化基地：`{kind:"hex", hex}` 或 `{kind:"off-map-air"}`；非法返回空字典。

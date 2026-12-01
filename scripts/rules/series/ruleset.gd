@@ -51,6 +51,8 @@ const AIR_TRANSPORT := "air.transport"
 const ROUNDING := "numbers.rounding"
 const AIRBASE_BASE := "airbase.base"
 const FORTIFICATION := "fortification"
+const AIRCRAFT := "air.aircraft"
+const AIR_INTERCEPTION := "air.interception"
 const NAVAL_CARRIER := "naval.carrier"
 const NAVAL_LANDING := "naval.landing"
 const NAVAL_SHIPS := "naval.ships"
@@ -70,6 +72,14 @@ const RULES := {
 	FORTIFICATION: {
 		"source": "OCS v4.3 §16.0a–§16.0h", "window": "环形工事等级、修建/缩减费用与资格、战斗与奇袭修正、堆叠与生存",
 		"script": preload("res://scripts/rules/series/fortification.gd"),
+	},
+	AIRCRAFT: {
+		"source": "OCS v4.3 §14.1a–§14.1d、§14.1f–§14.1g、§14.11", "window": "飞机军力、激活保持、返航回基地、整备与天气、任务阶段、转场与航程",
+		"script": preload("res://scripts/rules/series/aircraft.gd"),
+	},
+	AIR_INTERCEPTION: {
+		"source": "OCS v4.3 §14.2b、§14.3d、§14.5、§14.6", "window": "拦截资格与次数、拦截机去留、空战前主动返航、战机扫荡的目标与返航",
+		"script": preload("res://scripts/rules/series/air_interception.gd"),
 	},
 	ROUNDING: {
 		"source": "OCS v4.3 §4.1–§4.3", "window": "半进位取整、先合并后取整、修正累乘",
