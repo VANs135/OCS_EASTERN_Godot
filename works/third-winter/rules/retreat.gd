@@ -10,6 +10,7 @@ extends RefCounted
 ## - Kessel 司令部离场返还。
 
 const Result := preload("res://scripts/core/result.gd")
+const SeriesModes := preload("res://scripts/rules/series/modes.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
@@ -441,20 +442,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 
 ## DG：本格本方战斗单位转失序，解除预备 / 进击标记；有机卡车解除预备。
 static func _disorganize_hex(units: Dictionary, hex_id: String, side: String) -> void:
-	for id: String in units:
-		var unit: Dictionary = units[id]
-		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex_id:
-			continue
-		var next_unit: Dictionary = unit.duplicate(true)
-		if next_unit.get("combat") == true:
-			next_unit["disorganized"] = true
-			next_unit.erase("reserve")
-			next_unit["exploit"] = false
-			next_unit.erase("exploitRating")
-		elif next_unit.get("organicTruck") != null and next_unit.get("reserve") != null:
-			next_unit.erase("reserve")
-		units[id] = next_unit
-
+	SeriesModes.disorganize_hex(units, hex_id, side)
 
 static func _replace_choices(previous: Dictionary, proposed: Dictionary, prefix: int, length: int) -> Dictionary:
 	var kept := {}

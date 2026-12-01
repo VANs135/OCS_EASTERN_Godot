@@ -11,6 +11,7 @@ const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const GroundMode := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Result := preload("res://scripts/core/result.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 ## Scenario booklet p.55 supplies two interchangeable battalions; the first unused printed copy
@@ -317,19 +318,7 @@ static func _normalize_hex(source: String) -> String:
 
 ## src/match/scorpion-ground-activity.ts — the books reset when the player turn or phase moves.
 static func _activity(state: Dictionary) -> Dictionary:
-	var cursor: Dictionary = state.get("cursor", {})
-	var stored: Variant = state.get("groundActivity")
-	if stored is Dictionary:
-		if int(stored.get("turn", -1)) == int(cursor.get("turn", -1)) \
-				and str(stored.get("phasing", "")) == str(cursor.get("phasing", "")) \
-				and str(stored.get("phase", "")) == str(cursor.get("phase", "")):
-			var kept: Dictionary = stored.duplicate(true)
-			kept.spent = kept.get("spent", {}).duplicate()
-			kept.airlifted = kept.get("airlifted", []).duplicate()
-			return kept
-	return {"turn": int(cursor.get("turn", 0)), "phasing": str(cursor.get("phasing", "")),
-		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
-
+	return GroundActivity.activity_snapshot(state)
 
 ## src/match/scorpion-hex-control.ts — only control sites keep a persistent controller.
 static func _record_control(state: Dictionary, actor: String, hex: String, data: Dictionary) -> void:

@@ -6,6 +6,7 @@ extends RefCounted
 ## 通规 5.4：换面不消耗 MP。
 
 const Result := preload("res://scripts/core/result.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 
 ## 投影时不逐面重算、必须原样保留的运行时字段。
 const RUNTIME_KEYS := ["hex", "stepsLost", "fueled", "outOfSupply", "reserve", "released",
@@ -72,12 +73,4 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 
 ## 本局账本（spent/airlifted）口径与 ground_move.gd 一致：阶段换手即重置。
 static func _activity(state: Dictionary) -> Dictionary:
-	var cursor: Dictionary = state.get("cursor", {})
-	var stored: Variant = state.get("groundActivity")
-	if stored is Dictionary:
-		if int(stored.get("turn", -1)) == int(cursor.get("turn", -1)) \
-				and str(stored.get("phasing", "")) == str(cursor.get("phasing", "")) \
-				and str(stored.get("phase", "")) == str(cursor.get("phase", "")):
-			return stored.duplicate(true)
-	return {"turn": int(cursor.get("turn", 0)), "phasing": str(cursor.get("phasing", "")),
-		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
+	return GroundActivity.activity_snapshot(state)

@@ -7,6 +7,7 @@ extends RefCounted
 ## 不含：空中炮击（scorpion-air-barrage.ts）、前沿炮击（declare-front-barrage / ScorpionFrontBarrage）。
 
 const Result := preload("res://scripts/core/result.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
@@ -607,19 +608,7 @@ static func _disorganize(units: Dictionary, hex: String, side: String) -> void:
 
 
 static func _activity(state: Dictionary) -> Dictionary:
-	var cursor: Dictionary = state.get("cursor", {})
-	var stored: Variant = state.get("groundActivity")
-	if stored is Dictionary and int(stored.get("turn", -1)) == int(cursor.get("turn", -1)) \
-		and str(stored.get("phasing")) == str(cursor.get("phasing")) \
-		and str(stored.get("phase")) == str(cursor.get("phase")):
-		var kept: Dictionary = stored.duplicate(true)
-		kept.spent = kept.get("spent", {}).duplicate()
-		kept.airlifted = kept.get("airlifted", []).duplicate()
-		return kept
-	return {"turn": int(cursor.get("turn", 0)), "phasing": str(cursor.get("phasing", "")),
-		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
-
-
+	return GroundActivity.activity_snapshot(state)
 static func _ground_state(unit: Dictionary) -> Dictionary:
 	var marker: Variant = null
 	if unit.get("disorganized") == true:

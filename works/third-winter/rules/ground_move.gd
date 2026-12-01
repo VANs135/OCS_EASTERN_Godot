@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const Fuel := preload("res://works/third-winter/rules/fuel.gd")
@@ -176,15 +177,4 @@ static func _refuse(code: String, message: String) -> Dictionary:
 
 ## src/match/scorpion-ground-activity.ts — the books reset whenever the acting player turn or phase moves.
 static func _activity(state: Dictionary) -> Dictionary:
-	var cursor: Dictionary = state.cursor
-	var stored: Variant = state.get("groundActivity")
-	if stored is Dictionary:
-		if int(stored.get("turn", -1)) == int(cursor.get("turn")) \
-				and str(stored.get("phasing")) == str(cursor.get("phasing")) \
-				and str(stored.get("phase")) == str(cursor.get("phase")):
-			var kept: Dictionary = stored.duplicate(true)
-			kept.spent = kept.get("spent", {}).duplicate()
-			kept.airlifted = kept.get("airlifted", []).duplicate()
-			return kept
-	return {"turn": int(cursor.get("turn")), "phasing": str(cursor.get("phasing")),
-		"phase": str(cursor.get("phase")), "spent": {}, "airlifted": []}
+	return GroundActivity.activity_snapshot(state)

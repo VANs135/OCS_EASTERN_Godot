@@ -7,6 +7,7 @@ extends RefCounted
 ## 损失落地见 combat_losses.gd，掷骰/结果/进击见 combat_result.gd。
 
 const Result := preload("res://scripts/core/result.gd")
+const SeriesModes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
 const CombatSupply := preload("res://works/third-winter/rules/combat_supply.gd")
@@ -326,20 +327,7 @@ static func _assert_movement_end(state: Dictionary, actor: String, board: Dictio
 
 ## DG：本格本方战斗单位转失序（解除预备、exploit 与进击评级）；有机卡车预备解除预备。
 static func _disorganize_hex(units: Dictionary, hex_id: String, actor: String) -> void:
-	for id: String in units:
-		var unit: Dictionary = units[id]
-		if str(unit.get("side", "")) != actor or str(unit.get("hex", "")) != hex_id:
-			continue
-		var next: Dictionary = unit.duplicate(true)
-		if next.get("combat") == true:
-			next["disorganized"] = true
-			next.erase("reserve")
-			next["exploit"] = false
-			next.erase("exploitRating")
-		elif next.get("organicTruck") != null and next.get("reserve") != null:
-			next.erase("reserve")
-		units[id] = next
-
+	SeriesModes.disorganize_hex(units, hex_id, actor)
 
 static func _opponent(side: String) -> String:
 	return "soviet" if side == "axis" else "axis"

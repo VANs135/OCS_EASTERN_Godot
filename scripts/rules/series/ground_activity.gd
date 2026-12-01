@@ -60,3 +60,10 @@ static func movement_segment_closed(state: Dictionary) -> bool:
 				and report.get("target", {}).get("kind") == "hex":
 			return true
 	return false
+
+## 深拷贝的活动账本：作品层要就地改 spent/airlifted 时用，避免与 state 共享引用。
+static func activity_snapshot(state: Dictionary) -> Dictionary:
+	var kept: Dictionary = activity(state).duplicate(true)
+	kept["spent"] = kept.get("spent", {}).duplicate()
+	kept["airlifted"] = kept.get("airlifted", []).duplicate()
+	return kept

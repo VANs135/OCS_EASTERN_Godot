@@ -318,3 +318,22 @@ static func can_switch_mode(req: Dictionary) -> Dictionary:
 		if special is Dictionary and special.get("ok", true) == false:
 			return special
 	return {"ok": true}
+
+# ── 失序落地（通规 5.10e） ──
+
+## 本格本方战斗单位转失序：解除预备与进击标记、抹掉进击评级；有机卡车同步解除预备。
+## units 为盘面单位表（就地改写），不动其他格与其他方。
+static func disorganize_hex(units: Dictionary, hex_id: String, side: String) -> void:
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex_id:
+			continue
+		var next: Dictionary = unit.duplicate(true)
+		if next.get("combat") == true:
+			next["disorganized"] = true
+			next.erase("reserve")
+			next["exploit"] = false
+			next.erase("exploitRating")
+		elif next.get("organicTruck") != null and next.get("reserve") != null:
+			next.erase("reserve")
+		units[id] = next
