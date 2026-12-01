@@ -104,6 +104,6 @@ static func _facts(base: Dictionary, overrides: Dictionary) -> Dictionary:
 static func _test_work_delegates(expect: Callable) -> void:
 	var work_source := FileAccess.get_file_as_string(WORK_PATH)
 	expect.call(work_source.contains("res://scripts/rules/series/combat_terrain.gd"), "作品战斗地形引用通规模块")
-	expect.call(work_source.contains("SeriesCombat."), "作品战斗强度调用通规判定")
+	expect.call(work_source.contains("Series.strength("), "作品战斗强度调用通规判定")
 	expect.call(not work_source.contains("const CLASS_INDEX"), "作品不再保留第二份类别索引")
 	expect.call(not work_source.contains("terrain_factor = 1.5"), "作品不再写死 AT 降档值")

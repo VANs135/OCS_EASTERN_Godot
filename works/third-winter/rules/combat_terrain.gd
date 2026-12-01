@@ -1,11 +1,11 @@
 extends RefCounted
 
-## TTW 战斗地形 / 战斗强度数值层。
-## 移植自 games/third-winter/src/ttw/combat-terrain.ts 与 games/third-winter/src/ttw/scorpion/combat-terrain.ts。
-## 只做倍率与强度结算；战斗状态机、命令与界面由后续切片接入。
+## 作品层包装：TTW 战斗地形倍率表（Axis Player Booklet 的 TEC/战斗列）与专规口径开关。
+## 算法本体在 `scripts/rules/series/combat_terrain.gd`（通规 §9.3–§9.5、§9.11d），
+## 这里只把表值和"炮兵师防御按当前 RE"这条 TTW 专规（1.6d）传进去。
 
+const Series := preload("res://scripts/rules/series/combat_terrain.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
-const SeriesCombat := preload("res://scripts/rules/series/combat_terrain.gd")
 
 ## TTW Terrain Effects Chart（战斗倍率）。括号倍率只适用于进攻方；守方倍率缺省即 ×1。
 const TERRAIN_COMBAT := {
@@ -21,11 +21,13 @@ const TERRAIN_COMBAT := {
 	"Major City": {"crt": "Extr Close", "attack": [1.0 / 3.0, 0.5, 1], "defense": [1.0 / 3.0, 1, 1]},
 }
 
+## TTW 专规 1.6d：苏军炮兵师/卡秋莎师防御时防御力＝当前 RE，不另按步损减半。
+const OPTIONS := {"artilleryDivisionReDefense": true}
+
 
 ## 地形对应的 CRT 类别（Extr Close / Very Close / Close / Open）。
 static func combat_terrain_category(terrain: String) -> String:
-	var entry: Dictionary = TERRAIN_COMBAT.get(terrain, {})
-	return str(entry.get("crt", ""))
+	return Series.category(TERRAIN_COMBAT, terrain)
 
 
 ## 战斗强度结算（OCS 9.5/9.11d + TTW 1.6d）。
@@ -33,55 +35,12 @@ static func combat_terrain_category(terrain: String) -> String:
 ## combatClass, strength, printedRe, stepsLost, antiTank, outOfSupply, artilleryDivision,
 ## attackFactor, defenseFactor。
 static func combat_strength(facts: Dictionary) -> float:
-	var attacking: bool = facts.get("attacking", false) == true
-	## TTW 1.6d：苏军炮兵师/卡秋莎师防御时防御力＝当前 RE，不另按步损减半。
-	var artillery_division: bool = not attacking and facts.get("artilleryDivision", false) == true
-	var strength: float
-	if artillery_division:
-		strength = float(facts.get("printedRe", 0)) - float(facts.get("stepsLost", 0))
-	else:
-		strength = float(facts.get("strength", 0))
-	var mode_factor: float = float(facts.get("attackFactor", 1)) if attacking \
-		else float(facts.get("defenseFactor", 1))
-	## OCS 9.5a：断补 ×½。
-	var base: float = strength * mode_factor * (0.5 if facts.get("outOfSupply", false) == true else 1.0)
-
-	var steps_lost: int = int(facts.get("stepsLost", 0))
-	var printed_re: float = float(facts.get("printedRe", 0))
-	## OCS 9.11d：进攻有任何步损即减半；防御步损≥印刷一半才减半；炮兵师防御不叠此减半。
-	var steps: bool = SeriesCombat.step_loss_halves(attacking, steps_lost, printed_re, artillery_division)
-
-	var combat_class := str(facts.get("combatClass", "other"))
-	var terrain: String = str(facts.get("terrain", ""))
-	var terrain_factor: float
-	if terrain == "minor-river":
-		var minor: Array = [0.5, 1, 1] if facts.get("frozen", false) == true else [0.5, 0.5, 0.5]
-		terrain_factor = SeriesCombat.column_factor(minor, combat_class)
-	elif terrain == "major-river":
-		var major: Array = [0.5, 0.5, 0.5] if facts.get("frozen", false) == true \
-			else [0.25, 1.0 / 3.0, 0.5]
-		terrain_factor = SeriesCombat.column_factor(major, combat_class)
-	else:
-		var entry: Dictionary = TERRAIN_COMBAT.get(terrain, {})
-		terrain_factor = SeriesCombat.entry_factor(entry, attacking, combat_class)
-
-	## OCS 9.4e：开阔地装甲/机步 ×2；守方反坦克≥攻方时降为 ×1.5。
-	if attacking:
-		terrain_factor = SeriesCombat.anti_tank_factor(terrain_factor,
-			int(facts.get("antiTank", 0)), int(facts.get("enemyAntiTank", 0)))
-
-	return base * (0.5 if steps else 1.0) * SeriesCombat.supply_factor(false,
-		facts.get("supplied", true) == true) * terrain_factor
+	return Series.strength(facts, TERRAIN_COMBAT, OPTIONS)
 
 
 ## 行动值（OCS 9.4a 口径）：AR × 模式 AR 系数 + 模式 AR 修正。
 static func combat_rating(unit: Dictionary, data: Dictionary = {}) -> int:
-	var state: Dictionary = _ground_state(unit)
-	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
-	var effect: Dictionary = modes.ground_mode_effect(state)
-	var ar: int = int(unit.get("actionRating", 0))
-	return ar * int(effect.get("actionRatingFactor", 1)) + int(effect.get("actionRatingModifier", 0))
-
+	return Series.rating(unit, _ground_state(unit), data)
 
 ## scorpion-mode-face.ts scorpionGroundMode：把盘上算子标记折成 GroundModeState。
 static func _ground_state(unit: Dictionary) -> Dictionary:
