@@ -104,6 +104,23 @@ foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Dire
     }
 }
 
+# R8 作品之间不得互相引用：要共享就上收 L1，不许 A 作品直接 preload B 作品的模块。
+# 一旦允许，第二个作品就会悄悄长成第一个作品的副本（"斯摩棱斯克毛病"的翻版）。
+$workNames = @(Get-ChildItem -LiteralPath (Join-Path $root 'works') -Directory | Select-Object -ExpandProperty Name)
+foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Directory)) {
+    foreach ($f in (Get-ChildItem -Recurse -LiteralPath $workDir.FullName -Filter *.gd -File)) {
+        $text = Get-Content -LiteralPath $f.FullName -Raw
+        $rel = $f.FullName.Substring($root.Length + 1) -replace '\\', '/'
+        foreach ($m in [regex]::Matches($text, 'preload\("(res://)?(works/[^/]+)/')) {
+            $target = $m.Groups[2].Value -replace '^works/', ''
+            if ($target -eq $workDir.Name) { continue }
+            if ($workNames -contains $target) {
+                $violations.Add("R8 作品间交叉引用「" + $rel + "」→ works/" + $target + "（要共享请上收 L1）")
+            }
+        }
+    }
+}
+
 $whitelistPath = Join-Path $root 'docs/gate-whitelist.txt'
 if (Test-Path -LiteralPath $whitelistPath) {
     $allowed = @(Get-Content -LiteralPath $whitelistPath |
@@ -129,7 +146,7 @@ if (Test-Path -LiteralPath $whitelistPath) {
 
 if ($violations.Count -eq 0) {
     if (-not $Quiet) {
-        Write-Output '剧本集检查通过：三件齐、字段齐、registry 对齐、专规层无剧本标识。'
+        Write-Output '剧本数据包检查通过：字段齐、registry 对齐、专规层无剧本标识、作品间无交叉引用。'
     }
     exit 0
 }
