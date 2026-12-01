@@ -3,7 +3,7 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 403 条，未引用 53 条。
+条款 451 条，已引用 412 条，未引用 44 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
@@ -186,12 +186,12 @@
 | §9.13 | 进击结果 | combat_outcome、combat_steps、ruleset |
 | §9.13a | 被标记为进击的单位可以在之后的进击阶段(11.0) | combat_steps、ruleset |
 | §9.13b | 在下列情况下忽略战斗表的进击结果 | combat_outcome、combat_steps、ruleset |
-| §9.14 | 特殊战斗 | modes、ruleset、special_combat |
+| §9.14 | 特殊战斗 | fortification、modes、ruleset、special_combat |
 | §9.14a | 战斗值为零的单位。涉及战斗值为”零”的单位的战 | modes |
 | §9.14b | 补给站。当敌方可攻击单位进入一个 | ruleset、special_combat |
 | §9.14c | 运输点数。当敌方可攻击单位进入有 | ruleset |
 | §9.14d | 延补队的崩溃。当一个可攻击单位进 | ruleset |
-| §9.14e | 环形工事。当一个可攻击单位进入有敌方环形工 | ruleset |
+| §9.14e | 环形工事。当一个可攻击单位进入有敌方环形工 | fortification、ruleset |
 | §9.14f | 空军基地。当敌方可攻击单位进入有空军基地的 | ruleset |
 | §9.14g | 海军单位。当一个可攻击单位进入有敌方舰船的 | — |
 | §9.14h | 港口。当一个可攻击单位进入有敌方港口的格时 | — |
@@ -297,12 +297,12 @@
 | §13.2i | 在移动阶段内被夺取(见 | ruleset、transport_points |
 | §13.3 | 铁路 | rail_conversion、rail_transport、reinforcement |
 | §13.3a | 战斗单位、运输点数和 | rail_transport |
-| §13.3b | 剧本规则会规定铁路运量的多少，每回合都可使 | — |
-| §13.3c | 火车卸货格。符合以下所有要求的铁路格，为铁 | — |
+| §13.3b | 剧本规则会规定铁路运量的多少，每回合都可使 | rail_transport |
+| §13.3c | 火车卸货格。符合以下所有要求的铁路格，为铁 | rail_transport |
 | §13.3d | 铁路端头。有些游戏将双方可使用的 | — |
 | §13.3e | 铁路移动包括三个步骤：登车、移动、卸货。这三 | rail_transport、reinforcement |
 | §13.3f | 轨距转换。在有多种轨距的游戏中，一方只能沿特 | rail_conversion、rail_transport |
-| §13.3g | 铁路修理单位。铁路修理单位是用于转换铁路格 | — |
+| §13.3g | 铁路修理单位。铁路修理单位是用于转换铁路格 | rail_transport |
 | §13.4 | 火炮单位 | artillery、ruleset |
 | §13.4a | 处于预备或战略模式的火炮不能进行轰炸。其他 | artillery、ruleset |
 | §13.4b | 火炮与战斗。在战斗或移动模式下，所有火炮单 | artillery、ruleset |
@@ -321,10 +321,10 @@
 | §13.7a | 补给考量。多单位编队中的战斗单位必须从同一 | formation、ruleset |
 | §13.7b | 战雾可选规则。如果双方玩家同意，编队标记可 | — |
 | §13.8 | 工程能力 | airfield_work、compiled_ruleset、engineering、ruleset |
-| §13.8a | 工程能力。指挥部或工程兵必须处于战斗模式 | — |
+| §13.8a | 工程能力。指挥部或工程兵必须处于战斗模式 | engineering |
 | §13.8b | 架桥。当与一个大河相邻时，具有工程能力的单 | engineering、ruleset |
-| §13.8c | 创建火车卸货格。这是仅限于指挥部单位的特殊 | — |
-| §13.8d | 建造。在移动阶段中(仅限移动阶段)，具有工程能 | airfield_work、compiled_ruleset、ruleset |
+| §13.8c | 创建火车卸货格。这是仅限于指挥部单位的特殊 | engineering |
+| §13.8d | 建造。在移动阶段中(仅限移动阶段)，具有工程能 | airfield_work、compiled_ruleset、engineering、ruleset |
 | §13.9 | 单位的合并 | consolidation、ruleset |
 | §14.0 | 空军 | — |
 | §14.1 | 飞机与基本操作 | air_mission、consolidation |
@@ -392,15 +392,15 @@
 | §15.2 | 简易机场 | airbase、airfield_work、constants、ruleset |
 | §15.3 | 修建空军基地 | airbase、airfield_work、constants、ruleset |
 | §15.4 | 空军基地的缩减 | airfield_work、constants、ruleset |
-| §16.0 | 环形工事 | combat_outcome、modes、special_combat |
-| §16.0a | 环形工事有四个等级，工事质量依次递增。环形 | special_combat |
-| §16.0b | 建造。环形工事只能在移动阶段中修建或改进 | — |
-| §16.0c | 缩减。环形工事只能在移动阶段内降低等级。需 | — |
-| §16.0d | 战斗效果。环形工事对战斗中防御的掷骰修正等 | combat_outcome |
-| §16.0e | 反坦克效果。环形工事可为所在格内的战斗单位 | — |
-| §16.0f | 在一个阶段结束时，预备模式的单位不可在环形 | modes |
-| §16.0g | 同一格中的环形工事不能超过一个 | — |
-| §16.0h | 战斗和轰炸的结果不会缩减环形工事，也无法摧 | special_combat |
+| §16.0 | 环形工事 | combat_outcome、fortification、modes、ruleset、special_combat |
+| §16.0a | 环形工事有四个等级，工事质量依次递增。环形 | fortification、ruleset、special_combat |
+| §16.0b | 建造。环形工事只能在移动阶段中修建或改进 | fortification、ruleset |
+| §16.0c | 缩减。环形工事只能在移动阶段内降低等级。需 | fortification、ruleset |
+| §16.0d | 战斗效果。环形工事对战斗中防御的掷骰修正等 | combat_outcome、fortification、ruleset |
+| §16.0e | 反坦克效果。环形工事可为所在格内的战斗单位 | fortification、ruleset |
+| §16.0f | 在一个阶段结束时，预备模式的单位不可在环形 | fortification、modes、ruleset |
+| §16.0g | 同一格中的环形工事不能超过一个 | fortification、ruleset |
+| §16.0h | 战斗和轰炸的结果不会缩减环形工事，也无法摧 | fortification、ruleset、special_combat |
 | §17.0 | 天气 | ruleset、weather |
 | §17.0a | 天气对游戏的影响取决于游戏专属的天气表中的 | ruleset、weather |
 | §17.0b | 天气一般会对每个玩家造成相同的影响(在某些 | ruleset、weather |
@@ -493,13 +493,8 @@
 - §10.3 海军轰炸
 - §12.0 补给
 - §13.0 特殊单位
-- §13.3b 剧本规则会规定铁路运量的多少，每回合都可使
-- §13.3c 火车卸货格。符合以下所有要求的铁路格，为铁
 - §13.3d 铁路端头。有些游戏将双方可使用的
-- §13.3g 铁路修理单位。铁路修理单位是用于转换铁路格
 - §13.7b 战雾可选规则。如果双方玩家同意，编队标记可
-- §13.8a 工程能力。指挥部或工程兵必须处于战斗模式
-- §13.8c 创建火车卸货格。这是仅限于指挥部单位的特殊
 - §14.0 空军
 - §14.1a 激活和非激活飞机。飞机有两种模式：激活或非
 - §14.1c 返航和返回基地。执行任务(见
@@ -510,7 +505,3 @@
 - §14.5 拦截
 - §14.6 战机扫荡
 - §14.11 基地转移
-- §16.0b 建造。环形工事只能在移动阶段中修建或改进
-- §16.0c 缩减。环形工事只能在移动阶段内降低等级。需
-- §16.0e 反坦克效果。环形工事可为所在格内的战斗单位
-- §16.0g 同一格中的环形工事不能超过一个

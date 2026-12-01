@@ -3,11 +3,11 @@
 来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
 推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
 
-规则点 RULES：49 条；条款登记 CLAUSES：30 条。
+规则点 RULES：51 条；条款登记 CLAUSES：30 条。
 
 | 状态 | 条数 |
 | --- | --- |
-| 两层共用 | 46 |
+| 两层共用 | 48 |
 | 通规层已覆盖 | 33 |
 
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
@@ -58,6 +58,7 @@
 | `combat.terrain` | RULES | OCS v4.3 §9.3–§9.4 | 两层共用 | scripts/rules/series/combat_terrain.gd | works/third-winter/rules/combat_terrain.gd |
 | `engineering` | RULES | OCS v4.3 §13.8b | 两层共用 | scripts/rules/series/engineering.gd<br>scripts/rules/series/airfield_work.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `formation.splitSources` | RULES | OCS v4.3 §13.7a | 通规层已覆盖 | scripts/rules/series/formation.gd | — |
+| `fortification` | RULES | OCS v4.3 §16.0a–§16.0h | 两层共用 | scripts/rules/series/fortification.gd<br>scripts/rules/series/special_combat.gd<br>scripts/rules/series/combat_outcome.gd<br>scripts/rules/series/modes.gd | works/third-winter/rules/hedgehogs.gd |
 | `ground.consolidation` | RULES | OCS v4.3 §13.9 | 两层共用 | scripts/rules/series/consolidation.gd | works/third-winter/rules/dnieper_rebuild.gd |
 | `ground.modes` | RULES | OCS v4.3 §5.4–§5.10、§9.6 | 两层共用 | scripts/rules/series/reserve_markers.gd<br>scripts/rules/series/ground_activity.gd<br>scripts/rules/series/modes.gd<br>scripts/rules/series/rail_conversion.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/ground_mode_actions.gd<br>works/third-winter/rules/dnieper_rail_conversion.gd |
 | `ground.stacking` | RULES | OCS v4.3 §4.8a | 两层共用 | scripts/rules/series/reinforcement.gd<br>scripts/rules/series/stacking.gd<br>scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/stacking.gd<br>works/third-winter/rules/dnieper_reserve.gd |
@@ -76,6 +77,7 @@
 | `naval.ports` | RULES | OCS v4.3 §19.0a–e | 通规层已覆盖 | scripts/rules/series/naval/ports.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/sealift.gd | — |
 | `naval.sealift` | RULES | OCS v4.3 §19.0f | 通规层已覆盖 | scripts/rules/series/naval/sealift.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/ports.gd | — |
 | `naval.ships` | RULES | OCS v4.3 §18.1 | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ships.gd | — |
+| `numbers.rounding` | RULES | OCS v4.3 §4.1–§4.3 | 两层共用 | scripts/rules/series/rounding.gd | works/third-winter/rules/dnieper_combat_losses.gd |
 | `overrun` | RULES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
 | `phase.exploitation` | RULES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
 | `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |
