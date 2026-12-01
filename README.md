@@ -4,7 +4,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 **TTW（第三冬）是本工程下的第一个作品**，挂在 `works/third-winter/`；以后新增作品按同样形状放进 `works/<work-id>/`，通规层与作品层不混写。
 
 - **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
-- **通规层**：`scripts/rules/series`（59 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
+- **通规层**：`scripts/rules/series`（60 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
 - **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `dnieper_campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
 - **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`
 - **尚未下沉**：`scripts/session`、`scripts/view`、`menu.gd` 仍直接绑定 TTW 的剧本与存档常量。加第二作之前必须把这三处收口到 registry（见 `docs/2026-12-01-第三冬架构梳理.md` §9）
@@ -64,7 +64,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ```powershell
 .\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
-.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 53 + CLAUSES 33）
+.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 54 + CLAUSES 33）
 .\tools\duplicate-scan.ps1    # 重复实现扫描：L2 里与 L1 同名且仍是真实现的函数（委托壳不计）
 .\tools\clause-coverage.ps1   # 条款覆盖：规则书 451 条 ↔ 通规集注释的 § 引用（-Write 重生成 docs/clause-catalog.md）
 ```
@@ -73,7 +73,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ## 通规上收
 
-`RULES` 的准入口径是"实现落在 `scripts/rules/series`"（TS 退役后不再要求两侧镜像），当前 53 个能力点；作品可用 `scenario.json.requiredSeriesRules` 声明并按 `SeriesRules.resolve` 校验。
+`RULES` 的准入口径是"实现落在 `scripts/rules/series`"（TS 退役后不再要求两侧镜像），当前 54 个能力点；作品可用 `scenario.json.requiredSeriesRules` 声明并按 `SeriesRules.resolve` 校验。
 
 把 L2 模块的真判定搬进 L1 用 `tools/migrate-to-series.ps1`，作品层留同名转发壳：
 

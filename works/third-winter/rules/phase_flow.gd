@@ -7,18 +7,16 @@ const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const ReactionPhase := preload("res://scripts/rules/series/reaction_phase.gd")
 const ExploitationPhase := preload("res://scripts/rules/series/exploitation_phase.gd")
+const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
-const PHASES := ["aircraft-refit", "reinforcement", "movement", "supply", "reaction", "combat",
-	"exploitation", "cleanup"]
+## OCS v4.3 §2.2 — 阶段顺序统一由通规模块给，作品层不再自留副本。
+const PHASES := SeriesPhaseOrder.PHASES
 
 
 ## OCS 2.2 — in the Reaction Segment the non-phasing side acts while `cursor.phasing` stays put
 ## (packages/series/src/turn.ts `actingSide`).
 static func acting_side(cursor: Dictionary) -> String:
-	var phasing := str(cursor.get("phasing"))
-	if str(cursor.get("phase")) != ReactionPhase.PHASE:
-		return phasing
-	return "soviet" if phasing == "axis" else "axis"
+	return SeriesPhaseOrder.conducted_by(str(cursor.get("phase")), str(cursor.get("phasing")))
 
 
 ## The phase-flow commands of src/match/scorpion-phase-flow.ts that carry no pending combat. Combat

@@ -49,6 +49,7 @@ const GLIDER := "air.glider"
 const AIR_MISSION := "air.mission"
 const AIR_TRANSPORT := "air.transport"
 const ROUNDING := "numbers.rounding"
+const PHASE_ORDER := "phase.order"
 const AIRBASE_BASE := "airbase.base"
 const FORTIFICATION := "fortification"
 const AIRCRAFT := "air.aircraft"
@@ -84,6 +85,9 @@ const RULES := {
 	ROUNDING: {
 		"source": "OCS v4.3 §4.1–§4.3", "window": "半进位取整、先合并后取整、修正累乘",
 		"script": preload("res://scripts/rules/series/rounding.gd"),
+	},	PHASE_ORDER: {
+		"source": "OCS v4.3 §2.2（§7.0 反应阶段归属）", "window": "玩家回合八阶段顺序、反应阶段由非阶段玩家执行、清理后换手",
+		"script": preload("res://scripts/rules/series/phase_order.gd"),
 	},
 	GROUND_TERRAIN: {
 		"source": "OCS v4.3 §6.1d、§6.2", "window": "地面移动、追溯补给",

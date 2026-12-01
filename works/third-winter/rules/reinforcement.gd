@@ -6,11 +6,11 @@ const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.gd")
 const SeriesReinforcement := preload("res://scripts/rules/series/reinforcement.gd")
+const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 
-## OCS v4.3 §2.2 — the player-turn phase order.
-const PHASES := ["aircraft-refit", "reinforcement", "movement", "supply",
-	"reaction", "combat", "exploitation", "cleanup"]
+## OCS v4.3 §2.2 — the player-turn phase order now comes from the series module.
+const PHASES := SeriesPhaseOrder.PHASES
 
 
 ## TTW S08 p.55 and the Scenario Book — fixed deliveries, separate from the variable supply roll.
@@ -349,21 +349,20 @@ static func _force_owner(force: String) -> String:
 ## Mirrors packages/series/turn.ts advancePlayerTurn; null at the end of the second side's turn.
 ## Keeps every other cursor field (retention, turn, simulcast) like the TypeScript spread.
 static func advance(cursor: Dictionary, actor: String) -> Dictionary:
-	var side: String = str(cursor.phasing)
-	if cursor.phase == "reaction":
-		side = "soviet" if side == "axis" else "axis"
-	if side != actor:
+	var phasing := str(cursor.phasing)
+	if not SeriesPhaseOrder.conducted_by_actor(str(cursor.phase), phasing, actor):
 		return {}
-	var next := cursor.duplicate(true)
-	var index: int = PHASES.find(str(cursor.phase)) + 1
-	if index < PHASES.size():
-		next.phase = PHASES[index]
-		return next
-	if cursor.phasing != cursor.first:
+	var following := SeriesPhaseOrder.next_phase(str(cursor.phase))
+	if not following.is_empty():
+		var step := cursor.duplicate(true)
+		step.phase = following
+		return step
+	if str(cursor.phasing) != str(cursor.first):
 		return {}
-	next.phasing = "soviet" if cursor.phasing == "axis" else "axis"
-	next.phase = PHASES[0]
-	return next
+	var flip := cursor.duplicate(true)
+	flip.phasing = SeriesPhaseOrder.other_side(phasing)
+	flip.phase = SeriesPhaseOrder.PHASES[0]
+	return flip
 
 
 static func _fixed_supply(data: Dictionary, side: String, turn: int) -> Dictionary:
