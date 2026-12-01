@@ -6,6 +6,7 @@ extends RefCounted
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const SeriesBoard := preload("res://scripts/rules/series/supply_board.gd")
 
 
 ## scorpionPrintedUnloadingSite: any city hex plus the printed Volga-side site.
@@ -27,34 +28,25 @@ static func network(graph: Dictionary, position: Dictionary, side: String, weath
 static func network_for(data: Dictionary, graph: Dictionary, position: Dictionary, side: String, weather: String,
 		trace_cost := Callable(), rail_override := Callable(), rail_neighbors := Callable(),
 		detrainable_override := Callable()) -> RefCounted:
-	var neighbors := func(hex: String) -> Array: return graph.get("neighbors", {}).get(hex, [])
 	var headquarters := []
 	for hq: Dictionary in position.get("headquarters", []):
 		var copy := hq.duplicate()
 		# TTW §2.3 — only the Axis side treats a Kessel HQ as a self-contained source.
 		copy["selfContained"] = hq.get("kessel") == true and side == "axis"
 		headquarters.append(copy)
-	var can_trace := func(from: String, to: String) -> bool:
-		if rail_override.is_valid():
-			return rail_override.call(from, to)
-		return rail_can_trace(graph, from, to, side)
-	var cost := func(from: String, to: String, mobility: String) -> Variant:
-		if trace_cost.is_valid():
-			return trace_cost.call(from, to, mobility)
-		return TerrainCost.trace_step_cost(graph, from, to, mobility, weather, data)
-	var board := {
-		"hasHex": func(hex: String) -> bool: return graph.get("terrains", {}).has(hex),
-		"neighbors": neighbors,
-		"incomingNeighbors": neighbors,
-		"detrainable": func(hex: String) -> bool:
-			if detrainable_override.is_valid():
-				return detrainable_override.call(hex)
-			return detrainable(graph, position, hex),
-		"railCanTrace": can_trace,
-		"traceCost": cost,
-	}
+	var rail_fn: Callable = rail_override
+	if not rail_fn.is_valid():
+		rail_fn = func(from: String, to: String) -> bool: return rail_can_trace(graph, from, to, side)
+	var can_detrain: Callable = detrainable_override
+	if not can_detrain.is_valid():
+		can_detrain = func(hex: String) -> bool: return detrainable(graph, position, hex)
+	var cost: Callable = trace_cost
+	if not cost.is_valid():
+		cost = func(from: String, to: String, mobility: String) -> Variant:
+			return TerrainCost.trace_step_cost(graph, from, to, mobility, weather, data)
+	var callbacks := {"railCanTrace": rail_fn, "detrainable": can_detrain, "traceCost": cost}
 	if rail_neighbors.is_valid():
-		board["railNeighbors"] = rail_neighbors
+		callbacks["railNeighbors"] = rail_neighbors
 	var state := {
 		"sources": position.get("sources", []),
 		"controlled": position.get("controlled", []),
@@ -64,8 +56,7 @@ static func network_for(data: Dictionary, graph: Dictionary, position: Dictionar
 		"extenders": position.get("extenders", []),
 	}
 	var rules := SeriesRules.implementation(data, SeriesRules.SUPPLY_TRACE)
-	return rules.new(board, state)
-
+	return rules.new(SeriesBoard.board(graph, callbacks), state)
 
 static func _has_rail(graph: Dictionary, from: String, to: String) -> bool:
 	var edge: Variant = graph.get("edges", {}).get(TerrainCost.edge_key(from, to), null)
