@@ -64,10 +64,22 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ```powershell
 .\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
-.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 13 + CLAUSES 27）
+.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 41 + CLAUSES 33）
 ```
 
 台账按各 `.gd` 头部注释里的条款号推定条款落在 L1 还是 L2，只作对账基线，不作判定结论；要判断"哪份实现是对的"必须逐条读代码。
+
+## 通规上收
+
+`RULES` 的准入口径是"实现落在 `scripts/rules/series`"（TS 退役后不再要求两侧镜像），当前 41 个能力点；作品可用 `scenario.json.requiredSeriesRules` 声明并按 `SeriesRules.resolve` 校验。
+
+把 L2 模块的真判定搬进 L1 用 `tools/migrate-to-series.ps1`，作品层留同名转发壳：
+
+```powershell
+.\tools\migrate-to-series.ps1 -Module <模块名> [-DryRun]
+```
+
+它只接静态模块（生成转发函数）；被实例化的模块（`X.new()`）要手写成 `extends` 派生壳。移动前会自检"该模块是否还依赖别的 L2 模块"，有依赖就先上收依赖，否则层界门禁会挡住 L1→L2。
 
 存档写在 Godot 用户目录（`user://*-0X.json`），不落进仓库。
 ## 历史说明
