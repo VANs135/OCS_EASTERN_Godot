@@ -6,9 +6,12 @@ extends RefCounted
 
 const INF := 999999
 
-const CHANNELS := ["fixed-hex", "front-hq", "army-or-army-group-hq", "airbase"]
+const CHANNELS := ["fixed-hex", "city", "front-hq", "army-or-army-group-hq", "airbase", "lvov-west-edge"]
 
 const WITHDRAW := "withdraw"
+
+## TTW 4.1 的点名城市；地图数据按名字给格号，规则按名字指城市，hex 不进代码。
+const LVOV_ALIASES := ["lvov", "lviv", "lwow", "lwów", "l’vov"]
 
 
 ## 撤编令与到达令共用同一张日程表，但没有“到达格”这一步：结算即把该编成从地图上撤走。
@@ -24,22 +27,25 @@ static func supports(order: Dictionary) -> bool:
 	var kind := str(channel.get("kind", ""))
 	if not CHANNELS.has(kind):
 		return false
-	# TTW 2.1b/2.5c 的 panel/nation 限定尚未有通用站点类型；先拒绝，避免放宽。
-	if kind == "army-or-army-group-hq" and (channel.has("panels") or channel.has("nation")):
-		return false
 	return true
 
 
 ## 返回 格 → 本单可放入的数量。固定格与 HQ 用 INF；机场用剩余活跃容量。
 ## sites 元素：{kind, side, hex, level?, inTrace?, detrainable?}
+## graph 只在 4.1 这类点名地形通道里用（找山城格号、判西侧地图边缘）。
 static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexes: Dictionary,
-		active_at: Dictionary, available: Dictionary) -> Dictionary:
+		active_at: Dictionary, available: Dictionary, graph: Dictionary = {}) -> Dictionary:
 	var result := {}
 	if not supports(order):
 		return result
 	var operation: Dictionary = order.get("operation", {})
 	var channel: Dictionary = operation.get("channel", {})
 	var channel_kind := str(channel.get("kind", ""))
+	if channel_kind == "lvov-west-edge":
+		return _west_edge_candidates(channel, enemy_hexes, available, graph)
+	if channel_kind == "fixed-hex" or channel_kind == "city":
+		return _hex_list_candidates(channel, enemy_hexes, available, graph)
+	var panels := _panels(channel)
 	var aircraft := str(order.get("counterKind", "")) == "aircraft"
 	if channel_kind == "airbase" and aircraft:
 		for raw: Variant in sites:
@@ -62,11 +68,6 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 		return result
 	if aircraft:
 		return result
-	if channel_kind == "fixed-hex":
-		var hex := str(channel.get("hex", ""))
-		if hex != "" and (available.is_empty() or available.has(hex)) and not enemy_hexes.has(hex):
-			result[hex] = INF
-		return result
 	for raw: Variant in sites:
 		if not raw is Dictionary:
 			continue
@@ -74,7 +75,7 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 		var hex := str(site.get("hex", ""))
 		if str(site.get("side", "")) != side or (not available.is_empty() and not available.has(hex)):
 			continue
-		if enemy_hexes.has(hex):
+		if enemy_hexes.has(hex) or not _panel_ok(panels, hex):
 			continue
 		var kind := str(site.get("kind", ""))
 		if channel_kind == "front-hq" and side == "soviet" and kind == "front-hq":
@@ -83,3 +84,134 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 				and (kind == "army-hq" or kind == "army-group-hq") and site.get("detrainable") == true:
 			result[hex] = INF
 	return result
+
+
+## 剧本表把“匈牙利单位在 A/B 图”这类限定写在到达通道上；panels 是允许的图字母集合。
+static func _panels(channel: Dictionary) -> Array:
+	var raw: Variant = channel.get("panels", "")
+	if raw is Array:
+		return raw
+	var letters := []
+	for index in range(str(raw).length()):
+		letters.append(str(raw)[index])
+	return letters
+
+
+static func _panel_ok(panels: Array, hex: String) -> bool:
+	if panels.is_empty():
+		return true
+	var parts := hex.split(".")
+	return parts.size() == 2 and panels.has(_map_of(parts[0]))
+
+
+## 指定格（可给一格或一列）与点名城市（一座城可以有多个格）。
+static func _hex_list_candidates(channel: Dictionary, enemy_hexes: Dictionary, available: Dictionary,
+		graph: Dictionary) -> Dictionary:
+	var result := {}
+	for hex: String in _channel_hexes(channel, graph):
+		if hex == "" or enemy_hexes.has(hex) or (not available.is_empty() and not available.has(hex)):
+			continue
+		result[hex] = INF
+	return result
+
+
+static func _channel_hexes(channel: Dictionary, graph: Dictionary) -> Array:
+	if str(channel.get("kind", "")) == "city":
+		var name := str(channel.get("name", channel.get("city", ""))).to_lower()
+		var city_hexes := []
+		for hex: String in graph.get("cities", {}):
+			var city: Variant = graph.cities[hex]
+			if city is Dictionary and str((city as Dictionary).get("name", "")).to_lower() == name:
+				city_hexes.append(hex)
+		return city_hexes
+	var hexes: Variant = channel.get("hexes", [])
+	if hexes is Array and not (hexes as Array).is_empty():
+		return hexes
+	var single := str(channel.get("hex", ""))
+	return [single] if single != "" else []
+
+
+## TTW 4.1：58 装甲军一行“在 Lvov 或在 Lvov 以西地图边缘 10 格内进场”。
+## 城市按名字认格号；西侧边缘不靠约定列号，取“该图最西一列”（无同图西邻）。
+static func _west_edge_candidates(channel: Dictionary, enemy_hexes: Dictionary, available: Dictionary,
+		graph: Dictionary) -> Dictionary:
+	var result := {}
+	var radius := int(channel.get("radius", 10))
+	var anchor := _named_hex(graph, LVOV_ALIASES)
+	if anchor == "":
+		return result
+	var neighbor := {}
+	for hex: String in graph.get("neighbors", {}):
+		neighbor[hex] = true
+	if not neighbor.has(anchor):
+		return result
+	var edges := _west_edge(graph.get("neighbors", {}))
+	for hex: String in edges:
+		if enemy_hexes.has(hex) or (not available.is_empty() and not available.has(hex)):
+			continue
+		if _distance(graph.get("neighbors", {}), anchor, hex) <= radius:
+			result[hex] = INF
+	return result
+
+
+## 城市表按名字找格号；名字大小写与重音写法都算命中。
+static func _named_hex(graph: Dictionary, aliases: Array) -> String:
+	var cities: Dictionary = graph.get("cities", {})
+	for hex: String in cities:
+		var city: Variant = cities[hex]
+		if not city is Dictionary:
+			continue
+		var name := str((city as Dictionary).get("name", "")).to_lower()
+		if aliases.has(name):
+			return hex
+	return ""
+
+
+static func _west_edge(neighbors: Dictionary) -> Array:
+	var edges := []
+	for hex: String in neighbors:
+		var parts := hex.split(".")
+		if parts.size() != 2:
+			continue
+		var col := _column(parts[0])
+		var row := int(parts[1])
+		var west := "%s%d.%d" % [_map_of(parts[0]), col - 1, row]
+		if col > 0 and not neighbors.has(west):
+			edges.append(hex)
+	return edges
+
+
+## 格号形如 A1.30 / A62.19：点号前是“图字母 + 列号”，点号后是行号。
+static func _map_of(column_token: String) -> String:
+	var index := 0
+	while index < column_token.length() and not column_token[index].is_valid_int():
+		index += 1
+	return column_token.substr(0, index)
+
+
+static func _column(column_token: String) -> int:
+	var prefix := _map_of(column_token)
+	return int(column_token.substr(prefix.length()))
+
+
+## 六角距离用图上的最短路；同一张图内用邻居广度优先即可（边数上限由半径截断）。
+static func _distance(neighbors: Dictionary, from_hex: String, to_hex: String) -> int:
+	if from_hex == to_hex:
+		return 0
+	var seen := {from_hex: 0}
+	var frontier := [from_hex]
+	var depth := 0
+	while not frontier.is_empty() and depth < 64:
+		depth += 1
+		var next := []
+		for hex: String in frontier:
+			for raw: Variant in (neighbors.get(hex, []) as Array):
+				var neighbor_hex := str(raw)
+				if seen.has(neighbor_hex):
+					continue
+				if neighbor_hex == to_hex:
+					return depth
+				seen[neighbor_hex] = depth
+				next.append(neighbor_hex)
+		frontier = next
+	return 64

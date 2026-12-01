@@ -10,6 +10,7 @@ const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SeriesHq := preload("res://scripts/rules/series/hq.gd")
+const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 
 const KHERSON_WEST := "D14.3"
 const KHERSON_EAST := "D15.3"
@@ -85,9 +86,15 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 	var sources := []
 	for hex: Variant in data.get("view", {}).get("supplySources", {}).get(side, []):
 		sources.append(str(hex))
+	# §13.3h：显式控制优先；没给控制数据的剧本按开局战线（离哪方单位更近）默认占领，
+	# 再由当前占领覆盖。给不出的格（两侧等距）就是"不控制"，rail 判定照 13.3e-2 读作敌占城镇。
+	var unload := detrainable_hexes(data)
+	var control: Dictionary = hex_control
+	if control.is_empty():
+		control = HexControl.overlay(HexControl.seed(graph, units, unload.keys(), {}), units)
 	var controlled := []
-	for hex: String in hex_control:
-		if str(hex_control[hex]) == side:
+	for hex: String in control:
+		if str(control[hex]) == side:
 			controlled.append(hex)
 
 	return {
@@ -178,11 +185,13 @@ static func debit_dump(state: Dictionary, side: String, hex: String, tokens: int
 
 
 ## 当前战役盘面的网络：初设以后移动/夺取的单位与控制必须进入 trace。
+## 控制 = 开局默认（state.opening.hexControl）+ 当前占领，敌方单位进格即换手。
 static func network_for(state: Dictionary, data: Dictionary, side: String, ice := false) -> RefCounted:
 	var weather_value: Variant = state.get("weather")
 	var weather := str((weather_value as Dictionary).get("ground", "")) if weather_value is Dictionary else ""
-	return network(data, side, ice, state.get("opening", {}).get("units", {}),
-		state.get("opening", {}).get("hexControl", {}), weather)
+	var control: Dictionary = HexControl.overlay(state.get("opening", {}).get("hexControl", {}),
+		state.get("opening", {}).get("units", {}))
+	return network(data, side, ice, state.get("opening", {}).get("units", {}), control, weather)
 
 
 ## 逐枚初设单位判定；返回 id → bool，供 oracle 对照与侧栏补给态势。

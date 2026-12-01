@@ -54,6 +54,9 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 			"mode": str(unit.get("mode", "combat")),
 			"mobility": str(unit.get("traceDrawMobility", unit.get("mobility", "leg"))),
 			"internalStocks": unit.get("internalStocks"),
+			# §12.8b 按“军力点数”算损耗：指挥部这类没有军力的单位在本堆里只参与取 AR，
+			# 不计损耗点数，也不许被结算成损耗，否则会被 12.8 判死。
+			"lossable": can_lose_steps(unit),
 		}
 	var sources := {}
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(side, {})
@@ -152,6 +155,13 @@ static func open_feeding(pos: Dictionary) -> Dictionary:
 		if not shared:
 			formations.append({"formation": formation, "members": members, "anchors": anchors.keys()})
 	return {"trace": trace, "exempt": exempt, "formations": formations, "fed": [], "reBySource": {}}
+
+
+## §12.8b：只有印有军力的单位计入损耗点数、并可被结成为损耗；指挥部等按其 AR 参与取列，
+## 自身不承担步损（12.9b 只说明它们需要补给，不代表有军力点数）。
+static func can_lose_steps(unit: Dictionary) -> bool:
+	var kind := str(unit.get("kind", ""))
+	return kind != "hq" and kind != "luftflotte-hq"
 
 
 static func has_trace(feeding: Dictionary, id: String) -> bool:
@@ -337,7 +347,10 @@ static func _check_attrition(state: Dictionary, window: Dictionary, pos: Diction
 		var steps := 0
 		for id: String in ids:
 			var unit: Dictionary = pos.units[id]
-			steps += int(unit.steps)
+			# §12.8b 只在有军力的单位上计损耗点数；指挥部这类没有军力的单位仍参与本堆
+			# （AR 取最高），但自身不能被结算成损耗，否则一个 1 步的驻队会被判死。
+			if unit.get("lossable", true) == true:
+				steps += int(unit.steps)
 			# OCS v4.3 §12.8c、§5.8：损耗忽略 DG 的 AR 修正，战略模式 AR 仍为 0。
 			var unit_rating := 0 if str(unit.mode) == "strat" else int(unit.rating)
 			rating = maxi(rating, unit_rating)
@@ -379,6 +392,8 @@ static func _assign(state: Dictionary, window: Dictionary, action: Dictionary, p
 		var unit: Variant = pos.units.get(unit_id)
 		if not unit is Dictionary or steps > int((unit as Dictionary).steps):
 			return Result.failure(ERROR_FEEDING_UNMIGRATED, "承担步数超过剩余步数：%s" % unit_id)
+		if (unit as Dictionary).get("lossable", true) != true:
+			return Result.failure(ERROR_FEEDING_UNMIGRATED, "该单位没有军力，不能承担损耗：%s" % unit_id)
 		total += steps
 	if total != int(target.get("losses", 0)):
 		return Result.failure(ERROR_FEEDING_UNMIGRATED, "必须恰好分配本堆的全部损耗 %d 步" % int(target.get("losses", 0)))

@@ -13,6 +13,8 @@ const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforc
 
 const TOKENS_PER_SP := 4
 
+const FORFEIT := "forfeit-campaign-supply"
+
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
@@ -31,7 +33,42 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _roll(state, actor, data)
 	if kind == "place-campaign-supply":
 		return _place(state, actor, action, data)
+	if kind == FORFEIT:
+		return _forfeit(state, actor, data)
 	return Result.failure("campaign_action_unavailable", "这项补给操作尚未迁移")
+
+
+## 1.7c：某个补给池在盘面上找不到任何合法落点（城市被占、铁路断、无可用 HQ），
+## 这份配额无处可放，只能作废；作废后余下配额照常放，余下为 0 就直接进下一段。
+static func _forfeit(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
+	var current := plan(state, data, actor)
+	var forfeited := []
+	for pool: Dictionary in current:
+		if (pool.get("sites", []) as Array).is_empty():
+			forfeited.append({"pool": str(pool.pool), "tokens": int(pool.tokens)})
+	if forfeited.is_empty():
+		return Result.failure("campaign_supply_forfeit_none", "没有无处可放的补给配额")
+	var next: Dictionary = state.duplicate(true)
+	var award: Dictionary = next.reinforcement.window.supplyAward
+	var dropped := 0
+	var kinds := []
+	for item: Dictionary in forfeited:
+		dropped += int(item.tokens)
+		kinds.append(str(item.pool))
+	var pools := []
+	for pool: Variant in (award.get("pools", []) as Array):
+		if kinds.has(str((pool as Dictionary).get("kind", ""))):
+			continue
+		pools.append(pool)
+	award["pools"] = pools
+	award["tokensToPlace"] = int(award.get("tokensToPlace", 0)) - dropped
+	var lost: Array = (award.get("forfeited", []) as Array).duplicate(true)
+	lost.append_array(forfeited)
+	award["forfeited"] = lost
+	next.reinforcement.window.supplyAward = award
+	if int(award.get("tokensToPlace", 0)) <= 0:
+		next.reinforcement.window.segment = "variable-replacements"
+	return Result.success(next)
 
 
 static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
@@ -71,6 +108,7 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 		debts[actor] = 0
 		next["withdrawalSupplyDebt"] = debts
 	next.reinforcement.window.supplyAward = award
+	_trim_overflow(next, data, actor)
 	return Result.success(next)
 
 
@@ -160,10 +198,53 @@ static func plan(state: Dictionary, data: Dictionary, side: String) -> Array:
 		elif kind == "soviet-supply":
 			_soviet_sites(state, data, side, tokens, sites)
 		var list := _sorted_sites(sites)
+		var capacity := 0
+		for site: Dictionary in list:
+			capacity += int(site.get("maxTokens", 0))
 		result.append({"pool": kind, "tokens": tokens,
+			"capacity": capacity,
 			"flexible": side == "axis" and int((award as Dictionary).get("withheldTokens", 0)) > 0,
 			"sites": list})
 	return result
+
+
+## 12.6：有合法落点的补给必须放完，盘面装不下的那部分当场丢失——
+## 与 1.7c 的“无处可放就作废”同理，避免配额大于落点容量时卡在补给段。
+static func _trim_overflow(next: Dictionary, data: Dictionary, side: String) -> void:
+	var award: Dictionary = next.reinforcement.window.supplyAward
+	if str(award.get("status", "")) != "awaiting-placement":
+		return
+	var kept := []
+	var trimmed := []
+	var dropped := 0
+	for pool: Dictionary in plan(next, data, side):
+		var kind := str(pool.get("pool", ""))
+		var tokens := int(pool.get("tokens", 0))
+		var capacity := int(pool.get("capacity", 0))
+		if side != "soviet" and tokens > capacity:
+			trimmed.append({"pool": kind, "tokens": tokens - capacity})
+			dropped += tokens - capacity
+			tokens = capacity
+		kept.append({"kind": kind, "tokens": tokens})
+	if dropped <= 0:
+		return
+	award["pools"] = kept
+	award["tokensToPlace"] = int(award.get("tokensToPlace", 0)) - dropped
+	var lost: Array = (award.get("forfeited", []) as Array).duplicate(true)
+	lost.append_array(trimmed)
+	award["forfeited"] = lost
+	next.reinforcement.window.supplyAward = award
+	if int(award.get("tokensToPlace", 0)) <= 0:
+		next.reinforcement.window.segment = "variable-replacements"
+
+
+## 侧栏“作废无处可放的补给”用：本轮配额里没有任何合法落点的池总量。
+static func forfeitable_tokens(state: Dictionary, data: Dictionary, side: String) -> int:
+	var total := 0
+	for pool: Dictionary in plan(state, data, side):
+		if (pool.get("sites", []) as Array).is_empty():
+			total += int(pool.tokens)
+	return total
 
 
 ## 侧栏“按配额放置”使用的确定性方案：先满足强制最低额，再按池顺序填充。
@@ -434,7 +515,8 @@ static func _fill_pool(spending: Dictionary, entry: Dictionary, budget: int) -> 
 static func _axis_city_refusal(plan: Array, spending: Dictionary) -> String:
 	var city := _plan_entry(plan, "axis-cities")
 	if city.is_empty():
-		return "没有可接收城市补给的轴心城市"
+		# 本回合没有城市补给池（表里没这一行、或该池已整份作废）时无需检查城市分配。
+		return ""
 	var cities := _distinct_cities(city)
 	if cities.is_empty():
 		return "没有可接收城市补给的轴心城市"

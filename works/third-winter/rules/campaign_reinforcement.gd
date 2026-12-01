@@ -11,6 +11,7 @@ const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_pha
 const ReplacementPhase := preload("res://works/third-winter/rules/campaign_replacement_phase.gd")
 const RebuildPhase := preload("res://works/third-winter/rules/campaign_rebuild_phase.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 
 const HQ_CLASS := {
 	"army": "army", "pz_army": "army", "ags": "army-group",
@@ -36,8 +37,19 @@ static func bindings(data: Dictionary) -> Dictionary:
 	return view(data).get("bindings", {})
 
 
-static func due(data: Dictionary, turn: int, side: String) -> Array:
-	return Schedule.due(schedule(data), turn, side)
+## 当窗订单：标了 `optional` 的条目只有在玩家启用对应可选规则后才进入日程。
+## 数据里 `optional` 是规则号（如 "4.1"），未启用即等于这本剧本没有这批增援。
+static func due(data: Dictionary, turn: int, side: String, enabled_optional: Array = []) -> Array:
+	var orders := Schedule.due(schedule(data), turn, side)
+	var kept := []
+	for raw: Variant in orders:
+		if not raw is Dictionary:
+			continue
+		var order: Dictionary = raw
+		var tag := str(order.get("optional", ""))
+		if tag == "" or enabled_optional.has(tag):
+			kept.append(order)
+	return kept
 
 
 static func outstanding(progress_list: Array) -> Array:
@@ -47,7 +59,7 @@ static func outstanding(progress_list: Array) -> Array:
 ## 供视图和关闭前检查共用；ready 条目带 candidates，补给点条目带 supply。
 static func progress(state: Dictionary, data: Dictionary, side: String) -> Array:
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
-	var orders := due(data, int(state.get("turn", 1)), side)
+	var orders := due(data, int(state.get("turn", 1)), side, state.get("optionalRules", []))
 	var base := Schedule.progress(orders, window, bindings(data), state.get("opening", {}).get("units", {}))
 	var supply := _supply_index(data)
 	var sites := _sites(state, data)
@@ -61,6 +73,12 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 		var item: Dictionary = entry
 		var order := Schedule.find_order(orders, str(item.get("id", "")))
 		var order_id := str(item.get("id", ""))
+		if str(order.get("counterKind", "")) == "marker":
+			# Reserve 这类标记没有战斗力，也不进地图格；排到日程里即视为可结算。
+			item["status"] = "ready"
+			item["marker"] = true
+			result.append(item)
+			continue
 		if supply.has(order_id) and str(item.get("status", "")) != "settled":
 			item["status"] = "ready"
 			item["supply"] = int(supply[order_id].get("sp", 0))
@@ -71,7 +89,8 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 			if Arrivals.withdraws(order):
 				item["withdraw"] = true
 			elif Arrivals.supports(order):
-				item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available)
+				item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available,
+					_graph(data))
 				if (item.candidates as Dictionary).is_empty():
 					item["status"] = "no-destination"
 			else:
@@ -85,7 +104,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if kind == "complete-campaign-reinforcement-opening":
 		return Result.failure("campaign_reinforcement_opening_closed", "增援开局已经关闭")
 	if kind != "execute-scheduled-reinforcement" and kind != "complete-scheduled-reinforcements" \
+			and kind != "enable-campaign-optional-rule" \
 			and kind != "roll-campaign-supply" and kind != "place-campaign-supply" \
+			and kind != SupplyPhase.FORFEIT \
 			and kind != "roll-campaign-replacements" and kind != "roll-campaign-special-replacement" \
 			and not RebuildPhase.ACTION_TYPES.has(kind):
 		return Result.failure("campaign_action_unavailable", "这项增援操作尚未迁移")
@@ -109,13 +130,57 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("campaign_reinforcement_wrong_segment", "当前不是增援日程段")
 	if kind == "complete-scheduled-reinforcements":
 		return _complete(state, actor, data)
+	if kind == "enable-campaign-optional-rule":
+		return _enable_optional(state, actor, action, data)
 	return _execute(state, actor, action, data, window)
+
+
+## TTW 4.1 这类"可选规则"：玩家在增援段明示启用后，对应批次才进日程；
+## 启用 4.1 当场给苏军记 +2 胜利点（5.0 的苏军分数方向为正）。
+static func _enable_optional(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var rule := str(action.get("rule", ""))
+	if rule == "":
+		return Result.failure("campaign_optional_unknown", "请给出要启用的可选规则号")
+	var enabled: Array = (state.get("optionalRules", []) as Array).duplicate()
+	if enabled.has(rule):
+		return Result.failure("campaign_optional_enabled", "可选规则 %s 已经启用" % rule)
+	if not optional_rules(data).has(rule):
+		return Result.failure("campaign_optional_unknown", "本剧本数据里没有可选规则 %s" % rule)
+	enabled.append(rule)
+	var next: Dictionary = state.duplicate(true)
+	next["optionalRules"] = enabled
+	if rule == "4.1":
+		CampaignVictory.credit(next, "optional_4_1", 2, "Operation Margarethe", "optional-4.1")
+	return Result.success(next)
+
+
+## 数据里出现过的可选规则号（按日程条目上的 `optional` 字段收）。
+static func optional_rules(data: Dictionary) -> Array:
+	var rules := {}
+	var root: Dictionary = schedule(data)
+	for turn: Variant in root:
+		var window: Variant = root[turn]
+		if not window is Dictionary:
+			continue
+		for side: Variant in (window as Dictionary):
+			var list: Variant = (window as Dictionary)[side]
+			if not list is Array:
+				continue
+			for raw: Variant in list:
+				if raw is Dictionary and str((raw as Dictionary).get("optional", "")) != "":
+					rules[str((raw as Dictionary).optional)] = true
+	var result := []
+	for key: String in rules:
+		result.append(key)
+	result.sort()
+	return result
 
 
 static func _execute(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
 		window: Dictionary) -> Dictionary:
 	var order_id := str(action.get("orderId", ""))
-	var order := Schedule.find_order(due(data, int(state.get("turn", 1)), actor), order_id)
+	var order := Schedule.find_order(
+		due(data, int(state.get("turn", 1)), actor, state.get("optionalRules", [])), order_id)
 	if order.is_empty():
 		return Result.failure("campaign_reinforcement_not_due", "这条增援令不属于本回合本方")
 	var item := _status_of(state, data, order, actor)
@@ -125,6 +190,9 @@ static func _execute(state: Dictionary, actor: String, action: Dictionary, data:
 		return Result.failure("campaign_reinforcement_not_ready", "这条增援令尚不可执行：%s"
 			% str(item.get("status", "")))
 	var next: Dictionary = state.duplicate(true)
+	if item.get("marker", false):
+		_settle(next, order_id)
+		return Result.success(next)
 	if item.has("supply"):
 		return _place_supply(next, actor, order, item, action)
 	if item.get("withdraw", false):
@@ -233,6 +301,8 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 			ready["status"] = "no-destination"
 		return ready
 	var base := Schedule.base_status(order, window, bindings(data), state.get("opening", {}).get("units", {}))
+	if str(order.get("counterKind", "")) == "marker":
+		return {"status": "ready", "counterIds": [], "marker": true}
 	if str(base.get("status", "")) != "ready":
 		return base
 	if Arrivals.withdraws(order):
@@ -242,7 +312,7 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 		base["status"] = "unsupported"
 		return base
 	base["candidates"] = Arrivals.candidates(order, side, _sites(state, data), _enemy_hexes(state, side),
-		_active_aircraft(state), _available(data))
+		_active_aircraft(state), _available(data), _graph(data))
 	if (base.candidates as Dictionary).is_empty():
 		base["status"] = "no-destination"
 	return base
@@ -327,6 +397,10 @@ static func _supply_hexes(state: Dictionary, data: Dictionary, side: String) -> 
 		if not enemy.has(hex):
 			result[hex] = 1
 	return result
+
+
+static func _graph(data: Dictionary) -> Dictionary:
+	return data.get("view", {}).get("mapGraph", {})
 
 
 static func _available(data: Dictionary) -> Dictionary:
