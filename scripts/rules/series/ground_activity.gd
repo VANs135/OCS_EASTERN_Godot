@@ -2,6 +2,8 @@ extends RefCounted
 
 ## 通规实现：本文件是 OCS 通规判定本体，作品差异走作品层包装或 ruleset 选项。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 ## 对应 src/match/scorpion-ground-activity.ts：地面活动记录（本阶段已空运单位、已花点数）。
@@ -30,9 +32,9 @@ static func _same_phase(cursor: Dictionary, record: Dictionary) -> bool:
 
 ## OCS v4.3 §5.7–5.10 / §6.1: phase eligibility and the existing shared mode multiplier.
 static func can_move(unit: Dictionary, phase: String) -> bool:
-	return unit.get("extender") == null and (phase == "movement" \
-		or (phase == "reaction" and unit.get("released") == true) \
-		or (phase == "exploitation" and (unit.get("released") == true or unit.get("exploit") == true)))
+	return unit.get("extender") == null and (phase == PhaseNames.MOVEMENT \
+		or (phase == PhaseNames.REACTION and unit.get("released") == true) \
+		or (phase == PhaseNames.EXPLOITATION and (unit.get("released") == true or unit.get("exploit") == true)))
 
 
 static func allowance(unit: Dictionary, phase: String, data: Dictionary = {}) -> float:

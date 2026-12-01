@@ -4,6 +4,8 @@ extends RefCounted
 ## ALT 表值不在正文语料，由剧本／Charts 以表函数注入（留白 alt-table）。
 ## TypeScript 对照：packages/series/src/naval/amphibious.ts。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 const Blanks := preload("res://scripts/rules/series/naval_blanks.gd")
@@ -13,7 +15,7 @@ const Blanks := preload("res://scripts/rules/series/naval_blanks.gd")
 ## 仅限于没有防守者的沿海格（有守军走滩头突击 OCS 18.6）；
 ## 需要 ALT 的登陆只在移动阶段；SP／运输点数不能通过 ALT 登陆。
 static func can_amphibious_land(input: Dictionary) -> Dictionary:
-	if str(input.get("phase", "")) != "movement":
+	if str(input.get("phase", "")) != PhaseNames.MOVEMENT:
 		return Verdict.reject("18.5d", "需要 ALT 的登陆只在移动阶段")
 	if input.get("coastalHex") != true:
 		return Verdict.reject("18.5", "只能在沿海格登陆")
@@ -37,9 +39,9 @@ static func landing_requires_alt(input: Dictionary) -> bool:
 ## OCS 18.5d：需要 ALT 的登陆只在移动阶段；免 ALT 的港口登陆也可在反应／进击阶段。
 static func alt_requires_movement_phase(input: Dictionary) -> Dictionary:
 	var phase := str(input.get("phase", ""))
-	if phase == "movement":
+	if phase == PhaseNames.MOVEMENT:
 		return Verdict.accept("18.5d")
-	if input.get("viaFriendlyPortCapacity") == true and (phase == "reaction" or phase == "exploitation"):
+	if input.get("viaFriendlyPortCapacity") == true and (phase == PhaseNames.REACTION or phase == PhaseNames.EXPLOITATION):
 		return Verdict.accept("18.5d")
 	return Verdict.reject("18.5d", "需要 ALT 的登陆只能在移动阶段")
 

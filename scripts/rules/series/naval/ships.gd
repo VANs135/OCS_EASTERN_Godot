@@ -5,6 +5,8 @@ extends RefCounted
 ## 状态写入（apply*）留在 match／作品层；本模块的 *_after_* 只计算下一状态，不修改入参。
 ## TypeScript 对照：packages/series/src/naval/ships.ts。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 const Blanks := preload("res://scripts/rules/series/naval_blanks.gd")
@@ -20,11 +22,11 @@ static func can_naval_move_in_phase(input: Dictionary) -> Dictionary:
 	var phase := str(input.get("phase", ""))
 	var side := str(input.get("side", ""))
 	var acting_side := str(input.get("actingSide", ""))
-	if phase == "movement" or phase == "exploitation":
+	if phase == PhaseNames.MOVEMENT or phase == PhaseNames.EXPLOITATION:
 		if side != acting_side:
 			return Verdict.reject("18.1e", "只能在本方移动／进击阶段移动")
 		return Verdict.accept("18.1e")
-	if phase == "reaction":
+	if phase == PhaseNames.REACTION:
 		if side == acting_side:
 			return Verdict.reject("18.1e", "反应阶段只能由非阶段玩家移动")
 		return Verdict.accept("18.1e")
@@ -77,7 +79,7 @@ static func ship_movement_budget(input: Dictionary) -> int:
 
 ## OCS 18.1d：DG 只在拥有者清理阶段清除；DG 不改变印刷数值。
 static func clear_ship_dg_in_cleanup(input: Dictionary) -> bool:
-	return str(input.get("phase", "")) == "cleanup" and input.get("dg") == true
+	return str(input.get("phase", "")) == PhaseNames.CLEANUP and input.get("dg") == true
 
 
 ## OCS 18.3d-C：第一次 DG 只放标记；第二次移除标记并产生一次命中。

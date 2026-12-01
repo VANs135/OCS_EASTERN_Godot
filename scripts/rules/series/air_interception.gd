@@ -3,6 +3,8 @@ extends RefCounted
 ## 条款：§14.2b、§14.3d（空战前主动返航）、§14.5（拦截）、§14.6（战机扫荡）。
 ## 只给判定；候选枚举要读盘面（基地、激活机、任务格），由作品层按 Board 契约供数。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 
 
@@ -46,7 +48,7 @@ static func voluntary_return_ok(remaining_active: int) -> bool:
 
 ## §14.6 — 战机扫荡在移动环节进行。
 static func sweep_segment() -> String:
-	return "movement"
+	return PhaseNames.MOVEMENT
 
 
 ## §14.6 — 目标格必须有激活的敌方飞机。

@@ -2,6 +2,8 @@ extends RefCounted
 
 ## 通规实现：本文件是 OCS 通规判定本体，作品差异走作品层包装或 ruleset 选项。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 ## 条款：§20.0、§20.0a、§20.0d、§20.0f — 折分离场。
 ## 创建：多步战斗单位在开始移动时拆出至多若干 1 RE 拆分单位，母单位须留最后一步。
 ## 吸收：段末与母单位同格且模式/补给状态一致的拆分单位必须并回；本模块只做规则与窗口数据。
@@ -62,7 +64,7 @@ static func can_detach(parent: Dictionary, count: int) -> bool:
 ## 开始移动窗口：本阶段未动、未被空运、未消耗活动点。
 static func at_start_of_move(state: Dictionary, side: String, parent_id: String) -> bool:
 	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != side:
+	if str(cursor.get("phase", "")) != PhaseNames.MOVEMENT or str(cursor.get("phasing", "")) != side:
 		return false
 	if (state.get("moved", []) as Array).has(parent_id):
 		return false
@@ -297,4 +299,3 @@ static func absorb(state: Dictionary, side: String, action: Dictionary, data: Di
 		window["obligations"] = remaining
 		state["breakdownAbsorb"] = window
 	return Result.success(state)
-

@@ -4,6 +4,8 @@ extends RefCounted
 ## 只回答「谁需要加油、谁是独立单位、谁是司令部、投送是否越阶段换格」；
 ## 付款、来源范围、标记写入与命令入口留在作品层。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Hq := preload("res://scripts/rules/series/hq.gd")
 
@@ -49,15 +51,15 @@ static func bulk_window_open(kind: String, step_kind: String, phasing: String, p
 	if kind != "playing" or step_kind != "player-turn":
 		return false
 	var acting := phasing
-	if phase == "reaction":
+	if phase == PhaseNames.REACTION:
 		acting = "soviet" if phasing == "axis" else "axis"
 	if acting != side or has_combat:
 		return false
-	if not ["movement", "reaction", "exploitation"].has(phase):
+	if not [PhaseNames.MOVEMENT, PhaseNames.REACTION, PhaseNames.EXPLOITATION].has(phase):
 		return false
 	if ground == "thaw" or has_barrage:
 		return false
-	if phase == "exploitation" and combat_targets > 0:
+	if phase == PhaseNames.EXPLOITATION and combat_targets > 0:
 		return false
 	return true
 

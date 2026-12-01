@@ -3,6 +3,8 @@ extends RefCounted
 ## OCS v4.3 §19.0f 海运（抽象运输；海军单位不使用）：容量、两港条件与货载当量。
 ## TypeScript 对照：packages/series/src/naval/sealift.ts。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 
@@ -28,7 +30,7 @@ static func can_sealift(input: Dictionary) -> Dictionary:
 static func _sealift_verdict(input: Dictionary, cost: float) -> Dictionary:
 	if float(input.get("seaCap", 0)) <= 0.0:
 		return Verdict.reject("19.0f", "本剧本海运容量为 0，海运不启动")
-	if str(input.get("phase", "")) != "movement":
+	if str(input.get("phase", "")) != PhaseNames.MOVEMENT:
 		return Verdict.reject("19.0f-B", "海运容量只能在移动阶段使用")
 	if str(input.get("mode", "")) != "move":
 		return Verdict.reject("19.0f-A", "海运单位必须处于移动模式")

@@ -2,6 +2,8 @@ extends RefCounted
 
 ## 条款：§3.3c（港口为非战斗条目）、§19.0a–e（港口容量与伤害）、§18.4f（LST 港口属性）
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 ## OCS v4.3 §19.0a–e 港口容量、伤害、修理与补给源；§18.4f 的 LST 港口属性。
 ## 命中累计、容量记账与夺取等状态写入只计算下一状态；落盘由 match／作品层完成。
 ## TypeScript 对照：packages/series/src/naval/ports.ts。
@@ -117,7 +119,7 @@ static func port_after_hits(port: Dictionary, hits: int) -> Dictionary:
 
 ## 19.0c：移动阶段由未移动的 1RE+ 战斗单位或工兵降容；每港口每回合一次。
 static func can_reduce_port(input: Dictionary) -> Dictionary:
-	if str(input.get("phase", "")) != "movement":
+	if str(input.get("phase", "")) != PhaseNames.MOVEMENT:
 		return Verdict.reject("19.0c", "降容只在移动阶段")
 	if input.get("reducedThisTurn") == true:
 		return Verdict.reject("19.0c", "该港口本回合已降容")
@@ -134,7 +136,7 @@ static func can_reduce_port(input: Dictionary) -> Dictionary:
 
 ## 19.0d：移动阶段由工兵花费 1SP 修理，每港口每回合一次。
 static func can_repair_port(input: Dictionary) -> Dictionary:
-	if str(input.get("phase", "")) != "movement":
+	if str(input.get("phase", "")) != PhaseNames.MOVEMENT:
 		return Verdict.reject("19.0d", "修理只在移动阶段")
 	if input.get("engineer") != true:
 		return Verdict.reject("19.0d", "只有工兵可以修理港口")

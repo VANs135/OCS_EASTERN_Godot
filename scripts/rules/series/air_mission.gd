@@ -5,6 +5,8 @@ extends RefCounted
 ## 巡逻区半径、防空掷骰是否命中、损失后的载货容量。盘面（哪格有基地、谁激活、
 ## 货载与掷骰流）由作品层注入。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 ## §14.2a — 最多四架激活飞机可一起执行同一次任务。
 const MAX_AIRCRAFT_PER_MISSION := 4
 
@@ -13,8 +15,8 @@ const AirBase := preload("res://scripts/rules/series/airbase.gd")
 ## §14.2e — 任务在哪个环节结算：轰炸类在轰炸环节，其余在移动环节。
 const MISSION_SEGMENTS := {
 	"barrage": "barrage", "strafing": "barrage", "trainbusting": "barrage",
-	"interception": "movement", "fighter-sweep": "movement", "hip-shoot": "movement",
-	"base-transfer": "movement", "transport": "movement", "air-drop": "movement",
+	"interception": PhaseNames.MOVEMENT, "fighter-sweep": PhaseNames.MOVEMENT, "hip-shoot": PhaseNames.MOVEMENT,
+	"base-transfer": PhaseNames.MOVEMENT, "transport": PhaseNames.MOVEMENT, "air-drop": PhaseNames.MOVEMENT,
 }
 
 ## §14.4c — 巡逻区从拥有激活战斗机的空军基地向各方向延伸 10 格。

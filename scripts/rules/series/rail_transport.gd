@@ -4,6 +4,8 @@ extends RefCounted
 ## OCS 13.3a/e/f 铁路运输的纯算法（TS packages/series/src/rail-transport.ts）。
 ## 只算路线合法性、复线/破路倍率与运力当量；登车、卸货、控制与 ZOC 事实由调用方给。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 ## 4.7a-c：RE 当量。步行单位移动力 1–6 时按 RE/2，其余按 RE。
 static func transport_equivalent(cargo: Dictionary) -> float:
 	var kind := str(cargo.get("kind", ""))
@@ -61,7 +63,7 @@ static func inspect_route(path: Array, board: Dictionary) -> Dictionary:
 	return {"ok": true, "entirePathMultiTrack": entire_multitrack, "hasTrainbustingZone": has_trainbusting}
 ## 13.3b — 铁路运量只在移动阶段可用，且不能"保存"到下一个移动阶段。
 static func capacity_usable_in(phase: String) -> bool:
-	return phase == "movement"
+	return phase == PhaseNames.MOVEMENT
 
 
 static func capacity_carries_over() -> bool:

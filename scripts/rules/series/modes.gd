@@ -1,9 +1,11 @@
 extends RefCounted
 
-## 条款：§5.0–§5.10 单位模式数值层与合法性层、§4.4/§4.4a 可攻击单位（§5.10e DG 落地、§16.0f 预备不可与环形工事同格）。、§3.6b（模式标记）
+## 条款：§5.0–§5.10 单位模式数值层与合法性层、§4.4/§4.4a 可攻击单位（§5.10e DG 落地、§16.0f 预备不可与环形工事同格）、§3.6b（模式标记）
 ## 移植自 packages/series/src/modes.ts（作品/剧本中立）。
 ## 数值矩阵、生效模式、移动倍率、朝向翻转之外，本切片补齐矩阵派生判定、状态不变量、
 ## 阶段可动性、预备释放与模式切换合法性；专规闸门（operationalLimit）作为可选注入谓词。
+
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
 const Result := preload("res://scripts/core/result.gd")
 
@@ -78,10 +80,10 @@ static func ground_mode_movement_factor(state: Dictionary, phase: String) -> flo
 ## packages/series/src/reserve.ts reserveMovementFactor。
 static func _reserve_movement_factor(phase: String, in_reserve: bool, released: bool) -> float:
 	if in_reserve:
-		return 0.25 if phase == "movement" else 0.0
-	if phase == "reaction":
+		return 0.25 if phase == PhaseNames.MOVEMENT else 0.0
+	if phase == PhaseNames.REACTION:
 		return 0.5 if released else 0.0
-	if phase == "exploitation":
+	if phase == PhaseNames.EXPLOITATION:
 		return 1.0 if released else 0.5
 	return 1.0
 
@@ -126,7 +128,7 @@ static func flip_orientation(state: Dictionary) -> Dictionary:
 static func can_flip_orientation(input: Dictionary) -> Dictionary:
 	var state: Dictionary = input.get("state", {})
 	var phase: String = str(input.get("phase", ""))
-	if phase != "movement":
+	if phase != PhaseNames.MOVEMENT:
 		return {"ok": false, "rule": "5.4", "reason": "改变朝向只能在本方移动阶段进行"}
 	var marker: Variant = active_marker(state)
 	if marker == "dg":
@@ -242,11 +244,11 @@ static func can_move_in_phase(input: Dictionary, phase: String) -> Dictionary:
 	var state: Dictionary = input.get("state", {})
 	var side: String = str(input.get("side", ""))
 	var active_side: String = str(input.get("activeSide", ""))
-	if phase == "movement":
+	if phase == PhaseNames.MOVEMENT:
 		if side != active_side:
 			return {"ok": false, "rule": "6.0", "reason": "移动阶段只能移动当前阶段玩家的地面单位"}
 		return {"ok": true}
-	if phase == "reaction":
+	if phase == PhaseNames.REACTION:
 		if side == active_side:
 			return {"ok": false, "rule": "6.3a", "reason": "反应阶段只能移动非阶段玩家的单位"}
 		if state.get("released", false) != true:
@@ -268,10 +270,10 @@ static func can_release_reserve(input: Dictionary) -> Dictionary:
 	var side: String = str(input.get("side", ""))
 	var active_side: String = str(input.get("activeSide", ""))
 	var phase: String = str(input.get("phase", ""))
-	if phase == "reaction":
+	if phase == PhaseNames.REACTION:
 		if side == active_side:
 			return {"ok": false, "rule": "6.3a", "reason": "反应阶段只能由非阶段玩家释放自己的预备"}
-	elif phase == "exploitation":
+	elif phase == PhaseNames.EXPLOITATION:
 		if side != active_side:
 			return {"ok": false, "rule": "11.0a", "reason": "进击阶段只能由阶段玩家释放自己的预备"}
 	else:
@@ -294,7 +296,7 @@ static func can_release_reserve(input: Dictionary) -> Dictionary:
 ## 本项目（TTW 08）暂无对应专规闸门，缺省不启用任何专规限制。
 static func can_switch_mode(req: Dictionary) -> Dictionary:
 	var phase: String = str(req.get("phase", ""))
-	if phase != "movement":
+	if phase != PhaseNames.MOVEMENT:
 		return {"ok": false, "rule": "5.4", "reason": "主动模式切换只能在本方移动阶段进行"}
 	var to: String = str(req.get("to", ""))
 	var orientation: String = str(req.get("orientation", ""))

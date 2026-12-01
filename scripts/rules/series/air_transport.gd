@@ -5,6 +5,8 @@ extends RefCounted
 ## 被空运的战斗单位能花多少 MA、每个基地每环节能卸多少。
 ## 谁装、装多少、卸哪格由作品层的状态机决定。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const AirBase := preload("res://scripts/rules/series/airbase.gd")
 
 ## §14.9e — 三档航程模式：
@@ -81,7 +83,7 @@ static func cargo_ok(is_sp: bool, in_movement_mode: bool, walk_mp: int) -> bool:
 ## 返回该阶段允许消耗的 MP。
 static func airlifted_mp_allowance(walk_mp: int, phase: String) -> int:
 	var half := int(floor(float(walk_mp) / 2.0))
-	if phase == "reaction":
+	if phase == PhaseNames.REACTION:
 		return int(floor(float(half) / 2.0))
 	return half
 

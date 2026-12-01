@@ -6,6 +6,8 @@ extends RefCounted
 ##
 ## §13.2a 的"必须在本方其他单位移动前走完"是窗口事实，由调用方传 `others_moved` 进来判定。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Result := preload("res://scripts/core/result.gd")
 
 ## §13.2f — 装载/卸载费用是印刷 MA 的 10%，按正常取整（45MA 的卡车付 5MP）。
@@ -67,7 +69,7 @@ static func mergeable(left: Dictionary, right: Dictionary) -> bool:
 
 ## §13.2c — 合并/拆分只在友方移动阶段进行，所有涉及的运输点数必须在同一格。
 static func window_ok(phase: String, phasing: String, actor: String) -> bool:
-	return phase == "movement" and phasing == actor
+	return phase == PhaseNames.MOVEMENT and phasing == actor
 
 
 ## §13.2c — 每一份拆分都要保留点数与货载：点数 > 0，货载不超过点数 × 每点容量。
@@ -123,7 +125,7 @@ static func may_prepay_combat_supply() -> bool:
 
 ## §13.2i — 在移动阶段被夺取的运输点数可立即移动；其他阶段夺取的要等夺取方下一个移动阶段。
 static func captured_may_move_now(phase: String) -> bool:
-	return phase == "movement"
+	return phase == PhaseNames.MOVEMENT
 ## §4.7d — 一个单位在同一阶段内只能用一种运输类型移动（铁路→空运接力不合法）。
 static func single_transport_type_ok(used_types: Array, next_type: String) -> bool:
 	if next_type.is_empty():

@@ -4,6 +4,8 @@ extends RefCounted
 ## 点数化命中结算只计算下一状态；落盘由 match／作品层完成。
 ## TypeScript 对照：packages/series/src/naval/landing-craft.ts。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 
@@ -22,7 +24,7 @@ static func landing_craft_movement_budget(kind: String) -> int:
 
 ## OCS 18.1e/OCS 18.4b：与舰船相同，在移动、反应、进击三个阶段都可移动。
 static func landing_craft_move_phases() -> Array:
-	return ["movement", "reaction", "exploitation"]
+	return [PhaseNames.MOVEMENT, PhaseNames.REACTION, PhaseNames.EXPLOITATION]
 
 
 ## OCS 18.4c：可装载战斗单位、SP 和运输点数，不得超过容量；装载无移动费用，

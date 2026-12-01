@@ -4,11 +4,13 @@ extends RefCounted
 ## 海军轰炸只出现在移动／反应／进击的轰炸环节，战斗阶段只有地面火炮。
 ## TypeScript 镜像：packages/series/src/fire-timing.ts（同键、同值、同来源）。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const BARRAGE_SOURCES := {
-	"movement": ["air", "naval"],
-	"reaction": ["artillery", "air", "naval"],
-	"combat": ["artillery"],
-	"exploitation": ["artillery", "air", "naval"],
+	PhaseNames.MOVEMENT: ["air", "naval"],
+	PhaseNames.REACTION: ["artillery", "air", "naval"],
+	PhaseNames.COMBAT: ["artillery"],
+	PhaseNames.EXPLOITATION: ["artillery", "air", "naval"],
 }
 
 

@@ -3,6 +3,8 @@ extends RefCounted
 ## 条款：§16.0a–§16.0h 环形工事（Hog）。
 ## 只给等级、费用与资格；哪一格有工事、谁在建造、库存够不够，由作品层盘面给出。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const MAX_LEVEL := 4          ## 16.0a：质量递增，不可超过四级
 const BUILD_COST := 2         ## 16.0b：修建或改进一级 2SP
 const LEVELS_PER_TURN := 1    ## 16.0b/c：同一格每回合最多动一级
@@ -13,7 +15,7 @@ const SURPRISE_DRM := -1      ## 16.0d：奇袭固定 -1，不随等级变
 ## 16.0b — 只能在移动阶段修建/改进；需战斗模式的 1RE 且不移动，或有工程能力的单位；2SP。
 static func build_ok(phase: String, mode_is_combat: bool, moved: bool, has_engineering: bool,
 		supports_re: bool, sp_available: float) -> bool:
-	if phase != "movement":
+	if phase != PhaseNames.MOVEMENT:
 		return false
 	if sp_available < float(BUILD_COST):
 		return false
@@ -30,7 +32,7 @@ static func can_build(level: int) -> bool:
 ## 16.0c — 只能在移动阶段缩减；资格同修建，但不耗 SP。
 static func reduce_ok(phase: String, mode_is_combat: bool, moved: bool, has_engineering: bool,
 		supports_re: bool) -> bool:
-	if phase != "movement":
+	if phase != PhaseNames.MOVEMENT:
 		return false
 	if has_engineering:
 		return true

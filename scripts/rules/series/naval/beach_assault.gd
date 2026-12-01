@@ -3,6 +3,8 @@ extends RefCounted
 ## OCS v4.3 §18.6 滩头突击（BA）：攻击条件、补给来源、地形倍率、结果与防御方改选 ALT。
 ## TypeScript 对照：packages/series/src/naval/beach-assault.ts。
 
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 
@@ -10,7 +12,7 @@ const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 ## OCS 18.6a-A：滩头突击在友方战斗阶段结算；攻击单位必须处于战斗模式、
 ## 堆叠在同一格、总计不超过 3RE（登陆艇不计入攻击单位 RE）。
 static func can_beach_assault(input: Dictionary) -> Dictionary:
-	if str(input.get("phase", "")) != "combat":
+	if str(input.get("phase", "")) != PhaseNames.COMBAT:
 		return Verdict.reject("18.6a", "滩头突击只在战斗阶段结算")
 	var attackers: Array = input.get("attackers", [])
 	if attackers.is_empty():
@@ -66,7 +68,7 @@ static func beach_assault_outcome(input: Dictionary) -> Dictionary:
 
 ## OCS 18.6b：防御方须在掷骰、展示战斗单位、支付补给之前决定改按 ALT 结算，且不可撤销。
 static func can_defender_choose_alt(input: Dictionary) -> Dictionary:
-	if str(input.get("phase", "")) != "combat":
+	if str(input.get("phase", "")) != PhaseNames.COMBAT:
 		return Verdict.reject("18.6b", "改选 ALT 只发生在滩头突击结算前")
 	if input.get("beforeDice") != true:
 		return Verdict.reject("18.6b", "掷骰后不能再改选 ALT")

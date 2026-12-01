@@ -4,7 +4,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 **TTW（第三冬）是本工程下的第一个作品**，挂在 `works/third-winter/`；以后新增作品按同样形状放进 `works/<work-id>/`，通规层与作品层不混写。
 
 - **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
-- **通规层**：`scripts/rules/series`（64 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
+- **通规层**：`scripts/rules/series`（65 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
 - **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `dnieper_campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
 - **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`
 - **尚未下沉**：`scripts/session`、`scripts/view`、`menu.gd` 仍直接绑定 TTW 的剧本与存档常量。加第二作之前必须把这三处收口到 registry（见 `docs/2026-12-01-第三冬架构梳理.md` §9）

@@ -8,7 +8,10 @@ extends RefCounted
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
 
-const PHASE := "reaction"
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
+
+## §2.2 — 段名唯一出处见 `phase_names.gd`。
+const PHASE := PhaseNames.REACTION
 const LABEL := "E 反应"
 const SOP_TEXT := "E. Reaction Phase: Movement / Barrage"
 ## OCS v4.3 §2.2/§7.0：两环依次为反应移动、反应轰炸（反应阶段没有战斗环）。
