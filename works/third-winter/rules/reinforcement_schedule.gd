@@ -48,9 +48,10 @@ static func base_status(order: Dictionary, window: Dictionary, bindings: Diction
 		if counters.has(str(counter_id)):
 			return {"status": "counter-unavailable", "counterIds": counter_ids}
 	var operation: Dictionary = order.get("operation", {})
-	if str(operation.get("kind", "")) != "arrival":
+	var operation_kind := str(operation.get("kind", ""))
+	if operation_kind != "arrival" and operation_kind != "withdraw":
 		return {"status": "unsupported", "counterIds": counter_ids,
-			"operation": str(operation.get("kind", ""))}
+			"operation": operation_kind}
 	return {"status": "ready", "counterIds": counter_ids}
 
 

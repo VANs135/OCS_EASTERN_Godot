@@ -68,7 +68,9 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 			if (item.candidates as Dictionary).is_empty():
 				item["status"] = "no-destination"
 		elif str(item.get("status", "")) == "ready":
-			if Arrivals.supports(order):
+			if Arrivals.withdraws(order):
+				item["withdraw"] = true
+			elif Arrivals.supports(order):
 				item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available)
 				if (item.candidates as Dictionary).is_empty():
 					item["status"] = "no-destination"
@@ -125,7 +127,26 @@ static func _execute(state: Dictionary, actor: String, action: Dictionary, data:
 	var next: Dictionary = state.duplicate(true)
 	if item.has("supply"):
 		return _place_supply(next, actor, order, item, action)
+	if item.get("withdraw", false):
+		return _withdraw(next, actor, order)
 	return _place_arrival(next, actor, order, item, action, data)
+
+
+## 撤编令不需要到达格：把该编成已在地图上的算子撤走，再结算该单。
+## 首日就撤的编成可能从未上过图，此时只结算。
+static func _withdraw(state: Dictionary, actor: String, order: Dictionary) -> Dictionary:
+	var definition_id := str(order.get("definition", ""))
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var removed := []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != actor or str(unit.get("definition", "")) != definition_id:
+			continue
+		removed.append(id)
+	for id: String in removed:
+		units.erase(id)
+	_settle(state, str(order.id))
+	return Result.success(state)
 
 
 static func _place_arrival(state: Dictionary, actor: String, order: Dictionary, item: Dictionary,
@@ -213,6 +234,9 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 		return ready
 	var base := Schedule.base_status(order, window, bindings(data), state.get("opening", {}).get("units", {}))
 	if str(base.get("status", "")) != "ready":
+		return base
+	if Arrivals.withdraws(order):
+		base["withdraw"] = true
 		return base
 	if not Arrivals.supports(order):
 		base["status"] = "unsupported"

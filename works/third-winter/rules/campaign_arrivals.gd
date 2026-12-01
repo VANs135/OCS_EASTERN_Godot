@@ -8,6 +8,13 @@ const INF := 999999
 
 const CHANNELS := ["fixed-hex", "front-hq", "army-or-army-group-hq", "airbase"]
 
+const WITHDRAW := "withdraw"
+
+
+## 撤编令与到达令共用同一张日程表，但没有“到达格”这一步：结算即把该编成从地图上撤走。
+static func withdraws(order: Dictionary) -> bool:
+	return str(order.get("operation", {}).get("kind", "")) == WITHDRAW
+
 
 static func supports(order: Dictionary) -> bool:
 	var operation: Dictionary = order.get("operation", {})
