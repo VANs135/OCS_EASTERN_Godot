@@ -16,8 +16,8 @@
 | `airbase.work` | CLAUSES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `airdrop` | CLAUSES | OCS v4.3 §14.10b–d | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
 | `artillery` | CLAUSES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
-| `barrage.limits` | CLAUSES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
-| `barrage.observation` | CLAUSES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
+| `barrage.limits` | CLAUSES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd | works/third-winter/rules/barrage.gd |
+| `barrage.observation` | CLAUSES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
 | `barrage.supply` | CLAUSES | OCS v4.3 §10.1b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `breakdown` | CLAUSES | OCS 20.0a–f | 通规层已覆盖 | scripts/rules/series/breakdown.gd | — |
 | `breakout` | CLAUSES | OCS v4.3 §12.8e | 两层共用 | scripts/rules/series/breakout.gd | works/third-winter/rules/dnieper_supply_stage.gd |
@@ -45,8 +45,8 @@
 | `air.glider` | RULES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
 | `airbase.work` | RULES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `artillery` | RULES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
-| `barrage.limits` | RULES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
-| `barrage.observation` | RULES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
+| `barrage.limits` | RULES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd | works/third-winter/rules/barrage.gd |
+| `barrage.observation` | RULES | OCS v4.3 §10.0b | 两层共用 | scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd | works/third-winter/rules/barrage.gd |
 | `barrage.supply` | RULES | OCS v4.3 §10.1b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `breakdown` | RULES | OCS 20.0a–f | 通规层已覆盖 | scripts/rules/series/breakdown.gd | — |
 | `breakout` | RULES | OCS v4.3 §12.8e | 两层共用 | scripts/rules/series/breakout.gd | works/third-winter/rules/dnieper_supply_stage.gd |

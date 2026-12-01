@@ -64,7 +64,8 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ```powershell
 .\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
-.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 41 + CLAUSES 33）
+.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 43 + CLAUSES 33）
+.\tools\duplicate-scan.ps1 # 重复实现扫描：L2 里与 L1 同名且仍是真实现的函数（委托壳不计）
 ```
 
 台账按各 `.gd` 头部注释里的条款号推定条款落在 L1 还是 L2，只作对账基线，不作判定结论；要判断"哪份实现是对的"必须逐条读代码。
