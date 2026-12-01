@@ -74,9 +74,10 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 		var order := Schedule.find_order(orders, str(item.get("id", "")))
 		var order_id := str(item.get("id", ""))
 		if str(order.get("counterKind", "")) == "marker":
-			# Reserve 这类标记没有战斗力，也不进地图格；排到日程里即视为可结算。
-			item["status"] = "ready"
-			item["marker"] = true
+			# 标记没有战斗力，也不进地图格；但已结算的单不能翻回 ready，否则会反复结算。
+			if str(item.get("status", "")) != "settled":
+				item["status"] = "ready"
+				item["marker"] = true
 			result.append(item)
 			continue
 		if supply.has(order_id) and str(item.get("status", "")) != "settled":
@@ -304,6 +305,9 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 		return ready
 	var base := Schedule.base_status(order, window, bindings(data), state.get("opening", {}).get("units", {}))
 	if str(order.get("counterKind", "")) == "marker":
+		# 已结算的标记单不再回到 ready；否则视图会一直给出同一张单。
+		if settled:
+			return {"status": "settled", "counterIds": []}
 		return {"status": "ready", "counterIds": [], "marker": true}
 	if str(base.get("status", "")) != "ready":
 		return base
