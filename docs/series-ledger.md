@@ -3,11 +3,11 @@
 来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
 推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
 
-规则点 RULES：51 条；条款登记 CLAUSES：30 条。
+规则点 RULES：53 条；条款登记 CLAUSES：30 条。
 
 | 状态 | 条数 |
 | --- | --- |
-| 两层共用 | 48 |
+| 两层共用 | 50 |
 | 通规层已覆盖 | 33 |
 
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
@@ -39,13 +39,15 @@
 | `sequence.simulcast` | CLAUSES | OCS v4.3 §2.4 | 两层共用 | scripts/rules/series/simulcast.gd<br>scripts/rules/series/step_loss.gd | works/third-winter/rules/combat_losses.gd<br>works/third-winter/rules/dnieper_fortress.gd<br>works/third-winter/rules/dnieper_kampfgruppe.gd<br>works/third-winter/rules/reinforcement_board.gd<br>works/third-winter/rules/reinforcement.gd<br>works/third-winter/rules/remnants.gd |
 | `supply.capture` | CLAUSES | OCS v4.3 §12.11 | 通规层已覆盖 | scripts/rules/series/capture.gd | — |
 | `supply.special` | CLAUSES | OCS v4.3 §12.9a–c | 通规层已覆盖 | scripts/rules/series/supply_requirements.gd | — |
-| `supply.transport` | CLAUSES | OCS v4.3 §12.2 | 两层共用 | scripts/rules/series/supply_dumps.gd<br>scripts/rules/series/supply_transport.gd | works/third-winter/rules/sp_payment.gd<br>works/third-winter/rules/transport_load.gd |
+| `supply.transport` | CLAUSES | OCS v4.3 §12.2 | 两层共用 | scripts/rules/series/supply_dumps.gd<br>scripts/rules/series/supply_transport.gd<br>scripts/rules/series/contracts/board.gd | works/third-winter/rules/sp_payment.gd<br>works/third-winter/rules/transport_load.gd |
 | `visibility.fog` | CLAUSES | OCS v4.3 §4.9a–e、§4.8b | 两层共用 | scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/stacking.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/stacking.gd |
 | `weather` | CLAUSES | OCS v4.3 §17.0a–d | 通规层已覆盖 | scripts/rules/series/weather.gd | — |
+| `air.aircraft` | RULES | OCS v4.3 §14.1a–§14.1d、§14.1f–§14.1g、§14.11 | 两层共用 | scripts/rules/series/aircraft.gd<br>scripts/rules/series/air_mission.gd | works/third-winter/rules/air_bases.gd |
 | `air.glider` | RULES | OCS v4.3 §14.10 | 两层共用 | scripts/rules/series/glider.gd | works/third-winter/rules/airdrop.gd<br>works/third-winter/rules/drop_plan.gd |
-| `air.mission` | RULES | OCS v4.3 §14.2a–f、§14.4a–g | 两层共用 | scripts/rules/series/air_mission.gd<br>scripts/rules/series/airbase.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/hex_grid.gd<br>scripts/rules/series/air.gd | works/third-winter/rules/air_operations.gd<br>works/third-winter/rules/air_refit.gd |
+| `air.interception` | RULES | OCS v4.3 §14.2b、§14.3d、§14.5、§14.6 | 两层共用 | scripts/rules/series/air_interception.gd<br>scripts/rules/series/air_mission.gd<br>scripts/rules/series/airbase.gd<br>scripts/rules/series/hex_grid.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/contracts/board.gd<br>scripts/rules/series/air.gd | works/third-winter/rules/air_operations.gd<br>works/third-winter/rules/air_refit.gd<br>works/third-winter/rules/air_bases.gd |
+| `air.mission` | RULES | OCS v4.3 §14.2a–f、§14.4a–g | 两层共用 | scripts/rules/series/air_mission.gd<br>scripts/rules/series/airbase.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/air_interception.gd<br>scripts/rules/series/hex_grid.gd<br>scripts/rules/series/contracts/board.gd<br>scripts/rules/series/air.gd | works/third-winter/rules/air_operations.gd<br>works/third-winter/rules/air_refit.gd |
 | `air.transport` | RULES | OCS v4.3 §14.9a–f | 两层共用 | scripts/rules/series/air_transport.gd | works/third-winter/rules/air_transport.gd |
-| `airbase.base` | RULES | OCS v4.3 §15.0a–d、§15.1、§15.2 | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/airfield_work.gd | works/third-winter/rules/airfield_work.gd |
+| `airbase.base` | RULES | OCS v4.3 §15.0a–d、§15.1、§15.2 | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/contracts/board.gd<br>scripts/rules/series/airfield_work.gd | works/third-winter/rules/airfield_work.gd |
 | `airbase.work` | RULES | OCS v4.3 §15.2–§15.4、§13.8d | 两层共用 | scripts/rules/series/airbase.gd<br>scripts/rules/series/airfield_work.gd<br>scripts/rules/series/engineering.gd | works/third-winter/rules/airfield_work.gd<br>works/third-winter/rules/hedgehogs.gd |
 | `artillery` | RULES | OCS v4.3 §13.4a–b | 通规层已覆盖 | scripts/rules/series/artillery.gd | — |
 | `barrage.limits` | RULES | OCS v4.3 §10.0e | 两层共用 | scripts/rules/series/barrage.gd<br>scripts/rules/series/fire_timing.gd<br>scripts/rules/series/naval/combat.gd<br>scripts/rules/series/barrage_resolution.gd<br>scripts/rules/series/table_loader.gd | works/third-winter/rules/barrage.gd |
@@ -89,7 +91,7 @@
 | `supply.capture` | RULES | OCS v4.3 §12.11 | 通规层已覆盖 | scripts/rules/series/capture.gd | — |
 | `supply.special` | RULES | OCS v4.3 §12.9a–c | 通规层已覆盖 | scripts/rules/series/supply_requirements.gd | — |
 | `supply.trace` | RULES | OCS v4.3 §12.3、§12.6 | 两层共用 | scripts/rules/series/hq.gd<br>scripts/rules/series/supply_network.gd<br>scripts/rules/series/supply_requirements.gd<br>scripts/rules/series/trace_targets.gd<br>scripts/rules/series/trace_path.gd | works/third-winter/rules/dnieper_fuel.gd<br>works/third-winter/rules/dnieper_supply_stage.gd |
-| `supply.transport` | RULES | OCS v4.3 §12.2 | 两层共用 | scripts/rules/series/supply_dumps.gd<br>scripts/rules/series/supply_transport.gd | works/third-winter/rules/sp_payment.gd<br>works/third-winter/rules/transport_load.gd |
-| `transport.points` | RULES | OCS v4.3 §13.2a–§13.2i | 两层共用 | scripts/rules/series/transport_points.gd<br>scripts/rules/series/ground_logistics.gd | works/third-winter/rules/transport_load.gd<br>works/third-winter/rules/retreat.gd<br>works/third-winter/rules/transport_points.gd |
+| `supply.transport` | RULES | OCS v4.3 §12.2 | 两层共用 | scripts/rules/series/supply_dumps.gd<br>scripts/rules/series/supply_transport.gd<br>scripts/rules/series/contracts/board.gd | works/third-winter/rules/sp_payment.gd<br>works/third-winter/rules/transport_load.gd |
+| `transport.points` | RULES | OCS v4.3 §13.2a–§13.2i | 两层共用 | scripts/rules/series/transport_points.gd<br>scripts/rules/series/ground_logistics.gd<br>scripts/rules/series/contracts/board.gd | works/third-winter/rules/transport_load.gd<br>works/third-winter/rules/retreat.gd<br>works/third-winter/rules/transport_points.gd |
 | `visibility.fog` | RULES | OCS v4.3 §4.9a–e、§4.8b | 两层共用 | scripts/rules/series/fog_of_war.gd<br>scripts/rules/series/reinforcement.gd<br>scripts/rules/series/stacking.gd<br>scripts/rules/series/naval/ships.gd | works/third-winter/rules/dnieper_reserve.gd<br>works/third-winter/rules/stacking.gd |
 | `weather` | RULES | OCS v4.3 §17.0a–d | 通规层已覆盖 | scripts/rules/series/weather.gd | — |

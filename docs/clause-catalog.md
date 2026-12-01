@@ -3,7 +3,7 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 421 条，未引用 35 条。
+条款 451 条，已引用 429 条，未引用 27 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
@@ -215,14 +215,14 @@
 | §11.0c | 在进击阶段中正常处理战斗(常规战斗、突袭或轰 | exploitation_phase、ruleset |
 | §11.0d | 当前阶段玩家的舰船和激活飞机均可在此阶段使 | exploitation_phase、ruleset |
 | §12.0 | 补给 | — |
-| §12.1 | 补给点数 | supply_dumps |
-| §12.1a | 操作的机制。玩家可以将同一格内的 | supply_dumps |
-| §12.1b | 补给站。任何含有 | supply_dumps |
-| §12.1c | 通用补给站。有些补给算子用字母代 | supply_dumps |
-| §12.1d | 补给点数的拥有权。通用的 | supply_dumps |
-| §12.2 | 补给的运输 | ruleset、supply_dumps、supply_transport |
-| §12.2a | 接力运输。同一个 | ruleset、supply_dumps、supply_transport |
-| §12.2b | 在地图上移动 | ruleset、supply_dumps、supply_transport |
+| §12.1 | 补给点数 | board、supply_dumps |
+| §12.1a | 操作的机制。玩家可以将同一格内的 | board、supply_dumps |
+| §12.1b | 补给站。任何含有 | board、supply_dumps |
+| §12.1c | 通用补给站。有些补给算子用字母代 | board、supply_dumps |
+| §12.1d | 补给点数的拥有权。通用的 | board、supply_dumps |
+| §12.2 | 补给的运输 | board、ruleset、supply_dumps、supply_transport |
+| §12.2a | 接力运输。同一个 | board、ruleset、supply_dumps、supply_transport |
+| §12.2b | 在地图上移动 | board、ruleset、supply_dumps、supply_transport |
 | §12.3 | 图上补给 | ruleset、supply_network、trace_targets |
 | §12.3a | 直接拖取补给。要拖取补给时，单位必须在一个 | ruleset、supply_network、trace_targets |
 | §12.3b | 指挥部投递补给。能够从补给站拖取 | ruleset、supply_network |
@@ -267,34 +267,34 @@
 | §12.9b | 指挥部与其他战斗单位一样，需要补给 | ruleset、supply_requirements |
 | §12.9c | 空军基地整备飞机需要图上补给(可通过直接拖取 | ruleset、supply_requirements |
 | §12.9d | 舰船不需要补给 | supply_requirements |
-| §12.10 | 部队储备 | combat_supply、internal_stocks |
-| §12.10a | 只有在单位无法从图上补给获得所需 | internal_stocks |
-| §12.10b | 当一个单位从其部队储备中获得战斗补给时，将 | internal_stocks |
-| §12.10c | 被标记为低下或耗尽的单位，仍可使用正常的战 | internal_stocks |
-| §12.10d | 任何单位都不能使用其他单位的部队储备，即使 | internal_stocks |
-| §12.10e | 恢复。在拥有部队储备低下或耗尽单位的玩家的 | internal_stocks |
-| §12.10f | 断补状态不影响单位的部队储备(反之亦然) | internal_stocks |
-| §12.10g | 部队储备和 | internal_stocks |
-| §12.10h | 如果一个多军力单位因为没有足够的图上补给 | combat_supply、internal_stocks |
-| §12.11 | 销毁与夺取 | capture、ruleset |
-| §12.11a | 销毁补给站。如果玩家担心补给站被敌方夺取 | capture、ruleset |
-| §12.11b | 夺取补给站。当一个可攻击单位进入包含敌方 | capture、ruleset |
+| §12.10 | 部队储备 | board、combat_supply、internal_stocks |
+| §12.10a | 只有在单位无法从图上补给获得所需 | board、internal_stocks |
+| §12.10b | 当一个单位从其部队储备中获得战斗补给时，将 | board、internal_stocks |
+| §12.10c | 被标记为低下或耗尽的单位，仍可使用正常的战 | board、internal_stocks |
+| §12.10d | 任何单位都不能使用其他单位的部队储备，即使 | board、internal_stocks |
+| §12.10e | 恢复。在拥有部队储备低下或耗尽单位的玩家的 | board、internal_stocks |
+| §12.10f | 断补状态不影响单位的部队储备(反之亦然) | board、internal_stocks |
+| §12.10g | 部队储备和 | board、internal_stocks |
+| §12.10h | 如果一个多军力单位因为没有足够的图上补给 | board、combat_supply、internal_stocks |
+| §12.11 | 销毁与夺取 | board、capture、ruleset |
+| §12.11a | 销毁补给站。如果玩家担心补给站被敌方夺取 | board、capture、ruleset |
+| §12.11b | 夺取补给站。当一个可攻击单位进入包含敌方 | board、capture、ruleset |
 | §13.0 | 特殊单位 | — |
 | §13.1 | 指挥部单位 | hq、ruleset |
 | §13.1a | 指挥部和模式。指挥部战斗模式的一面有更远的 | hq、ruleset |
 | §13.1b | 指挥部的特殊功能 | hq、ruleset |
 | §13.1c | 指挥部和战斗。指挥部有一些数值没有印在算子 | hq、ruleset |
 | §13.1d | 特殊指挥部。游戏中可能有多种不同国籍和/或指 | hq、ruleset |
-| §13.2 | 运输点数 | ground_logistics、ruleset、transport_points |
-| §13.2a | 补给和运输流程。运输点数可以移动 | ruleset、transport_points |
-| §13.2b | 运输点数和补给。运输点数永远不需要燃料补给 | ruleset、transport_points |
-| §13.2c | 操作机制。运输点数的运载能力不超过其规模 | ruleset、transport_points |
-| §13.2d | 模式限制。运输点数在任何时候都处于移动模式 | ruleset、transport_points |
-| §13.2e | 运输点数可以被海运或铁路运输，但不能被空运 | ruleset、transport_points |
-| §13.2f | 装载和卸载。将装载的 | ground_logistics、ruleset、transport_points |
-| §13.2g | 编内卡车。多单位编队有时拥有特殊 | ruleset、transport_points |
-| §13.2h | 满载符号。有些游戏的运输点数会有一面标有带 | ruleset、transport_points |
-| §13.2i | 在移动阶段内被夺取(见 | ruleset、transport_points |
+| §13.2 | 运输点数 | board、ground_logistics、ruleset、transport_points |
+| §13.2a | 补给和运输流程。运输点数可以移动 | board、ruleset、transport_points |
+| §13.2b | 运输点数和补给。运输点数永远不需要燃料补给 | board、ruleset、transport_points |
+| §13.2c | 操作机制。运输点数的运载能力不超过其规模 | board、ruleset、transport_points |
+| §13.2d | 模式限制。运输点数在任何时候都处于移动模式 | board、ruleset、transport_points |
+| §13.2e | 运输点数可以被海运或铁路运输，但不能被空运 | board、ruleset、transport_points |
+| §13.2f | 装载和卸载。将装载的 | board、ground_logistics、ruleset、transport_points |
+| §13.2g | 编内卡车。多单位编队有时拥有特殊 | board、ruleset、transport_points |
+| §13.2h | 满载符号。有些游戏的运输点数会有一面标有带 | board、ruleset、transport_points |
+| §13.2i | 在移动阶段内被夺取(见 | board、ruleset、transport_points |
 | §13.3 | 铁路 | rail_conversion、rail_transport、reinforcement |
 | §13.3a | 战斗单位、运输点数和 | rail_transport |
 | §13.3b | 剧本规则会规定铁路运量的多少，每回合都可使 | rail_transport |
@@ -327,37 +327,37 @@
 | §13.8d | 建造。在移动阶段中(仅限移动阶段)，具有工程能 | airfield_work、compiled_ruleset、engineering、ruleset |
 | §13.9 | 单位的合并 | consolidation、ruleset |
 | §14.0 | 空军 | — |
-| §14.1 | 飞机与基本操作 | air_mission、consolidation |
-| §14.1a | 激活和非激活飞机。飞机有两种模式：激活或非 | — |
-| §14.1b | 飞机的军力损失。每个飞机算子都有两点军力 | consolidation |
-| §14.1c | 返航和返回基地。执行任务(见 | — |
-| §14.1d | 整备。飞机需要整备(15.0)来维持飞机的正常运行 | — |
+| §14.1 | 飞机与基本操作 | air_interception、air_mission、aircraft、consolidation、ruleset |
+| §14.1a | 激活和非激活飞机。飞机有两种模式：激活或非 | aircraft、ruleset |
+| §14.1b | 飞机的军力损失。每个飞机算子都有两点军力 | aircraft、consolidation、ruleset |
+| §14.1c | 返航和返回基地。执行任务(见 | air_interception、aircraft、ruleset |
+| §14.1d | 整备。飞机需要整备(15.0)来维持飞机的正常运行 | aircraft、ruleset |
 | §14.1e | 战略轰炸机。由于战略轰炸机在高空作战，包含 | air_mission |
-| §14.1f | 天气。天气可抑制空军行动，将任务限制在某些阶 | — |
-| §14.1g | 阶段。激活的飞机可在友方移动阶段、进击阶段 | — |
-| §14.2 | 飞机的移动 | air_mission、airbase、hex_grid、reinforcement、ruleset |
-| §14.2a | 和 | air_mission、airbase、reinforcement、ruleset |
-| §14.2b | 玩家可以在空战开始前，主动让某一格的飞机返 | air_mission、ruleset |
-| §14.2c | 飞机移动。一个激活的空军单位只有在执行任务 | air_mission、ruleset |
-| §14.2d | 飞机的距离，是指它飞往任务格或者从任务格返 | air_mission、hex_grid、ruleset |
-| §14.2e | 空军任务。激活的飞机可以执行以下任务。同一 | air_mission、ruleset |
-| §14.2f | 空军任务流程。执行任务时应遵循此完整流程。来 | air_mission、ruleset |
-| §14.3 | 空战 | air |
+| §14.1f | 天气。天气可抑制空军行动，将任务限制在某些阶 | aircraft、ruleset |
+| §14.1g | 阶段。激活的飞机可在友方移动阶段、进击阶段 | aircraft、ruleset |
+| §14.2 | 飞机的移动 | air_interception、air_mission、airbase、board、hex_grid、reinforcement、ruleset |
+| §14.2a | 和 | air_mission、airbase、board、reinforcement、ruleset |
+| §14.2b | 玩家可以在空战开始前，主动让某一格的飞机返 | air_interception、air_mission、board、ruleset |
+| §14.2c | 飞机移动。一个激活的空军单位只有在执行任务 | air_mission、board、ruleset |
+| §14.2d | 飞机的距离，是指它飞往任务格或者从任务格返 | air_mission、board、hex_grid、ruleset |
+| §14.2e | 空军任务。激活的飞机可以执行以下任务。同一 | air_mission、board、ruleset |
+| §14.2f | 空军任务流程。执行任务时应遵循此完整流程。来 | air_mission、board、ruleset |
+| §14.3 | 空战 | air、air_interception、ruleset |
 | §14.3a | 带括号的数值。带括号空战值的飞机不能发起空 | air |
 | §14.3b | 空战修正。除使用远距离可选规则(21.4)外，没有 | air |
 | §14.3c | 确定攻击方。在空战中，”攻击方”通常是发起战斗 | air |
-| §14.3d | 主动返航。从一次空战中主动返航(从而变为非激 | — |
+| §14.3d | 主动返航。从一次空战中主动返航(从而变为非激 | air_interception、ruleset |
 | §14.3e | 空战流程 | air |
-| §14.4 | 防空 | air、air_mission、air_transport、ruleset |
+| §14.4 | 防空 | air、air_interception、air_mission、air_transport、ruleset |
 | §14.4a | 受防空影响的任务 | air_mission、ruleset |
 | §14.4b | 补给从不影响防空，防空掷骰也不会产生任何 | air_mission、ruleset |
-| §14.4c | 巡逻区。巡逻区(PZ)是由任何拥有一个或多个激活 | air_mission、ruleset |
+| §14.4c | 巡逻区。巡逻区(PZ)是由任何拥有一个或多个激活 | air_interception、air_mission、ruleset |
 | §14.4d | 非任务飞机。额外的空军单位有时会与执行任务 | air_mission、ruleset |
 | §14.4e | 防空结算。掷两枚骰子。如果修正后结果为 | air_mission、ruleset |
 | §14.4f | 防空损失。如果防空造成损失，则其中一个执行任 | air、air_mission、ruleset |
 | §14.4g | 货物损失。如果运输任务的货物容量因防空而发 | air_mission、air_transport、ruleset |
-| §14.5 | 拦截 | air_mission |
-| §14.6 | 战机扫荡 | — |
+| §14.5 | 拦截 | air_interception、air_mission、ruleset |
+| §14.6 | 战机扫荡 | air_interception、ruleset |
 | §14.7 | 轰炸与低空扫射 | air_mission |
 | §14.7a | 在一次轰炸中，飞机永远不能与火炮或舰船结合 | air_mission |
 | §14.7b | 空军轰炸及阶段。在一个轰炸环节中，空军单位 | air_mission |
@@ -382,13 +382,13 @@
 | §14.10d | 空投流程。结算防空，然后使用空运成功表检查 | ruleset |
 | §14.10e | 滑翔机。滑翔机可增加运输机的容量 | glider、ruleset |
 | §14.10f | 整合滑翔机。与上述单独的滑翔机算子不同，有 | glider、ruleset |
-| §14.11 | 基地转移 | — |
-| §15.0 | 空军基地 | airbase、ruleset |
-| §15.0a | 在一个格内的空军基地不能超过一个 | airbase、ruleset |
-| §15.0b | 空军基地级效果 | airbase、ruleset |
-| §15.0c | 在空军基地被对设施轰炸表攻击时，空军基地可 | airbase、ruleset |
-| §15.0d | 空军基地从不需要追溯补给，也不会承受损耗 | airbase、ruleset |
-| §15.1 | 飞机的整备 | airbase、ruleset |
+| §14.11 | 基地转移 | aircraft、ruleset |
+| §15.0 | 空军基地 | airbase、board、ruleset |
+| §15.0a | 在一个格内的空军基地不能超过一个 | airbase、board、ruleset |
+| §15.0b | 空军基地级效果 | airbase、board、ruleset |
+| §15.0c | 在空军基地被对设施轰炸表攻击时，空军基地可 | airbase、board、ruleset |
+| §15.0d | 空军基地从不需要追溯补给，也不会承受损耗 | airbase、board、ruleset |
+| §15.1 | 飞机的整备 | airbase、aircraft、ruleset |
 | §15.2 | 简易机场 | airbase、airfield_work、constants、ruleset |
 | §15.3 | 修建空军基地 | airbase、airfield_work、constants、ruleset |
 | §15.4 | 空军基地的缩减 | airfield_work、constants、ruleset |
@@ -488,11 +488,3 @@
 - §13.3d 铁路端头。有些游戏将双方可使用的
 - §13.7b 战雾可选规则。如果双方玩家同意，编队标记可
 - §14.0 空军
-- §14.1a 激活和非激活飞机。飞机有两种模式：激活或非
-- §14.1c 返航和返回基地。执行任务(见
-- §14.1d 整备。飞机需要整备(15.0)来维持飞机的正常运行
-- §14.1f 天气。天气可抑制空军行动，将任务限制在某些阶
-- §14.1g 阶段。激活的飞机可在友方移动阶段、进击阶段
-- §14.3d 主动返航。从一次空战中主动返航(从而变为非激
-- §14.6 战机扫荡
-- §14.11 基地转移
