@@ -8,25 +8,20 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
+const SeriesAirTransport := preload("res://scripts/rules/series/air_transport.gd")
 const SupplyDumps := preload("res://works/third-winter/rules/supply_dumps.gd")
 const SeriesTransport := preload("res://scripts/rules/series/supply_transport.gd")
 const GroundAirlift := preload("res://works/third-winter/rules/ground_airlift.gd")
 
-const MODES := {
-	"normal": {"range": 1.0, "capacity": 1, "stay": false},
-	"double-capacity": {"range": 0.5, "capacity": 2, "stay": false},
-	"extended": {"range": 2.0, "capacity": 1, "stay": true},
-}
+## §14.9e 三档航程模式本体在通规集 `scripts/rules/series/air_transport.gd`。
 
 
 static func mode_limits(mode: String) -> Dictionary:
-	var limits: Variant = MODES.get(mode)
-	return limits if limits is Dictionary else {}
+	return SeriesAirTransport.mode_limits(mode)
 
 
 static func normalize_mode(value: Variant) -> String:
-	var mode := str(value)
-	return mode if MODES.has(mode) else ""
+	return SeriesAirTransport.normalize_mode(value)
 
 
 ## 解析 action.flightModes；每架飞机至多一个模式，未知模式拒绝。

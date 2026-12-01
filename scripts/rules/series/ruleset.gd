@@ -47,6 +47,7 @@ const REACTION := "phase.reaction"
 const EXPLOITATION := "phase.exploitation"
 const GLIDER := "air.glider"
 const AIR_MISSION := "air.mission"
+const AIR_TRANSPORT := "air.transport"
 const NAVAL_CARRIER := "naval.carrier"
 const NAVAL_LANDING := "naval.landing"
 const NAVAL_SHIPS := "naval.ships"
@@ -222,6 +223,10 @@ const RULES := {
 	GLIDER: {
 		"source": "OCS v4.3 §14.10", "window": "滑翔机运输、容量与损失",
 		"script": preload("res://scripts/rules/series/glider.gd"),
+	},
+	AIR_TRANSPORT: {
+		"source": "OCS v4.3 §14.9a–f", "window": "空运货类、三档航程模式、容量加总与卸载限额",
+		"script": preload("res://scripts/rules/series/air_transport.gd"),
 	},
 	AIR_MISSION: {
 		"source": "OCS v4.3 §14.2a–f、§14.4a–g", "window": "任务架数上限、结算环节、防空影响与命中、巡逻区、载货容量",
