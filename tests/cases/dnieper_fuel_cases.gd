@@ -114,7 +114,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"

@@ -30,7 +30,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _check_setup_menu(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 5.0)
+	var created := DnieperCampaign.create_record(data.opening, 5.0, data)
 	var record: Dictionary = created.value
 	var unit_id := ""
 	for id: String in record.state.opening.units:
@@ -153,7 +153,7 @@ static func _check_barrage_menu(ctx: Dictionary, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, segment: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 11.0)
+	var created := DnieperCampaign.create_record(data.opening, 11.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "combat"}
 	record.state.lateTurnSegment = segment

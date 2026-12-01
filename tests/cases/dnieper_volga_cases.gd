@@ -406,7 +406,7 @@ static func _ice(expect: Callable) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
 	record.state.weather = {"ground": "dry", "flight": "normal"}

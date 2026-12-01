@@ -75,7 +75,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data.campaign)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	var state: Dictionary = record.state
 	state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "cleanup"}
@@ -103,7 +103,7 @@ static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
 	record.state.lateTurnSegment = "ground-combat"

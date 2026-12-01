@@ -64,7 +64,7 @@ static func run(ctx: Dictionary) -> void:
 			var twice := DnieperKampfgruppe.place_supply(placed.value, "axis", "a0")
 			expect.call(not twice.ok and twice.errorCode == "kampfgruppe_supply_placed",
 				"2.4e：每阶段只放一次 2T")
-	var campaign: Dictionary = DnieperCampaign.create_record(_opening_facts(), 3.0).value
+	var campaign: Dictionary = DnieperCampaign.create_record(_opening_facts(), 3.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
 	campaign.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "reaction"}
 	campaign.state.lateTurnSegment = "movement"
 	campaign.state.weather = {"ground": "dry", "flight": "normal"}

@@ -442,7 +442,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 
 
 static func _rebuild_state(data: Dictionary, side: String, award: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 11.0)
+	var created := DnieperCampaign.create_record(data.opening, 11.0, data)
 	var state: Dictionary = created.value.state
 	state.cursor = {"first": "soviet", "phasing": side, "phase": "reinforcement"}
 	var composed := {"pax": 0, "air": 0, "eq": [], "ally": 0, "special": false}
@@ -493,7 +493,7 @@ static func _axis_hq_hex(state: Dictionary) -> String:
 
 
 static func _record(data: Dictionary, side: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.erase("campaign")
 	record.state["replacementHoldings"] = {"soviet": {"pax": 0, "ally": 0}, "axis": {"pax": 0, "ally": 0}}

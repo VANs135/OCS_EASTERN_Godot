@@ -446,7 +446,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "combat"}
 	record.state.lateTurnSegment = "shooting"
@@ -461,7 +461,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	data.view["catalog"] = source.view.catalog.duplicate()
 	data.view.catalog["definitions"] = source.view.catalog.definitions.duplicate()
 	data.view.catalog.definitions["test:front-gun"] = {"combatStats": {"barrage": 12, "range": 3}}
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data.campaign).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
 	var origin := "D59.29"
 	var center := "D59.30"
 	var neighbors: Dictionary = data.view.mapGraph.neighbors

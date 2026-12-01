@@ -70,7 +70,7 @@ static func _record(data: Dictionary) -> Dictionary:
 
 
 static func _record_at(data: Dictionary, segment: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = segment

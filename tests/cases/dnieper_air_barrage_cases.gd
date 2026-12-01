@@ -115,7 +115,7 @@ static func _check_real(ctx: Dictionary, _synthetic: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, phase: String) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0, data).value
 	if phase == "reaction":
 		record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "reaction"}
 	else:

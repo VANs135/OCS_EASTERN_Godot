@@ -50,7 +50,7 @@ static func _drm(expect: Callable, data: Dictionary) -> void:
 
 
 static func _barrage(expect: Callable, data: Dictionary) -> void:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
 	record.state.lateTurnSegment = "shooting"
 	record.state.volgaBridges = {}

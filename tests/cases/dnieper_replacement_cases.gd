@@ -110,7 +110,7 @@ static func _check_soviet_special(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, side: String, seed: float) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, seed)
+	var created := DnieperCampaign.create_record(data.opening, seed, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": side, "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",

@@ -94,7 +94,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "combat"}
 	record.state.lateTurnSegment = "ground-combat"
 	record.state.weather = {"ground": "dry", "flight": "normal"}

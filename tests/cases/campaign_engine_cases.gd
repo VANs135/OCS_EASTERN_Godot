@@ -22,7 +22,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _blank_state(turn: int = 1) -> Dictionary:
 	var record: Dictionary = DnieperCampaign.create_record(
-		{"units": {}, "pieces": {}, "dumps": {}}, 5.0).value
+		{"units": {}, "pieces": {}, "dumps": {}}, 5.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
 	var state: Dictionary = record.duplicate(true)
 	state["turn"] = turn
 	return state
@@ -54,7 +54,7 @@ static func _stub(tally: Dictionary) -> Dictionary:
 static func _test_submit_with_stub_script(expect: Callable) -> void:
 	var tally := {}
 	var record: Dictionary = DnieperCampaign.create_record(
-		{"units": {}, "pieces": {}, "dumps": {}}, 5.0).value
+		{"units": {}, "pieces": {}, "dumps": {}}, 5.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
 	var settled: Dictionary = CampaignTurnEngine.submit(record, "soviet",
 		{"id": "stub-1", "action": {"type": "stub-move"},
 		"expectedRevision": int(record.revision)}, {}, _stub(tally))

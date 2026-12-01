@@ -133,7 +133,7 @@ static func run(ctx: Dictionary) -> void:
 
 ## 从补给阶段真实入口一路收口到 reaction。
 static func _closed_supply_record(data: Dictionary, expect: Callable) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0)
+	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "supply"}
 	record.state.weather = {"ground": "dry", "flight": "normal"}

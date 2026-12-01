@@ -126,7 +126,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 
 
 static func _axis_record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 2.0)
+	var created := DnieperCampaign.create_record(data.opening, 2.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",

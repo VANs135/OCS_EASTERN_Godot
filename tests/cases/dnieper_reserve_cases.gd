@@ -31,7 +31,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 7.0)
+	var created := DnieperCampaign.create_record(data.opening, 7.0, data)
 	expect.call(created.ok, created.get("errorMessage", "01 战役记录可开"))
 	if not created.ok:
 		return
@@ -96,7 +96,7 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 
 static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 7.0)
+	var created := DnieperCampaign.create_record(data.opening, 7.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "reaction"}
 	record.state.lateTurnSegment = "movement"
@@ -158,7 +158,7 @@ static func _eligible(data: Dictionary, side: String) -> Array:
 
 static func _check_split_pool(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0).value
+	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0, data).value
 	record.state.cursor = {"phase": "reaction", "phasing": "axis", "first": "axis"}
 	record.state.lateTurnSegment = "movement"
 	var candidate := _find_move(record.state, data, "soviet")
