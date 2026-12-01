@@ -247,6 +247,10 @@ func _actor() -> String:
 		var pending: Variant = _record.state.get("barrage")
 		if pending is Dictionary and pending.get("kind") == "front":
 			return str(pending.defender)
+		# 2.3：先手骰已掷出、等胜者选先后时，镜头要交给胜者，否则他看不到这个选择。
+		var initiative: Variant = _record.state.get("initiativePending")
+		if initiative is Dictionary and str((initiative as Dictionary).get("winner", "")) != "":
+			return str((initiative as Dictionary).get("winner"))
 		var cursor: Dictionary = _record.state.get("cursor", {})
 		if cursor.has("phasing"):
 			return CampaignMovement.acting_side(cursor)

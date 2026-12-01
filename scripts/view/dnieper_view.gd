@@ -261,6 +261,11 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			if str(entry.get("status", "")) != "ready":
 				continue
 			var order_id := str(entry.get("id", ""))
+			if entry.get("withdraw", false):
+				rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
+					"label": "撤出编成 · %s" % str(entry.get("ref", order_id)),
+					"actions": [{"type": "execute-scheduled-reinforcement", "orderId": order_id}]})
+				continue
 			rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
 				"label": "放置增援 · %s" % str(entry.get("ref", order_id)),
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
@@ -332,17 +337,34 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				for item: Dictionary in stacks:
 					if item.get("assigned") == true:
 						continue
+					# 12.8 的损耗步数可在整堆内拆分承担，不要求单枚算子吃下全部。
 					var due := int(item.get("losses", 0))
+					var allocation := []
+					var need := due
 					for raw: Variant in item.get("units", []):
+						if need <= 0:
+							break
 						var id := str(raw)
 						var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
-						if Losses.remaining(unit) < due:
+						var take := mini(Losses.remaining(unit), need)
+						if take <= 0:
 							continue
-						supply_rows.append({"key": "action:%d:attrition-%s" % [revision, id],
-							"label": "损耗：%s" % str(unit.get("label", id)),
+						allocation.append({"unitId": id, "steps": take})
+						need -= take
+					if need == 0 and not allocation.is_empty():
+						supply_rows.append({"key": "action:%d:attrition-%s" % [revision, str(item.get("hex", ""))],
+							"label": "损耗：%s 共 %d 步" % [str(item.get("hex", "")), due],
 							"actions": [{"type": "assign-campaign-attrition", "hex": str(item.get("hex", "")),
-								"allocation": [{"unitId": id, "steps": due}]}]})
+								"allocation": allocation}]})
 					break
+				var unassigned := 0
+				for item: Dictionary in stacks:
+					if item.get("assigned") != true:
+						unassigned += 1
+				if unassigned == 0:
+					supply_rows.append({"key": "action:%d:supply-close" % revision,
+						"label": "完成补给阶段（12.0）",
+						"actions": [{"type": "complete-campaign-supply"}]})
 			_:
 				pass
 		return supply_rows
