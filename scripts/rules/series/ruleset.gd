@@ -31,6 +31,8 @@ const FORMATION := "formation.splitSources"
 const AIRBASE := "airbase.work"
 const COMBAT_TERRAIN := "combat.terrain"
 const COMBAT_SPECIAL := "combat.special"
+const COMBAT_OUTCOME := "combat.outcome"
+const SUPPLY_BOARD := "supply.board"
 const SUPPLY_TRANSPORT := "supply.transport"
 const SUPPLY_CAPTURE := "supply.capture"
 const SUPPLY_SPECIAL := "supply.special"
@@ -168,6 +170,14 @@ const RULES := {
 	COMBAT_SPECIAL: {
 		"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与机场夺取",
 		"script": preload("res://scripts/rules/series/special_combat.gd"),
+	},
+	COMBAT_OUTCOME: {
+		"source": "OCS v4.3 §9.10–§9.13b", "window": "结果义务、选项损失折算撤退与进击资格",
+		"script": preload("res://scripts/rules/series/combat_outcome.gd"),
+	},
+	SUPPLY_BOARD: {
+		"source": "OCS v4.3 §12.3", "window": "地图图结构装配补给网络棋盘",
+		"script": preload("res://scripts/rules/series/supply_board.gd"),
 	},
 	SUPPLY_TRANSPORT: {
 		"source": "OCS v4.3 §12.2", "window": "补给装卸、空运与铁路运输",
