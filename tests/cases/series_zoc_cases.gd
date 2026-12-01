@@ -2,16 +2,16 @@ extends RefCounted
 
 ## OCS v4.3 §4.5a 通规 ZOC：投射、敌方 ZOC、抵消与追溯阻断策略在
 ## `scripts/rules/series/zoc.gd`，`works/third-winter/rules/supply_position.gd` 与
-## `works/.../dnieper_supply.gd` 只保留薄委托，不再持有第二份投射判定。
+## `works/.../campaign_supply.gd` 只保留薄委托，不再持有第二份投射判定。
 
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const SERIES_PATH := "res://scripts/rules/series/zoc.gd"
 const POSITION_PATH := "res://works/third-winter/rules/supply_position.gd"
-const DNIPER_PATH := "res://works/third-winter/rules/dnieper_supply.gd"
+const DNIPER_PATH := "res://works/third-winter/rules/campaign_supply.gd"
 
 
 static func run(ctx: Dictionary) -> void:
@@ -78,7 +78,7 @@ static func _test_work_delegates(expect: Callable) -> void:
 	var unit := _unit()
 	expect.call(SupplyPosition.projects_zoc(unit) == SeriesZoc.projects_zoc(unit),
 		"08 补给态势委托通规 ZOC 投射")
-	expect.call(DnieperSupply.projects_zoc(unit) == SeriesZoc.projects_zoc(unit),
+	expect.call(CampaignSupply.projects_zoc(unit) == SeriesZoc.projects_zoc(unit),
 		"01 补给态势委托通规 ZOC 投射")
 	var neighbors := {"s1.01": ["s1.02"]}
 	var units := {"enemy": _unit({"hex": "s1.01", "side": "soviet"})}

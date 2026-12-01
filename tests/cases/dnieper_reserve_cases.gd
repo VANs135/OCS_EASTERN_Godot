@@ -3,11 +3,11 @@ extends RefCounted
 ## 剧本 01 初设预备与反应释放：OCS 5.7 / 5.7b / 7.0a；TTW 剧本 1 预备标记 8/10。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperSetup := preload("res://works/third-winter/rules/dnieper_setup.gd")
-const Reserve := preload("res://works/third-winter/rules/dnieper_reserve.gd")
-const DnieperReaction := preload("res://works/third-winter/rules/dnieper_reaction.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
+const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -31,7 +31,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 7.0, data)
+	var created := Campaign.create_record(data.opening, 7.0, data)
 	expect.call(created.ok, created.get("errorMessage", "01 战役记录可开"))
 	if not created.ok:
 		return
@@ -60,13 +60,13 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 				marked_ids.append(unit_id)
 				marked_hexes[hex] = true
 		expect.call(marked_ids.size() == 10, "苏军放满 10 个预备标记")
-		expect.call(DnieperSetup.reserve_hexes(record.state.opening.units, "soviet").size() == 10,
+		expect.call(CampaignSetup.reserve_hexes(record.state.opening.units, "soviet").size() == 10,
 			"苏军盘面共 10 个预备标记")
 		var overflow_id := ""
 		for unit_id: String in eligible:
 			if marked_hexes.has(str(data.opening.units[unit_id].get("hex", ""))):
 				continue
-			if DnieperSetup.reserve_check(record.state, "soviet", unit_id, data).get("ok", false):
+			if CampaignSetup.reserve_check(record.state, "soviet", unit_id, data).get("ok", false):
 				overflow_id = unit_id
 				break
 		var overflow := _submit(record, data, {"type": "mark-campaign-reserve",
@@ -96,7 +96,7 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 
 static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 7.0, data)
+	var created := Campaign.create_record(data.opening, 7.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "reaction"}
 	record.state.lateTurnSegment = "movement"
@@ -105,7 +105,7 @@ static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:
 	expect.call(not pick.is_empty(), "反应阶段找到轴心地面算子与相邻格")
 	if pick.is_empty():
 		return
-	var blocked := DnieperMovement.check(record.state, "axis", str(pick.unitId), [str(pick.hex)], data, true)
+	var blocked := CampaignMovement.check(record.state, "axis", str(pick.unitId), [str(pick.hex)], data, true)
 	expect.call(blocked.ok == false and blocked.errorCode == "movement_reserve_release",
 		"未释放的轴心单位不能移动（7.0a）")
 	record.state.opening.units[pick.unitId]["reserve"] = true
@@ -113,7 +113,7 @@ static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:
 		"unitId": str(pick.unitId)})
 	expect.call(not soviet_release.ok and soviet_release.errorCode == "campaign_release_wrong_side",
 		"阶段玩家不能释放对手预备")
-	var released := DnieperCampaign.submit(record, "axis", {"id": "release-axis",
+	var released := Campaign.submit(record, "axis", {"id": "release-axis",
 		"expectedRevision": int(record.revision),
 		"action": {"type": "release-campaign-reserve", "unitId": str(pick.unitId)}}, data)
 	expect.call(released.ok, released.get("errorMessage", "轴心可释放本方预备"))
@@ -122,21 +122,21 @@ static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:
 	record = released.value.record
 	var unit: Dictionary = record.state.opening.units[pick.unitId]
 	expect.call(not unit.has("reserve") and unit.get("released") == true, "释放移除预备并置 released")
-	var allowed := DnieperMovement.check(record.state, "axis", str(pick.unitId), [str(pick.hex)], data, true)
+	var allowed := CampaignMovement.check(record.state, "axis", str(pick.unitId), [str(pick.hex)], data, true)
 	expect.call(allowed.ok, "已释放预备可在反应阶段移动（%s）" % str(allowed.get("errorCode", "")))
-	var half := DnieperMovement.movement_profile(unit, data, true)
-	var full := DnieperMovement.movement_profile(unit, data, false)
+	var half := CampaignMovement.movement_profile(unit, data, true)
+	var full := CampaignMovement.movement_profile(unit, data, false)
 	expect.call(absf(float(half.allowance) * 2.0 - float(full.allowance)) < 0.001,
 		"反应阶段已释放预备按半 MA")
-	var quarter := DnieperMovement.movement_profile({"reserve": true}, data, false)
+	var quarter := CampaignMovement.movement_profile({"reserve": true}, data, false)
 	expect.call(quarter.allowance <= full.allowance * 0.25 + 0.001, "预备在移动阶段按 1/4 MA")
-	var shooting := DnieperCampaign.submit(record, "axis", {"id": "close-reaction-shooting",
+	var shooting := Campaign.submit(record, "axis", {"id": "close-reaction-shooting",
 		"expectedRevision": int(record.revision),
 		"action": {"type": "complete-campaign-late-segment", "segment": "shooting"}}, data)
 	expect.call(shooting.ok, shooting.get("errorMessage", "反应阶段可进入射击段"))
 	if shooting.ok:
 		record = shooting.value.record
-	var closed := DnieperCampaign.submit(record, "axis", {"id": "close-reaction",
+	var closed := Campaign.submit(record, "axis", {"id": "close-reaction",
 		"expectedRevision": int(record.revision), "action": {"type": "complete-campaign-reaction"}}, data)
 	expect.call(closed.ok, closed.get("errorMessage", "反应阶段可收口"))
 	if closed.ok:
@@ -158,7 +158,7 @@ static func _eligible(data: Dictionary, side: String) -> Array:
 
 static func _check_split_pool(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0, data).value
+	var record: Dictionary = Campaign.create_record(data.opening, 7.0, data).value
 	record.state.cursor = {"phase": "reaction", "phasing": "axis", "first": "axis"}
 	record.state.lateTurnSegment = "movement"
 	var candidate := _find_move(record.state, data, "soviet")
@@ -227,13 +227,13 @@ static func _find_move(state: Dictionary, data: Dictionary, side: String) -> Dic
 			var hex := str(raw)
 			var probe: Dictionary = state.duplicate(true)
 			probe.opening.units[id]["released"] = true
-			if DnieperMovement.check(probe, side, id, [hex], data, true).ok:
+			if CampaignMovement.check(probe, side, id, [hex], data, true).ok:
 				return {"unitId": id, "hex": hex}
 	return {}
 
 
 static func _submit(record: Dictionary, data: Dictionary, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, "soviet", {"id": "reserve-%d" % int(record.revision),
+	return Campaign.submit(record, "soviet", {"id": "reserve-%d" % int(record.revision),
 		"expectedRevision": int(record.revision), "action": action}, data)
 
 

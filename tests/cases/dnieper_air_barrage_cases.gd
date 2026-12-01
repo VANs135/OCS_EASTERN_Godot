@@ -5,8 +5,8 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Rng := preload("res://scripts/core/rng.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -17,7 +17,7 @@ static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var data := _data()
 	var state := _state()
-	var declared := DnieperCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
+	var declared := CampaignCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "t1", "aircraft": ["p1", "p2"]}, data)
 	expect.call(declared.ok, declared.get("errorMessage", "空军炮击可宣告"))
 	if not declared.ok:
@@ -26,31 +26,31 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(int(declared.value.barrage.cost) == 0, "10.2c：空军炮击没有补给费用")
 	expect.call(is_equal_approx(float(declared.value.barrage.strength), 6.0),
 		"10.0：空军炮击强度为各机轰炸值之和")
-	var inactive := DnieperCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
+	var inactive := CampaignCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "t1", "aircraft": ["p3"]}, data)
 	expect.call(not inactive.ok and inactive.errorCode == "barrage_aircraft",
 		"14.7：非现役飞机不能炮击")
-	var many := DnieperCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
+	var many := CampaignCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "t1", "aircraft": ["p1", "p2", "p4", "p5"]}, data)
 	expect.call(many.ok, many.get("errorMessage", "四架飞机可同批炮击"))
 	if many.ok:
 		var five: Dictionary = many.value.duplicate(true)
 		five.erase("barrage")
-		var too_many := DnieperCombat.apply(five, "soviet", {"type": "declare-campaign-barrage",
+		var too_many := CampaignCombat.apply(five, "soviet", {"type": "declare-campaign-barrage",
 			"target": "t1", "aircraft": ["p1", "p2", "p4", "p5", "p6"]}, data)
 		expect.call(not too_many.ok and too_many.errorCode == "barrage_aircraft",
 			"10.0：单次空军炮击最多四架")
-	var mixed := DnieperCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
+	var mixed := CampaignCombat.apply(state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "t1", "aircraft": ["p1"], "batteries": [{"unitId": "d1"}]}, data)
 	expect.call(not mixed.ok and mixed.errorCode == "barrage_mix",
 		"14.7a：空军不能与火炮合并")
 	var combat := _state()
 	combat.cursor = {"phase": "combat", "phasing": "soviet", "first": "soviet"}
-	var no_air := DnieperCombat.apply(combat, "soviet", {"type": "declare-campaign-barrage",
+	var no_air := CampaignCombat.apply(combat, "soviet", {"type": "declare-campaign-barrage",
 		"target": "t1", "aircraft": ["p1"]}, data)
 	expect.call(not no_air.ok and no_air.errorCode == "barrage_air_phase",
 		"10.0e-D：战斗阶段只有炮兵可以炮击")
-	var resolved := DnieperCombat.apply(declared.value, "axis",
+	var resolved := CampaignCombat.apply(declared.value, "axis",
 		{"type": "choose-campaign-barrage-terrain", "terrain": "Open"}, data)
 	expect.call(resolved.ok, resolved.get("errorMessage", "空军炮击可结算"))
 	if resolved.ok:
@@ -64,12 +64,12 @@ static func run(ctx: Dictionary) -> void:
 		if after.get("barrage") != null:
 			var due := int(after.barrage.get("lossesDue", 0))
 			var allocation := [{"unitId": "d1", "steps": due}] if due > 0 else []
-			var settled := DnieperCombat.apply(after, "axis",
+			var settled := CampaignCombat.apply(after, "axis",
 				{"type": "assign-campaign-barrage-loss", "allocation": allocation}, data)
 			expect.call(settled.ok, settled.get("errorMessage", "空军炮击损失可分配"))
 			if settled.ok:
 				after = settled.value
-		var again := DnieperCombat.apply(after, "soviet", {"type": "declare-campaign-barrage",
+		var again := CampaignCombat.apply(after, "soviet", {"type": "declare-campaign-barrage",
 			"target": "t1", "aircraft": ["p1"]}, data)
 		expect.call(not again.ok, "14.7：同一格本阶段不能再次炮击")
 		var reused: Dictionary = after.duplicate(true)
@@ -77,7 +77,7 @@ static func run(ctx: Dictionary) -> void:
 			var piece: Dictionary = raw
 			if str(piece.id) == "p1":
 				piece["active"] = true
-		var spent := DnieperCombat.apply(reused, "soviet", {"type": "declare-campaign-barrage",
+		var spent := CampaignCombat.apply(reused, "soviet", {"type": "declare-campaign-barrage",
 			"target": "t2", "aircraft": ["p1"]}, data)
 		expect.call(not spent.ok and spent.errorCode == "barrage_aircraft",
 			"10.0e-B：一架飞机每阶段只能轰炸一次")
@@ -109,13 +109,13 @@ static func _check_real(ctx: Dictionary, _synthetic: Dictionary) -> void:
 		expect.call(not action.is_empty(), "%s 射击段右键提供空军炮击" % phase)
 		if action.is_empty():
 			continue
-		var submitted := DnieperCampaign.submit(record, "soviet", {"id": "air-%s" % phase,
+		var submitted := Campaign.submit(record, "soviet", {"id": "air-%s" % phase,
 			"expectedRevision": int(record.revision), "action": action}, data)
 		expect.call(submitted.ok, submitted.get("errorMessage", "%s 段空军炮击可落地" % phase))
 
 
 static func _record(data: Dictionary, phase: String) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 7.0, data).value
+	var record: Dictionary = Campaign.create_record(data.opening, 7.0, data).value
 	if phase == "reaction":
 		record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "reaction"}
 	else:

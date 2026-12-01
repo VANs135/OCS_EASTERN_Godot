@@ -5,9 +5,9 @@ extends RefCounted
 ## HQ 自身从具象补给站拖取仍受 12.3a 的 5 MP/相邻限制。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -43,7 +43,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_facts(expect: Callable, data: Dictionary) -> void:
-	var combat := DnieperSupply.facts(data, "soviet")
+	var combat := CampaignSupply.facts(data, "soviet")
 	var hq: Variant = _hq(combat, HQ)
 	expect.call(hq != null and float(hq.get("throwRange", -1.0)) == 10.0,
 		"战斗面 HQ 投送 10 格 · 实 %s" % str(hq.get("throwRange") if hq != null else null))
@@ -55,7 +55,7 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 	expect.call(strat.headquarters.size() == 26,
 		"战略模式 HQ 清单 26 个 · 实 %d" % strat.headquarters.size())
 
-	var axis := DnieperSupply.facts(data, "axis")
+	var axis := CampaignSupply.facts(data, "axis")
 	var kessel: Variant = null
 	for row: Dictionary in axis.headquarters:
 		if row.get("kessel") == true:
@@ -67,7 +67,7 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 
 
 static func _check_network(expect: Callable, data: Dictionary) -> void:
-	var net := DnieperSupply.network(data, "soviet")
+	var net := CampaignSupply.network(data, "soviet")
 	expect.call(not net.can_draw(HQ_HEX, OUT_OF_DRAW, "truck"),
 		"HQ 5 MP 内拖不到 %s" % OUT_OF_DRAW)
 	expect.call(net.can_draw(HQ_HEX, THROUGH_DUMP, "truck"),
@@ -78,8 +78,8 @@ static func _check_network(expect: Callable, data: Dictionary) -> void:
 
 	var units: Dictionary = (data.opening.units as Dictionary).duplicate(true)
 	units[HQ]["mode"] = "move"
-	var moving := DnieperSupply.network(data, "soviet", false, units)
-	var moving_face: Variant = _hq(DnieperSupply.facts(data, "soviet", units), HQ)
+	var moving := CampaignSupply.network(data, "soviet", false, units)
+	var moving_face: Variant = _hq(CampaignSupply.facts(data, "soviet", units), HQ)
 	expect.call(moving_face != null and float(moving_face.get("throwRange", -1.0)) == 7.0,
 		"换移动面后投送按 7 格重算")
 	expect.call(not moving.in_throw_range(HQ, FAR_HEX), "移动面 %s 不在 7 格投送内" % FAR_HEX)
@@ -87,21 +87,21 @@ static func _check_network(expect: Callable, data: Dictionary) -> void:
 		"移动面 %s 不能经 HQ 使用 %s" % [FAR_HEX, THROUGH_DUMP])
 
 	units[HQ]["mode"] = "strat"
-	var strat := DnieperSupply.network(data, "soviet", false, units)
+	var strat := CampaignSupply.network(data, "soviet", false, units)
 	expect.call(not strat.in_throw_range(HQ, HQ_HEX), "战略模式 HQ 连自身格都不投送")
 
 
 ## 12.5c-C：具象站只能付油，但单位可在 HQ 投送范围内经 HQ 取油。
 static func _check_fuel(expect: Callable, data: Dictionary) -> void:
 	var fresh := _record(data)
-	var net := DnieperSupply.network_for(fresh.state, data, "soviet")
+	var net := CampaignSupply.network_for(fresh.state, data, "soviet")
 	expect.call(not net.can_draw_dump(FUEL_HEX, FUEL_DUMP, "track"),
 		"%s 不在 %s 的 5 MP 直拖内" % [FUEL_DUMP, FUEL_HEX])
-	var sources := DnieperFuel.sources(fresh.state, data, "soviet", FUEL_UNIT)
+	var sources := CampaignFuel.sources(fresh.state, data, "soviet", FUEL_UNIT)
 	expect.call(_source_has(sources, "dump:%s" % FUEL_DUMP),
 		"经 HQ 投递，%s 成为可付油来源" % FUEL_DUMP)
 	var before := int(fresh.state.supplyDumps.soviet[FUEL_DUMP])
-	var paid: Dictionary = DnieperCampaign.submit(fresh, "soviet",
+	var paid: Dictionary = Campaign.submit(fresh, "soviet",
 		{"id": "hq-fuel", "expectedRevision": fresh.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": FUEL_UNIT,
 				"sourceKey": "dump:%s" % FUEL_DUMP}}, data)
@@ -118,9 +118,9 @@ static func _check_fuel(expect: Callable, data: Dictionary) -> void:
 
 static func _check_session(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data)
-	expect.call(DnieperSupply.network_for(record.state, data, "soviet")
+	expect.call(CampaignSupply.network_for(record.state, data, "soviet")
 		.in_throw_range(HQ, FAR_HEX), "会话初设 HQ 仍按战斗面投送")
-	var switched: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var switched: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "hq-mode", "expectedRevision": record.revision,
 			"action": {"type": "set-campaign-mode", "unitId": HQ, "mode": "move"}}, data)
 	expect.call(switched.ok, switched.get("errorMessage", "HQ 可切到移动面"))
@@ -128,7 +128,7 @@ static func _check_session(expect: Callable, data: Dictionary) -> void:
 		return
 	record = switched.value.record
 	expect.call(record.state.opening.units[HQ].mode == "move", "会话记录写入 move 面")
-	var net := DnieperSupply.network_for(record.state, data, "soviet")
+	var net := CampaignSupply.network_for(record.state, data, "soviet")
 	expect.call(not net.in_throw_range(HQ, FAR_HEX), "切面后会话投送范围同步收窄")
 	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"切面后远处单位失去该 HQ 的投递")
@@ -155,7 +155,7 @@ static func _has_fuel_key(view: Dictionary, key: String) -> bool:
 static func _facts_with_mode(data: Dictionary, id: String, mode: String) -> Dictionary:
 	var units: Dictionary = (data.opening.units as Dictionary).duplicate(true)
 	units[id]["mode"] = mode
-	return DnieperSupply.facts(data, "soviet", units)
+	return CampaignSupply.facts(data, "soviet", units)
 
 
 static func _hq(facts: Dictionary, id: String) -> Variant:
@@ -166,7 +166,7 @@ static func _hq(facts: Dictionary, id: String) -> Variant:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"

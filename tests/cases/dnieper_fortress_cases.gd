@@ -3,10 +3,10 @@ extends RefCounted
 ## TTW 2.4a 要塞宣布与城内禁止自愿移出。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperFortress := preload("res://works/third-winter/rules/dnieper_fortress.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -32,7 +32,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _declare(expect: Callable, data: Dictionary) -> void:
 	var record := _prepared(data)
-	var declared := DnieperFortress.apply(record.state, "axis", _action(data),
+	var declared := CampaignFortress.apply(record.state, "axis", _action(data),
 		data)
 	expect.call(declared.ok, declared.get("message", "可在敌移动段宣布 Kiev 要塞"))
 	if not declared.ok:
@@ -57,35 +57,35 @@ static func _declare(expect: Callable, data: Dictionary) -> void:
 
 static func _rejections(expect: Callable, data: Dictionary) -> void:
 	var record := _prepared(data)
-	var declared := DnieperFortress.apply(record.state, "axis", _action(data), data)
-	var again := DnieperFortress.apply(declared.value, "axis", _action(data), data)
+	var declared := CampaignFortress.apply(record.state, "axis", _action(data), data)
+	var again := CampaignFortress.apply(declared.value, "axis", _action(data), data)
 	expect.call(not again.ok and again.errorCode == "fortress_exists", "同城不得重复宣布")
 
 	var no_enemy := _prepared(data)
 	for id: String in (no_enemy.state.opening.units.keys() as Array).duplicate():
 		if str(no_enemy.state.opening.units[id].get("side", "")) == "soviet":
 			no_enemy.state.opening.units.erase(id)
-	var lonely := DnieperFortress.apply(no_enemy.state, "axis", _action(data), data)
+	var lonely := CampaignFortress.apply(no_enemy.state, "axis", _action(data), data)
 	expect.call(not lonely.ok and lonely.errorCode == "fortress_enemy",
 		"敌战斗单位超过两格不得宣布")
 
 	var lost := _prepared(data)
 	lost.state.opening.hexControl[KIEW_SECOND] = "soviet"
-	var contested := DnieperFortress.apply(lost.state, "axis", _action(data), data)
+	var contested := CampaignFortress.apply(lost.state, "axis", _action(data), data)
 	expect.call(not contested.ok and contested.errorCode == "fortress_control",
 		"城市未全控不得宣布")
 
 	var chernovtsy := _prepared(data)
 	var neighbor := str((data.view.mapGraph.neighbors["A13.5"] as Array)[0])
 	_place_soviet(chernovtsy.state, data, neighbor)
-	var second := DnieperFortress.apply(chernovtsy.state, "axis",
+	var second := CampaignFortress.apply(chernovtsy.state, "axis",
 		{"city": "Chernovtsy", "hex": "A13.5", "secondHex": "A14.5"}, data)
 	expect.call(not second.ok and second.errorCode == "fortress_second",
 		"非 Odessa/Kiev/Poltava 不得放第二个要塞单位")
 
 	var rumanian := _prepared(data)
 	rumanian.state.opening.units.erase("01-optional:setup:fortress:1:1")
-	var refused := DnieperFortress.apply(rumanian.state, "axis",
+	var refused := CampaignFortress.apply(rumanian.state, "axis",
 		{"city": "Kiev", "hex": KIEW_HEX, "fortress": "rumanian"}, data)
 	expect.call(not refused.ok and refused.errorCode == "fortress_rumania",
 		"缺罗马尼亚边界数据时罗马尼亚要塞被拒")
@@ -93,7 +93,7 @@ static func _rejections(expect: Callable, data: Dictionary) -> void:
 
 static func _wiring(expect: Callable, data: Dictionary) -> void:
 	var record := _prepared(data)
-	var submitted: Dictionary = DnieperCampaign.submit(record, "axis", {"id": "fortress-1",
+	var submitted: Dictionary = Campaign.submit(record, "axis", {"id": "fortress-1",
 		"expectedRevision": record.revision, "action": _action(data)}, data)
 	expect.call(submitted.ok, submitted.get("message", "苏军移动段轴心可提交要塞宣布"))
 	if submitted.ok:
@@ -108,24 +108,24 @@ static func _movement(expect: Callable, data: Dictionary) -> void:
 	units["test:axis"]["mode"] = "move"
 	units["test:soviet"] = _unit(data.opening.units["campaign-setup:1"], "B41.6")
 	units["test:soviet"]["mode"] = "move"
-	expect.call(DnieperFortress.exit_refusal(record.state, "test:axis", "B41.6", "B40.5")
+	expect.call(CampaignFortress.exit_refusal(record.state, "test:axis", "B41.6", "B40.5")
 		== "fortress_city_no_exit", "Poltava 城内轴心单位不得移出")
-	expect.call(DnieperFortress.exit_refusal(record.state, "test:axis", "B41.6", "B42.6") == "",
+	expect.call(CampaignFortress.exit_refusal(record.state, "test:axis", "B41.6", "B42.6") == "",
 		"同城另一格不禁")
-	expect.call(DnieperFortress.exit_refusal(record.state, "test:soviet", "B41.6", "B40.5") == "",
+	expect.call(CampaignFortress.exit_refusal(record.state, "test:soviet", "B41.6", "B40.5") == "",
 		"苏军不受要塞限制")
 
-	var out := DnieperMovement.check(record.state, "axis", "test:axis", ["B40.5"], data)
+	var out := CampaignMovement.check(record.state, "axis", "test:axis", ["B40.5"], data)
 	expect.call(not out.ok and out.errorCode == "fortress_city_no_exit",
 		"移动校验拒绝轴心移出要塞城")
-	var inside := DnieperMovement.check(record.state, "axis", "test:axis", ["B42.6"], data)
+	var inside := CampaignMovement.check(record.state, "axis", "test:axis", ["B42.6"], data)
 	expect.call(inside.ok, inside.get("message", "允许在要塞城内换格"))
 
 	var entering := _axis_record(data)
 	entering.state.opening.units["test:axis"] = _unit(
 		data.opening.units["campaign-setup:422"], "B40.5")
 	entering.state.opening.units["test:axis"]["mode"] = "move"
-	var through := DnieperMovement.check(entering.state, "axis", "test:axis",
+	var through := CampaignMovement.check(entering.state, "axis", "test:axis",
 		["B41.6", "B40.6"], data)
 	expect.call(not through.ok and through.errorCode == "fortress_city_no_exit",
 		"后续进入要塞城者同样不得再移出")
@@ -133,25 +133,25 @@ static func _movement(expect: Callable, data: Dictionary) -> void:
 
 static func _retreat(expect: Callable, data: Dictionary) -> void:
 	var record := _axis_record(data)
-	expect.call((DnieperFortress.city_hexes_at(record.state, "B41.6") as Array).size() == 2,
+	expect.call((CampaignFortress.city_hexes_at(record.state, "B41.6") as Array).size() == 2,
 		"Poltava 两格同属要塞城")
-	expect.call((DnieperFortress.city_hexes_at(record.state, "D55.5") as Array).is_empty(),
+	expect.call((CampaignFortress.city_hexes_at(record.state, "D55.5") as Array).is_empty(),
 		"非要塞城无限制")
-	var path := DnieperCombat._retreat_path(record.state, "axis", "B41.6", 1, {}, data)
+	var path := CampaignCombat._retreat_path(record.state, "axis", "B41.6", 1, {}, data)
 	expect.call(path.ok and (path.value as Array) == ["B42.6"],
 		"要塞城内轴心撤退只能留在城内")
 
 	record.state.opening.units["test:axis"] = _unit(
 		data.opening.units["campaign-setup:422"], "B41.6")
 	var plan := {"units": ["test:axis"], "path": ["B40.5"]}
-	var refused := DnieperCombat._execute_retreat(record.state, "axis", ["test:axis"], 1,
+	var refused := CampaignCombat._execute_retreat(record.state, "axis", ["test:axis"], 1,
 		[plan], {}, data)
 	expect.call(not refused.ok and refused.errorCode == "fortress_city_no_exit",
 		"撤退计划不得把轴心单位撤出要塞城")
 
 
 static func _action(data: Dictionary) -> Dictionary:
-	return {"type": DnieperFortress.TYPE_DECLARE, "city": "Kiev", "hex": KIEW_HEX,
+	return {"type": CampaignFortress.TYPE_DECLARE, "city": "Kiev", "hex": KIEW_HEX,
 		"secondHex": KIEW_SECOND, "fortress": "german"}
 
 
@@ -174,7 +174,7 @@ static func _axis_record(data: Dictionary) -> Dictionary:
 
 
 static func _fortress_record(data: Dictionary) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
 	record.state.weather = {"ground": "dry", "flight": "normal"}

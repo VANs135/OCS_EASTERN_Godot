@@ -4,8 +4,8 @@ extends RefCounted
 ## 日程关闭与补给点落格。对照 tests/scenario-01-reinforcement-supply.test.mjs。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperReinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -34,13 +34,13 @@ static func _check_schedule(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(view.get("counts", {}).get("1", {}).get("axis", 0)) == 3
 		and int(view.get("counts", {}).get("1", {}).get("soviet", 0)) == 1,
 		"首回合轴心 3 令、苏军 1 令")
-	expect.call(DnieperReinforcement.due(data, 1, "soviet").size() == 1, "取当窗只返回本回合本方")
-	expect.call(DnieperReinforcement.due(data, 999, "soviet").is_empty(), "越界回合无令")
+	expect.call(CampaignReinforcement.due(data, 1, "soviet").size() == 1, "取当窗只返回本回合本方")
+	expect.call(CampaignReinforcement.due(data, 999, "soviet").is_empty(), "越界回合无令")
 
 
 static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 	var record := _axis_record(data)
-	var progress := DnieperReinforcement.progress(record.state, data, "axis")
+	var progress := CampaignReinforcement.progress(record.state, data, "axis")
 	expect.call(progress.size() == 3, "首回合轴心日程有三条待办")
 	var by_id := {}
 	for entry: Dictionary in progress:
@@ -61,7 +61,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 		"B14.5 不可卸载，不能作集团军到达格")
 
 	var before := record.duplicate(true)
-	var wrong: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var wrong: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "wrong-side", "expectedRevision": record.revision,
 			"action": {"type": "execute-scheduled-reinforcement",
 				"orderId": "campaign-reinforcement:1:1",
@@ -70,7 +70,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 		"非行动方不能执行增援")
 	expect.call(record == before, "拒绝的增援命令不改盘面与修订")
 
-	var bad: Dictionary = DnieperCampaign.submit(record, "axis",
+	var bad: Dictionary = Campaign.submit(record, "axis",
 		{"id": "bad-hex", "expectedRevision": record.revision,
 			"action": {"type": "execute-scheduled-reinforcement",
 				"orderId": "campaign-reinforcement:1:1",
@@ -79,7 +79,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 		"不可卸载格拒绝到达")
 	expect.call(record == before, "非法到达格不改盘面")
 
-	var closed_early: Dictionary = DnieperCampaign.submit(record, "axis",
+	var closed_early: Dictionary = Campaign.submit(record, "axis",
 		{"id": "close-early", "expectedRevision": record.revision,
 			"action": {"type": "complete-scheduled-reinforcements"}}, data)
 	expect.call(not closed_early.ok
@@ -100,7 +100,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 		"到达算子继承印刷战斗/移动面")
 
 	var supply_before := int(record.state.supplyDumps.axis.get("D25.19", 0))
-	var supplied: Dictionary = DnieperCampaign.submit(record, "axis",
+	var supplied: Dictionary = Campaign.submit(record, "axis",
 		{"id": "supply-point", "expectedRevision": record.revision,
 			"action": {"type": "execute-scheduled-reinforcement",
 				"orderId": "campaign-reinforcement:2:1", "hex": "D25.19"}}, data)
@@ -113,9 +113,9 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(record.state.opening.dumps["supply:axis:D25.19"].tokens) == supply_before + 16,
 		"地图补给堆同步 16T")
 
-	var done: Array = DnieperReinforcement.progress(record.state, data, "axis")
-	expect.call(DnieperReinforcement.outstanding(done).is_empty(), "三条日程全部结算")
-	var closed: Dictionary = DnieperCampaign.submit(record, "axis",
+	var done: Array = CampaignReinforcement.progress(record.state, data, "axis")
+	expect.call(CampaignReinforcement.outstanding(done).is_empty(), "三条日程全部结算")
+	var closed: Dictionary = Campaign.submit(record, "axis",
 		{"id": "close", "expectedRevision": record.revision,
 			"action": {"type": "complete-scheduled-reinforcements"}}, data)
 	expect.call(closed.ok, closed.get("errorMessage", "日程可以关闭"))
@@ -126,7 +126,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 
 
 static func _axis_record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 2.0, data)
+	var created := Campaign.create_record(data.opening, 2.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",
@@ -140,7 +140,7 @@ static func _execute(expect: Callable, record: Dictionary, data: Dictionary, ord
 	var placements := []
 	for counter_id: String in bound:
 		placements.append({"counterId": counter_id, "hex": hex})
-	var outcome: Dictionary = DnieperCampaign.submit(record, "axis",
+	var outcome: Dictionary = Campaign.submit(record, "axis",
 		{"id": "arrive:%s:%d" % [order_id, record.revision], "expectedRevision": record.revision,
 			"action": {"type": "execute-scheduled-reinforcement", "orderId": order_id,
 				"placements": placements}}, data)

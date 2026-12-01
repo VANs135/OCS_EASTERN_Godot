@@ -1,16 +1,16 @@
 extends RefCounted
 
 ## 剧本 01 战斗阶段：射击段地面炮击、ground-combat 地面战斗、损失落账与收口进进击。
-## 从 DnieperCampaign.submit 真实入口驱动；选择开局盘面上实际存在的合法组合，不写死算子。
+## 从 Campaign.submit 真实入口驱动；选择开局盘面上实际存在的合法组合，不写死算子。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperCombatLosses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignCombatLosses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
-const FrontBarrage := preload("res://works/third-winter/rules/dnieper_front_barrage.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -30,8 +30,8 @@ static func run(ctx: Dictionary) -> void:
 	_check_attacker_option_retreat(ctx, data)
 	_check_zoc_retreat(ctx, data)
 	_check_defender_loss_choice(ctx, data)
-	expect.call(DnieperCombat._barrage_shifts(1.0, "open", 0, false) \
-		== DnieperCombat._barrage_shifts(1.0, "open", 0, true) - 3,
+	expect.call(CampaignCombat._barrage_shifts(1.0, "open", 0, false) \
+		== CampaignCombat._barrage_shifts(1.0, "open", 0, true) - 3,
 		"无观察员炮击按 -3 列（10.0b）")
 
 	var record := _record(data)
@@ -122,7 +122,7 @@ static func run(ctx: Dictionary) -> void:
 				var leader := str(record.state.combat.get("attackerLeader", ""))
 				var other := ""
 				for id: String in record.state.combat.attackers:
-					if id != leader and DnieperCombatLosses.remaining(record.state.opening.units[id]) > 0:
+					if id != leader and CampaignCombatLosses.remaining(record.state.opening.units[id]) > 0:
 						other = id
 						break
 				if other != "":
@@ -228,15 +228,15 @@ static func _check_attacker_option_retreat(ctx: Dictionary, data: Dictionary) ->
 ## 9.12a/9.12e：逐格 ZOC 撤退——第二格 DG；进入 ZOC 且进入前已 DG 再吃一步。
 static func _check_zoc_retreat(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var zoc := DnieperCombat._retreat_step_effects(true, false,
+	var zoc := CampaignCombat._retreat_step_effects(true, false,
 		[{"id": "d1", "combat": true, "disorganized": true}])
 	expect.call(bool(zoc.disorganize) and (zoc.lossCandidates as Array).has("d1"),
 		"9.12e：进入敌方 ZOC 时已 DG 单位再吃一步")
-	var second := DnieperCombat._retreat_step_effects(false, true,
+	var second := CampaignCombat._retreat_step_effects(false, true,
 		[{"id": "d1", "combat": true, "disorganized": false}])
 	expect.call(bool(second.disorganize) and (second.lossCandidates as Array).is_empty(),
 		"9.12a：撤退第二格触发 DG 但不额外损失")
-	var brush := DnieperCombat._retreat_step_effects(false, false,
+	var brush := CampaignCombat._retreat_step_effects(false, false,
 		[{"id": "t1", "combat": false, "disorganized": false}])
 	expect.call(not bool(brush.disorganize), "纯卡车撤退不触发 DG")
 	var synthetic := {"opening": {"units": {
@@ -248,7 +248,7 @@ static func _check_zoc_retreat(ctx: Dictionary, data: Dictionary) -> void:
 			"printedSteps": 1, "printedRe": 1}}}, "cursor": {"phase": "combat"}, "rng": {}}
 	var map_data := {"view": {"mapGraph": {"neighbors": {
 		"b0": ["c0", "b1"], "b1": ["b0", "c0"], "c0": ["b0", "b1", "d0"], "d0": ["c0"]}}}}
-	var moved := DnieperCombat._execute_retreat(synthetic, "axis", ["d1"], 2, [],
+	var moved := CampaignCombat._execute_retreat(synthetic, "axis", ["d1"], 2, [],
 		{"heldAtStart": {"soviet": ["b1"], "axis": ["b0"]}}, map_data)
 	expect.call(moved.ok, moved.get("errorMessage", "逐格撤退可执行"))
 	if moved.ok:
@@ -290,7 +290,7 @@ static func _check_defender_loss_choice(ctx: Dictionary, data: Dictionary) -> vo
 	if choices.is_empty():
 		return
 	var chosen: Dictionary = choices[choices.size() - 1]
-	var applied := DnieperCombat.apply(state, "axis", chosen, data)
+	var applied := CampaignCombat.apply(state, "axis", chosen, data)
 	expect.call(applied.ok, applied.get("errorMessage", "守方自选损失可结算"))
 	if applied.ok:
 		var lost := []
@@ -342,11 +342,11 @@ static func _find_retreat_pair(state: Dictionary, data: Dictionary) -> Dictionar
 			continue
 		var alive := true
 		for id: String in attackers:
-			if DnieperCombatLosses.remaining(units[id]) < 1:
+			if CampaignCombatLosses.remaining(units[id]) < 1:
 				alive = false
 				break
 		for id: String in defenders:
-			if DnieperCombatLosses.remaining(units[id]) < 1:
+			if CampaignCombatLosses.remaining(units[id]) < 1:
 				alive = false
 				break
 		if not alive:
@@ -374,7 +374,7 @@ static func _attacker_obligations(state: Dictionary, combat: Dictionary) -> Dict
 	var remaining := {}
 	var available := 0
 	for id: String in combat.attackers:
-		var left := DnieperCombatLosses.remaining(units.get(id, {}))
+		var left := CampaignCombatLosses.remaining(units.get(id, {}))
 		remaining[id] = left
 		available += left
 	var roll: Dictionary = (combat.get("roll", {}) as Dictionary).get("attacker", {})
@@ -382,7 +382,7 @@ static func _attacker_obligations(state: Dictionary, combat: Dictionary) -> Dict
 	var option_limit := mini(int(roll.get("option", 0)), available - mandatory)
 	var total := mandatory + option_limit
 	return {"total": total, "option": option_limit,
-		"order": DnieperCombat._default_loss_order(remaining, str(combat.get("attackerLeader", "")),
+		"order": CampaignCombat._default_loss_order(remaining, str(combat.get("attackerLeader", "")),
 			total, combat.attackers)}
 
 
@@ -394,14 +394,14 @@ static func _settle_defender(record: Dictionary, data: Dictionary) -> Dictionary
 	var remaining := {}
 	var available := 0
 	for id: String in combat.defenders:
-		var left := DnieperCombatLosses.remaining(units.get(id, {}))
+		var left := CampaignCombatLosses.remaining(units.get(id, {}))
 		remaining[id] = left
 		available += left
 	var roll: Dictionary = (combat.get("roll", {}) as Dictionary).get("defender", {})
 	var mandatory := mini(available, int(roll.get("loss", 0)))
 	var option_limit := mini(int(roll.get("option", 0)), available - mandatory)
 	var total := mandatory + option_limit
-	var order := DnieperCombat._default_loss_order(remaining, str(combat.get("defenderLeader", "")),
+	var order := CampaignCombat._default_loss_order(remaining, str(combat.get("defenderLeader", "")),
 		total, combat.defenders)
 	var settled := _submit(record, data, "axis", {"type": "settle-campaign-combat-defender",
 		"lossOrder": order, "optionLosses": option_limit})
@@ -420,7 +420,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 			break
 	expect.call(multi != "", "01 数据里有可折算的多步单位")
 	if multi != "":
-		var applied := DnieperCombatLosses.apply(state, {multi: 1})
+		var applied := CampaignCombatLosses.apply(state, {multi: 1})
 		expect.call(applied.ok, applied.get("errorMessage", "多步单位可减一步"))
 		if applied.ok:
 			var unit: Dictionary = applied.value.opening.units[multi]
@@ -435,7 +435,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 	expect.call(hq != "", "01 数据里有轴心 Army HQ")
 	if hq != "":
 		var vp_before := int(state.campaign.vp.score)
-		var killed := DnieperCombatLosses.apply(state, {hq: int(state.opening.units[hq].printedSteps)})
+		var killed := CampaignCombatLosses.apply(state, {hq: int(state.opening.units[hq].printedSteps)})
 		expect.call(killed.ok, killed.get("errorMessage", "HQ 可整枚消灭"))
 		if killed.ok:
 			expect.call(str(killed.value.opening.units[hq].hex) == "", "被消灭 HQ 离开地图")
@@ -446,7 +446,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "combat"}
 	record.state.lateTurnSegment = "shooting"
@@ -461,7 +461,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	data.view["catalog"] = source.view.catalog.duplicate()
 	data.view.catalog["definitions"] = source.view.catalog.definitions.duplicate()
 	data.view.catalog.definitions["test:front-gun"] = {"combatStats": {"barrage": 12, "range": 3}}
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
 	var origin := "D59.29"
 	var center := "D59.30"
 	var neighbors: Dictionary = data.view.mapGraph.neighbors
@@ -573,7 +573,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 		"使用后放至九回合后的轨格")
 	record.state.cursor.phase = "combat"
 	record.state.lateTurnSegment = "shooting"
-	DnieperSupply.credit_dump(record.state, "soviet", origin, 20)
+	CampaignSupply.credit_dump(record.state, "soviet", origin, 20)
 	first.target = center
 	first["supply"] = {"source": {"kind": "dump", "hex": origin}}
 	var normal := _submit(record, data, "soviet", first)
@@ -587,7 +587,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 
 
 static func _submit(record: Dictionary, data: Dictionary, seat: String, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, seat, {"id": "combat-%d-%s" % [int(record.revision), str(action.type)],
+	return Campaign.submit(record, seat, {"id": "combat-%d-%s" % [int(record.revision), str(action.type)],
 		"expectedRevision": int(record.revision), "action": action}, data)
 
 
@@ -601,12 +601,12 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 	var definitions: Dictionary = data.view.catalog.definitions
 	var neighbors: Dictionary = data.view.mapGraph.neighbors
 	var by_hex := _units_by_hex(units)
-	var network := DnieperSupply.network_for(state, data, "soviet")
+	var network := CampaignSupply.network_for(state, data, "soviet")
 	for id: String in units:
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != "soviet" or unit.get("combat") != true:
 			continue
-		var face: Dictionary = DnieperCombat._face_stats(unit, definitions)
+		var face: Dictionary = CampaignCombat._face_stats(unit, definitions)
 		var raw_strength: Variant = face.get("barrage")
 		if not (raw_strength is int or raw_strength is float):
 			continue
@@ -616,12 +616,12 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 			continue
 		var printed_re := maxi(1, int(unit.get("printedRe", 1)))
 		var volley := strength / float(printed_re)
-		var column: int = DnieperCombat._barrage_column(table, roundi(volley))
+		var column: int = CampaignCombat._barrage_column(table, roundi(volley))
 		if column < 0:
 			continue
 		var cost := int((table.costs as Array)[column])
 		for target: String in by_hex:
-			if int(DnieperCombat._distance(neighbors, str(unit.hex), target, printed_range)) > printed_range:
+			if int(CampaignCombat._distance(neighbors, str(unit.hex), target, printed_range)) > printed_range:
 				continue
 			var defenders := []
 			for other: String in by_hex[target]:
@@ -629,7 +629,7 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 					defenders.append(other)
 			if defenders.is_empty():
 				continue
-			if not DnieperCombat._has_spotter(state, "soviet", target, neighbors):
+			if not CampaignCombat._has_spotter(state, "soviet", target, neighbors):
 				continue
 			for dump_hex: String in state.get("supplyDumps", {}).get("soviet", {}):
 				var tokens := int(state.supplyDumps.soviet[dump_hex])
@@ -677,7 +677,7 @@ static func _spread_allocation(record: Dictionary, due: int, target: String, sid
 			break
 		if str(unit.get("side", "")) != side or unit.get("combat") != true or str(unit.get("hex", "")) != target:
 			continue
-		var steps := mini(left, DnieperCombatLosses.remaining(unit))
+		var steps := mini(left, CampaignCombatLosses.remaining(unit))
 		if steps > 0:
 			allocation.append({"unitId": id, "steps": steps})
 			left -= steps
@@ -685,10 +685,10 @@ static func _spread_allocation(record: Dictionary, due: int, target: String, sid
 
 
 static func _combat_supply(state: Dictionary, data: Dictionary, attackers: Array) -> Dictionary:
-	var network := DnieperSupply.network_for(state, data, "soviet")
+	var network := CampaignSupply.network_for(state, data, "soviet")
 	var cost := 0
 	for id: String in attackers:
-		cost += DnieperCombatLosses.remaining(state.opening.units[id])
+		cost += CampaignCombatLosses.remaining(state.opening.units[id])
 	for hex: String in state.get("supplyDumps", {}).get("soviet", {}):
 		if int(state.supplyDumps.soviet[hex]) < cost:
 			continue
@@ -706,7 +706,7 @@ static func _combat_supply(state: Dictionary, data: Dictionary, attackers: Array
 static func _total_steps(state: Dictionary, ids: Array) -> int:
 	var total := 0
 	for id: String in ids:
-		total += DnieperCombatLosses.remaining(state.opening.units.get(id, {}))
+		total += CampaignCombatLosses.remaining(state.opening.units.get(id, {}))
 	return total
 
 

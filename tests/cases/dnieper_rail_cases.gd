@@ -5,7 +5,7 @@ extends RefCounted
 ## 初设 railhead 标记只给轨距图起点；当前端头必须从空 ledger 重新推导，得到 15 个。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperRail := preload("res://works/third-winter/rules/dnieper_rail.gd")
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -97,14 +97,14 @@ static func _check_gauge(expect: Callable, data: Dictionary, graph: Dictionary) 
 	expect.call(bad_gauge == "", "01 轨距只有 standard/broad%s" % (" · " + bad_gauge if bad_gauge else ""))
 	expect.call(gauges.standard == STANDARD_EDGES and gauges.broad == BROAD_EDGES,
 		"01 标准/宽轨 %d/%d · 实 %d/%d" % [STANDARD_EDGES, BROAD_EDGES, gauges.standard, gauges.broad])
-	expect.call(DnieperRail.gauge_side("standard") == "axis"
-		and DnieperRail.gauge_side("broad") == "soviet"
-		and DnieperRail.gauge_side("axis") == "axis"
-		and DnieperRail.gauge_side("soviet") == "soviet",
+	expect.call(CampaignRail.gauge_side("standard") == "axis"
+		and CampaignRail.gauge_side("broad") == "soviet"
+		and CampaignRail.gauge_side("axis") == "axis"
+		and CampaignRail.gauge_side("soviet") == "soviet",
 		"01 书明轨距归一到阵营，08 的 axis/soviet 原样保留")
-	expect.call(DnieperRail.side_gauge("axis") == "standard" and DnieperRail.side_gauge("soviet") == "broad",
+	expect.call(CampaignRail.side_gauge("axis") == "standard" and CampaignRail.side_gauge("soviet") == "broad",
 		"阵营期望轨距：轴心标准轨、苏军宽轨")
-	var double_edge := DnieperRail.edge(graph, {}, "A1.30", "A2.29")
+	var double_edge := CampaignRail.edge(graph, {}, "A1.30", "A2.29")
 	expect.call(not double_edge.is_empty() and double_edge.multiTrack == true and double_edge.gauge == "standard",
 		"双线铁路边带 multiTrack，双向同一个值")
 
@@ -115,7 +115,7 @@ static func _check_heads(expect: Callable, data: Dictionary, graph: Dictionary) 
 	var junctions := []
 	for marker: Dictionary in markers:
 		junctions.append(str(marker.get("hex", "")))
-	var heads := DnieperRail.railheads(graph, junctions)
+	var heads := CampaignRail.railheads(graph, junctions)
 	expect.call(heads.size() == EXPECTED_HEADS.size(),
 		"01 当前 Railhead %d 个 · 实 %d" % [EXPECTED_HEADS.size(), heads.size()])
 	var seen := {}
@@ -171,9 +171,9 @@ static func _check_ledger(expect: Callable, graph: Dictionary, data: Dictionary)
 	for marker: Dictionary in data.opening.get("railheads", []):
 		junctions.append(str(marker.get("hex", "")))
 	var ledger := {"B43.20|B44.19": "standard"}
-	var edge := DnieperRail.edge(graph, ledger, "B44.19", "B43.20")
+	var edge := CampaignRail.edge(graph, ledger, "B44.19", "B43.20")
 	expect.call(not edge.is_empty() and edge.gauge == "standard", "ledger 覆盖印刷宽轨为 standard")
-	var heads := DnieperRail.railheads(graph, junctions, ledger)
+	var heads := CampaignRail.railheads(graph, junctions, ledger)
 	var hexes := []
 	for head: Dictionary in heads:
 		hexes.append(str(head.get("hex", "")))

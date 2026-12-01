@@ -5,8 +5,8 @@ extends RefCounted
 ## 真正的喂食付款与损耗仍按 TS 结构排在后面，当前必须显式拒绝。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperSupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -21,7 +21,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var data: Dictionary = bundle.value
 	var record := _record(data)
-	var pos: Dictionary = DnieperSupplyStage.position(record.state, data, "soviet")
+	var pos: Dictionary = CampaignSupplyStage.position(record.state, data, "soviet")
 	expect.call(pos.units.size() > 100, "苏军补给盘面纳入 %d 个战斗单位" % pos.units.size())
 	var all_sane := true
 	for id: String in pos.units:
@@ -31,19 +31,19 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(all_sane, "补给盘面每个单位都有正 RE 与剩余步数")
 	expect.call(pos.sources.size() > 0, "补给盘面至少有 %d 个可用源" % pos.sources.size())
 
-	var early: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var early: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-skip", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-supply"}}, data)
 	expect.call(not early.ok and early.errorCode == "campaign_supply_recovery_open",
 		"恢复未结算前不能直接收口补给")
 
-	var wrong: Dictionary = DnieperCampaign.submit(record, "axis",
+	var wrong: Dictionary = Campaign.submit(record, "axis",
 		{"id": "supply-wrong-side", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-stock-recovery"}}, data)
 	expect.call(not wrong.ok and wrong.errorCode == "campaign_supply_wrong_side",
 		"非行动方不能结算补给")
 
-	var done: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var done: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-recovery", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-stock-recovery"}}, data)
 	expect.call(done.ok, done.get("errorMessage", "内部补给恢复可结算"))
@@ -56,18 +56,18 @@ static func run(ctx: Dictionary) -> void:
 		"喂食窗口为每个单位记下 trace 选项")
 	var untraced := 0
 	for id: String in pos.units:
-		if not DnieperSupplyStage.has_trace(record.state.supplyPhase.feeding, id):
+		if not CampaignSupplyStage.has_trace(record.state.supplyPhase.feeding, id):
 			untraced += 1
 	expect.call(untraced <= pos.units.size(), "无 trace 单位计数不越界（%d/%d）" % [untraced, pos.units.size()])
 
-	var again: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var again: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-recovery-again", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-stock-recovery"}}, data)
 	expect.call(not again.ok and again.errorCode == "campaign_supply_feeding_unmigrated",
 		"恢复结算后重放同一动作被拒")
 
-	var before := DnieperSupplyStage.view(_record(data).state, data, "soviet")
-	var after := DnieperSupplyStage.view(record.state, data, "soviet")
+	var before := CampaignSupplyStage.view(_record(data).state, data, "soviet")
+	var after := CampaignSupplyStage.view(record.state, data, "soviet")
 	expect.call(str(before.segment) == "stock-recovery", "恢复前分段为 stock-recovery")
 	expect.call(str(after.segment) == "trace-and-feeding", "恢复后分段为 trace-and-feeding")
 	expect.call(int(after.units) == pos.units.size(), "分段视图单位数与盘面一致")
@@ -80,20 +80,20 @@ static func run(ctx: Dictionary) -> void:
 
 	# 走完整段：选完全部编队锚点 → 检查损耗 → 逐堆分配 → 收口进入 reaction。
 	var picks := 0
-	var stage := DnieperSupplyStage.view(record.state, data, "soviet")
+	var stage := CampaignSupplyStage.view(record.state, data, "soviet")
 	while not (stage.get("pending", []) as Array).is_empty():
 		var entry: Dictionary = (stage.pending as Array)[0]
-		var chosen := DnieperSupplyStage.apply(record.state, "soviet",
+		var chosen := CampaignSupplyStage.apply(record.state, "soviet",
 			{"type": "choose-campaign-formation-trace", "formation": str(entry.formation),
 				"anchor": str(entry.anchor)}, data)
 		expect.call(chosen.ok, chosen.get("errorMessage", "编队锚点可选定"))
 		if not chosen.ok:
 			return
 		picks += 1
-		stage = DnieperSupplyStage.view(record.state, data, "soviet")
+		stage = CampaignSupplyStage.view(record.state, data, "soviet")
 	expect.call(picks >= 0, "编队锚点选定 %d 组" % picks)
 	var draw_before := int(record.state.rng.drawCount)
-	var checked := DnieperSupplyStage.apply(record.state, "soviet",
+	var checked := CampaignSupplyStage.apply(record.state, "soviet",
 		{"type": "check-campaign-attrition"}, data)
 	expect.call(checked.ok, checked.get("errorMessage", "可以检查缺补给损耗"))
 	if not checked.ok:
@@ -124,7 +124,7 @@ static func run(ctx: Dictionary) -> void:
 			var take := mini(steps, left)
 			allocation.append({"unitId": id, "steps": take})
 			left -= take
-		var result := DnieperSupplyStage.apply(record.state, "soviet",
+		var result := CampaignSupplyStage.apply(record.state, "soviet",
 			{"type": "assign-campaign-attrition", "hex": str(item.hex), "allocation": allocation}, data)
 		expect.call(result.ok, result.get("errorMessage", "损耗分配被接受"))
 		if not result.ok:
@@ -132,7 +132,7 @@ static func run(ctx: Dictionary) -> void:
 		assigned += 1
 	expect.call(assigned >= 0, "分配了 %d 堆损耗" % assigned)
 
-	var closed := DnieperSupplyStage.apply(record.state, "soviet",
+	var closed := CampaignSupplyStage.apply(record.state, "soviet",
 		{"type": "complete-campaign-supply"}, data)
 	expect.call(closed.ok, closed.get("errorMessage", "补给阶段可收口"))
 	if not closed.ok:
@@ -143,7 +143,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "supply"}
 	record.state.weather = {"ground": "dry", "flight": "normal"}

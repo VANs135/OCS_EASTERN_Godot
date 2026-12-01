@@ -4,16 +4,16 @@ extends RefCounted
 ## 事件表本体由数据线补入 view.events；这里用合成表验机制。
 
 const Rng := preload("res://scripts/core/rng.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var data := _events({"16": {"id": "C-16", "effects": [
 		{"kind": "autoInitiative", "side": "lastFirst", "when": "this"}]}})
-	var resolved := DnieperCampaign.apply(_event_state(2), "soviet",
+	var resolved := Campaign.apply(_event_state(2), "soviet",
 		{"type": "resolve-campaign-event"}, data)
 	expect.call(resolved.ok, resolved.get("errorMessage", "随机事件可结算"))
 	if not resolved.ok:
@@ -25,12 +25,12 @@ static func run(ctx: Dictionary) -> void:
 		and str(resolved.value.eventLog[0].outcome) == "settled" \
 		and str(resolved.value.eventLog[0].id) == "C-16", "1.9：事件写入日志")
 	var turn1 := _event_state(1)
-	var first := DnieperCampaign.apply(turn1, "soviet", {"type": "resolve-campaign-event"}, data)
+	var first := Campaign.apply(turn1, "soviet", {"type": "resolve-campaign-event"}, data)
 	expect.call(first.ok and str(first.value.cursor.phase) == "aircraft-refit",
 		"1.9：第 1 回合结算后直接进飞机整备")
 	var once_data := _events({"23": {"id": "C-23", "once": true, "effects": [
 		{"kind": "eventFlag", "flag": "fw190"}]}})
-	var once := DnieperCampaign.apply(_event_state(2, 23), "soviet",
+	var once := Campaign.apply(_event_state(2, 23), "soviet",
 		{"type": "resolve-campaign-event"}, once_data)
 	expect.call(once.ok and once.value.eventFlags.get("fw190", 0) == 2,
 		"1.9：一次性事件可落标记")
@@ -38,13 +38,13 @@ static func run(ctx: Dictionary) -> void:
 		var replay: Dictionary = once.value.duplicate(true)
 		replay.cursor = {"phase": "pre-turn", "segment": "random-event", "first": "soviet",
 			"event": {"table": "common", "code": 23}}
-		var again := DnieperCampaign.apply(replay, "soviet",
+		var again := Campaign.apply(replay, "soviet",
 			{"type": "resolve-campaign-event"}, once_data)
 		expect.call(again.ok and str(again.value.eventLog.back().outcome) == "already-used",
 			"1.9：一次性事件不能重复结算")
 	var gated := _events({"16": {"id": "C-16", "fromTurn": 5, "effects": [
 		{"kind": "autoInitiative", "side": "lastFirst"}]}})
-	var blocked := DnieperCampaign.apply(_event_state(2), "soviet",
+	var blocked := Campaign.apply(_event_state(2), "soviet",
 		{"type": "resolve-campaign-event"}, gated)
 	expect.call(blocked.ok and str(blocked.value.eventLog.back().outcome) == "precondition-turn"
 		and not blocked.value.has("initiativeAuto"), "1.9：前置不满足时不结算效果")
@@ -53,7 +53,7 @@ static func run(ctx: Dictionary) -> void:
 		{"kind": "vp", "delta": -1},
 		{"kind": "kgReaction", "delta": 1},
 		{"kind": "trainbusting", "hex": "x1"}]}})
-	var mixed := DnieperCampaign.apply(_event_state(2, 44), "soviet",
+	var mixed := Campaign.apply(_event_state(2, 44), "soviet",
 		{"type": "resolve-campaign-event"}, supply_data)
 	expect.call(mixed.ok, mixed.get("errorMessage", "多效果事件可结算"))
 	if mixed.ok:
@@ -66,12 +66,12 @@ static func run(ctx: Dictionary) -> void:
 			"C-63-64：事件可给 KG 反应配额 +1")
 		expect.call((mixed.value.eventLog.back().pending as Array).size() == 1,
 			"1.9：暂不能结算的效果原语记入 pending")
-	var missing := DnieperCampaign.apply(_event_state(2), "soviet",
+	var missing := Campaign.apply(_event_state(2), "soviet",
 		{"type": "resolve-campaign-event"}, {"view": {}})
 	expect.call(missing.ok and str(missing.value.eventLog.back().outcome) == "event-table-unavailable" \
 		and str(missing.value.cursor.segment) == "initiative", "1.9：缺事件表时记日志并继续")
 	var sudden_data := _events({"43": {"id": "R-43", "effects": [{"kind": "vp", "delta": 16}]}})
-	var sudden := DnieperCampaign.apply(_event_state(2, 43), "soviet",
+	var sudden := Campaign.apply(_event_state(2, 43), "soviet",
 		{"type": "resolve-campaign-event"}, sudden_data)
 	expect.call(sudden.ok and str(sudden.value.cursor.phase) == "ended" \
 		and str(sudden.value.victory.winner) == "soviet"
@@ -99,7 +99,7 @@ static func _check_printed_replacements(expect: Callable) -> void:
 	for entry: Array in cases:
 		var state := _event_state(2, entry[1])
 		state.cursor.event.table = entry[0]
-		var settled := DnieperCampaign.apply(state, "soviet", {"type": "resolve-campaign-event"}, data)
+		var settled := Campaign.apply(state, "soviet", {"type": "resolve-campaign-event"}, data)
 		expect.call(settled.ok and ReplacementBank.available(settled.value, entry[2]) == entry[3],
 			"印刷事件 %s:%d 奖励正确入账" % [entry[0], entry[1]])
 		if settled.ok and entry[0] == "common" and entry[1] == 35:
@@ -108,7 +108,7 @@ static func _check_printed_replacements(expect: Callable) -> void:
 	var surrendered := _event_state(45, 14)
 	surrendered.cursor.event.table = "rare"
 	surrendered["rumaniaSurrendered"] = true
-	var settled := DnieperCampaign.apply(surrendered, "soviet", {"type": "resolve-campaign-event"}, data)
+	var settled := Campaign.apply(surrendered, "soviet", {"type": "resolve-campaign-event"}, data)
 	expect.call(settled.ok and ReplacementBank.available(settled.value, "axis").pax == 5
 		and ReplacementBank.available(settled.value, "axis").ally == 0,
 		"罗马尼亚投降后 R-13/14 仍发德国 Pax")
@@ -122,7 +122,7 @@ static func _check_printed_rows(expect: Callable, data: Dictionary) -> void:
 			var state := _event_state(50, int(row.codes[0]))
 			state.when.date = "1944-03-12"
 			state.cursor.event.table = table
-			var settled := DnieperCampaign.apply(state, "soviet", {"type": "resolve-campaign-event"}, data)
+			var settled := Campaign.apply(state, "soviet", {"type": "resolve-campaign-event"}, data)
 			var logged: Dictionary = settled.value.eventLog.back() if settled.ok else {}
 			expect.call(logged.get("id") == row.id and str(logged.get("outcome")) in
 				["settled", "pending", "partially-settled"], "印刷事件 %s 有明确结算状态" % row.id)

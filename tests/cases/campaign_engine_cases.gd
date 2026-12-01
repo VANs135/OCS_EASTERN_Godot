@@ -2,12 +2,12 @@ extends RefCounted
 
 ## 条款：无（战役回合共用引擎与剧本 01 适配层的边界核对）
 ##
-## 第 1 步把 `dnieper_campaign.gd` 的通用机械上收 `campaign_turn_engine.gd`。
+## 第 1 步把 `campaign.gd` 的通用机械上收 `campaign_turn_engine.gd`。
 ## 本用例给引擎喂一个"假剧本"（桩 apply + 桩胜利判定），证明它不认识 01：
 ## 换掉动作表与胜利条件后照样能跑完提交、整备、增援、跳表这几环。
 
 const CampaignTurnEngine := preload("res://works/third-winter/rules/campaign_turn_engine.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 
@@ -21,7 +21,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _blank_state(turn: int = 1) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(
+	var record: Dictionary = Campaign.create_record(
 		{"units": {}, "pieces": {}, "dumps": {}}, 5.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
 	var state: Dictionary = record.duplicate(true)
 	state["turn"] = turn
@@ -53,7 +53,7 @@ static func _stub(tally: Dictionary) -> Dictionary:
 
 static func _test_submit_with_stub_script(expect: Callable) -> void:
 	var tally := {}
-	var record: Dictionary = DnieperCampaign.create_record(
+	var record: Dictionary = Campaign.create_record(
 		{"units": {}, "pieces": {}, "dumps": {}}, 5.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
 	var settled: Dictionary = CampaignTurnEngine.submit(record, "soviet",
 		{"id": "stub-1", "action": {"type": "stub-move"},
@@ -99,15 +99,15 @@ static func _test_cursor_and_refit(expect: Callable) -> void:
 	var state := _blank_state(1)
 	state["cursor"] = {"first": "soviet", "phasing": "soviet", "phase": "aircraft-refit"}
 	var wrong_kind: Dictionary = CampaignTurnEngine.complete_refit(state, "soviet", "not-refit", {},
-		DnieperCampaign.REFIT_ACTION, Callable())
+		Campaign.REFIT_ACTION, Callable())
 	expect.call(str(wrong_kind.get("errorCode", "")) == "campaign_action_unavailable", "非整备动作不受理")
-	var wrong_side: Dictionary = CampaignTurnEngine.complete_refit(state, "axis", DnieperCampaign.REFIT_ACTION,
-		{}, DnieperCampaign.REFIT_ACTION, Callable())
+	var wrong_side: Dictionary = CampaignTurnEngine.complete_refit(state, "axis", Campaign.REFIT_ACTION,
+		{}, Campaign.REFIT_ACTION, Callable())
 	expect.call(str(wrong_side.get("errorCode", "")) == "campaign_refit_wrong_side", "非当前行动方不能收整备")
 
 	var recovered := {}
-	var done: Dictionary = CampaignTurnEngine.complete_refit(state, "soviet", DnieperCampaign.REFIT_ACTION, {},
-		DnieperCampaign.REFIT_ACTION,
+	var done: Dictionary = CampaignTurnEngine.complete_refit(state, "soviet", Campaign.REFIT_ACTION, {},
+		Campaign.REFIT_ACTION,
 		func(next: Dictionary, caller: String, payload: Dictionary) -> void:
 			recovered["side"] = caller
 			recovered["payload"] = payload)
@@ -122,13 +122,13 @@ static func _test_reinforcement_opening(expect: Callable) -> void:
 	state["cursor"] = {"first": "soviet", "phasing": "soviet", "phase": "reinforcement"}
 	state["reinforcement"] = {"stage": "opening"}
 	var closing: Dictionary = CampaignTurnEngine.close_reinforcement_opening(state, "soviet",
-		DnieperCampaign.REINFORCEMENT_OPENING_ACTION, DnieperCampaign.REINFORCEMENT_OPENING_ACTION)
+		Campaign.REINFORCEMENT_OPENING_ACTION, Campaign.REINFORCEMENT_OPENING_ACTION)
 	expect.call(closing.get("ok", false), "增援开局可以关闭")
 	expect.call(str(closing.value.get("reinforcement", {}).get("stage", "")) == "ordinary", "关闭后进常规增援")
 	expect.call(str(closing.value.reinforcement.window.get("segment", "")) == "scheduled",
 		"常规增援从日程段起")
 	var twice: Dictionary = CampaignTurnEngine.close_reinforcement_opening(closing.value, "soviet",
-		DnieperCampaign.REINFORCEMENT_OPENING_ACTION, DnieperCampaign.REINFORCEMENT_OPENING_ACTION)
+		Campaign.REINFORCEMENT_OPENING_ACTION, Campaign.REINFORCEMENT_OPENING_ACTION)
 	expect.call(str(twice.get("errorCode", "")) == "campaign_reinforcement_opening_closed", "开局只能关一次")
 
 
@@ -137,7 +137,7 @@ static func _test_skip_parity(expect: Callable) -> void:
 	var state := _blank_state(1)
 	expect.call(CampaignTurnEngine.first_turn_skip(data, state, "supply"), "引擎认第 1 回合的跳表声明")
 	expect.call(CampaignTurnEngine.first_turn_skip(data, state, "supply")
-		== DnieperCampaign.first_turn_skip(data, state, "supply"), "剧本壳与引擎同一结论")
+		== Campaign.first_turn_skip(data, state, "supply"), "剧本壳与引擎同一结论")
 	var later := _blank_state(2)
 	expect.call(not CampaignTurnEngine.first_turn_skip(data, later, "supply"), "第 2 回合不再跳表")
 	expect.call(not CampaignTurnEngine.first_turn_skip({"view": {}}, state, "supply"), "无声明就不跳")
@@ -147,19 +147,19 @@ static func _test_skip_parity(expect: Callable) -> void:
 	armed["reinforcement"] = {"stage": "ordinary",
 		"window": {"settledOrders": [], "segment": "supply", "rolls": []}}
 	var skipped: Dictionary = CampaignTurnEngine.skip_first_turn_tables(armed, "soviet", "supply", data,
-		DnieperCampaign.SKIP_SOURCE)
+		Campaign.SKIP_SOURCE)
 	expect.call(skipped.get("ok", false), "跳补给表动作成功")
 	expect.call(str(skipped.value.reinforcement.window.supplyAward.get("skippedBy", ""))
-		== DnieperCampaign.SKIP_SOURCE, "跳表记账带上剧本出处")
+		== Campaign.SKIP_SOURCE, "跳表记账带上剧本出处")
 	expect.call(str(skipped.value.reinforcement.window.get("segment", "")) == "variable-replacements",
 		"补给段之后进可变补员段")
 	var unknown: Dictionary = CampaignTurnEngine.skip_first_turn_tables(armed, "soviet", "weather", data,
-		DnieperCampaign.SKIP_SOURCE)
+		Campaign.SKIP_SOURCE)
 	expect.call(str(unknown.get("errorCode", "")) == "campaign_skip_not_due", "未知跳表类别不受理")
 	var early := _blank_state(1)
 	early["cursor"] = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	var zoned: Dictionary = CampaignTurnEngine.skip_first_turn_tables(early, "soviet", "supply", data,
-		DnieperCampaign.SKIP_SOURCE)
+		Campaign.SKIP_SOURCE)
 	expect.call(str(zoned.get("errorCode", "")) == "campaign_skip_not_due", "只有增援阶段能跳表")
 
 

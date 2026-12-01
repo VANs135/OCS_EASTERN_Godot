@@ -3,8 +3,8 @@ extends RefCounted
 ## 剧本 01 进击收口 → 清整 → 换手/下一回合的最小闭环（OCS 2.2 H、13.8、12.5b）。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -75,7 +75,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	var state: Dictionary = record.state
 	state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "cleanup"}
@@ -103,7 +103,7 @@ static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
 	record.state.lateTurnSegment = "ground-combat"
@@ -120,7 +120,7 @@ static func _first_unit(state: Dictionary, side: String) -> String:
 
 
 static func _submit(record: Dictionary, data: Dictionary, seat: String, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, seat, {"id": "late-%d-%s" % [int(record.revision), str(action.type)],
+	return Campaign.submit(record, seat, {"id": "late-%d-%s" % [int(record.revision), str(action.type)],
 		"expectedRevision": int(record.revision), "action": action}, data)
 
 
@@ -133,7 +133,7 @@ static func _find_axis_move(state: Dictionary, data: Dictionary) -> Dictionary:
 			continue
 		for raw: Variant in neighbors.get(str(unit.hex), []):
 			var to := str(raw)
-			if DnieperMovement.check(state, "axis", id, [to], data).ok:
+			if CampaignMovement.check(state, "axis", id, [to], data).ok:
 				return {"unitId": id, "hex": to}
 	return {}
 

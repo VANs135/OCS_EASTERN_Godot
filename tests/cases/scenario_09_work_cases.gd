@@ -6,7 +6,7 @@ extends RefCounted
 const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_match.gd")
 const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/opening.gd")
 const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
-const SupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
+const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 
 const S09 := "09-kirovograd-armor-defense"

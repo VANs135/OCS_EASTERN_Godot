@@ -5,11 +5,11 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -34,7 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	var record := _record(data)
 	var unit: Dictionary = record.state.opening.units[UNIT]
 	expect.call(str(unit.get("mode", "combat")) == "combat", "初设单位默认战斗面")
-	var combat := DnieperMovement.movement_profile(unit, data)
+	var combat := CampaignMovement.movement_profile(unit, data)
 	expect.call(is_equal_approx(float(combat.allowance), 6.0), "战斗面 MA=6")
 	expect.call(str(combat.mobility) == "track", "战斗面机动类型为履带")
 
@@ -43,11 +43,11 @@ static func run(ctx: Dictionary) -> void:
 	if not switched.ok:
 		return
 	record = switched.value.record
-	var moved_profile := DnieperMovement.movement_profile(record.state.opening.units[UNIT], data)
+	var moved_profile := CampaignMovement.movement_profile(record.state.opening.units[UNIT], data)
 	expect.call(is_equal_approx(float(moved_profile.allowance), 14.0), "移动面 MA=14")
 	expect.call(str(moved_profile.face) == "move", "移动面朝向")
 
-	var options := DnieperMovement.mode_options(record.state, data, "soviet", UNIT)
+	var options := CampaignMovement.mode_options(record.state, data, "soviet", UNIT)
 	expect.call(_has_mode(options, "strat"), "移动面可选战略模式")
 	expect.call(not _has_mode(options, "move"), "当前移动面不再列出切换移动面")
 
@@ -55,10 +55,10 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(strat.ok, strat.get("errorMessage", "可进入战略模式"))
 	if strat.ok:
 		record = strat.value.record
-		var strat_profile := DnieperMovement.movement_profile(record.state.opening.units[UNIT], data)
+		var strat_profile := CampaignMovement.movement_profile(record.state.opening.units[UNIT], data)
 		expect.call(is_equal_approx(float(strat_profile.allowance), 28.0), "战略模式 MA 为移动面 2 倍")
 		var strategic_unit: Dictionary = record.state.opening.units[UNIT]
-		expect.call(CombatTerrain.combat_rating(strategic_unit) == 0 and not DnieperSupply.projects_zoc(strategic_unit),
+		expect.call(CombatTerrain.combat_rating(strategic_unit) == 0 and not CampaignSupply.projects_zoc(strategic_unit),
 			"战略行动值为零且不投射 ZOC")
 
 	# 付油后：移动面 14 足以走到 D55.15；切回战斗面 6 不够。
@@ -68,14 +68,14 @@ static func run(ctx: Dictionary) -> void:
 	if not to_move.ok:
 		return
 	move_record = to_move.value.record
-	var long_move := DnieperMovement.check(move_record.state, "soviet", UNIT, LONG_PATH, data)
+	var long_move := CampaignMovement.check(move_record.state, "soviet", UNIT, LONG_PATH, data)
 	expect.call(long_move.ok, long_move.get("message", "移动面 14 MP 可走 12 MP 路线"))
 	expect.call(is_equal_approx(float(long_move.get("spent", 0.0)), 12.0), "路线取费为 12 MP")
 	var to_combat := _switch(move_record, data, UNIT, "combat")
 	expect.call(to_combat.ok, "可切回战斗面")
 	if to_combat.ok:
 		var combat_record: Dictionary = to_combat.value.record
-		var short_move := DnieperMovement.check(combat_record.state, "soviet", UNIT, LONG_PATH, data)
+		var short_move := CampaignMovement.check(combat_record.state, "soviet", UNIT, LONG_PATH, data)
 		expect.call(not short_move.ok and short_move.errorCode == "movement_must_stop",
 			"战斗面 6 MP 不足以走完 12 MP 路线")
 
@@ -86,9 +86,9 @@ static func run(ctx: Dictionary) -> void:
 	if not to_strat.ok:
 		return
 	strat_record = to_strat.value.record
-	var long_strat := DnieperMovement.check(strat_record.state, "soviet", UNIT, LONG_PATH, data)
+	var long_strat := CampaignMovement.check(strat_record.state, "soviet", UNIT, LONG_PATH, data)
 	expect.call(long_strat.ok, long_strat.get("message", "战略 28 MP 可走 12 MP 路线"))
-	var off_trace := DnieperMovement.check(strat_record.state, "soviet", UNIT, ["D54.24"], data)
+	var off_trace := CampaignMovement.check(strat_record.state, "soviet", UNIT, ["D54.24"], data)
 	expect.call(not off_trace.ok and off_trace.errorCode == "movement_strategic_trace",
 		"战略模式不能在无 trace 格结束")
 
@@ -99,7 +99,7 @@ static func run(ctx: Dictionary) -> void:
 		"友军抵消的原始敌方 ZOC 仍不能切入战略模式")
 	# OCS v4.3 §5.8a：敌人后来走到相邻格时，已有战略模式仍在，但不能再进入敌方 ZOC 格。
 	zoc_record.state.opening.units[ZOC_UNIT]["mode"] = "strat"
-	var into_zoc := DnieperMovement.check(zoc_record.state, "soviet", ZOC_UNIT, [ZOC_HEX], data)
+	var into_zoc := CampaignMovement.check(zoc_record.state, "soviet", ZOC_UNIT, [ZOC_HEX], data)
 	expect.call(not into_zoc.ok and into_zoc.errorCode == "movement_strategic_zoc",
 		"已在战略模式时也不能走入另一个敌方 ZOC 格")
 	var in_zoc := _record(data)
@@ -160,7 +160,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
@@ -170,7 +170,7 @@ static func _record(data: Dictionary) -> Dictionary:
 
 static func _fueled(data: Dictionary, unit_id: String) -> Dictionary:
 	var record := _record(data)
-	var paid: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var paid: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "mode-fuel-%s" % unit_id, "expectedRevision": record.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": unit_id, "sourceKey": FUEL_SOURCE}}, data)
 	assert(paid.ok, str(paid.get("errorMessage", "模式测试付油失败")))
@@ -178,7 +178,7 @@ static func _fueled(data: Dictionary, unit_id: String) -> Dictionary:
 
 
 static func _switch(record: Dictionary, data: Dictionary, unit_id: String, mode: String) -> Dictionary:
-	return DnieperCampaign.submit(record, "soviet",
+	return Campaign.submit(record, "soviet",
 		{"id": "mode-%s-%s" % [unit_id, mode], "expectedRevision": record.revision,
 			"action": {"type": "set-campaign-mode", "unitId": unit_id, "mode": mode}}, data)
 

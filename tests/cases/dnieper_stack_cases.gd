@@ -4,8 +4,8 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -25,14 +25,14 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var data: Dictionary = bundle.value
 	var record := _record(data)
-	var blocked := DnieperMovement.check_stack(record.state, "soviet", [A, B], [DEST], data)
+	var blocked := CampaignMovement.check_stack(record.state, "soviet", [A, B], [DEST], data)
 	expect.call(not blocked.ok and blocked.errorCode == "movement_fuel", "未加油的整堆走不动")
 
 	var one := _fuel(record, A, data)
 	expect.call(one.ok, one.get("errorMessage", "第一枚加油"))
 	if not one.ok:
 		return
-	var partial := DnieperCampaign.submit(one.value.record, "soviet",
+	var partial := Campaign.submit(one.value.record, "soviet",
 		{"id": "stack-partial", "expectedRevision": one.value.record.revision,
 			"action": {"type": "move-campaign-ground", "movers": [{"id": A}, {"id": B}], "path": [DEST]}}, data)
 	expect.call(not partial.ok and partial.errorCode == "movement_fuel", "整堆中一枚未加油即整堆拒绝")
@@ -44,7 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	if not two.ok:
 		return
 	record = two.value.record
-	var checked := DnieperMovement.check_stack(record.state, "soviet", [A, B], [DEST], data)
+	var checked := CampaignMovement.check_stack(record.state, "soviet", [A, B], [DEST], data)
 	expect.call(checked.ok, checked.get("message", "两枚履带可整堆移动"))
 	var view := DnieperView.project(record, {"unitId": A}, data, "soviet")
 	var stack_row: Dictionary = {}
@@ -55,7 +55,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not stack_row.is_empty(), "侧栏给出整堆开关")
 	if not stack_row.is_empty():
 		expect.call((stack_row.actions[0].unitIds as Array).size() == 2, "整堆开关只列两枚同格单位")
-	var moved: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var moved: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "stack-move", "expectedRevision": record.revision,
 			"action": {"type": "move-campaign-ground", "movers": [{"id": A}, {"id": B}], "path": [DEST]}}, data)
 	expect.call(moved.ok, moved.get("errorMessage", "整堆移动提交"))
@@ -67,13 +67,13 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((record.state.groundMovement.moved as Array).has(A), "第一枚记入已移动")
 	expect.call((record.state.groundMovement.moved as Array).has(B), "第二枚记入已移动")
 
-	var duplicate: Dictionary = DnieperCampaign.submit(_record(data), "soviet",
+	var duplicate: Dictionary = Campaign.submit(_record(data), "soviet",
 		{"id": "stack-dup", "expectedRevision": 0,
 			"action": {"type": "move-campaign-ground", "movers": [{"id": A}, {"id": A}], "path": [DEST]}}, data)
 	expect.call(not duplicate.ok and duplicate.errorCode == "movement_stack_duplicate", "重复单位被拒")
 	var mixed_record := _fuel(_record(data), A, data)
 	expect.call(mixed_record.ok, "混合堆前置：第一枚加油")
-	var mixed: Dictionary = DnieperCampaign.submit(mixed_record.value.record, "soviet",
+	var mixed: Dictionary = Campaign.submit(mixed_record.value.record, "soviet",
 		{"id": "stack-mixed", "expectedRevision": mixed_record.value.record.revision,
 			"action": {"type": "move-campaign-ground", "movers": [{"id": A}, {"id": "campaign-setup:334"}],
 				"path": [DEST]}}, data)
@@ -111,13 +111,13 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _fuel(record: Dictionary, unit_id: String, data: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, "soviet",
+	return Campaign.submit(record, "soviet",
 		{"id": "fuel:" + unit_id, "expectedRevision": record.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": unit_id, "sourceKey": FUEL_SOURCE}}, data)
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"

@@ -4,7 +4,7 @@ extends RefCounted
 ## 数据缺失不进断言；缺口由场景包 campaign.gaps 与盘点文档登记。
 
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rules := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_rules.gd")
 
 const PACK := "works/third-winter/data/packs/07-opening-data.json"
@@ -95,7 +95,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.cursor.get("phase", "")) == "aircraft-refit", "07 无随机事件直接进入整备")
 	expect.call(int(state.get("totalTurns", 0)) == 8, "07 状态机回合上限 8")
 	expect.call(str(state.when.get("scenarioId", "")) == "07-hubes-pocket", "07 状态机场景号")
-	expect.call(DnieperCampaign.first_turn_skip(data, {"turn": 1}, "supply"), "07 首回合跳过补给表")
+	expect.call(Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "07 首回合跳过补给表")
 
 
 static func _test_rules(data: Dictionary, expect: Callable) -> void:

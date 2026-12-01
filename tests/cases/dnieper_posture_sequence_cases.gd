@@ -3,11 +3,11 @@ extends RefCounted
 ## TTW 3.3d-B：守势炮击接进战斗序列；缺 frontBoundaries/assignedArmyHqs 时保持 D0。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperPosture := preload("res://works/third-winter/rules/dnieper_posture.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const DnieperCombatLosses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignCombatLosses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -29,13 +29,13 @@ static func _plan(expect: Callable, data: Dictionary) -> void:
 		"armyHqInCommandRadius": true, "posture": "regrouping"}
 	var state := {"turn": 1, "opening": {"units": {
 		"def": {"side": "soviet", "combat": true, "hex": "D59.29"}}}}
-	expect.call(DnieperPosture.plan_defensive_barrages(state, data, "axis",
+	expect.call(CampaignPosture.plan_defensive_barrages(state, data, "axis",
 		["def"], ["def"]).is_empty(), "无姿态数据时守势炮击计划为空（D0）")
 	var forged: Dictionary = data.duplicate(true)
 	forged.view.scenario["postureFacts"] = {"D59.29": facts}
-	expect.call(DnieperPosture.defender_eligible(state, forged, ["def"]),
+	expect.call(CampaignPosture.defender_eligible(state, forged, ["def"]),
 		"postureFacts 四条件齐备时守方合格")
-	var planned := DnieperPosture.plan_defensive_barrages(state, forged, "axis",
+	var planned := CampaignPosture.plan_defensive_barrages(state, forged, "axis",
 		["def"], ["def"])
 	expect.call(planned.size() == 1, "每个攻击堆生成一次守势炮击")
 	if planned.size() == 1:
@@ -47,7 +47,7 @@ static func _plan(expect: Callable, data: Dictionary) -> void:
 			and item.get("requiresArtillery") == false, "不付补给、不需炮兵射程")
 		expect.call(str(item.get("timing", "")) == "after-combat-sequence-step-2",
 			"时点在第 2 步后")
-	expect.call(DnieperPosture.plan_defensive_barrages(state, forged, "soviet",
+	expect.call(CampaignPosture.plan_defensive_barrages(state, forged, "soviet",
 		["def"], ["def"]).is_empty(), "只有轴心进攻才触发守势炮击")
 
 
@@ -60,7 +60,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 	var supply := _axis_supply(record.state, data, encounter.attackers)
 	var action := {"type": "declare-campaign-combat", "target": str(encounter.target),
 		"attackers": encounter.attackers, "supply": supply}
-	var baseline := DnieperCombat._declare_combat(record.state.duplicate(true), "axis", action, data)
+	var baseline := CampaignCombat._declare_combat(record.state.duplicate(true), "axis", action, data)
 	expect.call(baseline.ok, baseline.get("errorMessage", "无姿态数据时战斗照常宣告"))
 	if baseline.ok:
 		expect.call(not baseline.value.combat.has("defensiveBarrages"),
@@ -74,7 +74,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 		"frontId": "test-front", "assignedFromTurn": 1, "fixedUntilTurn": 9}]
 	forged.view.scenario["postureFacts"] = {target: {"withinFrontBoundary": true,
 		"traceFromAssignedArmyHq": true, "armyHqInCommandRadius": true, "posture": "regrouping"}}
-	var hooked := DnieperCombat._declare_combat(record.state.duplicate(true), "axis", action, forged)
+	var hooked := CampaignCombat._declare_combat(record.state.duplicate(true), "axis", action, forged)
 	expect.call(hooked.ok, hooked.get("errorMessage", "有姿态数据时战斗仍可宣告"))
 	if hooked.ok:
 		var combat: Dictionary = hooked.value.combat
@@ -88,13 +88,13 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 	var offensive: Dictionary = forged.duplicate(true)
 	offensive.view.scenario["postureFacts"] = {target: {"withinFrontBoundary": true,
 		"traceFromAssignedArmyHq": true, "armyHqInCommandRadius": true, "posture": "offensive"}}
-	var quiet := DnieperCombat._declare_combat(record.state.duplicate(true), "axis", action, offensive)
+	var quiet := CampaignCombat._declare_combat(record.state.duplicate(true), "axis", action, offensive)
 	expect.call(quiet.ok and not quiet.value.combat.has("defensiveBarrages"),
 		"Offensive Posture 不触发守势炮击")
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var record: Dictionary = DnieperCampaign.create_record(data.opening, 9.0, data).value
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "combat"}
 	record.state.lateTurnSegment = "ground-combat"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
@@ -128,10 +128,10 @@ static func _find_axis_combat(state: Dictionary, data: Dictionary) -> Dictionary
 
 
 static func _axis_supply(state: Dictionary, data: Dictionary, attackers: Array) -> Dictionary:
-	var network := DnieperSupply.network_for(state, data, "axis")
+	var network := CampaignSupply.network_for(state, data, "axis")
 	var cost := 0
 	for id: String in attackers:
-		cost += DnieperCombatLosses.remaining(state.opening.units[id])
+		cost += CampaignCombatLosses.remaining(state.opening.units[id])
 	for hex: String in state.get("supplyDumps", {}).get("axis", {}):
 		if int(state.supplyDumps.axis[hex]) < cost:
 			continue

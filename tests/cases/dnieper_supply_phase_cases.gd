@@ -4,8 +4,8 @@ extends RefCounted
 ## 对照 tests/scenario-01-reinforcement-supply.test.mjs。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperSupplyPhase := preload("res://works/third-winter/rules/dnieper_supply_phase.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
 const SupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -40,7 +40,7 @@ static func _check_tables(expect: Callable) -> void:
 
 static func _check_soviet(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data, "soviet", 4.0)
-	var rolled: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var rolled: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-roll", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-supply"}}, data)
 	expect.call(rolled.ok, rolled.get("errorMessage", "苏军补给表可掷"))
@@ -54,7 +54,7 @@ static func _check_soviet(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(record.state.rng.drawCount) == 2, "补给表消耗两骰")
 	expect.call((record.state.reinforcement.window.rolls as Array).size() == 1
 		and record.state.reinforcement.window.rolls[0].check == "supply", "写入 supply 掷骰记录")
-	var plan := DnieperSupplyPhase.plan(record.state, data, "soviet")
+	var plan := CampaignSupplyPhase.plan(record.state, data, "soviet")
 	expect.call(plan.size() == 1 and plan[0].pool == "soviet-supply", "苏军单池")
 	var sites := {}
 	for site: Dictionary in plan[0].sites:
@@ -63,7 +63,7 @@ static func _check_soviet(expect: Callable, data: Dictionary) -> void:
 		expect.call(int(sites.get(hex, {}).get("minTokens", 0)) == 8, "方面军 HQ 至少 2 SP：%s" % hex)
 	expect.call(sites.has("B16.35"), "B16.35 首回合书明入口")
 	expect.call(not sites.has("B2.35"), "B2.35 要到 10 月 8 日")
-	var placements := DnieperSupplyPhase.default_placements(record.state, data, "soviet")
+	var placements := CampaignSupplyPhase.default_placements(record.state, data, "soviet")
 	var total := 0
 	for entry: Dictionary in placements:
 		total += int(entry.tokens)
@@ -73,7 +73,7 @@ static func _check_soviet(expect: Callable, data: Dictionary) -> void:
 		"三个方面军 HQ 各 8T")
 
 	var before := int(record.state.supplyDumps.soviet.get("B16.28", 0))
-	var placed: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var placed: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-place", "expectedRevision": record.revision,
 			"action": {"type": "place-campaign-supply", "placements": placements}}, data)
 	expect.call(placed.ok, placed.get("errorMessage", "苏军补给可落格"))
@@ -89,7 +89,7 @@ static func _check_soviet(expect: Callable, data: Dictionary) -> void:
 
 static func _check_axis(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data, "axis", 4.0)
-	var rolled: Dictionary = DnieperCampaign.submit(record, "axis",
+	var rolled: Dictionary = Campaign.submit(record, "axis",
 		{"id": "supply-roll-axis", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-supply"}}, data)
 	expect.call(rolled.ok, rolled.get("errorMessage", "轴心补给表可掷"))
@@ -98,20 +98,20 @@ static func _check_axis(expect: Callable, data: Dictionary) -> void:
 	record = rolled.value.record
 	var award: Dictionary = record.state.reinforcement.window.supplyAward
 	expect.call(int(award.grossTokens) == 60, "轴心 8 点：5 SP 城市 + 10 SP 集团军")
-	var plan := DnieperSupplyPhase.plan(record.state, data, "axis")
+	var plan := CampaignSupplyPhase.plan(record.state, data, "axis")
 	expect.call(plan.size() == 2, "轴心两池")
 	var city_sites := {}
 	for site: Dictionary in plan[0].sites:
 		city_sites[str(site.hex)] = site
 	expect.call(city_sites.has("A1.30") and city_sites.has("C55.5"), "Lvov 与 Odessa 可收城市补给")
-	var placements := DnieperSupplyPhase.default_placements(record.state, data, "axis")
+	var placements := CampaignSupplyPhase.default_placements(record.state, data, "axis")
 	var total := 0
 	for entry: Dictionary in placements:
 		total += int(entry.tokens)
 	expect.call(total == 60, "轴心自动方案恰好 60T")
 
 	var before := int(record.state.supplyDumps.axis.get("A1.30", 0))
-	var placed: Dictionary = DnieperCampaign.submit(record, "axis",
+	var placed: Dictionary = Campaign.submit(record, "axis",
 		{"id": "supply-place-axis", "expectedRevision": record.revision,
 			"action": {"type": "place-campaign-supply", "placements": placements}}, data)
 	expect.call(placed.ok, placed.get("errorMessage", "轴心补给可落格"))
@@ -125,7 +125,7 @@ static func _check_axis(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, side: String, seed: float) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, seed, data)
+	var created := Campaign.create_record(data.opening, seed, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": side, "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",

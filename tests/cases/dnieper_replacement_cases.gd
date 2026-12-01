@@ -4,10 +4,10 @@ extends RefCounted
 ## 对照 src/match/campaign-replacement-rolls.ts 与 scenario-01 补员流程测试。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_replacement_tables.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
-const Reinforcement := preload("res://works/third-winter/rules/dnieper_reinforcement.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -40,7 +40,7 @@ static func _check_tables(expect: Callable) -> void:
 
 static func _check_axis_special(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data, "axis", 4.0)
-	var rolled: Dictionary = DnieperCampaign.submit(record, "axis",
+	var rolled: Dictionary = Campaign.submit(record, "axis",
 		{"id": "replacement-roll", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-replacements"}}, data)
 	expect.call(rolled.ok, rolled.get("errorMessage", "轴心补员表可掷"))
@@ -54,7 +54,7 @@ static func _check_axis_special(expect: Callable, data: Dictionary) -> void:
 	expect.call(window.segment == "variable-replacements", "开特殊补员时留在补员段")
 	expect.call(int(record.state.rng.drawCount) == 2, "主补员表消耗两骰")
 
-	var special: Dictionary = DnieperCampaign.submit(record, "axis",
+	var special: Dictionary = Campaign.submit(record, "axis",
 		{"id": "special-roll", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-special-replacement"}}, data)
 	expect.call(special.ok, special.get("errorMessage", "轴心特殊补员可掷"))
@@ -65,7 +65,7 @@ static func _check_axis_special(expect: Callable, data: Dictionary) -> void:
 	expect.call(window.specialReplacements == ["flak", "tiger"], "seed 4 特殊骰 2")
 	expect.call(window.segment == "rebuild-consolidate", "特殊补员后进入重建段")
 	expect.call(int(record.state.rng.drawCount) == 3, "特殊补员只消耗一骰")
-	var repeat: Dictionary = DnieperCampaign.submit(record, "axis",
+	var repeat: Dictionary = Campaign.submit(record, "axis",
 		{"id": "special-repeat", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-special-replacement"}}, data)
 	expect.call(not repeat.ok, "重建段不能再掷特殊补员")
@@ -73,7 +73,7 @@ static func _check_axis_special(expect: Callable, data: Dictionary) -> void:
 
 static func _check_axis_plain(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data, "axis", 5.0)
-	var rolled: Dictionary = DnieperCampaign.submit(record, "axis",
+	var rolled: Dictionary = Campaign.submit(record, "axis",
 		{"id": "replacement-low", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-replacements"}}, data)
 	expect.call(rolled.ok, rolled.get("errorMessage", "低骰补员表可掷"))
@@ -89,7 +89,7 @@ static func _check_axis_plain(expect: Callable, data: Dictionary) -> void:
 
 static func _check_soviet_special(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data, "soviet", 8.0)
-	var rolled: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var rolled: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "replacement-soviet", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-replacements"}}, data)
 	expect.call(rolled.ok, rolled.get("errorMessage", "苏军补员表可掷"))
@@ -99,7 +99,7 @@ static func _check_soviet_special(expect: Callable, data: Dictionary) -> void:
 	var award: Dictionary = record.state.reinforcement.window.replacementAward
 	expect.call(int(award.pax) == 2 and award.eq == [3, 3, 4] and int(award.air) == 2,
 		"seed 8 苏军主补员奖励")
-	var special: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var special: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "special-soviet", "expectedRevision": record.revision,
 			"action": {"type": "roll-campaign-special-replacement"}}, data)
 	expect.call(special.ok, special.get("errorMessage", "苏军特殊补员可掷"))
@@ -110,7 +110,7 @@ static func _check_soviet_special(expect: Callable, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, side: String, seed: float) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, seed, data)
+	var created := Campaign.create_record(data.opening, seed, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": side, "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",
@@ -131,7 +131,7 @@ static func _check_scheduled(expect: Callable, data: Dictionary) -> void:
 		ReplacementBank.credit(record.state, "axis", {"eq": [4], "air": 2})
 		var command := {"id": "schedule-close", "expectedRevision": 0,
 			"action": {"type": "complete-scheduled-reinforcements"}}
-		var done := DnieperCampaign.submit(record, "axis", command, data)
+		var done := Campaign.submit(record, "axis", command, data)
 		expect.call(done.ok, done.get("errorMessage", "日程补员到账"))
 		if not done.ok:
 			continue
@@ -146,11 +146,11 @@ static func _check_scheduled(expect: Callable, data: Dictionary) -> void:
 			"回合 %d 日程 Eq 叠加已有的事件奖励" % turn)
 		expect.call(int(record.state.rng.drawCount) == (1 if turn == 57 else 0),
 			"回合 %d 日程骰数正确" % turn)
-		var retry := DnieperCampaign.submit(record, "axis", command, data)
+		var retry := Campaign.submit(record, "axis", command, data)
 		expect.call(retry.ok and retry.value.duplicate and retry.value.record == record,
 			"重试增援日程关闭不重复奖励或掷骰")
 		record.state.reinforcement.window.segment = "variable-replacements"
-		var roll := DnieperCampaign.submit(record, "axis",
+		var roll := Campaign.submit(record, "axis",
 			{"id": "main", "expectedRevision": 1, "action": {"type": "roll-campaign-replacements"}}, data)
 		expect.call(roll.ok, roll.get("errorMessage", "主表可以在日程奖励后结算"))
 		if roll.ok:

@@ -5,7 +5,7 @@ extends RefCounted
 ## 事实，而 TS 战役层从未导出它，所以这里守住数据包口径。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -72,8 +72,8 @@ static func run(ctx: Dictionary) -> void:
 		"459 仍可再承受 2 步损失，与当前 RE 一致")
 	expect.call(int(reduced.get("currentRe", -1)) == 1, "campaign-setup:131 损 1 步后当前 1 RE")
 	# OCS 4.6 / 9.11：再落损失继续减 1，减到 0 即不再保有 RE（应进 Dead Pile）。
-	expect.call(DnieperSupply.current_re(corps) == 2, "4.6 折算：满损后 459 当前 2 RE")
-	expect.call(DnieperSupply.current_re(corps, 1) == 1, "4.6 折算：459 再损 1 步为 1 RE")
-	expect.call(DnieperSupply.current_re(corps, 2) == 0, "4.6 折算：459 再损 2 步归零")
-	expect.call(DnieperSupply.current_re(corps, 5) == 0, "超量损失不会算出负 RE")
-	expect.call(DnieperSupply.current_re(rifle, 1) == 0, "单步单位损失即整枚消灭")
+	expect.call(CampaignSupply.current_re(corps) == 2, "4.6 折算：满损后 459 当前 2 RE")
+	expect.call(CampaignSupply.current_re(corps, 1) == 1, "4.6 折算：459 再损 1 步为 1 RE")
+	expect.call(CampaignSupply.current_re(corps, 2) == 0, "4.6 折算：459 再损 2 步归零")
+	expect.call(CampaignSupply.current_re(corps, 5) == 0, "超量损失不会算出负 RE")
+	expect.call(CampaignSupply.current_re(rifle, 1) == 0, "单步单位损失即整枚消灭")

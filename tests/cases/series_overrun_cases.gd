@@ -8,11 +8,11 @@ const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const WorkOverrun := preload("res://works/third-winter/rules/overrun.gd")
-const DnieperOverrun := preload("res://works/third-winter/rules/dnieper_overrun.gd")
+const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
 
 const SERIES_PATH := "res://scripts/rules/series/overrun.gd"
 const WORK_PATH := "res://works/third-winter/rules/overrun.gd"
-const DNIPER_PATH := "res://works/third-winter/rules/dnieper_overrun.gd"
+const DNIPER_PATH := "res://works/third-winter/rules/campaign_overrun.gd"
 
 
 static func run(ctx: Dictionary) -> void:

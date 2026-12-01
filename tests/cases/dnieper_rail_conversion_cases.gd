@@ -5,7 +5,7 @@ extends RefCounted
 ## 选定连接必须真实存在、同格已全为本方轨距时不可重复换轨。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const RailConversion := preload("res://works/third-winter/rules/dnieper_rail_conversion.gd")
+const RailConversion := preload("res://works/third-winter/rules/campaign_rail_conversion.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"

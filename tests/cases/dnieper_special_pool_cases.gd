@@ -7,8 +7,8 @@ extends RefCounted
 ## 连"该类别尚未支持"的干净拒绝都到不了。本用例钉住：数量形状能归一、未知类别不瞎猜。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
-const DnieperRebuild := preload("res://works/third-winter/rules/dnieper_rebuild.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -37,7 +37,7 @@ static func _shape_cases(expect: Callable) -> void:
 	var legacy_state := {"campaign": {"replacementPools": legacy}}
 	expect.call(ReplacementBank.special_results(legacy_state, "axis").size() == 2,
 		"数量形状不会再崩在 int 上")
-	expect.call(not DnieperRebuild.SPECIAL_CATEGORIES.has("untyped"),
+	expect.call(not CampaignRebuild.SPECIAL_CATEGORIES.has("untyped"),
 		"未分类不在支持类别里，重建时应干净拒绝而不是瞎重建")
 
 	# 虎式按 tiger 计数单独列出（TTW 用 Eq 重建虎式，见 §1.7b）。

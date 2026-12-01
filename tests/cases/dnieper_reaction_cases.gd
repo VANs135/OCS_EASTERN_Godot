@@ -5,9 +5,9 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperSupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -47,12 +47,12 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(released.ok, released.get("errorMessage", "轴心预备可释放"))
 	if released.ok:
 		record = released.value.record
-	var legal := DnieperMovement.check(record.state, "axis", unit_id, [to], data, true)
+	var legal := CampaignMovement.check(record.state, "axis", unit_id, [to], data, true)
 	expect.call(legal.ok, "轴心单位在反应段可移动一格（%s）" % str(legal.get("errorCode", "")))
-	var wrong_side := DnieperMovement.check(record.state, "soviet", unit_id, [to], data, true)
+	var wrong_side := CampaignMovement.check(record.state, "soviet", unit_id, [to], data, true)
 	expect.call(not wrong_side.ok and wrong_side.errorCode == "movement_wrong_side",
 		"行动方不能用反应移动口径走子")
-	var wrong_phase := DnieperMovement.check(record.state, "axis", unit_id, [to], data)
+	var wrong_phase := CampaignMovement.check(record.state, "axis", unit_id, [to], data)
 	expect.call(not wrong_phase.ok and wrong_phase.errorCode == "movement_phase",
 		"反应阶段不走普通移动口径")
 
@@ -64,7 +64,7 @@ static func run(ctx: Dictionary) -> void:
 	record = moved.value.record
 	expect.call(str(record.state.opening.units[unit_id].hex) == to, "算子落到反应目的格")
 	expect.call((record.state.groundMovement.moved as Array).has(unit_id), "反应移动写入本段账本")
-	var again := DnieperMovement.check(record.state, "axis", unit_id, [to], data, true)
+	var again := CampaignMovement.check(record.state, "axis", unit_id, [to], data, true)
 	expect.call(not again.ok and again.errorCode == "movement_spent", "同一单位反应段只能移动一次")
 
 	var hostile := _submit(record, data, "soviet",
@@ -133,7 +133,7 @@ static func run(ctx: Dictionary) -> void:
 
 ## 从补给阶段真实入口一路收口到 reaction。
 static func _closed_supply_record(data: Dictionary, expect: Callable) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "supply"}
 	record.state.weather = {"ground": "dry", "flight": "normal"}
@@ -143,7 +143,7 @@ static func _closed_supply_record(data: Dictionary, expect: Callable) -> Diction
 		return {}
 	record = recovery.value.record
 	while true:
-		var stage := DnieperSupplyStage.view(record.state, data, "soviet")
+		var stage := CampaignSupplyStage.view(record.state, data, "soviet")
 		var pending: Array = stage.get("pending", [])
 		if pending.is_empty():
 			break
@@ -187,7 +187,7 @@ static func _closed_supply_record(data: Dictionary, expect: Callable) -> Diction
 
 
 static func _submit(record: Dictionary, data: Dictionary, seat: String, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, seat, {"id": "reaction-%d-%s" % [int(record.revision), str(action.type)],
+	return Campaign.submit(record, seat, {"id": "reaction-%d-%s" % [int(record.revision), str(action.type)],
 		"expectedRevision": int(record.revision), "action": action}, data)
 
 
@@ -217,7 +217,7 @@ static func _find_axis_move_from(state: Dictionary, data: Dictionary) -> Diction
 			var to := str(raw)
 			var probe: Dictionary = state.duplicate(true)
 			probe.opening.units[id]["released"] = true
-			var checked := DnieperMovement.check(probe, "axis", id, [to], data, true)
+			var checked := CampaignMovement.check(probe, "axis", id, [to], data, true)
 			if checked.ok:
 				return {"unitId": id, "hex": to}
 	return {}

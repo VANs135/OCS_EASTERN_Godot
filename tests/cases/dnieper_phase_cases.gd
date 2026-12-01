@@ -4,8 +4,8 @@ extends RefCounted
 ## 按 playerPhases 推进到补给阶段。01 的补给规则尚未接通，必须显式拒绝。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -20,12 +20,12 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var data: Dictionary = bundle.value
 	var record := _record(data)
-	var early: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var early: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "phase-early", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-movement-phase"}}, data)
 	expect.call(not early.ok and early.errorCode == "movement_barrage_open",
 		"普通移动段未结束前不能关闭移动阶段")
-	var closed: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var closed: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "segment-close", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-ground-movement"}}, data)
 	expect.call(closed.ok, closed.get("errorMessage", "普通移动段可结束"))
@@ -34,7 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	record = closed.value.record
 	expect.call(str(record.state.movementSegment) == "barrage", "结束移动段后进入 barrage")
 
-	var wrong: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var wrong: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "phase-wrong-side", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-movement-phase"}}, data)
 	expect.call(wrong.ok, wrong.get("errorMessage", "本方可以关闭移动阶段"))
@@ -45,7 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(record.state.cursor.phasing == "soviet", "阶段推进保持当前行动方")
 	expect.call(not record.state.has("movementSegment"), "关闭移动阶段后清空 movementSegment")
 
-	var supply: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var supply: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "supply-open", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-supply"}}, data)
 	expect.call(not supply.ok and supply.errorCode == "campaign_supply_recovery_open",
@@ -60,7 +60,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(_has_action(movement_view, "complete-campaign-ground-movement"),
 		"普通移动段侧栏给出结束移动段")
 
-	var axis: Dictionary = DnieperMovement.apply(_record_at(data, "barrage").state, "axis",
+	var axis: Dictionary = CampaignMovement.apply(_record_at(data, "barrage").state, "axis",
 		{"type": "complete-campaign-movement-phase"}, data)
 	expect.call(not axis.ok and axis.errorCode == "movement_wrong_side", "非行动方不能关闭移动阶段")
 
@@ -70,7 +70,7 @@ static func _record(data: Dictionary) -> Dictionary:
 
 
 static func _record_at(data: Dictionary, segment: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = segment

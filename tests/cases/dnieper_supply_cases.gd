@@ -6,7 +6,7 @@ extends RefCounted
 ## Kherson 铁路轮渡与未抵消敌 ZOC。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -34,8 +34,8 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_facts(expect: Callable, data: Dictionary) -> void:
-	var axis := DnieperSupply.facts(data, "axis")
-	var soviet := DnieperSupply.facts(data, "soviet")
+	var axis := CampaignSupply.facts(data, "axis")
+	var soviet := CampaignSupply.facts(data, "soviet")
 	var axis_sources: Array = axis.sources
 	var soviet_sources: Array = soviet.sources
 	var axis_controlled: Array = axis.controlled
@@ -56,7 +56,7 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 		"01 轴心可投送 HQ %d · 实 %d" % [AXIS_HQ, axis_hq.size()])
 	expect.call(soviet_hq.size() == SOVIET_HQ,
 		"01 苏军可投送 HQ %d · 实 %d" % [SOVIET_HQ, soviet_hq.size()])
-	var unload := DnieperSupply.detrainable_hexes(data)
+	var unload := CampaignSupply.detrainable_hexes(data)
 	expect.call(unload.size() == DETRAINABLE, "01 可卸载格 %d · 实 %d" % [DETRAINABLE, unload.size()])
 	expect.call(unload.has("D55.5") and unload.has("D55.9"),
 		"Village 上的书明 Railhead 仍是可卸载格")
@@ -84,7 +84,7 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 	var samples := []
 	for side: String in ["axis", "soviet"]:
 		var want: Dictionary = expected.get(side, {})
-		var net := DnieperSupply.network(data, side)
+		var net := CampaignSupply.network(data, side)
 		var units: Dictionary = data.opening.units
 		for id: String in want:
 			var unit: Dictionary = units.get(id, {})
@@ -102,7 +102,7 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 	var summary := {}
 	for side: String in ["axis", "soviet"]:
 		var count := 0
-		var inside: Dictionary = DnieperSupply.trace_units(data, side)
+		var inside: Dictionary = CampaignSupply.trace_units(data, side)
 		for value: bool in inside.values():
 			if value:
 				count += 1

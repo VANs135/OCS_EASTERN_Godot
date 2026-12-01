@@ -6,7 +6,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -108,7 +108,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(state.rng.drawCount) == 0, "剧本天气不消耗骰")
 	expect.call((state.preTurnRolls as Array).is_empty(), "天气步骤不写掷骰记录")
 
-	var stale: Dictionary = DnieperCampaign.submit(session.record(), "soviet",
+	var stale: Dictionary = Campaign.submit(session.record(), "soviet",
 		{"id": "stale", "expectedRevision": 99, "action": {"type": "roll-campaign-event"}})
 	expect.call(not stale.ok and str(stale.get("errorCode", "")) == "stale_revision",
 		"过期修订被拒绝")
@@ -130,7 +130,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(session.revision()) == 2, "天气与事件各推进一次修订")
 	var before_refit: Dictionary = session.record().duplicate(true)
 
-	var wrong_side: Dictionary = DnieperCampaign.submit(before_refit, "axis",
+	var wrong_side: Dictionary = Campaign.submit(before_refit, "axis",
 		{"id": "axis-refit", "expectedRevision": 2, "action": {"type": "complete-campaign-refit"}})
 	expect.call(not wrong_side.ok and str(wrong_side.get("errorCode", "")) == "campaign_refit_wrong_side",
 		"非行动方不能结束飞机整备")
@@ -148,7 +148,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call((view.get("actions", []) as Array).size() == 1, "增援开局给一个结束入口")
 	expect.call(int(session.revision()) == 3, "整备结束推进第三次修订")
 	var before_opening: Dictionary = session.record().duplicate(true)
-	var wrong_opening: Dictionary = DnieperCampaign.submit(before_opening, "axis",
+	var wrong_opening: Dictionary = Campaign.submit(before_opening, "axis",
 		{"id": "axis-opening", "expectedRevision": 3,
 			"action": {"type": "complete-campaign-reinforcement-opening"}})
 	expect.call(not wrong_opening.ok
@@ -170,7 +170,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 		and str(schedule_actions[0].get("label", "")).contains("Sov 193 Rifle Div"),
 		"日程段只列当前方的到期增援令")
 	expect.call(int(session.revision()) == 4, "增援开局推进第四次修订")
-	var repeat: Dictionary = DnieperCampaign.submit(session.record(), "soviet",
+	var repeat: Dictionary = Campaign.submit(session.record(), "soviet",
 		{"id": "repeat-opening", "expectedRevision": 4,
 			"action": {"type": "complete-campaign-reinforcement-opening"}})
 	expect.call(not repeat.ok and str(repeat.get("errorCode", "")) == "campaign_reinforcement_opening_closed",

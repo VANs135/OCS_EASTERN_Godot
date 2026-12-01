@@ -5,11 +5,11 @@ extends RefCounted
 ## 真实数据验宣告与入口；结算分支用合成战斗记录驱动。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperOverrun := preload("res://works/third-winter/rules/dnieper_overrun.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperCombatLosses := preload("res://works/third-winter/rules/dnieper_combat_losses.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignCombatLosses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -34,17 +34,17 @@ static func run(ctx: Dictionary) -> void:
 static func _check_entry_cost(expect: Callable) -> void:
 	var woods := {"edges": {"a|b": {"road": "road"}},
 		"terrains": {"a": ["Open"], "b": ["Forest"]}}
-	expect.call(_same(DnieperOverrun.entry_cost(woods, "a", "b", "truck", "dry"), 4.0),
+	expect.call(_same(CampaignOverrun.entry_cost(woods, "a", "b", "truck", "dry"), 4.0),
 		"8.1c：突袭进格不用公路降成本（森林轮式仍为 4）")
 	var mountain := {"edges": {"a|b": {}}, "terrains": {"a": ["Open"], "b": ["Mountain"]}}
-	expect.call(str(DnieperOverrun.entry_cost(mountain, "a", "b", "leg", "dry")) == "all",
+	expect.call(str(CampaignOverrun.entry_cost(mountain, "a", "b", "leg", "dry")) == "all",
 		"8.1b：地形 All 不能突袭")
 	var bridge := {"edges": {"a|b": {"river": "major", "bridge": true}},
 		"terrains": {"a": ["Open"], "b": ["Open"]}}
-	expect.call(str(DnieperOverrun.entry_cost(bridge, "a", "b", "leg", "dry")) == "all",
+	expect.call(str(CampaignOverrun.entry_cost(bridge, "a", "b", "leg", "dry")) == "all",
 		"8.1c：桥梁不能让腿式无视主要河流")
 	var open := {"edges": {"a|b": {}}, "terrains": {"a": ["Open"], "b": ["Open"]}}
-	expect.call(_same(DnieperOverrun.entry_cost(open, "a", "b", "leg", "dry"), 1.0),
+	expect.call(_same(CampaignOverrun.entry_cost(open, "a", "b", "leg", "dry"), 1.0),
 		"8.1b：开阔地突袭进格成本为 1")
 
 
@@ -52,28 +52,28 @@ static func _check_entry_cost(expect: Callable) -> void:
 static func _check_synthetic_checks(expect: Callable) -> void:
 	var data := _data(false)
 	var state := _state("movement")
-	var ok := DnieperOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var ok := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(ok.ok, ok.get("errorMessage", "合法突袭可通过校验"))
-	var wrong_side := DnieperOverrun.check(state, "axis", {"attackers": ["a1"], "target": "x1"}, data)
+	var wrong_side := CampaignOverrun.check(state, "axis", {"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(not wrong_side.ok and wrong_side.errorCode == "overrun_phase",
 		"8.0：非行动方不能在移动段突袭")
-	var far := DnieperOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x9"}, data)
+	var far := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x9"}, data)
 	expect.call(not far.ok and far.errorCode == "overrun_target", "8.1d：只能突袭相邻一格")
 	var empty_target := _state("movement")
 	empty_target.opening.units.erase("d1")
-	var no_defender := DnieperOverrun.check(empty_target, "soviet",
+	var no_defender := CampaignOverrun.check(empty_target, "soviet",
 		{"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(not no_defender.ok and no_defender.errorCode == "overrun_target",
 		"8.0：目标格须有敌战斗单位")
 	var moved := _state("movement")
 	moved.groundMovement.moved = ["a1"]
-	var spent := DnieperOverrun.check(moved, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var spent := CampaignOverrun.check(moved, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(not spent.ok and spent.errorCode == "overrun_moved",
 		"8.1a：本阶段已动的单位不能再突袭")
 	var weak := _state("movement")
 	weak.opening.units.a1.allowance = 2
 	weak.opening.units.a1.definition = ""
-	var low_mp := DnieperOverrun.check(weak, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var low_mp := CampaignOverrun.check(weak, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(not low_mp.ok and low_mp.errorCode == "overrun_mp",
 		"8.1a：不足 3 MP 不能突袭")
 	var split := _state("movement")
@@ -82,13 +82,13 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 		"printedRe": 2, "currentRe": 2, "stepsLost": 0, "printedSteps": 2, "actionRating": 2,
 		"kind": "land", "mode": "combat"}
 	split.groundMovement.origins.a2 = "x8"
-	var not_started := DnieperOverrun.check(split, "soviet",
+	var not_started := CampaignOverrun.check(split, "soviet",
 		{"attackers": ["a1", "a2"], "target": "x1"}, data)
 	expect.call(not not_started.ok and not_started.errorCode == "overrun_stack_start",
 		"8.1：只有本阶段开始时就同堆的单位可以一起突袭")
 	var strat := _state("movement")
 	strat.opening.units.a1.mode = "strat"
-	var strategic := DnieperOverrun.check(strat, "soviet",
+	var strategic := CampaignOverrun.check(strat, "soviet",
 		{"attackers": ["a1"], "target": "x1"}, data)
 	expect.call(not strategic.ok and strategic.errorCode == "overrun_mode",
 		"8.1：战略模式不能突袭")
@@ -97,7 +97,7 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 	cost.opening.units.a1.definition = "truck"
 	cost.opening.units.a1.fueled = true
 	var forest := _data(true)
-	var too_high := DnieperOverrun.check(cost, "soviet",
+	var too_high := CampaignOverrun.check(cost, "soviet",
 		{"attackers": ["a1"], "target": "x1"}, forest)
 	expect.call(not too_high.ok and too_high.errorCode == "overrun_entry",
 		"8.1b：进格成本高于 3 MP 不能突袭")
@@ -108,7 +108,7 @@ static func _check_resolution(expect: Callable) -> void:
 	var data := _data(false)
 	var exploit := _overrun_combat(_state("combat"), {"loss": 0, "option": 0, "exploit": 1},
 		{"loss": 0, "option": 0})
-	var resolved := DnieperCombat.apply(exploit, "soviet",
+	var resolved := CampaignCombat.apply(exploit, "soviet",
 		{"type": "resolve-campaign-combat", "lossOrder": [], "optionLosses": 0}, data)
 	expect.call(resolved.ok, resolved.get("errorMessage", "突袭攻方结果可结算"))
 	if resolved.ok:
@@ -116,11 +116,11 @@ static func _check_resolution(expect: Callable) -> void:
 			"8.1e：突袭永不给进击标记")
 	var destroyed := _overrun_combat(_state("movement"), {"loss": 0, "option": 0},
 		{"loss": 1, "option": 0})
-	var attacker_done := DnieperCombat.apply(destroyed, "soviet",
+	var attacker_done := CampaignCombat.apply(destroyed, "soviet",
 		{"type": "resolve-campaign-combat", "lossOrder": [], "optionLosses": 0}, data)
 	expect.call(attacker_done.ok, attacker_done.get("errorMessage", "守方被灭前先结算攻方"))
 	if attacker_done.ok:
-		var defender_done := DnieperCombat.apply(attacker_done.value, "axis",
+		var defender_done := CampaignCombat.apply(attacker_done.value, "axis",
 			{"type": "settle-campaign-combat-defender", "lossOrder": ["d1"], "optionLosses": 0}, data)
 		expect.call(defender_done.ok, defender_done.get("errorMessage", "守方被灭可结算"))
 		if defender_done.ok:
@@ -131,11 +131,11 @@ static func _check_resolution(expect: Callable) -> void:
 				"8.0：突袭进格后夺取控制")
 	var retreating := _overrun_combat(_state("movement"), {"loss": 0, "option": 0},
 		{"loss": 0, "option": 1})
-	var atk2 := DnieperCombat.apply(retreating, "soviet",
+	var atk2 := CampaignCombat.apply(retreating, "soviet",
 		{"type": "resolve-campaign-combat", "lossOrder": [], "optionLosses": 0}, data)
 	expect.call(atk2.ok, atk2.get("errorMessage", "守方撤退前先结算攻方"))
 	if atk2.ok:
-		var def2 := DnieperCombat.apply(atk2.value, "axis",
+		var def2 := CampaignCombat.apply(atk2.value, "axis",
 			{"type": "settle-campaign-combat-defender", "lossOrder": [], "optionLosses": 0}, data)
 		expect.call(def2.ok, def2.get("errorMessage", "守方选项撤退可结算"))
 		if def2.ok:
@@ -144,13 +144,13 @@ static func _check_resolution(expect: Callable) -> void:
 				"8.0：守方撤退时攻击单位必须全体进入")
 	var attacker_retreat := _overrun_combat(_state("movement"), {"loss": 0, "option": 1},
 		{"loss": 0, "option": 0})
-	var atk3 := DnieperCombat.apply(attacker_retreat, "soviet",
+	var atk3 := CampaignCombat.apply(attacker_retreat, "soviet",
 		{"type": "resolve-campaign-combat", "lossOrder": [], "optionLosses": 0}, data)
 	expect.call(atk3.ok, atk3.get("errorMessage", "攻方选项撤退可结算"))
 	if atk3.ok:
 		expect.call(bool(atk3.value.combat.get("attackerRetreated", false)),
 			"8.1f：攻方以选项撤退后记录移动结束")
-		var def3 := DnieperCombat.apply(atk3.value, "axis",
+		var def3 := CampaignCombat.apply(atk3.value, "axis",
 			{"type": "settle-campaign-combat-defender", "lossOrder": [], "optionLosses": 0}, data)
 		expect.call(def3.ok, def3.get("errorMessage", "攻方撤退后守方结果可结算"))
 		if def3.ok:
@@ -252,7 +252,7 @@ static func _data(forest: bool) -> Dictionary:
 
 
 static func _record(data: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
@@ -272,7 +272,7 @@ static func _find_overrun(state: Dictionary, data: Dictionary) -> Dictionary:
 	var units: Dictionary = state.opening.units
 	var graph: Dictionary = data.view.mapGraph
 	var by_hex := _units_by_hex(units)
-	var network := DnieperSupply.network_for(state, data, "soviet")
+	var network := CampaignSupply.network_for(state, data, "soviet")
 	for id: String in units:
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != "soviet" or unit.get("attackCapable") != true:
@@ -292,11 +292,11 @@ static func _find_overrun(state: Dictionary, data: Dictionary) -> Dictionary:
 					defenders.append(other)
 			if defenders.is_empty():
 				continue
-			var cost: Variant = DnieperOverrun.entry_cost(graph, origin, target,
+			var cost: Variant = CampaignOverrun.entry_cost(graph, origin, target,
 				str(unit.get("mobility", "leg")), "dry")
 			if not (cost is int or cost is float) or float(cost) > 3.0:
 				continue
-			var steps := DnieperCombatLosses.remaining(unit)
+			var steps := CampaignCombatLosses.remaining(unit)
 			for dump_hex: String in state.get("supplyDumps", {}).get("soviet", {}):
 				if int(state.supplyDumps.soviet[dump_hex]) < steps:
 					continue
@@ -323,6 +323,6 @@ static func _same(value: Variant, expected: float) -> bool:
 
 
 static func _submit(record: Dictionary, data: Dictionary, seat: String, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, seat, {"id": "overrun-%d-%s"
+	return Campaign.submit(record, seat, {"id": "overrun-%d-%s"
 		% [int(record.revision), str(action.type)], "expectedRevision": int(record.revision),
 		"action": action}, data)

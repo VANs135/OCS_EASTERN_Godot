@@ -8,7 +8,7 @@ extends RefCounted
 ## 当前 01 数据包缺方面军边界几何（Q07），这里先守住规格与资格谓词。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperPosture := preload("res://works/third-winter/rules/dnieper_posture.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -22,12 +22,12 @@ static func run(ctx: Dictionary) -> void:
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
 	expect.call(bundle.ok, bundle.get("errorMessage", "01 数据包可读"))
 	if bundle.ok:
-		expect.call(not DnieperPosture.posture_data_available(bundle.value),
+		expect.call(not CampaignPosture.posture_data_available(bundle.value),
 			"01 数据缺方面军边界/Assigned Army HQ，守势资格暂不可判定（Q07）")
 
 
 static func _check_spec(expect: Callable) -> void:
-	var spec: Dictionary = DnieperPosture.DEFENSIVE_BARRAGE
+	var spec: Dictionary = CampaignPosture.DEFENSIVE_BARRAGE
 	expect.call(str(spec.get("column", "")) == "12-16", "守势炮击固定 12-16 列")
 	expect.call(int(spec.get("shifts", -1)) == 0, "守势炮击无修正")
 	expect.call(int(spec.get("supplyCost", -1)) == 0, "守势炮击不付补给")
@@ -36,25 +36,25 @@ static func _check_spec(expect: Callable) -> void:
 		"守势炮击在战斗序列第 2 步后")
 	expect.call((spec.get("appliesTo", []) as Array).has("combat")
 		and (spec.get("appliesTo", []) as Array).has("overrun"), "适用于普通战斗与 overrun")
-	expect.call(int(DnieperPosture.DEFENDING_AR_BONUS) == 1, "防御时领队 AR +1")
-	expect.call(int(DnieperPosture.ATTACKING_AR_PENALTY) == 2, "进攻时领队 AR -2")
+	expect.call(int(CampaignPosture.DEFENDING_AR_BONUS) == 1, "防御时领队 AR +1")
+	expect.call(int(CampaignPosture.ATTACKING_AR_PENALTY) == 2, "进攻时领队 AR -2")
 
 
 static func _check_eligibility(expect: Callable) -> void:
 	var base := {"withinFrontBoundary": true, "traceFromAssignedArmyHq": true,
 		"armyHqInCommandRadius": true, "posture": "regrouping"}
-	expect.call(DnieperPosture.benefit_eligible(base), "四项条件齐备且 Regrouping 时享有收益")
+	expect.call(CampaignPosture.benefit_eligible(base), "四项条件齐备且 Regrouping 时享有收益")
 	for key: String in ["withinFrontBoundary", "traceFromAssignedArmyHq", "armyHqInCommandRadius"]:
 		var missing := base.duplicate()
 		missing[key] = false
-		expect.call(not DnieperPosture.benefit_eligible(missing), "缺少 %s 时不享有收益" % key)
+		expect.call(not CampaignPosture.benefit_eligible(missing), "缺少 %s 时不享有收益" % key)
 	var offensive := base.duplicate()
 	offensive["posture"] = "offensive"
-	expect.call(not DnieperPosture.benefit_eligible(offensive), "Offensive Posture 不享有守势收益")
+	expect.call(not CampaignPosture.benefit_eligible(offensive), "Offensive Posture 不享有守势收益")
 
 
 static func _check_targets(expect: Callable) -> void:
-	expect.call(DnieperPosture.defensive_barrages(["A1", "A2", "A1"], true) == ["A1", "A2"],
+	expect.call(CampaignPosture.defensive_barrages(["A1", "A2", "A1"], true) == ["A1", "A2"],
 		"每个攻击堆各打一次，重复格去重")
-	expect.call(DnieperPosture.defensive_barrages(["A1"], false).is_empty(),
+	expect.call(CampaignPosture.defensive_barrages(["A1"], false).is_empty(),
 		"守方不合格时不触发守势炮击")

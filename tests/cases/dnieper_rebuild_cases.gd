@@ -3,11 +3,11 @@ extends RefCounted
 ## 剧本 01 重建／整编的规则、会话动作、余额与增援阶段交接。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
-const DnieperRebuild := preload("res://works/third-winter/rules/dnieper_rebuild.gd")
+const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const ReplacementBank := preload("res://works/third-winter/rules/dnieper_replacement_bank.gd")
+const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -21,7 +21,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var data: Dictionary = bundle.value
 	var record := _record(data, "soviet")
-	var banked: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var banked: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "rebuild-close", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-rebuilds"}}, data)
 	expect.call(banked.ok, banked.get("errorMessage", "重建段可关闭"))
@@ -33,17 +33,17 @@ static func run(ctx: Dictionary) -> void:
 		and int(record.state.campaign.replacementPools.soviet.allyPax) == 1,
 		"未花 2 PAX / 1 Ally 入账")
 	expect.call(int(record.state.campaign.replacementPools.axis.pax) == 0, "不污染对方持有")
-	var retried := DnieperCampaign.submit(record, "soviet",
+	var retried := Campaign.submit(record, "soviet",
 		{"id": "rebuild-close", "expectedRevision": 0,
 			"action": {"type": "complete-campaign-rebuilds"}}, data)
 	expect.call(retried.ok and retried.value.duplicate and retried.value.record == record,
 		"关闭段的同 ID 重试返回原回执，余额只结转一次")
-	var repeated := DnieperCampaign.submit(record, "soviet",
+	var repeated := Campaign.submit(record, "soviet",
 		{"id": "rebuild-close-again", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-rebuilds"}}, data)
 	expect.call(not repeated.ok, "已关闭的重建段拒绝新关闭命令")
 
-	var moved: Dictionary = DnieperCampaign.submit(record, "soviet",
+	var moved: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "reinforcement-finish", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-reinforcement"}}, data)
 	expect.call(moved.ok, moved.get("errorMessage", "增援收尾可关闭"))
@@ -135,10 +135,10 @@ static func _check_hq_recovery(expect: Callable, data: Dictionary) -> void:
 	state.hqRecoveries = [{"id": id, "kind": "army", "result": "free-rebuild", "availableTurn": 2}]
 	var command := {"id": "hq-free", "expectedRevision": 0,
 		"action": {"type": "place-campaign-hq-recovery", "recoveryId": id, "hex": destination}}
-	var early := DnieperCampaign.submit(record, "axis", command, data)
+	var early := Campaign.submit(record, "axis", command, data)
 	expect.call(not early.ok, "免费回收拒绝未到期 HQ")
 	state.turn = 2
-	var result := DnieperCampaign.submit(record, "axis", command, data)
+	var result := Campaign.submit(record, "axis", command, data)
 	expect.call(result.ok, result.get("errorMessage", "总部可在下一轴心增援段免费回收"))
 	if result.ok:
 		var after: Dictionary = result.value.record.state
@@ -161,7 +161,7 @@ static func _check_mixed_payment(expect: Callable, data: Dictionary) -> void:
 	var action := {"type": "rebuild-campaign-unit", "counterId": id, "point": "eq", "eqAr": 5,
 		"destination": {"kind": "rvgk", "key": "RVGK-1"}}
 	var command := {"id": "rebuild-mixed", "expectedRevision": 0, "action": action}
-	var incomplete := DnieperCampaign.submit(record, "soviet", command, data)
+	var incomplete := Campaign.submit(record, "soviet", command, data)
 	expect.call(not incomplete.ok and incomplete.errorCode == "campaign_rebuild_insufficient_points"
 		and ReplacementBank.available(state, "soviet").eq == [5], "缺 Pax 时拒绝，Eq 保留")
 	award.pax = 1
@@ -172,11 +172,11 @@ static func _check_mixed_payment(expect: Callable, data: Dictionary) -> void:
 			costs_shown = true
 	expect.call(costs_shown, "组合重建在视图同时显示 Eq 与 Pax")
 	action.point = "pax"
-	var pax_only := DnieperCampaign.submit(record, "soviet", command, data)
+	var pax_only := Campaign.submit(record, "soviet", command, data)
 	expect.call(not pax_only.ok and pax_only.errorCode == "campaign_rebuild_mixed_payment",
 		"拒绝只支付 Pax")
 	action.point = "eq"
-	var restored := DnieperCampaign.submit(record, "soviet", command, data)
+	var restored := Campaign.submit(record, "soviet", command, data)
 	expect.call(restored.ok, restored.get("errorMessage", "组合成本允许重建"))
 	if restored.ok:
 		var after: Dictionary = restored.value.record.state
@@ -195,12 +195,12 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var printed := int(state.opening.units[unit_id].printedSteps)
 	expect.call(printed >= 2, "所选步兵师为多步单位")
 	_kill(state, unit_id)
-	var missing: Dictionary = DnieperRebuild.apply(state, "soviet",
+	var missing: Dictionary = CampaignRebuild.apply(state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax"}, data)
 	expect.call(not missing.ok and str(missing.get("errorCode", "")) == "campaign_rebuild_destination_required",
 		"死堆重建必须给落点")
 
-	var rebuilt: Dictionary = DnieperRebuild.apply(state, "soviet",
+	var rebuilt: Dictionary = CampaignRebuild.apply(state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax",
 			"destination": {"kind": "rvgk", "key": "RVGK-1"}}, data)
 	expect.call(rebuilt.ok, rebuilt.get("errorMessage", "死堆步兵师可用 Pax 在 RVGK 重建"))
@@ -217,7 +217,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 
 	var poor := _rebuild_state(data, "soviet", {"pax": 1})
 	_kill(poor, unit_id)
-	var refused: Dictionary = DnieperRebuild.apply(poor, "soviet",
+	var refused: Dictionary = CampaignRebuild.apply(poor, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax",
 			"destination": {"kind": "rvgk", "key": "RVGK-1"}}, data)
 	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "campaign_rebuild_insufficient_points",
@@ -227,7 +227,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var original_hex := str(reduced.opening.units[unit_id].hex)
 	reduced.opening.units[unit_id]["stepsLost"] = 1
 	reduced.opening.units[unit_id]["currentRe"] = printed - 1
-	var in_place: Dictionary = DnieperRebuild.apply(reduced, "soviet",
+	var in_place: Dictionary = CampaignRebuild.apply(reduced, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax", "stepsToRestore": 1}, data)
 	expect.call(in_place.ok, in_place.get("errorMessage", "图上缩编可原地恢复一步"))
 	if in_place.ok:
@@ -241,7 +241,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var misplaced_id := _find_unit(data, misplaced_state, "soviet", "Rifle Div")
 	misplaced_state.opening.units[misplaced_id]["stepsLost"] = 1
 	misplaced_state.opening.units[misplaced_id]["currentRe"] = printed - 1
-	var misplaced: Dictionary = DnieperRebuild.apply(misplaced_state, "soviet",
+	var misplaced: Dictionary = CampaignRebuild.apply(misplaced_state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": misplaced_id, "point": "pax",
 			"destination": {"kind": "rvgk", "key": "RVGK-1"}}, data)
 	expect.call(not misplaced.ok and str(misplaced.get("errorCode", "")) == "campaign_rebuild_reduced_in_place",
@@ -256,7 +256,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		"side": "soviet", "kind": "land", "definition": "test:eq-div", "hex": "D59.29",
 		"printedSteps": 2, "currentRe": 1, "stepsLost": 1, "actionRating": 1, "combat": true}
 	var eq_state := _rebuild_state(eq_data, "soviet", {"eq": [1]})
-	var eq_reduced: Dictionary = DnieperRebuild.apply(eq_state, "soviet",
+	var eq_reduced: Dictionary = CampaignRebuild.apply(eq_state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": "test:eq-div", "point": "eq", "eqAr": 1}, eq_data)
 	expect.call(not eq_reduced.ok and str(eq_reduced.get("errorCode", "")) == "campaign_rebuild_eq_dead_pile_only",
 		"TTW 1.7a：Eq 只从死堆重建，不补图上缩编")
@@ -266,7 +266,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	if cossack != "":
 		var cossack_state := _rebuild_state(data, "axis", {"pax": 4})
 		_kill(cossack_state, cossack)
-		var banned: Dictionary = DnieperRebuild.apply(cossack_state, "axis",
+		var banned: Dictionary = CampaignRebuild.apply(cossack_state, "axis",
 			{"type": "rebuild-campaign-unit", "counterId": cossack, "point": "pax",
 				"destination": {"kind": "axis-hq", "key": _axis_hq_hex(cossack_state)}}, data)
 		expect.call(not banned.ok and str(banned.get("errorCode", "")) == "campaign_rebuild_unit_not_rebuildable",
@@ -277,7 +277,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	if tiger != "":
 		var tiger_state := _rebuild_state(data, "axis", {"eq": [5]})
 		_kill(tiger_state, tiger)
-		var tiger_refused: Dictionary = DnieperRebuild.apply(tiger_state, "axis",
+		var tiger_refused: Dictionary = CampaignRebuild.apply(tiger_state, "axis",
 			{"type": "rebuild-campaign-unit", "counterId": tiger, "point": "eq", "eqAr": 5,
 				"destination": {"kind": "axis-hq", "key": _axis_hq_hex(tiger_state)}}, data)
 		expect.call(not tiger_refused.ok and str(tiger_refused.get("errorCode", "")) == "campaign_rebuild_eq_tiger",
@@ -289,7 +289,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		var hq_state := _rebuild_state(data, "soviet", {})
 		_kill(hq_state, hq_id)
 		ReplacementBank.credit_special(hq_state, "soviet", ["hq"])
-		var special: Dictionary = DnieperRebuild.apply(hq_state, "soviet",
+		var special: Dictionary = CampaignRebuild.apply(hq_state, "soviet",
 			{"type": "apply-campaign-special-replacement", "index": 0, "counterId": hq_id,
 				"destination": {"kind": "rvgk", "key": "RVGK-2"}}, data)
 		expect.call(special.ok, special.get("errorMessage", "HQ 特殊补员可免费重建"))
@@ -316,7 +316,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		aircraft["location"] = {"kind": "dead-pile"}
 		aircraft["stepsLost"] = 2
 		aircraft["reduced"] = true
-		var air_res: Dictionary = DnieperRebuild.apply(air_state, "soviet",
+		var air_res: Dictionary = CampaignRebuild.apply(air_state, "soviet",
 			{"type": "rebuild-campaign-unit", "counterId": str(aircraft.get("id", "")), "point": "air",
 				"destination": {"kind": "airbase", "key": base_hex}}, data)
 		expect.call(air_res.ok, air_res.get("errorMessage", "Air 点数可在机场重建飞机"))
@@ -342,7 +342,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		"printedSteps": 1, "currentRe": 1, "stepsLost": 0, "actionRating": 0, "combat": true}
 	var breakdown := _rebuild_state(fake_data, "soviet", {"pax": 4})
 	_kill(breakdown, "test:breakdown")
-	var pooled: Dictionary = DnieperRebuild.apply(breakdown, "soviet",
+	var pooled: Dictionary = CampaignRebuild.apply(breakdown, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": "test:breakdown", "point": "pax",
 			"destination": {"kind": "rvgk", "key": "RVGK-1"}}, fake_data)
 	expect.call(not pooled.ok and str(pooled.get("errorCode", "")) == "campaign_rebuild_breakdown_returns_to_pool",
@@ -368,10 +368,10 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	remove["currentRe"] = 1
 	state.opening.units["test:keep"] = keep
 	state.opening.units["test:remove"] = remove
-	var opts: Variant = DnieperRebuild.options(state, "soviet", data)
+	var opts: Variant = CampaignRebuild.options(state, "soviet", data)
 	expect.call(opts is Dictionary and not (opts.consolidation.groups as Array).is_empty(),
 		"合并选项列出同面同格组")
-	var merged: Dictionary = DnieperRebuild.apply(state, "soviet",
+	var merged: Dictionary = CampaignRebuild.apply(state, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:keep", "removeId": "test:remove"}, data)
 	expect.call(merged.ok, merged.get("errorMessage", "同格同面多步单位可合并"))
 	if merged.ok:
@@ -389,7 +389,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	full_keep["currentRe"] = printed
 	busy.opening.units["test:full-keep"] = full_keep.duplicate(true)
 	busy.opening.units["test:full-remove"] = full_keep.duplicate(true)
-	var overflow: Dictionary = DnieperRebuild.apply(busy, "soviet",
+	var overflow: Dictionary = CampaignRebuild.apply(busy, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:full-keep", "removeId": "test:full-remove"}, data)
 	expect.call(overflow.ok and int(overflow.value.lastConsolidation.overflowLost) == printed,
 		"满编合并的超出步数直接丢失")
@@ -402,7 +402,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	away["currentRe"] = printed - 1
 	away["hex"] = "D59.30" if hex != "D59.30" else "D59.29"
 	elsewhere.opening.units["test:away"] = away
-	var apart: Dictionary = DnieperRebuild.apply(elsewhere, "soviet",
+	var apart: Dictionary = CampaignRebuild.apply(elsewhere, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:here", "removeId": "test:away"}, data)
 	expect.call(not apart.ok and str(apart.get("errorCode", "")) == "campaign_consolidation_different_location",
 		"不同格不能合并")
@@ -412,7 +412,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	dg_remove["disorganized"] = true
 	dg.opening.units["test:dg-keep"] = keep.duplicate(true)
 	dg.opening.units["test:dg-remove"] = dg_remove
-	var disordered: Dictionary = DnieperRebuild.apply(dg, "soviet",
+	var disordered: Dictionary = CampaignRebuild.apply(dg, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:dg-keep", "removeId": "test:dg-remove"}, data)
 	expect.call(not disordered.ok and str(disordered.get("errorCode", "")) == "campaign_consolidation_disorganized",
 		"DG 单位不能合并")
@@ -422,7 +422,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	low_remove["internalStocks"] = "low"
 	low.opening.units["test:low-keep"] = keep.duplicate(true)
 	low.opening.units["test:low-remove"] = low_remove
-	var stocked: Dictionary = DnieperRebuild.apply(low, "soviet",
+	var stocked: Dictionary = CampaignRebuild.apply(low, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:low-keep", "removeId": "test:low-remove"}, data)
 	expect.call(not stocked.ok and str(stocked.get("errorCode", "")) == "campaign_consolidation_internal_stocks",
 		"储备低下/耗尽的单位不能合并")
@@ -433,16 +433,16 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	box_remove["hex"] = ""
 	boxed.opening.units["test:box-keep"] = keep.duplicate(true)
 	boxed.opening.units["test:box-remove"] = box_remove
-	var forbidden: Dictionary = DnieperRebuild.apply(boxed, "soviet",
+	var forbidden: Dictionary = CampaignRebuild.apply(boxed, "soviet",
 		{"type": "consolidate-campaign-units", "keepId": "test:box-keep", "removeId": "test:box-remove"}, data)
 	expect.call(not forbidden.ok and str(forbidden.get("errorCode", "")) == "campaign_consolidation_rvgk",
 		"RVGK 盒内不能合并")
 
-	expect.call(DnieperRebuild.options(state, "axis", data) == null, "非行动方没有合并选项")
+	expect.call(CampaignRebuild.options(state, "axis", data) == null, "非行动方没有合并选项")
 
 
 static func _rebuild_state(data: Dictionary, side: String, award: Dictionary) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 11.0, data)
+	var created := Campaign.create_record(data.opening, 11.0, data)
 	var state: Dictionary = created.value.state
 	state.cursor = {"first": "soviet", "phasing": side, "phase": "reinforcement"}
 	var composed := {"pax": 0, "air": 0, "eq": [], "ally": 0, "special": false}
@@ -493,7 +493,7 @@ static func _axis_hq_hex(state: Dictionary) -> String:
 
 
 static func _record(data: Dictionary, side: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 9.0, data)
+	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	record.state.erase("campaign")
 	record.state["replacementHoldings"] = {"soviet": {"pax": 0, "ally": 0}, "axis": {"pax": 0, "ally": 0}}

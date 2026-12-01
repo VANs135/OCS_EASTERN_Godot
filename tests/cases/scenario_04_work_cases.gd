@@ -4,7 +4,7 @@ extends RefCounted
 ## 数据缺失不进断言；缺口由场景包 campaign.gaps 与盘点文档登记。
 
 const LocalSession := preload("res://scripts/session/local_session.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rules := preload("res://works/third-winter/scenarios/04-mansteins-fire-brigade/fire_brigade_rules.gd")
 
 const PACK := "works/third-winter/data/packs/04-opening-data.json"
@@ -86,8 +86,8 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.cursor.get("phase", "")) == "aircraft-refit", "04 无随机事件直接进入整备")
 	expect.call(int(state.get("totalTurns", 0)) == 9, "04 状态机回合上限 9")
 	expect.call(str(state.when.get("scenarioId", "")) == "04-mansteins-fire-brigade", "04 状态机场景号")
-	expect.call(DnieperCampaign.first_turn_skip(data, {"turn": 1}, "supply"), "04 首回合跳过补给表")
-	expect.call(DnieperCampaign.first_turn_skip(data, {"turn": 1}, "replacements"), "04 首回合跳过替换表")
+	expect.call(Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "04 首回合跳过补给表")
+	expect.call(Campaign.first_turn_skip(data, {"turn": 1}, "replacements"), "04 首回合跳过替换表")
 
 
 static func _test_rules(data: Dictionary, expect: Callable) -> void:

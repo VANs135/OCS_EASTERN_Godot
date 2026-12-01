@@ -1,13 +1,13 @@
 extends RefCounted
 
 ## 剧本 01 地图右键菜单：初设预备、地面战斗宣告/结算、炮击宣告与守方后续。
-## 菜单只产出操作结构，真正提交仍走 DnieperCampaign.submit。
+## 菜单只产出操作结构，真正提交仍走 Campaign.submit。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
-const DnieperCombat := preload("res://works/third-winter/rules/dnieper_combat.gd")
-const DnieperSetup := preload("res://works/third-winter/rules/dnieper_setup.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
@@ -30,11 +30,11 @@ static func run(ctx: Dictionary) -> void:
 
 static func _check_setup_menu(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var created := DnieperCampaign.create_record(data.opening, 5.0, data)
+	var created := Campaign.create_record(data.opening, 5.0, data)
 	var record: Dictionary = created.value
 	var unit_id := ""
 	for id: String in record.state.opening.units:
-		if bool(DnieperSetup.reserve_check(record.state, "soviet", id, data).get("ok", false)):
+		if bool(CampaignSetup.reserve_check(record.state, "soviet", id, data).get("ok", false)):
 			unit_id = id
 			break
 	expect.call(unit_id != "", "初设找得到可标预备的苏军算子")
@@ -153,7 +153,7 @@ static func _check_barrage_menu(ctx: Dictionary, data: Dictionary) -> void:
 
 
 static func _record(data: Dictionary, segment: String) -> Dictionary:
-	var created := DnieperCampaign.create_record(data.opening, 11.0, data)
+	var created := Campaign.create_record(data.opening, 11.0, data)
 	var record: Dictionary = created.value
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "combat"}
 	record.state.lateTurnSegment = segment
@@ -178,7 +178,7 @@ static func _first_menu(rows: Array, kind: String) -> Dictionary:
 
 
 static func _submit(record: Dictionary, data: Dictionary, seat: String, action: Dictionary) -> Dictionary:
-	return DnieperCampaign.submit(record, seat, {"id": "menu-%d-%s" % [int(record.revision), str(action.type)],
+	return Campaign.submit(record, seat, {"id": "menu-%d-%s" % [int(record.revision), str(action.type)],
 		"expectedRevision": int(record.revision), "action": action}, data)
 
 
@@ -213,12 +213,12 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 	var definitions: Dictionary = data.view.catalog.definitions
 	var neighbors: Dictionary = data.view.mapGraph.neighbors
 	var by_hex := _units_by_hex(units)
-	var network := DnieperSupply.network_for(state, data, "soviet")
+	var network := CampaignSupply.network_for(state, data, "soviet")
 	for id: String in units:
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != "soviet" or unit.get("combat") != true:
 			continue
-		var face: Dictionary = DnieperCombat._face_stats(unit, definitions)
+		var face: Dictionary = CampaignCombat._face_stats(unit, definitions)
 		var raw_strength: Variant = face.get("barrage")
 		if not (raw_strength is int or raw_strength is float):
 			continue
@@ -227,18 +227,18 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 		if strength < 1 or printed_range < 0:
 			continue
 		var printed_re := maxi(1, int(unit.get("printedRe", 1)))
-		var column: int = DnieperCombat._barrage_column(table, roundi(strength / float(printed_re)))
+		var column: int = CampaignCombat._barrage_column(table, roundi(strength / float(printed_re)))
 		if column < 0:
 			continue
 		var cost := int((table.costs as Array)[column])
 		for target: String in by_hex:
-			if int(DnieperCombat._distance(neighbors, str(unit.hex), target, printed_range)) > printed_range:
+			if int(CampaignCombat._distance(neighbors, str(unit.hex), target, printed_range)) > printed_range:
 				continue
 			var defenders := []
 			for other: String in by_hex[target]:
 				if str(units[other].get("side", "")) == "axis" and units[other].get("combat") == true:
 					defenders.append(other)
-			if defenders.is_empty() or not DnieperCombat._has_spotter(state, "soviet", target, neighbors):
+			if defenders.is_empty() or not CampaignCombat._has_spotter(state, "soviet", target, neighbors):
 				continue
 			for dump_hex: String in state.get("supplyDumps", {}).get("soviet", {}):
 				if int(state.supplyDumps.soviet[dump_hex]) < cost:
@@ -250,7 +250,7 @@ static func _find_barrage(state: Dictionary, data: Dictionary) -> Dictionary:
 
 
 static func _barrage_table() -> Dictionary:
-	return DnieperCombat._load_table("ocs-v43-barrage.json")
+	return CampaignCombat._load_table("ocs-v43-barrage.json")
 
 
 static func _units_by_hex(units: Dictionary) -> Dictionary:

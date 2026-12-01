@@ -7,7 +7,7 @@ const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 const SERIES_PATH := "res://scripts/rules/series/hq.gd"
-const WORK_SUPPLY_PATH := "res://works/third-winter/rules/dnieper_supply.gd"
+const WORK_SUPPLY_PATH := "res://works/third-winter/rules/campaign_supply.gd"
 const WORK_FUEL_PATH := "res://works/third-winter/rules/fuel.gd"
 
 

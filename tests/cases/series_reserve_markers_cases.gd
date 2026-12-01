@@ -7,9 +7,9 @@ extends RefCounted
 
 const ReserveMarkers := preload("res://scripts/rules/series/reserve_markers.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
-const WorkReserve := preload("res://works/third-winter/rules/dnieper_reserve.gd")
+const WorkReserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 
-const WORK_PATH := "res://works/third-winter/rules/dnieper_reserve.gd"
+const WORK_PATH := "res://works/third-winter/rules/campaign_reserve.gd"
 
 
 static func run(ctx: Dictionary) -> void:
