@@ -78,6 +78,15 @@ static func quantity_spec(order: Dictionary) -> Dictionary:
 ## 返回 格 → 本单可放入的数量。固定格与 HQ 用 INF；机场用剩余活跃容量。
 ## sites 元素：{kind, side, hex, level?, inTrace?, detrainable?}
 ## graph 只在 4.1 这类点名地形通道里用（找山城格号、判西侧地图边缘）。
+## 掷骰到达的内层通道要按“完整到达令”递归：保留算子类型，机场/定额判定才认得出来。
+static func _arrival_order(order: Dictionary, inner: Variant) -> Dictionary:
+	var wrapped := {"operation": {"kind": "arrival", "channel": inner}}
+	for key: String in ["counterKind", "definition", "ref", "side"]:
+		if order.has(key):
+			wrapped[key] = order[key]
+	return wrapped
+
+
 static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexes: Dictionary,
 		active_at: Dictionary, available: Dictionary, graph: Dictionary = {}) -> Dictionary:
 	var result := {}
@@ -91,17 +100,19 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 	if channel_kind == "east-edge-row":
 		return _east_edge_row_candidates(channel, enemy_hexes, available, graph)
 	## 掷骰到达：掷骰只决定“来没来”，落点按内层通道判（TTW 轴心到达表 Variable 行）。
+	## 掷骰到达：掷骰只决定“来没来”，落点按内层通道判（TTW 轴心到达表 Variable 行）。
+	## 递归时要还原成完整的到达令形状（operation.kind + operation.channel），否则 supports 认不出通道。
 	if channel_kind == "variable":
 		var inner: Variant = channel.get("channel", {})
 		if inner is Dictionary and not (inner as Dictionary).is_empty():
-			return candidates({"kind": "arrival", "channel": inner}, side, sites, enemy_hexes,
+			return candidates(_arrival_order(order, inner), side, sites, enemy_hexes,
 				active_at, available, graph)
 		return result
 	## 掷骰定额到达（如 “roll one die and subtract one” 的装备标记）：落点同样看内层通道。
 	if channel_kind == "quantity":
 		var inner_qty: Variant = channel.get("channel", {})
 		if inner_qty is Dictionary and not (inner_qty as Dictionary).is_empty():
-			return candidates({"kind": "arrival", "channel": inner_qty}, side, sites, enemy_hexes,
+			return candidates(_arrival_order(order, inner_qty), side, sites, enemy_hexes,
 				active_at, available, graph)
 		return result
 	if channel_kind == "fixed-hex" or channel_kind == "city":

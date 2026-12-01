@@ -100,7 +100,8 @@ static func weather_step(state: Dictionary, data: Dictionary, on_end_game: Calla
 			return 0
 		holder.rng = drawn.value.rng
 		return int(drawn.value.value)
-	var resolved := CampaignWeather.resolve(date, state.get("weatherHistory", {}), throw, prescribed, "")
+	var resolved := CampaignWeather.resolve(date, state.get("weatherHistory", {}), throw, prescribed,
+		CampaignWeather.THAW_TIMING)
 	if not resolved.get("ok", false):
 		return Result.failure(str(resolved.get("reason", "weather-unavailable")), "天气判定失败")
 	var next: Dictionary = state.duplicate(true)

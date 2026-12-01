@@ -37,3 +37,8 @@ static func resolve(date: Dictionary, previous: Dictionary, roll: Callable,
 	var day := int(date.get("day", 0))
 	return SeriesWeather.resolve(date, previous, roll, GROUND_ROWS, FLIGHT_ROWS, prescribed,
 		thaw_timing, month == 9 or (month == 10 and day == 1))
+
+
+## TTW 1.4b 伏尔加级河流（第聂伯河段）的冰情时机：连续三回合 Freeze 成冰，
+## 之后连续三回合 Mud/Thaw/Dry 恢复 normal——第三个非冻结回合起解除。
+const THAW_TIMING := "during-third-turn"
