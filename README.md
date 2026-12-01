@@ -58,6 +58,17 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 2026-12-01 迁移并按通规/作品分层重排后实测 **7392/7392 通过**。输出中的 `Parse JSON failed` 与 `[Native] 失败：局面已更新，请重新选择` 是续档/陈旧修订拒绝用例的预期日志，不是失败。
 
+## 层界与通规台账
+
+两个脚本只看源码、不跑引擎，改完层级或改完 `ruleset.gd` 后各跑一次：
+
+```powershell
+.\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
+.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 13 + CLAUSES 27）
+```
+
+台账按各 `.gd` 头部注释里的条款号推定条款落在 L1 还是 L2，只作对账基线，不作判定结论；要判断"哪份实现是对的"必须逐条读代码。
+
 存档写在 Godot 用户目录（`user://*-0X.json`），不落进仓库。
 ## 历史说明
 
