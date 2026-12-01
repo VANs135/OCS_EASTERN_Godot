@@ -33,6 +33,9 @@ const COMBAT_TERRAIN := "combat.terrain"
 const COMBAT_SPECIAL := "combat.special"
 const COMBAT_OUTCOME := "combat.outcome"
 const SUPPLY_BOARD := "supply.board"
+const TRANSPORT_POINTS := "transport.points"
+const REPLACEMENT := "replacement"
+const REINFORCEMENT := "reinforcement"
 const SUPPLY_TRANSPORT := "supply.transport"
 const SUPPLY_CAPTURE := "supply.capture"
 const SUPPLY_SPECIAL := "supply.special"
@@ -226,6 +229,18 @@ const RULES := {
 	NAVAL_LANDING: {
 		"source": "OCS v4.3 §18.4d", "window": "登陆艇点数拆分、合并与损失",
 		"script": preload("res://scripts/rules/series/naval/landing_craft.gd"),
+	},
+	TRANSPORT_POINTS: {
+		"source": "OCS v4.3 §13.2a–§13.2i", "window": "移动阶段运输点数的合并/拆分、装载/卸载与被夺取后的窗口",
+		"script": preload("res://scripts/rules/series/transport_points.gd"),
+	},
+	REPLACEMENT: {
+		"source": "OCS v4.3 §13.5a–§13.5c", "window": "增援阶段的重建窗口与补员资格",
+		"script": preload("res://scripts/rules/series/replacement.gd"),
+	},
+	REINFORCEMENT: {
+		"source": "OCS v4.3 §13.6a–§13.6c", "window": "增援阶段入场：港口容量、边缘退格、铁路抵达与装载",
+		"script": preload("res://scripts/rules/series/reinforcement.gd"),
 	},
 }
 
