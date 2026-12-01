@@ -17,6 +17,7 @@ const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const SeriesBarrage := preload("res://scripts/rules/series/barrage.gd")
+const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
@@ -359,84 +360,29 @@ static func _combat_mode_strength(unit: Dictionary, data: Dictionary) -> int:
 # ---------- 炮击表（series/tables/barrage.ts） ----------
 
 static func _barrage_column(table: Dictionary, strength: float) -> Dictionary:
-	if not is_finite(strength) or strength < 1:
-		return Result.failure("barrage_table", "炮击强度至少为 1 点")
-	var columns: Array = table.get("columns", [])
-	var idx := _match_row_index(columns, int(roundi(strength)))
-	if idx < 0:
-		return Result.failure("barrage_table", "炮击强度无匹配列位")
-	var costs: Array = table.get("costs", [])
-	var cost: int = int(costs[idx]) if idx < costs.size() else 0
-	if cost <= 0:
-		return Result.failure("barrage_table", "炮击表补给费用无效")
-	return Result.success({"initialColumn": idx, "cost": cost})
-
-
+	return BarrageResolution.column(table, strength)
 ## series/tables/barrage.ts `barrageDensity`：同编队 RE 合并，单列封顶 3。
 static func _barrage_density(units: Array) -> int:
-	var formations := {}
-	var total := 0
-	for entry: Dictionary in units:
-		var re := int(entry.get("re", 0))
-		var formation := str(entry.get("formation", ""))
-		if formation != "":
-			formations[formation] = int(formations.get(formation, 0)) + re
-		else:
-			total += mini(re, 3)
-	for re: int in formations.values():
-		total += mini(re, 3)
-	return total
-
-
+	return BarrageResolution.density(units)
 ## series/tables/barrage.ts `barrageVolleyStrength`：独立 RE 炮兵按实射 RE/印刷 RE 折算强度。
 static func _volley_strength(batteries: Array) -> Dictionary:
-	var strength := 0.0
-	var fired: Array = []
-	for battery: Dictionary in batteries:
-		var remaining: int = (int(battery.get("remainingSteps", 0)) if battery.get("independentRe") == true \
-			else 1) - int(battery.get("usedRe", 0))
-		var firing: Variant = battery.get("firingRe")
-		var firing_re: int = remaining if firing == null else int(firing)
-		if firing_re < 1 or firing_re > remaining:
-			return Result.failure("barrage_battery", "选择未使用过的可用炮兵 RE")
-		var divisor: int = int(battery.get("printedRe", 1)) if battery.get("independentRe") == true else 1
-		strength += float(battery.get("strength", 0)) * float(firing_re) / float(divisor) \
-			* float(battery.get("barrageFactor", 1))
-		fired.append({"id": battery.get("id"), "re": firing_re})
-	return Result.success({"strength": strength, "batteries": fired})
-
-
+	return BarrageResolution.volley_strength(batteries)
 ## series/tables/barrage.ts `rollGroundBarrage`：修正列位、掷骰、定代码/损失/混乱。
 static func _roll_ground_barrage(table: Dictionary, initial_column: int, facts: Dictionary,
 		rng_state: Dictionary, target: String, probe: RefCounted) -> Dictionary:
-	var density: int = int(facts.get("density", 0))
-	var hedgehog: int = int(facts.get("hedgehog", 0))
-	var terrain := str(facts.get("terrain", ""))
-	var spotter: bool = facts.get("spotter", false) == true
 	var air: Variant = facts.get("air")
 	var die_modifier := int(facts.get("dieModifier", 0))
-	var density_shift: float
-	if density <= 1:
-		density_shift = -1.0
-	elif density <= 3:
-		density_shift = 0.0
-	else:
-		density_shift = minf(ceil(float(density)) - 3.0, 4.0)
-	var terrain_shift: float
-	if terrain == "Open":
-		terrain_shift = 0.0
-	elif terrain == "Extr Close":
-		terrain_shift = -2.0
-	else:
-		terrain_shift = -1.0
-	var hedgehog_shift: float = -1.0 if hedgehog > 0 else 0.0
-	var spotter_shift := float(SeriesBarrage.spotter_column_shift({
-		"has_spotter": spotter, "strategic_bomber": facts.get("strategicBomber") == true}))
-	var strategic_shift: float = 3.0 if facts.get("strategicTarget") == true else 0.0
-	# OCS 10.0 空中炮击：所有飞机自 10 格内起飞时列位 +1（series/tables/barrage.ts shortRange）。
-	var short_shift: float = 1.0 if (air is Dictionary and air.get("shortRange") == true) else 0.0
-	var shift_sum := int(roundi(density_shift + terrain_shift + hedgehog_shift + spotter_shift \
-		+ strategic_shift + short_shift))
+	var hedgehog: int = int(facts.get("hedgehog", 0))
+	var spotter: bool = facts.get("spotter", false) == true
+	# 列位修正全部由通规 barrage_resolution.gd 给出（§10.0b–e）。
+	var shifts: Dictionary = BarrageResolution.shifts(facts)
+	var shift_sum := BarrageResolution.shift_sum(shifts)
+	var density_shift: float = float(shifts.get("density", 0))
+	var terrain_shift: float = float(shifts.get("terrain", 0))
+	var hedgehog_shift: float = float(shifts.get("hedgehog", 0))
+	var spotter_shift: float = float(shifts.get("spotter", 0))
+	var strategic_shift: float = float(shifts.get("strategicTarget", 0))
+	var short_shift: float = float(shifts.get("shortRange", 0))
 	var columns: Array = table.get("columns", [])
 	var column := clampi(initial_column + shift_sum, 0, columns.size() - 1)
 	var dice_draw := Reroll.roll(probe, rng_state, {"kind": "barrage", "hex": target}, 2)
@@ -527,13 +473,12 @@ static func roll_facility_barrage(table: Dictionary, column: int, rng_state: Dic
 	var aircraft_loss_at: Variant = null
 	var trainbusting := false
 	if code != "-":
-		var parsed := RegEx.create_from_string("^(?:([12]) )?(?:(S|\\*) )?\\(([3-6])\\)$").search(code)
-		if parsed == null:
-			return Result.failure("barrage_table", "设施炮击表结果码无效：%s" % code)
-		if parsed.get_string(1) != "":
-			damage = int(parsed.get_string(1))
-		trainbusting = parsed.get_string(2) != ""
-		aircraft_loss_at = int(parsed.get_string(3))
+		var parsed := BarrageResolution.facility_code(code)
+		if not parsed.ok:
+			return parsed
+		damage = int(parsed.value.damage)
+		trainbusting = parsed.value.trainbusting == true
+		aircraft_loss_at = parsed.value.aircraftLossAt
 	return Result.success({"roll": {"die": die, "code": code, "damage": damage,
 		"aircraftLossAt": aircraft_loss_at, "trainbusting": trainbusting}, "rng": draw.value.rng})
 
@@ -643,35 +588,9 @@ static func _hex_distance(from: String, to: String) -> int:
 
 
 static func _match_row_index(rows: Array, value: int) -> int:
-	for index: int in rows.size():
-		var range := _numeric_range(str(rows[index]))
-		if range.is_empty():
-			continue
-		if value >= float(range.get("min", 0)) and value <= float(range.get("max", 0)):
-			return index
-	return -1
-
-
+	return BarrageResolution.match_row_index(rows, value)
 static func _numeric_range(label: String) -> Dictionary:
-	var number_re := RegEx.create_from_string("^(\\d+)$")
-	var range_re := RegEx.create_from_string("^(\\d+)-(\\d+)$")
-	var more_re := RegEx.create_from_string("^(\\d+)(?:\\+\\s*|\\s+or\\s+more)$")
-	var less_re := RegEx.create_from_string("^(\\d+)\\s+or\\s+less$")
-	var found: Variant = number_re.search(label)
-	if found:
-		return {"min": float(found.get_string(1)), "max": float(found.get_string(1))}
-	found = range_re.search(label)
-	if found:
-		return {"min": float(found.get_string(1)), "max": float(found.get_string(2))}
-	found = more_re.search(label)
-	if found:
-		return {"min": float(found.get_string(1)), "max": INF}
-	found = less_re.search(label)
-	if found:
-		return {"min": -INF, "max": float(found.get_string(1))}
-	return {}
-
-
+	return BarrageResolution.numeric_range(label)
 static func _table(data: Dictionary) -> Dictionary:
 	var override: Variant = data.get("barrageTable")
 	if override != null and override is Dictionary:

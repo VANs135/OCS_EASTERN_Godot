@@ -1,0 +1,141 @@
+extends RefCounted
+
+## 通规 §10.0 — 炮击结算的纯判定：列位取列、密度、独立 RE 折算、列位修正与设施炮击结果码解析。
+## 炮击表（columns/costs/matrix）一律由作品注入；掷骰、状态机与历史账本留在作品层。
+
+const Result := preload("res://scripts/core/result.gd")
+const Barrage := preload("res://scripts/rules/series/barrage.gd")
+
+const FACILITY_CODE_PATTERN := "^(?:([12]) )?(?:(S|\\*) )?\\(([3-6])\\)$"
+
+
+## §10.0 — 由强度取初始列位与该列补给费用；强度不足 1 或表列不匹配即失败。
+static func column(table: Dictionary, strength: float) -> Dictionary:
+	if not is_finite(strength) or strength < 1:
+		return Result.failure("barrage_table", "炮击强度至少为 1 点")
+	var columns: Array = table.get("columns", [])
+	var index := match_row_index(columns, int(roundi(strength)))
+	if index < 0:
+		return Result.failure("barrage_table", "炮击强度无匹配列位")
+	var costs: Array = table.get("costs", [])
+	var cost: int = int(costs[index]) if index < costs.size() else 0
+	if cost <= 0:
+		return Result.failure("barrage_table", "炮击表补给费用无效")
+	return Result.success({"initialColumn": index, "cost": cost})
+
+
+## §10.0b — 炮击密度：同编队 RE 合并后单列封顶 3。
+static func density(units: Array) -> int:
+	var formations := {}
+	var total := 0
+	for entry: Dictionary in units:
+		var re := int(entry.get("re", 0))
+		var formation := str(entry.get("formation", ""))
+		if formation != "":
+			formations[formation] = int(formations.get(formation, 0)) + re
+		else:
+			total += mini(re, 3)
+	for re: int in formations.values():
+		total += mini(re, 3)
+	return total
+
+
+## §10.0c — 独立 RE 炮兵按实射 RE/印刷 RE 折算强度；超出可用 RE 即失败。
+static func volley_strength(batteries: Array) -> Dictionary:
+	var strength := 0.0
+	var fired: Array = []
+	for battery: Dictionary in batteries:
+		var remaining: int = (int(battery.get("remainingSteps", 0)) \
+			if battery.get("independentRe") == true else 1) - int(battery.get("usedRe", 0))
+		var firing: Variant = battery.get("firingRe")
+		var firing_re: int = remaining if firing == null else int(firing)
+		if firing_re < 1 or firing_re > remaining:
+			return Result.failure("barrage_battery", "选择未使用过的可用炮兵 RE")
+		var divisor: int = int(battery.get("printedRe", 1)) if battery.get("independentRe") == true else 1
+		strength += float(battery.get("strength", 0)) * float(firing_re) / float(divisor) \
+			* float(battery.get("barrageFactor", 1))
+		fired.append({"id": battery.get("id"), "re": firing_re})
+	return Result.success({"strength": strength, "batteries": fired})
+
+
+## §10.0b–e — 列位修正：密度、地形、环形工事、观察员、战略目标、近距空袭。
+## facts 键：density、hedgehog、terrain、spotter、strategicBomber、strategicTarget、air{shortRange}。
+static func shifts(facts: Dictionary) -> Dictionary:
+	var density: int = int(facts.get("density", 0))
+	var hedgehog: int = int(facts.get("hedgehog", 0))
+	var terrain := str(facts.get("terrain", ""))
+	var density_shift: float
+	if density <= 1:
+		density_shift = -1.0
+	elif density <= 3:
+		density_shift = 0.0
+	else:
+		density_shift = minf(ceil(float(density)) - 3.0, 4.0)
+	var terrain_shift: float
+	if terrain == "Open":
+		terrain_shift = 0.0
+	elif terrain == "Extr Close":
+		terrain_shift = -2.0
+	else:
+		terrain_shift = -1.0
+	var spotter_shift := float(Barrage.spotter_column_shift({
+		"has_spotter": facts.get("spotter", false) == true,
+		"strategic_bomber": facts.get("strategicBomber") == true}))
+	var air: Variant = facts.get("air")
+	return {
+		"density": density_shift,
+		"terrain": terrain_shift,
+		"hedgehog": -1.0 if hedgehog > 0 else 0.0,
+		"spotter": spotter_shift,
+		"strategicTarget": 3.0 if facts.get("strategicTarget") == true else 0.0,
+		"shortRange": 1.0 if (air is Dictionary and air.get("shortRange") == true) else 0.0,
+	}
+
+
+## 列位修正合计（四舍五入取整）。
+static func shift_sum(values: Dictionary) -> int:
+	var total := 0.0
+	for key: String in values:
+		total += float(values[key])
+	return int(roundi(total))
+
+
+## §10.0 设施炮击（机场/破路）结果码：`1 S (4)` 类；无效码返回失败。
+static func facility_code(code: String) -> Dictionary:
+	var found: Variant = RegEx.create_from_string(FACILITY_CODE_PATTERN).search(code)
+	if found == null:
+		return Result.failure("barrage_table", "设施炮击表结果码无效：%s" % code)
+	var damage := 0
+	if found.get_string(1) != "":
+		damage = int(found.get_string(1))
+	return Result.success({"damage": damage, "trainbusting": found.get_string(2) != "",
+		"aircraftLossAt": int(found.get_string(3))})
+
+
+## 在列位标签表里找 value 落在的区间下标；越界返回 -1。
+## 标签写法：`3`、`2-3`、`4+`（或 `4 or more`）、`3 or less`。
+static func match_row_index(rows: Array, value: int) -> int:
+	for index: int in rows.size():
+		var span := numeric_range(str(rows[index]))
+		if span.is_empty():
+			continue
+		if value >= float(span.get("min", 0)) and value <= float(span.get("max", 0)):
+			return index
+	return -1
+
+
+## 列位标签 → {min, max}；无法解析返回空字典。
+static func numeric_range(label: String) -> Dictionary:
+	var found: Variant = RegEx.create_from_string("^(\\d+)$").search(label)
+	if found:
+		return {"min": float(found.get_string(1)), "max": float(found.get_string(1))}
+	found = RegEx.create_from_string("^(\\d+)-(\\d+)$").search(label)
+	if found:
+		return {"min": float(found.get_string(1)), "max": float(found.get_string(2))}
+	found = RegEx.create_from_string("^(\\d+)(?:\\+\\s*|\\s+or\\s+more)$").search(label)
+	if found:
+		return {"min": float(found.get_string(1)), "max": INF}
+	found = RegEx.create_from_string("^(\\d+)\\s+or\\s+less$").search(label)
+	if found:
+		return {"min": -INF, "max": float(found.get_string(1))}
+	return {}
