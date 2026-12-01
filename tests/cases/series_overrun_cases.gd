@@ -37,7 +37,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("overrun")
 	expect.call(not clause.is_empty(), "规则集登记突袭条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §8.0–§8.1", "突袭条款覆盖 8.0–8.1")
-	expect.call(not SeriesRules.RULES.has("overrun"), "仅 Godot 侧落地的突袭不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("overrun"), "通规 overrun 已在 L1 登记为能力点")
 
 
 static func _test_attacker(expect: Callable) -> void:

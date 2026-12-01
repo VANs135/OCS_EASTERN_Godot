@@ -13,6 +13,36 @@ const GROUND_MODES := "ground.modes"
 const GROUND_STACKING := "ground.stacking"
 const SUPPLY_TRACE := "supply.trace"
 const SUPPLY_ATTRITION := "supply.attrition"
+## 以下能力点 2026-12-01 起按"实现已落在 scripts/rules/series"登记（TS 侧已退役，
+## 不再以 TS 对外面为准）。仍然只有条款、没有 L1 实现的（如 combat、airdrop）留在 CLAUSES。
+const GROUND_ZOC := "ground.zoc"
+const OVERRUN := "overrun"
+const WEATHER := "weather"
+const HQ := "hq"
+const ARTILLERY := "artillery"
+const BARRAGE_SUPPLY := "barrage.supply"
+const BARRAGE_OBSERVATION := "barrage.observation"
+const BARRAGE_LIMITS := "barrage.limits"
+const BREAKDOWN := "breakdown"
+const BREAKOUT := "breakout"
+const ENGINEERING := "engineering"
+const CONSOLIDATION := "ground.consolidation"
+const FORMATION := "formation.splitSources"
+const AIRBASE := "airbase.work"
+const COMBAT_TERRAIN := "combat.terrain"
+const COMBAT_SPECIAL := "combat.special"
+const SUPPLY_TRANSPORT := "supply.transport"
+const SUPPLY_CAPTURE := "supply.capture"
+const SUPPLY_SPECIAL := "supply.special"
+const SIMULCAST := "sequence.simulcast"
+const VISIBILITY := "visibility.fog"
+const RESERVE := "modes.reserve"
+const DG := "modes.dg"
+const REACTION := "phase.reaction"
+const EXPLOITATION := "phase.exploitation"
+const GLIDER := "air.glider"
+const NAVAL_CARRIER := "naval.carrier"
+const NAVAL_LANDING := "naval.landing"
 const NAVAL_SHIPS := "naval.ships"
 const NAVAL_CARRIERS := "naval.carriers"
 const NAVAL_COMBAT := "naval.combat"
@@ -75,6 +105,118 @@ const RULES := {
 		"source": "OCS v4.3 §19.0f", "window": "海运容量与两港限制",
 		"script": preload("res://scripts/rules/series/naval/sealift.gd"),
 	},
+	GROUND_ZOC: {
+		"source": "OCS v4.3 §4.5a", "window": "地面移动、补给追溯、撤退与反应",
+		"script": preload("res://scripts/rules/series/zoc.gd"),
+	},
+	OVERRUN: {
+		"source": "OCS v4.3 §8.0–§8.1", "window": "地面移动段与反应移动段",
+		"script": preload("res://scripts/rules/series/overrun.gd"),
+	},
+	WEATHER: {
+		"source": "OCS v4.3 §17.0a–d", "window": "回合前天气、补给追溯与飞机整备",
+		"script": preload("res://scripts/rules/series/weather.gd"),
+	},
+	HQ: {
+		"source": "OCS v4.3 §13.1a–d", "window": "司令部补给投送、投送范围与工程资格",
+		"script": preload("res://scripts/rules/series/hq.gd"),
+	},
+	ARTILLERY: {
+		"source": "OCS v4.3 §13.4a–b", "window": "炮兵炮击资格与括号防御值",
+		"script": preload("res://scripts/rules/series/artillery.gd"),
+	},
+	BARRAGE_SUPPLY: {
+		"source": "OCS v4.3 §10.1b", "window": "火炮轰炸的补给消耗",
+		"script": preload("res://scripts/rules/series/artillery.gd"),
+	},
+	BARRAGE_OBSERVATION: {
+		"source": "OCS v4.3 §10.0b", "window": "轰炸观察员与无观察员列横移",
+		"script": preload("res://scripts/rules/series/barrage.gd"),
+	},
+	BARRAGE_LIMITS: {
+		"source": "OCS v4.3 §10.0e", "window": "每格/每单位每阶段一次、印刷值与阶段门槛",
+		"script": preload("res://scripts/rules/series/barrage.gd"),
+	},
+	BREAKDOWN: {
+		"source": "OCS 20.0a–f", "window": "移动开始折分、段末吸收与折分单位资格",
+		"script": preload("res://scripts/rules/series/breakdown.gd"),
+	},
+	BREAKOUT: {
+		"source": "OCS v4.3 §12.8e", "window": "补给阶段突围环节",
+		"script": preload("res://scripts/rules/series/breakout.gd"),
+	},
+	ENGINEERING: {
+		"source": "OCS v4.3 §13.8b", "window": "普通河流架桥资格",
+		"script": preload("res://scripts/rules/series/engineering.gd"),
+	},
+	CONSOLIDATION: {
+		"source": "OCS v4.3 §13.9", "window": "增援阶段重建/合并窗口",
+		"script": preload("res://scripts/rules/series/consolidation.gd"),
+	},
+	FORMATION: {
+		"source": "OCS v4.3 §13.7a", "window": "补给阶段编队追溯",
+		"script": preload("res://scripts/rules/series/formation.gd"),
+	},
+	AIRBASE: {
+		"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "机场修建、升级、降级与简易跑道",
+		"script": preload("res://scripts/rules/series/airfield_work.gd"),
+	},
+	COMBAT_TERRAIN: {
+		"source": "OCS v4.3 §9.3–§9.4", "window": "地面战斗与突袭的攻防强度",
+		"script": preload("res://scripts/rules/series/combat_terrain.gd"),
+	},
+	COMBAT_SPECIAL: {
+		"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与机场夺取",
+		"script": preload("res://scripts/rules/series/special_combat.gd"),
+	},
+	SUPPLY_TRANSPORT: {
+		"source": "OCS v4.3 §12.2", "window": "补给装卸、空运与铁路运输",
+		"script": preload("res://scripts/rules/series/supply_transport.gd"),
+	},
+	SUPPLY_CAPTURE: {
+		"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给堆",
+		"script": preload("res://scripts/rules/series/capture.gd"),
+	},
+	SUPPLY_SPECIAL: {
+		"source": "OCS v4.3 §12.9a–c", "window": "非战斗单位、指挥部与空军基地整备的补给需求",
+		"script": preload("res://scripts/rules/series/supply_requirements.gd"),
+	},
+	SIMULCAST: {
+		"source": "OCS v4.3 §2.4", "window": "双方宣布的同步操作回合",
+		"script": preload("res://scripts/rules/series/simulcast.gd"),
+	},
+	VISIBILITY: {
+		"source": "OCS v4.3 §4.9a–e、§4.8b", "window": "敌方堆叠检查、堆叠顺序与信息纪律",
+		"script": preload("res://scripts/rules/series/fog_of_war.gd"),
+	},
+	RESERVE: {
+		"source": "OCS v4.3 §5.4a、§5.7", "window": "预备标记按格额度与 25% 移动力",
+		"script": preload("res://scripts/rules/series/reserve_markers.gd"),
+	},
+	DG: {
+		"source": "OCS v4.3 §5.10e", "window": "DG 下的轨距转换、工程、工事建造与 HQ 重建",
+		"script": preload("res://scripts/rules/series/rail_conversion.gd"),
+	},
+	REACTION: {
+		"source": "OCS v4.3 §7.0", "window": "反应阶段的移动与轰炸",
+		"script": preload("res://scripts/rules/series/reaction_phase.gd"),
+	},
+	EXPLOITATION: {
+		"source": "OCS v4.3 §11.0", "window": "进击阶段的移动、轰炸与战斗",
+		"script": preload("res://scripts/rules/series/exploitation_phase.gd"),
+	},
+	GLIDER: {
+		"source": "OCS v4.3 §14.10", "window": "滑翔机运输、容量与损失",
+		"script": preload("res://scripts/rules/series/glider.gd"),
+	},
+	NAVAL_CARRIER: {
+		"source": "OCS v4.3 §18.2c", "window": "航母舰载机任务、移动顺序与随舰转移",
+		"script": preload("res://scripts/rules/series/naval/carriers.gd"),
+	},
+	NAVAL_LANDING: {
+		"source": "OCS v4.3 §18.4d", "window": "登陆艇点数拆分、合并与损失",
+		"script": preload("res://scripts/rules/series/naval/landing_craft.gd"),
+	},
 }
 
 const OPTIONS := {
@@ -82,10 +224,13 @@ const OPTIONS := {
 	"supplyCaches": {"source": "OCS v4.3 §21.10", "default": false},
 }
 
-## 只在 Godot 侧落地的机制条款登记。RULES 只收两侧都有实现的能力点（由
-## packages/series/src/contracts/surface.ts 镜像校验）；尚未进入 TS 通规对外面的模块
-## 在这里登记条款，供作品层与用例追溯，不参与 resolve 的必需能力检查。
+## 条款窗口登记。RULES 收的是"实现已落在 scripts/rules/series"的能力点（作品可用
+## `requiredSeriesRules` 声明并要求校验）；这里额外登记只有条款、L1 还没有独立实现
+## 或只作窗口说明的条目，供作品层与用例追溯，不参与 resolve 的必需能力检查。
 const CLAUSES := {
+	"combat": {"source": "OCS v4.3 §9.5–§9.13", "window": "战斗/进击阶段的七步战斗状态机"},
+	"breakdown": {"source": "OCS 20.0a–f", "window": "移动开始折分、段末吸收与折分单位资格"},
+	"airdrop": {"source": "OCS v4.3 §14.10b–d", "window": "空投计划、投送与落地检查"},
 	"ground.zoc": {"source": "OCS v4.3 §4.5a", "window": "地面移动、补给追溯、撤退与反应"},
 	"overrun": {"source": "OCS v4.3 §8.0–§8.1", "window": "地面移动段与反应移动段"},
 	"weather": {"source": "OCS v4.3 §17.0a–d", "window": "回合前天气、补给追溯与飞机整备"},

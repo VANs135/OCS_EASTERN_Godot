@@ -32,7 +32,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("weather")
 	expect.call(not clause.is_empty(), "规则集登记天气条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §17.0a–d", "天气条款覆盖 17.0a–d")
-	expect.call(not SeriesRules.RULES.has("weather"), "仅 Godot 侧落地的天气不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("weather"), "通规 weather 已在 L1 登记为能力点")
 	expect.call(FileAccess.get_file_as_string(SERIES_PATH).contains("OCS v4.3 §17.0"),
 		"通规天气模块注明条款来源")
 

@@ -28,7 +28,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("supply.special")
 	expect.call(not clause.is_empty(), "规则集登记专门补给等级条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §12.9a–c", "专门补给条款覆盖 12.9a–c")
-	expect.call(not SeriesRules.RULES.has("supply.special"), "仅 Godot 侧落地的专门补给不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("supply.special"), "通规 supply.special 已在 L1 登记为能力点")
 
 
 static func _test_requires_trace_supply(expect: Callable) -> void:

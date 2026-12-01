@@ -29,7 +29,7 @@ static func _test_registration(expect: Callable) -> void:
 	expect.call(not clause.is_empty(), "规则集登记地面 ZOC 条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §4.5a", "ZOC 条款指向 OCS v4.3 §4.5a")
 	expect.call(not str(clause.get("window", "")).is_empty(), "ZOC 条款登记启用窗口")
-	expect.call(not SeriesRules.RULES.has("ground.zoc"), "仅 Godot 侧落地的 ZOC 不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("ground.zoc"), "通规 ground.zoc 已在 L1 登记为能力点")
 	var source := FileAccess.get_file_as_string(SERIES_PATH)
 	expect.call(source.contains("OCS v4.3 §4.5a"), "通规 ZOC 模块注明条款来源")
 

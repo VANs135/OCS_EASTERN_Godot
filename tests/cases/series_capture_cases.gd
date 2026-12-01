@@ -25,7 +25,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("supply.capture")
 	expect.call(not clause.is_empty(), "规则集登记补给堆夺取条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §12.11", "补给堆夺取条款覆盖 12.11")
-	expect.call(not SeriesRules.RULES.has("supply.capture"), "仅 Godot 侧落地的补给堆夺取不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("supply.capture"), "通规 supply.capture 已在 L1 登记为能力点")
 
 
 static func _test_table(expect: Callable) -> void:

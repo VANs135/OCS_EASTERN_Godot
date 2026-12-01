@@ -23,7 +23,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("artillery")
 	expect.call(not clause.is_empty(), "规则集登记炮兵条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §13.4a–b", "炮兵条款覆盖 13.4a–b")
-	expect.call(not SeriesRules.RULES.has("artillery"), "仅 Godot 侧落地的炮兵条款不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("artillery"), "通规 artillery 已在 L1 登记为能力点")
 
 
 static func _test_face(expect: Callable) -> void:

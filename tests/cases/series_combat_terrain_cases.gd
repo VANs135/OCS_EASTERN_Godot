@@ -35,7 +35,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("combat.terrain")
 	expect.call(not clause.is_empty(), "规则集登记战斗地形条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §9.3–§9.4", "战斗地形条款覆盖 9.3–9.4")
-	expect.call(not SeriesRules.RULES.has("combat.terrain"), "仅 Godot 侧落地的战斗地形不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("combat.terrain"), "通规 combat.terrain 已在 L1 登记为能力点")
 
 
 static func _test_class_and_columns(expect: Callable) -> void:

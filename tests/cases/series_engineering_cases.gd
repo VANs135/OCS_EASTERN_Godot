@@ -19,7 +19,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("engineering")
 	expect.call(not clause.is_empty(), "规则集登记架桥条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §13.8b", "架桥条款覆盖 13.8b")
-	expect.call(not SeriesRules.RULES.has("engineering"), "仅 Godot 侧落地的架桥条款不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("engineering"), "通规 engineering 已在 L1 登记为能力点")
 
 
 static func _test_bridge_eligibility(expect: Callable) -> void:

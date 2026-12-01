@@ -56,4 +56,4 @@ static func _test_empty_sources(expect: Callable) -> void:
 static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("formation.splitSources")
 	expect.call(str(clause.get("source", "")).begins_with("OCS v4.3 §13.7a"), "§13.7a 已登记通规条款")
-	expect.call(not SeriesRules.RULES.has("formation.splitSources"), "未进入 TS 对外面的模块不登记为 RULES")
+	expect.call(SeriesRules.RULES.has("formation.splitSources"), "通规 formation.splitSources 已在 L1 登记为能力点")

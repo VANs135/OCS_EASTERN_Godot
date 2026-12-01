@@ -83,7 +83,7 @@ static func _test_next_level(expect: Callable) -> void:
 static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("airbase.work")
 	expect.call(str(clause.get("source", "")).begins_with("OCS v4.3 §15.2"), "§15.2–15.4 已登记通规条款")
-	expect.call(not SeriesRules.RULES.has("airbase.work"), "未进入 TS 对外面的模块不登记为 RULES")
+	expect.call(SeriesRules.RULES.has("airbase.work"), "通规 airbase.work 已在 L1 登记为能力点")
 
 
 static func _facts(overrides := {}) -> Dictionary:

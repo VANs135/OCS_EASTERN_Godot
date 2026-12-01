@@ -20,7 +20,7 @@ static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("sequence.simulcast")
 	expect.call(not clause.is_empty(), "规则集登记同步操作回合条款")
 	expect.call(str(clause.get("source", "")) == "OCS v4.3 §2.4", "同步操作回合覆盖 2.4")
-	expect.call(not SeriesRules.RULES.has("sequence.simulcast"), "仅 Godot 侧落地的同步操作不冒充两侧能力点")
+	expect.call(SeriesRules.RULES.has("sequence.simulcast"), "通规 sequence.simulcast 已在 L1 登记为能力点")
 
 
 static func _test_declaration(expect: Callable) -> void:
