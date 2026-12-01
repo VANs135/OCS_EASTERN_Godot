@@ -30,7 +30,7 @@ static func _check_schedule(expect: Callable, data: Dictionary) -> void:
 		var window: Dictionary = view.schedule[turn]
 		total += (window.get("axis", []) as Array).size() + (window.get("soviet", []) as Array).size()
 	expect.call(total == 672, "672 条增援令全部入包")
-	expect.call((view.get("bindings", {}) as Dictionary).size() == 653, "653 条已分类订单逐条绑定")
+	expect.call((view.get("bindings", {}) as Dictionary).size() == 656, "656 条已分类订单逐条绑定")
 	expect.call(int(view.get("counts", {}).get("1", {}).get("axis", 0)) == 3
 		and int(view.get("counts", {}).get("1", {}).get("soviet", 0)) == 1,
 		"首回合轴心 3 令、苏军 1 令")
