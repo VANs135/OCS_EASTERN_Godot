@@ -3,9 +3,18 @@ extends RefCounted
 ## OCS 13.2c / 6.1f — 把同一格、同型的普通运输算子重新打包成印值点数。
 ## 移植自 `src/match/scorpion-transport-points.ts` 的 `repackScorpionTransport`；
 ## 印值分母从原生 `data.view.catalog.definitions` 读，部署模板取 `catalog.counters`。
+##
+## 判定口径已交回通规集：可合并（§13.2c）、窗口（§13.2c）、单份边界（§13.2c）
+## 分别由 `scripts/rules/series/transport_points.gd` 的 `mergeable`/`window_ok`/`division_ok` 给出。
+## 本文件只留作品侧的东西：盘面键读写、计数器库存、印值分母挑选、序列号与移动账本。
 
 const Result := preload("res://scripts/core/result.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
+const SeriesTransportPoints := preload("res://scripts/rules/series/transport_points.gd")
+const Board := preload("res://scripts/rules/series/contracts/board.gd")
+
+## 作品表值：运输点数每点可载的 T 数（通规 §13.2c 只说"以 SP 为单位"，比值由作品表给）。
+const CARGO_PER_POINT := 4
 
 
 ## `assertScorpionTransportWindow`：本方玩家回合、移动段、未解冻、无战斗/炮击待决。
@@ -15,8 +24,8 @@ static func window(state: Dictionary, side: String) -> bool:
 	var turn: Dictionary = state.get("turn", {})
 	if str(turn.get("step", {}).get("kind", "")) != "player-turn":
 		return false
-	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phasing", "")) != side or str(cursor.get("phase", "")) != "movement":
+	var cursor: Dictionary = Board.cursor_of(state)
+	if not SeriesTransportPoints.window_ok(str(cursor.get("phase", "")), str(cursor.get("phasing", "")), side):
 		return false
 	if str(turn.get("weather", {}).get("ground", "")) == "thaw":
 		return false
@@ -51,22 +60,21 @@ static func collect(state: Dictionary, side: String, ids: Array, data: Dictionar
 		if seen.has(id):
 			return Result.failure("transport_choice", "运输算子不能重复选择")
 		seen[id] = true
-	var first: Dictionary = state.get("units", {}).get(str(ids[0]), {})
+	var first: Dictionary = Board.unit_by_id(state, str(ids[0]))
 	if first.is_empty():
 		return Result.failure("transport_choice", "请选择同一格的普通运输算子")
 	var rows: Array = []
 	for value: Variant in ids:
 		var id := str(value)
-		var unit: Dictionary = state.get("units", {}).get(id, {})
+		var unit: Dictionary = Board.unit_by_id(state, id)
+		if unit.is_empty() or str(unit.get("side", "")) != side:
+			return Result.failure("transport_choice", "请选择同一格的普通运输算子")
 		var definition: Dictionary = _definition(data, str(unit.get("definition", "")))
 		var count := points(unit, data)
-		if unit.is_empty() or unit.get("combat") == true or str(unit.get("side", "")) != side \
-				or unit.get("organicTruck") != null or unit.get("extender") != null \
-				or str(definition.get("kind", "")) != "transport" or count <= 0:
+		if str(definition.get("kind", "")) != "transport" or count <= 0:
 			return Result.failure("transport_choice", "请选择同一格的普通运输算子")
-		if str(unit.get("hex", "")) != str(first.get("hex", "")) \
-				or int(unit.get("allowance", 0)) != int(first.get("allowance", 0)) \
-				or str(unit.get("mobility", "")) != str(first.get("mobility", "")):
+		## §13.2c：同格、同方、同移动类型与同印值，且都不是编内卡车/延伸器/战斗单位。
+		if not SeriesTransportPoints.mergeable(_facts(first), _facts(unit)):
 			return Result.failure("transport_choice", "运输算子须同格、同型")
 		rows.append({"id": id, "unit": unit, "points": count, "tokens": tokens(unit)})
 	return Result.success({"rows": rows, "points": _sum(rows, "points"), "tokens": _sum(rows, "tokens")})
@@ -129,7 +137,7 @@ static func repack(state: Dictionary, side: String, action: Dictionary, data: Di
 		var count := int(division.get("points", 0))
 		var load := int(division.get("tokens", 0))
 		var key := regular_definition(catalog, base, count)
-		if key.is_empty() or count <= 0 or load < 0 or load > count * 4:
+		if key.is_empty() or not SeriesTransportPoints.division_ok(count, load, CARGO_PER_POINT):
 			return Result.failure("transport_denomination", "请选择印值分母，且货载不超过点数 × 4")
 		var unit := deploy(catalog, key, str(base.get("hex", "")))
 		if unit.is_empty():
@@ -265,6 +273,19 @@ static func _row_key(row: Dictionary) -> String:
 
 static func _definition(data: Dictionary, key: String) -> Dictionary:
 	return data.get("view", {}).get("catalog", {}).get("definitions", {}).get(key, {})
+
+
+## 把作品算子字段翻成通规 `mergeable` 认得的面。
+static func _facts(unit: Dictionary) -> Dictionary:
+	return {
+		"side": str(unit.get("side", "")),
+		"hex": str(unit.get("hex", "")),
+		"mobility": str(unit.get("mobility", "")),
+		"allowance": int(unit.get("allowance", 0)),
+		"isOrganicTruck": unit.get("organicTruck") != null,
+		"isExtender": unit.get("extender") != null,
+		"combat": unit.get("combat") == true,
+	}
 
 
 static func _sum(rows: Array, field: String) -> int:

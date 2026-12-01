@@ -42,8 +42,16 @@ static func _test_validate_failures(expect: Callable) -> void:
 	expect.call(_has_path(r1, "units"), "违规项指向 units")
 
 	var wrong := _good_state()
-	wrong["units"] = {}
-	expect.call(not Board.validate(wrong).ok, "units 是字典被判违规")
+	wrong["units"] = "abc"
+	expect.call(not Board.validate(wrong).ok, "units 既非数组也非字典被判违规")
+
+	var dict_units := _good_state()
+	dict_units["units"] = {"transport:axis:1": {"side": "axis", "hex": "A.1"}}
+	expect.call(Board.validate(dict_units).ok, "字典形 units 是合法形状")
+
+	var bad_dict_unit := _good_state()
+	bad_dict_unit["units"] = {"transport:axis:1": {"hex": "A.1"}}
+	expect.call(not Board.validate(bad_dict_unit).ok, "字典形单位缺 side 被判违规")
 
 	var bad_dump_id := _good_state()
 	bad_dump_id["dumps"] = {"axis/A.1": {"side": "axis", "location": "on-map", "tokens": 3}}
@@ -87,6 +95,13 @@ static func _test_accessors(expect: Callable) -> void:
 	expect.call(Board.air_bases_of(state, "axis").size() == 2, "空军基地按方筛选")
 	expect.call(str(Board.air_base_at(state, "axis", "A.1").get("hex", "")) == "A.1", "按格取基地")
 	expect.call(Board.air_base_at(state, "axis", "Z.9").is_empty(), "空格没有基地")
+
+	var dict_state := _good_state()
+	dict_state["units"] = {"u9": {"side": "axis", "hex": "C.3"}}
+	expect.call(Board.unit_rows(dict_state).size() == 1, "字典形 units 也给出行视图")
+	expect.call(str(Board.unit_by_id(dict_state, "u9").get("hex", "")) == "C.3", "按 id 直接取到单位")
+	expect.call(Board.unit_by_id(state, "a1").get("side", "") == "axis", "数组形按 id 也能取到")
+	expect.call(Board.unit_by_id(state, "nope").is_empty(), "不存在的 id 给空字典")
 
 	expect.call(Board.air_history(state).is_empty(), "没写 airHistory 时当作空数组")
 	expect.call(Board.units({"noUnits": true}).is_empty(), "缺 units 时访问器给空数组不抛错")

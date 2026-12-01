@@ -6,8 +6,8 @@ extends RefCounted
 
 ## 顶层必备键。只列 L1 真正读过、并已有实现的那些；其余算作品私有。
 const CURSOR_KEYS := ["turn", "phasing", "phase"]
+## units 有两种合法形状：Array[unit] 或 Dictionary[id -> unit]（TTW 存档是后者）。
 const REQUIRED := {
-	"units": "array",
 	"dumps": "dictionary",
 	"cursor": "dictionary",
 }
@@ -68,9 +68,30 @@ static func dump_at(state: Dictionary, side: String, hex: String) -> Dictionary:
 	return entry if entry is Dictionary else {}
 
 
-static func units(state: Dictionary) -> Array:
+## units 的行视图：Array 原样返回，Dictionary 取 values。
+static func unit_rows(state: Dictionary) -> Array:
 	var value: Variant = state.get("units")
-	return value if value is Array else []
+	if value is Array:
+		return value
+	if value is Dictionary:
+		return (value as Dictionary).values()
+	return []
+
+
+static func units(state: Dictionary) -> Array:
+	return unit_rows(state)
+
+
+## 按 id 取单位：Dictionary 形状直接取键，Array 形状逐条比 id。
+static func unit_by_id(state: Dictionary, id: String) -> Dictionary:
+	var value: Variant = state.get("units")
+	if value is Dictionary:
+		var entry: Variant = (value as Dictionary).get(id)
+		return entry if entry is Dictionary else {}
+	for unit: Variant in unit_rows(state):
+		if unit is Dictionary and str((unit as Dictionary).get("id", "")) == id:
+			return unit
+	return {}
 
 
 static func units_of(state: Dictionary, side: String) -> Array:
@@ -162,17 +183,32 @@ static func validate(state: Variant) -> Dictionary:
 			if entry.has("tokens") and not (entry["tokens"] is int or entry["tokens"] is float):
 				violations.append({"path": path, "rule": "board", "detail": "tokens 必须是数字"})
 	var units_value: Variant = state.get("units")
-	if units_value is Array:
-		for index: int in range(units_value.size()):
-			var unit: Variant = units_value[index]
+	if not state.has("units"):
+		violations.append({"path": "units", "rule": "board", "detail": "缺少必备键 units"})
+	elif units_value is Array:
+		for index: int in range((units_value as Array).size()):
+			var unit: Variant = (units_value as Array)[index]
 			if not unit is Dictionary:
 				violations.append({"path": "units.%d" % index, "rule": "board",
 					"detail": "单位必须是字典"})
 				continue
 			for key: String in ["id", "side"]:
-				if not unit.has(key):
+				if not (unit as Dictionary).has(key):
 					violations.append({"path": "units.%d.%s" % [index, key], "rule": "board",
 						"detail": "缺少 %s" % key})
+	elif units_value is Dictionary:
+		for id: Variant in (units_value as Dictionary).keys():
+			var entry: Variant = (units_value as Dictionary)[id]
+			if not entry is Dictionary:
+				violations.append({"path": "units." + str(id), "rule": "board",
+					"detail": "单位必须是字典"})
+				continue
+			if not (entry as Dictionary).has("side"):
+				violations.append({"path": "units." + str(id) + ".side", "rule": "board",
+					"detail": "缺少 side"})
+	else:
+		violations.append({"path": "units", "rule": "board",
+			"detail": "units 应为 Array 或 Dictionary，实际 %s" % _type_of(units_value)})
 	return {"ok": violations.is_empty(), "violations": violations}
 
 

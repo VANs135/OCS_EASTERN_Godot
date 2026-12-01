@@ -70,6 +70,11 @@ static func window_ok(phase: String, phasing: String, actor: String) -> bool:
 	return phase == "movement" and phasing == actor
 
 
+## §13.2c — 每一份拆分都要保留点数与货载：点数 > 0，货载不超过点数 × 每点容量。
+static func division_ok(points: int, tokens: int, tokens_per_point := DEFAULT_TOKENS_PER_POINT) -> bool:
+	return points > 0 and tokens >= 0 and tokens <= points * tokens_per_point
+
+
 ## §13.2c — 拆分后的每一份都必须保留点数与货载：总点数、总货载守恒，每份点数 > 0，
 ## 货载不超过该份点数乘每点的 T 容量。
 static func divisions_ok(rows: Array, divisions: Array, tokens_per_point := DEFAULT_TOKENS_PER_POINT) -> bool:
@@ -86,7 +91,7 @@ static func divisions_ok(rows: Array, divisions: Array, tokens_per_point := DEFA
 		var division: Dictionary = value
 		var count := int(division.get("points", 0))
 		var load := int(division.get("tokens", 0))
-		if count <= 0 or load < 0 or load > count * tokens_per_point:
+		if not division_ok(count, load, tokens_per_point):
 			return false
 		out_points += count
 		out_tokens += load
