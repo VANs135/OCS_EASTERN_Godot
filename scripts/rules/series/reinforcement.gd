@@ -51,17 +51,25 @@ static func rail_arrival_ok(facts: Dictionary) -> bool:
 
 
 ## §13.6b — 地图边缘的入场格被敌方单位阻挡时，改放在最近的未阻挡边缘格。
-## `distances` 是以入场格为原点的边缘格距离表；返回格号，找不到返回空串。
-static func nearest_open_edge(open_edges: Array, distances: Dictionary) -> String:
-	var best := ""
-	var best_distance := 1 << 30
+## `distances` 是以入场格为原点的边缘格距离表；并列最近时全部返回，作品侧再列给玩家挑。
+static func nearest_open_edges(open_edges: Array, distances: Dictionary) -> Array:
+	var best := 1 << 30
+	var result: Array = []
 	for value: Variant in open_edges:
 		var hex := str(value)
 		var distance := int(distances.get(hex, 1 << 30))
-		if distance < best_distance:
-			best_distance = distance
-			best = hex
-	return best
+		if distance < best:
+			best = distance
+			result = [hex]
+		elif distance == best:
+			result.append(hex)
+	return result
+
+
+## §13.6b — 只取一个落点时的便利入口：并列取列表首个，找不到给空串。
+static func nearest_open_edge(open_edges: Array, distances: Dictionary) -> String:
+	var result := nearest_open_edges(open_edges, distances)
+	return "" if result.is_empty() else str(result[0])
 
 
 ## §13.6c — 编内卡车抵达时是装载 SP 的；其他运输点数只有与该回合抵达的 SP 在同一地点时才装载。
@@ -72,3 +80,9 @@ static func transport_arrival_loaded(is_organic_truck: bool, sp_same_place: bool
 ## §13.6 — 玩家不能延迟增援单位的进入（"被遗忘"的单位不再抵达）。
 static func may_delay_arrival() -> bool:
 	return false
+
+## §13.6 — 日程增援只在印刷回合入场（不能延后）；可选力量在其印刷回合之后的各回合仍可入场。
+static func arrival_turn_ok(printed_turn: int, current_turn: int, optional: bool) -> bool:
+	if optional:
+		return current_turn >= printed_turn
+	return current_turn == printed_turn

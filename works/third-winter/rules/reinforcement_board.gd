@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SeriesReinforcement := preload("res://scripts/rules/series/reinforcement.gd")
+
 ## TTW Scorpion reinforcement board (src/match/scorpion-reinforcement-board.ts).
 ## Phase occupancy, OCS 13.6 arrival destinations with the 13.6b map-edge substitute, and the
 ## TTW 1.7a/2.4b Alert HQ locations.
@@ -71,21 +73,15 @@ static func arrival_destinations(graph: Dictionary, data: Dictionary, state: Dic
 			at_edge.append(hex)
 	if printed.size() > 0 or at_edge.is_empty():
 		return printed
-	var nearby := []
-	var closest := 1 << 30
+	var distances := {}
 	for hex: String in graph.get("neighbors", {}):
 		if not on_perimeter(hex) or blocked.has(hex):
 			continue
 		var distance := 1 << 30
 		for from: String in at_edge:
 			distance = mini(distance, hex_distance(from, hex))
-		nearby.append({"hex": hex, "distance": distance})
-		closest = mini(closest, distance)
-	var result := []
-	for row: Dictionary in nearby:
-		if row.distance == closest:
-			result.append(row.hex)
-	return result
+		distances[hex] = distance
+	return SeriesReinforcement.nearest_open_edges(distances.keys(), distances)
 
 
 ## TTW 1.7a and 2.4b — an Alert battalion may enter a supplied Axis HQ, Kessel included.

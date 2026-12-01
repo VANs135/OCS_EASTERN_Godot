@@ -5,6 +5,8 @@ const Result := preload("res://scripts/core/result.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.gd")
+const SeriesReinforcement := preload("res://scripts/rules/series/reinforcement.gd")
+const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 
 ## OCS v4.3 §2.2 — the player-turn phase order.
 const PHASES := ["aircraft-refit", "reinforcement", "movement", "supply",
@@ -99,8 +101,8 @@ static func _place_arrival(state: Dictionary, actor: String, action: Dictionary,
 		return Result.failure("arrival_forfeited", "该增援在本阶段已弃置")
 	var turn := int(state.cursor.turn)
 	var force := "" if entry.get("optionalForce") == null else str(entry.optionalForce)
-	var on_time := turn >= int(entry.turn) if force != "" else turn == int(entry.turn)
-	if not on_time or (force != "" and _force_owner(force) != actor):
+	if not SeriesReinforcement.arrival_turn_ok(int(entry.turn), turn, force != "") \
+			or (force != "" and _force_owner(force) != actor):
 		return Result.failure("arrival_turn", "该增援不在本回合可用")
 	var legal: Array = Board.arrival_destinations(data.view.mapGraph, data, state, entry)
 	var hex := str(action.get("hex", ""))
@@ -158,7 +160,7 @@ static func _place_supply(state: Dictionary, actor: String, action: Dictionary, 
 		legal = candidates.has(hex) and control_of(state, hex, data) != enemy
 	if not legal:
 		return Result.failure("supply_destination", "补给只能放在补给源或本方地图外的机场盒")
-	var id := "%s:air-box" % actor if kind == "air-box" else "%s:hex:%s" % [actor, hex]
+	var id := BoardContract.dump_id_off_map(actor, "air-box") if kind == "air-box" else BoardContract.dump_id(actor, hex)
 	var dump: Dictionary = state.dumps.get(id, {})
 	state.dumps[id] = {"side": actor, "location": "off-map" if kind == "air-box" else "on-map",
 		"tokens": int(dump.get("tokens", 0)) + tokens}
