@@ -59,7 +59,7 @@ static func format_step(step: Dictionary) -> String:
 	var rule := str(step.get("rule", ""))
 	match kind:
 		"dice":
-			return "%s %s=%s（%s）" % ["骰点", label, str(_dice_total(step.get("rolls", []))), rule]
+			return "%s %s=%s（%s）" % ["骰点", label, str(dice_total(step.get("rolls", []))), rule]
 		"modifier":
 			var sign := "+" if int(step.get("value", 0)) >= 0 else ""
 			return "%s %s %s%d（%s，%s）" % ["修正", label, sign, int(step.get("value", 0)),
@@ -147,9 +147,9 @@ static func combat(input: Dictionary) -> Array:
 	]
 	if hedgehog > 0:
 		steps.append(modifier("环形工事", "§16.0d", -hedgehog, "守方环形工事等级 %d" % hedgehog))
-	var surprise_value: int = _dice_total(surprise) + rating - (1 if hedgehog > 0 else 0)
+	var surprise_value: int = dice_total(surprise) + rating - (1 if hedgehog > 0 else 0)
 	steps.append(subtotal("奇袭掷骰修正后", "§9.7", surprise_value,
-		"2d6 %d %+d%s" % [_dice_total(surprise), rating, (" −%d" % hedgehog) if hedgehog > 0 else ""]))
+		"2d6 %d %+d%s" % [dice_total(surprise), rating, (" −%d" % hedgehog) if hedgehog > 0 else ""]))
 	steps.append(lookup("奇袭阈值", "§9.8", "surprise", "overrun" if overrun else "action",
 		("≤6 减移 / ≥9 加移" if overrun else "≤5 减移 / ≥10 加移")))
 	var shift := int(input.get("shift", 0))
@@ -159,14 +159,15 @@ static func combat(input: Dictionary) -> Array:
 	steps.append(subtotal("战斗列", "§9.8", int(input.get("column", 0)),
 		"初始列 %d %+d" % [int(input.get("initialColumn", 0)), shift]))
 	steps.append(dice("战斗 2d6", "§9.9", combat_dice, "攻方战斗掷骰"))
-	steps.append(subtotal("掷骰行值", "§9.9", _dice_total(combat_dice) + rating - hedgehog,
-		"2d6 %d %+d%s" % [_dice_total(combat_dice), rating, (" −%d" % hedgehog) if hedgehog > 0 else ""]))
+	steps.append(subtotal("掷骰行值", "§9.9", dice_total(combat_dice) + rating - hedgehog,
+		"2d6 %d %+d%s" % [dice_total(combat_dice), rating, (" −%d" % hedgehog) if hedgehog > 0 else ""]))
 	steps.append(lookup("行", "§9.9", "crt", "diceRows", str(int(input.get("row", 0)))))
 	steps.append(result("结果码", "§9.10", str(input.get("code", ""))))
 	return steps
 
 
-static func _dice_total(rolls: Variant) -> int:
+## 骰面合计：数组里只取数值项，非数值一律忽略。供摊开与外部复核共用。
+static func dice_total(rolls: Variant) -> int:
 	var total := 0
 	if rolls is Array:
 		for die: Variant in rolls:

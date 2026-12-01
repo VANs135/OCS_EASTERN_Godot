@@ -18,8 +18,12 @@ const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const GroundActivity := preload("res://works/third-winter/rules/ground_activity.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
+const Derivation := preload("res://scripts/rules/series/derivation.gd")
+const Crt := preload("res://scripts/rules/series/crt.gd")
+const CombatOutcome := preload("res://scripts/rules/series/combat_outcome.gd")
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
-const PHASES := ["combat", "exploitation"]
+const PHASES := [PhaseNames.COMBAT, PhaseNames.EXPLOITATION]
 
 
 ## 第一步·宣告（declare-combat）：攻方在战斗/ exploitation 阶段选择目标格与攻方名单并付战斗补给。
@@ -191,25 +195,10 @@ static func choose_terrain(state: Dictionary, actor: String, action: Dictionary,
 		if river != null and str(selected) == "%s-river" % str(river):
 			continue
 		return Result.failure("combat_attack_terrain", "进攻地形与边界河流不符：%s" % from)
-	var frozen := str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze"
-	var anti_tank := 2 if int(combat.get("hedgehog", 0)) > 0 else 0
-	for id: String in combat.get("defenders", []):
-		var defender: Dictionary = state.get("units", {}).get(id, {})
-		anti_tank = maxi(anti_tank, int(defender.get("antiTank", 0)))
-	var attack := 0.0
-	for id: String in combat.get("attackers", []):
-		var attacker: Dictionary = state.get("units", {}).get(id, {})
-		attack += CombatTerrain.combat_strength(_facts(attacker, true,
-			str(attacking_terrain.get(attacker.get("hex", ""), terrain)), frozen, true, anti_tank))
-	var defend := 0.0
-	var internal_units: Array = combat.get("defenseInternalUnits", [])
-	for id: String in combat.get("defenders", []):
-		var defender_unit: Dictionary = state.get("units", {}).get(id, {})
-		var supplied: bool = combat.get("defenseSupplied", false) == true or internal_units.has(id)
-		defend += CombatTerrain.combat_strength(_facts(defender_unit, false, terrain, frozen, supplied, 0))
-	var attacker_leader: Dictionary = state.get("units", {}).get(str(combat.get("attackerLeader", "")), {})
-	var defender_leader: Dictionary = state.get("units", {}).get(str(combat.get("defenderLeader", "")), {})
-	var modifier := CombatTerrain.combat_rating(attacker_leader, data) - CombatTerrain.combat_rating(defender_leader, data)
+	var strengths: Dictionary = _strengths(state, combat, data, terrain, attacking_terrain)
+	var attack := float(strengths.attack)
+	var defend := float(strengths.defend)
+	var modifier := int(strengths.modifier)
 	var offered := offer.duplicate()
 	offered["_hex"] = combat.get("target")
 	var rolls := CombatRolls.new(state.get("rng", {}), offered)
@@ -239,6 +228,53 @@ static func choose_terrain(state: Dictionary, actor: String, action: Dictionary,
 	return Result.success(next)
 
 
+## §9.5–§9.10 只读复核：把已经掷出的这一局摊成结算步骤，供日志与用例核对。
+## 不写状态、不消耗 rng：强度按当前盘面重算（`_strengths`），骰点/列/行/结果码取 `combat.roll` 的存量。
+## 返回 {ok, steps, reconcile}；reconcile 记三项独立核对：列是否等于 clampi(初始列+移位)、
+## 行是否等于 diceRows 对「掷骰行值」的匹配、结果码是否与表内该格一致（需传入 table）。
+static func audit_derivation(state: Dictionary, data: Dictionary, action: Dictionary,
+		table: Dictionary = {}) -> Dictionary:
+	var combat: Variant = state.get("combat")
+	if not combat is Dictionary or combat.get("roll") == null:
+		return {"ok": false, "steps": [], "reconcile": {}, "reason": "当前没有已掷骰的战斗"}
+	var roll: Dictionary = combat.get("roll", {})
+	var terrain := str(action.get("terrain", ""))
+	if terrain.is_empty():
+		return {"ok": false, "steps": [], "reconcile": {}, "reason": "复核需要守方所选地形"}
+	var strengths: Dictionary = _strengths(state, combat, data, terrain,
+		action.get("attackingTerrain", {}))
+	var hedgehog := int(combat.get("hedgehog", 0))
+	var surprise: Array = roll.get("surpriseDice", [])
+	var combat_dice: Array = roll.get("combatDice", [])
+	var steps: Array = Derivation.combat({
+		"attack": float(strengths.attack), "defend": float(strengths.defend),
+		"ratingDifference": int(strengths.modifier), "hedgehog": hedgehog,
+		"overrun": combat.get("kind") == "overrun",
+		"surpriseDice": surprise, "shift": int(roll.get("shift", 0)), "combatDice": combat_dice,
+		"initialColumn": int(roll.get("initialColumn", 0)), "column": int(roll.get("column", 0)),
+		"row": int(roll.get("row", 0)), "code": str(roll.get("code", "")),
+	})
+	var shape := Derivation.validate(steps)
+	var reconcile := {
+		"initialColumn": int(roll.get("initialColumn", 0)),
+		"column": int(roll.get("column", 0)),
+		"row": int(roll.get("row", 0)),
+		"code": str(roll.get("code", "")),
+	}
+	var raw_row := Derivation.dice_total(combat_dice) + int(strengths.modifier) - hedgehog
+	reconcile["rawRow"] = raw_row
+	reconcile["oddsOk"] = CombatOutcome.column_index(table, terrain,
+		float(strengths.attack), float(strengths.defend)) == int(reconcile.initialColumn)
+	if table.get("diceRows", []) is Array:
+		var match := Crt.match_row_index(table.get("diceRows", []), raw_row)
+		reconcile["rowOk"] = match.ok == true and int(match.value) == int(reconcile.row)
+	else:
+		reconcile["rowOk"] = false
+	return {"ok": shape.ok, "steps": steps, "reconcile": reconcile,
+		"violations": shape.violations}
+
+
+
 ## 待决窗口投影（scorpionPendingCombatDecision）；其他待决态（重掷/夺取/空中任务/炮击/机场容量）优先。
 static func pending_decision(state: Dictionary) -> Variant:
 	if state.get("combat") == null or state.get("reroll") != null or state.get("capture") != null \
@@ -263,6 +299,31 @@ static func decision(combat: Dictionary) -> Dictionary:
 		"actor": attacker if owner == "attacker" else _opponent(attacker),
 		"actionType": CombatSteps.action(step)}
 
+
+## §9.5 双方战斗强度与 §9.6 行动值差：只读盘面事实，不进状态。
+## 攻方按各自原点的进攻地形取强度，守方按守方所选地形；AG 的 antiTank 计入攻方。
+static func _strengths(state: Dictionary, combat: Dictionary, data: Dictionary, terrain: String,
+		attacking_terrain: Dictionary) -> Dictionary:
+	var frozen := str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze"
+	var anti_tank := 2 if int(combat.get("hedgehog", 0)) > 0 else 0
+	for id: String in combat.get("defenders", []):
+		var defender: Dictionary = state.get("units", {}).get(id, {})
+		anti_tank = maxi(anti_tank, int(defender.get("antiTank", 0)))
+	var attack := 0.0
+	for id: String in combat.get("attackers", []):
+		var attacker: Dictionary = state.get("units", {}).get(id, {})
+		attack += CombatTerrain.combat_strength(_facts(attacker, true,
+			str(attacking_terrain.get(attacker.get("hex", ""), terrain)), frozen, true, anti_tank))
+	var defend := 0.0
+	var internal_units: Array = combat.get("defenseInternalUnits", [])
+	for id: String in combat.get("defenders", []):
+		var defender_unit: Dictionary = state.get("units", {}).get(id, {})
+		var supplied: bool = combat.get("defenseSupplied", false) == true or internal_units.has(id)
+		defend += CombatTerrain.combat_strength(_facts(defender_unit, false, terrain, frozen, supplied, 0))
+	var attacker_leader: Dictionary = state.get("units", {}).get(str(combat.get("attackerLeader", "")), {})
+	var defender_leader: Dictionary = state.get("units", {}).get(str(combat.get("defenderLeader", "")), {})
+	var modifier := CombatTerrain.combat_rating(attacker_leader, data) - CombatTerrain.combat_rating(defender_leader, data)
+	return {"attack": attack, "defend": defend, "modifier": modifier, "frozen": frozen, "antiTank": anti_tank}
 
 static func _facts(unit: Dictionary, attacking: bool, terrain: String, frozen: bool,
 		supplied: bool, enemy_anti_tank: int) -> Dictionary:

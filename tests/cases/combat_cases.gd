@@ -83,6 +83,13 @@ static func _run_scenario(ctx: Dictionary, scenario: Dictionary, bundle: Diction
 	var expected_draws: int = 0 if not offer.is_empty() else (5 if int(roll.get("shift", 0)) != 0 else 4)
 	expect.call(int(state.get("rng", {}).get("drawCount", 0)) == draws_before + expected_draws,
 		"掷骰消耗随机数 %d 次 · %s" % [expected_draws, str(scenario.get("name", ""))])
+	var audit: Dictionary = Combat.audit_derivation(state, bundle, terrain_step.get("action", {}), board.get("table", {}))
+	expect.call(audit.get("ok", false) == true, "结算步骤形状合法 · " + str(scenario.get("name", "")))
+	var recon: Dictionary = audit.get("reconcile", {})
+	expect.call(recon.get("oddsOk", false) == true, "摊开的初始列与取列结果一致 · " + str(scenario.get("name", "")))
+	expect.call(recon.get("rowOk", false) == true, "摊开的掷骰行值与表内行一致 · " + str(scenario.get("name", "")))
+	expect.call(str(recon.get("code", "")) == str(roll.get("code", "")),
+		"摊开的结果码与掷骰结果一致 · " + str(scenario.get("name", "")))
 	_compare_step(ctx, state, terrain_step, involved, "守方地形")
 
 	var attacker_result: Dictionary = _step(steps, "attacker-result")

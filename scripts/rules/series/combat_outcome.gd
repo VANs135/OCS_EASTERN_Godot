@@ -67,6 +67,39 @@ static func parse_result_code(code: String) -> Dictionary:
 		"defender": {"loss": defender_loss, "option": defender_option},
 		"exploit": exploit, "disorganize": disorganize})
 
+## §9.7 — 原始比值：相等取 1；守方为 0 取无穷、攻方为 0 取 0；否则按"大比小、四舍五入"取整后再成倒数。
+## 这条口径的意义是不先把双方强度各自取整：2.5:2 应落 1:1 而不是 2:1。
+static func odds_value(attack: float, defend: float) -> float:
+	if attack == defend:
+		return 1.0
+	if defend == 0:
+		return INF
+	if attack == 0:
+		return 0.0
+	if attack > defend:
+		return roundf(attack / defend)
+	return 1.0 / roundf(defend / attack)
+
+
+## §9.7 — 该局落在哪一列：列标由小到大，取最后一个 `a/b ≤ 比值` 的列；表不认这套标时返回 0。
+static func column_index(table: Dictionary, terrain: String, attack: float, defend: float) -> int:
+	var columns: Variant = table.get("terrainColumns", {}).get(terrain)
+	if not columns is Array or columns.is_empty():
+		return 0
+	var odds := odds_value(attack, defend)
+	var index := 0
+	for at: int in columns.size():
+		var parts := str(columns[at]).split(":")
+		if parts.size() != 2:
+			continue
+		var a := float(parts[0])
+		var b := float(parts[1])
+		if a == 0 or b == 0:
+			continue
+		if a / b <= odds:
+			index = at
+	return index
+
 ## §9.7–§9.9 — 掷一局正规战斗：先按原始比值取 odds 列（不得先取整双方强度），
 ## 再抽 surprise(2d6) → shift(1d6) → combat(2d6)，最后按 CRT 行列取结果码。
 ## overrun 只改 surprise 阈值（≥9 加移、≤6 减移）；hedgehog 在 surprise 与行值上各减 1。
@@ -76,17 +109,7 @@ static func roll_combat(table: Dictionary, terrain: String, attack: float, defen
 	if not columns is Array or columns.is_empty() or attack < 0 or defend < 0 \
 			or not is_finite(attack + defend):
 		return Result.failure("combat_odds", "无效战斗兵力比（攻 %s / 守 %s）" % [str(attack), str(defend)])
-	var odds: float
-	if attack == defend:
-		odds = 1.0
-	elif defend == 0:
-		odds = INF
-	elif attack == 0:
-		odds = 0.0
-	elif attack > defend:
-		odds = roundf(attack / defend)
-	else:
-		odds = 1.0 / roundf(defend / attack)
+	var odds: float = odds_value(attack, defend)
 	var initial_column := 0
 	for index: int in columns.size():
 		var label: String = str(columns[index])
