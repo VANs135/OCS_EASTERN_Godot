@@ -57,6 +57,10 @@ static func requires_spotter(target_kind: String, hip_shoot: bool) -> bool:
 	return target_kind == "combat_units"
 
 
+## §10.2c、§10.3：空军轰炸与海军轰炸都不消耗补给，只有火炮轰炸要（§10.1b）。
+static func requires_supply(kind: String) -> bool:
+	return kind == "artillery"
+
 ## §10.0e-F：一次轰炸只能使用同一种类型的轰炸单位（空军／海军／火炮）。
 static func single_kind(kinds: Array) -> bool:
 	var distinct := {}

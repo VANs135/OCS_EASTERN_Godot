@@ -12,6 +12,7 @@ const WORK_BARRAGE_PATH := "res://works/third-winter/rules/barrage.gd"
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
+	_test_range(expect)
 	_test_registration(expect)
 	_test_face(expect)
 	_test_barrage_eligibility(expect)
@@ -51,3 +52,10 @@ static func _test_work_delegates(expect: Callable) -> void:
 	expect.call(source.contains("res://scripts/rules/series/artillery.gd"), "作品炮击引用通规炮兵模块")
 	expect.call(source.contains("SeriesArtillery.can_barrage"), "作品炮击资格调用通规判定")
 	expect.call(source.contains("SeriesArtillery.barrage_face"), "作品炮击面调用通规判定")
+static func _test_range(expect: Callable) -> void:
+	expect.call(SeriesArtillery.in_range(3, 1), "射程 3 可以打到 1 格")
+	expect.call(SeriesArtillery.in_range(3, 3), "射程 3 可以打到 3 格")
+	expect.call(not SeriesArtillery.in_range(3, 4), "射程 3 打不到 4 格")
+	expect.call(not SeriesArtillery.in_range(3, 0), "不能轰自己所在格")
+	expect.call(SeriesArtillery.range_ignores_weather(), "射程不受天气影响")
+	expect.call(SeriesArtillery.range_ignores_terrain(), "射程不受地形影响")

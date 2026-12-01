@@ -15,6 +15,7 @@ const WORK_BARRAGE_PATH := "res://works/third-winter/rules/barrage.gd"
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
+	_test_supply(expect)
 	_test_registration(expect)
 	_test_spotter(expect)
 	_test_spotter_shift(expect)
@@ -168,3 +169,7 @@ static func _with(source: Dictionary, key: String, value: Variant) -> Dictionary
 	var copy := source.duplicate(true)
 	copy[key] = value
 	return copy
+static func _test_supply(expect: Callable) -> void:
+	expect.call(SeriesBarrage.requires_supply("artillery"), "只有火炮轰炸消耗补给")
+	expect.call(not SeriesBarrage.requires_supply("air"), "空军轰炸不消耗补给")
+	expect.call(not SeriesBarrage.requires_supply("naval"), "海军轰炸不消耗补给")

@@ -119,3 +119,5 @@ static func _test_bombing_rules(expect: Callable) -> void:
 	expect.call(SeriesAirMission.bombing_supply_cost() == 0, "空军轰炸不消耗补给")
 	expect.call(SeriesAirMission.bombing_hex_limit_per_phase("barrage") == 1, "常规轰炸每阶段每格一次")
 	expect.call(SeriesAirMission.bombing_hex_limit_per_phase("hip-shoot") == -1, "低空扫射不限次数")
+	expect.call(SeriesAirMission.air_barrage_deactivates_after(), "轰炸后飞机立即非激活")
+	expect.call(SeriesAirMission.air_barrage_preceded_by_interception_and_flak(), "轰炸前先吃拦截与防空")

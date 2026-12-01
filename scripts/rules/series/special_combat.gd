@@ -7,8 +7,8 @@ extends RefCounted
 ## `extenderDisplacementCandidates`：对象视图 → 逐物件结果，dump 分 capturedT/destroyedT，
 ## 延补队给合法落点集，工事按 21.11c 降一级，空军基地逐机掷表并转移。
 ##
-## 条款：§9.14b/d/e/f、§16.0a（工事等级）、§16.0h（战斗与轰炸结果不缩减工事）。
-## 本模块只覆盖 9.14b/d/e/f。9.14c 运输点夺取仍由作品层按现有骰序结算；
+## 条款：§9.14b–§9.14h、§16.0a（工事等级）、§16.0h（战斗与轰炸结果不缩减工事）。
+## 本模块覆盖 9.14b/d/e/f/g/h。9.14c 运输点夺取仍由作品层按现有骰序结算；
 ## 格号、骰序、控制记录与作品例外（TTW 1.1b/2.2h）留在作品层。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -204,6 +204,10 @@ static func resolve_special_combat(input: Dictionary) -> Dictionary:
 					"hedgehogLevelAfter": after,
 					"detail": "环形工事被夺取：等级 %d → %d（21.11c 夺取降 1 级）" % [level, after],
 				})
+			"ship":
+				outcomes.append({"kind": "ship", "id": str(item.get("id", "")), "result": "destroyed", "detail": "舰船被摧毁（9.14g）"})
+			"port":
+				outcomes.append({"kind": "port", "id": str(item.get("id", "")), "result": "captured", "to": entering_side, "usableImmediately": true, "detail": "港口被夺取，可立即用于海运与追溯补给源（9.14h）"})
 			_:
 				outcomes.append(_unchanged(item, "未登记类别"))
 
@@ -302,3 +306,11 @@ static func _row_of(hex: String) -> int:
 		return 0
 	var parts := normalized.substr(1).split(".")
 	return int(parts[1])
+## 9.14g — 敌方可攻击单位进入有敌方舰船（含作登陆艇使用的 DUKW）的格，舰船被摧毁。
+static func ships_destroyed_on_capture() -> bool:
+	return true
+
+
+## 9.14h — 港口被夺取后立即可用于海运，也可作为追溯补给源。
+static func port_usable_immediately_after_capture() -> bool:
+	return true

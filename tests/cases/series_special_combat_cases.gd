@@ -15,6 +15,7 @@ const WORK_EXTENDER_PATH := "res://works/third-winter/rules/extender.gd"
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
+	_test_naval_and_port(expect)
 	_test_registration(expect)
 	if not _test_api(expect):
 		return
@@ -311,3 +312,19 @@ static func _input(overrides: Dictionary) -> Dictionary:
 	}
 	base.merge(overrides, true)
 	return base
+static func _test_naval_and_port(expect: Callable) -> void:
+	expect.call(SpecialCombat.ships_destroyed_on_capture(), "舰船在进格时被摧毁")
+	expect.call(SpecialCombat.port_usable_immediately_after_capture(), "港口夺取后立即可用")
+	var ship := SpecialCombat.resolve_special_combat({"hex": "A.1", "enteringSide": "axis",
+		"attackCapableUnitEnters": true,
+		"objects": [{"kind": "ship", "id": "s1", "owner": "soviet", "hex": "A.1"}]})
+	expect.call(ship.ok, "舰船进格结算成功")
+	expect.call(str(ship.value.get("objects", [])[0].get("result", "")) == "destroyed",
+		"舰船结果为摧毁（9.14g）")
+	var port := SpecialCombat.resolve_special_combat({"hex": "A.1", "enteringSide": "axis",
+		"attackCapableUnitEnters": true,
+		"objects": [{"kind": "port", "id": "p1", "owner": "soviet", "hex": "A.1"}]})
+	expect.call(port.ok, "港口进格结算成功")
+	var port_out: Dictionary = port.value.get("objects", [])[0]
+	expect.call(str(port_out.get("result", "")) == "captured", "港口结果为夺取（9.14h）")
+	expect.call(port_out.get("usableImmediately", false) == true, "夺取的港口立即可用")

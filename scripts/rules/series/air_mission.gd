@@ -90,7 +90,7 @@ static func cargo_capacity_after_loss(capacity: int, step_lost: bool) -> int:
 	if capacity <= 1:
 		return capacity
 	return int(ceil(float(capacity) / 2.0))
-## §14.7c — 近距离轰炸：全部任务飞机都在起飞基地 10 格内才成立。
+## §10.2b/§14.7c — 近距离轰炸：全部任务飞机都在起飞基地 10 格内才成立。
 const CLOSE_RANGE_HEXES := 10
 
 
@@ -116,7 +116,7 @@ static func can_strafe(is_strategic_bomber: bool, aircraft_count: int, has_natio
 	return aircraft_count == 1
 
 
-## §14.7c — 所有飞机都在起飞基地 10 格以内时才有近距离横移；战略轰炸机永远没有。
+## §10.2b/§14.7c — 所有飞机都在起飞基地 10 格以内时才有近距离横移；战略轰炸机永远没有。
 static func close_range_bonus_ok(max_distance_from_takeoff: int, is_strategic_bomber: bool) -> bool:
 	if is_strategic_bomber:
 		return false
@@ -138,3 +138,12 @@ static func bombing_hex_limit_per_phase(kind: String) -> int:
 	if kind == "hip-shoot" or kind == "strafing":
 		return -1
 	return 1
+
+## §10.2a — 空军轰炸在轰炸环节把飞机放在目标格上结算；结算后必须返基地并立即非激活。
+static func air_barrage_deactivates_after() -> bool:
+	return true
+
+
+## §10.2a — 执行轰炸的飞机先吃拦截（§14.5）与防空（§14.4）。
+static func air_barrage_preceded_by_interception_and_flak() -> bool:
+	return true
