@@ -1600,7 +1600,7 @@ static func _cell(table: Dictionary, row: int, column: int) -> String:
 
 static func _load_table(file_name: String) -> Dictionary:
 	var base := ProjectSettings.globalize_path("res://").trim_suffix("/")
-	var path := (base + "/data/tables/" + file_name).simplify_path()
+	var path := (base + "/scripts/rules/series/data/tables/" + file_name).simplify_path()
 	return Crt.load_table(path)
 
 

@@ -2,14 +2,14 @@ extends RefCounted
 
 ## CRT 取表（OCS 9.9）。
 ## 移植自 packages/series/src/tables/crt.ts 与 packages/series/src/tables/lookup.ts。
-## 表默认经 table_loader 从通规数据目录 packages/series/data/tables 装载；
+## 表默认经 table_loader 从通规集自带目录 scripts/rules/series/data/tables 装载；
 ## 环境变量 OCS_V43_CRT 或显式路径仅作本机覆盖（同 TS loadLocalScorpion 口径）。
 ## 取表失败返回 Result.failure 风格字典，不抛崩溃。
 
 const Result := preload("res://scripts/core/result.gd")
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
 
-const SERIES_TABLE_DIR_REL := "data/tables"
+const SERIES_TABLE_DIR_REL := "scripts/rules/series/data/tables"
 const CRT_RULE := "OCS v4.3 §9.9"
 
 

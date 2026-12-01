@@ -724,5 +724,5 @@ static func _units_by_hex(units: Dictionary) -> Dictionary:
 
 static func _barrage_table() -> Dictionary:
 	var base := ProjectSettings.globalize_path("res://").trim_suffix("/")
-	var path := (base + "/data/tables/ocs-v43-barrage.json").simplify_path()
+	var path := (base + "/scripts/rules/series/data/tables/ocs-v43-barrage.json").simplify_path()
 	return Crt.load_table(path)

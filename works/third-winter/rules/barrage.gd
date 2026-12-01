@@ -21,7 +21,7 @@ const BarrageResolution := preload("res://scripts/rules/series/barrage_resolutio
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
-const SERIES_TABLE_DIR_REL := "data/tables"
+const SERIES_TABLE_DIR_REL := "scripts/rules/series/data/tables"
 const BARRAGE_RULE := "OCS v4.3 §10.0"
 const FACILITY_RULE := "OCS v4.3 §10.0c"
 ## OCS v4.3 通规：地面炮兵可在反应 / 战斗 / 追击阶段开火（series fire-timing.ts）。

@@ -153,7 +153,7 @@ static func _check_refusals(expect: Callable) -> void:
 
 static func _check_tables(expect: Callable) -> void:
 	var loaded := TableLoader.load_table("crt",
-		["res://data/tables"], "OCS v4.3 §9.9")
+		["res://scripts/rules/series/data/tables"], "OCS v4.3 §9.9")
 	expect.call(loaded.ok, "通规表可从通规数据目录装载")
 	if not loaded.ok:
 		return
@@ -168,7 +168,7 @@ static func _check_tables(expect: Callable) -> void:
 	var table := Rules.table(compiled.value, "crt")
 	expect.call(table.ok and table.value.layer == "series" and table.value.value == loaded.value.value,
 		"编译后的表值与数据层同源")
-	var missing := TableLoader.load_table("unknown", ["res://data/tables"])
+	var missing := TableLoader.load_table("unknown", ["res://scripts/rules/series/data/tables"])
 	expect.call(not missing.ok and missing.get("errorCode") == "series:table-missing",
 		"缺表返回稳定错误码")
 
