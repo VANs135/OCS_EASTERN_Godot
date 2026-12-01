@@ -26,76 +26,8 @@ const RESOLVE_OPTION_LIMIT := 24
 ## attacker, defender, exploit, disorganize })。
 static func roll_combat(table: Dictionary, terrain: String, attack: float, defend: float,
 		modifier: int, hedgehog: int, rolls: RefCounted, overrun: bool = false) -> Dictionary:
-	var columns: Variant = table.get("terrainColumns", {}).get(terrain)
-	if not columns is Array or columns.is_empty() or attack < 0 or defend < 0 \
-			or not is_finite(attack + defend):
-		return Result.failure("combat_odds", "无效战斗兵力比（攻 %s / 守 %s）" % [str(attack), str(defend)])
-	var odds: float
-	if attack == defend:
-		odds = 1.0
-	elif defend == 0:
-		odds = INF
-	elif attack == 0:
-		odds = 0.0
-	elif attack > defend:
-		odds = roundf(attack / defend)
-	else:
-		odds = 1.0 / roundf(defend / attack)
-	var initial_column := 0
-	for index: int in columns.size():
-		var label: String = str(columns[index])
-		var parts := label.split(":")
-		if parts.size() != 2:
-			return Result.failure("crt_column", "无效 CRT 列标：%s" % label)
-		var a := float(parts[0])
-		var b := float(parts[1])
-		if a == 0 or b == 0:
-			return Result.failure("crt_column", "无效 CRT 列标：%s" % label)
-		if a / b <= odds:
-			initial_column = index
-	var surprise: Array = rolls.two({"kind": "surprise"})
-	if rolls.failed():
-		return rolls.error
-	if surprise.size() != 2:
-		return Result.failure("combat_dice", "战斗掷骰须含 2 枚 surprise 骰")
-	var surprise_total: int = int(surprise[0]) + int(surprise[1]) + modifier - (1 if hedgehog > 0 else 0)
-	var high := 9 if overrun else 10
-	var low := 6 if overrun else 5
-	var shift: int = 0
-	if surprise_total >= high:
-		shift = rolls.one({"kind": "surprise-shift"})
-	elif surprise_total <= low:
-		shift = -rolls.one({"kind": "surprise-shift"})
-	if rolls.failed():
-		return rolls.error
-	var column: int = clampi(initial_column + shift, 0, columns.size() - 1)
-	var combat: Array = rolls.two({"kind": "combat"})
-	if rolls.failed():
-		return rolls.error
-	if combat.size() != 2:
-		return Result.failure("combat_dice", "战斗掷骰须含 2 枚 combat 骰")
-	var row_match := Crt.match_row_index(table.get("diceRows", []),
-		int(combat[0]) + int(combat[1]) + modifier - hedgehog, "crt")
-	if not row_match.ok:
-		return row_match
-	var row: int = int(row_match.value)
-	var matrix: Array = table.get("matrix", [])
-	if row < 0 or row >= matrix.size():
-		return Result.failure("crt_row", "CRT 行越界：%d" % row)
-	var matrix_row: Array = matrix[row]
-	if column < 0 or column >= matrix_row.size():
-		return Result.failure("crt_column", "CRT 列越界：%d" % column)
-	var code: String = str(matrix_row[column])
-	var parsed := _parse_combat_result(code)
-	if not parsed.ok:
-		return parsed
-	var value: Dictionary = parsed.value
-	return Result.success({"code": code, "initialColumn": initial_column, "column": column, "row": row,
-		"surpriseDice": surprise, "shift": shift, "combatDice": combat,
-		"attacker": value.attacker, "defender": value.defender,
-		"exploit": value.exploit, "disorganize": value.disorganize})
-
-
+	# §9.7–§9.9 的取列、surprise/shift 阈值与 CRT 行列全部在通规 combat_outcome.gd。
+	return SeriesOutcome.roll_combat(table, terrain, attack, defend, modifier, hedgehog, rolls, overrun)
 ## 结算一方的战斗结果（攻方或守方窗口）。action: { lossOrder, optionLosses,
 ## ignoreDefenderOption?, retreats, remnants? }。返回 Result.success({ state, advanced?, granted? })。
 static func resolve(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
