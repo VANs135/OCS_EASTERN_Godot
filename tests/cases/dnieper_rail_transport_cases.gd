@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 剧本 01 铁路运输 13.3a/e/f 原生用例：运力表、RE 当量、复线/破路倍率、
-## 逐格路线合法性。登车/卸货/货载占用仍属未迁移的 campaign-rail-transport。
+## 剧本 01 铁路运输 13.3a–f 原生用例：运力表、RE 当量、复线/破路倍率、逐格路线合法性，
+## 以及登车/铁路移动/卸货三类动作的门槛与记账（§13.3b 窗口、§13.3a 运力、§13.3c 卸货格）。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const DnieperRailTransport := preload("res://works/third-winter/rules/dnieper_rail_transport.gd")
@@ -16,6 +16,7 @@ static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	_check_capacity(expect)
 	_check_cargo(expect)
+	_check_actions(expect)
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
 	expect.call(bundle.ok, bundle.get("errorMessage", "01 铁路运输数据包可读"))
 	if not bundle.ok:
@@ -103,3 +104,169 @@ static func _check_routes(expect: Callable, graph: Dictionary) -> void:
 	var axis_double := DnieperRailTransport.inspect(["A10.26", "A10.25", "A11.25"], graph, {}, "axis")
 	expect.call(axis_double.get("ok") == true and axis_double.get("entirePathMultiTrack") == true,
 		"A10.26→A10.25→A11.25 全程复线")
+
+
+## §13.3b：铁路运力只在移动阶段、只有行动方能用；登车不扣运力，运行才按当量扣。
+static func _check_actions(expect: Callable) -> void:
+	var data := _fixture_data()
+
+	var combat_phase := _fixture_state()
+	combat_phase.cursor.phase = "combat"
+	var out_of_phase: Dictionary = DnieperRailTransport.apply(combat_phase, "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(not out_of_phase.ok and str(out_of_phase.get("errorCode", "")) == "rail_phase",
+		"非移动阶段不能登车")
+
+	# 越权两种：替对方调运力（rail_side）、给对方的单位登车（rail_unit）。
+	var other_side: Dictionary = DnieperRailTransport.apply(_fixture_state(), "soviet",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u2"}, data)
+	expect.call(not other_side.ok and str(other_side.get("errorCode", "")) == "rail_side",
+		"非行动方不能调度铁路运输")
+	var enemy_unit: Dictionary = DnieperRailTransport.apply(_fixture_state(), "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u2"}, data)
+	expect.call(not enemy_unit.ok and str(enemy_unit.get("errorCode", "")) == "rail_unit",
+		"不能替对方的单位登车")
+
+	# 登车：本格在可用轨距的铁路网里，记账到 aboard，但不扣运力。
+	var loaded: Dictionary = DnieperRailTransport.apply(_fixture_state(), "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(loaded.ok, "铁路格上的本方单位可以登车：" + str(loaded.get("errorMessage", "")))
+	expect.call((loaded.value.railTransport.aboard as Array).has("u1"), "登车记账到 aboard")
+	expect.call(float(loaded.value.railTransport.used) == 0.0, "登车不扣运力")
+
+	var off_rail := _fixture_state()
+	off_rail.opening.units.u1.hex = "f1"
+	var bad_hex: Dictionary = DnieperRailTransport.apply(off_rail, "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(not bad_hex.ok and str(bad_hex.get("errorCode", "")) == "rail_hex",
+		"不在铁路格的单位不能登车")
+
+	var boarded := _fixture_state()
+	boarded.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
+	var twice: Dictionary = DnieperRailTransport.apply(boarded, "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(not twice.ok and str(twice.get("errorCode", "")) == "rail_aboard", "不能重复登车")
+
+	# 宽轨对苏军可用、对轴心不可用：同一张图换 ledger 就该被拒。
+	var broad := _fixture_data()
+	broad.view.railGauge = {"h1|h2": "broad", "h2|h3": "broad"}
+	var axis_broad: Dictionary = DnieperRailTransport.apply(_fixture_state(), "axis",
+		{"type": DnieperRailTransport.TYPE_LOAD, "unitId": "u1"}, broad)
+	expect.call(not axis_broad.ok and str(axis_broad.get("errorCode", "")) == "rail_hex",
+		"轴心不能登宽轨车")
+
+	# 铁路移动：RE 2 × 1.0 = 2 点，跑完就下车待卸。
+	var moved: Dictionary = DnieperRailTransport.apply(boarded, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(moved.ok, "铁路移动通过：" + str(moved.get("errorMessage", "")))
+	expect.call(str(moved.value.opening.units.u1.hex) == "h2", "到达终点格")
+	expect.call(float(moved.value.railTransport.used) == 2.0, "RE 2 扣 2 点运力")
+	expect.call((moved.value.railTransport.aboard as Array).is_empty(), "运行后下车待卸")
+
+	var not_aboard: Dictionary = DnieperRailTransport.apply(_fixture_state(), "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(not not_aboard.ok and str(not_aboard.get("errorCode", "")) == "rail_aboard",
+		"没登车不能沿铁路走")
+
+	var multitrack := _fixture_state()
+	multitrack.opening.units.u1.hex = "h3"
+	multitrack.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
+	var half: Dictionary = DnieperRailTransport.apply(multitrack, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h3", "h4"]}, data)
+	expect.call(half.ok and float(half.value.railTransport.used) == 1.0, "全程复线运力减半")
+
+	var busting := _fixture_state()
+	busting.trainbusting = {"h2": true}
+	busting.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
+	var doubled: Dictionary = DnieperRailTransport.apply(busting, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(doubled.ok and float(doubled.value.railTransport.used) == 4.0, "破路区运力翻倍")
+
+	var blocked := _fixture_state()
+	blocked.opening.units.e1 = {"side": "soviet", "hex": "h2", "combat": true, "kind": "land"}
+	blocked.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
+	var stopped: Dictionary = DnieperRailTransport.apply(blocked, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(not stopped.ok and str(stopped.get("errorCode", "")) == "rail-enemy-combat",
+		"敌方战斗单位格不能通过")
+
+	var poor := _fixture_state()
+	poor.railTransport = {"turn": 1, "side": "axis", "used": 9.0, "aboard": ["u1"], "moved": []}
+	var short: Dictionary = DnieperRailTransport.apply(poor, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(not short.ok and str(short.get("errorCode", "")) == "rail_capacity", "运力不足整笔拒绝")
+	expect.call(str(poor.opening.units.u1.hex) == "h1", "被拒后单位仍在原格")
+
+	var no_rail: Dictionary = DnieperRailTransport.apply(boarded, "axis",
+		{"type": DnieperRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "f1"]}, data)
+	expect.call(not no_rail.ok and str(no_rail.get("errorCode", "")) == "rail-not-connected",
+		"没有印刷铁路的边不能走")
+
+	# §13.3c：卸货格要有节点、己方控制、铁路路径通补给源。
+	var unload := _fixture_state()
+	unload.opening.units.u1.hex = "h2"
+	unload.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var unloaded: Dictionary = DnieperRailTransport.apply(unload, "axis",
+		{"type": DnieperRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(unloaded.ok, "村庄格可卸货：" + str(unloaded.get("errorMessage", "")))
+	expect.call((unloaded.value.railTransport.aboard as Array).is_empty(), "卸货后清 aboard")
+
+	var no_trace := _fixture_state()
+	no_trace.opening.units.u1.hex = "h2"
+	no_trace.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var cut: Dictionary = DnieperRailTransport.apply(no_trace, "axis",
+		{"type": DnieperRailTransport.TYPE_UNLOAD, "unitId": "u1"}, data)
+	expect.call(not cut.ok and str(cut.get("errorCode", "")) == "rail_unload_trace",
+		"铁路路径不通补给源不能卸货")
+
+	var no_node := _fixture_state()
+	no_node.opening.units.u1.hex = "h3"
+	no_node.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var open_hex: Dictionary = DnieperRailTransport.apply(no_node, "axis",
+		{"type": DnieperRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(not open_hex.ok and str(open_hex.get("errorCode", "")) == "rail_unload_hex",
+		"空地不能卸货")
+
+	var enemy_control := _fixture_state()
+	enemy_control.opening.units.u1.hex = "h2"
+	enemy_control.opening.hexControl = {"h2": "soviet"}
+	enemy_control.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var lost: Dictionary = DnieperRailTransport.apply(enemy_control, "axis",
+		{"type": DnieperRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(not lost.ok and str(lost.get("errorCode", "")) == "rail_unload_control",
+		"不在本方控制的格不能卸货")
+
+	# §13.3b：运力不结转，换回合就清零。
+	var carried := _fixture_state()
+	carried.railTransport = {"turn": 1, "side": "axis", "used": 4.0, "aboard": [], "moved": []}
+	expect.call(DnieperRailTransport.spent(carried, "axis") == 4.0, "本回合已用运力可读")
+	carried.turn = 2
+	expect.call(DnieperRailTransport.spent(carried, "axis") == 0.0, "运力不结转到下一回合")
+
+
+## h1(Open)—h2(Village)—h3(Open)—h4(Major City) 一条印刷铁路；f1 是铁路外的空地。
+static func _fixture_data() -> Dictionary:
+	return {"view": {
+		"mapGraph": {
+			"neighbors": {"h1": ["h2", "f1"], "h2": ["h1", "h3"], "h3": ["h2", "h4"],
+				"h4": ["h3"], "f1": ["h1"]},
+			"edges": {"h1|h2": {"rail": "single"}, "h2|h3": {"rail": "single"},
+				"h3|h4": {"rail": "double"}},
+			"railGauge": {},
+			"terrains": {"h1": ["Open"], "h2": ["Village"], "h3": ["Open"],
+				"h4": ["Major City"], "f1": ["Open"]}},
+		"railGauge": {}}}
+
+
+static func _fixture_state() -> Dictionary:
+	return {
+		"kind": "playing",
+		"turn": 1,
+		"cursor": {"phase": "movement", "phasing": "axis"},
+		"opening": {
+			"units": {
+				"u1": {"side": "axis", "hex": "h1", "kind": "land", "printedRe": 2},
+				"u2": {"side": "soviet", "hex": "x9", "kind": "land", "printedRe": 2}},
+			"hexControl": {"h1": "axis", "h2": "axis", "h3": "axis", "h4": "soviet"}},
+		"railTransport": null,
+	}
