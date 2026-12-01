@@ -6,10 +6,10 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
-const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
-const DnieperSupply := preload("res://works/third-winter/rules/dnieper_supply.gd")
-const DnieperFuel := preload("res://works/third-winter/rules/dnieper_fuel.gd")
-const SupplyStage := preload("res://works/third-winter/rules/dnieper_supply_stage.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 
 ## p.62：29 坦克军在被释放前不得移动。父标记不进 units，按印面名识别。
 const TANK_CORPS_HOLD := "ttw-scenario-9:29th-tank-corps"
@@ -43,9 +43,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_MOVE:
 			return _move(state, actor, action, data)
 		TYPE_FUEL:
-			var fueled := DnieperFuel.apply(state, actor, action, data)
+			var fueled := CampaignFuel.apply(state, actor, action, data)
 			if fueled.ok and fueled.value is Dictionary:
-				# DnieperFuel 只改 opening.units；回合骨架以 units 为准，重新合流。
+				# CampaignFuel 只改 opening.units；回合骨架以 units 为准，重新合流。
 				(fueled.value as Dictionary)["units"] = (fueled.value as Dictionary)["opening"]["units"]
 			return fueled
 		TYPE_END_MOVEMENT:
@@ -225,7 +225,7 @@ static func check_move(state: Dictionary, actor: String, unit_id: String, path: 
 		return _refuse("movement_hold", "29 坦克军尚未释放")
 	if (state.get("moved", []) as Array).has(unit_id):
 		return _refuse("movement_spent", "该算子本阶段已经移动")
-	var profile := DnieperMovement.movement_profile(unit, data)
+	var profile := CampaignMovement.movement_profile(unit, data)
 	var allowance := float(profile.get("allowance", 0))
 	var mobility := str(profile.get("mobility", "leg"))
 	if allowance <= 0:
@@ -234,7 +234,7 @@ static func check_move(state: Dictionary, actor: String, unit_id: String, path: 
 		return _refuse("movement_fuel", "机械化单位需要先加油")
 	if path.is_empty():
 		return _refuse("movement_path", "请选择移动路线")
-	var facts := DnieperSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
+	var facts := CampaignSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
 	var enemy_combat := _hex_set(facts.get("enemyCombat", []))
 	var zoc := _hex_set(facts.get("unnegatedEnemyZoc", []))
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})

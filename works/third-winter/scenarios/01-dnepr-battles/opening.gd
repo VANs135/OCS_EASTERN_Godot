@@ -4,8 +4,8 @@ extends RefCounted
 ## 初设已由剧本书固定（774 条固定初设 + 可选池），这里不做警戒抽签，
 ## 也不改任何印刷归属：盘面事实一律取 TS `prepareDnieperBoard` 的导出包。
 
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 
 
 static func create_record(facts: Dictionary, seed: float = 20261127.0, campaign_data: Dictionary = {}) -> Dictionary:
-	return DnieperCampaign.create_record(facts, seed, campaign_data)
+	return Campaign.create_record(facts, seed, campaign_data)

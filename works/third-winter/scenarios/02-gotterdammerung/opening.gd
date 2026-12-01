@@ -4,8 +4,8 @@ extends RefCounted
 ## 初设阶段只保留 OCS 5.7 的预备标记与结束初设；随机警戒/任意机场飞机不代玩家选择。
 ## 数据缺口由导出器写进 campaign.gaps。
 
-const DnieperCampaign := preload("res://works/third-winter/rules/dnieper_campaign.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 
 
 static func create_record(facts: Dictionary, seed: float, data: Dictionary = {}) -> Dictionary:
-	return DnieperCampaign.create_record(facts.duplicate(true), seed, data)
+	return Campaign.create_record(facts.duplicate(true), seed, data)
