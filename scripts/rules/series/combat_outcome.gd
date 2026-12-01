@@ -67,6 +67,17 @@ static func parse_result_code(code: String) -> Dictionary:
 		"defender": {"loss": defender_loss, "option": defender_option},
 		"exploit": exploit, "disorganize": disorganize})
 
+## §9.8 — 奇袭阈值判定：正规战 ≥10 加移、≤5 减移；突袭阈值为 ≥9 与 ≤6。
+## 返回 "high"/"low"/"none"，横移掷骰与"是否横移"由调用方接着做。
+static func surprise_band(surprise_total: int, overrun: bool = false) -> String:
+	var high := 9 if overrun else 10
+	var low := 6 if overrun else 5
+	if surprise_total >= high:
+		return "high"
+	if surprise_total <= low:
+		return "low"
+	return "none"
+
 ## §9.7 — 原始比值：相等取 1；守方为 0 取无穷、攻方为 0 取 0；否则按"大比小、四舍五入"取整后再成倒数。
 ## 这条口径的意义是不先把双方强度各自取整：2.5:2 应落 1:1 而不是 2:1。
 static func odds_value(attack: float, defend: float) -> float:
@@ -128,12 +139,11 @@ static func roll_combat(table: Dictionary, terrain: String, attack: float, defen
 	if surprise.size() != 2:
 		return Result.failure("combat_dice", "战斗掷骰须含 2 枚 surprise 骰")
 	var surprise_total: int = int(surprise[0]) + int(surprise[1]) + modifier - (1 if hedgehog > 0 else 0)
-	var high := 9 if overrun else 10
-	var low := 6 if overrun else 5
+	var band := surprise_band(surprise_total, overrun)
 	var shift: int = 0
-	if surprise_total >= high:
+	if band == "high":
 		shift = rolls.one({"kind": "surprise-shift"})
-	elif surprise_total <= low:
+	elif band == "low":
 		shift = -rolls.one({"kind": "surprise-shift"})
 	if rolls.failed():
 		return rolls.error
