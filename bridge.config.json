@@ -1,0 +1,7 @@
+{
+  "seed": 20261127,
+  "native": true,
+  "native_data": "data/packs/08-opening-data.json",
+  "map_root": "data/map",
+  "asset_root": "assets/images"
+}
