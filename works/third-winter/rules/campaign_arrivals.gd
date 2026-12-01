@@ -7,7 +7,13 @@ extends RefCounted
 const INF := 999999
 
 const CHANNELS := ["fixed-hex", "city", "front-hq", "army-or-army-group-hq", "airbase",
-	"lvov-west-edge", "east-edge-row"]
+	"lvov-west-edge", "east-edge-row", "rvgk", "dead-pile", "variable", "army-hq", "quantity"]
+
+## 不落在地图上的两种入场：进 RVGK 盒（TTW 3.5c）与直接进死人堆。
+const OFF_MAP := ["rvgk", "dead-pile"]
+
+## TTW 日程表把“直接进死人堆”写成 operation.kind，而不是到达通道。
+const DEAD_PILE := "dead-pile"
 
 const WITHDRAW := "withdraw"
 
@@ -22,13 +28,51 @@ static func withdraws(order: Dictionary) -> bool:
 
 static func supports(order: Dictionary) -> bool:
 	var operation: Dictionary = order.get("operation", {})
-	if str(operation.get("kind", "")) != "arrival":
+	var op_kind := str(operation.get("kind", ""))
+	if op_kind == DEAD_PILE:
+		return true
+	if op_kind != "arrival":
 		return false
 	var channel: Dictionary = operation.get("channel", {})
 	var kind := str(channel.get("kind", ""))
 	if not CHANNELS.has(kind):
 		return false
 	return true
+
+
+## 到达令若本身就是离图落位（进 RVGK 盒、进死人堆），返回通道名；否则空串。
+static func off_map_kind(order: Dictionary) -> String:
+	var operation: Dictionary = order.get("operation", {})
+	var op_kind := str(operation.get("kind", ""))
+	if op_kind == DEAD_PILE:
+		return DEAD_PILE
+	if op_kind != "arrival":
+		return ""
+	var kind := str(operation.get("channel", {}).get("kind", ""))
+	return kind if OFF_MAP.has(kind) else ""
+
+
+## 掷骰到达的骰子区间；不是这类订单时返回空表。落在区间内才来，区间外本回合不到。
+static func variable_roll(order: Dictionary) -> Dictionary:
+	var operation: Dictionary = order.get("operation", {})
+	if str(operation.get("kind", "")) != "arrival":
+		return {}
+	var channel: Dictionary = operation.get("channel", {})
+	if str(channel.get("kind", "")) != "variable":
+		return {}
+	var roll: Variant = channel.get("roll", {})
+	return roll if roll is Dictionary else {}
+
+
+## 掷骰定额到达的参数：die（掷几颗）、subtract（减几）、counter（入册的算子定义）。
+static func quantity_spec(order: Dictionary) -> Dictionary:
+	var operation: Dictionary = order.get("operation", {})
+	if str(operation.get("kind", "")) != "arrival":
+		return {}
+	var channel: Dictionary = operation.get("channel", {})
+	if str(channel.get("kind", "")) != "quantity":
+		return {}
+	return channel
 
 
 ## 返回 格 → 本单可放入的数量。固定格与 HQ 用 INF；机场用剩余活跃容量。
@@ -46,6 +90,20 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 		return _west_edge_candidates(channel, enemy_hexes, available, graph)
 	if channel_kind == "east-edge-row":
 		return _east_edge_row_candidates(channel, enemy_hexes, available, graph)
+	## 掷骰到达：掷骰只决定“来没来”，落点按内层通道判（TTW 轴心到达表 Variable 行）。
+	if channel_kind == "variable":
+		var inner: Variant = channel.get("channel", {})
+		if inner is Dictionary and not (inner as Dictionary).is_empty():
+			return candidates({"kind": "arrival", "channel": inner}, side, sites, enemy_hexes,
+				active_at, available, graph)
+		return result
+	## 掷骰定额到达（如 “roll one die and subtract one” 的装备标记）：落点同样看内层通道。
+	if channel_kind == "quantity":
+		var inner_qty: Variant = channel.get("channel", {})
+		if inner_qty is Dictionary and not (inner_qty as Dictionary).is_empty():
+			return candidates({"kind": "arrival", "channel": inner_qty}, side, sites, enemy_hexes,
+				active_at, available, graph)
+		return result
 	if channel_kind == "fixed-hex" or channel_kind == "city":
 		return _hex_list_candidates(channel, enemy_hexes, available, graph)
 	var panels := _panels(channel)
@@ -85,6 +143,9 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 			result[hex] = INF
 		elif channel_kind == "army-or-army-group-hq" and side == "axis" \
 				and (kind == "army-hq" or kind == "army-group-hq") and site.get("detrainable") == true:
+			result[hex] = INF
+		elif channel_kind == "army-hq" and side == "axis" \
+				and kind == "army-hq" and site.get("detrainable") == true:
 			result[hex] = INF
 	return result
 

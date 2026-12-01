@@ -49,7 +49,8 @@ static func base_status(order: Dictionary, window: Dictionary, bindings: Diction
 			return {"status": "counter-unavailable", "counterIds": counter_ids}
 	var operation: Dictionary = order.get("operation", {})
 	var operation_kind := str(operation.get("kind", ""))
-	if operation_kind != "arrival" and operation_kind != "withdraw":
+	## 进死人堆也是可结算的到达令（OCS 13.3 的 dead pile），不落地图但要入册。
+	if operation_kind != "arrival" and operation_kind != "withdraw" and operation_kind != "dead-pile":
 		return {"status": "unsupported", "counterIds": counter_ids,
 			"operation": operation_kind}
 	return {"status": "ready", "counterIds": counter_ids}

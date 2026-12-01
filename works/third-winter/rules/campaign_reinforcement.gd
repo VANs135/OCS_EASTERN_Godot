@@ -5,6 +5,7 @@ extends RefCounted
 ## 本切片只接日程段的到达与补给点；补给表、补员、重建仍未迁移。
 
 const Result := preload("res://scripts/core/result.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Schedule := preload("res://works/third-winter/rules/reinforcement_schedule.gd")
 const Arrivals := preload("res://works/third-winter/rules/campaign_arrivals.gd")
 const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
@@ -90,10 +91,22 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 			if Arrivals.withdraws(order):
 				item["withdraw"] = true
 			elif Arrivals.supports(order):
-				item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available,
-					_graph(data))
-				if (item.candidates as Dictionary).is_empty():
-					item["status"] = "no-destination"
+				var off_map := Arrivals.off_map_kind(order)
+				if off_map != "":
+					item["offMap"] = off_map
+					item["candidates"] = {}
+				else:
+					item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available,
+						_graph(data))
+					var roll := Arrivals.variable_roll(order)
+					if not roll.is_empty():
+						item["variable"] = roll
+					if not Arrivals.quantity_spec(order).is_empty():
+						item["quantity"] = true
+					# 掷骰到达先掷骰再要落点：没掷骰就不能用“没有到达格”把单压住。
+					if (item.candidates as Dictionary).is_empty() and roll.is_empty() \
+							and Arrivals.quantity_spec(order).is_empty():
+						item["status"] = "no-destination"
 			else:
 				item["status"] = "unsupported"
 		result.append(item)
@@ -198,6 +211,10 @@ static func _execute(state: Dictionary, actor: String, action: Dictionary, data:
 		return _place_supply(next, actor, order, item, action)
 	if item.get("withdraw", false):
 		return _withdraw(next, actor, order)
+	if item.get("offMap"):
+		return _place_off_map(next, actor, order, item, action, data)
+	if not Arrivals.quantity_spec(order).is_empty():
+		return _place_quantity(next, actor, order, item, action, data)
 	return _place_arrival(next, actor, order, item, action, data)
 
 
@@ -220,6 +237,17 @@ static func _withdraw(state: Dictionary, actor: String, order: Dictionary) -> Di
 
 static func _place_arrival(state: Dictionary, actor: String, order: Dictionary, item: Dictionary,
 		action: Dictionary, data: Dictionary) -> Dictionary:
+	var roll := Arrivals.variable_roll(order)
+	if not roll.is_empty():
+		var draw := Rng.roll_1d6(state.get("rng", {}))
+		if not draw.ok:
+			return draw
+		state["rng"] = draw.value.rng
+		var die := int(draw.value.value.total)
+		if die < int(roll.get("min", 1)) or die > int(roll.get("max", 6)):
+			# 轴心到达表 Variable 行：未中区间则本回合不来，该单按“已处理”收掉。
+			_settle(state, str(order.id))
+			return Result.success(state)
 	var counter_ids: Array = item.get("counterIds", [])
 	var input: Variant = action.get("placements")
 	if not input is Array or (input as Array).size() != counter_ids.size():
@@ -250,6 +278,67 @@ static func _place_arrival(state: Dictionary, actor: String, order: Dictionary, 
 			return Result.failure("campaign_reinforcement_missing_definition", "增援令缺少算子定义：%s" % definition_id)
 		state.opening.units[counter_id] = _counter(actor, definition_id, definition, str(placed[counter_id]))
 	_settle(state, str(order.id))
+	return Result.success(state)
+
+
+## 离图入场：进 RVGK 盒的单位当回合不上地图（TTW 3.5c），进死人堆的只入册。
+## 盒由玩家指定（3.5c“放到 RVGK-1 或 RVGK-2”），不给盒号即不接受。
+static func _place_off_map(state: Dictionary, actor: String, order: Dictionary, item: Dictionary,
+		action: Dictionary, data: Dictionary) -> Dictionary:
+	var kind := str(item.get("offMap", ""))
+	var box := str(action.get("box", ""))
+	if kind == "rvgk" and not (box == "1" or box == "2"):
+		return Result.failure("campaign_reinforcement_bad_box", "进 RVGK 盒必须指定 1 或 2 号盒")
+	var counter_ids: Array = item.get("counterIds", [])
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var definition_id := str(order.get("definition", ""))
+	var definition: Dictionary = definitions.get(definition_id, {})
+	if counter_ids.is_empty():
+		return Result.failure("campaign_reinforcement_bad_placement", "这条增援令没有绑定算子")
+	if definition.is_empty():
+		return Result.failure("campaign_reinforcement_missing_definition", "增援令缺少算子定义：%s" % definition_id)
+	for raw: Variant in counter_ids:
+		var counter_id := str(raw)
+		var counter := _counter(actor, definition_id, definition, "")
+		if kind == "rvgk":
+			counter["rvgkBox"] = box
+		else:
+			counter["deadPile"] = true
+		state.opening.units[counter_id] = counter
+	_settle(state, str(order.id))
+	return Result.success(state)
+
+
+## 掷骰定额到达：掷 1d6 减固定值得到入场份数，落点取玩家指定格（须在候选内）。
+## 份数为 0 时本单按“已处理”收掉，不产出算子。
+static func _place_quantity(state: Dictionary, actor: String, order: Dictionary, item: Dictionary,
+		action: Dictionary, data: Dictionary) -> Dictionary:
+	var spec := Arrivals.quantity_spec(order)
+	var draw := Rng.roll_1d6(state.get("rng", {}))
+	if not draw.ok:
+		return draw
+	state["rng"] = draw.value.rng
+	var count := maxi(int(draw.value.value.total) - int(spec.get("subtract", 0)), 0)
+	if count == 0:
+		_settle(state, str(order.id))
+		return Result.success(state)
+	var candidates: Dictionary = item.get("candidates", {})
+	var hex := ""
+	var input: Variant = action.get("placements")
+	if input is Array and not (input as Array).is_empty() and (input as Array)[0] is Dictionary:
+		hex = str(((input as Array)[0] as Dictionary).get("hex", ""))
+	if hex == "" or not candidates.has(hex):
+		return Result.failure("campaign_reinforcement_bad_placement", "非法增援到达格：%s" % hex)
+	var definition_id := str(spec.get("counter", ""))
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var definition: Dictionary = definitions.get(definition_id, {})
+	if definition.is_empty():
+		return Result.failure("campaign_reinforcement_missing_definition", "增援令缺少算子定义：%s" % definition_id)
+	var order_id := str(order.id)
+	for index in count:
+		var counter_id := "%s#%d" % [order_id, index + 1]
+		state.opening.units[counter_id] = _counter(actor, definition_id, definition, hex)
+	_settle(state, order_id)
 	return Result.success(state)
 
 
@@ -317,9 +406,20 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 	if not Arrivals.supports(order):
 		base["status"] = "unsupported"
 		return base
+	var off_map := Arrivals.off_map_kind(order)
+	if off_map != "":
+		base["offMap"] = off_map
+		base["candidates"] = {}
+		return base
 	base["candidates"] = Arrivals.candidates(order, side, _sites(state, data), _enemy_hexes(state, side),
 		_active_aircraft(state), _available(data), _graph(data))
-	if (base.candidates as Dictionary).is_empty():
+	var roll := Arrivals.variable_roll(order)
+	if not roll.is_empty():
+		base["variable"] = roll
+	if not Arrivals.quantity_spec(order).is_empty():
+		base["quantity"] = true
+	if (base.candidates as Dictionary).is_empty() and roll.is_empty() \
+			and Arrivals.quantity_spec(order).is_empty():
 		base["status"] = "no-destination"
 	return base
 
