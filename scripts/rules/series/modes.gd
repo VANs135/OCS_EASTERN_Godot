@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 条款：§5.0–§5.10 单位模式数值层与合法性层（§5.10e DG 落地、§16.0f 预备不可与环形工事同格）。
+## 条款：§5.0–§5.10 单位模式数值层与合法性层、§4.4/§4.4a 可攻击单位（§5.10e DG 落地、§16.0f 预备不可与环形工事同格）。、§3.6b（模式标记）
 ## 移植自 packages/series/src/modes.ts（作品/剧本中立）。
 ## 数值矩阵、生效模式、移动倍率、朝向翻转之外，本切片补齐矩阵派生判定、状态不变量、
 ## 阶段可动性、预备释放与模式切换合法性；专规闸门（operationalLimit）作为可选注入谓词。
@@ -161,6 +161,13 @@ static func mode_unit_class(profile: Dictionary) -> String:
 # ── 矩阵派生判定（通规 4.5/5.5e/5.9c/5.6a/5.5b/5.10e/5.7g/16.0f/5.8b/12.6e） ──
 
 ## 通规 4.5/5.5e/5.9c：是否投射 ZOC（进击保留基础面；DG/预备/战略一律无）。
+## §4.4/§4.4a — 可攻击单位：印刷战斗值存在（含 0，§9.14a）且非括号值；处在战略或预备模式的
+## 单位不属于可攻击单位。攻击（战斗与突袭）只能由可攻击单位发起。
+static func attackable(has_printed_attack: bool, bracketed: bool, mode: String) -> bool:
+	if not has_printed_attack or bracketed:
+		return false
+	return mode != "strategy" and mode != "reserve"
+
 static func exerts_zoc(state: Dictionary) -> bool:
 	return ground_mode_effect(state).get("keepsCombatZoc", false)
 

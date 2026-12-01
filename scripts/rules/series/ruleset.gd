@@ -48,6 +48,7 @@ const EXPLOITATION := "phase.exploitation"
 const GLIDER := "air.glider"
 const AIR_MISSION := "air.mission"
 const AIR_TRANSPORT := "air.transport"
+const ROUNDING := "numbers.rounding"
 const NAVAL_CARRIER := "naval.carrier"
 const NAVAL_LANDING := "naval.landing"
 const NAVAL_SHIPS := "naval.ships"
@@ -60,6 +61,10 @@ const NAVAL_PORTS := "naval.ports"
 const NAVAL_SEALIFT := "naval.sealift"
 
 const RULES := {
+	ROUNDING: {
+		"source": "OCS v4.3 §4.1–§4.3", "window": "半进位取整、先合并后取整、修正累乘",
+		"script": preload("res://scripts/rules/series/rounding.gd"),
+	},
 	GROUND_TERRAIN: {
 		"source": "OCS v4.3 §6.1d、§6.2", "window": "地面移动、追溯补给",
 		"script": preload("res://scripts/rules/series/ground_terrain.gd"),

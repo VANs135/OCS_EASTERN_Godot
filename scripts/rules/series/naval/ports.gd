@@ -1,5 +1,7 @@
 extends RefCounted
 
+## 条款：§3.3c（港口为非战斗条目）、§19.0a–e（港口容量与伤害）、§18.4f（LST 港口属性）
+
 ## OCS v4.3 §19.0a–e 港口容量、伤害、修理与补给源；§18.4f 的 LST 港口属性。
 ## 命中累计、容量记账与夺取等状态写入只计算下一状态；落盘由 match／作品层完成。
 ## TypeScript 对照：packages/series/src/naval/ports.ts。

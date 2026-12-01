@@ -64,7 +64,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ```powershell
 .\check-layers.ps1        # 层界门禁：L1 不得 preload L2/L3/X，L2 不得 preload L3/X，L3 不得 preload X
-.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 48 + CLAUSES 33）
+.\build-series-ledger.ps1 # 重生成 docs/series-ledger.md（RULES 49 + CLAUSES 33）
 .\tools\duplicate-scan.ps1    # 重复实现扫描：L2 里与 L1 同名且仍是真实现的函数（委托壳不计）
 .\tools\clause-coverage.ps1   # 条款覆盖：规则书 451 条 ↔ 通规集注释的 § 引用（-Write 重生成 docs/clause-catalog.md）
 ```
@@ -73,7 +73,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 ## 通规上收
 
-`RULES` 的准入口径是"实现落在 `scripts/rules/series`"（TS 退役后不再要求两侧镜像），当前 48 个能力点；作品可用 `scenario.json.requiredSeriesRules` 声明并按 `SeriesRules.resolve` 校验。
+`RULES` 的准入口径是"实现落在 `scripts/rules/series`"（TS 退役后不再要求两侧镜像），当前 49 个能力点；作品可用 `scenario.json.requiredSeriesRules` 声明并按 `SeriesRules.resolve` 校验。
 
 把 L2 模块的真判定搬进 L1 用 `tools/migrate-to-series.ps1`，作品层留同名转发壳：
 

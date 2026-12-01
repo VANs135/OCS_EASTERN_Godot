@@ -21,6 +21,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_transport_merge(expect)
 	_test_transport_divisions(expect)
 	_test_transport_loading(expect)
+	_test_phase_transport_limits(expect)
 	_test_replacement(expect)
 	_test_reinforcement(expect)
 
@@ -182,3 +183,15 @@ static func _transport(overrides := {}) -> Dictionary:
 	for key: String in overrides:
 		unit[key] = overrides[key]
 	return unit
+static func _test_phase_transport_limits(expect: Callable) -> void:
+	expect.call(SeriesTransport.single_transport_type_ok([], "rail"), "本阶段还没用过运输时铁路合法")
+	expect.call(SeriesTransport.single_transport_type_ok(["rail"], "airlift") == false,
+		"铁路之后不能在同一阶段接力空运（§4.7d）")
+	expect.call(SeriesTransport.single_transport_type_ok(["rail"], "rail"), "同一种运输类型可继续")
+	expect.call(SeriesTransport.single_transport_type_ok([], "") == false, "空运输类型不合法")
+	expect.call(SeriesTransport.transported_mp_fraction("rail") == 0.5, "铁路运输前可花一半 MA")
+	expect.call(SeriesTransport.transported_mp_fraction("airlift") == 0.5, "空运前后可花一半 MA")
+	expect.call(SeriesTransport.transported_mp_fraction("alt-landing") == 0.5, "需掷骰的 ALT 登陆后可花一半 MA")
+	expect.call(SeriesTransport.transported_mp_fraction("airdrop") == 0.0, "空投阶段不消耗 MP")
+	expect.call(SeriesTransport.transported_mp_fraction("sealift") == 0.0, "海运阶段不消耗 MP")
+	expect.call(SeriesTransport.transported_mp_fraction("beach-assault") == 0.0, "滩头突击阶段不消耗 MP")

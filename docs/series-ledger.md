@@ -3,11 +3,11 @@
 来源：`scripts/rules/series/ruleset.gd` 的 `RULES` / `CLAUSES`，加上各 `.gd` 头部注释里的 `§x.y` 引用推定。
 推定只作基线：注释没写条款号的文件不会被算进任何条款。重新生成用 `.\build-series-ledger.ps1`。
 
-规则点 RULES：48 条；条款登记 CLAUSES：30 条。
+规则点 RULES：49 条；条款登记 CLAUSES：30 条。
 
 | 状态 | 条数 |
 | --- | --- |
-| 两层共用 | 45 |
+| 两层共用 | 46 |
 | 通规层已覆盖 | 33 |
 
 | 条款 | 类别 | 出处 | 状态 | 通规层实现 | 作品层实现 |
@@ -75,6 +75,7 @@
 | `naval.ports` | RULES | OCS v4.3 §19.0a–e | 通规层已覆盖 | scripts/rules/series/naval/ports.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/sealift.gd | — |
 | `naval.sealift` | RULES | OCS v4.3 §19.0f | 通规层已覆盖 | scripts/rules/series/naval/sealift.gd<br>scripts/rules/series/naval_verdict.gd<br>scripts/rules/series/pool_draw.gd<br>scripts/rules/series/naval/ports.gd | — |
 | `naval.ships` | RULES | OCS v4.3 §18.1 | 通规层已覆盖 | scripts/rules/series/naval/landing_craft.gd<br>scripts/rules/series/naval/ships.gd | — |
+| `numbers.rounding` | RULES | OCS v4.3 §4.1–§4.3 | 两层共用 | scripts/rules/series/rounding.gd | works/third-winter/rules/dnieper_combat_losses.gd |
 | `overrun` | RULES | OCS v4.3 §8.0–§8.1 | 两层共用 | scripts/rules/series/overrun.gd | works/third-winter/rules/dnieper_overrun.gd<br>works/third-winter/rules/overrun.gd |
 | `phase.exploitation` | RULES | OCS v4.3 §11.0 | 通规层已覆盖 | scripts/rules/series/exploitation_phase.gd | — |
 | `phase.reaction` | RULES | OCS v4.3 §7.0 | 通规层已覆盖 | scripts/rules/series/reaction_phase.gd | — |

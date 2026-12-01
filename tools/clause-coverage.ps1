@@ -13,7 +13,10 @@ Set-Location $root
 
 $catalogPath = Join-Path $root 'docs\clause-catalog.json'
 $catalog = Get-Content $catalogPath -Raw | ConvertFrom-Json
-$keys = $catalog.PSObject.Properties.Name
+# 目录里偶有 "4.4.c" 这种把子条款写成第三段的写法（PDF 抽行所致），统一归一到 "4.4c"。
+$keys = @($catalog.PSObject.Properties.Name | ForEach-Object {
+    if ($_ -match '^(\d+)\.(\d+)\.([a-z])$') { "$($Matches[1]).$($Matches[2])$($Matches[3])" } else { $_ }
+})
 
 function ClauseKey([string]$n) {
     if ($n -notmatch '^(\d+)\.(\d+)([a-z]?)$') { return @(999, 999, '') }
@@ -27,7 +30,8 @@ function SortClauses([string[]]$list) {
     }
 }
 
-$refPattern = [regex]'§\s*(\d{1,2}\.\d+[a-z]?)(?:\s*[–\-]\s*(?:§\s*)?(\d{1,2}\.\d+[a-z]?))?'
+# 支持三种写法：§4.5a、§4.5a–§4.5c、§4.5a–e（缩写时上界只给字母）。
+$refPattern = [regex]'§\s*(\d{1,2}\.\d+[a-z]?)(?:\s*[–\-]\s*(?:§\s*)?(\d{1,2}\.\d+[a-z]?|[a-z]))?'
 
 $cited = @{}
 Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Filter *.gd | ForEach-Object {
@@ -36,6 +40,7 @@ Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Fil
     foreach ($m in $refPattern.Matches($text)) {
         $a = $m.Groups[1].Value
         $b = $m.Groups[2].Value
+        if ($b -match '^[a-z]$') { $b = ($a -replace '[a-z]$', '') + $b }
         $add = @($a)
         if ($b -and ($a.Split('.')[0] -eq $b.Split('.')[0])) {
             $lo = ClauseKey $a
@@ -61,6 +66,13 @@ Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Fil
                     if (-not $cited.ContainsKey($c)) { $cited[$c] = New-Object System.Collections.Generic.SortedSet[string] }
                     $null = $cited[$c].Add($module)
                 }
+            }
+        } else {
+            # 反向对称：引用了子条款（§4.5a）即视为该节正文已被处理，父条 §4.5 不再计入缺口。
+            $base = $a.Substring(0, $a.Length - 1)
+            if ($keys -contains $base) {
+                if (-not $cited.ContainsKey($base)) { $cited[$base] = New-Object System.Collections.Generic.SortedSet[string] }
+                $null = $cited[$base].Add($module)
             }
         }
     }

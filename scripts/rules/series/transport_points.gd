@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 条款：§13.2a–§13.2i — 运输点数的通规判定（合并/拆分、装载/卸载、模式、空运与海运、
+## 条款：§4.7d（同阶段只用一种运输类型）、§13.2a–§13.2i — 运输点数的通规判定（合并/拆分、装载/卸载、模式、空运与海运、、§3.3b（运输点数印值即规模）
 ## 被夺取后的窗口）。作品/专规只给盘面事实（同格、同型、印值 MA、有没有补给站），
 ## 算子库存、重建分母、计数器部署与状态写入留在作品层。
 ##
@@ -119,3 +119,21 @@ static func may_prepay_combat_supply() -> bool:
 ## §13.2i — 在移动阶段被夺取的运输点数可立即移动；其他阶段夺取的要等夺取方下一个移动阶段。
 static func captured_may_move_now(phase: String) -> bool:
 	return phase == "movement"
+## §4.7d — 一个单位在同一阶段内只能用一种运输类型移动（铁路→空运接力不合法）。
+static func single_transport_type_ok(used_types: Array, next_type: String) -> bool:
+	if next_type.is_empty():
+		return false
+	if used_types.is_empty():
+		return true
+	return used_types.size() == 1 and str(used_types[0]) == next_type
+
+
+## §4.7d — 被运输单位在该阶段可消耗的 MA 份额：铁路/空运/ALT 登陆可花一半，
+## 空投、滩头突击与海运移动的整个阶段不能消耗任何 MP。
+static func transported_mp_fraction(transport_kind: String) -> float:
+	match transport_kind:
+		"rail", "airlift", "alt-landing":
+			return 0.5
+		"airdrop", "beach-assault", "sealift":
+			return 0.0
+	return 0.0

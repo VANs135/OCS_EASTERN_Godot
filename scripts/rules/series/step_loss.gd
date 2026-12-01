@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 条款：§9.11b–§9.11d（军力损失与效果）、§12.8b（损耗）
+## 条款：§9.11b–§9.11d（军力损失与效果）、§12.8b（损耗）、§3.2d（多军力单位印步损）、§3.6e（军力损失标记）
 ## OCS 12.7 / TTW 2.4d — applying step losses to combat counters. A counter that lost its last
 ## step leaves play: remnants go back to the mix, alert battalions return to the pool, and the rest
 ## lands on the dead pile (src/match/scorpion-losses.ts `takeScorpionSteps`).
