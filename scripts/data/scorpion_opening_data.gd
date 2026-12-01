@@ -52,13 +52,16 @@ static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Diction
 				or base.get("side") not in ["axis", "soviet"] or not base.get("level") is int or base.level not in [1, 2, 3]:
 			return false
 		bases[base.hex] = true
-	for alert: Variant in opening.pool:
-		if not alert is Dictionary or not alert.get("definition") is String:
-			return false
-		var profile: Variant = data.alertProfiles.get(alert.definition)
-		if not profile is Dictionary or profile.get("definition") != alert.definition or profile.get("side") != "axis" \
-				or not (profile.get("printedRe") is int or profile.get("printedRe") is float) or profile.get("stepsLost") != 0:
-			return false
+	# 只有 08 那类"警戒营档案池"才做逐条对表：02–07 的 pool 是飞机池（definition 是机型 id），
+	# alertProfiles 为空，拿它去查必然落空——不是数据有问题，是拿错了尺子。
+	if not data.alertProfiles.is_empty():
+		for alert: Variant in opening.pool:
+			if not alert is Dictionary or not alert.get("definition") is String:
+				return false
+			var profile: Variant = data.alertProfiles.get(alert.definition)
+			if not profile is Dictionary or profile.get("definition") != alert.definition or profile.get("side") != "axis" \
+					or not (profile.get("printedRe") is int or profile.get("printedRe") is float) or profile.get("stepsLost") != 0:
+				return false
 	for hex: Variant in data.controlSites:
 		if not hex is String or not hexes.has(hex):
 			return false
