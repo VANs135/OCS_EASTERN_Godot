@@ -1,10 +1,10 @@
 # 母版纪律（R7）迁移期豁免清单。逐行等于一条违规文本，只能减不能增。
-R7a 具体日期「1943-09-26」：works/third-winter/rules/campaign_supply_phase.gd:320
+R7a 具体日期「1943-09-26」：works/third-winter/rules/campaign_supply_phase.gd:366
 R7a 具体日期「1943-10-05」：works/third-winter/rules/campaign_victory.gd:47
 R7a 具体日期「1943-10-05」：works/third-winter/rules/campaign_victory.gd:52
-R7a 具体日期「1943-10-08」：works/third-winter/rules/campaign_supply_phase.gd:320
-R7a 具体日期「1944-01-01」：works/third-winter/rules/campaign_supply_phase.gd:321
-R7a 具体日期「1944-02-05」：works/third-winter/rules/campaign_supply_phase.gd:321
+R7a 具体日期「1943-10-08」：works/third-winter/rules/campaign_supply_phase.gd:366
+R7a 具体日期「1944-01-01」：works/third-winter/rules/campaign_supply_phase.gd:367
+R7a 具体日期「1944-02-05」：works/third-winter/rules/campaign_supply_phase.gd:367
 R7b 剧本号「01-dnepr-battles」：works/third-winter/rules/scenario_judges.gd:10
 R7b 剧本号「08-korsun-pocket」：works/third-winter/rules/scenario_judges.gd:11
 R7b 剧本号「09-kirovograd-armor-defense」：works/third-winter/rules/scenario_judges.gd:12

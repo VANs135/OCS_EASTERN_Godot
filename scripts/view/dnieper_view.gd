@@ -269,7 +269,15 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
 				"label": "放置增援 · %s" % str(entry.get("ref", order_id)),
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
-		if rows.is_empty() and CampaignReinforcement.outstanding(progress).is_empty():
+		# 可选规则（如 TTW 4.1 的 58 Pz Corps 一批）默认关闭，由玩家在增援段明示启用。
+		var ready_rows := rows.size()
+		for rule: String in CampaignReinforcement.optional_rules(data):
+			if (state.get("optionalRules", []) as Array).has(rule):
+				continue
+			rows.append({"key": "action:%d:optional:%s" % [revision, rule],
+				"label": "启用可选规则 %s%s" % [rule, "（Operation Margarethe，苏军 +2 VP）" if rule == "4.1" else ""],
+				"actions": [{"type": "enable-campaign-optional-rule", "rule": rule}]})
+		if CampaignReinforcement.outstanding(progress).is_empty() and ready_rows == 0:
 			rows.append({"key": "action:%d:reinforcement-close" % revision,
 				"label": "完成增援日程（1.7）",
 				"actions": [{"type": "complete-scheduled-reinforcements"}]})
@@ -289,6 +297,11 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			if not placements.is_empty():
 				return [{"key": "action:%d:supply-place" % revision, "label": "按配额放置补给（1.7c）",
 					"actions": [{"type": "place-campaign-supply", "placements": placements}]}]
+			var forfeitable := CampaignSupplyPhase.forfeitable_tokens(state, data, side)
+			if forfeitable > 0:
+				return [{"key": "action:%d:supply-forfeit" % revision,
+					"label": "作废无处可放的补给（%dT）" % forfeitable,
+					"actions": [{"type": CampaignSupplyPhase.FORFEIT}]}]
 		return []
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "ordinary" \
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "variable-replacements":
@@ -346,6 +359,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 							break
 						var id := str(raw)
 						var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
+						if not CampaignSupplyStage.can_lose_steps(unit):
+							continue
 						var take := mini(Losses.remaining(unit), need)
 						if take <= 0:
 							continue
