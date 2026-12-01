@@ -3,57 +3,57 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 431 条，未引用 26 条。
+条款 451 条，已引用 447 条，未引用 10 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
 | §1.0 | 比例 | — |
 | §2.0 | 游戏流程 | — |
 | §2.1 | 游戏回合 | phase_order |
-| §2.2 | 游戏流程概览 | exploitation_phase、fire_timing、ground_activity、phase_order、reaction_phase、ruleset |
+| §2.2 | 游戏流程概览 | command、exploitation_phase、fire_timing、ground_activity、phase_order、reaction_phase、ruleset |
 | §2.3 | 游戏流程概述 | fire_timing |
 | §2.4 | 同步操作回合 | ruleset、simulcast |
-| §3.0 | 单位和标记 | — |
-| §3.1 | 地面单位 | — |
-| §3.1a | 移动类型。颜色表示地面单位的移动类型：步行 | — |
-| §3.1b | 单位类型符号下，一个”轮子”表示半摩托化；两个” | — |
-| §3.1c | 多单位编队(13.7)是指具有相同上级番号(如”第 | — |
-| §3.1d | 一些地面单位的行动值下方有一个黄点。这些单位 | — |
-| §3.2 | 战斗单位 | step_loss |
-| §3.2a | 战斗类别。单位类型符号的颜色代表地面单位的战 | — |
-| §3.2b | 战斗值在括号内的单位没有可攻击能力(见 | — |
-| §3.2c | 行动值(AR)是对单位的领导力、训练、装备和凝聚 | — |
-| §3.2d | 多军力战斗单位(通常是步兵师)的算子上印有团级 | step_loss |
-| §3.2e | 系列规则所涵盖的特殊单位如下(具体游戏可能会 | — |
-| §3.2f | 独立单位。任何既不属于多单位编队(3.1c)也不属于 | — |
-| §3.3 | 非战斗单位 | airbase、ports、supply_dumps、transport_points |
-| §3.3a | 补给点数(SP)代表位于某个地点的补给。一个 | supply_dumps |
-| §3.3b | 运输点数有一个点数值，既显示其规模，也代表它 | transport_points |
-| §3.3c | 港口、空军基地和环形工事无论规格如何，都可能 | airbase、ports |
-| §3.4 | 舰船 | — |
-| §3.5 | 飞机 | air |
-| §3.6 | 游戏标记 | modes、step_loss |
-| §3.6a | 补给标记。这些标记表示补给状态，如断补、部队 | — |
-| §3.6b | 模式标记。它们分别代表预备模式、混乱模式、进 | modes |
-| §3.6c | 天气标记。这些标记用于显示当前的天气条件、飞 | — |
-| §3.6d | 回合和阶段标记。这些标记用来显示游戏当前的回 | — |
-| §3.6e | 军力损失标记。用于显示多军力单位的军力损失 | step_loss |
-| §3.6f | 编队标记。可使用这些标记来代替放置于地图外的 | — |
+| §3.0 | 单位和标记 | unit_model |
+| §3.1 | 地面单位 | unit_model |
+| §3.1a | 移动类型。颜色表示地面单位的移动类型：步行 | unit_model |
+| §3.1b | 单位类型符号下，一个”轮子”表示半摩托化；两个” | unit_model |
+| §3.1c | 多单位编队(13.7)是指具有相同上级番号(如”第 | unit_model |
+| §3.1d | 一些地面单位的行动值下方有一个黄点。这些单位 | unit_model |
+| §3.2 | 战斗单位 | step_loss、unit_model |
+| §3.2a | 战斗类别。单位类型符号的颜色代表地面单位的战 | unit_model |
+| §3.2b | 战斗值在括号内的单位没有可攻击能力(见 | unit_model |
+| §3.2c | 行动值(AR)是对单位的领导力、训练、装备和凝聚 | unit_model |
+| §3.2d | 多军力战斗单位(通常是步兵师)的算子上印有团级 | step_loss、unit_model |
+| §3.2e | 系列规则所涵盖的特殊单位如下(具体游戏可能会 | unit_model |
+| §3.2f | 独立单位。任何既不属于多单位编队(3.1c)也不属于 | unit_model |
+| §3.3 | 非战斗单位 | airbase、ports、supply_dumps、transport_points、unit_model |
+| §3.3a | 补给点数(SP)代表位于某个地点的补给。一个 | supply_dumps、unit_model |
+| §3.3b | 运输点数有一个点数值，既显示其规模，也代表它 | transport_points、unit_model |
+| §3.3c | 港口、空军基地和环形工事无论规格如何，都可能 | airbase、ports、unit_model |
+| §3.4 | 舰船 | unit_model |
+| §3.5 | 飞机 | air、unit_model |
+| §3.6 | 游戏标记 | modes、step_loss、unit_model |
+| §3.6a | 补给标记。这些标记表示补给状态，如断补、部队 | unit_model |
+| §3.6b | 模式标记。它们分别代表预备模式、混乱模式、进 | modes、unit_model |
+| §3.6c | 天气标记。这些标记用于显示当前的天气条件、飞 | unit_model |
+| §3.6d | 回合和阶段标记。这些标记用来显示游戏当前的回 | unit_model |
+| §3.6e | 军力损失标记。用于显示多军力单位的军力损失 | step_loss、unit_model |
+| §3.6f | 编队标记。可使用这些标记来代替放置于地图外的 | unit_model |
 | §4.0 | 通用概念 | — |
 | §4.1 | 取整规则 | rounding、ruleset |
 | §4.2 | 小数 | rounding、ruleset |
 | §4.3 | 效果的累计 | rounding、ruleset |
-| §4.4 | 可攻击单位 | modes |
-| §4.4a | 攻击单位(包括战斗和突袭)必须是可攻击单位 | modes |
-| §4.4b | 处于战斗模式、且当前未标记为断补的可攻击单位 | modes |
+| §4.4 | 可攻击单位 | modes、unit_model |
+| §4.4a | 攻击单位(包括战斗和突袭)必须是可攻击单位 | modes、unit_model |
+| §4.4b | 处于战斗模式、且当前未标记为断补的可攻击单位 | modes、unit_model |
 | §4.5 | 控制区 | ruleset、zoc |
 | §4.5a | 下列行动不可在一个敌方 | ruleset、zoc |
 | §4.5b | 抵消 | zoc |
 | §4.5c | ZOC | zoc |
-| §4.6 | 团级当量 | stacking |
-| §4.7 | 运输当量 | rail_transport、transport_points |
+| §4.6 | 团级当量 | stacking、unit_model |
+| §4.7 | 运输当量 | rail_transport、transport_points、unit_model |
 | §4.7a | RE | rail_transport |
-| §4.7b | 如果一个单位在移动模式下的印刷 | rail_transport |
+| §4.7b | 如果一个单位在移动模式下的印刷 | rail_transport、unit_model |
 | §4.7c | 运输点数可以装载(并运输)与其点运输点数数值相 | rail_transport |
 | §4.7d | 移动和运输。一个单位在同一个阶段内，不能使用 | transport_points |
 | §4.8 | 堆叠 | constants、fog_of_war、reinforcement、ruleset、stacking |
@@ -156,21 +156,21 @@
 | §9.4c | 防御方玩家还可以选择一种地形来修正防御堆叠 | combat_terrain、compiled_ruleset、ruleset |
 | §9.4d | 如果地形效果有括号(如[x2]，等 | combat_terrain、compiled_ruleset、ruleset |
 | §9.4e | 反坦克(AT)效果。攻击中的装甲或机械 | combat_terrain、compiled_ruleset、constants、ruleset |
-| §9.5 | 补给与战斗 | combat_steps、combat_supply、combat_terrain、ruleset |
-| §9.5a | 当被标记为断补时，拥有战斗补给的单位仍可攻击 | combat_steps、combat_supply、combat_terrain、ruleset |
-| §9.5b | 战斗补给(见 | combat_steps、combat_supply、combat_terrain、ruleset |
-| §9.6 | 行动值修正 | combat_steps、ruleset |
-| §9.6a | 模式的修正。模式可能降低行动值 | combat_steps、ruleset |
-| §9.7 | 确定攻防比 | combat_outcome、combat_rolls、combat_steps、ruleset |
-| §9.7a | 战斗表中，每种地形类别都对应一个横行。玩家需 | combat_outcome、combat_rolls、combat_steps、ruleset |
-| §9.7b | 攻防比仅限于战斗表中所列出的比值。如果攻防比 | combat_outcome、combat_rolls、combat_steps、ruleset |
-| §9.8 | 奇袭 | combat_outcome、combat_rolls、combat_steps、ruleset |
-| §9.9 | 战斗结算 | combat_outcome、combat_rolls、combat_steps、compiled_ruleset、crt、ruleset、table_loader |
-| §9.10 | 结果与选项 | combat_outcome、combat_steps、ruleset |
-| §9.10a | 选项结果中，可将撤退格数和损失军力数任意组 | combat_outcome、combat_steps、ruleset |
-| §9.10b | 永远攻击方先结算，并在防御方决定要做什么之 | combat_outcome、combat_steps、ruleset |
-| §9.10c | 如果攻击方已撤退，或无法完成所有选项，则防 | combat_outcome、combat_steps、ruleset |
-| §9.10d | 当战斗结果同时包含选项和进击数字时，攻击方 | combat_outcome、combat_steps、ruleset |
+| §9.5 | 补给与战斗 | combat_steps、combat_supply、combat_terrain、derivation、ruleset |
+| §9.5a | 当被标记为断补时，拥有战斗补给的单位仍可攻击 | combat_steps、combat_supply、combat_terrain、derivation、ruleset |
+| §9.5b | 战斗补给(见 | combat_steps、combat_supply、combat_terrain、derivation、ruleset |
+| §9.6 | 行动值修正 | combat_steps、derivation、ruleset |
+| §9.6a | 模式的修正。模式可能降低行动值 | combat_steps、derivation、ruleset |
+| §9.7 | 确定攻防比 | combat_outcome、combat_rolls、combat_steps、derivation、ruleset |
+| §9.7a | 战斗表中，每种地形类别都对应一个横行。玩家需 | combat_outcome、combat_rolls、combat_steps、derivation、ruleset |
+| §9.7b | 攻防比仅限于战斗表中所列出的比值。如果攻防比 | combat_outcome、combat_rolls、combat_steps、derivation、ruleset |
+| §9.8 | 奇袭 | combat_outcome、combat_rolls、combat_steps、derivation、ruleset |
+| §9.9 | 战斗结算 | combat_outcome、combat_rolls、combat_steps、compiled_ruleset、crt、derivation、ruleset、table_loader |
+| §9.10 | 结果与选项 | combat_outcome、combat_steps、derivation、ruleset |
+| §9.10a | 选项结果中，可将撤退格数和损失军力数任意组 | combat_outcome、combat_steps、derivation、ruleset |
+| §9.10b | 永远攻击方先结算，并在防御方决定要做什么之 | combat_outcome、combat_steps、derivation、ruleset |
+| §9.10c | 如果攻击方已撤退，或无法完成所有选项，则防 | combat_outcome、combat_steps、derivation、ruleset |
+| §9.10d | 当战斗结果同时包含选项和进击数字时，攻击方 | combat_outcome、combat_steps、derivation、ruleset |
 | §9.11 | 军力损失 | combat_loss_order、combat_outcome、combat_steps、combat_terrain、ruleset、step_loss |
 | §9.11a | 在 | combat_steps、ruleset |
 | §9.11b | 以”L”开头，后加数字的战斗结果，必须作为军力 | combat_outcome、combat_steps、ruleset、step_loss |
@@ -392,11 +392,11 @@
 | §15.2 | 简易机场 | airbase、airfield_work、constants、ruleset |
 | §15.3 | 修建空军基地 | airbase、airfield_work、constants、ruleset |
 | §15.4 | 空军基地的缩减 | airfield_work、constants、ruleset |
-| §16.0 | 环形工事 | combat_outcome、fortification、modes、ruleset、special_combat |
+| §16.0 | 环形工事 | combat_outcome、derivation、fortification、modes、ruleset、special_combat |
 | §16.0a | 环形工事有四个等级，工事质量依次递增。环形 | fortification、ruleset、special_combat |
 | §16.0b | 建造。环形工事只能在移动阶段中修建或改进 | fortification、ruleset |
 | §16.0c | 缩减。环形工事只能在移动阶段内降低等级。需 | fortification、ruleset |
-| §16.0d | 战斗效果。环形工事对战斗中防御的掷骰修正等 | combat_outcome、fortification、ruleset |
+| §16.0d | 战斗效果。环形工事对战斗中防御的掷骰修正等 | combat_outcome、derivation、fortification、ruleset |
 | §16.0e | 反坦克效果。环形工事可为所在格内的战斗单位 | fortification、ruleset |
 | §16.0f | 在一个阶段结束时，预备模式的单位不可在环形 | fortification、modes、ruleset |
 | §16.0g | 同一格中的环形工事不能超过一个 | fortification、ruleset |
@@ -463,22 +463,6 @@
 
 - §1.0 比例
 - §2.0 游戏流程
-- §3.0 单位和标记
-- §3.1 地面单位
-- §3.1a 移动类型。颜色表示地面单位的移动类型：步行
-- §3.1b 单位类型符号下，一个”轮子”表示半摩托化；两个”
-- §3.1c 多单位编队(13.7)是指具有相同上级番号(如”第
-- §3.1d 一些地面单位的行动值下方有一个黄点。这些单位
-- §3.2a 战斗类别。单位类型符号的颜色代表地面单位的战
-- §3.2b 战斗值在括号内的单位没有可攻击能力(见
-- §3.2c 行动值(AR)是对单位的领导力、训练、装备和凝聚
-- §3.2e 系列规则所涵盖的特殊单位如下(具体游戏可能会
-- §3.2f 独立单位。任何既不属于多单位编队(3.1c)也不属于
-- §3.4 舰船
-- §3.6a 补给标记。这些标记表示补给状态，如断补、部队
-- §3.6c 天气标记。这些标记用于显示当前的天气条件、飞
-- §3.6d 回合和阶段标记。这些标记用来显示游戏当前的回
-- §3.6f 编队标记。可使用这些标记来代替放置于地图外的
 - §4.0 通用概念
 - §6.0 地面移动
 - §9.0 地面战斗
