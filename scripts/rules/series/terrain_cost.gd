@@ -1,0 +1,98 @@
+extends RefCounted
+
+## OCS v4.3 §6.1d、§6.2 — 地形取费算法本体（通规层）。
+## 表值不在这里：作品把 TEC 表当参数传进来（`tec`），通规只负责
+## 「格内取最贵 → 格边加成 → 路线替代 → 不可通行」这套判定顺序。
+## 印刷表在作品层（例如第三冬 TEC，Axis Player Booklet p.8），换作只换表。
+##
+## tec 形状：
+##   {
+##     "costs": {ground: {terrain: [track, truck, leg]}},   # 格内取费，值可为数字/"all"/null
+##     "mobilityIndex": {mobility: 0..2},
+##     "hexside": {"minorDry": [..], "minorFreeze": [..],
+##                 "majorDry": [..], "majorFreeze": [..]},  # 未列名格边按 0 计
+##     "route": {"roadMudTruck": 2, "roadMud": 1, "roadDefault": 0.5,
+##               "otherMudTruck": 4, "otherDefault": 1},
+##   }
+
+const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const GroundTerrain := preload("res://scripts/rules/series/ground_terrain.gd")
+
+
+static func edge_key(a: String, b: String) -> String:
+	return "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
+
+
+static func edge_between(graph: Dictionary, from: String, to: String) -> Variant:
+	return graph.get("edges", {}).get(edge_key(from, to), null)
+
+
+## §6.2 — 格内取费：任一不可通行即整格不可通行，"all" 优先于数字。
+static func cell_cost(tec: Dictionary, terrains: Array, mobility: String, ground: String,
+		data: Dictionary = {}) -> Variant:
+	var column: Array = []
+	for terrain: String in terrains:
+		column.append(tec.costs[ground].get(terrain)[tec.mobilityIndex[mobility]])
+	var rules := SeriesRules.implementation(data, SeriesRules.GROUND_TERRAIN)
+	return rules.most_expensive(column)
+
+
+## §6.1d — 格边与路线：可用路线替代格内取费；否则格内 + 格边，被不可通行封顶。
+static func ordinary_cost(tec: Dictionary, terrains: Array, barrier: String, routes: Array,
+		mobility: String, ground: String, data: Dictionary = {}) -> Variant:
+	var index: int = tec.mobilityIndex[mobility]
+	var hexside: Variant = 0
+	if barrier == "minor":
+		hexside = (tec.hexside.minorFreeze if ground == "freeze" else tec.hexside.minorDry)[index]
+	elif barrier == "major":
+		hexside = (tec.hexside.majorFreeze if ground == "freeze" else tec.hexside.majorDry)[index]
+	elif barrier == "blocked":
+		hexside = null
+	var route_costs: Array = []
+	for route: String in routes:
+		if route == "road":
+			if ground == "mud":
+				route_costs.append(tec.route.roadMudTruck if mobility == "truck" else tec.route.roadMud)
+			else:
+				route_costs.append(tec.route.roadDefault)
+		else:
+			route_costs.append(tec.route.otherMudTruck if ground == "mud" and mobility == "truck"
+				else tec.route.otherDefault)
+	var rules := SeriesRules.implementation(data, SeriesRules.GROUND_TERRAIN)
+	return rules.select_cost(cell_cost(tec, terrains, mobility, ground, data), hexside, route_costs)
+
+
+## §6.1d/6.2 — 单步取费：出发格不可通行即不可达；路线可用则只算路线。
+static func step_cost(tec: Dictionary, graph: Dictionary, from: String, to: String, mobility: String,
+		weather: String, use_routes: bool, data: Dictionary = {}) -> Variant:
+	var edge: Variant = edge_between(graph, from, to)
+	if edge == null:
+		return null
+	var a: Variant = graph.get("terrains", {}).get(from, null)
+	var b: Variant = graph.get("terrains", {}).get(to, null)
+	if a == null or b == null:
+		return null
+	var river: Variant = edge.get("river")
+	var route: Variant = null
+	if use_routes and (river == null or edge.get("bridge") == true):
+		route = edge.get("road")
+		if route == null and edge.get("rail") != null:
+			route = "rail"
+	if route == null and cell_cost(tec, a, mobility, weather, data) == null:
+		return null
+	var routes: Array = [] if route == null else [route]
+	return ordinary_cost(tec, b, "none" if river == null else str(river), routes, mobility, weather, data)
+
+
+## §17 天气窗口 — 冰冻时格边取常温与冰冻两列中较优者。
+static func trace_step_cost(tec: Dictionary, graph: Dictionary, from: String, to: String,
+		mobility: String, weather: String, data: Dictionary = {}) -> Variant:
+	var normal: Variant = step_cost(tec, graph, from, to, mobility, "dry", true, data)
+	if weather != "freeze":
+		return normal
+	var reduced: Variant = step_cost(tec, graph, from, to, mobility, "freeze", true, data)
+	if not (reduced is float or reduced is int):
+		return normal
+	if normal is float or normal is int:
+		return minf(float(normal), float(reduced))
+	return reduced
