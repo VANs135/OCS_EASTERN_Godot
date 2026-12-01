@@ -7,6 +7,9 @@ const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 const ReactionPhase := preload("res://scripts/rules/series/reaction_phase.gd")
 const ExploitationPhase := preload("res://scripts/rules/series/exploitation_phase.gd")
 const Reinforcement := preload("res://works/third-winter/rules/reinforcement.gd")
+const Barrage := preload("res://scripts/rules/series/barrage.gd")
+const Simulcast := preload("res://scripts/rules/series/simulcast.gd")
+const Aircraft := preload("res://scripts/rules/series/aircraft.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -15,6 +18,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_conducted_by(expect)
 	_test_vocabulary(expect)
 	_test_advance(expect)
+	_test_stage_tables(expect)
 
 
 static func _test_sequence(expect: Callable) -> void:
@@ -67,3 +71,18 @@ static func _test_advance(expect: Callable) -> void:
 	var second_cleanup := {"turn": 2, "phasing": "soviet", "first": "axis", "phase": "cleanup"}
 	expect.call(Reinforcement.advance(second_cleanup, "soviet").is_empty(),
 		"后手清理后本回合不再推进")
+
+
+## 阶段名统一后，三张散在通规各处的阶段表要与 phase.order 口径一致（行为等价守卫）。
+static func _test_stage_tables(expect: Callable) -> void:
+	expect.call(Barrage.phase_allows("artillery", PhaseOrder.COMBAT), "炮兵可在战斗阶段轰炸")
+	expect.call(not Barrage.phase_allows("artillery", PhaseOrder.MOVEMENT), "炮兵不在移动阶段轰炸")
+	expect.call(Barrage.phase_allows("air", PhaseOrder.MOVEMENT), "空中炮击可在移动阶段")
+	expect.call(Barrage.phase_allows("naval", PhaseOrder.REACTION), "舰炮可在反应阶段")
+	expect.call(Simulcast.phase_skippable(PhaseOrder.REACTION), "同步操作回合跳过反应")
+	expect.call(Simulcast.phase_skippable(PhaseOrder.COMBAT), "同步操作回合跳过战斗")
+	expect.call(not Simulcast.phase_skippable(PhaseOrder.MOVEMENT), "同步操作回合不跳过移动")
+	expect.call(Aircraft.mission_phase_ok(PhaseOrder.EXPLOITATION), "飞机可在进击阶段执行任务")
+	expect.call(not Aircraft.mission_phase_ok(PhaseOrder.CLEANUP), "清理阶段不派任务")
+	expect.call(Aircraft.mission_phases() == [PhaseOrder.MOVEMENT, PhaseOrder.EXPLOITATION, PhaseOrder.REACTION],
+		"任务阶段表与 phase.order 同序")

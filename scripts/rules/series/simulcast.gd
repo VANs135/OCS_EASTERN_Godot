@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+
 ## OCS v4.3 §2.4 — 同步操作回合（Simulcast）。
 ## 双方玩家都宣布后，同一回合内同时执行回合流程；禁止战斗、轰炸以及陆地、水域或空中的
 ## 任何攻击/袭击行为。反应、战斗与进击阶段因此没有可做的事。
@@ -7,7 +9,8 @@ extends RefCounted
 
 const FORBIDDEN_ACTIONS := ["combat", "barrage", "overrun", "air-strike", "naval-attack", "raid",
 	"airstrike", "air-barrage", "naval-barrage", "bombard"]
-const SKIPPED_PHASES := ["reaction", "combat", "exploitation"]
+## §2.4 — 同步操作回合跳过的三段；段名取 phase.order。
+const SKIPPED_PHASES := [SeriesPhaseOrder.REACTION, SeriesPhaseOrder.COMBAT, SeriesPhaseOrder.EXPLOITATION]
 
 
 ## 2.4：只有双方都宣布该回合为同步操作回合才生效。

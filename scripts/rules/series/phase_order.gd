@@ -7,6 +7,9 @@ extends RefCounted
 const ReactionPhase := preload("res://scripts/rules/series/reaction_phase.gd")
 const ExploitationPhase := preload("res://scripts/rules/series/exploitation_phase.gd")
 
+## §2.2 — 反应段与进击段的段名以各自模块的 PHASE 常量为准，避免两处各写字符串。
+const REACTION := ReactionPhase.PHASE
+const EXPLOITATION := ExploitationPhase.PHASE
 const AIRCRAFT_REFIT := "aircraft-refit"
 const REINFORCEMENT := "reinforcement"
 const MOVEMENT := "movement"
@@ -16,7 +19,7 @@ const CLEANUP := "cleanup"
 
 ## §2.2 — 顺序固定：先整备，再增援、移动、补给、反应、战斗、进击、清理。
 const PHASES := [AIRCRAFT_REFIT, REINFORCEMENT, MOVEMENT, SUPPLY,
-	ReactionPhase.PHASE, COMBAT, ExploitationPhase.PHASE, CLEANUP]
+	REACTION, COMBAT, EXPLOITATION, CLEANUP]
 
 
 static func phases() -> Array:

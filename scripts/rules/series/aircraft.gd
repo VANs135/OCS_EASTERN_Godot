@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+
 ## 条款：§14.1a 激活与非激活、§14.1b 军力损失、§14.1c 返航与返回基地、§14.1d 整备、
 ## §14.1f 天气、§14.1g 阶段、§14.11 基地转移。
 ## 只回答"飞机这一层"的事实；哪架机在哪个基地、是否激活由作品层盘面给。
@@ -7,7 +9,7 @@ extends RefCounted
 ## §14.1b — 每个飞机算子两点军力，损失第二点即摧毁。
 const STEPS_PER_AIRCRAFT := 2
 ## §14.1g — 激活飞机可在移动、进击、反应三个阶段执行飞行任务。
-const MISSION_PHASES := ["movement", "exploitation", "reaction"]
+const MISSION_PHASES := [SeriesPhaseOrder.MOVEMENT, SeriesPhaseOrder.EXPLOITATION, SeriesPhaseOrder.REACTION]
 ## §14.11 — 转场可用两倍印刷航程。
 const TRANSFER_RANGE_MULTIPLIER := 2
 

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+
 ## OCS v4.3 §10.0b / §10.0e — 轰炸观察员与轰炸限制（通规，作品/剧本中立）。
 ## 结构对照 smolensk src/engine/rules/barrage.ts：
 ##   `isCorrectSpotter`（10.0b 正确的观察员）、`barrageColumnShifts` 的 spotter 项
@@ -11,10 +13,11 @@ const NO_SPOTTER_SHIFT_LEFT := 3
 ## §10.0：至少 1 点轰炸值才能使用轰炸表。
 const MIN_BARRAGE_VALUE := 1
 ## §10.0e-C/D/E：各类轰炸单位允许轰炸的阶段（本作无海军，保留海军键以对上原文）。
+## §10.0e — 各兵种能轰炸的阶段；段名统一取 phase.order，不再散写字符串。
 const BARRAGE_PHASES := {
-	"artillery": ["combat", "reaction", "exploitation"],
-	"air": ["movement", "reaction", "exploitation"],
-	"naval": ["movement", "reaction", "exploitation"],
+	"artillery": [SeriesPhaseOrder.COMBAT, SeriesPhaseOrder.REACTION, SeriesPhaseOrder.EXPLOITATION],
+	"air": [SeriesPhaseOrder.MOVEMENT, SeriesPhaseOrder.REACTION, SeriesPhaseOrder.EXPLOITATION],
+	"naval": [SeriesPhaseOrder.MOVEMENT, SeriesPhaseOrder.REACTION, SeriesPhaseOrder.EXPLOITATION],
 }
 
 
