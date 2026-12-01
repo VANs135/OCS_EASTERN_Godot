@@ -12,6 +12,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_dg(expect)
 	_test_immobile(expect)
 	_test_follow(expect)
+	_test_truck(expect)
 	_test_entry(expect)
 	_test_advance(expect)
 
@@ -72,3 +73,11 @@ static func _test_advance(expect: Callable) -> void:
 		"攻击方选了撤退就不能推进")
 	expect.call(Retreat.advance_required(true), "突袭成功后必须推进")
 	expect.call(not Retreat.advance_required(false), "常规战斗后推进可自选")
+	expect.call(not Retreat.advance_required(false), "常规战斗后推进可自选")
+
+
+static func _test_truck(expect: Callable) -> void:
+	expect.call(Retreat.truck_alone_illegal(true, false), "编内卡车不能单独撤退")
+	expect.call(not Retreat.truck_alone_illegal(true, true), "编内卡车随战斗单位可撤退")
+	expect.call(not Retreat.truck_alone_illegal(false, false), "无卡车时不适用")
+	expect.call(not Retreat.truck_alone_illegal(false, true), "只有战斗单位时不受限")

@@ -206,7 +206,7 @@ static func _validate_route(route: Dictionary, side: String, distance: int, comb
 		data: Dictionary) -> Dictionary:
 	var path: Array = route.get("path", [])
 	var endpoint := str(path[-1] if path.size() > 0 else "")
-	if endpoint == "" or ReinforcementBoard.hex_distance(str(route.get("origin", "")), endpoint) != distance:
+	if endpoint == "" or not SeriesRetreat.end_distance_ok(str(route.get("origin", "")), endpoint, distance):
 		return Result.failure("retreat_distance", "撤退终点距原点必须恰为指定撤退格数")
 	for index: int in path.size():
 		var prefix := path.slice(0, index)
@@ -227,7 +227,7 @@ static func _validate_truck(route: Dictionary, units: Dictionary) -> Dictionary:
 		return units.get(str(id), {}).get("organicTruck") != null)
 	var has_combat: bool = route.get("units", []).any(func(id):
 		return units.get(str(id), {}).get("combat") == true)
-	if has_truck and not has_combat:
+	if SeriesRetreat.truck_alone_illegal(has_truck, has_combat):
 		return Result.failure("retreat_truck", "编内卡车不能脱离战斗单位单独撤退")
 	return Result.success({})
 
@@ -383,7 +383,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		return Result.failure("retreat_illegal_hex", "撤退穿过非法格或敌方战斗单位")
 	# retreatStepEffects（§9.12a/§9.12e）：撤退 ZOC 不可抵消；第二格强制 DG。
 	var combat_present: bool = moving.any(func(id): return units[str(id)].get("combat") == true)
-	var entered_zoc: bool = raw_zoc.has(to) and combat_present
+	var entered_zoc: bool = SeriesRetreat.ezoc_takes_dg(raw_zoc.has(to), combat_present)
 	var disorganize_hex := SeriesRetreat.hex_takes_dg(entered_zoc, index, combat_present)
 	var candidates: Array = []
 	if entered_zoc:

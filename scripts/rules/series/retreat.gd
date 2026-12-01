@@ -65,6 +65,12 @@ static func may_follow(facts: Dictionary) -> bool:
 	return false
 
 
+## §9.12d — 编内卡车不能脱离战斗单位单独撤退（15.0 的随队口径，撤退处同样适用）。
+static func truck_alone_illegal(has_organic_truck: bool, has_combat_unit: bool) -> bool:
+	return has_organic_truck and not has_combat_unit
+
+
+## §9.12e — 撤退进入敌方 ZOC 时，该单位立即 DG'''.Replace("''","")
 ## §9.12e — 撤退进入敌方 ZOC 时，该单位立即 DG，且同格全部友方战斗单位一起 DG。
 static func ezoc_takes_dg(enters_ezoc: bool, has_combat_unit: bool) -> bool:
 	return enters_ezoc and has_combat_unit
