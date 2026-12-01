@@ -1,33 +1,38 @@
-# EASTERN OCS · 第三冬 Godot 客户端
+# OCS_EASTERN · 通规级 Godot 工程
 
-2026-12-01 从 `D:\OCS\OCS_EASTERN\games\third-winter\godot` 迁出的独立工程。规则、会话、视图全部由 GDScript 结算，不再依赖 Node / TypeScript；原 TS 仓只保留数据生成与历史对照。
+OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\games\third-winter\godot` 剥离成独立仓，不再依赖 Node / TypeScript。
+**TTW（第三冬）是本工程下的第一个作品**，挂在 `works/third-winter/`；以后新增作品按同样形状放进 `works/<work-id>/`，通规层与作品层不混写。
 
-- **位置**：`E:\godot\ThirdWinter`，用 Godot 4.7.2 打开 `project.godot`。
-- **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`。
-- **剧本**：01–09 均可进原生对局。01–07 共用 `works/third-winter/rules/dnieper_campaign.gd`；08 是独立小图；09 到补给收口即止（`reaction` 之后未接）。
-- **数据**：`data/packs/`（八个开局包与 08 夹具）、`data/tables/`（OCS v4.3 的 crt/barrage/facility 三张表）、`scenarios/`（九个 `scenario.json` 清单）、`data/map/` 与 `assets/images/` 随仓自带。
+- **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
+- **通规层**：`scripts/rules/series`（59 个脚本，含 `naval/`、`contracts/`）+ `data/tables`（v4.3 的 crt / barrage / facility 三张表）+ `scripts/core`（`rng`、`command_log`、`result`）
+- **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `dnieper_campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
+- **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`
+- **尚未下沉**：`scripts/session`、`scripts/view`、`menu.gd` 仍直接绑定 TTW 的剧本与存档常量。加第二作之前必须把这三处收口到 registry（见 `docs/2026-12-01-第三冬架构梳理.md` §9）
 
 ## 目录
 
-| 目录 | 职责 |
-| --- | --- |
-| `scripts/core` | `rng.gd` 随机序列、`command_log.gd` 修订与回执、`result.gd` 返回契约 |
-| `scripts/rules/series` | OCS v4.3 通规（59 个脚本，含 `naval/`、`contracts/`） |
-| `works/third-winter/rules` | 第三冬专规与战役状态机 `dnieper_campaign.gd` |
-| `works/third-winter/runtime` | 01–07 统一入口 `campaign_scenario.gd` |
-| `works/third-winter/scenarios` | 九剧本作品层声明、`registry.json` 与 08/09 专属脚本 |
-| `scripts/session` | 本地会话、原生桥、存档 |
-| `scripts/view` | 按剧本投影（`dnieper_view` / `kirovograd_view` / `scorpion_view`） |
-| `tests/cases` | 111 个用例文件，由 `tests/runner.gd` 扫描 |
+| 路径 | 层 | 职责 |
+| --- | --- | --- |
+| `scripts/core` | 通规 | 随机序列、命令修订与回执、返回契约 |
+| `scripts/rules/series` | 通规 | OCS v4.3 通规判定、计算、流程片段（无状态） |
+| `data/tables` | 通规 | crt / barrage / facility 三张数据表 |
+| `works/third-winter/rules` | 作品 | 第三冬专规，唯一的对局状态写入者 |
+| `works/third-winter/runtime` | 作品 | 01–07 统一进入 `dnieper_campaign.gd` |
+| `works/third-winter/scenarios` | 作品 | 九个剧本的脚本、清单与 `registry.json` |
+| `works/third-winter/data` | 作品 | 开局包、08 夹具、地图库、标定 |
+| `works/third-winter/assets` | 作品 | 算子与地图图像 |
+| `scripts/session` | 跨层 | 本地会话、原生桥、存档 |
+| `scripts/view` | 作品视图 | `dnieper_view` / `kirovograd_view` / `scorpion_view` |
+| `tests/cases` | — | 111 个用例文件，由 `tests/runner.gd` 扫描 |
 
 ## 运行
 
 ```powershell
 # 编辑器
-& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --editor --path 'E:\godot\ThirdWinter'
+& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --editor --path 'E:\godot\OCS_EASTERN'
 
 # 直接开局
-& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --path 'E:\godot\ThirdWinter'
+& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --path 'E:\godot\OCS_EASTERN'
 
 # 无头自检（只验证启动）
 .\run.ps1 -Headless
@@ -44,19 +49,19 @@
 等价于：
 
 ```powershell
-& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --headless --path 'E:\godot\ThirdWinter' `
+& 'E:\godot\Godot_v4.7.2-stable_win64_console.exe' --headless --path 'E:\godot\OCS_EASTERN' `
   --script res://tests/runner.gd -- `
-  data/packs/08-opening-data.json data/packs/08-scorpion.json data/packs/08-supply.json `
-  data/packs/08-terrain.json data/packs/08-trace.json data/packs/08-arrivals.json
+  works/third-winter/data/packs/08-opening-data.json works/third-winter/data/packs/08-scorpion.json `
+  works/third-winter/data/packs/08-supply.json works/third-winter/data/packs/08-terrain.json `
+  works/third-winter/data/packs/08-trace.json works/third-winter/data/packs/08-arrivals.json
 ```
 
-2026-12-01 迁移后实测 **7392/7392 通过**。输出中的 `Parse JSON failed` 与 `[Native] 失败：局面已更新，请重新选择` 是续档/陈旧修订拒绝用例的预期日志，不是失败。
+2026-12-01 迁移并按通规/作品分层重排后实测 **7392/7392 通过**。输出中的 `Parse JSON failed` 与 `[Native] 失败：局面已更新，请重新选择` 是续档/陈旧修订拒绝用例的预期日志，不是失败。
 
 存档写在 Godot 用户目录（`user://*-0X.json`），不落进仓库。
-
 ## 历史说明
 
-以下各节记录 TS 时代的数据生成、对照夹具与迁移过程，保留作为规则溯源参考。其中的 `npm` 命令、`scripts/*.mjs` 生成器和旧计数在本仓不适用；开局包与表已固化为 `data/packs/`、`data/tables/` 的静态文件，重导出必须回 `D:\OCS\OCS_EASTERN`。
+以下各节记录 TS 时代的数据生成、对照夹具与迁移过程，保留作为规则溯源参考。其中的 `npm` 命令、`scripts/*.mjs` 生成器和旧计数在本仓不适用；开局包与表已固化为 `works/third-winter/data/packs/`、`data/tables/` 的静态文件，重导出必须回 `D:\OCS\OCS_EASTERN`。
 ## 原生迁移回归
 
 从仓库根目录运行。`godot` 指向 Godot 4.7.2 标准版的命令行程序。随机数、命令回执和库存测试使用随仓库提交的向量。
@@ -78,11 +83,11 @@ node --experimental-strip-types games/third-winter/scripts/godot-scorpion-supply
 node --experimental-strip-types games/third-winter/scripts/godot-scorpion-terrain.mjs $ttwData
 node --experimental-strip-types games/third-winter/scripts/godot-scorpion-trace.mjs $ttwData
 godot --headless --path games/third-winter/godot --script res://tests/runner.gd -- `
-    (Resolve-Path 'data/packs/08-opening-data.json').Path `
-    (Resolve-Path 'data/packs/08-scorpion.json').Path `
-    (Resolve-Path 'data/packs/08-supply.json').Path `
-    (Resolve-Path 'data/packs/08-terrain.json').Path `
-    (Resolve-Path 'data/packs/08-trace.json').Path
+    (Resolve-Path 'works/third-winter/data/packs/08-opening-data.json').Path `
+    (Resolve-Path 'works/third-winter/data/packs/08-scorpion.json').Path `
+    (Resolve-Path 'works/third-winter/data/packs/08-supply.json').Path `
+    (Resolve-Path 'works/third-winter/data/packs/08-terrain.json').Path `
+    (Resolve-Path 'works/third-winter/data/packs/08-trace.json').Path
 ```
 
 第三到五个参数可选：补给态势对照核对双方 ZOC 与态势字典；格边取费对照核对 1045 条印刷边双向、三种机动、封冻/解冻共 12540 条 trace 取费与 6270 条干地取费；补给 trace 对照核对双方 374 格 × 两套机动的选项列表与覆盖集。
@@ -143,7 +148,7 @@ godot --headless --path games/third-winter/godot --script res://tests/runner.gd 
 node --experimental-strip-types games/third-winter/scripts/godot-logistics.mjs 'D:/war game/OCS各作数据库/OCS第三个冬天'
 ```
 
-`tests/cases/logistics_cases.gd` 自动加载 `data/packs/08-logistics.json`，检查同指纹、逐步盘面/货载/MP/库存/RNG/阶段义务、拒绝原子性、同 ID 重试、过期修订和真实菜单提交。当前完整 Godot 无头回归 **4094/4094**，全仓 `npm run check` 通过，第三冬 TS **689/689**。
+`tests/cases/logistics_cases.gd` 自动加载 `works/third-winter/data/packs/08-logistics.json`，检查同指纹、逐步盘面/货载/MP/库存/RNG/阶段义务、拒绝原子性、同 ID 重试、过期修订和真实菜单提交。当前完整 Godot 无头回归 **4094/4094**，全仓 `npm run check` 通过，第三冬 TS **689/689**。
 
 本轮发现实库与旧缓存指纹不同，已按当前资料重生成整套 08 对照，未改外部数据库。后续若数据指纹改变，应重生成初设与全部对应 oracle，保留指纹门禁。
 
@@ -179,8 +184,8 @@ node --experimental-strip-types games/third-winter/scripts/godot-air.mjs 'D:/war
 
 剧本 01「第聂伯河战役」是覆盖几乎全部专规的验收底座（A–D 四图、8680 可玩格、63 回合、774 条初设、105 架飞机、58 个 HQ、18 处初设工事、RVGK/KG/STE/Wrong Gauge/Pontoon 与双 VP 轨），第一批只接数据层：
 
-- `scripts/godot-dnieper-opening-data.mjs` 从 TS `prepareDnieperBoard` 导出 `data/packs/01-opening-data.json`，顶层沿用 08 契约（`version/workId/scenarioId/rulesVersion/fingerprint/hexIds/opening/deployment/view`）；01 的视图层只带 `catalog`、`mapGraph`、`supplySources`、`firstTurn` 与 `scenario`，08 的日期、机场、运输与残部表不适用。`scripts/data/scorpion_opening_data.gd` 的校验入口改为 `read_for(path, scenario_id)`，08 的 `read(path)` 保持原行为。
-- `scripts/godot-dnieper-terrain.mjs` 导出 `data/packs/01-terrain.json`：dry/freeze/mud 三列 × track/truck/leg 共 230877 条逐边取费，数值直接取 TS `ttwOrdinaryTerrainCost`，并记录每格的印刷地形与格边事实。
+- `scripts/godot-dnieper-opening-data.mjs` 从 TS `prepareDnieperBoard` 导出 `works/third-winter/data/packs/01-opening-data.json`，顶层沿用 08 契约（`version/workId/scenarioId/rulesVersion/fingerprint/hexIds/opening/deployment/view`）；01 的视图层只带 `catalog`、`mapGraph`、`supplySources`、`firstTurn` 与 `scenario`，08 的日期、机场、运输与残部表不适用。`scripts/data/scorpion_opening_data.gd` 的校验入口改为 `read_for(path, scenario_id)`，08 的 `read(path)` 保持原行为。
+- `scripts/godot-dnieper-terrain.mjs` 导出 `works/third-winter/data/packs/01-terrain.json`：dry/freeze/mud 三列 × track/truck/leg 共 230877 条逐边取费，数值直接取 TS `ttwOrdinaryTerrainCost`，并记录每格的印刷地形与格边事实。
 - `works/third-winter/rules/terrain_cost.gd` 新增 `campaign_ordinary_step_cost`：只结算目的格（Village 不另计）与格边通行事实，不设出发格门槛——`scorpionStepCost` 的出发格 null 检查只属于 08。同时把 `ordinary_terrain_cost` 的格边加成对齐 TS：只有 `blocked` 计 null，其余未列名格边按 0。
 - `tests/cases/dnieper_cases.gd` 校验包与地形对照同指纹、邻接表双向对称、初设/工事/机场/补给堆/边缘补给源全落在可玩格，再逐条比对三列取费（原生 `null`/`all`/数值与 TS 同形）。
 
