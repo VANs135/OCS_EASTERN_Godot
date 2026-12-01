@@ -5,7 +5,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 
 - **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
 - **通规层**：`scripts/rules/series`（65 个脚本，含 `naval/`、`contracts/`）+ `scripts/rules/series/data/tables`（v4.3 的 crt / barrage / facility 三张表，随通规集走）+ `scripts/core`（`rng`、`command_log`、`result`）
-- **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `dnieper_campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
+- **作品层 `works/third-winter`**：`rules/`（第三冬专规与战役状态机 `campaign.gd`）、`runtime/`（01–07 统一入口）、`scenarios/`（九个剧本的脚本、`scenario.json`、`registry.json`）、`data/packs/`（八个开局包与 08 夹具）、`data/map/`、`assets/`
 - **入口**：`menu.tscn` → `scripts/menu.gd` → `main-native.tscn` → `scripts/session/native_bridge.gd` → `scripts/session/local_session.gd`
 - **尚未下沉**：`scripts/session`、`scripts/view`、`menu.gd` 仍直接绑定 TTW 的剧本与存档常量。加第二作之前必须把这三处收口到 registry（见 `docs/2026-12-01-第三冬架构梳理.md` §9）
 
@@ -17,7 +17,7 @@ OCS v4.3 通规的 GDScript 实现工程。2026-12-01 从 `D:\OCS\OCS_EASTERN\ga
 | `scripts/rules/series` | 通规 | OCS v4.3 通规判定、计算、流程片段（无状态） |
 | `scripts/rules/series/data/tables` | 通规 | OCS v4.3 的 crt / barrage / facility 三张印刷表（作品层不留副本） |
 | `works/third-winter/rules` | 作品 | 第三冬专规，唯一的对局状态写入者 |
-| `works/third-winter/runtime` | 作品 | 01–07 统一进入 `dnieper_campaign.gd` |
+| `works/third-winter/runtime` | 作品 | 01–07 统一进入 `campaign.gd` |
 | `works/third-winter/scenarios` | 作品 | 九个剧本的脚本、清单与 `registry.json` |
 | `works/third-winter/data` | 作品 | 开局包、08 夹具、地图库、标定 |
 | `works/third-winter/assets` | 作品 | 算子与地图图像 |
@@ -242,7 +242,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 在接补给 trace 之前，先把 01 的铁路状态做成可复用规则层：
 
-- 新增 `works/third-winter/rules/dnieper_rail.gd`。`edge(graph, ledger, from, to)` 复刻 `campaignRailEdge`：先确认邻接、印刷 `rail` 与 Kherson 铁路轮渡排除，再用当前 `ledger` 覆盖印刷轨距；返回 `gauge`（`standard`/`broad`）与 `multiTrack`。`can_trace` 按 `ttwRailGauge` 归一后判断阵营。
+- 新增 `works/third-winter/rules/campaign_rail.gd`。`edge(graph, ledger, from, to)` 复刻 `campaignRailEdge`：先确认邻接、印刷 `rail` 与 Kherson 铁路轮渡排除，再用当前 `ledger` 覆盖印刷轨距；返回 `gauge`（`standard`/`broad`）与 `multiTrack`。`can_trace` 按 `ttwRailGauge` 归一后判断阵营。
 - `railheads(graph, junctions, ledger)` 复刻 `campaignRailheads`：从 ledger 端点和初设 8 个 Railhead 标记出发遍历连通铁路，只有“同时接触两种轨距、且至少一种轨距仅一条边到达”的格才是当前端头。空 ledger 在 01 实盘推出 **15** 个端头（含 `B50.1`/`B54.0`/`B59.0` 等缝边格），与 TS 逐格逐轨一致；初设标记只作起点，不当作当前位置。
 - `supply_trace.gd` 新增公开 `rail_can_trace`，`_gauge` 把 01 的 `standard`/`broad` 归一为 `axis`/`soviet` 再与 side 比较；08 数据里的 `axis`/`soviet` 原样通过，行为不变。此前 01 的 `railCanTrace` 因轨距名与阵营名不同会恒为 false。
 - `tests/cases/dnieper_rail_cases.gd`：校验 1831 条铁路边（1478 单线/353 复线、1545 标准轨/286 宽轨）、每条铁路边都有轨距且轨距表不夹非铁路边；逐条比对 15 个端头的邻轨；验证宽轨/标准轨/轮渡/无铁路边的 trace 判定与 08 回归；再用单边换轨 ledger 验证端头会从 `B43.20` 移到 `B44.19`。
@@ -253,7 +253,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 铁路之后，把 01 开局补给态势接到原生 `SupplyTrace`，逐枚对照 TS：
 
-- 新增 `works/third-winter/rules/dnieper_supply.gd`。`facts()` 生成 01 的`边缘补给源 + 初设控制 + HQ 投送/Kessel + 敌战斗格 + 未抵消敌 ZOC`；`detrainable_hexes()` 只取 Minor/Major City 与书明 Railhead（`D55.5`/`D55.9` 这类 Village 上的 Railhead 仍可卸载，普通 Village 不算）；`network()` 把 01 的逐边取费、轨距判定、Kherson 铁路轮渡和可卸载格一起注入 `SupplyTrace`。
+- 新增 `works/third-winter/rules/campaign_supply.gd`。`facts()` 生成 01 的`边缘补给源 + 初设控制 + HQ 投送/Kessel + 敌战斗格 + 未抵消敌 ZOC`；`detrainable_hexes()` 只取 Minor/Major City 与书明 Railhead（`D55.5`/`D55.9` 这类 Village 上的 Railhead 仍可卸载，普通 Village 不算）；`network()` 把 01 的逐边取费、轨距判定、Kherson 铁路轮渡和可卸载格一起注入 `SupplyTrace`。
 - `terrain_cost.gd` 新增 `campaign_trace_step_cost`：只接受 dry/freeze/mud，伏尔加格边返回 null，其余复用 01 的“只结算目的格”普通取费；`SupplyTrace.network` 增加可选的 `trace_cost`、`rail_can_trace`、`rail_neighbors`、`detrainable` 四个钩子，08 不传时保持原行为。
 - `godot-dnieper-opening-data.mjs` 的 `view` 增补 `supply` oracle：从 `dnieperGroundMovementBoard.traceSupply` 逐枚计算 824 个 boolean。原生 `dnieper_supply_cases.gd` 全量比对，轴心 **323/334** 在补给、苏军 **238/490** 在补给，0 差异；同时校验 59/21 个边缘源、158/52 个初设控制格、27/27 个可投送 HQ、62 个可卸载格与轴心 Kessel 源。
 
@@ -263,7 +263,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 补给 trace 之后，把 13.3f-B 的换轨判定做成纯规则：
 
-- 新增 `works/third-winter/rules/dnieper_rail_conversion.gd`。`refusal()` 按 TS `railConversionRefusal` 顺序检查原始敌 ZOC、战斗面（DG 例外）、`converted + 1 > min(4, 当前 MA)` 与“新换轨当回合不可接力”；`is_repair_unit()` 只认算子 `abilities` 里的 `rail_repair`。
+- 新增 `works/third-winter/rules/campaign_rail_conversion.gd`。`refusal()` 按 TS `railConversionRefusal` 顺序检查原始敌 ZOC、战斗面（DG 例外）、`converted + 1 > min(4, 当前 MA)` 与“新换轨当回合不可接力”；`is_repair_unit()` 只认算子 `abilities` 里的 `rail_repair`。
 - `plan()` 在进入铁路格时改该格**全部**相邻铁路边，而不是调用方选定的子集；选定连接必须真实存在，否则 `rail-edge-not-convertible`；同格已全为本方轨距时同样拒绝，防止刷计数。返回新 `ledger`、`changed` 与目标 `gauge`，不改输入状态。
 - `tests/cases/dnieper_rail_conversion_cases.gd`：真实 `Sov 4.Ukr Rail Repair`（`campaign-setup:5`）与同格普通苏军 `campaign-setup:4` 的资格对照；拒绝原因矩阵；`D54.5` 从 `D55.5` 进入时同时改 `D53.5|D54.5` 与 `D54.5|D55.5`；轴心反向改回标准轨；无铁路格/坏连接/重复换轨拒绝。
 
@@ -274,7 +274,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 换轨之后，把 13.3a/e/f 的运力与路线合法性做成纯规则：
 
 - 新增 `works/third-winter/rules/rail_transport.gd`。`transport_equivalent()` 按 4.7a-c 算 RE 当量（步行 MA 1–6 折半，SP/运输点按点数）；`capacity_factor()` 把破路区 ×2 与全程复线 ×0.5 相乘；`capacity_cost()` 汇总整笔货载。`inspect_route()` 复刻 `inspectRailRoute`，逐格按“铁路边→敌战斗格→控制阻断→敌 ZOC”顺序拒绝，并同时返回 `entirePathMultiTrack` 与 `hasTrainbustingZone`。
-- 新增 `works/third-winter/rules/dnieper_rail_transport.gd`。`capacity()` 硬编码 TTW_Soviet_OOA：轴心全程 10，苏军第 1–5 回合 7、6–23 回合 7.5、24–57 回合 8、58–63 回合 8.5，越界返回 -1。`route_board()` 用 `DnieperRail.edge` 的当前 ledger 轨距与复线标记生成路线板，四个阻断集合由调用方给。
+- 新增 `works/third-winter/rules/campaign_rail_transport.gd`。`capacity()` 硬编码 TTW_Soviet_OOA：轴心全程 10，苏军第 1–5 回合 7、6–23 回合 7.5、24–57 回合 8、58–63 回合 8.5，越界返回 -1。`route_board()` 用 `CampaignRail.edge` 的当前 ledger 轨距与复线标记生成路线板，四个阻断集合由调用方给。
 - `tests/cases/dnieper_rail_transport_cases.gd`：运力逐档、RE 当量与复线/破路倍率；真实宽轨 `D55.5→…→D55.9` 全程单线可通；标准轨 `D54.5→D53.5` 轴心可通、苏军拒；`D55.5→D54.5` 双向错轨；无铁路边、单格路线、敌 ZOC/战斗格/控制阻断、破路区只记倍率；`A10.26→A10.25→A11.25` 全程复线。
 
 六参数 Godot 无头回归 **4231/4231**（较上一切片 +36），全仓 `npm run check` 通过，第三冬 TS **689/689**。铁路运输只完成运力表与路线检查；登车/卸货、货载占用、城内出城限制与 2.3b/c HQ 特例仍未迁移。
@@ -284,9 +284,9 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 在只读盘面上接出第一组真实回合命令：
 
 - 新增 `works/third-winter/rules/campaign_weather.gd`，逐行对照 TTW 1.4b/1.8：九段地面天气表、按地面状态三分的飞行表、连续 freeze/thaw/april-mud 计数、冰面与融雪时机。`resolve()` 接受掷骰回调，剧本首回合的 `dry/normal` 走 prescribed 分支，不消耗骰。
-- 新增 `works/third-winter/rules/dnieper_campaign.gd`。`create_record()` 把 01 初设包升为带 `turn/when/cursor/rng/weather/weatherHistory/preTurnRolls` 的战役记录，首光标为 `{phase:"pre-turn",segment:"weather"}`；`submit()` 走 `CommandLog` 的修订与回执。`determine-campaign-weather` 用初设 `dry/normal` 推进到 `random-event`；`roll-campaign-event` 按 1.9 掷分类骰，6 无事件并进入 `aircraft-refit`，其余再掷两位代码骰并保留 `{table,code}` 待结算。
+- 新增 `works/third-winter/rules/campaign.gd`。`create_record()` 把 01 初设包升为带 `turn/when/cursor/rng/weather/weatherHistory/preTurnRolls` 的战役记录，首光标为 `{phase:"pre-turn",segment:"weather"}`；`submit()` 走 `CommandLog` 的修订与回执。`determine-campaign-weather` 用初设 `dry/normal` 推进到 `random-event`；`roll-campaign-event` 按 1.9 掷分类骰，6 无事件并进入 `aircraft-refit`，其余再掷两位代码骰并保留 `{table,code}` 待结算。
 - 掷骰记录对齐 TS `preTurnDice`：连续同 check 合并成一条 `preTurnRolls`，保留 `before/after` 与 faces/total；weather 不写记录，事件分类与代码分别成条。
-- `dnieper_view.gd` 把 `phaseId` 改为 `pre-turn/weather`、`pre-turn/random-event`、`aircraft-refit`，标题带回合/日期；侧栏只在天气与无事件时给“确定天气”“掷随机事件”两个按钮，按钮内联动作直接进 `LocalSession._run`。`local_session.gd` 的 01 分支改走 `DnieperCampaign.submit`，不再一律返回 `dnieper_rules_pending`。`opening.gd` 把 seed 透传给战役记录。
+- `dnieper_view.gd` 把 `phaseId` 改为 `pre-turn/weather`、`pre-turn/random-event`、`aircraft-refit`，标题带回合/日期；侧栏只在天气与无事件时给“确定天气”“掷随机事件”两个按钮，按钮内联动作直接进 `LocalSession._run`。`local_session.gd` 的 01 分支改走 `Campaign.submit`，不再一律返回 `dnieper_rules_pending`。`opening.gd` 把 seed 透传给战役记录。
 - `dnieper_campaign_cases.gd`：prescribed 天气不掷骰；10/15、11/15、融雪、四月第三次泥泞、融雪时机；seed 2 分类骰 6 无事件、光标到苏军 `aircraft-refit`、只耗一骰；seed 3 抽 rare-43、三骰与合并记录；过期修订、预回合关闭、事件重复掷的拒绝。`dnieper_session_cases.gd` 的旧“只读初设”断言改成预回合入口。
 
 六参数 Godot 无头回归 **4265/4265**（较上一切片 +34），全仓 `npm run check` 通过，第三冬 TS **689/689**。事件效果、飞机整备、增援开局/日程、补给掷骰/放置、补员/重建、突破与移动仍未迁移；抽到事件时只停在待结算。
@@ -295,7 +295,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 预回合之后，先把 01 的首个玩家回合阶段机推进两格：
 
-- `dnieper_campaign.gd` 接 `complete-campaign-refit`：只在 `aircraft-refit` 且当前席位行动时可用，推进到 `{phase:"reinforcement"}` 并写 `reinforcement:{stage:"opening"}`，清掉 `refittedBases`。非行动方返回 `campaign_refit_wrong_side`，其它阶段返回 `campaign_action_unavailable`。
+- `campaign.gd` 接 `complete-campaign-refit`：只在 `aircraft-refit` 且当前席位行动时可用，推进到 `{phase:"reinforcement"}` 并写 `reinforcement:{stage:"opening"}`，清掉 `refittedBases`。非行动方返回 `campaign_refit_wrong_side`，其它阶段返回 `campaign_action_unavailable`。
 - 接 `complete-campaign-reinforcement-opening`：01 初设包已按预设落完可选初设，本版开局没有待决义务；关闭后写 `reinforcement:{stage:"ordinary", window:{settledOrders:[], segment:"scheduled", rolls:[]}}`，停在日程段。重复关闭返回 `campaign_reinforcement_opening_closed`。
 - `dnieper_view.gd` 在飞机整备给“完成飞机整备（2.2）”，在增援开局给“完成增援开局（1.7）”；进入常规增援后只显示“增援 · 常规”，暂不提供日程令操作。
 - `dnieper_campaign_cases.gd` 扩展 seed 2 主线：天气 → 无事件 → 结束整备 → 关闭增援开局；校验光标、修订 3/4、错误席位、重复关闭与阶段命令拒绝。
@@ -306,9 +306,9 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 增援收口进入 `movement/breakout` 后，先把突破段和步行移动接到真实地图与会话：
 
-- 新增 `works/third-winter/rules/dnieper_movement.gd`。`complete-campaign-breakout` 只在当前行动方的 `movement/breakout` 可用，把 `movementSegment` 切到 `movement` 并清空 `groundMovement`；`move-campaign-ground` 接受单枚 `movers[0].id` 与 `path`，逐格调用 `terrain_cost.campaign_ordinary_step_cost`，只结算目的格，支持最低移动、`all` 横渡、解冻禁行与敌战斗格阻挡；轮式进入敌方控制区按 TS 停车，步行按 TS 不受该停车限制；成功后写回 `opening.units`、已有控制格归属与 `groundMovement.moved`。机械化/轮式/履带在燃油命令未接前返回 `movement_fuel`。
+- 新增 `works/third-winter/rules/campaign_movement.gd`。`complete-campaign-breakout` 只在当前行动方的 `movement/breakout` 可用，把 `movementSegment` 切到 `movement` 并清空 `groundMovement`；`move-campaign-ground` 接受单枚 `movers[0].id` 与 `path`，逐格调用 `terrain_cost.campaign_ordinary_step_cost`，只结算目的格，支持最低移动、`all` 横渡、解冻禁行与敌战斗格阻挡；轮式进入敌方控制区按 TS 停车，步行按 TS 不受该停车限制；成功后写回 `opening.units`、已有控制格归属与 `groundMovement.moved`。机械化/轮式/履带在燃油命令未接前返回 `movement_fuel`。
 - `complete-campaign-ground-movement` 从普通移动段进入 `movementSegment:"barrage"`，侧栏标签为“移动 · 炮击准备”；炮击/战斗本身仍未迁移。
-- `dnieper_campaign.gd` 在 `movement` 阶段转交 `DnieperMovement.apply`；`local_session.gd` 恢复 01 的选子与“点目标格”走子，移动后保留选中算子，点击本方单位可重新选择；`dnieper_view.gd` 投射苏军地面战斗算子名册、选中格堆叠、突破段“结束突破段（6.0）”与普通移动段“结束移动段（6.0）”。
+- `campaign.gd` 在 `movement` 阶段转交 `CampaignMovement.apply`；`local_session.gd` 恢复 01 的选子与“点目标格”走子，移动后保留选中算子，点击本方单位可重新选择；`dnieper_view.gd` 投射苏军地面战斗算子名册、选中格堆叠、突破段“结束突破段（6.0）”与普通移动段“结束移动段（6.0）”。
 - `tests/cases/dnieper_movement_cases.gd`：真实 `campaign-setup:1` 从 `D59.29` 走到 `D59.30`，校验突破收口、名册、二次移动拒绝、未加油履带拒绝、敌方战斗格阻挡、解冻禁行、错误席位、失败不改盘、真实会话点选走子与结束移动进入炮击准备；`dnieper_rebuild_cases.gd` 的旧“移动只读”断言改为突破入口。
 
 六参数 Godot 无头回归 **4431/4431**（较上一切片 +30），全仓 `npm run check` 通过，第三冬 TS **689/689**。堆叠/战略模式/浮桥/进格应答、机械化燃油支付、炮击与战斗仍未接。
@@ -317,9 +317,9 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 机械化/轮式/履带单位现在能在移动阶段付 1T 离开出发格：
 
-- 新增 `works/third-winter/rules/dnieper_fuel.gd`。`fuel-campaign-unit` 只在本方 `movement` 阶段可用，校验地面战斗算子、非步行、未 `fueled`、未被编队/HQ 批量油覆盖；来源只接受 `dump:<hex>` **具象补给站**，从 `supplyDumps` 扣 1T；`edge:` 抽象边缘源不是可支付补给，直接拒绝。直拖按 12.3a/12.3c 校验：补给站须在单位 5 MP 内或与其相邻。付油后写 `opening.units[id].fueled=true`。
-- `DnieperSupply.debit_dump()` 同步扣减 `supplyDumps` 与 `opening.dumps`，堆耗尽时同时删除两处记录，避免地图仍显示旧库存。
-- `dnieper_campaign.gd` 在 `movement` 分支优先分派燃油命令；`dnieper_view.gd` 在选中未加油机械化单位时只列该单位 12.3a/12.3c 拖得到的具象补给站，付油后该单位不再列油源，结束突破/移动入口保留。
+- 新增 `works/third-winter/rules/campaign_fuel.gd`。`fuel-campaign-unit` 只在本方 `movement` 阶段可用，校验地面战斗算子、非步行、未 `fueled`、未被编队/HQ 批量油覆盖；来源只接受 `dump:<hex>` **具象补给站**，从 `supplyDumps` 扣 1T；`edge:` 抽象边缘源不是可支付补给，直接拒绝。直拖按 12.3a/12.3c 校验：补给站须在单位 5 MP 内或与其相邻。付油后写 `opening.units[id].fueled=true`。
+- `CampaignSupply.debit_dump()` 同步扣减 `supplyDumps` 与 `opening.dumps`，堆耗尽时同时删除两处记录，避免地图仍显示旧库存。
+- `campaign.gd` 在 `movement` 分支优先分派燃油命令；`dnieper_view.gd` 在选中未加油机械化单位时只列该单位 12.3a/12.3c 拖得到的具象补给站，付油后该单位不再列油源，结束突破/移动入口保留。
 - `tests/cases/dnieper_fuel_cases.gd`：真实 `campaign-setup:8` 从 `D53.25` 具象补给站付油后可通过 `D54.24` 移动校验；覆盖重复付油、步行拒绝、无效来源、失败不改盘、抽象边缘源拒收、5 MP 外补给站拒收、侧栏油源与真实会话提交。
 
 六参数 Godot 无头回归 **4454/4454**（较上一切片 +23），全仓 `npm run check` 通过，第三冬 TS **689/689**。堆叠/战略模式/浮桥/进格应答、编队/HQ 批量油、炮击与战斗仍未接。
@@ -328,7 +328,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 同格多枚单位现在可以一次走同一路线：
 
-- `dnieper_movement.gd` 的 `move-campaign-ground` 接受 `movers` 多枚，新增 `check_stack`：先验同格，再逐枚复用单枚 `check`，每枚各付 MP；任一未加油、超 MP 或不同格，整次移动拒绝且不改盘。
+- `campaign_movement.gd` 的 `move-campaign-ground` 接受 `movers` 多枚，新增 `check_stack`：先验同格，再逐枚复用单枚 `check`，每枚各付 MP；任一未加油、超 MP 或不同格，整次移动拒绝且不改盘。
 - 成功后所有成员落到目的格，`groundMovement.moved` 同时记入全部成员；进格控制只改一次。
 - `dnieper_view.gd` 在选中单位所在格有至少两枚可动同方地面单位时给“整堆移动（N 枚）”开关；`local_session.gd` 的 `_begin_stack` 只改选择态，下一次点目标格才整堆提交。
 - `tests/cases/dnieper_stack_cases.gd`：真实 `campaign-setup:336/337` 从 `B15.14` 整堆走到 `B16.14`，覆盖未加油整堆拒绝、一枚未加油整堆拒绝且不改盘、重复成员、不同格拒绝、侧栏整堆开关和真实会话点格整堆走子。
@@ -339,7 +339,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 按 OCS 12.3a/12.3c 与 12.5c 收口燃油来源：
 
-- `dnieper_fuel.gd` 不再接受 `edge:<hex>`。地图边缘补给源是抽象 trace 源，不能当具象油款；`sources()` 只列 `supplyDumps` 中库存大于 0 的具象补给站。
+- `campaign_fuel.gd` 不再接受 `edge:<hex>`。地图边缘补给源是抽象 trace 源，不能当具象油款；`sources()` 只列 `supplyDumps` 中库存大于 0 的具象补给站。
 - 新增 `_drawable()`：付油前用当前盘面网络校验补给站到单位的 5 MP 直拖或相邻关系；`sources(state,data,side,unit_id)` 同步过滤，侧栏不会再给出拖不到的站。
 - 测试改真实 `campaign-setup:8` 从 `D53.25` 取油；新增抽象边缘源拒收、5 MP 外补给站拒收、库存不变断言；堆叠测试改从 `B13.17` 为 `campaign-setup:336/337` 付油。
 
@@ -350,7 +350,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 在燃油来源修正后，把 5.4/5.8 的地面模式接进 01：
 
-- `dnieper_movement.gd` 新增 `movement_profile()`：按单位当前 `mode` 从 `view.catalog.definitions` 的 `moveProfile` / `moveFaceProfile` 取当面前 MA 与机动类型；`combat` 用战斗面，`move` 用移动面，`strat` 用移动面且 MA ×2。`check()` 不再读算子上的静态 `allowance`，改按当前模式取 MA；履带/轮式仍须先付油。
+- `campaign_movement.gd` 新增 `movement_profile()`：按单位当前 `mode` 从 `view.catalog.definitions` 的 `moveProfile` / `moveFaceProfile` 取当面前 MA 与机动类型；`combat` 用战斗面，`move` 用移动面，`strat` 用移动面且 MA ×2。`check()` 不再读算子上的静态 `allowance`，改按当前模式取 MA；履带/轮式仍须先付油。
 - 新增 `set-campaign-mode`：只在本方 `movement/普通移动段` 可用；已移动、铁路修理过、混乱进战略、敌方 ZOC 内进战略均拒绝；切换本身不耗 MP。`mode_options()` 给视图同一套可切换模式。
 - 战略行军在 `check()` 中逐格拒绝进入敌方 ZOC，并要求路线终点有补给 trace；普通移动面/战斗面仍按原 6.0 规则走。
 - `dnieper_view.gd` 选中地面单位时先列可切换模式，再列该单位可拖到的具象补给站；名册投 `mode` 与按面 MA。`local_session.gd` 在模式切换后保留选中算子，便于连续操作。
@@ -363,17 +363,17 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 按 12.3a/12.3b-C/12.5c 把 HQ 的拖取与投送接到 01：
 
-- `dnieper_supply.gd` 的 `facts()` 不再复用初设缓存的 `headquarters.throwRange`（那只是战斗面值）：按单位当前 `mode` 从 `view.catalog.definitions` 的 `combatStats.dropRange` / `moveStats.dropRange` 重算——`Sov HQ 44th Army` 战斗面 10、移动面 7。战略模式的 HQ 直接不进投送清单（12.3b-C）；Kessel HQ 标 `selfContained`，仍走自己的自足源。
-- `dnieper_fuel.gd` 的单枚取油从“只能直拖”改为 12.6f 的直拖或 HQ 投递：单位可在任何本方 HQ 的当前面投送范围内经该 HQ 取具象补给站的 T；来源仍限定 `dump:`，抽象边缘源继续拒收。5 MP 距离按单位自身机动类型取，不再固定 `truck`。
+- `campaign_supply.gd` 的 `facts()` 不再复用初设缓存的 `headquarters.throwRange`（那只是战斗面值）：按单位当前 `mode` 从 `view.catalog.definitions` 的 `combatStats.dropRange` / `moveStats.dropRange` 重算——`Sov HQ 44th Army` 战斗面 10、移动面 7。战略模式的 HQ 直接不进投送清单（12.3b-C）；Kessel HQ 标 `selfContained`，仍走自己的自足源。
+- `campaign_fuel.gd` 的单枚取油从“只能直拖”改为 12.6f 的直拖或 HQ 投递：单位可在任何本方 HQ 的当前面投送范围内经该 HQ 取具象补给站的 T；来源仍限定 `dump:`，抽象边缘源继续拒收。5 MP 距离按单位自身机动类型取，不再固定 `truck`。
 - `tests/cases/dnieper_hq_cases.gd`：`campaign-setup:661`（`D50.11`）战斗面 10 / 移动面 7 / 战略不投送；`D51.21` 单位在战斗面经 HQ 可用 `D51.15`、移动面不可；真实会话切面后投送同步收窄；`campaign-setup:8` 直拖够不到 `D51.15`，但经 HQ 可付油并从堆扣 1T，侧栏同名出行。
 
 ## 2026-11-29 剧本 01 移动阶段收口
 
 按 `playerPhases` 与 `campaign-match` 把移动阶段的关闭接上：
 
-- `dnieper_movement.gd` 新增 `complete-campaign-movement-phase`：只能在 `movementSegment == "barrage"` 时关闭（普通移动段先结束）；关闭时清 `movementSegment / khersonFerryPhase / supplyPhase / breakdownAbsorb` 与炮击、攻击账本，再按 `advancePlayerTurn` 推进到 `supply`。
+- `campaign_movement.gd` 新增 `complete-campaign-movement-phase`：只能在 `movementSegment == "barrage"` 时关闭（普通移动段先结束）；关闭时清 `movementSegment / khersonFerryPhase / supplyPhase / breakdownAbsorb` 与炮击、攻击账本，再按 `advancePlayerTurn` 推进到 `supply`。
 - `dnieper_view.gd` 在 barrage 段给出“结束移动阶段（进入补给）”一行；普通移动段仍只有“结束移动段”。
-- `dnieper_campaign.gd` 对 `supply` 阶段动作显式返回 `campaign_supply_unavailable`：01 的 `supplyPhase` 盘面在 TS 侧未配置（`dnieper-ground-movement.ts` 只有 `reAfterLoss: () => undefined`），补给阶段需要先补 `currentRe` / `printedSteps` 与 13.5a 折算表，不能凭空造事实。
+- `campaign.gd` 对 `supply` 阶段动作显式返回 `campaign_supply_unavailable`：01 的 `supplyPhase` 盘面在 TS 侧未配置（`dnieper-ground-movement.ts` 只有 `reAfterLoss: () => undefined`），补给阶段需要先补 `currentRe` / `printedSteps` 与 13.5a 折算表，不能凭空造事实。
 - `tests/cases/dnieper_phase_cases.gd`：未结束普通移动段时关闭被拒；barrage 后关闭进入 `supply` 并保持行动方；补给动作显式拒绝；侧栏入口按段位切换；非行动方关闭被拒。
 
 六参数 Godot 无头回归 **4553/4553**（较上一切片 +39），全仓 `npm run check` 通过，第三冬 TS **689/689**。
@@ -385,7 +385,7 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 上一节把“缺 13.5a 折算表”写成了阻塞，这个判断已更正：**OCS 4.3「4.6 团级当量」正文就给了折算口径**——「一个多军力单位每损失 1 点军力，其 RE 规模便减一（9.11）。所有其他战斗单位在承受军力损失时，都视为只有 1 点军力」。所以损失后的 RE 是整数递减，不是按剩余步比例折算。
 
 - 导出器 `godot-dnieper-opening-data.mjs` 新增 `printedSteps`（`source.faces.move` 非空即 2 步，与 `kirovograd-air-strike-board.ts` 同口径）与 `currentRe = max(0, printedRe - stepsLost)`。01 实测：743 枚双面多步、81 枚单面单步（含 `air-army-hq`/`luftflotte-hq` 两类无步数的盒内指挥标记）；41 枚已有步损，例如 `campaign-setup:459` 4 RE / 2 步 / 损 2 → 当前 2 RE。
-- `dnieper_supply.gd` 新增 `current_re(unit, extra_losses)`：在数据包的当前 RE 上继续按 4.6 递减，减到 0 表示不再保有 RE（应进 Dead Pile）；单步单位损失即整枚消灭。
+- `campaign_supply.gd` 新增 `current_re(unit, extra_losses)`：在数据包的当前 RE 上继续按 4.6 递减，减到 0 表示不再保有 RE（应进 Dead Pile）；单步单位损失即整枚消灭。
 - `tests/cases/dnieper_steps_cases.gd`：全量校验 `printedSteps ∈ {1,2}` 且与定义 move 面一致、所有步损单位都是多步、`currentRe` 全量等于 `printedRe - stepsLost`，并用 `campaign-setup:38/131/459` 与 `current_re` 的 0/1/2 递减作锚点。
 - 口径边界：TTW 两本玩家手册里的 Rebuild Chart（`TTW_Soviet_Booklet.pdf` p3、`TTW_Axis_Booklet.pdf` p3）给的是 **Pax/Eq 重建成本（per step）**，例如步兵师 2x Pax per step、坦克营 1x Eq；它管 13.5 重建，不能拿来当 RE 折算。RE 折算唯一依据是通规 4.6 / 9.11。
 
@@ -395,10 +395,10 @@ node --experimental-strip-types games/third-winter/scripts/godot-dnieper-terrain
 
 `playerPhases` 的 supply 段按 `campaign-supply-phase.ts` 分四步（恢复 → 喂食 → 损耗 → 收口），本轮落地前两步的入口：
 
-- 新模块 `dnieper_supply_stage.gd`（与管增援补给表的 `dnieper_supply_phase.gd` 分开）：`position()` 只纳入本方战斗面且仍保有 RE 的地面单位，源由具象堆（`dump:<hex>`，带 T）与地图边缘源（`edge:<hex>`，无限）组成，可用性统一走 `SupplyNetwork.can_use_dump`。
+- 新模块 `campaign_supply_stage.gd`（与管增援补给表的 `campaign_supply_phase.gd` 分开）：`position()` 只纳入本方战斗面且仍保有 RE 的地面单位，源由具象堆（`dump:<hex>`，带 T）与地图边缘源（`edge:<hex>`，无限）组成，可用性统一走 `SupplyNetwork.can_use_dump`。
 - 内部补给恢复（12.6）：成本 `max(1, RE) × 2`，多步单位按当前 RE。01 数据包没有 `internalStocks`，义务为空，所以 `complete-campaign-stock-recovery` 直接结算并打开喂食窗口。
 - 喂食窗口（12.6f）：为每个单位存 `trace(hex, mobility)` 选项，编队只有在「全成员共享同一锚点」时才算自带 trace，否则列出待选锚点；`has_trace()` 区分直取 `direct:<源>` 与经 HQ `hq:<总部>`。
-- `dnieper_campaign.gd` 的 supply 分支改走本模块；`dnieper_view.gd` 在恢复段给出「完成内部补给恢复（12.6）」。喂食付款、损耗掷骰与 assign 仍返回 `campaign_supply_feeding_unmigrated`。
+- `campaign.gd` 的 supply 分支改走本模块；`dnieper_view.gd` 在恢复段给出「完成内部补给恢复（12.6）」。喂食付款、损耗掷骰与 assign 仍返回 `campaign_supply_feeding_unmigrated`。
 - `tests/cases/dnieper_supply_stage_cases.gd`：恢复前收口被拒、非行动方被拒、恢复后打开喂食窗口且 trace 覆盖每个单位、重放被拒、分段视图与侧栏入口切换。
 
 六参数 Godot 无头回归 **4586/4586**（较上一切片 +16），全仓 `npm run check` 通过。
