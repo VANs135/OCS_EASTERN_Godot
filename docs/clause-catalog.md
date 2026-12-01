@@ -3,7 +3,7 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 412 条，未引用 44 条。
+条款 451 条，已引用 421 条，未引用 35 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
@@ -189,26 +189,26 @@
 | §9.14 | 特殊战斗 | fortification、modes、ruleset、special_combat |
 | §9.14a | 战斗值为零的单位。涉及战斗值为”零”的单位的战 | modes |
 | §9.14b | 补给站。当敌方可攻击单位进入一个 | ruleset、special_combat |
-| §9.14c | 运输点数。当敌方可攻击单位进入有 | ruleset |
-| §9.14d | 延补队的崩溃。当一个可攻击单位进 | ruleset |
-| §9.14e | 环形工事。当一个可攻击单位进入有敌方环形工 | fortification、ruleset |
-| §9.14f | 空军基地。当敌方可攻击单位进入有空军基地的 | ruleset |
-| §9.14g | 海军单位。当一个可攻击单位进入有敌方舰船的 | — |
-| §9.14h | 港口。当一个可攻击单位进入有敌方港口的格时 | — |
+| §9.14c | 运输点数。当敌方可攻击单位进入有 | ruleset、special_combat |
+| §9.14d | 延补队的崩溃。当一个可攻击单位进 | ruleset、special_combat |
+| §9.14e | 环形工事。当一个可攻击单位进入有敌方环形工 | fortification、ruleset、special_combat |
+| §9.14f | 空军基地。当敌方可攻击单位进入有空军基地的 | ruleset、special_combat |
+| §9.14g | 海军单位。当一个可攻击单位进入有敌方舰船的 | special_combat |
+| §9.14h | 港口。当一个可攻击单位进入有敌方港口的格时 | special_combat |
 | §10.0 | 轰炸 | barrage、barrage_resolution、fire_timing、ground_activity、ruleset、table_loader |
 | §10.0a | 轰炸表。使用轰炸表对敌方战斗单位进行轰炸 | barrage、barrage_resolution、table_loader |
 | §10.0b | 观察员的限制。”正确的观察员”，是指在目标格相 | barrage、barrage_resolution、ruleset、table_loader |
 | §10.0c | 对设施轰炸表。使用此表对设施类的目标进行轰 | barrage、barrage_resolution、table_loader |
 | §10.0d | 对混合目标格轰炸。一个格内通常会包含受不同 | barrage、barrage_resolution、table_loader |
 | §10.0e | 轰炸限制和阶段。某些单位在特定阶段的轰炸有 | barrage、barrage_resolution、fire_timing、ground_activity、ruleset、table_loader |
-| §10.1 | 火炮轰炸 | ruleset |
-| §10.1a | 火炮轰炸的射程以格为单位计算。射 | — |
-| §10.1b | 补给消耗。在进行一次火炮轰炸时需要消耗战斗 | ruleset |
-| §10.2 | 空军轰炸 | — |
-| §10.2a | 空军轰炸及阶段。在不同的轰炸环节 | — |
-| §10.2b | 短程效果。如果执行轰炸的所有飞机都在它们基 | — |
-| §10.2c | 空军轰炸没有补给消耗 | — |
-| §10.3 | 海军轰炸 | — |
+| §10.1 | 火炮轰炸 | artillery、barrage、ruleset |
+| §10.1a | 火炮轰炸的射程以格为单位计算。射 | artillery |
+| §10.1b | 补给消耗。在进行一次火炮轰炸时需要消耗战斗 | barrage、ruleset |
+| §10.2 | 空军轰炸 | air_mission、barrage |
+| §10.2a | 空军轰炸及阶段。在不同的轰炸环节 | air_mission |
+| §10.2b | 短程效果。如果执行轰炸的所有飞机都在它们基 | air_mission |
+| §10.2c | 空军轰炸没有补给消耗 | barrage |
+| §10.3 | 海军轰炸 | barrage |
 | §11.0 | 进击阶段 | exploitation_phase、ruleset |
 | §11.0a | 此阶段中可以移动或战斗的地面单位，只有进击 | exploitation_phase、ruleset |
 | §11.0b | 当前阶段玩家在此阶段中可以释放任何预备(5.7b) | exploitation_phase、ruleset |
@@ -356,7 +356,7 @@
 | §14.4e | 防空结算。掷两枚骰子。如果修正后结果为 | air_mission、ruleset |
 | §14.4f | 防空损失。如果防空造成损失，则其中一个执行任 | air、air_mission、ruleset |
 | §14.4g | 货物损失。如果运输任务的货物容量因防空而发 | air_mission、air_transport、ruleset |
-| §14.5 | 拦截 | — |
+| §14.5 | 拦截 | air_mission |
 | §14.6 | 战机扫荡 | — |
 | §14.7 | 轰炸与低空扫射 | air_mission |
 | §14.7a | 在一次轰炸中，飞机永远不能与火炮或舰船结合 | air_mission |
@@ -483,14 +483,6 @@
 - §4.0 通用概念
 - §6.0 地面移动
 - §9.0 地面战斗
-- §9.14g 海军单位。当一个可攻击单位进入有敌方舰船的
-- §9.14h 港口。当一个可攻击单位进入有敌方港口的格时
-- §10.1a 火炮轰炸的射程以格为单位计算。射
-- §10.2 空军轰炸
-- §10.2a 空军轰炸及阶段。在不同的轰炸环节
-- §10.2b 短程效果。如果执行轰炸的所有飞机都在它们基
-- §10.2c 空军轰炸没有补给消耗
-- §10.3 海军轰炸
 - §12.0 补给
 - §13.0 特殊单位
 - §13.3d 铁路端头。有些游戏将双方可使用的
@@ -502,6 +494,5 @@
 - §14.1f 天气。天气可抑制空军行动，将任务限制在某些阶
 - §14.1g 阶段。激活的飞机可在友方移动阶段、进击阶段
 - §14.3d 主动返航。从一次空战中主动返航(从而变为非激
-- §14.5 拦截
 - §14.6 战机扫荡
 - §14.11 基地转移
