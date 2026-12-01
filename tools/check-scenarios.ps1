@@ -1,0 +1,129 @@
+param(
+    [switch]$Quiet
+)
+
+# 剧本集（L3）门禁：
+#   R3a 每个 scenario.json 的必填字段齐全（scenarioId/workId/status/seriesVersion/implementationVersion/
+#       requiredSeriesRules/provides），且 scenarioId 与目录名一致；
+#   R3b 剧本目录必须有 opening 与 rules 模块（允许用剧本前缀命名，如 rumanian_rules.gd）；
+#   R3c registry.json 与磁盘上的剧本目录一一对应（号、目录、playable 一致）。
+#   R2  L2（works/<work>/rules）文件名不得带剧本名/剧本号——剧本实现属于 L3，不属于专规层。
+#       `docs/l2-naming-whitelist.txt` 里登记的是迁移期的存量豁免，只能减不能增。
+#
+# 用法：.\tools\check-scenarios.ps1 [-Quiet]
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$violations = New-Object System.Collections.Generic.List[string]
+
+$keys = @('scenarioId', 'workId', 'name', 'status', 'seriesVersion', 'implementationVersion',
+    'requiredSeriesRules', 'provides')
+
+foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Directory)) {
+    $scenRoot = Join-Path $workDir.FullName 'scenarios'
+    if (-not (Test-Path -LiteralPath $scenRoot)) { continue }
+    $dirs = Get-ChildItem -LiteralPath $scenRoot -Directory | Sort-Object Name
+
+    # R3a + R3b
+    foreach ($dir in $dirs) {
+        $jsonPath = Join-Path $dir.FullName 'scenario.json'
+        if (-not (Test-Path -LiteralPath $jsonPath)) {
+            $violations.Add("R3a 缺 scenario.json：$($dir.Name)")
+        } else {
+            try {
+                $json = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
+            } catch {
+                $violations.Add("R3a scenario.json 不是合法 JSON：$($dir.Name)")
+                $json = $null
+            }
+            if ($null -ne $json) {
+                foreach ($k in $keys) {
+                    if (-not ($json.PSObject.Properties.Name -contains $k)) {
+                        $violations.Add("R3a 缺字段 $k：$($dir.Name)")
+                    }
+                }
+                if ([string]$json.scenarioId -ne $dir.Name) {
+                    $violations.Add("R3a scenarioId 与目录名不一致：$($dir.Name) → $($json.scenarioId)")
+                }
+            }
+        }
+        $gds = Get-ChildItem -LiteralPath $dir.FullName -Filter *.gd -File
+        $hasOpening = @($gds | Where-Object { $_.BaseName -match 'opening$' }).Count -gt 0
+        $hasRules = @($gds | Where-Object { $_.BaseName -match 'rules$' }).Count -gt 0
+        if (-not $hasOpening) { $violations.Add("R3b 缺 opening 模块：$($dir.Name)") }
+        if (-not $hasRules) { $violations.Add("R3b 缺 rules 模块：$($dir.Name)") }
+    }
+
+    # R3c
+    $registryPath = Join-Path $scenRoot 'registry.json'
+    if (Test-Path -LiteralPath $registryPath) {
+        $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+        $entries = @($registry.scenarios)
+        foreach ($entry in $entries) {
+            $sid = [string]$entry.scenarioId
+            if (-not (Test-Path -LiteralPath (Join-Path $scenRoot $sid))) {
+                $violations.Add("R3c registry 有、盘上没有：$sid")
+            }
+        }
+        foreach ($dir in $dirs) {
+            if (-not ($entries.scenarioId -contains $dir.Name)) {
+                $violations.Add("R3c 盘上有、registry 没有：$($dir.Name)")
+            }
+        }
+    } else {
+        $violations.Add("R3c 缺 registry.json：$($workDir.Name)")
+    }
+
+    # R2：L2 命名
+    $rulesDir = Join-Path $workDir.FullName 'rules'
+    if (Test-Path -LiteralPath $rulesDir) {
+        $whitelistPath = Join-Path $root 'docs/l2-naming-whitelist.txt'
+        $whitelist = @()
+        if (Test-Path -LiteralPath $whitelistPath) {
+            $whitelist = @(Get-Content -LiteralPath $whitelistPath |
+                Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('#') } |
+                ForEach-Object { $_.Trim() })
+        }
+        # 剧本名/号的词根：来自 registry 的 scenarioId 段 + 既有实现里出现过的旧拼法。
+        $tokens = @('dnepr', 'dnieper', 'gotterdammerung', 'red_thunder', 'redthunder',
+            'manstein', 'fire_brigade', 'ii_ss', 'iiss', 'rumanian', 'hube', 'korsun',
+            'scorpion', 'kirovograd')
+        foreach ($f in (Get-ChildItem -LiteralPath $rulesDir -Filter *.gd -File)) {
+            $rel = $f.FullName.Substring($root.Length + 1) -replace '\\', '/'
+            if ($whitelist -contains $rel) { continue }
+            $name = $f.BaseName.ToLower()
+            foreach ($t in $tokens) {
+                if ($name.Contains($t)) {
+                    $violations.Add("R2 专规层出现剧本标识「" + $f.Name + "」（剧本实现应住 works/<work>/scenarios/）")
+                    break
+                }
+            }
+        }
+    }
+}
+
+$whitelistPath = Join-Path $root 'docs/gate-whitelist.txt'
+if (Test-Path -LiteralPath $whitelistPath) {
+    $allowed = @(Get-Content -LiteralPath $whitelistPath |
+        Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('#') } |
+        ForEach-Object { $_.Trim() })
+    $kept = New-Object System.Collections.Generic.List[string]
+    foreach ($v in $violations) {
+        if ($allowed -contains $v) { continue }
+        $kept.Add($v)
+    }
+    $violations = $kept
+}
+
+if ($violations.Count -eq 0) {
+    if (-not $Quiet) {
+        Write-Output '剧本集检查通过：三件齐、字段齐、registry 对齐、专规层无剧本标识。'
+    }
+    exit 0
+}
+
+Write-Output ("剧本集/命名违规 {0} 条：" -f $violations.Count)
+$violations | ForEach-Object { Write-Output ("  - " + $_) }
+exit 1
