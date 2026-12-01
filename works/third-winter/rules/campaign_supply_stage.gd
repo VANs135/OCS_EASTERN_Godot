@@ -337,6 +337,20 @@ static func _check_attrition(state: Dictionary, window: Dictionary, pos: Diction
 	var results := []
 	for hex: String in hexes:
 		var ids: Array = stacks[hex]
+		# 12.8b 由玩家在这堆里选谁承担步损；默认先把有军力的单位排在前面，
+		# 指挥部这类只参与取 AR 的单位放最后（整堆只有它们时时损为 0）。
+		ids.sort_custom(func(left: String, right: String) -> bool:
+			var unit_left: Dictionary = pos.units[left]
+			var unit_right: Dictionary = pos.units[right]
+			var can_left := bool(unit_left.get("lossable", true))
+			var can_right := bool(unit_right.get("lossable", true))
+			if can_left != can_right:
+				return can_left
+			var steps_left := int(unit_left.steps)
+			var steps_right := int(unit_right.steps)
+			if steps_left != steps_right:
+				return steps_left < steps_right
+			return left < right)
 		var before := int(state.get("rng", {}).get("drawCount", 0))
 		var draw: Dictionary = Rng.roll_dice(state.get("rng", {}), 2)
 		if not draw.ok:

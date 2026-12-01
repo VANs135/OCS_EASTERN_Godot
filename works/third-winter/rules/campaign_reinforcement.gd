@@ -275,7 +275,9 @@ static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dic
 	var scheduled := ReplacementPhase.credit_scheduled(next, actor, data)
 	if not scheduled.ok:
 		return scheduled
-	next.reinforcement.window = {"settledOrders": [], "segment": "supply", "supplyAward": null,
+	# 段切换不能清掉已结算清单：已放置的算子已在册，重算会退化成 counter-unavailable。
+	next.reinforcement.window = {"settledOrders": next.reinforcement.window.get("settledOrders", []),
+		"segment": "supply", "supplyAward": null,
 		"replacementAward": null, "specialReplacements": [],
 		"rolls": next.reinforcement.window.rolls}
 	return Result.success(next)

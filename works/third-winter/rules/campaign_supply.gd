@@ -86,12 +86,12 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 	var sources := []
 	for hex: Variant in data.get("view", {}).get("supplySources", {}).get(side, []):
 		sources.append(str(hex))
-	# §13.3h：显式控制优先；没给控制数据的剧本按开局战线（离哪方单位更近）默认占领，
-	# 再由当前占领覆盖。给不出的格（两侧等距）就是"不控制"，rail 判定照 13.3e-2 读作敌占城镇。
-	var unload := detrainable_hexes(data)
+	# §13.3h：控制只算聚落（城市/村镇）的归属——铁路本身不存在"占领"，通行按轨距与 ZOC 判。
+	# 显式控制优先；没给控制数据的剧本按开局战线（离哪方单位更近）默认占领，再由当前占领覆盖。
+	var settle := HexControl.settlements(graph)
 	var control: Dictionary = hex_control
 	if control.is_empty():
-		control = HexControl.overlay(HexControl.seed(graph, units, unload.keys(), {}), units)
+		control = HexControl.overlay(HexControl.seed(graph, units, settle.keys(), {}), units, settle)
 	var controlled := []
 	for hex: String in control:
 		if str(control[hex]) == side:
@@ -189,8 +189,9 @@ static func debit_dump(state: Dictionary, side: String, hex: String, tokens: int
 static func network_for(state: Dictionary, data: Dictionary, side: String, ice := false) -> RefCounted:
 	var weather_value: Variant = state.get("weather")
 	var weather := str((weather_value as Dictionary).get("ground", "")) if weather_value is Dictionary else ""
+	var settle := HexControl.settlements(data.get("view", {}).get("mapGraph", {}))
 	var control: Dictionary = HexControl.overlay(state.get("opening", {}).get("hexControl", {}),
-		state.get("opening", {}).get("units", {}))
+		state.get("opening", {}).get("units", {}), settle)
 	return network(data, side, ice, state.get("opening", {}).get("units", {}), control, weather)
 
 

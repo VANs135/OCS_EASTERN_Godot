@@ -99,7 +99,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 	return Result.success(CommandLog.create_record(state))
 
 
-## §13.3h：控制账只落"可卸载格"这一层，避免整图字典压进状态。
+## §13.3h：控制只落聚落这一层（城市/村镇），铁路不存在占领，通行按轨距与 ZOC 判。
 ## 数据包给了显式控制就照用；没给的（02–07）按开局战线默认占领，再由当前占领覆盖。
 static func _opening_control(facts: Dictionary, campaign_data: Dictionary) -> Dictionary:
 	var declared: Dictionary = facts.get("hexControl", {})
@@ -108,9 +108,10 @@ static func _opening_control(facts: Dictionary, campaign_data: Dictionary) -> Di
 	var graph: Dictionary = campaign_data.get("view", {}).get("mapGraph", {})
 	if graph.is_empty():
 		return {}
+	var settle := HexControl.settlements(graph)
 	return HexControl.overlay(
-		HexControl.seed(graph, facts.get("units", {}), CampaignSupply.detrainable_hexes(campaign_data).keys(), {}),
-		facts.get("units", {}))
+		HexControl.seed(graph, facts.get("units", {}), settle.keys(), {}),
+		facts.get("units", {}), settle)
 
 
 ## 初设补给堆与战役层 side→格→T 记账同源；空表会让后续补给规则看不到开局存量。

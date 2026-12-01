@@ -221,7 +221,7 @@ static func _trim_overflow(next: Dictionary, data: Dictionary, side: String) -> 
 		var kind := str(pool.get("pool", ""))
 		var tokens := int(pool.get("tokens", 0))
 		var capacity := int(pool.get("capacity", 0))
-		if side != "soviet" and tokens > capacity:
+		if tokens > capacity:
 			trimmed.append({"pool": kind, "tokens": tokens - capacity})
 			dropped += tokens - capacity
 			tokens = capacity
@@ -519,6 +519,9 @@ static func _axis_city_refusal(plan: Array, spending: Dictionary) -> String:
 		return ""
 	var cities := _distinct_cities(city)
 	if cities.is_empty():
+		# 城市池已按容量裁到 0（本地没有可卸车且受控的城市格）= 整份作废，无需再分。
+		if int(city.get("tokens", 0)) <= 0:
+			return ""
 		return "没有可接收城市补给的轴心城市"
 	if cities.size() == 1:
 		return ""

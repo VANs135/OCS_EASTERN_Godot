@@ -6,7 +6,8 @@ extends RefCounted
 
 const INF := 999999
 
-const CHANNELS := ["fixed-hex", "city", "front-hq", "army-or-army-group-hq", "airbase", "lvov-west-edge"]
+const CHANNELS := ["fixed-hex", "city", "front-hq", "army-or-army-group-hq", "airbase",
+	"lvov-west-edge", "east-edge-row"]
 
 const WITHDRAW := "withdraw"
 
@@ -43,6 +44,8 @@ static func candidates(order: Dictionary, side: String, sites: Array, enemy_hexe
 	var channel_kind := str(channel.get("kind", ""))
 	if channel_kind == "lvov-west-edge":
 		return _west_edge_candidates(channel, enemy_hexes, available, graph)
+	if channel_kind == "east-edge-row":
+		return _east_edge_row_candidates(channel, enemy_hexes, available, graph)
 	if channel_kind == "fixed-hex" or channel_kind == "city":
 		return _hex_list_candidates(channel, enemy_hexes, available, graph)
 	var panels := _panels(channel)
@@ -129,6 +132,83 @@ static func _channel_hexes(channel: Dictionary, graph: Dictionary) -> Array:
 		return hexes
 	var single := str(channel.get("hex", ""))
 	return [single] if single != "" else []
+
+
+## §13.6b：有一作的苏军进场口写作"A 图东缘的道路或铁路格，或 xx.25 行在战线以东"。
+## 道路/铁路取图上的边属性（road/rail）；"前线以东"不再另做判定——13.6b 本来允许在敌方
+## ZOC 内进场，通行与补给都由 ZOC 与轨距自行判定，不需要额外的"控制"概念。
+## 通道参数：row（默认 25）/ rows（多行）。
+static func _east_edge_row_candidates(channel: Dictionary, enemy_hexes: Dictionary, available: Dictionary,
+		graph: Dictionary) -> Dictionary:
+	var result := {}
+	var panels := _panels(channel)
+	var rail_or_road := _road_rail_hexes(graph.get("edges", {}))
+	if rail_or_road.is_empty():
+		return result
+	var rows := _channel_rows(channel)
+	var east := _east_edge(graph.get("neighbors", {}))
+	var pool := east.duplicate()
+	for hex: String in graph.get("neighbors", {}):
+		var parts := hex.split(".")
+		if parts.size() != 2 or not rows.has(int(parts[1])):
+			continue
+		pool.append(hex)
+	for raw: Variant in pool:
+		var hex := str(raw)
+		if not rail_or_road.has(hex):
+			continue
+		if enemy_hexes.has(hex) or (not available.is_empty() and not available.has(hex)):
+			continue
+		if not _panel_ok(panels, hex):
+			continue
+		result[hex] = INF
+	return result
+
+
+static func _channel_rows(channel: Dictionary) -> Dictionary:
+	var rows := {}
+	var many: Variant = channel.get("rows", null)
+	if many is Array:
+		for raw: Variant in many:
+			rows[int(raw)] = true
+	var single: Variant = channel.get("row", null)
+	if single != null:
+		rows[int(single)] = true
+	if rows.is_empty():
+		rows[25] = true
+	return rows
+
+
+## 东侧地图边缘：该图最东一列（同图没有东邻）。
+static func _east_edge(neighbors: Dictionary) -> Array:
+	var edges := []
+	for hex: String in neighbors:
+		var parts := hex.split(".")
+		if parts.size() != 2:
+			continue
+		var col := _column(parts[0])
+		var row := int(parts[1])
+		var east := "%s%d.%d" % [_map_of(parts[0]), col + 1, row]
+		if not neighbors.has(east):
+			edges.append(hex)
+	return edges
+
+
+## 带道路或铁路的格：边上只要有 road / rail 属性，两端都算。
+static func _road_rail_hexes(edges: Dictionary) -> Dictionary:
+	var result := {}
+	for key: String in edges:
+		var value: Variant = edges[key]
+		if not value is Dictionary:
+			continue
+		var edge: Dictionary = value
+		if not (edge.has("road") or edge.has("rail")):
+			continue
+		for part: Variant in key.split("|"):
+			var hex := str(part)
+			if hex != "":
+				result[hex] = true
+	return result
 
 
 ## TTW 4.1：58 装甲军一行“在 Lvov 或在 Lvov 以西地图边缘 10 格内进场”。
