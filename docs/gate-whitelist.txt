@@ -31,7 +31,3 @@ R2 专规层出现剧本标识「dnieper_supply_stage.gd」（剧本实现应住
 R2 专规层出现剧本标识「dnieper_supply.gd」（剧本实现应住 works/<work>/scenarios/）
 R2 专规层出现剧本标识「dnieper_victory.gd」（剧本实现应住 works/<work>/scenarios/）
 R2 专规层出现剧本标识「dnieper_volga.gd」（剧本实现应住 works/<work>/scenarios/）
-R3b 缺 opening 模块：03-red-thunder
-R3b 缺 rules 模块：03-red-thunder
-R3b 缺 rules 模块：08-korsun-pocket
-R3b 缺 rules 模块：09-kirovograd-armor-defense

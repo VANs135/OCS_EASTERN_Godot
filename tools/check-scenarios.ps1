@@ -5,7 +5,8 @@ param(
 # 剧本集（L3）门禁：
 #   R3a 每个 scenario.json 的必填字段齐全（scenarioId/workId/status/seriesVersion/implementationVersion/
 #       requiredSeriesRules/provides），且 scenarioId 与目录名一致；
-#   R3b 剧本目录必须有 opening 与 rules 模块（允许用剧本前缀命名，如 rumanian_rules.gd）；
+#   R3b 剧本只做数据包：有 scenario.json 即可；`.gd` 可选，出现也只能起转发/声明作用；
+#   R3d scenario.json.ruleClauses 清单（若有）每条 clause/module/probe 非空，且 module 在 works/<work>/rules 里存在；
 #   R3c registry.json 与磁盘上的剧本目录一一对应（号、目录、playable 一致）。
 #   R2  L2（works/<work>/rules）文件名不得带剧本名/剧本号——剧本实现属于 L3，不属于专规层。
 #       `docs/l2-naming-whitelist.txt` 里登记的是迁移期的存量豁免，只能减不能增。
@@ -49,11 +50,24 @@ foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Dire
                 }
             }
         }
-        $gds = Get-ChildItem -LiteralPath $dir.FullName -Filter *.gd -File
-        $hasOpening = @($gds | Where-Object { $_.BaseName -match 'opening$' }).Count -gt 0
-        $hasRules = @($gds | Where-Object { $_.BaseName -match 'rules$' }).Count -gt 0
-        if (-not $hasOpening) { $violations.Add("R3b 缺 opening 模块：$($dir.Name)") }
-        if (-not $hasRules) { $violations.Add("R3b 缺 rules 模块：$($dir.Name)") }
+        # R3b：剧本层只要有数据（scenario.json，上面已核）；.gd 不再强制。
+        # R3d：数据包里的专规清单不得指向不存在的实现模块。
+        if ($null -ne $json -and ($json.PSObject.Properties.Name -contains 'ruleClauses')) {
+            $ruleEntries = @($json.ruleClauses)
+            $l2Dir = Join-Path $workDir.FullName 'rules'
+            foreach ($rule in $ruleEntries) {
+                $clause = [string]$rule.clause
+                $module = [string]$rule.module
+                $probe = [string]$rule.probe
+                if ($clause -eq '' -or $module -eq '' -or $probe -eq '') {
+                    $violations.Add("R3d 专规清单字段不全：$($dir.Name) → 「$clause」")
+                    continue
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path $l2Dir "$module.gd"))) {
+                    $violations.Add("R3d 专规清单指向不存在的模块：$($dir.Name) → $module.gd")
+                }
+            }
+        }
     }
 
     # R3c
