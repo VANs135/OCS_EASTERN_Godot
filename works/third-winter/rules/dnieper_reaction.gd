@@ -1,8 +1,11 @@
 extends RefCounted
 
-## 剧本 01 的反应阶段（OCS 2.2 / 图表 p1 E）：非行动方按 `actingSide` 放行地面移动，
+## 剧本 01 的反应阶段（OCS 7.0）：非阶段方按 `actingSide` 放行地面移动、预备释放与轰炸，
 ## 复用 `dnieper_movement` 的 check/apply（reaction 口径）；收口推进到战斗。
-## 飞机/舰船轰炸尚未迁移：这里只接地面移动与阶段收口。
+##
+## 轰炸（§7.0a 已释放预备中的火炮、§7.0c 激活的飞机；01 无舰船）由 `dnieper_combat`
+## 照常结算，本文件只做过桥：射击段的门在轰炸模块里（`barrage_segment`），
+## 预备与反应资格审查也在那里（`barrage_reserve` / `barrage_reaction`）。
 
 const Result := preload("res://scripts/core/result.gd")
 const DnieperMovement := preload("res://works/third-winter/rules/dnieper_movement.gd")
@@ -31,8 +34,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _complete(state, actor)
 	if kind == TYPE_SEGMENT:
 		return DnieperCombat.apply(state, actor, action, data)
-	if kind in [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS] \
-			and str(state.get("lateTurnSegment", "")) == "shooting":
+	if kind in [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS]:
+		# OCS 7.0b：反应阶段的轰炸与突袭"照常结算"。射击段的门在轰炸模块里
+		# （barrage_segment），不在分派层——分派层自己拦会把"还没到射击段"报成"没实现"。
 		return DnieperCombat.apply(state, actor, action, data)
 	return Result.failure("campaign_action_unavailable", "这项反应阶段操作尚未迁移")
 
