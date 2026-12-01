@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 条款：§13.3a、§13.3e、§13.3f（铁路运输）；§4.7a–§4.7c（运输当量）
+## 条款：§13.3a、§13.3e、§13.3f（铁路运输）、§13.3b 运量、§13.3c 火车卸货格、§13.3g 铁路修理单位；§4.7a–§4.7c（运输当量）
 ## OCS 13.3a/e/f 铁路运输的纯算法（TS packages/series/src/rail-transport.ts）。
 ## 只算路线合法性、复线/破路倍率与运力当量；登车、卸货、控制与 ZOC 事实由调用方给。
 
@@ -59,3 +59,41 @@ static func inspect_route(path: Array, board: Dictionary) -> Dictionary:
 			return {"ok": false, "reason": "rail-enemy-zoc", "hex": hex}
 		has_trainbusting = has_trainbusting or board.get("trainbustingAt").call(hex)
 	return {"ok": true, "entirePathMultiTrack": entire_multitrack, "hasTrainbustingZone": has_trainbusting}
+## 13.3b — 铁路运量只在移动阶段可用，且不能"保存"到下一个移动阶段。
+static func capacity_usable_in(phase: String) -> bool:
+	return phase == "movement"
+
+
+static func capacity_carries_over() -> bool:
+	return false
+
+
+## 13.3c — 卸货格须同时满足：有村庄/城市/港口/工程指挥部、己方控制、通往补给源且无敌方 ZOC 的铁路路径。
+static func train_unload_ok(has_node: bool, controlled: bool, rail_path_to_source_clear: bool) -> bool:
+	return has_node and controlled and rail_path_to_source_clear
+
+
+## 13.3c — 延补队的连接可算作这条路径的一段，但延补队不能用于移动货物。
+static func extender_link_counts_for_trace() -> bool:
+	return true
+
+
+static func extender_link_counts_for_cargo() -> bool:
+	return false
+
+
+## 13.3g D — 移动阶段最多转换 4 格；当前 MA 不足 4 时取 MA。
+static func rail_repair_conversions(move_ma: float) -> int:
+	if move_ma < 0.0:
+		return 0
+	return mini(4, int(floor(move_ma)))
+
+
+## 13.3g A — 不得"接力"：本阶段刚做过轨距转换的格，不能再用于铁路移动。
+static func rail_repair_relay_ok(hex_converted_this_phase: bool) -> bool:
+	return not hex_converted_this_phase
+
+
+## 13.3g C — 铁路修理单位可在任意铁路格登车与卸货，不必是卸货格。
+static func rail_repair_needs_unload_hex() -> bool:
+	return false
