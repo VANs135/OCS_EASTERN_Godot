@@ -37,6 +37,9 @@ static func ratio(attack: float, defend: float) -> float:
 		return INF if attack > 0.0 else 0.0
 	if attack == 0.0:
 		return 0.0
+	# 守方更强时取倒数再取整，保证 1:2 得到 0.5、1:3 得到 0.33，与战斗取列口径一致。
+	if defend > attack:
+		return 1.0 / float(round_half_up(defend / attack))
 	return float(round_half_up(attack / defend))
 
 
