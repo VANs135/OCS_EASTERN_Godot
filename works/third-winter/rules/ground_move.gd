@@ -134,8 +134,6 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_path", "请选择移动路线")
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), actor, data)
 	var blocked_by_combat: Array = position.enemyCombat
-	var opponent := "axis" if actor == "soviet" else "soviet"
-	var enemy_sources: Array = data.view.get("supplySources", {}).get(opponent, [])
 	var unnegated: Array = position.unnegatedEnemyZoc
 	var graph: Dictionary = data.view.mapGraph
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
@@ -147,8 +145,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	for index in path.size():
 		var to: String = path[index]
 		var last: bool = index == path.size() - 1
-		if blocked_by_combat.has(to) or enemy_sources.has(to):
-			return _refuse("movement_blocked", "敌方战斗算子或补给源阻挡移动")
+		# OCS 4.5/6.3：只有敌方战斗单位占据的格不可进入；敌方补给源格本身不阻挡（进格按夺取结算）。
+		if blocked_by_combat.has(to):
+			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
 		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")

@@ -76,6 +76,53 @@ static func run(ctx: Dictionary) -> void:
 	_trainbusting_cleanup(ctx, bundle, state)
 	_hedgehog_markers(ctx, bundle, state)
 	_minimum_move(ctx, bundle, state, picked, expected)
+	_enemy_source_enterable(ctx, bundle, state)
+
+
+## OCS 4.5/6.3 —— 只有敌方战斗单位占据的格阻挡移动。08 的苏军补给源有 12 格没有单位驻守，
+## 旧实现把这些格也当阻挡，等于凭印值补给源位置造了一条"禁入线"。
+static func _enemy_source_enterable(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var sources: Array = bundle.get("view", {}).get("supplySources", {}).get("soviet", [])
+	var graph: Dictionary = bundle.get("view", {}).get("mapGraph", {})
+	var held: Dictionary = {}
+	for id: String in state.get("units", {}):
+		var holder: Dictionary = (state["units"] as Dictionary)[id]
+		if str(holder.get("side", "")) == "soviet" and holder.get("combat") == true:
+			held[str(holder.get("hex", ""))] = true
+	var target := ""
+	var approach := ""
+	for hex: String in sources:
+		if held.has(hex):
+			continue
+		var neighbors: Array = graph.get("neighbors", {}).get(hex, [])
+		if neighbors.is_empty():
+			continue
+		target = hex
+		approach = str(neighbors[0])
+		break
+	if target.is_empty():
+		expect.call(false, "08 苏军补给源应有带相邻格的格")
+		return
+	var probe := state.duplicate(true)
+	var unit_id := ""
+	for id: String in probe.get("units", {}):
+		var candidate: Dictionary = (probe["units"] as Dictionary)[id]
+		if str(candidate.get("side", "")) == "axis" and candidate.get("combat") == true \
+				and str(candidate.get("mobility", "")) == "leg":
+			unit_id = id
+			break
+	if unit_id.is_empty():
+		expect.call(false, "08 初设应有轴心步行战斗单位")
+		return
+	var mover: Dictionary = (probe["units"] as Dictionary)[unit_id]
+	mover["hex"] = approach
+	mover["moveMode"] = true
+	mover["fueled"] = true
+	probe["moved"] = []
+	var res := GroundMove.check(probe, "axis", unit_id, [target], bundle)
+	expect.call(str(res.get("errorCode", "")) != "movement_blocked",
+		"敌方补给源格不阻挡进入 · %s《%s》" % [target, str(res.get("errorCode", ""))])
 
 
 ## OCS v4.3 §6.1c 最小移动：MP 不足也能走进一格，但必须停在该格，不能借这一格连走。
@@ -312,9 +359,8 @@ static func _expected_targets(bundle: Dictionary, unit: Dictionary, from: String
 
 
 static func _blocked_hexes(state: Dictionary, bundle: Dictionary, actor: String) -> Array:
-	var opponent := "axis" if actor == "soviet" else "soviet"
-	var sources: Array = bundle.get("view", {}).get("supplySources", {}).get(opponent, [])
-	var blocked: Array = (sources as Array).duplicate()
+	## OCS 4.5/6.3：只有敌方战斗单位占据的格阻挡移动；敌方补给源格可进入（进格夺取）。
+	var blocked: Array = []
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.units[id]
 		if str(unit.get("side", "")) != actor and unit.get("combat") == true:
