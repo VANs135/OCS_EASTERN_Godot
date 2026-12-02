@@ -71,6 +71,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"hedgehogs": facts.get("hedgehogs", []),
 		"fortresses": facts.get("fortresses", []),
 		"rvgkMarkers": facts.get("rvgkMarkers", {}),
+		"kgMarkers": facts.get("kgMarkers", {}),
 		"railheads": facts.get("railheads", []),
 		"hexControl": _opening_control(facts, campaign_data),
 		"weather": facts.get("weather", {"ground": "dry", "flight": "normal"}),
@@ -173,6 +174,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignOverrun.apply(state, actor, action, data,
 			str(cursor.get("phase", "")) == "reaction")
 	if kind in [CampaignKampfgruppe.TYPE_ROLL, CampaignKampfgruppe.TYPE_CLAIM,
+			CampaignKampfgruppe.TYPE_PLACE, CampaignKampfgruppe.TYPE_RECALL,
 			CampaignKampfgruppe.TYPE_SUPPLY]:
 		return CampaignKampfgruppe.apply(state, actor, action, data)
 	# TTW 1.5/1.5a：渡口操作由舟桥模块按移动阶段校验，不随阶段路由落到战斗。
