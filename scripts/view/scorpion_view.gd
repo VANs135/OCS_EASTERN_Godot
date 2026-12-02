@@ -1294,6 +1294,7 @@ static func menu_entries(state: Dictionary, side: String, selection: Dictionary,
 	_append_move_menu(state, side, selection, data, menu)
 	_append_breakdown_menu(state, side, selection, data, menu)
 	_append_extender_menu(state, side, selection, data, menu)
+	_append_ste_menu(state, side, selection, data, menu)
 	_append_overrun_rows(state, side, selection, data, menu)
 	_append_overrun_continue_rows(state, side, selection, data, menu)
 	_append_kessel_move_rows(state, side, selection, data, menu)
@@ -1389,6 +1390,9 @@ static func _append_extender_menu(state: Dictionary, side: String, selection: Di
 	var unit: Dictionary = state.get("units", {}).get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("extender") == null:
 		return
+	# TTW 3.6：STE 不走 12.7 崩溃，唯一移动方式是回 Holding Box，故不列崩溃落点。
+	if unit.get("ste") == true:
+		return
 	if str(state.get("cursor", {}).get("phase", "")) != "movement" \
 			or (state.get("moved", []) as Array).has(unit_id):
 		return
@@ -1398,6 +1402,33 @@ static func _append_extender_menu(state: Dictionary, side: String, selection: Di
 	for destination: String in (plans[0].get("destinations", []) as Array):
 		menu.append({"label": "延补队崩溃 → %s" % destination, "group": "延补队",
 			"actions": [{"type": "collapse-extender", "unitId": unit_id, "destination": destination}]})
+
+
+## TTW 3.6 — 苏军特殊卡车延补队：地图上的只能取回 Holding Box，Ready 区的可在移动阶段部署。
+static func _append_ste_menu(state: Dictionary, side: String, selection: Dictionary,
+		data: Dictionary, menu: Array) -> void:
+	if side != Extender.STE_SIDE:
+		return
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "movement":
+		return
+	var unit_id := _selected_unit_id(selection)
+	if unit_id != "":
+		var unit: Dictionary = state.get("units", {}).get(unit_id, {})
+		if unit.get("ste") != true or str(unit.get("side", "")) != side:
+			return
+		menu.append({"label": "取回特殊卡车延补队", "group": "延补队",
+			"actions": [{"type": "recall-ste", "unitId": unit_id}]})
+		return
+	var hex := str(selection.get("hex", ""))
+	if hex == "":
+		return
+	var pool: Dictionary = Extender.ste_pool(state, data)
+	for ste_id: String in pool.keys():
+		if str(pool[ste_id]) != "ready":
+			continue
+		menu.append({"label": "部署特殊卡车延补队 → %s" % hex, "group": "延补队",
+			"actions": [{"type": "deploy-ste", "unitId": ste_id, "hex": hex}]})
 
 
 ## OCS 20.0d — 段末吸收窗口：只列义务清单里的母单位与拆分单位，玩家逐条并回。

@@ -86,9 +86,24 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 	if not captor.ok:
 		return captor
 	var extender_ids: Array = []
+	var ste_ids: Array = []
 	for id: String in transports:
-		if next.get("units", {}).get(id, {}).get("extender") is Dictionary:
+		var unit: Dictionary = next.get("units", {}).get(id, {})
+		if not (unit.get("extender") is Dictionary):
+			continue
+		# TTW 3.6：轴心战斗单位进入 STE 所在格，即刻把 STE 放回 Holding Box 的 Moving 区。
+		# 它不会崩溃到别的格，也不按运输队被夺取，故与 12.7d-f 的普通延补队分流。
+		if unit.get("ste") == true:
+			ste_ids.append(id)
+		else:
 			extender_ids.append(id)
+	var ste_returned := {}
+	if not ste_ids.is_empty():
+		var boxed: Dictionary = Extender.ste_axis_entry(next, str(objects.owner), hex_id, data)
+		if boxed.ok:
+			next = boxed.value
+			for id: String in ste_ids:
+				ste_returned[id] = true
 	var extender_plans: Array = Extender.displacements(next, str(objects.owner), extender_ids, data)
 	var pending_extenders: Array = []
 	var displaced_extenders := {}
@@ -100,8 +115,9 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 		else:
 			pending_extenders.append(plan)
 			displaced_extenders[str(plan.get("id", ""))] = true
-	if not displaced_extenders.is_empty():
-		transports = transports.filter(func(id): return not displaced_extenders.has(str(id)))
+	if not displaced_extenders.is_empty() or not ste_returned.is_empty():
+		transports = transports.filter(func(id): return not displaced_extenders.has(str(id)) \
+			and not ste_returned.has(str(id)))
 	if bool(objects.airBase) and not aircraft.is_empty():
 		var range_error := _assert_air_ranges(aircraft, data)
 		if not range_error.ok:
@@ -220,6 +236,8 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 	var report := {"hex": hex_id, "captor": side, "aircraft": aircraft_report, "transports": groups}
 	if not extender_plans.is_empty():
 		report["extenders"] = extender_plans
+	if not ste_returned.is_empty():
+		report["steReturned"] = ste_returned.keys()
 	if dump_result != null:
 		report["dump"] = dump_result
 	if hedgehog is Dictionary:

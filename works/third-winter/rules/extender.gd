@@ -5,6 +5,7 @@ extends RefCounted
 ## 崩溃后延补队翻回普通运输队、清空延补标记与载货，并记为已行动。
 
 const Result := preload("res://scripts/core/result.gd")
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
@@ -102,3 +103,162 @@ static func _hex_id(source: String) -> String:
 	if match == null:
 		return source
 	return "s%s.%s" % [match.get_string(1), match.get_string(2).pad_zeros(2)]
+
+
+## ─────────────── TTW 3.6 苏军特殊卡车延补队（Special Truck Extenders） ───────────────
+##
+## 苏军不得按通规 12.7 常规使用卡车延补队，只有两枚 STE。STE 在地图上时按 12.7 作
+## 卡车延补队（20MP）延伸 trace 射程。3.6 只给一种移动方式：本方移动阶段把它从地图取回
+## Holding Box 的 Moving 区；本方清理阶段由 Moving 转 Ready；之后的本方移动阶段可从 Ready
+## 区部署到任意格。轴心战斗单位进入 STE 所在格，即刻把它放回 Moving 区。
+## STE 不能转换为运输点数（12.7a 的运输点数互换对苏军不适用）。
+##
+## 池子只记未在地图上的 STE（`state.steHolding`：id → "ready" / "moving"）；
+## 在地图上的 STE 就是 `state.units` 里带 `extender` 的条目，因此 12.7 的射程判定、
+## 补给 trace 与崩溃落点都沿用同一条路径，不需要另开一套事实。
+
+const STE_SIDE := "soviet"
+const STE_DEFAULT_LIMIT := 2
+const STE_RANGE_MP := 20.0
+
+
+## 3.6 的枚数：作品数据可覆盖（`campaign.steLimit`），缺省两枚。
+static func ste_limit(data: Dictionary) -> int:
+	var explicit: Variant = (data.get("campaign", {}) as Dictionary).get("steLimit")
+	if explicit is int or explicit is float:
+		return int(explicit)
+	return STE_DEFAULT_LIMIT
+
+
+## 3.6 末段：STE 不能转换为运输点数，故苏军没有 12.7a 的"运输点数 → 延补队"通道。
+static func ste_may_convert_to_transport(side: String) -> bool:
+	return side != STE_SIDE
+
+
+## 未在地图上的 STE 池；首次访问时按 3.6 的枚数全置 ready，调用方负责写回 state。
+static func ste_pool(state: Dictionary, data: Dictionary) -> Dictionary:
+	var pool: Variant = state.get("steHolding")
+	if pool is Dictionary:
+		return pool
+	var fresh := {}
+	for index in range(ste_limit(data)):
+		fresh["ste:%s:%d" % [STE_SIDE, index + 1]] = "ready"
+	return fresh
+
+
+## 地图上的本方 STE：与普通延补队不同，它们带 `ste` 标记，用于崩溃与池子的分流。
+static func ste_on_map(units: Dictionary, side: String) -> Array:
+	var ids: Array = []
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		if unit.get("ste") == true and str(unit.get("side", "")) == side:
+			ids.append(unit_id)
+	return ids
+
+
+## 12.7 / 13.3c：地图上的 STE 按卡车延补队参与补给 trace 的接续。
+static func ste_links(units: Dictionary, side: String) -> Array:
+	var links: Array = []
+	for unit_id: String in ste_on_map(units, side):
+		var unit: Dictionary = units[unit_id]
+		links.append({"id": unit_id, "hex": str(unit.get("hex", "")), "range": STE_RANGE_MP,
+			"mobility": "truck"})
+	return links
+
+
+## 3.6：地图上的 STE 进入地图的条目形状（`extender` 与 `mobility` 是 12.7 判定要吃的事实）。
+static func ste_unit(id: String, hex: String) -> Dictionary:
+	return {"id": id, "side": STE_SIDE, "definition": id, "hex": hex, "combat": false,
+		"kind": "marker", "mobility": "truck", "allowance": 0, "stepsLost": 0,
+		"transportCargoTokens": 0, "ste": true,
+		"extender": {"range": int(STE_RANGE_MP), "kind": "truck", "ste": true}}
+
+
+## 3.6：本方移动阶段把地图上的 STE 取回 Holding Box 的 Moving 区。
+static func ste_recall(state: Dictionary, side: String, unit_id: String, data: Dictionary) -> Dictionary:
+	var guard := _ste_phase(state, side, PhaseNames.MOVEMENT)
+	if not guard.ok:
+		return guard
+	var unit: Dictionary = (state.get("units", {}) as Dictionary).get(unit_id, {})
+	if unit.get("ste") != true or str(unit.get("side", "")) != side:
+		return Result.failure("ste_unit", "请选择本方在地图上的特殊卡车延补队")
+	var next: Dictionary = state.duplicate(true)
+	(next.get("units") as Dictionary).erase(unit_id)
+	var pool: Dictionary = ste_pool(state, data).duplicate()
+	pool[unit_id] = "moving"
+	next["steHolding"] = pool
+	return Result.success(next)
+
+
+## 3.6：本方清理阶段把 Moving 区的 STE 全部转入 Ready 区。
+static func ste_promote(state: Dictionary, side: String, data: Dictionary) -> Dictionary:
+	var guard := _ste_phase(state, side, PhaseNames.CLEANUP)
+	if not guard.ok:
+		return guard
+	var pool: Dictionary = ste_pool(state, data).duplicate()
+	for unit_id: String in pool.keys():
+		if str(pool[unit_id]) == "moving":
+			pool[unit_id] = "ready"
+	var next: Dictionary = state.duplicate(true)
+	next["steHolding"] = pool
+	return Result.success(next)
+
+
+## 3.6：本方移动阶段从 Ready 区部署到地图上任意格（同格已有本方/敌方单位都可以，
+## 规则只限制阶段与来源，不限制落点；落点必须是盘上的格）。
+static func ste_deploy(state: Dictionary, side: String, unit_id: String, hex: String,
+		data: Dictionary) -> Dictionary:
+	var guard := _ste_phase(state, side, PhaseNames.MOVEMENT)
+	if not guard.ok:
+		return guard
+	var pool: Dictionary = ste_pool(state, data)
+	if not pool.has(unit_id):
+		return Result.failure("ste_unit", "该特殊卡车延补队不在 Holding Box 中")
+	if str(pool[unit_id]) != "ready":
+		return Result.failure("ste_not_ready", "该特殊卡车延补队还在 Moving 区，须先经清理阶段转入 Ready")
+	var target := _hex_id(hex)
+	var hexes: Variant = data.get("hexIds", [])
+	if hexes is Array and not (hexes as Array).has(target):
+		return Result.failure("ste_hex", "落点不是盘上的格")
+	var next: Dictionary = state.duplicate(true)
+	var units: Dictionary = next.get("units", {})
+	units[unit_id] = ste_unit(unit_id, target)
+	next["units"] = units
+	var kept: Dictionary = pool.duplicate()
+	kept.erase(unit_id)
+	next["steHolding"] = kept
+	return Result.success(next)
+
+
+## 3.6：轴心战斗单位进入 STE 所在格，即刻把该格的 STE 放回 Moving 区（不分阶段）。
+static func ste_axis_entry(state: Dictionary, side: String, hex: String, data: Dictionary) -> Dictionary:
+	var next: Dictionary = state.duplicate(true)
+	var units: Dictionary = next.get("units", {})
+	var pool: Dictionary = ste_pool(state, data).duplicate()
+	var moved: Array = []
+	var target := _hex_id(hex)
+	for unit_id: String in ste_on_map(units, side):
+		var unit: Dictionary = units[unit_id]
+		if _hex_id(str(unit.get("hex", ""))) != target:
+			continue
+		units.erase(unit_id)
+		pool[unit_id] = "moving"
+		moved.append(unit_id)
+	if moved.is_empty():
+		return Result.failure("ste_none", "该格没有本方特殊卡车延补队")
+	next["units"] = units
+	next["steHolding"] = pool
+	return Result.success(next)
+
+
+## 3.6 的两次窗口：取回与部署只在本方移动阶段，转 Ready 只在本方清理阶段。
+static func _ste_phase(state: Dictionary, side: String, phase: String) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phasing", "")) != side:
+		return Result.failure("ste_window", "特殊卡车延补队只能由本方操作")
+	if str(cursor.get("phase", "")) != phase:
+		return Result.failure("ste_window", "特殊卡车延补队只能在指定阶段操作")
+	var step: Dictionary = state.get("turn", {}).get("step", {})
+	if str(step.get("kind", "")) != "player-turn":
+		return Result.failure("ste_window", "特殊卡车延补队只能在玩家回合内操作")
+	return Result.success({})

@@ -113,6 +113,10 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 		return Breakdown.absorb(state, actor, action, data)
 	if action.get("type") == "collapse-extender":
 		return Extender.collapse(state, actor, action, data)
+	if action.get("type") == "recall-ste":
+		return Extender.ste_recall(state, actor, str(action.get("unitId", "")), data)
+	if action.get("type") == "deploy-ste":
+		return Extender.ste_deploy(state, actor, str(action.get("unitId", "")), str(action.get("hex", "")), data)
 	if action.get("type") == "ground-move":
 		return GroundMove.apply(state, actor, action, data)
 	if action.get("type") == "fuel-from-paused-transport":
