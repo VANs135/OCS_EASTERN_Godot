@@ -78,6 +78,8 @@ static func _test_auto_trigger(expect: Callable) -> void:
 	var state := _box_state(5)
 	expect.call(Rvgk.auto_boxes(state, _data(), "D60.20") == ["RVGK-1"],
 		"轴心单位进 5 格内触发 RVGK-1")
+	expect.call(Rvgk.auto_boxes(state, _data(), "D60.20", false).is_empty(),
+		"非战斗单位经过不触发")
 	expect.call(Rvgk.auto_boxes(state, _data(), "D60.26").is_empty(), "超出 5 格不触发")
 	expect.call(Rvgk.auto_boxes(state, _data(), "B43.21").is_empty(),
 		"RVGK-2 盒内没有单位时即便靠近也不触发")
@@ -106,6 +108,8 @@ static func _test_release_rejects(expect: Callable) -> void:
 		"soviet").ok == false, "释放后低于 3.5b 最低量要拒绝")
 	expect.call(Rvgk.release(state, _data(), "RVGK-1",
 		[{"unitId": "x9", "hex": "D60.20"}], "soviet").ok == false, "盒内没有的单位不能释放")
+	expect.call(Rvgk.release(state, _data(), "RVGK-1",
+		[{"unitId": "i4", "hex": "D60.20"}], "axis").ok == false, "轴心不能释放苏军 RVGK 盒")
 
 
 ## 3.5d B 成功路径：清盒字段、落点写进 hex、记一条释放日志；独立单位必须随坦克集团军 HQ。

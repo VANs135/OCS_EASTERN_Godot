@@ -115,7 +115,11 @@ static func minimums_ok_after(state: Dictionary, data: Dictionary, leaving: Dict
 
 
 ## 3.5d A：轴心战斗单位落在某个标记 5 格内时，返回被触发的盒。
-static func auto_boxes(state: Dictionary, data: Dictionary, mover_hex: String) -> Array:
+## `is_combat` 由调用方按单位模式给（3.5d A 只认战斗单位，非战斗单位经过不触发）。
+static func auto_boxes(state: Dictionary, data: Dictionary, mover_hex: String,
+		is_combat: bool = true) -> Array:
+	if not is_combat:
+		return []
 	var result := []
 	for box_id: String in BOXES:
 		var marker := marker_hex(state, data, box_id)
@@ -158,6 +162,8 @@ static func placed_hexes(state: Dictionary, data: Dictionary, box_id: String, ra
 ## 校验顺序：盒内存在 → 落点半径 → 同回合不得进出 → 满员 → 独立单位随坦克集团军 HQ → 最低保有量。
 static func release(state: Dictionary, data: Dictionary, box_id: String, placements: Array,
 		side: String) -> Dictionary:
+	if side != "soviet":
+		return Result.failure("campaign_rvgk_side_only", "3.5d B 只有苏军能主动释放 RVGK 盒")
 	var turn := int(state.get("turn", 1))
 	var marker := marker_hex(state, data, box_id)
 	if marker == "":
