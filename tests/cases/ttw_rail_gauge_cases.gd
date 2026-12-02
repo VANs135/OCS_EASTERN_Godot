@@ -35,7 +35,7 @@ const PACKS := [
 		"hubs": ["A55.31", "A62.20"],
 		"sources": ["A62.20", "A62.26"]},
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
-		"total": 966, "broad": 273, "standard": 693, "sample": 8,
+		"total": 966, "broad": 280, "standard": 686, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
 			"C31.29", "C45.27", "C50.16", "C58.11"],
 		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A38.6", "A41.1", "C44.26"],
