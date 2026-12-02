@@ -110,8 +110,30 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 		"enemyZoc": enemy_zoc,
 		"unnegatedEnemyZoc": unnegated,
 		"headquarters": headquarters,
-		"extenders": [],
+		"extenders": _extender_links(units, side),
 	}
+
+
+## §12.7/3.6：地图上的延补队（普通延补队与苏军 STE）是临时补给源。
+## `supply_network._connects_extender` 要吃 {hex, range, mobility}；这里把单位上的
+## `extender`（12.7b 的射程 MP + 运输类型）摊成链接，供源连接与 5 MP 抽补消费。
+static func _extender_links(units: Dictionary, side: String) -> Array:
+	var links := []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != side:
+			continue
+		var extender: Variant = unit.get("extender")
+		if not extender is Dictionary:
+			continue
+		var head: Dictionary = extender
+		links.append({
+			"id": id,
+			"hex": str(unit.get("hex", "")),
+			"range": float(head.get("range", 0)),
+			"mobility": str(head.get("kind", "truck")),
+		})
+	return links
 
 
 ## TTW 1.2b / 13.3c：可卸载格是 Minor/Major City 与书明 Railhead，不含 Village。

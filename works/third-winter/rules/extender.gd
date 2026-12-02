@@ -9,6 +9,7 @@ const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
 
 
@@ -262,3 +263,88 @@ static func _ste_phase(state: Dictionary, side: String, phase: String) -> Dictio
 	if str(step.get("kind", "")) != "player-turn":
 		return Result.failure("ste_window", "特殊卡车延补队只能在玩家回合内操作")
 	return Result.success({})
+
+
+## ─────────────── 通规 12.7d–f：普通延补队的生成与翻回 ───────────────
+##
+## 12.7：同一格的五点同类型运输点数可以花一半 MA 翻成延补队；延补队不能移动。
+## 12.7d 还要求生成时该格能与补给源相连，否则不能在该格生成。
+## 12.7f：翻回后这些运输点数可以各自分散到不同格。
+## 苏军不适用（专规 3.6 只给两枚 STE），`ste_may_convert_to_transport` 已表达这一条。
+
+const EXTENDER_POINTS := 5
+const EXTENDER_RANGE_MP := 5.0
+
+
+## 12.7d：把本方的 extender_capable 运输点数翻成延补队。单枚点数须 ≥5，载货须先卸。
+static func form(state: Dictionary, side: String, unit_id: String, data: Dictionary) -> Dictionary:
+	var guard := _assert_window(state, side)
+	if not guard.ok:
+		return guard
+	if not ste_may_convert_to_transport(side):
+		return Result.failure("extender_forbidden", "苏军不得按 12.7 生成普通延补队")
+	var units: Dictionary = state.get("units", {})
+	var unit: Dictionary = units.get(unit_id, {})
+	if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("kind", "")) != "transport":
+		return Result.failure("extender_unit", "请选择本方运输点数")
+	if not (unit.get("abilities", []) as Array).has("extender_capable"):
+		return Result.failure("extender_capable", "该运输点数不能生成为延补队")
+	if int(unit.get("allowance", 0)) < EXTENDER_POINTS:
+		return Result.failure("extender_points", "生成为延补队需要 5 点运输点数")
+	if int(unit.get("transportCargoTokens", 0)) > 0:
+		return Result.failure("extender_cargo", "载货的运输点数须先卸载")
+	if (state.get("moved", []) as Array).has(unit_id):
+		return Result.failure("extender_moved", "该运输点数本阶段已行动")
+	if unit.get("isOrganicTruck") == true:
+		return Result.failure("extender_organic", "编内卡车永远不能生成延补队")
+	var mobility := str(unit.get("mobility", "truck"))
+	var link := {"hex": str(unit.get("hex", "")), "range": EXTENDER_RANGE_MP, "mobility": mobility}
+	if not _connects(state, side, link, data):
+		return Result.failure("extender_source", "该格须能与补给源相连才能生成延补队")
+	var next: Dictionary = state.duplicate(true)
+	var target: Dictionary = (next.get("units", {}) as Dictionary)[unit_id]
+	target["allowance"] = int(target.get("allowance", 0)) - EXTENDER_POINTS
+	target["extender"] = {"range": int(EXTENDER_RANGE_MP), "kind": mobility}
+	_mark_moved(next, unit_id)
+	return Result.success(next)
+
+
+## 12.7f：延补队翻回运输点数（花一半 MA）；STE 不能转换。
+static func dismantle(state: Dictionary, side: String, unit_id: String, data: Dictionary) -> Dictionary:
+	var guard := _assert_window(state, side)
+	if not guard.ok:
+		return guard
+	var unit: Dictionary = (state.get("units", {}) as Dictionary).get(unit_id, {})
+	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("extender") == null:
+		return Result.failure("extender_unit", "请选择本方延补队")
+	if unit.get("ste") == true:
+		return Result.failure("extender_ste", "特殊卡车延补队不能转换为运输点数")
+	if not ste_may_convert_to_transport(side):
+		return Result.failure("extender_forbidden", "苏军延补队不能转换为运输点数")
+	if (state.get("moved", []) as Array).has(unit_id):
+		return Result.failure("extender_moved", "该延补队本阶段已行动")
+	var next: Dictionary = state.duplicate(true)
+	var target: Dictionary = (next.get("units", {}) as Dictionary)[unit_id]
+	target.erase("extender")
+	target["allowance"] = int(target.get("allowance", 0)) + EXTENDER_POINTS
+	_mark_moved(next, unit_id)
+	return Result.success(next)
+
+
+## 12.7d：生成位置须“与卸车格相连或直接与补给源相连”——直接问补给网的同一判据。
+## 战役层用 `opening.hexControl` 的聚落归属；`SupplyPosition.position` 只认 08 的
+## `controlSites`/`frontControl`，在 01 这类包里会得到空源集，故这里走 `CampaignSupply.network`。
+static func _connects(state: Dictionary, side: String, link: Dictionary, data: Dictionary) -> bool:
+	var units: Dictionary = state.get("units", {})
+	var control: Variant = state.get("hexControl")
+	if not control is Dictionary:
+		control = (data.get("opening", {}) as Dictionary).get("hexControl")
+	var network := CampaignSupply.network(data, side, false, units, control)
+	return network.can_connect_extender(link)
+
+
+static func _mark_moved(state: Dictionary, unit_id: String) -> void:
+	var moved: Array = (state.get("moved", []) as Array).duplicate()
+	if not moved.has(unit_id):
+		moved.append(unit_id)
+	state["moved"] = moved
