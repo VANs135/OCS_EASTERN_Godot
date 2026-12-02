@@ -9,6 +9,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"
@@ -29,6 +30,7 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 	var opening: Dictionary = state.get("opening", {})
 	var units_in: Dictionary = opening.get("units", {})
 	var net: RefCounted = Supply.network_for(state, data, side)
+	var kg_hexes := _kg_hexes(opening)
 	var units := {}
 	for id: String in units_in:
 		var unit: Dictionary = units_in[id]
@@ -54,6 +56,8 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 			"mode": str(unit.get("mode", "combat")),
 			"mobility": str(unit.get("traceDrawMobility", unit.get("mobility", "leg"))),
 			"internalStocks": unit.get("internalStocks"),
+			# TTW 2.4e：与 KG 标记同格的合格单位免 12.6f，可另选 trace 源。
+			"traceExempt": kg_hexes.has(hex) and CampaignKampfgruppe.eligible(unit, data),
 			# §12.8b 按“军力点数”算损耗：指挥部这类没有军力的单位在本堆里只参与取 AR，
 			# 不计损耗点数，也不许被结算成损耗，否则会被 12.8 判死。
 			"lossable": can_lose_steps(unit),
@@ -101,6 +105,22 @@ static func recovery_duties(pos: Dictionary) -> Dictionary:
 		if available >= recovery_cost(unit):
 			unit_ids.append(id)
 	return {"unitIds": unit_ids, "remainder": remainder}
+
+
+## TTW 2.4e：在盘的 KG 标记所在格（池中标记的 hex 为空串）。
+static func _kg_hexes(opening: Dictionary) -> Dictionary:
+	var hexes := {}
+	var marks: Variant = opening.get("kgMarkers", {})
+	if not marks is Dictionary:
+		return hexes
+	for key: String in (marks as Dictionary):
+		var row: Variant = (marks as Dictionary)[key]
+		if not row is Dictionary:
+			continue
+		var hex := str((row as Dictionary).get("hex", ""))
+		if hex != "":
+			hexes[hex] = true
+	return hexes
 
 
 static func _anchor(option: Dictionary) -> String:
@@ -166,7 +186,9 @@ static func can_lose_steps(unit: Dictionary) -> bool:
 
 static func has_trace(feeding: Dictionary, id: String) -> bool:
 	if (feeding.get("exempt", []) as Array).has(id):
-		return true
+		# TTW 2.4e：免 12.6f 只解“与母编队同源”的约束，单位仍须自己 trace 到某个源，
+		# trace 不到就得喂食，否则照 12.8 断补。
+		return not (feeding.get("trace", {}).get(id, []) as Array).is_empty()
 	var selected := ""
 	for entry: Dictionary in feeding.get("formations", []):
 		if (entry.get("members", []) as Array).has(id):
