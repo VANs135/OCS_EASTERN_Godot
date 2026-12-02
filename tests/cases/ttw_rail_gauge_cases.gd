@@ -17,19 +17,23 @@ const PACKS := [
 		"total": 966, "broad": 927, "standard": 39, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
 			"C31.29", "C45.27", "C50.16", "C58.11"],
-		"seamMarkers": ["A41.1"]},
+		"seamMarkers": ["A41.1"],
+		"sources": ["A62.14", "A62.20", "A62.26", "A62.3", "C62.14", "C62.23", "C62.24", "C62.25", "C62.26", "C62.27", "A25.35", "A50.34", "A50.35"]},
 	{"rel": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike",
 		"total": 539, "broad": 501, "standard": 38, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"],
-		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A29.1", "A38.6", "A41.1"]},
+		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A29.1", "A38.6", "A41.1"],
+		"sources": ["A62.14", "A62.20", "A62.26", "A62.3", "A25.35", "A50.34", "A50.35"]},
 	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
 		"total": 444, "broad": 430, "standard": 14, "sample": 8,
 		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"],
-		"seamMarkers": ["C35.35", "C41.35"]},
+		"seamMarkers": ["C35.35", "C41.35"],
+		"sources": ["C62.14", "C62.23", "C62.24", "C62.25", "C62.26", "C62.27"]},
 	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
 		"total": 539, "broad": 511, "standard": 28, "sample": 8,
 		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"],
-		"seamMarkers": ["A29.22", "A41.16", "A44.13", "A45.13", "A49.5"]},
+		"seamMarkers": ["A29.22", "A41.16", "A44.13", "A45.13", "A49.5"],
+		"sources": ["A5.35", "A9.35", "A10.35", "A11.35", "A12.35", "A25.35", "A48.35", "A49.35", "A50.35", "A62.14", "A62.20", "A62.26", "A62.3", "A50.34"]},
 	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
 		"total": 78, "broad": 43, "standard": 35, "sample": 6, "hubs": []},
 ]
@@ -91,7 +95,48 @@ static func _check(expect: Callable, spec: Dictionary) -> void:
 		var state := _wrong_gauge_state(edges, ledger, marker)
 		expect.call(state != "missing", "%s 接缝标记格 %s 在包内（C 图 row 34/35 已补通）" % [label, marker])
 		expect.call(state == "standard", "%s 接缝标记格 %s 的铁路边全为德国标准轨" % [label, marker])
+	var unreached := _unreached_hub(ledger, spec.get("sources", []) as Array, spec.get("hubs", []) as Array)
+	expect.call(unreached == "", "%s 每个端头都能从苏军补给源沿宽轨走到%s" %
+		[label, "" if unreached == "" else " · 断在 " + unreached])
 	_sample_trace(expect, label, graph, ledger, int(spec.sample))
+
+
+## 从补给源沿宽轨边 BFS，返回第一个走不到的端头；全部可达返回空串。
+static func _unreached_hub(ledger: Dictionary, sources: Array, hubs: Array) -> String:
+	var adj: Dictionary = {}
+	for key: String in ledger:
+		if str(ledger[key]) != "broad":
+			continue
+		var parts: PackedStringArray = str(key).split("|")
+		if parts.size() != 2:
+			continue
+		var a := str(parts[0])
+		var b := str(parts[1])
+		if not adj.has(a):
+			adj[a] = []
+		if not adj.has(b):
+			adj[b] = []
+		(adj[a] as Array).append(b)
+		(adj[b] as Array).append(a)
+	var seen: Dictionary = {}
+	var queue: Array = []
+	for src: Variant in sources:
+		var hex := str(src)
+		if adj.has(hex) and not seen.has(hex):
+			seen[hex] = true
+			queue.append(hex)
+	while not queue.is_empty():
+		var cur := str(queue.pop_front())
+		for nxt: Variant in (adj.get(cur, []) as Array):
+			var hex := str(nxt)
+			if seen.has(hex):
+				continue
+			seen[hex] = true
+			queue.append(hex)
+	for hub: Variant in hubs:
+		if not seen.has(str(hub)):
+			return str(hub)
+	return ""
 
 
 static func _hub_on_broad(edges: Dictionary, ledger: Dictionary, hub: String) -> bool:
