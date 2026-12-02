@@ -30,6 +30,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_attacker_option_retreat(ctx, data)
 	_check_zoc_retreat(ctx, data)
 	_check_defender_loss_choice(ctx, data)
+	_check_rail_arty_retreat_destroyed(ctx, data)
 	expect.call(CampaignCombat._barrage_shifts(1.0, "open", 0, false) \
 		== CampaignCombat._barrage_shifts(1.0, "open", 0, true) - 3,
 		"无观察员炮击按 -3 列（10.0b）")
@@ -192,6 +193,48 @@ static func _check_retreat(ctx: Dictionary, data: Dictionary) -> void:
 			"守方按选项撤出目标格")
 		expect.call(record.state.get("combat") != null
 			and str(record.state.combat.step) == "advance", "撤退后进入进击窗口")
+
+
+## 专规 1.6b：铁路炮兵被迫撤退即销毁——不进撤退名单，离格进死人堆。
+static func _check_rail_arty_retreat_destroyed(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record := _record(data)
+	record.state.lateTurnSegment = "ground-combat"
+	var pair := _find_retreat_pair(record.state, data)
+	expect.call(not pair.is_empty(), "1.6b 找得到可撤退的守方盘面")
+	if pair.is_empty():
+		return
+	var defenders: Array = pair.defenders
+	var id := str(defenders[0])
+	var unit: Dictionary = record.state.opening.units[id]
+	if unit.get("combat") != true:
+		expect.call(false, "1.6b 守方首枚不是战斗单位，无法施加铁路炮兵能力")
+		return
+	var abilities: Array = []
+	var raw: Variant = unit.get("abilities", [])
+	if raw is Array:
+		abilities = (raw as Array).duplicate()
+	if not abilities.has("railway_gun"):
+		abilities.append("railway_gun")
+	unit["abilities"] = abilities
+	record.state.combat = _synthetic_combat(pair, record.state.opening.units,
+		{"loss": 0, "option": 0}, {"loss": 0, "option": 2})
+	var resolved := _submit(record, data, "soviet", {"type": "resolve-campaign-combat",
+		"lossOrder": [], "optionLosses": 0})
+	expect.call(resolved.ok, resolved.get("errorMessage", "铁路炮兵所在格可结算攻方"))
+	if not resolved.ok:
+		return
+	record = resolved.value.record
+	var retreated := _submit(record, data, "axis", {"type": "settle-campaign-combat-defender",
+		"lossOrder": [], "optionLosses": 0})
+	expect.call(retreated.ok, retreated.get("errorMessage", "铁路炮兵被迫撤退可结算"))
+	if not retreated.ok:
+		return
+	record = retreated.value.record
+	var gone: Dictionary = record.state.opening.units.get(id, {})
+	expect.call(str(gone.get("hex", "x")) == "" and bool(gone.get("deadPile", false)),
+		"1.6b 铁路炮兵被迫撤退即销毁（离格进死人堆）")
+	expect.call(int(gone.get("currentRe", 1)) == 0, "1.6b 销毁后 RE 归零")
 
 
 ## 9.10b/9.12：攻方也可把选项换成撤退；一旦攻方撤退，9.12g-B 不得推进。
