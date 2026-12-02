@@ -11,6 +11,8 @@ const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
 const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
 const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
+const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 
 const OPENING_REL := "works/third-winter/data/packs/08-opening-data.json"
 
@@ -77,6 +79,56 @@ static func run(ctx: Dictionary) -> void:
 	_hedgehog_markers(ctx, bundle, state)
 	_minimum_move(ctx, bundle, state, picked, expected)
 	_enemy_source_enterable(ctx, bundle, state)
+	_strat_mode(ctx, bundle, state, blocked)
+
+
+## OCS 5.8 —— 战略模式：移动面朝上、2 倍 MA、不得进入原始敌方 ZOC、须在有 trace 的格结束。
+static func _strat_mode(ctx: Dictionary, bundle: Dictionary, state: Dictionary, blocked: Array) -> void:
+	var expect: Callable = ctx.expect
+	var picked := _pick_unit(state, bundle, blocked)
+	if picked.is_empty():
+		expect.call(false, "战略模式用例需要一个轴心步行战斗单位")
+		return
+	var unit_id := str(picked.get("id", ""))
+	var from := str(picked.get("hex", ""))
+	var probe := state.duplicate(true)
+	var unit: Dictionary = (probe["units"] as Dictionary)[unit_id]
+	unit["moveMode"] = true
+	unit["strat"] = true
+	unit["fueled"] = true
+	probe["moved"] = []
+	var printed := float(unit.get("allowance", 0))
+	expect.call(is_equal_approx(SeriesGroundActivity.allowance(unit, "movement"),
+		printed * 2.0), "5.8 战略模式移动力翻倍 · %s" % str(SeriesGroundActivity.allowance(unit, "movement")))
+	var board := SupplyPosition.position(probe["units"], probe.get("railControl", {}), "axis", bundle)
+	var zoc: Array = board.get("enemyZoc", [])
+	var network := SupplyPosition.trace_network(probe, "axis", bundle)
+	var mobility := str(unit.get("mobility", "leg"))
+	var into_zoc := ""
+	var off_trace := ""
+	for hex: Variant in (bundle.get("view", {}).get("mapGraph", {}).get("neighbors", {}) as Dictionary).get(from, []):
+		var to := str(hex)
+		if into_zoc.is_empty() and zoc.has(to) and not blocked.has(to):
+			into_zoc = to
+		if off_trace.is_empty() and not zoc.has(to) and not blocked.has(to) and not network.has_trace(to, mobility):
+			off_trace = to
+	if not into_zoc.is_empty():
+		var zoc_res := GroundMove.check(probe, "axis", unit_id, [into_zoc], bundle)
+		expect.call(str(zoc_res.get("errorCode", "")) == "movement_strategic_zoc",
+			"5.8 战略模式不得进入敌方 ZOC · %s《%s》" % [into_zoc, str(zoc_res.get("errorCode", ""))])
+	else:
+		expect.call(false, "战略模式用例单位应有敌方 ZOC 邻格")
+	if not off_trace.is_empty():
+		var trace_res := GroundMove.check(probe, "axis", unit_id, [off_trace], bundle)
+		expect.call(str(trace_res.get("errorCode", "")) == "movement_strategic_trace",
+			"5.8 战略模式须在有 trace 的格结束 · %s《%s》" % [off_trace, str(trace_res.get("errorCode", ""))])
+	## 非战略模式的两条限制都不触发：同一格以普通移动面进入时不受 ZOC/ trace 收尾限制。
+	var plain := probe.duplicate(true)
+	plain["units"][unit_id].erase("strat")
+	if not into_zoc.is_empty():
+		var plain_res := GroundMove.check(plain, "axis", unit_id, [into_zoc], bundle)
+		expect.call(str(plain_res.get("errorCode", "")) != "movement_strategic_zoc",
+			"5.8 非战略模式不受该条限制 · %s" % str(plain_res.get("errorCode", "")))
 
 
 ## OCS 4.5/6.3 —— 只有敌方战斗单位占据的格阻挡移动。08 的苏军补给源有 12 格没有单位驻守，

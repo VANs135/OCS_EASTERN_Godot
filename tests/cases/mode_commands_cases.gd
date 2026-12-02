@@ -31,6 +31,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_predicate_rows(ctx, fixture.get("predicateRows", []))
 	_check_mode_basics(ctx)
 	_check_switch_wired(ctx, bundle)
+	_check_strat_face(ctx, bundle)
 
 
 static func _load_bundle(ctx: Dictionary) -> Dictionary:
@@ -174,6 +175,41 @@ static func _check_switch_wired(ctx: Dictionary, bundle: Dictionary) -> void:
 		"phase": "movement", "unitClass": "repl"})
 	expect.call(repl.get("ok") == false and str(repl.get("rule", "")) == "5.5c",
 		"通规 5.5c 仍声明补员不能进战斗模式")
+
+
+## OCS 5.8 —— 08 的换面命令接受战略模式（投影到移动面 + 写标记），换回即退出。
+static func _check_strat_face(ctx: Dictionary, bundle: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var faces: Dictionary = bundle.get("view", {}).get("catalog", {}).get("faces", {})
+	var definition := ""
+	for key: String in faces.keys():
+		var row: Variant = faces[key]
+		if row is Dictionary and row.get("combat") is Dictionary and row.get("move") is Dictionary:
+			definition = key
+			break
+	if definition == "":
+		return
+	var unit: Dictionary = (faces[definition].combat as Dictionary).duplicate(true)
+	unit["side"] = "soviet"
+	unit["hex"] = "s1.1"
+	unit["combat"] = true
+	unit["definition"] = definition
+	var state: Dictionary = {
+		"kind": "playing", "units": {"strat:test": unit}, "moved": [],
+		"cursor": {"phase": "movement", "phasing": "soviet", "turn": 1},
+	}
+	var entered: Dictionary = GroundModeActions.set_ground_mode(state, "soviet",
+		{"unitId": "strat:test", "face": "strat"}, bundle)
+	expect.call(entered.ok, "5.8 换面命令接受战略模式 · " + str(entered.get("errorCode", "")))
+	if not entered.ok:
+		return
+	var moved: Dictionary = entered.value.units["strat:test"]
+	expect.call(moved.get("strat") == true and moved.get("moveMode") == true,
+		"5.8 战略模式投影到移动面并写入标记")
+	var back: Dictionary = GroundModeActions.set_ground_mode(entered.value, "soviet",
+		{"unitId": "strat:test", "face": "combat"}, bundle)
+	expect.call(back.ok and back.value.units["strat:test"].get("strat") == null,
+		"5.8 换回战斗面退出战略模式")
 
 
 ## 通规 5.4/5.7a/5.8 的朝向翻转、效果矩阵与单位类别：合成输入，不依赖夹具。

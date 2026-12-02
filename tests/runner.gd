@@ -971,7 +971,11 @@ func _test_supply_position(state: Dictionary, bundle: Dictionary, path: String) 
 	for side: String in ["axis", "soviet"]:
 		_compare(SupplyPosition.enemy_zoc(units, side, bundle), fixture.zoc[side], "08 %s 敌方 ZOC" % side)
 		var actual: Dictionary = SupplyPosition.position(units, rail_control, side, bundle)
-		var difference := _first_difference(actual, fixture.position[side], "")
+		_expect(actual.get("enemyZoc", []) == fixture.zoc[side], "08 %s 原始 ZOC 集合与 TS 一致" % side)
+		var comparable := actual.duplicate()
+		# enemyZoc 是 5.8 战略模式专用字段（原始敌方 ZOC），TS 对照表里没有该键。
+		comparable.erase("enemyZoc")
+		var difference := _first_difference(comparable, fixture.position[side], "")
 		_expect(difference.is_empty(), "08 %s 补给态势" % side + ("" if difference.is_empty() else " · " + difference))
 
 
