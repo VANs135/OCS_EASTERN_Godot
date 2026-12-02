@@ -135,6 +135,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), actor, data)
 	var blocked_by_combat: Array = position.enemyCombat
 	var unnegated: Array = position.unnegatedEnemyZoc
+	# OCS 5.8a：战略模式看**原始**敌方 ZOC，友方抵消不解除这条限制。
+	var enemy_zoc: Array = position.get("enemyZoc", [])
+	var strategic: bool = unit.get("strat") == true
 	var graph: Dictionary = data.view.mapGraph
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
 	var truck := str(unit.get("mobility")) == "truck"
@@ -148,6 +151,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# OCS 4.5/6.3：只有敌方战斗单位占据的格不可进入；敌方补给源格本身不阻挡（进格按夺取结算）。
 		if blocked_by_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
+		# OCS 5.8a：战略模式不得进入敌方 ZOC（原始，不看友方抵消）。
+		if strategic and enemy_zoc.has(to):
+			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方控制区")
 		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
@@ -172,6 +178,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if not last and truck and unnegated.has(to):
 			return _refuse("movement_zoc", "卡车进入敌方控制区必须停下")
 		from = to
+	if strategic:
+		# OCS 5.8b：战略模式移动必须在有追溯补给的格结束。
+		var network := SupplyPosition.trace_network(state, actor, data)
+		if not network.has_trace(from, str(unit.get("mobility", "truck"))):
+			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
 	return {"ok": true, "spent": spent, "to": from}
 
 

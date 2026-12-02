@@ -11,7 +11,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 
 ## 投影时不逐面重算、必须原样保留的运行时字段。
 const RUNTIME_KEYS := ["hex", "stepsLost", "fueled", "outOfSupply", "reserve", "released",
-	"disorganized", "exploit", "organicTruck", "extender", "remnantOf", "optionalForce",
+	"disorganized", "exploit", "strat", "organicTruck", "extender", "remnantOf", "optionalForce",
 	"internalStocks", "transportCargoTokens"]
 
 
@@ -59,25 +59,32 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 	if activity.get("airlifted", []).has(unit_id):
 		return Result.failure("movement_airlift", "空运后的算子不能再更换朝向")
 	var face: String = str(action.get("face", ""))
-	if face != "combat" and face != "move":
-		return Result.failure("mode_face", "朝向只能是战斗面或移动面")
-	# 通规 5.5/5.6 的模式合法性由通规集判定；本命令只做 combat ↔ move，不带预备/战略/进击。
-	var to_mode := "move" if face == "move" else "combat"
+	if face != "combat" and face != "move" and face != "strat":
+		return Result.failure("mode_face", "朝向只能是战斗面、移动面或战略模式")
+	# OCS 5.8：战略模式必须移动面朝上（2 倍 MA、AR=0、不得进入敌方 ZOC、须在有 trace 的格结束）。
+	var to_face := "combat" if face == "combat" else "move"
+	var to_mode := "combat" if to_face == "combat" else "move"
 	var verdict: Dictionary = Modes.can_switch_mode({
 		"to": to_mode,
-		"orientation": face,
+		"orientation": to_face,
 		"phase": str(cursor.get("phase", "")),
 		"unitClass": _unit_class(unit),
 	})
 	if verdict.get("ok", true) != true:
 		return Result.failure("mode_switch", str(verdict.get("reason", "该算子不能切换模式")))
 	var definition_id: String = str(unit.get("definition", ""))
-	var projected: Variant = project_face(unit, definition_id, face, data)
+	var projected: Variant = project_face(unit, definition_id, to_face, data)
 	if projected == null:
 		return Result.failure("mode_face_unavailable",
-			"该算子没有印刷的%s朝向" % ("移动面" if face == "move" else "战斗面"))
+			"该算子没有印刷的%s朝向" % ("战斗面" if to_face == "combat" else "移动面"))
+	var next_unit: Dictionary = projected
+	# 主动模式互斥：换回战斗面或普通移动面即退出战略模式。
+	if face == "strat":
+		next_unit["strat"] = true
+	else:
+		next_unit.erase("strat")
 	var next_units: Dictionary = units.duplicate(true)
-	next_units[unit_id] = projected
+	next_units[unit_id] = next_unit
 	state.units = next_units
 	return Result.success(state)
 

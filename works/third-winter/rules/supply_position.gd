@@ -7,6 +7,7 @@ extends RefCounted
 ## ZOC 判定属于通规（scripts/rules/series/zoc.gd），本文件只把盘面事实接过去。
 
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
+const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
 
 ## OCS v4.3 §4.5a — 委托通规 ZOC 投射判定。
@@ -92,9 +93,21 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 			source_order.append(hex)
 	# Sources keep the printed order: the trace lists options by source insertion order.
 	return {"sources": source_order, "controlled": _sorted(controlled),
-		"enemyCombat": _sorted(enemy_combat), "unnegatedEnemyZoc": unnegated,
+		"enemyCombat": _sorted(enemy_combat), "enemyZoc": raw_zoc, "unnegatedEnemyZoc": unnegated,
 		"detrainableFacilities": _sorted(detrainable), "headquarters": headquarters,
 		"extenders": extenders, "weather": str(data.view.firstTurn.ground)}
+
+
+## OCS 12.6 / TTW 1.2 —— 08 对局与战役层共用同一条 trace 网络（战役层经 campaign_supply.network_for）。
+static func trace_network(state: Dictionary, side: String, data: Dictionary) -> RefCounted:
+	var board := position(state.get("units", {}), state.get("railControl", {}), side, data)
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var weather := str(board.get("weather", "dry"))
+	# 当前盘面天气优先于印刷的首回合天气。
+	var turn_weather: Variant = state.get("turn", {}).get("weather", {})
+	if turn_weather is Dictionary:
+		weather = str((turn_weather as Dictionary).get("ground", weather))
+	return SupplyTrace.network_for(data, graph, board, side, weather)
 
 
 ## Only printed control sites carry a controller: rail control, then the occupying combat counter,

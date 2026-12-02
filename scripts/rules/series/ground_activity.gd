@@ -41,6 +41,8 @@ static func allowance(unit: Dictionary, phase: String, data: Dictionary = {}) ->
 	var marker: Variant = null
 	if unit.get("disorganized") == true:
 		marker = "dg"
+	elif unit.get("strat") == true:
+		marker = "strat"
 	elif unit.get("exploit") == true:
 		marker = "exploit"
 	elif unit.get("reserve") != null:

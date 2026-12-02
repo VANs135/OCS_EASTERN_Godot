@@ -1358,6 +1358,10 @@ static func _append_unit_menu(state: Dictionary, side: String, selection: Dictio
 			var face_label := "战斗面" if to_face == "combat" else "移动面"
 			menu.append({"label": "切换到%s" % face_label, "group": "模式",
 				"actions": [{"type": "set-ground-mode", "unitId": uid, "face": to_face}]})
+			# OCS 5.8：战斗面、未移动的单位可进入战略模式（2×MA、不得进入敌方 ZOC、须在有 trace 的格结束）。
+			if to_face == "move":
+				menu.append({"label": "进入战略模式", "group": "模式",
+					"actions": [{"type": "set-ground-mode", "unitId": uid, "face": "strat"}]})
 			if unit.get("disorganized") != true and unit.get("exploit") != true:
 				menu.append({"label": "进入预备队", "group": "预备队",
 					"actions": [{"type": "mark-reserve", "unitId": uid}]})
