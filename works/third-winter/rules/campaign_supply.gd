@@ -96,6 +96,12 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 	for hex: String in control:
 		if str(control[hex]) == side:
 			controlled.append(hex)
+	# §13.3c/1.2b：端头只是轨距断点，不改变归属；但它要当卸车格，就得满足"己方可用"这条限制。
+	# 剧本点名的 Railhead 属于该方（01 给 {side, hex}，03/05/06 的纯字符串是 Soviet Railheads），
+	# 故端头格按所属方补进 controlled；不补则端头永不成为铁路节点，铁路 trace 收不了尾。
+	for hex: String in _railhead_hexes(opening, side):
+		if not controlled.has(hex):
+			controlled.append(hex)
 
 	return {
 		"sources": sources,
@@ -109,6 +115,21 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 
 
 ## TTW 1.2b / 13.3c：可卸载格是 Minor/Major City 与书明 Railhead，不含 Village。
+static func _railhead_hexes(opening: Dictionary, side: String) -> Array:
+	var result := []
+	for marker: Variant in opening.get("railheads", []):
+		var head_hex := ""
+		var head_side := "soviet"
+		if marker is Dictionary:
+			head_hex = str((marker as Dictionary).get("hex", ""))
+			head_side = str((marker as Dictionary).get("side", "soviet"))
+		elif marker is String:
+			head_hex = str(marker)
+		if head_hex != "" and head_side == side:
+			result.append(head_hex)
+	return result
+
+
 static func detrainable_hexes(data: Dictionary) -> Dictionary:
 	var result := {}
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
