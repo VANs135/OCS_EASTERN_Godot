@@ -13,6 +13,10 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 # total/broad/standard 是数据落定值，随手册或地图库改动同步更新。
 const PACKS := [
+	{"rel": "works/third-winter/data/packs/04-opening-data.json", "scenario": "04-mansteins-fire-brigade",
+		"total": 539, "broad": 39, "standard": 500, "sample": 8,
+		"hubs": ["A55.31", "A62.20"],
+		"sources": ["A62.20", "A62.26"]},
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
 		"total": 966, "broad": 275, "standard": 691, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
