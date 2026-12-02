@@ -586,6 +586,30 @@ static func _rvgk_marker_rows(state: Dictionary, data: Dictionary, revision: int
 				"label": "%s 标记铁路移至 %s（%.1f RE，3.5a）"
 					% [box_id, last, float(priced.get("cost", 0.0))],
 				"actions": [{"type": "move-campaign-rvgk-marker", "boxId": box_id, "path": path}]})
+	rows.append_array(_rvgk_independent_rows(state, data, revision))
+	return rows
+
+
+## 3.5d B：独立单位必须随坦克集团军 HQ 出盒，一行一个"单位 + HQ"两点方案。
+static func _rvgk_independent_rows(state: Dictionary, data: Dictionary, revision: int) -> Array:
+	var rows := []
+	if not _rvgk_unmoved(state):
+		return rows
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	for box_id: String in CampaignRvgk.BOXES:
+		for raw: Variant in CampaignRvgk.independent_plans(state, data, box_id, "soviet"):
+			var plan: Dictionary = raw
+			var placements := CampaignRvgk.independent_placements(state, data, box_id, plan)
+			if placements.is_empty():
+				continue
+			var unit_id := str(plan.get("unitId", ""))
+			var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+			var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+			rows.append({"key": "action:%d:rvgk-independent-%s" % [revision, unit_id],
+				"label": "放出 %s（随坦克集团军 HQ 出盒，3.5d）"
+					% str(definition.get("name", unit_id)),
+				"actions": [{"type": "release-campaign-rvgk", "boxId": box_id,
+					"placements": placements}]})
 	return rows
 
 

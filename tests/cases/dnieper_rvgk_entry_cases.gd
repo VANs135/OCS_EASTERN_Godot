@@ -26,7 +26,17 @@ static func run(ctx: Dictionary) -> void:
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
-	var filled := _fill_box(record.state, data)
+	_fill_box(record.state, data)
+	# 3.5d B 的独立单位要随坦克集团军 HQ 出盒，因此盒里得有第二个 HQ 才腾得出余量。
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	var hq_def := _definition_for(definitions, CampaignRvgk.TANK_ARMY_HQ)
+	var ind_def := _independent_definition(definitions)
+	expect.call(hq_def != "" and ind_def != "", "01 有坦克集团军 HQ 与独立单位定义")
+	record.state.opening.units["h2"] = {"side": "soviet", "definition": hq_def, "hex": "",
+		"rvgkBox": BOX, "rvgkTurn": 0, "currentRe": 1, "stepsLost": 0}
+	record.state.opening.units["x1"] = {"side": "soviet", "definition": ind_def, "hex": "",
+		"rvgkBox": BOX, "rvgkTurn": 0, "currentRe": 2, "stepsLost": 0}
+	var filled := CampaignRvgk.box_units(record.state, BOX).size()
 	expect.call(filled >= 13, "盒内已备好五类单位（%d 个）" % filled)
 	var marker := CampaignRvgk.marker_hex(record.state, data, BOX)
 	expect.call(marker != "", "01 的 RVGK-1 标记格可读（%s）" % marker)
@@ -54,6 +64,16 @@ static func run(ctx: Dictionary) -> void:
 				== str(marker_rows[0].actions[0].path[-1]), "标记落到所选终点")
 			expect.call(float(marker_state.get("railTransport", {}).get("used", 0.0)) >= 5.0,
 				"标记移动按 5 RE 扣运力")
+	var ind := _row_by_label(view, "随坦克集团军 HQ")
+	expect.call(not ind.is_empty(), "盒内独立单位给随 HQ 出盒行")
+	if not ind.is_empty():
+		var sent: Dictionary = Campaign.submit(record, "soviet",
+			{"id": "rvgk-independent", "expectedRevision": int(record.revision),
+				"action": ind.actions[0]}, data)
+		expect.call(sent.ok, sent.get("errorMessage", "独立单位随 HQ 放出成功"))
+		if sent.ok:
+			expect.call(not (sent.value.record.state.opening.units["x1"] as Dictionary).has("rvgkBox"),
+				"独立单位离开盒")
 	var row := _rvgk_row(view)
 	expect.call(not row.is_empty(), "苏军移动段开始给 RVGK 盒的放出行")
 	if row.is_empty():
@@ -111,6 +131,18 @@ static func _fill_box(state: Dictionary, data: Dictionary) -> int:
 	return placed
 
 
+static func _independent_definition(definitions: Dictionary) -> String:
+	for key: String in definitions:
+		var definition: Dictionary = definitions[key]
+		if str(definition.get("kind", "")) != "land" or CampaignRvgk.unit_class(definition) != "":
+			continue
+		var name := str(definition.get("name", ""))
+		if name.ends_with("Div") or name.ends_with("Division"):
+			continue
+		return key
+	return ""
+
+
 static func _definition_for(definitions: Dictionary, klass: String) -> String:
 	for key: String in definitions:
 		if CampaignRvgk.unit_class(definitions[key]) == klass:
@@ -130,9 +162,18 @@ static func _marker_rows(view: Dictionary) -> Array:
 	return rows
 
 
+static func _row_by_label(view: Dictionary, needle: String) -> Dictionary:
+	for row: Variant in (view.get("actions", []) as Array):
+		if row is Dictionary and str((row as Dictionary).get("label", "")).contains(needle):
+			return row
+	return {}
+
+
 static func _rvgk_row(view: Dictionary) -> Dictionary:
 	for row: Variant in (view.get("actions", []) as Array):
 		if not row is Dictionary:
+			continue
+		if str((row as Dictionary).get("label", "")).contains("随坦克集团军 HQ"):
 			continue
 		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
 			if action is Dictionary and str((action as Dictionary).get("type", "")) == "release-campaign-rvgk":

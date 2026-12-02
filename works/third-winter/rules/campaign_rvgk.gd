@@ -504,6 +504,56 @@ static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) ->
 	return true
 
 
+## 3.5d B 的独立单位方案：盒内满员的旅/团/营逐个配一个盒里的坦克集团军 HQ，
+## 一次只放“独立单位 + HQ”两个（HQ 放出后仍须满足 3.5b 的 1 个最低量）。
+## 归属关系在数据里没有字段，因此不校验“这个营原本属哪个集团军”，只校验每 HQ ≤ 5 RE。
+static func independent_plans(state: Dictionary, data: Dictionary, box_id: String,
+		side: String) -> Array:
+	if side != "soviet":
+		return []
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var report := minimums(state, data)
+	var hq_allow := int(report[TANK_ARMY_HQ]["have"]) - int(report[TANK_ARMY_HQ]["need"])
+	if hq_allow <= 0:
+		return []
+	var hq := ""
+	for id: String in box_units(state, box_id):
+		var unit: Dictionary = state.opening.units[id]
+		if unit_class(definitions.get(str(unit.get("definition", "")), {})) != TANK_ARMY_HQ:
+			continue
+		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
+			continue
+		hq = id
+		break
+	if hq == "":
+		return []
+	var plans := []
+	for id: String in box_units(state, box_id):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		if unit_class(definition) != "" or _whole_unit(definition):
+			continue
+		if int(unit.get("currentRe", 0)) > HQ_RELEASE_RE:
+			continue
+		plans.append({"unitId": id, "hqId": hq, "re": int(unit.get("currentRe", 0))})
+	return plans
+
+
+static func independent_placements(state: Dictionary, data: Dictionary, box_id: String,
+		plan: Dictionary) -> Array:
+	var unit_id := str(plan.get("unitId", ""))
+	var hq_id := str(plan.get("hqId", ""))
+	if unit_id == "" or hq_id == "":
+		return []
+	var spots := placed_hexes(state, data, box_id, RELEASE_RANGE, "soviet")
+	if spots.is_empty():
+		return []
+	spots.sort()
+	return _fill(state, [unit_id, hq_id], spots)
+
+
 ## 3.5d B 的可执行方案：只放“军/师 + 坦克集团军 HQ”，按 3.5b 各类余量取，
 ## 连级独立单位不自动放进方案（它们要玩家明确指定随哪个 HQ）。
 static func release_plan(state: Dictionary, data: Dictionary, box_id: String, side: String) -> Array:
