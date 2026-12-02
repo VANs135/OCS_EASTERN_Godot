@@ -9,6 +9,9 @@ extends RefCounted
 ## to s21.13 and s21.09, all other rail lines German gauge"落（6 条宽轨边，其余 70 德）。
 ## 断言四件事：rail 边与 railGauge 键集合一一对应、值只有 standard/broad、
 ## 频数与落定数一致、端头与 Wrong Gauge 标记格落点正确，并抽样验证 trace 语义。
+## 口径（用户 2026-12-02 裁定）：Soviet Railhead 端头格为宽轨，Wrong Gauge 标记格
+## 内所有铁路边为标准轨（两格相邻时共用边归标记格），双方各从自己的铁路补给源
+## 朝内追溯，其余默认德轨。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
@@ -22,7 +25,7 @@ const PACKS := [
 		"seamMarkers": ["D57.1", "D56.4", "B20.28", "B54.9"],
 		"sources": ["D62.6", "D62.19", "D62.27", "B62.15", "B62.31", "B16.35"]},
 	{"rel": "works/third-winter/data/packs/02-opening-data.json", "scenario": "02-gotterdammerung",
-		"total": 1833, "broad": 131, "standard": 1702, "sample": 8,
+		"total": 1833, "broad": 129, "standard": 1704, "sample": 8,
 		"hubs": ["D18.0", "D44.15", "D30.25", "D20.30", "B17.7", "B17.11",
 			"A60.18", "A52.19", "A48.24", "A48.33"],
 		"seamMarkers": ["A48.25", "A50.33", "D20.29", "D44.22"],
@@ -32,23 +35,23 @@ const PACKS := [
 		"hubs": ["A55.31", "A62.20"],
 		"sources": ["A62.20", "A62.26"]},
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
-		"total": 966, "broad": 275, "standard": 691, "sample": 8,
+		"total": 966, "broad": 273, "standard": 693, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
 			"C31.29", "C45.27", "C50.16", "C58.11"],
-		"seamMarkers": ["A41.1"],
+		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A38.6", "A41.1", "C44.26"],
 		"sources": ["A62.14", "A62.20", "A62.26", "A62.3", "C62.14", "C62.23", "C62.24", "C62.25", "C62.26", "C62.27", "A25.35", "A50.34", "A50.35"]},
 	{"rel": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike",
-		"total": 539, "broad": 196, "standard": 343, "sample": 8,
+		"total": 539, "broad": 195, "standard": 344, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"],
 		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A29.1", "A38.6", "A41.1"],
 		"sources": ["A62.14", "A62.20", "A62.26", "A62.3", "A25.35", "A50.34", "A50.35"]},
 	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
-		"total": 444, "broad": 137, "standard": 307, "sample": 8,
+		"total": 444, "broad": 136, "standard": 308, "sample": 8,
 		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"],
-		"seamMarkers": ["C35.35", "C41.35"],
+		"seamMarkers": ["C35.35", "C41.35", "C44.26"],
 		"sources": ["C62.14", "C62.23", "C62.24", "C62.25", "C62.26", "C62.27"]},
 	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
-		"total": 539, "broad": 105, "standard": 434, "sample": 8,
+		"total": 539, "broad": 102, "standard": 437, "sample": 8,
 		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"],
 		"seamMarkers": ["A29.22", "A41.16", "A44.13", "A45.13", "A49.5"],
 		"sources": ["A5.35", "A9.35", "A10.35", "A11.35", "A12.35", "A25.35", "A48.35", "A49.35", "A50.35", "A62.14", "A62.20", "A62.26", "A62.3", "A50.34"]},
@@ -113,9 +116,9 @@ static func _check(expect: Callable, spec: Dictionary) -> void:
 	for hub: String in (spec.get("hubs", []) as Array):
 		expect.call(_hub_on_broad(edges, ledger, hub), "%s 端头 %s 在苏联宽轨区" % [label, hub])
 	for marker: String in (spec.get("seamMarkers", []) as Array):
-		var state := _wrong_gauge_state(edges, ledger, marker, spec.get("hubs", []) as Array)
+		var state := _wrong_gauge_state(edges, ledger, marker)
 		expect.call(state != "missing", "%s 接缝标记格 %s 在包内（C 图 row 34/35 已补通）" % [label, marker])
-		expect.call(state == "standard", "%s 接缝标记格 %s 的铁路边全为德国标准轨（与端头格共用的边除外）" % [label, marker])
+		expect.call(state == "standard", "%s 接缝标记格 %s 的铁路边全为德国标准轨" % [label, marker])
 	var unreached := _unreached_hub(ledger, spec.get("sources", []) as Array, spec.get("hubs", []) as Array)
 	expect.call(unreached == "", "%s 每个端头都能从苏军补给源沿宽轨走到%s" %
 		[label, "" if unreached == "" else " · 断在 " + unreached])
@@ -172,19 +175,15 @@ static func _hub_on_broad(edges: Dictionary, ledger: Dictionary, hub: String) ->
 
 
 
-## Wrong Gauge 标记格：格内有铁路边时全部应为标准轨；格不在包里返回 "missing"。
-static func _wrong_gauge_state(edges: Dictionary, ledger: Dictionary, hex: String,
-		hubs: Array) -> String:
+## Wrong Gauge 标记格：格内所有铁路边一律标准轨（含与端头格相邻的那条边）；
+## 格不在包里返回 "missing"。
+static func _wrong_gauge_state(edges: Dictionary, ledger: Dictionary, hex: String) -> String:
 	var found := false
 	for key: String in edges:
 		if edges[key].get("rail") == null:
 			continue
 		var parts: PackedStringArray = str(key).split("|")
 		if not parts.has(hex):
-			continue
-		# 端头格自身为宽轨，与它共用的边按端头走，不计入标记格的德轨判定。
-		var other := str(parts[0]) if str(parts[1]) == hex else str(parts[1])
-		if (hubs as Array).has(other):
 			continue
 		found = true
 		if str(ledger.get(key, "")) != "standard":
