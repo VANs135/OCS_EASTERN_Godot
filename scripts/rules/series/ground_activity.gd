@@ -46,7 +46,7 @@ static func allowance(unit: Dictionary, phase: String, data: Dictionary = {}) ->
 		marker = "strat"
 	elif unit.get("exploit") == true:
 		marker = "exploit"
-	elif unit.get("reserve") != null:
+	elif Modes.has_reserve_marker(unit):
 		marker = "reserve"
 	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
 	return float(unit.get("allowance", 0)) * modes.ground_mode_movement_factor(

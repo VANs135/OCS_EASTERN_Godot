@@ -20,7 +20,7 @@ static func projects_zoc(unit: Dictionary) -> bool:
 		return false
 	if Modes.is_strategic(unit) or unit.get("moveMode") == true or str(unit.get("mode", "combat")) != "combat":
 		return false
-	return unit.get("disorganized") != true and unit.get("reserve") != true
+	return unit.get("disorganized") != true and not Modes.has_reserve_marker(unit)
 
 
 ## OCS v4.3 §4.5a — 敌方战斗单位投射出的相邻格集合，按格号排序。

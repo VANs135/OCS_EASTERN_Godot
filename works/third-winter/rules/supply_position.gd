@@ -6,6 +6,7 @@ extends RefCounted
 ## The trace itself (packages/series/supply-network) is not ported yet.
 ## ZOC 判定属于通规（scripts/rules/series/zoc.gd），本文件只把盘面事实接过去。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
@@ -59,7 +60,7 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 		var hq: Variant = row.unit.get("headquarters")
 		if not hq is Dictionary or hq.get("kessel") == true:
 			continue
-		if row.unit.get("moveMode") == true or row.unit.get("reserve") == true:
+		if row.unit.get("moveMode") == true or Modes.has_reserve_marker(row.unit):
 			continue
 		for near: String in data.view.mapGraph.neighbors.get(row.unit.hex, []):
 			var edge: Dictionary = data.view.mapGraph.edges.get(_edge_key(row.unit.hex, near), {})

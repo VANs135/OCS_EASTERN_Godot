@@ -42,6 +42,12 @@ static func is_strategic(unit: Dictionary) -> bool:
 	return flag if flag is bool else str(unit.get("mode", "")) == "strat"
 
 
+## 盘上预备标记可以是布尔值，也可以引用一个有身份的标记。
+static func has_reserve_marker(unit: Dictionary) -> bool:
+	var marker: Variant = unit.get("reserve")
+	return (marker is bool and marker) or (marker is String and not marker.is_empty())
+
+
 ## 通规 5.7b：已释放的预备视同无标记，效果折回朝向那一面。
 static func active_marker(state: Dictionary) -> Variant:
 	var marker: Variant = state.get("marker", null)
