@@ -37,6 +37,10 @@ static func _drm(expect: Callable, data: Dictionary) -> void:
 	var reserved := flak_rgt.duplicate(true)
 	reserved["reserve"] = true
 	expect.call(CampaignFlak.drm_of(reserved, definitions) == 0, "预备标记不算战斗面")
+	var strategic := aa_div.duplicate(true)
+	strategic["strat"] = true
+	expect.call(CampaignFlak.drm_of(strategic, definitions) == 0,
+		"战略模式（strat 布尔）不给 Flak DRM")
 
 	var aa_axis := aa_div.duplicate(true)
 	aa_axis["side"] = "axis"
@@ -47,6 +51,8 @@ static func _drm(expect: Callable, data: Dictionary) -> void:
 	expect.call(CampaignFlak.value_at(state, data, "D16.29", "soviet") == 2, "按指定方格取本方高射炮")
 	expect.call(CampaignFlak.value_at(state, data, "D16.27", "axis") == 0, "无高射炮的格为 0")
 	expect.call(CampaignFlak.value_at(state, data, "D16.28", "soviet") == 0, "敌方高射炮不计入本方")
+	expect.call(CampaignFlak.value_in_units(state.get("opening", {}).get("units", {}),
+		data, "D16.28", "axis") == 2, "单位表版本与战役层取值一致")
 
 
 static func _barrage(expect: Callable, data: Dictionary) -> void:
