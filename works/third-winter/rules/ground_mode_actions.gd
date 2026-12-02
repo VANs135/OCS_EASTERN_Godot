@@ -8,6 +8,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 
 ## 投影时不逐面重算、必须原样保留的运行时字段。
 const RUNTIME_KEYS := ["hex", "stepsLost", "fueled", "outOfSupply", "reserve", "released",
@@ -63,12 +64,18 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 		return Result.failure("mode_face", "朝向只能是战斗面、移动面或战略模式")
 	# OCS 5.8：战略模式必须移动面朝上（2 倍 MA、AR=0、不得进入敌方 ZOC、须在有 trace 的格结束）。
 	var to_face := "combat" if face == "combat" else "move"
-	var to_mode := "combat" if to_face == "combat" else "move"
+	# 5.8 是独立模式，不能折成 move 传给通规判决，否则 5.8a/5.8c 两条门禁不触发。
+	var to_mode := "strat" if face == "strat" else to_face
+	# 5.8a：不可在敌方 ZOC 内进入战略模式；5.7c/IV-B 的同类校验交给通规判决。
+	var in_enemy_zoc: bool = false
+	if face == "strat":
+		in_enemy_zoc = SupplyPosition.enemy_zoc(units, actor, data).has(str(unit.get("hex", "")))
 	var verdict: Dictionary = Modes.can_switch_mode({
 		"to": to_mode,
 		"orientation": to_face,
 		"phase": str(cursor.get("phase", "")),
 		"unitClass": _unit_class(unit),
+		"inEnemyZoc": in_enemy_zoc,
 	})
 	if verdict.get("ok", true) != true:
 		return Result.failure("mode_switch", str(verdict.get("reason", "该算子不能切换模式")))
