@@ -28,6 +28,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_axis_entry(expect, bundle)
 	_check_no_conversion(expect, bundle)
 	_check_capture(expect, bundle)
+	_check_form_and_dismantle(expect, bundle)
 
 
 ## 3.6：两枚，且池子里只有未在地图上的那部分。
@@ -157,6 +158,43 @@ static func _check_capture(expect: Callable, bundle: Dictionary) -> void:
 	expect.call(not captured.value.units.has(STE_ONE), "3.6 被进格的 STE 离开地图")
 	expect.call(str(captured.value.steHolding.get(STE_ONE, "")) == "moving", "被进格的 STE 进 Moving 区")
 	expect.call(captured.value.get("capture") == null, "STE 不进夺取窗口、不掷夺取骰")
+
+
+## 12.7d–f：轴心运输点数可生成延补队，翻回后点数复原；苏军与 STE 走 3.6 的例外。
+static func _check_form_and_dismantle(expect: Callable, bundle: Dictionary) -> void:
+	var unit_id := "01-fixed-transport:13"
+	var state := _state(bundle, "movement", "axis")
+	# 12.7d 要求生成时该格能与补给源相连；把该运输点数放到轴心源格上验证通道本身。
+	var source_hex := str((bundle.view.supplySources.axis as Array)[0])
+	state.units[unit_id]["hex"] = source_hex
+	var before := int((state.units[unit_id] as Dictionary).get("allowance", 0))
+	var formed: Dictionary = Extender.form(state, "axis", unit_id, bundle)
+	expect.call(formed.ok, "12.7d 轴心运输点数可生成延补队 · " + str(formed.get("errorCode", "")))
+	if not formed.ok:
+		return
+	var formed_unit: Dictionary = formed.value.units[unit_id]
+	expect.call(formed_unit.get("extender") is Dictionary, "生成后带延补队事实")
+	expect.call(int(formed_unit.get("allowance", 0)) == before - Extender.EXTENDER_POINTS,
+		"生成扣 5 点运输点数")
+	expect.call((formed.value.get("moved", []) as Array).has(unit_id), "生成消耗一半 MA（本阶段已行动）")
+	expect.call(Extender.form(formed.value, "axis", unit_id, bundle).get("errorCode") == "extender_moved",
+		"同一回合不能重复生成")
+	var back_state: Dictionary = _state(bundle, "movement", "axis")
+	var back_unit: Dictionary = (back_state.units[unit_id] as Dictionary)
+	back_unit["allowance"] = before - Extender.EXTENDER_POINTS
+	back_unit["extender"] = {"range": 5, "kind": "truck"}
+	var back: Dictionary = Extender.dismantle(back_state, "axis", unit_id, bundle)
+	expect.call(back.ok, "12.7f 延补队可翻回运输点数 · " + str(back.get("errorCode", "")))
+	if back.ok:
+		expect.call(back.value.units[unit_id].get("extender") == null, "翻回后不再带延补队事实")
+		expect.call(int(back.value.units[unit_id].get("allowance", 0)) == before, "翻回恢复 5 点")
+	var soviet_form: Dictionary = Extender.form(_state(bundle, "movement", "soviet"), "soviet", unit_id, bundle)
+	expect.call(soviet_form.get("errorCode") == "extender_forbidden", "3.6 苏军不得生成普通延补队")
+	var ste_state := _state(bundle, "movement", "soviet")
+	var deployed: Dictionary = Extender.ste_deploy(ste_state, "soviet", STE_ONE, DEPLOY_HEX, bundle)
+	if deployed.ok:
+		expect.call(Extender.dismantle(deployed.value, "soviet", STE_ONE, bundle).get("errorCode") == "extender_ste",
+			"3.6 STE 不能转换为运输点数")
 
 
 static func _state(bundle: Dictionary, phase: String, phasing: String) -> Dictionary:
