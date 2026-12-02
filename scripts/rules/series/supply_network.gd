@@ -343,8 +343,8 @@ func prepare_trace_coverage(mobility := "truck") -> void:
 		_hq_coverage = supplied
 	for hex: String in _hq_coverage:
 		direct[hex] = 0.0
-	# 未抵消 ZOC 的格不能作为补给线端点（原生沿路模式）。
-	if _line_can.is_valid():
+	# 未抵消 ZOC 的格不能作为轮式补给线的端点（4.5a-B 只筛轮式；步行/履带不受影响）。
+	if _line_can.is_valid() and mobility == "truck":
 		for hex: String in _unnegated.keys():
 			direct.erase(hex)
 	_coverage[mobility] = direct
@@ -353,9 +353,10 @@ func prepare_trace_coverage(mobility := "truck") -> void:
 func has_trace(hex: String, mobility := "truck") -> bool:
 	if not eligible(hex):
 		return false
-	# OCS v4.3 §12.6a：补给线不得进入敌方未抵消 ZOC；单位自身处在未抵消 ZOC 时线也无从起步。
+	# OCS v4.3 §4.5a-B：补给线的 ZOC 阻断只作用于「用轮式 MP 进入或离开某格」；
+	# 步行/履带的单位与 HQ、延补队不受敌 ZOC 影响，仍可在 EZOC 内拖取。
 	# 08 的 Scorpion 基准（无 roadCanTrace 回调）保留 TS 原语义，只在原生沿路模式生效。
-	if _line_can.is_valid() and _unnegated.has(hex):
+	if _line_can.is_valid() and mobility == "truck" and _unnegated.has(hex):
 		return false
 	var prepared: Variant = _coverage.get(mobility)
 	if prepared != null:
