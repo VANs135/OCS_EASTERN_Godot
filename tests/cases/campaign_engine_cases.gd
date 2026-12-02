@@ -23,7 +23,7 @@ static func run(ctx: Dictionary) -> void:
 static func _blank_state(turn: int = 1) -> Dictionary:
 	var record: Dictionary = Campaign.create_record(
 		{"units": {}, "pieces": {}, "dumps": {}}, 5.0, { "scenarioId": "01-dnepr-battles", "view": { "scenario": { "first": "soviet", "turns": 63 }, "firstTurn": { "date": "1943-09-26", "ground": "dry", "flight": "normal", "vp": 0 } } }).value
-	var state: Dictionary = record.duplicate(true)
+	var state: Dictionary = record.state.duplicate(true)
 	state["turn"] = turn
 	return state
 
@@ -82,7 +82,7 @@ static func _test_submit_with_stub_script(expect: Callable) -> void:
 		{"id": "stub-3", "action": {"type": "stub-move"},
 		"expectedRevision": int(record.revision)}, {}, {"apply": idle})
 	expect.call(plain.get("ok", false), "只有动作表也能提交")
-	expect.call(str(plain.value.get("cursor", {}).get("phase", "")) != "ended", "无胜利判定就不收局")
+	expect.call(str(plain.value.record.state.get("cursor", {}).get("phase", "")) != "ended", "无胜利判定就不收局")
 
 
 static func _test_cursor_and_refit(expect: Callable) -> void:

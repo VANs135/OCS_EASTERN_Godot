@@ -41,6 +41,11 @@ static func _test_throw(expect: Callable) -> void:
 	expect.call(SeriesHq.can_throw(hq), "移动模式 HQ 可投送")
 	hq["mode"] = "strat"
 	expect.call(not SeriesHq.can_throw(hq), "战略模式 HQ 不能投送")
+	hq["strat"] = false
+	expect.call(SeriesHq.can_throw(hq), "显式 false 优先于旧 mode 字段")
+	hq["mode"] = "move"
+	hq["strat"] = true
+	expect.call(not SeriesHq.can_throw(hq), "显式 true 优先于旧移动模式字段")
 	expect.call(not SeriesHq.can_throw({"combat": true, "mode": "combat"}), "非 HQ 不投送")
 
 

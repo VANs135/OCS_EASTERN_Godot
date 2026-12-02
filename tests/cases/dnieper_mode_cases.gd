@@ -60,6 +60,11 @@ static func run(ctx: Dictionary) -> void:
 		var strategic_unit: Dictionary = record.state.opening.units[UNIT]
 		expect.call(CombatTerrain.combat_rating(strategic_unit) == 0 and not CampaignSupply.projects_zoc(strategic_unit),
 			"战略行动值为零且不投射 ZOC")
+		var marked_unit := strategic_unit.duplicate()
+		marked_unit["mode"] = "move"
+		marked_unit["strat"] = true
+		expect.call(CampaignMovement.movement_profile(marked_unit, data) == strat_profile,
+			"布尔战略标记与旧 mode 字段使用相同的移动面和移动力")
 
 	# 付油后：移动面 14 足以走到 D55.15；切回战斗面 6 不够。
 	var move_record := _fueled(data, UNIT)

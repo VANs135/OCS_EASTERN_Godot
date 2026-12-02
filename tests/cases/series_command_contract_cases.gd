@@ -79,7 +79,7 @@ static func _test_log(expect: Callable) -> void:
 	var record := CommandLog.create_record({"mark": ""})
 	var ok := CommandLog.accept_command(record, "soviet",
 		{"id": "c1", "expectedRevision": 0, "action": {"type": "ground-move"}}, apply)
-	expect.call(ok.ok and ok.value.record.mark == "ground-move", "首手被接受并落盘")
+	expect.call(ok.ok and ok.value.record.state.mark == "ground-move", "首手被接受并落盘")
 	var rec: Dictionary = ok.value.record
 	expect.call(Command.revision_of(Command.acknowledged(rec.receipts, "soviet", "c1")) == 1,
 		"回执记在第 1 修订")

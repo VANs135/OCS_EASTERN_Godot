@@ -31,7 +31,7 @@ static func _test_attrition(expect: Callable) -> void:
 	expect.call(not str(bonus_step.source).contains("12.8b"),
 		"+3 的来源不写成 12.8b 正文")
 	var result_step: Dictionary = steps.filter(func(s): return str(s.label) == "损失点数")[0]
-	expect.call(int(result_step.value) == Attrition.loss(6, 2, [3, 5]), "结果码沿用损耗表的损失点数")
+	expect.call(int(result_step.text) == Attrition.loss(6, 2, [3, 5]), "结果码沿用损耗表的损失点数")
 	expect.call(str(result_step.rule) == "§12.8b", "损失点数归 12.8b")
 
 
@@ -43,7 +43,7 @@ static func _test_attrition_equivalence(expect: Callable) -> void:
 				var want := Attrition.loss(steps, rating, dice)
 				var steps_out: Array = Derivation.attrition({"steps": steps, "rating": rating,
 					"dice": dice, "loss": want})
-				var got: int = int(steps_out.filter(func(s): return str(s.label) == "损失点数")[0].value)
+				var got: int = int(steps_out.filter(func(s): return str(s.label) == "损失点数")[0].text)
 				if got != want:
 					mismatches.append("%d/%d/%s" % [steps, rating, str(dice)])
 	expect.call(mismatches.is_empty(), "168 组损耗摊开与 attrition.loss 一致：%s" % str(mismatches))
@@ -58,9 +58,9 @@ static func _test_weather(expect: Callable) -> void:
 	expect.call(rolled.any(func(s): return str(s.label) == "飞行天气 2d6"),
 		"飞行天气是两枚骰")
 	var ground_out: Dictionary = rolled.filter(func(s): return str(s.label) == "地面天气")[0]
-	expect.call(str(ground_out.value) == "封冻", "地面天气转中文")
+	expect.call(str(ground_out.text) == "封冻", "地面天气转中文")
 	var air_out: Dictionary = rolled.filter(func(s): return str(s.label) == "飞行天气")[0]
-	expect.call(str(air_out.value) == "受限飞行", "飞行天气转中文")
+	expect.call(str(air_out.text) == "受限飞行", "飞行天气转中文")
 	var prescribed: Array = Derivation.weather({"date": {"month": 3, "day": 2},
 		"prescribed": {"ground": "mud", "air": "normal"}, "ground": "mud", "air": "normal"})
 	expect.call(Derivation.validate(prescribed).ok, "剧本指定天气通过校验")
@@ -105,7 +105,7 @@ static func _test_surprise_equivalence(expect: Callable) -> void:
 						"overrun": overrun, "band": want})
 					var got_band: String = ""
 					var result_step: Dictionary = steps.filter(func(s): return str(s.label) == "奇袭判定")[0]
-					match str(result_step.value):
+					match str(result_step.text):
 						"加移（奇袭方获益）":
 							got_band = "high"
 						"减移（奇袭方受损）":

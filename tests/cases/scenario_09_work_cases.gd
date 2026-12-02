@@ -228,6 +228,8 @@ static func _movement_facts() -> Dictionary:
 		},
 		"setup": {
 			"order": ["axis", "soviet"], "kirovogradHex": "D16.28",
+			"movementHold": {"side": "soviet", "marker": "ttw-scenario-9:29th-tank-corps",
+				"definitionNamePrefix": "Sov 29.Tk", "releaseRadius": 5},
 			"steps": [
 				{"id": "confirm:axis", "side": "axis", "kind": "confirm"},
 				{"id": "confirm:soviet", "side": "soviet", "kind": "confirm"},
@@ -307,6 +309,23 @@ static func _test_turn_flow(expect: Callable) -> void:
 	var held: Dictionary = _submit(record, "soviet",
 		{"type": "ground-move", "unitId": "u-held", "path": ["D13.31"]}, facts, "held")
 	expect.call(str(held.get("errorCode", "")) == "movement_hold", "09 未释放的 29 坦克军不能移动")
+	var release_by_city: Dictionary = record.duplicate(true)
+	release_by_city.state.units["u-sov"]["hex"] = str(facts.setup.kirovogradHex)
+	var from_city := _submit(release_by_city, "soviet",
+		{"type": "ground-move", "unitId": "u-held", "path": ["D13.31"]}, facts, "release-city")
+	expect.call(from_city.ok, "09 苏军占领配置指定格后可移动被扣单位")
+	var release_by_distance: Dictionary = record.duplicate(true)
+	var nearby_facts := facts.duplicate(true)
+	nearby_facts.view.mapGraph.neighbors["D13.30"] = ["D13.31", "D14.30"]
+	release_by_distance.state.units["u-axis"]["hex"] = "D14.30"
+	nearby_facts.setup.movementHold.releaseRadius = 0
+	var outside := _submit(release_by_distance, "soviet",
+		{"type": "ground-move", "unitId": "u-held", "path": ["D13.31"]}, nearby_facts, "release-outside")
+	expect.call(str(outside.get("errorCode", "")) == "movement_hold", "09 配置半径外的敌军不触发释放")
+	nearby_facts.setup.movementHold.releaseRadius = 1
+	var inside := _submit(release_by_distance, "soviet",
+		{"type": "ground-move", "unitId": "u-held", "path": ["D13.31"]}, nearby_facts, "release-inside")
+	expect.call(inside.ok, "09 配置半径边界内的敌军触发释放")
 	var dry: Dictionary = _submit(record, "soviet",
 		{"type": "ground-move", "unitId": "u-mech", "path": ["D15.31"]}, facts, "mech")
 	expect.call(str(dry.get("errorCode", "")) == "movement_fuel", "09 履带未加油不能移动")

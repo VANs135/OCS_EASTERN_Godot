@@ -33,11 +33,12 @@ static func _check(spec: Dictionary, expect: Callable) -> void:
 	if not bundle.ok:
 		return
 	var data: Dictionary = bundle.value
-	var record := Campaign.create_record(data.opening, 20261201.0, data)
-	expect.call(record.ok, "%s 可开档：%s" % [scenario, record.get("errorMessage", "")])
-	if not record.ok:
+	var opened := Campaign.create_record(data.opening, 20261201.0, data)
+	expect.call(opened.ok, "%s 可开档：%s" % [scenario, opened.get("errorMessage", "")])
+	if not opened.ok:
 		return
-	var state: Dictionary = record.value.state
+	var record: Dictionary = opened.value
+	var state: Dictionary = record.state
 	expect.call(str(state.get("kind", "")) == "campaign", "%s 记录是战役态" % scenario)
 	expect.call(int(state.get("turn", 0)) == 1, "%s 从第 1 回合开档" % scenario)
 	expect.call(str(state.get("when", {}).get("date", "")) == str(data.view.firstTurn.date),
