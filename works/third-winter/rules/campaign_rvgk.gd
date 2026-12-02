@@ -5,6 +5,7 @@ extends RefCounted
 ## 3.5a 的标记铁路移动与盒内容对轴心隐藏属界面/铁路段，不在本模块。
 
 const Result := preload("res://scripts/core/result.gd")
+const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
 ## 数据里标记的键（`opening.rvgkMarkers`）：RVGK-1 在 C/D 图，RVGK-2 在 A/B 图。
@@ -321,6 +322,102 @@ static func _independent_only(state: Dictionary, data: Dictionary, ids: Array) -
 		else:
 			has_independent = true
 	return has_independent and not has_formation
+
+
+## 3.5a：标记只能停在指定图；3.5a D：盒内容对轴心隐藏；苏军看到 Rebuilding / Ready 两节。
+const RAIL_COST_RE := 5
+const AXIS_SAFE_RANGE := 10
+const BOX_MAPS := {"RVGK-1": ["C", "D"], "RVGK-2": ["A", "B"]}
+
+
+## 盒内容投影。轴心只拿到标记位置与 hidden 标记，拿不到任何单位。
+static func contents(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
+	var markers: Dictionary = state.get("opening", {}).get("rvgkMarkers", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var boxes := {}
+	for box_id: String in BOXES:
+		var marker := str(markers.get(MARKER_KEYS.get(box_id, ""), ""))
+		if viewer == "axis":
+			boxes[box_id] = {"marker": marker, "hidden": true}
+			continue
+		var ready := []
+		var rebuilding := []
+		for id: String in box_units(state, box_id):
+			var unit: Dictionary = state.opening.units[id]
+			var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+			var row := {"unitId": id, "name": str(definition.get("name", id)),
+				"class": unit_class(definition), "re": int(unit.get("currentRe", 0))}
+			if int(unit.get("stepsLost", 0)) == 0:
+				ready.append(row)
+			else:
+				rebuilding.append(row)
+		boxes[box_id] = {"marker": marker, "hidden": false, "ready": ready,
+			"rebuilding": rebuilding, "minimums": minimums(state, data)}
+	return {"hidden": viewer == "axis", "boxes": boxes}
+
+
+## 3.5a A/B：标记只靠铁路移动、终点须可卸车、须在指定图、全程离轴心战斗单位 10 格以外。
+## 运力只报 5 RE；多轨折扣与 Trainbusting 由铁路模块扣。
+static func marker_move_check(state: Dictionary, data: Dictionary, box_id: String,
+		path: Array) -> Dictionary:
+	var current := marker_hex(state, data, box_id)
+	if current == "":
+		return Result.failure("campaign_rvgk_no_marker", "还没有 %s 的标记格" % box_id)
+	if not BOXES.has(box_id):
+		return Result.failure("campaign_rvgk_unknown_box", "没有这个 RVGK 盒：%s" % box_id)
+	if path.is_empty():
+		return Result.failure("campaign_rvgk_marker_path", "请给出标记的铁路路线")
+	if str(path[0]) != current:
+		return Result.failure("campaign_rvgk_marker_start", "标记必须从当前格 %s 出发" % current)
+	var last := str(path[path.size() - 1])
+	if not (BOX_MAPS[box_id] as Array).has(last.substr(0, 1)):
+		return Result.failure("campaign_rvgk_marker_map",
+			"%s 标记只能停在 %s 图" % [box_id, " 或 ".join(PackedStringArray(BOX_MAPS[box_id]))])
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	for index in range(1, path.size()):
+		if not SupplyTrace.rail_can_trace(graph, str(path[index - 1]), str(path[index]), "soviet"):
+			return Result.failure("campaign_rvgk_marker_rail",
+				"%s → %s 不是可用的苏方铁路边" % [str(path[index - 1]), str(path[index])])
+	if not SupplyTrace.printed_unloading_site(graph, last):
+		return Result.failure("campaign_rvgk_marker_detrain", "标记必须停在可卸车格")
+	for hex: Variant in path:
+		if not _safe_from_axis(state, data, str(hex)):
+			return Result.failure("campaign_rvgk_marker_axis",
+				"标记不得进入轴心战斗单位 %d 格内的格" % AXIS_SAFE_RANGE)
+	return {"ok": true, "cost": RAIL_COST_RE}
+
+
+## 标记铁路移动：只改 opening.rvgkMarkers，不动单位；运力由调用方按 `cost` 扣。
+static func marker_move(state: Dictionary, data: Dictionary, box_id: String, path: Array) -> Dictionary:
+	var checked := marker_move_check(state, data, box_id, path)
+	if not checked.ok:
+		return checked
+	var next: Dictionary = state.duplicate(true)
+	var markers: Dictionary = (next.get("opening", {}).get("rvgkMarkers", {}) as Dictionary).duplicate()
+	markers[MARKER_KEYS[box_id]] = str(path[path.size() - 1])
+	next["opening"]["rvgkMarkers"] = markers
+	next["rvgk"] = (state.get("rvgk", {}) as Dictionary).duplicate(true)
+	var log: Array = next.rvgk.get("markerMoves", [])
+	log.append({"turn": int(state.get("turn", 1)), "box": box_id, "to": str(path[path.size() - 1])})
+	next["rvgk"]["markerMoves"] = log
+	return Result.success(next)
+
+
+## 3.5a B：轴心战斗单位 10 格内为禁区；被 Kessel HQ 供给的单位不计（其能力标 kessel_supply）。
+static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) -> bool:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		if str(unit.get("mode", "combat")) != "combat":
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		if (definition.get("abilities", []) as Array).has("kessel_supply"):
+			continue
+		if _distance(hex, str(unit.get("hex", ""))) <= AXIS_SAFE_RANGE:
+			return false
+	return true
 
 
 ## 3.5d B 的可执行方案：只放“军/师 + 坦克集团军 HQ”，按 3.5b 各类余量取，
