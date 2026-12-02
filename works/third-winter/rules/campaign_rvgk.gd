@@ -504,9 +504,9 @@ static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) ->
 	return true
 
 
-## 3.5d B 的独立单位方案：盒内满员的旅/团/营逐个配一个盒里的坦克集团军 HQ，
-## 一次只放“独立单位 + HQ”两个（HQ 放出后仍须满足 3.5b 的 1 个最低量）。
-## 归属关系在数据里没有字段，因此不校验“这个营原本属哪个集团军”，只校验每 HQ ≤ 5 RE。
+## 3.5d B 的独立单位方案：规则只要求“每个坦克集团军 HQ 至多带 5 RE 离开盒”，
+## 不绑定事实编制。所以一个 HQ 一批，把盒里满员的旅/团/营按 RE 累计到 5 为止；
+## HQ 放出后仍须留下 3.5b 的 1 个，所以盒里只有 1 个 HQ 时不列方案。
 static func independent_plans(state: Dictionary, data: Dictionary, box_id: String,
 		side: String) -> Array:
 	if side != "soviet":
@@ -527,7 +527,8 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 		break
 	if hq == "":
 		return []
-	var plans := []
+	var units := []
+	var total_re := 0
 	for id: String in box_units(state, box_id):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
@@ -535,23 +536,29 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		if unit_class(definition) != "" or _whole_unit(definition):
 			continue
-		if int(unit.get("currentRe", 0)) > HQ_RELEASE_RE:
+		var re := maxi(int(unit.get("currentRe", 1)), 1)
+		if total_re + re > HQ_RELEASE_RE:
 			continue
-		plans.append({"unitId": id, "hqId": hq, "re": int(unit.get("currentRe", 0))})
-	return plans
+		units.append(id)
+		total_re += re
+	if units.is_empty():
+		return []
+	return [{"hqId": hq, "units": units, "re": total_re}]
 
 
 static func independent_placements(state: Dictionary, data: Dictionary, box_id: String,
 		plan: Dictionary) -> Array:
-	var unit_id := str(plan.get("unitId", ""))
 	var hq_id := str(plan.get("hqId", ""))
-	if unit_id == "" or hq_id == "":
+	var units: Array = plan.get("units", [])
+	if hq_id == "" or units.is_empty():
 		return []
 	var spots := placed_hexes(state, data, box_id, RELEASE_RANGE, "soviet")
 	if spots.is_empty():
 		return []
 	spots.sort()
-	return _fill(state, [unit_id, hq_id], spots)
+	var ids: Array = units.duplicate()
+	ids.append(hq_id)
+	return _fill(state, ids, spots)
 
 
 ## 3.5d B 的可执行方案：只放“军/师 + 坦克集团军 HQ”，按 3.5b 各类余量取，
