@@ -63,6 +63,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	next["eventLog"] = history
 	var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 	if sudden != "":
+		CampaignVictory.settle_end(next, data)
 		next = CampaignVictory.finish(next, sudden, "sudden-death")
 		return Result.success(next)
 	next["cursor"] = _next_after_event(next)

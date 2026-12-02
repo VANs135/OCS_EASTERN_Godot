@@ -201,9 +201,10 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	next.erase("lateTurnSegment")
 	next.erase("movementSegment")
 	if not finish_game.is_valid():
-		CampaignVictory.settle_cleanup(next, actor)
+		CampaignVictory.settle_cleanup(next, actor, data)
 		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 		if sudden != "":
+			CampaignVictory.settle_end(next, data)
 			return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
 	if phasing == first:
 		# 第一玩家清理后交给第二玩家：从飞机整备开始，不跳增援与补给。
@@ -212,6 +213,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 		# 第二玩家清理后进回合末，下一回合重新从天气判定开始。
 		# TTW 5.0：第 63 回合（1944-04-26）打完即按 VP 判定胜负。
 		if int(next.get("turn", 1)) >= int(next.get("totalTurns", 63)):
+			CampaignVictory.settle_end(next, data)
 			if finish_game.is_valid():
 				return Result.success(finish_game.call(next, data))
 			var winner := CampaignVictory.result_for(CampaignVictory.score(next))

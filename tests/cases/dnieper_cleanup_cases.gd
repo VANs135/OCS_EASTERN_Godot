@@ -4,6 +4,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
@@ -72,6 +73,8 @@ static func run(ctx: Dictionary) -> void:
 			"新游戏回合推进日期")
 		expect.call(not record.state.has("weather"), "新回合作废上一回合天气")
 	_check_poltava_vp(expect, data)
+	_check_city_vp(expect, data)
+	_check_map_edge_vp(expect, data)
 
 
 static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
@@ -100,6 +103,72 @@ static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
 	expect.call(sudden.ok and sudden.value.record.state.victory.winner == "axis"
 		and sudden.value.record.state.victory.vp == -2,
 		"清整记分触发立即突然死亡")
+
+
+## TTW SR §5.0a：终局控制五城；多格城市须全部归苏军，单城只记一次。
+static func _check_city_vp(expect: Callable, data: Dictionary) -> void:
+	var created := Campaign.create_record(data.opening, 9.0, data)
+	var state: Dictionary = created.value.state
+	state.opening.hexControl = {}
+	var base := CampaignVictory.score(state)
+	CampaignVictory.settle_end(state, data)
+	expect.call(CampaignVictory.score(state) == base, "无城市控制时终局不加分")
+	var kiev: Array = []
+	var cities: Dictionary = data.view.mapGraph.cities
+	for hex: String in cities:
+		if str((cities[hex] as Dictionary).get("name", "")) == "Kiev":
+			kiev.append(hex)
+	expect.call(kiev.size() == 5, "基辅聚合出五格")
+	for index: int in range(4):
+		state.opening.hexControl[kiev[index]] = "soviet"
+	CampaignVictory.settle_end(state, data)
+	expect.call(CampaignVictory.score(state) == base, "基辅只控四格不算控制")
+	state.opening.hexControl[kiev[4]] = "soviet"
+	CampaignVictory.settle_end(state, data)
+	expect.call(CampaignVictory.score(state) == base + 2, "基辅五格全控记 +2")
+	for city: String in ["Odessa", "Uman", "Vinnitsa", "Tarnopol"]:
+		for hex: String in cities:
+			if str((cities[hex] as Dictionary).get("name", "")) == city:
+				state.opening.hexControl[hex] = "soviet"
+	CampaignVictory.settle_end(state, data)
+	expect.call(CampaignVictory.score(state) == base + 10, "五城全控共 +10")
+
+
+## TTW SR §5.0a：同一坦克/机械化军在 A1.18–A1.35 或 C13.01–C19.01 合计 ≥4 RE。
+static func _check_map_edge_vp(expect: Callable, data: Dictionary) -> void:
+	var created := Campaign.create_record(data.opening, 9.0, data)
+	var state: Dictionary = created.value.state
+	var ids: Array = []
+	for id: String in state.opening.units:
+		var unit: Variant = state.opening.units[id]
+		if unit is Dictionary and str((unit as Dictionary).get("side", "")) == "soviet" \
+				and str((unit as Dictionary).get("formation", "")) == "1.Gd Mech":
+			ids.append(id)
+	expect.call(ids.size() >= 4, "1.Gd Mech 有至少四枚单位")
+	for index: int in range(3):
+		state.opening.units[ids[index]].hex = "A1.%d" % (18 + index)
+		state.opening.units[ids[index]].currentRe = 1
+	CampaignVictory.settle_cleanup(state, "soviet", data)
+	expect.call(CampaignVictory.score(state) == 0, "三 RE 在边缘不记分")
+	state.opening.units[ids[3]].hex = "A1.21"
+	state.opening.units[ids[3]].currentRe = 1
+	CampaignVictory.settle_cleanup(state, "soviet", data)
+	expect.call(CampaignVictory.score(state) == 2, "四 RE 在 A 边记 +2")
+	state.opening.units[ids[0]].hex = "C13.1"
+	CampaignVictory.settle_cleanup(state, "soviet", data)
+	expect.call(CampaignVictory.score(state) == 2, "挪走一枚后不足四 RE，不再记分")
+	var cids: Array = []
+	for id: String in state.opening.units:
+		var unit: Variant = state.opening.units[id]
+		if unit is Dictionary and str((unit as Dictionary).get("side", "")) == "soviet" \
+				and str((unit as Dictionary).get("formation", "")) == "10.Tk":
+			cids.append(id)
+	expect.call(cids.size() >= 4, "10.Tk 有至少四枚单位")
+	for index: int in range(4):
+		state.opening.units[cids[index]].hex = "C%d.1" % (13 + index)
+		state.opening.units[cids[index]].currentRe = 1
+	CampaignVictory.settle_cleanup(state, "soviet", data)
+	expect.call(CampaignVictory.score(state) == 4, "四 RE 在 C 边再记 +2")
 
 
 static func _record(data: Dictionary) -> Dictionary:
