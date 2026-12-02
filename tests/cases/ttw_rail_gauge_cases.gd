@@ -5,7 +5,8 @@ extends RefCounted
 ## （三图 10 个端头 + 1944-01-26 的 3.1a 已转格）；03/05/06/07 按 Soviet Railheads、
 ## "Rail paths between these hexes and Soviet supply sources are Soviet Gauge"
 ## 与 Wrong Gauge Markers 划定，补给源按剧本 Supply Sources 加专规 3.1a 的已转格；
-## 09 按开局战线两侧默认归属落。
+## 09 按开局战线两侧默认归属落；08 按剧本"Rail lines are Soviet gauge from s22.13
+## to s21.13 and s21.09, all other rail lines German gauge"落（6 条宽轨边，其余 70 德）。
 ## 断言四件事：rail 边与 railGauge 键集合一一对应、值只有 standard/broad、
 ## 频数与落定数一致、端头与 Wrong Gauge 标记格落点正确，并抽样验证 trace 语义。
 
@@ -53,6 +54,9 @@ const PACKS := [
 		"sources": ["A5.35", "A9.35", "A10.35", "A11.35", "A12.35", "A25.35", "A48.35", "A49.35", "A50.35", "A62.14", "A62.20", "A62.26", "A62.3", "A50.34"]},
 	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
 		"total": 78, "broad": 43, "standard": 35, "sample": 6, "hubs": []},
+	{"rel": "works/third-winter/data/packs/08-opening-data.json", "scenario": "08-korsun-pocket",
+		"total": 76, "broad": 6, "standard": 70, "sample": 6,
+		"hubs": ["s22.13"], "seamMarkers": [], "sources": ["s22.13"]},
 ]
 
 
