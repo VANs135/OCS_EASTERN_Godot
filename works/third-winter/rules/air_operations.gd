@@ -21,7 +21,6 @@ const Airdrop := preload("res://works/third-winter/rules/airdrop.gd")
 const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 
 ## 14.2a：单次任务最多四架。
-const MAX_AIRCRAFT := AirMission.MAX_AIRCRAFT_PER_MISSION
 ## 空中开火源：移动、反应、追击三个阶段（series/fire-timing.ts）。
 const AIR_PHASES := ["movement", "reaction", "exploitation"]
 const LAUNCHABLE := ["barrage", "trainbusting", "hip-shoot", "fighter-sweep", "base-transfer", "transport", "air-drop"]
@@ -121,7 +120,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 	var ids := {}
 	for id: Variant in unit_ids:
 		ids[str(id)] = true
-	if ids.size() != unit_ids.size() or unit_ids.is_empty() or unit_ids.size() > MAX_AIRCRAFT \
+	if ids.size() != unit_ids.size() or unit_ids.is_empty() or unit_ids.size() > AirMission.mission_aircraft_limit() \
 			or (kind == "fighter-sweep" and unit_ids.size() != AirInterception.sweep_aircraft_per_mission()) \
 			or (kind == "hip-shoot" and unit_ids.size() != 1):
 		return Result.failure("air_mission_stack", "选择一至四架不同飞机；扫荡与贴地射击只许单机")
@@ -176,7 +175,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 	var modes := AirTransport.modes_from_action(action)
 	if not (action.get("flightModes", []) as Array).is_empty() and modes.is_empty():
 		return Result.failure("air_cargo_mode", "空运运力模式无效")
-	var used: Dictionary = _flown_ids(state)
+	var flight_counts := _flight_counts(state)
 	var flights: Array = []
 	var profiles: Array = []
 	var normal_flags: Array = []
@@ -186,7 +185,8 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 				or str(piece.get("side", "")) != actor or piece.get("active") != true:
 			return Result.failure("air_aircraft", "选择本方 Active 飞机")
 		var origin := AirBases.based_at(state, piece)
-		if origin.is_empty() or used.has(str(id)) or AirBases.at_base(origin, target):
+		if origin.is_empty() or not AirMission.mission_once_per_phase(int(flight_counts.get(str(id), 0))) \
+				or AirBases.at_base(origin, target):
 			return Result.failure("air_aircraft", "飞机须停在本方基地、本阶段未飞过、且目标不同于驻地")
 		var profile := AirBases.profile_of(data, piece)
 		if profile.is_empty():
@@ -352,7 +352,7 @@ static func _respond(state: Dictionary, actor: String, action: Dictionary, data:
 			if not found:
 				return Result.failure("air_aborts", "只能放弃目标格内的 Active 飞机")
 		var after_combat: bool = step.get("afterCombat") == true
-		if not after_combat and chosen.size() >= offered.size():
+		if not after_combat and not AirInterception.voluntary_return_ok(offered.size() - chosen.size()):
 			return Result.failure("air_aborts", "空战前至少要留一架飞机")
 		var changed := _abort_aircraft(state, mission, chosen.keys(), false,
 			"after-combat" if after_combat else "combat")
@@ -488,7 +488,7 @@ static func _next_air_round(state: Dictionary, mission: Dictionary, initiator: S
 
 static func _after_air_combat(state: Dictionary, mission: Dictionary, data: Dictionary) -> Dictionary:
 	var striking: bool = mission.get("strike") != null or mission.get("drop") != null
-	if striking and mission.get("interceptor") == null:
+	if striking and AirInterception.may_intercept_again(mission.get("interceptor") != null):
 		return _offer_interception(state, mission, data)
 	return _resolve_air_mission(state, mission, data)
 
@@ -581,7 +581,7 @@ static func _apply_flak_loss(state: Dictionary, mission: Dictionary, id: String,
 		if str(piece.get("id", "")) != id:
 			pieces.append(piece)
 			continue
-		if piece.get("reduced") == true:
+		if AirMission.flak_loss_is_destroyed(piece.get("reduced") == true):
 			var dead: Dictionary = piece.duplicate(true)
 			dead["location"] = {"kind": "dead-pile"}
 			dead["active"] = false
@@ -833,8 +833,8 @@ static func _active_mission_aircraft(state: Dictionary, mission: Dictionary) -> 
 	return result
 
 
-static func _flown_ids(state: Dictionary) -> Dictionary:
-	var used := {}
+static func _flight_counts(state: Dictionary) -> Dictionary:
+	var counts := {}
 	var cursor: Dictionary = state.get("cursor", {})
 	for record: Dictionary in (state.get("airHistory", []) as Array):
 		if int(record.get("turn", -1)) != int(cursor.get("turn", -1)) \
@@ -842,8 +842,9 @@ static func _flown_ids(state: Dictionary) -> Dictionary:
 				or str(record.get("phase", "")) != str(cursor.get("phase", "")):
 			continue
 		for flight: Dictionary in record.get("flights", []):
-			used[str(flight.get("id", ""))] = true
-	return used
+			var id := str(flight.get("id", ""))
+			counts[id] = int(counts.get(id, 0)) + 1
+	return counts
 
 
 ## OCS 10.0e / scorpionRegularBarrageTargets：本阶段已被常规炮击占用的格。

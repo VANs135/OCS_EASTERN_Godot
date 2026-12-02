@@ -5,6 +5,7 @@ extends RefCounted
 ## 与 `settleScorpionAirfieldBarrage` / `settleScorpionTrainbusting` 同序。
 ## 反坦克（tank-buster）按 TTW 2.2f(D) 过滤炮击点、掷骰修正与损失候选。
 
+const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
@@ -101,12 +102,12 @@ static func execute(state: Dictionary, plan: Dictionary, defender: String, targe
 		for flight: Dictionary in flights:
 			var origin: Dictionary = flight.get("origin", {})
 			if str(origin.get("kind", "")) != "hex" \
-					or not Barrage.hex_distance(str(origin.get("hex", "")), target) <= 10:
+					or not AirMission.close_range_bonus_ok(Barrage.hex_distance(str(origin.get("hex", "")), target), false):
 				short_range = false
 				break
 	var barrage := {
 		"target": target, "defender": defender, "batteries": [], "strength": strength,
-		"initialColumn": int(column.value.get("initialColumn", 0)), "cost": 0,
+		"initialColumn": int(column.value.get("initialColumn", 0)), "cost": AirMission.bombing_supply_cost(),
 		"hedgehog": int(plan.get("hedgehog", 0)),
 		"air": {"hipShoot": plan.get("hipShoot") == true, "tankBuster": plan.get("tankBuster") == true,
 			"shortRange": short_range},
