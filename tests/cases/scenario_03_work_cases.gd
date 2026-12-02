@@ -89,14 +89,15 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/03-red-thunder/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "03 剧本清单可读")
-	var rules: Dictionary = {}
+	var setup: Dictionary = {}
 	if manifest is Dictionary:
-		rules = manifest.get("rules", {})
-	expect.call(str(rules.get("scenarioId", "")) == "03-red-thunder", "03 专规声明场景号")
-	expect.call(not bool(rules.get("barrage", true)), "03 专规无弹幕")
-	expect.call((rules.get("fortresses", []) as Array).size() == 4, "03 宣布四座要塞")
-	expect.call(int(rules.get("mudEndAfter", 0)) == 3, "03 连续三次泥泞终局")
-	expect.call(int(rules.get("victory", {}).get("start", 0)) == 4, "03 专规起始 VP")
+		setup = manifest.get("setup", {})
+		expect.call(not (manifest as Dictionary).has("rules"), "初设块已并入 setup，不再留 rules")
+	expect.call(str((manifest as Dictionary).get("scenarioId", "")) == "03-red-thunder", "03 专规声明场景号")
+	expect.call(not bool(setup.get("barrage", true)), "03 专规无弹幕")
+	expect.call((setup.get("fortresses", []) as Array).size() == 4, "03 宣布四座要塞")
+	expect.call(int(setup.get("mudEndAfter", 0)) == 3, "03 连续三次泥泞终局")
+	expect.call(int(setup.get("victory", {}).get("start", 0)) == 4, "03 专规起始 VP")
 	expect.call(CampaignVictory.result_for(12) == "soviet", "03 ≥12 苏军胜")
 	expect.call(CampaignVictory.result_for(6) == "axis", "03 ≤6 轴心胜")
 	expect.call(CampaignVictory.result_for(7) == "draw", "03 7–11 平局")

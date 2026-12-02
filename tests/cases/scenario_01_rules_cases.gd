@@ -52,9 +52,11 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(missing.is_empty(), "清单里的实现模块都存在：%s" % str(missing))
 	expect.call(untraced.is_empty(), "清单里的探针都能在源码里找到：%s" % str(untraced))
 
-	var surfaces: Dictionary = doc.get("declaredSurfaces", {})
+	var setup: Dictionary = doc.get("setup", {})
 	expect.call(str(doc.get("scenarioId", "")) == "01-dnepr-battles", "声明档的剧本号对得上")
-	expect.call((surfaces.get("firstTurnSkips", []) as Array).size() == 2, "声明了 S02 p.11 的两张跳表")
+	expect.call((setup.get("firstTurnSkips", []) as Array).size() == 2, "声明了 S02 p.11 的两张跳表")
+	expect.call(str(setup.get("first", "")) == "soviet", "初设块声明苏军先手")
+	expect.call(int(setup.get("turns", 0)) == 63, "初设块声明 63 回合")
 
 	# B6 口径：剧本只做数据包，清单并入 scenario.json 后不再单留 rules.gd。
 	expect.call(not FileAccess.file_exists("res://" + SCENARIO_REL + "/rules.gd"),
