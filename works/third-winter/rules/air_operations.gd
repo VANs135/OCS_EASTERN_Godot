@@ -11,6 +11,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const Air := preload("res://scripts/rules/series/air.gd")
 const AirMission := preload("res://scripts/rules/series/air_mission.gd")
+const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
@@ -133,13 +134,13 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 	if target.is_empty():
 		return Result.failure("air_target", "选择合法的任务目标")
 	if is_strike and (str(target.get("kind", "")) != "hex" \
-			or (barrage_segment and fired.has(str(target.get("hex", ""))))):
+			or (AirMission.bombing_hex_limit_per_phase(kind) > 0 and fired.has(str(target.get("hex", ""))))):
 		return Result.failure("air_barrage_target", "选择本阶段尚未炮击过的地图目标")
 	var enemy := _opponent(actor)
 	if kind == "fighter-sweep":
 		# TTW 2.2c：整张蝎式地图归轴心空军指挥，扫荡只认可敌方机场上的 Active 敌机。
 		if str(target.get("kind", "")) != "hex" or not _enemy_base(state, enemy, str(target.get("hex", ""))) \
-				or AirBases.active_at(state, enemy, target).is_empty():
+				or not AirInterception.sweep_target_ok(AirBases.active_at(state, enemy, target).size()):
 			return Result.failure("air_sweep_target", "扫荡目标须为有 Active 敌机的敌方机场")
 	elif kind == "base-transfer":
 		var landing_ok := false
@@ -279,12 +280,15 @@ static func _offer_interception(state: Dictionary, mission: Dictionary, data: Di
 			candidates.append(str(piece.get("id", "")))
 	var next: Dictionary = mission.duplicate(true)
 	next["patrol"] = not patrol.is_empty()
-	if not candidates.is_empty():
-		next["step"] = {"kind": "interception", "actor": enemy, "candidates": candidates}
-		var waiting: Dictionary = state.duplicate(true)
-		waiting["airMission"] = next
-		return Result.success(waiting)
-	return _resolve_air_mission(state, next, data)
+	# 14.5：只有受防空影响的任务才可被拦截，且任务格须落在敌巡逻区内；
+	# 没有合格拦截机就直接结算。
+	if not AirInterception.interceptable(str(mission.get("kind", "")), bool(next["patrol"])) \
+			or candidates.is_empty():
+		return _resolve_air_mission(state, next, data)
+	next["step"] = {"kind": "interception", "actor": enemy, "candidates": candidates}
+	var waiting: Dictionary = state.duplicate(true)
+	waiting["airMission"] = next
+	return Result.success(waiting)
 
 
 static func _open_air_combat(state: Dictionary, mission: Dictionary, initiator: String) -> Dictionary:
@@ -502,8 +506,10 @@ static func _resolve_air_mission(state: Dictionary, mission: Dictionary, data: D
 				break
 	var target: Dictionary = mission.get("target", {})
 	var planes: Array = _active_mission_aircraft(resolved, mission)
+	# 14.4a：这类任务此刻是否受防空，交给通规集判一份（轰炸/低空扫射/破路恒受；
+	# 空运/空投/转场只在敌巡逻区内受；扫荡与拦截永不受）。
 	if str(target.get("kind", "")) != "hex" or planes.is_empty() \
-			or (mission.get("strike") == null and mission.get("patrol") != true):
+			or not AirMission.flak_affects(str(mission.get("kind", "")), mission.get("patrol") == true):
 		return _settle_air_action(resolved, mission, data)
 	var hex := str(target.get("hex", ""))
 	var hq := _has_headquarters(state, hex)
@@ -532,7 +538,7 @@ static func _resolve_air_mission(state: Dictionary, mission: Dictionary, data: D
 	var flak := {"dice": [int(dice[0]), int(dice[1])], "modifier": modifier}
 	var pending: Dictionary = mission.duplicate(true)
 	pending["flak"] = flak
-	if int(dice[0]) + int(dice[1]) + modifier < 11:
+	if not AirMission.flak_hits(dice, modifier):
 		return _settle_air_action(rolled, pending, data)
 	var stack: Array = planes
 	var strike_plan: Variant = pending.get("strike")
