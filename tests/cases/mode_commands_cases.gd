@@ -30,7 +30,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_validate_rows(ctx, fixture.get("validateRows", []))
 	_check_predicate_rows(ctx, fixture.get("predicateRows", []))
 	_check_mode_basics(ctx)
-	_check_switch_wired(ctx, bundle, fixture.get("faceRows", []))
+	_check_switch_wired(ctx, bundle)
 
 
 static func _load_bundle(ctx: Dictionary) -> Dictionary:
@@ -139,31 +139,41 @@ static func _check_predicate_rows(ctx: Dictionary, rows: Array) -> void:
 
 ## 作品层必须把 5.5/5.6 的判决交给通规集，而不是自己写门禁：
 ## 补员单位不能进入战斗模式（5.5c）。
-static func _check_switch_wired(ctx: Dictionary, bundle: Dictionary, rows: Array) -> void:
+## 本作的补员是点数池（`campaign.replacementPools`），盘上没有补员单位，
+## 所以 5.5c 的 repl 类别在本作不会出现在换面命令上；换面仍须经通规 `modes.can_switch_mode`
+## 才放行——这里用一枚印了双面的真实定义走通成功路径，证明作品层确实把判定交给了通规集。
+static func _check_switch_wired(ctx: Dictionary, bundle: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var found := false
-	for row: Dictionary in rows:
-		var state: Dictionary = (row.get("state", {}) as Dictionary).duplicate(true)
-		var action: Dictionary = (row.get("action", {}) as Dictionary).duplicate(true)
-		var unit_id := str(action.get("unitId", ""))
-		var units: Dictionary = state.get("units", {})
-		if not units.has(unit_id):
-			continue
-		var unit: Dictionary = units[unit_id]
-		if unit.get("combat") != true:
-			continue
-		# 该单位当前在移动面、目标是战斗面，并标成补员单位。
-		unit["replacement"] = true
-		unit["moveMode"] = true
-		action["face"] = "combat"
-		var outcome: Dictionary = GroundModeActions.set_ground_mode(
-			state, str(row.get("actor", "")), action, bundle)
-		expect.call(not outcome.ok and str(outcome.get("errorCode", "")) == "mode_switch",
-			"补员单位不能切战斗面（5.5c 走通规集）")
-		found = true
-		break
-	if not found:
-		expect.call(false, "08 换面夹具缺可用战斗单位")
+	var faces: Dictionary = bundle.get("view", {}).get("catalog", {}).get("faces", {})
+	var definition := ""
+	for key: String in faces.keys():
+		var row: Variant = faces[key]
+		if row is Dictionary and row.get("combat") is Dictionary and row.get("move") is Dictionary:
+			definition = key
+			break
+	expect.call(definition != "", "08 包里有同时印了战斗面与移动面的定义")
+	if definition == "":
+		return
+	var unit: Dictionary = (faces[definition].combat as Dictionary).duplicate(true)
+	unit["side"] = "soviet"
+	unit["hex"] = "s1.1"
+	unit["combat"] = true
+	unit["definition"] = definition
+	var state: Dictionary = {
+		"kind": "playing", "units": {"switch:test": unit}, "moved": [],
+		"cursor": {"phase": "movement", "phasing": "soviet", "turn": 1},
+	}
+	expect.call(GroundModeActions._unit_class(unit) == "combat",
+		"盘上战斗单位折出的类别是 combat（本作盘上没有补员单位）")
+	var switched: Dictionary = GroundModeActions.set_ground_mode(state, "soviet",
+		{"unitId": "switch:test", "face": "move"}, bundle)
+	expect.call(switched.ok, "换面命令经通规判定后放行 · " + str(switched.get("errorCode", "")))
+	if switched.ok:
+		expect.call(switched.value.units["switch:test"].get("moveMode") == true, "换到移动面")
+	var repl: Dictionary = Modes.can_switch_mode({"to": "combat", "orientation": "combat",
+		"phase": "movement", "unitClass": "repl"})
+	expect.call(repl.get("ok") == false and str(repl.get("rule", "")) == "5.5c",
+		"通规 5.5c 仍声明补员不能进战斗模式")
 
 
 ## 通规 5.4/5.7a/5.8 的朝向翻转、效果矩阵与单位类别：合成输入，不依赖夹具。
