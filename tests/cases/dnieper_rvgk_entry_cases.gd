@@ -32,6 +32,11 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(marker != "", "01 的 RVGK-1 标记格可读（%s）" % marker)
 
 	var view := DnieperView.project(record, {}, data, "soviet")
+	expect.call(not bool(view.get("rvgkBoxes", {}).get("hidden", true)), "苏军视图不隐藏盒内容")
+	var axis_view := DnieperView.project(record, {}, data, "axis")
+	expect.call(bool(axis_view.get("rvgkBoxes", {}).get("hidden", false)), "轴心视图隐藏盒内容")
+	expect.call(not (axis_view.get("rvgkBoxes", {}).get("boxes", {}).get("RVGK-1", {}) as Dictionary)
+		.has("ready"), "轴心视图拿不到盒内清单")
 	var row := _rvgk_row(view)
 	expect.call(not row.is_empty(), "苏军移动段开始给 RVGK 盒的放出行")
 	if row.is_empty():

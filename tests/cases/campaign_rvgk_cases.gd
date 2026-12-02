@@ -21,6 +21,8 @@ static func run(ctx: Dictionary) -> void:
 	_test_release_ok(expect)
 	_test_force_release(expect)
 	_test_enter(expect)
+	_test_contents(expect)
+	_test_marker_move(expect)
 
 
 ## 3.5b 只数“军”和“师”：旅/团/营不计，坦克集团军 HQ 单列。
@@ -164,6 +166,61 @@ static func _test_enter(expect: Callable) -> void:
 		"超出 20 格不能入盒")
 
 
+## 3.5a D：轴心只看到标记与"隐藏"，苏军看到 Ready / Rebuilding 两节。
+static func _test_contents(expect: Callable) -> void:
+	var state := _box_state(5)
+	var reduced: Dictionary = state.opening.units["i4"]
+	reduced["stepsLost"] = 2
+	state.opening.units["i4"] = reduced
+	expect.call(int(state.opening.units["i4"].get("stepsLost", -1)) == 2, "夹具 i4 已设缺步（%d）"
+		% int(state.opening.units["i4"].get("stepsLost", -1)))
+	var axis := Rvgk.contents(state, _data(), "axis")
+	expect.call(bool(axis.get("hidden", false)), "轴心拿到的整体是隐藏")
+	expect.call(bool(axis.boxes["RVGK-1"].get("hidden", false)), "RVGK-1 对轴心隐藏")
+	expect.call(not axis.boxes["RVGK-1"].has("ready"), "轴心拿不到盒内单位清单")
+	expect.call(str(axis.boxes["RVGK-1"].get("marker", "")) == MARKER_1, "轴心仍能看到标记位置")
+	var soviet := Rvgk.contents(state, _data(), "soviet")
+	expect.call(not bool(soviet.get("hidden", true)), "苏军不隐藏")
+	expect.call((soviet.boxes["RVGK-1"].get("ready", []) as Array).size() == 13,
+		"满员单位归入 Ready 节（%d）" % (soviet.boxes["RVGK-1"].get("ready", []) as Array).size())
+	expect.call((soviet.boxes["RVGK-1"].get("rebuilding", []) as Array).size() == 1,
+		"缺步的单位归入 Rebuilding 节（%d）" % (soviet.boxes["RVGK-1"].get("rebuilding", []) as Array).size())
+
+
+## 3.5a：只能沿苏方铁路、停在可卸车且属于指定图的格，全程离轴心战斗单位 10 格以外。
+static func _test_marker_move(expect: Callable) -> void:
+	var state := _box_state(5)
+	var data := _data()
+	var ok: Dictionary = Rvgk.marker_move_check(state, data, "RVGK-1", [MARKER_1, "D60.20"])
+	expect.call(ok.ok, "沿铁路到可卸车的相邻格可走")
+	expect.call(int(ok.get("cost", 0)) == Rvgk.RAIL_COST_RE, "标记铁路移动报 5 RE")
+	var not_rail: Dictionary = Rvgk.marker_move_check(state, data, "RVGK-1", [MARKER_1, "D60.22"])
+	expect.call(not_rail.errorCode == "campaign_rvgk_marker_rail", "无铁路边的格不能走")
+	var not_city: Dictionary = Rvgk.marker_move_check(state, data, "RVGK-1",
+		[MARKER_1, "D60.20", "D60.21", "D60.22"])
+	expect.call(not_city.errorCode == "campaign_rvgk_marker_detrain", "终点不是可卸车格要拒绝")
+	var b_ok: Dictionary = Rvgk.marker_move_check(state, data, "RVGK-2", [MARKER_2, "B43.21"])
+	expect.call(b_ok.ok, "RVGK-2 在 B 图沿铁路到可卸车格可走")
+	var marker2: Dictionary = Rvgk.marker_move_check(state, data, "RVGK-1", [MARKER_1, "B43.21"])
+	expect.call(marker2.errorCode == "campaign_rvgk_marker_map", "RVGK-1 不能停在 A/B 图")
+	var blocked := _box_state(5)
+	blocked.opening.units["ax1"] = {"side": "axis", "definition": "land:id:3", "hex": "D60.25",
+		"currentRe": 2, "stepsLost": 0, "mode": "combat"}
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).errorCode \
+		== "campaign_rvgk_marker_axis", "轴心战斗单位 10 格内禁止")
+	blocked.opening.units["ax1"]["mode"] = "move"
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
+		"非战斗模式单位不构成禁区")
+	blocked.opening.units["ax1"]["mode"] = "combat"
+	blocked.opening.units["ax1"]["hex"] = "D60.35"
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
+		"超过 10 格不拦")
+	var moved: Dictionary = Rvgk.marker_move(state, data, "RVGK-1", [MARKER_1, "D60.20"])
+	expect.call(moved.ok, "标记铁路移动成功")
+	expect.call(str(moved.value.opening.rvgkMarkers["rvgk-1"]) == "D60.20", "标记位置写回数据")
+	expect.call(str(state.opening.rvgkMarkers["rvgk-1"]) == MARKER_1, "移动不改原状态")
+
+
 static func _data() -> Dictionary:
 	return {
 		"view": {
@@ -178,8 +235,22 @@ static func _data() -> Dictionary:
 			}},
 			"hexLayout": {"hexes": {
 				"D60.19": true, "D60.20": true, "D60.21": true, "D60.22": true,
-				"D60.23": true, "D60.24": true, "D60.26": true, "B43.21": true, "D82.19": true,
+				"D60.23": true, "D60.24": true, "D60.26": true, "D60.35": true,
+				"B43.20": true, "B43.21": true, "D82.19": true,
 			}},
+			"mapGraph": {
+				"edges": {
+					"D60.19|D60.20": {"rail": "single"},
+					"D60.20|D60.21": {"rail": "single"},
+					"D60.21|D60.22": {"rail": "single"},
+					"B43.20|B43.21": {"rail": "single"},
+				},
+				"railGauge": {
+					"D60.19|D60.20": "broad", "D60.20|D60.21": "broad",
+					"D60.21|D60.22": "broad", "B43.20|B43.21": "broad",
+				},
+				"cities": {"D60.20": {"name": "Test"}, "B43.21": {"name": "Test"}},
+			},
 		},
 	}
 
