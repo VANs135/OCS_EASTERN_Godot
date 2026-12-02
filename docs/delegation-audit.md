@@ -21,10 +21,8 @@
 | air_mission | close_range_bonus_ok | 0 | 3 | 0 |
 | air_mission | combines_with_guns | 0 | 1 | 0 |
 | air_mission | flak_loss_is_destroyed | 0 | 1 | 0 |
-| air_mission | in_patrol_zone | 0 | 4 | 0 |
 | air_mission | mission_aircraft_limit | 0 | 1 | 0 |
 | air_mission | mission_once_per_phase | 0 | 2 | 0 |
-| air_mission | mission_segment | 0 | 7 | 0 |
 | air_mission | strategic_bomber_can_strafe | 0 | 1 | 0 |
 | air_mission | strategic_bomber_gets_close_range | 0 | 1 | 0 |
 | air_mission | strategic_bomber_has_observer | 0 | 1 | 0 |
