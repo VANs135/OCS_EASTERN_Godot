@@ -15,6 +15,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
@@ -409,6 +410,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		if str(state.get("movementSegment", "")) == "movement":
 			if str(cursor.get("phasing", "")) == "soviet":
 				rows.append_array(_rvgk_marker_rows(state, data, revision))
+			if str(cursor.get("phasing", "")) == "axis":
+				rows.append_array(_kg_marker_rows(state, data, selection, revision))
 			var stack := _stack_action(state, data, str(cursor.get("phasing", "")), selection, revision)
 			if not stack.is_empty():
 				rows.append(stack)
@@ -446,6 +449,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			var stack_row := _stack_action(state, data, side, selection, revision)
 			if not stack_row.is_empty():
 				reaction_rows.append(stack_row)
+			if side == "axis":
+				reaction_rows.append_array(_kg_reaction_rows(state, data, revision))
 			reaction_rows.append({"key": "action:%d:reaction-shooting" % revision,
 				"label": "结束反应移动（进入射击）",
 				"actions": [{"type": "complete-campaign-late-segment", "segment": "shooting"}]})
@@ -607,6 +612,66 @@ static func _rvgk_independent_rows(state: Dictionary, data: Dictionary, revision
 					% [ids.size(), int(plan.get("re", 0))],
 				"actions": [{"type": "release-campaign-rvgk", "boxId": box_id,
 					"placements": placements}]})
+	return rows
+
+
+## 2.4e：轴心移动阶段放/收回 KG 标记。放置以选中单位所在格为准。
+static func _kg_marker_rows(state: Dictionary, data: Dictionary, selection: Dictionary,
+		revision: int) -> Array:
+	var rows := []
+	var table := CampaignKampfgruppe.marker_table(state)
+	var turn := int(state.get("cursor", {}).get("turn", 0))
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var hex := str(units.get(str(selection.get("unitId", "")), {}).get("hex", ""))
+	if hex != "" and not CampaignKampfgruppe.stacked(state, hex, data).is_empty() \
+			and bool(CampaignKampfgruppe.capacity(state, hex, data).get("ok", false)):
+		for key: String in table:
+			if str(table[key].get("hex", "")) != "":
+				continue
+			rows.append({"key": "action:%d:kg-place-%s" % [revision, key],
+				"label": "放置 KG 标记 · %s（%s，2.4e）" % [str(table[key].get("name", key)), hex],
+				"actions": [{"type": CampaignKampfgruppe.TYPE_PLACE, "marker": key, "hex": hex}]})
+	for key: String in table:
+		var row: Dictionary = table[key]
+		if str(row.get("hex", "")) == "" or int(row.get("turn", 0)) >= turn:
+			continue
+		rows.append({"key": "action:%d:kg-recall-%s" % [revision, key],
+			"label": "收回 KG 标记 · %s（2.4e）" % str(row.get("name", key)),
+			"actions": [{"type": CampaignKampfgruppe.TYPE_RECALL, "marker": key}]})
+	return rows
+
+
+## 2.4e：轴心反应阶段的 KG 骰、认领、放 2T。
+static func _kg_reaction_rows(state: Dictionary, data: Dictionary, revision: int) -> Array:
+	var rows := []
+	var window: Variant = state.get("kampfgruppeReaction")
+	if not window is Dictionary:
+		return [{"key": "action:%d:kg-roll" % revision, "label": "掷 KG 反应骰（2.4e）",
+			"actions": [{"type": CampaignKampfgruppe.TYPE_ROLL}]}]
+	var used: Array = (window as Dictionary).get("used", [])
+	var quota := int((window as Dictionary).get("quota", 0))
+	var snapshot := CampaignKampfgruppe.status(state, data)
+	if used.size() < quota:
+		for key: String in snapshot:
+			var row: Dictionary = snapshot[key]
+			if bool(row.get("inPool", true)) or not bool(row.get("ok", false)):
+				continue
+			if used.has(key):
+				continue
+			rows.append({"key": "action:%d:kg-claim-%s" % [revision, key],
+				"label": "认领 KG · %s（RE %d/%d，配额 %d/%d）"
+					% [str(row.get("name", key)), int(row.get("re", 0)),
+						CampaignKampfgruppe.MAX_RE, used.size(), quota],
+				"actions": [{"type": CampaignKampfgruppe.TYPE_CLAIM, "marker": key}]})
+	if not used.is_empty() and not bool((window as Dictionary).get("supplyPlaced", false)):
+		for raw: Variant in used:
+			var key := str(raw)
+			var hex := str(snapshot.get(key, {}).get("hex", ""))
+			if hex == "":
+				continue
+			rows.append({"key": "action:%d:kg-supply-%s" % [revision, key],
+				"label": "在 %s 给 %s 放 2T（2.4e）" % [hex, str(snapshot.get(key, {}).get("name", key))],
+				"actions": [{"type": CampaignKampfgruppe.TYPE_SUPPLY, "marker": key}]})
 	return rows
 
 
