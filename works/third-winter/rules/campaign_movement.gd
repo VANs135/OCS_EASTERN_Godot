@@ -13,6 +13,7 @@ const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_MODE := "set-campaign-mode"
@@ -266,8 +267,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if not last:
 				return _refuse("movement_crossing", "该横渡必须作为路线终点")
 			spent = allowance
+		# OCS v4.3 §6.1c 最小移动：只有从零开始的第一步可以耗尽剩余 MP，且只能停在那一格。
 		elif spent + float(step) > allowance:
-			if index != 0 or spent > 0.0:
+			if not SeriesGroundActivity.minimum_move_step(index, spent > 0.0):
 				return _refuse("movement_allowance", "移动力不足以继续走到该格")
 			spent = allowance
 			must_stop = true

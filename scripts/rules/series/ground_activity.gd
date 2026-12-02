@@ -63,6 +63,12 @@ static func movement_segment_closed(state: Dictionary) -> bool:
 			return true
 	return false
 
+## OCS v4.3 §6.1c 最小移动：MP 不足也能走进一格，但只有"从零开始的第一步"能这样耗尽——
+## 已有进度（续行、空运后半程、路线第二格起）都不得借这一步超出剩余 MP。
+static func minimum_move_step(index: int, started: bool) -> bool:
+	return index == 0 and not started
+
+
 ## 深拷贝的活动账本：作品层要就地改 spent/airlifted 时用，避免与 state 共享引用。
 static func activity_snapshot(state: Dictionary) -> Dictionary:
 	var kept: Dictionary = activity(state).duplicate(true)

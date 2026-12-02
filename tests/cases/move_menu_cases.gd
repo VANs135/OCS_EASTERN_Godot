@@ -75,6 +75,34 @@ static func run(ctx: Dictionary) -> void:
 	_trainbusting_movement(ctx, bundle, state, blocked)
 	_trainbusting_cleanup(ctx, bundle, state)
 	_hedgehog_markers(ctx, bundle, state)
+	_minimum_move(ctx, bundle, state, picked, expected)
+
+
+## OCS v4.3 §6.1c 最小移动：MP 不足也能走进一格，但必须停在该格，不能借这一格连走。
+static func _minimum_move(ctx: Dictionary, bundle: Dictionary, state: Dictionary,
+		picked: Dictionary, expected: Array) -> void:
+	var expect: Callable = ctx.expect
+	if expected.is_empty():
+		expect.call(false, "最小移动需要至少一个可达邻格")
+		return
+	var probe := state.duplicate(true)
+	var unit_id := str(picked.get("id", ""))
+	var unit: Dictionary = (probe["units"] as Dictionary).get(unit_id, {})
+	unit["allowance"] = 0.5
+	unit["moveMode"] = true
+	unit["fueled"] = true
+	unit.erase("disorganized")
+	unit.erase("exploit")
+	unit.erase("reserve")
+	var target := str(expected[0])
+	var one := GroundMove.check(probe, "axis", unit_id, [target], bundle)
+	expect.call(bool(one.get("ok", false)),
+		"6.1c 最小移动：首步 MP 不足仍可进一格 · %s" % str(one.get("errorCode", "")))
+	expect.call(is_equal_approx(float(one.get("spent", 0.0)), 0.5),
+		"6.1c 最小移动只耗尽剩余 MP · %s" % str(one.get("spent", 0.0)))
+	var two := GroundMove.check(probe, "axis", unit_id, [target, str(picked.get("hex", ""))], bundle)
+	expect.call(str(two.get("errorCode", "")) == "movement_allowance",
+		"6.1c 最小移动不能连走两格 · %s" % str(two.get("errorCode", "")))
 
 
 ## OCS 16.0 — 盘面工事等级要画成标记，等级和归属都不能丢。

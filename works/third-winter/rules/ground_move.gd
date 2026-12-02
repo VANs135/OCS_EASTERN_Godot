@@ -164,7 +164,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		else:
 			spent += float(step)
 			if spent > allowance:
-				return _refuse("movement_allowance", "移动力不足以走到该格")
+				# OCS v4.3 §6.1c 最小移动：MP 不足也可走进一格，但必须停在该格；
+				# 续行、空运后半程与多步路线都不能借这一格超出。
+				if not GroundActivity.minimum_move_step(index,
+						continuation or activity.airlifted.has(unit_id)) or not last:
+					return _refuse("movement_allowance", "移动力不足以走到该格")
+				spent = allowance
 		if not last and truck and unnegated.has(to):
 			return _refuse("movement_zoc", "卡车进入敌方控制区必须停下")
 		from = to
