@@ -1,0 +1,106 @@
+extends RefCounted
+
+## RVGK 盒的界面入口（TTW 3.5d）：苏军移动段开始给"从盒中放出"，交给会话层能整单结算；
+## 3.5d A 由轴心战斗单位移动触发，整盒自动落到标记 3 格内。
+## 用 01 的真实数据包与真实定义，盒内单位是构造出来的（01 初设盒内为空）。
+
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+const DnieperView := preload("res://scripts/view/dnieper_view.gd")
+
+const SCENARIO := "01-dnepr-battles"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
+const BOX := "RVGK-1"
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
+	expect.call(bundle.ok, bundle.get("errorMessage", "01 数据包可读"))
+	if not bundle.ok:
+		return
+	var data: Dictionary = bundle.value
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
+	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
+	record.state.movementSegment = "movement"
+	record.state.weather = {"ground": "dry", "flight": "normal"}
+	var filled := _fill_box(record.state, data)
+	expect.call(filled >= 13, "盒内已备好五类单位（%d 个）" % filled)
+	var marker := CampaignRvgk.marker_hex(record.state, data, BOX)
+	expect.call(marker != "", "01 的 RVGK-1 标记格可读（%s）" % marker)
+
+	var view := DnieperView.project(record, {}, data, "soviet")
+	var row := _rvgk_row(view)
+	expect.call(not row.is_empty(), "苏军移动段开始给 RVGK 盒的放出行")
+	if row.is_empty():
+		return
+	expect.call(str(row.get("label", "")).contains("3.5d"), "放出行标条款号")
+	var placements: Array = row.actions[0].get("placements", [])
+	expect.call(placements.size() >= 5, "方案按每类余量给出（%d 个）" % placements.size())
+
+	var submitted: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "rvgk-release", "expectedRevision": int(record.revision),
+			"action": row.actions[0]}, data)
+	expect.call(submitted.ok, submitted.get("errorMessage", "放出提交成功"))
+	if not submitted.ok:
+		return
+	var after: Dictionary = submitted.value.record
+	expect.call(CampaignRvgk.box_units(after.state, BOX).size() == filled - placements.size(),
+		"放出后盒内减少相应数量")
+	var again := _rvgk_row(DnieperView.project(after, {}, data, "soviet"))
+	expect.call(again.is_empty(), "余量用尽后入口消失")
+
+	# 3.5d B 只在本阶段尚未移动时允许。
+	var moved: Dictionary = record.state.duplicate(true)
+	moved["groundMovement"] = {"moved": ["campaign-setup:1"]}
+	expect.call(CampaignMovement.apply(moved, "soviet", row.actions[0], data).errorCode \
+		== "campaign_rvgk_not_at_start", "已开始移动后不再允许放出")
+	expect.call(CampaignMovement.apply(record.state, "axis", row.actions[0], data).errorCode \
+		== "campaign_rvgk_phase", "非苏军不能放出 RVGK 盒")
+
+	# 3.5d A：轴心战斗单位走到标记附近，整盒自动放出，不受最低量限制。
+	var before := CampaignRvgk.box_units(record.state, BOX).size()
+	expect.call(before >= 13, "强制放出前盒内已备好单位")
+	var released := CampaignRvgk.auto_release(record.state, data, marker, true, "soviet")
+	expect.call(CampaignRvgk.box_units(released, BOX).is_empty(), "3.5d A 触发后盒清空")
+	expect.call(before > 0, "触发前盒内确实有单位")
+	expect.call(CampaignRvgk.box_units(record.state, BOX).size() == before, "强制放出不改原状态")
+
+
+## 在盒里按 3.5b 五类各放"需求 +1"个，这样 release_plan 每类正好有 1 个余量。
+static func _fill_box(state: Dictionary, data: Dictionary) -> int:
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	var pools := {"tank-mech-corps": 6, "cavalry-corps": 1, "artillery-divisions": 2,
+		"infantry-divisions": 3, "tank-army-hq": 1}
+	var index := 0
+	var placed := 0
+	for klass: String in pools:
+		var definition_id := _definition_for(definitions, klass)
+		if definition_id == "":
+			continue
+		for _i in range(int(pools[klass]) + 1):
+			var id := "rvgk-test:%d" % index
+			index += 1
+			state.opening.units[id] = {"side": "soviet", "definition": definition_id, "hex": "",
+				"rvgkBox": BOX, "rvgkTurn": 0, "currentRe": 4, "stepsLost": 0}
+			placed += 1
+	return placed
+
+
+static func _definition_for(definitions: Dictionary, klass: String) -> String:
+	for key: String in definitions:
+		if CampaignRvgk.unit_class(definitions[key]) == klass:
+			return key
+	return ""
+
+
+static func _rvgk_row(view: Dictionary) -> Dictionary:
+	for row: Variant in (view.get("actions", []) as Array):
+		if not row is Dictionary:
+			continue
+		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == "release-campaign-rvgk":
+				return row
+	return {}

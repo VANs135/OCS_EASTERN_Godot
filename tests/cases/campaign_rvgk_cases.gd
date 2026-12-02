@@ -176,9 +176,9 @@ static func _data() -> Dictionary:
 				"land:id:3": {"name": "Sov 141 Tk Bn", "kind": "land", "category": "armor"},
 				"hq:id:4": {"name": "Sov HQ 1st Tank Army", "kind": "hq", "hqKind": "tank_army"},
 			}},
-			"mapGraph": {"terrains": {
+			"hexLayout": {"hexes": {
 				"D60.19": true, "D60.20": true, "D60.21": true, "D60.22": true,
-				"D60.23": true, "D60.24": true, "D60.26": true, "B43.21": true, "D80.19": true,
+				"D60.23": true, "D60.24": true, "D60.26": true, "B43.21": true, "D82.19": true,
 			}},
 		},
 	}
