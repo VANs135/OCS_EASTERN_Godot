@@ -97,7 +97,7 @@
 | board | air_base_at | 0 | 2 | 0 |
 | board | air_bases | 0 | 0 | 1 |
 | board | air_bases_of | 0 | 1 | 1 |
-| board | dump_at | 0 | 0 | 0 |
+| board | dump_at | 0 | 4 | 0 |
 | board | dump_parts | 0 | 4 | 1 |
 | board | unit_rows | 0 | 1 | 2 |
 | board | units | 0 | 2 | 1 |
@@ -123,7 +123,7 @@
 | combat | torpedo_bomber_target_allowed | 0 | 4 | 0 |
 | combat_outcome | odds_value | 0 | 9 | 2 |
 | combat_outcome | surprise_band | 0 | 1 | 1 |
-| combat_steps | is_step | 0 | 0 | 0 |
+| combat_steps | is_step | 0 | 2 | 0 |
 | combat_terrain | anti_tank_factor | 0 | 5 | 1 |
 | combat_terrain | class_index | 0 | 4 | 1 |
 | combat_terrain | column_factor | 0 | 5 | 3 |
@@ -184,7 +184,7 @@
 | fortification | reserve_can_stay | 0 | 2 | 0 |
 | fortification | surprise_drm | 0 | 3 | 0 |
 | fortification | survives_combat | 0 | 1 | 0 |
-| fuel | is_headquarter | 0 | 0 | 0 |
+| fuel | is_headquarter | 0 | 3 | 0 |
 | glider | after_tow_loss | 0 | 1 | 0 |
 | glider | airdrop_method | 0 | 1 | 0 |
 | glider | can_glider_land | 0 | 2 | 0 |
@@ -222,17 +222,15 @@
 | modes | base_effect | 0 | 1 | 0 |
 | modes | can_convert_gauge | 0 | 0 | 1 |
 | modes | can_engineer | 0 | 4 | 2 |
-| modes | can_flip_orientation | 0 | 0 | 0 |
+| modes | can_flip_orientation | 0 | 5 | 0 |
 | modes | can_rebuild | 0 | 3 | 1 |
 | modes | can_special_ability | 0 | 7 | 0 |
 | modes | can_stack_with_hedgehog | 0 | 1 | 0 |
-| modes | can_switch_mode | 0 | 1 | 0 |
 | modes | can_use_transport | 0 | 1 | 0 |
 | modes | effective_mode | 0 | 1 | 1 |
 | modes | exerts_zoc | 0 | 1 | 0 |
-| modes | flip_orientation | 0 | 0 | 0 |
-| modes | marker_effects | 0 | 0 | 0 |
-| modes | mode_unit_class | 0 | 0 | 0 |
+| modes | flip_orientation | 0 | 2 | 0 |
+| modes | marker_effects | 0 | 1 | 0 |
 | modes | must_end_move_in_supply | 0 | 1 | 0 |
 | modes | resolve_mode_stats | 0 | 1 | 0 |
 | modes | validate_mode_state | 0 | 1 | 0 |

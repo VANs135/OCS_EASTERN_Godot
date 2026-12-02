@@ -61,31 +61,37 @@ foreach ($file in (Get-GdFiles $seriesDir)) {
 $total = $rows.Count
 $unused = @($rows | Where-Object { $_.Prod -eq 0 })
 $testOnly = @($rows | Where-Object { $_.Prod -eq 0 -and $_.Test -gt 0 })
-$neverSeen = @($rows | Where-Object { $_.Prod -eq 0 -and $_.Test -eq 0 })
+# 只在本模块内被别的公开函数调用不算缺口（trace_path 的 bounded_reach 归此类）。
+$internalOnly = @($rows | Where-Object { $_.Prod -eq 0 -and $_.Test -eq 0 -and $_.Internal -gt 0 })
+$neverSeen = @($rows | Where-Object { $_.Prod -eq 0 -and $_.Test -eq 0 -and $_.Internal -eq 0 })
+
+function Get-Tag($r) {
+    if ($r.Test -gt 0) { return '只有测试' }
+    if ($r.Internal -gt 0) { return '仅模块内' }
+    return '测试也没有'
+}
 
 if ($MissingOnly) {
     foreach ($r in ($unused | Sort-Object Module, Judgement)) {
-        $tag = if ($r.Test -eq 0) { '测试也没有' } else { '只有测试' }
-        "  {0,-22} {1,-28} {2}" -f $r.Module, $r.Judgement, $tag
+        "  {0,-22} {1,-28} {2}" -f $r.Module, $r.Judgement, (Get-Tag $r)
     }
     exit 0
 }
 
-"通规判据 {0} 个：生产路径有引用 {1} 个，零引用 {2} 个（其中仅测试 {3} 个、测试也没有 {4} 个）。" -f `
-    $total, ($total - $unused.Count), $unused.Count, $testOnly.Count, $neverSeen.Count
+"通规判据 {0} 个：生产路径有引用 {1} 个，零引用 {2} 个（仅测试 {3}、仅模块内 {4}、测试也没有 {5}）。" -f `
+    $total, ($total - $unused.Count), $unused.Count, $testOnly.Count, $internalOnly.Count, $neverSeen.Count
 ""
 "生产路径零引用的判据："
 foreach ($r in ($unused | Sort-Object Module, Judgement)) {
-    $tag = if ($r.Test -eq 0) { '测试也没有' } else { '只有测试' }
-    "  {0,-22} {1,-30} {2}" -f $r.Module, $r.Judgement, $tag
+    "  {0,-22} {1,-30} {2}" -f $r.Module, $r.Judgement, (Get-Tag $r)
 }
 
 if ($Write) {
     $lines = @('# 判据消费者审计（{0}）' -f (Get-Date -Format 'yyyy-MM-dd'), '',
         '由 `tools/delegation-audit.ps1 -Write` 生成。判据 = 通规集 `static func` 的公开函数；',
         '生产路径 = `scripts/` 与 `works/`（排除定义文件自身），测试路径只作旁证。', '',
-        ('合计 {0} 个判据，生产路径零引用 {1} 个（仅测试 {2} / 测试也没有 {3}）。' -f `
-            $total, $unused.Count, $testOnly.Count, $neverSeen.Count), '',
+        ('合计 {0} 个判据，生产路径零引用 {1} 个（仅测试 {2} / 仅模块内 {3} / 测试也没有 {4}）。' -f `
+            $total, $unused.Count, $testOnly.Count, $internalOnly.Count, $neverSeen.Count), '',
         '| 模块 | 判据 | 生产引用 | 测试引用 | 本模块内 |', '| --- | --- | --- | --- | --- |')
     foreach ($r in ($unused | Sort-Object Module, Judgement)) {
         $lines += ('| {0} | {1} | 0 | {2} | {3} |' -f $r.Module, $r.Judgement, $r.Test, $r.Internal)
