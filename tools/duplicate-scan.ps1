@@ -54,7 +54,20 @@ Get-ChildItem $l2Dir -Filter *.gd | ForEach-Object {
 
 if (-not $Verbose) { $rows = $rows | Where-Object { $_.BodyLines -ge $MinBodyLines } }
 $rows = $rows | Sort-Object Module, Func
+
+# 已判定的同名函数：docs/duplicate-accepted.md 里写了理由的，不再报。
+$acceptedPath = Join-Path $root 'docs\duplicate-accepted.md'
+$accepted = @{}
+if (Test-Path -LiteralPath $acceptedPath) {
+  foreach ($line in (Get-Content -LiteralPath $acceptedPath)) {
+    if ($line -match '^- `([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)`') { $accepted["$($Matches[1]).$($Matches[2])"] = $true }
+  }
+}
+$judged = @($rows | Where-Object { $accepted.ContainsKey("$($_.Module).$($_.Func)") })
+$rows = @($rows | Where-Object { -not $accepted.ContainsKey("$($_.Module).$($_.Func)") })
+
 "候选重复实现：$($rows.Count) 处（同名 + 函数体 ≥$MinBodyLines 行 + 非单行委托）"
+if ($judged.Count -gt 0) { "已判定不做：$($judged.Count) 处（docs/duplicate-accepted.md）" }
 ""
 $rows | ForEach-Object { '{0,-22} {1,-32} body {2,3} 行  (L1: {3})' -f $_.Module, $_.Func, $_.BodyLines, $_.L1 }
 ""
