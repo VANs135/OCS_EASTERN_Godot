@@ -14,5 +14,6 @@
     "supply.attrition"
   ],
   "provides": ["weather", "opening", "reinforcements", "victory", "map", "oob"],
+  "engine": "phase",
   "data": { "version": "2026-11-30", "fingerprint": "sha256:169207fc00625b7c" }
 }
