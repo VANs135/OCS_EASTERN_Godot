@@ -240,8 +240,21 @@ static func trace_units(data: Dictionary, side: String, ice := false) -> Diction
 		if hex == "":
 			continue
 		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
-		result[id] = net.has_trace(hex, mobility)
+		var inside: bool = net.has_trace(hex, mobility)
+		# 专规 2.3a-A：Kessel HQ 只向 throw range 内的 combat units 提供 trace；
+		# 运输/卡车单位不是战斗算子，不能靠 Kessel 投送，必须自己沿路或由普通 HQ 投送。
+		if inside and str(unit.get("kind", "")) == "transport" and _kessel_only(net, hex, mobility):
+			inside = false
+		result[id] = inside
 	return result
+
+
+## 该格的 trace 选项是否全部来自 Kessel HQ 的 self-contained 投送（没有任何直接或普通 HQ 来源）。
+static func _kessel_only(net: RefCounted, hex: String, mobility: String) -> bool:
+	for option: Dictionary in net.trace(hex, mobility):
+		if str(option.get("kind", "")) != "self-contained":
+			return false
+	return true
 
 
 ## TTW 1.4d：Kherson 永久铁路轮渡在非冰面时连接两岸，但不产生地面格边或铁路运输线。
