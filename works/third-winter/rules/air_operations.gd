@@ -24,8 +24,6 @@ const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 const MAX_AIRCRAFT := AirMission.MAX_AIRCRAFT_PER_MISSION
 ## 空中开火源：移动、反应、追击三个阶段（series/fire-timing.ts）。
 const AIR_PHASES := ["movement", "reaction", "exploitation"]
-## 14.2e：任务归属段。`barrage` 与 `trainbusting` 属炮击段，其余属移动段。
-const MISSION_SEGMENTS := AirMission.MISSION_SEGMENTS
 const LAUNCHABLE := ["barrage", "trainbusting", "hip-shoot", "fighter-sweep", "base-transfer", "transport", "air-drop"]
 const CARGO_MISSIONS := ["transport", "air-drop"]
 
@@ -101,7 +99,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		return Result.failure("air_cargo_units", "地面单位只能用于空运或空投任务")
 	if not LAUNCHABLE.has(kind):
 		return Result.failure("air_mission_kind", "选择合法的任务类型")
-	var barrage_segment: bool = str(MISSION_SEGMENTS.get(kind, "")) == "barrage"
+	var barrage_segment: bool = AirMission.mission_segment(kind) == "barrage"
 	var fired: Dictionary = _regular_targets(state)
 	if str(state.get("turn", {}).get("step", {}).get("kind", "")) != "player-turn" \
 			or state.get("combat") != null or actor != _acting_side(cursor) \
@@ -866,7 +864,7 @@ static func _regular_targets(state: Dictionary) -> Dictionary:
 				or str(record.get("phasing", "")) != str(cursor.get("phasing", "")) \
 				or str(record.get("phase", "")) != str(cursor.get("phase", "")):
 			continue
-		if str(MISSION_SEGMENTS.get(str(record.get("kind", "")), "")) != "barrage":
+		if AirMission.mission_segment(str(record.get("kind", ""))) != "barrage":
 			continue
 		var target: Variant = record.get("target")
 		if target is Dictionary and str(target.get("kind", "")) == "hex":

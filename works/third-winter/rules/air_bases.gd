@@ -11,8 +11,6 @@ const SeriesAirMission := preload("res://scripts/rules/series/air_mission.gd")
 const SeriesAircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Result := preload("res://scripts/core/result.gd")
 
-## 巡逻区半径（OCS 14.5）：目标格与拦截机基地格相距不超过 10 格。
-const PATROL_RADIUS := SeriesAirMission.PATROL_ZONE_RANGE
 ## 14.11：转场可用两倍印刷航程。
 const BASE_TRANSFER_RANGE_MULTIPLIER := SeriesAircraft.TRANSFER_RANGE_MULTIPLIER
 
@@ -132,7 +130,8 @@ static func patrol_fighters(state: Dictionary, side: String, target: Dictionary,
 		var base := based_at(state, piece)
 		if str(base.get("kind", "")) != "hex":
 			continue
-		if HexGrid.distance(str(base.get("hex", "")), str(target.get("hex", ""))) > PATROL_RADIUS:
+		if not SeriesAirMission.in_patrol_zone(
+				HexGrid.distance(str(base.get("hex", "")), str(target.get("hex", ""))), true):
 			continue
 		if profile_of(data, piece).get("fighter") != true:
 			continue
