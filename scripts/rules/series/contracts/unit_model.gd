@@ -21,6 +21,9 @@ extends RefCounted
 ##   §4.6  多军力单位 RE＝印刷值；营 1/2；补员与连 1/4；其余 1（作品可有例外）。
 ##   §4.7b 移动模式印刷 MA 为 1–6 的步行单位，运输当量减半。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
+
+
 ## 战斗类别（§3.2a）；未知按 other 处理（与 combat_terrain.class_index 同口径）。
 const CLASSES := ["armored", "mechanized", "other"]
 ## 非战斗单位五类（§3.3）。
@@ -87,7 +90,7 @@ static func combat_class(unit: Dictionary) -> String:
 static func attackable(unit: Dictionary) -> bool:
 	if unit.get("strengthBracketed", false) == true:
 		return false
-	if str(unit.get("mode", "")) in ["strat", "reserve"]:
+	if Modes.is_strategic(unit) or unit.get("mode") == "reserve":
 		return false
 	return unit.get("attackCapable", false) == true
 

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
@@ -137,7 +138,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var unnegated: Array = position.unnegatedEnemyZoc
 	# OCS 5.8a：战略模式看**原始**敌方 ZOC，友方抵消不解除这条限制。
 	var enemy_zoc: Array = position.get("enemyZoc", [])
-	var strategic: bool = unit.get("strat") == true
+	var strategic := Modes.is_strategic(unit)
 	var graph: Dictionary = data.view.mapGraph
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
 	var truck := str(unit.get("mobility")) == "truck"

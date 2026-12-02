@@ -12,6 +12,7 @@ const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 
@@ -212,7 +213,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			and unit.get("released", false) != true:
 		allowance *= 0.5
 	var mobility := str(profile.get("mobility", "leg"))
-	var mode := str(profile.get("mode", "combat"))
+	var strategic: bool = profile.mode == "strat"
 	if allowance <= 0:
 		return _refuse("movement_allowance", "该算子没有移动力")
 	# OCS 12.5a：只有"履带/卡车 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
@@ -248,7 +249,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if must_stop and not last:
 			return _refuse("movement_must_stop", "上一格已要求停下")
 		# OCS v4.3 §4.5b、§5.8a：友方抵消不解除战略模式的原始敌方 ZOC 限制。
-		if mode == "strat" and to in facts.enemyZoc:
+		if strategic and to in facts.enemyZoc:
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方 ZOC")
 		var step: Variant
 		if CampaignVolga.is_volga(graph, from, to):
@@ -287,7 +288,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if not last:
 				return _refuse("movement_must_stop", "移动力已用尽")
 		from = to
-	if mode == "strat":
+	if strategic:
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
@@ -296,8 +297,10 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 
 ## OCS 5.7：预备在普通移动阶段只走 1/4 MA；5.7b：反应阶段已释放预备走 1/2 MA。
 static func movement_profile(unit: Dictionary, data: Dictionary, reaction: bool = false) -> Dictionary:
-	var mode := str(unit.get("mode", "combat"))
-	var face := "move" if mode == "move" or mode == "strat" else "combat"
+	var strategic := Modes.is_strategic(unit)
+	var native_mode := str(unit.get("mode", "combat"))
+	var face := "move" if strategic or native_mode in ["move", "strat"] else "combat"
+	var mode := "strat" if strategic else (face if native_mode == "strat" else native_mode)
 	var view_value: Variant = data.get("view")
 	var view: Dictionary = view_value if view_value is Dictionary else {}
 	var catalog_value: Variant = view.get("catalog")
@@ -314,9 +317,9 @@ static func movement_profile(unit: Dictionary, data: Dictionary, reaction: bool 
 		profile = profile_value
 	var allowance := float(profile.get("allowance", unit.get("allowance", 0)))
 	var mobility := str(profile.get("mobility", unit.get("mobility", "leg")))
-	if mode == "strat" or reaction or unit.has("reserve"):
+	if strategic or reaction or unit.has("reserve"):
 		var rules := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
-		if mode == "strat":
+		if strategic:
 			allowance *= rules.ground_mode_movement_factor({"face": face, "marker": "strat"}, "movement")
 		# 反应移动调用方已检查释放资格。保留阶段倍率与普通移动模式倍率分开。
 		if reaction:
@@ -356,7 +359,7 @@ static func _mode_check(state: Dictionary, data: Dictionary, side: String, unit_
 		return {"ok": false, "errorCode": "movement_unit", "message": "该单位不是地面战斗单位"}
 	if str(unit.get("hex", "")) == "":
 		return _refuse("movement_unit", "只能切换在图单位的模式")
-	var current := "reserve" if unit.has("reserve") else str(unit.get("mode", "combat"))
+	var current := "reserve" if unit.has("reserve") else str(movement_profile(unit, data).mode)
 	if target == current:
 		return {"ok": true, "current": current}
 	var progress: Dictionary = state.get("groundMovement", {})
@@ -427,6 +430,7 @@ static func _set_mode(state: Dictionary, actor: String, action: Dictionary, data
 
 
 static func _apply_mode(unit: Dictionary, mode: String, orientation: String) -> void:
+	unit.erase("strat")
 	if mode == "reserve":
 		unit["mode"] = orientation
 		unit["reserve"] = true
@@ -481,7 +485,7 @@ static func _complete_movement(state: Dictionary, actor: String, data: Dictionar
 	var network: RefCounted
 	for id: String in progress.get("enteredStrategic", []):
 		var unit: Dictionary = units.get(id, {})
-		if unit.get("mode") != "strat" or id in progress.get("moved", []):
+		if not Modes.is_strategic(unit) or id in progress.get("moved", []):
 			continue
 		if network == null:
 			network = CampaignSupply.network_for(state, data, actor)

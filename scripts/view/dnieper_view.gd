@@ -125,7 +125,7 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		var profile := CampaignMovement.movement_profile(unit, data)
-		var strategic: bool = unit.get("mode") == "strat"
+		var strategic: bool = profile.mode == "strat"
 		var label := str(definition.get("name", id))
 		if assigning:
 			var front := FrontBarrage.assignment_of(state, id)

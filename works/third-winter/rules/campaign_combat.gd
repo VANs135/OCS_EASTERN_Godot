@@ -11,6 +11,7 @@ extends RefCounted
 ##   本文件只留盘面事实（哪格有原始 ZOC、谁在格内）与落位顺序；
 ## - 损失经 campaign_combat_losses 落账（4.6 折算、HQ VP/恢复掷骰）。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 const SeriesOutcome := preload("res://scripts/rules/series/combat_outcome.gd")
@@ -284,7 +285,7 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		var strength := float(raw_strength)
 		var printed_range := int(face.get("range", -1))
 		var hex := str(unit.get("hex", ""))
-		if strength < 1 or printed_range < 0 or str(unit.get("mode", "combat")) == "strat":
+		if strength < 1 or printed_range < 0 or Modes.is_strategic(unit):
 			return Result.failure("barrage_battery", "该单位当前不能炮击：%s" % unit_id)
 		if hex == "" or _distance(neighbors, hex, target, printed_range) > printed_range:
 			return Result.failure("barrage_range", "目标超出射程：%s" % unit_id)
@@ -492,7 +493,7 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 		if str(unit.get("side", "")) != defender or unit.get("combat") != true or str(unit.get("hex", "")) != target:
 			continue
 		defenders.append(id)
-		if unit.get("mode") == "strat":
+		if Modes.is_strategic(unit):
 			strategic_target = true
 		var re := float(unit.get("currentRe", unit.get("printedRe", 1)))
 		var formation := str(unit.get("formation", ""))
@@ -664,7 +665,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		# OCS 5.7：预备单位未释放前不能攻击。
 		if unit.has("reserve"):
 			return Result.failure("combat_reserve", "预备单位不能攻击：%s" % unit_id)
-		if unit.get("mode") == "strat":
+		if Modes.is_strategic(unit):
 			return Result.failure("combat_strategic", "战略模式单位不能攻击：%s" % unit_id)
 		if not overrun and (state.get("combatAttackers", []) as Array).has(unit_id):
 			return Result.failure("combat_attacker", "该单位本阶段已经参战：%s" % unit_id)
@@ -1074,7 +1075,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		var eliminated := {}
 		for id: String in moving:
 			var unit: Dictionary = state.opening.units[id]
-			if unit.get("mode") == "strat":
+			if Modes.is_strategic(unit):
 				eliminated[id] = Losses.remaining(unit)
 		if not eliminated.is_empty():
 			var destroyed := Losses.apply(state, eliminated)
@@ -1243,7 +1244,7 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 static func _facts(unit: Dictionary, definitions: Dictionary, attacking: bool, terrain: String,
 		frozen: bool, supplied: bool) -> Dictionary:
 	var face := _face_stats(unit, definitions)
-	var factor := 0.0 if unit.get("mode") == "strat" else 1.0
+	var factor := 0.0 if Modes.is_strategic(unit) else 1.0
 	return {"attacking": attacking, "terrain": terrain, "frozen": frozen, "supplied": supplied,
 		"enemyAntiTank": 0, "combatClass": str(unit.get("combatClass", "other")),
 		"strength": int(face.get("attack", unit.get("strength", 0))),
@@ -1258,13 +1259,15 @@ static func _disorganize(unit: Dictionary) -> void:
 	unit.erase("reserve")
 	unit.erase("exploit")
 	unit.erase("exploitRating")
-	if unit.get("mode") == "strat":
+	if Modes.is_strategic(unit):
+		unit.erase("strat")
 		unit["mode"] = "move"
 
 
 static func _face_stats(unit: Dictionary, definitions: Dictionary) -> Dictionary:
 	var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
-	var key := "moveStats" if str(unit.get("mode", "combat")) != "combat" else "combatStats"
+	var move_face := Modes.is_strategic(unit) or str(unit.get("mode", "combat")) != "combat"
+	var key := "moveStats" if move_face else "combatStats"
 	var stats: Variant = definition.get(key)
 	if not stats is Dictionary:
 		stats = definition.get("combatStats")

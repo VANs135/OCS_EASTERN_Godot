@@ -4,6 +4,8 @@ extends RefCounted
 ## 单位把 ZOC 投射到相邻格；铁路运输、铁路转换、海运与预备模式不受未抵消 ZOC 阻断，
 ## 卡车侧动作用友军占领格抵消。判定属于通规，作品/剧本只保留调用点。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
+
 ## 4.5a：这些动作在敌方 ZOC 中**不可**被友军单位抵消（原文无 <Negation> 标记）。
 ## 口径与斯摩棱斯克 `zoc-effects.ts::ZOC_ACTION_POLICIES` 一致：铁路运输/轨距转换/海运/
 ## 预备与战略模式/战略移动/重建/撤退一律按未抵消处理；卡车侧动作才可抵消。
@@ -16,7 +18,7 @@ const NON_COMBAT_ACTIONS := ["truckMovement", "truckSupply", "railSupply", "port
 static func projects_zoc(unit: Dictionary) -> bool:
 	if unit.get("attackCapable") != true or unit.get("outOfSupply") == true:
 		return false
-	if unit.get("moveMode") == true or str(unit.get("mode", "combat")) != "combat":
+	if Modes.is_strategic(unit) or unit.get("moveMode") == true or str(unit.get("mode", "combat")) != "combat":
 		return false
 	return unit.get("disorganized") != true and unit.get("reserve") != true
 

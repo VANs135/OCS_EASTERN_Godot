@@ -36,6 +36,12 @@ static func marker_effects() -> Dictionary:
 	return MARKER_EFFECTS.duplicate(true)
 
 
+## 盘上单位的战略模式：显式布尔标记优先，旧记录仍可用 mode 字段。
+static func is_strategic(unit: Dictionary) -> bool:
+	var flag: Variant = unit.get("strat")
+	return flag if flag is bool else str(unit.get("mode", "")) == "strat"
+
+
 ## 通规 5.7b：已释放的预备视同无标记，效果折回朝向那一面。
 static func active_marker(state: Dictionary) -> Variant:
 	var marker: Variant = state.get("marker", null)

@@ -3,6 +3,7 @@ extends RefCounted
 ## 剧本 01 地图右键菜单：只产出操作结构（type + 参数），由会话提交给规则层。
 ## 不可用项直接不出现；不写描述文字，条款号留给界面 tooltip/帮助。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
@@ -464,7 +465,7 @@ static func _batteries(state: Dictionary, selection: Dictionary, data: Dictionar
 		if not (raw is int or raw is float) or float(raw) < 1:
 			continue
 		var printed_range := int(face.get("range", -1))
-		if printed_range < 0 or str(unit.get("mode", "combat")) == "strat":
+		if printed_range < 0 or Modes.is_strategic(unit):
 			continue
 		if CampaignCombat._distance(neighbors, str(unit.get("hex", "")), target, printed_range) > printed_range:
 			continue

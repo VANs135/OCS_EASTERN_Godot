@@ -4,6 +4,7 @@ extends RefCounted
 ## 算法本体在 `scripts/rules/series/combat_terrain.gd`（通规 §9.3–§9.5、§9.11d），
 ## 这里只把表值和"炮兵师防御按当前 RE"这条 TTW 专规（1.6d）传进去。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const Series := preload("res://scripts/rules/series/combat_terrain.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
@@ -46,19 +47,20 @@ static func combat_rating(unit: Dictionary, data: Dictionary = {}) -> int:
 static func _ground_state(unit: Dictionary) -> Dictionary:
 	var marker: Variant = null
 	var native_mode := str(unit.get("mode", "combat"))
+	var strategic := Modes.is_strategic(unit)
 	# 08 的 reserve 是字符串 id，其它作品可能是 true；null/false 都表示没有预备标记。
 	var reserve: Variant = unit.get("reserve")
 	var has_reserve: bool = reserve != null and not (reserve is bool and reserve == false)
 	if unit.get("disorganized", false) == true:
 		marker = "dg"
-	elif native_mode == "strat" or unit.get("strat", false) == true:
+	elif strategic:
 		marker = "strat"
 	elif has_reserve:
 		marker = "reserve"
 	elif unit.get("exploit", false) == true:
 		marker = "exploit"
 	return {
-		"face": "move" if unit.get("moveMode", false) == true or native_mode in ["move", "strat"] else "combat",
+		"face": "move" if unit.get("moveMode", false) == true or strategic or native_mode in ["move", "strat"] else "combat",
 		"marker": marker,
 		"released": unit.get("released", false) == true,
 	}

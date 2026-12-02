@@ -4,6 +4,7 @@ extends RefCounted
 ## 进格成本为数值且不超过 3 MP、续走时卡车在未抵消 ZOC 停步与余量足够。
 ## 阶段窗口、盘面写入、补给支付与作品字段差异留在作品层。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const Constants := preload("res://scripts/rules/series/constants.gd")
 
 const COST_KEY := "overrun.costMp"
@@ -44,7 +45,8 @@ static func disorganized_refusal(unit: Dictionary) -> String:
 
 ## OCS v4.3 §8.1 — 只有战斗/移动面可以突袭；作品可另按模式效果判定。
 static func mode_refusal(unit: Dictionary) -> String:
-	return "mode" if not (str(unit.get("mode", "combat")) in ["combat", "move"]) else ""
+	var mode: Variant = unit.get("mode", "combat")
+	return "mode" if Modes.is_strategic(unit) or mode not in ["combat", "move", "strat"] else ""
 
 
 ## 原作品用字段存在与否代表预备状态，保留该口径。

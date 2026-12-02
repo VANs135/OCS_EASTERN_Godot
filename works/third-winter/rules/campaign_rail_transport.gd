@@ -11,6 +11,7 @@ extends RefCounted
 ##   move-campaign-rail    沿铁路移动（13.3a：按当量扣运力，破路/复线各按倍率）
 ##   unload-campaign-rail  卸货（13.3c：卸货格须有节点、己方控制、铁路路径通补给源）
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
@@ -149,7 +150,7 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return Result.failure("rail_unit", "请选择本方的地面单位登上铁路")
-	if unit.get("combat") == true and str(unit.get("mode", "combat")) == "strat":
+	if unit.get("combat") == true and Modes.is_strategic(unit):
 		return Result.failure("rail_unit", "战略模式单位不能登车")
 	if str(unit.get("kind", "land")) != "land":
 		return Result.failure("rail_unit", "只有地面单位可以登车")

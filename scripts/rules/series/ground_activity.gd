@@ -2,6 +2,7 @@ extends RefCounted
 
 ## 通规实现：本文件是 OCS 通规判定本体，作品差异走作品层包装或 ruleset 选项。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -41,7 +42,7 @@ static func allowance(unit: Dictionary, phase: String, data: Dictionary = {}) ->
 	var marker: Variant = null
 	if unit.get("disorganized") == true:
 		marker = "dg"
-	elif unit.get("strat") == true:
+	elif Modes.is_strategic(unit):
 		marker = "strat"
 	elif unit.get("exploit") == true:
 		marker = "exploit"

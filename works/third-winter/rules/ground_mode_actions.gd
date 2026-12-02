@@ -85,6 +85,8 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 		return Result.failure("mode_face_unavailable",
 			"该算子没有印刷的%s朝向" % ("战斗面" if to_face == "combat" else "移动面"))
 	var next_unit: Dictionary = projected
+	if unit.has("mode"):
+		next_unit["mode"] = to_face
 	# 主动模式互斥：换回战斗面或普通移动面即退出战略模式。
 	if face == "strat":
 		next_unit["strat"] = true

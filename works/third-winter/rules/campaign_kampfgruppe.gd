@@ -12,6 +12,7 @@ extends RefCounted
 ##   实际动过的某个 KG 处放 2T。
 ## 数据缺口：单位表没有连级字段，这里以“RE=1 的合格单位”代理那个连，其余 RE 计入 3 RE 上限。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
@@ -249,7 +250,7 @@ static func claim(state: Dictionary, actor: String, marker_id: String, data: Dic
 	var units: Dictionary = pruned.get("opening", {}).get("units", {})
 	for unit_id: String in members:
 		var unit: Dictionary = units[unit_id]
-		if str(unit.get("mode", "combat")) == "strat":
+		if Modes.is_strategic(unit):
 			return Result.failure("kampfgruppe_units", "战略模式单位不能作为 KG 行动：%s" % unit_id)
 		if unit.has("reserve"):
 			return Result.failure("kampfgruppe_units", "带预备标记的 KG 不能获得反应放行：%s" % unit_id)

@@ -10,6 +10,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"
@@ -53,7 +54,7 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 			"rating": int(unit.get("actionRating", 0)),
 			"multiStep": printed_steps > 1,
 			"formation": unit.get("formation"),
-			"mode": str(unit.get("mode", "combat")),
+			"strategic": Modes.is_strategic(unit),
 			"mobility": str(unit.get("traceDrawMobility", unit.get("mobility", "leg"))),
 			"internalStocks": unit.get("internalStocks"),
 			# TTW 2.4e：与 KG 标记同格的合格单位免 12.6f，可另选 trace 源。
@@ -314,8 +315,7 @@ static func _feed(state: Dictionary, side: String, window: Dictionary, action: D
 			var unit: Variant = pos.units.get(unit_id)
 			if not unit is Dictionary:
 				return Result.failure(ERROR_FEEDING_UNMIGRATED, "受喂单位不在补给盘面：%s" % unit_id)
-			var facts: Dictionary = unit
-			if re <= 0 or str(facts.mode) == "strat" or (feeding.get("fed", []) as Array).has(unit_id) \
+			if re <= 0 or unit.strategic or (feeding.get("fed", []) as Array).has(unit_id) \
 					or has_trace(feeding, unit_id) or not can_use(pos, unit_id, key):
 				return Result.failure(ERROR_FEEDING_UNMIGRATED, "该单位不能用这个源喂食：%s" % unit_id)
 			by_unit[unit_id] = int(by_unit.get(unit_id, 0)) + re
@@ -388,7 +388,7 @@ static func _check_attrition(state: Dictionary, window: Dictionary, pos: Diction
 			if unit.get("lossable", true) == true:
 				steps += int(unit.steps)
 			# OCS v4.3 §12.8c、§5.8：损耗忽略 DG 的 AR 修正，战略模式 AR 仍为 0。
-			var unit_rating := 0 if str(unit.mode) == "strat" else int(unit.rating)
+			var unit_rating := 0 if unit.strategic else int(unit.rating)
 			rating = maxi(rating, unit_rating)
 		var losses := attrition_loss(steps, rating, int(faces[0]), int(faces[1]), data)
 		results.append({"hex": hex, "units": ids, "dice": [int(faces[0]), int(faces[1])],

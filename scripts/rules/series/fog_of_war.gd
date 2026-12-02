@@ -5,6 +5,8 @@ extends RefCounted
 ## 战斗公开数值、共识开关推导出的秘密掷骰/同步回合/外盒隐藏纪律。
 ## 第三冬的格号、算子来源与界面投影片留在作品层。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
+
 const FOG_RULE := "4.9a"
 const STACK_ORDER_RULE := "4.8b"
 const COMBAT_REVEAL_RULE := "4.9b"
@@ -163,7 +165,7 @@ static func hex_display(input: Dictionary) -> Dictionary:
 		"hedgehog": hedgehog,
 		"hasZoc": has_zoc,
 		"topFlags": {
-			"strat": str(top_unit.get("mode", "")) == "strat",
+			"strat": Modes.is_strategic(top_unit),
 			"dg": top_unit.get("dg") == true,
 			"outOfSupply": top_unit.get("outOfSupply") == true,
 		},
