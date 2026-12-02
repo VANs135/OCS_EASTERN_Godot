@@ -1,0 +1,110 @@
+extends RefCounted
+
+## 第三冬各剧本的逐边初始轨距：03/05/06/07 按剧本手册的 Soviet Railheads 与
+## Wrong Gauge Markers 推导，09 按开局战线两侧默认归属落。
+## 断言三件事：rail 边与 railGauge 键集合一一对应、值只有 standard/broad、
+## 频数与落定数一致，并抽样验证宽轨边只给苏军铁路 trace。
+
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+
+# total/broad/standard 是数据落定值，随手册或地图库改动同步更新。
+const PACKS := [
+	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
+		"total": 966, "broad": 204, "standard": 762, "sample": 8},
+	{"rel": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike",
+		"total": 539, "broad": 183, "standard": 356, "sample": 8},
+	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
+		"total": 417, "broad": 48, "standard": 369, "sample": 8},
+	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
+		"total": 539, "broad": 75, "standard": 464, "sample": 8},
+	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
+		"total": 78, "broad": 43, "standard": 35, "sample": 6},
+]
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	for spec: Dictionary in PACKS:
+		_check(expect, spec)
+
+
+static func _check(expect: Callable, spec: Dictionary) -> void:
+	var label := _label(spec)
+	var bundle := ScorpionData.read_for(str(spec.rel), str(spec.scenario))
+	expect.call(bundle.ok, "%s 铁路数据包可读%s" %
+		[label, "" if bundle.ok else " · " + str(bundle.get("errorMessage", ""))])
+	if not bundle.ok:
+		return
+	var data: Dictionary = bundle.value
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var edges: Dictionary = graph.get("edges", {})
+	var ledger: Dictionary = graph.get("railGauge", {})
+	var rail := 0
+	var broad := 0
+	var standard := 0
+	var missing := ""
+	var extra := ""
+	var bad := ""
+	for key: String in edges:
+		var edge: Dictionary = edges[key]
+		if edge.get("rail") == null:
+			if ledger.has(key) and extra == "":
+				extra = key
+			continue
+		rail += 1
+		if not ledger.has(key):
+			if missing == "":
+				missing = key
+			continue
+		var gauge := str(ledger[key])
+		if gauge == "broad":
+			broad += 1
+		elif gauge == "standard":
+			standard += 1
+		elif bad == "":
+			bad = key
+	expect.call(rail == int(spec.total), "%s 铁路边 %d · 实 %d" % [label, int(spec.total), rail])
+	expect.call(missing == "", "%s 每条铁路都有初始轨距%s" %
+		[label, "" if missing == "" else " · 缺 " + missing])
+	expect.call(extra == "", "%s 轨距表只含铁路边%s" %
+		[label, "" if extra == "" else " · 多 " + extra])
+	expect.call(bad == "", "%s 轨距只有 standard/broad%s" %
+		[label, "" if bad == "" else " · " + bad])
+	expect.call(broad == int(spec.broad) and standard == int(spec.standard),
+		"%s 宽/标准 %d/%d · 实 %d/%d" % [label, int(spec.broad), int(spec.standard), broad, standard])
+	_sample_trace(expect, label, graph, ledger, int(spec.sample))
+
+
+## 宽轨边只给苏军 trace；标准轨边只给轴心。取键排序后的前 N 条各验一次。
+static func _sample_trace(expect: Callable, label: String, graph: Dictionary,
+		ledger: Dictionary, count: int) -> void:
+	var keys: Array = ledger.keys()
+	keys.sort()
+	var checked := 0
+	for key: Variant in keys:
+		if checked >= count:
+			break
+		var parts: PackedStringArray = str(key).split("|")
+		if parts.size() != 2:
+			continue
+		var from := str(parts[0])
+		var to := str(parts[1])
+		var gauge := str(ledger[key])
+		var key_check := TerrainCost.edge_key(from, to) == str(key) \
+				or TerrainCost.edge_key(to, from) == str(key)
+		expect.call(key_check, "%s 轨距键与边键口径一致 %s" % [label, str(key)])
+		if gauge == "broad":
+			expect.call(SupplyTrace.rail_can_trace(graph, from, to, "soviet")
+				and not SupplyTrace.rail_can_trace(graph, from, to, "axis"),
+				"%s 宽轨边只给苏军 trace %s" % [label, str(key)])
+		elif gauge == "standard":
+			expect.call(SupplyTrace.rail_can_trace(graph, from, to, "axis")
+				and not SupplyTrace.rail_can_trace(graph, from, to, "soviet"),
+				"%s 标准轨边只给轴心 trace %s" % [label, str(key)])
+		checked += 1
+
+
+static func _label(spec: Dictionary) -> String:
+	return str(spec.scenario).substr(0, 2)
