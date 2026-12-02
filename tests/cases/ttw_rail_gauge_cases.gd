@@ -1,6 +1,7 @@
 extends RefCounted
 
-## 第三冬各剧本的逐边初始轨距：03/05/06/07 按剧本手册的 Soviet Railheads、
+## 第三冬各剧本的逐边初始轨距：01 按手册逐条 "line" 原文（哪条线是苏军轨距、
+## 哪些线段被 Wrong Gauge 标记格标为德轨）落边；03/05/06/07 按 Soviet Railheads、
 ## "Rail paths between these hexes and Soviet supply sources are Soviet Gauge"
 ## 与 Wrong Gauge Markers 划定，补给源按剧本 Supply Sources 加专规 3.1a 的已转格；
 ## 09 按开局战线两侧默认归属落。
@@ -13,6 +14,11 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 # total/broad/standard 是数据落定值，随手册或地图库改动同步更新。
 const PACKS := [
+	{"rel": "works/third-winter/data/packs/01-opening-data.json", "scenario": "01-dnepr-battles",
+		"total": 1833, "broad": 171, "standard": 1662, "sample": 8,
+		"hubs": ["D55.5", "D55.9", "D51.21", "D55.26", "B46.3", "B32.18", "B16.28", "B16.35"],
+		"seamMarkers": ["D57.1", "D56.4", "B20.28", "B54.9"],
+		"sources": ["D62.6", "D62.19", "D62.27", "B62.15", "B62.31", "B16.35"]},
 	{"rel": "works/third-winter/data/packs/04-opening-data.json", "scenario": "04-mansteins-fire-brigade",
 		"total": 539, "broad": 39, "standard": 500, "sample": 8,
 		"hubs": ["A55.31", "A62.20"],

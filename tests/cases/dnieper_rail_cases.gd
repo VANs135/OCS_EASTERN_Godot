@@ -2,7 +2,8 @@ extends RefCounted
 
 ## 剧本 01 铁路轨距与当前 Railhead 原生用例。
 ## 对照 TS：dnieperInitialRailGauge / dnieperRailNetwork / campaignRailheads。
-## 初设 railhead 标记只给轨距图起点；当前端头必须从空 ledger 重新推导，得到 15 个。
+## 初设 railhead 标记只给轨距图起点；当前端头必须从空 ledger 重新推导，得到 20 个。
+## 轨距按剧本手册逐条 "line" 原文落边（见 ttw_rail_gauge_cases 的 01 条目）。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
@@ -17,27 +18,32 @@ const SCENARIO_08 := "08-korsun-pocket"
 const RAIL_EDGES := 1833
 const SINGLE_EDGES := 1480
 const DOUBLE_EDGES := 353
-const STANDARD_EDGES := 1547
-const BROAD_EDGES := 286
+const STANDARD_EDGES := 1662
+const BROAD_EDGES := 171
 const OPENING_MARKERS := 8
 
-# TS campaignRailheads(空 ledger) 的实测输出：格 → "邻格:轨距"。
+# 剧本手册逐条 "line" 落定后，空 ledger 的实测端头：格 → "邻格:轨距"。
 const EXPECTED_HEADS := {
+	"B15.35": ["B14.34:standard", "B16.35:broad"],
 	"B16.28": ["B16.27:standard", "B17.29:broad"],
-	"B20.28": ["B20.27:standard", "B20.29:broad"],
-	"B20.30": ["B20.29:broad", "B20.31:standard"],
+	"B24.34": ["B24.33:broad", "B24.35:standard", "B25.34:broad"],
 	"B32.18": ["B32.17:standard", "B32.19:broad", "B33.18:broad"],
+	"B33.30": ["B32.30:broad", "B34.29:broad", "B34.30:standard"],
 	"B46.3": ["B45.4:standard", "B47.4:broad"],
-	"B50.1": ["B49.1:standard", "B51.2:broad"],
-	"B54.0": ["B53.1:broad", "D54.33:standard"],
-	"B54.9": ["B53.10:standard", "B55.10:broad"],
-	"B59.0": ["B59.1:broad", "D59.33:standard"],
+	"B48.16": ["B47.16:broad", "B48.15:standard", "B48.17:standard"],
+	"B50.29": ["B49.29:broad", "B50.30:standard", "B51.30:broad"],
+	"B51.2": ["B50.1:standard", "B50.2:broad", "B52.2:broad"],
+	"B52.2": ["B51.2:broad", "B52.1:broad", "B52.3:standard"],
+	"B54.32": ["B53.32:broad", "B54.31:broad", "B54.33:standard"],
+	"B55.31": ["B54.31:broad", "B55.30:standard", "B56.31:broad"],
+	"B57.7": ["B56.6:standard", "B58.6:broad", "B58.7:broad"],
+	"B59.9": ["B58.8:broad", "B58.9:standard", "B60.9:broad"],
+	"B60.9": ["B59.10:standard", "B59.9:broad", "B60.10:broad"],
+	"B62.15": ["B61.15:broad", "B62.16:standard"],
 	"D51.21": ["D50.21:standard", "D52.20:broad"],
-	"D54.33": ["D54.32:broad", "B54.0:standard"],
 	"D55.26": ["D54.25:standard", "D56.26:broad"],
-	"D55.5": ["D54.5:standard", "D56.5:broad", "D56.4:standard"],
+	"D55.5": ["D54.5:standard", "D56.4:standard", "D56.5:broad"],
 	"D55.9": ["D54.9:standard", "D55.8:broad", "D56.8:broad"],
-	"D59.33": ["D59.32:broad", "B59.0:standard"],
 }
 
 
@@ -141,8 +147,8 @@ static func _check_heads(expect: Callable, data: Dictionary, graph: Dictionary) 
 
 ## 01 的 standard/broad 与 08 的 axis/soviet 都必须能直接用于铁路 trace。
 static func _check_trace(expect: Callable, graph: Dictionary) -> void:
-	expect.call(SupplyTrace.rail_can_trace(graph, "B43.20", "B44.19", "soviet")
-		and not SupplyTrace.rail_can_trace(graph, "B43.20", "B44.19", "axis"),
+	expect.call(SupplyTrace.rail_can_trace(graph, "B32.18", "B32.19", "soviet")
+		and not SupplyTrace.rail_can_trace(graph, "B32.18", "B32.19", "axis"),
 		"01 宽轨边只给苏军铁路 trace")
 	expect.call(SupplyTrace.rail_can_trace(graph, "A1.11", "A2.11", "axis")
 		and not SupplyTrace.rail_can_trace(graph, "A1.11", "A2.11", "soviet"),
@@ -170,8 +176,8 @@ static func _check_ledger(expect: Callable, graph: Dictionary, data: Dictionary)
 	var junctions := []
 	for marker: Dictionary in data.opening.get("railheads", []):
 		junctions.append(str(marker.get("hex", "")))
-	var ledger := {"B43.20|B44.19": "standard"}
-	var edge := CampaignRail.edge(graph, ledger, "B44.19", "B43.20")
+	var ledger := {"B32.18|B32.19": "standard"}
+	var edge := CampaignRail.edge(graph, ledger, "B32.18", "B32.19")
 	expect.call(not edge.is_empty() and edge.gauge == "standard", "ledger 覆盖印刷宽轨为 standard")
 	var heads := CampaignRail.railheads(graph, junctions, ledger)
 	var hexes := []
@@ -179,5 +185,4 @@ static func _check_ledger(expect: Callable, graph: Dictionary, data: Dictionary)
 		hexes.append(str(head.get("hex", "")))
 	expect.call(heads.size() == EXPECTED_HEADS.size() + 1,
 		"单边换轨后当前 Railhead %d 个 · 实 %d" % [EXPECTED_HEADS.size() + 1, heads.size()])
-	expect.call(hexes.has("B44.19") and not hexes.has("B43.20"),
-		"轨距边界移到 B44.19，B43.20 变成中间站")
+	expect.call(hexes.has("B32.19"), "轨距边界移到 B32.19，该格成为新端头")

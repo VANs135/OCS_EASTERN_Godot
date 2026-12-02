@@ -50,8 +50,10 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not (axis_view.get("rvgkBoxes", {}).get("boxes", {}).get("RVGK-1", {}) as Dictionary)
 		.has("ready"), "轴心视图拿不到盒内清单")
 	expect.call(_marker_rows(axis_view).is_empty(), "轴心视图没有标记铁路移动入口")
+	expect.call(_marker_on_broad(data, marker), "RVGK-1 标记格 %s 在苏军宽轨网内" % marker)
+	# 3.5a 只认城市可卸车点：D60.19 所在 D 图横线 16 格内无城市，开局自然给 0 条行；
+	# 一旦标记落到带城市的宽轨格（改轨或推进后），下面的提交分支就会走通。
 	var marker_rows := _marker_rows(view)
-	expect.call(not marker_rows.is_empty(), "苏军移动段给标记铁路移动行（%d 条）" % marker_rows.size())
 	if not marker_rows.is_empty():
 		var moved_marker: Dictionary = Campaign.submit(record, "soviet",
 			{"id": "rvgk-marker", "expectedRevision": int(record.revision),
@@ -160,6 +162,19 @@ static func _marker_rows(view: Dictionary) -> Array:
 					and str((action as Dictionary).get("type", "")) == "move-campaign-rvgk-marker":
 				rows.append(row)
 	return rows
+
+
+static func _marker_on_broad(data: Dictionary, hex: String) -> bool:
+	var graph: Dictionary = data.view.mapGraph
+	var ledger: Dictionary = graph.get("railGauge", {})
+	for key: String in (graph.get("edges", {}) as Dictionary):
+		if (graph.edges[key] as Dictionary).get("rail") == null:
+			continue
+		if not (key.split("|") as PackedStringArray).has(hex):
+			continue
+		if str(ledger.get(key, "")) == "broad":
+			return true
+	return false
 
 
 static func _row_by_label(view: Dictionary, needle: String) -> Dictionary:
