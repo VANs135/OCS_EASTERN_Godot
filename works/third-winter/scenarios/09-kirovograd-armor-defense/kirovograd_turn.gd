@@ -79,7 +79,8 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 	if phase in ["combat", "exploitation", "cleanup"]:
 		return CampaignCombat.apply(state, actor, action, data, Objectives.finish_game)
 	if CampaignCombat.movement_barrage_open(state, data) and kind in [
-			CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN, CampaignCombat.TYPE_BARRAGE_LOSS]:
+			CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN,
+			CampaignCombat.TYPE_BARRAGE_LOSS, CampaignCombat.TYPE_AIR_FLAK]:
 		return CampaignCombat.apply(state, actor, action, data)
 	match kind:
 		TYPE_REFIT:

@@ -28,6 +28,9 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
+const AirMission := preload("res://scripts/rules/series/air_mission.gd")
+const Air := preload("res://scripts/rules/series/air.gd")
+const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
@@ -37,6 +40,7 @@ const TYPE_BARRAGE := "declare-campaign-barrage"
 const TYPE_BARRAGE_TERRAIN := "choose-campaign-barrage-terrain"
 const TYPE_BARRAGE_LOSS := "assign-campaign-barrage-loss"
 const TYPE_DECLARE := "declare-campaign-combat"
+const TYPE_AIR_FLAK := "choose-campaign-air-flak-loss"
 const TYPE_RESOLVE := "resolve-campaign-combat"
 const TYPE_ADVANCE := "advance-campaign-combat"
 const TYPE_EXPLOIT_END := "complete-campaign-exploitation"
@@ -67,6 +71,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _barrage_terrain(state, actor, action, data)
 		TYPE_BARRAGE_LOSS:
 			return _barrage_loss(state, actor, action)
+		TYPE_AIR_FLAK:
+			return _choose_air_flak_loss(state, actor, action, data)
 		TYPE_DECLARE:
 			return _declare_combat(state, actor, action, data)
 		TYPE_RESOLVE:
@@ -450,6 +456,129 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 				short_range = false
 		strength += factor
 		ids.append(piece_id)
+	# 14.4a：轰炸任务恒受防空；命中按 14.4f 损失表选机，减损的飞机用减值继续任务。
+	var plan := {"target": target, "defender": defender, "aircraft": ids, "shortRange": short_range}
+	var flak := _air_barrage_flak(state, data, actor, defender, target, ids)
+	if not flak.ok:
+		return flak
+	if flak.value.has("pending"):
+		var waiting: Dictionary = (flak.value.state as Dictionary).duplicate(true)
+		var pending: Dictionary = (flak.value.pending as Dictionary).duplicate(true)
+		pending["shortRange"] = short_range
+		waiting["airFlak"] = pending
+		return Result.success(waiting)
+	return _finish_air_barrage(flak.value.state, plan, data)
+
+
+## 14.4b：飞机数 ≥3、目标格有敌方 HQ、目标格机场等级，加 TTW 1.6a 的高射炮印值。
+static func _air_flak_site_modifier(state: Dictionary, data: Dictionary, target: String, defender: String) -> int:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var has_hq := false
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) == defender and str(unit.get("hex", "")) == target and unit.get("headquarters") != null:
+			has_hq = true
+			break
+	var level := 0
+	for base: Dictionary in (state.get("airBases", []) as Array):
+		if str(base.get("hex", "")) == target:
+			level = int(base.get("level", 0))
+			break
+	return (1 if has_hq else 0) + level + CampaignFlak.value_at(state, data, target, defender)
+
+
+static func _air_barrage_flak(state: Dictionary, data: Dictionary, actor: String, defender: String,
+		target: String, ids: Array) -> Dictionary:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var pieces := _piece_index(state)
+	var ratings := []
+	for id: String in ids:
+		ratings.append(_aircraft_bombing(pieces.get(id, {}), definitions))
+	var modifier := (1 if ids.size() >= 3 else 0) + _air_flak_site_modifier(state, data, target, defender)
+	var probe: Variant = data.get("_reroll_probe")
+	var draws := Reroll.roll(probe, state.get("rng", {}), {"kind": "flak", "hex": target}, 2)
+	if not draws.ok:
+		return draws
+	var dice: Array = draws.value.value.faces
+	var rolled: Dictionary = state.duplicate(true)
+	rolled["rng"] = draws.value.rng
+	var flak := {"dice": [int(dice[0]), int(dice[1])], "modifier": modifier}
+	if not AirMission.flak_hits(dice, modifier):
+		return Result.success({"state": rolled, "flak": flak})
+	var loss := Reroll.roll(probe, rolled.get("rng", {}), {"kind": "flak-loss", "hex": target}, 1)
+	if not loss.ok:
+		return loss
+	var die := int(loss.value.value.faces[0])
+	flak["lossDie"] = die
+	var candidates := []
+	for index: int in Air.flak_loss_candidates(ratings, die):
+		candidates.append(str(ids[index]))
+	var with_rng: Dictionary = rolled.duplicate(true)
+	with_rng["rng"] = loss.value.rng
+	if candidates.size() == 1:
+		return Result.success({"state": _apply_air_flak_loss(with_rng, str(candidates[0])), "flak": flak})
+	return Result.success({"state": with_rng, "pending": {"target": target, "aircraft": ids,
+		"candidates": candidates, "flak": flak, "side": actor}})
+
+
+## 14.4f：未减损的飞机翻减损面；已减损的飞机击落进 Dead Pile。
+static func _apply_air_flak_loss(state: Dictionary, id: String) -> Dictionary:
+	var pieces := []
+	for piece: Dictionary in (state.get("opening", {}).get("pieces", []) as Array):
+		if str(piece.get("id", "")) != id:
+			pieces.append(piece)
+			continue
+		var hit: Dictionary = piece.duplicate(true)
+		if AirMission.flak_loss_is_destroyed(piece.get("reduced") == true):
+			hit["location"] = {"kind": "dead-pile"}
+			hit["active"] = false
+		else:
+			hit["reduced"] = true
+		pieces.append(hit)
+	state.opening["pieces"] = pieces
+	return state
+
+
+static func _choose_air_flak_loss(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var pending: Variant = state.get("airFlak")
+	if not pending is Dictionary:
+		return Result.failure("air_flak_missing", "当前没有待选的防空损失")
+	var current: Dictionary = pending
+	if str(current.get("side", "")) != actor:
+		return Result.failure("air_flak_side", "只有任务方选择防空损失")
+	var id := str(action.get("unitId", action.get("aircraft", "")))
+	if not (current.get("candidates", []) as Array).has(id):
+		return Result.failure("air_flak_candidate", "只能在本任务表中选一架飞机")
+	var next: Dictionary = state.duplicate(true)
+	next.erase("airFlak")
+	var plan := {"target": str(current.get("target", "")),
+		"defender": _opponent(actor),
+		"aircraft": (current.get("aircraft", []) as Array).duplicate(),
+		"shortRange": current.get("shortRange") == true}
+	next = _apply_air_flak_loss(next, id)
+	return _finish_air_barrage(next, plan, data)
+
+
+static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dictionary) -> Dictionary:
+	var target := str(plan.get("target", ""))
+	var defender := str(plan.get("defender", ""))
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var pieces := _piece_index(state)
+	var ids := []
+	var strength := 0.0
+	for raw: Variant in plan.get("aircraft", []):
+		var piece_id := str(raw)
+		var piece: Dictionary = pieces.get(piece_id, {})
+		if piece.is_empty() or str((piece.get("location", {}) as Dictionary).get("kind", "")) == "dead-pile":
+			continue
+		var factor := _aircraft_bombing(piece, definitions)
+		if factor <= 0:
+			continue
+		strength += factor
+		ids.append(piece_id)
+	if strength < 1:
+		# 全部损失或没有轰炸值：任务作废，不产生炮击。
+		return Result.success(state)
 	var table_res := _load_table("ocs-v43-barrage.json")
 	if not table_res.get("ok", false):
 		return table_res
@@ -460,8 +589,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	var next: Dictionary = state.duplicate(true)
 	next["barrage"] = {"target": target, "defender": defender, "batteries": [],
 		"aircraft": ids, "strength": strength, "initialColumn": column, "cost": 0,
-		"hedgehog": 0, "kind": "air", "shortRange": short_range,
-		# TTW 1.6a：目标格敌方战斗面高射炮每格只取一个最高印值（+1/+2）。
+		"hedgehog": 0, "kind": "air", "shortRange": plan.get("shortRange") == true,
 		"flakDrm": CampaignFlak.value_at(state, data, target, defender)}
 	return Result.success(next)
 

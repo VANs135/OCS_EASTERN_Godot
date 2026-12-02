@@ -197,7 +197,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 				CampaignRailTransport.TYPE_UNLOAD]:
 			return CampaignRailTransport.apply(state, actor, action, data)
 		if state.get("movementSegment") == "barrage" and kind in [
-				CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN, CampaignCombat.TYPE_BARRAGE_LOSS]:
+				CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN,
+				CampaignCombat.TYPE_BARRAGE_LOSS, CampaignCombat.TYPE_AIR_FLAK]:
 			return CampaignCombat.apply(state, actor, action, data)
 		if kind == "fuel-campaign-unit":
 			return CampaignFuel.apply(state, actor, action, data)

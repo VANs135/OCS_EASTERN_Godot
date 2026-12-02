@@ -168,6 +168,17 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	var cursor: Dictionary = state.get("cursor", {})
 	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
+	# 14.4f：防空命中后任务方先在损失表候选里选一架，之后才生成炮击。
+	var pending: Variant = state.get("airFlak")
+	if pending is Dictionary:
+		var flak: Dictionary = pending
+		if str(flak.get("side", "")) != viewer:
+			return []
+		var flak_rows := []
+		for id: Variant in flak.get("candidates", []):
+			flak_rows.append(_row(revision, flak_rows.size(), "防空损失：" + str(id),
+				[{"type": "choose-campaign-air-flak-loss", "unitId": str(id)}]))
+		return flak_rows
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	if not _enemy_combat_at(units, viewer, hex):
 		return []

@@ -18,6 +18,7 @@ const TYPE_SEGMENT := "complete-campaign-late-segment"
 const TYPE_BARRAGE := "declare-campaign-barrage"
 const TYPE_BARRAGE_TERRAIN := "choose-campaign-barrage-terrain"
 const TYPE_BARRAGE_LOSS := "assign-campaign-barrage-loss"
+const TYPE_AIR_FLAK := "choose-campaign-air-flak-loss"
 
 
 static func acting_side(state: Dictionary) -> String:
@@ -34,7 +35,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _complete(state, actor)
 	if kind == TYPE_SEGMENT:
 		return CampaignCombat.apply(state, actor, action, data)
-	if kind in [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS]:
+	if kind in [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS, TYPE_AIR_FLAK]:
 		# OCS 7.0b：反应阶段的轰炸与突袭"照常结算"。射击段的门在轰炸模块里
 		# （barrage_segment），不在分派层——分派层自己拦会把"还没到射击段"报成"没实现"。
 		return CampaignCombat.apply(state, actor, action, data)
