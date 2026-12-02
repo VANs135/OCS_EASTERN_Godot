@@ -8,6 +8,8 @@ param(
 #   R3b 剧本只做数据包：有 scenario.json 即可；`.gd` 可选，出现也只能起转发/声明作用；
 #   R3d scenario.json.ruleClauses 清单（若有）每条 clause/module/probe 非空，且 module 在 works/<work>/rules 里存在；
 #   R3c registry.json 与磁盘上的剧本目录一一对应（号、目录、playable 一致）。
+#   R3e scenario.json.engine（可选）只声明回合引擎归属：campaign = 走作品层通用回合机，
+#       phase = 剧本保留自己的相位机（现只有 08）。取值不在两者之一即报错。
 #   R2  L2（works/<work>/rules）文件名不得带剧本名/剧本号——剧本实现属于 L3，不属于专规层。
 #       `docs/l2-naming-whitelist.txt` 里登记的是迁移期的存量豁免，只能减不能增。
 #
@@ -47,6 +49,12 @@ foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Dire
                 }
                 if ([string]$json.scenarioId -ne $dir.Name) {
                     $violations.Add("R3a scenarioId 与目录名不一致：$($dir.Name) → $($json.scenarioId)")
+                }
+                if ($json.PSObject.Properties.Name -contains 'engine') {
+                    $engine = [string]$json.engine
+                    if (@('campaign', 'phase') -notcontains $engine) {
+                        $violations.Add("R3e engine 只能是 campaign 或 phase：$($dir.Name) → $engine")
+                    }
                 }
             }
         }
