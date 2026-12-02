@@ -78,11 +78,20 @@ Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Fil
     }
 }
 
+# 结构性条款：x.0 是各章总起（无判据可落）；13.7b 是可选的编队标记战雾规则
+# （原文"如果双方玩家同意"，本作专规未采纳），两者不计入缺口。
+$structural = @($keys | Where-Object { $_ -match '^\d+\.0$' } | Sort-Object) + @('13.7b')
 $covered = SortClauses @($cited.Keys)
-$missing = SortClauses @($keys | Where-Object { -not $cited.ContainsKey($_) })
+$uncovered = @($keys | Where-Object { -not $cited.ContainsKey($_) })
+$exempt = SortClauses @($uncovered | Where-Object { $structural -contains $_ })
+$missing = SortClauses @($uncovered | Where-Object { $structural -notcontains $_ })
 
-Write-Host ("条款 {0} 条：通规集已引用 {1} 条（{2:P0}），未引用 {3} 条。" -f `
-    $keys.Count, $covered.Count, ($covered.Count / $keys.Count), $missing.Count)
+Write-Host ("条款 {0} 条：已引用 {1} 条（{2:P0}），结构性豁免 {3} 条，未引用 {4} 条。" -f `
+    $keys.Count, $covered.Count, ($covered.Count / $keys.Count), $exempt.Count, $missing.Count)
+if ($exempt.Count -gt 0) {
+    Write-Host ("  豁免：{0}（章总起无判据；13.7b 为可选规则，双方同意才启用）" -f `
+        (($exempt | ForEach-Object { "§$_" }) -join '、'))
+}
 
 $byChapter = @{}
 foreach ($c in $missing) {

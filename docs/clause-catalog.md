@@ -3,14 +3,14 @@
 条款目录来自 `D:\war game\OCS各作数据库\通用规则PDF\OCSv43_Rules_CN.pdf` 的条文首行；
 覆盖列由通规集 `scripts/rules/series/**/*.gd` 注释里的 `§` 引用实测得到。
 
-条款 451 条，已引用 447 条，未引用 10 条。
+条款 451 条，已引用 448 条，未引用 0 条。
 
 | 条款 | 规则书标题 | 通规集模块 |
 | --- | --- | --- |
 | §1.0 | 比例 | — |
 | §2.0 | 游戏流程 | — |
 | §2.1 | 游戏回合 | phase_order |
-| §2.2 | 游戏流程概览 | command、exploitation_phase、fire_timing、ground_activity、phase_order、reaction_phase、ruleset |
+| §2.2 | 游戏流程概览 | command、exploitation_phase、fire_timing、ground_activity、phase_names、phase_order、reaction_phase、ruleset |
 | §2.3 | 游戏流程概述 | fire_timing |
 | §2.4 | 同步操作回合 | ruleset、simulcast |
 | §3.0 | 单位和标记 | unit_model |
@@ -46,8 +46,8 @@
 | §4.4 | 可攻击单位 | modes、unit_model |
 | §4.4a | 攻击单位(包括战斗和突袭)必须是可攻击单位 | modes、unit_model |
 | §4.4b | 处于战斗模式、且当前未标记为断补的可攻击单位 | modes、unit_model |
-| §4.5 | 控制区 | ruleset、zoc |
-| §4.5a | 下列行动不可在一个敌方 | ruleset、zoc |
+| §4.5 | 控制区 | ruleset、supply_network、zoc |
+| §4.5a | 下列行动不可在一个敌方 | ruleset、supply_network、zoc |
 | §4.5b | 抵消 | zoc |
 | §4.5c | ZOC | zoc |
 | §4.6 | 团级当量 | stacking、unit_model |
@@ -122,10 +122,10 @@
 | §6.3 | 移动的限制 | overrun |
 | §6.3a | 只有指定的玩家才能在给定的阶段中移动他的地 | overrun |
 | §6.3b | 接敌。除非 | overrun |
-| §7.0 | 反应阶段 | phase_order、reaction_phase、ruleset |
-| §7.0a | 在此阶段唯一可以行动的地面单位，是非阶段玩家 | phase_order、reaction_phase、ruleset |
-| §7.0b | 反应阶段中，轰炸和突袭的结算照常 | phase_order、reaction_phase、ruleset |
-| §7.0c | 非阶段玩家的舰船和激活的飞机均可在此阶段使 | phase_order、reaction_phase、ruleset |
+| §7.0 | 反应阶段 | phase_names、phase_order、reaction_phase、ruleset |
+| §7.0a | 在此阶段唯一可以行动的地面单位，是非阶段玩家 | phase_names、phase_order、reaction_phase、ruleset |
+| §7.0b | 反应阶段中，轰炸和突袭的结算照常 | phase_names、phase_order、reaction_phase、ruleset |
+| §7.0c | 非阶段玩家的舰船和激活的飞机均可在此阶段使 | phase_names、phase_order、reaction_phase、ruleset |
 | §8.0 | 突袭 | overrun、reaction_phase、ruleset |
 | §8.1 | 突袭的限制 | constants、overrun、ruleset |
 | §8.1a | 移动中的单位每突袭一次便消耗 | constants、overrun、ruleset |
@@ -256,11 +256,11 @@
 | §12.7f | 在一个延补队切换回运输点数后，这些运输点数 | supply_network |
 | §12.7g | 与所有其他与补给有关的功能相同，延补队可使 | supply_network |
 | §12.7h | 在敌方战斗单位进入延补队所在格时，延补队会” | supply_network |
-| §12.8 | 损耗和断补 | attrition、breakout、ruleset、step_loss |
-| §12.8a | 在补给阶段中，无法”获得追溯补给”或”吃图上补 | attrition |
-| §12.8b | 通过检索损耗表来检查堆叠是否发生损耗。掷两 | attrition、ruleset、step_loss |
-| §12.8c | 在检查损耗时，不要因单位处于 | attrition、ruleset |
-| §12.8d | 断补效果。标为断补的单位没有 | attrition |
+| §12.8 | 损耗和断补 | attrition、breakout、derivation、ruleset、step_loss |
+| §12.8a | 在补给阶段中，无法”获得追溯补给”或”吃图上补 | attrition、derivation |
+| §12.8b | 通过检索损耗表来检查堆叠是否发生损耗。掷两 | attrition、derivation、ruleset、step_loss |
+| §12.8c | 在检查损耗时，不要因单位处于 | attrition、derivation、ruleset |
+| §12.8d | 断补效果。标为断补的单位没有 | attrition、derivation |
 | §12.8e | 突围。任何当前没有追溯补给的(在此环节中检查 | breakout、ruleset |
 | §12.9 | 特殊的补给 | ruleset、supply_requirements |
 | §12.9a | 非战斗单位(3.3)从不需要追溯补给或燃料补给 | ruleset、supply_requirements |
@@ -295,11 +295,11 @@
 | §13.2g | 编内卡车。多单位编队有时拥有特殊 | board、ruleset、transport_points |
 | §13.2h | 满载符号。有些游戏的运输点数会有一面标有带 | board、ruleset、transport_points |
 | §13.2i | 在移动阶段内被夺取(见 | board、ruleset、transport_points |
-| §13.3 | 铁路 | rail_conversion、rail_transport、reinforcement |
+| §13.3 | 铁路 | hex_control、rail_conversion、rail_transport、reinforcement |
 | §13.3a | 战斗单位、运输点数和 | rail_transport |
 | §13.3b | 剧本规则会规定铁路运量的多少，每回合都可使 | rail_transport |
 | §13.3c | 火车卸货格。符合以下所有要求的铁路格，为铁 | rail_transport |
-| §13.3d | 铁路端头。有些游戏将双方可使用的 | — |
+| §13.3d | 铁路端头。有些游戏将双方可使用的 | rail_conversion、rail_transport |
 | §13.3e | 铁路移动包括三个步骤：登车、移动、卸货。这三 | rail_transport、reinforcement |
 | §13.3f | 轨距转换。在有多种轨距的游戏中，一方只能沿特 | rail_conversion、rail_transport |
 | §13.3g | 铁路修理单位。铁路修理单位是用于转换铁路格 | rail_transport |
@@ -401,11 +401,11 @@
 | §16.0f | 在一个阶段结束时，预备模式的单位不可在环形 | fortification、modes、ruleset |
 | §16.0g | 同一格中的环形工事不能超过一个 | fortification、ruleset |
 | §16.0h | 战斗和轰炸的结果不会缩减环形工事，也无法摧 | fortification、ruleset、special_combat |
-| §17.0 | 天气 | ruleset、weather |
-| §17.0a | 天气对游戏的影响取决于游戏专属的天气表中的 | ruleset、weather |
-| §17.0b | 天气一般会对每个玩家造成相同的影响(在某些 | ruleset、weather |
-| §17.0c | 在判断追溯补给的路径时，无视增加正常移动消 | ruleset、weather |
-| §17.0d | 针对一些旧版游戏规则，天气永远不能禁止飞机 | ruleset、weather |
+| §17.0 | 天气 | derivation、ruleset、weather |
+| §17.0a | 天气对游戏的影响取决于游戏专属的天气表中的 | derivation、ruleset、weather |
+| §17.0b | 天气一般会对每个玩家造成相同的影响(在某些 | derivation、ruleset、weather |
+| §17.0c | 在判断追溯补给的路径时，无视增加正常移动消 | derivation、ruleset、weather |
+| §17.0d | 针对一些旧版游戏规则，天气永远不能禁止飞机 | derivation、ruleset、weather |
 | §18.0 | 海军 | naval_verdict |
 | §18.1 | 通用海军规则 | constants、ruleset、ships |
 | §18.1a | 补给。舰船从不需要补给 | ruleset、ships |
@@ -461,13 +461,3 @@
 
 ## 未引用的条款
 
-- §1.0 比例
-- §2.0 游戏流程
-- §4.0 通用概念
-- §6.0 地面移动
-- §9.0 地面战斗
-- §12.0 补给
-- §13.0 特殊单位
-- §13.3d 铁路端头。有些游戏将双方可使用的
-- §13.7b 战雾可选规则。如果双方玩家同意，编队标记可
-- §14.0 空军
