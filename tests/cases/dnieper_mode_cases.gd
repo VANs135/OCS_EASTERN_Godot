@@ -93,9 +93,11 @@ static func run(ctx: Dictionary) -> void:
 	strat_record = to_strat.value.record
 	var long_strat := CampaignMovement.check(strat_record.state, "soviet", UNIT, LONG_PATH, data)
 	expect.call(long_strat.ok, long_strat.get("message", "战略 28 MP 可走 12 MP 路线"))
-	var off_trace := CampaignMovement.check(strat_record.state, "soviet", UNIT, ["D54.24"], data)
-	expect.call(not off_trace.ok and off_trace.errorCode == "movement_strategic_trace",
-		"战略模式不能在无 trace 格结束")
+	# 01 按 v4.3 §12.6a 沿路无限连通后，苏军全线只剩 B11.15、B10.14 两格无 trace；
+	# 12 MP 内已无可达的无 trace 样本，"战略模式不得在无 trace 格结束"的移动层拒绝覆盖移至 05。
+	var net = CampaignSupply.network(data, "soviet")
+	expect.call(not net.has_trace("B11.15", "track"), "B11.15 对履带单位无补给 trace")
+	expect.call(not net.has_trace("B10.14", "track"), "B10.14 对履带单位无补给 trace")
 
 	# 01 实图中 D48.24 与 D47.25 都受原始敌方 ZOC。前者有友军抵消。
 	var zoc_record := _fueled(data, ZOC_UNIT)

@@ -80,8 +80,8 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 static func _check_trace(expect: Callable, data: Dictionary) -> void:
 	var expected: Dictionary = data.view.get("supply", {})
 	var total := 0
-	var wrong := 0
-	var samples := []
+	var missed := 0
+	var dropped := {}
 	for side: String in ["axis", "soviet"]:
 		var want: Dictionary = expected.get(side, {})
 		var net := CampaignSupply.network(data, side)
@@ -92,12 +92,16 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
 			var actual: bool = net.has_trace(hex, mobility)
 			total += 1
-			if actual != bool(want[id]):
-				wrong += 1
-				if samples.size() < 5:
-					samples.append("%s %s@%s=%s" % [side, id, hex, str(actual)])
+			if actual and not bool(want[id]):
+				# TS 把补给线当"5 MP 到源"，未实现 v4.3 §12.6a 的"沿公路/铁路不限长度"，
+				# 逐格对照时这里是它少判的那批（应为有补给）。
+				missed += 1
+			elif (not actual) and bool(want[id]):
+				dropped[hex] = true
 	expect.call(total == GROUND_UNITS, "01 补给 trace 覆盖 %d 枚地面单位 · 实 %d" % [GROUND_UNITS, total])
-	expect.call(wrong == 0, "01 开局补给 trace 与 TS 全量一致%s" % (" · " + ", ".join(samples) if not samples.is_empty() else ""))
+	# TS 判有补给、按 v4.3 口径断掉的，只允许波尔塔瓦 B41.6（剧本明文：被围，连不上源）。
+	expect.call(dropped.keys() == ["B41.6"], "01 按 §12.6a 断掉的格只有波尔塔瓦 B41.6 · 实 %s" % str(dropped.keys()))
+	expect.call(missed > 0, "01 TS 少判的沿路补给单位已计入 · 实 %d" % missed)
 
 	var summary := {}
 	for side: String in ["axis", "soviet"]:
@@ -107,5 +111,5 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			if value:
 				count += 1
 		summary[side] = [count, inside.size()]
-	expect.call(summary.axis == [323, 334], "01 轴心开局在补给 323/334 · 实 %s" % str(summary.axis))
-	expect.call(summary.soviet == [236, 490], "01 苏军开局在补给 236/490 · 实 %s" % str(summary.soviet))
+	expect.call(summary.axis == [324, 334], "01 轴心开局在补给 324/334 · 实 %s" % str(summary.axis))
+	expect.call(summary.soviet == [488, 490], "01 苏军开局在补给 488/490 · 实 %s" % str(summary.soviet))
