@@ -71,11 +71,15 @@
       "note": "剧本 01 按战役 VP 判定胜负，天气致终局时改走同一判定"
     }
   ],
-  "declaredSurfaces": {
-    "weather": "table-by-date",
-    "victory": "campaign-vp",
+  "setup": {
+    "first": "soviet",
+    "turns": 63,
     "firstTurnSkips": ["supply", "replacements"],
-    "crossPhaseActions": ["fortress-declare", "overrun", "kampfgruppe", "ferry"]
+    "surfaces": {
+      "weather": "table-by-date",
+      "victory": "campaign-vp",
+      "crossPhaseActions": ["fortress-declare", "overrun", "kampfgruppe", "ferry"]
+    }
   },
   "data": { "version": "2026-11-30", "fingerprint": "sha256:3447b1380c1aff22" }
 }

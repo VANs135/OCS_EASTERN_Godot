@@ -10,6 +10,9 @@ param(
 #   R3c registry.json 与磁盘上的剧本目录一一对应（号、目录、playable 一致）。
 #   R3e scenario.json.engine（可选）只声明回合引擎归属：campaign = 走作品层通用回合机，
 #       phase = 剧本保留自己的相位机（现只有 08）。取值不在两者之一即报错。
+#   R3f scenario.json.setup（可选）是唯一的初设声明块（回合数/首方/首回合天气/跳表/态势/
+#       要塞/胜利/声明面）。旧写法 rules、declaredSurfaces 不得再出现；setup.first 只能是
+#       soviet/axis，firstTurnSkips 只认 supply/replacements；有数据包时 first/turns 须一致。
 #   R2  L2（works/<work>/rules）文件名不得带剧本名/剧本号——剧本实现属于 L3，不属于专规层。
 #       `docs/l2-naming-whitelist.txt` 里登记的是迁移期的存量豁免，只能减不能增。
 #
@@ -54,6 +57,52 @@ foreach ($workDir in (Get-ChildItem -LiteralPath (Join-Path $root 'works') -Dire
                     $engine = [string]$json.engine
                     if (@('campaign', 'phase') -notcontains $engine) {
                         $violations.Add("R3e engine 只能是 campaign 或 phase：$($dir.Name) → $engine")
+                    }
+                }
+                # R3f：初设块统一为 setup；旧键 rules/declaredSurfaces 不得再出现。
+                foreach ($legacy in @('rules', 'declaredSurfaces')) {
+                    if ($json.PSObject.Properties.Name -contains $legacy) {
+                        $violations.Add("R3f 初设块已统一为 setup，不得再留 $legacy：$($dir.Name)")
+                    }
+                }
+                if ($json.PSObject.Properties.Name -contains 'setup') {
+                    $setup = $json.setup
+                    if ($setup -isnot [System.Management.Automation.PSCustomObject]) {
+                        $violations.Add("R3f setup 必须是对象：$($dir.Name)")
+                    } else {
+                        $setupKeys = $setup.PSObject.Properties.Name
+                        if ($setupKeys -contains 'first' -and @('soviet', 'axis') -notcontains [string]$setup.first) {
+                            $violations.Add("R3f setup.first 只能是 soviet 或 axis：$($dir.Name) → $($setup.first)")
+                        }
+                        if ($setupKeys -contains 'turns' -and [int]$setup.turns -le 0) {
+                            $violations.Add("R3f setup.turns 必须是正整数：$($dir.Name)")
+                        }
+                        if ($setupKeys -contains 'firstTurnSkips') {
+                            foreach ($skip in @($setup.firstTurnSkips)) {
+                                if (@('supply', 'replacements') -notcontains [string]$skip) {
+                                    $violations.Add("R3f firstTurnSkips 只能写 supply/replacements：$($dir.Name) → $skip")
+                                }
+                            }
+                        }
+                        # 声明与生效不得漂移：有数据包就比对 first / turns。
+                        $num = ([string]$json.scenarioId).Split('-')[0]
+                        $packPath = Join-Path (Join-Path $workDir.FullName 'data\packs') "$num-opening-data.json"
+                        if (Test-Path -LiteralPath $packPath) {
+                            try {
+                                $pack = Get-Content -LiteralPath $packPath -Raw | ConvertFrom-Json
+                            } catch {
+                                $pack = $null
+                            }
+                            $active = $pack.view.scenario
+                            if ($null -ne $active) {
+                                if ($setupKeys -contains 'first' -and [string]$setup.first -ne [string]$active.first) {
+                                    $violations.Add("R3f setup.first 与数据包不一致：$($dir.Name) → $($setup.first) / $($active.first)")
+                                }
+                                if ($setupKeys -contains 'turns' -and [int]$setup.turns -ne [int]$active.turns) {
+                                    $violations.Add("R3f setup.turns 与数据包不一致：$($dir.Name) → $($setup.turns) / $($active.turns)")
+                                }
+                            }
+                        }
                     }
                 }
             }

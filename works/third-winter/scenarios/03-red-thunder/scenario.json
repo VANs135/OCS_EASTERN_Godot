@@ -15,8 +15,7 @@
   ],
   "provides": ["weather", "opening", "reinforcements", "victory", "map", "oob"],
   "playArea": { "kind": "panels", "panels": ["A", "C"] },
-  "rules": {
-    "scenarioId": "03-red-thunder",
+  "setup": {
     "turns": 6,
     "first": "axis",
     "firstTurnWeather": { "ground": "mud", "flight": "limited" },
