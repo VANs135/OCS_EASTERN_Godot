@@ -7,6 +7,9 @@ const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovogr
 const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/opening.gd")
 const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
+const Rng := preload("res://scripts/core/rng.gd")
+const NativeStore := preload("res://scripts/session/native_store.gd")
+const Objectives := preload("res://works/third-winter/rules/scenario_objectives.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 
 const S09 := "09-kirovograd-armor-defense"
@@ -22,6 +25,10 @@ static func run(ctx: Dictionary) -> void:
 	_test_declarations(expect)
 	_test_turn_flow(expect)
 	_test_supply(expect)
+	_test_late_turn(expect)
+	_test_ground_combat(expect)
+	_test_fixed_supply(expect)
+	_test_artillery_and_air_support(expect)
 	_test_arrival_placement(expect)
 
 
@@ -209,7 +216,7 @@ static func _movement_facts() -> Dictionary:
 	mech.mobility = "track"
 	mech.allowance = 6
 	var axis := _unit("land:id:1", "axis", "D10.30")
-	var hexes := ["D10.30", "D13.23", "D13.30", "D13.31", "D14.30", "D14.31", "D14.32",
+	var hexes := ["D10.30", "D10.31", "D13.23", "D13.30", "D13.31", "D14.30", "D14.31", "D14.32",
 		"D15.30", "D15.31", "D16.28"]
 	var terrains := {}
 	for hex: String in hexes:
@@ -249,13 +256,13 @@ static func _movement_facts() -> Dictionary:
 			}, "markers": {}},
 			"mapGraph": {
 				"neighbors": {
-					"D10.30": [], "D13.23": [],
+					"D10.30": ["D10.31"], "D10.31": ["D10.30"], "D13.23": [],
 					"D13.30": ["D13.31"], "D13.31": ["D13.30"],
 					"D14.30": ["D14.31"], "D14.31": ["D14.30", "D14.32"], "D14.32": ["D14.31"],
 					"D15.30": ["D15.31"], "D15.31": ["D15.30"], "D16.28": [],
 				},
 				"terrains": terrains,
-				"edges": {"D13.30|D13.31": {}, "D14.30|D14.31": {}, "D14.31|D14.32": {},
+				"edges": {"D10.30|D10.31": {}, "D13.30|D13.31": {}, "D14.30|D14.31": {}, "D14.31|D14.32": {},
 					"D15.30|D15.31": {}},
 			},
 			"supplySources": {"axis": ["D10.30"], "soviet": ["D15.30"]},
@@ -434,14 +441,216 @@ static func _test_supply(expect: Callable) -> void:
 		{"type": "ground-move", "unitId": "u-sov", "path": ["D14.31"]}, facts, "sup-after")
 	expect.call(str(after.get("errorCode", "")) == "movement_phase",
 		"09 补给后 ground-move 被拒（已不在移动阶段）")
-	var unknown: Dictionary = _submit(record, "soviet",
-		{"type": "reaction-move", "unitId": "u-sov", "path": ["D14.31"]}, facts, "sup-reaction")
-	expect.call(str(unknown.get("errorCode", "")) == "unsupported_action",
-		"09 reaction 动作尚未接入，明确拒绝")
+	record.state.units["u-axis"]["reserve"] = true
+	expect.call(KirovogradView.decision_side(record.state) == "axis", "09 反应阶段交给非行动方")
+	var release := {"type": "release-campaign-reserve", "unitId": "u-axis"}
+	var wrong := _submit(record, "soviet", release, facts, "reaction-wrong-side")
+	expect.call(wrong.get("errorCode") == "campaign_release_wrong_side", "09 行动方不能替对方释放预备")
+	var released := _submit(record, "axis", release, facts, "reaction-release")
+	expect.call(released.ok and released.value.record.state.units["u-axis"].get("released") == true,
+		"09 非行动方释放预备并同步盘面")
+	if not released.ok:
+		return
+	var moved := _submit(released.value.record, "axis", {"type": "move-campaign-ground", "unitId": "u-axis",
+		"path": ["D10.31"]}, facts, "reaction-move")
+	expect.call(moved.ok and moved.value.record.state.units["u-axis"].hex == "D10.31",
+		"09 已释放单位通过共用反应移动")
+	if not moved.ok:
+		return
+	var shooting := _submit(moved.value.record, "axis", {"type": "complete-campaign-late-segment",
+		"segment": "shooting"}, facts, "reaction-shooting")
+	expect.call(shooting.ok, shooting.get("errorMessage", "09 反应可从移动推进到射击"))
+	if not shooting.ok:
+		return
+	var combat := _submit(shooting.value.record, "axis", {"type": "complete-campaign-reaction"}, facts, "reaction-done")
+	expect.call(combat.ok and combat.value.record.state.cursor.phase == "combat"
+		and KirovogradView.decision_side(combat.value.record.state) == "soviet", "09 反应收口后把战斗交回行动方")
+
+
+static func _test_late_turn(expect: Callable) -> void:
+	var facts := _movement_facts()
+	facts.setup["objectives"] = {"initialController": "axis", "liberatingSide": "soviet",
+		"liberationPoints": 1, "endControlPoints": 1, "axisFormationDefinitions": ["land:id:1"],
+		"sovietFormationDefinitions": ["land:id:29"],
+		"levels": [{"minVp": 1, "side": "axis", "degree": "minor"},
+			{"minVp": 3, "side": "soviet", "degree": "minor"}, {"minVp": 5, "side": "soviet", "degree": "major"}]}
+	var record := _late_record(facts, "combat", "soviet")
+	for kind: String in ["complete-campaign-combat", "complete-campaign-late-segment",
+			"complete-campaign-late-segment", "complete-campaign-exploitation", "complete-campaign-cleanup"]:
+		var segment := "shooting" if record.state.get("lateTurnSegment") == "movement" else "ground-combat"
+		var step := _submit(record, "soviet", {"type": kind, "segment": segment}, facts, "late-%s:%s" % [kind, segment])
+		expect.call(step.ok, step.get("errorMessage", "09 战斗推进 · " + kind))
+		if not step.ok:
+			return
+		record = step.value.record
+	expect.call(record.state.cursor.phase == "aircraft-refit" and record.state.cursor.phasing == "axis",
+		"09 首方清理后换边整备")
+	record.state.cursor["phase"] = "cleanup"
+	var next := _submit(record, "axis", {"type": "complete-campaign-cleanup"}, facts, "next-turn")
+	expect.call(next.ok and next.value.record.state.turn == 2 and next.value.record.state.when.date == "1944-01-08",
+		"09 第二方清理后读取五回合日期表")
+	if not next.ok:
+		return
+	var weather := _submit(next.value.record, "soviet", {"type": "determine-campaign-weather"}, facts, "next-weather")
+	expect.call(weather.ok and weather.value.record.state.weather.ground == "freeze"
+		and weather.value.record.state.cursor.segment == "initiative", "09 后续回合仍封冻并进入先手判定")
+	if weather.ok:
+		var rolled := _submit(weather.value.record, "soviet", {"type": "roll-campaign-initiative"}, facts, "initiative")
+		expect.call(rolled.ok, rolled.get("errorMessage", "09 第 2 回合可掷先手"))
+		if rolled.ok:
+			var winner := KirovogradView.decision_side(rolled.value.record.state)
+			var elected := _submit(rolled.value.record, winner,
+				{"type": "elect-campaign-initiative", "choice": "first"}, facts, "initiative-choice")
+			expect.call(elected.ok and elected.value.record.state.cursor.phasing == winner,
+				"09 先手骰胜者可选择并进入整备")
+	var last := _late_record(facts, "cleanup", "axis")
+	last.state.turn = 5
+	last.state.opening["hexControl"] = {"D16.28": "soviet"}
+	last.state.units["u-axis"]["hex"] = ""
+	last.state.units["u-axis"]["deadPile"] = true
+	last.state["destroyedUnits"] = [
+		{"id": "hq-1", "kind": "hq", "side": "axis"},
+		{"id": "hq-1", "kind": "hq", "side": "axis"},
+		{"id": "hq-2", "kind": "hq", "side": "axis"}]
+	var finished := _submit(last, "axis", {"type": "complete-campaign-cleanup"}, facts, "end-game")
+	expect.call(finished.ok and finished.value.record.state.victory.vp == 4
+		and finished.value.record.state.victory.degree == "minor", "09 第五回合按城市、编队和成对 HQ 损失判胜")
+	if not finished.ok:
+		return
+	var same := _submit(finished.value.record, "axis", {"type": "complete-campaign-cleanup"}, facts, "end-game")
+	expect.call(same.ok and same.value.duplicate and same.value.record.state.victory.vp == 4,
+		"09 同一终局命令重放只确认回执")
+	var saved := NativeStore.envelope(finished.value.record, "s09-test")
+	var restored := NativeStore.restore(saved, "s09-test", facts)
+	expect.call(restored.ok and restored.value.state.victory == finished.value.record.state.victory,
+		"09 带战损的终局存档可恢复且保留 VP")
+	var levels := ["axis:major", "axis:minor", "axis:minor", "soviet:minor", "soviet:minor", "soviet:major"]
+	for score in range(levels.size()):
+		var sample: Dictionary = _late_record(facts, "cleanup", "axis").state
+		var casualties := []
+		for index in range(score):
+			casualties.append({"id": "axis-%d" % index, "side": "axis", "kind": "land",
+				"definition": "land:id:1"})
+		sample["destroyedUnits"] = casualties
+		var total: Dictionary = Objectives.finish_game(sample, facts).victory
+		expect.call(total.vp == score and "%s:%s" % [total.winner, total.degree] == levels[score],
+			"09 %d 净 VP 对应正确胜负档" % score)
+
+
+static func _test_ground_combat(expect: Callable) -> void:
+	var facts := _movement_facts()
+	var record := _late_record(facts, "combat", "soviet")
+	record.state.units["u-axis"]["hex"] = "D14.31"
+	record.state.units["u-axis"]["strength"] = 1
+	record.state.units["u-sov"]["strength"] = 24
+	record.state.units["u-sov"]["attackCapable"] = true
+	record.state["supplyDumps"] = {"axis": {}, "soviet": {"D14.30": 4}}
+	var attack := _submit(record, "soviet", {"type": "declare-campaign-combat",
+		"attackers": ["u-sov"], "target": "D14.31",
+		"supply": {"source": {"kind": "dump", "hex": "D14.30"}}}, facts, "ground-combat")
+	expect.call(attack.ok, attack.get("errorMessage", "09 实际宣告地面战斗并付补给"))
+	if not attack.ok:
+		return
+	record = attack.value.record
+	for pass_index in range(4):
+		if record.state.get("combat") == null:
+			break
+		var viewer := KirovogradView.decision_side(record.state)
+		var frame := KirovogradView.project(record, {}, facts, viewer)
+		var rows: Array = frame.get("actions", [])
+		expect.call(not rows.is_empty(), "09 待决战斗显示给当前应答方")
+		if rows.is_empty():
+			return
+		var resolved := _submit(record, viewer, rows[0].actions[0], facts, "ground-result-%d" % pass_index)
+		expect.call(resolved.ok, resolved.get("errorMessage", "09 共用地面战斗结果可结算"))
+		if not resolved.ok:
+			return
+		record = resolved.value.record
+	expect.call(record.state.get("combat") == null and record.state.units == record.state.opening.units
+		and record.state.combatTargets.has("D14.31"), "09 结算清空战斗窗口并同步盘面")
+
+
+static func _test_fixed_supply(expect: Callable) -> void:
+	var facts := _movement_facts()
+	facts.setup["fixedSupply"] = {"soviet": {"chooseHqTokens": [8, 8, 4, 4, 3]},
+		"axis": {"hqKinds": ["corps"], "tokensPerHq": 4}}
+	var record := _late_record(facts, "reinforcement", "soviet")
+	record.state["window"] = {"stage": "opening", "placed": []}
+	record.state["supplyDumps"] = {"axis": {}, "soviet": {}}
+	record.state.units["u-sov"]["kind"] = "hq"
+	var early := _submit(record, "soviet", {"type": "complete-reinforcement"}, facts, "supply-skip")
+	expect.call(early.get("errorCode") == "arrivals_pending", "09 可接收的固定补给须先选所在 HQ")
+	var placed := _submit(record, "soviet", {"type": "place-fixed-reinforcement-supply",
+		"unitId": "u-sov"}, facts, "supply-hq")
+	expect.call(placed.ok and placed.value.record.state.supplyDumps.soviet["D14.30"] == 8,
+		"09 苏军第 1 回合补给按选择的 HQ 入账")
+	if not placed.ok:
+		return
+	var again := _submit(placed.value.record, "soviet", {"type": "place-fixed-reinforcement-supply",
+		"unitId": "u-sov"}, facts, "supply-hq-again")
+	expect.call(again.get("errorCode") == "arrival_supply_hq", "09 同一回合固定补给只能领取一次")
+	var axis := _late_record(facts, "reinforcement", "axis")
+	axis.state.turn = 5
+	axis.state["window"] = {"stage": "opening", "placed": []}
+	axis.state["supplyDumps"] = {"axis": {}, "soviet": {}}
+	axis.state.units["u-axis"]["kind"] = "hq"
+	axis.state.units["u-axis"]["hqKind"] = "corps"
+	var closed := _submit(axis, "axis", {"type": "complete-reinforcement"}, facts, "axis-supply")
+	expect.call(closed.ok and closed.value.record.state.supplyDumps.axis["D10.30"] == 4,
+		"09 轴心军 HQ 在增援收口时获得 1SP")
+
+
+static func _test_artillery_and_air_support(expect: Callable) -> void:
+	var facts := _movement_facts()
+	facts.setup["movementBarrage"] = true
+	facts.setup["artillerySupplyCost"] = {"axis": {"factor": 0.5, "minimum": 1}}
+	facts.setup["airSupportThroughTurn"] = {"axis": 5, "soviet": 3}
+	facts.view.catalog.definitions["land:id:1"]["combatStats"] = {"barrage": 12, "range": 3}
+	facts.view.catalog.definitions["air:A"] = {"combatStats": {"bombing": 5, "range": 12}}
+	var record := _late_record(facts, "movement", "axis")
+	record.state["movementSegment"] = "barrage"
+	record.state.units["u-axis"]["hex"] = "D14.31"
+	record.state["supplyDumps"] = {"axis": {"D14.31": 5}, "soviet": {}}
+	record.state["pieces"] = [{"id": "air-A", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:A", "location": {"kind": "off-map-air"}}]
+	var battery := _submit(record, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
+		"batteries": [{"unitId": "u-axis"}], "supply": {"source": {"kind": "dump", "hex": "D14.31"}}}, facts, "barrage")
+	expect.call(battery.ok and battery.value.record.state.barrage.cost == 1
+		and battery.value.record.state.supplyDumps.axis["D14.31"] == 4,
+		battery.get("errorMessage", "09 3T 炮击表费减半后实扣 1T"))
+	var air := {"type": "declare-campaign-barrage", "target": "D14.30", "aircraft": ["air-A"]}
+	record.state.turn = 5
+	var launched := _submit(record, "axis", air, facts, "air")
+	expect.call(launched.ok and launched.value.record.state.barrage.kind == "air",
+		launched.get("errorMessage", "09 第五回合轴心可派盒外空援"))
+	record.state.turn = 6
+	var expired := _submit(record, "axis", air, facts, "air-expired")
+	expect.call(expired.get("errorCode") == "barrage_phase", "09 轴心空援过期后不再出动")
+	record.state.cursor["phasing"] = "soviet"
+	record.state.pieces[0]["side"] = "soviet"
+	record.state.turn = 3
+	air.target = "D14.31"
+	var soviet := _submit(record, "soviet", air, facts, "soviet-air")
+	expect.call(soviet.ok, soviet.get("errorMessage", "09 第 3 回合苏军仍可派盒外空援"))
+	record.state.turn = 4
+	var soviet_expired := _submit(record, "soviet", air, facts, "soviet-air-expired")
+	expect.call(soviet_expired.get("errorCode") == "barrage_phase", "09 第 4 回合苏军空援到期")
+
+
+static func _late_record(facts: Dictionary, phase: String, actor: String) -> Dictionary:
+	var units: Dictionary = facts.opening.units.duplicate(true)
+	return {"revision": 0, "receipts": [], "state": {"kind": "playing", "turn": 1, "totalTurns": 5,
+		"when": {"date": "1944-01-05", "scenarioId": S09}, "units": units, "pieces": [],
+		"opening": {"units": units, "pieces": [], "dumps": {},
+			"weather": {"ground": "freeze", "flight": "limited"}},
+		"weather": {"ground": "freeze", "flight": "limited"},
+		"cursor": {"phase": phase, "phasing": actor, "first": "soviet"},
+		"lateTurnSegment": "ground-combat", "preTurnRolls": [], "rng": Rng.create_rng_state(21.0)}}
 
 
 static func _test_arrival_placement(expect: Callable) -> void:
 	var facts: Dictionary = _movement_facts()
+	facts.view.catalog.definitions["land:id:1"]["combatStats"] = {"attack": 4, "artRange": 3}
 	var state := {
 		"kind": "playing", "turn": 1,
 		"when": {"date": "1944-01-05", "scenarioId": S09},
@@ -460,6 +669,8 @@ static func _test_arrival_placement(expect: Callable) -> void:
 	if not placed.ok:
 		return
 	expect.call(placed.value.record.state.units.has("r1"), "09 增援落子生成算子")
+	var counter: Dictionary = placed.value.record.state.units["r1"]
+	expect.call(counter.attackCapable == true and int(counter.actionRating) == 3, "09 到场战斗单位保留攻击资格与 AR")
 	expect.call((placed.value.record.state.window.placed as Array).has("r1"), "09 增援记入本回合已落位")
 	var done: Dictionary = _submit(placed.value.record, "axis", {"type": "complete-reinforcement"}, facts, "arr-done")
 	expect.call(done.ok and str(done.value.record.state.cursor.phase) == "movement",

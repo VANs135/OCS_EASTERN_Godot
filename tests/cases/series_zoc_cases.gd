@@ -1,5 +1,4 @@
 extends RefCounted
-
 ## OCS v4.3 §4.5a 通规 ZOC：投射、敌方 ZOC、抵消与追溯阻断策略在
 ## `scripts/rules/series/zoc.gd`，`works/third-winter/rules/supply_position.gd` 与
 ## `works/.../campaign_supply.gd` 只保留薄委托，不再持有第二份投射判定。
@@ -43,6 +42,18 @@ static func _test_projection(expect: Callable) -> void:
 	expect.call(not SeriesZoc.projects_zoc(_unit({"moveMode": true})), "移动面单位不投射 ZOC")
 	expect.call(not SeriesZoc.projects_zoc(_unit({"mode": "move"})), "移动模式单位不投射 ZOC")
 	expect.call(not SeriesZoc.projects_zoc(_unit({"mode": "strat"})), "战略模式单位不投射 ZOC")
+	expect.call(not SeriesZoc.projects_zoc(_unit({"reserve": "marker:reserve"})), "有身份的预备标记也停止投射 ZOC")
+	expect.call(SeriesZoc.projects_zoc(_unit({"reserve": false})), "显式 false 表示没有预备标记")
+	var hq := {"combat": true, "side": "axis", "hex": "s1.01", "headquarters": {}}
+	var data := {"deployment": {"controlSites": [], "frontControl": {}},
+		"view": {"firstTurn": {"ground": "dry"}, "supplySources": {},
+			"mapGraph": {"neighbors": {"s1.01": ["s1.02"], "s1.02": ["s1.01"]},
+				"edges": {"s1.01|s1.02": {"rail": "single"}}}}}
+	expect.call(SupplyPosition.position({"hq": hq}, {}, "axis", data).detrainableFacilities.has("s1.01"),
+		"08 铁路旁的普通战斗面 HQ 可卸载")
+	hq["reserve"] = "marker:reserve"
+	expect.call(SupplyPosition.position({"hq": hq}, {}, "axis", data).detrainableFacilities.is_empty(),
+		"08 HQ 带字符串预备标记时不能作为卸载点")
 	expect.call(not SeriesZoc.projects_zoc(_unit({"disorganized": true})), "混乱单位不投射 ZOC")
 	expect.call(not SeriesZoc.projects_zoc(_unit({"reserve": true})), "预备单位不投射 ZOC")
 
