@@ -164,7 +164,7 @@ static func _routes(graph: Dictionary, from: String, to: String) -> Array:
 
 
 ## TTW 1.4b / 1.5a：非完好桥只有 Leg 可过——经炸桥、渡口或冰面；完好/修复桥按 Major 河取费。
-## 返回数值、\"all\"（耗尽当步移动力）或 null（不可通行），与 campaign_ordinary_step_cost 同口径。
+## 返回数值、\"all\"（耗尽当步移动力）或 null（不可通行），与 terrain_cost.step_cost 同口径。
 static func crossing_cost(state: Dictionary, graph: Dictionary, side: String, from: String, to: String,
 		mobility: String, ground: String, data: Dictionary = {}) -> Variant:
 	if not is_volga(graph, from, to):

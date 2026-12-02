@@ -1,8 +1,9 @@
 extends RefCounted
 
-## 作品层包装：TTW 的地形效果表（Axis Player Booklet p.8）与 01 战役层的取费变体。
+## 作品层包装：TTW 的地形效果表（Axis Player Booklet p.8）。
 ## 算法本体在 `scripts/rules/series/terrain_cost.gd`（通规 §6.1d/§6.2），这里只负责
-## 把表值装成 `TEC` 传进去，并保留 01 剧本的两条特殊口径。
+## 把表值装成 `TEC` 传进去。08 对局与 01–07 战役层共用同一个取费入口 `step_cost`
+## （含 6.1d 双向性）；trace 取费是它的天气/伏尔加收窄版。
 
 const Series := preload("res://scripts/rules/series/terrain_cost.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -72,33 +73,6 @@ static func step_cost(graph: Dictionary, from: String, to: String, mobility: Str
 	return Series.step_cost(TEC, graph, from, to, mobility, weather, use_routes, data)
 
 
-## 01 战役层的普通地形取费：只结算目的格（Village 不另计费）与格边通行事实；
-## 出发格不设门槛。伏尔加格边由 volga 专规单独处理，不在此列。
-static func campaign_ordinary_step_cost(graph: Dictionary, from: String, to: String, mobility: String,
-		weather: String, data: Dictionary = {}) -> Variant:
-	if not GROUND_COSTS.has(weather):
-		return null
-	var edge: Variant = Series.edge_between(graph, from, to)
-	if edge == null:
-		return null
-	var terrains: Variant = graph.get("terrains", {}).get(to, null)
-	if terrains == null:
-		return null
-	var cell := []
-	for terrain: String in terrains:
-		if terrain != "Village":
-			cell.append(terrain)
-	var river: Variant = edge.get("river")
-	var route: Variant = null
-	if river == null or edge.get("bridge") == true:
-		route = edge.get("road")
-		if route == null and edge.get("rail") != null:
-			route = "rail"
-	var routes := [] if route == null else [route]
-	return Series.ordinary_cost(TEC, cell, "none" if river == null else str(river), routes,
-		mobility, weather, data)
-
-
 ## 01 补给 trace 的逐边取费：与普通移动同表，但只接受 dry/freeze/mud，伏尔加格边另行处理。
 static func campaign_trace_step_cost(graph: Dictionary, from: String, to: String, mobility: String,
 		weather: String, data: Dictionary = {}) -> Variant:
@@ -109,7 +83,7 @@ static func campaign_trace_step_cost(graph: Dictionary, from: String, to: String
 		return null
 	if str(edge.get("river", "")) == "volga":
 		return null
-	return campaign_ordinary_step_cost(graph, from, to, mobility, weather, data)
+	return step_cost(graph, from, to, mobility, weather, true, data)
 
 
 ## §17 — 冰冻时取常温与冰冻两列中较优者。

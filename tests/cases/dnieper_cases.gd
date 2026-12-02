@@ -121,7 +121,7 @@ static func _check_markers(expect: Callable, data: Dictionary, hex_set: Dictiona
 	expect.call(levels.keys() == [1], "01 初设工事全为 1 级 · 级别 %s" % str(levels.keys()))
 
 
-## 逐边取费：TS 是权威列，原生 campaign_ordinary_step_cost 必须逐条相等。
+## 逐边取费：TS 是权威列，原生 terrain_cost.step_cost 必须逐条相等。
 ## 对照列是 TTW TEC 的普通地形取费（目的格 + 格边事实）；伏尔加格边另由
 ## volga-movement 专规定价，原生尚未迁移，故其条目在本切片只核对普通基线。
 static func _check_terrain(expect: Callable, data: Dictionary, path: String) -> void:
@@ -144,14 +144,17 @@ static func _check_terrain(expect: Callable, data: Dictionary, path: String) -> 
 	expect.call(unknown == "", "01 地形名全在 TEC 表内%s" % (" · " + unknown if unknown else ""))
 	for column: String in fixture.get("columns", []):
 		var verdict := _compare_column(fixture.costs, graph, column)
-		expect.call(verdict.passed, "01 %s 全边普通地形取费与 TS 逐条一致 (%d 条)%s"
-			% [column, verdict.checked, verdict.detail])
+		expect.call(verdict.passed, "01 %s 全边普通地形取费与 TS 逐条一致 (%d 条，%d 条按 6.1d 跳过)%s"
+			% [column, verdict.checked, verdict.skipped, verdict.detail])
 
 
 ## 键形如 "dry|track|A1.0|A1.1"；每一列独立核对，失败只留三例样本。
+## OCS 6.1d 双向性：出发格若对该机动类型不可通行，这条移动本就不成立（真实盘面不可能停在那里），
+## 原生返回 null，而 TS 基准只算目的格会给一个数——这类边不参与比对，数量记在用例名上。
 static func _compare_column(rows: Dictionary, graph: Dictionary, column: String) -> Dictionary:
 	var prefix := column + "|"
 	var checked := 0
+	var skipped := 0
 	var samples: Array = []
 	for key: String in rows:
 		if not key.begins_with(prefix):
@@ -159,13 +162,19 @@ static func _compare_column(rows: Dictionary, graph: Dictionary, column: String)
 		var parts := key.split("|")
 		if parts.size() != 4:
 			continue
-		var actual: Variant = TerrainCost.campaign_ordinary_step_cost(graph, parts[2], parts[3], parts[1], column)
+		var from_terrain: Variant = graph.get("terrains", {}).get(parts[2], null)
+		if from_terrain is Array \
+				and TerrainCost.ground_cell_cost(from_terrain, parts[1], column) == null:
+			skipped += 1
+			continue
+		var actual: Variant = TerrainCost.step_cost(graph, parts[2], parts[3], parts[1], column, true)
 		checked += 1
 		if _same_cost(actual, rows[key]):
 			continue
 		if samples.size() < 3:
 			samples.append(" · %s 原生 %s ≠ TS %s" % [key, JSON.stringify(actual), JSON.stringify(rows[key])])
-	return {"checked": checked, "passed": checked > 0 and samples.is_empty(), "detail": "".join(samples)}
+	return {"checked": checked, "passed": checked > 0 and samples.is_empty(),
+		"skipped": skipped, "detail": "".join(samples)}
 
 
 static func _same_cost(actual: Variant, expected: Variant) -> bool:

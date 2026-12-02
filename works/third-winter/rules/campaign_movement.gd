@@ -253,7 +253,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if CampaignVolga.is_volga(graph, from, to):
 			step = CampaignVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
 		else:
-			step = TerrainCost.campaign_ordinary_step_cost(graph, from, to, mobility, weather, data)
+			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 1.5a：每阶段每渡口河岸两侧合计 ≤3 RE。
