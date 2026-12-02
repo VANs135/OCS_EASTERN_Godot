@@ -12,15 +12,20 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 # total/broad/standard 是数据落定值，随手册或地图库改动同步更新。
 const PACKS := [
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
-		"total": 966, "broad": 204, "standard": 762, "sample": 8},
+		"total": 966, "broad": 265, "standard": 701, "sample": 8,
+		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
+			"C31.29", "C45.27", "C50.16", "C58.11"]},
 	{"rel": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike",
-		"total": 539, "broad": 183, "standard": 356, "sample": 8},
+		"total": 539, "broad": 185, "standard": 354, "sample": 8,
+		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"]},
 	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
-		"total": 417, "broad": 48, "standard": 369, "sample": 8},
+		"total": 417, "broad": 80, "standard": 337, "sample": 8,
+		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"]},
 	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
-		"total": 539, "broad": 75, "standard": 464, "sample": 8},
+		"total": 539, "broad": 87, "standard": 452, "sample": 8,
+		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"]},
 	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
-		"total": 78, "broad": 43, "standard": 35, "sample": 6},
+		"total": 78, "broad": 43, "standard": 35, "sample": 6, "hubs": []},
 ]
 
 
@@ -74,7 +79,21 @@ static func _check(expect: Callable, spec: Dictionary) -> void:
 		[label, "" if bad == "" else " · " + bad])
 	expect.call(broad == int(spec.broad) and standard == int(spec.standard),
 		"%s 宽/标准 %d/%d · 实 %d/%d" % [label, int(spec.broad), int(spec.standard), broad, standard])
+	for hub: String in (spec.get("hubs", []) as Array):
+		expect.call(_hub_on_broad(edges, ledger, hub), "%s 端头 %s 在苏联宽轨区" % [label, hub])
 	_sample_trace(expect, label, graph, ledger, int(spec.sample))
+
+
+static func _hub_on_broad(edges: Dictionary, ledger: Dictionary, hub: String) -> bool:
+	for key: String in edges:
+		if edges[key].get("rail") == null:
+			continue
+		if not (str(key).split("|") as PackedStringArray).has(hub):
+			continue
+		if str(ledger.get(key, "")) == "broad":
+			return true
+	return false
+
 
 
 ## 宽轨边只给苏军 trace；标准轨边只给轴心。取键排序后的前 N 条各验一次。
