@@ -4,10 +4,14 @@ extends RefCounted
 ## 初设按 setupPlan 投影当前步骤与候选格；首回合只投影规定天气入口，未迁移阶段不给操作。
 ## 地图格位沿用 01 的战役格心表（D 图窗口在合版图内），不另造网格。
 
+const CampaignView := preload("res://scripts/view/dnieper_view.gd")
+const Movement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CAMPAIGN_PHASES := ["movement", "supply", "reaction", "combat", "exploitation", "cleanup", "ended"]
+
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 const Deployment := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/deployment.gd")
 const FixedReinforcements := preload("res://works/third-winter/rules/fixed_reinforcements.gd")
-const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏军"}
@@ -29,7 +33,22 @@ static func decision_side(state: Dictionary) -> String:
 			return str(step.get("side", ""))
 		return str(state.get("opening", {}).get("seat", "axis"))
 	var cursor: Dictionary = state.get("cursor", {})
-	return str(cursor.get("phasing", state.get("opening", {}).get("first", "soviet")))
+	var initiative: Variant = state.get("initiativePending")
+	if initiative is Dictionary:
+		return str(initiative.winner)
+	var barrage: Variant = state.get("barrage")
+	if barrage is Dictionary:
+		return str(barrage.get("defender", ""))
+	var combat: Variant = state.get("combat")
+	if combat is Dictionary and combat.get("step") == "defender-result":
+		return str(combat.get("defender", ""))
+	return Movement.acting_side(cursor) if cursor.has("phasing") else str(state.get("opening", {}).get("first", "soviet"))
+
+
+static func uses_campaign_controls(state: Dictionary) -> bool:
+	var cursor: Dictionary = state.get("cursor", {})
+	return cursor.get("phase") in CAMPAIGN_PHASES \
+		or (cursor.get("phase") == "pre-turn" and cursor.get("segment") == "initiative")
 
 
 static func hex_at(data: Dictionary, x: float, y: float) -> String:
@@ -38,6 +57,14 @@ static func hex_at(data: Dictionary, x: float, y: float) -> String:
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
 	var state: Dictionary = record.state
+	if uses_campaign_controls(state):
+		var projected := CampaignView.project(record, selection, data, viewer)
+		var barrage: Variant = state.get("barrage")
+		var combat: Variant = state.get("combat")
+		var pending: Variant = barrage if barrage is Dictionary else combat
+		if pending is Dictionary and decision_side(state) == viewer:
+			projected.actions = CampaignView.result_controls(state, data, viewer, int(record.revision))
+		return projected
 	var table: Dictionary = data.get("view", {}).get("hexLayout", {})
 	var layout := func(hex: String) -> Dictionary: return CampaignLayout.layout(table, hex)
 	var stacks: Array = ScorpionView.map_stacks(state, data, layout)
@@ -69,6 +96,14 @@ static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, 
 			actions.append({"key": "action:%d:draw" % revision, "label": "抽取警戒营（%s）" % str(step.get("hex", "")),
 				"kind": "command", "actions": [{"type": "setup-draw", "stepId": str(step.get("id", ""))}]})
 		"confirm":
+			var unit: Dictionary = state.opening.get("units", {}).get(selected, {})
+			if unit.get("side") == actor:
+				var marked := unit.has("reserve")
+				if marked or CampaignSetup.reserve_check(state, actor, selected, data).ok:
+					actions.append({"key": "action:%d:reserve" % revision,
+						"label": "取消预备" if marked else "标为预备（5.7）", "kind": "command",
+						"actions": [{"type": CampaignSetup.TYPE_UNMARK if marked else CampaignSetup.TYPE_MARK,
+							"unitId": selected}]})
 			actions.append({"key": "action:%d:confirm" % revision,
 				"label": "结束%s初设" % SIDE_NAMES.get(actor, actor), "kind": "command",
 				"actions": [{"type": "setup-confirm", "stepId": str(step.get("id", ""))}]})
@@ -131,52 +166,16 @@ static func _playing(record: Dictionary, selection: Dictionary, data: Dictionary
 							entry_hex],
 						"kind": "command", "actions": [{"type": "place-arrival",
 							"arrivalId": str(entry.get("id", "")), "hex": entry_hex}]})
-				if pending.is_empty():
+				var supplies := FixedReinforcements.supply_choices(state, data, viewer)
+				for id: String in supplies:
+					var row: Dictionary = supplies[id]
+					var unit: Dictionary = state.opening.units[id]
+					actions.append({"key": "action:%d:arrival-supply:%s" % [revision, id],
+						"label": "接收 %dT 补给 → %s" % [int(row.tokens), _name(data, str(unit.definition))],
+						"kind": "command", "actions": [{"type": "place-fixed-reinforcement-supply", "unitId": id}]})
+				if pending.is_empty() and supplies.is_empty():
 					actions.append({"key": "action:%d:reinforcement" % revision, "label": "完成增援开局（1.7）",
 						"kind": "command", "actions": [{"type": "complete-reinforcement"}]})
-			"movement":
-				actions.append({"key": "action:%d:movement" % revision, "label": "结束移动段（6.0）",
-					"kind": "command", "actions": [{"type": "complete-movement"}]})
-			"supply":
-				var stage: Dictionary = SupplyStage.view(state, data, viewer)
-				match str(stage.get("segment", "")):
-					"stock-recovery":
-						actions.append({"key": "action:%d:supply-recovery" % revision,
-							"label": "完成内部补给恢复（12.6）", "kind": "command",
-							"actions": [{"type": "complete-campaign-stock-recovery"}]})
-					"trace-and-feeding":
-						var pending: Array = stage.get("pending", [])
-						for entry: Dictionary in pending:
-							actions.append({"key": "action:%d:trace-%s" % [revision, str(entry.get("formation", ""))],
-								"label": "选定 trace 锚点：%s → %s" % [str(entry.get("formation", "")),
-									str(entry.get("anchor", ""))],
-								"kind": "command", "actions": [{"type": "choose-campaign-formation-trace",
-									"formation": str(entry.get("formation", "")), "anchor": str(entry.get("anchor", ""))}]})
-						if pending.is_empty() and not bool(stage.get("checked", false)):
-							actions.append({"key": "action:%d:supply-attrition-check" % revision,
-								"label": "检查缺补给损耗（12.8）", "kind": "command",
-								"actions": [{"type": "check-campaign-attrition"}]})
-					"attrition":
-						var window_value: Variant = state.get("supplyPhase")
-						var attrition_stacks: Array = []
-						if window_value is Dictionary:
-							attrition_stacks = (window_value as Dictionary).get("attrition", [])
-						for item: Dictionary in attrition_stacks:
-							if item.get("assigned") == true:
-								continue
-							var due := int(item.get("losses", 0))
-							for raw: Variant in item.get("units", []):
-								var id := str(raw)
-								var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
-								var remaining := maxi(1, int(unit.get("printedSteps", 1))) - int(unit.get("stepsLost", 0))
-								if remaining < due:
-									continue
-								actions.append({"key": "action:%d:attrition-%s" % [revision, id],
-									"label": "损耗：%s" % _name(data, str(unit.get("definition", id))),
-									"kind": "command", "actions": [{"type": "assign-campaign-attrition",
-										"hex": str(item.get("hex", "")),
-										"allocation": [{"unitId": id, "steps": due}]}]})
-							break
 	var frame := {"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": [],
 		"mapStacks": stacks, "selectedUnits": [] if selected == "" else [selected], "targets": [], "route": []}
 	return {

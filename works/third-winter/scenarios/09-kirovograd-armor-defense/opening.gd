@@ -27,12 +27,14 @@ static func create_record(facts: Dictionary, seed: float, data: Dictionary = {})
 		"alertPool": (board.get("alertPool", []) as Array).duplicate(true),
 		"alertProfiles": (board.get("alertProfiles", {}) as Dictionary).duplicate(true),
 		"drawnAlerts": [],
+		"kgMarkers": (board.get("kgMarkers", {}) as Dictionary).duplicate(true),
 		"weather": (board.get("weather", {"ground": "freeze", "flight": "limited"}) as Dictionary).duplicate(true),
 		"first": str(board.get("first", "soviet")),
 		"dates": (board.get("dates", []) as Array).duplicate(),
 		"kirovogradHex": str(setup.get("kirovogradHex", "")),	}
 	var state := {
 		"kind": "setup",
+		"cursor": {"phase": "setup"},
 		"opening": opening,
 		"setup": {
 			"order": order.duplicate(),

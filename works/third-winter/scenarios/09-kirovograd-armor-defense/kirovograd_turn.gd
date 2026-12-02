@@ -2,17 +2,23 @@ extends RefCounted
 
 ## TTW S09 p.62–64 — 玩家回合骨架：飞机整备 → 增援 → 移动 → 补给入口。
 ## 增援按 13.6 的印刷入场格落子；移动按 OCS 6.0 与 TTW TEC，29 坦克军按 p.62 在释放前不得移动。
-## 补给收口后停在反应阶段入口。
+## 玩家回合的后半段委托给作品层共用阶段。
 
 const Result := preload("res://scripts/core/result.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const FixedReinforcements := preload("res://works/third-winter/rules/fixed_reinforcements.gd")
+const Objectives := preload("res://works/third-winter/rules/scenario_objectives.gd")
+const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
+const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
+const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const FormationHold := preload("res://works/third-winter/rules/formation_hold.gd")
 
 const TYPE_REFIT := "complete-refit"
 const TYPE_ARRIVAL := "place-arrival"
+const TYPE_SUPPLY_ARRIVAL := "place-fixed-reinforcement-supply"
 const TYPE_REINFORCEMENT := "complete-reinforcement"
 const TYPE_MOVE := "ground-move"
 const TYPE_FUEL := "fuel-campaign-unit"
@@ -21,45 +27,90 @@ const MOVE_TYPES := [TYPE_MOVE, TYPE_FUEL, TYPE_END_MOVEMENT]
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	# 旧存档与 09 的视图仍暴露顶层盘面。进入规则时对齐，成功后以共用模块的写回为准。
+	var opening: Dictionary = state.get("opening", {})
+	for key: String in ["units", "pieces"]:
+		if state.has(key):
+			opening[key] = state[key]
+	state["opening"] = opening
+	Objectives.prepare_control(state, data)
+	if state.get("cursor", {}).get("phase") == "movement" and not state.has("movementSegment"):
+		state["movementSegment"] = "movement"
+		state["groundMovement"] = {"moved": state.get("moved", [])}
+	var outcome := _apply_action(state, actor, action, data)
+	if outcome.ok:
+		var next: Dictionary = outcome.value
+		for key: String in ["units", "pieces", "dumps"]:
+			if next.opening.has(key):
+				next[key] = next.opening[key]
+		if next.get("cursor", {}).get("phase") == "movement":
+			next["moved"] = next.get("groundMovement", {}).get("moved", [])
+		Objectives.record_liberation(next, data)
+	return outcome
+
+
+static func _apply_action(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
-	_canonical(state)
-	# 12.6/12.8/12.10e 补给段：恢复 → trace/喂食 → 损耗 → 收口；收口后停在 reaction 入口。
-	if str(state.get("cursor", {}).get("phase", "")) == "supply":
+	var phase := str(state.get("cursor", {}).get("phase", ""))
+	if kind == TYPE_MOVE and phase != "movement":
+		return Result.failure("movement_phase", "当前不是移动阶段")
+	if phase == "supply":
 		return SupplyStage.apply(state, actor, action, data)
+	if kind in [CampaignMovement.TYPE_MOVE, CampaignOverrun.TYPE_OVERRUN]:
+		var movers: Array = action.get("movers", []) if action.get("movers") is Array else []
+		for mover: Variant in movers:
+			if mover is Dictionary and _held(state, str(mover.get("id", "")), data):
+				return Result.failure("movement_hold", "29 坦克军尚未释放")
+		for id: Variant in action.get("attackers", []) if action.get("attackers") is Array else []:
+			if _held(state, str(id), data):
+				return Result.failure("movement_hold", "29 坦克军尚未释放")
+		if _held(state, str(action.get("unitId", "")), data):
+			return Result.failure("movement_hold", "29 坦克军尚未释放")
+	if kind in [CampaignKampfgruppe.TYPE_ROLL, CampaignKampfgruppe.TYPE_CLAIM,
+			CampaignKampfgruppe.TYPE_PLACE, CampaignKampfgruppe.TYPE_RECALL, CampaignKampfgruppe.TYPE_SUPPLY]:
+		return CampaignKampfgruppe.apply(state, actor, action, data)
+	if kind == CampaignOverrun.TYPE_OVERRUN:
+		return CampaignOverrun.apply(state, actor, action, data, phase == "reaction")
+	if state.get("combat") is Dictionary and kind in [
+			CampaignCombat.TYPE_RESOLVE, CampaignCombat.TYPE_DEFENDER_OPTION, CampaignCombat.TYPE_ADVANCE]:
+		return CampaignCombat.apply(state, actor, action, data)
+	if phase == "reaction":
+		return CampaignReaction.apply(state, actor, action, data)
+	if phase in ["combat", "exploitation", "cleanup"]:
+		return CampaignCombat.apply(state, actor, action, data, Objectives.finish_game)
+	if CampaignCombat.movement_barrage_open(state, data) and kind in [
+			CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN, CampaignCombat.TYPE_BARRAGE_LOSS]:
+		return CampaignCombat.apply(state, actor, action, data)
 	match kind:
 		TYPE_REFIT:
-			return _complete_refit(state, actor)
+			return _complete_refit(state, actor, data)
 		TYPE_ARRIVAL:
 			return FixedReinforcements.place(state, actor, action, data)
+		TYPE_SUPPLY_ARRIVAL:
+			return FixedReinforcements.place_supply(state, actor, action, data)
 		TYPE_REINFORCEMENT:
 			return _complete_reinforcement(state, actor, data)
 		TYPE_MOVE:
 			return _move(state, actor, action, data)
 		TYPE_FUEL:
-			var fueled := CampaignFuel.apply(state, actor, action, data)
-			if fueled.ok and fueled.value is Dictionary:
-				# CampaignFuel 只改 opening.units；回合骨架以 units 为准，重新合流。
-				(fueled.value as Dictionary)["units"] = (fueled.value as Dictionary)["opening"]["units"]
-			return fueled
+			return CampaignFuel.apply(state, actor, action, data)
+		CampaignMovement.TYPE_MODE, CampaignMovement.TYPE_MOVE, CampaignMovement.TYPE_END_MOVEMENT, CampaignMovement.TYPE_END_PHASE:
+			return CampaignMovement.apply(state, actor, action, data)
 		TYPE_END_MOVEMENT:
 			return _complete_movement(state, actor)
 	return Result.failure("unsupported_action", "该机制尚未接入原生 09 对局")
 
 
-## 外层 CommandLog 深拷贝会把 units 与 opening.units 拆成两份；本层以 units 为准重新合流。
-static func _canonical(state: Dictionary) -> void:
-	var opening: Variant = state.get("opening")
-	var units: Variant = state.get("units")
-	if opening is Dictionary and units is Dictionary:
-		(opening as Dictionary)["units"] = units
-
-
-static func _complete_refit(state: Dictionary, actor: String) -> Dictionary:
+static func _complete_refit(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "aircraft-refit":
 		return Result.failure("refit_phase", "当前不是飞机整备阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束飞机整备")
+	var windows: Dictionary = data.get("setup", {}).get("airSupportThroughTurn", {})
+	for piece: Dictionary in state.get("opening", {}).get("pieces", []):
+		if piece.get("side") == actor and CampaignCombat.off_map_air_support(data, piece.get("location", {})):
+			piece["active"] = int(state.get("turn", 1)) <= int(windows.get(actor, 0))
 	state["cursor"] = {"phase": "reinforcement", "phasing": actor, "first": str(cursor.get("first", actor))}
 	state["window"] = {"stage": "opening", "turn": int(state.get("turn", 1)), "side": actor, "placed": []}
 	return Result.success(state)
@@ -75,10 +126,13 @@ static func _complete_reinforcement(state: Dictionary, actor: String, data: Dict
 	if str(window.get("stage", "")) != "opening":
 		return Result.failure("reinforcement_closed", "增援阶段已经结束")
 	var pending := FixedReinforcements.pending_arrivals(state, data, actor)
-	if not pending.is_empty():
-		return Result.failure("arrivals_pending", "先落位本回合的增援算子")
+	if not pending.is_empty() or not FixedReinforcements.supply_choices(state, data, actor).is_empty():
+		return Result.failure("arrivals_pending", "先落位本回合的增援算子与补给")
+	FixedReinforcements.settle_hq_supply(state, data, actor)
 	state["cursor"] = {"phase": "movement", "phasing": actor, "first": str(cursor.get("first", actor))}
 	state["moved"] = []
+	state["movementSegment"] = "movement"
+	state["groundMovement"] = {}
 	return Result.success(state)
 
 
@@ -88,7 +142,8 @@ static func _complete_movement(state: Dictionary, actor: String) -> Dictionary:
 		return Result.failure("movement_phase", "当前不是移动阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束移动阶段")
-	# 补给阶段（12.6/12.8）尚未迁移；先把回合光标停在入口，后续切片从这里接。
+	state.erase("supplyPhase")
+	state.erase("movementSegment")
 	state["cursor"] = {"phase": "supply", "phasing": actor, "first": str(cursor.get("first", actor))}
 	return Result.success(state)
 
@@ -101,12 +156,15 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var checked := check_move(state, actor, unit_id, path, data)
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("errorCode", "movement")), str(checked.get("message", "移动失败")))
-	state["units"][unit_id]["hex"] = str(checked.to)
-	var moved: Array = (state.get("moved", []) as Array).duplicate()
-	if not moved.has(unit_id):
-		moved.append(unit_id)
-	state["moved"] = moved
-	return Result.success(state)
+	state["movementSegment"] = "movement"
+	var progress: Dictionary = state.get("groundMovement", {})
+	progress["moved"] = state.get("moved", [])
+	state["groundMovement"] = progress
+	var outcome := CampaignMovement.apply(state, actor,
+		{"type": CampaignMovement.TYPE_MOVE, "unitId": unit_id, "path": path}, data)
+	if outcome.ok:
+		outcome.value["moved"] = outcome.value.groundMovement.get("moved", [])
+	return outcome
 
 
 ## 视图与规则共用同一套校验；不改盘面。
@@ -114,11 +172,7 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 ## 剧本层不再维护第二份 ZOC／最低移动／横渡／天气／燃料实现。
 static func check_move(state: Dictionary, actor: String, unit_id: String, path: Array, data: Dictionary) -> Dictionary:
 	var units: Dictionary = state.get("units", {})
-	var unit: Dictionary = units.get(unit_id, {})
-	var city := str(state.get("kirovogradHex", ""))
-	if city == "":
-		city = str(data.get("setup", {}).get("kirovogradHex", ""))
-	if FormationHold.blocks_move(unit, units, data, city):
+	if _held(state, unit_id, data):
 		return _refuse("movement_hold", "29 坦克军尚未释放")
 	# 回合骨架以 `units` 为准、移动进度记在 `moved`；L2 读 `opening.units` 与
 	# `groundMovement.moved`，这里只做形状适配，规则本身不复制。
@@ -133,6 +187,16 @@ static func check_move(state: Dictionary, actor: String, unit_id: String, path: 
 		return _refuse(str(checked.get("errorCode", "movement")),
 			str(checked.get("errorMessage", str(checked.get("message", "移动失败")))))
 	return checked
+
+
+static func _held(state: Dictionary, unit_id: String, data: Dictionary) -> bool:
+	var units: Dictionary = state.get("units", {})
+	var city := str(state.get("kirovogradHex", ""))
+	if city == "":
+		city = str(data.get("setup", {}).get("kirovogradHex", ""))
+	if state.get("liberatedObjective") == true:
+		return false
+	return FormationHold.blocks_move(units.get(unit_id, {}), units, data, city)
 
 
 static func _refuse(code: String, message: String) -> Dictionary:

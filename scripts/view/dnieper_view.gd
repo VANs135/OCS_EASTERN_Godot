@@ -493,6 +493,16 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	return []
 
 
+## 待决结果与地形选择同时出现在侧栏和目标格菜单。
+static func result_controls(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	var pending: Variant = state.get("barrage")
+	if not pending is Dictionary:
+		pending = state.get("combat")
+	if not pending is Dictionary:
+		return []
+	return DnieperMenu.build(state, {}, data, viewer, str(pending.get("target", "")), "", revision)
+
+
 static func _front_assignments(state: Dictionary, data: Dictionary, viewer: String,
 		id: String, revision: int) -> Array:
 	var rows: Array = []

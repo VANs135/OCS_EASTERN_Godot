@@ -36,6 +36,8 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 				rows[index].key = "action:%d:rebuild-menu:%d" % [revision, index]
 	elif phase == "movement" and str(state.get("movementSegment", "")) == "movement":
 		rows = _overrun_rows(state, selection, data, viewer, hex, unit_id, revision)
+	elif CampaignCombat.movement_barrage_open(state, data) and state.get("barrage") == null:
+		rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 	elif FrontBarrage.window_open(state, viewer) and state.get("barrage") == null:
 		rows = _front_barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 	elif phase == "reaction" and str(state.get("lateTurnSegment", "")) == "movement":
@@ -191,7 +193,7 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 				"supply": {"source": {"kind": "dump", "hex": dump_hex}}}]))
 	# OCS 10.2/14.7：现役飞机可对同格做空军炮击（无补给费，最多四架）；战斗阶段只有炮兵。
 	var aircraft := _aircraft_for(state, data, viewer, hex)
-	if not aircraft.is_empty() and str(cursor.get("phase", "")) != "combat" \
+	if not aircraft.is_empty() and CampaignCombat.air_barrage_available(state, data, viewer) \
 			and not CampaignCombat._phase_barraged(state, hex):
 		rows.append(_row(revision, rows.size(), "空军炮击", [{"type": "declare-campaign-barrage",
 			"aircraft": aircraft, "target": hex}]))
@@ -211,10 +213,11 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 				or piece.get("active") != true:
 			continue
 		var location: Variant = piece.get("location")
-		if not location is Dictionary or str((location as Dictionary).get("kind", "")) != "hex":
+		if not location is Dictionary:
 			continue
-		var base_hex := str((location as Dictionary).get("hex", ""))
-		if base_hex == "":
+		var off_map := CampaignCombat.off_map_air_support(data, location)
+		var base_hex := str(location.get("hex", ""))
+		if not off_map and (location.get("kind") != "hex" or base_hex == ""):
 			continue
 		var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
 		var key := "moveStats" if piece.get("reduced") == true else "combatStats"
@@ -230,7 +233,7 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 		if not (range is int or range is float):
 			continue
 		var distance := CampaignCombat._distance(neighbors, base_hex, target, int(range))
-		if distance > int(range):
+		if not off_map and distance > int(range):
 			continue
 		candidates.append({"id": str(piece.get("id", "")), "bombing": float(bombing)})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:

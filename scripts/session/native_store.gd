@@ -183,8 +183,10 @@ static func restore(saved: Variant, fingerprint: String, data: Dictionary) -> Di
 		return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 	for id: String in units:
 		var unit: Variant = units[id]
-		if not unit is Dictionary or str(unit.get("definition", "")).is_empty() \
-				or not hexes.has(str(unit.get("hex", ""))):
+		if not unit is Dictionary or str(unit.get("definition", "")).is_empty():
+			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
+		var hex := str(unit.get("hex", ""))
+		if not hexes.has(hex) and not (hex == "" and unit.get("deadPile") == true):
 			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 	for piece: Variant in pieces:
 		if not piece is Dictionary or str(piece.get("definition", "")).is_empty():

@@ -27,6 +27,7 @@ const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortr
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
@@ -52,7 +53,8 @@ const SEGMENTS := {
 const BARRAGE_PHASES := ["reaction", "combat", "exploitation"]
 
 
-static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
+static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {},
+		finish_game: Callable = Callable()) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	match kind:
 		TYPE_SEGMENT:
@@ -74,7 +76,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_EXPLOIT_END:
 			return _complete_exploitation(state, actor)
 		TYPE_CLEANUP_END:
-			return _complete_cleanup(state, actor, data)
+			return _complete_cleanup(state, actor, data, finish_game)
 		TYPE_MOVE:
 			return CampaignMovement.apply(state, actor, action, data, false)
 		TYPE_RELEASE:
@@ -167,7 +169,8 @@ static func _complete_exploitation(state: Dictionary, actor: String) -> Dictiona
 
 
 ## 清整（OCS 13.8/12.5b）：解除 DG、清油料与阶段账本，然后换手或进下一回合。
-static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary = {}) -> Dictionary:
+static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary,
+		finish_game: Callable) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "cleanup":
 		return Result.failure("campaign_cleanup_closed", "当前不是清整阶段")
@@ -191,10 +194,11 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	next.erase("groundMovement")
 	next.erase("lateTurnSegment")
 	next.erase("movementSegment")
-	CampaignVictory.settle_cleanup(next, actor)
-	var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
-	if sudden != "":
-		return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
+	if not finish_game.is_valid():
+		CampaignVictory.settle_cleanup(next, actor)
+		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
+		if sudden != "":
+			return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
 	if phasing == first:
 		# 第一玩家清理后交给第二玩家：从飞机整备开始，不跳增援与补给。
 		next.cursor = {"first": first, "phasing": _opponent(first), "phase": "aircraft-refit"}
@@ -202,6 +206,8 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 		# 第二玩家清理后进回合末，下一回合重新从天气判定开始。
 		# TTW 5.0：第 63 回合（1944-04-26）打完即按 VP 判定胜负。
 		if int(next.get("turn", 1)) >= int(next.get("totalTurns", 63)):
+			if finish_game.is_valid():
+				return Result.success(finish_game.call(next, data))
 			var winner := CampaignVictory.result_for(CampaignVictory.score(next))
 			return Result.success(CampaignVictory.finish(next, winner, "turn-63"))
 		next["turn"] = int(next.get("turn", 1)) + 1
@@ -219,6 +225,30 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 
 # ── 地面炮击（OCS 10.0） ──────────────────────────────────────────
 
+static func movement_barrage_open(state: Dictionary, data: Dictionary) -> bool:
+	return data.get("setup", {}).get("movementBarrage") == true \
+		and state.get("cursor", {}).get("phase") == "movement" and state.get("movementSegment") == "barrage"
+
+
+static func _barrage_segment_open(state: Dictionary, data: Dictionary) -> bool:
+	if movement_barrage_open(state, data):
+		return true
+	return state.get("cursor", {}).get("phase") in BARRAGE_PHASES and state.get("lateTurnSegment") == "shooting"
+
+
+## 剧本指定空援按己方移动射击环节与数据包的到期回合放行。
+static func air_barrage_available(state: Dictionary, data: Dictionary, actor: String) -> bool:
+	var windows: Dictionary = data.get("setup", {}).get("airSupportThroughTurn", {})
+	if windows.is_empty():
+		return state.get("cursor", {}).get("phase") != "combat"
+	return movement_barrage_open(state, data) and int(state.get("turn", 1)) <= int(windows.get(actor, 0))
+
+
+static func off_map_air_support(data: Dictionary, location: Dictionary) -> bool:
+	return location.get("kind") == "off-map-air" \
+		and not (data.get("setup", {}).get("airSupportThroughTurn", {}) as Dictionary).is_empty()
+
+
 static func _declare_barrage(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	if action.get("aircraft") is Array and not (action.get("aircraft") as Array).is_empty():
 		# 14.7a：空军不能与火炮/舰炮合并成一次炮击。
@@ -227,10 +257,10 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		return _declare_air_barrage(state, actor, action, data)
 	var cursor: Dictionary = state.get("cursor", {})
 	var front_volley := FrontBarrage.window_open(state, actor)
-	if not front_volley and (not BARRAGE_PHASES.has(str(cursor.get("phase", ""))) \
+	if not front_volley and (not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
 			or CampaignMovement.acting_side(cursor) != actor):
 		return Result.failure("barrage_phase", "当前阶段不能炮击")
-	if not front_volley and str(state.get("lateTurnSegment", "")) != "shooting":
+	if not front_volley and not _barrage_segment_open(state, data):
 		return Result.failure("barrage_segment", "炮击只在射击段进行")
 	if front_volley and FrontBarrage.active(state).is_empty():
 		return Result.failure("front_barrage_marker", "先在目标格放置就绪的方面军炮兵标记")
@@ -313,7 +343,9 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 	var column := _barrage_column(table, roundi(volley))
 	if column < 0:
 		return Result.failure("barrage_column", "炮击强度越界")
-	var cost := 0 if front_volley else int((table.get("costs", []) as Array)[column])
+	var base_cost := 0 if front_volley else int((table.get("costs", []) as Array)[column])
+	var price: Dictionary = data.get("setup", {}).get("artillerySupplyCost", {}).get(actor, {})
+	var cost := SeriesArtillery.supply_cost(base_cost, float(price.get("factor", 1.0)), int(price.get("minimum", 0)))
 	var next: Dictionary = state.duplicate(true)
 	if front_volley:
 		FrontBarrage.record_volley(next, target, positions)
@@ -362,9 +394,10 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	# 10.0e-D：战斗阶段只有炮兵可以炮击。
 	if str(cursor.get("phase", "")) == "combat":
 		return Result.failure("barrage_air_phase", "战斗阶段只有炮兵可以炮击")
-	if not BARRAGE_PHASES.has(str(cursor.get("phase", ""))) or CampaignMovement.acting_side(cursor) != actor:
-		return Result.failure("barrage_phase", "当前阶段不能炮击")
-	if str(state.get("lateTurnSegment", "")) != "shooting":
+	if not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
+			or CampaignMovement.acting_side(cursor) != actor or not air_barrage_available(state, data, actor):
+		return Result.failure("barrage_phase", "当前阶段或回合不能出动空中支援")
+	if not _barrage_segment_open(state, data):
 		return Result.failure("barrage_segment", "炮击只在射击段进行")
 	if state.get("barrage") != null or state.get("combat") != null:
 		return Result.failure("barrage_pending", "先结算当前炮击")
@@ -401,17 +434,20 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		if _used_aircraft(state, piece_id):
 			return Result.failure("barrage_aircraft", "该飞机本阶段已经炮击过：%s" % piece_id)
 		var location: Variant = piece.get("location")
-		if not location is Dictionary or str((location as Dictionary).get("kind", "")) != "hex":
-			return Result.failure("barrage_aircraft", "该飞机不在机场：%s" % piece_id)
+		if not location is Dictionary or (location.get("kind") != "hex" and not off_map_air_support(data, location)):
+			return Result.failure("barrage_aircraft", "该飞机不在可用基地：%s" % piece_id)
 		var base_hex := str((location as Dictionary).get("hex", ""))
 		var factor := _aircraft_bombing(piece, definitions)
 		var range := _aircraft_range(piece, definitions)
 		if factor <= 0:
 			return Result.failure("barrage_aircraft", "该飞机没有轰炸值：%s" % piece_id)
-		if base_hex == "" or _distance(neighbors, base_hex, target, range) > range:
-			return Result.failure("barrage_range", "目标超出飞机航程：%s" % piece_id)
-		if _distance(neighbors, base_hex, target, 10) > 10:
+		if off_map_air_support(data, location):
 			short_range = false
+		else:
+			if base_hex == "" or _distance(neighbors, base_hex, target, range) > range:
+				return Result.failure("barrage_range", "目标超出飞机航程：%s" % piece_id)
+			if _distance(neighbors, base_hex, target, 10) > 10:
+				short_range = false
 		strength += factor
 		ids.append(piece_id)
 	var table_res := _load_table("ocs-v43-barrage.json")
@@ -1613,7 +1649,8 @@ static func _load_table(file_name: String) -> Dictionary:
 ## 回合日期轨（TTW 半周轨）：数据包 `view.turnDates` 按回合号给日期；
 ## 缺表时退回"每回合 +1 天"，仅作无日历数据的兜底。
 static func _next_date(date: String, turn: int, data: Dictionary) -> String:
-	var dates: Variant = (data.get("view", {}) as Dictionary).get("turnDates", [])
+	var view: Dictionary = data.get("view", {})
+	var dates: Variant = view.get("turnDates", view.get("dates", []))
 	if dates is Array and turn >= 1 and turn <= (dates as Array).size():
 		var scheduled := str((dates as Array)[turn - 1])
 		if scheduled != "":

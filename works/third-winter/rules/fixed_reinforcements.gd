@@ -3,6 +3,7 @@ extends RefCounted
 ## OCS 13.6：按回合和阵营领取增援，在数据包指定的固定入场格落子。
 
 const Result := preload("res://scripts/core/result.gd")
+const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 
 ## 本回合尚未落位的增援条目。
@@ -62,20 +63,24 @@ static func place(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.success(state)
 
 
-## 增援只带 definition/side；印刷值从 definition 可导出字段装配，AR 未导出时登记缺项。
+## 增援只带 definition/side；战斗资格和可用印刷数值从编目读入。
 static func _counter(side: String, hex: String, definition: String, template: Dictionary) -> Dictionary:
 	var kind := str(template.get("kind", "land"))
 	var move_stats: Variant = template.get("moveProfile")
 	var move_profile: Dictionary = move_stats if move_stats is Dictionary else {}
 	var combat_stats: Variant = template.get("combatStats")
 	var combat: Dictionary = combat_stats if combat_stats is Dictionary else {}
+	var attack: Variant = combat.get("attack")
+	var has_attack := attack is int or attack is float
+	var land_combat: bool = kind == "land" and template.get("category") != "transport"
 	var unit := {
 		"definition": definition, "side": side, "kind": kind, "hex": hex,
-		"combat": kind in ["land", "hq"],
+		"combat": land_combat or kind == "hq",
+		"attackCapable": land_combat and has_attack and combat.get("defensiveOnly") != true,
 		"mobility": str(move_profile.get("mobility", "leg")),
 		"allowance": move_profile.get("allowance", 0),
 		"printedRe": int(template.get("re", 1)), "currentRe": int(template.get("re", 1)),
-		"stepsLost": 0, "strength": combat.get("attack", 0), "mode": "combat",
+		"stepsLost": 0, "strength": attack if has_attack else 0, "mode": "combat",
 		"antiTank": int(template.get("antiTank", 0)), "combatClass": str(template.get("combatClass", "")),
 		"fueled": false,
 	}
@@ -83,9 +88,50 @@ static func _counter(side: String, hex: String, definition: String, template: Di
 		unit["abilities"] = (template.abilities as Array).duplicate()
 	if template.get("hqKind") != null:
 		unit["hqKind"] = str(template.hqKind)
-	if template.has("actionRating"):
-		unit["actionRating"] = int(template.actionRating)
+	var rating: Variant = template.get("actionRating", combat.get("artRange"))
+	if rating is int or rating is float:
+		unit["actionRating"] = int(rating)
 	return unit
+
+
+## 按印刷配额发放增援补给。指定任选 HQ 的一方在增援窗口选定位置。
+static func supply_choices(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var quota: Array = data.get("setup", {}).get("fixedSupply", {}).get(side, {}).get("chooseHqTokens", [])
+	var turn_index := int(state.get("turn", 1)) - 1
+	if turn_index < 0 or turn_index >= quota.size() or state.get("window", {}).get("supplyPlaced") == true:
+		return {}
+	var choices := {}
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if unit.get("side") != side or unit.get("kind") != "hq" or str(unit.get("hex", "")) == "":
+			continue
+		choices[id] = {"hex": str(unit.hex), "tokens": int(quota[turn_index])}
+	return choices
+
+
+static func place_supply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if cursor.get("phase") != "reinforcement" or cursor.get("phasing") != actor \
+			or state.get("window", {}).get("stage") != "opening":
+		return Result.failure("reinforcement_phase", "只能在本方增援阶段接收固定补给")
+	var choices := supply_choices(state, data, actor)
+	var chosen: Dictionary = choices.get(str(action.get("unitId", "")), {})
+	if chosen.is_empty():
+		return Result.failure("arrival_supply_hq", "请选择本回合可接收补给的本方 HQ")
+	Supply.credit_dump(state, actor, str(chosen.hex), int(chosen.tokens))
+	state.window["supplyPlaced"] = true
+	return Result.success(state)
+
+
+static func settle_hq_supply(state: Dictionary, data: Dictionary, actor: String) -> void:
+	var rule: Dictionary = data.get("setup", {}).get("fixedSupply", {}).get(actor, {})
+	var hq_kinds: Array = rule.get("hqKinds", [])
+	var definitions: Array = rule.get("hqDefinitions", [])
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		var hex := str(unit.get("hex", ""))
+		if unit.get("side") == actor and unit.get("kind") == "hq" and hex != "" \
+				and (unit.get("hqKind") in hq_kinds or unit.get("definition") in definitions):
+			Supply.credit_dump(state, actor, hex, int(rule.get("tokensPerHq", 0)))
 
 
 static func entry_hex(data: Dictionary) -> String:

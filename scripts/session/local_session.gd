@@ -116,6 +116,10 @@ func _is_kirovograd_session() -> bool:
 	return _is_kirovograd(_data)
 
 
+func _uses_kirovograd_campaign_controls() -> bool:
+	return _is_kirovograd_session() and KirovogradView.uses_campaign_controls(_record.state)
+
+
 func _is_gotterdammerung_session() -> bool:
 	return _is_gotterdammerung(_data)
 
@@ -157,6 +161,10 @@ static func resume(data: Dictionary, record: Dictionary, saved: Dictionary = {})
 			return Result.failure("save_series_rules", "存档的 OCS 通规版本、实现版本或选项与当前对局不同。原存档已保留。")
 	var session: RefCounted = load(SESSION_PATH).new(assembly.value)
 	session._record = record.duplicate(true)
+	for receipt: Dictionary in record.get("receipts", []):
+		var id := str(receipt.get("id", ""))
+		if id.begins_with("native:"):
+			session._command_count = maxi(session._command_count, int(id.trim_prefix("native:")))
 	session._shown = session.project(session._actor())
 	return Result.success(session)
 
@@ -294,7 +302,7 @@ func _board_left(request: Dictionary) -> Dictionary:
 	var hit := _hit_at(request)
 	if hit.is_empty():
 		return Result.success(_shown)
-	if _is_kirovograd_session():
+	if _is_kirovograd_session() and not _uses_kirovograd_campaign_controls():
 		var step := KirovogradView.active_step(_record.state)
 		var hex := str(hit.get("hex", ""))
 		if str(step.get("kind", "")) == "place" and (step.get("destinations", []) as Array).has(hex):
@@ -315,7 +323,7 @@ func _board_left(request: Dictionary) -> Dictionary:
 		_selection = {} if hex.is_empty() else {"hex": hex}
 		_shown = _render()
 		return Result.success(_shown)
-	if _is_dnieper_session():
+	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
 		if _selection.has("reinforcementOrder"):
 			return _place_reinforcement(str(hit.get("hex", "")))
 		var unit_id := str(_selection.get("unitId", ""))
@@ -386,7 +394,7 @@ func _board_left(request: Dictionary) -> Dictionary:
 ## 右键动作菜单：只产出 operation，点击菜单项后由 _run 走规则层。
 func _board_menu(request: Dictionary) -> Dictionary:
 	var hit := _hit_at(request)
-	if _is_dnieper_session():
+	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
 		var hex := str(hit.get("hex", ""))
 		var unit_id := str(hit.get("unitId", ""))
 		if unit_id == "" and (hit.get("ownIds", []) as Array).size() == 1:
@@ -425,7 +433,7 @@ func _available(actions: Array) -> bool:
 ## seat_override 仅用于集成用例把待决窗口的应答方（守方/被炮击方）显式送入规则层；
 ## 缺省仍按视图席位 _actor() 解析。规则层自身的席位门禁不变。
 func _run(actions: Array, seat_override: String = "") -> Dictionary:
-	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()) and actions.size() == 1 and actions[0] is Dictionary \
+	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session() or _uses_kirovograd_campaign_controls()) and actions.size() == 1 and actions[0] is Dictionary \
 			and str(actions[0].get("type", "")) == "select-campaign-stack":
 		return _begin_stack(actions[0].get("unitIds", []))
 	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()) and actions.size() == 1 and actions[0] is Dictionary \
@@ -435,7 +443,7 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 			and str(actions[0].get("type", "")) == "toggle-front-barrage-battery":
 		return _toggle_front_battery(str(actions[0].get("unitId", "")))
 	var next := _record.duplicate(true)
-	var keep_selection := (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()) \
+	var keep_selection := (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session() or _uses_kirovograd_campaign_controls()) \
 		and actions.size() == 1 and actions[0] is Dictionary \
 		and str(actions[0].get("type", "")) == "set-campaign-mode"
 	var prior_selection: Dictionary = _selection.duplicate(true)

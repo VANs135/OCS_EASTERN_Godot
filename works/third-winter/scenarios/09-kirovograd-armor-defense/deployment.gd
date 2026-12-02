@@ -3,6 +3,7 @@ extends RefCounted
 ## TTW S09 p.62–64 — 初设流程：按 setupPlan 顺序执行放置、警戒营抽签与双方确认。
 ## 放置候选格、警戒池和算子模板均来自 09 导出包；规则层只做步骤与席位门禁。
 
+const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const FirstTurn := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/first_turn.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
@@ -18,7 +19,7 @@ static func active_step(state: Dictionary) -> Dictionary:
 	return step if step is Dictionary else {}
 
 
-static func apply_action(state: Dictionary, actor: String, action: Dictionary, _data: Dictionary = {}) -> Dictionary:
+static func apply_action(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	if str(state.get("kind", "")) != "setup":
 		return Result.failure("setup_closed", "初设已经结束")
 	var step := active_step(state)
@@ -31,6 +32,11 @@ static func apply_action(state: Dictionary, actor: String, action: Dictionary, _
 			return _place(state, step, action)
 		"setup-draw":
 			return _draw(state, step, action)
+		CampaignSetup.TYPE_MARK, CampaignSetup.TYPE_UNMARK:
+			if step.get("kind") != "confirm":
+				return Result.failure("setup_step", "先完成本方算子的初设落位")
+			state["cursor"] = {"phase": "setup"}
+			return CampaignSetup.apply(state, actor, {"type": action.type, "unitId": action.get("unitId", "")}, data)
 		"setup-confirm":
 			return _confirm(state, step, action)
 	return Result.failure("unsupported_action", "当前初设步骤不可执行此操作")
