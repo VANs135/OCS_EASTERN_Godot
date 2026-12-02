@@ -31,6 +31,9 @@ static func board(graph: Dictionary, callbacks: Dictionary) -> Dictionary:
 		"railCanTrace": rail_can_trace,
 		"traceCost": trace_cost,
 	}
+	var road_can_trace: Callable = callbacks.get("roadCanTrace", Callable())
+	if road_can_trace.is_valid():
+		result["roadCanTrace"] = road_can_trace
 	var rail_neighbors: Callable = callbacks.get("railNeighbors", Callable())
 	if rail_neighbors.is_valid():
 		result["railNeighbors"] = rail_neighbors

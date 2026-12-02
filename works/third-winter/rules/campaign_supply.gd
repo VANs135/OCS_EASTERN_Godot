@@ -142,8 +142,15 @@ static func network(data: Dictionary, side: String, ice := false, units_override
 	var rail_neighbors := func(hex: String) -> Array:
 		return _rail_neighbors(graph, hex, ice)
 	var detrainable := func(hex: String) -> bool: return unload.has(hex)
+	var road_can := func(from: String, to: String) -> bool: return _has_road(graph, from, to)
 	return SupplyTrace.network_for(data, graph, facts(data, side, units_override, control_override), side, weather,
-		cost, can_trace, rail_neighbors, detrainable)
+		cost, can_trace, rail_neighbors, detrainable, road_can)
+
+
+## 公路在图中记在格边（`edges[key].road`），没有方向性。
+static func _has_road(graph: Dictionary, from: String, to: String) -> bool:
+	var edge: Variant = graph.get("edges", {}).get(TerrainCost.edge_key(from, to), null)
+	return edge != null and edge.get("road") != null
 
 
 ## 具象补给同时写战役账与地图投影；两者同源，避免只更新一侧。

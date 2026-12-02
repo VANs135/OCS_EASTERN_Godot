@@ -28,6 +28,8 @@ var _rail_targets: Variant = null
 var _queue: Array = []
 var _connected := false
 var _source_matches: Dictionary = {}
+var _line_seen: Dictionary = {}
+var _line_can: Callable = Callable()
 var _throwing_by_hex: Variant = null
 var _coverage: Dictionary = {}
 var _hq_coverage: Variant = null
@@ -42,6 +44,7 @@ func _init(board: Dictionary, state: Dictionary) -> void:
 	_headquarters = state.get("headquarters", [])
 	_extenders = state.get("extenders", [])
 	_source_targets = TraceTargets.new(Callable(self, "_neighbors_of"))
+	_line_can = _board.get("roadCanTrace", Callable())
 
 
 static func _set_of(values: Array) -> Dictionary:
@@ -217,7 +220,38 @@ func connect_sources() -> void:
 			linked = true
 		if not linked:
 			break
+	_grow_line_network()
 	_connected = true
+
+
+## OCS v4.3 §12.6a：补给线沿公路/铁路**不限长度**，离开路网最多 5 MP。
+## 所以从补给源出发沿 road/rail 边无限延伸出的每个格都是可追溯目标；
+## 单位只要 5 MP 内能到其中之一即在补给（中途不穿敌单位与未抵消敌 ZOC）。
+func _grow_line_network() -> void:
+	if not _line_can.is_valid():
+		return
+	if not _line_seen.is_empty():
+		return
+	var queue: Array = []
+	for source: String in _sources.keys():
+		if eligible(source):
+			_line_seen[source] = true
+			queue.append(source)
+	var index := 0
+	while index < queue.size():
+		var from: String = queue[index]
+		index += 1
+		for to: String in _neighbors_of(from):
+			if _line_seen.has(to) or not eligible(to) or _unnegated.has(to):
+				continue
+			if _board.railCanTrace.call(from, to) or _line_can.call(from, to):
+				_line_seen[to] = true
+				_add_source_target(to)
+				queue.append(to)
+
+
+func _add_source_target(hex: String) -> void:
+	_source_targets.add(hex)
 
 
 func can_connect_extender(link: Dictionary) -> bool:
@@ -309,11 +343,19 @@ func prepare_trace_coverage(mobility := "truck") -> void:
 		_hq_coverage = supplied
 	for hex: String in _hq_coverage:
 		direct[hex] = 0.0
+	# 未抵消 ZOC 的格不能作为补给线端点（原生沿路模式）。
+	if _line_can.is_valid():
+		for hex: String in _unnegated.keys():
+			direct.erase(hex)
 	_coverage[mobility] = direct
 
 
 func has_trace(hex: String, mobility := "truck") -> bool:
 	if not eligible(hex):
+		return false
+	# OCS v4.3 §12.6a：补给线不得进入敌方未抵消 ZOC；单位自身处在未抵消 ZOC 时线也无从起步。
+	# 08 的 Scorpion 基准（无 roadCanTrace 回调）保留 TS 原语义，只在原生沿路模式生效。
+	if _line_can.is_valid() and _unnegated.has(hex):
 		return false
 	var prepared: Variant = _coverage.get(mobility)
 	if prepared != null:

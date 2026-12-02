@@ -27,7 +27,7 @@ static func network(graph: Dictionary, position: Dictionary, side: String, weath
 
 static func network_for(data: Dictionary, graph: Dictionary, position: Dictionary, side: String, weather: String,
 		trace_cost := Callable(), rail_override := Callable(), rail_neighbors := Callable(),
-		detrainable_override := Callable()) -> RefCounted:
+		detrainable_override := Callable(), road_override := Callable()) -> RefCounted:
 	var headquarters := []
 	for hq: Dictionary in position.get("headquarters", []):
 		var copy := hq.duplicate()
@@ -47,6 +47,8 @@ static func network_for(data: Dictionary, graph: Dictionary, position: Dictionar
 	var callbacks := {"railCanTrace": rail_fn, "detrainable": can_detrain, "traceCost": cost}
 	if rail_neighbors.is_valid():
 		callbacks["railNeighbors"] = rail_neighbors
+	if road_override.is_valid():
+		callbacks["roadCanTrace"] = road_override
 	var state := {
 		"sources": position.get("sources", []),
 		"controlled": position.get("controlled", []),
