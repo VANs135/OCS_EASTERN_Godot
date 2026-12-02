@@ -117,11 +117,15 @@ static func detrainable_hexes(data: Dictionary) -> Dictionary:
 		if level == "Minor City" or level == "Major City":
 			result[hex] = true
 	for marker: Variant in data.get("opening", {}).get("railheads", []):
+		# 01 用 {side, hex} 字典，03/05/06 只给 hex 字符串；两种形状都要认，
+		# 否则 03/05/06 的端头不在可卸车格集合里，苏军铁路 trace 无法在端头收尾。
+		var head_hex := ""
 		if marker is Dictionary:
-			var head: Dictionary = marker
-			var hex := str(head.get("hex", ""))
-			if hex != "":
-				result[hex] = true
+			head_hex = str((marker as Dictionary).get("hex", ""))
+		elif marker is String:
+			head_hex = str(marker)
+		if head_hex != "":
+			result[head_hex] = true
 	return result
 
 
