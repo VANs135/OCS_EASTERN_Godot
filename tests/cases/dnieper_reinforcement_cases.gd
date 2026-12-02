@@ -30,7 +30,33 @@ static func _check_schedule(expect: Callable, data: Dictionary) -> void:
 		var window: Dictionary = view.schedule[turn]
 		total += (window.get("axis", []) as Array).size() + (window.get("soviet", []) as Array).size()
 	expect.call(total == 672, "672 条增援令全部入包")
-	expect.call((view.get("bindings", {}) as Dictionary).size() == 659, "659 条已分类订单逐条绑定")
+	# 断言按结构走而不是写死条数：要落到算子上的订单（land/formation/hq/aircraft/transport/air-army-hq）
+	# 每条都必须有绑定；supply 与 marker 单由补给、标记两条分支接管，本就不进 bindings。
+	var unbound_kinds := ["supply", "marker"]
+	var orders_by_id := {}
+	for turn: String in view.get("schedule", {}):
+		var window: Dictionary = view.schedule[turn]
+		for side: String in ["axis", "soviet"]:
+			for raw: Variant in (window.get(side, []) as Array):
+				var order: Dictionary = raw
+				orders_by_id[str(order.get("id", ""))] = order
+	var bindings: Dictionary = view.get("bindings", {})
+	var missing := 0
+	var stray := 0
+	var blank := 0
+	for key: String in orders_by_id:
+		if unbound_kinds.has(str(orders_by_id[key].get("counterKind", ""))):
+			continue
+		if not bindings.has(key):
+			missing += 1
+	for key: String in bindings:
+		if not orders_by_id.has(key):
+			stray += 1
+		if (bindings[key] as Array).is_empty():
+			blank += 1
+	expect.call(missing == 0, "进盘订单每条都有绑定（%d 条）" % bindings.size())
+	expect.call(stray == 0, "绑定不指向不存在的增援令")
+	expect.call(blank == 0, "每条绑定都有落点")
 	expect.call(int(view.get("counts", {}).get("1", {}).get("axis", 0)) == 3
 		and int(view.get("counts", {}).get("1", {}).get("soviet", 0)) == 1,
 		"首回合轴心 3 令、苏军 1 令")
