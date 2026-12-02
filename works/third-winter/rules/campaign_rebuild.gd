@@ -136,7 +136,7 @@ static func _place_hq_recovery(state: Dictionary, actor: String, action: Diction
 		if hex not in candidate.destinations:
 			return _fail("campaign_hq_recovery_bad_destination", "该格不是此 HQ 的免费回收落点")
 		# 01 的 HQ 均为一步，按满步战斗面回图。
-		_restore_in_place(_units(state)[id], 1, 1, true, {"kind": "hex", "key": hex})
+		_restore_in_place(_units(state)[id], 1, 1, true, {"kind": "hex", "key": hex}, int(state.get("turn", 1)))
 		var recoveries: Array = state.get("hqRecoveries", [])
 		for index in range(recoveries.size()):
 			if recoveries[index].id == id and recoveries[index].result == "free-rebuild":
@@ -194,9 +194,9 @@ static func _rebuild(state: Dictionary, actor: String, action: Dictionary, data:
 		var dest_check := _check_destination(state, actor, profile, destination, data)
 		if not dest_check.ok:
 			return dest_check
-		_restore_in_place(counter, after_steps, printed, true, dest_check.value)
+		_restore_in_place(counter, after_steps, printed, true, dest_check.value, int(state.get("turn", 1)))
 	else:
-		_restore_in_place(counter, after_steps, printed, false, {})
+		_restore_in_place(counter, after_steps, printed, false, {}, int(state.get("turn", 1)))
 	ReplacementBank.spend(state, actor, payment.value)
 	state["lastRebuild"] = {"side": actor, "counterId": str(action.get("counterId", "")),
 		"inDeadPile": in_dead, "stepsRestored": steps_to_restore, "point": point,
@@ -244,7 +244,7 @@ static func _special(state: Dictionary, actor: String, action: Dictionary, data:
 		dest_value = dest_check.value
 	elif destination is Dictionary and not (destination as Dictionary).is_empty():
 		return _fail("campaign_rebuild_reduced_in_place", "图上缩编只在本格恢复，不能另选落点")
-	_restore_in_place(counter, steps_after, printed, in_dead, dest_value)
+	_restore_in_place(counter, steps_after, printed, in_dead, dest_value, int(state.get("turn", 1)))
 	ReplacementBank.spend_special(state, actor, index)
 	state["lastSpecialRebuild"] = {"side": actor, "counterId": str(action.get("counterId", "")),
 		"category": category, "inDeadPile": in_dead, "stepsRestored": steps_after - steps_before}
@@ -535,7 +535,7 @@ static func _consolidation_message(reason: String) -> String:
 
 
 static func _restore_in_place(counter: Dictionary, steps_after: int, printed: int, from_dead: bool,
-		destination: Dictionary) -> void:
+		destination: Dictionary, turn: int = 0) -> void:
 	counter["stepsLost"] = printed - steps_after
 	if counter.has("location"):
 		counter["reduced"] = steps_after < printed
@@ -556,6 +556,7 @@ static func _restore_in_place(counter: Dictionary, steps_after: int, printed: in
 	if str(destination.get("kind", "")) == "rvgk":
 		counter["hex"] = ""
 		counter["rvgkBox"] = str(destination.get("key", ""))
+		counter["rvgkTurn"] = turn
 	else:
 		counter["hex"] = str(destination.get("key", ""))
 		counter.erase("rvgkBox")

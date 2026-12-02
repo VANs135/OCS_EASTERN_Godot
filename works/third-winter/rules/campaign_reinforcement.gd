@@ -322,6 +322,8 @@ static func _place_off_map(state: Dictionary, actor: String, order: Dictionary, 
 		var counter := _counter(actor, definition_id, definition, "")
 		if kind == "rvgk":
 			counter["rvgkBox"] = box
+			# 3.5d：本回合进盒的单位不得同回合放出。
+			counter["rvgkTurn"] = int(state.get("turn", 1))
 		else:
 			counter["deadPile"] = true
 		state.opening.units[counter_id] = counter
