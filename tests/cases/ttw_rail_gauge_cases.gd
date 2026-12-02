@@ -1,7 +1,8 @@
 extends RefCounted
 
 ## 第三冬各剧本的逐边初始轨距：01 按手册逐条 "line" 原文（哪条线是苏军轨距、
-## 哪些线段被 Wrong Gauge 标记格标为德轨）落边；03/05/06/07 按 Soviet Railheads、
+## 哪些线段被 Wrong Gauge 标记格标为德轨）落边；02 用 02 版 railheads 口径
+## （三图 10 个端头 + 1944-01-26 的 3.1a 已转格）；03/05/06/07 按 Soviet Railheads、
 ## "Rail paths between these hexes and Soviet supply sources are Soviet Gauge"
 ## 与 Wrong Gauge Markers 划定，补给源按剧本 Supply Sources 加专规 3.1a 的已转格；
 ## 09 按开局战线两侧默认归属落。
@@ -19,6 +20,12 @@ const PACKS := [
 		"hubs": ["D55.5", "D55.9", "D51.21", "D55.26", "B46.3", "B32.18", "B16.28", "B16.35"],
 		"seamMarkers": ["D57.1", "D56.4", "B20.28", "B54.9"],
 		"sources": ["D62.6", "D62.19", "D62.27", "B62.15", "B62.31", "B16.35"]},
+	{"rel": "works/third-winter/data/packs/02-opening-data.json", "scenario": "02-gotterdammerung",
+		"total": 1833, "broad": 131, "standard": 1702, "sample": 8,
+		"hubs": ["D18.0", "D44.15", "D30.25", "D20.30", "B17.7", "B17.11",
+			"A60.18", "A52.19", "A48.24", "A48.33"],
+		"seamMarkers": ["A48.25", "A50.33", "D20.29", "D44.22"],
+		"sources": ["A62.14", "A62.20", "A62.3", "C62.25", "D43.0", "D18.0", "A50.34"]},
 	{"rel": "works/third-winter/data/packs/04-opening-data.json", "scenario": "04-mansteins-fire-brigade",
 		"total": 539, "broad": 39, "standard": 500, "sample": 8,
 		"hubs": ["A55.31", "A62.20"],
