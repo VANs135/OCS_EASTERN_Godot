@@ -259,9 +259,6 @@
 | rail_transport | capacity_factor | 0 | 0 | 1 |
 | rail_transport | extender_link_counts_for_cargo | 0 | 1 | 0 |
 | rail_transport | extender_link_counts_for_trace | 0 | 1 | 0 |
-| rail_transport | rail_repair_conversions | 0 | 2 | 0 |
-| rail_transport | rail_repair_needs_unload_hex | 0 | 1 | 0 |
-| rail_transport | rail_repair_relay_ok | 0 | 2 | 0 |
 | reaction_phase | reaction_can_act | 0 | 4 | 0 |
 | reaction_phase | reaction_movement_factor | 0 | 1 | 0 |
 | reinforcement | aircraft_arrival | 0 | 1 | 0 |
