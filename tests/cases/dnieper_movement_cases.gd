@@ -54,6 +54,12 @@ static func run(ctx: Dictionary) -> void:
 
 	var fuel := CampaignMovement.check(record.state, "soviet", TRACK, ["D55.26"], data)
 	expect.call(not fuel.ok and fuel.errorCode == "movement_fuel", "未加油的履带单位被拒")
+	# OCS 12.5a 只对"履带/卡车 MP 的战斗单位"要求燃料：纯运输单位即便未加油也不该被 fuel 挡。
+	var cargo_state: Dictionary = record.state.duplicate(true)
+	(cargo_state.opening.units[TRACK] as Dictionary)["combat"] = false
+	var cargo := CampaignMovement.check(cargo_state, "soviet", TRACK, ["D55.26"], data)
+	expect.call(cargo.errorCode != "movement_fuel",
+		"非战斗履带单位不因未加油被拒 · %s" % str(cargo.errorCode))
 	var blocked := CampaignMovement.check(record.state, "soviet", "campaign-setup:82", ["D47.24"], data)
 	expect.call(not blocked.ok and blocked.errorCode == "movement_blocked", "敌方战斗格阻挡移动")
 	var thawed := _record(data)

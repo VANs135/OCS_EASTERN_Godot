@@ -215,8 +215,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var mode := str(profile.get("mode", "combat"))
 	if allowance <= 0:
 		return _refuse("movement_allowance", "该算子没有移动力")
-	if mobility != "leg" and unit.get("fueled") != true:
-		return _refuse("movement_fuel", "机械化/轮式/履带单位需要先加油")
+	# OCS 12.5a：只有"履带/卡车 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
+	if unit.get("combat") != false and mobility != "leg" and unit.get("fueled") != true:
+		return _refuse("movement_fuel", "履带/卡车 MP 的战斗单位需要先加油")
 	var weather := "dry"
 	var weather_state: Variant = state.get("weather")
 	if weather_state is Dictionary:
