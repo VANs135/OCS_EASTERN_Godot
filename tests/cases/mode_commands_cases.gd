@@ -8,6 +8,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Reserves := preload("res://works/third-winter/rules/reserves.gd")
+const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 
 const FIXTURE_REL := "works/third-winter/data/packs/08-mode-commands.json"
 const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
@@ -206,6 +207,12 @@ static func _check_strat_face(ctx: Dictionary, bundle: Dictionary) -> void:
 	var moved: Dictionary = entered.value.units["strat:test"]
 	expect.call(moved.get("strat") == true and moved.get("moveMode") == true,
 		"5.8 战略模式投影到移动面并写入标记")
+	# 5.8 罚则：AR=0、不可射击/战斗——都由盘上模式状态折算进通规效果矩阵，不是另写门禁。
+	var state_of: Dictionary = CombatTerrain._ground_state(moved)
+	expect.call(str(state_of.get("marker", "")) == "strat", "5.8 盘上模式状态识别战略标记")
+	expect.call(Modes.ground_mode_effect(state_of).get("canAttack", true) != true,
+		"5.8 战略模式单位不能攻击")
+	expect.call(CombatTerrain.combat_rating(moved) == 0, "5.8 战略模式 AR=0")
 	var back: Dictionary = GroundModeActions.set_ground_mode(entered.value, "soviet",
 		{"unitId": "strat:test", "face": "combat"}, bundle)
 	expect.call(back.ok and back.value.units["strat:test"].get("strat") == null,
