@@ -7,7 +7,8 @@
 # 口径：
 #   - 判据：L1 模块内 `static func` 定义的公开函数（下划线开头的不算，视为内部辅助）。
 #   - 生产引用：在 scripts/ 与 works/ 下、且不在定义文件自身里出现的 `<任意别名>.<函数名>(`
-#     或裸调用 `函数名(`。
+#     或裸调用 `函数名(`。L1 模块之间互相组合也算生产引用——trace_path 这类底层算法
+#     本来就只被 supply_network 装配，旧口径把它误判成"没人用"。
 #   - 测试引用：tests/ 下的引用，只作旁证，不算"已接通"。
 #
 # 用法：.\tools\delegation-audit.ps1 [-Write] [-MissingOnly]
@@ -31,7 +32,7 @@ function Get-GdFiles([string]$path) {
 
 $prodFiles = @(Get-GdFiles (Join-Path $root 'scripts')) + @(Get-GdFiles (Join-Path $root 'works'))
 $testFiles = @(Get-GdFiles (Join-Path $root 'tests'))
-$prodText = ($prodFiles | Where-Object { $_.DirectoryName -notlike "*rules\series*" } | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
+$prodText = ($prodFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
 $testText = ($testFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
 
 $rows = @()
@@ -42,7 +43,9 @@ foreach ($file in (Get-GdFiles $seriesDir)) {
         $name = $m.Groups[1].Value
         # 本模块内其它函数是否引用（L1 内部复用，只作列示）
         $internal = ([regex]::Matches($text, "(?<![A-Za-z0-9_\.])$name\s*\(")).Count - 1
-        $prodHits = ([regex]::Matches($prodText, "(?<![A-Za-z0-9_])$name\s*\(")).Count
+        # 自身文件的命中要扣掉，剩下的才是别的文件里的调用（含 L1 间的组合）。
+        $selfHits = ([regex]::Matches($text, "(?<![A-Za-z0-9_])$name\s*\(")).Count
+        $prodHits = ([regex]::Matches($prodText, "(?<![A-Za-z0-9_])$name\s*\(")).Count - $selfHits
         $testHits = ([regex]::Matches($testText, "(?<![A-Za-z0-9_])$name\s*\(")).Count
         $rows += [pscustomobject]@{
             Module = $module

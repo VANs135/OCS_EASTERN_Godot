@@ -1,4 +1,4 @@
-# 判据消费者审计（2026-12-01）
+# 判据消费者审计（2026-12-02）
 | air | bracketed_value | 0 | 2 | 0 |
 | air | combat_modifier | 0 | 2 | 0 |
 | air | combat_possible | 0 | 3 | 0 |
@@ -25,7 +25,6 @@
 | air_mission | cargo_capacity_after_loss | 0 | 5 | 0 |
 | air_mission | close_range_bonus_ok | 0 | 3 | 0 |
 | air_mission | combines_with_guns | 0 | 1 | 0 |
-| air_mission | flak_affects | 0 | 9 | 0 |
 | air_mission | flak_hits | 0 | 4 | 0 |
 | air_mission | flak_loss_is_destroyed | 0 | 1 | 0 |
 | air_mission | in_patrol_zone | 0 | 4 | 0 |
@@ -87,7 +86,6 @@
 | barrage | phase_allows | 0 | 11 | 1 |
 | barrage | requires_spotter | 0 | 3 | 0 |
 | barrage | single_kind | 0 | 0 | 1 |
-| barrage | spotter_column_shift | 0 | 4 | 0 |
 | beach_assault | all_defenders_bombed_alt | 0 | 1 | 0 |
 | beach_assault | beach_assault_attacker_option | 0 | 1 | 0 |
 | beach_assault | beach_assault_outcome | 0 | 2 | 0 |
@@ -99,15 +97,12 @@
 | board | air_base_at | 0 | 2 | 0 |
 | board | air_bases | 0 | 0 | 1 |
 | board | air_bases_of | 0 | 1 | 1 |
-| board | air_history | 0 | 1 | 0 |
 | board | dump_at | 0 | 0 | 0 |
 | board | dump_parts | 0 | 4 | 1 |
-| board | stamp_of | 0 | 1 | 0 |
 | board | unit_rows | 0 | 1 | 2 |
 | board | units | 0 | 2 | 1 |
 | board | units_at | 0 | 2 | 0 |
 | board | units_of | 0 | 1 | 1 |
-| capture | dump_settlement | 0 | 4 | 0 |
 | carriers | aircraft_follow_carrier | 0 | 1 | 0 |
 | carriers | can_carrier_refit | 0 | 4 | 0 |
 | carriers | carrier_aircraft_use_normal_rules | 0 | 1 | 0 |
@@ -137,7 +132,6 @@
 | combat_terrain | supply_factor | 0 | 3 | 1 |
 | command | error_code | 0 | 3 | 0 |
 | command | validate_receipt | 0 | 2 | 0 |
-| compiled_ruleset | compile | 0 | 16 | 0 |
 | compiled_ruleset | constant | 0 | 13 | 0 |
 | compiled_ruleset | table | 0 | 4 | 0 |
 | compiled_ruleset | veto | 0 | 10 | 0 |
@@ -145,7 +139,6 @@
 | consolidation | aircraft_plan | 0 | 4 | 0 |
 | consolidation | aircraft_rejection | 0 | 1 | 2 |
 | consolidation | formation_exchange_rejection | 0 | 8 | 0 |
-| constants | entry | 0 | 5 | 0 |
 | crt | crt_lookup | 0 | 3 | 0 |
 | derivation | attrition | 0 | 3 | 0 |
 | derivation | dice | 0 | 2 | 8 |
@@ -168,9 +161,6 @@
 | engineering | train_unload_survives_switch | 0 | 1 | 0 |
 | exploitation_phase | exploitation_can_act | 0 | 5 | 0 |
 | exploitation_phase | exploitation_movement_factor | 0 | 2 | 0 |
-| exploitation_phase | step_by_id | 0 | 7 | 0 |
-| exploitation_phase | step_for_action | 0 | 11 | 0 |
-| fire_timing | allows_barrage_source | 0 | 8 | 0 |
 | fire_timing | sources_for | 0 | 4 | 1 |
 | fog_of_war | combat_reveal | 0 | 1 | 0 |
 | fog_of_war | hex_display | 0 | 6 | 0 |
@@ -186,7 +176,6 @@
 | fortification | can_build | 0 | 2 | 0 |
 | fortification | combat_drm | 0 | 2 | 0 |
 | fortification | grants_heavy_at | 0 | 2 | 0 |
-| fortification | is_combat_unit | 0 | 4 | 0 |
 | fortification | is_mobile | 0 | 1 | 0 |
 | fortification | level_after_reduce | 0 | 2 | 0 |
 | fortification | may_place | 0 | 2 | 0 |
@@ -208,15 +197,12 @@
 | glider | equipment_for_points | 0 | 3 | 0 |
 | glider | glider_capacity_t | 0 | 2 | 0 |
 | glider | is_reusable | 0 | 1 | 0 |
-| glider | merge | 0 | 15 | 0 |
 | glider | moves_only_on_air_missions | 0 | 1 | 0 |
 | glider | parachute_capacity_t | 0 | 2 | 0 |
 | glider | participates_in_air_combat | 0 | 1 | 0 |
 | glider | points_for_equipment | 0 | 2 | 0 |
 | glider | requires_aa_check | 0 | 1 | 0 |
 | glider | tow_limit | 0 | 2 | 1 |
-| ground_terrain | most_expensive | 0 | 0 | 0 |
-| ground_terrain | select_cost | 0 | 0 | 0 |
 | landing_craft | after_loss | 0 | 3 | 0 |
 | landing_craft | can_convert_lst_to_port | 0 | 5 | 0 |
 | landing_craft | can_load_landing_craft | 0 | 6 | 0 |
@@ -233,12 +219,10 @@
 | manifest | validate_scenario | 0 | 4 | 0 |
 | manifest | validate_work | 0 | 3 | 0 |
 | modes | active_marker | 0 | 0 | 10 |
-| modes | attackable | 0 | 11 | 0 |
 | modes | base_effect | 0 | 1 | 0 |
 | modes | can_convert_gauge | 0 | 0 | 1 |
 | modes | can_engineer | 0 | 4 | 2 |
 | modes | can_flip_orientation | 0 | 0 | 0 |
-| modes | can_move_in_phase | 0 | 1 | 0 |
 | modes | can_rebuild | 0 | 3 | 1 |
 | modes | can_special_ability | 0 | 7 | 0 |
 | modes | can_stack_with_hedgehog | 0 | 1 | 0 |
@@ -252,9 +236,6 @@
 | modes | must_end_move_in_supply | 0 | 1 | 0 |
 | modes | resolve_mode_stats | 0 | 1 | 0 |
 | modes | validate_mode_state | 0 | 1 | 0 |
-| naval_blanks | blank_verdict | 0 | 1 | 0 |
-| naval_verdict | accept | 0 | 2 | 0 |
-| naval_verdict | reject | 0 | 2 | 0 |
 | naval_verdict | to_result | 0 | 2 | 0 |
 | phase_names | is_phase_name | 0 | 3 | 0 |
 | phase_order | index_of | 0 | 2 | 1 |
@@ -277,21 +258,14 @@
 | ports | port_max_hits | 0 | 1 | 2 |
 | ports | port_shutdown | 0 | 1 | 0 |
 | ports | port_supply_source_hexes | 0 | 5 | 0 |
-| rail_transport | capacity_carries_over | 0 | 1 | 0 |
-| rail_transport | capacity_cost | 0 | 4 | 0 |
 | rail_transport | capacity_factor | 0 | 0 | 1 |
-| rail_transport | capacity_usable_in | 0 | 2 | 0 |
 | rail_transport | extender_link_counts_for_cargo | 0 | 1 | 0 |
 | rail_transport | extender_link_counts_for_trace | 0 | 1 | 0 |
 | rail_transport | rail_repair_conversions | 0 | 2 | 0 |
 | rail_transport | rail_repair_needs_unload_hex | 0 | 1 | 0 |
 | rail_transport | rail_repair_relay_ok | 0 | 2 | 0 |
-| rail_transport | train_unload_ok | 0 | 4 | 0 |
-| rail_transport | transport_equivalent | 0 | 9 | 1 |
 | reaction_phase | reaction_can_act | 0 | 4 | 0 |
 | reaction_phase | reaction_movement_factor | 0 | 1 | 0 |
-| reaction_phase | step_by_id | 0 | 7 | 0 |
-| reaction_phase | step_for_action | 0 | 11 | 1 |
 | reinforcement | aircraft_arrival | 0 | 1 | 0 |
 | reinforcement | aircraft_stack_ok | 0 | 2 | 0 |
 | reinforcement | arrival_mode_ok | 0 | 7 | 0 |
@@ -302,13 +276,11 @@
 | reinforcement | port_placement_ok | 0 | 3 | 0 |
 | reinforcement | rail_arrival_ok | 0 | 4 | 0 |
 | reinforcement | transport_arrival_loaded | 0 | 5 | 0 |
-| replacement | allowed_modes | 0 | 4 | 0 |
 | replacement | is_independent_combat_unit | 0 | 1 | 0 |
 | replacement | lost_steps_rebuild_needs_stack | 0 | 1 | 0 |
 | replacement | rebuild_hex_ok | 0 | 5 | 0 |
 | replacement | rebuild_modes | 0 | 1 | 0 |
 | replacement | rebuild_mp_cost | 0 | 1 | 0 |
-| replacement | rebuildable | 0 | 6 | 0 |
 | replacement | rebuildable_steps | 0 | 3 | 0 |
 | replacement | repl_in_movement_mode | 0 | 2 | 0 |
 | replacement | stack_re | 0 | 3 | 0 |
@@ -360,13 +332,8 @@
 | supply_requirements | requires_fuel | 0 | 2 | 0 |
 | supply_requirements | supply_status | 0 | 4 | 0 |
 | supply_transport | loadable_tokens | 0 | 3 | 1 |
-| supply_transport | restricted_tokens | 0 | 4 | 0 |
-| supply_transport | spend_restricted | 0 | 2 | 0 |
 | trace_path | bounded_reach | 0 | 0 | 2 |
-| trace_path | incoming_coverage | 0 | 0 | 0 |
-| trace_path | trace_reach | 0 | 0 | 0 |
 | transport_points | airliftable | 0 | 2 | 0 |
-| transport_points | allowed_modes | 0 | 4 | 1 |
 | transport_points | can_enter_mode | 0 | 3 | 0 |
 | transport_points | can_load_here | 0 | 2 | 0 |
 | transport_points | can_unload_here | 0 | 5 | 0 |
@@ -380,10 +347,8 @@
 | transport_points | transport_cost | 0 | 2 | 0 |
 | transport_points | transported_mp_fraction | 0 | 6 | 0 |
 | unit_model | allowance_of | 0 | 2 | 2 |
-| unit_model | attackable | 0 | 11 | 0 |
 | unit_model | combat_class | 0 | 2 | 0 |
 | unit_model | independent | 0 | 3 | 0 |
-| unit_model | is_combat_unit | 0 | 4 | 0 |
 | unit_model | kind_of | 0 | 2 | 3 |
 | unit_model | marker_kind | 0 | 7 | 0 |
 | unit_model | mobility_of | 0 | 1 | 1 |
@@ -392,8 +357,6 @@
 | unit_model | printed_re | 0 | 0 | 2 |
 | unit_model | re_by_class | 0 | 4 | 1 |
 | unit_model | re_of | 0 | 2 | 2 |
-| unit_model | rebuildable | 0 | 6 | 0 |
 | unit_model | special_kinds | 0 | 4 | 0 |
-| unit_model | transport_equivalent | 0 | 9 | 0 |
 | weather | refit_allowed | 0 | 1 | 0 |
 | weather | trace_cost_ignores_weather | 0 | 1 | 0 |
