@@ -138,7 +138,9 @@ static func placed_hexes(state: Dictionary, data: Dictionary, box_id: String, ra
 	var marker := marker_hex(state, data, box_id)
 	if marker == "":
 		return []
-	var terrains: Dictionary = data.get("view", {}).get("mapGraph", {}).get("terrains", {})
+	var markers_hexes: Dictionary = data.get("view", {}).get("hexLayout", {}).get("hexes", {})
+	if markers_hexes.is_empty():
+		markers_hexes = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var occupied := {}
 	var enemy := "axis" if side == "soviet" else "soviet"
 	for id: String in state.get("opening", {}).get("units", {}):
@@ -149,7 +151,7 @@ static func placed_hexes(state: Dictionary, data: Dictionary, box_id: String, ra
 		if hex != "":
 			occupied[hex] = true
 	var result := []
-	for hex: Variant in terrains:
+	for hex: Variant in markers_hexes:
 		var target := str(hex)
 		if occupied.has(target):
 			continue
@@ -278,6 +280,7 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 
 
 ## 3.5d B 的独立单位规则：本批须含至少一个坦克集团军 HQ；独立单位 RE 总量 ≤ 5 × HQ 数。
+## “独立单位”只指不属于军/师的单兵种单位（旅/团/营），军与师本身占编制、不计入该上限。
 static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: String) -> bool:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var hq_count := 0
@@ -288,11 +291,20 @@ static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: S
 		if unit_class(definition) == TANK_ARMY_HQ:
 			hq_count += 1
 			continue
-		independent_re += int(unit.get("currentRe", 0))
+		if not _whole_unit(definition):
+			independent_re += int(unit.get("currentRe", 0))
 	if hq_count == 0:
 		# 本批不含坦克集团军 HQ 时，只允许不含“独立单位”的批量：军/师本身不算独立单位。
 		return _independent_only(state, data, ids) == false
 	return independent_re <= HQ_RELEASE_RE * hq_count
+
+
+## 军（formation）与师（名称以 Div/Division 结尾）都算“整建制”，不是 3.5d B 的独立单位。
+static func _whole_unit(definition: Dictionary) -> bool:
+	if str(definition.get("kind", "")) == "formation":
+		return true
+	var name := str(definition.get("name", ""))
+	return name.ends_with("Div") or name.ends_with("Division")
 
 
 ## 独立单位 = 不属于任何军/师的单兵种单位（旅/团/营）。师与军本身可以单独出盒。
@@ -309,6 +321,82 @@ static func _independent_only(state: Dictionary, data: Dictionary, ids: Array) -
 		else:
 			has_independent = true
 	return has_independent and not has_formation
+
+
+## 3.5d B 的可执行方案：只放“军/师 + 坦克集团军 HQ”，按 3.5b 各类余量取，
+## 连级独立单位不自动放进方案（它们要玩家明确指定随哪个 HQ）。
+static func release_plan(state: Dictionary, data: Dictionary, box_id: String, side: String) -> Array:
+	if side != "soviet":
+		return []
+	var report := minimums(state, data)
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var turn := int(state.get("turn", 1))
+	var allow := {}
+	for key: String in MINIMUMS:
+		allow[key] = maxi(int(report[key]["have"]) - int(report[key]["need"]), 0)
+	var chosen := []
+	var per_class := {}
+	for id: String in box_units(state, box_id):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != side:
+			continue
+		if int(unit.get("rvgkTurn", -1)) == turn or int(unit.get("stepsLost", 0)) > 0:
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		var klass := unit_class(definition)
+		if klass == "":
+			continue
+		var used := int(per_class.get(klass, 0))
+		if used >= int(allow.get(klass, 0)):
+			continue
+		per_class[klass] = used + 1
+		chosen.append(id)
+	if chosen.is_empty():
+		return []
+	var spots := placed_hexes(state, data, box_id, RELEASE_RANGE, side)
+	if spots.is_empty():
+		return []
+	spots.sort()
+	return _fill(state, chosen, spots)
+
+
+## 3.5d A 的自动执行：轴心战斗单位落到标记 5 格内，整盒放出到标记 3 格内。
+static func auto_release(state: Dictionary, data: Dictionary, mover_hex: String,
+		is_combat: bool, side: String) -> Dictionary:
+	var next := state
+	for box_id: String in auto_boxes(state, data, mover_hex, is_combat):
+		var ids := box_units(next, box_id)
+		if ids.is_empty():
+			continue
+		var spots := placed_hexes(next, data, box_id, AUTO_PLACE, side)
+		if spots.is_empty():
+			return next
+		spots.sort()
+		var placements := _fill(next, ids, spots)
+		if placements.is_empty():
+			return next
+		var forced := force_release(next, data, box_id, placements, side)
+		if not forced.ok:
+			return next
+		next = forced.value
+	return next
+
+
+## 把单位按 RE 4/格分到可用格；`spots` 须已排序。
+static func _fill(state: Dictionary, ids: Array, spots: Array) -> Array:
+	var placements := []
+	var index := 0
+	var used_re := 0
+	for id: String in ids:
+		var re := maxi(int(state.opening.units[id].get("currentRe", 1)), 1)
+		while index < spots.size() and used_re + re > 4:
+			index += 1
+			used_re = 0
+		if index >= spots.size():
+			return []
+		placements.append({"unitId": id, "hex": str(spots[index])})
+		used_re += re
+	return placements
 
 
 static func _normalize(placements: Variant) -> Array:

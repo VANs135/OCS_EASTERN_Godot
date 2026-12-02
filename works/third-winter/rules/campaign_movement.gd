@@ -8,6 +8,7 @@ const Result := preload("res://scripts/core/result.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
@@ -18,6 +19,7 @@ const TYPE_MODE := "set-campaign-mode"
 const TYPE_END_BREAKOUT := "complete-campaign-breakout"
 const TYPE_END_MOVEMENT := "complete-campaign-ground-movement"
 const TYPE_END_PHASE := "complete-campaign-movement-phase"
+const TYPE_RELEASE_RVGK := "release-campaign-rvgk"
 const MODES := ["combat", "move", "strat", "reserve"]
 
 
@@ -54,6 +56,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _complete_phase(state, actor, data)
 	if kind == TYPE_MODE:
 		return _set_mode(state, actor, action, data)
+	if kind == TYPE_RELEASE_RVGK:
+		return _release_rvgk(state, actor, action, data)
 	if kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "这项移动操作尚未迁移")
 	var unit_ids := []
@@ -112,6 +116,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	next["groundMovement"] = progress
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
+	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
+	if actor == "axis" and str(mover.get("mode", "")) == "combat":
+		next = CampaignRvgk.auto_release(next, data, to, true, "soviet")
 	return Result.success(next)
 
 
@@ -377,6 +384,22 @@ static func _mode_check(state: Dictionary, data: Dictionary, side: String, unit_
 	if not bool(profile.get("ok", false)):
 		return {"ok": false, "errorCode": "movement_mode_allowance", "message": "该模式没有可用移动力"}
 	return {"ok": true, "current": current}
+
+
+## TTW 3.5d B：苏军移动阶段开始、尚未移动任何单位时，可从 RVGK 盒主动释放。
+static func _release_rvgk(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
+		return _refuse("campaign_rvgk_phase", "只在苏军自己的移动阶段能放出 RVGK 盒")
+	if str(state.get("movementSegment", "")) != "movement":
+		return _refuse("campaign_rvgk_segment", "只在移动段内放出 RVGK 盒")
+	var progress: Variant = state.get("groundMovement")
+	var moved: Array = (progress as Dictionary).get("moved", []) if progress is Dictionary else []
+	if not moved.is_empty():
+		return _refuse("campaign_rvgk_not_at_start", "3.5d B 规定在移动阶段开始时释放，本阶段已开始移动")
+	return CampaignRvgk.release(state, data, str(action.get("boxId", "")),
+		action.get("placements", []), actor)
 
 
 static func _set_mode(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:

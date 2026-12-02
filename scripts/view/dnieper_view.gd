@@ -14,6 +14,7 @@ const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
+const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
@@ -404,6 +405,15 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:breakout-close" % revision, "label": "结束突破段（6.0）",
 				"actions": [{"type": "complete-campaign-breakout"}]})
 		elif str(state.get("movementSegment", "")) == "movement":
+			if str(cursor.get("phasing", "")) == "soviet" and _rvgk_unmoved(state):
+				for box_id: String in CampaignRvgk.BOXES:
+					var plan := CampaignRvgk.release_plan(state, data, box_id, "soviet")
+					if plan.is_empty():
+						continue
+					rows.append({"key": "action:%d:rvgk-%s" % [revision, box_id],
+						"label": "从 %s 盒放出 %d 个单位（3.5d）" % [box_id, plan.size()],
+						"actions": [{"type": "release-campaign-rvgk", "boxId": box_id,
+							"placements": plan}]})
 			rows.append({"key": "action:%d:movement-close" % revision, "label": "结束移动段（6.0）",
 				"actions": [{"type": "complete-campaign-ground-movement"}]})
 		elif str(state.get("movementSegment", "")) == "barrage":
@@ -550,5 +560,12 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 
 
 ## 点击命中：战役图只按实测格心，S08 的印刷网格公式不适用。
+## 3.5d B 只在本方移动阶段开始、尚未移动时给入口。
+static func _rvgk_unmoved(state: Dictionary) -> bool:
+	var progress: Variant = state.get("groundMovement")
+	var moved: Array = (progress as Dictionary).get("moved", []) if progress is Dictionary else []
+	return moved.is_empty()
+
+
 static func hex_at(data: Dictionary, x: float, y: float) -> String:
 	return CampaignLayout.hex_at(data.view.get("hexLayout", {}), x, y)
