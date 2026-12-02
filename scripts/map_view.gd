@@ -120,6 +120,32 @@ func _draw() -> void:
 	_draw_boxes(model.get("boxes", []))
 	_draw_stacks(frame.get("mapStacks", []), frame.get("selectedUnits", []))
 	_draw_markers(frame)
+	_draw_rvgk(view.get("rvgkBoxes", {}))
+
+
+## 3.5a：两盒的标记位置画成紫圈，圈里写盒号后一位（1=RVGK-1、2=RVGK-2）。
+func _draw_rvgk(boxes: Variant) -> void:
+	if not (boxes is Dictionary):
+		return
+	var table: Variant = (boxes as Dictionary).get("boxes", {})
+	if not (table is Dictionary):
+		return
+	for box_id: String in (table as Dictionary):
+		var entry: Variant = (table as Dictionary).get(box_id)
+		if not (entry is Dictionary):
+			continue
+		var point: Variant = (entry as Dictionary).get("point")
+		if not (point is Dictionary) or (point as Dictionary).is_empty():
+			continue
+		var at: Dictionary = point
+		var center := Vector2(float(at.get("x", 0)), float(at.get("y", 0)))
+		var scale := float(at.get("scale", 1.0))
+		var radius := 34.0 * scale
+		draw_circle(center, radius, Color(0.42, 0.28, 0.86, 0.4))
+		draw_arc(center, radius, 0.0, TAU, 36, Color(0.74, 0.6, 1.0, 0.95), 3.0, true)
+		var glyph := "1" if box_id.ends_with("1") else "2"
+		draw_string(ThemeDB.fallback_font, center + Vector2(-radius * 0.28, radius * 0.34),
+			glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, int(radius * 1.1), Color(1, 1, 1, 0.95))
 
 
 func _draw_boxes(boxes: Array) -> void:
@@ -287,6 +313,16 @@ func _refresh_ui() -> void:
 		var balance: Dictionary = reserves[view.actor]
 		_status.text += "\n预备标记 %d/%d 已占用" % [balance.used, balance.limit]
 	var front: Dictionary = view.get("frontBarrage", {})
+	var rvgk: Variant = view.get("rvgkBoxes")
+	if rvgk is Dictionary and not bool((rvgk as Dictionary).get("hidden", true)):
+		var parts: Array = []
+		for box_id: String in ((rvgk as Dictionary).get("boxes", {}) as Dictionary):
+			var entry: Dictionary = rvgk.boxes[box_id]
+			parts.append("%s %s · 可用 %d / 重建 %d" % [box_id, str(entry.get("marker", "")),
+				(entry.get("ready", []) as Array).size(),
+				(entry.get("rebuilding", []) as Array).size()])
+		if not parts.is_empty():
+			_status.text += "\n" + "；".join(PackedStringArray(parts))
 	if not front.is_empty():
 		_status.text += "\n第 %d 方面军炮兵 · %s · 已射击 %d/3 格" % [
 			int(front.front), str(front.center), front.targets.size()]

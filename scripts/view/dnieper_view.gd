@@ -66,6 +66,13 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 				stack.append(row)
 	var actions := _actions(record, data, selection, viewer, rebuild)
 	actions.append_array(_front_assignments(state, data, viewer, unit_id, int(record.revision)))
+	var rvgk_boxes: Dictionary = CampaignRvgk.contents(state, data, viewer)
+	var hex_table: Dictionary = data.view.get("hexLayout", {})
+	for box_id: String in (rvgk_boxes.get("boxes", {}) as Dictionary):
+		var entry: Dictionary = rvgk_boxes.boxes[box_id]
+		var marker := str(entry.get("marker", ""))
+		if marker != "":
+			entry["point"] = CampaignLayout.layout(hex_table, marker)
 	return {
 		"protocolVersion": 1, "revision": int(record.revision), "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [str(scenario.get("title", "第聂伯河战役")), turn, date, label],
@@ -77,7 +84,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"ended": cursor.get("phase") == "ended", "victory": state.get("victory"),
 		"rebuild": rebuild,
 		"reserveMarkers": Reserve.balance(state.get("opening", {}).get("units", {}), data),
-		"rvgkBoxes": CampaignRvgk.contents(state, data, viewer),
+		"rvgkBoxes": rvgk_boxes,
 		"frontBarrageMarkers": FrontBarrage.markers(state, data) if FrontBarrage.window_open(state, viewer) else [],
 		"frontBarrage": front_barrage,
 		"transportStock": [], "breakdownStock": [], "frame": frame,

@@ -33,6 +33,8 @@ static func run(ctx: Dictionary) -> void:
 
 	var view := DnieperView.project(record, {}, data, "soviet")
 	expect.call(not bool(view.get("rvgkBoxes", {}).get("hidden", true)), "苏军视图不隐藏盒内容")
+	expect.call(not (view.get("rvgkBoxes", {}).get("boxes", {}).get(BOX, {}).get("point", {}) as Dictionary)
+		.is_empty(), "盒标记带盘面坐标")
 	var axis_view := DnieperView.project(record, {}, data, "axis")
 	expect.call(bool(axis_view.get("rvgkBoxes", {}).get("hidden", false)), "轴心视图隐藏盒内容")
 	expect.call(not (axis_view.get("rvgkBoxes", {}).get("boxes", {}).get("RVGK-1", {}) as Dictionary)
