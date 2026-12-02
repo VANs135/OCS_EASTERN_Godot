@@ -5,9 +5,7 @@ extends RefCounted
 ## 补给之后、战斗与终局尚未迁入，明确拒绝而不是静默推进。
 
 const Result := preload("res://scripts/core/result.gd")
-const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
-const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 
@@ -198,82 +196,27 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 
 
 ## 视图与规则共用同一套校验；不改盘面。
+## 除本剧本的 29 坦克军扣留外，其余移动规则一律交 L2 `campaign_movement.check`，
+## 剧本层不再维护第二份 ZOC／最低移动／横渡／天气／燃料实现。
 static func check_move(state: Dictionary, actor: String, unit_id: String, path: Array, data: Dictionary) -> Dictionary:
-	if str(state.get("kind", "")) != "playing":
-		return _refuse("match_not_started", "请先完成初设")
-	if state.get("victory") != null:
-		return _refuse("match_over", "对局已结束")
-	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "movement":
-		return _refuse("movement_phase", "当前不是移动阶段")
-	if str(cursor.get("phasing", "")) != actor:
-		return _refuse("wrong_actor", "只有当前行动方可以移动")
-	var weather := _ground(state)
-	if weather == "thaw":
-		return _refuse("movement_weather", "解冻天气禁止移动")
-	if weather not in ["dry", "freeze", "mud"]:
-		return _refuse("movement_weather", "当前天气不允许地面移动")
 	var units: Dictionary = state.get("units", {})
 	var unit: Dictionary = units.get(unit_id, {})
-	if unit.is_empty() or str(unit.get("side", "")) != actor:
-		return _refuse("movement_unit", "请选择本方的地面算子")
-	if unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"]):
-		return _refuse("movement_unit", "只有地面战斗算子可以移动")
-	if str(unit.get("hex", "")) == "":
-		return _refuse("movement_unit", "该算子不在盘面")
+	# 9 号剧本 p.62：被扣的 29 坦克军解放前不得移动。
 	if is_held(unit, data) and not corps_released(state, data):
 		return _refuse("movement_hold", "29 坦克军尚未释放")
-	if (state.get("moved", []) as Array).has(unit_id):
-		return _refuse("movement_spent", "该算子本阶段已经移动")
-	var profile := CampaignMovement.movement_profile(unit, data)
-	var allowance := float(profile.get("allowance", 0))
-	var mobility := str(profile.get("mobility", "leg"))
-	if allowance <= 0:
-		return _refuse("movement_allowance", "该算子没有移动力")
-	if mobility != "leg" and unit.get("fueled") != true:
-		return _refuse("movement_fuel", "机械化单位需要先加油")
-	if path.is_empty():
-		return _refuse("movement_path", "请选择移动路线")
-	var facts := CampaignSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
-	var enemy_combat := _hex_set(facts.get("enemyCombat", []))
-	var zoc := _hex_set(facts.get("unnegatedEnemyZoc", []))
-	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var from := str(unit.get("hex", ""))
-	var spent := 0.0
-	var must_stop := false
-	for index in path.size():
-		var to := str(path[index])
-		var last := index == path.size() - 1
-		if enemy_combat.has(to):
-			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
-		if must_stop and not last:
-			return _refuse("movement_must_stop", "上一格已要求停下")
-		var step: Variant = TerrainCost.campaign_ordinary_step_cost(graph, from, to, mobility, weather, data)
-		if step == null:
-			return _refuse("movement_passable", "没有可通行的格边")
-		if step is String:
-			if index != 0 or not last:
-				return _refuse("movement_crossing", "该横渡必须作为路线终点")
-			spent = allowance
-		elif spent + float(step) > allowance:
-			if index != 0 or spent > 0.0:
-				return _refuse("movement_allowance", "移动力不足以继续走到该格")
-			spent = allowance
-			must_stop = true
-			if not last:
-				return _refuse("movement_must_stop", "最低移动只能走到该格")
-		else:
-			spent += float(step)
-		if mobility == "truck" and zoc.has(to):
-			must_stop = true
-			if not last:
-				return _refuse("movement_zoc", "轮式单位进入敌方控制区必须停下")
-		if spent >= allowance:
-			must_stop = true
-			if not last:
-				return _refuse("movement_must_stop", "移动力已用尽")
-		from = to
-	return {"ok": true, "spent": spent, "to": from}
+	# 回合骨架以 `units` 为准、移动进度记在 `moved`；L2 读 `opening.units` 与
+	# `groundMovement.moved`，这里只做形状适配，规则本身不复制。
+	var adapted: Dictionary = state.duplicate(true)
+	if not (adapted.get("opening") is Dictionary):
+		adapted["opening"] = {}
+	adapted.opening["units"] = units
+	adapted["movementSegment"] = "movement"
+	adapted["groundMovement"] = {"moved": (state.get("moved", []) as Array).duplicate()}
+	var checked: Dictionary = CampaignMovement.check(adapted, actor, unit_id, path, data)
+	if not checked.get("ok", false):
+		return _refuse(str(checked.get("errorCode", "movement")),
+			str(checked.get("errorMessage", str(checked.get("message", "移动失败")))))
+	return checked
 
 
 ## p.62：基洛沃格勒解放（苏军战斗算子进占 D16.28），或有德军单位进入任一枚被扣坦克军算子的 5 格范围。
@@ -339,20 +282,6 @@ static func entry_hex(data: Dictionary) -> String:
 	if configured is String and str(configured) != "":
 		return str(configured)
 	return DEFAULT_ENTRY_HEX
-
-
-static func _ground(state: Dictionary) -> String:
-	var weather: Variant = state.get("weather")
-	if weather is Dictionary:
-		return str((weather as Dictionary).get("ground", ""))
-	return ""
-
-
-static func _hex_set(values: Array) -> Dictionary:
-	var result := {}
-	for value: Variant in values:
-		result[str(value)] = true
-	return result
 
 
 static func _refuse(code: String, message: String) -> Dictionary:
