@@ -15,6 +15,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
@@ -399,6 +400,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		var rows := _mode_actions(state, data, str(cursor.get("phasing", "")), selection, revision)
 		rows.append_array(_fuel_actions(state, data, str(cursor.get("phasing", "")), selection, revision))
 		if str(state.get("movementSegment", "")) == "movement":
+			if str(cursor.get("phasing", "")) == "soviet":
+				rows.append_array(_rvgk_marker_rows(state, data, revision))
 			var stack := _stack_action(state, data, str(cursor.get("phasing", "")), selection, revision)
 			if not stack.is_empty():
 				rows.append(stack)
@@ -561,6 +564,24 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 
 
 ## 点击命中：战役图只按实测格心，S08 的印刷网格公式不适用。
+## 3.5a A：苏军移动阶段的标记铁路移动，一行一条合法终点路线。
+static func _rvgk_marker_rows(state: Dictionary, data: Dictionary, revision: int) -> Array:
+	var rows := []
+	var left := CampaignRailTransport.remaining(state, "soviet", int(state.get("turn", 1)))
+	for box_id: String in CampaignRvgk.BOXES:
+		for raw: Variant in CampaignRvgk.marker_routes(state, data, box_id):
+			var path: Array = raw
+			var priced := CampaignRvgk.marker_route_cost(state, data, path)
+			if not bool(priced.get("ok", false)) or float(priced.get("cost", 0.0)) > left:
+				continue
+			var last := str(path[path.size() - 1])
+			rows.append({"key": "action:%d:rvgk-marker-%s-%s" % [revision, box_id, last],
+				"label": "%s 标记铁路移至 %s（%.1f RE，3.5a）"
+					% [box_id, last, float(priced.get("cost", 0.0))],
+				"actions": [{"type": "move-campaign-rvgk-marker", "boxId": box_id, "path": path}]})
+	return rows
+
+
 ## 3.5d B 只在本方移动阶段开始、尚未移动时给入口。
 static func _rvgk_unmoved(state: Dictionary) -> bool:
 	var progress: Variant = state.get("groundMovement")

@@ -19,6 +19,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
@@ -69,7 +70,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"airBases": facts.get("airBases", []),
 		"hedgehogs": facts.get("hedgehogs", []),
 		"fortresses": facts.get("fortresses", []),
-		"rvgkMarkers": facts.get("rvgkMarkers", []),
+		"rvgkMarkers": facts.get("rvgkMarkers", {}),
 		"railheads": facts.get("railheads", []),
 		"hexControl": _opening_control(facts, campaign_data),
 		"weather": facts.get("weather", {"ground": "dry", "flight": "normal"}),
@@ -160,6 +161,10 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if kind in [SKIP_SUPPLY, SKIP_REPLACEMENTS]:
 		var which := "supply" if kind == SKIP_SUPPLY else "replacements"
 		return CampaignTurnEngine.skip_first_turn_tables(state, actor, which, data, SKIP_SOURCE)
+	# TTW 3.5a 标记铁路移动：属移动阶段的铁路调度，不受地面移动段顺序约束，先接管。
+	if kind == CampaignRvgk.TYPE_MARKER_MOVE:
+		return CampaignRvgk.marker_move(state, data, str(action.get("boxId", "")),
+			action.get("path", []))
 	# TTW 2.4a 要塞宣布可在敌方移动段立即执行，故在阶段路由之前接管。
 	if kind == CampaignFortress.TYPE_DECLARE:
 		return CampaignFortress.apply(state, actor, action, data)

@@ -37,6 +37,21 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(bool(axis_view.get("rvgkBoxes", {}).get("hidden", false)), "轴心视图隐藏盒内容")
 	expect.call(not (axis_view.get("rvgkBoxes", {}).get("boxes", {}).get("RVGK-1", {}) as Dictionary)
 		.has("ready"), "轴心视图拿不到盒内清单")
+	expect.call(_marker_rows(axis_view).is_empty(), "轴心视图没有标记铁路移动入口")
+	var marker_rows := _marker_rows(view)
+	expect.call(not marker_rows.is_empty(), "苏军移动段给标记铁路移动行（%d 条）" % marker_rows.size())
+	if not marker_rows.is_empty():
+		var moved_marker: Dictionary = Campaign.submit(record, "soviet",
+			{"id": "rvgk-marker", "expectedRevision": int(record.revision),
+				"action": marker_rows[0].actions[0]}, data)
+		expect.call(moved_marker.ok, moved_marker.get("errorMessage", "标记铁路移动提交成功"))
+		if moved_marker.ok:
+			var marker_state: Dictionary = moved_marker.value.record.state
+			var box_key := str(marker_rows[0].actions[0].get("boxId", "")).to_lower()
+			expect.call(str(marker_state.opening.rvgkMarkers[box_key]) \
+				== str(marker_rows[0].actions[0].path[-1]), "标记落到所选终点")
+			expect.call(float(marker_state.get("railTransport", {}).get("used", 0.0)) >= 5.0,
+				"标记移动按 5 RE 扣运力")
 	var row := _rvgk_row(view)
 	expect.call(not row.is_empty(), "苏军移动段开始给 RVGK 盒的放出行")
 	if row.is_empty():
@@ -99,6 +114,18 @@ static func _definition_for(definitions: Dictionary, klass: String) -> String:
 		if CampaignRvgk.unit_class(definitions[key]) == klass:
 			return key
 	return ""
+
+
+static func _marker_rows(view: Dictionary) -> Array:
+	var rows := []
+	for row: Variant in (view.get("actions", []) as Array):
+		if not row is Dictionary:
+			continue
+		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
+			if action is Dictionary \
+					and str((action as Dictionary).get("type", "")) == "move-campaign-rvgk-marker":
+				rows.append(row)
+	return rows
 
 
 static func _rvgk_row(view: Dictionary) -> Dictionary:

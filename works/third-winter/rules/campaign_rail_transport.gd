@@ -13,7 +13,6 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
-const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const AXIS_CAPACITY := 10.0
@@ -93,6 +92,21 @@ static func remaining(state: Dictionary, side: String, turn: int) -> float:
 	return maxf(0.0, total - spent(state, side))
 
 
+## 铁路运力窗口：只在移动阶段、只有行动方可用。供铁路以外的条款（如 3.5a 标记）复用。
+static func usable(state: Dictionary, actor: String) -> Dictionary:
+	return _window(state, actor)
+
+
+## 按当量直接扣本回合运力；调用方已确认路线与成本。返回新状态，不改原状态。
+static func charge(state: Dictionary, side: String, cost: Dictionary) -> Dictionary:
+	var next: Dictionary = state.duplicate(true)
+	var ledger := _ledger(next, side, int(next.get("turn", 1)))
+	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
+	ledger["lastCost"] = cost
+	next["railTransport"] = ledger
+	return Result.success(next)
+
+
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	match str(action.get("type", "")):
 		TYPE_LOAD:
@@ -104,12 +118,21 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.failure("campaign_action_unavailable", "这项铁路操作尚未迁移")
 
 
+## OCS 2.2：反应阶段由非行动方行动，`cursor.phasing` 保持不变。与 CampaignMovement 同口径，
+## 但不在本文件 preload 移动模块（否则与 campaign_rvgk / campaign_movement 形成回环）。
+static func _acting_side(cursor: Dictionary) -> String:
+	var phasing := str(cursor.get("phasing", ""))
+	if str(cursor.get("phase", "")) != "reaction":
+		return phasing
+	return "soviet" if phasing == "axis" else "axis"
+
+
 ## §13.3b：铁路运力只在移动阶段可用，且只有行动方能用它运自己的东西。
 static func _window(state: Dictionary, actor: String) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if not RailTransport.capacity_usable_in(str(cursor.get("phase", ""))):
 		return Result.failure("rail_phase", "铁路运力只在移动阶段可用")
-	if CampaignMovement.acting_side(cursor) != actor:
+	if _acting_side(cursor) != actor:
 		return Result.failure("rail_side", "只有行动方可以调度铁路运输")
 	if not RailTransport.capacity_carries_over() and int(state.get("turn", 1)) > TURN_MAX:
 		return Result.failure("rail_capacity_unavailable", "回合超出剧本范围")

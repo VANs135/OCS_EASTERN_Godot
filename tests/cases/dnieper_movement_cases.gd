@@ -31,9 +31,7 @@ static func run(ctx: Dictionary) -> void:
 	record = opened.value.record
 	expect.call(record.state.movementSegment == "movement", "突破段收口进入移动")
 	var view := DnieperView.project(record, {}, data, "soviet")
-	expect.call((view.get("actions", []) as Array).size() == 1
-		and str(view.actions[0].actions[0].type) == "complete-campaign-ground-movement",
-		"移动段给结束移动入口")
+	expect.call(_has_row(view, "complete-campaign-ground-movement"), "移动段给结束移动入口")
 	expect.call((view.get("roster", []) as Array).size() > 0, "苏军移动名册已投影")
 	expect.call(_roster_has(view, UNIT), "名册含待测步兵")
 
@@ -116,6 +114,16 @@ static func _record(data: Dictionary) -> Dictionary:
 	record.state.movementSegment = "breakout"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
 	return record
+
+
+static func _has_row(view: Dictionary, type: String) -> bool:
+	for row: Variant in (view.get("actions", []) as Array):
+		if not row is Dictionary:
+			continue
+		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == type:
+				return true
+	return false
 
 
 static func _roster_has(view: Dictionary, unit_id: String) -> bool:

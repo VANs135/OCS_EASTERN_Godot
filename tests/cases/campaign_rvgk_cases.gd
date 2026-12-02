@@ -219,6 +219,10 @@ static func _test_marker_move(expect: Callable) -> void:
 	expect.call(moved.ok, "标记铁路移动成功")
 	expect.call(str(moved.value.opening.rvgkMarkers["rvgk-1"]) == "D60.20", "标记位置写回数据")
 	expect.call(str(state.opening.rvgkMarkers["rvgk-1"]) == MARKER_1, "移动不改原状态")
+	expect.call(float(moved.value.get("railTransport", {}).get("used", 0.0)) == 5.0,
+		"标记移动按 §13.3a 扣 5 RE 运力")
+	expect.call(str(moved.value.get("railTransport", {}).get("side", "")) == "soviet",
+		"运力记在苏军账上")
 
 
 static func _data() -> Dictionary:
@@ -239,6 +243,11 @@ static func _data() -> Dictionary:
 				"B43.20": true, "B43.21": true, "D82.19": true,
 			}},
 			"mapGraph": {
+				"neighbors": {
+					"D60.19": ["D60.20"], "D60.20": ["D60.19", "D60.21"],
+					"D60.21": ["D60.20", "D60.22"], "D60.22": ["D60.21"],
+					"B43.20": ["B43.21"], "B43.21": ["B43.20"],
+				},
 				"edges": {
 					"D60.19|D60.20": {"rail": "single"},
 					"D60.20|D60.21": {"rail": "single"},
@@ -272,5 +281,7 @@ static func _box_state(turn: int) -> Dictionary:
 			"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 2, "stepsLost": 0}
 	units["h1"] = {"side": "soviet", "definition": "hq:id:4", "hex": "",
 		"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 1, "stepsLost": 0}
-	return {"turn": turn, "opening": {"units": units,
-		"rvgkMarkers": {"rvgk-1": MARKER_1, "rvgk-2": MARKER_2}}}
+	return {"turn": turn,
+		"cursor": {"first": "soviet", "phasing": "soviet", "phase": "movement"},
+		"opening": {"units": units,
+			"rvgkMarkers": {"rvgk-1": MARKER_1, "rvgk-2": MARKER_2}}}

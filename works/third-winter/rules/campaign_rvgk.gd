@@ -6,6 +6,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
+const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
 ## 数据里标记的键（`opening.rvgkMarkers`）：RVGK-1 在 C/D 图，RVGK-2 在 A/B 图。
@@ -71,10 +72,16 @@ static func box_units(state: Dictionary, box_id: String) -> Array:
 	return result
 
 
+## 标记表容错：02–09 的数据包没有 rvgkMarkers（旧默认是数组），一律当空表。
+static func _marker_table(from: Dictionary) -> Dictionary:
+	var raw: Variant = from.get("opening", {}).get("rvgkMarkers", {})
+	return raw if raw is Dictionary else {}
+
+
 static func marker_hex(state: Dictionary, data: Dictionary, box_id: String) -> String:
-	var markers: Dictionary = state.get("opening", {}).get("rvgkMarkers", {})
+	var markers: Dictionary = _marker_table(state)
 	if markers.is_empty():
-		markers = data.get("opening", {}).get("rvgkMarkers", {})
+		markers = _marker_table(data)
 	return str(markers.get(MARKER_KEYS.get(box_id, ""), ""))
 
 
@@ -332,7 +339,7 @@ const BOX_MAPS := {"RVGK-1": ["C", "D"], "RVGK-2": ["A", "B"]}
 
 ## 盒内容投影。轴心只拿到标记位置与 hidden 标记，拿不到任何单位。
 static func contents(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
-	var markers: Dictionary = state.get("opening", {}).get("rvgkMarkers", {})
+	var markers: Dictionary = _marker_table(state)
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var boxes := {}
 	for box_id: String in BOXES:
@@ -356,6 +363,51 @@ static func contents(state: Dictionary, data: Dictionary, viewer: String) -> Dic
 	return {"hidden": viewer == "axis", "boxes": boxes}
 
 
+const TYPE_MARKER_MOVE := "move-campaign-rvgk-marker"
+
+## 3.5a A/B 的落点选项：从当前标记格沿苏方铁路，列出所有合法终点
+## （可卸车、指定图、全程不进轴心战斗单位 10 格内）。BFS 用最短路径，一格只入队一次，
+## 因此不会枚举绕行路径——铁路网稀疏，按图通行已够。
+static func marker_routes(state: Dictionary, data: Dictionary, box_id: String,
+		max_depth: int = 16) -> Array:
+	var start := marker_hex(state, data, box_id)
+	if start == "":
+		return []
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var routes := []
+	var seen := {start: true}
+	var queue := [[[start], 0]]
+	while not queue.is_empty():
+		var entry: Array = queue.pop_front()
+		var path: Array = entry[0]
+		var depth := int(entry[1])
+		var last := str(path[path.size() - 1])
+		if last != start and marker_map_ok(box_id, last) \
+				and SupplyTrace.printed_unloading_site(graph, last):
+			routes.append(path)
+		if depth >= max_depth:
+			continue
+		for to: String in graph.get("neighbors", {}).get(last, []):
+			if seen.has(to):
+				continue
+			if not marker_map_ok(box_id, to):
+				continue
+			if not SupplyTrace.rail_can_trace(graph, last, to, "soviet"):
+				continue
+			if not _safe_from_axis(state, data, to):
+				continue
+			seen[to] = true
+			var next_path: Array = path.duplicate()
+			next_path.append(to)
+			queue.append([next_path, depth + 1])
+	return routes
+
+
+## 3.5a A：标记只能停在 RVGK-1 的 C/D 或 RVGK-2 的 A/B。
+static func marker_map_ok(box_id: String, hex: String) -> bool:
+	return (BOX_MAPS.get(box_id, []) as Array).has(str(hex).substr(0, 1))
+
+
 ## 3.5a A/B：标记只靠铁路移动、终点须可卸车、须在指定图、全程离轴心战斗单位 10 格以外。
 ## 运力只报 5 RE；多轨折扣与 Trainbusting 由铁路模块扣。
 static func marker_move_check(state: Dictionary, data: Dictionary, box_id: String,
@@ -370,7 +422,7 @@ static func marker_move_check(state: Dictionary, data: Dictionary, box_id: Strin
 	if str(path[0]) != current:
 		return Result.failure("campaign_rvgk_marker_start", "标记必须从当前格 %s 出发" % current)
 	var last := str(path[path.size() - 1])
-	if not (BOX_MAPS[box_id] as Array).has(last.substr(0, 1)):
+	if not marker_map_ok(box_id, last):
 		return Result.failure("campaign_rvgk_marker_map",
 			"%s 标记只能停在 %s 图" % [box_id, " 或 ".join(PackedStringArray(BOX_MAPS[box_id]))])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
@@ -387,20 +439,52 @@ static func marker_move_check(state: Dictionary, data: Dictionary, box_id: Strin
 	return {"ok": true, "cost": RAIL_COST_RE}
 
 
-## 标记铁路移动：只改 opening.rvgkMarkers，不动单位；运力由调用方按 `cost` 扣。
+## 3.5a A 的运费：`{ok, cost, detail, reason}`。复线减半、破路区翻倍都走 §13.3a。
+static func marker_route_cost(state: Dictionary, data: Dictionary, path: Array) -> Dictionary:
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var gauges: Dictionary = graph.get("railGauge", {})
+	var inspected := CampaignRailTransport.inspect(path, graph, gauges, "soviet",
+		{"trainbusting": state.get("trainbusting", {})})
+	if not bool(inspected.get("ok", false)):
+		return {"ok": false, "reason": str(inspected.get("reason", ""))}
+	var detail := CampaignRailTransport.cargo_cost(
+		[{"kind": "unit", "re": float(RAIL_COST_RE), "mobility": "", "moveMa": 0.0}],
+		bool(inspected.get("hasTrainbustingZone", false)),
+		bool(inspected.get("entirePathMultiTrack", false)))
+	return {"ok": true, "cost": float(detail.get("cost", 0.0)), "detail": detail}
+
+
+## 标记铁路移动：3.5a A 的 5 RE 按 §13.3a 扣运力（复线减半、破路区翻倍），只改
+## opening.rvgkMarkers，不动单位。运力账沿用铁路模块，不另开一套。
 static func marker_move(state: Dictionary, data: Dictionary, box_id: String, path: Array) -> Dictionary:
 	var checked := marker_move_check(state, data, box_id, path)
 	if not checked.ok:
 		return checked
+	var usable := CampaignRailTransport.usable(state, "soviet")
+	if not usable.ok:
+		return usable
+	var priced := marker_route_cost(state, data, path)
+	if not bool(priced.get("ok", false)):
+		return Result.failure("campaign_rvgk_marker_rail",
+			"铁路路线不可用：%s" % str(priced.get("reason", "")))
+	var cost: Dictionary = priced.get("detail", {})
+	var left := CampaignRailTransport.remaining(state, "soviet", int(state.get("turn", 1)))
+	if float(cost.get("cost", 0.0)) > left:
+		return Result.failure("campaign_rvgk_rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+			% [float(cost.get("cost", 0.0)), left])
 	var next: Dictionary = state.duplicate(true)
-	var markers: Dictionary = (next.get("opening", {}).get("rvgkMarkers", {}) as Dictionary).duplicate()
+	var markers: Dictionary = _marker_table(next).duplicate()
 	markers[MARKER_KEYS[box_id]] = str(path[path.size() - 1])
 	next["opening"]["rvgkMarkers"] = markers
 	next["rvgk"] = (state.get("rvgk", {}) as Dictionary).duplicate(true)
 	var log: Array = next.rvgk.get("markerMoves", [])
-	log.append({"turn": int(state.get("turn", 1)), "box": box_id, "to": str(path[path.size() - 1])})
+	log.append({"turn": int(state.get("turn", 1)), "box": box_id,
+		"to": str(path[path.size() - 1]), "cost": float(cost.get("cost", 0.0))})
 	next["rvgk"]["markerMoves"] = log
-	return Result.success(next)
+	var charged := CampaignRailTransport.charge(next, "soviet", cost)
+	if not charged.ok:
+		return charged
+	return Result.success(charged.value)
 
 
 ## 3.5a B：轴心战斗单位 10 格内为禁区；被 Kessel HQ 供给的单位不计（其能力标 kessel_supply）。
