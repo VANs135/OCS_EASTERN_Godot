@@ -3,7 +3,6 @@
 由 `tools/check-judgements.ps1 -Refresh` 生成。格式 `模块.判据  —— 只有测试/测试也没有`。
 只能减不能增：接好一条就删一行；新增的判据必须自带生产消费者，不许写进来。
 
-- `air_interception.interceptable` —— 只有测试
 - `air_interception.interception_never_banned` —— 只有测试
 - `air_interception.interceptor_count` —— 只有测试
 - `air_interception.interceptor_counts_as_mission` —— 只有测试
@@ -13,19 +12,16 @@
 - `air_interception.sweep_hex_reusable` —— 只有测试
 - `air_interception.sweep_returns_inactive` —— 只有测试
 - `air_interception.sweep_segment` —— 只有测试
-- `air_interception.sweep_target_ok` —— 只有测试
 - `air_interception.voluntary_return_ok` —— 只有测试
 - `air_mission.active_base_capacity` —— 只有测试
 - `air_mission.air_barrage_deactivates_after` —— 只有测试
 - `air_mission.air_barrage_preceded_by_interception_and_flak` —— 只有测试
 - `air_mission.base_active_ok` —— 只有测试
-- `air_mission.bombing_hex_limit_per_phase` —— 只有测试
 - `air_mission.bombing_supply_cost` —— 只有测试
 - `air_mission.can_strafe` —— 只有测试
 - `air_mission.cargo_capacity_after_loss` —— 只有测试
 - `air_mission.close_range_bonus_ok` —— 只有测试
 - `air_mission.combines_with_guns` —— 只有测试
-- `air_mission.flak_hits` —— 只有测试
 - `air_mission.flak_loss_is_destroyed` —— 只有测试
 - `air_mission.in_patrol_zone` —— 只有测试
 - `air_mission.mission_aircraft_limit` —— 只有测试

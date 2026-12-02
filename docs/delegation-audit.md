@@ -3,7 +3,6 @@
 | air | combat_modifier | 0 | 2 | 0 |
 | air | combat_possible | 0 | 3 | 0 |
 | air | roles_swap | 0 | 2 | 0 |
-| air_interception | interceptable | 0 | 4 | 0 |
 | air_interception | interception_never_banned | 0 | 1 | 0 |
 | air_interception | interceptor_count | 0 | 1 | 0 |
 | air_interception | interceptor_counts_as_mission | 0 | 1 | 0 |
@@ -13,19 +12,16 @@
 | air_interception | sweep_hex_reusable | 0 | 1 | 0 |
 | air_interception | sweep_returns_inactive | 0 | 1 | 0 |
 | air_interception | sweep_segment | 0 | 1 | 0 |
-| air_interception | sweep_target_ok | 0 | 2 | 0 |
 | air_interception | voluntary_return_ok | 0 | 2 | 0 |
 | air_mission | active_base_capacity | 0 | 2 | 1 |
 | air_mission | air_barrage_deactivates_after | 0 | 1 | 0 |
 | air_mission | air_barrage_preceded_by_interception_and_flak | 0 | 1 | 0 |
 | air_mission | base_active_ok | 0 | 2 | 0 |
-| air_mission | bombing_hex_limit_per_phase | 0 | 2 | 0 |
 | air_mission | bombing_supply_cost | 0 | 1 | 0 |
 | air_mission | can_strafe | 0 | 4 | 0 |
 | air_mission | cargo_capacity_after_loss | 0 | 5 | 0 |
 | air_mission | close_range_bonus_ok | 0 | 3 | 0 |
 | air_mission | combines_with_guns | 0 | 1 | 0 |
-| air_mission | flak_hits | 0 | 4 | 0 |
 | air_mission | flak_loss_is_destroyed | 0 | 1 | 0 |
 | air_mission | in_patrol_zone | 0 | 4 | 0 |
 | air_mission | mission_aircraft_limit | 0 | 1 | 0 |
