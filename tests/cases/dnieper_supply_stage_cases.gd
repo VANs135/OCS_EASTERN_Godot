@@ -142,6 +142,56 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not record.state.has("supplyPhase"), "收口后清空补给窗口")
 
 
+	# TTW 2.4e：与 KG 标记同格的德军轮式/履带单位免 12.6f，可脱离母编队另选 trace 源。
+	var kg_hex := ""
+	var kg_unit := ""
+	var units_in: Dictionary = data.opening.units
+	var definitions: Dictionary = data.view.catalog.definitions
+	for id: String in units_in:
+		var unit: Dictionary = units_in[id]
+		if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		var profile: Variant = definition.get("moveProfile")
+		if not profile is Dictionary:
+			continue
+		if not str((profile as Dictionary).get("mobility", "")) in ["truck", "track"]:
+			continue
+		if not str(definition.get("name", "")).begins_with("Ge "):
+			continue
+		kg_hex = str(unit.get("hex", ""))
+		kg_unit = id
+		break
+	expect.call(kg_unit != "", "2.4e：01 初设有德军轮式/履带战斗单位可承载 KG")
+	if kg_unit != "":
+		var marked: Dictionary = _record(data)
+		marked.state.opening["kgMarkers"] = {
+			"kg-balck": {"name": "Balck", "hex": kg_hex, "turn": 0},
+			"kg-breith": {"name": "Breith", "hex": "", "turn": 0},
+			"kg-hube": {"name": "Hube", "hex": "", "turn": 0},
+			"kg-vorman": {"name": "Vorman", "hex": "", "turn": 0}}
+		var marked_pos: Dictionary = CampaignSupplyStage.position(marked.state, data, "axis")
+		expect.call(marked_pos.units.get(kg_unit, {}).get("traceExempt") == true,
+			"2.4e：与 KG 标记同格的单位在补给盘面上免 12.6f")
+		var marked_feeding: Dictionary = CampaignSupplyStage.open_feeding(marked_pos)
+		expect.call((marked_feeding.exempt as Array).has(kg_unit),
+			"2.4e：KG 单位不参与编队共享锚点")
+		var not_sharing := true
+		for entry: Dictionary in marked_feeding.formations:
+			if (entry.members as Array).has(kg_unit):
+				not_sharing = false
+		expect.call(not_sharing, "2.4e：KG 单位不列入编队锚点待选")
+		var empty_trace := {"exempt": [kg_unit], "trace": {kg_unit: []},
+			"formations": [], "fed": []}
+		expect.call(not CampaignSupplyStage.has_trace(empty_trace, kg_unit),
+			"2.4e：KG 豁免不等于自动有 trace")
+		var sourced := {"exempt": [kg_unit],
+			"trace": {kg_unit: [{"kind": "direct", "source": "dump:any"}]},
+			"formations": [], "fed": []}
+		expect.call(CampaignSupplyStage.has_trace(sourced, kg_unit),
+			"2.4e：KG 单位自选到源后即有 trace")
+
+
 static func _record(data: Dictionary) -> Dictionary:
 	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
