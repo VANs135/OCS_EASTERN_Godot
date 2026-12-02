@@ -8,10 +8,8 @@
 | air_interception | interceptor_counts_as_mission | 0 | 1 | 0 |
 | air_interception | interceptor_keeps_active | 0 | 2 | 0 |
 | air_interception | may_intercept_again | 0 | 2 | 0 |
-| air_interception | sweep_aircraft_per_mission | 0 | 1 | 0 |
 | air_interception | sweep_hex_reusable | 0 | 1 | 0 |
 | air_interception | sweep_returns_inactive | 0 | 1 | 0 |
-| air_interception | sweep_segment | 0 | 1 | 0 |
 | air_interception | voluntary_return_ok | 0 | 2 | 0 |
 | air_mission | active_base_capacity | 0 | 2 | 1 |
 | air_mission | air_barrage_deactivates_after | 0 | 1 | 0 |
