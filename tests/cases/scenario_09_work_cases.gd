@@ -29,6 +29,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_ground_combat(expect)
 	_test_fixed_supply(expect)
 	_test_artillery_and_air_support(expect)
+	_test_air_flak(expect)
 	_test_arrival_placement(expect)
 
 
@@ -635,6 +636,77 @@ static func _test_artillery_and_air_support(expect: Callable) -> void:
 	record.state.turn = 4
 	var soviet_expired := _submit(record, "soviet", air, facts, "soviet-air-expired")
 	expect.call(soviet_expired.get("errorCode") == "barrage_phase", "09 第 4 回合苏军空援到期")
+
+
+static func _air(id: String) -> Dictionary:
+	return {"id": id, "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:A", "location": {"kind": "off-map-air"}}
+
+
+class FixedDice extends RefCounted:
+	var faces: Array
+
+	func _init(values: Array) -> void:
+		faces = values.duplicate()
+
+	func draw(rng: Dictionary, _site: Dictionary, count: int) -> Dictionary:
+		var picked := []
+		for index: int in count:
+			picked.append(faces.pop_front() if not faces.is_empty() else 1)
+		return {"ok": true, "value": {"value": {"faces": picked, "count": count}, "rng": rng}}
+
+
+## 14.4：空援轰炸恒受防空；未命中不损失，命中按损失表减损/击落，减损后以减值算强度。
+static func _test_air_flak(expect: Callable) -> void:
+	var facts := _movement_facts()
+	facts.setup["movementBarrage"] = true
+	facts.setup["airSupportThroughTurn"] = {"axis": 5, "soviet": 3}
+	facts.view.catalog.definitions["air:A"] = {"combatStats": {"bombing": 5, "range": 12},
+		"moveStats": {"bombing": 3, "range": 12}}
+	var record := _late_record(facts, "movement", "axis")
+	record.state["movementSegment"] = "barrage"
+	record.state.turn = 3
+	record.state.pieces = [_air("air-A")]
+	record.state.opening.pieces = record.state.pieces
+	var air := {"type": "declare-campaign-barrage", "target": "D14.30", "aircraft": ["air-A"]}
+	var miss_facts := facts.duplicate(true)
+	miss_facts["_reroll_probe"] = FixedDice.new([3, 3])
+	var miss := _submit(record, "axis", air, miss_facts, "air-miss")
+	expect.call(miss.ok and miss.value.record.state.barrage.kind == "air"
+		and miss.value.record.state.pieces[0].get("reduced") != true,
+		miss.get("errorMessage", "09 空援防空未命中不损失飞机"))
+	var hit_facts := facts.duplicate(true)
+	hit_facts["_reroll_probe"] = FixedDice.new([6, 6, 4])
+	var hit := _submit(record, "axis", air, hit_facts, "air-hit")
+	expect.call(hit.ok and hit.value.record.state.barrage.kind == "air"
+		and hit.value.record.state.pieces[0].get("reduced") == true
+		and is_equal_approx(float(hit.value.record.state.barrage.strength), 3.0),
+		hit.get("errorMessage", "09 空援防空命中后减损并按减值算强度"))
+	var many := record.duplicate(true)
+	many.state.pieces = [_air("air-A"), _air("air-B"), _air("air-C"), _air("air-D")]
+	many.state.opening.pieces = many.state.pieces
+	var many_air := {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-A", "air-B", "air-C", "air-D"]}
+	var many_facts := facts.duplicate(true)
+	many_facts["_reroll_probe"] = FixedDice.new([6, 6, 6])
+	var awaited := _submit(many, "axis", many_air, many_facts, "air-many")
+	var pending: Variant = awaited.value.record.state.get("airFlak") if awaited.ok else null
+	expect.call(pending is Dictionary and (pending as Dictionary).get("candidates", []).size() == 4
+		and awaited.value.record.state.get("barrage") == null,
+		awaited.get("errorMessage", "09 防空命中同评级多机时挂起待选"))
+	if not (pending is Dictionary):
+		return
+	var chosen := _submit(awaited.value.record, "axis",
+		{"type": "choose-campaign-air-flak-loss", "unitId": "air-B"}, facts, "air-flak-choose")
+	expect.call(chosen.ok and chosen.value.record.state.get("airFlak") == null
+		and chosen.value.record.state.barrage.kind == "air"
+		and chosen.value.record.state.barrage.aircraft.size() == 4,
+		chosen.get("errorMessage", "09 选择防空损失后继续生成炮击"))
+	var reduced_count := 0
+	for piece: Dictionary in chosen.value.record.state.pieces:
+		if piece.get("reduced") == true:
+			reduced_count += 1
+	expect.call(reduced_count == 1, "09 防空只减损所选一架")
 
 
 static func _late_record(facts: Dictionary, phase: String, actor: String) -> Dictionary:
