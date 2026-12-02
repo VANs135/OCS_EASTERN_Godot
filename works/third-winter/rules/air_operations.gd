@@ -114,6 +114,9 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		return Result.failure("air_weather", "天气禁止飞行")
 	if flight_weather == "limited" and (phase != "movement" or kind == "hip-shoot"):
 		return Result.failure("air_weather", "有限飞行只能在本方移动阶段执行普通任务")
+	# 14.6：战机扫荡只在移动环节进行，反应与追击阶段不能起飞扫荡任务。
+	if kind == "fighter-sweep" and phase != AirInterception.sweep_segment():
+		return Result.failure("air_mission_phase", "战机扫荡只能在移动阶段执行")
 	var is_strike: bool = barrage_segment or kind == "hip-shoot"
 	var is_cargo: bool = kind == "transport" or kind == "air-drop"
 	var is_airdrop: bool = kind == "air-drop"
@@ -121,7 +124,8 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 	for id: Variant in unit_ids:
 		ids[str(id)] = true
 	if ids.size() != unit_ids.size() or unit_ids.is_empty() or unit_ids.size() > MAX_AIRCRAFT \
-			or ((kind == "fighter-sweep" or kind == "hip-shoot") and unit_ids.size() != 1):
+			or (kind == "fighter-sweep" and unit_ids.size() != AirInterception.sweep_aircraft_per_mission()) \
+			or (kind == "hip-shoot" and unit_ids.size() != 1):
 		return Result.failure("air_mission_stack", "选择一至四架不同飞机；扫荡与贴地射击只许单机")
 	var target_kind := "units"
 	if action.has("targetKind"):
