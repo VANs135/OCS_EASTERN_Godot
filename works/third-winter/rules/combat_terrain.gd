@@ -46,11 +46,14 @@ static func combat_rating(unit: Dictionary, data: Dictionary = {}) -> int:
 static func _ground_state(unit: Dictionary) -> Dictionary:
 	var marker: Variant = null
 	var native_mode := str(unit.get("mode", "combat"))
+	# 08 的 reserve 是字符串 id，其它作品可能是 true；null/false 都表示没有预备标记。
+	var reserve: Variant = unit.get("reserve")
+	var has_reserve: bool = reserve != null and not (reserve is bool and reserve == false)
 	if unit.get("disorganized", false) == true:
 		marker = "dg"
-	elif native_mode == "strat":
+	elif native_mode == "strat" or unit.get("strat", false) == true:
 		marker = "strat"
-	elif unit.get("reserve", false) == true:
+	elif has_reserve:
 		marker = "reserve"
 	elif unit.get("exploit", false) == true:
 		marker = "exploit"

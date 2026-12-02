@@ -9,6 +9,7 @@ const Result := preload("res://scripts/core/result.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
+const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 
 const RESERVE_MARKER_LIMIT := 6
 
@@ -75,7 +76,7 @@ static func release_reserve(state: Dictionary, actor: String, action: Dictionary
 		return Result.failure("reserve_released", "该算子本阶段已经释放过了")
 	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
 	var verdict: Dictionary = modes.can_release_reserve({
-		"state": _mode_state(unit), "side": actor, "activeSide": str(cursor.get("phasing", "")),
+		"state": CombatTerrain._ground_state(unit), "side": actor, "activeSide": str(cursor.get("phasing", "")),
 		"phase": phase,
 	})
 	if not verdict.get("ok", false):
@@ -128,19 +129,7 @@ static func _prepare(state: Dictionary, actor: String, action: Dictionary, data:
 	return Result.success(projected)
 
 
-## 盘上模式状态，对应 scorpionGroundMode：moveMode→move 面；reserve/dg/exploit 标记。
-static func _mode_state(unit: Dictionary) -> Dictionary:
-	var marker: Variant = null
-	if unit.get("disorganized") == true:
-		marker = "dg"
-	elif unit.get("reserve") != null:
-		marker = "reserve"
-	elif unit.get("exploit") == true:
-		marker = "exploit"
-	return {"face": "move" if unit.get("moveMode") == true else "combat",
-		"marker": marker, "released": unit.get("released", false) == true}
-
-
+## 盘上模式状态由 combat_terrain.gd 单一折算（moveMode→move 面；dg/strat/reserve/exploit 标记）。
 static func _reserve_hexes(units: Dictionary, side: String) -> Dictionary:
 	var hexes := {}
 	for unit_id: String in units:

@@ -157,7 +157,7 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 		var bid := str(battery.get("unitId", ""))
 		var unit: Dictionary = state.get("units", {}).get(bid, {})
 		var face: Variant = SeriesArtillery.barrage_face(unit)
-		var mode: Dictionary = modes.ground_mode_effect(_ground_state(unit))
+		var mode: Dictionary = modes.ground_mode_effect(CombatTerrain._ground_state(unit))
 		var eligible: bool = not unit.is_empty() and str(unit.get("side")) == actor \
 			and SeriesArtillery.can_barrage(unit, mode) \
 			and int(face.get("strength", 0)) > 0 and int(face.get("range", 0)) > 0 \
@@ -554,16 +554,6 @@ static func _disorganize(units: Dictionary, hex: String, side: String) -> void:
 
 static func _activity(state: Dictionary) -> Dictionary:
 	return GroundActivity.activity_snapshot(state)
-static func _ground_state(unit: Dictionary) -> Dictionary:
-	var marker: Variant = null
-	if unit.get("disorganized") == true:
-		marker = "dg"
-	elif unit.get("reserve") == true:
-		marker = "reserve"
-	elif unit.get("exploit") == true:
-		marker = "exploit"
-	return {"face": "move" if unit.get("moveMode") == true else "combat",
-		"marker": marker, "released": unit.get("released", false) == true}
 
 
 static func _total_tokens(payments: Array) -> int:
