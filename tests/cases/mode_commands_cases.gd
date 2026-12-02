@@ -29,6 +29,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_move_phase_rows(ctx, fixture.get("movePhaseRows", []))
 	_check_validate_rows(ctx, fixture.get("validateRows", []))
 	_check_predicate_rows(ctx, fixture.get("predicateRows", []))
+	_check_switch_wired(ctx, bundle, fixture.get("faceRows", []))
 
 
 static func _load_bundle(ctx: Dictionary) -> Dictionary:
@@ -133,6 +134,35 @@ static func _check_predicate_rows(ctx: Dictionary, rows: Array) -> void:
 			"mustEndMoveInSupply": Modes.must_end_move_in_supply(state),
 		}
 		_expect_same(ctx, actual, row.get("expected", {}), str(row.get("label", "派生判定")))
+
+
+## 作品层必须把 5.5/5.6 的判决交给通规集，而不是自己写门禁：
+## 补员单位不能进入战斗模式（5.5c）。
+static func _check_switch_wired(ctx: Dictionary, bundle: Dictionary, rows: Array) -> void:
+	var expect: Callable = ctx.expect
+	var found := false
+	for row: Dictionary in rows:
+		var state: Dictionary = (row.get("state", {}) as Dictionary).duplicate(true)
+		var action: Dictionary = (row.get("action", {}) as Dictionary).duplicate(true)
+		var unit_id := str(action.get("unitId", ""))
+		var units: Dictionary = state.get("units", {})
+		if not units.has(unit_id):
+			continue
+		var unit: Dictionary = units[unit_id]
+		if unit.get("combat") != true:
+			continue
+		# 该单位当前在移动面、目标是战斗面，并标成补员单位。
+		unit["replacement"] = true
+		unit["moveMode"] = true
+		action["face"] = "combat"
+		var outcome: Dictionary = GroundModeActions.set_ground_mode(
+			state, str(row.get("actor", "")), action, bundle)
+		expect.call(not outcome.ok and str(outcome.get("errorCode", "")) == "mode_switch",
+			"补员单位不能切战斗面（5.5c 走通规集）")
+		found = true
+		break
+	if not found:
+		expect.call(false, "08 换面夹具缺可用战斗单位")
 
 
 static func _expect_same(ctx: Dictionary, actual: Variant, expected: Variant, label: String) -> void:

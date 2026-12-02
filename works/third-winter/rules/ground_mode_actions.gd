@@ -7,6 +7,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 
 ## 投影时不逐面重算、必须原样保留的运行时字段。
 const RUNTIME_KEYS := ["hex", "stepsLost", "fueled", "outOfSupply", "reserve", "released",
@@ -60,6 +61,16 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 	var face: String = str(action.get("face", ""))
 	if face != "combat" and face != "move":
 		return Result.failure("mode_face", "朝向只能是战斗面或移动面")
+	# 通规 5.5/5.6 的模式合法性由通规集判定；本命令只做 combat ↔ move，不带预备/战略/进击。
+	var to_mode := "move" if face == "move" else "combat"
+	var verdict: Dictionary = Modes.can_switch_mode({
+		"to": to_mode,
+		"orientation": face,
+		"phase": str(cursor.get("phase", "")),
+		"unitClass": _unit_class(unit),
+	})
+	if verdict.get("ok", true) != true:
+		return Result.failure("mode_switch", str(verdict.get("reason", "该算子不能切换模式")))
 	var definition_id: String = str(unit.get("definition", ""))
 	var projected: Variant = project_face(unit, definition_id, face, data)
 	if projected == null:
@@ -74,3 +85,12 @@ static func set_ground_mode(state: Dictionary, actor: String, action: Dictionary
 ## 本局账本（spent/airlifted）口径与 ground_move.gd 一致：阶段换手即重置。
 static func _activity(state: Dictionary) -> Dictionary:
 	return GroundActivity.activity_snapshot(state)
+
+
+## modes.gd 的 unitClass 口径（5.5c/6.1b）：补员 → repl；无战斗值 → facility；其余 combat。
+static func _unit_class(unit: Dictionary) -> String:
+	if unit.get("replacement", null) != null:
+		return "repl"
+	if unit.get("combat") != true:
+		return "facility"
+	return "combat"
