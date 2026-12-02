@@ -87,10 +87,18 @@ static func _activity(state: Dictionary) -> Dictionary:
 	return GroundActivity.activity_snapshot(state)
 
 
-## modes.gd 的 unitClass 口径（5.5c/6.1b）：补员 → repl；无战斗值 → facility；其余 combat。
+## modes.gd 的 unitClass 口径（5.5c/6.1b）：把盘上字段折成本模块约定的 profile，
+## 类别映射表只留 modes.mode_unit_class 一份。
 static func _unit_class(unit: Dictionary) -> String:
+	var kind := ""
+	if unit.get("organicTruck", null) != null:
+		kind = "organic_truck"
+	elif unit.get("extender", null) != null:
+		kind = "supply_extender"
+	elif unit.get("transportPoint", null) != null:
+		kind = "transport_point"
+	var specialized: Array = []
 	if unit.get("replacement", null) != null:
-		return "repl"
-	if unit.get("combat") != true:
-		return "facility"
-	return "combat"
+		specialized.append("replacement")
+	return Modes.mode_unit_class({"noncombatKind": kind, "specialized": specialized,
+		"ma": int(unit.get("allowance", 0))})

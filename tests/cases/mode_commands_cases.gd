@@ -29,6 +29,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_move_phase_rows(ctx, fixture.get("movePhaseRows", []))
 	_check_validate_rows(ctx, fixture.get("validateRows", []))
 	_check_predicate_rows(ctx, fixture.get("predicateRows", []))
+	_check_mode_basics(ctx)
 	_check_switch_wired(ctx, bundle, fixture.get("faceRows", []))
 
 
@@ -163,6 +164,34 @@ static func _check_switch_wired(ctx: Dictionary, bundle: Dictionary, rows: Array
 		break
 	if not found:
 		expect.call(false, "08 换面夹具缺可用战斗单位")
+
+
+## 通规 5.4/5.7a/5.8 的朝向翻转、效果矩阵与单位类别：合成输入，不依赖夹具。
+static func _check_mode_basics(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var combat_state := {"face": "combat", "marker": null, "released": false}
+	# 5.5/5.6：基础面翻面等于换模式，不是在原模式里翻朝——这一条交给 can_switch_mode。
+	expect.call(not bool(Modes.can_flip_orientation({"state": combat_state, "phase": "movement"}).get("ok")),
+		"5.5/5.6 基础面翻面走模式切换")
+	expect.call(not bool(Modes.can_flip_orientation({"state": combat_state, "phase": "exploitation"}).get("ok")),
+		"5.4 非移动阶段不能翻转朝")
+	expect.call(str(Modes.flip_orientation(combat_state).get("face")) == "move", "5.4 翻转后是移动面")
+	expect.call(str(Modes.flip_orientation({"face": "move"}).get("face")) == "combat", "5.4 再翻回战斗面")
+	var reserve_state := {"face": "move", "marker": "reserve", "released": false}
+	expect.call(not bool(Modes.can_flip_orientation({"state": reserve_state, "phase": "movement",
+		"enteredReserveThisTurn": true}).get("ok")), "5.7a 本回合刚进预备不能翻面")
+	expect.call(bool(Modes.can_flip_orientation({"state": reserve_state, "phase": "movement"}).get("ok")),
+		"5.7a 非本回合进入的预备可以翻面")
+	expect.call(not bool(Modes.can_flip_orientation({"state": {"face": "move", "marker": "strat"},
+		"phase": "movement"}).get("ok")), "5.8 战略模式朝向不可改")
+	var effects: Dictionary = Modes.marker_effects()
+	expect.call(effects.has("reserve") and effects.has("strat") and effects.has("dg"),
+		"5.4 效果矩阵含预备/战略/失序")
+	expect.call(absf(float((effects.get("dg", {}) as Dictionary).get("attackFactor", 1.0)) - 0.5) <= EPSILON,
+		"5.10 失序攻击因子 0.5")
+	expect.call(Modes.mode_unit_class({"specialized": ["replacement"]}) == "repl", "5.5c 补员归类为 repl")
+	expect.call(Modes.mode_unit_class({"noncombatKind": "hedgehog"}) == "facility", "5.5c 环形工事归类为 facility")
+	expect.call(Modes.mode_unit_class({}) == "combat", "5.5c 缺省归类为 combat")
 
 
 static func _expect_same(ctx: Dictionary, actual: Variant, expected: Variant, label: String) -> void:

@@ -188,6 +188,8 @@ static func _check_steps(expect: Callable) -> void:
 		and CombatSteps.action("advance") == "advance-after-combat", "责任方与窗口动作固定")
 	expect.call(CombatSteps.owner("unknown") == "" and CombatSteps.action("unknown") == "",
 		"未知步骤无责任方")
+	expect.call(CombatSteps.is_step("attacker-result") and not CombatSteps.is_step("unknown"),
+		"is_step 只认登记过的七步")
 
 
 static func _check_loss_order(expect: Callable) -> void:
@@ -219,6 +221,9 @@ static func _check_fuel(expect: Callable) -> void:
 	expect.call(SeriesFuel.total_tokens([{"tokens": 1}, {"tokens": 3}]) == 4, "付款合计 4T")
 	expect.call(SeriesFuel.distinct_sources([{"dumpId": "d1"}, {"dumpId": "d1"},
 		{"dumpId": "d2"}]) == 2, "不同油源计数")
+	expect.call(SeriesFuel.is_headquarter({"headquarters": true}) == true, "布尔标记的指挥部被认出")
+	expect.call(SeriesFuel.is_headquarter({"headquarters": {"name": "X"}}) == true, "字典标记的指挥部被认出")
+	expect.call(SeriesFuel.is_headquarter({"combat": true}) == false, "普通战斗单位不算指挥部")
 
 
 static func _check_manifests(expect: Callable) -> void:
