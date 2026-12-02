@@ -75,6 +75,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_poltava_vp(expect, data)
 	_check_city_vp(expect, data)
 	_check_map_edge_vp(expect, data)
+	_check_sudden_with_city(expect, data)
 
 
 static func _check_poltava_vp(expect: Callable, data: Dictionary) -> void:
@@ -169,6 +170,36 @@ static func _check_map_edge_vp(expect: Callable, data: Dictionary) -> void:
 		state.opening.units[cids[index]].currentRe = 1
 	CampaignVictory.settle_cleanup(state, "soviet", data)
 	expect.call(CampaignVictory.score(state) == 4, "四 RE 在 C 边再记 +2")
+
+
+## TTW §5.0b/§5.0a：sudden death 只看当时分数，城市分只在第 63 回合正常收口结算。
+static func _check_sudden_with_city(expect: Callable, data: Dictionary) -> void:
+	var created := Campaign.create_record(data.opening, 9.0, data)
+	var record: Dictionary = created.value
+	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "cleanup"}
+	record.state.opening.hexControl["A58.1"] = "soviet"
+	record.state.campaign.vp.score = 15
+	var done := _submit(record, data, "soviet", {"type": "complete-campaign-cleanup"})
+	expect.call(done.ok, done.get("errorMessage", "城市分不进 sudden 判定"))
+	if not done.ok:
+		return
+	var after: Dictionary = done.value.record.state
+	expect.call(str(after.cursor.get("phase", "")) != "ended"
+		and int(after.campaign.vp.score) == 15,
+		"15 分 + 乌曼 +2 不触发 sudden，城市分留到终局")
+	var back: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
+	var bstate: Dictionary = back.state
+	bstate.cursor = {"first": "soviet", "phasing": "soviet", "phase": "cleanup"}
+	bstate.campaign.vp.score = -2
+	for hex: String in ["B3.24", "B4.23", "B4.24", "B5.24", "B6.23"]:
+		bstate.opening.hexControl[hex] = "soviet"
+	var flipped := _submit(back, data, "soviet", {"type": "complete-campaign-cleanup"})
+	expect.call(flipped.ok, flipped.get("errorMessage", "−2 触发轴心突然死亡"))
+	if flipped.ok:
+		var bafter: Dictionary = flipped.value.record.state
+		expect.call(int(bafter.victory.get("vp", 0)) == -2
+			and str(bafter.victory.get("winner", "")) == "axis",
+			"sudden 记录触发时的分数，不叠加城市分")
 
 
 static func _record(data: Dictionary) -> Dictionary:

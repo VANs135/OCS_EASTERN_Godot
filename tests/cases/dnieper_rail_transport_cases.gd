@@ -17,6 +17,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_capacity(expect)
 	_check_cargo(expect)
 	_check_actions(expect)
+	_check_rail_artillery(expect)
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
 	expect.call(bundle.ok, bundle.get("errorMessage", "01 铁路运输数据包可读"))
 	if not bundle.ok:
@@ -104,6 +105,40 @@ static func _check_routes(expect: Callable, graph: Dictionary) -> void:
 	var axis_double := CampaignRailTransport.inspect(["A10.26", "A10.25", "A11.25"], graph, {}, "axis")
 	expect.call(axis_double.get("ok") == true and axis_double.get("entirePathMultiTrack") == true,
 		"A10.26→A10.25→A11.25 全程复线")
+
+
+## TTW SR 1.6b：铁路炮兵——登车须移动模式；沿铁路移动不扣运力；起止格不必卸车格。
+static func _check_rail_artillery(expect: Callable) -> void:
+	var data := _fixture_data()
+	var combat_mode := _fixture_state()
+	combat_mode.opening.units.u1.abilities = ["railway_gun"]
+	var refused: Dictionary = CampaignRailTransport.apply(combat_mode, "axis",
+		{"type": CampaignRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "rail_arty_mode",
+		"铁路炮兵在战斗模式下不能登车")
+	var move_mode := _fixture_state()
+	move_mode.opening.units.u1.abilities = ["railway_gun"]
+	move_mode.opening.units.u1.mode = "move"
+	var loaded: Dictionary = CampaignRailTransport.apply(move_mode, "axis",
+		{"type": CampaignRailTransport.TYPE_LOAD, "unitId": "u1"}, data)
+	expect.call(loaded.ok, "铁路炮兵移动模式可登车：" + str(loaded.get("errorMessage", "")))
+	if not loaded.ok:
+		return
+	var spent: Dictionary = (loaded.value as Dictionary).duplicate(true)
+	spent.railTransport.used = 10.0
+	var ran: Dictionary = CampaignRailTransport.apply(spent, "axis",
+		{"type": CampaignRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
+	expect.call(ran.ok, "运力已用满时铁路炮兵仍可移动：" + str(ran.get("errorMessage", "")))
+	if not ran.ok:
+		return
+	expect.call(float(ran.value.railTransport.used) == 10.0, "铁路炮兵沿铁路移动不扣运力")
+	var off_node := _fixture_state()
+	off_node.opening.units.u1.hex = "h3"
+	off_node.opening.units.u1.abilities = ["railway_gun"]
+	off_node.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
+	var unloaded: Dictionary = CampaignRailTransport.apply(off_node, "axis",
+		{"type": CampaignRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(unloaded.ok, "铁路炮兵可在非卸车格卸货：" + str(unloaded.get("errorMessage", "")))
 
 
 ## §13.3b：铁路运力只在移动阶段、只有行动方能用；登车不扣运力，运行才按当量扣。
