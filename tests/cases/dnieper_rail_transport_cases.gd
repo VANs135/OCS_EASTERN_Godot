@@ -227,6 +227,25 @@ static func _check_actions(expect: Callable) -> void:
 	expect.call(not open_hex.ok and str(open_hex.get("errorCode", "")) == "rail_unload_hex",
 		"空地不能卸货")
 
+	# 13.3g C：铁路修理单位可在任意铁路格卸货，不必是卸货格。
+	var repair_unload := _fixture_state()
+	repair_unload.opening.units.u1.hex = "h3"
+	repair_unload.opening.units.u1.abilities = ["rail_repair"]
+	repair_unload.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var repair_ok: Dictionary = CampaignRailTransport.apply(repair_unload, "axis",
+		{"type": CampaignRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(repair_ok.ok, "轨道修理单位在无节点铁路格可卸货：" + str(repair_ok.get("errorMessage", "")))
+
+	# 同一格在铁路外时，修理单位也不得卸货（13.3g C 限定"铁路格"）。
+	var repair_off_rail := _fixture_state()
+	repair_off_rail.opening.units.u1.hex = "f1"
+	repair_off_rail.opening.units.u1.abilities = ["rail_repair"]
+	repair_off_rail.railTransport = {"turn": 1, "side": "axis", "used": 2.0, "aboard": ["u1"], "moved": []}
+	var off_rail_unload: Dictionary = CampaignRailTransport.apply(repair_off_rail, "axis",
+		{"type": CampaignRailTransport.TYPE_UNLOAD, "unitId": "u1", "railPathToSourceClear": true}, data)
+	expect.call(not off_rail_unload.ok and str(off_rail_unload.get("errorCode", "")) == "rail_unload_hex",
+		"轨道修理单位也不能在非铁路格卸货")
+
 	var enemy_control := _fixture_state()
 	enemy_control.opening.units.u1.hex = "h2"
 	enemy_control.opening.hexControl = {"h2": "soviet"}
