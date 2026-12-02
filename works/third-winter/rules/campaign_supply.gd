@@ -241,12 +241,33 @@ static func trace_units(data: Dictionary, side: String, ice := false) -> Diction
 			continue
 		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
 		var inside: bool = net.has_trace(hex, mobility)
-		# 专规 2.3a-A：Kessel HQ 只向 throw range 内的 combat units 提供 trace；
+		# 专规 2.3a-A：Kessel HQ 向 throw range 内的 combat units 提供 trace，这是 12.6a
+		# "未抵消 EZOC 内不能 trace"的特例——被围口袋里的战斗单位仍有抽象补给。
+		if not inside and _is_combat_unit(unit) and _kessel_covers(net, hex, mobility):
+			inside = true
 		# 运输/卡车单位不是战斗算子，不能靠 Kessel 投送，必须自己沿路或由普通 HQ 投送。
 		if inside and str(unit.get("kind", "")) == "transport" and _kessel_only(net, hex, mobility):
 			inside = false
 		result[id] = inside
 	return result
+
+
+## 堡垒团等固定单位在包里 `combat=false`（表示不能移动/攻击），但按 OCS 属 combat unit。
+static func _is_combat_unit(unit: Dictionary) -> bool:
+	if unit.get("combat") == true:
+		return true
+	for ability: Variant in unit.get("abilities", []):
+		if str(ability) == "fortification":
+			return true
+	return false
+
+
+## 该格是否有 Kessel HQ 的 self-contained 投送覆盖（2.3a-A，不受未抵消 EZOC 限制）。
+static func _kessel_covers(net: RefCounted, hex: String, mobility: String) -> bool:
+	for option: Dictionary in net.trace(hex, mobility):
+		if str(option.get("kind", "")) == "self-contained":
+			return true
+	return false
 
 
 ## 该格的 trace 选项是否全部来自 Kessel HQ 的 self-contained 投送（没有任何直接或普通 HQ 来源）。
