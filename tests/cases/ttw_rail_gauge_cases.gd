@@ -19,8 +19,9 @@ const PACKS := [
 		"total": 539, "broad": 185, "standard": 354, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"]},
 	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
-		"total": 417, "broad": 80, "standard": 337, "sample": 8,
-		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"]},
+		"total": 444, "broad": 80, "standard": 364, "sample": 8,
+		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"],
+		"seamMarkers": ["C35.35", "C41.35"]},
 	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
 		"total": 539, "broad": 87, "standard": 452, "sample": 8,
 		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"]},
@@ -81,6 +82,10 @@ static func _check(expect: Callable, spec: Dictionary) -> void:
 		"%s 宽/标准 %d/%d · 实 %d/%d" % [label, int(spec.broad), int(spec.standard), broad, standard])
 	for hub: String in (spec.get("hubs", []) as Array):
 		expect.call(_hub_on_broad(edges, ledger, hub), "%s 端头 %s 在苏联宽轨区" % [label, hub])
+	for marker: String in (spec.get("seamMarkers", []) as Array):
+		var state := _wrong_gauge_state(edges, ledger, marker)
+		expect.call(state != "missing", "%s 接缝标记格 %s 在包内（C 图 row 34/35 已补通）" % [label, marker])
+		expect.call(state == "standard", "%s 接缝标记格 %s 的铁路边全为德国标准轨" % [label, marker])
 	_sample_trace(expect, label, graph, ledger, int(spec.sample))
 
 
@@ -93,6 +98,21 @@ static func _hub_on_broad(edges: Dictionary, ledger: Dictionary, hub: String) ->
 		if str(ledger.get(key, "")) == "broad":
 			return true
 	return false
+
+
+
+## Wrong Gauge 标记格：格内有铁路边时全部应为标准轨；格不在包里返回 "missing"。
+static func _wrong_gauge_state(edges: Dictionary, ledger: Dictionary, hex: String) -> String:
+	var found := false
+	for key: String in edges:
+		if edges[key].get("rail") == null:
+			continue
+		if not (str(key).split("|") as PackedStringArray).has(hex):
+			continue
+		found = true
+		if str(ledger.get(key, "")) != "standard":
+			return "not-standard"
+	return "standard" if found else "missing"
 
 
 
