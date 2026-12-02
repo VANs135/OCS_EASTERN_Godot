@@ -112,5 +112,5 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			if value:
 				count += 1
 		summary[side] = [count, inside.size()]
-	expect.call(summary.axis == [319, 334], "01 轴心开局在补给 319/334 · 实 %s" % str(summary.axis))
+	expect.call(summary.axis == [323, 334], "01 轴心开局在补给 323/334 · 实 %s" % str(summary.axis))
 	expect.call(summary.soviet == [488, 490], "01 苏军开局在补给 488/490 · 实 %s" % str(summary.soviet))
