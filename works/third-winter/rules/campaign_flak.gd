@@ -4,11 +4,15 @@ extends RefCounted
 ## 战斗面高射炮单位给目标格的 Flak DRM：营/团 +1，AA 师 +2；每格只取一个最高值。
 ## 印值取自定义 combatStats.aaMod（移动面为 null），因此只有战斗面提供 DRM。
 
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const DRM_KEY := "aaMod"
 
 
 static func combat_mode(unit: Dictionary) -> bool:
 	if unit.get("reserve", false) == true:
+		return false
+	# 战略模式与移动面都不提供 Flak；`strat` 布尔与 `mode` 字段两种形状都在此收口。
+	if Modes.is_strategic(unit):
 		return false
 	return str(unit.get("mode", "combat")) == "combat" and unit.get("moveMode", false) != true
 
@@ -32,9 +36,13 @@ static func drm_of(unit: Dictionary, definitions: Dictionary) -> int:
 
 ## 目标格（或任一格）该方最高的 Flak DRM；无合格高射炮单位时为 0。
 static func value_at(state: Dictionary, data: Dictionary, hex: String, side: String) -> int:
+	return value_in_units(state.get("opening", {}).get("units", {}), data, hex, side)
+
+
+## 同一判据的单位表版本：08 的单位在 `state.units`，战役层在 `opening.units`。
+static func value_in_units(units: Dictionary, data: Dictionary, hex: String, side: String) -> int:
 	if hex == "":
 		return 0
-	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var best := 0
 	for id: String in units:

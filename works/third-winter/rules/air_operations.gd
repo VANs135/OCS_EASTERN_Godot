@@ -14,6 +14,7 @@ const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
+const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
 const AirBarrage := preload("res://works/third-winter/rules/air_barrage.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
@@ -520,7 +521,10 @@ static func _resolve_air_mission(state: Dictionary, mission: Dictionary, data: D
 		if str(base.get("hex", "")) == hex:
 			level = int(base.get("level", 0))
 			break
-	var modifier := (1 if planes.size() >= 3 else 0) + (1 if hq else 0) + level
+	# TTW 1.6a：目标格的敌方高射炮印值也计入 Flak 修正（战斗面才提供）。
+	var defender := _opponent(str(mission.get("side", "")))
+	var modifier := (1 if planes.size() >= 3 else 0) + (1 if hq else 0) + level \
+			+ CampaignFlak.value_in_units(state.get("units", {}), data, hex, defender)
 	if mission.get("patrol") == true:
 		var patrol_fighter := false
 		for piece: Dictionary in planes:
