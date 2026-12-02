@@ -14,8 +14,9 @@ const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const AXIS_SOURCES := 59
 const SOVIET_SOURCES := 21
 # 随源库验收基线：初设控制格随地图库改动同步更新，不是规则常量。
+# 这里数的是 facts()["controlled"]：己方聚落 52 + 己方 Railhead 端头 6（1.2b/13.3c 卸车格资格），占领本身仍在 hexControl。
 const AXIS_CONTROLLED := 159
-const SOVIET_CONTROLLED := 52
+const SOVIET_CONTROLLED := 58
 const AXIS_HQ := 27
 const SOVIET_HQ := 27
 const DETRAINABLE := 62
