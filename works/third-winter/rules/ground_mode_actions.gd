@@ -97,8 +97,7 @@ static func _unit_class(unit: Dictionary) -> String:
 		kind = "supply_extender"
 	elif unit.get("transportPoint", null) != null:
 		kind = "transport_point"
-	var specialized: Array = []
-	if unit.get("replacement", null) != null:
-		specialized.append("replacement")
-	return Modes.mode_unit_class({"noncombatKind": kind, "specialized": specialized,
+	# 本作的补员是点数池（重建时扣点数），盘上没有具象补员单位，故不折 repl 类别；
+	# 通规 5.5c 的 repl 分支在本作不会出现在换面命令上。
+	return Modes.mode_unit_class({"noncombatKind": kind, "specialized": [],
 		"ma": int(unit.get("allowance", 0))})
