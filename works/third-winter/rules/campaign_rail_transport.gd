@@ -152,6 +152,12 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("rail_unit", "请选择本方的地面单位登上铁路")
 	if unit.get("combat") == true and Modes.is_strategic(unit):
 		return Result.failure("rail_unit", "战略模式单位不能登车")
+	# OCS 5.5a：战斗模式的单位无法使用铁路运输。
+	if str(unit.get("mode", "")) == "combat":
+		return Result.failure("rail_mode", "战斗模式单位不能使用铁路")
+	# TTW SR 1.6b：铁路炮兵只能以移动模式上铁路。
+	if _has_ability(unit, data, "railway_gun") and str(unit.get("mode", "combat")) != "move":
+		return Result.failure("rail_arty_mode", "铁路炮兵只能在移动模式下登车")
 	if str(unit.get("kind", "land")) != "land":
 		return Result.failure("rail_unit", "只有地面单位可以登车")
 	var hex := str(unit.get("hex", ""))
@@ -183,16 +189,20 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
-	var cargo := [{"kind": "unit", "re": float(unit.get("printedRe", 1)),
-		"mobility": str(unit.get("mobility", "")), "moveMa": float(unit.get("moveMa", 0))}]
-	var cost := cargo_cost(cargo, bool(checked.get("hasTrainbustingZone", false)),
-		bool(checked.get("entirePathMultiTrack", false)))
-	var left := remaining(state, side, int(state.get("turn", 1)))
-	if left < 0.0:
-		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
-	if float(cost.get("cost", 0.0)) > left:
-		return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
-			% [float(cost.get("cost", 0.0)), left])
+	# TTW SR 1.6b：铁路炮兵沿铁路移动不消耗运力，也不受本回合运力上限约束。
+	var arty := _has_ability(unit, data, "railway_gun")
+	var cost: Dictionary = {"cost": 0.0, "byRe": 0.0}
+	if not arty:
+		var cargo := [{"kind": "unit", "re": float(unit.get("printedRe", 1)),
+			"mobility": str(unit.get("mobility", "")), "moveMa": float(unit.get("moveMa", 0))}]
+		cost = cargo_cost(cargo, bool(checked.get("hasTrainbustingZone", false)),
+			bool(checked.get("entirePathMultiTrack", false)))
+		var left := remaining(state, side, int(state.get("turn", 1)))
+		if left < 0.0:
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+		if float(cost.get("cost", 0.0)) > left:
+			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+				% [float(cost.get("cost", 0.0)), left])
 	var next: Dictionary = state.duplicate(true)
 	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
 	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
@@ -216,6 +226,9 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
 	var hex := str(unit.get("hex", ""))
 	var has_node := _has_node(data, hex)
+	# TTW SR 1.6b：铁路炮兵的起止格不必是卸车格。
+	if _has_ability(unit, data, "railway_gun"):
+		has_node = true
 	# 13.3g C：铁路修理单位可在任意铁路格卸货，不必是卸货格。
 	if not RailTransport.rail_repair_needs_unload_hex():
 		if _is_rail_repair(unit, data):
@@ -273,17 +286,22 @@ static func _has_node(data: Dictionary, hex: String) -> bool:
 	return false
 
 
-## 13.3g：轨道修理单位。先看盘上算子自带的 abilities，再回落到编目定义。
-static func _is_rail_repair(unit: Dictionary, data: Dictionary) -> bool:
+## 能力先看盘上算子自带的 abilities，再回落到编目定义。
+static func _has_ability(unit: Dictionary, data: Dictionary, ability: String) -> bool:
 	var abilities: Variant = unit.get("abilities", [])
-	if abilities is Array and (abilities as Array).has("rail_repair"):
+	if abilities is Array and (abilities as Array).has(ability):
 		return true
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var printed: Variant = definitions.get(str(unit.get("definition", "")), {})
 	if printed is Dictionary:
 		var declared: Variant = (printed as Dictionary).get("abilities", [])
-		return declared is Array and (declared as Array).has("rail_repair")
+		return declared is Array and (declared as Array).has(ability)
 	return false
+
+
+## 13.3g：轨道修理单位。
+static func _is_rail_repair(unit: Dictionary, data: Dictionary) -> bool:
+	return _has_ability(unit, data, "rail_repair")
 
 
 ## 13.3e-f 的事实：敌方战斗单位格、敌 ZOC、控制阻断、破路区。

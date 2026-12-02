@@ -204,7 +204,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 		CampaignVictory.settle_cleanup(next, actor, data)
 		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 		if sudden != "":
-			CampaignVictory.settle_end(next, data)
+			# TTW 5.0b 的 sudden death 只看当时分数；5.0a 的终局城市分只在第 63 回合正常收口结算。
 			return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
 	if phasing == first:
 		# 第一玩家清理后交给第二玩家：从飞机整备开始，不跳增援与补给。
@@ -311,6 +311,11 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		# OCS 5.7：预备单位未释放前不能炮击；7.0a：反应阶段只有已释放预备中的炮兵。
 		if unit.has("reserve"):
 			return Result.failure("barrage_reserve", "预备单位不能炮击：%s" % unit_id)
+		# TTW SR 1.6b：铁路炮兵只能在战斗面炮击（普通炮兵在移动面也可炮击）。
+		var abilities_value: Variant = unit.get("abilities", [])
+		if abilities_value is Array and (abilities_value as Array).has("railway_gun") \
+				and str(unit.get("mode", "combat")) != "combat":
+			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下炮击：%s" % unit_id)
 		if front_volley and (str(unit.get("mode", "combat")) != "combat" or unit.get("disorganized") == true \
 				or unit.get("exploit") == true):
 			return Result.failure("front_barrage_mode", "免费炮击要求火炮处于战斗模式：%s" % unit_id)
@@ -1035,6 +1040,17 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 		return Result.failure("combat_retreat", "撤退计划格式不正确")
 	var plans: Array = raw_plans
 	if distance > 0 or not plans.is_empty():
+		# TTW SR 1.6b：被迫撤退的铁路炮兵就地销毁，不进入撤退计划。
+		var doomed: Array = []
+		for id: Variant in ids:
+			var doomed_unit: Dictionary = next.opening.units.get(str(id), {})
+			if _is_railway_gun(doomed_unit) and str(doomed_unit.get("hex", "")) != "":
+				doomed.append(str(id))
+		if not doomed.is_empty():
+			next = next.duplicate(true)
+			for id: String in doomed:
+				_mark_destroyed(next, id)
+			ids = ids.filter(func(entry: Variant): return not doomed.has(str(entry)))
 		var retreat_res := _execute_retreat(next, actor, ids, distance, plans, current, data)
 		if not retreat_res.get("ok", false):
 			return retreat_res
@@ -1104,7 +1120,7 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 	if distance == 0 and plans.is_empty():
 		return Result.success(state)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	var expected := []
+	var expected: Array = []
 	for id: String in involved:
 		if units.has(id) and str(units[id].get("hex", "")) != "":
 			expected.append(id)
@@ -1162,6 +1178,28 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 				return step_res
 			settled = step_res.value
 	return Result.success(settled)
+
+
+static func _is_railway_gun(unit: Dictionary) -> bool:
+	var abilities: Variant = unit.get("abilities", [])
+	return abilities is Array and (abilities as Array).has("railway_gun")
+
+
+## TTW SR 1.6b：铁路炮兵被迫撤退即销毁；记入 destroyedUnits 供补员台账与战报。
+static func _mark_destroyed(state: Dictionary, unit_id: String) -> void:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	if not units.has(unit_id):
+		return
+	var unit: Dictionary = units[unit_id]
+	unit["hex"] = ""
+	unit["deadPile"] = true
+	unit["outOfSupply"] = false
+	unit["currentRe"] = 0
+	unit["stepsLost"] = int(unit.get("printedSteps", 1))
+	var destroyed: Array = state.get("destroyedUnits", [])
+	destroyed.append({"id": unit_id, "definition": str(unit.get("definition", "")),
+		"side": str(unit.get("side", "")), "kind": str(unit.get("kind", ""))})
+	state["destroyedUnits"] = destroyed
 
 
 ## 自动选路：按出发格分组，BFS 找到恰好 distance 步的路径（避开战斗开始时敌占格）。
