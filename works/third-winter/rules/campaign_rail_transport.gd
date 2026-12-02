@@ -215,6 +215,10 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
 	var hex := str(unit.get("hex", ""))
 	var has_node := _has_node(data, hex)
+	# 13.3g C：铁路修理单位可在任意铁路格卸货，不必是卸货格。
+	if not RailTransport.rail_repair_needs_unload_hex():
+		if _is_rail_repair(unit, data):
+			has_node = has_node or _on_rail(state, data, hex, actor)
 	var controlled := str(state.get("opening", {}).get("hexControl", {}).get(hex, "")) == actor
 	var clear: bool = action.get("railPathToSourceClear", false) == true
 	if not RailTransport.train_unload_ok(has_node, controlled, clear):
@@ -265,6 +269,19 @@ static func _has_node(data: Dictionary, hex: String) -> bool:
 	for name: String in terrains:
 		if NODE_TERRAINS.has(name):
 			return true
+	return false
+
+
+## 13.3g：轨道修理单位。先看盘上算子自带的 abilities，再回落到编目定义。
+static func _is_rail_repair(unit: Dictionary, data: Dictionary) -> bool:
+	var abilities: Variant = unit.get("abilities", [])
+	if abilities is Array and (abilities as Array).has("rail_repair"):
+		return true
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var printed: Variant = definitions.get(str(unit.get("definition", "")), {})
+	if printed is Dictionary:
+		var declared: Variant = (printed as Dictionary).get("abilities", [])
+		return declared is Array and (declared as Array).has("rail_repair")
 	return false
 
 
