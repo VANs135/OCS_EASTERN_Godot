@@ -1,9 +1,11 @@
 extends RefCounted
 
-## 第三冬各剧本的逐边初始轨距：03/05/06/07 按剧本手册的 Soviet Railheads 与
-## Wrong Gauge Markers 推导，09 按开局战线两侧默认归属落。
-## 断言三件事：rail 边与 railGauge 键集合一一对应、值只有 standard/broad、
-## 频数与落定数一致，并抽样验证宽轨边只给苏军铁路 trace。
+## 第三冬各剧本的逐边初始轨距：03/05/06/07 按剧本手册的 Soviet Railheads、
+## "Rail paths between these hexes and Soviet supply sources are Soviet Gauge"
+## 与 Wrong Gauge Markers 划定，补给源按剧本 Supply Sources 加专规 3.1a 的已转格；
+## 09 按开局战线两侧默认归属落。
+## 断言四件事：rail 边与 railGauge 键集合一一对应、值只有 standard/broad、
+## 频数与落定数一致、端头与 Wrong Gauge 标记格落点正确，并抽样验证 trace 语义。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
@@ -12,19 +14,22 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 # total/broad/standard 是数据落定值，随手册或地图库改动同步更新。
 const PACKS := [
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
-		"total": 966, "broad": 265, "standard": 701, "sample": 8,
+		"total": 966, "broad": 927, "standard": 39, "sample": 8,
 		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14",
-			"C31.29", "C45.27", "C50.16", "C58.11"]},
+			"C31.29", "C45.27", "C50.16", "C58.11"],
+		"seamMarkers": ["A41.1"]},
 	{"rel": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike",
-		"total": 539, "broad": 185, "standard": 354, "sample": 8,
-		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"]},
+		"total": 539, "broad": 501, "standard": 38, "sample": 8,
+		"hubs": ["A17.32", "A19.21", "A20.25", "A22.2", "A24.14"],
+		"seamMarkers": ["A19.32", "A21.5", "A24.13", "A29.1", "A38.6", "A41.1"]},
 	{"rel": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish",
-		"total": 444, "broad": 80, "standard": 364, "sample": 8,
+		"total": 444, "broad": 430, "standard": 14, "sample": 8,
 		"hubs": ["C31.29", "C45.27", "C50.16", "C58.11"],
 		"seamMarkers": ["C35.35", "C41.35"]},
 	{"rel": "works/third-winter/data/packs/07-opening-data.json", "scenario": "07-hubes-pocket",
-		"total": 539, "broad": 87, "standard": 452, "sample": 8,
-		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"]},
+		"total": 539, "broad": 511, "standard": 28, "sample": 8,
+		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"],
+		"seamMarkers": ["A29.22", "A41.16", "A44.13", "A45.13", "A49.5"]},
 	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
 		"total": 78, "broad": 43, "standard": 35, "sample": 6, "hubs": []},
 ]
