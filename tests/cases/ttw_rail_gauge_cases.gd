@@ -54,7 +54,7 @@ const PACKS := [
 		"total": 539, "broad": 102, "standard": 437, "sample": 8,
 		"hubs": ["A20.25", "A29.23", "A41.15", "A42.1", "A42.11", "A49.4"],
 		"seamMarkers": ["A29.22", "A41.16", "A44.13", "A45.13", "A49.5"],
-		"sources": ["A5.35", "A9.35", "A10.35", "A11.35", "A12.35", "A25.35", "A48.35", "A49.35", "A50.35", "A62.14", "A62.20", "A62.26", "A62.3", "A50.34"]},
+		"sources": ["A25.35", "A48.35", "A49.35", "A50.35", "A62.14", "A62.20", "A62.26", "A62.3", "A50.34"]},
 	{"rel": "works/third-winter/data/packs/09-opening-data.json", "scenario": "09-kirovograd-armor-defense",
 		"total": 78, "broad": 43, "standard": 35, "sample": 6, "hubs": []},
 	{"rel": "works/third-winter/data/packs/08-opening-data.json", "scenario": "08-korsun-pocket",
