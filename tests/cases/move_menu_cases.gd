@@ -13,6 +13,7 @@ const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
 const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
+const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 
 const OPENING_REL := "works/third-winter/data/packs/08-opening-data.json"
 
@@ -122,6 +123,21 @@ static func _strat_mode(ctx: Dictionary, bundle: Dictionary, state: Dictionary, 
 		var trace_res := GroundMove.check(probe, "axis", unit_id, [off_trace], bundle)
 		expect.call(str(trace_res.get("errorCode", "")) == "movement_strategic_trace",
 			"5.8 战略模式须在有 trace 的格结束 · %s《%s》" % [off_trace, str(trace_res.get("errorCode", ""))])
+	## 5.8a：位于敌方 ZOC 的轴心单位不能进入战略模式（通规判决，作品层不另写门禁）。
+	var in_zoc := ""
+	for id: String in probe.get("units", {}):
+		var candidate: Dictionary = probe["units"][id]
+		if str(candidate.get("side", "")) == "axis" and candidate.get("combat") == true \
+				and zoc.has(str(candidate.get("hex", ""))):
+			in_zoc = id
+			break
+	if in_zoc != "":
+		var refused: Dictionary = GroundModeActions.set_ground_mode(state.duplicate(true), "axis",
+			{"unitId": in_zoc, "face": "strat"}, bundle)
+		expect.call(not refused.ok and str(refused.get("errorCode", "")) == "mode_switch",
+			"5.8a 敌方 ZOC 内不能进入战略模式 · %s" % str(refused.get("message", "")))
+	else:
+		expect.call(false, "应有位于敌方 ZOC 的轴心战斗单位")
 	## 非战略模式的两条限制都不触发：同一格以普通移动面进入时不受 ZOC/ trace 收尾限制。
 	var plain := probe.duplicate(true)
 	plain["units"][unit_id].erase("strat")
