@@ -26,6 +26,7 @@ const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignRailAuto := preload("res://works/third-winter/rules/campaign_rail_auto.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const AirMission := preload("res://scripts/rules/series/air_mission.gd")
@@ -200,6 +201,9 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	next.erase("groundMovement")
 	next.erase("lateTurnSegment")
 	next.erase("movementSegment")
+	# TTW 1.2：苏军清理阶段自动换轨（>20 格、连苏军网、忽略 Kessel HQ 自给单位）。
+	if phasing == "soviet":
+		CampaignRailAuto.settle(next, data)
 	if not finish_game.is_valid():
 		CampaignVictory.settle_cleanup(next, actor, data)
 		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
