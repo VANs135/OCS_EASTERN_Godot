@@ -117,5 +117,9 @@ static func _state(data: Dictionary, seed: int) -> Dictionary:
 	state.campaign["rumaniaWithdrawalPending"] = false
 	state.campaign.vp.score = 0
 	state.campaign.vp.ledger = []
-	state.reinforcement.window.rolls = []
+	# 2.5b 的检查骰只在轴心补员阶段掷：create_record 只建到 setup，要按真实补员段形态补上
+	# reinforcement（stage + window.rolls），否则 roll() 里的台账写入会落空。
+	state.cursor = {"first": state.opening.seat, "phasing": "axis", "phase": "reinforcement"}
+	state["reinforcement"] = {"stage": "ordinary",
+		"window": {"settledOrders": [], "segment": "scheduled", "rolls": []}}
 	return state
