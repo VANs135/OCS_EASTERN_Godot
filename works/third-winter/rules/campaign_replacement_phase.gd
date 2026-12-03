@@ -7,6 +7,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_replacement_tables.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const CampaignRumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -26,6 +27,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _roll_main(state, actor)
 	if kind == "roll-campaign-special-replacement":
 		return _roll_special(state, actor)
+	# TTW 2.5b：轴心补员阶段的罗马尼亚检查骰（1–3 投降）。
+	if kind == CampaignRumania.TYPE_ROLL:
+		return CampaignRumania.roll(state, actor)
 	return Result.failure("campaign_action_unavailable", "这项补员操作尚未迁移")
 
 
