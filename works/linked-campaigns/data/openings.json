@@ -53,8 +53,10 @@
     {
       "id": "january",
       "start": "1944-01-26",
-      "status": "awaiting-verified-setup",
-      "source": "Crimea v1.1 §4.1; local 06-link-ttw meta.json",
+      "status": "data-loaded",
+      "source": "Crimea v1.1 §4.1; CRM 06 Playbook p10–p12 and link_ttw",
+      "dataPack": "crimea-january",
+      "crimeaStartsFrozen": true,
       "firstWeather": {
         "third-winter": {
           "ground": "freeze",

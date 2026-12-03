@@ -7,7 +7,20 @@
 - 从 rules/ruleset.gd 调用 compile(scenario_overlay, series_tables)。两个参数均可省略。返回值使用通规 CompiledRuleset.veto，各判定带条款号。
 - 从 data/map_data.gd 调用 load_map()。成功值提供 hexes、edges、neighbors 和 terrain 字典。对外查询接收 F7.34、7.34、07.34，索引统一用 7.34。几何邻接包含封锁边，由行动裁定决定是否可通行。
 - data/map/ 使用独立作「地图判读/out」的 v1.10-20261130 数据。包括 2,304 格、6,547 条边和 18 项地图 TEC 条目。边库在封版后附加了一条空补丁记录，格边的键和字段逐条一致。data/map/snapshot.json 记录导入文件实际校验值。
-- 单位库、增援和剧本初设等待核对定稿。接口使用局面事实与通规货载字段，不引用临时算子 ID。
+- data/source/units.json 按 ID 合并 483 条母库算子与数值分库，保留算子图名、正反面、编队、专属单位、标记与来源信息。源文件校验值见 data/source-index.json。
+- scenarios/ 登记六个独立剧本和 06 联动扩展，共 741 条初设单位、77 个印刷增援块。04 有四套可选增援，05 有七个第 4 乌克兰方面军条件增援块；两类都独立于常规到达日程。
+
+## 剧本数据入口
+
+- data/catalog.gd 的 load_catalog() 一次装配 Map F、单位 ID 与印刷名称索引和剧本登记。scenario_data(catalog, id) 读取初设、增援、可选套件、条件段、胜负分档和回合轨。固定格、范围内、任意格、机场选择和地图外盒分开表示。抽取请求和增援说明保留原始条件。
+- arrivals_for(scenario, date, side) 按印刷日期查询增援与撤编。来源里的 turn 字段保留供核查。由盘面驱动处理数量、位置、撤编和条件触发。
+- runtime/opening.gd 的 prepare(id, seed) 装配独立剧本的数据、已编译专规和首回合预设天气。06 的 F 图底稿可读取，开局使用 [1 月联动](../linked-campaigns/README.md) 的合并初设。初设选择、胜负结算及完整回合仍需接盘面驱动。
+
+从本机数据库重建时，给下列命令去掉 --check。1 月合并包从同级第三冬母库、联动标记库和克里米亚单位库补齐增援、死堆及标记的定义。
+
+~~~powershell
+python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS克里米亚' --check
+~~~
 
 ## 已实现的裁定
 
@@ -32,8 +45,8 @@
 
 ## 待核对和接入
 
-- 接入补给与补员印表、全部随机事件、初设和到达；进一步核对 Odessa、图外航空里程和特殊算子的细项。
-- 用定稿单位数据库绑定单位属性和位置，再跑独立作正式开局及完整回合。使用 v1.1 §4.1 和 [联动说明](../linked-campaigns/README.md) 对照第三冬联动，其地图和天气入口已单独装配。
-- 项目回归自动加载 tests/cases/crimea_rules_cases.gd 和 tests/cases/crimea_operations_cases.gd。
+- 接入补给与补员印表和逐回合随机事件，核对 Odessa、图外航空里程和特殊算子的细项。
+- 把已装配的初设和到达数据应用到盘面，联调独立作与 1 月联动完整回合。9 月联动仍待合并初设。
+- 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd 和 tests/cases/crimea_operations_cases.gd。
 
 术语及规则差异见 [三作专规对照](../../docs/2026-12-03-TTW-TFB-克里米亚专规对照.md)。

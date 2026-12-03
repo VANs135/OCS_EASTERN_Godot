@@ -1,0 +1,1421 @@
+{
+  "meta": {
+    "scenario": 4,
+    "slug": "04-sturgeon-catch",
+    "title": "捕鲟行动 Operation Störfang (Sturgeon Catch)",
+    "start": "1942-06-05",
+    "end": "1942-07-05",
+    "turns": 10,
+    "note": "Mini-Scenario 2，塞瓦斯托波尔攻坚",
+    "setup": "setup.json",
+    "reinforcements": "无定时增援（reinforcements.json 为空）；可选增援见 reinforcements_optional.json",
+    "reinforcements_optional": "reinforcements_optional.json",
+    "optional_reinforcements": "双方各有两套 Optional Reinforcement Set；可选一套或两套；每选一套，胜利条件提前一回合",
+    "victory_shift_per_optional_set": 1,
+    "objectives": "objectives.json",
+    "first_player": "soviet",
+    "setup_order": "axis",
+    "weather": "干燥（Dry），正常飞行（Normal Flight）于 5 Jun 1942；刻赤海峡正常",
+    "maps": "F 图（克里米亚半岛）",
+    "source": "Crimea Playbook p6–p8（p06–p08）；p6 为总则与胜利条件，p7 为初设主体，p8 仅顶部属本剧本",
+    "rail_cap": "Soviet Crimea 0 SP; Taman 0 SP; Axis None",
+    "rail_cap_values": {
+      "soviet_crimea_sp": 0,
+      "soviet_taman_sp": 0,
+      "axis_t": 0
+    },
+    "sea_cap": "2 SP",
+    "sea_cap_values": 2,
+    "reserve_markers": 4,
+    "reserve_markers_soviet": 2,
+    "reserve_markers_axis": 2,
+    "saved_pax": 10,
+    "sevastopol_port_hits": 0,
+    "seaborne_assault": "苏军本剧本不得进行 Amphibious Landings（Seaborne Assault Marker 禁止）",
+    "rail_conversion": "苏军：F10.04 至 F12.05 为苏军轨距；轴心：克里米亚与乌克兰全部铁路为德式轨距，F10.04 至 F12.05 除外",
+    "scenario_boundaries": {
+      "ground": "战斗单位限于 F22.xx 及其以西（含）、xx.10 及其以南（含），以及 Novorossiysk Box",
+      "air": "列出的 Air Base 均 active；SP 可放置在 Air Base 用于 Air Refit",
+      "outside": "其余地图仅用于后勤与空中单位移动"
+    },
+    "supply_first_turn": "双方第一回合不进行 supply 或 replacement rolls",
+    "breakdown_pool": {
+      "soviet": [
+        {
+          "ref": "Sov 3-3-3 拆分单位",
+          "count": 2
+        },
+        {
+          "ref": "Sov 3-2-2 拆分单位",
+          "count": 4
+        }
+      ],
+      "axis": [
+        {
+          "ref": "Ge 4-5-3 拆分单位",
+          "count": 3
+        },
+        {
+          "ref": "Ge 4-4-3 拆分单位",
+          "count": 8
+        },
+        {
+          "ref": "Ge 4-4-3 Jager 拆分单位",
+          "count": 2
+        },
+        {
+          "ref": "Rum 3-2-2 拆分单位",
+          "count": 3
+        }
+      ]
+    },
+    "unit_count": 57,
+    "marker_count": 25,
+    "marker_counters": 35,
+    "air_count": 15,
+    "dead_pile_count": 6,
+    "supply_ton": "SP 与吨位分离；本作初设表按 SP 记录。",
+    "variable_repls": "见剧本书"
+  },
+  "setup": {
+    "_doc": "Crimea 剧本 4（捕鲟行动 Operation Störfang (Sturgeon Catch)），由《Crimea》Playbook p6–p8（p06–p08） 解析；p6 为总则与胜利条件，p7 为初设主体与苏军可选增援，p8 顶部为 F15.06/F18.08、轴心 Air Base 与轴心可选增援，其后进入剧本 5。单位按原书 Fxx.yy 直接写入 col/row；盒内单位标 box；任意格/游击队保留锚点。",
+    "meta": {
+      "id": 4,
+      "title": "捕鲟行动 Operation Störfang (Sturgeon Catch)",
+      "first_turn": "05 Jun 1942",
+      "last_turn": "05 Jul 1942",
+      "turns": 10,
+      "first_player": "soviet",
+      "setup_order": "axis",
+      "weather": "干燥（Dry），正常飞行（Normal Flight）于 5 Jun 1942；刻赤海峡正常",
+      "maps": "F 图（克里米亚半岛）",
+      "source": "Crimea Playbook p6–p8（p06–p08） 初设与总则；p8 仅顶部属本剧本",
+      "rail_cap": "Soviet Crimea 0 SP; Taman 0 SP; Axis None",
+      "rail_cap_values": {
+        "soviet_crimea_sp": 0,
+        "soviet_taman_sp": 0,
+        "axis_t": 0
+      },
+      "sea_cap": "2 SP",
+      "sea_cap_values": 2,
+      "reserve_markers": 4,
+      "reserve_markers_soviet": 2,
+      "reserve_markers_axis": 2,
+      "saved_pax": 10,
+      "sevastopol_port_hits": 0,
+      "seaborne_assault": "苏军本剧本不得进行 Amphibious Landings（Seaborne Assault Marker 禁止）",
+      "rail_conversion": "苏军：F10.04 至 F12.05 为苏军轨距；轴心：克里米亚与乌克兰全部铁路为德式轨距，F10.04 至 F12.05 除外",
+      "scenario_boundaries": {
+        "ground": "战斗单位限于 F22.xx 及其以西（含）、xx.10 及其以南（含），以及 Novorossiysk Box",
+        "air": "列出的 Air Base 均 active；SP 可放置在 Air Base 用于 Air Refit",
+        "outside": "其余地图仅用于后勤与空中单位移动"
+      },
+      "supply_first_turn": "双方第一回合不进行 supply 或 replacement rolls",
+      "reinforcements": "无定时增援；可选增援见 reinforcements_optional.json",
+      "optional_reinforcements": "双方各有两套 Optional Reinforcement Set；可选一套或两套；每选一套，胜利条件提前一回合",
+      "optional_reinforcements_file": "reinforcements_optional.json",
+      "victory_shift_per_optional_set": 1,
+      "variable_repls": "见剧本书",
+      "supply_ton": "SP 与吨位分离；本作初设表按 SP 记录。"
+    },
+    "units": [
+      {
+        "side": "axis",
+        "ref": "Ge 22 Flak Bn",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 5
+        },
+        "note": "剧本书 F14.5",
+        "src": "Playbook p7 F14.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 24 Inf Div",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 5
+        },
+        "note": "剧本书 F14.5",
+        "src": "Playbook p7 F14.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 688 RR Arty Bn",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 5
+        },
+        "note": "剧本书 F14.5",
+        "src": "Playbook p7 F14.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 459 RR Arty Bn",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 5
+        },
+        "note": "剧本书 F14.5",
+        "src": "Playbook p7 F14.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge Siege 2 Arty Bn",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 3
+        },
+        "note": "剧本书 F14.3",
+        "src": "Playbook p7 F14.03"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 610 Flak Bn",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 3
+        },
+        "note": "剧本书 F14.3",
+        "src": "Playbook p7 F14.03"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum HQ Mtn Corps",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 4
+        },
+        "note": "剧本书 F14.4",
+        "src": "Playbook p7 F14.04"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge HQ 30 Corps",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 3
+        },
+        "note": "剧本书 F14.3",
+        "src": "Playbook p7 F14.03"
+      },
+      {
+        "side": "axis",
+        "ref": "Axis Wagon",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.08；Wagon 2x Points 的第 2 点（用减步面 1T）",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "Axis Wagon",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8；Wagon 2x Points 的第 1 点（用减步面 1T）",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 787 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 6
+        },
+        "note": "剧本书 F14.6；条目在 p8 顶部续排",
+        "src": "Playbook p8 F14.06（p7 标题续页）"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge HQ 54 Corps",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 5
+        },
+        "note": "剧本书 F14.5",
+        "src": "Playbook p7 F14.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge Odin RR Arty",
+        "at": {
+          "map": "F",
+          "col": 15,
+          "row": 6
+        },
+        "note": "剧本书 F15.6",
+        "src": "Playbook p8 F15.06"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge Dora RR Arty",
+        "at": {
+          "map": "F",
+          "col": 15,
+          "row": 6
+        },
+        "note": "剧本书 F15.6",
+        "src": "Playbook p8 F15.06"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge Thor RR Arty",
+        "at": {
+          "map": "F",
+          "col": 15,
+          "row": 6
+        },
+        "note": "剧本书 F15.6",
+        "src": "Playbook p8 F15.06"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 28 Jager Div",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 2
+        },
+        "note": "剧本书 F13.2",
+        "src": "Playbook p7 F13.02"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 300 Funklenk Bn",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 2
+        },
+        "note": "剧本书 F13.2",
+        "src": "Playbook p7 F13.02"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 72 Inf Div",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 3
+        },
+        "note": "剧本书 F13.3",
+        "src": "Playbook p7 F13.03",
+        "steps_lost": 1
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 249 AG Bn",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 3
+        },
+        "note": "剧本书 F13.3",
+        "src": "Playbook p7 F13.03"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 49 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 7
+        },
+        "note": "剧本书 F12.7",
+        "src": "Playbook p7 F12.07"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 197 AG Bn",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 7
+        },
+        "note": "剧本书 F11.7",
+        "src": "Playbook p7 F11.07"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 54 Werfer Rgt",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 1
+        },
+        "note": "剧本书 F14.1",
+        "src": "Playbook p7 F14.01"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 767 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 14,
+          "row": 1
+        },
+        "note": "剧本书 F14.1",
+        "src": "Playbook p7 F14.01"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge Siege 1 Arty Bn",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 7
+        },
+        "note": "剧本书 F13.7",
+        "src": "Playbook p7 F13.07"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 50 Inf Div #2",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 6
+        },
+        "note": "剧本书 F13.6；20-4-3 Inf Div (50, less 1 step)",
+        "src": "Playbook p7 F13.06",
+        "steps_lost": 1
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 70 Werfer Rgt",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 6
+        },
+        "note": "剧本书 F13.6",
+        "src": "Playbook p7 F13.06"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 109 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 4
+        },
+        "note": "剧本书 F12.4",
+        "src": "Playbook p7 F12.04"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 82 UR Bde",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 5
+        },
+        "note": "剧本书 F11.5",
+        "src": "Playbook p7 F11.05"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 79 Naval Bde",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 4
+        },
+        "note": "剧本书 F12.4",
+        "src": "Playbook p7 F12.04"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 52 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 5
+        },
+        "note": "剧本书 F11.5",
+        "src": "Playbook p7 F11.05"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 51 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 5
+        },
+        "note": "剧本书 F11.5",
+        "src": "Playbook p7 F11.05"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 172 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 3
+        },
+        "note": "剧本书 F12.3",
+        "src": "Playbook p7 F12.03"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 7 Naval Bde",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 3
+        },
+        "note": "剧本书 F12.3",
+        "src": "Playbook p7 F12.03"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 132 Inf Div",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 7
+        },
+        "note": "剧本书 F11.7",
+        "src": "Playbook p7 F11.07"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 386 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 6
+        },
+        "note": "剧本书 F11.6",
+        "src": "Playbook p7 F11.06"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 25 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 6
+        },
+        "note": "剧本书 F11.6",
+        "src": "Playbook p7 F11.06"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 95 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 5
+        },
+        "note": "剧本书 F12.5",
+        "src": "Playbook p7 F12.05"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 8 Naval Bde",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 5
+        },
+        "note": "剧本书 F12.5",
+        "src": "Playbook p7 F12.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum 4 Mtn Bde",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 4
+        },
+        "note": "原文一行含 2 个单位，本条目为拆分出的 4 号；剧本书 F13.4",
+        "src": "Playbook p7 F13.04"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum 1 Mtn Bde",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 4
+        },
+        "note": "原文一行含 2 个单位，本条目为拆分出的 1 号；剧本书 F13.4",
+        "src": "Playbook p7 F13.04"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov HQ Maritime Op Grp",
+        "at": {
+          "map": "F",
+          "col": 10,
+          "row": 4
+        },
+        "note": "剧本书 F10.4",
+        "src": "Playbook p7 F10.04"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 9 Naval Bde",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 2
+        },
+        "note": "剧本书 F12.2",
+        "src": "Playbook p7 F12.02"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 388 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 2
+        },
+        "note": "原文一行含 2 个单位，本条目为拆分出的 388 号；剧本书 F12.2",
+        "src": "Playbook p7 F12.02"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 345 Rifle Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 2
+        },
+        "note": "原文一行含 2 个单位，本条目为拆分出的 345 号；剧本书 F12.2",
+        "src": "Playbook p7 F12.02"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum 18 Inf Div",
+        "at": {
+          "map": "F",
+          "col": 13,
+          "row": 5
+        },
+        "note": "剧本书 F13.5",
+        "src": "Playbook p7 F13.05"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 22 Inf Div",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 6
+        },
+        "note": "剧本书 F12.6",
+        "src": "Playbook p7 F12.06",
+        "steps_lost": 1
+      },
+      {
+        "side": "axis",
+        "ref": "Ge 190 AG Bn",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 6
+        },
+        "note": "剧本书 F12.6",
+        "src": "Playbook p7 F12.06"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov Wagon",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "note": "盒内/港口初设，坐标按 Playbook 盒位。；剧本书 Novorossiysk Box；盒内无地图六角格，锚点 F55.06；Wagon 2x Points 的第 1 点（用减步面 1T）",
+        "src": "Playbook p7 Novorossiysk Box"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov HQ 47th Army",
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "note": "剧本书 Novorossiysk Box；盒内无地图六角格，锚点 F55.06",
+        "src": "Playbook p7 Novorossiysk Box"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 547 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "note": "盒内/港口初设，坐标按 Playbook 盒位。；剧本书 Novorossiysk Box；盒内无地图六角格，锚点 F55.06",
+        "src": "Playbook p7 Novorossiysk Box"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov 25 Arty Rgt",
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "note": "盒内/港口初设，坐标按 Playbook 盒位。；剧本书 Novorossiysk Box；盒内无地图六角格，锚点 F55.06",
+        "src": "Playbook p7 Novorossiysk Box"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum Mtn Cav Bn",
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "Rum Rotta Ski Bn",
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "Axis Truck",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8；Truck 2x Points 的第 1 点（用减步面 1T）",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "Ge HQ 11 Army",
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "axis",
+        "ref": "2T Truck",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "note": "剧本书 F18.8；Truck 2x Points 的第 2 点（用减步面 1T）",
+        "src": "Playbook p8 F18.08"
+      },
+      {
+        "side": "soviet",
+        "ref": "Sov Wagon",
+        "reduced": true,
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "note": "剧本书 Novorossiysk Box；Wagon 2x Points 的第 2 点（用减步面 1T）",
+        "src": "Playbook p7 Novorossiysk Box"
+      }
+    ],
+    "unresolved": [],
+    "totals": {
+      "units": 57,
+      "matched": 57,
+      "unresolved": 0,
+      "rule_text": 0,
+      "markers": 25,
+      "marker_counters": 35,
+      "air": 15,
+      "dead_pile": 6,
+      "random_draws": 0,
+      "dead_pile_counters": 6,
+      "rvgk_boxes": 0,
+      "rvgk_counters": 0,
+      "rvgk_formation_markers": 0,
+      "rvgk_units": 0,
+      "rvgk_in_setup": 0,
+      "units_including_rvgk": 57
+    },
+    "formation_groups": [],
+    "random_draws": [],
+    "markers": [
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 10,
+          "row": 3
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 5
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 6
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 2
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 3
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 4
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 4",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 12,
+          "row": 5
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 3",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 3
+        },
+        "count": 1
+      },
+      {
+        "ref": "Hedgehog 3",
+        "side": "neutral",
+        "at": {
+          "map": "F",
+          "col": 11,
+          "row": 4
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 3",
+        "side": "soviet",
+        "at": {
+          "map": "F",
+          "col": 10,
+          "row": 4
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "soviet",
+        "at": {
+          "map": "F",
+          "col": 48,
+          "row": 8
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "soviet",
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 9
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 6,
+          "row": 34
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 10,
+          "row": 13
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 33,
+          "row": 8
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 36,
+          "row": 35
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 2",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 45,
+          "row": 10
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 16,
+          "row": 28
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 17,
+          "row": 2
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 17,
+          "row": 23
+        },
+        "count": 1
+      },
+      {
+        "ref": "Airbase Strength 1",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 23,
+          "row": 18
+        },
+        "count": 1
+      },
+      {
+        "ref": "Supply Point 1",
+        "side": "soviet",
+        "at": {
+          "map": "F",
+          "col": 10,
+          "row": 4
+        },
+        "count": 5
+      },
+      {
+        "ref": "Supply Point 1",
+        "side": "soviet",
+        "at": {
+          "map": "F",
+          "col": 55,
+          "row": 6,
+          "box": "Novorossiysk Box"
+        },
+        "count": 3
+      },
+      {
+        "ref": "Supply Point 1",
+        "side": "axis",
+        "at": {
+          "map": "F",
+          "col": 18,
+          "row": 8
+        },
+        "count": 5
+      }
+    ],
+    "air": [
+      {
+        "ref": "Sov I.15",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Sov I.16",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Sov I.16",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Sov SB.2",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Sov SB.2",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Sov Su.2",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Bf.109f",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Bf.109f",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge He.111H",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge He.111H",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge He.111H",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Hs.129b",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Bf.110",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Ju.88",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      },
+      {
+        "ref": "Ge Ju.88",
+        "entry": "any_airbase",
+        "reduced": false,
+        "note": null
+      }
+    ],
+    "pools": {
+      "breakdown": {
+        "soviet": [
+          {
+            "ref": "Sov 3-3-3 拆分单位",
+            "count": 2
+          },
+          {
+            "ref": "Sov 3-2-2 拆分单位",
+            "count": 4
+          }
+        ],
+        "axis": [
+          {
+            "ref": "Ge 4-5-3 拆分单位",
+            "count": 3
+          },
+          {
+            "ref": "Ge 4-4-3 拆分单位",
+            "count": 8
+          },
+          {
+            "ref": "Ge 4-4-3 Jager 拆分单位",
+            "count": 2
+          },
+          {
+            "ref": "Rum 3-2-2 拆分单位",
+            "count": 3
+          }
+        ]
+      }
+    },
+    "dead_pile": [
+      {
+        "ref": "Sov 271 Rifle Div",
+        "note": "原书 Dead Pile"
+      },
+      {
+        "ref": "Sov 184 Rifle Div",
+        "note": "原书 Dead Pile"
+      },
+      {
+        "ref": "Sov 143 Rifle Bde",
+        "note": "原书 Dead Pile"
+      },
+      {
+        "ref": "Sov 321 Rifle Div",
+        "note": "原书 Dead Pile"
+      },
+      {
+        "ref": "Sov 320 Rifle Div",
+        "note": "原书 Dead Pile"
+      },
+      {
+        "ref": "Sov 138 Naval Bde",
+        "note": "原书 Dead Pile：4-3-3 Naval Inf Bde (138)"
+      }
+    ],
+    "notes": []
+  },
+  "objectives": {
+    "_doc": "Mini-Scenario 2「捕鲟行动」(Operation Störfang) 胜负条件（原文）：以轴心占领塞瓦斯托波尔两个城市格的时点判定。原书 marginal 印作 26 Jun to 29 July 42，与最后回合 5 Jul 42 冲突；29 July 为 29 June 的排版误植，按 26–29 Jun 42 收口。每选择一套 Optional Reinforcement，全部胜利档位提前一回合。",
+    "vp": {
+      "net": "none",
+      "note": "按占领时点分档"
+    },
+    "terminal": {
+      "turn": 10,
+      "autoVictory": null,
+      "bands": [
+        {
+          "winner": "axis",
+          "level": "decisive",
+          "label": "占领两城市格在 22 Jun 42 或之前"
+        },
+        {
+          "winner": "axis",
+          "level": "marginal",
+          "label": "26–29 Jun 42 占领",
+          "note": "原书印作 26 Jun to 29 July 42；29 July 为 29 June 的排版误植，按 29 Jun 收口。"
+        },
+        {
+          "winner": "draw",
+          "level": "draw",
+          "label": "1–5 Jul 42 占领（历史结果）"
+        },
+        {
+          "winner": "soviet",
+          "level": "victory",
+          "label": "苏军在 5 Jul 回合结束时仍控制任一塞瓦斯托波尔城市格"
+        }
+      ]
+    },
+    "vpSources": []
+  },
+  "turnDates": [
+    "1942-06-05",
+    "1942-06-08",
+    "1942-06-12",
+    "1942-06-15",
+    "1942-06-19",
+    "1942-06-22",
+    "1942-06-26",
+    "1942-06-29",
+    "1942-07-01",
+    "1942-07-05"
+  ],
+  "arrivals": [],
+  "conditional": [],
+  "optional": [
+    {
+      "title": "Optional Reinforcement Set 1",
+      "phase": "optional",
+      "side": "soviet",
+      "victory_shift_turns": 1,
+      "markers": [
+        "Level-1 Hog at F10.04"
+      ],
+      "entries": [
+        {
+          "ref": "Sov 156 Rifle Div",
+          "note": "src: 12-2-2 Inf Div (156)"
+        },
+        {
+          "ref": "Sov 138 Mtn Div",
+          "note": "src: 10-2-2 Mtn Div (138)"
+        },
+        {
+          "ref": "Sov 103 Rifle Bde",
+          "note": "src: 4-2-2 Inf Bde (103)"
+        },
+        {
+          "ref": "Sov 142 Naval Bde",
+          "note": "src: 4-3-3 Naval Inf Bde (142)"
+        },
+        {
+          "ref": "Sov 251 Mtn Rgt",
+          "note": "src: 3-4-2 Mtn Rgt (251)"
+        },
+        {
+          "ref": "Sov Light Cruiser",
+          "note": "src: CL"
+        },
+        {
+          "ref": "Sov I.16",
+          "note": "src: 2x I.16",
+          "qty": "2"
+        },
+        {
+          "ref": "Sov TB.3",
+          "note": "src: 1x TB.3",
+          "qty": "1"
+        }
+      ]
+    },
+    {
+      "title": "Optional Reinforcement Set 2",
+      "phase": "optional",
+      "side": "soviet",
+      "victory_shift_turns": 1,
+      "entries": [
+        {
+          "ref": "Sov 106 Rifle Div",
+          "note": "src: 12-2-2 Inf Div (106, 157, 236)"
+        },
+        {
+          "ref": "Sov 157 Rifle Div",
+          "note": "src: 12-2-2 Inf Div (106, 157, 236)"
+        },
+        {
+          "ref": "Sov 236 Rifle Div",
+          "note": "src: 12-2-2 Inf Div (106, 157, 236)"
+        },
+        {
+          "ref": "Sov 139 Rifle Bde",
+          "note": "src: 4-2-2 Inf Bde (139)"
+        },
+        {
+          "ref": "Sov 83 Naval Bde",
+          "note": "src: 4-3-3 Naval Bde (83)"
+        },
+        {
+          "ref": "Sov BB Sevastopol",
+          "note": "src: BB Sevastopol"
+        },
+        {
+          "ref": "Sov Yak.1",
+          "note": "src: 1x Yak.1",
+          "qty": "1"
+        },
+        {
+          "ref": "Sov MiG.3",
+          "note": "src: 1x MiG.3",
+          "qty": "1"
+        }
+      ]
+    },
+    {
+      "title": "Optional Reinforcement Set 1 (Axis)",
+      "phase": "optional",
+      "side": "axis",
+      "victory_shift_turns": 1,
+      "supply": 2,
+      "entries": [
+        {
+          "ref": "Ge HQ 42 Corps",
+          "note": "src: 42 Corps HQ"
+        },
+        {
+          "ref": "Ge 170 Inf Div",
+          "note": "src: 20-4-3 Inf Div (170)"
+        },
+        {
+          "ref": "Rum 10 Inf Div",
+          "note": "src: 12-2-2 Rum Inf Div (10)"
+        },
+        {
+          "ref": "Rum 57 Cav Bn",
+          "note": "src: 1-2-4 Rum Cav Bn (57)"
+        },
+        {
+          "ref": "Axis Wagon",
+          "note": "src: 4x Wagon Points（4T，每点用减步面 1T）",
+          "qty": "4",
+          "face": "reduced"
+        },
+        {
+          "ref": "Ge Bf.109f",
+          "note": "src: 2x Bf.109f",
+          "qty": "2"
+        },
+        {
+          "ref": "Ge He.111H",
+          "note": "src: 1x He.111H",
+          "qty": "1"
+        }
+      ],
+      "unresolved": []
+    },
+    {
+      "title": "Optional Reinforcement Set 2 (Axis)",
+      "phase": "optional",
+      "side": "axis",
+      "victory_shift_turns": 1,
+      "supply": 2,
+      "entries": [
+        {
+          "ref": "Rum HQ 7 Corps",
+          "note": "src: 7 Rum Corps HQ"
+        },
+        {
+          "ref": "Ge 46 Inf Div",
+          "note": "src: 20-4-3 Inf Div (46, less 1 step)",
+          "steps_lost": 1
+        },
+        {
+          "ref": "Rum 19 Inf Div",
+          "note": "src: 12-2-2 Rum Inf Div (19)"
+        },
+        {
+          "ref": "Rum 8 Cav Bde",
+          "note": "src: 7-4-4 Rum Cav Bde (8)"
+        },
+        {
+          "ref": "Ge I-223 Fr Pz Co",
+          "note": "src: 1-3-6 Fr Pz Co (I/223)"
+        },
+        {
+          "ref": "Ge Bf.109e",
+          "note": "src: 1x Bf.109e",
+          "qty": "1"
+        },
+        {
+          "ref": "Ge Ju.87b",
+          "note": "src: 2x Ju.87b",
+          "qty": "2"
+        }
+      ],
+      "unresolved": []
+    }
+  ],
+  "arrivalNotes": {
+    "unresolved": [],
+    "notes": [
+      {
+        "date": "1942-06-12",
+        "text": "LFekb1942"
+      }
+    ],
+    "undated_section": []
+  }
+}

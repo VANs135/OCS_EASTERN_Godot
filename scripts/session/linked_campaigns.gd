@@ -12,6 +12,7 @@ const TfbWeather := preload("res://works/tfb/rules/weather.gd")
 const TtwWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const CrimeaCommand := preload("res://works/crimea/rules/command.gd")
 const CrimeaWeather := preload("res://works/crimea/rules/weather.gd")
+const CrimeaOpening := preload("res://works/linked-campaigns/data/crimea_opening.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const TfbLogistics := preload("res://works/tfb/rules/logistics.gd")
@@ -156,6 +157,12 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 			return board
 		var state := {"mapId": map_id, "opening": opening, "compiled": rules.value, "board": board.value,
 			"rng": Rng.create_rng_state(seed), "turn": 0, "history": {}, "weatherByGroup": {}}
+		if map_id == "ttw-crimea" and opening.get("dataPack") == "crimea-january":
+			var setup := CrimeaOpening.load_january(board.value, opening.start)
+			if not setup.ok:
+				return setup
+			state["openingData"] = setup.value
+			state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
 		if opening.has("firstWeather"):
 			return next_weather(state, opening.start, opening.firstWeather)
 		return Result.success(state)
