@@ -1,0 +1,34 @@
+extends RefCounted
+
+## 剧本边界载体：边界格清单 + 从参考格不跨界的洪泛（供 1.3 的罗马尼亚境内判定）。
+## 用 A 图 col 5 整列当假边界：西侧 A1–A4 被隔断，东侧 A6 起可达。
+
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const Borders := preload("res://works/third-winter/rules/borders.gd")
+
+const SCENARIO := "01-dnepr-battles"
+const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
+	expect.call(bundle.ok, bundle.get("errorMessage", "01 数据包可读（边界）"))
+	if not bundle.ok:
+		return
+	var data: Dictionary = (bundle.value as Dictionary).duplicate(true)
+	expect.call(Borders.inside("rumania", data).is_empty(), "没有配置时边界为空")
+	var edge: Array = []
+	for row in range(0, 36):
+		var hex := "A5.%d" % row
+		if data.view.mapGraph.neighbors.has(hex):
+			edge.append(hex)
+	data.campaign["borders"] = {"test": {"edge": edge, "inside": ["A7.5"]}}
+	var inside := Borders.inside("test", data)
+	expect.call(inside.has("A7.5"), "参考格落在境内")
+	expect.call(not inside.has("A5.5"), "边界格本身不算境内")
+	expect.call(inside.has("A6.5"), "边界东侧的邻格在境内")
+	expect.call(inside.size() > 10, "境内洪泛到可达区域")
+	expect.call(Borders.is_inside("test", "A7.5", data)
+		and not Borders.is_inside("test", "A5.5", data), "单格查询与集合一致")
+	expect.call(Borders.edge("test", data).size() == edge.size(), "边界格清单按配置返回")
