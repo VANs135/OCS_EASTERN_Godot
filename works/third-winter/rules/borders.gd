@@ -1,0 +1,57 @@
+extends RefCounted
+
+## 剧本边界的通用载体：`campaign.borders[name] = {"edge": [边界格...], "inside": [境内参考格...]}`。
+## 国境线在地图数据里不存在（edges 只有 bridge/rail/river/riverName/road，terrains 无 Border），
+## 所以边界只能由剧本显式给格清单；"境内"由参考格做不跨边界格的洪泛得出。
+## 用途：1.3 罗马尼亚空军盒的"只在罗马尼亚境内"、领土/补给判定。
+
+const DEFAULT_EDGE := "edge"
+const DEFAULT_INSIDE := "inside"
+
+
+static func spec(name: String, data: Dictionary) -> Dictionary:
+	var borders: Variant = data.get("campaign", {}).get("borders")
+	if borders is Dictionary:
+		var entry: Variant = (borders as Dictionary).get(name)
+		if entry is Dictionary:
+			return entry
+	return {}
+
+
+static func edge(name: String, data: Dictionary) -> Dictionary:
+	var out := {}
+	for hex: Variant in spec(name, data).get(DEFAULT_EDGE, []):
+		out[str(hex)] = true
+	return out
+
+
+## 从参考格出发、不穿越边界格的洪泛；返回格集合（参考格之外的格不含边界格本身）。
+static func inside(name: String, data: Dictionary) -> Dictionary:
+	var edge_hexes := edge(name, data)
+	var seeds: Array = spec(name, data).get(DEFAULT_INSIDE, [])
+	var reach := {}
+	var queue: Array = []
+	for seed: Variant in seeds:
+		var hex := str(seed)
+		if hex == "" or edge_hexes.has(hex) or reach.has(hex):
+			continue
+		reach[hex] = true
+		queue.append(hex)
+	if queue.is_empty() or edge_hexes.is_empty():
+		return reach if not queue.is_empty() else {}
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var head := 0
+	while head < queue.size():
+		var cur := str(queue[head])
+		head += 1
+		for near: Variant in neighbors.get(cur, []):
+			var next := str(near)
+			if edge_hexes.has(next) or reach.has(next):
+				continue
+			reach[next] = true
+			queue.append(next)
+	return reach
+
+
+static func is_inside(name: String, hex: String, data: Dictionary) -> bool:
+	return bool(inside(name, data).get(hex, false))
