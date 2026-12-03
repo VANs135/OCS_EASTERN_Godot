@@ -3,8 +3,8 @@ extends RefCounted
 ## TTW SR §2.5b 罗马尼亚崩溃 + §5.0a `rumania_surrender`。
 ## 触发：① 苏军占 Iasi 两格 C25.20 / C26.20；② 苏军从 C13.1–C19.1 离图 3 RE 战斗单位（只一次）。
 ## 触发后每个轴心补员阶段掷 1 骰：1–3 投降（VP +2），4–6 下回合再掷。
-## "罗军全部撤出"待单位国籍字段：01 包 opening.units 没有 nationality/country，
-## 现在只能置 rumaniaSurrendered 并记 rumaniaWithdrawalPending，撤出动作等数据补齐。
+## 罗军识别走 `view.catalog.rebuild[definition].nation == "Rum"`（01 包初设罗军 25 枚，无一缺失），
+## 投降时立即把这些单位撤下盘面并置 withdrawn，`rumaniaWithdrawnCount` 记账。
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
@@ -36,13 +36,18 @@ static func _iasis_held(state: Dictionary) -> bool:
 
 
 ## 苏军经 C13.1–C19.1 离图的累计 RE（读 state.offMapExits）。
+## 原文是 "3 RE of combat units"：运输、纯补给等非战斗单位不计；HQ 按印刷值算 1 RE。
+## 旧存档的条目没有 combat 字段，按战斗单位处理，保持原判定。
 static func exit_re(state: Dictionary) -> float:
 	var total := 0.0
 	for entry: Dictionary in state.get("offMapExits", []):
 		if str(entry.get("side", "soviet")) != "soviet":
 			continue
-		if in_exit_range(str(entry.get("hex", ""))):
-			total += float(entry.get("re", 0))
+		if not in_exit_range(str(entry.get("hex", ""))):
+			continue
+		if not bool(entry.get("combat", true)) and str(entry.get("kind", "")) != "hq":
+			continue
+		total += float(entry.get("re", 0))
 	return total
 
 

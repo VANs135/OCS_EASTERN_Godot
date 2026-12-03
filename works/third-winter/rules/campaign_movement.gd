@@ -558,9 +558,12 @@ static func _exit_unit(state: Dictionary, side: String, unit_id: String, host: S
 	if unit.is_empty():
 		return
 	var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
+	# 2.5b 只算战斗单位的 RE（HQ 按印刷值算 1）：记账时把 combat / kind 一并落下，
+	# 否则统计侧分不出 HQ、卡车与纯运输，非战斗单位也会凑满 3 RE。
 	var exits: Array = state.get("offMapExits", [])
-	exits.append({"side": side, "unitId": unit_id, "hex": host,
-		"turn": int(state.get("turn", 1)), "re": re, "divisionId": str(unit.get("divisionId", ""))})
+	exits.append({"side": side, "unitId": unit_id, "hex": host, "combat": bool(unit.get("combat", true)),
+		"kind": str(unit.get("kind", "")), "turn": int(state.get("turn", 1)), "re": re,
+		"divisionId": str(unit.get("divisionId", ""))})
 	state["offMapExits"] = exits
 	unit["hex"] = ""
 	unit["offMap"] = true
