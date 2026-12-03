@@ -17,7 +17,10 @@ static func run(ctx: Dictionary) -> void:
 	if not bundle.ok:
 		return
 	var data: Dictionary = (bundle.value as Dictionary).duplicate(true)
-	expect.call(Borders.inside("rumania", data).is_empty(), "没有配置时边界为空")
+	expect.call(Borders.inside("nosuch", data).is_empty(), "未配置的边界为空")
+	var real := Borders.edge("rumania", data)
+	expect.call(real.size() == 20 and real.has("A11.10") and real.has("A1.5"),
+		"01 包已存 20 格苏罗边界段（A11.10→A1.5）")
 	var edge: Array = []
 	for row in range(0, 36):
 		var hex := "A5.%d" % row
