@@ -1,0 +1,19 @@
+{
+  "seriesVersion": "4.3",
+  "source": ["TFB Exclusive Rules", "TFB Errata 2025-03-17", "TFB Playbooks"],
+  "offensiveLimitFrom": "1944-03-01",
+  "stavka": {"from": "1943-11-01", "withdraw": "1944-03-01"},
+  "cities": [
+    {"name": "Minsk", "points": 3, "allMappedCityHexes": true},
+    {"name": "Vilnius", "points": 2, "hexes": ["A35.22"]},
+    {"name": "Vitebsk", "points": 2, "hexes": ["B18.18", "B18.19"]},
+    {"name": "Orsha", "points": 1, "hexes": ["B18.09"]},
+    {"name": "Gomel", "points": 1, "hexes": ["D16.15"]},
+    {"name": "Mogilev", "points": 1, "hexes": ["B15.02"]},
+    {"name": "Pinsk", "points": 1, "hexes": ["C31.21"]},
+    {"name": "Polotsk", "points": 1, "hexes": ["B7.26"]},
+    {"name": "Borisov", "points": 1, "hexes": ["A62.09"]},
+    {"name": "Gorodok", "points": 1, "hexes": ["C41.17"]},
+    {"name": "Bobruisk", "points": 1, "hexes": ["D2.27"]}
+  ]
+}

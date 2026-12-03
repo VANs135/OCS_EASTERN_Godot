@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "05-cross-of-iron",
+  "workId": "crimea",
+  "name": "铁十字 Cross of Iron",
+  "status": "declared",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "ground.terrain-cost",
+    "supply.trace"
+  ],
+  "provides": [
+    "opening",
+    "map",
+    "oob",
+    "weather",
+    "reinforcements",
+    "victory"
+  ],
+  "data": {
+    "version": "crimea-verified-v1",
+    "fingerprint": "sha256:cd3a42cee34e5edd2f2a8dd3909bc3e1c322724ff66376986fcea8ab1d9860ad"
+  },
+  "setup": {
+    "first": "soviet",
+    "turns": 36,
+    "firstWeather": {
+      "ground": "dry",
+      "flight": "normal"
+    }
+  }
+}

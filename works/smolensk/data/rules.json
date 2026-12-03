@@ -1,0 +1,864 @@
+{
+  "source": {
+    "version": "Smolensk Living Rules 1.1",
+    "seriesVersion": "4.3",
+    "databaseVersion": "0.4.0",
+    "databaseRevision": "fc561a96fd24",
+    "files": [
+      "rules-constants.json",
+      "arrivals-axis.json",
+      "charts-supply-repl.json",
+      "map-config.json",
+      "map-layers.json",
+      "scenarios.json"
+    ]
+  },
+  "map": {
+    "railBoostDate": "1941-07-19",
+    "railBefore": {
+      "axis": 0,
+      "soviet": 2
+    },
+    "railAfter": {
+      "axis": 1,
+      "soviet": 3
+    },
+    "railGauge": {
+      "printed": "broad",
+      "usableBySide": {
+        "axis": "standard",
+        "soviet": "broad"
+      }
+    },
+    "sourceShutdown": {
+      "entryL": "1941-07-19",
+      "southSources": "1941-08-19"
+    },
+    "entryL": [
+      "20.35"
+    ],
+    "entryEEastColumn": 44,
+    "hedgehogMaxLevel": 1,
+    "edgeBoxMp": 1,
+    "airBoxRangeCost": {
+      "axis": 30,
+      "soviet": 20
+    },
+    "weatherLimitedMaxDie": 1,
+    "initialSupplyCaches": 2,
+    "breakdownPools": {
+      "axis": [
+        {
+          "ar": 4,
+          "count": 28
+        },
+        {
+          "ar": 5,
+          "count": 2
+        }
+      ],
+      "soviet": [
+        {
+          "ar": 2,
+          "count": 6
+        },
+        {
+          "ar": 3,
+          "count": 2
+        }
+      ]
+    }
+  },
+  "soviet": {
+    "stratModeFrom": "1941-08-01",
+    "hedgehogBuildFrom": "1941-08-01",
+    "mobilization": [
+      {
+        "date": "1941-07-12",
+        "army": "30th",
+        "unlockDivisions": 2
+      },
+      {
+        "date": "1941-07-15",
+        "army": "30th",
+        "unlockDivisions": 3
+      },
+      {
+        "date": "1941-07-15",
+        "army": "28th",
+        "unlockDivisions": 3
+      },
+      {
+        "date": "1941-07-15",
+        "army": "24th",
+        "unlockDivisions": 3
+      },
+      {
+        "date": "1941-07-19",
+        "army": "28th",
+        "unlockDivisions": 5
+      },
+      {
+        "date": "1941-07-19",
+        "army": "24th",
+        "unlockDivisions": 5
+      },
+      {
+        "date": "1941-07-22",
+        "army": "24th",
+        "unlockDivisions": 3
+      }
+    ],
+    "frontalReserves": [
+      {
+        "date": "1941-07-22",
+        "sp": 2,
+        "convertFrom": "12-1-4 Mtr Div (69)",
+        "convertTo": "16-2-5 Mtr Div (107)"
+      },
+      {
+        "date": "1941-08-01",
+        "sp": 2,
+        "convertFrom": "16-1-3 Tk Div (57)",
+        "convertTo": "8-1-5 Tk Rgt (114)"
+      },
+      {
+        "date": "1941-09-01",
+        "sp": 2,
+        "convertFrom": "12-1-4 Mtr Div (103)",
+        "convertTo": "10-0-1 Inf Div (103)"
+      }
+    ],
+    "alarmPool": {
+      "tank": 3,
+      "militia": 5,
+      "anti_tank": 7
+    }
+  },
+  "axis": {
+    "panzerGroupEnd": "1941-08-19",
+    "variableExitFrom": "1941-08-19",
+    "variableExitByRoll": {
+      "1": "SS-R",
+      "6": "14MTR"
+    },
+    "randomEventFrom": "1941-07-19",
+    "randomEventTo": "1941-08-15",
+    "moreSupplyDates": [
+      "1941-07-08",
+      "1941-07-12",
+      "1941-07-15"
+    ],
+    "supplyTrainSp": 2,
+    "randomEvents": [
+      {
+        "min": 2,
+        "max": 3,
+        "kind": "aircraft",
+        "aircraft": "Bf.110"
+      },
+      {
+        "min": 4,
+        "max": 4,
+        "kind": "aircraft",
+        "aircraft": "He.111"
+      },
+      {
+        "min": 5,
+        "max": 9,
+        "kind": "supply_train"
+      },
+      {
+        "min": 10,
+        "max": 10,
+        "kind": "aircraft",
+        "aircraft": "Ju.52"
+      },
+      {
+        "min": 11,
+        "max": 12,
+        "kind": "aircraft",
+        "aircraft": "Ju.88"
+      }
+    ]
+  },
+  "reinforcement": {
+    "lateFrom": "1941-08-19",
+    "specialUntil": "1941-08-19",
+    "charts": {
+      "axis": {
+        "supply": [
+          {
+            "min": 2,
+            "max": 3,
+            "earlySp": 3,
+            "lateSp": 1
+          },
+          {
+            "min": 4,
+            "max": 5,
+            "earlySp": 5,
+            "lateSp": 2
+          },
+          {
+            "min": 6,
+            "max": 8,
+            "earlySp": 7,
+            "lateSp": 3
+          },
+          {
+            "min": 9,
+            "max": 10,
+            "earlySp": 9,
+            "lateSp": 4
+          },
+          {
+            "min": 11,
+            "max": 12,
+            "earlySp": 11,
+            "lateSp": 5
+          }
+        ],
+        "replacement": [
+          {
+            "min": 1,
+            "max": 7,
+            "result": {
+              "ftr": 0,
+              "tac": 0,
+              "pax": 0,
+              "eq": 0
+            }
+          },
+          {
+            "min": 8,
+            "max": 8,
+            "result": {
+              "ftr": 0,
+              "tac": 0,
+              "pax": 1,
+              "eq": 0
+            }
+          },
+          {
+            "min": 9,
+            "max": 9,
+            "result": {
+              "ftr": 1,
+              "tac": 0,
+              "pax": 1,
+              "eq": 0
+            }
+          },
+          {
+            "min": 10,
+            "max": 10,
+            "result": {
+              "ftr": 1,
+              "tac": 1,
+              "pax": 2,
+              "eq": 1
+            }
+          },
+          {
+            "min": 11,
+            "max": 12,
+            "result": {
+              "ftr": 2,
+              "tac": 1,
+              "pax": 2,
+              "eq": 1
+            }
+          }
+        ],
+        "lateReplacementDrm": -1,
+        "specialReplacement": [
+          {
+            "min": 1,
+            "max": 4,
+            "kind": "supply_cache"
+          },
+          {
+            "min": 5,
+            "max": 6,
+            "kind": "aufk_krd"
+          }
+        ],
+        "rebuild": {
+          "Aircraft": {
+            "kind": "replOnly"
+          },
+          "Anti-Tank Bn (German)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Artillery Rgt or Bde": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 2
+              }
+            ]
+          },
+          "Arm Car Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Assault Gun (AG) Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Aufk (Arm Recon) Bn": {
+            "kind": "special"
+          },
+          "Bicycle Cavalry Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Breakdown Rgt": {
+            "kind": "pool"
+          },
+          "Cavalry Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Flm Panzer Bn": {
+            "kind": "none"
+          },
+          "HQ (any size or type)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              },
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Infantry Bde or Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Infantry Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Krd (Motorcycle) Bn": {
+            "kind": "special"
+          },
+          "MG Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Mtn Inf Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Panzer Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "PG (Arm Inf) Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              },
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Pio Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "PJ Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "RR Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Sec Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Sec Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Transport Points": {
+            "kind": "regulation",
+            "label": "see OCS 13.5e"
+          },
+          "Werfer Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Werfer Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 2
+              }
+            ]
+          }
+        }
+      },
+      "soviet": {
+        "supply": [
+          {
+            "min": 2,
+            "max": 3,
+            "earlySp": 5,
+            "lateSp": 3
+          },
+          {
+            "min": 4,
+            "max": 5,
+            "earlySp": 7,
+            "lateSp": 4
+          },
+          {
+            "min": 6,
+            "max": 8,
+            "earlySp": 9,
+            "lateSp": 5
+          },
+          {
+            "min": 9,
+            "max": 10,
+            "earlySp": 11,
+            "lateSp": 6
+          },
+          {
+            "min": 11,
+            "max": 12,
+            "earlySp": 13,
+            "lateSp": 7
+          }
+        ],
+        "replacement": [
+          {
+            "min": 1,
+            "max": 6,
+            "result": {
+              "ftr": 0,
+              "tac": 0,
+              "pax": 0,
+              "eq": 0
+            }
+          },
+          {
+            "min": 7,
+            "max": 8,
+            "result": {
+              "ftr": 0,
+              "tac": 0,
+              "pax": 1,
+              "eq": 0
+            }
+          },
+          {
+            "min": 9,
+            "max": 9,
+            "result": {
+              "ftr": 1,
+              "tac": 0,
+              "pax": 2,
+              "eq": 1
+            }
+          },
+          {
+            "min": 10,
+            "max": 10,
+            "result": {
+              "ftr": 1,
+              "tac": 1,
+              "pax": 2,
+              "eq": 1
+            }
+          },
+          {
+            "min": 11,
+            "max": 12,
+            "result": {
+              "ftr": 2,
+              "tac": 1,
+              "pax": 2,
+              "eq": 1
+            }
+          }
+        ],
+        "lateReplacementDrm": -1,
+        "specialReplacement": [
+          {
+            "min": 1,
+            "max": 2,
+            "kind": "division_caches"
+          },
+          {
+            "min": 3,
+            "max": 6,
+            "kind": "division_alarm"
+          }
+        ],
+        "rebuild": {
+          "Aircraft": {
+            "kind": "replOnly"
+          },
+          "AT Alarm Rgt": {
+            "kind": "special"
+          },
+          "Artillery Rgt or Bde": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 2
+              }
+            ]
+          },
+          "Arm Car Bn": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Arm Recon Bn (Soviet)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Breakdown Rgt": {
+            "kind": "pool"
+          },
+          "Cavalry Div (Soviet)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "HQ (any size or type)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              },
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Infantry Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Infantry Div (Red)": {
+            "kind": "none"
+          },
+          "Infantry Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Militia Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Militia Alarm Rgt": {
+            "kind": "special"
+          },
+          "Motorcycle (MC) Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "Mtn Inf Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 2
+              }
+            ]
+          },
+          "NKVD Border Rgt": {
+            "kind": "none"
+          },
+          "Para Inf Bde (Soviet)": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 3
+              }
+            ]
+          },
+          "RR Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Sec Rgt": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Tank Alarm Bn": {
+            "kind": "special"
+          },
+          "Tank Bn, Rgt, or Bde": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              }
+            ]
+          },
+          "Tank Div step": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "eq",
+                "amount": 1
+              },
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          },
+          "Transport Points": {
+            "kind": "regulation",
+            "label": "see OCS 13.5e"
+          },
+          "UR Bde": {
+            "kind": "normal",
+            "cost": [
+              {
+                "resource": "pax",
+                "amount": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    "freeSpecialFactors": [
+      {
+        "attack": 12,
+        "ar": 2,
+        "ma": 2
+      },
+      {
+        "attack": 11,
+        "ar": 1,
+        "ma": 1
+      },
+      {
+        "attack": 10,
+        "ar": 0,
+        "ma": 1
+      }
+    ]
+  },
+  "victory": {
+    "decisiveFrom": "1941-08-19",
+    "final": {
+      "axis": 6,
+      "soviet": 7
+    },
+    "decisive": {
+      "axis": 8,
+      "soviet": 9
+    },
+    "shortFinal": {
+      "axis": 7,
+      "soviet": 6
+    },
+    "listedHexes": [
+      "36.13",
+      "37.24",
+      "38.05",
+      "40.31",
+      "41.21",
+      "43.14",
+      "46.17",
+      "46.20",
+      "46.29",
+      "48.25",
+      "52.09"
+    ],
+    "shortListedHexes": [
+      "27.05",
+      "32.25",
+      "36.13",
+      "37.24",
+      "38.05",
+      "40.31",
+      "41.21",
+      "43.14",
+      "46.17",
+      "46.20",
+      "46.29"
+    ],
+    "cities": {
+      "axis": {
+        "Bobruysk": [
+          "02.02"
+        ],
+        "Mogilev": [
+          "15.10"
+        ],
+        "Orsha": [
+          "18.18"
+        ],
+        "Vitebsk": [
+          "19.27",
+          "19.28"
+        ],
+        "Smolensk": [
+          "34.17",
+          "34.18"
+        ]
+      },
+      "soviet": {
+        "Vyazma": [
+          "56.20"
+        ],
+        "Rzhev": [
+          "60.34"
+        ]
+      }
+    }
+  }
+}

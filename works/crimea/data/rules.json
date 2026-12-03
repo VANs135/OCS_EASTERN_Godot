@@ -1,0 +1,11 @@
+{
+  "seriesVersion": "4.3",
+  "mapVersion": "v1.10-20261130",
+  "operationsCalendar": {"sivashBridgeFrom": "1944-03-01", "sovietExploitationFrom": "1942-05-01"},
+  "supplyCalendar": {
+    "axisNovobogdanovkaStart": "1941-11-01",
+    "axisNovobogdanovkaEnd": "1943-09-29",
+    "axisTsyurupinskStart": "1941-09-26",
+    "sovietNorthStart": "1944-01-26"
+  }
+}

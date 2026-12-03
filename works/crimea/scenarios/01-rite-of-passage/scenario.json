@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "01-rite-of-passage",
+  "workId": "crimea",
+  "name": "通往克里米亚之门 Rite of Passage",
+  "status": "declared",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "ground.terrain-cost",
+    "supply.trace"
+  ],
+  "provides": [
+    "opening",
+    "map",
+    "oob",
+    "weather",
+    "reinforcements",
+    "victory"
+  ],
+  "data": {
+    "version": "crimea-verified-v1",
+    "fingerprint": "sha256:a88628aa9cfa89dcd0f6116eb4c92ad881db110b69ff1204cfef4c845b3c33ca"
+  },
+  "setup": {
+    "first": "axis",
+    "turns": 28,
+    "firstWeather": {
+      "ground": "dry",
+      "flight": "normal"
+    }
+  }
+}

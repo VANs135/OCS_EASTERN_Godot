@@ -1,0 +1,130 @@
+extends RefCounted
+
+const Map := preload("res://works/linked-campaigns/data/board.gd")
+const Rules := preload("res://works/tfb/rules/ruleset.gd")
+const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
+const Weather := preload("res://works/tfb/rules/weather.gd")
+const Logistics := preload("res://works/tfb/rules/logistics.gd")
+const Command := preload("res://works/tfb/rules/command.gd")
+const Operations := preload("res://works/tfb/rules/operations.gd")
+const Reinforcements := preload("res://works/tfb/rules/reinforcements.gd")
+const Victory := preload("res://works/tfb/rules/victory.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var loaded := Map.load_map("tfb")
+	var rules := Rules.compile()
+	expect.call(loaded.ok and rules.ok, "TFB 封版地图与专规装配成功")
+	if not loaded.ok or not rules.ok:
+		return
+	var data: Dictionary = rules.value.provides["tfb.ruleData"].value
+	expect.call(loaded.value.hexes.size() == 8928 and loaded.value.edges.size() == 27347, "TFB 封版逐格逐边入库")
+	expect.call(not rules.value.provides["tfb.supplyCacheEnabled"].value, "TFB 不使用缓存")
+	_weather(expect)
+	_command(expect, data)
+	_operations(expect, rules.value)
+	_victory(expect, data, loaded.value)
+
+
+static func _weather(expect: Callable) -> void:
+	var turns: Array = [{"month": 12, "day": 29}, {"month": 1, "day": 1},
+		{"month": 1, "day": 5}, {"month": 1, "day": 8}]
+	var history := Weather.initial_history()
+	for index: int in turns.size():
+		var date: Dictionary = turns[index]
+		var die := func(kind: String) -> int: return 6 if kind == "ground-weather" else 1
+		var result := Weather.resolve(date, history, die)
+		expect.call(result.ok and result.value.weather.ice == (index == 3), "Ice 第四回合生效 %d" % index)
+		if not result.ok:
+			return
+		history = result.value.state
+		if index > 0:
+			expect.call(result.value.weather.ground == "deep-freeze" and result.value.weather.flight == "none"
+				and result.value.simulcast, "严寒自动禁飞且并行")
+	var effects := Weather.effects("deep-freeze")
+	expect.call(effects.entryExtraMp == 1 and effects.attritionDrm == 2 and not effects.breakoutAllowed
+		and not effects.constructionAllowed and effects.specialHedgehogReplacementAllowed, "严寒勘误保留环形工事特别补员")
+	var interrupted := Weather.initial_history()
+	var march_days := [1, 5, 8, 12]
+	var ground_dice := [1, 1, 6, 1]
+	for index: int in march_days.size():
+		var ground_die: int = ground_dice[index]
+		var probe := Weather.resolve({"month": 3, "day": march_days[index]}, interrupted,
+			func(reason: String) -> int: return ground_die if reason == "ground-weather" else 1)
+		if not probe.ok:
+			expect.call(false, "TFB 间断冻融日期应可解析")
+			break
+		interrupted = probe.value.state
+	expect.call(interrupted.freezeRun == 1 and not interrupted.ice and not interrupted.iceNextTurn,
+		"非连续的冻结回合不能合计成冰")
+	expect.call(Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
+		"hedgehogLevel": 1, "ground": "deep-freeze"}).ok, "TFB 勘误允许严寒中放置掷出的环形工事")
+	var end := Weather.resolve({"month": 4, "day": 8}, {"aprilMudRun": 2},
+		func(_reason: String) -> int: return 6)
+	expect.call(end.ok and end.value.endGame and end.value.weather.flight == null, "第三次四月泥泞先于飞行骰终局")
+
+
+static func _command(expect: Callable, data: Dictionary) -> void:
+	var key := {"side": "soviet", "phase": "reinforcement", "target": "offensive",
+		"current": "regrouping", "completedTurns": 3, "otherOffensive": 1, "window": "start"}
+	expect.call(Command.posture(key.merged({"date": "1944-02-26"}), data.offensiveLimitFrom).ok
+		and not Command.posture(key.merged({"date": "1944-03-01"}), data.offensiveLimitFrom).ok,
+		"三月起进攻方面军同时最多一处")
+	expect.call(Command.must_regroup(9) and not Command.must_regroup(8), "第九回合后须转守势")
+	var regrouping := Command.regrouping_effects({"posture": "regrouping",
+		"insideBoundary": true, "traceFromAssignedHqInside": true, "inCommandRange": false})
+	expect.call(regrouping.defenseArDrm == 1 and regrouping.attackArDrm == -2
+		and regrouping.defensiveBarrage == "12-16", "TFB 守势效果覆盖分界内合格部队")
+	expect.call(Command.kessel_extension({"completedTurns": 6, "cityOrAirbase": true,
+		"activeTransportStepInRange": true, "flight": "limited"}).value.transportStepsCost == 1, "Kessel 第七回合可付空运步续期")
+	var kessel := Command.kessel_extension({"completedTurns": 6, "cityOrAirbase": true, "flight": "none", "turn": 8})
+	expect.call(kessel.ok and kessel.value.remove and kessel.value.reusableFromTurn == 11, "Kessel 禁飞不能续期")
+	var ste := {"side": "soviet", "phase": "movement", "box": "ready", "truckPath": true,
+		"hexDistance": 15, "truckMp": 22.5}
+	expect.call(Logistics.ste_deployment(ste) and not Logistics.ste_deployment(ste.merged({"viaSte": true})),
+		"STE 双限同时检查，不可串联")
+
+
+static func _operations(expect: Callable, compiled: Dictionary) -> void:
+	var facts := {"rail": true, "joinedToSovietRail": true, "side": "soviet", "phase": "cleanup", "gauge": "standard",
+		"axisUnits": [{"combat": true, "inTrace": true, "distance": 10, "kesselTrace": true}]}
+	expect.call(Logistics.auto_convert(facts), "自动换轨十格范围忽略只依 Kessel 追溯的轴军")
+	facts.axisUnits[0].kesselTrace = false
+	expect.call(not Logistics.auto_convert(facts), "可追溯的轴军在十格处阻止换轨")
+	var air := {"kind": "hip-shoot", "side": "axis", "airWeather": "normal", "aircraftType": "Hs.129", "commandDistance": 60}
+	expect.call(Compiled.veto(compiled, "airMission", air).value == null, "Hs.129 正常可执行低空扫射")
+	air.aircraftType = "Bf.109"
+	expect.call(Compiled.veto(compiled, "airMission", air).value.code == "tfb:hip-shoot", "轴方低空扫射只开放指定机型")
+	var soviet := {"side": "soviet", "airWeather": "normal", "phase": "movement",
+		"commandDistance": 15, "regroupingAircraft": true}
+	for kind: String in ["trainbusting", "interdiction", "facility-barrage"]:
+		expect.call(Compiled.veto(compiled, "airMission", soviet.merged({"kind": kind})).value == null,
+			"TFB 守势可用对设施轰炸表 " + kind)
+	var ordinary := soviet.merged({"kind": "barrage"})
+	var blocked := Compiled.veto(compiled, "airMission", ordinary)
+	expect.call(blocked.ok and blocked.value is Dictionary and blocked.value.code == "tfb:air-regrouping",
+		"TFB 守势不得执行对地普通轰炸")
+	expect.call(Compiled.veto(compiled, "airMission", ordinary.merged({"targetKind": "air-base"})).value == null,
+		"TFB 对空军基地的轰炸按设施表处理")
+	var out_of_range := Compiled.veto(compiled, "airMission", soviet.merged(
+		{"kind": "trainbusting", "commandDistance": 16}, true))
+	expect.call(out_of_range.ok and out_of_range.value is Dictionary and out_of_range.value.code == "tfb:air-range",
+		"TFB 运输破坏仍受 15 格指挥距离限制")
+	expect.call(Operations.garrison({"activate": true, "enemyDistance": 2, "steps": 2}).re == 2,
+		"守备队两格触发后按步数计 RE")
+	expect.call(not Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
+		"garrisonHedgehog": true}).ok, "环形工事特别补员不能升级守备队自带的工事")
+
+
+static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> void:
+	var control := {}
+	for city: String in ["A51.7", "A52.6", "A52.7", "A53.7", "B18.18", "B18.19", "C41.17"]:
+		control[city] = "soviet"
+	var resolve := func(printed: String) -> String: return Map.to_world(board, "tfb", printed)
+	var all_cities := Victory.standard(data.cities, control, board, 0, 0, 0, 0, resolve)
+	expect.call(all_cities.ok and all_cities.value.vp == 6 and all_cities.value.result == "soviet",
+		"TFB 明斯克、维捷布斯克全城计分，戈罗多克用 C41.17")
+	control.erase("B18.19")
+	var partial := Victory.standard(data.cities, control, board, 0, 0, 0, 0, resolve)
+	expect.call(partial.ok and partial.value.vp == 4 and partial.value.result == "draw", "少一格就失去整座维捷布斯克的 VP")
