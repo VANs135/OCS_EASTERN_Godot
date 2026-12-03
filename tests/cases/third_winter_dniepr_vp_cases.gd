@@ -22,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_line_off(expect, data)
 	_check_line_on(expect, data)
 	_check_geometry(expect, data)
+	_check_nikopol(expect, data)
 
 
 ## 轴心战斗单位离河 → 不记分；非战斗单位贴近河也不算。
@@ -60,6 +61,38 @@ static func _check_geometry(expect: Callable, data: Dictionary) -> void:
 	expect.call(DnieperRiver.distance(data, "D35.11", "D35.13", 5) == 2, "尼科波尔南邻距 2")
 	expect.call(DnieperRiver.south_of("D35.11", data), "D35.11 判为河以南")
 	expect.call(not DnieperRiver.south_of("D35.20", data), "D35.20 判为河以北")
+
+
+## 5.0a nikopol：占 D35.13 + 另有 10 个"河以南、5 格内"的轴心战斗单位格记 −1；差一格不记。
+static func _check_nikopol(expect: Callable, data: Dictionary) -> void:
+	var ring := ["D35.11", "D34.10", "D34.9", "D33.10", "D35.10", "D36.10",
+		"D37.10", "D35.9", "D36.9", "D34.8"]
+	var state := _state(data)
+	_demote_axis(state)
+	state.opening.units["test:nikopol"] = {"side": "axis", "combat": true, "hex": "D35.13"}
+	for index in ring.size():
+		state.opening.units["test:nikopol-%d" % index] = {"side": "axis", "combat": true,
+			"hex": ring[index]}
+	CampaignVictory.settle_cleanup(state, "soviet", data)
+	var vp: Dictionary = state.campaign.vp
+	expect.call(vp.score == -1 and vp.ledger.size() == 1
+		and str(vp.ledger[0].source) == "nikopol_timed", "占尼科波尔 + 10 个南岸格记 −1")
+	var thin := _state(data)
+	_demote_axis(thin)
+	thin.opening.units["test:nikopol"] = {"side": "axis", "combat": true, "hex": "D35.13"}
+	for index in range(ring.size() - 1):
+		thin.opening.units["test:nikopol-%d" % index] = {"side": "axis", "combat": true,
+			"hex": ring[index]}
+	CampaignVictory.settle_cleanup(thin, "soviet", data)
+	expect.call(thin.campaign.vp.score == 0 and thin.campaign.vp.ledger.is_empty(),
+		"只有 9 个南岸格不记尼科波尔")
+
+
+static func _demote_axis(state: Dictionary) -> void:
+	for key: Variant in state.opening.units.keys():
+		var unit: Dictionary = state.opening.units[key]
+		if unit.get("side") == "axis":
+			unit["combat"] = false
 
 
 static func _state(data: Dictionary) -> Dictionary:
