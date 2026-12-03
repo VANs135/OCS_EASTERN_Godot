@@ -262,7 +262,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if not last:
 				return _refuse("movement_exit", "离图区域只能作为路线终点")
 			var host := to.substr(4)
-			if not ExitZones.is_exit(host, data, actor):
+			if not ExitZones.is_exit(host, data, actor, state.get("railGauge", {})):
 				return _refuse("movement_exit", "该格不是本方可出图的铁路端")
 			var edge: Variant = TerrainCost.step_cost(graph, from, host, mobility, weather, true, data)
 			if edge == null:

@@ -185,6 +185,8 @@ static func _check_actions(expect: Callable) -> void:
 	# 宽轨对苏军可用、对轴心不可用：同一张图换 ledger 就该被拒。
 	var broad := _fixture_data()
 	broad.view.railGauge = {"h1|h2": "broad", "h2|h3": "broad"}
+	# 生产包的轨距在 view.mapGraph.railGauge；view.railGauge 只是同一份数据的镜像，两个键同步。
+	broad.view.mapGraph.railGauge = broad.view.railGauge
 	var axis_broad: Dictionary = CampaignRailTransport.apply(_fixture_state(), "axis",
 		{"type": CampaignRailTransport.TYPE_LOAD, "unitId": "u1"}, broad)
 	expect.call(not axis_broad.ok and str(axis_broad.get("errorCode", "")) == "rail_hex",

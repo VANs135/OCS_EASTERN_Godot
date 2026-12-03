@@ -67,12 +67,14 @@ static func _has_rail(graph: Dictionary, from: String, to: String) -> bool:
 
 ## TTW 1.2 国籍轨距：01 印刷 standard/broad，08 印刷 axis/soviet；
 ## 两种命名都归一到阵营后再与 side 比较。
-static func rail_can_trace(graph: Dictionary, from: String, to: String, side: String) -> bool:
-	return _has_rail(graph, from, to) and _gauge(graph, from, to) == side
+static func rail_can_trace(graph: Dictionary, from: String, to: String, side: String,
+		override := {}) -> bool:
+	return _has_rail(graph, from, to) and _gauge(graph, from, to, override) == side
 
 
-static func _gauge(graph: Dictionary, from: String, to: String) -> String:
-	return CampaignRail.gauge_side(str(graph.get("railGauge", {}).get(TerrainCost.edge_key(from, to), "axis")))
+static func _gauge(graph: Dictionary, from: String, to: String, override := {}) -> String:
+	var ledger: Dictionary = CampaignRail.ledger(graph, override)
+	return CampaignRail.gauge_side(str(ledger.get(TerrainCost.edge_key(from, to), "axis")))
 
 
 ## Kind is renamed to the work vocabulary: the series 'self-contained' source is the Axis Kessel.

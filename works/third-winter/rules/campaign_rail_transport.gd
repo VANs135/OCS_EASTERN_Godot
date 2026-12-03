@@ -188,7 +188,7 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var path: Array = action.get("path", [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var side := actor
-	var checked := inspect(path, graph, data.get("view", {}).get("railGauge", {}), side,
+	var checked := inspect(path, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), side,
 		_rail_blockers(state, data, actor))
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
@@ -272,7 +272,7 @@ static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: Str
 	if hex == "":
 		return false
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var ledger: Dictionary = data.get("view", {}).get("railGauge", {})
+	var ledger: Dictionary = CampaignRail.ledger(graph, state.get("railGauge", {}))
 	for to: String in graph.get("neighbors", {}).get(hex, []):
 		var edge := CampaignRail.edge(graph, ledger, hex, to)
 		if edge.is_empty():

@@ -173,7 +173,7 @@ static func detrainable_hexes(data: Dictionary) -> Dictionary:
 
 
 static func network(data: Dictionary, side: String, ice := false, units_override: Variant = null,
-		control_override: Variant = null, weather_override := "") -> RefCounted:
+		control_override: Variant = null, weather_override := "", gauge_override := {}) -> RefCounted:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var weather := weather_override if weather_override != "" \
 		else str(data.get("opening", {}).get("weather", {}).get("ground", "dry"))
@@ -181,7 +181,7 @@ static func network(data: Dictionary, side: String, ice := false, units_override
 	var cost := func(from: String, to: String, mobility: String) -> Variant:
 		return TerrainCost.campaign_trace_step_cost(graph, from, to, mobility, weather, data)
 	var can_trace := func(from: String, to: String) -> bool:
-		return _rail_can_trace(graph, from, to, side, ice)
+		return _rail_can_trace(graph, from, to, side, ice, gauge_override)
 	var rail_neighbors := func(hex: String) -> Array:
 		return _rail_neighbors(graph, hex, ice)
 	var detrainable := func(hex: String) -> bool: return unload.has(hex)
@@ -246,7 +246,8 @@ static func network_for(state: Dictionary, data: Dictionary, side: String, ice :
 	var settle := HexControl.settlements(data.get("view", {}).get("mapGraph", {}))
 	var control: Dictionary = HexControl.overlay(state.get("opening", {}).get("hexControl", {}),
 		state.get("opening", {}).get("units", {}), settle)
-	return network(data, side, ice, state.get("opening", {}).get("units", {}), control, weather)
+	return network(data, side, ice, state.get("opening", {}).get("units", {}), control, weather,
+		state.get("railGauge", {}))
 
 
 ## 逐枚初设单位判定；返回 id → bool，供 oracle 对照与侧栏补给态势。
@@ -300,11 +301,35 @@ static func _kessel_only(net: RefCounted, hex: String, mobility: String) -> bool
 	return true
 
 
+## TTW 1.2：只靠 Kessel HQ 自给的单位。自动换轨时这些单位不作为“轴心战斗单位”
+## 的距离基准（专规原文 ignore units being supplied by a Kessel HQ）。
+static func kessel_only_units(state: Dictionary, side: String, data: Dictionary) -> Array:
+	if (data.get("view", {}).get("mapGraph", {}) as Dictionary).is_empty():
+		return []
+	var net := network_for(state, data, side)
+	var result := []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side")) != side:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
+		if net.has_trace(hex, mobility):
+			continue
+		if _kessel_covers(net, hex, mobility):
+			result.append(id)
+	return result
+
+
 ## TTW 1.4d：Kherson 永久铁路轮渡在非冰面时连接两岸，但不产生地面格边或铁路运输线。
-static func _rail_can_trace(graph: Dictionary, from: String, to: String, side: String, ice: bool) -> bool:
+static func _rail_can_trace(graph: Dictionary, from: String, to: String, side: String, ice: bool,
+		gauge_override := {}) -> bool:
 	if not ice and _kherson_opposite(from) == to:
 		return true
-	return SupplyTrace.rail_can_trace(graph, from, to, side)
+	return SupplyTrace.rail_can_trace(graph, from, to, side, gauge_override)
 
 
 static func _rail_neighbors(graph: Dictionary, hex: String, ice: bool) -> Array:

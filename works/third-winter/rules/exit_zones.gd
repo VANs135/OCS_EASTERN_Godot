@@ -6,6 +6,7 @@ extends RefCounted
 ## 虚拟框 id 固定为 `off:<hex>`，1.2a 的出图/回图与 2.5b 的 C13.x–C19.x 离图共用同一对象。
 ## 注意：pack 里边的 `rail` 是字符串（"single" 等），不是布尔，判"有铁路"要看非空串。
 
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const SIDE_GAUGE := {"axis": "standard", "soviet": "wide"}
 
 
@@ -22,10 +23,10 @@ static func edge_hexes(data: Dictionary) -> Array:
 
 ## 某方的可出图格清单：[{hex, box, gauge, side}]。
 ## 只按"边缘 + 有铁路边"筛；轨距随格带出（未标定时空串），是否可用由铁路层按 1.2a / 13.3 的段归属再判。
-static func zones(data: Dictionary, side: String) -> Array:
+static func zones(data: Dictionary, side: String, gauge_override := {}) -> Array:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var edges: Dictionary = graph.get("edges", {})
-	var gauges: Dictionary = graph.get("railGauge", {})
+	var gauges: Dictionary = CampaignRail.ledger(graph, gauge_override)
 	var by_hex := _edges_by_hex(edges)
 	var out: Array = []
 	for hex: Variant in edge_hexes(data):
@@ -42,8 +43,8 @@ static func zones(data: Dictionary, side: String) -> Array:
 
 
 ## 该格是否是可出图格（单格查询，给移动层/铁路层用）。
-static func is_exit(hex: String, data: Dictionary, side: String) -> bool:
-	for zone: Dictionary in zones(data, side):
+static func is_exit(hex: String, data: Dictionary, side: String, gauge_override := {}) -> bool:
+	for zone: Dictionary in zones(data, side, gauge_override):
 		if str(zone.get("hex")) == hex:
 			return true
 	return false

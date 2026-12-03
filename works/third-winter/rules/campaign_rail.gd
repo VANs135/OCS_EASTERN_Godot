@@ -28,6 +28,19 @@ static func side_gauge(side: String) -> String:
 	return "standard" if side == "axis" else "broad"
 
 
+## 当前 ledger = 印刷轨距 + 运行期覆盖层。覆盖层是 `state.railGauge`（逐边改写，
+## 由 13.3f 工兵换轨与 1.2 苏军清理阶段自动换轨写入）；为空时直接返回印刷表，
+## 避免每次 trace 都造一份字典。
+static func ledger(graph: Dictionary, override := {}) -> Dictionary:
+	var printed: Dictionary = graph.get("railGauge", {})
+	if override.is_empty():
+		return printed
+	var merged: Dictionary = printed.duplicate()
+	for key: String in override:
+		merged[key] = override[key]
+	return merged
+
+
 ## campaignRailEdge：邻居、印刷铁路与轮渡排除后，用当前 ledger 覆盖印刷轨距。
 ## 返回空字典表示该 hexside 不是可用的铁路边。
 static func edge(graph: Dictionary, ledger: Dictionary, from: String, to: String) -> Dictionary:

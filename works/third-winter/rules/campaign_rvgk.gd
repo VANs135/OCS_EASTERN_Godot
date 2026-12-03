@@ -7,6 +7,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
 ## 数据里标记的键（`opening.rvgkMarkers`）：RVGK-1 在 C/D 图，RVGK-2 在 A/B 图。
@@ -442,7 +443,7 @@ static func marker_move_check(state: Dictionary, data: Dictionary, box_id: Strin
 ## 3.5a A 的运费：`{ok, cost, detail, reason}`。复线减半、破路区翻倍都走 §13.3a。
 static func marker_route_cost(state: Dictionary, data: Dictionary, path: Array) -> Dictionary:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var gauges: Dictionary = graph.get("railGauge", {})
+	var gauges: Dictionary = CampaignRail.ledger(graph, state.get("railGauge", {}))
 	var inspected := CampaignRailTransport.inspect(path, graph, gauges, "soviet",
 		{"trainbusting": state.get("trainbusting", {})})
 	if not bool(inspected.get("ok", false)):
