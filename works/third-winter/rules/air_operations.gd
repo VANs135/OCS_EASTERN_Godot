@@ -199,11 +199,11 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		var profile := AirBases.profile_of(data, piece)
 		if profile.is_empty():
 			return Result.failure("air_profile", "缺少飞机印刷数值：%s" % str(piece.get("definition", "")))
-		var normal_range := AirBases.in_range(origin, target, int(profile.get("range", 0)))
+		var normal_range := AirBases.in_range(origin, target, int(profile.get("range", 0)), data)
 		if not normal_range and kind != "base-transfer" and not is_cargo:
 			return Result.failure("air_range", "飞机超出印刷航程")
 		if kind == "base-transfer" \
-				and not AirBases.in_range(origin, target, int(profile.get("range", 0)) * AirBases.BASE_TRANSFER_RANGE_MULTIPLIER):
+				and not AirBases.in_range(origin, target, int(profile.get("range", 0)) * AirBases.BASE_TRANSFER_RANGE_MULTIPLIER, data):
 			return Result.failure("air_range", "转场超出两倍印刷航程")
 		if kind == "fighter-sweep" and profile.get("fighter") != true:
 			return Result.failure("air_aircraft", "扫荡只能由战斗机执行")

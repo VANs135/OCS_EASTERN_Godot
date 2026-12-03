@@ -97,7 +97,7 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 		if limits.is_empty():
 			return Result.failure("air_cargo_mode", "空运运力模式无效")
 		var range_value := int(floor(float(profile.get("range", 0)) * float(limits.range)))
-		if not AirBases.in_range(origin, target, range_value):
+		if not AirBases.in_range(origin, target, range_value, data):
 			return Result.failure("air_range", "运输机超出该运力模式的航程")
 		if loading:
 			carriers.append(id)

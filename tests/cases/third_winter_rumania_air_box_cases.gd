@@ -5,6 +5,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -36,3 +37,19 @@ static func run(ctx: Dictionary) -> void:
 	(pieces[0] as Dictionary)["active"] = false
 	expect.call(RumaniaAirBox.overflow(five, "axis") == 0, "1.3：四架 Active 不超额")
 	expect.call(RumaniaAirBox.overflow({"pieces": []}, "axis") == 0, "1.3：空盒不超额")
+
+	# 1.3 十格：盒对 C 图西缘任意格恰 10 格；C 图内部与跨图目标按「10 + 到西缘最短格距」。
+	expect.call(RumaniaAirBox.distance_to("C1.5", data) == 10,
+		"1.3：盒到 C 图西缘格 C1.5 恰 10 格")
+	expect.call(RumaniaAirBox.distance_to("C5.3", data) == 14,
+		"1.3：盒到 C5.3 = 10 + 西缘距离 4")
+	expect.call(RumaniaAirBox.distance_to("A1.0", data) == 11,
+		"1.3：跨图目标计入跨图邻接（A1.0 邻 C1.33）")
+	expect.call(RumaniaAirBox.distance_to("D55.5", data) > 10, "1.3：D 图目标 = 10 + 跨图步数")
+	expect.call(RumaniaAirBox.distance_to("nosuch.1", data) == 999, "1.3：非法格号返回 999")
+	var box := {"kind": "off-map-air"}
+	var near := {"kind": "hex", "hex": "C1.5"}
+	var far := {"kind": "hex", "hex": "C5.3"}
+	expect.call(AirBases.in_range(box, near, 10, data) and not AirBases.in_range(box, far, 10, data),
+		"1.3：航程 10 的飞机能从盒飞到西缘，飞不到 C5.3")
+	expect.call(AirBases.in_range(box, far, 10), "未配边界的剧本盒起飞仍按正常航程放行")

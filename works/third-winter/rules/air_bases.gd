@@ -10,6 +10,7 @@ const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const SeriesAirMission := preload("res://scripts/rules/series/air_mission.gd")
 const SeriesAircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Result := preload("res://scripts/core/result.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 
 ## 14.11：转场可用两倍印刷航程。
 const BASE_TRANSFER_RANGE_MULTIPLIER := SeriesAircraft.TRANSFER_RANGE_MULTIPLIER
@@ -53,11 +54,18 @@ static func friendly_bases(state: Dictionary, side: String) -> Array:
 	return bases
 
 
-## 航程判定：只在地图格之间有格距，涉及盒外的飞行一律算作正常航程（TTW p.53 玩家裁定）。
-static func in_range(from: Dictionary, to: Dictionary, range_value: int) -> bool:
-	if str(from.get("kind", "")) != "hex" or str(to.get("kind", "")) != "hex":
-		return true
-	return HexGrid.distance(str(from.get("hex", "")), str(to.get("hex", ""))) <= range_value
+## 航程判定：地图格之间按印刷格距；涉及盒外时，若剧本配了罗马尼亚盒（01），
+## 盒对 C 图西缘任意格计 10 格（TTW 1.3）；未配边界的剧本仍按「涉及盒外算正常航程」。
+static func in_range(from: Dictionary, to: Dictionary, range_value: int, data: Dictionary = {}) -> bool:
+	var from_hex := "" if str(from.get("kind", "")) != "hex" else str(from.get("hex", ""))
+	var to_hex := "" if str(to.get("kind", "")) != "hex" else str(to.get("hex", ""))
+	if from_hex != "" and to_hex != "":
+		return HexGrid.distance(from_hex, to_hex) <= range_value
+	if from_hex != "" or to_hex != "":
+		var hex := to_hex if from_hex == "" else from_hex
+		if not data.is_empty() and RumaniaAirBox.configured(data):
+			return RumaniaAirBox.distance_to(hex, data) <= range_value
+	return true
 
 
 ## 印刷面数值：`normal` 为战斗面，`reduced` 为减员后的移动面。
@@ -155,7 +163,7 @@ static func return_options(state: Dictionary, side: String, id: String, data: Di
 	var range_value := float(profile_of(data, piece).get("range", 0)) * range_multiplier
 	var options: Array = []
 	for base: Dictionary in friendly_bases(state, side):
-		if in_range(target, base, int(floor(range_value))):
+		if in_range(target, base, int(floor(range_value)), data):
 			options.append(base)
 	return options
 
