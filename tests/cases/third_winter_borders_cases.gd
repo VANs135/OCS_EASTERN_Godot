@@ -5,6 +5,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Borders := preload("res://works/third-winter/rules/borders.gd")
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -23,15 +24,16 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(real.size() == 20 and real.has("A11.10") and real.has("A1.5"),
 		"01 包已存 20 格苏罗边界段（A11.10→A1.5）")
 	var line: Array = spec.get("line", [])
-	expect.call(line.size() == 115 and line[0] == "C50.0" and line[7] == "C51.5" and line[8] == "C50.4"
-		and line[95] == "A11.10" and line[114] == "A1.5",
-		"边界线 = 海口 8 格 + 德涅茨河 88 格 + 陆上 19 格，共 115 点")
-	expect.call((spec.get("edges", []) as Array).size() == 244, "边界格边 244 段（河 189 + 陆 48 + 海口 7）")
+	expect.call(line.size() == 114 and line[0] == "C50.0" and line[6] == "C51.5" and line[7] == "C50.4"
+		and line[94] == "A11.10" and line[113] == "A1.5",
+		"边界线 = 海口 7 格 + 德涅茨河 88 格 + 陆上 19 格，共 114 点（主链严格逐格相邻）")
+	expect.call((spec.get("edges", []) as Array).size() == 238, "边界格边 238 段（河 189 + 陆 48 + 海口 1）")
 	expect.call(str(spec.get("edgeOwner", "")) == "soviet", "口径：边界格归苏联侧")
 	expect.call((spec.get("insideHexes", []) as Array).has("C51.1")
 		and (spec.get("insideHexes", []) as Array).has("C50.1"), "海口段的 C51.1/C50.1 归罗马尼亚侧")
 	expect.call((spec.get("seaBlock", []) as Array).has("C52.0")
-		and (spec.get("seaBlock", []) as Array).has("C52.1"), "海口东侧封口格 C52.0/C52.1 在 seaBlock")
+		and (spec.get("seaBlock", []) as Array).has("C52.1")
+		and (spec.get("seaBlock", []) as Array).has("C51.2"), "海口东侧封口格 C51.2/C52.0/C52.1 在 seaBlock")
 	expect.call(Borders.edge("rumania", data).size() >= 115, "阻断集合含整条 line（减去 insideHexes）")
 	var rum := Borders.inside("rumania", data)
 	expect.call(rum.has("A1.4") and rum.has("C51.1") and not rum.has("C51.2")
@@ -39,6 +41,12 @@ static func run(ctx: Dictionary) -> void:
 		"罗马尼亚境内闭合：C51.1 在内、C51.2 在外，境内约 1614 格")
 	expect.call(not Borders.is_inside("rumania", "A11.10", data)
 		and not Borders.is_inside("rumania", "A1.5", data), "边界格本身不入罗马尼亚境内")
+	# 图缘封边：走出地图没有格边可走，移动层按 movement_passable 拒（离图只能走 off: 虚拟框）。
+	var graph: Dictionary = data["view"]["mapGraph"]
+	expect.call(TerrainCost.step_cost(graph, "A1.5", "A0.5", "leg", "dry", true, data) == null,
+		"图缘外无格：A1.5 往图外走没有可通行格边（除离图区外不得离图）")
+	expect.call(TerrainCost.step_cost(graph, "A1.5", "A1.4", "leg", "dry", true, data) != null,
+		"图内相邻格 A1.5→A1.4 可通行")
 	var edge: Array = []
 	for row in range(0, 36):
 		var hex := "A5.%d" % row
