@@ -14,6 +14,7 @@ extends RefCounted
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
+const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const AXIS_CAPACITY := 10.0
@@ -150,6 +151,9 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return Result.failure("rail_unit", "请选择本方的地面单位登上铁路")
+	# TTW 1.4d：本阶段已用赫松渡轮渡运的单位不能再接受铁路运输。
+	if CampaignKherson.ferried(state, unit_id):
+		return Result.failure("rail_kherson", "本阶段已渡运过赫松渡轮，不能再上铁路")
 	if unit.get("combat") == true and Modes.is_strategic(unit):
 		return Result.failure("rail_unit", "战略模式单位不能登车")
 	# OCS 5.5a：战斗模式的单位无法使用铁路运输。

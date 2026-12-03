@@ -16,6 +16,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
+const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_MODE := "set-campaign-mode"
@@ -123,6 +124,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		next.opening.units[unit_id].hex = to
 	progress["moved"] = moved
 	next["groundMovement"] = progress
+	# TTW 1.4d：赫松渡轮的 3 RE 双向账与渡运名单（本阶段不能再运输），在账本落定后写入。
+	CampaignKherson.settle(next, int(checked.get("khersonRe", 0)), unit_ids)
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
 	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
@@ -136,6 +139,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		reaction: bool = false) -> Dictionary:
 	var first_hex := ""
 	var enemy_combat := {}
+	var kherson_re := 0
 	var to := ""
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for unit_id: String in unit_ids:
@@ -149,6 +153,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		if not checked.ok:
 			return checked
 		enemy_combat = checked.enemyCombat
+		kherson_re += int(checked.get("khersonRe", 0))
 		to = str(checked.to)
 	if first_hex == "":
 		return _refuse("movement_unit", "请选择移动单位")
@@ -161,7 +166,10 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	var charges := CampaignVolga.ferry_charges(state, graph, actor, movers, path)
 	if CampaignVolga.ferry_capacity_error(state, charges) != "":
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
-	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges}
+	if CampaignKherson.capacity_error(state, kherson_re):
+		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
+	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges,
+		"khersonRe": kherson_re}
 
 
 ## 纯校验：视图的“移动到 X”与规则落地共用。
@@ -245,6 +253,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var from := str(unit.get("hex", ""))
 	var spent := 0.0
 	var must_stop := false
+	var kherson_re := 0
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
@@ -278,6 +287,19 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# OCS v4.3 §4.5b、§5.8a：友方抵消不解除战略模式的原始敌方 ZOC 限制。
 		if strategic and to in facts.enemyZoc:
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方 ZOC")
+		# TTW 1.4d：赫松永久铁路渡轮。大河在 dry 时对非步行单位是"不可通行"，
+		# 渡轮是例外：移动面单位整车过河，但必须整段只走这一跨，且双向合计 ≤3 RE。
+		if CampaignKherson.is_edge(from, to):
+			var verdict := CampaignKherson.check_crossing(state, unit, profile, facts, index, path.size())
+			if verdict != "":
+				return _refuse(verdict, CampaignKherson.message(verdict))
+			kherson_re += int(unit.get("currentRe", unit.get("printedRe", 0)))
+			if not last:
+				return _refuse("movement_crossing", "渡运必须作为整段移动的终点")
+			spent = allowance
+			must_stop = true
+			from = to
+			continue
 		var step: Variant
 		if CampaignVolga.is_volga(graph, from, to):
 			step = CampaignVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
@@ -319,7 +341,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
-	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat}
+	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re}
 
 
 ## OCS 5.7：预备在普通移动阶段只走 1/4 MA；5.7b：反应阶段已释放预备走 1/2 MA。
