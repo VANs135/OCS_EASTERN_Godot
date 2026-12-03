@@ -47,6 +47,20 @@ static func _check_exit_re(expect: Callable, data: Dictionary) -> void:
 	thin.offMapExits = [{"side": "soviet", "hex": "C13.1", "re": 2, "turn": 3},
 		{"side": "axis", "hex": "C19.1", "re": 5, "turn": 3}]
 	expect.call(not CampaignRumania.triggered(thin), "轴心离图与不足 3 RE 都不触发")
+	# 非战斗单位（运输/纯补给）离图不计入 3 RE；HQ 按每枚 1 RE 计入。
+	var non_combat := _state(data, 1)
+	non_combat.offMapExits = [
+		{"side": "soviet", "hex": "C13.1", "re": 3, "combat": false, "kind": "transport"},
+		{"side": "soviet", "hex": "C17.1", "re": 3, "combat": false, "kind": "land"}]
+	expect.call(is_equal_approx(CampaignRumania.exit_re(non_combat), 0.0)
+		and not CampaignRumania.triggered(non_combat), "非战斗单位离图不计 2.5b 的 3 RE")
+	var hq_exits := _state(data, 1)
+	hq_exits.offMapExits = [
+		{"side": "soviet", "hex": "C13.1", "re": 1, "combat": true, "kind": "hq"},
+		{"side": "soviet", "hex": "C17.1", "re": 1, "combat": true, "kind": "hq"},
+		{"side": "soviet", "hex": "C19.1", "re": 1, "combat": true, "kind": "hq"}]
+	expect.call(is_equal_approx(CampaignRumania.exit_re(hq_exits), 3.0)
+		and CampaignRumania.triggered(hq_exits), "三枚 HQ 离图各计 1 RE，凑满 3 RE 触发")
 
 
 ## 苏军占 Iasi 两格（C25.20 / C26.20）即触发。
