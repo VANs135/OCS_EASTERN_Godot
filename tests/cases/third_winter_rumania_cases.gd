@@ -66,6 +66,13 @@ static func _check_gate(expect: Callable, data: Dictionary) -> void:
 	state.opening.hexControl = {"C25.20": "soviet", "C26.20": "soviet"}
 	var wrong := CampaignRumania.roll(state, "soviet", data)
 	expect.call(not wrong.ok and wrong.errorCode == "rumania_wrong_side", "苏军不掷罗马尼亚检查")
+	# 缺补员段台账时干净拒绝，而不是点访问崩掉调用方（曾有整组断言因此静默失效）。
+	var stripped := _state(data, 1)
+	stripped.opening.hexControl = {"C25.20": "soviet", "C26.20": "soviet"}
+	stripped.erase("reinforcement")
+	var no_window := CampaignRumania.roll(stripped, "axis", data)
+	expect.call(not no_window.ok and no_window.errorCode == "rumania_no_reinforcement_window",
+		"缺补员段台账时干净拒绝")
 
 
 ## 骰 1–3 投降并 +2 VP；4–6 只记触发。mulberry32 固定：seed 1 单骰 = 2，seed 2 单骰 = 6。
