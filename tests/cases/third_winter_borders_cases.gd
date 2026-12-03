@@ -21,6 +21,11 @@ static func run(ctx: Dictionary) -> void:
 	var real := Borders.edge("rumania", data)
 	expect.call(real.size() == 20 and real.has("A11.10") and real.has("A1.5"),
 		"01 包已存 20 格苏罗边界段（A11.10→A1.5）")
+	var spec: Dictionary = data["campaign"]["borders"]["rumania"]
+	var line: Array = spec.get("line", [])
+	expect.call(line.size() == 108 and line[0] == "C51.4" and line[88] == "A11.10" and line[107] == "A1.5",
+		"边界线 = 德涅茨河 89 格 + 陆上 19 格，共 108 点")
+	expect.call((spec.get("edges", []) as Array).size() == 206, "边界边 206 条（河 187 + 陆 19）")
 	var edge: Array = []
 	for row in range(0, 36):
 		var hex := "A5.%d" % row
