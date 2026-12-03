@@ -64,6 +64,8 @@ static func settle_cleanup(state: Dictionary, actor: String, data: Dictionary = 
 		credit(state, "map_edge_corps_c", 2, "C13.01–C19.01", "map-edge-c")
 	if str(state.get("when", {}).get("date", "")) == "1944-02-01" and dniepr_line_held(state, data):
 		credit(state, "dniepr_line_timed", -1, "Kiev–Dnepropetrovsk", "dniepr-line-1944-02-01")
+	if str(state.get("when", {}).get("date", "")) == "1944-02-01" and nikopol_held(state, data):
+		credit(state, "nikopol_timed", -1, "Nikopol", "nikopol-1944-02-01")
 
 
 ## 5.0a dniepr_line：1944-02-01 苏军清整阶段，任一轴心战斗单位与 Kiev–Dnepropetrovsk
@@ -83,6 +85,26 @@ static func dniepr_line_held(state: Dictionary, data: Dictionary) -> bool:
 			if span.has(str(near)):
 				return true
 	return false
+
+
+## 5.0a nikopol：1944-02-01 同一时点，轴心占 Nikopol D35.13，且另有 ≥10 个格既在河以南、
+## 又在尼科波尔 5 格内，并由轴心战斗单位占据（格去重；尼科波尔本身不计入这 10 格）。
+static func nikopol_held(state: Dictionary, data: Dictionary) -> bool:
+	var nikopol := "D35.13"
+	var held := false
+	var occupied := {}
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		if unit.get("side") != "axis" or unit.get("combat") != true:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		if hex == nikopol:
+			held = true
+			continue
+		if DnieperRiver.south_of(hex, data) and DnieperRiver.distance(data, hex, nikopol, 5) >= 0:
+			occupied[hex] = true
+	return held and occupied.size() >= 10
 
 
 ## TTW SR §5.0a：游戏结束时控制五座城市各 +2（每城一次）。城市格由地图 cities 表按名聚合，

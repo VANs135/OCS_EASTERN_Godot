@@ -106,7 +106,8 @@ static func distance(data: Dictionary, from_hex: String, to_hex: String, max_ste
 	return -1
 
 
-## 该格是否在第聂伯河以南：与河段格相邻且行号更小（row 0 在南、行号增大的方向是北）。
+## 该格是否在第聂伯河以南：到最近河段格的距离向量上，本格行号更小（row 0 在南、行号增大向北）。
+## 只看最近距离那一圈的河段格，取其中最大行号（同距多格时不让单格把判向带偏）。
 static func south_of(hex: String, data: Dictionary) -> bool:
 	var reach := hexes(data)
 	if reach.has(hex):
@@ -115,10 +116,34 @@ static func south_of(hex: String, data: Dictionary) -> bool:
 	var own := _row(hex)
 	if own < 0:
 		return false
-	for near: Variant in neighbors.get(hex, []):
-		if reach.has(str(near)) and _row(str(near)) > own:
-			return true
-	return false
+	var seen := {hex: 0}
+	var queue: Array = [hex]
+	var head := 0
+	var best := 99
+	var best_max := -1
+	while head < queue.size():
+		var cur := str(queue[head])
+		head += 1
+		var step := int(seen[cur])
+		if step >= 6:
+			continue
+		for near: Variant in neighbors.get(cur, []):
+			var next := str(near)
+			if seen.has(next):
+				continue
+			seen[next] = step + 1
+			if reach.has(next):
+				var other := _row(next)
+				if step + 1 < best:
+					best = step + 1
+					best_max = other
+				elif step + 1 == best:
+					best_max = maxi(best_max, other)
+				continue
+			queue.append(next)
+	if best == 99:
+		return false
+	return own < best_max
 
 
 static func _row(hex: String) -> int:
