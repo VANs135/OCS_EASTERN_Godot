@@ -22,5 +22,13 @@ $godotArgs = @(
     'works/third-winter/data/packs/08-arrivals.json'
 )
 
-& $Godot @godotArgs
-exit $LASTEXITCODE
+$out = & $Godot @godotArgs 2>&1
+$out | ForEach-Object { $_ }
+$code = $LASTEXITCODE
+# GDScript 的 SCRIPT ERROR 会让函数中途返回默认值、后续断言静默不执行，但不改进程退出码，
+# 只看退出码会得到"全绿"的假象（third_winter_rumania 的 _state 曾因此在空盘上跑）。
+if (($out | Out-String) -match 'SCRIPT ERROR') {
+    Write-Output "!! 检测到 SCRIPT ERROR：用例可能中途静默失效，本次按失败处理。"
+    exit 1
+}
+exit $code
