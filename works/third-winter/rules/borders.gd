@@ -20,8 +20,10 @@ static func spec(name: String, data: Dictionary) -> Dictionary:
 
 ## 边界格集合：`edge`（显式格清单）+ `line`（含河流与海岸段在内的整条线）+ `seaBlock`（海口封口格）。
 ## `line` 参与阻断，是因为苏罗边界的河段/海岸段只存在 `line` 里，光靠 `edge` 洪泛会绕过河与海。
-## `seaBlock` 是线旁不画进 `line` 的封口格：海口段只有一格宽的通道，若不给东侧邻格加封，洪泛会从
-## C51.1 经 C52.0 绕到整片东岸（实测 8561 格）。
+## `seaBlock` 是线旁不画进 `line` 的封口格：海口段沿 C50.4/C50.3/C50.2 东侧轮廓下行再折到 C51.2、
+## C51.1（共 10 段，`line` 展开 14 点），若不给东侧邻格加封，洪泛会从 C51.1 经 C52.0 绕到整片
+## 东岸（实测 8561 格）。01 包按这条线境内为 1615 格。
+## 注：`edges` 字段代码不读，只有测试断言用它（现为 `line` 相邻对去重后的段数）。
 static func edge(name: String, data: Dictionary) -> Dictionary:
 	var out := {}
 	var s := spec(name, data)
