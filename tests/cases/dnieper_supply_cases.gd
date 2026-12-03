@@ -19,7 +19,7 @@ const AXIS_CONTROLLED := 159
 const SOVIET_CONTROLLED := 58
 const AXIS_HQ := 27
 const SOVIET_HQ := 27
-const DETRAINABLE := 63
+const DETRAINABLE := 64
 const GROUND_UNITS := 824
 
 

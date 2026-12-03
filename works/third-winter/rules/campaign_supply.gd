@@ -152,11 +152,10 @@ static func _railhead_hexes(opening: Dictionary, side: String) -> Array:
 	return result
 
 
-## TTW 1.2b：地图上的 Point of Interest 格是卸货格。剧本 01 由用户指定只有这两格。
-## 规范化格号不补零：D9.9 是印刷“D9.09”。
-## 注意 B2.35 在数据里没有任何铁路边，所以它虽然属性上是卸货格，实际铁路到不了；
-## 这是盘面事实，不在规则层替它补线。
-const POI_HEXES := ["B2.35", "D9.9"]
+## TTW 1.2b：地图上的 Point of Interest 格是卸货格。剧本 01 由用户指定只有这两格：
+## B2.35（B 图最北缘，北侧格边单轨，图上无铁路邻边）与 B9.9（B 图铁路上的空地）。
+## 规范化格号不补零，印刷写作 B2.35 / B9.09。
+const POI_HEXES := ["B2.35", "B9.9"]
 
 static func detrainable_hexes(data: Dictionary) -> Dictionary:
 	var result := {}
