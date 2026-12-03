@@ -11,7 +11,7 @@ static func hex_id(source: String) -> String:
 	if text.length() < 3:
 		return ""
 	var head := text.substr(0, 1).to_lower()
-	if head != "s":
+	if not (head >= "a" and head <= "z"):
 		return ""
 	var body := text.substr(1)
 	var parts := body.split(".")
@@ -25,9 +25,15 @@ static func hex_id(source: String) -> String:
 		return ""
 	var column := int(column_text)
 	var row := int(row_text)
-	if column < 1 or row < 1 or row > 99:
+	if column < 1 or row > 99:
 		return ""
-	return "s%d.%02d" % [column, row]
+	# smolensk 等 s 图：行自 1 起，统一补成两位。其余前缀（TTW 的 A–D 图，
+	# 行自 0 起、不补零）原样保留，否则会与数据包里的格号键失配。
+	if head == "s":
+		if row < 1:
+			return ""
+		return "s%d.%02d" % [column, row]
+	return "%s%s.%s" % [text.substr(0, 1).to_upper(), column_text, row_text]
 
 
 ## 印刷格号的列值（苏军 Air Army 分区按列划分：2 集团军 ≤8 列，5 集团军 ≥9 列）。
@@ -43,6 +49,9 @@ static func distance(from: String, to: String) -> int:
 	var from_id := hex_id(from)
 	var to_id := hex_id(to)
 	if from_id == "" or to_id == "":
+		return 999
+	# 不同图之间没有印刷格距（跨图航线一律按「涉及图外」处理）。
+	if from_id.substr(0, 1) != to_id.substr(0, 1):
 		return 999
 	var from_parts := from_id.substr(1).split(".")
 	var to_parts := to_id.substr(1).split(".")
