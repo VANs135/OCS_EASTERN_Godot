@@ -4,6 +4,7 @@ const Crossings := preload("res://works/crimea/rules/crossings.gd")
 const Convoy := preload("res://works/crimea/rules/convoy.gd")
 const Naval := preload("res://works/crimea/rules/naval.gd")
 const Command := preload("res://works/crimea/rules/command.gd")
+const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const Rules := preload("res://works/crimea/rules/ruleset.gd")
 
 
@@ -13,6 +14,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(compiled.ok, "克里米亚新专规可编译")
 	if not compiled.ok:
 		return
+	_air_operations(compiled.value, expect)
 	var calendar: Dictionary = compiled.value.provides["crimea.operationsCalendar"].value
 	var next := {}
 	for turn: int in range(1, 12):
@@ -45,3 +47,19 @@ static func run(ctx: Dictionary) -> void:
 	var hq := Command.axis_army_hq_rebuild({"side": "axis", "phase": "reinforcement",
 		"dueThisPhase": true, "candidateHexes": [{"hex": "X", "friendly": true, "detrainable": true, "enemyZoc": true}]})
 	expect.call(hq.ok and hq.value.permanentlyWithdraw and hq.value.axisArmyArDrm == -1, "轴心集团军 HQ 无合法重建格时扣 AR")
+
+
+static func _air_operations(compiled: Dictionary, expect: Callable) -> void:
+	var action := {"side": "soviet", "era": "1943-44", "phase": "movement",
+		"airWeather": "normal", "commandDistance": 15, "regroupingAircraft": true}
+	for kind: String in ["trainbusting", "interdiction", "facility-barrage"]:
+		var result := Compiled.veto(compiled, "airMission", action.merged({"kind": kind}))
+		expect.call(result.ok and result.value == null, "克里米亚守势可用对设施轰炸表 " + kind)
+	for kind: String in ["fighter-sweep", "barrage"]:
+		var result := Compiled.veto(compiled, "airMission", action.merged({"kind": kind}))
+		expect.call(result.ok and result.value is Dictionary and result.value.code == "crimea:air-regrouping",
+			"克里米亚守势继续限制普通任务 " + kind)
+	var beyond := Compiled.veto(compiled, "airMission", action.merged(
+		{"kind": "interdiction", "commandDistance": 16}, true))
+	expect.call(beyond.ok and beyond.value is Dictionary and beyond.value.code == "crimea:air-command",
+		"克里米亚运输破坏仍受 15 格指挥距离限制")

@@ -4,13 +4,18 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_names.gd")
 const Weather := preload("res://works/tfb/rules/weather.gd")
-const COMMAND_MISSIONS := ["barrage", "fighter-sweep", "trainbusting", "facility-barrage", "hip-shoot"]
+const COMMAND_MISSIONS := ["barrage", "fighter-sweep", "trainbusting", "interdiction", "facility-barrage", "hip-shoot"]
 
 
 static func air_refusal(facts: Dictionary) -> Variant:
 	var bad: Variant = Weather.flight_refusal(facts)
 	if bad != null:
 		return bad
+	return mission_refusal(facts)
+
+
+## TFB §§2.2c、3.2c–d。联动把轴心 60 格的 HQ 选择交给 §4.1。
+static func mission_refusal(facts: Dictionary, linked_axis_command := false) -> Variant:
 	var kind := str(facts.get("kind", "")).replace("_", "-")
 	var axis: bool = facts.get("side") == "axis"
 	if kind == "hip-shoot" and (not axis or facts.get("aircraftType") not in ["Ju.87D", "Hs.129"]):
@@ -23,12 +28,14 @@ static func air_refusal(facts: Dictionary) -> Variant:
 			and (facts.get("baseInAllowedArea") != true or facts.get("targetInAllowedArea") != true):
 		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的机场与任务格均须在许可区"}
 	if kind in COMMAND_MISSIONS:
-		if float(facts.get("commandDistance", INF)) > (60 if axis else 15):
+		if not (axis and linked_axis_command) and float(facts.get("commandDistance", INF)) > (60 if axis else 15):
 			return {"code": "tfb:air-range", "message": "任务格超出合格指挥 HQ 的作战半径"}
 		if not axis and facts.get("mixedAirArmies") == true:
 			return {"code": "tfb:air-mixed", "message": "不同航空集团军不可执行同一空军任务"}
-		if not axis and facts.get("regroupingAircraft") == true and kind != "facility-barrage":
-			return {"code": "tfb:air-regrouping", "message": "守势方面军所属飞机只能执行适用的对设施轰炸"}
+		# OCS v4.3 §14.8a：运输破坏查对设施轰炸表，TFB §3.2d 的守势限制不适用。
+		var ordinary_barrage: bool = kind == "barrage" and facts.get("targetKind") != "air-base"
+		if not axis and facts.get("regroupingAircraft") == true and (kind == "fighter-sweep" or ordinary_barrage):
+			return {"code": "tfb:air-regrouping", "message": "守势方面军所属飞机不得执行战斗机扫荡或普通轰炸"}
 	return null
 
 

@@ -4,13 +4,18 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Weather := preload("res://works/crimea/rules/weather.gd")
 const Phase := preload("res://scripts/rules/series/phase_names.gd")
-const COMMAND_MISSIONS := ["fighter-sweep", "barrage", "facility-barrage", "trainbusting"]
+const COMMAND_MISSIONS := ["fighter-sweep", "barrage", "facility-barrage", "trainbusting", "interdiction"]
 
 
 static func air_refusal(facts: Dictionary, calendar: Dictionary) -> Variant:
 	var weather: Variant = Weather.air_mission_refusal(facts)
 	if weather != null:
 		return weather
+	return mission_refusal(facts, str(calendar.get("sovietExploitationFrom", "")))
+
+
+## Crimea v1.1 §§2.2、3.2。飞行天气另行按空军基地和任务格裁定。
+static func mission_refusal(facts: Dictionary, soviet_exploitation_from := "") -> Variant:
 	var kind := str(facts.get("kind", "")).replace("_", "-")
 	var side := str(facts.get("side", ""))
 	var era := str(facts.get("era", ""))
@@ -27,14 +32,16 @@ static func air_refusal(facts: Dictionary, calendar: Dictionary) -> Variant:
 	if era == "1941-42":
 		var phase: Variant = facts.get("phase")
 		if phase != Phase.MOVEMENT and (phase != Phase.EXPLOITATION \
-				or str(facts.get("date", "")) < str(calendar.sovietExploitationFrom)):
+				or soviet_exploitation_from.is_empty() or str(facts.get("date", "")) < soviet_exploitation_from):
 			return {"code": "crimea:early-soviet-flight", "message": "早期苏军空军不能在该阶段出任务"}
 		if kind in ["fighter-sweep", "barrage"] and float(facts.get("distanceFromBase", INF)) > 20:
 			return {"code": "crimea:early-soviet-range", "message": "早期苏军扫荡及对地轰炸须在空军基地 20 格内"}
 	if era == "1943-44" and kind in COMMAND_MISSIONS:
 		if float(facts.get("commandDistance", INF)) > 15 or facts.get("mixedAirArmies") == true:
 			return {"code": "crimea:air-command", "message": "苏方任务受所属航空集团军与 15 格指挥距离限制"}
-		if facts.get("regroupingAircraft") == true and kind != "facility-barrage":
+		# OCS v4.3 §14.8a：运输破坏查对设施轰炸表，Crimea §3.2e 的守势限制不适用。
+		var ordinary_barrage: bool = kind == "barrage" and facts.get("targetKind") != "air-base"
+		if facts.get("regroupingAircraft") == true and (kind == "fighter-sweep" or ordinary_barrage):
 			return {"code": "crimea:air-regrouping", "message": "守势方面军所属飞机不得执行扫荡或普通轰炸"}
 	return null
 

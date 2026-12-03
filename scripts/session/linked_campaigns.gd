@@ -7,8 +7,10 @@ const Map := preload("res://works/linked-campaigns/data/board.gd")
 const OpeningRules := preload("res://works/linked-campaigns/rules/opening_rules.gd")
 const TfbLink := preload("res://works/linked-campaigns/rules/tfb_third_winter.gd")
 const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
+const TfbOperations := preload("res://works/tfb/rules/operations.gd")
 const TfbWeather := preload("res://works/tfb/rules/weather.gd")
 const TtwWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
+const CrimeaCommand := preload("res://works/crimea/rules/command.gd")
 const CrimeaWeather := preload("res://works/crimea/rules/weather.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -31,7 +33,7 @@ static func compile(id: String, scenario_overlay: Dictionary = {}, tables: Dicti
 		"provides": {"link.mapGroups": pack.groups.duplicate(), "link.mapId": id},
 		"judges": {
 			"linkTransfer": {"rule": pack.rule, "veto": veto},
-			"airMission": {"rule": pack.rule, "veto": air_refusal.bind(id)},
+			"airMission": {"rule": pack.rule + "、§§2.2、3.2", "veto": air_refusal.bind(id)},
 		}}
 	var layers := [overlay]
 	if not scenario_overlay.is_empty():
@@ -94,11 +96,12 @@ static func air_refusal(facts: Dictionary, id: String) -> Variant:
 	var groups: Array = PACKS[id].groups
 	var launch_group: Variant = facts.get("baseGroup")
 	var target_group: Variant = facts.get("missionGroup")
+	var origin_group: Variant = facts.get("originGroup", launch_group)
 	var kind := str(facts.get("kind", "")).replace("_", "-")
 	if kind == "refit":
 		return null
-	if launch_group not in groups or target_group not in groups:
-		return {"code": "link:air-region", "message": "空军任务须声明机场和任务格所属地图组"}
+	if launch_group not in groups or target_group not in groups or origin_group not in groups:
+		return {"code": "link:air-region", "message": "空军任务的飞机归属、基地和任务格须属于联动地图组"}
 	var weather_by_group: Dictionary = facts.get("weatherByGroup", {})
 	for group: String in [launch_group, target_group]:
 		var flight: Variant = weather_by_group.get(group, {}).get("flight")
@@ -109,6 +112,16 @@ static func air_refusal(facts: Dictionary, id: String) -> Variant:
 			else TfbWeather.flight_refusal(details)
 		if outcome != null:
 			return {"code": "link:air-weather", "message": "%s：%s" % [group, outcome.message]}
+	# 飞机转场后仍用本作资格。克里米亚与第三冬的联动属于 1943–44 年规则。
+	var member_refusal: Variant = null
+	match origin_group:
+		"tfb":
+			member_refusal = TfbOperations.mission_refusal(facts, true)
+		"crimea":
+			member_refusal = CrimeaCommand.mission_refusal(facts.merged({"era": "1943-44"}, true))
+	if member_refusal != null:
+		return {"code": "link:" + str(member_refusal.code).replace(":", "-"),
+			"message": member_refusal.message}
 	if facts.get("side") == "axis":
 		if id == "tfb-ttw" and not TfbLink.air_command_in_range(facts):
 			return {"code": "link:air-command", "message": "任务格须在适用的 Luftflotte HQ 60 格内"}

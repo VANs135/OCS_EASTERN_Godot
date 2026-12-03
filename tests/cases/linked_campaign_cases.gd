@@ -18,6 +18,8 @@ static func run(ctx: Dictionary) -> void:
 		return
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
+	_air_missions(tfb.value.compiled, "tfb", expect)
+	_air_missions(crimea.value.compiled, "crimea", expect)
 	expect.call(not Setup.prepare("tfb-crimea", "january", 0).ok, "未经规则支持的联动拒绝装配")
 
 
@@ -55,6 +57,10 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 		var plan := Rules.rail_plan(compiled, board, rail)
 		expect.call(plan.ok and plan.value.chargedGroup == "third-winter" and plan.value.cost.cost == 1,
 			"TFB 跨区铁路按目的地扣铁路容量")
+		rail["strategicTransferredThisTurn"] = true
+		expect.call(Rules.rail_plan(compiled, board, rail).get("errorCode") == "link:strategic-rail",
+			"TFB 轴心战略转运后同回合不可再走普通铁路")
+		rail.erase("strategicTransferredThisTurn")
 		rail.cargo[0].role = "front-hq"
 		expect.call(Rules.rail_plan(compiled, board, rail).get("errorCode") == "link:tfb-origin-group",
 			"TFB 跨区铁路拒绝留域 HQ")
@@ -66,8 +72,12 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 		"turn": 3, "unitId": "sample-panzer", "panzerDivision": true, "control": controls,
 		"fromDistance": 1, "toDistance": 1}
 	var first := Tfb.axis_strategic(transfer, {})
-	expect.call(first.ok and first.value.capacityRE == 8 and first.value.costRE == 5,
+	expect.call(first.ok and first.value.capacityRE == 8 and first.value.costRE == 5
+		and first.value.fuelCostT == 0 and first.value.railCost == 0 and first.value.allowOrdinaryMove,
 		"轴战略铁路失去明斯克扣 2 RE，装甲师按 5 RE")
+	expect.call(not Tfb.axis_strategic(transfer.merged({"phase": "movement"}, true), {}).ok
+		and not Tfb.axis_strategic(transfer.merged({"toDistance": 2}, true), {}).ok,
+		"轴心战略铁路须在增援阶段办理且起止各在指定城市一格内")
 	if first.ok:
 		expect.call(not Tfb.axis_strategic(transfer.merged({"unitId": "sample-next"}, true), first.value.ledger).ok,
 			"轴战略铁路累计运力不可透支")
@@ -111,6 +121,27 @@ static func _crimea(state: Dictionary, expect: Callable) -> void:
 	if result.ok:
 		expect.call(not Crimea.evacuate(evacuation.merged({"unitId": "sample-two"}, true),
 			result.value.ledger, func(_reason): return 1).ok, "轴撤运上限按回合累计")
+
+
+static func _air_missions(compiled: Dictionary, group: String, expect: Callable) -> void:
+	var weather := {group: {"flight": "normal"}, "third-winter": {"flight": "normal"}}
+	var action := {"side": "soviet", "phasing": "soviet", "phase": "movement", "baseGroup": group,
+		"missionGroup": group, "kind": "barrage", "regroupingAircraft": true, "commandDistance": 15,
+		"weatherByGroup": weather}
+	var ordinary := Compiled.veto(compiled, "airMission", action)
+	expect.call(ordinary.ok and ordinary.value is Dictionary and ordinary.value.code == ("link:%s-air-regrouping" % group),
+		"联动保留成员作品守势普通轰炸限制 " + group)
+	var transferred := Compiled.veto(compiled, "airMission", action.merged(
+		{"baseGroup": "third-winter", "originGroup": group}, true))
+	expect.call(transferred.ok and transferred.value == ordinary.value, "跨组转场后沿用飞机所属作品 " + group)
+	for kind: String in ["trainbusting", "facility-barrage"]:
+		var facility := Compiled.veto(compiled, "airMission", action.merged({"kind": kind}, true))
+		expect.call(facility.ok and facility.value == null, "联动保留守势对设施表任务 " + group + " " + kind)
+	weather["third-winter"]["flight"] = "none"
+	var closed_target := Compiled.veto(compiled, "airMission", action.merged(
+		{"kind": "trainbusting", "missionGroup": "third-winter"}, true))
+	expect.call(closed_target.ok and closed_target.value is Dictionary and closed_target.value.code == "link:air-weather",
+		"合法设施任务仍受另一地图组天气限制 " + group)
 
 
 static func _cross_rail(board: Dictionary, source: String, target: String) -> Array:

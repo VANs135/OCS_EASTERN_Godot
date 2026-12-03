@@ -45,6 +45,21 @@ static func _weather(expect: Callable) -> void:
 	var effects := Weather.effects("deep-freeze")
 	expect.call(effects.entryExtraMp == 1 and effects.attritionDrm == 2 and not effects.breakoutAllowed
 		and not effects.constructionAllowed and effects.specialHedgehogReplacementAllowed, "严寒勘误保留环形工事特别补员")
+	var interrupted := Weather.initial_history()
+	var march_days := [1, 5, 8, 12]
+	var ground_dice := [1, 1, 6, 1]
+	for index: int in march_days.size():
+		var ground_die: int = ground_dice[index]
+		var probe := Weather.resolve({"month": 3, "day": march_days[index]}, interrupted,
+			func(reason: String) -> int: return ground_die if reason == "ground-weather" else 1)
+		if not probe.ok:
+			expect.call(false, "TFB 间断冻融日期应可解析")
+			break
+		interrupted = probe.value.state
+	expect.call(interrupted.freezeRun == 1 and not interrupted.ice and not interrupted.iceNextTurn,
+		"非连续的冻结回合不能合计成冰")
+	expect.call(Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
+		"hedgehogLevel": 1, "ground": "deep-freeze"}).ok, "TFB 勘误允许严寒中放置掷出的环形工事")
 	var end := Weather.resolve({"month": 4, "day": 8}, {"aprilMudRun": 2},
 		func(_reason: String) -> int: return 6)
 	expect.call(end.ok and end.value.endGame and end.value.weather.flight == null, "第三次四月泥泞先于飞行骰终局")
@@ -81,6 +96,21 @@ static func _operations(expect: Callable, compiled: Dictionary) -> void:
 	expect.call(Compiled.veto(compiled, "airMission", air).value == null, "Hs.129 正常可执行低空扫射")
 	air.aircraftType = "Bf.109"
 	expect.call(Compiled.veto(compiled, "airMission", air).value.code == "tfb:hip-shoot", "轴方低空扫射只开放指定机型")
+	var soviet := {"side": "soviet", "airWeather": "normal", "phase": "movement",
+		"commandDistance": 15, "regroupingAircraft": true}
+	for kind: String in ["trainbusting", "interdiction", "facility-barrage"]:
+		expect.call(Compiled.veto(compiled, "airMission", soviet.merged({"kind": kind})).value == null,
+			"TFB 守势可用对设施轰炸表 " + kind)
+	var ordinary := soviet.merged({"kind": "barrage"})
+	var blocked := Compiled.veto(compiled, "airMission", ordinary)
+	expect.call(blocked.ok and blocked.value is Dictionary and blocked.value.code == "tfb:air-regrouping",
+		"TFB 守势不得执行对地普通轰炸")
+	expect.call(Compiled.veto(compiled, "airMission", ordinary.merged({"targetKind": "air-base"})).value == null,
+		"TFB 对空军基地的轰炸按设施表处理")
+	var out_of_range := Compiled.veto(compiled, "airMission", soviet.merged(
+		{"kind": "trainbusting", "commandDistance": 16}, true))
+	expect.call(out_of_range.ok and out_of_range.value is Dictionary and out_of_range.value.code == "tfb:air-range",
+		"TFB 运输破坏仍受 15 格指挥距离限制")
 	expect.call(Operations.garrison({"activate": true, "enemyDistance": 2, "steps": 2}).re == 2,
 		"守备队两格触发后按步数计 RE")
 	expect.call(not Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,

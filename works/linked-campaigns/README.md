@@ -1,6 +1,6 @@
 # 两套联动的接入与验收
 
-会话入口是 `scripts/session/linked_campaigns.gd`。`prepare(map_id, opening_id, seed)` 返回封版盘面、已编译规则和设置索引，`next_weather(state, date, prescribed)` 返回新的天气状态与按区记录的骰序。两套联动分别编译自己的 §4.1 作品层，戈梅利–基辅另叠剧本层。会话层组合各作服务。同一世界格可按任一作的印刷格查询，调用时注明地图组。
+会话入口是 `scripts/session/linked_campaigns.gd`。`prepare(map_id, opening_id, seed)` 返回封版盘面、已编译规则和设置索引，`next_weather(state, date, prescribed)` 返回新的天气状态与按区记录的骰序。两套联动分别编译自己的 §4.1 作品层，戈梅利–基辅另叠剧本层。会话层组合各作服务。同一世界格可按任一作的印刷格查询，调用时注明地图组。空军任务的基地、目标格对应 baseGroup、missionGroup。飞机转场后以 originGroup 保留所属作品，任务资格仍按所属作品裁定。旧调用省略 originGroup 时沿用基地所属组。
 
 术语及规则差异见 [三作专规对照](../../docs/2026-12-03-TTW-TFB-克里米亚专规对照.md)。
 
