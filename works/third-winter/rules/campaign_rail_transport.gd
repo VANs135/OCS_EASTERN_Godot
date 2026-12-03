@@ -14,6 +14,7 @@ extends RefCounted
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
+const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignSupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
@@ -26,6 +27,9 @@ const TURN_MAX := 63
 const TYPE_LOAD := "load-campaign-rail"
 const TYPE_MOVE := "move-campaign-rail"
 const TYPE_UNLOAD := "unload-campaign-rail"
+
+## 1.2a 的离图虚拟框前缀，与 `exit_zones.gd` 的 `off:<hex>` 同一命名。
+const OFF_PREFIX := "off:"
 
 ## §13.3c 卸货格有"村庄/城市/港口/工程指挥部"。01 盘面只有前两类（港口与 HQ 无数据）。
 const NODE_TERRAINS := ["Village", "Minor City", "Major City"]
@@ -69,6 +73,60 @@ static func route_board(graph: Dictionary, ledger: Dictionary, side: String, blo
 
 static func inspect(path: Array, graph: Dictionary, ledger: Dictionary, side: String, blockers := {}) -> Dictionary:
 	return RailTransport.inspect_route(path, route_board(graph, ledger, side, blockers))
+
+
+## TTW 1.2a：离图铁路。出图后跳回本方另一条图边再进图，路线被切成若干图上段；
+## 运力仍按 13.3a 只收一次，倍率取全程合并（任一段触破路区就翻倍，所有段全复线才减半）。
+static func inspect_legs(legs: Array, graph: Dictionary, ledger: Dictionary, side: String,
+		blockers := {}) -> Dictionary:
+	var board := route_board(graph, ledger, side, blockers)
+	var trainbusting := false
+	var multi := true
+	var any := false
+	for leg: Array in legs:
+		var checked := RailTransport.inspect_route(leg, board)
+		if not bool(checked.get("ok", false)):
+			return checked
+		trainbusting = trainbusting or bool(checked.get("hasTrainbustingZone", false))
+		multi = multi and bool(checked.get("entirePathMultiTrack", false))
+		any = true
+	return {"ok": true, "hasTrainbustingZone": trainbusting, "entirePathMultiTrack": any and multi}
+
+
+## 1.2a：把带 `off:<hex>` 的路径切成图上段。`off:X` = 从 X 出图，紧随的 `off:Y` = 从 Y 回图。
+## 出图/回图点必须在 `ExitZones.zones` 里（边缘格 + 该方可用轨距的铁路格），所以
+## 南边连片黑海封锁格（没有铁路）天然不是候选；货物也不允许停在图外。
+static func offmap_plan(path: Array, state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var zones := {}
+	for zone: Dictionary in ExitZones.zones(data, side, state.get("railGauge", {})):
+		zones[str(zone.get("hex"))] = true
+	var legs := []
+	var leg := []
+	var open := false
+	var pending := ""
+	for raw: Variant in path:
+		var hex := str(raw)
+		if not hex.begins_with(OFF_PREFIX):
+			leg.append(hex)
+			continue
+		var at := hex.substr(OFF_PREFIX.length())
+		if not zones.has(at) or not _on_rail(state, data, at, side):
+			return {"ok": false, "reason": "rail_offmap_hex", "hex": at}
+		if not open:
+			open = true
+			pending = at
+			if not leg.is_empty():
+				legs.append(leg)
+				leg = []
+		else:
+			# 回图框：紧随其后的图上元素就是回图格本身，不在这里补进段首，否则会重复一格。
+			open = false
+			pending = ""
+	if open:
+		return {"ok": false, "reason": "rail_offmap_end", "hex": pending}
+	if not leg.is_empty():
+		legs.append(leg)
+	return {"ok": true, "legs": legs}
 
 
 ## §13.3a/§4.7a-c：这批货物的运力当量。cargo 由调用方按盘面事实给出
@@ -232,7 +290,10 @@ static func _move_supply(state: Dictionary, actor: String, action: Dictionary, d
 		return Result.failure("rail_aboard", "车上没有补给")
 	var path: Array = action.get("path", [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var checked := inspect(path, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), actor,
+	var plan := offmap_plan(path, state, data, actor)
+	if not plan.get("ok", false):
+		return Result.failure(str(plan.get("reason", "rail_offmap_hex")), "离图铁路端点不可用")
+	var checked := inspect_legs(plan.legs, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), actor,
 		_rail_blockers(state, data, actor))
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
@@ -294,7 +355,10 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var path: Array = action.get("path", [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var side := actor
-	var checked := inspect(path, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), side,
+	var plan := offmap_plan(path, state, data, actor)
+	if not plan.get("ok", false):
+		return Result.failure(str(plan.get("reason", "rail_offmap_hex")), "离图铁路端点不可用")
+	var checked := inspect_legs(plan.legs, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), side,
 		_rail_blockers(state, data, actor))
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
