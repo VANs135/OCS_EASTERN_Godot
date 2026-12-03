@@ -15,6 +15,8 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignSupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
 const AXIS_CAPACITY := 10.0
@@ -148,6 +150,8 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not window.ok:
 		return window
 	var unit_id := str(action.get("unitId", ""))
+	if unit_id == "":
+		return _load_supply(state, actor, action, data)
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return Result.failure("rail_unit", "请选择本方的地面单位登上铁路")
@@ -177,12 +181,114 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.success(next)
 
 
+## 13.3a：SP 是合法铁路货物，但 SP 不能自己移动，只能被运力装载。
+## 装车按 token 记（1 SP = 4 token，campaign_supply_tables.gd 的 TOKENS_PER_SP）。
+static func _load_supply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var hex := str(action.get("supplyHex", ""))
+	var tokens := int(action.get("tokens", 0))
+	if hex == "" or tokens <= 0:
+		return Result.failure("rail_supply", "请指定装车的补给格与 token 数")
+	if not _on_rail(state, data, hex, actor):
+		return Result.failure("rail_hex", "补给装车必须在可用轨距的铁路格内")
+	if (_rail_blockers(state, data, actor).get("enemyZoc", {}) as Dictionary).has(hex):
+		return Result.failure("rail_zoc", "敌 ZOC 内不能装车")
+	var dump: Dictionary = state.get("opening", {}).get("dumps", {}).get(
+		"supply:%s:%s" % [actor, hex], {})
+	if dump.is_empty() or int(dump.get("tokens", 0)) < tokens:
+		return Result.failure("rail_supply", "该格的补给不足 %d token" % tokens)
+	if not _aboard_sp(state).is_empty():
+		return Result.failure("rail_aboard", "车上已经有一批补给")
+	var next: Dictionary = state.duplicate(true)
+	if not CampaignSupply.debit_dump(next, actor, hex, tokens):
+		return Result.failure("rail_supply", "该格的补给不足")
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	ledger["aboardSp"] = {"tokens": tokens, "hex": hex}
+	next["railTransport"] = ledger
+	return Result.success(next)
+
+
+## 车上的 SP：{tokens, hex}，空字典表示没有。
+static func _aboard_sp(state: Dictionary) -> Dictionary:
+	var ledger: Variant = state.get("railTransport", null)
+	if not ledger is Dictionary:
+		return {}
+	var sp: Variant = (ledger as Dictionary).get("aboardSp", null)
+	return (sp as Dictionary) if sp is Dictionary else {}
+
+
+## SP 沿铁路移动：与单位同一套逐格检查与倍率，但位置记在 aboardSp.hex 而不是单位格。
+static func _move_supply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var aboard := _aboard_sp(state)
+	if aboard.is_empty():
+		return Result.failure("rail_aboard", "这批补给还没有装车")
+	var tokens := int(aboard.get("tokens", 0))
+	if tokens <= 0:
+		return Result.failure("rail_aboard", "车上没有补给")
+	var path: Array = action.get("path", [])
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var checked := inspect(path, graph, CampaignRail.ledger(graph, state.get("railGauge", {})), actor,
+		_rail_blockers(state, data, actor))
+	if not checked.get("ok", false):
+		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
+	var cost := cargo_cost([{"kind": "sp", "amount": float(tokens) / float(CampaignSupplyTables.TOKENS_PER_SP)}],
+		bool(checked.get("hasTrainbustingZone", false)),
+		bool(checked.get("entirePathMultiTrack", false)))
+	var left := remaining(state, actor, int(state.get("turn", 1)))
+	if left < 0.0:
+		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+	if float(cost.get("cost", 0.0)) > left:
+		return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+			% [float(cost.get("cost", 0.0)), left])
+	var next: Dictionary = state.duplicate(true)
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
+	ledger["lastCost"] = cost
+	ledger["aboardSp"] = {"tokens": tokens, "hex": str(path.back())}
+	(ledger["moved"] as Array).append({"kind": "sp", "tokens": tokens, "cost": cost})
+	next["railTransport"] = ledger
+	return Result.success(next)
+
+
+## SP 卸货：与单位同一套卸货格判据（13.3c），落成该格的具象补给堆。
+static func _unload_supply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var window := _window(state, actor)
+	if not window.ok:
+		return window
+	var aboard := _aboard_sp(state)
+	if aboard.is_empty():
+		return Result.failure("rail_aboard", "这批补给还没有装车")
+	var hex := str(aboard.get("hex", ""))
+	var has_node := _has_node(data, hex)
+	var controlled := str(state.get("opening", {}).get("hexControl", {}).get(hex, "")) == actor
+	var clear: bool = action.get("railPathToSourceClear", false) == true
+	if not RailTransport.train_unload_ok(has_node, controlled, clear):
+		if not has_node:
+			return Result.failure("rail_unload_hex", "卸货格不是村庄/城市")
+		if not controlled:
+			return Result.failure("rail_unload_control", "卸货格不在本方控制下")
+		return Result.failure("rail_unload_trace", "卸货格的铁路路径没有通到补给源")
+	var next: Dictionary = state.duplicate(true)
+	CampaignSupply.credit_dump(next, actor, hex, int(aboard.get("tokens", 0)))
+	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
+	ledger["aboardSp"] = {}
+	next["railTransport"] = ledger
+	return Result.success(next)
+
+
 ## §13.3e-f：逐格检查全走通规；§13.3a：按当量×倍率扣运力，不够就整笔拒绝。
 static func _move(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var window := _window(state, actor)
 	if not window.ok:
 		return window
 	var unit_id := str(action.get("unitId", ""))
+	if unit_id == "":
+		return _move_supply(state, actor, action, data)
 	if not _aboard(state).has(unit_id):
 		return Result.failure("rail_aboard", "该单位还没有登车")
 	var path: Array = action.get("path", [])
@@ -225,6 +331,8 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 	if not window.ok:
 		return window
 	var unit_id := str(action.get("unitId", ""))
+	if unit_id == "":
+		return _unload_supply(state, actor, action, data)
 	if not _aboard(state).has(unit_id):
 		return Result.failure("rail_aboard", "该单位还没有登车")
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
