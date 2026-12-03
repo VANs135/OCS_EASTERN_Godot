@@ -455,6 +455,9 @@ static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: Str
 
 
 static func _has_node(data: Dictionary, hex: String) -> bool:
+	# TTW 1.2b：Point of Interest 格也是卸货格。
+	if CampaignSupply.POI_HEXES.has(hex):
+		return true
 	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(hex, [])
 	for name: String in terrains:
 		if NODE_TERRAINS.has(name):
