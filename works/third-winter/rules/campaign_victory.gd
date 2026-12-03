@@ -9,6 +9,10 @@ const SUDDEN_SOVIET := 16
 const SUDDEN_AXIS := -2
 ## TTW SR §5.0a 终局城市（Kiev/Odessa/Uman/Vinnitsa/Tarnopol，各 +2）。
 const VP_CITIES := ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]
+const DnieperRiver := preload("res://works/third-winter/rules/dnieper_river.gd")
+## 5.0a 的河段区间：Kiev B04.24 到 Dnepropetrovsk D44.24（数据格号不补零）。
+const DNEPR_LINE_FROM := "B4.24"
+const DNEPR_LINE_TO := "D44.24"
 
 
 static func initial(opening_vp: int, facts: Dictionary) -> Dictionary:
@@ -58,6 +62,27 @@ static func settle_cleanup(state: Dictionary, actor: String, data: Dictionary = 
 		credit(state, "map_edge_corps_a", 2, "A1.18–A1.35", "map-edge-a")
 	if corps_re_on_edge(state, edge_hexes_c()) >= 4.0:
 		credit(state, "map_edge_corps_c", 2, "C13.01–C19.01", "map-edge-c")
+	if str(state.get("when", {}).get("date", "")) == "1944-02-01" and dniepr_line_held(state, data):
+		credit(state, "dniepr_line_timed", -1, "Kiev–Dnepropetrovsk", "dniepr-line-1944-02-01")
+
+
+## 5.0a dniepr_line：1944-02-01 苏军清整阶段，任一轴心战斗单位与 Kiev–Dnepropetrovsk
+## 之间的河段相邻即 −1（原文不要求该单位有补给）。区间由河段 BFS 取路径，不按列号。
+static func dniepr_line_held(state: Dictionary, data: Dictionary) -> bool:
+	var span := DnieperRiver.span(data, DNEPR_LINE_FROM, DNEPR_LINE_TO)
+	if span.is_empty():
+		return false
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		if unit.get("side") != "axis" or unit.get("combat") != true:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or span.has(hex):
+			continue
+		for near: Variant in neighbors.get(hex, []):
+			if span.has(str(near)):
+				return true
+	return false
 
 
 ## TTW SR §5.0a：游戏结束时控制五座城市各 +2（每城一次）。城市格由地图 cities 表按名聚合，

@@ -47,6 +47,99 @@ static func is_on(hex: String, data: Dictionary) -> bool:
 	return bool(hexes(data).get(hex, false))
 
 
+## 河段内 from→to 的连通区间（BFS 只走河段格），返回 hex->true。任一端不在河上则空。
+## 5.0a 的"Kiev (B04.24) 与 Dnepropetrovsk (D44.24) 之间"用这个区间，不再靠列号或手工格表。
+static func span(data: Dictionary, from_hex: String, to_hex: String) -> Dictionary:
+	var reach := hexes(data)
+	if not reach.has(from_hex) or not reach.has(to_hex):
+		return {}
+	var adj := _river_adjacency(data, reach)
+	var prev := {from_hex: ""}
+	var queue: Array = [from_hex]
+	var head := 0
+	while head < queue.size():
+		var cur := str(queue[head])
+		head += 1
+		if cur == to_hex:
+			break
+		for near: Variant in adj.get(cur, []):
+			var next := str(near)
+			if prev.has(next):
+				continue
+			prev[next] = cur
+			queue.append(next)
+	var out := {}
+	if not prev.has(to_hex):
+		return out
+	var node := to_hex
+	while true:
+		out[node] = true
+		var back: Variant = prev.get(node, "")
+		if back == null or str(back) == "":
+			break
+		node = str(back)
+	return out
+
+
+## 六角距离（邻格 BFS）。超出 max_steps 返回 -1。
+static func distance(data: Dictionary, from_hex: String, to_hex: String, max_steps := 99) -> int:
+	if from_hex == to_hex:
+		return 0
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var seen := {from_hex: 0}
+	var queue: Array = [from_hex]
+	var head := 0
+	while head < queue.size():
+		var cur := str(queue[head])
+		head += 1
+		var step := int(seen[cur])
+		if step >= max_steps:
+			continue
+		for near: Variant in neighbors.get(cur, []):
+			var next := str(near)
+			if seen.has(next):
+				continue
+			seen[next] = step + 1
+			if next == to_hex:
+				return step + 1
+			queue.append(next)
+	return -1
+
+
+## 该格是否在第聂伯河以南：与河段格相邻且行号更小（row 0 在南、行号增大的方向是北）。
+static func south_of(hex: String, data: Dictionary) -> bool:
+	var reach := hexes(data)
+	if reach.has(hex):
+		return false
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var own := _row(hex)
+	if own < 0:
+		return false
+	for near: Variant in neighbors.get(hex, []):
+		if reach.has(str(near)) and _row(str(near)) > own:
+			return true
+	return false
+
+
+static func _row(hex: String) -> int:
+	var parts: PackedStringArray = hex.split(".")
+	return int(parts[1]) if parts.size() == 2 else -1
+
+
+static func _river_adjacency(data: Dictionary, reach: Dictionary) -> Dictionary:
+	var edges: Dictionary = data.get("view", {}).get("mapGraph", {}).get("edges", {})
+	var adj := {}
+	for key: Variant in edges:
+		var parts: PackedStringArray = str(key).split("|")
+		if parts.size() != 2:
+			continue
+		if not reach.has(parts[0]) or not reach.has(parts[1]):
+			continue
+		_link(adj, parts[0], parts[1])
+		_link(adj, parts[1], parts[0])
+	return adj
+
+
 static func _link(adj: Dictionary, from: String, to: String) -> void:
 	var bucket: Array = adj.get(from, [])
 	bucket.append(to)
