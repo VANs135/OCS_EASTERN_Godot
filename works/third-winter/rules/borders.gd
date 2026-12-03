@@ -18,9 +18,14 @@ static func spec(name: String, data: Dictionary) -> Dictionary:
 	return {}
 
 
+## 边界格集合：`edge`（显式格清单）+ `line`（含河流与海岸段在内的整条线）。
+## `line` 参与阻断，是因为苏罗边界的河段/海岸段只存在 `line` 里，光靠 `edge` 洪泛会绕过河与海。
 static func edge(name: String, data: Dictionary) -> Dictionary:
 	var out := {}
-	for hex: Variant in spec(name, data).get(DEFAULT_EDGE, []):
+	var s := spec(name, data)
+	for hex: Variant in s.get(DEFAULT_EDGE, []):
+		out[str(hex)] = true
+	for hex: Variant in s.get("line", []):
 		out[str(hex)] = true
 	return out
 
