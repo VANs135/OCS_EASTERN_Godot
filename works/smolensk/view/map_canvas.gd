@@ -1,0 +1,262 @@
+extends Control
+
+signal hex_selected(hex: String)
+signal inspect_requested(hex: String)
+signal hovered(hex: String)
+
+const Assets := preload("res://works/smolensk/view/assets.gd")
+const Face := preload("res://works/smolensk/view/counter_face.gd")
+const RADIUS := 34.0
+const TERRAIN := {"Open": Color("#59582e"), "Woods": Color("#4f542f"),
+	"Forest": Color("#3e492e"), "Swamp": Color("#405448")}
+const GRID := Color("#373720")
+const PAPER := Color("#d8d2ad")
+const GLOW := Color("#e1e7d4")
+const BACK := Color("#292915")
+
+var game: RefCounted
+var selected := ""
+var preview: Array = []
+var coverage := {}
+var reach := {}
+var focused_unit := ""
+var payment_hexes := {}
+var _hovered := ""
+var _zoom := 1.0
+var _offset := Vector2.ZERO
+var _centers := {}
+var _bounds := Rect2()
+var _press := Vector2.ZERO
+var _drag := false
+var _mouse_down := false
+var _font: Font
+var _map_scan: Texture2D
+var _scan_rect := Rect2()
+
+
+func configure(source: RefCounted, font: Font) -> void:
+	game = source
+	_font = font
+	_map_scan = Assets.map_texture()
+	if _map_scan != null:
+		var calibration: Dictionary = game.catalog.documents.mapConfig.geometry
+		var scale_to_board := Vector2(1.5 * RADIUS / float(calibration.hexWidthPx),
+			sqrt(3.0) * RADIUS / float(calibration.hexHeightPx))
+		var origin := Vector2(float(calibration.originX), float(calibration.originY))
+		_scan_rect = Rect2(Vector2(1.5 * RADIUS, 0) - origin * scale_to_board,
+			_map_scan.get_size() * scale_to_board)
+	var first := true
+	for hex: String in game.board.cells:
+		var row: Dictionary = game.board.cells[hex]
+		var center := Vector2(1.5 * RADIUS * float(row.col),
+			-sqrt(3.0) * RADIUS * (float(row.row) + (0.5 if int(row.col) % 2 == 0 else 0.0)))
+		_centers[hex] = center
+		if game.board.area.has(hex):
+			_bounds = Rect2(center, Vector2.ZERO) if first else _bounds.expand(center)
+			first = false
+	_bounds = _bounds.grow(RADIUS)
+	fit.call_deferred()
+
+
+func fit() -> void:
+	if _bounds.size.x <= 0 or size.x <= 0:
+		return
+	var viewport := size
+	_zoom = maxf(0.2, minf((viewport.x - 24.0) / _bounds.size.x, (viewport.y - 24.0) / _bounds.size.y))
+	_offset = viewport / 2.0 - _bounds.get_center() * _zoom
+	queue_redraw()
+
+
+func zoom_by(factor: float, around: Vector2) -> void:
+	var before := _zoom
+	_zoom = clampf(_zoom * factor, 0.25, 3.5)
+	_offset = around - (around - _offset) * (_zoom / before)
+	queue_redraw()
+
+
+func reveal(hex: String, limit: float) -> void:
+	if not _centers.has(hex) or limit < 100.0:
+		return
+	var p := _center(hex)
+	var margin := RADIUS * _zoom + 20
+	if p.x > limit - margin:
+		_offset.x -= p.x - (limit - margin)
+
+
+func _center(id: String) -> Vector2:
+	return _offset + (_centers[id] as Vector2) * _zoom
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BACK)
+	if game == null or _font == null:
+		return
+	if _map_scan != null:
+		draw_texture_rect(_map_scan, Rect2(_offset + _scan_rect.position * _zoom, _scan_rect.size * _zoom), false)
+	else:
+		_draw_underlay()
+	var visible := Rect2(Vector2.ZERO, size).grow(RADIUS * _zoom)
+	var drawn := {}
+	for hex: String in _centers:
+		var p := _center(hex)
+		if not visible.has_point(p):
+			continue
+		drawn[hex] = true
+		var cell: Dictionary = game.board.cells[hex]
+		var color: Color = TERRAIN.get(cell.terrain, TERRAIN.Open)
+		if not game.board.area.has(hex):
+			color = color.lerp(BACK, 0.53)
+		if coverage.has(hex):
+			color = color.lerp(Color("#899a68") if coverage[hex] else Color("#8d5d49"), 0.68)
+		elif reach.has(hex):
+			color = color.lerp(Color("#90a378"), 0.38)
+		var corners := _polygon(p, RADIUS * _zoom)
+		if _map_scan == null:
+			draw_colored_polygon(corners, color)
+			corners.append(corners[0])
+			draw_polyline(corners, GRID, 1.0, true)
+		elif not game.board.area.has(hex) or coverage.has(hex) or reach.has(hex):
+			draw_colored_polygon(corners, Color(color, 0.52 if not game.board.area.has(hex) else 0.38))
+	if _map_scan == null:
+		_draw_schematic_features(drawn)
+
+	if _centers.has(selected):
+		var outline := _polygon(_center(selected), RADIUS * _zoom - 2.0)
+		outline.append(outline[0])
+		draw_polyline(outline, GLOW, 2.0, true)
+	for index: int in range(1, preview.size()):
+		draw_line(_center(preview[index - 1]), _center(preview[index]), Color("#a3c99e"), 3.0, true)
+	for dump: Dictionary in game.state.dumps.values():
+		if drawn.has(dump.hex) and dump.tokens > 0:
+			_draw_stock(dump)
+	var piles := {}
+	for unit: Dictionary in game.state.units.values():
+		if drawn.has(unit.hex):
+			if not piles.has(unit.hex):
+				piles[unit.hex] = []
+			piles[unit.hex].append(unit)
+	for hex: String in piles:
+		_draw_pile(_center(hex), piles[hex])
+
+
+func _draw_schematic_features(drawn: Dictionary) -> void:
+	for key: String in game.board.edges:
+		var pair := key.split("|")
+		if not drawn.has(pair[0]) and not drawn.has(pair[1]):
+			continue
+		var edge: Dictionary = game.board.edges[key]
+		var a := _center(pair[0])
+		var b := _center(pair[1])
+		if edge.has("river"):
+			var v := (b - a).normalized().orthogonal() * (RADIUS * 0.5 * _zoom)
+			var mid := (a + b) / 2.0
+			draw_line(mid - v, mid + v, Color("#657c78"), 2.0 if edge.river == "minor" else 4.0, true)
+		if edge.has("road") or edge.get("rail", false):
+			draw_line(a, b, Color("#20241a") if edge.get("rail") else Color("#9a8750"), 1.2, true)
+	for hex: String in drawn:
+		var cell: Dictionary = game.board.cells[hex]
+		var p := _center(hex)
+		if cell.has("city"):
+			draw_circle(p, maxf(2, _zoom * 3), Color("#d0a776"))
+			if _zoom > 0.75 and cell.city.has("name"):
+				draw_string(_font, p + Vector2(3, -4), cell.city.name, HORIZONTAL_ALIGNMENT_LEFT, 84, 11, PAPER)
+		if _zoom > 1.2:
+			draw_string(_font, p + Vector2(-14, -RADIUS * _zoom * 0.65), hex, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, PAPER)
+
+
+func _draw_underlay() -> void:
+	var step := maxf(15.0, RADIUS * _zoom)
+	var x_step := step * 1.5
+	var y_step := step * sqrt(3.0)
+	var ink := Color(0.12, 0.12, 0.065, 0.30)
+	for col: int in range(ceili(size.x / x_step) + 2):
+		for row: int in range(ceili(size.y / y_step) + 2):
+			var point := Vector2(float(col) * x_step, (float(row) + 0.5 * float(col % 2)) * y_step)
+			var outline := _polygon(point, step)
+			outline.append(outline[0])
+			draw_polyline(outline, ink, 1.0)
+
+
+func _draw_stock(dump: Dictionary) -> void:
+	var p := _center(dump.hex) + Vector2(-15, 12)
+	var rect := Rect2(p, Vector2(29, 17))
+	draw_rect(rect, Color("#c8c5b0"))
+	draw_rect(rect, Color("#f2f6f3") if payment_hexes.has(dump.hex) else Color("#29281d"), false)
+	draw_string(_font, p + Vector2(2, 12), "%dT" % dump.tokens, HORIZONTAL_ALIGNMENT_CENTER, 25,
+		10, Color("#25251e"))
+
+
+func _draw_pile(at: Vector2, pile: Array) -> void:
+	var w := clampf(43 * _zoom, 20.0, 66.0)
+	var rect := Rect2(at - Vector2(w, w) / 2.0, Vector2(w, w))
+	var unit: Dictionary = pile[0]
+	for item: Dictionary in pile:
+		if item.id == focused_unit:
+			unit = item
+			break
+	for index: int in range(mini(pile.size(), 3) - 1, 0, -1):
+		var back := Rect2(rect.position + Vector2(2, -3) * index, rect.size)
+		draw_rect(back, Color("#7d795d"))
+		draw_rect(back, Color("#1c1e14"), false)
+	var definitions: Dictionary = game.catalog.aircraft if unit.kind == "aircraft" else game.catalog.groundUnits
+	Face.draw_face(self, _font, rect, unit, definitions.get(unit.get("definitionId", ""), {}),
+		unit.id == focused_unit or unit.hex == selected)
+	if pile.size() > 1:
+		var chip := Rect2(rect.end - Vector2(10, 10), Vector2(15, 14))
+		draw_rect(chip, Color("#151815"))
+		draw_rect(chip, GLOW, false)
+		draw_string(_font, chip.position + Vector2(2, 11), str(pile.size()),
+			HORIZONTAL_ALIGNMENT_CENTER, 11, 10, GLOW)
+
+
+func _polygon(p: Vector2, r: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for index: int in range(6):
+		points.append(p + Vector2.from_angle(TAU * float(index) / 6.0) * r)
+	return points
+
+
+func _pick(point: Vector2) -> String:
+	var distance := RADIUS * _zoom
+	var found := ""
+	for id: String in game.board.area:
+		var d := _center(id).distance_to(point)
+		if d < distance and Geometry2D.is_point_in_polygon(point, _polygon(_center(id), RADIUS * _zoom)):
+			distance = d
+			found = id
+	return found
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			zoom_by(1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.16, event.position)
+			accept_event()
+			return
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			if event.pressed:
+				_mouse_down = true
+				_drag = false
+				_press = event.position
+			elif _mouse_down:
+				_mouse_down = false
+				if not _drag:
+					var hex := _pick(event.position)
+					if hex != "":
+						if event.button_index == MOUSE_BUTTON_LEFT:
+							hex_selected.emit(hex)
+						elif event.button_index == MOUSE_BUTTON_RIGHT:
+							inspect_requested.emit(hex)
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if not _mouse_down:
+			var hex := _pick(event.position)
+			if hex != _hovered:
+				_hovered = hex
+				hovered.emit(hex)
+			return
+		if _drag or event.position.distance_to(_press) > 6.0:
+			_drag = true
+			_offset += event.relative
+			queue_redraw()
+			accept_event()

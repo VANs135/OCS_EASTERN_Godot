@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "04-sturgeon-catch",
+  "workId": "crimea",
+  "name": "捕鲟行动 Operation Störfang (Sturgeon Catch)",
+  "status": "declared",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "ground.terrain-cost",
+    "supply.trace"
+  ],
+  "provides": [
+    "opening",
+    "map",
+    "oob",
+    "weather",
+    "reinforcements",
+    "victory"
+  ],
+  "data": {
+    "version": "crimea-verified-v1",
+    "fingerprint": "sha256:23e762338b0ca46e43eec61896cd9762627212a4e02c59f2c0f740ef0bf7e9d2"
+  },
+  "setup": {
+    "first": "soviet",
+    "turns": 10,
+    "firstWeather": {
+      "ground": "dry",
+      "flight": "normal"
+    }
+  }
+}

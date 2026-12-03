@@ -1,0 +1,86 @@
+extends RefCounted
+
+## 1 月联动只读取已合并的初设。F 图独立底稿不叠加，以免重复放置转隶单位。
+const JsonFile := preload("res://scripts/data/json_file.gd")
+const Result := preload("res://scripts/core/result.gd")
+const Map := preload("res://works/linked-campaigns/data/board.gd")
+const PATH := "res://works/crimea/data/source/january-link.json"
+
+
+static func load_january(board: Dictionary, date: String) -> Dictionary:
+	var imported := JsonFile.read(PATH)
+	if not imported.ok:
+		return imported
+	var data: Variant = imported.value.document
+	if not data is Dictionary or not data.get("setup") is Dictionary or not data.get("pieces") is Array \
+			or not data.get("arrivals") is Array or not data.get("turnDates") is Array \
+			or data.turnDates.is_empty() or data.turnDates[0] != date:
+		return Result.failure("link:crimea-opening-data", "1 月联动数据库的日期或结构无效")
+	var names := {}
+	var units := {}
+	for piece: Dictionary in data.pieces:
+		var id := str(piece.get("id", ""))
+		var name := str(piece.get("name", ""))
+		if id.is_empty() or name.is_empty() or units.has(id) or names.has(name):
+			return Result.failure("link:crimea-unit", "无效或重复的 1 月联动算子：%s" % name)
+		units[id] = piece
+		names[name] = id
+	var setup := {}
+	for field: String in data.setup:
+		var response := _resolve(data.setup[field], names, board)
+		if not response.ok:
+			return response
+		setup[field] = response.value
+	var by_date := {}
+	for source: Dictionary in data.arrivals:
+		var response := _resolve(source, names, board)
+		if not response.ok:
+			return response
+		var arrival_date: String = source.date
+		if not by_date.has(arrival_date):
+			by_date[arrival_date] = []
+		by_date[arrival_date].append(response.value)
+	return Result.success({"meta": data.meta, "setup": setup, "unitDefinitions": units,
+		"turnDates": data.turnDates, "arrivalsByDate": by_date, "objectives": data.objectives,
+		"transfers": data.transfers})
+
+
+static func _resolve(value: Variant, names: Dictionary, board: Dictionary) -> Dictionary:
+	if value is Array:
+		var result := []
+		for child: Variant in value:
+			var row := _resolve(child, names, board)
+			if not row.ok:
+				return row
+			result.append(row.value)
+		return Result.success(result)
+	if not value is Dictionary:
+		return Result.success(value)
+	var result := {}
+	for key: String in value:
+		var row := _resolve(value[key], names, board)
+		if not row.ok:
+			return row
+		result[key] = row.value
+	if value.has("ref"):
+		var id: String = names.get(value.ref, "")
+		if id.is_empty():
+			return Result.failure("link:crimea-unit-ref", "联动初设或到达缺少算子 %s" % value.ref)
+		result["unitId"] = id
+	var at: Variant = value.get("at")
+	if at is Dictionary and (at.has("box") or at.get("any", false)):
+		return Result.success(result)
+	var printed := str(value.get("hex", ""))
+	if at is Dictionary and at.has("map") and at.has("col") and at.has("row"):
+		printed = "%s%d.%02d" % [at.map, at.col, at.row]
+	if _is_panel_hex(printed):
+		var work := "crimea" if printed.begins_with("F") else "third-winter"
+		var hex := Map.to_world(board, work, printed)
+		if hex.is_empty() or not board.hexes[hex].on_map:
+			return Result.failure("link:crimea-setup-hex", "联动格不在封版地图：%s" % printed)
+		result["worldAnchor" if value.has("within") else "worldHex"] = hex
+	return Result.success(result)
+
+
+static func _is_panel_hex(value: String) -> bool:
+	return value.length() >= 4 and value[0] in ["A", "B", "C", "D", "F"] and value.contains(".")

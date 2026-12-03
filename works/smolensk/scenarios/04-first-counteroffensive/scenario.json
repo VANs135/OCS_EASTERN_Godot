@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "04-first-counteroffensive",
+  "workId": "smolensk",
+  "name": "1st Counteroffensive",
+  "status": "declared",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "ground.terrain-cost",
+    "ground.modes",
+    "ground.stacking",
+    "supply.trace",
+    "supply.attrition"
+  ],
+  "provides": [
+    "opening",
+    "map",
+    "oob",
+    "weather",
+    "reinforcements",
+    "victory"
+  ],
+  "setup": {
+    "first": "soviet",
+    "turns": 4,
+    "firstWeather": {
+      "ground": "good",
+      "air": "normal"
+    }
+  },
+  "data": {
+    "version": "0.4.0",
+    "fingerprint": "sha256:ef242e62628903361189292a658249d17a42ab102dc7f9e8f0e7ae99012d0fcf",
+    "sourceId": "4",
+    "setupSourceId": "3",
+    "firstDate": "1941-07-22",
+    "lastDate": "1941-08-01",
+    "victoryProfile": "short",
+    "sovietFirstTurnHalfMa": false
+  }
+}

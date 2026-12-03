@@ -1,0 +1,78 @@
+{
+  "tfb-ttw": [
+    {
+      "id": "september",
+      "start": "1943-09-26",
+      "status": "awaiting-verified-setup",
+      "source": "TFB Exclusive Rules §4.1"
+    },
+    {
+      "id": "january",
+      "start": "1944-01-26",
+      "status": "awaiting-verified-setup",
+      "source": "TFB Exclusive Rules §4.1"
+    },
+    {
+      "id": "gomel-kiev",
+      "start": "1943-09-26",
+      "status": "awaiting-verified-setup",
+      "source": "TFB Scenarios pp.26–27",
+      "end": "1943-11-05",
+      "turns": 13,
+      "firstSide": "soviet",
+      "firstWeather": {
+        "tfb": {
+          "ground": "dry",
+          "flight": "normal"
+        },
+        "third-winter": {
+          "ground": "dry",
+          "flight": "normal"
+        }
+      },
+      "specialRules": {
+        "rvgkEnabled": false,
+        "crossGroupArtillery": false,
+        "luftflotteHomeOnly": true,
+        "crossGroupFormationLimit": {
+          "axis": 2,
+          "soviet": 1
+        },
+        "frontBoundarySouthLimit": 4,
+        "axisOffMapAirBaseDistance": 20,
+        "sovietSpecialReplacementDates": [
+          "1943-10-05",
+          "1943-10-19",
+          "1943-11-01"
+        ],
+        "scoreProfile": "gomel-kiev"
+      }
+    }
+  ],
+  "ttw-crimea": [
+    {
+      "id": "january",
+      "start": "1944-01-26",
+      "status": "data-loaded",
+      "source": "Crimea v1.1 §4.1; CRM 06 Playbook p10–p12 and link_ttw",
+      "dataPack": "crimea-january",
+      "crimeaStartsFrozen": true,
+      "firstWeather": {
+        "third-winter": {
+          "ground": "freeze",
+          "flight": "none"
+        },
+        "crimea": {
+          "ground": "freeze",
+          "flight": "normal"
+        }
+      }
+    },
+    {
+      "id": "september",
+      "start": "1943-09-26",
+      "status": "awaiting-verified-setup",
+      "source": "Crimea v1.1 §4.1"
+    }
+  ]
+}

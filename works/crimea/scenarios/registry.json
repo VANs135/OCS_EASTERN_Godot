@@ -1,0 +1,55 @@
+{
+  "schema": "crimea-scenario-registry-v1",
+  "workId": "crimea",
+  "scenarios": [
+    {
+      "scenarioId": "01-rite-of-passage",
+      "number": 1,
+      "name": "通往克里米亚之门 Rite of Passage",
+      "linkedOnly": false,
+      "playable": false
+    },
+    {
+      "scenarioId": "02-tiger-by-the-tail",
+      "number": 2,
+      "name": "虎尾 Tiger by the Tail",
+      "linkedOnly": false,
+      "playable": false
+    },
+    {
+      "scenarioId": "03-eviction-notice",
+      "number": 3,
+      "name": "逐客通知 Eviction Notice (Operation Trappenjagd)",
+      "linkedOnly": false,
+      "playable": false
+    },
+    {
+      "scenarioId": "04-sturgeon-catch",
+      "number": 4,
+      "name": "捕鲟行动 Operation Störfang (Sturgeon Catch)",
+      "linkedOnly": false,
+      "playable": false
+    },
+    {
+      "scenarioId": "05-cross-of-iron",
+      "number": 5,
+      "name": "铁十字 Cross of Iron",
+      "linkedOnly": false,
+      "playable": false
+    },
+    {
+      "scenarioId": "06-sword-of-damocles",
+      "number": 6,
+      "name": "达摩克利斯之剑 Sword of Damocles",
+      "linkedOnly": true,
+      "playable": false
+    },
+    {
+      "scenarioId": "07-liberation-offensive",
+      "number": 7,
+      "name": "解放攻势 The Liberation Offensive",
+      "linkedOnly": false,
+      "playable": false
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "03-eviction-notice",
+  "workId": "crimea",
+  "name": "逐客通知 Eviction Notice (Operation Trappenjagd)",
+  "status": "declared",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "ground.terrain-cost",
+    "supply.trace"
+  ],
+  "provides": [
+    "opening",
+    "map",
+    "oob",
+    "weather",
+    "reinforcements",
+    "victory"
+  ],
+  "data": {
+    "version": "crimea-verified-v1",
+    "fingerprint": "sha256:832cadb13924bd907da5f62addaf22fb998835fb71ce2408f2ff5ba81043a4a8"
+  },
+  "setup": {
+    "first": "axis",
+    "turns": 4,
+    "firstWeather": {
+      "ground": "dry",
+      "flight": "normal"
+    }
+  }
+}
