@@ -9,7 +9,7 @@ const Fort := preload("res://scripts/rules/series/fortification.gd")
 static func hedgehog_refusal(facts: Dictionary) -> Variant:
 	var cap := 1 if facts.get("garrisonHedgehog") == true else 2
 	if int(facts.get("targetLevel", int(facts.get("level", 0)) + 1)) > cap:
-		return {"code": "tfb:hedgehog-cap", "message": "鹿砦已达本格建造上限"}
+		return {"code": "tfb:hedgehog-cap", "message": "本格环形工事已达建造上限"}
 	return null
 
 
@@ -17,7 +17,7 @@ static func hedgehog_after_capture(level: int) -> int:
 	return Fort.level_after_reduce(level)
 
 
-## 苏方清理。距离由实际盘面给出，必须排除靠 Kessel 提供 Trace 的轴单位。
+## 苏方清理。距离由实际盘面给出，必须排除仅靠 Kessel HQ 取得抽象补给的轴心单位。
 static func auto_convert(facts: Dictionary) -> bool:
 	if facts.get("phase") != Phase.CLEANUP or facts.get("side") != "soviet" \
 			or facts.get("rail") != true or facts.get("joinedToSovietRail") != true \

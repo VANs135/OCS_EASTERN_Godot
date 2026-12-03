@@ -61,7 +61,7 @@ static func _map_cases(expect: Callable) -> void:
 		"克里米亚跨沙嘴减半")
 	expect.call(Terrain.hedgehog_after_capture(1) == 0 and Terrain.hedgehog_after_capture(2) == 1
 		and Terrain.hedgehog_after_capture(3) == 1 and Terrain.hedgehog_after_capture(4) == 2,
-		"克里米亚工事被夺按原等级降级")
+		"克里米亚环形工事被夺按原等级降级")
 	expect.call(Terrain.kherson_detrainable("F07.34") and not Terrain.kherson_detrainable("F6.34"),
 		"克里米亚独立图仅启用 F7.34 装卸")
 

@@ -35,13 +35,13 @@ static func fixed_sources(calendar: Dictionary, facts: Dictionary) -> Array:
 ## §1.3a：箱内提供追溯；地图上的单位不能从盒中取补给点或追溯。
 static func off_map_supply_refusal(facts: Dictionary) -> Variant:
 	if facts.get("unitOnMap") == true and facts.get("sourceOffMap") == true:
-		return {"code": "crimea:off-map-supply", "message": "图上单位不可从离图箱取补给或追溯"}
+		return {"code": "crimea:off-map-supply", "message": "图上单位无法从地图外盒取用具象补给或取得抽象补给"}
 	return null
 
 
 static func off_map_attack_refusal(facts: Dictionary) -> Variant:
 	if facts.get("offMapBox") == true or facts.get("targetOffMap") == true or facts.get("originOffMap") == true:
-		return {"code": "crimea:off-map-attack", "message": "离图箱内不得战斗或弹幕"}
+		return {"code": "crimea:off-map-attack", "message": "地图外盒内不得战斗或轰炸"}
 	return null
 
 

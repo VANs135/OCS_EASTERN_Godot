@@ -39,7 +39,7 @@ static func attack_edge_factor(edge: Dictionary) -> float:
 
 static func hedgehog_build_refusal(facts: Dictionary) -> Variant:
 	if int(facts.get("targetLevel", int(facts.get("level", 0)) + 1)) > HEDGEHOG_CAP:
-		return {"code": "crimea:hedgehog-cap", "message": "克里米亚工事建造与重建最多到 2 级"}
+		return {"code": "crimea:hedgehog-cap", "message": "克里米亚环形工事建造与重建最多到 2 级"}
 	return null
 
 

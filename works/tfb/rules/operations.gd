@@ -14,7 +14,7 @@ static func air_refusal(facts: Dictionary) -> Variant:
 	var kind := str(facts.get("kind", "")).replace("_", "-")
 	var axis: bool = facts.get("side") == "axis"
 	if kind == "hip-shoot" and (not axis or facts.get("aircraftType") not in ["Ju.87D", "Hs.129"]):
-		return {"code": "tfb:hip-shoot", "message": "只有轴方 Ju.87D 与 Hs.129 可贴地射击"}
+		return {"code": "tfb:hip-shoot", "message": "只有轴方 Ju.87D 与 Hs.129 可低空扫射"}
 	if kind == "air-drop" and facts.get("groundCargo") == true:
 		return {"code": "tfb:unit-airdrop", "message": "地面单位只能走勃兰登堡独立空投例外"}
 	if facts.get("fighterNight") == true and kind == "fighter-sweep":
@@ -28,7 +28,7 @@ static func air_refusal(facts: Dictionary) -> Variant:
 		if not axis and facts.get("mixedAirArmies") == true:
 			return {"code": "tfb:air-mixed", "message": "不同航空集团军不可执行同一空军任务"}
 		if not axis and facts.get("regroupingAircraft") == true and kind != "facility-barrage":
-			return {"code": "tfb:air-regrouping", "message": "整备方面军属机只能执行适用的设施弹幕"}
+			return {"code": "tfb:air-regrouping", "message": "守势方面军所属飞机只能执行适用的对设施轰炸"}
 	return null
 
 

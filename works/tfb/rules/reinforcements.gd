@@ -47,7 +47,7 @@ static func special(facts: Dictionary) -> Dictionary:
 		return Result.failure("tfb:special-replacement", "特别补员种类不适用于该阵营")
 	if kind == "hog" and (facts.get("inTrace") != true or facts.get("garrisonHedgehog") == true \
 			or int(facts.get("hedgehogLevel", 0)) >= 2):
-		return Result.failure("tfb:special-hedgehog", "特别补员鹿砦须在 Trace 内，且不得提升守备队鹿砦")
+		return Result.failure("tfb:special-hedgehog", "用特别补员设置环形工事须在可追溯格进行，且不得升级守备队自带的工事")
 	return Result.success({"costT": 0, "mayBank": kind == "tiger" and facts.get("tigerInDeadPile") != true,
 		"expiresThisTurn": not (kind == "tiger" and facts.get("tigerInDeadPile") != true)})
 

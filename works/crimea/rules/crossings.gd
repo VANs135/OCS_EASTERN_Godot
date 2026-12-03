@@ -13,7 +13,7 @@ static func novorossiysk(facts: Dictionary) -> Dictionary:
 		return Result.failure("crimea:novorossiysk-access", "只能在苏方移动段经指定格进出新罗西斯克")
 	var rail: bool = facts.get("byRail") == true
 	if rail and facts.get("routeValidated") != true:
-		return Result.failure("crimea:novorossiysk-rail", "进出图外盒须先校验苏轨线路")
+		return Result.failure("crimea:novorossiysk-rail", "进出地图外盒须先校验苏轨线路")
 	return Result.success({"mp": 0 if rail else 1, "requiresDetrainable": false,
 		"stopMovement": facts.direction == "enter", "individualFuelCostT": 0 if facts.direction == "leave" else null})
 

@@ -10,7 +10,7 @@ static func front_move(facts: Dictionary) -> Dictionary:
 	if facts.get("posture") != "regrouping" or facts.get("byRail") != true \
 			or facts.get("connectedSovietRail") != true or float(facts.get("nearestFront", INF)) < 15 \
 			or float(facts.get("nearestTracedAxis", INF)) < 5:
-		return Result.failure("tfb:front-move", "整备方面军只能按间距要求在苏轨上移动")
+		return Result.failure("tfb:front-move", "守势方面军只能按间距要求在苏轨上移动")
 	return Result.success({"railRE": 5, "takeCoLocatedSupply": true})
 
 
@@ -27,7 +27,7 @@ static func posture(facts: Dictionary, limit_from: String) -> Dictionary:
 		if facts.get("window") != "start" or int(facts.get("otherOffensive", 0)) >= limit:
 			return Result.failure("tfb:front-posture-limit", "进攻姿态须在增援开始时切换且不得超额")
 	elif facts.get("window") != "end":
-		return Result.failure("tfb:front-posture-window", "整备姿态在增援结束时切换")
+		return Result.failure("tfb:front-posture-window", "守势姿态在增援结束时切换")
 	return Result.success({"posture": to, "completedTurns": 0})
 
 
@@ -53,7 +53,7 @@ static func barrage_marker(facts: Dictionary) -> Dictionary:
 			or facts.get("airNavalBarrageWindow") != true or facts.get("adjacentCoveredUnit") != true \
 			or facts.get("targetInSelectedThreeHexes") != true or facts.get("connectedCombatArtillery") != true \
 			or int(facts.get("turn", 0)) < 1:
-		return Result.failure("tfb:front-barrage", "尚不满足方面军炮兵免费射击窗口")
+		return Result.failure("tfb:front-barrage", "尚不满足方面军炮兵免费轰炸窗口")
 	return Result.success({"costT": 0, "readyTurn": int(facts.turn) + 9, "normalShifts": true})
 
 

@@ -44,7 +44,7 @@ static func _weather(expect: Callable) -> void:
 				and result.value.simulcast, "严寒自动禁飞且并行")
 	var effects := Weather.effects("deep-freeze")
 	expect.call(effects.entryExtraMp == 1 and effects.attritionDrm == 2 and not effects.breakoutAllowed
-		and not effects.constructionAllowed and effects.specialHedgehogReplacementAllowed, "严寒勘误保留特别鹿砦补员")
+		and not effects.constructionAllowed and effects.specialHedgehogReplacementAllowed, "严寒勘误保留环形工事特别补员")
 	var end := Weather.resolve({"month": 4, "day": 8}, {"aprilMudRun": 2},
 		func(_reason: String) -> int: return 6)
 	expect.call(end.ok and end.value.endGame and end.value.weather.flight == null, "第三次四月泥泞先于飞行骰终局")
@@ -56,11 +56,11 @@ static func _command(expect: Callable, data: Dictionary) -> void:
 	expect.call(Command.posture(key.merged({"date": "1944-02-26"}), data.offensiveLimitFrom).ok
 		and not Command.posture(key.merged({"date": "1944-03-01"}), data.offensiveLimitFrom).ok,
 		"三月起进攻方面军同时最多一处")
-	expect.call(Command.must_regroup(9) and not Command.must_regroup(8), "第九回合后须转整备")
+	expect.call(Command.must_regroup(9) and not Command.must_regroup(8), "第九回合后须转守势")
 	var regrouping := Command.regrouping_effects({"posture": "regrouping",
 		"insideBoundary": true, "traceFromAssignedHqInside": true, "inCommandRange": false})
 	expect.call(regrouping.defenseArDrm == 1 and regrouping.attackArDrm == -2
-		and regrouping.defensiveBarrage == "12-16", "TFB 整备效益覆盖分界内合格部队")
+		and regrouping.defensiveBarrage == "12-16", "TFB 守势效果覆盖分界内合格部队")
 	expect.call(Command.kessel_extension({"completedTurns": 6, "cityOrAirbase": true,
 		"activeTransportStepInRange": true, "flight": "limited"}).value.transportStepsCost == 1, "Kessel 第七回合可付空运步续期")
 	var kessel := Command.kessel_extension({"completedTurns": 6, "cityOrAirbase": true, "flight": "none", "turn": 8})
@@ -78,13 +78,13 @@ static func _operations(expect: Callable, compiled: Dictionary) -> void:
 	facts.axisUnits[0].kesselTrace = false
 	expect.call(not Logistics.auto_convert(facts), "可追溯的轴军在十格处阻止换轨")
 	var air := {"kind": "hip-shoot", "side": "axis", "airWeather": "normal", "aircraftType": "Hs.129", "commandDistance": 60}
-	expect.call(Compiled.veto(compiled, "airMission", air).value == null, "Hs.129 正常可执行贴地射击")
+	expect.call(Compiled.veto(compiled, "airMission", air).value == null, "Hs.129 正常可执行低空扫射")
 	air.aircraftType = "Bf.109"
-	expect.call(Compiled.veto(compiled, "airMission", air).value.code == "tfb:hip-shoot", "轴方贴地射击只开放指定机型")
+	expect.call(Compiled.veto(compiled, "airMission", air).value.code == "tfb:hip-shoot", "轴方低空扫射只开放指定机型")
 	expect.call(Operations.garrison({"activate": true, "enemyDistance": 2, "steps": 2}).re == 2,
 		"守备队两格触发后按步数计 RE")
 	expect.call(not Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
-		"garrisonHedgehog": true}).ok, "特别补员鹿砦不能升级守备队鹿砦")
+		"garrisonHedgehog": true}).ok, "环形工事特别补员不能升级守备队自带的工事")
 
 
 static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> void:

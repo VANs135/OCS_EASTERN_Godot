@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Crimea v1.1 §1.1d、§1.4c：海域许可、港口追溯与改写后的海运容量。
+## Crimea v1.1 §1.1d、§1.4c：海域许可、港口抽象补给与海运力。
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const Result := preload("res://scripts/core/result.gd")
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")

@@ -41,7 +41,7 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 	expect.call(Compiled.veto(compiled, "linkTransfer", crossed).value.code == "sgo:cross-limit",
 		"戈梅利–基辅仅允许一个苏方编队跨组")
 	expect.call(Compiled.veto(compiled, "artilleryBarrage", crossed).value.code == "sgo:barrage",
-		"戈梅利–基辅炮火不能跨组")
+		"戈梅利–基辅炮兵轰炸不能跨组")
 	var score := OpeningRules.score_gomel_kiev({"sovietControlsGomel": true,
 		"allFiveKievHexesControlledBy": "soviet", "eligibleAxisPanzerUnitsDead": 3,
 		"sovietCombatStepsExitedWest": 8, "noSovietsInNorthwestObjective": true})
@@ -54,7 +54,7 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 			"re": 2, "mobility": "leg", "moveMa": 5}]}
 		var plan := Rules.rail_plan(compiled, board, rail)
 		expect.call(plan.ok and plan.value.chargedGroup == "third-winter" and plan.value.cost.cost == 1,
-			"TFB 跨区铁路按目的地扣通规当量")
+			"TFB 跨区铁路按目的地扣铁路容量")
 		rail.cargo[0].role = "front-hq"
 		expect.call(Rules.rail_plan(compiled, board, rail).get("errorCode") == "link:tfb-origin-group",
 			"TFB 跨区铁路拒绝留域 HQ")

@@ -29,7 +29,7 @@ static func rail_artillery(facts: Dictionary) -> Dictionary:
 static func dora(facts: Dictionary) -> Dictionary:
 	if facts.get("era") != "1941-42" or facts.get("phase") != Phase.COMBAT \
 			or facts.get("action") != "barrage" or facts.get("withOtherArtillery") == true:
-		return Result.failure("crimea:dora", "古斯塔夫重炮只在战斗阶段独立射击")
+		return Result.failure("crimea:dora", "多拉重炮只在战斗阶段独立轰炸")
 	return Result.success({"column": "69-116", "shift": 0, "normalSupply": true, "useHr7": false,
 		"hedgehogReduction": mini(int(facts.get("barrageStepLosses", 0)), int(facts.get("targetHedgehog", 0)))})
 

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Crimea v1.1 §4.1：第 17 军边界、乌克兰南缘接缝、撤运、塞瓦斯托波尔计分。
+## Crimea v1.1 §4.1：第 17 集团军边界、乌克兰南缘接缝、撤运、塞瓦斯托波尔计分。
 const Result := preload("res://scripts/core/result.gd")
 const TRANSFER_DIVISIONS := ["73", "111", "336"]
 const KHERSON_NEAR := ["D9.03", "D10.03", "D11.03", "D12.03", "D13.03"]
@@ -16,7 +16,7 @@ static func transfer_refusal(facts: Dictionary) -> Variant:
 		and facts.get("scenarioAllows") != true and facts.get("action") != "evacuate" \
 		and (facts.get("toGroup") != "crimea" or facts.get("inCrimea17thArea") != true) \
 		and facts.get("destination") != "constanta":
-		return {"code": "link:army-17-area", "message": "第 17 军须留在地图 F 的指定区域内"}
+		return {"code": "link:army-17-area", "message": "第 17 集团军须留在地图 F 的指定区域内"}
 	return null
 
 

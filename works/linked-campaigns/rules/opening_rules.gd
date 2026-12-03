@@ -39,7 +39,7 @@ static func _air_refusal(facts: Dictionary, rules: Dictionary, prefix: String) -
 
 static func _barrage_refusal(facts: Dictionary, rules: Dictionary, prefix: String) -> Variant:
 	if rules.get("crossGroupArtillery") == false and facts.get("fromGroup") != facts.get("toGroup"):
-		return {"code": prefix + "barrage", "message": "本剧本的炮兵射击不得跨地图组"}
+		return {"code": prefix + "barrage", "message": "本剧本的炮兵轰炸不得跨地图组"}
 	return null
 
 

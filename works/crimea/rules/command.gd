@@ -21,7 +21,7 @@ static func air_refusal(facts: Dictionary, calendar: Dictionary) -> Variant:
 	if kind == "hip-shoot" and (side == "soviet" or (side == "axis" \
 			and (facts.get("isGerman", false) != true \
 				or (era == "1943-44" and facts.get("aircraftType") != "Ju.87D")))):
-		return {"code": "crimea:hip-shoot", "message": "此架飞机在当前年代不得贴地射击"}
+		return {"code": "crimea:hip-shoot", "message": "此架飞机在当前年代不得低空扫射"}
 	if side != "soviet":
 		return null
 	if era == "1941-42":
@@ -30,19 +30,19 @@ static func air_refusal(facts: Dictionary, calendar: Dictionary) -> Variant:
 				or str(facts.get("date", "")) < str(calendar.sovietExploitationFrom)):
 			return {"code": "crimea:early-soviet-flight", "message": "早期苏军空军不能在该阶段出任务"}
 		if kind in ["fighter-sweep", "barrage"] and float(facts.get("distanceFromBase", INF)) > 20:
-			return {"code": "crimea:early-soviet-range", "message": "早期苏军扫荡及对地弹幕须在基地 20 格内"}
+			return {"code": "crimea:early-soviet-range", "message": "早期苏军扫荡及对地轰炸须在空军基地 20 格内"}
 	if era == "1943-44" and kind in COMMAND_MISSIONS:
 		if float(facts.get("commandDistance", INF)) > 15 or facts.get("mixedAirArmies") == true:
 			return {"code": "crimea:air-command", "message": "苏方任务受所属航空集团军与 15 格指挥距离限制"}
 		if facts.get("regroupingAircraft") == true and kind != "facility-barrage":
-			return {"code": "crimea:air-regrouping", "message": "整备方面军属机不得执行扫荡或普通弹幕"}
+			return {"code": "crimea:air-regrouping", "message": "守势方面军所属飞机不得执行扫荡或普通轰炸"}
 	return null
 
 
 static func axis_army_hq_rebuild(facts: Dictionary) -> Dictionary:
 	if facts.get("side") != "axis" or facts.get("phase") != Phase.REINFORCEMENT \
 			or facts.get("dueThisPhase") != true:
-		return Result.failure("crimea:army-hq-rebuild", "军级 HQ 只能在规定的下个轴方增援阶段免费重建")
+		return Result.failure("crimea:army-hq-rebuild", "集团军 HQ 只能在规定的下个轴心增援阶段免费重建")
 	var choices := []
 	for cell: Dictionary in facts.get("candidateHexes", []):
 		if cell.get("friendly") == true and cell.get("detrainable") == true and cell.get("enemyZoc") != true:
@@ -57,7 +57,7 @@ static func front_hq_move(facts: Dictionary) -> Dictionary:
 			or facts.get("connectedSovietRail") != true or available_re <= 0 \
 			or facts.get("crossesStraitByIceOrFerry") == true or float(facts.get("nearestFront", INF)) < 20 \
 			or float(facts.get("nearestTracedAxis", INF)) < 5:
-		return Result.failure("crimea:front-hq-move", "整备方面军只能沿苏轨移动到满足间距的合法格")
+		return Result.failure("crimea:front-hq-move", "守势方面军只能沿苏轨移动到满足间距的合法格")
 	return Result.success({"baseRailRE": 5, "mayUseAllAvailableRailRE": available_re < 5,
 		"takeCoLocatedSupply": true})
 

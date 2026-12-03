@@ -44,4 +44,4 @@ static func run(ctx: Dictionary) -> void:
 		"轻巡洋舰不能驶入亚速海")
 	var hq := Command.axis_army_hq_rebuild({"side": "axis", "phase": "reinforcement",
 		"dueThisPhase": true, "candidateHexes": [{"hex": "X", "friendly": true, "detrainable": true, "enemyZoc": true}]})
-	expect.call(hq.ok and hq.value.permanentlyWithdraw and hq.value.axisArmyArDrm == -1, "轴方军 HQ 无合法重建格时扣 AR")
+	expect.call(hq.ok and hq.value.permanentlyWithdraw and hq.value.axisArmyArDrm == -1, "轴心集团军 HQ 无合法重建格时扣 AR")
