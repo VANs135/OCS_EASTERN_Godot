@@ -19,6 +19,7 @@ const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
 const AirBarrage := preload("res://works/third-winter/rules/air_barrage.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const Airdrop := preload("res://works/third-winter/rules/airdrop.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 
 ## 14.2a：单次任务最多四架。
@@ -189,6 +190,12 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		if origin.is_empty() or not AirMission.mission_once_per_phase(int(flight_counts.get(str(id), 0))) \
 				or AirBases.at_base(origin, target):
 			return Result.failure("air_aircraft", "飞机须停在本方基地、本阶段未飞过、且目标不同于驻地")
+		# 1.3：罗马尼亚空军盒起飞的飞机只能飞罗马尼亚境内（转场是换驻地，不算对境内执行任务）。
+		# 仅在该剧本真的配了 `borders.rumania` 时才生效，08 作没有这条边界，盒起飞照旧放行。
+		if RumaniaAirBox.is_box(origin) and kind != "base-transfer" \
+				and str(target.get("kind", "")) == "hex" and RumaniaAirBox.configured(data) \
+				and not RumaniaAirBox.target_in_rumania(str(target.get("hex", "")), data):
+			return Result.failure("rumania_air_box_bounds", "罗马尼亚空军盒起飞的飞机只能在罗马尼亚境内执行任务")
 		var profile := AirBases.profile_of(data, piece)
 		if profile.is_empty():
 			return Result.failure("air_profile", "缺少飞机印刷数值：%s" % str(piece.get("definition", "")))
@@ -811,6 +818,14 @@ static func _abort_aircraft(state: Dictionary, mission: Dictionary, ids: Array, 
 			var here := AirBases.based_at(state, piece)
 			if not here.is_empty():
 				forced = here
+		# 1.3：从罗马尼亚空军盒起飞的任务，结束后必须回盒（"去罗马尼亚即永久"，不给其他降落选项）。
+		if forced == null and timing == "mission-return":
+			for flight: Dictionary in (mission.get("flights", []) as Array):
+				if str(flight.get("id", "")) == str(piece.get("id", "")):
+					var flight_origin: Variant = flight.get("origin")
+					if RumaniaAirBox.is_box(flight_origin):
+						forced = flight_origin
+					break
 		var aborted: Dictionary = piece.duplicate(true)
 		if forced != null:
 			aborted["location"] = forced
