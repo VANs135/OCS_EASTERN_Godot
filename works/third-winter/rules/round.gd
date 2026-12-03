@@ -9,9 +9,9 @@ const Rng := preload("res://scripts/core/rng.gd")
 const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
 const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
+const DnieperRiver := preload("res://works/third-winter/rules/dnieper_river.gd")
 
 const FREEZE_CEILINGS := [6, 6, 5, 4, 3, 2, 1, 0]
-const DNE_PR_HEX := "s22.08"
 
 
 ## Called once both sides finished Cleanup. Weather is rolled only here.
@@ -250,35 +250,20 @@ static func _live_vp(state: Dictionary) -> int:
 	return int(state.arrival.get("sovietVp", 0))
 
 
-## Scenario Book p.53 — the Dnepr reach is the calibrated major-river edge set plus the map-edge hex.
+## Scenario Book p.53 — 轴心战斗单位里踩着第聂伯河沿岸的 RE 合计。
+## 河的权威范围见 `dnieper_river.gd`：B8.35 起沿 major 边南下 + 伏尔加级段。
 static func _axis_dnepr_steps(state: Dictionary, data: Dictionary) -> int:
-	var graph: Dictionary = data.view.get("mapGraph", {})
-	var neighbors: Dictionary = graph.get("neighbors", {})
-	var edges: Dictionary = graph.get("edges", {})
+	var reach: Dictionary = DnieperRiver.hexes(data)
 	var total := 0
 	for id: String in state.units:
 		var unit: Dictionary = state.units[id]
 		if str(unit.get("side")) != "axis" or unit.get("combat") != true:
 			continue
 		var hex := str(unit.get("hex", ""))
-		if not _on_dnepr(hex, neighbors, edges):
+		if not bool(reach.get(hex, false)):
 			continue
 		total += max(1, int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)))
 	return total
-
-
-static func _on_dnepr(hex: String, neighbors: Dictionary, edges: Dictionary) -> bool:
-	if hex == DNE_PR_HEX:
-		return true
-	for near: Variant in neighbors.get(hex, []):
-		var edge: Dictionary = edges.get(_edge_key(hex, str(near)), {})
-		if str(edge.get("river", "")) == "major":
-			return true
-	return false
-
-
-static func _edge_key(left: String, right: String) -> String:
-	return left + "|" + right if left < right else right + "|" + left
 
 
 static func sudden_death(turn: int, vp: int) -> Dictionary:
