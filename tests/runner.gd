@@ -18,6 +18,9 @@ const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
+## 断言总数下限：用例被删、模块提前 return、或整段断言被跳过时，总数会悄悄变小却仍然"全绿"。
+const MIN_CHECKS := 11700
+
 var _checks := 0
 var _failures := 0
 
@@ -39,6 +42,9 @@ func _initialize() -> void:
 	elif not args.is_empty():
 		_expect(false, "实库检查需要同时传入 08 初设数据和对照向量路径")
 	_test_case_modules()
+	# 断言数下限：总数掉了就失败，别让删用例/早退/断言整段被跳过悄悄变成"全绿"。
+	if _checks < MIN_CHECKS:
+		_expect(false, "断言总数不低于基线 %d（现 %d）" % [MIN_CHECKS, _checks])
 	print("Godot 迁移基础检查 %d/%d 通过" % [_checks - _failures, _checks])
 	quit(1 if _failures else 0)
 
@@ -1221,6 +1227,7 @@ func _test_case_modules() -> void:
 	for file: String in files:
 		if not file.ends_with("_cases.gd"):
 			continue
+		var before := _checks
 		var module: Resource = load("%s/%s" % [CASE_DIR, file])
 		if module == null:
 			_expect(false, "用例模块可加载 · " + file)
@@ -1229,6 +1236,9 @@ func _test_case_modules() -> void:
 			_expect(false, "用例模块暴露 run · " + file)
 			continue
 		module.call("run", _case_context())
+		# 模块一条断言都没跑（拿到空盘、早退、静默 return）本身就是失败。
+		if _checks == before:
+			_expect(false, "用例模块执行了断言 · " + file)
 
 
 func _case_context() -> Dictionary:
