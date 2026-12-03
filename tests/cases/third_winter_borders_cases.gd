@@ -23,15 +23,20 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(real.size() == 20 and real.has("A11.10") and real.has("A1.5"),
 		"01 包已存 20 格苏罗边界段（A11.10→A1.5）")
 	var line: Array = spec.get("line", [])
-	expect.call(line.size() == 111 and line[0] == "C50.0" and line[3] == "C50.3" and line[4] == "C50.4"
-		and line[91] == "A11.10" and line[110] == "A1.5",
-		"边界线 = 海岸 4 格 + 德涅茨河 88 格 + 陆上 19 格，共 111 点")
-	expect.call((spec.get("edges", []) as Array).size() == 241, "边界格边 241 段（河 189 + 海岸 4 + 陆上连续 48）")
+	expect.call(line.size() == 115 and line[0] == "C50.0" and line[7] == "C51.5" and line[8] == "C50.4"
+		and line[95] == "A11.10" and line[114] == "A1.5",
+		"边界线 = 海口 8 格 + 德涅茨河 88 格 + 陆上 19 格，共 115 点")
+	expect.call((spec.get("edges", []) as Array).size() == 244, "边界格边 244 段（河 189 + 陆 48 + 海口 7）")
 	expect.call(str(spec.get("edgeOwner", "")) == "soviet", "口径：边界格归苏联侧")
-	expect.call(Borders.edge("rumania", data).size() >= 111, "阻断集合含整条 line")
+	expect.call((spec.get("insideHexes", []) as Array).has("C51.1")
+		and (spec.get("insideHexes", []) as Array).has("C50.1"), "海口段的 C51.1/C50.1 归罗马尼亚侧")
+	expect.call((spec.get("seaBlock", []) as Array).has("C52.0")
+		and (spec.get("seaBlock", []) as Array).has("C52.1"), "海口东侧封口格 C52.0/C52.1 在 seaBlock")
+	expect.call(Borders.edge("rumania", data).size() >= 115, "阻断集合含整条 line（减去 insideHexes）")
 	var rum := Borders.inside("rumania", data)
-	expect.call(rum.has("A1.4") and not rum.has("A12.10") and rum.size() > 1000 and rum.size() < 3000,
-		"罗马尼亚境内已闭合：A1.4 在内、A12.10 不在，境内约 1612 格")
+	expect.call(rum.has("A1.4") and rum.has("C51.1") and not rum.has("C51.2")
+		and not rum.has("A12.10") and rum.size() > 1000 and rum.size() < 3000,
+		"罗马尼亚境内闭合：C51.1 在内、C51.2 在外，境内约 1614 格")
 	expect.call(not Borders.is_inside("rumania", "A11.10", data)
 		and not Borders.is_inside("rumania", "A1.5", data), "边界格本身不入罗马尼亚境内")
 	var edge: Array = []
