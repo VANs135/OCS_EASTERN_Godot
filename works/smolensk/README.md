@@ -31,6 +31,8 @@
 
 ## 作品数据库
 
+主工程的本机地图与算子素材放在 `local_assets/smolensk/`。运行时优先使用 `OCS_SMOLENSK_ASSETS` 指定的路径，其次查找主工程内的素材，再检查同级 Web 项目。
+
 `data/source/` 保留旧项目 `src/data` 的 18 个 JSON，版本、整库指纹及各文件 SHA-256 见 `data/source-index.json`。旧版通规表也随源库保存以便校对，运行时结算使用 OCS 通规表。斯摩棱斯克专规所需的数值继续从整理后的 `data/rules.json` 读取。地图和算子从同级 Web 项目的 public 目录加载，沿用旧版格心标定和正反面图。Web 目录布置不同时，运行原生场景前用 OCS_SMOLENSK_ASSETS 指向该 public 目录。单个资源缺失时回退至原生绘制，源贴图仍保存在 Web 项目。
 
 - `data/catalog.gd` 的 `load_catalog()` 读取地图、地形表、单位、到达卡、辅助卡和初设。返回值含单位及编队的 ID 索引，还有实有格、邻接、图内格边及地图边缘引入线。两方原表中的 14 项中性算子共用 ID，读取索引时沿用旧版的首条记录。

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCS 东线 · 音乐试听</title>
+<style>
+  *{box-sizing:border-box}
+  :root{color-scheme:dark;font:15px "Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#eef1ec;background:#0b0c0b;--line:#546158;--light:#c6d0cb;--dim:#adb7ae}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center}
+  .window{width:min(100vw,1000px);min-height:min(414px,100dvh);position:relative;padding:0 clamp(16px,3vw,32px) 12px;
+    background:linear-gradient(90deg,#0b0c0b54,#0b0c0bd9 50%,#0b0c0b57),linear-gradient(0deg,#0b0c0beb,transparent 55%),url("stalingrad-awm-P02018.133.jpg") center 46%/cover;outline:1px solid var(--line)}
+  header{min-height:50px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  header>span{letter-spacing:.1em;color:var(--light);font-weight:700}
+  button{font:inherit;color:inherit;background:#171c18f5;border:1px solid var(--line);border-radius:3px;min-height:44px;padding:5px 12px;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:2px solid #d4e7d5;outline-offset:2px}
+  button[disabled]{opacity:.55;cursor:default}
+  .primary{background:var(--light);color:#121812;font-weight:700}
+  .left{text-align:left}
+  main{min-height:260px;display:grid;align-content:center;justify-items:center;padding:8px 0 12px}
+  h1{margin:0;font-size:clamp(32px,7.8vw,54px);line-height:1.2}
+  h2{font-size:22px;margin:0}
+  .subtitle{margin:4px 0 12px;color:var(--dim)}
+  .menu{display:grid;gap:6px;width:min(260px,100%)}
+  .dialog{width:min(548px,100%);display:grid;gap:10px;background:#151815f7;border:1px solid var(--line);border-radius:4px;padding:14px}
+  .dialoghead,.row,.foot,.controls{display:flex;flex-flow:row wrap;align-items:center;gap:8px;justify-content:space-between}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .option{display:grid;text-align:left;gap:4px;white-space:normal}
+  .option[aria-pressed="true"]{background:#29392d;border-color:#b2c3b5;box-shadow:inset 3px 0 #c6d0cb}
+  .detail,.foot{color:var(--dim);font-size:12px}
+  .sound{display:grid;gap:6px;border-top:1px solid var(--line);background:#151815ee;padding:8px 0 2px}
+  .sound[hidden]{display:none}
+  .window:has(.sound:not([hidden])) main{min-height:225px}
+  .track{min-width:180px;display:grid;gap:3px}
+  .track strong,.track small{overflow-wrap:anywhere}
+  .track small{color:var(--dim)}
+  .volume{display:flex;align-items:center;gap:5px}
+  .volume input{width:78px}
+  label[for="menu-file"]{display:inline-flex;align-items:center;min-height:44px;border:1px solid var(--line);border-radius:3px;padding:0 8px;cursor:pointer}
+  #menu-file{margin:0;width:1px;height:1px;opacity:0;position:absolute}
+  #menu-file:focus-visible+label{outline:2px solid #d4e7d5}
+  footer{border-top:1px solid var(--line);margin-top:6px;padding-top:7px}
+</style>
+<div class="window">
+  <header><span>OCS / 东线</span><button id="music-toggle" aria-controls="player" aria-expanded="false">音乐 · 第二圆舞曲</button></header>
+  <main id="screen"></main>
+  <section id="player" class="sound" aria-label="音乐播放器" hidden>
+    <div class="row">
+      <div class="track" aria-live="polite"><strong id="track-name">第二圆舞曲</strong><small id="track-status"></small></div>
+      <div class="controls">
+        <button type="button" id="play">播放</button>
+        <button type="button" id="next">下一首</button>
+        <button type="button" id="mute" aria-pressed="false">静音</button>
+        <div class="volume"><label for="volume">音量</label><input type="range" id="volume" value="55" min="0" max="100"></div>
+      </div>
+    </div>
+    <div id="import-line"><input id="menu-file" type="file" accept="audio/*,video/mp4,.ogg,.mp3,.wav,.m4a,.flac,.mp4"><label for="menu-file">载入《第二圆舞曲》录音</label></div>
+  </section>
+  <footer class="foot"><span>OCS 音乐试听</span><span>档案照片 · AWM P02018.133</span></footer>
+  <audio id="audio" preload="none"></audio>
+</div>
+<script>
+  const $ = id => document.getElementById(id);
+  const audio = $('audio');
+  const base = new URL('../../local_assets/music/', location.href).href;
+  const titles = {
+    1941: { '轴心': ['女武神的骑行'], '苏联': ['疲惫的太阳'] },
+    1944: { '轴心': ['在东方边境抵抗的守卫', '我们的父亲是班德拉'], '苏联': ['草原骑兵歌', '卡林卡'] }
+  };
+  const works = {
+    '斯摩棱斯克': [['维捷布斯克', 1941], ['斯摩棱斯克战役', 1941], ['短战役', 1941]],
+    '第三冬': [['第聂伯河战役', 1943], ['诸神黄昏', 1944], ['科尔孙口袋：瓶中之蝎', 1944]]
+  };
+  const menuTrack = { title: '第二圆舞曲', src: '' };
+  const state = {
+    stage: 'menu', work: null, scenario: null, side: null,
+    list: [menuTrack], index: 0, route: 'menu', paused: false,
+    revision: 0, message: '', menuFile: null
+  };
+  audio.volume = Number($('volume').value) / 100;
+  function selectedTrack() { return state.list[state.index]; }
+  function refreshAudio() {
+    const track = selectedTrack();
+    $('track-name').textContent = track?.title ?? '暂无阵营曲目';
+    $('track-status').textContent = state.message ||
+      (state.route === 'menu' && !menuTrack.src ? '缺少本地录音' :
+      state.route === 'menu' ? '主菜单音乐' : state.route.replace('/', ' · '));
+    $('play').textContent = audio.paused ? '播放' : '暂停';
+    $('play').disabled = !track?.src;
+    $('next').disabled = state.list.length < 2;
+    $('mute').textContent = audio.muted ? '取消静音' : '静音';
+    $('mute').setAttribute('aria-pressed', String(audio.muted));
+    $('import-line').hidden = state.route !== 'menu' || state.stage !== 'menu';
+    $('music-toggle').textContent = '音乐 · ' + (track?.title ?? '未配置');
+    if (audio.paused && audio.error) $('track-status').textContent = '本地文件无法播放';
+  }
+  function play() {
+    if (!selectedTrack()?.src) return;
+    const revision = state.revision;
+    audio.play().then(() => {
+      if (revision !== state.revision) return;
+      state.message = '';
+      refreshAudio();
+    }).catch(error => {
+      if (revision !== state.revision || error.name === 'AbortError') return;
+      state.message = error.name === 'NotAllowedError' ? '点击播放以启用声音' : '本地文件无法播放';
+      refreshAudio();
+    });
+  }
+  function loadTrack() {
+    state.revision += 1;
+    state.message = '';
+    audio.pause();
+    const track = selectedTrack();
+    if (track?.src) audio.src = track.src;
+    else audio.removeAttribute('src');
+    audio.load();
+    refreshAudio();
+    if (track?.src && !state.paused) play();
+  }
+  function useMenuMusic() {
+    if (state.route === 'menu') return;
+    state.route = 'menu';
+    state.list = [menuTrack];
+    state.index = 0;
+    loadTrack();
+  }
+  function selectFaction(side) {
+    const year = state.scenario[1];
+    const route = year + '/' + side;
+    state.side = side;
+    if (route !== state.route) {
+      state.route = route;
+      state.list = (titles[year]?.[side] ?? []).map(title => ({
+        title, src: base + [side, year, title + '.mp4'].map(encodeURIComponent).join('/')
+      }));
+      state.index = 0;
+      loadTrack();
+    }
+    render();
+  }
+  function nextTrack() {
+    if (!state.list.length) return;
+    state.index = (state.index + 1) % state.list.length;
+    loadTrack();
+  }
+  function el(tag, value, className = '') {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = value;
+    return node;
+  }
+  function button(value, onClick, className = '', disabled = false) {
+    const node = el('button', value, className);
+    node.type = 'button';
+    node.disabled = disabled;
+    node.onclick = onClick;
+    return node;
+  }
+  function goTo(stage) {
+    state.stage = stage;
+    if (stage !== 'faction') state.side = null;
+    if (['menu','works','scenario'].includes(stage)) useMenuMusic();
+    render();
+  }
+  function panel(title, detail) {
+    const root = el('section', '', 'dialog');
+    const head = el('div', '', 'dialoghead');
+    head.append(el('h2', title), el('span', detail, 'detail'));
+    root.append(head);
+    return root;
+  }
+  function render() {
+    const dom = $('screen');
+    dom.replaceChildren();
+    $('import-line').hidden = state.route !== 'menu' || state.stage !== 'menu';
+    if (state.stage === 'menu') {
+      const actions = el('div', '', 'menu');
+      actions.append(button('新建对局', () => goTo('works'), 'primary'), button('音乐播放器', () => showPlayer(true)));
+      dom.append(el('h1', '东线战役'), el('p', 'Eastern Front', 'subtitle'), actions);
+      return;
+    }
+    if (state.stage === 'works') {
+      const root = panel('选择作品', '');
+      Object.keys(works).forEach(work => root.append(button(work, () => { state.work = work; goTo('scenario'); }, 'left')));
+      root.append(button('返回主菜单', () => goTo('menu')));
+      dom.append(root);
+      return;
+    }
+    if (state.stage === 'scenario') {
+      const root = panel('选择剧本', state.work);
+      works[state.work].forEach(scenario => root.append(button(scenario[0] + ' · ' + scenario[1], () => {
+        state.scenario = scenario;
+        goTo('faction');
+      }, 'left')));
+      root.append(button('返回作品', () => goTo('works')));
+      dom.append(root);
+      return;
+    }
+    const [name, year] = state.scenario;
+    const root = panel(state.stage === 'start' ? '开局预览' : '选择阵营', name + ' · ' + year);
+    if (state.stage === 'start') {
+      root.append(el('p', '已选阵营 · ' + state.side));
+      root.append(button('返回主菜单', () => goTo('menu')));
+      dom.append(root);
+      return;
+    }
+    const grid = el('div', '', 'grid');
+    for (const side of ['轴心','苏联']) {
+      const card = button('', () => selectFaction(side), 'option');
+      card.setAttribute('aria-pressed', String(state.side === side));
+      card.append(el('strong', side), el('small', titles[year]?.[side]?.[0] ?? '该年代未配置曲目', 'detail'));
+      grid.append(card);
+    }
+    const foot = el('div', '', 'row');
+    foot.append(button('返回剧本', () => goTo('scenario')), button('确认阵营', () => {
+      state.stage = 'start';
+      render();
+    }, 'primary', !state.side));
+    root.append(grid, foot);
+    dom.append(root);
+    showPlayer(true);
+  }
+  function showPlayer(show) {
+    $('player').hidden = !show;
+    $('music-toggle').setAttribute('aria-expanded', String(show));
+  }
+  $('music-toggle').onclick = () => showPlayer($('player').hidden);
+  $('play').onclick = () => {
+    state.paused = !audio.paused;
+    if (state.paused) audio.pause();
+    else play();
+  };
+  $('next').onclick = nextTrack;
+  $('mute').onclick = () => { audio.muted = !audio.muted; refreshAudio(); };
+  $('volume').oninput = () => { audio.volume = Number($('volume').value) / 100; };
+  $('menu-file').onchange = event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (state.menuFile) URL.revokeObjectURL(state.menuFile);
+    state.menuFile = URL.createObjectURL(file);
+    menuTrack.src = state.menuFile;
+    if (state.route === 'menu') loadTrack();
+  };
+  audio.addEventListener('play', refreshAudio);
+  audio.addEventListener('pause', refreshAudio);
+  audio.addEventListener('error', refreshAudio);
+  audio.addEventListener('emptied', refreshAudio);
+  audio.addEventListener('ended', nextTrack);
+  render();
+  refreshAudio();
+</script>
+</html>

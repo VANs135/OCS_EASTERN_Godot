@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 读取原 Web 项目的扫描图和算子图片，沿用同一数据库的正反面文件名。
+## 读取本机项目素材或原 Web 项目的扫描图与算子，沿用数据表的正反面文件名。
 const MAP_PATH := "map/Smolensk-map-011717.png"
 static var _textures := {}
 
@@ -25,7 +25,9 @@ static func counter_texture(unit: Dictionary, definition: Dictionary) -> Texture
 static func _read(relative: String) -> Texture2D:
 	var root := OS.get_environment("OCS_SMOLENSK_ASSETS")
 	if root.is_empty():
-		root = ProjectSettings.globalize_path("res://../smolensk/public").simplify_path()
+		root = ProjectSettings.globalize_path("res://local_assets/smolensk")
+		if not FileAccess.file_exists(root.path_join(relative)):
+			root = ProjectSettings.globalize_path("res://../smolensk/public").simplify_path()
 	var path := root.path_join(relative)
 	if not _textures.has(path):
 		var texture: Texture2D
