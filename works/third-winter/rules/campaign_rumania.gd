@@ -75,6 +75,13 @@ static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictiona
 		return Result.failure("rumania_already_surrendered", "罗马尼亚已经投降")
 	if not triggered(state):
 		return Result.failure("rumania_not_triggered", "2.5b 的触发条件尚未成立")
+	# 检查骰台账挂在补员段的 window 上：缺这层结构说明这张盘不在补员段，干净拒绝。
+	# 早先是 `next.reinforcement.window.rolls = rolls` 的点访问，缺键时 SCRIPT ERROR 会把
+	# 调用方整个函数打回默认值（state 变空字典、后续断言静默不执行），所以改成先验后写。
+	var reinf_state: Variant = state.get("reinforcement", null)
+	var window_state: Variant = (reinf_state as Dictionary).get("window", null) if reinf_state is Dictionary else null
+	if not window_state is Dictionary:
+		return Result.failure("rumania_no_reinforcement_window", "罗马尼亚检查只能在补员段掷")
 	var draw := Rng.roll_dice(state.get("rng", {}), 1)
 	if not draw.ok:
 		return draw
@@ -85,11 +92,12 @@ static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictiona
 	var total := int(faces.total)
 	var campaign: Dictionary = next.get("campaign", {})
 	campaign["rumaniaTriggered"] = true
-	var rolls: Array = (next.get("reinforcement", {}).get("window", {}).get("rolls", []) as Array).duplicate(true)
+	var window: Dictionary = next.reinforcement.window
+	var rolls: Array = (window.get("rolls", []) as Array).duplicate(true)
 	rolls.append({"check": "rumania-surrender", "side": actor, "turn": int(next.get("turn", 1)),
 		"phase": "reinforcement", "segment": "variable-replacements", "step": TYPE_ROLL,
 		"dice": faces, "before": before, "after": int(next.rng.drawCount)})
-	next.reinforcement.window.rolls = rolls
+	window["rolls"] = rolls
 	if total <= 3:
 		next["rumaniaSurrendered"] = true
 		var withdrawn := 0
