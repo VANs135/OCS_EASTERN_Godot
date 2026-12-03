@@ -26,7 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(line.size() == 111 and line[0] == "C50.0" and line[3] == "C50.3" and line[4] == "C50.4"
 		and line[91] == "A11.10" and line[110] == "A1.5",
 		"边界线 = 海岸 4 格 + 德涅茨河 88 格 + 陆上 19 格，共 111 点")
-	expect.call((spec.get("edges", []) as Array).size() == 206, "边界边 206 条（河 187 + 陆 19）")
+	expect.call((spec.get("edges", []) as Array).size() == 241, "边界格边 241 段（河 189 + 海岸 4 + 陆上连续 48）")
 	expect.call(str(spec.get("edgeOwner", "")) == "soviet", "口径：边界格归苏联侧")
 	expect.call(Borders.edge("rumania", data).size() >= 111, "阻断集合含整条 line")
 	var rum := Borders.inside("rumania", data)
