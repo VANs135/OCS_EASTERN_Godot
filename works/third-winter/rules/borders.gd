@@ -18,15 +18,23 @@ static func spec(name: String, data: Dictionary) -> Dictionary:
 	return {}
 
 
-## 边界格集合：`edge`（显式格清单）+ `line`（含河流与海岸段在内的整条线）。
+## 边界格集合：`edge`（显式格清单）+ `line`（含河流与海岸段在内的整条线）+ `seaBlock`（海口封口格）。
 ## `line` 参与阻断，是因为苏罗边界的河段/海岸段只存在 `line` 里，光靠 `edge` 洪泛会绕过河与海。
+## `seaBlock` 是线旁不画进 `line` 的封口格：海口段只有一格宽的通道，若不给东侧邻格加封，洪泛会从
+## C51.1 经 C52.0 绕到整片东岸（实测 8561 格）。
 static func edge(name: String, data: Dictionary) -> Dictionary:
 	var out := {}
 	var s := spec(name, data)
+	var keep_inside: Array = s.get("insideHexes", [])
 	for hex: Variant in s.get(DEFAULT_EDGE, []):
 		out[str(hex)] = true
 	for hex: Variant in s.get("line", []):
 		out[str(hex)] = true
+	for hex: Variant in s.get("seaBlock", []):
+		out[str(hex)] = true
+	# insideHexes：边界线上但归属境内的格（如海口处 C51.1），不进阻断集合。
+	for hex: Variant in keep_inside:
+		out.erase(str(hex))
 	return out
 
 
