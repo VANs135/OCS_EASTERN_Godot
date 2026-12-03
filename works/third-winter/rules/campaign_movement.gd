@@ -15,6 +15,7 @@ const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortr
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_MODE := "set-campaign-mode"
@@ -96,8 +97,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		settled = decided.value
 	var next: Dictionary = settled.duplicate(true)
 	var to := str(checked.to)
+	var exiting := to.begins_with("off:")
 	var controls: Dictionary = next.opening.get("hexControl", {})
 	for hex: String in path:
+		if hex.begins_with("off:"):
+			continue
 		if controls.has(hex) and not checked.enemyCombat.has(hex):
 			controls[hex] = actor
 	next.opening.hexControl = controls
@@ -111,9 +115,12 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		progress["crossedReByHexside"] = ledger
 	var moved: Array = (progress.get("moved", []) as Array).duplicate()
 	for unit_id: String in unit_ids:
-		next.opening.units[unit_id].hex = to
 		if not moved.has(unit_id):
 			moved.append(unit_id)
+		if exiting:
+			_exit_unit(next, actor, unit_id, to.substr(4))
+			continue
+		next.opening.units[unit_id].hex = to
 	progress["moved"] = moved
 	next["groundMovement"] = progress
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
@@ -241,6 +248,26 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
+		# TTW 1.2a / 2.5b：离图虚拟框 `off:<hex>` 只能当路线终点，宿主格必须是本方可出图的铁路端。
+		if to.begins_with("off:"):
+			if not last:
+				return _refuse("movement_exit", "离图区域只能作为路线终点")
+			var host := to.substr(4)
+			if not ExitZones.is_exit(host, data, actor):
+				return _refuse("movement_exit", "该格不是本方可出图的铁路端")
+			var edge: Variant = TerrainCost.step_cost(graph, from, host, mobility, weather, true, data)
+			if edge == null:
+				return _refuse("movement_passable", "没有可通行的格边")
+			if edge is String:
+				spent = allowance
+			elif spent + float(edge) > allowance:
+				if not SeriesGroundActivity.minimum_move_step(index, spent > 0.0):
+					return _refuse("movement_allowance", "移动力不足以走到离图格")
+				spent = allowance
+			else:
+				spent += float(edge)
+			from = to
+			break
 		# TTW 2.4a：要塞城内的轴心地面单位不得自愿移出城市。
 		if CampaignFortress.exit_refusal(state, unit_id, from, to) != "":
 			return _refuse("fortress_city_no_exit", "要塞城内的轴心单位不得移出城市")
@@ -521,6 +548,22 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 	next.erase("volgaAdvance")
 	next.cursor = {"first": str(cursor.get("first", actor)), "phasing": actor, "phase": "supply"}
 	return Result.success(next)
+
+
+## TTW 1.2a / 2.5b：地面单位经离图框离开地图——从盘面移除并记入 `offMapExits`，
+## 供 2.5b 的"从 C13.x–C19.x 离图 3 RE"计数；离图不是死亡，不置 deadPile、不扣步。
+static func _exit_unit(state: Dictionary, side: String, unit_id: String, host: String) -> void:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var unit: Dictionary = units.get(unit_id, {})
+	if unit.is_empty():
+		return
+	var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
+	var exits: Array = state.get("offMapExits", [])
+	exits.append({"side": side, "unitId": unit_id, "hex": host,
+		"turn": int(state.get("turn", 1)), "re": re, "divisionId": str(unit.get("divisionId", ""))})
+	state["offMapExits"] = exits
+	unit["hex"] = ""
+	unit["offMap"] = true
 
 
 static func _refuse(code: String, message: String) -> Dictionary:
