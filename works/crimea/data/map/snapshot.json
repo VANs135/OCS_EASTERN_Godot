@@ -1,0 +1,14 @@
+{
+  "mapId": "F",
+  "version": "v1.10-20261130",
+  "sourceDirectory": "D:\\war game\\OCS各作数据库\\OCS克里米亚\\地图判读\\out",
+  "hexCount": 2304,
+  "edgeCount": 6547,
+  "filesSha256": {
+    "map_hexes.json": "240b7d4d6caaef8a89781c916e0ac4393150da13eee7e9dbced1e78168d98fdf",
+    "map_edges.json": "f4eba1a90a66951ac997abba44422bc98d7ddeae9197aa02d9efb3a10b7255a2",
+    "tec_crimea.json": "1cc43ad54844c68b5513d89613c6ca7fee351fe443790f0a799be5374e688cf7"
+  },
+  "sealedEdgeMd5Prefix": "d9cc9d1a8874",
+  "edgeNote": "封版后附加空补丁 patch_202611301112。当前边库的 6547 条 items 与封版指纹匹配的备份逐字段一致。"
+}

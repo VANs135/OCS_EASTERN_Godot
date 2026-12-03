@@ -1,0 +1,54 @@
+{
+  "schema": "smolensk-scenario-registry-v1",
+  "workId": "smolensk",
+  "scenarios": [
+    {
+      "scenarioId": "00-vitebsk",
+      "number": 0,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "01-smolensk-campaign",
+      "number": 1,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "02-short-campaign",
+      "number": 2,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "03-late-july-start",
+      "number": 3,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "04-first-counteroffensive",
+      "number": 4,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "05-early-august-start",
+      "number": 5,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "06-second-counteroffensive",
+      "number": 6,
+      "playable": false,
+      "dataStatus": "data-pack"
+    },
+    {
+      "scenarioId": "07-third-counteroffensive",
+      "number": 7,
+      "playable": false,
+      "dataStatus": "data-pack"
+    }
+  ]
+}

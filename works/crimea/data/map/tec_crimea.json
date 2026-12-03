@@ -1,0 +1,521 @@
+{
+ "$source": "素材\\地图\\Terrain Effects Chart Crimea.png（Multe-Publishing, 2022）",
+ "$read": "c11 抄表 2026-11-18；三组移动列 Dry/Freeze/Mud，列序 Truck/Track/Leg",
+ "$rule_refs": {
+  "1.1a": "区域定义（crimea / taman / black_sea / kerch_strait / sea_of_azov / sivash / ukraine）—— 素材\\crm_rules_db.json map_terrain_1_1.regions_1_1a",
+  "1.1b": "TEC；表中无 Major City(Mariupol)：大城市同中小城市，战斗 Extremely Close、装甲 x1/3",
+  "1.1e": "沙咀 Spit：两侧皆水的格边，越此边攻击攻击方战斗值减半",
+  "1.1f": "干湖 Dry Lake：战斗 very close，射击(barrage)按 open",
+  "1.4c": "刻赤海峡条纹格结冰：连续3回合 Freeze→Ice；Ice 时条纹格地形消耗不同，港口仅追溯",
+  "1.5a": "锡瓦什：1943-44 每回合至多 6 RE 苏联步兵可从某锡瓦什海岸格跨至相邻锡瓦什海岸格，耗全部 MP（Leg MA 步兵）；跨锡瓦什攻击战斗值 1/4",
+  "1.5b/1.8": "苏联浮桥单位可架桥跨锡瓦什（驻留 9 回合，第 10 回合生效，只跨 1 条格边）",
+  "1.5c": "锡瓦什对所有海军单位禁入",
+  "2.4f": "Sivash Fort（要塞算子，完好时地形消耗 ot；算子翻面则 +2 MP）",
+  "map_corrections_240629": "F46.08 为海格；F53.06/F53.07 为阻塞格边；库班河(F60.07)为大河"
+ },
+ "rows": [
+  {
+   "key": "Open",
+   "cn": "开阔地",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "1",
+     "1",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "3",
+     "8",
+     "2"
+    ]
+   },
+   "combat": {
+    "armor": "(x2)",
+    "mech": "(x2)",
+    "other": "x1"
+   },
+   "note": "TEC 首行"
+  },
+  {
+   "key": "Light Woods",
+   "cn": "疏林",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "2",
+     "3",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "6",
+     "all",
+     "2"
+    ]
+   },
+   "combat": {
+    "armor": "x1",
+    "mech": "x1",
+    "other": "x1"
+   },
+   "note": "Close"
+  },
+  {
+   "key": "Hills",
+   "cn": "丘陵",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "1",
+     "2",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "2",
+     "6",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "x1",
+    "mech": "x1",
+    "other": "x1"
+   },
+   "note": "Close"
+  },
+  {
+   "key": "Dry Lake",
+   "cn": "干湖",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "3",
+     "4",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "4",
+     "8",
+     "2"
+    ]
+   },
+   "combat": {
+    "armor": "x1",
+    "mech": "x1",
+    "other": "x1"
+   },
+   "note": "Very Close；Barrage = ½ hex（1.1f）"
+  },
+  {
+   "key": "Rough",
+   "cn": "崎岖地",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "3",
+     "5",
+     "2"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "4",
+     "6",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/2)",
+    "mech": "(x1/2)",
+    "other": "x1"
+   },
+   "note": "Very Close；本作图面未见此符号（0 格）"
+  },
+  {
+   "key": "Mountain",
+   "cn": "山地",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "All"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "x1/3*",
+    "mech": "(x1/2)*",
+    "other": "1"
+   },
+   "note": "Extremely Close"
+  },
+  {
+   "key": "Swamp",
+   "cn": "沼泽",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "3"
+    ],
+    "freeze": [
+     "5",
+     "6",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "4"
+    ]
+   },
+   "combat": {
+    "armor": "x1/2°",
+    "mech": "x1/2°",
+    "other": "1"
+   },
+   "note": "Very Close"
+  },
+  {
+   "key": "Minor River",
+   "cn": "小河",
+   "kind": "edge",
+   "move": {
+    "dry": [
+     "+3",
+     "+5",
+     "+1"
+    ],
+    "freeze": [
+     "+2",
+     "+3",
+     "+0"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/2)",
+    "mech": "(x1/2)",
+    "other": "(x1/2)"
+   },
+   "note": "ot（格边修正，非地形）"
+  },
+  {
+   "key": "Major River",
+   "cn": "大河",
+   "kind": "edge",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "All"
+    ],
+    "freeze": [
+     "+4",
+     "+6",
+     "+2"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/4)*",
+    "mech": "(x1/2)*",
+    "other": "(x1/2)"
+   },
+   "note": "ot；库班河(F60.07)按大河（勘误 240629）"
+  },
+  {
+   "key": "Road",
+   "cn": "道路",
+   "kind": "edge",
+   "move": {
+    "dry": [
+     "½",
+     "½",
+     "½"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "1",
+     "2",
+     "1"
+    ]
+   },
+   "combat": {
+    "armor": "ot",
+    "mech": "ot",
+    "other": "ot"
+   },
+   "note": "ot"
+  },
+  {
+   "key": "RR/Track",
+   "cn": "铁路",
+   "kind": "edge",
+   "move": {
+    "dry": [
+     "1",
+     "1",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "4",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "ot",
+    "mech": "ot",
+    "other": "ot"
+   },
+   "note": "ot"
+  },
+  {
+   "key": "Village",
+   "cn": "村庄",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "ot",
+     "ot",
+     "ot"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "x1",
+    "mech": "x1",
+    "other": "x1"
+   },
+   "note": "Close"
+  },
+  {
+   "key": "Minor City",
+   "cn": "小城",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "1",
+     "1",
+     "1"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "x1/2",
+    "mech": "(x1/2)",
+    "other": "x1"
+   },
+   "note": "Very Close；灰色城市符号"
+  },
+  {
+   "key": "Spit",
+   "cn": "沙咀",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "ot",
+     "ot",
+     "ot"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/2)",
+    "mech": "(x1/2)",
+    "other": "(x1/2)"
+   },
+   "note": "ot；两侧皆水的格边，越边攻击攻击方战斗值减半（1.1e）"
+  },
+  {
+   "key": "Sivash",
+   "cn": "锡瓦什湖",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "P"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/4)*",
+    "mech": "(x1/4)*",
+    "other": "(x1/4)"
+   },
+   "note": "Soviets Only (1.5a)：轴心国不可通行；苏军步兵可跨锡瓦什海岸格边（耗全部 MP，6 RE/回合，战斗 1/4）；海军禁入（1.5c）。区域定义见 1.1a"
+  },
+  {
+   "key": "Blocked",
+   "cn": "阻断（海/湖/河口）",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "P"
+    ],
+    "freeze": [
+     "-",
+     "-",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "(x1/4)*",
+    "mech": "(x1/4)*",
+    "other": "(x1/4)*"
+   },
+   "note": "Sea / Lake / Estuary 三类共用一行；海上印刷框亦按此处理（用户裁定 2026-11-18）"
+  },
+  {
+   "key": "Kerch Strait",
+   "cn": "刻赤海峡条纹格",
+   "kind": "hex",
+   "move": {
+    "dry": [
+     "P",
+     "P",
+     "P"
+    ],
+    "freeze": [
+     "2",
+     "1",
+     "-"
+    ],
+    "mud": [
+     "-",
+     "-",
+     "-"
+    ]
+   },
+   "combat": {
+    "armor": "P",
+    "mech": "P",
+    "other": "P"
+   },
+   "note": "Open（战斗列）；Freeze 列 2/1 即 Ice 时可通行（1.4c）；Ice 时港口仅追溯、忽略 F47.10 两处不可通行格边"
+  },
+  {
+   "key": "Sivash Fort",
+   "cn": "锡瓦什要塞",
+   "kind": "fort",
+   "move": {
+    "dry": [
+     "ot if intact, +2 MP if counter inverted"
+    ],
+    "freeze": [
+     null
+    ],
+    "mud": [
+     null
+    ]
+   },
+   "combat": {
+    "armor": "(x1/2)",
+    "mech": "(x1/2)",
+    "other": "x1"
+   },
+   "note": "2.4f，要塞算子而非地形：完好时 ot，算子翻面 +2 MP；Very Close"
+  }
+ ],
+ "$open_questions": [
+  "Kerch Strait / Sivash / Blocked 三行的 combat 列有部分格子被斜三角分格（图面另注），本表按主值抄录，待逐格复核",
+  "RR/Track 行 Freeze 列在图上为空白，按 '-' 记",
+  "Spit 行缺 Mud 列数值（图上空白），按 '-' 记"
+ ]
+}
