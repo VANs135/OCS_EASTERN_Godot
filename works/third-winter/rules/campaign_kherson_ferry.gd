@@ -51,14 +51,15 @@ static func zoc_clear(facts: Dictionary) -> bool:
 	return not enemy_zoc.has(WEST) and not enemy_zoc.has(EAST)
 
 
-static func used(state: Dictionary) -> int:
+## 本阶段已用额度（RE，可含 0.25 —— 4 token = 1 SP = 1 RE）。
+static func used(state: Dictionary) -> float:
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
-	return int(progress.get("khersonRe", 0))
+	return float(progress.get("khersonRe", 0.0))
 
 
-static func capacity_error(state: Dictionary, extra_re: int) -> bool:
-	return used(state) + extra_re > RE_LIMIT
+static func capacity_error(state: Dictionary, extra_re: float) -> bool:
+	return used(state) + extra_re > float(RE_LIMIT)
 
 
 ## 单枚单位的前置校验；返回错误码，"" 通过。
@@ -83,12 +84,12 @@ static func message(code: String) -> String:
 
 
 ## 记账：RE 双向累加 + 本阶段渡运名单（后续不能再走铁路运输）。
-static func settle(state: Dictionary, re: int, unit_ids: Array) -> void:
-	if re <= 0:
+static func settle(state: Dictionary, re: float, unit_ids: Array) -> void:
+	if re <= 0.0:
 		return
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
-	progress["khersonRe"] = int(progress.get("khersonRe", 0)) + re
+	progress["khersonRe"] = float(progress.get("khersonRe", 0.0)) + re
 	var ids: Array = (progress.get("khersonUnits", []) as Array).duplicate()
 	for raw: Variant in unit_ids:
 		var id := str(raw)

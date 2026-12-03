@@ -24,6 +24,7 @@ const TYPE_END_BREAKOUT := "complete-campaign-breakout"
 const TYPE_END_MOVEMENT := "complete-campaign-ground-movement"
 const TYPE_END_PHASE := "complete-campaign-movement-phase"
 const TYPE_RELEASE_RVGK := "release-campaign-rvgk"
+const TYPE_FERRY_SUPPLY := "ferry-campaign-supply"
 const MODES := ["combat", "move", "strat", "reserve"]
 
 
@@ -62,6 +63,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _set_mode(state, actor, action, data)
 	if kind == TYPE_RELEASE_RVGK:
 		return _release_rvgk(state, actor, action, data)
+	if kind == TYPE_FERRY_SUPPLY:
+		return _ferry_supply(state, actor, action, data)
 	if kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "这项移动操作尚未迁移")
 	var unit_ids := []
@@ -125,7 +128,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	progress["moved"] = moved
 	next["groundMovement"] = progress
 	# TTW 1.4d：赫松渡轮的 3 RE 双向账与渡运名单（本阶段不能再运输），在账本落定后写入。
-	CampaignKherson.settle(next, int(checked.get("khersonRe", 0)), unit_ids)
+	CampaignKherson.settle(next, float(checked.get("khersonRe", 0.0)), unit_ids)
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
 	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
@@ -139,7 +142,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		reaction: bool = false) -> Dictionary:
 	var first_hex := ""
 	var enemy_combat := {}
-	var kherson_re := 0
+	var kherson_re := 0.0
 	var to := ""
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for unit_id: String in unit_ids:
@@ -153,7 +156,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		if not checked.ok:
 			return checked
 		enemy_combat = checked.enemyCombat
-		kherson_re += int(checked.get("khersonRe", 0))
+		kherson_re += float(checked.get("khersonRe", 0.0))
 		to = str(checked.to)
 	if first_hex == "":
 		return _refuse("movement_unit", "请选择移动单位")
@@ -253,7 +256,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var from := str(unit.get("hex", ""))
 	var spent := 0.0
 	var must_stop := false
-	var kherson_re := 0
+	var kherson_re := 0.0
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
@@ -439,6 +442,33 @@ static func _mode_check(state: Dictionary, data: Dictionary, side: String, unit_
 	if not bool(profile.get("ok", false)):
 		return {"ok": false, "errorCode": "movement_mode_allowance", "message": "该模式没有可用移动力"}
 	return {"ok": true, "current": current}
+
+
+## TTW 1.4d：SP 与移动面单位同一渡轮、同一 3 RE 双向额度（1 SP = 1 RE = 4 token）。
+static func _ferry_supply(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
+		return _refuse("movement_window", "渡运只在行动方的移动阶段可用")
+	var from := str(action.get("fromHex", ""))
+	var tokens := int(action.get("tokens", 0))
+	var to := CampaignKherson.other_hex(from)
+	if to == "" or tokens <= 0:
+		return _refuse("kherson_route", CampaignKherson.message("kherson_route"))
+	if not CampaignKherson.river_normal(state):
+		return _refuse("kherson_ice", CampaignKherson.message("kherson_ice"))
+	if not CampaignKherson.zoc_clear(CampaignSupply.facts(data, actor,
+			state.get("opening", {}).get("units", {}), state.get("opening", {}).get("hexControl", {}))):
+		return _refuse("kherson_zoc", CampaignKherson.message("kherson_zoc"))
+	var re := float(tokens) / 4.0
+	if CampaignKherson.capacity_error(state, re):
+		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
+	var next: Dictionary = state.duplicate(true)
+	if not CampaignSupply.debit_dump(next, actor, from, tokens):
+		return _refuse("kherson_supply", "该格没有足够的补给可以渡运")
+	CampaignSupply.credit_dump(next, actor, to, tokens)
+	CampaignKherson.settle(next, re, [])
+	return Result.success(next)
 
 
 ## TTW 3.5d B：苏军移动阶段开始、尚未移动任何单位时，可从 RVGK 盒主动释放。
