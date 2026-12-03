@@ -61,10 +61,10 @@ static func _check_iasi(expect: Callable, data: Dictionary) -> void:
 ## 未触发时掷骰被拒；非轴心被拒。
 static func _check_gate(expect: Callable, data: Dictionary) -> void:
 	var state := _state(data, 1)
-	var early := CampaignRumania.roll(state, "axis")
+	var early := CampaignRumania.roll(state, "axis", data)
 	expect.call(not early.ok and early.errorCode == "rumania_not_triggered", "未触发时不能掷检查骰")
 	state.opening.hexControl = {"C25.20": "soviet", "C26.20": "soviet"}
-	var wrong := CampaignRumania.roll(state, "soviet")
+	var wrong := CampaignRumania.roll(state, "soviet", data)
 	expect.call(not wrong.ok and wrong.errorCode == "rumania_wrong_side", "苏军不掷罗马尼亚检查")
 
 
@@ -72,26 +72,37 @@ static func _check_gate(expect: Callable, data: Dictionary) -> void:
 static func _check_rolls(expect: Callable, data: Dictionary) -> void:
 	var state := _state(data, 1)
 	state.opening.hexControl = {"C25.20": "soviet", "C26.20": "soviet"}
-	var done := CampaignRumania.roll(state, "axis")
+	var done := CampaignRumania.roll(state, "axis", data)
 	expect.call(done.ok, done.get("errorMessage", "投降骰可掷"))
 	if done.ok:
 		var after: Dictionary = done.value
 		expect.call(bool(after.get("rumaniaSurrendered", false))
-			and bool(after.campaign.get("rumaniaWithdrawalPending", true))
 			and int(after.campaign.vp.score) == 2, "1–3 投降并 +2 VP")
+		expect.call(int(after.campaign.get("rumaniaWithdrawnCount", 0)) == 25
+			and not bool(after.campaign.get("rumaniaWithdrawalPending", true)),
+			"投降后 25 枚罗军撤出（nation=Rum）")
+		expect.call(_all_rumanian_off_board(after, data), "撤出的罗军不再占格")
 		expect.call((after.reinforcement.window.rolls as Array).size() == 1,
 			"检查骰记入补员段掷骰台账")
 		state.campaign.rumaniaTriggered = false
 		state.opening.hexControl = {}
-		var again := CampaignRumania.roll(after, "axis")
+		var again := CampaignRumania.roll(after, "axis", data)
 		expect.call(not again.ok and again.errorCode == "rumania_already_surrendered",
 			"投降后不再掷检查骰")
 	var miss := _state(data, 2)
 	miss.opening.hexControl = {"C25.20": "soviet", "C26.20": "soviet"}
-	var rolled := CampaignRumania.roll(miss, "axis")
+	var rolled := CampaignRumania.roll(miss, "axis", data)
 	expect.call(rolled.ok and not bool(rolled.value.get("rumaniaSurrendered", true))
 		and bool(rolled.value.campaign.get("rumaniaTriggered", false)),
 		"4–6 不投降但记下触发")
+
+
+static func _all_rumanian_off_board(state: Dictionary, data: Dictionary) -> bool:
+	for unit_id: Variant in CampaignRumania.rumanian_units(state, data):
+		var unit: Dictionary = state.opening.units[unit_id]
+		if str(unit.get("hex", "")) != "" or unit.get("withdrawn") != true:
+			return false
+	return true
 
 
 static func _state(data: Dictionary, seed: int) -> Dictionary:

@@ -29,7 +29,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _roll_special(state, actor)
 	# TTW 2.5b：轴心补员阶段的罗马尼亚检查骰（1–3 投降）。
 	if kind == CampaignRumania.TYPE_ROLL:
-		return CampaignRumania.roll(state, actor)
+		return CampaignRumania.roll(state, actor, data)
 	return Result.failure("campaign_action_unavailable", "这项补员操作尚未迁移")
 
 

@@ -55,7 +55,20 @@ static func in_exit_range(hex: String) -> bool:
 	return col >= EXIT_COL_MIN and col <= EXIT_COL_MAX and int(parts[1]) == EXIT_ROW
 
 
-static func roll(state: Dictionary, actor: String) -> Dictionary:
+## 罗军识别走 `view.catalog.rebuild[definition].nation == "Rum"`：该字段覆盖全部定义
+## （初设 824 枚单位无一缺失，初设罗军 25 枚），不需要 nation 落到 opening.units。
+static func rumanian_units(state: Dictionary, data: Dictionary) -> Array:
+	var rebuild: Dictionary = data.get("view", {}).get("catalog", {}).get("rebuild", {})
+	var out: Array = []
+	for id: Variant in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		var def := str(unit.get("definition", ""))
+		if str(rebuild.get(def, {}).get("nation", "")) == "Rum":
+			out.append(str(id))
+	return out
+
+
+static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	if actor != "axis":
 		return Result.failure("rumania_wrong_side", "罗马尼亚检查在轴心补员阶段掷")
 	if bool(state.get("rumaniaSurrendered", false)):
@@ -79,7 +92,16 @@ static func roll(state: Dictionary, actor: String) -> Dictionary:
 	next.reinforcement.window.rolls = rolls
 	if total <= 3:
 		next["rumaniaSurrendered"] = true
-		campaign["rumaniaWithdrawalPending"] = true
+		var withdrawn := 0
+		for unit_id: String in rumanian_units(next, data):
+			var unit: Dictionary = next.opening.units.get(unit_id, {})
+			if unit.is_empty() or str(unit.get("hex", "")) == "":
+				continue
+			unit["hex"] = ""
+			unit["withdrawn"] = true
+			withdrawn += 1
+		campaign["rumaniaWithdrawalPending"] = false
+		campaign["rumaniaWithdrawnCount"] = withdrawn
 		next["campaign"] = campaign
 		CampaignVictory.credit(next, "rumania_surrender", 2, "Rumania", "rumania-surrender")
 		return Result.success(next)
