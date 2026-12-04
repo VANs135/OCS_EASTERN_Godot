@@ -554,7 +554,7 @@ func _enter_scenario() -> void:
 		or scenario_id == "09-kirovograd-armor-defense" or scenario_id == "02-gotterdammerung" \
 		or scenario_id == "03-red-thunder" or scenario_id == "04-mansteins-fire-brigade" \
 		or scenario_id == "05-ii-ss-pz-corps-strike" or scenario_id == "06-rumanian-finish" \
-		or scenario_id == "07-hubes-pocket")
+		or scenario_id == "07-hubes-pocket"
 	if native:
 		if scenario_id == "01-dnepr-battles":
 			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/01-opening-data.json")
