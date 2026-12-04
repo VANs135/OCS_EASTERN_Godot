@@ -1,10 +1,14 @@
 extends RefCounted
 
 ## 斯摩棱斯克会话适配器：把 Match 的开局、预览和命令收进与第三冬 LocalSession 相同的形状。
-## 首批只接两作共有的推进、翻面、供油和移动；补给、战斗等窗口仍由盘面直接调用 Match，后续再扩契约。
+## 盘面提交的现有动作统一在这里校验修订并刷新投影。
 
 const Match := preload("res://works/smolensk/runtime/match.gd")
+const Supply := preload("res://works/smolensk/runtime/supply.gd")
+const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
+const COMMANDS := ["advance", "flip", "fuel", "move", "supply-choose", "supply-forage",
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance"]
 
 var _game: RefCounted
 var _revision := 0
@@ -15,10 +19,15 @@ static func open(seed: int, scenario_id := "") -> Dictionary:
 	var opened := Match.start(seed, scenario_id)
 	if not opened.ok:
 		return opened
+	return Result.success(from_match(opened.value))
+
+
+## 盘面和地图可从同一个 Match 读取详情和预览。修改只从 dispatch 进入。
+static func from_match(game: RefCounted) -> RefCounted:
 	var session: RefCounted = (load("res://scripts/session/match_session.gd") as GDScript).new()
-	session._game = opened.value
+	session._game = game
 	session._shown = session.project()
-	return Result.success(session)
+	return session
 
 
 func revision() -> int:
@@ -74,8 +83,38 @@ func _run(action: Dictionary) -> Dictionary:
 			return _game.fuel_unit(unit_id, str(action.get("source", "")))
 		"move":
 			return _game.move_unit(unit_id, str(action.get("target", "")))
-		_:
-			return Result.failure("invalid_command_action", "首批会话未接此操作")
+		"supply-choose":
+			return Supply.choose(_game, str(action.get("hex", "")), str(action.get("source", "")))
+		"supply-forage":
+			return Supply.forage(_game, unit_id)
+		"supply-assign-losses":
+			var losses: Variant = action.get("losses")
+			if losses is Dictionary and _is_string_list(losses.keys()) and losses.values().all(_is_step_count):
+				return Supply.assign(_game, losses)
+		"combat-roll":
+			if _is_string_list(action.get("attackers")):
+				return LandCombat.roll(_game, action.attackers, str(action.get("hex", "")),
+					str(action.get("attackSource", "")), str(action.get("defenseSource", "")),
+					str(action.get("attackerLead", "")), str(action.get("defenderLead", "")))
+		"combat-settle":
+			if _is_step_count(action.get("attackingLosses")) and _is_step_count(action.get("defendingLosses")):
+				return LandCombat.settle(_game, int(action.attackingLosses), int(action.defendingLosses), true)
+		"combat-retreat":
+			if _is_string_list(action.get("path")):
+				return LandCombat.choose_retreat_path(_game, action.path)
+		"combat-advance":
+			if _is_string_list(action.get("units")):
+				return LandCombat.advance_after_combat(_game, action.units)
+	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
+
+
+static func _is_string_list(value: Variant) -> bool:
+	return value is Array and value.all(func(item: Variant) -> bool: return item is String)
+
+
+static func _is_step_count(value: Variant) -> bool:
+	return (value is int or value is float) and value >= 0 and value <= 9007199254740991 \
+		and value == floor(value)
 
 
 func project() -> Dictionary:
@@ -98,5 +137,5 @@ func project() -> Dictionary:
 		"units": units, "dumps": state.dumps.duplicate(true),
 		"supplyCaches": state.get("supplyCaches", {}).duplicate(true),
 		"history": state.history.slice(maxi(0, state.history.size() - 20)),
-		"commands": ["advance", "flip", "fuel", "move"],
+		"commands": COMMANDS.duplicate(),
 	}

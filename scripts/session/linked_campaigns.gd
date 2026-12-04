@@ -8,6 +8,7 @@ const OpeningRules := preload("res://works/linked-campaigns/rules/opening_rules.
 const TfbLink := preload("res://works/linked-campaigns/rules/tfb_third_winter.gd")
 const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
 const TfbOperations := preload("res://works/tfb/rules/operations.gd")
+const TfbOpening := preload("res://works/tfb/runtime/opening.gd")
 const TfbWeather := preload("res://works/tfb/rules/weather.gd")
 const TtwWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const CrimeaCommand := preload("res://works/crimea/rules/command.gd")
@@ -163,6 +164,13 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 				return setup
 			state["openingData"] = setup.value
 			state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
+		if map_id == "tfb-ttw" and opening.has("scenarioId"):
+			var setup := TfbOpening.create(opening.scenarioId, seed, state.board)
+			if not setup.ok:
+				return setup
+			state["openingData"] = {"record": setup.value.record,
+				"reinforcements": setup.value.data.reinforcements, "objectives": setup.value.data.objectives}
+			state.rng = setup.value.record.state.rng
 		if opening.has("firstWeather"):
 			return next_weather(state, opening.start, opening.firstWeather)
 		return Result.success(state)

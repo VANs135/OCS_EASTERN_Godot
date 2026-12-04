@@ -1,6 +1,7 @@
 extends Control
 
 const Match := preload("res://works/smolensk/runtime/match.gd")
+const MatchSession := preload("res://scripts/session/match_session.gd")
 const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const Hud := preload("res://works/smolensk/view/v32_hud.gd")
 const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
@@ -16,6 +17,7 @@ const TERRAIN_NAMES := {"Open": "开阔地", "Woods": "树林", "Forest": "森�
 	"Village": "村镇", "Minor City": "城市", "Major City": "大城市"}
 
 var _game: RefCounted
+var _session: RefCounted
 var _map: Control
 var _hud: VBoxContainer
 var _starting_units: Dictionary
@@ -64,6 +66,7 @@ func _ready() -> void:
 		error.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		return
 	_game = opened.value
+	_session = MatchSession.from_match(_game)
 	_starting_units = _game.state.units.duplicate(true)
 	_map = Canvas.new()
 	_map.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -103,7 +106,7 @@ func _pick_hex(hex: String) -> void:
 		return
 	var pending: Dictionary = _game.state.pending
 	if pending.has("advance") and hex == pending.hex and not _advance_ids.is_empty():
-		_apply(LandCombat.advance_after_combat(_game, _advance_ids), "")
+		_submit({"type": "combat-advance", "units": _advance_ids}, "")
 	if not pending.is_empty():
 		return
 	if _action == "fuel" or _action == "supply-pay" or (_action == "combat" and _combat_step < 2):
@@ -179,7 +182,7 @@ func _next_phase() -> void:
 		return
 	if not _game.state.pending.is_empty() or _game.state.outcome != "":
 		return
-	var result: Dictionary = _game.advance()
+	var result := _dispatch({"type": "advance"})
 	if result.ok:
 		_unit_id = ""
 		_selected_hex = ""
@@ -189,6 +192,14 @@ func _next_phase() -> void:
 	if not result.ok and action != "":
 		_action = action
 	_apply(result, action)
+
+
+func _dispatch(action: Dictionary) -> Dictionary:
+	return _session.dispatch({"kind": "command", "revision": _session.revision(), "action": action})
+
+
+func _submit(command: Dictionary, panel: String) -> void:
+	_apply(_dispatch(command), panel)
 
 
 func _apply(result: Dictionary, action: String) -> void:
@@ -417,7 +428,7 @@ func _unit_drawer() -> void:
 	_kv("模式", "移动面" if unit.get("moveMode", false) else "战斗面")
 	_plot_reach()
 	if _game.state.phase == Phase.MOVEMENT and not _game.state.spent.has(_unit_id) and unit.get("combat", false):
-		_add_action("翻面", func(): _apply(_game.flip_unit(_unit_id), "unit"))
+		_add_action("翻面", func(): _submit({"type": "flip", "unitId": _unit_id}, "unit"))
 		if Fuel.needs_fuel(unit, _game.actor()):
 			_add_action("供油 1T", _show.bind("fuel"), true)
 	if _game.state.phase in [Phase.COMBAT, Phase.EXPLOITATION]:
@@ -456,7 +467,7 @@ func _select_unit(id: String) -> void:
 
 
 func _confirm_move() -> void:
-	_apply(_game.move_unit(_unit_id, _target), "")
+	_submit({"type": "move", "unitId": _unit_id, "target": _target}, "")
 
 
 func _fuel_drawer() -> void:
@@ -466,7 +477,8 @@ func _fuel_drawer() -> void:
 	_kv("单位", unit.name)
 	_payment_lines(_game.payment_sources(unit, cost), cost)
 	_add_action("取消", _show.bind("unit"))
-	var confirm := _add_action("支付完成", func(): _apply(_game.fuel_unit(_unit_id, _payment_selected), "unit"), true)
+	var confirm := _add_action("支付完成", func():
+		_submit({"type": "fuel", "unitId": _unit_id, "source": _payment_selected}, "unit"), true)
 	confirm.disabled = _payment_selected == ""
 
 
@@ -521,7 +533,8 @@ func _supply_drawer() -> void:
 				_payment_lines(row.payments, row.cost)
 				_hud.note.text = "本阶段待处理 %s 堆" % _pending_supply_count(rows)
 				_add_action("返回", _show.bind("supply"))
-				var confirm := _add_action("支付完成", func(): _apply(Supply.choose(_game, _supply_hex, _payment_selected), "supply"), true)
+				var confirm := _add_action("支付完成", func(): _submit({"type": "supply-choose",
+					"hex": _supply_hex, "source": _payment_selected}, "supply"), true)
 				confirm.disabled = _payment_selected == ""
 				return
 		_row("该堆叠已处理。")
@@ -554,7 +567,7 @@ func _supply_drawer() -> void:
 
 
 func _forage(id: String) -> void:
-	_apply(Supply.forage(_game, id), "supply")
+	_submit({"type": "supply-forage", "unitId": id}, "supply")
 
 
 func _pending_supply_count(rows: Array) -> int:
@@ -568,7 +581,7 @@ func _select_supply(hex: String) -> void:
 
 
 func _roll_supply(hex: String) -> void:
-	_apply(Supply.choose(_game, hex, ""), "supply")
+	_submit({"type": "supply-choose", "hex": hex}, "supply")
 
 
 func _attrition_drawer(pending: Dictionary) -> void:
@@ -597,7 +610,7 @@ func _attrition_drawer(pending: Dictionary) -> void:
 		var allocation := {}
 		for id: String in fields:
 			allocation[id] = int(fields[id].value)
-		_apply(Supply.assign(_game, allocation), "supply"), true)
+		_submit({"type": "supply-assign-losses", "losses": allocation}, "supply"), true)
 
 
 func _combat_drawer() -> void:
@@ -676,8 +689,9 @@ func _combat_declare(battle: Dictionary) -> void:
 		var roll := _add_action("守方宣布", func():
 			_result_step = 0
 			_advance_ids = []
-			_apply(LandCombat.roll(_game, _attackers, battle.hex, _combat_pay.attacker, _combat_pay.defender,
-				_attack_lead, _defend_lead), "combat"), true)
+			_submit({"type": "combat-roll", "attackers": _attackers, "hex": battle.hex,
+				"attackSource": _combat_pay.attacker, "defenseSource": _combat_pay.defender,
+				"attackerLead": _attack_lead, "defenderLead": _defend_lead}, "combat"), true)
 		roll.disabled = _defend_lead == ""
 
 
@@ -731,12 +745,13 @@ func _combat_result(report: Dictionary) -> void:
 				_result_step = 1
 				_render()
 			else:
-				_apply(LandCombat.settle(_game, 0, 0, true), ""), true)
+				_submit({"type": "combat-settle", "attackingLosses": 0, "defendingLosses": 0}, ""), true)
 	else:
 		_row("可选战果" if optional else "确认战果", Style32.TITLE)
 		var a := _loss_choice(report.attacker, report.attackers, "攻方")
 		var d := _loss_choice(report.defender, report.defenders, "守方")
-		_add_action("确认战果", func(): _apply(LandCombat.settle(_game, a.selected, d.selected, true), ""), true)
+		_add_action("确认战果", func(): _submit({"type": "combat-settle",
+			"attackingLosses": a.selected, "defendingLosses": d.selected}, ""), true)
 
 
 func _loss_choice(result: Dictionary, ids: Array, side: String) -> OptionButton:
@@ -765,7 +780,8 @@ func _retreat_drawer(pending: Dictionary) -> void:
 	options.item_selected.connect(func(index: int) -> void:
 		_map.preview = pending.routes[index]
 		_map.queue_redraw())
-	_add_action("确认撤退", func(): _apply(LandCombat.choose_retreat_path(_game, pending.routes[options.selected]), ""), true)
+	_add_action("确认撤退", func(): _submit({"type": "combat-retreat",
+		"path": pending.routes[options.selected]}, ""), true)
 
 
 func _advance_drawer(pending: Dictionary) -> void:
@@ -777,8 +793,8 @@ func _advance_drawer(pending: Dictionary) -> void:
 		_tile(grid, _game.state.units[id], _advance_ids.has(id), _mark_advance.bind(id))
 	_map.selected = pending.hex
 	_hud.note.text = "已选 %s 枚  ·  点防御格推进" % _advance_ids.size()
-	_add_action("不推进", func(): _apply(LandCombat.advance_after_combat(_game, []), ""))
-	var confirm := _add_action("确认推进", func(): _apply(LandCombat.advance_after_combat(_game, _advance_ids), ""), true)
+	_add_action("不推进", func(): _submit({"type": "combat-advance", "units": []}, ""))
+	var confirm := _add_action("确认推进", func(): _submit({"type": "combat-advance", "units": _advance_ids}, ""), true)
 	confirm.disabled = _advance_ids.is_empty()
 
 

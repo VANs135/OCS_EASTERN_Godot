@@ -22,6 +22,9 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
 	expect.call(not session.dispatch({"kind": "command", "revision": 9,
 		"action": {"type": "advance"}}).ok, "会话适配 · 过期修订被拒绝")
+	var malformed: Dictionary = session.dispatch({"kind": "command", "action": {"type": "combat-roll",
+		"attackers": [123], "hex": "19.28"}})
+	expect.call(malformed.get("errorCode") == "invalid_command_action", "会话适配 · 拒绝格式错误的参战名单")
 	compare.call(session.revision(), 0, "会话适配 · 拒绝不改修订")
 
 	var advanced: Dictionary = session.dispatch({"kind": "command", "action": {"type": "advance"}})

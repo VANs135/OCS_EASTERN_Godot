@@ -5,6 +5,7 @@ extends RefCounted
 ## 玩家回合的后半段委托给作品层共用阶段。
 
 const Result := preload("res://scripts/core/result.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
@@ -104,7 +105,7 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 
 static func _complete_refit(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "aircraft-refit":
+	if str(cursor.get("phase", "")) != Phase.AIRCRAFT_REFIT:
 		return Result.failure("refit_phase", "当前不是飞机整备阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束飞机整备")
@@ -112,14 +113,14 @@ static func _complete_refit(state: Dictionary, actor: String, data: Dictionary) 
 	for piece: Dictionary in state.get("opening", {}).get("pieces", []):
 		if piece.get("side") == actor and CampaignCombat.off_map_air_support(data, piece.get("location", {})):
 			piece["active"] = int(state.get("turn", 1)) <= int(windows.get(actor, 0))
-	state["cursor"] = {"phase": "reinforcement", "phasing": actor, "first": str(cursor.get("first", actor))}
+	state["cursor"] = Phase.advance_cursor(cursor.merged({"first": actor}), actor)
 	state["window"] = {"stage": "opening", "turn": int(state.get("turn", 1)), "side": actor, "placed": []}
 	return Result.success(state)
 
 
 static func _complete_reinforcement(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "reinforcement":
+	if str(cursor.get("phase", "")) != Phase.REINFORCEMENT:
 		return Result.failure("reinforcement_phase", "当前不是增援阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束增援")
@@ -130,7 +131,7 @@ static func _complete_reinforcement(state: Dictionary, actor: String, data: Dict
 	if not pending.is_empty() or not FixedReinforcements.supply_choices(state, data, actor).is_empty():
 		return Result.failure("arrivals_pending", "先落位本回合的增援算子与补给")
 	FixedReinforcements.settle_hq_supply(state, data, actor)
-	state["cursor"] = {"phase": "movement", "phasing": actor, "first": str(cursor.get("first", actor))}
+	state["cursor"] = Phase.advance_cursor(cursor.merged({"first": actor}), actor)
 	state["moved"] = []
 	state["movementSegment"] = "movement"
 	state["groundMovement"] = {}
@@ -139,13 +140,13 @@ static func _complete_reinforcement(state: Dictionary, actor: String, data: Dict
 
 static func _complete_movement(state: Dictionary, actor: String) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "movement":
+	if str(cursor.get("phase", "")) != Phase.MOVEMENT:
 		return Result.failure("movement_phase", "当前不是移动阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束移动阶段")
 	state.erase("supplyPhase")
 	state.erase("movementSegment")
-	state["cursor"] = {"phase": "supply", "phasing": actor, "first": str(cursor.get("first", actor))}
+	state["cursor"] = Phase.advance_cursor(cursor.merged({"first": actor}), actor)
 	return Result.success(state)
 
 

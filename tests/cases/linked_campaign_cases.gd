@@ -35,6 +35,11 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 		"TFB 接缝原印刷边停止图外补给")
 	expect.call(state.weatherRolls.is_empty() and state.weatherByGroup["tfb"].flight == "normal"
 		and state.weatherByGroup["third-winter"].flight == "normal", "戈梅利–基辅首回合使用发行册的干燥与正常飞行")
+	var opening: Dictionary = state.openingData.record.state
+	expect.call(opening.units.size() == 281 and opening.aircraft.size() == 38
+		and opening.airOffMap.size() == 5 and not state.openingData.reinforcements.is_empty()
+		and opening.date == state.date and opening.rng == state.rng,
+		"联动会话装配戈梅利–基辅初设、专属增援和同一随机序列")
 	var unscheduled := Setup.prepare("tfb-ttw", "january", 4321)
 	expect.call(unscheduled.ok and not Setup.next_weather(unscheduled.value, unscheduled.value.opening.start).ok,
 		"未核实战役首回合须显式提供剧本天气")

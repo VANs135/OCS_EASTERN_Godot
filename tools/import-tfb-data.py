@@ -6,6 +6,10 @@ import json
 RULES = ["phase.reaction"]
 PROVIDES = ["opening", "reinforcements", "victory"]
 SCENARIO_FILES = ("meta", "setup", "reinforcements", "objectives")
+# The TFB scenario booklet assigns A/B to Third Winter and C/D to TFB.
+LINKED_BOARDS = {"06-gomel-kiev-offensive": {
+    "id": "tfb-ttw", "sources": {"A": "third-winter", "B": "third-winter", "C": "tfb", "D": "tfb"},
+}}
 
 
 def read(path):
@@ -72,11 +76,14 @@ def main():
             (target / filename).write_bytes(raw)
             hashes[filename] = hashlib.sha256(raw).hexdigest()
         title = meta.get("title") or meta["name_zh"]
-        write(target / "scenario.json", {
+        manifest = {
             "scenarioId": source.name, "workId": "tfb", "name": title, "status": "data-ready",
             "seriesVersion": "4.3", "implementationVersion": 1,
             "requiredSeriesRules": RULES, "provides": PROVIDES, "data": {"sha256": hashes},
-        })
+        }
+        if source.name in LINKED_BOARDS:
+            manifest["board"] = LINKED_BOARDS[source.name]
+        write(target / "scenario.json", manifest)
         registry.append({"scenarioId": source.name, "number": meta["scenario"],
                          "status": "data-ready", "playable": False})
     if [row["number"] for row in registry] != list(range(1, 8)):

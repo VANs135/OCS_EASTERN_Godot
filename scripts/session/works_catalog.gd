@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 作品与剧本目录：菜单、开局请求和会话装配共用的唯一选择来源。
-## 显示字段与入口配置住在 data/catalog/works.json；可玩性登记仍以各作 scenarios/registry.json 为准。
+## 目录的显示与入口配置覆盖各作 scenarios/registry.json 中的全部剧本。
 ## 本服务只做读取和一致性校验，不判断规则是否可实现。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -77,6 +77,8 @@ static func _work(raw: Variant, seen_works: Dictionary, seen_scenarios: Dictiona
 		if not checked.ok:
 			return checked
 		rows.append(checked.value)
+	if rows.size() != registry.value.size():
+		return Result.failure("catalog:scenarios", "作品 %s 的目录漏列了已登记剧本" % work_id)
 	return Result.success({"work": work, "scenarios": rows})
 
 

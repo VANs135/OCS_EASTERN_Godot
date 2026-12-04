@@ -3,6 +3,7 @@ extends RefCounted
 const Catalog := preload("res://works/crimea/data/catalog.gd")
 const Opening := preload("res://works/crimea/runtime/opening.gd")
 const Linked := preload("res://scripts/session/linked_campaigns.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -32,9 +33,37 @@ static func run(ctx: Dictionary) -> void:
 			var opening := Opening.prepare(id, 123)
 			expect.call(opening.ok and not opening.value.weather.rolled,
 				"%s 装配首回合预设天气：%s" % [id, opening.get("errorMessage", "")])
+			if opening.ok:
+				_check_record(opening.value, expect)
 	expect.call(initial_count == 741 and arrival_count == 77, "全部初设与印刷增援块计数可复验")
 	_independent(scenarios, expect)
 	_linked(expect)
+
+
+static func _check_record(opening: Dictionary, expect: Callable) -> void:
+	var record: Dictionary = opening.record
+	var state: Dictionary = record.state
+	var setup: Dictionary = opening.scenario.setup
+	var placed_count: int = state.units.size() + state.aircraft.size() + state.markers.size()
+	for pieces: Array in state.offMap.values():
+		placed_count += pieces.size()
+	expect.call(placed_count + state.pendingPlacements.size()
+		== setup.units.size() + setup.markers.size() + setup.air.size(), "初设记录保留所有单位、标记和飞机行")
+	expect.call(record.revision == 0 and record.receipts.is_empty() and state.kind == "setup"
+		and state.cursor == Phase.player_turn_start(opening.firstSide) and state.setupSide == opening.setupFirst
+		and state.weather == opening.weather and state.rng == opening.rng,
+		"初设记录保留阶段起点、玩家、首日天气和固定骰序")
+	expect.call(state.units.values().all(func(unit: Dictionary) -> bool:
+		return opening.map.hexes[unit.hex].on_map and opening.unitDefinitions.has(unit.definitionId)),
+		"固定部队具备有效地图位置和单位母库 ID")
+	expect.call(state.pendingPlacements.values().all(func(piece: Dictionary) -> bool:
+		return not piece.has("hex") and piece.side in ["axis", "soviet"]),
+		"范围、机场和任意格保留待布设状态及阵营")
+	expect.call(state.randomDraws == setup.random_draws and state.pools == setup.pools
+		and state.deadPile == setup.dead_pile, "随机请求、池与死堆原样进入初设记录")
+	if state.scenarioId == "01-rite-of-passage":
+		expect.call(state.units.size() == 40 and state.offMap.odessa.size() == 8
+			and state.pendingPlacements.size() == 20, "01 分出奥德萨盒、范围布设与飞机选址")
 
 
 static func _independent(scenarios: Dictionary, expect: Callable) -> void:

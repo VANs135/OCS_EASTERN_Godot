@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 作品目录与显式开局请求：菜单、桥和盘面共用的选择来源。
-## 目录只登记已有入口的剧本；登记表里的其余剧本保持未开放。
+## 全部剧本可查，进入对局仍由各条目的开放状态决定。
 
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
@@ -16,8 +16,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var works: Array = catalog.value.works
 	var scenarios: Array = catalog.value.scenarios
-	expect.call(works.size() == 2, "目录登记两作")
-	expect.call(scenarios.size() == 10, "目录登记十个剧本（第三冬 9 + 斯摩棱斯克 1）")
+	expect.call(works.size() == 4 and scenarios.size() == 31, "目录登记四作共 31 个剧本")
 
 	var keys := {}
 	for entry: Dictionary in scenarios:
@@ -25,10 +24,16 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(keys.size() == scenarios.size(), "作品与剧本键不重复")
 
 	var by_work := {}
+	var locked := 0
 	for entry: Dictionary in scenarios:
 		by_work[entry.workId] = int(by_work.get(entry.workId, 0)) + 1
+		if entry.status == "locked":
+			locked += 1
+			expect.call(OpeningRequest.validate(OpeningRequest.make(entry)).get("errorCode") == "opening:locked",
+				"%s 可查，未接会话时拒绝启动" % entry.scenarioId)
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
-	expect.call(by_work.get("smolensk", 0) == 1, "斯摩棱斯克只登记已有对局入口的维捷布斯克")
+	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7
+		and by_work.get("crimea", 0) == 7 and locked == 21, "其余三作登记全部数据包，21 项只可查看")
 
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")

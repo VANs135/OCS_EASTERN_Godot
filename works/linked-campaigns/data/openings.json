@@ -15,7 +15,8 @@
     {
       "id": "gomel-kiev",
       "start": "1943-09-26",
-      "status": "awaiting-verified-setup",
+      "status": "data-loaded",
+      "scenarioId": "06-gomel-kiev-offensive",
       "source": "TFB Scenarios pp.26–27",
       "end": "1943-11-05",
       "turns": 13,

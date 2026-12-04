@@ -4,6 +4,8 @@ const Opening := preload("res://works/tfb/runtime/opening.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const Topology := preload("res://scripts/data/board_topology.gd")
+const Maps := preload("res://works/linked-campaigns/data/board.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 
 
@@ -13,17 +15,25 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(registry.ok and registry.value.document.scenarios.size() == 7, "TFB 七个剧本入库")
 	if not registry.ok:
 		return
-	var counts := [702, 670, 233, 123, 40, 281, 124]
+	var linked := Maps.load_map("tfb-ttw")
+	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
+	if not linked.ok:
+		return
+	var counts := [702, 670, 233, 123, 46, 281, 124]
 	for entry: Dictionary in registry.value.document.scenarios:
-		var ready := Opening.create(entry.scenarioId, 1977)
+		var board: Dictionary = linked.value if entry.number == 6 else {}
+		var ready := Opening.create(entry.scenarioId, 1977, board)
 		expect.call(ready.ok, "%s 可构建初设：%s" % [entry.scenarioId, ready.get("errorMessage", "")])
 		if not ready.ok:
 			continue
 		var data: Dictionary = ready.value.data
 		var state: Dictionary = ready.value.record.state
 		expect.call(state.units.size() == counts[entry.number - 1], "TFB 绑定真实盘面格和算子数量")
+		expect.call(state.aircraft.size() + state.airOffMap.size() + state.airPending.size()
+			== data.setup.get("air_units", []).size(), "TFB 三类飞机初设无重复或遗失")
 		expect.call(state.cursor.phase == Phase.AIRCRAFT_REFIT and state.cursor.first == data.meta.first_player
-			and state.setupSide == data.meta.setup_order and state.rng == Rng.create_rng_state(1977),
+			and state.setupSide == data.meta.setup_order and state.rng.seed == Rng.create_rng_state(1977).seed
+			and state.rng.drawCount == state.partisanDraws.size(),
 			"TFB 开局采用通规阶段、剧本规定的先手和确定性随机数")
 		expect.call(ready.value.compiled.workId == "tfb" and ready.value.compiled.scenarioId == entry.scenarioId,
 			"装配同时保留 TFB 作品层和当前剧本层身份")
@@ -37,10 +47,30 @@ static func run(ctx: Dictionary) -> void:
 			5:
 				expect.call(Opening.arrivals_on(data, data.meta.start, "axis").is_empty(),
 					"05 没有增援，不套用战役到达表")
+				var aircraft: Array = state.aircraft.values()
+				expect.call(aircraft.size() == 3 and state.airPending.is_empty()
+					and aircraft[0].hex == aircraft[1].hex and aircraft[1].reduced
+					and aircraft[2].hex != aircraft[0].hex, "05 三架飞机按两个指定机场开局，保留减员")
+				var found := {}
+				for draw: Dictionary in state.partisanDraws:
+					var unit: Dictionary = state.units[draw.unitId]
+					if unit.active and unit.side == "soviet" and unit.hex == draw.hex:
+						found[unit.ref] = true
+				var replay := Opening.create(entry.scenarioId, 1977)
+				expect.call(found.size() == 6 and state.partisanPool.size() == 2
+					and state.partisanPool.all(func(ref: String) -> bool: return not found.has(ref))
+					and replay.ok and replay.value.record.state.partisanDraws == state.partisanDraws,
+					"05 六枚活跃游击队不重复、两枚留池、相同种子重放一致")
 				var denied := Compiled.veto(ready.value.compiled, "groundMove", {"activeGarrison": true})
 				expect.call(denied.ok and denied.value.code == "tfb:garrison-static" and denied.value.layer == "work",
 					"通规层的裁定入口执行 TFB 作品否决链")
 			6:
+				expect.call(state.aircraft.size() == 38 and state.airOffMap.size() == 5
+					and state.airPending.is_empty(), "06 的固定飞机与离图飞机分开落位")
+				var ground: Array = state.units.values()
+				var air: Array = state.aircraft.values()
+				expect.call(data.board.snapshot.id == "tfb-ttw" and _correct_group(data.board, ground)
+					and _correct_group(data.board, air), "06 全部落子按印刷图组投影：A/B 第三冬、C/D TFB")
 				var from_ttw: Dictionary = data.counters["Sov 33 Arty Bde"]
 				expect.call(from_ttw.sourceWork == "third-winter"
 					and data.counters["Ge 2.Pz KG Schmidthuber"].sourceWork == "tfb",
@@ -51,3 +81,15 @@ static func run(ctx: Dictionary) -> void:
 					"07 不为缺少地图的部署编造坐标")
 	var unknown := Opening.create("../registry", 1)
 	expect.call(not unknown.ok and unknown.errorCode == "tfb:scenario", "未登记剧本拒绝进入开局")
+	var isolated := Opening.create("06-gomel-kiev-offensive", 1977)
+	expect.call(not isolated.ok and isolated.errorCode == "tfb:setup-map", "06 拒绝使用同印刷格号的 TFB 独立地图")
+
+
+static func _correct_group(board: Dictionary, pieces: Array) -> bool:
+	for row: Dictionary in pieces:
+		var at: Dictionary = row.at
+		var group := "third-winter" if at.map in ["A", "B"] else "tfb"
+		var printed := "%s%d.%d" % [at.map, at.col, at.row]
+		if row.mapGroup != group or row.hex != Topology.to_world(board, group, printed):
+			return false
+	return true

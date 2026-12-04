@@ -105,6 +105,190 @@
           "entry": "scene",
           "scene": "res://works/smolensk/view/table.tscn",
           "note": "斯摩棱斯克入门剧本：一个轴心玩家回合，用来验证同一菜单进入第二作。"
+        },
+        {
+          "scenarioId": "01-smolensk-campaign", "number": 1,
+          "title": "斯摩棱斯克战役", "titleEn": "Smolensk Campaign",
+          "date": "1941-07-08", "turns": "19", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/01-smolensk-campaign/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "02-short-campaign", "number": 2,
+          "title": "短战役", "titleEn": "Short Campaign",
+          "date": "1941-07-08", "turns": "8", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/02-short-campaign/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "03-late-july-start", "number": 3,
+          "title": "七月下旬开局", "titleEn": "Late July Start",
+          "date": "1941-07-22", "turns": "15", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/03-late-july-start/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "04-first-counteroffensive", "number": 4,
+          "title": "第一次反攻", "titleEn": "1st Counteroffensive",
+          "date": "1941-07-22", "turns": "4", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/04-first-counteroffensive/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "05-early-august-start", "number": 5,
+          "title": "八月上旬开局", "titleEn": "Early August Start",
+          "date": "1941-08-08", "turns": "10", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/05-early-august-start/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "06-second-counteroffensive", "number": 6,
+          "title": "第二次反攻", "titleEn": "2nd Counteroffensive",
+          "date": "1941-08-08", "turns": "5", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/06-second-counteroffensive/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        },
+        {
+          "scenarioId": "07-third-counteroffensive", "number": 7,
+          "title": "第三次反攻", "titleEn": "3rd Counteroffensive",
+          "date": "1941-08-26", "turns": "5", "maps": "斯摩棱斯克地图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/smolensk/scenarios/07-third-counteroffensive/scenario.json",
+          "note": "剧本数据已入库，等待原生多回合与存档接入。"
+        }
+      ]
+    },
+    {
+      "workId": "tfb",
+      "title": "被遗忘的战役",
+      "subtitle": "THE FORGOTTEN BATTLES",
+      "registry": "res://works/tfb/scenarios/registry.json",
+      "scenarios": [
+        {
+          "scenarioId": "01-red-army-resurgent", "number": 1,
+          "title": "红军再起", "titleEn": "The Red Army Resurgent",
+          "date": "1943-09-26", "turns": "63", "maps": "A–D 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/01-red-army-resurgent/scenario.json",
+          "note": "初设和增援已入库。一枚夜战飞机待核对，对局尚未开放。"
+        },
+        {
+          "scenarioId": "02-liberation-offensive", "number": 2,
+          "title": "解放攻势", "titleEn": "The Liberation Offensive",
+          "date": "1944-01-26", "turns": "27", "maps": "A–D 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/02-liberation-offensive/scenario.json",
+          "note": "初设和增援已入库，等待原生回合接入。"
+        },
+        {
+          "scenarioId": "03-vitebsk-winter-siege", "number": 3,
+          "title": "维捷布斯克：冬季围城", "titleEn": "Vitebsk: The Winter Siege",
+          "date": "1943-12-15", "turns": "6", "maps": "B 图", "kind": "短剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/03-vitebsk-winter-siege/scenario.json",
+          "note": "初设和增援已入库，等待原生回合接入。"
+        },
+        {
+          "scenarioId": "04-festung-kovel", "number": 4,
+          "title": "科韦利要塞", "titleEn": "Festung Kovel",
+          "date": "1944-03-29", "turns": "7", "maps": "C 图", "kind": "短剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/04-festung-kovel/scenario.json",
+          "note": "初设和增援已入库，等待原生回合接入。"
+        },
+        {
+          "scenarioId": "05-partisan-army", "number": 5,
+          "title": "游击队军团", "titleEn": "The Partisan Army",
+          "date": "1944-02-19", "turns": "3", "maps": "C 图东段", "kind": "短剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
+          "note": "三个回合。指定机场和随机游击队已接入初设，回合流程待接。"
+        },
+        {
+          "scenarioId": "06-gomel-kiev-offensive", "number": 6,
+          "title": "戈梅利–基辅攻势", "titleEn": "The Gomel-Kiev Offensive",
+          "date": "1943-09-26", "turns": "13", "maps": "第三冬 A/B、TFB C/D", "kind": "联动剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/06-gomel-kiev-offensive/scenario.json",
+          "note": "联动初设已落到拼接地图，完整联动对局待接。"
+        },
+        {
+          "scenarioId": "07-fighting-retreat", "number": 7,
+          "title": "退却", "titleEn": "Fighting Retreat",
+          "date": "1943-11-08", "turns": "7", "maps": "C/D 图", "kind": "附赠剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/tfb/scenarios/07-fighting-retreat/scenario.json",
+          "note": "两枚算子的原印刷格 E18.22 超出 C/D 图范围，待核对。"
+        }
+      ]
+    },
+    {
+      "workId": "crimea",
+      "title": "克里米亚",
+      "subtitle": "CRIMEA: CONQUEST & LIBERATION",
+      "registry": "res://works/crimea/scenarios/registry.json",
+      "scenarios": [
+        {
+          "scenarioId": "01-rite-of-passage", "number": 1,
+          "title": "通往克里米亚之门", "titleEn": "Rite of Passage",
+          "date": "1941-09-26", "turns": "28", "maps": "F 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/01-rite-of-passage/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+        },
+        {
+          "scenarioId": "02-tiger-by-the-tail", "number": 2,
+          "title": "虎尾", "titleEn": "Tiger by the Tail",
+          "date": "1941-12-26", "turns": "20", "maps": "F 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/02-tiger-by-the-tail/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+        },
+        {
+          "scenarioId": "03-eviction-notice", "number": 3,
+          "title": "逐客通知", "titleEn": "Eviction Notice",
+          "date": "1942-05-08", "turns": "4", "maps": "F 图", "kind": "短剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+        },
+        {
+          "scenarioId": "04-sturgeon-catch", "number": 4,
+          "title": "捕鲟行动", "titleEn": "Sturgeon Catch",
+          "date": "1942-06-05", "turns": "10", "maps": "F 图", "kind": "短剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/04-sturgeon-catch/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+        },
+        {
+          "scenarioId": "05-cross-of-iron", "number": 5,
+          "title": "铁十字", "titleEn": "Cross of Iron",
+          "date": "1943-09-26", "turns": "36", "maps": "F 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/05-cross-of-iron/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+        },
+        {
+          "scenarioId": "06-sword-of-damocles", "number": 6,
+          "title": "达摩克利斯之剑", "titleEn": "Sword of Damocles",
+          "date": "1944-01-26", "turns": "27", "maps": "第三冬地图与 F 图", "kind": "联动剧本",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/06-sword-of-damocles/scenario.json",
+          "note": "归属第三冬＋克里米亚 1 月联动。合并初设已装配，等待联动对局入口。"
+        },
+        {
+          "scenarioId": "07-liberation-offensive", "number": 7,
+          "title": "解放攻势", "titleEn": "The Liberation Offensive",
+          "date": "1944-04-08", "turns": "11", "maps": "F 图", "kind": "战役",
+          "status": "locked", "modes": ["solo"],
+          "dataPack": "works/crimea/scenarios/07-liberation-offensive/scenario.json",
+          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
         }
       ]
     }

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 独立 TFB 的开局入口。通规提供记录、阶段顺序、行动方与骰序。
+## TFB 剧本的开局入口。联动会话提供对应的拼接板，通规提供记录、阶段顺序、行动方与骰序。
 ## 作品专规和剧本数据在进入盘面前装配，同一入口可用于未来的会话或回放。
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Topology := preload("res://scripts/data/board_topology.gd")
@@ -8,6 +8,7 @@ const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const PoolDraw := preload("res://scripts/rules/series/pool_draw.gd")
 const Series := preload("res://scripts/rules/series/ruleset.gd")
 const WorkRules := preload("res://works/tfb/rules/ruleset.gd")
 
@@ -15,7 +16,7 @@ const ROOT := "res://works/tfb/"
 const PACK_FILES := ["scenario", "meta", "setup", "reinforcements", "objectives"]
 
 
-static func load_pack(scenario_id: String) -> Dictionary:
+static func load_pack(scenario_id: String, linked_board := {}) -> Dictionary:
 	var registry := JsonFile.read(ROOT + "scenarios/registry.json")
 	if not registry.ok:
 		return registry
@@ -46,15 +47,22 @@ static func load_pack(scenario_id: String) -> Dictionary:
 	var counters: Dictionary = catalog.value.document
 	data["counters"] = counters.definitions.merged(counters.borrowedByScenario.get(scenario_id, {}))
 	data["formations"] = counters.formations
-	var board := Topology.load_snapshot(ROOT + "data/map.json", "tfb")
-	if not board.ok:
-		return board
-	data["board"] = board.value
+	var board_config: Dictionary = data.scenario.get("board", {})
+	var map_id := str(board_config.get("id", "tfb"))
+	if map_id == "tfb":
+		var board := Topology.load_snapshot(ROOT + "data/map.json", "tfb")
+		if not board.ok:
+			return board
+		data["board"] = board.value
+	elif linked_board.get("snapshot", {}).get("id") == map_id:
+		data["board"] = linked_board
+	else:
+		return Result.failure("tfb:setup-map", "剧本 %s 需要 %s 地图" % [scenario_id, map_id])
 	return Result.success(data)
 
 
-static func create(scenario_id: String, seed: float) -> Dictionary:
-	var loaded := load_pack(scenario_id)
+static func create(scenario_id: String, seed: float, linked_board := {}) -> Dictionary:
+	var loaded := load_pack(scenario_id, linked_board)
 	if not loaded.ok:
 		return loaded
 	var data: Dictionary = loaded.value
@@ -82,30 +90,107 @@ static func create(scenario_id: String, seed: float) -> Dictionary:
 			off_map.append(row)
 			continue
 		var printed := "%s%d.%d" % [at.map, at.col, at.row]
-		var hex := Topology.to_world(data.board, "tfb", printed)
+		var hex := _world_hex(data, printed)
 		if not data.board.hexes.get(hex, {}).get("on_map", false):
 			unresolved.append({"ref": ref, "printedHex": printed, "reason": "missing-map-hex"})
 			continue
 		var id := "%s:%d" % [scenario_id, index + 1]
-		units[id] = {"id": id, "ref": ref, "definition": definition.definition.id,
-			"sourceWork": definition.sourceWork, "side": row.side, "hex": hex,
-			"reduced": row.get("face", "") == "reduced", "organic": row.get("organic", false)}
-	for row: Dictionary in data.setup.get("air_units", []):
-		if not data.counters.has(str(row.get("ref", ""))):
-			return Result.failure("tfb:counter", "初设飞机缺少定义：%s" % str(row.get("ref", "")))
+		units[id] = row.merged({"id": id, "definition": definition.definition.id,
+			"sourceWork": definition.sourceWork, "hex": hex, "mapGroup": _map_group(data, printed),
+			"reduced": row.get("reduced", false) or row.get("face", "") == "reduced",
+			"organic": row.get("organic", false)}, true)
+	var air := _place_aircraft(data, scenario_id)
+	if not air.ok:
+		return air
 	for group: Dictionary in data.reinforcements:
 		for row: Dictionary in group.entries:
 			if row.get("ref") != null and not data.counters.has(row.ref):
 				return Result.failure("tfb:counter", "增援引用缺少定义：%s" % str(row.ref))
 	var cursor := Phase.player_turn_start(data.meta.first_player)
+	var partisans := _draw_partisans(data, units, Rng.create_rng_state(seed))
+	if not partisans.ok:
+		return partisans
 	var opening := {"kind": "setup", "workId": "tfb", "scenarioId": scenario_id,
 		"turn": 1, "date": data.meta.start, "cursor": cursor,
 		"setupSide": data.meta.setup_order, "firstActor": Phase.conducted_by(cursor.phase, cursor.phasing),
-		"rng": Rng.create_rng_state(seed), "units": units, "offMap": off_map,
-		"unresolved": unresolved, "airPending": data.setup.get("air_units", []),
+		"rng": partisans.value.rng, "units": units, "offMap": off_map,
+		"partisanDraws": partisans.value.draws, "partisanPool": partisans.value.remaining,
+		"unresolved": unresolved, "aircraft": air.value.onMap, "airOffMap": air.value.offMap,
+		"airPending": air.value.pending,
 		"airUnresolved": data.setup.get("air_unresolved", [])}
 	return Result.success({"record": CommandLog.create_record(opening), "data": data,
 		"series": series.value, "compiled": compiled.value})
+
+
+## TFB 剧本册 pp.25–26。联动局 A/B 的印刷格属于第三冬，C/D 属于 TFB。
+static func _world_hex(data: Dictionary, printed: String) -> String:
+	return Topology.to_world(data.board, _map_group(data, printed), printed)
+
+
+static func _map_group(data: Dictionary, printed: String) -> String:
+	var sources: Dictionary = data.scenario.get("board", {}).get("sources", {})
+	return str(sources.get(printed.left(1), "tfb"))
+
+
+## 剧本册 p.26：从算子池等概率无放回抽取，并按印刷位置设为活跃状态。
+static func _draw_partisans(data: Dictionary, units: Dictionary, rng: Dictionary) -> Dictionary:
+	var markers: Dictionary = data.setup.get("markers", {})
+	var pool: Array = markers.get("partisan_pool", [])
+	var sites: Array = markers.get("partisans_hexes", []) if markers.get("partisans_active", false) else []
+	var draws := PoolDraw.draw_without_replacement(rng, pool, sites.size())
+	if not draws.ok:
+		return draws
+	for index in sites.size():
+		var draw: Dictionary = draws.value.draws[index]
+		var ref: String = draw.item
+		var counter: Dictionary = data.counters.get(ref, {})
+		var hex := _world_hex(data, sites[index])
+		if counter.is_empty() or not data.board.hexes.get(hex, {}).get("on_map", false):
+			return Result.failure("tfb:partisan-setup", "初设游击队缺少算子或图上格：%s %s" % [ref, sites[index]])
+		var id := "%s:partisan:%d" % [data.scenario.scenarioId, index + 1]
+		units[id] = {"id": id, "ref": ref, "definition": counter.definition.id,
+			"sourceWork": counter.sourceWork, "side": "soviet", "hex": hex,
+			"mapGroup": _map_group(data, sites[index]), "active": true,
+			"reduced": false, "organic": false}
+		draw["hex"] = hex
+		draw["unitId"] = id
+	return draws
+
+
+static func _place_aircraft(data: Dictionary, scenario_id: String) -> Dictionary:
+	var rows: Array = data.setup.get("air_units", [])
+	var on_map := {}
+	var off_map := []
+	var pending := []
+	for index in rows.size():
+		var row: Dictionary = rows[index]
+		var ref := str(row.get("ref", ""))
+		var counter: Dictionary = data.counters.get(ref, {})
+		if counter.is_empty():
+			return Result.failure("tfb:counter", "初设飞机缺少定义：%s" % ref)
+		var id := "%s:air:%d" % [scenario_id, index + 1]
+		var aircraft := row.merged({"id": id, "definition": counter.definition.id,
+			"sourceWork": counter.sourceWork}, true)
+		var entry := str(row.get("entry", ""))
+		if entry == "off_map":
+			off_map.append(aircraft)
+			continue
+		var at: Variant = row.get("at")
+		var printed := str(row.get("base", ""))
+		if at is Dictionary:
+			printed = "%s%d.%d" % [at.map, at.col, at.row]
+		if printed.is_empty() and entry == "any_airbase":
+			pending.append(aircraft)
+			continue
+		if printed.is_empty():
+			printed = entry
+		var hex := _world_hex(data, printed)
+		if not data.board.hexes.get(hex, {}).get("on_map", false):
+			return Result.failure("tfb:airbase-hex", "初设飞机机场不在图上：%s %s" % [ref, printed])
+		aircraft["hex"] = hex
+		aircraft["mapGroup"] = _map_group(data, printed)
+		on_map[id] = aircraft
+	return Result.success({"onMap": on_map, "offMap": off_map, "pending": pending})
 
 
 ## 电子库的 turn 字段是换算索引；执行窗口以印刷日期为准。

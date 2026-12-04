@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Match := preload("res://works/smolensk/runtime/match.gd")
-const Land := preload("res://works/smolensk/runtime/land_combat.gd")
+const MatchSession := preload("res://scripts/session/match_session.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Air := preload("res://works/smolensk/runtime/air_planning.gd")
 const FireSupport := preload("res://works/smolensk/rules/fire_support.gd")
@@ -82,18 +82,22 @@ static func _retreat(game: RefCounted, expect: Callable) -> void:
 	game.state.pending = {"hex": "19.28", "code": "Ao1", "attacker": {"loss": 0, "option": 1},
 		"defender": {"loss": 0, "option": 0}, "attackers": [attack], "defenders": [defender],
 		"attackerLead": attack, "defenderLead": defender, "disorganize": false, "exploit": null}
+	var session := MatchSession.from_match(game)
 	var dice_before: Dictionary = game.state.rng.duplicate()
-	var selected := Land.settle(game, 0, 0, true)
-	expect.call(selected.ok and game.state.pending.get("kind") == "retreat", "选项撤退进入独立决策")
+	var selected := _command(session, {"type": "combat-settle", "attackingLosses": 0, "defendingLosses": 0})
+	expect.call(selected.ok and game.state.pending.get("kind") == "retreat"
+		and selected.value.pending.kind == "retreat" and session.revision() == 1, "会话结算后投影进入撤退决策")
 	if not selected.ok or game.state.pending.get("kind") != "retreat":
 		return
 	var routes: Array = game.state.pending.routes
 	expect.call(routes.size() > 1 and not game.advance().ok, "多个合法退路等待选择，阶段锁定")
-	expect.call(not Land.choose_retreat_path(game, ["19.29", "19.28"]).ok, "不可退入原敌军战斗格")
+	var bad_route := _command(session, {"type": "combat-retreat", "path": ["19.29", "19.28"]})
+	expect.call(not bad_route.ok and session.revision() == 1, "非法撤退路线不推进会话修订")
 	var route: Array = routes[-1]
 	var id: String = game.state.pending.unitId
-	var applied := Land.choose_retreat_path(game, route)
-	expect.call(applied.ok and game.state.pending.is_empty() and game.state.rng == dice_before,
+	var applied := _command(session, {"type": "combat-retreat", "path": route})
+	expect.call(applied.ok and applied.value.pending.is_empty() and session.revision() == 2
+		and game.state.rng == dice_before,
 		"路线确认后继续结算，不重掷战斗骰")
 	if game.state.units.has(id):
 		expect.call(game.state.units[id].hex == route.back(), "算子落到所选退路终点")
@@ -108,8 +112,15 @@ static func _forage(game: RefCounted, expect: Callable) -> void:
 	if supply.is_empty():
 		return
 	var selected: Dictionary = supply[0]
-	var used := Supply.forage(game, selected.hqId)
-	expect.call(used.ok and game.state.supplyCaches.axis == 1 and game.state.supplyCaches.soviet == 2,
+	var session := MatchSession.from_match(game)
+	var forage := {"type": "supply-forage", "unitId": selected.hqId}
+	var used := _command(session, forage)
+	expect.call(used.ok and used.value.supplyCaches.axis == 1 and used.value.supplyCaches.soviet == 2,
 		"只扣执行方一枚缓存")
-	expect.call(game.state.forageUnits.has(selected.hqId) and not Supply.forage(game, selected.hqId).ok,
+	expect.call(game.state.forageUnits.has(selected.hqId) and not _command(session, forage).ok
+		and session.revision() == 1,
 		"覆盖 HQ，禁止同一 HQ 在回合中重复使用")
+
+
+static func _command(session: RefCounted, action: Dictionary) -> Dictionary:
+	return session.dispatch({"kind": "command", "revision": session.revision(), "action": action})
