@@ -5,9 +5,12 @@ extends RefCounted
 ## 靠专规点名格（ExitZones.SPECIAL_RAIL_HEXES）当铁路格与离图出入口用。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
+const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "res://works/third-winter/data/packs/01-opening-data.json"
@@ -47,6 +50,50 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not _has_hex(axis_zones, POI_INLAND), "B9.9 在内陆，不是离图格")
 	expect.call(CampaignRailTransport._on_rail({}, data, POI_EDGE, "axis"), "专规点名格按铁路格处理")
 	expect.call(not CampaignRailTransport._on_rail({}, data, POI_EDGE, "soviet"), "专规点名格不属苏军轨距")
+	_check_unload_command(expect, data)
+
+
+static func _check_unload_command(expect: Callable, data: Dictionary) -> void:
+	var series := CompiledRuleset.compile(CompiledRuleset.VERSION, [])
+	var work := WorkRules.assemble()
+	expect.call(series.ok and work.ok, "通规与第三冬作品规则均可编译")
+	if not series.ok or not work.ok:
+		return
+	var ordinary := CompiledRuleset.constant(series.value, WorkRules.POI_UNLOAD)
+	var exception := CompiledRuleset.constant(work.value, WorkRules.POI_UNLOAD)
+	expect.call(ordinary.ok and ordinary.value == {"value": [], "layer": "series", "rule": "OCS v4.3 §13.3c"},
+		"通规卸货出处为 §13.3c，无额外卸货格")
+	expect.call(exception.ok and exception.value ==
+		{"value": [POI_EDGE, POI_INLAND], "layer": "work", "rule": "TTW §1.2b"},
+		"作品覆盖从地图取得两处 POI，出处为 TTW §1.2b")
+	var base_data := data.duplicate()
+	base_data[WorkRules.DATA_KEY] = series.value
+	var work_data := data.duplicate()
+	work_data[WorkRules.DATA_KEY] = work.value
+	expect.call(not CampaignSupply.detrainable_hexes(base_data).has(POI_EDGE)
+		and CampaignSupply.detrainable_hexes(work_data).has(POI_EDGE), "铁路补给追溯读取同一编译裁定")
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
+	record.state.cursor = {"phase": "movement", "phasing": "axis", "first": "axis"}
+	var unit_id := "test:poi-rail"
+	record.state.opening.units[unit_id] = {"side": "axis", "kind": "land", "hex": POI_EDGE}
+	record.state.opening.hexControl[POI_EDGE] = "axis"
+	record.state.railTransport = {"turn": 1, "side": "axis", "used": 0, "aboard": [unit_id]}
+	var command := {"id": "poi-unload", "expectedRevision": 0, "action": {
+		"type": CampaignRailTransport.TYPE_UNLOAD, "unitId": unit_id, "railPathToSourceClear": true}}
+	var denied := Campaign.submit(record, "axis", command, base_data)
+	expect.call(not denied.ok and denied.errorCode == "rail_unload_hex", "通规命令拒绝在 POI 卸货")
+	var allowed := Campaign.submit(record, "axis", command, work_data)
+	expect.call(allowed.ok and unit_id not in allowed.value.record.state.railTransport.aboard,
+		"同一盘面应用第三冬专规后，铁路卸货命令成功落账")
+	command.action.railPathToSourceClear = false
+	var blocked := Campaign.submit(record, "axis", command, work_data)
+	expect.call(not blocked.ok and blocked.errorCode == "rail_unload_trace",
+		"专规 POI 仍须有通往补给源的路径")
+	command.action.railPathToSourceClear = true
+	record.state.opening.hexControl[POI_EDGE] = "soviet"
+	blocked = Campaign.submit(record, "axis", command, work_data)
+	expect.call(not blocked.ok and blocked.errorCode == "rail_unload_control",
+		"专规 POI 仍须由卸货方控制")
 
 
 static func _has_hex(zones: Array, hex: String) -> bool:

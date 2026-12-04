@@ -27,9 +27,11 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_constants(expect: Callable) -> void:
+	var work_overrides := {"rail.additionalUnloadHexes": ["work"]}
 	for key: String in Constants.VALUES:
 		expect.call(str(Constants.VALUES[key].rule).begins_with("OCS v4.3 "), "%s 带通规条款前缀" % key)
-		expect.call(Constants.VALUES[key].get("overridableAt", []).is_empty(), "%s 默认不许高层覆盖" % key)
+		expect.call(Constants.VALUES[key].get("overridableAt", []) == work_overrides.get(key, []),
+			"%s 的覆盖权限符合通规登记" % key)
 	expect.call(Constants.value_of("stacking.combatReLimit") == 10, "4.8a 堆叠上限为 10 RE")
 	expect.call(Constants.value_of("fuel.singleUnitT") == 1, "12.5c 单单位加油 1T")
 	expect.call(Fuel.SINGLE_UNIT_FUEL_COST == Constants.value_of("fuel.singleUnitT"),
@@ -122,6 +124,11 @@ static func _check_refusals(expect: Callable) -> void:
 		"constants": {"stacking.combatReLimit": {"value": 12, "rule": "TTW S09 p.62"}}}])
 	expect.call(not stacking_override.ok and stacking_override.get("errorCode") == "series:ruleset-override-forbidden",
 		"剧本不得改通规堆叠上限")
+	var scenario_unload := Rules.compile("4.3", [base_work, {
+		"layer": "scenario", "id": "08-korsun-pocket", "rulePrefix": "TTW S08", "codePrefix": "s08:",
+		"constants": {"rail.additionalUnloadHexes": {"value": ["S1.1"], "rule": "TTW S08 p.53"}}}])
+	expect.call(not scenario_unload.ok and scenario_unload.errorCode == "series:ruleset-override-forbidden",
+		"剧本不得覆盖仅开放给作品层的额外卸货格")
 	var chained := Rules.compile("4.3", [{
 		"layer": "work", "id": "third-winter", "rulePrefix": "TTW SR", "codePrefix": "ttw:",
 		"judges": {"airMission": {"rule": "TTW SR §3.2", "veto": func(_facts): return null}},

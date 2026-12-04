@@ -11,6 +11,7 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
+const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 
 const KHERSON_WEST := "D14.3"
 const KHERSON_EAST := "D15.3"
@@ -152,11 +153,7 @@ static func _railhead_hexes(opening: Dictionary, side: String) -> Array:
 	return result
 
 
-## TTW 1.2b：地图上的 Point of Interest 格是卸货格。剧本 01 由用户指定只有这两格：
-## B2.35（B 图最北缘，北侧格边单轨，图上无铁路邻边）与 B9.9（B 图铁路上的空地）。
-## 规范化格号不补零，印刷写作 B2.35 / B9.09。
-const POI_HEXES := ["B2.35", "B9.9"]
-
+## TTW 1.2b：把作品装配提供的 POI 加入当前地图的卸货格。
 static func detrainable_hexes(data: Dictionary) -> Dictionary:
 	var result := {}
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
@@ -164,7 +161,7 @@ static func detrainable_hexes(data: Dictionary) -> Dictionary:
 		var level := str(graph.cities[hex].get("level", ""))
 		if level == "Minor City" or level == "Major City":
 			result[hex] = true
-	for hex: String in POI_HEXES:
+	for hex: String in WorkRules.poi_unload_hexes(data):
 		if graph.get("neighbors", {}).has(hex):
 			result[hex] = true
 	for marker: Variant in data.get("opening", {}).get("railheads", []):

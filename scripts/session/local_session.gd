@@ -21,6 +21,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const Result := preload("res://scripts/core/result.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const ThirdWinterRules := preload("res://works/third-winter/rules/work_rules.gd")
 
 const DNEPER := "01-dnepr-battles"
 const GOTTERDAMMERUNG := "02-gotterdammerung"
@@ -73,6 +74,11 @@ static func _assemble_series(data: Dictionary) -> Dictionary:
 			str(data.get("workId", "third-winter")), str(data.get("scenarioId", "")), rules.errorMessage])
 	var assembled := data.duplicate()
 	assembled[SeriesRules.DATA_KEY] = rules.value
+	if assembled.get("workId", "third-winter") == "third-winter":
+		var work_rules := ThirdWinterRules.assemble()
+		if not work_rules.ok:
+			return work_rules
+		assembled[ThirdWinterRules.DATA_KEY] = work_rules.value
 	return Result.success(assembled)
 
 

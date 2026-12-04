@@ -17,6 +17,7 @@ const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const CampaignSupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
 
@@ -459,10 +460,11 @@ static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: Str
 
 
 static func _has_node(data: Dictionary, hex: String) -> bool:
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	# TTW 1.2b：Point of Interest 格也是卸货格。
-	if CampaignSupply.POI_HEXES.has(hex):
+	if graph.get("neighbors", {}).has(hex) and WorkRules.poi_unload_hexes(data).has(hex):
 		return true
-	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(hex, [])
+	var terrains: Array = graph.get("terrains", {}).get(hex, [])
 	for name: String in terrains:
 		if NODE_TERRAINS.has(name):
 			return true

@@ -118,7 +118,6 @@
 - `combat.torpedo_bomber_target_allowed` —— 只有测试
 - `command.error_code` —— 只有测试
 - `command.validate_receipt` —— 只有测试
-- `compiled_ruleset.constant` —— 只有测试
 - `compiled_ruleset.table` —— 只有测试
 - `consolidation.aircraft_plan` —— 只有测试
 - `consolidation.aircraft_rejection` —— 只有测试
