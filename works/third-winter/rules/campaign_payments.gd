@@ -20,7 +20,10 @@ static func open(state: Dictionary, data: Dictionary, side: String, network: Ref
 
 
 static func commit(state: Dictionary, side: String, settled: Dictionary) -> void:
-	state.opening.units = settled.units
+	for id: String in settled.units:
+		var unit: Dictionary = settled.units[id]
+		if unit.get("side") == side:
+			state.opening.units[id] = unit
 	var by_hex: Dictionary = state.get("supplyDumps", {}).get(side, {})
 	for hex: String in by_hex.keys():
 		var prior: int = int(by_hex[hex])

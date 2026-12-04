@@ -6,30 +6,92 @@ const Series := preload("res://scripts/rules/series/supply_extenders.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const Stock := preload("res://works/third-winter/rules/sp_payment.gd")
+const Extender := preload("res://works/third-winter/rules/extender.gd")
 
 const FORM := "form-campaign-extender"
 const DISMANTLE := "dismantle-campaign-extender"
+const RECALL_STE := "recall-ste"
+const DEPLOY_STE := "deploy-ste"
 
 
 static func transport_on_board(unit: Dictionary, data: Dictionary) -> bool:
-	return not _counter_stock(data).is_empty() and unit.get("kind") == "transport" \
+	return unit.get("kind") == "transport" \
 		and not str(unit.get("hex", "")).is_empty() and Transport.points(unit, data) > 0
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
-	if not _window(state, actor) or _counter_stock(data).is_empty():
+	if not _window(state, actor):
 		return Result.failure("extender_window", "当前不能在战役盘面翻面延补队")
 	match action.get("type"):
 		FORM:
 			return _form(state, actor, action.get("unitIds"), data)
 		DISMANTLE:
 			return _dismantle(state, actor, str(action.get("unitId", "")), data)
+		RECALL_STE, DEPLOY_STE:
+			return _apply_ste(state, actor, action, data)
 	return Result.failure("extender_action", "无法识别延补队命令")
+
+
+## TTW §3.6：从剧本印刷初设配发两枚专用算子。未指定图上初始位置的可用枚留在 Ready。
+static func seed_special(state: Dictionary, positions: Array, data: Dictionary) -> void:
+	if positions.is_empty():
+		return
+	var pool := Extender.ste_pool({}, data)
+	var ids := pool.keys()
+	state.opening.units = state.opening.units.duplicate()
+	for index in positions.size():
+		if index >= ids.size():
+			break
+		var id: String = ids[index]
+		state.opening.units[id] = Extender.ste_unit(id, positions[index])
+		pool.erase(id)
+	state["steHolding"] = pool
+
+
+static func ste_offers(state: Dictionary, actor: String, hex: String, unit_id: String) -> Array:
+	if actor != Extender.STE_SIDE or not state.has("steHolding") or not _window(state, actor):
+		return []
+	var offers := []
+	if state.opening.units.get(unit_id, {}).get("ste", false):
+		offers.append({"label": "取回特殊卡车延补队", "action": {"type": RECALL_STE, "unitId": unit_id}})
+	for id: String in state.steHolding:
+		if state.steHolding[id] == "ready":
+			offers.append({"label": "部署特殊卡车延补队 · %s" % hex,
+				"action": {"type": DEPLOY_STE, "unitId": id, "hex": hex}})
+	return offers
+
+
+static func _apply_ste(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	if not state.has("steHolding"):
+		return Result.failure("ste_window", "当前局面未配置特殊卡车延补队")
+	var board := {"units": state.opening.units, "cursor": state.cursor, "steHolding": state.steHolding,
+		"turn": {"step": {"kind": "player-turn"}}}
+	var id := str(action.get("unitId", ""))
+	var outcome := Extender.ste_recall(board, actor, id, data) if action.type == RECALL_STE \
+		else Extender.ste_deploy(board, actor, id, str(action.get("hex", "")), data)
+	if not outcome.ok:
+		return outcome
+	var next := state.duplicate(true)
+	next.opening.units = outcome.value.units
+	next.steHolding = outcome.value.steHolding
+	return Result.success(next)
+
+
+static func cleanup_special(state: Dictionary, actor: String) -> void:
+	if actor != Extender.STE_SIDE or not state.has("steHolding"):
+		return
+	state.steHolding = Extender.promoted_ste_pool(state.steHolding)
+
+
+static func axis_entry(state: Dictionary, actor: String, path: Array) -> void:
+	if actor != "axis" or not state.has("steHolding"):
+		return
+	Extender.return_ste_on_entry(state.opening.units, state.steHolding, Extender.STE_SIDE, path)
 
 
 ## 同格有多个组合时，优先保留玩家选中的算子，再按算子 ID 找到确定的 5 点组合。
 static func offer(state: Dictionary, actor: String, id: String, data: Dictionary) -> Dictionary:
-	if not _window(state, actor) or _counter_stock(data).is_empty() or id.is_empty():
+	if not _window(state, actor) or id.is_empty():
 		return {}
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var selected: Dictionary = units.get(id, {})
@@ -81,10 +143,6 @@ static func _catalog(data: Dictionary) -> Dictionary:
 	return data.get("view", {}).get("catalog", {})
 
 
-static func _counter_stock(data: Dictionary) -> Dictionary:
-	return _catalog(data).get("extenderStock", {})
-
-
 static func _facts(state: Dictionary, id: String, unit: Dictionary, data: Dictionary) -> Dictionary:
 	if not transport_on_board(unit, data) or unit.get("extender") != null:
 		return {}
@@ -121,24 +179,19 @@ static func _formation_plan(state: Dictionary, actor: String, ids: Variant, data
 	if actor == "soviet" and kind == "truck":
 		return Result.failure("extender_forbidden", "第三冬苏军卡车延补队按 STE 专规处理")
 	var catalog := _catalog(data)
-	var stock := _counter_stock(data)
-	for key: String in stock:
-		var definition: Dictionary = catalog.definitions.get(key, {})
+	var definitions: Dictionary = catalog.get("definitions", {})
+	for key: String in definitions:
+		var definition: Dictionary = definitions[key]
 		var printed: Dictionary = definition.get("moveProfile", {})
-		if definition.get("side") != actor or printed.get("mobility") != kind:
+		if definition.get("side") != actor or printed.get("mobility") != kind \
+				or definition.get("transport") != Series.REQUIRED_POINTS or not definition.has("extenderProfile"):
 			continue
-		var used := 0
-		for id: String in units:
-			if id not in ids and units[id].get("definition") == key:
-				used += 1
-		if used >= int(stock[key]):
-			return Result.failure("extender_stock", "对应的 5 点延补队算子已占用")
 		var reach := int(definition.get("extenderProfile", {}).get("range", 0))
 		var network := Supply.network_for(state, data, actor)
 		if reach <= 0 or not network.can_connect_extender({"hex": plan.value.hex, "range": reach, "mobility": kind}):
 			return Result.failure("extender_source", "会合格须能连接补给源才能组成延补队")
 		return Result.success({"key": key, "range": reach, "type": kind, "printedMa": float(printed.allowance), "rows": rows})
-	return Result.failure("extender_stock", "本方缺少这一类运输点数的延补队算子")
+	return Result.failure("extender_profile", "本方缺少该类型的延补队印值")
 
 
 static func _form(state: Dictionary, actor: String, ids: Variant, data: Dictionary) -> Dictionary:

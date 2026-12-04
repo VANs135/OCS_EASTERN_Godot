@@ -15,6 +15,11 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Session := preload("res://scripts/session/local_session.gd")
+const OpeningData := preload("res://scripts/data/scorpion_opening_data.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const DnieperView := preload("res://scripts/view/dnieper_view.gd")
+const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const STE_ONE := "ste:soviet:1"
@@ -36,6 +41,51 @@ static func run(ctx: Dictionary) -> void:
 	_check_capture(expect, bundle)
 	_check_form_and_dismantle(expect, bundle)
 	_check_campaign_group(expect, bundle)
+	_check_campaign_special(expect)
+
+
+static func _check_campaign_special(expect: Callable) -> void:
+	var bundle := OpeningData.read_for(BUNDLE_REL, "01-dnepr-battles")
+	expect.call(bundle.ok, "战役特殊卡车延补队初设可读")
+	if not bundle.ok:
+		return
+	var data: Dictionary = bundle.value
+	var state: Dictionary = Campaign.create_record(data.opening, 7, data).value.state
+	expect.call(state.opening.units[STE_ONE].hex == "B18.15" and state.steHolding == {STE_TWO: "ready"},
+		"印刷格落一枚特殊卡车延补队，另一枚在 Ready")
+	state.cursor = {"phase": "movement", "phasing": "soviet", "first": "soviet"}
+	state.movementSegment = "movement"
+	state.weather = {"ground": "dry"}
+	var network := CampaignSupply.network_for(state, data, "soviet")
+	network.connect_sources()
+	expect.call("B18.15" in network.draw_sources("B18.15", "truck"), "已接通的特殊延补队在通规补给网成为补给源并结束搜索")
+	var projection := DnieperView.project({"state": state, "revision": 0}, {}, data, "soviet")
+	var menu := DnieperMenu.build(state, {}, data, "soviet", "B18.15", STE_ONE, 0)
+	expect.call(projection.roster.any(func(row: Dictionary) -> bool: return row.id == STE_ONE)
+		and menu.any(func(row: Dictionary) -> bool: return row.actions[0].type == CampaignExtenders.RECALL_STE),
+		"战役名册可选特殊延补队，右键可取回")
+	var recall := Campaign.apply(state, "soviet", {"type": CampaignExtenders.RECALL_STE, "unitId": STE_ONE}, data)
+	expect.call(recall.ok and recall.value.steHolding[STE_ONE] == "moving", "战役移动段可取回特殊延补队")
+	if not recall.ok:
+		return
+	var deploy := {"type": CampaignExtenders.DEPLOY_STE, "unitId": STE_ONE, "hex": "B18.15"}
+	expect.call(Campaign.apply(recall.value, "soviet", deploy, data).get("errorCode") == "ste_not_ready",
+		"同一移动段不能重新部署 Moving 区的特殊延补队")
+	state = recall.value
+	state.cursor.phase = "cleanup"
+	var cleanup := Campaign.apply(state, "soviet", {"type": CampaignCombat.TYPE_CLEANUP_END}, data)
+	expect.call(cleanup.ok and cleanup.value.steHolding[STE_ONE] == "ready", "苏军清理把 Moving 转为 Ready")
+	if not cleanup.ok:
+		return
+	state = cleanup.value
+	state.cursor = {"phase": "movement", "phasing": "soviet", "first": "soviet"}
+	state.movementSegment = "movement"
+	var placed := Campaign.apply(state, "soviet", deploy, data)
+	expect.call(placed.ok and placed.value.opening.units[STE_ONE].hex == "B18.15", "下一次苏军移动可部署")
+	if placed.ok:
+		CampaignExtenders.axis_entry(placed.value, "axis", ["B18.15"])
+		expect.call(not placed.value.opening.units.has(STE_ONE) and placed.value.steHolding[STE_ONE] == "moving",
+			"轴心战斗单位入格后，特殊延补队无复制地回到 Moving")
 
 
 ## 3.6：两枚，且池子里只有未在地图上的那部分。
@@ -238,7 +288,7 @@ static func _check_printed_flip(expect: Callable, bundle: Dictionary, state: Dic
 
 static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
 	var created := Campaign.create_record(bundle.opening.duplicate(true), 2.0, bundle)
-	expect.call(created.ok, "战役能建立含印刷延补队库存的权威记录")
+	expect.call(created.ok, "战役能建立含印刷延补队定义的权威记录")
 	if not created.ok:
 		return
 	var record: Dictionary = created.value
@@ -260,9 +310,11 @@ static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
 	var spare: Dictionary = wagon.duplicate(true)
 	spare.merge({"definition": "transport:id:tp_004", "hex": home}, true)
 	occupied_stock.opening.units["ext-test:stock"] = spare
-	var rejected_stock := CampaignExtenders.apply(occupied_stock, "axis", {"type": CampaignExtenders.FORM,
+	var permitted := CampaignExtenders.apply(occupied_stock, "axis", {"type": CampaignExtenders.FORM,
 		"unitIds": ids}, bundle)
-	expect.call(rejected_stock.get("errorCode") == "extender_stock", "普通运输面占用同一 5 点实体算子库存")
+	expect.call(permitted.ok and permitted.value.opening.units.has("ext-test:stock")
+		and permitted.value.opening.units[ids[0]].get("extender") is Dictionary,
+		"已有一枚同面值算子时仍可用另五个已给点数组成延补队")
 	var mixed := state.duplicate(true)
 	mixed.opening.units[ids[4]].merge({"definition": "transport:id:tp_003", "mobility": "truck", "allowance": 45}, true)
 	var rejected_mixed := CampaignExtenders.apply(mixed, "axis", {"type": CampaignExtenders.FORM, "unitIds": ids}, bundle)

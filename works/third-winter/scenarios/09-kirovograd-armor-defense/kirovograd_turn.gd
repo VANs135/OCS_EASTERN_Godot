@@ -7,6 +7,8 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const Transport := preload("res://works/third-winter/rules/transport_points.gd")
+const Extenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const FixedReinforcements := preload("res://works/third-winter/rules/fixed_reinforcements.gd")
@@ -52,9 +54,15 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 
 static func _apply_action(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
+	var combat: Variant = state.get("combat")
+	if combat is Dictionary and combat.get("step") == "defender-supply":
+		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \
+			else Result.failure("combat_pending", "先选择守方战斗补给")
 	var phase := str(state.get("cursor", {}).get("phase", ""))
 	if kind == TYPE_MOVE and phase != "movement":
 		return Result.failure("movement_phase", "当前不是移动阶段")
+	if phase == "movement" and kind in [Transport.CAMPAIGN_REPACK, Extenders.FORM, Extenders.DISMANTLE]:
+		return CampaignMovement.apply(state, actor, action, data)
 	if phase == "supply":
 		return SupplyStage.apply(state, actor, action, data)
 	if kind in [CampaignMovement.TYPE_MOVE, CampaignOverrun.TYPE_OVERRUN]:

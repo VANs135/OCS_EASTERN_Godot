@@ -26,7 +26,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			str(checked.get("message", "这次突袭不合法")))
 	var combat_action := {"type": "declare-campaign-combat", "overrun": true,
 		"target": str(action.get("target", "")), "attackers": action.get("attackers", []),
-		"supply": action.get("supply", {}), "terrain": str(action.get("terrain", ""))}
+		"supply": action.get("supply", {}), "terrain": str(action.get("terrain", "")),
+		"chooseDefenderSupply": action.get("chooseDefenderSupply", false)}
 	var declared := CampaignCombat.apply(state, actor, combat_action, data)
 	if not declared.ok:
 		return declared

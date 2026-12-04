@@ -9,6 +9,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -90,6 +91,26 @@ static func run(ctx: Dictionary) -> void:
 		"type": "move-campaign-ground", "unitId": "u1", "path": [EAST]}, data)
 	expect.call(fresh.ok and CampaignKherson.used(fresh.value) == 2,
 		"新移动段重新计满 3 RE 额度")
+	_transport_ferry(data, expect)
+
+
+static func _transport_ferry(data: Dictionary, expect: Callable) -> void:
+	var truck := {"side": "axis", "kind": "transport", "combat": false, "hex": WEST,
+		"definition": "transport:id:tp_002", "allowance": 45, "mobility": "truck",
+		"transportCargoTokens": 5, "currentRe": 0}
+	var state := _state({"truck": truck, "u1": _unit("u1", EAST, 2)})
+	var crossed := CampaignMovement.apply(state, "axis", {"type": CampaignMovement.TYPE_MOVE,
+		"unitId": "truck", "path": [EAST]}, data)
+	expect.call(crossed.ok and CampaignKherson.used(crossed.value) == 2.0
+		and crossed.value.opening.units.truck.transportCargoTokens == 5,
+		"载货的 2 点卡车按 2 RE 渡运，货载不重复计费")
+	if not crossed.ok:
+		return
+	var repacked := Transport.repack_campaign(crossed.value, "axis", {"unitIds": ["truck"],
+		"divisions": [{"points": 1, "tokens": 4}, {"points": 1, "tokens": 1}]}, data)
+	expect.call(repacked.ok and CampaignKherson.ferried(repacked.value, "campaign-transport:axis:1")
+		and repacked.value.groundMovement.transportSpent["campaign-transport:axis:1"] == 45,
+		"渡运后拆分仍继承已移动和已渡运记录")
 
 
 static func _state(units: Dictionary, ice := false) -> Dictionary:

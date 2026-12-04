@@ -58,7 +58,7 @@ static func mergeable(left: Dictionary, right: Dictionary) -> bool:
 			return false
 	if int(left.get("allowance", 0)) != int(right.get("allowance", 0)):
 		return false
-	if bool(left.get("isOrganicTruck", false)) != bool(right.get("isOrganicTruck", false)):
+	if left.get("isOrganicTruck", false) or right.get("isOrganicTruck", false):
 		return false
 	if left.get("isExtender") == true or right.get("isExtender") == true:
 		return false
@@ -90,14 +90,102 @@ static func divisions_ok(rows: Array, divisions: Array, tokens_per_point := DEFA
 	var out_points := 0
 	var out_tokens := 0
 	for value: Variant in divisions:
+		if not value is Dictionary:
+			return false
 		var division: Dictionary = value
-		var count := int(division.get("points", 0))
-		var load := int(division.get("tokens", 0))
+		var count_value: Variant = division.get("points", 0)
+		var load_value: Variant = division.get("tokens", 0)
+		if not _whole(count_value) or not _whole(load_value):
+			return false
+		var count := int(count_value)
+		var load := int(load_value)
 		if not division_ok(count, load, tokens_per_point):
 			return false
 		out_points += count
 		out_tokens += load
 	return out_points == points and out_tokens == tokens
+
+
+static func _whole(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and value == floor(value)
+
+
+## §6.1f、§13.2c：重包继承原队最重的移动消耗，只有尚在移动的队伍能选一份继续。
+static func repack_movement(ids: Array, moved: Array, spent: Dictionary, active: String,
+		continue_with: Variant, output_count: int) -> Dictionary:
+	var started := false
+	var ended := false
+	var used := 0.0
+	for id: String in ids:
+		if id in moved:
+			started = true
+			ended = ended or id != active
+		used = maxf(used, float(spent.get(id, 0)))
+	var continuation := -1
+	if continue_with != null:
+		if not (continue_with is int or continue_with is float) or continue_with < 0 \
+				or continue_with >= output_count or int(continue_with) != continue_with or ended or active not in ids:
+			return Result.failure("transport_continuation", "只有正在移动的运输队可以保留续跑")
+		continuation = int(continue_with)
+	return Result.success({"started": started, "spent": used, "continuation": continuation})
+
+
+## §13.2c：算子库存按实体类型计数，允许超过较新清单的旧档减少占用。
+static func excess_stock(before: Dictionary, after: Dictionary, limits: Dictionary) -> String:
+	for key: String in limits:
+		var used := int(after.get(key, 0))
+		if used > int(limits[key]) and used > int(before.get(key, 0)):
+			return key
+	return ""
+
+
+## §13.2c：用可用印值分解总点数，降序遍历，避免重复的排列。
+static func partitions(total: int, denominations: Array, limit := 80) -> Array:
+	var ordered := denominations.duplicate()
+	ordered.sort()
+	ordered.reverse()
+	var results := []
+	_partition(total, ordered, 0, [], results, limit)
+	return results
+
+
+static func _partition(remaining: int, denominations: Array, start: int, selected: Array,
+		results: Array, limit: int) -> void:
+	if remaining == 0:
+		results.append(selected.duplicate())
+		return
+	for index in range(start, denominations.size()):
+		if results.size() >= limit:
+			return
+		var count: int = denominations[index]
+		if count < 1 or count > remaining:
+			continue
+		selected.append(count)
+		_partition(remaining - count, denominations, index, selected, results, limit)
+		selected.pop_back()
+
+
+## §13.2c：货载仍由玩家分配，每份最多按点数容纳对应 SP。
+static func cargo_partitions(total: int, points: Array, limit := 24) -> Array:
+	var results := []
+	if not points.is_empty():
+		_split_cargo(total, points, 0, [], results, limit)
+	return results
+
+
+static func _split_cargo(remaining: int, points: Array, index: int, selected: Array,
+		results: Array, limit: int) -> void:
+	var capacity := int(points[index]) * DEFAULT_TOKENS_PER_POINT
+	if index == points.size() - 1:
+		if remaining <= capacity:
+			results.append(selected + [remaining])
+		return
+	for take in range(0, mini(capacity, remaining) + 1):
+		if results.size() >= limit:
+			return
+		selected.append(take)
+		_split_cargo(remaining - take, points, index + 1, selected, results, limit)
+		selected.pop_back()
 
 
 ## §13.2e — 运输点数可被海运/铁路运输，不能被空运（"骡子"例外由作品标记）。
@@ -110,6 +198,13 @@ static func transport_cost(points: int) -> int:
 	if points <= 0:
 		return 0
 	return points
+
+
+## §4.7、§13.2e：以 RE/SP 当量计费，运输点数按自身印值，所载 SP 已包含在其中。
+static func transport_equivalent(unit: Dictionary, points: int) -> float:
+	if points > 0:
+		return float(transport_cost(points))
+	return maxf(0.0, float(unit.get("currentRe", unit.get("printedRe", 0))))
 
 
 ## §13.2a — 运输点数必须在本方其他单位移动前完成移动；它可以在暂停时用所载 SP 付燃料与建造，

@@ -23,6 +23,7 @@ const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_bar
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -122,19 +123,22 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 		if assigning and not FrontBarrage.is_army_hq(unit):
 			continue
 		var transport := phase == "movement" and CampaignExtenders.transport_on_board(unit, data)
+		var special: bool = phase == "movement" and unit.get("ste", false) == true
 		var land: bool = unit.get("combat") == true and str(unit.get("kind", "")) in ["land", "hq"]
-		if (not land and not transport) or str(unit.get("hex", "")) == "":
+		if (not land and not transport and not special) or str(unit.get("hex", "")) == "":
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		var profile := CampaignMovement.movement_profile(unit, data)
 		var strategic: bool = profile.mode == "strat"
 		var label := str(definition.get("name", id))
-		var is_extender: bool = transport and unit.get("extender") is Dictionary
-		if is_extender:
+		var is_extender: bool = (transport or special) and unit.get("extender") is Dictionary
+		if special:
+			label = "特殊卡车延补队"
+		elif is_extender:
 			label += " · 延补队"
 		var allowance: Variant = profile.get("allowance")
 		var finished := moved.has(id)
-		if transport:
+		if transport or special:
 			var movement: Dictionary = state.get("groundMovement", {})
 			allowance = 0 if is_extender else maxf(0.0, float(allowance) - float(movement.get("transportSpent", {}).get(id, 0)))
 			finished = is_extender or (finished and movement.get("activeTransport") != id)
@@ -217,6 +221,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	var state: Dictionary = record.state
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase", ""))
+	var combat: Variant = state.get("combat")
+	if combat is Dictionary:
+		return result_controls(state, data, viewer, revision)
 	if phase == "setup":
 		var rows := []
 		var unit_id := str(selection.get("unitId", ""))
@@ -432,6 +439,23 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		rows.append_array(_fuel_actions(state, data, str(cursor.get("phasing", "")), selection, revision))
 		if str(state.get("movementSegment", "")) == "movement":
 			var unit_id := str(selection.get("unitId", ""))
+			var selected: Array = selection.get("unitIds", [])
+			if selected.is_empty() and not unit_id.is_empty():
+				selected = [unit_id]
+			var transports := Transport.campaign_options(state, viewer, selected, data)
+			if selected.size() == 1:
+				var group := Transport.same_hex_group(state.opening.units, viewer, selected[0], data)
+				if group.size() > 1:
+					transports.append_array(Transport.campaign_options(state, viewer, group, data))
+			for action: Dictionary in transports:
+				var pieces: Array = action.divisions.map(func(row: Dictionary) -> String:
+					return "%d 点" % row.points if row.tokens == 0 else "%d 点载 %dT" % [row.points, row.tokens])
+				var label := "重包运输点数 · " + " + ".join(pieces)
+				if action.unitIds.size() > 1:
+					label = "重包同格 %d 枚 · %s" % [action.unitIds.size(), " + ".join(pieces)]
+				if action.has("continueWith"):
+					label += " · 续移第 %d 枚" % (int(action.continueWith) + 1)
+				rows.append({"key": "action:%d:transport:%d" % [revision, rows.size()], "label": label, "actions": [action]})
 			var flip := CampaignExtenders.offer(state, viewer, unit_id, data)
 			if not flip.is_empty():
 				rows.append({"key": "action:%d:extender:%s" % [revision, unit_id],

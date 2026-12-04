@@ -261,6 +261,9 @@ func _actor() -> String:
 		var pending: Variant = _record.state.get("barrage")
 		if pending is Dictionary and pending.get("kind") == "front":
 			return str(pending.defender)
+		var combat: Variant = _record.state.get("combat")
+		if combat is Dictionary and combat.get("step") in ["defender-supply", "defender-result"]:
+			return str(combat.defender)
 		# 2.3：先手骰已掷出、等胜者选先后时，镜头要交给胜者，否则他看不到这个选择。
 		var initiative: Variant = _record.state.get("initiativePending")
 		if initiative is Dictionary and str((initiative as Dictionary).get("winner", "")) != "":

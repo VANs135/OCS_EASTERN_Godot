@@ -25,6 +25,8 @@ const CampaignReaction := preload("res://works/third-winter/rules/campaign_react
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
+const Transport := preload("res://works/third-winter/rules/transport_points.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignEvents := preload("res://works/third-winter/rules/campaign_events.gd")
@@ -98,6 +100,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 			"vp": CampaignVictory.initial(int(facts.get("vp", 0)), campaign_block.get("vp", {}))},
 		"totalTurns": int(scenario_cfg.get("turns", 0)),
 	}
+	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
 	return Result.success(CommandLog.create_record(state))
 
 
@@ -135,7 +138,7 @@ static func submit(record: Dictionary, seat: String, command: Dictionary, data: 
 	return CampaignTurnEngine.submit(record, seat, command, data, {
 		"apply": func(state: Dictionary, actor: String, action: Dictionary, payload: Dictionary) -> Dictionary:
 			var settled := _apply(state, actor, action, payload)
-			if settled.ok and action.get("type") != CampaignMovement.TYPE_MOVE:
+			if settled.ok and action.get("type") not in [CampaignMovement.TYPE_MOVE, Transport.CAMPAIGN_REPACK]:
 				var progress: Variant = settled.value.get("groundMovement")
 				if progress is Dictionary:
 					progress.erase("activeTransport")
@@ -157,6 +160,13 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 static func _apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	var cursor: Dictionary = state.get("cursor", {})
+	var combat: Variant = state.get("combat")
+	if combat is Dictionary and combat.get("step") == "defender-supply":
+		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \
+			else Result.failure("combat_pending", "先选择守方战斗补给")
+	if combat is Dictionary and kind in [CampaignCombat.TYPE_RESOLVE, CampaignCombat.TYPE_DEFENDER_OPTION,
+			CampaignCombat.TYPE_ADVANCE]:
+		return CampaignCombat.apply(state, actor, action, data)
 	match kind:
 		FrontBarrage.ASSIGN:
 			return FrontBarrage.assign(state, actor, action, data)

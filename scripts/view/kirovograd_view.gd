@@ -40,7 +40,7 @@ static func decision_side(state: Dictionary) -> String:
 	if barrage is Dictionary:
 		return str(barrage.get("defender", ""))
 	var combat: Variant = state.get("combat")
-	if combat is Dictionary and combat.get("step") == "defender-result":
+	if combat is Dictionary and combat.get("step") in ["defender-supply", "defender-result"]:
 		return str(combat.get("defender", ""))
 	return Movement.acting_side(cursor) if cursor.has("phasing") else str(state.get("opening", {}).get("first", "soviet"))
 

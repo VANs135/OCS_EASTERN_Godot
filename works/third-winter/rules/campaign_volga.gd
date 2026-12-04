@@ -380,7 +380,7 @@ static func ferry_charges(state: Dictionary, graph: Dictionary, side: String, un
 static func ferry_capacity_error(state: Dictionary, charges: Dictionary) -> String:
 	var ledger: Dictionary = state.get("groundMovement", {}).get("crossedReByHexside", {})
 	for key: String in charges:
-		if int(ledger.get(key, 0)) + int(charges[key]) > FERRY_RE_LIMIT:
+		if float(ledger.get(key, 0)) + float(charges[key]) > FERRY_RE_LIMIT:
 			return key
 	return ""
 
@@ -391,7 +391,7 @@ static func settle_ferry_charges(state: Dictionary, charges: Dictionary) -> void
 	var progress: Dictionary = state.get("groundMovement", {})
 	var ledger: Dictionary = (progress.get("crossedReByHexside", {}) as Dictionary).duplicate()
 	for key: String in charges:
-		ledger[key] = int(ledger.get(key, 0)) + int(charges[key])
+		ledger[key] = float(ledger.get(key, 0)) + float(charges[key])
 	progress["crossedReByHexside"] = ledger
 	state["groundMovement"] = progress
 

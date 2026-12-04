@@ -79,7 +79,17 @@ static func _check_combat_menu(ctx: Dictionary, data: Dictionary) -> void:
 	expect.call(session.state().get("combat") != null, "菜单提交后进入待结算战斗")
 	var menu2: Dictionary = session.dispatch({"kind": "board-menu", "x": float(point[0]),
 		"y": float(point[1]), "revision": int(session.revision())})
-	var resolve := _find_menu(menu2.value, "resolve-campaign-combat")
+	var defense := _find_menu(menu2.value, "choose-campaign-defense-supply")
+	expect.call(not defense.is_empty(), "宣告后守方右键选择补给")
+	if defense.is_empty():
+		return
+	var finished: Dictionary = session.dispatch({"kind": "apply", "key": str(defense.key)})
+	expect.call(finished.ok, finished.get("errorMessage", "守方右键可确认战斗补给"))
+	if not finished.ok:
+		return
+	var rolled_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": float(point[0]),
+		"y": float(point[1]), "revision": int(session.revision())})
+	var resolve := _find_menu(rolled_menu.value, "resolve-campaign-combat")
 	expect.call(not resolve.is_empty(), "待结算战斗右键给出结算")
 	if not resolve.is_empty():
 		var resolved: Dictionary = session.dispatch({"kind": "apply", "key": str(resolve.key)})

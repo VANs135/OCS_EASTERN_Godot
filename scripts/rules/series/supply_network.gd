@@ -200,6 +200,7 @@ func connect_sources() -> void:
 	for source: String in _sources.keys():
 		_add_rail(source)
 	var examined := 0
+	var pending := _extenders.duplicate()
 	# Grow from genuine sources. A disconnected cycle cannot make itself a source.
 	while true:
 		while examined < _queue.size():
@@ -208,18 +209,17 @@ func connect_sources() -> void:
 			for to: String in _rail_neighbors_of(from):
 				if _rail_node(to) and _board.railCanTrace.call(from, to):
 					_add_rail(to)
-		var linked := false
-		var pending := _extenders.duplicate()
+		var deferred := []
 		for link: Dictionary in pending:
 			if not _connects_extender(link):
+				deferred.append(link)
 				continue
 			_add_source(link.hex)
 			for hex: String in _outgoing_rail(link):
 				_add_rail(hex)
-			pending.erase(link)
-			linked = true
-		if not linked:
+		if deferred.size() == pending.size():
 			break
+		pending = deferred
 	_grow_line_network()
 	_connected = true
 

@@ -12,6 +12,8 @@ const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const LogisticsMenu := preload("res://scripts/view/scorpion_logistics_menu.gd")
 const StockRecovery := preload("res://works/third-winter/rules/stock_recovery.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
+const SeriesCombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
+const SeriesTransportPoints := preload("res://scripts/rules/series/transport_points.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const SupplyPhase := preload("res://works/third-winter/rules/supply_phase.gd")
 const StepLoss := preload("res://scripts/rules/series/step_loss.gd")
@@ -43,6 +45,17 @@ const PHASE_NAMES := {
 
 static func side_name(side: String) -> String:
 	return SIDE_NAMES.get(side, side)
+
+
+static func defense_supply_label(option: Dictionary, state: Dictionary, data: Dictionary) -> String:
+	var internal: Array = option.internalUnitIds
+	if not option.payments.is_empty():
+		return "守方支付战斗补给" if internal.is_empty() else "守方混用盘上补给和部队储备"
+	if internal.is_empty():
+		return "守方免付战斗补给"
+	if internal.size() == 1:
+		return "使用 %s 的部队储备" % _unit_name(state, internal[0], data)
+	return "各可用单位使用自身储备"
 
 
 static func decision_side(state: Dictionary) -> String:
@@ -1736,8 +1749,7 @@ static func _append_transport_fuel_menu(state: Dictionary, side: String, selecti
 		"actions": [{"type": "fuel-from-paused-transport", "unitId": unit_id, "transportId": transport_id}]})
 
 
-## OCS 13.2c — 普通运输算子可把同格同型的点数重新打包成印值分母。只列空载情形：
-## 有货载时怎么分到各盒是玩家选择，规则层已支持带 tokens 的 `repack-transport`，界面不代选。
+## OCS 13.2c — 普通运输算子可把同格同型的点数重新打包成印值分母。
 static func _append_repack_rows(state: Dictionary, side: String, selection: Dictionary, data: Dictionary,
 		menu: Array) -> void:
 	if not TransportPoints.window(state, side):
@@ -1745,14 +1757,20 @@ static func _append_repack_rows(state: Dictionary, side: String, selection: Dict
 	var unit_id := _selected_unit_id(selection)
 	if unit_id.is_empty():
 		return
-	var unit: Dictionary = state.get("units", {}).get(unit_id, {})
-	if unit.is_empty() or unit.get("combat") == true or unit.get("organicTruck") != null \
-			or unit.get("extender") != null:
+	_append_transport_partitions(state, side, [unit_id], data, menu)
+	var group := TransportPoints.same_hex_group(state.get("units", {}), side, unit_id, data)
+	if group.size() > 1:
+		_append_transport_partitions(state, side, group, data, menu)
+
+
+static func _append_transport_partitions(state: Dictionary, side: String, ids: Array, data: Dictionary,
+		menu: Array) -> void:
+	var collected := TransportPoints.collect(state, side, ids, data)
+	if not collected.ok or collected.value.points <= 1:
 		return
-	var total := TransportPoints.points(unit, data)
-	if total <= 1:
-		return
-	var cargo := TransportPoints.tokens(unit)
+	var unit: Dictionary = collected.value.rows[0].unit
+	var total: int = collected.value.points
+	var cargo: int = collected.value.tokens
 	var catalog: Dictionary = data.get("view", {}).get("catalog", {})
 	var denominations: Array = []
 	for key: String in catalog.get("definitions", {}):
@@ -1773,13 +1791,13 @@ static func _append_repack_rows(state: Dictionary, side: String, selection: Dict
 			denominations.append(denom)
 	if denominations.is_empty():
 		return
-	denominations.sort()
-	denominations.reverse()
-	var partitions: Array = []
-	_transport_partitions(total, denominations, 0, [], partitions)
+	var partitions := SeriesTransportPoints.partitions(total, denominations)
+	var prior: Array = collected.value.rows.map(func(row: Dictionary) -> int: return row.points)
+	prior.sort()
+	prior.reverse()
 	var emitted := 0
 	for parts: Array in partitions:
-		if parts.size() < 2:
+		if parts == prior:
 			continue
 		var valid := true
 		for count: int in parts:
@@ -1789,8 +1807,7 @@ static func _append_repack_rows(state: Dictionary, side: String, selection: Dict
 		if not valid:
 			continue
 		## 货载分到哪几个盒是玩家的选择，侧栏不代选：逐种装法都列成独立条目（上限 24 条）。
-		var splits: Array = []
-		_transport_token_splits(cargo, parts, 0, [], splits)
+		var splits := SeriesTransportPoints.cargo_partitions(cargo, parts)
 		var points_label_parts: Array = []
 		for count: int in parts:
 			points_label_parts.append(str(count))
@@ -1802,44 +1819,15 @@ static func _append_repack_rows(state: Dictionary, side: String, selection: Dict
 				var load := int(split[index])
 				divisions.append({"points": int(parts[index]), "tokens": load})
 				load_label.append("%dT" % load)
-			var label := "重新打包 %s：%d 点 → %s" % [_tail(unit_id), total, points_label]
+			var selection_label := _tail(ids[0]) if ids.size() == 1 else "同格 %d 枚" % ids.size()
+			var label := "重新打包 %s：%d 点 → %s" % [selection_label, total, points_label]
 			if cargo > 0:
 				label += "（%dT 分载：%s）" % [cargo, "+".join(load_label)]
 			menu.append({"label": label, "group": "运输",
-				"actions": [{"type": "repack-transport", "unitIds": [unit_id], "divisions": divisions}]})
+				"actions": [{"type": "repack-transport", "unitIds": ids, "divisions": divisions}]})
 			emitted += 1
 			if emitted >= 24:
 				return
-
-
-## 把 `total` 吨货载分到各盒，每盒上限为点数 × 4；生成会按盒序穷举，总数交给规则层复核。
-static func _transport_token_splits(total: int, parts: Array, index: int, picked: Array, out: Array) -> void:
-	var capacity := int(parts[index]) * 4
-	if index == parts.size() - 1:
-		if total <= capacity:
-			var done: Array = picked.duplicate()
-			done.append(total)
-			out.append(done)
-		return
-	for take in range(0, mini(capacity, total) + 1):
-		picked.append(take)
-		_transport_token_splits(total - take, parts, index + 1, picked, out)
-		picked.pop_back()
-
-
-## 非递增的整数分拆，避免 2+1 与 1+2 重复；上限 8 套由调用方截断。
-static func _transport_partitions(remaining: int, denominations: Array, start: int, picked: Array,
-		out: Array) -> void:
-	if remaining == 0:
-		out.append(picked.duplicate())
-		return
-	for index in range(start, denominations.size()):
-		var count: int = int(denominations[index])
-		if count > remaining:
-			continue
-		picked.append(count)
-		_transport_partitions(remaining - count, denominations, index, picked, out)
-		picked.pop_back()
 
 
 static func _selected_unit_id(selection: Dictionary) -> String:
@@ -2281,8 +2269,10 @@ static func _append_combat_menu(state: Dictionary, side: String, data: Dictionar
 	var involved: Array = combat.get("attackers", []) if side == attacker else combat.get("defenders", [])
 	match action_type:
 		"defend-combat":
-			menu.append({"label": "守方免付战斗补给", "group": "地面战斗",
-				"actions": [{"type": "defend-combat", "payments": [], "internalUnitIds": []}]})
+			var ledger := SpPayment.new(state, side, data)
+			for option: Dictionary in SeriesCombatSupply.defense_options(state, ledger, involved):
+				menu.append({"label": defense_supply_label(option, state, data), "group": "地面战斗",
+					"actions": [option.merged({"type": "defend-combat"})]})
 		"select-combat-rating":
 			for id: String in involved:
 				menu.append({"label": "用 %s 的行动值" % _unit_name(state, id, data), "group": "地面战斗",

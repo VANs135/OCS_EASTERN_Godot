@@ -1,0 +1,857 @@
+{
+  "source": {
+    "library": "data/units_transport.json",
+    "librarySha256": "87f41f1b1ba483a82192372bb60c4d651c9c90c3550f7d3b823003aa2dd100ce"
+  },
+  "definitions": {
+    "transport:id:tp_000": {
+      "name": "Axis Wagon 2/10",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_000",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 2,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S5 R14 C15.png",
+        "move": null
+      },
+      "transport": 2
+    },
+    "transport:id:tp_001": {
+      "name": "Axis Wagon",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_001",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 1,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S5 R14 C15B.png",
+        "move": null
+      },
+      "transport": 1
+    },
+    "transport:id:tp_002": {
+      "name": "Axis Truck 2/45",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_002",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 2,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S5 R14 C16.png",
+        "move": null
+      },
+      "transport": 2
+    },
+    "transport:id:tp_003": {
+      "name": "Axis Truck",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_003",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 1,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S5 R14 C16B.png",
+        "move": null
+      },
+      "transport": 1
+    },
+    "transport:id:tp_004": {
+      "name": "Axis Wagon 5/10",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_004",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 5,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C01.png",
+        "move": null
+      },
+      "transport": 5,
+      "extenderProfile": {
+        "range": 10,
+        "face": "TTW S6 R13 C01B.png"
+      }
+    },
+    "transport:id:tp_005": {
+      "name": "Axis Wagon 4/10",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_005",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 4,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C03.png",
+        "move": null
+      },
+      "transport": 4
+    },
+    "transport:id:tp_006": {
+      "name": "Axis Wagon 3/10",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_006",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 3,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C03B.png",
+        "move": null
+      },
+      "transport": 3
+    },
+    "transport:id:tp_007": {
+      "name": "Axis Truck 5/45",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_007",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 5,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C06.png",
+        "move": null
+      },
+      "transport": 5,
+      "extenderProfile": {
+        "range": 20,
+        "face": "TTW S6 R13 C06B.png"
+      }
+    },
+    "transport:id:tp_008": {
+      "name": "Axis Truck 4/45",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_008",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 4,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C08.png",
+        "move": null
+      },
+      "transport": 4
+    },
+    "transport:id:tp_009": {
+      "name": "Axis Truck 3/45",
+      "side": "axis",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_009",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 3,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C08B.png",
+        "move": null
+      },
+      "transport": 3
+    },
+    "transport:id:tp_010": {
+      "name": "Sov Wagon 2/10",
+      "side": "soviet",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_010",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 2,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S7 R05 C01.png",
+        "move": null
+      },
+      "transport": 2
+    },
+    "transport:id:tp_011": {
+      "name": "Sov Wagon",
+      "side": "soviet",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_011",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 10,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 1,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 10
+      },
+      "faces": {
+        "combat": "TTW S7 R05 C01B.png",
+        "move": null
+      },
+      "transport": 1
+    },
+    "transport:id:tp_012": {
+      "name": "Sov Truck 2/45",
+      "side": "soviet",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_012",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 2,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S7 R06 C01.png",
+        "move": null
+      },
+      "transport": 2
+    },
+    "transport:id:tp_013": {
+      "name": "Sov Truck",
+      "side": "soviet",
+      "kind": "transport",
+      "re": null,
+      "sourceId": "tp_013",
+      "abilities": [
+        "extender_capable",
+        "transport_points"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": 45,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": 1,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "moveFaceProfile": {
+        "mobility": "truck",
+        "allowance": 45
+      },
+      "faces": {
+        "combat": "TTW S7 R06 C01B.png",
+        "move": null
+      },
+      "transport": 1
+    }
+  },
+  "initialPlacements": {
+    "02-gotterdammerung": {
+      "sha256": "14cff51385ca35f99f997977a167ca1107ecfbdb001ef3d494daf3eec9ca946a",
+      "units": [
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "D44.15"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "D44.15"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "D39.5"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "D18.0"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "B17.2"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "B17.2"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "B1.14"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "A46.20"
+        },
+        {
+          "definition": "transport:id:tp_001",
+          "hex": "C36.31"
+        },
+        {
+          "definition": "transport:id:tp_001",
+          "hex": "C38.15"
+        }
+      ]
+    },
+    "03-red-thunder": {
+      "sha256": "ab4ecc7c713d4c3f633d0a8e39f98634405910cd7252e5b8c3e999c8542d92d4",
+      "units": [
+        {
+          "definition": "transport:id:tp_008",
+          "hex": "A6.20"
+        },
+        {
+          "definition": "transport:id:tp_002",
+          "hex": "A6.29"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "A10.14"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A19.33"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "A19.33"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A27.17"
+        },
+        {
+          "definition": "transport:id:tp_002",
+          "hex": "C16.15"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "C28.30"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "C28.30"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "C37.16"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "C43.10"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C54.9"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C57.11"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C57.11"
+        }
+      ]
+    },
+    "04-mansteins-fire-brigade": {
+      "sha256": "3ba32bbd5163eb7645d9365f50a644505ff48d83900cc7f80b69b50b77ef24a0",
+      "units": [
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_011",
+          "hex": "A59.29"
+        },
+        {
+          "definition": "transport:id:tp_002",
+          "hex": "A61.15"
+        },
+        {
+          "definition": "transport:id:tp_005",
+          "hex": "A48.23"
+        },
+        {
+          "definition": "transport:id:tp_007",
+          "hex": "A44.21"
+        }
+      ]
+    },
+    "05-ii-ss-pz-corps-strike": {
+      "sha256": "6d93d2669f3cb46c0f8fafc5507695ef80a8c98ffbcb494bfeb16525a9e4e742",
+      "units": [
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A27.17"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "A19.33"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "A19.33"
+        },
+        {
+          "definition": "transport:id:tp_002",
+          "hex": "A6.29"
+        },
+        {
+          "definition": "transport:id:tp_008",
+          "hex": "A6.20"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "A10.14"
+        }
+      ]
+    },
+    "06-rumanian-finish": {
+      "sha256": "2943f1fd9f5421490b6c3a667840032277acd258b8b13ad303dd5c7e78eb933b",
+      "units": [
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C57.11"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C57.11"
+        },
+        {
+          "definition": "transport:id:tp_010",
+          "hex": "C54.9"
+        },
+        {
+          "definition": "transport:id:tp_012",
+          "hex": "C28.30"
+        },
+        {
+          "definition": "transport:id:tp_013",
+          "hex": "C28.30"
+        },
+        {
+          "definition": "transport:id:tp_002",
+          "hex": "C16.15"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "C37.16"
+        },
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "C43.10"
+        }
+      ]
+    },
+    "07-hubes-pocket": {
+      "sha256": "a89e1540d79cfd8df9c77bf5ac284436edb838d91150ba58bb2ca258086439b8",
+      "units": [
+        {
+          "definition": "transport:id:tp_000",
+          "hex": "A32.5"
+        },
+        {
+          "definition": "transport:id:tp_004",
+          "hex": "A27.9"
+        },
+        {
+          "definition": "transport:id:tp_005",
+          "hex": "A27.9"
+        },
+        {
+          "definition": "transport:id:tp_007",
+          "hex": "A28.8"
+        }
+      ]
+    }
+  },
+  "specialExtenders": {
+    "01-dnepr-battles": [
+      "B18.15"
+    ],
+    "02-gotterdammerung": [
+      "B17.8",
+      "A46.26"
+    ],
+    "03-red-thunder": [
+      "C41.25",
+      "C27.25"
+    ],
+    "06-rumanian-finish": [
+      "C41.25",
+      "C27.25"
+    ]
+  }
+}

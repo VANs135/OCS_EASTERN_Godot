@@ -15,6 +15,7 @@ const Board := preload("res://scripts/rules/series/contracts/board.gd")
 
 ## 作品表值：运输点数每点可载的 T 数（通规 §13.2c 只说"以 SP 为单位"，比值由作品表给）。
 const CARGO_PER_POINT := 4
+const CAMPAIGN_REPACK := "repack-campaign-transport"
 
 
 ## `assertScorpionTransportWindow`：本方玩家回合、移动段、未解冻、无战斗/炮击待决。
@@ -80,6 +81,19 @@ static func collect(state: Dictionary, side: String, ids: Array, data: Dictionar
 	return Result.success({"rows": rows, "points": _sum(rows, "points"), "tokens": _sum(rows, "tokens")})
 
 
+static func same_hex_group(units: Dictionary, side: String, selected: String, data: Dictionary) -> Array:
+	var base: Dictionary = units.get(selected, {})
+	if base.get("side") != side or points(base, data) == 0:
+		return []
+	var group := [selected]
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if id != selected and unit.get("hex") == base.get("hex") and points(unit, data) > 0 \
+				and SeriesTransportPoints.mergeable(_facts(base), _facts(unit)):
+			group.append(id)
+	return group
+
+
 ## `regularTransportDefinition`：在同方、同 mobility/allowance 的运输印值里找指定点数的那一枚。
 static func regular_definition(catalog: Dictionary, base: Dictionary, count: int) -> String:
 	if count <= 0:
@@ -105,14 +119,132 @@ static func regular_definition(catalog: Dictionary, base: Dictionary, count: int
 
 
 ## `deployScorpionGroundCounter`：catalog 模板 + 落格 + 步损 0；模板缺失时不臆造计数器。
-static func deploy(catalog: Dictionary, definition: String, hex: String) -> Dictionary:
+static func deploy(catalog: Dictionary, definition: String, hex: String, fallback := {}) -> Dictionary:
 	var template: Dictionary = catalog.get("counters", {}).get(definition, {})
+	if template.is_empty() and not fallback.is_empty():
+		var printed: Dictionary = catalog.get("definitions", {}).get(definition, {})
+		if printed.get("kind") == "transport" and str(printed.get("sourceId", "")).begins_with("tp_"):
+			template = fallback.merged({"definition": definition}, true)
 	if template.is_empty():
 		return {}
 	var unit: Dictionary = template.duplicate(true)
 	unit["hex"] = hex
 	unit["stepsLost"] = 0
 	return unit
+
+
+## 作品层适配战役的移动账及 ID。印值、守恒和继承剩余移动力由通规校验。
+static func repack_campaign(state: Dictionary, side: String, action: Dictionary, data: Dictionary,
+		preview := false) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if not SeriesTransportPoints.window_ok(str(cursor.get("phase", "")), str(cursor.get("phasing", "")), side) \
+			or state.get("movementSegment") != "movement" or state.get("combat") != null \
+			or state.get("barrage") != null or state.get("weather", {}).get("ground") == "thaw":
+		return Result.failure("transport_window", "只能在并非解冻的本方移动段重新打包运输点")
+	var ids: Variant = action.get("unitIds", [])
+	var divisions: Variant = action.get("divisions", [])
+	if not ids is Array or not divisions is Array or not ids.all(func(id: Variant) -> bool: return id is String) \
+			or not divisions.all(func(row: Variant) -> bool: return row is Dictionary):
+		return Result.failure("transport_choice", "运输点数分配格式有误")
+	var old_units: Dictionary = state.opening.units
+	var collected := collect({"units": old_units}, side, ids, data)
+	if not collected.ok:
+		return collected
+	if not SeriesTransportPoints.divisions_ok(collected.value.rows, divisions, CARGO_PER_POINT):
+		return Result.failure("transport_keep", "必须保留全部运输点数与货载，每点最多载 4T")
+	var progress: Dictionary = state.get("groundMovement", {}).duplicate(true)
+	var moved: Array = progress.get("moved", [])
+	var spent: Dictionary = progress.get("transportSpent", {})
+	var active := str(progress.get("activeTransport", ""))
+	var movement := SeriesTransportPoints.repack_movement(ids, moved, spent, active,
+		action.get("continueWith"), divisions.size())
+	if not movement.ok:
+		return movement
+	var units := old_units.duplicate()
+	var ferried: Array = progress.get("khersonUnits", [])
+	var stopped: Array = progress.get("transportStopped", [])
+	var has_ferried: bool = ids.any(func(id: String) -> bool: return id in ferried)
+	for id: String in ids:
+		units.erase(id)
+		moved.erase(id)
+		spent.erase(id)
+		stopped.erase(id)
+		ferried.erase(id)
+	if active in ids:
+		progress.erase("activeTransport")
+	var catalog: Dictionary = data.get("view", {}).get("catalog", {})
+	var base: Dictionary = collected.value.rows[0].unit
+	var serial := int(state.get("nextTransportSerial", 1))
+	for index in divisions.size():
+		var division: Dictionary = divisions[index]
+		var key := regular_definition(catalog, base, int(division.points))
+		if key.is_empty():
+			return Result.failure("transport_denomination", "没有对应点数的印刷运输面")
+		var unit := base.duplicate(true)
+		unit["definition"] = key
+		unit["transportCargoTokens"] = int(division.get("tokens", 0))
+		var id := str(ids[index]) if index < ids.size() else ""
+		while id.is_empty() or units.has(id):
+			id = "campaign-transport:%s:%d" % [side, serial]
+			serial += 1
+		units[id] = unit
+		spent[id] = movement.value.spent
+		if movement.value.started:
+			moved.append(id)
+			if index == movement.value.continuation:
+				progress["activeTransport"] = id
+			else:
+				stopped.append(id)
+		if has_ferried:
+			ferried.append(id)
+	var checked := _assert_stock(old_units, units, side, data)
+	if not checked.ok:
+		return checked
+	if preview:
+		return Result.success(true)
+	var next := state.duplicate(true)
+	next.opening.units = units.duplicate(true)
+	next["nextTransportSerial"] = serial
+	progress.merge({"moved": moved, "transportSpent": spent,
+		"transportStopped": stopped, "khersonUnits": ferried}, true)
+	next["groundMovement"] = progress
+	return Result.success(next)
+
+
+static func campaign_options(state: Dictionary, side: String, ids: Array, data: Dictionary) -> Array:
+	var collected := collect({"units": state.get("opening", {}).get("units", {})}, side, ids, data)
+	if not collected.ok or collected.value.points < 2:
+		return []
+	var catalog: Dictionary = data.get("view", {}).get("catalog", {})
+	var base: Dictionary = collected.value.rows[0].unit
+	var denominations := []
+	for value in range(1, collected.value.points + 1):
+		if not regular_definition(catalog, base, value).is_empty():
+			denominations.append(value)
+	var prior: Array = collected.value.rows.map(func(row: Dictionary) -> int: return row.points)
+	prior.sort()
+	prior.reverse()
+	var progress: Dictionary = state.get("groundMovement", {})
+	var options := []
+	for parts: Array in SeriesTransportPoints.partitions(collected.value.points, denominations):
+		if parts == prior:
+			continue
+		for split: Array in SeriesTransportPoints.cargo_partitions(collected.value.tokens, parts):
+			var divisions := []
+			for index in parts.size():
+				divisions.append({"points": parts[index], "tokens": split[index]})
+			var action := {"type": CAMPAIGN_REPACK, "unitIds": ids, "divisions": divisions}
+			if not repack_campaign(state, side, action, data, true).ok:
+				continue
+			options.append(action)
+			if str(progress.get("activeTransport", "")) in ids:
+				for index in parts.size():
+					var continuation := action.merged({"continueWith": index})
+					if repack_campaign(state, side, continuation, data, true).ok:
+						options.append(continuation)
+			if options.size() >= 24:
+				return options.slice(0, 24)
+	return options
 
 
 ## `repackScorpionTransport`：全部点数与货载都要留在新分母里。
@@ -139,7 +271,7 @@ static func repack(state: Dictionary, side: String, action: Dictionary, data: Di
 		var key := regular_definition(catalog, base, count)
 		if key.is_empty() or not SeriesTransportPoints.division_ok(count, load, CARGO_PER_POINT):
 			return Result.failure("transport_denomination", "请选择印值分母，且货载不超过点数 × 4")
-		var unit := deploy(catalog, key, str(base.get("hex", "")))
+		var unit := deploy(catalog, key, str(base.get("hex", "")), base)
 		if unit.is_empty():
 			return Result.failure("transport_denomination", "计数器库存里没有对应的运输模板")
 		unit["transportCargoTokens"] = load
@@ -148,25 +280,12 @@ static func repack(state: Dictionary, side: String, action: Dictionary, data: Di
 	var activity: Dictionary = state.get("groundActivity", {})
 	var paused: Variant = activity.get("transport")
 	var active := "" if paused == null else str((paused as Dictionary).get("unitId", ""))
-	var started := false
-	var ended := false
 	var moved: Array = state.get("moved", [])
-	for value: Variant in ids:
-		var id := str(value)
-		if moved.has(id):
-			started = true
-			if id != active:
-				ended = true
-	var has_continuation := action.has("continueWith")
-	var continuation := -1
-	if has_continuation:
-		continuation = int(action.get("continueWith", -1))
-		if ended or not ids.has(active) or continuation < 0 or continuation >= replacements.size():
-			return Result.failure("transport_continuation", "只有正在移动的运输队可以保留续跑")
 	var spent_book: Dictionary = activity.get("spent", {}).duplicate()
-	var max_spent := 0
-	for value: Variant in ids:
-		max_spent = maxi(max_spent, int(spent_book.get(str(value), 0)))
+	var moving := SeriesTransportPoints.repack_movement(ids, moved, spent_book, active,
+		action.get("continueWith"), replacements.size())
+	if not moving.ok:
+		return moving
 	var units: Dictionary = state.get("units", {}).duplicate(true)
 	for value: Variant in ids:
 		units.erase(str(value))
@@ -184,16 +303,16 @@ static func repack(state: Dictionary, side: String, action: Dictionary, data: Di
 				if not units.has(new_id):
 					break
 		units[new_id] = replacements[index]
-		spent_book[new_id] = max_spent
+		spent_book[new_id] = moving.value.spent
 		new_ids.append(new_id)
 	var open := ""
-	if has_continuation:
-		open = str(new_ids[continuation])
+	if moving.value.continuation >= 0:
+		open = str(new_ids[moving.value.continuation])
 	var kept_moved: Array = []
 	for value: Variant in moved:
 		if not ids.has(str(value)):
 			kept_moved.append(value)
-	if started or not open.is_empty():
+	if moving.value.started or not open.is_empty():
 		for value: Variant in new_ids:
 			kept_moved.append(value)
 	var entered := false
@@ -217,27 +336,14 @@ static func repack(state: Dictionary, side: String, action: Dictionary, data: Di
 ## `assertTransportStock`：只查计数增加的方向；老存档超过后来配置的上限仍可继续往下拆。
 static func _assert_stock(before: Dictionary, after: Dictionary, side: String, data: Dictionary) -> Dictionary:
 	var rows: Array = data.get("view", {}).get("transportRows", [])
-	var has_limit := false
-	for row: Variant in rows:
-		if row is Dictionary and (row as Dictionary).get("limit") != null:
-			has_limit = true
-			break
-	if not has_limit:
-		return Result.success(true)
 	var limits := {}
 	for row: Variant in rows:
 		if row is Dictionary and (row as Dictionary).get("limit") != null:
 			limits[_row_key(row)] = int(row.get("limit", 0))
-	var used_before := _unit_stock(before, side, data)
-	var used_after := _unit_stock(after, side, data)
-	for key: String in used_after:
-		if not limits.has(key):
-			continue
-		var limit := int(limits[key])
-		var was := int(used_before.get(key, 0))
-		var now := int(used_after[key])
-		if now > limit and now > was:
-			return Result.failure("transport_stock", "运输计数器库存超限：%s（%d/%d）" % [key, now, limit])
+	if not limits.is_empty():
+		var excess := SeriesTransportPoints.excess_stock(_unit_stock(before, side, data), _unit_stock(after, side, data), limits)
+		if not excess.is_empty():
+			return Result.failure("transport_stock", "运输计数器库存超限：%s" % excess)
 	return Result.success(true)
 
 

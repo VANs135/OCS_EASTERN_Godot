@@ -5,6 +5,8 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const TransportPoints := preload("res://works/third-winter/rules/transport_points.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
+const OpeningData := preload("res://scripts/data/scorpion_opening_data.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 
 const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 
@@ -76,12 +78,15 @@ static func run(ctx: Dictionary) -> void:
 		{"unitIds": ["tp2"], "divisions": [{"points": 1, "tokens": 0}, {"points": 1, "tokens": 0}]}, capped)
 	expect.call(in_stock.ok, "库存上限以内可拆 · " + str(in_stock.get("errorCode", "")))
 	var menu: Array = ScorpionView.menu_entries(_state(catalog), "soviet", {"unitId": "tp2"}, bundle)
-	expect.call(_count_type(menu, "repack-transport") == 1,
-		"空载运输算子出行 · 实 %d" % _count_type(menu, "repack-transport"))
+	var actions := _actions_of(menu, "repack-transport")
+	expect.call(actions.any(func(action: Dictionary) -> bool: return action.unitIds == ["tp2"])
+		and actions.any(func(action: Dictionary) -> bool: return action.unitIds == ["tp2", "tp1"]),
+		"菜单同时列出单枚拆分和同格重包")
 	var loaded_menu_state := _state(catalog)
 	loaded_menu_state.units.tp2.transportCargoTokens = 2
 	var loaded_menu: Array = ScorpionView.menu_entries(loaded_menu_state, "soviet", {"unitId": "tp2"}, bundle)
-	var loaded_rows: Array = _actions_of(loaded_menu, "repack-transport")
+	var loaded_rows: Array = _actions_of(loaded_menu, "repack-transport").filter(
+		func(action: Dictionary) -> bool: return action.unitIds == ["tp2"])
 	expect.call(loaded_rows.size() == 3, "2T 货载按 1+1 分盒有三种装法 · 实 %d" % loaded_rows.size())
 	var all_keep := true
 	for action: Dictionary in loaded_rows:
@@ -91,6 +96,36 @@ static func run(ctx: Dictionary) -> void:
 		if tokens != 2:
 			all_keep = false
 	expect.call(all_keep, "每种装法都保留全部 2T 货载")
+	_check_campaign_continuation(expect)
+
+
+static func _check_campaign_continuation(expect: Callable) -> void:
+	var opened := OpeningData.read_for("works/third-winter/data/packs/01-opening-data.json", "01-dnepr-battles")
+	if not opened.ok:
+		expect.call(false, "战役运输重包初设可读")
+		return
+	var data: Dictionary = opened.value
+	var record: Dictionary = Campaign.create_record(data.opening, 3, data).value
+	var state: Dictionary = record.state
+	var unit := {"side": "axis", "kind": "transport", "combat": false, "hex": "D14.3",
+		"definition": "transport:id:tp_008", "allowance": 45, "mobility": "truck", "transportCargoTokens": 11}
+	state.opening.units["tp4"] = unit
+	state.cursor = {"phase": "movement", "phasing": "axis", "first": "axis"}
+	state.movementSegment = "movement"
+	state.weather = {"ground": "dry"}
+	state.groundMovement = {"moved": ["tp4"], "transportSpent": {"tp4": 2.5}, "activeTransport": "tp4"}
+	var option := {"type": TransportPoints.CAMPAIGN_REPACK, "unitIds": ["tp4"], "continueWith": 1,
+		"divisions": [{"points": 3, "tokens": 8}, {"points": 1, "tokens": 3}]}
+	var result := Campaign.submit(record, "axis", {"id": "repack", "expectedRevision": 0, "action": option}, data)
+	expect.call(result.ok, result.get("errorMessage", "战役正式命令接受 4 拆 3+1 并选择续移"))
+	if not result.ok:
+		return
+	var after: Dictionary = result.value.record.state
+	var progress: Dictionary = after.groundMovement
+	var continued: String = progress.get("activeTransport", "")
+	expect.call(continued == "campaign-transport:axis:1" and progress.transportSpent.get(continued) == 2.5
+		and progress.transportStopped == ["tp4"] and after.opening.units[continued].transportCargoTokens == 3
+		and after.opening.units.tp4.transportCargoTokens == 8, "续移只留给所选分队，货载和已花 MP 守恒")
 
 
 static func _state(catalog: Dictionary) -> Dictionary:
@@ -111,10 +146,6 @@ static func _state(catalog: Dictionary) -> Dictionary:
 		"nextTransportSerial": 1,
 		"groundActivity": {"spent": {}, "transport": null},
 	}
-
-
-static func _count_type(menu: Array, type_name: String) -> int:
-	return _actions_of(menu, type_name).size()
 
 
 static func _actions_of(menu: Array, type_name: String) -> Array:

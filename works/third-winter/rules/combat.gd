@@ -134,6 +134,8 @@ static func defend(state: Dictionary, actor: String, action: Dictionary, data: D
 	var next_combat: Dictionary = combat.duplicate(true)
 	next_combat["defenseSupplied"] = supply.value.supplied
 	next_combat["defenseInternalUnits"] = internal.duplicate()
+	if not action.get("payments", []).is_empty() and not internal.is_empty():
+		next_combat["defenseSuppliedUnits"] = supply.value.suppliedUnits
 	next_combat["step"] = CombatSteps.next(str(combat.get("step", "")))
 	var next := state.duplicate(true)
 	next["units"] = settled.get("units", state.get("units", {}))
@@ -318,7 +320,8 @@ static func _strengths(state: Dictionary, combat: Dictionary, data: Dictionary, 
 	var internal_units: Array = combat.get("defenseInternalUnits", [])
 	for id: String in combat.get("defenders", []):
 		var defender_unit: Dictionary = state.get("units", {}).get(id, {})
-		var supplied: bool = combat.get("defenseSupplied", false) == true or internal_units.has(id)
+		var supplied: bool = id in combat.defenseSuppliedUnits if combat.has("defenseSuppliedUnits") \
+			else combat.get("defenseSupplied", false) == true or internal_units.has(id)
 		defend += CombatTerrain.combat_strength(_facts(defender_unit, false, terrain, frozen, supplied, 0))
 	var attacker_leader: Dictionary = state.get("units", {}).get(str(combat.get("attackerLeader", "")), {})
 	var defender_leader: Dictionary = state.get("units", {}).get(str(combat.get("defenderLeader", "")), {})

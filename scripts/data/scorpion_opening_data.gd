@@ -2,6 +2,7 @@ extends RefCounted
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
+const TRANSPORT_LIBRARY := "res://works/third-winter/data/transport.json"
 
 
 static func read(path: String) -> Dictionary:
@@ -47,7 +48,42 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
 	if document.has("deployment") and not _valid_deployment(document.deployment, opening, hexes):
 		return Result.failure("opening_deployment_shape", "%s 部署数据的机场、Alert 档案或控制点引用无效" % scenario_id)
+	var transport := _assemble_transport(document, hexes)
+	if not transport.ok:
+		return transport
 	return Result.success(document)
+
+
+## 运输印值共用，初设点数由各剧本核对稿给出。旧存档读回自己的已落子状态。
+static func _assemble_transport(document: Dictionary, hexes: Dictionary) -> Dictionary:
+	var catalog: Variant = document.get("view", {}).get("catalog")
+	if not catalog is Dictionary or not catalog.get("definitions") is Dictionary:
+		return Result.success(true)
+	var loaded := JsonFile.read(TRANSPORT_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library: Dictionary = loaded.value.document
+	catalog.definitions.merge(library.definitions)
+	var ste: Array = library.specialExtenders.get(document.scenarioId, [])
+	if not ste.is_empty():
+		if not ste.all(func(hex: String) -> bool: return hexes.has(hex)):
+			return Result.failure("opening_transport", "特殊卡车延补队初设格无效：%s" % document.scenarioId)
+		document.opening["steHexes"] = ste.duplicate()
+	var issued: Array = library.initialPlacements.get(document.scenarioId, {}).get("units", [])
+	var units: Dictionary = document.opening.units
+	for index in issued.size():
+		var row: Dictionary = issued[index]
+		var definition: Dictionary = catalog.definitions.get(row.definition, {})
+		var id := "transport:setup:%d" % (index + 1)
+		if definition.get("kind") != "transport" or not hexes.has(row.hex) or units.has(id):
+			return Result.failure("opening_transport", "运输初设的印值、格号或编号无效：%s %s" % [document.scenarioId, row.hex])
+		units[id] = {"side": definition.side, "definition": row.definition, "hex": row.hex,
+			"kind": "transport", "combat": false, "attackCapable": false, "mode": "move",
+			"allowance": definition.moveProfile.allowance, "mobility": definition.moveProfile.mobility,
+			"printedRe": 0, "currentRe": 0, "printedSteps": 0, "stepsLost": 0,
+			"actionRating": 0, "strength": 0, "combatClass": "other", "antiTank": 0,
+			"abilities": definition.abilities, "transportCargoTokens": 0}
+	return Result.success(true)
 
 
 static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Dictionary) -> bool:

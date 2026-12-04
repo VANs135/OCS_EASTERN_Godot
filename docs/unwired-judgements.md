@@ -300,7 +300,6 @@
 - `transport_points.can_load_here` —— 只有测试
 - `transport_points.can_unload_here` —— 只有测试
 - `transport_points.captured_may_move_now` —— 只有测试
-- `transport_points.divisions_ok` —— 只有测试
 - `transport_points.load_unload_mp_cost` —— 只有测试
 - `transport_points.may_prepay_combat_supply` —— 只有测试
 - `transport_points.merge_mp_cost` —— 只有测试

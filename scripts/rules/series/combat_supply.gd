@@ -59,23 +59,31 @@ static func attack_supply_cost(unit: Dictionary) -> int:
 	return StepLoss.remaining(unit)
 
 
-## 守方支付：on-map 补给堆按整堆价格一次付清；无堆支付时只能走内部库存（未付补给）。
-## 返回 Result.success({ units, supplied })。
+## §12.4、§12.10g：盘上补给只付一次，参战者可分别使用储备或放弃补给。
+## supplied 保留旧调用的全堆盘上付款标记，suppliedUnits 列出实际有补给的算子。
 static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders: Array,
 		payments: Array, internal: Array) -> Dictionary:
+	if not payments.all(func(row: Variant) -> bool: return row is Dictionary) \
+			or not internal.all(func(id: Variant) -> bool: return id is String):
+		return Result.failure("supply_defender_payment", "防御补给计划格式无效")
 	var participants_check := _require_participants(defenders, internal)
 	if not participants_check.ok:
 		return participants_check
 	var stack: Array = []
+	var all_defenders := []
+	var external := []
 	for id: String in defenders:
 		var unit: Dictionary = state.get("units", {}).get(id, {})
 		if unit.is_empty():
 			return Result.failure("supply_defender_unit", "守方算子不在盘面：%s" % id)
-		stack.append(unit)
-	var cost: int = _defensive_cost(stack)
+		all_defenders.append(unit)
+		if id not in internal:
+			stack.append(unit)
+			external.append(id)
+	var cost := defensive_supply_cost(all_defenders)
 	if payments.size() > 0:
-		if _total_tokens(payments) != cost or internal.size() > 0:
-			return Result.failure("supply_defender_payment", "守方整堆须以盘上补给一次付清")
+		if stack.is_empty() or _total_tokens(payments) != cost:
+			return Result.failure("supply_defender_payment", "领用盘上补给的守方须按战斗一次付清")
 		var coverage := {}
 		var spend: Dictionary = ledger.spend(payments, func(payment: Dictionary) -> bool:
 			var dump_id := str(payment.get("dumpId", ""))
@@ -93,7 +101,8 @@ static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders:
 			if int(coverage.get(unit, 0)) < unit_cost:
 				return Result.failure("supply_defender_coverage",
 					"每枚守方单位须能领到其所需的盘上战斗补给")
-		return Result.success({"units": state.get("units", {}), "supplied": true})
+	else:
+		external.clear()
 	var units: Dictionary = state.get("units", {}).duplicate(true)
 	var waste := {}
 	for id: String in internal:
@@ -105,15 +114,63 @@ static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders:
 	var waste_spend: Dictionary = ledger.spend(waste_rows, func(_row: Dictionary) -> bool: return true)
 	if not waste_spend.ok:
 		return waste_spend
-	return Result.success({"units": units, "supplied": false})
+	return Result.success({"units": units, "supplied": not payments.is_empty() and internal.is_empty(),
+		"suppliedUnits": external + internal})
 
 
 ## OCS v4.3 §12.4 防御战斗补给：整堆 ≤1 RE 付 1T，否则 2T；每堆只付一次。
 static func defensive_supply_cost(units: Array) -> int:
-	var total_re := 0
+	var total_re := 0.0
 	for unit: Dictionary in units:
-		total_re += int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0))
+		total_re += maxf(0.0, float(unit.get("currentRe", float(unit.get("printedRe", 0))
+			- float(unit.get("stepsLost", 0)))))
 	return 1 if total_re <= 1 else 2
+
+
+## 提供可执行的守方付款方案，调用者负责显示及记录玩家选择。
+static func defense_options(state: Dictionary, ledger: RefCounted, defenders: Array) -> Array:
+	var all_units: Dictionary = state.get("units", {})
+	var stack := []
+	var regular := []
+	var internal := []
+	var options := [{"payments": [], "internalUnitIds": []}]
+	for id: String in defenders:
+		var unit: Dictionary = all_units.get(id, {})
+		if unit.is_empty():
+			return options
+		stack.append(unit)
+	var cost := defensive_supply_cost(stack)
+	for id: String in defenders:
+		var unit: Dictionary = all_units[id]
+		if _internal_refusal(unit, cost, ledger.available([unit], false)).is_empty():
+			internal.append(id)
+			options.append({"payments": [], "internalUnitIds": [id]})
+		else:
+			regular.append(unit)
+	var payment := _defense_payment(ledger, stack, cost)
+	if not payment.is_empty():
+		options.append({"payments": payment, "internalUnitIds": []})
+	if internal.size() > 1:
+		options.append({"payments": [], "internalUnitIds": internal})
+	if not internal.is_empty() and not regular.is_empty():
+		payment = _defense_payment(ledger, regular, cost)
+		if not payment.is_empty():
+			options.append({"payments": payment, "internalUnitIds": internal})
+	return options
+
+
+static func _defense_payment(ledger: RefCounted, units: Array, cost: int) -> Array:
+	if units.is_empty():
+		return []
+	var needed := cost
+	var payments := []
+	for source: Dictionary in ledger.available(units):
+		var take := mini(int(source.tokens), needed)
+		payments.append({"dumpId": source.dumpId, "tokens": take})
+		needed -= take
+		if needed == 0:
+			return payments
+	return []
 
 
 static func total_tokens(payments: Array) -> int:
@@ -144,13 +201,20 @@ static func _require_participants(participants: Array, internal: Array) -> Dicti
 
 
 ## 消耗内部库存：尚有盘上可取补给时不允许走库存；库存等级 low → exhausted，exhausted 不可再用。
-static func _draw_internal(unit: Dictionary, cost: int, ledger: RefCounted, waste: Dictionary) -> Dictionary:
-	var available: Array = ledger.available([unit], false)
+static func _internal_refusal(unit: Dictionary, cost: int, available: Array) -> Dictionary:
 	if _total_tokens(available) >= cost:
 		return Result.failure("supply_internal_obtainable", "该单位可领到所需的盘上战斗补给")
-	var level := InternalStocks.missing_levels(unit.get("internalStocks"))
-	if level == 2:
+	if InternalStocks.missing_levels(unit.get("internalStocks")) == 2:
 		return Result.failure("internal_stocks_exhausted", "该单位内部库存已耗尽")
+	return {}
+
+
+static func _draw_internal(unit: Dictionary, cost: int, ledger: RefCounted, waste: Dictionary) -> Dictionary:
+	var available: Array = ledger.available([unit], false)
+	var refusal := _internal_refusal(unit, cost, available)
+	if not refusal.is_empty():
+		return refusal
+	var level := InternalStocks.missing_levels(unit.get("internalStocks"))
 	var next_level: String = "exhausted" if level == 1 else "low"
 	if int(unit.get("printedSteps", unit.get("printedRe", 0))) > 1:
 		for payment: Dictionary in available:

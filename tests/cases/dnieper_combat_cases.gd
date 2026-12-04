@@ -34,6 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_defender_loss_choice(ctx, data)
 	_check_rail_arty_retreat_destroyed(ctx, data)
 	_check_stock_cycle(expect, data)
+	_check_defender_stock(expect, data)
 	expect.call(CampaignCombat._barrage_shifts(1.0, "open", 0, false) \
 		== CampaignCombat._barrage_shifts(1.0, "open", 0, true) - 3,
 		"无观察员炮击按 -3 列（10.0b）")
@@ -523,6 +524,14 @@ static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:
 	if not attacked.ok:
 		return
 	record = attacked.value.record
+	var withheld := {"type": CampaignCombat.TYPE_DEFENSE_SUPPLY}
+	expect.call(record.state.combat.step == "defender-supply" and record.state.rng.drawCount == 0,
+		"菜单宣告进入守方补给，守方选择前不掷骰")
+	var paid := _submit(record, data, "axis", withheld)
+	expect.call(paid.ok, paid.get("errorMessage", "守方可放弃补给并完成宣告"))
+	if not paid.ok:
+		return
+	record = paid.value.record
 	expect.call(record.state.opening.units[id].get("internalStocks") == "low"
 		and not record.state.supplyDumps.soviet.has(hex), "多步单位首次使用储备转低档，并消耗不足的可达 1T")
 	for _turn in 2:
@@ -535,6 +544,11 @@ static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:
 			if not again.ok:
 				return
 			record = again.value.record
+			paid = _submit(record, data, "axis", withheld)
+			if not paid.ok:
+				expect.call(false, str(paid.errorMessage))
+				return
+			record = paid.value.record
 			expect.call(record.state.opening.units[id].get("internalStocks") == "exhausted", "再用一次转为耗尽")
 		else:
 			expect.call(not again.ok and again.errorCode == "internal_stocks_exhausted", "耗尽不能再以储备攻击")
@@ -584,6 +598,55 @@ static func _stock_action(view: Dictionary, kind: String, id: String = "") -> Di
 			if action.get("type") == kind and (id == "" or action.get("unitId") == id):
 				return row
 	return {}
+
+
+static func _check_defender_stock(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	record.state.lateTurnSegment = "ground-combat"
+	var encounter := _find_combat(record.state, data)
+	if encounter.is_empty():
+		expect.call(false, "守方储备有真实盘面战斗")
+		return
+	record.state.supplyDumps.axis.clear()
+	var announced := _submit(record, data, "soviet", {"type": CampaignCombat.TYPE_DECLARE,
+		"attackers": encounter.attackers, "target": encounter.target, "chooseDefenderSupply": true,
+		"supply": _combat_supply(record.state, data, encounter.attackers)})
+	expect.call(announced.ok, announced.get("errorMessage", "真实攻击进入守方付款"))
+	if not announced.ok:
+		return
+	record = announced.value.record
+	var id: String = record.state.combat.defenders[0]
+	record.state.opening.units[id]["internalStocks"] = "low"
+	var choice := {"type": CampaignCombat.TYPE_DEFENSE_SUPPLY, "internalUnitIds": [id]}
+	var refused := _submit(record, data, "soviet", choice)
+	expect.call(not refused.ok and refused.errorCode == "combat_defender_turn", "攻方不能替守方花储备")
+	var session: RefCounted = LocalSession.resume(data, record).value
+	var path := "user://defense-payment-%d.json" % OS.get_process_id()
+	var saved: Dictionary = session.save_to(path, data.fingerprint)
+	expect.call(saved.ok, saved.get("errorMessage", "待选防御付款可存档"))
+	if not saved.ok:
+		return
+	var raw := NativeStore.read(path)
+	DirAccess.remove_absolute(path)
+	var loaded := NativeStore.restore(raw.get("value"), data.fingerprint, data)
+	expect.call(loaded.ok, loaded.get("errorMessage", "守方付款窗口可续档"))
+	if not loaded.ok:
+		return
+	session = LocalSession.resume(data, loaded.value, raw.value).value
+	var frame: Dictionary = session.view()
+	var key := ""
+	for row: Dictionary in frame.actions:
+		if row.actions.any(func(action: Dictionary) -> bool: return action == choice.merged({"payments": []})):
+			key = row.key
+			break
+	expect.call(frame.actor == "axis" and not key.is_empty(), "续档后守方可选择指定单位的部队储备")
+	if key.is_empty():
+		return
+	var settled: Dictionary = session.dispatch({"kind": "apply", "revision": session.revision(), "key": key})
+	expect.call(settled.ok and session.state().opening.units[id].internalStocks == "exhausted"
+		and session.state().combat.supply.defenderSuppliedUnits == [id]
+		and session.state().rng.drawCount > record.state.rng.drawCount,
+		"守方确认后仅指定单位降档并获得战斗补给，随后才掷骰")
 
 
 static func _record(data: Dictionary) -> Dictionary:

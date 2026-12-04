@@ -10,6 +10,9 @@ const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overru
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
+const SeriesCombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
+const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
@@ -52,6 +55,8 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 			rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 		elif str(state.get("lateTurnSegment", "")) == "ground-combat":
 			rows = _combat_rows(state, selection, data, viewer, hex, unit_id, revision)
+	for offer: Dictionary in CampaignExtenders.ste_offers(state, viewer, hex, unit_id):
+		rows.append(_row(revision, 260 + rows.size(), offer.label, [offer.action]))
 	rows.append_array(_pending_rows(state, data, viewer, hex, revision))
 	return rows
 
@@ -296,7 +301,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 				break
 		if not traceable:
 			continue
-		var action := {"type": "declare-campaign-overrun", "attackers": ids, "target": hex,
+		var action := {"type": "declare-campaign-overrun", "chooseDefenderSupply": true, "attackers": ids, "target": hex,
 			"terrain": terrain, "supply": {"source": {"kind": "dump", "hex": dump_hex}}}
 		if not bool(CampaignOverrun.check(state, viewer, action, data, reaction).get("ok", false)):
 			continue
@@ -304,7 +309,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	if rows.is_empty():
 		var payment := CampaignPayments.attack_option(state, data, viewer, ids, network)
 		if not payment.is_empty():
-			var action := {"type": "declare-campaign-overrun", "attackers": ids, "target": hex,
+			var action := {"type": "declare-campaign-overrun", "chooseDefenderSupply": true, "attackers": ids, "target": hex,
 				"terrain": terrain, "supply": payment}
 			if CampaignOverrun.check(state, viewer, action, data, reaction).ok:
 				rows.append(_row(revision, 0, "突袭 · 分配战斗补给", [action]))
@@ -346,13 +351,13 @@ static func _combat_rows(state: Dictionary, selection: Dictionary, data: Diction
 				break
 		if traceable:
 			return [_row(revision, 0, "地面战斗", [{"type": "declare-campaign-combat",
-				"attackers": ids, "target": hex, "terrain": terrain,
+				"attackers": ids, "target": hex, "terrain": terrain, "chooseDefenderSupply": true,
 				"supply": {"source": {"kind": "dump", "hex": dump_hex}}}])]
 	var payment := CampaignPayments.attack_option(state, data, viewer, ids, network)
 	if not payment.is_empty():
 		var label := "地面战斗 · 部队储备" if not payment.internal.is_empty() else "地面战斗 · 分配战斗补给"
 		return [_row(revision, 0, label, [{"type": "declare-campaign-combat", "attackers": ids,
-			"target": hex, "terrain": terrain, "supply": payment}])]
+			"target": hex, "terrain": terrain, "supply": payment, "chooseDefenderSupply": true}])]
 	return []
 
 
@@ -393,7 +398,12 @@ static func _pending_rows(state: Dictionary, data: Dictionary, viewer: String, h
 		var current: Dictionary = combat
 		var step := str(current.get("step", ""))
 		var target := str(current.get("target", ""))
-		if step == "attacker-result" and str(current.get("attacker", "")) == viewer and target == hex:
+		if step == "defender-supply" and str(current.get("defender", "")) == viewer and target == hex:
+			var payment := CampaignPayments.open(state, data, viewer)
+			for option: Dictionary in SeriesCombatSupply.defense_options(payment.board, payment.ledger, current.defenders):
+				rows.append(_row(revision, 100 + rows.size(), ScorpionView.defense_supply_label(option, payment.board, data),
+					[option.merged({"type": CampaignCombat.TYPE_DEFENSE_SUPPLY})]))
+		elif step == "attacker-result" and str(current.get("attacker", "")) == viewer and target == hex:
 			rows.append_array(_attacker_result_rows(current, state, revision))
 		elif step == "defender-result" and str(current.get("defender", "")) == viewer and target == hex:
 			rows.append_array(_defender_result_rows(current, state, revision))

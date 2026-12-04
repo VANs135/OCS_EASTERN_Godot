@@ -15,6 +15,8 @@ const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortr
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const SeriesTransport := preload("res://scripts/rules/series/transport_points.gd")
+const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
@@ -46,8 +48,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		CampaignVolga.begin_movement_phase(state, actor, data)
 	if reaction and kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "反应阶段只接地面移动与阶段收口")
-	if kind in [CampaignExtenders.FORM, CampaignExtenders.DISMANTLE]:
+	if kind in [CampaignExtenders.FORM, CampaignExtenders.DISMANTLE,
+			CampaignExtenders.RECALL_STE, CampaignExtenders.DEPLOY_STE]:
 		return CampaignExtenders.apply(state, actor, action, data)
+	if kind == Transport.CAMPAIGN_REPACK:
+		return Transport.repack_campaign(state, actor, action, data)
 	if kind == CampaignVolga.TYPE_DEPLOY_FERRY:
 		return CampaignVolga.deploy_ferry(state, actor, action, data)
 	if kind == CampaignVolga.TYPE_REMOVE_FERRY:
@@ -118,7 +123,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not charges.is_empty():
 		var ledger: Dictionary = (progress.get("crossedReByHexside", {}) as Dictionary).duplicate()
 		for key: String in charges:
-			ledger[key] = int(ledger.get(key, 0)) + int(charges[key])
+			ledger[key] = float(ledger.get(key, 0)) + float(charges[key])
 		progress["crossedReByHexside"] = ledger
 	var moved: Array = (progress.get("moved", []) as Array).duplicate()
 	for unit_id: String in unit_ids:
@@ -147,6 +152,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	CampaignKherson.settle(next, float(checked.get("khersonRe", 0.0)), unit_ids)
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
+	if mover.get("combat") == true:
+		CampaignExtenders.axis_entry(next, actor, path)
 	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
 	if actor == "axis" and mover.get("combat") == true and str(mover.get("mode", "")) == "combat":
 		next = CampaignRvgk.auto_release(next, data, to, true, "soviet")
@@ -182,11 +189,10 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		return _refuse("movement_unit", "请选择移动单位")
 	if Reserve.hexes(units, actor, unit_ids, to).size() > Reserve.marker_limit(data, actor):
 		return _refuse("movement_reserve_limit", "移动后的预备格数超过本方标记额度")
-	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var movers := []
-	for id: String in unit_ids:
-		movers.append(units.get(id, {}))
-	var charges := CampaignVolga.ferry_charges(state, graph, actor, movers, path)
+	var charges := {}
+	for move: Dictionary in moves.values():
+		for edge: String in move.ferryCharges:
+			charges[edge] = float(charges.get(edge, 0)) + float(move.ferryCharges[edge])
 	if CampaignVolga.ferry_capacity_error(state, charges) != "":
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 	if CampaignKherson.capacity_error(state, kherson_re):
@@ -248,6 +254,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	if (progress.get("moved", []) as Array).has(unit_id) and (not transport or progress.get("activeTransport") != unit_id):
 		return _refuse("movement_spent", "该算子本阶段已经移动")
 	var profile := movement_profile(unit, data, reaction)
+	if transport:
+		profile["face"] = "move"
 	var allowance := float(profile.get("allowance", 0))
 	# OCS 11.0a：进击模式半 MA；本阶段释放的预备全 MA。
 	if not reaction and str(cursor.get("phase", "")) == "exploitation" \
@@ -281,6 +289,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var spent := prior_spent
 	var must_stop := false
 	var kherson_re := 0.0
+	var ferry_charges := {}
+	var transit_re := SeriesTransport.transport_equivalent(unit, Transport.points(unit, data) if transport else 0)
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
@@ -319,12 +329,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# TTW 1.4d：赫松永久铁路渡轮。大河在 dry 时对非步行单位是"不可通行"，
 		# 渡轮是例外：移动面单位整车过河，但必须整段只走这一跨，且双向合计 ≤3 RE。
 		if CampaignKherson.is_edge(from, to):
-			if transport:
-				return _refuse("movement_ferry_transport", "普通运输算子的渡轮运力尚未接入")
+			if prior_spent > 0.0 or CampaignKherson.ferried(state, unit_id):
+				return _refuse("kherson_route", CampaignKherson.message("kherson_route"))
 			var verdict := CampaignKherson.check_crossing(state, unit, profile, facts, index, path.size())
 			if verdict != "":
 				return _refuse(verdict, CampaignKherson.message(verdict))
-			kherson_re += int(unit.get("currentRe", unit.get("printedRe", 0)))
+			kherson_re += transit_re
 			if not last:
 				return _refuse("movement_crossing", "渡运必须作为整段移动的终点")
 			spent = allowance
@@ -340,11 +350,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 1.5a：每阶段每渡口河岸两侧合计 ≤3 RE。
 		if CampaignVolga.ferry_crossing(state, graph, actor, from, to, mobility):
-			if transport:
-				return _refuse("movement_ferry_transport", "普通运输算子的渡轮运力尚未接入")
 			var key := TerrainCost.edge_key(from, to)
-			var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
-			if CampaignVolga.ferry_capacity_error(state, {key: re}) != "":
+			ferry_charges[key] = float(ferry_charges.get(key, 0.0)) + transit_re
+			if CampaignVolga.ferry_capacity_error(state, ferry_charges) != "":
 				return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 		# OCS 地面移动：第一步不够付时可耗尽剩余 MP，但只能停在那一格。
 		if step is String:
@@ -375,7 +383,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
 	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re,
-		"stopped": must_stop}
+		"stopped": must_stop, "ferryCharges": ferry_charges}
 
 
 ## OCS 5.7：预备在普通移动阶段只走 1/4 MA；5.7b：反应阶段已释放预备走 1/2 MA。

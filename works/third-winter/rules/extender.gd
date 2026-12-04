@@ -199,13 +199,17 @@ static func ste_promote(state: Dictionary, side: String, data: Dictionary) -> Di
 	var guard := _ste_phase(state, side, PhaseNames.CLEANUP)
 	if not guard.ok:
 		return guard
-	var pool: Dictionary = ste_pool(state, data).duplicate()
+	var next: Dictionary = state.duplicate(true)
+	next["steHolding"] = promoted_ste_pool(ste_pool(state, data))
+	return Result.success(next)
+
+
+static func promoted_ste_pool(holding: Dictionary) -> Dictionary:
+	var pool := holding.duplicate()
 	for unit_id: String in pool.keys():
 		if str(pool[unit_id]) == "moving":
 			pool[unit_id] = "ready"
-	var next: Dictionary = state.duplicate(true)
-	next["steHolding"] = pool
-	return Result.success(next)
+	return pool
 
 
 ## 3.6：本方移动阶段从 Ready 区部署到地图上任意格（同格已有本方/敌方单位都可以，
@@ -239,26 +243,27 @@ static func ste_axis_entry(state: Dictionary, side: String, hex: String, data: D
 	var next: Dictionary = state.duplicate(true)
 	var units: Dictionary = next.get("units", {})
 	var pool: Dictionary = ste_pool(state, data).duplicate()
-	var moved: Array = []
-	var target := _hex_id(hex)
-	for unit_id: String in ste_on_map(units, side):
-		var unit: Dictionary = units[unit_id]
-		if _hex_id(str(unit.get("hex", ""))) != target:
-			continue
-		units.erase(unit_id)
-		pool[unit_id] = "moving"
-		moved.append(unit_id)
-	if moved.is_empty():
+	if not return_ste_on_entry(units, pool, side, [_hex_id(hex)]):
 		return Result.failure("ste_none", "该格没有本方特殊卡车延补队")
 	next["units"] = units
 	next["steHolding"] = pool
 	return Result.success(next)
 
 
+static func return_ste_on_entry(units: Dictionary, pool: Dictionary, side: String, path: Array) -> bool:
+	var captured := false
+	for id: String in ste_on_map(units, side):
+		if _hex_id(str(units[id].get("hex", ""))) in path:
+			units.erase(id)
+			pool[id] = "moving"
+			captured = true
+	return captured
+
+
 ## 3.6 的两次窗口：取回与部署只在本方移动阶段，转 Ready 只在本方清理阶段。
 static func _ste_phase(state: Dictionary, side: String, phase: String) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phasing", "")) != side:
+	if side != STE_SIDE or str(cursor.get("phasing", "")) != side:
 		return Result.failure("ste_window", "特殊卡车延补队只能由本方操作")
 	if str(cursor.get("phase", "")) != phase:
 		return Result.failure("ste_window", "特殊卡车延补队只能在指定阶段操作")

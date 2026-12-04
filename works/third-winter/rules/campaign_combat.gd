@@ -35,6 +35,7 @@ const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const SeriesCombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
@@ -44,6 +45,7 @@ const TYPE_BARRAGE := "declare-campaign-barrage"
 const TYPE_BARRAGE_TERRAIN := "choose-campaign-barrage-terrain"
 const TYPE_BARRAGE_LOSS := "assign-campaign-barrage-loss"
 const TYPE_DECLARE := "declare-campaign-combat"
+const TYPE_DEFENSE_SUPPLY := "choose-campaign-defense-supply"
 const TYPE_AIR_FLAK := "choose-campaign-air-flak-loss"
 const TYPE_RESOLVE := "resolve-campaign-combat"
 const TYPE_ADVANCE := "advance-campaign-combat"
@@ -79,6 +81,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _choose_air_flak_loss(state, actor, action, data)
 		TYPE_DECLARE:
 			return _declare_combat(state, actor, action, data)
+		TYPE_DEFENSE_SUPPLY:
+			return _choose_defense_supply(state, actor, action, data)
 		TYPE_RESOLVE:
 			return _resolve_combat_result(state, actor, action, data)
 		TYPE_ADVANCE:
@@ -207,6 +211,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	# TTW 1.2：苏军清理阶段自动换轨（>20 格、连苏军网、忽略 Kessel HQ 自给单位）。
 	if phasing == "soviet":
 		CampaignRailAuto.settle(next, data)
+		CampaignExtenders.cleanup_special(next, phasing)
 	if not finish_game.is_valid():
 		CampaignVictory.settle_cleanup(next, actor, data)
 		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
@@ -788,7 +793,8 @@ static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary) 
 
 # ── 地面战斗（OCS 9.5–9.13；复用 08 的 CRT 掷骰） ─────────────────
 
-static func _declare_combat(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+static func _declare_combat(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
+		defense := {}) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase", ""))
 	var overrun := bool(action.get("overrun", false))
@@ -883,10 +889,25 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if volga:
 			strength *= CampaignVolga.ferry_attack_factor(state, graph, actor, origin, target)
 		attack += strength
-	var supply_res := _pay_combat_supply(state, actor, action, attackers, defenders, units, data)
+	if action.get("chooseDefenderSupply") == true:
+		var attacker_supply: Variant = action.get("supply")
+		if not attacker_supply is Dictionary:
+			return Result.failure("combat_supply", "战斗必须先支付攻方战斗补给")
+		var affordable := _attacker_payment(state, actor, attacker_supply, attackers, units, data)
+		if not affordable.ok:
+			return affordable
+		var declaration := action.duplicate(true)
+		declaration.erase("chooseDefenderSupply")
+		var pending := state.duplicate(true)
+		pending["combat"] = {"step": "defender-supply", "attacker": actor,
+			"defender": _opponent(actor), "target": target, "attackers": attackers, "defenders": defenders,
+			"overrun": overrun, "declaration": declaration}
+		return Result.success(pending)
+	var supply_res := _pay_combat_supply(state, actor, action, attackers, defenders, units, data, defense)
 	if not supply_res.ok:
 		return supply_res
 	var defender_withheld := bool(supply_res.value.get("defenderWithheld", false))
+	var supplied: Array = supply_res.value.get("defenderSuppliedUnits", defenders if not defender_withheld else [])
 	var defend := 0.0
 	for id: String in defenders:
 		var unit: Dictionary = units[id]
@@ -895,7 +916,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if unit.has("reserve"):
 			strength *= 0.5
 		# OCS 9.5b/12.4：守方不付战斗补给时半强度防御。
-		if defender_withheld:
+		if id not in supplied:
 			strength *= 0.5
 		defend += strength
 	var attacker_leader := _leader(attackers, units, data)
@@ -919,7 +940,10 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	else:
 		CampaignSupply.debit_dump(next, actor, str(plan.get("attackerDump", "")),
 			int(plan.get("attackerCost", 0)))
-	if not bool(plan.get("defenderWithheld", true)):
+	if plan.has("defenderSettlement"):
+		CampaignPayments.commit(next, _opponent(actor), plan.defenderSettlement)
+		plan.erase("defenderSettlement")
+	elif not bool(plan.get("defenderWithheld", true)):
 		CampaignSupply.debit_dump(next, _opponent(actor), str(plan.get("defenderDump", "")),
 			int(plan.get("defenderCost", 0)))
 	# OCS 9.12a：DG 结果在掷骰后立即生效，必须先于任何撤退（9.12e 依赖此状态）。
@@ -945,9 +969,24 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	return Result.success(next)
 
 
+static func _choose_defense_supply(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var pending: Variant = state.get("combat")
+	if not pending is Dictionary or pending.get("step") != "defender-supply" or pending.defender != actor:
+		return Result.failure("combat_defender_turn", "当前不是本方的防御补给窗口")
+	var payments: Variant = action.get("payments", [])
+	var internal: Variant = action.get("internalUnitIds", [])
+	if not payments is Array or not internal is Array:
+		return Result.failure("combat_supply", "防御补给计划格式无效")
+	var next := state.duplicate(true)
+	next.erase("combat")
+	return _declare_combat(next, pending.attacker, pending.declaration, data,
+		{"payments": payments, "internalUnitIds": internal})
+
+
 ## OCS 12.4：攻方 1T/攻击步；守方 2T/场，≤1 RE 为 1T；守方可拒付而半强度防御。
 static func _pay_combat_supply(state: Dictionary, actor: String, action: Dictionary,
-		attackers: Array, defenders: Array, units: Dictionary, data: Dictionary) -> Dictionary:
+		attackers: Array, defenders: Array, units: Dictionary, data: Dictionary, defense: Dictionary) -> Dictionary:
 	var raw: Variant = action.get("supply")
 	if not raw is Dictionary:
 		return Result.failure("combat_supply", "战斗必须先支付攻方战斗补给")
@@ -957,13 +996,21 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 		return paid
 	var plan: Dictionary = paid.value
 	plan["defenderWithheld"] = true
+	if not defense.is_empty():
+		var payment := CampaignPayments.open(state, data, _opponent(actor))
+		var supplied := SeriesCombatSupply.defend_with_supply(payment.board, payment.ledger, defenders,
+			defense.payments, defense.internalUnitIds)
+		if not supplied.ok:
+			return supplied
+		plan.merge({"defenderWithheld": supplied.value.suppliedUnits.is_empty(),
+			"defenderSuppliedUnits": supplied.value.suppliedUnits, "defenderInternal": defense.internalUnitIds,
+			"defenderPayments": defense.payments, "defenderSettlement": payment.ledger.settle(supplied.value.units)}, true)
+		return Result.success(plan)
 	if bool(supply.get("defenderWithheld", false)):
 		return Result.success(plan)
 	var defender := _opponent(actor)
-	var re := 0.0
-	for id: String in defenders:
-		re += float(units[id].get("printedRe", 1))
-	var defender_cost := 1 if re <= 1.0 else 2
+	var stack := defenders.map(func(id: String) -> Dictionary: return units[id])
+	var defender_cost := SeriesCombatSupply.defensive_supply_cost(stack)
 	var defender_network := CampaignSupply.network_for(state, data, defender)
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(defender, {})
 	for candidate: String in dumps:
@@ -1345,6 +1392,8 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 	# TTW 1.5a：舟桥被逼撤退时其渡口立即移除。
 	CampaignVolga.remove_ferries_of(next, moving)
 	CampaignVolga.reconcile_repairs(next, data)
+	if moving.any(func(id: String) -> bool: return next.opening.units[id].get("combat") == true):
+		CampaignExtenders.axis_entry(next, side, [to])
 	if bool(effects.get("disorganize", false)):
 		for id: String in next.opening.units:
 			var unit: Dictionary = next.opening.units[id]
@@ -1407,6 +1456,7 @@ static func _enemy_zoc(state: Dictionary, side: String, data: Dictionary) -> Dic
 static func _enter_target(next: Dictionary, current: Dictionary) -> void:
 	var target := str(current.get("target", ""))
 	var actor := str(current.get("attacker", ""))
+	var arrived := false
 	for raw: Variant in current.get("attackers", []):
 		var unit_id := str(raw)
 		if not next.opening.units.has(unit_id):
@@ -1415,6 +1465,9 @@ static func _enter_target(next: Dictionary, current: Dictionary) -> void:
 		if str(unit.get("hex", "")) == "":
 			continue
 		unit["hex"] = target
+		arrived = true
+	if arrived:
+		CampaignExtenders.axis_entry(next, actor, [target])
 	var controls: Dictionary = next.opening.get("hexControl", {})
 	if controls.has(target):
 		controls[target] = actor
@@ -1453,21 +1506,11 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 			if used > CampaignVolga.ADVANCE_RE_LIMIT:
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
-	for id: String in current.get("attackers", []):
-		if not next.opening.units.has(id):
-			continue
-		var unit: Dictionary = next.opening.units[id]
-		if str(unit.get("hex", "")) == "":
-			continue
-		unit["hex"] = target
+	_enter_target(next, current)
 	if not ledger.is_empty():
 		next["volgaAdvance"] = {"phase": str(state.get("cursor", {}).get("phase", "")), "re": ledger}
 	elif stored != null:
 		next.erase("volgaAdvance")
-	var controls: Dictionary = next.opening.get("hexControl", {})
-	if controls.has(target):
-		controls[target] = actor
-		next.opening.hexControl = controls
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
 	next.erase("combat")
