@@ -1,0 +1,21 @@
+{
+  "scenario": 5,
+  "slug": "05-partisan-army",
+  "title": "游击队军团 The Partisan Army",
+  "start": "1944-02-19",
+  "end": "1944-02-26",
+  "turns": 3,
+  "maps": 1,
+  "first_player": "soviet",
+  "setup_order": "axis",
+  "note": "仅使用 Map C 东段（C31.24-C48.24-C48.13-C31.13）；19–26 Feb 44，3 回合，苏军先手、轴心先部署。全程 Frozen with No Flight，河流 Ice；Gorodok active、Pinsk inactive；无增援。",
+  "setup": "setup.json",
+  "reinforcements": "reinforcements.json",
+  "objectives": "objectives.json",
+  "reserve_markers": "双方各 1；Turn 2 前不可使用",
+  "variable_repls": {
+    "soviet": "每回合 2 SP 到 2nd Belorussian Front HQ；每回合 1 Pax 到同格，可保存",
+    "axis": "每回合 2 SP 可放到任意在补给中的 HQ；每回合随机抽 1 个 Alert Unit"
+  },
+  "alert_draw": "1 骰：1-2 抽 Pool A，3 抽 Pool B，4-6 抽 Pool C"
+}

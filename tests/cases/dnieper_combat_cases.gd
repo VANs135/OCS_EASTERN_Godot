@@ -12,6 +12,8 @@ const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
+const NativeStore := preload("res://scripts/session/native_store.gd")
+const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -31,6 +33,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_zoc_retreat(ctx, data)
 	_check_defender_loss_choice(ctx, data)
 	_check_rail_arty_retreat_destroyed(ctx, data)
+	_check_stock_cycle(expect, data)
 	expect.call(CampaignCombat._barrage_shifts(1.0, "open", 0, false) \
 		== CampaignCombat._barrage_shifts(1.0, "open", 0, true) - 3,
 		"无观察员炮击按 -3 列（10.0b）")
@@ -486,6 +489,101 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 			expect.call(int(vp.score) == vp_before + 1 and vp.ledger.back().source == "hq_eliminated",
 				"歼灭 Army HQ 向终局账本计 1 VP")
 			expect.call((killed.value.hqRecoveries as Array).size() == 1, "写入 HQ 恢复记录")
+
+
+static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	record.state.lateTurnSegment = "ground-combat"
+	var encounter := _find_combat(record.state, data)
+	expect.call(not encounter.is_empty(), "储备回放使用 01 真实相邻攻守组合")
+	if encounter.is_empty():
+		return
+	var id := str(encounter.attackers[0])
+	var unit: Dictionary = record.state.opening.units[id]
+	var hex := str(unit.hex)
+	unit.merge({"printedSteps": 2, "printedRe": 3, "currentRe": 2, "stepsLost": 0,
+		"formation": "stock-test-formation"}, true)
+	record.state.supplyDumps.soviet = {}
+	for key: String in record.state.opening.dumps.keys():
+		if record.state.opening.dumps[key].get("side") == "soviet":
+			record.state.opening.dumps.erase(key)
+	CampaignSupply.credit_dump(record.state, "soviet", hex, 1)
+	var menu := DnieperMenu.build(record.state, {"unitId": id}, data, "soviet", str(encounter.target), "", 0)
+	var action := {}
+	for row: Dictionary in menu:
+		for item: Dictionary in row.actions:
+			if item.get("type") == CampaignCombat.TYPE_DECLARE:
+				action = item
+				break
+	expect.call(action.get("supply", {}).get("internal", []) == [id], "无足额盘上补给时菜单产生储备攻击命令")
+	if action.is_empty():
+		return
+	var attacked := _submit(record, data, "soviet", action)
+	expect.call(attacked.ok, attacked.get("errorMessage", "战役可用储备直接宣告攻击"))
+	if not attacked.ok:
+		return
+	record = attacked.value.record
+	expect.call(record.state.opening.units[id].get("internalStocks") == "low"
+		and not record.state.supplyDumps.soviet.has(hex), "多步单位首次使用储备转低档，并消耗不足的可达 1T")
+	for _turn in 2:
+		record.state.erase("combat")
+		record.state["combatAttackers"] = []
+		record.state["combatTargets"] = []
+		var again := _submit(record, data, "soviet", action)
+		if _turn == 0:
+			expect.call(again.ok, "第二次用储备可宣告")
+			if not again.ok:
+				return
+			record = again.value.record
+			expect.call(record.state.opening.units[id].get("internalStocks") == "exhausted", "再用一次转为耗尽")
+		else:
+			expect.call(not again.ok and again.errorCode == "internal_stocks_exhausted", "耗尽不能再以储备攻击")
+	record.state.cursor.phase = "supply"
+	CampaignSupply.credit_dump(record.state, "soviet", hex, 5)
+	record.state.opening.units["stock-test-organic"] = {"side": "soviet", "hex": hex, "kind": "transport",
+		"definition": "test:stock-organic", "combat": false, "organicTruck": "full", "formation": "stock-test-formation"}
+	var blocked := _submit(record, data, "soviet", {"type": SupplyStage.TYPE_COMPLETE_RECOVERY})
+	expect.call(not blocked.ok and blocked.errorCode == SupplyStage.ERROR_RECOVERY_OPEN,
+		"可恢复至少一档时不能提前结束补给恢复")
+	var session: RefCounted = LocalSession.resume(data, record).value
+	var offered := _stock_action(session.view(), SupplyStage.TYPE_RECOVER, id)
+	expect.call(not offered.is_empty(), "战役补给菜单提供部队储备恢复")
+	if offered.is_empty():
+		return
+	var restored: Dictionary = session.dispatch({"kind": "apply", "revision": record.revision, "key": offered.key})
+	expect.call(restored.ok and session.state().opening.units[id].get("internalStocks") == "low"
+		and session.state().supplyDumps.soviet.get(hex, 0) == 1, "按当前 2 RE 付 4T 恢复一档")
+	if not restored.ok:
+		return
+	var path := "user://campaign-stock-check-%d.json" % OS.get_process_id()
+	var fingerprint := str(data.fingerprint)
+	var written: Dictionary = session.save_to(path, fingerprint)
+	expect.call(written.ok, "战役部队储备状态可存档")
+	if not written.ok:
+		return
+	var loaded := NativeStore.read(path)
+	DirAccess.remove_absolute(path)
+	var reloaded := NativeStore.restore(loaded.get("value"), fingerprint, data)
+	expect.call(reloaded.ok, reloaded.get("errorMessage", "战役恢复档可读回"))
+	if not reloaded.ok:
+		return
+	session = LocalSession.resume(data, reloaded.value, loaded.value).value
+	var close := _stock_action(session.view(), SupplyStage.TYPE_COMPLETE_RECOVERY)
+	expect.call(not close.is_empty(), "只余不足一档的盘面补给时，编内车豁免允许收口")
+	if not close.is_empty():
+		var closed: Dictionary = session.dispatch({"kind": "apply", "revision": session.revision(), "key": close.key})
+		expect.call(closed.ok and not session.state().supplyDumps.soviet.has(hex)
+			and session.state().opening.units[id].get("internalStocks") == "low"
+			and session.state().opening.units["stock-test-organic"].get("transportCargoTokens") == null
+			and session.state().supplyPhase.has("feeding"), "续档后只消耗余下 1T，编内车保留货载并进入供养")
+
+
+static func _stock_action(view: Dictionary, kind: String, id: String = "") -> Dictionary:
+	for row: Dictionary in view.get("actions", []):
+		for action: Dictionary in row.get("actions", []):
+			if action.get("type") == kind and (id == "" or action.get("unitId") == id):
+				return row
+	return {}
 
 
 static func _record(data: Dictionary) -> Dictionary:

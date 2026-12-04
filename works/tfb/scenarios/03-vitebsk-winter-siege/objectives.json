@@ -1,0 +1,38 @@
+{
+ "_doc": "剧本3「维捷布斯克：冬季围城」胜负条件（原文）：苏军决定性胜利=占领维捷布斯克两格；苏军小胜=轴心占一或两格但无法补给（或正用 Kessel HQ 补给）；轴心胜利=占一或两格且处于不需 Kessel HQ 的补给状态。",
+ "vp": {
+  "net": "hex_control",
+  "note": "以维捷布斯克两格的占领与补给状态判定，无 VP 累计"
+ },
+ "terminal": {
+  "turn": 6,
+  "autoVictory": null,
+  "bands": [
+   {
+    "winner": "soviet",
+    "level": "decisive",
+    "label": "Occupy both hexes of Vitebsk"
+   },
+   {
+    "winner": "soviet",
+    "level": "minor",
+    "label": "Axis occupies Vitebsk hex(es) but cannot trace supply (or using Kessel HQ)"
+   },
+   {
+    "winner": "axis",
+    "level": "victory",
+    "label": "Axis occupies Vitebsk hex(es) in trace supply not requiring Kessel HQ"
+   }
+  ]
+ },
+ "vpSources": [],
+ "supply": {
+  "axis": "铁路格 B7.17, B7.26, B7.27, B17.16, B17.35 与公路格 B7.30",
+  "soviet": "铁路格 B24.15, B31.32, B31.34"
+ },
+ "notes": [
+  "轴心增援：15 Dec 43 可在任意可卸车格到达 Tiger Co 1/505、2/505、3/505；19 Dec 43 到达 1x Tiger Repl、3rd Pz Army HQ。",
+  "苏军 29 Dec 43 撤离：10th Gd Army HQ、21 Gd、28、29/30/56/65/119 Gd、208/312。",
+  "无 Rail Cap；5 个 Reserve 标记；无 Barrage 标记；苏军每回合 3 SP，轴心每回合 4 SP + 2 Pax + 1 随机 Alert Unit。"
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "scenario": 2,
+ "slug": "02-liberation-offensive",
+ "title": "解放攻势 The Liberation Offensive",
+ "start": "1944-01-26",
+ "end": "1944-04-26",
+ "turns": 27,
+ "maps": 4,
+ "first_player": "soviet",
+ "setup_order": "axis",
+ "note": "26 Jan 44 增援已部署；首回合 Freeze + No Flight，河流 Ice；1st Belo 为攻势第3回合、1st Baltic 为第4回合，2nd Belo 与 Western 在 Ready 盒。",
+ "setup": "setup.json",
+ "reinforcements": "reinforcements.json",
+ "objectives": "objectives.json"
+}

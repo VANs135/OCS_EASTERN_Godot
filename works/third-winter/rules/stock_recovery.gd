@@ -7,8 +7,12 @@ const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
 
 
+static func _current_re(unit: Dictionary) -> float:
+	return float(unit.get("printedRe", 0)) - float(unit.get("stepsLost", 0))
+
+
 static func cost(unit: Dictionary) -> float:
-	return InternalStocks.recovery_per_level(float(unit.get("printedRe", 0)) - float(unit.get("stepsLost", 0)))
+	return InternalStocks.recovery_per_level(_current_re(unit))
 
 
 static func recover(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -29,8 +33,9 @@ static func recover(state: Dictionary, actor: String, action: Dictionary, data: 
 		if not row is Dictionary or not Logistics.whole_tokens(row.get("tokens")):
 			return Result.failure("stock_recovery_cost", "恢复费用须为正整数 T")
 		paid += int(row.tokens)
-	var base := cost(unit)
-	if paid != base and (unit.internalStocks != "exhausted" or paid != base * 2):
+	var missing_levels := 2 if unit.internalStocks == "exhausted" else 1
+	var remaining := InternalStocks.missing_levels_after_recovery(missing_levels, _current_re(unit), paid)
+	if remaining < 0:
 		return Result.failure("stock_recovery_cost", "请分配恢复一档或两档的准确补给费用")
 	var ledger := SpPayment.new(state, actor, data)
 	var spent: Dictionary = ledger.spend(payments, func(row: Dictionary) -> bool:
@@ -38,7 +43,7 @@ static func recover(state: Dictionary, actor: String, action: Dictionary, data: 
 	if not spent.ok:
 		return spent
 	var units: Dictionary = state.units.duplicate(true)
-	if unit.internalStocks == "exhausted" and paid == base:
+	if remaining == 1:
 		units[id].internalStocks = "low"
 	else:
 		units[id].erase("internalStocks")

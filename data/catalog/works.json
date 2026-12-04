@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "note": "菜单可见的作品与剧本目录。作品登记仍以各作 scenarios/registry.json 为准；本表只补显示字段和入口配置，剧本键必须能在登记里找到。",
+  "works": [
+    {
+      "workId": "third-winter",
+      "title": "第三冬",
+      "subtitle": "THIRD WINTER",
+      "registry": "res://works/third-winter/scenarios/registry.json",
+      "scenarios": [
+        {
+          "scenarioId": "01-dnepr-battles", "number": 1,
+          "title": "第聂伯河战役", "titleEn": "The Dnepr Battles",
+          "date": "1943-09-26", "turns": "63", "maps": "A–D 全图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/01-opening-data.json",
+          "save": "user://dnieper-01.json",
+          "note": "01 初设盘面由原生地图进入；战役阶段、胜负与清整已接同一套战役引擎。"
+        },
+        {
+          "scenarioId": "02-gotterdammerung", "number": 2,
+          "title": "诸神黄昏", "titleEn": "Die Götterdämmerung",
+          "date": "1944-01-26", "turns": "27", "maps": "A–D 全图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/02-opening-data.json",
+          "save": "user://gotterdammerung-02.json",
+          "note": "02 与 01 共用战役引擎；初设、首回合跳表与胜利阈值已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "03-red-thunder", "number": 3,
+          "title": "红色雷霆", "titleEn": "Red Thunder",
+          "date": "1944-04-08", "turns": "6", "maps": "A、C", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/03-opening-data.json",
+          "save": "user://red-thunder-03.json",
+          "note": "03 与 01/02 共用战役引擎；初设、首回合泥泞与胜利阈值已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "04-mansteins-fire-brigade", "number": 4,
+          "title": "曼施坦因的救火队", "titleEn": "Manstein's Fire Brigades",
+          "date": "1943-12-26", "turns": "9", "maps": "A 图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/04-opening-data.json",
+          "save": "user://manstein-04.json",
+          "note": "04 与 01/02/03 共用战役引擎；初设、首回合冻结、无 Front HQ 与无随机事件已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "05-ii-ss-pz-corps-strike", "number": 5,
+          "title": "第 II SS 装甲军反击", "titleEn": "II SS Pz Corps Strikes Back",
+          "date": "1944-04-08", "turns": "6", "maps": "A 图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/05-opening-data.json",
+          "save": "user://ii-ss-05.json",
+          "note": "05 与 01–04 共用战役引擎；初设、首回合泥泞、双方面军进攻姿态与无随机事件已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "06-rumanian-finish", "number": 6,
+          "title": "罗马尼亚终局", "titleEn": "Rumanian Finish",
+          "date": "1944-04-08", "turns": "6", "maps": "C 图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/06-opening-data.json",
+          "save": "user://rumanian-06.json",
+          "note": "06 与 01–05 共用战役引擎；初设、首回合泥泞、第 2/3 方面军进攻姿态与无随机事件已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "07-hubes-pocket", "number": 7,
+          "title": "胡贝口袋", "titleEn": "Hube's Pocket",
+          "date": "1944-03-22", "turns": "8", "maps": "A 图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/07-opening-data.json",
+          "save": "user://hube-07.json",
+          "note": "07 与 01–06 共用战役引擎；初设、首回合冻结、第 1/2 方面军全程进攻与无随机事件已接原生 GDScript。"
+        },
+        {
+          "scenarioId": "08-korsun-pocket", "number": 8,
+          "title": "科尔孙口袋：瓶中之蝎", "titleEn": "Korsun Pocket: Scorpions in a Bottle",
+          "date": "1944-01-26", "turns": "8", "maps": "迷你地图", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "entry": "bridge-default",
+          "save": "user://scorpion-08.json",
+          "note": "08 走独立小图；开局与后续阶段由原生 GDScript 结算。"
+        },
+        {
+          "scenarioId": "09-kirovograd-armor-defense", "number": 9,
+          "title": "装甲防御：1944 年早期装甲防御行动", "titleEn": "Kirovograd Armor Defense",
+          "date": "1944-01-05", "turns": "5", "maps": "D 图 1.23–31.35", "kind": "战役",
+          "status": "playable", "modes": ["solo"],
+          "dataPack": "works/third-winter/data/packs/09-opening-data.json",
+          "save": "user://kirovograd-09.json",
+          "note": "09 开局与前半回合由原生 GDScript 结算；后半回合共用战役阶段。"
+        }
+      ]
+    },
+    {
+      "workId": "smolensk",
+      "title": "斯摩棱斯克",
+      "subtitle": "SMOLENSK",
+      "registry": "res://works/smolensk/scenarios/registry.json",
+      "scenarios": [
+        {
+          "scenarioId": "00-vitebsk", "number": 0,
+          "title": "维捷布斯克", "titleEn": "Intro: Vitebsk",
+          "date": "1941-07-08", "turns": "1 个玩家回合", "maps": "入门图", "kind": "试跑",
+          "status": "trial", "modes": ["solo"],
+          "entry": "scene",
+          "scene": "res://works/smolensk/view/table.tscn",
+          "note": "斯摩棱斯克入门剧本：一个轴心玩家回合，用来验证同一菜单进入第二作。"
+        }
+      ]
+    }
+  ]
+}

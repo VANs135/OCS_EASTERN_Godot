@@ -1,0 +1,15 @@
+{
+ "scenario": 4,
+ "slug": "04-festung-kovel",
+ "title": "科韦利要塞 Festung Kovel",
+ "start": "1944-03-29",
+ "end": "1944-04-19",
+ "turns": 7,
+ "maps": 1,
+ "first_player": "soviet",
+ "setup_order": "axis",
+ "note": "轴心先部署；仅使用 Map C。天气：29 Mar/1 Apr 为 Freeze with Limited Flight，5–19 Apr 为 Mud with Limited Flight，河流 Ice。5 Apr 轴心有 2/505 Tiger Co 增援。C11.13 的 Gd AT Bde 按 2025-03-17 勘误取 4-3-2。",
+ "setup": "setup.json",
+ "reinforcements": "reinforcements.json",
+ "objectives": "objectives.json"
+}

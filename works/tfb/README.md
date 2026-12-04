@@ -1,6 +1,16 @@
 # The Forgotten Battles 专规
 
-适用 OCS v4.3，按《TFB Exclusive Rules》、2025-03-17 勘误、双方手册与剧本册核对。运行 `rules/ruleset.gd` 的 `compile` 装配独立作。裁定输入使用盘面事实。库里保存的是封版地图，单位和到达记录等待定稿。
+适用 OCS v4.3，按《TFB Exclusive Rules》、2025-03-17 勘误、双方手册与剧本册核对。定稿算子、七个剧本的初设、专属增援表与胜负数据已入库。裁定输入使用盘面事实。
+
+## 通规如何接入 TFB
+
+`runtime/opening.gd` 的 `create(scenario_id, seed)` 读取本作剧本包，检查通规版本和所需能力，再调用 `rules/ruleset.gd` 编译通规、TFB 专规和剧本声明。开局复用通规阶段顺序、行动方、确定性骰序和命令记录。图上格号通过共用的 `scripts/data/board_topology.gd` 解析；TFB 与两套联动板共用同一个拓扑读取器。天气、方面军、游击队、应急增援等差异仍由 TFB 专规与数据提供。
+
+增援查询按印刷日期和阵营筛选，保留到达渠道、撤离及未指定具体算子的记录。06 戈梅利–基辅的 134 个借用算子定义随剧本入库并保留母库来源。01 仍登记一条缺算子的夜战飞机。07 限用 C、D 图，但原书第 1 页把两枚算子列在 E18.22，发行方 2025-03-17 的勘误没有对应修正。该两条部署保留原印刷格号并标为待核对，另有两条无图上格号的记录单独保留。[07 原书](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Bonus_Scenario.pdf#page=1) [发行方勘误](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Errata.pdf)
+
+这一入口能生成测试和回放可读的初设快照。玩家部署确认、移动、战斗、随机事件结算及主菜单上架待接线。用 `tools/import-tfb-data.py` 从两作母库刷新数据快照。
+
+2026-12-04 在主工程验证了 TFB 开局、专规和联动地图 111 项，全量通过 12,182 项。重复导入的 37 个数据文件逐一校验一致。
 
 | 条款 | 已接入的裁定 | 后续核对 |
 | --- | --- | --- |

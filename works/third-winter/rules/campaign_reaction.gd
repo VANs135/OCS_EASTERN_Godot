@@ -10,6 +10,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_RELEASE := "release-campaign-reserve"
@@ -79,6 +80,5 @@ static func _complete(state: Dictionary, actor: String) -> Dictionary:
 	for id: String in next.get("opening", {}).get("units", {}):
 		next.opening.units[id].erase("released")
 	next.lateTurnSegment = "shooting"
-	next.cursor = {"first": str(cursor.get("first", actor)), "phasing": str(cursor.get("phasing", "")),
-		"phase": "combat"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	return Result.success(next)

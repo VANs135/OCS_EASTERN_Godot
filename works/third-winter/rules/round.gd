@@ -10,6 +10,8 @@ const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
 const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const DnieperRiver := preload("res://works/third-winter/rules/dnieper_river.gd")
+const Initiative := preload("res://scripts/rules/series/initiative.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const FREEZE_CEILINGS := [6, 6, 5, 4, 3, 2, 1, 0]
 
@@ -108,24 +110,20 @@ static func _roll(state: Dictionary, actor: String) -> Dictionary:
 	if str(step.get("kind")) != "roll":
 		return Result.failure("initiative_step", "现在不掷主动权")
 	var rng: Dictionary = state.rng
-	var axis := 0
-	var soviet := 0
+	var scores := {"axis": 0, "soviet": 0}
 	for side in ["axis", "soviet"]:
 		var total := 0
-		for index in 2:
+		for _index in Initiative.DICE_PER_SIDE:
 			var draw := Rng.roll_die(rng)
 			if not draw.ok:
 				return draw
 			rng = draw.value.rng
 			total += int(draw.value.value)
-		if side == "axis":
-			axis = total
-		else:
-			soviet = total
+		scores[side] = total
 	state.rng = rng
-	if axis == soviet:
+	var winner := Initiative.roll_winner(int(scores.axis), int(scores.soviet))
+	if winner.is_empty():
 		return Result.success(state)
-	var winner := "axis" if axis > soviet else "soviet"
 	var next: Dictionary = state.turn.duplicate(true)
 	next.step = {"kind": "choose-order", "responder": winner,
 		"retention": _retention_after(str(step.get("retention")), winner)}
@@ -137,14 +135,16 @@ static func _choose(state: Dictionary, actor: String, action: Dictionary, data: 
 	var step: Dictionary = state.turn.step
 	if str(step.get("kind")) != "choose-order" or str(step.get("responder")) != actor:
 		return Result.failure("initiative_step", "该方现在不能指定先手")
-	var first := str(action.get("first", ""))
-	if first != "axis" and first != "soviet":
+	var requested := str(action.get("first", ""))
+	var first := Initiative.first_player(actor, "first" if requested == actor else "second")
+	if first.is_empty() or first != requested:
 		return Result.failure("initiative_first", "先手只能是轴心或苏军")
 	var next: Dictionary = state.turn.duplicate(true)
 	next.step = {"kind": "player-turn", "first": first, "retention": step.get("retention")}
 	state.turn = next
-	state.cursor = {"turn": int(next.number), "first": first, "phasing": first, "phase": "aircraft-refit",
-		"retention": step.get("retention")}
+	var cursor := PhaseOrder.player_turn_start(first)
+	cursor.merge({"turn": int(next.number), "retention": step.get("retention")})
+	state.cursor = cursor
 	return Result.success(state)
 
 

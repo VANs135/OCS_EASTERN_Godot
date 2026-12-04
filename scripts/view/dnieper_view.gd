@@ -22,6 +22,7 @@ const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -120,13 +121,23 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 			continue
 		if assigning and not FrontBarrage.is_army_hq(unit):
 			continue
-		if unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"] \
-				or str(unit.get("hex", "")) == "":
+		var transport := phase == "movement" and CampaignExtenders.transport_on_board(unit, data)
+		var land: bool = unit.get("combat") == true and str(unit.get("kind", "")) in ["land", "hq"]
+		if (not land and not transport) or str(unit.get("hex", "")) == "":
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		var profile := CampaignMovement.movement_profile(unit, data)
 		var strategic: bool = profile.mode == "strat"
 		var label := str(definition.get("name", id))
+		var is_extender: bool = transport and unit.get("extender") is Dictionary
+		if is_extender:
+			label += " · 延补队"
+		var allowance: Variant = profile.get("allowance")
+		var finished := moved.has(id)
+		if transport:
+			var movement: Dictionary = state.get("groundMovement", {})
+			allowance = 0 if is_extender else maxf(0.0, float(allowance) - float(movement.get("transportSpent", {}).get(id, 0)))
+			finished = is_extender or (finished and movement.get("activeTransport") != id)
 		if assigning:
 			var front := FrontBarrage.assignment_of(state, id)
 			if front > 0:
@@ -136,9 +147,9 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 			"hex": str(unit.get("hex", "")), "kind": str(unit.get("kind", "")),
 			"side": str(unit.get("side", viewer)), "strength": 0 if strategic else unit.get("strength"),
 			"actionRating": 0 if strategic else unit.get("actionRating"),
-			"mobility": str(profile.get("mobility", "leg")), "allowance": profile.get("allowance"),
+			"mobility": str(profile.get("mobility", "leg")), "allowance": allowance,
 			"mode": str(profile.get("mode", "combat")),
-			"fueled": unit.get("fueled") == true, "moved": moved.has(id),
+			"fueled": unit.get("fueled") == true, "moved": finished,
 			"reserve": unit.has("reserve"), "released": unit.get("released", false) == true,
 		})
 	return rows
@@ -342,13 +353,25 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return [{"key": "action:%d:reinforcement-finish" % revision, "label": "结束增援阶段",
 			"actions": [{"type": "complete-campaign-reinforcement"}]}]
 	if phase == "supply":
+		if viewer != str(cursor.get("phasing", "")):
+			return []
 		var stage := CampaignSupplyStage.view(state, data, str(cursor.get("phasing", "")))
 		var supply_rows := []
 		match str(stage.get("segment", "")):
 			"stock-recovery":
-				supply_rows.append({"key": "action:%d:supply-recovery-close" % revision,
-					"label": "完成内部补给恢复（12.6）",
-					"actions": [{"type": "complete-campaign-stock-recovery"}]})
+				var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+				for item: Dictionary in stage.get("offers", []):
+					var unit: Dictionary = state.opening.units[item.unitId]
+					var name := str(definitions.get(unit.get("definition", ""), {}).get("name", item.unitId))
+					supply_rows.append({"key": "action:%d:recover:%s:%d" % [revision, item.unitId, item.levels],
+						"label": "恢复部队储备 · %s · %d 档 · %dT" % [name, item.levels, item.tokens],
+						"actions": [{"type": CampaignSupplyStage.TYPE_RECOVER,
+							"unitId": item.unitId, "payments": item.payments}]})
+				if (stage.get("unitIds", []) as Array).is_empty():
+					var label := "完成部队储备恢复（12.10e）" if (stage.get("remainder", []) as Array).is_empty() \
+						else "消耗不足一档的可达补给并结束恢复（12.10eC）"
+					supply_rows.append({"key": "action:%d:supply-recovery-close" % revision, "label": label,
+						"actions": [{"type": CampaignSupplyStage.TYPE_COMPLETE_RECOVERY}]})
 			"trace-and-feeding":
 				for entry: Dictionary in stage.get("pending", []):
 					supply_rows.append({"key": "action:%d:trace-%s" % [revision, str(entry.formation)],
@@ -408,6 +431,11 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		var rows := _mode_actions(state, data, str(cursor.get("phasing", "")), selection, revision)
 		rows.append_array(_fuel_actions(state, data, str(cursor.get("phasing", "")), selection, revision))
 		if str(state.get("movementSegment", "")) == "movement":
+			var unit_id := str(selection.get("unitId", ""))
+			var flip := CampaignExtenders.offer(state, viewer, unit_id, data)
+			if not flip.is_empty():
+				rows.append({"key": "action:%d:extender:%s" % [revision, unit_id],
+					"label": flip.label, "actions": [flip.action]})
 			if str(cursor.get("phasing", "")) == "soviet":
 				rows.append_array(_rvgk_marker_rows(state, data, revision))
 			if str(cursor.get("phasing", "")) == "axis":

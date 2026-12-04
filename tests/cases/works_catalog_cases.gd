@@ -1,0 +1,59 @@
+extends RefCounted
+
+## 作品目录与显式开局请求：菜单、桥和盘面共用的选择来源。
+## 目录只登记已有入口的剧本；登记表里的其余剧本保持未开放。
+
+const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
+const OpeningRequest := preload("res://scripts/session/opening_request.gd")
+const AppState := preload("res://scripts/app_state.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var catalog := WorksCatalog.entries()
+	expect.call(catalog.ok, catalog.get("errorMessage", "作品目录可读"))
+	if not catalog.ok:
+		return
+	var works: Array = catalog.value.works
+	var scenarios: Array = catalog.value.scenarios
+	expect.call(works.size() == 2, "目录登记两作")
+	expect.call(scenarios.size() == 10, "目录登记十个剧本（第三冬 9 + 斯摩棱斯克 1）")
+
+	var keys := {}
+	for entry: Dictionary in scenarios:
+		keys["%s/%s" % [entry.workId, entry.scenarioId]] = true
+	expect.call(keys.size() == scenarios.size(), "作品与剧本键不重复")
+
+	var by_work := {}
+	for entry: Dictionary in scenarios:
+		by_work[entry.workId] = int(by_work.get(entry.workId, 0)) + 1
+	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
+	expect.call(by_work.get("smolensk", 0) == 1, "斯摩棱斯克只登记已有对局入口的维捷布斯克")
+
+	var vitebsk := WorksCatalog.scenario("00-vitebsk")
+	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
+	expect.call(str(vitebsk.get("scene", "")).ends_with("table.tscn")
+		and ResourceLoader.exists(str(vitebsk.get("scene", ""))), "试跑条目指向真实对局场景")
+
+	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
+	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")
+		and FileAccess.file_exists(str(dnepr.get("dataPack", ""))), "01 数据包按 res:// 解析且存在")
+	expect.call(str(dnepr.get("save", "")).begins_with("user://"), "01 存档名在 user:// 下")
+
+	var request := OpeningRequest.make(dnepr, "solo", "soviet", 12345)
+	expect.call(OpeningRequest.validate(request).ok, "完整开局请求通过目录校验")
+	var bad_mode := request.duplicate(true)
+	bad_mode.modeId = "pvp"
+	expect.call(not OpeningRequest.validate(bad_mode).ok, "目录未开放的模式被拒绝")
+	var bad_work := request.duplicate(true)
+	bad_work.workId = "smolensk"
+	expect.call(not OpeningRequest.validate(bad_work).ok, "作品与剧本不匹配被拒绝")
+
+	var state := AppState.new()
+	OpeningRequest.apply(state, request)
+	expect.call(str(state.opening.get("scenarioId", "")) == "01-dnepr-battles"
+		and str(state.work_id) == "third-winter", "开局请求写入 AppState")
+	var restored := OpeningRequest.from_app_state(state)
+	expect.call(int(restored.get("seed", 0)) == 12345 and str(restored.get("modeId", "")) == "solo",
+		"AppState 读回同一份开局请求")
+	state.free()

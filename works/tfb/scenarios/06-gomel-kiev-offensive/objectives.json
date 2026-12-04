@@ -1,0 +1,84 @@
+{
+  "_doc": "剧本6「戈梅利-基辅攻势」胜负条件（原文 p27）：双方各自计分后，用俄军分减德军分：6+ 苏军决定性胜利、4-5 苏军战术胜利、3 平局、≤2 德军胜利。",
+  "vp": {
+    "net": "soviet_minus_axis",
+    "note": "俄军分 - 德军分"
+  },
+  "terminal": {
+    "turn": 13,
+    "autoVictory": null,
+    "bands": [
+      {
+        "net": [
+          6,
+          99
+        ],
+        "winner": "soviet",
+        "level": "decisive",
+        "label": "6+"
+      },
+      {
+        "net": [
+          4,
+          5
+        ],
+        "winner": "soviet",
+        "level": "tactical",
+        "label": "4-5"
+      },
+      {
+        "net": [
+          3,
+          3
+        ],
+        "winner": "draw",
+        "level": "draw",
+        "label": "3"
+      },
+      {
+        "net": [
+          -99,
+          2
+        ],
+        "winner": "axis",
+        "level": "victory",
+        "label": "2 or less"
+      }
+    ]
+  },
+  "vpSources": [
+    {
+      "type": "city",
+      "side": "both",
+      "points": 2,
+      "desc": "占领或最后通过基辅全部 5 个城市格"
+    },
+    {
+      "type": "city",
+      "side": "both",
+      "points": 1,
+      "desc": "占领或最后通过 Gomel"
+    },
+    {
+      "type": "attrition",
+      "side": "soviet",
+      "points": 1,
+      "desc": "每 2 个装甲师单位进入 Dead Pile（不含炮兵与 Organic Truck）"
+    },
+    {
+      "type": "exit",
+      "side": "soviet",
+      "points": 1,
+      "desc": "每 8 个战斗单位 step 从西缘离场"
+    },
+    {
+      "type": "terrain",
+      "side": "axis",
+      "points": 1,
+      "desc": "无俄军单位位于 Prypat 河（TTW B6.33 至 TFB C58.14）以西且 Bxx.33 行以北（含）"
+    }
+  ],
+  "scenario": 6,
+  "name": "The Gomel-Kiev Offensive",
+  "name_zh": "戈梅利-基辅攻势"
+}

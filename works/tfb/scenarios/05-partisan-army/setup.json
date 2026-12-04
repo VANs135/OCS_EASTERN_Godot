@@ -1,0 +1,774 @@
+{
+ "_doc": "剧本5「游击队军团 The Partisan Army」初始部署；来源 TFB_Scenarios.pdf p25-p26（p26 右栏起为剧本6）。units 为可落图算子；air_units 为逐机空中算子；random_alerts 为随机 Alert 放置点；partisans_hexes 为已激活的游击队放置点；partisan_pool 为随机抽取池。",
+ "units": [
+  {
+   "ref": "Sov 3-2-2 拆分单位",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 36,
+    "row": 14
+   },
+   "note": null,
+   "src": "3-2-2 Brkdwn"
+  },
+  {
+   "ref": "Sov 106 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 37,
+    "row": 15
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (106)"
+  },
+  {
+   "ref": "Sov 3-2-2 拆分单位",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 37,
+    "row": 16
+   },
+   "note": null,
+   "src": "3-2-2 Brkdwn Rgt"
+  },
+  {
+   "ref": "Sov HQ 65th Army",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 16
+   },
+   "note": null,
+   "src": "65th Army HQ"
+  },
+  {
+   "ref": "Sov 3.Gd Cav 5 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 16
+   },
+   "note": null,
+   "src": "3 Gd Cav Corps (5 Gd Cav Div)"
+  },
+  {
+   "ref": "Sov 64 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 16
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (64)"
+  },
+  {
+   "ref": "Sov 6.Gd Cav 8 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 17
+   },
+   "note": null,
+   "src": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)"
+  },
+  {
+   "ref": "Sov 6.Gd Cav 13 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 17
+   },
+   "note": null,
+   "src": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)"
+  },
+  {
+   "ref": "Sov 6.Gd Cav 8 Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 17
+   },
+   "note": null,
+   "src": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)"
+  },
+  {
+   "ref": "Sov 6.Gd Cav 11 Gd Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 17
+   },
+   "note": null,
+   "src": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)"
+  },
+  {
+   "ref": "Sov 6.Gd Cav 1813 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 17
+   },
+   "note": null,
+   "src": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)"
+  },
+  {
+   "ref": "Sov 3-2-2 拆分单位",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 40,
+    "row": 16
+   },
+   "note": "原文 OCR 作 40.16，按 C40.16",
+   "src": "3-2-2 Brkdwn Rgt"
+  },
+  {
+   "ref": "Sov 55 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 16
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (55)"
+  },
+  {
+   "ref": "Sov 3.Gd Cav 6 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 42,
+    "row": 16
+   },
+   "note": null,
+   "src": "3 Gd Cav Corps (6 Gd Cav Div)"
+  },
+  {
+   "ref": "Sov 260 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 42,
+    "row": 17
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (260)"
+  },
+  {
+   "ref": "Sov 3-3-3 拆分单位",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 42,
+    "row": 18
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Sov HQ 70th Army",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 43,
+    "row": 17
+   },
+   "note": null,
+   "src": "70th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 2nd Belo Front",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 48,
+    "row": 18
+   },
+   "note": null,
+   "src": "2nd Belorussian Front HQ (Offensive Posture)"
+  },
+  {
+   "ref": "Ge 3.SS Polizei Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "3-3-3 SS Police Rgt (3)"
+  },
+  {
+   "ref": "Ge Pinsk Garrison",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "5-3- Garrison (Pinsk, inactive)"
+  },
+  {
+   "ref": "Ge 697 Polizei Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 33,
+    "row": 17
+   },
+   "note": null,
+   "src": "2-2-2 Police Bn (697)"
+  },
+  {
+   "ref": "Ge 668 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 33,
+    "row": 17
+   },
+   "note": null,
+   "src": "1-1-3 Ost Bn (668)"
+  },
+  {
+   "ref": "Ge 1/283 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 34,
+    "row": 14
+   },
+   "note": null,
+   "src": "3-3-2 Security Rgt (1/283)"
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 35,
+    "row": 15
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge 946 Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 35,
+    "row": 22
+   },
+   "note": null,
+   "src": "2-2-3 Security Bn (946)"
+  },
+  {
+   "ref": "Ge Korpsabteilung E Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 36,
+    "row": 15
+   },
+   "note": null,
+   "src": "12-3-3 Inf Div (Korp E; -1 step)",
+   "face": "reduced",
+   "steps_lost": 1
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 36,
+    "row": 21
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge Inf Remnant 1",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 37,
+    "row": 17
+   },
+   "note": "通用 2-2-3 Remnant；库内取 Remnant 1",
+   "src": "2-2-3 Remnant Bn"
+  },
+  {
+   "ref": "Hun 3-2-2 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 19
+   },
+   "note": null,
+   "src": "3-2-2 Hung Brkdown Rgt"
+  },
+  {
+   "ref": "Ge HQ 20 Corps",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 20
+   },
+   "note": null,
+   "src": "20th Corps HQ"
+  },
+  {
+   "ref": "Hun 58 Police Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 20
+   },
+   "note": null,
+   "src": "2-2-3 Hung Police Rgt (58)"
+  },
+  {
+   "ref": "Ge 657 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 21
+   },
+   "note": null,
+   "src": "1-2-3 Ost Bn (657)"
+  },
+  {
+   "ref": "Hun 9 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 39,
+    "row": 20
+   },
+   "note": null,
+   "src": "6-2-2 Hung Sec Div (9)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 40,
+    "row": 17
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 17
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge Gorodok Garrison",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 17
+   },
+   "note": null,
+   "src": "5-3- Garrison (Gorodok, active)"
+  },
+  {
+   "ref": "Ge 102 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 18
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (102; -2 steps)",
+   "face": "reduced",
+   "steps_lost": 2
+  },
+  {
+   "ref": "Ge 817 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 18
+   },
+   "note": null,
+   "src": "10-2-3 Arty Bn (817)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 19
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge 708 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 20
+   },
+   "note": null,
+   "src": "8-2-3 Arty Bn (708)"
+  }
+ ],
+ "unresolved": [],
+ "totals": {
+  "matched": 40,
+  "unresolved": 0,
+  "rule_text": 9
+ },
+ "rule_text": [
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Only Map C is used. Scenario boundaries are C31.24 to C48.24 to C48.13 to C31.13."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Weather: Frozen with No Flight for the entire scenario. River Condition is Ice."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "The 2nd Belorussian Front is in Offensive Posture throughout the scenario."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Do not roll on the Supply Tables; use the supply listed in the scenario."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Axis Supply Sources are the Rail Hexes at C31.21, C33.13 and C37.24. The Soviet Supply Source is C48.18."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Soviet scores: 1/2 VP per German air unit step lost; 1 VP if Gorodok is captured or cannot Trace Supply at end of Turn 3; 1/2 VP per German Regiment step destroyed."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Axis scores: 1 VP if Gorodok is in Trace Supply at end of Turn 3; 1/2 VP per 2 Partisan units destroyed; 1/2 VP per Soviet Cavalry Division destroyed. Subtract Axis from Soviet: -1 or less Axis victory, 0-1 Draw, 2+ Soviet victory."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Soviet: no Rail Cap; 1 Reserve Marker, unavailable until Turn 2; no Barrage; no reinforcements; 2 SP and 1 Pax per turn at 2nd Belorussian Front HQ; no truck extenders; no Penal Units; railhead C48.18."
+  },
+  {
+   "side": "scenario",
+   "hex": null,
+   "text": "Axis: no Rail Cap; 1 Reserve Marker, unavailable until Turn 2; no Kessel HQ; no KG markers; no Fortress Units; no reinforcements; 2 SP per turn at any HQ in Trace Supply; 1 random Alert Unit per turn; Gorodok active, Pinsk inactive."
+  }
+ ],
+ "formation_groups": [
+  {
+   "side": "soviet",
+   "hex": "C38.16",
+   "text": "3 Gd Cav Corps (5 Gd Cav Div)",
+   "matched": [
+    "Sov 3.Gd Cav 5 Gd Cav Div"
+   ],
+   "partial": false,
+   "formation": "3.Gd Cav",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "C42.16",
+   "text": "3 Gd Cav Corps (6 Gd Cav Div)",
+   "matched": [
+    "Sov 3.Gd Cav 6 Gd Cav Div"
+   ],
+   "partial": false,
+   "formation": "3.Gd Cav",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "C39.17",
+   "text": "6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 11 Gd Mort Rgt, 1813 SU Bn)",
+   "matched": [
+    "Sov 6.Gd Cav 8 Gd Cav Div",
+    "Sov 6.Gd Cav 13 Gd Cav Div",
+    "Sov 6.Gd Cav 8 Cav Div",
+    "Sov 6.Gd Cav 11 Gd Mort Rgt",
+    "Sov 6.Gd Cav 1813 SU Bn"
+   ],
+   "partial": false,
+   "formation": "6.Gd Cav",
+   "formation_level": "corps"
+  }
+ ],
+ "meta": {
+  "id": 5,
+  "title": "The Partisan Army",
+  "title_zh": "游击队军团",
+  "first_turn": "19 Feb 44",
+  "last_turn": "26 Feb 44",
+  "turns": 3,
+  "first_player": "soviet",
+  "setup_order": "axis",
+  "weather_first_turn": "Frozen with No Flight（全程）",
+  "river_condition": "Ice",
+  "maps": [
+   "C"
+  ],
+  "map_kind": "partial_learning",
+  "boundaries": "C31.24-C48.24-C48.13-C31.13",
+  "source": "TFB_Scenarios.pdf p25-p26（p26 右栏起为剧本6）",
+  "weather_first_turn_en": "Frozen with No Flight for the entire scenario",
+  "weather_note": "全程 Frozen with No Flight；河流 Ice。",
+  "boundaries_en": "C31.24 to C48.24 to C48.13 to C31.13, all hexes inclusive",
+  "victory_conditions": "苏军分减轴心分：≤-1 德军胜，0–1 平局，≥2 苏军胜。",
+  "reserve_markers": "双方各 1；Turn 2 前不可使用",
+  "variable_repls": {
+   "soviet": "每回合 2 SP 到 2nd Belorussian Front HQ；每回合 1 Pax 到同格，可保存",
+   "axis": "每回合 2 SP 可放到任意在补给中的 HQ；每回合随机抽 1 个 Alert Unit"
+  },
+  "alert_draw": "1 骰：1-2 抽 Pool A，3 抽 Pool B，4-6 抽 Pool C"
+ },
+ "supply": {
+  "railheads": [
+   "C31.21",
+   "C33.13",
+   "C37.24",
+   "C48.18"
+  ],
+  "axis_railheads": [
+   "C31.21",
+   "C33.13",
+   "C37.24"
+  ],
+  "soviet_railheads": [
+   "C48.18"
+  ],
+  "axis_supply_sources": [
+   "C31.21",
+   "C33.13",
+   "C37.24"
+  ],
+  "soviet_supply_sources": [
+   "C48.18"
+  ],
+  "on_map_sp": {
+   "soviet": [
+    {
+     "hex": "C38.16",
+     "sp": 3
+    }
+   ],
+   "axis": []
+  },
+  "free_sp": {
+   "axis": 0,
+   "soviet": 0
+  },
+  "note": "剧本5不使用补给表；轴心补给源 C31.21/C33.13/C37.24，苏军补给源与铁路头均为 C48.18。"
+ },
+ "features": {
+  "level2_air_bases": [],
+  "level1_air_bases": [],
+  "axis_level2_air_bases": [],
+  "axis_level1_air_bases": [
+   "C36.21",
+   "C38.21",
+   "C41.17"
+  ],
+  "hogs_level2": [],
+  "hogs_level1": [],
+  "axis_hogs_level2": [],
+  "axis_hogs_level1": [
+   "C41.19"
+  ],
+  "level2_free": 0,
+  "garrisons": {
+   "Gorodok": "C41.17",
+   "Pinsk": "C31.21"
+  },
+  "partisan_tracks": [
+   {
+    "hex": "C38.17",
+    "points_to": null,
+    "note": "方向按图上箭头；书页文本未给出"
+   },
+   {
+    "hex": "C39.18",
+    "points_to": null,
+    "note": "方向按图上箭头；书页文本未给出"
+   }
+  ]
+ },
+ "air": {
+  "soviet": [],
+  "axis": [
+   {
+    "base": "C36.21",
+    "owner": "Luftwaffe",
+    "units": "1x Ju.87D; 1x Bf.109G (Luftflotte 6, reduced)",
+    "raw": "Level 1 air base C36.21: 1x Ju.87D; 1x Bf.109G (Luftflotte 6, reduced)"
+   },
+   {
+    "base": "C38.21",
+    "owner": "Luftwaffe",
+    "units": "1x Ju.52",
+    "raw": "Level 1 air base C38.21: 1x Ju.52"
+   }
+  ]
+ },
+ "air_units": [
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "base": "C36.21",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "1x Ju.87D，初始 C36.21"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Bf.109G (Lf6)",
+   "entry": "any_airbase",
+   "base": "C36.21",
+   "reduced": true,
+   "owner": "Luftflotte 6",
+   "note": "1x Bf.109G (Lf6, reduced)，初始 C36.21"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.52 (Lf6)",
+   "entry": "any_airbase",
+   "base": "C38.21",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "1x Ju.52，初始 C38.21"
+  }
+ ],
+ "air_unresolved": [],
+ "markers": {
+  "partisans_hexes": [
+   "C35.18",
+   "C35.20",
+   "C36.23",
+   "C38.17",
+   "C39.18",
+   "C39.19"
+  ],
+  "partisan_pool": [
+   "Sov 3-1-1 Partisan Bde",
+   "Sov 2-1-2 Partisan Bde",
+   "Sov 2-1-1 Partisan Bde",
+   "Sov 2-0-2 Partisan Bde",
+   "Sov 2-0-1 Partisan Bde",
+   "Sov 1-1-1 Partisan Bde",
+   "Sov 1-0-1 Partisan Bde",
+   "Sov 1-1-4 Partisan Cav Bde"
+  ],
+  "partisans_active": true,
+  "partisan_tracks": [
+   {
+    "hex": "C38.17",
+    "points_to": null,
+    "note": "方向按图上箭头；书页文本未给出"
+   },
+   {
+    "hex": "C39.18",
+    "points_to": null,
+    "note": "方向按图上箭头；书页文本未给出"
+   }
+  ],
+  "partisans_raw": "Random Partisan unit (active): C35.18, C35.20, C36.23, C38.17, C39.18, C39.19. Partisan Track marker: C38.17, C39.18.",
+  "garrisons": {
+   "Gorodok": "C41.17",
+   "Pinsk": "C31.21"
+  }
+ },
+ "pools": {
+  "rail_cap": "No Rail Cap in this scenario",
+  "reserve_markers": "1 available, cannot be used until Turn 2",
+  "barrage_markers": "None available",
+  "reinforcements": "None",
+  "truck_extenders": "not used",
+  "penal_units": "not used",
+  "kessel_hqs": "none",
+  "kg_markers": "none",
+  "fortress_units": "none",
+  "variable_repls": {
+   "soviet": "2 SP per turn at 2nd Belorussian Front HQ; 1 Pax per turn at same location, may be saved",
+   "axis": "2 SP per turn at any HQ in Trace Supply; 1 randomly drawn Alert Unit per turn"
+  },
+  "alert_draw": "Roll 1 die: Pool A on 1-2, Pool B on 3, Pool C on 4-6",
+  "garrison_status": "Gorodok active; Pinsk inactive",
+  "soviet_railhead": "C48.18",
+  "transport_points": {
+   "soviet": "1 Truck Point: C43.17",
+   "axis": "1 Truck Point: C31.21"
+  }
+ },
+ "random_alerts": [
+  {
+   "hex": "C31.21",
+   "side": "axis",
+   "kind": "pg_ag"
+  }
+ ],
+ "partisans_hexes": [
+  "C35.18",
+  "C35.20",
+  "C36.23",
+  "C38.17",
+  "C39.18",
+  "C39.19"
+ ],
+ "partisan_pool": [
+  "Sov 3-1-1 Partisan Bde",
+  "Sov 2-1-2 Partisan Bde",
+  "Sov 2-1-1 Partisan Bde",
+  "Sov 2-0-2 Partisan Bde",
+  "Sov 2-0-1 Partisan Bde",
+  "Sov 1-1-1 Partisan Bde",
+  "Sov 1-0-1 Partisan Bde",
+  "Sov 1-1-4 Partisan Cav Bde"
+ ],
+ "partisans_active": true,
+ "partisans_raw": "Random Partisan unit (active): C35.18, C35.20, C36.23, C38.17, C39.18, C39.19. Partisan Track marker: C38.17, C39.18."
+}

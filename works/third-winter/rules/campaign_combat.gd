@@ -34,6 +34,9 @@ const Air := preload("res://scripts/rules/series/air.gd")
 const Reroll := preload("res://works/third-winter/rules/reroll.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
+const SeriesCombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_SEGMENT := "complete-campaign-late-segment"
 const TYPE_END := "complete-campaign-combat"
@@ -150,7 +153,7 @@ static func _complete_phase(state: Dictionary, actor: String) -> Dictionary:
 	next.erase("barrageHistory")
 	next["groundMovement"] = _origins_snapshot(next.get("opening", {}).get("units", {}))
 	next.lateTurnSegment = "movement"
-	next.cursor = {"first": str(cursor.get("first", actor)), "phasing": actor, "phase": "exploitation"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	return Result.success(next)
 
 
@@ -171,7 +174,7 @@ static func _complete_exploitation(state: Dictionary, actor: String) -> Dictiona
 	next.erase("barrageHistory")
 	next.erase("groundMovement")
 	next.erase("lateTurnSegment")
-	next.cursor = {"first": str(cursor.get("first", actor)), "phasing": actor, "phase": "cleanup"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	return Result.success(next)
 
 
@@ -210,9 +213,10 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 		if sudden != "":
 			# TTW 5.0b 的 sudden death 只看当时分数；5.0a 的终局城市分只在第 63 回合正常收口结算。
 			return Result.success(CampaignVictory.finish(next, sudden, "sudden-death"))
-	if phasing == first:
+	var handoff := PhaseOrder.advance_cursor(cursor, actor)
+	if not handoff.is_empty():
 		# 第一玩家清理后交给第二玩家：从飞机整备开始，不跳增援与补给。
-		next.cursor = {"first": first, "phasing": _opponent(first), "phase": "aircraft-refit"}
+		next.cursor = handoff
 	else:
 		# 第二玩家清理后进回合末，下一回合重新从天气判定开始。
 		# TTW 5.0：第 63 回合（1944-04-26）打完即按 VP 判定胜负。
@@ -909,8 +913,12 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var next: Dictionary = state.duplicate(true)
 	next["rng"] = rolls.rng
 	var plan: Dictionary = supply_res.value
-	CampaignSupply.debit_dump(next, actor, str(plan.get("attackerDump", "")),
-		int(plan.get("attackerCost", 0)))
+	if plan.has("attackerSettlement"):
+		CampaignPayments.commit(next, actor, plan.attackerSettlement)
+		plan.erase("attackerSettlement")
+	else:
+		CampaignSupply.debit_dump(next, actor, str(plan.get("attackerDump", "")),
+			int(plan.get("attackerCost", 0)))
 	if not bool(plan.get("defenderWithheld", true)):
 		CampaignSupply.debit_dump(next, _opponent(actor), str(plan.get("defenderDump", "")),
 			int(plan.get("defenderCost", 0)))
@@ -944,25 +952,14 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 	if not raw is Dictionary:
 		return Result.failure("combat_supply", "战斗必须先支付攻方战斗补给")
 	var supply: Dictionary = raw
-	var source: Dictionary = supply.get("source", {})
-	var dump_hex := str(source.get("hex", ""))
-	if str(source.get("kind", "")) != "dump" or dump_hex == "":
-		return Result.failure("combat_supply", "本版只支持从具象补给堆直取战斗补给")
-	var attacker_cost := 0
-	for id: String in attackers:
-		attacker_cost += Losses.remaining(units.get(id, {}))
-	var network := CampaignSupply.network_for(state, data, actor)
-	for id: String in attackers:
-		var unit: Dictionary = units[id]
-		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg"))):
-			return Result.failure("combat_supply", "有攻方单位 trace 不到该补给堆")
-	if int(state.get("supplyDumps", {}).get(actor, {}).get(dump_hex, 0)) < attacker_cost:
-		return Result.failure("combat_supply", "补给堆不足以支付攻方 %d T" % attacker_cost)
+	var paid := _attacker_payment(state, actor, supply, attackers, units, data)
+	if not paid.ok:
+		return paid
+	var plan: Dictionary = paid.value
+	plan["defenderWithheld"] = true
+	if bool(supply.get("defenderWithheld", false)):
+		return Result.success(plan)
 	var defender := _opponent(actor)
-	var withheld := bool(supply.get("defenderWithheld", false))
-	if withheld:
-		return Result.success({"attackerDump": dump_hex, "attackerCost": attacker_cost,
-			"defenderWithheld": true})
 	var re := 0.0
 	for id: String in defenders:
 		re += float(units[id].get("printedRe", 1))
@@ -979,13 +976,43 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 					str(unit.get("mobility", "leg"))):
 				traceable = false
 				break
-		if not traceable:
-			continue
-		if int(dumps.get(candidate, 0)) >= defender_cost:
-			return Result.success({"attackerDump": dump_hex, "attackerCost": attacker_cost,
-				"defenderDump": candidate, "defenderCost": defender_cost, "defenderWithheld": false})
-	return Result.success({"attackerDump": dump_hex, "attackerCost": attacker_cost,
-		"defenderWithheld": true})
+		if traceable:
+			plan.merge({"defenderDump": candidate, "defenderCost": defender_cost, "defenderWithheld": false}, true)
+			break
+	return Result.success(plan)
+
+
+static func _attacker_payment(state: Dictionary, actor: String, supply: Dictionary, attackers: Array,
+		units: Dictionary, data: Dictionary) -> Dictionary:
+	if supply.has("payments") or supply.has("internal"):
+		var payments: Variant = supply.get("payments", [])
+		var internal: Variant = supply.get("internal", [])
+		if not payments is Array or not internal is Array or supply.has("source"):
+			return Result.failure("combat_supply", "战斗补给计划格式无效")
+		for id: Variant in internal:
+			if not id is String:
+				return Result.failure("combat_supply", "储备名单须使用参战单位编号")
+		var payment := CampaignPayments.open(state, data, actor)
+		var supplied := SeriesCombatSupply.attack_with_supply(payment.board, payment.ledger, attackers, payments, internal)
+		if not supplied.ok:
+			return supplied
+		return Result.success({"attackerPayments": payments, "attackerInternal": internal,
+			"attackerSettlement": payment.ledger.settle(supplied.value.units)})
+	var source: Dictionary = supply.get("source", {})
+	var dump_hex := str(source.get("hex", ""))
+	if str(source.get("kind", "")) != "dump" or dump_hex == "":
+		return Result.failure("combat_supply", "本版只支持从具象补给堆直取战斗补给")
+	var attacker_cost := 0
+	for id: String in attackers:
+		attacker_cost += Losses.remaining(units.get(id, {}))
+	var network := CampaignSupply.network_for(state, data, actor)
+	for id: String in attackers:
+		var unit: Dictionary = units[id]
+		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg"))):
+			return Result.failure("combat_supply", "有攻方单位 trace 不到该补给堆")
+	if int(state.get("supplyDumps", {}).get(actor, {}).get(dump_hex, 0)) < attacker_cost:
+		return Result.failure("combat_supply", "补给堆不足以支付攻方 %d T" % attacker_cost)
+	return Result.success({"attackerDump": dump_hex, "attackerCost": attacker_cost})
 
 
 ## OCS 9.10–9.12：攻方先结算（硬损失→选项），再结算守方；选项可拆成步损与撤退，

@@ -7,11 +7,16 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignInitiative := preload("res://works/third-winter/rules/campaign_initiative.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const Round := preload("res://works/third-winter/rules/round.gd")
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const LocalSession := preload("res://scripts/session/local_session.gd")
+const NativeStore := preload("res://scripts/session/native_store.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	_check_initiative(expect)
+	_check_replayed_initiative(expect)
 	_check_victory(expect)
 	_check_endgame(expect)
 
@@ -52,6 +57,68 @@ static func _check_initiative(expect: Callable) -> void:
 		and str(auto_rolled.value.initiativePending.source) == "event" \
 		and int(auto_rolled.value.rng.drawCount) == before,
 		"C-16/C-21：自动先手不掷骰")
+
+
+static func _check_replayed_initiative(expect: Callable) -> void:
+	# 种子 9：首轮 5、1 对 1、5 平局，次轮 4、6 对 1、2。
+	var scorpion := {"kind": "playing", "rng": Rng.create_rng_state(9.0),
+		"turn": {"number": 2, "step": {"kind": "roll", "retention": "soviet"}}}
+	var tied := Round.answer(scorpion, "axis", {"type": "roll-initiative"}, {})
+	expect.call(tied.ok and tied.value.turn.step.kind == "roll" and tied.value.rng.drawCount == 4,
+		"08 平局后停在重掷步骤")
+	var rolled := Round.answer(scorpion, "axis", {"type": "roll-initiative"}, {})
+	expect.call(rolled.ok and rolled.value.turn.step.responder == "axis"
+		and rolled.value.turn.step.retention == "axis" and rolled.value.rng.drawCount == 8,
+		"08 轴心先掷，第二次命令分胜负并保留主动权闸口")
+	var chosen := Round.answer(scorpion, "axis", {"type": "choose-first", "first": "soviet"}, {})
+	expect.call(chosen.ok and chosen.value.cursor ==
+		{"turn": 2, "phase": "aircraft-refit", "first": "soviet", "phasing": "soviet", "retention": "axis"},
+		"08 胜者选对方先行，开始整备并保留回合号和主动权记录")
+
+	var loaded := ScorpionData.read_for("works/third-winter/data/packs/01-opening-data.json", "01-dnepr-battles")
+	expect.call(loaded.ok, "战役先手续档使用 01 数据包")
+	if not loaded.ok:
+		return
+	var data: Dictionary = loaded.value
+	var record: Dictionary = Campaign.create_record(data.opening, 9.0, data).value
+	record.state.turn = 2
+	record.state.cursor = {"phase": "pre-turn", "segment": "initiative", "first": "soviet", "phasing": "soviet"}
+	var outcome := Campaign.submit(record, "soviet", {"id": "initiative-roll", "expectedRevision": 0,
+		"action": {"type": "roll-campaign-initiative"}}, data)
+	expect.call(outcome.ok, outcome.get("errorMessage", "战役在一条命令内重掷"))
+	if not outcome.ok:
+		return
+	var state: Dictionary = outcome.value.record.state
+	var rolls: Array = state.preTurnRolls
+	expect.call(state.initiativePending == {"winner": "soviet", "source": "roll", "scores": {"soviet": 10, "axis": 3}}
+		and state.rng == scorpion.rng, "战役苏方先掷，两条线消费同一骰流")
+	var trace := []
+	for entry: Dictionary in rolls:
+		trace.append([entry.check, entry.dice.faces, entry.before, entry.after])
+	expect.call(trace == [["initiative-soviet", [5, 1], 0, 2], ["initiative-axis", [1, 5], 2, 4],
+		["initiative-soviet", [4, 6], 4, 6], ["initiative-axis", [1, 2], 6, 8]],
+		"战役回执保留平局和重掷的骰值、顺序与计数")
+	var session: RefCounted = LocalSession.resume(data, outcome.value.record).value
+	var path := "user://campaign-initiative-test-%d.json" % OS.get_process_id()
+	var fingerprint := str(data.fingerprint)
+	var written: Dictionary = session.save_to(path, fingerprint)
+	expect.call(written.ok, "战役先手胜者待选窗口可存档")
+	if not written.ok:
+		return
+	var saved := NativeStore.read(path)
+	DirAccess.remove_absolute(path)
+	var restored := NativeStore.restore(saved.get("value"), fingerprint, data)
+	expect.call(restored.ok, restored.get("errorMessage", "战役先手续档可读"))
+	if not restored.ok:
+		return
+	var restored_state: Dictionary = restored.value.state
+	expect.call(restored_state.initiativePending == state.initiativePending and restored_state.rng == state.rng,
+		"战役续档保留待决胜者、分数和骰序")
+	var decision := Campaign.submit(restored.value, "soviet", {"id": "initiative-election",
+		"expectedRevision": restored.value.revision,
+		"action": {"type": "elect-campaign-initiative", "choice": "second"}}, data)
+	expect.call(decision.ok and decision.value.record.state.cursor ==
+		{"phase": "aircraft-refit", "first": "axis", "phasing": "axis"}, "续档后胜者仍可选后手")
 
 
 static func _check_victory(expect: Callable) -> void:

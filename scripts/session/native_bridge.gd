@@ -11,6 +11,7 @@ signal bridge_log(message: String)
 
 const SESSION_SCRIPT := preload("res://scripts/session/local_session.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
+const OpeningRequest := preload("res://scripts/session/opening_request.gd")
 const DEFAULT_DATA := "works/third-winter/data/packs/08-opening-data.json"
 const DEFAULT_SAVE := "user://scorpion-08.json"
 const DNEPER_SAVE := "user://dnieper-01.json"
@@ -31,16 +32,27 @@ var _next_id := 1
 var _failed := false
 var _saved_revision := -1
 var _fingerprint := ""
+var _request: Dictionary = {}
 
 
 func _ready() -> void:
 	var raw := FileAccess.get_file_as_string("res://bridge.config.json")
 	var parsed = JSON.parse_string(raw)
 	config = parsed if parsed is Dictionary else {}
-	var data_path := OS.get_environment("OCS_NATIVE_DATA")
+	_request = OpeningRequest.from_app_state(_app_state())
+	var data_path := str(_request.get("dataPack", ""))
+	if data_path.is_empty():
+		data_path = OS.get_environment("OCS_NATIVE_DATA")
 	if data_path.is_empty() or data_path == "1":
 		data_path = str(config.get("native_data", DEFAULT_DATA))
 	call_deferred("_boot", _resolve_path(data_path))
+
+
+func _app_state() -> Node:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("AppState")
+	return null
 
 
 func request(command: Dictionary) -> int:
@@ -61,12 +73,16 @@ func _boot(data_path: String) -> void:
 	if not (parsed is Dictionary) or parsed.is_empty():
 		_fail("原生开局数据无法解析：%s" % data_path)
 		return
-	var seed_value := float(config.get("seed", 20261127))
+	var request := _request
+	var config_seed := float(config.get("seed", 20261127))
+	var seed_value := float(request.get("seed", 0))
+	if seed_value <= 0.0:
+		seed_value = config_seed
 	var fingerprint := str(parsed.get("fingerprint", ""))
 	var scenario_id := str(parsed.get("scenarioId", ""))
 	_fingerprint = fingerprint
 	_label_scenario(parsed, scenario_id)
-	save_path = _resolve_path(_save_setting(scenario_id))
+	save_path = _resolve_path(_requested_save(request, scenario_id))
 	var opened: Dictionary = {}
 	if _resume_enabled():
 		var saved := NativeStore.read(save_path)
@@ -134,6 +150,21 @@ func _label_scenario(parsed: Dictionary, scenario_id: String) -> void:
 	state.scenario_label = "01 · %s" % str(scenario.get("title", "第聂伯河战役"))
 
 
+func _requested_save(request: Dictionary, scenario_id: String) -> String:
+	var override := OS.get_environment("OCS_NATIVE_SAVE")
+	if not override.is_empty():
+		return override
+	if str(request.get("scenarioId", "")) != scenario_id:
+		return _save_setting(scenario_id)
+	var resume_path := str(request.get("resumePath", ""))
+	if not resume_path.is_empty():
+		return resume_path
+	var save := str(request.get("save", ""))
+	if not save.is_empty():
+		return save
+	return _save_setting(scenario_id)
+
+
 func _save_setting(scenario_id: String) -> String:
 	var override := OS.get_environment("OCS_NATIVE_SAVE")
 	if not override.is_empty():
@@ -165,12 +196,14 @@ func _resume_enabled() -> bool:
 
 
 func _resolve_path(value: String) -> String:
-	if value.begins_with("res://") or value.begins_with("user://"):
-		return ProjectSettings.globalize_path(value).replace("\\", "/")
-	if value.begins_with("/") or value.contains(":/"):
-		return value.replace("\\", "/")
+	# Windows 的绝对路径可能用反斜杠（E:\...）：先归一化，再判断是否已是绝对路径。
+	var normalized := value.replace("\\", "/")
+	if normalized.begins_with("res://") or normalized.begins_with("user://"):
+		return ProjectSettings.globalize_path(normalized).replace("\\", "/")
+	if normalized.begins_with("/") or normalized.substr(1, 1) == ":":
+		return normalized
 	var base := ProjectSettings.globalize_path("res://").trim_suffix("/")
-	return (base + "/" + value).simplify_path().replace("\\", "/")
+	return (base + "/" + normalized).simplify_path().replace("\\", "/")
 
 
 ## 地图随项目走：开局包给 res://works/third-winter/assets/images，这里解析成运行时绝对路径；

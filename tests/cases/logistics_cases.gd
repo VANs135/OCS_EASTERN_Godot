@@ -9,6 +9,8 @@ const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
 const StockRecovery := preload("res://works/third-winter/rules/stock_recovery.gd")
 const GroundMode := preload("res://works/third-winter/rules/ground_mode_actions.gd")
+const InternalStocks := preload("res://scripts/rules/series/internal_stocks.gd")
+const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -31,6 +33,14 @@ static func run(ctx: Dictionary) -> void:
 	_recovery_choices(ctx, stock, bundle)
 	ctx.expect.call(Logistics.transport_handling_cost(45) == 5, "OCS v4.3 §13.2f：45 MA 每次装卸花 5 MP")
 	ctx.expect.call(Logistics.transport_handling_cost(10) == 1, "OCS v4.3 §13.2f：10 MA 每次装卸花 1 MP")
+	ctx.expect.call(CampaignSupplyStage.recovery_cost({"re": 2, "multiStep": true}) == 4
+		and CampaignSupplyStage.recovery_cost({"re": 2, "multiStep": false}) == 2,
+		"§12.10e：战役多步单位按当前 RE，单步单位按 2T")
+	ctx.expect.call(InternalStocks.missing_levels_after_recovery(2, 2, 3) == -1
+		and InternalStocks.missing_levels_after_recovery(2, 2, 4) == 1
+		and InternalStocks.missing_levels_after_recovery(2, 2, 8) == 0
+		and InternalStocks.missing_levels_after_recovery(1, 2, 8) == -1,
+		"§12.10e：区分不足、一档、两档及超付")
 
 
 static func _replay(ctx: Dictionary, scenario: Dictionary, data: Dictionary) -> void:

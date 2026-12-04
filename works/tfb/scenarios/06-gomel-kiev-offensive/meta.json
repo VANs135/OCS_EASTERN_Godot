@@ -1,0 +1,30 @@
+{
+  "_doc": "剧本6《戈梅利-基辅攻势》元数据",
+  "scenario": 6,
+  "name": "The Gomel-Kiev Offensive",
+  "name_zh": "戈梅利-基辅攻势",
+  "start": "1943-09-26",
+  "end": "1943-11-05",
+  "turns": 13,
+  "maps": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "first_player": "soviet",
+  "setup_order": "axis",
+  "map_notes": {
+    "A": "Third Winter map",
+    "B": "Third Winter map",
+    "C": "Forgotten Battles map",
+    "D": "Forgotten Battles map"
+  },
+  "boundaries": {
+    "east": "D33.01-D33.18 / B33.18-B33.35",
+    "south": "A58.18-B33.18",
+    "west": "C58.01-C58.18 / A58.18-A58.35",
+    "north": "C58.18-D33.18"
+  },
+  "note": "初始部署按 TFB_Scenarios.pdf p26 右栏-p31 重建；增援采用 p29 右栏剧本专属 Soviet Order of Arrival 与 p31 末尾 Axis 26 Sept，p32/p34 的长表为 campaign，未采用。"
+}

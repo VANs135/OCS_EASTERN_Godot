@@ -9,11 +9,15 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var compare: Callable = ctx.compare
-	var loaded := Match.start(1977)
-	expect.call(loaded.ok, "斯摩棱斯克运行 · 从实际剧本清单开局 %s" % loaded.get("errorMessage", ""))
+	var loaded := Match.start(1977, "00-vitebsk")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 按目录剧本键从实际清单开局 %s" % loaded.get("errorMessage", ""))
 	if not loaded.ok:
 		return
 	var game: RefCounted = loaded.value
+	compare.call(Phase.index_of(game.state.phase), 0, "斯摩棱斯克运行 · 开局在通规阶段表首段")
+	var campaign := Match.start(1977, "01-smolensk-campaign")
+	expect.call(not campaign.ok and str(campaign.get("errorCode", "")) == "smolensk:turn-package",
+		"斯摩棱斯克运行 · 非单回合包被入口拒绝")
 	compare.call(game.board.area.size(), 267, "斯摩棱斯克运行 · 逐格活动区")
 	var planes: Array = game.state.units.values().filter(func(unit: Dictionary): return unit.kind == "aircraft")
 	compare.call(planes.size(), 7, "斯摩棱斯克运行 · 同型飞机按数量展开")
@@ -22,6 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	compare.call(game.state.phase, Phase.AIRCRAFT_REFIT, "斯摩棱斯克运行 · 由系列阶段顺序开局")
 	compare.call(game.state.control["19.27"], "soviet", "斯摩棱斯克运行 · 轴军未控制双格目标")
 	expect.call(game.advance().ok and game.state.phase == Phase.MOVEMENT, "斯摩棱斯克运行 · 剧本无增援，跳过增援")
+	compare.call(Phase.index_of(game.state.phase), 2, "斯摩棱斯克运行 · 停在通规阶段表第三段")
 	var motor: Dictionary = game.units_at("14.27").filter(
 		func(unit: Dictionary): return unit.get("definitionId") == "ax-motorized-ge-20-mtr-76-mot-inf")[0]
 	var id: String = motor.id
@@ -54,6 +59,8 @@ static func run(ctx: Dictionary) -> void:
 			if game.state.pending.get("kind") == "attrition":
 				_assign_loss(game, expect)
 	expect.call(game.advance().ok and game.actor() == "soviet", "斯摩棱斯克运行 · 反应阶段换执行方")
+	expect.call(game.actor() == Phase.conducted_by(Phase.REACTION, game.state.phasing),
+		"斯摩棱斯克运行 · 反应方由通规阶段模块判定")
 	expect.call(game.advance().ok and game.state.phase == Phase.COMBAT, "斯摩棱斯克运行 · 进入地面战斗")
 	_combat(game, motor, expect, compare)
 	for iteration: int in range(3):

@@ -60,6 +60,31 @@ static func turn_ends_after(phase: String) -> bool:
 	return phase == CLEANUP
 
 
+## §2.1–§2.2：阶段玩家进整备时开始一个玩家回合。
+static func player_turn_start(first: String) -> Dictionary:
+	return {"first": first, "phasing": first, "phase": AIRCRAFT_REFIT}
+
+
+## §2.1–§2.3：清理后先手交给后手；后手清理后由作品装配新一轮预回合。
+static func advance_cursor(cursor: Dictionary, actor: String) -> Dictionary:
+	var phase := str(cursor.get("phase", ""))
+	var phasing := str(cursor.get("phasing", ""))
+	var opponent := other_side(phasing)
+	if not is_phase(phase) or opponent.is_empty() or not conducted_by_actor(phase, phasing, actor):
+		return {}
+	var following := next_phase(phase)
+	if not following.is_empty():
+		var next := cursor.duplicate(true)
+		next.phase = following
+		return next
+	if phasing != str(cursor.get("first", "")):
+		return {}
+	var handoff := cursor.duplicate(true)
+	handoff.phasing = opponent
+	handoff.phase = AIRCRAFT_REFIT
+	return handoff
+
+
 static func other_side(side: String) -> String:
 	if side == "axis":
 		return "soviet"

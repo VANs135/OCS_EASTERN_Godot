@@ -1,0 +1,204 @@
+[
+  {
+    "turn": 1,
+    "phase": "reinforce",
+    "side": "axis",
+    "channel": "Third Winter Corps HQ or west edge of Map A",
+    "date": "1943-09-26",
+    "raw_date": "26 Sept 43",
+    "entries": [
+      {
+        "ref": "Ge 2.Pz II-3 Pz Bn",
+        "note": "2Pz Div (II-3Pz Bn)"
+      },
+      {
+        "kind": "sp",
+        "count": 1,
+        "note": "1 SP"
+      }
+    ]
+  },
+  {
+    "turn": 1,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-09-26",
+    "raw_date": "26 Sept 43",
+    "entries": [
+      {
+        "ref": "Sov 193 Rifle Div",
+        "note": "12-2-2 Inf Div (193)"
+      }
+    ]
+  },
+  {
+    "turn": 1,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Belo Front HQ",
+    "date": "1943-09-26",
+    "raw_date": "26 Sept 43",
+    "entries": [
+      {
+        "ref": "Sov 65 Tk Bn",
+        "note": "4-3-6 Tank Bn (65)"
+      }
+    ]
+  },
+  {
+    "turn": 3,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-10-01",
+    "raw_date": "1 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 108 Rifle Div",
+        "note": "12-2-2 Inf Div (108)"
+      }
+    ]
+  },
+  {
+    "turn": 3,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "Any Soviet Air Base",
+    "date": "1943-10-01",
+    "raw_date": "1 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov Yak.7b",
+        "note": "Yak.7b (Independent)"
+      }
+    ]
+  },
+  {
+    "turn": 4,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-10-05",
+    "raw_date": "5 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 237 Rifle Div",
+        "note": "12-2-2 Inf Div (237)"
+      }
+    ]
+  },
+  {
+    "turn": 6,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-10-12",
+    "raw_date": "12 Oct 43",
+    "entries": [
+      {
+        "kind": "truck_point",
+        "count": 1,
+        "note": "1 Truck Point"
+      }
+    ]
+  },
+  {
+    "turn": 6,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "Any Soviet Air Base",
+    "date": "1943-10-12",
+    "raw_date": "12 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov Pe.2",
+        "note": "Pe.2 (Independent)"
+      }
+    ]
+  },
+  {
+    "turn": 9,
+    "phase": "withdraw",
+    "side": "soviet",
+    "channel": "Withdraw",
+    "date": "1943-10-22",
+    "raw_date": "22 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 6 Gd AT Bde",
+        "note": "(4)-2-2 Gd AT Bde (6)"
+      }
+    ]
+  },
+  {
+    "turn": 10,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Belo Front HQ",
+    "date": "1943-10-26",
+    "raw_date": "26 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 5 Gd Katy Div",
+        "note": "120-2-2 Gd Katy Div (5)"
+      }
+    ]
+  },
+  {
+    "turn": 11,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-10-29",
+    "raw_date": "29 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 68 Gd Rifle Div",
+        "note": "13-3-3 Gd Inf Div (68)"
+      }
+    ]
+  },
+  {
+    "turn": 11,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Belo Front HQ",
+    "date": "1943-10-29",
+    "raw_date": "29 Oct 43",
+    "entries": [
+      {
+        "ref": "Sov 40 AT Bde",
+        "note": "(3)-2-2 AT Bde (40)"
+      }
+    ]
+  },
+  {
+    "turn": 12,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Belo Front HQ",
+    "date": "1943-11-01",
+    "raw_date": "1 Nov 43",
+    "entries": [
+      {
+        "ref": "Sov 44 AT Bde",
+        "note": "(3)-2-2 AT Bde (44)"
+      }
+    ]
+  },
+  {
+    "turn": 13,
+    "phase": "reinforce",
+    "side": "soviet",
+    "channel": "1 Ukr Front HQ",
+    "date": "1943-11-05",
+    "raw_date": "5 Nov 43",
+    "entries": [
+      {
+        "ref": "Sov 1454 SU Bn",
+        "note": "3-3-6 SU Bn (1454)"
+      }
+    ]
+  }
+]

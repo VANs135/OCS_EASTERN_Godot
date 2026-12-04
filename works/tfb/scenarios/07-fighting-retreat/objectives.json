@@ -1,0 +1,81 @@
+{
+ "_doc": "剧本7「Fighting Retreat」胜负条件（原文）：苏军按下列计分。",
+ "vp": {
+  "net": "soviet",
+  "note": "苏军单方得分"
+ },
+ "terminal": {
+  "turn": 7,
+  "autoVictory": null,
+  "bands": [
+   {
+    "net": [
+     4,
+     99
+    ],
+    "winner": "soviet",
+    "level": "major",
+    "label": "4 VPs+ Russian Major Victory"
+   },
+   {
+    "net": [
+     3,
+     4
+    ],
+    "winner": "soviet",
+    "level": "minor",
+    "label": "3-4 VPs Russian Minor Victory"
+   },
+   {
+    "net": [
+     3,
+     3
+    ],
+    "winner": "draw",
+    "level": "draw",
+    "label": "3 VPs a draw"
+   },
+   {
+    "net": [
+     -99,
+     2
+    ],
+    "winner": "axis",
+    "level": "victory",
+    "label": "2 or less VPs German victory"
+   }
+  ]
+ },
+ "vpSources": [
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 1,
+   "desc": "最后占领 Gomel (D16.15)"
+  },
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 1,
+   "desc": "最后占领 Rechitsa (D10.15)"
+  },
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 1,
+   "desc": "最后占领 Zlobhin (D8.23)"
+  },
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 2,
+   "desc": "最后占领 Mozyr (D60.12)"
+  },
+  {
+   "type": "destroyed",
+   "side": "soviet",
+   "points": -0.5,
+   "desc": "每个被消灭的德军 HQ 使苏军 -0.5 VP"
+  }
+ ]
+}

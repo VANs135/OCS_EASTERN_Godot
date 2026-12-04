@@ -12,18 +12,23 @@ const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const InternalStocks := preload("res://scripts/rules/series/internal_stocks.gd")
+const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
+const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"
+const TYPE_RECOVER := "recover-campaign-internal-stocks"
 const ERROR_SIDE := "campaign_supply_wrong_side"
 const ERROR_UNAVAILABLE := "campaign_supply_unavailable"
 const ERROR_RECOVERY_OPEN := "campaign_supply_recovery_open"
 const ERROR_FEEDING_UNMIGRATED := "campaign_supply_feeding_unmigrated"
 
 
-## OCS 12.6 内部补给：每级恢复成本 = max(1, RE) × 2；多步单位按当前 RE，单步按 1。
+## OCS §12.10e：战役盘面提供当前 RE，单步单位按 1 RE 计价。
 static func recovery_cost(unit: Dictionary) -> int:
 	var basis := int(unit.get("re", 1)) if unit.get("multiStep", false) else 1
-	return maxi(1, basis) * 2
+	return int(InternalStocks.recovery_per_level(basis))
 
 
 ## campaignSupplyPosition：只有战斗面地面单位、且仍保有 RE 的算子进入补给盘面。
@@ -87,25 +92,62 @@ static func can_use(pos: Dictionary, unit_id: String, key: String) -> bool:
 	return (pos.network as RefCounted).can_use_dump(u.hex, s.hex, u.mobility)
 
 
-## 内部补给仍有余额、且本轮付得起的单位必须先恢复（12.6）。
-static func recovery_duties(pos: Dictionary) -> Dictionary:
+## 有储备缺口且付得起的单位须先恢复（OCS §12.10e）。
+static func recovery_duties(pos: Dictionary, ledger: RefCounted, units: Dictionary) -> Dictionary:
 	var unit_ids := []
 	var remainder := {}
+	var offers := []
 	for id: String in pos.units:
 		var unit: Dictionary = pos.units[id]
-		var stocks: Variant = unit.get("internalStocks")
-		if not (stocks is int or stocks is float) or int(stocks) <= 0:
+		var missing := InternalStocks.missing_levels(unit.get("internalStocks"))
+		if missing == 0:
 			continue
-		var available := 0
-		for key: String in pos.sources:
-			var source: Dictionary = pos.sources[key]
-			if source.kind != "dump" or not can_use(pos, id, key):
-				continue
-			available += int(source.tokens)
-			remainder[key] = int(source.tokens)
-		if available >= recovery_cost(unit):
+		var base := recovery_cost(unit)
+		var mandatory: Array = ledger.available([units[id]], false)
+		for source: Dictionary in mandatory:
+			remainder[source.dumpId] = source
+		if not CampaignPayments.allocate(mandatory, base).is_empty():
 			unit_ids.append(id)
-	return {"unitIds": unit_ids, "remainder": remainder}
+		for levels in range(1, missing + 1):
+			var payment := CampaignPayments.allocate(mandatory, base * levels)
+			if payment.is_empty():
+				payment = CampaignPayments.allocate(ledger.available([units[id]]), base * levels)
+			if not payment.is_empty():
+				offers.append({"unitId": id, "levels": levels, "tokens": base * levels, "payments": payment})
+	return {"unitIds": unit_ids, "remainder": remainder.values(), "offers": offers}
+
+
+static func _recover(state: Dictionary, pos: Dictionary, actor: String, action: Dictionary,
+		payment: Dictionary) -> Dictionary:
+	var id := str(action.get("unitId", ""))
+	var unit: Dictionary = pos.units.get(id, {})
+	var missing := InternalStocks.missing_levels(unit.get("internalStocks"))
+	var payments: Variant = action.get("payments")
+	if missing == 0 or not payments is Array or payments.is_empty():
+		return Result.failure("stock_recovery_window", "请选择尚需恢复储备的本方部队及补给")
+	var paid := 0
+	for row: Variant in payments:
+		if not row is Dictionary or not Logistics.whole_tokens(row.get("tokens")):
+			return Result.failure("stock_recovery_cost", "恢复费用须为正整数 T")
+		paid += int(row.tokens)
+	var basis := int(unit.get("re", 1)) if unit.get("multiStep", false) else 1
+	var levels := InternalStocks.missing_levels_after_recovery(missing, basis, paid)
+	if levels < 0:
+		return Result.failure("stock_recovery_cost", "请支付完整恢复档次的费用")
+	var ledger: RefCounted = payment.ledger
+	var original: Dictionary = payment.board.units[id]
+	var spent: Dictionary = ledger.spend(payments, func(row: Dictionary) -> bool:
+		return ledger.can_use(original, str(row.get("dumpId", ""))))
+	if not spent.ok:
+		return spent
+	var settled: Dictionary = ledger.settle(payment.board.units)
+	if levels == 0:
+		settled.units[id].erase("internalStocks")
+	else:
+		settled.units[id]["internalStocks"] = "low"
+	var next := state.duplicate(true)
+	CampaignPayments.commit(next, actor, settled)
+	return Result.success(next)
 
 
 ## TTW 2.4e：在盘的 KG 标记所在格（池中标记的 hex 为空串）。
@@ -224,7 +266,14 @@ static func view(state: Dictionary, data: Dictionary, side: String) -> Dictionar
 		return {"segment": "trace-and-feeding", "segmentLabel": "补给·trace 与喂食",
 			"units": pos.units.size(), "untraced": untraced, "pending": pending,
 			"checked": (window as Dictionary).has("attrition")}
-	return {"segment": "stock-recovery", "segmentLabel": "补给·内部补给恢复"}
+	var stock_view := {"segment": "stock-recovery", "segmentLabel": "补给·部队储备恢复"}
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		if unit.get("side") == side and InternalStocks.missing_levels(unit.get("internalStocks")) > 0:
+			var pos := position(state, data, side)
+			var payment := CampaignPayments.open(state, data, side, pos.network)
+			stock_view.merge(recovery_duties(pos, payment.ledger, payment.board.units))
+			break
+	return stock_view
 
 
 ## OCS 12.8b 损耗表：行是 AR 0–5，列给出 0/1/2/4 点损失的上限；骰点超表即按剩余步数全灭。
@@ -455,7 +504,7 @@ static func _assign(state: Dictionary, window: Dictionary, action: Dictionary, p
 	return Result.success(state)
 
 
-static func _complete(state: Dictionary, window: Dictionary) -> Dictionary:
+static func _complete(state: Dictionary, window: Dictionary, actor: String) -> Dictionary:
 	var stacks: Variant = window.get("attrition")
 	if not stacks is Array:
 		return Result.failure(ERROR_FEEDING_UNMIGRATED, "先检查损耗")
@@ -471,9 +520,7 @@ static func _complete(state: Dictionary, window: Dictionary) -> Dictionary:
 		if hex != "":
 			origins[id] = hex
 	state["groundMovement"] = {"moved": [], "zocLocks": [], "origins": origins}
-	var cursor: Dictionary = state.get("cursor", {})
-	cursor["phase"] = "reaction"
-	state["cursor"] = cursor
+	state["cursor"] = PhaseOrder.advance_cursor(state.get("cursor", {}), actor)
 	return Result.success(state)
 
 
@@ -489,13 +536,23 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var stage := _obligation(window)
 	var obligation := str(stage.kind)
 	if obligation == "recovery":
+		var payment := CampaignPayments.open(state, data, actor, pos.network)
+		if kind == TYPE_RECOVER:
+			return _recover(state, pos, actor, action, payment)
 		if kind != TYPE_COMPLETE_RECOVERY:
-			return Result.failure(ERROR_RECOVERY_OPEN, "先结算内部补给恢复")
-		var duties: Dictionary = recovery_duties(pos)
+			return Result.failure(ERROR_RECOVERY_OPEN, "先结算部队储备恢复")
+		var duties := recovery_duties(pos, payment.ledger, payment.board.units)
 		if not (duties.unitIds as Array).is_empty():
-			return Result.failure(ERROR_RECOVERY_OPEN, "还有付得起的内部补给未恢复")
-		state["supplyPhase"] = {"feeding": open_feeding(pos)}
-		return Result.success(state)
+			return Result.failure(ERROR_RECOVERY_OPEN, "还有付得起的部队储备未恢复")
+		var next := state.duplicate(true)
+		if not duties.remainder.is_empty():
+			var spent: Dictionary = payment.ledger.spend(duties.remainder, func(_row: Dictionary) -> bool: return true)
+			if not spent.ok:
+				return spent
+			CampaignPayments.commit(next, actor, payment.ledger.settle(payment.board.units))
+			pos = position(next, data, actor)
+		next["supplyPhase"] = {"feeding": open_feeding(pos)}
+		return Result.success(next)
 	var current: Dictionary = window
 	if obligation == "feeding":
 		var feeding: Dictionary = current.feeding
@@ -514,6 +571,6 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _assign(state, current, action, pos)
 		return Result.failure(ERROR_FEEDING_UNMIGRATED, "先分配当前损耗")
 	if kind == "complete-campaign-supply":
-		return _complete(state, current)
+		return _complete(state, current, actor)
 	return Result.failure(ERROR_FEEDING_UNMIGRATED, "补给收口前还有事项未结算")
 

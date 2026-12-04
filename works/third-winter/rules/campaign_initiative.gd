@@ -6,6 +6,8 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const Initiative := preload("res://scripts/rules/series/initiative.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_ROLL := "roll-campaign-initiative"
 const TYPE_ELECT := "elect-campaign-initiative"
@@ -37,24 +39,25 @@ static func roll(state: Dictionary, actor: String) -> Dictionary:
 	var turn := int(next.get("turn", 1))
 	var scores := {"soviet": 0, "axis": 0}
 	var attempts := 0
+	var winner := ""
 	while attempts < 50:
 		attempts += 1
 		for side: String in ["soviet", "axis"]:
 			var total := 0
-			for _index in 2:
+			for _index in Initiative.DICE_PER_SIDE:
 				var draw := _die(rng, rolls, turn, "initiative-%s" % side)
 				if not draw.ok:
 					return draw
 				rng = draw.value.rng
 				total += int(draw.value.value)
 			scores[side] = total
-		if int(scores.soviet) != int(scores.axis):
+		winner = Initiative.roll_winner(int(scores.axis), int(scores.soviet))
+		if not winner.is_empty():
 			break
-	if int(scores.soviet) == int(scores.axis):
+	if winner.is_empty():
 		return Result.failure("initiative_tie", "先手连续平局")
 	next.rng = rng
 	next.preTurnRolls = rolls
-	var winner := "soviet" if int(scores.soviet) > int(scores.axis) else "axis"
 	next["initiativePending"] = {"winner": winner, "source": "roll",
 		"scores": {"soviet": int(scores.soviet), "axis": int(scores.axis)}}
 	return Result.success(next)
@@ -71,14 +74,14 @@ static func elect(state: Dictionary, actor: String, action: Dictionary) -> Dicti
 	if winner == "" or actor != winner:
 		return Result.failure("initiative_wrong_side", "只有先手骰胜者可以选择先后")
 	var choice := str(action.get("choice", ""))
-	if not choice in ["first", "second"]:
+	var first := Initiative.first_player(winner, choice)
+	if first.is_empty():
 		return Result.failure("initiative_choice", "请选择先手或后手")
-	var first := winner if choice == "first" else _opponent(winner)
 	var next: Dictionary = state.duplicate(true)
 	next.erase("initiativePending")
 	next["initiative"] = {"lastFirst": str(state.get("cursor", {}).get("first", "")),
 		"winner": winner, "election": choice, "turn": int(state.get("turn", 1))}
-	next["cursor"] = {"first": first, "phasing": first, "phase": "aircraft-refit"}
+	next["cursor"] = PhaseOrder.player_turn_start(first)
 	return Result.success(next)
 
 
@@ -113,7 +116,3 @@ static func _die(rng: Dictionary, rolls: Array, turn: int, check: String) -> Dic
 			"dice": {"faces": [face], "count": 1, "total": face},
 		})
 	return Result.success({"rng": next_rng, "value": face})
-
-
-static func _opponent(side: String) -> String:
-	return "axis" if side == "soviet" else "soviet"

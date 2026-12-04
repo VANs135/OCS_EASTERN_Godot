@@ -233,13 +233,18 @@ static func debit_dump(state: Dictionary, side: String, hex: String, tokens: int
 	dumps[side] = by_hex
 	state["supplyDumps"] = dumps
 	var opening_dumps: Dictionary = state.get("opening", {}).get("dumps", {})
-	var dump_id := "supply:%s:%s" % [side, hex]
-	if opening_dumps.has(dump_id):
-		var left := int(opening_dumps[dump_id].get("tokens", 0)) - tokens
-		if left <= 0:
+	var remaining := tokens
+	for dump_id: String in opening_dumps.keys():
+		var dump: Dictionary = opening_dumps[dump_id]
+		if dump.get("side") != side or dump.get("hex") != hex or dump.get("location") != "on-map":
+			continue
+		var take := mini(remaining, maxi(0, int(dump.get("tokens", 0))))
+		dump.tokens = int(dump.get("tokens", 0)) - take
+		if dump.tokens == 0:
 			opening_dumps.erase(dump_id)
-		else:
-			opening_dumps[dump_id].tokens = left
+		remaining -= take
+		if remaining == 0:
+			break
 	return true
 
 

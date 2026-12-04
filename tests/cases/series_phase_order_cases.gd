@@ -57,6 +57,19 @@ static func _test_vocabulary(expect: Callable) -> void:
 
 static func _test_advance(expect: Callable) -> void:
 	var cursor := {"turn": 2, "phasing": "axis", "first": "axis", "phase": "aircraft-refit"}
+	expect.call(PhaseOrder.player_turn_start("axis") ==
+		{"phase": "aircraft-refit", "phasing": "axis", "first": "axis"}, "玩家从整备开始")
+	var recorded := cursor.duplicate(true)
+	recorded["retention"] = {"owner": "axis"}
+	var advanced := PhaseOrder.advance_cursor(recorded, "axis")
+	expect.call(advanced.get("retention") == recorded.retention and advanced.turn == 2,
+		"共用阶段推进保留作品字段")
+	advanced.retention.owner = "soviet"
+	expect.call(recorded.retention.owner == "axis" and recorded.phase == "aircraft-refit",
+		"推进不改写原阶段快照及附加字段")
+	var pre_turn := {"phase": "pre-turn", "first": "axis", "phasing": "axis"}
+	expect.call(PhaseOrder.advance_cursor(pre_turn, "axis").is_empty(),
+		"作品预回合不能按标准清理交接")
 	expect.call(str(Reinforcement.advance(cursor, "axis").get("phase", "")) == "reinforcement",
 		"阶段玩家推进到增援")
 	expect.call(Reinforcement.advance(cursor, "soviet").is_empty(), "非阶段玩家不能推进整备")

@@ -1,0 +1,103 @@
+[
+ {
+  "turn": 1,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any detrainable hex",
+  "date": "1943-12-15",
+  "raw_date": "15 Dec 1943",
+  "entries": [
+   {
+    "ref": "Ge 1/505 Tiger Co",
+    "note": "src: 4-5-5 Tiger Co (1/505)"
+   },
+   {
+    "ref": "Ge 2/505 Tiger Co",
+    "note": "src: 3-5-5 Tiger Co (2/505, 3/505)"
+   },
+   {
+    "ref": "Ge 3/505 Tiger Co",
+    "note": "src: 3-5-5 Tiger Co (2/505, 3/505)"
+   }
+  ]
+ },
+ {
+  "turn": 2,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any detrainable hex",
+  "date": "1943-12-19",
+  "raw_date": "19 Dec 1943",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "rp",
+    "note": "src: 1x Tiger Repl"
+   },
+   {
+    "ref": "Ge HQ 3 Pz Army",
+    "note": "src: 3rd Pz Army HQ"
+   }
+  ]
+ },
+ {
+  "turn": 5,
+  "phase": "withdraw",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1943-12-29",
+  "raw_date": "29 Dec 1943",
+  "entries": [
+   {
+    "ref": "Sov HQ 10th Gd Army",
+    "kind": "withdraw",
+    "note": "src: 10th Gd Army HQ"
+   },
+   {
+    "ref": "Sov 21 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 13-3-3 Gd Inf Div (21)"
+   },
+   {
+    "ref": "Sov 28 Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 13-3-3 Inf Div (28)"
+   },
+   {
+    "ref": "Sov 29 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2 Gd Inf Div (29,30,56,65,119)"
+   },
+   {
+    "ref": "Sov 30 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2 Gd Inf Div (29,30,56,65,119)"
+   },
+   {
+    "ref": "Sov 56 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2 Gd Inf Div (29,30,56,65,119)"
+   },
+   {
+    "ref": "Sov 65 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2 Gd Inf Div (29,30,56,65,119)"
+   },
+   {
+    "ref": "Sov 119 Gd Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2 Gd Inf Div (29,30,56,65,119)"
+   },
+   {
+    "ref": "Sov 208 Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2-2 Inf Div (208,312)"
+   },
+   {
+    "ref": "Sov 312 Rifle Div",
+    "kind": "withdraw",
+    "note": "src: 12-2-2 Inf Div (208,312)"
+   }
+  ]
+ }
+]

@@ -134,7 +134,12 @@ static func _opening_dumps(dumps: Dictionary) -> Dictionary:
 static func submit(record: Dictionary, seat: String, command: Dictionary, data: Dictionary = {}) -> Dictionary:
 	return CampaignTurnEngine.submit(record, seat, command, data, {
 		"apply": func(state: Dictionary, actor: String, action: Dictionary, payload: Dictionary) -> Dictionary:
-			return _apply(state, actor, action, payload),
+			var settled := _apply(state, actor, action, payload)
+			if settled.ok and action.get("type") != CampaignMovement.TYPE_MOVE:
+				var progress: Variant = settled.value.get("groundMovement")
+				if progress is Dictionary:
+					progress.erase("activeTransport")
+			return settled,
 		"victory": {
 			"score": Callable(CampaignVictory, "score"),
 			"sudden_death": Callable(CampaignVictory, "sudden_death"),

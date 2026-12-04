@@ -1,0 +1,16 @@
+[
+ {
+  "turn": 3,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any detrainable hex",
+  "date": "1944-04-05",
+  "raw_date": "5 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge 2/505 Tiger Co",
+    "note": "src: 3-5-5 Tiger Co (2/505)"
+   }
+  ]
+ }
+]

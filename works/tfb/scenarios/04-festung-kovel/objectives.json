@@ -1,0 +1,75 @@
+{
+ "_doc": "剧本4「科韦利要塞」胜负条件（原文）：苏军按下列计分，总分 4=苏军大胜、3=苏军小胜、2=平局、<2=轴心胜。",
+ "vp": {
+  "net": "soviet_minus_axis",
+  "note": "苏军得分制，直接与档位比较"
+ },
+ "terminal": {
+  "turn": 7,
+  "autoVictory": null,
+  "bands": [
+   {
+    "net": [
+     4,
+     99
+    ],
+    "winner": "soviet",
+    "level": "major",
+    "label": "4 VPs"
+   },
+   {
+    "net": [
+     3,
+     3
+    ],
+    "winner": "soviet",
+    "level": "minor",
+    "label": "3 VPs"
+   },
+   {
+    "net": [
+     2,
+     2
+    ],
+    "winner": "draw",
+    "level": "draw",
+    "label": "2 VPs"
+   },
+   {
+    "net": [
+     -99,
+     1
+    ],
+    "winner": "axis",
+    "level": "victory",
+    "label": "Less than 2 VPs"
+   }
+  ]
+ },
+ "vpSources": [
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 1,
+   "desc": "占领或最后通过 Kovel (C14.12)、Lutsk (C17.05)、Chelm (C2.14) 各 1 VP"
+  },
+  {
+   "type": "rail",
+   "side": "axis",
+   "points": -1,
+   "desc": "C1.15–C17.06 双线铁路被轴心控制（无苏军单位或无未被抵消的苏军 ZOC）"
+  },
+  {
+   "type": "terrain",
+   "side": "axis",
+   "points": -1,
+   "desc": "剧本结束时无俄军单位位于 Bug 河以西"
+  },
+  {
+   "type": "terrain",
+   "side": "soviet",
+   "points": 1,
+   "desc": "剧本结束时有俄军单位位于 Bug 河以西"
+  }
+ ]
+}

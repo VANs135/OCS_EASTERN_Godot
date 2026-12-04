@@ -1,0 +1,941 @@
+[
+ {
+  "turn": 3,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-01",
+  "raw_date": "1 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge HQ Freiss Kessel",
+    "note": "src: 2-0 Kessel HQ (Freiss)"
+   },
+   {
+    "ref": "Hun 9 Sec Div",
+    "note": "src: 6-2-2 Hung Sec Div (9)"
+   }
+  ]
+ },
+ {
+  "turn": 3,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Withdraw",
+  "date": "1944-02-01",
+  "raw_date": "1 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge 81 Inf Div",
+    "note": "src: 16-4-3 Inf Div (81)"
+   }
+  ]
+ },
+ {
+  "turn": 3,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-02-01",
+  "raw_date": "1 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 2.Gd Tk Corps",
+    "note": "src: 2 Gd Tank Corps (4 Gd Tank Bde, 25 Gd Tank Bde, 26 Gd Tank Bde, 4 Gd Mot Bde, 1833 SU Bn, 1819 SU Bn, 273 Gd Mort Rgt, Organic Truck)"
+   },
+   {
+    "ref": "Sov 106 Rifle Div",
+    "note": "src: 12-2-2 Inf Div (76, 106, 119)"
+   }
+  ]
+ },
+ {
+  "turn": 4,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-05",
+  "raw_date": "5 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge II.Lw AG Bn",
+    "note": "src: 4-3-7 LW AG Bn (II.Lw)"
+   }
+  ]
+ },
+ {
+  "turn": 4,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-02-05",
+  "raw_date": "5 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov HQ 70th Army",
+    "note": "src: 70th Army HQ"
+   },
+   {
+    "ref": "Sov 1196 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1196, 1203)"
+   },
+   {
+    "ref": "Sov 1203 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1196, 1203)"
+   },
+   {
+    "ref": "Sov 2.Gd Cav Corps",
+    "note": "src: 2 Gd Cav Corps (1459 SU Bn)"
+   },
+   {
+    "ref": "Sov 7.Gd Cav Corps",
+    "note": "src: 7 Gd Cav Corps (1816 SU Bn)"
+   }
+  ]
+ },
+ {
+  "turn": 5,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-08",
+  "raw_date": "8 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge 12 Inf Div",
+    "note": "src: 16-4-3 Inf Div (12; -1 step)"
+   }
+  ]
+ },
+ {
+  "turn": 5,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Withdraw",
+  "date": "1944-02-08",
+  "raw_date": "8 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge 329 Inf Div",
+    "note": "src: 14-3-3 Inf Div (329)"
+   }
+  ]
+ },
+ {
+  "turn": 5,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-02-08",
+  "raw_date": "8 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov HQ 63rd Army",
+    "note": "src: 63rd Army HQ"
+   }
+  ]
+ },
+ {
+  "turn": 6,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-12",
+  "raw_date": "12 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge KG/502 Tiger Co",
+    "note": "src: 2-5-5 Tiger Co (KG/502)"
+   }
+  ]
+ },
+ {
+  "turn": 6,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-02-12",
+  "raw_date": "12 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 38 Gd Rifle Div",
+    "note": "src: 12-2-2 Gd Inf Div (38)"
+   }
+  ]
+ },
+ {
+  "turn": 6,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-02-12",
+  "raw_date": "12 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov IL.2",
+    "note": "src: IL.2 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 7,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-15",
+  "raw_date": "15 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge 400 Ersatz Div",
+    "note": "src: 5-2-2 Erz Div (400)"
+   }
+  ]
+ },
+ {
+  "turn": 7,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-02-15",
+  "raw_date": "15 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 1205 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1205, 1206)"
+   },
+   {
+    "ref": "Sov 1206 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1205, 1206)"
+   }
+  ]
+ },
+ {
+  "turn": 7,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-02-15",
+  "raw_date": "15 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 5.Tk Corps",
+    "note": "src: 5 Tank Corps (24 Tank Bde, 41 Tank Bde, 70 Tank Bde, 5 Mot Bde, 1261 SU Bn, 1515 SU Bn, 1546 SU Bn, 277 Mort Rgt, Organic Truck)"
+   }
+  ]
+ },
+ {
+  "turn": 8,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-19",
+  "raw_date": "19 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge 815 Arty Bn",
+    "note": "src: 10-2-3 Arty Bn (815)"
+   }
+  ]
+ },
+ {
+  "turn": 8,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-02-19",
+  "raw_date": "19 Feb 1944",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "points",
+    "note": "src: 3 Truck Points"
+   },
+   {
+    "ref": null,
+    "kind": "points",
+    "note": "src: 1 Wagon Point"
+   }
+  ]
+ },
+ {
+  "turn": 8,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-02-19",
+  "raw_date": "19 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov Gd La.5",
+    "note": "src: Gd La.5 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 9,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-22",
+  "raw_date": "22 Feb 1944",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "rp",
+    "note": "src: 2x Pax"
+   }
+  ]
+ },
+ {
+  "turn": 9,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-02-22",
+  "raw_date": "22 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 37 Tk Bn",
+    "note": "src: 4-3-6 Tank Bn (37, 81)"
+   },
+   {
+    "ref": "Sov 81 Tk Bn",
+    "note": "src: 4-3-6 Tank Bn (37, 81)"
+   }
+  ]
+ },
+ {
+  "turn": 9,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-02-22",
+  "raw_date": "22 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov La.5",
+    "note": "src: La.5 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 10,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-02-26",
+  "raw_date": "26 Feb 1944",
+  "entries": [
+   {
+    "ref": "Ge Brandenburger Inf Co",
+    "note": "src: 1-5-4 Inf Bn (Brand)"
+   },
+   {
+    "ref": "Estonian SS Polizei Bde",
+    "note": "src: 4-3-3 SS Pol Bde (Est)"
+   }
+  ]
+ },
+ {
+  "turn": 10,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-02-26",
+  "raw_date": "26 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov La.5",
+    "note": "src: La.5 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 10,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-02-26",
+  "raw_date": "26 Feb 1944",
+  "entries": [
+   {
+    "ref": "Sov 2.Gd Cav Corps",
+    "note": "src: 2 Gd Cav Corps (3 Gd Cav Div, 4 Gd Cav Div, 17 Gd Cav Div, 1459 SU Bn, 1812 SU Bn, 10 Gd Mort Rgt, Organic Truck)"
+   },
+   {
+    "ref": "Sov 1537 SU Bn",
+    "note": "src: 4-3-5 SU Bn (1537)"
+   }
+  ]
+ },
+ {
+  "turn": 11,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-03-01",
+  "raw_date": "1 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov 6.Gd Mech Corps",
+    "note": "src: 6 Gd Mech Corps (16 Gd Mech Bde, 17 Gd Mech Bde, 49 Mech Bde, 29 Tank Bn, 56 Tank Bn, 1 Gd SU Bn, 52 Gd Arty Rgt, 240 Mort Rgt, Organic Truck)"
+   },
+   {
+    "ref": "Sov 11 Gd Abn Div",
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+   },
+   {
+    "ref": "Sov 12 Gd Abn Div",
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+   },
+   {
+    "ref": "Sov 14 Gd Abn Div",
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+   }
+  ]
+ },
+ {
+  "turn": 12,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-05",
+  "raw_date": "5 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 154 Reserve Div",
+    "note": "src: 10-3-3 Res Div (154)"
+   }
+  ]
+ },
+ {
+  "turn": 12,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1944-03-05",
+  "raw_date": "5 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov 185 Rifle Div",
+    "note": "src: 12-2-2 Inf Div (185, 273)"
+   },
+   {
+    "ref": "Sov 273 Rifle Div",
+    "note": "src: 12-2-2 Inf Div (185, 273)"
+   }
+  ]
+ },
+ {
+  "turn": 13,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-08",
+  "raw_date": "8 Mar 1944",
+  "entries": [
+   {
+    "ref": "Hun 11 Inf Div",
+    "note": "src: 7-2-3 Hung Inf Div (11)"
+   },
+   {
+    "ref": "Hun 1 Cavalry Div",
+    "note": "src: 9-3-4 Hung Cav Div (1)"
+   },
+   {
+    "ref": "Ge 3 Cav Bde",
+    "note": "src: 9-4-4 Cav Bde (3)"
+   }
+  ]
+ },
+ {
+  "turn": 13,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-03-08",
+  "raw_date": "8 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov 165 Rifle Div",
+    "note": "src: 12-2-2 Inf Div (165)"
+   },
+   {
+    "ref": "Sov 1119 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1119, 1819)"
+   },
+   {
+    "ref": "Sov 1819 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1119, 1819)"
+   }
+  ]
+ },
+ {
+  "turn": 14,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Withdraw",
+  "date": "1944-03-12",
+  "raw_date": "12 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 122 Inf Div",
+    "note": "src: 14-3-3 Inf Div (122)"
+   }
+  ]
+ },
+ {
+  "turn": 14,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Available",
+  "date": "1944-03-12",
+  "raw_date": "12 Mar 1944",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "marker",
+    "note": "src: Reserve marker"
+   }
+  ]
+ },
+ {
+  "turn": 14,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-03-12",
+  "raw_date": "12 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov IL.4",
+    "note": "src: Il.4 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 15,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "At any Air Base",
+  "date": "1944-03-15",
+  "raw_date": "15 Mar 1944",
+  "entries": [
+   {
+    "ref": "Hun Me.210",
+    "note": "src: Hung Me.210"
+   },
+   {
+    "ref": "Hun Bf.109G",
+    "note": "src: Hung Bf.109G"
+   }
+  ]
+ },
+ {
+  "turn": 15,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-15",
+  "raw_date": "15 Mar 1944",
+  "entries": [
+   {
+    "ref": "Hun 58 Police Rgt",
+    "note": "src: 2-2-3 Hung Pol Rgt (58)"
+   },
+   {
+    "ref": "Hun A Border Rgt",
+    "note": "src: 2-1-1 Hung Bdr Rgt (A, B)；原文别名已映射"
+   },
+   {
+    "ref": "Hun B Border Rgt",
+    "note": "src: 2-1-1 Hung Bdr Rgt (A, B)；原文别名已映射"
+   }
+  ]
+ },
+ {
+  "turn": 15,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-03-15",
+  "raw_date": "15 Mar 1944",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "points",
+    "note": "src: 3 Truck Points"
+   }
+  ]
+ },
+ {
+  "turn": 16,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-19",
+  "raw_date": "19 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 194 Repl Div",
+    "note": "src: 6-3-3 Rpl Div (194)"
+   },
+   {
+    "ref": "Ge II/106 Arty Bn",
+    "note": "src: 6-2-3 Arty Bn (II/106)"
+   }
+  ]
+ },
+ {
+  "turn": 16,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-03-19",
+  "raw_date": "19 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov Tu-2",
+    "note": "src: Tu-2 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 17,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-22",
+  "raw_date": "22 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 501.SS Jager Bn",
+    "note": "src: 2-5-4 SS Jg Bn (501)"
+   }
+  ]
+ },
+ {
+  "turn": 17,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-03-22",
+  "raw_date": "22 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov Tu-2",
+    "note": "src: Tu-2 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 18,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-26",
+  "raw_date": "26 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 143 Reserve Div",
+    "note": "src: 8-2-2 Res Div (143)"
+   },
+   {
+    "ref": null,
+    "kind": "rp",
+    "note": "src: 1x AR4 Eq"
+   },
+   {
+    "ref": null,
+    "kind": "rp",
+    "note": "src: 1x AR5 Eq"
+   }
+  ]
+ },
+ {
+  "turn": 18,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-03-26",
+  "raw_date": "26 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov 64 AA Div",
+    "note": "src: (5)-1-1 AA Div (64)"
+   }
+  ]
+ },
+ {
+  "turn": 19,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-03-29",
+  "raw_date": "29 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge 5.SS Pz KG Gille Pz",
+    "note": "src: Kg Gille (Pz KG, PG KG, PJ KG) (if they have not yet been released)"
+   }
+  ]
+ },
+ {
+  "turn": 19,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Withdraw",
+  "date": "1944-03-29",
+  "raw_date": "29 Mar 1944",
+  "entries": [
+   {
+    "ref": "Ge HQ 56 Pz Corps",
+    "note": "src: 56th Panzer Corps HQ"
+   }
+  ]
+ },
+ {
+  "turn": 19,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-03-29",
+  "raw_date": "29 Mar 1944",
+  "entries": [
+   {
+    "ref": "Sov 2 Gd AA Div",
+    "note": "src: (5)-2-1 Gd AA Div (2)"
+   }
+  ]
+ },
+ {
+  "turn": 20,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-04-01",
+  "raw_date": "1 Apr 1944",
+  "entries": [
+   {
+    "ref": "Cossack 3 Cav Div",
+    "note": "src: 8-3-4 Ost Cav Div (3 Cos)"
+   }
+  ]
+ },
+ {
+  "turn": 20,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Withdraw",
+  "date": "1944-04-01",
+  "raw_date": "1 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge 253 Inf Div",
+    "note": "src: 16-4-3 Inf Div (253)"
+   }
+  ]
+ },
+ {
+  "turn": 20,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-04-01",
+  "raw_date": "1 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov Gd La.5",
+    "note": "src: Gd La.5 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 21,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-04-05",
+  "raw_date": "5 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov 1204 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1204)"
+   },
+   {
+    "ref": "Sov 65 AA Div",
+    "note": "src: (5)-1-1 AA Div (65)"
+   }
+  ]
+ },
+ {
+  "turn": 22,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-04-08",
+  "raw_date": "8 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge 152 Repl Div",
+    "note": "src: 6-3-3 Rpl Div (152)"
+   }
+  ]
+ },
+ {
+  "turn": 22,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Any Army or Army Group HQ",
+  "date": "1944-04-08",
+  "raw_date": "8 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge He.177",
+    "note": "src: 1x He.177 (T/Tpt)"
+   },
+   {
+    "ref": "Ge 7.SS Prinz Eugen Mtn Div",
+    "note": "src: 17-4-3 SS Mt Div (7)"
+   },
+   {
+    "ref": "Ge 114 Jager Div",
+    "note": "src: 15-4-3 Jaeger Div (114)"
+   },
+   {
+    "ref": "Ge 22 Luftlanding Div",
+    "note": "src: 12-5-3 Air Landing Div (22)"
+   },
+   {
+    "ref": "Ge 151 Arty Bn",
+    "note": "src: 8-2-3 Arty Bn (151)"
+   },
+   {
+    "ref": null,
+    "kind": "rp",
+    "note": "src: Receive 2x Eq4 and 4x Pax in addition to the Repl roll for this turn"
+   }
+  ]
+ },
+ {
+  "turn": 22,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "Placed at any west map edge rail hex",
+  "date": "1944-04-08",
+  "raw_date": "8 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge 21.Pz Div",
+    "note": "src: 21 Pz Div (21 Aufk Bn, I-100 Pz Bn, II- 100 Pz Bn, 125 PG Rgt, 192 Mot Rgt, 200 AG Bn, 200 PJ Bn, 155 Mot Arty Rgt, Organic Truck (full))"
+   },
+   {
+    "ref": "Ge HG.Pz Div",
+    "note": "src: Herman Goering LW Pz Div (HG Aufk Bn, I-HG Pz Bn, II-HG Pz Bn, 21 PG Rgt, 1 Mot Rgt, III-HG AG Bn, HG PJ Bn, 1 Mot Arty Rgt)"
+   },
+   {
+    "ref": "Ge Heer Pz Bn",
+    "note": "src: 2x 5-5-8 Pz Bn (Heer)；原文别名已映射"
+   },
+   {
+    "ref": "Ge Heer Pz Bn",
+    "note": "src: 2x 5-5-8 Pz Bn (Heer)；原文别名已映射"
+   }
+  ]
+ },
+ {
+  "turn": 22,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-04-08",
+  "raw_date": "8 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov Tu-2",
+    "note": "src: Tu-2 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 23,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-04-12",
+  "raw_date": "12 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov 12 SU Bde",
+    "note": "src: 6-2-6 SU Bde (12)"
+   },
+   {
+    "ref": null,
+    "kind": "points",
+    "note": "src: 3 Truck Points"
+   },
+   {
+    "ref": null,
+    "kind": "points",
+    "note": "src: 1 Wagon Point"
+   }
+  ]
+ },
+ {
+  "turn": 24,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Any Front HQ",
+  "date": "1944-04-15",
+  "raw_date": "15 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov 1221 SU Bn",
+    "note": "src: 2-2-6 SU Bn (1221)"
+   }
+  ]
+ },
+ {
+  "turn": 25,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Available",
+  "date": "1944-04-19",
+  "raw_date": "19 Apr 1944",
+  "entries": [
+   {
+    "ref": null,
+    "kind": "marker",
+    "note": "src: Reserve marker"
+   }
+  ]
+ },
+ {
+  "turn": 26,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "At any Air Base",
+  "date": "1944-04-22",
+  "raw_date": "22 Apr 1944",
+  "entries": [
+   {
+    "ref": "Sov Tu-2",
+    "note": "src: Tu-2 (independent)"
+   }
+  ]
+ },
+ {
+  "turn": 22,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "A1.10 or A9.01",
+  "date": "1944-04-08",
+  "raw_date": "8 Apr 1944",
+  "entries": [
+   {
+    "ref": "Ge 5.SS Pz KG Gille Pz",
+    "note": "src: KG Gille (Pz KG, PG KG, PJ KG)"
+   }
+  ]
+ }
+]

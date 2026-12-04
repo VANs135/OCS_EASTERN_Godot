@@ -8,6 +8,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const StepLoss := preload("res://scripts/rules/series/step_loss.gd")
+const InternalStocks := preload("res://scripts/rules/series/internal_stocks.gd")
 
 
 ## 攻方支付：每枚攻方单位要么付足存活步数的 token，要么走自身内部库存。
@@ -35,7 +36,7 @@ static func attack_with_supply(state: Dictionary, ledger: RefCounted, attackers:
 		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty():
 			return Result.failure("supply_attacker_unit", "攻方算子不在盘面：%s" % id)
-		var cost: int = StepLoss.remaining(unit)
+		var cost := attack_supply_cost(unit)
 		if internal.has(id):
 			var drawn := _draw_internal(unit, cost, ledger, waste)
 			if not drawn.ok:
@@ -49,6 +50,13 @@ static func attack_with_supply(state: Dictionary, ledger: RefCounted, attackers:
 	if not waste_spend.ok:
 		return waste_spend
 	return Result.success({"units": units})
+
+
+## §12.4/§9.5a：每步 1T。盘面提供印刷步数时，步数与 RE 分别计算。
+static func attack_supply_cost(unit: Dictionary) -> int:
+	if unit.has("printedSteps"):
+		return maxi(0, int(unit.printedSteps) - int(unit.get("stepsLost", 0)))
+	return StepLoss.remaining(unit)
 
 
 ## 守方支付：on-map 补给堆按整堆价格一次付清；无堆支付时只能走内部库存（未付补给）。
@@ -140,11 +148,11 @@ static func _draw_internal(unit: Dictionary, cost: int, ledger: RefCounted, wast
 	var available: Array = ledger.available([unit], false)
 	if _total_tokens(available) >= cost:
 		return Result.failure("supply_internal_obtainable", "该单位可领到所需的盘上战斗补给")
-	var level: Variant = unit.get("internalStocks")
-	if str(level) == "exhausted":
+	var level := InternalStocks.missing_levels(unit.get("internalStocks"))
+	if level == 2:
 		return Result.failure("internal_stocks_exhausted", "该单位内部库存已耗尽")
-	var next_level: String = "exhausted" if str(level) == "low" else "low"
-	if int(unit.get("printedRe", 0)) > 1:
+	var next_level: String = "exhausted" if level == 1 else "low"
+	if int(unit.get("printedSteps", unit.get("printedRe", 0))) > 1:
 		for payment: Dictionary in available:
 			waste[str(payment.get("dumpId", ""))] = payment
 	var next: Dictionary = unit.duplicate(true)

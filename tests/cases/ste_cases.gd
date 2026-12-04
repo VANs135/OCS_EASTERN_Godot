@@ -7,8 +7,14 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Extender := preload("res://works/third-winter/rules/extender.gd")
 const TransportPoints := preload("res://scripts/rules/series/transport_points.gd")
+const PrintedTransport := preload("res://works/third-winter/rules/transport_points.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const Session := preload("res://scripts/session/local_session.gd")
 
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const STE_ONE := "ste:soviet:1"
@@ -29,6 +35,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_no_conversion(expect, bundle)
 	_check_capture(expect, bundle)
 	_check_form_and_dismantle(expect, bundle)
+	_check_campaign_group(expect, bundle)
 
 
 ## 3.6：两枚，且池子里只有未在地图上的那部分。
@@ -164,30 +171,16 @@ static func _check_capture(expect: Callable, bundle: Dictionary) -> void:
 static func _check_form_and_dismantle(expect: Callable, bundle: Dictionary) -> void:
 	var unit_id := "01-fixed-transport:13"
 	var state := _state(bundle, "movement", "axis")
-	# 12.7d 要求生成时该格能与补给源相连；把该运输点数放到轴心源格上验证通道本身。
 	var source_hex := str((bundle.view.supplySources.axis as Array)[0])
 	state.units[unit_id]["hex"] = source_hex
-	var before := int((state.units[unit_id] as Dictionary).get("allowance", 0))
-	var formed: Dictionary = Extender.form(state, "axis", unit_id, bundle)
-	expect.call(formed.ok, "12.7d 轴心运输点数可生成延补队 · " + str(formed.get("errorCode", "")))
-	if not formed.ok:
-		return
-	var formed_unit: Dictionary = formed.value.units[unit_id]
-	expect.call(formed_unit.get("extender") is Dictionary, "生成后带延补队事实")
-	expect.call(int(formed_unit.get("allowance", 0)) == before - Extender.EXTENDER_POINTS,
-		"生成扣 5 点运输点数")
-	expect.call((formed.value.get("moved", []) as Array).has(unit_id), "生成消耗一半 MA（本阶段已行动）")
-	expect.call(Extender.form(formed.value, "axis", unit_id, bundle).get("errorCode") == "extender_moved",
-		"同一回合不能重复生成")
-	var back_state: Dictionary = _state(bundle, "movement", "axis")
-	var back_unit: Dictionary = (back_state.units[unit_id] as Dictionary)
-	back_unit["allowance"] = before - Extender.EXTENDER_POINTS
-	back_unit["extender"] = {"range": 5, "kind": "truck"}
-	var back: Dictionary = Extender.dismantle(back_state, "axis", unit_id, bundle)
-	expect.call(back.ok, "12.7f 延补队可翻回运输点数 · " + str(back.get("errorCode", "")))
-	if back.ok:
-		expect.call(back.value.units[unit_id].get("extender") == null, "翻回后不再带延补队事实")
-		expect.call(int(back.value.units[unit_id].get("allowance", 0)) == before, "翻回恢复 5 点")
+	expect.call(PrintedTransport.points(state.units[unit_id], bundle) == 1 and state.units[unit_id].allowance == 10,
+		"01 实库 1 点马车的点数与印刷 MA 分开读取")
+	var before := state.duplicate(true)
+	var short := Extender.form(state, "axis", unit_id, bundle)
+	expect.call(short.get("errorCode") == "extender_points" and state == before,
+		"12.7d 一点马车即使有 10 MA 也不能单独翻面")
+	_check_printed_flip(expect, bundle, state, unit_id, "tp_004", 10, 10)
+	_check_printed_flip(expect, bundle, state, unit_id, "tp_007", 45, 20)
 	var soviet_form: Dictionary = Extender.form(_state(bundle, "movement", "soviet"), "soviet", unit_id, bundle)
 	expect.call(soviet_form.get("errorCode") == "extender_forbidden", "3.6 苏军不得生成普通延补队")
 	var ste_state := _state(bundle, "movement", "soviet")
@@ -195,6 +188,162 @@ static func _check_form_and_dismantle(expect: Callable, bundle: Dictionary) -> v
 	if deployed.ok:
 		expect.call(Extender.dismantle(deployed.value, "soviet", STE_ONE, bundle).get("errorCode") == "extender_ste",
 			"3.6 STE 不能转换为运输点数")
+
+
+static func _check_printed_flip(expect: Callable, bundle: Dictionary, state: Dictionary, unit_id: String,
+		counter: String, ma: int, reach: int) -> void:
+	var sample := state.duplicate(true)
+	var key := "transport:id:" + counter
+	var definition: Dictionary = bundle.view.catalog.definitions[key]
+	var face: String = definition.extenderProfile.face
+	var image_root := str(bundle.view.model.imageDirectory)
+	var profile: Dictionary = definition.moveProfile
+	var unit: Dictionary = sample.units[unit_id]
+	unit.merge({"definition": key, "mobility": profile.mobility, "allowance": profile.allowance}, true)
+	expect.call(FileAccess.file_exists(image_root.path_join(definition.faces.combat))
+		and FileAccess.file_exists(image_root.path_join(face)), counter + " 算子正反面齐全")
+	var loaded := sample.duplicate(true)
+	loaded.units[unit_id].transportCargoTokens = 1
+	expect.call(Extender.form(loaded, "axis", unit_id, bundle).get("errorCode") == "extender_cargo",
+		counter + " 载货时拒绝翻面")
+	var spent := sample.duplicate(true)
+	spent["groundActivity"] = GroundActivity.activity_snapshot(spent)
+	spent.groundActivity.spent[unit_id] = float(ma) / 2.0 + 1.0
+	expect.call(Extender.form(spent, "axis", unit_id, bundle).get("errorCode") == "extender_mp",
+		counter + " 剩余 MP 不足一半时拒绝翻面")
+	var before := sample.duplicate(true)
+	var formed := Extender.form(sample, "axis", unit_id, bundle)
+	expect.call(formed.ok and sample == before, counter + " 可翻为延补队，输入盘面无变化")
+	if not formed.ok:
+		return
+	var converted: Dictionary = formed.value.units[unit_id]
+	expect.call(converted.extender.range == reach and converted.extender.kind == profile.mobility,
+		counter + " 延补队射程和类型读取实印反面")
+	expect.call(converted.allowance == ma and PrintedTransport.points(converted, bundle) == 5
+		and formed.value.groundActivity.spent[unit_id] == float(ma) / 2.0
+		and not GroundActivity.can_move(converted, "movement"), counter + " 记录半数 MP，保留 5 点印值与 MA")
+	expect.call(Extender.form(formed.value, "axis", unit_id, bundle).get("errorCode") == "extender_already_formed",
+		counter + " 已翻面的算子不能再组成延补队")
+	var fresh_phase: Dictionary = formed.value.duplicate(true)
+	fresh_phase.cursor.turn += 1
+	var back := Extender.dismantle(fresh_phase, "axis", unit_id, bundle)
+	expect.call(back.ok, counter + " 后续移动阶段可翻回运输面")
+	if back.ok:
+		var transport: Dictionary = back.value.units[unit_id]
+		expect.call(transport.get("extender") == null and transport.allowance == ma
+			and PrintedTransport.points(transport, bundle) == 5 and GroundActivity.can_move(transport, "movement")
+			and back.value.groundActivity.spent[unit_id] == float(ma) / 2.0,
+			counter + " 翻回仍为 5 点运输算子，可用剩余半数 MP")
+
+
+static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
+	var created := Campaign.create_record(bundle.opening.duplicate(true), 2.0, bundle)
+	expect.call(created.ok, "战役能建立含印刷延补队库存的权威记录")
+	if not created.ok:
+		return
+	var record: Dictionary = created.value
+	var state: Dictionary = record.state
+	state.cursor = {"phase": "movement", "phasing": "axis", "first": "axis"}
+	state.movementSegment = "movement"
+	state.groundMovement = {"moved": [], "zocLocks": [], "origins": {}}
+	state.weather = {"ground": "dry"}
+	var home := str((bundle.view.supplySources.axis as Array)[0])
+	var units: Dictionary = state.opening.units
+	var wagon: Dictionary = units["01-fixed-transport:13"]
+	var ids := []
+	for n in 5:
+		var id := "ext-test:%d" % n
+		ids.append(id)
+		units[id] = wagon.duplicate(true)
+		units[id].hex = home
+	var occupied_stock := state.duplicate(true)
+	var spare: Dictionary = wagon.duplicate(true)
+	spare.merge({"definition": "transport:id:tp_004", "hex": home}, true)
+	occupied_stock.opening.units["ext-test:stock"] = spare
+	var rejected_stock := CampaignExtenders.apply(occupied_stock, "axis", {"type": CampaignExtenders.FORM,
+		"unitIds": ids}, bundle)
+	expect.call(rejected_stock.get("errorCode") == "extender_stock", "普通运输面占用同一 5 点实体算子库存")
+	var mixed := state.duplicate(true)
+	mixed.opening.units[ids[4]].merge({"definition": "transport:id:tp_003", "mobility": "truck", "allowance": 45}, true)
+	var rejected_mixed := CampaignExtenders.apply(mixed, "axis", {"type": CampaignExtenders.FORM, "unitIds": ids}, bundle)
+	expect.call(rejected_mixed.get("errorCode") == "extender_group", "同格凑够 5 点但混有不同类型时仍拒绝")
+	var movers := bundle.view.mapGraph.neighbors.get(home, []) as Array
+	var start := ""
+	for near: String in movers:
+		units[ids[0]].hex = near
+		var checked := CampaignMovement.check(state, "axis", ids[0], [home], bundle)
+		if checked.ok and not checked.stopped and checked.spent <= 5.0:
+			start = near
+			break
+	expect.call(not start.is_empty(), "真实图拓扑存在可在半数 MA 内移动到供给源的会合路线")
+	if start.is_empty():
+		return
+	var opened := Session.resume(bundle, record)
+	expect.call(opened.ok, "本地会话能载入战役移动窗口")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var rejected: Dictionary = session.dispatch({"kind": "command", "revision": 0, "action": {
+		"type": CampaignExtenders.FORM, "unitIds": ids}})
+	expect.call(not rejected.ok and rejected.get("errorCode") == "extender_group" and session.revision() == 0,
+		"不同格未完成会合时拒绝，修订号未变")
+	var arrival: Dictionary = session.dispatch({"kind": "command", "revision": 0, "action": {
+		"type": CampaignMovement.TYPE_MOVE, "unitId": ids[0], "path": [home]}})
+	expect.call(arrival.ok, "战役会话从相邻格移动运输算子到会合格")
+	if not arrival.ok:
+		return
+	var travel: float = float(session.state().groundMovement.transportSpent[ids[0]])
+	expect.call(travel > 0.0 and travel <= 5.0, "会合消耗写入逐枚运输移动账本")
+	var selected: Dictionary = session.dispatch({"kind": "select-unit", "unitId": ids[0]})
+	var action := _find_campaign_action(selected, CampaignExtenders.FORM)
+	expect.call(not action.is_empty(), "运输算子选择后，移动菜单提供 5 点合组")
+	if action.is_empty():
+		return
+	var formed: Dictionary = session.dispatch({"kind": "apply", "key": action.key, "revision": session.revision()})
+	expect.call(formed.ok, "从正式菜单提交合组")
+	if not formed.ok:
+		return
+	var host: Dictionary = session.state().opening.units[ids[0]]
+	expect.call(host.extender.range == 10 and host.extender.members.size() == 5
+		and not session.state().opening.units.has(ids[1])
+		and session.state().groundMovement.transportSpent[ids[0]] == travel + 5.0,
+		"合组使用一个实印延补队面，保留原算子明细与已付 MP")
+	var early: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(), "action": {
+		"type": CampaignExtenders.DISMANTLE, "unitId": ids[0]}})
+	expect.call(not early.ok and early.get("errorCode") == "extender_mp", "本阶段剩余不足时不能立刻翻回")
+	var next: Dictionary = session.record().duplicate(true)
+	next.state.turn += 1
+	next.state.groundMovement = {"moved": [], "zocLocks": [], "origins": {}}
+	var continued := Session.resume(bundle, next)
+	expect.call(continued.ok, "含合组明细的权威记录可以载入下一移动阶段")
+	if not continued.ok:
+		return
+	session = continued.value
+	selected = session.dispatch({"kind": "select-unit", "unitId": ids[0]})
+	action = _find_campaign_action(selected, CampaignExtenders.DISMANTLE)
+	expect.call(not action.is_empty(), "延补队被选中后显示翻回运输面")
+	if action.is_empty():
+		return
+	var back: Dictionary = session.dispatch({"kind": "apply", "key": action.key, "revision": session.revision()})
+	expect.call(back.ok and session.state().opening.units[ids[1]].hex == home
+		and session.state().groundMovement.transportSpent[ids[1]] == 5.0,
+		"从正式菜单翻回，恢复原运输算子并各扣半数 MA")
+	if not back.ok:
+		return
+	for id: String in [ids[0], ids[1]]:
+		var moved: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(), "action": {
+			"type": CampaignMovement.TYPE_MOVE, "unitId": id, "path": [start]}})
+		expect.call(moved.ok and session.state().opening.units[id].hex == start,
+			"原运输算子可各用剩余 MP 移动 · " + id)
+
+
+static func _find_campaign_action(view: Dictionary, kind: String) -> Dictionary:
+	if view.ok:
+		for row: Dictionary in view.value.get("actions", []):
+			for action: Dictionary in row.get("actions", []):
+				if action.get("type") == kind:
+					return row
+	return {}
 
 
 static func _state(bundle: Dictionary, phase: String, phasing: String) -> Dictionary:

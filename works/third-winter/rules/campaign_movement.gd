@@ -17,6 +17,8 @@ const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
 const TYPE_MODE := "set-campaign-mode"
@@ -30,10 +32,7 @@ const MODES := ["combat", "move", "strat", "reserve"]
 
 ## OCS 2.2：反应阶段由非行动方行动，`cursor.phasing` 保持不变。
 static func acting_side(cursor: Dictionary) -> String:
-	var phasing := str(cursor.get("phasing", ""))
-	if str(cursor.get("phase", "")) != "reaction":
-		return phasing
-	return "soviet" if phasing == "axis" else "axis"
+	return PhaseOrder.conducted_by(str(cursor.get("phase", "")), str(cursor.get("phasing", "")))
 
 
 ## reaction=true 时改走反应阶段的放行口径：非行动方、lateTurnSegment 仍为 movement。
@@ -47,6 +46,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		CampaignVolga.begin_movement_phase(state, actor, data)
 	if reaction and kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "反应阶段只接地面移动与阶段收口")
+	if kind in [CampaignExtenders.FORM, CampaignExtenders.DISMANTLE]:
+		return CampaignExtenders.apply(state, actor, action, data)
 	if kind == CampaignVolga.TYPE_DEPLOY_FERRY:
 		return CampaignVolga.deploy_ferry(state, actor, action, data)
 	if kind == CampaignVolga.TYPE_REMOVE_FERRY:
@@ -92,6 +93,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	# TTW 1.4a：苏军战斗单位首次进入伏尔加桥端时，轴心须当场选择炸或不炸。
 	var settled := state
 	var mover: Dictionary = state.get("opening", {}).get("units", {}).get(unit_ids[0], {})
+	var transport := CampaignExtenders.transport_on_board(mover, data)
 	var offers := CampaignVolga.decisions_for_path(state, data.get("view", {}).get("mapGraph", {}),
 		mover, path)
 	if not offers.is_empty():
@@ -103,11 +105,12 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var to := str(checked.to)
 	var exiting := to.begins_with("off:")
 	var controls: Dictionary = next.opening.get("hexControl", {})
-	for hex: String in path:
-		if hex.begins_with("off:"):
-			continue
-		if controls.has(hex) and not checked.enemyCombat.has(hex):
-			controls[hex] = actor
+	if not transport:
+		for hex: String in path:
+			if hex.begins_with("off:"):
+				continue
+			if controls.has(hex) and not checked.enemyCombat.has(hex):
+				controls[hex] = actor
 	next.opening.hexControl = controls
 	var progress_value: Variant = next.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {"moved": [], "zocLocks": []}
@@ -126,13 +129,26 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			continue
 		next.opening.units[unit_id].hex = to
 	progress["moved"] = moved
+	progress.erase("activeTransport")
+	if transport:
+		var id: String = unit_ids[0]
+		var transit: Dictionary = checked.moves[id]
+		var costs: Dictionary = progress.get("transportSpent", {})
+		costs[id] = transit.spent
+		progress["transportSpent"] = costs
+		if transit.stopped:
+			var stops: Array = progress.get("transportStopped", [])
+			stops.append(id)
+			progress["transportStopped"] = stops
+		else:
+			progress["activeTransport"] = id
 	next["groundMovement"] = progress
 	# TTW 1.4d：赫松渡轮的 3 RE 双向账与渡运名单（本阶段不能再运输），在账本落定后写入。
 	CampaignKherson.settle(next, float(checked.get("khersonRe", 0.0)), unit_ids)
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
 	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
-	if actor == "axis" and str(mover.get("mode", "")) == "combat":
+	if actor == "axis" and mover.get("combat") == true and str(mover.get("mode", "")) == "combat":
 		next = CampaignRvgk.auto_release(next, data, to, true, "soviet")
 	return Result.success(next)
 
@@ -144,9 +160,12 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	var enemy_combat := {}
 	var kherson_re := 0.0
 	var to := ""
+	var moves := {}
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for unit_id: String in unit_ids:
 		var unit: Dictionary = units.get(unit_id, {})
+		if unit_ids.size() > 1 and CampaignExtenders.transport_on_board(unit, data):
+			return _refuse("movement_transport_stack", "请分别移动运输算子，再在会合格组成延补队")
 		var hex := str(unit.get("hex", ""))
 		if first_hex == "":
 			first_hex = hex
@@ -155,6 +174,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		var checked := check(state, actor, unit_id, path, data, reaction)
 		if not checked.ok:
 			return checked
+		moves[unit_id] = checked
 		enemy_combat = checked.enemyCombat
 		kherson_re += float(checked.get("khersonRe", 0.0))
 		to = str(checked.to)
@@ -172,7 +192,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	if CampaignKherson.capacity_error(state, kherson_re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
 	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges,
-		"khersonRe": kherson_re}
+		"khersonRe": kherson_re, "moves": moves}
 
 
 ## 纯校验：视图的“移动到 X”与规则落地共用。
@@ -204,7 +224,10 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return _refuse("movement_unit", "请选择本方的地面算子")
-	if unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"]):
+	var transport := CampaignExtenders.transport_on_board(unit, data)
+	if transport and (unit.get("extender") != null or cursor.get("phase") != "movement"):
+		return _refuse("movement_transport", "普通运输算子只能在本方移动段行进，延补队须先翻面")
+	if not transport and (unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"])):
 		return _refuse("movement_unit", "只有地面战斗算子可以移动")
 	if unit.get("hqKind") == "front":
 		for front: Dictionary in FrontBarrage.fronts(state, data):
@@ -222,7 +245,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_ferry_lock", "舟桥须先撤除渡口才能移动")
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
-	if (progress.get("moved", []) as Array).has(unit_id):
+	if (progress.get("moved", []) as Array).has(unit_id) and (not transport or progress.get("activeTransport") != unit_id):
 		return _refuse("movement_spent", "该算子本阶段已经移动")
 	var profile := movement_profile(unit, data, reaction)
 	var allowance := float(profile.get("allowance", 0))
@@ -232,7 +255,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		allowance *= 0.5
 	var mobility := str(profile.get("mobility", "leg"))
 	var strategic: bool = profile.mode == "strat"
-	if allowance <= 0:
+	var prior_spent := float(progress.get("transportSpent", {}).get(unit_id, 0)) if transport else 0.0
+	if allowance <= prior_spent:
 		return _refuse("movement_allowance", "该算子没有移动力")
 	# OCS 12.5a：只有"履带/卡车 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
 	if unit.get("combat") != false and mobility != "leg" and unit.get("fueled") != true:
@@ -254,7 +278,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		zoc[str(hex)] = true
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var from := str(unit.get("hex", ""))
-	var spent := 0.0
+	var spent := prior_spent
 	var must_stop := false
 	var kherson_re := 0.0
 	for index in path.size():
@@ -262,6 +286,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var last := index == path.size() - 1
 		# TTW 1.2a / 2.5b：离图虚拟框 `off:<hex>` 只能当路线终点，宿主格必须是本方可出图的铁路端。
 		if to.begins_with("off:"):
+			if transport:
+				return _refuse("movement_exit", "运输算子须从图内移动到延补队会合格")
 			if not last:
 				return _refuse("movement_exit", "离图区域只能作为路线终点")
 			var host := to.substr(4)
@@ -293,6 +319,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# TTW 1.4d：赫松永久铁路渡轮。大河在 dry 时对非步行单位是"不可通行"，
 		# 渡轮是例外：移动面单位整车过河，但必须整段只走这一跨，且双向合计 ≤3 RE。
 		if CampaignKherson.is_edge(from, to):
+			if transport:
+				return _refuse("movement_ferry_transport", "普通运输算子的渡轮运力尚未接入")
 			var verdict := CampaignKherson.check_crossing(state, unit, profile, facts, index, path.size())
 			if verdict != "":
 				return _refuse(verdict, CampaignKherson.message(verdict))
@@ -312,6 +340,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 1.5a：每阶段每渡口河岸两侧合计 ≤3 RE。
 		if CampaignVolga.ferry_crossing(state, graph, actor, from, to, mobility):
+			if transport:
+				return _refuse("movement_ferry_transport", "普通运输算子的渡轮运力尚未接入")
 			var key := TerrainCost.edge_key(from, to)
 			var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
 			if CampaignVolga.ferry_capacity_error(state, {key: re}) != "":
@@ -344,7 +374,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
-	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re}
+	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re,
+		"stopped": must_stop}
 
 
 ## OCS 5.7：预备在普通移动阶段只走 1/4 MA；5.7b：反应阶段已释放预备走 1/2 MA。
@@ -598,7 +629,7 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 	next.erase("overrunMarch")
 	next.erase("barrageHistory")
 	next.erase("volgaAdvance")
-	next.cursor = {"first": str(cursor.get("first", actor)), "phasing": actor, "phase": "supply"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	return Result.success(next)
 
 

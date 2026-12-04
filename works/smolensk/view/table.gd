@@ -49,7 +49,15 @@ func _ready() -> void:
 	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(surface)
 	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var opened := Match.start(int(Time.get_unix_time_from_system()))
+	var state := get_node_or_null("/root/AppState")
+	var request: Dictionary = {}
+	if state != null and state.opening is Dictionary:
+		request = state.opening
+	var scenario_id := str(request.get("scenarioId", ""))
+	var seed := int(request.get("seed", 0))
+	if seed <= 0:
+		seed = int(Time.get_unix_time_from_system())
+	var opened := Match.start(seed, scenario_id)
 	if not opened.ok:
 		var error := Style32.label(opened.errorMessage, Style32.ALERT)
 		add_child(error)

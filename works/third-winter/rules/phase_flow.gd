@@ -19,9 +19,7 @@ static func acting_side(cursor: Dictionary) -> String:
 	return SeriesPhaseOrder.conducted_by(str(cursor.get("phase")), str(cursor.get("phasing")))
 
 
-## The phase-flow commands of src/match/scorpion-phase-flow.ts that carry no pending combat. Combat
-## results, initiative and the cleanup round rollover are not native yet, so they are refused
-## instead of guessed.
+## 08 的阶段收口命令：通过待决操作与堆叠校验后，向通规查询下一阶段或交接。
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	if state.kind != "playing":
 		return Result.failure("match_not_started", "请先开始 08 对局")
@@ -30,7 +28,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if str(state.turn.step.kind) != "player-turn":
 		return Result.failure("phase_pending", "该回合步骤不允许结束阶段")
 	var phase := str(state.cursor.get("phase"))
-	if acting_side(state.cursor) != actor:
+	if not SeriesPhaseOrder.conducted_by_actor(phase, str(state.cursor.get("phasing")), actor):
 		return Result.failure("wrong_actor", "该方不能结束本阶段")
 	if str(action.get("type")) != "complete-" + phase:
 		return Result.failure("phase_command", "该命令不能结束当前阶段")
@@ -53,7 +51,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 ## the round to the other side. When both sides are done the round rollover rolls weather and opens
 ## the initiative question.
 static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
-	var next := _completed_cursor(state.cursor)
+	var next := SeriesPhaseOrder.advance_cursor(state.cursor, actor)
 	if next.is_empty():
 		return Round.complete_cleanup(state, actor, data)
 	var units: Dictionary = state.units.duplicate(true)
@@ -80,7 +78,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 ## OCS 5.11 and 9.1 — closing a segment expires the acting side's fuel and release markers and
 ## starts the movement books of the next segment empty.
 static func _complete_phase(state: Dictionary, actor: String) -> Dictionary:
-	var next := _completed_cursor(state.cursor)
+	var next := SeriesPhaseOrder.advance_cursor(state.cursor, actor)
 	if next.is_empty():
 		return Result.failure("phase_transition", "无法推进到下一阶段")
 	var units: Dictionary = state.units.duplicate(true)
@@ -108,16 +106,3 @@ static func _generic_phase(phase: String) -> bool:
 	if phase == ExploitationPhase.PHASE:
 		return not (ExploitationPhase.chain().get("steps", []) as Array).is_empty()
 	return false
-
-
-static func _completed_cursor(cursor: Dictionary) -> Dictionary:
-	var next := cursor.duplicate(true)
-	var index := PHASES.find(str(cursor.get("phase"))) + 1
-	if index < PHASES.size():
-		next.phase = PHASES[index]
-		return next
-	if str(cursor.get("phasing")) != str(cursor.get("first")):
-		return {}
-	next.phasing = "soviet" if str(cursor.phasing) == "axis" else "axis"
-	next.phase = PHASES[0]
-	return next

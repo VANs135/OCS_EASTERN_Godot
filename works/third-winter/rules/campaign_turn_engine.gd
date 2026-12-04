@@ -16,6 +16,7 @@ const CommandLog := preload("res://scripts/core/command_log.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 
 ## 提交收口：先过命令日志（座位、幂等、revision），成功后再问剧本"这一手是否已分胜负"。
@@ -44,7 +45,7 @@ static func after_event_cursor(state: Dictionary, default_seat: String) -> Dicti
 	var first := str(state.get("cursor", {}).get("first",
 		state.get("opening", {}).get("first", default_seat)))
 	if int(state.get("turn", 1)) <= 1:
-		return {"first": first, "phasing": first, "phase": "aircraft-refit"}
+		return PhaseOrder.player_turn_start(first)
 	return {"first": first, "phasing": first, "phase": "pre-turn", "segment": "initiative"}
 
 
@@ -57,7 +58,7 @@ static func complete_refit(state: Dictionary, actor: String, kind: String, data:
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("campaign_refit_wrong_side", "只有当前行动方可以结束飞机整备")
 	var next: Dictionary = state.duplicate(true)
-	next.cursor = {"first": str(cursor.first), "phasing": str(cursor.phasing), "phase": "reinforcement"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	next.reinforcement = {"stage": "opening"}
 	if recover.is_valid():
 		recover.call(next, actor, data)

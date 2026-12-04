@@ -11,6 +11,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const Objectives := preload("res://works/third-winter/rules/scenario_objectives.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
+const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 
 const S09 := "09-kirovograd-armor-defense"
 
@@ -199,12 +200,11 @@ static func _test_declarations(expect: Callable) -> void:
 		expect.call(str(scenario_data.get("status", "")) == "playable", "09 scenario.json 状态为 playable")
 		expect.call((scenario_data.get("provides", []) as Array).has("reinforcements"), "09 provides 含 reinforcements")
 		expect.call(str(scenario_data.get("data", {}).get("fingerprint", "")) != "pending", "09 指纹已做实")
-	var menu := FileAccess.get_file_as_string("res://scripts/menu.gd")
-	var entry := menu.find('"id": "09-kirovograd-armor-defense"')
-	expect.call(entry >= 0, "09 菜单登记剧本")
-	if entry >= 0:
-		var window := menu.substr(entry, 420)
-		expect.call(window.contains('"bridge": "interactive"'), "09 菜单入口为 interactive")
+	var catalog := WorksCatalog.scenario(S09)
+	expect.call(not catalog.is_empty(), "09 目录登记剧本")
+	if not catalog.is_empty():
+		expect.call(str(catalog.get("status", "")) == "playable"
+			and not str(catalog.get("dataPack", "")).is_empty(), "09 目录入口可进入并指向数据包")
 	var session := FileAccess.get_file_as_string("res://scripts/session/local_session.gd")
 	expect.call(session.contains("Kirovograd"), "09 会话分支已接入 local_session")
 

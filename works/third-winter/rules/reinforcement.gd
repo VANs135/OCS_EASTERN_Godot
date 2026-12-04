@@ -349,20 +349,7 @@ static func _force_owner(force: String) -> String:
 ## Mirrors packages/series/turn.ts advancePlayerTurn; null at the end of the second side's turn.
 ## Keeps every other cursor field (retention, turn, simulcast) like the TypeScript spread.
 static func advance(cursor: Dictionary, actor: String) -> Dictionary:
-	var phasing := str(cursor.phasing)
-	if not SeriesPhaseOrder.conducted_by_actor(str(cursor.phase), phasing, actor):
-		return {}
-	var following := SeriesPhaseOrder.next_phase(str(cursor.phase))
-	if not following.is_empty():
-		var step := cursor.duplicate(true)
-		step.phase = following
-		return step
-	if str(cursor.phasing) != str(cursor.first):
-		return {}
-	var flip := cursor.duplicate(true)
-	flip.phasing = SeriesPhaseOrder.other_side(phasing)
-	flip.phase = SeriesPhaseOrder.PHASES[0]
-	return flip
+	return SeriesPhaseOrder.advance_cursor(cursor, actor)
 
 
 static func _fixed_supply(data: Dictionary, side: String, turn: int) -> Dictionary:

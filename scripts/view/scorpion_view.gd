@@ -795,6 +795,9 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 		var definition := _definition(data, str(unit.get("definition", "")))
 		var asset: Variant = definition.get("faces", {}).get("combat")
 		var label: String = definition.get("name", id)
+		if unit.get("extender") is Dictionary and definition.has("extenderProfile"):
+			asset = definition.extenderProfile.get("face", asset)
+			label += " · 延补队"
 		var show_reserve: bool = unit.get("reserve") != null \
 			and not marked_reserves.has("%s:%s" % [unit.side, unit.hex])
 		if show_reserve:
@@ -1464,7 +1467,7 @@ static func _append_air_refit_menu(state: Dictionary, side: String, selection: D
 		return
 	for option: Dictionary in AirRefit.base_options(state, side, data):
 		menu.append({"label": "整备 %s · %s%s" % [str(option.hex), _tail(str(option.id)),
-			"" if option.paid else " · 1T"], "group": "飞机整备",
+			" · %dT" % int(option.cost) if int(option.cost) > 0 else ""], "group": "飞机整备",
 			"actions": [{"type": "refit-aircraft", "id": str(option.id), "hex": str(option.hex)}]})
 	if side != "soviet":
 		return

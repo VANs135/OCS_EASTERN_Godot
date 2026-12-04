@@ -1,0 +1,42 @@
+{
+ "_doc": "剧本2「解放攻势」胜负条件：沿用战役全局 5.0；开局 VP 计 1 VP（Gomel）。可选 5.0b 下苏军开局已累积 15 VP，可在开局为第1白俄罗斯方面军与第1波罗的海方面军设定战役目标；第1白俄罗斯的作战目标必须为 C56.15、C57.20 或 C57.21。",
+ "vp": {
+  "net": "campaign",
+  "start": 1,
+  "optional_5_0b_start": 15,
+  "note": "开局基数 1 VP（Gomel）；5.0b 可选下基数 15 VP"
+ },
+ "terminal": {
+  "turn": 27,
+  "bands": [],
+  "autoVictory": null,
+  "note": "终局判定见 TFB 规则书 5.0"
+ },
+ "vpSources": [
+  {
+   "type": "city",
+   "side": "both",
+   "points": 1,
+   "desc": "Gomel（开局即计 1 VP）"
+  },
+  {
+   "type": "rules",
+   "side": "both",
+   "points": "n/a",
+   "desc": "TFB 规则 5.0 / 5.0b"
+  }
+ ],
+ "optional_5_0b": {
+  "enabled_if": "使用 5.0b 可选战役胜利方案",
+  "soviet_start_vp": 15,
+  "objective_choices": {
+   "1st Belorussian": [
+    "C56.15",
+    "C57.20",
+    "C57.21"
+   ],
+   "1st Baltic": "any"
+  },
+  "note": "第1白俄罗斯作战目标限三选一；第1波罗的海可自选。"
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "scenario": 1,
+ "slug": "01-red-army-resurgent",
+ "title": "红军再起 The Red Army Resurgent",
+ "start": "1943-09-26",
+ "end": "1944-04-26",
+ "turns": 63,
+ "maps": 4,
+ "first_player": "soviet",
+ "setup_order": "axis",
+ "note": null,
+ "setup": "setup.json",
+ "reinforcements": "reinforcements.json",
+ "objectives": "objectives.json"
+}

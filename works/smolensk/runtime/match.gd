@@ -27,15 +27,16 @@ var state: Dictionary
 var _range_cache := {}
 
 
-static func start(seed: int) -> Dictionary:
+static func start(seed: int, scenario_id := "") -> Dictionary:
 	var data := Catalog.load_catalog()
 	if not data.ok:
 		return data
-	var intro_id := ""
-	for row: Dictionary in data.value.registry:
-		if data.value.manifests[row.scenarioId].data.victoryProfile == "intro":
-			intro_id = row.scenarioId
-			break
+	var intro_id := scenario_id
+	if intro_id.is_empty():
+		for row: Dictionary in data.value.registry:
+			if data.value.manifests[row.scenarioId].data.victoryProfile == "intro":
+				intro_id = row.scenarioId
+				break
 	var intro := Catalog.scenario_data(data.value, intro_id)
 	if not intro.ok:
 		return intro

@@ -11,6 +11,9 @@ const SupplyPosition := preload("res://works/third-winter/rules/supply_position.
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
+const TransportPoints := preload("res://works/third-winter/rules/transport_points.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const SeriesExtenders := preload("res://scripts/rules/series/supply_extenders.gd")
 
 
 ## 崩溃落点：先移除所有待崩溃延补队，再按剩余补给网算每枚的射程内 trace 格。
@@ -272,11 +275,7 @@ static func _ste_phase(state: Dictionary, side: String, phase: String) -> Dictio
 ## 12.7f：翻回后这些运输点数可以各自分散到不同格。
 ## 苏军不适用（专规 3.6 只给两枚 STE），`ste_may_convert_to_transport` 已表达这一条。
 
-const EXTENDER_POINTS := 5
-const EXTENDER_RANGE_MP := 5.0
-
-
-## 12.7d：把本方的 extender_capable 运输点数翻成延补队。单枚点数须 ≥5，载货须先卸。
+## §12.7d：现有单枚翻面入口使用实印 5 点算子，载货须先卸。
 static func form(state: Dictionary, side: String, unit_id: String, data: Dictionary) -> Dictionary:
 	var guard := _assert_window(state, side)
 	if not guard.ok:
@@ -289,23 +288,26 @@ static func form(state: Dictionary, side: String, unit_id: String, data: Diction
 		return Result.failure("extender_unit", "请选择本方运输点数")
 	if not (unit.get("abilities", []) as Array).has("extender_capable"):
 		return Result.failure("extender_capable", "该运输点数不能生成为延补队")
-	if int(unit.get("allowance", 0)) < EXTENDER_POINTS:
-		return Result.failure("extender_points", "生成为延补队需要 5 点运输点数")
+	if unit.get("extender") != null:
+		return Result.failure("extender_already_formed", "该算子已经翻到延补队一面")
+	var profile := _flip_profile(unit, data)
+	if not profile.ok:
+		return profile
 	if int(unit.get("transportCargoTokens", 0)) > 0:
 		return Result.failure("extender_cargo", "载货的运输点数须先卸载")
-	if (state.get("moved", []) as Array).has(unit_id):
-		return Result.failure("extender_moved", "该运输点数本阶段已行动")
-	if unit.get("isOrganicTruck") == true:
+	if unit.get("isOrganicTruck") == true or unit.get("organicTruck") != null:
 		return Result.failure("extender_organic", "编内卡车永远不能生成延补队")
-	var mobility := str(unit.get("mobility", "truck"))
-	var link := {"hex": str(unit.get("hex", "")), "range": EXTENDER_RANGE_MP, "mobility": mobility}
+	var payment := _flip_activity(state, unit_id, unit, data, float(profile.value.ma))
+	if not payment.ok:
+		return payment
+	var mobility := str(profile.value.mobility)
+	var reach := int(profile.value.range)
+	var link := {"hex": str(unit.get("hex", "")), "range": reach, "mobility": mobility}
 	if not _connects(state, side, link, data):
 		return Result.failure("extender_source", "该格须能与补给源相连才能生成延补队")
 	var next: Dictionary = state.duplicate(true)
-	var target: Dictionary = (next.get("units", {}) as Dictionary)[unit_id]
-	target["allowance"] = int(target.get("allowance", 0)) - EXTENDER_POINTS
-	target["extender"] = {"range": int(EXTENDER_RANGE_MP), "kind": mobility}
-	_mark_moved(next, unit_id)
+	next.units[unit_id]["extender"] = {"range": reach, "kind": mobility}
+	next["groundActivity"] = payment.value
 	return Result.success(next)
 
 
@@ -321,14 +323,46 @@ static func dismantle(state: Dictionary, side: String, unit_id: String, data: Di
 		return Result.failure("extender_ste", "特殊卡车延补队不能转换为运输点数")
 	if not ste_may_convert_to_transport(side):
 		return Result.failure("extender_forbidden", "苏军延补队不能转换为运输点数")
-	if (state.get("moved", []) as Array).has(unit_id):
-		return Result.failure("extender_moved", "该延补队本阶段已行动")
+	var profile := _flip_profile(unit, data)
+	if not profile.ok:
+		return profile
+	var payment := _flip_activity(state, unit_id, unit, data, float(profile.value.ma))
+	if not payment.ok:
+		return payment
 	var next: Dictionary = state.duplicate(true)
-	var target: Dictionary = (next.get("units", {}) as Dictionary)[unit_id]
-	target.erase("extender")
-	target["allowance"] = int(target.get("allowance", 0)) + EXTENDER_POINTS
-	_mark_moved(next, unit_id)
+	next.units[unit_id].erase("extender")
+	next["groundActivity"] = payment.value
 	return Result.success(next)
+
+
+static func _flip_profile(unit: Dictionary, data: Dictionary) -> Dictionary:
+	if TransportPoints.points(unit, data) != SeriesExtenders.REQUIRED_POINTS:
+		return Result.failure("extender_points", "请选择可以翻面的 5 点运输算子")
+	var definition: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {}).get(unit.get("definition", ""), {})
+	var printed: Dictionary = definition.get("moveProfile", {})
+	var extender: Dictionary = definition.get("extenderProfile", {})
+	var reach := int(extender.get("range", 0))
+	var ma := float(printed.get("allowance", 0))
+	var mobility := str(printed.get("mobility", ""))
+	if reach <= 0 or ma <= 0 or mobility.is_empty():
+		return Result.failure("extender_profile", "该运输算子缺少已核对的延补队面或移动印值")
+	return Result.success({"range": reach, "ma": ma, "mobility": mobility})
+
+
+## §12.7d：本阶段翻面消耗一半印刷 MA，保留剩余 MP 供运输面后续使用。
+static func _flip_activity(state: Dictionary, unit_id: String, unit: Dictionary, data: Dictionary,
+		printed_ma: float) -> Dictionary:
+	var activity := GroundActivity.activity_snapshot(state)
+	var active: Variant = activity.get("transport")
+	var continuing: bool = active is Dictionary and str(active.get("unitId", "")) == unit_id
+	if (state.get("moved", []) as Array).has(unit_id) and not continuing:
+		return Result.failure("extender_moved", "该运输算子本阶段已结束移动")
+	var spent := float(activity.spent.get(unit_id, 0)) + SeriesExtenders.flip_cost(printed_ma)
+	if spent > GroundActivity.allowance(unit, PhaseNames.MOVEMENT, data):
+		return Result.failure("extender_mp", "翻面所需移动力不足")
+	activity.spent[unit_id] = spent
+	activity["transport"] = active if continuing else null
+	return Result.success(activity)
 
 
 ## 12.7d：生成位置须“与卸车格相连或直接与补给源相连”——直接问补给网的同一判据。
@@ -341,10 +375,3 @@ static func _connects(state: Dictionary, side: String, link: Dictionary, data: D
 		control = (data.get("opening", {}) as Dictionary).get("hexControl")
 	var network := CampaignSupply.network(data, side, false, units, control)
 	return network.can_connect_extender(link)
-
-
-static func _mark_moved(state: Dictionary, unit_id: String) -> void:
-	var moved: Array = (state.get("moved", []) as Array).duplicate()
-	if not moved.has(unit_id):
-		moved.append(unit_id)
-	state["moved"] = moved

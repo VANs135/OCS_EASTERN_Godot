@@ -4,11 +4,8 @@ extends Control
 ## 本页只负责入口、模式/剧本元数据和桥接状态，不复制任何规则判定。
 
 const NativeStore := preload("res://scripts/session/native_store.gd")
-const SAVE_SCENARIOS := {"scorpion-08.json": "08-korsun-pocket", "dnieper-01.json": "01-dnepr-battles",
-	"kirovograd-09.json": "09-kirovograd-armor-defense", "gotterdammerung-02.json": "02-gotterdammerung",
-	"red-thunder-03.json": "03-red-thunder", "manstein-04.json": "04-mansteins-fire-brigade",
-	"ii-ss-05.json": "05-ii-ss-pz-corps-strike", "rumanian-06.json": "06-rumanian-finish",
-	"hube-07.json": "07-hubes-pocket"}
+const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
+const OpeningRequest := preload("res://scripts/session/opening_request.gd")
 
 const ACCENT := Color(0.84, 0.65, 0.28)
 const ACCENT_SOFT := Color(0.84, 0.65, 0.28, 0.16)
@@ -64,54 +61,6 @@ const MODES := [
 	},
 ]
 
-const SCENARIOS := [
-	{
-		"id": "01-dnepr-battles", "no": "01", "zh": "第聂伯河战役", "en": "The Dnepr Battles",
-		"date": "1943-09-26", "turns": "63", "maps": "A–D 全图", "kind": "战役",
-		"bridge": "view", "note": "初设盘面可在原生地图上查看（只读）；回合规则仍在迁移。",
-	},
-	{
-		"id": "02-gotterdammerung", "no": "02", "zh": "诸神黄昏", "en": "Die Götterdämmerung",
-		"date": "1944-01-26", "turns": "27", "maps": "A–D 全图", "kind": "战役",
-		"bridge": "interactive", "note": "02 与 01 共用战役引擎；初设、首回合跳表与胜利阈值已接原生 GDScript。",
-	},
-	{
-		"id": "03-red-thunder", "no": "03", "zh": "红色雷霆", "en": "Red Thunder",
-		"date": "1944-04-08", "turns": "6", "maps": "A、C", "kind": "战役",
-		"bridge": "interactive", "note": "03 与 01/02 共用战役引擎；初设、首回合泥泞与胜利阈值已接原生 GDScript。",
-	},
-	{
-		"id": "04-mansteins-fire-brigade", "no": "04", "zh": "曼施坦因的救火队", "en": "Manstein's Fire Brigades",
-		"date": "1943-12-26", "turns": "9", "maps": "A 图", "kind": "战役",
-		"bridge": "interactive", "note": "04 与 01/02/03 共用战役引擎；初设、首回合冻结、无 Front HQ 与无随机事件已接原生 GDScript。",
-	},
-	{
-		"id": "05-ii-ss-pz-corps-strike", "no": "05", "zh": "第 II SS 装甲军反击", "en": "II SS Pz Corps Strikes Back",
-		"date": "1944-04-08", "turns": "6", "maps": "A 图", "kind": "战役",
-		"bridge": "interactive", "note": "05 与 01–04 共用战役引擎；初设、首回合泥泞、双方面军进攻姿态与无随机事件已接原生 GDScript。",
-	},
-	{
-		"id": "06-rumanian-finish", "no": "06", "zh": "罗马尼亚终局", "en": "Rumanian Finish",
-		"date": "1944-04-08", "turns": "6", "maps": "C 图", "kind": "战役",
-		"bridge": "interactive", "note": "06 与 01–05 共用战役引擎；初设、首回合泥泞、第 2/3 方面军进攻姿态与无随机事件已接原生 GDScript。",
-	},
-	{
-		"id": "07-hubes-pocket", "no": "07", "zh": "胡贝口袋", "en": "Hube's Pocket",
-		"date": "1944-03-22", "turns": "8", "maps": "A 图", "kind": "战役",
-		"bridge": "interactive", "note": "07 与 01–06 共用战役引擎；初设、首回合冻结、第 1/2 方面军全程进攻与无随机事件已接原生 GDScript。",
-	},
-	{
-		"id": "08-korsun-pocket", "no": "08", "zh": "科尔孙口袋：瓶中之蝎", "en": "Korsun Pocket: Scorpions in a Bottle",
-		"date": "1944-01-26", "turns": "8", "maps": "迷你地图", "kind": "战役",
-		"bridge": "interactive", "note": "08 开局由原生 GDScript 结算并投影；飞机整备及之后阶段暂由 Node 桥对照。",
-	},
-	{
-		"id": "09-kirovograd-armor-defense", "no": "09", "zh": "装甲防御：1944 年早期装甲防御行动", "en": "Kirovograd Armor Defense",
-		"date": "1944-01-05", "turns": "5", "maps": "D 图 1.23–31.35", "kind": "战役",
-		"bridge": "interactive", "note": "09 开局由原生 GDScript 结算并投影；首回合规定天气之后的阶段暂由 Node 桥对照。",
-	},
-]
-
 class Backdrop:
 	extends Control
 
@@ -146,6 +95,9 @@ var _mode_rows: Array[PanelContainer] = []
 var _scenario_rows: Array[PanelContainer] = []
 var _home_detail: VBoxContainer
 var _scenario_detail: VBoxContainer
+var _works: Array = []
+var _scenarios: Array = []
+var _catalog_error := ""
 
 
 func _ready() -> void:
@@ -157,9 +109,10 @@ func _ready() -> void:
 	_page_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_page_root)
 	var state := get_node_or_null("/root/AppState")
+	_load_catalog()
 	if state != null:
 		_selected_mode = _mode_index(str(state.mode_id))
-		_selected_scenario = _scenario_index(str(state.scenario_id))
+		_selected_scenario = _scenario_index(OpeningRequest.from_app_state(state).get("scenarioId", "08-korsun-pocket"))
 	# 仅用于截图/检查：godot --path ... -- --scenarios --capture=E:/...
 	var start_scenarios := false
 	var start_saves := false
@@ -186,6 +139,17 @@ func _ready() -> void:
 		get_tree().quit()
 
 
+func _load_catalog() -> void:
+	var loaded := WorksCatalog.entries()
+	if not loaded.ok:
+		_catalog_error = str(loaded.get("errorMessage", "作品目录不可用"))
+		return
+	_works = loaded.value.works
+	_scenarios = loaded.value.scenarios
+	if not _scenarios.is_empty():
+		_selected_scenario = clampi(_selected_scenario, 0, _scenarios.size() - 1)
+
+
 func _make_theme() -> Theme:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Arial"])
@@ -202,11 +166,22 @@ func _mode_index(id: String) -> int:
 	return 0
 
 
-func _scenario_index(id: String) -> int:
-	for index in SCENARIOS.size():
-		if str(SCENARIOS[index].id) == id:
+func _scenario_index(id: Variant) -> int:
+	var key := str(id)
+	for index in _scenarios.size():
+		if str((_scenarios[index] as Dictionary).get("scenarioId", "")) == key:
 			return index
-	return 7
+	for index in _scenarios.size():
+		if str((_scenarios[index] as Dictionary).get("scenarioId", "")) == "08-korsun-pocket":
+			return index
+	return 0
+
+
+func _scenario_for_save(name: String) -> Dictionary:
+	for entry: Dictionary in _scenarios:
+		if str(entry.get("save", "")).trim_prefix("user://") == name:
+			return entry
+	return {}
 
 
 func _clear_page() -> void:
@@ -228,7 +203,7 @@ func _show_home() -> void:
 	column.add_theme_constant_override("separation", 22)
 	page.add_child(column)
 
-	column.add_child(_topbar("EASTERN OCS", "THIRD WINTER · 作战入口", "主页面", false))
+	column.add_child(_topbar("EASTERN OCS", "WORK CATALOG · 作品入口", "主页面", false))
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 26)
@@ -264,12 +239,18 @@ func _show_home() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	column.add_child(footer)
-	var hint := _label("当前可进入的桥接剧本：08 · 科尔孙口袋。其它剧本保留菜单与状态。", 12, DIM, true)
+	var hint := _label(_catalog_hint(), 12, WARN if not _catalog_error.is_empty() else DIM, true)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(hint)
 	var reset := _button("重置选择", false)
 	reset.pressed.connect(_reset_selection)
 	footer.add_child(reset)
+
+
+func _catalog_hint() -> String:
+	if not _catalog_error.is_empty():
+		return "作品目录不可用：%s" % _catalog_error
+	return "目录登记 %d 作 / %d 个剧本；可进入项由作品登记和实际入口共同决定。" % [_works.size(), _scenarios.size()]
 
 
 func _render_home_detail() -> void:
@@ -289,7 +270,7 @@ func _render_home_detail() -> void:
 
 	_home_detail.add_child(_stat_line("入口状态", str(mode.badge), GOOD if bool(mode.available) else WARN))
 	_home_detail.add_child(_stat_line("本地存档", "%d 个可续档位" % _save_slots().size(), MUTED))
-	_home_detail.add_child(_stat_line("规则内核", "Godot / GDScript（08 开局）", MUTED))
+	_home_detail.add_child(_stat_line("规则内核", "OCS v4.3 · 通规集 + 作品专规", MUTED))
 	_home_detail.add_child(_spacer(8))
 	var next := _button("进入剧本选择  →", true)
 	next.custom_minimum_size = Vector2(0, 48)
@@ -300,7 +281,7 @@ func _render_home_detail() -> void:
 		resume.custom_minimum_size = Vector2(0, 44)
 		resume.pressed.connect(_show_saves)
 		_home_detail.add_child(resume)
-	var note := _label("剧本选择页可查看 01–09 的日期、回合、地图与桥接状态。", 12, DIM, true)
+	var note := _label("剧本选择页按作品列出目录条目；试跑与可玩分开标注，未登记入口的剧本不伪造可用性。", 12, DIM, true)
 	_home_detail.add_child(note)
 	_home_detail.add_child(_spacer(6))
 	var stretch := Control.new()
@@ -318,11 +299,19 @@ func _bridge_summary() -> PanelContainer:
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 5)
 	margin.add_child(inner)
-	inner.add_child(_label("ACTIVE BRIDGE / 本机唯一接通", 10, ACCENT))
-	inner.add_child(_label("08  ·  科尔孙口袋：瓶中之蝎", 14, TEXT, true))
-	inner.add_child(_label("迷你地图 · 8 回合 · 本地热座", 11, MUTED))
-	inner.add_child(_label("开局由原生 GDScript 载入数据包并立即投影；不再等待 Node 进程。", 11, DIM, true))
+	inner.add_child(_label("CATALOG / 目录接通", 10, ACCENT))
+	for work: Dictionary in _works:
+		inner.add_child(_label("%s · %d 个剧本" % [str(work.title), _work_count(str(work.workId))], 13, TEXT, true))
+	inner.add_child(_label("第三冬走原生战役会话；斯摩棱斯克维捷布斯克走自己的单回合入口。", 11, DIM, true))
 	return panel
+
+
+func _work_count(work_id: String) -> int:
+	var total := 0
+	for entry: Dictionary in _scenarios:
+		if str(entry.get("workId", "")) == work_id:
+			total += 1
+	return total
 
 
 func _show_scenarios() -> void:
@@ -362,7 +351,7 @@ func _show_scenarios() -> void:
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
 	_scenario_rows.clear()
-	for index in SCENARIOS.size():
+	for index in _scenarios.size():
 		_add_scenario_card(list, index)
 
 	var right := PanelContainer.new()
@@ -382,7 +371,7 @@ func _save_slots() -> Array:
 	var dir := ProjectSettings.globalize_path("user://").trim_suffix("/")
 	var rows: Array = []
 	for slot: Dictionary in NativeStore.slots(dir):
-		if SAVE_SCENARIOS.has(str(slot.get("name", ""))):
+		if not _scenario_for_save(str(slot.get("name", ""))).is_empty():
 			rows.append(slot)
 	return rows
 
@@ -426,8 +415,9 @@ func _show_saves() -> void:
 
 
 func _add_save_card(parent: VBoxContainer, slot: Dictionary) -> void:
-	var scenario_id := str(SAVE_SCENARIOS.get(str(slot.get("name", "")), ""))
-	var scenario: Dictionary = SCENARIOS[_scenario_index(scenario_id)]
+	var scenario := _scenario_for_save(str(slot.get("name", "")))
+	if scenario.is_empty():
+		return
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(0, 68)
 	card.add_theme_stylebox_override("panel", _box(PANEL_RAISED, Color(0.40, 0.52, 0.56, 0.20), 1, 6))
@@ -437,7 +427,7 @@ func _add_save_card(parent: VBoxContainer, slot: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	margin.add_child(row)
-	var no := _label(str(scenario.no), 20, ACCENT)
+	var no := _label("%02d" % int(scenario.get("number", 0)), 20, ACCENT)
 	no.custom_minimum_size = Vector2(40, 0)
 	no.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(no)
@@ -445,7 +435,7 @@ func _add_save_card(parent: VBoxContainer, slot: Dictionary) -> void:
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 2)
 	row.add_child(text)
-	text.add_child(_label(str(scenario.zh), 15, TEXT, true))
+	text.add_child(_label(str(scenario.get("title", "")), 15, TEXT, true))
 	text.add_child(_label("修订 %d" % int(slot.get("revision", 0)), 11, MUTED))
 	var when := _label(_local_time(int(slot.get("savedAt", 0))), 11, DIM)
 	when.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -462,20 +452,22 @@ func _add_save_card(parent: VBoxContainer, slot: Dictionary) -> void:
 
 
 func _resume_slot(slot: Dictionary) -> void:
-	var scenario_id := str(SAVE_SCENARIOS.get(str(slot.get("name", "")), ""))
-	if scenario_id == "":
+	var scenario := _scenario_for_save(str(slot.get("name", "")))
+	if scenario.is_empty() or str(scenario.get("scene", "")) != "":
 		return
-	var scenario: Dictionary = SCENARIOS[_scenario_index(scenario_id)]
+	var request := OpeningRequest.make(scenario, "solo", "", 0, str(slot.get("path", "")))
+	var checked := OpeningRequest.validate(request)
+	if not checked.ok:
+		return
 	var state := get_node_or_null("/root/AppState")
+	OpeningRequest.apply(state, request)
 	if state != null:
-		state.mode_id = str(MODES[0].id)
 		state.mode_label = str(MODES[0].title)
-		state.scenario_id = scenario_id
-		state.scenario_label = "%s · %s" % [str(scenario.no), str(scenario.zh)]
-	if scenario_id == "01-dnepr-battles":
-		OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/01-opening-data.json")
-	else:
+	var data_pack := str(request.get("dataPack", ""))
+	if data_pack.is_empty():
 		OS.unset_environment("OCS_NATIVE_DATA")
+	else:
+		OS.set_environment("OCS_NATIVE_DATA", data_pack)
 	OS.set_environment("OCS_NATIVE_SAVE", str(slot.get("path", "")))
 	OS.set_environment("OCS_NATIVE_RESUME", "1")
 	get_tree().change_scene_to_file("res://main-native.tscn")
@@ -494,104 +486,95 @@ static func _local_time(unix: int) -> String:
 func _render_scenario_detail() -> void:
 	for child in _scenario_detail.get_children():
 		child.queue_free()
-	var scenario: Dictionary = SCENARIOS[_selected_scenario]
+	if _scenarios.is_empty():
+		_scenario_detail.add_child(_label(_catalog_error if not _catalog_error.is_empty()
+			else "作品目录没有可列出的剧本。", 14, WARN, true))
+		return
+	var scenario: Dictionary = _scenarios[_selected_scenario]
 	var mode: Dictionary = MODES[_selected_mode]
 	var kicker := _label("SCENARIO BRIEF / 剧本简报", 11, ACCENT)
 	_scenario_detail.add_child(kicker)
-	var no := _label(str(scenario.no), 42, ACCENT)
+	var no := _label("%02d" % int(scenario.get("number", 0)), 42, ACCENT)
 	_scenario_detail.add_child(no)
-	var title := _label(str(scenario.zh), 22, TEXT, true)
+	var title := _label(str(scenario.get("title", "")), 22, TEXT, true)
 	_scenario_detail.add_child(title)
-	var english := _label(str(scenario.en), 13, MUTED, true)
+	var english := _label(str(scenario.get("titleEn", "")), 13, MUTED, true)
 	_scenario_detail.add_child(english)
 	_scenario_detail.add_child(_rule())
-	_scenario_detail.add_child(_stat_line("开局日期", str(scenario.date), Color(0.84, 0.83, 0.78)))
-	_scenario_detail.add_child(_stat_line("回合数", str(scenario.turns), Color(0.84, 0.83, 0.78)))
-	_scenario_detail.add_child(_stat_line("地图范围", str(scenario.maps), Color(0.84, 0.83, 0.78)))
+	_scenario_detail.add_child(_stat_line("作品", str(scenario.get("workTitle", "")), Color(0.84, 0.83, 0.78)))
+	_scenario_detail.add_child(_stat_line("开局日期", str(scenario.get("date", "")), Color(0.84, 0.83, 0.78)))
+	_scenario_detail.add_child(_stat_line("回合数", str(scenario.get("turns", "")), Color(0.84, 0.83, 0.78)))
+	_scenario_detail.add_child(_stat_line("地图范围", str(scenario.get("maps", "")), Color(0.84, 0.83, 0.78)))
 	_scenario_detail.add_child(_stat_line("模式", str(mode.title), Color(0.84, 0.83, 0.78)))
 	_scenario_detail.add_child(_spacer(4))
-	var bridge := _bridge_line(str(scenario.bridge))
-	_scenario_detail.add_child(bridge)
-	var note := _label(str(scenario.note), 13, MUTED, true)
+	_scenario_detail.add_child(_status_line(str(scenario.get("status", ""))))
+	var note := _label(str(scenario.get("note", "")), 13, MUTED, true)
 	note.custom_minimum_size = Vector2(0, 78)
 	_scenario_detail.add_child(note)
 	var can_enter := _can_enter()
-	var enter_text := "进入检查  →"
+	var enter_text := "进入对局  →"
 	if not bool(mode.available):
 		enter_text = "该模式入口待接入"
-	elif str(scenario.bridge) != "interactive" and str(scenario.bridge) != "view":
-		enter_text = "地图桥接待接"
+	elif str(scenario.get("status", "")) == "locked":
+		enter_text = "该剧本入口未开放"
+	elif str(scenario.get("status", "")) == "trial":
+		enter_text = "试跑进入  →"
 	var enter := _button(enter_text, can_enter)
 	enter.custom_minimum_size = Vector2(0, 48)
 	enter.disabled = not can_enter
 	enter.pressed.connect(_enter_scenario)
 	_scenario_detail.add_child(enter)
-	var hint := _label("01–09 均已接通原生对局；08 走独立小图，09 目前已到补给收口。", 12, DIM, true)
+	var hint := _label("条目来自作品目录；试跑只声明已有入口，不代表本作全部剧本可玩。", 12, DIM, true)
 	_scenario_detail.add_child(hint)
 
 
 func _can_enter() -> bool:
+	if _scenarios.is_empty():
+		return false
 	var mode: Dictionary = MODES[_selected_mode]
-	var scenario: Dictionary = SCENARIOS[_selected_scenario]
-	var bridge := str(scenario.bridge)
-	return bool(mode.available) and (bridge == "interactive" or bridge == "view")
+	var scenario: Dictionary = _scenarios[_selected_scenario]
+	return bool(mode.available) and str(scenario.get("status", "")) != "locked"
 
 
 func _enter_scenario() -> void:
 	if not _can_enter():
 		return
+	var scenario: Dictionary = _scenarios[_selected_scenario]
 	var mode: Dictionary = MODES[_selected_mode]
-	var scenario: Dictionary = SCENARIOS[_selected_scenario]
-	var state := get_node_or_null("/root/AppState")
-	if state != null:
-		state.mode_id = str(mode.id)
-		state.mode_label = str(mode.title)
-		state.scenario_id = str(scenario.id)
-		state.scenario_label = "%s · %s" % [str(scenario.no), str(scenario.zh)]
-	# 全部剧本都由原生 GDScript 结算；Node 桥已退役。
-	var scenario_id := str(scenario.id)
-	var native := scenario_id == "08-korsun-pocket" or scenario_id == "01-dnepr-battles" \
-		or scenario_id == "09-kirovograd-armor-defense" or scenario_id == "02-gotterdammerung" \
-		or scenario_id == "03-red-thunder" or scenario_id == "04-mansteins-fire-brigade" \
-		or scenario_id == "05-ii-ss-pz-corps-strike" or scenario_id == "06-rumanian-finish" \
-		or scenario_id == "07-hubes-pocket"
-	if native:
-		if scenario_id == "01-dnepr-battles":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/01-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://dnieper-01.json")
-		elif scenario_id == "02-gotterdammerung":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/02-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://gotterdammerung-02.json")
-		elif scenario_id == "03-red-thunder":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/03-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://red-thunder-03.json")
-		elif scenario_id == "04-mansteins-fire-brigade":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/04-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://manstein-04.json")
-		elif scenario_id == "05-ii-ss-pz-corps-strike":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/05-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://ii-ss-05.json")
-		elif scenario_id == "06-rumanian-finish":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/06-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://rumanian-06.json")
-		elif scenario_id == "07-hubes-pocket":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/07-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://hube-07.json")
-		elif scenario_id == "09-kirovograd-armor-defense":
-			OS.set_environment("OCS_NATIVE_DATA", "works/third-winter/data/packs/09-opening-data.json")
-			OS.set_environment("OCS_NATIVE_SAVE", "user://kirovograd-09.json")
-		else:
-			# 08 仍按 bridge.config.json 的数据/存档设置，清掉上一次 01 留下的覆盖。
-			OS.unset_environment("OCS_NATIVE_DATA")
-			OS.unset_environment("OCS_NATIVE_SAVE")
-	if not native:
+	var request := OpeningRequest.make(scenario, str(mode.id), "",
+		int(Time.get_unix_time_from_system()))
+	var checked := OpeningRequest.validate(request)
+	if not checked.ok:
 		return
+	var state := get_node_or_null("/root/AppState")
+	OpeningRequest.apply(state, request)
+	if state != null:
+		state.mode_label = str(mode.title)
+	var scene := str(scenario.get("scene", ""))
+	if scene != "":
+		OS.unset_environment("OCS_NATIVE_DATA")
+		OS.unset_environment("OCS_NATIVE_SAVE")
+		OS.unset_environment("OCS_NATIVE_RESUME")
+		get_tree().change_scene_to_file(scene)
+		return
+	var data_pack := str(scenario.get("dataPack", ""))
+	if data_pack.is_empty():
+		# 08 仍按 bridge.config.json 的数据设置，清掉上一次其它剧本留下的覆盖。
+		OS.unset_environment("OCS_NATIVE_DATA")
+	else:
+		OS.set_environment("OCS_NATIVE_DATA", data_pack)
+	var save := str(scenario.get("save", ""))
+	if save.is_empty():
+		OS.unset_environment("OCS_NATIVE_SAVE")
+	else:
+		OS.set_environment("OCS_NATIVE_SAVE", save)
+	OS.unset_environment("OCS_NATIVE_RESUME")
 	get_tree().change_scene_to_file("res://main-native.tscn")
 
 
 func _reset_selection() -> void:
 	_selected_mode = 0
-	_selected_scenario = 7
+	_selected_scenario = _scenario_index("08-korsun-pocket")
 	_show_home()
 
 
@@ -650,7 +633,9 @@ func _add_mode_card(parent: VBoxContainer, index: int) -> void:
 
 
 func _add_scenario_card(parent: VBoxContainer, index: int) -> void:
-	var scenario: Dictionary = SCENARIOS[index]
+	if index < 0 or index >= _scenarios.size():
+		return
+	var scenario: Dictionary = _scenarios[index]
 	var selected := index == _selected_scenario
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(0, 72)
@@ -664,7 +649,7 @@ func _add_scenario_card(parent: VBoxContainer, index: int) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	margin.add_child(row)
-	var no := _label(str(scenario.no), 20, ACCENT if selected else MUTED)
+	var no := _label("%02d" % int(scenario.get("number", 0)), 20, ACCENT if selected else MUTED)
 	no.custom_minimum_size = Vector2(40, 0)
 	no.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(no)
@@ -672,11 +657,12 @@ func _add_scenario_card(parent: VBoxContainer, index: int) -> void:
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 1)
 	row.add_child(text)
-	text.add_child(_label(str(scenario.zh), 15, TEXT, true))
-	text.add_child(_label("%s  ·  %s 回合  ·  %s" % [str(scenario.date), str(scenario.turns), str(scenario.maps)], 11, MUTED))
-	var badge := _label(_bridge_short(str(scenario.bridge)), 11,
-		GOOD if str(scenario.bridge) == "interactive" else (WARN if str(scenario.bridge) == "fixture"
-			or str(scenario.bridge) == "view" else DIM))
+	text.add_child(_label(str(scenario.get("title", "")), 15, TEXT, true))
+	text.add_child(_label("%s  ·  %s  ·  %s 回合  ·  %s" % [str(scenario.get("workTitle", "")),
+		str(scenario.get("date", "")), str(scenario.get("turns", "")), str(scenario.get("maps", ""))], 11, MUTED))
+	var status := str(scenario.get("status", ""))
+	var badge := _label(_status_short(status), 11,
+		GOOD if status == "playable" else (WARN if status == "trial" else DIM))
 	badge.custom_minimum_size = Vector2(92, 0)
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -688,30 +674,26 @@ func _add_scenario_card(parent: VBoxContainer, index: int) -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	overlay.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	overlay.tooltip_text = str(scenario.note)
+	overlay.tooltip_text = str(scenario.get("note", ""))
 	overlay.pressed.connect(_select_scenario.bind(index))
 	card.add_child(overlay)
 
 
-func _bridge_short(bridge: String) -> String:
-	if bridge == "interactive":
+func _status_short(status: String) -> String:
+	if status == "playable":
 		return "可进入"
-	if bridge == "view":
-		return "只读盘面"
-	if bridge == "fixture":
-		return "夹具就绪"
-	return "桥接待接"
+	if status == "trial":
+		return "试跑"
+	return "未开放"
 
 
-func _bridge_line(bridge: String) -> HBoxContainer:
+func _status_line(status: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	var dot := _label("●", 14, GOOD if bridge == "interactive" else (WARN if bridge == "fixture"
-		or bridge == "view" else DIM))
+	var dot := _label("●", 14, GOOD if status == "playable" else (WARN if status == "trial" else DIM))
 	row.add_child(dot)
-	var text := "引擎桥接：可进入地图" if bridge == "interactive" else (
-		"引擎桥接：可进入初设盘面（只读）" if bridge == "view" else (
-			"引擎桥接：本机夹具已就绪，Godot 地图待接" if bridge == "fixture" else "引擎桥接：资料已载入，入口待接"))
+	var text := "目录入口：可进入对局" if status == "playable" else (
+		"目录入口：试跑（只覆盖已有入口）" if status == "trial" else "目录入口：未开放")
 	var label := _label(text, 12, MUTED, true)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)

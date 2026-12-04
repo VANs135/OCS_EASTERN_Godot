@@ -1,0 +1,78 @@
+[
+ {
+  "turn": 2,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "C60.12 or C61.14",
+  "date": "1943-11-12",
+  "raw_date": "12 Nov 1943",
+  "entries": [
+   {
+    "ref": null,
+    "note": "src: 2x Inf Alert Bn (random draw)"
+   },
+   {
+    "ref": null,
+    "note": "src: 2x Inf Alert Bn (random draw)"
+   }
+  ]
+ },
+ {
+  "turn": 3,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1943-11-15",
+  "raw_date": "15 Nov 1943",
+  "entries": [
+   {
+    "ref": "Sov HQ 11th Army",
+    "note": "src: 11th Army HQ"
+   }
+  ]
+ },
+ {
+  "turn": 4,
+  "phase": "reinforce",
+  "side": "axis",
+  "channel": "C60.12 or C61.14",
+  "date": "1943-11-19",
+  "raw_date": "19 Nov 1943",
+  "entries": [
+   {
+    "ref": "Ge 5.Pz II-31 Pz Bn",
+    "note": "src: 5 Pz Div (II-31 Pz Bn)"
+   },
+   {
+    "ref": "Ge 12.Pz II-29 Pz Bn",
+    "note": "src: 12 Pz Div (II-29 Pz Bn)"
+   },
+   {
+    "ref": "Ge 661 PJ Bn",
+    "note": "src: (6)-3-3 PJ Bn (661)"
+   },
+   {
+    "ref": null,
+    "note": "src: Random PG/AG Alert Unit"
+   }
+  ]
+ },
+ {
+  "turn": 7,
+  "phase": "reinforce",
+  "side": "soviet",
+  "channel": "Withdraw",
+  "date": "1943-11-29",
+  "raw_date": "29 Nov 1943",
+  "entries": [
+   {
+    "ref": "Sov 23 Tk Bde Grp (9 Tk Corps)",
+    "note": "src: 6-3-6 Tank Bde Grp (23, 95)"
+   },
+   {
+    "ref": "Sov 95 Tk Bde Grp (9 Tk Corps)",
+    "note": "src: 6-3-6 Tank Bde Grp (23, 95)"
+   }
+  ]
+ }
+]

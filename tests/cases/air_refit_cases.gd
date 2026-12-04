@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 飞机整备（OCS v4.3 §2.2 / §14.2）— 08 实库 24 架飞机与两座机场。
+## 飞机整备（OCS v4.3 §2.2、§15.1、§15.2B）— 08 实库与简易跑道。
 ## 覆盖：逐架整备、同一机场只付一次 1T、机场等级 × 2 名额、敌方 ZOC 封锁。
 ## 入口契约：static func run(ctx: Dictionary) -> void。
 
@@ -22,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	_refit_bundle(ctx, bundle)
 	_refit_zoc(ctx, bundle)
 	_refit_supply(ctx, bundle)
+	_refit_airstrip(ctx, bundle)
 
 
 static func _state(bundle: Dictionary) -> Dictionary:
@@ -137,6 +138,25 @@ static func _refit_supply(ctx: Dictionary, bundle: Dictionary) -> void:
 		"hex": BASE_HEX})
 	expect.call(not call.ok and call.get("errorCode") == "air_refit_supply",
 		"机场格无 1T 时拒绝整备")
+
+
+static func _refit_airstrip(ctx: Dictionary, bundle: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var state := _state(bundle)
+	state.airBases[0] = {"hex": BASE_HEX, "side": "axis", "level": 0, "strip": "test-strip"}
+	var ids := _park_axis(state, 2)
+	var options := AirRefit.base_options(state, "axis", bundle)
+	expect.call(options.size() == 2 and options[0].capacity == 1 and options[0].cost == 1,
+		"简易跑道显示一架整备名额及 1T 费用")
+	var first := _submit(state, bundle, {"type": "refit-aircraft", "id": ids[0], "hex": BASE_HEX})
+	expect.call(first.ok, "简易跑道可整备第一架")
+	if not first.ok:
+		return
+	var after: Dictionary = first.value.record.state
+	expect.call(after.dumps[BASE_DUMP].tokens == 3 and AirRefit.base_options(after, "axis", bundle).is_empty(),
+		"整备后已扣费，预览关闭满额跑道")
+	var second := _submit(after, bundle, {"type": "refit-aircraft", "id": ids[1], "hex": BASE_HEX})
+	expect.call(not second.ok and second.get("errorCode") == "air_refit_capacity", "简易跑道拒绝第二架")
 
 
 static func _active(state: Dictionary, id: String) -> bool:

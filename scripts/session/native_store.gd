@@ -169,10 +169,19 @@ static func restore(saved: Variant, fingerprint: String, data: Dictionary) -> Di
 		if not receipt is Dictionary or int(receipt.get("revision", -1)) != index + 1:
 			return Result.failure("save_record", "存档的对局记录不完整")
 	var state: Variant = record.get("state")
-	if not state is Dictionary or not ["setup", "playing"].has(str(state.get("kind", ""))):
+	if not state is Dictionary:
 		return Result.failure("save_record", "存档的对局记录不完整")
-	var board: Dictionary = state if state.kind == "playing" else state.get("opening", {})
-	if not board is Dictionary or not Rng.verify_rng_state(board.get("rng", {})):
+	var kind := str(state.get("kind", ""))
+	if kind not in ["setup", "playing", "campaign"]:
+		return Result.failure("save_record", "存档的对局记录不完整")
+	if kind == "campaign":
+		var when: Variant = state.get("when")
+		var scenario_id := str(data.get("scenarioId", ""))
+		if not when is Dictionary or scenario_id.is_empty() or str(when.get("scenarioId", "")) != scenario_id:
+			return Result.failure("save_mismatch", "存档的战役剧本与当前剧本不同")
+	var board: Variant = state if kind == "playing" else state.get("opening")
+	var rng_state: Variant = state.get("rng") if kind == "campaign" else (board.get("rng") if board is Dictionary else null)
+	if not board is Dictionary or not rng_state is Dictionary or not Rng.verify_rng_state(rng_state):
 		return Result.failure("save_rng", "存档中的骰序、算子或格号无法恢复")
 	var hexes: Dictionary = {}
 	for hex: String in data.get("hexIds", []):
@@ -186,7 +195,8 @@ static func restore(saved: Variant, fingerprint: String, data: Dictionary) -> Di
 		if not unit is Dictionary or str(unit.get("definition", "")).is_empty():
 			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 		var hex := str(unit.get("hex", ""))
-		if not hexes.has(hex) and not (hex == "" and unit.get("deadPile") == true):
+		var removed: bool = unit.get("deadPile") == true or (kind == "campaign" and unit.get("offMap") == true)
+		if not hexes.has(hex) and not (hex == "" and removed):
 			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 	for piece: Variant in pieces:
 		if not piece is Dictionary or str(piece.get("definition", "")).is_empty():

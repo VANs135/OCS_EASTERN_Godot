@@ -2,3 +2,6 @@
 *.translation
 *.import
 *.uid
+.test-run.log
+.test-saves/
+.test-artifacts/

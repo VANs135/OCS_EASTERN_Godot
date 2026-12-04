@@ -1,0 +1,78 @@
+{
+ "_doc": "剧本5「游击队军团」胜负条件（原文）：苏军与轴心各自计分后，用苏军分减轴心分：≤-1 德军胜、0~1 平局、≥2 苏军胜。",
+ "vp": {
+  "net": "soviet_minus_axis",
+  "note": "苏军分 - 轴心分"
+ },
+ "terminal": {
+  "turn": 3,
+  "autoVictory": null,
+  "bands": [
+   {
+    "net": [
+     -99,
+     -1
+    ],
+    "winner": "axis",
+    "level": "victory",
+    "label": "-1 or less"
+   },
+   {
+    "net": [
+     0,
+     1
+    ],
+    "winner": "draw",
+    "level": "draw",
+    "label": "0 to 1"
+   },
+   {
+    "net": [
+     2,
+     99
+    ],
+    "winner": "soviet",
+    "level": "victory",
+    "label": "2+"
+   }
+  ]
+ },
+ "vpSources": [
+  {
+   "type": "attrition",
+   "side": "soviet",
+   "points": 0.5,
+   "desc": "每损失 1 个德军空军单位 step"
+  },
+  {
+   "type": "city",
+   "side": "soviet",
+   "points": 1,
+   "desc": "第3回合结束时占领 Gorodok 或其无法 trace supply"
+  },
+  {
+   "type": "attrition",
+   "side": "soviet",
+   "points": 0.5,
+   "desc": "每消灭 1 个德军团级 step"
+  },
+  {
+   "type": "city",
+   "side": "axis",
+   "points": 1,
+   "desc": "第3回合结束时 Gorodok 处于 trace supply"
+  },
+  {
+   "type": "attrition",
+   "side": "axis",
+   "points": 0.5,
+   "desc": "每消灭 2 个游击队单位"
+  },
+  {
+   "type": "attrition",
+   "side": "axis",
+   "points": 0.5,
+   "desc": "每消灭 1 个苏联骑兵师"
+  }
+ ]
+}

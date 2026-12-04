@@ -1,0 +1,9335 @@
+{
+ "_doc": "剧本1「红军再起 The Red Army Resurgent」初始部署；来源 TFB_Scenarios.pdf p1–10。units 为可落图算子（含 organic truck）；air_units 为逐机空中算子；RVGK-3 盒内单位见 rvgk_boxes；随机 Alert 见 random_alerts；air_unresolved 保留库内无算子的原文条目。",
+ "units": [
+  {
+   "ref": "Sov 47 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 30
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (47)"
+  },
+  {
+   "ref": "Sov 5 Sp Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 30
+   },
+   "note": null,
+   "src": "5-4-3 Assault Eng Bde (5 Sp)"
+  },
+  {
+   "ref": "Sov 360 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 31
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (360)"
+  },
+  {
+   "ref": "Sov 4 Sp Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 31
+   },
+   "note": null,
+   "src": "4-4-3 Assault Eng Bde (4 Sp)"
+  },
+  {
+   "ref": "Sov 117 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 27
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (117)"
+  },
+  {
+   "ref": "Sov 114 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 27
+   },
+   "note": null,
+   "src": "4-2-2 Inf Bde (114)"
+  },
+  {
+   "ref": "Sov 21a Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 30
+   },
+   "note": null,
+   "src": "78-1-2 Arty Div (21a)"
+  },
+  {
+   "ref": "Sov 28 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 31
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (28)"
+  },
+  {
+   "ref": "Sov 78 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 31
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (78)"
+  },
+  {
+   "ref": "Sov 21 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 32
+   },
+   "note": null,
+   "src": "13-3-3 Gd Inf Div (21)"
+  },
+  {
+   "ref": "Sov 46 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 32
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Gd Inf Div (46; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 357 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 26
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (357)"
+  },
+  {
+   "ref": "Sov 334 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 27
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (334)"
+  },
+  {
+   "ref": "Sov 236 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 28
+   },
+   "note": null,
+   "src": "6-3-6 Tank Bde (236)"
+  },
+  {
+   "ref": "Sov 14 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 28
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (14)"
+  },
+  {
+   "ref": "Sov 143 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 31
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (143)"
+  },
+  {
+   "ref": "Sov 21b Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 32
+   },
+   "note": null,
+   "src": "78-1-2 Arty Div (21b)"
+  },
+  {
+   "ref": "Sov 154 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 33
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (154)"
+  },
+  {
+   "ref": "Sov 203 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 33
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (203)"
+  },
+  {
+   "ref": "Sov 178 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 34
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (178)"
+  },
+  {
+   "ref": "Sov 221 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 34
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (221)"
+  },
+  {
+   "ref": "Sov 31 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 35
+   },
+   "note": null,
+   "src": "4-3-2 Inf Bde (31)"
+  },
+  {
+   "ref": "Sov 145 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 35
+   },
+   "note": null,
+   "src": "4-2-2 Inf Bde (145)"
+  },
+  {
+   "ref": "Sov 32 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 23
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (32)"
+  },
+  {
+   "ref": "Sov 234 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (234 which is -1 step, 358)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 119 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 25
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Gd Inf Div (119; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 235 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 25
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (235)"
+  },
+  {
+   "ref": "Sov 155 UR Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 26
+   },
+   "note": null,
+   "src": "(5)-1-1 UR Bde (155)"
+  },
+  {
+   "ref": "Sov 17 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 26
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (17)"
+  },
+  {
+   "ref": "Sov 1 Baltic Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 33
+   },
+   "note": null,
+   "src": "(2)-1-3 Rail Repair Rgt (1 Balt)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 33
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 134 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 16
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (134)"
+  },
+  {
+   "ref": "Sov 60 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 16
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (60)"
+  },
+  {
+   "ref": "Sov 119 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 17
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (119 which is -1 step, 262)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 204 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 18
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (204)"
+  },
+  {
+   "ref": "Sov 105 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 18
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (105)"
+  },
+  {
+   "ref": "Sov 270 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 19
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (270)"
+  },
+  {
+   "ref": "Sov 4 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 19
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (4)"
+  },
+  {
+   "ref": "Sov 156 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 20
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (156 which is -1 step, 306)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 145 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 21
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (145)"
+  },
+  {
+   "ref": "Sov 1820 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 21
+   },
+   "note": null,
+   "src": "3-2-6 SU Bn (1820)"
+  },
+  {
+   "ref": "Sov 7 Estonian Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 22
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (7 Est)"
+  },
+  {
+   "ref": "Sov 332 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 23
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (332)"
+  },
+  {
+   "ref": "Sov 47 Mech Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 27
+   },
+   "note": null,
+   "src": "8-3-6 Mech Bde (47)"
+  },
+  {
+   "ref": "Sov 196 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 27
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (196)"
+  },
+  {
+   "ref": "Sov 185 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 34
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (185)"
+  },
+  {
+   "ref": "Sov 1818 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 34
+   },
+   "note": null,
+   "src": "3-2-6 SU Bn (1818)"
+  },
+  {
+   "ref": "Sov 9 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 14
+   },
+   "note": "-1 step",
+   "src": "14-4-3 Gd Inf Div (9; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 184 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 14
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (184)"
+  },
+  {
+   "ref": "Sov 17 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 15
+   },
+   "note": "-1 step",
+   "src": "13-3-3 Gd Inf Div (17; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 158 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 15
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (158)"
+  },
+  {
+   "ref": "Sov 219 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 16
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (219)"
+  },
+  {
+   "ref": "Sov 3 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 16
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (3)"
+  },
+  {
+   "ref": "Sov 117H Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 18
+   },
+   "note": null,
+   "src": "30-1-2 Arty Bde (117H)"
+  },
+  {
+   "ref": "Sov 31 Gd Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 18
+   },
+   "note": null,
+   "src": "30-2-2 Gd Arty Bde (31)"
+  },
+  {
+   "ref": "Sov 8 Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 22
+   },
+   "note": null,
+   "src": "78-1-2 Arty Div (8)"
+  },
+  {
+   "ref": "Sov 76 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (76)"
+  },
+  {
+   "ref": "Sov 23 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 2
+   },
+   "note": null,
+   "src": "4-3-5 Gd Tank Bde (23)"
+  },
+  {
+   "ref": "Sov 95 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 3
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (95)"
+  },
+  {
+   "ref": "Sov 64 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 3
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (64)"
+  },
+  {
+   "ref": "Sov 157 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 4
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (157)"
+  },
+  {
+   "ref": "Sov 248 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 4
+   },
+   "note": null,
+   "src": "4-2-6 Tank Bn (248)"
+  },
+  {
+   "ref": "Sov 153 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (153)"
+  },
+  {
+   "ref": "Sov 1830 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 5
+   },
+   "note": null,
+   "src": "4-3-5 SU Bn (1830)"
+  },
+  {
+   "ref": "Sov 174 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 6
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (174)"
+  },
+  {
+   "ref": "Sov 1494 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 6
+   },
+   "note": null,
+   "src": "3-3-6 SU Bn (1494)"
+  },
+  {
+   "ref": "Sov 19 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 13
+   },
+   "note": "-1 step",
+   "src": "13-3-3 Gd Inf Div (19; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 187 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 14
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (187)"
+  },
+  {
+   "ref": "Sov 154 UR Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 14
+   },
+   "note": null,
+   "src": "(5)-1-1 UR Bde (154)"
+  },
+  {
+   "ref": "Sov 43 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 14
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (43)"
+  },
+  {
+   "ref": "Sov 28 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 20
+   },
+   "note": null,
+   "src": "8-4-8 Gd Tank Bde (28)"
+  },
+  {
+   "ref": "Sov 46 Mech Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 20
+   },
+   "note": null,
+   "src": "8-3-6 Mech Bde (46)"
+  },
+  {
+   "ref": "Sov 34 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 23
+   },
+   "note": null,
+   "src": "8-4-8 Gd Tank Bde (34)"
+  },
+  {
+   "ref": "Sov 58 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 1
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (58; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 29 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 5
+   },
+   "note": "原书同格第二师 Sov 65 Gd Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Gd Inf Div (29, 65 which is -1 step)"
+  },
+  {
+   "ref": "Sov 199 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 6
+   },
+   "note": "原书同格第二师 Sov 192 Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Inf Divs (192 which is -1 step, 199)"
+  },
+  {
+   "ref": "Sov 88 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 7
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (88)"
+  },
+  {
+   "ref": "Sov 1445 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 7
+   },
+   "note": null,
+   "src": "3-3-6 SU Bn (1445)"
+  },
+  {
+   "ref": "Sov 274 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 11
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (274)"
+  },
+  {
+   "ref": "Sov 42 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 11
+   },
+   "note": null,
+   "src": "7-4-8 Gd Tank Bde (42)"
+  },
+  {
+   "ref": "Sov 91 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 12
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (91)"
+  },
+  {
+   "ref": "Sov 27 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 12
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (27)"
+  },
+  {
+   "ref": "Sov 208 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (208)"
+  },
+  {
+   "ref": "Sov 3 Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 2
+   },
+   "note": null,
+   "src": "4-4-3 Assault Eng Bde (3)"
+  },
+  {
+   "ref": "Sov 30 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 6
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Gd Inf Div (30 which is -1 step, 85)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 251 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 8
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (251)"
+  },
+  {
+   "ref": "Sov 1435 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 8
+   },
+   "note": null,
+   "src": "3-3-6 SU Bn (1435)"
+  },
+  {
+   "ref": "Sov 207 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 9
+   },
+   "note": "原书同格第二师 Sov 312 Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Inf Div (207, 312 which is -1 step)"
+  },
+  {
+   "ref": "Sov 331 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 10
+   },
+   "note": "原书同格第二师 Sov 359 Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Inf Div (331, 359 which is -1 step)"
+  },
+  {
+   "ref": "Sov 82 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 11
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (82 which is -1 step, 215)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 43 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 2
+   },
+   "note": null,
+   "src": "7-4-8 Gd Tank Bde (43)"
+  },
+  {
+   "ref": "Sov 256 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 2
+   },
+   "note": null,
+   "src": "6-3-6 Tank Bde (256)"
+  },
+  {
+   "ref": "Sov 56 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 2
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (56)"
+  },
+  {
+   "ref": "Sov 153 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 3
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (153)"
+  },
+  {
+   "ref": "Sov 119 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 3
+   },
+   "note": null,
+   "src": "3-3-6 Tank Bn (119)"
+  },
+  {
+   "ref": "Sov 7 Gd Katy Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 32,
+    "row": 5
+   },
+   "note": null,
+   "src": "120-2-2 Gd Katy Div (7)"
+  },
+  {
+   "ref": "Sov 63 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 32,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (63)"
+  },
+  {
+   "ref": "Sov 5a Gd Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 8
+   },
+   "note": null,
+   "src": "98-2-2 Gd Arty Div (5a, 5b)"
+  },
+  {
+   "ref": "Sov 133 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 10
+   },
+   "note": "原书同格第二师 Sov 159 Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Inf Div (133, 159 which is -1 step)"
+  },
+  {
+   "ref": "Sov 15 Gd Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 11
+   },
+   "note": null,
+   "src": "32-2-2 Gd Arty Bde (15)"
+  },
+  {
+   "ref": "Sov 119H Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 11
+   },
+   "note": null,
+   "src": "30-1-2 Arty Bde (119H)"
+  },
+  {
+   "ref": "Sov 2 Gd MC Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 7
+   },
+   "note": null,
+   "src": "2-3-6 Gd MC Rgt (2)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 7
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 22 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 9
+   },
+   "note": null,
+   "src": "13-3-3 Gd Inf Div (22)"
+  },
+  {
+   "ref": "Sov West 1 Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 11
+   },
+   "note": null,
+   "src": "(2)-1-3 Rail Repair Rgt (West 1)"
+  },
+  {
+   "ref": "Sov 152 UR Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 12
+   },
+   "note": null,
+   "src": "(5)-1-1 UR Bde (152)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 12
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 34 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 15
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (34)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 15
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 23 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "4-2-2 Inf Bde (23, 101)"
+  },
+  {
+   "ref": "Sov 46 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (46)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 49 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 3
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (49)"
+  },
+  {
+   "ref": "Sov 33 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 5
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (33)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 5
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov West 1 Pontoon Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 39,
+    "row": 13
+   },
+   "note": null,
+   "src": "(1)-0-1 Pontoon Bde (West 1)"
+  },
+  {
+   "ref": "Sov 118 UR Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 48,
+    "row": 13
+   },
+   "note": null,
+   "src": "(5)-1-1 UR Bde (118)"
+  },
+  {
+   "ref": "Sov 12 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 1
+   },
+   "note": null,
+   "src": "13-3-3 Gd Inf Div (12)"
+  },
+  {
+   "ref": "Sov 231 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 1
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (231)"
+  },
+  {
+   "ref": "Sov 246 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (246)"
+  },
+  {
+   "ref": "Sov 255 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 2
+   },
+   "note": null,
+   "src": "4-2-6 Tank Bn (255)"
+  },
+  {
+   "ref": "Sov 77 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 3
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (77)"
+  },
+  {
+   "ref": "Sov 36 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 3
+   },
+   "note": null,
+   "src": "4-3-6 Gd Tank Bn (36)"
+  },
+  {
+   "ref": "Sov 76 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 4
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (76)"
+  },
+  {
+   "ref": "Sov 6 Gd AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 4
+   },
+   "note": null,
+   "src": "(4)-2-2 Gd AT Bde (6)"
+  },
+  {
+   "ref": "Sov 69 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (69)"
+  },
+  {
+   "ref": "Sov 115 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 5
+   },
+   "note": null,
+   "src": "4-2-2 Inf Bde (115)"
+  },
+  {
+   "ref": "Sov 81 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 3
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (81)"
+  },
+  {
+   "ref": "Sov 225 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 3
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (225)"
+  },
+  {
+   "ref": "Sov 5b Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 4
+   },
+   "note": null,
+   "src": "84-1-2 Arty Div (5b)"
+  },
+  {
+   "ref": "Sov 60 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (60)"
+  },
+  {
+   "ref": "Sov 1 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 5
+   },
+   "note": null,
+   "src": "(4)-3-2 AT Bde (1)"
+  },
+  {
+   "ref": "Sov 140 NKVD Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-3-2 Inf Div (140 NKVD)"
+  },
+  {
+   "ref": "Sov Belo 1 Pontoon Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 2
+   },
+   "note": null,
+   "src": "(1)-0-1 Pontoon Bde (Belo 1)"
+  },
+  {
+   "ref": "Sov 23 Tk Bde Grp (9 Tk Corps)",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 3
+   },
+   "note": null,
+   "src": "6-3-6 Tank Bde Group (23, 95)"
+  },
+  {
+   "ref": "Sov 5a Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 3
+   },
+   "note": null,
+   "src": "84-1-2 Arty Div (5a)"
+  },
+  {
+   "ref": "Sov 149 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (149)"
+  },
+  {
+   "ref": "Sov 3 Gd AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 5
+   },
+   "note": null,
+   "src": "(4)-3-2 Gd AT Bde (3)"
+  },
+  {
+   "ref": "Sov 348 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (348)"
+  },
+  {
+   "ref": "Sov 37 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 6
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (37)"
+  },
+  {
+   "ref": "Sov 121 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 6
+   },
+   "note": null,
+   "src": "3-3-6 Tank Bn (121)"
+  },
+  {
+   "ref": "Sov 15 NKVD Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 7
+   },
+   "note": null,
+   "src": "11-3-2 Inf Div (15 NKVD)"
+  },
+  {
+   "ref": "Sov 356 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 7
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (356)"
+  },
+  {
+   "ref": "Sov Belo Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 2
+   },
+   "note": null,
+   "src": "(2)-1-3 Rail Repair Rgt (Belo)"
+  },
+  {
+   "ref": "Sov 12a Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 5
+   },
+   "note": null,
+   "src": "84-1-2 Arty Div (12a, 12b)"
+  },
+  {
+   "ref": "Sov 354 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 6
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (354)"
+  },
+  {
+   "ref": "Sov 55 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 7
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (55)"
+  },
+  {
+   "ref": "Sov 41 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 7
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (41)"
+  },
+  {
+   "ref": "Sov 175 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 7
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (175)"
+  },
+  {
+   "ref": "Sov 106 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 8
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (106)"
+  },
+  {
+   "ref": "Sov 137 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 9
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (137)"
+  },
+  {
+   "ref": "Sov 415 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 5
+   },
+   "note": null,
+   "src": "11-2-1 Inf Div (415)"
+  },
+  {
+   "ref": "Sov 162 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 6
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (162)"
+  },
+  {
+   "ref": "Sov 170 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 9
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (170)"
+  },
+  {
+   "ref": "Sov 45 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 9
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (45)"
+  },
+  {
+   "ref": "Sov 73 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 10
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (73)"
+  },
+  {
+   "ref": "Sov 20 AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 10
+   },
+   "note": null,
+   "src": "(3)-2-2 AT Bde (20)"
+  },
+  {
+   "ref": "Sov 115 UR Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 3
+   },
+   "note": null,
+   "src": "(5)-1-1 UR Bde (115)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 3
+   },
+   "note": null,
+   "src": "4 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 169 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 5
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (169)"
+  },
+  {
+   "ref": "Sov 68 Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 8
+   },
+   "note": null,
+   "src": "26-1-2 Arty Bde (68)"
+  },
+  {
+   "ref": "Sov 129 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 11
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (129)"
+  },
+  {
+   "ref": "Sov 307 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 12
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (307)"
+  },
+  {
+   "ref": "Sov 193 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 12
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (193)"
+  },
+  {
+   "ref": "Sov 41 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 13
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (41)"
+  },
+  {
+   "ref": "Sov 1901 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 13
+   },
+   "note": null,
+   "src": "2-2-6 SU Bn (1901)"
+  },
+  {
+   "ref": "Sov 194 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 2
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (194)"
+  },
+  {
+   "ref": "Sov 12 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 5
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (12)"
+  },
+  {
+   "ref": "Sov 44 Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 11
+   },
+   "note": null,
+   "src": "28-1-2 Arty Bde (44)"
+  },
+  {
+   "ref": "Sov 250 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 13
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (250)"
+  },
+  {
+   "ref": "Sov 26 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 13
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (26)"
+  },
+  {
+   "ref": "Sov 273 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 14
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (273)"
+  },
+  {
+   "ref": "Sov 10 Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 14
+   },
+   "note": null,
+   "src": "4-4-3 Assault Eng Bde (10)"
+  },
+  {
+   "ref": "Sov 5 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 12
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (5)"
+  },
+  {
+   "ref": "Sov 20a Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 13
+   },
+   "note": null,
+   "src": "84-1-2 Arty Div (20a, 20b)"
+  },
+  {
+   "ref": "Sov 96 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 14
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (96)"
+  },
+  {
+   "ref": "Sov 42 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 14
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (42)"
+  },
+  {
+   "ref": "Sov 197 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 15
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (197)"
+  },
+  {
+   "ref": "Sov 1453 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 15
+   },
+   "note": null,
+   "src": "3-3-6 SU Bn (1453)"
+  },
+  {
+   "ref": "Sov 217 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 16
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (217)"
+  },
+  {
+   "ref": "Sov 1444 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 16
+   },
+   "note": null,
+   "src": "3-3-6 SU Bn (1444)"
+  },
+  {
+   "ref": "Sov 102 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 9
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (102; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 9
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 287 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 12
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (287)"
+  },
+  {
+   "ref": "Sov 4 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 14
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (4)"
+  },
+  {
+   "ref": "Sov 29 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 14
+   },
+   "note": null,
+   "src": "6-4-6 Gd Tank Bde (29)"
+  },
+  {
+   "ref": "Sov 260 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 17
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (260)"
+  },
+  {
+   "ref": "Sov 253 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 17
+   },
+   "note": null,
+   "src": "4-2-6 Tank Bn (253)"
+  },
+  {
+   "ref": "Sov 397 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 7
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (397)"
+  },
+  {
+   "ref": "Sov 399 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 8
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (399)"
+  },
+  {
+   "ref": "Sov 323 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 17
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (323)"
+  },
+  {
+   "ref": "Sov 36 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 17
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (36)"
+  },
+  {
+   "ref": "Sov 186 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 18
+   },
+   "note": "原书同格第二师 Sov 269 Rifle Div 减员（本师不减）",
+   "src": "12-2-2 Inf Div (186, 269 which is -1 step)"
+  },
+  {
+   "ref": "Sov 362 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 19
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (362)"
+  },
+  {
+   "ref": "Sov 13 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 19
+   },
+   "note": null,
+   "src": "4-4-8 Gd Tank Bn (13)"
+  },
+  {
+   "ref": "Sov 283 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 20
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (283)"
+  },
+  {
+   "ref": "Sov 1538 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 20
+   },
+   "note": null,
+   "src": "4-3-5 SU Bn (1538)"
+  },
+  {
+   "ref": "Sov 2 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 22,
+    "row": 20
+   },
+   "note": null,
+   "src": "4-4-8 Gd Tank Bn (2)"
+  },
+  {
+   "ref": "Sov 2 Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 22,
+    "row": 20
+   },
+   "note": null,
+   "src": "5-4-3 Assault Eng Bde (2)"
+  },
+  {
+   "ref": "Sov 31 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 14
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (31)"
+  },
+  {
+   "ref": "Sov West 2 Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 14
+   },
+   "note": null,
+   "src": "(2)-1-3 Rail Repair Rgt (West 2)"
+  },
+  {
+   "ref": "Sov 17 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 21
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (17)"
+  },
+  {
+   "ref": "Sov 11 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 13
+   },
+   "note": "-1 step",
+   "src": "13-3-3 Gd Inf Div (11; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 84 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 13
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (84)"
+  },
+  {
+   "ref": "Sov 31 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 14
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (31)"
+  },
+  {
+   "ref": "Sov 28 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 14
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (28)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 14
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 10 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 19
+   },
+   "note": null,
+   "src": "8-4-8 Gd Tank Bde (10)"
+  },
+  {
+   "ref": "Sov 369 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 21
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (369)"
+  },
+  {
+   "ref": "Sov 15a Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 20
+   },
+   "note": null,
+   "src": "84-1-2 Arty Div (15a,15b)"
+  },
+  {
+   "ref": "Sov 161 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 20
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (161)"
+  },
+  {
+   "ref": "Sov 110 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 22
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (110)"
+  },
+  {
+   "ref": "Sov 82 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 22
+   },
+   "note": null,
+   "src": "4-3-6 Tank Bn (82)"
+  },
+  {
+   "ref": "Sov 16 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 13
+   },
+   "note": "-1 step",
+   "src": "13-3-3 Gd Inf Div (16; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 83 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 13
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (83)"
+  },
+  {
+   "ref": "Sov 5 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 15
+   },
+   "note": "-1 step",
+   "src": "14-4-3 Gd Inf Div (5; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 26 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 15
+   },
+   "note": null,
+   "src": "12-2-2 Gd Inf Div (26)"
+  },
+  {
+   "ref": "Sov 238 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 22
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (238)"
+  },
+  {
+   "ref": "Sov 1539 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 22
+   },
+   "note": null,
+   "src": "4-3-5 SU Bn (1539)"
+  },
+  {
+   "ref": "Sov 18 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 16
+   },
+   "note": null,
+   "src": "13-3-3 Gd Inf Div (18)"
+  },
+  {
+   "ref": "Sov 2 Gd Katy Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 15
+   },
+   "note": null,
+   "src": "120-2-2 Gd Katy Div (2)"
+  },
+  {
+   "ref": "Sov 120 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 23
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Gd Inf Div (120; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 380 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 23
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (380)"
+  },
+  {
+   "ref": "Sov 17 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 14
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (17)"
+  },
+  {
+   "ref": "Sov 1536 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 14
+   },
+   "note": null,
+   "src": "4-3-5 SU Bn (1536)"
+  },
+  {
+   "ref": "Sov 49 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 23
+   },
+   "note": null,
+   "src": "13-3-3 Inf Div (49)"
+  },
+  {
+   "ref": "Sov 233 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 23
+   },
+   "note": null,
+   "src": "4-2-6 Tank Bn (233)"
+  },
+  {
+   "ref": "Sov 56 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Gd Inf Div (56; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 330 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (330; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 62 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 35
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (62)"
+  },
+  {
+   "ref": "Sov 1 Assault Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 35
+   },
+   "note": null,
+   "src": "5-4-3 Assault Eng Bde (1)"
+  },
+  {
+   "ref": "Sov 64 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (64, which is -1 step, 247)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 212 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 25
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (212)"
+  },
+  {
+   "ref": "Sov 58 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 25
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (58)"
+  },
+  {
+   "ref": "Sov 139 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 26
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (139, 352; one is -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 160 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 27
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (160)"
+  },
+  {
+   "ref": "Sov 213 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 27
+   },
+   "note": null,
+   "src": "6-3-6 Tk Bde (213)"
+  },
+  {
+   "ref": "Sov 70 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 28
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (70)"
+  },
+  {
+   "ref": "Sov 120 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 28
+   },
+   "note": null,
+   "src": "7-3-6 Tank Bde (120)"
+  },
+  {
+   "ref": "Sov 277 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 29
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (277)"
+  },
+  {
+   "ref": "Sov 36 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 29
+   },
+   "note": null,
+   "src": "4-3-2 Inf Bde (36)"
+  },
+  {
+   "ref": "Sov 338 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 30
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (338, 371, which is -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 164 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 31
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (164)"
+  },
+  {
+   "ref": "Sov 1537 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 31
+   },
+   "note": null,
+   "src": "4-3-5 SU Bn (1537)"
+  },
+  {
+   "ref": "Sov 173 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 32
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (173)"
+  },
+  {
+   "ref": "Sov 1495 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 32
+   },
+   "note": null,
+   "src": "2-2-6 SU Bn (1495)"
+  },
+  {
+   "ref": "Sov 222 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 33
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (222)"
+  },
+  {
+   "ref": "Sov 16 Gd AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 33
+   },
+   "note": null,
+   "src": "(4)-2-2 Gd AT Bde (16)"
+  },
+  {
+   "ref": "Sov 290 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 34
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (290)"
+  },
+  {
+   "ref": "Sov 1 Gd AT Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 34
+   },
+   "note": null,
+   "src": "(4)-3-2 Gd AT Bde (1)"
+  },
+  {
+   "ref": "Sov 13 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 19
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (13)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 19
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 413 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "11-2-1 Inf Div (413)"
+  },
+  {
+   "ref": "Sov 24 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (24)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "1 SP",
+   "ref_fixed_from": "Ge II/63 SP Arty Bn"
+  },
+  {
+   "ref": "Sov 3a Gd Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 25
+   },
+   "note": null,
+   "src": "90-2-2 Gd Arty Div (3a)"
+  },
+  {
+   "ref": "Sov 3b Gd Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 26
+   },
+   "note": null,
+   "src": "90-2-2 Gd Arty Div (3b)"
+  },
+  {
+   "ref": "Sov 344 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 28
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (344)"
+  },
+  {
+   "ref": "Sov 40 Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 28
+   },
+   "note": null,
+   "src": "3-3-6 Tank Bn (40)"
+  },
+  {
+   "ref": "Sov 144 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 30
+   },
+   "note": null,
+   "src": "12-2-2 Inf Div (144)"
+  },
+  {
+   "ref": "Sov 4 Gd Arty Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 30
+   },
+   "note": null,
+   "src": "86-2-2 Gd Arty Div (4)"
+  },
+  {
+   "ref": "Sov 48 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 33
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (48)"
+  },
+  {
+   "ref": "Sov 2 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 32,
+    "row": 25
+   },
+   "note": null,
+   "src": "8-4-8 Gd Tank Bde (2)"
+  },
+  {
+   "ref": "Sov West 2 Pontoon Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 33,
+    "row": 25
+   },
+   "note": null,
+   "src": "(1)-0-1 Pontoon Bde (West 2)"
+  },
+  {
+   "ref": "Sov 385 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 34,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (385; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 63 Gd Tk Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 34,
+    "row": 24
+   },
+   "note": null,
+   "src": "5-3-5 Gd Tank Bn (63)"
+  },
+  {
+   "ref": "Ge Kaunas Garrison",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 24,
+    "row": 28
+   },
+   "note": null,
+   "src": "6-4-- Garrison (Kaunas)"
+  },
+  {
+   "ref": "Ge Vilnius Garrison",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 35,
+    "row": 22
+   },
+   "note": null,
+   "src": "5-2-- Garrison (Vilnius)"
+  },
+  {
+   "ref": "Ge 461 Reserve Div",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 35,
+    "row": 21
+   },
+   "note": null,
+   "src": "10-2-3 Res Div (461)"
+  },
+  {
+   "ref": "Ge 151 Reserve Div",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 36,
+    "row": 21
+   },
+   "note": null,
+   "src": "12-3-3 Inf Div (151 Res)"
+  },
+  {
+   "ref": "Lith 53 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 39,
+    "row": 29
+   },
+   "note": null,
+   "src": "2-2-3 Lith Sec Rgt (53)"
+  },
+  {
+   "ref": "Lith 275 Police Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 40,
+    "row": 24
+   },
+   "note": null,
+   "src": "1-2-3 Lith Pol Rgt (275)"
+  },
+  {
+   "ref": "Ge 638 Inf Bde (Legion of French Volunteers)",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 51,
+    "row": 7
+   },
+   "note": null,
+   "src": "6-4-3 French Inf Bde (638)"
+  },
+  {
+   "ref": "Ge 638 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 51,
+    "row": 7
+   },
+   "note": null,
+   "src": "8-2-3 Arty Bn (638)"
+  },
+  {
+   "ref": "Ge Minsk 1 Garrison",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 6
+   },
+   "note": null,
+   "src": "9-4-- Garrison (Minsk 1)"
+  },
+  {
+   "ref": "Ge 500.SS Jager Bn",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 6
+   },
+   "note": null,
+   "src": "2-5-4 SS Jaeger Bn (500)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 6
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge Minsk 2 Garrison",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 7
+   },
+   "note": null,
+   "src": "5-3-- Garrison (Minsk 2)"
+  },
+  {
+   "ref": "Ge 1 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 7
+   },
+   "note": null,
+   "src": "2-2-3 Ost Bn (1)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 62,
+    "row": 9
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge Pinsk Garrison",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "5-3- Garrison (Pinsk)"
+  },
+  {
+   "ref": "Ge 456 BC Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 36,
+    "row": 15
+   },
+   "note": null,
+   "src": "2-3-3 Bicycle Bn (456)"
+  },
+  {
+   "ref": "Hun Reserve Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 38,
+    "row": 20
+   },
+   "note": null,
+   "src": "3-1-3 Hung Res Rgt (Res)"
+  },
+  {
+   "ref": "Ge Gorodok Garrison",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 17
+   },
+   "note": null,
+   "src": "5-3-- Garrison (Gorodok)"
+  },
+  {
+   "ref": "Ge 2 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 43,
+    "row": 19
+   },
+   "note": null,
+   "src": "2-2-3 Ost Bn (2)"
+  },
+  {
+   "ref": "Ge 390 Sec Bde",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 56,
+    "row": 7
+   },
+   "note": null,
+   "src": "5-2-2 Sec Bde (390)"
+  },
+  {
+   "ref": "Hun 201 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 61,
+    "row": 13
+   },
+   "note": "-1 step",
+   "src": "7-2-3 Hung Inf Div (201; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 141 Reserve Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 1,
+    "row": 9
+   },
+   "note": null,
+   "src": "12-3-3 Res Div (141)"
+  },
+  {
+   "ref": "Ge 797 Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 4,
+    "row": 17
+   },
+   "note": null,
+   "src": "2-2-3 Sec Bn (797)"
+  },
+  {
+   "ref": "Ge Polotsk Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 7,
+    "row": 26
+   },
+   "note": null,
+   "src": "7-4-- Garrison (Polotsk)"
+  },
+  {
+   "ref": "Ge 604 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 7,
+    "row": 26
+   },
+   "note": null,
+   "src": "(2)-1-1 Ost Bn (604)"
+  },
+  {
+   "ref": "Ge Mogilev Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 15,
+    "row": 2
+   },
+   "note": null,
+   "src": "5-3-- Garrison (Mogilev)"
+  },
+  {
+   "ref": "Ge 441 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 15,
+    "row": 2
+   },
+   "note": null,
+   "src": "1-2-3 Ost Bn (441)"
+  },
+  {
+   "ref": "Ge Orsha Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 9
+   },
+   "note": null,
+   "src": "5-3-- Garrison (Orsha)"
+  },
+  {
+   "ref": "Ge 559 Koruck Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 10
+   },
+   "note": null,
+   "src": "(3)-3-3 Kor Bn (559)"
+  },
+  {
+   "ref": "Ge 795 Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 10
+   },
+   "note": null,
+   "src": "2-2-3 Sec Bn (795)"
+  },
+  {
+   "ref": "Ge 603 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 10
+   },
+   "note": null,
+   "src": "(2)-1-1 Ost Bn (603)"
+  },
+  {
+   "ref": "Ge 10 Rail Repair Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 10
+   },
+   "note": null,
+   "src": "(1)-2-3 Rail Repair Rgt (10)"
+  },
+  {
+   "ref": "Ge Vitebsk 1 Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 18
+   },
+   "note": null,
+   "src": "7-4-- Garrison (Vitebsk 1)"
+  },
+  {
+   "ref": "Ge 590 Koruck Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 18
+   },
+   "note": null,
+   "src": "(3)-3-3 Kor Bn (590)"
+  },
+  {
+   "ref": "Ge OKH Rail Repair Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 18
+   },
+   "note": null,
+   "src": "(2)-2-3 Rail Repair Rgt (OKH)"
+  },
+  {
+   "ref": "Ge Vitebsk 2 Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 19
+   },
+   "note": null,
+   "src": "5-3- Garrison (Vitebsk 2)"
+  },
+  {
+   "ref": "Ge 14 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 18
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (14; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge Nevel Garrison",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": null,
+   "src": "6-4-- Garrison (Nevel)"
+  },
+  {
+   "ref": "Ge 446 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": null,
+   "src": "1-2-3 Ost Bn (446, 657)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 189 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 21,
+    "row": 30
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (189)"
+  },
+  {
+   "ref": "Ge 808 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 21,
+    "row": 31
+   },
+   "note": null,
+   "src": "12-2-3 Arty Bn (808)"
+  },
+  {
+   "ref": "Ge 536 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 26
+   },
+   "note": null,
+   "src": "9-2-6 SP Arty Bn (536)"
+  },
+  {
+   "ref": "Ge 290 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 28
+   },
+   "note": null,
+   "src": "8-3-3 Inf KG (290)"
+  },
+  {
+   "ref": "Ge Jeckeln SS Sec Bde",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 28
+   },
+   "note": null,
+   "src": "5-3-3 SS Sec Bde (Jec)"
+  },
+  {
+   "ref": "Ge 201 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 27
+   },
+   "note": "原书同格第二师 Ge 286 Sec Div 减员（本师不减）",
+   "src": "8-3-2 Sec Div (201, 286 which is -1 step)"
+  },
+  {
+   "ref": "Ge 205 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 29
+   },
+   "note": "-1 step",
+   "src": "12-3-3 Inf Div (205; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ukr Cav Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 29
+   },
+   "note": null,
+   "src": "2-3-4 Ost Cav Bn (Ukr)"
+  },
+  {
+   "ref": "Ge 742 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 29
+   },
+   "note": null,
+   "src": "(4)-3-6 PJ Bn (742)"
+  },
+  {
+   "ref": "Ge 256 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 30
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (256; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 31
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 859 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 33
+   },
+   "note": null,
+   "src": "12-2-3 Arty Bn (859)"
+  },
+  {
+   "ref": "Ge 3 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 34
+   },
+   "note": null,
+   "src": "2-2-3 Ost Bn (3)"
+  },
+  {
+   "ref": "Ge 790 Todt Construction Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 34
+   },
+   "note": null,
+   "src": "(2)-1-3 Mot Constr Bn (790)"
+  },
+  {
+   "ref": "Ge 601 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 17
+   },
+   "note": null,
+   "src": "(2)-1-1 Ost Bn (601, 602)"
+  },
+  {
+   "ref": "Ge 817 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 17
+   },
+   "note": null,
+   "src": "10-2-3 Mot Arty Bn (817)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 17
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 423 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 21
+   },
+   "note": null,
+   "src": "5-2-3 Arty Bn (423)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 21
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 743 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 27
+   },
+   "note": null,
+   "src": "(4)-3-6 PJ Bn (743)"
+  },
+  {
+   "ref": "Ge 638 Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 32
+   },
+   "note": null,
+   "src": "2-3-2 Sec Bn (638)"
+  },
+  {
+   "ref": "Ge 2-3-3 Mot Inf Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 32
+   },
+   "note": null,
+   "src": "2-3-3 Mot Inf Alert Bn"
+  },
+  {
+   "ref": "Ge 263 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 33
+   },
+   "note": null,
+   "src": "8-4-3 Inf KG (263)"
+  },
+  {
+   "ref": "Ge 917 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 34
+   },
+   "note": null,
+   "src": "4-2-6 SP Arty Bn (917)"
+  },
+  {
+   "ref": "Ge 249 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 34
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (249)"
+  },
+  {
+   "ref": "Ge 281 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 24
+   },
+   "note": null,
+   "src": "4-5-7 AG Bn (281)"
+  },
+  {
+   "ref": "Ge 226 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 24
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (226)"
+  },
+  {
+   "ref": "Ge 519 PJ Bn (Nashorn)",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 25
+   },
+   "note": null,
+   "src": "(7)-5-6 PJ Bn (519)"
+  },
+  {
+   "ref": "Ge Gott SS Sec Bde",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 26
+   },
+   "note": null,
+   "src": "5-3-3 SS Sec Bde (Gott)"
+  },
+  {
+   "ref": "Ge 701 Flak Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 11
+   },
+   "note": null,
+   "src": "(4)-3-3 Flak Bn (701)"
+  },
+  {
+   "ref": "Ge 109 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 16
+   },
+   "note": null,
+   "src": "18-2-3 Arty Rgt (109)"
+  },
+  {
+   "ref": "Ge 740 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 16
+   },
+   "note": null,
+   "src": "10-2-3 Arty Bn (740)"
+  },
+  {
+   "ref": "Ge 190 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 17
+   },
+   "note": null,
+   "src": "5-4-7 AG Bn (190)"
+  },
+  {
+   "ref": "Ge 506 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 21
+   },
+   "note": null,
+   "src": "10-2-3 Mot Arty Bn (506, 846)"
+  },
+  {
+   "ref": "Ge 213 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 23
+   },
+   "note": null,
+   "src": "3-4-3 Pio Bn (213)"
+  },
+  {
+   "ref": "Ge 616 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 23
+   },
+   "note": null,
+   "src": "(4)-3-6 PJ Bn (616)"
+  },
+  {
+   "ref": "Ge 420 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 24
+   },
+   "note": null,
+   "src": "3-4-3 Pio Bn (420)"
+  },
+  {
+   "ref": "Ge 390 Engr Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 25
+   },
+   "note": "-1 step",
+   "src": "10-3-3 Eng Div (390; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 377 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 15
+   },
+   "note": null,
+   "src": "8-4-3 Inf KG (377)"
+  },
+  {
+   "ref": "Ge 475 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 15
+   },
+   "note": null,
+   "src": "(4)-3-3 PJ Bn (475)"
+  },
+  {
+   "ref": "Ge KG Boer",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 16
+   },
+   "note": null,
+   "src": "6-4-6 PG KG (Boer)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 16
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 16
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 206 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 18
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (206; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 87 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 19
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (87; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 391 Training Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 20
+   },
+   "note": "-1 step",
+   "src": "12-3-3 Tr Div (391; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 746 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 20
+   },
+   "note": null,
+   "src": "3-3-3 Pio Bn (746)"
+  },
+  {
+   "ref": "Ge 246 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 21
+   },
+   "note": null,
+   "src": "9-4-3 Inf KG (246)"
+  },
+  {
+   "ref": "Ge 201 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 3
+   },
+   "note": null,
+   "src": "3-5-7 AG Bn (201)"
+  },
+  {
+   "ref": "Ge 858 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 11
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (858)"
+  },
+  {
+   "ref": "Ge 18.PG 118 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 15
+   },
+   "note": null,
+   "src": "18 PG Div (118 AG Bn, 118 PJ Bn)"
+  },
+  {
+   "ref": "Ge 203 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 15
+   },
+   "note": null,
+   "src": "8-3-2 Sec Div (203)"
+  },
+  {
+   "ref": "Ge 52 Sec Bde",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 1
+   },
+   "note": null,
+   "src": "6-2-2 Sec Bde (52)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 2
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgts (x2)",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 52 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 3
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (52; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 665 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 4
+   },
+   "note": null,
+   "src": "(6)-3-3 PJ Bn (665)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 4
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 342 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 5
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (342; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 237 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 6
+   },
+   "note": null,
+   "src": "5-5-7 AG Bn (237, 270)"
+  },
+  {
+   "ref": "Ge 11 Flak Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 8
+   },
+   "note": null,
+   "src": "(3)-3-3 Flak Bn (11)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 8
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 337 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 6
+   },
+   "note": "-1 step",
+   "src": "14-3-3 Inf Div (337; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 667 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 7
+   },
+   "note": null,
+   "src": "4-5-7 AG Bn (667)"
+  },
+  {
+   "ref": "Ge 934 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 8
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (934)"
+  },
+  {
+   "ref": "Ge 25.PG 125 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 12
+   },
+   "note": null,
+   "src": "25 PG Div (125 Aufk Bn, 119 Mot Rgt)"
+  },
+  {
+   "ref": "Ge 252 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 7
+   },
+   "note": "-1 step",
+   "src": "16-4-3 inf Div (252; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 122 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 8
+   },
+   "note": "-1 step",
+   "src": "14-3-3 Inf Div (122; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge Mitte Cavalry Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 12
+   },
+   "note": null,
+   "src": "5-4-4 Cav Rgt (Mitte)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 12
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 1.SS Mot Inf Bde",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 8
+   },
+   "note": null,
+   "src": "10-5-3 SS Mot Inf Bde (1)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 8
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 78 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 10
+   },
+   "note": "-1 step",
+   "src": "16-5-3 Inf Div (78; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge Bobruysk Garrison",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 2,
+    "row": 27
+   },
+   "note": null,
+   "src": "5-3-- Garrison (Bobruysk)"
+  },
+  {
+   "ref": "Ge 244 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 1
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (244)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 635 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (635)"
+  },
+  {
+   "ref": "Ge II/63 SP Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "9-2-6 SP Arty Bn (II/63)"
+  },
+  {
+   "ref": "Ge 580 Koruck Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 14
+   },
+   "note": null,
+   "src": "(3)-3-3 Kor Bn (580)"
+  },
+  {
+   "ref": "Ge 668 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 14
+   },
+   "note": null,
+   "src": "1-1-3 Ost Bn (668, 755)"
+  },
+  {
+   "ref": "Ge 13 Rail Repair Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 14
+   },
+   "note": null,
+   "src": "(1)-2-3 Rail Repair Rgt (13)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 5,
+    "row": 20
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 6,
+    "row": 1
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 697 Polizei Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 6,
+    "row": 1
+   },
+   "note": null,
+   "src": "2-2-2 Pol Bn (697)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 1
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 753 Flak Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 2
+   },
+   "note": null,
+   "src": "(4)-3-3 Flak Bn (753)"
+  },
+  {
+   "ref": "Ge 4.Pz I-35 Pz Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 5
+   },
+   "note": null,
+   "src": "4 Pz Div (I-35 Pz Bn, 12 PG Rgt)"
+  },
+  {
+   "ref": "Ge 637 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 7
+   },
+   "note": null,
+   "src": "10-2-3 Arty Bn (637)"
+  },
+  {
+   "ref": "Ge 86 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 6
+   },
+   "note": "-2 step",
+   "src": "16-4-3 Inf Div (86; -2 steps)",
+   "steps_lost": 2,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 7
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge KG Eugen",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 7
+   },
+   "note": null,
+   "src": "8-4-3 Inf KG (Eugen)"
+  },
+  {
+   "ref": "Ge 430 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 9
+   },
+   "note": null,
+   "src": "8-2-3 Arty Bn (430, 616)"
+  },
+  {
+   "ref": "Ge 12.Pz 2 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 12
+   },
+   "note": null,
+   "src": "12 Pz Div (2 PJ Bn)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 15
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 664 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 10
+   },
+   "note": null,
+   "src": "(6)-3-3 PJ Bn (664)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 10
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 192 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 8
+   },
+   "note": null,
+   "src": "5-4-7 AG Bn (192)"
+  },
+  {
+   "ref": "Ge 446 MG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 8
+   },
+   "note": null,
+   "src": "4-4-3 MG Bn (446)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 9
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 71 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 9
+   },
+   "note": null,
+   "src": "3-4-3 Mot Pio Bn (71)"
+  },
+  {
+   "ref": "Ge 851 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 14
+   },
+   "note": null,
+   "src": "8-2-3 Arty Bn (851)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 14
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 137 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 11
+   },
+   "note": null,
+   "src": "9-4-3 Inf KG (137)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 11
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 456 MG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 11
+   },
+   "note": null,
+   "src": "4-4-3 MG Bn (456)"
+  },
+  {
+   "ref": "Ge 31 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 12
+   },
+   "note": null,
+   "src": "9-4-3 Inf KG (31)"
+  },
+  {
+   "ref": "Ge 6 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 14,
+    "row": 13
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (6; -1 Step)"
+  },
+  {
+   "ref": "Ge 7 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 14
+   },
+   "note": "-2 step",
+   "src": "16-4-3 Inf Div (7; -2 steps)",
+   "steps_lost": 2,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 177 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 16
+   },
+   "note": null,
+   "src": "4-5-7 AG Bn (177)"
+  },
+  {
+   "ref": "Ge 292 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 14
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (292; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge Gomel Garrison",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 15
+   },
+   "note": null,
+   "src": "7-4-- Garrison (Gomel)"
+  },
+  {
+   "ref": "Ge 221 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 15
+   },
+   "note": null,
+   "src": "8-3-2 Sec Div (221)"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 15
+   },
+   "note": "原解析误挂 II/63 炮兵营；此处为补给点",
+   "src": "1 SP"
+  },
+  {
+   "ref": "Ge 736 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 16
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (736)"
+  },
+  {
+   "ref": "Ge 299 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 15
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (299; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 265 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 16
+   },
+   "note": null,
+   "src": "9-4-3 Inf KG (265)"
+  },
+  {
+   "ref": "Ge 904 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 17
+   },
+   "note": null,
+   "src": "5-4-7 AG Bn (904)"
+  },
+  {
+   "ref": "Ge 216 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 18
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (216; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 707 Static Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 28
+   },
+   "note": "-1 step",
+   "src": "12-3-2 Static Div (707; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 18
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 417 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 18
+   },
+   "note": null,
+   "src": "3-4-3 Pio Bn (417)"
+  },
+  {
+   "ref": "Ge 474 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 18
+   },
+   "note": null,
+   "src": "(3)-3-3 PJ Bn (474)"
+  },
+  {
+   "ref": "Ge 45 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 19
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (45; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 20
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 741 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 20
+   },
+   "note": null,
+   "src": "(4)-3-6 PJ Bn (741)"
+  },
+  {
+   "ref": "Ge 442 Reserve Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 20,
+    "row": 33
+   },
+   "note": null,
+   "src": "10-2-3 Res Div (442)"
+  },
+  {
+   "ref": "Ge 20.Pz 92 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 21
+   },
+   "note": null,
+   "src": "20 Pz Div (59 Mot Rgt, 92 PJ Bn)"
+  },
+  {
+   "ref": "Ge 561 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 21
+   },
+   "note": null,
+   "src": "(4)-3-6 PJ Bn (561)"
+  },
+  {
+   "ref": "Ge 445 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 22
+   },
+   "note": null,
+   "src": "8-2-3 Mot Arty Bn (445)"
+  },
+  {
+   "ref": "Ge 20.Pz 92 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 22,
+    "row": 21
+   },
+   "note": null,
+   "src": "20 Pz Div (92 Aufk Bn, Breid Pz Co)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 22
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgts (x2)",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 860 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 23
+   },
+   "note": null,
+   "src": "8-2-3 Arty Bn (860)"
+  },
+  {
+   "ref": "Ge 909 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 24
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (909)"
+  },
+  {
+   "ref": "Ge 946 Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 26
+   },
+   "note": null,
+   "src": "2-2-3 Sec Bn (946)"
+  },
+  {
+   "ref": "Ge 439 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 26
+   },
+   "note": null,
+   "src": "1-2-3 Ost Bn (439)"
+  },
+  {
+   "ref": "Ge 35 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 22
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (35; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 23
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt",
+   "ref_fixed_from": "Sov Gd 4-4-3 拆分单位"
+  },
+  {
+   "ref": "Ge 532 Koruck Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 35
+   },
+   "note": null,
+   "src": "(3)-3-3 Kor Bn (532)"
+  },
+  {
+   "ref": "Ge 383 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 26,
+    "row": 23
+   },
+   "note": "-1 step",
+   "src": "14-3-3 Inf Div (383; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 296 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 24
+   },
+   "note": "-1 step",
+   "src": "14-3-3 Inf Div (296; -1 step)",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 600 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 26
+   },
+   "note": null,
+   "src": "3-4-7 AG Bn (600)"
+  },
+  {
+   "ref": "Cossack 631 Inf Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 31
+   },
+   "note": null,
+   "src": "2-3-3 Cossack Ost Bn (631)"
+  },
+  {
+   "ref": "Ge 848 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 31
+   },
+   "note": null,
+   "src": "10-2-3 Arty Bn (848)"
+  },
+  {
+   "ref": "Ge 422 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 31
+   },
+   "note": null,
+   "src": "10-2-3 Mot Arty Bn (422, 427)"
+  },
+  {
+   "ref": "Ge 845 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 26
+   },
+   "note": null,
+   "src": "9-2-6 SP Arty Bn (845)"
+  },
+  {
+   "ref": "Ge 620 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 26
+   },
+   "note": null,
+   "src": "10-2-3 Arty Bn (620)"
+  },
+  {
+   "ref": "Sov 3 Shock RR Arty Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 33
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Rail Arty Bde (3 Shk)"
+  },
+  {
+   "ref": "Pol 1 Inf Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 12
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Inf Div (1 Pol)"
+  },
+  {
+   "ref": "Sov HQ 1st Baltic Front",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 31
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Baltic Front HQ (Regrouping Posture)"
+  },
+  {
+   "ref": "Sov Belo 2 Pontoon Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 3
+   },
+   "face": "move",
+   "note": "由 unresolved 自动匹配",
+   "src": "Pontoon Bde (Belo 2, in move"
+  },
+  {
+   "ref": "Sov RVGK 12 Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 6
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Rail Repair Rgt (RVGK12)"
+  },
+  {
+   "ref": "Sov RVGK 19 Rail Repair Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 33,
+    "row": 31
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Rail Repair Rgt (RVGK19)"
+  },
+  {
+   "ref": "Ge 1/283 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 44,
+    "row": 17
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Sec Rgt (1/283)"
+  },
+  {
+   "ref": "Ge 3/283 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 47,
+    "row": 14
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Sec Rgt (3/283)"
+  },
+  {
+   "ref": "Ge HQ 6 Luftflotte",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 6
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Luftflotte marker (1 side)"
+  },
+  {
+   "ref": "Ge 2/283 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 52,
+    "row": 12
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Sec Rgt (2/283)"
+  },
+  {
+   "ref": "Ge 253 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 14,
+    "row": 5
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Inf Div (253; -1 step, in Strat"
+  },
+  {
+   "ref": "Ge 12 Flak Div (-)",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 15,
+    "row": 2
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Flak Div (12-)"
+  },
+  {
+   "ref": "Ge 18 Flak Div (-)",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 18
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Flak Div (18-)"
+  },
+  {
+   "ref": "Ge I/2.Lw Flak Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot LW Flak Bn (I/2Lw)"
+  },
+  {
+   "ref": "Ge II/2.Lw Flak Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 32
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot LW Flak Bn (II/2Lw)"
+  },
+  {
+   "ref": "Ge I/385 Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 25
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Inf Rgt (1/385)"
+  },
+  {
+   "ref": "Ge I/23 Flak Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 26
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Flak Rgt (I/23)"
+  },
+  {
+   "ref": "Ge 2/505 Tiger Co",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 14
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Tiger Co (2/505)"
+  },
+  {
+   "ref": "Ge II/47 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 19
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Arty Bn (II/47)"
+  },
+  {
+   "ref": "Ge I/18 Flak Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 22
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Flak Rgt (I/18)"
+  },
+  {
+   "ref": "Ge II/57 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 4
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot Arty Bn (II/57)"
+  },
+  {
+   "ref": "Ge I/12 Flak Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 2
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Flak Rgt (I/12)"
+  },
+  {
+   "ref": "Ge II/39 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 10
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot Arty Bn (II/39)"
+  },
+  {
+   "ref": "Ge I/817 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 10
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Arty Bn (I/817)"
+  },
+  {
+   "ref": "Ge 3/505 Tiger Co",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 9
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Tiger Co (3/505)"
+  },
+  {
+   "ref": "Ge 1/505 Tiger Co",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 10
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Tiger Co (1/505)"
+  },
+  {
+   "ref": "Ge 900/Lehr Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 12
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Inf Rgt (900/Lehr)"
+  },
+  {
+   "ref": "Ge I/6 Flak Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 22
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot Flak Rgt (1/6)"
+  },
+  {
+   "ref": "Ge II/68 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 24
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Mot. Arty Bn (II/68)"
+  },
+  {
+   "ref": "Ge II/69 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 35
+   },
+   "note": "由 unresolved 自动匹配",
+   "src": "Arty Bn (II/69)"
+  },
+  {
+   "ref": "Sov 5.Tk 24 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "24 Tank Bde"
+  },
+  {
+   "ref": "Sov 5.Tk 41 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "41 Tank Bde"
+  },
+  {
+   "ref": "Sov 2.Gd Cav 3 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 8
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "3 Gd Cav Div"
+  },
+  {
+   "ref": "Sov 2.Gd Cav 4 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 8
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "4 Gd Cav"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 25 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "25 Gd Tank Bde"
+  },
+  {
+   "ref": "Sov 7.Gd Cav 14 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "14 Gd Cav Div"
+  },
+  {
+   "ref": "Sov 7.Gd Cav 1897 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "1897 SU Bn"
+  },
+  {
+   "ref": "Sov 7.Gd Cav 7 Gd Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "7 Gd Mort"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 16 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "16 Gd Tank Bde"
+  },
+  {
+   "ref": "Sov 1.Tk 117 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "117 Tk Bde"
+  },
+  {
+   "ref": "Sov 1.Tk 159 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "159 Tank Bde"
+  },
+  {
+   "ref": "Ge 18.PG 118 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 14
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "118 Aufk Bn"
+  },
+  {
+   "ref": "Ge 25.PG 5 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 13
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "5 AG Bn"
+  },
+  {
+   "ref": "Ge 25.PG 125 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 13
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "125 PJ"
+  },
+  {
+   "ref": "Ge 4.Pz 4 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "4 Aufk Bn"
+  },
+  {
+   "ref": "Ge 4.Pz 49 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 4
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "49 PJ"
+  },
+  {
+   "ref": "Ge 5.Pz 5 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 6
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "5 Aufk Bn"
+  },
+  {
+   "ref": "Ge 5.Pz 14 PG Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 6
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "14 PG Rgt"
+  },
+  {
+   "ref": "Ge 5.Pz II-31 Pz Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 6
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "II-31 Pz Bn"
+  },
+  {
+   "ref": "Ge 5.Pz 53 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 6
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "53 PJ"
+  },
+  {
+   "ref": "Ge 12.Pz 12 Aufk Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "12 Aufk Bn"
+  },
+  {
+   "ref": "Ge 12.Pz II-29 Pz Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "note": "编队成员（换行合并后匹配）",
+   "src": "II-29 Pz Bn"
+  },
+  {
+   "ref": "Ge HQ 61 Reserve Corps",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 35,
+    "row": 22
+   },
+   "note": null,
+   "src": "61 Reserve Corps HQ",
+   "resolved_from": "lib_missing"
+  },
+  {
+   "ref": "Ge HQ 56 Pz Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "56 Pz Corps HQ",
+   "resolved_from": "lib_missing"
+  },
+  {
+   "ref": "Ge HQ 41 Pz Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 10
+   },
+   "note": null,
+   "src": "41 Pz Corps HQ",
+   "resolved_from": "lib_missing"
+  },
+  {
+   "ref": "Lith 3 Border Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 46,
+    "row": 24
+   },
+   "note": null,
+   "src": "3-2-1 Lith Bdr Rgt (3)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Lith 2 Border Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 48,
+    "row": 31
+   },
+   "note": null,
+   "src": "4-3-1 Lith Bdr Rgt (2)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Lith 1 Border Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 51,
+    "row": 35
+   },
+   "note": null,
+   "src": "4-3-1 Lith Bdr Rgt (1)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Hun 5 Reserve Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 6
+   },
+   "note": null,
+   "src": "8-3-3 Hung Res Div (5; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Hun 24 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 46,
+    "row": 25
+   },
+   "note": null,
+   "src": "7-3-3 Hung Inf Div (24; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Hun 25 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 56,
+    "row": 25
+   },
+   "note": null,
+   "src": "7-2-3 Hung Inf Div (25; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Slovak 2 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 17,
+    "row": 19
+   },
+   "note": null,
+   "src": "6-2-2 Slovak Sec Div (2)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 174 Repl Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 23
+   },
+   "note": null,
+   "src": "6-3-3 Rpl Div (174)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 58 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 33
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (58; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 83 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 34
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (83; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 197 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 17
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (197; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 26 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 29,
+    "row": 11
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (26; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 129 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 9
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (129; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 251 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 8
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (251; -2 steps)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 102 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 10
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (102; -2 Steps)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 95 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 18,
+    "row": 17
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (95; -1 step)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Ge 110 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 24
+   },
+   "note": null,
+   "src": "16-4-3 Inf Div (110; -2 steps)",
+   "resolved_from": "side_mismatch"
+  },
+  {
+   "ref": "Lith 13 Sec Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 41,
+    "row": 32
+   },
+   "note": null,
+   "src": "3-2-3 Lith Sec Rgt (13)",
+   "resolved_from": "ref_mismatch"
+  },
+  {
+   "ref": "Cossack 1 Inf Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 15
+   },
+   "note": null,
+   "src": "2-3-3 Ost Cossack Bn (1)",
+   "resolved_from": "ref_mismatch"
+  },
+  {
+   "ref": "Hun 3-2-2 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 37,
+    "row": 1
+   },
+   "note": null,
+   "src": "3-2-2 Hung Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Hun 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 45,
+    "row": 4
+   },
+   "note": null,
+   "src": "3-3-3 Hung Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Hun 3-2-2 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 46,
+    "row": 16
+   },
+   "note": null,
+   "src": "3-2-2 Hung Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 48,
+    "row": 29
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 53,
+    "row": 5
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Hun 3-2-2 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 60,
+    "row": 12
+   },
+   "note": null,
+   "src": "3-2-2 Hung Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 1.Lw Jager Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 28
+   },
+   "note": null,
+   "src": "2-3-4 LW Jg Bn (1)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 2.Lw Field Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 31
+   },
+   "note": null,
+   "src": "14-3-2 LW Inf Div (2; -1 step)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 6.Lw Field Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 27
+   },
+   "note": null,
+   "src": "12-2-2 LW Inf Div (6)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 4.Lw Field Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 23
+   },
+   "note": null,
+   "src": "12-2-2 LW Inf Div (4; -1 step)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 3.Lw Field Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 24
+   },
+   "note": null,
+   "src": "12-2-2 LW Inf Div (3)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 42 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 6
+   },
+   "note": null,
+   "src": "3-4-3 Mot Pio Bn (42)",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 22,
+    "row": 22
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 23
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt",
+   "resolved_from": "side_mismatch",
+   "alias": true
+  },
+  {
+   "ref": "Sov HQ 2nd Belo Front",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 32,
+    "row": 17
+   },
+   "note": null,
+   "src": "2 Belo Front HQ (Offensive Posture)",
+   "ref_source": "TFB",
+   "resolved_from": "lib_missing",
+   "cross_check": "name_map"
+  },
+  {
+   "ref": "Ge 2 Werfer Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 21,
+    "row": 31
+   },
+   "note": null,
+   "src": "30-2-2 Mot Werfer Rgt (2)",
+   "ref_source": "TFB",
+   "resolved_from": "cross_lib"
+  },
+  {
+   "ref": "Ge 5 Jager Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 21
+   },
+   "note": null,
+   "src": "5-5-3 Jg Rgt (5)",
+   "ref_source": "TFB",
+   "resolved_from": "cross_lib"
+  },
+  {
+   "ref": "Ge 10 Werfer Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 4
+   },
+   "note": null,
+   "src": "30-2-2 Mot Werfer Rgt (10)",
+   "ref_source": "TFB",
+   "resolved_from": "cross_lib"
+  },
+  {
+   "ref": "Ge II/61 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 19
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (II/61, II/66)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge II/66 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 19
+   },
+   "note": null,
+   "src": "12-2-3 Mot Arty Bn (II/61, II/66)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge 2.Pz KG Buck",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 6
+   },
+   "note": null,
+   "src": "4-5-7 Pz KG (Buc/2.Pz)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge II/63 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "10-2-3 Mot Arty Bn (II/63)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge 3.SS Polizei Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 56,
+    "row": 34
+   },
+   "note": null,
+   "src": "3-3-3 SS Mot Pol Rgt (3)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge Army Grp Ctr Pontoon Rgt",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 52,
+    "row": 6
+   },
+   "note": null,
+   "src": "(1)-0-1 Pontoon Rgt (AGC)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge 13.SS Polizei Rgt",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 59,
+    "row": 31
+   },
+   "note": null,
+   "src": "3-3-3 SS Mot Pol Rgt (13)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge Army Grp Ctr Assault Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 26
+   },
+   "note": null,
+   "src": "3-5-3 Assault Eng Rgt (AGC)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge 2.Pz KG Schmidthuber",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 6
+   },
+   "note": null,
+   "src": "4-4-6 PG KG (Sch/2.Pz)",
+   "ref_source": "TFB",
+   "resolved_from": "name_map"
+  },
+  {
+   "ref": "Ge 399 River Flotilla",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 43,
+    "row": 19
+   },
+   "note": "（原名 Ge 399 Naval Bn）",
+   "src": "2-3-2 Naval Bn (399 Fl)",
+   "ref_source": "TFB",
+   "resolved_from": "dedup_to_existing"
+  },
+  {
+   "ref": "Ge 1-2-2 LW Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 24,
+    "row": 25
+   },
+   "note": null,
+   "src": "1-2-2 LW Alert Bn",
+   "ref_source": "TFB",
+   "resolved_from": "built_from_text"
+  },
+  {
+   "ref": "Ge KG Wesch",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 17
+   },
+   "note": "（原名 Ge Wesc PG KG）",
+   "src": "4-4-6 PG KG (Wesc)",
+   "ref_source": "TFB",
+   "resolved_from": "dedup_to_existing"
+  },
+  {
+   "ref": "Ge 4 Feld KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 22
+   },
+   "note": "（原名 Ge 4 Feld Inf KG）",
+   "src": "6-3-3 Inf KG (4 Feld)",
+   "ref_source": "TFB",
+   "resolved_from": "dedup_to_counter"
+  },
+  {
+   "ref": "Ge 18.Pz KG",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 12
+   },
+   "note": "（原名 Ge 18.Pz Mot Inf KG）",
+   "src": "8-4-3 Mot Inf KG (18.Pz)",
+   "ref_source": "TFB",
+   "resolved_from": "dedup_to_counter"
+  },
+  {
+   "ref": "Sov 65 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 5
+   },
+   "src": "12-2-2 Gd Inf Div (29, 65 which is -1 step)",
+   "note": "原书同格第二师（Sov 29 Gd Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 192 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 6
+   },
+   "src": "12-2-2 Inf Divs (192 which is -1 step, 199)",
+   "note": "原书同格第二师（Sov 199 Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 312 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 9
+   },
+   "src": "12-2-2 Inf Div (207, 312 which is -1 step)",
+   "note": "原书同格第二师（Sov 207 Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 359 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 10
+   },
+   "src": "12-2-2 Inf Div (331, 359 which is -1 step)",
+   "note": "原书同格第二师（Sov 331 Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 159 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 32,
+    "row": 10
+   },
+   "src": "12-2-2 Inf Div (133, 159 which is -1 step)",
+   "note": "原书同格第二师（Sov 133 Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov 269 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 18
+   },
+   "src": "12-2-2 Inf Div (186, 269 which is -1 step)",
+   "note": "原书同格第二师（Sov 186 Rifle Div），减员 1 步",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 286 Sec Div",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 27
+   },
+   "src": "8-3-2 Sec Div (201, 286 which is -1 step)",
+   "note": "-1 step",
+   "steps_lost": 1,
+   "face": "reduced"
+  },
+  {
+   "ref": "Sov HQ 3rd Shock Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 33
+   },
+   "note": null,
+   "src": "3rd Shock Army HQ"
+  },
+  {
+   "ref": "Sov HQ 43rd Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 17
+   },
+   "note": null,
+   "src": "43rd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 68th Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 7
+   },
+   "note": null,
+   "src": "68th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 5th Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 11
+   },
+   "note": null,
+   "src": "5th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 31st Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 12
+   },
+   "note": null,
+   "src": "31st Army HQ"
+  },
+  {
+   "ref": "Sov HQ 39th Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 15
+   },
+   "note": null,
+   "src": "39th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 4th Shock Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "4th Shock Army HQ"
+  },
+  {
+   "ref": "Sov HQ 10th Gd Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 3
+   },
+   "note": null,
+   "src": "10th Gd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 21st Army",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 5
+   },
+   "note": null,
+   "src": "21st Army HQ"
+  },
+  {
+   "ref": "Sov HQ Western Front",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 39,
+    "row": 13
+   },
+   "note": null,
+   "src": "Western Front HQ (Regrouping Posture)"
+  },
+  {
+   "ref": "Sov HQ 1st Belo Front",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 2
+   },
+   "note": null,
+   "src": "1st Belo Front HQ (Offensive Posture)"
+  },
+  {
+   "ref": "Sov HQ 11th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 14
+   },
+   "note": null,
+   "src": "11th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 63rd Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 24,
+    "row": 14
+   },
+   "note": null,
+   "src": "63rd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 61st Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 15,
+    "row": 3
+   },
+   "note": null,
+   "src": "61st Army HQ"
+  },
+  {
+   "ref": "Sov HQ 11th Gd Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 14
+   },
+   "note": null,
+   "src": "11th Gd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 3rd Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 19
+   },
+   "note": null,
+   "src": "3rd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 50th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 21
+   },
+   "note": null,
+   "src": "50th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 33rd Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 33
+   },
+   "note": null,
+   "src": "33rd Army HQ"
+  },
+  {
+   "ref": "Sov HQ 49th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 33,
+    "row": 31
+   },
+   "note": null,
+   "src": "49th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 10th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 34,
+    "row": 24
+   },
+   "note": null,
+   "src": "10th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 48th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 19,
+    "row": 9
+   },
+   "note": null,
+   "src": "48th Army HQ"
+  },
+  {
+   "ref": "Sov HQ 65th Army",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 16,
+    "row": 5
+   },
+   "note": null,
+   "src": "65th Army HQ"
+  },
+  {
+   "ref": "Ge HQ 54 Corps",
+   "side": "axis",
+   "at": {
+    "map": "A",
+    "col": 62,
+    "row": 9
+   },
+   "note": null,
+   "src": "54th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 9 Army",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 15,
+    "row": 2
+   },
+   "note": null,
+   "src": "9th Army HQ"
+  },
+  {
+   "ref": "Ge HQ 4 Army",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 10
+   },
+   "note": null,
+   "src": "4th Army HQ"
+  },
+  {
+   "ref": "Ge HQ 6 Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 18,
+    "row": 23
+   },
+   "note": null,
+   "src": "6th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 3 Pz Army",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 18
+   },
+   "note": null,
+   "src": "3rd Panzer Army HQ"
+  },
+  {
+   "ref": "Ge HQ 2 Lw Field Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": null,
+   "src": "2nd LW Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 43 Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 22,
+    "row": 34
+   },
+   "note": null,
+   "src": "43rd Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 53 Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 17
+   },
+   "note": null,
+   "src": "53rd Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 27 Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 21
+   },
+   "note": null,
+   "src": "27th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 39 Pz Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 11
+   },
+   "note": null,
+   "src": "39th Pz Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 9 Corps",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 8
+   },
+   "note": null,
+   "src": "9th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 2 Army",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 14
+   },
+   "note": null,
+   "src": "2nd Army HQ"
+  },
+  {
+   "ref": "Ge HQ 20 Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 12,
+    "row": 14
+   },
+   "note": null,
+   "src": "20th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 35 Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 17,
+    "row": 18
+   },
+   "note": null,
+   "src": "35th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 23 Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 23,
+    "row": 26
+   },
+   "note": null,
+   "src": "23rd Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 55 Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 25,
+    "row": 35
+   },
+   "note": null,
+   "src": "55th Corps HQ"
+  },
+  {
+   "ref": "Ge HQ 12 Corps",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 31
+   },
+   "note": null,
+   "src": "12th Corps HQ"
+  },
+  {
+   "ref": "Hun HQ Ost Korps",
+   "side": "axis",
+   "at": {
+    "map": "C",
+    "col": 41,
+    "row": 6
+   },
+   "note": null,
+   "src": "Hungarian OST/K HQ"
+  },
+  {
+   "ref": "Sov 124 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 17
+   },
+   "note": null,
+   "src": "4-2-2 Inf Bde (124)"
+  },
+  {
+   "ref": "Sov 14 AA Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 17
+   },
+   "note": null,
+   "src": "(5)-1-1 AA Div (14)"
+  },
+  {
+   "ref": "Ge 755 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 14
+   },
+   "note": null,
+   "src": "1-1-3 Ost Bn (668, 755)"
+  },
+  {
+   "ref": "Ge 2.Lw PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 25
+   },
+   "note": null,
+   "src": "(3)-3-3 LW PJ Bn (2)"
+  },
+  {
+   "ref": "Ge 2.Lw Sec Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 25
+   },
+   "note": null,
+   "src": "2-2-2 LW Sec Bn (2)"
+  },
+  {
+   "ref": "Sov 5.Tk 70 Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "70 Tank Bde"
+  },
+  {
+   "ref": "Sov 5.Tk 5 Mot Inf Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "5 Mot Bde"
+  },
+  {
+   "ref": "Sov 5.Tk 1261 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "1261 SU Bn"
+  },
+  {
+   "ref": "Sov 5.Tk 1515 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "1515 SU Bn"
+  },
+  {
+   "ref": "Sov 5.Tk 1546 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "1546 SU Bn"
+  },
+  {
+   "ref": "Sov 5.Tk 277 Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": null,
+   "src": "277 Mort Rgt"
+  },
+  {
+   "ref": "Sov 2.Gd Cav 1812 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 8
+   },
+   "note": null,
+   "src": "1812 SU Bn"
+  },
+  {
+   "ref": "Sov 2.Gd Cav 10 Gd Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 8
+   },
+   "note": null,
+   "src": "10 Gd Mort Rgt"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 26 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": null,
+   "src": "26 Gd Tank Bde"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 4 Gd Mot Inf Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": null,
+   "src": "4 Gd Mot Bde"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 1833 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": null,
+   "src": "1833 SU Bn"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 1819 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": null,
+   "src": "1819 SU Bn"
+  },
+  {
+   "ref": "Sov 2.Gd Tk 273 Gd Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "note": null,
+   "src": "273 Gd Mort Rgt"
+  },
+  {
+   "ref": "Sov 7.Gd Cav 15 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 4
+   },
+   "note": null,
+   "src": "15 Gd Cav Div"
+  },
+  {
+   "ref": "Sov 7.Gd Cav 16 Gd Cav Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 4
+   },
+   "note": null,
+   "src": "16 Gd Cav Div"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 17 Gd Tk Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": null,
+   "src": "17 Gd Tank Bde"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 1 Gd Mot Inf Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": null,
+   "src": "1 Gd Mot Bde"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 1001 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": null,
+   "src": "1001 SU Bn"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 1296 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": null,
+   "src": "1296 SU Bn"
+  },
+  {
+   "ref": "Sov 1.Gd Tk 455 Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "note": null,
+   "src": "455 Mort Rgt"
+  },
+  {
+   "ref": "Sov 1.Tk 44 Mot Inf Bde",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "note": null,
+   "src": "44 Mot Bde"
+  },
+  {
+   "ref": "Sov 1.Tk 1437 SU Bn",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "note": null,
+   "src": "1437 SU Bn"
+  },
+  {
+   "ref": "Sov 1.Tk 108 Mort Rgt",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "note": null,
+   "src": "108 Mort Rgt"
+  },
+  {
+   "ref": "Ge 4.Pz 33 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 4
+   },
+   "note": null,
+   "src": "33 Mot Rgt"
+  },
+  {
+   "ref": "Ge 4.Pz 12 PG Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 5
+   },
+   "note": null,
+   "src": "12 PG Rgt"
+  },
+  {
+   "ref": "Ge 4.Pz 103 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 7
+   },
+   "note": null,
+   "src": "103 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 5.Pz 116 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 6
+   },
+   "note": null,
+   "src": "116 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 5.Pz 13 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 9,
+    "row": 6
+   },
+   "note": null,
+   "src": "13 Mot Rgt"
+  },
+  {
+   "ref": "Ge 12.Pz 5 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "note": null,
+   "src": "5 Mot Rgt"
+  },
+  {
+   "ref": "Ge 12.Pz 25 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "note": null,
+   "src": "25 Mot Rgt"
+  },
+  {
+   "ref": "Ge 12.Pz 2 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "note": null,
+   "src": "2 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 18.PG 18 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 14
+   },
+   "note": null,
+   "src": "18 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 18.PG 30 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 14
+   },
+   "note": null,
+   "src": "30 Mot Rgt"
+  },
+  {
+   "ref": "Ge 18.PG 51 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 14
+   },
+   "note": null,
+   "src": "51 Mot Rgt"
+  },
+  {
+   "ref": "Ge 18.PG 118 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 15
+   },
+   "note": null,
+   "src": "118 PJ Bn"
+  },
+  {
+   "ref": "Ge 25.PG 25 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 13
+   },
+   "note": null,
+   "src": "25 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 25.PG 119 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 12
+   },
+   "note": null,
+   "src": "119 Mot Rgt"
+  },
+  {
+   "ref": "Ge 25.PG 35 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 28,
+    "row": 13
+   },
+   "note": null,
+   "src": "35 Mot Rgt"
+  },
+  {
+   "ref": "Ge 20.Pz 59 Mot Inf Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 21
+   },
+   "note": null,
+   "src": "59 Mot Rgt"
+  },
+  {
+   "ref": "Ge 20.Pz 92 Arty Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 22
+   },
+   "note": null,
+   "src": "92 Mot Arty Rgt"
+  },
+  {
+   "ref": "Ge 20.Pz Breid Pz Co",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 22,
+    "row": 21
+   },
+   "note": null,
+   "src": "Breid Pz Co"
+  },
+  {
+   "ref": "Ge 245 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 30
+   },
+   "note": null,
+   "src": "4-4-7 AG Bn (245)"
+  },
+  {
+   "ref": "Ge 843 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 30
+   },
+   "note": null,
+   "src": "9-2-6 SP Arty Bn (843)"
+  },
+  {
+   "ref": "Ge 56 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 28,
+    "row": 34
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (56; -1 step)",
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 134 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 25
+   },
+   "note": null,
+   "src": "8-4-3 Inf KG (134)"
+  },
+  {
+   "ref": "Ge 3-3-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 25
+   },
+   "note": null,
+   "src": "3-3-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge 22 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 25
+   },
+   "note": null,
+   "src": "3-4-3 Mot Pio Bn (22)"
+  },
+  {
+   "ref": "Ge 321 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 26
+   },
+   "note": null,
+   "src": "8-3-3 Inf KG (321)"
+  },
+  {
+   "ref": "Ge Flak Alert Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 26
+   },
+   "note": null,
+   "src": "(2)-2-3 Flak Alert Bn"
+  },
+  {
+   "ref": "Ge 211 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 27
+   },
+   "note": "-2 steps",
+   "src": "14-3-3 Inf Div (211; -2 steps)",
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 36.PG KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 28
+   },
+   "note": null,
+   "src": "10-4-3 Mot KG (36.PG)"
+  },
+  {
+   "ref": "Ge 4-4-3 拆分单位",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 28
+   },
+   "note": null,
+   "src": "4-4-3 Brkdwn Rgt"
+  },
+  {
+   "ref": "Ge 267 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 29
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (267; -1 step)",
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 268 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 30
+   },
+   "note": null,
+   "src": "9-4-3 Inf KG (268)"
+  },
+  {
+   "ref": "Ge 632 Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 30
+   },
+   "note": null,
+   "src": "3-4-3 Pio Bn (632)"
+  },
+  {
+   "ref": "Ge 643 PJ Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 31
+   },
+   "note": null,
+   "src": "(6)-3-3 PJ Bn (643)"
+  },
+  {
+   "ref": "Ge Lehr Pioneer Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 31
+   },
+   "note": null,
+   "src": "3-5-3 Mot Pio Bn (Lehr)"
+  },
+  {
+   "ref": "Ge 330 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 32
+   },
+   "note": null,
+   "src": "8-3-3 Inf KG (330)"
+  },
+  {
+   "ref": "Ge Army Grp Ctr Engr Rgt",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 32
+   },
+   "note": null,
+   "src": "4-3-3 Eng Rgt (AGC)"
+  },
+  {
+   "ref": "Ge 260 Inf Div",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 33
+   },
+   "note": "-1 step",
+   "src": "16-4-3 Inf Div (260; -1 step)",
+   "face": "reduced"
+  },
+  {
+   "ref": "Ge 262 Inf KG",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 29,
+    "row": 34
+   },
+   "note": null,
+   "src": "8-3-3 Inf KG (262)"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 30,
+    "row": 17
+   },
+   "note": null,
+   "src": "1 SP"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 3
+   },
+   "note": null,
+   "src": "2 SP"
+  },
+  {
+   "ref": "Allied Supply",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 33,
+    "row": 31
+   },
+   "note": null,
+   "src": "2 SP"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 11
+   },
+   "note": null,
+   "src": "2 SP"
+  },
+  {
+   "ref": "Axis Supply",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 4,
+    "row": 9
+   },
+   "note": null,
+   "src": "2 SP"
+  },
+  {
+   "ref": "Ge 657 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 19,
+    "row": 30
+   },
+   "note": "原书同格第二营（446、657）",
+   "src": "1-2-3 Ost Bn (446, 657)"
+  },
+  {
+   "ref": "Ge 602 Ost Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 23,
+    "row": 17
+   },
+   "note": "原书同格第二营（601、602）",
+   "src": "(2)-1-1 Ost Bn (601, 602)"
+  },
+  {
+   "ref": "Sov 101 Rifle Bde",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "note": "同格第二旅（23、101）",
+   "src": "4-2-2 Inf Bde (23, 101)"
+  },
+  {
+   "ref": "Sov 95 Tk Bde Grp (9 Tk Corps)",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 3
+   },
+   "note": "同格第二旅（23、95）",
+   "src": "6-3-6 Tank Bde Group (23, 95)"
+  },
+  {
+   "ref": "Ge 846 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 21
+   },
+   "note": "同格第二营（506、846）",
+   "src": "10-2-3 Mot Arty Bn (506, 846)"
+  },
+  {
+   "ref": "Ge 270 AG Bn",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 6
+   },
+   "note": "同格第二营（237、270）",
+   "src": "5-5-7 AG Bn (237, 270)"
+  },
+  {
+   "ref": "Ge 616 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 10,
+    "row": 9
+   },
+   "note": "同格第二营（430、616）",
+   "src": "8-2-3 Arty Bn (430, 616)"
+  },
+  {
+   "ref": "Ge 427 Arty Bn",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 27,
+    "row": 31
+   },
+   "note": "同格第二营（422、427）",
+   "src": "10-2-3 Mot Arty Bn (422, 427)"
+  },
+  {
+   "ref": "Sov 358 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 26,
+    "row": 24
+   },
+   "note": "同格第二师（234 减员，358 完整）",
+   "src": "12-2-2 Inf Div (234 which is -1 step, 358)"
+  },
+  {
+   "ref": "Sov 262 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 17
+   },
+   "note": "同格第二师（119 减员，262 完整）",
+   "src": "12-2-2 Inf Div (119 which is -1 step, 262)"
+  },
+  {
+   "ref": "Sov 306 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 20
+   },
+   "note": "同格第二师（156 减员，306 完整）",
+   "src": "12-2-2 Inf Div (156 which is -1 step, 306)"
+  },
+  {
+   "ref": "Sov 85 Gd Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 6
+   },
+   "note": "同格第二师（30 减员，85 完整）",
+   "src": "12-2-2 Gd Inf Div (30 which is -1 step, 85)"
+  },
+  {
+   "ref": "Sov 215 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 31,
+    "row": 11
+   },
+   "note": "同格第二师（82 减员，215 完整）",
+   "src": "12-2-2 Inf Div (82 which is -1 step, 215)"
+  },
+  {
+   "ref": "Sov 247 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 24
+   },
+   "note": "同格第二师（64 减员，247 完整）",
+   "src": "12-2-2 Inf Div (64, which is -1 step, 247)"
+  },
+  {
+   "ref": "Sov 371 Rifle Div",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 30,
+    "row": 30
+   },
+   "face": "reduced",
+   "steps_lost": 1,
+   "note": "-1 step",
+   "src": "12-2-2 Inf Div (338, 371, which is -1 step)"
+  },
+  {
+   "ref": "Sov 5.Tk Truck",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 33,
+    "row": 26
+   },
+   "organic": true,
+   "note": "编队: 5 Tk Corps；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Sov 2.Gd Cav Truck",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 34,
+    "row": 8
+   },
+   "organic": true,
+   "note": "编队: 2 Gd Cav Corps；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Sov 2.Gd Tk Truck",
+   "side": "soviet",
+   "at": {
+    "map": "B",
+    "col": 35,
+    "row": 6
+   },
+   "organic": true,
+   "note": "编队: 2 Gd Tk Corps；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Sov 7.Gd Cav Truck",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 11,
+    "row": 4
+   },
+   "organic": true,
+   "note": "编队: 7 Gd Cav Corps；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Sov 1.Gd Tk Truck",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 4
+   },
+   "organic": true,
+   "note": "编队: 1 Gd Tk Corps；Organic Truck (full)",
+   "src": "Organic Truck (full)"
+  },
+  {
+   "ref": "Sov 1.Tk Truck",
+   "side": "soviet",
+   "at": {
+    "map": "D",
+    "col": 31,
+    "row": 22
+   },
+   "organic": true,
+   "note": "编队: 1 Tk Corps；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 18.PG Truck",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 25,
+    "row": 14
+   },
+   "organic": true,
+   "note": "编队: 18 PG Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 25.PG Truck",
+   "side": "axis",
+   "at": {
+    "map": "B",
+    "col": 27,
+    "row": 13
+   },
+   "organic": true,
+   "note": "编队: 25 PG Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 4.Pz Truck",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 7,
+    "row": 7
+   },
+   "organic": true,
+   "note": "编队: 4 Pz Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 5.Pz Truck",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 8,
+    "row": 6
+   },
+   "organic": true,
+   "note": "编队: 5 Pz Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 12.Pz Truck",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 13,
+    "row": 15
+   },
+   "organic": true,
+   "note": "编队: 12 Pz Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  },
+  {
+   "ref": "Ge 20.Pz Truck",
+   "side": "axis",
+   "at": {
+    "map": "D",
+    "col": 21,
+    "row": 22
+   },
+   "organic": true,
+   "note": "编队: 20 Pz Div；Organic Truck (empty)",
+   "src": "Organic Truck (empty)"
+  }
+ ],
+ "unresolved": [],
+ "totals": {
+  "matched": 702,
+  "unresolved": 0,
+  "rule_text": 0
+ },
+ "formation_groups": [
+  {
+   "side": "soviet",
+   "hex": "B33.26",
+   "text": "Tank Corps (24 Tank Bde, 41 Tank Bde,",
+   "matched": [
+    "Sov 5.Tk 24 Tk Bde",
+    "Sov 5.Tk 41 Tk Bde",
+    "Sov 5.Tk 70 Tk Bde",
+    "Sov 5.Tk 5 Mot Inf Bde",
+    "Sov 5.Tk 1261 SU Bn",
+    "Sov 5.Tk 1515 SU Bn",
+    "Sov 5.Tk 1546 SU Bn",
+    "Sov 5.Tk 277 Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "5.Tk",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "B34.08",
+   "text": "Gd Cav Corps (3 Gd Cav Div, 4 Gd Cav",
+   "matched": [
+    "Sov 2.Gd Cav 3 Gd Cav Div",
+    "Sov 2.Gd Cav 4 Gd Cav Div",
+    "Sov 2.Gd Cav 1812 SU Bn",
+    "Sov 2.Gd Cav 10 Gd Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "2.Gd Cav",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "B35.06",
+   "text": "Gd Tank Corps (25 Gd Tank Bde, 26 Gd",
+   "matched": [
+    "Sov 2.Gd Tk 25 Gd Tk Bde",
+    "Sov 2.Gd Tk 26 Gd Tk Bde",
+    "Sov 2.Gd Tk 4 Gd Mot Inf Bde",
+    "Sov 2.Gd Tk 1833 SU Bn",
+    "Sov 2.Gd Tk 1819 SU Bn",
+    "Sov 2.Gd Tk 273 Gd Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "2.Gd Tk",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "D10.04",
+   "text": "Gd Cav Corps (14 Gd Cav Div, 15 Gd",
+   "matched": [
+    "Sov 7.Gd Cav 14 Gd Cav Div",
+    "Sov 7.Gd Cav 15 Gd Cav Div",
+    "Sov 7.Gd Cav 16 Gd Cav Div"
+   ],
+   "partial": false,
+   "formation": "7.Gd Cav",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "D11.04",
+   "text": "Gd Cav Corps (1897 SU Bn, 7 Gd Mort",
+   "matched": [
+    "Sov 7.Gd Cav 1897 SU Bn",
+    "Sov 7.Gd Cav 7 Gd Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "7.Gd Cav",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "D13.04",
+   "text": "Gd Tank Corps (16 Gd Tank Bde, 17 Gd",
+   "matched": [
+    "Sov 1.Gd Tk 16 Gd Tk Bde",
+    "Sov 1.Gd Tk 17 Gd Tk Bde",
+    "Sov 1.Gd Tk 1 Gd Mot Inf Bde",
+    "Sov 1.Gd Tk 1001 SU Bn",
+    "Sov 1.Gd Tk 1296 SU Bn",
+    "Sov 1.Gd Tk 455 Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "1.Gd Tk",
+   "formation_level": "corps"
+  },
+  {
+   "side": "soviet",
+   "hex": "D31.22",
+   "text": "Tank Corps (117 Tk Bde, 159 Tank Bde,",
+   "matched": [
+    "Sov 1.Tk 117 Tk Bde",
+    "Sov 1.Tk 159 Tk Bde",
+    "Sov 1.Tk 44 Mot Inf Bde",
+    "Sov 1.Tk 1437 SU Bn",
+    "Sov 1.Tk 108 Mort Rgt"
+   ],
+   "partial": false,
+   "formation": "1.Tk",
+   "formation_level": "corps"
+  },
+  {
+   "side": "axis",
+   "hex": "B25.14",
+   "text": "PG Div (18 Mot Arty Rgt, Organic",
+   "matched": [
+    "Ge 18.PG 18 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "18.PG",
+   "formation_level": null
+  },
+  {
+   "side": "axis",
+   "hex": "B27.13",
+   "text": "PG Div (25 Mot Arty Rgt, Organic",
+   "matched": [
+    "Ge 25.PG 25 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "25.PG",
+   "formation_level": null
+  },
+  {
+   "side": "axis",
+   "hex": "B27.14",
+   "text": "PG Div (118 Aufk Bn, 30 Mot Rgt, 51",
+   "matched": [
+    "Ge 18.PG 118 Aufk Bn",
+    "Ge 18.PG 30 Mot Inf Rgt",
+    "Ge 18.PG 51 Mot Inf Rgt"
+   ],
+   "partial": false,
+   "formation": "18.PG",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "B28.13",
+   "text": "PG Div (35 Mot Rgt, 5 AG Bn, 125 PJ",
+   "matched": [
+    "Ge 25.PG 5 AG Bn",
+    "Ge 25.PG 125 PJ Bn",
+    "Ge 25.PG 35 Mot Inf Rgt"
+   ],
+   "partial": false,
+   "formation": "25.PG",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "D7.04",
+   "text": "Pz Div (4 Aufk Bn, 33 Mot Rgt, 49 PJ",
+   "matched": [
+    "Ge 4.Pz 4 Aufk Bn",
+    "Ge 4.Pz 49 PJ Bn",
+    "Ge 4.Pz 33 Mot Inf Rgt"
+   ],
+   "partial": false,
+   "formation": "4.Pz",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "D7.07",
+   "text": "Pz Div (103 Mot Arty Rgt, Organic",
+   "matched": [
+    "Ge 4.Pz 103 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "4.Pz",
+   "formation_level": null
+  },
+  {
+   "side": "axis",
+   "hex": "D8.06",
+   "text": "Pz Div (5 Aufk Bn, 14 PG Rgt, 116 Mot",
+   "matched": [
+    "Ge 5.Pz 5 Aufk Bn",
+    "Ge 5.Pz 14 PG Rgt",
+    "Ge 5.Pz 116 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "5.Pz",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "D9.06",
+   "text": "Pz Div (II-31 Pz Bn,13 Mot Rgt, 53 PJ",
+   "matched": [
+    "Ge 5.Pz II-31 Pz Bn",
+    "Ge 5.Pz 53 PJ Bn",
+    "Ge 5.Pz 13 Mot Inf Rgt"
+   ],
+   "partial": false,
+   "formation": "5.Pz",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "D13.15",
+   "text": "Pz Div (12 Aufk Bn, II-29 Pz Bn, 5",
+   "matched": [
+    "Ge 12.Pz 12 Aufk Bn",
+    "Ge 12.Pz II-29 Pz Bn",
+    "Ge 12.Pz 5 Mot Inf Rgt",
+    "Ge 12.Pz 25 Mot Inf Rgt",
+    "Ge 12.Pz 2 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "12.Pz",
+   "formation_level": "div"
+  },
+  {
+   "side": "axis",
+   "hex": "D21.22",
+   "text": "Pz Div (92 Mot Arty Rgt, Organic",
+   "matched": [
+    "Ge 20.Pz 92 Arty Rgt"
+   ],
+   "partial": false,
+   "formation": "20.Pz",
+   "formation_level": null
+  }
+ ],
+ "meta": {
+  "id": 1,
+  "title": "The Red Army Resurgent",
+  "title_zh": "红军再起",
+  "first_turn": "26 Sept 43",
+  "last_turn": "26 Apr 44",
+  "turns": 63,
+  "first_player": "soviet",
+  "setup_order": "axis",
+  "weather_first_turn": "Dry with Normal Flight",
+  "river_condition": "Normal",
+  "maps": [
+   "A",
+   "B",
+   "C",
+   "D"
+  ],
+  "map_kind": "campaign_4_maps",
+  "victory_conditions": "Use the Campaign Game Victory Conditions (5.0). Optional 5.0b: may set objectives for 1st and 2nd Belorussian Fronts at game start.",
+  "source": "TFB_Scenarios.pdf p1"
+ },
+ "supply": {
+  "railheads": [
+   "B26.33",
+   "B33.11",
+   "B33.26",
+   "B35.05",
+   "B36.17",
+   "D12.02",
+   "D15.06",
+   "D19.09",
+   "D23.14",
+   "D31.19",
+   "D33.31",
+   "D38.31",
+   "D39.24"
+  ]
+ },
+ "features": {
+  "level3_air_bases": [
+   "B34.11",
+   "B35.31",
+   "B41.30",
+   "B41.35",
+   "B55.13",
+   "D15.03",
+   "D20.07",
+   "D24.01",
+   "D49.22",
+   "D50.20"
+  ],
+  "level2_air_bases": [
+   "B32.20",
+   "B33.26",
+   "B36.02",
+   "B38.15",
+   "D27.11",
+   "D33.14",
+   "D35.20",
+   "D38.32"
+  ],
+  "level2_free": 5,
+  "axis_level3_air_bases": [
+   "A53.08",
+   "A51.08",
+   "B18.30",
+   "B17.20",
+   "B7.25"
+  ],
+  "axis_level2_air_bases": [
+   "A36.22",
+   "D1.28",
+   "B17.10",
+   "B14.01",
+   "A61.10",
+   "B24.13"
+  ],
+  "axis_level1_air_bases": [
+   "A44.17",
+   "C41.17",
+   "C56.07",
+   "D10.14",
+   "D16.17",
+   "D26.31"
+  ],
+  "hogs_level1": [
+   "B16.33",
+   "B15.34",
+   "B14.33",
+   "B13.33",
+   "B13.31",
+   "B13.30",
+   "B13.29",
+   "B13.27",
+   "B13.26",
+   "B13.25",
+   "B13.24",
+   "B14.23",
+   "B15.23",
+   "B16.22",
+   "B17.22",
+   "B18.21",
+   "B19.21",
+   "B20.20",
+   "B21.20",
+   "B21.19",
+   "B21.18",
+   "B21.17",
+   "B19.16",
+   "B13.13",
+   "B13.10",
+   "B20.11",
+   "B22.10",
+   "B22.09",
+   "B21.09",
+   "B21.07",
+   "B21.05",
+   "B22.06",
+   "B17.16",
+   "B17.15",
+   "B29.08",
+   "B30.08",
+   "B30.09",
+   "B30.10",
+   "B29.11",
+   "B29.12",
+   "B23.27",
+   "B22.30",
+   "B22.31",
+   "B23.32",
+   "B23.33",
+   "B23.34",
+   "B24.34",
+   "D6.01",
+   "D11.08",
+   "D12.09",
+   "D13.10",
+   "D14.11",
+   "D14.12",
+   "D14.13",
+   "D14.14",
+   "D15.15",
+   "D17.16",
+   "D17.17",
+   "D18.17",
+   "D20.18",
+   "D29.25",
+   "D29.31",
+   "D29.34",
+   "D28.34"
+  ],
+  "hogs_level2": [
+   "B16.34",
+   "B13.32",
+   "B13.28",
+   "B18.10",
+   "B19.10",
+   "B19.18",
+   "B19.19",
+   "B19.20",
+   "B20.16",
+   "B21.11",
+   "B22.27",
+   "B22.28",
+   "B22.29",
+   "D19.28"
+  ]
+ },
+ "air": {
+  "soviet": [
+   {
+    "base": "any",
+    "owner": "18th Air Army attached to Western Front",
+    "units": "2x La.5 3x IL.2 3x Pe.2",
+    "raw": "Any Air Base (18th Air Army attached to Western Front): 2x La.5 3x IL.2 3x Pe.2"
+   },
+   {
+    "base": "any",
+    "owner": "16th Air Army attached to 1st Belorussian Front",
+    "units": "6x IL.2 4x Yak.9 1x La.5 2x Yak.7b",
+    "raw": "Any Air Base (16th Air Army attached to 1st Belorussian Front): 6x IL.2 4x Yak.9 1x La.5 2x Yak.7b"
+   },
+   {
+    "base": "any",
+    "owner": "1st Air Army attached to 2nd Belorussian Front",
+    "units": "3x Yak.9 3x IL.2 2x Yak.7B",
+    "raw": "Any Air Base (1st Air Army attached to 2nd Belorussian Front): 3x Yak.9 3x IL.2 2x Yak.7B"
+   },
+   {
+    "base": "any",
+    "owner": "3rd Air Army attached to 1st Baltic Front",
+    "units": "1x Gd La.5 2x Yak.9 2x Yak.7b 3x IL.2",
+    "raw": "Any Air Base (3rd Air Army attached to 1st Baltic Front): 1x Gd La.5 2x Yak.9 2x Yak.7b 3x IL.2"
+   },
+   {
+    "base": "any",
+    "owner": "Independent air units",
+    "units": "7x Pe.2 1x Gd Yak.9 1x IL.2 1x La.5 7x IL.4 4x Li.2 2x P.40",
+    "raw": "Any Air Base (Independent air units): 7x Pe.2 1x Gd Yak.9 1x IL.2 1x La.5 7x IL.4 4x Li.2 2x P.40"
+   }
+  ],
+  "axis": [
+   {
+    "base": "any",
+    "owner": "Luftwaffe",
+    "units": "5x Fw.190A 3x Ju.52",
+    "raw": "5x Fw.190A 3x Ju.52"
+   },
+   {
+    "base": "any",
+    "owner": "Luftwaffe",
+    "units": "1x Fw.190F 1x 88/17 NF",
+    "raw": "1x Fw.190F 1x 88/17 NF"
+   },
+   {
+    "base": "any",
+    "owner": "Luftwaffe",
+    "units": "5x Ju.87D 1x Hs.129",
+    "raw": "5x Ju.87D 1x Hs.129"
+   },
+   {
+    "base": "any",
+    "owner": "Luftwaffe",
+    "units": "3x Ju.88 4x He.111H",
+    "raw": "3x Ju.88 4x He.111H"
+   },
+   {
+    "base": "any",
+    "owner": "Luftwaffe",
+    "units": "3x Bf.109G (1 Luftflotte 6, 2 Independent)",
+    "raw": "3x Bf.109G (1 Luftflotte 6, 2 Independent)"
+   }
+  ]
+ },
+ "markers": {
+  "agn_marker": "B25.35",
+  "ags_marker": "D8.01",
+  "partisans_hexes": [
+   "C23.15",
+   "C26.16",
+   "C33.16",
+   "D1.04",
+   "D4.05",
+   "D5.04"
+  ],
+  "partisans_raw": "(Inactive, so place face-down): C23.15, C26.16, C33.16, D1.04, D4.05, D5.04.",
+  "air_army_markers": {
+   "18th": "B34.03",
+   "16th": "D19.09",
+   "1st": "D29.16",
+   "3rd": "1st Baltic Front 范围内任选"
+  },
+  "army_group_center_marker": "A52.06",
+  "rvgk3_marker": "B48.13",
+  "pontoons_marker": "D10.02",
+  "kg_markers": [
+   "Von Sauc",
+   "Von Chol",
+   "Gollw"
+  ]
+ },
+ "dead_pile": {
+  "raw": "1 Gd Tank Corps (15 Gd Tk Bde) 2 Gd Tank Corps (4 Gd Tk Bde) 2 Gd Cav Corps (17 Gd Cav Div) 1 Tank Corps (89 Tk Bde)",
+  "units": [
+   {
+    "ref": "Sov 1.Gd Tk 15 Gd Tk Bde",
+    "side": "soviet",
+    "note": "1 Gd Tank Corps 死堆"
+   },
+   {
+    "ref": "Sov 2.Gd Tk 4 Gd Tk Bde",
+    "side": "soviet",
+    "note": "2 Gd Tank Corps 死堆"
+   },
+   {
+    "ref": "Sov 2.Gd Cav 17 Gd Cav Div",
+    "side": "soviet",
+    "note": "2 Gd Cav Corps 死堆"
+   },
+   {
+    "ref": "Sov 1.Tk 89 Tk Bde",
+    "side": "soviet",
+    "note": "1 Tank Corps 死堆"
+   }
+  ]
+ },
+ "pools": {
+  "reserve_markers": "10 available",
+  "penal_units": "3 available",
+  "fortress_units": "7 available",
+  "kessel_hqs": "1 available (3 Pz Corps)",
+  "rail_cap": "9",
+  "truck_extenders": "2 available",
+  "barrage_markers": "1st Baltic Ready；1st Belo 第6格；Western 与 2nd Belo 第8格",
+  "transport_points": {
+   "soviet": "16 Truck Points, 7 Wagon Points",
+   "axis": "10 Truck Points, 10 Wagon Points"
+  },
+  "axis_rail_cap": "10"
+ },
+ "rvgk_boxes": {
+  "note": "RVGK-3 盒为 off-map，本文件不伪造地图坐标；以下为原书盒内单位。",
+  "ready": [
+   "Sov 10.Gd Tk 61 Gd Tk Bde",
+   "Sov 10.Gd Tk 62 Gd Tk Bde",
+   "Sov 10.Gd Tk 63 Gd Tk Bde",
+   "Sov 10.Gd Tk 29 Gd Mot Inf Bde",
+   "Sov 10.Gd Tk 356 Gd SU Bn",
+   "Sov 10.Gd Tk 299 Gd Mort Rgt",
+   "Sov 6.Gd Cav 8 Gd Cav Div",
+   "Sov 6.Gd Cav 13 Gd Cav Div",
+   "Sov 6.Gd Cav 8 Cav Div",
+   "Sov 6.Gd Cav 1813 SU Bn",
+   "Sov 6.Gd Cav 11 Gd Mort Rgt",
+   "Sov 158 Tk Bn",
+   "Sov 32 Tk Bn",
+   "Sov 5 UR Bde"
+  ],
+  "rebuilding": [
+   {
+    "ref": "Sov 42 Rifle Div",
+    "note": "-1 step",
+    "face": "reduced"
+   },
+   {
+    "ref": "Sov 108 Rifle Div",
+    "note": "-1 step",
+    "face": "reduced"
+   },
+   {
+    "ref": "Sov 324 Rifle Div",
+    "note": "-1 step",
+    "face": "reduced"
+   },
+   {
+    "ref": "Sov 179 Lithuanian Div",
+    "note": "-1 step",
+    "face": "reduced"
+   }
+  ],
+  "ready_trucks": [
+   {
+    "ref": "Sov 10.Gd Tk Truck",
+    "side": "soviet",
+    "status": "full",
+    "note": "RVGK-3 Box (Ready)，Organic Truck (full)"
+   },
+   {
+    "ref": "Sov 6.Gd Cav Truck",
+    "side": "soviet",
+    "status": "full",
+    "note": "RVGK-3 Box (Ready)，Organic Truck (full)"
+   }
+  ]
+ },
+ "random_alerts": [
+  {
+   "side": "axis",
+   "hex": "B15.35",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "B17.32",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "B19.30",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "B21.11",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "B23.33",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "B24.34",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "B28.01",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "B28.04",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "D3.03",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "D3.27",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "D7.02",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "D9.25",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "D12.09",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "D13.31",
+   "src": "Random Inf Alert Bn"
+  },
+  {
+   "side": "axis",
+   "hex": "D17.17",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "D28.33",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "D29.27",
+   "src": "Random PG/AG Alert Unit"
+  },
+  {
+   "side": "axis",
+   "hex": "D29.34",
+   "src": "Random Inf Alert Bn"
+  }
+ ],
+ "air_units": [
+  {
+   "side": "soviet",
+   "ref": "Sov La.5 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "2x La.5（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov La.5 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "2x La.5（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x IL.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x IL.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x IL.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x Pe.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x Pe.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2 18th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "18th Air Army",
+   "note": "3x Pe.2（18th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "6x IL.2（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "4x Yak.9（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "4x Yak.9（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "4x Yak.9（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "4x Yak.9（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov La.5 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "1x La.5（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "2x Yak.7b（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 16th Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "16th Air Army",
+   "note": "2x Yak.7b（16th Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x Yak.9（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x Yak.9（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x Yak.9（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x IL.2（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x IL.2（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "3x IL.2（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "2x Yak.7b（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 1st Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "1st Air Army",
+   "note": "2x Yak.7b（1st Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Gd La.5 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "1x Gd La.5（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "2x Yak.9（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.9 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "2x Yak.9（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "2x Yak.7b（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Yak.7b 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "2x Yak.7b（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "3x IL.2（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "3x IL.2（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2 3rd Air Army",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "3rd Air Army",
+   "note": "3x IL.2（3rd Air Army）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Pe.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x Pe.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Gd Yak.9",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "1x Gd Yak.9（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "1x IL.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov La.5",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "1x La.5（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov IL.4",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "7x IL.4（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Li.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "4x Li.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Li.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "4x Li.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Li.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "4x Li.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov Li.2",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "4x Li.2（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov P.40",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "2x P.40（Independent air units）"
+  },
+  {
+   "side": "soviet",
+   "ref": "Sov P.40",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Independent air units",
+   "note": "2x P.40（Independent air units）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190A (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Fw.190A（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190A (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Fw.190A（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190A (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Fw.190A（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190A (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Fw.190A（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190A (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Fw.190A（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.52 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.52（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.52 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.52（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.52 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.52（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Fw.190F (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "1x Fw.190F（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Ju.87D（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Ju.87D（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Ju.87D（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Ju.87D（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.87D (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "5x Ju.87D（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Hs.129 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "1x Hs.129（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.88 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.88（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.88 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.88（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Ju.88 (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "3x Ju.88（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge He.111H (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "4x He.111H（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge He.111H (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "4x He.111H（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge He.111H (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "4x He.111H（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge He.111H (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "4x He.111H（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Bf.109G (Lf6)",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "1x Bf.109G (Lf6)（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Bf.109G",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "2x Bf.109G（Luftwaffe）"
+  },
+  {
+   "side": "axis",
+   "ref": "Ge Bf.109G",
+   "entry": "any_airbase",
+   "reduced": false,
+   "owner": "Luftwaffe",
+   "note": "2x Bf.109G（Luftwaffe）"
+  }
+ ],
+ "air_unresolved": [
+  {
+   "side": "axis",
+   "raw": "1x 88/17 NF",
+   "note": "库内无独立夜战算子，保留原文，不臆造"
+  }
+ ]
+}

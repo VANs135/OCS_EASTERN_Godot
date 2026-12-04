@@ -1,0 +1,21 @@
+{
+ "_doc": "剧本1「红军再起」胜负条件：沿用战役全局胜利条件（TFB 规则 5.0）。原文仅写 \"Use the Campaign Game Victory Conditions (5.0)\"；若采用可选方案 5.0b，可在开局为第1白俄罗斯方面军与第1波罗的海方面军设定目标。",
+ "vp": {
+  "net": "campaign",
+  "note": "按战役全局 5.0 计分，剧本本身不另设 VP 表"
+ },
+ "terminal": {
+  "turn": 63,
+  "bands": [],
+  "autoVictory": null,
+  "note": "终局判定见 TFB 规则书 5.0（本剧本手册未复述分档）"
+ },
+ "vpSources": [
+  {
+   "type": "rules",
+   "side": "both",
+   "points": "n/a",
+   "desc": "TFB 规则 5.0 Campaign Game Victory Conditions"
+  }
+ ]
+}

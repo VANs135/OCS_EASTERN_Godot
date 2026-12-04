@@ -1,0 +1,15 @@
+{
+ "scenario": 3,
+ "slug": "03-vitebsk-winter-siege",
+ "title": "维捷布斯克：冬季围城 Vitebsk: The Winter Siege",
+ "start": "1943-12-15",
+ "end": "1944-01-01",
+ "turns": 6,
+ "maps": 1,
+ "first_player": "soviet",
+ "setup_order": "axis",
+ "note": "轴心先部署。轴心 15/19 Dec 43 有增援；苏军 29 Dec 43 有撤离。仅使用 Map B。天气按 2025-03-17 勘误为 15–26 Dec 43 Freeze with Limited Flight。",
+ "setup": "setup.json",
+ "reinforcements": "reinforcements.json",
+ "objectives": "objectives.json"
+}

@@ -9,6 +9,7 @@ const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.
 const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
@@ -300,6 +301,13 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 		if not bool(CampaignOverrun.check(state, viewer, action, data, reaction).get("ok", false)):
 			continue
 		rows.append(_row(revision, rows.size(), "突袭", [action]))
+	if rows.is_empty():
+		var payment := CampaignPayments.attack_option(state, data, viewer, ids, network)
+		if not payment.is_empty():
+			var action := {"type": "declare-campaign-overrun", "attackers": ids, "target": hex,
+				"terrain": terrain, "supply": payment}
+			if CampaignOverrun.check(state, viewer, action, data, reaction).ok:
+				rows.append(_row(revision, 0, "突袭 · 分配战斗补给", [action]))
 	return rows
 
 
@@ -340,6 +348,11 @@ static func _combat_rows(state: Dictionary, selection: Dictionary, data: Diction
 			return [_row(revision, 0, "地面战斗", [{"type": "declare-campaign-combat",
 				"attackers": ids, "target": hex, "terrain": terrain,
 				"supply": {"source": {"kind": "dump", "hex": dump_hex}}}])]
+	var payment := CampaignPayments.attack_option(state, data, viewer, ids, network)
+	if not payment.is_empty():
+		var label := "地面战斗 · 部队储备" if not payment.internal.is_empty() else "地面战斗 · 分配战斗补给"
+		return [_row(revision, 0, label, [{"type": "declare-campaign-combat", "attackers": ids,
+			"target": hex, "terrain": terrain, "supply": payment}])]
 	return []
 
 

@@ -20,10 +20,13 @@ var _cargo: Dictionary = {}
 var _network: RefCounted
 
 
-func _init(state: Dictionary, side: String, data: Dictionary) -> void:
+func _init(state: Dictionary, side: String, data: Dictionary, network: RefCounted = null) -> void:
 	_state = state
 	_side = side
 	_dumps = (state.get("dumps", {}) as Dictionary).duplicate(true)
+	if network != null:
+		_network = network
+		return
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), side, data)
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground")) == "freeze" else "dry"
 	_network = SupplyTrace.network_for(data, data.view.mapGraph, position, side, weather)
@@ -126,11 +129,16 @@ func available(units: Array, include_organic: bool = true) -> Array:
 func spend(payments: Array, permitted: Callable) -> Dictionary:
 	var debits: Array = []
 	var seen := {}
-	for row: Dictionary in payments:
+	for entry: Variant in payments:
+		if not entry is Dictionary:
+			return Result.failure("supply_payment", "无法识别所选补给付款")
+		var row: Dictionary = entry
 		var id := str(row.get("dumpId", ""))
-		var tokens := int(row.get("tokens", 0))
+		if not Logistics.whole_tokens(row.get("tokens")):
+			return Result.failure("supply_payment", "补给付款须为正整数 T")
+		var tokens := int(row.tokens)
 		var from := source(id)
-		if not Logistics.whole_tokens(row.get("tokens")) or from.is_empty() or tokens > int(from.tokens) - int(seen.get(id, 0)):
+		if from.is_empty() or tokens > int(from.tokens) - int(seen.get(id, 0)):
 			return Result.failure("supply_payment",
 				"补给须来自可追溯的本方补给堆或运输车，且油量足够")
 		if not permitted.call(row):

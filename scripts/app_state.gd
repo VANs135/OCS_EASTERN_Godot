@@ -6,3 +6,6 @@ var mode_id := "solo"
 var scenario_id := "08-korsun-pocket"
 var mode_label := "单机 SOLO"
 var scenario_label := "08 · 科尔孙口袋：瓶中之蝎"
+var work_id := "third-winter"
+## 显式开局请求（scripts/session/opening_request.gd）；盘面与桥优先读它，旧字段保留兼容。
+var opening: Dictionary = {}

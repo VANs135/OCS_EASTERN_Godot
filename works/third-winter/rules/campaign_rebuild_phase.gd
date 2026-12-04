@@ -5,6 +5,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Rebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 const ACTION_TYPES := ["rebuild-campaign-unit", "apply-campaign-special-replacement",
 	"consolidate-campaign-units", "place-campaign-hq-recovery",
 	"complete-campaign-rebuilds", "complete-campaign-reinforcement"]
@@ -45,6 +46,6 @@ static func _close_phase(state: Dictionary, actor: String, reinforcement: Dictio
 		return Result.failure("campaign_reinforcement_closing_not_active", "重建/合并尚未关闭")
 	var next: Dictionary = state.duplicate(true)
 	var cursor: Dictionary = state.get("cursor", {})
-	next.cursor = {"first": str(cursor.get("first", "soviet")), "phasing": actor, "phase": "movement"}
+	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
 	next.movementSegment = "breakout"
 	return Result.success(next)

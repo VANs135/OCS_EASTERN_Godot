@@ -1,0 +1,5 @@
+# TFB snapshots retain the original bytes listed by each scenario manifest.
+works/tfb/scenarios/**/meta.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+works/tfb/scenarios/**/setup.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+works/tfb/scenarios/**/reinforcements.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+works/tfb/scenarios/**/objectives.json -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

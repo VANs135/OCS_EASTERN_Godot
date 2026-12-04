@@ -1,0 +1,16 @@
+{
+ "scenario": 7,
+ "slug": "07-fighting-retreat",
+ "title": "退却 Fighting Retreat (Bonus)",
+ "start": "1943-11-08",
+ "end": "1943-11-29",
+ "turns": 7,
+ "maps": "C,D",
+ "first_player": "soviet",
+ "setup_order": "axis",
+ "weather": "8–19 Nov 43 干燥+正常飞行；22 Nov 43 起冰冻+有限飞行；河流条件 Normal",
+ "note": "Bonus 剧本（预购赠品，后全员提供）",
+ "setup": "setup.json",
+ "reinforcements": "reinforcements.json",
+ "objectives": "objectives.json"
+}
