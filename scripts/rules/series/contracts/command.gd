@@ -90,7 +90,7 @@ static func error_code(rule: String) -> String:
 static func revision_ok(expected: Variant, current: int) -> bool:
 	if not (expected is int or expected is float):
 		return false
-	return int(expected) == current and current >= 0
+	return expected == current and current >= 0
 
 
 ## 修订是否还有下一位可加（会话层的上限是 2^53-1）。

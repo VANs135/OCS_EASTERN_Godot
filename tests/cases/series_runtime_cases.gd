@@ -1,0 +1,155 @@
+extends RefCounted
+
+const Session := preload("res://scripts/session/series_session.gd")
+const Turn := preload("res://scripts/rules/series/turn_machine.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Airbase := preload("res://scripts/rules/series/airbase.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	_turn(ctx.expect)
+	_tfb(ctx.expect)
+	_crimea(ctx.expect)
+	_smolensk(ctx.expect)
+
+
+static func _turn(expect: Callable) -> void:
+	var cursor := Phase.player_turn_start("soviet")
+	cursor.phase = Phase.REACTION
+	expect.call(not Turn.advance(cursor, "soviet").ok, "通规状态机 · 非阶段玩家负责反应")
+	var reaction := Turn.advance(cursor, "axis")
+	expect.call(reaction.ok and reaction.value.cursor.phase == Phase.COMBAT, "通规状态机 · 反应结束回到阶段玩家")
+	cursor.phase = Phase.CLEANUP
+	var handoff := Turn.advance(cursor, "soviet")
+	expect.call(handoff.ok and handoff.value.kind == "handoff" and handoff.value.cursor.phasing == "axis"
+		and handoff.value.cursor.phase == Phase.AIRCRAFT_REFIT, "通规状态机 · 双玩家回合交接")
+	if not handoff.ok:
+		return
+	cursor = handoff.value.cursor
+	cursor.phase = Phase.CLEANUP
+	var end := Turn.advance(cursor, "axis")
+	expect.call(end.ok and end.value.kind == "turn-end", "通规状态机 · 后手清理后返回回合结束")
+
+
+static func _tfb(expect: Callable) -> void:
+	var opened := Session.open("tfb", "05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · 会话进入游击队军团 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var start: Dictionary = session.view()
+	expect.call(start.actor == "axis" and start.state.openingAlerts.size() == 1
+		and start.state.partisanDraws.size() == 6 and start.state.aircraft.size() == 3,
+		"TFB · 轴心布设且已导入六枚游击队与三架图上飞机")
+	expect.call(start.state.alertCandidates.size() == 16 and start.state.alertCandidates.count("Ge 2-4-7 AG Alert Co") == 3,
+		"TFB · 按专规印刷数量组装十种共十六枚 PG/AG 算子")
+	expect.call(not _send(session, "confirm-setup").ok, "TFB · 缺随机预警算子不能确认")
+	expect.call(not _send(session, "draw-opening-alert", {}, "soviet").ok, "TFB · 苏军不能替轴心抽取")
+	var draw := _send(session, "draw-opening-alert", {}, "axis", "alert")
+	expect.call(draw.ok, "TFB · 抽取图上预警算子 %s" % draw.get("errorMessage", ""))
+	if not draw.ok:
+		return
+	var after: Dictionary = draw.value.state
+	var pick: Dictionary = after.openingAlertDraws[0]
+	expect.call(pick.hex == "C31.21" and after.units.has(pick.unitId) and after.alertCandidates.size() == 15
+		and after.alertCandidates.count(pick.item) == start.state.alertCandidates.count(pick.item) - 1
+		and int(after.rng.drawCount) == int(start.state.rng.drawCount) + 1, "TFB · 落位并消费一次骰序")
+	expect.call(_send(session, "confirm-setup").ok and session.view().actor == "soviet", "TFB · 轴心交接给苏军")
+	var repeat: Dictionary = session.dispatch({"kind": "command", "seat": "axis", "id": "alert", "revision": 0,
+		"action": {"type": "draw-opening-alert"}})
+	expect.call(repeat.ok and session.revision() == 2 and session.view().state.rng == after.rng,
+		"TFB · 换方后重复回执也不重复掷骰")
+	expect.call(not _send(session, "confirm-setup").ok, "TFB · 未定游击队小径朝向不能确认")
+	expect.call(not _send(session, "orient-partisan-track", {"hex": "C38.17", "target": "C48.18"}).ok,
+		"TFB · 拒绝朝向非邻格")
+	expect.call(_send(session, "orient-partisan-track", {"hex": "C38.17", "target": "C38.18"}).ok
+		and _send(session, "orient-partisan-track", {"hex": "C39.18", "target": "C39.19"}).ok, "TFB · 记录两处小径朝向")
+	expect.call(_send(session, "confirm-setup").ok and session.view().phase == Phase.AIRCRAFT_REFIT
+		and session.view().actor == "soviet", "TFB · 苏军先手进入整备")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REINFORCEMENT,
+		"TFB · 走通规增援窗口")
+	expect.call(_send(session, "complete-phase").ok, "TFB · 结算印刷剧本的补给和补员")
+	var move: Dictionary = session.view()
+	expect.call(move.phase == Phase.MOVEMENT and move.state.dumps.get("soviet:hex:C48.18", {}).get("tokens") == 8
+		and move.state.replacements.soviet == {"pax": 1, "hex": "C48.18"} and move.state.rng == after.rng
+		and move.state.weather == {"ground": "freeze", "flight": "none", "ice": true},
+		"TFB · 冻结、禁飞、冰河，司令部收到 2 SP、1 Pax 且免掷表")
+	expect.call(not _send(session, "complete-phase").ok, "TFB · 无法跳过未实现的移动")
+
+
+static func _crimea(expect: Callable) -> void:
+	var opened := Session.open("crimea", "03-eviction-notice", 1977)
+	expect.call(opened.ok, "克里米亚 · 会话进入逐客通知 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var start: Dictionary = session.view()
+	expect.call(start.actor == "soviet" and start.state.pendingPlacements.size() == 21,
+		"克里米亚 · 苏军先布设，双方 21 架飞机待选址")
+	var stale: Dictionary = session.dispatch({"kind": "command", "revision": 0.5,
+		"action": {"type": "place-opening-supply", "sp": 1, "hex": "F1.01"}})
+	expect.call(stale.get("errorCode") == "stale_revision", "通规状态机 · 拒绝非整数命令修订")
+	expect.call(not _send(session, "confirm-setup").ok, "克里米亚 · 未完成初设不能交接")
+	for side: String in ["soviet", "axis"]:
+		var state: Dictionary = session.view().state
+		var bases: Array = state.openingAirbases.keys().filter(
+			func(hex: String) -> bool: return state.openingAirbases[hex].side == side)
+		var enemy_base: Array = state.openingAirbases.keys().filter(
+			func(hex: String) -> bool: return state.openingAirbases[hex].side != side)
+		expect.call(not bases.is_empty() and not enemy_base.is_empty(), "克里米亚 · 解析双方印刷机场")
+		if bases.is_empty() or enemy_base.is_empty():
+			return
+		var own: Array = state.pendingPlacements.values().filter(func(piece: Dictionary) -> bool: return piece.side == side)
+		if not own.is_empty():
+			var rejected := _send(session, "base-opening-aircraft", {"unitId": own[0].id, "hex": enemy_base[0]})
+			expect.call(rejected.get("errorCode") == "setup:airbase", "克里米亚 · 飞机不可布设在敌机场")
+		var base_index := 0
+		var capacity := 0
+		for piece: Dictionary in own:
+			if capacity == 0:
+				if base_index >= bases.size():
+					expect.call(false, "克里米亚 · 印刷机场容量不足")
+					return
+				capacity = Airbase.active_stack_limit(int(state.openingAirbases[bases[base_index]].level))
+				base_index += 1
+			var placed := _send(session, "base-opening-aircraft", {"unitId": piece.id, "hex": "F" + bases[base_index - 1]})
+			expect.call(placed.ok, "克里米亚 · 飞机按印刷格号落位 %s" % placed.get("errorMessage", ""))
+			capacity -= 1
+		var amount := 7 if side == "axis" else 4
+		expect.call(not _send(session, "place-opening-supply", {"hex": bases[0], "sp": amount + 1}).ok,
+			"克里米亚 · 初设 SP 不可超出预算")
+		expect.call(_send(session, "place-opening-supply", {"hex": bases[0], "sp": amount}).ok,
+			"克里米亚 · 落位剧本规定的初设补给")
+		expect.call(_send(session, "confirm-setup").ok, "克里米亚 · 布设完成后能确认")
+	var first: Dictionary = session.view()
+	expect.call(first.phase == "opening-first" and first.actor == "axis" and first.state.pendingPlacements.is_empty()
+		and first.state.aircraft.size() == 21, "克里米亚 · 布设后由轴心决定先后且 21 架均已落位")
+	expect.call(_send(session, "choose-opening-first", {"choice": "first"}).ok and session.view().actor == "axis",
+		"克里米亚 · 轴心可选择本方先手")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REINFORCEMENT,
+		"克里米亚 · 开局整备后进入增援")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.MOVEMENT
+		and session.view().state.get("movementFreeFuel", false), "克里米亚 · 核对无到达后打开轴心特殊供油移动窗口")
+	expect.call(not _send(session, "complete-phase").ok, "克里米亚 · 无法跳过未实现的移动")
+
+
+static func _smolensk(expect: Callable) -> void:
+	var opened := Session.open("smolensk", "00-vitebsk", 1977)
+	expect.call(opened.ok, "斯摩棱斯克 · 通用入口装配维捷布斯克")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var request := {"kind": "command", "id": "refit", "revision": 0, "action": {"type": "advance"}}
+	expect.call(session.dispatch(request).ok and session.view().phase == Phase.MOVEMENT,
+		"斯摩棱斯克 · 教学回合依剧本跳过空增援段")
+	expect.call(session.dispatch(request).ok and session.revision() == 1 and session.record().receipts.size() == 1,
+		"斯摩棱斯克 · 重复命令不会推进下一阶段")
+
+
+static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:
+	var request := {"kind": "command", "action": fields.merged({"type": type})}
+	if not seat.is_empty():
+		request["seat"] = seat
+	if not id.is_empty():
+		request["id"] = id
+	return session.dispatch(request)

@@ -33,12 +33,16 @@ static func run(ctx: Dictionary) -> void:
 				"%s 可查，未接会话时拒绝启动" % entry.scenarioId)
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7
-		and by_work.get("crimea", 0) == 7 and locked == 21, "其余三作登记全部数据包，21 项只可查看")
+		and by_work.get("crimea", 0) == 7 and locked == 19, "其余三作登记全部数据包，19 项只可查看")
 
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
 	expect.call(str(vitebsk.get("scene", "")).ends_with("table.tscn")
 		and ResourceLoader.exists(str(vitebsk.get("scene", ""))), "试跑条目指向真实对局场景")
+	for scenario_id: String in ["05-partisan-army", "03-eviction-notice"]:
+		var trial := WorksCatalog.scenario(scenario_id)
+		expect.call(trial.get("status") == "trial" and trial.get("scene") == "res://opening-trial.tscn"
+			and OpeningRequest.validate(OpeningRequest.make(trial)).ok, "%s 可从目录进入开局试跑" % scenario_id)
 
 	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
 	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")

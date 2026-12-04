@@ -9,6 +9,7 @@ const Victory := preload("res://works/smolensk/rules/victory.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const TurnMachine := preload("res://scripts/rules/series/turn_machine.gd")
 const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
@@ -290,15 +291,19 @@ func advance() -> Dictionary:
 		var supply := Supply.close(self)
 		if not supply.ok:
 			return supply
-	var next := Phase.next_phase(state.phase)
-	if next == "":
+	var cursor := {"phase": state.phase, "phasing": state.phasing, "first": scenario.manifest.setup.first}
+	var transition := TurnMachine.advance(cursor, actor(), true, true)
+	if not transition.ok:
+		return transition
+	if transition.value.kind == "turn-end":
 		var trace: RefCounted = board.supply_network(state, "soviet")
 		var outcome := Victory.assess(rule_data().victory, "intro", "turn-end", board.date, true,
 			state.control, func(hex: String, _side: String) -> bool: return trace.has_trace(hex))
 		state.outcome = outcome.value.get("grade", outcome.value.outcome)
 		_log("维捷布斯克结算完成")
 	else:
-		state.phase = Phase.MOVEMENT if next == Phase.REINFORCEMENT else next
+		state.phase = transition.value.cursor.phase
+		state.phasing = transition.value.cursor.phasing
 		state.spent = {}
 		state["stopped"] = {}
 		if state.phase == Phase.SUPPLY:

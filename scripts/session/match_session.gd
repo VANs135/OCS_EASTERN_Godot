@@ -7,11 +7,12 @@ const Match := preload("res://works/smolensk/runtime/match.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
+const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "flip", "fuel", "move", "supply-choose", "supply-forage",
 	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance"]
 
 var _game: RefCounted
-var _revision := 0
+var _record: Dictionary
 var _shown: Dictionary = {}
 
 
@@ -26,20 +27,26 @@ static func open(seed: int, scenario_id := "") -> Dictionary:
 static func from_match(game: RefCounted) -> RefCounted:
 	var session: RefCounted = (load("res://scripts/session/match_session.gd") as GDScript).new()
 	session._game = game
+	session._record = CommandLog.create_record(game.state)
+	session._game.state = session._record.state
 	session._shown = session.project()
 	return session
 
 
 func revision() -> int:
-	return _revision
+	return _record.revision
 
 
 func state() -> Dictionary:
-	return _game.state
+	return _game.state.duplicate(true)
+
+
+func record() -> Dictionary:
+	return _record.duplicate(true)
 
 
 func view() -> Dictionary:
-	return _shown
+	return _shown.duplicate(true)
 
 
 func plan(unit_id: String) -> Dictionary:
@@ -56,20 +63,26 @@ func dispatch(request: Dictionary) -> Dictionary:
 	if kind == "ready":
 		kind = "view"
 	if kind == "view":
-		return Result.success(_shown)
-	if request.has("revision") and int(request.revision) != _revision:
-		return Result.failure("stale_revision", "局面已更新，请重新选择")
+		return Result.success(view())
 	if kind != "command":
 		return Result.failure("invalid_request", "无法识别此操作")
 	var action: Variant = request.get("action")
 	if not action is Dictionary or not action.get("type") is String:
 		return Result.failure("invalid_command_action", "无法识别此操作")
-	var done := _run(action)
-	if not done.ok:
-		return done
-	_revision += 1
+	var command := {"id": request.get("id", "local:%d" % revision()),
+		"expectedRevision": request.get("revision", revision()), "action": action}
+	var accepted := CommandLog.accept_command(_record, "local", command,
+		func(next: Dictionary, _seat: String, order: Dictionary) -> Dictionary:
+			_game.state = next
+			var result := _run(order)
+			return Result.success(_game.state) if result.ok else result)
+	if not accepted.ok:
+		_game.state = _record.state
+		return accepted
+	_record = accepted.value.record
+	_game.state = _record.state
 	_shown = project()
-	return Result.success(_shown)
+	return Result.success(view())
 
 
 func _run(action: Dictionary) -> Dictionary:
@@ -131,7 +144,7 @@ func project() -> Dictionary:
 			"reserve": bool(unit.get("reserve", false)), "exploit": bool(unit.get("exploit", false))})
 	return {
 		"session": "smolensk", "scenarioId": str(_game.scenario.get("scenarioId", "")),
-		"revision": _revision, "phase": str(state.phase), "phasing": str(state.phasing),
+		"revision": revision(), "phase": str(state.phase), "phasing": str(state.phasing),
 		"actor": _game.actor(), "turn": int(state.get("turn", 1)), "date": str(_game.board.date),
 		"outcome": str(state.outcome), "pending": state.pending.duplicate(true),
 		"units": units, "dumps": state.dumps.duplicate(true),

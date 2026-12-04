@@ -1,0 +1,12 @@
+{
+  "weather": {"ground": "freeze", "flight": "none", "ice": true},
+  "bounds": {"panel": "C", "minCol": 31, "maxCol": 48, "minRow": 13, "maxRow": 24},
+  "frontHq": "Sov HQ 2nd Belo Front",
+  "frontPosture": "offensive",
+  "sovietArrival": {"sp": 2, "pax": 1},
+  "initialTokens": [
+    {"side": "soviet", "hex": "C43.17", "tokens": 1},
+    {"side": "axis", "hex": "C31.21", "tokens": 1}
+  ],
+  "source": "TFB Scenario Book, The Partisan Army, pp. 25–26"
+}

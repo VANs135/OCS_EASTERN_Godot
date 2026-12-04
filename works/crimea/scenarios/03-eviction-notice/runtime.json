@@ -1,0 +1,6 @@
+{
+  "firstChooser": "axis",
+  "axisFreeMovementFuel": true,
+  "initialSupplyPlacement": {"axis": "friendly", "soviet": "any"},
+  "source": "Crimea Playbook 5.3, pp. 5–6"
+}

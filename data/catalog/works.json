@@ -206,9 +206,10 @@
           "scenarioId": "05-partisan-army", "number": 5,
           "title": "游击队军团", "titleEn": "The Partisan Army",
           "date": "1944-02-19", "turns": "3", "maps": "C 图东段", "kind": "短剧本",
-          "status": "locked", "modes": ["solo"],
+          "status": "trial", "modes": ["solo"], "entry": "scene",
+          "scene": "res://opening-trial.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
-          "note": "三个回合。指定机场和随机游击队已接入初设，回合流程待接。"
+          "note": "开局试跑可抽取预警单位、设置游击队小径、结算苏军首批补给和补员，进入首个移动阶段。"
         },
         {
           "scenarioId": "06-gomel-kiev-offensive", "number": 6,
@@ -254,9 +255,10 @@
           "scenarioId": "03-eviction-notice", "number": 3,
           "title": "逐客通知", "titleEn": "Eviction Notice",
           "date": "1942-05-08", "turns": "4", "maps": "F 图", "kind": "短剧本",
-          "status": "locked", "modes": ["solo"],
+          "status": "trial", "modes": ["solo"], "entry": "scene",
+          "scene": "res://opening-trial.tscn",
           "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
-          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+          "note": "开局试跑可布设飞机和补给、选择先手，进入首个移动阶段。"
         },
         {
           "scenarioId": "04-sturgeon-catch", "number": 4,
