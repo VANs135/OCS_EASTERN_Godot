@@ -14,6 +14,8 @@ const VALUES := {
 	"fuel.singleUnitT": {"value": 1, "rule": "OCS v4.3 §12.5c-C", "overridableAt": []},
 	"overrun.costMp": {"value": 3, "rule": "OCS v4.3 §8.1a", "overridableAt": []},
 	"rail.additionalUnloadHexes": {"value": [], "rule": "OCS v4.3 §13.3c", "overridableAt": ["work"]},
+	"rail.specialGaugeHexes": {"value": {}, "rule": "OCS v4.3 §13.3c", "overridableAt": ["work"]},
+	"supply.datedSources": {"value": [], "rule": "OCS v4.3 §13.3a", "overridableAt": ["work"]},
 	"combat.antiTank.downgradeFactor": {"value": 1.5, "rule": "OCS v4.3 §9.4e", "overridableAt": []},
 	"airbase.maxLevel": {"value": 3, "rule": "OCS v4.3 §15.2–15.4", "overridableAt": []},
 	"airbase.buildCostTokens": {"value": 4, "rule": "OCS v4.3 §15.2–15.4", "overridableAt": []},

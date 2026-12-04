@@ -1,0 +1,61 @@
+{
+  "schema": "ttw-campaign-scoring-v1",
+  "note": "TTW SR 5.0a 的计分语义。日期、点名格、河段与边缘格进战役包，代码只按来源记账。来源点数仍以各剧本 campaign.vp.sources 为准。",
+  "scenarios": {
+    "01-dnepr-battles": {
+      "occupation": [
+        {"source": "occupation_timed", "date": "1943-10-05", "hexes": ["B41.6", "B42.6"],
+          "reference": "Poltava", "onceKey": "poltava-1943-10-05"}
+      ],
+      "dnieprLine": {"source": "dniepr_line_timed", "date": "1944-02-01",
+        "from": "B4.24", "to": "D44.24", "reference": "Kiev–Dnepropetrovsk",
+        "onceKey": "dniepr-line-1944-02-01"},
+      "nikopol": {"source": "nikopol_timed", "date": "1944-02-01", "hex": "D35.13",
+        "radius": 5, "minimumHexes": 10, "reference": "Nikopol",
+        "onceKey": "nikopol-1944-02-01"},
+      "mapEdge": [
+        {"source": "map_edge_corps_a", "minimumRe": 4, "reference": "A1.18–A1.35",
+          "onceKey": "map-edge-a", "hexes": [
+            "A1.18", "A1.19", "A1.20", "A1.21", "A1.22", "A1.23", "A1.24", "A1.25", "A1.26",
+            "A1.27", "A1.28", "A1.29", "A1.30", "A1.31", "A1.32", "A1.33", "A1.34", "A1.35"
+          ]},
+        {"source": "map_edge_corps_c", "minimumRe": 4, "reference": "C13.01–C19.01",
+          "onceKey": "map-edge-c", "hexes": ["C13.1", "C14.1", "C15.1", "C16.1", "C17.1", "C18.1", "C19.1"]}
+      ],
+      "endCities": {"source": "control_city_end",
+        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]}
+    },
+    "02-gotterdammerung": {
+      "dnieprLine": {"source": "dniepr_line_timed", "date": "1944-02-01",
+        "from": "B4.24", "to": "D44.24", "reference": "Kiev–Dnepropetrovsk",
+        "onceKey": "dniepr-line-1944-02-01"},
+      "nikopol": {"source": "nikopol_timed", "date": "1944-02-01", "hex": "D35.13",
+        "radius": 5, "minimumHexes": 10, "reference": "Nikopol",
+        "onceKey": "nikopol-1944-02-01"},
+      "mapEdge": [
+        {"source": "map_edge_corps_a", "minimumRe": 4, "reference": "A1.18–A1.35",
+          "onceKey": "map-edge-a", "hexes": [
+            "A1.18", "A1.19", "A1.20", "A1.21", "A1.22", "A1.23", "A1.24", "A1.25", "A1.26",
+            "A1.27", "A1.28", "A1.29", "A1.30", "A1.31", "A1.32", "A1.33", "A1.34", "A1.35"
+          ]},
+        {"source": "map_edge_corps_c", "minimumRe": 4, "reference": "C13.01–C19.01",
+          "onceKey": "map-edge-c", "hexes": ["C13.1", "C14.1", "C15.1", "C16.1", "C17.1", "C18.1", "C19.1"]}
+      ],
+      "endCities": {"source": "control_city_end",
+        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]}
+    },
+    "03-red-thunder": {
+      "mapEdge": [
+        {"source": "map_edge_corps_a", "minimumRe": 4, "reference": "A1.18–A1.35",
+          "onceKey": "map-edge-a", "hexes": [
+            "A1.18", "A1.19", "A1.20", "A1.21", "A1.22", "A1.23", "A1.24", "A1.25", "A1.26",
+            "A1.27", "A1.28", "A1.29", "A1.30", "A1.31", "A1.32", "A1.33", "A1.34", "A1.35"
+          ]},
+        {"source": "map_edge_corps_c", "minimumRe": 4, "reference": "C13.01–C19.01",
+          "onceKey": "map-edge-c", "hexes": ["C13.1", "C14.1", "C15.1", "C16.1", "C17.1", "C18.1", "C19.1"]}
+      ],
+      "endCities": {"source": "control_city_end",
+        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]}
+    }
+  }
+}

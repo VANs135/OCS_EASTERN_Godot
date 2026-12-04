@@ -10,6 +10,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 
 const TOKENS_PER_SP := 4
 
@@ -392,17 +393,18 @@ static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tok
 		if not _free(occupied, side, hex) or not (network as RefCounted).has_trace(hex, "truck"):
 			continue
 		_add(sites, hex, side, 0, 2, true, "")
-	# 书明苏军补给城市/入口；B2.35 等按日期开放。
+	# 书明苏军补给城市/入口；B2.35 等按地图包登记的日期逐格开放。
 	for printed: Variant in ["B59.10", "B5.24"]:
 		var hex := str(printed)
 		if _controlled(state, occupied, hex, side) and (network as RefCounted).has_connected_unload_site(hex):
 			_add(sites, hex, side, 0, tokens, false, "")
 	var date := str(state.get("when", {}).get("date", ""))
-	for entry: Array in [["B16.35", "1943-09-26"], ["B2.35", "1943-10-08"],
-			["A50.34", "1944-01-01"], ["A25.35", "1944-02-05"]]:
-		if date < str(entry[1]):
+	for entry: Dictionary in WorkRules.dated_supply_sources(data):
+		if str(entry.get("side", "")) != side or date < str(entry.get("from", "")):
 			continue
-		var hex := str(entry[0])
+		var hex := str(entry.get("hex", ""))
+		if hex == "":
+			continue
 		if _source_controlled(state, data, occupied, side, hex):
 			_add(sites, hex, side, 0, tokens, false, "")
 

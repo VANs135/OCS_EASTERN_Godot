@@ -2,7 +2,7 @@ extends RefCounted
 
 ## TTW 1.2b：地图上的 Point of Interest 格是卸货格。剧本 01 只有 B2.35 与 B9.9
 ## （印刷写作 B2.35 / B9.09）。B2.35 在数据里没有铁路边：它北侧格边是图边单轨，
-## 靠专规点名格（ExitZones.SPECIAL_RAIL_HEXES）当铁路格与离图出入口用。
+## 靠专规点名格（地图包 board-rules.json 的 specialRailHexes）当铁路格与离图出入口用。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
@@ -50,6 +50,11 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not _has_hex(axis_zones, POI_INLAND), "B9.9 在内陆，不是离图格")
 	expect.call(CampaignRailTransport._on_rail({}, data, POI_EDGE, "axis"), "专规点名格按铁路格处理")
 	expect.call(not CampaignRailTransport._on_rail({}, data, POI_EDGE, "soviet"), "专规点名格不属苏军轨距")
+	expect.call(WorkRules.special_gauge(POI_EDGE, data) == "standard"
+		and WorkRules.special_gauge(POI_INLAND, data) == "", "点名单轨格从地图包读出固定轨距")
+	var dated: Array = WorkRules.dated_supply_sources(data)
+	expect.call(dated.size() == 4 and str((dated[2] as Dictionary).get("hex")) == "A50.34",
+		"按日期开放的补给源从地图包读出")
 	_check_unload_command(expect, data)
 
 
@@ -66,6 +71,12 @@ static func _check_unload_command(expect: Callable, data: Dictionary) -> void:
 	expect.call(exception.ok and exception.value ==
 		{"value": [POI_EDGE, POI_INLAND], "layer": "work", "rule": "TTW §1.2b"},
 		"作品覆盖从地图取得两处 POI，出处为 TTW §1.2b")
+	var gauge := CompiledRuleset.constant(work.value, WorkRules.SPECIAL_GAUGE)
+	expect.call(gauge.ok and str(gauge.value.value.get(POI_EDGE, "")) == "standard"
+		and not gauge.value.value.has(POI_INLAND), "点名单轨格进入编译裁定，内陆 POI 不入表")
+	var dated := CompiledRuleset.constant(work.value, WorkRules.DATED_SOURCES)
+	expect.call(dated.ok and (dated.value.value as Array).size() == 4,
+		"按日期开放的补给源进入编译裁定")
 	var base_data := data.duplicate()
 	base_data[WorkRules.DATA_KEY] = series.value
 	var work_data := data.duplicate()

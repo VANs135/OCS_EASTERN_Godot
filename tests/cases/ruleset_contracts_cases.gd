@@ -27,7 +27,8 @@ static func run(ctx: Dictionary) -> void:
 
 
 static func _check_constants(expect: Callable) -> void:
-	var work_overrides := {"rail.additionalUnloadHexes": ["work"]}
+	var work_overrides := {"rail.additionalUnloadHexes": ["work"],
+		"rail.specialGaugeHexes": ["work"], "supply.datedSources": ["work"]}
 	for key: String in Constants.VALUES:
 		expect.call(str(Constants.VALUES[key].rule).begins_with("OCS v4.3 "), "%s 带通规条款前缀" % key)
 		expect.call(Constants.VALUES[key].get("overridableAt", []) == work_overrides.get(key, []),

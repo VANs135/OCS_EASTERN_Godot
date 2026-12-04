@@ -7,12 +7,12 @@ extends RefCounted
 ## 注意：pack 里边的 `rail` 是字符串（"single" 等），不是布尔，判"有铁路"要看非空串。
 
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
+const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const SIDE_GAUGE := {"axis": "standard", "soviet": "wide"}
 
-## 专规点名格：印刷图上该格贴着图边的格边有单轨，但图上该格没有任何铁路邻边，
-## 数据里表达不出来。剧本 01 只有 B2.35（B 图最北缘，北侧格边单轨）。
+## 专规点名格（地图包 `specialRailHexes`）：印刷图上该格贴着图边的格边有单轨，
+## 但图上该格没有任何铁路邻边，数据里表达不出来。剧本 01 只有 B2.35（B 图最北缘，北侧格边单轨）。
 ## 这些格按 1.2a 可作为离图铁路出入口，也可当铁路格装卸货（13.3e）。
-const SPECIAL_RAIL_HEXES := {"B2.35": "standard"}
 
 
 ## 地图几何边缘：邻格少于 6 的格（合版矩形里边缘格只有 2–5 个邻格）。
@@ -33,15 +33,17 @@ static func zones(data: Dictionary, side: String, gauge_override := {}) -> Array
 	var edges: Dictionary = graph.get("edges", {})
 	var gauges: Dictionary = CampaignRail.ledger(graph, gauge_override)
 	var by_hex := _edges_by_hex(edges)
+	var specials := WorkRules.special_gauge_hexes(data)
 	var out: Array = []
 	for hex: Variant in edge_hexes(data):
 		var hx := str(hex)
-		if SPECIAL_RAIL_HEXES.has(hx):
+		if specials.has(hx):
 			# 点名格带固定轨距：只对轨距相同的一方出现，另一方的运输层本来就判不过。
-			if str(SIDE_GAUGE.get(side, "")) != str(SPECIAL_RAIL_HEXES[hx]):
+			var gauge := str(specials[hx])
+			if str(SIDE_GAUGE.get(side, "")) != gauge:
 				continue
 			out.append({"hex": hx, "box": "off:" + hx,
-				"gauge": str(SPECIAL_RAIL_HEXES[hx]), "side": side})
+				"gauge": gauge, "side": side})
 			continue
 		var rows: Array = by_hex.get(hx, [])
 		for row: Array in rows:
@@ -61,6 +63,11 @@ static func is_exit(hex: String, data: Dictionary, side: String, gauge_override 
 		if str(zone.get("hex")) == hex:
 			return true
 	return false
+
+
+## 点名单轨格的轨距；不是点名格时返回空串。
+static func special_gauge(hex: String, data: Dictionary) -> String:
+	return WorkRules.special_gauge(hex, data)
 
 
 static func _rail_of(edge: Dictionary) -> String:

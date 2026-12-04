@@ -445,7 +445,7 @@ static func _on_rail(state: Dictionary, data: Dictionary, hex: String, side: Str
 	if hex == "":
 		return false
 	# 专规点名格：图边单轨、图上无铁路邻边（剧本 01 的 B2.35），按铁路格处理。
-	var special := str(ExitZones.SPECIAL_RAIL_HEXES.get(hex, ""))
+	var special := ExitZones.special_gauge(hex, data)
 	if special != "":
 		return CampaignRail.gauge_side(special) == side
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})

@@ -1,0 +1,12 @@
+{
+  "schema": "ttw-board-rules-v1",
+  "note": "第三冬地图面事实：POI 卸货格、点名单轨格、按日期开放的补给源。格子编号用母库不补零写法（B2.35 / C13.1）。",
+  "pointOfInterestHexes": ["B2.35", "B9.9"],
+  "specialRailHexes": {"B2.35": "standard"},
+  "datedSupplySources": [
+    {"side": "soviet", "hex": "B16.35", "from": "1943-09-26"},
+    {"side": "soviet", "hex": "B2.35", "from": "1943-10-08"},
+    {"side": "soviet", "hex": "A50.34", "from": "1944-01-01"},
+    {"side": "soviet", "hex": "A25.35", "from": "1944-02-05"}
+  ]
+}
