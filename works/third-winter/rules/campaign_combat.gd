@@ -320,6 +320,9 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		var unit: Dictionary = units.get(unit_id, {})
 		if unit.is_empty() or str(unit.get("side", "")) != actor or unit.get("combat") != true:
 			return Result.failure("barrage_battery", "火炮必须是本方地面单位：%s" % unit_id)
+		# TTW 3.3d-B：Regrouping 方面军的单位不得发起炮击。
+		if CampaignPosture.barrage_blocked(state, data, unit):
+			return Result.failure("barrage_posture", "守势方面军的单位不能炮击：%s" % unit_id)
 		# OCS 5.7：预备单位未释放前不能炮击；7.0a：反应阶段只有已释放预备中的炮兵。
 		if unit.has("reserve"):
 			return Result.failure("barrage_reserve", "预备单位不能炮击：%s" % unit_id)
@@ -920,8 +923,12 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		defend += strength
 	var attacker_leader := _leader(attackers, units, data)
 	var defender_leader := _leader(defenders, units, data)
+	var posture_defender_bonus := CampaignPosture.DEFENDING_AR_BONUS \
+		if CampaignPosture.defender_eligible(state, data, defenders) else 0
 	var modifier := CombatTerrain.combat_rating(units[attacker_leader], data) \
-		- CombatTerrain.combat_rating(units[defender_leader], data)
+		- CombatTerrain.combat_rating(units[defender_leader], data) \
+		+ posture_defender_bonus \
+		- CampaignPosture.attack_ar_penalty(state, data, units[attacker_leader])
 	var table_res := Crt.load_table("")
 	if not table_res.get("ok", false):
 		return table_res
@@ -995,6 +1002,9 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 		return paid
 	var plan: Dictionary = paid.value
 	plan["defenderWithheld"] = true
+	# TTW 3.3d-B：Regrouping 边界内、可 trace 的守方免付防御战斗补给。
+	if CampaignPosture.defender_eligible(state, data, defenders):
+		return Result.success(plan)
 	if not defense.is_empty():
 		var payment := CampaignPayments.open(state, data, _opponent(actor))
 		var supplied := SeriesCombatSupply.defend_with_supply(payment.board, payment.ledger, defenders,

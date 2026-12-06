@@ -20,6 +20,7 @@ const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const CampaignSupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
@@ -219,6 +220,10 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("rail_kherson", "本阶段已渡运过赫松渡轮，不能再上铁路")
 	if unit.get("combat") == true and Modes.is_strategic(unit):
 		return Result.failure("rail_unit", "战略模式单位不能登车")
+	# TTW 3.3c：Offensive 方面军 HQ 不能移动；Regrouping HQ 只能铁路移动。
+	var front := CampaignPosture.front_of_hq(state, unit_id)
+	if not front.is_empty() and str(front.get("posture", "")) == "offensive":
+		return Result.failure("rail_posture_front_immobile", "攻势姿态的方面军 HQ 不能移动")
 	# OCS 5.5a：战斗模式的单位无法使用铁路运输。
 	if str(unit.get("mode", "")) == "combat":
 		return Result.failure("rail_mode", "战斗模式单位不能使用铁路")
@@ -264,7 +269,7 @@ static func _load_supply(state: Dictionary, actor: String, action: Dictionary, d
 	if not CampaignSupply.debit_dump(next, actor, hex, tokens):
 		return Result.failure("rail_supply", "该格的补给不足")
 	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
-	ledger["aboardSp"] = {"tokens": tokens, "hex": hex}
+	ledger["aboardSp"] = {"tokens": tokens, "hex": hex, "origin": hex}
 	next["railTransport"] = ledger
 	return Result.success(next)
 
@@ -298,6 +303,11 @@ static func _move_supply(state: Dictionary, actor: String, action: Dictionary, d
 		_rail_blockers(state, data, actor))
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
+	# TTW 3.3b-E：Front HQ 指挥半径内的补给不得运出该方面军边界。
+	var boundary_error := CampaignPosture.supply_transport_error(state, data,
+		str(aboard.get("origin", aboard.get("hex", ""))), str(path.back()))
+	if boundary_error != "":
+		return Result.failure(boundary_error, "该补给受方面军边界限制，不能运出边界")
 	var cost := cargo_cost([{"kind": "sp", "amount": float(tokens) / float(CampaignSupplyTables.TOKENS_PER_SP)}],
 		bool(checked.get("hasTrainbustingZone", false)),
 		bool(checked.get("entirePathMultiTrack", false)))
@@ -335,6 +345,10 @@ static func _unload_supply(state: Dictionary, actor: String, action: Dictionary,
 		if not controlled:
 			return Result.failure("rail_unload_control", "卸货格不在本方控制下")
 		return Result.failure("rail_unload_trace", "卸货格的铁路路径没有通到补给源")
+	var boundary_error := CampaignPosture.supply_transport_error(state, data,
+		str(aboard.get("origin", hex)), hex)
+	if boundary_error != "":
+		return Result.failure(boundary_error, "该补给受方面军边界限制，不能运出边界")
 	var next: Dictionary = state.duplicate(true)
 	CampaignSupply.credit_dump(next, actor, hex, int(aboard.get("tokens", 0)))
 	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
@@ -364,10 +378,23 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
+	var front := CampaignPosture.front_of_hq(state, unit_id)
+	var is_regrouping_front := not front.is_empty() and str(front.get("posture", "")) == "regrouping"
+	if not front.is_empty() and str(front.get("posture", "")) == "offensive":
+		return Result.failure("rail_posture_front_immobile", "攻势姿态的方面军 HQ 不能移动")
+	if is_regrouping_front:
+		var destination_error := CampaignPosture.rail_destination_error(state, data, front, str(path.back()))
+		if destination_error != "":
+			return Result.failure(destination_error, "守势方面军 HQ 的铁路终点不合法")
 	# TTW SR 1.6b：铁路炮兵沿铁路移动不消耗运力，也不受本回合运力上限约束。
 	var arty := _has_ability(unit, data, "railway_gun")
 	var cost: Dictionary = {"cost": 0.0, "byRe": 0.0}
-	if not arty:
+	if is_regrouping_front:
+		# TTW 3.3d-A：Regrouping Front HQ 的铁路转移固定按 5 RE 计，再乘复线/破路倍率。
+		cost = cargo_cost([{"kind": "unit", "re": CampaignPosture.REGROUPING_RAIL_RE,
+			"mobility": "mot", "moveMa": 0}], bool(checked.get("hasTrainbustingZone", false)),
+			bool(checked.get("entirePathMultiTrack", false)))
+	elif not arty:
 		var cargo := [{"kind": "unit", "re": float(unit.get("printedRe", 1)),
 			"mobility": str(unit.get("mobility", "")), "moveMa": float(unit.get("moveMa", 0))}]
 		cost = cargo_cost(cargo, bool(checked.get("hasTrainbustingZone", false)),
@@ -378,6 +405,13 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 		if float(cost.get("cost", 0.0)) > left:
 			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
 				% [float(cost.get("cost", 0.0)), left])
+	if is_regrouping_front:
+		var left_front := remaining(state, side, int(state.get("turn", 1)))
+		if left_front < 0.0:
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+		if float(cost.get("cost", 0.0)) > left_front:
+			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+				% [float(cost.get("cost", 0.0)), left_front])
 	var next: Dictionary = state.duplicate(true)
 	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
 	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
@@ -402,6 +436,11 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 		return Result.failure("rail_aboard", "该单位还没有登车")
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
 	var hex := str(unit.get("hex", ""))
+	var front := CampaignPosture.front_of_hq(state, unit_id)
+	if not front.is_empty() and str(front.get("posture", "")) == "regrouping":
+		var destination_error := CampaignPosture.rail_destination_error(state, data, front, hex)
+		if destination_error != "":
+			return Result.failure(destination_error, "守势方面军 HQ 的铁路终点不合法")
 	var has_node := _has_node(data, hex)
 	# TTW SR 1.6b：铁路炮兵的起止格不必是卸车格。
 	if _has_ability(unit, data, "railway_gun"):

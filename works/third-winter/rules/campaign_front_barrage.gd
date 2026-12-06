@@ -120,7 +120,7 @@ static func placement(state: Dictionary, actor: String, data: Dictionary, number
 		return Result.failure("front_barrage_target", "标记目标格须与苏军战斗单位相邻")
 	if assigned.is_empty():
 		return Result.failure("front_barrage_assignment", "请在苏军增援阶段指定该方面军的集团军 HQ")
-	var command := _command_hexes(state, data, origin)
+	var command := command_hexes(state, data, origin)
 	var network := Supply.network_for(state, data, actor)
 	for id: String in assigned:
 		if command.has(str(units[id].hex)) and network.in_throw_range(id, center):
@@ -178,7 +178,7 @@ static func close(state: Dictionary, actor: String, data: Dictionary) -> Diction
 	return Result.success(next)
 
 
-static func _command_hexes(state: Dictionary, data: Dictionary, start: String) -> Dictionary:
+static func command_hexes(state: Dictionary, data: Dictionary, start: String) -> Dictionary:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var neighbors: Dictionary = graph.get("neighbors", {})
 	var facts := Supply.facts(data, "soviet", _units(state), state.get("opening", {}).get("hexControl", {}))

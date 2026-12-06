@@ -1,32 +1,280 @@
 extends RefCounted
 
-## TTW 3.3d-B：Regrouping Posture 的守势收益与守势炮击规格。
+## TTW 3.3c–e：方面军姿态、切换窗口、计时与移动/炮击限制。
 ##
-## 原文（TTW Exclusive Rules 3.3d-B）：
-## 位于方面军边界内、且能从「位于 Front HQ Command Radius 内、已 Assigned 的
-## Army HQ」取得 trace supply 的单位，享有 +1 防御领队 AR、免付守方战斗补给、
-## 不得发起炮击；若轴心攻击这些单位，则在战斗序列第 2 步（OCS 9.2）后对每个
-## 攻击堆免费打一次 12-16 列、无修正的炮击，不需火炮在射程内、不需补给，
-## 适用于 overrun 与普通战斗。
+## 原文（TTW Exclusive Rules 3.3c–e）：
+## - Offensive 只能在苏军增援阶段开始时切换，最多两个方面军同时处于 Offensive；
+##   Offensive Front HQ 不能移动，只有 Offensive 方面军可以用炮兵标记。
+## - Regrouping 只能在苏军增援阶段结束时切换；Front HQ 可沿铁路移动，费用 5 RE，
+##   不能停在另一 Front HQ 20 格内、不能停在有补给的轴心战斗单位 5 格内；
+##   1/2 乌克兰不得南于 C/D 图 xx.25，3/4 乌克兰不得北于 A/B 图 xx.05，
+##   1944-04-01 后 2 乌克兰可到 C/D 图 xx.20（含）。
+## - Offensive 至少 3 回合、最多 9 回合；Regrouping 至少 3 回合。
+## - 随机事件可改写 `lockOffensiveUntilTurn` 与 `maxOffensiveTurns`。
 ##
-## 数据缺口（Q07）：01 数据包没有方面军边界几何与 Assigned Army HQ 关系。
-## 因此本模块只落规格与资格谓词；要接入 `campaign_combat.gd` 的战斗序列，
-## 必须先由地图/剧本数据补出 `frontBoundaries` 与 `assignedArmyHqs`。
+## 本模块只落可从现有数据判定的部分：Front HQ、姿态、计时、切换、Front HQ 移动、
+## 炮击资格与进攻 AR。方面军边界/Army HQ 隶属的守势收益仍走 `campaign_posture`
+## 既有的 `benefit_eligible` 判据，边界几何由剧本数据补入后自动生效。
+
+const Result := preload("res://scripts/core/result.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+
+const TYPE_CHANGE := "change-campaign-front-posture"
+const POSTURES := ["offensive", "regrouping"]
+const MAX_OFFENSIVE := 2
+const MIN_TURNS := 3
+const MAX_OFFENSIVE_TURNS := 9
+const REGROUPING_RAIL_RE := 5.0
+const OTHER_FRONT_HQ_DISTANCE := 20
+const AXIS_COMBAT_DISTANCE := 5
 
 const DEFENSIVE_BARRAGE := {
-	"table": "barrage",
-	"column": "12-16",
-	"shifts": 0,
-	"supplyCost": 0,
-	"requiresArtillery": false,
-	"timing": "after-combat-sequence-step-2",
-	"appliesTo": ["combat", "overrun"],
-	"per": "attacking-stack",
+	"table": "barrage", "column": "12-16", "shifts": 0, "supplyCost": 0,
+	"requiresArtillery": false, "timing": "after-combat-sequence-step-2",
+	"appliesTo": ["combat", "overrun"], "per": "attacking-stack",
 }
-
 const DEFENDING_AR_BONUS := 1
 const ATTACKING_AR_PENALTY := 2
 const ATTACK_SUPPLY_LIMIT_PER_TURN := 2
+
+
+static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	if actor != "soviet":
+		return Result.failure("campaign_posture_side", "只有苏军可以调整方面军姿态")
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "reinforcement" or str(cursor.get("phasing", "")) != "soviet":
+		return Result.failure("campaign_posture_phase", "方面军姿态只在苏军增援阶段调整")
+	var target := str(action.get("posture", ""))
+	if target not in POSTURES:
+		return Result.failure("campaign_posture_target", "姿态必须是 offensive 或 regrouping")
+	var number := int(action.get("front", 0))
+	var front := front_by_number(state, number)
+	if front.is_empty():
+		return Result.failure("campaign_posture_front", "请选择剧本中的苏军方面军")
+	if str(front.get("posture", "")) == target:
+		return Result.failure("campaign_posture_same", "该方面军已处于此姿态")
+	var checked := _check_switch(state, front, str(front.get("posture", "")), target, int(state.get("turn", 1)))
+	if not checked.ok:
+		return checked
+	var next: Dictionary = state.duplicate(true)
+	var next_front := front_by_number(next, number)
+	next_front["posture"] = target
+	next_front["turnsInPosture"] = 1
+	next_front["postureChangedTurn"] = int(state.get("turn", 1))
+	var log: Array = (next.get("campaign", {}).get("postureChangeLog", []) as Array).duplicate(true)
+	log.append({"front": number, "from": str(front.get("posture", "")), "to": target,
+		"turn": int(state.get("turn", 1)), "revision": int(state.get("revision", 0)) + 1})
+	var campaign: Dictionary = next.get("campaign", {})
+	campaign["postureChangeLog"] = log
+	next["campaign"] = campaign
+	return Result.success(next)
+
+
+static func _check_switch(state: Dictionary, front: Dictionary, current: String, target: String, turn: int) -> Dictionary:
+	if target == "offensive":
+		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
+		if str(state.get("reinforcement", {}).get("stage", "")) != "ordinary" \
+				or str(window.get("segment", "")) != "scheduled" \
+				or not (window.get("settledOrders", []) as Array).is_empty():
+			return Result.failure("campaign_posture_window", "Offensive 只能在苏军增援阶段开始时切换")
+		if offensive_count(state) >= MAX_OFFENSIVE:
+			return Result.failure("campaign_posture_limit", "同时最多两个方面军处于 Offensive")
+		var lock: Variant = front.get("lockOffensiveUntilTurn")
+		if lock != null and turn < int(lock):
+			return Result.failure("campaign_posture_locked", "该方面军仍受随机事件的进攻锁定")
+		if int(front.get("turnsInPosture", 0)) < int(front.get("minTurnsInPosture", MIN_TURNS)):
+			return Result.failure("campaign_posture_minimum", "该方面军尚未完成当前姿态的最短 3 回合")
+		return Result.success({})
+	if target == "regrouping":
+		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
+		var end_ok := str(window.get("segment", "")) == "rebuild-consolidate" \
+			or str(state.get("reinforcement", {}).get("stage", "")) == "closing"
+		if not end_ok:
+			return Result.failure("campaign_posture_window", "Regrouping 只能在苏军增援阶段结束时切换")
+		if int(front.get("turnsInPosture", 0)) < int(front.get("minTurnsInPosture", MIN_TURNS)) \
+				or (current == "offensive" and int(front.get("turnsInPosture", 0)) < MIN_TURNS):
+			return Result.failure("campaign_posture_minimum", "该方面军尚未完成当前姿态的最短 3 回合")
+		return Result.success({})
+	return Result.failure("campaign_posture_target", "未知方面军姿态")
+
+
+static func required(state: Dictionary) -> Array:
+	var due := []
+	for front: Dictionary in fronts(state):
+		if str(front.get("posture", "")) == "offensive" \
+				and int(front.get("turnsInPosture", 0)) >= int(front.get("maxOffensiveTurns", MAX_OFFENSIVE_TURNS)):
+			due.append(int(front.get("front", 0)))
+	return due
+
+
+static func advance_posture(state: Dictionary) -> void:
+	if int(state.get("turn", 1)) <= 1:
+		return
+	var next_fronts := fronts(state).duplicate(true)
+	for front: Dictionary in next_fronts:
+		front["turnsInPosture"] = int(front.get("turnsInPosture", 0)) + 1
+	_set_campaign_field(state, "fronts", next_fronts)
+
+
+static func fronts(state: Dictionary) -> Array:
+	return state.get("campaign", {}).get("fronts", [])
+
+
+static func front_by_number(state: Dictionary, number: int) -> Dictionary:
+	for front: Dictionary in fronts(state):
+		if int(front.get("front", 0)) == number:
+			return front
+	return {}
+
+
+static func front_of_hq(state: Dictionary, hq_id: String) -> Dictionary:
+	for front: Dictionary in fronts(state):
+		if str(front.get("hqId", "")) == hq_id:
+			return front
+	return {}
+
+
+static func front_of_hex(state: Dictionary, hex: String) -> int:
+	return int((state.get("campaign", {}).get("frontBoundaries", {})
+		.get("ownership", {}) as Dictionary).get(hex, 0))
+
+
+static func offensive_count(state: Dictionary) -> int:
+	var count := 0
+	for front: Dictionary in fronts(state):
+		if str(front.get("posture", "")) == "offensive":
+			count += 1
+	return count
+
+
+static func posture_of_unit(state: Dictionary, unit: Dictionary) -> String:
+	var hq := front_of_hq(state, str(unit.get("id", "")))
+	return str(hq.get("posture", ""))
+
+
+## Front HQ 的地面移动限制：Offensive 不能移动；Regrouping 只能走铁路。
+static func ground_move_blocked(state: Dictionary, unit: Dictionary, unit_id: String = "") -> String:
+	if unit.get("hqKind") != "front":
+		return ""
+	var id := unit_id if unit_id != "" else str(unit.get("id", ""))
+	var front := front_of_hq(state, id)
+	if front.is_empty():
+		return ""
+	if str(front.get("posture", "")) == "offensive":
+		return "campaign_posture_front_immobile"
+	if str(front.get("posture", "")) == "regrouping":
+		return "campaign_posture_front_rail_only"
+	return ""
+
+
+## 3.3d-A：Regrouping Front HQ 的铁路终点限制。
+static func rail_destination_error(state: Dictionary, data: Dictionary, front: Dictionary, hex: String) -> String:
+	if hex == "":
+		return "campaign_posture_front_destination"
+	var row := _map_row(hex)
+	var letter := hex.substr(0, 1).to_upper()
+	var number := int(front.get("front", 0))
+	if number in [1, 2] and letter in ["C", "D"]:
+		var south_limit := 20 if number == 2 and _after_april_first(state) else 25
+		if row > south_limit:
+			return "campaign_posture_front_latitude"
+	if number in [3, 4] and letter in ["A", "B"] and row < 5:
+		return "campaign_posture_front_latitude"
+	for other: Dictionary in fronts(state):
+		if int(other.get("front", 0)) == number:
+			continue
+		var hq: Dictionary = state.get("opening", {}).get("units", {}).get(str(other.get("hqId", "")), {})
+		var other_hex := str(hq.get("hex", ""))
+		if other_hex != "" and _distance(hex, other_hex) <= OTHER_FRONT_HQ_DISTANCE:
+			return "campaign_posture_front_hq_distance"
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
+			continue
+		var unit_hex := str(unit.get("hex", ""))
+		if unit_hex == "":
+			continue
+		if _distance(hex, unit_hex) <= AXIS_COMBAT_DISTANCE:
+			return "campaign_posture_front_axis_distance"
+	return ""
+
+
+static func rail_cost(front: Dictionary) -> float:
+	return REGROUPING_RAIL_RE if str(front.get("posture", "")) == "regrouping" else -1.0
+
+
+## 3.3b-E：Front HQ 指挥半径内的补给不得经铁路/运输点运出该方面军边界。
+## 无边界或起点不在任何 Front HQ 指挥半径内时返回空串（不启用）。
+static func supply_transport_error(state: Dictionary, data: Dictionary, origin: String,
+		destination: String) -> String:
+	if origin == "" or destination == "" or front_of_hex(state, origin) <= 0:
+		return ""
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for front: Dictionary in fronts(state):
+		var hq: Dictionary = units.get(str(front.get("hqId", "")), {})
+		var hq_hex := str(hq.get("hex", ""))
+		if hq_hex == "":
+			continue
+		if not FrontBarrage.command_hexes(state, data, hq_hex).has(origin):
+			continue
+		if front_of_hex(state, destination) != int(front.get("front", 0)):
+			return "campaign_posture_supply_boundary"
+		return ""
+	return ""
+
+
+## 3.3d-B/C：Regrouping 方面军边界内、可取得 trace 的单位不得发起炮兵弹幕。
+static func barrage_blocked(state: Dictionary, data: Dictionary, unit: Dictionary) -> bool:
+	return benefit_eligible(unit_facts(state, data, unit))
+
+
+## 3.3d-B：来自 Regrouping 方面军边界内、可取得 trace 的进攻单位领队 AR -2。
+static func attack_ar_penalty(state: Dictionary, data: Dictionary, unit: Dictionary) -> int:
+	return ATTACKING_AR_PENALTY if benefit_eligible(unit_facts(state, data, unit)) else 0
+
+
+static func _map_row(hex: String) -> int:
+	var dot := hex.find(".")
+	if dot < 0:
+		return -1
+	return int(hex.substr(dot + 1))
+
+
+static func _after_april_first(state: Dictionary) -> bool:
+	var date := str(state.get("when", {}).get("date", ""))
+	if date.length() < 10:
+		return false
+	var month := int(date.substr(5, 2))
+	var day := int(date.substr(8, 2))
+	return month > 4 or (month == 4 and day >= 1)
+
+
+## 平面六角距离；A/B/C/D 图幅偏移与岸别模块一致。
+static func _distance(a: String, b: String) -> int:
+	var left := _plane(a)
+	var right := _plane(b)
+	return (absi(left.x - right.x) + absi(left.y - right.y) + absi(left.z - right.z)) / 2
+
+
+static func _plane(hex: String) -> Vector3i:
+	var letter := hex.substr(0, 1).to_upper()
+	var dot := hex.find(".")
+	var col := int(hex.substr(1, dot - 1))
+	var row := int(hex.substr(dot + 1))
+	var q := col
+	var r := row - int(floor(float(col - 1) / 2.0))
+	if letter == "B":
+		q += 62
+	elif letter == "C":
+		r -= 34
+	elif letter == "D":
+		q += 62
+		r -= 34
+	var x := q
+	var z := r
+	var y := -x - z
+	return Vector3i(x, y, z)
 
 
 ## 资格谓词：边界内、从 Assigned Army HQ 可 trace、该 Army HQ 在 Front HQ
@@ -38,7 +286,6 @@ static func benefit_eligible(facts: Dictionary) -> bool:
 		and str(facts.get("posture", "")) == "regrouping"
 
 
-## 轴心攻击符合资格的单位时，对每个攻击堆各安排一次守势炮击（同一格去重）。
 static func defensive_barrages(attacking_stacks: Array, defender_eligible: bool) -> Array:
 	if not defender_eligible:
 		return []
@@ -50,7 +297,6 @@ static func defensive_barrages(attacking_stacks: Array, defender_eligible: bool)
 	return targets
 
 
-## 数据是否已具备判定资格所需的事实；01 当前为 false，作为缺口哨兵。
 static func posture_data_available(data: Dictionary) -> bool:
 	var scenario: Variant = data.get("view", {}).get("scenario", {})
 	if not scenario is Dictionary:
@@ -59,9 +305,6 @@ static func posture_data_available(data: Dictionary) -> bool:
 	return view.has("frontBoundaries") and view.has("assignedArmyHqs")
 
 
-## 取某单位的四项资格事实。优先读结构化 postureFacts[hex]；否则只从边界归属
-## 与方面军姿态推导，“从编属 Army HQ 可 trace”“Army HQ 在指挥半径内”缺省为
-## false（未降级猜测，保持 D0）。
 static func unit_facts(state: Dictionary, data: Dictionary, unit: Dictionary) -> Dictionary:
 	var hex := str(unit.get("hex", ""))
 	var scenario_value: Variant = data.get("view", {}).get("scenario", {})
@@ -72,18 +315,36 @@ static func unit_facts(state: Dictionary, data: Dictionary, unit: Dictionary) ->
 		var given: Dictionary = (explicit[hex] as Dictionary).duplicate(true)
 		given["hex"] = hex
 		return given
-	var turn := int(state.get("turn", 1))
-	var front_id := _front_of_hex(scenario, hex, turn)
+	var state_front := front_of_hex(state, hex)
+	var front_id := str(state_front) if state_front > 0 else _front_of_hex(scenario, hex, int(state.get("turn", 1)))
+	var front := front_by_number(state, int(front_id)) if front_id != "" else {}
+	var in_radius := false
+	var trace := false
+	if not front.is_empty():
+		var units: Dictionary = state.get("opening", {}).get("units", {})
+		var front_hq: Dictionary = units.get(str(front.get("hqId", "")), {})
+		var command := FrontBarrage.command_hexes(state, data, str(front_hq.get("hex", "")))
+		var network := CampaignSupply.network_for(state, data, "soviet")
+		var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
+		for army_id: String in assignments:
+			if int(assignments[army_id]) != int(front.get("front", 0)):
+				continue
+			var army: Dictionary = units.get(army_id, {})
+			if army.is_empty() or not command.has(str(army.get("hex", ""))):
+				continue
+			in_radius = true
+			if network.in_throw_range(army_id, hex):
+				trace = true
+				break
 	return {
 		"hex": hex,
 		"withinFrontBoundary": front_id != "",
-		"traceFromAssignedArmyHq": false,
-		"armyHqInCommandRadius": false,
-		"posture": _posture(scenario, front_id),
+		"traceFromAssignedArmyHq": trace,
+		"armyHqInCommandRadius": in_radius,
+		"posture": str(front.get("posture", "")),
 	}
 
 
-## 守方任一单位满足四项条件即触发（原文 “units which meet these conditions”）。
 static func defender_eligible(state: Dictionary, data: Dictionary, defenders: Array) -> bool:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for raw: Variant in defenders:
@@ -93,8 +354,6 @@ static func defender_eligible(state: Dictionary, data: Dictionary, defenders: Ar
 	return false
 
 
-## 战斗序列第 2 步（OCS 9.2）后的守势炮击计划：每个攻击堆各一次 12-16 栏、
-## 无修正、0 补给、不需炮兵在射程内。数据不足时返回空数组，盘面不变。
 static func plan_defensive_barrages(state: Dictionary, data: Dictionary, attacker_side: String,
 		attackers: Array, defenders: Array) -> Array:
 	if attacker_side != "axis" or not defender_eligible(state, data, defenders):
@@ -129,10 +388,7 @@ static func _front_of_hex(scenario: Dictionary, hex: String, turn: int) -> Strin
 	return ""
 
 
-static func _posture(scenario: Dictionary, front_id: String) -> String:
-	if front_id == "":
-		return ""
-	for raw: Variant in (scenario.get("fronts", []) as Array):
-		if raw is Dictionary and str((raw as Dictionary).get("frontId", "")) == front_id:
-			return str((raw as Dictionary).get("posture", ""))
-	return ""
+static func _set_campaign_field(state: Dictionary, key: String, value: Variant) -> void:
+	var campaign: Dictionary = state.get("campaign", {})
+	campaign[key] = value
+	state["campaign"] = campaign

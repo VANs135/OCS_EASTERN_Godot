@@ -16,6 +16,8 @@ const CampaignWeather := preload("res://works/third-winter/rules/campaign_weathe
 const CampaignTurnEngine := preload("res://works/third-winter/rules/campaign_turn_engine.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
@@ -193,6 +195,12 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if kind == CampaignRvgk.TYPE_MARKER_MOVE:
 		return CampaignRvgk.marker_move(state, data, str(action.get("boxId", "")),
 			action.get("path", []))
+	# TTW 3.3b：方面军边界与 Army HQ 最低编成；边界在苏军增援阶段一次提交。
+	if kind == CampaignFrontBoundary.TYPE_SET:
+		return CampaignFrontBoundary.apply(state, actor, action, data)
+	# TTW 3.3c–e：方面军姿态切换只在苏军增援阶段的首/尾窗口开放，先在阶段路由前接管。
+	if kind == CampaignPosture.TYPE_CHANGE:
+		return CampaignPosture.apply(state, actor, action, data)
 	# TTW 2.4a 要塞宣布可在敌方移动段立即执行，故在阶段路由之前接管。
 	if kind == CampaignFortress.TYPE_DECLARE:
 		return CampaignFortress.apply(state, actor, action, data)
@@ -221,6 +229,11 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if str(cursor.get("phase", "")) == "reinforcement":
 		if str(state.get("reinforcement", {}).get("stage", "")) in ["ordinary", "closing"]:
 			return CampaignReinforcement.apply(state, actor, action, data)
+		if kind == REINFORCEMENT_OPENING_ACTION:
+			var advanced := state.duplicate(true)
+			CampaignPosture.advance_posture(advanced)
+			return CampaignTurnEngine.close_reinforcement_opening(advanced, actor, kind,
+				REINFORCEMENT_OPENING_ACTION)
 		return CampaignTurnEngine.close_reinforcement_opening(state, actor, kind,
 			REINFORCEMENT_OPENING_ACTION)
 	if str(cursor.get("phase", "")) == "movement":

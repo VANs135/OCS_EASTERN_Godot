@@ -11,6 +11,7 @@ const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -239,6 +240,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		for front: Dictionary in FrontBarrage.fronts(state, data):
 			if str(front.get("hqId", "")) == unit_id and front.get("posture") == "offensive":
 				return _refuse("movement_offensive_front", "攻势姿态的方面军 HQ 不能移动")
+			if str(front.get("hqId", "")) == unit_id and front.get("posture") == "regrouping":
+				return _refuse("movement_regrouping_front_rail", "守势姿态的方面军 HQ 只能铁路移动")
 	# OCS 7.0a：反应阶段只有已释放的预备可以移动。
 	if reaction and unit.get("released", false) != true:
 		return _refuse("movement_reserve_release", "反应阶段只有已释放的预备可以移动")
@@ -499,6 +502,10 @@ static func _ferry_supply(state: Dictionary, actor: String, action: Dictionary,
 	if not CampaignKherson.zoc_clear(CampaignSupply.facts(data, actor,
 			state.get("opening", {}).get("units", {}), state.get("opening", {}).get("hexControl", {}))):
 		return _refuse("kherson_zoc", CampaignKherson.message("kherson_zoc"))
+	# TTW 3.3b-E：Front HQ 指挥半径内的补给不得运出方面军边界。
+	var boundary_error := CampaignPosture.supply_transport_error(state, data, from, to)
+	if boundary_error != "":
+		return _refuse(boundary_error, "该补给受方面军边界限制，不能运出边界")
 	var re := float(tokens) / 4.0
 	if CampaignKherson.capacity_error(state, re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
