@@ -1,0 +1,13 @@
+{
+  "schema": "ttw-campaign-scenario-rules-v1",
+  "note": "只对单个剧本生效、又不在 5.0a 计分语义里的专规条目。格号用地图包的不补零写法。",
+  "scenarios": {
+    "07-hubes-pocket": {
+      "hqRelocation": {
+        "side": "axis",
+        "definition": "hq:id:4146",
+        "label": "1 Pz A HQ 一次性转移"
+      }
+    }
+  }
+}

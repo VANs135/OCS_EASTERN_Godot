@@ -25,6 +25,7 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -488,6 +489,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				rows.append_array(_rvgk_marker_rows(state, data, revision))
 			if str(cursor.get("phasing", "")) == "axis":
 				rows.append_array(_kg_marker_rows(state, data, selection, revision))
+				var relocation := CampaignScenarioRules.offer(state, data, selection)
+				if not relocation.is_empty():
+					rows.append({"key": "action:%d:hq-relocation" % revision,
+						"label": relocation.label, "actions": [relocation.action]})
 			var stack := _stack_action(state, data, str(cursor.get("phasing", "")), selection, revision)
 			if not stack.is_empty():
 				rows.append(stack)

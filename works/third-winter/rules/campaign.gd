@@ -29,6 +29,7 @@ const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_kampfgruppe.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignEvents := preload("res://works/third-winter/rules/campaign_events.gd")
 const CampaignInitiative := preload("res://works/third-winter/rules/campaign_initiative.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
@@ -194,6 +195,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 2.4a 要塞宣布可在敌方移动段立即执行，故在阶段路由之前接管。
 	if kind == CampaignFortress.TYPE_DECLARE:
 		return CampaignFortress.apply(state, actor, action, data)
+	# 剧本专规（07 的 1 Pz A HQ 一次性转移）跨阶段路由前接管，校验仍看 cursor。
+	if kind == CampaignScenarioRules.TYPE_RELOCATE_HQ:
+		return CampaignScenarioRules.apply(state, actor, action, data)
 	# OCS 8.0 突袭与 TTW 2.4e KG 反应跨阶段（移动/反应/进击），在阶段路由之前接管。
 	if kind == CampaignOverrun.TYPE_OVERRUN:
 		return CampaignOverrun.apply(state, actor, action, data,

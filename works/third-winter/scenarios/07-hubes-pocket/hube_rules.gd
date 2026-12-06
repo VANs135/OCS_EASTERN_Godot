@@ -17,6 +17,9 @@ const POSTURES := [
 ]
 const FORTRESSES := ["A14.22"]
 const MOVEMENT_BOUNDS := {"northOfRow": 25, "dnestr": ["A2.21", "A34.01"]}
+## 07 专规：1 Pz A HQ 在轴心移动阶段可转移一次且仅一次，直接放到战区内另一个可卸车格，
+## 视作铁路移动（剧本书 p.49）。
+const HQ_RELOCATION := {"side": "axis", "definition": "hq:id:4146", "label": "1 Pz A HQ 一次性转移"}
 const VICTORY := {"type": "vp_threshold", "startQualifyingUnits": 76, "perUnits": 4, "perPoints": 1,
 	"major": 10, "minor": 7, "draw": 5, "tarnopol": "A14.22", "tarnopolPoints": 3, "hqDestroyedPoints": -1}
 const NO_RAIL_CAP := true
