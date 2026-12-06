@@ -4,7 +4,7 @@ extends RefCounted
 ## 只有把整本剧本从初设跑到终局才会撞见（01 第 36／48 回合、03 第 2 回合都栽在这里）。
 ## 所以把判据前置成秒级数据检查，不用等端到端 walker。
 ##
-## 覆盖四类：
+## 覆盖日程绑定、到达算子定义和通道形状：
 ## ① 已分类的到达/撤编/进堆订单必须逐条绑定（缺绑定 → `base_status` 判 counter-unavailable）；
 ## ② 飞机到达只能走 `airbase`（其余通道在到达判定里直接返回空表）；
 ## ③ 通道形状必须对：掷骰到达的内层通道仍是合法通道；
@@ -45,18 +45,19 @@ static func _check_pack(expect: Callable, path: String) -> void:
 	var reinforcement: Dictionary = view.get("reinforcement", {})
 	var schedule: Dictionary = reinforcement.get("schedule", {})
 	var bindings: Dictionary = reinforcement.get("bindings", {})
+	var definitions: Dictionary = view.get("catalog", {}).get("definitions", {})
 	var supply: Dictionary = _supply_ids(reinforcement)
 	expect.call(not schedule.is_empty(), "%s 有增援日程" % label)
 	for turn: String in schedule:
 		for side: String in schedule[turn]:
 			for row: Variant in schedule[turn][side]:
 				if row is Dictionary:
-					_check_order(expect, label, row as Dictionary, bindings, supply)
+					_check_order(expect, label, row as Dictionary, bindings, supply, definitions)
 	_check_supply_orders(expect, label, reinforcement, schedule)
 
 
 static func _check_order(expect: Callable, label: String, order: Dictionary, bindings: Dictionary,
-		supply: Dictionary) -> void:
+		supply: Dictionary, definitions: Dictionary) -> void:
 	var id := str(order.get("id", ""))
 	var status := str(order.get("status", ""))
 	var kind := str((order.get("operation", {}) as Dictionary).get("kind", ""))
@@ -75,6 +76,9 @@ static func _check_order(expect: Callable, label: String, order: Dictionary, bin
 	# 撤编令与进堆没有落点，只有到达令才带通道形状。
 	if kind != "arrival":
 		return
+	if counter_kind != "marker" and not supply.has(id):
+		var definition := str(order.get("definition", ""))
+		expect.call(definitions.has(definition), "%s 到达算子 %s 有目录定义" % [tag, definition])
 	var channel := (order.get("operation", {}) as Dictionary).get("channel", {}) as Dictionary
 	# 飞机落点只认机场；但可选规则 4.1 点名“Lviv 或西缘”的批次按原通道落地（作品暂缺机场补给数据时也走这条）。
 	if counter_kind == "aircraft":
