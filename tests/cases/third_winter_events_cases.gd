@@ -74,14 +74,19 @@ static func _check_auto_initiative(expect: Callable, data: Dictionary) -> void:
 
 
 static func _check_once(expect: Callable, data: Dictionary) -> void:
-	# common 12–13 = Dispute，once：第一次判 pending（效果未实现），第二次作 no event。
+	# common 12–13 = Dispute，once：第一次落方面军进攻锁定，第二次作 no event。
 	var first := Events.apply(_state(data, 12), "axis", {"type": TYPE}, data)
 	expect.call(first.ok, first.get("errorMessage", "common 12 可结算"))
 	if not first.ok:
 		return
 	var first_log: Dictionary = first.value.eventLog[first.value.eventLog.size() - 1]
-	expect.call(str(first_log.outcome) == "pending" and (first_log.pending as Array).size() == 1,
-		"未实现效果记 pending 而不丢弃")
+	expect.call(str(first_log.outcome) == "settled" and (first_log.pending as Array).is_empty(),
+		"C-12-13 已接入方面军进攻锁定")
+	expect.call(int(first.value.campaign.events.modifiers.get("frontOffensiveLockUntil", 0)) >= 2,
+		"C-12-13 写入本回合与下回合的进攻锁定")
+	for front: Dictionary in first.value.campaign.fronts:
+		expect.call(int(front.get("lockOffensiveUntilTurn", 0)) >= 2,
+			"C-12-13 每个苏军方面军都带锁定回合")
 	var again_state: Dictionary = first.value
 	again_state.cursor = {"first": "axis", "phasing": "axis", "phase": "pre-turn", "segment": "random-event",
 		"event": {"table": "common", "code": 13}}

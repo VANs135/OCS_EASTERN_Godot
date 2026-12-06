@@ -103,8 +103,13 @@ static func _check_printed_replacements(expect: Callable) -> void:
 		expect.call(settled.ok and ReplacementBank.available(settled.value, entry[2]) == entry[3],
 			"印刷事件 %s:%d 奖励正确入账" % [entry[0], entry[1]])
 		if settled.ok and entry[0] == "common" and entry[1] == 35:
-			expect.call(settled.value.campaign.events.pending[0].effect.ref == "Sov B-25",
-				"C-35 记录算子到达义务，独立于 Air 点数")
+			var log35: Dictionary = settled.value.eventLog.back()
+			var handled := false
+			if (log35.pending as Array).is_empty():
+				handled = settled.value.opening.pieces.size() == 1
+			else:
+				handled = str((log35.pending as Array)[0].get("error", "")) == "air-base-missing"
+			expect.call(handled, "C-35 已执行；无机场时只留缺基地义务")
 	var surrendered := _event_state(45, 14)
 	surrendered.cursor.event.table = "rare"
 	surrendered["rumaniaSurrendered"] = true
@@ -125,7 +130,8 @@ static func _check_printed_rows(expect: Callable, data: Dictionary) -> void:
 			var settled := Campaign.apply(state, "soviet", {"type": "resolve-campaign-event"}, data)
 			var logged: Dictionary = settled.value.eventLog.back() if settled.ok else {}
 			expect.call(logged.get("id") == row.id and str(logged.get("outcome")) in
-				["settled", "pending", "partially-settled"], "印刷事件 %s 有明确结算状态" % row.id)
+				["settled", "pending", "partially-settled", "precondition-year", "already-used"],
+				"印刷事件 %s 有明确结算状态" % row.id)
 			total += 1
 	expect.call(total == 46, "普通与稀有表的 46 条事件均经结算入口")
 

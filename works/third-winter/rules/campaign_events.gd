@@ -7,6 +7,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
+const EventEffects := preload("res://works/third-winter/rules/campaign_event_effects.gd")
 
 const TYPE_RESOLVE := "resolve-campaign-event"
 
@@ -36,6 +37,10 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	else:
 		log.id = str(entry.get("id", ""))
 		var max_uses := int(entry.get("maxUses", 1 if entry.get("once") == true else 0))
+		# 效果级 maxUses（如 C-23 首次给飞机、之后给 Air Repl）也要参与事件用量计数。
+		for raw_effect: Variant in entry.get("effects", []):
+			if raw_effect is Dictionary:
+				max_uses = maxi(max_uses, int((raw_effect as Dictionary).get("maxUses", 0)))
 		var uses: Dictionary = next.get("eventUses", {})
 		var count := int(uses.get(key, 1 if used.has(key) else 0))
 		if max_uses > 0 and count >= max_uses:
@@ -47,7 +52,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 				if pre.has("detail"):
 					log["detail"] = pre.detail
 			else:
-				var effects := _apply_effects(next, entry)
+				var effects := _apply_effects(next, entry, data)
 				log.applied = effects.applied
 				log.pending = effects.pending
 				if not log.pending.is_empty():
@@ -127,7 +132,7 @@ static func _preconditions_ok(state: Dictionary, entry: Dictionary) -> Dictionar
 	return {"ok": true}
 
 
-static func _apply_effects(state: Dictionary, entry: Dictionary) -> Dictionary:
+static func _apply_effects(state: Dictionary, entry: Dictionary, data: Dictionary) -> Dictionary:
 	var applied := []
 	var pending := []
 	var effects: Variant = entry.get("effects")
@@ -197,7 +202,15 @@ static func _apply_effects(state: Dictionary, entry: Dictionary) -> Dictionary:
 			state["eventFlags"] = flags
 			applied.append(effect.duplicate(true))
 		else:
-			pending.append(effect)
+			var outcome := EventEffects.apply(state, effect, entry, data)
+			if outcome.ok:
+				var done: Dictionary = effect.duplicate(true)
+				done["resolvedBy"] = "campaign-event-effects"
+				applied.append(done)
+			else:
+				var blocked: Dictionary = effect.duplicate(true)
+				blocked["error"] = str(outcome.get("error", "effect-unavailable"))
+				pending.append(blocked)
 	return {"applied": applied, "pending": pending}
 
 
