@@ -157,6 +157,8 @@ static func _axis_record(data: Dictionary) -> Dictionary:
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "reinforcement"}
 	record.state.reinforcement = {"stage": "ordinary",
 		"window": {"settledOrders": [], "segment": "scheduled", "rolls": []}}
+	# 2.4c 的装甲损失检定另有用例；这里固定为“已掷、无事”，避免随机数干扰本文件的日程断言。
+	record.state.panzerLoss = {"turn": 1, "total": 4, "loss": false, "chosen": ""}
 	return record
 
 

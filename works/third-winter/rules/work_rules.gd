@@ -11,6 +11,7 @@ const DATA_KEY := "_compiledWorkRules"
 const POI_UNLOAD := "rail.additionalUnloadHexes"
 const SPECIAL_GAUGE := "rail.specialGaugeHexes"
 const DATED_SOURCES := "supply.datedSources"
+const EAST_BANK := "dnieper.eastBank"
 const BOARD_RULES := "res://works/third-winter/data/map/board-rules.json"
 const GAUGES := ["standard", "wide"]
 
@@ -35,12 +36,16 @@ static func assemble() -> Dictionary:
 	var sources_check := _dated_sources(board.get("datedSupplySources"))
 	if not sources_check.ok:
 		return sources_check
+	var east_check := _east_bank(board.get("dnieperEastBank"))
+	if not east_check.ok:
+		return east_check
 	var rules := CompiledRuleset.compile(CompiledRuleset.VERSION, [{
 		"layer": "work", "id": "third-winter", "rulePrefix": "TTW", "codePrefix": "ttw:",
 		"constants": {
 			POI_UNLOAD: {"value": poi_check.value, "rule": "TTW §1.2b"},
 			SPECIAL_GAUGE: {"value": gauge_check.value, "rule": "TTW §1.2a"},
 			DATED_SOURCES: {"value": sources_check.value, "rule": "TTW §1.2b"},
+			EAST_BANK: {"add": east_check.value, "rule": "TTW §2.4c"},
 		},
 	}])
 	if rules.ok:
@@ -66,6 +71,12 @@ static func special_gauge(hex: String, data: Dictionary) -> String:
 static func dated_supply_sources(data: Dictionary) -> Array:
 	var choice: Variant = _constant(data, DATED_SOURCES)
 	return choice if choice is Array else []
+
+
+## TTW §2.4c：第聂伯河东岸分界的权威边序。缺省返回空表，调用方据此拒绝判定。
+static func east_bank_boundary(data: Dictionary) -> Dictionary:
+	var choice: Variant = _constant(data, EAST_BANK)
+	return choice if choice is Dictionary else {}
 
 
 static func _constant(data: Dictionary, key: String) -> Variant:
@@ -102,6 +113,43 @@ static func _special_gauges(raw: Variant) -> Dictionary:
 			return Result.failure("ttw:board-rules", "点名单轨格 %s 的轨距 %s 不合法" % [hex, gauge])
 		out[hex] = gauge
 	return Result.success(out)
+
+
+static func _east_bank(raw: Variant) -> Dictionary:
+	if raw == null:
+		return Result.success({})
+	if not raw is Dictionary:
+		return Result.failure("ttw:board-rules", "第聂伯河东岸分界须为对象")
+	var row: Dictionary = raw
+	var from := str(row.get("from", ""))
+	var to := str(row.get("to", ""))
+	var raw_edges: Variant = row.get("edges")
+	if from.is_empty() or to.is_empty() or not raw_edges is Array or (raw_edges as Array).is_empty():
+		return Result.failure("ttw:board-rules", "第聂伯河东岸分界缺少起止格或边序")
+	var seen := {}
+	var edges: Array = []
+	var previous: PackedStringArray = []
+	for item: Variant in raw_edges:
+		if not item is String:
+			return Result.failure("ttw:board-rules", "第聂伯河东岸边序含非字符串")
+		var parts: PackedStringArray = str(item).split("|")
+		if parts.size() != 2 or parts[0].is_empty() or parts[1].is_empty() or seen.has(str(item)):
+			return Result.failure("ttw:board-rules", "第聂伯河东岸边序含重复或残缺格边：%s" % str(item))
+		seen[str(item)] = true
+		if not previous.is_empty():
+			var shared := 0
+			for hex: String in parts:
+				if previous.has(hex):
+					shared += 1
+			if shared != 1:
+				return Result.failure("ttw:board-rules", "第聂伯河东岸边序在 %s 处不连续" % str(item))
+		previous = parts
+		edges.append(str(item))
+	var first_parts: PackedStringArray = str(edges[0]).split("|")
+	var last_parts: PackedStringArray = str(edges[edges.size() - 1]).split("|")
+	if not first_parts.has(from) or not last_parts.has(to):
+		return Result.failure("ttw:board-rules", "第聂伯河东岸边序与起止格不符")
+	return Result.success({"from": from, "to": to, "edges": edges})
 
 
 static func _dated_sources(raw: Variant) -> Dictionary:

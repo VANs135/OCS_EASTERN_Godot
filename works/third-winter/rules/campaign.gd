@@ -15,6 +15,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const CampaignTurnEngine := preload("res://works/third-winter/rules/campaign_turn_engine.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
@@ -209,6 +210,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 1.5/1.5a：渡口操作由舟桥模块按移动阶段校验，不随阶段路由落到战斗。
 	if kind in [CampaignVolga.TYPE_DEPLOY_FERRY, CampaignVolga.TYPE_REMOVE_FERRY]:
 		return CampaignMovement.apply(state, actor, action, data)
+	if kind in [CampaignPanzerLoss.TYPE_ROLL, CampaignPanzerLoss.TYPE_CHOOSE]:
+		return CampaignPanzerLoss.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "setup":
 		return CampaignSetup.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "aircraft-refit":

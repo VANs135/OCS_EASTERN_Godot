@@ -1,4 +1,4 @@
-# 判据消费者审计（2026-12-02）
+# 判据消费者审计（2026-12-07）
 | air | bracketed_value | 0 | 2 | 0 |
 | air | combat_modifier | 0 | 2 | 0 |
 | air | combat_possible | 0 | 3 | 0 |
@@ -28,17 +28,12 @@
 | air_transport | max_task_distance | 0 | 4 | 1 |
 | air_transport | over_capacity_allowed | 0 | 3 | 0 |
 | air_transport | stays_at_destination | 0 | 2 | 0 |
-| airbase | active_stack_limit | 0 | 2 | 0 |
 | airbase | airstrip_unload_capacity | 0 | 1 | 0 |
 | airbase | can_reduce | 0 | 3 | 0 |
 | airbase | can_upgrade | 0 | 3 | 0 |
 | airbase | flak_value | 0 | 2 | 0 |
 | airbase | may_place_here | 0 | 2 | 0 |
 | airbase | needs_trace_supply | 0 | 1 | 0 |
-| airbase | refit_capacity | 0 | 3 | 0 |
-| airbase | refit_cost | 0 | 1 | 0 |
-| airbase | refit_once_per_phase | 0 | 2 | 0 |
-| airbase | refit_zoc_ok | 0 | 2 | 0 |
 | airbase | takes_attrition | 0 | 1 | 0 |
 | airbase | weather_allows_active | 0 | 1 | 0 |
 | airbase | weather_allows_refit | 0 | 1 | 0 |
@@ -46,14 +41,12 @@
 | aircraft | can_do_mission | 0 | 2 | 0 |
 | aircraft | destroyed_at_steps | 0 | 2 | 0 |
 | aircraft | keeps_active_after | 0 | 5 | 0 |
-| aircraft | mission_phase_ok | 0 | 6 | 0 |
 | aircraft | mission_phases | 0 | 2 | 0 |
 | aircraft | refit_is_only_supply_cost | 0 | 1 | 0 |
 | aircraft | return_inactive_after_mission | 0 | 1 | 0 |
 | aircraft | returns_to_same_hex_base | 0 | 1 | 0 |
 | aircraft | steps_per_aircraft | 0 | 1 | 0 |
 | aircraft | transfer_keeps_active | 0 | 3 | 0 |
-| aircraft | transfer_range | 0 | 1 | 1 |
 | aircraft | transfer_range_ok | 0 | 2 | 0 |
 | aircraft | weather_may_ban_flight | 0 | 1 | 0 |
 | aircraft | weather_never_blocks_active_or_refit | 0 | 1 | 0 |
@@ -86,7 +79,6 @@
 | board | dump_parts | 0 | 4 | 1 |
 | board | unit_rows | 0 | 1 | 2 |
 | board | units | 0 | 2 | 1 |
-| board | units_at | 0 | 2 | 0 |
 | board | units_of | 0 | 1 | 1 |
 | carriers | aircraft_follow_carrier | 0 | 1 | 0 |
 | carriers | can_carrier_refit | 0 | 4 | 0 |
@@ -117,9 +109,7 @@
 | combat_terrain | supply_factor | 0 | 3 | 1 |
 | command | error_code | 0 | 3 | 0 |
 | command | validate_receipt | 0 | 2 | 0 |
-| compiled_ruleset | constant | 0 | 13 | 0 |
 | compiled_ruleset | table | 0 | 4 | 0 |
-| compiled_ruleset | veto | 0 | 10 | 0 |
 | consolidation | aircraft_group_key | 0 | 0 | 2 |
 | consolidation | aircraft_plan | 0 | 4 | 0 |
 | consolidation | aircraft_rejection | 0 | 1 | 2 |
@@ -136,7 +126,6 @@
 | derivation | result | 0 | 2 | 5 |
 | derivation | steps_for_rule | 0 | 1 | 0 |
 | derivation | subtotal | 0 | 2 | 5 |
-| derivation | weather | 0 | 2 | 0 |
 | engineering | build_ignores_enemy_zoc | 0 | 1 | 0 |
 | engineering | build_radius | 0 | 1 | 1 |
 | engineering | build_range_ok | 0 | 2 | 0 |
@@ -162,7 +151,6 @@
 | fortification | combat_drm | 0 | 2 | 0 |
 | fortification | grants_heavy_at | 0 | 2 | 0 |
 | fortification | is_mobile | 0 | 1 | 0 |
-| fortification | level_after_reduce | 0 | 2 | 0 |
 | fortification | may_place | 0 | 2 | 0 |
 | fortification | needs_supply | 0 | 1 | 0 |
 | fortification | reduce_ok | 0 | 3 | 0 |
@@ -201,7 +189,6 @@
 | landing_craft | lst_port_profile | 0 | 1 | 0 |
 | landing_craft | merge_points | 0 | 1 | 0 |
 | landing_craft | split_points | 0 | 1 | 0 |
-| manifest | validate_scenario | 0 | 4 | 0 |
 | manifest | validate_work | 0 | 3 | 0 |
 | modes | active_marker | 0 | 0 | 10 |
 | modes | base_effect | 0 | 1 | 0 |
@@ -217,14 +204,11 @@
 | modes | flip_orientation | 0 | 2 | 0 |
 | modes | marker_effects | 0 | 1 | 0 |
 | modes | must_end_move_in_supply | 0 | 1 | 0 |
-| modes | resolve_mode_stats | 0 | 1 | 0 |
 | modes | validate_mode_state | 0 | 1 | 0 |
 | naval_verdict | to_result | 0 | 2 | 0 |
 | phase_names | is_phase_name | 0 | 3 | 0 |
-| phase_order | index_of | 0 | 2 | 1 |
-| phase_order | is_phase | 0 | 2 | 0 |
+| phase_order | index_of | 0 | 4 | 1 |
 | phase_order | phases | 0 | 2 | 0 |
-| phase_order | turn_ends_after | 0 | 2 | 0 |
 | ports | can_reduce_port | 0 | 6 | 0 |
 | ports | can_repair_port | 0 | 5 | 0 |
 | ports | can_use_port_capacity | 0 | 6 | 0 |
@@ -235,7 +219,6 @@
 | ports | port_after_repair | 0 | 1 | 0 |
 | ports | port_capacity_for_action | 0 | 4 | 1 |
 | ports | port_capacity_sp | 0 | 1 | 0 |
-| ports | port_capacity_t | 0 | 6 | 3 |
 | ports | port_is_bombardable | 0 | 2 | 0 |
 | ports | port_ledger_after_usage | 0 | 2 | 0 |
 | ports | port_max_hits | 0 | 1 | 2 |
@@ -271,7 +254,6 @@
 | retreat | destroyed_if_immobile | 0 | 2 | 0 |
 | retreat | dg_on_step | 0 | 3 | 1 |
 | retreat | full_retreat_distance | 0 | 3 | 0 |
-| retreat | may_advance | 0 | 3 | 0 |
 | retreat | may_follow | 0 | 5 | 0 |
 | retreat | may_split_retreat | 0 | 1 | 0 |
 | retreat | may_switch_to_move_before_retreat | 0 | 2 | 0 |
@@ -312,19 +294,17 @@
 | supply_requirements | requires_fuel | 0 | 2 | 0 |
 | supply_requirements | supply_status | 0 | 4 | 0 |
 | supply_transport | loadable_tokens | 0 | 3 | 1 |
-| trace_path | bounded_reach | 0 | 0 | 2 |
 | transport_points | airliftable | 0 | 2 | 0 |
 | transport_points | can_enter_mode | 0 | 3 | 0 |
 | transport_points | can_load_here | 0 | 2 | 0 |
 | transport_points | can_unload_here | 0 | 5 | 0 |
 | transport_points | captured_may_move_now | 0 | 2 | 0 |
-| transport_points | divisions_ok | 0 | 5 | 0 |
 | transport_points | load_unload_mp_cost | 0 | 3 | 0 |
 | transport_points | may_prepay_combat_supply | 0 | 1 | 0 |
 | transport_points | merge_mp_cost | 0 | 1 | 0 |
 | transport_points | must_finish_before_others | 0 | 2 | 0 |
 | transport_points | single_transport_type_ok | 0 | 4 | 0 |
-| transport_points | transport_cost | 0 | 2 | 0 |
+| transport_points | transport_cost | 0 | 2 | 1 |
 | transport_points | transported_mp_fraction | 0 | 6 | 0 |
 | unit_model | allowance_of | 0 | 2 | 2 |
 | unit_model | combat_class | 0 | 2 | 0 |
@@ -335,7 +315,6 @@
 | unit_model | noncombat_kind | 0 | 1 | 1 |
 | unit_model | printed_rating | 0 | 1 | 0 |
 | unit_model | printed_re | 0 | 0 | 2 |
-| unit_model | re_by_class | 0 | 4 | 1 |
 | unit_model | re_of | 0 | 2 | 2 |
 | unit_model | special_kinds | 0 | 4 | 0 |
 | weather | refit_allowed | 0 | 1 | 0 |

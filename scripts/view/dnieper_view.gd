@@ -26,6 +26,7 @@ const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
+const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -286,12 +287,25 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "ordinary" \
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "scheduled":
 		var side := str(cursor.get("phasing", ""))
-		var progress := CampaignReinforcement.progress(state, data, side)
 		var rows := []
+		if CampaignPanzerLoss.flag(data) and side == "axis":
+			if CampaignPanzerLoss.pending(state):
+				for choice: Dictionary in CampaignPanzerLoss.ledger(state).get("choices", []):
+					rows.append({"key": "action:%d:panzer-loss:%s" % [revision, str(choice.id)],
+						"label": "2.4c 损失 · %s · %s" % [str(choice.name), str(choice.hex)],
+						"actions": [{"type": CampaignPanzerLoss.TYPE_CHOOSE, "unitId": str(choice.id)}]})
+				return rows
+			if not CampaignPanzerLoss.rolled_this_turn(state):
+				rows.append({"key": "action:%d:panzer-loss-roll" % revision,
+					"label": "掷装甲损失（2.4c，2d6）",
+					"actions": [{"type": CampaignPanzerLoss.TYPE_ROLL}]})
+		var progress := CampaignReinforcement.progress(state, data, side)
+		var ready_rows := 0
 		for entry: Dictionary in progress:
 			if str(entry.get("status", "")) != "ready":
 				continue
 			var order_id := str(entry.get("id", ""))
+			ready_rows += 1
 			if entry.get("withdraw", false):
 				rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
 					"label": "撤出编成 · %s" % str(entry.get("ref", order_id)),
@@ -301,7 +315,6 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				"label": "放置增援 · %s" % str(entry.get("ref", order_id)),
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
 		# 可选规则（如 TTW 4.1 的 58 Pz Corps 一批）默认关闭，由玩家在增援段明示启用。
-		var ready_rows := rows.size()
 		for rule: String in CampaignReinforcement.optional_rules(data):
 			if (state.get("optionalRules", []) as Array).has(rule):
 				continue

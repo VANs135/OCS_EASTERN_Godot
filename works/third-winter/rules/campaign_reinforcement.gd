@@ -13,6 +13,7 @@ const RebuildPhase := preload("res://works/third-winter/rules/campaign_rebuild_p
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
+const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 
 static var _reinforcement_rules: Dictionary = {}
 
@@ -144,6 +145,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			and kind != "roll-campaign-supply" and kind != "place-campaign-supply" \
 			and kind != SupplyPhase.FORFEIT \
 			and kind != "roll-campaign-replacements" and kind != "roll-campaign-special-replacement" \
+			and kind != CampaignPanzerLoss.TYPE_ROLL and kind != CampaignPanzerLoss.TYPE_CHOOSE \
 			and kind != Rumania.TYPE_ROLL \
 			and not RebuildPhase.ACTION_TYPES.has(kind):
 		return Result.failure("campaign_action_unavailable", "这项增援操作尚未迁移")
@@ -155,6 +157,10 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var reinforcement: Dictionary = state.get("reinforcement", {})
 	if str(reinforcement.get("stage", "")) not in ["ordinary", "closing"]:
 		return Result.failure("campaign_reinforcement_not_due", "当前不是常规增援")
+	if kind == CampaignPanzerLoss.TYPE_ROLL or kind == CampaignPanzerLoss.TYPE_CHOOSE:
+		return CampaignPanzerLoss.apply(state, actor, action, data)
+	if CampaignPanzerLoss.pending(state):
+		return Result.failure("campaign_panzer_loss_pending", "先选定 2.4c 的装甲损失单位")
 	var window: Dictionary = reinforcement.get("window", {})
 	var segment := str(window.get("segment", ""))
 	if segment in ["variable-replacements", "rebuild-consolidate"]:
@@ -406,6 +412,8 @@ static func _place_supply(state: Dictionary, actor: String, order: Dictionary, i
 
 
 static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
+	if CampaignPanzerLoss.required(state, data, actor) and not CampaignPanzerLoss.completed(state):
+		return Result.failure("campaign_panzer_loss_required", "先完成本回合的 2.4c 装甲损失检定")
 	var outstanding := Schedule.outstanding(progress(state, data, actor))
 	if not outstanding.is_empty():
 		return Result.failure("campaign_reinforcement_outstanding",
