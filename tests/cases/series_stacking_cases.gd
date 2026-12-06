@@ -66,6 +66,10 @@ static func _test_override_point(expect: Callable) -> void:
 		expect.call(str(refused.get("errorMessage")).contains("s1.01") \
 			and str(refused.get("errorMessage")).contains("11/10"),
 			"拒绝信息带格号与 11/10 RE")
+	var fractional := _state({"a": _unit("s1.01", 10, 0), "b": _unit("s1.01", 0.5, 0)}, {})
+	var half := SeriesStacking.assert_phase_stacking(fractional, "axis")
+	expect.call(not half.ok and str(half.get("errorMessage")).contains("10.5/10"),
+		"半个 RE 计入超堆并保留在拒绝信息中")
 	expect.call(WorkStacking.overstacked_hexes(over, "axis") == SeriesStacking.overstacked_hexes(over, "axis"),
 		"工作层覆盖点委托通规超堆判定")
 	expect.call(WorkStacking.assert_phase_stacking(over, "axis") == refused, "工作层覆盖点委托通规阶段判定")
@@ -74,7 +78,7 @@ static func _test_override_point(expect: Callable) -> void:
 	expect.call(not constants.has("LIMIT"), "工作层不再写死堆叠上限常量")
 
 
-static func _unit(hex: String, printed_re: int, steps_lost: int, combat := true,
+static func _unit(hex: String, printed_re: float, steps_lost: int, combat := true,
 		side := "axis") -> Dictionary:
 	return {"side": side, "hex": hex, "combat": combat, "printedRe": printed_re,
 		"stepsLost": steps_lost}

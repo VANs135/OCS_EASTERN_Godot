@@ -40,4 +40,6 @@ static func assert_phase_stacking(state: Dictionary, side: String) -> Dictionary
 	if illegal.is_empty():
 		return Result.success(state)
 	var first: Dictionary = illegal[0]
-	return Result.failure("stacking_limit", "地面堆叠超过 %s 上限（%s/%d RE）" % [first.hex, first.re, first.limit])
+	var re := float(first.re)
+	var label := str(int(re)) if re == floorf(re) else str(re)
+	return Result.failure("stacking_limit", "地面堆叠超过 %s 上限（%s/%d RE）" % [first.hex, label, first.limit])
