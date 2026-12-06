@@ -212,7 +212,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	if phasing == "soviet":
 		CampaignRailAuto.settle(next, data)
 		CampaignExtenders.cleanup_special(next, phasing)
-	if not finish_game.is_valid():
+	if not finish_game.is_valid() and CampaignVictory.uses_campaign_points(data):
 		CampaignVictory.settle_cleanup(next, actor, data)
 		var sudden := CampaignVictory.sudden_death(CampaignVictory.score(next))
 		if sudden != "":
@@ -226,11 +226,10 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 		# 第二玩家清理后进回合末，下一回合重新从天气判定开始。
 		# TTW 5.0：第 63 回合（1944-04-26）打完即按 VP 判定胜负。
 		if int(next.get("turn", 1)) >= int(next.get("totalTurns", 63)):
-			CampaignVictory.settle_end(next, data)
 			if finish_game.is_valid():
 				return Result.success(finish_game.call(next, data))
-			var winner := CampaignVictory.result_for(CampaignVictory.score(next))
-			return Result.success(CampaignVictory.finish(next, winner, "turn-63"))
+			var reason := "turn-63" if int(next.get("totalTurns", 63)) == 63 else "scenario-end"
+			return Result.success(CampaignVictory.finish_at_end(next, data, reason))
 		next["turn"] = int(next.get("turn", 1)) + 1
 		# 事件给的 KG 修正只作用于本回合。
 		next.erase("kgReactionModifier")

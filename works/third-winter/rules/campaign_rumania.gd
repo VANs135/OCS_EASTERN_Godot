@@ -20,17 +20,18 @@ const EXIT_RE := 3.0
 
 ## 2.5b 触发条件（任一成立；②的累计额看过一次就一直成立）。
 static func triggered(state: Dictionary) -> bool:
-	if bool(state.get("campaign", {}).get("rumaniaTriggered", false)):
-		return true
 	if _iasis_held(state):
 		return true
 	return exit_re(state) >= EXIT_RE
 
 
 static func _iasis_held(state: Dictionary) -> bool:
-	var control: Dictionary = state.get("opening", {}).get("hexControl", {})
+	var occupied := {}
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		if unit.get("side") == "soviet" and unit.get("combat") == true:
+			occupied[str(unit.get("hex", ""))] = true
 	for hex: String in IASI:
-		if str(control.get(hex, "")) != "soviet":
+		if not occupied.has(hex):
 			return false
 	return true
 
@@ -63,14 +64,33 @@ static func in_exit_range(hex: String) -> bool:
 ## 罗军识别走 `view.catalog.rebuild[definition].nation == "Rum"`：该字段覆盖全部定义
 ## （初设 824 枚单位无一缺失，初设罗军 25 枚），不需要 nation 落到 opening.units。
 static func rumanian_units(state: Dictionary, data: Dictionary) -> Array:
-	var rebuild: Dictionary = data.get("view", {}).get("catalog", {}).get("rebuild", {})
 	var out: Array = []
 	for id: Variant in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
-		var def := str(unit.get("definition", ""))
-		if str(rebuild.get(def, {}).get("nation", "")) == "Rum":
+		if is_rumanian(data, str(unit.get("definition", ""))):
 			out.append(str(id))
 	return out
+
+
+static func is_rumanian(data: Dictionary, definition: String) -> bool:
+	var catalog: Dictionary = data.get("view", {}).get("catalog", {})
+	var nationality := str(catalog.get("rebuild", {}).get(definition, {}).get("nation", ""))
+	if nationality != "":
+		return nationality == "Rum"
+	return str(catalog.get("definitions", {}).get(definition, {}).get("name", "")).begins_with("Rum ")
+
+
+static func already_checked(state: Dictionary) -> bool:
+	for row: Dictionary in state.get("reinforcement", {}).get("window", {}).get("rolls", []):
+		if row.get("check") == "rumania-surrender" and int(row.get("turn", -1)) == int(state.get("turn", 1)):
+			return true
+	return false
+
+
+static func due(state: Dictionary, actor: String) -> bool:
+	var cursor: Dictionary = state.get("cursor", {})
+	return actor == "axis" and cursor.get("phase") == "reinforcement" and cursor.get("phasing") == actor \
+		and not state.get("rumaniaSurrendered", false) and not already_checked(state) and triggered(state)
 
 
 static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
@@ -78,6 +98,8 @@ static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictiona
 		return Result.failure("rumania_wrong_side", "罗马尼亚检查在轴心补员阶段掷")
 	if bool(state.get("rumaniaSurrendered", false)):
 		return Result.failure("rumania_already_surrendered", "罗马尼亚已经投降")
+	if already_checked(state):
+		return Result.failure("rumania_already_checked", "本回合已完成罗马尼亚崩溃检查")
 	if not triggered(state):
 		return Result.failure("rumania_not_triggered", "2.5b 的触发条件尚未成立")
 	# 检查骰台账挂在补员段的 window 上：缺这层结构说明这张盘不在补员段，干净拒绝。
@@ -108,13 +130,24 @@ static func roll(state: Dictionary, actor: String, data: Dictionary) -> Dictiona
 		var withdrawn := 0
 		for unit_id: String in rumanian_units(next, data):
 			var unit: Dictionary = next.opening.units.get(unit_id, {})
-			if unit.is_empty() or str(unit.get("hex", "")) == "":
+			if unit.is_empty() or unit.get("withdrawn", false):
 				continue
 			unit["hex"] = ""
 			unit["withdrawn"] = true
+			unit.erase("deadPile")
 			withdrawn += 1
+		var aircraft := 0
+		var remaining := []
+		for piece: Dictionary in next.opening.get("pieces", []):
+			if is_rumanian(data, str(piece.get("definition", ""))):
+				if piece.get("kind") == "aircraft":
+					aircraft += 1
+				continue
+			remaining.append(piece)
+		next.opening["pieces"] = remaining
 		campaign["rumaniaWithdrawalPending"] = false
 		campaign["rumaniaWithdrawnCount"] = withdrawn
+		campaign["rumaniaWithdrawnAircraft"] = aircraft
 		next["campaign"] = campaign
 		CampaignVictory.credit(next, "rumania_surrender", 2, "Rumania", "rumania-surrender")
 		return Result.success(next)

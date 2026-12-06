@@ -150,8 +150,93 @@ static func settle_end(state: Dictionary, data: Dictionary) -> void:
 			if str(control.get(hex, "")) != "soviet":
 				held = false
 				break
-		if held:
+		var prepaid: Array = rule.get("precredited", [])
+		if city in prepaid:
+			if not held:
+				credit(state, "control_city_adjustment", -2, city, "city-adjustment-" + city)
+		elif held:
 			credit(state, source, 0, city, "city-" + city)
+
+
+static func uses_campaign_points(data: Dictionary) -> bool:
+	return not scoring(data).has("objective")
+
+
+## 终局分流。短剧本按自己的印刷目标，战役继续用 5.0 计分。
+static func finish_at_end(state: Dictionary, data: Dictionary, reason: String) -> Dictionary:
+	var objective: Dictionary = scoring(data).get("objective", {})
+	var soviet_wins := false
+	match str(objective.get("type", "")):
+		"capture-city":
+			var control: Dictionary = state.get("opening", {}).get("hexControl", {})
+			for hexes: Array in objective.cities.values():
+				if hexes.all(func(hex: String) -> bool: return control.get(hex) == "soviet"):
+					soviet_wins = true
+					break
+		"map-edge-corps":
+			soviet_wins = corps_re_on_edge(state, objective.hexes) >= float(objective.minimumRe)
+			if not soviet_wins and objective.optionalRule in state.get("optionalRules", []):
+				soviet_wins = not _units_at(state, objective.axisMustOccupy, "axis")
+		"rumanian-collapse":
+			soviet_wins = bool(state.get("rumaniaSurrendered", false))
+		"evacuation":
+			return _finish_evacuation(state, data, objective, reason)
+		_:
+			settle_end(state, data)
+			return finish(state, result_for(score(state)), reason)
+	var ended := finish(state, "soviet" if soviet_wins else "axis", reason)
+	ended.victory["objective"] = objective.type
+	ended.victory.erase("vp")
+	return ended
+
+
+## 按开局已经在东侧的算子身份追踪撤出，当前军力决定终局贡献。
+static func evacuation_re(state: Dictionary, data: Dictionary, objective: Dictionary) -> float:
+	var starting: Dictionary = data.get("opening", {}).get("units", {})
+	var current: Dictionary = state.get("opening", {}).get("units", {})
+	var panel: String = objective.panel
+	var max_columns: Dictionary = objective.westBankMaxColumnByRow
+	var re := 0.0
+	for id: String in starting:
+		var unit: Dictionary = starting[id]
+		var origin := str(unit.get("hex", "")).split(".")
+		if unit.get("side") != "axis" or unit.get("combat") != true or origin.size() != 2 \
+				or not origin[0].begins_with(panel) or int(origin[0].substr(1)) <= int(objective.initialEastOfColumn):
+			continue
+		var live: Dictionary = current.get(id, {})
+		var at := str(live.get("hex", "")).split(".")
+		if at.size() != 2 or not at[0].begins_with(panel) or live.get("deadPile", false) \
+				or live.get("withdrawn", false):
+			continue
+		var col := int(at[0].substr(1))
+		if col > 0 and col <= int(max_columns.get(str(int(at[1])), 0)):
+			re += float(live.get("currentRe", 0.0)) if int(unit.get("printedSteps", 1)) > 1 else 1.0
+	return re
+
+
+static func _finish_evacuation(state: Dictionary, data: Dictionary, rule: Dictionary, reason: String) -> Dictionary:
+	var re := evacuation_re(state, data, rule)
+	var moved := floori(re / float(rule.perRe))
+	var city := int(rule.occupationPoints) if _units_at(state, rule.axisMustOccupy, "axis") else 0
+	var lost := false
+	for row: Dictionary in state.get("destroyedUnits", []):
+		if row.get("definition") == rule.hqDefinition:
+			lost = true
+			break
+	if not lost:
+		for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+			if unit.get("definition") == rule.hqDefinition and unit.get("deadPile", false):
+				lost = true
+				break
+	var penalty := int(rule.hqLossPoints) if lost else 0
+	var vp := moved + city - penalty
+	var winner := "axis" if vp >= int(rule.minor) else ("draw" if vp >= int(rule.draw) else "soviet")
+	var ended := finish(state, winner, reason)
+	ended.victory.merge({"objective": rule.type, "vp": vp, "axisVp": vp, "evacuatedRe": re,
+		"evacuatedVp": moved, "occupationVp": city, "hqLossVp": -penalty}, true)
+	if winner == "axis":
+		ended.victory["level"] = "major" if vp >= int(rule.major) else "minor"
+	return ended
 
 
 ## TTW SR §5.0a：苏军清整时，同一坦克/机械化军在地图边缘格合计 ≥4 RE。

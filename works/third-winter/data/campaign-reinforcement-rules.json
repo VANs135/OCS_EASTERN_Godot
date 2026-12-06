@@ -1,0 +1,24 @@
+{
+  "source": "TTW Scenario Book pp. 33, 35, 37, 43, 49, 51 and 25 Jan 2022 errata",
+  "scenarios": {
+    "04-mansteins-fire-brigade": {
+      "ordinaryAwardDivisor": 2,
+      "soviet": {"supplyDivisor": 3, "supplyHex": "A62.26"}
+    },
+    "05-ii-ss-pz-corps-strike": {"ordinaryAwardDivisor": 2},
+    "06-rumanian-finish": {"ordinaryAwardDivisor": 2},
+    "07-hubes-pocket": {
+      "soviet": {"fixedSupplySp": 6, "supplyHqKind": "front", "fixedPax": 0},
+      "axis": {
+        "fixedSupplySp": 9,
+        "supplyHqKind": "pz_army",
+        "supplySpPerHq": 2,
+        "supplyEdges": ["A1.22", "A1.24"],
+        "fixedPax": 1,
+        "scheduledReplacements": [
+          {"side": "axis", "turn": 5, "rating": 5, "quantities": [1, 1, 2, 2, 3, 3]}
+        ]
+      }
+    }
+  }
+}

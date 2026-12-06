@@ -1,11 +1,10 @@
 extends RefCounted
 
-## 剧本 01 的增援日程胶水：把通用日程/到达判定接到 01 的 HQ、可卸载格、机场 trace 与算子目录。
-## 对照 src/match/dnieper-reinforcement.ts、campaign-reinforcement-actions.ts。
-## 本切片只接日程段的到达与补给点；补给表、补员、重建仍未迁移。
+## 战役增援接线。日程、补给、补员及重建共用阶段窗口，由剧本定义配额差异。
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const JsonFile := preload("res://scripts/data/json_file.gd")
 const Schedule := preload("res://works/third-winter/rules/reinforcement_schedule.gd")
 const Arrivals := preload("res://works/third-winter/rules/campaign_arrivals.gd")
 const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
@@ -13,6 +12,9 @@ const ReplacementPhase := preload("res://works/third-winter/rules/campaign_repla
 const RebuildPhase := preload("res://works/third-winter/rules/campaign_rebuild_phase.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
+
+static var _reinforcement_rules: Dictionary = {}
 
 const HQ_CLASS := {
 	"army": "army", "pz_army": "army", "ags": "army-group",
@@ -38,6 +40,18 @@ static func bindings(data: Dictionary) -> Dictionary:
 	return view(data).get("bindings", {})
 
 
+static func rules(data: Dictionary, side: String) -> Dictionary:
+	if _reinforcement_rules.is_empty():
+		var loaded := JsonFile.read("res://works/third-winter/data/campaign-reinforcement-rules.json")
+		if not loaded.ok:
+			return {}
+		_reinforcement_rules = loaded.value.document.scenarios
+	var scenario: Dictionary = _reinforcement_rules.get(data.get("scenarioId", ""), {})
+	var side_rules: Dictionary = scenario.get(side, {}).duplicate()
+	side_rules["ordinaryAwardDivisor"] = maxi(1, int(scenario.get("ordinaryAwardDivisor", 1)))
+	return side_rules
+
+
 ## 当窗订单：标了 `optional` 的条目只有在玩家启用对应可选规则后才进入日程。
 ## 数据里 `optional` 是规则号（如 "4.1"），未启用即等于这本剧本没有这批增援。
 static func due(data: Dictionary, turn: int, side: String, enabled_optional: Array = []) -> Array:
@@ -57,10 +71,18 @@ static func outstanding(progress_list: Array) -> Array:
 	return Schedule.outstanding(progress_list)
 
 
+static func _applicable_orders(state: Dictionary, data: Dictionary, side: String) -> Array:
+	var orders := due(data, int(state.get("turn", 1)), side, state.get("optionalRules", []))
+	if side != "axis" or not state.get("rumaniaSurrendered", false):
+		return orders
+	return orders.filter(func(order: Dictionary) -> bool:
+		return not Rumania.is_rumanian(data, str(order.get("definition", ""))))
+
+
 ## 供视图和关闭前检查共用；ready 条目带 candidates，补给点条目带 supply。
 static func progress(state: Dictionary, data: Dictionary, side: String) -> Array:
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
-	var orders := due(data, int(state.get("turn", 1)), side, state.get("optionalRules", []))
+	var orders := _applicable_orders(state, data, side)
 	var base := Schedule.progress(orders, window, bindings(data), state.get("opening", {}).get("units", {}))
 	var supply := _supply_index(data)
 	var sites := _sites(state, data)
@@ -122,6 +144,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			and kind != "roll-campaign-supply" and kind != "place-campaign-supply" \
 			and kind != SupplyPhase.FORFEIT \
 			and kind != "roll-campaign-replacements" and kind != "roll-campaign-special-replacement" \
+			and kind != Rumania.TYPE_ROLL \
 			and not RebuildPhase.ACTION_TYPES.has(kind):
 		return Result.failure("campaign_action_unavailable", "这项增援操作尚未迁移")
 	var cursor: Dictionary = state.get("cursor", {})
@@ -134,6 +157,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("campaign_reinforcement_not_due", "当前不是常规增援")
 	var window: Dictionary = reinforcement.get("window", {})
 	var segment := str(window.get("segment", ""))
+	if segment in ["variable-replacements", "rebuild-consolidate"]:
+		if kind == Rumania.TYPE_ROLL:
+			return Rumania.roll(state, actor, data)
+		if Rumania.due(state, actor):
+			return Result.failure("rumania_check_required", "先掷本回合的罗马尼亚崩溃检查")
 	if segment == "supply":
 		return SupplyPhase.apply(state, actor, action, data)
 	if segment == "variable-replacements":
@@ -213,8 +241,7 @@ static func optional_rule_turn(data: Dictionary, rule: String) -> int:
 static func _execute(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
 		window: Dictionary) -> Dictionary:
 	var order_id := str(action.get("orderId", ""))
-	var order := Schedule.find_order(
-		due(data, int(state.get("turn", 1)), actor, state.get("optionalRules", [])), order_id)
+	var order := Schedule.find_order(_applicable_orders(state, data, actor), order_id)
 	if order.is_empty():
 		return Result.failure("campaign_reinforcement_not_due", "这条增援令不属于本回合本方")
 	var item := _status_of(state, data, order, actor)

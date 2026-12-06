@@ -76,6 +76,23 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 	if window.get("supplyAward") != null:
 		return Result.failure("campaign_supply_already_rolled", "本回合补给表已经掷过")
+	var rule := Reinforcement.rules(data, actor)
+	if rule.has("fixedSupplySp"):
+		if int(state.get("turn", 1)) == 1:
+			return Result.failure("campaign_supply_first_turn", "首回合补给已在初设中部署")
+		var next := state.duplicate(true)
+		var gross := int(rule.fixedSupplySp) * TOKENS_PER_SP
+		var pools := [{"kind": "fixed-fronts", "tokens": gross}]
+		if rule.has("supplySpPerHq"):
+			var hq_tokens := 0
+			for site: Dictionary in _fixed_hq_sites(state, actor, rule).values():
+				hq_tokens += int(site.minTokens)
+			pools = [{"kind": "fixed-hqs", "tokens": hq_tokens},
+				{"kind": "fixed-edge", "tokens": gross - hq_tokens}]
+		next.reinforcement.window.supplyAward = {"fixed": true, "status": "awaiting-placement",
+			"pools": pools, "grossTokens": gross, "tokensToPlace": gross}
+		_trim_overflow(next, data, actor)
+		return Result.success(next)
 	var date := str(state.get("when", {}).get("date", ""))
 	var year := int(date.substr(0, 4)) if date.length() >= 4 else 0
 	var draw := Rng.roll_dice(state.get("rng", {}), 2)
@@ -85,6 +102,10 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 	var pools := Tables.supply(actor, int(faces.total), year, lost_axis_cities(state, data))
 	if pools.is_empty():
 		return Result.failure("campaign_supply_table_missing", "当前年份/骰点没有对应补给表行")
+	var divisor := int(rule.get("supplyDivisor", rule.get("ordinaryAwardDivisor", 1)))
+	if divisor > 1:
+		for pool: Dictionary in pools:
+			pool.tokens = ceili(float(pool.tokens) / float(divisor * TOKENS_PER_SP)) * TOKENS_PER_SP
 	var next: Dictionary = state.duplicate(true)
 	var before := int(state.get("rng", {}).get("drawCount", 0))
 	next.rng = draw.value.rng
@@ -170,6 +191,8 @@ static func _place(state: Dictionary, actor: String, action: Dictionary, data: D
 		var refusal := _axis_city_refusal(plan, spending)
 		if refusal != "":
 			return Result.failure("campaign_supply_city_split", refusal)
+		if (spending.get("fixed-edge", {}) as Dictionary).size() > 1:
+			return Result.failure("campaign_supply_edge_split", "剩余补给须全部放在同一入场格")
 	var next: Dictionary = state.duplicate(true)
 	for pool: Dictionary in plan:
 		var pool_kind := str(pool.pool)
@@ -187,6 +210,7 @@ static func plan(state: Dictionary, data: Dictionary, side: String) -> Array:
 		return []
 	var net := int((award as Dictionary).get("tokensToPlace", 0))
 	var pools: Array = (award as Dictionary).get("pools", [])
+	var rule := Reinforcement.rules(data, side)
 	var result := []
 	for pool: Dictionary in pools:
 		var kind := str(pool.get("kind", ""))
@@ -198,6 +222,13 @@ static func plan(state: Dictionary, data: Dictionary, side: String) -> Array:
 			_axis_hq_sites(state, side, tokens, sites)
 		elif kind == "soviet-supply":
 			_soviet_sites(state, data, side, tokens, sites)
+		elif kind in ["fixed-hqs", "fixed-fronts"]:
+			sites = _fixed_hq_sites(state, side, rule)
+		elif kind == "fixed-edge":
+			var occupied := _occupancy(state)
+			for hex: String in rule.get("supplyEdges", []):
+				if _free(occupied, side, hex):
+					_add(sites, hex, side, 0, tokens, false, "")
 		var list := _sorted_sites(sites)
 		var capacity := 0
 		for site: Dictionary in list:
@@ -272,7 +303,14 @@ static func default_placements(state: Dictionary, data: Dictionary, side: String
 			used += int(spending[kind][hex])
 	if used > net:
 		return []
-	if side == "axis":
+	if bool(award.get("fixed", false)):
+		for pool: Dictionary in current:
+			var required := 0
+			for site: Dictionary in pool.sites:
+				required += int(site.minTokens)
+			if not _fill_pool(spending, pool, int(pool.tokens) - required):
+				return []
+	elif side == "axis":
 		var city := _plan_entry(current, "axis-cities")
 		var city_budget := mini(int(city.get("tokens", 0)), net)
 		var city_names := _distinct_cities(city)
@@ -302,6 +340,51 @@ static func default_placements(state: Dictionary, data: Dictionary, side: String
 			if tokens > 0:
 				placements.append({"pool": kind, "hex": hex, "tokens": tokens})
 	return placements
+
+
+## 固定补给的落点选项。苏军可按 T 分配，德军可选任一合法边缘格。
+static func fixed_placements(state: Dictionary, data: Dictionary, side: String) -> Array:
+	var current := plan(state, data, side)
+	var fronts := _plan_entry(current, "fixed-fronts")
+	var sites: Array = fronts.get("sites", [])
+	if sites.size() == 2:
+		var tokens := int(fronts.tokens)
+		var choices := []
+		for first in range(tokens + 1):
+			var split := []
+			for row: Dictionary in [{"hex": sites[0].hex, "tokens": first},
+				{"hex": sites[1].hex, "tokens": tokens - first}]:
+				if int(row.tokens) > 0:
+					row["pool"] = "fixed-fronts"
+					split.append(row)
+			choices.append(split)
+		return choices
+	var placements := default_placements(state, data, side)
+	if placements.is_empty():
+		return []
+	var choices := [placements]
+	var edge_sites: Array = _plan_entry(current, "fixed-edge").get("sites", [])
+	if edge_sites.size() == 2:
+		var alternate := placements.duplicate(true)
+		for row: Dictionary in alternate:
+			if row.pool == "fixed-edge":
+				row.hex = edge_sites[1].hex
+				choices.append(alternate)
+				break
+	return choices
+
+
+static func _fixed_hq_sites(state: Dictionary, side: String, rule: Dictionary) -> Dictionary:
+	var sites := {}
+	var occupied := _occupancy(state)
+	var minimum := int(rule.get("supplySpPerHq", 0)) * TOKENS_PER_SP
+	var maximum := minimum if minimum > 0 else int(rule.get("fixedSupplySp", 0)) * TOKENS_PER_SP
+	for unit: Dictionary in state.get("opening", {}).get("units", {}).values():
+		var hex := str(unit.get("hex", ""))
+		if unit.get("side") == side and unit.get("kind") == "hq" \
+				and unit.get("hqKind") == rule.get("supplyHqKind") and hex != "" and _free(occupied, side, hex):
+			_add(sites, hex, side, minimum, maximum, minimum > 0, "")
+	return sites
 
 
 ## 轴心城市失守数：Uman 单格、Vinnitsa 两格、Odessa 三格；Lvov 不计。
@@ -371,6 +454,11 @@ static func _axis_hq_sites(state: Dictionary, side: String, tokens: int, sites: 
 static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tokens: int,
 		sites: Dictionary) -> void:
 	var occupied := _occupancy(state)
+	var fixed_hex := str(Reinforcement.rules(data, side).get("supplyHex", ""))
+	if fixed_hex != "":
+		if _free(occupied, side, fixed_hex):
+			_add(sites, fixed_hex, side, tokens, tokens, false, "")
+		return
 	var network := Supply.network_for(state, data, "soviet")
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]

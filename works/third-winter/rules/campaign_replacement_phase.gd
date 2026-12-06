@@ -7,7 +7,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_replacement_tables.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
-const CampaignRumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
+const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -24,12 +24,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if str(window.get("segment", "")) != "variable-replacements":
 		return Result.failure("campaign_replacement_wrong_segment", "当前不是补员段")
 	if kind == "roll-campaign-replacements":
-		return _roll_main(state, actor)
+		return _roll_main(state, actor, data)
 	if kind == "roll-campaign-special-replacement":
 		return _roll_special(state, actor)
-	# TTW 2.5b：轴心补员阶段的罗马尼亚检查骰（1–3 投降）。
-	if kind == CampaignRumania.TYPE_ROLL:
-		return CampaignRumania.roll(state, actor, data)
 	return Result.failure("campaign_action_unavailable", "这项补员操作尚未迁移")
 
 
@@ -39,7 +36,8 @@ static func credit_scheduled(state: Dictionary, actor: String, data: Dictionary)
 	var turn := int(state.get("turn", 1))
 	var window: Dictionary = state.reinforcement.window
 	var rolls: Array = window.get("rolls", [])
-	for award: Dictionary in data.get("campaign", {}).get("replacementSchedule", []):
+	var schedule: Array = data.get("campaign", {}).get("replacementSchedule", [])
+	for award: Dictionary in schedule + Reinforcement.rules(data, actor).get("scheduledReplacements", []):
 		if int(award.turn) != turn or award.side != actor:
 			continue
 		var quantity := int(award.get("quantity", 0))
@@ -62,10 +60,18 @@ static func credit_scheduled(state: Dictionary, actor: String, data: Dictionary)
 	return Result.success(state)
 
 
-static func _roll_main(state: Dictionary, actor: String) -> Dictionary:
+static func _roll_main(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 	if window.get("replacementAward") != null:
 		return Result.failure("campaign_replacement_already_rolled", "本回合补员表已经掷过")
+	var scenario_rule := Reinforcement.rules(data, actor)
+	if scenario_rule.has("fixedPax"):
+		var next := state.duplicate(true)
+		var fixed := {"pax": int(scenario_rule.fixedPax), "fixed": true}
+		ReplacementBank.credit(next, actor, fixed)
+		next.reinforcement.window.replacementAward = fixed
+		next.reinforcement.window.segment = "rebuild-consolidate"
+		return Result.success(next)
 	var draw := Rng.roll_dice(state.get("rng", {}), 2)
 	if not draw.ok:
 		return draw
@@ -73,6 +79,14 @@ static func _roll_main(state: Dictionary, actor: String) -> Dictionary:
 	var row := Tables.replacements(actor, int(faces.total))
 	if row.is_empty():
 		return Result.failure("campaign_replacement_table_missing", "当前骰点没有补员表行")
+	var divisor := int(scenario_rule.get("ordinaryAwardDivisor", 1))
+	if divisor > 1:
+		for field: String in ["pax", "air", "ally"]:
+			row[field] = ceili(float(row[field]) / float(divisor))
+		var eq: Array = row.eq
+		eq.sort()
+		eq.reverse()
+		row.eq = eq.slice(0, ceili(float(eq.size()) / float(divisor)))
 	var next: Dictionary = state.duplicate(true)
 	var before := int(state.get("rng", {}).get("drawCount", 0))
 	next.rng = draw.value.rng

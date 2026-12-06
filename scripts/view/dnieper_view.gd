@@ -22,6 +22,7 @@ const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 
@@ -319,13 +320,26 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "supply":
 		var side := str(cursor.get("phasing", ""))
 		var award: Variant = state.get("reinforcement", {}).get("window", {}).get("supplyAward")
+		var rule := CampaignReinforcement.rules(data, side)
 		if award == null and Campaign.first_turn_skip(data, state, "supply"):
-			return [{"key": "action:%d:supply-skip" % revision, "label": "按剧本 2 跳过补给表（SP 已就位）",
+			return [{"key": "action:%d:supply-skip" % revision, "label": "按剧本跳过首回合补给（SP 已就位）",
 				"actions": [{"type": Campaign.SKIP_SUPPLY}]}]
 		if award == null:
-			return [{"key": "action:%d:supply-roll" % revision, "label": "掷补给表（1.7c）",
+			var label := "领取固定补给（%d SP）" % int(rule.fixedSupplySp) if rule.has("fixedSupplySp") \
+				else "掷补给表（1.7c）"
+			return [{"key": "action:%d:supply-roll" % revision, "label": label,
 				"actions": [{"type": "roll-campaign-supply"}]}]
 		if award is Dictionary and str((award as Dictionary).get("status", "")) == "awaiting-placement":
+			if bool(award.get("fixed", false)):
+				var rows := []
+				for placements: Array in CampaignSupplyPhase.fixed_placements(state, data, side):
+					var amounts := PackedStringArray()
+					for site: Dictionary in placements:
+						amounts.append("%s · %dT" % [site.hex, site.tokens])
+					rows.append({"key": "action:%d:fixed-supply:%d" % [revision, rows.size()],
+						"label": "放置固定补给 · " + " / ".join(amounts),
+						"actions": [{"type": "place-campaign-supply", "placements": placements}]})
+				return rows
 			var placements := CampaignSupplyPhase.default_placements(state, data, side)
 			if not placements.is_empty():
 				return [{"key": "action:%d:supply-place" % revision, "label": "按配额放置补给（1.7c）",
@@ -336,12 +350,22 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 					"label": "作废无处可放的补给（%dT）" % forfeitable,
 					"actions": [{"type": CampaignSupplyPhase.FORFEIT}]}]
 		return []
+	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) \
+			in ["variable-replacements", "rebuild-consolidate"] and Rumania.due(state, viewer):
+		return [{"key": "action:%d:rumania-check" % revision, "label": "掷罗马尼亚崩溃检查（2.5b）",
+			"actions": [{"type": Rumania.TYPE_ROLL}]}]
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "ordinary" \
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "variable-replacements":
 		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 		var award: Variant = window.get("replacementAward")
+		var rule := CampaignReinforcement.rules(data, str(cursor.get("phasing", "")))
+		if award == null and rule.has("fixedPax"):
+			var label := "领取固定补员（%d Pax）" % int(rule.fixedPax) if int(rule.fixedPax) > 0 \
+				else "完成补员（本方无补员）"
+			return [{"key": "action:%d:replacement-fixed" % revision, "label": label,
+				"actions": [{"type": "roll-campaign-replacements"}]}]
 		if award == null and Campaign.first_turn_skip(data, state, "replacements"):
-			return [{"key": "action:%d:replacement-skip" % revision, "label": "按剧本 2 跳过补员表",
+			return [{"key": "action:%d:replacement-skip" % revision, "label": "按剧本跳过首回合补员表",
 				"actions": [{"type": Campaign.SKIP_REPLACEMENTS}]}]
 		if award == null:
 			return [{"key": "action:%d:replacement-roll" % revision, "label": "掷补员表（1.7a）",

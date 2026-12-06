@@ -55,7 +55,41 @@
           "onceKey": "map-edge-c", "hexes": ["C13.1", "C14.1", "C15.1", "C16.1", "C17.1", "C18.1", "C19.1"]}
       ],
       "endCities": {"source": "control_city_end",
-        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]}
+        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"],
+        "precredited": ["Kiev", "Uman", "Vinnitsa"]}
+    },
+    "04-mansteins-fire-brigade": {
+      "objective": {"type": "capture-city", "cities": {"Vinnitsa": ["A41.12", "A42.11"], "Uman": ["A58.1"]}}
+    },
+    "05-ii-ss-pz-corps-strike": {
+      "objective": {
+        "type": "map-edge-corps",
+        "minimumRe": 4,
+        "hexes": [
+          "A1.18", "A1.19", "A1.20", "A1.21", "A1.22", "A1.23", "A1.24", "A1.25", "A1.26",
+          "A1.27", "A1.28", "A1.29", "A1.30", "A1.31", "A1.32", "A1.33", "A1.34", "A1.35"
+        ],
+        "optionalRule": "4.1",
+        "axisMustOccupy": ["A14.22"]
+      }
+    },
+    "06-rumanian-finish": {
+      "objective": {"type": "rumanian-collapse"}
+    },
+    "07-hubes-pocket": {
+      "objective": {
+        "type": "evacuation",
+        "panel": "A",
+        "initialEastOfColumn": 19,
+        "westBankMaxColumnByRow": {"14": 9, "15": 10, "16": 10, "17": 9, "18": 10, "19": 10,
+          "20": 10, "21": 11, "22": 10, "23": 10, "24": 9, "25": 9, "26": 9},
+        "perRe": 4,
+        "axisMustOccupy": ["A14.22"],
+        "occupationPoints": 3,
+        "hqDefinition": "hq:id:4147",
+        "hqLossPoints": 1,
+        "major": 10, "minor": 7, "draw": 5
+      }
     }
   }
 }

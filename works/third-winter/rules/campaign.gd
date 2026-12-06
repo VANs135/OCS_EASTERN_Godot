@@ -32,6 +32,7 @@ const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortr
 const CampaignEvents := preload("res://works/third-winter/rules/campaign_events.gd")
 const CampaignInitiative := preload("res://works/third-winter/rules/campaign_initiative.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
@@ -147,7 +148,7 @@ static func submit(record: Dictionary, seat: String, command: Dictionary, data: 
 			"score": Callable(CampaignVictory, "score"),
 			"sudden_death": Callable(CampaignVictory, "sudden_death"),
 			"finish": Callable(CampaignVictory, "finish"),
-		},
+		} if CampaignVictory.uses_campaign_points(data) else {},
 	})
 
 
@@ -175,8 +176,17 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		FrontBarrage.CLOSE:
 			return FrontBarrage.close(state, actor, data)
 	if kind in [SKIP_SUPPLY, SKIP_REPLACEMENTS]:
+		if kind == SKIP_REPLACEMENTS and Rumania.due(state, actor):
+			return Result.failure("rumania_check_required", "先掷本回合的罗马尼亚崩溃检查")
+		if kind == SKIP_REPLACEMENTS and CampaignReinforcement.rules(data, actor).has("fixedPax"):
+			return Result.failure("campaign_skip_not_due", "请按剧本领取固定补员")
 		var which := "supply" if kind == SKIP_SUPPLY else "replacements"
 		return CampaignTurnEngine.skip_first_turn_tables(state, actor, which, data, SKIP_SOURCE)
+	if kind == "roll-campaign-supply" and first_turn_skip(data, state, "supply"):
+		return Result.failure("campaign_supply_first_turn", "首回合补给已在初设中部署")
+	if kind == "roll-campaign-replacements" and first_turn_skip(data, state, "replacements") \
+			and not CampaignReinforcement.rules(data, actor).has("fixedPax"):
+		return Result.failure("campaign_replacement_first_turn", "本剧本首回合跳过补员表")
 	# TTW 3.5a 标记铁路移动：属移动阶段的铁路调度，不受地面移动段顺序约束，先接管。
 	if kind == CampaignRvgk.TYPE_MARKER_MOVE:
 		return CampaignRvgk.marker_move(state, data, str(action.get("boxId", "")),
@@ -243,9 +253,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 static func _weather(state: Dictionary, data: Dictionary = {}) -> Dictionary:
 	return CampaignTurnEngine.weather_step(state, data,
 		func(next: Dictionary) -> Dictionary:
-			return CampaignVictory.finish(next,
-				CampaignVictory.result_for(CampaignVictory.score(next)), "april-mud"),
-		bool(data.get("view", {}).get("scenario", {}).get("randomEvents", true)))
+			return CampaignVictory.finish_at_end(next, data, "april-mud"),
+		bool(data.get("view", {}).get("scenario", {}).get("randomEvents", true)),
+		CampaignVictory.uses_campaign_points(data))
 
 
 ## TTW S02 p.11：26 Jan 双方不掷普通补给表与补员表；盘面 SP 已就位。

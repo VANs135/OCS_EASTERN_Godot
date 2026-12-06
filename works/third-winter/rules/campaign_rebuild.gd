@@ -580,6 +580,8 @@ static func _find_counter(state: Dictionary, counter_id: String) -> Dictionary:
 
 
 static func _in_dead_pile(counter: Dictionary) -> bool:
+	if counter.get("withdrawn", false):
+		return false
 	if counter.has("location") and counter.get("location") is Dictionary:
 		return str((counter.get("location") as Dictionary).get("kind", "")) == "dead-pile"
 	if bool(counter.get("deadPile", false)):

@@ -16,7 +16,7 @@ static func initial_history() -> Dictionary:
 ## 返回 {ok, state, weather, endGame, removeFerries} 或 {ok:false, reason}。
 static func resolve(date: Dictionary, previous: Dictionary, roll: Callable, ground_rows: Array,
 		flight_rows: Dictionary, prescribed := {}, thaw_timing := "",
-		automatic_dry := false) -> Dictionary:
+		automatic_dry := false, april_end := true) -> Dictionary:
 	var month := int(date.get("month", 0))
 	var day := int(date.get("day", 0))
 	var row := _ground_row(ground_rows, month, day)
@@ -30,7 +30,7 @@ static func resolve(date: Dictionary, previous: Dictionary, roll: Callable, grou
 		ground = _roll_ground(row, int(roll.call("ground-weather")))
 
 	var april_mud_run := int(previous.get("aprilMudRun", 0)) + 1 if month == 4 and ground == "mud" else 0
-	var end_game := april_mud_run >= 3 and prescribed.is_empty()
+	var end_game := april_end and april_mud_run >= 3 and prescribed.is_empty()
 	var freeze_run := int(previous.get("freezeRun", 0)) + 1 if ground == "freeze" else 0
 	var ice_at_start := bool(previous.get("iceNextTurn", false))
 	var thaw_run := int(previous.get("thawRun", 0)) + 1 if ice_at_start and ground != "freeze" else 0

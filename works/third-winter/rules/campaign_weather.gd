@@ -32,11 +32,11 @@ static func initial_history() -> Dictionary:
 ## roll 接受 "ground-weather" / "flight-weather" 并返回 1..6。
 ## 通用解析在通规；本作品只提供 TTW 双表与 9 月/10 月 1 日自动干燥。
 static func resolve(date: Dictionary, previous: Dictionary, roll: Callable,
-		prescribed := {}, thaw_timing := "") -> Dictionary:
+		prescribed := {}, thaw_timing := "", april_end := true) -> Dictionary:
 	var month := int(date.get("month", 0))
 	var day := int(date.get("day", 0))
 	return SeriesWeather.resolve(date, previous, roll, GROUND_ROWS, FLIGHT_ROWS, prescribed,
-		thaw_timing, month == 9 or (month == 10 and day == 1))
+		thaw_timing, month == 9 or (month == 10 and day == 1), april_end)
 
 
 ## TTW 1.4b 伏尔加级河流（第聂伯河段）的冰情时机：连续三回合 Freeze 成冰，

@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 剧本 04 p.33 原文可执行摘录；不补原文未写的规则。
-## 胜利判定：苏军夺取 Vinnitsa 或 Uman 为苏胜，轴心阻止为轴胜；原生只按 VP 结算，目标城市胜利未接。
+## 终局以 Vinnitsa 或 Uman 为目标。实际结算读取 campaign-scoring.json。
 
 const SCENARIO := "04-mansteins-fire-brigade"
 const TURNS := 9

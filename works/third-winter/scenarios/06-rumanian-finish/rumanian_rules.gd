@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 剧本 06 p.43 原文可执行摘录；不补原文未写的规则。
-## 胜利判定：苏军须造成罗马尼亚崩溃（2.5b），轴心阻止即胜；无 VP 累计，原生未接该判定。
+## 苏军须造成罗马尼亚崩溃（2.5b）。终局读取已经发生的投降状态。
 
 const SCENARIO := "06-rumanian-finish"
 const TURNS := 6

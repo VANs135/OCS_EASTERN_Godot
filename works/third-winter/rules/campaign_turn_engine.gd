@@ -85,7 +85,7 @@ static func close_reinforcement_opening(state: Dictionary, actor: String, kind: 
 ## 预回合天气：第 1 回合用剧本指定值，之后按作品天气表掷骰（TTW 1.4b/1.8）。
 ## endGame 的收尾交给 on_end_game——通用层不知道这本剧本按什么判胜负。
 static func weather_step(state: Dictionary, data: Dictionary, on_end_game: Callable,
-		random_events: bool) -> Dictionary:
+		random_events: bool, april_end := true) -> Dictionary:
 	var cursor: Dictionary = state.cursor
 	if str(cursor.get("segment", "")) != "weather":
 		return Result.failure("campaign_weather_not_due", "当前不是天气判定步骤")
@@ -102,7 +102,7 @@ static func weather_step(state: Dictionary, data: Dictionary, on_end_game: Calla
 		holder.rng = drawn.value.rng
 		return int(drawn.value.value)
 	var resolved := CampaignWeather.resolve(date, state.get("weatherHistory", {}), throw, prescribed,
-		CampaignWeather.THAW_TIMING)
+		CampaignWeather.THAW_TIMING, april_end)
 	if not resolved.get("ok", false):
 		return Result.failure(str(resolved.get("reason", "weather-unavailable")), "天气判定失败")
 	var next: Dictionary = state.duplicate(true)
