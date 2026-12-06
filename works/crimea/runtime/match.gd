@@ -10,6 +10,9 @@ const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Setup := preload("res://scripts/rules/series/setup_placement.gd")
+const Counter := preload("res://scripts/data/counter_movement.gd")
+const Movement := preload("res://scripts/rules/series/ground_movement.gd")
+const Terrain := preload("res://works/crimea/rules/terrain.gd")
 
 
 static func open(scenario_id: String, seed: int) -> Dictionary:
@@ -32,6 +35,9 @@ static func open(scenario_id: String, seed: int) -> Dictionary:
 			state.openingAirbases[piece.hex] = {"side": piece.side, "level": int(ref.get_slice(" ", 2))}
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(row.sp)
+	for id: String in state.units:
+		var piece: Dictionary = state.units[id]
+		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
 	return Result.success(game)
 
 
@@ -45,9 +51,32 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 			if action.type == "choose-opening-first":
 				return Turn.choose_opening_first(state, side, str(action.get("choice", "")))
 		"playing":
+			if state.cursor.phase == Phase.MOVEMENT:
+				if action.type == "move-ground":
+					return Movement.move(state, side, str(action.get("unitId", "")),
+						MapData.normalize_hex(str(action.get("target", ""))), _board(game))
+				if action.type == "complete-phase":
+					return Movement.finish(state, side)
 			if action.type == "complete-phase":
 				return _complete_phase(state, side, game)
 	return Result.failure("crimea:command", "当前窗口不能执行该命令")
+
+
+static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
+	return Movement.plan(state, side, id, _board(game))
+
+
+static func _board(game: Dictionary) -> Dictionary:
+	var bounds: Dictionary = game.runtime.groundBounds
+	return {"neighbors": game.map.neighbors,
+		"inPlay": func(hex: String) -> bool:
+			var cell := MapData.hex_at(game.map, hex)
+			return cell.get("on_map", false) and cell.col >= bounds.minCol and cell.print_row <= bounds.maxRow \
+				and cell.terrain not in ["Blocked", "Kerch Strait"],
+		"settlement": func(hex: String) -> bool:
+			return MapData.hex_at(game.map, hex).get("city_level") in ["Village", "Minor City", "Major City"],
+		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
+			return Terrain.dry_movement_cost(game.map, from, to, unit.mobility)}
 
 
 static func _setup(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -111,5 +140,6 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		return next
 	state.cursor = next.value.cursor
 	if state.cursor.phase == Phase.MOVEMENT:
-		state["movementFreeFuel"] = side == "axis" and game.runtime.axisFreeMovementFuel
+		state.cursor["turn"] = state.turn
+		state["movementFreeFuel"] = state.turn == 1 and side == "axis" and game.runtime.axisFreeMovementFuel
 	return Result.success(state)

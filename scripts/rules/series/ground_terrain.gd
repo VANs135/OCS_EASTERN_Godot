@@ -33,3 +33,23 @@ static func select_cost(hex: Variant, hexside: Variant, routes: Array) -> Varian
 	if hex is String or hexside is String:
 		return "all"
 	return float(hex) + float(hexside)
+
+
+## 印刷 TEC 的移动列顺序为履带、卡车、步行。空白沿用 Dry；P 禁行。
+static func chart_cost(row: Dictionary, weather: String, mobility: String) -> Variant:
+	var column := ["track", "truck", "leg"].find(mobility)
+	if column < 0:
+		return null
+	var dry: Array = row.get("dry", [])
+	var values: Array = row.get(weather, [])
+	var entry: Variant = values[column] if column < values.size() else null
+	if entry == null or (entry is String and entry == "-"):
+		entry = dry[column] if column < dry.size() else null
+	if entry is int or entry is float:
+		return float(entry)
+	match str(entry).to_lower():
+		"all": return "all"
+		"½", "1/2": return 0.5
+		"1/3": return 1.0 / 3.0
+	var text := str(entry).trim_prefix("+")
+	return float(text) if text.is_valid_float() else null

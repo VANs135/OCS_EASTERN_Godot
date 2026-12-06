@@ -209,7 +209,7 @@
           "status": "trial", "modes": ["solo"], "entry": "scene",
           "scene": "res://opening-trial.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
-          "note": "开局试跑可抽取预警单位、设置游击队小径、结算苏军首批补给和补员，进入首个移动阶段。"
+          "note": "可试跑初设、苏军首批补给和补员，以及普通地面移动，直到首个补给阶段。"
         },
         {
           "scenarioId": "06-gomel-kiev-offensive", "number": 6,
@@ -258,7 +258,7 @@
           "status": "trial", "modes": ["solo"], "entry": "scene",
           "scene": "res://opening-trial.tscn",
           "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
-          "note": "开局试跑可布设飞机和补给、选择先手，进入首个移动阶段。"
+          "note": "可试跑飞机与补给布设、选择先手及普通地面移动，直到首个补给阶段。"
         },
         {
           "scenarioId": "04-sturgeon-catch", "number": 4,

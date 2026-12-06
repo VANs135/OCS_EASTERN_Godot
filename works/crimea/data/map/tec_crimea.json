@@ -1,6 +1,6 @@
 {
  "$source": "素材\\地图\\Terrain Effects Chart Crimea.png（Multe-Publishing, 2022）",
- "$read": "c11 抄表 2026-11-18；三组移动列 Dry/Freeze/Mud，列序 Truck/Track/Leg",
+ "$read": "c11 抄表 2026-11-18；三组移动列 Dry/Freeze/Mud，按原表核对列序 Track/Truck/Leg",
  "$rule_refs": {
   "1.1a": "区域定义（crimea / taman / black_sea / kerch_strait / sea_of_azov / sivash / ukraine）—— 素材\\crm_rules_db.json map_terrain_1_1.regions_1_1a",
   "1.1b": "TEC；表中无 Major City(Mariupol)：大城市同中小城市，战斗 Extremely Close、装甲 x1/3",

@@ -8,7 +8,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 
 const SIDE := {"axis": "轴心", "soviet": "苏军"}
 const STAGE := {"setup": "初设", "opening-first": "选择先手", "aircraft-refit": "空军整备",
-	"reinforcement": "增援与补员", "movement": "移动"}
+	"reinforcement": "增援与补员", "movement": "移动", "supply": "补给"}
 
 var _session: RefCounted
 var _details: VBoxContainer
@@ -78,7 +78,51 @@ func _render() -> void:
 		Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT:
 			_button(_details, "完成%s" % STAGE[view.phase], _send.bind({"type": "complete-phase"}))
 		Phase.MOVEMENT:
-			_details.add_child(Style.label("开局试跑完成，已到达首个移动阶段。", Style.TITLE, 18))
+			_movement(view)
+		Phase.SUPPLY:
+			_details.add_child(Style.label("已完成首个移动阶段，到达补给阶段。", Style.TITLE, 18))
+
+
+func _movement(view: Dictionary) -> void:
+	var units: Array = view.movementUnits
+	if not units.is_empty():
+		var row := _row("地面单位")
+		var unit := _options(row, units.map(func(piece: Dictionary) -> String:
+			return "%s   %s" % [piece.hex, piece.ref]))
+		var targets := _row("目的地")
+		var target := _options(targets, [])
+		var path := Style.label("", Style.DIM, 14)
+		path.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_details.add_child(path)
+		var moves := {}
+		var show_path := func(index: int) -> void:
+			var hex := target.get_item_text(index)
+			path.text = "  →  ".join(moves.paths[hex]) + "   %.2f MP" % moves.costs[hex]
+		var preview := func(index: int) -> void:
+			target.clear()
+			var planned: Dictionary = _session.dispatch({"kind": "plan-movement", "unitId": units[index].id})
+			path.text = "该单位目前没有可用目的地" if planned.ok else str(planned.errorMessage)
+			if planned.ok:
+				moves.assign(planned.value)
+				var hexes: Array = moves.paths.keys()
+				hexes.sort()
+				for hex: String in hexes:
+					target.add_item(hex)
+				if target.item_count > 0:
+					target.select(0)
+					show_path.call(0)
+		unit.item_selected.connect(preview)
+		target.item_selected.connect(show_path)
+		_button(targets, "确认该单位移动", func() -> void:
+			if target.selected >= 0:
+				_send({"type": "move-ground", "unitId": units[unit.selected].id,
+					"target": target.get_item_text(target.selected)}))
+		preview.call(0)
+	_button(_details, "结束移动，进入补给", _send.bind({"type": "complete-phase"}))
+	var history: Array = view.state.get("groundMoves", [])
+	if not history.is_empty():
+		var last: Dictionary = history.back()
+		_details.add_child(Style.label("上一步   %s" % "  →  ".join(last.path), Style.TEXT, 14))
 
 
 func _tfb(state: Dictionary, side: String) -> void:

@@ -15,6 +15,7 @@
 - data/catalog.gd 的 load_catalog() 一次装配 Map F、单位 ID 与印刷名称索引和剧本登记。scenario_data(catalog, id) 读取初设、增援、可选套件、条件段、胜负分档和回合轨。固定格、范围内、任意格、机场选择和地图外盒分开表示。抽取请求和增援说明保留原始条件。
 - arrivals_for(scenario, date, side) 按印刷日期查询增援与撤编。来源里的 turn 字段保留供核查。由盘面驱动处理数量、位置、撤编和条件触发。
 - runtime/opening.gd 的 prepare(id, seed) 装配六个独立剧本的数据、已编译专规和首回合预设天气。命令记录载入固定格和地图外盒算子，保留待选布设、初设标记、死堆和随机抽取要求。06 的 F 图底稿可读取，开局使用 [1 月联动](../linked-campaigns/README.md) 的合并初设。
+- 03 可从菜单试跑布设、选择先手和普通地面移动，直至首个补给阶段。地面移动以印刷格号限制范围，轴心首个移动阶段享有剧本规定的免供油。F33.11 经原图核对有陆地格边，普通移动可沿图上的陆地出入该格。
 
 从本机数据库重建时，给下列命令去掉 --check。1 月合并包从同级第三冬母库、联动标记库和克里米亚单位库补齐增援、死堆及标记的定义。
 
@@ -46,7 +47,7 @@ python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS�
 ## 待核对和接入
 
 - 接入补给与补员印表和逐回合随机事件，核对 Odessa、图外航空里程和特殊算子的细项。
-- 接入玩家布设、到达结算、胜负与回合驱动，联调独立作与 1 月联动。9 月联动仍待合并初设。
+- 扩展至其他剧本的玩家布设、到达结算、胜负与回合驱动，联调独立作与 1 月联动。9 月联动仍待合并初设。
 - 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd 和 tests/cases/crimea_operations_cases.gd。
 
 术语及规则差异见 [三作专规对照](../../docs/2026-12-03-TTW-TFB-克里米亚专规对照.md)。

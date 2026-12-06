@@ -74,7 +74,18 @@ static func _tfb(expect: Callable) -> void:
 		and move.state.replacements.soviet == {"pax": 1, "hex": "C48.18"} and move.state.rng == after.rng
 		and move.state.weather == {"ground": "freeze", "flight": "none", "ice": true},
 		"TFB · 冻结、禁飞、冰河，司令部收到 2 SP、1 Pax 且免掷表")
-	expect.call(not _send(session, "complete-phase").ok, "TFB · 无法跳过未实现的移动")
+	expect.call(_send(session, "complete-phase").get("errorCode") == "stacking_limit",
+		"TFB · 骑兵集结格超堆，须在阶段交接前疏解")
+	var unfueled: Array = move.movementUnits.filter(
+		func(piece: Dictionary) -> bool: return piece.ref == "Sov 6.Gd Cav 1813 SU Bn")
+	expect.call(unfueled.size() == 1 and session.dispatch(
+		{"kind": "plan-movement", "unitId": unfueled[0].id}).get("errorCode") == "move:fuel",
+		"TFB · 履带突击炮确需供油，普通移动不能跳过")
+	_move_printed(session, "Sov 6.Gd Cav 8 Gd Cav Div", "leg", "C30.16", expect)
+	_move_printed(session, "Sov 6.Gd Cav 13 Gd Cav Div", "leg", "C49.17", expect)
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.SUPPLY,
+		"TFB · 疏解后经通规进入补给")
+	expect.call(not _send(session, "complete-phase").ok, "TFB · 待接的补给不会被跳过")
 
 
 static func _crimea(expect: Callable) -> void:
@@ -130,7 +141,54 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 开局整备后进入增援")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.MOVEMENT
 		and session.view().state.get("movementFreeFuel", false), "克里米亚 · 核对无到达后打开轴心特殊供油移动窗口")
-	expect.call(not _send(session, "complete-phase").ok, "克里米亚 · 无法跳过未实现的移动")
+	_move_printed(session, "Ge 249 AG Bn", "track", "F27.11", expect)
+	_move_printed(session, "Ge 197 AG Bn", "track", "F33.16", expect)
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.SUPPLY
+		and not session.view().state.has("movementFreeFuel"),
+		"克里米亚 · 轴心机动单位免供油移动，随后接入补给阶段")
+	expect.call(not _send(session, "complete-phase").ok, "克里米亚 · 待接的补给不会被跳过")
+
+
+static func _move_printed(session: RefCounted, ref: String, mobility: String, outside: String,
+		expect: Callable) -> void:
+	var view: Dictionary = session.view()
+	var by_ref: Array = view.movementUnits.filter(func(unit: Dictionary) -> bool: return unit.ref == ref)
+	expect.call(by_ref.size() == 1 and by_ref[0].mobility == mobility, "地面移动 · 核对算子印刷机动类型 %s" % ref)
+	if by_ref.size() != 1:
+		return
+	var unit: Dictionary = by_ref[0]
+	var params := {"unitId": unit.id, "target": outside}
+	expect.call(_send(session, "move-ground", params).get("errorCode") == "move:destination",
+		"地面移动 · 拒绝剧本范围外的目标")
+	expect.call(_send(session, "move-ground", params, Phase.other_side(view.actor)).get("errorCode") == "turn:actor",
+		"地面移动 · 拒绝对方代下命令")
+	var preview: Dictionary = session.dispatch({"kind": "plan-movement", "unitId": unit.id})
+	expect.call(preview.ok and not preview.value.paths.is_empty(), "地面移动 · 预览真实地图路径 %s" % preview.get("errorMessage", ""))
+	expect.call(session.revision() == view.revision, "地面移动 · 预览与拒绝均不占修订")
+	if not preview.ok:
+		return
+	var occupied := {}
+	for piece: Dictionary in view.state.units.values():
+		occupied[piece.hex] = true
+	var dest := ""
+	for hex: String in preview.value.paths:
+		if not occupied.has(hex):
+			dest = hex
+			break
+	expect.call(not dest.is_empty(), "地面移动 · 存在可用空格")
+	if dest.is_empty():
+		return
+	params.target = dest
+	var moved := _send(session, "move-ground", params)
+	expect.call(moved.ok and moved.value.state.units[unit.id].hex == dest,
+		"地面移动 · 命令回执与盘面同一格 %s" % moved.get("errorMessage", ""))
+	if not moved.ok:
+		return
+	var last: Dictionary = moved.value.state.groundMoves.back()
+	expect.call(last.path == preview.value.paths[dest] and last.cost == preview.value.costs[dest]
+		and moved.value.state.rng == view.state.rng, "地面移动 · 提交采用实际路径与 MP，普通移动不耗骰")
+	expect.call(_send(session, "move-ground", params).get("errorCode") == "move:unit",
+		"地面移动 · 已完成的单位不能再次花费移动力")
 
 
 static func _smolensk(expect: Callable) -> void:

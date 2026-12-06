@@ -69869,6 +69869,7 @@
   },
   {
    "hex_id": "33.11",
+   "coastal_land_terrain": "Open",
    "panel": "A",
    "col": 33,
    "row": 24,

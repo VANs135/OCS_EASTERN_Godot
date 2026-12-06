@@ -1,6 +1,7 @@
 {
   "firstChooser": "axis",
   "axisFreeMovementFuel": true,
+  "groundBounds": {"minCol": 28, "maxRow": 15},
   "initialSupplyPlacement": {"axis": "friendly", "soviet": "any"},
   "source": "Crimea Playbook 5.3, pp. 5–6"
 }

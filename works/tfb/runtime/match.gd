@@ -11,6 +11,9 @@ const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const PoolDraw := preload("res://scripts/rules/series/pool_draw.gd")
 const Setup := preload("res://scripts/rules/series/setup_placement.gd")
+const Counter := preload("res://scripts/data/counter_movement.gd")
+const Movement := preload("res://scripts/rules/series/ground_movement.gd")
+const Terrain := preload("res://works/tfb/rules/terrain.gd")
 
 
 static func open(scenario_id: String, seed: int) -> Dictionary:
@@ -22,6 +25,14 @@ static func open(scenario_id: String, seed: int) -> Dictionary:
 		return opened
 	var game: Dictionary = opened.value
 	game["runtime"] = config.value.document
+	var chart := JsonFile.read(Opening.ROOT + "data/movement-tec.json")
+	if not chart.ok:
+		return chart
+	game["movementTec"] = chart.value.document.rows
+	var mobility := JsonFile.read(Opening.ROOT + "data/mobility-overrides.json")
+	if not mobility.ok:
+		return mobility
+	var front_mobility: Dictionary = mobility.value.document.front
 	var state: Dictionary = game.record.state
 	var date: String = state.date
 	var preset: Dictionary = game.runtime.weather
@@ -55,9 +66,17 @@ static func open(scenario_id: String, seed: int) -> Dictionary:
 	var based := _base_fixed_aircraft(game, state)
 	if not based.ok:
 		return based
-	for unit: Dictionary in state.units.values():
+	for id: String in state.units:
+		var unit: Dictionary = state.units[id]
+		var profile: Dictionary = game.data.counters[unit.ref].definition
+		unit = Counter.ground(unit, profile)
+		if unit.mode == "combat" and not unit.reduced and front_mobility.has(unit.ref):
+			unit.mobility = front_mobility[unit.ref]
+		if unit.ref.contains(" Partisan ") or profile.type == "Garrison":
+			unit["movementSupported"] = false
 		if unit.ref == game.runtime.frontHq:
 			unit["posture"] = game.runtime.frontPosture
+		state.units[id] = unit
 	return Result.success(game)
 
 
@@ -85,9 +104,30 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if state.kind == "setup":
 		return _setup(state, side, action, game)
+	if state.kind == "playing" and state.cursor.phase == Phase.MOVEMENT:
+		if action.type == "move-ground":
+			return Movement.move(state, side, str(action.get("unitId", "")),
+				_hex(game, str(action.get("target", ""))), _board(game))
+		if action.type == "complete-phase":
+			return Movement.finish(state, side)
 	if state.kind == "playing" and action.type == "complete-phase":
 		return _complete_phase(state, side, game)
 	return Result.failure("tfb:command", "当前窗口不能执行该命令")
+
+
+static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
+	return Movement.plan(state, side, id, _board(game))
+
+
+static func _board(game: Dictionary) -> Dictionary:
+	return {"neighbors": game.data.board.neighbors, "inPlay": func(hex: String) -> bool: return _in_play(game, hex),
+		"settlement": func(hex: String) -> bool:
+			return game.data.board.hexes[hex].get("city_level") in ["Village", "Minor City", "Major City"],
+		"cost": func(state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
+			var tracks: Dictionary = state.partisanTracks
+			var has_track: bool = unit.side == "soviet" and (tracks.get(from) == to or tracks.get(to) == from)
+			return Terrain.movement_cost(game.movementTec, game.data.board.hexes[to],
+				Topology.edge(game.data.board, from, to), state.weather, unit.mobility, has_track)}
 
 
 static func _setup(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -122,9 +162,9 @@ static func _draw_alert(state: Dictionary, side: String, game: Dictionary) -> Di
 	var ref: String = entry.item
 	var counter: Dictionary = game.data.counters[ref]
 	var id := "%s:opening-alert:%d" % [state.scenarioId, state.openingAlertDraws.size() + 1]
-	state.units[id] = {"id": id, "ref": ref, "definition": counter.definition.id,
+	state.units[id] = Counter.ground({"id": id, "ref": ref, "definition": counter.definition.id,
 		"sourceWork": counter.sourceWork, "side": side, "hex": site, "mapGroup": "tfb",
-		"reduced": false, "organic": false}
+		"reduced": false, "organic": false}, counter.definition)
 	entry["hex"] = site
 	entry["unitId"] = id
 	state.rng = drawn.value.rng
@@ -174,6 +214,7 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if not next.ok:
 		return next
 	state.cursor = next.value.cursor
+	state.cursor["turn"] = state.turn
 	return Result.success(state)
 
 
