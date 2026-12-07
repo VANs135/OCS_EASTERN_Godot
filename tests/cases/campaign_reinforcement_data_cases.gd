@@ -21,6 +21,7 @@ const PACKS := [
 	"res://works/third-winter/data/packs/05-opening-data.json",
 	"res://works/third-winter/data/packs/06-opening-data.json",
 	"res://works/third-winter/data/packs/07-opening-data.json",
+	"res://works/third-winter/data/packs/09-opening-data.json",
 ]
 
 const HANDLED := ["arrival", "withdraw", "dead-pile"]
