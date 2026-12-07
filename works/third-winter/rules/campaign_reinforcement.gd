@@ -416,9 +416,6 @@ static func _place_supply(state: Dictionary, actor: String, order: Dictionary, i
 static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	if CampaignPanzerLoss.required(state, data, actor) and not CampaignPanzerLoss.completed(state):
 		return Result.failure("campaign_panzer_loss_required", "先完成本回合的 2.4c 装甲损失检定")
-	if actor == "soviet" and not CampaignPosture.required(state).is_empty():
-		return Result.failure("campaign_posture_change_required",
-			"Offensive 已达 9 回合上限，请先把方面军切回 Regrouping")
 	if actor == "soviet":
 		var front_checked := CampaignFrontBoundary.validate_minimum(state, data)
 		if not front_checked.ok:
@@ -431,9 +428,14 @@ static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dic
 	var scheduled := ReplacementPhase.credit_scheduled(next, actor, data)
 	if not scheduled.ok:
 		return scheduled
+	# 1.7：固定补给剧本的首回合补给已在初设中部署，直接进补员段，不再要求掷表。
+	var segment := "supply"
+	var supply_rule := rules(data, actor)
+	if int(next.get("turn", 1)) == 1 and supply_rule.has("fixedSupplySp"):
+		segment = "variable-replacements"
 	# 段切换不能清掉已结算清单：已放置的算子已在册，重算会退化成 counter-unavailable。
 	next.reinforcement.window = {"settledOrders": next.reinforcement.window.get("settledOrders", []),
-		"segment": "supply", "supplyAward": null,
+		"segment": segment, "supplyAward": null,
 		"replacementAward": null, "specialReplacements": [],
 		"rolls": next.reinforcement.window.rolls}
 	return Result.success(next)

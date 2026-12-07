@@ -79,7 +79,11 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 	var rule := Reinforcement.rules(data, actor)
 	if rule.has("fixedSupplySp"):
 		if int(state.get("turn", 1)) == 1:
-			return Result.failure("campaign_supply_first_turn", "首回合补给已在初设中部署")
+			# 首回合补给已在初设中部署：没有可掷的表，直接进补员段。
+			var skipped: Dictionary = state.duplicate(true)
+			skipped.reinforcement.window.segment = "variable-replacements"
+			skipped.reinforcement.window.supplyAward = {"fixed": true, "status": "first-turn"}
+			return Result.success(skipped)
 		var next := state.duplicate(true)
 		var gross := int(rule.fixedSupplySp) * TOKENS_PER_SP
 		var pools := [{"kind": "fixed-fronts", "tokens": gross}]

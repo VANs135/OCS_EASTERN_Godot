@@ -6,6 +6,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const ACTION_TYPES := ["rebuild-campaign-unit", "apply-campaign-special-replacement",
 	"consolidate-campaign-units", "place-campaign-hq-recovery",
 	"complete-campaign-rebuilds", "complete-campaign-reinforcement"]
@@ -44,6 +45,11 @@ static func _bank_and_close(state: Dictionary, actor: String, reinforcement: Dic
 static func _close_phase(state: Dictionary, actor: String, reinforcement: Dictionary) -> Dictionary:
 	if str(reinforcement.get("stage", "")) != "closing":
 		return Result.failure("campaign_reinforcement_closing_not_active", "重建/合并尚未关闭")
+	if actor == "soviet":
+		var due := CampaignPosture.required(state)
+		if not due.is_empty():
+			return Result.failure("campaign_posture_change_required",
+				"Offensive 已达 9 回合上限，请先把方面军切回 Regrouping")
 	var next: Dictionary = state.duplicate(true)
 	var cursor: Dictionary = state.get("cursor", {})
 	next.cursor = PhaseOrder.advance_cursor(cursor, actor)
