@@ -46,6 +46,10 @@ func _initialize() -> void:
 	var record: Dictionary = created.value
 	var steps := 0
 	var status := "max-steps"
+	var clock := Time.get_ticks_msec()
+	var action_us := 0
+	var submit_us := 0
+	var timed := 0
 	while steps < max_steps:
 		var state: Dictionary = record.state
 		var cursor: Dictionary = state.get("cursor", {})
@@ -57,6 +61,7 @@ func _initialize() -> void:
 			status = "turn-limit"
 			break
 		var actor := _actor(state, data)
+		var t0 := Time.get_ticks_usec()
 		var action := _action(state, data, actor)
 		if action.is_empty():
 			status = "stuck"
@@ -66,8 +71,20 @@ func _initialize() -> void:
 				" stage=", str(state.get("reinforcement", {}).get("stage", "")),
 				" segment=", str(state.get("reinforcement", {}).get("window", {}).get("segment", "")))
 			break
+		var t1 := Time.get_ticks_usec()
 		var settled := Campaign.submit(record, actor, {"id": "audit:%d" % steps,
 			"expectedRevision": int(record.revision), "action": action}, data)
+		var t2 := Time.get_ticks_usec()
+		action_us += t1 - t0
+		submit_us += t2 - t1
+		timed += 1
+		if OS.has_environment("TTW_FLOW_PROGRESS") and (steps % 20 == 0 or steps == 0):
+			print("PROGRESS steps=", steps, " turn=", int(state.get("turn", 1)),
+				" phase=", phase, " type=", str(action.get("type", "")),
+				" sec=", "%.1f" % (float(Time.get_ticks_msec() - clock) / 1000.0),
+				" actSum=", "%.1f" % (float(action_us) / 1000000.0),
+				" subSum=", "%.1f" % (float(submit_us) / 1000000.0),
+				" n=", timed)
 		if not settled.ok:
 			status = "fail"
 			print("RESULT status=fail bundle=", bundle_path, " steps=", steps,
