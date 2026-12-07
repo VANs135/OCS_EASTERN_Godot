@@ -32,18 +32,30 @@ func _initialize() -> void:
 	var scenario := str(args[1])
 	var max_steps := int(str(args[2])) if args.size() > 2 else DEFAULT_MAX_STEPS
 	var stop_turn := int(str(args[3])) if args.size() > 3 else 0
+	# 第 6 个参数为存档路径：存在则从中续跑（二进制 var_to_bytes，保留整数类型）。
+	var slot_path := str(args[5]) if args.size() > 5 else ""
 	var bundle := ScorpionData.read_for(bundle_path, scenario)
 	if not bundle.ok:
 		print("RESULT status=bundle-fail err=", bundle.get("errorMessage", ""))
 		quit(1)
 		return
 	var data: Dictionary = bundle.value
-	var created := Campaign.create_record(_facts(data), SEED, data)
-	if not created.ok:
-		print("RESULT status=create-fail err=", created.get("errorMessage", ""))
-		quit(1)
-		return
-	var record: Dictionary = created.value
+	var record: Dictionary = {}
+	if slot_path != "" and FileAccess.file_exists(slot_path):
+		record = bytes_to_var(FileAccess.get_file_as_bytes(slot_path))
+		if not record is Dictionary or not (record as Dictionary).has("state"):
+			print("RESULT status=slot-fail path=", slot_path)
+			quit(1)
+			return
+		print("RESUME from ", slot_path, " turn=", int((record.state as Dictionary).get("turn", 1)),
+			" phase=", str(((record.state as Dictionary).get("cursor", {}) as Dictionary).get("phase", "")))
+	else:
+		var created := Campaign.create_record(_facts(data), SEED, data)
+		if not created.ok:
+			print("RESULT status=create-fail err=", created.get("errorMessage", ""))
+			quit(1)
+			return
+		record = created.value
 	var steps := 0
 	var status := "max-steps"
 	var clock := Time.get_ticks_msec()
@@ -96,13 +108,29 @@ func _initialize() -> void:
 			break
 		record = settled.value.record
 		steps += 1
+		# 每 200 步落一次存档：长跑被外部终止后可从未被污染的检查点续跑。
+		if slot_path != "" and steps % 200 == 0:
+			_save_slot(record, slot_path)
 	var final_state: Dictionary = record.state
 	print("RESULT status=", status, " bundle=", bundle_path, " steps=", steps,
 		" turn=", int(final_state.get("turn", 1)),
 		" date=", str((final_state.get("when", {}) as Dictionary).get("date", "")),
 		" phase=", str((final_state.get("cursor", {}) as Dictionary).get("phase", "")),
 		" victory=", JSON.stringify(final_state.get("victory", {})))
+	if slot_path != "" and status != "ended":
+		_save_slot(record, slot_path)
+		print("SLOT saved=", slot_path, " turn=", int(final_state.get("turn", 1)),
+			" revision=", int(record.get("revision", 0)))
 	quit(0 if status == "ended" or status == "turn-limit" else 1)
+
+
+static func _save_slot(record: Dictionary, path: String) -> void:
+	var handle := FileAccess.open(path, FileAccess.WRITE)
+	if handle == null:
+		print("SLOT fail path=", path)
+		return
+	handle.store_buffer(var_to_bytes(record))
+	handle.close()
 
 
 ## 初设两侧没有 phasing，按轴心→苏军顺序完成；其余阶段看 cursor。
