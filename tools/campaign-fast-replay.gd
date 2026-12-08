@@ -16,6 +16,7 @@ extends SceneTree
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const Audit := preload("res://tools/campaign-flow-audit.gd")
 const SEED := 20261201.0
 
@@ -80,7 +81,16 @@ func _initialize() -> void:
 			print("BEFORE step=", steps, " turn=", int(state.get("turn", 1)),
 				" phase=", phase, " phasing=", str(cursor.get("phasing", "")),
 				" actor=", actor, " rev=", int(record.revision))
-		var action := Audit._action(state, data, actor)
+		var action := {}
+		# 07 的 3.3b 边界必须由玩家在苏军增援阶段先划；快速回放用 07 用例的
+		# A28.1–A43.35 测试线，保证 4/8 个 Army HQ 且不切开 16 个多单位编成。
+		if scenario == "07-hubes-pocket" and phase == "reinforcement" \
+				and str(cursor.get("phasing", "")) == "soviet" \
+				and not CampaignFrontBoundary.configured(state):
+			action = {"type": "set-campaign-front-boundaries",
+				"boundaries": [{"fronts": [1, 2], "a": "A28.1", "b": "A43.35"}]}
+		else:
+			action = Audit._action(state, data, actor)
 		if trace:
 			print("ACTION step=", steps, " type=", str(action.get("type", "")))
 		if action.is_empty():
