@@ -11,12 +11,13 @@ extends RefCounted
 ##   - 每个 Front 还要有 1 个坦克军、1 个机械化/骑兵军、1 个炮兵/喀秋莎师，
 ##     三者都在某个 Assigned Army HQ 的投送范围内，且该 Army HQ 在 Front HQ
 ##     指挥半径内。
-## 这些条件在增援阶段结束前校验；未划边界时保持旧剧本行为不启用。
+## 这些条件在增援阶段结束前校验；剧本无强制边界时保持旧行为，07 则必须先划界。
 
 const Result := preload("res://scripts/core/result.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const FrontGeometry := preload("res://works/third-winter/rules/campaign_front_geometry.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
 
 const TYPE_SET := "set-campaign-front-boundaries"
 const MIN_ARMY_HQ := 4
@@ -80,7 +81,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	for unit_id: String in units:
 		var unit: Dictionary = units[unit_id]
 		var hex := str(unit.get("hex", ""))
-		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+		if not FrontBarrage.is_army_hq_for(data, unit) or unit.get("deadPile") == true \
 				or not graph.get("neighbors", {}).has(hex):
 			continue
 		var front := int(ownership.get(hex, 0))
@@ -90,6 +91,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			assignments.erase(unit_id)
 	campaign["frontAssignments"] = assignments
 	next["campaign"] = campaign
+	var formation_error := CampaignFormationBounds.boundary_error(next, data)
+	if formation_error != "":
+		return Result.failure("front_boundary_formation_position", formation_error)
 	return Result.success(next)
 
 
@@ -121,7 +125,7 @@ static func army_hq_counts(state: Dictionary, data: Dictionary, ownership: Dicti
 	for unit_id: String in units:
 		var unit: Dictionary = units[unit_id]
 		var hex := str(unit.get("hex", ""))
-		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+		if not FrontBarrage.is_army_hq_for(data, unit) or unit.get("deadPile") == true \
 				or not graph.get("neighbors", {}).has(hex):
 			continue
 		var front := int(ownership.get(hex, 0))
@@ -143,17 +147,24 @@ static func front_of_hex(state: Dictionary, hex: String) -> int:
 
 
 static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
+	var required := CampaignFormationBounds.boundary_required(state, data)
+	if required != "" and not configured(state):
+		return Result.failure("front_boundary_required", required)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var front_numbers := {}
 	for front: Dictionary in FrontBarrage.fronts(state, data):
 		front_numbers[int(front.get("front", 0))] = true
+	# 07 等剧本的编成位置收口：玩家划的线不能把某个多单位编成开局位置切到另一侧。
+	var formation_error := CampaignFormationBounds.boundary_error(state, data)
+	if formation_error != "":
+		return Result.failure("front_boundary_formation_position", formation_error)
 	# 3.3b-B：地图上的所有集团军 HQ 必须编入一个现存的方面军，不能只满足每方面军 4 个。
 	for unit_id: String in units:
 		var unit: Dictionary = units[unit_id]
 		var hex := str(unit.get("hex", ""))
-		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+		if not FrontBarrage.is_army_hq_for(data, unit) or unit.get("deadPile") == true \
 				or not graph.get("neighbors", {}).has(hex):
 			continue
 		var assigned := int(assignments.get(unit_id, 0))
@@ -175,7 +186,7 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 				continue
 			if front_of_hex(state, str(army.get("hex", ""))) != number:
 				continue
-			if FrontBarrage.is_army_hq(army):
+			if FrontBarrage.is_army_hq_for(data, army):
 				army_ids.append(army_id)
 		if army_ids.size() < MIN_ARMY_HQ:
 			return Result.failure("front_boundary_army_hq",
@@ -212,12 +223,17 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 
 
 static func _role(unit: Dictionary, data: Dictionary) -> String:
+	# 01 等剧本的军级算子直接以 “Tk Corps / Mech Corps / Arty Div” 命名；
+	# 07 的军被拆成旅，`formation` 才是军级编成（如 “6.Gd Tk”“5.Gd Mech”）。
+	# 两者都要认，否则 07 划界后永远缺“坦克军”。
+	var formation := str(unit.get("formation", ""))
 	var name := _name(unit, data)
-	if name.contains("Tk Corps") or name.contains("Tank Corps"):
+	var label := formation if formation != "" else name
+	if label.contains("Tk") or label.contains("Tank"):
 		return "tank"
-	if name.contains("Mech Corps") or name.contains("Cav Corps"):
+	if label.contains("Mech") or label.contains("Cav"):
 		return "mech_or_cav"
-	if name.contains("Arty Div") or name.contains("Katy Div"):
+	if label.contains("Arty") or label.contains("Katy"):
 		return "artillery"
 	return ""
 

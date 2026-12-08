@@ -8,6 +8,8 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const Rules := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_rules.gd")
 const FrontBounds := preload("res://works/third-winter/scenarios/07-hubes-pocket/front_bounds.gd")
+const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 
 const PACK := "works/third-winter/data/packs/07-opening-data.json"
@@ -101,6 +103,32 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(state.get("totalTurns", 0)) == 8, "07 状态机回合上限 8")
 	expect.call(str(state.when.get("scenarioId", "")) == "07-hubes-pocket", "07 状态机场景号")
 	expect.call(Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "07 首回合跳过补给表")
+	var refit: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "complete-campaign-refit"}})
+	expect.call(refit.ok, refit.get("errorMessage", "07 首回合整备可收口"))
+	if not refit.ok:
+		return
+	var boundary_view: Dictionary = session.view()
+	var control: Variant = boundary_view.get("frontBoundaryControl")
+	expect.call(control is Dictionary and not (control as Dictionary).is_empty(),
+		"07 首回合苏军增援给出玩家划界入口")
+	if not control is Dictionary or (control as Dictionary).is_empty():
+		return
+	var begun: Dictionary = session.dispatch({"kind": "apply", "key": str(control.key)})
+	expect.call(begun.ok, begun.get("errorMessage", "07 可进入拉线态"))
+	for hex: String in ["A28.1", "A43.35"]:
+		var point: Array = data.view.hexLayout.hexes[hex]
+		var clicked: Dictionary = session.dispatch({"kind": "board-left", "x": float(point[0]),
+			"y": float(point[1]), "revision": int(session.revision())})
+		expect.call(clicked.ok, clicked.get("errorMessage", "07 可点 %s 划界" % hex))
+	var drawn: Dictionary = session.state()
+	expect.call((drawn.campaign.get("frontBoundaries", {}).get("ownership", {}) as Dictionary).size() == 2232,
+		"07 会话落盘 2232 格方面军归属")
+	expect.call((session.view().get("frontBoundaryControl", {}) as Dictionary).is_empty(),
+		"07 同回合边界固定，不再给重划入口")
+	var finished: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "complete-campaign-reinforcement-opening"}})
+	expect.call(finished.ok, finished.get("errorMessage", "07 划界后可结束增援开局"))
 
 
 static func _test_rules(data: Dictionary, expect: Callable) -> void:
@@ -125,6 +153,9 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(Rules.SUPPLY_AWARDS.sovietSPPerTurn) == 6, "07 苏军每回合 6 SP")
 	expect.call(int(Rules.SUPPLY_AWARDS.axisSPPerTurn) == 9, "07 轴心每回合 9 SP")
 	expect.call(int(Rules.FRONT_BOUNDARIES.multiUnitFormationsPerFront) == 8, "07 每方面军 8 个多单位编制")
+	expect.call(bool(Rules.FRONT_BOUNDARIES.placedByPlayer), "07 方面军边界由玩家放置")
+	expect.call(bool(Rules.FRONT_BOUNDARIES.inheritUntilRedrawn), "07 方面军边界默认继承到下次增援")
+	expect.call(str(Rules.FRONT_BOUNDARIES.centerGuidance) == "苏联战线中间", "07 边界放在战线中间")
 	expect.call((Rules.OFF_MAP_AIR.hexes as Array).size() == 2, "07 两个地图外空军基地")
 	expect.call(bool(Rules.OFF_MAP_AIR.luftflotte4Immobile), "07 Luftflotte 4 不得移动")
 	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/07-hubes-pocket/scenario.json")
@@ -153,10 +184,13 @@ static func _test_movement_bounds(data: Dictionary, expect: Callable) -> void:
 		"07 边界格本身不按南侧处理")
 
 
-## 07 p.49：每个方面军 8 个多单位编成，必须留在本方面军中线一侧。
-## 中线按到两个 Front HQ 的图上距离取近；没有手划边界时也成立。
+## 07 p.49：每个方面军 8 个多单位编成，必须留在本方面军一侧。
+## 剧本只给“放在苏联战线中间”的指示，没有印定线；边界由玩家在苏军增援阶段划定，
+## 下回合默认继承，玩家重划时覆盖旧线。
 static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
-	var state := {"opening": {"units": data.opening.units}, "campaign": data.campaign}
+	var state := {"turn": 1, "cursor": {"phase": "reinforcement", "phasing": "soviet"},
+		"opening": {"units": data.opening.units.duplicate(true)},
+		"campaign": data.campaign.duplicate(true)}
 	var fronts := FrontBounds.formation_fronts(state, data)
 	expect.call(fronts.size() == 16, "07 苏军共 16 个多单位编成")
 	var counts := {}
@@ -170,11 +204,67 @@ static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
 	expect.call(FrontBounds.formation_fronts(shifted, data) == fronts,
 		"07 编成归属在开局固定，不随单位移动改变")
 	expect.call(FrontBounds.validate(state, data).ok, "07 多单位编成数量校验通过")
+	var tanks: Dictionary = data.opening.units["campaign-setup:276"]
+	expect.call(FrontBarrage.is_army_hq_for(data, tanks), "07 坦克集团军 HQ 计入 3.3b 集团军 HQ")
+	var assign_state := state.duplicate(true)
+	assign_state["reinforcement"] = {"stage": "opening"}
+	var assigned := FrontBarrage.assign(assign_state, "soviet",
+		{"armyId": "campaign-setup:276", "front": 1}, data)
+	expect.call(assigned.ok, assigned.get("errorMessage", "07 坦克集团军 HQ 可手动编入方面军"))
 	var north: Dictionary = data.opening.units["campaign-setup:106"]
-	expect.call(FrontBounds.movement_error(state, data, north, "A25.21") == "",
+	expect.call(FrontBounds.ownership(state, data).is_empty(),
+		"07 未划边界时不自动生成中线")
+	expect.call(FrontBounds.boundary_error(state, data) != "",
+		"07 未划边界不能结束苏军增援")
+	var missing_boundary := CampaignFrontBoundary.validate_minimum(state, data)
+	expect.call(not missing_boundary.ok and str(missing_boundary.errorCode) == "front_boundary_required",
+		"07 未划边界收口返回 front_boundary_required")
+	expect.call(FrontBounds.movement_error(state, data, north, "A25.21") != "",
+		"07 未划边界时编成不能先移动")
+
+	var drawn := CampaignFrontBoundary.apply(state, "soviet", {"boundaries": [
+		{"fronts": [1, 2], "a": "A28.1", "b": "A43.35"}]}, data)
+	expect.call(drawn.ok, drawn.get("errorMessage", "07 玩家可沿战线中间划一条边界"))
+	if not drawn.ok:
+		return
+	var next: Dictionary = drawn.value
+	expect.call((FrontBounds.ownership(next, data) as Dictionary).size() == 2232,
+		"07 玩家边界生成 A 图逐格归属")
+	expect.call(FrontBounds.boundary_error(next, data) == "",
+		"07 玩家边界没有切开 16 个多单位编成")
+	var minimum := CampaignFrontBoundary.validate_minimum(next, data)
+	expect.call(minimum.ok, minimum.get("errorMessage", "07 划界后可结束苏军增援"))
+	expect.call(FrontBounds.movement_error(next, data, north, "A25.21") == "",
 		"07 第 1 方面军编成可在本界内移动")
-	expect.call(FrontBounds.movement_error(state, data, north, "A10.1") != "",
+	expect.call(FrontBounds.movement_error(next, data, north, "A41.5") != "",
 		"07 第 1 方面军编成不能越到第 2 方面军一侧")
 	var hq: Dictionary = data.opening.units["campaign-setup:260"]
-	expect.call(FrontBounds.movement_error(state, data, hq, "A10.1") == "",
+	expect.call(FrontBounds.movement_error(next, data, hq, "A41.5") == "",
 		"07 方面军 HQ 本身不按多单位编成拦")
+
+	# 划界当场拒绝切开编成：把北侧编成的一个算子格改记到第 2 方面军。
+	var cut_hex := str(north.get("hex", ""))
+	var cut_ownership: Dictionary = (drawn.value.campaign.frontBoundaries.ownership as Dictionary).duplicate(true)
+	cut_ownership[cut_hex] = 2
+	var cut_hexes := {"1": [], "2": []}
+	for hex: String in cut_ownership:
+		var key := str(int(cut_ownership[hex]))
+		if cut_hexes.has(key):
+			(cut_hexes[key] as Array).append(hex)
+	var cut := CampaignFrontBoundary.apply(state, "soviet", {"boundaries": cut_hexes}, data)
+	expect.call(not cut.ok and str(cut.get("errorCode", "")) == "front_boundary_formation_position",
+		"07 划界当场拒绝切开编成")
+
+	var inherited: Dictionary = next.duplicate(true)
+	inherited["turn"] = 2
+	expect.call(CampaignFrontBoundary.editable(inherited), "07 下回合进入可重划窗口")
+	expect.call(FrontBounds.ownership(inherited, data) == FrontBounds.ownership(next, data),
+		"07 未重划时自动继承上回合边界")
+	var redrawn := CampaignFrontBoundary.apply(inherited, "soviet", {"boundaries": [
+		{"fronts": [1, 2], "a": "A29.1", "b": "A42.35"}]}, data)
+	expect.call(redrawn.ok, redrawn.get("errorMessage", "07 下回合可选择不继承并重划边界"))
+	if redrawn.ok:
+		expect.call(int(redrawn.value.campaign.frontBoundaries.turn) == 2,
+			"07 重划边界记入第 2 回合")
+		expect.call(FrontBounds.boundary_error(redrawn.value, data) == "",
+			"07 重划边界仍没有切开编成")

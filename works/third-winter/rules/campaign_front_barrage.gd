@@ -20,8 +20,22 @@ static func assignment_window(state: Dictionary, actor: String) -> bool:
 
 
 static func is_army_hq(unit: Dictionary) -> bool:
-	return unit.get("side") == "soviet" and unit.get("kind") == "hq" and unit.get("hqKind") == "army" \
-		and str(unit.get("hex", "")) != ""
+	return _is_army_hq_kind(unit, ["army"])
+
+
+## 07 的初设把诸兵种集团军、坦克集团军、近卫集团军都算作 3.3b 的集团军 HQ；
+## 01–06 维持既有“army”口径，避免把尚未接入编属的 guard/tank army 当成必配。
+static func is_army_hq_for(data: Dictionary, unit: Dictionary) -> bool:
+	var scenario: Variant = data.get("view", {}).get("scenario", {})
+	var scenario_id := str((scenario as Dictionary).get("id", "")) if scenario is Dictionary else ""
+	if scenario_id == "07-hubes-pocket":
+		return _is_army_hq_kind(unit, ["army", "tank_army", "guard_army", "guard_tank_army", "shock_army"])
+	return is_army_hq(unit)
+
+
+static func _is_army_hq_kind(unit: Dictionary, kinds: Array) -> bool:
+	return unit.get("side") == "soviet" and unit.get("kind") == "hq" \
+		and str(unit.get("hqKind", "")) in kinds and str(unit.get("hex", "")) != ""
 
 
 static func fronts(state: Dictionary, data: Dictionary) -> Array:
@@ -44,7 +58,7 @@ static func assign(state: Dictionary, actor: String, action: Dictionary, data: D
 	if not assignment_window(state, actor):
 		return Result.failure("front_assignment_phase", "仅苏军能在本方增援阶段调整集团军隶属")
 	var army_id := str(action.get("armyId", ""))
-	if not is_army_hq(_units(state).get(army_id, {})):
+	if not is_army_hq_for(data, _units(state).get(army_id, {})):
 		return Result.failure("front_assignment_hq", "请选择在图苏军集团军 HQ")
 	var number := int(action.get("front", 0))
 	if _front(state, data, number).is_empty():
@@ -114,7 +128,7 @@ static func placement(state: Dictionary, actor: String, data: Dictionary, number
 		var unit: Dictionary = units[id]
 		if unit.get("combat") == true and unit.get("side") == actor and unit.get("hex") in adjacent:
 			spotter = true
-		if is_army_hq(unit) and assignment_of(state, id) == number:
+		if is_army_hq_for(data, unit) and assignment_of(state, id) == number:
 			assigned.append(id)
 	if not spotter:
 		return Result.failure("front_barrage_target", "标记目标格须与苏军战斗单位相邻")

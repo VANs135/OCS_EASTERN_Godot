@@ -29,6 +29,9 @@ const NO_REPLACEMENTS := true
 const NO_RVGK := true
 const SUPPLY_AWARDS := {"sovietSPPerTurn": 6, "axisSPPerTurn": 9, "axisPaxPerTurn": 1,
 	"axisAlertPerTurn": 1, "axisFirstTwoSpHexes": ["A1.22", "A1.24"], "fiveAprEqRoll": "AR5"}
-const FRONT_BOUNDARIES := {"centerDivided": true, "multiUnitFormationsPerFront": 8}
+## 07 p.49：没有印定边界线；苏联玩家在苏军增援阶段把边界指示物放在战线中间。
+## 放下后固定到下一次苏军增援阶段，默认继承；玩家可届时重划来覆盖旧线。
+const FRONT_BOUNDARIES := {"placedByPlayer": true, "centerGuidance": "苏联战线中间",
+	"inheritUntilRedrawn": true, "multiUnitFormationsPerFront": 8}
 const OFF_MAP_AIR := {"hexes": ["A01.30", "A02.17"], "normalBase": true, "freeRefit": true,
 	"luftflotte4Immobile": true}

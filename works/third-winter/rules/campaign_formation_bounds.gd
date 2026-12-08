@@ -41,3 +41,19 @@ static func validate(state: Dictionary, data: Dictionary) -> Dictionary:
 	if script == null:
 		return RESULT.success({})
 	return script.call("validate", state, data)
+
+
+## 剧本若要求“必须先划方面军边界”，返回提示文本；未要求返回空串。
+static func boundary_required(state: Dictionary, data: Dictionary) -> String:
+	var script := rules(data)
+	if script == null or not script.has_method("boundary_required"):
+		return ""
+	return str(script.call("boundary_required", state, data))
+
+
+## 边界落定后的编成位置收口；剧本没有该钩子时返回空串。
+static func boundary_error(state: Dictionary, data: Dictionary) -> String:
+	var script := rules(data)
+	if script == null or not script.has_method("boundary_error"):
+		return ""
+	return str(script.call("boundary_error", state, data))

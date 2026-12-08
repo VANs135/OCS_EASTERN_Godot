@@ -91,8 +91,11 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			entry["point"] = CampaignLayout.layout(hex_table, marker)
 	var boundary_control := {}
 	if FrontBarrage.assignment_window(state, viewer) and FrontBoundary.editable(state):
+		var boundary_label := "划定方面军边界（点两个格心）"
+		if FrontBoundary.configured(state):
+			boundary_label = "重划方面军边界（默认沿用上回合，可改）"
 		boundary_control = {"key": "front-boundary:begin:%d" % int(record.revision),
-			"label": "划定方面军边界（点两个格心）"}
+			"label": boundary_label}
 	return {
 		"protocolVersion": 1, "revision": int(record.revision), "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [str(scenario.get("title", "第聂伯河战役")), turn, date, label],
@@ -138,7 +141,7 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 		# 初设是双方各自放置预备，名册同时给出两阵营；进入回合循环后只投影本方。
 		if phase != "setup" and str(unit.get("side", "")) != viewer:
 			continue
-		if assigning and not FrontBarrage.is_army_hq(unit):
+		if assigning and not FrontBarrage.is_army_hq_for(data, unit):
 			continue
 		var transport := phase == "movement" and CampaignExtenders.transport_on_board(unit, data)
 		var special: bool = phase == "movement" and unit.get("ste", false) == true
@@ -618,7 +621,7 @@ static func _front_assignments(state: Dictionary, data: Dictionary, viewer: Stri
 	if not FrontBarrage.assignment_window(state, viewer):
 		return rows
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
-	if not FrontBarrage.is_army_hq(unit):
+	if not FrontBarrage.is_army_hq_for(data, unit):
 		return rows
 	for front: Dictionary in FrontBarrage.fronts(state, data):
 		var number := int(front.front)
