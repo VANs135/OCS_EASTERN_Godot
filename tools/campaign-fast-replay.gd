@@ -64,6 +64,7 @@ func _initialize() -> void:
 	var status := "max-steps"
 	var last_turn := int(record.state.get("turn", 1))
 	var clock := Time.get_ticks_msec()
+	var trace := OS.has_environment("TTW_FLOW_TRACE")
 	while steps < max_steps:
 		var state: Dictionary = record.state
 		var cursor: Dictionary = state.get("cursor", {})
@@ -75,7 +76,13 @@ func _initialize() -> void:
 			status = "turn-limit"
 			break
 		var actor := Audit._actor(state, data)
+		if trace:
+			print("BEFORE step=", steps, " turn=", int(state.get("turn", 1)),
+				" phase=", phase, " phasing=", str(cursor.get("phasing", "")),
+				" actor=", actor, " rev=", int(record.revision))
 		var action := Audit._action(state, data, actor)
+		if trace:
+			print("ACTION step=", steps, " type=", str(action.get("type", "")))
 		if action.is_empty():
 			status = "stuck"
 			print("RESULT status=stuck bundle=", bundle_path, " steps=", steps,
@@ -85,6 +92,9 @@ func _initialize() -> void:
 		var settled := Campaign.submit(record, actor, {
 			"id": "fast:%s:%d" % [run_tag, steps],
 			"expectedRevision": int(record.revision), "action": action}, data)
+		if trace:
+			print("AFTER step=", steps, " ok=", bool(settled.ok),
+				" rev=", int((settled.value.record as Dictionary).get("revision", -1)) if settled.ok else -1)
 		if not settled.ok:
 			status = "fail"
 			print("RESULT status=fail bundle=", bundle_path, " steps=", steps,
