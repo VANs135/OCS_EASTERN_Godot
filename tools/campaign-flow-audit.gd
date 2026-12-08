@@ -17,6 +17,7 @@ const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_pha
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const DEFAULT_MAX_STEPS := 4000
 const SEED := 20261201.0
@@ -62,6 +63,7 @@ func _initialize() -> void:
 	var action_us := 0
 	var submit_us := 0
 	var timed := 0
+	var action_counts := {}
 	while steps < max_steps:
 		var state: Dictionary = record.state
 		var cursor: Dictionary = state.get("cursor", {})
@@ -87,6 +89,13 @@ func _initialize() -> void:
 		var settled := Campaign.submit(record, actor, {"id": "audit:%d" % steps,
 			"expectedRevision": int(record.revision), "action": action}, data)
 		var t2 := Time.get_ticks_usec()
+		if OS.has_environment("TTW_FLOW_SLOW"):
+			var elapsed_ms := float(t2 - t0) / 1000.0
+			if elapsed_ms >= float(OS.get_environment("TTW_FLOW_SLOW")):
+				print("SLOW step=", steps, " turn=", int(state.get("turn", 1)), " phase=", phase,
+					" type=", str(action.get("type", "")), " ms=", "%.0f" % elapsed_ms,
+					" actMs=", "%.0f" % (float(t1 - t0) / 1000.0),
+					" subMs=", "%.0f" % (float(t2 - t1) / 1000.0))
 		action_us += t1 - t0
 		submit_us += t2 - t1
 		timed += 1
@@ -108,6 +117,8 @@ func _initialize() -> void:
 			break
 		record = settled.value.record
 		steps += 1
+		var kind := str(action.get("type", ""))
+		action_counts[kind] = int(action_counts.get(kind, 0)) + 1
 		# 每 200 步落一次存档：长跑被外部终止后可从未被污染的检查点续跑。
 		if slot_path != "" and steps % 200 == 0:
 			_save_slot(record, slot_path)
@@ -117,6 +128,7 @@ func _initialize() -> void:
 		" date=", str((final_state.get("when", {}) as Dictionary).get("date", "")),
 		" phase=", str((final_state.get("cursor", {}) as Dictionary).get("phase", "")),
 		" victory=", JSON.stringify(final_state.get("victory", {})))
+	print("ACTIONS ", JSON.stringify(action_counts))
 	if slot_path != "" and status != "ended":
 		_save_slot(record, slot_path)
 		print("SLOT saved=", slot_path, " turn=", int(final_state.get("turn", 1)),
@@ -296,9 +308,66 @@ static func _loss_allocation(item: Dictionary, pos: Dictionary) -> Array:
 	return result if remaining == 0 else []
 
 
+## TTW 3.3b-B：在图 Army HQ 必须编入一个现存方面军，否则增援阶段收不了口。
+## 审计按格心直线距离归最近的方面军 HQ（玩家实盘可在菜单里逐枚改），只求把
+## 「未编属」这条阻断解除，不改规则判定。
+static func _army_hq_assignment(state: Dictionary, data: Dictionary, actor: String) -> Dictionary:
+	if actor != "soviet":
+		return {}
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "reinforcement" or str(cursor.get("phasing", "")) != "soviet":
+		return {}
+	var stage := str(state.get("reinforcement", {}).get("stage", ""))
+	if stage != "opening" and stage != "ordinary" and stage != "closing":
+		return {}
+	var fronts: Array = FrontBarrage.fronts(state, data)
+	if fronts.is_empty():
+		return {}
+	var centers: Dictionary = data.get("view", {}).get("hexLayout", {}).get("hexes", {})
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var assigned: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		if not FrontBarrage.is_army_hq_for(data, unit) or unit.get("deadPile") == true:
+			continue
+		if not graph.get("neighbors", {}).has(str(unit.get("hex", ""))):
+			continue
+		var known := int(assigned.get(unit_id, 0))
+		var valid := false
+		for front: Dictionary in fronts:
+			if int(front.get("front", 0)) == known:
+				valid = true
+				break
+		if valid:
+			continue
+		var pick := 0
+		var best := INF
+		var here: Variant = centers.get(str(unit.get("hex", "")))
+		if not here is Array:
+			continue
+		for front: Dictionary in fronts:
+			var hq: Dictionary = units.get(str(front.get("hqId", "")), {})
+			var there: Variant = centers.get(str(hq.get("hex", "")))
+			if not there is Array:
+				continue
+			var dx := float(here[0]) - float(there[0])
+			var dy := float(here[1]) - float(there[1])
+			var gap := dx * dx + dy * dy
+			if gap < best:
+				best = gap
+				pick = int(front.get("front", 0))
+		if pick > 0:
+			return {"type": "assign-campaign-army-hq", "armyId": unit_id, "front": pick}
+	return {}
+
+
 static func _reinforcement(state: Dictionary, data: Dictionary, actor: String) -> Dictionary:
 	var reinforcement: Dictionary = state.get("reinforcement", {})
 	var stage := str(reinforcement.get("stage", ""))
+	var assignment := _army_hq_assignment(state, data, actor)
+	if not assignment.is_empty():
+		return assignment
 	if stage == "opening":
 		return {"type": "complete-campaign-reinforcement-opening"}
 	var window: Dictionary = reinforcement.get("window", {})
