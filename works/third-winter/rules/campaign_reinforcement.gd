@@ -89,10 +89,14 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 	var orders := _applicable_orders(state, data, side)
 	var base := Schedule.progress(orders, window, bindings(data), state.get("opening", {}).get("units", {}))
 	var supply := _supply_index(data)
-	var sites := _sites(state, data)
+	var sites := _sites(state, data, side, _needs_airbase(orders))
 	var enemy := _enemy_hexes(state, side)
 	var active := _active_aircraft(state)
 	var available := _available(data)
+	# 补给点条目的落点表与本单内容无关，按方算一次即可：detrainable/enemy 都要扫全图，
+	# 原先在循环里逐单重算，274 条日程时会拖成秒级。
+	var supply_hexes: Dictionary = {}
+	var supply_hexes_ready := false
 	var result := []
 	for entry: Variant in base:
 		if not entry is Dictionary:
@@ -110,7 +114,10 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 		if supply.has(order_id) and str(item.get("status", "")) != "settled":
 			item["status"] = "ready"
 			item["supply"] = int(supply[order_id].get("sp", 0))
-			item["candidates"] = _supply_hexes(state, data, side)
+			if not supply_hexes_ready:
+				supply_hexes = _supply_hexes(state, data, side)
+				supply_hexes_ready = true
+			item["candidates"] = supply_hexes.duplicate()
 			if (item.candidates as Dictionary).is_empty():
 				item["status"] = "no-destination"
 		elif str(item.get("status", "")) == "ready":
@@ -490,7 +497,8 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 		base["offMap"] = off_map
 		base["candidates"] = {}
 		return base
-	base["candidates"] = Arrivals.candidates(order, side, _sites(state, data), _enemy_hexes(state, side),
+	base["candidates"] = Arrivals.candidates(order, side,
+		_sites(state, data, side, str(order.get("counterKind", "")) == "aircraft"), _enemy_hexes(state, side),
 		_active_aircraft(state), _available(data), _graph(data))
 	var roll := Arrivals.variable_roll(order)
 	if not roll.is_empty():
@@ -503,10 +511,21 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 	return base
 
 
-static func _sites(state: Dictionary, data: Dictionary) -> Array:
+## 只有飞机到达才需要机场落点。没有飞机单时跳过 47–59 个机场的 trace 覆盖，
+## 避免每次打开增援面板都白算一遍全图轮式覆盖。
+static func _needs_airbase(orders: Array) -> bool:
+	for order: Variant in orders:
+		if order is Dictionary and str((order as Dictionary).get("counterKind", "")) == "aircraft":
+			return true
+	return false
+
+
+## 落点表只服务当前行动方：`progress`/`_status_of` 都按 side 取单，
+## 把对方机场也算进来会白建一份全图覆盖（01 每份约 0.8 秒）。
+static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airbase := true) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var detrainable := CampaignSupply.detrainable_hexes(data, units)
-	var networks := {}
+	var network: Variant = null
 	var sites := []
 	for id: String in units:
 		var unit: Dictionary = units[id]
@@ -514,7 +533,7 @@ static func _sites(state: Dictionary, data: Dictionary) -> Array:
 			continue
 		var side := str(unit.get("side", ""))
 		var hex := str(unit.get("hex", ""))
-		if hex == "":
+		if hex == "" or side != owner:
 			continue
 		var klass := hq_class(str(unit.get("hqKind", "")))
 		if side == "soviet" and klass == "front":
@@ -522,19 +541,24 @@ static func _sites(state: Dictionary, data: Dictionary) -> Array:
 		elif side == "axis" and (klass == "army" or klass == "army-group"):
 			sites.append({"kind": "army-hq" if klass == "army" else "army-group-hq",
 				"side": side, "hex": hex, "detrainable": detrainable.has(hex)})
+	if not need_airbase:
+		return sites
 	for base: Variant in state.get("opening", {}).get("airBases", []):
 		if not base is Dictionary:
 			continue
 		var airbase: Dictionary = base
 		var side := str(airbase.get("side", ""))
 		var hex := str(airbase.get("hex", ""))
-		if hex == "" or side == "":
+		if hex == "" or side == "" or side != owner:
 			continue
-		if not networks.has(side):
-			networks[side] = CampaignSupply.network_for(state, data, side)
+		if network == null:
+			network = CampaignSupply.network_for(state, data, side)
+			# 逐机场问 has_trace 会每格重走 HQ/源头判定；先把该方的轮式覆盖算一遍，
+			# 之后全是字典查找。01 的轴心方 59 个机场原来要 1.8 秒。
+			(network as RefCounted).prepare_trace_coverage("truck")
 		sites.append({"kind": "airbase", "side": side, "hex": hex,
 			"level": int(airbase.get("level", 0)),
-			"inTrace": (networks[side] as RefCounted).has_trace(hex, "truck")})
+			"inTrace": (network as RefCounted).has_trace(hex, "truck")})
 	return sites
 
 
