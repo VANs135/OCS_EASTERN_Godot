@@ -26,7 +26,9 @@ const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
 const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
+const Borders := preload("res://works/third-winter/rules/borders.gd")
 const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_hq.gd")
+const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
 const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
@@ -243,6 +245,24 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves}
 
 
+## 剧本级移动边界：目前只有 07「胡贝口袋」登记 `view.scenario.movementBounds`。
+## 北界按格号点后的行号判：行号 >= `northOfRow` 即第 25 行（含）以北。
+## 南界不另截主河：德涅斯特河与罗马尼亚边界线大部重合到入海口，直接复用专规集
+## `borders.rumania` 的境内集合；`dnestr` 两端格号只保留规则原文，不再参与几何。
+static func scenario_bound_error(data: Dictionary, hex: String) -> String:
+	var scenario_value: Variant = data.get("view", {}).get("scenario", {})
+	var scenario: Dictionary = scenario_value if scenario_value is Dictionary else {}
+	var bounds_value: Variant = scenario.get("movementBounds")
+	if not bounds_value is Dictionary:
+		return ""
+	var bounds: Dictionary = bounds_value
+	if bounds.has("northOfRow") and _row_of(hex) >= int(bounds.northOfRow):
+		return "剧本边界：不得移至第 %d 行（含）以北" % int(bounds.northOfRow)
+	if bounds.has("dnestr") and Borders.is_inside("rumania", hex, data):
+		return "剧本边界：不得移至德涅斯特河以南"
+	return ""
+
+
 ## 纯校验：视图的“移动到 X”与规则落地共用。
 static func check(state: Dictionary, actor: String, unit_id: String, path: Array, data: Dictionary,
 		reaction: bool = false) -> Dictionary:
@@ -351,6 +371,14 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
+		# TTW 07：第 25 行（含）以北与德涅斯特河以南的剧本边界，整条路线逐格校验。
+		var bound_error := scenario_bound_error(data, to)
+		if bound_error != "":
+			return _refuse("movement_scenario_bound", bound_error)
+		# 剧本可选钩子：07 的多单位编成必须留在本方面军中线一侧。
+		var formation_error := CampaignFormationBounds.movement_error(state, data, unit, to)
+		if formation_error != "":
+			return _refuse("movement_front_boundary", formation_error)
 		# TTW 3.3b-E：装载 SP 的普通运输点不能把补给运出当前所在方面军边界；
 		# 装载的 Organic Truck 属规则例外，随编队携带时不受此限。
 		if cargo_tokens > 0 and not organic_cargo:
@@ -751,6 +779,12 @@ static func _exit_unit(state: Dictionary, side: String, unit_id: String, host: S
 
 static func _refuse(code: String, message: String) -> Dictionary:
 	return {"ok": false, "errorCode": code, "message": message}
+
+
+## 格号 `A20.25` 的行号是点后整数；离图框 `off:A20.25` 同法取宿主格行号。
+static func _row_of(hex: String) -> int:
+	var pieces := hex.split(".")
+	return int(pieces[1]) if pieces.size() == 2 and pieces[1].is_valid_int() else 0
 
 
 ## TTW 3.3a-A：格边必须是铁路，且未标注非苏联轨距。

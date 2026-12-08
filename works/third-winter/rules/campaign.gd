@@ -19,6 +19,7 @@ const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
+const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
@@ -114,6 +115,9 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"totalTurns": int(scenario_cfg.get("turns", 0)),
 	}
 	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
+	var formation_checked := CampaignFormationBounds.validate(state, campaign_data)
+	if not formation_checked.ok:
+		return formation_checked
 	return Result.success(CommandLog.create_record(state))
 
 

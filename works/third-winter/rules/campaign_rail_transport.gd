@@ -145,7 +145,108 @@ static func cargo_cost(cargo: Array, has_trainbusting: bool, entire_multitrack: 
 	return RailTransport.capacity_cost(cargo, has_trainbusting, entire_multitrack)
 
 
-## §13.3b：运力不结转，按"本回合本阶段已用"记账。
+## §13.3b：该单位是否已在本回合的车上。
+static func aboard(state: Dictionary, unit_id: String) -> bool:
+	var ledger: Variant = state.get("railTransport", null)
+	if not ledger is Dictionary:
+		return false
+	return ((ledger as Dictionary).get("aboard", []) as Array).has(unit_id)
+
+
+## 盘面点目标格用：沿本方轨距铁路找一条从 from 到 to 的完整路线；
+## 图上不通时自动选一对出图/回图口，返回带 `off:<hex>` 的路径。
+## 只算几何连通，不替代 `inspect_legs`/运力/敌军阻挡的最终判定。
+static func rail_route(state: Dictionary, data: Dictionary, side: String, from_hex: String, to_hex: String) -> Dictionary:
+	if from_hex == "" or to_hex == "":
+		return Result.failure("rail_route", "铁路路线缺少起点或终点")
+	if from_hex == to_hex:
+		return Result.failure("rail_route", "铁路终点就是起点")
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	if not graph.get("neighbors", {}).has(to_hex):
+		return Result.failure("rail_route", "目标格不在图上")
+	var ledger := CampaignRail.ledger(graph, state.get("railGauge", {}))
+	var direct := _rail_distances(graph, ledger, side, from_hex)
+	if (direct.dist as Dictionary).has(to_hex):
+		var direct_path := _rail_path(direct.prev, from_hex, to_hex)
+		return Result.success({"path": direct_path, "offmap": false})
+	var zones := []
+	for zone: Dictionary in ExitZones.zones(data, side, state.get("railGauge", {})):
+		zones.append(str(zone.get("hex")))
+	if zones.is_empty():
+		return Result.failure("rail_route", "本剧本没有可用的出图铁路口")
+	var from_side := _rail_distances(graph, ledger, side, from_hex)
+	var to_side := _rail_distances(graph, ledger, side, to_hex)
+	var best_cost := 1 << 30
+	var best_exit := ""
+	var best_entry := ""
+	for exit_hex: String in zones:
+		if not (from_side.dist as Dictionary).has(exit_hex):
+			continue
+		for entry_hex: String in zones:
+			if entry_hex == exit_hex or not (to_side.dist as Dictionary).has(entry_hex):
+				continue
+			var cost := int(from_side.dist[exit_hex]) + int(to_side.dist[entry_hex]) + 2
+			if cost < best_cost:
+				best_cost = cost
+				best_exit = exit_hex
+				best_entry = entry_hex
+	if best_exit == "" or best_entry == "":
+		return Result.failure("rail_route", "沿铁路无法到达目标格")
+	var out_path := _rail_path(from_side.prev, from_hex, best_exit)
+	var in_path := _rail_path(to_side.prev, to_hex, best_entry)
+	in_path.reverse()
+	var path := out_path.duplicate()
+	path.append(OFF_PREFIX + best_exit)
+	path.append(OFF_PREFIX + best_entry)
+	path.append_array(in_path)
+	return Result.success({"path": path, "offmap": true, "exit": best_exit, "entry": best_entry})
+
+
+## §13.3c：卸车格是否在接回补给源的铁路网内。给菜单决定是否给出卸货行。
+static func unload_trace_clear(state: Dictionary, data: Dictionary, side: String, hex: String) -> bool:
+	if hex == "":
+		return false
+	return CampaignSupply.network_for(state, data, side).has_connected_rail(hex)
+
+
+static func _rail_distances(graph: Dictionary, ledger: Dictionary, side: String, start: String) -> Dictionary:
+	var dist := {}
+	var prev := {}
+	if start == "" or not graph.get("neighbors", {}).has(start):
+		return {"dist": dist, "prev": prev}
+	dist[start] = 0
+	prev[start] = ""
+	var queue := [start]
+	var index := 0
+	while index < queue.size():
+		var current := str(queue[index])
+		index += 1
+		for raw: Variant in graph.get("neighbors", {}).get(current, []):
+			var neighbor := str(raw)
+			if dist.has(neighbor):
+				continue
+			var edge := CampaignRail.edge(graph, ledger, current, neighbor)
+			if edge.is_empty() or CampaignRail.gauge_side(str(edge.get("gauge", ""))) != side:
+				continue
+			dist[neighbor] = int(dist[current]) + 1
+			prev[neighbor] = current
+			queue.append(neighbor)
+	return {"dist": dist, "prev": prev}
+
+
+static func _rail_path(prev: Dictionary, start: String, target: String) -> Array:
+	var path := []
+	var current := target
+	while current != "" and current != start:
+		path.append(current)
+		current = str(prev.get(current, ""))
+	if current != start:
+		return []
+	path.append(start)
+	path.reverse()
+	return path
+
+
 static func spent(state: Dictionary, side: String) -> float:
 	var ledger: Variant = state.get("railTransport", null)
 	if not ledger is Dictionary:

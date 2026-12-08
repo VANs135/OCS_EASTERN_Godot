@@ -21,11 +21,21 @@ static func is_box(base: Variant) -> bool:
 	return base is Dictionary and str((base as Dictionary).get("kind", "")) == "off-map-air"
 
 
+## 战役状态把飞机放在 `state.opening.pieces`，08 等旧状态仍可能在顶层。
+static func _pieces(state: Dictionary) -> Array:
+	var opening: Variant = state.get("opening")
+	if opening is Dictionary:
+		var nested: Variant = (opening as Dictionary).get("pieces")
+		if nested is Array:
+			return nested
+	var top: Variant = state.get("pieces")
+	return top if top is Array else []
+
+
 ## 1.3：盒内最多四架轴心飞机（按 Active 计数，与 14.2a 的机场容量同口径）。
 static func overflow(state: Dictionary, side: String) -> int:
-	var base := {"kind": "off-map-air"}
 	var active := 0
-	for piece: Dictionary in (state.get("pieces", []) as Array):
+	for piece: Dictionary in _pieces(state):
 		if str(piece.get("side", "")) != side or str(piece.get("kind", "")) != "aircraft":
 			continue
 		if piece.get("active") != true:
@@ -55,6 +65,40 @@ static func refit_free() -> bool:
 ## 1.3：只有轴心能使用该盒。
 static func usable_by(side: String) -> bool:
 	return side == "axis"
+
+
+## 1.3：盒内 Active 超过四架时禁止再出动；超额应由整备/返回流程先清理。
+static func capacity_error(state: Dictionary, side: String) -> String:
+	if not usable_by(side):
+		return "rumania_air_box_side"
+	return "rumania_air_box_limit" if overflow(state, side) > 0 else ""
+
+
+## 1.3：从盒起飞的任务必须落在罗马尼亚境内，且按盒距离 10+ 西缘步数算航程。
+## 返回空字符串表示放行；否则返回拒绝码。
+static func mission_error(target: String, range_value: int, data: Dictionary) -> String:
+	if not configured(data):
+		return ""
+	if not target_in_rumania(target, data):
+		return "rumania_air_box_bounds"
+	if distance_to(target, data) > range_value:
+		return "barrage_range"
+	return ""
+
+
+## 1.3：盒对 C 图西缘恰 10 格；超过 10 格即长程任务（炮击表右移一档）。
+static func short_range(target: String, data: Dictionary) -> bool:
+	return distance_to(target, data) <= WEST_EDGE_DISTANCE
+
+
+static func error_message(code: String) -> String:
+	if code == "rumania_air_box_bounds":
+		return "罗马尼亚空军盒起飞的飞机只能在罗马尼亚境内执行任务"
+	if code == "rumania_air_box_limit":
+		return "罗马尼亚空军盒内现役飞机超过四架，先处理超额"
+	if code == "rumania_air_box_side":
+		return "只有轴心可以使用罗马尼亚空军盒"
+	return "目标超出飞机航程"
 
 
 ## 1.3：盒对 C 图西缘任意格恰 10 格；到其他格按「10 + 到最近 C 图西缘格的最短格距」。

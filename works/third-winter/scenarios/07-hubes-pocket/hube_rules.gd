@@ -16,6 +16,8 @@ const POSTURES := [
 	{"front": 2, "posture": "offensive", "alwaysOffensive": true},
 ]
 const FORTRESSES := ["A14.22"]
+## 北界第 25 行（含）以北；南界德涅斯特河与罗马尼亚边界线大部重合到入海口，
+## 几何以专规集 `data/special-rules.json` 的 `borders.rumania` 为准，两端格号只留规则原文。
 const MOVEMENT_BOUNDS := {"northOfRow": 25, "dnestr": ["A2.21", "A34.1"]}
 ## 07 专规：1 Pz A HQ 在轴心移动阶段可转移一次且仅一次，直接放到战区内另一个可卸车格，
 ## 视作铁路移动（剧本书 p.49）。

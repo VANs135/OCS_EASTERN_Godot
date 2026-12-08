@@ -17,6 +17,7 @@ const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.g
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 
 
 static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
@@ -40,6 +41,7 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 				rows[index].key = "action:%d:rebuild-menu:%d" % [revision, index]
 	elif phase == "movement" and str(state.get("movementSegment", "")) == "movement":
 		rows = _overrun_rows(state, selection, data, viewer, hex, unit_id, revision)
+		rows.append_array(_rail_rows(state, data, viewer, hex, unit_id, revision))
 	elif CampaignCombat.movement_barrage_open(state, data) and state.get("barrage") == null:
 		rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 	elif FrontBarrage.window_open(state, viewer) and state.get("barrage") == null:
@@ -59,6 +61,35 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 		rows.append(_row(revision, 260 + rows.size(), offer.label, [offer.action]))
 	rows.append_array(_pending_rows(state, data, viewer, hex, revision))
 	return rows
+
+
+static func _rail_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		unit_id: String, revision: int) -> Array:
+	var usable := CampaignRailTransport.usable(state, viewer)
+	if not usable.ok:
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var id := unit_id
+	if id == "":
+		for candidate: String in units:
+			var unit: Dictionary = units[candidate]
+			if str(unit.get("side", "")) == viewer and str(unit.get("hex", "")) == hex:
+				id = candidate
+				break
+	if id == "":
+		return []
+	var unit: Dictionary = units.get(id, {})
+	if str(unit.get("side", "")) != viewer:
+		return []
+	if CampaignRailTransport.aboard(state, id):
+		if not CampaignRailTransport.unload_trace_clear(state, data, viewer, hex):
+			return []
+		return [_row(revision, 0, "卸货", [{"type": CampaignRailTransport.TYPE_UNLOAD,
+			"unitId": id, "railPathToSourceClear": true}])]
+	var action := {"type": CampaignRailTransport.TYPE_LOAD, "unitId": id}
+	if not CampaignRailTransport.apply(state.duplicate(true), viewer, action, data).ok:
+		return []
+	return [_row(revision, 0, "登上铁路（再点目标格）", [action])]
 
 
 static func _front_barrage_rows(state: Dictionary, selection: Dictionary, data: Dictionary,

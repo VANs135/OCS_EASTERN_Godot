@@ -6,6 +6,7 @@ extends RefCounted
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
+const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -239,6 +240,30 @@ static func _check_actions(expect: Callable) -> void:
 	expect.call(not no_rail.ok and str(no_rail.get("errorCode", "")) == "rail-not-connected",
 		"没有印刷铁路的边不能走")
 
+	# 1.2a 盘面选路：点目标格时路由层应自己给出完整路径；跨图外时自动补 `off:` 对。
+	var direct_route := CampaignRailTransport.rail_route(_fixture_state(), data, "axis", "h1", "h4")
+	expect.call(direct_route.ok and (direct_route.value.path as Array) == ["h1", "h2", "h3", "h4"],
+		"铁路选路：图内直达 h4")
+	var off_data := _offmap_fixture_data()
+	var off_route := CampaignRailTransport.rail_route(_fixture_state(), off_data, "axis", "h1", "x2")
+	expect.call(off_route.ok and bool(off_route.value.offmap), "铁路选路：跨图外自动选口")
+	if off_route.ok:
+		var plan := CampaignRailTransport.offmap_plan(off_route.value.path, _fixture_state(), off_data, "axis")
+		expect.call(plan.ok, "铁路选路生成的 off: 路径可被离图计划接受")
+		expect.call((off_route.value.path as Array).has("off:" + str(off_route.value.exit)),
+			"铁路选路路径包含出图口")
+	expect.call(CampaignRailTransport.aboard(boarded, "u1"), "已登车状态可查询")
+	expect.call(not CampaignRailTransport.aboard(_fixture_state(), "u1"), "未登车状态为 false")
+	var menu_state := _fixture_state()
+	menu_state.movementSegment = "movement"
+	var menu_rows := DnieperMenu.build(menu_state, {"unitId": "u1", "unitIds": ["u1"]},
+		data, "axis", "h1", "u1", 1)
+	var has_load := false
+	for row: Dictionary in menu_rows:
+		if str(row.get("label", "")).begins_with("登上铁路"):
+			has_load = true
+	expect.call(has_load, "盘面菜单给出铁路登车入口")
+
 	# §13.3c：卸货格要有节点、己方控制、铁路路径通补给源。
 	var unload := _fixture_state()
 	unload.opening.units.u1.hex = "h2"
@@ -312,6 +337,18 @@ static func _fixture_data() -> Dictionary:
 			"terrains": {"h1": ["Open"], "h2": ["Village"], "h3": ["Open"],
 				"h4": ["Major City"], "f1": ["Open"]}},
 		"railGauge": {}}}
+
+
+## 两条互不相连的铁路边段；两个端头都是几何边缘格，用来逼出图外转运。
+static func _offmap_fixture_data() -> Dictionary:
+	var data := _fixture_data()
+	var graph: Dictionary = data.view.mapGraph
+	graph.neighbors["x1"] = ["x2"]
+	graph.neighbors["x2"] = ["x1"]
+	graph.edges["x1|x2"] = {"rail": "single"}
+	graph.terrains["x1"] = ["Open"]
+	graph.terrains["x2"] = ["Village"]
+	return data
 
 
 static func _fixture_state() -> Dictionary:

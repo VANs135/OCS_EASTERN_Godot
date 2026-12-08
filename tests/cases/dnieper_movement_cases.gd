@@ -103,6 +103,28 @@ static func run(ctx: Dictionary) -> void:
 			expect.call(clicked.ok, clicked.get("errorMessage", "地图点击目标格可走子"))
 			expect.call(str(session.state().opening.units[UNIT].hex) == "D59.30", "点击走子落到目的格")
 
+			# 1.2a 盘面铁路：登车后点目标格，会话应自动组铁路路线而不是走地面移动。
+			var rail_started := LocalSession.open(data, 9.0)
+			if rail_started.ok:
+				var rail_session: RefCounted = rail_started.value
+				rail_session._record = session_opened.value.record
+				rail_session._shown = rail_session.project("soviet")
+				rail_session.dispatch({"kind": "select-unit", "unitId": UNIT})
+				var rail_menu: Dictionary = rail_session.dispatch({"kind": "board-menu",
+					"x": float(data.view.hexLayout.hexes["D59.29"][0]),
+					"y": float(data.view.hexLayout.hexes["D59.29"][1])})
+				expect.call(rail_menu.ok, "铁路菜单可打开")
+				var loaded: Dictionary = rail_session.dispatch({"kind": "command", "seat": "soviet",
+					"action": {"type": "load-campaign-rail", "unitId": UNIT}})
+				expect.call(loaded.ok, loaded.get("errorMessage", "铁路格上的步兵可登车"))
+				if loaded.ok:
+					var rail_point: Array = data.view.hexLayout.hexes["D59.30"]
+					var rail_click: Dictionary = rail_session.dispatch({"kind": "board-left",
+						"x": float(rail_point[0]), "y": float(rail_point[1]), "confirm": true})
+					expect.call(rail_click.ok, rail_click.get("errorMessage", "登车后点目标格自动走铁路"))
+					expect.call(str(rail_session.state().opening.units[UNIT].hex) == "D59.30",
+						"盘面铁路选路把单位送到目标格")
+
 	var closed := Campaign.submit(record, "soviet",
 		{"id": "movement-close", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-ground-movement"}}, data)

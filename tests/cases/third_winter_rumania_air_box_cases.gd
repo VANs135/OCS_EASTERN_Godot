@@ -6,6 +6,8 @@ extends RefCounted
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -53,3 +55,82 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(AirBases.in_range(box, near, 10, data) and not AirBases.in_range(box, far, 10, data),
 		"1.3：航程 10 的飞机能从盒飞到西缘，飞不到 C5.3")
 	expect.call(AirBases.in_range(box, far, 10), "未配边界的剧本盒起飞仍按正常航程放行")
+	_check_campaign_launch(expect)
+
+
+## 1.3 战役入口：盒起飞限制必须挂在 `campaign_combat._declare_air_barrage` 上，
+## 而不是只留在 08 的 `air_operations._launch`。用最小状态走真实公开入口。
+static func _check_campaign_launch(expect: Callable) -> void:
+	var data := _box_data()
+	var state := _box_state()
+	var declared := CampaignCombat.apply(state, "axis", {"type": "declare-campaign-barrage",
+		"target": "C1.5", "aircraft": ["box1"]}, data)
+	expect.call(declared.ok, declared.get("errorMessage", "1.3：盒内飞机可起飞"))
+	if declared.ok:
+		var short_range := true
+		if declared.value.get("barrage") is Dictionary:
+			short_range = declared.value.barrage.get("shortRange") == true
+		elif declared.value.get("airFlak") is Dictionary:
+			short_range = declared.value.airFlak.get("shortRange") == true
+		expect.call(short_range, "1.3：盒到西缘 10 格按短程任务")
+		var boxed := true
+		for piece: Dictionary in (declared.value.opening.pieces as Array):
+			if str(piece.get("id", "")) == "box1":
+				boxed = str((piece.get("location", {}) as Dictionary).get("kind", "")) == "off-map-air"
+		expect.call(boxed, "1.3：任务后飞机仍驻罗马尼亚盒")
+	var outside := CampaignCombat.apply(state, "axis", {"type": "declare-campaign-barrage",
+		"target": "C2.5", "aircraft": ["box1"]}, data)
+	expect.call(not outside.ok and outside.errorCode == "rumania_air_box_bounds",
+		"1.3：盒起飞不能打罗马尼亚境外")
+	var short_data := data.duplicate(true)
+	short_data.view.catalog.definitions.air1.combatStats.range = 9
+	var too_far := CampaignCombat.apply(state, "axis", {"type": "declare-campaign-barrage",
+		"target": "C1.5", "aircraft": ["box1"]}, short_data)
+	expect.call(not too_far.ok and too_far.errorCode == "barrage_range",
+		"1.3：盒到西缘按 10 格计航程")
+	var over := state.duplicate(true)
+	for index in 4:
+		(over.opening.pieces as Array).append({"id": "extra%d" % index, "kind": "aircraft",
+			"side": "axis", "definition": "air1", "location": {"kind": "off-map-air"},
+			"reduced": false, "active": true})
+	var overfull := CampaignCombat.apply(over, "axis", {"type": "declare-campaign-barrage",
+		"target": "C1.5", "aircraft": ["box1"]}, data)
+	expect.call(not overfull.ok and overfull.errorCode == "rumania_air_box_limit",
+		"1.3：盒内五架现役时拒绝继续起飞")
+
+
+static func _box_data() -> Dictionary:
+	return {
+		"campaign": {"borders": {"rumania": {"inside": ["C1.5"], "edge": ["C2.5"]}}},
+		"view": {
+			"mapGraph": {
+				"neighbors": {"C1.5": ["C2.5"], "C2.5": ["C1.5"]},
+				"terrains": {"C1.5": ["Open"], "C2.5": ["Open"]},
+				"edges": {},
+			},
+			"catalog": {"definitions": {"air1": {"kind": "aircraft", "side": "axis",
+				"combatStats": {"bombing": 3, "range": 10}}}},
+		},
+	}
+
+
+static func _box_state() -> Dictionary:
+	return {
+		"opening": {
+			"units": {"d1": {"side": "soviet", "combat": true, "hex": "C1.5",
+				"printedRe": 2, "currentRe": 2, "stepsLost": 0, "printedSteps": 2,
+				"actionRating": 2, "kind": "land"},
+				"d2": {"side": "soviet", "combat": true, "hex": "C2.5",
+					"printedRe": 2, "currentRe": 2, "stepsLost": 0, "printedSteps": 2,
+					"actionRating": 2, "kind": "land"}},
+			"pieces": [{"id": "box1", "kind": "aircraft", "side": "axis", "definition": "air1",
+				"location": {"kind": "off-map-air"}, "reduced": false, "active": true}],
+			"hexControl": {},
+		},
+		"cursor": {"phase": "reaction", "phasing": "soviet", "first": "soviet"},
+		"lateTurnSegment": "shooting",
+		"weather": {"ground": "dry", "flight": "normal"},
+		"rng": Rng.create_rng_state(11.0),
+		"supplyDumps": {"soviet": {}, "axis": {}},
+		"turn": 1,
+	}

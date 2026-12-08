@@ -24,6 +24,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
@@ -477,6 +478,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	var ids := []
 	var strength := 0.0
 	var short_range := true
+	var box_checked := false
 	for raw: Variant in raw_air:
 		var piece_id := _battery_id(raw)
 		if piece_id == "" or ids.has(piece_id):
@@ -489,14 +491,29 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		if _used_aircraft(state, piece_id):
 			return Result.failure("barrage_aircraft", "该飞机本阶段已经炮击过：%s" % piece_id)
 		var location: Variant = piece.get("location")
-		if not location is Dictionary or (location.get("kind") != "hex" and not off_map_air_support(data, location)):
+		var box_plane := location is Dictionary and RumaniaAirBox.is_box(location) \
+			and RumaniaAirBox.configured(data)
+		if not location is Dictionary or (location.get("kind") != "hex" and not box_plane \
+				and not off_map_air_support(data, location)):
 			return Result.failure("barrage_aircraft", "该飞机不在可用基地：%s" % piece_id)
 		var base_hex := str((location as Dictionary).get("hex", ""))
 		var factor := _aircraft_bombing(piece, definitions)
 		var range := _aircraft_range(piece, definitions)
 		if factor <= 0:
 			return Result.failure("barrage_aircraft", "该飞机没有轰炸值：%s" % piece_id)
-		if off_map_air_support(data, location):
+		if RumaniaAirBox.is_box(location) and RumaniaAirBox.configured(data):
+			# TTW 1.3：盒内不超过四架现役；任务格限罗马尼亚境内，航程按盒到西缘 10 格起算。
+			if not box_checked:
+				var capacity := RumaniaAirBox.capacity_error(state, actor)
+				if capacity != "":
+					return Result.failure(capacity, RumaniaAirBox.error_message(capacity))
+				box_checked = true
+			var box_error := RumaniaAirBox.mission_error(target, range, data)
+			if box_error != "":
+				return Result.failure(box_error, RumaniaAirBox.error_message(box_error))
+			if not RumaniaAirBox.short_range(target, data):
+				short_range = false
+		elif off_map_air_support(data, location):
 			short_range = false
 		else:
 			if base_hex == "" or _distance(neighbors, base_hex, target, range) > range:

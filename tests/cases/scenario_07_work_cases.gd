@@ -5,7 +5,10 @@ extends RefCounted
 
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const Rules := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_rules.gd")
+const FrontBounds := preload("res://works/third-winter/scenarios/07-hubes-pocket/front_bounds.gd")
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 
 const PACK := "works/third-winter/data/packs/07-opening-data.json"
 
@@ -18,6 +21,8 @@ static func run(ctx: Dictionary) -> void:
 	_test_pack(data, expect)
 	_test_setup_and_weather(data, expect)
 	_test_rules(data, expect)
+	_test_movement_bounds(data, expect)
+	_test_front_bounds(data, expect)
 
 
 static func _pack(expect: Callable) -> Dictionary:
@@ -130,3 +135,46 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 		expect.call(str(manifest.playArea.get("kind", "")) == "panels", "07 清单 play-area 为分图")
 		expect.call((manifest.playArea.get("panels", []) as Array) == ["A"], "07 清单只声明 A 图")
 		expect.call((manifest.provides as Array).has("reinforcements"), "07 清单提供增援")
+
+
+## 07 南北边界：北界按第 25 行（含）以北；南界用专规集罗马尼亚边界线，
+## 不再按 `dnestr` 两端格号另截主河。
+static func _test_movement_bounds(data: Dictionary, expect: Callable) -> void:
+	var bounded: Dictionary = data.duplicate(true)
+	var attached := ScorpionData.attach_special_rules(bounded)
+	expect.call(attached.ok, "07 可注入专规集罗马尼亚边界")
+	expect.call(CampaignMovement.scenario_bound_error(bounded, "A1.0") != "",
+		"07 德涅斯特河以南拒绝进入")
+	expect.call(CampaignMovement.scenario_bound_error(bounded, "A20.25") != "",
+		"07 第 25 行（含）以北拒绝进入")
+	expect.call(CampaignMovement.scenario_bound_error(bounded, "A14.22") == "",
+		"07 Tarnopol 在允许区内")
+	expect.call(CampaignMovement.scenario_bound_error(bounded, "A34.1") == "",
+		"07 边界格本身不按南侧处理")
+
+
+## 07 p.49：每个方面军 8 个多单位编成，必须留在本方面军中线一侧。
+## 中线按到两个 Front HQ 的图上距离取近；没有手划边界时也成立。
+static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
+	var state := {"opening": {"units": data.opening.units}, "campaign": data.campaign}
+	var fronts := FrontBounds.formation_fronts(state, data)
+	expect.call(fronts.size() == 16, "07 苏军共 16 个多单位编成")
+	var counts := {}
+	for formation: String in fronts:
+		var front := int(fronts[formation])
+		counts[front] = int(counts.get(front, 0)) + 1
+	expect.call(int(counts.get(1, 0)) == 8, "07 第 1 方面军 8 个多单位编成")
+	expect.call(int(counts.get(2, 0)) == 8, "07 第 2 方面军 8 个多单位编成")
+	var shifted := state.duplicate(true)
+	shifted.opening.units["campaign-setup:106"].hex = "A10.1"
+	expect.call(FrontBounds.formation_fronts(shifted, data) == fronts,
+		"07 编成归属在开局固定，不随单位移动改变")
+	expect.call(FrontBounds.validate(state, data).ok, "07 多单位编成数量校验通过")
+	var north: Dictionary = data.opening.units["campaign-setup:106"]
+	expect.call(FrontBounds.movement_error(state, data, north, "A25.21") == "",
+		"07 第 1 方面军编成可在本界内移动")
+	expect.call(FrontBounds.movement_error(state, data, north, "A10.1") != "",
+		"07 第 1 方面军编成不能越到第 2 方面军一侧")
+	var hq: Dictionary = data.opening.units["campaign-setup:260"]
+	expect.call(FrontBounds.movement_error(state, data, hq, "A10.1") == "",
+		"07 方面军 HQ 本身不按多单位编成拦")

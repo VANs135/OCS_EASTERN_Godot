@@ -20,6 +20,7 @@ const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovogr
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const Result := preload("res://scripts/core/result.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -369,6 +370,12 @@ func _board_left(request: Dictionary) -> Dictionary:
 		if unit_id != "" and not can_move:
 			_shown = _render()
 			return Result.success(_shown)
+		# 1.2a 盘面铁路选路：已登车的单位点任意图格，先按铁路找线（含图外 `off:` 对），
+		# 再由规则层逐段校验；不再退回普通地面移动。
+		if unit_id != "" and str(hit.get("hex", "")) != "" \
+				and str(hit.get("hex", "")) != _unit_hex(unit_id):
+			if CampaignRailTransport.aboard(_record.state, unit_id):
+				return _move_dnieper_rail(unit_id, str(hit.get("hex", "")))
 		var stack_ids: Array = _selection.get("stackUnitIds", [])
 		if unit_id != "" and not stack_ids.is_empty() and str(hit.get("hex", "")) != "":
 			var from := ""
@@ -478,7 +485,7 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 	var next := _record.duplicate(true)
 	var keep_selection := (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session() or _uses_kirovograd_campaign_controls()) \
 		and actions.size() == 1 and actions[0] is Dictionary \
-		and str(actions[0].get("type", "")) == "set-campaign-mode"
+		and str(actions[0].get("type", "")) in ["set-campaign-mode", CampaignRailTransport.TYPE_LOAD]
 	var prior_selection: Dictionary = _selection.duplicate(true)
 	for action: Dictionary in actions:
 		_command_count += 1
@@ -661,6 +668,25 @@ func _place_reinforcement(hex: String) -> Dictionary:
 			action["placements"] = placements
 		return _run([action])
 	return Result.failure("campaign_reinforcement_not_due", "这条增援令不属于当前窗口")
+
+
+func _unit_hex(unit_id: String) -> String:
+	var unit: Dictionary = _record.state.get("opening", {}).get("units", {}).get(unit_id, {})
+	return str(unit.get("hex", ""))
+
+
+## 已登车单位点目标格：路由层给出完整路径（含自动选定的图外口），再交规则层。
+func _move_dnieper_rail(unit_id: String, hex: String) -> Dictionary:
+	var route := CampaignRailTransport.rail_route(_record.state, _data, _actor(), _unit_hex(unit_id), hex)
+	if not route.ok:
+		return route
+	var outcome := _run([{"type": CampaignRailTransport.TYPE_MOVE, "unitId": unit_id,
+		"path": route.value.path}])
+	if not outcome.ok:
+		return outcome
+	_selection = {"unitId": unit_id, "unitIds": [unit_id], "hex": hex}
+	_shown = _render()
+	return Result.success(_shown)
 
 
 func _move_dnieper_unit(unit_id: String, hex: String) -> Dictionary:
