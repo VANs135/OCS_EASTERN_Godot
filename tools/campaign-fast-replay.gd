@@ -10,6 +10,9 @@ extends SceneTree
 ## - 命令 ID 带本次运行的 tag，避免续跑时与旧回执重号而被当成重复命令；
 ## - 默认每 25 步写一次 slot，长跑被 120 秒工具上限截断时损失很小；
 ## - 可选按回合落 `turn_NNN.bin` 快照，供按回合抽样复核。
+##
+## 注意：动作策略仍由 `campaign-flow-audit.gd` 提供；该策略当前按 01–06 的
+## Army HQ 口径编属，07 的坦克/近卫集团军扩展口径尚未接进审计，07 长跑前需先补。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
