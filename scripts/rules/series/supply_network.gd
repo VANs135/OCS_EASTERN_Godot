@@ -136,6 +136,10 @@ func _reaches(within: Dictionary, id: String) -> bool:
 func can_draw(origin: String, source: String, mobility: String, front_hq: Variant = null) -> bool:
 	var within: Dictionary = reach(origin, 5, mobility)
 	if front_hq is Dictionary and not (front_hq as Dictionary).is_empty():
+		# 12.3c 的“最后一条格边不耗 MP”不能绕过 3.3b-E：源格本身也必须在
+		# 同一方面军一侧，不能只靠邻格落在界内就放行。
+		if not _front_allows(front_hq, source):
+			return false
 		within = _front_reach(front_hq, origin, 5.0, mobility)
 	return _reaches(within, source)
 
@@ -410,7 +414,10 @@ func _front_reach(hq: Dictionary, origin: String, range: float, mobility: String
 
 
 func _can_throw_front(hq: Dictionary, hex: String) -> bool:
-	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange),hq.mobility), hex)
+	# 同上：目标格不能在界外，哪怕它是投送半径末端的相邻格。
+	if not _front_allows(hq, hex):
+		return false
+	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange), hq.mobility), hex)
 
 
 func can_use_dump(location: String, source: String, mobility := "truck", unit_id := "") -> bool:
@@ -423,7 +430,10 @@ func can_use_dump(location: String, source: String, mobility := "truck", unit_id
 	if can_draw(location, source, mobility, direct_hq) and _direct_front_allows(unit_id, location, source):
 		return true
 	for candidate: Dictionary in headquarters_in_range(location):
-		if not _front_allows(candidate, source) or not _front_allows(candidate, location):
+		if not _front_allows(candidate, source):
+			continue
+		# 投送路径也要逐格判边界；只看 source/location 两个端点会漏掉绕出再绕回。
+		if not _can_throw_front(candidate, location):
 			continue
 		if can_draw(candidate.hex, source, candidate.mobility, candidate):
 			return true

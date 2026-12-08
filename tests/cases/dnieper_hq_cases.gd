@@ -152,6 +152,27 @@ static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void
 	expect.call(FrontSupply.allows(outside_hq, "C"), "界外 HQ 可在界外同侧取补给")
 	expect.call(not FrontSupply.allows(outside_hq, "A"), "界外 HQ 不能把补给拖回所属方面军")
 
+	# 路径级：source/location 都在第 1 方面军，但目标被第 2 方面军的环围住。
+	# 只看两个端点会误放行；逐格投送必须拒绝这条“绕出再绕回”的路径。
+	var path_hex := "D50.21"
+	var moat := {}
+	for hex: String in data.view.mapGraph.neighbors:
+		moat[hex] = 1
+	for near: String in data.view.mapGraph.neighbors[path_hex]:
+		moat[near] = 2
+	moat[path_hex] = 1
+	var moat_state: Dictionary = record.state.duplicate(true)
+	moat_state.campaign.frontBoundaries.ownership = moat
+	var all_hq := {}
+	for row: Dictionary in CampaignSupply.facts(data, "soviet").headquarters:
+		all_hq[str(row.id)] = 1
+	moat_state.campaign.frontAssignments = all_hq
+	var moat_net := CampaignSupply.network_for(moat_state, data, "soviet")
+	expect.call(not moat_net.can_use_dump_via(HQ, path_hex, THROUGH_DUMP),
+		"投送路径绕出方面军边界再绕回时被逐格拒绝")
+	expect.call(not moat_net.can_use_dump(path_hex, THROUGH_DUMP, "truck", FAR_UNIT),
+		"单位经 HQ 使用补给也走逐格边界")
+
 
 static func _has_trace_via(net: RefCounted, hex: String, hq_id: String) -> bool:
 	for option: Dictionary in net.trace(hex):
