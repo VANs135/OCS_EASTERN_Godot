@@ -268,3 +268,59 @@ static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
 			"07 重划边界记入第 2 回合")
 		expect.call(FrontBounds.boundary_error(redrawn.value, data) == "",
 			"07 重划边界仍没有切开编成")
+
+	# 可行性口径：炮兵全部损失时，最低编成不再硬卡；只要还有一个炮兵在盘，
+	# 缺项仍视为未调动到位而拒绝。
+	var no_artillery := next.duplicate(true)
+	for unit_id: String in no_artillery.opening.units:
+		var unit: Dictionary = no_artillery.opening.units[unit_id]
+		if CampaignFrontBoundary._role(unit, data) == "artillery":
+			unit["hex"] = ""
+			unit["deadPile"] = true
+			unit["currentRe"] = 0
+	var waived := CampaignFrontBoundary.validate_minimum(no_artillery, data)
+	expect.call(waived.ok, waived.get("errorMessage", "07 炮兵全灭时 3.3b-C 按可行性放行"))
+
+	# 反过来：盘面还剩一个炮兵，但它不在任何 Assigned Army HQ 的投送范围时，
+	# 仍应要求玩家把它调进去，而不是当作“数量不够”直接放行。
+	var one_artillery := next.duplicate(true)
+	for unit_id: String in one_artillery.opening.units:
+		if CampaignFrontBoundary._role(one_artillery.opening.units[unit_id], data) != "artillery":
+			continue
+		if unit_id == "campaign-setup:166":
+			one_artillery.opening.units[unit_id]["hex"] = "A01.30"
+			continue
+		one_artillery.opening.units[unit_id]["hex"] = ""
+		one_artillery.opening.units[unit_id]["deadPile"] = true
+		one_artillery.opening.units[unit_id]["currentRe"] = 0
+	var still_missing := CampaignFrontBoundary.validate_minimum(one_artillery, data)
+	expect.call(not still_missing.ok and still_missing.get("errorCode") == "front_boundary_formation",
+		"07 仅存一个炮兵但不在投送范围时仍拒绝")
+
+	# Army HQ 也被打掉时，不要求每个方面军平均摊；只要有一个方面军还能凑到
+	# 当前盘面可支撑的 4 个，就按这个重点方面军放行。
+	var short_hq := next.duplicate(true)
+	var removed := {
+		"campaign-setup:233": true, "campaign-setup:234": true,
+		"campaign-setup:235": true, "campaign-setup:256": true,
+		"campaign-setup:257": true, "campaign-setup:258": true,
+		"campaign-setup:272": true, "campaign-setup:274": true,
+	}
+	for unit_id: String in short_hq.opening.units:
+		if not removed.has(unit_id):
+			continue
+		short_hq.opening.units[unit_id]["hex"] = ""
+		short_hq.opening.units[unit_id]["deadPile"] = true
+	var short_ok := CampaignFrontBoundary.validate_minimum(short_hq, data)
+	expect.call(short_ok.ok, short_ok.get("errorMessage", "07 Army HQ 减员后按重点方面军放行"))
+
+	# 第 1 方面军炮兵全灭、第 2 方面军仍完整时，不应为了“平均”把第 1 方面军
+	# 的缺项算成失败；只要第 2 方面军能独立满足最低编成即可。
+	var south_full := next.duplicate(true)
+	for unit_id: String in south_full.opening.units:
+		if unit_id != "campaign-setup:134" and unit_id != "campaign-setup:166":
+			continue
+		south_full.opening.units[unit_id]["hex"] = ""
+		south_full.opening.units[unit_id]["deadPile"] = true
+	var south_ok := CampaignFrontBoundary.validate_minimum(south_full, data)
+	expect.call(south_ok.ok, south_ok.get("errorMessage", "07 一个方面军完整时不再要求另一个平均补齐"))

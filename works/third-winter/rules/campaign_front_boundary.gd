@@ -153,8 +153,9 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var fronts: Array = FrontBarrage.fronts(state, data)
 	var front_numbers := {}
-	for front: Dictionary in FrontBarrage.fronts(state, data):
+	for front: Dictionary in fronts:
 		front_numbers[int(front.get("front", 0))] = true
 	# 07 等剧本的编成位置收口：玩家划的线不能把某个多单位编成开局位置切到另一侧。
 	var formation_error := CampaignFormationBounds.boundary_error(state, data)
@@ -175,7 +176,17 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 	if not configured(state):
 		return Result.success({})
 	var network := CampaignSupply.network_for(state, data, "soviet")
-	for front: Dictionary in FrontBarrage.fronts(state, data):
+	# 可行性口径（07 专规）：不要求每个方面军平均摊到最低编成，只要有一个
+	# 方面军达到“当前盘面能支撑的最低编成”即可。数量不足时保重点，避免
+	# 南线缺编、北线又因距离一回合赶不到而把整个苏军增援阶段卡死。
+	# Army HQ 的需求随盘面总数下降：总数不足 4 个时，能凑几个算几个；
+	# 某类编成在盘面完全不存在时，该项豁免。
+	var army_need := mini(MIN_ARMY_HQ, _on_map_army_hqs(state, data).size())
+	var role_need := {}
+	for role: String in REQUIRED_ROLES:
+		role_need[role] = _on_map_role_count(state, data, role) > 0
+	var first_failure := {}
+	for front: Dictionary in fronts:
 		var number := int(front.get("front", 0))
 		var army_ids := []
 		for army_id: String in assignments:
@@ -188,10 +199,12 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 				continue
 			if FrontBarrage.is_army_hq_for(data, army):
 				army_ids.append(army_id)
-		if army_ids.size() < MIN_ARMY_HQ:
-			return Result.failure("front_boundary_army_hq",
-				"第 %d 方面军边界内只有 %d 个 Assigned Army HQ，至少需要 %d 个"
-				% [number, army_ids.size(), MIN_ARMY_HQ])
+		if army_ids.size() < army_need:
+			if first_failure.is_empty():
+				first_failure = Result.failure("front_boundary_army_hq",
+					"第 %d 方面军边界内只有 %d 个 Assigned Army HQ，至少需要 %d 个"
+					% [number, army_ids.size(), army_need])
+			continue
 		var eligible_hqs := {}
 		var front_hq: Dictionary = units.get(str(front.get("hqId", "")), {})
 		var command := {}
@@ -215,11 +228,44 @@ static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
 				if network.in_throw_range(army_id, unit_hex):
 					satisfied[role] = unit_id
 					break
+		var front_ok := true
 		for role: String in REQUIRED_ROLES:
-			if not satisfied.has(role):
-				return Result.failure("front_boundary_formation",
-					"第 %d 方面军缺最低编成：%s" % [number, _role_label(role)])
-	return Result.success({})
+			if bool(role_need.get(role, false)) and not satisfied.has(role):
+				front_ok = false
+				if first_failure.is_empty():
+					first_failure = Result.failure("front_boundary_formation",
+						"第 %d 方面军缺最低编成：%s" % [number, _role_label(role)])
+		if front_ok:
+			return Result.success({})
+	return first_failure if not first_failure.is_empty() else Result.success({})
+
+
+static func _on_map_army_hqs(state: Dictionary, data: Dictionary) -> Array:
+	var result := []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or unit.get("deadPile") == true or not graph.get("neighbors", {}).has(hex):
+			continue
+		if FrontBarrage.is_army_hq_for(data, unit):
+			result.append(unit_id)
+	return result
+
+
+static func _on_map_role_count(state: Dictionary, data: Dictionary, role: String) -> int:
+	var count := 0
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		if str(unit.get("side", "")) != "soviet" or unit.get("combat") != true:
+			continue
+		if str(unit.get("hex", "")) == "" or unit.get("deadPile") == true:
+			continue
+		if _role(unit, data) == role:
+			count += 1
+	return count
 
 
 static func _role(unit: Dictionary, data: Dictionary) -> String:
