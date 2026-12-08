@@ -200,7 +200,7 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 			for battery: Dictionary in batteries:
 				var unit: Dictionary = units[str(battery.unitId)]
 				if not network.can_use_dump(str(unit.get("hex", "")), dump_hex,
-						str(unit.get("mobility", "leg"))):
+						str(unit.get("mobility", "leg")), str(battery.unitId)):
 					traceable = false
 					break
 			if not traceable:
@@ -296,7 +296,7 @@ static func _overrun_rows(state: Dictionary, selection: Dictionary, data: Dictio
 		for id: String in ids:
 			var unit: Dictionary = units[id]
 			if not network.can_use_dump(str(unit.get("hex", "")), dump_hex,
-					str(unit.get("mobility", "leg"))):
+					str(unit.get("mobility", "leg")), id):
 				traceable = false
 				break
 		if not traceable:
@@ -346,7 +346,7 @@ static func _combat_rows(state: Dictionary, selection: Dictionary, data: Diction
 		for id: String in ids:
 			var unit: Dictionary = units[id]
 			if not network.can_use_dump(str(unit.get("hex", "")), dump_hex,
-					str(unit.get("mobility", "leg"))):
+					str(unit.get("mobility", "leg")), id):
 				traceable = false
 				break
 		if traceable:

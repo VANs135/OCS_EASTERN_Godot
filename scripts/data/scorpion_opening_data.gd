@@ -3,6 +3,8 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
 const TRANSPORT_LIBRARY := "res://works/third-winter/data/transport.json"
+const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
+const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
 
 
 static func read(path: String) -> Dictionary:
@@ -37,7 +39,7 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 		return Result.failure("opening_data_shape", "%s 初设缺少 pieces" % scenario_id)
 	if opening.has("lossChoices") and not opening.get("lossChoices") is Array:
 		return Result.failure("opening_data_shape", "%s 初设的 lossChoices 不是数组" % scenario_id)
-	# 池子两种叫法：08/02–07 用 pool，09 用 alertPool（它抽的是警戒营）。至少有一个，且是数组。
+	# 池子两种叫法：08 用 pool，01–07/09 用 alertPool（抽的是警戒营）。至少有一个，且是数组。
 	if not opening.has("pool") and not opening.has("alertPool"):
 		return Result.failure("opening_data_shape", "%s 初设缺少 pool/alertPool" % scenario_id)
 	for key: String in ["pool", "alertPool"]:
@@ -51,7 +53,67 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport
+	var special := attach_special_rules(document)
+	if not special.ok:
+		return special
 	return Result.success(document)
+
+
+## 专规集公共盘面事实：罗马尼亚国境线不再由 01 剧本私存，统一从 data/special-rules.json 注入。
+## 只注入带 campaign 容器的战役包；08/09 的战术/独立包不创建 campaign 键，避免改变其入口语义。
+## 公开给 LocalSession 等直接解析 JSON 的入口复用，保证生产会话与数据校验器看到同一份边界。
+static func attach_special_rules(document: Dictionary) -> Dictionary:
+	var campaign_value: Variant = document.get("campaign")
+	if not campaign_value is Dictionary:
+		return Result.success(true)
+	var loaded := JsonFile.read(SPECIAL_RULES)
+	if not loaded.ok:
+		return loaded
+	var rules: Variant = loaded.value.document
+	if not rules is Dictionary or rules.get("schema") != SPECIAL_RULES_SCHEMA:
+		return Result.failure("opening_special_rules", "专规集公共数据版本不符")
+	var border_value: Variant = rules.get("borders")
+	if border_value == null:
+		return Result.success(true)
+	if not border_value is Dictionary:
+		return Result.failure("opening_special_rules", "专规集 borders 须为对象")
+	var campaign: Dictionary = campaign_value
+	var existing_value: Variant = campaign.get("borders")
+	var merged: Dictionary = existing_value.duplicate(true) if existing_value is Dictionary else {}
+	var border_table: Dictionary = border_value
+	for name: Variant in border_table:
+		if not name is String or str(name).is_empty():
+			return Result.failure("opening_special_rules", "专规集边界条目无效")
+		var entry_value: Variant = border_table[name]
+		if not entry_value is Dictionary:
+			return Result.failure("opening_special_rules", "专规集边界条目无效")
+		var entry: Dictionary = entry_value
+		if not _valid_border(entry):
+			return Result.failure("opening_special_rules", "专规集边界 %s 结构无效" % str(name))
+		# 专规集是权威来源；同名的剧本私存边界被覆盖，避免两处漂移。
+		merged[str(name)] = entry.duplicate(true)
+	campaign["borders"] = merged
+	return Result.success(true)
+
+
+static func _valid_border(entry: Dictionary) -> bool:
+	for key: String in ["edge", "line", "inside"]:
+		if not entry.get(key) is Array or (entry[key] as Array).is_empty():
+			return false
+	for key: String in ["edges", "insideHexes", "seaBlock"]:
+		if entry.has(key) and not entry[key] is Array:
+			return false
+	for key: String in ["edge", "edges", "line", "inside", "insideHexes", "seaBlock"]:
+		if not entry.has(key):
+			continue
+		for item: Variant in entry[key]:
+			if not item is String or item.is_empty():
+				return false
+	if entry.has("edgeOwner"):
+		var owner_value: Variant = entry.get("edgeOwner")
+		if not owner_value is String:
+			return false
+	return true
 
 
 ## 运输印值共用，初设点数由各剧本核对稿给出。旧存档读回自己的已落子状态。
@@ -91,7 +153,10 @@ static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Diction
 	# 09 的部署块里连键都没有——缺项按空表处理，不按"数据坏了"处理。
 	if not data is Dictionary or not data.get("airBases") is Array:
 		return false
-	var profiles: Dictionary = data.get("alertProfiles", {}) if data.get("alertProfiles") is Dictionary else {}
+	var profiles: Dictionary = {}
+	for source: Variant in [data.get("alertProfiles", {}), opening.get("alertProfiles", {})]:
+		if source is Dictionary:
+			profiles.merge((source as Dictionary).duplicate(true), true)
 	var sites: Array = data.get("controlSites", []) if data.get("controlSites") is Array else []
 	var front: Dictionary = data.get("frontControl", {}) if data.get("frontControl") is Dictionary else {}
 	var bases: Dictionary = {}
@@ -100,10 +165,13 @@ static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Diction
 				or base.get("side") not in ["axis", "soviet"] or not base.get("level") is int or base.level not in [1, 2, 3]:
 			return false
 		bases[base.hex] = true
-	# 只有 08 那类"警戒营档案池"才做逐条对表：02–07 的 pool 是飞机池（definition 是机型 id），
-	# alertProfiles 为空，拿它去查必然落空——不是数据有问题，是拿错了尺子。
+	# 警戒池有两种历史写法：08 用 pool，09/01–07 用 alertPool。
+	# 01–07 的 opening.pool 是飞机池，不能拿 alertProfiles 去逐条对表。
+	var alert_pool: Variant = opening.get("alertPool", opening.get("pool", []))
+	if not alert_pool is Array:
+		return false
 	if not profiles.is_empty():
-		for alert: Variant in opening.pool:
+		for alert: Variant in alert_pool:
 			if not alert is Dictionary or not alert.get("definition") is String:
 				return false
 			var profile: Variant = profiles.get(alert.definition)

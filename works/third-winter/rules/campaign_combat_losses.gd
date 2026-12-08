@@ -7,6 +7,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Victory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 
 const ARMY_HQ_DESTROYED_VP := 1
 const ARMY_GROUP_HQ_DESTROYED_VP := 2
@@ -47,10 +48,20 @@ static func apply(state: Dictionary, allocation: Dictionary) -> Dictionary:
 			unit["currentRe"] = re
 			continue
 		var kind := str(unit.get("hqKind", ""))
+		# TTW 3.3a-D：方面军 HQ 不可消灭；整枚损失时保留最后一步，由
+		# campaign_front_hq.enforce 在敌入/断铁时负责位移。
+		if kind == "front":
+			var printed := maxi(1, int(unit.get("printedSteps", 1)))
+			unit["stepsLost"] = printed - 1
+			unit["currentRe"] = maxi(1, int(unit.get("printedRe", 1)) - int(unit.get("stepsLost", 0)))
+			next["frontHqSurvived"] = {"unit": unit_id, "turn": int(next.get("turn", 1))}
+			continue
 		if str(unit.get("side", "")) == "axis" and str(unit.get("kind", "")) == "hq":
 			if kind in ARMY_GROUP_HQ_KINDS:
 				Victory.credit(next, "ag_south_hq_destroyed", ARMY_GROUP_HQ_DESTROYED_VP, unit_id)
 				recoveries.append(_recovery(unit_id, unit, kind, "free-rebuild", 0, next))
+				# TTW 2.3c-G：AGS 被毁至重建完成期间，轴心进攻 -1、防御 +1。
+				CampaignAgs.mark_destroyed(next)
 			elif kind in ARMY_HQ_KINDS:
 				Victory.credit(next, "hq_eliminated", ARMY_HQ_DESTROYED_VP, unit_id)
 				recoveries.append(_recovery(unit_id, unit, kind, "free-rebuild", 0, next))

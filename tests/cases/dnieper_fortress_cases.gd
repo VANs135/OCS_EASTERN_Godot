@@ -104,7 +104,7 @@ static func _wiring(expect: Callable, data: Dictionary) -> void:
 static func _movement(expect: Callable, data: Dictionary) -> void:
 	var record := _axis_record(data)
 	var units: Dictionary = record.state.opening.units
-	units["test:axis"] = _unit(data.opening.units["campaign-setup:422"], "B41.6")
+	units["test:axis"] = _unit(data.opening.units["campaign-setup:438"], "B41.6")
 	units["test:axis"]["mode"] = "move"
 	units["test:soviet"] = _unit(data.opening.units["campaign-setup:1"], "B41.6")
 	units["test:soviet"]["mode"] = "move"
@@ -123,7 +123,7 @@ static func _movement(expect: Callable, data: Dictionary) -> void:
 
 	var entering := _axis_record(data)
 	entering.state.opening.units["test:axis"] = _unit(
-		data.opening.units["campaign-setup:422"], "B40.5")
+		data.opening.units["campaign-setup:438"], "B40.5")
 	entering.state.opening.units["test:axis"]["mode"] = "move"
 	var through := CampaignMovement.check(entering.state, "axis", "test:axis",
 		["B41.6", "B40.6"], data)

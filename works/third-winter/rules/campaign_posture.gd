@@ -112,8 +112,17 @@ static func advance_posture(state: Dictionary) -> void:
 	if int(state.get("turn", 1)) <= 1:
 		return
 	var next_fronts := fronts(state).duplicate(true)
+	var turn := int(state.get("turn", 1))
 	for front: Dictionary in next_fronts:
 		front["turnsInPosture"] = int(front.get("turnsInPosture", 0)) + 1
+		# TTW 1.9 R-55-56：事件把方面军临时改为 Regrouping，只持续本回合；
+		# 下一回合增援阶段恢复原姿态，缺的那回合仍计入 3.3e 的 9 回合上限。
+		var until: Variant = front.get("temporaryRegroupingUntilTurn")
+		if until != null and turn >= int(until):
+			if str(front.get("posture", "")) == "regrouping" and front.has("returnPosture"):
+				front["posture"] = str(front.get("returnPosture", "offensive"))
+			front.erase("temporaryRegroupingUntilTurn")
+			front.erase("returnPosture")
 	_set_campaign_field(state, "fronts", next_fronts)
 
 
@@ -224,6 +233,20 @@ static func supply_transport_error(state: Dictionary, data: Dictionary, origin: 
 	return ""
 
 
+## 3.3b-E 的路径版：不能只看起点/终点，补给途经的每一格都不得离开该方面军。
+## 逐段以“当前所在格”判定；补给在半径外装车、驶入半径后再驶出，同样会被拦住。
+static func supply_transport_path_error(state: Dictionary, data: Dictionary, origin: String,
+		path: Array) -> String:
+	var current := origin
+	for value: Variant in path:
+		var destination := str(value)
+		var error := supply_transport_error(state, data, current, destination)
+		if error != "":
+			return error
+		current = destination
+	return ""
+
+
 ## 3.3d-B/C：Regrouping 方面军边界内、可取得 trace 的单位不得发起炮兵弹幕。
 static func barrage_blocked(state: Dictionary, data: Dictionary, unit: Dictionary) -> bool:
 	return benefit_eligible(unit_facts(state, data, unit))
@@ -232,6 +255,77 @@ static func barrage_blocked(state: Dictionary, data: Dictionary, unit: Dictionar
 ## 3.3d-B：来自 Regrouping 方面军边界内、可取得 trace 的进攻单位领队 AR -2。
 static func attack_ar_penalty(state: Dictionary, data: Dictionary, unit: Dictionary) -> int:
 	return ATTACKING_AR_PENALTY if benefit_eligible(unit_facts(state, data, unit)) else 0
+
+
+const ATTACK_SUPPLY_LEDGER := "attackSupplyByFront"
+
+
+## 3.3d 末条：每个 Front HQ 每回合最多 2 SP 进攻补给。
+## 无方面军边界时按 Front HQ 指挥半径认领攻击格；都不在半径内则不计账（不阻塞既有剧本）。
+static func attacking_front_of_hex(state: Dictionary, data: Dictionary, hex: String) -> int:
+	if hex == "":
+		return 0
+	var direct := front_of_hex(state, hex)
+	if direct > 0:
+		return direct
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for front: Dictionary in fronts(state):
+		var hq: Dictionary = units.get(str(front.get("hqId", "")), {})
+		var hq_hex := str(hq.get("hex", ""))
+		if hq_hex != "" and FrontBarrage.command_hexes(state, data, hq_hex).has(hex):
+			return int(front.get("front", 0))
+	return 0
+
+
+static func attack_supply_usage(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array) -> Dictionary:
+	var usage := {}
+	for raw: Variant in attackers:
+		var unit: Dictionary = units.get(str(raw), {})
+		if unit.is_empty():
+			continue
+		var front := attacking_front_of_hex(state, data, str(unit.get("hex", "")))
+		if front <= 0:
+			continue
+		var re := maxi(1, int(unit.get("printedSteps", unit.get("printedRe", 1)))
+			- int(unit.get("stepsLost", 0)))
+		usage[str(front)] = float(usage.get(str(front), 0.0)) + float(re)
+	return usage
+
+
+## 返回本回合各 Front 已用进攻补给，供提交后累计。
+static func attack_supply_check(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array) -> Dictionary:
+	var turn := int(state.get("turn", 1))
+	var usage := attack_supply_usage(state, data, units, attackers)
+	var ledger: Dictionary = state.get("campaign", {}).get(ATTACK_SUPPLY_LEDGER, {})
+	var row: Dictionary = ledger.get(str(turn), {}) if ledger.get(str(turn), {}) is Dictionary else {}
+	for front: String in usage:
+		var used := float(row.get(front, 0.0))
+		if used + float(usage[front]) > float(ATTACK_SUPPLY_LIMIT_PER_TURN) + 0.001:
+			return Result.failure("campaign_attack_supply_cap",
+				"方面军 %s 本回合进攻补给已达 2 SP 上限" % front)
+	return Result.success({"turn": turn, "usage": usage})
+
+
+static func commit_attack_supply(state: Dictionary, pending: Dictionary) -> void:
+	var usage: Dictionary = pending.get("usage", {})
+	if usage.is_empty():
+		return
+	var turn := str(int(pending.get("turn", state.get("turn", 1))))
+	var campaign: Dictionary = state.get("campaign", {})
+	var ledger: Dictionary = campaign.get(ATTACK_SUPPLY_LEDGER, {})
+	var row: Dictionary = ledger.get(turn, {}) if ledger.get(turn, {}) is Dictionary else {}
+	for front: String in usage:
+		row[front] = float(row.get(front, 0.0)) + float(usage[front])
+	ledger[turn] = row
+	campaign[ATTACK_SUPPLY_LEDGER] = ledger
+	state["campaign"] = campaign
+
+
+static func attack_supply_used(state: Dictionary, front: int, turn: int) -> float:
+	var ledger: Dictionary = state.get("campaign", {}).get(ATTACK_SUPPLY_LEDGER, {})
+	var row: Dictionary = ledger.get(str(turn), {}) if ledger.get(str(turn), {}) is Dictionary else {}
+	return float(row.get(str(front), 0.0))
+
 
 
 static func _map_row(hex: String) -> int:
@@ -297,12 +391,11 @@ static func defensive_barrages(attacking_stacks: Array, defender_eligible: bool)
 	return targets
 
 
-static func posture_data_available(data: Dictionary) -> bool:
-	var scenario: Variant = data.get("view", {}).get("scenario", {})
-	if not scenario is Dictionary:
-		return false
-	var view: Dictionary = scenario
-	return view.has("frontBoundaries") and view.has("assignedArmyHqs")
+## 3.3b 的边界/编属由玩家在苏军增援阶段输入，剧本包不再需要静态
+## `frontBoundaries` / `assignedArmyHqs`。此函数只保留给调用方问“规则是否可用”，
+## 具体边界仍由 `front_of_hex` 与 `frontAssignments` 判定。
+static func posture_data_available(_data: Dictionary) -> bool:
+	return true
 
 
 static func unit_facts(state: Dictionary, data: Dictionary, unit: Dictionary) -> Dictionary:
@@ -368,6 +461,7 @@ static func plan_defensive_barrages(state: Dictionary, data: Dictionary, attacke
 		seen[hex] = true
 		var barrage := DEFENSIVE_BARRAGE.duplicate(true)
 		barrage["target"] = hex
+		barrage["side"] = attacker_side
 		barrage["resolved"] = false
 		plan.append(barrage)
 	return plan

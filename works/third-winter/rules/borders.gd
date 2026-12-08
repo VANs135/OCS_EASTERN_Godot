@@ -3,7 +3,7 @@ extends RefCounted
 ## 剧本边界的通用载体：`campaign.borders[name] = {"edge": [边界格...], "inside": [境内参考格...]}`。
 ## 国境线在地图数据里不存在（edges 只有 bridge/rail/river/riverName/road，terrains 无 Border），
 ## 所以边界只能由剧本显式给格清单；"境内"由参考格做不跨边界格的洪泛得出。
-## 用途：1.3 罗马尼亚空军盒的"只在罗马尼亚境内"、领土/补给判定。
+## 用途：1.3 罗马尼亚空军盒的“只在罗马尼亚境内”、2.5a 罗军地理限制、罗军要塞境内判定。
 
 const DEFAULT_EDGE := "edge"
 const DEFAULT_INSIDE := "inside"

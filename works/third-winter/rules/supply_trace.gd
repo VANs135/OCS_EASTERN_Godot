@@ -55,6 +55,7 @@ static func network_for(data: Dictionary, graph: Dictionary, position: Dictionar
 		"enemyCombat": position.get("enemyCombat", []),
 		"unnegatedEnemyZoc": position.get("unnegatedEnemyZoc", []),
 		"headquarters": headquarters,
+		"boundaryHeadquarters": position.get("boundaryHeadquarters", []),
 		"extenders": position.get("extenders", []),
 	}
 	var rules := SeriesRules.implementation(data, SeriesRules.SUPPLY_TRACE)

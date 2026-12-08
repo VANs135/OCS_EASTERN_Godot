@@ -7,6 +7,7 @@ const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const ReactionPhase := preload("res://scripts/rules/series/reaction_phase.gd")
 const ExploitationPhase := preload("res://scripts/rules/series/exploitation_phase.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const SeriesPhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 ## OCS v4.3 §2.2 — 阶段顺序统一由通规模块给，作品层不再自留副本。
@@ -95,6 +96,8 @@ static func _complete_phase(state: Dictionary, actor: String) -> Dictionary:
 	state.overrunMarch = null
 	state.groundCaptureMove = null
 	state.phaseOccupancy = PhaseOccupancy.current(state)
+	if str(next.get("phase", "")) == "movement":
+		CampaignAgs.begin_movement(state)
 	return Result.success(state)
 
 

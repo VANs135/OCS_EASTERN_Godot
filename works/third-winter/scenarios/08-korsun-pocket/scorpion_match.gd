@@ -89,6 +89,9 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 	if state.get("airfieldCapacityChoice") is Dictionary \
 			and str(action.get("type", "")) != "settle-airfield-capacity":
 		return Result.failure("airfield_capacity_pending", "须先选择机场超额飞机")
+	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+	if action.get("type") == Stacking.TYPE_REDUCE:
+		return Stacking.reduce_overstack(state, actor, action)
 	if action.get("type") in ["base-aircraft", "place-setup-alert", "choose-setup-loss", "confirm-setup"]:
 		if not data.has("deployment"):
 			return Result.failure("deployment_data_unavailable", "请重新生成包含部署数据的 08 数据包")

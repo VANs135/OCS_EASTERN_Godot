@@ -33,7 +33,7 @@ static func _check_exit(expect: Callable, data: Dictionary) -> void:
 	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	var state: Dictionary = record.state
-	var unit_id := _first_axis_leg(state)
+	var unit_id := _first_axis_leg(state, data)
 	expect.call(unit_id != "", "初设里有轴心步行单位")
 	if unit_id == "":
 		return
@@ -66,7 +66,7 @@ static func _check_refusals(expect: Callable, data: Dictionary) -> void:
 	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value
 	var state: Dictionary = record.state
-	var unit_id := _first_axis_leg(state)
+	var unit_id := _first_axis_leg(state, data)
 	if unit_id == "":
 		return
 	state.cursor = {"first": "axis", "phasing": "axis", "phase": "movement"}
@@ -97,10 +97,14 @@ static func _probe(data: Dictionary, side: String) -> Dictionary:
 	return {}
 
 
-static func _first_axis_leg(state: Dictionary) -> String:
+static func _first_axis_leg(state: Dictionary, data: Dictionary) -> String:
+	var definitions: Dictionary = data.view.catalog.definitions
 	for id: Variant in state.opening.units:
 		var unit: Dictionary = state.opening.units[id]
 		if unit.get("side") == "axis" and unit.get("combat") == true \
 				and str(unit.get("mobility", "")) == "leg":
+			var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+			if str(definition.get("name", "")).begins_with("Rum"):
+				continue
 			return str(id)
 	return ""

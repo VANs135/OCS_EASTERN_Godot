@@ -10,6 +10,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 
 const TOKENS_PER_SP := 4
@@ -95,6 +96,7 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 				{"kind": "fixed-edge", "tokens": gross - hq_tokens}]
 		next.reinforcement.window.supplyAward = {"fixed": true, "status": "awaiting-placement",
 			"pools": pools, "grossTokens": gross, "tokensToPlace": gross}
+		_apply_supply_penalty(next, actor)
 		_trim_overflow(next, data, actor)
 		return Result.success(next)
 	var date := str(state.get("when", {}).get("date", ""))
@@ -134,8 +136,33 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 		debts[actor] = 0
 		next["withdrawalSupplyDebt"] = debts
 	next.reinforcement.window.supplyAward = award
+	_apply_supply_penalty(next, actor)
 	_trim_overflow(next, data, actor)
 	return Result.success(next)
+
+
+## TTW 1.9：事件造成的补给减少，从本回合授权总量里扣除。
+static func _apply_supply_penalty(state: Dictionary, actor: String) -> void:
+	var award: Variant = state.get("reinforcement", {}).get("window", {}).get("supplyAward")
+	if not award is Dictionary:
+		return
+	var penalty := EventModifiers.supply_penalty(state, actor, int(state.get("turn", 1)))
+	if penalty <= 0:
+		return
+	var cut := penalty * TOKENS_PER_SP
+	var pools: Array = (award as Dictionary).get("pools", [])
+	for raw: Variant in pools:
+		if cut <= 0:
+			break
+		var pool: Dictionary = raw
+		var take := mini(cut, int(pool.get("tokens", 0)))
+		pool["tokens"] = int(pool.get("tokens", 0)) - take
+		cut -= take
+	(award as Dictionary)["pools"] = pools
+	var actual := penalty * TOKENS_PER_SP - cut
+	(award as Dictionary)["grossTokens"] = maxi(0, int(award.get("grossTokens", 0)) - actual)
+	(award as Dictionary)["tokensToPlace"] = maxi(0, int(award.get("tokensToPlace", 0)) - actual)
+	(award as Dictionary)["supplyPenaltyTokens"] = actual
 
 
 static func _place(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:

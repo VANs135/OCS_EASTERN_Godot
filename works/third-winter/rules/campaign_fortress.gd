@@ -8,6 +8,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const Borders := preload("res://works/third-winter/rules/borders.gd")
 
 const TYPE_DECLARE := "declare-campaign-fortress"
 const SECOND_UNIT_CITIES := ["Odessa", "Kiev", "Poltava"]
@@ -197,10 +198,9 @@ static func _has_hedgehog(state: Dictionary, hex: String) -> bool:
 	return false
 
 
-## 01 数据未带罗马尼亚边界；缺省视为不在境内，罗军要塞声明被拒。
+## 罗军要塞只能宣布在罗马尼亚境内；01 包的 `campaign.borders.rumania`
+## 已给出 `inside` 集合，边界格本身不是城市，不再另算。
 static func _within_rumania(hex: String, data: Dictionary) -> bool:
-	var scenario: Variant = data.get("view", {}).get("scenario", {})
-	if not scenario is Dictionary:
+	if Borders.spec("rumania", data).is_empty():
 		return false
-	var hexes: Variant = (scenario as Dictionary).get("rumaniaHexes", [])
-	return hexes is Array and (hexes as Array).has(hex)
+	return Borders.is_inside("rumania", hex, data)

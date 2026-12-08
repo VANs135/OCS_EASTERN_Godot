@@ -38,7 +38,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not source_key.begins_with("dump:"):
 		return Result.failure("fuel_source", "燃油只能从具象补给站取，不能用抽象补给源")
 	var source_hex := source_key.substr("dump:".length())
-	if not _drawable(state, data, actor, source_hex, unit):
+	if not _drawable(state, data, actor, source_hex, unit, unit_id):
 		return Result.failure("fuel_source", "该补给站不在单位的直拖范围，也不在任何本方 HQ 的投送范围内")
 	var next: Dictionary = state.duplicate(true)
 	if not CampaignSupply.debit_dump(next, actor, source_hex, SeriesFuel.single_unit_tokens()):
@@ -68,7 +68,7 @@ static func sources(state: Dictionary, data: Dictionary, side: String, unit_id :
 		var tokens := int(dumps[hex])
 		if tokens <= 0:
 			continue
-		if net != null and not net.can_use_dump(unit_hex, hex, mobility):
+		if net != null and not net.can_use_dump(unit_hex, hex, mobility, unit_id):
 			continue
 		rows.append({"key": "dump:%s" % hex, "kind": "dump", "hex": hex, "tokens": tokens,
 			"label": "补给站 %s（%dT）" % [hex, tokens]})
@@ -77,7 +77,7 @@ static func sources(state: Dictionary, data: Dictionary, side: String, unit_id :
 
 
 static func _drawable(state: Dictionary, data: Dictionary, side: String, dump_hex: String,
-		unit: Dictionary) -> bool:
+		unit: Dictionary, unit_id := "") -> bool:
 	var unit_hex := str(unit.get("hex", ""))
 	if dump_hex.is_empty() or unit_hex.is_empty():
 		return false
@@ -85,7 +85,7 @@ static func _drawable(state: Dictionary, data: Dictionary, side: String, dump_he
 	if int(dumps.get(dump_hex, 0)) <= 0:
 		return false
 	var net := CampaignSupply.network_for(state, data, side)
-	return net.can_use_dump(unit_hex, dump_hex, _mobility(unit))
+	return net.can_use_dump(unit_hex, dump_hex, _mobility(unit), unit_id)
 
 
 ## 12.3a 的 5 MP 直拖按单位自身机动类型取（TS supply network 用 unit.mobility）。

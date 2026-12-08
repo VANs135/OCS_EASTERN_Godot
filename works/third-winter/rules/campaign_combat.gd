@@ -23,6 +23,8 @@ const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
+const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
@@ -38,6 +40,13 @@ const CampaignPayments := preload("res://works/third-winter/rules/campaign_payme
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const SeriesCombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
+const DefensiveBarrage := preload("res://works/third-winter/rules/campaign_defensive_barrage.gd")
+const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
+const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
+const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
+const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_hq.gd")
 
 const TYPE_SEGMENT := "complete-campaign-late-segment"
 const TYPE_END := "complete-campaign-combat"
@@ -327,6 +336,9 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		if unit.has("reserve"):
 			return Result.failure("barrage_reserve", "预备单位不能炮击：%s" % unit_id)
 		# TTW SR 1.6b：铁路炮兵只能在战斗面炮击（普通炮兵在移动面也可炮击）。
+		var railway_error := SpecialRules.railway_gun_barrage_error(unit, definitions)
+		if railway_error != "":
+			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下炮击：%s" % unit_id)
 		var abilities_value: Variant = unit.get("abilities", [])
 		if abilities_value is Array and (abilities_value as Array).has("railway_gun") \
 				and str(unit.get("mode", "combat")) != "combat":
@@ -374,6 +386,16 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 	var base_cost := 0 if front_volley else int((table.get("costs", []) as Array)[column])
 	var price: Dictionary = data.get("setup", {}).get("artillerySupplyCost", {}).get(actor, {})
 	var cost := SeriesArtillery.supply_cost(base_cost, float(price.get("factor", 1.0)), int(price.get("minimum", 0)))
+	# TTW 1.9：事件给的炮击费用折扣，按次数消费。
+	var turn_now := int(state.get("turn", 1))
+	var discount := EventModifiers.barrage_cost_discount(state, actor, turn_now)
+	var used_campaign: Dictionary = state.get("campaign", {})
+	var discount_used := int(used_campaign.get("barrageDiscountUsed", 0)) \
+		if int(used_campaign.get("barrageDiscountUsedTurn", -1)) == turn_now else 0
+	var discount_applied := false
+	if not front_volley and discount_used < int(discount.get("count", 0)):
+		cost = maxi(0, cost + int(discount.get("delta", 0)))
+		discount_applied = true
 	var next: Dictionary = state.duplicate(true)
 	if front_volley:
 		FrontBarrage.record_volley(next, target, positions)
@@ -390,6 +412,11 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		"strength": volley, "initialColumn": column, "cost": cost, "hedgehog": hedgehog}
 	if front_volley:
 		next.barrage["kind"] = "front"
+	if discount_applied:
+		var discount_campaign: Dictionary = next.get("campaign", {})
+		discount_campaign["barrageDiscountUsedTurn"] = turn_now
+		discount_campaign["barrageDiscountUsed"] = discount_used + 1
+		next["campaign"] = discount_campaign
 	return Result.success(next)
 
 
@@ -407,7 +434,7 @@ static func _pay_barrage(state: Dictionary, actor: String, action: Dictionary,
 	for battery: Dictionary in batteries:
 		var unit: Dictionary = units[str(battery.unitId)]
 		var mobility := str(unit.get("mobility", "leg"))
-		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, mobility):
+		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, mobility, str(battery.unitId)):
 			return Result.failure("barrage_supply", "有火炮 trace 不到该补给堆")
 	if not CampaignSupply.debit_dump(state, actor, dump_hex, cost):
 		return Result.failure("barrage_supply", "补给堆不足以支付 %d T" % cost)
@@ -479,7 +506,31 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		strength += factor
 		ids.append(piece_id)
 	# 14.4a：轰炸任务恒受防空；命中按 14.4f 损失表选机，减损的飞机用减值继续任务。
-	var plan := {"target": target, "defender": defender, "aircraft": ids, "shortRange": short_range}
+	# TTW 2.2f：反坦克机只能炸含黄/红符号的格，结算时 +1 DRM 且低结果按 1 计。
+	var tank_buster := false
+	var tank_buster_definition := ""
+	for piece_id: String in ids:
+		var piece: Dictionary = pieces.get(piece_id, {})
+		if SpecialRules.is_tank_buster(piece, definitions):
+			tank_buster = true
+			tank_buster_definition = str(piece.get("definition", ""))
+	if tank_buster and not SpecialRules.tank_buster_target_ok(state, target, defender):
+		return Result.failure("barrage_tank_buster_target", "反坦克空袭只能炮击含黄色/红色符号单位的目标格")
+	# TTW 3.2a–3.2d：苏军不得贴地射击；任务格距 HQ ≤15；不同 Air Army 不得混编；
+	# Regrouping 方面军的飞机不得执行 Barrage 表任务。
+	var mission_error := CampaignAirMission.mission_error(state, data, actor, target, ids,
+		action.get("hipShoot", false) == true)
+	if mission_error != "":
+		return Result.failure(mission_error, _air_mission_message(mission_error))
+	if tank_buster:
+		# TTW 2.2f：同任务的其他飞机不得再加炮击值，只有反坦克机的炮击值参与结算。
+		strength = 0.0
+		for piece_id: String in ids:
+			var piece: Dictionary = pieces.get(piece_id, {})
+			if SpecialRules.is_tank_buster(piece, definitions):
+				strength += _aircraft_bombing(piece, definitions)
+	var plan := {"target": target, "defender": defender, "aircraft": ids, "shortRange": short_range,
+		"tankBuster": tank_buster, "tankBusterDefinition": tank_buster_definition}
 	var flak := _air_barrage_flak(state, data, actor, defender, target, ids)
 	if not flak.ok:
 		return flak
@@ -487,6 +538,8 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		var waiting: Dictionary = (flak.value.state as Dictionary).duplicate(true)
 		var pending: Dictionary = (flak.value.pending as Dictionary).duplicate(true)
 		pending["shortRange"] = short_range
+		pending["tankBuster"] = tank_buster
+		pending["tankBusterDefinition"] = tank_buster_definition
 		waiting["airFlak"] = pending
 		return Result.success(waiting)
 	return _finish_air_barrage(flak.value.state, plan, data)
@@ -498,7 +551,8 @@ static func _air_flak_site_modifier(state: Dictionary, data: Dictionary, target:
 	var has_hq := false
 	for id: String in units:
 		var unit: Dictionary = units[id]
-		if str(unit.get("side", "")) == defender and str(unit.get("hex", "")) == target and unit.get("headquarters") != null:
+		if str(unit.get("side", "")) == defender and str(unit.get("hex", "")) == target \
+				and str(unit.get("kind", "")) != "luftflotte-hq" and unit.get("headquarters") != null:
 			has_hq = true
 			break
 	var level := 0
@@ -535,6 +589,13 @@ static func _air_barrage_flak(state: Dictionary, data: Dictionary, actor: String
 	var candidates := []
 	for index: int in Air.flak_loss_candidates(ratings, die):
 		candidates.append(str(ids[index]))
+	# TTW 2.2f：反坦克机在任务中时，高炮损失只能由反坦克机承担。
+	var tank_ids := []
+	for id: String in ids:
+		if SpecialRules.is_tank_buster(pieces.get(id, {}), definitions):
+			tank_ids.append(id)
+	if not tank_ids.is_empty():
+		candidates = candidates.filter(func(entry: String): return tank_ids.has(entry))
 	var with_rng: Dictionary = rolled.duplicate(true)
 	with_rng["rng"] = loss.value.rng
 	if candidates.size() == 1:
@@ -576,7 +637,9 @@ static func _choose_air_flak_loss(state: Dictionary, actor: String, action: Dict
 	var plan := {"target": str(current.get("target", "")),
 		"defender": _opponent(actor),
 		"aircraft": (current.get("aircraft", []) as Array).duplicate(),
-		"shortRange": current.get("shortRange") == true}
+		"shortRange": current.get("shortRange") == true,
+		"tankBuster": current.get("tankBuster", false) == true,
+		"tankBusterDefinition": str(current.get("tankBusterDefinition", ""))}
 	next = _apply_air_flak_loss(next, id)
 	return _finish_air_barrage(next, plan, data)
 
@@ -588,6 +651,7 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 	var pieces := _piece_index(state)
 	var ids := []
 	var strength := 0.0
+	var tank_buster: bool = plan.get("tankBuster", false) == true
 	for raw: Variant in plan.get("aircraft", []):
 		var piece_id := str(raw)
 		var piece: Dictionary = pieces.get(piece_id, {})
@@ -596,8 +660,11 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 		var factor := _aircraft_bombing(piece, definitions)
 		if factor <= 0:
 			continue
-		strength += factor
 		ids.append(piece_id)
+		# TTW 2.2f：反坦克机任务中，其他飞机不得把炮击值加入结算。
+		if tank_buster and not SpecialRules.is_tank_buster(piece, definitions):
+			continue
+		strength += factor
 	if strength < 1:
 		# 全部损失或没有轰炸值：任务作废，不产生炮击。
 		return Result.success(state)
@@ -612,6 +679,8 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 	next["barrage"] = {"target": target, "defender": defender, "batteries": [],
 		"aircraft": ids, "strength": strength, "initialColumn": column, "cost": 0,
 		"hedgehog": 0, "kind": "air", "shortRange": plan.get("shortRange") == true,
+		"tankBuster": plan.get("tankBuster", false) == true,
+		"tankBusterDefinition": str(plan.get("tankBusterDefinition", "")),
 		"flakDrm": CampaignFlak.value_at(state, data, target, defender)}
 	return Result.success(next)
 
@@ -704,7 +773,8 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 		return rolls.error
 	if dice.size() != 2:
 		return Result.failure("barrage_dice", "炮击须掷两骰")
-	var adjusted := clampi(int(dice[0]) + int(dice[1]), 2, 12)
+	var tank_buster := bool(current.get("tankBuster", false))
+	var adjusted := clampi(int(dice[0]) + int(dice[1]) + (1 if tank_buster else 0), 2, 12)
 	var column := clampi(int(current.get("initialColumn", 0)) + shifts, 0,
 		(table.get("columns", []) as Array).size() - 1)
 	var code := _cell(table, adjusted - 2, column)
@@ -718,6 +788,10 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 		loss = 1 if half_die >= 4 else 0
 	elif code in ["1", "2", "3"]:
 		loss = int(code)
+	if tank_buster:
+		var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+		var tank := {"definition": str(current.get("tankBusterDefinition", ""))}
+		loss = SpecialRules.tank_buster_loss(tank, definitions, code, loss)
 	var disorganize := code != "-"
 	var next: Dictionary = state.duplicate(true)
 	if disorganize:
@@ -841,6 +915,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var attackers := []
 	var seen := {}
+	var bridgehead_attackers := []
 	for raw: Variant in raw_attackers:
 		var unit_id := str(raw)
 		if unit_id == "" or seen.has(unit_id):
@@ -860,12 +935,23 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if hex == "" or not (target in (neighbors.get(hex, []) as Array)):
 			return Result.failure("combat_attacker", "攻方单位必须与目标格相邻：%s" % unit_id)
 		# TTW 1.4c：跨伏尔加级河攻击的资格由桥况/渡口/冰面决定。
-		if not CampaignVolga.attack_eligible(state, graph, actor, hex, target,
-				str(unit.get("mobility", "leg"))):
-			return Result.failure("combat_volga_crossing", "跨伏尔加级河攻击资格不符：%s" % unit_id)
+		# TTW 4.3：桥头堡可跨无桥河攻击（战力 ×1/4，计入每回合 6 RE）。
+		var volga_ok := CampaignVolga.attack_eligible(state, graph, actor, hex, target,
+			str(unit.get("mobility", "leg")))
+		if not volga_ok:
+			if CampaignVolga.is_volga(graph, hex, target) \
+					and CampaignBridgehead.attack_allowed(state, data, unit, hex):
+				bridgehead_attackers.append(unit_id)
+			else:
+				return Result.failure("combat_volga_crossing", "跨伏尔加级河攻击资格不符：%s" % unit_id)
 		attackers.append(unit_id)
+	# TTW 2.3c-E：AGS 每回合一次 +1/-1 战斗 DRM，须在掷骰前宣告。
+	var ags_drm := int(action.get("agsDrm", 0))
+	var ags_error := CampaignAgs.request_error(state, actor, ags_drm, attackers, defenders, units, data)
+	if ags_error != "":
+		return Result.failure(ags_error, CampaignAgs.message(ags_error))
 	# TTW 3.3d-B：战斗序列第 2 步后，对每个攻击堆免费打一次 12-16 栏守势炮击。
-	# 缺 frontBoundaries/assignedArmyHqs 时 plan 为空，盘面与既有流程不变（D0）。
+	# 玩家未划方面军边界/未编属时 plan 为空，盘面与既有流程不变。
 	var posture_barrages := CampaignPosture.plan_defensive_barrages(state, data, actor, attackers, defenders)
 	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(target, [])
 	var terrain := str(action.get("terrain", ""))
@@ -876,21 +962,6 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var attacking_terrain: Variant = action.get("attackingTerrain")
 	var weather: Dictionary = state.get("weather", {})
 	var frozen := str(weather.get("ground", "dry")) == "freeze"
-	var attack := 0.0
-	for id: String in attackers:
-		var unit: Dictionary = units[id]
-		var origin := str(unit.get("hex", ""))
-		var side_terrain := terrain
-		if attacking_terrain is Dictionary and (attacking_terrain as Dictionary).has(origin):
-			side_terrain = str(attacking_terrain[origin])
-		# TTW 1.4c：跨伏尔加级河按 Major 河倍率减力；跨渡口再 ×¼。
-		var volga := CampaignVolga.is_volga(graph, origin, target)
-		if volga:
-			side_terrain = "major-river"
-		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true))
-		if volga:
-			strength *= CampaignVolga.ferry_attack_factor(state, graph, actor, origin, target)
-		attack += strength
 	if action.get("chooseDefenderSupply") == true:
 		var attacker_supply: Variant = action.get("supply")
 		if not attacker_supply is Dictionary:
@@ -908,6 +979,33 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var supply_res := _pay_combat_supply(state, actor, action, attackers, defenders, units, data, defense)
 	if not supply_res.ok:
 		return supply_res
+	# TTW 3.3d-B：战斗序列第 2 步，守势方面军对每个攻击堆免费炮击一次 12-16 栏。
+	var barrage_results := []
+	if not posture_barrages.is_empty():
+		var resolved := DefensiveBarrage.resolve(state, data, posture_barrages, actor)
+		if not resolved.ok:
+			return resolved
+		state = resolved.value.state
+		units = state.opening.units
+		barrage_results = resolved.value.results
+		var survivors := []
+		for id: String in attackers:
+			var survivor: Dictionary = units.get(id, {})
+			if not survivor.is_empty() and str(survivor.get("hex", "")) != "":
+				survivors.append(id)
+		attackers = survivors
+		if attackers.is_empty():
+			var skipped: Dictionary = state.duplicate(true)
+			skipped["combatSkipped"] = {"reason": "defensive-barrage", "target": target,
+				"results": barrage_results, "turn": int(state.get("turn", 1))}
+			return Result.success(skipped)
+	var attack := _attack_strength(state, graph, units, definitions, attackers, target,
+		terrain, attacking_terrain, frozen, bridgehead_attackers, actor)
+	var bridgehead_re := CampaignBridgehead.attack_re(state, units, bridgehead_attackers)
+	if bridgehead_re > 0.0:
+		var limited := CampaignBridgehead.attack_limit_error(state, bridgehead_re)
+		if not limited.ok:
+			return limited
 	var defender_withheld := bool(supply_res.value.get("defenderWithheld", false))
 	var supplied: Array = supply_res.value.get("defenderSuppliedUnits", defenders if not defender_withheld else [])
 	var defend := 0.0
@@ -925,16 +1023,46 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var defender_leader := _leader(defenders, units, data)
 	var posture_defender_bonus := CampaignPosture.DEFENDING_AR_BONUS \
 		if CampaignPosture.defender_eligible(state, data, defenders) else 0
-	var modifier := CombatTerrain.combat_rating(units[attacker_leader], data) \
-		- CombatTerrain.combat_rating(units[defender_leader], data) \
-		+ posture_defender_bonus \
+	var turn := int(state.get("turn", 1))
+	var has_city := false
+	var city_info: Variant = graph.get("cities", {}).get(target, {})
+	if city_info is Dictionary:
+		has_city = str((city_info as Dictionary).get("level", "")) in ["Major City", "Minor City"]
+	for raw: Variant in terrains:
+		if str(raw).to_lower().contains("city"):
+			has_city = true
+	# 1.6c：河流是格边而非格地形；只看实际提供 AR 的攻方领队是否跨河，
+	# 不能因为同堆叠里另一枚单位跨河就给领队加成。
+	var crossing_river := CampaignVolga.is_river(graph,
+		str(units[attacker_leader].get("hex", "")), target)
+	var has_fortress := bool(action.get("targetFortress", false)) \
+		or bool(state.get("campaign", {}).get("fortressAt", {}).get(target, false))
+	var hedgehog_level := _hedgehog_level(state, target)
+	var pool_hedgehog := false
+	if hedgehog_level <= 0 and EventModifiers.hedgehog_pool(state, _opponent(actor)) > 0:
+		hedgehog_level = 1
+		pool_hedgehog = true
+	var attacker_ar := CombatTerrain.combat_rating(units[attacker_leader], data) \
+		+ EventModifiers.ar_bonus(units[attacker_leader], turn) \
+		+ SpecialRules.mountain_ar_bonus(units[attacker_leader], definitions, terrain) \
+		+ SpecialRules.assault_ar_penalty(units[attacker_leader], definitions, true, terrain,
+			has_city, has_fortress, hedgehog_level > 0, crossing_river)
+	var defender_ar := CombatTerrain.combat_rating(units[defender_leader], data) \
+		+ EventModifiers.ar_bonus(units[defender_leader], turn) \
+		+ SpecialRules.mountain_ar_bonus(units[defender_leader], definitions, terrain) \
+		+ SpecialRules.assault_ar_penalty(units[defender_leader], definitions, false, terrain,
+			has_city, has_fortress, hedgehog_level > 0, crossing_river)
+	var event_drm := EventModifiers.combat_drm(state, actor, turn) \
+		- EventModifiers.combat_drm(state, _opponent(actor), turn)
+	var modifier := attacker_ar - defender_ar + posture_defender_bonus + event_drm \
+		+ CampaignAgs.combat_drm(state, actor) + ags_drm \
 		- CampaignPosture.attack_ar_penalty(state, data, units[attacker_leader])
 	var table_res := Crt.load_table("")
 	if not table_res.get("ok", false):
 		return table_res
 	var rolls := CombatRolls.new(state.get("rng", {}), {})
 	var roll: Dictionary = CombatResult.roll_combat(table_res.value,
-		CombatTerrain.combat_terrain_category(terrain), attack, defend, modifier, 0, rolls)
+		CombatTerrain.combat_terrain_category(terrain), attack, defend, modifier, hedgehog_level, rolls)
 	if not roll.ok:
 		return roll
 	var next: Dictionary = state.duplicate(true)
@@ -952,18 +1080,28 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	elif not bool(plan.get("defenderWithheld", true)):
 		CampaignSupply.debit_dump(next, _opponent(actor), str(plan.get("defenderDump", "")),
 			int(plan.get("defenderCost", 0)))
+	if plan.has("attackSupply"):
+		CampaignPosture.commit_attack_supply(next, plan.attackSupply)
+	if bridgehead_re > 0.0:
+		CampaignBridgehead.commit_crossing(next, turn, bridgehead_re)
+	if pool_hedgehog:
+		EventModifiers.take_hedgehog(next, _opponent(actor))
 	# OCS 9.12a：DG 结果在掷骰后立即生效，必须先于任何撤退（9.12e 依赖此状态）。
 	if bool(roll.value.get("disorganize", false)):
 		for id: String in defenders:
 			_disorganize(next.opening.units[id])
+	if ags_drm != 0:
+		CampaignAgs.commit(next, turn)
 	next["combat"] = {"target": target, "attacker": actor, "defender": _opponent(actor),
 		"attackers": attackers, "defenders": defenders, "step": "attacker-result", "roll": roll.value,
 		"attackerLeader": attacker_leader, "defenderLeader": defender_leader, "terrain": terrain,
 		"supply": supply_res.value, "heldAtStart": _held_at_start(units),
-		"attackerOrigins": _origins(attackers, units), "overrun": overrun}
+		"attackerOrigins": _origins(attackers, units), "overrun": overrun,
+		"hedgehog": hedgehog_level, "bridgeheadRe": bridgehead_re, "agsDrm": ags_drm}
 	if not posture_barrages.is_empty():
 		next["combat"]["sequenceStep"] = 2
-		next["combat"]["defensiveBarrages"] = posture_barrages
+		next["combat"]["defensiveBarrages"] = barrage_results if not barrage_results.is_empty() \
+			else posture_barrages
 	if overrun:
 		return Result.success(next)
 	var targets: Array = (next.get("combatTargets", []) as Array).duplicate()
@@ -973,6 +1111,39 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	attacked.append_array(attackers)
 	next["combatAttackers"] = attacked
 	return Result.success(next)
+
+
+static func _hedgehog_level(state: Dictionary, hex: String) -> int:
+	var level := 0
+	for raw: Variant in state.get("opening", {}).get("hedgehogs", []):
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex:
+			level = maxi(level, int((raw as Dictionary).get("level", 1)))
+	return level
+
+
+static func _attack_strength(state: Dictionary, graph: Dictionary, units: Dictionary,
+		definitions: Dictionary, attackers: Array, target: String, terrain: String,
+		attacking_terrain: Variant, frozen: bool, bridgehead_ids: Array, actor: String = "") -> float:
+	var total := 0.0
+	for id: String in attackers:
+		var unit: Dictionary = units[id]
+		var origin := str(unit.get("hex", ""))
+		var side_terrain := terrain
+		if attacking_terrain is Dictionary and (attacking_terrain as Dictionary).has(origin):
+			side_terrain = str(attacking_terrain[origin])
+		# TTW 1.4c：跨伏尔加级河按 Major 河倍率减力；跨渡口再 ×¼。
+		var volga := CampaignVolga.is_volga(graph, origin, target)
+		if volga:
+			side_terrain = "major-river"
+		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true))
+		if volga:
+			# TTW 4.3：桥头堡过河攻击战力减至 1/4，优先于渡口倍率。
+			if bridgehead_ids.has(id):
+				strength *= CampaignBridgehead.ATTACK_FACTOR
+			else:
+				strength *= CampaignVolga.ferry_attack_factor(state, graph, actor, origin, target)
+		total += strength
+	return total
 
 
 static func _choose_defense_supply(state: Dictionary, actor: String, action: Dictionary,
@@ -1002,6 +1173,11 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 		return paid
 	var plan: Dictionary = paid.value
 	plan["defenderWithheld"] = true
+	# TTW 3.3d 末条：每个 Front HQ 每回合最多 2 SP 进攻补给。
+	var cap := CampaignPosture.attack_supply_check(state, data, units, attackers)
+	if not cap.ok:
+		return cap
+	plan["attackSupply"] = cap.value
 	# TTW 3.3d-B：Regrouping 边界内、可 trace 的守方免付防御战斗补给。
 	if CampaignPosture.defender_eligible(state, data, defenders):
 		return Result.success(plan)
@@ -1029,7 +1205,7 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 		for id: String in defenders:
 			var unit: Dictionary = units[id]
 			if not defender_network.can_use_dump(str(unit.get("hex", "")), candidate,
-					str(unit.get("mobility", "leg"))):
+					str(unit.get("mobility", "leg")), id):
 				traceable = false
 				break
 		if traceable:
@@ -1064,7 +1240,7 @@ static func _attacker_payment(state: Dictionary, actor: String, supply: Dictiona
 	var network := CampaignSupply.network_for(state, data, actor)
 	for id: String in attackers:
 		var unit: Dictionary = units[id]
-		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg"))):
+		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg")), id):
 			return Result.failure("combat_supply", "有攻方单位 trace 不到该补给堆")
 	if int(state.get("supplyDumps", {}).get(actor, {}).get(dump_hex, 0)) < attacker_cost:
 		return Result.failure("combat_supply", "补给堆不足以支付攻方 %d T" % attacker_cost)
@@ -1128,15 +1304,24 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 	var plans: Array = raw_plans
 	if distance > 0 or not plans.is_empty():
 		# TTW SR 1.6b：被迫撤退的铁路炮兵就地销毁，不进入撤退计划。
+		# TTW 2.3b/c：Army HQ / Army Group HQ 被迫撤退即毁；走正常损失账
+		# （苏军 VP、下次补员阶段免费重建），而不是只从盘面抹掉。
 		var doomed: Array = []
 		for id: Variant in ids:
 			var doomed_unit: Dictionary = next.opening.units.get(str(id), {})
 			if _is_railway_gun(doomed_unit) and str(doomed_unit.get("hex", "")) != "":
 				doomed.append(str(id))
+			elif _retreat_hq_lost(doomed_unit) and str(doomed_unit.get("hex", "")) != "":
+				var lost: Dictionary = Losses.apply(next, {str(id): maxi(1, Losses.remaining(doomed_unit))})
+				if lost.get("ok", false):
+					next = lost.value
+					doomed.append(str(id))
 		if not doomed.is_empty():
 			next = next.duplicate(true)
 			for id: String in doomed:
-				_mark_destroyed(next, id)
+				# 已经由 Losses.apply 处理的 HQ 不再走 _mark_destroyed。
+				if next.opening.units.get(id, {}).get("deadPile", false) != true:
+					_mark_destroyed(next, id)
 			ids = ids.filter(func(entry: Variant): return not doomed.has(str(entry)))
 		var retreat_res := _execute_retreat(next, actor, ids, distance, plans, current, data)
 		if not retreat_res.get("ok", false):
@@ -1188,6 +1373,8 @@ static func _finish_defender_result(next: Dictionary, current: Dictionary, data:
 	if bool(current.get("overrun", false)):
 		if empty and not bool(current.get("attackerRetreated", false)) and survivors:
 			_enter_target(next, current)
+			CampaignFrontHq.enforce(next, data)
+			CampaignLuftflotte.enforce(next, data)
 		next.erase("combat")
 		return Result.success(next)
 	if empty and not bool(current.get("attackerRetreated", false)) and survivors:
@@ -1196,6 +1383,8 @@ static func _finish_defender_result(next: Dictionary, current: Dictionary, data:
 		next["combat"] = pending
 	else:
 		next.erase("combat")
+	# TTW 2.2b：守方结算后若苏军已进入航空队 HQ 10 格内，立即移走。
+	CampaignLuftflotte.enforce(next, data)
 	return Result.success(next)
 
 
@@ -1267,9 +1456,32 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 	return Result.success(settled)
 
 
+static func _air_mission_message(code: String) -> String:
+	match code:
+		"air_mission_hip_shoot":
+			return "苏军不得执行贴地射击任务"
+		"air_mission_range":
+			return "任务格距允许的方面军/空军集团军 HQ 超过 15 格"
+		"air_mission_mix":
+			return "不同空军集团军的飞机不得同任务混编"
+		"air_mission_regrouping":
+			return "Regrouping 方面军的飞机不得执行 Barrage 表任务"
+		"air_mission_luftflotte_range":
+			return "轴心任务格距 Luftflotte HQ 超过 60 格"
+	return "空中任务不合法"
+
+
 static func _is_railway_gun(unit: Dictionary) -> bool:
 	var abilities: Variant = unit.get("abilities", [])
 	return abilities is Array and (abilities as Array).has("railway_gun")
+
+
+## TTW 2.3b/c：军/集团军群 HQ 被迫撤退即毁（方面军 HQ 走 3.3a-D，不在此列）。
+static func _retreat_hq_lost(unit: Dictionary) -> bool:
+	if str(unit.get("kind", "")) != "hq":
+		return false
+	var kind := str(unit.get("hqKind", ""))
+	return Losses.ARMY_HQ_KINDS.has(kind) or Losses.ARMY_GROUP_HQ_KINDS.has(kind)
 
 
 ## TTW SR 1.6b：铁路炮兵被迫撤退即销毁；记入 destroyedUnits 供补员台账与战报。
@@ -1301,7 +1513,7 @@ static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array
 		by_origin[hex].append(id)
 	var plans := []
 	for origin: String in by_origin:
-		var path_res := _retreat_path(state, side, origin, distance, combat, data)
+		var path_res := _retreat_path(state, side, origin, distance, combat, data, by_origin[origin])
 		if not path_res.get("ok", false):
 			return path_res
 		plans.append({"units": by_origin[origin], "path": path_res.value})
@@ -1309,7 +1521,7 @@ static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array
 
 
 static func _retreat_path(state: Dictionary, side: String, origin: String, distance: int,
-		combat: Dictionary, data: Dictionary) -> Dictionary:
+		combat: Dictionary, data: Dictionary, unit_ids: Array = []) -> Dictionary:
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var held: Array = (combat.get("heldAtStart", {}) as Dictionary).get(_opponent(side), [])
 	var blocked := {}
@@ -1327,6 +1539,9 @@ static func _retreat_path(state: Dictionary, side: String, origin: String, dista
 			for raw: Variant in neighbors.get(at, []):
 				var to := str(raw)
 				if path.has(to) or blocked.has(to) or not _retreat_hex_ok(units, to, side):
+					continue
+				if not unit_ids.is_empty() \
+						and AxisAllies.stack_step_error(state, data, unit_ids, at, to) != "":
 					continue
 				if not fortress_city.is_empty() and not fortress_city.has(to):
 					continue
@@ -1359,6 +1574,10 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		var mobility := str(state.opening.units[id].get("mobility", "leg"))
 		if not CampaignVolga.retreat_eligible(state, graph, from, to, mobility):
 			return Result.failure("combat_retreat", "该单位不能经此伏尔加级河岸撤退")
+		var unit_from := str(state.opening.units[id].get("hex", ""))
+		var allied_error := AxisAllies.step_error(state, data, state.opening.units[id], unit_from, to)
+		if allied_error != "":
+			return Result.failure("combat_retreat", AxisAllies.message(allied_error))
 	if not _retreat_hex_ok(state.opening.units, to, side):
 		return Result.failure("combat_retreat", "撤退穿过敌占格")
 	# OCS v4.3 §5.8a：战斗力为零的战略单位被迫撤入原始敌方 ZOC 时整枚消灭。
@@ -1516,6 +1735,10 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
 	_enter_target(next, current)
+	# TTW 3.3a-D：敌战斗单位进入方面军 HQ 格时，立即位移到 5 格外的合法铁路格。
+	CampaignFrontHq.enforce(next, data)
+	# TTW 2.2b：苏军战斗单位进入航空队 HQ 10 格内时，立即移走。
+	CampaignLuftflotte.enforce(next, data)
 	if not ledger.is_empty():
 		next["volgaAdvance"] = {"phase": str(state.get("cursor", {}).get("phase", "")), "re": ledger}
 	elif stored != null:
@@ -1541,7 +1764,11 @@ static func _facts(unit: Dictionary, definitions: Dictionary, attacking: bool, t
 
 
 ## OCS v4.3 §5.4：DG 替代原有模式标记，保留放置时的朝向。
+## TTW 3.3a-D：方面军 HQ 不受 DG 影响。
 static func _disorganize(unit: Dictionary) -> void:
+	if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "hq" \
+			and str(unit.get("hqKind", "")) == "front":
+		return
 	unit["disorganized"] = true
 	unit.erase("reserve")
 	unit.erase("exploit")

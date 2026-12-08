@@ -5,6 +5,7 @@ extends RefCounted
 ## Later phases keep the TypeScript engine as the oracle until their mechanisms are migrated.
 
 const SESSION_PATH := "res://scripts/session/local_session.gd"
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const HexLayout := preload("res://scripts/view/hex_layout.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
@@ -17,6 +18,7 @@ const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/opening.gd")
 const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_match.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const Result := preload("res://scripts/core/result.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
@@ -41,9 +43,13 @@ var _shown: Dictionary = {}
 var _menu: Array = []
 var _hex_ids: Dictionary = {}
 var _command_count: int = 0
+var _front_boundary: Dictionary = {}
 
 
 static func open(data: Dictionary, seed: float) -> Dictionary:
+	var special := ScorpionData.attach_special_rules(data)
+	if not special.ok:
+		return special
 	var assembly := _assemble_series(data)
 	if not assembly.ok:
 		return assembly
@@ -158,6 +164,9 @@ func _init(data: Dictionary) -> void:
 
 ## 续档：校验通过的权威记录直接入会话，不重掷开局骰。
 static func resume(data: Dictionary, record: Dictionary, saved: Dictionary = {}) -> Dictionary:
+	var special := ScorpionData.attach_special_rules(data)
+	if not special.ok:
+		return special
 	var assembly := _assemble_series(data)
 	if not assembly.ok:
 		return assembly
@@ -210,6 +219,8 @@ func dispatch(request: Dictionary) -> Dictionary:
 		return Result.failure("stale_revision", "局面已更新，请重新选择")
 	match kind:
 		"select-unit":
+			# 侧栏选算子视为退出拉线态，避免下一次点格仍被当成边界端点。
+			_front_boundary = {}
 			var picked := _pick_unit(str(request.get("unitId", "")))
 			if not picked.ok:
 				return picked
@@ -218,6 +229,8 @@ func dispatch(request: Dictionary) -> Dictionary:
 		"board-menu":
 			return _board_menu(request)
 		"apply":
+			if str(request.get("key", "")).begins_with("front-boundary:begin:"):
+				return _begin_front_boundary()
 			var chosen: Dictionary = {}
 			for control: Dictionary in _shown.get("actions", []) + _menu + _shown.get("menu", []):
 				if control.get("key") == request.get("key"):
@@ -243,7 +256,10 @@ func dispatch(request: Dictionary) -> Dictionary:
 func project(viewer: String) -> Dictionary:
 	if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
 			or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
-		return DnieperView.project(_record, _selection, _data, viewer)
+		var shown_selection: Dictionary = _selection.duplicate(true)
+		if not _front_boundary.is_empty():
+			shown_selection["frontDraw"] = _front_boundary.duplicate(true)
+		return DnieperView.project(_record, shown_selection, _data, viewer)
 	if _is_kirovograd_session():
 		return KirovogradView.project(_record, _selection, _data, viewer)
 	return ScorpionView.project(_record, _selection, _data, viewer)
@@ -311,6 +327,8 @@ func _board_left(request: Dictionary) -> Dictionary:
 	var hit := _hit_at(request)
 	if hit.is_empty():
 		return Result.success(_shown)
+	if not _front_boundary.is_empty():
+		return _front_boundary_click(str(hit.get("hex", "")))
 	if _is_kirovograd_session() and not _uses_kirovograd_campaign_controls():
 		var step := KirovogradView.active_step(_record.state)
 		var hex := str(hit.get("hex", ""))
@@ -402,6 +420,8 @@ func _board_left(request: Dictionary) -> Dictionary:
 
 ## 右键动作菜单：只产出 operation，点击菜单项后由 _run 走规则层。
 func _board_menu(request: Dictionary) -> Dictionary:
+	if not _front_boundary.is_empty():
+		return Result.success(_shown)
 	var hit := _hit_at(request)
 	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
 		var hex := str(hit.get("hex", ""))
@@ -442,6 +462,10 @@ func _available(actions: Array) -> bool:
 ## seat_override 仅用于集成用例把待决窗口的应答方（守方/被炮击方）显式送入规则层；
 ## 缺省仍按视图席位 _actor() 解析。规则层自身的席位门禁不变。
 func _run(actions: Array, seat_override: String = "") -> Dictionary:
+	var boundary_commit := actions.size() == 1 and actions[0] is Dictionary \
+		and str((actions[0] as Dictionary).get("type", "")) == FrontBoundary.TYPE_SET
+	if not boundary_commit:
+		_front_boundary = {}
 	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session() or _uses_kirovograd_campaign_controls()) and actions.size() == 1 and actions[0] is Dictionary \
 			and str(actions[0].get("type", "")) == "select-campaign-stack":
 		return _begin_stack(actions[0].get("unitIds", []))
@@ -523,6 +547,86 @@ func _actions_of(control: Dictionary) -> Array:
 
 
 ## 增援到达是“先选令、再点格”的两步操作；本方法只进入放置态，不推进修订。
+## Q07：苏军增援阶段点两个格心拉一条方面军边界；三条画完后一次提交。
+func _begin_front_boundary() -> Dictionary:
+	if not FrontBarrage.assignment_window(_record.state, _actor()):
+		return Result.failure("front_boundary_phase", "方面军边界只在苏军增援阶段划定")
+	if not FrontBoundary.editable(_record.state):
+		return Result.failure("front_boundary_fixed", "本次增援的方面军边界已经划定")
+	_front_boundary = {"index": 0, "lines": [], "start": ""}
+	_selection = {}
+	_shown = _render()
+	return Result.success(_shown)
+
+
+func _front_boundary_click(hex: String) -> Dictionary:
+	if not FrontBarrage.assignment_window(_record.state, _actor()):
+		_front_boundary = {}
+		return Result.failure("front_boundary_phase", "方面军边界只在苏军增援阶段划定")
+	if hex == "":
+		return Result.success(_shown)
+	var start := str(_front_boundary.get("start", ""))
+	if start == "":
+		_front_boundary["start"] = hex
+		_selection = {"hex": hex}
+		_shown = _render()
+		return Result.success(_shown)
+	if hex == start:
+		return Result.success(_shown)
+	var pairs := DnieperView.front_pairs(_record.state, _data)
+	var index := int(_front_boundary.get("index", 0))
+	if index < 0 or index >= pairs.size():
+		_front_boundary = {}
+		return Result.failure("front_boundary_shape", "边界线条数已超出方面军数")
+	var lines: Array = _front_boundary.get("lines", [])
+	lines.append({"fronts": pairs[index], "a": start, "b": hex})
+	_front_boundary["lines"] = lines
+	_front_boundary["index"] = index + 1
+	_front_boundary["start"] = ""
+	if index + 1 >= pairs.size():
+		# 画完最后一条线时先预演，不把“边界内 Army HQ 不够 4 个”的线直接落盘。
+		var preview := FrontBoundary.preview(_record.state, _data, lines)
+		if not preview.ok:
+			lines.pop_back()
+			_front_boundary["lines"] = lines
+			_front_boundary["index"] = index
+			_front_boundary["start"] = ""
+			_selection = {}
+			_shown = _render()
+			return preview
+		var counts: Dictionary = preview.value.get("counts", {})
+		var total_hqs := 0
+		var short := []
+		for front: Dictionary in FrontBarrage.fronts(_record.state, _data):
+			var number := int(front.get("front", 0))
+			var count := int(counts.get(number, 0))
+			total_hqs += count
+			if count < int(FrontBoundary.MIN_ARMY_HQ):
+				short.append("第 %d 方面军 %d 个" % [number, count])
+		if total_hqs > 0 and not short.is_empty():
+			lines.pop_back()
+			_front_boundary["lines"] = lines
+			_front_boundary["index"] = index
+			_front_boundary["start"] = ""
+			_selection = {}
+			_shown = _render()
+			return Result.failure("front_boundary_draw_count",
+				"边界内 Army HQ 数量不足（%s），每方面军至少 %d 个；请重画第 %d 条"
+				% ["、".join(short), int(FrontBoundary.MIN_ARMY_HQ), index + 1])
+		var outcome := _run([{"type": FrontBoundary.TYPE_SET, "boundaries": lines}])
+		_front_boundary = {}
+		if not outcome.ok:
+			_selection = {"hex": hex}
+			_shown = _render()
+			return outcome
+		_selection = {}
+		_shown = _render()
+		return Result.success(_shown)
+	_selection = {"hex": hex}
+	_shown = _render()
+	return Result.success(_shown)
+
+
 func _begin_reinforcement(order_id: String) -> Dictionary:
 	var state: Dictionary = _record.state
 	var side := str(state.get("cursor", {}).get("phasing", ""))
@@ -615,7 +719,8 @@ func _hit_at(request: Dictionary) -> Dictionary:
 	var x := float(request.get("x", 0.0))
 	var y := float(request.get("y", 0.0))
 	var hex := ""
-	if _is_dnieper_session():
+	if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
+			or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
 		hex = DnieperView.hex_at(_data, x, y)
 	elif _is_kirovograd_session():
 		hex = KirovogradView.hex_at(_data, x, y)

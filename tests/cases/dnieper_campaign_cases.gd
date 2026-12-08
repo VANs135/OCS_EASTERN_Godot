@@ -191,6 +191,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call((view.get("actions", []) as Array).size() == 1
 		and str(view.get("actions")[0].get("label", "")).contains("完成增援日程"),
 		"日程结算完给关闭入口")
+	_assign_all_army_hqs(state)
 	var closed: Dictionary = session.dispatch({"kind": "apply",
 		"key": str(view.actions[0].get("key", ""))})
 	expect.call(closed.ok, closed.get("errorMessage", "增援日程可以关闭"))
@@ -270,6 +271,16 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	var late: Dictionary = session.dispatch({"kind": "command", "seat": "soviet",
 		"action": {"type": "determine-campaign-weather"}})
 	expect.call(not late.ok, "移动阶段天气命令不可用")
+
+
+static func _assign_all_army_hqs(state: Dictionary) -> void:
+	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
+	for unit_id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[unit_id]
+		if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "hq" \
+				and str(unit.get("hqKind", "")) == "army" and str(unit.get("hex", "")) != "":
+			assignments[unit_id] = 1
+	state["campaign"]["frontAssignments"] = assignments
 
 
 static func _check_event(expect: Callable, data: Dictionary) -> void:

@@ -8,6 +8,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const FrontSupply := preload("res://works/third-winter/rules/campaign_front_supply.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -38,6 +39,7 @@ static func run(ctx: Dictionary) -> void:
 	var data: Dictionary = bundle.value
 	_check_facts(expect, data)
 	_check_network(expect, data)
+	_check_assigned_boundary(expect, data)
 	_check_fuel(expect, data)
 	_check_session(expect, data)
 
@@ -89,6 +91,73 @@ static func _check_network(expect: Callable, data: Dictionary) -> void:
 	units[HQ]["mode"] = "strat"
 	var strat := CampaignSupply.network(data, "soviet", false, units)
 	expect.call(not strat.in_throw_range(HQ, HQ_HEX), "战略模式 HQ 连自身格都不投送")
+	expect.call(strat.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"战略模式 HQ 作为战斗单位防守时可从补给站直拖")
+	expect.call(not strat.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
+		"战略模式 HQ 不能投递补给")
+
+
+## 3.3b-E：Assigned Army HQ 只能跨边界“具象 draw / throw”；trace 是抽象补给，不受边界限制。
+static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	record.state["campaign"] = {
+		"frontAssignments": {HQ: 1},
+		"frontBoundaries": {"turn": 9, "ownership": {HQ_HEX: 1, THROUGH_DUMP: 1, FAR_HEX: 2}},
+	}
+	var net := CampaignSupply.network_for(record.state, data, "soviet")
+	expect.call(net.can_use_dump_via(HQ, HQ_HEX, THROUGH_DUMP),
+		"同边界内 HQ 可拖取并投到自身格")
+	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
+		"Assigned HQ 不得把补给投到边界另一侧")
+	expect.call(net.in_throw_range(HQ, FAR_HEX),
+		"投送距离本身不受方面军边界截断（3.3b-C / 3.4a 仍看印刷距离）")
+	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
+		"具象 throw 才受方面军边界限制")
+	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"同边界源可由 Assigned HQ 直拖")
+	expect.call(net.can_use_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"带单位 id 的 can_use_dump 同边界放行")
+	# 12.3b-C 只禁止战略 HQ 投送，不禁止它 draw；3.3b-E 的 Assigned HQ 边界仍约束 draw。
+	var strategic_state: Dictionary = record.state.duplicate(true)
+	strategic_state.opening.units[HQ]["mode"] = "strat"
+	var strategic := CampaignSupply.network_for(strategic_state, data, "soviet")
+	expect.call(strategic.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"战略 HQ 在同边界内仍可 draw")
+	strategic_state.campaign.frontBoundaries.ownership[THROUGH_DUMP] = 2
+	var strategic_across := CampaignSupply.network_for(strategic_state, data, "soviet")
+	expect.call(not strategic_across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"战略 HQ 也不能跨方面军边界 draw")
+	expect.call(_has_trace_via(net, FAR_HEX, HQ),
+		"trace 不受边界影响，仍可把 Assigned HQ 当抽象源")
+
+	record.state.campaign.frontBoundaries.ownership[THROUGH_DUMP] = 2
+	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"边界重划不反向改写已建好的补给网络快照")
+	var across := CampaignSupply.network_for(record.state, data, "soviet")
+	expect.call(not across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+		"Assigned HQ 不得跨边界直拖具象源")
+	expect.call(not across.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
+		"跨边界源也不能经 HQ 投送")
+	expect.call(_has_trace_via(across, FAR_HEX, HQ),
+		"具象源跨边界不改变抽象 trace")
+
+	# 3.3b-B 允许 HQ 不在所属方面军边界内；3.3b-E 的基准是它的 assignedFront。
+	# 界内 HQ：两端都须在界内；界外 HQ：两端都须在界外，不能拿当前相邻方面军冒充边界。
+	var inside_hq := {"assignedFront": 1, "hex": "A",
+		"frontOwnership": {"A": 1, "B": 2, "C": 2}}
+	expect.call(FrontSupply.allows(inside_hq, "A"), "Assigned HQ 在界内时可取同界格")
+	expect.call(not FrontSupply.allows(inside_hq, "B"), "Assigned HQ 在界内时不能跨到界外")
+	var outside_hq := {"assignedFront": 1, "hex": "B",
+		"frontOwnership": {"A": 1, "B": 2, "C": 2}}
+	expect.call(FrontSupply.allows(outside_hq, "C"), "界外 HQ 可在界外同侧取补给")
+	expect.call(not FrontSupply.allows(outside_hq, "A"), "界外 HQ 不能把补给拖回所属方面军")
+
+
+static func _has_trace_via(net: RefCounted, hex: String, hq_id: String) -> bool:
+	for option: Dictionary in net.trace(hex):
+		if str(option.get("headquarters", "")) == hq_id:
+			return true
+	return false
 
 
 ## 12.5c-C：具象站只能付油，但单位可在 HQ 投送范围内经 HQ 取油。

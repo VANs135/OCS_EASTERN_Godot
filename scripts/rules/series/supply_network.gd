@@ -15,6 +15,7 @@ var _controlled: Dictionary = {}
 var _enemy_combat: Dictionary = {}
 var _unnegated: Dictionary = {}
 var _headquarters: Array = []
+var _boundary_headquarters: Array = []
 var _extenders: Array = []
 var _adjacency: Dictionary = {}
 var _incoming_adjacency: Dictionary = {}
@@ -33,6 +34,7 @@ var _line_can: Callable = Callable()
 var _throwing_by_hex: Variant = null
 var _coverage: Dictionary = {}
 var _hq_coverage: Variant = null
+var _front_reaches: Dictionary = {}
 
 
 func _init(board: Dictionary, state: Dictionary) -> void:
@@ -42,6 +44,7 @@ func _init(board: Dictionary, state: Dictionary) -> void:
 	_enemy_combat = _set_of(state.get("enemyCombat", []))
 	_unnegated = _set_of(state.get("unnegatedEnemyZoc", []))
 	_headquarters = state.get("headquarters", [])
+	_boundary_headquarters = state.get("boundaryHeadquarters", [])
 	_extenders = state.get("extenders", [])
 	_source_targets = TraceTargets.new(Callable(self, "_neighbors_of"))
 	_line_can = _board.get("roadCanTrace", Callable())
@@ -130,8 +133,11 @@ func _reaches(within: Dictionary, id: String) -> bool:
 	return false
 
 
-func can_draw(origin: String, source: String, mobility: String) -> bool:
-	return _reaches(reach(origin, 5, mobility), source)
+func can_draw(origin: String, source: String, mobility: String, front_hq: Variant = null) -> bool:
+	var within: Dictionary = reach(origin, 5, mobility)
+	if front_hq is Dictionary and not (front_hq as Dictionary).is_empty():
+		within = _front_reach(front_hq, origin, 5.0, mobility)
+	return _reaches(within, source)
 
 
 func _can_throw(hq: Dictionary, hex: String) -> bool:
@@ -372,31 +378,94 @@ func has_trace(hex: String, mobility := "truck") -> bool:
 	return false
 
 
-func can_use_dump(location: String, source: String, mobility := "truck") -> bool:
+## 3.3b-E 的具象补给边界限制只挂在 draw/throw 路径上；trace 路径不调用这些过滤。
+## 3.3b-B 允许 Assigned HQ 待在所属方面军边界外，因此以它被编入的 Front 为基准：
+## HQ 在界内，则两端都须在界内；HQ 在界外，则两端都须在界外。
+func _front_allows(hq: Dictionary, hex: String) -> bool:
+	var front := int(hq.get("assignedFront", 0))
+	if front <= 0:
+		return true
+	var ownership: Dictionary = hq.get("frontOwnership", {})
+	if ownership.is_empty():
+		return true
+	var hq_side := int(ownership.get(str(hq.get("hex", "")), 0))
+	var target_side := int(ownership.get(hex, 0))
+	if hq_side <= 0 or target_side <= 0:
+		return true
+	var hq_inside := hq_side == front
+	return hq_inside == (target_side == front)
+
+
+## 严格路径版：路径上的每个中间格都不得越过 Assigned HQ 的方面军边界。
+func _front_reach(hq: Dictionary, origin: String, range: float, mobility: String) -> Dictionary:
+	var key := "%s:%s:%s:%s" % [str(hq.get("id", "")), origin, range, mobility]
+	if _front_reaches.has(key):
+		return _front_reaches[key]
+	var within: Dictionary = TracePath.trace_reach(origin, range,
+		func(hex: String) -> bool: return allows(hex, mobility) and _front_allows(hq, hex),
+		Callable(self, "_neighbors_of"),
+		func(from: String, to: String) -> Variant: return trace_cost(from, to, mobility))
+	_front_reaches[key] = within
+	return within
+
+
+func _can_throw_front(hq: Dictionary, hex: String) -> bool:
+	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange),hq.mobility), hex)
+
+
+func can_use_dump(location: String, source: String, mobility := "truck", unit_id := "") -> bool:
 	if not eligible(location) or not eligible(source):
 		return false
-	if can_draw(location, source, mobility):
+	var hq: Variant = _find_headquarter(unit_id)
+	if hq == null:
+		hq = _find_boundary_headquarter(unit_id)
+	var direct_hq: Variant = hq if hq != null and str(hq.hex) == location else null
+	if can_draw(location, source, mobility, direct_hq) and _direct_front_allows(unit_id, location, source):
 		return true
-	for hq: Dictionary in headquarters_in_range(location):
-		if can_draw(hq.hex, source, hq.mobility):
+	for candidate: Dictionary in headquarters_in_range(location):
+		if not _front_allows(candidate, source) or not _front_allows(candidate, location):
+			continue
+		if can_draw(candidate.hex, source, candidate.mobility, candidate):
 			return true
 	return false
 
 
-func can_draw_dump(location: String, source: String, mobility := "truck") -> bool:
-	return eligible(location) and eligible(source) and can_draw(location, source, mobility)
+func _direct_front_allows(unit_id: String, location: String, source: String) -> bool:
+	if unit_id == "":
+		return true
+	var hq: Variant = _find_headquarter(unit_id)
+	if hq == null:
+		hq = _find_boundary_headquarter(unit_id)
+	if hq == null or str(hq.hex) != location:
+		return true
+	return _front_allows(hq, source)
+
+
+func can_draw_dump(location: String, source: String, mobility := "truck", unit_id := "") -> bool:
+	var hq: Variant = _find_headquarter(unit_id)
+	if hq == null:
+		hq = _find_boundary_headquarter(unit_id)
+	var direct_hq: Variant = hq if hq != null and str(hq.hex) == location else null
+	return eligible(location) and eligible(source) \
+		and can_draw(location, source, mobility, direct_hq) and _direct_front_allows(unit_id, location, source)
 
 
 func can_use_dump_via(hq_id: String, location: String, source: String) -> bool:
 	var hq: Variant = _find_headquarter(hq_id)
 	if hq == null or not eligible(hq.hex) or not eligible(location) or not eligible(source):
 		return false
-	return can_draw(hq.hex, source, hq.mobility) and _can_throw(hq, location)
+	if not _front_allows(hq, source) or not _front_allows(hq, location):
+		return false
+	return can_draw(hq.hex, source, hq.mobility, hq) and _can_throw_front(hq, location)
 
 
+## 这里是 3.4a / 3.3b-C 的“印刷投送距离”，不是具象补给投送语义；
+## Assigned HQ 的跨边界限制只在 draw/throw 的 can_use_dump* 路径处理。
 func in_throw_range(hq_id: String, location: String) -> bool:
 	var hq: Variant = _find_headquarter(hq_id)
-	return hq != null and _can_throw(hq, location)
+	if hq == null:
+		return false
+	return _can_throw(hq, location)
 
 
 func _find_headquarter(hq_id: String) -> Variant:
@@ -406,6 +475,21 @@ func _find_headquarter(hq_id: String) -> Variant:
 	return null
 
 
+## 战略模式 HQ 不能 throw，所以不在 `_headquarters`；但 3.3b-E 的 Assigned HQ
+## 边界仍约束其 draw。单独查边界事实，避免把这类 HQ 混进普通 trace/throw 列表。
+func _find_boundary_headquarter(hq_id: String) -> Variant:
+	for hq: Dictionary in _boundary_headquarters:
+		if str(hq.get("id", "")) == hq_id:
+			return hq
+	return null
+
+
 func has_connected_unload_site(hex: String) -> bool:
 	connect_sources()
 	return _board.detrainable.call(hex) and _controlled.has(hex) and _rail_seen.has(hex)
+
+
+## TTW 3.3a-A：该格是否在已接回补给源的铁路网内（不要求是卸车格）。
+func has_connected_rail(hex: String) -> bool:
+	connect_sources()
+	return rail_accessible(hex) and _rail_seen.has(hex)

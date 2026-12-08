@@ -21,6 +21,13 @@ const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
+const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
+const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
+const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
+const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_hq.gd")
+const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
@@ -40,6 +47,17 @@ static func acting_side(cursor: Dictionary) -> String:
 
 ## reaction=true 时改走反应阶段的放行口径：非行动方、lateTurnSegment 仍为 movement。
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
+		reaction: bool = false) -> Dictionary:
+	var result := _apply(state, actor, action, data, reaction)
+	if result.get("ok", false) and str(action.get("type", "")) == TYPE_MOVE:
+		var next: Dictionary = result.value
+		CampaignFrontHq.enforce(next, data)
+		CampaignLuftflotte.enforce(next, data)
+		result["value"] = next
+	return result
+
+
+static func _apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
 		reaction: bool = false) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	var opening_cursor: Dictionary = state.get("cursor", {})
@@ -99,6 +117,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	# TTW 1.4a：苏军战斗单位首次进入伏尔加桥端时，轴心须当场选择炸或不炸。
 	var settled := state
 	var mover: Dictionary = state.get("opening", {}).get("units", {}).get(unit_ids[0], {})
+	# TTW 2.2b：航空队 HQ 只做拾取放置；不征用格控制，也不触发桥/渡口/延补队。
+	if str(mover.get("kind", "")) == CampaignLuftflotte.KIND:
+		return CampaignLuftflotte.apply_move(state, actor, str(unit_ids[0]), str(checked.to), data)
 	var transport := CampaignExtenders.transport_on_board(mover, data)
 	var offers := CampaignVolga.decisions_for_path(state, data.get("view", {}).get("mapGraph", {}),
 		mover, path)
@@ -134,6 +155,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			_exit_unit(next, actor, unit_id, to.substr(4))
 			continue
 		next.opening.units[unit_id].hex = to
+	# TTW 3.2b：轴心战斗单位进入 Air Army HQ 格，标记立即位移。
+	if actor == "axis":
+		next = CampaignAirMission.displace_after_axis_entry(next, data)
 	progress["moved"] = moved
 	progress.erase("activeTransport")
 	if transport:
@@ -151,6 +175,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	next["groundMovement"] = progress
 	# TTW 1.4d：赫松渡轮的 3 RE 双向账与渡运名单（本阶段不能再运输），在账本落定后写入。
 	CampaignKherson.settle(next, float(checked.get("khersonRe", 0.0)), unit_ids)
+	# TTW 4.3：过河 RE 计入本回合 6 RE 桥头堡账。
+	CampaignBridgehead.commit_crossing(next, int(next.get("turn", 1)),
+		float(checked.get("bridgeheadRe", 0.0)))
 	# TTW 1.5b：可攻单位占桥端会清空对方修复进度。
 	CampaignVolga.reconcile_repairs(next, data)
 	if mover.get("combat") == true:
@@ -167,9 +194,18 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	var first_hex := ""
 	var enemy_combat := {}
 	var kherson_re := 0.0
+	var bridgehead_re := 0.0
 	var to := ""
 	var moves := {}
 	var units: Dictionary = state.get("opening", {}).get("units", {})
+	# TTW 3.2b：Air Army HQ 标记直接拾取放置，不走普通 MA 路线。
+	if unit_ids.size() == 1:
+		var solo: Dictionary = units.get(str(unit_ids[0]), {})
+		if str(solo.get("kind", "")) == "air-army-hq":
+			return CampaignAirMission.check_move(state, actor, str(unit_ids[0]), path, data, reaction)
+		# TTW 2.2b：航空队 HQ 同样是移动阶段的拾取放置，不是普通地面移动。
+		if str(solo.get("kind", "")) == CampaignLuftflotte.KIND:
+			return CampaignLuftflotte.check_move(state, actor, str(unit_ids[0]), path, data, reaction)
 	for unit_id: String in unit_ids:
 		var unit: Dictionary = units.get(unit_id, {})
 		if unit_ids.size() > 1 and CampaignExtenders.transport_on_board(unit, data):
@@ -185,9 +221,14 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		moves[unit_id] = checked
 		enemy_combat = checked.enemyCombat
 		kherson_re += float(checked.get("khersonRe", 0.0))
+		bridgehead_re += float(checked.get("bridgeheadRe", 0.0))
 		to = str(checked.to)
 	if first_hex == "":
 		return _refuse("movement_unit", "请选择移动单位")
+	if bridgehead_re > 0.0:
+		var bridgehead_limit := CampaignBridgehead.attack_limit_error(state, bridgehead_re)
+		if not bridgehead_limit.ok:
+			return _refuse("movement_bridgehead_limit", "本回合桥头堡 6 RE 已用尽")
 	if Reserve.hexes(units, actor, unit_ids, to).size() > Reserve.marker_limit(data, actor):
 		return _refuse("movement_reserve_limit", "移动后的预备格数超过本方标记额度")
 	var charges := {}
@@ -199,7 +240,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	if CampaignKherson.capacity_error(state, kherson_re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
 	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges,
-		"khersonRe": kherson_re, "moves": moves}
+		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves}
 
 
 ## 纯校验：视图的“移动到 X”与规则落地共用。
@@ -236,6 +277,15 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_transport", "普通运输算子只能在本方移动段行进，延补队须先翻面")
 	if not transport and (unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"])):
 		return _refuse("movement_unit", "只有地面战斗算子可以移动")
+	# TTW 1.6b：列车炮只能铁路移动。
+	if not transport:
+		var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+		if SpecialRules.railway_gun_ground_move_blocked(unit, definitions):
+			return _refuse("movement_railway_gun_rail_only", "列车炮只能铁路移动")
+	# TTW 2.3b-A / 2.3c-A：Axis Army / Army Group HQ 只能铁路移动。
+	if str(unit.get("side", "")) == "axis" and str(unit.get("kind", "")) == "hq" \
+			and str(unit.get("hqKind", "")) in ["army", "pz_army", "ags"]:
+		return _refuse("movement_axis_hq_rail_only", "军/集团军群 HQ 只能铁路移动")
 	if unit.get("hqKind") == "front":
 		for front: Dictionary in FrontBarrage.fronts(state, data):
 			if str(front.get("hqId", "")) == unit_id and front.get("posture") == "offensive":
@@ -289,14 +339,32 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		zoc[str(hex)] = true
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var from := str(unit.get("hex", ""))
+	var cargo_tokens := Transport.tokens(unit) if transport else 0
+	var organic_cargo: bool = unit.get("organicTruck") != null or unit.get("isOrganicTruck") == true
 	var spent := prior_spent
 	var must_stop := false
 	var kherson_re := 0.0
+	var bridgehead_re := 0.0
+	var last_bridgehead_error := ""
 	var ferry_charges := {}
 	var transit_re := SeriesTransport.transport_equivalent(unit, Transport.points(unit, data) if transport else 0)
 	for index in path.size():
 		var to := str(path[index])
 		var last := index == path.size() - 1
+		# TTW 3.3b-E：装载 SP 的普通运输点不能把补给运出当前所在方面军边界；
+		# 装载的 Organic Truck 属规则例外，随编队携带时不受此限。
+		if cargo_tokens > 0 and not organic_cargo:
+			var cargo_error := CampaignPosture.supply_transport_error(state, data, from, to)
+			if cargo_error != "":
+				return _refuse(cargo_error, "该补给受方面军边界限制，不能运出边界")
+		# TTW 3.3a-A：方面军 HQ 只能占据有连续苏联轨距铁路的格；地面移动
+		# 先保证每一条格边都是可用的苏联轨距铁路，连通源由位移/补给网复核。
+		if str(unit.get("hqKind", "")) == "front" and not _soviet_rail_edge(graph, from, to):
+			return _refuse("movement_front_hq_rail_only", "方面军 HQ 只能沿苏联轨距铁路移动")
+		# TTW 2.5a / 2.5c：罗马尼亚/匈牙利盟军的地理限制（匈牙利含撤退）。
+		var allied_error := AxisAllies.step_error(state, data, unit, from, to)
+		if allied_error != "":
+			return _refuse(allied_error, AxisAllies.message(allied_error))
 		# TTW 1.2a / 2.5b：离图虚拟框 `off:<hex>` 只能当路线终点，宿主格必须是本方可出图的铁路端。
 		if to.begins_with("off:"):
 			if transport:
@@ -347,6 +415,14 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var step: Variant
 		if CampaignVolga.is_volga(graph, from, to):
 			step = CampaignVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
+			# TTW 4.3：无桥可过时，满足兵种/追溯的苏军步兵可走桥头堡，按 All 成本过河。
+			if step == null:
+				var bridgehead := CampaignBridgehead.crossing_allowed(state, data, unit, from)
+				if bridgehead.ok:
+					step = "all"
+					bridgehead_re += float(bridgehead.value.re)
+				else:
+					last_bridgehead_error = str(bridgehead.errorCode)
 		else:
 			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data)
 		if step == null:
@@ -381,11 +457,17 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if not last:
 				return _refuse("movement_must_stop", "移动力已用尽")
 		from = to
+		# TTW 1.9 R-43-44：平民恐慌——轴心单位进入城市格必须停下。
+		if EventModifiers.city_stop_hit(state, data, actor, int(state.get("turn", 1)), to):
+			must_stop = true
+			if not last:
+				return _refuse("movement_city_stop", "平民恐慌：轴心单位进入该城市格后必须停止移动")
 	if strategic:
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
 	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re,
+		"bridgeheadRe": bridgehead_re,
 		"stopped": must_stop, "ferryCharges": ferry_charges}
 
 
@@ -669,6 +751,17 @@ static func _exit_unit(state: Dictionary, side: String, unit_id: String, host: S
 
 static func _refuse(code: String, message: String) -> Dictionary:
 	return {"ok": false, "errorCode": code, "message": message}
+
+
+## TTW 3.3a-A：格边必须是铁路，且未标注非苏联轨距。
+static func _soviet_rail_edge(graph: Dictionary, from: String, to: String) -> bool:
+	var edge: Variant = TerrainCost.edge_between(graph, from, to)
+	if edge == null or not (edge is Dictionary):
+		return false
+	if not (edge as Dictionary).has("rail"):
+		return false
+	var gauge := str((edge as Dictionary).get("gauge", ""))
+	return gauge == "" or gauge == "soviet" or gauge == "rus" or gauge == "russian"
 
 static func _has_duplicate(ids: Array) -> bool:
 	var seen := {}

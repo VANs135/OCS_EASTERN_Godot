@@ -118,7 +118,8 @@ static func _check(state: Dictionary, data: Dictionary, rule: Dictionary, unit: 
 		return Result.failure("ttw_scenario_rule_hex", "目标格不在图上")
 	if hex == str(unit.get("hex", "")):
 		return Result.failure("ttw_scenario_rule_same", "目标格就是当前格")
-	var unload: Dictionary = CampaignSupply.detrainable_hexes(data)
+	var unload: Dictionary = CampaignSupply.detrainable_hexes(data,
+		state.get("opening", {}).get("units", {}))
 	if not unload.has(hex):
 		return Result.failure("ttw_scenario_rule_unload", "目标格不是可卸车格")
 	var bounds: Variant = data.get("view", {}).get("scenario", {}).get("movementBounds")

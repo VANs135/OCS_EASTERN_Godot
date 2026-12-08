@@ -6,6 +6,7 @@ const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Consolidation := preload("res://scripts/rules/series/consolidation.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 
 const SPECIAL_CATEGORIES := ["artillery", "assault", "flak", "aa", "hq", "pontoon", "tiger"]
 
@@ -136,7 +137,11 @@ static func _place_hq_recovery(state: Dictionary, actor: String, action: Diction
 		if hex not in candidate.destinations:
 			return _fail("campaign_hq_recovery_bad_destination", "该格不是此 HQ 的免费回收落点")
 		# 01 的 HQ 均为一步，按满步战斗面回图。
-		_restore_in_place(_units(state)[id], 1, 1, true, {"kind": "hex", "key": hex}, int(state.get("turn", 1)))
+		var restored: Dictionary = _units(state)[id]
+		_restore_in_place(restored, 1, 1, true, {"kind": "hex", "key": hex}, int(state.get("turn", 1)))
+		# TTW 2.3c-G：AGS 重建完成，解除“进攻 -1 / 防御 +1”。
+		if str(restored.get("hqKind", "")) == "ags":
+			CampaignAgs.clear_destroyed(state)
 		var recoveries: Array = state.get("hqRecoveries", [])
 		for index in range(recoveries.size()):
 			if recoveries[index].id == id and recoveries[index].result == "free-rebuild":
@@ -198,6 +203,9 @@ static func _rebuild(state: Dictionary, actor: String, action: Dictionary, data:
 	else:
 		_restore_in_place(counter, after_steps, printed, false, {}, int(state.get("turn", 1)))
 	ReplacementBank.spend(state, actor, payment.value)
+	# TTW 2.3c-G：AGS 从死堆重建完成，解除“进攻 -1 / 防御 +1”。
+	if str(counter.get("hqKind", "")) == "ags":
+		CampaignAgs.clear_destroyed(state)
 	state["lastRebuild"] = {"side": actor, "counterId": str(action.get("counterId", "")),
 		"inDeadPile": in_dead, "stepsRestored": steps_to_restore, "point": point,
 		"destination": (destination if destination is Dictionary else null)}

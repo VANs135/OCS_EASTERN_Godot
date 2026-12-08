@@ -10,6 +10,7 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
 const VOLGA := "volga"
 const MAJOR := "major"
+const MINOR := "minor"
 const INTACT := "intact"
 const DESTROYED := "destroyed"
 const REPAIRED := "repaired"
@@ -33,6 +34,11 @@ static func is_volga(graph: Dictionary, from: String, to: String) -> bool:
 
 static func is_major(graph: Dictionary, from: String, to: String) -> bool:
 	return river_of(graph, from, to) == MAJOR
+
+
+## 1.6c 的“河流”是格边地形，不是只限伏尔加级；major/minor/volga 都算。
+static func is_river(graph: Dictionary, from: String, to: String) -> bool:
+	return river_of(graph, from, to) in [VOLGA, MAJOR, MINOR]
 
 
 ## TTW 1.4a：有公路或铁路跨过伏尔加级河格边处才是可炸的伏尔加级桥。

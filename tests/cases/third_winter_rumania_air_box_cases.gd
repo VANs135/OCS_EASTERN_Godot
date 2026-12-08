@@ -26,7 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(RumaniaAirBox.target_in_rumania("C38.15", data), "1.3：罗马尼亚境内格（Kishinev C38.15）可作目标")
 	expect.call(not RumaniaAirBox.target_in_rumania("B3.24", data)
 		and not RumaniaAirBox.target_in_rumania("A12.10", data), "1.3：罗马尼亚境外格不能作盒起飞目标")
-	expect.call(RumaniaAirBox.configured(data), "1.3：01 包配了 borders.rumania，盒起飞限制生效")
+	expect.call(RumaniaAirBox.configured(data), "1.3：专规集配了 borders.rumania，盒起飞限制生效")
 	expect.call(not RumaniaAirBox.configured({}), "1.3：没配边界的剧本不启用盒起飞限制")
 	var pieces: Array = []
 	for i in 5:

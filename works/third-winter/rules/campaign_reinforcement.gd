@@ -16,6 +16,7 @@ const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 
 static var _reinforcement_rules: Dictionary = {}
 
@@ -138,7 +139,17 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 	return result
 
 
+## 增援/补员动作的统一入口；放置完成后检查苏军是否已进入航空队 HQ 10 格内。
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var result := _apply(state, actor, action, data)
+	if result.get("ok", false):
+		var next: Dictionary = result.value
+		CampaignLuftflotte.enforce(next, data)
+		result["value"] = next
+	return result
+
+
+static func _apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	if kind == "complete-campaign-reinforcement-opening":
 		return Result.failure("campaign_reinforcement_opening_closed", "增援开局已经关闭")
@@ -494,7 +505,7 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 
 static func _sites(state: Dictionary, data: Dictionary) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	var detrainable := CampaignSupply.detrainable_hexes(data)
+	var detrainable := CampaignSupply.detrainable_hexes(data, units)
 	var networks := {}
 	var sites := []
 	for id: String in units:
@@ -565,7 +576,7 @@ static func _supply_index(data: Dictionary) -> Dictionary:
 
 static func _supply_hexes(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
 	var result := {}
-	var detrainable := CampaignSupply.detrainable_hexes(data)
+	var detrainable := CampaignSupply.detrainable_hexes(data, state.get("opening", {}).get("units", {}))
 	var enemy := _enemy_hexes(state, side)
 	for hex: String in detrainable:
 		if not enemy.has(hex):

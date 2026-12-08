@@ -159,3 +159,9 @@ static func _check_supply_boundary(expect: Callable) -> void:
 		"边界内铁路转运不受限制")
 	expect.call(CampaignPosture.supply_transport_error(state, data, "A1.9", "A1.2") == "",
 		"不在 Front HQ 指挥半径内的补给不启用边界限制")
+	expect.call(CampaignPosture.supply_transport_path_error(state, data, "A1.1", ["A1.0", "A1.1"]) == "",
+		"边界内路径逐格检查通过")
+	expect.call(CampaignPosture.supply_transport_path_error(state, data, "A1.1", ["A1.0", "A1.1", "A1.2"])
+		== "campaign_posture_supply_boundary", "路径中途越界也被拒绝")
+	expect.call(CampaignPosture.supply_transport_path_error(state, data, "A1.9", ["A1.1", "A1.2"])
+		== "campaign_posture_supply_boundary", "半径外装车、驶入后再驶出也被拒绝")

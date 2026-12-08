@@ -20,7 +20,11 @@ const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const CampaignSupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
 const RailTransport := preload("res://scripts/rules/series/rail_transport.gd")
+const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
+const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_hq.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
@@ -39,18 +43,22 @@ const NODE_TERRAINS := ["Village", "Minor City", "Major City"]
 
 ## TTW_Soviet_OOA：苏军运力按 6/24/58 回合提高；轴心固定 10。
 ## 回合越界返回 -1，调用方按 rail-capacity-unavailable 拒绝。
-static func capacity(side: String, turn: int) -> float:
+static func capacity(side: String, turn: int, state: Dictionary = {}) -> float:
 	if turn < TURN_MIN or turn > TURN_MAX:
 		return -1.0
-	if side == "axis":
-		return AXIS_CAPACITY
-	if turn < 6:
-		return 7.0
-	if turn < 24:
-		return 7.5
-	if turn < 58:
-		return 8.0
-	return 8.5
+	var base := AXIS_CAPACITY
+	if side != "axis":
+		if turn < 6:
+			base = 7.0
+		elif turn < 24:
+			base = 7.5
+		elif turn < 58:
+			base = 8.0
+		else:
+			base = 8.5
+	if not state.is_empty():
+		base += EventModifiers.rail_cap_delta(state, side, turn)
+	return maxf(0.0, base)
 
 
 ## blockers：enemyZoc / enemyCombat / controlBlocked / trainbusting 四个 hex 集合。
@@ -150,7 +158,7 @@ static func spent(state: Dictionary, side: String) -> float:
 
 
 static func remaining(state: Dictionary, side: String, turn: int) -> float:
-	var total := capacity(side, turn)
+	var total := capacity(side, turn, state)
 	if total < 0.0:
 		return -1.0
 	return maxf(0.0, total - spent(state, side))
@@ -200,7 +208,7 @@ static func _window(state: Dictionary, actor: String) -> Dictionary:
 		return Result.failure("rail_side", "只有行动方可以调度铁路运输")
 	if not RailTransport.capacity_carries_over() and int(state.get("turn", 1)) > TURN_MAX:
 		return Result.failure("rail_capacity_unavailable", "回合超出剧本范围")
-	if capacity(actor, int(state.get("turn", 1))) < 0.0:
+	if capacity(actor, int(state.get("turn", 1)), state) < 0.0:
 		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
 	return Result.success({})
 
@@ -230,9 +238,12 @@ static func _load(state: Dictionary, actor: String, action: Dictionary, data: Di
 	# TTW SR 1.6b：铁路炮兵只能以移动模式上铁路。
 	if _has_ability(unit, data, "railway_gun") and str(unit.get("mode", "combat")) != "move":
 		return Result.failure("rail_arty_mode", "铁路炮兵只能在移动模式下登车")
-	if str(unit.get("kind", "land")) != "land":
+	if str(unit.get("kind", "land")) != "land" and not _axis_strategic_hq(unit):
 		return Result.failure("rail_unit", "只有地面单位可以登车")
 	var hex := str(unit.get("hex", ""))
+	# TTW 2.3c-A：Army Group HQ 必须始终在大/小城市格。
+	if _axis_ags_hq(unit) and not _is_city(data, hex):
+		return Result.failure("rail_ags_city", "集团军群 HQ 必须位于大/小城市格")
 	if not _on_rail(state, data, hex, actor):
 		return Result.failure("rail_hex", "登车必须在可用轨距的铁路格内")
 	var aboard: Array = _aboard(state)
@@ -303,9 +314,9 @@ static func _move_supply(state: Dictionary, actor: String, action: Dictionary, d
 		_rail_blockers(state, data, actor))
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
-	# TTW 3.3b-E：Front HQ 指挥半径内的补给不得运出该方面军边界。
-	var boundary_error := CampaignPosture.supply_transport_error(state, data,
-		str(aboard.get("origin", aboard.get("hex", ""))), str(path.back()))
+	# TTW 3.3b-E：Front HQ 指挥半径内的补给不得运出该方面军边界；铁路整段逐格检查。
+	var boundary_error := CampaignPosture.supply_transport_path_error(state, data,
+		str(aboard.get("hex", "")), path)
 	if boundary_error != "":
 		return Result.failure(boundary_error, "该补给受方面军边界限制，不能运出边界")
 	var cost := cargo_cost([{"kind": "sp", "amount": float(tokens) / float(CampaignSupplyTables.TOKENS_PER_SP)}],
@@ -378,6 +389,22 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not checked.get("ok", false):
 		return Result.failure(str(checked.get("reason", "rail-not-connected")), "铁路路线不可用")
 	var unit: Dictionary = state.opening.units.get(unit_id, {})
+	# TTW 2.5c：匈牙利单位只能在地图 A，且进入 A10.xx 及以西后不得再向东越过。
+	# 铁路是移动的一种，必须与地面移动同一套盟军限制。
+	var from_hex := str(unit.get("hex", ""))
+	for raw: Variant in path:
+		var to_hex := str(raw)
+		var allied_error := AxisAllies.step_error(state, data, unit, from_hex, to_hex)
+		if allied_error != "":
+			return Result.failure(allied_error, AxisAllies.message(allied_error))
+		from_hex = to_hex
+	# TTW 1.9 R-43-44：平民恐慌——轴心单位进入城市格必须停下。
+	var city_stop_error := _city_stop_error(state, data, actor, path)
+	if city_stop_error != "":
+		return Result.failure(city_stop_error, "平民恐慌：轴心单位进入该城市格后必须停止移动")
+	# TTW 2.3c-A：Army Group HQ 的铁路终点必须是大/小城市格。
+	if _axis_ags_hq(unit) and not _is_city(data, str(path.back())):
+		return Result.failure("rail_ags_city", "集团军群 HQ 的铁路终点必须是大/小城市格")
 	var front := CampaignPosture.front_of_hq(state, unit_id)
 	var is_regrouping_front := not front.is_empty() and str(front.get("posture", "")) == "regrouping"
 	if not front.is_empty() and str(front.get("posture", "")) == "offensive":
@@ -388,12 +415,24 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return Result.failure(destination_error, "守势方面军 HQ 的铁路终点不合法")
 	# TTW SR 1.6b：铁路炮兵沿铁路移动不消耗运力，也不受本回合运力上限约束。
 	var arty := _has_ability(unit, data, "railway_gun")
+	var axis_hq := _axis_strategic_hq(unit)
 	var cost: Dictionary = {"cost": 0.0, "byRe": 0.0}
 	if is_regrouping_front:
 		# TTW 3.3d-A：Regrouping Front HQ 的铁路转移固定按 5 RE 计，再乘复线/破路倍率。
 		cost = cargo_cost([{"kind": "unit", "re": CampaignPosture.REGROUPING_RAIL_RE,
 			"mobility": "mot", "moveMa": 0}], bool(checked.get("hasTrainbustingZone", false)),
 			bool(checked.get("entirePathMultiTrack", false)))
+	elif axis_hq:
+		# TTW 2.3b-A / 2.3c-A：Army / Army Group HQ 铁路移动固定计 1 RE。
+		cost = cargo_cost([{"kind": "unit", "re": 1.0, "mobility": "mot", "moveMa": 0}],
+			bool(checked.get("hasTrainbustingZone", false)),
+			bool(checked.get("entirePathMultiTrack", false)))
+		var left_hq := remaining(state, side, int(state.get("turn", 1)))
+		if left_hq < 0.0:
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+		if float(cost.get("cost", 0.0)) > left_hq:
+			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
+				% [float(cost.get("cost", 0.0)), left_hq])
 	elif not arty:
 		var cargo := [{"kind": "unit", "re": float(unit.get("printedRe", 1)),
 			"mobility": str(unit.get("mobility", "")), "moveMa": float(unit.get("moveMa", 0))}]
@@ -420,6 +459,8 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	(ledger["moved"] as Array).append({"unitId": unit_id, "cost": cost})
 	next.railTransport = ledger
 	next.opening.units[unit_id]["hex"] = str(path.back())
+	# TTW 2.2b：苏军铁路移动进入 10 格内时，航空队 HQ 立即移走。
+	CampaignLuftflotte.enforce(next, data)
 	return Result.success(next)
 
 
@@ -441,7 +482,16 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 		var destination_error := CampaignPosture.rail_destination_error(state, data, front, hex)
 		if destination_error != "":
 			return Result.failure(destination_error, "守势方面军 HQ 的铁路终点不合法")
+	# TTW 3.3a-A：方面军 HQ 的铁路终点必须在接回补给源的苏联轨距铁路格。
+	if str(unit.get("hqKind", "")) == "front" and not CampaignFrontHq.rail_ok(state, data, hex):
+		return Result.failure("rail_front_hq", "方面军 HQ 的卸车格必须接回苏联铁路补给源")
 	var has_node := _has_node(data, hex)
+	# TTW 2.3b-A：Army HQ 的起止格不必是卸车格。
+	if _axis_army_hq(unit):
+		has_node = true
+	# TTW 2.3c-A：Army Group HQ 必须在大/小城市格。
+	if _axis_ags_hq(unit) and not _is_city(data, hex):
+		return Result.failure("rail_ags_city", "集团军群 HQ 必须位于大/小城市格")
 	# TTW SR 1.6b：铁路炮兵的起止格不必是卸车格。
 	if _has_ability(unit, data, "railway_gun"):
 		has_node = true
@@ -510,6 +560,42 @@ static func _has_node(data: Dictionary, hex: String) -> bool:
 	return false
 
 
+## TTW 2.3b：Axis Army（含 Panzer Army）HQ 只能铁路移动，起止格不必是卸车格。
+static func _axis_army_hq(unit: Dictionary) -> bool:
+	if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) != "hq":
+		return false
+	return str(unit.get("hqKind", "")) in ["army", "pz_army"]
+
+
+## TTW 2.3c：Axis Army Group HQ 只能铁路移动，且必须在大/小城市格。
+static func _axis_ags_hq(unit: Dictionary) -> bool:
+	return str(unit.get("side", "")) == "axis" and str(unit.get("kind", "")) == "hq" \
+		and str(unit.get("hqKind", "")) == "ags"
+
+
+static func _axis_strategic_hq(unit: Dictionary) -> bool:
+	return _axis_army_hq(unit) or _axis_ags_hq(unit)
+
+
+static func _is_city(data: Dictionary, hex: String) -> bool:
+	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(hex, [])
+	return terrains.has("Major City") or terrains.has("Minor City")
+
+
+## TTW 1.9 R-43-44：路径上第一个满足“20 格内有苏军战斗单位”的城市格必须是终点。
+static func _city_stop_error(state: Dictionary, data: Dictionary, actor: String, path: Array) -> String:
+	for index in path.size():
+		var hex := str(path[index])
+		if hex.begins_with(OFF_PREFIX):
+			continue
+		if not EventModifiers.city_stop_hit(state, data, actor, int(state.get("turn", 1)), hex):
+			continue
+		if index == path.size() - 1:
+			return ""
+		return "rail_city_stop"
+	return ""
+
+
 ## 能力先看盘上算子自带的 abilities，再回落到编目定义。
 static func _has_ability(unit: Dictionary, data: Dictionary, ability: String) -> bool:
 	var abilities: Variant = unit.get("abilities", [])
@@ -546,7 +632,27 @@ static func _rail_blockers(state: Dictionary, data: Dictionary, side: String) ->
 		if unit.get("combat") == true:
 			enemy_combat[hex] = true
 	var busting := {}
-	for hex: String in state.get("trainbusting", {}):
+	var raw_markers: Variant = state.get("trainbusting", {})
+	if raw_markers is Array:
+		for raw: Variant in raw_markers:
+			if not raw is Dictionary:
+				continue
+			var marker: Dictionary = raw
+			if str(marker.get("side", "")) == side:
+				continue
+			var marker_hex := str(marker.get("hex", ""))
+			if marker_hex != "":
+				busting[marker_hex] = true
+	elif raw_markers is Dictionary:
+		# 旧盘面/测试用的形状：只给格集合，未带标记方，按双方都受影响处理。
+		for hex: Variant in raw_markers:
+			busting[str(hex)] = true
+	# TTW 1.9：事件写进 campaign.events.modifiers 的破路标记（只取敌方放的）。
+	for hex: String in EventModifiers.trainbusting_hexes(state, side, int(state.get("turn", 1))):
+		busting[hex] = true
+	# TTW 1.9 R-53-54：罗马尼亚铁路永久破路，只妨碍轴心。
+	for hex: String in EventModifiers.rail_trainbusting_hexes(state, data, side,
+			int(state.get("turn", 1))):
 		busting[hex] = true
 	return {"enemyZoc": enemies, "enemyCombat": enemy_combat, "controlBlocked": {},
 		"trainbusting": busting}

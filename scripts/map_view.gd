@@ -118,9 +118,47 @@ func _draw() -> void:
 		return
 	var frame: Dictionary = view.get("frame", {})
 	_draw_boxes(model.get("boxes", []))
+	_draw_front_boundary(frame)
 	_draw_stacks(frame.get("mapStacks", []), frame.get("selectedUnits", []))
 	_draw_markers(frame)
 	_draw_rvgk(view.get("rvgkBoxes", {}))
+
+
+## 3.3b / Q07：方面军边界线画在地图与算子之间，端点画格心圆点。
+func _draw_front_boundary(frame: Dictionary) -> void:
+	for line in frame.get("frontBoundaryLines", []):
+		if line is Dictionary:
+			_draw_boundary_line(line, 4.0)
+	var draft: Variant = frame.get("frontBoundaryDraft")
+	if not draft is Dictionary:
+		return
+	for line in (draft as Dictionary).get("lines", []):
+		if line is Dictionary:
+			_draw_boundary_line(line, 4.0)
+	var start: Variant = (draft as Dictionary).get("start")
+	if start is Dictionary and not (start as Dictionary).is_empty():
+		var at := Vector2(float(start.get("x", 0)), float(start.get("y", 0)))
+		draw_circle(at, 15.0, Color(1.0, 0.9, 0.3, 0.22))
+		draw_arc(at, 15.0, 0.0, TAU, 28, Color(1.0, 0.9, 0.3, 0.95), 3.0, true)
+
+
+func _draw_boundary_line(line: Dictionary, width: float) -> void:
+	var a: Variant = line.get("a")
+	var b: Variant = line.get("b")
+	if not a is Dictionary or not b is Dictionary:
+		return
+	var color := Color(0.98, 0.72, 0.24, 0.85)
+	var raw_color: Variant = line.get("color")
+	if raw_color is Color:
+		color = raw_color
+	var points := PackedVector2Array([
+		Vector2(float((a as Dictionary).get("x", 0)), float((a as Dictionary).get("y", 0))),
+		Vector2(float((b as Dictionary).get("x", 0)), float((b as Dictionary).get("y", 0))),
+	])
+	draw_polyline(points, color, width, true)
+	for point in points:
+		draw_circle(point, 6.0, Color(1, 1, 1, 0.8))
+		draw_arc(point, 8.0, 0.0, TAU, 20, color, 2.0, true)
 
 
 ## 3.5a：两盒的标记位置画成紫圈，圈里写盒号后一位（1=RVGK-1、2=RVGK-2）。
@@ -333,7 +371,15 @@ func _refresh_ui() -> void:
 				ready.append(str(int(marker.front)))
 		if not ready.is_empty():
 			_status.text += "\n就绪方面军炮兵 %s · 右键目标格放置" % "、".join(ready)
+	var boundary_hint := str(view.get("frame", {}).get("frontBoundaryHint", ""))
+	if boundary_hint != "":
+		_status.text += "\n" + boundary_hint
 	_clear_list()
+	var boundary: Variant = view.get("frontBoundaryControl")
+	if boundary is Dictionary and not (boundary as Dictionary).is_empty():
+		_add_section("方面军边界")
+		_add_button(str((boundary as Dictionary).get("label", "划定方面军边界")),
+			str((boundary as Dictionary).get("key", "")), "action")
 	var actions: Array = view.get("actions", [])
 	if not actions.is_empty():
 		_add_section("可用操作")

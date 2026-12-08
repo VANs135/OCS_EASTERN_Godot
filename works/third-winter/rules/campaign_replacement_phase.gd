@@ -8,6 +8,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Tables := preload("res://works/third-winter/rules/campaign_replacement_tables.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -90,6 +91,13 @@ static func _roll_main(state: Dictionary, actor: String, data: Dictionary) -> Di
 	var next: Dictionary = state.duplicate(true)
 	var before := int(state.get("rng", {}).get("drawCount", 0))
 	next.rng = draw.value.rng
+	# TTW 1.9：替换惩罚从本次补员奖励中扣最高 EQ。
+	var penalty := EventModifiers.replacement_penalty(next, actor, int(state.get("turn", 1)))
+	if penalty > 0 and row.get("eq") is Array:
+		var kept: Array = row.eq
+		kept.sort()
+		kept.reverse()
+		row["eq"] = kept.slice(mini(penalty, kept.size()))
 	var rolls: Array = (window.get("rolls", []) as Array).duplicate(true)
 	rolls.append({"check": "replacements", "side": actor, "turn": int(state.get("turn", 1)),
 		"phase": "reinforcement", "segment": "variable-replacements", "step": "roll-replacements",

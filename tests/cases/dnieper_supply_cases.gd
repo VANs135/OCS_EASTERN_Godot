@@ -1,7 +1,8 @@
 extends RefCounted
 
 ## 剧本 01 开局补给 trace 原生用例。
-## 对照 TS dnieperGroundMovementBoard.traceSupply：824 枚地面单位逐枚同布尔。
+## 对照 TS dnieperGroundMovementBoard.traceSupply：815 枚初设地面单位逐枚同布尔。
+## 随机警戒营在开局由池抽取，不在只读包的固定单位表里。
 ## 只读初设包，不推进回合；覆盖边缘源、初设控制、HQ 投送、Kessel、可卸载格、
 ## Kherson 铁路轮渡与未抵消敌 ZOC。
 
@@ -19,8 +20,9 @@ const AXIS_CONTROLLED := 159
 const SOVIET_CONTROLLED := 58
 const AXIS_HQ := 27
 const SOVIET_HQ := 27
-const DETRAINABLE := 64
-const GROUND_UNITS := 824
+# 3.3a-B 后：原 64 个城市/POI/铁路端头 + B53.1、B35.17 两个方面军 HQ 格。
+const DETRAINABLE := 66
+const GROUND_UNITS := 815
 
 
 static func run(ctx: Dictionary) -> void:
@@ -61,6 +63,8 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 	expect.call(unload.size() == DETRAINABLE, "01 可卸载格 %d · 实 %d" % [DETRAINABLE, unload.size()])
 	expect.call(unload.has("D55.5") and unload.has("D55.9"),
 		"Village 上的书明 Railhead 仍是可卸载格")
+	expect.call(unload.has("B53.1") and unload.has("B35.17"),
+		"方面军 HQ 占据格动态成为可卸载格（3.3a-B）")
 	expect.call(not unload.has("A10.16"), "普通 Village 不是可卸载格")
 
 	var kessel := false
@@ -77,7 +81,7 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 		"01 轴心面对敌战斗格与未抵消 ZOC")
 
 
-## 824 枚单位逐枚比对；只报前五个差异，避免刷屏。
+## 815 枚初设单位逐枚比对；随机警戒营由开局池抽取，不在这张只读表里。
 static func _check_trace(expect: Callable, data: Dictionary) -> void:
 	var expected: Dictionary = data.view.get("supply", {})
 	var total := 0
@@ -112,5 +116,5 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			if value:
 				count += 1
 		summary[side] = [count, inside.size()]
-	expect.call(summary.axis == [323, 334], "01 轴心开局在补给 323/334 · 实 %s" % str(summary.axis))
+	expect.call(summary.axis == [314, 325], "01 轴心开局在补给 314/325 · 实 %s" % str(summary.axis))
 	expect.call(summary.soviet == [488, 490], "01 苏军开局在补给 488/490 · 实 %s" % str(summary.soviet))

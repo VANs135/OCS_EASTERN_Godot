@@ -2,9 +2,9 @@ extends RefCounted
 
 ## TTW 3.3b：方面军边界、Army HQ 隶属与每 Front 最低编成。
 ##
-## 边界由玩家在苏军增援阶段用直尺/标记牌划定，直线在战线前后各延伸 10 格。
-## 盘面实现接受一张完整的“格→方面军”归属表（四条边界一次提交），
-## 以保证没有歧义格；边界固定到下一次苏军增援阶段。
+## 边界由玩家在苏军增援阶段用两个六角格中心点连线指定，逐格归属由
+## `campaign_front_geometry.gd` 按线段半平面生成；也保留旧的完整归属表入口。
+## 压线格显式归低编号一侧，不产生模糊格；边界固定到下一次苏军增援阶段。
 ##
 ## 最低编成（3.3b-C）：
 ##   - 每个 Front 至少 4 个 Army HQ 已 Assigned 且 HQ 格在边界内；
@@ -15,6 +15,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const FrontGeometry := preload("res://works/third-winter/rules/campaign_front_geometry.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const TYPE_SET := "set-campaign-front-boundaries"
@@ -28,30 +29,40 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "reinforcement" or str(cursor.get("phasing", "")) != "soviet":
 		return Result.failure("front_boundary_phase", "方面军边界只在苏军增援阶段划定")
-	var raw: Variant = action.get("boundaries", {})
-	if not raw is Dictionary:
-		return Result.failure("front_boundary_shape", "请提交四个方面军的完整格归属")
+	var raw: Variant = action.get("boundaries", action.get("lines", {}))
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var ownership := {}
 	var declared := {}
-	for front: Dictionary in FrontBarrage.fronts(state, data):
-		var number := int(front.get("front", 0))
-		var key := str(number)
-		if not (raw as Dictionary).has(key):
-			return Result.failure("front_boundary_shape", "缺少第 %d 方面军的边界格" % number)
-		var hexes: Variant = (raw as Dictionary)[key]
-		if not hexes is Array or (hexes as Array).is_empty():
-			return Result.failure("front_boundary_shape", "第 %d 方面军的边界格为空" % number)
-		var kept := []
-		for value: Variant in hexes:
-			var hex := str(value)
-			if hex == "" or not graph.get("neighbors", {}).has(hex):
-				return Result.failure("front_boundary_hex", "边界格不存在：%s" % hex)
-			if ownership.has(hex):
-				return Result.failure("front_boundary_overlap", "边界格重复归属：%s" % hex)
-			ownership[hex] = number
-			kept.append(hex)
-		declared[number] = kept
+	var lines := []
+	if raw is Array:
+		# Q07：两个格心一条线；四条方面军需要 1|2、2|3、3|4 三条。
+		var built := FrontGeometry.from_lines(state, data, raw)
+		if not built.ok:
+			return built
+		ownership = built.value.ownership
+		declared = built.value.hexes
+		lines = built.value.lines
+	elif raw is Dictionary:
+		for front: Dictionary in FrontBarrage.fronts(state, data):
+			var number := int(front.get("front", 0))
+			var key := str(number)
+			if not (raw as Dictionary).has(key):
+				return Result.failure("front_boundary_shape", "缺少第 %d 方面军的边界格" % number)
+			var hexes: Variant = (raw as Dictionary)[key]
+			if not hexes is Array or (hexes as Array).is_empty():
+				return Result.failure("front_boundary_shape", "第 %d 方面军的边界格为空" % number)
+			var kept := []
+			for value: Variant in hexes:
+				var hex := str(value)
+				if hex == "" or not graph.get("neighbors", {}).has(hex):
+					return Result.failure("front_boundary_hex", "边界格不存在：%s" % hex)
+				if ownership.has(hex):
+					return Result.failure("front_boundary_overlap", "边界格重复归属：%s" % hex)
+				ownership[hex] = number
+				kept.append(hex)
+			declared[number] = kept
+	else:
+		return Result.failure("front_boundary_shape", "请提交格归属表或两个格心的边界线")
 	for front: Dictionary in FrontBarrage.fronts(state, data):
 		var number := int(front.get("front", 0))
 		var hq: Dictionary = state.get("opening", {}).get("units", {}).get(str(front.get("hqId", "")), {})
@@ -61,7 +72,23 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var next: Dictionary = state.duplicate(true)
 	var campaign: Dictionary = next.get("campaign", {})
 	campaign["frontBoundaries"] = {"turn": int(state.get("turn", 1)), "ownership": ownership,
-		"hexes": declared}
+		"hexes": declared, "lines": lines}
+	# Q07 / 3.3b-B：边界落定后按格归属自动编入在图 Army HQ；玩家仍可在
+	# assign-campaign-army-hq 里逐枚改。界外 HQ 不保留旧编属，交给最低编成校验提示。
+	var units: Dictionary = next.get("opening", {}).get("units", {})
+	var assignments: Dictionary = campaign.get("frontAssignments", {})
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		var hex := str(unit.get("hex", ""))
+		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+				or not graph.get("neighbors", {}).has(hex):
+			continue
+		var front := int(ownership.get(hex, 0))
+		if front > 0:
+			assignments[unit_id] = front
+		else:
+			assignments.erase(unit_id)
+	campaign["frontAssignments"] = assignments
 	next["campaign"] = campaign
 	return Result.success(next)
 
@@ -70,15 +97,72 @@ static func configured(state: Dictionary) -> bool:
 	return not (state.get("campaign", {}).get("frontBoundaries", {}) as Dictionary).get("ownership", {}).is_empty()
 
 
+## 拉线过程中的只读预演：生成归属并统计每个 Front 内的在图 Army HQ，不写 state。
+static func preview(state: Dictionary, data: Dictionary, raw_lines: Array) -> Dictionary:
+	var built := FrontGeometry.from_lines(state, data, raw_lines)
+	if not built.ok:
+		return built
+	return Result.success({
+		"ownership": built.value.ownership,
+		"hexes": built.value.hexes,
+		"lines": built.value.lines,
+		"counts": army_hq_counts(state, data, built.value.ownership),
+	})
+
+
+## 3.3b-C 的第一层数量检查：按格归属统计在图 Army HQ；编属后的最低编成仍由
+## validate_minimum 在增援阶段结束时检查。
+static func army_hq_counts(state: Dictionary, data: Dictionary, ownership: Dictionary) -> Dictionary:
+	var counts := {}
+	for front: Dictionary in FrontBarrage.fronts(state, data):
+		counts[int(front.get("front", 0))] = 0
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		var hex := str(unit.get("hex", ""))
+		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+				or not graph.get("neighbors", {}).has(hex):
+			continue
+		var front := int(ownership.get(hex, 0))
+		if counts.has(front):
+			counts[front] = int(counts[front]) + 1
+	return counts
+
+
+## 边界固定到下一次苏军增援阶段：本回合已划定的不可重画，跨回合才重新开放。
+static func editable(state: Dictionary) -> bool:
+	var boundary: Dictionary = state.get("campaign", {}).get("frontBoundaries", {})
+	if boundary.get("ownership", {}).is_empty():
+		return true
+	return int(boundary.get("turn", 0)) < int(state.get("turn", 1))
+
+
 static func front_of_hex(state: Dictionary, hex: String) -> int:
 	return int((state.get("campaign", {}).get("frontBoundaries", {}).get("ownership", {}) as Dictionary).get(hex, 0))
 
 
 static func validate_minimum(state: Dictionary, data: Dictionary) -> Dictionary:
-	if not configured(state):
-		return Result.success({})
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var front_numbers := {}
+	for front: Dictionary in FrontBarrage.fronts(state, data):
+		front_numbers[int(front.get("front", 0))] = true
+	# 3.3b-B：地图上的所有集团军 HQ 必须编入一个现存的方面军，不能只满足每方面军 4 个。
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		var hex := str(unit.get("hex", ""))
+		if not FrontBarrage.is_army_hq(unit) or unit.get("deadPile") == true \
+				or not graph.get("neighbors", {}).has(hex):
+			continue
+		var assigned := int(assignments.get(unit_id, 0))
+		if assigned <= 0 or not front_numbers.has(assigned):
+			return Result.failure("front_boundary_unassigned",
+				"地图上的集团军 HQ %s 尚未编入有效方面军" % unit_id)
+	# 3.3b-B 不依赖边界是否已经划定；未划边界只跳过 3.3b-C 的“界内 4 个”检查。
+	if not configured(state):
+		return Result.success({})
 	var network := CampaignSupply.network_for(state, data, "soviet")
 	for front: Dictionary in FrontBarrage.fronts(state, data):
 		var number := int(front.get("front", 0))

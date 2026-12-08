@@ -147,7 +147,8 @@ static func work(state: Dictionary, side: String, action: Dictionary, data: Dict
 
 ## scorpionStationaryCombatWorker：战斗模式、未移动、未空运、非预备/进击的本方战斗单位。
 static func stationary_worker(state: Dictionary, side: String, id: String) -> Dictionary:
-	var unit: Dictionary = state.get("units", {}).get(id, {})
+	var units := _units(state)
+	var unit: Dictionary = units.get(id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true:
 		return {}
 	if unit.get("moveMode", false) == true or unit.get("reserve") != null or unit.get("exploit", false) == true:
@@ -160,11 +161,26 @@ static func stationary_worker(state: Dictionary, side: String, id: String) -> Di
 	return unit
 
 
+## 战役层把算子放在 `state.opening.units`，08/夹具仍用顶层 `state.units`。
+static func _units(state: Dictionary) -> Dictionary:
+	var opening_value: Variant = state.get("opening", {})
+	var opening: Dictionary = opening_value if opening_value is Dictionary else {}
+	var opening_units_value: Variant = opening.get("units", {})
+	var opening_units: Dictionary = opening_units_value if opening_units_value is Dictionary else {}
+	if not opening_units.is_empty():
+		return opening_units
+	var top_value: Variant = state.get("units", {})
+	return top_value if top_value is Dictionary else {}
+
+
 ## scorpionCanEngineerAt：非 Kessel 司令部、距目标 ≤2 格，且腿式可通达（直连或经一格中转）。
 static func can_engineer_at(state: Dictionary, side: String, id: String, hex_id: String,
 		graph: Dictionary) -> bool:
 	var worker := stationary_worker(state, side, id)
 	if worker.is_empty():
+		return false
+	# TTW 2.3c-C：Army Group HQ 不能执行工程功能。
+	if str(worker.get("kind", "")) == "hq" and str(worker.get("hqKind", "")) == "ags":
 		return false
 	var headquarters: Variant = worker.get("headquarters")
 	if headquarters == null or (headquarters is Dictionary and headquarters.get("kessel") == true):
@@ -178,8 +194,8 @@ static func can_engineer_at(state: Dictionary, side: String, id: String, hex_id:
 	var passable := func(from: String, to: String) -> bool:
 		return TerrainCost.step_cost(graph, from, to, "leg", weather) != null
 	var blocked := {}
-	for unit_id: String in state.get("units", {}):
-		var unit: Dictionary = state.units[unit_id]
+	for unit_id: String in _units(state):
+		var unit: Dictionary = _units(state)[unit_id]
 		if str(unit.get("side", "")) != side:
 			blocked[str(unit.get("hex", ""))] = true
 	var worker_hex := str(worker.get("hex", ""))

@@ -12,6 +12,7 @@ extends RefCounted
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const CampaignTurnEngine := preload("res://works/third-winter/rules/campaign_turn_engine.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
@@ -19,6 +20,8 @@ const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_pan
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
@@ -41,6 +44,7 @@ const ReplacementBank := preload("res://works/third-winter/rules/campaign_replac
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
+const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
 const SKIP_SUPPLY := "skip-campaign-supply-tables"
 const SKIP_REPLACEMENTS := "skip-campaign-replacement-tables"
@@ -65,14 +69,18 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		return Result.failure("campaign_setup_invalid", "先手方必须是 axis 或 soviet")
 	var date := str(first_turn.get("date", ""))
 	var campaign_block: Dictionary = campaign_data.get("campaign", campaign_data)
+	var alert_state_result := _opening_alert_state(facts, campaign_data, seed)
+	if not alert_state_result.ok:
+		return alert_state_result
+	var alert_state: Dictionary = alert_state_result.value
 	var opening := {
 		"seat": seat,
 		"rng": {},
-		"units": facts.units,
+		"units": alert_state.units,
 		"pieces": facts.pieces,
 		"lossChoices": facts.get("lossChoices", []),
-		"drawnAlerts": [],
-		"availableAlerts": [],
+		"drawnAlerts": alert_state.drawn,
+		"availableAlerts": alert_state.remaining,
 		"dumps": facts.dumps,
 		"airBases": facts.get("airBases", []),
 		"hedgehogs": facts.get("hedgehogs", []),
@@ -107,6 +115,63 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 	}
 	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
 	return Result.success(CommandLog.create_record(state))
+
+
+## 战役包若带警戒营池，返回池库存；01–07 的开局抽取由 _opening_alert_state 扣减。
+## 01–07 的 `opening.pool` 是普通补员池，只挑 id/definition 属警戒营的条目。
+static func _opening_alerts(campaign_data: Dictionary) -> Array:
+	var opening: Dictionary = campaign_data.get("opening", {})
+	var profiles := _alert_profiles(campaign_data)
+	for key: String in ["alertPool", "pool"]:
+		var raw: Variant = opening.get(key, [])
+		if not raw is Array:
+			continue
+		var kept := []
+		for entry: Variant in raw:
+			if not entry is Dictionary:
+				continue
+			var definition := str((entry as Dictionary).get("definition", ""))
+			var id := str((entry as Dictionary).get("id", ""))
+			if definition == "":
+				continue
+			if id.to_lower().contains("alert") or profiles.has(definition):
+				kept.append((entry as Dictionary).duplicate(true))
+		if not kept.is_empty():
+			return kept
+	return []
+
+
+static func _alert_profiles(campaign_data: Dictionary) -> Dictionary:
+	var profiles := {}
+	var opening: Dictionary = campaign_data.get("opening", {})
+	var deployment: Dictionary = campaign_data.get("deployment", {})
+	for source: Variant in [opening.get("alertProfiles", {}), deployment.get("alertProfiles", {})]:
+		if source is Dictionary:
+			profiles.merge((source as Dictionary).duplicate(true), true)
+	return profiles
+
+
+## 01–07 的随机警戒位在 `opening.alertDraws` 里，按印刷格直接落子；
+## 08/09 各自有 opening.gd，不走这里，避免同一本剧本抽两次。
+static func _opening_alert_state(facts: Dictionary, campaign_data: Dictionary, seed: float) -> Dictionary:
+	var units: Dictionary = (facts.get("units", {}) as Dictionary).duplicate(true)
+	var draws: Variant = facts.get("alertDraws", [])
+	if not draws is Array or draws.is_empty():
+		return Result.success({"units": units, "drawn": [], "remaining": _opening_alerts(campaign_data)})
+	var pool := _opening_alerts(campaign_data)
+	if pool.is_empty():
+		return Result.failure("campaign_alert_pool", "初设有 Alert 抽取位置，但警戒营池为空")
+	var profiles := _alert_profiles(campaign_data)
+	if profiles.is_empty():
+		return Result.failure("campaign_alert_profile", "初设缺少警戒营算子档案")
+	var outcome := OpeningAlerts.draw_at(Rng.create_rng_state(seed), pool, draws, profiles)
+	if not outcome.ok:
+		return outcome
+	for id: String in outcome.value.units:
+		if units.has(id):
+			return Result.failure("campaign_alert_duplicate", "警戒营算子编号与初设重复：%s" % id)
+		units[id] = outcome.value.units[id]
+	return Result.success({"units": units, "drawn": outcome.value.drawn, "remaining": outcome.value.remaining})
 
 
 ## §13.3h：控制只落聚落这一层（城市/村镇），铁路不存在占领，通行按轨距与 ZOC 判。
@@ -172,6 +237,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if combat is Dictionary and kind in [CampaignCombat.TYPE_RESOLVE, CampaignCombat.TYPE_DEFENDER_OPTION,
 			CampaignCombat.TYPE_ADVANCE]:
 		return CampaignCombat.apply(state, actor, action, data)
+	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+	if kind == TTWStacking.TYPE_REDUCE:
+		return TTWStacking.reduce_overstack(state, actor, action)
 	match kind:
 		FrontBarrage.ASSIGN:
 			return FrontBarrage.assign(state, actor, action, data)
@@ -207,6 +275,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# 剧本专规（07 的 1 Pz A HQ 一次性转移）跨阶段路由前接管，校验仍看 cursor。
 	if kind == CampaignScenarioRules.TYPE_RELOCATE_HQ:
 		return CampaignScenarioRules.apply(state, actor, action, data)
+	# TTW 2.2b：航空队 HQ 每局一次的补给投放，只在轴心移动阶段；在阶段路由前接管。
+	if kind == CampaignLuftflotte.TYPE_PLACE_SUPPLY:
+		return CampaignLuftflotte.place_supply(state, actor, action, data)
 	# OCS 8.0 突袭与 TTW 2.4e KG 反应跨阶段（移动/反应/进击），在阶段路由之前接管。
 	if kind == CampaignOverrun.TYPE_OVERRUN:
 		return CampaignOverrun.apply(state, actor, action, data,
@@ -237,6 +308,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignTurnEngine.close_reinforcement_opening(state, actor, kind,
 			REINFORCEMENT_OPENING_ACTION)
 	if str(cursor.get("phase", "")) == "movement":
+		# TTW 2.3c D：AGS 的 1 SP 装车/卸货，先于铁路与地面移动接管。
+		if kind in [CampaignAgs.TYPE_LOAD_SUPPLY, CampaignAgs.TYPE_PLACE_SUPPLY]:
+			return CampaignAgs.apply_supply(state, actor, action, data)
 		# OCS §13.3：铁路运输的登车/运行/卸货只活在移动阶段，先于普通地面移动接管。
 		if kind in [CampaignRailTransport.TYPE_LOAD, CampaignRailTransport.TYPE_MOVE,
 				CampaignRailTransport.TYPE_UNLOAD]:

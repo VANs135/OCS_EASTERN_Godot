@@ -14,6 +14,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const InternalStocks := preload("res://scripts/rules/series/internal_stocks.gd")
 const CampaignPayments := preload("res://works/third-winter/rules/campaign_payments.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
@@ -89,7 +90,7 @@ static func can_use(pos: Dictionary, unit_id: String, key: String) -> bool:
 		return false
 	var u: Dictionary = unit
 	var s: Dictionary = source
-	return (pos.network as RefCounted).can_use_dump(u.hex, s.hex, u.mobility)
+	return (pos.network as RefCounted).can_use_dump(u.hex, s.hex, u.mobility, unit_id)
 
 
 ## 有储备缺口且付得起的单位须先恢复（OCS §12.10e）。
@@ -521,6 +522,9 @@ static func _complete(state: Dictionary, window: Dictionary, actor: String) -> D
 			origins[id] = hex
 	state["groundMovement"] = {"moved": [], "zocLocks": [], "origins": origins}
 	state["cursor"] = PhaseOrder.advance_cursor(state.get("cursor", {}), actor)
+	# TTW 2.3c D：AGS 携带的 1 SP 必须在移动阶段开始时已与 HQ 同格。
+	if str(state.get("cursor", {}).get("phase", "")) == "movement":
+		CampaignAgs.begin_movement(state)
 	return Result.success(state)
 
 

@@ -5,7 +5,8 @@ extends RefCounted
 ## Command Radius 内、已 Assigned 的 Army HQ」取得 trace supply 的单位，
 ## 若轴心攻击它们，则在战斗序列第 2 步后对每个攻击堆免费打一次 12-16 列、
 ## 无修正的炮击（不需火炮与补给，适用于 overrun 与普通战斗）。
-## 当前 01 数据包缺方面军边界几何（Q07），这里先守住规格与资格谓词。
+## 边界与 Assigned Army HQ 是玩家增援阶段输入，不是 01 包静态数据；
+## 这里守住规格与资格谓词，边界几何由 campaign_front_boundary 用例覆盖。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
@@ -22,8 +23,8 @@ static func run(ctx: Dictionary) -> void:
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
 	expect.call(bundle.ok, bundle.get("errorMessage", "01 数据包可读"))
 	if bundle.ok:
-		expect.call(not CampaignPosture.posture_data_available(bundle.value),
-			"01 数据缺方面军边界/Assigned Army HQ，守势资格暂不可判定（Q07）")
+		expect.call(CampaignPosture.posture_data_available(bundle.value),
+			"方面军边界/编属按运行时玩家输入处理，不再依赖静态数据")
 
 
 static func _check_spec(expect: Callable) -> void:

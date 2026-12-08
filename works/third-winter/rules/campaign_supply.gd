@@ -12,6 +12,7 @@ const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
+const FrontSupply := preload("res://works/third-winter/rules/campaign_front_supply.gd")
 
 const KHERSON_WEST := "D14.3"
 const KHERSON_EAST := "D15.3"
@@ -35,7 +36,7 @@ static func current_re(unit: Dictionary, extra_losses := 0) -> int:
 ## TS campaignGroundPosition 的 01 开局快照：敌我战斗格、未抵消敌 ZOC 与可投送 HQ。
 ## units_override / control_override 让战役层用当前盘面而非初设快照重算。
 static func facts(data: Dictionary, side: String, units_override: Variant = null,
-		control_override: Variant = null) -> Dictionary:
+		control_override: Variant = null, state_override: Dictionary = {}) -> Dictionary:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var opening: Dictionary = data.get("opening", {})
 	var units: Dictionary = units_override if units_override is Dictionary else opening.get("units", {})
@@ -59,6 +60,7 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var headquarters := []
+	var boundary_headquarters := []
 	for id: String in units:
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != side:
@@ -70,9 +72,6 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 		# 2.3a Kessel HQ 只作轴心的 selfContained 源；苏军不并入普通投送。
 		if head.get("kessel") == true and side != "axis":
 			continue
-		# 12.3b-C：战略模式的 HQ 不投送补给（判定在通规 hq.gd）。
-		if not SeriesHq.can_throw(unit):
-			continue
 		var copy := head.duplicate()
 		copy["id"] = id
 		copy["hex"] = str(unit.get("hex", ""))
@@ -82,6 +81,11 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 			copy["throwRange"] = float(printed)
 		if head.get("kessel") == true:
 			copy["selfContained"] = true
+		# 12.3b-C：战略模式 HQ 不能投送；但 3.3b-E 的 Assigned HQ 边界也约束 draw，
+		# 所以另存一份“只供边界判定”的 HQ 事实，不把它并入普通 trace/throw 列表。
+		if not SeriesHq.can_throw(unit):
+			boundary_headquarters.append(copy)
+			continue
 		headquarters.append(copy)
 
 	var sources := []
@@ -110,7 +114,8 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 		"enemyCombat": _keys(enemy_combat),
 		"enemyZoc": enemy_zoc,
 		"unnegatedEnemyZoc": unnegated,
-		"headquarters": headquarters,
+		"headquarters": FrontSupply.decorate(headquarters, state_override),
+		"boundaryHeadquarters": FrontSupply.decorate(boundary_headquarters, state_override),
 		"extenders": _extender_links(units, side),
 	}
 
@@ -154,7 +159,9 @@ static func _railhead_hexes(opening: Dictionary, side: String) -> Array:
 
 
 ## TTW 1.2b：把作品装配提供的 POI 加入当前地图的卸货格。
-static func detrainable_hexes(data: Dictionary) -> Dictionary:
+## TTW 3.3a-B：方面军 HQ 占据的格同样视为 Detrainable Hex；`units_override`
+## 用于战役当前盘面，未给时退回初设 `opening.units`。
+static func detrainable_hexes(data: Dictionary, units_override: Variant = null) -> Dictionary:
 	var result := {}
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	for hex: String in graph.get("cities", {}):
@@ -174,15 +181,28 @@ static func detrainable_hexes(data: Dictionary) -> Dictionary:
 			head_hex = str(marker)
 		if head_hex != "":
 			result[head_hex] = true
+	var units: Variant = units_override
+	if not units is Dictionary:
+		units = data.get("opening", {}).get("units", {})
+	var unit_table: Dictionary = units
+	for id: String in unit_table:
+		var unit: Dictionary = unit_table[id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("kind", "")) != "hq" \
+				or str(unit.get("hqKind", "")) != "front":
+			continue
+		var hq_hex := str(unit.get("hex", ""))
+		if hq_hex != "" and not bool(unit.get("deadPile", false)):
+			result[hq_hex] = true
 	return result
 
 
 static func network(data: Dictionary, side: String, ice := false, units_override: Variant = null,
-		control_override: Variant = null, weather_override := "", gauge_override := {}) -> RefCounted:
+		control_override: Variant = null, weather_override := "", gauge_override := {},
+		state_override: Dictionary = {}) -> RefCounted:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var weather := weather_override if weather_override != "" \
 		else str(data.get("opening", {}).get("weather", {}).get("ground", "dry"))
-	var unload := detrainable_hexes(data)
+	var unload := detrainable_hexes(data, units_override)
 	var cost := func(from: String, to: String, mobility: String) -> Variant:
 		return TerrainCost.campaign_trace_step_cost(graph, from, to, mobility, weather, data)
 	var can_trace := func(from: String, to: String) -> bool:
@@ -191,8 +211,8 @@ static func network(data: Dictionary, side: String, ice := false, units_override
 		return _rail_neighbors(graph, hex, ice)
 	var detrainable := func(hex: String) -> bool: return unload.has(hex)
 	var road_can := func(from: String, to: String) -> bool: return _has_road(graph, from, to)
-	return SupplyTrace.network_for(data, graph, facts(data, side, units_override, control_override), side, weather,
-		cost, can_trace, rail_neighbors, detrainable, road_can)
+	return SupplyTrace.network_for(data, graph, facts(data, side, units_override, control_override,
+		state_override), side, weather, cost, can_trace, rail_neighbors, detrainable, road_can)
 
 
 ## 公路在图中记在格边（`edges[key].road`），没有方向性。
@@ -257,7 +277,7 @@ static func network_for(state: Dictionary, data: Dictionary, side: String, ice :
 	var control: Dictionary = HexControl.overlay(state.get("opening", {}).get("hexControl", {}),
 		state.get("opening", {}).get("units", {}), settle)
 	return network(data, side, ice, state.get("opening", {}).get("units", {}), control, weather,
-		state.get("railGauge", {}))
+		state.get("railGauge", {}), state)
 
 
 ## 逐枚初设单位判定；返回 id → bool，供 oracle 对照与侧栏补给态势。

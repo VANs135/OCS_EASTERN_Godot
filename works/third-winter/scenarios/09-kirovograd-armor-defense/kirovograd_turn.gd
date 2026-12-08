@@ -17,7 +17,9 @@ const CampaignKampfgruppe := preload("res://works/third-winter/rules/campaign_ka
 const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
 const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const FormationHold := preload("res://works/third-winter/rules/formation_hold.gd")
+const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
 const TYPE_REFIT := "complete-refit"
 const TYPE_ARRIVAL := "place-arrival"
@@ -40,6 +42,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if state.get("cursor", {}).get("phase") == "movement" and not state.has("movementSegment"):
 		state["movementSegment"] = "movement"
 		state["groundMovement"] = {"moved": state.get("moved", [])}
+		CampaignAgs.begin_movement(state)
 	var outcome := _apply_action(state, actor, action, data)
 	if outcome.ok:
 		var next: Dictionary = outcome.value
@@ -58,6 +61,9 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \
 			else Result.failure("combat_pending", "先选择守方战斗补给")
+	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+	if kind == TTWStacking.TYPE_REDUCE:
+		return TTWStacking.reduce_overstack(state, actor, action)
 	var phase := str(state.get("cursor", {}).get("phase", ""))
 	if kind == TYPE_MOVE and phase != "movement":
 		return Result.failure("movement_phase", "当前不是移动阶段")

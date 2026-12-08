@@ -19,6 +19,8 @@ const ReplacementBank := preload("res://works/third-winter/rules/campaign_replac
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignRumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const EastBank := preload("res://works/third-winter/rules/campaign_east_bank.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 
 const TOKENS_PER_SP := 4
 
@@ -81,7 +83,7 @@ static func apply(state: Dictionary, effect: Dictionary, entry: Dictionary, data
 		"hedgehogs-line":
 			return _hedgehogs_line(state, effect)
 		"deploy-fortresses-alerts":
-			return _deploy_fortresses_alerts(state, effect)
+			return _deploy_fortresses_alerts(state, effect, data)
 		"city-stop":
 			return _city_stop(state, effect)
 		"rail-trainbusting":
@@ -733,12 +735,132 @@ static func _hedgehogs_line(state: Dictionary, effect: Dictionary) -> Dictionary
 	return {"ok": true, "effect": effect, "detail": mods["hedgehogsLine"]}
 
 
-static func _deploy_fortresses_alerts(state: Dictionary, effect: Dictionary) -> Dictionary:
+## R-41-42：把可用要塞单位放进轴心控制的大/小城市。事件没有点名城市，
+## 按本模块既有口径取“确定性的首个合法格”。警戒营只从战役包登记的
+## `availableAlerts` 池取用：池里有几枚就最多落几枚，事件上限是 5，
+## 不再把“池为空”写成 `alertsPending`；数据库里的池/算子库存就是上限。
+static func _deploy_fortresses_alerts(state: Dictionary, effect: Dictionary, data: Dictionary) -> Dictionary:
+	var side := str(effect.get("side", "axis"))
 	var mods := _mods(state)
-	mods["deployFortressesAlerts"] = {"side": str(effect.get("side", "axis")),
+	mods["deployFortressesAlerts"] = {"side": side,
 		"fortresses": str(effect.get("fortresses", "all")), "alerts": int(effect.get("alerts", 0)),
 		"turn": _turn(state)}
+	if side != "axis":
+		return {"ok": true, "effect": effect, "detail": mods["deployFortressesAlerts"]}
+	var next: Dictionary = state
+	var placed := []
+	var buildings := CampaignFortress.cities(data)
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = next.get("opening", {}).get("units", {})
+	var occupied := {}
+	for id: String in units:
+		var at := str((units[id] as Dictionary).get("hex", ""))
+		if at != "":
+			occupied[at] = true
+	var used_cities := {}
+	for raw: Variant in CampaignFortress._available(next, data, "german"):
+		if not raw is Dictionary:
+			continue
+		var definition_id := str((raw as Dictionary).get("definition", ""))
+		for city_name: String in buildings:
+			if used_cities.has(city_name):
+				continue
+			var site: Dictionary = buildings[city_name]
+			var hexes: Array = site.get("hexes", [])
+			if not CampaignFortress._axis_controls(next, hexes):
+				continue
+			var target := ""
+			for hex: String in hexes:
+				if not occupied.has(hex):
+					target = hex
+					break
+			if target == "":
+				continue
+			var unit_id := "fortress:%s" % target
+			units[unit_id] = CampaignReinforcement._counter("axis", definition_id,
+				definitions.get(definition_id, {}), target)
+			occupied[target] = true
+			used_cities[city_name] = true
+			placed.append({"hex": target, "unitId": unit_id, "city": city_name})
+			break
+	var alerts_placed := _deploy_alert_units(next, int(effect.get("alerts", 0)), data,
+		buildings, units, occupied, used_cities)
+	next["opening"]["units"] = units
+	mods["deployFortressesAlerts"]["placed"] = placed
+	mods["deployFortressesAlerts"]["alertsPlaced"] = alerts_placed
+	mods["deployFortressesAlerts"]["alertsRemaining"] = \
+		(next.get("opening", {}).get("availableAlerts", []) as Array).size()
 	return {"ok": true, "effect": effect, "detail": mods["deployFortressesAlerts"]}
+
+
+## 警戒营池是上限：只消费 `opening.availableAlerts`，落一枚就从池里移除一枚。
+## 地形/城市不合法或没有对应 profile 时停在该枚，不伪造单位；池空不是 pending。
+static func _deploy_alert_units(state: Dictionary, requested: int, data: Dictionary,
+		buildings: Dictionary, units: Dictionary, occupied: Dictionary, used_cities: Dictionary) -> Array:
+	var placed := []
+	if requested <= 0:
+		return placed
+	var opening: Dictionary = state.get("opening", {})
+	var available_value: Variant = opening.get("availableAlerts", [])
+	if not available_value is Array:
+		return placed
+	var available: Array = (available_value as Array).duplicate(true)
+	var profiles := _alert_profiles(data)
+	var limit := mini(requested, available.size())
+	var index := 0
+	while index < available.size() and placed.size() < limit:
+		var raw: Variant = available[index]
+		if not raw is Dictionary:
+			available.remove_at(index)
+			continue
+		var entry: Dictionary = raw
+		var definition_id := str(entry.get("definition", ""))
+		var profile_value: Variant = profiles.get(definition_id)
+		if not profile_value is Dictionary:
+			index += 1
+			continue
+		var site_name := ""
+		var target := ""
+		for city_name: String in buildings:
+			if used_cities.has(city_name):
+				continue
+			var site: Dictionary = buildings[city_name]
+			var hexes: Array = site.get("hexes", [])
+			if not CampaignFortress._axis_controls(state, hexes):
+				continue
+			for hex: String in hexes:
+				if not occupied.has(hex):
+					site_name = city_name
+					target = hex
+					break
+			if target != "":
+				break
+		if target == "":
+			break
+		var unit_id := str(entry.get("id", ""))
+		if unit_id == "" or units.has(unit_id):
+			unit_id = "alert:%s:%d" % [target, placed.size() + 1]
+		var unit: Dictionary = (profile_value as Dictionary).duplicate(true)
+		unit["side"] = "axis"
+		unit["hex"] = target
+		unit["definition"] = definition_id
+		units[unit_id] = unit
+		occupied[target] = true
+		used_cities[site_name] = true
+		available.remove_at(index)
+		placed.append({"hex": target, "unitId": unit_id, "city": site_name})
+	opening["availableAlerts"] = available
+	state["opening"] = opening
+	return placed
+
+
+static func _alert_profiles(data: Dictionary) -> Dictionary:
+	var profiles := {}
+	for raw: Variant in [data.get("opening", {}).get("alertProfiles", {}),
+			data.get("deployment", {}).get("alertProfiles", {})]:
+		if raw is Dictionary:
+			profiles.merge((raw as Dictionary).duplicate(true), true)
+	return profiles
 
 
 static func _city_stop(state: Dictionary, effect: Dictionary) -> Dictionary:

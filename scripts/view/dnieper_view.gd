@@ -20,6 +20,8 @@ const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const Reserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
+const FrontGeometry := preload("res://works/third-winter/rules/campaign_front_geometry.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
@@ -38,6 +40,14 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": [],
 		"mapStacks": stacks, "selectedUnits": [], "targets": [], "route": [],
 	}
+	var boundary_lines := _front_boundary_lines(state, data)
+	if not boundary_lines.is_empty():
+		frame["frontBoundaryLines"] = boundary_lines
+	var draft: Variant = selection.get("frontDraw")
+	if draft is Dictionary and not (draft as Dictionary).is_empty():
+		var drawn := _front_boundary_draft(draft, state, data)
+		frame["frontBoundaryDraft"] = drawn
+		frame["frontBoundaryHint"] = str(drawn.get("hint", ""))
 	var front_barrage := FrontBarrage.active(state)
 	if not front_barrage.is_empty():
 		if viewer == "soviet":
@@ -79,6 +89,10 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		var marker := str(entry.get("marker", ""))
 		if marker != "":
 			entry["point"] = CampaignLayout.layout(hex_table, marker)
+	var boundary_control := {}
+	if FrontBarrage.assignment_window(state, viewer) and FrontBoundary.editable(state):
+		boundary_control = {"key": "front-boundary:begin:%d" % int(record.revision),
+			"label": "划定方面军边界（点两个格心）"}
 	return {
 		"protocolVersion": 1, "revision": int(record.revision), "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [str(scenario.get("title", "第聂伯河战役")), turn, date, label],
@@ -87,6 +101,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"unitIds": [unit_id] if unit_id != "" else [], "hex": selected_hex if selected_hex != "" else null,
 		"route": [],
 		"actions": actions, "menu": [],
+		"frontBoundaryControl": boundary_control,
 		"ended": cursor.get("phase") == "ended", "victory": state.get("victory"),
 		"rebuild": rebuild,
 		"reserveMarkers": Reserve.balance(state.get("opening", {}).get("units", {}), data),
@@ -615,7 +630,62 @@ static func _front_assignments(state: Dictionary, data: Dictionary, viewer: Stri
 	return rows
 
 
-## 选中地面单位时给出可切换的模式；战略模式只在移动段、非 ZOC、未移动时出现。
+## Q07：四条方面军需要 1|2、2|3、3|4 三条线；返回排序后的相邻对。
+static func front_pairs(state: Dictionary, data: Dictionary) -> Array:
+	var numbers := []
+	for front: Dictionary in FrontBarrage.fronts(state, data):
+		numbers.append(int(front.get("front", 0)))
+	numbers.sort()
+	var pairs := []
+	for index in maxi(numbers.size() - 1, 0):
+		pairs.append([int(numbers[index]), int(numbers[index + 1])])
+	return pairs
+
+
+static func _front_boundary_lines(state: Dictionary, data: Dictionary) -> Array:
+	var lines: Variant = state.get("campaign", {}).get("frontBoundaries", {}).get("lines", [])
+	if not lines is Array:
+		return []
+	return _boundary_points(lines, data)
+
+
+static func _front_boundary_draft(draft: Dictionary, state: Dictionary, data: Dictionary) -> Dictionary:
+	var pairs := front_pairs(state, data)
+	var index := int(draft.get("index", 0))
+	var lines := _boundary_points(draft.get("lines", []), data)
+	var result := {"lines": lines, "index": index, "pairs": pairs.size()}
+	var start := str(draft.get("start", ""))
+	if start != "":
+		var point: Dictionary = CampaignLayout.layout(data.view.get("hexLayout", {}), start)
+		if not point.is_empty():
+			result["start"] = point
+	if index < pairs.size():
+		var pair: Array = pairs[index]
+		result["pair"] = pair
+		result["hint"] = "方面军边界：第 %d/%d 条（%d|%d）· %s" % [
+			index + 1, pairs.size(), int(pair[0]), int(pair[1]),
+			"点第二个格心" if start != "" else "点第一个格心"]
+	return result
+
+
+static func _boundary_points(lines: Variant, data: Dictionary) -> Array:
+	var rows := []
+	if not lines is Array:
+		return rows
+	var table: Dictionary = data.view.get("hexLayout", {})
+	var palette := [Color(0.98, 0.72, 0.24), Color(0.42, 0.86, 0.96), Color(0.86, 0.52, 0.98)]
+	for item: Variant in lines:
+		if not item is Dictionary:
+			continue
+		var line: Dictionary = FrontGeometry.extend_line(data, item)
+		var a: Dictionary = CampaignLayout.layout(table, str(line.get("aOuter", line.get("a", ""))))
+		var b: Dictionary = CampaignLayout.layout(table, str(line.get("bOuter", line.get("b", ""))))
+		if a.is_empty() or b.is_empty():
+			continue
+		var pair: Array = line.get("fronts", [])
+		var color: Color = palette[(int(pair[0]) - 1) % palette.size()] if pair.size() == 2 else palette[0]
+		rows.append({"fronts": pair, "a": a, "b": b, "color": color})
+	return rows
 static func _mode_actions(state: Dictionary, data: Dictionary, side: String, selection: Dictionary,
 		revision: int) -> Array:
 	var unit_id := str(selection.get("unitId", ""))

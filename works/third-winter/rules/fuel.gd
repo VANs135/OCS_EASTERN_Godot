@@ -34,7 +34,7 @@ static func fuel_with_dump(state: Dictionary, side: String, unit_id: String, dum
 	if dump_id.is_empty():
 		return Result.failure("fuel_source", "请选择可追溯的补给来源")
 	var ledger := SpPayment.new(state, side, data)
-	if not ledger.can_use(unit, dump_id):
+	if not ledger.can_use(unit, dump_id, {}, unit_id):
 		return Result.failure("fuel_source_range", "所选油源不在抽取或投送范围")
 	var spent := ledger.spend([{"dumpId": dump_id, "tokens": SINGLE_UNIT_FUEL_COST}], func(_row: Dictionary) -> bool:
 		return true)
@@ -162,7 +162,7 @@ static func buy_formation_fuel(state: Dictionary, side: String, formation: Strin
 			continue
 		var ok := true
 		for payment: Dictionary in payments:
-			if not ledger.can_use(unit, str(payment.get("dumpId", "")), method):
+			if not ledger.can_use(unit, str(payment.get("dumpId", "")), method, id):
 				ok = false
 				break
 		if ok:
@@ -196,7 +196,7 @@ static func buy_headquarters_fuel(state: Dictionary, side: String, headquarters_
 		if str((marker as Dictionary).get("id", "")) == headquarters_id:
 			return Result.failure("fuel_headquarters_active", "这支司令部已有批量油标记")
 	var ledger := SpPayment.new(state, side, data)
-	var spent := ledger.spend(payments, func(row: Dictionary) -> bool: return ledger.can_use(hq, str(row.get("dumpId", ""))))
+	var spent := ledger.spend(payments, func(row: Dictionary) -> bool: return ledger.can_use(hq, str(row.get("dumpId", "")), {}, headquarters_id))
 	if not spent.ok:
 		return spent
 	var settled: Dictionary = ledger.settle(state.get("units", {}))

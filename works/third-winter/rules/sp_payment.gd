@@ -6,6 +6,7 @@ extends RefCounted
 
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
+const FrontSupply := preload("res://works/third-winter/rules/campaign_front_supply.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 const Dumps := preload("res://works/third-winter/rules/supply_dumps.gd")
@@ -28,6 +29,7 @@ func _init(state: Dictionary, side: String, data: Dictionary, network: RefCounte
 		_network = network
 		return
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), side, data)
+	FrontSupply.decorate(position.get("headquarters", []), state)
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground")) == "freeze" else "dry"
 	_network = SupplyTrace.network_for(data, data.view.mapGraph, position, side, weather)
 
@@ -66,10 +68,11 @@ func source(id: String) -> Dictionary:
 
 
 ## OCS 12.6 — a counter draws from a dump it can trace to, or through a throwing HQ.
-func can_use(unit: Dictionary, id: String, method: Dictionary = {}) -> bool:
+func can_use(unit: Dictionary, id: String, method: Dictionary = {}, unit_id := "") -> bool:
 	var from := source(id)
 	if from.is_empty():
 		return false
+	var uid := unit_id if unit_id != "" else str(unit.get("id", ""))
 	var truck: Dictionary = from.get("truck", {})
 	## OCS 12.5 — an organic truck only hauls for its own formation.
 	if truck.has("organicTruck"):
@@ -80,8 +83,8 @@ func can_use(unit: Dictionary, id: String, method: Dictionary = {}) -> bool:
 	if method.has("headquartersId"):
 		return _network.can_use_dump_via(str(method.headquartersId), hex, str(from.hex))
 	if method.is_empty():
-		return _network.can_use_dump(hex, str(from.hex), mobility)
-	return _network.can_draw_dump(hex, str(from.hex), mobility)
+		return _network.can_use_dump(hex, str(from.hex), mobility, uid)
+	return _network.can_draw_dump(hex, str(from.hex), mobility, uid)
 
 
 ## OCS 12.5c(C) — 已加油司令部能否把油投到某个格子（TS `network.inThrowRange`）。

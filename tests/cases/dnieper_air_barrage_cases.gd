@@ -8,6 +8,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
+const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -94,7 +95,7 @@ static func _check_real(ctx: Dictionary, _synthetic: Dictionary) -> void:
 	var data: Dictionary = bundle.value
 	for phase: String in ["reaction", "exploitation"]:
 		var record := _record(data, phase)
-		var target := _enemy_hex(record.state)
+		var target := _enemy_hex(record.state, data)
 		expect.call(target != "", "01 盘面存在空军炮击目标")
 		if target == "":
 			continue
@@ -109,6 +110,15 @@ static func _check_real(ctx: Dictionary, _synthetic: Dictionary) -> void:
 		expect.call(not action.is_empty(), "%s 射击段右键提供空军炮击" % phase)
 		if action.is_empty():
 			continue
+		# 3.2c/3.2d：右键菜单仍可能列出超出 15 格或混编的任务；
+		# 这里筛出一架满足任务限制的飞机，验证规则入口允许的落地路径。
+		var usable := []
+		for id: Variant in action.get("aircraft", []):
+			if CampaignAirMission.mission_error(record.state, data, "soviet", target, [str(id)]) == "":
+				usable.append(str(id))
+				break
+		if not usable.is_empty():
+			action["aircraft"] = usable
 		var submitted := Campaign.submit(record, "soviet", {"id": "air-%s" % phase,
 			"expectedRevision": int(record.revision), "action": action}, data)
 		expect.call(submitted.ok, submitted.get("errorMessage", "%s 段空军炮击可落地" % phase))
@@ -125,13 +135,47 @@ static func _record(data: Dictionary, phase: String) -> Dictionary:
 	return record
 
 
-static func _enemy_hex(state: Dictionary) -> String:
+## TTW 3.2c：任务格须在任一 Front/Air Army HQ 15 格内；取一个满足此条的轴心目标。
+static func _enemy_hex(state: Dictionary, data: Dictionary) -> String:
+	var hqs := []
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
-		if str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
-				and str(unit.get("hex", "")) != "":
-			return str(unit.hex)
+		if str(unit.get("side", "")) != "soviet":
+			continue
+		if str(unit.get("kind", "")) == "air-army-hq" or unit.get("hqKind") == "front":
+			hqs.append(str(unit.get("hex", "")))
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != "axis" or unit.get("combat") != true \
+				or str(unit.get("hex", "")) == "":
+			continue
+		for hq: String in hqs:
+			if _distance(data, hq, str(unit.hex)) <= 15:
+				return str(unit.hex)
 	return ""
+
+
+static func _distance(data: Dictionary, from_hex: String, to_hex: String) -> int:
+	if from_hex == to_hex:
+		return 0
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var frontier: Array = [from_hex]
+	var seen := {from_hex: true}
+	var depth := 0
+	while not frontier.is_empty() and depth < 20:
+		depth += 1
+		var next: Array = []
+		for hex: String in frontier:
+			for raw: Variant in (neighbors.get(hex, []) as Array):
+				var step := str(raw)
+				if seen.has(step):
+					continue
+				if step == to_hex:
+					return depth
+				seen[step] = true
+				next.append(step)
+		frontier = next
+	return 9999
 
 
 static func _state() -> Dictionary:
