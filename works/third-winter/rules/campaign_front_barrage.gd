@@ -23,14 +23,16 @@ static func is_army_hq(unit: Dictionary) -> bool:
 	return _is_army_hq_kind(unit, ["army"])
 
 
-## 07 的初设把诸兵种集团军、坦克集团军、近卫集团军都算作 3.3b 的集团军 HQ；
-## 01–06 维持既有“army”口径，避免把尚未接入编属的 guard/tank army 当成必配。
+## 某些剧本把诸兵种集团军、坦克集团军、近卫集团军都算作 3.3b 的集团军 HQ；
+## 具体类别由数据包 `view.scenario.armyHqKinds` 声明，未声明时维持既有“army”口径。
 static func is_army_hq_for(data: Dictionary, unit: Dictionary) -> bool:
 	var scenario: Variant = data.get("view", {}).get("scenario", {})
-	var scenario_id := str((scenario as Dictionary).get("id", "")) if scenario is Dictionary else ""
-	if scenario_id == "07-hubes-pocket":
-		return _is_army_hq_kind(unit, ["army", "tank_army", "guard_army", "guard_tank_army", "shock_army"])
-	return is_army_hq(unit)
+	var kinds: Array = ["army"]
+	if scenario is Dictionary:
+		var configured: Variant = (scenario as Dictionary).get("armyHqKinds", [])
+		if configured is Array and not (configured as Array).is_empty():
+			kinds = configured
+	return _is_army_hq_kind(unit, kinds)
 
 
 static func _is_army_hq_kind(unit: Dictionary, kinds: Array) -> bool:
