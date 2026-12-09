@@ -46,8 +46,14 @@ static func _test_requires_trace_supply(expect: Callable) -> void:
 	expect.call(SupplyRequirements.requires_trace_supply(
 		{"combat": true, "kind": "hq", "headquarters": {"throwRange": 5}}),
 		"12.9b 指挥部与战斗单位同口径（单位库里 HQ 记 combat=true）")
-	expect.call(SupplyRequirements.requires_fuel({"combat": true, "kind": "hq"}),
-		"12.9b 指挥部需要燃料补给")
+	expect.call(SupplyRequirements.requires_fuel({"combat": true, "kind": "hq", "mobility": "wheel"}),
+		"12.5a 轮式机动的指挥部需要燃料补给")
+	expect.call(not SupplyRequirements.requires_fuel({"combat": true, "mobility": "leg"}),
+		"12.5a 步行战斗单位不需要燃料")
+	expect.call(SupplyRequirements.requires_fuel({"combat": true, "mobility": "track"}),
+		"12.5a 履带战斗单位需要燃料")
+	expect.call(not SupplyRequirements.requires_fuel({"combat": true, "mobility": "truck"}),
+		"12.5a 卡车机动不需要燃料")
 	expect.call(not SupplyRequirements.requires_trace_supply(
 		{"combat": false, "headquarters": {"throwRange": 5}}),
 		"判据与 Smolensk requiresTraceSupply 一致：只认 combat，不另开 HQ 分支")

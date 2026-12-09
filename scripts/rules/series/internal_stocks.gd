@@ -1,8 +1,10 @@
 extends RefCounted
 
-## 条款：§12.10a–§12.10h 部队储备；按当前存活 RE 计算。
+## 条款：§12.10a–§12.10h 部队储备；Low 每单位 2T。
+## 多军力单位按当前存活 RE 数计，而不是按 RE × 2T：
+## 2 RE Low 2T、3 RE Low 3T；Exhausted 为 Low 的两倍。
 static func recovery_per_level(current_re: float) -> float:
-	return maxf(1.0, current_re) * 2.0
+	return maxf(2.0, current_re)
 
 
 ## §12.10b/e：兼容战役记录曾用的数字档和盘面使用的标记名。

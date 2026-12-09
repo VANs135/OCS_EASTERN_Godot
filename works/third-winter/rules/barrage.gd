@@ -244,8 +244,9 @@ static func _settle_terrain(state: Dictionary, actor: String, barrage: Dictionar
 	var density_units: Array = []
 	for entry: Array in defenders:
 		var unit: Dictionary = entry[1]
-		density_units.append({"re": int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)),
-			"formation": str(unit.get("formation", ""))})
+		density_units.append({"re": float(unit.get("printedRe", 0)) - float(unit.get("stepsLost", 0)),
+			"formation": str(unit.get("formation", "")),
+			"multiStep": int(unit.get("printedSteps", 0)) > 1})
 	var density := _barrage_density(density_units)
 	var attacker := "soviet" if actor == "axis" else "axis"
 	var spotter := has_spotter(state, attacker, target, data)
@@ -361,8 +362,8 @@ static func _combat_mode_strength(unit: Dictionary, data: Dictionary) -> int:
 
 static func _barrage_column(table: Dictionary, strength: float) -> Dictionary:
 	return BarrageResolution.column(table, strength)
-## series/tables/barrage.ts `barrageDensity`：同编队 RE 合并，单列封顶 3。
-static func _barrage_density(units: Array) -> int:
+## series/tables/barrage.ts `barrageDensity`：同编队 RE 合并，仅多步单位/编队封顶 3。
+static func _barrage_density(units: Array) -> float:
 	return BarrageResolution.density(units)
 ## series/tables/barrage.ts `barrageVolleyStrength`：独立 RE 炮兵按实射 RE/印刷 RE 折算强度。
 static func _volley_strength(batteries: Array) -> Dictionary:

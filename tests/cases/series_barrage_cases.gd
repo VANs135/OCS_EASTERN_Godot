@@ -8,6 +8,7 @@ extends RefCounted
 
 const SeriesBarrage := preload("res://scripts/rules/series/barrage.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 
 const WORK_BARRAGE_PATH := "res://works/third-winter/rules/barrage.gd"
@@ -17,6 +18,7 @@ static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	_test_supply(expect)
 	_test_registration(expect)
+	_test_density(expect)
 	_test_spotter(expect)
 	_test_spotter_shift(expect)
 	_test_hex_limit(expect)
@@ -33,6 +35,23 @@ static func _test_registration(expect: Callable) -> void:
 		"规则集登记 10.0e 轰炸限制条款")
 	expect.call(SeriesBarrage.NO_SPOTTER_SHIFT_LEFT == 3, "无观察员左移 3 列")
 	expect.call(SeriesBarrage.MIN_BARRAGE_VALUE == 1, "至少 1 点轰炸值")
+
+
+static func _test_density(expect: Callable) -> void:
+	var half_stack := []
+	for i in 7:
+		half_stack.append({"re": 0.5, "formation": ""})
+	expect.call(is_equal_approx(BarrageResolution.density(half_stack), 3.5),
+		"7 个 0.5 RE 单位累计为 3.5，不被截断")
+	expect.call(is_equal_approx(float(BarrageResolution.shifts({"density": 3.5}).get("density", 0)), 1.0),
+		"3.5 RE 密度横移 +1")
+	expect.call(is_equal_approx(BarrageResolution.density([{"re": 4, "formation": "", "multiStep": false}]), 4.0),
+		"单个非多步单位按实际 4 RE")
+	expect.call(is_equal_approx(BarrageResolution.density([{"re": 4, "formation": "", "multiStep": true}]), 3.0),
+		"单个多步单位封顶 3 RE")
+	expect.call(is_equal_approx(BarrageResolution.density([
+		{"re": 2, "formation": "A"}, {"re": 2, "formation": "A"}]), 3.0),
+		"同一多单位编队合并后封顶 3 RE")
 
 
 static func _test_spotter(expect: Callable) -> void:

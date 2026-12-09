@@ -770,7 +770,11 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 		var re := float(unit.get("currentRe", unit.get("printedRe", 1)))
 		var formation := str(unit.get("formation", ""))
 		if formation == "":
-			re_total += minf(re, 3.0)
+			## R-10：只有单个多步单位封顶 3 RE，其他独立单位按实际 RE。
+			if int(unit.get("printedSteps", 0)) > 1:
+				re_total += minf(re, 3.0)
+			else:
+				re_total += re
 		else:
 			formations[formation] = float(formations.get(formation, 0.0)) + re
 	for formation: String in formations:

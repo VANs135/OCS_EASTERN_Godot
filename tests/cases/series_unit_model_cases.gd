@@ -44,7 +44,9 @@ static func _test_basics(expect: Callable) -> void:
 
 
 static func _test_classes(expect: Callable) -> void:
-	expect.call(Units.combat_class(ARMOR) == "armored", "装甲类别原样读")
+	expect.call(Units.combat_class(ARMOR) == "armor", "装甲类别归一为 armor")
+	expect.call(Units.combat_class({"combatClass": "armored"}) == "armor", "旧词 armored 兼容为 armor")
+	expect.call(Units.combat_class({"combatClass": "mech"}) == "mech", "机械化类别原样读")
 	expect.call(Units.combat_class({"combatClass": "foo"}) == "other", "未知类别归其他")
 	expect.call(Units.attackable(INFANTRY), "普通战斗单位可攻击")
 	expect.call(Units.attackable(HQ) == false, "指挥部 arrow 由 attackCapable 决定")
@@ -98,6 +100,8 @@ static func _test_markers(expect: Callable) -> void:
 
 static func _test_validate(expect: Callable) -> void:
 	expect.call(Units.validate(INFANTRY).ok, "实库形状通过校验")
+	expect.call(Units.validate({"side": "axis", "definition": "land:id:1", "combatClass": "armored"}).ok,
+		"旧词 armored 仍通过校验")
 	expect.call(not Units.validate("x").ok, "单位必须是字典")
 	var no_side: Dictionary = Units.validate({"definition": "land:id:1"})
 	expect.call(not no_side.ok and str(no_side.violations[0].path) == "side", "缺 side 被拒")

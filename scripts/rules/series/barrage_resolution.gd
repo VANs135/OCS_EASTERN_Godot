@@ -24,19 +24,22 @@ static func column(table: Dictionary, strength: float) -> Dictionary:
 	return Result.success({"initialColumn": index, "cost": cost})
 
 
-## §10.0b — 炮击密度：同编队 RE 合并后单列封顶 3。
-static func density(units: Array) -> int:
+## §10.0b / R-10 — 炮击密度按实际 RE 累计；只有单个多步单位或多单位编队
+## 才在合并后封顶 3 RE，其他单位按实际 RE。小数 RE 不得截断。
+static func density(units: Array) -> float:
 	var formations := {}
-	var total := 0
+	var total := 0.0
 	for entry: Dictionary in units:
-		var re := int(entry.get("re", 0))
+		var re := maxf(0.0, float(entry.get("re", 0.0)))
 		var formation := str(entry.get("formation", ""))
 		if formation != "":
-			formations[formation] = int(formations.get(formation, 0)) + re
+			formations[formation] = float(formations.get(formation, 0.0)) + re
+		elif entry.get("multiStep", false) == true:
+			total += minf(re, 3.0)
 		else:
-			total += mini(re, 3)
-	for re: int in formations.values():
-		total += mini(re, 3)
+			total += re
+	for re: float in formations.values():
+		total += minf(re, 3.0)
 	return total
 
 
@@ -61,16 +64,16 @@ static func volley_strength(batteries: Array) -> Dictionary:
 ## §10.0b–e — 列位修正：密度、地形、环形工事、观察员、战略目标、近距空袭。
 ## facts 键：density、hedgehog、terrain、spotter、strategicBomber、strategicTarget、air{shortRange}。
 static func shifts(facts: Dictionary) -> Dictionary:
-	var density: int = int(facts.get("density", 0))
+	var density := float(facts.get("density", 0.0))
 	var hedgehog: int = int(facts.get("hedgehog", 0))
 	var terrain := str(facts.get("terrain", ""))
 	var density_shift: float
-	if density <= 1:
+	if density <= 1.0:
 		density_shift = -1.0
-	elif density <= 3:
+	elif density <= 3.0:
 		density_shift = 0.0
 	else:
-		density_shift = minf(ceil(float(density)) - 3.0, 4.0)
+		density_shift = minf(ceil(density) - 3.0, 4.0)
 	var terrain_shift: float
 	if terrain == "Open":
 		terrain_shift = 0.0

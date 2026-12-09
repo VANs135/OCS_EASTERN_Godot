@@ -81,8 +81,11 @@ static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders:
 			stack.append(unit)
 			external.append(id)
 	var cost := defensive_supply_cost(all_defenders)
+	## 12.4 的整堆 cost 是盘上补给的总额；混合 12.10g 时，
+	## 只用外部单位这一子堆的 cost 作为盘上付款上限，内部单位另走储备。
+	var external_cost := mini(cost, defensive_supply_cost(stack)) if not stack.is_empty() else 0
 	if payments.size() > 0:
-		if stack.is_empty() or _total_tokens(payments) != cost:
+		if stack.is_empty() or _total_tokens(payments) != external_cost:
 			return Result.failure("supply_defender_payment", "领用盘上补给的守方须按战斗一次付清")
 		var coverage := {}
 		var spend: Dictionary = ledger.spend(payments, func(payment: Dictionary) -> bool:
@@ -106,7 +109,10 @@ static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders:
 	var units: Dictionary = state.get("units", {}).duplicate(true)
 	var waste := {}
 	for id: String in internal:
-		var drawn := _draw_internal(units[id], cost, ledger, waste)
+		## 12.10a 按该单位自身所需盘上补给判断是否还能用储备，
+		## 不能拿整堆 2T 去要求一个 1 RE 单位必须有 2T 才准用储备。
+		var unit_cost: int = _defensive_cost([units[id]])
+		var drawn := _draw_internal(units[id], unit_cost, ledger, waste)
 		if not drawn.ok:
 			return drawn
 		units[id] = drawn.value
@@ -142,7 +148,8 @@ static func defense_options(state: Dictionary, ledger: RefCounted, defenders: Ar
 	var cost := defensive_supply_cost(stack)
 	for id: String in defenders:
 		var unit: Dictionary = all_units[id]
-		if _internal_refusal(unit, cost, ledger.available([unit], false)).is_empty():
+		var unit_cost: int = _defensive_cost([unit])
+		if _internal_refusal(unit, unit_cost, ledger.available([unit], false)).is_empty():
 			internal.append(id)
 			options.append({"payments": [], "internalUnitIds": [id]})
 		else:
@@ -153,7 +160,8 @@ static func defense_options(state: Dictionary, ledger: RefCounted, defenders: Ar
 	if internal.size() > 1:
 		options.append({"payments": [], "internalUnitIds": internal})
 	if not internal.is_empty() and not regular.is_empty():
-		payment = _defense_payment(ledger, regular, cost)
+		var external_cost := mini(cost, _defensive_cost(regular))
+		payment = _defense_payment(ledger, regular, external_cost)
 		if not payment.is_empty():
 			options.append({"payments": payment, "internalUnitIds": internal})
 	return options

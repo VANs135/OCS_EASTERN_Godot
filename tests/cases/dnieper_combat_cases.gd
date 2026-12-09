@@ -587,7 +587,7 @@ static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:
 		else:
 			expect.call(not again.ok and again.errorCode == "internal_stocks_exhausted", "耗尽不能再以储备攻击")
 	record.state.cursor.phase = "supply"
-	CampaignSupply.credit_dump(record.state, "soviet", hex, 5)
+	CampaignSupply.credit_dump(record.state, "soviet", hex, 3)
 	record.state.opening.units["stock-test-organic"] = {"side": "soviet", "hex": hex, "kind": "transport",
 		"definition": "test:stock-organic", "combat": false, "organicTruck": "full", "formation": "stock-test-formation"}
 	var blocked := _submit(record, data, "soviet", {"type": SupplyStage.TYPE_COMPLETE_RECOVERY})
@@ -600,7 +600,7 @@ static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:
 		return
 	var restored: Dictionary = session.dispatch({"kind": "apply", "revision": record.revision, "key": offered.key})
 	expect.call(restored.ok and session.state().opening.units[id].get("internalStocks") == "low"
-		and session.state().supplyDumps.soviet.get(hex, 0) == 1, "按当前 2 RE 付 4T 恢复一档")
+		and session.state().supplyDumps.soviet.get(hex, 0) == 1, "按当前 2 RE 付 2T 恢复一档")
 	if not restored.ok:
 		return
 	var path := "user://campaign-stock-check-%d.json" % OS.get_process_id()

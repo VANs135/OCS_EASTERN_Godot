@@ -33,12 +33,15 @@ static func run(ctx: Dictionary) -> void:
 	_recovery_choices(ctx, stock, bundle)
 	ctx.expect.call(Logistics.transport_handling_cost(45) == 5, "OCS v4.3 §13.2f：45 MA 每次装卸花 5 MP")
 	ctx.expect.call(Logistics.transport_handling_cost(10) == 1, "OCS v4.3 §13.2f：10 MA 每次装卸花 1 MP")
-	ctx.expect.call(CampaignSupplyStage.recovery_cost({"re": 2, "multiStep": true}) == 4
+	ctx.expect.call(CampaignSupplyStage.recovery_cost({"re": 2, "multiStep": true}) == 2
+		and CampaignSupplyStage.recovery_cost({"re": 3, "multiStep": true}) == 3
 		and CampaignSupplyStage.recovery_cost({"re": 2, "multiStep": false}) == 2,
-		"§12.10e：战役多步单位按当前 RE，单步单位按 2T")
-	ctx.expect.call(InternalStocks.missing_levels_after_recovery(2, 2, 3) == -1
-		and InternalStocks.missing_levels_after_recovery(2, 2, 4) == 1
-		and InternalStocks.missing_levels_after_recovery(2, 2, 8) == 0
+		"§12.10e：多步单位 Low 按当前 RE 计，2 RE=2T、3 RE=3T；单步 2T")
+	ctx.expect.call(InternalStocks.missing_levels_after_recovery(2, 2, 1) == -1
+		and InternalStocks.missing_levels_after_recovery(2, 2, 2) == 1
+		and InternalStocks.missing_levels_after_recovery(2, 2, 4) == 0
+		and InternalStocks.missing_levels_after_recovery(2, 3, 3) == 1
+		and InternalStocks.missing_levels_after_recovery(2, 3, 6) == 0
 		and InternalStocks.missing_levels_after_recovery(1, 2, 8) == -1,
 		"§12.10e：区分不足、一档、两档及超付")
 

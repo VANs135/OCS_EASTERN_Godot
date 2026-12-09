@@ -49,9 +49,11 @@ static func mode_refusal(unit: Dictionary) -> String:
 	return "mode" if Modes.is_strategic(unit) or mode not in ["combat", "move", "strat"] else ""
 
 
-## 原作品用字段存在与否代表预备状态，保留该口径。
+## §5.7/§8.1 — 只有仍然有效的预备标记才禁止突袭；reserve:false 或已释放不算。
 static func reserve_refusal(unit: Dictionary) -> String:
-	return "reserve" if unit.has("reserve") else ""
+	if unit.get("released", false) == true:
+		return ""
+	return "reserve" if Modes.has_reserve_marker(unit) else ""
 
 
 ## OCS v4.3 §5.7 — 反应阶段只有已释放的预备可以突袭。

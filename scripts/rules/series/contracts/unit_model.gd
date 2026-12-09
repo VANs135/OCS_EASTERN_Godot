@@ -24,8 +24,10 @@ extends RefCounted
 const Modes := preload("res://scripts/rules/series/modes.gd")
 
 
-## 战斗类别（§3.2a）；未知按 other 处理（与 combat_terrain.class_index 同口径）。
-const CLASSES := ["armored", "mechanized", "other"]
+## 战斗类别（§3.2a）；规范词表与 TTW 数据、combat_terrain.class_index 同口径。
+## 旧数据/旧测试若写 armored/mechanized，读入时归一化，不改变盘面值。
+const CLASSES := ["armor", "mech", "other"]
+const CLASS_ALIASES := {"armored": "armor", "mechanized": "mech"}
 ## 非战斗单位五类（§3.3）。
 const NONCOMBAT_KINDS := ["port", "airbase", "fortification", "transport-points", "supply-points"]
 ## definition 前缀 → §3.3 类别名。
@@ -79,9 +81,10 @@ static func is_combat_unit(unit: Dictionary) -> bool:
 	return unit.get("combat", false) == true
 
 
-## §3.2a — 战斗类别，未知按 other。
+## §3.2a — 战斗类别，未知按 other；兼容旧词 armored/mechanized。
 static func combat_class(unit: Dictionary) -> String:
 	var value := str(unit.get("combatClass", "other"))
+	value = str(CLASS_ALIASES.get(value, value))
 	return value if CLASSES.has(value) else "other"
 
 
@@ -178,9 +181,12 @@ static func validate(unit: Variant) -> Dictionary:
 		violations.append({"path": "allowance", "rule": "unit", "detail": "allowance 必须是数字"})
 	if unit.has("mobility") and not unit["mobility"] is String:
 		violations.append({"path": "mobility", "rule": "unit", "detail": "mobility 必须是字符串"})
-	if unit.has("combatClass") and not CLASSES.has(str(unit["combatClass"])):
-		violations.append({"path": "combatClass", "rule": "unit",
-			"detail": "combatClass 应为 armored/mechanized/other"})
+	if unit.has("combatClass"):
+		var raw_class := str(unit["combatClass"])
+		var normalized := str(CLASS_ALIASES.get(raw_class, raw_class))
+		if not CLASSES.has(normalized):
+			violations.append({"path": "combatClass", "rule": "unit",
+				"detail": "combatClass 应为 armor/mech/other（兼容 armored/mechanized）"})
 	if unit.has("printedRe") and float(unit["printedRe"]) < 0:
 		violations.append({"path": "printedRe", "rule": "unit", "detail": "printedRe 不能为负"})
 	if unit.has("actionRating") and not (unit["actionRating"] is int or unit["actionRating"] is float):
