@@ -63,18 +63,23 @@ static func request_error(state: Dictionary, actor: String, value: int, attacker
 		return "combat_ags_drm_used"
 	var involved: Array = attackers.duplicate()
 	involved.append_array(defenders)
-	var ags := _army_group_hq(units)
-	if ags.is_empty():
+	var ags_entry := _army_group_hq(units)
+	if ags_entry.is_empty():
 		return "combat_ags_missing"
+	var ags: Dictionary = ags_entry.get("unit", {})
+	var ags_id := str(ags_entry.get("id", ""))
 	var range_value := int((ags.get("headquarters", {}) as Dictionary).get("throwRange", 0))
 	if range_value <= 0:
 		return "combat_ags_range"
-	var hq_hex := str(ags.get("hex", ""))
+	var network: Variant = CampaignSupply.network_for(state, data, "axis") if not data.is_empty() else null
 	for raw_id: Variant in involved:
 		var unit: Dictionary = units.get(str(raw_id), {})
 		if str(unit.get("side", "")) != "axis":
 			continue
-		if _within_range(data, hq_hex, str(unit.get("hex", "")), range_value):
+		var hex := str(unit.get("hex", ""))
+		if network != null and network.in_throw_range(ags_id, hex):
+			return ""
+		if network == null and _within_range(data, str(ags.get("hex", "")), hex, range_value):
 			return ""
 	return "combat_ags_out_of_range"
 
@@ -197,8 +202,22 @@ static func _place_supply(state: Dictionary, actor: String, action: Dictionary,
 	var target := str(action.get("hex", ""))
 	if target == "":
 		return Result.failure("campaign_ags_supply_target", message("campaign_ags_supply_target"))
+	var units_now := _units(state)
+	for other_id: String in units_now:
+		var other: Dictionary = units_now[other_id]
+		# 2.3c-D 原文是“any hex within its throw range”；12.3d 只禁止补给路径
+		# 穿过/落入敌方战斗单位。敌方非战斗单位不构成禁格，SP 可以被其占据但随后夺取。
+		if str(other.get("side", "")) != "axis" and CampaignSupply._is_combat_unit(other) \
+				and str(other.get("hex", "")) == target and other.get("deadPile") != true:
+			return Result.failure("campaign_ags_supply_enemy", message("campaign_ags_supply_enemy"))
 	var range_value := int((unit.get("headquarters", {}) as Dictionary).get("throwRange", 0))
-	if range_value <= 0 or not _within_range(data, str(unit.get("hex", "")), target, range_value):
+	var in_range := false
+	if not data.is_empty():
+		var network: Variant = CampaignSupply.network_for(state, data, "axis")
+		in_range = network.in_throw_range(unit_id, target)
+	else:
+		in_range = range_value > 0 and _within_range(data, str(unit.get("hex", "")), target, range_value)
+	if not in_range:
 		return Result.failure("campaign_ags_supply_range", message("campaign_ags_supply_range"))
 	var next := state.duplicate(true)
 	var next_unit: Dictionary = _units(next)[unit_id]
@@ -336,6 +355,8 @@ static func message(code: String) -> String:
 			return "没有指定 AGS 卸货格"
 		"campaign_ags_supply_range":
 			return "卸货格不在 AGS 投送范围内"
+		"campaign_ags_supply_enemy":
+			return "AGS 不能在敌方战斗单位占据的格卸货"
 	return "Army Group HQ 战斗 DRM 不满足"
 
 
@@ -344,5 +365,5 @@ static func _army_group_hq(units: Dictionary) -> Dictionary:
 		var unit: Dictionary = units[raw_id]
 		if str(unit.get("side", "")) == "axis" and str(unit.get("kind", "")) == "hq" \
 				and str(unit.get("hqKind", "")) in ARMY_GROUP_KINDS and str(unit.get("hex", "")) != "":
-			return unit
+			return {"id": str(raw_id), "unit": unit}
 	return {}

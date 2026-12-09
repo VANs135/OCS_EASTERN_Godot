@@ -49,6 +49,12 @@ static func value_in_units(units: Dictionary, data: Dictionary, hex: String, sid
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex:
 			continue
+		# 指挥部在 14.4e 已经按“目标格含 HQ”单独 +1；HQ 自带的 aaMod 不再重复计 Flak。
+		# 08 的单位表不总带 `kind`，所以同时看定义和 `headquarters` 结构。
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		if str(unit.get("kind", "")) == "hq" or str(definition.get("kind", "")) == "hq" \
+				or unit.get("headquarters") is Dictionary:
+			continue
 		if unit.get("combat") != true:
 			continue
 		best = maxi(best, drm_of(unit, definitions))

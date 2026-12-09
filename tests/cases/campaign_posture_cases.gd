@@ -120,17 +120,28 @@ static func _check_rail_destination(expect: Callable) -> void:
 	var state := _state()
 	var front: Dictionary = state.campaign.fronts[0]
 	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "C60.25") == "",
-		"1 乌克兰可停在 C 图 xx.25（含）")
-	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "C60.26") == "campaign_posture_front_latitude",
+		"1 乌克兰可停在 C 图 xx.25（含，行号朝上）")
+	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "C60.24") == "campaign_posture_front_latitude",
 		"1 乌克兰不得南于 C 图 xx.25")
 	front = state.campaign.fronts[2]
-	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "A10.4") == "campaign_posture_front_latitude",
-		"3 乌克兰不得北于 A 图 xx.05")
+	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "A10.4") == "",
+		"3 乌克兰可停在 A 图 xx.04（南于北界）")
 	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "A10.5") == "",
 		"3 乌克兰可停在 A 图 xx.05（含）")
-	expect.call(CampaignPosture.rail_destination_error(state, {}, state.campaign.fronts[0], "D32.10")
+	expect.call(CampaignPosture.rail_destination_error(state, {}, front, "A10.6") == "campaign_posture_front_latitude",
+		"3 乌克兰不得北于 A 图 xx.05")
+	var april := _state()
+	april.when.date = "1944-04-02"
+	var front2: Dictionary = april.campaign.fronts[1]
+	expect.call(CampaignPosture.rail_destination_error(april, {}, front2, "C60.19")
+		== "campaign_posture_front_latitude", "4 月 1 日后 2 乌克兰仍不得南于 xx.20")
+	expect.call(CampaignPosture.rail_destination_error(april, {}, front2, "C60.20")
+		!= "campaign_posture_front_latitude", "4 月 1 日后 2 乌克兰可到 xx.20（含）")
+	expect.call(CampaignPosture.rail_destination_error(state, {}, state.campaign.fronts[0], "D30.25")
 		== "campaign_posture_front_hq_distance", "不得停在另一 Front HQ 20 格内")
-	expect.call(CampaignPosture.rail_destination_error(state, {}, state.campaign.fronts[0], "D51.11")
+	var axis_state := _state()
+	axis_state.opening.units["axis:1"].hex = "D52.30"
+	expect.call(CampaignPosture.rail_destination_error(axis_state, {}, axis_state.campaign.fronts[0], "D51.30")
 		== "campaign_posture_front_axis_distance", "不得停在有补给的轴心战斗单位 5 格内")
 
 

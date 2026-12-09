@@ -159,7 +159,7 @@ static func choose(state: Dictionary, actor: String, unit_id: String, data: Dict
 			chosen = item
 	if chosen.is_empty():
 		return Result.failure("campaign_panzer_loss_target", "只能从本次检定的候选单位中选择")
-	var applied: Dictionary = Losses.apply(state, {unit_id: 1})
+	var applied: Dictionary = Losses.apply(state, {unit_id: 1}, data)
 	if not applied.ok:
 		return applied
 	var next: Dictionary = applied.value

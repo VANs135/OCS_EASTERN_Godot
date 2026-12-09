@@ -467,7 +467,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 			break
 	expect.call(multi != "", "01 数据里有可折算的多步单位")
 	if multi != "":
-		var applied := CampaignCombatLosses.apply(state, {multi: 1})
+		var applied := CampaignCombatLosses.apply(state, {multi: 1}, data)
 		expect.call(applied.ok, applied.get("errorMessage", "多步单位可减一步"))
 		if applied.ok:
 			var unit: Dictionary = applied.value.opening.units[multi]
@@ -482,7 +482,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 	expect.call(hq != "", "01 数据里有轴心 Army HQ")
 	if hq != "":
 		var vp_before := int(state.campaign.vp.score)
-		var killed := CampaignCombatLosses.apply(state, {hq: int(state.opening.units[hq].printedSteps)})
+		var killed := CampaignCombatLosses.apply(state, {hq: int(state.opening.units[hq].printedSteps)}, data)
 		expect.call(killed.ok, killed.get("errorMessage", "HQ 可整枚消灭"))
 		if killed.ok:
 			expect.call(str(killed.value.opening.units[hq].hex) == "", "被消灭 HQ 离开地图")
@@ -490,6 +490,40 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 			expect.call(int(vp.score) == vp_before + 1 and vp.ledger.back().source == "hq_eliminated",
 				"歼灭 Army HQ 向终局账本计 1 VP")
 			expect.call((killed.value.hqRecoveries as Array).size() == 1, "写入 HQ 恢复记录")
+	var rum := _hq_id_by_name(state, data, "Rum HQ 1 Corps")
+	var hun := _hq_id_by_name(state, data, "Hun HQ 7 Corps")
+	var ge := _hq_id_by_name(state, data, "Ge HQ 11 Corps")
+	expect.call(rum != "" and hun != "" and ge != "", "01 数据里有罗、匈、德军 HQ 用于重建对照")
+	if rum != "":
+		var rum_killed := CampaignCombatLosses.apply(state.duplicate(true), {rum: 1}, data)
+		expect.call(rum_killed.ok and _recovery_for(rum_killed.value, rum).is_empty(),
+			"罗马尼亚军 HQ 不掷免费重建骰")
+	if hun != "":
+		var hun_killed := CampaignCombatLosses.apply(state.duplicate(true), {hun: 1}, data)
+		expect.call(hun_killed.ok and _recovery_for(hun_killed.value, hun).is_empty(),
+			"匈牙利军 HQ 不掷免费重建骰")
+	if ge != "":
+		var ge_killed := CampaignCombatLosses.apply(state.duplicate(true), {ge: 1}, data)
+		expect.call(ge_killed.ok and not _recovery_for(ge_killed.value, ge).is_empty(),
+			"德军军 HQ 按 2.3d 掷骰进入免费重建/死堆")
+
+
+static func _hq_id_by_name(state: Dictionary, data: Dictionary, name: String) -> String:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	for id: String in state.opening.units:
+		var unit: Dictionary = state.opening.units[id]
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		if str(definition.get("name", "")) == name:
+			return id
+	return ""
+
+
+static func _recovery_for(state: Dictionary, unit_id: String) -> Array:
+	var result := []
+	for row: Variant in state.get("hqRecoveries", []):
+		if row is Dictionary and str((row as Dictionary).get("id", "")) == unit_id:
+			result.append(row)
+	return result
 
 
 static func _check_stock_cycle(expect: Callable, data: Dictionary) -> void:

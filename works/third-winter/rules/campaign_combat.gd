@@ -86,7 +86,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_BARRAGE_TERRAIN:
 			return _barrage_terrain(state, actor, action, data)
 		TYPE_BARRAGE_LOSS:
-			return _barrage_loss(state, actor, action)
+			return _barrage_loss(state, actor, action, data)
 		TYPE_AIR_FLAK:
 			return _choose_air_flak_loss(state, actor, action, data)
 		TYPE_DECLARE:
@@ -847,7 +847,8 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 
 
 ## OCS 9.11c：炮击损失由被炮击方自由分配到目标格内战斗单位，必须恰好分配。
-static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary) -> Dictionary:
+static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary = {}) -> Dictionary:
 	var barrage: Variant = state.get("barrage")
 	if not barrage is Dictionary:
 		return Result.failure("barrage_missing", "当前没有待分配的炮击损失")
@@ -876,7 +877,7 @@ static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary) 
 		total += steps
 	if total != int(current.get("lossesDue", 0)):
 		return Result.failure("barrage_loss", "必须恰好分配 %d 步损失" % int(current.get("lossesDue", 0)))
-	var settled := Losses.apply(state, mapped)
+	var settled := Losses.apply(state, mapped, data)
 	if not settled.ok:
 		return settled
 	var next: Dictionary = settled.value
@@ -1038,8 +1039,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		defend += strength
 	var attacker_leader := _leader(attackers, units, data)
 	var defender_leader := _leader(defenders, units, data)
-	var posture_defender_bonus := CampaignPosture.DEFENDING_AR_BONUS \
-		if CampaignPosture.defender_eligible(state, data, defenders) else 0
+	var posture_defender_bonus := posture_defender_ar_bonus(state, data, defender_leader, defenders)
 	var turn := int(state.get("turn", 1))
 	var has_city := false
 	var city_info: Variant = graph.get("cities", {}).get(target, {})
@@ -1068,10 +1068,11 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		+ EventModifiers.ar_bonus(units[defender_leader], turn) \
 		+ SpecialRules.mountain_ar_bonus(units[defender_leader], definitions, terrain) \
 		+ SpecialRules.assault_ar_penalty(units[defender_leader], definitions, false, terrain,
-			has_city, has_fortress, hedgehog_level > 0, crossing_river)
+			has_city, has_fortress, hedgehog_level > 0, crossing_river) \
+		+ posture_defender_bonus
 	var event_drm := EventModifiers.combat_drm(state, actor, turn) \
 		- EventModifiers.combat_drm(state, _opponent(actor), turn)
-	var modifier := attacker_ar - defender_ar + posture_defender_bonus + event_drm \
+	var modifier := attacker_ar - defender_ar + event_drm \
 		+ CampaignAgs.combat_drm(state, actor) + ags_drm \
 		- CampaignPosture.attack_ar_penalty(state, data, units[attacker_leader])
 	var table_res := Crt.load_table("")
@@ -1178,6 +1179,15 @@ static func _choose_defense_supply(state: Dictionary, actor: String, action: Dic
 		{"payments": payments, "internalUnitIds": internal})
 
 
+## 3.3d-B 的 AR +1 只给真正合格的守方领队；不合格领队不能把收益带给整堆。
+static func posture_defender_ar_bonus(state: Dictionary, data: Dictionary, leader: String,
+		defenders: Array) -> int:
+	if leader == "":
+		return 0
+	return CampaignPosture.DEFENDING_AR_BONUS \
+		if CampaignPosture.defender_eligible_ids(state, data, defenders).has(leader) else 0
+
+
 ## OCS 12.4：攻方 1T/攻击步；守方 2T/场，≤1 RE 为 1T；守方可拒付而半强度防御。
 static func _pay_combat_supply(state: Dictionary, actor: String, action: Dictionary,
 		attackers: Array, defenders: Array, units: Dictionary, data: Dictionary, defense: Dictionary) -> Dictionary:
@@ -1191,27 +1201,43 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 	var plan: Dictionary = paid.value
 	plan["defenderWithheld"] = true
 	# TTW 3.3d 末条：每个 Front HQ 每回合最多 2 SP 进攻补给。
-	var cap := CampaignPosture.attack_supply_check(state, data, units, attackers)
+	var cap := CampaignPosture.attack_supply_check(state, data, units, attackers,
+		plan.get("attackerInternal", []))
 	if not cap.ok:
 		return cap
 	plan["attackSupply"] = cap.value
-	# TTW 3.3d-B：Regrouping 边界内、可 trace 的守方免付防御战斗补给。
-	if CampaignPosture.defender_eligible(state, data, defenders):
+	# TTW 3.3d-B：Regrouping 边界内、可 trace 的单位逐个免付防御战斗补给；
+	# 混合堆里不合格的单位仍按 OCS 12.4 付款，拒付者才半强度。
+	var eligible_ids := CampaignPosture.defender_eligible_ids(state, data, defenders)
+	if eligible_ids.size() == defenders.size():
+		plan["defenderWithheld"] = true
+		plan["defenderSuppliedUnits"] = eligible_ids
 		return Result.success(plan)
+	var paid_ids := []
+	for defender_raw: Variant in defenders:
+		var id := str(defender_raw)
+		if not eligible_ids.has(id):
+			paid_ids.append(id)
 	if not defense.is_empty():
 		var payment := CampaignPayments.open(state, data, _opponent(actor))
-		var supplied := SeriesCombatSupply.defend_with_supply(payment.board, payment.ledger, defenders,
+		var supplied := SeriesCombatSupply.defend_with_supply(payment.board, payment.ledger, paid_ids,
 			defense.payments, defense.internalUnitIds)
 		if not supplied.ok:
 			return supplied
-		plan.merge({"defenderWithheld": supplied.value.suppliedUnits.is_empty(),
-			"defenderSuppliedUnits": supplied.value.suppliedUnits, "defenderInternal": defense.internalUnitIds,
+		var supplied_ids: Array = eligible_ids.duplicate()
+		for id: Variant in supplied.value.suppliedUnits:
+			if not supplied_ids.has(str(id)):
+				supplied_ids.append(str(id))
+		plan.merge({"defenderWithheld": supplied_ids.size() < defenders.size(),
+			"defenderSuppliedUnits": supplied_ids, "defenderInternal": defense.internalUnitIds,
 			"defenderPayments": defense.payments, "defenderSettlement": payment.ledger.settle(supplied.value.units)}, true)
 		return Result.success(plan)
 	if bool(supply.get("defenderWithheld", false)):
+		plan["defenderWithheld"] = true
+		plan["defenderSuppliedUnits"] = eligible_ids
 		return Result.success(plan)
 	var defender := _opponent(actor)
-	var stack := defenders.map(func(id: String) -> Dictionary: return units[id])
+	var stack := paid_ids.map(func(id: String) -> Dictionary: return units[id])
 	var defender_cost := SeriesCombatSupply.defensive_supply_cost(stack)
 	var defender_network := CampaignSupply.network_for(state, data, defender)
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(defender, {})
@@ -1219,15 +1245,22 @@ static func _pay_combat_supply(state: Dictionary, actor: String, action: Diction
 		if int(dumps[candidate]) < defender_cost:
 			continue
 		var traceable := true
-		for id: String in defenders:
+		for id: String in paid_ids:
 			var unit: Dictionary = units[id]
 			if not defender_network.can_use_dump(str(unit.get("hex", "")), candidate,
 					str(unit.get("mobility", "leg")), id):
 				traceable = false
 				break
 		if traceable:
-			plan.merge({"defenderDump": candidate, "defenderCost": defender_cost, "defenderWithheld": false}, true)
+			var supplied_ids: Array = eligible_ids.duplicate()
+			for id: String in paid_ids:
+				supplied_ids.append(id)
+			plan.merge({"defenderDump": candidate, "defenderCost": defender_cost,
+				"defenderWithheld": false, "defenderSuppliedUnits": supplied_ids}, true)
 			break
+	if not plan.has("defenderSuppliedUnits"):
+		plan["defenderWithheld"] = true
+		plan["defenderSuppliedUnits"] = eligible_ids
 	return Result.success(plan)
 
 
@@ -1309,7 +1342,7 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 		int(obligations.get("totalLosses", 0)))
 	if not allocation_res.get("ok", false):
 		return allocation_res
-	var settled := Losses.apply(state, allocation_res.value)
+	var settled := Losses.apply(state, allocation_res.value, data)
 	if not settled.get("ok", false):
 		return settled
 	var next: Dictionary = settled.value
@@ -1329,7 +1362,7 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 			if _is_railway_gun(doomed_unit) and str(doomed_unit.get("hex", "")) != "":
 				doomed.append(str(id))
 			elif _retreat_hq_lost(doomed_unit) and str(doomed_unit.get("hex", "")) != "":
-				var lost: Dictionary = Losses.apply(next, {str(id): maxi(1, Losses.remaining(doomed_unit))})
+				var lost: Dictionary = Losses.apply(next, {str(id): maxi(1, Losses.remaining(doomed_unit))}, data)
 				if lost.get("ok", false):
 					next = lost.value
 					doomed.append(str(id))
@@ -1605,7 +1638,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 			if Modes.is_strategic(unit):
 				eliminated[id] = Losses.remaining(unit)
 		if not eliminated.is_empty():
-			var destroyed := Losses.apply(state, eliminated)
+			var destroyed := Losses.apply(state, eliminated, data)
 			if not destroyed.ok:
 				return destroyed
 			state = destroyed.value
@@ -1627,7 +1660,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		loss_id = str(candidates[0])
 	var next: Dictionary = state
 	if loss_id != "":
-		var applied := Losses.apply(next, {loss_id: 1})
+		var applied := Losses.apply(next, {loss_id: 1}, data)
 		if not applied.get("ok", false):
 			return applied
 		next = applied.value

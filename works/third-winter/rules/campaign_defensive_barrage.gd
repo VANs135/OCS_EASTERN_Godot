@@ -39,7 +39,7 @@ static func resolve(state: Dictionary, data: Dictionary, plan: Array, attacker_s
 		var roll: Dictionary = rolled.value.roll
 		var allocation := _allocation(next, target, attacker_side, int(roll.get("loss", 0)))
 		if not allocation.is_empty():
-			var applied := Losses.apply(next, allocation)
+			var applied := Losses.apply(next, allocation, data)
 			if not applied.ok:
 				return applied
 			next = applied.value

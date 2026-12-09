@@ -184,9 +184,10 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	CampaignVolga.reconcile_repairs(next, data)
 	if mover.get("combat") == true:
 		CampaignExtenders.axis_entry(next, actor, path)
-	# TTW 3.5d A：轴心战斗单位落到标记 5 格内，该盒整批放出到标记 3 格内。
-	if actor == "axis" and mover.get("combat") == true and str(mover.get("mode", "")) == "combat":
-		next = CampaignRvgk.auto_release(next, data, to, true, "soviet")
+	# TTW 3.5d A：轴心战斗单位进入任一途经格的 5 格圈就整盒放出；不看 mode，
+	# 仅 Kessel HQ 供给的单位不计。
+	if actor == "axis":
+		next = CampaignRvgk.auto_release_path(next, data, path, unit_ids, "soviet")
 	return Result.success(next)
 
 

@@ -10,6 +10,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -20,6 +21,8 @@ static func run(ctx: Dictionary) -> void:
 	_check_spec(expect)
 	_check_eligibility(expect)
 	_check_targets(expect)
+	_check_defender_units(expect)
+	_check_attack_supply(expect)
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
 	expect.call(bundle.ok, bundle.get("errorMessage", "01 数据包可读"))
 	if bundle.ok:
@@ -59,3 +62,54 @@ static func _check_targets(expect: Callable) -> void:
 		"每个攻击堆各打一次，重复格去重")
 	expect.call(CampaignPosture.defensive_barrages(["A1"], false).is_empty(),
 		"守方不合格时不触发守势炮击")
+
+
+## 3.3d-B 按单位：混合堆只让合格单位免费，不能用“堆里有合格单位”整堆放行。
+static func _check_defender_units(expect: Callable) -> void:
+	var state := {"turn": 1, "opening": {"units": {
+		"a": {"side": "soviet", "hex": "D59.29"},
+		"b": {"side": "soviet", "hex": "D59.30"},
+		"c": {"side": "soviet", "hex": "D59.31"},
+	}}}
+	var data := {"view": {"scenario": {"postureFacts": {
+		"D59.29": {"withinFrontBoundary": true, "traceFromAssignedArmyHq": true,
+			"armyHqInCommandRadius": true, "posture": "regrouping"},
+		"D59.30": {"withinFrontBoundary": true, "traceFromAssignedArmyHq": false,
+			"armyHqInCommandRadius": true, "posture": "regrouping"},
+		"D59.31": {"withinFrontBoundary": true, "traceFromAssignedArmyHq": true,
+			"armyHqInCommandRadius": true, "posture": "regrouping"},
+	}}}}
+	expect.call(CampaignPosture.defender_eligible_ids(state, data, ["a", "b"]) == ["a"],
+		"混合堆只返回合格单位 a")
+	expect.call(CampaignPosture.defender_eligible_ids(state, data, ["b"]).is_empty(),
+		"不合格单位 b 不免费")
+	expect.call(CampaignPosture.defender_eligible_ids(state, data, ["a", "c"]) == ["a", "c"],
+		"两个合格单位分别列入免费名单")
+	expect.call(CampaignPosture.defender_eligible(state, data, ["a", "b"]),
+		"兼容谓词仍回答堆里至少有一个合格")
+	expect.call(CampaignCombat.posture_defender_ar_bonus(state, data, "a", ["a", "b"]) == 1,
+		"合格守方领队获得 AR +1")
+	expect.call(CampaignCombat.posture_defender_ar_bonus(state, data, "b", ["a", "b"]) == 0,
+		"不合格守方领队不获得 AR +1")
+
+
+## 3.3d 末条：2 SP = 8T；按实际从 SP 支付的 T 累计，使用部队储备的单位不占额度。
+static func _check_attack_supply(expect: Callable) -> void:
+	var state := {"turn": 1, "opening": {"units": {
+		"a": {"hex": "D59.29", "printedSteps": 3, "stepsLost": 0},
+		"b": {"hex": "D59.30", "printedSteps": 3, "stepsLost": 0},
+		"c": {"hex": "D59.31", "printedSteps": 3, "stepsLost": 0},
+	}}, "campaign": {"frontBoundaries": {"ownership": {
+		"D59.29": 1, "D59.30": 1, "D59.31": 1}}}}
+	var units: Dictionary = state.opening.units
+	expect.call(CampaignPosture.attack_supply_usage(state, {}, units, ["a"])["1"] == 3.0,
+		"1 个 3 步师只记 3T，不是 3 SP")
+	expect.call(CampaignPosture.attack_supply_check(state, {}, units, ["a", "b"]).ok,
+		"6T 未超过 2 SP（8T）")
+	var over := CampaignPosture.attack_supply_check(state, {}, units, ["a", "b", "c"])
+	expect.call(not over.ok and over.errorCode == "campaign_attack_supply_cap",
+		"9T 超过 2 SP 上限被拒绝")
+	expect.call(CampaignPosture.attack_supply_usage(state, {}, units, ["a", "b", "c"], ["c"])["1"] == 6.0,
+		"使用部队储备的单位不占 SP 额度")
+	expect.call(CampaignPosture.attack_supply_check(state, {}, units, ["a", "b", "c"], ["c"]).ok,
+		"排除储备单位后 6T 仍可攻击")

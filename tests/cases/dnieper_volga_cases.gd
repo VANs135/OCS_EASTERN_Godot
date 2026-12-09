@@ -359,6 +359,18 @@ static func _repair(expect: Callable, data: Dictionary) -> void:
 		expect.call((closed.value.record.state.volgaBridgeRepairs[BRIDGE].orders as Array).is_empty(),
 			"修复令在阶段收口时消费")
 
+	var auto: Dictionary = closed.value.record.state.duplicate(true)
+	auto.turn = 2
+	CampaignVolga.finish_repair_phase(auto, "soviet", data)
+	expect.call(int(auto.volgaBridgeRepairs[BRIDGE].phases) == 2,
+		"开工后不下新令也自动累计")
+	var auto_moved: Dictionary = auto.duplicate(true)
+	auto_moved.turn = 3
+	auto_moved.groundMovement.moved = [pontoon]
+	CampaignVolga.finish_repair_phase(auto_moved, "soviet", data)
+	expect.call(int(auto_moved.volgaBridgeRepairs[BRIDGE].phases) == 2,
+		"自动累计期间移走舟桥只停不倒退")
+
 	var ready: Dictionary = record.state.duplicate(true)
 	ready.turn = 2
 	ready.volgaBridgeRepairs = {BRIDGE: {"side": "soviet", "phases": 4, "orders": [], "readyTurn": 2}}

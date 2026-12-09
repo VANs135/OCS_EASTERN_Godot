@@ -247,6 +247,17 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	expect.call(not misplaced.ok and str(misplaced.get("errorCode", "")) == "campaign_rebuild_reduced_in_place",
 		"图上缩编不接受落点")
 
+	var corps_hq_state := _rebuild_state(data, "axis", {"pax": 2})
+	var corps_hq_id := _find_unit(data, corps_hq_state, "axis", "Ge HQ 11 Corps")
+	expect.call(corps_hq_id != "", "01 数据包含德军军 HQ")
+	if corps_hq_id != "":
+		_kill(corps_hq_state, corps_hq_id)
+		var hq_rebuild: Dictionary = CampaignRebuild.apply(corps_hq_state, "axis",
+			{"type": "rebuild-campaign-unit", "counterId": corps_hq_id, "point": "pax",
+				"destination": {"kind": "hex", "key": "B33.4"}}, data)
+		expect.call(not hq_rebuild.ok and str(hq_rebuild.get("errorCode", "")) == "campaign_rebuild_hq_special_only",
+			"HQ 不能走普通补员重建，只能特殊补员")
+
 	var eq_data := data.duplicate(true)
 	eq_data.view.catalog.rebuild["test:eq-div"] = {
 		"printedSteps": 2, "rebuildable": true, "isBreakdown": false, "isAircraft": false,

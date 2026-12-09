@@ -88,6 +88,29 @@ static func run(ctx: Dictionary) -> void:
 		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": "A1.30"}, data).ok,
 		"投送范围外不能卸货")
 
+	# 目标格敌占时不能卸货（2.3c-D + OCS 12.3d：路径不得穿过敌方战斗单位）。
+	var enemy_state: Dictionary = _state(data)
+	enemy_state.opening.units[HQ_ID]["carriedSpTokens"] = 4
+	enemy_state.campaign["agsSupplyStart"] = {HQ_ID: 4}
+	enemy_state.opening.units["enemy-on-target"] = {
+		"side": "soviet", "combat": true, "kind": "land", "hex": TARGET_HEX,
+		"currentRe": 1, "stepsLost": 0}
+	var enemy_place: Dictionary = Ags.apply_supply(enemy_state, "axis", {
+		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": TARGET_HEX}, data)
+	expect.call(not enemy_place.ok and enemy_place.errorCode == "campaign_ags_supply_enemy",
+		"AGS 不能在敌方战斗单位占据的格卸货")
+
+	# 12.3d 只禁敌方战斗单位；敌方非战斗单位不阻断投送。
+	var enemy_noncombat: Dictionary = _state(data)
+	enemy_noncombat.opening.units[HQ_ID]["carriedSpTokens"] = 4
+	enemy_noncombat.campaign["agsSupplyStart"] = {HQ_ID: 4}
+	enemy_noncombat.opening.units["enemy-noncombat"] = {
+		"side": "soviet", "combat": false, "kind": "land", "hex": TARGET_HEX,
+		"currentRe": 1, "stepsLost": 0}
+	expect.call(Ags.apply_supply(enemy_noncombat, "axis", {
+		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": TARGET_HEX}, data).ok,
+		"敌方非战斗单位占据的格仍可卸货")
+
 	# 移动阶段开始时没有整 SP，不能临时装车。
 	var no_start: Dictionary = _state(data)
 	no_start.supplyDumps["axis"][HQ_HEX] = 4

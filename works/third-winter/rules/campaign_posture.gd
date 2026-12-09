@@ -19,6 +19,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
 
 const TYPE_CHANGE := "change-campaign-front-posture"
 const POSTURES := ["offensive", "regrouping"]
@@ -36,7 +37,10 @@ const DEFENSIVE_BARRAGE := {
 }
 const DEFENDING_AR_BONUS := 1
 const ATTACKING_AR_PENALTY := 2
+## 3.3d 末条：每个 Front HQ 每回合最多 2 SP 进攻补给。1 SP = 4T，故上限 8T。
 const ATTACK_SUPPLY_LIMIT_PER_TURN := 2
+const ATTACK_SUPPLY_TOKENS_PER_SP := 4
+const ATTACK_SUPPLY_LIMIT_TOKENS := ATTACK_SUPPLY_LIMIT_PER_TURN * ATTACK_SUPPLY_TOKENS_PER_SP
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -186,9 +190,11 @@ static func rail_destination_error(state: Dictionary, data: Dictionary, front: D
 	var number := int(front.get("front", 0))
 	if number in [1, 2] and letter in ["C", "D"]:
 		var south_limit := 20 if number == 2 and _after_april_first(state) else 25
-		if row > south_limit:
+		# 行号朝上：xx.25 是南界，row 小于 25 才是南于该线。
+		if row < south_limit:
 			return "campaign_posture_front_latitude"
-	if number in [3, 4] and letter in ["A", "B"] and row < 5:
+	if number in [3, 4] and letter in ["A", "B"] and row > 5:
+		# 行号朝上：xx.05 是北界，row 大于 5 才是北于该线。
 		return "campaign_posture_front_latitude"
 	for other: Dictionary in fronts(state):
 		if int(other.get("front", 0)) == number:
@@ -277,32 +283,37 @@ static func attacking_front_of_hex(state: Dictionary, data: Dictionary, hex: Str
 	return 0
 
 
-static func attack_supply_usage(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array) -> Dictionary:
+static func attack_supply_usage(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array,
+		internal: Array = []) -> Dictionary:
 	var usage := {}
 	for raw: Variant in attackers:
-		var unit: Dictionary = units.get(str(raw), {})
+		var id := str(raw)
+		# OCS 12.4：使用部队储备的单位不从 SP 付款，不占方面军 2 SP 额度。
+		if internal.has(id):
+			continue
+		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty():
 			continue
 		var front := attacking_front_of_hex(state, data, str(unit.get("hex", "")))
 		if front <= 0:
 			continue
-		var re := maxi(1, int(unit.get("printedSteps", unit.get("printedRe", 1)))
-			- int(unit.get("stepsLost", 0)))
-		usage[str(front)] = float(usage.get(str(front), 0.0)) + float(re)
+		var cost := CombatSupply.attack_supply_cost(unit)
+		usage[str(front)] = float(usage.get(str(front), 0.0)) + float(cost)
 	return usage
 
 
-## 返回本回合各 Front 已用进攻补给，供提交后累计。
-static func attack_supply_check(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array) -> Dictionary:
+## 返回本回合各 Front 已用进攻补给（单位 T），供提交后累计。
+static func attack_supply_check(state: Dictionary, data: Dictionary, units: Dictionary, attackers: Array,
+		internal: Array = []) -> Dictionary:
 	var turn := int(state.get("turn", 1))
-	var usage := attack_supply_usage(state, data, units, attackers)
+	var usage := attack_supply_usage(state, data, units, attackers, internal)
 	var ledger: Dictionary = state.get("campaign", {}).get(ATTACK_SUPPLY_LEDGER, {})
 	var row: Dictionary = ledger.get(str(turn), {}) if ledger.get(str(turn), {}) is Dictionary else {}
 	for front: String in usage:
 		var used := float(row.get(front, 0.0))
-		if used + float(usage[front]) > float(ATTACK_SUPPLY_LIMIT_PER_TURN) + 0.001:
+		if used + float(usage[front]) > float(ATTACK_SUPPLY_LIMIT_TOKENS) + 0.001:
 			return Result.failure("campaign_attack_supply_cap",
-				"方面军 %s 本回合进攻补给已达 2 SP 上限" % front)
+				"方面军 %s 本回合进攻补给已达 2 SP（%dT）上限" % [front, ATTACK_SUPPLY_LIMIT_TOKENS])
 	return Result.success({"turn": turn, "usage": usage})
 
 
@@ -438,18 +449,26 @@ static func unit_facts(state: Dictionary, data: Dictionary, unit: Dictionary) ->
 	}
 
 
-static func defender_eligible(state: Dictionary, data: Dictionary, defenders: Array) -> bool:
+## 3.3d-B 是按单位判定：返回堆叠中每一个真正合格的单位，而不是“堆里有一个就整堆免”。
+static func defender_eligible_ids(state: Dictionary, data: Dictionary, defenders: Array) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var result := []
 	for raw: Variant in defenders:
-		var unit: Dictionary = units.get(str(raw), {})
+		var id := str(raw)
+		var unit: Dictionary = units.get(id, {})
 		if not unit.is_empty() and benefit_eligible(unit_facts(state, data, unit)):
-			return true
-	return false
+			result.append(id)
+	return result
+
+
+## 兼容旧调用：只回答“堆里是否至少有一个合格单位”。费用/半强度必须用上面的 ID 列表。
+static func defender_eligible(state: Dictionary, data: Dictionary, defenders: Array) -> bool:
+	return not defender_eligible_ids(state, data, defenders).is_empty()
 
 
 static func plan_defensive_barrages(state: Dictionary, data: Dictionary, attacker_side: String,
 		attackers: Array, defenders: Array) -> Array:
-	if attacker_side != "axis" or not defender_eligible(state, data, defenders):
+	if attacker_side != "axis" or defender_eligible_ids(state, data, defenders).is_empty():
 		return []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var plan := []

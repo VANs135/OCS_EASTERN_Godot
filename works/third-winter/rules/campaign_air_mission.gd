@@ -7,6 +7,8 @@ extends RefCounted
 
 const RANGE_LIMIT := 15
 const AIR_ARMY_HQ := "air-army-hq"
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 
 static func _definitions(data: Dictionary) -> Dictionary:
@@ -218,8 +220,8 @@ static func mission_error(state: Dictionary, data: Dictionary, actor: String, ta
 	return regrouping_error(state, data, aircraft_ids)
 
 
-## 3.2b：Air Army HQ 只能在本方移动阶段重新放置；本版无方面军边界数据，
-## 只校验落点在本图、无敌方战斗单位、距最近轴心战斗单位 ≥5 格。
+## 3.2b：Air Army HQ 只能在本方移动阶段重新放置；落点须在本图、在该空军集团军
+## 所属方面军边界内、无敌方战斗单位、距最近“有正常抽象补给的轴心战斗单位”≥5 格。
 static func check_move(state: Dictionary, actor: String, unit_id: String, path: Array,
 		data: Dictionary, reaction: bool = false) -> Dictionary:
 	if reaction:
@@ -235,13 +237,23 @@ static func check_move(state: Dictionary, actor: String, unit_id: String, path: 
 	var target := str(path[0])
 	if target == "" or not _neighbors(data).has(target):
 		return {"ok": false, "errorCode": "air_hq_hex", "message": "空军集团军 HQ 只能放到本图格"}
-	for other: Dictionary in _units(state).values():
+	var definitions := _definitions(data)
+	var front := front_number(unit, definitions)
+	if front > 0 and not CampaignPosture.fronts(state).is_empty() \
+			and not (state.get("campaign", {}).get("frontBoundaries", {}) as Dictionary).get("ownership", {}).is_empty():
+		if CampaignPosture.front_of_hex(state, target) != front:
+			return {"ok": false, "errorCode": "air_hq_front_boundary",
+				"message": "空军集团军 HQ 只能放在所属方面军边界内"}
+	var units := _units(state)
+	var enemy_side := "axis" if actor == "soviet" else "soviet"
+	for other_id: String in units:
+		var other: Dictionary = units[other_id]
 		if str(other.get("side", "")) != actor and other.get("combat") == true \
 				and str(other.get("hex", "")) == target:
 			return {"ok": false, "errorCode": "air_hq_enemy", "message": "目标格有敌方战斗单位"}
-	var enemy_side := "axis" if actor == "soviet" else "soviet"
-	for other: Dictionary in _units(state).values():
 		if str(other.get("side", "")) != enemy_side or other.get("combat") != true:
+			continue
+		if not CampaignSupply.in_supply(state, other_id):
 			continue
 		if distance(data, str(other.get("hex", "")), target) < 5:
 			return {"ok": false, "errorCode": "air_hq_axis_5", "message": "空军集团军 HQ 距轴心战斗单位不得少于 5 格"}
@@ -254,10 +266,12 @@ static func displace_after_axis_entry(state: Dictionary, data: Dictionary) -> Di
 	var units: Dictionary = _units(state)
 	var axis_hexes := {}
 	var axis_units := []
-	for unit: Dictionary in units.values():
+	for id: String in units:
+		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) == "axis" and unit.get("combat") == true:
 			axis_hexes[str(unit.get("hex", ""))] = true
-			axis_units.append(unit)
+			if CampaignSupply.in_supply(state, id):
+				axis_units.append(unit)
 	var moved := false
 	for id: String in units:
 		var hq: Dictionary = units[id]
@@ -298,6 +312,8 @@ static func _displacement_hex(state: Dictionary, data: Dictionary, hq: Dictionar
 						break
 				if occupied:
 					continue
+				if not _front_allows_hq(state, data, hq, step):
+					continue
 				var near_axis := false
 				for unit: Dictionary in axis_units:
 					if distance(data, str(unit.get("hex", "")), step) < 5:
@@ -307,3 +323,14 @@ static func _displacement_hex(state: Dictionary, data: Dictionary, hq: Dictionar
 					return step
 		frontier = next
 	return ""
+
+
+## 3.2b：Air Army HQ 的方面军边界；未划边界/名称解析不出方面军时放行。
+static func _front_allows_hq(state: Dictionary, data: Dictionary, hq: Dictionary, hex: String) -> bool:
+	var front := front_number(hq, _definitions(data))
+	if front <= 0 or CampaignPosture.fronts(state).is_empty():
+		return true
+	var ownership: Dictionary = state.get("campaign", {}).get("frontBoundaries", {}).get("ownership", {})
+	if ownership.is_empty():
+		return true
+	return CampaignPosture.front_of_hex(state, hex) == front

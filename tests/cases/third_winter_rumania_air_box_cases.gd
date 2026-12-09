@@ -35,9 +35,12 @@ static func run(ctx: Dictionary) -> void:
 		pieces.append({"id": "a%d" % i, "side": "axis", "kind": "aircraft", "active": true,
 			"location": {"kind": "off-map-air"}})
 	var five := {"pieces": pieces}
-	expect.call(RumaniaAirBox.overflow(five, "axis") == 1, "1.3：盒内五架 Active 记超额 1 架")
+	expect.call(RumaniaAirBox.overflow(five, "axis") == 1, "1.3：盒内五架飞机记超额 1 架")
 	(pieces[0] as Dictionary)["active"] = false
-	expect.call(RumaniaAirBox.overflow(five, "axis") == 0, "1.3：四架 Active 不超额")
+	expect.call(RumaniaAirBox.overflow(five, "axis") == 1,
+		"1.3：四架 Active + 一架 Inactive 仍按总数记超额")
+	pieces.pop_back()
+	expect.call(RumaniaAirBox.overflow(five, "axis") == 0, "1.3：盒内四架不超额")
 	expect.call(RumaniaAirBox.overflow({"pieces": []}, "axis") == 0, "1.3：空盒不超额")
 
 	# 1.3 十格：盒对 C 图西缘任意格恰 10 格；C 图内部与跨图目标按「10 + 到西缘最短格距」。

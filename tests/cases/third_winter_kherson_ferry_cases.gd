@@ -67,6 +67,10 @@ static func run(ctx: Dictionary) -> void:
 	var zoc_units := {"u1": _unit("u1", WEST, 2), "e1": _enemy("e1", zoc_hex)}
 	var zoc := CampaignMovement.check(_state(zoc_units), "axis", "u1", [EAST], data)
 	expect.call(not zoc.ok and str(zoc.errorCode) == "kherson_zoc", "对岸有敌 ZOC 时拒绝渡运")
+	expect.call(CampaignKherson.zoc_clear({"unnegatedEnemyZoc": [], "enemyZoc": [WEST]}),
+		"友方抵消后的敌 ZOC 不再阻断渡轮")
+	expect.call(not CampaignKherson.zoc_clear({"unnegatedEnemyZoc": [EAST], "enemyZoc": []}),
+		"未被抵消的敌 ZOC 阻断渡轮")
 
 	# 6) 渡运必须占满整段：多走一格要被拒。
 	var extra := CampaignMovement.check(_state({"u1": _unit("u1", WEST, 2)}), "axis",

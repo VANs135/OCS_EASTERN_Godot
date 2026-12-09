@@ -173,6 +173,32 @@ static func _anchor(option: Dictionary) -> String:
 	return "hq:" + str(option.get("headquarters", option.get("from", "")))
 
 
+## 补给阶段落盘的单位来源：`abstract` 正常抽象 trace、`kessel` 仅 Kessel HQ、
+## `kessel-hq` Kessel HQ 自身、`fed` 用补给堆喂食。选中编队锚点后只认该锚点。
+static func _supply_origin(feeding: Dictionary, id: String) -> String:
+	if (feeding.get("fed", []) as Array).has(id):
+		return "fed"
+	var selected := ""
+	for entry: Dictionary in feeding.get("formations", []):
+		if (entry.get("members", []) as Array).has(id):
+			selected = str(entry.get("selected", ""))
+			break
+	var normal := false
+	var kessel := false
+	for option: Dictionary in feeding.get("trace", {}).get(id, []):
+		if selected != "" and _anchor(option) != selected:
+			continue
+		if str(option.get("kind", "")) == "self-contained":
+			kessel = true
+		else:
+			normal = true
+	if normal:
+		return "abstract"
+	if kessel:
+		return "kessel"
+	return ""
+
+
 ## OCS 12.6f：按编队把「是否共享一个 trace 锚点」分成直取/经 HQ 两类。
 static func open_feeding(pos: Dictionary) -> Dictionary:
 	var trace := {}
@@ -398,6 +424,14 @@ static func _check_attrition(state: Dictionary, window: Dictionary, pos: Diction
 		var unit: Dictionary = pos.units[id]
 		var out := not has_trace(feeding, id) and not (feeding.get("fed", []) as Array).has(id)
 		if units_in.has(id):
+			var origin := "" if out else _supply_origin(feeding, id)
+			if origin == "kessel" and Supply.is_kessel_hq(units_in[id]):
+				origin = "kessel-hq"
+			units_in[id]["supplySource"] = origin
+			if origin == "kessel":
+				units_in[id]["kesselSupplied"] = true
+			else:
+				units_in[id].erase("kesselSupplied")
 			units_in[id]["outOfSupply"] = out
 		if out:
 			var hex := str(unit.hex)

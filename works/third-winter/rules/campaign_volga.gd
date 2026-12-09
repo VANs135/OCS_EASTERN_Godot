@@ -461,10 +461,15 @@ static func declare_repair(state: Dictionary, actor: String, action: Dictionary,
 			or not is_printed_bridge(graph, parts[0], parts[1]) \
 			or condition(state, graph, parts[0], parts[1]) != DESTROYED:
 		return Result.failure("pontoon_repair_bridge", "舟桥必须位于该被毁伏尔加桥的任一端")
-	var repairs: Dictionary = state.get("volgaBridgeRepairs", {})
+	var repairs: Dictionary = (state.get("volgaBridgeRepairs", {}) as Dictionary).duplicate(true)
 	var entry: Dictionary = repairs.get(key, {"side": actor, "phases": 0, "orders": [], "readyTurn": 0})
 	if str(entry.get("side", actor)) != actor:
 		return Result.failure("pontoon_repair_side", "该桥已由对方开始修复")
+	# 1.5b：订单只负责“开始修复”；开工后每回合自动结算，不再要求重复下令。
+	if str(entry.get("pontoonId", "")) == "":
+		entry["pontoonId"] = str(checked.value.unit_id)
+	if str(entry.get("hex", "")) == "":
+		entry["hex"] = hex
 	var turn := int(state.get("turn", 1))
 	for raw: Variant in entry.get("orders", []):
 		if int((raw as Dictionary).get("turn", 0)) == turn:
@@ -492,26 +497,30 @@ static func finish_repair_phase(state: Dictionary, actor: String, data: Dictiona
 		var entry: Dictionary = repairs[key]
 		if str(entry.get("side", "")) != actor:
 			continue
-		var pending: Array = []
-		var counted := false
-		for raw: Variant in entry.get("orders", []):
-			var order: Dictionary = raw
-			if int(order.get("turn", 0)) != turn:
-				pending.append(order)
-				continue
-			var unit_id := str(order.get("pontoonId", ""))
-			var unit: Dictionary = units.get(unit_id, {})
-			var parts := key.split("|")
-			var at_end: bool = parts.size() == 2 \
-				and (str(unit.get("hex", "")) == parts[0] or str(unit.get("hex", "")) == parts[1])
-			if at_end and not moved.has(unit_id) \
-					and not _enemy_adjacent(units, actor, str(unit.get("hex", "")), graph):
-				counted = true
-		entry["orders"] = pending
-		if counted:
+		# 订单只用于启动；开工后由 pontoonId 每回合自动检查。旧存档没有 pontoonId 时
+		# 回退到本回合订单里的舟桥。
+		var unit_id := str(entry.get("pontoonId", ""))
+		if unit_id == "":
+			for raw: Variant in entry.get("orders", []):
+				var order: Dictionary = raw
+				if int(order.get("turn", 0)) == turn:
+					unit_id = str(order.get("pontoonId", ""))
+					break
+		var unit: Dictionary = units.get(unit_id, {})
+		var parts := key.split("|")
+		var pinned := str(entry.get("hex", ""))
+		var at_end := false
+		if parts.size() == 2:
+			if pinned != "":
+				at_end = str(unit.get("hex", "")) == pinned
+			else:
+				at_end = str(unit.get("hex", "")) == parts[0] or str(unit.get("hex", "")) == parts[1]
+		if at_end and not moved.has(unit_id) \
+				and not _enemy_adjacent(units, actor, str(unit.get("hex", "")), graph):
 			entry["phases"] = int(entry.get("phases", 0)) + 1
 			if int(entry["phases"]) >= REPAIR_PHASES:
 				entry["readyTurn"] = turn + 1
+		entry["orders"] = []
 		repairs[key] = entry
 	state["volgaBridgeRepairs"] = repairs
 

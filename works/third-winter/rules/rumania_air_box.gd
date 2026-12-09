@@ -32,18 +32,16 @@ static func _pieces(state: Dictionary) -> Array:
 	return top if top is Array else []
 
 
-## 1.3：盒内最多四架轴心飞机（按 Active 计数，与 14.2a 的机场容量同口径）。
+## 1.3：盒内最多四架轴心飞机；用户口径“四架”按盒内飞机总数计，不按 Active 数。
 static func overflow(state: Dictionary, side: String) -> int:
-	var active := 0
+	var total := 0
 	for piece: Dictionary in _pieces(state):
 		if str(piece.get("side", "")) != side or str(piece.get("kind", "")) != "aircraft":
 			continue
-		if piece.get("active") != true:
-			continue
 		var location: Variant = piece.get("location")
 		if is_box(location):
-			active += 1
-	return max(0, active - LIMIT)
+			total += 1
+	return max(0, total - LIMIT)
 
 
 ## 1.3：从盒起飞只能打罗马尼亚境内格。`data` 里 `borders.rumania` 的境内集合由 Borders 洪泛得出。
@@ -67,7 +65,7 @@ static func usable_by(side: String) -> bool:
 	return side == "axis"
 
 
-## 1.3：盒内 Active 超过四架时禁止再出动；超额应由整备/返回流程先清理。
+## 1.3：盒内飞机总数超过四架时禁止再出动；超额应由整备/返回流程先清理。
 static func capacity_error(state: Dictionary, side: String) -> String:
 	if not usable_by(side):
 		return "rumania_air_box_side"

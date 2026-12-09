@@ -84,6 +84,12 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 			"每个攻击堆记录一次")
 		expect.call(not barrages.is_empty() and str(barrages[0].get("column", "")) == "12-16",
 			"战斗序列记录 12-16 栏")
+		var declared_supply: Dictionary = combat.get("supply", {})
+		var supplied_ids: Array = declared_supply.get("defenderSuppliedUnits", [])
+		expect.call(supplied_ids.size() == (hooked.value.combat.defenders as Array).size(),
+			"全部合格守方都记入免费补给名单，避免整堆半强度")
+		expect.call(bool(declared_supply.get("defenderWithheld", false)),
+			"免费守方不走盘上补给扣款")
 
 	var offensive: Dictionary = forged.duplicate(true)
 	offensive.view.scenario["postureFacts"] = {target: {"withinFrontBoundary": true,

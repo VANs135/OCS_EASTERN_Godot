@@ -25,7 +25,7 @@ static func current_re_after(unit: Dictionary, losses: int) -> int:
 
 
 ## allocation: {unitId: steps}。校验全部通过才落地，失败不改盘也不消耗骰。
-static func apply(state: Dictionary, allocation: Dictionary) -> Dictionary:
+static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary = {}) -> Dictionary:
 	var next: Dictionary = state.duplicate(true)
 	var units: Dictionary = next.get("opening", {}).get("units", {})
 	var recoveries: Array = (next.get("hqRecoveries", []) as Array).duplicate(true)
@@ -65,7 +65,7 @@ static func apply(state: Dictionary, allocation: Dictionary) -> Dictionary:
 			elif kind in ARMY_HQ_KINDS:
 				Victory.credit(next, "hq_eliminated", ARMY_HQ_DESTROYED_VP, unit_id)
 				recoveries.append(_recovery(unit_id, unit, kind, "free-rebuild", 0, next))
-			elif kind in CORPS_HQ_KINDS:
+			elif kind in CORPS_HQ_KINDS and _is_german(unit, data):
 				var draw: Dictionary = Rng.roll_die(rng)
 				if not draw.get("ok", false):
 					return draw
@@ -85,6 +85,30 @@ static func apply(state: Dictionary, allocation: Dictionary) -> Dictionary:
 	next["destroyedUnits"] = destroyed
 	next["rng"] = rng
 	return Result.success(next)
+
+
+## TTW 2.3d：只有德军军 HQ 在整枚损失后掷骰免费重建；罗马尼亚/匈牙利军 HQ 直接进死堆。
+static func _is_german(unit: Dictionary, data: Dictionary) -> bool:
+	var nation := str(unit.get("nation", ""))
+	if nation != "":
+		return nation == "Ge"
+	var definition := str(unit.get("definition", ""))
+	var profiles: Dictionary = data.get("view", {}).get("catalog", {}).get("rebuild", {})
+	var profile: Variant = profiles.get(definition)
+	if profile is Dictionary:
+		nation = str((profile as Dictionary).get("nation", ""))
+	if nation != "":
+		return nation == "Ge"
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var definition_row: Variant = definitions.get(definition)
+	if definition_row is Dictionary:
+		var name := str((definition_row as Dictionary).get("name", ""))
+		if name.begins_with("Rum "):
+			return false
+		if name.begins_with("Hun "):
+			return false
+	# 旧调用没有 data 时保持原行为；生产入口都会传 data。
+	return true
 
 
 ## TTW 2.3b/d：下一个轴心增援阶段可免费重建；苏军先手的苏军回合内当回合即可用。

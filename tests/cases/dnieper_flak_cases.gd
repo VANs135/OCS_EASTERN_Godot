@@ -42,6 +42,11 @@ static func _drm(expect: Callable, data: Dictionary) -> void:
 	expect.call(CampaignFlak.drm_of(strategic, definitions) == 0,
 		"战略模式（strat 布尔）不给 Flak DRM")
 
+	var state_hq := {"opening": {"units": {
+		"hq": _at(data.opening.units["campaign-setup:659"], "D16.30")}}}
+	expect.call(CampaignFlak.value_at(state_hq, data, "D16.30", "soviet") == 0,
+		"HQ 的 Flak 已按 14.4e 的 HQ 条目计，不重复取 aaMod")
+
 	var aa_axis := aa_div.duplicate(true)
 	aa_axis["side"] = "axis"
 	var state := {"opening": {"units": {

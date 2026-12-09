@@ -325,10 +325,75 @@ static func _kessel_covers(net: RefCounted, hex: String, mobility: String) -> bo
 
 ## 该格的 trace 选项是否全部来自 Kessel HQ 的 self-contained 投送（没有任何直接或普通 HQ 来源）。
 static func _kessel_only(net: RefCounted, hex: String, mobility: String) -> bool:
+	var seen := false
 	for option: Dictionary in net.trace(hex, mobility):
+		seen = true
 		if str(option.get("kind", "")) != "self-contained":
 			return false
+	return seen
+
+
+## OCS v4.3 12.9a / TTW 3.5d-A：Kessel HQ 自身不是“被 Kessel 供给的单位”。
+static func is_kessel_hq(unit: Dictionary) -> bool:
+	var headquarters: Variant = unit.get("headquarters")
+	if headquarters is Dictionary and (headquarters as Dictionary).get("kessel") == true:
+		return true
+	return str(unit.get("hqKind", "")) == "kessel"
+
+
+## 补给阶段写入的“正常抽象补给”判断。`fed` 是由补给堆喂食，不算抽象 trace；
+## `kessel` 是仅靠 Kessel HQ 的 self-contained 投送，不算正常抽象补给。
+static func has_abstract_supply(state: Dictionary, id: String) -> bool:
+	var unit := _unit_by_id(state, id)
+	if unit.is_empty() or unit.get("outOfSupply") == true:
+		return false
+	if is_kessel_hq(unit):
+		return false
+	if unit.get("kesselSupplied") == true:
+		return false
+	var source := str(unit.get("supplySource", ""))
+	if source == "kessel" or source == "kessel-hq" or source == "fed":
+		return false
 	return true
+
+
+static func kessel_supplied(state: Dictionary, id: String) -> bool:
+	var unit := _unit_by_id(state, id)
+	if unit.is_empty():
+		return false
+	return unit.get("kesselSupplied") == true or str(unit.get("supplySource", "")) == "kessel"
+
+
+## 3.2b 的“in-supply”：断补不算；仅靠 Kessel HQ 的不算；抽象 trace 与补给堆喂食都算。
+static func in_supply(state: Dictionary, id: String) -> bool:
+	var unit := _unit_by_id(state, id)
+	if unit.is_empty() or unit.get("outOfSupply") == true:
+		return false
+	if is_kessel_hq(unit):
+		return false
+	return not kessel_supplied(state, id)
+
+
+## 3.5a-B / 3.5d-A 的例外：仅“被 Kessel HQ 供给”的单位被忽略；Kessel HQ 自身仍算轴心战斗单位。
+static func not_kessel_supplied(state: Dictionary, id: String) -> bool:
+	var unit := _unit_by_id(state, id)
+	if unit.is_empty():
+		return true
+	if is_kessel_hq(unit):
+		return true
+	return not kessel_supplied(state, id)
+
+
+static func _unit_by_id(state: Dictionary, id: String) -> Dictionary:
+	var opening: Variant = state.get("opening")
+	if opening is Dictionary:
+		var nested: Variant = (opening as Dictionary).get("units")
+		if nested is Dictionary and (nested as Dictionary).has(id):
+			return (nested as Dictionary)[id]
+	var top: Variant = state.get("units")
+	if top is Dictionary:
+		return (top as Dictionary).get(id, {})
+	return {}
 
 
 ## TTW 1.2：只靠 Kessel HQ 自给的单位。自动换轨时这些单位不作为“轴心战斗单位”
@@ -343,13 +408,13 @@ static func kessel_only_units(state: Dictionary, side: String, data: Dictionary)
 		var unit: Dictionary = units[id]
 		if str(unit.get("side")) != side:
 			continue
+		if is_kessel_hq(unit):
+			continue
 		var hex := str(unit.get("hex", ""))
 		if hex == "":
 			continue
 		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
-		if net.has_trace(hex, mobility):
-			continue
-		if _kessel_covers(net, hex, mobility):
+		if _kessel_only(net, hex, mobility):
 			result.append(id)
 	return result
 

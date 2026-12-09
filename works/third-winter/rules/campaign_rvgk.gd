@@ -6,6 +6,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
+const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 
@@ -86,19 +87,133 @@ static func marker_hex(state: Dictionary, data: Dictionary, box_id: String) -> S
 	return str(markers.get(MARKER_KEYS.get(box_id, ""), ""))
 
 
+## 3.5b 是“编队”口径：同一编队的所有存活单位必须在同一个盒里才计 1，
+## 不能把军属旅/团当成独立的军或师来数。
+static func _formation_ids(state: Dictionary, formation: String, side: String = "") -> Array:
+	var result := []
+	if formation == "":
+		return result
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("formation", "")) != formation:
+			continue
+		if side != "" and str(unit.get("side", "")) != side:
+			continue
+		result.append(id)
+	return result
+
+
+static func _dead_unit(unit: Dictionary) -> bool:
+	if bool(unit.get("deadPile", false)):
+		return true
+	var printed := int(unit.get("printedSteps", unit.get("printedRe", 1)))
+	return printed > 0 and int(unit.get("stepsLost", 0)) >= printed
+
+
+## 编队分类先看编成名（19.Tk / 1.Gd Mech / 1.Gd Cav / 12 Arty Div），
+## 名字看不出时再看编内单位的类别；旅/团自己不是“军”。
+static func _formation_class(state: Dictionary, data: Dictionary, ids: Array) -> String:
+	if ids.is_empty():
+		return ""
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var first: Dictionary = state.opening.units.get(str(ids[0]), {})
+	var label := str(first.get("formation", "")).to_lower()
+	if label.contains("cav"):
+		return "cavalry-corps"
+	if label.contains("tk") or label.contains("mech"):
+		return "tank-mech-corps"
+	if label.contains("rifle") or label.contains("inf"):
+		return "infantry-divisions"
+	if label.contains("arty") or label.contains("katy"):
+		return "artillery-divisions"
+	var categories := {}
+	for raw: Variant in ids:
+		var unit: Dictionary = state.opening.units.get(str(raw), {})
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		var category := str(definition.get("category", unit.get("category", ""))).to_lower()
+		categories[category] = true
+	if categories.has("cav"):
+		return "cavalry-corps"
+	if categories.has("armor") or categories.has("mech"):
+		return "tank-mech-corps"
+	if categories.has("arty"):
+		return "artillery-divisions"
+	if categories.has("infantry") or categories.has("inf") or categories.has("mtn"):
+		return "infantry-divisions"
+	return ""
+
+
+## 一个编队若所有存活单位都在同一个盒里，返回盒号；跨盒、在图上、或本批要离开盒的
+## 编队都不算“完整在盒”。死堆单位不参与。
+static func _formation_box_if_complete(state: Dictionary, ids: Array, leaving: Dictionary) -> String:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var box_id := ""
+	var living := 0
+	var excluded := false
+	for raw: Variant in ids:
+		var id := str(raw)
+		var unit: Dictionary = units.get(id, {})
+		if unit.is_empty() or _dead_unit(unit):
+			continue
+		living += 1
+		if leaving.has(id):
+			excluded = true
+			continue
+		var current := str(unit.get("rvgkBox", ""))
+		if current == "":
+			return ""
+		if box_id == "":
+			box_id = current
+		elif box_id != current:
+			return ""
+	if living == 0 or excluded:
+		return ""
+	return box_id
+
+
 ## 3.5b 两盒合计的达标情况：`{key: {need, have, gap}}`；05/06 这类剧本可在数据里声明豁免。
-static func minimums(state: Dictionary, data: Dictionary) -> Dictionary:
+## `leaving` 用于“释放后是否仍达标”：这些单位按已离开盒处理，部分离开的编队不再计数。
+static func minimums(state: Dictionary, data: Dictionary, leaving: Array = []) -> Dictionary:
 	var exempt: bool = data.get("view", {}).get("scenario", {}).get("rvgkMinimum", true) == false
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var exclude := {}
+	for raw: Variant in leaving:
+		exclude[str(raw)] = true
 	var counts := {}
 	for key: String in MINIMUMS:
 		counts[key] = 0
-	for box_id: String in BOXES:
-		for id: String in box_units(state, box_id):
-			var definition: Dictionary = definitions.get(str(state.opening.units[id].get("definition", "")), {})
-			var klass := unit_class(definition)
-			if klass != "":
-				counts[klass] = int(counts.get(klass, 0)) + 1
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var groups := {}
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != "soviet":
+			continue
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			continue
+		var group_key := "%s|%s" % [str(unit.get("side", "")), formation]
+		if not groups.has(group_key):
+			groups[group_key] = {"formation": formation, "ids": []}
+		(groups[group_key]["ids"] as Array).append(id)
+	for group_key: String in groups:
+		var group: Dictionary = groups[group_key]
+		var ids: Array = group["ids"]
+		var klass := _formation_class(state, data, ids)
+		if klass == "":
+			continue
+		if _formation_box_if_complete(state, ids, exclude) != "":
+			counts[klass] = int(counts.get(klass, 0)) + 1
+	# 没有 formation 的单枚师/军照旧逐个计数。
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("formation", "")) != "":
+			continue
+		if exclude.has(id) or not in_box(unit):
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		var klass := unit_class(definition)
+		if klass != "":
+			counts[klass] = int(counts.get(klass, 0)) + 1
 	var report := {}
 	for key: String in MINIMUMS:
 		var need := 0 if exempt else int(MINIMUMS[key])
@@ -108,15 +223,7 @@ static func minimums(state: Dictionary, data: Dictionary) -> Dictionary:
 
 
 static func minimums_ok_after(state: Dictionary, data: Dictionary, leaving: Dictionary) -> bool:
-	var report := minimums(state, data)
-	for id: String in leaving:
-		var unit: Dictionary = state.opening.units.get(id, {})
-		var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
-		var klass := unit_class(definitions.get(str(unit.get("definition", "")), {}))
-		if klass == "":
-			continue
-		report[klass].have = int(report[klass].have) - 1
-		report[klass].gap = maxi(int(report[klass].need) - int(report[klass].have), 0)
+	var report := minimums(state, data, leaving.keys())
 	for key: String in report:
 		if int(report[key].gap) > 0:
 			return false
@@ -169,8 +276,51 @@ static func placed_hexes(state: Dictionary, data: Dictionary, box_id: String, ra
 	return result
 
 
+## 3.5d B：同一编队必须整编同盒释放；有死单位时不能主动释放（未满员）。
+static func _release_formation_error(state: Dictionary, ids: Array, box_id: String) -> String:
+	var id_set := {}
+	for raw: Variant in ids:
+		id_set[str(raw)] = true
+	for raw: Variant in ids:
+		var id := str(raw)
+		var unit: Dictionary = state.opening.units.get(id, {})
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			continue
+		for other_raw: Variant in _formation_ids(state, formation, str(unit.get("side", ""))):
+			var other_id := str(other_raw)
+			var other: Dictionary = state.opening.units.get(other_id, {})
+			if _dead_unit(other):
+				return "%s 编队有死单位，不能主动释放" % formation
+			if not id_set.has(other_id):
+				return "%s 编队必须整编一起释放" % formation
+			if str(other.get("rvgkBox", "")) != box_id:
+				return "%s 编队必须留在同一个 RVGK 盒" % formation
+	return ""
+
+
+## 3.5c：同一编队必须一起进同一个盒；已经在同盒的单位可以留在原地。
+static func _enter_formation_error(state: Dictionary, box_id: String, entering: Dictionary,
+		side: String) -> String:
+	for raw: Variant in entering:
+		var id := str(raw)
+		var unit: Dictionary = state.opening.units.get(id, {})
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			continue
+		for other_raw: Variant in _formation_ids(state, formation, side):
+			var other_id := str(other_raw)
+			var other: Dictionary = state.opening.units.get(other_id, {})
+			if _dead_unit(other) or entering.has(other_id):
+				continue
+			if str(other.get("rvgkBox", "")) == box_id:
+				continue
+			return "%s 编队必须整编进入同一个 RVGK 盒" % formation
+	return ""
+
+
 ## 3.5d B：主动释放。`placements` 是 [{unitId, hex}]，每格都必须在 5 格内。
-## 校验顺序：盒内存在 → 落点半径 → 同回合不得进出 → 满员 → 独立单位随坦克集团军 HQ → 最低保有量。
+## 校验顺序：盒内存在 → 落点半径 → 同回合不得进出 → 满员 → 整编同盒 → 独立单位随坦克集团军 HQ → 最低保有量。
 static func release(state: Dictionary, data: Dictionary, box_id: String, placements: Array,
 		side: String) -> Dictionary:
 	if side != "soviet":
@@ -207,6 +357,9 @@ static func release(state: Dictionary, data: Dictionary, box_id: String, placeme
 		ids.append(unit_id)
 		hexes[hex] = true
 		leaving[unit_id] = true
+	var formation_error := _release_formation_error(state, ids, box_id)
+	if formation_error != "":
+		return Result.failure("campaign_rvgk_formation_partial", formation_error)
 	if not _hq_rule_ok(state, data, ids, side):
 		return Result.failure("campaign_rvgk_hq_required",
 			"独立单位只能随坦克集团军 HQ 一同出盒，且每个 HQ 至多 %d RE" % HQ_RELEASE_RE)
@@ -220,6 +373,9 @@ static func release(state: Dictionary, data: Dictionary, box_id: String, placeme
 		counter["hex"] = str(entry.get("hex", ""))
 		counter.erase("rvgkBox")
 		counter["lastSide"] = side
+		# 3.5d B：所有 Truck/Track MA 的算子释放后免费加油（Single Unit Method）。
+		if _is_truck(state, data, unit_id):
+			counter["fueled"] = true
 	next["rvgk"] = (state.get("rvgk", {}) as Dictionary).duplicate(true)
 	var log: Array = next.rvgk.get("releases", [])
 	log.append({"turn": turn, "box": box_id, "units": ids})
@@ -269,6 +425,12 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 		return Result.failure("campaign_rvgk_no_marker", "还没有 %s 的标记格" % box_id)
 	if unit_ids.is_empty():
 		return Result.failure("campaign_rvgk_empty", "没有指定要入盒的单位")
+	var entering := {}
+	for raw: Variant in unit_ids:
+		entering[str(raw)] = true
+	var formation_error := _enter_formation_error(state, box_id, entering, side)
+	if formation_error != "":
+		return Result.failure("campaign_rvgk_formation_partial", formation_error)
 	var next: Dictionary = state.duplicate(true)
 	for raw: Variant in unit_ids:
 		var unit_id := str(raw)
@@ -300,7 +462,7 @@ static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: S
 		if unit_class(definition) == TANK_ARMY_HQ:
 			hq_count += 1
 			continue
-		if not _whole_unit(definition):
+		if not _whole_unit(state, data, id):
 			independent_re += int(unit.get("currentRe", 0))
 	if hq_count == 0:
 		# 本批不含坦克集团军 HQ 时，只允许不含“独立单位”的批量：军/师本身不算独立单位。
@@ -308,8 +470,28 @@ static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: S
 	return independent_re <= HQ_RELEASE_RE * hq_count
 
 
-## 军（formation）与师（名称以 Div/Division 结尾）都算“整建制”，不是 3.5d B 的独立单位。
-static func _whole_unit(definition: Dictionary) -> bool:
+## 3.5d B：所有 Truck/Track 机动类型的算子释放后免费加油（按 Single Unit Method）。
+static func _is_truck(state: Dictionary, data: Dictionary, id: String) -> bool:
+	var unit: Dictionary = state.opening.units.get(id, {})
+	if str(unit.get("mobility", "")) in ["truck", "track"]:
+		return true
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+	var profile: Variant = definition.get("moveProfile")
+	if profile is Dictionary and str((profile as Dictionary).get("mobility", "")) in ["truck", "track"]:
+		return true
+	var move_profile: Variant = definition.get("moveFaceProfile")
+	return move_profile is Dictionary \
+		and str((move_profile as Dictionary).get("mobility", "")) in ["truck", "track"]
+
+
+## 军/师（含真实数据里的 formation 字段）都算“整建制”，不是 3.5d B 的独立单位。
+static func _whole_unit(state: Dictionary, data: Dictionary, id: String) -> bool:
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
+	if str(unit.get("formation", "")) != "":
+		return true
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 	if str(definition.get("kind", "")) == "formation":
 		return true
 	var name := str(definition.get("name", ""))
@@ -318,14 +500,11 @@ static func _whole_unit(definition: Dictionary) -> bool:
 
 ## 独立单位 = 不属于任何军/师的单兵种单位（旅/团/营）。师与军本身可以单独出盒。
 static func _independent_only(state: Dictionary, data: Dictionary, ids: Array) -> bool:
-	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var has_formation := false
 	var has_independent := false
-	for id: String in ids:
-		var definition: Dictionary = definitions.get(str(state.opening.units[id].get("definition", "")), {})
-		var kind := str(definition.get("kind", ""))
-		var name := str(definition.get("name", ""))
-		if kind == "formation" or name.ends_with("Div") or name.ends_with("Division"):
+	for raw: Variant in ids:
+		var id := str(raw)
+		if _whole_unit(state, data, id):
 			has_formation = true
 		else:
 			has_independent = true
@@ -488,17 +667,14 @@ static func marker_move(state: Dictionary, data: Dictionary, box_id: String, pat
 	return Result.success(charged.value)
 
 
-## 3.5a B：轴心战斗单位 10 格内为禁区；被 Kessel HQ 供给的单位不计（其能力标 kessel_supply）。
+## 3.5a B：轴心战斗单位 10 格内为禁区；被 Kessel HQ 供给的单位不计。
+## 只认 `combat`，不看 mode；Kessel HQ 自身不是“被它供给的单位”，仍会封锁。
 static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) -> bool:
-	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
-		if str(unit.get("side", "")) != "axis":
+		if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
 			continue
-		if str(unit.get("mode", "combat")) != "combat":
-			continue
-		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
-		if (definition.get("abilities", []) as Array).has("kessel_supply"):
+		if CampaignSupply.kessel_supplied(state, id):
 			continue
 		if _distance(hex, str(unit.get("hex", ""))) <= AXIS_SAFE_RANGE:
 			return false
@@ -535,7 +711,7 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
-		if unit_class(definition) != "" or _whole_unit(definition):
+		if unit_class(definition) != "" or _whole_unit(state, data, id):
 			continue
 		var re := maxi(int(unit.get("currentRe", 1)), 1)
 		if total_re + re > HQ_RELEASE_RE:
@@ -575,11 +751,37 @@ static func release_plan(state: Dictionary, data: Dictionary, box_id: String, si
 		allow[key] = maxi(int(report[key]["have"]) - int(report[key]["need"]), 0)
 	var chosen := []
 	var per_class := {}
+	var seen_formations := {}
 	for id: String in box_units(state, box_id):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != side:
 			continue
 		if int(unit.get("rvgkTurn", -1)) == turn or int(unit.get("stepsLost", 0)) > 0:
+			continue
+		var formation := str(unit.get("formation", ""))
+		if formation != "":
+			if seen_formations.has(formation):
+				continue
+			seen_formations[formation] = true
+			var group_ids := _formation_ids(state, formation, side)
+			var complete := true
+			for raw: Variant in group_ids:
+				var group_unit: Dictionary = state.opening.units.get(str(raw), {})
+				if _dead_unit(group_unit) or int(group_unit.get("stepsLost", 0)) > 0 \
+						or str(group_unit.get("rvgkBox", "")) != box_id \
+						or int(group_unit.get("rvgkTurn", -1)) == turn:
+					complete = false
+					break
+			if not complete:
+				continue
+			var group_class := _formation_class(state, data, group_ids)
+			if group_class == "":
+				continue
+			var group_used := int(per_class.get(group_class, 0))
+			if group_used >= int(allow.get(group_class, 0)):
+				continue
+			per_class[group_class] = group_used + 1
+			chosen.append_array(group_ids)
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		var klass := unit_class(definition)
@@ -597,6 +799,33 @@ static func release_plan(state: Dictionary, data: Dictionary, box_id: String, si
 		return []
 	spots.sort()
 	return _fill(state, chosen, spots)
+
+
+## 3.5d A：只看堆内是否有 Axis combat unit，不看 mode；仅 Kessel 供给的单位不算。
+static func trigger_for_units(state: Dictionary, unit_ids: Array) -> bool:
+	for raw: Variant in unit_ids:
+		var id := str(raw)
+		var unit: Dictionary = state.get("opening", {}).get("units", {}).get(id, {})
+		if unit.get("combat") == true and not CampaignSupply.kessel_supplied(state, id):
+			return true
+	return false
+
+
+## 3.5d A：沿整条路径逐格触发；起点不触发，离图盒格忽略。
+static func auto_release_path(state: Dictionary, data: Dictionary, path: Array,
+		unit_ids: Array, side: String = "soviet") -> Dictionary:
+	if not trigger_for_units(state, unit_ids):
+		return state
+	var start := ""
+	if not unit_ids.is_empty():
+		start = str(state.get("opening", {}).get("units", {}).get(str(unit_ids[0]), {}).get("hex", ""))
+	var next := state
+	for raw: Variant in path:
+		var hex := str(raw)
+		if hex == "" or hex == start or hex.begins_with("off:"):
+			continue
+		next = auto_release(next, data, hex, true, side)
+	return next
 
 
 ## 3.5d A 的自动执行：轴心战斗单位落到标记 5 格内，整盒放出到标记 3 格内。

@@ -17,6 +17,7 @@ const SeriesTransportPoints := preload("res://scripts/rules/series/transport_poi
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const SupplyPhase := preload("res://works/third-winter/rules/supply_phase.gd")
 const StepLoss := preload("res://scripts/rules/series/step_loss.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const Remnants := preload("res://works/third-winter/rules/remnants.gd")
 const Hedgehogs := preload("res://works/third-winter/rules/hedgehogs.gd")
 const AirfieldWork := preload("res://works/third-winter/rules/airfield_work.gd")
@@ -2270,7 +2271,10 @@ static func _append_combat_menu(state: Dictionary, side: String, data: Dictionar
 	match action_type:
 		"defend-combat":
 			var ledger := SpPayment.new(state, side, data)
-			for option: Dictionary in SeriesCombatSupply.defense_options(state, ledger, involved):
+			var paying: Array = involved.duplicate()
+			for id: String in CampaignPosture.defender_eligible_ids(state, data, involved):
+				paying.erase(id)
+			for option: Dictionary in SeriesCombatSupply.defense_options(state, ledger, paying):
 				menu.append({"label": defense_supply_label(option, state, data), "group": "地面战斗",
 					"actions": [option.merged({"type": "defend-combat"})]})
 		"select-combat-rating":

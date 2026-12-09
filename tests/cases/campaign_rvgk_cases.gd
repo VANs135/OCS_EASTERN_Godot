@@ -16,7 +16,10 @@ static func run(ctx: Dictionary) -> void:
 	_test_distance(expect)
 	_test_minimums(expect)
 	_test_minimum_exempt(expect)
+	_test_formation_group(expect)
+	_test_formation_entry_release(expect)
 	_test_auto_trigger(expect)
+	_test_auto_path(expect)
 	_test_release_rejects(expect)
 	_test_release_ok(expect)
 	_test_force_release(expect)
@@ -73,6 +76,93 @@ static func _test_minimum_exempt(expect: Callable) -> void:
 	var report := Rvgk.minimums(_box_state(5), data)
 	for key: String in Rvgk.MINIMUMS:
 		expect.call(int(report[key]["need"]) == 0, "豁免剧本的 %s 需求为 0" % key)
+
+
+## 3.5b 按编队计数：19.Tk 的 7 枚算子只算 1 个坦克军；跨盒则一个都不算。
+static func _test_formation_group(expect: Callable) -> void:
+	var state := _box_state(5)
+	for id: String in ["f1", "f2", "f3", "f4", "f5", "f6", "c1"]:
+		state.opening.units.erase(id)
+	for index in range(7):
+		state.opening.units["real%d" % (index + 1)] = {"side": "soviet", "kind": "land",
+			"definition": "land:id:2", "formation": "19.Tk", "hex": "",
+			"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 1, "stepsLost": 0}
+	var grouped := Rvgk.minimums(state, _data())
+	expect.call(int(grouped["tank-mech-corps"]["have"]) == 1,
+		"19.Tk 的 7 枚算子只算 1 个坦克军（%d）" % int(grouped["tank-mech-corps"]["have"]))
+	var split: Dictionary = state.duplicate(true)
+	split.opening.units["real7"]["rvgkBox"] = "RVGK-2"
+	var split_report := Rvgk.minimums(split, _data())
+	expect.call(int(split_report["tank-mech-corps"]["have"]) == 0,
+		"同一编队跨两个盒时一个都不算（%d）" % int(split_report["tank-mech-corps"]["have"]))
+
+
+## 3.5c/3.5d B：同一编队必须整编同盒进出；只放一枚旅算子要被拒绝。
+static func _test_formation_entry_release(expect: Callable) -> void:
+	var state := _box_state(5)
+	for index in range(8):
+		var definition := "transport:id:9" if index == 7 else "land:id:2"
+		state.opening.units["real%d" % (index + 1)] = {"side": "soviet", "kind": "land",
+			"definition": definition, "formation": "19.Tk", "hex": "D60.20",
+			"rvgkTurn": 1, "currentRe": 1, "stepsLost": 0, "mobility": "truck", "fueled": false}
+	var partial_enter := Rvgk.enter(state, _data(), "RVGK-1", ["real1"], "soviet")
+	expect.call(partial_enter.errorCode == "campaign_rvgk_formation_partial",
+		"只让 19.Tk 的一枚算子入盒要被拒绝")
+	var all_enter := Rvgk.enter(state, _data(), "RVGK-1",
+		["real1", "real2", "real3", "real4", "real5", "real6", "real7", "real8"], "soviet")
+	expect.call(all_enter.ok, "19.Tk 整编 8 枚算子可一起入盒")
+	for index in range(8):
+		state.opening.units["real%d" % (index + 1)]["rvgkBox"] = "RVGK-1"
+		state.opening.units["real%d" % (index + 1)]["rvgkTurn"] = 1
+	var partial_release := Rvgk.release(state, _data(), "RVGK-1",
+		[{"unitId": "real1", "hex": "D60.20"}], "soviet")
+	expect.call(partial_release.errorCode == "campaign_rvgk_formation_partial",
+		"只放 19.Tk 的一枚算子要被拒绝")
+	var placements := []
+	for index in range(8):
+		placements.append({"unitId": "real%d" % (index + 1), "hex": "D60.20"})
+	var full_release := Rvgk.release(state, _data(), "RVGK-1", placements, "soviet")
+	expect.call(full_release.ok, "19.Tk 整编 8 枚算子可一起释放")
+	if full_release.ok:
+		var still_in_box := 0
+		for index in range(8):
+			if str(full_release.value.opening.units["real%d" % (index + 1)].get("rvgkBox", "")) != "":
+				still_in_box += 1
+		expect.call(still_in_box == 0, "整编释放后 19.Tk 不再留盒")
+		expect.call(full_release.value.opening.units["real8"].get("fueled", false) == true,
+			"Truck 释放后免费加满油")
+
+
+## 3.5d A：只看堆内 combat unit，不看 mode；路径逐格触发；Kessel 供给单位不触发。
+static func _test_auto_path(expect: Callable) -> void:
+	var base := _box_state(5)
+	for id: String in base.opening.units.keys():
+		if id != "i1":
+			base.opening.units.erase(id)
+	base.opening.units["ax1"] = {"side": "axis", "definition": "land:id:3", "hex": "D60.24",
+		"combat": true, "mode": "move", "currentRe": 1, "stepsLost": 0}
+	var released := Rvgk.auto_release_path(base, _data(), ["D60.20"], ["ax1"])
+	expect.call(str(released.opening.units["i1"].get("hex", "")) != "",
+		"Move Mode 的轴心战斗单位途经 5 格圈也触发放出")
+	expect.call(str(released.opening.units["i1"].get("rvgkBox", "")) == "",
+		"触发后单位离开 RVGK 盒")
+	var only_kessel := base.duplicate(true)
+	only_kessel.opening.units["ax1"]["kesselSupplied"] = true
+	var kessel_kept := Rvgk.auto_release_path(only_kessel, _data(), ["D60.20"], ["ax1"])
+	expect.call(str(kessel_kept.opening.units["i1"].get("hex", "")) == "",
+		"仅 Kessel 供给的轴心单位不触发")
+	var stack := base.duplicate(true)
+	stack.opening.units["ax0"] = {"side": "axis", "definition": "land:id:3", "hex": "D60.24",
+		"combat": false, "mode": "combat", "currentRe": 1, "stepsLost": 0}
+	var second := Rvgk.auto_release_path(stack, _data(), ["D60.20"], ["ax0", "ax1"])
+	expect.call(str(second.opening.units["i1"].get("hex", "")) != "",
+		"战斗单位在堆叠第二枚也触发")
+	var endpoint_out := Rvgk.auto_release_path(base, _data(), ["D60.20", "D60.35"], ["ax1"])
+	expect.call(str(endpoint_out.opening.units["i1"].get("hex", "")) != "",
+		"路径穿过 5 格圈、终点在圈外仍触发")
+	var no_cross := Rvgk.auto_release_path(base, _data(), ["D60.35"], ["ax1"])
+	expect.call(str(no_cross.opening.units["i1"].get("hex", "")) == "",
+		"路径未经过 5 格圈不触发")
 
 
 ## 3.5d A：轴心战斗单位进入标记 5 格内即触发对应盒。
@@ -205,16 +295,34 @@ static func _test_marker_move(expect: Callable) -> void:
 	expect.call(marker2.errorCode == "campaign_rvgk_marker_map", "RVGK-1 不能停在 A/B 图")
 	var blocked := _box_state(5)
 	blocked.opening.units["ax1"] = {"side": "axis", "definition": "land:id:3", "hex": "D60.25",
-		"currentRe": 2, "stepsLost": 0, "mode": "combat"}
+		"currentRe": 2, "stepsLost": 0, "combat": true, "mode": "combat"}
 	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).errorCode \
 		== "campaign_rvgk_marker_axis", "轴心战斗单位 10 格内禁止")
 	blocked.opening.units["ax1"]["mode"] = "move"
-	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
-		"非战斗模式单位不构成禁区")
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).errorCode \
+		== "campaign_rvgk_marker_axis", "Move Mode 的轴心战斗单位仍构成禁区")
 	blocked.opening.units["ax1"]["mode"] = "combat"
+	blocked.opening.units["ax1"]["combat"] = false
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
+		"combat 模式的非战斗单位不构成禁区")
+	blocked.opening.units["ax1"]["combat"] = true
+	blocked.opening.units["ax1"]["kesselSupplied"] = true
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
+		"Kessel 供给的轴心战斗单位不构成禁区")
+	blocked.opening.units["ax1"].erase("kesselSupplied")
+	blocked.opening.units["ax1"]["outOfSupply"] = true
+	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).errorCode \
+		== "campaign_rvgk_marker_axis", "断补的普通轴心战斗单位仍构成禁区")
+	blocked.opening.units["ax1"].erase("outOfSupply")
 	blocked.opening.units["ax1"]["hex"] = "D60.35"
 	expect.call(Rvgk.marker_move_check(blocked, data, "RVGK-1", [MARKER_1, "D60.20"]).ok,
 		"超过 10 格不拦")
+	var kessel_hq := _box_state(5)
+	kessel_hq.opening.units["axk"] = {"side": "axis", "kind": "hq", "hqKind": "kessel",
+		"combat": true, "definition": "hq:id:4", "hex": "D60.25", "currentRe": 1,
+		"headquarters": {"kessel": true}}
+	expect.call(Rvgk.marker_move_check(kessel_hq, data, "RVGK-1", [MARKER_1, "D60.20"]).errorCode \
+		== "campaign_rvgk_marker_axis", "Kessel HQ 自身仍构成禁区")
 	var moved: Dictionary = Rvgk.marker_move(state, data, "RVGK-1", [MARKER_1, "D60.20"])
 	expect.call(moved.ok, "标记铁路移动成功")
 	expect.call(str(moved.value.opening.rvgkMarkers["rvgk-1"]) == "D60.20", "标记位置写回数据")
@@ -235,6 +343,7 @@ static func _data() -> Dictionary:
 				"land:id:2": {"name": "Sov 117 Gd Rifle Div", "kind": "land", "category": "infantry"},
 				"land:id:5": {"name": "Sov 12 Arty Div", "kind": "land", "category": "arty"},
 				"land:id:3": {"name": "Sov 141 Tk Bn", "kind": "land", "category": "armor"},
+				"transport:id:9": {"name": "Sov 19.Tk Truck", "kind": "land", "category": "transport"},
 				"hq:id:4": {"name": "Sov HQ 1st Tank Army", "kind": "hq", "hqKind": "tank_army"},
 			}},
 			"hexLayout": {"hexes": {

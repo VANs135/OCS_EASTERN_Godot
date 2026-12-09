@@ -52,6 +52,10 @@ static func options(state: Dictionary, actor: String, data: Dictionary) -> Varia
 					and (in_dead or result.category == "artillery") and (not in_dead or not destinations.is_empty()):
 				result.candidates.append({"counterId": str(raw_id), "inDeadPile": in_dead,
 					"destinations": destinations})
+		# TTW 2.3d：HQ 只能走表格里的特殊补员（category=hq），不能进普通重建候选。
+		if str(unit.get("kind", "")) == "hq":
+			rejected.append({"counterId": str(raw_id), "reason": "hq-special-only"})
+			continue
 		if not bool(profile.get("rebuildable", false)) or bool(profile.get("isBreakdown", false)):
 			rejected.append({"counterId": str(raw_id), "reason": str(profile.get("reason", "not-rebuildable"))})
 			continue
@@ -160,6 +164,9 @@ static func _rebuild(state: Dictionary, actor: String, action: Dictionary, data:
 		return _fail("campaign_rebuild_not_your_unit", "不能重建对方算子")
 	if bool(counter.get("consolidated", false)):
 		return _fail("campaign_rebuild_unit_not_rebuildable", "合并掉的算子不能再重建")
+	# TTW 2.3d：HQ 只能按表格的特殊补员重建，不能花普通补员点。
+	if str(counter.get("kind", "")) == "hq":
+		return _fail("campaign_rebuild_hq_special_only", "HQ 只能通过特殊补员重建")
 	var profile := _profile(data, counter)
 	if profile.is_empty():
 		return _fail("campaign_rebuild_missing_profile", "该算子缺少重建成本档案")

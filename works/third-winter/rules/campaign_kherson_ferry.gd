@@ -45,9 +45,9 @@ static func river_normal(state: Dictionary) -> bool:
 	return not CampaignVolga.ice(state)
 
 
-## 两端都不在敌方 ZOC。取原始敌 ZOC（友方抵消不改变"格在敌方控制区"这条事实）。
+## 两端都不在敌方 ZOC。取“未被友方抵消”的敌 ZOC；旧调用若只给 enemyZoc 则回退。
 static func zoc_clear(facts: Dictionary) -> bool:
-	var enemy_zoc: Array = facts.get("enemyZoc", [])
+	var enemy_zoc: Array = facts.get("unnegatedEnemyZoc", facts.get("enemyZoc", []))
 	return not enemy_zoc.has(WEST) and not enemy_zoc.has(EAST)
 
 
