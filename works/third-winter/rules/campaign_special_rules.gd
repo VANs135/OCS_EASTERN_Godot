@@ -118,12 +118,14 @@ static func is_tank_buster(unit: Dictionary, definitions: Dictionary) -> bool:
 	return name.contains("hs.129") or name.contains("ju.87g")
 
 
-## 2.2a：全游戏只有 Ju.87 与 Hs.129 能执行低空扫射（14.7d）。
+## 2.2a：只有 Ju.87G 与 Hs.129 能执行低空扫射（14.7d）。
+## 印本 2.2a 写的是 “Ju.87 and Hs.129”，按项目采用的勘误口径把 Ju.87 收紧成 Ju.87G：
+## Ju.87D 与其它 Ju.87 变型都不具备低空扫射资格（2.2f 的坦克杀手也正是这两型）。
 static func can_hip_shoot(unit: Dictionary, definitions: Dictionary) -> bool:
 	if has_ability(unit, definitions, "hip_shoot"):
 		return true
 	var name := unit_name(unit, definitions)
-	return name.contains("ju.87") or name.contains("hs.129")
+	return name.contains("ju.87g") or name.contains("hs.129")
 
 
 ## 2.2f(B)：反坦克轰炸把 [1/2]、1/2、2、3 一律当 1（并保留 DG）。

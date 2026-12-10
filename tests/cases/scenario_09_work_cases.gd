@@ -791,7 +791,7 @@ static func _test_air_flak(expect: Callable) -> void:
 			"allocation": [{"unitId": "t-armor", "steps": 1}]}, facts)
 	expect.call(tie_loss.ok, tie_loss.get("errorMessage", "并列最高时可选任意一枚承担损失"))
 	# 14.7d：反坦克空袭属于特殊的低空扫射——单机、在移动环节、要正确观察员、
-	# 不占每格每阶段一次；2.2a 只有 Ju.87/Hs.129 能低空扫射。
+	# 不占每格每阶段一次；2.2a 勘误后只有 Ju.87G/Hs.129 能低空扫射。
 	var hip := _late_record(facts, "movement", "axis")
 	hip.state["movementSegment"] = "movement"
 	# 天气表（1.8）受限飞行明文 "No Hip Shoots are possible"，本段只测低空扫射规则本身，
@@ -840,7 +840,29 @@ static func _test_air_flak(expect: Callable) -> void:
 		"target": "D14.30", "aircraft": ["air-F"], "hipShoot": true},
 		_copy_with_dice(hip_facts, [3, 3]), "hip-shoot-type")
 	expect.call(not_hip_type.get("errorCode") == "barrage_hip_shoot_aircraft",
-		not_hip_type.get("errorMessage", "非 Ju.87/Hs.129 不能低空扫射"))
+		not_hip_type.get("errorMessage", "非 Ju.87G/Hs.129 不能低空扫射"))
+	# 2.2a 勘误：印本 "Ju.87 and Hs.129" 收紧成 Ju.87G，D 型没有低空扫射资格。
+	hip_facts.view.catalog.definitions["air:D87"] = {"name": "Ju.87D",
+		"combatStats": {"bombing": 17, "range": 95}, "moveStats": {"bombing": 9, "range": 95}}
+	var ju87d := hip.duplicate(true)
+	ju87d.state.pieces = [{"id": "air-D87", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:D87", "location": {"kind": "off-map-air"}}]
+	ju87d.state.opening.pieces = ju87d.state.pieces
+	var ju87d_hip := _submit(ju87d, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-D87"], "hipShoot": true}, _copy_with_dice(hip_facts, [3, 3]),
+		"hip-shoot-ju87d")
+	expect.call(ju87d_hip.get("errorCode") == "barrage_hip_shoot_aircraft",
+		ju87d_hip.get("errorMessage", "Ju.87D 没有低空扫射资格（2.2a 勘误）"))
+	hip_facts.view.catalog.definitions["air:G87"] = {"name": "Ju.87G",
+		"combatStats": {"bombing": 17, "range": 62}, "moveStats": {"bombing": 9, "range": 62}}
+	var ju87g := hip.duplicate(true)
+	ju87g.state.pieces = [{"id": "air-G87", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:G87", "location": {"kind": "off-map-air"}}]
+	ju87g.state.opening.pieces = ju87g.state.pieces
+	var ju87g_hip := _submit(ju87g, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-G87"], "hipShoot": true}, _copy_with_dice(hip_facts, [3, 3]),
+		"hip-shoot-ju87g")
+	expect.call(ju87g_hip.ok, ju87g_hip.get("errorMessage", "Ju.87G 可以低空扫射"))
 	var hip_no_spot := hip.duplicate(true)
 	hip_no_spot.state.units.erase("u-spot")
 	hip_no_spot.state.opening.units.erase("u-spot")

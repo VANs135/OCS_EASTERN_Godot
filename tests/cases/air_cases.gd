@@ -332,10 +332,21 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 			if str(piece.get("id", "")) == id:
 				piece.location = {"kind": "hex", "hex": "s13.11"}
 				piece.active = true
+	# 2.2a 勘误后 D 型不能低空扫射，同基地里投低空扫射的是 G 型（印面 62／(0)／红 17，背面 9）。
+	data.view.catalog.definitions["aircraft:id:4171"] = {
+		"name": "Ge Ju.87G",
+		"air": {"normal": {"range": 62, "airCombat": 0, "bombing": 17, "airArmy": null,
+			"fighter": false, "tankBuster": false, "transport": 0, "hipShoot": true},
+			"reduced": {"range": 62, "airCombat": 0, "bombing": 9, "airArmy": null,
+				"fighter": false, "tankBuster": false, "transport": 0, "hipShoot": true}}
+	}
+	hip_state.pieces.append({"id": "air-setup:aircraft:id:4171:1", "side": "axis", "kind": "aircraft",
+		"definition": "aircraft:id:4171", "location": {"kind": "hex", "hex": "s13.11"},
+		"reduced": false, "active": true})
 	hip_state.units["test:axis-spotter"] = {"side": "axis", "combat": true, "hex": "s13.16"}
 	var hip_menu: Array = ScorpionView.menu_entries(hip_state, "axis", {"hex": "s13.17"}, data)
 	var hip_action: Variant = _action_with_unit_mission(hip_menu, "launch-air-mission", "hip-shoot",
-		"air-setup:aircraft:id:4170:1")
+		"air-setup:aircraft:id:4171:1")
 	expect.call(hip_action != null, "08 空军菜单 多轰炸机同基地仍有单机贴地射击")
 	var airfield_menu: Array = ScorpionView.menu_entries(airfield_case.state, "soviet",
 		{"hex": "s13.11"}, data)
@@ -460,7 +471,8 @@ static func _check_tank_buster_flak(ctx: Dictionary, fixture: Dictionary, data: 
 				"fighter": false, "tankBuster": true, "transport": 0, "hipShoot": true}}
 	}
 	data.view.catalog.definitions[bomber_def] = {
-		"name": "Ge Ju.87D",
+		# 按 2.2a 勘误，只有 Ju.87G 与 Hs.129 能低空扫射；这里当作低空扫射僚机的是 G。
+		"name": "Ge Ju.87G",
 		"air": {"normal": {"range": 95, "airCombat": 1, "bombing": 17, "airArmy": null,
 			"fighter": false, "tankBuster": false, "transport": 0, "hipShoot": true},
 			"reduced": {"range": 95, "airCombat": 0, "bombing": 9, "airArmy": null,
@@ -628,7 +640,8 @@ static func _check_tank_buster_launch_general_rules(ctx: Dictionary, fixture: Di
 		}
 	if not probe_data.view.catalog.definitions.has(bomber_def):
 		probe_data.view.catalog.definitions[bomber_def] = {
-			"name": "Ge Ju.87D",
+			# 按 2.2a 勘误，只有 Ju.87G 与 Hs.129 能低空扫射；护航用机取 G。
+			"name": "Ge Ju.87G",
 			"air": {"normal": {"range": 95, "airCombat": 1, "bombing": 17, "airArmy": null,
 				"fighter": false, "tankBuster": false, "transport": 0, "hipShoot": true},
 				"reduced": {"range": 95, "airCombat": 0, "bombing": 9, "airArmy": null,
