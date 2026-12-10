@@ -136,8 +136,9 @@ static func run(ctx: Dictionary) -> void:
 	_check_zoc_negation(expect, data)
 
 
-## OCS 4.5b：轮式单位借唯一友军穿过敌方 ZOC 后，该友军本阶段不能再消耗 MP。
-## 几何取 C11.33 轴心单位的 ZOC 格 C10.32（放友军）、C10.31（放轮式单位）、C10.33（终点）。
+## OCS 4.5b：轮式单位借唯一友军穿过敌方 ZOC 后，该格本阶段必须留一个战斗单位——
+## 只要有一个友方战斗单位就能抵消，所以锁的是格，不是具体哪一枚单位。几何取
+## C11.33 轴心单位的 ZOC 格 C10.32（放友军）、C10.31（放轮式单位）、C10.33（终点）。
 static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data)
 	record.state.movementSegment = "movement"
@@ -154,12 +155,14 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	units[gear]["hex"] = "C10.31"
 	units[gear]["fueled"] = true
 	units[friend]["hex"] = "C10.32"
+	# 12.5a：履带/轮式 MP 的战斗单位移动前要加油，本用例只测 4.5b 的抵消债，先给出油料。
+	units[friend]["fueled"] = true
 	var checked := CampaignMovement.check(record.state, "soviet", gear, ["C10.32", "C10.33"], data)
 	expect.call(checked.ok, str(checked.get("message", "轮式单位可借友军抵消穿过敌方 ZOC")))
 	if not checked.ok:
 		return
-	expect.call((checked.get("zocLocks", []) as Array).has(friend),
-		"4.5b 承担抵消的友军记入本次移动")
+	expect.call(checked.get("zocNegated", []) == ["C10.32"],
+		"4.5b 借道的格记入本次移动 · 实 %s" % str(checked.get("zocNegated")))
 	var moved: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "zoc-pass", "expectedRevision": record.revision,
 			"action": {"type": "move-campaign-ground", "movers": [{"id": gear}],
@@ -168,14 +171,35 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	if not moved.ok:
 		return
 	var after: Dictionary = moved.value.record.state
-	expect.call((after.groundMovement.get("zocLocks", []) as Array).has(friend),
-		"4.5b 抵消账写进本阶段账本")
+	expect.call((after.groundMovement.get("zocNegated", []) as Array).has("C10.32"),
+		"4.5b 抵消账按格写进本阶段账本")
 	var locked := CampaignMovement.check(after, "soviet", friend, ["C10.31"], data)
 	expect.call(not locked.ok and str(locked.get("errorCode", "")) == "movement_zoc_negation",
-		"4.5b 承担抵消的友军本阶段再移动被拒 · %s" % str(locked.get("errorCode")))
+		"4.5b 该格最后一个战斗单位本阶段再移动被拒 · %s" % str(locked.get("errorCode")))
+	# 只要还有另一枚友方战斗单位留在该格顶着，这一个就能走。
+	var relay_id := ""
+	for id: String in after.opening.units:
+		var unit: Dictionary = after.opening.units[id]
+		if id == gear or id == friend or str(unit.get("side", "")) != "soviet" \
+				or unit.get("combat") != true or str(unit.get("mobility", "")) != "leg":
+			continue
+		relay_id = id
+		break
+	expect.call(relay_id != "", "找到另一枚可顶替消抵的苏军步兵")
+	if relay_id != "":
+		var relay_state: Dictionary = after.duplicate(true)
+		relay_state.opening.units[relay_id]["hex"] = "C10.32"
+		relay_state.opening.units[relay_id]["fueled"] = true
+		var relay := CampaignMovement.check(relay_state, "soviet", friend, ["C10.31"], data)
+		expect.call(relay.ok, str(relay.get("message", "4.5b 另一枚友军接手抵消后该单位可移动")))
+		# 两枚一起走会把该格走空：按移动后的局面整次拒绝。
+		var stack := CampaignMovement.check_stack(relay_state, "soviet", [friend, relay_id],
+			["C10.31"], data)
+		expect.call(str(stack.get("errorCode", "")) == "movement_zoc_negation",
+			"4.5b 整堆走空该格被拒 · %s" % str(stack.get("errorCode")))
 	# 进击段新账本清空抵消记录：相当于下一阶段解除限制。
 	var next_phase: Dictionary = after.duplicate(true)
-	next_phase["groundMovement"] = {"moved": [], "zocLocks": []}
+	next_phase["groundMovement"] = {"moved": [], "zocNegated": []}
 	var freed := CampaignMovement.check(next_phase, "soviet", friend, ["C10.31"], data)
 	expect.call(freed.get("errorCode") != "movement_zoc_negation",
 		"4.5b 下一阶段账本清空后不再按抵消限制该单位")

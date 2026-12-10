@@ -125,7 +125,7 @@ static func _state(units: Dictionary, ice := false) -> Dictionary:
 		"weather": {"ground": "dry"},
 		"weatherHistory": {"ice": ice},
 		"opening": {"units": units, "hexControl": {}, "airBases": [], "railheads": []},
-		"groundMovement": {"moved": [], "zocLocks": []},
+		"groundMovement": {"moved": [], "zocNegated": []},
 	}
 
 

@@ -469,6 +469,35 @@ static func _pay_barrage(state: Dictionary, actor: String, action: Dictionary,
 	return Result.success(state)
 
 
+## TTW 天气表（1.8）Flight Condition Notes 原文：
+## "Limited: Air missions are allowed only in the Player's Movement Phase. No Hip Shoots are
+## possible. Air Refits allowed normally." / "No Flight: No air missions allowed in any phases."
+## 通规 14.1f 同口径：天气把任务限制在某些阶段，有时根本不允飞行。
+## 整备（refit）不在空军任务宣告处判：受限飞行明文允许整备，14.1f 也保留整备。
+static func air_weather_error(state: Dictionary, hip_shoot: bool) -> String:
+	var flight := _flight_weather(state)
+	if flight == "none":
+		return "天气不允许飞行"
+	if flight != "limited":
+		return ""
+	var phase := str(state.get("cursor", {}).get("phase", ""))
+	if hip_shoot or phase != "movement":
+		return "受限飞行只准在本方移动阶段出任务，不能低空扫射"
+	return ""
+
+
+static func _flight_weather(state: Dictionary) -> String:
+	var weather: Variant = state.get("weather")
+	if weather is Dictionary and (weather as Dictionary).has("flight"):
+		return str((weather as Dictionary).get("flight", ""))
+	var turn: Variant = state.get("turn")
+	if turn is Dictionary:
+		var nested: Variant = (turn as Dictionary).get("weather")
+		if nested is Dictionary:
+			return str((nested as Dictionary).get("flight", ""))
+	return ""
+
+
 ## OCS 10.2/14.7：空军轰炸与地面火炮同表，无补给费用，最多四架；
 ## 结算后飞机立即转为 Inactive（本版不做 Flak/拦截与返航移动）。
 static func _declare_air_barrage(state: Dictionary, actor: String, action: Dictionary,
@@ -487,6 +516,9 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		return Result.failure("barrage_phase", "当前阶段或回合不能出动空中支援")
 	elif not _barrage_segment_open(state, data):
 		return Result.failure("barrage_segment", "轰炸只在射击段进行")
+	var weather_error := air_weather_error(state, hip_shoot)
+	if weather_error != "":
+		return Result.failure("barrage_weather", weather_error)
 	if state.get("barrage") != null or state.get("combat") != null:
 		return Result.failure("barrage_pending", "先结算当前轰炸")
 	var target := str(action.get("target", ""))
@@ -2138,7 +2170,7 @@ static func _origins_snapshot(units: Dictionary) -> Dictionary:
 		var hex := str(units[id].get("hex", ""))
 		if hex != "":
 			origins[id] = hex
-	return {"moved": [], "zocLocks": [], "origins": origins}
+	return {"moved": [], "zocNegated": [], "origins": origins}
 
 
 static func _origins(ids: Array, units: Dictionary) -> Array:

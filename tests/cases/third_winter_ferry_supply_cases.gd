@@ -77,5 +77,5 @@ static func _state(ice := false, units := {}, no_dump := false) -> Dictionary:
 		"weatherHistory": {"ice": ice},
 		"opening": {"units": units, "hexControl": {}, "airBases": [], "railheads": [], "dumps": dumps},
 		"supplyDumps": {"axis": by_hex},
-		"groundMovement": {"moved": [], "zocLocks": []},
+		"groundMovement": {"moved": [], "zocNegated": []},
 	}

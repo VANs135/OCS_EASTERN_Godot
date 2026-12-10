@@ -295,7 +295,7 @@ static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
 	var state: Dictionary = record.state
 	state.cursor = {"phase": "movement", "phasing": "axis", "first": "axis"}
 	state.movementSegment = "movement"
-	state.groundMovement = {"moved": [], "zocLocks": [], "origins": {}}
+	state.groundMovement = {"moved": [], "zocNegated": [], "origins": {}}
 	state.weather = {"ground": "dry"}
 	var home := str((bundle.view.supplySources.axis as Array)[0])
 	var units: Dictionary = state.opening.units
@@ -365,7 +365,7 @@ static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
 	expect.call(not early.ok and early.get("errorCode") == "extender_mp", "本阶段剩余不足时不能立刻翻回")
 	var next: Dictionary = session.record().duplicate(true)
 	next.state.turn += 1
-	next.state.groundMovement = {"moved": [], "zocLocks": [], "origins": {}}
+	next.state.groundMovement = {"moved": [], "zocNegated": [], "origins": {}}
 	var continued := Session.resume(bundle, next)
 	expect.call(continued.ok, "含合组明细的权威记录可以载入下一移动阶段")
 	if not continued.ok:

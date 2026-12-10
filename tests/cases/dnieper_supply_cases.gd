@@ -105,8 +105,9 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			elif (not actual) and bool(want[id]):
 				dropped[hex] = true
 	expect.call(total == GROUND_UNITS, "01 补给 trace 覆盖 %d 枚地面单位 · 实 %d" % [GROUND_UNITS, total])
-	# TS 判有补给、按 v4.3 口径断掉的，只允许波尔塔瓦 B41.6（剧本明文：被围，连不上源）。
-	expect.call(dropped.keys() == ["B41.6"], "01 按 §12.6a 断掉的格只有波尔塔瓦 B41.6 · 实 %s" % str(dropped.keys()))
+	# 12.3c 相邻即可：波尔塔瓦 B41.6 的轴心守备队格虽在苏军未抵消 ZOC 内（轮式路径不能离开该格），
+	# 但补给能到达相邻的 B42.6，所以它仍算有补给——原生与 TS 现在一致，不再有"原生少判"的格。
+	expect.call(dropped.is_empty(), "01 原生不再比 TS 少判任何格 · 实 %s" % str(dropped.keys()))
 	expect.call(missed > 0, "01 TS 少判的沿路补给单位已计入 · 实 %d" % missed)
 
 	var summary := {}
@@ -151,6 +152,29 @@ static func _check_draw_mobility(expect: Callable, data: Dictionary) -> void:
 		"12.3d 未抵消敌 ZOC 只挡轮式补给路径，步行路径不受影响")
 	expect.call(net.reach(leg_hex, 5.0, "leg").has("D47.25"),
 		"12.3d 步兵按步行 MP 的补给路径原会穿过敌方 ZOC 格")
+
+	# 12.3d 同一句还拦“离开该格”：未抵消敌 ZOC 格不能作为轮式路径的起点，
+	# 只能按 12.3c 从相邻格投递（最后一条格边不耗 MP）。
+	expect.call(net.blocked_origin("D47.25", "wheel") and not net.blocked_origin("D47.25", "leg"),
+		"12.3d 起点拦截只作用于轮式 MP")
+	expect.call(net.reach("D47.25", 5.0, "wheel").is_empty(),
+		"12.3d 被压制格不能起算轮式补给路径")
+	var drawn: Dictionary = net.draw_reach("D47.25", 5.0, "wheel")
+	expect.call(drawn.size() > 0 and not drawn.has("D47.25"),
+		"12.3c 被压制格改由相邻格取得补给")
+	# 相邻格本身也可能被压制，得挑一个轮式路径能进的邻格才谈得上"源落在相邻格"。
+	var near_hex := ""
+	for candidate: Variant in net._neighbors_of("D47.25"):
+		if net.allows(str(candidate), "wheel"):
+			near_hex = str(candidate)
+			break
+	expect.call(near_hex != "", "12.3c D47.25 存在轮式路径可进的相邻格")
+	if near_hex == "":
+		return
+	expect.call(net.can_draw("D47.25", near_hex, "wheel"),
+		"12.3c 源落在相邻格时被压制格仍可拖取")
+	expect.call(net.can_draw("D47.25", near_hex, "leg"),
+		"12.3d 步行/履带路径不受敌 ZOC 影响")
 
 	# 例外：Kessel 指挥部的投递距离是步行，直接拖取仍按步行计距。
 	var axis_net: RefCounted = CampaignSupply.network(data, "axis")

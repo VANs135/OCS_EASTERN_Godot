@@ -58,11 +58,11 @@ static func zoc_affects(action: String, raw: bool, negated: bool) -> bool:
 	return not negated
 
 
-## OCS v4.3 §4.5b — 穿过一个已由友军抵消的敌方 ZOC 格时，该格的友方战斗单位即承担抵消，
-## 本阶段剩余时间不能再消耗 MP。这里只算“承担抵消的人”：起点格不算（4.5b 末句：阶段
-## 开始时就在敌方 ZOC 内的单位离开该格不需要抵消），终点格也不算（停在 ZOC 格本身合法，
-## 不需要抵消）。移动者自己当然不承担。
-static func negation_bearers(path: Array, raw_zoc: Array, units: Dictionary, side: String,
+## OCS v4.3 §4.5b — 穿过一个已由友军抵消的敌方 ZOC 格，就把该格的抵消用掉了。
+## 只要有一个友方战斗单位就能抵消，不必是全部；所以账记在格上，不记在单位上。
+## 起点格不算（4.5b 末句：阶段开始时就在敌方 ZOC 内的单位离开该格不需要抵消），
+## 终点格也不算（停在 ZOC 格本身合法，不需要抵消）。移动者自己当然不算抵消者。
+static func negated_hexes(path: Array, raw_zoc: Array, units: Dictionary, side: String,
 		mover_id: String) -> Array:
 	var zoc := {}
 	for hex: Variant in raw_zoc:
@@ -70,18 +70,43 @@ static func negation_bearers(path: Array, raw_zoc: Array, units: Dictionary, sid
 	var kept := {}
 	for index in range(1, maxi(path.size() - 1, 1)):
 		var hex := str(path[index])
-		if not zoc.has(hex):
+		if not zoc.has(hex) or kept.has(hex):
 			continue
-		for id: String in units:
-			if id == mover_id:
-				continue
-			var unit: Dictionary = units[id]
-			if str(unit.get("side", "")) != side or unit.get("combat") != true:
-				continue
-			if str(unit.get("hex", "")) != hex:
-				continue
-			kept[id] = true
+		if _bearers(hex, units, side, mover_id) > 0:
+			kept[hex] = true
 	return _sorted(kept)
+
+
+## OCS v4.3 §4.5b — 抵消债还在（该格仍未被抵消地受敌方 ZOC 压制）时，该格必须留一个
+## 友方战斗单位：最后一个战斗单位不能再消耗 MP 离开，别人接手的或敌方 ZOC 已经消失的
+## 都可以照常移动。
+static func negation_locked(debt_hexes: Array, raw_zoc: Array, units: Dictionary,
+		side: String, unit_id: String) -> bool:
+	var unit: Dictionary = units.get(unit_id, {})
+	if unit.is_empty() or unit.get("combat") != true:
+		return false
+	var hex := str(unit.get("hex", ""))
+	if hex == "" or not debt_hexes.has(hex):
+		return false
+	if not raw_zoc.has(hex):
+		return false
+	return _bearers(hex, units, side, unit_id) == 0
+
+
+## 该格里除本人以外的友方战斗单位数：只有一个单位的格也能抵消 ZOC，所以判"还有人顶"。
+static func _bearers(hex: String, units: Dictionary, side: String, except_id: String) -> int:
+	if hex == "":
+		return 0
+	var count := 0
+	for id: String in units:
+		if id == except_id:
+			continue
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != side or unit.get("combat") != true:
+			continue
+		if str(unit.get("hex", "")) == hex:
+			count += 1
+	return count
 
 
 static func _sorted(dictionary: Dictionary) -> Array:

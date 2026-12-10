@@ -116,13 +116,13 @@ static func run(ctx: Dictionary) -> void:
 		"敌方 ZOC 内不能切换战略模式")
 
 	var spent := _record(data)
-	spent.state.groundMovement = {"moved": [UNIT], "zocLocks": []}
+	spent.state.groundMovement = {"moved": [UNIT], "zocNegated": []}
 	var after_move := _switch(spent, data, UNIT, "move")
 	expect.call(not after_move.ok and after_move.errorCode == "movement_mode_moved",
 		"已移动单位不能再切换模式")
 
 	var rail := _record(data)
-	rail.state.groundMovement = {"moved": [], "zocLocks": [], "railRepairRides": {UNIT: {"spent": 0, "usedNewTrack": false}}}
+	rail.state.groundMovement = {"moved": [], "zocNegated": [], "railRepairRides": {UNIT: {"spent": 0, "usedNewTrack": false}}}
 	var after_rail := _switch(rail, data, UNIT, "move")
 	expect.call(not after_rail.ok and after_rail.errorCode == "movement_mode_rail",
 		"铁路修理后的单位不能再切换模式")

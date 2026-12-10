@@ -150,7 +150,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 				controls[hex] = actor
 	next.opening.hexControl = controls
 	var progress_value: Variant = next.get("groundMovement")
-	var progress: Dictionary = progress_value if progress_value is Dictionary else {"moved": [], "zocLocks": []}
+	var progress: Dictionary = progress_value if progress_value is Dictionary else {"moved": [], "zocNegated": []}
 	var charges: Dictionary = checked.get("ferryCharges", {})
 	if not charges.is_empty():
 		var ledger: Dictionary = (progress.get("crossedReByHexside", {}) as Dictionary).duplicate()
@@ -169,14 +169,14 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if actor == "axis":
 		next = CampaignAirMission.displace_after_axis_entry(next, data)
 	progress["moved"] = moved
-	# OCS 4.5b：本次移动用到的抵消友军记进本阶段账本，阶段结束前不能再花 MP。
-	var locks: Array = (progress.get("zocLocks", []) as Array).duplicate()
-	for locked_id: String in checked.get("zocLocks", []):
-		if not locks.has(locked_id):
-			locks.append(locked_id)
+	# OCS 4.5b：本次移动用掉抵消的格记进本阶段账本，阶段结束前该格都得留着战斗单位。
+	var debts: Array = (progress.get("zocNegated", []) as Array).duplicate()
+	for hex: String in checked.get("zocNegated", []):
+		if not debts.has(hex):
+			debts.append(hex)
 	# 只在真的用到抵消时才写字段，避免未发生抵消的存档平白多出一项。
-	if not locks.is_empty() or progress.has("zocLocks"):
-		progress["zocLocks"] = locks
+	if not debts.is_empty() or progress.has("zocNegated"):
+		progress["zocNegated"] = debts
 	progress.erase("activeTransport")
 	if transport:
 		var id: String = unit_ids[0]
@@ -245,6 +245,10 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		to = str(checked.to)
 	if first_hex == "":
 		return _refuse("movement_unit", "请选择移动单位")
+	# OCS 4.5b：整堆一起走时按"移动后"的局面判——该格若一枚本方战斗单位都不剩，
+	# 而格内抵消债还在（敌方 ZOC 仍在），整次移动不合法。
+	if _empties_negation_debt(state, actor, units, unit_ids, first_hex, data):
+		return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，本阶段不能走空最后一个战斗单位")
 	if bridgehead_re > 0.0:
 		var bridgehead_limit := CampaignBridgehead.attack_limit_error(state, bridgehead_re)
 		if not bridgehead_limit.ok:
@@ -255,19 +259,43 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	for move: Dictionary in moves.values():
 		for edge: String in move.ferryCharges:
 			charges[edge] = float(charges.get(edge, 0)) + float(move.ferryCharges[edge])
-	# 4.5b：同堆各枚的抵消承担者合并，整次移动一起记进本阶段账本。
-	var zoc_locks := []
+	# 4.5b：同堆各枚的抵消债合并，整次移动一起记进本阶段账本（记格号，不记单位）。
+	var zoc_negated := []
 	for move: Dictionary in moves.values():
-		for locked_id: String in move.get("zocLocks", []):
-			if not zoc_locks.has(locked_id):
-				zoc_locks.append(locked_id)
+		for hex: String in move.get("zocNegated", []):
+			if not zoc_negated.has(hex):
+				zoc_negated.append(hex)
 	if CampaignVolga.ferry_capacity_error(state, charges) != "":
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 	if CampaignKherson.capacity_error(state, kherson_re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
 	return {"ok": true, "to": to, "from": first_hex, "enemyCombat": enemy_combat, "ferryCharges": charges,
 		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves,
-		"zocLocks": zoc_locks}
+		"zocNegated": zoc_negated}
+
+
+## OCS 4.5b：抵消债在格上。整堆移动时把本次要走的战斗单位一起扣掉，看该格是否还留得下
+## 一枚本方战斗单位；留不下且敌方 ZOC 仍在，就该拒绝。
+static func _empties_negation_debt(state: Dictionary, actor: String, units: Dictionary,
+		unit_ids: Array, hex: String, data: Dictionary) -> bool:
+	var debts_value: Variant = (state.get("groundMovement", {}) as Dictionary).get("zocNegated", [])
+	var debts: Array = debts_value if debts_value is Array else []
+	if hex == "" or not debts.has(hex):
+		return false
+	var leaving := {}
+	for raw: Variant in unit_ids:
+		leaving[str(raw)] = true
+	var remaining := 0
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if leaving.has(id) or str(unit.get("side", "")) != actor or unit.get("combat") != true:
+			continue
+		if str(unit.get("hex", "")) == hex:
+			remaining += 1
+	if remaining > 0:
+		return false
+	var facts := CampaignSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
+	return bool((facts.get("enemyZoc", []) as Array).has(hex))
 
 
 ## 剧本级移动边界：目前只有 07「胡贝口袋」登记 `view.scenario.movementBounds`。
@@ -319,11 +347,6 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_unit", "请选择本方的地面算子")
 	# 3.5d A 的自动释放要用移动前起点判"首格进入"，先记下原格。
 	var origin_hex := str(unit.get("hex", ""))
-	# OCS 4.5b：本阶段承担过抵消 ZOC 的单位，不能再消耗 MP（战后推进、突围等不花 MP 的行动不受限）。
-	var ledger_value: Variant = state.get("groundMovement")
-	var ledger: Dictionary = ledger_value if ledger_value is Dictionary else {}
-	if (ledger.get("zocLocks", []) as Array).has(unit_id):
-		return _refuse("movement_zoc_negation", "该单位本阶段已用于抵消 ZOC，不能再消耗 MP")
 	var transport := CampaignExtenders.transport_on_board(unit, data)
 	if transport and (unit.get("extender") != null or cursor.get("phase") != "movement"):
 		return _refuse("movement_transport", "普通运输算子只能在本方移动段行进，延补队须先翻面")
@@ -390,6 +413,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var zoc := {}
 	for hex: Variant in facts.get("unnegatedEnemyZoc", []):
 		zoc[str(hex)] = true
+	# OCS 4.5b：抵消债记在格上——该格仍在敌方 ZOC 内时，最后一个友方战斗单位不能再花 MP。
+	# 只要还有别的战斗单位顶着，或者敌方 ZOC 已经消失，就可以照常移动。
+	var debts_value: Variant = (state.get("groundMovement", {}) as Dictionary).get("zocNegated", [])
+	var debts: Array = debts_value if debts_value is Array else []
+	if SeriesZoc.negation_locked(debts, facts.get("enemyZoc", []), units, actor, unit_id):
+		return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位")
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var from := str(unit.get("hex", ""))
 	var cargo_tokens := Transport.tokens(unit) if transport else 0
@@ -527,15 +556,15 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
-	# OCS 4.5b：轮式单位穿过已由友军抵消的敌方 ZOC 格，该格友方战斗单位承担抵消，
-	# 本阶段剩余时间不能再消耗 MP。
+	# OCS 4.5b：轮式单位穿过已由友军抵消的敌方 ZOC 格，该格本阶段必须留一个战斗单位，
+	# 所以账记在格上，不锁具体哪一枚。
 	var negated: Array = []
 	if mobility == "wheel":
 		var raw_zoc: Array = facts.get("enemyZoc", [])
-		negated = SeriesZoc.negation_bearers([str(unit.get("hex", ""))] + path, raw_zoc, units, actor, unit_id)
+		negated = SeriesZoc.negated_hexes([str(unit.get("hex", ""))] + path, raw_zoc, units, actor, unit_id)
 	return {"ok": true, "spent": spent, "to": from, "from": origin_hex,
 		"enemyCombat": enemy_combat, "khersonRe": kherson_re,
-		"bridgeheadRe": bridgehead_re, "zocLocks": negated,
+		"bridgeheadRe": bridgehead_re, "zocNegated": negated,
 		"stopped": must_stop, "ferryCharges": ferry_charges}
 
 
@@ -744,7 +773,7 @@ static func _complete_breakout(state: Dictionary, actor: String) -> Dictionary:
 		var hex := str(next.opening.units[id].get("hex", ""))
 		if hex != "":
 			origins[id] = hex
-	next["groundMovement"] = {"moved": [], "zocLocks": [], "origins": origins}
+	next["groundMovement"] = {"moved": [], "zocNegated": [], "origins": origins}
 	return Result.success(next)
 
 

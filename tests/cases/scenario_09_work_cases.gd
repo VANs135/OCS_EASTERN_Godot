@@ -32,6 +32,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_fixed_supply(expect)
 	_test_artillery_and_air_support(expect)
 	_test_air_flak(expect)
+	_test_air_weather(expect)
 	_test_arrival_placement(expect)
 
 
@@ -793,6 +794,10 @@ static func _test_air_flak(expect: Callable) -> void:
 	# 不占每格每阶段一次；2.2a 只有 Ju.87/Hs.129 能低空扫射。
 	var hip := _late_record(facts, "movement", "axis")
 	hip.state["movementSegment"] = "movement"
+	# 天气表（1.8）受限飞行明文 "No Hip Shoots are possible"，本段只测低空扫射规则本身，
+	# 所以把这一组的飞行条件放到正常飞行。
+	hip.state.weather = {"ground": "freeze", "flight": "normal"}
+	hip.state.opening.weather = {"ground": "freeze", "flight": "normal"}
 	hip.state.turn = 3
 	hip.state.units["u-sov"]["combatClass"] = "armor"
 	hip.state.opening.units["u-sov"]["combatClass"] = "armor"
@@ -910,3 +915,46 @@ static func _test_arrival_placement(expect: Callable) -> void:
 	var done: Dictionary = _submit(placed.value.record, "axis", {"type": "complete-reinforcement"}, facts, "arr-done")
 	expect.call(done.ok and str(done.value.record.state.cursor.phase) == "movement",
 		"09 落完增援后可进入移动")
+
+
+## OCS 14.1f 与天气表：无飞行根本不能出任务；受限飞行只准本方移动阶段出任务、
+## 禁止低空扫射。分级只判宣告端，拦截与整备不在本函数。
+static func _test_air_weather(expect: Callable) -> void:
+	var none := {"weather": {"ground": "freeze", "flight": "none"}, "cursor": {"phase": "movement"}}
+	expect.call(CampaignCombat.air_weather_error(none, false) != "", "无飞行天气不能出空军任务")
+	var limited_combat := {"weather": {"ground": "freeze", "flight": "limited"},
+		"cursor": {"phase": "combat"}}
+	expect.call(CampaignCombat.air_weather_error(limited_combat, false) != "",
+		"受限飞行不能在本方战斗阶段出任务")
+	var limited_movement := {"weather": {"ground": "freeze", "flight": "limited"},
+		"cursor": {"phase": "movement"}}
+	expect.call(CampaignCombat.air_weather_error(limited_movement, false) == "",
+		"受限飞行准本方移动阶段出任务")
+	expect.call(CampaignCombat.air_weather_error(limited_movement, true) != "",
+		"受限飞行禁止低空扫射")
+	var normal := {"weather": {"ground": "dry", "flight": "normal"}, "cursor": {"phase": "combat"}}
+	expect.call(CampaignCombat.air_weather_error(normal, true) == "",
+		"正常飞行不限阶段与低空扫射")
+	# 内层 turn.weather 与顶层 weather 任一存在都要认。
+	var nested := {"turn": {"weather": {"flight": "none"}}, "cursor": {"phase": "movement"}}
+	expect.call(CampaignCombat.air_weather_error(nested, false) != "", "回合天气也参与飞行门禁")
+	var facts := _movement_facts()
+	facts.setup["movementBarrage"] = true
+	facts.setup["airSupportThroughTurn"] = {"axis": 5, "soviet": 3}
+	facts.view.catalog.definitions["air:A"] = {"combatStats": {"bombing": 5, "range": 12},
+		"moveStats": {"bombing": 3, "range": 12}}
+	var record := _late_record(facts, "movement", "axis")
+	record.state["movementSegment"] = "barrage"
+	record.state.turn = 3
+	record.state.pieces = [_air("air-A")]
+	record.state.opening.pieces = record.state.pieces
+	var air := {"type": "declare-campaign-barrage", "target": "D14.30", "aircraft": ["air-A"]}
+	var grounded := record.duplicate(true)
+	grounded.state.weather = {"ground": "thaw", "flight": "none"}
+	var refused := _submit(grounded, "axis", air, facts, "air-weather-none")
+	expect.call(refused.get("errorCode") == "barrage_weather",
+		refused.get("errorMessage", "无飞行天气下宣告空军轰炸被拒"))
+	var flown := record.duplicate(true)
+	flown.state.weather = {"ground": "freeze", "flight": "normal"}
+	var launched := _submit(flown, "axis", air, facts, "air-weather-normal")
+	expect.call(launched.ok, launched.get("errorMessage", "正常飞行天气可宣告空军轰炸"))

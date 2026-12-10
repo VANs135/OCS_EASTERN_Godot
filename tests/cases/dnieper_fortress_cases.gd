@@ -178,7 +178,7 @@ static func _fortress_record(data: Dictionary) -> Dictionary:
 	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "movement"}
 	record.state.movementSegment = "movement"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
-	record.state.groundMovement = {"moved": [], "zocLocks": []}
+	record.state.groundMovement = {"moved": [], "zocNegated": []}
 	return record
 
 

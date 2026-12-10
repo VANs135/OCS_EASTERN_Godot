@@ -20,14 +20,24 @@ static func available(state: Dictionary, side: String, unit: Dictionary) -> bool
 		and UnitModel.MOBILITIES.has(UnitModel.normalize_mobility(unit.get("mobility", ""))) \
 		and Activity.can_move(unit, Phase.MOVEMENT) \
 		and (not Modes.has_reserve_marker(unit) or unit.get("released", false)) \
-		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id) \
-		and not Activity.blocked_by_zoc_negation(state, str(unit.get("id", "")))
+		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
+
+
+## 4.5b：抵消债的锁要看该格是否仍在敌方 ZOC 内，只有盘面能判，所以放在带盘面的 plan 里。
+static func negation_error(state: Dictionary, side: String, id: String, board: Dictionary) -> String:
+	var raw: Array = Zoc.enemy_zoc(state.units, side, board.neighbors)
+	if Zoc.negation_locked(Activity.zoc_negated_hexes(state), raw, state.units, side, id):
+		return "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位"
+	return ""
 
 
 static func plan(state: Dictionary, side: String, id: String, board: Dictionary) -> Dictionary:
 	var unit: Dictionary = state.units.get(id, {})
 	if not available(state, side, unit):
 		return Result.failure("move:unit", "该算子当前无法执行普通地面移动")
+	var negation := negation_error(state, side, id, board)
+	if negation != "":
+		return Result.failure("move:zocNegation", negation)
 	if Activity.movement_segment_closed(state):
 		return Result.failure("move:closed", "移动环节已经结束")
 	if Fuel.needs_fuel(unit, side) and not state.get("movementFreeFuel", false):
@@ -115,10 +125,11 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	var path: Array = reach.value.paths[to]
 	var cost: float = reach.value.costs[to]
 	var unit: Dictionary = state.units[id]
-	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位，它们本阶段不能再花 MP。
+	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位；该格本阶段
+	# 必须留一个战斗单位顶着（账记在格上，不锁具体哪一枚）。
 	var negated_now: Array = []
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
-		negated_now = Zoc.negation_bearers(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
+		negated_now = Zoc.negated_hexes(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
 			state.units, side, id)
 	unit.hex = to
 	if unit.get("location") is Dictionary:
@@ -133,9 +144,9 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	activity.spent[id] = cost
 	if not negated_now.is_empty():
 		var locked: Array = activity.get("zocNegated", [])
-		for other_id: String in negated_now:
-			if not locked.has(other_id):
-				locked.append(other_id)
+		for hex: String in negated_now:
+			if not locked.has(hex):
+				locked.append(hex)
 		activity["zocNegated"] = locked
 	state["groundActivity"] = activity
 	var history: Array = state.get("groundMoves", [])

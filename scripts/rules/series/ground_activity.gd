@@ -20,10 +20,13 @@ static func activity(state: Dictionary) -> Dictionary:
 		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
 
 
-## OCS §4.5b — 本阶段承担过抵消 ZOC 的单位，阶段结束前不能再消耗 MP。
-static func blocked_by_zoc_negation(state: Dictionary, unit_id: String) -> bool:
+## OCS §4.5b — 本阶段已经用掉抵消的格（抵消债记在格上：只要有一个友方战斗单位就能
+## 抵消，所以不锁单位，锁的是"该格还留着一个战斗单位"）。
+static func zoc_negated_hexes(state: Dictionary) -> Array:
 	var list: Variant = activity(state).get("zocNegated", [])
-	return list is Array and (list as Array).has(unit_id)
+	if not list is Array:
+		return []
+	return (list as Array).duplicate()
 
 
 static func airlifted(state: Dictionary) -> Array:

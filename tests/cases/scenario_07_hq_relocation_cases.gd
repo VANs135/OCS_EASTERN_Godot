@@ -37,7 +37,7 @@ static func _state(data: Dictionary) -> Dictionary:
 		"cursor": {"first": "soviet", "phasing": "axis", "phase": "movement", "segment": "movement"},
 		"opening": {"units": {HQ: (units[HQ] as Dictionary).duplicate(true)},
 			"railheads": data.opening.railheads},
-		"groundMovement": {"moved": [], "zocLocks": []},
+		"groundMovement": {"moved": [], "zocNegated": []},
 	}
 
 

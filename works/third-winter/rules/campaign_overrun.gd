@@ -37,7 +37,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	# 8.1a：每枚突袭攻方花费 3 MP；本版每阶段一次移动账，落地即记已动。
 	var progress_value: Variant = next.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary \
-		else {"moved": [], "zocLocks": []}
+		else {"moved": [], "zocNegated": []}
 	var moved: Array = (progress.get("moved", []) as Array).duplicate()
 	for raw: Variant in action.get("attackers", []):
 		var unit_id := str(raw)

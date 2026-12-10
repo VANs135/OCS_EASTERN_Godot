@@ -423,7 +423,7 @@ static func _record(data: Dictionary) -> Dictionary:
 	record.state.movementSegment = "movement"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
 	record.state.opening.hexControl = {}
-	record.state.groundMovement = {"moved": [], "zocLocks": []}
+	record.state.groundMovement = {"moved": [], "zocNegated": []}
 	return record
 
 

@@ -554,7 +554,7 @@ static func _complete(state: Dictionary, window: Dictionary, actor: String) -> D
 		var hex := str(state.opening.units[id].get("hex", ""))
 		if hex != "":
 			origins[id] = hex
-	state["groundMovement"] = {"moved": [], "zocLocks": [], "origins": origins}
+	state["groundMovement"] = {"moved": [], "zocNegated": [], "origins": origins}
 	state["cursor"] = PhaseOrder.advance_cursor(state.get("cursor", {}), actor)
 	# TTW 2.3c D：AGS 携带的 1 SP 必须在移动阶段开始时已与 HQ 同格。
 	if str(state.get("cursor", {}).get("phase", "")) == "movement":

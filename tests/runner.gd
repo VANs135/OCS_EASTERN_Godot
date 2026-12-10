@@ -21,6 +21,14 @@ const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 ## 断言总数下限：用例被删、模块提前 return、或整段断言被跳过时，总数会悄悄变小却仍然"全绿"。
 const MIN_CHECKS := 11700
 
+## OCS 12.3c「相邻即可」：补给只要能到达单位的相邻格，单位就有补给，与地形无关。
+## 08 的 TS 对照向量在 prepareTraceCoverage 里直接删掉未抵消 ZOC 格、没有相邻格回退，
+## 所以这几格原生判 true、TS 判 false。集合必须恰好等于本表，多一格少一格都算回归。
+const TS_COVERAGE_GAPS := {
+	"axis": {"wheel": ["s17.16", "s18.14", "s19.09", "s19.10"]},
+	"soviet": {"wheel": ["s16.11", "s16.13"]},
+}
+
 var _checks := 0
 var _failures := 0
 
@@ -1050,12 +1058,21 @@ func _test_supply_trace(state: Dictionary, bundle: Dictionary, path: String) -> 
 			for hex: String in fixture.sides[side].covered[mobility]:
 				covered[hex] = true
 			var missed: Array = []
+			var gap_hits := {}
+			var gaps: Array = (TS_COVERAGE_GAPS.get(side, {}) as Dictionary).get(mobility, [])
 			for hex: String in hexes:
-				if network.has_trace(hex, mobility) == covered.has(hex):
+				var native: bool = network.has_trace(hex, mobility)
+				if native == covered.has(hex):
+					continue
+				# 12.3c 相邻即可造成的对照缺口按表放行，并逐格记录，便于发现表过期。
+				if native and gaps.has(hex):
+					gap_hits[hex] = true
 					continue
 				if missed.size() < 3:
-					missed.append(" · %s 原生 %s" % [hex, str(network.has_trace(hex, mobility))])
+					missed.append(" · %s 原生 %s" % [hex, str(native)])
 			_expect(missed.is_empty(), "08 %s %s 覆盖集一致 (%d 格)%s" % [side, mobility, covered.size(), "".join(missed)])
+			_expect(gap_hits.size() == gaps.size(),
+				"08 %s %s 12.3c 相邻缺口与登记表一致 (%d/%d)" % [side, mobility, gap_hits.size(), gaps.size()])
 
 
 ## Every printed hexside, both directions, all three mobilities, freeze and thaw: the native

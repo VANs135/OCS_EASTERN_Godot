@@ -26,8 +26,8 @@ static func run(ctx: Dictionary) -> void:
 	_test_strategic_trace(expect)
 
 
-## §4.5b：起点格与终点格不算承担抵消，中间穿过已抵消的敌方 ZOC 格才算，且该格内每个
-## 友方战斗单位都承担。
+## §4.5b：起点格与终点格不算用掉抵消，中间穿过已抵消的敌方 ZOC 格才算；账记在格上，
+## 因为只要有一个友方战斗单位就能抵消，不必是全部。
 static func _test_bearers(expect: Callable) -> void:
 	var units := {
 		"m": _unit_unit("m", "soviet", A, "wheel", "combat"),
@@ -36,17 +36,24 @@ static func _test_bearers(expect: Callable) -> void:
 		"n": _unit_unit("n", "soviet", C, "leg", "combat"),
 	}
 	var raw := [B, C]
-	expect.call(Zoc.negation_bearers([A, B, C, D], [B], units, "soviet", "m") == ["f", "g"],
-		"4.5b 只有中途穿过的 ZOC 格里的友军承担抵消")
-	expect.call(Zoc.negation_bearers([A, B, C], raw, units, "soviet", "m") == ["f", "g"],
-		"4.5b 停在 ZOC 格本身不算承担抵消")
-	expect.call(Zoc.negation_bearers([B, C, D], [B, C], units, "soviet", "m") == ["n"],
-		"4.5b 起点所在的 ZOC 格不计承担者")
-	expect.call(Zoc.negation_bearers([A, B, C, D], [], units, "soviet", "m").is_empty(),
+	expect.call(Zoc.negated_hexes([A, B, C, D], [B], units, "soviet", "m") == [B],
+		"4.5b 中途穿过的 ZOC 格用掉抵消，账记在格上")
+	expect.call(Zoc.negated_hexes([A, B, C], raw, units, "soviet", "m") == [B],
+		"4.5b 停在 ZOC 格本身不算用掉抵消")
+	expect.call(Zoc.negated_hexes([B, C, D], [B, C], units, "soviet", "m") == [C],
+		"4.5b 起点所在的 ZOC 格不算用掉抵消")
+	expect.call(Zoc.negated_hexes([A, B, C, D], [], units, "soviet", "m").is_empty(),
 		"4.5b 没有敌方 ZOC 时无人承担抵消")
+	expect.call(not Zoc.negation_locked([B], [B], units, "soviet", "n"),
+		"4.5b 债格与本单位所在格对不上时不锁人")
+	expect.call(not Zoc.negation_locked([B], [B], units, "soviet", "f"),
+		"4.5b 该格还有友军顶着时不锁人")
+	expect.call(not Zoc.negation_locked([B], [], units, "soviet", "f"),
+		"4.5b 敌方 ZOC 已消失时不锁人")
 
 
-## 轮式单位穿过已抵消的 ZOC 格后，抵消者本阶段不能再消耗 MP；换阶段自动解除。
+## 轮式单位穿过已抵消的 ZOC 格后，该格必须留一个战斗单位：只要还有别人顶着，本格
+## 其余单位可以照常走；只剩最后一个战斗单位时不能花 MP；敌方 ZOC 消失后可以走。
 static func _test_wheel_negation_lock(expect: Callable) -> void:
 	var state := _state()
 	var board := _board()
@@ -54,17 +61,20 @@ static func _test_wheel_negation_lock(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 轮式单位可借友军抵消穿过 ZOC"))
 	if not moved.ok:
 		return
-	var negated := [GroundActivity.blocked_by_zoc_negation(state, "f"),
-		GroundActivity.blocked_by_zoc_negation(state, "g")]
-	expect.call(negated[0] and negated[1], "4.5b 该格两个友方战斗单位都记入抵消账 · 实 %s" % str(negated))
-	expect.call(not GroundMovement.available(state, "soviet", state.units["f"]),
-		"4.5b 承担抵消的单位本阶段不能再移动")
-	var blocked := GroundMovement.plan(state, "soviet", "f", board)
-	expect.call(not blocked.ok, "4.5b 承担抵消的单位再移动被拒")
-	expect.call(str(blocked.get("errorCode", "")) == "move:unit", "4.5b 拒绝原因是该算子当前无法移动")
+	expect.call(GroundActivity.zoc_negated_hexes(state) == [B],
+		"4.5b 借道的格记下抵消债 · 实 %s" % str(GroundActivity.zoc_negated_hexes(state)))
+	var first := GroundMovement.move(state, "soviet", "f", A, board)
+	expect.call(first.ok, first.get("errorMessage", "4.5b 该格还有另一个战斗单位接手抵消"))
+	var last_plan := GroundMovement.plan(state, "soviet", "g", board)
+	expect.call(not last_plan.ok and str(last_plan.get("errorCode", "")) == "move:zocNegation",
+		last_plan.get("errorMessage", "4.5b 该格最后一个战斗单位不能再离开"))
+	var cleared := state.duplicate(true)
+	cleared.units.erase("x")
+	var freed := GroundMovement.move(cleared, "soviet", "g", A, board)
+	expect.call(freed.ok, freed.get("errorMessage", "4.5b 敌方 ZOC 消失后最后一个单位可以移动"))
 	state.cursor = {"turn": 2, "first": "soviet", "phasing": "soviet", "phase": "movement"}
-	expect.call(GroundMovement.available(state, "soviet", state.units["f"]),
-		"4.5b 换到下一阶段后抵消限制解除")
+	expect.call(GroundMovement.plan(state, "soviet", "g", board).ok,
+		"4.5b 换到下一阶段后抵消债解除")
 
 
 ## 只是停在被抵消的 ZOC 格里不需要谁承担抵消。
@@ -75,7 +85,7 @@ static func _test_stop_in_zoc_needs_no_negation(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 停在被抵消的 ZOC 格合法"))
 	if not moved.ok:
 		return
-	expect.call(not GroundActivity.blocked_by_zoc_negation(state, "f"),
+	expect.call(GroundActivity.zoc_negated_hexes(state).is_empty(),
 		"4.5b 停在 ZOC 格不产生抵消账")
 	expect.call(GroundMovement.available(state, "soviet", state.units["f"]),
 		"4.5b 未被征用的友军仍可移动")

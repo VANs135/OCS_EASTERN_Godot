@@ -93,6 +93,28 @@ func allows(hex: String, mobility: String) -> bool:
 	return eligible(hex) and (UnitModel.normalize_mobility(mobility) != "wheel" or not _unnegated.has(hex))
 
 
+## OCS 12.3d 原文：用卡车 MP 计算补给路径时，未被抵消的敌方 ZOC 格会阻挡**进入该格
+## 或离开该格**的路径。所以这种格既不能作为路径上的中间格（allows 拦进入），也不能
+## 作为路径起点（这里拦离开）。
+func blocked_origin(hex: String, mobility: String) -> bool:
+	return UnitModel.normalize_mobility(mobility) == "wheel" and _unnegated.has(hex)
+
+
+## 路径起点的可达集：起点被压制时，只能按 12.3c 从相邻格投递（最后一条格边不耗 MP，
+## 所以相邻格的可达集就是本格的可达集）。
+func draw_reach(origin: String, range: float, mobility: String) -> Dictionary:
+	if not blocked_origin(origin, mobility):
+		return reach(origin, range, mobility)
+	var within := {}
+	for near: String in _neighbors_of(origin):
+		var step := str(near)
+		if not allows(step, mobility):
+			continue
+		for hex: String in reach(step, range, mobility):
+			within[str(hex)] = true
+	return within
+
+
 func _rail_neighbors_of(hex: String) -> Array:
 	var rail: Variant = _board.get("railNeighbors")
 	if rail == null:
@@ -137,18 +159,20 @@ func _reaches(within: Dictionary, id: String) -> bool:
 
 
 func can_draw(origin: String, source: String, mobility: String, front_hq: Variant = null) -> bool:
-	var within: Dictionary = reach(origin, 5, mobility)
+	var within: Dictionary
 	if front_hq is Dictionary and not (front_hq as Dictionary).is_empty():
 		# 12.3c 的“最后一条格边不耗 MP”不能绕过 3.3b-E：源格本身也必须在
 		# 同一方面军一侧，不能只靠邻格落在界内就放行。
 		if not _front_allows(front_hq, source):
 			return false
-		within = _front_reach(front_hq, origin, 5.0, mobility)
+		within = draw_reach_front(front_hq, origin, 5.0, mobility)
+	else:
+		within = draw_reach(origin, 5.0, mobility)
 	return _reaches(within, source)
 
 
 func _can_throw(hq: Dictionary, hex: String) -> bool:
-	return _reaches(reach(hq.hex, float(hq.throwRange), hq.mobility), hex)
+	return _reaches(draw_reach(str(hq.get("hex", "")), float(hq.throwRange), hq.mobility), hex)
 
 
 func _rail_node(hex: String) -> bool:
@@ -349,9 +373,11 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 		var supplied := {}
 		for hq: Dictionary in _headquarters:
 			if hq.get("selfContained") != true \
-					and not _source_targets.intersects(reach(hq.hex, 5, hq.mobility)):
+					and not _source_targets.intersects(draw_reach(str(hq.get("hex", "")), 5,
+						str(hq.get("mobility", "wheel")))):
 				continue
-			for reached: String in reach(hq.hex, float(hq.throwRange), hq.mobility):
+			for reached: String in draw_reach(str(hq.get("hex", "")), float(hq.throwRange),
+					str(hq.get("mobility", "wheel"))):
 				supplied[reached] = true
 				for hex: String in _incoming_of(reached):
 					if eligible(hex):
@@ -370,6 +396,16 @@ func has_trace(hex: String, mobility := "wheel") -> bool:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return false
+	# 12.3d 也拦“离开该格”：被压制的格不能起算路径，只能按 12.3c 从相邻格取得补给。
+	if blocked_origin(hex, mobility):
+		for near: String in _neighbors_of(hex):
+			if _trace_ok(str(near), mobility):
+				return true
+		return false
+	return _trace_ok(hex, mobility)
+
+
+func _trace_ok(hex: String, mobility: String) -> bool:
 	# OCS v4.3 §4.5a-B：追溯补给的 ZOC 阻断只作用于「用轮式 MP 进入或离开某格」；
 	# 步行/履带的单位与 HQ、延补队不受敌 ZOC 影响，仍可在 EZOC 内拖取。
 	# 08 的 Scorpion 基准（无 roadCanTrace 回调）保留 TS 原语义，只在原生沿路模式生效。
@@ -384,7 +420,7 @@ func has_trace(hex: String, mobility := "wheel") -> bool:
 	for hq: Dictionary in headquarters_in_range(hex):
 		if hq.get("selfContained") == true:
 			return true
-		if _source_targets.intersects(reach(hq.hex, 5, hq.mobility)):
+		if _source_targets.intersects(draw_reach(str(hq.get("hex", "")), 5, str(hq.get("mobility", "wheel")))):
 			return true
 	return false
 
@@ -425,7 +461,21 @@ func _can_throw_front(hq: Dictionary, hex: String) -> bool:
 	# 同上：目标格不能在界外，哪怕它是投送半径末端的相邻格。
 	if not _front_allows(hq, hex):
 		return false
-	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange), hq.mobility), hex)
+	return _reaches(draw_reach_front(hq, str(hq.get("hex", "")), float(hq.throwRange), hq.mobility), hex)
+
+
+## 3.3b-E 边界版的起点可达集：HQ 自己落在被压制的格时同样只能从相邻格起算。
+func draw_reach_front(hq: Dictionary, origin: String, range: float, mobility: String) -> Dictionary:
+	if not blocked_origin(origin, mobility):
+		return _front_reach(hq, origin, range, mobility)
+	var within := {}
+	for near: String in _neighbors_of(origin):
+		var step := str(near)
+		if not allows(step, mobility) or not _front_allows(hq, step):
+			continue
+		for hex: String in _front_reach(hq, step, range, mobility):
+			within[str(hex)] = true
+	return within
 
 
 ## OCS 12.3a：直接拖取算到补给站的距离，始终按轮式 MP 计。唯一例外是投递距离为

@@ -134,5 +134,5 @@ static func _state(data: Dictionary) -> Dictionary:
 	var state: Dictionary = record.state
 	state.cursor = {"phase": "movement", "phasing": "axis"}
 	state.turn = 3
-	state.groundMovement = {"moved": [], "zocLocks": []}
+	state.groundMovement = {"moved": [], "zocNegated": []}
 	return state

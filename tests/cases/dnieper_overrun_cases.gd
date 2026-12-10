@@ -230,7 +230,7 @@ static func _state(phase: String) -> Dictionary:
 		"cursor": {"phase": phase, "phasing": "soviet", "first": "soviet"},
 		"movementSegment": "movement", "lateTurnSegment": "movement",
 		"weather": {"ground": "dry", "flight": "normal"}, "rng": {},
-		"groundMovement": {"moved": [], "zocLocks": [],
+		"groundMovement": {"moved": [], "zocNegated": [],
 			"origins": {"a1": "x0", "d1": "x1"}},
 		"supplyDumps": {"soviet": {"x0": 10}, "axis": {"x1": 10}}}
 	if phase == "combat":
@@ -263,7 +263,7 @@ static func _record(data: Dictionary) -> Dictionary:
 		var unit: Dictionary = record.state.opening.units[id]
 		if str(unit.get("hex", "")) != "":
 			origins[id] = str(unit.hex)
-	record.state.groundMovement = {"moved": [], "zocLocks": [], "origins": origins}
+	record.state.groundMovement = {"moved": [], "zocNegated": [], "origins": origins}
 	return record
 
 
