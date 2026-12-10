@@ -428,9 +428,26 @@ func _can_throw_front(hq: Dictionary, hex: String) -> bool:
 	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange), hq.mobility), hex)
 
 
+## OCS 12.3a：直接拖取算到补给站的距离，始终按轮式 MP 计。唯一例外是投递距离为
+## 步行或履带的指挥部——它按印值对应的移动类型计距。单位自身印的机动类型（步行、
+## 履带）不参与直接拖取计距，所以步兵也是按轮式 MP 走这条线（12.3d 的 ZOC 阻挡
+## 因此也一并生效）。
+func draw_mobility(unit_id: String, mobility: String) -> String:
+	if unit_id.is_empty():
+		return UnitModel.normalize_mobility(mobility)
+	var own: Variant = _find_headquarter(unit_id)
+	if own == null:
+		own = _find_boundary_headquarter(unit_id)
+	if own == null:
+		return "wheel"
+	return UnitModel.normalize_mobility(str(own.get("mobility", "wheel")))
+
+
 func can_use_dump(location: String, source: String, mobility := "wheel", unit_id := "") -> bool:
 	if not eligible(location) or not eligible(source):
 		return false
+	# 12.3a：直接拖取那一段按轮式 MP（或指挥部自己的投递距离类型）计距。
+	mobility = draw_mobility(unit_id, mobility)
 	var hq: Variant = _find_headquarter(unit_id)
 	if hq == null:
 		hq = _find_boundary_headquarter(unit_id)
@@ -460,6 +477,7 @@ func _direct_front_allows(unit_id: String, location: String, source: String) -> 
 
 
 func can_draw_dump(location: String, source: String, mobility := "wheel", unit_id := "") -> bool:
+	mobility = draw_mobility(unit_id, mobility)
 	var hq: Variant = _find_headquarter(unit_id)
 	if hq == null:
 		hq = _find_boundary_headquarter(unit_id)

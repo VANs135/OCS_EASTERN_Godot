@@ -34,6 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	var data: Dictionary = bundle.value
 	_check_facts(expect, data)
 	_check_trace(expect, data)
+	_check_draw_mobility(expect, data)
 
 
 static func _check_facts(expect: Callable, data: Dictionary) -> void:
@@ -118,3 +119,40 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 		summary[side] = [count, inside.size()]
 	expect.call(summary.axis == [314, 325], "01 轴心开局在补给 314/325 · 实 %s" % str(summary.axis))
 	expect.call(summary.soviet == [488, 490], "01 苏军开局在补给 488/490 · 实 %s" % str(summary.soviet))
+
+
+## OCS 12.3a／12.3d：直接拖取算到补给站的距离始终按轮式 MP；唯一例外是投递距离为
+## 步行或履带的指挥部。轮式补给路径不得穿过未经抵消的敌方 ZOC。
+static func _check_draw_mobility(expect: Callable, data: Dictionary) -> void:
+	var net: RefCounted = CampaignSupply.network(data, "soviet")
+	var leg_id := "campaign-setup:87"
+	var leg_hex := "D48.27"
+	var leg_dump := "D53.25"
+	expect.call(net.can_draw(leg_hex, leg_dump, "leg"),
+		"12.3a %s 按步行 MP 在 %s 的 5 格内" % [leg_hex, leg_dump])
+	expect.call(not net.can_draw(leg_hex, leg_dump, "wheel"),
+		"12.3a %s 到 %s 的轮式 MP 超出 5 格" % [leg_hex, leg_dump])
+	expect.call(str(net.draw_mobility(leg_id, "leg")) == "wheel",
+		"12.3a 普通步兵直接拖取的计距类型是轮式")
+	expect.call(not net.can_draw_dump(leg_hex, leg_dump, "leg", leg_id),
+		"12.3a 步兵直接拖取不再按自身步行 MP 放行 %s" % leg_dump)
+
+	var track_id := "campaign-setup:107"
+	expect.call(str(net.draw_mobility(track_id, "track")) == "wheel",
+		"12.3a 履带单位直接拖取的计距类型同样是轮式")
+	expect.call(not net.can_draw_dump("D47.22", "D50.27", "track", track_id),
+		"12.3a 履带单位直接拖取不再按履带 MP 放行 D50.27")
+
+	var zoc := {}
+	for hex: String in CampaignSupply.facts(data, "soviet").unnegatedEnemyZoc:
+		zoc[hex] = true
+	expect.call(zoc.has("D47.25"), "D47.25 是未抵消的敌方 ZOC 格")
+	expect.call(not net.allows("D47.25", "wheel") and net.allows("D47.25", "leg"),
+		"12.3d 未抵消敌 ZOC 只挡轮式补给路径，步行路径不受影响")
+	expect.call(net.reach(leg_hex, 5.0, "leg").has("D47.25"),
+		"12.3d 步兵按步行 MP 的补给路径原会穿过敌方 ZOC 格")
+
+	# 例外：Kessel 指挥部的投递距离是步行，直接拖取仍按步行计距。
+	var axis_net: RefCounted = CampaignSupply.network(data, "axis")
+	expect.call(str(axis_net.draw_mobility("campaign-setup:654", "wheel")) == "leg",
+		"12.3a 投递距离为步行的指挥部按步行计拖取距离")
