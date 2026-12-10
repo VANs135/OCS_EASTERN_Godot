@@ -14,6 +14,7 @@ const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_bar
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
@@ -162,6 +163,14 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if actor == "axis":
 		next = CampaignAirMission.displace_after_axis_entry(next, data)
 	progress["moved"] = moved
+	# OCS 4.5b：本次移动用到的抵消友军记进本阶段账本，阶段结束前不能再花 MP。
+	var locks: Array = (progress.get("zocLocks", []) as Array).duplicate()
+	for locked_id: String in checked.get("zocLocks", []):
+		if not locks.has(locked_id):
+			locks.append(locked_id)
+	# 只在真的用到抵消时才写字段，避免未发生抵消的存档平白多出一项。
+	if not locks.is_empty() or progress.has("zocLocks"):
+		progress["zocLocks"] = locks
 	progress.erase("activeTransport")
 	if transport:
 		var id: String = unit_ids[0]
@@ -239,12 +248,19 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 	for move: Dictionary in moves.values():
 		for edge: String in move.ferryCharges:
 			charges[edge] = float(charges.get(edge, 0)) + float(move.ferryCharges[edge])
+	# 4.5b：同堆各枚的抵消承担者合并，整次移动一起记进本阶段账本。
+	var zoc_locks := []
+	for move: Dictionary in moves.values():
+		for locked_id: String in move.get("zocLocks", []):
+			if not zoc_locks.has(locked_id):
+				zoc_locks.append(locked_id)
 	if CampaignVolga.ferry_capacity_error(state, charges) != "":
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 	if CampaignKherson.capacity_error(state, kherson_re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
 	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges,
-		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves}
+		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves,
+		"zocLocks": zoc_locks}
 
 
 ## 剧本级移动边界：目前只有 07「胡贝口袋」登记 `view.scenario.movementBounds`。
@@ -294,6 +310,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return _refuse("movement_unit", "请选择本方的地面算子")
+	# OCS 4.5b：本阶段承担过抵消 ZOC 的单位，不能再消耗 MP（战后推进、突围等不花 MP 的行动不受限）。
+	var ledger_value: Variant = state.get("groundMovement")
+	var ledger: Dictionary = ledger_value if ledger_value is Dictionary else {}
+	if (ledger.get("zocLocks", []) as Array).has(unit_id):
+		return _refuse("movement_zoc_negation", "该单位本阶段已用于抵消 ZOC，不能再消耗 MP")
 	var transport := CampaignExtenders.transport_on_board(unit, data)
 	if transport and (unit.get("extender") != null or cursor.get("phase") != "movement"):
 		return _refuse("movement_transport", "普通运输算子只能在本方移动段行进，延补队须先翻面")
@@ -496,8 +517,14 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var network := CampaignSupply.network_for(state, data, actor)
 		if not network.has_trace(from, _trace_mobility(unit)):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
+	# OCS 4.5b：轮式单位穿过已由友军抵消的敌方 ZOC 格，该格友方战斗单位承担抵消，
+	# 本阶段剩余时间不能再消耗 MP。
+	var negated: Array = []
+	if mobility == "wheel":
+		var raw_zoc: Array = facts.get("enemyZoc", [])
+		negated = SeriesZoc.negation_bearers([str(unit.get("hex", ""))] + path, raw_zoc, units, actor, unit_id)
 	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re,
-		"bridgeheadRe": bridgehead_re,
+		"bridgeheadRe": bridgehead_re, "zocLocks": negated,
 		"stopped": must_stop, "ferryCharges": ferry_charges}
 
 

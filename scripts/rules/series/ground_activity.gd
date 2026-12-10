@@ -20,6 +20,16 @@ static func activity(state: Dictionary) -> Dictionary:
 		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
 
 
+## OCS §4.5b — 本阶段承担过抵消 ZOC 的单位，阶段结束前不能再消耗 MP。
+static func zoc_negated(state: Dictionary) -> Array:
+	var list: Variant = activity(state).get("zocNegated", [])
+	return list if list is Array else []
+
+
+static func blocked_by_zoc_negation(state: Dictionary, unit_id: String) -> bool:
+	return zoc_negated(state).has(unit_id)
+
+
 static func airlifted(state: Dictionary) -> Array:
 	var list: Variant = activity(state).get("airlifted", [])
 	return list if list is Array else []
@@ -77,4 +87,6 @@ static func activity_snapshot(state: Dictionary) -> Dictionary:
 	var kept: Dictionary = activity(state).duplicate(true)
 	kept["spent"] = kept.get("spent", {}).duplicate()
 	kept["airlifted"] = kept.get("airlifted", []).duplicate()
+	if kept.has("zocNegated"):
+		kept["zocNegated"] = (kept["zocNegated"] as Array).duplicate()
 	return kept

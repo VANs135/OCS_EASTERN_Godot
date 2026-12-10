@@ -20,7 +20,8 @@ static func available(state: Dictionary, side: String, unit: Dictionary) -> bool
 		and UnitModel.MOBILITIES.has(UnitModel.normalize_mobility(unit.get("mobility", ""))) \
 		and Activity.can_move(unit, Phase.MOVEMENT) \
 		and (not Modes.has_reserve_marker(unit) or unit.get("released", false)) \
-		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
+		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id) \
+		and not Activity.blocked_by_zoc_negation(state, str(unit.get("id", "")))
 
 
 static func plan(state: Dictionary, side: String, id: String, board: Dictionary) -> Dictionary:
@@ -51,6 +52,14 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
 		for hex: String in Zoc.unnegated(Zoc.enemy_zoc(state.units, side, board.neighbors), friends):
 			stops[hex] = true
+	# OCS 5.8a：战略模式不得进入敌方 ZOC，友方抵消不解除这条限制（4.5a 把战略移动列为
+	# 不可抵消的动作）。入口按**原始** ZOC 判，而不是抵消后的集合。
+	var strategic: bool = Modes.is_strategic(unit)
+	var raw_zoc := {}
+	if strategic:
+		for hex: String in Zoc.enemy_zoc(state.units, side, board.neighbors):
+			raw_zoc[str(hex)] = true
+	var trace_supply: Variant = board.get("traceSupply")
 	var limit := Activity.allowance(unit, Phase.MOVEMENT)
 	var paths := {from: [from]}
 	var best := {from: 0.0}
@@ -60,6 +69,9 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 	var costs := Trace.bounded_reach([from], limit, allowed, neighbors,
 		func(a: String, b: String, spent: float) -> Variant:
 			if a != from and stops.has(a):
+				return null
+			# 5.8a：战略模式连进入敌方 ZOC 都不许，友军抵消不能解除。
+			if strategic and raw_zoc.has(b):
 				return null
 			var step: Variant = board.cost.call(state, unit, a, b)
 			if step == null or board.cost.call(state, unit, b, a) == null:
@@ -77,7 +89,18 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 			return total)
 	paths.erase(from)
 	costs.erase(from)
-	return Result.success({"from": from, "paths": paths, "costs": costs})
+	# 12.6e：战略模式的单位必须在有追溯补给的格内结束移动。没有补给网的作品不提供
+	# `traceSupply`，这时只能判 5.8a 的 ZOC 部分。
+	var blocked_reason := {}
+	if strategic and trace_supply is Callable:
+		for hex: String in paths.keys():
+			if (trace_supply as Callable).call(hex, unit):
+				continue
+			blocked_reason[hex] = "move:stratTrace"
+			paths.erase(hex)
+			costs.erase(hex)
+	return Result.success({"from": from, "paths": paths, "costs": costs,
+		"blockedReason": blocked_reason, "strategic": strategic})
 
 
 static func move(state: Dictionary, side: String, id: String, to: String, board: Dictionary) -> Dictionary:
@@ -85,10 +108,18 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	if not reach.ok:
 		return reach
 	if not reach.value.paths.has(to):
+		if (reach.value.get("blockedReason", {}) as Dictionary).has(to):
+			var reason := str(reach.value.blockedReason[to])
+			return Result.failure(reason, "战略模式必须在有追溯补给的格内结束移动")
 		return Result.failure("move:destination", "当前无法移动到该格")
 	var path: Array = reach.value.paths[to]
 	var cost: float = reach.value.costs[to]
 	var unit: Dictionary = state.units[id]
+	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位，它们本阶段不能再花 MP。
+	var negated_now: Array = []
+	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
+		negated_now = Zoc.negation_bearers(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
+			state.units, side, id)
 	unit.hex = to
 	if unit.get("location") is Dictionary:
 		unit.location = {"kind": "hex", "hex": to}
@@ -100,6 +131,12 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 		state["control"] = control
 	var activity := Activity.activity_snapshot(state)
 	activity.spent[id] = cost
+	if not negated_now.is_empty():
+		var locked: Array = activity.get("zocNegated", [])
+		for other_id: String in negated_now:
+			if not locked.has(other_id):
+				locked.append(other_id)
+		activity["zocNegated"] = locked
 	state["groundActivity"] = activity
 	var history: Array = state.get("groundMoves", [])
 	history.append({"unitId": id, "path": path, "cost": cost, "side": side, "turn": state.turn})

@@ -58,6 +58,32 @@ static func zoc_affects(action: String, raw: bool, negated: bool) -> bool:
 	return not negated
 
 
+## OCS v4.3 §4.5b — 穿过一个已由友军抵消的敌方 ZOC 格时，该格的友方战斗单位即承担抵消，
+## 本阶段剩余时间不能再消耗 MP。这里只算“承担抵消的人”：起点格不算（4.5b 末句：阶段
+## 开始时就在敌方 ZOC 内的单位离开该格不需要抵消），终点格也不算（停在 ZOC 格本身合法，
+## 不需要抵消）。移动者自己当然不承担。
+static func negation_bearers(path: Array, raw_zoc: Array, units: Dictionary, side: String,
+		mover_id: String) -> Array:
+	var zoc := {}
+	for hex: Variant in raw_zoc:
+		zoc[str(hex)] = true
+	var kept := {}
+	for index in range(1, maxi(path.size() - 1, 1)):
+		var hex := str(path[index])
+		if not zoc.has(hex):
+			continue
+		for id: String in units:
+			if id == mover_id:
+				continue
+			var unit: Dictionary = units[id]
+			if str(unit.get("side", "")) != side or unit.get("combat") != true:
+				continue
+			if str(unit.get("hex", "")) != hex:
+				continue
+			kept[id] = true
+	return _sorted(kept)
+
+
 static func _sorted(dictionary: Dictionary) -> Array:
 	var keys: Array = dictionary.keys()
 	keys.sort()
