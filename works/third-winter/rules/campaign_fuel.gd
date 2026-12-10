@@ -35,7 +35,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var profile := CampaignMovement.movement_profile(unit, data)
 	if not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")):
 		return Result.failure("fuel_not_needed", "当前面的机动类型不需要燃料补给")
-	if unit.get("fueled") == true or _has_bulk(state, unit_id):
+	if SeriesFuel.has_phase_fuel(state, unit) or _has_bulk(state, unit_id):
 		return Result.failure("fuel_not_needed", "这枚算子已经加过油")
 	var source_key := str(action.get("sourceKey", ""))
 	if source_key.is_empty():
@@ -49,6 +49,8 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not CampaignSupply.debit_dump(next, actor, source_hex, SeriesFuel.single_unit_tokens()):
 		return Result.failure("fuel_source", "该补给站没有足够的 T")
 	next.opening.units[unit_id].fueled = true
+	# OCS 12.5c-C：单独单位燃料补给只在当前阶段有效，进击/反应阶段要重新支付。
+	next.opening.units[unit_id].fueledPhase = SeriesFuel.phase_key(state)
 	return Result.success(next)
 
 

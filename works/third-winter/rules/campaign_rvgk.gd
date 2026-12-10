@@ -244,7 +244,7 @@ static func auto_boxes(state: Dictionary, data: Dictionary, mover_hex: String,
 			continue
 		if box_units(state, box_id).is_empty():
 			continue
-		if _distance(marker, mover_hex) <= AUTO_RANGE:
+		if _within(data, marker, mover_hex, AUTO_RANGE):
 			result.append(box_id)
 	return result
 
@@ -267,12 +267,14 @@ static func placed_hexes(state: Dictionary, data: Dictionary, box_id: String, ra
 		var hex := str(unit.get("hex", ""))
 		if hex != "":
 			occupied[hex] = true
+	var covered := reach(data, marker, radius)
+	var marker_panel := _panel(marker)
 	var result := []
 	for hex: Variant in markers_hexes:
 		var target := str(hex)
 		if occupied.has(target):
 			continue
-		if _distance(marker, target) <= radius:
+		if covered.has(target) or (_panel(target) == marker_panel and _distance(marker, target) <= radius):
 			result.append(target)
 	return result
 
@@ -351,8 +353,13 @@ static func release(state: Dictionary, data: Dictionary, box_id: String, placeme
 			return Result.failure("campaign_rvgk_wrong_box", "%s 不在 %s" % [unit_id, box_id])
 		if int(unit.get("rvgkTurn", -1)) == turn:
 			return Result.failure("campaign_rvgk_same_turn", "%s 本回合才进盒，不能同回合放出" % unit_id)
-		if hex == "" or _distance(marker, hex) > RELEASE_RANGE:
+		if hex == "" or not _within(data, marker, hex, RELEASE_RANGE):
 			return Result.failure("campaign_rvgk_bad_hex", "%s 的落点不在标记 %d 格内" % [unit_id, RELEASE_RANGE])
+		# 3.5d B 是往盘面上放单位：格式对但图上没有的格、敌方占据的格都不能放。
+		if not _playable(data, hex):
+			return Result.failure("campaign_rvgk_bad_hex", "%s 的落点不是本剧本的盘面格" % unit_id)
+		if _enemy_occupied(state, hex, side):
+			return Result.failure("campaign_rvgk_hex_occupied", "%s 的落点被敌方单位占据" % unit_id)
 		if int(unit.get("stepsLost", 0)) > 0:
 			return Result.failure("campaign_rvgk_not_full", "%s 未满员，不能主动释放（3.5d B）" % unit_id)
 		ids.append(unit_id)
@@ -404,7 +411,7 @@ static func force_release(state: Dictionary, data: Dictionary, box_id: String, p
 	var next: Dictionary = state.duplicate(true)
 	for id: String in ids:
 		var hex := str(by_id.get(id, ""))
-		if hex == "" or _distance(marker, hex) > AUTO_PLACE:
+		if hex == "" or not _within(data, marker, hex, AUTO_PLACE):
 			return Result.failure("campaign_rvgk_bad_hex", "%s 的落点不在标记 %d 格内" % [id, AUTO_PLACE])
 		var counter: Dictionary = next.opening.units[id]
 		counter["hex"] = hex
@@ -442,8 +449,10 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 			return Result.failure("campaign_rvgk_wrong_side", "%s 不属于 %s" % [unit_id, side])
 		if in_box(unit):
 			return Result.failure("campaign_rvgk_already_in_box", "%s 已经在盒里" % unit_id)
-		if _distance(marker, str(unit.get("hex", ""))) > ENTER_RANGE:
+		if not _within(data, marker, str(unit.get("hex", "")), ENTER_RANGE):
 			return Result.failure("campaign_rvgk_too_far", "%s 不在标记 %d 格内" % [unit_id, ENTER_RANGE])
+		if not strat_reachable(state, data, str(unit.get("hex", "")), marker, side):
+			return Result.failure("campaign_rvgk_no_path", "%s 没有能用战略模式走到标记的路径" % unit_id)
 		var counter: Dictionary = next.opening.units[unit_id]
 		counter.erase("hex")
 		counter["rvgkBox"] = box_id
@@ -668,6 +677,54 @@ static func marker_move(state: Dictionary, data: Dictionary, box_id: String, pat
 	return Result.success(charged.value)
 
 
+## 3.5c：入盒要求"能用战略模式走到标记"（OCS 5.8）。战略模式不得进入敌方 ZOC
+## （5.8a），也不得穿过敌方单位占据的格。邻接表没露出这两格时只能按 20 格判。
+static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: String, marker: String,
+		side: String) -> bool:
+	if from_hex == "" or marker == "":
+		return false
+	if from_hex == marker:
+		return true
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	if not neighbors.has(from_hex) or not neighbors.has(marker):
+		return true
+	var blocked := _strat_blocked(state, neighbors, side)
+	if blocked.has(from_hex):
+		return false
+	var seen := {from_hex: true}
+	var frontier := [from_hex]
+	while not frontier.is_empty():
+		var next_frontier := []
+		for at: String in frontier:
+			for raw: Variant in neighbors.get(at, []):
+				var to := str(raw)
+				if seen.has(to) or blocked.has(to):
+					continue
+				if to == marker:
+					return true
+				seen[to] = true
+				next_frontier.append(to)
+		frontier = next_frontier
+	return false
+
+
+## 战略模式不能进入的格：敌方单位所在格，加敌方战斗单位的相邻格（敌方 ZOC）。
+static func _strat_blocked(state: Dictionary, neighbors: Dictionary, side: String) -> Dictionary:
+	var blocked := {}
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) == side or _dead_unit(unit):
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		blocked[hex] = true
+		if unit.get("combat") == true:
+			for raw: Variant in neighbors.get(hex, []):
+				blocked[str(raw)] = true
+	return blocked
+
+
 ## 3.5a B：轴心战斗单位 10 格内为禁区；被 Kessel HQ 供给的单位不计。
 ## 只认 `combat`，不看 mode；Kessel HQ 自身不是“被它供给的单位”，仍会封锁。
 static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) -> bool:
@@ -677,7 +734,7 @@ static func _safe_from_axis(state: Dictionary, data: Dictionary, hex: String) ->
 			continue
 		if CampaignSupply.kessel_supplied(state, id):
 			continue
-		if _distance(hex, str(unit.get("hex", ""))) <= AXIS_SAFE_RANGE:
+		if _within(data, hex, str(unit.get("hex", "")), AXIS_SAFE_RANGE):
 			return false
 	return true
 
@@ -813,12 +870,14 @@ static func trigger_for_units(state: Dictionary, unit_ids: Array) -> bool:
 
 
 ## 3.5d A：沿整条路径逐格触发；起点不触发，离图盒格忽略。
+## `origin` 必须是**移动前**所在格：调用方此时单位已落到终点，若仍从盘面读 hex
+## 就会把终点误当起点跳过，终点首次进入 5 格圈的情形反而漏放。
 static func auto_release_path(state: Dictionary, data: Dictionary, path: Array,
-		unit_ids: Array, side: String = "soviet") -> Dictionary:
+		unit_ids: Array, side: String = "soviet", origin: String = "") -> Dictionary:
 	if not trigger_for_units(state, unit_ids):
 		return state
-	var start := ""
-	if not unit_ids.is_empty():
+	var start := origin
+	if start == "" and not unit_ids.is_empty():
 		start = str(state.get("opening", {}).get("units", {}).get(str(unit_ids[0]), {}).get("hex", ""))
 	var next := state
 	for raw: Variant in path:
@@ -872,6 +931,77 @@ static func _normalize(placements: Variant) -> Array:
 	if placements is Array:
 		return placements
 	return []
+
+
+## TTW 四张字母图的印刷格距只在本图内成立（A/B/C/D 之间 HexGrid 一律给 999）。
+## 盘面却是拼起来的：C62.0 与 D1.1、A62.0 与 B1.0 都是相邻格。所以 RVGK 的
+## 10／20／5／3 格半径走 `mapGraph.neighbors` 的邻接 BFS，与 AGS 投送距离同口径。
+static func reach(data: Dictionary, from_hex: String, radius: int) -> Dictionary:
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	if from_hex == "" or radius < 0 or not neighbors.has(from_hex):
+		return {}
+	var distances := {from_hex: 0}
+	var frontier := [from_hex]
+	for step in range(1, radius + 1):
+		var next_frontier := []
+		for at: String in frontier:
+			for raw: Variant in neighbors.get(at, []):
+				var to := str(raw)
+				if distances.has(to):
+					continue
+				distances[to] = step
+				next_frontier.append(to)
+		frontier = next_frontier
+		if frontier.is_empty():
+			break
+	return distances
+
+
+## 接缝感知的格距；不连通或超出 `limit` 时返回 `limit + 1`。
+static func map_distance(data: Dictionary, from_hex: String, to_hex: String, limit: int = 20) -> int:
+	if from_hex == to_hex:
+		return 0
+	var distances := reach(data, from_hex, limit)
+	if distances.has(to_hex):
+		return int(distances[to_hex])
+	return limit + 1
+
+
+## 半径判定：跨图只认邻接 BFS；同图内仍以印刷格距为准（数据包窗口可能只露出
+## 部分邻接表，用邻接缺失去否掉同格距会误伤）。
+static func _within(data: Dictionary, from_hex: String, to_hex: String, radius: int) -> bool:
+	if from_hex == to_hex:
+		return true
+	if reach(data, from_hex, radius).has(to_hex):
+		return true
+	return _panel(from_hex) == _panel(to_hex) and _distance(from_hex, to_hex) <= radius
+
+
+static func _panel(hex: String) -> String:
+	var text := hex.strip_edges()
+	return text.substr(0, 1).to_upper() if text.length() > 0 else ""
+
+
+## 落点必须是本剧本盘面上真有的格；`hexLayout` 缺失时退回邻接表的键集。
+static func _playable(data: Dictionary, hex: String) -> bool:
+	if hex == "" or hex.begins_with("off:"):
+		return false
+	var view: Dictionary = data.get("view", {})
+	var hexes: Dictionary = view.get("hexLayout", {}).get("hexes", {})
+	if hexes.is_empty():
+		hexes = view.get("mapGraph", {}).get("neighbors", {})
+	return hexes.has(hex)
+
+
+## 3.5d B 的落点不能是敌方单位占据的格。
+static func _enemy_occupied(state: Dictionary, hex: String, side: String) -> bool:
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) == side or _dead_unit(unit):
+			continue
+		if str(unit.get("hex", "")) == hex:
+			return true
+	return false
 
 
 ## TTW 四张字母图的印刷格距；通规 HexGrid 目前只认 Scorpion 的 S 图，这里按同一轴向公式算。

@@ -11,6 +11,7 @@ const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
@@ -175,7 +176,7 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 			"actionRating": 0 if strategic else unit.get("actionRating"),
 			"mobility": str(profile.get("mobility", "leg")), "allowance": allowance,
 			"mode": str(profile.get("mode", "combat")),
-			"fueled": unit.get("fueled") == true, "moved": finished,
+			"fueled": SeriesFuel.has_phase_fuel(state, unit), "moved": finished,
 			"reserve": unit.has("reserve"), "released": unit.get("released", false) == true,
 		})
 	return rows
@@ -344,6 +345,14 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:optional:%s" % [revision, rule],
 				"label": "启用可选规则 %s%s" % [rule, "（Operation Margarethe，苏军 +2 VP）" if rule == "4.1" else ""],
 				"actions": [{"type": "enable-campaign-optional-rule", "rule": rule}]})
+		# TTW 3.5c：苏军增援阶段可把标记 20 格内、战略模式走得到的在图单位整编放进盒。
+		if side == "soviet":
+			for box_id: String in CampaignRvgk.BOXES:
+				for ids: Array in CampaignReinforcement.rvgk_enter_groups(state, data, box_id):
+					rows.append({"key": "action:%d:rvgk-enter-%s-%d" % [revision, box_id, rows.size()],
+						"label": "进 %s 盒 · %d 个单位（3.5c）" % [box_id, ids.size()],
+						"actions": [{"type": CampaignReinforcement.ENTER_RVGK, "boxId": box_id,
+							"unitIds": ids}]})
 		if CampaignReinforcement.outstanding(progress).is_empty() and ready_rows == 0:
 			rows.append({"key": "action:%d:reinforcement-close" % revision,
 				"label": "完成增援日程（1.7）",
@@ -541,6 +550,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 						"label": "从 %s 盒放出 %d 个单位（3.5d）" % [box_id, plan.size()],
 						"actions": [{"type": "release-campaign-rvgk", "boxId": box_id,
 							"placements": plan}]})
+			rows.append_array(_overstack_rows(state, str(cursor.get("phasing", "")), revision))
 			rows.append({"key": "action:%d:movement-close" % revision, "label": "结束移动段（6.0）",
 				"actions": [{"type": "complete-campaign-ground-movement"}]})
 		elif str(state.get("movementSegment", "")) == "barrage":
@@ -725,7 +735,8 @@ static func _stack_action(state: Dictionary, data: Dictionary, side: String, sel
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex \
 				or unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"] \
 				or moved.has(id) or float(profile.get("allowance", 0)) <= 0.0 \
-				or (UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) and unit.get("fueled") != true):
+				or (UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) \
+					and not SeriesFuel.has_phase_fuel(state, unit)):
 			continue
 		ids.append(id)
 	if ids.size() < 2:
@@ -743,7 +754,8 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	var profile := CampaignMovement.movement_profile(unit, data)
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true \
-			or not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) or unit.get("fueled") == true:
+			or not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) \
+			or SeriesFuel.has_phase_fuel(state, unit):
 		return []
 	var rows := []
 	for source: Dictionary in CampaignFuel.sources(state, data, side, unit_id):
@@ -790,6 +802,25 @@ static func _rvgk_independent_rows(state: Dictionary, data: Dictionary, revision
 					% [ids.size(), int(plan.get("re", 0))],
 				"actions": [{"type": "release-campaign-rvgk", "boxId": box_id,
 					"placements": placements}]})
+	return rows
+
+
+## OCS 4.8a：超堆叠格的拥有者逐枚给出"摧毁"入口，降到 10 RE 后才能收口。
+static func _overstack_rows(state: Dictionary, side: String, revision: int) -> Array:
+	var rows := []
+	var over := CampaignMovement.overstacked(state, side)
+	if over.is_empty():
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for hex: String in over:
+		for id: String in units:
+			var unit: Dictionary = units[id]
+			if str(unit.get("side", "")) != side or unit.get("deadPile") == true \
+					or unit.get("combat") != true or str(unit.get("hex", "")) != hex:
+				continue
+			rows.append({"key": "action:%d:overstack-%s-%s" % [revision, hex, id],
+				"label": "摧毁 %s（%s 超堆叠 %d RE，4.8a）" % [id, hex, int(over[hex])],
+				"actions": [{"type": CampaignMovement.TYPE_DISCARD_OVERSTACK, "unitId": id}]})
 	return rows
 
 

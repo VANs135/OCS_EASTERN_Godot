@@ -166,9 +166,8 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 		and state.reinforcement.window.segment == "scheduled",
 		"关闭开局后进入常规增援日程段")
 	var schedule_actions: Array = view.get("actions", [])
-	expect.call(schedule_actions.size() == 1
-		and str(schedule_actions[0].get("label", "")).contains("Sov 193 Rifle Div"),
-		"日程段只列当前方的到期增援令")
+	var schedule_row := _row_with(schedule_actions, "Sov 193 Rifle Div")
+	expect.call(not schedule_row.is_empty(), "日程段只列当前方的到期增援令")
 	expect.call(int(session.revision()) == 4, "增援开局推进第四次修订")
 	var repeat: Dictionary = Campaign.submit(session.record(), "soviet",
 		{"id": "repeat-opening", "expectedRevision": 4,
@@ -176,7 +175,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call(not repeat.ok and str(repeat.get("errorCode", "")) == "campaign_reinforcement_opening_closed",
 		"增援开局不能重复关闭")
 
-	var begin: Dictionary = session.dispatch({"kind": "apply", "key": str(schedule_actions[0].get("key", ""))})
+	var begin: Dictionary = session.dispatch({"kind": "apply", "key": str(schedule_row.get("key", ""))})
 	expect.call(begin.ok, begin.get("errorMessage", "增援令进入放置态"))
 	var center: Array = data.view.hexLayout.hexes.get("B16.28", [])
 	var landed: Dictionary = session.dispatch({"kind": "board-left", "x": float(center[0]), "y": float(center[1])})
@@ -188,22 +187,20 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	expect.call((state.reinforcement.window.settledOrders as Array).has("campaign-reinforcement:3:1"),
 		"到达后写入 settledOrders")
 	view = session.view()
-	expect.call((view.get("actions", []) as Array).size() == 1
-		and str(view.get("actions")[0].get("label", "")).contains("完成增援日程"),
-		"日程结算完给关闭入口")
+	var close_row := _row_with(view.get("actions", []), "完成增援日程")
+	expect.call(not close_row.is_empty(), "日程结算完给关闭入口")
 	_assign_all_army_hqs(state)
 	var closed: Dictionary = session.dispatch({"kind": "apply",
-		"key": str(view.actions[0].get("key", ""))})
+		"key": str(close_row.get("key", ""))})
 	expect.call(closed.ok, closed.get("errorMessage", "增援日程可以关闭"))
 	state = session.state()
 	expect.call(state.reinforcement.window.segment == "supply", "关闭日程后进入补给段")
 	expect.call(int(session.revision()) == 6, "到达与关闭各推进一次修订")
 	view = session.view()
-	expect.call((view.get("actions", []) as Array).size() == 1
-		and str(view.get("actions")[0].get("label", "")).contains("掷补给表"),
-		"补给段先给掷表入口")
+	var roll_row := _row_with(view.get("actions", []), "掷补给表")
+	expect.call(not roll_row.is_empty(), "补给段先给掷表入口")
 	var supply_roll: Dictionary = session.dispatch({"kind": "apply",
-		"key": str(view.actions[0].get("key", ""))})
+		"key": str(roll_row.get("key", ""))})
 	expect.call(supply_roll.ok, supply_roll.get("errorMessage", "补给表可掷"))
 	state = session.state()
 	expect.call(state.reinforcement.window.supplyAward != null
@@ -271,6 +268,14 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	var late: Dictionary = session.dispatch({"kind": "command", "seat": "soviet",
 		"action": {"type": "determine-campaign-weather"}})
 	expect.call(not late.ok, "移动阶段天气命令不可用")
+
+
+## 在动作行里按标签片段找一条（3.5c 入盒等额外入口会改变行数，不能按下标取）。
+static func _row_with(rows: Array, label: String) -> Dictionary:
+	for raw: Variant in rows:
+		if raw is Dictionary and str((raw as Dictionary).get("label", "")).contains(label):
+			return raw
+	return {}
 
 
 static func _assign_all_army_hqs(state: Dictionary) -> void:

@@ -9,6 +9,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
@@ -98,7 +99,7 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 		if SeriesOverrun.allowance_refusal(allowance) != "":
 			return _refuse("overrun_mp", "每枚突袭攻方至少要有 3 MP：%s" % unit_id)
 		var mobility := str(profile.get("mobility", unit.get("mobility", "leg")))
-		if SeriesOverrun.mobility_fuel_refusal(mobility, unit.get("fueled", false)) != "":
+		if SeriesOverrun.mobility_fuel_refusal(mobility, SeriesFuel.has_phase_fuel(state, unit)) != "":
 			return _refuse("overrun_fuel", "机械化突袭须先加油：%s" % unit_id)
 		var hex := str(unit.get("hex", ""))
 		if SeriesOverrun.on_map_refusal(unit) != "":

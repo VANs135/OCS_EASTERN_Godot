@@ -15,6 +15,7 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
+const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
@@ -40,6 +41,9 @@ const TYPE_END_BREAKOUT := "complete-campaign-breakout"
 const TYPE_END_MOVEMENT := "complete-campaign-ground-movement"
 const TYPE_END_PHASE := "complete-campaign-movement-phase"
 const TYPE_RELEASE_RVGK := "release-campaign-rvgk"
+## OCS 4.8a：超堆叠由拥有者任选单位摧毁，降到 10 RE 才允许收口。
+const TYPE_DISCARD_OVERSTACK := "eliminate-campaign-overstack"
+const STACK_LIMIT_RE := 10
 const TYPE_FERRY_SUPPLY := "ferry-campaign-supply"
 const MODES := ["combat", "move", "strat", "reserve"]
 
@@ -92,6 +96,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return _set_mode(state, actor, action, data)
 	if kind == TYPE_RELEASE_RVGK:
 		return _release_rvgk(state, actor, action, data)
+	if kind == TYPE_DISCARD_OVERSTACK:
+		return _discard_overstack(state, actor, action, data)
 	if kind == TYPE_FERRY_SUPPLY:
 		return _ferry_supply(state, actor, action, data)
 	if kind != TYPE_MOVE:
@@ -197,7 +203,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 3.5d A：轴心战斗单位进入任一途经格的 5 格圈就整盒放出；不看 mode，
 	# 仅 Kessel HQ 供给的单位不计。
 	if actor == "axis":
-		next = CampaignRvgk.auto_release_path(next, data, path, unit_ids, "soviet")
+		next = CampaignRvgk.auto_release_path(next, data, path, unit_ids, "soviet",
+			str(checked.get("from", "")))
 	return Result.success(next)
 
 
@@ -258,7 +265,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 	if CampaignKherson.capacity_error(state, kherson_re):
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
-	return {"ok": true, "to": to, "enemyCombat": enemy_combat, "ferryCharges": charges,
+	return {"ok": true, "to": to, "from": first_hex, "enemyCombat": enemy_combat, "ferryCharges": charges,
 		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves,
 		"zocLocks": zoc_locks}
 
@@ -310,6 +317,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return _refuse("movement_unit", "请选择本方的地面算子")
+	# 3.5d A 的自动释放要用移动前起点判"首格进入"，先记下原格。
+	var origin_hex := str(unit.get("hex", ""))
 	# OCS 4.5b：本阶段承担过抵消 ZOC 的单位，不能再消耗 MP（战后推进、突围等不花 MP 的行动不受限）。
 	var ledger_value: Variant = state.get("groundMovement")
 	var ledger: Dictionary = ledger_value if ledger_value is Dictionary else {}
@@ -363,7 +372,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	if allowance <= prior_spent:
 		return _refuse("movement_allowance", "该算子没有移动力")
 	# OCS 12.5a：只有"履带/轮式 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
-	if unit.get("combat") != false and UnitModel.is_fuel_mobility(mobility) and unit.get("fueled") != true:
+	if unit.get("combat") != false and UnitModel.is_fuel_mobility(mobility) \
+			and not SeriesFuel.has_phase_fuel(state, unit):
 		return _refuse("movement_fuel", "履带/轮式 MP 的战斗单位需要先加油")
 	var weather := "dry"
 	var weather_state: Variant = state.get("weather")
@@ -523,7 +533,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	if mobility == "wheel":
 		var raw_zoc: Array = facts.get("enemyZoc", [])
 		negated = SeriesZoc.negation_bearers([str(unit.get("hex", ""))] + path, raw_zoc, units, actor, unit_id)
-	return {"ok": true, "spent": spent, "to": from, "enemyCombat": enemy_combat, "khersonRe": kherson_re,
+	return {"ok": true, "spent": spent, "to": from, "from": origin_hex,
+		"enemyCombat": enemy_combat, "khersonRe": kherson_re,
 		"bridgeheadRe": bridgehead_re, "zocLocks": negated,
 		"stopped": must_stop, "ferryCharges": ferry_charges}
 
@@ -737,6 +748,56 @@ static func _complete_breakout(state: Dictionary, actor: String) -> Dictionary:
 	return Result.success(next)
 
 
+## OCS 4.8a：任一环节或阶段结束时，一格战斗单位不得超过 10 RE（增援阶段豁免，13.6）。
+static func overstacked(state: Dictionary, side: String) -> Dictionary:
+	var totals := {}
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != side or unit.get("deadPile") == true:
+			continue
+		if unit.get("combat") != true:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or hex.begins_with("off:"):
+			continue
+		totals[hex] = int(totals.get(hex, 0)) + maxi(int(unit.get("currentRe", 1)), 1)
+	var bad := {}
+	for hex: String in totals:
+		if int(totals[hex]) > STACK_LIMIT_RE:
+			bad[hex] = int(totals[hex])
+	return bad
+
+
+## 4.8a：拥有者任选摧毁，直到该格回到 10 RE 以内。
+static func _discard_overstack(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var unit_id := str(action.get("unitId", ""))
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var unit: Dictionary = units.get(unit_id, {})
+	if unit.is_empty() or str(unit.get("side", "")) != actor:
+		return _refuse("movement_overstack_unit", "请选择本方的单位")
+	if unit.get("deadPile") == true:
+		return _refuse("movement_overstack_unit", "该单位已经在死亡堆")
+	var hex := str(unit.get("hex", ""))
+	if not overstacked(state, actor).has(hex):
+		return _refuse("movement_overstack", "该格没有超堆叠，不需要摧毁单位")
+	var next: Dictionary = state.duplicate(true)
+	var target: Dictionary = next.opening.units[unit_id]
+	target["hex"] = ""
+	target["deadPile"] = true
+	target["outOfSupply"] = false
+	target["currentRe"] = 0
+	target["stepsLost"] = int(target.get("printedSteps", 1))
+	return Result.success(next)
+
+
+static func _overstack_message(over: Dictionary) -> String:
+	var parts := []
+	for hex: String in over:
+		parts.append("%s %d RE" % [hex, int(over[hex])])
+	return "超堆叠须先摧毁单位降到 %d RE（4.8a）：%s" % [STACK_LIMIT_RE, "、".join(parts)]
+
+
 ## 6.0：结束移动段进入轰炸准备。轰炸本身与战斗仍未迁移。
 static func _complete_movement(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
@@ -744,6 +805,9 @@ static func _complete_movement(state: Dictionary, actor: String, data: Dictionar
 		return Result.failure("movement_wrong_side", "只有当前行动方可以结束移动段")
 	if str(state.get("movementSegment", "")) != "movement":
 		return Result.failure("movement_segment_closed", "当前不是普通移动段")
+	var overweight := overstacked(state, actor)
+	if not overweight.is_empty():
+		return Result.failure("movement_overstack", _overstack_message(overweight))
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var progress: Dictionary = state.get("groundMovement", {})
 	var network: RefCounted
@@ -770,6 +834,9 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 		return Result.failure("movement_barrage_open", "先结束普通移动段再关闭移动阶段")
 	if state.get("barrage") != null or not FrontBarrage.active(state).is_empty():
 		return Result.failure("front_barrage_pending", "先结束方面军炮兵标记及待决轰炸")
+	var over := overstacked(state, actor)
+	if not over.is_empty():
+		return Result.failure("movement_overstack", _overstack_message(over))
 	var next: Dictionary = state.duplicate(true)
 	# TTW 1.5b：整段未移动的舟桥使修复进度 +1，四回合后于下个移动阶段启用。
 	CampaignVolga.finish_repair_phase(next, actor, data)

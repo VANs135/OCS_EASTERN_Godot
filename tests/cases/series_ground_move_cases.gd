@@ -54,8 +54,9 @@ static func _test_wheel_negation_lock(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 轮式单位可借友军抵消穿过 ZOC"))
 	if not moved.ok:
 		return
-	var negated: Array = GroundActivity.zoc_negated(state)
-	expect.call(negated.has("f") and negated.has("g"), "4.5b 该格两个友方战斗单位都记入抵消账 · 实 %s" % str(negated))
+	var negated := [GroundActivity.blocked_by_zoc_negation(state, "f"),
+		GroundActivity.blocked_by_zoc_negation(state, "g")]
+	expect.call(negated[0] and negated[1], "4.5b 该格两个友方战斗单位都记入抵消账 · 实 %s" % str(negated))
 	expect.call(not GroundMovement.available(state, "soviet", state.units["f"]),
 		"4.5b 承担抵消的单位本阶段不能再移动")
 	var blocked := GroundMovement.plan(state, "soviet", "f", board)
@@ -74,7 +75,7 @@ static func _test_stop_in_zoc_needs_no_negation(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 停在被抵消的 ZOC 格合法"))
 	if not moved.ok:
 		return
-	expect.call(GroundActivity.zoc_negated(state).is_empty(),
+	expect.call(not GroundActivity.blocked_by_zoc_negation(state, "f"),
 		"4.5b 停在 ZOC 格不产生抵消账")
 	expect.call(GroundMovement.available(state, "soviet", state.units["f"]),
 		"4.5b 未被征用的友军仍可移动")

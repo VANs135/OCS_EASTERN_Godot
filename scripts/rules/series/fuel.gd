@@ -46,6 +46,27 @@ static func single_unit_tokens() -> int:
 	return int(Constants.value_of("fuel.singleUnitT"))
 
 
+## 12.5c(C)：单独单位燃料补给"只在当前阶段中有效"，所以先给阶段一个可比的标识：
+## 回合 + 行动方 + 阶段 + 段。`lateTurnSegment`/`movementSegment` 让同阶段的
+## 进击段与移动段分开算。
+static func phase_key(state: Dictionary) -> String:
+	var cursor: Dictionary = state.get("cursor", {})
+	return "%d:%s:%s:%s" % [int(cursor.get("turn", state.get("turn", 0))),
+		str(cursor.get("phasing", "")), str(cursor.get("phase", "")),
+		str(state.get("lateTurnSegment", state.get("movementSegment", "")))]
+
+
+## 12.5c(C)：带 `fueledPhase` 戳的油只在该阶段有效；编队油与指挥部油（12.5c-A/B）
+## 持续到本方清理阶段，没有阶段戳（旧档亦然），这里一律当有效。
+static func has_phase_fuel(state: Dictionary, unit: Dictionary) -> bool:
+	if unit.get("fueled") != true:
+		return false
+	var stamp := str(unit.get("fueledPhase", ""))
+	if stamp == "":
+		return true
+	return stamp == phase_key(state)
+
+
 ## 12.5c(A–B)：批量油只能在现行动作序列的移动段买（非解冻、无在结算战斗/轰炸）。
 static func bulk_window_open(kind: String, step_kind: String, phasing: String, phase: String,
 		side: String, has_combat: bool, has_barrage: bool, ground: String, combat_targets: int) -> bool:

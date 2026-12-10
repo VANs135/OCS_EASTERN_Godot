@@ -409,6 +409,7 @@ static func open_window(state: Dictionary, actor: String, data: Dictionary) -> D
 	for id: String in cleared:
 		if str(cleared[id].get("side")) == actor and cleared[id].get("fueled") == true:
 			cleared[id].fueled = false
+			cleared[id].erase("fueledPhase")
 	state.units = cleared
 	return {"trace": trace, "splits": splits, "fed": [], "attrition": null}
 

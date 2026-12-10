@@ -806,6 +806,10 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 	var marked_reserves: Dictionary = {}
 	for id: String in opening.units:
 		var unit: Dictionary = opening.units[id]
+		# 盒内/死亡堆的单位没有盘面格，渲染层一律跳过，别去读 unit.hex。
+		var unit_hex := str(unit.get("hex", ""))
+		if unit_hex == "":
+			continue
 		var definition := _definition(data, str(unit.get("definition", "")))
 		var asset: Variant = definition.get("faces", {}).get("combat")
 		var label: String = definition.get("name", id)
@@ -813,10 +817,10 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 			asset = definition.extenderProfile.get("face", asset)
 			label += " · 延补队"
 		var show_reserve: bool = unit.get("reserve") != null \
-			and not marked_reserves.has("%s:%s" % [unit.side, unit.hex])
+			and not marked_reserves.has("%s:%s" % [unit.side, unit_hex])
 		if show_reserve:
-			marked_reserves["%s:%s" % [unit.side, unit.hex]] = true
-		var counter := {"id": id, "hex": unit.hex, "asset": asset, "label": label,
+			marked_reserves["%s:%s" % [unit.side, unit_hex]] = true
+		var counter := {"id": id, "hex": unit_hex, "asset": asset, "label": label,
 			"badges": _ground_badges(unit, data, show_reserve,
 				state.kind == "playing" and Fuel.has_bulk_fuel(state, id))}
 		push.call(counter)

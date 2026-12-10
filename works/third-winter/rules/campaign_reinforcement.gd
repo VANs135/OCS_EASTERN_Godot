@@ -17,6 +17,10 @@ const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_pan
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
+const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+
+## TTW 3.5c：苏军增援阶段的"在图单位进 RVGK 盒"动作。
+const ENTER_RVGK := "enter-campaign-rvgk"
 
 static var _reinforcement_rules: Dictionary = {}
 
@@ -167,6 +171,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			and kind != "roll-campaign-replacements" and kind != "roll-campaign-special-replacement" \
 			and kind != CampaignPanzerLoss.TYPE_ROLL and kind != CampaignPanzerLoss.TYPE_CHOOSE \
 			and kind != Rumania.TYPE_ROLL \
+			and kind != ENTER_RVGK \
 			and not RebuildPhase.ACTION_TYPES.has(kind):
 		return Result.failure("campaign_action_unavailable", "这项增援操作尚未迁移")
 	var cursor: Dictionary = state.get("cursor", {})
@@ -198,6 +203,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return Result.failure("campaign_reinforcement_wrong_segment", "当前不是增援日程段")
 	if kind == "complete-scheduled-reinforcements":
 		return _complete(state, actor, data)
+	if kind == ENTER_RVGK:
+		return _enter_rvgk(state, actor, action, data)
 	if kind == "enable-campaign-optional-rule":
 		return _enable_optional(state, actor, action, data)
 	return _execute(state, actor, action, data, window)
@@ -429,6 +436,78 @@ static func _place_supply(state: Dictionary, actor: String, order: Dictionary, i
 	CampaignSupply.credit_dump(state, actor, hex, tokens)
 	_settle(state, str(order.id))
 	return Result.success(state)
+
+
+## TTW 3.5c：苏军增援阶段，标记 20 格内且能用战略模式走到的在图单位可以整编进盒；
+## 进盒不花燃料，编内卡车保持当前载量，记下入盒回合（同回合不得再放出）。
+static func _enter_rvgk(state: Dictionary, actor: String, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	if actor != "soviet":
+		return Result.failure("campaign_rvgk_side_only", "3.5c 只有苏军能把单位放进 RVGK 盒")
+	var box_id := str(action.get("box", action.get("boxId", "")))
+	var raw_ids: Variant = action.get("unitIds", [])
+	if box_id == "" or not raw_ids is Array or (raw_ids as Array).is_empty():
+		return Result.failure("campaign_rvgk_empty", "请选择要进盒的 RVGK 盒与单位")
+	return CampaignRvgk.enter(state, data, box_id, raw_ids, "soviet")
+
+
+## 3.5c 的候选清单：在图的苏军单位里，距该盒标记 20 格内且战略模式可达的那些。
+static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: String) -> Array:
+	var marker := CampaignRvgk.marker_hex(state, data, box_id)
+	if marker == "":
+		return []
+	var result := []
+	for id: String in state.get("opening", {}).get("units", {}):
+		var unit: Dictionary = state.opening.units[id]
+		if str(unit.get("side", "")) != "soviet" or CampaignRvgk.in_box(unit):
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		if not CampaignRvgk._within(data, marker, hex, CampaignRvgk.ENTER_RANGE):
+			continue
+		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet"):
+			continue
+		result.append(id)
+	result.sort()
+	return result
+
+
+## 入盒动作的成组方案：编队只有全部在图成员都够格才整编给出；独立单位逐个给出。
+static func rvgk_enter_groups(state: Dictionary, data: Dictionary, box_id: String) -> Array:
+	var candidates := rvgk_enter_candidates(state, data, box_id)
+	if candidates.is_empty():
+		return []
+	var allowed := {}
+	for id: String in candidates:
+		allowed[id] = true
+	var by_formation := {}
+	var singles := []
+	for id: String in candidates:
+		var unit: Dictionary = state.opening.units[id]
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			singles.append([id])
+			continue
+		var list: Array = by_formation.get(formation, [])
+		list.append(id)
+		by_formation[formation] = list
+	var groups := []
+	for formation: String in by_formation:
+		var complete := true
+		for other_id: String in state.get("opening", {}).get("units", {}):
+			var other: Dictionary = state.opening.units[other_id]
+			if str(other.get("formation", "")) != formation or str(other.get("side", "")) != "soviet":
+				continue
+			if CampaignRvgk.in_box(other) or str(other.get("hex", "")) == "":
+				continue
+			if not allowed.has(other_id):
+				complete = false
+				break
+		if complete:
+			groups.append(by_formation[formation])
+	groups.append_array(singles)
+	return groups
 
 
 static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:

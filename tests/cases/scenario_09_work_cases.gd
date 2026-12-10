@@ -14,6 +14,7 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 
 const S09 := "09-kirovograd-armor-defense"
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -725,6 +726,9 @@ static func _test_air_flak(expect: Callable) -> void:
 		{"id": "air-T", "kind": "aircraft", "side": "axis", "active": true,
 			"definition": "air:T", "location": {"kind": "off-map-air"}}]
 	tb.state.opening.pieces = tb.state.pieces
+	# 2.2f-A 要求反坦克空袭有合格观察员：轴心战斗单位贴住目标格。
+	tb.state.units["u-spot"] = _unit("land:id:29", "axis", "D14.31")
+	tb.state.opening.units["u-spot"] = tb.state.units["u-spot"]
 	tb_facts["_reroll_probe"] = FixedDice.new([6, 6, 1])
 	var tank_hit := _submit(tb, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
 		"aircraft": ["air-A", "air-T"]}, tb_facts, "air-tank-buster")
@@ -739,6 +743,52 @@ static func _test_air_flak(expect: Callable) -> void:
 				damaged[str(piece.get("id", ""))] = true
 		expect.call(damaged.has("air-T") and not damaged.has("air-A"),
 			"反坦克空袭的防空损失只落在反坦克机，不落在护航机")
+	# 2.2f-A：反坦克机“Require a spotter”，没有相邻本方战斗单位时不得宣告。
+	var no_spot := tb.duplicate(true)
+	no_spot.state.units.erase("u-spot")
+	no_spot.state.opening.units.erase("u-spot")
+	var missing_spot := _submit(no_spot, "axis", {"type": "declare-campaign-barrage",
+		"target": "D14.30", "aircraft": ["air-A", "air-T"]}, tb_facts, "air-tank-buster-no-spot")
+	expect.call(missing_spot.get("errorCode") == "barrage_tank_buster_spotter",
+		missing_spot.get("errorMessage", "反坦克空袭缺观察员时不宣告"))
+	# 2.2f-B：损失只能落在战斗值最高的战斗模式红/黄符号单位，普通符号与更低战斗值都被拒。
+	var loss_state: Dictionary = _late_record(facts, "movement", "axis").state
+	loss_state["barrage"] = {"target": "D14.30", "defender": "soviet", "lossesDue": 1,
+		"tankBuster": true, "batteries": [], "aircraft": [], "strength": 3.0,
+		"initialColumn": 0, "hedgehog": 0, "kind": "air"}
+	for pair: Array in [["t-armor", "armor", 5], ["t-mech", "mech", 7], ["t-plain", "other", 9]]:
+		var loss_unit := _unit("land:tb:%s" % str(pair[1]), "soviet", "D14.30")
+		loss_unit["combatClass"] = str(pair[1])
+		loss_unit["strength"] = int(pair[2])
+		loss_state.units[str(pair[0])] = loss_unit
+		loss_state.opening.units[str(pair[0])] = loss_unit
+	var takers: Array = CampaignCombat.tank_buster_loss_candidates(loss_state, "soviet",
+		"D14.30", facts)
+	expect.call(takers == ["t-mech"], "反坦克轰炸只把战斗值最高的黄符号单位算作损失承担者")
+	var to_plain: Dictionary = CampaignCombat.apply(loss_state.duplicate(true), "soviet",
+		{"type": "assign-campaign-barrage-loss",
+			"allocation": [{"unitId": "t-plain", "steps": 1}]}, facts)
+	expect.call(to_plain.get("errorCode") == "barrage_tank_buster_loss",
+		to_plain.get("errorMessage", "反坦克轰炸不许把损失分给普通符号单位"))
+	var to_armor: Dictionary = CampaignCombat.apply(loss_state.duplicate(true), "soviet",
+		{"type": "assign-campaign-barrage-loss",
+			"allocation": [{"unitId": "t-armor", "steps": 1}]}, facts)
+	expect.call(to_armor.get("errorCode") == "barrage_tank_buster_loss",
+		to_armor.get("errorMessage", "反坦克轰炸不许把损失分给低于最高战斗值的单位"))
+	var to_mech: Dictionary = CampaignCombat.apply(loss_state.duplicate(true), "soviet",
+		{"type": "assign-campaign-barrage-loss",
+			"allocation": [{"unitId": "t-mech", "steps": 1}]}, facts)
+	expect.call(to_mech.ok, to_mech.get("errorMessage", "反坦克轰炸可把损失分给最高战斗值单位"))
+	# 并列最高时任选其一都可承担。
+	var tie: Dictionary = loss_state.duplicate(true)
+	tie.units["t-armor"]["strength"] = 7
+	tie.opening.units["t-armor"]["strength"] = 7
+	expect.call(CampaignCombat.tank_buster_loss_candidates(tie, "soviet", "D14.30", facts) \
+		== ["t-armor", "t-mech"], "战斗值并列时两枚红/黄符号单位都是损失承担者")
+	var tie_loss: Dictionary = CampaignCombat.apply(tie, "soviet",
+		{"type": "assign-campaign-barrage-loss",
+			"allocation": [{"unitId": "t-armor", "steps": 1}]}, facts)
+	expect.call(tie_loss.ok, tie_loss.get("errorMessage", "并列最高时可选任意一枚承担损失"))
 
 
 static func _late_record(facts: Dictionary, phase: String, actor: String) -> Dictionary:

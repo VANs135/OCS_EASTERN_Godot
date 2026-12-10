@@ -71,6 +71,8 @@ const SEGMENTS := {
 	"exploitation": ["movement", "shooting", "ground-combat"],
 }
 const BARRAGE_PHASES := ["reaction", "combat", "exploitation"]
+# TTW 2.2f：红色（装甲）与黄色（机械化）符号，用 combatClass 代理。
+const TANK_BUSTER_SYMBOLS := ["armor", "mech"]
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {},
@@ -210,6 +212,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 			continue
 		unit.erase("disorganized")
 		unit.erase("fueled")
+		unit.erase("fueledPhase")
 		unit.erase("exploit")
 		unit.erase("exploitRating")
 	next.erase("combatTargets")
@@ -533,6 +536,10 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			tank_buster_definition = str(piece.get("definition", ""))
 	if tank_buster and not SpecialRules.tank_buster_target_ok(state, target, defender):
 		return Result.failure("barrage_tank_buster_target", "反坦克空袭只能轰炸含黄色/红色符号单位的目标格")
+	# 2.2f-A：反坦克机“Require a spotter”——没有合格观察员时任务不得宣告
+	# （与 10.0b 的普通轰炸不同，后者无观察员只是 -3 列）。
+	if tank_buster and not _has_spotter(state, actor, target, neighbors):
+		return Result.failure("barrage_tank_buster_spotter", "反坦克空袭必须有合格观察员（相邻本方战斗单位）")
 	# TTW 3.2a–3.2d：苏军不得贴地射击；任务格距 HQ ≤15；不同 Air Army 不得混编；
 	# Regrouping 方面军的飞机不得执行 Barrage 表任务。
 	var mission_error := CampaignAirMission.mission_error(state, data, actor, target, ids,
@@ -856,6 +863,36 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	return Result.success(next)
 
 
+## TTW 2.2f-B：反坦克轰炸后，苏军须让“战斗值最高的战斗模式红/黄符号单位”承担损失，
+## 并列最高时任选其一（可多枚分步）。红=装甲、黄=机械化，此处按 combatClass 判定。
+static func tank_buster_loss_candidates(state: Dictionary, defender: String, target: String,
+		data: Dictionary = {}) -> Array:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var best := -1
+	var ids: Array = []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != defender or unit.get("combat") != true:
+			continue
+		if str(unit.get("hex", "")) != target:
+			continue
+		if not str(unit.get("combatClass", "other")) in TANK_BUSTER_SYMBOLS:
+			continue
+		# 只有战斗模式（非行进、非战略模式）的单位此刻才带战斗值。
+		if unit.get("moveMode", false) == true or Modes.is_strategic(unit) \
+				or str(unit.get("mode", "combat")) != "combat":
+			continue
+		var strength := int(_face_stats(unit, definitions).get("strength", unit.get("strength", 0)))
+		if strength > best:
+			best = strength
+			ids = [id]
+		elif strength == best:
+			ids.append(id)
+	ids.sort()
+	return ids
+
+
 ## OCS 9.11c：轰炸损失由被轰炸方自由分配到目标格内战斗单位，必须恰好分配。
 static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary = {}) -> Dictionary:
@@ -865,6 +902,13 @@ static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary,
 	var current: Dictionary = barrage
 	if str(current.get("defender", "")) != actor:
 		return Result.failure("barrage_loss_side", "只有被轰炸方分配损失")
+	# TTW 2.2f-B：反坦克轰炸的损失只能落在战斗值最高的战斗模式红/黄符号单位上。
+	var takers: Array = []
+	if current.get("tankBuster", false) == true:
+		takers = tank_buster_loss_candidates(state, actor, str(current.get("target", "")), data)
+		if takers.is_empty():
+			return Result.failure("barrage_tank_buster_loss",
+				"目标格内没有可承担损失的战斗模式红/黄符号单位（2.2f-B）")
 	var allocation: Variant = action.get("allocation")
 	if not allocation is Array or (allocation as Array).is_empty():
 		return Result.failure("barrage_loss", "必须给出损失分配")
@@ -883,6 +927,9 @@ static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary,
 			return Result.failure("barrage_loss", "只能分配目标格内本方单位：%s" % unit_id)
 		if mapped.has(unit_id) or steps < 1 or steps > Losses.remaining(unit):
 			return Result.failure("barrage_loss", "损失分配不合法：%s" % unit_id)
+		if current.get("tankBuster", false) == true and not takers.has(unit_id):
+			return Result.failure("barrage_tank_buster_loss",
+				"反坦克轰炸的损失必须由战斗值最高的战斗模式红/黄符号单位承担（2.2f-B）")
 		mapped[unit_id] = steps
 		total += steps
 	if total != int(current.get("lossesDue", 0)):

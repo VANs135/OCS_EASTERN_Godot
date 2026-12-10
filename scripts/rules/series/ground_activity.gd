@@ -21,13 +21,9 @@ static func activity(state: Dictionary) -> Dictionary:
 
 
 ## OCS §4.5b — 本阶段承担过抵消 ZOC 的单位，阶段结束前不能再消耗 MP。
-static func zoc_negated(state: Dictionary) -> Array:
-	var list: Variant = activity(state).get("zocNegated", [])
-	return list if list is Array else []
-
-
 static func blocked_by_zoc_negation(state: Dictionary, unit_id: String) -> bool:
-	return zoc_negated(state).has(unit_id)
+	var list: Variant = activity(state).get("zocNegated", [])
+	return list is Array and (list as Array).has(unit_id)
 
 
 static func airlifted(state: Dictionary) -> Array:
