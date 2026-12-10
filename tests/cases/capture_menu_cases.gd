@@ -29,12 +29,12 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var pending: Dictionary = entry.value
 	expect.call(pending.get("capture") != null, "夺取面板前置为手动窗口")
-	## 归属是必然的：机场已经在进格时翻给夺取方，窗口只等位移安排。
+	## 归属是必然的：空军基地已经在进格时翻给夺取方，窗口只等位移安排。
 	var flipped := false
 	for base: Dictionary in pending.get("airBases", []):
 		if str(base.get("hex", "")) == str(scenario.get("hex", "")) and str(base.get("side", "")) == "soviet":
 			flipped = true
-	expect.call(flipped, "机场归属在进格时已自动改属夺取方，不等玩家确认")
+	expect.call(flipped, "空军基地归属在进格时已自动改属夺取方，不等玩家确认")
 	expect.call(Capture.needs_choice({"aircraft": [{"id": "a", "destinations": [{"kind": "off-map-air"}]}]}) == false,
 		"单落点飞机不需要玩家选择")
 	expect.call(Capture.needs_choice({"aircraft": [{"id": "a", "destinations": [{"kind": "hex", "hex": "s1.01"}, {"kind": "off-map-air"}]}]}) == true,
@@ -44,7 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(Capture.needs_choice({"aircraft": [], "extenders": [{"id": "e"}]}) == true,
 		"延补队崩塌需要玩家选择")
 	var owner := str((pending.get("capture", {}) as Dictionary).get("owner", ""))
-	expect.call(owner == "axis", "机场夺取窗口归原属方轴心")
+	expect.call(owner == "axis", "空军基地夺取窗口归原属方轴心")
 	## 原属方面板：只有结算行，且行载荷就是一份完整 settle-capture。
 	var owner_menu: Array = ScorpionView.menu_entries(pending, owner, {}, bundle)
 	expect.call(owner_menu.size() == 1, "夺取窗口待决时面板只列一项")

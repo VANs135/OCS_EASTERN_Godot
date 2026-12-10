@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 端到端会话集成用例：LocalSession.open + session.dispatch 验证本轮接入原生 08 对局的命令路由。
-## 覆盖：换面（战斗面↔移动面）、预备三命令合法/拒绝、七步战斗路由与步损落地、炮击接受/拒绝。
+## 覆盖：换面（战斗面↔移动面）、预备三命令合法/拒绝、七步战斗路由与步损落地、轰炸接受/拒绝。
 ## 期望值来自真实 08 数据包与 dist/godot 夹具；断言一律走 ctx.expect / ctx.compare。
 ## 入口契约：static func run(ctx: Dictionary) -> void。
 
@@ -187,20 +187,20 @@ static func _check_combat(ctx: Dictionary, bundle: Dictionary) -> void:
 	expect.call(session.state().get("combat") == null, "集成·战斗：结算后待决战斗清空")
 
 
-# ── 炮击：08-barrage.json 一条接受路径 + 一条拒绝路径，均经会话路由 ──
+# ── 轰炸：08-barrage.json 一条接受路径 + 一条拒绝路径，均经会话路由 ──
 
 static func _check_barrage(ctx: Dictionary, bundle: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var fixture := _read_dist("08-barrage.json")
 	var cases: Array = fixture.get("cases", [])
 	if cases.is_empty():
-		expect.call(false, "集成·炮击：08 炮击夹具可读")
+		expect.call(false, "集成·轰炸：08 轰炸夹具可读")
 		return
 	var accepted: Dictionary = {}
 	var rejected: Dictionary = {}
 	for entry: Dictionary in cases:
 		if entry.get("reject") != null:
-			# 优先选取声明阶段拒绝用例（待决炮击尚不存在，分配类拒绝无法在会话里复现）。
+			# 优先选取声明阶段拒绝用例（待决轰炸尚不存在，分配类拒绝无法在会话里复现）。
 			var reject_actions: Array = entry.get("actions", [])
 			if rejected.is_empty() or str(reject_actions[0].get("type", "")) == "declare-artillery-barrage":
 				rejected = entry
@@ -221,7 +221,7 @@ static func _check_barrage(ctx: Dictionary, bundle: Dictionary) -> void:
 			if str(action.get("type", "")) != "declare-artillery-barrage":
 				seat = str(session.state().get("barrage", {}).get("defender", "axis"))
 			var outcome: Dictionary = session.dispatch({"kind": "command", "seat": seat, "action": action})
-			expect.call(outcome.ok, "集成·炮击：路由可达 %s · %s" % [
+			expect.call(outcome.ok, "集成·轰炸：路由可达 %s · %s" % [
 				str(action.get("type", "")), str(outcome.get("errorMessage", ""))])
 			if not outcome.ok:
 				accepted_all = false
@@ -229,7 +229,7 @@ static func _check_barrage(ctx: Dictionary, bundle: Dictionary) -> void:
 			while session.state().get("reroll") is Dictionary:
 				var kept: Dictionary = session.dispatch({"kind": "command", "action": {
 					"type": "resolve-reroll", "decision": "keep"}})
-				expect.call(kept.ok, "集成·炮击：当前持有方确认骰面")
+				expect.call(kept.ok, "集成·轰炸：当前持有方确认骰面")
 				if not kept.ok:
 					accepted_all = false
 					break
@@ -237,8 +237,8 @@ static func _check_barrage(ctx: Dictionary, bundle: Dictionary) -> void:
 				break
 		if accepted_all:
 			expect.call(session.state().get("barrageHistory", []).size() > history_before,
-				"集成·炮击：结算写入炮击历史")
-			expect.call(session.state().get("barrage") == null, "集成·炮击：完成后待决炮击清空")
+				"集成·轰炸：结算写入轰炸历史")
+			expect.call(session.state().get("barrage") == null, "集成·轰炸：完成后待决轰炸清空")
 
 	if not rejected.is_empty():
 		var base: Dictionary = rejected.get("state", {}).duplicate(true)
@@ -252,8 +252,8 @@ static func _check_barrage(ctx: Dictionary, bundle: Dictionary) -> void:
 			var outcome: Dictionary = session.dispatch({"kind": "command", "seat": "soviet", "action": action})
 			var expected_code := str(rejected.get("reject", {}).get("code", ""))
 			expect.call(not outcome.ok and str(outcome.get("errorCode", "")) == expected_code,
-				"集成·炮击：拒绝 %s（实际 %s）" % [expected_code, str(outcome.get("errorCode", ""))])
-			expect.call(_state_same(session.state(), before), "集成·炮击：拒绝保持盘面")
+				"集成·轰炸：拒绝 %s（实际 %s）" % [expected_code, str(outcome.get("errorCode", ""))])
+			expect.call(_state_same(session.state(), before), "集成·轰炸：拒绝保持盘面")
 
 
 # ── 辅助 ──

@@ -37,10 +37,10 @@ static func source_open(data: Dictionary, side: String, date: String, source: Di
 		and int(source.column) <= int(data.entryEEastColumn))
 
 
-## §1.3：永久工事不可降低，通常建造仍走通规。
+## §1.3：永久环形工事不可降低，通常建造仍走通规。
 static func hedgehog_reduce_refusal(facts: Dictionary) -> Variant:
 	if facts.printedPermanent:
-		return {"code": "smolensk:permanent-hedgehog", "message": "印刷防御线的永久工事不可降低"}
+		return {"code": "smolensk:permanent-hedgehog", "message": "印刷防御线的永久环形工事不可降低"}
 	return null
 
 
@@ -50,10 +50,10 @@ static func hedgehog_build_refusal(facts: Dictionary, data: Dictionary) -> Varia
 	return null
 
 
-## §1.4：这里的盒指地图外机场与苏军边缘盒。
+## §1.4：这里的盒指地图外空军基地与苏军边缘盒。
 static func off_map_attack_refusal(facts: Dictionary) -> Variant:
 	if facts.offMapBox:
-		return {"code": "smolensk:off-map-combat", "message": "地图外盒内禁止战斗及炮击"}
+		return {"code": "smolensk:off-map-combat", "message": "地图外盒内禁止战斗及轰炸"}
 	return null
 
 

@@ -1,7 +1,7 @@
 extends RefCounted
 
-## TTW §3.3d-B 免费守势炮击：Regrouping 方面军边界内、可 trace 的守方在战斗序列
-## 第 2 步后，对每个攻击堆免费打一次 12-16 栏炮击；不花补给，按通规炮击表结算
+## TTW §3.3d-B 免费守势轰炸：Regrouping 方面军边界内、可 trace 的守方在战斗序列
+## 第 2 步后，对每个攻击堆免费打一次 12-16 栏轰炸；不花补给，按通规轰炸表结算
 ## （列位修正为 0，等价于 Open/密度 3 的基准列）。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -18,10 +18,10 @@ static func resolve(state: Dictionary, data: Dictionary, plan: Array, attacker_s
 		return Result.success({"state": state, "results": []})
 	var table: Dictionary = Barrage.table_for(data)
 	if table.is_empty():
-		return Result.failure("barrage_table", "缺少 OCS v4.3 炮击表")
+		return Result.failure("barrage_table", "缺少 OCS v4.3 轰炸表")
 	var index := BarrageResolution.match_row_index(table.get("columns", []), COLUMN_STRENGTH)
 	if index < 0:
-		return Result.failure("barrage_column", "炮击表没有 12-16 栏")
+		return Result.failure("barrage_column", "轰炸表没有 12-16 栏")
 	var next: Dictionary = state.duplicate(true)
 	var results := []
 	for raw: Variant in plan:
@@ -61,7 +61,7 @@ static func _ids_at(state: Dictionary, hex: String, side: String) -> Array:
 	return ids
 
 
-## 免费炮击由守方“代打”，损失按最高战斗强度优先、HQ 最后吃。
+## 免费轰炸由守方“代打”，损失按最高战斗强度优先、HQ 最后吃。
 static func _allocation(state: Dictionary, hex: String, side: String, loss: int) -> Dictionary:
 	if loss <= 0:
 		return {}

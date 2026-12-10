@@ -113,14 +113,14 @@ static func _check_stacks(ctx: Dictionary, data: Dictionary, view: Dictionary) -
 		if counter_ids.has("hedgehog:%s" % str(hedgehog.get("hex", ""))):
 			hedgehogs += 1
 	expect.call(hedgehogs == (data.opening.get("hedgehogs", []) as Array).size(),
-		"01 初设工事 %d 处全部上盘" % hedgehogs)
+		"01 初设环形工事 %d 处全部上盘" % hedgehogs)
 
 	var airfields := 0
 	for airbase: Dictionary in data.opening.get("airBases", []):
 		if counter_ids.has("airfield:%s:%s" % [str(airbase.get("side", "")), str(airbase.get("hex", ""))]):
 			airfields += 1
 	expect.call(airfields == (data.opening.get("airBases", []) as Array).size(),
-		"01 机场强度 %d 处全部上盘" % airfields)
+		"01 空军基地强度 %d 处全部上盘" % airfields)
 
 	var missing_dump := ""
 	for id: String in data.opening.dumps:
@@ -135,7 +135,7 @@ static func _check_stacks(ctx: Dictionary, data: Dictionary, view: Dictionary) -
 		if not placed:
 			missing_dump = id
 			break
-	expect.call(missing_dump == "", "01 地图内补给堆全部上盘%s" % (" · " + missing_dump if missing_dump else ""))
+	expect.call(missing_dump == "", "01 地图内补给站全部上盘%s" % (" · " + missing_dump if missing_dump else ""))
 
 
 ## 点击格心要重新投影高亮；点击与 08 的印刷网格无关。

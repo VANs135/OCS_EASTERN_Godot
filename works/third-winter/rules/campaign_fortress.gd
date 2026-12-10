@@ -2,8 +2,8 @@ extends RefCounted
 
 ## TTW 2.4a Fortress Units。
 ## 轴心可宣布其控制的主要/次要城市为要塞：敌战斗单位距城市任一格 ≤2 时、
-## 且池中有要塞单位时，在该城某格放 1 要塞单位＋1 级工事；Odessa/Kiev/Poltava
-## 可在另一格再放 1 个要塞单位（不加工事）。宣布后城内轴心地面单位不得自愿
+## 且池中有要塞单位时，在该城某格放 1 要塞单位＋1 级环形工事；Odessa/Kiev/Poltava
+## 可在另一格再放 1 个要塞单位（不加环形工事）。宣布后城内轴心地面单位不得自愿
 ## 移出城市（含后续入城者）。要塞状态持续到该城每格均苏控。
 
 const Result := preload("res://scripts/core/result.gd")

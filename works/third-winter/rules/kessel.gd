@@ -136,7 +136,7 @@ static func move_check(state: Dictionary, side: String, action: Dictionary, data
 			or str(state.get("turn", {}).get("step", {}).get("kind", "")) != "player-turn":
 		return Result.failure("kessel_window", "Kessel 行军只能在本方非解冻移动阶段进行")
 	if _has_phase_barrage(state):
-		return Result.failure("kessel_barrage", "本阶段已有炮击，不能再进行 Kessel 行军")
+		return Result.failure("kessel_barrage", "本阶段已有轰炸，不能再进行 Kessel 行军")
 	var unit_id := str(action.get("unitId", ""))
 	var unit: Dictionary = state.get("units", {}).get(unit_id, {})
 	var moved: Array = state.get("moved", [])

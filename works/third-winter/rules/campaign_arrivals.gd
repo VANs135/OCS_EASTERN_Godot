@@ -1,8 +1,8 @@
 extends RefCounted
 
-## 战役增援到达格的通用判定：固定格、方面军 HQ、轴心集团军/集团军群 HQ、机场。
+## 战役增援到达格的通用判定：固定格、方面军 HQ、轴心集团军/集团军群 HQ、空军基地。
 ## 对照 src/ttw/campaign/arrival-sites.ts。地图与 trace 事实由调用方投射成 sites，
-## 本模块只做“阵营 + 通道 + 敌占 + 机场容量”的纯判定，便于其他剧本复用。
+## 本模块只做“阵营 + 通道 + 敌占 + 空军基地容量”的纯判定，便于其他剧本复用。
 
 const INF := 999999
 
@@ -75,10 +75,10 @@ static func quantity_spec(order: Dictionary) -> Dictionary:
 	return channel
 
 
-## 返回 格 → 本单可放入的数量。固定格与 HQ 用 INF；机场用剩余活跃容量。
+## 返回 格 → 本单可放入的数量。固定格与 HQ 用 INF；空军基地用剩余活跃容量。
 ## sites 元素：{kind, side, hex, level?, inTrace?, detrainable?}
 ## graph 只在 4.1 这类点名地形通道里用（找山城格号、判西侧地图边缘）。
-## 掷骰到达的内层通道要按“完整到达令”递归：保留算子类型，机场/定额判定才认得出来。
+## 掷骰到达的内层通道要按“完整到达令”递归：保留算子类型，空军基地/定额判定才认得出来。
 static func _arrival_order(order: Dictionary, inner: Variant) -> Dictionary:
 	var wrapped := {"operation": {"kind": "arrival", "channel": inner}}
 	for key: String in ["counterKind", "definition", "ref", "side"]:

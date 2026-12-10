@@ -156,7 +156,7 @@ static func _test_reinforcement(expect: Callable) -> void:
 	expect.call(SeriesReinforcement.aircraft_stack_ok({"airbaseCapacity": 2, "aircraftInHex": 1}),
 		"飞机抵达按正常堆叠（§14.2a）")
 	expect.call(not SeriesReinforcement.aircraft_stack_ok({"airbaseCapacity": 2, "aircraftInHex": 2}),
-		"机场已满时飞机不能抵达")
+		"空军基地已满时飞机不能抵达")
 	expect.call(SeriesReinforcement.ezoc_entry_ok(false), "非港口入场可放在敌方 ZOC 内（§13.6b）")
 	expect.call(not SeriesReinforcement.ezoc_entry_ok(true), "港口入场仍受 ZOC 限制")
 	expect.call(SeriesReinforcement.rail_arrival_ok({"rail": true, "controlled": true}),

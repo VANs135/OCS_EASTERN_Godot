@@ -22,7 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	var planes: Array = game.state.units.values().filter(func(unit: Dictionary): return unit.kind == "aircraft")
 	compare.call(planes.size(), 7, "斯摩棱斯克运行 · 同型飞机按数量展开")
 	compare.call(game.state.dumps["axis:hex:05.27"].tokens, 20, "斯摩棱斯克运行 · 旧库 SP 转 T")
-	compare.call(game.state.airBases[0].hex, "19.28", "斯摩棱斯克运行 · 原机场位置")
+	compare.call(game.state.airBases[0].hex, "19.28", "斯摩棱斯克运行 · 原空军基地位置")
 	compare.call(game.state.phase, Phase.AIRCRAFT_REFIT, "斯摩棱斯克运行 · 由系列阶段顺序开局")
 	compare.call(game.state.control["19.27"], "soviet", "斯摩棱斯克运行 · 轴军未控制双格目标")
 	expect.call(game.advance().ok and game.state.phase == Phase.MOVEMENT, "斯摩棱斯克运行 · 剧本无增援，跳过增援")
@@ -34,7 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	var denied: Dictionary = game.move_plan(id)
 	compare.call(denied.get("errorCode", ""), "smolensk:fuel", "斯摩棱斯克运行 · 无油不得以轮式开拔")
 	var payments: Array = game.payment_sources(motor, 1)
-	expect.call(not payments.is_empty(), "斯摩棱斯克运行 · 通规直拖或 HQ 获取燃料")
+	expect.call(not payments.is_empty(), "斯摩棱斯克运行 · 通规直接拖取或 HQ 获取燃料")
 	if payments.is_empty():
 		return
 	var source: Dictionary = payments[0]

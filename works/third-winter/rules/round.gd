@@ -89,7 +89,7 @@ static func _retain(state: Dictionary, actor: String, action: Dictionary) -> Dic
 	var dump: Dictionary = state.dumps.get(dump_id, {})
 	if dump.is_empty() or str(dump.get("side")) != actor or str(dump.get("location")) != "on-map" \
 			or int(dump.get("tokens", 0)) < 4:
-		return Result.failure("initiative_supply", "保留主动权需要本方盘上补给堆的 1 SP")
+		return Result.failure("initiative_supply", "保留主动权需要本方盘上补给站的 1 SP")
 	state.dumps[dump_id] = {"side": dump.side, "tokens": int(dump.tokens) - 4, "location": "on-map"}
 	var next: Dictionary = state.turn.duplicate(true)
 	next.step = {"kind": "choose-order", "responder": actor, "retention": step.get("retention")}

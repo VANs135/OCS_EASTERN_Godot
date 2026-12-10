@@ -267,7 +267,7 @@ static func _record(data: Dictionary) -> Dictionary:
 	return record
 
 
-## 找：本方攻方 → 相邻敌战斗格 → 进格成本 ≤3 → 攻方补给堆付得起。
+## 找：本方攻方 → 相邻敌战斗格 → 进格成本 ≤3 → 攻方补给站付得起。
 static func _find_overrun(state: Dictionary, data: Dictionary) -> Dictionary:
 	var units: Dictionary = state.opening.units
 	var graph: Dictionary = data.view.mapGraph

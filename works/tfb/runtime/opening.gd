@@ -186,7 +186,7 @@ static func _place_aircraft(data: Dictionary, scenario_id: String) -> Dictionary
 			printed = entry
 		var hex := _world_hex(data, printed)
 		if not data.board.hexes.get(hex, {}).get("on_map", false):
-			return Result.failure("tfb:airbase-hex", "初设飞机机场不在图上：%s %s" % [ref, printed])
+			return Result.failure("tfb:airbase-hex", "初设飞机空军基地不在图上：%s %s" % [ref, printed])
 		aircraft["hex"] = hex
 		aircraft["mapGroup"] = _map_group(data, printed)
 		on_map[id] = aircraft

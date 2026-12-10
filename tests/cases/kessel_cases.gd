@@ -109,7 +109,7 @@ static func _check_kessel_move(expect: Callable, bundle: Dictionary) -> void:
 	var after_barrage := Kessel.move_check(barrage, "axis",
 		{"unitId": "setup:land:id:3967:1", "headquartersId": "setup:hq:id:4150:1", "path": ["s3.11"]}, bundle)
 	expect.call(not after_barrage.ok and str(after_barrage.get("errorCode", "")) == "kessel_barrage",
-		"本阶段已有炮击时不能再 Kessel 行军")
+		"本阶段已有轰炸时不能再 Kessel 行军")
 	var menu: Array = ScorpionView.menu_entries(_move_state(bundle), "axis",
 		{"unitId": "setup:land:id:3967:1", "hex": "s3.11"}, bundle)
 	expect.call(_count_type(menu, "kessel-move") == 1, "侧栏选中邻格时给出 Kessel 行军行")

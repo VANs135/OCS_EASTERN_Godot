@@ -46,7 +46,7 @@ static func single_unit_tokens() -> int:
 	return int(Constants.value_of("fuel.singleUnitT"))
 
 
-## 12.5c(A–B)：批量油只能在现行动作序列的移动段买（非解冻、无在结算战斗/炮击）。
+## 12.5c(A–B)：批量油只能在现行动作序列的移动段买（非解冻、无在结算战斗/轰炸）。
 static func bulk_window_open(kind: String, step_kind: String, phasing: String, phase: String,
 		side: String, has_combat: bool, has_barrage: bool, ground: String, combat_targets: int) -> bool:
 	if kind != "playing" or step_kind != "player-turn":

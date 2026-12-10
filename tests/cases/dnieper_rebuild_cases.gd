@@ -185,7 +185,7 @@ static func _check_mixed_payment(expect: Callable, data: Dictionary) -> void:
 			"同一命令扣除两种点数并完成落位")
 
 
-## TTW 1.7a / OCS 13.5：Pax 按步、Eq 按 AR、死堆落位、图上缩编原地恢复。
+## TTW 1.7a / OCS 13.5：Pax 按步、Eq 按 AR、死亡堆落位、图上缩编原地恢复。
 static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var state := _rebuild_state(data, "soviet", {"pax": 8})
 	var unit_id := _find_unit(data, state, "soviet", "Rifle Div")
@@ -198,12 +198,12 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var missing: Dictionary = CampaignRebuild.apply(state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax"}, data)
 	expect.call(not missing.ok and str(missing.get("errorCode", "")) == "campaign_rebuild_destination_required",
-		"死堆重建必须给落点")
+		"死亡堆重建必须给落点")
 
 	var rebuilt: Dictionary = CampaignRebuild.apply(state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": unit_id, "point": "pax",
 			"destination": {"kind": "rvgk", "key": "RVGK-1"}}, data)
-	expect.call(rebuilt.ok, rebuilt.get("errorMessage", "死堆步兵师可用 Pax 在 RVGK 重建"))
+	expect.call(rebuilt.ok, rebuilt.get("errorMessage", "死亡堆步兵师可用 Pax 在 RVGK 重建"))
 	if not rebuilt.ok:
 		return
 	var after: Dictionary = rebuilt.value
@@ -211,7 +211,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	expect.call(str(unit.get("rvgkBox", "")) == "RVGK-1" and str(unit.get("hex", "")) == ""
 		and int(unit.get("currentRe", 0)) == printed and int(unit.get("stepsLost", -1)) == 0
 		and unit.get("deadPile", false) != true and str(unit.get("mode", "")) == "combat",
-		"死堆重建落 RVGK 并恢复满编")
+		"死亡堆重建落 RVGK 并恢复满编")
 	expect.call(ReplacementBank.available(after, "soviet").pax == 8 - 2 * printed,
 		"步兵师按每步 2 Pax 扣账")
 
@@ -270,7 +270,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var eq_reduced: Dictionary = CampaignRebuild.apply(eq_state, "soviet",
 		{"type": "rebuild-campaign-unit", "counterId": "test:eq-div", "point": "eq", "eqAr": 1}, eq_data)
 	expect.call(not eq_reduced.ok and str(eq_reduced.get("errorCode", "")) == "campaign_rebuild_eq_dead_pile_only",
-		"TTW 1.7a：Eq 只从死堆重建，不补图上缩编")
+		"TTW 1.7a：Eq 只从死亡堆重建，不补图上缩编")
 
 	var cossack := _find_unit(data, _rebuild_state(data, "axis", {}), "axis", "Cos 454")
 	expect.call(cossack != "", "01 数据包含哥萨克骑兵团")
@@ -322,7 +322,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		if str(base.get("side", "")) == "soviet":
 			base_hex = str(base.get("hex", ""))
 			break
-	expect.call(not aircraft.is_empty() and base_hex != "", "01 数据包含苏军飞机与机场")
+	expect.call(not aircraft.is_empty() and base_hex != "", "01 数据包含苏军飞机与空军基地")
 	if not aircraft.is_empty() and base_hex != "":
 		aircraft["location"] = {"kind": "dead-pile"}
 		aircraft["stepsLost"] = 2
@@ -330,7 +330,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		var air_res: Dictionary = CampaignRebuild.apply(air_state, "soviet",
 			{"type": "rebuild-campaign-unit", "counterId": str(aircraft.get("id", "")), "point": "air",
 				"destination": {"kind": "airbase", "key": base_hex}}, data)
-		expect.call(air_res.ok, air_res.get("errorMessage", "Air 点数可在机场重建飞机"))
+		expect.call(air_res.ok, air_res.get("errorMessage", "Air 点数可在空军基地重建飞机"))
 		if air_res.ok:
 			var restored_air: Dictionary = {}
 			for piece: Variant in air_res.value.opening.pieces:
@@ -340,7 +340,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 			expect.call(str((restored_air.get("location", {}) as Dictionary).get("hex", "")) == base_hex
 				and int(restored_air.get("stepsLost", -1)) == 0
 				and restored_air.get("reduced", true) == false and restored_air.get("active", false) == true,
-				"飞机满步落到机场并激活")
+				"飞机满步落到空军基地并激活")
 			expect.call(ReplacementBank.available(air_res.value, "soviet").air == 0, "重建飞机扣 1 Air")
 
 	var fake_data := data.duplicate(true)
@@ -360,7 +360,7 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 		"拆分单位回池而非重建")
 
 
-## OCS 13.9-1：同格同印刷面的两个多步单位合并，步数封顶，移除位不产生死堆。
+## OCS 13.9-1：同格同印刷面的两个多步单位合并，步数封顶，移除位不产生死亡堆。
 static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 	var state := _rebuild_state(data, "soviet", {})
 	var unit_id := _find_unit(data, state, "soviet", "Rifle Div")
@@ -391,7 +391,7 @@ static func _check_consolidation(expect: Callable, data: Dictionary) -> void:
 			"合并后保留单位补足步数")
 		expect.call(merged.value.opening.units["test:remove"].get("consolidated", false) == true
 			and merged.value.opening.units["test:remove"].get("deadPile", false) != true,
-			"移除单位标记合并、不进死堆")
+			"移除单位标记合并、不进死亡堆")
 		expect.call(int(merged.value.lastConsolidation.overflowLost) == 0, "未溢出步数")
 
 	var busy := _rebuild_state(data, "soviet", {})

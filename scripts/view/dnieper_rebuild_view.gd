@@ -27,7 +27,7 @@ static func roster(options: Dictionary, state: Dictionary, data: Dictionary) -> 
 		var dead: bool = bool(counter.get("deadPile", false)) or location.get("kind") == "dead-pile"
 		var name := _name(data, counter, id)
 		rows.append({"id": id, "unitId": id, "hex": counter.get("hex", location.get("hex", "")),
-			"label": "%s（死堆）" % name if dead else name, "side": counter.get("side"),
+			"label": "%s（死亡堆）" % name if dead else name, "side": counter.get("side"),
 			"kind": counter.get("kind")})
 	return rows
 

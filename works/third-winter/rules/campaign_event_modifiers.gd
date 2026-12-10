@@ -2,7 +2,7 @@ extends RefCounted
 
 ## TTW §1.9 随机事件修正的消费端。
 ## `campaign_event_effects.gd` 只负责把事件写进 `state.campaign.events.modifiers`；
-## 本模块提供按回合读取的统一入口，供战斗、补给、铁路、替换、炮击各阶段消费。
+## 本模块提供按回合读取的统一入口，供战斗、补给、铁路、替换、轰炸各阶段消费。
 
 const MODS_PATH := ["campaign", "events", "modifiers"]
 const Borders := preload("res://works/third-winter/rules/borders.gd")
@@ -62,7 +62,7 @@ static func replacement_penalty(state: Dictionary, side: String, turn: int) -> i
 	return total
 
 
-## §1.9 铁路运力增减（RE）。
+## §1.9 铁路容量增减（RE）。
 static func rail_cap_delta(state: Dictionary, side: String, turn: int) -> float:
 	var total := 0
 	for raw: Variant in _rows(state, "railCapDelta"):
@@ -74,7 +74,7 @@ static func rail_cap_delta(state: Dictionary, side: String, turn: int) -> float:
 	return float(total)
 
 
-## §1.9 炮击费用折扣：{count, delta}；count 为可用次数。
+## §1.9 轰炸费用折扣：{count, delta}；count 为可用次数。
 static func barrage_cost_discount(state: Dictionary, side: String, turn: int) -> Dictionary:
 	for raw: Variant in _rows(state, "barrageCostDiscount"):
 		if not raw is Dictionary:
@@ -93,7 +93,7 @@ static func ar_bonus(unit: Dictionary, turn: int) -> int:
 	return int(unit.get("eventArBonus", 0))
 
 
-## §1.9 工事池（累积，不按回合清空）。
+## §1.9 环形工事池（累积，不按回合清空）。
 static func hedgehog_pool(state: Dictionary, side: String) -> int:
 	var pool: Variant = mods(state).get("hedgehogPool", {})
 	if not pool is Dictionary:
@@ -101,7 +101,7 @@ static func hedgehog_pool(state: Dictionary, side: String) -> int:
 	return int((pool as Dictionary).get(side, 0))
 
 
-## 战斗前消费一枚工事（守方在目标格自动获得 1 级工事）。
+## 战斗前消费一枚环形工事（守方在目标格自动获得 1 级环形工事）。
 static func take_hedgehog(state: Dictionary, side: String) -> bool:
 	var pool: Dictionary = mods(state).get("hedgehogPool", {})
 	if int(pool.get(side, 0)) <= 0:
@@ -112,7 +112,7 @@ static func take_hedgehog(state: Dictionary, side: String) -> bool:
 	return true
 
 
-## §1.9 破路标记：`{side, hex, turn, permanent}`；永久标记跨回合有效。
+## §1.9 运输破坏标记：`{side, hex, turn, permanent}`；永久标记跨回合有效。
 ## 标记只妨碍对方（OCS 14.8b），因此这里返回“敌方放的”标记；`side` 是通行方。
 static func trainbusting_hexes(state: Dictionary, side: String, turn: int) -> Array:
 	var hexes := []
@@ -130,9 +130,9 @@ static func trainbusting_hexes(state: Dictionary, side: String, turn: int) -> Ar
 	return hexes
 
 
-## TTW 1.9 R-53-54：罗马尼亚铁路全部视为永久破路；只妨碍轴心。
+## TTW 1.9 R-53-54：罗马尼亚铁路全部视为永久运输破坏；只妨碍轴心。
 ## 事件只写 `railTrainbusting`，这里按“进入罗马尼亚的铁路边”动态展开，
-## 不把整条罗马尼亚国境线误当破路区。
+## 不把整条罗马尼亚国境线误当运输破坏区。
 static func rail_trainbusting_active(state: Dictionary, turn: int) -> bool:
 	var row: Variant = mods(state).get("railTrainbusting", {})
 	return row is Dictionary and bool((row as Dictionary).get("rumania", false)) \

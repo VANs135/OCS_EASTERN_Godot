@@ -74,14 +74,14 @@ static func _test_surprise(expect: Callable) -> void:
 		"hedgehog": 3, "shift": 2, "band": "high"})
 	expect.call(Derivation.validate(steps).ok, "奇袭摊开通过校验")
 	var total_step: Dictionary = steps.filter(func(s): return str(s.label) == "奇袭掷骰修正后")[0]
-	expect.call(int(total_step.value) == 9 + 2 - 1, "奇袭只减 1，不按工事等级")
+	expect.call(int(total_step.value) == 9 + 2 - 1, "奇袭只减 1，不按环形工事等级")
 	var hedgehog_step: Dictionary = steps.filter(func(s): return str(s.label) == "环形工事（奇袭）")[0]
 	expect.call(int(hedgehog_step.value) == -1 and str(hedgehog_step.rule) == "§9.8",
-		"3 级工事在奇袭上仍是 −1，归 9.8")
+		"3 级环形工事在奇袭上仍是 −1，归 9.8")
 	var no_hedgehog: Array = Derivation.surprise({"surpriseDice": [4, 5], "ratingDifference": 0,
 		"shift": 0, "band": "none"})
 	expect.call(not no_hedgehog.any(func(s): return str(s.label).begins_with("环形工事")),
-		"无工事不列工事项")
+		"无环形工事不列环形工事项")
 	expect.call(not no_hedgehog.any(func(s): return str(s.label) == "横移 1d6"),
 		"未横移不列横移骰")
 	expect.call(no_hedgehog.any(func(s): return str(s.label) == "奇袭阈值" and str(s.rule) == "§9.8"),

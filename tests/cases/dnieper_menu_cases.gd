@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 地图右键菜单：初设预备、地面战斗宣告/结算、炮击宣告与守方后续。
+## 剧本 01 地图右键菜单：初设预备、地面战斗宣告/结算、轰炸宣告与守方后续。
 ## 菜单只产出操作结构，真正提交仍走 Campaign.submit。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
@@ -117,25 +117,25 @@ static func _check_barrage_menu(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var record := _record(data, "shooting")
 	var pick := _find_barrage(record.state, data)
-	expect.call(not pick.is_empty(), "炮击菜单找得到火炮/目标/补给组合")
+	expect.call(not pick.is_empty(), "轰炸菜单找得到火炮/目标/补给组合")
 	if pick.is_empty():
 		return
 	var selection := {"unitId": str(pick.unitId), "unitIds": [str(pick.unitId)]}
 	var menu := DnieperMenu.build(record.state, selection, data, "soviet",
 		str(pick.target), "", int(record.revision))
 	var declare := _find_menu({"menu": menu}, "declare-campaign-barrage")
-	expect.call(not declare.is_empty(), "右键敌格给出炮击")
+	expect.call(not declare.is_empty(), "右键敌格给出轰炸")
 	if declare.is_empty():
 		return
 	var tokens_before := int(record.state.supplyDumps.soviet[str(pick.dump)])
 	var fired := _submit(record, data, "soviet", declare.actions[0])
-	expect.call(fired.ok, fired.get("errorMessage", "炮击菜单项可提交"))
+	expect.call(fired.ok, fired.get("errorMessage", "轰炸菜单项可提交"))
 	if not fired.ok:
 		return
 	record = fired.value.record
-	expect.call(record.state.get("barrage") != null, "炮击宣告后进入待结算")
+	expect.call(record.state.get("barrage") != null, "轰炸宣告后进入待结算")
 	expect.call(int(record.state.supplyDumps.soviet.get(str(pick.dump), 0)) < tokens_before,
-		"炮击扣除具象堆补给")
+		"轰炸扣除具象堆补给")
 	var defender_menu := DnieperMenu.build(record.state, {}, data, "axis",
 		str(pick.target), "", int(record.revision))
 	var terrain_row := _first_menu(defender_menu, "choose-campaign-barrage-terrain")
@@ -157,9 +157,9 @@ static func _check_barrage_menu(ctx: Dictionary, data: Dictionary) -> void:
 			var assigned := _submit(record, data, "axis", loss_row.actions[0])
 			expect.call(assigned.ok, assigned.get("errorMessage", "守方损失可提交"))
 			expect.call(assigned.ok and assigned.value.record.state.get("barrage") == null,
-				"损失分配后炮击收口")
+				"损失分配后轰炸收口")
 	else:
-		expect.call(record.state.get("barrage") == null, "无损失时炮击自动收口")
+		expect.call(record.state.get("barrage") == null, "无损失时轰炸自动收口")
 
 
 static func _record(data: Dictionary, segment: String) -> Dictionary:

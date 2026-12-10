@@ -62,7 +62,7 @@ static func effective_mode(state: Dictionary) -> Variant:
 	return marker if marker != null else state.get("face", null)
 
 
-## 模式战斗/炮击/AR 数值效果；keepsCombatZoc 与 actionRatingFactor 由矩阵派生。
+## 模式战斗/轰炸/AR 数值效果；keepsCombatZoc 与 actionRatingFactor 由矩阵派生。
 static func ground_mode_effect(state: Dictionary) -> Dictionary:
 	var marker: Variant = active_marker(state)
 	var effect: Dictionary

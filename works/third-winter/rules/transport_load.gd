@@ -43,7 +43,7 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var dump: Dictionary = state.get("dumps", {}).get(key, {})
 	if action.get("type") == "load-transport":
 		if dump.get("side") != actor or dump.get("location") != "on-map" or int(dump.get("tokens", 0)) <= 0:
-			return Result.failure("transport_supply", "请选择同格有补给的本方补给堆")
+			return Result.failure("transport_supply", "请选择同格有补给的本方补给站")
 		var restricted := Dumps.unloaded_tokens(state, key, dump)
 		if SeriesTransport.stock_refusal(tokens, int(dump.tokens), restricted) \
 				or SeriesTransport.capacity_refusal(tokens, carried, points * 4):
@@ -59,7 +59,7 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 		for other: Dictionary in state.get("units", {}).values():
 			location_ok = location_ok or (other.get("combat") == true and other.get("side") == actor and other.get("hex") == unit.get("hex"))
 		if not location_ok:
-			return Result.failure("transport_destination", "请在本方战斗单位、机场或已有补给堆所在格卸货")
+			return Result.failure("transport_destination", "请在本方战斗单位、空军基地或已有补给站所在格卸货")
 	else:
 		return Result.failure("transport_action", "无法识别装卸操作")
 	return Result.success({"spent": spent, "cargo": carried, "key": key, "activity": activity, "current": current})

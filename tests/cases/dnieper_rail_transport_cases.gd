@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 铁路运输 13.3a–f 原生用例：运力表、RE 当量、复线/破路倍率、逐格路线合法性，
+## 剧本 01 铁路运输 13.3a–f 原生用例：运力表、RE 当量、复线/运输破坏倍率、逐格路线合法性，
 ## 以及登车/铁路移动/卸货三类动作的门槛与记账（§13.3b 窗口、§13.3a 运力、§13.3c 卸货格）。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
@@ -59,20 +59,20 @@ static func _check_cargo(expect: Callable) -> void:
 	]
 	var single := RailTransport.capacity_cost(cargo, false, false)
 	expect.call(single.equivalent == 1.5 and single.factor == 1.0 and single.cost == 1.5,
-		"单线无破路：1.5 RE × 1.0")
+		"单线无运输破坏：1.5 RE × 1.0")
 	var doubled := RailTransport.capacity_cost(cargo, false, true)
 	expect.call(doubled.factor == 0.5 and doubled.cost == 0.75, "全程复线减半")
 	var busted := RailTransport.capacity_cost(cargo, true, false)
-	expect.call(busted.factor == 2.0 and busted.cost == 3.0, "破路区翻倍")
+	expect.call(busted.factor == 2.0 and busted.cost == 3.0, "运输破坏区翻倍")
 	var both := RailTransport.capacity_cost(cargo, true, true)
-	expect.call(both.factor == 1.0 and both.cost == 1.5, "复线与破路相乘，只作用一次")
+	expect.call(both.factor == 1.0 and both.cost == 1.5, "复线与运输破坏相乘，只作用一次")
 
 
 static func _check_routes(expect: Callable, graph: Dictionary) -> void:
 	var broad := CampaignRailTransport.inspect(BROAD_PATH, graph, {}, "soviet")
 	expect.call(broad.get("ok") == true, "D55.5→…→D55.9 全程宽轨可通")
 	expect.call(broad.get("entirePathMultiTrack") == false, "该通道全程单线")
-	expect.call(broad.get("hasTrainbustingZone") == false, "无破路区")
+	expect.call(broad.get("hasTrainbustingZone") == false, "无运输破坏区")
 
 	var short := CampaignRailTransport.inspect(["D55.5"], graph, {}, "soviet")
 	expect.call(short.get("reason") == "rail-route-too-short", "单格路线拒绝")
@@ -101,7 +101,7 @@ static func _check_routes(expect: Callable, graph: Dictionary) -> void:
 	var busted := CampaignRailTransport.inspect(BROAD_PATH, graph, {}, "soviet",
 		{"trainbusting": {"D56.5": true}})
 	expect.call(busted.get("ok") == true and busted.get("hasTrainbustingZone") == true,
-		"破路区不阻断路线，只记倍率")
+		"运输破坏区不阻断路线，只记倍率")
 
 	var axis_double := CampaignRailTransport.inspect(["A10.26", "A10.25", "A11.25"], graph, {}, "axis")
 	expect.call(axis_double.get("ok") == true and axis_double.get("entirePathMultiTrack") == true,
@@ -142,7 +142,7 @@ static func _check_rail_artillery(expect: Callable) -> void:
 	expect.call(unloaded.ok, "铁路炮兵可在非卸车格卸货：" + str(unloaded.get("errorMessage", "")))
 
 
-## §13.3b：铁路运力只在移动阶段、只有行动方能用；登车不扣运力，运行才按当量扣。
+## §13.3b：铁路容量只在移动阶段、只有行动方能用；登车不扣运力，运行才按当量扣。
 static func _check_actions(expect: Callable) -> void:
 	var data := _fixture_data()
 
@@ -218,7 +218,7 @@ static func _check_actions(expect: Callable) -> void:
 	busting.railTransport = {"turn": 1, "side": "axis", "used": 0.0, "aboard": ["u1"], "moved": []}
 	var doubled: Dictionary = CampaignRailTransport.apply(busting, "axis",
 		{"type": CampaignRailTransport.TYPE_MOVE, "unitId": "u1", "path": ["h1", "h2"]}, data)
-	expect.call(doubled.ok and float(doubled.value.railTransport.used) == 4.0, "破路区运力翻倍")
+	expect.call(doubled.ok and float(doubled.value.railTransport.used) == 4.0, "运输破坏区运力翻倍")
 
 	var blocked := _fixture_state()
 	blocked.opening.units.e1 = {"side": "soviet", "hex": "h2", "combat": true, "kind": "land"}

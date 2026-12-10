@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 条款：§16.0a–§16.0h 环形工事（Hog）。
-## 只给等级、费用与资格；哪一格有工事、谁在建造、库存够不够，由作品层盘面给出。
+## 只给等级、费用与资格；哪一格有环形工事、谁在建造、库存够不够，由作品层盘面给出。
 
 const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
@@ -44,7 +44,7 @@ static func level_after_reduce(level: int) -> int:
 	return maxi(0, level - LEVELS_PER_TURN)
 
 
-## 16.0d — 防御掷骰修正等于等级（三级工事 -3）。
+## 16.0d — 防御掷骰修正等于等级（三级环形工事 -3）。
 static func combat_drm(level: int) -> int:
 	return -maxi(0, level)
 
@@ -54,22 +54,22 @@ static func surprise_drm(level: int) -> int:
 	return SURPRISE_DRM if level > 0 else 0
 
 
-## 16.0e — 有工事的格为格内战斗单位提供重型反坦克效果。
+## 16.0e — 有环形工事的格为格内战斗单位提供重型反坦克效果。
 static func grants_heavy_at(level: int) -> bool:
 	return level > 0
 
 
-## 16.0f — 阶段结束时预备模式单位不可在工事内。
+## 16.0f — 阶段结束时预备模式单位不可在环形工事内。
 static func reserve_can_stay(level: int) -> bool:
 	return level == 0
 
 
-## 16.0g — 同格不能超过一个工事。
+## 16.0g — 同格不能超过一个环形工事。
 static func may_place(existing: int) -> bool:
 	return existing < BASES_PER_HEX
 
 
-## 16.0 — 工事不可移动、从不需要补给。
+## 16.0 — 环形工事不可移动、从不需要补给。
 static func is_mobile() -> bool:
 	return false
 
@@ -83,6 +83,6 @@ static func is_combat_unit() -> bool:
 	return false
 
 
-## 16.0h — 战斗与轰炸的结果不缩减、也不能摧毁工事。
+## 16.0h — 战斗与轰炸的结果不缩减、也不能摧毁环形工事。
 static func survives_combat() -> bool:
 	return true

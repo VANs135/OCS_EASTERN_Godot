@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## OCS v4.3 §13.9 — 地面整编、编成互换与飞机合并的通规判定。
-## 本模块只回答“能不能合并、合并后剩几步”；错误码、落点、死堆与状态写入留在作品层。
+## 本模块只回答“能不能合并、合并后剩几步”；错误码、落点、死亡堆与状态写入留在作品层。
 ## 事实键与 packages/series/src/consolidation.ts 同义：印刷面、当前步数、位置、编成、货载。
 
 const MULTI_STEP := "not-a-multi-step-unit"
@@ -58,7 +58,7 @@ static func multi_step_plan(keep: Dictionary, remove: Dictionary) -> Dictionary:
 		"overflow_lost": total - steps_after}}
 
 
-## §13.9-2/3 — 用死堆中另一编成的同印刷面算子换回图上同型算子。
+## §13.9-2/3 — 用死亡堆中另一编成的同印刷面算子换回图上同型算子。
 static func formation_exchange_rejection(field: Dictionary, replacement: Dictionary) -> String:
 	if str(field.get("id", "")) == str(replacement.get("id", "")):
 		return "same-unit"

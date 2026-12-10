@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §4.8a 通规堆叠：上限与超堆判定在 `scripts/rules/series/stacking.gd`，
+## OCS v4.3 §4.8a 通规堆叠：上限与超堆叠判定在 `scripts/rules/series/stacking.gd`，
 ## `works/third-winter/rules/stacking.gd` 只保留专规覆盖点，不写死数值。
 
 const SeriesStacking := preload("res://scripts/rules/series/stacking.gd")
@@ -33,18 +33,18 @@ static func _test_constant(expect: Callable) -> void:
 		"工作层覆盖点引用通规堆叠模块")
 
 
-## 每格 10 RE 为限；只计战斗力单位的印刷 RE 减步损，非战斗算子免费堆叠，按方分算。
+## 每格 10 RE 为限；只计战斗单位的印刷 RE 减步损，非战斗算子免费堆叠，按方分算。
 static func _test_overstack(expect: Callable) -> void:
-	expect.call(SeriesStacking.overstacked_hexes(_state({}, {}), "axis").is_empty(), "空盘面无超堆")
+	expect.call(SeriesStacking.overstacked_hexes(_state({}, {}), "axis").is_empty(), "空盘面无超堆叠")
 	var exact := _state({"a": _unit("s1.01", 6, 0), "b": _unit("s1.01", 4, 0)}, {})
-	expect.call(SeriesStacking.overstacked_hexes(exact, "axis").is_empty(), "恰好 10 RE 不超堆")
+	expect.call(SeriesStacking.overstacked_hexes(exact, "axis").is_empty(), "恰好 10 RE 不超堆叠")
 	var over := _state({"a": _unit("s1.01", 6, 0), "b": _unit("s1.01", 5, 0)}, {})
 	var illegal: Array = SeriesStacking.overstacked_hexes(over, "axis")
-	expect.call(illegal.size() == 1, "11 RE 报出一格超堆")
+	expect.call(illegal.size() == 1, "11 RE 报出一格超堆叠")
 	if illegal.size() == 1:
 		var row: Dictionary = illegal[0]
 		expect.call(str(row.hex) == "s1.01" and int(row.re) == 11 and int(row.limit) == 10,
-			"超堆格返回格号、11 RE 与 10 RE 上限")
+			"超堆叠格返回格号、11 RE 与 10 RE 上限")
 	var stepped := _state({"a": _unit("s1.01", 6, 2), "b": _unit("s1.01", 6, 0)}, {})
 	expect.call(SeriesStacking.overstacked_hexes(stepped, "axis").is_empty(), "步损从印刷 RE 中扣除")
 	var civilian := _state({"a": _unit("s1.01", 10, 0), "b": _unit("s1.01", 10, 0, false)}, {})
@@ -69,13 +69,13 @@ static func _test_override_point(expect: Callable) -> void:
 	var fractional := _state({"a": _unit("s1.01", 10, 0), "b": _unit("s1.01", 0.5, 0)}, {})
 	var half := SeriesStacking.assert_phase_stacking(fractional, "axis")
 	expect.call(not half.ok and str(half.get("errorMessage")).contains("10.5/10"),
-		"半个 RE 计入超堆并保留在拒绝信息中")
+		"半个 RE 计入超堆叠并保留在拒绝信息中")
 	expect.call(WorkStacking.overstacked_hexes(over, "axis") == SeriesStacking.overstacked_hexes(over, "axis"),
-		"工作层覆盖点委托通规超堆判定")
+		"工作层覆盖点委托通规超堆叠判定")
 	expect.call(WorkStacking.assert_phase_stacking(over, "axis") == refused, "工作层覆盖点委托通规阶段判定")
 	var script: Script = load(WORK_PATH)
 	var constants: Dictionary = script.get_script_constant_map()
-	expect.call(not constants.has("LIMIT"), "工作层不再写死堆叠上限常量")
+	expect.call(not constants.has("LIMIT"), "工作层不再写死亡堆叠上限常量")
 
 
 static func _unit(hex: String, printed_re: float, steps_lost: int, combat := true,

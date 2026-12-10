@@ -1,8 +1,8 @@
 extends RefCounted
 
 ## TTW Scorpion 进格夺取（src/match/scorpion-capture.ts）。
-## 可夺取物：敌方补给堆、空军基地、停机飞机、非战斗运输队（含延补队）与敌方工事。
-## 本轮范围：地面控制记录、补给堆掷骰、工事降级、机场易手/苏军拆跑道、运输队夺取窗口与夺取历史。
+## 可夺取物：敌方补给站、空军基地、停机飞机、非战斗运输队（含延补队）与敌方环形工事。
+## 本轮范围：地面控制记录、补给站掷骰、环形工事降级、空军基地易手/苏军拆跑道、运输队夺取窗口与夺取历史。
 ## 飞机位移、延补队崩溃位移与运输队结算按 TS 同序处理。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -12,7 +12,7 @@ const Extender := preload("res://works/third-winter/rules/extender.gd")
 const SeriesCapture := preload("res://scripts/rules/series/capture.gd")
 const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
 
-## 运输队夺取表（packages/series/src/tables/capture.ts）；补给堆行在通规模块。
+## 运输队夺取表（packages/series/src/tables/capture.ts）；补给站行在通规模块。
 const CAPTURE_PERCENT := {
 	"trucks": [0, 0, 25, 50, 50, 75],
 	"wagons": [0, 0, 25, 50, 75, 100],
@@ -110,7 +110,7 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 	for plan: Dictionary in extender_plans:
 		var destinations: Array = plan.get("destinations", [])
 		if destinations.is_empty():
-			# TS 9.14d：射程内没有补给落点时，在原格翻回运输队，随后按普通运输队夺取。
+			# TS 9.14d：投递距离内没有补给落点时，在原格翻回运输队，随后按普通运输队夺取。
 			next = Extender.flip_in_place(next, str(plan.get("id", "")), hex_id)
 		else:
 			pending_extenders.append(plan)
@@ -177,7 +177,7 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 		var base: Dictionary = air_bases[index]
 		if str(base.get("side", "")) != str(objects.owner) or str(base.get("hex", "")) != hex_id:
 			continue
-		# TTW 2.2h — 苏军占领轴心机场时收走跑道算子，而不是把基地翻面归己。
+		# TTW 2.2h — 苏军占领轴心空军基地时收走跑道算子，而不是把基地翻面归己。
 		if side == "soviet" and base.get("strip") != null:
 			airstrip_removed = base.get("strip")
 			air_bases.remove_at(index)
@@ -221,7 +221,7 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 	var hedgehogs: Dictionary = (next.get("hedgehogs", {}) as Dictionary).duplicate(true)
 	var hedgehog_after: Variant = null
 	if hedgehog is Dictionary:
-		# OCS 9.14e 夺取工事；TTW 1.1b 再叠加夺取立减一级，不打夺取骰。
+		# OCS 9.14e 夺取环形工事；TTW 1.1b 再叠加夺取立减一级，不打夺取骰。
 		var after_level := SpecialCombat.hedgehog_level_after_capture(
 			int(hedgehog.get("level", 0)), hedgehog.get("permanent") == true)
 		hedgehog_after = {"side": side, "level": after_level} if after_level > 0 else null
@@ -253,7 +253,7 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 	settled["hedgehogs"] = hedgehogs
 	settled["capture"] = capture
 	settled["captureHistory"] = history
-	# 夺取本身是必然发生的：控制、补给堆、机场、工事在进格时就已改属，窗口只用来安排位移。
+	# 夺取本身是必然发生的：控制、补给站、空军基地、环形工事在进格时就已改属，窗口只用来安排位移。
 	# policy 三态：player（默认）只在真有位移选择时挂窗口；manual 一律挂窗口（TS 手动夹具口径）；
 	# auto 一律按 automatic_order 结清（AI/夹具）。
 	if capture != null:
@@ -345,7 +345,7 @@ static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictio
 			if taken_points < member_points or taken_tokens < member_tokens:
 				if destination == "":
 					return {"error": "capture_settle_displacement",
-						"message": "剩余运输队找不到射程内的位移格"}
+						"message": "剩余运输队找不到投递距离内的位移格"}
 				choice["displacedTo"] = destination
 			transports.append(choice)
 	var extenders: Array = []
@@ -429,7 +429,7 @@ static func settle(state: Dictionary, side: String, action: Dictionary, data: Di
 				allowed = pending_entry.get("destinations", [])
 				break
 		if not allowed.has(_hex_id(str(choice.get("destination", "")))):
-			return Result.failure("capture_settle_extender", "延补队崩溃落点须在射程内且有补给")
+			return Result.failure("capture_settle_extender", "延补队崩溃落点须在投递距离内且有补给")
 		selected_extenders[choice_id] = _hex_id(str(choice.get("destination", "")))
 	if extender_choices.size() != extenders.size() or selected_extenders.size() != extenders.size():
 		return Result.failure("capture_settle_extender", "须为每枚溃散延补队各选一个合法落点")
@@ -478,7 +478,7 @@ static func settle(state: Dictionary, side: String, action: Dictionary, data: Di
 			if (left > 0 or remaining_cargo > 0) \
 					and (at == "" or not can_displace(data, kind, hex_id, at)):
 				return Result.failure("capture_settle_displacement",
-					"剩余运输队与载货须落在射程内的空位移格")
+					"剩余运输队与载货须落在投递距离内的空位移格")
 			var source: Dictionary = (units.get(member_id, {}) as Dictionary).duplicate(true)
 			if source.is_empty():
 				return Result.failure("capture_settle_choice", "受影响的运输队不在盘面上")
@@ -548,7 +548,7 @@ static func can_displace(data: Dictionary, kind: String, from_hex: String, at: S
 
 
 ## placeCapacity：原属方整队留下时直接把算子 relocate；否则按 nation/kind 别名发一列新算子，
-## 装不下的载货落成补给堆（settleScorpionTransports 口径）。
+## 装不下的载货落成补给站（settleScorpionTransports 口径）。
 static func _place_capacity(pending: Dictionary, data: Dictionary, source: Dictionary, member: Dictionary,
 		kind: String, side: String, captor: String, owner: String, at: String, points: int, tokens: int,
 		history_length: int, phase: String) -> Dictionary:
@@ -608,7 +608,7 @@ static func _assert_air_ranges(aircraft: Array, data: Dictionary) -> Dictionary:
 	return Result.success(true)
 
 
-## airDestinations：跑道易手后本方基地中航程 2 倍以内（按六角距离）的格，外加场外机场盒。
+## airDestinations：跑道易手后本方基地中航程 2 倍以内（按六角距离）的格，外加场外空军基地盒。
 static func air_destinations(piece: Dictionary, reduced: bool, from_hex: String, air_bases: Array,
 		data: Dictionary) -> Array:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
@@ -652,7 +652,7 @@ static func _opponent(side: String) -> String:
 	return "soviet" if side == "axis" else "axis"
 
 
-## assertScorpionCaptor：格内有敌方物资/机场/工事时，须有一枚可进攻且非预备的进入单位。
+## assertScorpionCaptor：格内有敌方物资/空军基地/环形工事时，须有一枚可进攻且非预备的进入单位。
 static func _assert_captor(state: Dictionary, side: String, ids: Array) -> Dictionary:
 	for id: Variant in ids:
 		var unit: Dictionary = state.get("units", {}).get(str(id), {})
@@ -661,7 +661,7 @@ static func _assert_captor(state: Dictionary, side: String, ids: Array) -> Dicti
 		if unit.get("attackCapable") == true and unit.get("reserve") == null:
 			return Result.success(true)
 	return Result.failure("capture_attack_capable",
-		"进入有敌方物资、机场或工事的格需要一枚可进攻的单位")
+		"进入有敌方物资、空军基地或环形工事的格需要一枚可进攻的单位")
 
 
 ## rollScorpionTransportCapture：按卡车/车队分类各掷一枚夺取骰，返回分组窗口。

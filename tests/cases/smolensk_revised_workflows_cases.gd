@@ -20,7 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_forage(Match.start(42).value, expect)
 	_air(Match.start(42).value, expect)
 	var table := Tables.load_table("barrage", [Crt.series_table_dir()], "OCS v4.3 §10.0")
-	expect.call(table.ok, "火力缓存使用通规炮击表")
+	expect.call(table.ok, "火力缓存使用通规轰炸表")
 	if not table.ok:
 		return
 	var downgraded := Cache.shells(table.value.value, 26, 1, 2, 0, 2, true)
@@ -38,7 +38,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(volley.ok and volley.value.label == "8-11", "火炮计划由缓存支付后按通规取列")
 	if volley.ok:
 		var result := FireSupport.artillery_outcome(table.value.value, volley.value, [6, 6])
-		expect.call(result.ok and result.value.code == str(table.value.value.matrix[10][4]), "炮击双骰取末行")
+		expect.call(result.ok and result.value.code == str(table.value.value.matrix[10][4]), "轰炸双骰取末行")
 
 
 static func _air(game: RefCounted, expect: Callable) -> void:

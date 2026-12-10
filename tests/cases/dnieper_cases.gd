@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 剧本 01「第聂伯河战役」原生验收：这是覆盖全部专规的底座
 ## （A-D 四图、63 回合、774 条初设、104 架飞机、4 个方面军司令部、
-## RVGK/STE/KG、工事、Wrong Gauge、Pontoon Track Bridge 全在场）。
+## RVGK/STE/KG、环形工事、Wrong Gauge、Pontoon Track Bridge 全在场）。
 ## 本模块只吃 TS 导出的只读切片：初设包 + 逐边取费对照。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -85,24 +85,24 @@ static func _check_topology(expect: Callable, graph: Dictionary, hex_set: Dictio
 	expect.call(bad_edge == "", "01 格边两端互为目标邻格%s" % (" · " + bad_edge if bad_edge else ""))
 
 
-## 初设里的工事、机场、补给堆、补给源都必须落在可玩格上。
+## 初设里的环形工事、空军基地、补给站、补给源都必须落在可玩格上。
 static func _check_markers(expect: Callable, data: Dictionary, hex_set: Dictionary) -> void:
 	var opening: Dictionary = data.opening
 	var outside := ""
 	for hedgehog: Dictionary in opening.get("hedgehogs", []):
 		if not hex_set.has(str(hedgehog.get("hex", ""))):
-			outside = "工事 %s" % str(hedgehog.get("hex", ""))
+			outside = "环形工事 %s" % str(hedgehog.get("hex", ""))
 			break
 	if outside == "":
 		for base: Dictionary in opening.get("airBases", []):
 			if not hex_set.has(str(base.get("hex", ""))):
-				outside = "机场 %s" % str(base.get("hex", ""))
+				outside = "空军基地 %s" % str(base.get("hex", ""))
 				break
 	if outside == "":
 		for dump: Dictionary in opening.get("dumps", {}).values():
 			var hex := str(dump.get("hex", ""))
 			if hex != "" and not hex_set.has(hex):
-				outside = "补给堆 %s" % hex
+				outside = "补给站 %s" % hex
 				break
 	var sources: Dictionary = data.view.get("supplySources", {})
 	if outside == "":
@@ -115,10 +115,10 @@ static func _check_markers(expect: Callable, data: Dictionary, hex_set: Dictiona
 	var levels := {}
 	for hedgehog: Dictionary in opening.get("hedgehogs", []):
 		levels[int(hedgehog.get("level", 0))] = true
-	# 13 条初设工事 + B10 一带 5 处；初设一律 1 级，升级只来自施工。
+	# 13 条初设环形工事 + B10 一带 5 处；初设一律 1 级，升级只来自施工。
 	expect.call((opening.get("hedgehogs", []) as Array).size() == 18,
-		"01 初设工事 18 处 · 实 %d" % (opening.get("hedgehogs", []) as Array).size())
-	expect.call(levels.keys() == [1], "01 初设工事全为 1 级 · 级别 %s" % str(levels.keys()))
+		"01 初设环形工事 18 处 · 实 %d" % (opening.get("hedgehogs", []) as Array).size())
+	expect.call(levels.keys() == [1], "01 初设环形工事全为 1 级 · 级别 %s" % str(levels.keys()))
 
 
 ## 逐边取费：TS 是权威列，原生 terrain_cost.step_cost 必须逐条相等。

@@ -34,8 +34,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((data.opening.get("units", {}) as Dictionary).size() == 761, "03 导出 761 枚地面算子")
 	expect.call((data.opening.get("pieces", []) as Array).size() == 2, "03 在盘飞机 2 架")
 	expect.call((data.opening.get("pool", []) as Array).size() == 89, "03 保留 89 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 39, "03 机场标记 39 处")
-	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 15, "03 工事标记 15 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 39, "03 空军基地标记 39 处")
+	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 15, "03 环形工事标记 15 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 9, "03 铁路端点 9 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
 	var tokens := 0
@@ -81,7 +81,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.weather.get("ground", "")) == "mud", "03 首回合地面泥泞")
 	expect.call(str(state.weather.get("flight", "")) == "limited", "03 首回合有限飞行")
 	expect.call(int(state.get("totalTurns", 0)) == 6, "03 状态机回合上限 6")
-	expect.call(str(state.when.get("scenarioId", "")) == "03-red-thunder", "03 状态机场景号")
+	expect.call(str(state.when.get("scenarioId", "")) == "03-red-thunder", "03 状态空军基地景号")
 	expect.call(not Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "03 不做首回合跳表")
 
 

@@ -116,10 +116,10 @@ static func _test_carrier_refit(expect: Callable) -> void:
 		"aircraftOnboard": 2, "typeAllowed": false}).ok, "机型不符拒绝")
 
 
-## 18.2d：射程内有非航母水面舰时，水面舰不能炮击航母；岸防火炮不受限。
+## 18.2d：射程内有非航母水面舰时，水面舰不能轰炸航母；岸防火炮不受限。
 static func _test_carrier_bombard(expect: Callable) -> void:
 	expect.call(not Carriers.surface_ship_may_bombard_carrier({"source": "ship",
-		"nonCarrierSurfaceShipsInRange": true}).ok, "有非航母水面舰时不能炮击航母")
+		"nonCarrierSurfaceShipsInRange": true}).ok, "有非航母水面舰时不能轰炸航母")
 	expect.call(Carriers.surface_ship_may_bombard_carrier({"source": "ship",
 		"nonCarrierSurfaceShipsInRange": false}).ok, "无非航母水面舰时允许")
 	expect.call(Carriers.surface_ship_may_bombard_carrier({"source": "coastalArtillery",

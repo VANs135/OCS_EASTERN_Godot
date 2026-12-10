@@ -159,7 +159,7 @@ static func _place_supply(state: Dictionary, actor: String, action: Dictionary, 
 			else data.view.get("supplySources", {}).get(actor, [])
 		legal = candidates.has(hex) and control_of(state, hex, data) != enemy
 	if not legal:
-		return Result.failure("supply_destination", "补给只能放在补给源或本方地图外的机场盒")
+		return Result.failure("supply_destination", "补给只能放在补给源或本方地图外的空军基地盒")
 	var id := BoardContract.dump_id_off_map(actor, "air-box") if kind == "air-box" else BoardContract.dump_id(actor, hex)
 	var dump: Dictionary = state.dumps.get(id, {})
 	state.dumps[id] = {"side": actor, "location": "off-map" if kind == "air-box" else "on-map",

@@ -3,7 +3,7 @@ extends RefCounted
 ## 08 空军任务状态机（src/match/scorpion-air-operations.ts，OCS v4.3 §14.2f 七步）。
 ## 本切片覆盖：宣告机型（fighter-sweep / barrage / trainbusting / hip-shoot / base-transfer / transport / air-drop）、
 ## 飞向目标、拦截应答、空战（弃机 / 选攻方 / 选守方 / 空战掷骰）、Flak、对地轰炸、空运补给与地面单位卸载、
-## 空投、转场与返航、机场超容选择。Flak 损失栈按 TTW 2.2f(D) 支持反坦克筛选。
+## 空投、转场与返航、空军基地超容选择。Flak 损失栈按 TTW 2.2f(D) 支持反坦克筛选。
 ## 回合顺序：空战 → 拦截 → Flak → 任务结算 → 返航；每一步都把 `step` 写回 `airMission`，
 ## 由会话层按 `step.actor` 决定由谁应答。
 
@@ -48,7 +48,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.failure("air_action_unsupported", "该空军动作尚未接入本切片")
 
 
-## `finishScorpionAirBarrage`：炮击结算完毕后把被挂起的任务交还航空层。
+## `finishScorpionAirBarrage`：轰炸结算完毕后把被挂起的任务交还航空层。
 static func finish_air_barrage(state: Dictionary) -> Dictionary:
 	var mission: Variant = state.get("airMission")
 	if not mission is Dictionary:
@@ -129,22 +129,22 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 	var target_kind := "units"
 	if action.has("targetKind"):
 		if kind == "trainbusting":
-			return Result.failure("air_barrage_target", "破路任务不接受目标类型")
+			return Result.failure("air_barrage_target", "运输破坏任务不接受目标类型")
 		target_kind = str(action.get("targetKind", ""))
 		if target_kind != "units" and target_kind != "air-base":
-			return Result.failure("air_barrage_target", "空中炮击目标类型无效")
+			return Result.failure("air_barrage_target", "空中轰炸目标类型无效")
 	var target := AirBases.normalize_base(action.get("target"))
 	if target.is_empty():
 		return Result.failure("air_target", "选择合法的任务目标")
 	if is_strike and (str(target.get("kind", "")) != "hex" \
 			or (AirMission.bombing_hex_limit_per_phase(kind) > 0 and fired.has(str(target.get("hex", ""))))):
-		return Result.failure("air_barrage_target", "选择本阶段尚未炮击过的地图目标")
+		return Result.failure("air_barrage_target", "选择本阶段尚未轰炸过的地图目标")
 	var enemy := _opponent(actor)
 	if kind == "fighter-sweep":
-		# TTW 2.2c：整张蝎式地图归轴心空军指挥，扫荡只认可敌方机场上的 Active 敌机。
+		# TTW 2.2c：整张蝎式地图归轴心空军指挥，扫荡只认可敌方空军基地上的 Active 敌机。
 		if str(target.get("kind", "")) != "hex" or not _enemy_base(state, enemy, str(target.get("hex", ""))) \
 				or not AirInterception.sweep_target_ok(AirBases.active_at(state, enemy, target).size()):
-			return Result.failure("air_sweep_target", "扫荡目标须为有 Active 敌机的敌方机场")
+			return Result.failure("air_sweep_target", "扫荡目标须为有 Active 敌机的敌方空军基地")
 	elif kind == "base-transfer":
 		var landing_ok := false
 		for base: Dictionary in AirBases.friendly_bases(state, actor):
@@ -152,7 +152,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 				landing_ok = true
 				break
 		if not landing_ok:
-			return Result.failure("air_transfer_target", "转场目的地须为本方机场")
+			return Result.failure("air_transfer_target", "转场目的地须为本方空军基地")
 	elif kind == "air-drop":
 		if str(target.get("kind", "")) != "hex":
 			return Result.failure("airdrop_target", "空投目标须为地图格")
@@ -163,7 +163,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 				destination_ok = true
 				break
 		if not destination_ok or str(target.get("kind", "")) != "hex":
-			return Result.failure("air_cargo_target", "空运目的地须为本方地图机场")
+			return Result.failure("air_cargo_target", "空运目的地须为本方地图空军基地")
 	var drop: Variant = null
 	if is_airdrop:
 		var prepared := Airdrop.prepare(state, actor, target, action.get("cargoUnitIds", []), data)
@@ -173,7 +173,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		if (action.get("flightModes", []) as Array).any(func(entry: Variant) -> bool:
 				return entry is Dictionary and str(entry.get("mode", "")) == "extended") \
 				and not _friendly_base_at(state, actor, target):
-			return Result.failure("airdrop_extended", "双倍航程的空投机必须落在本方目标机场")
+			return Result.failure("airdrop_extended", "双倍航程的空投机必须落在本方目标空军基地")
 	var modes := AirTransport.modes_from_action(action)
 	if not (action.get("flightModes", []) as Array).is_empty() and modes.is_empty():
 		return Result.failure("air_cargo_mode", "空运运力模式无效")
@@ -516,7 +516,7 @@ static func _resolve_air_mission(state: Dictionary, mission: Dictionary, data: D
 				break
 	var target: Dictionary = mission.get("target", {})
 	var planes: Array = _active_mission_aircraft(resolved, mission)
-	# 14.4a：这类任务此刻是否受防空，交给通规集判一份（轰炸/低空扫射/破路恒受；
+	# 14.4a：这类任务此刻是否受防空，交给通规集判一份（轰炸/低空扫射/运输破坏恒受；
 	# 空运/空投/转场只在敌巡逻区内受；扫荡与拦截永不受）。
 	if str(target.get("kind", "")) != "hex" or planes.is_empty() \
 			or not AirMission.flak_affects(str(mission.get("kind", "")), mission.get("patrol") == true):
@@ -759,14 +759,14 @@ static func _close_air_mission(state: Dictionary, mission: Dictionary) -> Dictio
 	return Result.success(next)
 
 
-# ---------- 机场超容 ----------
+# ---------- 空军基地超容 ----------
 
 static func _settle_capacity(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var choice: Variant = state.get("airfieldCapacityChoice")
 	if not choice is Dictionary:
-		return Result.failure("airfield_capacity", "当前没有机场超容选择")
+		return Result.failure("airfield_capacity", "当前没有空军基地超容选择")
 	if str(choice.get("side", "")) != actor:
-		return Result.failure("airfield_capacity", "由机场所属玩家选择超额飞机")
+		return Result.failure("airfield_capacity", "由空军基地所属玩家选择超额飞机")
 	var unit_ids: Array = action.get("unitIds", [])
 	var ids := {}
 	for id: Variant in unit_ids:
@@ -779,7 +779,7 @@ static func _settle_capacity(state: Dictionary, actor: String, action: Dictionar
 		eligible[str(piece.get("id", ""))] = true
 	for id: String in ids:
 		if not eligible.has(id):
-			return Result.failure("airfield_capacity", "只能选择该机场的 Active 本方飞机")
+			return Result.failure("airfield_capacity", "只能选择该空军基地的 Active 本方飞机")
 	var next: Dictionary = state.duplicate(true)
 	var pieces: Array = []
 	for piece: Dictionary in (state.get("pieces", []) as Array):
@@ -866,7 +866,7 @@ static func _flight_counts(state: Dictionary) -> Dictionary:
 	return counts
 
 
-## OCS 10.0e / scorpionRegularBarrageTargets：本阶段已被常规炮击占用的格。
+## OCS 10.0e / scorpionRegularBarrageTargets：本阶段已被常规轰炸占用的格。
 static func _regular_targets(state: Dictionary) -> Dictionary:
 	var targets := {}
 	var cursor: Dictionary = state.get("cursor", {})

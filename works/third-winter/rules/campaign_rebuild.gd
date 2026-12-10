@@ -183,7 +183,7 @@ static func _rebuild(state: Dictionary, actor: String, action: Dictionary, data:
 	var destination: Variant = action.get("destination")
 	if not in_dead:
 		if _counter_hex(counter) == "" or str(counter.get("rvgkBox", "")) != "":
-			return _fail("campaign_rebuild_not_on_map", "只有死堆或图上缩编单位可以重建")
+			return _fail("campaign_rebuild_not_on_map", "只有死亡堆或图上缩编单位可以重建")
 		if steps_before >= printed:
 			return _fail("campaign_rebuild_not_reduced", "满编单位不需要重建")
 		if destination is Dictionary and not (destination as Dictionary).is_empty():
@@ -210,7 +210,7 @@ static func _rebuild(state: Dictionary, actor: String, action: Dictionary, data:
 	else:
 		_restore_in_place(counter, after_steps, printed, false, {}, int(state.get("turn", 1)))
 	ReplacementBank.spend(state, actor, payment.value)
-	# TTW 2.3c-G：AGS 从死堆重建完成，解除“进攻 -1 / 防御 +1”。
+	# TTW 2.3c-G：AGS 从死亡堆重建完成，解除“进攻 -1 / 防御 +1”。
 	if str(counter.get("hqKind", "")) == "ags":
 		CampaignAgs.clear_destroyed(state)
 	state["lastRebuild"] = {"side": actor, "counterId": str(action.get("counterId", "")),
@@ -362,7 +362,7 @@ static func _payment(point: String, costs: Dictionary, profile: Dictionary, step
 			if bool(profile.get("isAircraft", false)) or int(costs.get("eq", 0)) <= 0:
 				return _fail("campaign_rebuild_wrong_point", "该单位不能用 Eq 重建")
 			if not in_dead_pile:
-				return _fail("campaign_rebuild_eq_dead_pile_only", "TTW 1.7a：Eq 只能从死堆重建")
+				return _fail("campaign_rebuild_eq_dead_pile_only", "TTW 1.7a：Eq 只能从死亡堆重建")
 			var eq_need := int(costs.get("eq", 0)) * multiplier
 			var eq_ar := int(action.get("eqAr", -1))
 			if eq_ar < int(profile.get("ar", 0)):
@@ -399,7 +399,7 @@ static func _payment_choices(profile: Dictionary, missing_steps: int, in_dead: b
 static func _check_destination(state: Dictionary, actor: String, profile: Dictionary,
 		destination: Variant, data: Dictionary) -> Dictionary:
 	if not (destination is Dictionary) or str((destination as Dictionary).get("key", "")) == "":
-		return _fail("campaign_rebuild_destination_required", "从死堆重建必须选择落点")
+		return _fail("campaign_rebuild_destination_required", "从死亡堆重建必须选择落点")
 	var dest: Dictionary = destination
 	var allowed := _destinations(state, actor, profile, data)
 	for entry: Dictionary in allowed:
@@ -658,7 +658,7 @@ static func _units(state: Dictionary) -> Dictionary:
 	return units if units is Dictionary else {}
 
 
-## TTW SR §1.7b：只有死堆中没有虎式时，才能保留未用的虎式特殊补员。
+## TTW SR §1.7b：只有死亡堆中没有虎式时，才能保留未用的虎式特殊补员。
 static func remaining_tiger(state: Dictionary, actor: String, data: Dictionary) -> int:
 	var amount := ReplacementBank.special_results(state, actor).count("tiger")
 	if amount <= 0:

@@ -146,7 +146,7 @@ static func combat(input: Dictionary) -> Array:
 		modifier("行动值差", "§9.6", rating, "攻方 AR − 守方 AR（9.6 判定的 DRM）"),
 	]
 	if hedgehog > 0:
-		steps.append(modifier("环形工事（奇袭）", "§9.8", -1, "守方在工事内，任意等级均 −1"))
+		steps.append(modifier("环形工事（奇袭）", "§9.8", -1, "守方在环形工事内，任意等级均 −1"))
 	var surprise_value: int = dice_total(surprise) + rating - (1 if hedgehog > 0 else 0)
 	steps.append(subtotal("奇袭掷骰修正后", "§9.8", surprise_value,
 		"2d6 %d %+d%s" % [dice_total(surprise), rating, " −1" if hedgehog > 0 else ""]))
@@ -160,7 +160,7 @@ static func combat(input: Dictionary) -> Array:
 		"初始列 %d %+d" % [int(input.get("initialColumn", 0)), shift]))
 	if hedgehog > 0:
 		steps.append(modifier("环形工事（战斗）", "§9.9", -hedgehog,
-			"守方工事完整等级 %d（奇袭只减 1，战斗减满级）" % hedgehog))
+			"守方环形工事完整等级 %d（奇袭只减 1，战斗减满级）" % hedgehog))
 	steps.append(dice("战斗 2d6", "§9.9", combat_dice, "攻方战斗掷骰"))
 	steps.append(subtotal("掷骰行值", "§9.9", dice_total(combat_dice) + rating - hedgehog,
 		"2d6 %d %+d%s" % [dice_total(combat_dice), rating, (" −%d" % hedgehog) if hedgehog > 0 else ""]))
@@ -218,7 +218,7 @@ static func weather(input: Dictionary) -> Array:
 
 
 ## §9.8 — 奇袭判定的结算摊开（§9.7 只到攻防比，横移在 9.8 内）。
-## input：surpriseDice（2d6）、ratingDifference（攻方 AR − 守方 AR）、hedgehog（守方工事等级，>0 时 −1）、
+## input：surpriseDice（2d6）、ratingDifference（攻方 AR − 守方 AR）、hedgehog（守方环形工事等级，>0 时 −1）、
 ##   overrun（突袭阈值 9/6）、shift（横移列数，0 表示未横移）、band（`combat_outcome.surprise_band` 的结论）。
 static func surprise(input: Dictionary) -> Array:
 	var dice_values: Array = input.get("surpriseDice", [])
@@ -232,7 +232,7 @@ static func surprise(input: Dictionary) -> Array:
 		modifier("行动值差", "§9.6", rating, "攻方 AR − 守方 AR"),
 	]
 	if hedgehog > 0:
-		steps.append(modifier("环形工事（奇袭）", "§9.8", -1, "守方工事内，任意等级均 −1"))
+		steps.append(modifier("环形工事（奇袭）", "§9.8", -1, "守方环形工事内，任意等级均 −1"))
 	steps.append(subtotal("奇袭掷骰修正后", "§9.8", total,
 		"2d6 %d %+d%s" % [dice_total(dice_values), rating, " −1" if hedgehog > 0 else ""]))
 	steps.append(lookup("奇袭阈值", "§9.8", "surprise", "overrun" if overrun else "action",

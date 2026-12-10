@@ -41,8 +41,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((data.opening.get("units", {}) as Dictionary).size() == 281, "07 导出 281 枚地面算子")
 	expect.call((data.opening.get("pieces", []) as Array).is_empty(), "07 无在盘飞机")
 	expect.call((data.opening.get("pool", []) as Array).size() == 31, "07 保留 31 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 15, "07 机场标记 15 处")
-	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 1, "07 工事标记 1 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 15, "07 空军基地标记 15 处")
+	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 1, "07 环形工事标记 1 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 6, "07 铁路端点 6 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
 	var tokens := 0
@@ -67,7 +67,7 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call(bool(scenario.get("firstTurnSkips", {}).get("supply", false)), "07 首回合不收 SP")
 	expect.call(bool(scenario.get("noReplacements", false)), "07 视图声明无补员")
 	expect.call(bool(scenario.get("noRvGK", false)), "07 视图声明无 RVGK")
-	expect.call(bool(scenario.get("noRailCap", false)), "07 视图声明无铁路运力")
+	expect.call(bool(scenario.get("noRailCap", false)), "07 视图声明无铁路容量")
 	expect.call(int(scenario.get("movementBounds", {}).get("northOfRow", 0)) == 25, "07 禁止进入 xx.25 以北")
 	expect.call((scenario.get("movementBounds", {}).get("dnestr", []) as Array).size() == 2, "07 登记 Dnestr 南界")
 	expect.call(int(scenario.get("victory", {}).get("startQualifyingUnits", 0)) == 76, "07 胜利基线 76 个合格单位")
@@ -101,7 +101,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.weather.get("flight", "")) == "limited", "07 首回合有限飞行")
 	expect.call(str(state.cursor.get("phase", "")) == "aircraft-refit", "07 无随机事件直接进入整备")
 	expect.call(int(state.get("totalTurns", 0)) == 8, "07 状态机回合上限 8")
-	expect.call(str(state.when.get("scenarioId", "")) == "07-hubes-pocket", "07 状态机场景号")
+	expect.call(str(state.when.get("scenarioId", "")) == "07-hubes-pocket", "07 状态空军基地景号")
 	expect.call(Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "07 首回合跳过补给表")
 	var refit: Dictionary = session.dispatch({"kind": "command",
 		"action": {"type": "complete-campaign-refit"}})
@@ -147,7 +147,7 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(Rules.VICTORY.perUnits) == 4, "07 专规每 4 单位 1 VP")
 	expect.call(int(Rules.VICTORY.major) == 10, "07 专规大胜 10 VP")
 	expect.call(int(Rules.VICTORY.tarnopolPoints) == 3, "07 专规 Tarnopol +3")
-	expect.call(bool(Rules.NO_RAIL_CAP), "07 专规无铁路运力")
+	expect.call(bool(Rules.NO_RAIL_CAP), "07 专规无铁路容量")
 	expect.call(bool(Rules.NO_REPLACEMENTS), "07 专规无补员")
 	expect.call(bool(Rules.NO_RVGK), "07 专规无 RVGK")
 	expect.call(int(Rules.SUPPLY_AWARDS.sovietSPPerTurn) == 6, "07 苏军每回合 6 SP")
@@ -281,7 +281,7 @@ static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
 	var waived := CampaignFrontBoundary.validate_minimum(no_artillery, data)
 	expect.call(waived.ok, waived.get("errorMessage", "07 炮兵全灭时 3.3b-C 按可行性放行"))
 
-	# 反过来：盘面还剩一个炮兵，但它不在任何 Assigned Army HQ 的投送范围时，
+	# 反过来：盘面还剩一个炮兵，但它不在任何 Assigned Army HQ 的投递距离时，
 	# 仍应要求玩家把它调进去，而不是当作“数量不够”直接放行。
 	var one_artillery := next.duplicate(true)
 	for unit_id: String in one_artillery.opening.units:
@@ -295,7 +295,7 @@ static func _test_front_bounds(data: Dictionary, expect: Callable) -> void:
 		one_artillery.opening.units[unit_id]["currentRe"] = 0
 	var still_missing := CampaignFrontBoundary.validate_minimum(one_artillery, data)
 	expect.call(not still_missing.ok and still_missing.get("errorCode") == "front_boundary_formation",
-		"07 仅存一个炮兵但不在投送范围时仍拒绝")
+		"07 仅存一个炮兵但不在投递距离时仍拒绝")
 
 	# Army HQ 也被打掉时，不要求每个方面军平均摊；只要有一个方面军还能凑到
 	# 当前盘面可支撑的 4 个，就按这个重点方面军放行。

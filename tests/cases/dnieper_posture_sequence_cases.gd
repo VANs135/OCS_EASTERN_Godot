@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW 3.3d-B：守势炮击接进战斗序列；缺 frontBoundaries/assignedArmyHqs 时保持 D0。
+## TTW 3.3d-B：守势轰炸接进战斗序列；缺 frontBoundaries/assignedArmyHqs 时保持 D0。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
@@ -30,17 +30,17 @@ static func _plan(expect: Callable, data: Dictionary) -> void:
 	var state := {"turn": 1, "opening": {"units": {
 		"def": {"side": "soviet", "combat": true, "hex": "D59.29"}}}}
 	expect.call(CampaignPosture.plan_defensive_barrages(state, data, "axis",
-		["def"], ["def"]).is_empty(), "无姿态数据时守势炮击计划为空（D0）")
+		["def"], ["def"]).is_empty(), "无姿态数据时守势轰炸计划为空（D0）")
 	var forged: Dictionary = data.duplicate(true)
 	forged.view.scenario["postureFacts"] = {"D59.29": facts}
 	expect.call(CampaignPosture.defender_eligible(state, forged, ["def"]),
 		"postureFacts 四条件齐备时守方合格")
 	var planned := CampaignPosture.plan_defensive_barrages(state, forged, "axis",
 		["def"], ["def"])
-	expect.call(planned.size() == 1, "每个攻击堆生成一次守势炮击")
+	expect.call(planned.size() == 1, "每个攻击堆生成一次守势轰炸")
 	if planned.size() == 1:
 		var item: Dictionary = planned[0]
-		expect.call(str(item.get("target", "")) == "D59.29", "炮击目标是攻击堆所在格")
+		expect.call(str(item.get("target", "")) == "D59.29", "轰炸目标是攻击堆所在格")
 		expect.call(str(item.get("column", "")) == "12-16" and int(item.get("shifts", -1)) == 0,
 			"固定 12-16 栏、无修正")
 		expect.call(int(item.get("supplyCost", -1)) == 0
@@ -48,7 +48,7 @@ static func _plan(expect: Callable, data: Dictionary) -> void:
 		expect.call(str(item.get("timing", "")) == "after-combat-sequence-step-2",
 			"时点在第 2 步后")
 	expect.call(CampaignPosture.plan_defensive_barrages(state, forged, "soviet",
-		["def"], ["def"]).is_empty(), "只有轴心进攻才触发守势炮击")
+		["def"], ["def"]).is_empty(), "只有轴心进攻才触发守势轰炸")
 
 
 static func _sequence(expect: Callable, data: Dictionary) -> void:
@@ -64,7 +64,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 	expect.call(baseline.ok, baseline.get("errorMessage", "无姿态数据时战斗照常宣告"))
 	if baseline.ok:
 		expect.call(not baseline.value.combat.has("defensiveBarrages"),
-			"缺数据时不写入守势炮击（盘面不变）")
+			"缺数据时不写入守势轰炸（盘面不变）")
 
 	var forged: Dictionary = data.duplicate(true)
 	var target := str(encounter.target)
@@ -78,7 +78,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 	expect.call(hooked.ok, hooked.get("errorMessage", "有姿态数据时战斗仍可宣告"))
 	if hooked.ok:
 		var combat: Dictionary = hooked.value.combat
-		expect.call(int(combat.get("sequenceStep", 0)) == 2, "守势炮击挂在第 2 步后")
+		expect.call(int(combat.get("sequenceStep", 0)) == 2, "守势轰炸挂在第 2 步后")
 		var barrages: Array = combat.get("defensiveBarrages", [])
 		expect.call(barrages.size() == _unique_origins(record.state, encounter.attackers).size(),
 			"每个攻击堆记录一次")
@@ -96,7 +96,7 @@ static func _sequence(expect: Callable, data: Dictionary) -> void:
 		"traceFromAssignedArmyHq": true, "armyHqInCommandRadius": true, "posture": "offensive"}}
 	var quiet := CampaignCombat._declare_combat(record.state.duplicate(true), "axis", action, offensive)
 	expect.call(quiet.ok and not quiet.value.combat.has("defensiveBarrages"),
-		"Offensive Posture 不触发守势炮击")
+		"Offensive Posture 不触发守势轰炸")
 
 
 static func _record(data: Dictionary) -> Dictionary:

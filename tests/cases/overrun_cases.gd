@@ -48,7 +48,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_trainbusting_threshold(expect, bundle, state)
 
 
-## OCS 14.8c — 破路加值计入突袭 3 MP 进格门槛：原本 3 MP 合法的进格，加 1 后必须拒。
+## OCS 14.8c — 运输破坏加值计入突袭 3 MP 进格门槛：原本 3 MP 合法的进格，加 1 后必须拒。
 static func _check_trainbusting_threshold(expect: Callable, bundle: Dictionary, state: Dictionary) -> void:
 	var origin := "s15.14"
 	var target := "s16.13"
@@ -65,7 +65,7 @@ static func _check_trainbusting_threshold(expect: Callable, bundle: Dictionary, 
 	marked["trainbusting"] = [{"hex": target, "side": "soviet"}]
 	var blocked: Dictionary = Overrun.check(marked, "axis", action, bundle)
 	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "overrun_entry",
-		"破路 +1 MP 把 3 MP 突袭进格推到门槛外")
+		"运输破坏 +1 MP 把 3 MP 突袭进格推到门槛外")
 
 
 static func _check_cleared_entry(expect: Callable, declared: Dictionary, bundle: Dictionary) -> void:

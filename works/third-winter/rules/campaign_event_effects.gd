@@ -4,14 +4,14 @@ extends RefCounted
 ##
 ## `campaign_events.gd` 只负责查表、前置、一次性与日志；本模块把 36 条原先
 ## `unimplemented-event` 的效果落到盘面/战役状态。效果分三类：
-##   1) 直接改变已有账本（方面军、炮兵标记、预备、死人堆、机场、要塞、VP）；
+##   1) 直接改变已有账本（方面军、炮兵标记、预备、死人堆、空军基地、要塞、VP）；
 ##   2) 写入 `campaign.events.modifiers`，由后续阶段模块按回合消费（补给、
-##      补充、铁路运力、炮击成本、战斗 DRM 等）；
+##      补充、铁路容量、轰炸成本、战斗 DRM 等）；
 ##   3) 需要玩家选目标的，先按规则给出确定性的首个合法目标并记录
 ##      `selection`，后续命令层可覆盖；不会把事件留在 pending。
 ##
 ## 所有效果都返回 {"ok": bool, "effect": ..., "detail": ...}。失败只表示
-## 当前盘面确实无法落账（例如没有方面军、没有机场），由调用方记 pending。
+## 当前盘面确实无法落账（例如没有方面军、没有空军基地），由调用方记 pending。
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")

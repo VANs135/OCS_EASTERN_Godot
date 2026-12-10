@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 08 空军基地、航程与机群档案（src/match/scorpion-air-bases.ts）。
-## 基地只有两种：地图格上的机场与盒外空军盒（TTW p.53 允许双方飞机驻盒）。
+## 基地只有两种：地图格上的空军基地与盒外空军盒（TTW p.53 允许双方飞机驻盒）。
 ## 飞机面数值来自数据包 `view.catalog.definitions[definition].air`（由
 ## `scripts/godot-scorpion-opening-data.mjs` 从 `aircraftProfile` 直接导出），原生侧不再重算。
 
@@ -42,7 +42,7 @@ static func at_base(location: Variant, base: Dictionary) -> bool:
 	return kind == str(base.get("kind", ""))
 
 
-## 本方全部可用基地：地图上的本方机场 + 盒外空军盒。
+## 本方全部可用基地：地图上的本方空军基地 + 盒外空军盒。
 static func friendly_bases(state: Dictionary, side: String) -> Array:
 	var bases: Array = []
 	for entry: Dictionary in (state.get("airBases", []) as Array):
@@ -98,7 +98,7 @@ static func active_at(state: Dictionary, side: String, base: Dictionary) -> Arra
 	return result
 
 
-## 飞机当前驻地：只认本方基地；机场易手后飞机失去驻地（与 TS `basedAt` 同口径）。
+## 飞机当前驻地：只认本方基地；空军基地易手后飞机失去驻地（与 TS `basedAt` 同口径）。
 static func based_at(state: Dictionary, piece: Dictionary) -> Dictionary:
 	for base: Dictionary in friendly_bases(state, str(piece.get("side", ""))):
 		if at_base(piece.get("location", {}), base):
@@ -106,7 +106,7 @@ static func based_at(state: Dictionary, piece: Dictionary) -> Dictionary:
 	return {}
 
 
-## 14.2a：降落后若超过机场活跃容量，返回超额选择请求；未超额返回空字典。
+## 14.2a：降落后若超过空军基地活跃容量，返回超额选择请求；未超额返回空字典。
 static func active_excess(state: Dictionary, side: String, base: Dictionary) -> Dictionary:
 	if str(base.get("kind", "")) != "hex":
 		return {}

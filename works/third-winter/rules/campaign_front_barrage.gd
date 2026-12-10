@@ -112,7 +112,7 @@ static func placement(state: Dictionary, actor: String, data: Dictionary, number
 	if not window_open(state, actor):
 		return Result.failure("front_barrage_phase", "方面军标记只在苏军移动阶段的空海军射击段使用")
 	if not active(state).is_empty() or state.get("barrage") != null:
-		return Result.failure("front_barrage_pending", "请先结算当前炮击标记")
+		return Result.failure("front_barrage_pending", "请先结算当前轰炸标记")
 	var front := _front(state, data, number)
 	var marker := _marker(state, data, number)
 	if front.get("posture") != "offensive" or marker.get("state") != "ready":
@@ -152,7 +152,7 @@ static func check_volley(state: Dictionary, data: Dictionary, target: String, or
 	var adjacent_fired := targets.size() - (1 if center in targets else 0)
 	if center == "" or origins.is_empty() or target in targets or (target != center \
 			and (adjacent_fired >= 2 or target not in neighbors.get(center, []))):
-		return Result.failure("front_barrage_area", "只能炮击标记格及至多两个相邻格")
+		return Result.failure("front_barrage_area", "只能轰炸标记格及至多两个相邻格")
 	var positions: Array = run.get("firingHexes", []).duplicate()
 	for hex: String in origins:
 		if hex not in positions:
@@ -178,7 +178,7 @@ static func record_volley(state: Dictionary, target: String, positions: Array) -
 static func close(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var run := active(state)
 	if not window_open(state, actor) or run.is_empty() or state.get("barrage") != null:
-		return Result.failure("front_barrage_close", "先结算标记范围内已宣告的炮击")
+		return Result.failure("front_barrage_close", "先结算标记范围内已宣告的轰炸")
 	var next := state.duplicate(true)
 	if not run.targets.is_empty():
 		var next_markers := markers(state, data).duplicate(true)

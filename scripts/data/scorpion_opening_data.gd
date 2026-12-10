@@ -50,7 +50,7 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 		if not unit is Dictionary or not hexes.has(unit.get("hex")):
 			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
 	if document.has("deployment") and not _valid_deployment(document.deployment, opening, hexes):
-		return Result.failure("opening_deployment_shape", "%s 部署数据的机场、Alert 档案或控制点引用无效" % scenario_id)
+		return Result.failure("opening_deployment_shape", "%s 部署数据的空军基地、Alert 档案或控制点引用无效" % scenario_id)
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §15.2–§15.4、§13.8d 机场施工与降级：判定在
+## OCS v4.3 §15.2–§15.4、§13.8d 空军基地施工与降级：判定在
 ## `scripts/rules/series/airfield_work.gd`，费用与上限取 `constants.gd` 契约常量。
 
 const SeriesAirfield := preload("res://scripts/rules/series/airfield_work.gd")
@@ -37,37 +37,37 @@ static func _test_refusals(expect: Callable) -> void:
 	expect.call(SeriesAirfield.work_refusal(_facts({"enemy_in_hex": true})) == "airfield-enemy-in-hex",
 		"敌单位同格拒绝")
 	expect.call(SeriesAirfield.work_refusal(_facts({"current": _field("soviet", 2)})) == "airfield-enemy-owned",
-		"敌方机场不能施工")
+		"敌方空军基地不能施工")
 	expect.call(SeriesAirfield.work_refusal(_facts({"changed_this_turn": true})) == "airfield-once-per-turn",
 		"每格每回合只能施工一次")
 	expect.call(SeriesAirfield.work_refusal(_facts({"engineer_within2": false})) == "airfield-engineer-required",
 		"施工需要两格内工兵")
 	expect.call(SeriesAirfield.work_refusal(_facts({"current": _field("axis", 3)})) == "airfield-max-level",
-		"机场已达三级上限")
-	expect.call(SeriesAirfield.work_refusal(_facts()) == "", "工兵在侧可修建机场")
+		"空军基地已达三级上限")
+	expect.call(SeriesAirfield.work_refusal(_facts()) == "", "工兵在侧可修建空军基地")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "reduce"})) == "airfield-level-illegal",
-		"无机场不能降级")
+		"无空军基地不能降级")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "reduce", "current": _field("axis", 1)})) == "airfield-level-illegal",
-		"一级机场不能继续降级")
+		"一级空军基地不能继续降级")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "reduce", "current": _field("axis", 2),
 		"engineer_within2": false, "local_re": 0})) == "airfield-workers-required",
 		"无工兵且无本格战斗 RE 不能降级")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "reduce", "current": _field("axis", 2),
-		"engineer_within2": false, "local_re": 2})) == "", "本格战斗 RE 可降级机场")
+		"engineer_within2": false, "local_re": 2})) == "", "本格战斗 RE 可降级空军基地")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "build-strip", "side": "soviet"})) == "airfield-strip-axis-only",
 		"只有轴心国可修简易跑道")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "build-strip", "engineer_within2": false})) == "airfield-engineer-required",
 		"修跑道需要工兵")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "build-strip", "current": _field("axis", 1)})) == "airfield-strip-needs-empty-hex",
-		"已有机场的格不能再修跑道")
+		"已有空军基地的格不能再修跑道")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "build-strip", "strip_in_pool": false})) == "airfield-strip-pool-empty",
 		"跑道库存为空时拒绝")
 	expect.call(SeriesAirfield.work_refusal(_facts({"operation": "build-strip"})) == "", "轴心工兵在空格可修跑道")
 
 
 static func _test_token_cost(expect: Callable) -> void:
-	expect.call(SeriesAirfield.token_cost("build") == 4, "新建机场需要 4T")
-	expect.call(SeriesAirfield.token_cost("build", _field("axis", 0, true)) == 3, "在跑道上升级机场需要 3T")
+	expect.call(SeriesAirfield.token_cost("build") == 4, "新建空军基地需要 4T")
+	expect.call(SeriesAirfield.token_cost("build", _field("axis", 0, true)) == 3, "在跑道上升级空军基地需要 3T")
 	expect.call(SeriesAirfield.token_cost("build-strip") == 1, "修简易跑道需要 1T")
 	expect.call(SeriesAirfield.token_cost("reduce", _field("axis", 2)) == 0, "降级免费")
 
@@ -77,7 +77,7 @@ static func _test_next_level(expect: Callable) -> void:
 	expect.call(SeriesAirfield.next_level("build", 3) == 3, "升级不超过三级")
 	expect.call(SeriesAirfield.next_level("reduce", 3) == 2, "降级减一")
 	expect.call(SeriesAirfield.next_level("reduce", 1) == 1, "降级不低于一级")
-	expect.call(SeriesAirfield.next_level("build-strip", 2) == 0, "简易跑道按零级机场")
+	expect.call(SeriesAirfield.next_level("build-strip", 2) == 0, "简易跑道按零级空军基地")
 
 
 static func _test_registration(expect: Callable) -> void:

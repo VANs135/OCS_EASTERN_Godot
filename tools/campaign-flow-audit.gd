@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## 全流程阶段审计：不投影视图，直接走规则层，把一本剧本从初设推进到 ended。
-## 只验证阶段链与增援日程能收口；逐单位走位、战斗、炮击不在本工具范围
+## 只验证阶段链与增援日程能收口；逐单位走位、战斗、轰炸不在本工具范围
 ##（那些由各剧本用例覆盖）。用法：
 ##   Godot --headless --path . --script res://tools/campaign-flow-audit.gd -- <bundle> <scenario> [步数上限] [停在第几回合]
 ##

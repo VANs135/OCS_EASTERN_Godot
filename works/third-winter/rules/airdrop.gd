@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 08 空投（src/match/scorpion-air-drop.ts，OCS 14.10b–d）。
 ## prepare 用阶段起点占位与地形给出 success table 的友方/开阔两档；settle 按运输机 Active/Aborted
-## 运力、地面单位处置与逐 T 跳伞掷骰，最后把落地单位/补给交给 GroundAirlift 与补给堆。
+## 运力、地面单位处置与逐 T 跳伞掷骰，最后把落地单位/补给交给 GroundAirlift 与补给站。
 
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")

@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## 三类动作：
 ##   load-campaign-rail    登车（13.3b：只在移动阶段，登车本身不扣运力）
-##   move-campaign-rail    沿铁路移动（13.3a：按当量扣运力，破路/复线各按倍率）
+##   move-campaign-rail    沿铁路移动（13.3a：按当量扣运力，运输破坏/复线各按倍率）
 ##   unload-campaign-rail  卸货（13.3c：卸货格须有节点、己方控制、铁路路径通补给源）
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
@@ -86,7 +86,7 @@ static func inspect(path: Array, graph: Dictionary, ledger: Dictionary, side: St
 
 
 ## TTW 1.2a：离图铁路。出图后跳回本方另一条图边再进图，路线被切成若干图上段；
-## 运力仍按 13.3a 只收一次，倍率取全程合并（任一段触破路区就翻倍，所有段全复线才减半）。
+## 运力仍按 13.3a 只收一次，倍率取全程合并（任一段触运输破坏区就翻倍，所有段全复线才减半）。
 static func inspect_legs(legs: Array, graph: Dictionary, ledger: Dictionary, side: String,
 		blockers := {}) -> Dictionary:
 	var board := route_board(graph, ledger, side, blockers)
@@ -265,7 +265,7 @@ static func remaining(state: Dictionary, side: String, turn: int) -> float:
 	return maxf(0.0, total - spent(state, side))
 
 
-## 铁路运力窗口：只在移动阶段、只有行动方可用。供铁路以外的条款（如 3.5a 标记）复用。
+## 铁路容量窗口：只在移动阶段、只有行动方可用。供铁路以外的条款（如 3.5a 标记）复用。
 static func usable(state: Dictionary, actor: String) -> Dictionary:
 	return _window(state, actor)
 
@@ -300,17 +300,17 @@ static func _acting_side(cursor: Dictionary) -> String:
 	return "soviet" if phasing == "axis" else "axis"
 
 
-## §13.3b：铁路运力只在移动阶段可用，且只有行动方能用它运自己的东西。
+## §13.3b：铁路容量只在移动阶段可用，且只有行动方能用它运自己的东西。
 static func _window(state: Dictionary, actor: String) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if not RailTransport.capacity_usable_in(str(cursor.get("phase", ""))):
-		return Result.failure("rail_phase", "铁路运力只在移动阶段可用")
+		return Result.failure("rail_phase", "铁路容量只在移动阶段可用")
 	if _acting_side(cursor) != actor:
 		return Result.failure("rail_side", "只有行动方可以调度铁路运输")
 	if not RailTransport.capacity_carries_over() and int(state.get("turn", 1)) > TURN_MAX:
 		return Result.failure("rail_capacity_unavailable", "回合超出剧本范围")
 	if capacity(actor, int(state.get("turn", 1)), state) < 0.0:
-		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+		return Result.failure("rail_capacity_unavailable", "本回合没有铁路容量")
 	return Result.success({})
 
 
@@ -425,7 +425,7 @@ static func _move_supply(state: Dictionary, actor: String, action: Dictionary, d
 		bool(checked.get("entirePathMultiTrack", false)))
 	var left := remaining(state, actor, int(state.get("turn", 1)))
 	if left < 0.0:
-		return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+		return Result.failure("rail_capacity_unavailable", "本回合没有铁路容量")
 	if float(cost.get("cost", 0.0)) > left:
 		return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
 			% [float(cost.get("cost", 0.0)), left])
@@ -439,7 +439,7 @@ static func _move_supply(state: Dictionary, actor: String, action: Dictionary, d
 	return Result.success(next)
 
 
-## SP 卸货：与单位同一套卸货格判据（13.3c），落成该格的具象补给堆。
+## SP 卸货：与单位同一套卸货格判据（13.3c），落成该格的具象补给站。
 static func _unload_supply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var window := _window(state, actor)
 	if not window.ok:
@@ -519,7 +519,7 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var axis_hq := _axis_strategic_hq(unit)
 	var cost: Dictionary = {"cost": 0.0, "byRe": 0.0}
 	if is_regrouping_front:
-		# TTW 3.3d-A：Regrouping Front HQ 的铁路转移固定按 5 RE 计，再乘复线/破路倍率。
+		# TTW 3.3d-A：Regrouping Front HQ 的铁路转移固定按 5 RE 计，再乘复线/运输破坏倍率。
 		cost = cargo_cost([{"kind": "unit", "re": CampaignPosture.REGROUPING_RAIL_RE,
 			"mobility": "mot", "moveMa": 0}], bool(checked.get("hasTrainbustingZone", false)),
 			bool(checked.get("entirePathMultiTrack", false)))
@@ -530,7 +530,7 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 			bool(checked.get("entirePathMultiTrack", false)))
 		var left_hq := remaining(state, side, int(state.get("turn", 1)))
 		if left_hq < 0.0:
-			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路容量")
 		if float(cost.get("cost", 0.0)) > left_hq:
 			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
 				% [float(cost.get("cost", 0.0)), left_hq])
@@ -541,14 +541,14 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 			bool(checked.get("entirePathMultiTrack", false)))
 		var left := remaining(state, side, int(state.get("turn", 1)))
 		if left < 0.0:
-			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路容量")
 		if float(cost.get("cost", 0.0)) > left:
 			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
 				% [float(cost.get("cost", 0.0)), left])
 	if is_regrouping_front:
 		var left_front := remaining(state, side, int(state.get("turn", 1)))
 		if left_front < 0.0:
-			return Result.failure("rail_capacity_unavailable", "本回合没有铁路运力")
+			return Result.failure("rail_capacity_unavailable", "本回合没有铁路容量")
 		if float(cost.get("cost", 0.0)) > left_front:
 			return Result.failure("rail_capacity", "本阶段剩余运力不足：需 %.1f，余 %.1f"
 				% [float(cost.get("cost", 0.0)), left_front])
@@ -715,8 +715,8 @@ static func _is_rail_repair(unit: Dictionary, data: Dictionary) -> bool:
 	return _has_ability(unit, data, "rail_repair")
 
 
-## 13.3e-f 的事实：敌方战斗单位格、敌 ZOC、控制阻断、破路区。
-## 由盘面算，不从调用方猜：敌方战斗单位取 opening.units，破路区取 state.trainbusting。
+## 13.3e-f 的事实：敌方战斗单位格、敌 ZOC、控制阻断、运输破坏区。
+## 由盘面算，不从调用方猜：敌方战斗单位取 opening.units，运输破坏区取 state.trainbusting。
 static func _rail_blockers(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
 	var enemies := {}
 	var enemy_combat := {}
@@ -748,10 +748,10 @@ static func _rail_blockers(state: Dictionary, data: Dictionary, side: String) ->
 		# 旧盘面/测试用的形状：只给格集合，未带标记方，按双方都受影响处理。
 		for hex: Variant in raw_markers:
 			busting[str(hex)] = true
-	# TTW 1.9：事件写进 campaign.events.modifiers 的破路标记（只取敌方放的）。
+	# TTW 1.9：事件写进 campaign.events.modifiers 的运输破坏标记（只取敌方放的）。
 	for hex: String in EventModifiers.trainbusting_hexes(state, side, int(state.get("turn", 1))):
 		busting[hex] = true
-	# TTW 1.9 R-53-54：罗马尼亚铁路永久破路，只妨碍轴心。
+	# TTW 1.9 R-53-54：罗马尼亚铁路永久运输破坏，只妨碍轴心。
 	for hex: String in EventModifiers.rail_trainbusting_hexes(state, data, side,
 			int(state.get("turn", 1))):
 		busting[hex] = true

@@ -9,7 +9,7 @@ extends RefCounted
 ## 最低编成（3.3b-C）：
 ##   - 每个 Front 至少 4 个 Army HQ 已 Assigned 且 HQ 格在边界内；
 ##   - 每个 Front 还要有 1 个坦克军、1 个机械化/骑兵军、1 个炮兵/喀秋莎师，
-##     三者都在某个 Assigned Army HQ 的投送范围内，且该 Army HQ 在 Front HQ
+##     三者都在某个 Assigned Army HQ 的投递距离内，且该 Army HQ 在 Front HQ
 ##     指挥半径内。
 ## 这些条件在增援阶段结束前校验；剧本无强制边界时保持旧行为，07 则必须先划界。
 

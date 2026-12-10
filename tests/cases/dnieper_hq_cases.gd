@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 HQ 投送：投送范围是印刷值且逐面不同（combat 10 / move 7），
+## 剧本 01 HQ 投送：投递距离是印刷值且逐面不同（combat 10 / move 7），
 ## 战略模式的 HQ 不投送（12.3b-C），Kessel HQ 走 selfContained。
 ## HQ 自身从具象补给站拖取仍受 12.3a 的 5 MP/相邻限制。
 
@@ -24,7 +24,7 @@ const FAR_HEX := "D51.21"
 const THROUGH_DUMP := "D51.15"
 ## HQ 5 MP 拖不到的具象站。
 const OUT_OF_DRAW := "D53.25"
-## 直拖够不到、只能经 HQ 投递取油的履带单位与补给站。
+## 直接拖取够不到、只能经 HQ 投递取油的履带单位与补给站。
 const FUEL_UNIT := "campaign-setup:8"
 const FUEL_HEX := "D55.25"
 const FUEL_DUMP := "D51.15"
@@ -92,7 +92,7 @@ static func _check_network(expect: Callable, data: Dictionary) -> void:
 	var strat := CampaignSupply.network(data, "soviet", false, units)
 	expect.call(not strat.in_throw_range(HQ, HQ_HEX), "战略模式 HQ 连自身格都不投送")
 	expect.call(strat.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
-		"战略模式 HQ 作为战斗单位防守时可从补给站直拖")
+		"战略模式 HQ 作为战斗单位防守时可从补给站直接拖取")
 	expect.call(not strat.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"战略模式 HQ 不能投递补给")
 
@@ -114,7 +114,7 @@ static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void
 	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"具象 throw 才受方面军边界限制")
 	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
-		"同边界源可由 Assigned HQ 直拖")
+		"同边界源可由 Assigned HQ 直接拖取")
 	expect.call(net.can_use_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"带单位 id 的 can_use_dump 同边界放行")
 	# 12.3b-C 只禁止战略 HQ 投送，不禁止它 draw；3.3b-E 的 Assigned HQ 边界仍约束 draw。
@@ -135,7 +135,7 @@ static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void
 		"边界重划不反向改写已建好的补给网络快照")
 	var across := CampaignSupply.network_for(record.state, data, "soviet")
 	expect.call(not across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
-		"Assigned HQ 不得跨边界直拖具象源")
+		"Assigned HQ 不得跨边界直接拖取具象源")
 	expect.call(not across.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"跨边界源也不能经 HQ 投送")
 	expect.call(_has_trace_via(across, FAR_HEX, HQ),
@@ -181,12 +181,12 @@ static func _has_trace_via(net: RefCounted, hex: String, hq_id: String) -> bool:
 	return false
 
 
-## 12.5c-C：具象站只能付油，但单位可在 HQ 投送范围内经 HQ 取油。
+## 12.5c-C：具象站只能付油，但单位可在 HQ 投递距离内经 HQ 取油。
 static func _check_fuel(expect: Callable, data: Dictionary) -> void:
 	var fresh := _record(data)
 	var net := CampaignSupply.network_for(fresh.state, data, "soviet")
 	expect.call(not net.can_draw_dump(FUEL_HEX, FUEL_DUMP, "track"),
-		"%s 不在 %s 的 5 MP 直拖内" % [FUEL_DUMP, FUEL_HEX])
+		"%s 不在 %s 的 5 MP 直接拖取内" % [FUEL_DUMP, FUEL_HEX])
 	var sources := CampaignFuel.sources(fresh.state, data, "soviet", FUEL_UNIT)
 	expect.call(_source_has(sources, "dump:%s" % FUEL_DUMP),
 		"经 HQ 投递，%s 成为可付油来源" % FUEL_DUMP)
@@ -200,7 +200,7 @@ static func _check_fuel(expect: Callable, data: Dictionary) -> void:
 		return
 	var after: Dictionary = paid.value.record
 	expect.call(int(after.state.supplyDumps.soviet[FUEL_DUMP]) == before - 1,
-		"经 HQ 取油从补给堆扣 1T")
+		"经 HQ 取油从补给站扣 1T")
 	expect.call(after.state.opening.units[FUEL_UNIT].fueled == true, "经 HQ 取油后标记 fueled")
 	var view := DnieperView.project(fresh, {"unitId": FUEL_UNIT}, data, "soviet")
 	expect.call(_has_fuel_key(view, "dump:%s" % FUEL_DUMP), "侧栏列出经 HQ 投递的补给站")
@@ -219,7 +219,7 @@ static func _check_session(expect: Callable, data: Dictionary) -> void:
 	record = switched.value.record
 	expect.call(record.state.opening.units[HQ].mode == "move", "会话记录写入 move 面")
 	var net := CampaignSupply.network_for(record.state, data, "soviet")
-	expect.call(not net.in_throw_range(HQ, FAR_HEX), "切面后会话投送范围同步收窄")
+	expect.call(not net.in_throw_range(HQ, FAR_HEX), "切面后会话投递距离同步收窄")
 	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"切面后远处单位失去该 HQ 的投递")
 

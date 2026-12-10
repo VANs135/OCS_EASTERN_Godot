@@ -81,10 +81,10 @@ static func _check_order(expect: Callable, label: String, order: Dictionary, bin
 		var definition := str(order.get("definition", ""))
 		expect.call(definitions.has(definition), "%s 到达算子 %s 有目录定义" % [tag, definition])
 	var channel := (order.get("operation", {}) as Dictionary).get("channel", {}) as Dictionary
-	# 飞机落点只认机场；但可选规则 4.1 点名“Lviv 或西缘”的批次按原通道落地（作品暂缺机场补给数据时也走这条）。
+	# 飞机落点只认空军基地；但可选规则 4.1 点名“Lviv 或西缘”的批次按原通道落地（作品暂缺空军基地补给数据时也走这条）。
 	if counter_kind == "aircraft":
 		var aerial := ["airbase", "lvov-west-edge", "east-edge-row"]
-		expect.call(aerial.has(str(channel.get("kind", ""))), "%s 飞机到达走机场或点名边缘通道" % tag)
+		expect.call(aerial.has(str(channel.get("kind", ""))), "%s 飞机到达走空军基地或点名边缘通道" % tag)
 	_check_channel(expect, tag, channel)
 
 

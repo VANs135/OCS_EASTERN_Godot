@@ -35,8 +35,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((data.get("hexIds", []) as Array).size() > 8000, "02 包覆盖 A–D 全图")
 	expect.call((data.opening.get("units", {}) as Dictionary).size() == 936, "02 导出 936 枚地面算子")
 	expect.call((data.opening.get("pool", []) as Array).size() == 99, "02 保留 99 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 66, "02 机场标记 66 处")
-	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 16, "02 工事标记 16 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 66, "02 空军基地标记 66 处")
+	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 16, "02 环形工事标记 16 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 10, "02 铁路端点 10 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
 	var tokens := 0
@@ -49,8 +49,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((campaign.get("fronts", []) as Array).size() == 3, "02 初设三个方面军（第 4 方面军第 20 回合增援）")
 	expect.call(str(campaign.fronts[0].get("posture", "")) == "offensive", "02 第 1 方面军进攻姿态")
 	expect.call(int(campaign.fronts[2].get("turnsInPosture", 0)) > 3, "02 第 3 方面军已退守超过 3 回合")
-	expect.call((campaign.get("barrageMarkers", []) as Array).size() == 3, "02 炮击标记三份")
-	expect.call(int(campaign.barrageMarkers[2].get("trackSlot", 0)) == 1, "02 第 3 方面军炮击在 1 格")
+	expect.call((campaign.get("barrageMarkers", []) as Array).size() == 3, "02 轰炸标记三份")
+	expect.call(int(campaign.barrageMarkers[2].get("trackSlot", 0)) == 1, "02 第 3 方面军轰炸在 1 格")
 	expect.call(int(campaign.get("vp", {}).get("start", 0)) == 2, "02 起始 VP 2")
 	expect.call((campaign.get("events", {}).get("table", {}).get("common", []) as Array).size() > 0, "02 复用战役事件表")
 
@@ -81,7 +81,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.weather.get("ground", "")) == "freeze", "02 首回合地面封冻")
 	expect.call(str(state.weather.get("flight", "")) == "none", "02 首回合无飞行")
 	expect.call(int(state.get("totalTurns", 0)) == 27, "02 状态机回合上限 27")
-	expect.call(str(state.when.get("scenarioId", "")) == "02-gotterdammerung", "02 状态机场景号")
+	expect.call(str(state.when.get("scenarioId", "")) == "02-gotterdammerung", "02 状态空军基地景号")
 
 
 static func _test_first_turn_skips(data: Dictionary, expect: Callable) -> void:

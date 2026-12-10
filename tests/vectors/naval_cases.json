@@ -11,7 +11,7 @@
     {"source": "naval-ships.test.mjs", "name": "18.3d-C 第一次 DG 只放标记，第二次 DG 转为一次命中", "case": "naval_ships_cases.gd", "func": "_test_dg_transition"},
     {"source": "naval-ships.test.mjs", "name": "18.3d-A 命中：第一次翻面并附带 DG，第二次沉没；受损舰不可修理", "case": "naval_ships_cases.gd", "func": "_test_hit_transition"},
     {"source": "naval-ships.test.mjs", "name": "18.2b 航母整备：正常按容量，受损只整备 2 架", "case": "naval_ships_cases.gd", "func": "_test_carrier_refit"},
-    {"source": "naval-ships.test.mjs", "name": "18.2d 有非航母水面舰在射程内时，水面舰不能炮击航母；岸防火炮不受限", "case": "naval_ships_cases.gd", "func": "_test_carrier_bombard"},
+    {"source": "naval-ships.test.mjs", "name": "18.2d 有非航母水面舰在射程内时，水面舰不能轰炸航母；岸防火炮不受限", "case": "naval_ships_cases.gd", "func": "_test_carrier_bombard"},
 
     {"source": "naval-combat.test.mjs", "name": "18.3a/10.0e-C/E 海军轰炸只在移动/反应/进击的轰炸环节，战斗阶段禁止", "case": "naval_combat_cases.gd", "func": "_test_bombard_window"},
     {"source": "naval-combat.test.mjs", "name": "18.3a 每舰每阶段一次；18.3a-B 每舰每回合对地面单位一次", "case": "naval_combat_cases.gd", "func": "_test_bombard_limits"},

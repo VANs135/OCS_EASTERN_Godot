@@ -10,9 +10,9 @@ const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 const AirBase := preload("res://scripts/rules/series/airbase.gd")
 
 ## §14.9e — 三档航程模式：
-## A) 目标在 2 倍距离内，飞机在目的地机场变非激活（extended）；
-## B) 目标在正常距离内，任务后返回正常距离内任一机场（normal）；
-## C) 目标在半距离内，运输容量翻倍，任务后返回半距离内任一机场（double-capacity）。
+## A) 目标在 2 倍距离内，飞机在目的地空军基地变非激活（extended）；
+## B) 目标在正常距离内，任务后返回正常距离内任一空军基地（normal）；
+## C) 目标在半距离内，运输容量翻倍，任务后返回半距离内任一空军基地（double-capacity）。
 const MODES := {
 	"normal": {"range": 1.0, "capacity": 1, "stay": false},
 	"double-capacity": {"range": 0.5, "capacity": 2, "stay": false},
@@ -54,7 +54,7 @@ static func capacity_multiplier(mode: String) -> int:
 	return int(mode_limits(mode).get("capacity", 0))
 
 
-## §14.9e A) — 是否在目的地机场变非激活（而不是返航）。
+## §14.9e A) — 是否在目的地空军基地变非激活（而不是返航）。
 static func stays_at_destination(mode: String) -> bool:
 	return bool(mode_limits(mode).get("stay", false))
 

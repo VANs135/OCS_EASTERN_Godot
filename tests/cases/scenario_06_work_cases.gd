@@ -34,8 +34,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((data.opening.get("units", {}) as Dictionary).size() == 382, "06 导出 382 枚地面算子")
 	expect.call((data.opening.get("pieces", []) as Array).size() == 2, "06 在盘飞机 2 架")
 	expect.call((data.opening.get("pool", []) as Array).size() == 43, "06 保留 43 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 13, "06 机场标记 13 处")
-	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 6, "06 工事标记 6 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 13, "06 空军基地标记 13 处")
+	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 6, "06 环形工事标记 6 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 4, "06 铁路端点 4 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
 	var tokens := 0
@@ -96,7 +96,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.weather.get("flight", "")) == "limited", "06 首回合有限飞行")
 	expect.call(str(state.cursor.get("phase", "")) == "aircraft-refit", "06 无随机事件直接进入整备")
 	expect.call(int(state.get("totalTurns", 0)) == 6, "06 状态机回合上限 6")
-	expect.call(str(state.when.get("scenarioId", "")) == "06-rumanian-finish", "06 状态机场景号")
+	expect.call(str(state.when.get("scenarioId", "")) == "06-rumanian-finish", "06 状态空军基地景号")
 	expect.call(not Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "06 不做首回合跳表")
 
 
@@ -120,8 +120,8 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(Rules.OFF_MAP_AIR.bases) == 2, "06 两个地图外空军基地")
 	expect.call(int(Rules.OFF_MAP_AIR.level) == 3, "06 地图外基地 3 级")
 	expect.call(bool(Rules.OFF_MAP_AIR.immuneToAxisAir), "06 地图外基地免疫轴心空袭")
-	expect.call(float(Rules.RAIL_CAPACITY.soviet) == 4.0, "06 苏军铁路运力 4")
-	expect.call(float(Rules.RAIL_CAPACITY.axis) == 5.0, "06 轴心铁路运力 5")
+	expect.call(float(Rules.RAIL_CAPACITY.soviet) == 4.0, "06 苏军铁路容量 4")
+	expect.call(float(Rules.RAIL_CAPACITY.axis) == 5.0, "06 轴心铁路容量 5")
 	expect.call((Rules.RAIL_GAUGE.wrong as Array).size() == 3, "06 三枚 Wrong Gauge")
 	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/06-rumanian-finish/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)

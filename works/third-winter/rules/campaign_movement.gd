@@ -710,7 +710,7 @@ static func _complete_breakout(state: Dictionary, actor: String) -> Dictionary:
 	return Result.success(next)
 
 
-## 6.0：结束移动段进入炮击准备。炮击本身与战斗仍未迁移。
+## 6.0：结束移动段进入轰炸准备。轰炸本身与战斗仍未迁移。
 static func _complete_movement(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
@@ -733,8 +733,8 @@ static func _complete_movement(state: Dictionary, actor: String, data: Dictionar
 	return Result.success(next)
 
 
-## TS campaign-match：移动阶段只能在 barrage 子段结束（炮击义务先清），
-## 结束后按 playerPhases 推进到补给阶段；01 未迁移炮击，barrage 无待办。
+## TS campaign-match：移动阶段只能在 barrage 子段结束（轰炸义务先清），
+## 结束后按 playerPhases 推进到补给阶段；01 未迁移轰炸，barrage 无待办。
 static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
@@ -742,7 +742,7 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 	if str(state.get("movementSegment", "")) != "barrage":
 		return Result.failure("movement_barrage_open", "先结束普通移动段再关闭移动阶段")
 	if state.get("barrage") != null or not FrontBarrage.active(state).is_empty():
-		return Result.failure("front_barrage_pending", "先结束方面军炮兵标记及待决炮击")
+		return Result.failure("front_barrage_pending", "先结束方面军炮兵标记及待决轰炸")
 	var next: Dictionary = state.duplicate(true)
 	# TTW 1.5b：整段未移动的舟桥使修复进度 +1，四回合后于下个移动阶段启用。
 	CampaignVolga.finish_repair_phase(next, actor, data)
@@ -750,7 +750,7 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 	next.erase("khersonFerryPhase")
 	next.erase("supplyPhase")
 	next.erase("breakdownAbsorb")
-	# resetCampaignCombatLedgers：炮击/攻击账本随阶段关闭。
+	# resetCampaignCombatLedgers：轰炸/攻击账本随阶段关闭。
 	next.erase("combatTargets")
 	next.erase("combatAttackers")
 	next.erase("overrunMarch")

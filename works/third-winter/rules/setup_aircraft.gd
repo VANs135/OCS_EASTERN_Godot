@@ -19,13 +19,13 @@ static func place(pieces: Array, actor: String, id: Variant, base: Dictionary, b
 	for airbase: Dictionary in bases:
 		if airbase.side != actor or airbase.hex != base.hex:
 			continue
-		# OCS v4.3 初设说明 E、§14.2a — 开局飞机活跃，受机场容量约束。
+		# OCS v4.3 初设说明 E、§14.2a — 开局飞机活跃，受空军基地容量约束。
 		var occupied := 0
 		for piece: Dictionary in pieces:
 			if piece.id != aircraft.id and piece.location.kind == "hex" and piece.location.hex == base.hex:
 				occupied += 1
 		if occupied >= Airbase.active_capacity(airbase.level):
-			return Result.failure("airbase_overstack", "机场活跃飞机已达容量上限")
+			return Result.failure("airbase_overstack", "空军基地活跃飞机已达容量上限")
 		aircraft.location = {"kind": "hex", "hex": base.hex}
 		return Result.success({})
-	return Result.failure("invalid_airbase", "请选择本方机场")
+	return Result.failure("invalid_airbase", "请选择本方空军基地")

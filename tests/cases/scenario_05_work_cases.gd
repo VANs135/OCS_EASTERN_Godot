@@ -34,8 +34,8 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((data.opening.get("units", {}) as Dictionary).size() == 321, "05 导出 321 枚地面算子")
 	expect.call((data.opening.get("pieces", []) as Array).is_empty(), "05 无在盘飞机")
 	expect.call((data.opening.get("pool", []) as Array).size() == 49, "05 保留 49 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 26, "05 机场标记 26 处")
-	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 9, "05 工事标记 9 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 26, "05 空军基地标记 26 处")
+	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 9, "05 环形工事标记 9 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 5, "05 铁路端点 5 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
 	var tokens := 0
@@ -88,7 +88,7 @@ static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(state.weather.get("flight", "")) == "limited", "05 首回合有限飞行")
 	expect.call(str(state.cursor.get("phase", "")) == "aircraft-refit", "05 无随机事件直接进入整备")
 	expect.call(int(state.get("totalTurns", 0)) == 6, "05 状态机回合上限 6")
-	expect.call(str(state.when.get("scenarioId", "")) == "05-ii-ss-pz-corps-strike", "05 状态机场景号")
+	expect.call(str(state.when.get("scenarioId", "")) == "05-ii-ss-pz-corps-strike", "05 状态空军基地景号")
 	expect.call(not Campaign.first_turn_skip(data, {"turn": 1}, "supply"), "05 不做首回合跳表")
 
 
@@ -109,8 +109,8 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(Rules.VARIABLE_REPLACEMENTS.round) == "up", "05 补员表向上取整")
 	expect.call(bool(Rules.RVGK_MINIMUM_EXEMPT), "05 苏军豁免 RVGK 最低量")
 	expect.call(bool(Rules.LUFTFLOTTE_4) == false, "05 无 Luftflotte 4")
-	expect.call(float(Rules.RAIL_CAPACITY.soviet) == 4.5, "05 苏军铁路运力 4.5")
-	expect.call(float(Rules.RAIL_CAPACITY.axis) == 5.0, "05 轴心铁路运力 5")
+	expect.call(float(Rules.RAIL_CAPACITY.soviet) == 4.5, "05 苏军铁路容量 4.5")
+	expect.call(float(Rules.RAIL_CAPACITY.axis) == 5.0, "05 轴心铁路容量 5")
 	var raw := FileAccess.get_file_as_string("res://works/third-winter/scenarios/05-ii-ss-pz-corps-strike/scenario.json")
 	var manifest: Variant = JSON.parse_string(raw)
 	expect.call(manifest is Dictionary, "05 剧本清单可读")

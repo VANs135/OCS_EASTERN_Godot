@@ -213,7 +213,7 @@ func arrive(unit: Dictionary, hex: String) -> void:
 			base.side = unit.side
 
 
-## 同一条通规链提供燃料的直拖与司令部投送资格。用户指定支取来源。
+## 同一条通规链提供燃料的直接拖取与司令部投送资格。用户指定支取来源。
 func payment_sources(unit: Dictionary, amount: int) -> Array:
 	var sources: Array = []
 	var network: RefCounted = board.supply_network(state, unit.side)

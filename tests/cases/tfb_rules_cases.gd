@@ -114,7 +114,7 @@ static func _operations(expect: Callable, compiled: Dictionary) -> void:
 	expect.call(Operations.garrison({"activate": true, "enemyDistance": 2, "steps": 2}).re == 2,
 		"守备队两格触发后按步数计 RE")
 	expect.call(not Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
-		"garrisonHedgehog": true}).ok, "环形工事特别补员不能升级守备队自带的工事")
+		"garrisonHedgehog": true}).ok, "环形工事特别补员不能升级守备队自带的环形工事")
 
 
 static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> void:

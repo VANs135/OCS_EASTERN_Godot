@@ -65,7 +65,7 @@ static func decision_side(state: Dictionary) -> String:
 	if state.kind == "setup":
 		return state.opening.seat
 	if state.kind == "playing":
-		# 空军任务/机场超容期间由规则层指定当前应答方，不能沿用 phasing/reaction。
+		# 空军任务/空军基地超容期间由规则层指定当前应答方，不能沿用 phasing/reaction。
 		if state.get("airMission") is Dictionary:
 			var step_kind := str(state.airMission.get("step", {}).get("kind", ""))
 			if step_kind == "barrage" and state.get("barrage") is Dictionary:
@@ -167,7 +167,7 @@ static func choices(state: Dictionary, side: String, selection: Dictionary, data
 				parked += 1
 		# TTW S08 p.53 — an aircraft placed on the map occupies an active slot at its base.
 		if aircraft.location.get("hex") != base.hex and parked < int(base.level) + 4:
-			_choice(choices, "部署到机场 %s" % base.hex,
+			_choice(choices, "部署到空军基地 %s" % base.hex,
 				[{"type": "base-aircraft", "id": unit_id, "base": {"kind": "hex", "hex": base.hex}}])
 		if aircraft.location.kind != "off-map-air":
 			_choice(choices, "部署到地图外空军盒",
@@ -308,7 +308,7 @@ static func playing_choices(state: Dictionary, side: String, selection: Dictiona
 		data: Dictionary) -> Array:
 	if state.get("reroll") is Dictionary:
 		return []
-	# 空军任务与机场超容是阻塞窗口：只通过 menu 决策，不再暴露普通阶段命令。
+	# 空军任务与空军基地超容是阻塞窗口：只通过 menu 决策，不再暴露普通阶段命令。
 	if state.get("airMission") is Dictionary or state.get("airfieldCapacityChoice") is Dictionary:
 		return []
 	var phase := str(state.cursor.get("phase"))
@@ -433,7 +433,7 @@ static func _feed_choices(state: Dictionary, side: String, selection: Dictionary
 		var from: Dictionary = ledger.source(str(row.get("dumpId", "")))
 		if from.is_empty():
 			continue
-		var place := "%s 补给堆" % str(from.get("hex", ""))
+		var place := "%s 补给站" % str(from.get("hex", ""))
 		var truck: Dictionary = from.get("truck", {})
 		if not truck.is_empty():
 			place = "%s %s 车载补给" % [str(from.get("hex", "")),
@@ -786,7 +786,7 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 		if hedgehog_asset.is_empty():
 			continue
 		push.call({"id": "hedgehog:%s" % hex, "hex": hex, "asset": hedgehog_asset,
-			"label": "%s %d 级工事" % ["轴心" if hedgehog_side == "axis" else "苏军", hedgehog_level]})
+			"label": "%s %d 级环形工事" % ["轴心" if hedgehog_side == "axis" else "苏军", hedgehog_level]})
 	# OCS 14.8b — Trainbusting markers are map counters, drawn before the units in the hex.
 	if state.kind == "playing":
 		for marker: Variant in state.get("trainbusting", []):
@@ -860,7 +860,7 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 		if marker.is_empty():
 			continue
 		push.call({"id": "airfield:%s:%s" % [airbase.side, airbase.hex], "hex": airbase.hex, "asset": marker,
-			"label": "%s %d 级机场" % [side_name(airbase.side), airbase.level]})
+			"label": "%s %d 级空军基地" % [side_name(airbase.side), airbase.level]})
 	for id: String in opening.dumps:
 		var dump: Dictionary = opening.dumps[id]
 		if dump.location != "on-map" or int(dump.tokens) <= 0:
@@ -937,7 +937,7 @@ static func aid_counters(data: Dictionary) -> Array:
 	var counters: Array = []
 	for index in 2:
 		counters.append({"id": "artillery:%s" % ids[index],
-			"label": "第 %d 乌克兰方面军炮击标记 · 就绪" % (index + 1),
+			"label": "第 %d 乌克兰方面军轰炸标记 · 就绪" % (index + 1),
 			"asset": _marker_asset(data, refs[index]),
 			"x": slots[index][0], "y": slots[index][1], "size": 35.0})
 	return counters
@@ -956,7 +956,7 @@ static func auxiliary_cards(state: Dictionary, data: Dictionary, viewer: String)
 		"axis-dead": _dead_card(boxes, 19),
 		"soviet-dead": _dead_card(boxes, 27),
 		"rail-sea-cap": {"counters": [], "captions": [
-			{"x": 28.0, "y": 276.0, "text": "瓶中蝎：双方铁路运力 0，海运运力 0"}]},
+			{"x": 28.0, "y": 276.0, "text": "瓶中蝎：双方铁路容量 0，海运运力 0"}]},
 	}
 
 
@@ -1291,7 +1291,7 @@ static func menu_entries(state: Dictionary, side: String, selection: Dictionary,
 	if state.get("airfieldCapacityChoice") is Dictionary:
 		_append_air_capacity_menu(state, side, data, menu)
 		if menu.is_empty():
-			menu.append({"label": "等待机场超容结算", "group": "空军任务", "actions": []})
+			menu.append({"label": "等待空军基地超容结算", "group": "空军任务", "actions": []})
 		return menu
 	if state.get("airMission") is Dictionary:
 		var step_kind := str(state.airMission.get("step", {}).get("kind", ""))
@@ -1300,7 +1300,7 @@ static func menu_entries(state: Dictionary, side: String, selection: Dictionary,
 			if barrage is Dictionary:
 				_append_barrage_reply_menu(state, side, barrage, data, menu)
 			if menu.is_empty():
-				menu.append({"label": "等待空中炮击结算", "group": "空军任务", "actions": []})
+				menu.append({"label": "等待空中轰炸结算", "group": "空军任务", "actions": []})
 			return menu
 		if side == AirOperations.pending_actor(state):
 			_append_air_pending_menu(state, side, data, menu)
@@ -1402,7 +1402,7 @@ static func _append_breakdown_menu(state: Dictionary, side: String, selection: D
 				"definitions": [str(option.definition)]}]})
 
 
-## OCS 12.7e — 延补队崩溃：本方移动阶段、未行动，落点须在射程内且有补给 trace。
+## OCS 12.7e — 延补队崩溃：本方移动阶段、未行动，落点须在投递距离内且有补给 trace。
 static func _append_extender_menu(state: Dictionary, side: String, selection: Dictionary,
 		data: Dictionary, menu: Array) -> void:
 	var unit_id := _selected_unit_id(selection)
@@ -1473,8 +1473,8 @@ static func _append_breakdown_absorb_menu(state: Dictionary, side: String, data:
 					"breakdownId": str(detached_id)}]})
 
 
-## OCS v4.3 §2.2 / §14.2 — 飞机整备阶段逐架列出本方机场的 Inactive 飞机；首架带 1T 机场费，
-## 同一机场再整备则免费。机场被敌方 ZOC 封锁或名额已满时不出行。
+## OCS v4.3 §2.2 / §14.2 — 飞机整备阶段逐架列出本方空军基地的 Inactive 飞机；首架带 1T 空军基地费，
+## 同一空军基地再整备则免费。空军基地被敌方 ZOC 封锁或名额已满时不出行。
 static func _append_air_refit_menu(state: Dictionary, side: String, selection: Dictionary,
 		data: Dictionary, menu: Array) -> void:
 	if str(state.get("cursor", {}).get("phase", "")) != "aircraft-refit":
@@ -1574,7 +1574,7 @@ static func _append_move_menu(state: Dictionary, side: String, selection: Dictio
 		var tail := dump_id.substr(dump_id.rfind(":") + 1)
 		menu.append({"label": "移动到 %s · %s 支付 1T" % [str(path[path.size() - 1]), tail], "group": "移动",
 			"actions": [{"type": "ground-move", "unitId": unit_id, "path": path, "fuelDumpId": dump_id}]})
-	## OCS 12.5c(C) — 独立单位可以用已加油司令部投送：只列还在投程内、本阶段没换格投过的司令部。
+	## OCS 12.5c(C) — 独立单位可以用已加油司令部投送：只列还在投递距离内、本阶段没换格投过的司令部。
 	_append_headquarters_throw_rows(state, side, unit_id, unit, path, ledger, menu)
 
 
@@ -2042,7 +2042,7 @@ static func _destination_name(target: Dictionary) -> String:
 	return "地图外"
 
 
-## OCS 13.3 — 工事作业（构筑 8T / 拆除 0T）：worker 由当前选中的静止战斗单位承担，
+## OCS 13.3 — 环形工事作业（构筑 8T / 拆除 0T）：worker 由当前选中的静止战斗单位承担，
 ## 目标格取选中格，缺省取 worker 所在格；补给源只列能同时供所有 worker 追溯的那些。
 static func _append_hedgehog_menu(state: Dictionary, side: String, selection: Dictionary,
 		data: Dictionary, menu: Array) -> void:
@@ -2084,12 +2084,12 @@ static func _append_hedgehog_menu(state: Dictionary, side: String, selection: Di
 		var ledger := SpPayment.new(state, side, data)
 		_append_hedgehog_build_rows(menu, hex_id, worker_ids, ledger.available(workers))
 	if level_now > 0:
-		menu.append({"label": "拆除工事 · 格 %s" % hex_id, "group": "工事",
+		menu.append({"label": "拆除环形工事 · 格 %s" % hex_id, "group": "环形工事",
 			"actions": [{"type": "work-hedgehog", "operation": "reduce", "hex": hex_id,
 				"unitIds": worker_ids, "payments": []}]})
 
 
-## OCS 13.2c — 8T 可以从多个补给堆拼：先枚单一来源，再列至多三源的组合，
+## OCS 13.2c — 8T 可以从多个补给站拼：先枚单一来源，再列至多三源的组合，
 ## 每条只带真实存在的 Token 份额；规则层仍按 `payments` 总额复核。
 static func _append_hedgehog_build_rows(menu: Array, hex_id: String, worker_ids: Array, sources: Array) -> void:
 	var usable: Array = []
@@ -2114,7 +2114,7 @@ static func _append_hedgehog_build_rows(menu: Array, hex_id: String, worker_ids:
 		if seen.has(signature):
 			continue
 		seen[signature] = true
-		menu.append({"label": "构筑工事 · 格 %s（8T · %s）" % [hex_id, " + ".join(labels)], "group": "工事",
+		menu.append({"label": "构筑环形工事 · 格 %s（8T · %s）" % [hex_id, " + ".join(labels)], "group": "环形工事",
 			"actions": [{"type": "work-hedgehog", "operation": "build", "hex": hex_id,
 				"unitIds": worker_ids, "payments": plan}]})
 		emitted += 1
@@ -2153,7 +2153,7 @@ static func _hedgehog_plan(subset: Array, total: int) -> Array:
 	return []
 
 
-## OCS 15.2–15.4 — 机场/跑道施工：worker 取当前选中的静止战斗单位，目标格取选中格。
+## OCS 15.2–15.4 — 空军基地/跑道施工：worker 取当前选中的静止战斗单位，目标格取选中格。
 ## 菜单只列操作与花费，资格仍由 rules/series/airfield_work 判定。
 static func _append_airfield_menu(state: Dictionary, side: String, selection: Dictionary,
 		data: Dictionary, menu: Array) -> void:
@@ -2192,10 +2192,10 @@ static func _append_airfield_menu(state: Dictionary, side: String, selection: Di
 		var facts: Variant = null
 		if current is Dictionary:
 			facts = {"side": str(current.get("side", "")), "level": level, "strip": current.has("strip")}
-		_append_airfield_payment_rows(menu, "新建机场" if current == null else "机场升级", "build",
+		_append_airfield_payment_rows(menu, "新建空军基地" if current == null else "空军基地升级", "build",
 			hex_id, [str(worker_ids[0])], ledger.available(workers), AirfieldWork.token_cost("build", facts))
 	if current is Dictionary and level > 1 and not reduced and (engineer or local_re >= 1):
-		menu.append({"label": "机场降级 · 格 %s（免费）" % hex_id, "group": "机场",
+		menu.append({"label": "空军基地降级 · 格 %s（免费）" % hex_id, "group": "空军基地",
 			"actions": [{"type": "work-airfield", "operation": "reduce", "hex": hex_id,
 				"unitIds": worker_ids.duplicate(), "payments": []}]})
 	if side == "axis" and engineer and current == null and not built \
@@ -2204,7 +2204,7 @@ static func _append_airfield_menu(state: Dictionary, side: String, selection: Di
 			[str(worker_ids[0])], ledger.available(workers), AirfieldWork.token_cost("build-strip"))
 
 
-## 机场施工付款行：先列单源，再列至多三源组合；规则层仍按 payments 总额复核。
+## 空军基地施工付款行：先列单源，再列至多三源组合；规则层仍按 payments 总额复核。
 static func _append_airfield_payment_rows(menu: Array, title: String, operation: String,
 		hex_id: String, worker_ids: Array, sources: Array, cost: int) -> void:
 	var usable: Array = []
@@ -2230,7 +2230,7 @@ static func _append_airfield_payment_rows(menu: Array, title: String, operation:
 			continue
 		seen[signature] = true
 		menu.append({"label": "%s · 格 %s（%dT · %s）" % [title, hex_id, cost, " + ".join(labels)],
-			"group": "机场", "actions": [{"type": "work-airfield", "operation": operation,
+			"group": "空军基地", "actions": [{"type": "work-airfield", "operation": operation,
 				"hex": hex_id, "unitIds": worker_ids.duplicate(), "payments": plan}]})
 		emitted += 1
 		if emitted >= 8:
@@ -2506,7 +2506,7 @@ static func _append_barrage_declare_menu(state: Dictionary, side: String, select
 				menu.append(row)
 			return
 		payments.append({"dumpId": str(picked), "tokens": cost})
-	menu.append({"label": "炮击 %s · %d 门 · %dT" % [target, batteries.size(), cost], "group": "射击",
+	menu.append({"label": "轰炸 %s · %d 门 · %dT" % [target, batteries.size(), cost], "group": "射击",
 		"actions": [{"type": "declare-artillery-barrage", "target": target,
 			"batteries": fired_batteries,
 			"supply": {"kind": "direct", "payments": payments}}]})
@@ -2537,7 +2537,7 @@ static func _barrage_headquarters_rows(state: Dictionary, side: String, target: 
 					break
 			if not usable:
 				continue
-			rows.append({"label": "炮击 %s · 司令部 %s 经 %s（%dT）" % [target, _tail(hq_id), _tail(dump_id), cost],
+			rows.append({"label": "轰炸 %s · 司令部 %s 经 %s（%dT）" % [target, _tail(hq_id), _tail(dump_id), cost],
 				"group": "射击", "actions": [{"type": "declare-artillery-barrage", "target": target,
 					"batteries": batteries, "supply": {"kind": "hq", "hqId": hq_id,
 						"payments": [{"dumpId": dump_id, "tokens": cost}]}}]})
@@ -2555,7 +2555,7 @@ static func _terrain_name(terrain: String) -> String:
 	return str(names.get(terrain, terrain))
 
 
-## 机场超容：由机场所属玩家点名超额飞机，菜单给出多组可替换的子集。
+## 空军基地超容：由空军基地所属玩家点名超额飞机，菜单给出多组可替换的子集。
 static func _append_air_capacity_menu(state: Dictionary, side: String, data: Dictionary, menu: Array) -> void:
 	var choice: Dictionary = state.get("airfieldCapacityChoice")
 	if str(choice.get("side", "")) != side:
@@ -2737,7 +2737,7 @@ static func _append_air_launch_menu(state: Dictionary, side: String, selection: 
 		var origin_hex := str(base.get("hex", ""))
 		if origin_hex == target_hex:
 			continue
-		# 战斗机扫荡（单机，目标须是驻有 Active 敌机的敌方机场）
+		# 战斗机扫荡（单机，目标须是驻有 Active 敌机的敌方空军基地）
 		if swept and not limited:
 			for piece: Dictionary in planes:
 				var profile := AirBases.profile_of(data, piece)
@@ -2795,29 +2795,29 @@ static func _append_air_launch_menu(state: Dictionary, side: String, selection: 
 				menu.append({"label": "贴地射击 %s · %s" % [target_hex, _aircraft_name(state, bomber_id, data)],
 					"group": "空军任务", "actions": [{"type": "launch-air-mission", "mission": "hip-shoot",
 						"unitIds": [bomber_id], "target": target}]})
-		# 机场炮击与破路都不能带反坦克机：专规只允许它们打地面单位。
+		# 空军基地轰炸与运输破坏都不能带反坦克机：专规只允许它们打地面单位。
 		if not ordinary_bombers.is_empty() and _enemy_base(state, enemy, target_hex):
 			if rows >= 12:
 				return
 			rows += 1
-			menu.append({"label": "机场炮击 %s · %d 架" % [target_hex, ordinary_bombers.slice(0, 4).size()],
+			menu.append({"label": "空军基地轰炸 %s · %d 架" % [target_hex, ordinary_bombers.slice(0, 4).size()],
 				"group": "空军任务", "actions": [{"type": "launch-air-mission", "mission": "barrage",
 					"unitIds": ordinary_bombers.slice(0, 4), "target": target, "targetKind": "air-base"}]})
-		# 破路：设施表直接落 trainbusting 标记；目标格不要求有敌方地面单位。
+		# 运输破坏：设施表直接落 trainbusting 标记；目标格不要求有敌方地面单位。
 		if not ordinary_bombers.is_empty() and not target_hex.is_empty():
 			if rows >= 12:
 				return
 			rows += 1
-			menu.append({"label": "破路 %s · %d 架" % [target_hex, ordinary_bombers.slice(0, 4).size()],
+			menu.append({"label": "运输破坏 %s · %d 架" % [target_hex, ordinary_bombers.slice(0, 4).size()],
 				"group": "空军任务", "actions": [{"type": "launch-air-mission", "mission": "trainbusting",
 					"unitIds": ordinary_bombers.slice(0, 4), "target": target}]})
-		# 转场（到另一个本方机场，2 倍航程）
+		# 转场（到另一个本方空军基地，2 倍航程）
 		var landing := ""
 		for other: Dictionary in AirBases.friendly_bases(state, side):
 			if AirBases.at_base(other, target):
 				landing = str(other.get("kind", ""))
 				break
-		# 空运补给：从本机场装 T，飞到另一个本方机场卸载；当前先只开补给货载。
+		# 空运补给：从本空军基地装 T，飞到另一个本方空军基地卸载；当前先只开补给货载。
 		if not landing.is_empty() and str(target.get("kind", "")) == "hex":
 			var dump_id := "%s:hex:%s" % [side, origin_hex] if str(base.get("kind", "")) == "hex" else "%s:air-box" % side
 			var dump: Variant = state.get("dumps", {}).get(dump_id)
@@ -2836,7 +2836,7 @@ static func _append_air_launch_menu(state: Dictionary, side: String, selection: 
 							"actions": [{"type": "launch-air-mission", "mission": "transport",
 								"unitIds": [str(piece.get("id", ""))], "target": target,
 								"supplyTokens": tokens, "supplySource": base}]})
-			# 地面单位空运：只列出发机场内满足移动面/当量条件的单位；运输机取本机场全部可用运输机。
+			# 地面单位空运：只列出发空军基地内满足移动面/当量条件的单位；运输机取本空军基地全部可用运输机。
 			if str(base.get("kind", "")) == "hex":
 				var ground_planes: Array = []
 				var ground_capacity := 0
@@ -2862,7 +2862,7 @@ static func _append_air_launch_menu(state: Dictionary, side: String, selection: 
 						"actions": [{"type": "launch-air-mission", "mission": "transport",
 							"unitIds": ground_planes.slice(0, 4), "target": target,
 							"supplyTokens": 0, "supplySource": base, "cargoUnitIds": [unit_id]}]})
-		# 空投：地面单位只列本回合计划格；补给空投按出发机场现有 T 逐点列出。
+		# 空投：地面单位只列本回合计划格；补给空投按出发空军基地现有 T 逐点列出。
 		if str(target.get("kind", "")) == "hex":
 			var drop_planes: Array = []
 			var drop_capacity := 0
@@ -2915,7 +2915,7 @@ static func _append_air_launch_menu(state: Dictionary, side: String, selection: 
 				menu.append({"label": "转场 %s → %s" % [_aircraft_name(state, str(piece.get("id", "")), data), target_hex],
 					"group": "空军任务", "actions": [{"type": "launch-air-mission", "mission": "base-transfer",
 						"unitIds": [str(piece.get("id", ""))], "target": target}]})
-			# 盒外空军盒也可作为转场目的地；从地图机场出发时由选中本方机场触发。
+			# 盒外空军盒也可作为转场目的地；从地图空军基地出发时由选中本方空军基地触发。
 			for piece: Dictionary in planes:
 				var off_map := {"kind": "off-map-air"}
 				var off_range := int(AirBases.profile_of(data, piece).get("range", 0)) \
@@ -2961,7 +2961,7 @@ static func _has_enemy_units(state: Dictionary, enemy: String, hex: String) -> b
 	return false
 
 
-## 专规 2.2f：反坦克机只能把黄/红符号（非 other）战斗单位作为炮击目标。
+## 专规 2.2f：反坦克机只能把黄/红符号（非 other）战斗单位作为轰炸目标。
 static func _has_tank_buster_target(state: Dictionary, enemy: String, hex: String) -> bool:
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.get("units", {}).get(id, {})

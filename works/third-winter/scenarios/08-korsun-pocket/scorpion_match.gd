@@ -88,8 +88,8 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 			return Result.failure("air_mission_pending", "须先结算待决的空军任务")
 	if state.get("airfieldCapacityChoice") is Dictionary \
 			and str(action.get("type", "")) != "settle-airfield-capacity":
-		return Result.failure("airfield_capacity_pending", "须先选择机场超额飞机")
-	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+		return Result.failure("airfield_capacity_pending", "须先选择空军基地超额飞机")
+	# OCS v4.3 §4.8a — 超堆叠拥有者自选消灭单位至 10 RE；增援阶段除外。
 	if action.get("type") == Stacking.TYPE_REDUCE:
 		return Stacking.reduce_overstack(state, actor, action)
 	if action.get("type") in ["base-aircraft", "place-setup-alert", "choose-setup-loss", "confirm-setup"]:
@@ -186,13 +186,13 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 	# 战斗结果：攻/守方结算、战后推进与挂起撤退续跑。
 	if action.get("type") in ["resolve-combat", "advance-after-combat", "continue-combat-retreat"]:
 		return _combat_result_command(state, actor, action, data)
-	# OCS 13.3 工事作业：构筑（8T）/ 拆除（0T），限本方移动阶段。
+	# OCS 13.3 环形工事作业：构筑（8T）/ 拆除（0T），限本方移动阶段。
 	if action.get("type") == "work-hedgehog":
 		return Hedgehogs.work(state, actor, action, data)
-	# OCS 15.2–15.4 机场/跑道施工：与工事同一移动阶段窗口，判定在通规 series。
+	# OCS 15.2–15.4 空军基地/跑道施工：与环形工事同一移动阶段窗口，判定在通规 series。
 	if action.get("type") == "work-airfield":
 		return AirfieldWork.work(state, actor, action, data)
-	# OCS 10.0 地面炮兵炮击：声明 / 选地形 / 分配射击损失；空中炮击共用同一条应答链。
+	# OCS 10.0 地面炮兵轰炸：声明 / 选地形 / 分配射击损失；空中轰炸共用同一条应答链。
 	if action.get("type") in ["declare-artillery-barrage", "choose-barrage-terrain", "assign-barrage-loss"]:
 		var applied := Barrage.apply(state, actor, action, data)
 		if not applied.ok:

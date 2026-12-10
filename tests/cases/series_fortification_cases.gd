@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 条款：§16.0a–h 环形工事、§13.8a/c/d 工程能力、§13.3b/c 火车运量与卸货格、§13.3g 铁路修理单位。
-## 只校验数值与资格；哪一格有工事、库存与盘面状态由作品层给。
+## 只校验数值与资格；哪一格有环形工事、库存与盘面状态由作品层给。
 
 const Fort := preload("res://scripts/rules/series/fortification.gd")
 const Eng := preload("res://scripts/rules/series/engineering.gd")
@@ -31,7 +31,7 @@ static func _test_registration(expect: Callable) -> void:
 
 
 static func _test_build_and_reduce(expect: Callable) -> void:
-	expect.call(Fort.MAX_LEVEL == 4, "工事最高四级")
+	expect.call(Fort.MAX_LEVEL == 4, "环形工事最高四级")
 	expect.call(Fort.can_build(3), "三级还能再加一级")
 	expect.call(not Fort.can_build(4), "四级不能超过")
 	expect.call(Fort.BUILD_COST == 2, "修建或改进一级 2SP")
@@ -48,24 +48,24 @@ static func _test_build_and_reduce(expect: Callable) -> void:
 
 
 static func _test_combat_effects(expect: Callable) -> void:
-	expect.call(Fort.combat_drm(3) == -3, "三级工事防御掷骰 -3")
-	expect.call(Fort.combat_drm(0) == 0, "无工事无修正")
-	expect.call(Fort.surprise_drm(3) == -1, "工事对奇袭固定 -1")
-	expect.call(Fort.surprise_drm(1) == -1, "一级工事同样 -1")
-	expect.call(Fort.surprise_drm(0) == 0, "无工事不改奇袭")
-	expect.call(Fort.grants_heavy_at(1), "有工事的格给重型反坦克")
-	expect.call(not Fort.grants_heavy_at(0), "无工事不给重型反坦克")
-	expect.call(Fort.survives_combat(), "战斗与轰炸不缩减工事")
+	expect.call(Fort.combat_drm(3) == -3, "三级环形工事防御掷骰 -3")
+	expect.call(Fort.combat_drm(0) == 0, "无环形工事无修正")
+	expect.call(Fort.surprise_drm(3) == -1, "环形工事对奇袭固定 -1")
+	expect.call(Fort.surprise_drm(1) == -1, "一级环形工事同样 -1")
+	expect.call(Fort.surprise_drm(0) == 0, "无环形工事不改奇袭")
+	expect.call(Fort.grants_heavy_at(1), "有环形工事的格给重型反坦克")
+	expect.call(not Fort.grants_heavy_at(0), "无环形工事不给重型反坦克")
+	expect.call(Fort.survives_combat(), "战斗与轰炸不缩减环形工事")
 
 
 static func _test_stacking(expect: Callable) -> void:
-	expect.call(Fort.may_place(0), "空格可以修工事")
-	expect.call(not Fort.may_place(1), "一格只能一个工事")
-	expect.call(Fort.reserve_can_stay(0), "无工事时预备单位可留在格内")
-	expect.call(not Fort.reserve_can_stay(2), "阶段末预备不可留在工事内")
-	expect.call(not Fort.is_mobile(), "工事不可移动")
-	expect.call(not Fort.needs_supply(), "工事从不需要补给")
-	expect.call(not Fort.is_combat_unit(), "工事是非战斗单位")
+	expect.call(Fort.may_place(0), "空格可以修环形工事")
+	expect.call(not Fort.may_place(1), "一格只能一个环形工事")
+	expect.call(Fort.reserve_can_stay(0), "无环形工事时预备单位可留在格内")
+	expect.call(not Fort.reserve_can_stay(2), "阶段末预备不可留在环形工事内")
+	expect.call(not Fort.is_mobile(), "环形工事不可移动")
+	expect.call(not Fort.needs_supply(), "环形工事从不需要补给")
+	expect.call(not Fort.is_combat_unit(), "环形工事是非战斗单位")
 
 
 static func _test_engineering(expect: Callable) -> void:

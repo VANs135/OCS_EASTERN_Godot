@@ -3,9 +3,9 @@ extends RefCounted
 ## 08 空军任务对照用例（src/match/scorpion-air-operations.ts）。
 ## 期望值全部来自 dist/godot/08-air.json（由 scripts/godot-air.mjs 用 TS 状态机算出）。
 ## 入口契约：static func run(ctx: Dictionary) -> void。
-## 覆盖：战斗机扫荡的空战轮转、对地空袭、机场炮击、破路、盒外转场与机场超容，
-## 以及阶段/天气/扫荡目标/分区/贴地射击/机型/目标类型的拒绝路径。对地炮击按会话同样顺序走
-## `Barrage.apply` 后再交还 `AirOperations.finish_air_barrage`；机场/破路由 `AirBarrage` 直接落设施表。
+## 覆盖：战斗机扫荡的空战轮转、对地空袭、空军基地轰炸、运输破坏、盒外转场与空军基地超容，
+## 以及阶段/天气/扫荡目标/分区/贴地射击/机型/目标类型的拒绝路径。对地轰炸按会话同样顺序走
+## `Barrage.apply` 后再交还 `AirOperations.finish_air_barrage`；空军基地/运输破坏由 `AirBarrage` 直接落设施表。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const AirOperations := preload("res://works/third-winter/rules/air_operations.gd")
@@ -132,7 +132,7 @@ static func _badge_texts(counter: Dictionary) -> Array:
 	return texts
 
 
-## 侧栏探针：宣告行、待拦截行、机场超容行都要能从菜单直接点出来，
+## 侧栏探针：宣告行、待拦截行、空军基地超容行都要能从菜单直接点出来，
 ## 并走真实会话入口，不允许只断言菜单文案。
 static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
@@ -179,15 +179,15 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 		"08 空军菜单 非当事方无决策行")
 	var after_barrage: Dictionary = _replay(patrol_case, data, 2)
 	var barrage_actor := ScorpionView.decision_side(after_barrage)
-	expect.call(barrage_actor == "axis", "08 空军炮击步 归防守方 · %s" % barrage_actor)
+	expect.call(barrage_actor == "axis", "08 空军轰炸步 归防守方 · %s" % barrage_actor)
 	var barrage_menu: Array = ScorpionView.menu_entries(after_barrage, barrage_actor, {}, data)
 	var terrain: Variant = _find_action(barrage_menu, "choose-barrage-terrain", null)
-	expect.call(terrain != null, "08 空军炮击步 守方仍可结算地形")
+	expect.call(terrain != null, "08 空军轰炸步 守方仍可结算地形")
 	expect.call(ScorpionView.playing_choices(after_barrage, "soviet", {}, data).is_empty(),
-		"08 空军炮击步 侧栏不再给普通阶段命令")
+		"08 空军轰炸步 侧栏不再给普通阶段命令")
 	var blocked: Dictionary = _submit_state(after_barrage, {"type": "complete-movement"}, "soviet", data)
 	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "air_mission_pending",
-		"08 空军炮击步 会话拒绝非炮击命令 · %s / %s" % [
+		"08 空军轰炸步 会话拒绝非轰炸命令 · %s / %s" % [
 			str(blocked.get("errorCode", "")), str(blocked.get("errorMessage", ""))])
 	var transfer_menu: Array = ScorpionView.menu_entries(transfer_case.state, "soviet",
 		{"hex": "s18.07"}, data)
@@ -317,10 +317,10 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 	var capacity_menu: Array = ScorpionView.menu_entries(after_return, "soviet", {}, data)
 	var capacity: Variant = _find_action(capacity_menu, "settle-airfield-capacity", null)
 	expect.call(capacity != null and capacity.get("unitIds", []).size() == int(after_return.get(
-		"airfieldCapacityChoice", {}).get("excess", 0)), "08 空军菜单 机场超容行")
+		"airfieldCapacityChoice", {}).get("excess", 0)), "08 空军菜单 空军基地超容行")
 	var alternate: Variant = _action_with_unit(capacity_menu, "settle-airfield-capacity",
 		"air-setup:aircraft:id:2543:2")
-	expect.call(alternate != null, "08 空军菜单 机场超容可选非默认飞机")
+	expect.call(alternate != null, "08 空军菜单 空军基地超容可选非默认飞机")
 	var hip_state: Dictionary = barrage_case.state.duplicate(true)
 	hip_state.cursor.phasing = "axis"
 	hip_state.airMission = null
@@ -341,13 +341,13 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 		{"hex": "s13.11"}, data)
 	var airfield_action: Variant = _action_with_target_kind(airfield_menu, "launch-air-mission",
 		"air-base", "air-setup:aircraft:id:2557:1")
-	expect.call(airfield_action != null, "08 空军菜单 机场炮击行")
+	expect.call(airfield_action != null, "08 空军菜单 空军基地轰炸行")
 	if airfield_action != null:
 		var airfield_submit: Dictionary = _submit_state(_direct_state(airfield_case.state), airfield_action, "soviet", data)
-		expect.call(airfield_submit.ok, "08 空军菜单 机场炮击可提交 · %s" % str(airfield_submit.get("errorMessage", "")))
+		expect.call(airfield_submit.ok, "08 空军菜单 空军基地轰炸可提交 · %s" % str(airfield_submit.get("errorMessage", "")))
 		if airfield_submit.ok:
 			_compare_slice(ctx, airfield_submit.value.record.state, airfield_case.steps[0].after,
-				"08 空军菜单 机场炮击提交")
+				"08 空军菜单 空军基地轰炸提交")
 	var damage_state: Dictionary = airfield_case.state.duplicate(true)
 	for base: Dictionary in damage_state.airBases:
 		if str(base.get("hex", "")) == "s13.11":
@@ -378,7 +378,7 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 	for index in damage_steps.size():
 		var applied: Dictionary = _apply(damage_state, str(damage_actors[index]),
 			damage_steps[index], damage_data)
-		expect.call(applied.ok, "08 空军机场损伤路径第 %d 步 · %s" % [index + 1, str(applied.get("errorMessage", ""))])
+		expect.call(applied.ok, "08 空军空军基地损伤路径第 %d 步 · %s" % [index + 1, str(applied.get("errorMessage", ""))])
 		if not applied.ok:
 			return
 		damage_state = applied.value
@@ -386,19 +386,19 @@ static func _check_menus(ctx: Dictionary, fixture: Dictionary, data: Dictionary)
 	for base: Dictionary in damage_state.airBases:
 		if str(base.get("hex", "")) == "s13.11":
 			damaged_level = int(base.get("level", 0))
-	expect.call(damaged_level == 1, "08 空军机场损伤路径 机场等级下降 · %d" % damaged_level)
+	expect.call(damaged_level == 1, "08 空军空军基地损伤路径 空军基地等级下降 · %d" % damaged_level)
 	expect.call(damage_state.get("airfieldCapacityChoice") != null,
-		"08 空军机场损伤路径 触发机场超容选择")
+		"08 空军空军基地损伤路径 触发空军基地超容选择")
 	var train_menu: Array = ScorpionView.menu_entries(train_case.state, "soviet", {"hex": "s13.05"}, data)
 	var train_action: Variant = _action_with_unit_mission(train_menu, "launch-air-mission",
 		"trainbusting", "air-setup:aircraft:id:2557:1")
-	expect.call(train_action != null, "08 空军菜单 破路行")
+	expect.call(train_action != null, "08 空军菜单 运输破坏行")
 	if train_action != null:
 		var train_submit: Dictionary = _submit_state(_direct_state(train_case.state), train_action, "soviet", data)
-		expect.call(train_submit.ok, "08 空军菜单 破路可提交 · %s" % str(train_submit.get("errorMessage", "")))
+		expect.call(train_submit.ok, "08 空军菜单 运输破坏可提交 · %s" % str(train_submit.get("errorMessage", "")))
 		if train_submit.ok:
 			_compare_slice(ctx, train_submit.value.record.state, train_case.steps[0].after,
-				"08 空军菜单 破路提交")
+				"08 空军菜单 运输破坏提交")
 
 
 static func _check_airlift_cargo_options(ctx: Dictionary, fixture: Dictionary, data: Dictionary) -> void:
@@ -493,7 +493,7 @@ static func _check_tank_buster_flak(ctx: Dictionary, fixture: Dictionary, data: 
 		data.view.catalog.definitions[bomber_def].air.normal]
 	var prepared: Dictionary = AirBarrage.prepare(state, "axis", "soviet", target, "units", false, profiles, data)
 	expect.call(prepared.ok and prepared.value.get("tankBuster") == true,
-		"08 空军反坦克空中炮击可准备 · " + str(prepared.get("errorMessage", "")))
+		"08 空军反坦克空中轰炸可准备 · " + str(prepared.get("errorMessage", "")))
 	var mission := {
 		"kind": "barrage", "side": "axis", "target": {"kind": "hex", "hex": target},
 		"flights": [{"id": "test:tankbuster", "origin": {"kind": "hex", "hex": "s13.11"}},
@@ -518,7 +518,7 @@ static func _check_tank_buster_flak(ctx: Dictionary, fixture: Dictionary, data: 
 	expect.call(bomber.get("reduced") != true, "08 空军反坦克 Flak 不损失普通轰炸机")
 	var barrage: Variant = next.get("barrage")
 	expect.call(barrage is Dictionary and (barrage as Dictionary).get("air", {}).get("tankBuster") == true,
-		"08 空军反坦克 Flak 后进入反坦克炮击结算")
+		"08 空军反坦克 Flak 后进入反坦克轰炸结算")
 
 
 static func _check_tank_buster_loss_allocation(ctx: Dictionary, fixture: Dictionary, data: Dictionary,
@@ -565,10 +565,10 @@ static func _check_tank_buster_terrain_rules(ctx: Dictionary, fixture: Dictionar
 	var expect: Callable = ctx.expect
 	var source_case: Dictionary = _case_of(fixture.get("cases", []), "airdropGround")
 	if source_case.is_empty():
-		expect.call(false, "08 空军反坦克炮击表探针缺少 airdropGround 状态")
+		expect.call(false, "08 空军反坦克轰炸表探针缺少 airdropGround 状态")
 		return
 	var probe_data: Dictionary = data.duplicate(true)
-	# 全表 [1/2]：普通炮击要掷半损骰；tank-buster 的 resultOverrides 把它直接变成 1。
+	# 全表 [1/2]：普通轰炸要掷半损骰；tank-buster 的 resultOverrides 把它直接变成 1。
 	var matrix: Array = []
 	for _row in 11:
 		matrix.append(["[1/2]"])
@@ -589,12 +589,12 @@ static func _check_tank_buster_terrain_rules(ctx: Dictionary, fixture: Dictionar
 	state.barrageHistory = []
 	var terrains: Array = probe_data.view.get("mapGraph", {}).get("terrains", {}).get(target, [])
 	if terrains.is_empty():
-		expect.call(false, "08 空军反坦克炮击表探针缺少目标地形")
+		expect.call(false, "08 空军反坦克轰炸表探针缺少目标地形")
 		return
 	var terrain := str(terrains[0])
 	var settled: Dictionary = Barrage.apply(state, "soviet",
 		{"type": "choose-barrage-terrain", "terrain": terrain}, probe_data)
-	expect.call(settled.ok, "08 空军反坦克炮击表可结算 · " + str(settled.get("errorMessage", "")))
+	expect.call(settled.ok, "08 空军反坦克轰炸表可结算 · " + str(settled.get("errorMessage", "")))
 	if not settled.ok:
 		return
 	var next: Dictionary = settled.value
@@ -662,7 +662,7 @@ static func _check_tank_buster_launch_general_rules(ctx: Dictionary, fixture: Di
 	state.combatTargets = []
 	state.turn.step.kind = "player-turn"
 	state.turn.weather.flight = "normal"
-	# 目标同时有敌方机场，检查侧栏不会把反坦克机塞进机场炮击或破路。
+	# 目标同时有敌方空军基地，检查侧栏不会把反坦克机塞进空军基地轰炸或运输破坏。
 	state.airBases.append({"hex": target, "side": "soviet", "level": 1})
 	var menu: Array = ScorpionView.menu_entries(state, "axis", {"hex": target}, probe_data)
 	var saw_airbase := false
@@ -677,15 +677,15 @@ static func _check_tank_buster_launch_general_rules(ctx: Dictionary, fixture: Di
 					and str(candidate.get("targetKind", "")) == "air-base":
 				saw_airbase = true
 				expect.call(not ids.has("test:tankbuster"),
-					"08 空军反坦克侧栏不把它列入机场炮击")
+					"08 空军反坦克侧栏不把它列入空军基地轰炸")
 			if str(candidate.get("mission", "")) == "trainbusting":
 				saw_trainbusting = true
 				expect.call(not ids.has("test:tankbuster"),
-					"08 空军反坦克侧栏不把它列入破路")
+					"08 空军反坦克侧栏不把它列入运输破坏")
 			if str(candidate.get("mission", "")) == "hip-shoot" and ids.has("test:tankbuster"):
 				saw_tankbuster_hip = true
-	expect.call(saw_airbase, "08 空军反坦克目标有敌方机场时仍保留普通机场炮击")
-	expect.call(saw_trainbusting, "08 空军反坦克目标有敌方机场时仍保留普通破路")
+	expect.call(saw_airbase, "08 空军反坦克目标有敌方空军基地时仍保留普通空军基地轰炸")
+	expect.call(saw_trainbusting, "08 空军反坦克目标有敌方空军基地时仍保留普通运输破坏")
 	expect.call(saw_tankbuster_hip, "08 空军反坦克目标有黄/红单位时保留反坦克贴地射击")
 	var action := {"type": "launch-air-mission", "mission": "barrage", "targetKind": "units",
 		"target": {"kind": "hex", "hex": target},
@@ -701,7 +701,7 @@ static func _check_tank_buster_launch_general_rules(ctx: Dictionary, fixture: Di
 	if next.get("airMission") is Dictionary:
 		var step: Dictionary = next.get("airMission", {}).get("step", {})
 		expect.call(str(step.get("kind", "")) in ["barrage", "flak-loss"],
-			"08 空军反坦克落点只进入炮击或 Flak 损失，不绕过一般任务流程")
+			"08 空军反坦克落点只进入轰炸或 Flak 损失，不绕过一般任务流程")
 	# 同一动作在非本方行动阶段必须被一般空军门禁拒绝，而不是靠特殊规则放行。
 	var wrong: Dictionary = state.duplicate(true)
 	wrong.cursor.phasing = "soviet"

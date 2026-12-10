@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 战斗阶段：射击段地面炮击、ground-combat 地面战斗、损失落账与收口进进击。
+## 剧本 01 战斗阶段：射击段地面轰炸、ground-combat 地面战斗、损失落账与收口进进击。
 ## 从 Campaign.submit 真实入口驱动；选择开局盘面上实际存在的合法组合，不写死算子。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
@@ -37,7 +37,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_defender_stock(expect, data)
 	expect.call(CampaignCombat._barrage_shifts(1.0, "open", 0, false) \
 		== CampaignCombat._barrage_shifts(1.0, "open", 0, true) - 3,
-		"无观察员炮击按 -3 列（10.0b）")
+		"无观察员轰炸按 -3 列（10.0b）")
 
 	var record := _record(data)
 	var wrong := _submit(record, data, "axis", {"type": "complete-campaign-late-segment",
@@ -46,7 +46,7 @@ static func run(ctx: Dictionary) -> void:
 		"非行动方不能推进射击段")
 
 	var barrage := _find_barrage(record.state, data)
-	expect.call(not barrage.is_empty(), "开局盘面存在可付费用的炮击组合")
+	expect.call(not barrage.is_empty(), "开局盘面存在可付费用的轰炸组合")
 	if not barrage.is_empty():
 		record.state.opening.units[str(barrage.unitId)]["reserve"] = true
 		var reserve_fire := _submit(record, data, "soviet", {"type": "declare-campaign-barrage",
@@ -55,23 +55,23 @@ static func run(ctx: Dictionary) -> void:
 				"payments": [{"source": {"kind": "dump", "hex": str(barrage.dump)},
 					"tokens": int(barrage.cost)}]}})
 		expect.call(not reserve_fire.ok and reserve_fire.errorCode == "barrage_reserve",
-			"预备炮兵不能炮击（5.7）")
+			"预备炮兵不能轰炸（5.7）")
 		record.state.opening.units[str(barrage.unitId)].erase("reserve")
 		var declared := _submit(record, data, "soviet", {"type": "declare-campaign-barrage",
 			"target": str(barrage.target), "batteries": [{"unitId": str(barrage.unitId), "re": 1}],
 			"supply": {"kind": "direct", "source": {"kind": "dump", "hex": str(barrage.dump)},
 				"payments": [{"source": {"kind": "dump", "hex": str(barrage.dump)},
 					"tokens": int(barrage.cost)}]}})
-		expect.call(declared.ok, declared.get("errorMessage", "炮击可宣告"))
+		expect.call(declared.ok, declared.get("errorMessage", "轰炸可宣告"))
 		if declared.ok:
 			record = declared.value.record
-			expect.call(record.state.get("barrage") != null, "炮击进入待结算窗口")
+			expect.call(record.state.get("barrage") != null, "轰炸进入待结算窗口")
 			expect.call(int(record.state.supplyDumps.soviet.get(str(barrage.dump), 0)) \
-				== int(barrage.tokens) - int(barrage.cost), "炮击费用从补给堆扣除")
+				== int(barrage.tokens) - int(barrage.cost), "轰炸费用从补给站扣除")
 			var terrain := str((data.view.mapGraph.terrains[str(barrage.target)] as Array)[0])
 			var rolled := _submit(record, data, "axis", {"type": "choose-campaign-barrage-terrain",
 				"terrain": terrain})
-			expect.call(rolled.ok, rolled.get("errorMessage", "被炮击方选择地形"))
+			expect.call(rolled.ok, rolled.get("errorMessage", "被轰炸方选择地形"))
 			if rolled.ok:
 				record = rolled.value.record
 				if record.state.get("barrage") != null:
@@ -80,12 +80,12 @@ static func run(ctx: Dictionary) -> void:
 						record.state.barrage.get("target", ""), "axis")
 					var assigned := _submit(record, data, "axis", {"type": "assign-campaign-barrage-loss",
 						"allocation": allocation})
-					expect.call(assigned.ok, assigned.get("errorMessage", "炮击损失可分配"))
+					expect.call(assigned.ok, assigned.get("errorMessage", "轰炸损失可分配"))
 					if assigned.ok:
 						record = assigned.value.record
-				expect.call(record.state.get("barrage") == null, "炮击结算后清空窗口")
+				expect.call(record.state.get("barrage") == null, "轰炸结算后清空窗口")
 				expect.call((record.state.get("barrageHistory", []) as Array).size() > 0,
-					"炮击写入本阶段历史")
+					"轰炸写入本阶段历史")
 
 	var late := _submit(record, data, "soviet", {"type": "complete-campaign-late-segment",
 		"segment": "ground-combat"})
@@ -505,7 +505,7 @@ static func _check_losses(expect: Callable, data: Dictionary) -> void:
 	if ge != "":
 		var ge_killed := CampaignCombatLosses.apply(state.duplicate(true), {ge: 1}, data)
 		expect.call(ge_killed.ok and not _recovery_for(ge_killed.value, ge).is_empty(),
-			"德军军 HQ 按 2.3d 掷骰进入免费重建/死堆")
+			"德军军 HQ 按 2.3d 掷骰进入免费重建/死亡堆")
 
 
 static func _hq_id_by_name(state: Dictionary, data: Dictionary, name: String) -> String:
@@ -692,7 +692,7 @@ static func _record(data: Dictionary) -> Dictionary:
 	return record
 
 
-## TTW SR §3.4：用真实格网搭小盘面，验证免费窗口与后续正常付费炮击。
+## TTW SR §3.4：用真实格网搭小盘面，验证免费窗口与后续正常付费轰炸。
 static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	var data := source.duplicate()
 	data["view"] = source.view.duplicate()
@@ -758,23 +758,23 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	var first := {"type": "declare-campaign-barrage", "target": center,
 		"batteries": [{"unitId": "front-test-gun"}]}
 	var fired := _submit(record, data, "soviet", first)
-	expect.call(fired.ok, fired.get("errorMessage", "标记放置后能在空海军射击段免费炮击"))
+	expect.call(fired.ok, fired.get("errorMessage", "标记放置后能在空海军射击段免费轰炸"))
 	if not fired.ok:
 		return
 	record = fired.value.record
 	expect.call(record.state.barrage.cost == 0 and record.state.supplyDumps.soviet.is_empty(),
-		"无补给堆也能射击，补给账不变")
+		"无补给站也能射击，补给账不变")
 	var session: RefCounted = LocalSession.resume(data, record).value
 	var defending: Dictionary = session.dispatch({"kind": "view"})
 	expect.call(defending.value.actor == "axis" and not defending.value.actions.is_empty(),
 		"正常会话将选地形交给轴心方")
 	var settled: Dictionary = session.dispatch({"kind": "apply", "key": defending.value.actions[0].key})
-	expect.call(settled.ok, settled.get("errorMessage", "通过轴心正常按钮结算炮击"))
+	expect.call(settled.ok, settled.get("errorMessage", "通过轴心正常按钮结算轰炸"))
 	if not settled.ok:
 		return
 	if session.state().get("barrage") is Dictionary:
 		var loss: Dictionary = session.dispatch({"kind": "apply", "key": settled.value.actions[0].key})
-		expect.call(loss.ok, loss.get("errorMessage", "轴心按钮分配炮击步损"))
+		expect.call(loss.ok, loss.get("errorMessage", "轴心按钮分配轰炸步损"))
 		if not loss.ok:
 			return
 	record = session._record
@@ -790,7 +790,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	record = second.value.record
 	var terrain: String = data.view.mapGraph.terrains[adjacent][0]
 	var resolved := _submit(record, data, "axis", {"type": "choose-campaign-barrage-terrain", "terrain": terrain})
-	expect.call(resolved.ok, resolved.get("errorMessage", "相邻格炮击可正常应答"))
+	expect.call(resolved.ok, resolved.get("errorMessage", "相邻格轰炸可正常应答"))
 	if not resolved.ok:
 		return
 	record = resolved.value.record
@@ -798,12 +798,12 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	if pending is Dictionary:
 		var loss := _submit(record, data, "axis", {"type": "assign-campaign-barrage-loss",
 			"allocation": [{"unitId": "front-test-adjacent", "steps": pending.lossesDue}]})
-		expect.call(loss.ok, loss.get("errorMessage", "完成相邻格的炮击损失"))
+		expect.call(loss.ok, loss.get("errorMessage", "完成相邻格的轰炸损失"))
 		if not loss.ok:
 			return
 		record = loss.value.record
 	var closed := _submit(record, data, "soviet", {"type": FrontBarrage.CLOSE})
-	expect.call(closed.ok, closed.get("errorMessage", "免费炮击完成后可关闭标记"))
+	expect.call(closed.ok, closed.get("errorMessage", "免费轰炸完成后可关闭标记"))
 	if not closed.ok:
 		return
 	record = closed.value.record
@@ -816,7 +816,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 	first["supply"] = {"source": {"kind": "dump", "hex": origin}}
 	var normal := _submit(record, data, "soviet", first)
 	expect.call(normal.ok and int(normal.value.record.state.supplyDumps.soviet[origin]) < 20,
-		"同一炮兵在战斗阶段可以再按正常费用炮击")
+		"同一炮兵在战斗阶段可以再按正常费用轰炸")
 	record.state.turn = 10
 	record.state.cursor.phase = "aircraft-refit"
 	var returned := _submit(record, data, "soviet", {"type": "complete-campaign-refit"})

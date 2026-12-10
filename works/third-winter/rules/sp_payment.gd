@@ -143,7 +143,7 @@ func spend(payments: Array, permitted: Callable) -> Dictionary:
 		var from := source(id)
 		if from.is_empty() or tokens > int(from.tokens) - int(seen.get(id, 0)):
 			return Result.failure("supply_payment",
-				"补给须来自可追溯的本方补给堆或运输车，且油量足够")
+				"补给须来自可追溯的本方补给站或运输车，且油量足够")
 		if not permitted.call(row):
 			return Result.failure("supply_payment",
 				"这枚单位无法使用该补给来源")

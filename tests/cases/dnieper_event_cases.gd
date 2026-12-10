@@ -109,7 +109,7 @@ static func _check_printed_replacements(expect: Callable) -> void:
 				handled = settled.value.opening.pieces.size() == 1
 			else:
 				handled = str((log35.pending as Array)[0].get("error", "")) == "air-base-missing"
-			expect.call(handled, "C-35 已执行；无机场时只留缺基地义务")
+			expect.call(handled, "C-35 已执行；无空军基地时只留缺基地义务")
 	var surrendered := _event_state(45, 14)
 	surrendered.cursor.event.table = "rare"
 	surrendered["rumaniaSurrendered"] = true

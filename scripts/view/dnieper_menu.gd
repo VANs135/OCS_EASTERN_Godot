@@ -147,7 +147,7 @@ static func _add_front_volley(rows: Array, state: Dictionary, data: Dictionary, 
 		hex: String, revision: int, batteries: Array, label: String) -> void:
 	var action := {"type": "declare-campaign-barrage", "target": hex, "batteries": batteries}
 	if CampaignCombat._declare_barrage(state, side, action, data).ok:
-		rows.append(_row(revision, rows.size(), "免费炮击 · %s" % label, [action]))
+		rows.append(_row(revision, rows.size(), "免费轰炸 · %s" % label, [action]))
 
 
 static func _setup_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
@@ -205,7 +205,7 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	var cursor: Dictionary = state.get("cursor", {})
 	if CampaignMovement.acting_side(cursor) != viewer:
 		return []
-	# 14.4f：防空命中后任务方先在损失表候选里选一架，之后才生成炮击。
+	# 14.4f：防空命中后任务方先在损失表候选里选一架，之后才生成轰炸。
 	var pending: Variant = state.get("airFlak")
 	if pending is Dictionary:
 		var flak: Dictionary = pending
@@ -236,14 +236,14 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 					break
 			if not traceable:
 				continue
-			rows.append(_row(revision, rows.size(), "炮击", [{"type": "declare-campaign-barrage",
+			rows.append(_row(revision, rows.size(), "轰炸", [{"type": "declare-campaign-barrage",
 				"batteries": batteries, "target": hex,
 				"supply": {"source": {"kind": "dump", "hex": dump_hex}}}]))
-	# OCS 10.2/14.7：现役飞机可对同格做空军炮击（无补给费，最多四架）；战斗阶段只有炮兵。
+	# OCS 10.2/14.7：现役飞机可对同格做空军轰炸（无补给费，最多四架）；战斗阶段只有炮兵。
 	var aircraft := _aircraft_for(state, data, viewer, hex)
 	if not aircraft.is_empty() and CampaignCombat.air_barrage_available(state, data, viewer) \
 			and not CampaignCombat._phase_barraged(state, hex):
-		rows.append(_row(revision, rows.size(), "空军炮击", [{"type": "declare-campaign-barrage",
+		rows.append(_row(revision, rows.size(), "空军轰炸", [{"type": "declare-campaign-barrage",
 			"aircraft": aircraft, "target": hex}]))
 	return rows
 

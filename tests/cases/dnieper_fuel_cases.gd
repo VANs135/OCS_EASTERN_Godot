@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 剧本 01 单枚燃油：1T 只从具象补给站支付，付后机械化单位可移动。
-## 边缘补给源是抽象 trace 源，不能当油款；直拖须满足 12.3a/12.3c。
+## 剧本 01 单独单位燃料补给：1T 只从具象补给站支付，付后机械化单位可移动。
+## 边缘补给源是抽象 trace 源，不能当油款；直接拖取须满足 12.3a/12.3c。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
@@ -19,7 +19,7 @@ const EDGE_UNIT := "campaign-setup:10"
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var bundle := ScorpionData.read_for(BUNDLE_REL, SCENARIO)
-	expect.call(bundle.ok, bundle.get("errorMessage", "01 燃油数据包可读"))
+	expect.call(bundle.ok, bundle.get("errorMessage", "01 燃料补给数据包可读"))
 	if not bundle.ok:
 		return
 	var data: Dictionary = bundle.value
@@ -27,17 +27,17 @@ static func run(ctx: Dictionary) -> void:
 	var sources := CampaignFuel.sources(record.state, data, "soviet", TRACK)
 	expect.call(_source_has(sources, "dump:D53.25"), "名册含 D53.25 具象补给站")
 	expect.call(not _source_has(sources, "edge:B16.35"), "抽象边缘源不作为油款来源")
-	expect.call(not _source_has(sources, "dump:B13.17"), "5 MP 直拖范围外的补给站不列入")
+	expect.call(not _source_has(sources, "dump:B13.17"), "5 MP 直接拖取范围外的补给站不列入")
 
 	var paid: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "fuel-dump", "expectedRevision": record.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}}, data)
-	expect.call(paid.ok, paid.get("errorMessage", "具象补给堆可付油"))
+	expect.call(paid.ok, paid.get("errorMessage", "具象补给站可付油"))
 	if not paid.ok:
 		return
 	record = paid.value.record
 	expect.call(record.state.opening.units[TRACK].fueled == true, "付油后标记 fueled")
-	expect.call(int(record.state.supplyDumps.soviet["D53.25"]) == 3, "补给堆扣 1T")
+	expect.call(int(record.state.supplyDumps.soviet["D53.25"]) == 3, "补给站扣 1T")
 	expect.call(int(record.state.opening.dumps["supply:soviet:D53.25"].tokens) == 3, "地图投影同步扣 1T")
 	var moved := CampaignMovement.check(record.state, "soviet", TRACK, ["D54.24"], data)
 	expect.call(moved.ok, moved.get("message", "付油后履带单位可移动"))
@@ -53,7 +53,7 @@ static func run(ctx: Dictionary) -> void:
 	var bad: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "fuel-bad", "expectedRevision": record.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": EDGE_UNIT, "sourceKey": "dump:X99.99"}}, data)
-	expect.call(not bad.ok and bad.errorCode == "fuel_source", "不存在的补给堆被拒")
+	expect.call(not bad.ok and bad.errorCode == "fuel_source", "不存在的补给站被拒")
 	expect.call(record.state.opening.units[EDGE_UNIT].fueled == false, "失败付油不改盘")
 
 	var before_dump := int(record.state.supplyDumps.soviet["D53.25"])
@@ -68,7 +68,7 @@ static func run(ctx: Dictionary) -> void:
 	var far: Dictionary = Campaign.submit(record, "soviet",
 		{"id": "fuel-far", "expectedRevision": record.revision,
 			"action": {"type": "fuel-campaign-unit", "unitId": EDGE_UNIT, "sourceKey": "dump:B13.17"}}, data)
-	expect.call(not far.ok and far.errorCode == "fuel_source", "5 MP 直拖范围外的补给站被拒")
+	expect.call(not far.ok and far.errorCode == "fuel_source", "5 MP 直接拖取范围外的补给站被拒")
 	expect.call(record.state.opening.units[EDGE_UNIT].fueled == false, "远站拒绝后不加油")
 
 	var view := DnieperView.project(record, {"unitId": TRACK}, data, "soviet")
@@ -93,7 +93,7 @@ static func run(ctx: Dictionary) -> void:
 
 	var session_record := _record(data)
 	var started := LocalSession.open(data, 9.0)
-	expect.call(started.ok, "01 燃油会话可开局")
+	expect.call(started.ok, "01 燃料补给会话可开局")
 	if started.ok:
 		var session: RefCounted = started.value
 		session._record = session_record
@@ -106,10 +106,10 @@ static func run(ctx: Dictionary) -> void:
 					and str(row.actions[0].get("type", "")) == "fuel-campaign-unit":
 				first_fuel = str(row.key)
 				break
-		expect.call(not first_fuel.is_empty(), "侧栏给出可点燃油行")
+		expect.call(not first_fuel.is_empty(), "侧栏给出可点燃料补给行")
 		if not first_fuel.is_empty():
 			var fired: Dictionary = session.dispatch({"kind": "apply", "key": first_fuel})
-			expect.call(fired.ok, fired.get("errorMessage", "侧栏燃油可提交"))
+			expect.call(fired.ok, fired.get("errorMessage", "侧栏燃料补给可提交"))
 			expect.call(session.state().opening.units[TRACK].fueled == true, "会话提交后单位已加油")
 
 

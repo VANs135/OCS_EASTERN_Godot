@@ -119,7 +119,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/naval/ships.gd"),
 	},
 	NAVAL_CARRIERS: {
-		"source": "OCS v4.3 §18.2", "window": "航母整备与炮击限制",
+		"source": "OCS v4.3 §18.2", "window": "航母整备与轰炸限制",
 		"script": preload("res://scripts/rules/series/naval/carriers.gd"),
 	},
 	NAVAL_COMBAT: {
@@ -159,11 +159,11 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/weather.gd"),
 	},
 	HQ: {
-		"source": "OCS v4.3 §13.1a–d", "window": "司令部补给投送、投送范围与工程资格",
+		"source": "OCS v4.3 §13.1a–d", "window": "司令部补给投送、投递距离与工程资格",
 		"script": preload("res://scripts/rules/series/hq.gd"),
 	},
 	ARTILLERY: {
-		"source": "OCS v4.3 §13.4a–b", "window": "炮兵炮击资格与括号防御值",
+		"source": "OCS v4.3 §13.4a–b", "window": "炮兵轰炸资格与括号防御值",
 		"script": preload("res://scripts/rules/series/artillery.gd"),
 	},
 	BARRAGE_SUPPLY: {
@@ -199,7 +199,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/formation.gd"),
 	},
 	AIRBASE: {
-		"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "机场修建、升级、降级与简易跑道",
+		"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "空军基地修建、升级、降级与简易跑道",
 		"script": preload("res://scripts/rules/series/airfield_work.gd"),
 	},
 	COMBAT_TERRAIN: {
@@ -207,7 +207,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/combat_terrain.gd"),
 	},
 	COMBAT_SPECIAL: {
-		"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与机场夺取",
+		"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与空军基地夺取",
 		"script": preload("res://scripts/rules/series/special_combat.gd"),
 	},
 	COMBAT_OUTCOME: {
@@ -223,7 +223,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/supply_transport.gd"),
 	},
 	SUPPLY_CAPTURE: {
-		"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给堆",
+		"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给站",
 		"script": preload("res://scripts/rules/series/capture.gd"),
 	},
 	SUPPLY_SPECIAL: {
@@ -243,7 +243,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/reserve_markers.gd"),
 	},
 	DG: {
-		"source": "OCS v4.3 §5.10e", "window": "DG 下的轨距转换、工程、工事建造与 HQ 重建",
+		"source": "OCS v4.3 §5.10e", "window": "DG 下的轨距转换、工程、环形工事建造与 HQ 重建",
 		"script": preload("res://scripts/rules/series/rail_conversion.gd"),
 	},
 	REACTION: {
@@ -303,23 +303,23 @@ const CLAUSES := {
 	"ground.zoc": {"source": "OCS v4.3 §4.5a", "window": "地面移动、补给追溯、撤退与反应"},
 	"overrun": {"source": "OCS v4.3 §8.0–§8.1", "window": "地面移动段与反应移动段"},
 	"weather": {"source": "OCS v4.3 §17.0a–d", "window": "回合前天气、补给追溯与飞机整备"},
-	"hq": {"source": "OCS v4.3 §13.1a–d", "window": "司令部补给投送、投送范围与工程资格"},
-	"artillery": {"source": "OCS v4.3 §13.4a–b", "window": "炮兵炮击资格与括号防御值"},
+	"hq": {"source": "OCS v4.3 §13.1a–d", "window": "司令部补给投送、投递距离与工程资格"},
+	"artillery": {"source": "OCS v4.3 §13.4a–b", "window": "炮兵轰炸资格与括号防御值"},
 	"barrage.supply": {"source": "OCS v4.3 §10.1b", "window": "火炮轰炸的补给消耗"},
 	"breakout": {"source": "OCS v4.3 §12.8e", "window": "补给阶段突围环节"},
 	"engineering": {"source": "OCS v4.3 §13.8b", "window": "普通河流架桥资格"},
 	"ground.consolidation": {"source": "OCS v4.3 §13.9", "window": "增援阶段重建/合并窗口"},
 	"formation.splitSources": {"source": "OCS v4.3 §13.7a", "window": "补给阶段编队追溯"},
-	"airbase.work": {"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "机场修建、升级、降级与简易跑道"},
+	"airbase.work": {"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "空军基地修建、升级、降级与简易跑道"},
 	"combat.terrain": {"source": "OCS v4.3 §9.3–§9.4", "window": "地面战斗与突袭的攻防强度"},
-	"combat.special": {"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与机场夺取"},
+	"combat.special": {"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与空军基地夺取"},
 	"supply.transport": {"source": "OCS v4.3 §12.2", "window": "补给装卸、空运与铁路运输"},
-	"supply.capture": {"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给堆"},
+	"supply.capture": {"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给站"},
 	"supply.special": {"source": "OCS v4.3 §12.9a–c", "window": "非战斗单位、指挥部与空军基地整备的补给需求"},
 	"sequence.simulcast": {"source": "OCS v4.3 §2.4", "window": "双方宣布的同步操作回合"},
 	"visibility.fog": {"source": "OCS v4.3 §4.9a–e、§4.8b", "window": "敌方堆叠检查、堆叠顺序与信息纪律"},
 	"modes.reserve": {"source": "OCS v4.3 §5.4a、§5.7", "window": "预备标记按格额度与 25% 移动力"},
-	"modes.dg": {"source": "OCS v4.3 §5.10e", "window": "DG 下的轨距转换、工程、工事建造与 HQ 重建"},
+	"modes.dg": {"source": "OCS v4.3 §5.10e", "window": "DG 下的轨距转换、工程、环形工事建造与 HQ 重建"},
 	"barrage.observation": {"source": "OCS v4.3 §10.0b", "window": "轰炸观察员与无观察员列横移"},
 	"barrage.limits": {"source": "OCS v4.3 §10.0e", "window": "每格/每单位每阶段一次、印刷值与阶段门槛"},
 	"phase.reaction": {"source": "OCS v4.3 §7.0", "window": "反应阶段的移动与轰炸"},

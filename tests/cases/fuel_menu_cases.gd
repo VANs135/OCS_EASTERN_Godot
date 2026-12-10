@@ -77,7 +77,7 @@ static func run(ctx: Dictionary) -> void:
 		expect.call(Fuel.has_bulk_fuel(bulk, "tank") and Fuel.has_bulk_fuel(bulk, "inf"),
 			"批量油标记覆盖坦克与步兵")
 		expect.call(int((bulk.dumps["soviet:hex:s1.14"] as Dictionary).get("tokens", -1)) == 2,
-			"补给堆 6T→2T · 实 %d" % int((bulk.dumps["soviet:hex:s1.14"] as Dictionary).get("tokens", -1)))
+			"补给站 6T→2T · 实 %d" % int((bulk.dumps["soviet:hex:s1.14"] as Dictionary).get("tokens", -1)))
 		var again: Dictionary = Fuel.buy_formation_fuel(bulk, "soviet", "1st", "",
 			[{"dumpId": "soviet:hex:s1.14", "tokens": Fuel.BULK_FUEL_COST}], bundle)
 		expect.call(not again.ok and str(again.get("errorCode", "")) == "fuel_formation_active",

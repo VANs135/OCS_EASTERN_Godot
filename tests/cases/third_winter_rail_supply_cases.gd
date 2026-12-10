@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## TTW 1.2 / OCS 13.3a：SP 是合法铁路货物。SP 不能自己移动，只能按 token 装车、
-## 沿铁路运输、在卸货格落成补给堆。用例用合成四格铁路（h1–h4），h2 为村庄、h4 为城市。
+## 沿铁路运输、在卸货格落成补给站。用例用合成四格铁路（h1–h4），h2 为村庄、h4 为城市。
 
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 
@@ -11,7 +11,7 @@ static func run(ctx: Dictionary) -> void:
 	var data := _fixture_data()
 	var state := _fixture_state()
 
-	# 1) 装 4 token（= 1 SP）从 h1 上车，补给堆从 8 降到 4。
+	# 1) 装 4 token（= 1 SP）从 h1 上车，补给站从 8 降到 4。
 	var loaded := CampaignRailTransport.apply(state, "axis",
 		{"type": CampaignRailTransport.TYPE_LOAD, "supplyHex": "h1", "tokens": 4}, data)
 	expect.call(loaded.ok, "SP 可以从铁路格装车：" + str(loaded.get("errorMessage", "")))
@@ -27,7 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(float(moved.value.railTransport.used) == 1.0, "1 SP 扣 1 点运力")
 	expect.call(str(moved.value.railTransport.aboardSp.hex) == "h2", "车上的货停在 h2")
 
-	# 3) 在 h2（村庄、本方控制）卸货，落成 4 token 补给堆。
+	# 3) 在 h2（村庄、本方控制）卸货，落成 4 token 补给站。
 	var unloaded: Dictionary = CampaignRailTransport.apply(moved.value, "axis",
 		{"type": CampaignRailTransport.TYPE_UNLOAD, "railPathToSourceClear": true}, data)
 	expect.call(unloaded.ok, "SP 可以在村庄卸货：" + str(unloaded.get("errorMessage", "")))

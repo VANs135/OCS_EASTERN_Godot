@@ -26,7 +26,7 @@ static func mission_refusal(facts: Dictionary, linked_axis_command := false) -> 
 		return {"code": "tfb:night-sweep", "message": "夜间战斗机不能扫荡"}
 	if facts.get("nation") == "hungarian" and kind not in ["refit", "interception"] \
 			and (facts.get("baseInAllowedArea") != true or facts.get("targetInAllowedArea") != true):
-		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的机场与任务格均须在许可区"}
+		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的空军基地与任务格均须在许可区"}
 	if kind in COMMAND_MISSIONS:
 		if not (axis and linked_axis_command) and float(facts.get("commandDistance", INF)) > (60 if axis else 15):
 			return {"code": "tfb:air-range", "message": "任务格超出合格指挥 HQ 的作战半径"}

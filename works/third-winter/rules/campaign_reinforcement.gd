@@ -105,7 +105,7 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 		var order := Schedule.find_order(orders, str(item.get("id", "")))
 		var order_id := str(item.get("id", ""))
 		if str(order.get("counterKind", "")) == "marker":
-			# 标记没有战斗力，也不进地图格；但已结算的单不能翻回 ready，否则会反复结算。
+			# 标记没有战斗值，也不进地图格；但已结算的单不能翻回 ready，否则会反复结算。
 			if str(item.get("status", "")) != "settled":
 				item["status"] = "ready"
 				item["marker"] = true
@@ -340,7 +340,7 @@ static func _place_arrival(state: Dictionary, actor: String, order: Dictionary, 
 			return Result.failure("campaign_reinforcement_bad_placement", "非法增援到达格：%s" % hex)
 		var count := int(used.get(hex, 0)) + 1
 		if count > int(candidates[hex]):
-			return Result.failure("campaign_reinforcement_capacity", "增援到达超过机场活跃容量")
+			return Result.failure("campaign_reinforcement_capacity", "增援到达超过空军基地活跃容量")
 		used[hex] = count
 		placed[counter_id] = hex
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
@@ -511,7 +511,7 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 	return base
 
 
-## 只有飞机到达才需要机场落点。没有飞机单时跳过 47–59 个机场的 trace 覆盖，
+## 只有飞机到达才需要空军基地落点。没有飞机单时跳过 47–59 个空军基地的 trace 覆盖，
 ## 避免每次打开增援面板都白算一遍全图轮式覆盖。
 static func _needs_airbase(orders: Array) -> bool:
 	for order: Variant in orders:
@@ -521,7 +521,7 @@ static func _needs_airbase(orders: Array) -> bool:
 
 
 ## 落点表只服务当前行动方：`progress`/`_status_of` 都按 side 取单，
-## 把对方机场也算进来会白建一份全图覆盖（01 每份约 0.8 秒）。
+## 把对方空军基地也算进来会白建一份全图覆盖（01 每份约 0.8 秒）。
 static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airbase := true) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var detrainable := CampaignSupply.detrainable_hexes(data, units)
@@ -553,8 +553,8 @@ static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airb
 			continue
 		if network == null:
 			network = CampaignSupply.network_for(state, data, side)
-			# 逐机场问 has_trace 会每格重走 HQ/源头判定；先把该方的轮式覆盖算一遍，
-			# 之后全是字典查找。01 的轴心方 59 个机场原来要 1.8 秒。
+			# 逐空军基地问 has_trace 会每格重走 HQ/源头判定；先把该方的轮式覆盖算一遍，
+			# 之后全是字典查找。01 的轴心方 59 个空军基地原来要 1.8 秒。
 			(network as RefCounted).prepare_trace_coverage("wheel")
 		sites.append({"kind": "airbase", "side": side, "hex": hex,
 			"level": int(airbase.get("level", 0)),

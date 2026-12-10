@@ -618,7 +618,7 @@ static func _test_artillery_and_air_support(expect: Callable) -> void:
 		"batteries": [{"unitId": "u-axis"}], "supply": {"source": {"kind": "dump", "hex": "D14.31"}}}, facts, "barrage")
 	expect.call(battery.ok and battery.value.record.state.barrage.cost == 1
 		and battery.value.record.state.supplyDumps.axis["D14.31"] == 4,
-		battery.get("errorMessage", "09 3T 炮击表费减半后实扣 1T"))
+		battery.get("errorMessage", "09 3T 轰炸表费减半后实扣 1T"))
 	var air := {"type": "declare-campaign-barrage", "target": "D14.30", "aircraft": ["air-A"]}
 	record.state.turn = 5
 	var launched := _submit(record, "axis", air, facts, "air")
@@ -701,7 +701,7 @@ static func _test_air_flak(expect: Callable) -> void:
 	expect.call(chosen.ok and chosen.value.record.state.get("airFlak") == null
 		and chosen.value.record.state.barrage.kind == "air"
 		and chosen.value.record.state.barrage.aircraft.size() == 4,
-		chosen.get("errorMessage", "09 选择防空损失后继续生成炮击"))
+		chosen.get("errorMessage", "09 选择防空损失后继续生成轰炸"))
 	var reduced_count := 0
 	for piece: Dictionary in chosen.value.record.state.pieces:
 		if piece.get("reduced") == true:

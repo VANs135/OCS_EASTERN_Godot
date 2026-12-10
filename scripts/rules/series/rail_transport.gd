@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 条款：§13.3a、§13.3e、§13.3f（铁路运输）、§13.3b 运量、§13.3c 火车卸货格、§13.3d 铁路端头、§13.3g 铁路修理单位；§4.7a–§4.7c（运输当量）
 ## OCS 13.3a/e/f 铁路运输的纯算法（TS packages/series/src/rail-transport.ts）。
-## 只算路线合法性、复线/破路倍率与运力当量；登车、卸货、控制与 ZOC 事实由调用方给。
+## 只算路线合法性、复线/运输破坏倍率与运力当量；登车、卸货、控制与 ZOC 事实由调用方给。
 
 const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
@@ -21,7 +21,7 @@ static func transport_equivalent(cargo: Dictionary) -> float:
 	return 0.0
 
 
-## 13.3a：破路区整笔翻倍，全程复线减半；两者相乘且只作用一次。
+## 13.3a：运输破坏区整笔翻倍，全程复线减半；两者相乘且只作用一次。
 static func capacity_factor(has_trainbusting: bool, entire_path_multitrack: bool) -> float:
 	return (2.0 if has_trainbusting else 1.0) * (0.5 if entire_path_multitrack else 1.0)
 
@@ -35,7 +35,7 @@ static func capacity_cost(cargo: Array, has_trainbusting: bool, entire_path_mult
 
 
 ## 4.5a-C / 13.3e–f / 13.3h：逐格检查轨距、敌战斗单位、控制阻断与敌 ZOC，
-## 全程记录是否复线与是否触破路区。登车/卸货资格不在本函数。
+## 全程记录是否复线与是否触运输破坏区。登车/卸货资格不在本函数。
 static func inspect_route(path: Array, board: Dictionary) -> Dictionary:
 	if path.size() < 2:
 		return {"ok": false, "reason": "rail-route-too-short"}

@@ -32,7 +32,7 @@ static func ground_may_overstack() -> bool:
 	return true
 
 
-## §13.6a — 飞机抵达时必须符合正常堆叠（§14.2a 机场容量 / §18.2a 航母）。
+## §13.6a — 飞机抵达时必须符合正常堆叠（§14.2a 空军基地容量 / §18.2a 航母）。
 static func aircraft_stack_ok(facts: Dictionary) -> bool:
 	var capacity := int(facts.get("airbaseCapacity", 0))
 	var present := int(facts.get("aircraftInHex", 0))

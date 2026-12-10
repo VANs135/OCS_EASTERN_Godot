@@ -69,10 +69,10 @@ static func _test_load_limits(expect: Callable) -> void:
 static func _test_work_delegates(expect: Callable) -> void:
 	var dumps_source := FileAccess.get_file_as_string(WORK_DUMPS_PATH)
 	expect.call(dumps_source.contains("res://scripts/rules/series/supply_dumps.gd"),
-		"作品补给堆委托通规补给堆")
-	expect.call(dumps_source.contains("Series."), "作品补给堆只做转发，不写阶段戳与支用")
+		"作品补给站委托通规补给站")
+	expect.call(dumps_source.contains("Series."), "作品补给站只做转发，不写阶段戳与支用")
 	var series_dumps := FileAccess.get_file_as_string(SERIES_DUMPS_PATH)
-	expect.call(series_dumps.contains("SeriesTransport."), "通规补给堆的阶段戳与支用走通规运输判定")
+	expect.call(series_dumps.contains("SeriesTransport."), "通规补给站的阶段戳与支用走通规运输判定")
 	var load_source := FileAccess.get_file_as_string(WORK_LOAD_PATH)
 	expect.call(load_source.contains("SeriesTransport.stock_refusal"), "陆运装载用通规可装量判定")
 	expect.call(load_source.contains("SeriesTransport.capacity_refusal"), "陆运装载用通规运力判定")

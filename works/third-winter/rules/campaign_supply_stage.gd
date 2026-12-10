@@ -174,7 +174,7 @@ static func _anchor(option: Dictionary) -> String:
 
 
 ## 补给阶段落盘的单位来源：`abstract` 正常抽象 trace、`kessel` 仅 Kessel HQ、
-## `kessel-hq` Kessel HQ 自身、`fed` 用补给堆喂食。选中编队锚点后只认该锚点。
+## `kessel-hq` Kessel HQ 自身、`fed` 用补给站喂食。选中编队锚点后只认该锚点。
 static func _supply_origin(feeding: Dictionary, id: String) -> String:
 	if (feeding.get("fed", []) as Array).has(id):
 		return "fed"
@@ -407,7 +407,7 @@ static func _feed(state: Dictionary, side: String, window: Dictionary, action: D
 		re_by_source[key] = already + amount
 		spending[key] = ceili(float(already + amount) / 2.0) - ceili(float(already) / 2.0)
 	if not _pay(state, side, pos, spending):
-		return Result.failure(ERROR_FEEDING_UNMIGRATED, "补给堆不够支付这次喂食")
+		return Result.failure(ERROR_FEEDING_UNMIGRATED, "补给站不够支付这次喂食")
 	feeding["reBySource"] = re_by_source
 	var fed: Array = (feeding.get("fed", []) as Array).duplicate()
 	for unit_id: String in by_unit:

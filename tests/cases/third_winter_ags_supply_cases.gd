@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW 2.3c D：AGS HQ 携带 1 SP、战斗模式每回合一次在投送范围内卸下 1 SP。
+## TTW 2.3c D：AGS HQ 携带 1 SP、战斗模式每回合一次在投递距离内卸下 1 SP。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
@@ -24,7 +24,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(str(state.opening.units[HQ_ID].get("hqKind", "")) == "ags",
 		"01 的 AGS HQ 是 campaign-setup:745")
 	expect.call(int((state.opening.units[HQ_ID].get("headquarters", {}) as Dictionary)
-		.get("throwRange", 0)) == 9, "AGS HQ 投送范围为 9")
+		.get("throwRange", 0)) == 9, "AGS HQ 投递距离为 9")
 
 	# 移动阶段开始时 4 token = 1 SP，才可装车；装车后 HQ 携带，原堆归零。
 	state.supplyDumps["axis"][HQ_HEX] = 4
@@ -42,10 +42,10 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(int((after_load.supplyDumps.get("axis", {}) as Dictionary).get(HQ_HEX, 0)) == 0,
 		"装车从 HQ 格扣除 1 SP")
 
-	# 战斗模式每回合一次，在投送范围内卸下 1 SP；不扣运输点。
+	# 战斗模式每回合一次，在投递距离内卸下 1 SP；不扣运输点。
 	var placed: Dictionary = Ags.apply_supply(after_load, "axis", {
 		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": TARGET_HEX}, data)
-	expect.call(placed.ok, placed.get("message", "AGS 可在投送范围内卸下 1 SP"))
+	expect.call(placed.ok, placed.get("message", "AGS 可在投递距离内卸下 1 SP"))
 	if not placed.ok:
 		return
 	var after_place: Dictionary = placed.value
@@ -80,13 +80,13 @@ static func run(ctx: Dictionary) -> void:
 		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": TARGET_HEX}, data).ok,
 		"移动模式的 AGS 不能卸下 1 SP")
 
-	# 投送范围外拒绝。
+	# 投递距离外拒绝。
 	var far_state: Dictionary = _state(data)
 	far_state.opening.units[HQ_ID]["carriedSpTokens"] = 4
 	far_state.campaign["agsSupplyStart"] = {HQ_ID: 4}
 	expect.call(not Ags.apply_supply(far_state, "axis", {
 		"type": Ags.TYPE_PLACE_SUPPLY, "unitId": HQ_ID, "hex": "A1.30"}, data).ok,
-		"投送范围外不能卸货")
+		"投递距离外不能卸货")
 
 	# 目标格敌占时不能卸货（2.3c-D + OCS 12.3d：路径不得穿过敌方战斗单位）。
 	var enemy_state: Dictionary = _state(data)

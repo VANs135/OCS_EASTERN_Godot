@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §12.11 — 进格夺取敌方补给堆：按骰面查夺取百分比（四舍五入到整 T），
+## OCS v4.3 §12.11 — 进格夺取敌方补给站：按骰面查夺取百分比（四舍五入到整 T），
 ## 剩余补给销毁。夺取表与结算在 `scripts/rules/series/capture.gd`；
 ## 进格资格、控制记录、位移窗口与历史写入留在作品层。
 
@@ -23,14 +23,14 @@ static func run(ctx: Dictionary) -> void:
 
 static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("supply.capture")
-	expect.call(not clause.is_empty(), "规则集登记补给堆夺取条款")
-	expect.call(str(clause.get("source", "")) == "OCS v4.3 §12.11", "补给堆夺取条款覆盖 12.11")
+	expect.call(not clause.is_empty(), "规则集登记补给站夺取条款")
+	expect.call(str(clause.get("source", "")) == "OCS v4.3 §12.11", "补给站夺取条款覆盖 12.11")
 	expect.call(SeriesRules.RULES.has("supply.capture"), "通规 supply.capture 已在 L1 登记为能力点")
 
 
 static func _test_table(expect: Callable) -> void:
 	var table: Array = SeriesCapture.DUMP_CAPTURE_PERCENT
-	expect.call(table == [0, 25, 25, 50, 50, 75], "补给堆夺取百分比按骰面 1–6 为 0/25/25/50/50/75")
+	expect.call(table == [0, 25, 25, 50, 50, 75], "补给站夺取百分比按骰面 1–6 为 0/25/25/50/50/75")
 	expect.call(SeriesCapture.dump_taken(4, 1) == 0, "骰 1 不夺取")
 	expect.call(SeriesCapture.dump_taken(4, 2) == 1, "骰 2 取 25% → 1T")
 	expect.call(SeriesCapture.dump_taken(4, 4) == 2, "骰 4 取 50% → 2T")
@@ -55,8 +55,8 @@ static func _test_settlement(expect: Callable) -> void:
 static func _test_work(expect: Callable) -> void:
 	for die: int in range(1, 7):
 		expect.call(WorkCapture.captured_amount(7, "dump", die) == SeriesCapture.dump_taken(7, die),
-			"作品补给堆夺取量复用通规表 · 骰 %d" % die)
-	expect.call(not WorkCapture.CAPTURE_PERCENT.has("dump"), "作品表不再保留补给堆行")
+			"作品补给站夺取量复用通规表 · 骰 %d" % die)
+	expect.call(not WorkCapture.CAPTURE_PERCENT.has("dump"), "作品表不再保留补给站行")
 	expect.call(WorkCapture.CAPTURE_PERCENT.has("trucks") and WorkCapture.CAPTURE_PERCENT.has("wagons"),
 		"运输队夺取表仍留在作品层")
 
@@ -64,7 +64,7 @@ static func _test_work(expect: Callable) -> void:
 static func _test_work_delegates(expect: Callable) -> void:
 	var source := FileAccess.get_file_as_string(WORK_PATH)
 	expect.call(source.contains("res://scripts/rules/series/capture.gd"), "作品夺取引用通规捕获模块")
-	expect.call(source.contains("SeriesCapture.dump_taken"), "作品补给堆夺取量调用通规判定")
+	expect.call(source.contains("SeriesCapture.dump_taken"), "作品补给站夺取量调用通规判定")
 	expect.call(source.contains("SpecialCombat.resolve_special_combat"),
-		"作品补给堆结算经通规 9.14 整体判定")
-	expect.call(not source.contains("\"dump\": [0, 25, 25, 50, 50, 75]"), "作品不再保留第二份补给堆夺取表")
+		"作品补给站结算经通规 9.14 整体判定")
+	expect.call(not source.contains("\"dump\": [0, 25, 25, 50, 50, 75]"), "作品不再保留第二份补给站夺取表")

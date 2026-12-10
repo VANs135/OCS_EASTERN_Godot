@@ -81,9 +81,9 @@ static func _test_accessors(expect: Callable) -> void:
 
 	var dump_state := _good_state()
 	dump_state["dumps"] = {"axis:hex:A.1": {"side": "axis", "location": "hex", "tokens": 3}}
-	expect.call(int(Board.dump_at(dump_state, "axis", "A.1").get("tokens", 0)) == 3, "按方与格取到补给堆")
-	expect.call(Board.dump_at(dump_state, "axis", "Z.9").is_empty(), "空格没有补给堆")
-	expect.call(Board.dump_at(dump_state, "soviet", "A.1").is_empty(), "异方取不到补给堆")
+	expect.call(int(Board.dump_at(dump_state, "axis", "A.1").get("tokens", 0)) == 3, "按方与格取到补给站")
+	expect.call(Board.dump_at(dump_state, "axis", "Z.9").is_empty(), "空格没有补给站")
+	expect.call(Board.dump_at(dump_state, "soviet", "A.1").is_empty(), "异方取不到补给站")
 	expect.call(Board.dump_at({"dumps": 3}, "axis", "A.1").is_empty(), "dumps 形不对时给空字典")
 
 	var state := _good_state()

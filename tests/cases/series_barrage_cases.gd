@@ -161,7 +161,7 @@ static func _test_phase_and_kind(expect: Callable) -> void:
 
 static func _test_work_delegates(expect: Callable) -> void:
 	var source := FileAccess.get_file_as_string(WORK_BARRAGE_PATH)
-	expect.call(source.contains("res://scripts/rules/series/barrage.gd"), "作品炮击引用通规轰炸模块")
+	expect.call(source.contains("res://scripts/rules/series/barrage.gd"), "作品轰炸引用通规轰炸模块")
 	expect.call(source.contains("SeriesBarrage.is_correct_spotter"), "作品观察员判定调用通规")
 	expect.call(source.contains("SeriesBarrage.can_barrage"), "作品轰炸资格调用通规限制")
 	expect.call(source.contains("BarrageResolution.shifts"), "作品列横移调用通规")

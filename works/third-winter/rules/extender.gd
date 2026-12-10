@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## OCS v4.3 §12.7d–f、TTW 3.6 — 延补队（Supply Extender）崩溃。
-## 判定只对照 src/match/scorpion-extender.ts：崩溃前在射程内找有补给 trace 的落点；
+## 判定只对照 src/match/scorpion-extender.ts：崩溃前在投递距离内找有补给 trace 的落点；
 ## 崩溃后延补队翻回普通运输队、清空延补标记与载货，并记为已行动。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -16,7 +16,7 @@ const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SeriesExtenders := preload("res://scripts/rules/series/supply_extenders.gd")
 
 
-## 崩溃落点：先移除所有待崩溃延补队，再按剩余补给网算每枚的射程内 trace 格。
+## 崩溃落点：先移除所有待崩溃延补队，再按剩余补给网算每枚的投递距离内 trace 格。
 ## 返回 [{id, destinations}]；destinations 为空表示无处可去，按 TS 原地翻回运输队。
 static func displacements(state: Dictionary, side: String, ids: Array, data: Dictionary) -> Array:
 	if ids.is_empty():
@@ -50,7 +50,7 @@ static func displacements(state: Dictionary, side: String, ids: Array, data: Dic
 	return result
 
 
-## collapse-extender：移动阶段由本方选择一枚本回合未行动的延补队，崩溃到射程内有补给的格。
+## collapse-extender：移动阶段由本方选择一枚本回合未行动的延补队，崩溃到投递距离内有补给的格。
 static func collapse(state: Dictionary, side: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var window := _assert_window(state, side)
 	if not window.ok:
@@ -65,7 +65,7 @@ static func collapse(state: Dictionary, side: String, action: Dictionary, data: 
 	var choices: Array = displacements(state, side, [unit_id], data)
 	var allowed: Array = choices[0].get("destinations", []) if not choices.is_empty() else []
 	if not allowed.has(destination):
-		return Result.failure("extender_destination", "崩溃落点须在射程内且有补给 trace")
+		return Result.failure("extender_destination", "崩溃落点须在投递距离内且有补给 trace")
 	return Result.success(_flip(state, unit_id, destination, true))
 
 
@@ -98,7 +98,7 @@ static func _assert_window(state: Dictionary, side: String) -> Dictionary:
 		return Result.failure("extender_window", "解冻天气不能重整运输队")
 	if state.get("combat") != null or state.get("barrage") != null \
 			or not (state.get("combatTargets", []) as Array).is_empty():
-		return Result.failure("extender_window", "战斗或炮击待决时不能崩溃延补队")
+		return Result.failure("extender_window", "战斗或轰炸待决时不能崩溃延补队")
 	return Result.success({})
 
 
@@ -112,13 +112,13 @@ static func _hex_id(source: String) -> String:
 ## ─────────────── TTW 3.6 苏军特殊卡车延补队（Special Truck Extenders） ───────────────
 ##
 ## 苏军不得按通规 12.7 常规使用卡车延补队，只有两枚 STE。STE 在地图上时按 12.7 作
-## 卡车延补队（20MP）延伸 trace 射程。3.6 只给一种移动方式：本方移动阶段把它从地图取回
+## 卡车延补队（20MP）延伸 trace 投递距离。3.6 只给一种移动方式：本方移动阶段把它从地图取回
 ## Holding Box 的 Moving 区；本方清理阶段由 Moving 转 Ready；之后的本方移动阶段可从 Ready
 ## 区部署到任意格。轴心战斗单位进入 STE 所在格，即刻把它放回 Moving 区。
 ## STE 不能转换为运输点数（12.7a 的运输点数互换对苏军不适用）。
 ##
 ## 池子只记未在地图上的 STE（`state.steHolding`：id → "ready" / "moving"）；
-## 在地图上的 STE 就是 `state.units` 里带 `extender` 的条目，因此 12.7 的射程判定、
+## 在地图上的 STE 就是 `state.units` 里带 `extender` 的条目，因此 12.7 的投递距离判定、
 ## 补给 trace 与崩溃落点都沿用同一条路径，不需要另开一套事实。
 
 const STE_SIDE := "soviet"

@@ -3,10 +3,10 @@ extends RefCounted
 ## TTW SR §2.3c D/E/G — Army Group HQ 的补给携带、战斗 DRM 与“被毁至重建”期间的全军惩罚。
 ##
 ## 2.3c D：AGS 可携带 1 SP 随其移动；战斗模式的 AGS 每回合一次，可把移动阶段开始时
-## 已与 HQ 同格的 1 SP 放到投送范围内任意格，不需运输点，按 12.2a 视为“卸货”；
+## 已与 HQ 同格的 1 SP 放到投递距离内任意格，不需运输点，按 12.2a 视为“卸货”；
 ## 移动模式不能创建这种 special dump。
 ## 2.3c E：每游戏回合一次，AGS 可在掷战斗骰前宣告 +1 或 -1 DRM；参战双方至少
-## 有一枚轴心单位在 AGS 投送范围内。该 DRM 只作用于战斗骰，不作用于 surprise 骰。
+## 有一枚轴心单位在 AGS 投递距离内。该 DRM 只作用于战斗骰，不作用于 surprise 骰。
 ## 2.3c G：AGS 被毁后，在下一次轴心补员阶段免费重建；从被毁到重建完成期间，
 ## 轴心进攻 -1、防御 +1。重建落位由 `campaign_rebuild.gd` 清除这里的标记。
 
@@ -84,7 +84,7 @@ static func request_error(state: Dictionary, actor: String, value: int, attacker
 	return "combat_ags_out_of_range"
 
 
-## 按地图邻接 BFS 算投送范围，跨图接缝也走同一条 `neighbors`，不用印刷坐标的
+## 按地图邻接 BFS 算投递距离，跨图接缝也走同一条 `neighbors`，不用印刷坐标的
 ## “跨图无格距”规则；否则 AGS 在 A 图、参战单位在 C/D 图时会被误判为超距。
 static func _within_range(data: Dictionary, from_hex: String, to_hex: String, limit: int) -> bool:
 	if from_hex == "" or to_hex == "":
@@ -176,7 +176,7 @@ static func _load_supply(state: Dictionary, actor: String, action: Dictionary) -
 	return Result.success(next)
 
 
-## 2.3c D 后半：战斗模式的 AGS 每回合一次，把随身 1 SP 放到投送范围内任意格。
+## 2.3c D 后半：战斗模式的 AGS 每回合一次，把随身 1 SP 放到投递距离内任意格。
 ## 不扣运输点；按 12.2a 视为“卸货”。移动模式不能创建这种 special dump。
 static func _place_supply(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary = {}) -> Dictionary:
@@ -326,9 +326,9 @@ static func message(code: String) -> String:
 		"combat_ags_missing":
 			return "盘面上没有可用的 Army Group HQ"
 		"combat_ags_range":
-			return "Army Group HQ 没有投送范围"
+			return "Army Group HQ 没有投递距离"
 		"combat_ags_out_of_range":
-			return "参战轴心单位都不在 Army Group HQ 投送范围内"
+			return "参战轴心单位都不在 Army Group HQ 投递距离内"
 		"campaign_ags_supply_kind":
 			return "不是 AGS 补给命令"
 		"campaign_ags_supply_phase":
@@ -354,7 +354,7 @@ static func message(code: String) -> String:
 		"campaign_ags_supply_target":
 			return "没有指定 AGS 卸货格"
 		"campaign_ags_supply_range":
-			return "卸货格不在 AGS 投送范围内"
+			return "卸货格不在 AGS 投递距离内"
 		"campaign_ags_supply_enemy":
 			return "AGS 不能在敌方战斗单位占据的格卸货"
 	return "Army Group HQ 战斗 DRM 不满足"

@@ -69,19 +69,19 @@ static func _test_combat(expect: Callable) -> void:
 	var surprise_step: Dictionary = steps.filter(func(s): return str(s.label) == "奇袭掷骰修正后")[0]
 	expect.call(int(surprise_step.value) == 7 + 2, "奇袭值＝2d6 合计＋行动值差")
 	var plain_rules: Array = steps.map(func(s): return str(s.rule))
-	expect.call(not steps.any(func(s): return str(s.label).begins_with("环形工事")), "没有工事就没有工事修正项")
+	expect.call(not steps.any(func(s): return str(s.label).begins_with("环形工事")), "没有环形工事就没有环形工事修正项")
 	var with_hedgehog: Array = Derivation.combat({"attack": 6.0, "defend": 3.0, "initialColumn": 2,
 		"column": 1, "surpriseDice": [3, 4], "shift": -1, "combatDice": [5, 6],
 		"ratingDifference": 0, "hedgehog": 2, "row": 9, "code": "AL1o1"})
 	# 规则书 9.8/9.9：奇袭掷骰只减 1（与等级无关），战斗掷骰减完整等级。
 	expect.call(with_hedgehog.any(func(s): return str(s.label) == "环形工事（奇袭）" and int(s.value) == -1),
-		"奇袭只减 1，压成 2 级工事")
+		"奇袭只减 1，压成 2 级环形工事")
 	expect.call(with_hedgehog.any(func(s): return str(s.label) == "环形工事（战斗）" and int(s.value) == -2),
 		"战斗减完整等级")
 	var surprise_h: Dictionary = with_hedgehog.filter(func(s): return str(s.label) == "奇袭掷骰修正后")[0]
 	expect.call(int(surprise_h.value) == 7 - 1, "奇袭值只扣 1")
 	var row_h: Dictionary = with_hedgehog.filter(func(s): return str(s.label) == "掷骰行值")[0]
-	expect.call(int(row_h.value) == 11 - 2, "行值扣工事等级")
+	expect.call(int(row_h.value) == 11 - 2, "行值扣环形工事等级")
 	expect.call(not plain_rules.is_empty(), "规则号取自步骤")
 
 

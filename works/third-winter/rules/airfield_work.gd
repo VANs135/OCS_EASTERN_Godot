@@ -1,8 +1,8 @@
 extends RefCounted
 
-## OCS v4.3 §15.2–15.4、§13.8d 机场与简易跑道的作品命令（08）。
+## OCS v4.3 §15.2–15.4、§13.8d 空军基地与简易跑道的作品命令（08）。
 ## 判定在 scripts/rules/series/airfield_work.gd；本文件只把 08 盘面事实接上，
-## 负责阶段门、费用扣除、施工后等级写回与拒绝提示。状态写入沿用工事命令的形态：
+## 负责阶段门、费用扣除、施工后等级写回与拒绝提示。状态写入沿用环形工事命令的形态：
 ## `{type:"work-airfield", operation, hex, unitIds, payments:[{dumpId,tokens}]}`。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -22,10 +22,10 @@ const STRIP_NAME_PATTERN := "^Air Strip \\d+$"
 static func work(state: Dictionary, side: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != side:
-		return Result.failure("airfield_phase", "机场施工只能在本方移动阶段进行")
+		return Result.failure("airfield_phase", "空军基地施工只能在本方移动阶段进行")
 	var operation := str(action.get("operation", ""))
 	if not SeriesAirfieldWork.OPERATIONS.has(operation):
-		return Result.failure("airfield-operation-invalid", "机场施工只能是新建、降级或修建简易跑道")
+		return Result.failure("airfield-operation-invalid", "空军基地施工只能是新建、降级或修建简易跑道")
 	var unit_ids: Array = action.get("unitIds", [])
 	if unit_ids.is_empty() or unit_ids.size() != _distinct(unit_ids).size():
 		return Result.failure("airfield_workers", "须选择互不重复的本方静止战斗单位")
@@ -66,7 +66,7 @@ static func work(state: Dictionary, side: String, action: Dictionary, data: Dict
 	var cost := SeriesAirfieldWork.token_cost(operation, current_facts)
 	var payments: Array = action.get("payments", [])
 	if _total_tokens(payments) != cost:
-		return Result.failure("airfield_cost", "机场施工须恰付 %dT" % cost)
+		return Result.failure("airfield_cost", "空军基地施工须恰付 %dT" % cost)
 	var ledger: Variant = null
 	if cost > 0:
 		ledger = SupplyPayment.new(state, side, data)
@@ -132,7 +132,7 @@ static func local_re(state: Dictionary, side: String, unit_ids: Array, hex_id: S
 	return total
 
 
-## 15.2：简易跑道标记池按数据包目录中的 marker 定义计；已被机场占用的不再可用。
+## 15.2：简易跑道标记池按数据包目录中的 marker 定义计；已被空军基地占用的不再可用。
 static func airstrip_pool(state: Dictionary, data: Dictionary) -> Array:
 	var in_use := {}
 	for base: Variant in state.get("airBases", []):
@@ -198,27 +198,27 @@ static func _hex_id(source: String) -> String:
 static func _refusal_text(code: String) -> String:
 	match code:
 		"airfield-operation-invalid":
-			return "机场施工只能是新建、降级或修建简易跑道"
+			return "空军基地施工只能是新建、降级或修建简易跑道"
 		"airfield-hex-off-map":
-			return "机场施工格不在地图上"
+			return "空军基地施工格不在地图上"
 		"airfield-enemy-in-hex":
-			return "敌方单位所在格不能施工机场"
+			return "敌方单位所在格不能施工空军基地"
 		"airfield-enemy-owned":
-			return "该格机场属于另一方"
+			return "该格空军基地属于另一方"
 		"airfield-once-per-turn":
-			return "该格机场本回合已变动过一次"
+			return "该格空军基地本回合已变动过一次"
 		"airfield-engineer-required":
-			return "机场施工须由两格内的合格工程单位承担"
+			return "空军基地施工须由两格内的合格工程单位承担"
 		"airfield-max-level":
-			return "机场等级已达上限，不能再新建"
+			return "空军基地等级已达上限，不能再新建"
 		"airfield-level-illegal":
-			return "机场等级已到最低，不能降级"
+			return "空军基地等级已到最低，不能降级"
 		"airfield-workers-required":
 			return "降级须由工程单位或格内静止的 1 RE 战斗单位承担"
 		"airfield-strip-axis-only":
 			return "只有轴心可以修建简易跑道"
 		"airfield-strip-needs-empty-hex":
-			return "简易跑道只能建在没有机场的格"
+			return "简易跑道只能建在没有空军基地的格"
 		"airfield-strip-pool-empty":
 			return "跑道标记池已空"
-	return "机场施工被拒绝"
+	return "空军基地施工被拒绝"

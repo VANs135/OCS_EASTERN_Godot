@@ -220,7 +220,7 @@ static func _minimum_move(ctx: Dictionary, bundle: Dictionary, state: Dictionary
 		"6.1c 最小移动不能连走两格 · %s" % str(two.get("errorCode", "")))
 
 
-## OCS 16.0 — 盘面工事等级要画成标记，等级和归属都不能丢。
+## OCS 16.0 — 盘面环形工事等级要画成标记，等级和归属都不能丢。
 static func _hedgehog_markers(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var hex := "s15.14"
@@ -234,44 +234,44 @@ static func _hedgehog_markers(ctx: Dictionary, bundle: Dictionary, state: Dictio
 			for counter: Dictionary in page:
 				if str(counter.get("id", "")) == "hedgehog:" + hex:
 					shown = counter
-	expect.call(not shown.is_empty() and str(shown.get("label", "")) == "轴心 2 级工事",
-		"工事标记出现在地图 %s · %s" % [hex, str(shown.get("label", ""))])
-	expect.call(not str(shown.get("asset", "")).is_empty(), "工事标记带印刷面")
+	expect.call(not shown.is_empty() and str(shown.get("label", "")) == "轴心 2 级环形工事",
+		"环形工事标记出现在地图 %s · %s" % [hex, str(shown.get("label", ""))])
+	expect.call(not str(shown.get("asset", "")).is_empty(), "环形工事标记带印刷面")
 
 
-## OCS 14.8b-c — 破路标记只妨碍对方：地面移动进格多付 1 MP，同一格多枚标记也只加一次。
+## OCS 14.8b-c — 运输破坏标记只妨碍对方：地面移动进格多付 1 MP，同一格多枚标记也只加一次。
 static func _trainbusting_movement(ctx: Dictionary, bundle: Dictionary, state: Dictionary, blocked: Array) -> void:
 	var expect: Callable = ctx.expect
 	var picked := _pick_unit(state, bundle, blocked)
 	if picked.is_empty():
-		expect.call(false, "初设里有可移动单位，用于破路取费")
+		expect.call(false, "初设里有可移动单位，用于运输破坏取费")
 		return
 	var unit_id := str(picked.get("id", ""))
 	var from := str(picked.get("hex", ""))
 	var targets := _expected_targets(bundle, picked, from, blocked)
 	if targets.is_empty():
-		expect.call(false, "破路取费需要至少一个可达邻格")
+		expect.call(false, "运输破坏取费需要至少一个可达邻格")
 		return
 	var target := str(targets[0])
 	var base := GroundMove.check(state, "axis", unit_id, [target], bundle)
 	if not base.ok or not (base.spent is int or base.spent is float):
-		expect.call(false, "破路取费基线应是一步数值移动")
+		expect.call(false, "运输破坏取费基线应是一步数值移动")
 		return
 	var marked := state.duplicate(true)
 	marked["trainbusting"] = [{"hex": target, "side": "soviet"}]
 	var with_marker := GroundMove.check(marked, "axis", unit_id, [target], bundle)
 	expect.call(with_marker.ok and float(with_marker.spent) == float(base.spent) + 1.0,
-		"敌方破路标记使进格多付 1 MP · %s → %s" % [base.spent, with_marker.spent])
+		"敌方运输破坏标记使进格多付 1 MP · %s → %s" % [base.spent, with_marker.spent])
 	## 多枚同格标记不叠加。
 	marked["trainbusting"] = [{"hex": target, "side": "soviet"}, {"hex": target, "side": "soviet"}]
 	var doubled := GroundMove.check(marked, "axis", unit_id, [target], bundle)
 	expect.call(doubled.ok and float(doubled.spent) == float(base.spent) + 1.0,
-		"同格多枚破路标记仍只加 1 MP")
+		"同格多枚运输破坏标记仍只加 1 MP")
 	## 自家标记不妨碍自家移动。
 	marked["trainbusting"] = [{"hex": target, "side": "axis"}]
 	var own := GroundMove.check(marked, "axis", unit_id, [target], bundle)
 	expect.call(own.ok and float(own.spent) == float(base.spent),
-		"己方破路标记不妨碍己方移动")
+		"己方运输破坏标记不妨碍己方移动")
 	# OCS 14.8b — 标记是盘面计数器，地图叠层要能画出来。
 	marked["trainbusting"] = [{"hex": target, "side": "soviet"}]
 	var shown := false
@@ -279,10 +279,10 @@ static func _trainbusting_movement(ctx: Dictionary, bundle: Dictionary, state: D
 		for counter: Dictionary in (stack.get("pages", []) as Array)[0]:
 			if str(counter.get("id", "")) == "trainbusting:soviet:" + target:
 				shown = true
-	expect.call(shown, "敌方破路标记出现在地图 %s 的叠层" % target)
+	expect.call(shown, "敌方运输破坏标记出现在地图 %s 的叠层" % target)
 
 
-## OCS 14.8d — 清理阶段移除对方放的破路标记，保留己方放的标记。
+## OCS 14.8d — 清理阶段移除对方放的运输破坏标记，保留己方放的标记。
 static func _trainbusting_cleanup(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var cleanup := state.duplicate(true)
@@ -296,10 +296,10 @@ static func _trainbusting_cleanup(ctx: Dictionary, bundle: Dictionary, state: Di
 		return
 	var kept: Array = res.value.get("trainbusting", [])
 	expect.call(kept.size() == 1 and str((kept[0] as Dictionary).get("side", "")) == "axis",
-		"清理移除对方破路标记、保留己方标记")
+		"清理移除对方运输破坏标记、保留己方标记")
 
 
-## 9.14 — 走到敌方补给堆格必须当场挂起夺取窗口，结算后堆消失、历史留痕。
+## 9.14 — 走到敌方补给站格必须当场挂起夺取窗口，结算后堆消失、历史留痕。
 static func _capture_on_entry(ctx: Dictionary, bundle: Dictionary, state: Dictionary, blocked: Array) -> void:
 	var expect: Callable = ctx.expect
 	var graph: Dictionary = bundle.get("view", {}).get("mapGraph", {})
@@ -326,16 +326,16 @@ static func _capture_on_entry(ctx: Dictionary, bundle: Dictionary, state: Dictio
 			if not res.get("ok", false):
 				return
 			var next: Dictionary = res.value.record.state
-			expect.call(next.get("capture") == null, "只有补给堆的夺取当场结清，不留待决窗口")
+			expect.call(next.get("capture") == null, "只有补给站的夺取当场结清，不留待决窗口")
 			expect.call(not (next.get("dumps", {}) as Dictionary).has("soviet:hex:" + target),
-				"夺取后敌方补给堆立即消失")
+				"夺取后敌方补给站立即消失")
 			var history: Array = next.get("captureHistory", [])
 			expect.call(history.size() == 1 and str((history[0] as Dictionary).get("hex", "")) == target
-				and (history[0] as Dictionary).get("dump") != null, "夺取历史记下该格与补给堆结果")
+				and (history[0] as Dictionary).get("dump") != null, "夺取历史记下该格与补给站结果")
 			expect.call(next.get("moved", []).has(id), "进格夺取后算子仍计入本阶段已动")
 			expect.call(str(next.units.get(id, {}).get("hex", "")) == target, "算子停在夺取格")
 			return
-	expect.call(false, "初设里找不到可贴着敌方补给堆的攻击单位")
+	expect.call(false, "初设里找不到可贴着敌方补给站的攻击单位")
 
 
 ## 机械面：需油单位只列带 `fuelDumpId` 的行，付 1T 后能走、油源少 1T；不需要油时回到普通行。

@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 飞机整备（OCS v4.3 §2.2、§15.1、§15.2B）— 08 实库与简易跑道。
-## 覆盖：逐架整备、同一机场只付一次 1T、机场等级 × 2 名额、敌方 ZOC 封锁。
+## 覆盖：逐架整备、同一空军基地只付一次 1T、空军基地等级 × 2 名额、敌方 ZOC 封锁。
 ## 入口契约：static func run(ctx: Dictionary) -> void。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -64,7 +64,7 @@ static func _refit_bundle(ctx: Dictionary, bundle: Dictionary) -> void:
 		if str(piece.get("kind", "")) == "aircraft":
 			aircraft_total += 1
 	expect.call(aircraft_total == 24, "08 实库投影 24 架飞机")
-	expect.call((state.airBases as Array).size() == 2, "08 实库投影两座机场")
+	expect.call((state.airBases as Array).size() == 2, "08 实库投影两座空军基地")
 	var ids := _park_axis(state, 5)
 	expect.call(ids.size() == 5, "08 实库至少 5 架轴心飞机可停到 %s" % BASE_HEX)
 	var menu: Array = ScorpionView.menu_entries(state, "axis", {}, bundle)
@@ -79,30 +79,30 @@ static func _refit_bundle(ctx: Dictionary, bundle: Dictionary) -> void:
 	if not first_call.ok:
 		return
 	var after_first: Dictionary = first_call.value.record.state
-	expect.call(int(after_first.dumps[BASE_DUMP].tokens) == 3, "机场整备费只扣 1T")
+	expect.call(int(after_first.dumps[BASE_DUMP].tokens) == 3, "空军基地整备费只扣 1T")
 	expect.call(_active(after_first, str(ids[0])), "首架转为 Active")
 	var second := _submit(after_first, bundle, {"type": "refit-aircraft", "id": str(ids[1]),
 		"hex": BASE_HEX})
-	expect.call(second.ok, "同机场第二架免费整备")
+	expect.call(second.ok, "同空军基地第二架免费整备")
 	if not second.ok:
 		return
 	var after_second: Dictionary = second.value.record.state
-	expect.call(int(after_second.dumps[BASE_DUMP].tokens) == 3, "第二架不再扣机场费")
+	expect.call(int(after_second.dumps[BASE_DUMP].tokens) == 3, "第二架不再扣空军基地费")
 	var menu_after: Array = ScorpionView.menu_entries(after_second, "axis", {}, bundle)
 	var after_action := _action_of(menu_after, "refit-aircraft", str(ids[2]))
 	expect.call(not after_action.is_empty() and not str(after_action.get("label", "")).contains("1T"),
-		"已付费机场的后续条目不再标 1T")
+		"已付费空军基地的后续条目不再标 1T")
 	for index in [2, 3]:
 		var call := _submit(after_second, bundle, {"type": "refit-aircraft", "id": str(ids[index]),
 			"hex": BASE_HEX})
 		expect.call(call.ok, "第 %d 架整备成功" % (index + 1))
 		if call.ok:
 			after_second = call.value.record.state
-	expect.call(AirRefit.refit_count(after_second, BASE_HEX) == 4, "二级机场整备 4 架达上限")
+	expect.call(AirRefit.refit_count(after_second, BASE_HEX) == 4, "二级空军基地整备 4 架达上限")
 	var fifth := _submit(after_second, bundle, {"type": "refit-aircraft", "id": str(ids[4]),
 		"hex": BASE_HEX})
 	expect.call(not fifth.ok and fifth.get("errorCode") == "air_refit_capacity",
-		"第 5 架被机场等级 × 2 名额拒绝")
+		"第 5 架被空军基地等级 × 2 名额拒绝")
 
 
 static func _refit_zoc(ctx: Dictionary, bundle: Dictionary) -> void:
@@ -113,15 +113,15 @@ static func _refit_zoc(ctx: Dictionary, bundle: Dictionary) -> void:
 		expect.call(false, "08 实库含苏军 58 师")
 		return
 	state.units["setup:land:id:2073:1"]["hex"] = "s13.10"
-	# 机场格本来有轴心司令部与地面单位抵消 ZOC；先把它们挪开，才能验证封锁。
+	# 空军基地格本来有轴心司令部与地面单位抵消 ZOC；先把它们挪开，才能验证封锁。
 	state.units["setup:hq:id:4141:1"]["hex"] = "s13.12"
 	state.units["setup:land:id:4012:1"]["hex"] = "s13.12"
 	var menu: Array = ScorpionView.menu_entries(state, "axis", {}, bundle)
-	expect.call(_count_type(menu, "refit-aircraft") == 0, "敌方 ZOC 落在机场格时不出整备条目")
+	expect.call(_count_type(menu, "refit-aircraft") == 0, "敌方 ZOC 落在空军基地格时不出整备条目")
 	var call := _submit(state, bundle, {"type": "refit-aircraft", "id": str(ids[0]),
 		"hex": BASE_HEX})
 	expect.call(not call.ok and call.get("errorCode") == "air_refit_zoc",
-		"敌方 ZOC 封锁的机场经会话层拒绝")
+		"敌方 ZOC 封锁的空军基地经会话层拒绝")
 	var negated := state.duplicate(true)
 	negated.units["setup:land:id:3967:1"]["hex"] = BASE_HEX
 	var menu_negated: Array = ScorpionView.menu_entries(negated, "axis", {}, bundle)
@@ -137,7 +137,7 @@ static func _refit_supply(ctx: Dictionary, bundle: Dictionary) -> void:
 	var call := _submit(state, bundle, {"type": "refit-aircraft", "id": str(ids[0]),
 		"hex": BASE_HEX})
 	expect.call(not call.ok and call.get("errorCode") == "air_refit_supply",
-		"机场格无 1T 时拒绝整备")
+		"空军基地格无 1T 时拒绝整备")
 
 
 static func _refit_airstrip(ctx: Dictionary, bundle: Dictionary) -> void:

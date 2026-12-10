@@ -1,10 +1,10 @@
 extends RefCounted
 
-## 剧本 01 的单枚燃油支付：TTW 6.1 / OCS 12.5c-C。
+## 剧本 01 的单独单位燃料补给支付：TTW 6.1 / OCS 12.5c-C。
 ## 每枚机械化/轮式/履带单位付 1T，只从本方**具象补给站**取油；地图边缘补给源是
-## 抽象 trace 源，不是可支付的补给堆（12.3a/12.5c）。取油按 12.3a/12.3c/12.6f：
-## 单位可直拖（5 MP 内或相邻），也可经本方 HQ 投递——HQ 自己从补给站拖，单位只需
-## 在 HQ 当前面的投送范围内。编队/HQ 批量油和燃油阶段清理仍未迁移。
+## 抽象 trace 源，不是可支付的补给站（12.3a/12.5c）。取油按 12.3a/12.3c/12.6f：
+## 单位可直接拖取（5 MP 内或相邻），也可经本方 HQ 投递——HQ 自己从补给站拖，单位只需
+## 在 HQ 当前面的投递距离内。编队/HQ 批量油和燃料补给阶段清理仍未迁移。
 
 const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
@@ -18,7 +18,7 @@ const DRAW_MOBILITY := "wheel"
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	if str(action.get("type", "")) != TYPE_FUEL:
-		return Result.failure("campaign_action_unavailable", "这项燃油操作尚未迁移")
+		return Result.failure("campaign_action_unavailable", "这项燃料补给操作尚未迁移")
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
 		return Result.failure("fuel_window", "只能在本方移动阶段加油")
@@ -28,19 +28,19 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return Result.failure("fuel_unit", "请选择本方的地面算子")
 	if unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"]:
-		return Result.failure("fuel_unit", "只有地面战斗算子需要燃油")
+		return Result.failure("fuel_unit", "只有地面战斗算子需要燃料补给")
 	if not UnitModel.is_fuel_mobility(unit.get("mobility", "leg")):
-		return Result.failure("fuel_not_needed", "步行单位不需要燃油")
+		return Result.failure("fuel_not_needed", "步行单位不需要燃料补给")
 	if unit.get("fueled") == true or _has_bulk(state, unit_id):
 		return Result.failure("fuel_not_needed", "这枚算子已经加过油")
 	var source_key := str(action.get("sourceKey", ""))
 	if source_key.is_empty():
 		return Result.failure("fuel_source", "请选择补给站")
 	if not source_key.begins_with("dump:"):
-		return Result.failure("fuel_source", "燃油只能从具象补给站取，不能用抽象补给源")
+		return Result.failure("fuel_source", "燃料补给只能从具象补给站取，不能用抽象补给源")
 	var source_hex := source_key.substr("dump:".length())
 	if not _drawable(state, data, actor, source_hex, unit, unit_id):
-		return Result.failure("fuel_source", "该补给站不在单位的直拖范围，也不在任何本方 HQ 的投送范围内")
+		return Result.failure("fuel_source", "该补给站不在单位的直接拖取范围，也不在任何本方 HQ 的投递距离内")
 	var next: Dictionary = state.duplicate(true)
 	if not CampaignSupply.debit_dump(next, actor, source_hex, SeriesFuel.single_unit_tokens()):
 		return Result.failure("fuel_source", "该补给站没有足够的 T")
@@ -48,7 +48,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.success(next)
 
 
-## 侧栏用：当前方所有可付油的具象补给站；给了 unit_id 时只留该单位直拖或经 HQ
+## 侧栏用：当前方所有可付油的具象补给站；给了 unit_id 时只留该单位直接拖取或经 HQ
 ## 投递拿得到的站。抽象边缘源不属于可支付来源，不在此列。
 static func sources(state: Dictionary, data: Dictionary, side: String, unit_id := "") -> Array:
 	var rows := []
@@ -89,7 +89,7 @@ static func _drawable(state: Dictionary, data: Dictionary, side: String, dump_he
 	return net.can_use_dump(unit_hex, dump_hex, _mobility(unit), unit_id)
 
 
-## 12.3a 的 5 MP 直拖按单位自身机动类型取（TS supply network 用 unit.mobility）。
+## 12.3a 的 5 MP 直接拖取按单位自身机动类型取（TS supply network 用 unit.mobility）。
 static func _mobility(unit: Dictionary) -> String:
 	var mobility := str(unit.get("traceDrawMobility", ""))
 	if mobility.is_empty():

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §18.2 航母：整备上限、受损航母 2 架上限与水面舰炮击航母的限制。
+## OCS v4.3 §18.2 航母：整备上限、受损航母 2 架上限与水面舰轰炸航母的限制。
 ## TypeScript 对照：packages/series/src/naval/carriers.ts。
 
 const Constants := preload("res://scripts/rules/series/constants.gd")
@@ -29,13 +29,13 @@ static func can_carrier_refit(input: Dictionary) -> Dictionary:
 	return Verdict.accept("18.2b")
 
 
-## OCS 18.2d：若射程内存在任何非航母的水面舰船，则水面舰船不能炮击航母；岸防火炮不受此限。
+## OCS 18.2d：若射程内存在任何非航母的水面舰船，则水面舰船不能轰炸航母；岸防火炮不受此限。
 ## 「射程内」由调用方按实际射程给出布尔事实。
 static func surface_ship_may_bombard_carrier(input: Dictionary) -> Dictionary:
 	if str(input.get("source", "")) == "coastalArtillery":
 		return Verdict.accept("18.2d")
 	if input.get("nonCarrierSurfaceShipsInRange") == true:
-		return Verdict.reject("18.2d", "射程内有非航母水面舰船，水面舰不能炮击航母")
+		return Verdict.reject("18.2d", "射程内有非航母水面舰船，水面舰不能轰炸航母")
 	return Verdict.accept("18.2d")
 
 

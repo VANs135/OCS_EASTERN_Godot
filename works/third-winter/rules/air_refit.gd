@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## OCS v4.3 §2.2、§15.1、§15.2B — 整备的容量、费用和 ZOC 判定委托通规。
-## 本切片只做“激活”，不处理减员恢复、转场或任务；整备费用从机场格的补给堆支取。
+## 本切片只做“激活”，不处理减员恢复、转场或任务；整备费用从空军基地格的补给站支取。
 
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -43,7 +43,7 @@ static func _cost(state: Dictionary, hex: String) -> int:
 	return Airbase.refit_cost() if Airbase.refit_once_per_phase(paid(state, hex)) else 0
 
 
-## 同格本方战斗单位抵消敌方 ZOC；只有敌方 ZOC 落在机场格且本格没有本方战斗单位时才封锁。
+## 同格本方战斗单位抵消敌方 ZOC；只有敌方 ZOC 落在空军基地格且本格没有本方战斗单位时才封锁。
 static func blocked(state: Dictionary, side: String, hex: String, data: Dictionary) -> bool:
 	var units: Dictionary = state.get("units", {})
 	var zoc: Array = SupplyPosition.enemy_zoc(units, side, data)
@@ -71,7 +71,7 @@ static func pending_aircraft(state: Dictionary, side: String, hex: String) -> Ar
 	return ids
 
 
-## 侧栏候选：每个可整备机场一行一架，首架带 1T（已付过的机场不带）。
+## 侧栏候选：每个可整备空军基地一行一架，首架带 1T（已付过的空军基地不带）。
 static func base_options(state: Dictionary, side: String, data: Dictionary) -> Array:
 	var options: Array = []
 	for base: Dictionary in (state.get("airBases", []) as Array):
@@ -100,11 +100,11 @@ static func apply(state: Dictionary, side: String, action: Dictionary, data: Dic
 	var hex := str(action.get("hex", ""))
 	var base := base_at(state, side, hex)
 	if base.is_empty():
-		return Result.failure("air_refit_base", "请选择本方机场")
+		return Result.failure("air_refit_base", "请选择本方空军基地")
 	if not Airbase.refit_zoc_ok(blocked(state, side, hex, data)):
-		return Result.failure("air_refit_zoc", "机场处于未被抵消的敌方 ZOC，不能整备")
+		return Result.failure("air_refit_zoc", "空军基地处于未被抵消的敌方 ZOC，不能整备")
 	if refit_count(state, hex) >= _capacity(base):
-		return Result.failure("air_refit_capacity", "该机场本阶段整备名额已满")
+		return Result.failure("air_refit_capacity", "该空军基地本阶段整备名额已满")
 	var id := str(action.get("id", ""))
 	var aircraft: Dictionary = {}
 	for piece: Dictionary in (state.get("pieces", []) as Array):
@@ -116,7 +116,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, data: Dic
 		return Result.failure("invalid_aircraft", "请选择本方待整备飞机")
 	var location: Dictionary = aircraft.get("location", {})
 	if str(location.get("kind", "")) != "hex" or str(location.get("hex", "")) != hex:
-		return Result.failure("air_refit_location", "飞机不在该机场")
+		return Result.failure("air_refit_location", "飞机不在该空军基地")
 	if aircraft.get("active") == true:
 		return Result.failure("air_refit_active", "该飞机已经处于 Active")
 	var dumps: Dictionary = state.get("dumps", {})
@@ -126,7 +126,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, data: Dic
 		var dump_key := "%s:hex:%s" % [side, hex]
 		var dump: Dictionary = dumps.get(dump_key, {})
 		if dump.is_empty() or int(dump.get("tokens", 0)) < cost:
-			return Result.failure("air_refit_supply", "机场格没有 %dT 可支付整备费用" % cost)
+			return Result.failure("air_refit_supply", "空军基地格没有 %dT 可支付整备费用" % cost)
 		var paid_dump := dump.duplicate(true)
 		paid_dump["tokens"] = int(dump.get("tokens", 0)) - cost
 		dumps[dump_key] = paid_dump

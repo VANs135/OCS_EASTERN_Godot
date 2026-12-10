@@ -56,13 +56,13 @@ static func run(ctx: Dictionary) -> void:
 		{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": "C5.3", "tokens": 4}, data)
 	expect.call(not wrong.ok and str(wrong.get("errorCode")) == "kherson_route", "非渡轮端格不能渡")
 
-	# 6) 该格没有补给堆时拒绝。
+	# 6) 该格没有补给站时拒绝。
 	var dry: Dictionary = CampaignMovement.apply(_state(false, {}, true), "axis",
 		{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": WEST, "tokens": 4}, data)
-	expect.call(not dry.ok and str(dry.get("errorCode")) == "kherson_supply", "无补给不能渡")
+	expect.call(not dry.ok and str(dry.get("errorCode")) == "kherson_supply", "断补不能渡")
 
 
-## 西岸 D14.3 默认有 8 token；no_dump=true 时该格没有补给堆。
+## 西岸 D14.3 默认有 8 token；no_dump=true 时该格没有补给站。
 static func _state(ice := false, units := {}, no_dump := false) -> Dictionary:
 	var dumps := {}
 	var by_hex := {}

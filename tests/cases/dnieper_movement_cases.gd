@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 突破段与普通地面移动：6.0 收口、步行取费、ZOC/敌占/燃油拒绝与原子性。
+## 剧本 01 突破段与普通地面移动：6.0 收口、步行取费、ZOC/敌占/燃料补给拒绝与原子性。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
@@ -129,10 +129,10 @@ static func run(ctx: Dictionary) -> void:
 		{"id": "movement-close", "expectedRevision": record.revision,
 			"action": {"type": "complete-campaign-ground-movement"}}, data)
 	expect.call(closed.ok and closed.value.record.state.movementSegment == "barrage",
-		"结束移动段进入炮击准备")
+		"结束移动段进入轰炸准备")
 	if closed.ok:
 		var barrage_view := DnieperView.project(closed.value.record, {}, data, "soviet")
-		expect.call(str(barrage_view.get("phase", "")).contains("炮击准备"), "炮击准备标签")
+		expect.call(str(barrage_view.get("phase", "")).contains("轰炸准备"), "轰炸准备标签")
 
 
 static func _record(data: Dictionary) -> Dictionary:

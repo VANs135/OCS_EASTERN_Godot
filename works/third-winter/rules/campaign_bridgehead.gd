@@ -2,7 +2,7 @@ extends RefCounted
 
 ## TTW §4.3 苏军第聂伯河桥头堡。
 ## 每回合最多 6 RE 步兵型 RE（移动模式面徒步 MA 的步兵/伞兵）可从进攻姿态方面军 HQ
-## 的 Assigned HQ 追溯的伏尔加级河格边按 All 成本过河；可跨此边攻击但战力 ×1/4；
+## 的 Assigned HQ 追溯的伏尔加级河格边按 All 成本过河；可跨此边攻击但战斗值 ×1/4；
 ## 移动与攻击跨河都计入 6 RE，每回合（非每移动环节）重置。
 
 const Result := preload("res://scripts/core/result.gd")

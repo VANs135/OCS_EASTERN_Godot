@@ -2,7 +2,7 @@ extends RefCounted
 
 ## TTW 3.3a-B / 1.9 R-53-54 的静态用例：
 ## - 方面军 HQ 占据格进入可卸车格集合；
-## - 破路标记只妨碍对方；
+## - 运输破坏标记只妨碍对方；
 ## - 罗马尼亚铁路垮塌只妨碍轴心，并按“进入罗马尼亚的铁路边”展开。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
@@ -49,8 +49,8 @@ static func _check_trainbusting_owner(expect: Callable) -> void:
 		]}}}}
 	var axis: Array = EventModifiers.trainbusting_hexes(state, "axis", 5)
 	var soviet: Array = EventModifiers.trainbusting_hexes(state, "soviet", 5)
-	expect.call(axis == ["B1.1"], "1.9 破路：苏军放的标记只妨碍轴心")
-	expect.call(soviet == ["B2.2"], "1.9 破路：轴心放的标记只妨碍苏军")
+	expect.call(axis == ["B1.1"], "1.9 运输破坏：苏军放的标记只妨碍轴心")
+	expect.call(soviet == ["B2.2"], "1.9 运输破坏：轴心放的标记只妨碍苏军")
 
 
 static func _check_rumanian_rail(expect: Callable, data: Dictionary) -> void:
@@ -58,7 +58,7 @@ static func _check_rumanian_rail(expect: Callable, data: Dictionary) -> void:
 		"railTrainbusting": {"rumania": true, "turn": 3}}}}}
 	var axis: Array = EventModifiers.rail_trainbusting_hexes(state, data, "axis", 5)
 	var soviet: Array = EventModifiers.rail_trainbusting_hexes(state, data, "soviet", 5)
-	expect.call(not axis.is_empty(), "R-53-54：罗马尼亚铁路展开出破路格")
+	expect.call(not axis.is_empty(), "R-53-54：罗马尼亚铁路展开出运输破坏格")
 	expect.call(soviet.is_empty(), "R-53-54：罗马尼亚铁路垮塌不妨碍苏军")
 	var graph: Dictionary = data.view.mapGraph
 	var on_rail := true

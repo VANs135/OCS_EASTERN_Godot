@@ -46,8 +46,8 @@ static func _declare(expect: Callable, data: Dictionary) -> void:
 	expect.call(first_def.begins_with("land:id:") and first_def != second_def,
 		"两个要塞单位取不同印值单位")
 	var hedgehogs: Array = state.opening.hedgehogs
-	expect.call(_has_hedgehog(hedgehogs, KIEW_HEX, 1), "首格放置 1 级工事")
-	expect.call(not _has_hedgehog(hedgehogs, KIEW_SECOND, 1), "第二格不加工事")
+	expect.call(_has_hedgehog(hedgehogs, KIEW_HEX, 1), "首格放置 1 级环形工事")
+	expect.call(not _has_hedgehog(hedgehogs, KIEW_SECOND, 1), "第二格不加环形工事")
 	var fortresses: Array = state.opening.fortresses
 	expect.call(fortresses.size() == 3, "01 原有两个要塞＋新宣布 Kiev")
 	var last: Dictionary = fortresses[fortresses.size() - 1]

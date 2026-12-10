@@ -5,7 +5,7 @@ extends RefCounted
 ## `UnitSupplyAssessment.status` 四档分类，以及 `workbench-air.ts` 的整备补给来源合并。
 ## 非战斗单位（SP、运输点数、环形工事、空军基地、港口）永远不需要追溯或燃料补给；
 ## 指挥部在单位库里记 `combat=true`，因此与战斗单位同口径；飞机不按地面单位追溯，
-## 整备只用图上补给（直拖或 HQ 投送）。具体支付与状态写入留在作品层。
+## 整备只用图上补给（直接拖取或 HQ 投送）。具体支付与状态写入留在作品层。
 
 const STATUS_NOT_REQUIRED := "notRequired"
 const STATUS_IN_SUPPLY := "inSupply"
@@ -45,7 +45,7 @@ static func supply_status(unit: Dictionary, has_trace: bool, can_eat_off_the_map
 	return STATUS_OUT_OF_SUPPLY
 
 
-## 12.9c：空军基地整备飞机只能使用图上补给——12.3a 直拖可达 ∪ 12.3b HQ 投送可达。
+## 12.9c：空军基地整备飞机只能使用图上补给——12.3a 直接拖取可达 ∪ 12.3b HQ 投送可达。
 ## 两路来源合并去重，保持各自原有顺序。
 static func refit_supply_sources(direct_sources: Array, hq_sources: Array) -> Array:
 	var merged: Array = []

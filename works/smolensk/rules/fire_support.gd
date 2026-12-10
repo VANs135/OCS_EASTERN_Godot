@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Smolensk §2.3d、§1.7；复用通规炮击表、列位和 RE 计算。
+## Smolensk §2.3d、§1.7；复用通规轰炸表、列位和 RE 计算。
 const Result := preload("res://scripts/core/result.gd")
 const Barrage := preload("res://scripts/rules/series/barrage.gd")
 const Resolution := preload("res://scripts/rules/series/barrage_resolution.gd")
@@ -34,9 +34,9 @@ static func artillery_plan(compiled: Dictionary, table: Dictionary, facts: Dicti
 
 static func artillery_outcome(table: Dictionary, plan: Dictionary, dice: Array) -> Dictionary:
 	if dice.size() != 2 or not dice.all(func(die: Variant) -> bool: return die is int and die >= 1 and die <= 6):
-		return Result.failure("smolensk:barrage-dice", "炮击表须使用两枚 1D6")
+		return Result.failure("smolensk:barrage-dice", "轰炸表须使用两枚 1D6")
 	var row := int(dice[0]) + int(dice[1]) - 2
 	var col := int(plan.get("finalColumn", -1))
 	if row < 0 or row >= table.matrix.size() or col < 0 or col >= table.matrix[row].size():
-		return Result.failure("smolensk:barrage-cell", "炮击表没有对应行列")
+		return Result.failure("smolensk:barrage-cell", "轰炸表没有对应行列")
 	return Result.success({"code": table.matrix[row][col], "dice": dice.duplicate(), "column": col})

@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 08 进格夺取规则对照用例。期望值来自 dist/godot/08-capture.json
 ## （scripts/godot-capture.mjs 用 TS 引擎在同一份伪造局面上跑 resolveScorpionEntry /
-## settleScorpionCapture：补给堆夺取骰、工事降级、机场翻面、停机飞机位移、运输队窗口与
+## settleScorpionCapture：补给站夺取骰、环形工事降级、空军基地翻面、停机飞机位移、运输队窗口与
 ## 明确的配属结算、预备单位夺取拒绝）。
 ## 入口契约：static func run(ctx: Dictionary) -> void；ctx 提供 expect / compare / reject / state_slice / args。
 
@@ -59,7 +59,7 @@ static func _compare_scenario(ctx: Dictionary, scenario: Dictionary, bundle: Dic
 	_compare_state(ctx, settled.value, settle.get("state", {}), label + " settle")
 
 
-## 状态切片：算子（含夺得算子）、补给堆、机场、工事、飞机、控制、窗口与历史逐项对照。
+## 状态切片：算子（含夺得算子）、补给站、空军基地、环形工事、飞机、控制、窗口与历史逐项对照。
 static func _compare_state(ctx: Dictionary, state: Dictionary, expected: Dictionary, label: String) -> void:
 	var expect: Callable = ctx.expect
 	# 夹具只切出相关算子（进格单位、被夺取运输队与夺得算子），盘面其余算子不参与对照。
@@ -70,9 +70,9 @@ static func _compare_state(ctx: Dictionary, state: Dictionary, expected: Diction
 			unit_ok = false
 			break
 	expect.call(unit_ok, label + " 算子切片")
-	expect.call(_same(state.get("dumps", {}), expected.get("dumps", {})), label + " 补给堆")
-	expect.call(_same(state.get("airBases", []), expected.get("airBases", [])), label + " 机场")
-	expect.call(_same(state.get("hedgehogs", {}), expected.get("hedgehogs", {})), label + " 工事")
+	expect.call(_same(state.get("dumps", {}), expected.get("dumps", {})), label + " 补给站")
+	expect.call(_same(state.get("airBases", []), expected.get("airBases", [])), label + " 空军基地")
+	expect.call(_same(state.get("hedgehogs", {}), expected.get("hedgehogs", {})), label + " 环形工事")
 	expect.call(_same(state.get("pieces", []), expected.get("pieces", [])), label + " 飞机与死人堆")
 	expect.call(_same(state.get("railControl", {}), expected.get("railControl", {})), label + " 地面控制")
 	expect.call(_same(state.get("capture"), expected.get("capture")), label + " 夺取窗口")
@@ -82,17 +82,17 @@ static func _compare_state(ctx: Dictionary, state: Dictionary, expected: Diction
 	expect.call(_same(state.get("moved", []), expected.get("moved", [])), label + " 已动算子")
 
 
-## 纯表口径：夺取百分比（含四舍五入）、机场损失判定、运输队位移射程。
+## 纯表口径：夺取百分比（含四舍五入）、空军基地损失判定、运输队位移投递距离。
 static func _unit_tables(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	expect.call(Capture.captured_amount(6, "dump", 2) == 2, "补给堆夺取 25% 取整")
-	expect.call(Capture.captured_amount(6, "dump", 3) == 2, "补给堆夺取 25% 半值向上取整")
-	expect.call(Capture.captured_amount(6, "dump", 6) == 5, "补给堆夺取 75% 取整")
+	expect.call(Capture.captured_amount(6, "dump", 2) == 2, "补给站夺取 25% 取整")
+	expect.call(Capture.captured_amount(6, "dump", 3) == 2, "补给站夺取 25% 半值向上取整")
+	expect.call(Capture.captured_amount(6, "dump", 6) == 5, "补给站夺取 75% 取整")
 	expect.call(Capture.captured_amount(4, "trucks", 1) == 0, "卡车骰面 1 不夺取")
 	expect.call(Capture.captured_amount(4, "wagons", 6) == 4, "车队骰面 6 全夺")
 	expect.call(Capture.captured_amount(3, "wagons", 4) == 2, "车队 50% 半值向上取整")
-	expect.call(Capture.air_base_capture_loss(2, false, false), "机场损失骰 2 ≤ 6 即损失")
-	expect.call(not Capture.air_base_capture_loss(7, false, false), "机场损失骰 7 不损失")
+	expect.call(Capture.air_base_capture_loss(2, false, false), "空军基地损失骰 2 ≤ 6 即损失")
+	expect.call(not Capture.air_base_capture_loss(7, false, false), "空军基地损失骰 7 不损失")
 	expect.call(Capture.air_base_capture_loss(3, true, false), "在场飞机 +2 后仍损失")
 	expect.call(not Capture.air_base_capture_loss(4, true, true), "在场且战后 +4 的骰面 4 不损失")
 
@@ -128,7 +128,7 @@ static func _settle_rejections(ctx: Dictionary, fixture: Dictionary, bundle: Dic
 			"takenTokens": int(capture.transports[0].get("tokens", 0))}]}, bundle)
 	expect.call(not overflow.ok and overflow.get("errorCode") == "capture_settle_choice",
 		"夺取点数超出印刷运力时拒绝")
-	# 非法位移格：余量存在却给本格或射程外。
+	# 非法位移格：余量存在却给本格或投递距离外。
 	var group_points := int(capture.transports[0].get("points", 0))
 	var group_tokens := int(capture.transports[0].get("tokens", 0))
 	if group_points < int(member.get("points", 0)) or group_tokens < int(member.get("tokens", 0)):
@@ -143,7 +143,7 @@ static func _settle_rejections(ctx: Dictionary, fixture: Dictionary, bundle: Dic
 				"takenPoints": group_points, "takenTokens": group_tokens,
 				"displacedTo": "s21.10"}]}, bundle)
 		expect.call(not too_far.ok and too_far.get("errorCode") in ["capture_settle_displacement"],
-			"剩余运输队不能位移到射程外")
+			"剩余运输队不能位移到投递距离外")
 
 
 ## 会话守卫：夺取窗口未结算时其它命令一律被拒，settle-capture 交给规则层。

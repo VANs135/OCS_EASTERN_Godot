@@ -17,7 +17,7 @@ static func prepare(state: Dictionary, side: String, source: Dictionary, ids: Ar
 	if ids.is_empty():
 		return Result.success({"cargo": [], "units": state.get("units", {})})
 	if str(source.get("kind", "")) != "hex":
-		return Result.failure("air_cargo_units", "地面单位只能从地图上的出发机场装载")
+		return Result.failure("air_cargo_units", "地面单位只能从地图上的出发空军基地装载")
 	var seen := {}
 	for id: Variant in ids:
 		if seen.has(str(id)):
@@ -33,7 +33,7 @@ static func prepare(state: Dictionary, side: String, source: Dictionary, ids: Ar
 		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty() or unit.get("combat") != true or str(unit.get("side", "")) != side \
 				or str(unit.get("hex", "")) != str(source.get("hex", "")) or unit.get("reserve") != null:
-			return Result.failure("air_cargo_units", "只能装载出发机场内、非预备状态的本方战斗单位")
+			return Result.failure("air_cargo_units", "只能装载出发空军基地内、非预备状态的本方战斗单位")
 		if phase == "movement":
 			var trace: Variant = state.get("dropTrace")
 			if trace is Dictionary and str(trace.get("unitId", "")) == id \

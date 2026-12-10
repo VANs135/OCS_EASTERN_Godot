@@ -19,9 +19,9 @@ static func run(ctx: Dictionary) -> void:
 	var armed := _state()
 	var allowed: Dictionary = CampaignReaction.apply(armed, "axis",
 		{"type": "declare-campaign-barrage", "target": "t1", "aircraft": ["p1"]}, data)
-	expect.call(allowed.ok, allowed.get("errorMessage", "7.0c：反应阶段非阶段方可空军炮击"))
+	expect.call(allowed.ok, allowed.get("errorMessage", "7.0c：反应阶段非阶段方可空军轰炸"))
 	expect.call(str(allowed.value.get("barrage", {}).get("kind", "")) == "air",
-		"7.0b：反应阶段的轰炸按常规空军炮击结算")
+		"7.0b：反应阶段的轰炸按常规空军轰炸结算")
 
 	# 阶段方不能借反应阶段用自己的飞机轰炸（这阶段的行动权属于非阶段方）。
 	var wrong_side: Dictionary = CampaignReaction.apply(armed, "soviet",
@@ -40,7 +40,7 @@ static func run(ctx: Dictionary) -> void:
 		{"type": "declare-campaign-barrage", "target": "t1",
 			"batteries": [{"unitId": "a1"}]}, data)
 	expect.call(not reserve_art.ok and str(reserve_art.get("errorCode", "")) == "barrage_reserve",
-		"7.0a：预备火炮未释放不能炮击")
+		"7.0a：预备火炮未释放不能轰炸")
 
 	var released := armed.duplicate(true)
 	released.opening.units.a1.erase("reserve")

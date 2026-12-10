@@ -109,7 +109,7 @@ static func _test_dump(expect: Callable) -> void:
 		"友军进入自家设施无效果")
 
 
-## 9.14d：候选按该延补队射程筛选，崩溃落点须有追溯补给；无合法格时原地翻面并改判 9.14c。
+## 9.14d：候选按该延补队投递距离筛选，崩溃落点须有追溯补给；无合法格时原地翻面并改判 9.14c。
 static func _test_extender(expect: Callable) -> void:
 	var candidates: Array = SpecialCombat.extender_displacement_candidates(
 		"s1.10", 1, ["s1.12", "s1.11", "s2.10", "s1.10"])
@@ -165,23 +165,23 @@ static func _test_extender(expect: Callable) -> void:
 		"9.14d 拒绝合法集之外的玩家落点")
 
 
-## 9.14e + 21.11c：夺取降一级；地图印刷的永久工事保持原级。
+## 9.14e + 21.11c：夺取降一级；地图印刷的永久环形工事保持原级。
 static func _test_hedgehog(expect: Callable) -> void:
 	expect.call(SpecialCombat.hedgehog_level_after_capture(2, false) == 1,
 		"9.14e 夺取环形工事降一级")
 	expect.call(SpecialCombat.hedgehog_level_after_capture(1, false) == 0,
-		"9.14e 一级工事夺取后移除")
+		"9.14e 一级环形工事夺取后移除")
 	expect.call(SpecialCombat.hedgehog_level_after_capture(2, true) == 2,
-		"专规 1.3a 永久印刷工事夺取后保持原级")
+		"专规 1.3a 永久印刷环形工事夺取后保持原级")
 
 	var resolved: Dictionary = SpecialCombat.resolve_special_combat(_input({
 		"objects": [{"id": "h1", "kind": "hedgehog", "hex": "s1.10", "owner": "axis",
 			"hedgehogLevel": 2, "permanent": false}],
 	}))
-	expect.call(resolved.ok, "9.14e 工事夺取可整体结算")
+	expect.call(resolved.ok, "9.14e 环形工事夺取可整体结算")
 	if resolved.ok:
 		var outcome: Dictionary = resolved.value.objects[0]
-		expect.call(str(outcome.get("result", "")) == "captured", "9.14e 工事被夺取")
+		expect.call(str(outcome.get("result", "")) == "captured", "9.14e 环形工事被夺取")
 		expect.call(int(outcome.get("hedgehogLevelAfter", -1)) == 1, "9.14e 结果带夺取后等级")
 
 	var permanent: Dictionary = SpecialCombat.resolve_special_combat(_input({
@@ -189,10 +189,10 @@ static func _test_hedgehog(expect: Callable) -> void:
 			"hedgehogLevel": 2, "permanent": true}],
 	}))
 	expect.call(permanent.ok and int(permanent.value.objects[0].get("hedgehogLevelAfter", -1)) == 2,
-		"专规 1.3a 永久工事等级不变")
+		"专规 1.3a 永久环形工事等级不变")
 
 
-## 9.14f：基地被夺取且可立即使用；逐机掷表并转移到 2 倍航程内的友方机场。
+## 9.14f：基地被夺取且可立即使用；逐机掷表并转移到 2 倍航程内的友方空军基地。
 static func _test_airbase(expect: Callable) -> void:
 	expect.call(str(SpecialCombat.resolve_air_base_capture(6)) == "step_loss",
 		"9.14f 修正骰 6 仍损失")
@@ -242,7 +242,7 @@ static func _test_aircraft(expect: Callable) -> void:
 	var second: Dictionary = outcomes[1]
 	expect.call(str(second.get("baseCapture", "")) == "no_loss" and second.get("stepLoss") == false,
 		"9.14f 修正骰 7 无损失")
-	expect.call(str(second.get("hex", "")) == "s5.5", "9.14f 转移到 2 倍航程内的友方机场")
+	expect.call(str(second.get("hex", "")) == "s5.5", "9.14f 转移到 2 倍航程内的友方空军基地")
 
 	var stranded: Dictionary = SpecialCombat.resolve_special_combat(_input({
 		"objects": [{"id": "b1", "kind": "airBase", "hex": "s1.10", "owner": "axis"}],
@@ -286,9 +286,9 @@ static func _test_work_delegates(expect: Callable) -> void:
 	expect.call(capture_source.contains("res://scripts/rules/series/special_combat.gd"),
 		"作品夺取引用通规特殊战斗模块")
 	expect.call(capture_source.contains("SpecialCombat.resolve_special_combat"),
-		"作品补给站与机场夺取调用通规整体判定")
+		"作品补给站与空军基地夺取调用通规整体判定")
 	expect.call(capture_source.contains("SpecialCombat.hedgehog_level_after_capture"),
-		"作品工事夺取调用通规降级判定")
+		"作品环形工事夺取调用通规降级判定")
 	expect.call(capture_source.contains("SpecialCombat.aircraft_can_displace_to"),
 		"作品飞机位移调用通规判定")
 	var extender_source := FileAccess.get_file_as_string(WORK_EXTENDER_PATH)

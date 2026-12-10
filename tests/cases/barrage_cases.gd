@@ -1,9 +1,9 @@
 extends RefCounted
 
-## 第三冬地面炮兵炮击对照用例（src/match/scorpion-barrage.ts）。
+## 第三冬地面炮兵轰炸对照用例（src/match/scorpion-barrage.ts）。
 ## 期望值全部来自 dist/godot/08-barrage.json（由 scripts/godot-barrage.mjs 用 TS 函数算出）。
 ## 入口契约：static func run(ctx: Dictionary) -> void。
-## 覆盖：声明 → 选地形 → 分配损失成功路径；无观察者（地面炮击不守卫观察者，仅 -3 修正）；
+## 覆盖：声明 → 选地形 → 分配损失成功路径；无观察者（地面轰炸不守卫观察者，仅 -3 修正）；
 ## 拒绝路径：补给不足、补给不可追溯、超射程、阶段不允许、同格重复、分配重复、损失超额。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	var fixture_path: String = _fixture_path()
 	var read: Dictionary = JsonFile.read(fixture_path)
 	if not read.get("ok", false):
-		expect.call(false, "08 地面炮击对照夹具可读 · " + str(read.get("errorMessage", fixture_path)))
+		expect.call(false, "08 地面轰炸对照夹具可读 · " + str(read.get("errorMessage", fixture_path)))
 		return
 	var fixture: Dictionary = read.value.document
 	var data := _build_data(fixture)
@@ -58,7 +58,7 @@ static func _check_accepted(ctx: Dictionary, state: Dictionary, data: Dictionary
 		var action: Dictionary = actions[index]
 		var actor := _actor_for(state, action)
 		var result: Dictionary = Barrage.apply(state, actor, action, data)
-		expect.call(result.ok, "08 炮击 %s 第 %d 步被接受 · %s" % [
+		expect.call(result.ok, "08 轰炸 %s 第 %d 步被接受 · %s" % [
 			case_id, index + 1, str(result.get("errorMessage", ""))])
 		if not result.ok:
 			return
@@ -82,20 +82,20 @@ static func _check_menu_payment(ctx: Dictionary, state: Dictionary, data: Dictio
 				break
 		if not row.is_empty():
 			break
-	expect.call(not row.is_empty(), "08 炮击 %s 侧栏给出炮击条目" % case_id)
+	expect.call(not row.is_empty(), "08 轰炸 %s 侧栏给出轰炸条目" % case_id)
 	if row.is_empty():
 		return
 	var preview: Dictionary = Barrage.volley_preview(state, "soviet",
 		{"target": target, "batteries": row.get("batteries", [])}, data)
 	if preview.get("ok", false) != true:
-		expect.call(false, "08 炮击 %s 侧栏齐射可预演 · %s" % [case_id, str(preview.get("errorMessage", ""))])
+		expect.call(false, "08 轰炸 %s 侧栏齐射可预演 · %s" % [case_id, str(preview.get("errorMessage", ""))])
 		return
 	var cost := int(preview.value.get("cost", 0))
 	var total := 0
 	for payment: Dictionary in row.get("supply", {}).get("payments", []):
 		total += int(payment.get("tokens", 0))
 	expect.call(total == cost and cost > 0,
-		"08 炮击 %s 侧栏按整轮齐射费用支付（%d/%dT）" % [case_id, total, cost])
+		"08 轰炸 %s 侧栏按整轮齐射费用支付（%d/%dT）" % [case_id, total, cost])
 	var hq_row: Dictionary = {}
 	for candidate: Dictionary in menu:
 		for entry: Dictionary in candidate.get("actions", []):
@@ -105,10 +105,10 @@ static func _check_menu_payment(ctx: Dictionary, state: Dictionary, data: Dictio
 				break
 		if not hq_row.is_empty():
 			break
-	expect.call(not hq_row.is_empty(), "08 炮击 %s 侧栏给出经共同司令部支付行" % case_id)
+	expect.call(not hq_row.is_empty(), "08 轰炸 %s 侧栏给出经共同司令部支付行" % case_id)
 	if not hq_row.is_empty():
 		var paid: Dictionary = Barrage.apply(state.duplicate(true), "soviet", hq_row, data)
-		expect.call(paid.ok, "08 炮击 %s 共同司令部支付可宣告 · %s" % [case_id, str(paid.get("errorCode", ""))])
+		expect.call(paid.ok, "08 轰炸 %s 共同司令部支付可宣告 · %s" % [case_id, str(paid.get("errorCode", ""))])
 
 
 static func _check_reject(ctx: Dictionary, state: Dictionary, data: Dictionary, action: Dictionary,
@@ -118,9 +118,9 @@ static func _check_reject(ctx: Dictionary, state: Dictionary, data: Dictionary, 
 	var result: Dictionary = Barrage.apply(state, actor, action, data)
 	var expected_code := str(reject.get("code", ""))
 	expect.call(not result.ok and str(result.get("errorCode", "")) == expected_code,
-		"08 炮击 %s 拒绝 · %s（实际 %s / %s）" % [
+		"08 轰炸 %s 拒绝 · %s（实际 %s / %s）" % [
 			case_id, expected_code, str(result.get("errorCode", "")), str(result.get("errorMessage", ""))])
-	# 拒绝不得改动盘面：炮击台账与待决炮击保持原状。
+	# 拒绝不得改动盘面：轰炸台账与待决轰炸保持原状。
 	var before: Dictionary = reject.get("state", {})
 	if before.is_empty():
 		return
@@ -129,7 +129,7 @@ static func _check_reject(ctx: Dictionary, state: Dictionary, data: Dictionary, 
 
 static func _actor_for(state: Dictionary, action: Dictionary) -> String:
 	if str(action.get("type")) == "declare-artillery-barrage":
-		# 夹具所有进攻方均为苏军；应答方由待决炮击的 defender 字段给出。
+		# 夹具所有进攻方均为苏军；应答方由待决轰炸的 defender 字段给出。
 		return "soviet"
 	var barrage: Variant = state.get("barrage")
 	if barrage != null and barrage is Dictionary:

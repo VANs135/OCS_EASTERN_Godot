@@ -56,7 +56,7 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not gate.is_empty():
 		return gate
 	if state.get("barrage") != null or state.get("combat") != null:
-		return _refuse("overrun_pending", "先结算待决的炮击或战斗")
+		return _refuse("overrun_pending", "先结算待决的轰炸或战斗")
 	var raw_ids: Variant = action.get("attackers")
 	if not raw_ids is Array or (raw_ids as Array).is_empty():
 		return _refuse("overrun_attacker", "突袭至少需要一枚攻方单位")

@@ -146,7 +146,7 @@ func _crimea(state: Dictionary, side: String) -> void:
 		var row := _row("待部署飞机  %d 架" % pending.size())
 		var plane := _options(row, pending.map(func(piece: Dictionary) -> String: return piece.ref))
 		var base := _options(row, bases)
-		_button(row, "部署至机场", func() -> void:
+		_button(row, "部署至空军基地", func() -> void:
 			_send({"type": "base-opening-aircraft", "unitId": pending[plane.selected].id,
 				"hex": base.get_item_text(base.selected)}))
 	var remaining := int(state.openingSupply.get(side, 0))

@@ -4,7 +4,7 @@ extends RefCounted
 ## 只有「战斗面 + 非腿机动 + 未加油」的算子才需要为一次移动付 1T；付过就把它标成 fueled，
 ## 阶段/补给/回合收尾处已经各自清标记（phase_flow / round / supply_phase）。
 ## 批量加油（`fuel-formation` / `fuel-headquarters`，4T）与「已加油司令部投送」都在本文件：
-## 买标记时付费，投送时只查投程并把 `headquartersFuel` 的「本阶段从哪格投」锁上。
+## 买标记时付费，投送时只查投递距离并把 `headquartersFuel` 的「本阶段从哪格投」锁上。
 
 const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
@@ -35,7 +35,7 @@ static func fuel_with_dump(state: Dictionary, side: String, unit_id: String, dum
 		return Result.failure("fuel_source", "请选择可追溯的补给来源")
 	var ledger := SpPayment.new(state, side, data)
 	if not ledger.can_use(unit, dump_id, {}, unit_id):
-		return Result.failure("fuel_source_range", "所选油源不在抽取或投送范围")
+		return Result.failure("fuel_source_range", "所选油源不在抽取或投递距离")
 	var spent := ledger.spend([{"dumpId": dump_id, "tokens": SINGLE_UNIT_FUEL_COST}], func(_row: Dictionary) -> bool:
 		return true)
 	if not spent.ok:
@@ -85,7 +85,7 @@ static func fuel_with_headquarters(state: Dictionary, side: String, unit_id: Str
 		return Result.failure("fuel_headquarters_phase", "这支司令部本阶段已从另一格投过油")
 	var ledger := SpPayment.new(state, side, data)
 	if not ledger.in_throw_range(headquarters_id, str(unit.get("hex", ""))):
-		return Result.failure("fuel_headquarters_range", "该独立单位不在司令部投送范围内")
+		return Result.failure("fuel_headquarters_range", "该独立单位不在司令部投递距离内")
 	var markers: Array = []
 	for fuel: Variant in state.get("headquartersFuel", []):
 		var row: Dictionary = fuel

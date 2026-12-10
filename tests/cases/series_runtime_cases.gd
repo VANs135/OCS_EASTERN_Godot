@@ -75,7 +75,7 @@ static func _tfb(expect: Callable) -> void:
 		and move.state.weather == {"ground": "freeze", "flight": "none", "ice": true},
 		"TFB · 冻结、禁飞、冰河，司令部收到 2 SP、1 Pax 且免掷表")
 	expect.call(_send(session, "complete-phase").get("errorCode") == "stacking_limit",
-		"TFB · 骑兵集结格超堆，须在阶段交接前疏解")
+		"TFB · 骑兵集结格超堆叠，须在阶段交接前疏解")
 	var unfueled: Array = move.movementUnits.filter(
 		func(piece: Dictionary) -> bool: return piece.ref == "Sov 6.Gd Cav 1813 SU Bn")
 	expect.call(unfueled.size() == 1 and session.dispatch(
@@ -107,19 +107,19 @@ static func _crimea(expect: Callable) -> void:
 			func(hex: String) -> bool: return state.openingAirbases[hex].side == side)
 		var enemy_base: Array = state.openingAirbases.keys().filter(
 			func(hex: String) -> bool: return state.openingAirbases[hex].side != side)
-		expect.call(not bases.is_empty() and not enemy_base.is_empty(), "克里米亚 · 解析双方印刷机场")
+		expect.call(not bases.is_empty() and not enemy_base.is_empty(), "克里米亚 · 解析双方印刷空军基地")
 		if bases.is_empty() or enemy_base.is_empty():
 			return
 		var own: Array = state.pendingPlacements.values().filter(func(piece: Dictionary) -> bool: return piece.side == side)
 		if not own.is_empty():
 			var rejected := _send(session, "base-opening-aircraft", {"unitId": own[0].id, "hex": enemy_base[0]})
-			expect.call(rejected.get("errorCode") == "setup:airbase", "克里米亚 · 飞机不可布设在敌机场")
+			expect.call(rejected.get("errorCode") == "setup:airbase", "克里米亚 · 飞机不可布设在敌空军基地")
 		var base_index := 0
 		var capacity := 0
 		for piece: Dictionary in own:
 			if capacity == 0:
 				if base_index >= bases.size():
-					expect.call(false, "克里米亚 · 印刷机场容量不足")
+					expect.call(false, "克里米亚 · 印刷空军基地容量不足")
 					return
 				capacity = Airbase.active_stack_limit(int(state.openingAirbases[bases[base_index]].level))
 				base_index += 1

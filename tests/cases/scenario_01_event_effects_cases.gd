@@ -131,7 +131,7 @@ static func _check_aircraft(expect: Callable, data: Dictionary) -> void:
 		for piece: Dictionary in c51.opening.pieces:
 			if piece.get("active") == false:
 				inactive += 1
-		expect.call(inactive >= 1, "C-51 机场飞机转 Inactive")
+		expect.call(inactive >= 1, "C-51 空军基地飞机转 Inactive")
 
 
 static func _check_logistics(expect: Callable, data: Dictionary) -> void:
@@ -144,11 +144,11 @@ static func _check_logistics(expect: Callable, data: Dictionary) -> void:
 	var c52 := _apply(expect, data, 52)
 	if not c52.is_empty():
 		expect.call(int(c52.campaign.events.modifiers.railCapDelta[0].delta) == -2,
-			"C-52 轴心铁路运力 -2")
+			"C-52 轴心铁路容量 -2")
 	var c54 := _apply(expect, data, 54)
 	if not c54.is_empty():
 		expect.call(int(c54.campaign.events.modifiers.barrageCostDiscount.count) == 6,
-			"C-54 六次炮击各减 2T")
+			"C-54 六次轰炸各减 2T")
 	var c61 := _apply(expect, data, 61)
 	if not c61.is_empty():
 		expect.call(int(c61.campaign.events.modifiers.hedgehogPool.axis) == 5,
@@ -168,7 +168,7 @@ static func _check_logistics(expect: Callable, data: Dictionary) -> void:
 					found = true
 		expect.call(found, "R-11 在攻势方面军 HQ 格加 10 SP")
 	var r33 := _apply(expect, data, 33, "rare")
-	expect.call(not r33.is_empty(), "R-33 无苏军死堆飞机也按 no event 结算")
+	expect.call(not r33.is_empty(), "R-33 无苏军死亡堆飞机也按 no event 结算")
 
 
 static func _check_front_posture(expect: Callable, data: Dictionary) -> void:

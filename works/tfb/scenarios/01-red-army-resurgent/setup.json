@@ -8463,22 +8463,22 @@
    {
     "ref": "Sov 1.Gd Tk 15 Gd Tk Bde",
     "side": "soviet",
-    "note": "1 Gd Tank Corps 死堆"
+    "note": "1 Gd Tank Corps 死亡堆"
    },
    {
     "ref": "Sov 2.Gd Tk 4 Gd Tk Bde",
     "side": "soviet",
-    "note": "2 Gd Tank Corps 死堆"
+    "note": "2 Gd Tank Corps 死亡堆"
    },
    {
     "ref": "Sov 2.Gd Cav 17 Gd Cav Div",
     "side": "soviet",
-    "note": "2 Gd Cav Corps 死堆"
+    "note": "2 Gd Cav Corps 死亡堆"
    },
    {
     "ref": "Sov 1.Tk 89 Tk Bde",
     "side": "soviet",
-    "note": "1 Tank Corps 死堆"
+    "note": "1 Tank Corps 死亡堆"
    }
   ]
  },

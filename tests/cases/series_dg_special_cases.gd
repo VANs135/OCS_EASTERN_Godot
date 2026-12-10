@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## OCS v4.3 §5.10e — DG 下的特殊功能：朝向战斗面时，轨距转换、工程与 HQ 重建仍可执行；
-## 非工程单位的工事建造不可用。判定在 `scripts/rules/series/modes.gd`。
+## 非工程单位的环形工事建造不可用。判定在 `scripts/rules/series/modes.gd`。
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
@@ -42,10 +42,10 @@ static func _test_ability_matrix(expect: Callable) -> void:
 	expect.call(Modes.can_special_ability({"marker": "dg", "face": "combat"}, "hqRebuild", false),
 		"5.10e DG 朝战斗面可 HQ 重建")
 	expect.call(not Modes.can_special_ability({"marker": "dg", "face": "combat"}, "hedgehogConstruction", false),
-		"5.10e 非工程单位在 DG 下不可建造工事")
+		"5.10e 非工程单位在 DG 下不可建造环形工事")
 	expect.call(Modes.can_special_ability({"marker": "dg", "face": "combat"}, "hedgehogConstruction", true),
-		"5.10e 工程单位在 DG 朝战斗面仍可建造工事")
+		"5.10e 工程单位在 DG 朝战斗面仍可建造环形工事")
 	expect.call(not Modes.can_special_ability({"marker": "dg", "face": "move"}, "railConversion", false),
 		"5.10e DG 朝移动面不可轨距转换")
 	expect.call(Modes.can_special_ability({"face": "move"}, "hedgehogConstruction", false),
-		"5.10e 非 DG 时工事建造按其它条款判定，不由此条阻断")
+		"5.10e 非 DG 时环形工事建造按其它条款判定，不由此条阻断")

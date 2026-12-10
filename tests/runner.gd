@@ -174,7 +174,7 @@ func _test_scorpion_deployment(record: Dictionary, data: Dictionary, records: Di
 	var alias := ScorpionMatch.submit(record, "axis", {"id": "alias", "expectedRevision": 0, "action": first_action}, data)
 	_expect(alias.ok, "08 接收大写印刷格号")
 	if alias.ok:
-		_compare(alias.value.record.state, records["1"].state, "格号归一仍部署到同一机场")
+		_compare(alias.value.record.state, records["1"].state, "格号归一仍部署到同一空军基地")
 	var checked_capacity := false
 	var checked_loss_switch := false
 	var reached_first_turn := false
@@ -204,7 +204,7 @@ func _test_scorpion_deployment(record: Dictionary, data: Dictionary, records: Di
 			reached_first_turn = true
 			break
 	_expect(reached_first_turn, "08 双方确认后进入首回合飞机整备")
-	_expect(checked_capacity and checked_loss_switch, "08 覆盖机场容量和重新选择减员")
+	_expect(checked_capacity and checked_loss_switch, "08 覆盖空军基地容量和重新选择减员")
 	if reached_first_turn:
 		_reject_scorpion(record, data, "soviet", confirm, "deployment_closed")
 		var stale := {"id": "stale", "expectedRevision": 0, "action": confirm}
@@ -455,7 +455,7 @@ func _test_supply_split(record: Dictionary, data: Dictionary) -> void:
 		member = id
 		break
 	if member.is_empty():
-		_expect(false, "08 原生补给夹具找不到有追溯的苏军战斗力单位")
+		_expect(false, "08 原生补给夹具找不到有追溯的苏军战斗单位")
 		return
 	var forged: Dictionary = record.duplicate(true)
 	forged.state.supply.splits = [{"formation": "forge", "members": [member],
@@ -509,7 +509,7 @@ func _test_supply_attrition(record: Dictionary, data: Dictionary) -> void:
 			doomed = id
 			break
 	if fighter.is_empty():
-		_expect(false, "08 原生断补夹具找不到苏军战斗力单位")
+		_expect(false, "08 原生断补夹具找不到苏军战斗单位")
 		return
 	var forged: Dictionary = record.duplicate(true)
 	var both: Array = [fighter]
@@ -581,7 +581,7 @@ func _test_supply_feed(record: Dictionary, data: Dictionary) -> void:
 		fighter = id
 		break
 	if fighter.is_empty():
-		_expect(false, "08 原生具象补给夹具找不到苏军战斗力单位")
+		_expect(false, "08 原生具象补给夹具找不到苏军战斗单位")
 		return
 	var hex := str(record.state.units[fighter].hex)
 	var dump_id := "soviet:hex:%s" % hex
@@ -606,7 +606,7 @@ func _test_supply_feed(record: Dictionary, data: Dictionary) -> void:
 	var panels: Array = panel.get("actions", [])
 	var offered := false
 	for control: Dictionary in panels:
-		if str(control.get("label")).contains("补给堆 · 支付 %dT 供养 1 枚（%d RE，余 " % [cost, re]):
+		if str(control.get("label")).contains("补给站 · 支付 %dT 供养 1 枚（%d RE，余 " % [cost, re]):
 			offered = true
 			break
 	_expect(offered, "08 原生侧栏给出具象补给支付选项")
@@ -753,7 +753,7 @@ func _test_round_rollover(record: Dictionary, data: Dictionary) -> void:
 	_expect(str(retained.value.record.state.turn.step.kind) == "choose-order",
 		"08 原生付补给后进入选先手")
 	_expect(int(retained.value.record.state.dumps["soviet:hex:s21.04"].tokens) == 36,
-		"08 原生保留主动权从盘上补给堆扣 1 SP")
+		"08 原生保留主动权从盘上补给站扣 1 SP")
 	var chosen := ScorpionMatch.submit(retained.value.record.duplicate(true), "soviet",
 		{"id": "choose", "expectedRevision": retained.value.record.revision,
 			"action": {"type": "choose-first", "first": "axis"}}, data)

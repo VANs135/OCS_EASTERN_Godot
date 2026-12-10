@@ -10,7 +10,7 @@ static func shells(table: Dictionary, strength: float, markers: int, held: int, 
 		marker_value: int, uses_hq_throw: bool) -> Dictionary:
 	if markers < 0 or markers > held or sp_available < 0 or marker_value <= 0 \
 			or (markers > 0 and not uses_hq_throw):
-		return Result.failure("smolensk:supply-cache-shells", "缓存只可用于友方 HQ 投递的炮击，且不能超出库存")
+		return Result.failure("smolensk:supply-cache-shells", "缓存只可用于友方 HQ 投递的轰炸，且不能超出库存")
 	var initial := Barrage.column(table, strength)
 	if not initial.ok:
 		return initial
@@ -23,4 +23,4 @@ static func shells(table: Dictionary, strength: float, markers: int, held: int, 
 			return Result.success({"initialColumn": initial.value.initialColumn, "affordableColumn": column,
 				"markersSpent": markers, "shellsPaidT": paid, "wasteT": face - paid, "spT": cost - paid})
 		column -= 1
-	return Result.failure("smolensk:supply-cache-cost", "缓存与可用补给不足以结算任何炮击列")
+	return Result.failure("smolensk:supply-cache-cost", "缓存与可用补给不足以结算任何轰炸列")

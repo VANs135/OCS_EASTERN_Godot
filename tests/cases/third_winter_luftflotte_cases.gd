@@ -40,7 +40,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(target != "" and Luftflotte._position_error_with_threats(
 		state, data, "axis", target, threats) == "", "位移目标满足地形与 10 格距离")
 
-	# 任一无补给苏军战斗单位进入 10 格也要触发“必须移走”。
+	# 任一断补苏军战斗单位进入 10 格也要触发“必须移走”。
 	var threatened: Dictionary = state.duplicate(true)
 	var soviet_id := ""
 	for raw_id: Variant in threatened.opening.units:
@@ -52,7 +52,7 @@ static func run(ctx: Dictionary) -> void:
 		threatened.opening.units[soviet_id]["hex"] = "A58.2"
 		Luftflotte.enforce(threatened, data)
 		expect.call(str(threatened.opening.units[HQ_ID].get("hex", "")) != "A58.1",
-			"无补给苏军战斗单位进入 10 格内也触发位移")
+			"断补苏军战斗单位进入 10 格内也触发位移")
 
 	state.cursor = {"phase": "movement", "phasing": "axis"}
 	state.groundMovement = {"moved": []}

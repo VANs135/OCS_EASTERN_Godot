@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## OCS v4.3 §9.7–9.13 战斗结算与进击（src/match/scorpion-combat-result.ts、series/tables/ground-combat.ts）。
-## 掷骰行＝2d6 + 攻方 AR − 守方 AR − 工事等级；先算 odds 取列，再按 surprise/shift 移位。
+## 掷骰行＝2d6 + 攻方 AR − 守方 AR − 环形工事等级；先算 odds 取列，再按 surprise/shift 移位。
 ## 撤退与 continue-combat-retreat 由 retreat.gd 承接（路径合法性、ZOC/DG/被迫损、续跑进度）。
 ## 突袭（overrun）收尾已接：守方清空自动进格，未清空保留余量；突袭拆分订单仍未接。
 
@@ -236,8 +236,8 @@ static func advance(state: Dictionary, side: String, ids: Array, data: Dictionar
 	for stack: Dictionary in illegal:
 		if str(stack.get("hex", "")) == str(combat.get("target", "")):
 			return Result.failure("stacking_limit", "进击后目标格超出堆叠上限（%d/10 RE）" % int(stack.get("re", 0)))
-	# 进格夺取（resolveScorpionEntry 口径，afterCombat=true）：地面控制、补给堆、工事、
-	# 机场与运输队窗口；战斗夹具按手动策略（captureResolution='manual'）生成，故此处挂窗口等 settle。
+	# 进格夺取（resolveScorpionEntry 口径，afterCombat=true）：地面控制、补给站、环形工事、
+	# 空军基地与运输队窗口；战斗夹具按手动策略（captureResolution='manual'）生成，故此处挂窗口等 settle。
 	var target := str(combat.get("target", ""))
 	var entry_res: Dictionary = Capture.resolve_entry(advanced, side, target, entrants, data, true, [], "manual")
 	if not entry_res.ok:

@@ -466,7 +466,7 @@ func _available(actions: Array) -> bool:
 	return true
 
 
-## seat_override 仅用于集成用例把待决窗口的应答方（守方/被炮击方）显式送入规则层；
+## seat_override 仅用于集成用例把待决窗口的应答方（守方/被轰炸方）显式送入规则层；
 ## 缺省仍按视图席位 _actor() 解析。规则层自身的席位门禁不变。
 func _run(actions: Array, seat_override: String = "") -> Dictionary:
 	var boundary_commit := actions.size() == 1 and actions[0] is Dictionary \
@@ -521,7 +521,7 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 func _toggle_front_battery(id: String) -> Dictionary:
 	if not FrontBarrage.window_open(_record.state, _actor()) or FrontBarrage.active(_record.state).is_empty() \
 			or _record.state.get("barrage") != null or DnieperMenu.front_barrage_capacity(_record.state, _data, id) <= 0:
-		return Result.failure("front_barrage_battery", "请选择具备免费炮击资格的火炮")
+		return Result.failure("front_barrage_battery", "请选择具备免费轰炸资格的火炮")
 	var picked: Array = _selection.get("frontBatteries", [])
 	if id in picked:
 		picked.erase(id)

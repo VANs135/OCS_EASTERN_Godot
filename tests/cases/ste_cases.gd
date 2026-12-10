@@ -268,7 +268,7 @@ static func _check_printed_flip(expect: Callable, bundle: Dictionary, state: Dic
 		return
 	var converted: Dictionary = formed.value.units[unit_id]
 	expect.call(converted.extender.range == reach and converted.extender.kind == profile.mobility,
-		counter + " 延补队射程和类型读取实印反面")
+		counter + " 延补队投递距离和类型读取实印反面")
 	expect.call(converted.allowance == ma and PrintedTransport.points(converted, bundle) == 5
 		and formed.value.groundActivity.spent[unit_id] == float(ma) / 2.0
 		and not GroundActivity.can_move(converted, "movement"), counter + " 记录半数 MP，保留 5 点印值与 MA")

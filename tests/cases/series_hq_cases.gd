@@ -67,4 +67,4 @@ static func _test_work_delegates(expect: Callable) -> void:
 	expect.call(supply_source.contains("SeriesHq.can_throw"), "作品补给投送资格调用通规判定")
 	expect.call(supply_source.contains("SeriesHq.delivery_range"), "作品投送距离调用通规判定")
 	var fuel_source := FileAccess.get_file_as_string(WORK_FUEL_PATH)
-	expect.call(fuel_source.contains("SeriesHq.is_headquarters"), "作品燃油复用通规 HQ 分类")
+	expect.call(fuel_source.contains("SeriesHq.is_headquarters"), "作品燃料补给复用通规 HQ 分类")

@@ -216,23 +216,23 @@ static func _phase_label(cursor: Dictionary, state: Dictionary) -> String:
 		return "对局结束"
 	if phase == "reaction":
 		if str(state.get("lateTurnSegment", "")) == "shooting":
-			return "反应 · 炮击"
+			return "反应 · 轰炸"
 		return "反应 · 移动"
 	if phase == "combat":
 		if str(state.get("lateTurnSegment", "")) == "ground-combat":
 			return "战斗 · 地面"
-		return "战斗 · 炮击" if str(state.get("lateTurnSegment", "")) == "shooting" else "战斗"
+		return "战斗 · 轰炸" if str(state.get("lateTurnSegment", "")) == "shooting" else "战斗"
 	if phase == "exploitation":
 		if str(state.get("lateTurnSegment", "")) == "ground-combat":
 			return "进击 · 地面"
-		return "进击 · 炮击" if str(state.get("lateTurnSegment", "")) == "shooting" else "进击 · 移动"
+		return "进击 · 轰炸" if str(state.get("lateTurnSegment", "")) == "shooting" else "进击 · 移动"
 	if phase == "cleanup":
 		return "清整"
 	if phase == "movement":
 		if str(state.get("movementSegment", "")) == "breakout":
 			return "移动 · 突破"
 		if str(state.get("movementSegment", "")) == "barrage":
-			return "移动 · 炮击准备"
+			return "移动 · 轰炸准备"
 		return "移动"
 	return phase
 
@@ -549,7 +549,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				rows.append({"key": "action:%d:phase-close" % revision, "label": "结束移动阶段（进入补给）",
 					"actions": [{"type": "complete-campaign-movement-phase"}]})
 			else:
-				var label := "撤回炮兵标记" if active.targets.is_empty() else "结束方面军炮击"
+				var label := "撤回炮兵标记" if active.targets.is_empty() else "结束方面军轰炸"
 				rows.append({"key": "action:%d:front-barrage-close" % revision, "label": label,
 					"actions": [{"type": FrontBarrage.CLOSE}]})
 		return rows

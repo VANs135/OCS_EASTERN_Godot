@@ -87,7 +87,7 @@ static func _test_formation_exchange(expect: Callable) -> void:
 	var no_formation := replacement.duplicate(true)
 	no_formation.formation_id = ""
 	expect.call(SeriesConsolidation.formation_exchange_rejection(field, no_formation) == "replacement-is-not-a-formation-member",
-		"死堆替代品须为编成成员")
+		"死亡堆替代品须为编成成员")
 	var different := replacement.duplicate(true)
 	different.move_face_key = "other"
 	expect.call(SeriesConsolidation.formation_exchange_rejection(field, different) == "different-printed-faces",
@@ -122,7 +122,7 @@ static func _test_aircraft(expect: Callable) -> void:
 	var far := remove.duplicate(true)
 	far.location_key = "D59.30"
 	var location: Dictionary = SeriesConsolidation.aircraft_plan(keep, far)
-	expect.call(not location.ok and str(location.reason) == "different-location", "不同机场不能合并")
+	expect.call(not location.ok and str(location.reason) == "different-location", "不同空军基地不能合并")
 	var other := remove.duplicate(true)
 	other.type_and_values_key = "other"
 	var type: Dictionary = SeriesConsolidation.aircraft_plan(keep, other)

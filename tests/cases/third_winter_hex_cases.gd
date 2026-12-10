@@ -2,7 +2,7 @@ extends RefCounted
 
 ## TTW 印刷格号（A–D 图、行自 0 起、列与行不补零）的解析与轴向格距。
 ## 系列 hex_grid 原只认小写 s 前缀且行自 1 起，TTW 真实盘面走它会把所有
-## 距离判成 999（炮击射程、Kessel 两格、工事、RVGK、航空航程、撤退终点全废）。
+## 距离判成 999（轰炸射程、Kessel 两格、环形工事、RVGK、航空航程、撤退终点全废）。
 ## 本用例既锁新口径，也用真实邻接表复核算法。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")

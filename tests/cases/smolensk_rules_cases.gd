@@ -74,11 +74,11 @@ static func _map(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 	edge.operation = "combat"
 	cmp.call(_veto_code(work, "supplySourceEntry", edge), "", "斯摩棱斯克 §1.1b · 允许普通战斗")
 	cmp.call(_veto_code(work, "hedgehogReduce", {"printedPermanent": true}), "smolensk:permanent-hedgehog",
-		"斯摩棱斯克 §1.3a · 永久工事")
+		"斯摩棱斯克 §1.3a · 永久环形工事")
 	cmp.call(_veto_code(work, "hedgehogBuild", {"side": "axis", "date": JUL_15, "targetLevel": 2}),
-		"smolensk:hedgehog-level", "斯摩棱斯克 §1.3b · 工事一级封顶")
+		"smolensk:hedgehog-level", "斯摩棱斯克 §1.3b · 环形工事一级封顶")
 	cmp.call(_veto_code(work, "offMapAttack", {"offMapBox": true}), "smolensk:off-map-combat",
-		"斯摩棱斯克 §1.4 · 地图外盒禁止战斗与炮击")
+		"斯摩棱斯克 §1.4 · 地图外盒禁止战斗与轰炸")
 	cmp.call(MapRules.air_box_policy(data.map, "axis").rangeCost, 30, "斯摩棱斯克 §1.4a · 轴军离图距离")
 	cmp.call(MapRules.air_box_policy(data.map, "soviet").rangeCost, 20, "斯摩棱斯克 §1.4a · 苏军离图距离")
 	var box := {"side": "soviet", "groundUnit": true, "ownPhase": true, "phase": "movement",
@@ -139,13 +139,13 @@ static func _soviet(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 		"斯摩棱斯克 §2.3c · 第三批前线预备队转化")
 	cmp.call(Soviet.frontal_reserve(data.soviet, JUL_19), {}, "斯摩棱斯克 §2.3c · 批次不累积")
 	cmp.call(_veto_code(work, "barrageStack", {"side": "soviet", "artilleryHexes": ["20.35", "21.34"]}),
-		"smolensk:artillery-stack", "斯摩棱斯克 §2.3d · 合并炮击须同格")
+		"smolensk:artillery-stack", "斯摩棱斯克 §2.3d · 合并轰炸须同格")
 	cmp.call(_veto_code(work, "stratMode", {"side": "soviet", "date": JUL_22}),
 		"smolensk:soviet-strat-date", "斯摩棱斯克 §2.3e · 7 月禁战略模式")
 	cmp.call(_veto_code(work, "stratMode", {"side": "soviet", "date": AUG_01}), "",
 		"斯摩棱斯克 §2.3e · 8 月开放战略模式")
 	cmp.call(_veto_code(work, "hedgehogBuild", {"side": "soviet", "date": JUL_22, "targetLevel": 1}),
-		"smolensk:soviet-hedgehog-date", "斯摩棱斯克 §2.3e · 7 月禁造工事")
+		"smolensk:soviet-hedgehog-date", "斯摩棱斯克 §2.3e · 7 月禁造环形工事")
 	cmp.call(Soviet.mobilization_quota(data.soviet, JUL_15, "30th", 1), 2, "斯摩棱斯克 §2.4 · 名额扣除本日已用")
 	cmp.call(Soviet.mobilization_quota(data.soviet, JUL_19, "28th", 0), 5, "斯摩棱斯克 §2.4 · 日期与集团军")
 	cmp.call(Soviet.mobilization_plan(data.soviet, JUL_22, "24th", 0, ["d1", "d2"], ["d1"]).value,

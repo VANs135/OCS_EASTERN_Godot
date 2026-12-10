@@ -108,7 +108,7 @@ static func air_refusal(facts: Dictionary, id: String) -> Variant:
 	for group: String in [launch_group, target_group]:
 		var flight: Variant = weather_by_group.get(group, {}).get("flight")
 		if flight not in ["normal", "limited", "none"]:
-			return {"code": "link:air-weather", "message": "机场与任务格均须有已解析飞行天气"}
+			return {"code": "link:air-weather", "message": "空军基地与任务格均须有已解析飞行天气"}
 		var details := facts.merged({"airWeather": flight}, true)
 		var outcome: Variant = CrimeaWeather.air_mission_refusal(details) if group == "crimea" \
 			else TfbWeather.flight_refusal(details)

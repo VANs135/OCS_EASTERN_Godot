@@ -29,7 +29,7 @@ static func apply_action(state: Dictionary, actor: String, action: Dictionary, d
 static func _base_aircraft(state: Dictionary, actor: String, action: Dictionary, bases: Array) -> Dictionary:
 	var base: Variant = action.get("base")
 	if not base is Dictionary or base.get("kind") not in ["hex", "off-map-air"]:
-		return Result.failure("invalid_airbase", "请选择机场或地图外空军盒")
+		return Result.failure("invalid_airbase", "请选择空军基地或地图外空军盒")
 	# TTW S08 p.53 — 双方可将飞机部署到地图外空军盒。
 	if base.kind == "hex":
 		base.hex = _printed_hex(base.get("hex"))

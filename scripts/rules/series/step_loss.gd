@@ -16,7 +16,7 @@ static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary) -
 		var steps := int(allocation[id])
 		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty() or unit.get("combat") != true or steps < 1 or steps > remaining(unit):
-			return Result.failure("step_loss", "只能从在场的战斗力单位扣除存活步数")
+			return Result.failure("step_loss", "只能从在场的战斗单位扣除存活步数")
 		if steps < remaining(unit):
 			unit.stepsLost = int(unit.get("stepsLost", 0)) + steps
 			units[id] = unit

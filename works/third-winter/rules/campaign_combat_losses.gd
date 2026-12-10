@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 剧本 01 战斗/炮击损失落账（campaign-combat-losses.ts 的 GDScript 版）。
+## 剧本 01 战斗/轰炸损失落账（campaign-combat-losses.ts 的 GDScript 版）。
 ## OCS 4.3「4.6 团级当量」：多军力单位每损 1 点军力 RE 减 1，`currentRe = printedRe - stepsLost`。
 ## 整枚消灭进死人堆；轴心 Army/Army Group HQ 记苏军歼灭 VP，Corps HQ 掷 1 骰定恢复。
 
@@ -87,7 +87,7 @@ static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary = 
 	return Result.success(next)
 
 
-## TTW 2.3d：只有德军军 HQ 在整枚损失后掷骰免费重建；罗马尼亚/匈牙利军 HQ 直接进死堆。
+## TTW 2.3d：只有德军军 HQ 在整枚损失后掷骰免费重建；罗马尼亚/匈牙利军 HQ 直接进死亡堆。
 static func _is_german(unit: Dictionary, data: Dictionary) -> bool:
 	var nation := str(unit.get("nation", ""))
 	if nation != "":

@@ -5,7 +5,7 @@ extends RefCounted
 ##   · `workbench-fuel.ts` 的燃料候选用同一判据过滤（12.9a 非战斗单位不需燃料）；
 ##   · `trace-supply.ts` 的 `UnitSupplyAssessment.status` 四档分类（非战斗 ⇒ `notRequired`）；
 ##   · `workbench-air.ts` 的 `airRefitPayDumps`：12.9c 整备只用图上补给 =
-##     12.3a 直拖可达 ∪ 12.3b 指挥部投递可达。
+##     12.3a 直接拖取可达 ∪ 12.3b 指挥部投递可达。
 ## 判定在 `scripts/rules/series/supply_requirements.gd`；具体支付与状态写入留在作品层。
 
 const SupplyRequirements := preload("res://scripts/rules/series/supply_requirements.gd")
@@ -77,11 +77,11 @@ static func _test_supply_status(expect: Callable) -> void:
 
 static func _test_refit_supply_sources(expect: Callable) -> void:
 	expect.call(SupplyRequirements.refit_supply_sources(["A"], ["B"]) == ["A", "B"],
-		"12.9c 整备来源 = 12.3a 直拖 ∪ 12.3b HQ 投递")
+		"12.9c 整备来源 = 12.3a 直接拖取 ∪ 12.3b HQ 投递")
 	expect.call(SupplyRequirements.refit_supply_sources(["A"], ["A", "B"]) == ["A", "B"],
 		"12.9c 两路来源合并去重")
 	expect.call(SupplyRequirements.refit_supply_sources(["A"], []).size() == 1,
-		"12.9c 直拖可达即可整备")
+		"12.9c 直接拖取可达即可整备")
 	expect.call(SupplyRequirements.refit_supply_sources([], []).is_empty(),
 		"12.9c 没有图上补给站不能整备：抽象追溯不算图上补给")
 

@@ -50,7 +50,7 @@ static func run(ctx: Dictionary) -> void:
 				var aircraft: Array = state.aircraft.values()
 				expect.call(aircraft.size() == 3 and state.airPending.is_empty()
 					and aircraft[0].hex == aircraft[1].hex and aircraft[1].reduced
-					and aircraft[2].hex != aircraft[0].hex, "05 三架飞机按两个指定机场开局，保留减员")
+					and aircraft[2].hex != aircraft[0].hex, "05 三架飞机按两个指定空军基地开局，保留减员")
 				var found := {}
 				for draw: Dictionary in state.partisanDraws:
 					var unit: Dictionary = state.units[draw.unitId]

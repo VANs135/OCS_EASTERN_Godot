@@ -231,7 +231,7 @@ static func _overlay_cases(expect: Callable) -> void:
 	var data: Dictionary = compiled.value
 	var fort := Compiled.veto(data, "hedgehogBuild", {"level": 2})
 	expect.call(fort.ok and fort.value.rule == "Crimea v1.1 §1.1c", "克里米亚否决带条款号")
-	expect.call(Compiled.veto(data, "hedgehogBuild", {"level": 1}).value == null, "克里米亚允许二级工事")
+	expect.call(Compiled.veto(data, "hedgehogBuild", {"level": 1}).value == null, "克里米亚允许二级环形工事")
 	expect.call(Compiled.veto(data, "offMapRail", {"side": "soviet", "offMap": true, "from": "F58.00",
 		"to": "novorossiysk"}).value == null, "克里米亚新罗西斯克铁路特例")
 	expect.call(Compiled.veto(data, "offMapRail", {"side": "axis", "offMap": true}).value.code ==

@@ -27,7 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	out.opening.units["ax"]["hex"] = "f1"
 	out.opening.units["ax"]["outOfSupply"] = true
 	expect.call(AirMission.check_move(out, "soviet", "hq", ["h2"], data).ok,
-		"无补给的轴心战斗单位不挡落点")
+		"断补的轴心战斗单位不挡落点")
 
 	var kessel := _state()
 	kessel.opening.units["ax"]["hex"] = "f1"
@@ -44,7 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	fed.opening.units["ax"]["hex"] = "f1"
 	fed.opening.units["ax"]["supplySource"] = "fed"
 	expect.call(not AirMission.check_move(fed, "soviet", "hq", ["h2"], data).ok,
-		"补给堆喂食的轴心战斗单位仍挡落点")
+		"补给站喂食的轴心战斗单位仍挡落点")
 
 	var displacement := _state()
 	displacement.opening.units["ax"]["hex"] = "h2"

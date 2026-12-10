@@ -53,7 +53,7 @@ static func nkvd_option_override(defenders: Array, chosen_id: String, original_p
 	return {"losses": maxi(0, original_points), "retreat": 0, "ignoreBecauseAttackerRetreated": false}
 
 
-## §2.3c：到期批次不可留存，空军和 HQ/炮兵分别从死堆选择，调用方落实转化和重建。
+## §2.3c：到期批次不可留存，空军和 HQ/炮兵分别从死亡堆选择，调用方落实转化和重建。
 static func frontal_reserve(data: Dictionary, date: String) -> Dictionary:
 	for batch: Dictionary in data.frontalReserves:
 		if batch.date == date:
@@ -70,18 +70,18 @@ static func barrage_stack_refusal(facts: Dictionary) -> Variant:
 		return null
 	for hex: String in firing_hexes:
 		if hex != firing_hexes[0]:
-			return {"code": "smolensk:artillery-stack", "message": "苏军合并地面炮击的炮兵须在同一格"}
+			return {"code": "smolensk:artillery-stack", "message": "苏军合并地面轰炸的炮兵须在同一格"}
 	return null
 
 
-## §2.3e、§4.1a：仅新建工事和切换到战略模式受日期限制。
+## §2.3e、§4.1a：仅新建环形工事和切换到战略模式受日期限制。
 static func operational_refusal(facts: Dictionary, data: Dictionary, ignore_limits: bool) -> Variant:
 	if ignore_limits or facts.side != "soviet":
 		return null
 	if facts.operation == "strat-mode" and facts.date < data.stratModeFrom:
 		return {"code": "smolensk:soviet-strat-date", "message": "苏军尚未开放战略模式"}
 	if facts.operation == "hedgehog-build" and facts.date < data.hedgehogBuildFrom:
-		return {"code": "smolensk:soviet-hedgehog-date", "message": "苏军尚未开放工事建造"}
+		return {"code": "smolensk:soviet-hedgehog-date", "message": "苏军尚未开放环形工事建造"}
 	return null
 
 

@@ -61,7 +61,7 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \
 			else Result.failure("combat_pending", "先选择守方战斗补给")
-	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+	# OCS v4.3 §4.8a — 超堆叠拥有者自选消灭单位至 10 RE；增援阶段除外。
 	if kind == TTWStacking.TYPE_REDUCE:
 		return TTWStacking.reduce_overstack(state, actor, action)
 	var phase := str(state.get("cursor", {}).get("phase", ""))

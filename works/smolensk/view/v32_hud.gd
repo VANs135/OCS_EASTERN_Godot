@@ -102,7 +102,7 @@ func _build_hex_box() -> void:
 	rows.add_child(Style32.divider())
 	_hex_control = _key_value(rows, "控制")
 	_hex_stack = _key_value(rows, "堆叠")
-	_hex_fort = _key_value(rows, "工事")
+	_hex_fort = _key_value(rows, "环形工事")
 	_hex.hide()
 
 

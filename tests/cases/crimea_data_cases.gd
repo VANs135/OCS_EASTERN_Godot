@@ -58,9 +58,9 @@ static func _check_record(opening: Dictionary, expect: Callable) -> void:
 		"固定部队具备有效地图位置和单位母库 ID")
 	expect.call(state.pendingPlacements.values().all(func(piece: Dictionary) -> bool:
 		return not piece.has("hex") and piece.side in ["axis", "soviet"]),
-		"范围、机场和任意格保留待布设状态及阵营")
+		"范围、空军基地和任意格保留待布设状态及阵营")
 	expect.call(state.randomDraws == setup.random_draws and state.pools == setup.pools
-		and state.deadPile == setup.dead_pile, "随机请求、池与死堆原样进入初设记录")
+		and state.deadPile == setup.dead_pile, "随机请求、池与死亡堆原样进入初设记录")
 	if state.scenarioId == "01-rite-of-passage":
 		expect.call(state.units.size() == 40 and state.offMap.odessa.size() == 8
 			and state.pendingPlacements.size() == 20, "01 分出奥德萨盒、范围布设与飞机选址")
@@ -74,7 +74,7 @@ static func _independent(scenarios: Dictionary, expect: Callable) -> void:
 		"到达按印刷日期和阵营索引")
 	var tiger: Dictionary = scenarios["02-tiger-by-the-tail"]
 	expect.call(tiger.setup.random_draws.size() == 10 and tiger.setup.air[0].location.kind == "airbase-choice",
-		"抽取请求与自由机场布设保留为待选")
+		"抽取请求与自由空军基地布设保留为待选")
 	var liberation: Dictionary = scenarios["07-liberation-offensive"]
 	var choices: Array = liberation.setup.units.filter(func(row: Dictionary) -> bool:
 		return row.location.kind == "choice")

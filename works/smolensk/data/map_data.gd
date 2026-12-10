@@ -48,7 +48,7 @@ static func build_index(config: Dictionary, layers: Dictionary) -> Dictionary:
 	for row: Dictionary in layers.printedHedgehogs:
 		var id := _hex(row.col, row.row)
 		if not cells.has(id):
-			return Result.failure("smolensk:printed-hedgehog", "永久工事 %s 不在地图内" % id)
+			return Result.failure("smolensk:printed-hedgehog", "永久环形工事 %s 不在地图内" % id)
 		hedgehogs[id] = row
 	return Result.success({"cells": cells, "neighbors": neighbors, "printedEdges": edges,
 		"offMapStubs": stubs, "printedHedgehogs": hedgehogs})

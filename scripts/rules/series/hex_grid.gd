@@ -44,7 +44,7 @@ static func column(hex: String) -> int:
 	return int(normalized.substr(1).split(".")[0])
 
 
-## `scorpionHexDistance`：轴向坐标的立方格距。非法格号返回 999（与旧炮击层同口径）。
+## `scorpionHexDistance`：轴向坐标的立方格距。非法格号返回 999（与旧轰炸层同口径）。
 static func distance(from: String, to: String) -> int:
 	var from_id := hex_id(from)
 	var to_id := hex_id(to)

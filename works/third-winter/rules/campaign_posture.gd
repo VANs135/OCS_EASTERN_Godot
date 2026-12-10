@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW 3.3c–e：方面军姿态、切换窗口、计时与移动/炮击限制。
+## TTW 3.3c–e：方面军姿态、切换窗口、计时与移动/轰炸限制。
 ##
 ## 原文（TTW Exclusive Rules 3.3c–e）：
 ## - Offensive 只能在苏军增援阶段开始时切换，最多两个方面军同时处于 Offensive；
@@ -13,7 +13,7 @@ extends RefCounted
 ## - 随机事件可改写 `lockOffensiveUntilTurn` 与 `maxOffensiveTurns`。
 ##
 ## 本模块只落可从现有数据判定的部分：Front HQ、姿态、计时、切换、Front HQ 移动、
-## 炮击资格与进攻 AR。方面军边界/Army HQ 隶属的守势收益仍走 `campaign_posture`
+## 轰炸资格与进攻 AR。方面军边界/Army HQ 隶属的守势收益仍走 `campaign_posture`
 ## 既有的 `benefit_eligible` 判据，边界几何由剧本数据补入后自动生效。
 
 const Result := preload("res://scripts/core/result.gd")

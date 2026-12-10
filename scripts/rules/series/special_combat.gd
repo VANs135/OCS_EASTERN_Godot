@@ -5,9 +5,9 @@ extends RefCounted
 ## 结构与判定对照斯摩棱斯克 `src/engine/rules/special-combat.ts`、`hedgehog.ts`、
 ## `extender.ts` 与 `supply-phase.ts` 的 `resolveExtenderCollapse` /
 ## `extenderDisplacementCandidates`：对象视图 → 逐物件结果，dump 分 capturedT/destroyedT，
-## 延补队给合法落点集，工事按 21.11c 降一级，空军基地逐机掷表并转移。
+## 延补队给合法落点集，环形工事按 21.11c 降一级，空军基地逐机掷表并转移。
 ##
-## 条款：§9.14b–§9.14h、§16.0a（工事等级）、§16.0h（战斗与轰炸结果不缩减工事）。
+## 条款：§9.14b–§9.14h、§16.0a（环形工事等级）、§16.0h（战斗与轰炸结果不缩减环形工事）。
 ## 本模块覆盖 9.14b/d/e/f/g/h。9.14c 运输点夺取仍由作品层按现有骰序结算；
 ## 格号、骰序、控制记录与作品例外（TTW 1.1b/2.2h）留在作品层。
 
@@ -68,7 +68,7 @@ static func air_base_capture_loss(die: int, active: bool, after_combat: bool) ->
 	return resolve_air_base_capture(modified) == "step_loss"
 
 
-## 9.14f：2 倍印刷航程内的友方机场可接收；被夺取格本身不能留机。
+## 9.14f：2 倍印刷航程内的友方空军基地可接收；被夺取格本身不能留机。
 static func aircraft_can_displace_to(input: Dictionary) -> bool:
 	if input.get("sameHex", false) == true:
 		return false
@@ -78,7 +78,7 @@ static func aircraft_can_displace_to(input: Dictionary) -> bool:
 		<= float(input.get("printedRange", 0)) * float(AIR_BASE_DISPLACEMENT_FACTOR)
 
 
-## 9.14e + 21.11c：环形工事被夺取后降一级；地图印刷的永久工事保持原级。
+## 9.14e + 21.11c：环形工事被夺取后降一级；地图印刷的永久环形工事保持原级。
 static func hedgehog_level_after_capture(level: int, permanent: bool) -> int:
 	if permanent:
 		return level

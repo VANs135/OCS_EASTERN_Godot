@@ -193,7 +193,7 @@ static func _opening_control(facts: Dictionary, campaign_data: Dictionary) -> Di
 		facts.get("units", {}), settle)
 
 
-## 初设补给堆与战役层 side→格→T 记账同源；空表会让后续补给规则看不到开局存量。
+## 初设补给站与战役层 side→格→T 记账同源；空表会让后续补给规则看不到开局存量。
 static func _opening_dumps(dumps: Dictionary) -> Dictionary:
 	var result := {"axis": {}, "soviet": {}}
 	for _id: String in dumps:
@@ -241,7 +241,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if combat is Dictionary and kind in [CampaignCombat.TYPE_RESOLVE, CampaignCombat.TYPE_DEFENDER_OPTION,
 			CampaignCombat.TYPE_ADVANCE]:
 		return CampaignCombat.apply(state, actor, action, data)
-	# OCS v4.3 §4.8a — 超堆拥有者自选消灭单位至 10 RE；增援阶段除外。
+	# OCS v4.3 §4.8a — 超堆叠拥有者自选消灭单位至 10 RE；增援阶段除外。
 	if kind == TTWStacking.TYPE_REDUCE:
 		return TTWStacking.reduce_overstack(state, actor, action)
 	match kind:

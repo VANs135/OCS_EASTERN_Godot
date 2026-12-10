@@ -145,7 +145,7 @@ static func _formation_class(state: Dictionary, data: Dictionary, ids: Array) ->
 
 
 ## 一个编队若所有存活单位都在同一个盒里，返回盒号；跨盒、在图上、或本批要离开盒的
-## 编队都不算“完整在盒”。死堆单位不参与。
+## 编队都不算“完整在盒”。死亡堆单位不参与。
 static func _formation_box_if_complete(state: Dictionary, ids: Array, leaving: Dictionary) -> String:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var box_id := ""
@@ -620,7 +620,7 @@ static func marker_move_check(state: Dictionary, data: Dictionary, box_id: Strin
 	return {"ok": true, "cost": RAIL_COST_RE}
 
 
-## 3.5a A 的运费：`{ok, cost, detail, reason}`。复线减半、破路区翻倍都走 §13.3a。
+## 3.5a A 的运费：`{ok, cost, detail, reason}`。复线减半、运输破坏区翻倍都走 §13.3a。
 static func marker_route_cost(state: Dictionary, data: Dictionary, path: Array) -> Dictionary:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var gauges: Dictionary = CampaignRail.ledger(graph, state.get("railGauge", {}))
@@ -635,7 +635,7 @@ static func marker_route_cost(state: Dictionary, data: Dictionary, path: Array) 
 	return {"ok": true, "cost": float(detail.get("cost", 0.0)), "detail": detail}
 
 
-## 标记铁路移动：3.5a A 的 5 RE 按 §13.3a 扣运力（复线减半、破路区翻倍），只改
+## 标记铁路移动：3.5a A 的 5 RE 按 §13.3a 扣运力（复线减半、运输破坏区翻倍），只改
 ## opening.rvgkMarkers，不动单位。运力账沿用铁路模块，不另开一套。
 static func marker_move(state: Dictionary, data: Dictionary, box_id: String, path: Array) -> Dictionary:
 	var checked := marker_move_check(state, data, box_id, path)

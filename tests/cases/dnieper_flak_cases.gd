@@ -75,16 +75,16 @@ static func _barrage(expect: Callable, data: Dictionary) -> void:
 	record.state.opening.pieces = plane
 	var declared: Dictionary = CampaignCombat.apply(record.state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "D16.28", "aircraft": ["01-air:1"]}, data)
-	expect.call(declared.ok, declared.get("message", "空军炮击可声明"))
+	expect.call(declared.ok, declared.get("message", "空军轰炸可声明"))
 	if declared.ok:
 		expect.call(int(declared.value.barrage.get("flakDrm", -1)) == 1,
-			"目标格 Flak 团使空军炮击 Flak DRM 为 +1")
+			"目标格 Flak 团使空军轰炸 Flak DRM 为 +1")
 
 	var bare: Dictionary = record.state.duplicate(true)
 	bare.opening.units = {"campaign-setup:422": _at(data.opening.units["campaign-setup:422"], "D16.28")}
 	var clean: Dictionary = CampaignCombat.apply(bare, "soviet", {"type": "declare-campaign-barrage",
 		"target": "D16.28", "aircraft": ["01-air:1"]}, data)
-	expect.call(clean.ok, clean.get("message", "无高射炮目标也可炮击"))
+	expect.call(clean.ok, clean.get("message", "无高射炮目标也可轰炸"))
 	if clean.ok:
 		expect.call(int(clean.value.barrage.get("flakDrm", -1)) == 0, "目标格无高射炮时 Flak DRM 为 0")
 

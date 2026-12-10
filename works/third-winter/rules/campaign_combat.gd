@@ -1,9 +1,9 @@
 extends RefCounted
 
-## 剧本 01 战斗阶段（OCS 2.2 F）：射击段的地面炮击 + 地面战斗 + 收口进进击段。
+## 剧本 01 战斗阶段（OCS 2.2 F）：射击段的地面轰炸 + 地面战斗 + 收口进进击段。
 ## 对照 campaign-barrage.ts、campaign-combat.ts、campaign-combat-losses.ts 与 08 的七步状态机。
 ## 本版口径：
-## - 炮击只接地面火炮（定义 combatStats/moveStats.barrage），费用从单个具象堆直取；
+## - 轰炸只接地面火炮（定义 combatStats/moveStats.barrage），费用从单个具象堆直取；
 ## - 地面战斗沿用 08 的 CRT 掷骰（surprise→shift→combat），守方补给按有补给处理，
 ##   战斗选项（o）按 9.10a 可拆成"步损 + 撤退格"任意组合（未吃满部分折算撤退距离），
 ##   义务计算与进击资格一律委托通规 `combat_outcome`；撤退窗口已接（r 选项 → 9.12 撤退），
@@ -145,7 +145,7 @@ static func _complete_segment(state: Dictionary, actor: String, action: Dictiona
 	if index <= 0 or index >= sequence.size() or sequence[index] != segment:
 		return Result.failure("campaign_segment_order", "战斗环节顺序不合法")
 	if state.get("barrage") != null or state.get("combat") != null:
-		return Result.failure("campaign_segment_pending", "先结算待决的炮击或战斗")
+		return Result.failure("campaign_segment_pending", "先结算待决的轰炸或战斗")
 	var next: Dictionary = state.duplicate(true)
 	next.lateTurnSegment = segment
 	return Result.success(next)
@@ -160,7 +160,7 @@ static func _complete_phase(state: Dictionary, actor: String) -> Dictionary:
 	if str(state.get("lateTurnSegment", "")) != "ground-combat":
 		return Result.failure("campaign_combat_segment_open", "先结束射击段")
 	if state.get("barrage") != null or state.get("combat") != null:
-		return Result.failure("campaign_combat_pending", "先结算待决的炮击或战斗")
+		return Result.failure("campaign_combat_pending", "先结算待决的轰炸或战斗")
 	var next: Dictionary = state.duplicate(true)
 	next.erase("combatTargets")
 	next.erase("combatAttackers")
@@ -181,7 +181,7 @@ static func _complete_exploitation(state: Dictionary, actor: String) -> Dictiona
 	if str(state.get("lateTurnSegment", "")) != "ground-combat":
 		return Result.failure("campaign_exploitation_segment_open", "先进击射击/地面战斗段")
 	if state.get("combat") != null or state.get("barrage") != null:
-		return Result.failure("campaign_exploitation_pending", "先结算待决的炮击或战斗")
+		return Result.failure("campaign_exploitation_pending", "先结算待决的轰炸或战斗")
 	var next: Dictionary = state.duplicate(true)
 	next.erase("combatTargets")
 	next.erase("combatAttackers")
@@ -253,7 +253,7 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	return Result.success(next)
 
 
-# ── 地面炮击（OCS 10.0） ──────────────────────────────────────────
+# ── 地面轰炸（OCS 10.0） ──────────────────────────────────────────
 
 static func movement_barrage_open(state: Dictionary, data: Dictionary) -> bool:
 	return data.get("setup", {}).get("movementBarrage") == true \
@@ -281,21 +281,21 @@ static func off_map_air_support(data: Dictionary, location: Dictionary) -> bool:
 
 static func _declare_barrage(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	if action.get("aircraft") is Array and not (action.get("aircraft") as Array).is_empty():
-		# 14.7a：空军不能与火炮/舰炮合并成一次炮击。
+		# 14.7a：空军不能与火炮/舰炮合并成一次轰炸。
 		if action.get("batteries") is Array and not (action.get("batteries") as Array).is_empty():
-			return Result.failure("barrage_mix", "空军炮击不能与火炮合并")
+			return Result.failure("barrage_mix", "空军轰炸不能与火炮合并")
 		return _declare_air_barrage(state, actor, action, data)
 	var cursor: Dictionary = state.get("cursor", {})
 	var front_volley := FrontBarrage.window_open(state, actor)
 	if not front_volley and (not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
 			or CampaignMovement.acting_side(cursor) != actor):
-		return Result.failure("barrage_phase", "当前阶段不能炮击")
+		return Result.failure("barrage_phase", "当前阶段不能轰炸")
 	if not front_volley and not _barrage_segment_open(state, data):
-		return Result.failure("barrage_segment", "炮击只在射击段进行")
+		return Result.failure("barrage_segment", "轰炸只在射击段进行")
 	if front_volley and FrontBarrage.active(state).is_empty():
 		return Result.failure("front_barrage_marker", "先在目标格放置就绪的方面军炮兵标记")
 	if state.get("barrage") != null or state.get("combat") != null:
-		return Result.failure("barrage_pending", "先结算当前炮击")
+		return Result.failure("barrage_pending", "先结算当前轰炸")
 	var target := str(action.get("target", ""))
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var defender := _opponent(actor)
@@ -307,12 +307,12 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 	if target == "" or defenders.is_empty():
 		return Result.failure("barrage_target", "目标格没有敌方战斗单位")
 	if _phase_barraged(state, target):
-		return Result.failure("barrage_target_used", "该格本阶段已经炮击过")
+		return Result.failure("barrage_target_used", "该格本阶段已经轰炸过")
 	var raw_batteries: Variant = action.get("batteries")
 	if not raw_batteries is Array or (raw_batteries as Array).is_empty():
 		return Result.failure("barrage_battery", "至少选择一门火炮")
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
-	# OCS 10.0b：无合格观察员不是禁止，而是炮击表 -3 列。
+	# OCS 10.0b：无合格观察员不是禁止，而是轰炸表 -3 列。
 	var spotter := _has_spotter(state, actor, target, neighbors)
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var batteries := []
@@ -330,34 +330,34 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		var unit: Dictionary = units.get(unit_id, {})
 		if unit.is_empty() or str(unit.get("side", "")) != actor or unit.get("combat") != true:
 			return Result.failure("barrage_battery", "火炮必须是本方地面单位：%s" % unit_id)
-		# TTW 3.3d-B：Regrouping 方面军的单位不得发起炮击。
+		# TTW 3.3d-B：Regrouping 方面军的单位不得发起轰炸。
 		if CampaignPosture.barrage_blocked(state, data, unit):
-			return Result.failure("barrage_posture", "守势方面军的单位不能炮击：%s" % unit_id)
-		# OCS 5.7：预备单位未释放前不能炮击；7.0a：反应阶段只有已释放预备中的炮兵。
+			return Result.failure("barrage_posture", "守势方面军的单位不能轰炸：%s" % unit_id)
+		# OCS 5.7：预备单位未释放前不能轰炸；7.0a：反应阶段只有已释放预备中的炮兵。
 		if unit.has("reserve"):
-			return Result.failure("barrage_reserve", "预备单位不能炮击：%s" % unit_id)
-		# TTW SR 1.6b：铁路炮兵只能在战斗面炮击（普通炮兵在移动面也可炮击）。
+			return Result.failure("barrage_reserve", "预备单位不能轰炸：%s" % unit_id)
+		# TTW SR 1.6b：铁路炮兵只能在战斗面轰炸（普通炮兵在移动面也可轰炸）。
 		var railway_error := SpecialRules.railway_gun_barrage_error(unit, definitions)
 		if railway_error != "":
-			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下炮击：%s" % unit_id)
+			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下轰炸：%s" % unit_id)
 		var abilities_value: Variant = unit.get("abilities", [])
 		if abilities_value is Array and (abilities_value as Array).has("railway_gun") \
 				and str(unit.get("mode", "combat")) != "combat":
-			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下炮击：%s" % unit_id)
+			return Result.failure("barrage_rail_arty_mode", "铁路炮兵只能在战斗模式下轰炸：%s" % unit_id)
 		if front_volley and (str(unit.get("mode", "combat")) != "combat" or unit.get("disorganized") == true \
 				or unit.get("exploit") == true):
-			return Result.failure("front_barrage_mode", "免费炮击要求火炮处于战斗模式：%s" % unit_id)
+			return Result.failure("front_barrage_mode", "免费轰炸要求火炮处于战斗模式：%s" % unit_id)
 		if str(cursor.get("phase", "")) == "reaction" and unit.get("released", false) != true:
-			return Result.failure("barrage_reaction", "反应阶段只有已释放预备中的炮兵可以炮击：%s" % unit_id)
+			return Result.failure("barrage_reaction", "反应阶段只有已释放预备中的炮兵可以轰炸：%s" % unit_id)
 		var face := _face_stats(unit, definitions)
 		var raw_strength: Variant = face.get("barrage")
 		if not (raw_strength is int or raw_strength is float):
-			return Result.failure("barrage_battery", "该单位没有炮击值：%s" % unit_id)
+			return Result.failure("barrage_battery", "该单位没有轰炸值：%s" % unit_id)
 		var strength := float(raw_strength)
 		var printed_range := int(face.get("range", -1))
 		var hex := str(unit.get("hex", ""))
 		if strength < 1 or printed_range < 0 or Modes.is_strategic(unit):
-			return Result.failure("barrage_battery", "该单位当前不能炮击：%s" % unit_id)
+			return Result.failure("barrage_battery", "该单位当前不能轰炸：%s" % unit_id)
 		if hex == "" or _distance(neighbors, hex, target, printed_range) > printed_range:
 			return Result.failure("barrage_range", "目标超出射程：%s" % unit_id)
 		var printed_re := maxi(1, int(unit.get("printedRe", 1)))
@@ -383,11 +383,11 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 	var table: Dictionary = table_res.value
 	var column := _barrage_column(table, roundi(volley))
 	if column < 0:
-		return Result.failure("barrage_column", "炮击强度越界")
+		return Result.failure("barrage_column", "轰炸强度越界")
 	var base_cost := 0 if front_volley else int((table.get("costs", []) as Array)[column])
 	var price: Dictionary = data.get("setup", {}).get("artillerySupplyCost", {}).get(actor, {})
 	var cost := SeriesArtillery.supply_cost(base_cost, float(price.get("factor", 1.0)), int(price.get("minimum", 0)))
-	# TTW 1.9：事件给的炮击费用折扣，按次数消费。
+	# TTW 1.9：事件给的轰炸费用折扣，按次数消费。
 	var turn_now := int(state.get("turn", 1))
 	var discount := EventModifiers.barrage_cost_discount(state, actor, turn_now)
 	var used_campaign: Dictionary = state.get("campaign", {})
@@ -425,38 +425,38 @@ static func _pay_barrage(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary, batteries: Array, cost: int) -> Dictionary:
 	var supply: Variant = action.get("supply")
 	if not supply is Dictionary:
-		return Result.failure("barrage_supply", "炮击必须支付初始列费用")
+		return Result.failure("barrage_supply", "轰炸必须支付初始列费用")
 	var source: Dictionary = (supply as Dictionary).get("source", {})
 	var dump_hex := str(source.get("hex", ""))
 	if str(source.get("kind", "")) != "dump" or dump_hex == "":
-		return Result.failure("barrage_supply", "本版只支持从具象补给堆直取炮击费用")
+		return Result.failure("barrage_supply", "本版只支持从具象补给站直取轰炸费用")
 	var network := CampaignSupply.network_for(state, data, actor)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for battery: Dictionary in batteries:
 		var unit: Dictionary = units[str(battery.unitId)]
 		var mobility := str(unit.get("mobility", "leg"))
 		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, mobility, str(battery.unitId)):
-			return Result.failure("barrage_supply", "有火炮 trace 不到该补给堆")
+			return Result.failure("barrage_supply", "有火炮 trace 不到该补给站")
 	if not CampaignSupply.debit_dump(state, actor, dump_hex, cost):
-		return Result.failure("barrage_supply", "补给堆不足以支付 %d T" % cost)
+		return Result.failure("barrage_supply", "补给站不足以支付 %d T" % cost)
 	return Result.success(state)
 
 
-## OCS 10.2/14.7：空军炮击与地面火炮同表，无补给费用，最多四架；
+## OCS 10.2/14.7：空军轰炸与地面火炮同表，无补给费用，最多四架；
 ## 结算后飞机立即转为 Inactive（本版不做 Flak/拦截与返航移动）。
 static func _declare_air_barrage(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	# 10.0e-D：战斗阶段只有炮兵可以炮击。
+	# 10.0e-D：战斗阶段只有炮兵可以轰炸。
 	if str(cursor.get("phase", "")) == "combat":
-		return Result.failure("barrage_air_phase", "战斗阶段只有炮兵可以炮击")
+		return Result.failure("barrage_air_phase", "战斗阶段只有炮兵可以轰炸")
 	if not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
 			or CampaignMovement.acting_side(cursor) != actor or not air_barrage_available(state, data, actor):
 		return Result.failure("barrage_phase", "当前阶段或回合不能出动空中支援")
 	if not _barrage_segment_open(state, data):
-		return Result.failure("barrage_segment", "炮击只在射击段进行")
+		return Result.failure("barrage_segment", "轰炸只在射击段进行")
 	if state.get("barrage") != null or state.get("combat") != null:
-		return Result.failure("barrage_pending", "先结算当前炮击")
+		return Result.failure("barrage_pending", "先结算当前轰炸")
 	var target := str(action.get("target", ""))
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var defender := _opponent(actor)
@@ -468,10 +468,10 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	if target == "" or defenders.is_empty():
 		return Result.failure("barrage_target", "目标格没有敌方战斗单位")
 	if _phase_barraged(state, target):
-		return Result.failure("barrage_target_used", "该格本阶段已经炮击过")
+		return Result.failure("barrage_target_used", "该格本阶段已经轰炸过")
 	var raw_air: Array = action.get("aircraft")
 	if raw_air.size() > 4:
-		return Result.failure("barrage_aircraft", "单次空军炮击最多四架飞机")
+		return Result.failure("barrage_aircraft", "单次空军轰炸最多四架飞机")
 	var pieces := _piece_index(state)
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
@@ -486,10 +486,10 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		var piece: Dictionary = pieces.get(piece_id, {})
 		if piece.is_empty() or str(piece.get("kind", "")) != "aircraft" \
 				or str(piece.get("side", "")) != actor or piece.get("active") != true:
-			return Result.failure("barrage_aircraft", "只有本方现役飞机可以炮击：%s" % piece_id)
+			return Result.failure("barrage_aircraft", "只有本方现役飞机可以轰炸：%s" % piece_id)
 		# 10.0e-B：一架飞机每阶段只能轰炸一次。
 		if _used_aircraft(state, piece_id):
-			return Result.failure("barrage_aircraft", "该飞机本阶段已经炮击过：%s" % piece_id)
+			return Result.failure("barrage_aircraft", "该飞机本阶段已经轰炸过：%s" % piece_id)
 		var location: Variant = piece.get("location")
 		var box_plane := location is Dictionary and RumaniaAirBox.is_box(location) \
 			and RumaniaAirBox.configured(data)
@@ -532,7 +532,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			tank_buster = true
 			tank_buster_definition = str(piece.get("definition", ""))
 	if tank_buster and not SpecialRules.tank_buster_target_ok(state, target, defender):
-		return Result.failure("barrage_tank_buster_target", "反坦克空袭只能炮击含黄色/红色符号单位的目标格")
+		return Result.failure("barrage_tank_buster_target", "反坦克空袭只能轰炸含黄色/红色符号单位的目标格")
 	# TTW 3.2a–3.2d：苏军不得贴地射击；任务格距 HQ ≤15；不同 Air Army 不得混编；
 	# Regrouping 方面军的飞机不得执行 Barrage 表任务。
 	var mission_error := CampaignAirMission.mission_error(state, data, actor, target, ids,
@@ -540,7 +540,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	if mission_error != "":
 		return Result.failure(mission_error, _air_mission_message(mission_error))
 	if tank_buster:
-		# TTW 2.2f：同任务的其他飞机不得再加炮击值，只有反坦克机的炮击值参与结算。
+		# TTW 2.2f：同任务的其他飞机不得再加轰炸值，只有反坦克机的轰炸值参与结算。
 		strength = 0.0
 		for piece_id: String in ids:
 			var piece: Dictionary = pieces.get(piece_id, {})
@@ -562,7 +562,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 	return _finish_air_barrage(flak.value.state, plan, data)
 
 
-## 14.4b：飞机数 ≥3、目标格有敌方 HQ、目标格机场等级，加 TTW 1.6a 的高射炮印值。
+## 14.4b：飞机数 ≥3、目标格有敌方 HQ、目标格空军基地等级，加 TTW 1.6a 的高射炮印值。
 static func _air_flak_site_modifier(state: Dictionary, data: Dictionary, target: String, defender: String) -> int:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var has_hq := false
@@ -678,12 +678,12 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 		if factor <= 0:
 			continue
 		ids.append(piece_id)
-		# TTW 2.2f：反坦克机任务中，其他飞机不得把炮击值加入结算。
+		# TTW 2.2f：反坦克机任务中，其他飞机不得把轰炸值加入结算。
 		if tank_buster and not SpecialRules.is_tank_buster(piece, definitions):
 			continue
 		strength += factor
 	if strength < 1:
-		# 全部损失或没有轰炸值：任务作废，不产生炮击。
+		# 全部损失或没有轰炸值：任务作废，不产生轰炸。
 		return Result.success(state)
 	var table_res := _load_table("ocs-v43-barrage.json")
 	if not table_res.get("ok", false):
@@ -691,7 +691,7 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 	var table: Dictionary = table_res.value
 	var column := _barrage_column(table, roundi(strength))
 	if column < 0:
-		return Result.failure("barrage_column", "炮击强度越界")
+		return Result.failure("barrage_column", "轰炸强度越界")
 	var next: Dictionary = state.duplicate(true)
 	next["barrage"] = {"target": target, "defender": defender, "batteries": [],
 		"aircraft": ids, "strength": strength, "initialColumn": column, "cost": 0,
@@ -741,10 +741,10 @@ static func _aircraft_range(piece: Dictionary, definitions: Dictionary) -> int:
 static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var barrage: Variant = state.get("barrage")
 	if not barrage is Dictionary:
-		return Result.failure("barrage_missing", "当前没有待结算的炮击")
+		return Result.failure("barrage_missing", "当前没有待结算的轰炸")
 	var current: Dictionary = barrage
 	if str(current.get("defender", "")) != actor or current.has("roll"):
-		return Result.failure("barrage_terrain_order", "只有被炮击方选择地形")
+		return Result.failure("barrage_terrain_order", "只有被轰炸方选择地形")
 	var target := str(current.get("target", ""))
 	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(target, [])
 	var terrain := str(action.get("terrain", ""))
@@ -782,7 +782,7 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var spotter := _has_spotter(state, _opponent(defender), target, neighbors)
 	var shifts := _barrage_shifts(re_total, terrain, int(current.get("hedgehog", 0)), spotter)
-	# OCS v4.3 炮击表：目标格任一单位处于战略模式即右移三列。
+	# OCS v4.3 轰炸表：目标格任一单位处于战略模式即右移三列。
 	if strategic_target:
 		shifts += 3
 	# 14.7c/10.2b：全部飞机都在起飞基地 10 格内时额外右移一列。
@@ -793,7 +793,7 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	if rolls.failed():
 		return rolls.error
 	if dice.size() != 2:
-		return Result.failure("barrage_dice", "炮击须掷两骰")
+		return Result.failure("barrage_dice", "轰炸须掷两骰")
 	var tank_buster := bool(current.get("tankBuster", false))
 	var adjusted := clampi(int(dice[0]) + int(dice[1]) + (1 if tank_buster else 0), 2, 12)
 	var column := clampi(int(current.get("initialColumn", 0)) + shifts, 0,
@@ -818,7 +818,7 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	if disorganize:
 		for id: String in defenders:
 			_disorganize(next.opening.units[id])
-	# 14.7b/10.2a：炮击结算后飞机立即转为 Inactive。
+	# 14.7b/10.2a：轰炸结算后飞机立即转为 Inactive。
 	if str(current.get("kind", "")) == "air":
 		var pieces := _piece_index(next)
 		for raw: Variant in current.get("aircraft", []):
@@ -850,15 +850,15 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	return Result.success(next)
 
 
-## OCS 9.11c：炮击损失由被炮击方自由分配到目标格内战斗单位，必须恰好分配。
+## OCS 9.11c：轰炸损失由被轰炸方自由分配到目标格内战斗单位，必须恰好分配。
 static func _barrage_loss(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary = {}) -> Dictionary:
 	var barrage: Variant = state.get("barrage")
 	if not barrage is Dictionary:
-		return Result.failure("barrage_missing", "当前没有待分配的炮击损失")
+		return Result.failure("barrage_missing", "当前没有待分配的轰炸损失")
 	var current: Dictionary = barrage
 	if str(current.get("defender", "")) != actor:
-		return Result.failure("barrage_loss_side", "只有被炮击方分配损失")
+		return Result.failure("barrage_loss_side", "只有被轰炸方分配损失")
 	var allocation: Variant = action.get("allocation")
 	if not allocation is Array or (allocation as Array).is_empty():
 		return Result.failure("barrage_loss", "必须给出损失分配")
@@ -916,7 +916,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if str(state.get("lateTurnSegment", "")) != "ground-combat":
 			return Result.failure("combat_segment", "地面战斗只在 ground-combat 段进行")
 	if state.get("combat") != null or state.get("barrage") != null:
-		return Result.failure("combat_pending", "先结算待决的炮击或战斗")
+		return Result.failure("combat_pending", "先结算待决的轰炸或战斗")
 	var target := str(action.get("target", ""))
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var defenders := []
@@ -957,7 +957,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		if hex == "" or not (target in (neighbors.get(hex, []) as Array)):
 			return Result.failure("combat_attacker", "攻方单位必须与目标格相邻：%s" % unit_id)
 		# TTW 1.4c：跨伏尔加级河攻击的资格由桥况/渡口/冰面决定。
-		# TTW 4.3：桥头堡可跨无桥河攻击（战力 ×1/4，计入每回合 6 RE）。
+		# TTW 4.3：桥头堡可跨无桥河攻击（战斗值 ×1/4，计入每回合 6 RE）。
 		var volga_ok := CampaignVolga.attack_eligible(state, graph, actor, hex, target,
 			str(unit.get("mobility", "leg")))
 		if not volga_ok:
@@ -972,7 +972,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var ags_error := CampaignAgs.request_error(state, actor, ags_drm, attackers, defenders, units, data)
 	if ags_error != "":
 		return Result.failure(ags_error, CampaignAgs.message(ags_error))
-	# TTW 3.3d-B：战斗序列第 2 步后，对每个攻击堆免费打一次 12-16 栏守势炮击。
+	# TTW 3.3d-B：战斗序列第 2 步后，对每个攻击堆免费打一次 12-16 栏守势轰炸。
 	# 玩家未划方面军边界/未编属时 plan 为空，盘面与既有流程不变。
 	var posture_barrages := CampaignPosture.plan_defensive_barrages(state, data, actor, attackers, defenders)
 	var terrains: Array = data.get("view", {}).get("mapGraph", {}).get("terrains", {}).get(target, [])
@@ -1001,7 +1001,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var supply_res := _pay_combat_supply(state, actor, action, attackers, defenders, units, data, defense)
 	if not supply_res.ok:
 		return supply_res
-	# TTW 3.3d-B：战斗序列第 2 步，守势方面军对每个攻击堆免费炮击一次 12-16 栏。
+	# TTW 3.3d-B：战斗序列第 2 步，守势方面军对每个攻击堆免费轰炸一次 12-16 栏。
 	var barrage_results := []
 	if not posture_barrages.is_empty():
 		var resolved := DefensiveBarrage.resolve(state, data, posture_barrages, actor)
@@ -1159,7 +1159,7 @@ static func _attack_strength(state: Dictionary, graph: Dictionary, units: Dictio
 			side_terrain = "major-river"
 		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true))
 		if volga:
-			# TTW 4.3：桥头堡过河攻击战力减至 1/4，优先于渡口倍率。
+			# TTW 4.3：桥头堡过河攻击战斗值减至 1/4，优先于渡口倍率。
 			if bridgehead_ids.has(id):
 				strength *= CampaignBridgehead.ATTACK_FACTOR
 			else:
@@ -1287,7 +1287,7 @@ static func _attacker_payment(state: Dictionary, actor: String, supply: Dictiona
 	var source: Dictionary = supply.get("source", {})
 	var dump_hex := str(source.get("hex", ""))
 	if str(source.get("kind", "")) != "dump" or dump_hex == "":
-		return Result.failure("combat_supply", "本版只支持从具象补给堆直取战斗补给")
+		return Result.failure("combat_supply", "本版只支持从具象补给站直取战斗补给")
 	var attacker_cost := 0
 	for id: String in attackers:
 		attacker_cost += Losses.remaining(units.get(id, {}))
@@ -1295,9 +1295,9 @@ static func _attacker_payment(state: Dictionary, actor: String, supply: Dictiona
 	for id: String in attackers:
 		var unit: Dictionary = units[id]
 		if not network.can_use_dump(str(unit.get("hex", "")), dump_hex, str(unit.get("mobility", "leg")), id):
-			return Result.failure("combat_supply", "有攻方单位 trace 不到该补给堆")
+			return Result.failure("combat_supply", "有攻方单位 trace 不到该补给站")
 	if int(state.get("supplyDumps", {}).get(actor, {}).get(dump_hex, 0)) < attacker_cost:
-		return Result.failure("combat_supply", "补给堆不足以支付攻方 %d T" % attacker_cost)
+		return Result.failure("combat_supply", "补给站不足以支付攻方 %d T" % attacker_cost)
 	return Result.success({"attackerDump": dump_hex, "attackerCost": attacker_cost})
 
 
@@ -1634,7 +1634,7 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 			return Result.failure("combat_retreat", AxisAllies.message(allied_error))
 	if not _retreat_hex_ok(state.opening.units, to, side):
 		return Result.failure("combat_retreat", "撤退穿过敌占格")
-	# OCS v4.3 §5.8a：战斗力为零的战略单位被迫撤入原始敌方 ZOC 时整枚消灭。
+	# OCS v4.3 §5.8a：战斗值为零的战略单位被迫撤入原始敌方 ZOC 时整枚消灭。
 	if raw_zoc.has(to):
 		var eliminated := {}
 		for id: String in moving:

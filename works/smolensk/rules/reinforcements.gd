@@ -45,7 +45,7 @@ static func arrival_placement(data: Dictionary, side: String, kind: String, fact
 	return false
 
 
-## §1.6b：Pax/Eq 可留存，Ftr/Tac 只补一步。飞机从死堆回来时以激活状态进场。
+## §1.6b：Pax/Eq 可留存，Ftr/Tac 只补一步。飞机从死亡堆回来时以激活状态进场。
 static func aircraft_replacement(resource: String, aircraft_class: String, steps: int,
 		max_steps: int) -> Dictionary:
 	var allowed := (resource == "ftr" and aircraft_class == "F"
@@ -59,7 +59,7 @@ static func retained_replacements(holdings: Dictionary) -> Dictionary:
 	return {"pax": holdings.get("pax", 0), "eq": holdings.get("eq", 0)}
 
 
-## §1.6c：免费步兵师从匹配印值的死堆师中随机抽；候选按 ID 排序，供重放使用。
+## §1.6c：免费步兵师从匹配印值的死亡堆师中随机抽；候选按 ID 排序，供重放使用。
 ## division 和印刷的 attack、ar、ma 由单位数据库适配器给出。
 static func special_division_candidates(data: Dictionary, dead_units: Array) -> Array:
 	var ids: Array = []

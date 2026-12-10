@@ -237,7 +237,7 @@ func connect_sources() -> void:
 	_connected = true
 
 
-## OCS v4.3 §12.6a：补给线沿公路/铁路**不限长度**，离开路网最多 5 MP。
+## OCS v4.3 §12.6a：追溯补给沿公路/铁路**不限长度**，离开路网最多 5 MP。
 ## 所以从补给源出发沿 road/rail 边无限延伸出的每个格都是可追溯目标；
 ## 单位只要 5 MP 内能到其中之一即在补给（中途不穿敌单位与未抵消敌 ZOC）。
 func _grow_line_network() -> void:
@@ -359,7 +359,7 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 		_hq_coverage = supplied
 	for hex: String in _hq_coverage:
 		direct[hex] = 0.0
-	# 未抵消 ZOC 的格不能作为轮式补给线的端点（4.5a-B 只筛轮式；步行/履带不受影响）。
+	# 未抵消 ZOC 的格不能作为轮式追溯补给的端点（4.5a-B 只筛轮式；步行/履带不受影响）。
 	if _line_can.is_valid() and mobility == "wheel":
 		for hex: String in _unnegated.keys():
 			direct.erase(hex)
@@ -370,7 +370,7 @@ func has_trace(hex: String, mobility := "wheel") -> bool:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return false
-	# OCS v4.3 §4.5a-B：补给线的 ZOC 阻断只作用于「用轮式 MP 进入或离开某格」；
+	# OCS v4.3 §4.5a-B：追溯补给的 ZOC 阻断只作用于「用轮式 MP 进入或离开某格」；
 	# 步行/履带的单位与 HQ、延补队不受敌 ZOC 影响，仍可在 EZOC 内拖取。
 	# 08 的 Scorpion 基准（无 roadCanTrace 回调）保留 TS 原语义，只在原生沿路模式生效。
 	if _line_can.is_valid() and mobility == "wheel" and _unnegated.has(hex):

@@ -1,8 +1,8 @@
 extends RefCounted
 
 ## TTW 专规里的单位特例：
-## - 1.6b 列车炮：仅战斗模式可炮击、仅铁路移动、被迫撤退即毁；
-## - 1.6c 苏军特种突击单位：印刷 AR 只在攻入城市/堡垒/工事/河流时使用；
+## - 1.6b 列车炮：仅战斗模式可轰炸、仅铁路移动、被迫撤退即毁；
+## - 1.6c 苏军特种突击单位：印刷 AR 只在攻入城市/堡垒/环形工事/河流时使用；
 ## - 2.2e/2.2f 空军王牌与反坦克机；
 ## - 4.4 山地单位 AR+1。
 
@@ -37,7 +37,7 @@ static func is_railway_gun(unit: Dictionary, definitions: Dictionary) -> bool:
 	return name.contains("karl") or name.contains("railway gun") or name.contains("rail gun")
 
 
-## 仅战斗模式可炮击；移动模式面不得宣告列车炮炮击。
+## 仅战斗模式可轰炸；移动模式面不得宣告列车炮轰炸。
 static func railway_gun_barrage_error(unit: Dictionary, definitions: Dictionary) -> String:
 	if not is_railway_gun(unit, definitions):
 		return ""
@@ -46,7 +46,7 @@ static func railway_gun_barrage_error(unit: Dictionary, definitions: Dictionary)
 	return ""
 
 
-## 只能沿铁路移动（不花铁路运力、起终点不需可卸车格由铁路运输模块处理）。
+## 只能沿铁路移动（不花铁路容量、起终点不需可卸车格由铁路运输模块处理）。
 static func railway_gun_ground_move_blocked(unit: Dictionary, definitions: Dictionary) -> bool:
 	return is_railway_gun(unit, definitions)
 
@@ -79,7 +79,7 @@ static func assault_ar_penalty(unit: Dictionary, definitions: Dictionary, attack
 		return 0
 	if not attacking:
 		return -1
-	# 1890 喷火坦克营跨河时完全不吃印刷 AR 加成，即使目标同时是城市/堡垒/工事。
+	# 1890 喷火坦克营跨河时完全不吃印刷 AR 加成，即使目标同时是城市/堡垒/环形工事。
 	if crossing_river and is_flamethrower_1890(unit, definitions):
 		return -1
 	var qualifying := has_city or has_fortress or has_hedgehog
@@ -118,7 +118,7 @@ static func is_tank_buster(unit: Dictionary, definitions: Dictionary) -> bool:
 	return name.contains("hs.129") or name.contains("ju.87g")
 
 
-## 2.2f(B)：反坦克炮击把 [1/2]、1/2、2、3 一律当 1（并保留 DG）。
+## 2.2f(B)：反坦克轰炸把 [1/2]、1/2、2、3 一律当 1（并保留 DG）。
 static func tank_buster_loss(unit: Dictionary, definitions: Dictionary, code: String, loss: int) -> int:
 	if not is_tank_buster(unit, definitions):
 		return loss
@@ -127,7 +127,7 @@ static func tank_buster_loss(unit: Dictionary, definitions: Dictionary, code: St
 	return loss
 
 
-## 反坦克机只能炮击含黄色/红色符号（此处用 combatClass != other 代理）的格。
+## 反坦克机只能轰炸含黄色/红色符号（此处用 combatClass != other 代理）的格。
 static func tank_buster_target_ok(state: Dictionary, target: String, defender: String) -> bool:
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]

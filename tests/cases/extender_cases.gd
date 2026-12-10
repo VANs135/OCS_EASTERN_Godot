@@ -25,14 +25,14 @@ static func run(ctx: Dictionary) -> void:
 		"transportCargoTokens": 2, "extender": {"range": 20, "asset": "test"},
 	}
 	var plan: Dictionary = Extender.displacements(state, "axis", [extender_id], bundle)[0]
-	expect.call((plan.get("destinations", []) as Array).size() > 0, "延补队在射程内找到有补给的崩溃落点")
+	expect.call((plan.get("destinations", []) as Array).size() > 0, "延补队在投递距离内找到有补给的崩溃落点")
 	if (plan.get("destinations", []) as Array).is_empty():
 		return
 	var destination: String = plan.destinations[0]
 
 	var collapsed: Dictionary = Extender.collapse(state, "axis",
 		{"unitId": extender_id, "destination": destination}, bundle)
-	expect.call(collapsed.ok, "延补队可崩溃到射程内有补给的格 · " + str(collapsed.get("errorCode", "")))
+	expect.call(collapsed.ok, "延补队可崩溃到投递距离内有补给的格 · " + str(collapsed.get("errorCode", "")))
 	if not collapsed.ok:
 		return
 	var unit: Dictionary = collapsed.value.units[extender_id]
@@ -50,7 +50,7 @@ static func run(ctx: Dictionary) -> void:
 		"非移动阶段拒绝崩溃")
 	expect.call(Extender.collapse(state, "axis",
 		{"unitId": extender_id, "destination": "s99.99"}, bundle).get("errorCode") == "extender_destination",
-		"射程外或没有补给的落点拒绝崩溃")
+		"投递距离外或没有补给的落点拒绝崩溃")
 	expect.call(Extender.collapse(collapsed.value, "axis",
 		{"unitId": extender_id, "destination": destination}, bundle).get("errorCode") == "extender_unit",
 		"已翻回运输队的算子不再是延补队")

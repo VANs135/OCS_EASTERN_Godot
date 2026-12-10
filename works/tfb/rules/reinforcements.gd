@@ -37,7 +37,7 @@ static func rebuild(facts: Dictionary) -> Dictionary:
 			and facts.get("kessel") != true and facts.get("hqCombatFace") == true \
 			and float(facts.get("distanceToHq", INF)) <= (2 if facts.get("depletedOnMap") == true else 0):
 		return Result.success({"mayBank": kind in ["pax", "ally"], "restoreFullStrength": false})
-	return Result.failure("tfb:rebuild-location", "重建必须在合格 HQ、机场或 RVGK 的指定位置进行")
+	return Result.failure("tfb:rebuild-location", "重建必须在合格 HQ、空军基地或 RVGK 的指定位置进行")
 
 
 static func special(facts: Dictionary) -> Dictionary:
@@ -47,7 +47,7 @@ static func special(facts: Dictionary) -> Dictionary:
 		return Result.failure("tfb:special-replacement", "特别补员种类不适用于该阵营")
 	if kind == "hog" and (facts.get("inTrace") != true or facts.get("garrisonHedgehog") == true \
 			or int(facts.get("hedgehogLevel", 0)) >= 2):
-		return Result.failure("tfb:special-hedgehog", "用特别补员设置环形工事须在可追溯格进行，且不得升级守备队自带的工事")
+		return Result.failure("tfb:special-hedgehog", "用特别补员设置环形工事须在可追溯格进行，且不得升级守备队自带的环形工事")
 	return Result.success({"costT": 0, "mayBank": kind == "tiger" and facts.get("tigerInDeadPile") != true,
 		"expiresThisTurn": not (kind == "tiger" and facts.get("tigerInDeadPile") != true)})
 

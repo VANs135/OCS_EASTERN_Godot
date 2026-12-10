@@ -1,10 +1,10 @@
 extends RefCounted
 
-## 第三冬地面炮兵炮击（OCS 10.0 / TTW 2.2f）。
-## 移植自 games/third-winter/src/match/scorpion-barrage.ts 的普通地面炮兵炮击路径：
+## 第三冬地面炮兵轰炸（OCS 10.0 / TTW 2.2f）。
+## 移植自 games/third-winter/src/match/scorpion-barrage.ts 的普通地面炮兵轰炸路径：
 ## `declare-artillery-barrage` / `choose-barrage-terrain` / `assign-barrage-loss` 三个动作。
-## 本切片提供地面炮击动作；设施炮击表的读取与掷骰入口供 AirBarrage 的机场炮击/破路复用。
-## 不含：空中炮击（scorpion-air-barrage.ts）、前沿炮击（declare-front-barrage / ScorpionFrontBarrage）。
+## 本切片提供地面轰炸动作；设施轰炸表的读取与掷骰入口供 AirBarrage 的空军基地轰炸/运输破坏复用。
+## 不含：空中轰炸（scorpion-air-barrage.ts）、前沿轰炸（declare-front-barrage / ScorpionFrontBarrage）。
 
 const Result := preload("res://scripts/core/result.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
@@ -40,7 +40,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		"choose-barrage-terrain", "assign-barrage-loss":
 			return _respond(state, actor, action, data)
 		_:
-			return Result.failure("barrage_unsupported", "该炮击动作尚未接入本切片")
+			return Result.failure("barrage_unsupported", "该轰炸动作尚未接入本切片")
 
 
 ## src/match/scorpion-barrage.ts `targetUnits`：目标格内本方指定阵营的战斗算子。
@@ -76,7 +76,7 @@ static func has_spotter(state: Dictionary, side: String, target: String, data: D
 	return false
 
 
-# ---------- 声明炮击 ----------
+# ---------- 声明轰炸 ----------
 
 static func _declare(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
@@ -84,15 +84,15 @@ static func _declare(state: Dictionary, actor: String, action: Dictionary, data:
 	var defender := "soviet" if actor == "axis" else "axis"
 	var target := _hex_id(str(action.get("target", "")))
 	if target == "":
-		return Result.failure("barrage_target", "炮击目标格号无效")
+		return Result.failure("barrage_target", "轰炸目标格号无效")
 	var target_exists := target_units(state, defender, target).size() > 0
 	var busy: bool = state.get("barrage") != null or state.get("combat") != null \
 		or (state.get("combatTargets", []) as Array).size() > 0
 	var regular: Dictionary = _regular_targets(state)
 	if busy or _acting_side(cursor) != actor or not _allows_source(phase, "artillery") \
 		or not _map_has_hex(data, target) or not target_exists or regular.has(target):
-		return Result.failure("barrage_phase", "炮兵每阶段只能在常规战斗前炮击一次敌方目标")
-	# OCS 5.11 / assertScorpionMovementEnd：非战斗阶段收口前先核堆叠（工事核查 08 无工事）。
+		return Result.failure("barrage_phase", "炮兵每阶段只能在常规战斗前轰炸一次敌方目标")
+	# OCS 5.11 / assertScorpionMovementEnd：非战斗阶段收口前先核堆叠（环形工事核查 08 无环形工事）。
 	if phase != "combat":
 		var stacked := Stacking.assert_phase_stacking(state, actor)
 		if not stacked.ok:
@@ -113,7 +113,7 @@ static func _declare(state: Dictionary, actor: String, action: Dictionary, data:
 	var direct_multi: bool = str(supply.get("kind")) == "direct" and batteries.size() > 1 \
 		and dump_ids.size() != 1
 	if total != cost or direct_multi:
-		return Result.failure("barrage_supply", "初始列位费用须经共同 HQ 或同一个补给堆支付")
+		return Result.failure("barrage_supply", "初始列位费用须经共同 HQ 或同一个补给站支付")
 	var ledger := SpPayment.new(state, actor, data)
 	var method := {}
 	if str(supply.get("kind")) == "hq":
@@ -163,7 +163,7 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 			and int(face.get("strength", 0)) > 0 and int(face.get("range", 0)) > 0 \
 			and str(unit.get("hex")) != target \
 			and _hex_distance(str(unit.get("hex")), target) <= int(face.get("range"))
-		# 阶段资格：反应阶段须已释放；追击阶段未释放时须为 exploit 且非空运；移动面/混乱不得炮击。
+		# 阶段资格：反应阶段须已释放；追击阶段未释放时须为 exploit 且非空运；移动面/混乱不得轰炸。
 		if phase == "reaction" and unit.get("released") != true:
 			eligible = false
 		if phase == "exploitation" and unit.get("released") != true \
@@ -201,14 +201,14 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 	})
 	if not gate.get("ok", false):
 		return Result.failure("barrage_phase",
-			"炮击资格不满足（%s）：%s" % [str(gate.get("rule", "")), str(gate.get("reason", ""))])
+			"轰炸资格不满足（%s）：%s" % [str(gate.get("rule", "")), str(gate.get("reason", ""))])
 	var table := _table(data)
 	var column := _barrage_column(table, strength)
 	if not column.ok:
 		return column
 	var hedgehog := _hedgehog_level(state, target)
 	if hedgehog < 0 or hedgehog > 4:
-		return Result.failure("barrage_battery", "工事等级无效")
+		return Result.failure("barrage_battery", "环形工事等级无效")
 	var barrage := {
 		"target": target, "defender": "soviet" if actor == "axis" else "axis",
 		"batteries": batteries, "strength": strength,
@@ -218,21 +218,21 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 	return Result.success(barrage)
 
 
-# ---------- 被炮击方应答 ----------
+# ---------- 被轰炸方应答 ----------
 
 static func _respond(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var barrage: Variant = state.get("barrage")
 	if barrage == null or str(actor) != str(barrage.get("defender")):
-		return Result.failure("barrage_pending", "由被炮击方应答本次炮击")
+		return Result.failure("barrage_pending", "由被轰炸方应答本次轰炸")
 	var action_type := str(action.get("type"))
 	if action_type == "choose-barrage-terrain":
 		if barrage.get("roll") != null:
-			return Result.failure("barrage_terrain", "炮击地形已经结算")
+			return Result.failure("barrage_terrain", "轰炸地形已经结算")
 		return _settle_terrain(state, actor, barrage, str(action.get("terrain", "")), data)
 	return _assign_loss(state, actor, barrage, action, data)
 
 
-## src/match/scorpion-barrage.ts `settleTerrain`：掷炮击表、定损失、写炮击历史。
+## src/match/scorpion-barrage.ts `settleTerrain`：掷轰炸表、定损失、写轰炸历史。
 static func _settle_terrain(state: Dictionary, actor: String, barrage: Dictionary, terrain: String,
 		data: Dictionary) -> Dictionary:
 	var graph: Dictionary = data.view.get("mapGraph", {})
@@ -289,7 +289,7 @@ static func _settle_terrain(state: Dictionary, actor: String, barrage: Dictionar
 			result["lossCandidates"] = candidates
 		else:
 			result["lossCandidates"] = []
-	# lossCandidates 仅空中 tank-buster 产生；地面炮击不筛选候选单位。
+	# lossCandidates 仅空中 tank-buster 产生；地面轰炸不筛选候选单位。
 	var cursor: Dictionary = state.get("cursor", {})
 	var history: Array = state.get("barrageHistory", []).duplicate()
 	var record: Dictionary = result.duplicate(true)
@@ -322,7 +322,7 @@ static func _assign_loss(state: Dictionary, actor: String, barrage: Dictionary, 
 		ids[uid] = true
 		total += int(row.get("steps", 0))
 	if losses_due == null or int(losses_due) < 1 or total != int(losses_due):
-		return Result.failure("barrage_allocation", "须恰好分配强制炮击损失")
+		return Result.failure("barrage_allocation", "须恰好分配强制轰炸损失")
 	var defenders := {}
 	for entry: Array in target_units(state, actor, str(barrage.get("target", ""))):
 		defenders[entry[0]] = entry[1]
@@ -333,7 +333,7 @@ static func _assign_loss(state: Dictionary, actor: String, barrage: Dictionary, 
 		var steps := int(row.get("steps", 0))
 		var unit: Dictionary = defenders.get(uid, {})
 		if unit.is_empty() or steps < 1 or steps > StepLoss.remaining(unit):
-			return Result.failure("barrage_allocation", "只能由目标格内的战斗单位承受炮击损失")
+			return Result.failure("barrage_allocation", "只能由目标格内的战斗单位承受轰炸损失")
 		if loss_candidates is Array and not (loss_candidates as Array).has(uid):
 			return Result.failure("barrage_allocation", "反坦克损失须由最高战斗模式强度的合格单位承受")
 		allocation_map[uid] = steps
@@ -344,7 +344,7 @@ static func _assign_loss(state: Dictionary, actor: String, barrage: Dictionary, 
 	return Result.success(_finish_barrage(settled))
 
 
-## src/match/scorpion-barrage.ts `finishBarrage`：无前沿炮击轮转时清空待决炮击。
+## src/match/scorpion-barrage.ts `finishBarrage`：无前沿轰炸轮转时清空待决轰炸。
 static func _finish_barrage(state: Dictionary) -> Dictionary:
 	state.barrage = null
 	return state
@@ -358,7 +358,7 @@ static func _combat_mode_strength(unit: Dictionary, data: Dictionary) -> int:
 	return int(combat.get("strength", 0))
 
 
-# ---------- 炮击表（series/tables/barrage.ts） ----------
+# ---------- 轰炸表（series/tables/barrage.ts） ----------
 
 static func _barrage_column(table: Dictionary, strength: float) -> Dictionary:
 	return BarrageResolution.column(table, strength)
@@ -395,7 +395,7 @@ static func _roll_ground_barrage(table: Dictionary, initial_column: int, facts: 
 	var matrix: Array = table.get("matrix", [])
 	var row: Array = matrix[adjusted - 2]
 	if not row is Array or column < 0 or column >= row.size():
-		return Result.failure("barrage_table", "炮击表行列越界")
+		return Result.failure("barrage_table", "轰炸表行列越界")
 	var printed_code := str(row[column])
 	var overrides: Variant = facts.get("resultOverrides")
 	var code := printed_code
@@ -428,7 +428,7 @@ static func _roll_ground_barrage(table: Dictionary, initial_column: int, facts: 
 	return Result.success({"roll": roll, "rng": rng_next})
 
 
-## 只读入口：空中炮击层复用同一张炮击表、列位换算与格距，避免两套口径。
+## 只读入口：空中轰炸层复用同一张轰炸表、列位换算与格距，避免两套口径。
 static func table_for(data: Dictionary) -> Dictionary:
 	return _table(data)
 
@@ -445,7 +445,7 @@ static func map_has_hex(data: Dictionary, hex: String) -> bool:
 	return _map_has_hex(data, _hex_id(hex))
 
 
-## 机场/破路共用 OCS v4.3 设施炮击表；表值与 TS `data.board.facilityBarrage` 同源。
+## 空军基地/运输破坏共用 OCS v4.3 设施轰炸表；表值与 TS `data.board.facilityBarrage` 同源。
 static func facility_table_for(data: Dictionary) -> Dictionary:
 	var override: Variant = data.get("facilityBarrageTable")
 	if override != null and override is Dictionary:
@@ -458,7 +458,7 @@ static func facility_table_for(data: Dictionary) -> Dictionary:
 	return loaded.value.value if loaded.get("ok", false) else {}
 
 
-## series/tables/barrage.ts `rollFacilityBarrage`：单骰、设施表行、机场损伤与飞机损失线。
+## series/tables/barrage.ts `rollFacilityBarrage`：单骰、设施表行、空军基地损伤与飞机损失线。
 static func roll_facility_barrage(table: Dictionary, column: int, rng_state: Dictionary, site: Dictionary,
 		probe: RefCounted) -> Dictionary:
 	var draw := Reroll.roll(probe, rng_state, site, 1)
@@ -468,7 +468,7 @@ static func roll_facility_barrage(table: Dictionary, column: int, rng_state: Dic
 	var matrix: Array = table.get("matrix", [])
 	var row: Array = matrix[die - 1] if die >= 1 and die <= matrix.size() else []
 	if column < 0 or column >= row.size():
-		return Result.failure("barrage_table", "设施炮击表行列越界")
+		return Result.failure("barrage_table", "设施轰炸表行列越界")
 	var code := str(row[column])
 	var damage := 0
 	var aircraft_loss_at: Variant = null

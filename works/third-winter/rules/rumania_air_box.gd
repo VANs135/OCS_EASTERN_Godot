@@ -84,7 +84,7 @@ static func mission_error(target: String, range_value: int, data: Dictionary) ->
 	return ""
 
 
-## 1.3：盒对 C 图西缘恰 10 格；超过 10 格即长程任务（炮击表右移一档）。
+## 1.3：盒对 C 图西缘恰 10 格；超过 10 格即长程任务（轰炸表右移一档）。
 static func short_range(target: String, data: Dictionary) -> bool:
 	return distance_to(target, data) <= WEST_EDGE_DISTANCE
 

@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 通规 §10.0 — 炮击结算的纯判定：列位取列、密度、独立 RE 折算、列位修正与设施炮击结果码解析。
-## 炮击表（columns/costs/matrix）一律由作品注入；掷骰、状态机与历史账本留在作品层。
+## 通规 §10.0 — 轰炸结算的纯判定：列位取列、密度、独立 RE 折算、列位修正与设施轰炸结果码解析。
+## 轰炸表（columns/costs/matrix）一律由作品注入；掷骰、状态机与历史账本留在作品层。
 
 const Result := preload("res://scripts/core/result.gd")
 const Barrage := preload("res://scripts/rules/series/barrage.gd")
@@ -12,19 +12,19 @@ const FACILITY_CODE_PATTERN := "^(?:([12]) )?(?:(S|\\*) )?\\(([3-6])\\)$"
 ## §10.0 — 由强度取初始列位与该列补给费用；强度不足 1 或表列不匹配即失败。
 static func column(table: Dictionary, strength: float) -> Dictionary:
 	if not is_finite(strength) or strength < 1:
-		return Result.failure("barrage_table", "炮击强度至少为 1 点")
+		return Result.failure("barrage_table", "轰炸强度至少为 1 点")
 	var columns: Array = table.get("columns", [])
 	var index := match_row_index(columns, int(roundi(strength)))
 	if index < 0:
-		return Result.failure("barrage_table", "炮击强度无匹配列位")
+		return Result.failure("barrage_table", "轰炸强度无匹配列位")
 	var costs: Array = table.get("costs", [])
 	var cost: int = int(costs[index]) if index < costs.size() else 0
 	if cost <= 0:
-		return Result.failure("barrage_table", "炮击表补给费用无效")
+		return Result.failure("barrage_table", "轰炸表补给费用无效")
 	return Result.success({"initialColumn": index, "cost": cost})
 
 
-## §10.0b / R-10 — 炮击密度按实际 RE 累计；只有单个多步单位或多单位编队
+## §10.0b / R-10 — 轰炸密度按实际 RE 累计；只有单个多步单位或多单位编队
 ## 才在合并后封顶 3 RE，其他单位按实际 RE。小数 RE 不得截断。
 static func density(units: Array) -> float:
 	var formations := {}
@@ -103,11 +103,11 @@ static func shift_sum(values: Dictionary) -> int:
 	return int(roundi(total))
 
 
-## §10.0 设施炮击（机场/破路）结果码：`1 S (4)` 类；无效码返回失败。
+## §10.0 设施轰炸（空军基地/运输破坏）结果码：`1 S (4)` 类；无效码返回失败。
 static func facility_code(code: String) -> Dictionary:
 	var found: Variant = RegEx.create_from_string(FACILITY_CODE_PATTERN).search(code)
 	if found == null:
-		return Result.failure("barrage_table", "设施炮击表结果码无效：%s" % code)
+		return Result.failure("barrage_table", "设施轰炸表结果码无效：%s" % code)
 	var damage := 0
 	if found.get_string(1) != "":
 		damage = int(found.get_string(1))

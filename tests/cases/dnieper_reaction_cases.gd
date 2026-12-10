@@ -125,7 +125,7 @@ static func run(ctx: Dictionary) -> void:
 	record = done.value.record
 	expect.call(str(record.state.cursor.phase) == "combat", "反应收口推进到战斗")
 	expect.call(str(record.state.cursor.phasing) == "soviet", "反应收口不换行动方")
-	expect.call(str(record.state.lateTurnSegment) == "shooting", "战斗从炮击段开始")
+	expect.call(str(record.state.lateTurnSegment) == "shooting", "战斗从轰炸段开始")
 	expect.call(not record.state.has("groundMovement"), "反应收口清空移动账本")
 	var replay := _submit(record, data, "axis", {"type": "complete-campaign-reaction"})
 	expect.call(not replay.ok, "反应段不能重复收口")

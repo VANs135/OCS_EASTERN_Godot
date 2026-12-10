@@ -18,7 +18,7 @@ const CARGO_PER_POINT := 4
 const CAMPAIGN_REPACK := "repack-campaign-transport"
 
 
-## `assertScorpionTransportWindow`：本方玩家回合、移动段、未解冻、无战斗/炮击待决。
+## `assertScorpionTransportWindow`：本方玩家回合、移动段、未解冻、无战斗/轰炸待决。
 static func window(state: Dictionary, side: String) -> bool:
 	if state.get("kind") != "playing" or state.get("victory") != null:
 		return false

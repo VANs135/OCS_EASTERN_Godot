@@ -31,7 +31,7 @@ static func run(ctx: Dictionary) -> void:
 	cmp.call(data.map.cells.size(), 2156, "斯摩棱斯克数据 · 图内格含半格")
 	cmp.call(data.map.printedEdges.size(), 1511, "斯摩棱斯克数据 · 有要素的图内格边")
 	cmp.call(data.map.offMapStubs.size(), 36, "斯摩棱斯克数据 · 边缘引入线")
-	cmp.call(data.map.printedHedgehogs.size(), 57, "斯摩棱斯克数据 · 印刷工事")
+	cmp.call(data.map.printedHedgehogs.size(), 57, "斯摩棱斯克数据 · 印刷环形工事")
 	expect.call(data.map.cells.has("44.00") and not data.map.cells.has("43.00"),
 		"斯摩棱斯克数据 · 保留真 .00 边格和裁切边界")
 	expect.call(data.map.neighbors["19.27"].has("19.28") and data.map.neighbors["19.28"].has("19.27"),

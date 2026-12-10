@@ -90,7 +90,7 @@ static func _test_advance(expect: Callable) -> void:
 static func _test_stage_tables(expect: Callable) -> void:
 	expect.call(Barrage.phase_allows("artillery", PhaseOrder.COMBAT), "炮兵可在战斗阶段轰炸")
 	expect.call(not Barrage.phase_allows("artillery", PhaseOrder.MOVEMENT), "炮兵不在移动阶段轰炸")
-	expect.call(Barrage.phase_allows("air", PhaseOrder.MOVEMENT), "空中炮击可在移动阶段")
+	expect.call(Barrage.phase_allows("air", PhaseOrder.MOVEMENT), "空中轰炸可在移动阶段")
 	expect.call(Barrage.phase_allows("naval", PhaseOrder.REACTION), "舰炮可在反应阶段")
 	expect.call(Simulcast.phase_skippable(PhaseOrder.REACTION), "同步操作回合跳过反应")
 	expect.call(Simulcast.phase_skippable(PhaseOrder.COMBAT), "同步操作回合跳过战斗")

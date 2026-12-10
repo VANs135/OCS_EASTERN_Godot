@@ -75,7 +75,7 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 		var copy := head.duplicate()
 		copy["id"] = id
 		copy["hex"] = str(unit.get("hex", ""))
-		# 投送范围是印刷值且随面变化，初设缓存只是当前面值，换面后必须重算。
+		# 投递距离是印刷值且随面变化，初设缓存只是当前面值，换面后必须重算。
 		var printed: Variant = SeriesHq.delivery_range(unit, definitions)
 		if printed != null:
 			copy["throwRange"] = float(printed)
@@ -122,7 +122,7 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 
 ## §12.7/3.6：地图上的延补队（普通延补队与苏军 STE）是临时补给源。
 ## `supply_network._connects_extender` 要吃 {hex, range, mobility}；这里把单位上的
-## `extender`（12.7b 的射程 MP + 运输类型）摊成链接，供源连接与 5 MP 抽补消费。
+## `extender`（12.7b 的投递距离 MP + 运输类型）摊成链接，供源连接与 5 MP 抽补消费。
 static func _extender_links(units: Dictionary, side: String) -> Array:
 	var links := []
 	for id: String in units:
@@ -237,7 +237,7 @@ static func credit_dump(state: Dictionary, side: String, hex: String, tokens: in
 		opening_dumps[dump_id] = {"side": side, "tokens": tokens, "location": "on-map", "hex": hex}
 
 
-## 从具象补给堆扣 T；不足时不改账。返回是否扣款成功。
+## 从具象补给站扣 T；不足时不改账。返回是否扣款成功。
 static func debit_dump(state: Dictionary, side: String, hex: String, tokens: int) -> bool:
 	if tokens <= 0:
 		return false
@@ -341,7 +341,7 @@ static func is_kessel_hq(unit: Dictionary) -> bool:
 	return str(unit.get("hqKind", "")) == "kessel"
 
 
-## 补给阶段写入的“正常抽象补给”判断。`fed` 是由补给堆喂食，不算抽象 trace；
+## 补给阶段写入的“正常抽象补给”判断。`fed` 是由补给站喂食，不算抽象 trace；
 ## `kessel` 是仅靠 Kessel HQ 的 self-contained 投送，不算正常抽象补给。
 static func has_abstract_supply(state: Dictionary, id: String) -> bool:
 	var unit := _unit_by_id(state, id)
@@ -364,7 +364,7 @@ static func kessel_supplied(state: Dictionary, id: String) -> bool:
 	return unit.get("kesselSupplied") == true or str(unit.get("supplySource", "")) == "kessel"
 
 
-## 3.2b 的“in-supply”：断补不算；仅靠 Kessel HQ 的不算；抽象 trace 与补给堆喂食都算。
+## 3.2b 的“in-supply”：断补不算；仅靠 Kessel HQ 的不算；抽象 trace 与补给站喂食都算。
 static func in_supply(state: Dictionary, id: String) -> bool:
 	var unit := _unit_by_id(state, id)
 	if unit.is_empty() or unit.get("outOfSupply") == true:

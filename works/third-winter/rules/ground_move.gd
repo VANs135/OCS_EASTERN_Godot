@@ -20,7 +20,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	for hex: Variant in action.get("path", []):
 		path.append(str(hex))
 	## 桌面 `ground-move` 可以顺带付油：先按 TS `fuelScorpionMovement` 走单枚油源，
-	## 付完再校验路线；油源可以是补给堆/运输车，也可以是已加油司令部投送给独立单位。
+	## 付完再校验路线；油源可以是补给站/运输车，也可以是已加油司令部投送给独立单位。
 	var hq_id := str(action.get("fuelHeadquartersId", ""))
 	var fuel_paid := false
 	var dump_id := str(action.get("fuelDumpId", ""))

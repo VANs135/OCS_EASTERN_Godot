@@ -5,13 +5,13 @@ extends SceneTree
 ##
 ## 与 `campaign-flow-audit.gd` 分工：那本走战役阶段链（01–07、09），这本走单图战术对局
 ## （`scorpion_match.gd`）的部署、整备、增援、补给、反应、战斗、进击、清理八段。
-## 逐单位走位只在"解除超堆"时发生，战斗/炮击不在本工具范围（由 08 各专项用例覆盖）。
+## 逐单位走位只在"解除超堆叠"时发生，战斗/轰炸不在本工具范围（由 08 各专项用例覆盖）。
 ##
 ## 用法：
 ##   Godot --headless --path . --script res://tools/scorpion-flow-audit.gd -- <bundle> <scenario> [步数上限] [停在第几回合] [随机种子]
 ## 输出 RESULT status=... steps=... turn=... date=... phase=... victory=...，ended 退出码 0。
-## 走位策略：超堆先就地分散（腿机动优先，机械化算子按 1T 单枚油付款）；
-## 没有超堆时按 `view.arrivals` 未来三回合的最大一批到场 RE 预清空落点，避免解冻回合挤爆堆叠。
+## 走位策略：超堆叠先就地分散（腿机动优先，机械化算子按 1T 单枚油付款）；
+## 没有超堆叠时按 `view.arrivals` 未来三回合的最大一批到场 RE 预清空落点，避免解冻回合挤爆堆叠。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const ScorpionOpening := preload("res://works/third-winter/scenarios/08-korsun-pocket/opening.gd")
@@ -278,7 +278,7 @@ static func _reinforcement(state: Dictionary, data: Dictionary, actor: String) -
 	return {"type": "complete-reinforcement"}
 
 
-## 落点优先选堆叠最轻的合法格；实在放不下才退回首个合法格（超堆留到本方移动阶段解除）。
+## 落点优先选堆叠最轻的合法格；实在放不下才退回首个合法格（超堆叠留到本方移动阶段解除）。
 static func _pick_arrival_hex(state: Dictionary, data: Dictionary, entry: Dictionary, legal: Array) -> String:
 	var need := _arrival_re(data, entry)
 	var best := ""
@@ -320,7 +320,7 @@ static func _stack_units(state: Dictionary, actor: String, hex: String) -> Array
 	return ids
 
 
-## 把一格里的超堆算子挪到射程内、无敌方在场且不会超堆的格。
+## 把一格里的超堆叠算子挪到投递距离内、无敌方在场且不会超堆叠的格。
 static func _disperse(state: Dictionary, data: Dictionary, actor: String, illegal: Array) -> Dictionary:
 	var context := _move_context(data, actor)
 	for row: Dictionary in illegal:
@@ -384,7 +384,7 @@ static func _preclear(state: Dictionary, data: Dictionary, actor: String) -> Dic
 
 
 ## 先走不需要付油的腿机动算子，再走要 1T 单枚油的机械化算子；
-## 机械化算子找不到能取油的补给堆时跳过，交给后面的候选。
+## 机械化算子找不到能取油的补给站时跳过，交给后面的候选。
 ## 调用方按步重算堆叠，靠反复调用把源格压到目标值；终点只受 10 RE 上限约束。
 static func _move_one_out(state: Dictionary, data: Dictionary, actor: String, hex: String, candidates: Array,
 		neighbors: Dictionary, enemy: String) -> Dictionary:
@@ -512,7 +512,7 @@ static func _choose_trace(state: Dictionary, actor: String, formation: String) -
 	return {}
 
 
-## OCS 12.5 — 无追溯单位按 `ceil(RE/2)` 从可达补给堆付款，同一来源合并成一行。
+## OCS 12.5 — 无追溯单位按 `ceil(RE/2)` 从可达补给站付款，同一来源合并成一行。
 static func _feed(state: Dictionary, data: Dictionary, actor: String) -> Dictionary:
 	var window: Dictionary = state.get("supply", {})
 	var fed: Array = window.get("fed", [])

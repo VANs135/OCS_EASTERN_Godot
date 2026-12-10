@@ -137,7 +137,7 @@ static func _check_axis_window(expect: Callable, data: Dictionary) -> void:
 	expect.call(int(record.state.supplyDumps.axis.get("D25.19", 0)) == supply_before + 16,
 		"4 SP = 16T 记入 D25.19")
 	expect.call(int(record.state.opening.dumps["supply:axis:D25.19"].tokens) == supply_before + 16,
-		"地图补给堆同步 16T")
+		"地图补给站同步 16T")
 
 	var done: Array = CampaignReinforcement.progress(record.state, data, "axis")
 	expect.call(CampaignReinforcement.outstanding(done).is_empty(), "三条日程全部结算")

@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## 08 空运（src/match/scorpion-airlift.ts，OCS v4.3 §14.8）。
-## 本切片接补给货载与地面单位：运输机在 supplySource 装载 T / cargoUnitIds，飞到本方机场后按运力卸载；
+## 本切片接补给货载与地面单位：运输机在 supplySource 装载 T / cargoUnitIds，飞到本方空军基地后按运力卸载；
 ## 地面单位按移动面运输当量折算，卸载后落到目标格并保留 airlifted 标记。空投仍留到后续切片。
 ## 运力模式：normal（1×/1 倍）、double-capacity（2×/0.5 倍）、extended（1×/2 倍且留场）。
 
@@ -62,7 +62,7 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 	if source.is_empty():
 		return Result.failure("air_cargo_source", "空运补给来源无效")
 	if str(target.get("kind", "")) != "hex":
-		return Result.failure("air_cargo_target", "空运目的地须为本方地图机场")
+		return Result.failure("air_cargo_target", "空运目的地须为本方地图空军基地")
 
 	var dumps: Dictionary = (state.get("dumps", {}) as Dictionary).duplicate(true)
 	var supply: Dictionary = {}
@@ -104,7 +104,7 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 			selected_modes.append({"id": id, "mode": mode})
 			capacity += int(floor(float(profile.get("transport", 0)) * int(limits.capacity)))
 	if capacity <= 0:
-		return Result.failure("air_cargo_capacity", "装载机场没有可用运输机")
+		return Result.failure("air_cargo_capacity", "装载空军基地没有可用运输机")
 	var ground_tokens := 0
 	for item: Dictionary in (ground.value.cargo as Array):
 		ground_tokens += int(item.get("tokens", 0))
@@ -121,7 +121,7 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 	return Result.success({"airlift": airlift, "dumps": dumps, "units": ground.value.units})
 
 
-## 卸载：按目标机场卸载容量、留场运输机与当前任务已用容量计算。
+## 卸载：按目标空军基地卸载容量、留场运输机与当前任务已用容量计算。
 ## decision.stay 为选择留在地面（inactive）的运输机；未给出时默认全部返航。
 ## OCS 14.4g/14.9f — enumerate every maximal cargo selection for the choose-cargo step.
 ## `settle` rejects any selection that leaves behind a unit or token that would still fit.
@@ -167,7 +167,7 @@ static func cargo_options(ground: Array, tokens: int, capacity: float) -> Array:
 static func settle(state: Dictionary, side: String, target: Dictionary,
 		airlift: Dictionary, data: Dictionary, decision: Dictionary = {}) -> Dictionary:
 	if str(target.get("kind", "")) != "hex":
-		return Result.failure("air_cargo_target", "空运目的地须为本方地图机场")
+		return Result.failure("air_cargo_target", "空运目的地须为本方地图空军基地")
 	var stay: Array = decision.get("stay", [])
 	var stay_set := {}
 	for id: Variant in stay:
@@ -196,7 +196,7 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 			choices.append(id)
 	for id: String in stay_set:
 		if not choices.has(id):
-			return Result.failure("airlift_landing", "只能选择目标机场内可留场的运输机")
+			return Result.failure("airlift_landing", "只能选择目标空军基地内可留场的运输机")
 
 	var surviving_capacity := 0.0
 	for id: String in capacities:
@@ -278,9 +278,9 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 	var remaining := _unload_capacity(state, side, str(target.get("hex", ""))) - already_used
 	if int(capacity_used) > remaining:
 		if not stay.is_empty():
-			return Result.failure("airlift_landing", "留场选择仍不足以释放目标机场的卸载容量")
+			return Result.failure("airlift_landing", "留场选择仍不足以释放目标空军基地的卸载容量")
 		if choices.is_empty():
-			return Result.failure("airlift_landing", "目标机场卸载容量不足，且没有可留场运输机")
+			return Result.failure("airlift_landing", "目标空军基地卸载容量不足，且没有可留场运输机")
 		return Result.success({"kind": "choose-landing", "candidates": choices,
 			"delivered": kept_cost, "remaining": remaining,
 			"cargo": {"unitIds": kept_units, "tokens": kept_tokens}})
@@ -324,7 +324,7 @@ static func _unload_capacity(state: Dictionary, side: String, hex: String) -> in
 	return 0
 
 
-## 当前阶段已经用掉的目标机场卸载容量；历史报告与 TS `scorpionPhaseAirMissions` 同口径。
+## 当前阶段已经用掉的目标空军基地卸载容量；历史报告与 TS `scorpionPhaseAirMissions` 同口径。
 static func _used_unload_capacity(state: Dictionary, side: String, hex: String) -> int:
 	var cursor: Dictionary = state.get("cursor", {})
 	var used := 0

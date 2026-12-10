@@ -1,6 +1,6 @@
 extends RefCounted
 
-## OCS v4.3 §15.2–§15.4、§13.8d — 机场修建、升级、降级与简易跑道施工的通规判定。
+## OCS v4.3 §15.2–§15.4、§13.8d — 空军基地修建、升级、降级与简易跑道施工的通规判定。
 ## 工兵、库存、目标格与计数器的状态写入留在作品/剧本层；上限与费用取契约常量。
 ## 事实键与 packages/series/src/airfield-work.ts 同义。
 
@@ -66,7 +66,7 @@ static func token_cost(operation: String, current: Variant = null) -> int:
 	return 0
 
 
-## §15.2 — 施工后的机场等级；新建不超过三级，降级不低于一级，简易跑道记零级。
+## §15.2 — 施工后的空军基地等级；新建不超过三级，降级不低于一级，简易跑道记零级。
 static func next_level(operation: String, current_level: int) -> int:
 	if operation == "build":
 		return mini(int(Constants.value_of(MAX_LEVEL_KEY)), current_level + 1)

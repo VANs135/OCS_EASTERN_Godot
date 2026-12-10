@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 条款：§4.6（团级当量 RE）、§4.8a–§4.8c — 地面堆叠：每格上限取通规契约常量（战斗力单位的印刷 RE 减步损），
-## 非战斗算子免费堆叠。上限与超堆判定属于通规；作品/剧本如需覆盖，在自己的覆盖点调用本模块，
+## 条款：§4.6（团级当量 RE）、§4.8a–§4.8c — 地面堆叠：每格上限取通规契约常量（战斗单位的印刷 RE 减步损），
+## 非战斗算子免费堆叠。上限与超堆叠判定属于通规；作品/剧本如需覆盖，在自己的覆盖点调用本模块，
 ## 不在此处写作品名、剧本号或格号。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -25,7 +25,7 @@ static func overstacked_hexes(state: Dictionary, side: String) -> Array:
 		if unit.get("combat") != true or unit.side != side:
 			continue
 		var hex := str(unit.get("hex", ""))
-		# 死人堆/已消灭单位不在盘面格内，不能形成超堆格。
+		# 死人堆/已消灭单位不在盘面格内，不能形成超堆叠格。
 		if hex == "" or unit.get("deadPile") == true:
 			continue
 		var re := unit_re(unit)
@@ -44,11 +44,11 @@ static func unit_re(unit: Dictionary) -> float:
 	return maxf(0.0, float(unit.get("printedRe", 0.0)) - int(unit.get("stepsLost", 0)))
 
 
-## OCS v4.3 §4.8a — 超堆格拥有者自选消灭单位，直到该格 ≤10 RE。
-## 只允许消灭同一超堆格内、同方的战斗单位；可一次消灭多于最低需要量。
+## OCS v4.3 §4.8a — 超堆叠格拥有者自选消灭单位，直到该格 ≤10 RE。
+## 只允许消灭同一超堆叠格内、同方的战斗单位；可一次消灭多于最低需要量。
 static func reduce(state: Dictionary, side: String, hex: String, unit_ids: Array) -> Dictionary:
 	if hex == "":
-		return Result.failure("overstack_hex", "请选择超堆格")
+		return Result.failure("overstack_hex", "请选择超堆叠格")
 	if unit_ids.is_empty():
 		return Result.failure("overstack_units", "请选择要消灭的单位")
 	var target: Dictionary = {}
@@ -57,7 +57,7 @@ static func reduce(state: Dictionary, side: String, hex: String, unit_ids: Array
 			target = row
 			break
 	if target.is_empty():
-		return Result.failure("overstack_target", "该格没有超堆")
+		return Result.failure("overstack_target", "该格没有超堆叠")
 	var units := board_units(state)
 	var chosen := {}
 	var removed := 0.0
@@ -69,9 +69,9 @@ static func reduce(state: Dictionary, side: String, hex: String, unit_ids: Array
 		if unit.is_empty() or str(unit.get("side", "")) != side:
 			return Result.failure("overstack_units", "只能消灭本方单位")
 		if str(unit.get("hex", "")) != hex or unit.get("deadPile") == true:
-			return Result.failure("overstack_units", "只能消灭该超堆格内的单位")
+			return Result.failure("overstack_units", "只能消灭该超堆叠格内的单位")
 		if unit.get("combat") != true:
-			return Result.failure("overstack_units", "非战斗单位不计入堆叠，不能作为超堆消灭对象")
+			return Result.failure("overstack_units", "非战斗单位不计入堆叠，不能作为超堆叠消灭对象")
 		var re := unit_re(unit)
 		if re <= 0.0:
 			return Result.failure("overstack_units", "零 RE 单位不能用于降低堆叠")
@@ -112,7 +112,7 @@ static func board_units(state: Dictionary) -> Dictionary:
 	return {}
 
 
-## OCS v4.3 §4.8a — 阶段收束前检查该方堆叠，返回首个超堆格的 rejection。
+## OCS v4.3 §4.8a — 阶段收束前检查该方堆叠，返回首个超堆叠格的 rejection。
 static func assert_phase_stacking(state: Dictionary, side: String) -> Dictionary:
 	var illegal: Array = overstacked_hexes(state, side)
 	if illegal.is_empty():
