@@ -71,6 +71,32 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not far.ok and far.errorCode == "fuel_source", "5 MP 直接拖取范围外的补给站被拒")
 	expect.call(record.state.opening.units[EDGE_UNIT].fueled == false, "远站拒绝后不加油")
 
+	# OCS 12.5a：燃料按当前面判。21 高炮师战斗面是步行（免油），翻到轮式移动面才付。
+	var aa := "campaign-setup:13"
+	var aa_unit: Dictionary = record.state.opening.units.get(aa, {})
+	expect.call(not aa_unit.is_empty(), "找到两面机动不同的 21 高炮师")
+	if not aa_unit.is_empty():
+		var combat_profile: Dictionary = CampaignMovement.movement_profile(aa_unit, data)
+		expect.call(str(combat_profile.get("mobility", "")) == "leg", "21 高炮师战斗面按步行 MP 结算")
+		var no_fuel: Dictionary = Campaign.submit(record, "soviet",
+			{"id": "fuel-aa-combat", "expectedRevision": record.revision,
+				"action": {"type": "fuel-campaign-unit", "unitId": aa, "sourceKey": "dump:D53.25"}}, data)
+		expect.call(not no_fuel.ok and no_fuel.errorCode == "fuel_not_needed",
+			"战斗面步行时不收燃料补给")
+		var flipped: Dictionary = Campaign.submit(record, "soviet",
+			{"id": "aa-to-move", "expectedRevision": record.revision,
+				"action": {"type": "set-campaign-mode", "unitId": aa, "mode": "move"}}, data)
+		expect.call(flipped.ok, flipped.get("errorMessage", "21 高炮师可翻到移动面"))
+		if flipped.ok:
+			record = flipped.value.record
+			var move_profile: Dictionary = CampaignMovement.movement_profile(
+				record.state.opening.units[aa], data)
+			expect.call(str(move_profile.get("mobility", "")) == "wheel", "翻面后按轮式 MP 结算")
+			var paid_aa: Dictionary = Campaign.submit(record, "soviet",
+				{"id": "fuel-aa-move", "expectedRevision": record.revision,
+					"action": {"type": "fuel-campaign-unit", "unitId": aa, "sourceKey": "dump:D53.25"}}, data)
+			expect.call(paid_aa.ok, paid_aa.get("errorMessage", "轮式移动面要燃料补给"))
+
 	var view := DnieperView.project(record, {"unitId": TRACK}, data, "soviet")
 	var fuel_rows := 0
 	var has_close := false

@@ -582,6 +582,8 @@ static func _resolve_air_mission(state: Dictionary, mission: Dictionary, data: D
 	if candidates.size() == 1:
 		return _apply_flak_loss(next, with_loss, str(candidates[0]), data)
 	with_loss["step"] = {"kind": "flak-loss", "actor": str(mission.get("side", "")), "candidates": candidates}
+	# 待决必须写回状态，否则选机入口拿不到任务，任务永远悬在半空。
+	next["airMission"] = with_loss
 	return Result.success(next)
 
 

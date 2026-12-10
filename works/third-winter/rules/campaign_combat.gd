@@ -603,16 +603,22 @@ static func _air_barrage_flak(state: Dictionary, data: Dictionary, actor: String
 		return loss
 	var die := int(loss.value.value.faces[0])
 	flak["lossDie"] = die
-	var candidates := []
-	for index: int in Air.flak_loss_candidates(ratings, die):
-		candidates.append(str(ids[index]))
-	# TTW 2.2f：反坦克机在任务中时，高炮损失只能由反坦克机承担。
+	# TTW 2.2f(D)：任务中有反坦克机时，防空损失只能在反坦克机之间按损失表选，
+	# 护航机不承担。候选必须先按反坦克机取集合，不能在全体候选上事后过滤
+	# （事后过滤会被护航机的评级挑走，剩下空集合就卡死待决）。
 	var tank_ids := []
 	for id: String in ids:
 		if SpecialRules.is_tank_buster(pieces.get(id, {}), definitions):
 			tank_ids.append(id)
+	var pool_ids: Array = tank_ids if not tank_ids.is_empty() else ids
+	var pool_ratings: Array = ratings
 	if not tank_ids.is_empty():
-		candidates = candidates.filter(func(entry: String): return tank_ids.has(entry))
+		pool_ratings = []
+		for id: String in tank_ids:
+			pool_ratings.append(_aircraft_bombing(pieces.get(id, {}), definitions))
+	var candidates := []
+	for index: int in Air.flak_loss_candidates(pool_ratings, die):
+		candidates.append(str(pool_ids[index]))
 	var with_rng: Dictionary = rolled.duplicate(true)
 	with_rng["rng"] = loss.value.rng
 	if candidates.size() == 1:

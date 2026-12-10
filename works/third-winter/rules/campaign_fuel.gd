@@ -10,6 +10,7 @@ const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 
 const TYPE_FUEL := "fuel-campaign-unit"
 ## 未选单位时列出全部具象站，只用于总览，不参与距离判定。
@@ -29,8 +30,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("fuel_unit", "请选择本方的地面算子")
 	if unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"]:
 		return Result.failure("fuel_unit", "只有地面战斗算子需要燃料补给")
-	if not UnitModel.is_fuel_mobility(unit.get("mobility", "leg")):
-		return Result.failure("fuel_not_needed", "步行单位不需要燃料补给")
+	# OCS 12.5a：燃料按**当前面**的机动类型判，不按单位固定字段。战斗面是步行 MP 就
+	# 不用油（高炮师、反坦克旅这类两面机动不同的单位常踩这条），翻到轮式/履带移动面才付。
+	var profile := CampaignMovement.movement_profile(unit, data)
+	if not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")):
+		return Result.failure("fuel_not_needed", "当前面的机动类型不需要燃料补给")
 	if unit.get("fueled") == true or _has_bulk(state, unit_id):
 		return Result.failure("fuel_not_needed", "这枚算子已经加过油")
 	var source_key := str(action.get("sourceKey", ""))

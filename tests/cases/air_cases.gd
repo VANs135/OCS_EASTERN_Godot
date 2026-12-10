@@ -710,6 +710,44 @@ static func _check_tank_buster_launch_general_rules(ctx: Dictionary, fixture: Di
 		"08 空军反坦克同样受一般空军阶段门禁约束")
 
 
+# TTW 2.2f(D)：多架反坦克机同评级时，防空命中会把损失压成待选；
+	# 该待选必须写回 airMission，否则选机入口拿不到任务、整场空袭悬空。
+	var multi: Dictionary = state.duplicate(true)
+	multi["airMission"] = null
+	for extra: String in ["test:tankbuster2", "test:tankbuster3", "test:tankbuster4"]:
+		multi.pieces.append({"id": extra, "side": "axis", "kind": "aircraft",
+			"definition": tb_def, "location": {"kind": "hex", "hex": "s13.11"},
+			"reduced": false, "active": true})
+	var flak_data: Dictionary = probe_data.duplicate(true)
+	flak_data["_reroll_probe"] = FixedDice.new([6, 6, 5])
+	var multi_action := {"type": "launch-air-mission", "mission": "barrage", "targetKind": "units",
+		"target": {"kind": "hex", "hex": target},
+		"unitIds": ["test:tankbuster", "test:tankbuster2", "test:tankbuster3", "test:tankbuster4"]}
+	var multi_launched: Dictionary = AirOperations.apply(multi, "axis", multi_action, flak_data)
+	expect.call(multi_launched.ok, "08 反坦克空袭多机可起飞 · "
+		+ str(multi_launched.get("errorMessage", "")))
+	if multi_launched.ok:
+		var waiting: Dictionary = multi_launched.value
+		var step: Dictionary = (waiting.get("airMission", {}) as Dictionary).get("step", {})
+		expect.call(str(step.get("kind", "")) == "flak-loss" and (waiting.get("airMission") as Dictionary).get("flak") != null,
+			"08 反坦克空袭多机防空损失挂起并写回任务状态")
+		var offered: Array = step.get("candidates", [])
+		expect.call(offered.size() == 4 and not offered.has("test:bomber"),
+			"08 反坦克空袭防空损失候选只在反坦克机之间分配")
+		if not offered.is_empty():
+			var picked: String = str(offered[0])
+			var settled: Dictionary = AirOperations.apply(waiting, "axis",
+				{"type": "choose-flak-loss", "unitId": picked}, probe_data)
+			expect.call(settled.ok and str(settled.value.get("airMission", {}).get("step", {}).get("kind", "")) != "flak-loss",
+				"08 选定反坦克机后空袭继续结算 · " + str(settled.get("errorMessage", "")))
+			if settled.ok:
+				var hit_count := 0
+				for piece: Dictionary in (settled.value.get("pieces", []) as Array):
+					if str(piece.get("id", "")) == picked and piece.get("reduced") == true:
+						hit_count += 1
+				expect.call(hit_count == 1, "08 反坦克空袭只减损所选的一架")
+
+
 static func _replay(case: Dictionary, data: Dictionary, steps: int) -> Dictionary:
 	var state: Dictionary = case.get("state", {}).duplicate(true)
 	var actions: Array = case.get("actions", [])
@@ -990,3 +1028,17 @@ static func _same(actual: Variant, expected: Variant) -> bool:
 static func _fixture_path() -> String:
 	var base := ProjectSettings.globalize_path("res://").trim_suffix("/")
 	return (base + "/" + FIXTURE_REL).simplify_path()
+
+
+## 固定骰面替身：按顺序吐出预设骰面，用来把防空命中与损失骰压成确定值。
+class FixedDice extends RefCounted:
+	var faces: Array
+
+	func _init(values: Array) -> void:
+		faces = values.duplicate()
+
+	func draw(_rng: Dictionary, _site: Dictionary, count: int) -> Dictionary:
+		var picked := []
+		for index: int in count:
+			picked.append(faces.pop_front() if not faces.is_empty() else 1)
+		return {"ok": true, "value": {"value": {"faces": picked, "count": count}, "rng": _rng}}

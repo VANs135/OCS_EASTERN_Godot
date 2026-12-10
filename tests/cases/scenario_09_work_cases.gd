@@ -709,6 +709,38 @@ static func _test_air_flak(expect: Callable) -> void:
 	expect.call(reduced_count == 1, "09 防空只减损所选一架")
 
 
+# TTW 2.2f(D)：任务里有反坦克机时，防空损失只能在反坦克机之间按损失表选。
+	# 候选若先取全体再过滤，会被护航机（轰炸值更高）挑走，过滤后成空集、任务卡死。
+	var tb := record.duplicate(true)
+	tb.state.turn = 3
+	tb.state["movementSegment"] = "barrage"
+	tb.state.units["u-sov"]["combatClass"] = "armor"
+	tb.state.opening.units["u-sov"]["combatClass"] = "armor"
+	var tb_facts := facts.duplicate(true)
+	tb_facts.view.catalog.definitions["air:T"] = {"name": "hs.129",
+		"combatStats": {"bombing": 4, "range": 12}, "moveStats": {"bombing": 2, "range": 12}}
+	tb.state.pieces = [
+		{"id": "air-A", "kind": "aircraft", "side": "axis", "active": true,
+			"definition": "air:A", "location": {"kind": "off-map-air"}},
+		{"id": "air-T", "kind": "aircraft", "side": "axis", "active": true,
+			"definition": "air:T", "location": {"kind": "off-map-air"}}]
+	tb.state.opening.pieces = tb.state.pieces
+	tb_facts["_reroll_probe"] = FixedDice.new([6, 6, 1])
+	var tank_hit := _submit(tb, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-A", "air-T"]}, tb_facts, "air-tank-buster")
+	expect.call(tank_hit.ok, tank_hit.get("errorMessage", "反坦克空袭可宣告"))
+	if tank_hit.ok:
+		var struck: Dictionary = tank_hit.value.record.state
+		expect.call(struck.get("airFlak") == null and struck.get("barrage") != null,
+			"反坦克空袭的防空损失不会卡在空候选上")
+		var damaged := {}
+		for piece: Dictionary in struck.get("pieces", []):
+			if piece.get("reduced") == true:
+				damaged[str(piece.get("id", ""))] = true
+		expect.call(damaged.has("air-T") and not damaged.has("air-A"),
+			"反坦克空袭的防空损失只落在反坦克机，不落在护航机")
+
+
 static func _late_record(facts: Dictionary, phase: String, actor: String) -> Dictionary:
 	var units: Dictionary = facts.opening.units.duplicate(true)
 	return {"revision": 0, "receipts": [], "state": {"kind": "playing", "turn": 1, "totalTurns": 5,
