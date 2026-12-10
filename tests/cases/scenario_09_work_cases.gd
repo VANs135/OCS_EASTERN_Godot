@@ -789,6 +789,87 @@ static func _test_air_flak(expect: Callable) -> void:
 		{"type": "assign-campaign-barrage-loss",
 			"allocation": [{"unitId": "t-armor", "steps": 1}]}, facts)
 	expect.call(tie_loss.ok, tie_loss.get("errorMessage", "并列最高时可选任意一枚承担损失"))
+	# 14.7d：反坦克空袭属于特殊的低空扫射——单机、在移动环节、要正确观察员、
+	# 不占每格每阶段一次；2.2a 只有 Ju.87/Hs.129 能低空扫射。
+	var hip := _late_record(facts, "movement", "axis")
+	hip.state["movementSegment"] = "movement"
+	hip.state.turn = 3
+	hip.state.units["u-sov"]["combatClass"] = "armor"
+	hip.state.opening.units["u-sov"]["combatClass"] = "armor"
+	hip.state.units["u-spot"] = _unit("land:id:29", "axis", "D14.31")
+	hip.state.opening.units["u-spot"] = hip.state.units["u-spot"]
+	hip.state.pieces = [{"id": "air-H", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:H", "location": {"kind": "off-map-air"}}]
+	hip.state.opening.pieces = hip.state.pieces
+	var hip_facts := facts.duplicate(true)
+	hip_facts.setup["movementBarrage"] = true
+	hip_facts.setup["airSupportThroughTurn"] = {"axis": 5, "soviet": 3}
+	hip_facts.view.catalog.definitions["air:H"] = {"name": "Hs.129",
+		"combatStats": {"bombing": 4, "range": 12}, "moveStats": {"bombing": 2, "range": 12}}
+	var hip_action := {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-H"], "hipShoot": true}
+	hip_facts["_reroll_probe"] = FixedDice.new([3, 3])
+	var hip_ok := _submit(hip, "axis", hip_action, hip_facts, "hip-shoot")
+	expect.call(hip_ok.ok and hip_ok.value.record.state.barrage.get("hipShoot") == true,
+		hip_ok.get("errorMessage", "Hs.129 可在移动环节低空扫射"))
+	var hip_segment := hip.duplicate(true)
+	hip_segment.state["movementSegment"] = "barrage"
+	var wrong_segment := _submit(hip_segment, "axis", hip_action,
+		_copy_with_dice(hip_facts, [3, 3]), "hip-shoot-segment")
+	expect.call(wrong_segment.get("errorCode") == "barrage_hip_shoot_segment",
+		wrong_segment.get("errorMessage", "低空扫射不在轰炸环节进行"))
+	var hip_two := hip.duplicate(true)
+	hip_two.state.pieces.append({"id": "air-H2", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:H", "location": {"kind": "off-map-air"}})
+	hip_two.state.opening.pieces = hip_two.state.pieces
+	var two_air := _submit(hip_two, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
+		"aircraft": ["air-H", "air-H2"], "hipShoot": true}, _copy_with_dice(hip_facts, [3, 3]),
+		"hip-shoot-two")
+	expect.call(two_air.get("errorCode") == "barrage_hip_shoot_single",
+		two_air.get("errorMessage", "低空扫射只能单机"))
+	var hip_fighter := hip.duplicate(true)
+	hip_fighter.state.pieces = [{"id": "air-F", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:A", "location": {"kind": "off-map-air"}}]
+	hip_fighter.state.opening.pieces = hip_fighter.state.pieces
+	var not_hip_type := _submit(hip_fighter, "axis", {"type": "declare-campaign-barrage",
+		"target": "D14.30", "aircraft": ["air-F"], "hipShoot": true},
+		_copy_with_dice(hip_facts, [3, 3]), "hip-shoot-type")
+	expect.call(not_hip_type.get("errorCode") == "barrage_hip_shoot_aircraft",
+		not_hip_type.get("errorMessage", "非 Ju.87/Hs.129 不能低空扫射"))
+	var hip_no_spot := hip.duplicate(true)
+	hip_no_spot.state.units.erase("u-spot")
+	hip_no_spot.state.opening.units.erase("u-spot")
+	var hip_no_spotter := _submit(hip_no_spot, "axis", hip_action, _copy_with_dice(hip_facts, [3, 3]),
+		"hip-shoot-no-spot")
+	expect.call(hip_no_spotter.get("errorCode") == "barrage_hip_shoot_spotter",
+		hip_no_spotter.get("errorMessage", "低空扫射缺观察员时不宣告"))
+	# 14.7d-A：已低空扫射过的格，本阶段还能再扫一次，也还能再吃一次常规轰炸。
+	var repeat := hip.duplicate(true)
+	repeat.state["barrageHistory"] = [{"turn": 3, "phasing": "axis", "phase": "movement",
+		"target": "D14.30", "hipShoot": true}]
+	var again := _submit(repeat, "axis", hip_action, _copy_with_dice(hip_facts, [3, 3]), "hip-repeat")
+	expect.call(again.ok, again.get("errorMessage", "同格同阶段可再次低空扫射"))
+	var normal := repeat.duplicate(true)
+	normal.state["movementSegment"] = "barrage"
+	var normal_ok := _submit(normal, "axis", {"type": "declare-campaign-barrage",
+		"target": "D14.30", "aircraft": ["air-H"]}, _copy_with_dice(hip_facts, [3, 3]),
+		"hip-then-normal")
+	expect.call(normal_ok.ok, normal_ok.get("errorMessage", "低空扫射不占该格每阶段一次的常规轰炸"))
+	var blocked := normal.duplicate(true)
+	blocked.state["barrageHistory"] = [{"turn": 3, "phasing": "axis", "phase": "movement",
+		"target": "D14.30"}]
+	var twice := _submit(blocked, "axis", {"type": "declare-campaign-barrage",
+		"target": "D14.30", "aircraft": ["air-H"]}, _copy_with_dice(hip_facts, [3, 3]),
+		"normal-twice")
+	expect.call(twice.get("errorCode") == "barrage_target_used",
+		twice.get("errorMessage", "常规轰炸仍受每格每阶段一次限制"))
+
+
+## 复制测试数据并换上新的固定骰子（FixedDice 是共享对象，连续用例要各用一份）。
+static func _copy_with_dice(data: Dictionary, faces: Array) -> Dictionary:
+	var copy := data.duplicate(true)
+	copy["_reroll_probe"] = FixedDice.new(faces)
+	return copy
 
 
 static func _late_record(facts: Dictionary, phase: String, actor: String) -> Dictionary:

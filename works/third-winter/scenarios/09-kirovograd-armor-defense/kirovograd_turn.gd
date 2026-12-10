@@ -97,6 +97,13 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 			CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN,
 			CampaignCombat.TYPE_BARRAGE_LOSS, CampaignCombat.TYPE_AIR_FLAK]:
 		return CampaignCombat.apply(state, actor, action, data)
+	# 14.7d：低空扫射在移动环节进行，宣告、防空待决与损失结算都要在该环节放行。
+	var hip_strike: bool = action.get("hipShoot", false) == true \
+		or (state.get("barrage") is Dictionary and (state.barrage as Dictionary).get("hipShoot") == true) \
+		or (state.get("airFlak") is Dictionary and (state.airFlak as Dictionary).get("hipShoot") == true)
+	if hip_strike and kind in [CampaignCombat.TYPE_BARRAGE, CampaignCombat.TYPE_BARRAGE_TERRAIN,
+			CampaignCombat.TYPE_BARRAGE_LOSS, CampaignCombat.TYPE_AIR_FLAK]:
+		return CampaignCombat.apply(state, actor, action, data)
 	match kind:
 		TYPE_REFIT:
 			return _complete_refit(state, actor, data)

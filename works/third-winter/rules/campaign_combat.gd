@@ -71,6 +71,8 @@ const SEGMENTS := {
 	"exploitation": ["movement", "shooting", "ground-combat"],
 }
 const BARRAGE_PHASES := ["reaction", "combat", "exploitation"]
+# 14.7d／10.0e-C/E：低空扫射在移动环节进行；战斗阶段只有炮兵轰炸（10.0e-D）。
+const HIP_SHOOT_PHASES := ["movement", "reaction", "exploitation"]
 # TTW 2.2f：红色（装甲）与黄色（机械化）符号，用 combatClass 代理。
 const TANK_BUSTER_SYMBOLS := ["armor", "mech"]
 
@@ -277,6 +279,28 @@ static func air_barrage_available(state: Dictionary, data: Dictionary, actor: St
 	return movement_barrage_open(state, data) and int(state.get("turn", 1)) <= int(windows.get(actor, 0))
 
 
+## 14.7d：低空扫射在移动环节进行；10.0e-D 仍禁止空军在战斗阶段轰炸。
+static func air_hip_shoot_available(state: Dictionary, data: Dictionary, actor: String) -> bool:
+	var cursor: Dictionary = state.get("cursor", {})
+	if CampaignMovement.acting_side(cursor) != actor:
+		return false
+	if not str(cursor.get("phase", "")) in HIP_SHOOT_PHASES:
+		return false
+	if movement_segment(state) != "movement":
+		return false
+	var windows: Dictionary = data.get("setup", {}).get("airSupportThroughTurn", {})
+	if windows.is_empty():
+		return true
+	return int(state.get("turn", 1)) <= int(windows.get(actor, 0))
+
+
+## 当前阶段所处的“环节”：移动阶段的环节记在 movementSegment，其它阶段记在 lateTurnSegment。
+static func movement_segment(state: Dictionary) -> String:
+	if str(state.get("cursor", {}).get("phase", "")) == "movement":
+		return str(state.get("movementSegment", ""))
+	return str(state.get("lateTurnSegment", ""))
+
+
 static func off_map_air_support(data: Dictionary, location: Dictionary) -> bool:
 	return location.get("kind") == "off-map-air" \
 		and not (data.get("setup", {}).get("airSupportThroughTurn", {}) as Dictionary).is_empty()
@@ -450,13 +474,18 @@ static func _pay_barrage(state: Dictionary, actor: String, action: Dictionary,
 static func _declare_air_barrage(state: Dictionary, actor: String, action: Dictionary,
 		data: Dictionary) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
-	# 10.0e-D：战斗阶段只有炮兵可以轰炸。
+	var hip_shoot: bool = action.get("hipShoot", false) == true
+	# 10.0e-D：战斗阶段只有炮兵可以轰炸（低空扫射同样不在战斗阶段进行）。
 	if str(cursor.get("phase", "")) == "combat":
 		return Result.failure("barrage_air_phase", "战斗阶段只有炮兵可以轰炸")
-	if not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
+	if hip_shoot:
+		# 14.7d：低空扫射在移动环节进行，不看轰炸环节，也不占每格每阶段一次。
+		if not air_hip_shoot_available(state, data, actor):
+			return Result.failure("barrage_hip_shoot_segment", "低空扫射只在移动环节进行")
+	elif not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
 			or CampaignMovement.acting_side(cursor) != actor or not air_barrage_available(state, data, actor):
 		return Result.failure("barrage_phase", "当前阶段或回合不能出动空中支援")
-	if not _barrage_segment_open(state, data):
+	elif not _barrage_segment_open(state, data):
 		return Result.failure("barrage_segment", "轰炸只在射击段进行")
 	if state.get("barrage") != null or state.get("combat") != null:
 		return Result.failure("barrage_pending", "先结算当前轰炸")
@@ -470,9 +499,11 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			defenders.append(id)
 	if target == "" or defenders.is_empty():
 		return Result.failure("barrage_target", "目标格没有敌方战斗单位")
-	if _phase_barraged(state, target):
+	if not hip_shoot and _phase_barraged(state, target):
 		return Result.failure("barrage_target_used", "该格本阶段已经轰炸过")
 	var raw_air: Array = action.get("aircraft")
+	if hip_shoot and raw_air.size() != 1:
+		return Result.failure("barrage_hip_shoot_single", "低空扫射只能由单独一架飞机执行")
 	if raw_air.size() > 4:
 		return Result.failure("barrage_aircraft", "单次空军轰炸最多四架飞机")
 	var pieces := _piece_index(state)
@@ -493,6 +524,9 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		# 10.0e-B：一架飞机每阶段只能轰炸一次。
 		if _used_aircraft(state, piece_id):
 			return Result.failure("barrage_aircraft", "该飞机本阶段已经轰炸过：%s" % piece_id)
+		# 2.2a：只有 Ju.87 与 Hs.129 能执行低空扫射。
+		if hip_shoot and not SpecialRules.can_hip_shoot(piece, definitions):
+			return Result.failure("barrage_hip_shoot_aircraft", "该机型不能低空扫射：%s" % piece_id)
 		var location: Variant = piece.get("location")
 		var box_plane := location is Dictionary and RumaniaAirBox.is_box(location) \
 			and RumaniaAirBox.configured(data)
@@ -536,9 +570,11 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			tank_buster_definition = str(piece.get("definition", ""))
 	if tank_buster and not SpecialRules.tank_buster_target_ok(state, target, defender):
 		return Result.failure("barrage_tank_buster_target", "反坦克空袭只能轰炸含黄色/红色符号单位的目标格")
-	# 2.2f-A：反坦克机“Require a spotter”——没有合格观察员时任务不得宣告
-	# （与 10.0b 的普通轰炸不同，后者无观察员只是 -3 列）。
-	if tank_buster and not _has_spotter(state, actor, target, neighbors):
+	# 2.2f-A：反坦克机“Require a spotter”；14.7d-C：低空扫射同样需要正确的观察员。
+	# 与 10.0b 的普通轰炸不同，后者无观察员只是 -3 列。
+	if (tank_buster or hip_shoot) and not _has_spotter(state, actor, target, neighbors):
+		if hip_shoot:
+			return Result.failure("barrage_hip_shoot_spotter", "低空扫射必须有合格观察员（相邻本方战斗单位）")
 		return Result.failure("barrage_tank_buster_spotter", "反坦克空袭必须有合格观察员（相邻本方战斗单位）")
 	# TTW 3.2a–3.2d：苏军不得贴地射击；任务格距 HQ ≤15；不同 Air Army 不得混编；
 	# Regrouping 方面军的飞机不得执行 Barrage 表任务。
@@ -554,7 +590,8 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			if SpecialRules.is_tank_buster(piece, definitions):
 				strength += _aircraft_bombing(piece, definitions)
 	var plan := {"target": target, "defender": defender, "aircraft": ids, "shortRange": short_range,
-		"tankBuster": tank_buster, "tankBusterDefinition": tank_buster_definition}
+		"tankBuster": tank_buster, "tankBusterDefinition": tank_buster_definition,
+		"hipShoot": hip_shoot}
 	var flak := _air_barrage_flak(state, data, actor, defender, target, ids)
 	if not flak.ok:
 		return flak
@@ -564,6 +601,7 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		pending["shortRange"] = short_range
 		pending["tankBuster"] = tank_buster
 		pending["tankBusterDefinition"] = tank_buster_definition
+		pending["hipShoot"] = hip_shoot
 		waiting["airFlak"] = pending
 		return Result.success(waiting)
 	return _finish_air_barrage(flak.value.state, plan, data)
@@ -711,6 +749,7 @@ static func _finish_air_barrage(state: Dictionary, plan: Dictionary, data: Dicti
 		"hedgehog": 0, "kind": "air", "shortRange": plan.get("shortRange") == true,
 		"tankBuster": plan.get("tankBuster", false) == true,
 		"tankBusterDefinition": str(plan.get("tankBusterDefinition", "")),
+		"hipShoot": plan.get("hipShoot", false) == true,
 		"flakDrm": CampaignFlak.value_at(state, data, target, defender)}
 	return Result.success(next)
 
@@ -854,6 +893,7 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 		"phase": str(next.get("cursor", {}).get("phase", "")),
 		"target": target, "batteries": (current.get("batteries", []) as Array).duplicate(true),
 		"aircraft": (current.get("aircraft", []) as Array).duplicate(true),
+		"hipShoot": current.get("hipShoot") == true,
 		"roll": settled_barrage.roll})
 	next["barrageHistory"] = history
 	if losses_due > 0:
@@ -2124,6 +2164,9 @@ static func _has_spotter(state: Dictionary, side: String, target: String, neighb
 static func _phase_barraged(state: Dictionary, target: String) -> bool:
 	var cursor: Dictionary = state.get("cursor", {})
 	for record: Dictionary in state.get("barrageHistory", []):
+		# 14.7d-A：低空扫射不占每格每阶段一次，同格还可以再承受一次常规轰炸。
+		if record.get("hipShoot") == true:
+			continue
 		if int(record.get("turn", 0)) == int(state.get("turn", 1)) \
 				and str(record.get("phasing", "")) == str(cursor.get("phasing", "")) \
 				and str(record.get("phase", "")) == str(cursor.get("phase", "")) \

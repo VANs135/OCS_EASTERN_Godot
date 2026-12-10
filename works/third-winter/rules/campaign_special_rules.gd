@@ -118,6 +118,14 @@ static func is_tank_buster(unit: Dictionary, definitions: Dictionary) -> bool:
 	return name.contains("hs.129") or name.contains("ju.87g")
 
 
+## 2.2a：全游戏只有 Ju.87 与 Hs.129 能执行低空扫射（14.7d）。
+static func can_hip_shoot(unit: Dictionary, definitions: Dictionary) -> bool:
+	if has_ability(unit, definitions, "hip_shoot"):
+		return true
+	var name := unit_name(unit, definitions)
+	return name.contains("ju.87") or name.contains("hs.129")
+
+
 ## 2.2f(B)：反坦克轰炸把 [1/2]、1/2、2、3 一律当 1（并保留 DG）。
 static func tank_buster_loss(unit: Dictionary, definitions: Dictionary, code: String, loss: int) -> int:
 	if not is_tank_buster(unit, definitions):
