@@ -8,12 +8,13 @@ const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
 const Constants := preload("res://scripts/rules/series/constants.gd")
 const Hq := preload("res://scripts/rules/series/hq.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
-## 12.5a：战斗面 + 非腿机动 + 本阶段未加油，才需要为移动付油。
+## 12.5a：战斗面 + 轮式/履带 MP + 本阶段未加油，才需要为移动付油。
 static func needs_fuel(unit: Dictionary, side: String) -> bool:
 	return unit.get("combat") == true and str(unit.get("side", "")) == side \
-		and str(unit.get("mobility", "")) != "leg" and unit.get("fueled") != true
+		and UnitModel.is_fuel_mobility(unit.get("mobility", "")) and unit.get("fueled") != true
 
 
 ## 12.5c(C)：无编队且印值 RE ≤ 1 的算子算独立单位。

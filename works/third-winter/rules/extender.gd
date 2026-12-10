@@ -160,22 +160,22 @@ static func ste_on_map(units: Dictionary, side: String) -> Array:
 	return ids
 
 
-## 12.7 / 13.3c：地图上的 STE 按卡车延补队参与补给 trace 的接续。
+## 12.7 / 13.3c：地图上的 STE 按轮式延补队参与补给 trace 的接续。
 static func ste_links(units: Dictionary, side: String) -> Array:
 	var links: Array = []
 	for unit_id: String in ste_on_map(units, side):
 		var unit: Dictionary = units[unit_id]
 		links.append({"id": unit_id, "hex": str(unit.get("hex", "")), "range": STE_RANGE_MP,
-			"mobility": "truck"})
+			"mobility": "wheel"})
 	return links
 
 
 ## 3.6：地图上的 STE 进入地图的条目形状（`extender` 与 `mobility` 是 12.7 判定要吃的事实）。
 static func ste_unit(id: String, hex: String) -> Dictionary:
 	return {"id": id, "side": STE_SIDE, "definition": id, "hex": hex, "combat": false,
-		"kind": "marker", "mobility": "truck", "allowance": 0, "stepsLost": 0,
+		"kind": "marker", "mobility": "wheel", "allowance": 0, "stepsLost": 0,
 		"transportCargoTokens": 0, "ste": true,
-		"extender": {"range": int(STE_RANGE_MP), "kind": "truck", "ste": true}}
+		"extender": {"range": int(STE_RANGE_MP), "kind": "wheel", "ste": true}}
 
 
 ## 3.6：本方移动阶段把地图上的 STE 取回 Holding Box 的 Moving 区。

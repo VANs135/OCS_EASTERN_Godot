@@ -27,6 +27,7 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 
@@ -724,7 +725,7 @@ static func _stack_action(state: Dictionary, data: Dictionary, side: String, sel
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex \
 				or unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"] \
 				or moved.has(id) or float(profile.get("allowance", 0)) <= 0.0 \
-				or (str(profile.get("mobility", "leg")) != "leg" and unit.get("fueled") != true):
+				or (UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) and unit.get("fueled") != true):
 			continue
 		ids.append(id)
 	if ids.size() < 2:
@@ -742,7 +743,7 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	var profile := CampaignMovement.movement_profile(unit, data)
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true \
-			or str(profile.get("mobility", "leg")) == "leg" or unit.get("fueled") == true:
+			or not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) or unit.get("fueled") == true:
 		return []
 	var rows := []
 	for source: Dictionary in CampaignFuel.sources(state, data, side, unit_id):

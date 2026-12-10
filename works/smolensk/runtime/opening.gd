@@ -54,7 +54,7 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 				var id := "transport-%d" % units.size()
 				units[id] = {"id": id, "name": "%s TP" % entry.count, "kind": "transport", "side": side,
 					"hex": hex, "transportPoints": entry.count, "cargo": 0, "allowance": 45.0,
-					"mobility": "truck", "combat": false, "fueled": true, "mode": "move"}
+					"mobility": "wheel", "combat": false, "fueled": true, "mode": "move"}
 			_:
 				return Result.failure("smolensk:opening-kind", "未处理的初设条目 %s" % entry.kind)
 	var cities := {}

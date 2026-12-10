@@ -109,7 +109,7 @@ static func alert_destinations(graph: Dictionary, data: Dictionary, state: Dicti
 		if not legal:
 			legal = unit.get("moveMode") != true and unit.get("reserve") != true \
 				and not enemy_zoc.has(unit.hex) \
-				and network.has_trace(unit.hex, str(unit.get("traceDrawMobility", "truck")))
+				and network.has_trace(unit.hex, str(unit.get("traceDrawMobility", "wheel")))
 		if legal:
 			result[unit.hex] = true
 	return result.keys()

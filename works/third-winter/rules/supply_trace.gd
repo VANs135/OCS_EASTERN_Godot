@@ -79,7 +79,7 @@ static func _gauge(graph: Dictionary, from: String, to: String, override := {}) 
 
 
 ## Kind is renamed to the work vocabulary: the series 'self-contained' source is the Axis Kessel.
-static func options_of(open: RefCounted, location: String, mobility := "truck") -> Array:
+static func options_of(open: RefCounted, location: String, mobility := "wheel") -> Array:
 	var result := []
 	for option: Dictionary in open.trace(location, mobility):
 		var copy := option.duplicate()
@@ -91,12 +91,12 @@ static func options_of(open: RefCounted, location: String, mobility := "truck") 
 
 ## One network per board snapshot; trace and coverage share its caches.
 static func trace_options(graph: Dictionary, position: Dictionary, side: String, weather: String,
-		location: String, draw_mobility := "truck") -> Array:
+		location: String, draw_mobility := "wheel") -> Array:
 	return options_of(network(graph, position, side, weather), location, draw_mobility)
 
 
 static func has_trace(graph: Dictionary, position: Dictionary, side: String, weather: String,
-		location: String, draw_mobility := "truck") -> bool:
+		location: String, draw_mobility := "wheel") -> bool:
 	return network(graph, position, side, weather).has_trace(location, draw_mobility)
 
 

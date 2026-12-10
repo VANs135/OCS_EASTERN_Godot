@@ -4,6 +4,8 @@ extends RefCounted
 ## OCS 6.2a–d terrain/side selection (packages/series/src/ground-terrain.ts).
 ## Costs are Variant: a number, "all" (motorised may not enter at all) or null (impassable).
 
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+
 
 ## Any impassable terrain makes the whole hex impassable; "all" wins over numbers.
 static func most_expensive(costs: Array) -> Variant:
@@ -35,9 +37,10 @@ static func select_cost(hex: Variant, hexside: Variant, routes: Array) -> Varian
 	return float(hex) + float(hexside)
 
 
-## 印刷 TEC 的移动列顺序为履带、卡车、步行。空白沿用 Dry；P 禁行。
+## 印刷 TEC 的移动列顺序为履带、轮式、步行。空白沿用 Dry；P 禁行。
+## 旧词 truck 在入口归一化为 wheel。
 static func chart_cost(row: Dictionary, weather: String, mobility: String) -> Variant:
-	var column := ["track", "truck", "leg"].find(mobility)
+	var column := ["track", "wheel", "leg"].find(UnitModel.normalize_mobility(mobility))
 	if column < 0:
 		return null
 	var dry: Array = row.get("dry", [])

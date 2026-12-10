@@ -9,6 +9,7 @@ const SupplyTrace := preload("res://works/third-winter/rules/supply_trace.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
 ## 数据里标记的键（`opening.rvgkMarkers`）：RVGK-1 在 C/D 图，RVGK-2 在 A/B 图。
@@ -373,8 +374,8 @@ static func release(state: Dictionary, data: Dictionary, box_id: String, placeme
 		counter["hex"] = str(entry.get("hex", ""))
 		counter.erase("rvgkBox")
 		counter["lastSide"] = side
-		# 3.5d B：所有 Truck/Track MA 的算子释放后免费加油（Single Unit Method）。
-		if _is_truck(state, data, unit_id):
+		# 3.5d B：所有轮式/履带 MA 的算子释放后免费加油（Single Unit Method）。
+		if _is_wheel_or_track(state, data, unit_id):
 			counter["fueled"] = true
 	next["rvgk"] = (state.get("rvgk", {}) as Dictionary).duplicate(true)
 	var log: Array = next.rvgk.get("releases", [])
@@ -470,19 +471,19 @@ static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: S
 	return independent_re <= HQ_RELEASE_RE * hq_count
 
 
-## 3.5d B：所有 Truck/Track 机动类型的算子释放后免费加油（按 Single Unit Method）。
-static func _is_truck(state: Dictionary, data: Dictionary, id: String) -> bool:
+## 3.5d B：所有轮式/履带机动类型的算子释放后免费加油（按 Single Unit Method）。
+static func _is_wheel_or_track(state: Dictionary, data: Dictionary, id: String) -> bool:
 	var unit: Dictionary = state.opening.units.get(id, {})
-	if str(unit.get("mobility", "")) in ["truck", "track"]:
+	if UnitModel.is_fuel_mobility(unit.get("mobility", "")):
 		return true
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 	var profile: Variant = definition.get("moveProfile")
-	if profile is Dictionary and str((profile as Dictionary).get("mobility", "")) in ["truck", "track"]:
+	if profile is Dictionary and UnitModel.is_fuel_mobility((profile as Dictionary).get("mobility", "")):
 		return true
 	var move_profile: Variant = definition.get("moveFaceProfile")
 	return move_profile is Dictionary \
-		and str((move_profile as Dictionary).get("mobility", "")) in ["truck", "track"]
+		and UnitModel.is_fuel_mobility((move_profile as Dictionary).get("mobility", ""))
 
 
 ## 军/师（含真实数据里的 formation 字段）都算“整建制”，不是 3.5d B 的独立单位。

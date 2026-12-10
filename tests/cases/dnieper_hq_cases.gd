@@ -70,9 +70,9 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 
 static func _check_network(expect: Callable, data: Dictionary) -> void:
 	var net := CampaignSupply.network(data, "soviet")
-	expect.call(not net.can_draw(HQ_HEX, OUT_OF_DRAW, "truck"),
+	expect.call(not net.can_draw(HQ_HEX, OUT_OF_DRAW, "wheel"),
 		"HQ 5 MP 内拖不到 %s" % OUT_OF_DRAW)
-	expect.call(net.can_draw(HQ_HEX, THROUGH_DUMP, "truck"),
+	expect.call(net.can_draw(HQ_HEX, THROUGH_DUMP, "wheel"),
 		"HQ 5 MP 内可拖 %s" % THROUGH_DUMP)
 	expect.call(net.in_throw_range(HQ, FAR_HEX), "战斗面 %s 在 HQ 投送内" % FAR_HEX)
 	expect.call(net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
@@ -91,7 +91,7 @@ static func _check_network(expect: Callable, data: Dictionary) -> void:
 	units[HQ]["mode"] = "strat"
 	var strat := CampaignSupply.network(data, "soviet", false, units)
 	expect.call(not strat.in_throw_range(HQ, HQ_HEX), "战略模式 HQ 连自身格都不投送")
-	expect.call(strat.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(strat.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"战略模式 HQ 作为战斗单位防守时可从补给站直拖")
 	expect.call(not strat.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"战略模式 HQ 不能投递补给")
@@ -113,28 +113,28 @@ static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void
 		"投送距离本身不受方面军边界截断（3.3b-C / 3.4a 仍看印刷距离）")
 	expect.call(not net.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"具象 throw 才受方面军边界限制")
-	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"同边界源可由 Assigned HQ 直拖")
-	expect.call(net.can_use_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(net.can_use_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"带单位 id 的 can_use_dump 同边界放行")
 	# 12.3b-C 只禁止战略 HQ 投送，不禁止它 draw；3.3b-E 的 Assigned HQ 边界仍约束 draw。
 	var strategic_state: Dictionary = record.state.duplicate(true)
 	strategic_state.opening.units[HQ]["mode"] = "strat"
 	var strategic := CampaignSupply.network_for(strategic_state, data, "soviet")
-	expect.call(strategic.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(strategic.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"战略 HQ 在同边界内仍可 draw")
 	strategic_state.campaign.frontBoundaries.ownership[THROUGH_DUMP] = 2
 	var strategic_across := CampaignSupply.network_for(strategic_state, data, "soviet")
-	expect.call(not strategic_across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(not strategic_across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"战略 HQ 也不能跨方面军边界 draw")
 	expect.call(_has_trace_via(net, FAR_HEX, HQ),
 		"trace 不受边界影响，仍可把 Assigned HQ 当抽象源")
 
 	record.state.campaign.frontBoundaries.ownership[THROUGH_DUMP] = 2
-	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(net.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"边界重划不反向改写已建好的补给网络快照")
 	var across := CampaignSupply.network_for(record.state, data, "soviet")
-	expect.call(not across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "truck", HQ),
+	expect.call(not across.can_draw_dump(HQ_HEX, THROUGH_DUMP, "wheel", HQ),
 		"Assigned HQ 不得跨边界直拖具象源")
 	expect.call(not across.can_use_dump_via(HQ, FAR_HEX, THROUGH_DUMP),
 		"跨边界源也不能经 HQ 投送")
@@ -170,7 +170,7 @@ static func _check_assigned_boundary(expect: Callable, data: Dictionary) -> void
 	var moat_net := CampaignSupply.network_for(moat_state, data, "soviet")
 	expect.call(not moat_net.can_use_dump_via(HQ, path_hex, THROUGH_DUMP),
 		"投送路径绕出方面军边界再绕回时被逐格拒绝")
-	expect.call(not moat_net.can_use_dump(path_hex, THROUGH_DUMP, "truck", FAR_UNIT),
+	expect.call(not moat_net.can_use_dump(path_hex, THROUGH_DUMP, "wheel", FAR_UNIT),
 		"单位经 HQ 使用补给也走逐格边界")
 
 

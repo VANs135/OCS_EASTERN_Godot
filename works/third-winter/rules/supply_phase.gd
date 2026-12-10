@@ -390,7 +390,7 @@ static func open_window(state: Dictionary, actor: String, data: Dictionary) -> D
 		var unit: Dictionary = state.units[id]
 		if not requires_supply(unit) or str(unit.get("side")) != actor:
 			continue
-		trace[id] = SupplyTrace.options_of(open, str(unit.hex), str(unit.get("traceDrawMobility", "truck")))
+		trace[id] = SupplyTrace.options_of(open, str(unit.hex), str(unit.get("traceDrawMobility", "wheel")))
 		var formation := str(unit.get("formation", ""))
 		if formation.is_empty():
 			continue

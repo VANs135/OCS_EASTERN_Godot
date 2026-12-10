@@ -9,6 +9,7 @@ const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const Activity := preload("res://works/third-winter/rules/ground_activity.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
 ## OCS v4.3 §6.1 / §14.8c — one normal single-counter ground move of src/match/scorpion-movement.ts.
@@ -125,7 +126,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_allowance", "该算子没有可用移动力")
 	# OCS v4.3 §6.1 — a combat counter with a mechanised face needs fuel before it can use that face.
 	# OCS v4.3 §12.5c — 批量油标记覆盖的算子不必再逐枚付油（`hasScorpionBulkFuel`）。
-	if not fuel_paid and unit.get("combat") == true and str(unit.get("mobility")) != "leg" \
+	if not fuel_paid and unit.get("combat") == true and UnitModel.is_fuel_mobility(unit.get("mobility")) \
 			and unit.get("fueled") != true and not Fuel.has_bulk_fuel(state, unit_id):
 		return _refuse("movement_fuel", "机械化战斗面需要先加油")
 	var moved: Array = state.get("moved", [])
@@ -141,9 +142,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var strategic := Modes.is_strategic(unit)
 	var graph: Dictionary = data.view.mapGraph
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
-	var truck := str(unit.get("mobility")) == "truck"
+	var wheel := UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel"
 	var from := str(unit.hex)
-	if continuation and paused.get("enteredHex") == true and truck and unnegated.has(from):
+	if continuation and paused.get("enteredHex") == true and wheel and unnegated.has(from):
 		return _refuse("movement_zoc", "卡车进入敌方控制区后不能继续移动")
 	var spent := 0.0
 	for index in path.size():
@@ -176,13 +177,13 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 						continuation or activity.airlifted.has(unit_id)) or not last:
 					return _refuse("movement_allowance", "移动力不足以走到该格")
 				spent = allowance
-		if not last and truck and unnegated.has(to):
-			return _refuse("movement_zoc", "卡车进入敌方控制区必须停下")
+		if not last and wheel and unnegated.has(to):
+			return _refuse("movement_zoc", "轮式单位进入敌方控制区必须停下")
 		from = to
 	if strategic:
 		# OCS 5.8b：战略模式移动必须在有追溯补给的格结束。
 		var network := SupplyPosition.trace_network(state, actor, data)
-		if not network.has_trace(from, str(unit.get("mobility", "truck"))):
+		if not network.has_trace(from, str(unit.get("mobility", "wheel"))):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
 	return {"ok": true, "spent": spent, "to": from}
 

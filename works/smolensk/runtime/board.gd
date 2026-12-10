@@ -102,7 +102,7 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 		if definition.has("throwRange"):
 			var key := "moveFace" if unit.get("moveMode") else "combatFace"
 			hqs.append({"id": unit.id, "hex": unit.hex, "throwRange": definition.throwRange[key],
-				"mobility": "truck"})
+				"mobility": "wheel"})
 	var controlled: Array = []
 	for hex: String in state.control:
 		if state.control[hex] == side:

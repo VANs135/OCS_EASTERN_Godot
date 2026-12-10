@@ -2,7 +2,7 @@ extends RefCounted
 
 ## 将两个算子母库共用的印刷字段转成通规盘面字段。
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
-const MOBILITY := {"white": "leg", "black": "truck", "red": "track", "yellow": "track"}
+const MOBILITY := {"white": "leg", "black": "wheel", "red": "track", "yellow": "track"}
 
 
 static func ground(piece: Dictionary, profile: Dictionary) -> Dictionary:

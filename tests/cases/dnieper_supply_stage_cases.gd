@@ -155,7 +155,7 @@ static func run(ctx: Dictionary) -> void:
 		var profile: Variant = definition.get("moveProfile")
 		if not profile is Dictionary:
 			continue
-		if not str((profile as Dictionary).get("mobility", "")) in ["truck", "track"]:
+		if not str((profile as Dictionary).get("mobility", "")) in ["wheel", "track"]:
 			continue
 		if not str(definition.get("name", "")).begins_with("Ge "):
 			continue

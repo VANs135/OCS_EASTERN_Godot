@@ -137,7 +137,7 @@ static func _extender_links(units: Dictionary, side: String) -> Array:
 			"id": id,
 			"hex": str(unit.get("hex", "")),
 			"range": float(head.get("range", 0)),
-			"mobility": str(head.get("kind", "truck")),
+			"mobility": str(head.get("kind", "wheel")),
 		})
 	return links
 

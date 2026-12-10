@@ -79,7 +79,7 @@ func can_use(unit: Dictionary, id: String, method: Dictionary = {}, unit_id := "
 		if str(unit.get("formation", "")) == "" or str(unit.get("formation")) != str(truck.get("formation", "")):
 			return false
 	var hex := str(unit.get("hex", ""))
-	var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "truck")))
+	var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "wheel")))
 	if method.has("headquartersId"):
 		return _network.can_use_dump_via(str(method.headquartersId), hex, str(from.hex))
 	if method.is_empty():

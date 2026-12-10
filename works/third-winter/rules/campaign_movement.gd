@@ -14,6 +14,7 @@ const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_bar
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SeriesTransport := preload("res://scripts/rules/series/transport_points.gd")
@@ -335,14 +336,14 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	if not reaction and str(cursor.get("phase", "")) == "exploitation" \
 			and unit.get("released", false) != true:
 		allowance *= 0.5
-	var mobility := str(profile.get("mobility", "leg"))
+	var mobility := UnitModel.normalize_mobility(profile.get("mobility", "leg"))
 	var strategic: bool = profile.mode == "strat"
 	var prior_spent := float(progress.get("transportSpent", {}).get(unit_id, 0)) if transport else 0.0
 	if allowance <= prior_spent:
 		return _refuse("movement_allowance", "该算子没有移动力")
-	# OCS 12.5a：只有"履带/卡车 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
-	if unit.get("combat") != false and mobility != "leg" and unit.get("fueled") != true:
-		return _refuse("movement_fuel", "履带/卡车 MP 的战斗单位需要先加油")
+	# OCS 12.5a：只有"履带/轮式 MP 的战斗单位"移动前要加油，纯运输单位与步行单位不需。
+	if unit.get("combat") != false and UnitModel.is_fuel_mobility(mobility) and unit.get("fueled") != true:
+		return _refuse("movement_fuel", "履带/轮式 MP 的战斗单位需要先加油")
 	var weather := "dry"
 	var weather_state: Variant = state.get("weather")
 	if weather_state is Dictionary:
@@ -477,7 +478,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 				return _refuse("movement_must_stop", "最低移动只能走到该格")
 		else:
 			spent += float(step)
-		if mobility == "truck" and zoc.has(to):
+		if mobility == "wheel" and zoc.has(to):
 			must_stop = true
 			if not last:
 				return _refuse("movement_zoc", "轮式单位进入敌方控制区必须停下")

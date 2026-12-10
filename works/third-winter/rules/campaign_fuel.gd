@@ -8,11 +8,12 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 
 const TYPE_FUEL := "fuel-campaign-unit"
 ## 未选单位时列出全部具象站，只用于总览，不参与距离判定。
-const DRAW_MOBILITY := "truck"
+const DRAW_MOBILITY := "wheel"
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -28,7 +29,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("fuel_unit", "请选择本方的地面算子")
 	if unit.get("combat") != true or str(unit.get("kind", "")) not in ["land", "hq"]:
 		return Result.failure("fuel_unit", "只有地面战斗算子需要燃油")
-	if str(unit.get("mobility", "leg")) == "leg":
+	if not UnitModel.is_fuel_mobility(unit.get("mobility", "leg")):
 		return Result.failure("fuel_not_needed", "步行单位不需要燃油")
 	if unit.get("fueled") == true or _has_bulk(state, unit_id):
 		return Result.failure("fuel_not_needed", "这枚算子已经加过油")

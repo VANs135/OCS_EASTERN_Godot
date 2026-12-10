@@ -21,7 +21,7 @@ static func run(ctx: Dictionary) -> void:
 	var extender_id := "test:extender:1"
 	state.units[extender_id] = {
 		"id": extender_id, "side": "axis", "definition": "test:extender", "hex": "s13.11",
-		"combat": false, "mobility": "truck", "allowance": 10, "stepsLost": 0,
+		"combat": false, "mobility": "wheel", "allowance": 10, "stepsLost": 0,
 		"transportCargoTokens": 2, "extender": {"range": 20, "asset": "test"},
 	}
 	var plan: Dictionary = Extender.displacements(state, "axis", [extender_id], bundle)[0]
@@ -59,7 +59,7 @@ static func run(ctx: Dictionary) -> void:
 	var capture_state: Dictionary = _base_state(bundle)
 	capture_state.units[extender_id] = {
 		"id": extender_id, "side": "axis", "definition": "test:extender", "hex": "s1.10",
-		"combat": false, "mobility": "truck", "allowance": 10, "stepsLost": 0,
+		"combat": false, "mobility": "wheel", "allowance": 10, "stepsLost": 0,
 		"transportCargoTokens": 2, "extender": {"range": 20, "asset": "test"},
 	}
 	var captured: Dictionary = Capture.resolve_entry(capture_state, "soviet", "s1.10",

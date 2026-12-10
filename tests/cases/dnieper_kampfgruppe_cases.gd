@@ -135,15 +135,15 @@ static func run(ctx: Dictionary) -> void:
 static func _data() -> Dictionary:
 	return {"view": {"catalog": {"definitions": {
 		"ger-truck-2": {"name": "Ge Test Truck 2", "side": "axis", "re": 2,
-			"moveProfile": {"mobility": "truck", "allowance": 6}},
+			"moveProfile": {"mobility": "wheel", "allowance": 6}},
 		"ger-truck-1": {"name": "Ge Test Truck 1", "side": "axis", "re": 1,
-			"moveProfile": {"mobility": "truck", "allowance": 6}},
+			"moveProfile": {"mobility": "wheel", "allowance": 6}},
 		"ger-truck-3": {"name": "Ge Test Truck 3", "side": "axis", "re": 3,
-			"moveProfile": {"mobility": "truck", "allowance": 6}},
+			"moveProfile": {"mobility": "wheel", "allowance": 6}},
 		"ger-leg": {"name": "Ge Test Leg", "side": "axis", "re": 2,
 			"moveProfile": {"mobility": "leg", "allowance": 4}},
 		"rum-truck": {"name": "Rum Test Truck", "side": "axis", "re": 2,
-			"moveProfile": {"mobility": "truck", "allowance": 6}},
+			"moveProfile": {"mobility": "wheel", "allowance": 6}},
 	}}}}
 
 

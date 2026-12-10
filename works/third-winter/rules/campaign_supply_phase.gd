@@ -509,7 +509,7 @@ static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tok
 			continue
 		if int(airbase.get("level", 0)) <= 0 and airbase.get("strip") != true:
 			continue
-		if not _free(occupied, side, hex) or not (network as RefCounted).has_trace(hex, "truck"):
+		if not _free(occupied, side, hex) or not (network as RefCounted).has_trace(hex, "wheel"):
 			continue
 		_add(sites, hex, side, 0, 2, true, "")
 	# 书明苏军补给城市/入口；B2.35 等按地图包登记的日期逐格开放。

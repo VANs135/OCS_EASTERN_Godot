@@ -108,7 +108,7 @@ static func _check_campaign_continuation(expect: Callable) -> void:
 	var record: Dictionary = Campaign.create_record(data.opening, 3, data).value
 	var state: Dictionary = record.state
 	var unit := {"side": "axis", "kind": "transport", "combat": false, "hex": "D14.3",
-		"definition": "transport:id:tp_008", "allowance": 45, "mobility": "truck", "transportCargoTokens": 11}
+		"definition": "transport:id:tp_008", "allowance": 45, "mobility": "wheel", "transportCargoTokens": 11}
 	state.opening.units["tp4"] = unit
 	state.cursor = {"phase": "movement", "phasing": "axis", "first": "axis"}
 	state.movementSegment = "movement"

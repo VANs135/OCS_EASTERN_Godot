@@ -117,11 +117,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -159,11 +159,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -331,11 +331,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -377,11 +377,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -419,11 +419,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -545,11 +545,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {
@@ -587,11 +587,11 @@
       },
       "moveStats": null,
       "moveProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "moveFaceProfile": {
-        "mobility": "truck",
+        "mobility": "wheel",
         "allowance": 45
       },
       "faces": {

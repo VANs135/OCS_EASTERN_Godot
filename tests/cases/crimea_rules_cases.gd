@@ -48,7 +48,7 @@ static func _map_cases(expect: Callable) -> void:
 	var lakes: Array = board.hexes.values().filter(func(row): return row.on_map and row.terrain == "Dry Lake")
 	var dry := Terrain.terrain_at(board, lakes.front().hex_id)
 	expect.call(dry.ok and dry.value.combatClass == "Very Close" and dry.value.barrageTerrain == "Open", "克里米亚干湖地形")
-	expect.call(Terrain.terrain_at(board, "F47.10", true).value.iceMovement == {"truck": 2, "track": 1, "leg": "-"},
+	expect.call(Terrain.terrain_at(board, "F47.10", true).value.iceMovement == {"wheel": 2, "track": 1, "leg": "-"},
 		"克里米亚条纹格用地图 TEC 的冰面 MP")
 	expect.call(Terrain.terrain_at(board, "F46.10", true).value.iceMovement != null, "克里米亚 Kolonka 地面格仍在条纹区")
 	for neighbor: String in ["46.10", "47.11"]:
@@ -142,7 +142,7 @@ static func _port_cases(expect: Callable) -> void:
 	port["kerchStriped"] = true
 	p = Ports.profile(port, facts)
 	expect.call(p.value.trace == "full" and p.value.shippingCapacityT == 0, "克里米亚条纹港遇冰只供追溯")
-	var cargo := [{"kind": "unit", "re": 2, "mobility": "truck"}, {"kind": "sp", "amount": 1}]
+	var cargo := [{"kind": "unit", "re": 2, "mobility": "wheel"}, {"kind": "sp", "amount": 1}]
 	expect.call(Ports.sea_cargo_equivalent(cargo, "axis") == 5.0
 		and Ports.sea_cargo_equivalent(cargo, "soviet") == 3.0, "克里米亚轴方重装备海运当量翻倍")
 

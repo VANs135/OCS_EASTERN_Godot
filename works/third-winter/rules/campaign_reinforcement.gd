@@ -555,10 +555,10 @@ static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airb
 			network = CampaignSupply.network_for(state, data, side)
 			# 逐机场问 has_trace 会每格重走 HQ/源头判定；先把该方的轮式覆盖算一遍，
 			# 之后全是字典查找。01 的轴心方 59 个机场原来要 1.8 秒。
-			(network as RefCounted).prepare_trace_coverage("truck")
+			(network as RefCounted).prepare_trace_coverage("wheel")
 		sites.append({"kind": "airbase", "side": side, "hex": hex,
 			"level": int(airbase.get("level", 0)),
-			"inTrace": (network as RefCounted).has_trace(hex, "truck")})
+			"inTrace": (network as RefCounted).has_trace(hex, "wheel")})
 	return sites
 
 
@@ -655,8 +655,8 @@ static func _counter(side: String, definition_id: String, definition: Dictionary
 	}
 	if kind == "hq":
 		counter["hqKind"] = hq_kind
-		counter["traceDrawMobility"] = "leg" if kessel else "truck"
+		counter["traceDrawMobility"] = "leg" if kessel else "wheel"
 		if typeof(throw_range) == TYPE_INT or typeof(throw_range) == TYPE_FLOAT:
 			counter["headquarters"] = {"throwRange": int(throw_range),
-				"mobility": "leg" if kessel else "truck", "kessel": kessel}
+				"mobility": "leg" if kessel else "wheel", "kessel": kessel}
 	return counter

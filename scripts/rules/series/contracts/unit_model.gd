@@ -6,7 +6,7 @@ extends RefCounted
 
 ## 条文要点（逐条对过 OCSv43_Rules_CN.pdf）：
 ##   §3.0  单位和标记：地面单位分战斗/非战斗两类，另有舰船、飞机与标记。
-##   §3.1a 移动类型由底色表示（步行/履带/轮式/半摩托化…），字段 `mobility`。
+##   §3.1a 移动类型由底色表示（步行/轮式/履带），字段 `mobility`。
 ##   §3.1d 行动值下方带黄点的单位不可被重建（13.5c）。
 ##   §3.2  战斗单位＝所有拥有战斗值的地面单位；两面是不同的模式（5.0）。
 ##   §3.2a 战斗类别看单位符号底色：装甲/机械化/其他。
@@ -28,6 +28,12 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 ## 旧数据/旧测试若写 armored/mechanized，读入时归一化，不改变盘面值。
 const CLASSES := ["armor", "mech", "other"]
 const CLASS_ALIASES := {"armored": "armor", "mechanized": "mech"}
+## §3.1a — 移动类型只有三种：徒步 leg、轮式 wheel、履带 track。
+## 旧数据里的 truck 是轮式卡车 MP 的写法，halftrack 是履带化半摩托化的写法；
+## 读入时归一化，新数据与新代码只写规范值。
+const MOBILITIES := ["leg", "wheel", "track"]
+const MOBILITY_ALIASES := {"truck": "wheel", "halftrack": "track",
+	"wheeled": "wheel", "tracked": "track"}
 ## 非战斗单位五类（§3.3）。
 const NONCOMBAT_KINDS := ["port", "airbase", "fortification", "transport-points", "supply-points"]
 ## definition 前缀 → §3.3 类别名。
@@ -59,9 +65,20 @@ static func kind_of(unit: Dictionary) -> String:
 	return parts[0] if parts.size() >= 2 else ""
 
 
-## §3.1a — 移动类型（步行 leg / 履带 track / 轮式 wheel / 卡车 truck …）；§3.1b 的"半摩托化"（轮子符号）落在 `halftrack`。
+## §3.1a — 移动类型只有 leg / wheel / track；旧词只作读入别名。
+static func normalize_mobility(value: Variant) -> String:
+	var raw := str(value).strip_edges().to_lower()
+	return str(MOBILITY_ALIASES.get(raw, raw))
+
+
+## §3.1a — 单位移动类型，读入时就归一化。
 static func mobility_of(unit: Dictionary) -> String:
-	return str(unit.get("mobility", ""))
+	return normalize_mobility(unit.get("mobility", ""))
+
+
+## §12.5a — 使用 Truck MP 或 Tracked MP 的战斗单位需要燃料；规范化为 wheel/track。
+static func is_fuel_mobility(value: Variant) -> bool:
+	return normalize_mobility(value) in ["wheel", "track"]
 
 
 ## §3.1 — 移动力上限（印刷 MA）；缺省 0。
@@ -181,6 +198,11 @@ static func validate(unit: Variant) -> Dictionary:
 		violations.append({"path": "allowance", "rule": "unit", "detail": "allowance 必须是数字"})
 	if unit.has("mobility") and not unit["mobility"] is String:
 		violations.append({"path": "mobility", "rule": "unit", "detail": "mobility 必须是字符串"})
+	elif unit.has("mobility"):
+		var normalized_mobility := normalize_mobility(unit["mobility"])
+		if not normalized_mobility.is_empty() and not MOBILITIES.has(normalized_mobility):
+			violations.append({"path": "mobility", "rule": "unit",
+				"detail": "mobility 应为 leg/wheel/track（兼容旧词 truck/halftrack）"})
 	if unit.has("combatClass"):
 		var raw_class := str(unit["combatClass"])
 		var normalized := str(CLASS_ALIASES.get(raw_class, raw_class))

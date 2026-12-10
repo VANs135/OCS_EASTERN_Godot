@@ -15,7 +15,7 @@ const HQ := {"side": "axis", "combat": true, "allowance": 0, "mobility": "leg",
 	"definition": "hq:id:4151", "printedRe": 1, "actionRating": 0, "strength": 2,
 	"combatClass": "other", "attackCapable": false,
 	"headquarters": {"throwRange": 2, "mobility": "leg", "kessel": true}}
-const TRUCK_POINTS := {"side": "axis", "combat": false, "allowance": 45, "mobility": "truck",
+const TRANSPORT_POINTS := {"side": "axis", "combat": false, "allowance": 45, "mobility": "wheel",
 	"definition": "transport:id:tp_003", "printedRe": 0, "actionRating": 0, "strength": 0,
 	"combatClass": "other", "attackCapable": false}
 
@@ -34,13 +34,15 @@ static func _test_basics(expect: Callable) -> void:
 	expect.call(Units.kind_of(INFANTRY) == "land", "definition 前缀就是类型")
 	expect.call(Units.kind_of({"definition": "nocolon"}) == "", "没有冒号就认不出类型")
 	expect.call(Units.mobility_of(INFANTRY) == "leg", "步行单位读 mobility")
+	expect.call(Units.normalize_mobility("truck") == "wheel", "旧词 truck 归一为轮式")
+	expect.call(Units.normalize_mobility("halftrack") == "track", "旧词 halftrack 归一为履带")
 	expect.call(Units.allowance_of(ARMOR) == 6, "印刷 MA 原样读")
 	expect.call(Units.allowance_of({}) == 0, "缺 MA 按 0")
 	expect.call(Units.rebuildable(INFANTRY), "默认可重建")
 	expect.call(not Units.rebuildable({"side": "axis", "noRebuild": true}), "黄点单位不可重建")
 	expect.call(Units.is_combat_unit(INFANTRY), "有战斗值就是战斗单位")
 	expect.call(Units.is_combat_unit(HQ), "指挥部算战斗单位")
-	expect.call(not Units.is_combat_unit(TRUCK_POINTS), "运输点数不是战斗单位")
+	expect.call(not Units.is_combat_unit(TRANSPORT_POINTS), "运输点数不是战斗单位")
 
 
 static func _test_classes(expect: Callable) -> void:
@@ -85,7 +87,7 @@ static func _test_special(expect: Callable) -> void:
 	var many: Array = Units.special_kinds({"headquarters": {}, "engineer": true})
 	expect.call(many.size() == 2, "可同时带多个特殊类别")
 	expect.call(Units.special_kinds({"railRepair": true}).has("rail-repair"), "轨道修理单位认 railRepair")
-	expect.call(Units.noncombat_kind(TRUCK_POINTS) == "transport-points", "运输点数归非战斗单位")
+	expect.call(Units.noncombat_kind(TRANSPORT_POINTS) == "transport-points", "运输点数归非战斗单位")
 
 
 static func _test_markers(expect: Callable) -> void:
@@ -100,6 +102,8 @@ static func _test_markers(expect: Callable) -> void:
 
 static func _test_validate(expect: Callable) -> void:
 	expect.call(Units.validate(INFANTRY).ok, "实库形状通过校验")
+	expect.call(Units.validate({"side":"axis","definition":"land:id:1","mobility":"truck"}).ok,
+		"旧词 truck 仍通过形状校验")
 	expect.call(Units.validate({"side": "axis", "definition": "land:id:1", "combatClass": "armored"}).ok,
 		"旧词 armored 仍通过校验")
 	expect.call(not Units.validate("x").ok, "单位必须是字典")

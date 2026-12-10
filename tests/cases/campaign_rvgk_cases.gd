@@ -104,7 +104,7 @@ static func _test_formation_entry_release(expect: Callable) -> void:
 		var definition := "transport:id:9" if index == 7 else "land:id:2"
 		state.opening.units["real%d" % (index + 1)] = {"side": "soviet", "kind": "land",
 			"definition": definition, "formation": "19.Tk", "hex": "D60.20",
-			"rvgkTurn": 1, "currentRe": 1, "stepsLost": 0, "mobility": "truck", "fueled": false}
+			"rvgkTurn": 1, "currentRe": 1, "stepsLost": 0, "mobility": "wheel", "fueled": false}
 	var partial_enter := Rvgk.enter(state, _data(), "RVGK-1", ["real1"], "soviet")
 	expect.call(partial_enter.errorCode == "campaign_rvgk_formation_partial",
 		"只让 19.Tk 的一枚算子入盒要被拒绝")

@@ -47,7 +47,7 @@ static func _check_cargo(expect: Callable) -> void:
 		{"kind": "unit", "re": 2.0, "mobility": "leg", "moveMa": 7}) == 2.0,
 		"步行单位 MA 超过 6 不折半")
 	expect.call(RailTransport.transport_equivalent(
-		{"kind": "unit", "re": 3.0, "mobility": "tracked", "moveMa": 4}) == 3.0,
+		{"kind": "unit", "re": 3.0, "mobility": "track", "moveMa": 4}) == 3.0,
 		"机械化单位按整 RE")
 	expect.call(RailTransport.transport_equivalent({"kind": "sp", "amount": 2.5}) == 2.5, "SP 按点数")
 	expect.call(RailTransport.transport_equivalent({"kind": "transportPoint", "size": 1}) == 1.0,
@@ -55,7 +55,7 @@ static func _check_cargo(expect: Callable) -> void:
 
 	var cargo := [
 		{"kind": "unit", "re": 1.0, "mobility": "leg", "moveMa": 4},
-		{"kind": "unit", "re": 1.0, "mobility": "truck", "moveMa": 6},
+		{"kind": "unit", "re": 1.0, "mobility": "wheel", "moveMa": 6},
 	]
 	var single := RailTransport.capacity_cost(cargo, false, false)
 	expect.call(single.equivalent == 1.5 and single.factor == 1.0 and single.cost == 1.5,

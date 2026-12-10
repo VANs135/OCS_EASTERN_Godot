@@ -713,7 +713,7 @@ static func _check_front_barrage(expect: Callable, source: Dictionary) -> void:
 		return
 	var front_id := str(data.campaign.fronts[0].hqId)
 	var army := {"hex": origin, "side": "soviet", "kind": "hq", "hqKind": "army", "combat": true,
-		"headquarters": {"throwRange": 10, "mobility": "truck"}}
+		"headquarters": {"throwRange": 10, "mobility": "wheel"}}
 	var gun := {"hex": origin, "side": "soviet", "kind": "land", "combat": true, "mobility": "leg",
 		"mode": "combat", "definition": "test:front-gun", "printedRe": 1, "printedSteps": 1}
 	var enemy := {"hex": center, "side": "axis", "kind": "land", "combat": true,

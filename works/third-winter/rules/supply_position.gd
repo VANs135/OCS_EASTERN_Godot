@@ -36,7 +36,7 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 	for row: Dictionary in friendly:
 		anchors[row.unit.hex] = true
 	var raw_zoc := enemy_zoc(units, side, data)
-	# §4.5a-B/D — truck and rail trace are negated by a friendly combat unit's own hex.
+	# §4.5a-B/D — 轮式和铁路 trace 会被友方战斗单位所在格切断。
 	var unnegated := SeriesZoc.unnegated(raw_zoc, anchors)
 	var headquarters := []
 	for row: Dictionary in friendly:

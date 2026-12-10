@@ -9,7 +9,7 @@ const Series := preload("res://scripts/rules/series/terrain_cost.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const SeriesEngineering := preload("res://scripts/rules/series/engineering.gd")
 
-const MOBILITY_INDEX := {"track": 0, "truck": 1, "leg": 2}
+const MOBILITY_INDEX := {"track": 0, "wheel": 1, "leg": 2}
 
 const DRY := {
 	"Open": [1, 1, 1], "Hills": [1, 2, 1], "Woods": [2, 3, 1], "Forest": [3, 4, 2],
@@ -39,8 +39,8 @@ const TEC := {
 	"mobilityIndex": MOBILITY_INDEX,
 	"hexside": {"minorDry": MINOR_DRY, "minorFreeze": MINOR_FREEZE,
 		"majorDry": MAJOR_DRY, "majorFreeze": MAJOR_FREEZE},
-	"route": {"roadMudTruck": 2, "roadMud": 1, "roadDefault": 0.5,
-		"otherMudTruck": 4, "otherDefault": 1},
+	"route": {"roadMudWheel": 2, "roadMud": 1, "roadDefault": 0.5,
+		"otherMudWheel": 4, "otherDefault": 1},
 }
 
 

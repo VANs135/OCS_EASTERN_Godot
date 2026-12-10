@@ -96216,7 +96216,7 @@
    "blocked_kind": "kerch_strait",
    "foreign_label": "open",
    "kerch_ice_move": {
-    "truck": 2,
+    "wheel": 2,
     "track": 1,
     "leg": "-"
    },
@@ -98251,7 +98251,7 @@
    "blocked_kind": "kerch_strait",
    "foreign_label": "water",
    "kerch_ice_move": {
-    "truck": 2,
+    "wheel": 2,
     "track": 1,
     "leg": "-"
    }
@@ -100298,7 +100298,7 @@
    "blocked_kind": "kerch_strait",
    "foreign_label": "water",
    "kerch_ice_move": {
-    "truck": 2,
+    "wheel": 2,
     "track": 1,
     "leg": "-"
    }
@@ -102317,7 +102317,7 @@
    "blocked_kind": "kerch_strait",
    "foreign_label": "open",
    "kerch_ice_move": {
-    "truck": 2,
+    "wheel": 2,
     "track": 1,
     "leg": "-"
    }
@@ -102379,7 +102379,7 @@
    "blocked_kind": "kerch_strait",
    "foreign_label": "open",
    "kerch_ice_move": {
-    "truck": 2,
+    "wheel": 2,
     "track": 1,
     "leg": "-"
    }

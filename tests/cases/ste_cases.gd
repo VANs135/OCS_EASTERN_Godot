@@ -58,7 +58,7 @@ static func _check_campaign_special(expect: Callable) -> void:
 	state.weather = {"ground": "dry"}
 	var network := CampaignSupply.network_for(state, data, "soviet")
 	network.connect_sources()
-	expect.call("B18.15" in network.draw_sources("B18.15", "truck"), "已接通的特殊延补队在通规补给网成为补给源并结束搜索")
+	expect.call("B18.15" in network.draw_sources("B18.15", "wheel"), "已接通的特殊延补队在通规补给网成为补给源并结束搜索")
 	var projection := DnieperView.project({"state": state, "revision": 0}, {}, data, "soviet")
 	var menu := DnieperMenu.build(state, {}, data, "soviet", "B18.15", STE_ONE, 0)
 	expect.call(projection.roster.any(func(row: Dictionary) -> bool: return row.id == STE_ONE)
@@ -121,7 +121,7 @@ static func _check_deploy(expect: Callable, bundle: Dictionary) -> void:
 ## 12.7 / 13.3c：地图上的 STE 作为卡车延补队进入补给事实。
 static func _check_supply(expect: Callable, bundle: Dictionary, units: Dictionary) -> void:
 	var links: Array = Extender.ste_links(units, "soviet")
-	expect.call(links.size() == 1 and links[0].get("range") == 20.0 and links[0].get("mobility") == "truck",
+	expect.call(links.size() == 1 and links[0].get("range") == 20.0 and links[0].get("mobility") == "wheel",
 		"地图上的 STE 按 20MP 卡车延补队参与 trace")
 	var position: Dictionary = SupplyPosition.position(units, {}, "soviet", bundle)
 	var found := false
@@ -183,7 +183,7 @@ static func _check_axis_entry(expect: Callable, bundle: Dictionary) -> void:
 
 ## 12.7a / 3.6：STE 不能当运输点数合并，苏军没有转换通道。
 static func _check_no_conversion(expect: Callable, bundle: Dictionary) -> void:
-	var ste_facts := {"side": "soviet", "hex": DEPLOY_HEX, "mobility": "truck", "allowance": 20,
+	var ste_facts := {"side": "soviet", "hex": DEPLOY_HEX, "mobility": "wheel", "allowance": 20,
 		"isOrganicTruck": false, "isExtender": true, "combat": false}
 	expect.call(TransportPoints.mergeable(ste_facts, ste_facts) == false, "3.6 STE 不能与运输点数合并")
 
@@ -316,7 +316,7 @@ static func _check_campaign_group(expect: Callable, bundle: Dictionary) -> void:
 		and permitted.value.opening.units[ids[0]].get("extender") is Dictionary,
 		"已有一枚同面值算子时仍可用另五个已给点数组成延补队")
 	var mixed := state.duplicate(true)
-	mixed.opening.units[ids[4]].merge({"definition": "transport:id:tp_003", "mobility": "truck", "allowance": 45}, true)
+	mixed.opening.units[ids[4]].merge({"definition": "transport:id:tp_003", "mobility": "wheel", "allowance": 45}, true)
 	var rejected_mixed := CampaignExtenders.apply(mixed, "axis", {"type": CampaignExtenders.FORM, "unitIds": ids}, bundle)
 	expect.call(rejected_mixed.get("errorCode") == "extender_group", "同格凑够 5 点但混有不同类型时仍拒绝")
 	var movers := bundle.view.mapGraph.neighbors.get(home, []) as Array

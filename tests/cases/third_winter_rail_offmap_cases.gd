@@ -75,7 +75,7 @@ static func _fixture_state(with_unit := false) -> Dictionary:
 	var units := {}
 	if with_unit:
 		units["u1"] = {"id": "u1", "side": "axis", "kind": "land", "combat": true, "hex": "h1",
-			"mode": "move", "moveMode": true, "currentRe": 2, "printedRe": 2, "mobility": "truck",
+			"mode": "move", "moveMode": true, "currentRe": 2, "printedRe": 2, "mobility": "wheel",
 			"moveMa": 8, "allowance": 8}
 	return {
 		"kind": "playing",

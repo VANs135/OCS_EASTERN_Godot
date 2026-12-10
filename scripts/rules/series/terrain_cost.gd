@@ -7,16 +7,27 @@ extends RefCounted
 ##
 ## tec 形状：
 ##   {
-##     "costs": {ground: {terrain: [track, truck, leg]}},   # 格内取费，值可为数字/"all"/null
+##     "costs": {ground: {terrain: [track, wheel, leg]}},   # 格内取费，值可为数字/"all"/null
 ##     "mobilityIndex": {mobility: 0..2},
 ##     "hexside": {"minorDry": [..], "minorFreeze": [..],
 ##                 "majorDry": [..], "majorFreeze": [..]},  # 未列名格边按 0 计
-##     "route": {"roadMudTruck": 2, "roadMud": 1, "roadDefault": 0.5,
-##               "otherMudTruck": 4, "otherDefault": 1},
+##     "route": {"roadMudWheel": 2, "roadMud": 1, "roadDefault": 0.5,
+##               "otherMudWheel": 4, "otherDefault": 1},
 ##   }
 
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const GroundTerrain := preload("res://scripts/rules/series/ground_terrain.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+
+
+static func _mobility_index(tec: Dictionary, mobility: String) -> int:
+	var indexes: Dictionary = tec.get("mobilityIndex", {})
+	var canonical := UnitModel.normalize_mobility(mobility)
+	if indexes.has(canonical):
+		return int(indexes[canonical])
+	if indexes.has(mobility):
+		return int(indexes[mobility])
+	return -1
 
 
 static func edge_key(a: String, b: String) -> String:
@@ -30,9 +41,12 @@ static func edge_between(graph: Dictionary, from: String, to: String) -> Variant
 ## §6.2 — 格内取费：任一不可通行即整格不可通行，"all" 优先于数字。
 static func cell_cost(tec: Dictionary, terrains: Array, mobility: String, ground: String,
 		data: Dictionary = {}) -> Variant:
+	var index := _mobility_index(tec, mobility)
+	if index < 0:
+		return null
 	var column: Array = []
 	for terrain: String in terrains:
-		column.append(tec.costs[ground].get(terrain)[tec.mobilityIndex[mobility]])
+		column.append(tec.costs[ground].get(terrain)[index])
 	var rules := SeriesRules.implementation(data, SeriesRules.GROUND_TERRAIN)
 	return rules.most_expensive(column)
 
@@ -40,7 +54,10 @@ static func cell_cost(tec: Dictionary, terrains: Array, mobility: String, ground
 ## §6.1d — 格边与路线：可用路线替代格内取费；否则格内 + 格边，被不可通行封顶。
 static func ordinary_cost(tec: Dictionary, terrains: Array, barrier: String, routes: Array,
 		mobility: String, ground: String, data: Dictionary = {}) -> Variant:
-	var index: int = tec.mobilityIndex[mobility]
+	var index := _mobility_index(tec, mobility)
+	if index < 0:
+		return null
+	var canonical := UnitModel.normalize_mobility(mobility)
 	var hexside: Variant = 0
 	if barrier == "minor":
 		hexside = (tec.hexside.minorFreeze if ground == "freeze" else tec.hexside.minorDry)[index]
@@ -52,11 +69,11 @@ static func ordinary_cost(tec: Dictionary, terrains: Array, barrier: String, rou
 	for route: String in routes:
 		if route == "road":
 			if ground == "mud":
-				route_costs.append(tec.route.roadMudTruck if mobility == "truck" else tec.route.roadMud)
+				route_costs.append(tec.route.roadMudWheel if canonical == "wheel" else tec.route.roadMud)
 			else:
 				route_costs.append(tec.route.roadDefault)
 		else:
-			route_costs.append(tec.route.otherMudTruck if ground == "mud" and mobility == "truck"
+			route_costs.append(tec.route.otherMudWheel if ground == "mud" and canonical == "wheel"
 				else tec.route.otherDefault)
 	var rules := SeriesRules.implementation(data, SeriesRules.GROUND_TERRAIN)
 	return rules.select_cost(cell_cost(tec, terrains, mobility, ground, data), hexside, route_costs)

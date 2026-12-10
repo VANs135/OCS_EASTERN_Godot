@@ -7,6 +7,7 @@ const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const Stock := preload("res://works/third-winter/rules/sp_payment.gd")
 const Extender := preload("res://works/third-winter/rules/extender.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const FORM := "form-campaign-extender"
 const DISMANTLE := "dismantle-campaign-extender"
@@ -175,8 +176,8 @@ static func _formation_plan(state: Dictionary, actor: String, ids: Variant, data
 	var plan := Series.formation(rows)
 	if not plan.ok:
 		return plan
-	var kind: String = plan.value.transportType
-	if actor == "soviet" and kind == "truck":
+	var kind: String = UnitModel.normalize_mobility(plan.value.transportType)
+	if actor == "soviet" and kind == "wheel":
 		return Result.failure("extender_forbidden", "第三冬苏军卡车延补队按 STE 专规处理")
 	var catalog := _catalog(data)
 	var definitions: Dictionary = catalog.get("definitions", {})

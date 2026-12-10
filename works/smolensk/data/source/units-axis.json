@@ -70,10 +70,10 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {
         "combat": {
@@ -205,11 +205,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -250,11 +250,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -295,11 +295,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -344,7 +344,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -389,7 +389,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -432,11 +432,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -479,11 +479,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -532,7 +532,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -576,11 +576,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -616,11 +616,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -661,11 +661,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -710,7 +710,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -798,11 +798,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -845,11 +845,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -898,7 +898,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -942,11 +942,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -982,11 +982,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1027,11 +1027,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1072,11 +1072,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1121,7 +1121,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1166,7 +1166,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1209,11 +1209,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1256,11 +1256,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1309,7 +1309,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1353,11 +1353,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1393,11 +1393,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1438,11 +1438,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1483,11 +1483,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1532,7 +1532,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1575,11 +1575,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1622,11 +1622,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1675,7 +1675,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1719,11 +1719,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1759,11 +1759,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1804,11 +1804,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1849,11 +1849,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -1943,7 +1943,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -1986,11 +1986,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2033,11 +2033,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2130,11 +2130,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2170,11 +2170,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2215,11 +2215,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2260,11 +2260,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2309,7 +2309,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2354,7 +2354,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2397,11 +2397,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2444,11 +2444,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2497,7 +2497,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2541,11 +2541,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2581,11 +2581,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2626,11 +2626,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2671,11 +2671,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2720,7 +2720,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2765,7 +2765,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2808,11 +2808,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2855,11 +2855,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -2908,7 +2908,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2952,11 +2952,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -2992,11 +2992,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3037,11 +3037,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3082,11 +3082,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3131,7 +3131,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3176,7 +3176,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3219,11 +3219,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3266,11 +3266,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3319,7 +3319,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3363,11 +3363,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3403,11 +3403,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3448,11 +3448,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3493,11 +3493,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3542,7 +3542,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3587,7 +3587,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3630,11 +3630,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3677,11 +3677,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3730,7 +3730,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3774,11 +3774,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3818,7 +3818,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3863,7 +3863,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -3906,11 +3906,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -3953,11 +3953,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4006,7 +4006,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4050,11 +4050,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4094,7 +4094,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4139,7 +4139,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4182,11 +4182,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4229,11 +4229,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4282,7 +4282,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4326,11 +4326,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4368,11 +4368,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4417,7 +4417,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4462,7 +4462,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4505,11 +4505,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4558,7 +4558,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4602,11 +4602,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4646,7 +4646,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4691,7 +4691,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4734,11 +4734,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4781,11 +4781,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -4834,7 +4834,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4878,11 +4878,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4922,7 +4922,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -4967,7 +4967,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5010,11 +5010,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -5057,11 +5057,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -5110,7 +5110,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5154,11 +5154,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5198,7 +5198,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5243,7 +5243,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5288,7 +5288,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -5331,11 +5331,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -5378,11 +5378,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -5431,7 +5431,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -7264,11 +7264,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7307,11 +7307,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7350,11 +7350,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7393,11 +7393,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7436,11 +7436,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7479,11 +7479,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7522,11 +7522,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7565,11 +7565,11 @@
       "rebuildable": false,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7608,11 +7608,11 @@
       "rebuildable": false,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7653,11 +7653,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "mech",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7696,11 +7696,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7739,11 +7739,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7782,11 +7782,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7825,11 +7825,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7868,11 +7868,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -7915,7 +7915,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -7954,11 +7954,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "armor",
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {
         "combat": {
@@ -8001,7 +8001,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8044,7 +8044,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8091,7 +8091,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8135,7 +8135,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8182,7 +8182,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8230,7 +8230,7 @@
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8274,11 +8274,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8325,11 +8325,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8376,11 +8376,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8427,11 +8427,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8478,11 +8478,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8529,11 +8529,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8580,11 +8580,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8631,11 +8631,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
         "combat": "leg",
-        "move": "truck"
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8682,11 +8682,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8734,11 +8734,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8786,11 +8786,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8838,11 +8838,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8890,11 +8890,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8942,11 +8942,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -8994,11 +8994,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9046,11 +9046,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9098,11 +9098,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9150,11 +9150,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9202,11 +9202,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9254,11 +9254,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9306,11 +9306,11 @@
       "rebuildable": true,
       "classes": {
         "combatClass": "other",
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9353,10 +9353,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9418,11 +9418,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck",
-        "move": "truck"
+        "combat": "wheel",
+        "move": "wheel"
       },
       "factors": {
         "combat": {
@@ -9456,10 +9456,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9468,7 +9468,7 @@
       },
       "noncombatDetails": {
         "transport": 1,
-        "transportKind": "truck",
+        "transportKind": "wheel",
         "splittable": true
       },
       "status": "verified"
@@ -9491,10 +9491,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9503,7 +9503,7 @@
       },
       "noncombatDetails": {
         "transport": 2,
-        "transportKind": "truck",
+        "transportKind": "wheel",
         "splittable": true
       },
       "status": "verified"
@@ -9526,10 +9526,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9538,7 +9538,7 @@
       },
       "noncombatDetails": {
         "transport": 3,
-        "transportKind": "truck",
+        "transportKind": "wheel",
         "splittable": true
       },
       "status": "verified"
@@ -9561,10 +9561,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9573,7 +9573,7 @@
       },
       "noncombatDetails": {
         "transport": 4,
-        "transportKind": "truck",
+        "transportKind": "wheel",
         "splittable": true
       },
       "status": "verified"
@@ -9596,10 +9596,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "truck"
+        "movementClass": "wheel"
       },
       "mobilityByFace": {
-        "combat": "truck"
+        "combat": "wheel"
       },
       "factors": {
         "combat": {
@@ -9608,7 +9608,7 @@
       },
       "noncombatDetails": {
         "transport": 5,
-        "transportKind": "truck",
+        "transportKind": "wheel",
         "splittable": true
       },
       "status": "verified"
@@ -9806,10 +9806,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -9835,10 +9835,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -9864,10 +9864,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -9893,11 +9893,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -9964,10 +9964,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -9993,11 +9993,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -10035,11 +10035,11 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked",
-        "move": "tracked"
+        "combat": "track",
+        "move": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -10077,10 +10077,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {
@@ -10106,10 +10106,10 @@
       "attackValueBracketed": false,
       "rebuildable": true,
       "classes": {
-        "movementClass": "tracked"
+        "movementClass": "track"
       },
       "mobilityByFace": {
-        "combat": "tracked"
+        "combat": "track"
       },
       "factors": {},
       "noncombatDetails": {

@@ -77,7 +77,7 @@ static func declare(state: Dictionary, actor: String, action: Dictionary, data: 
 				and (unit.get("exploit", false) != true or airlifted.has(id)):
 			return Result.failure("combat_attacker_eligible", "未释放预备不能在 exploitation 攻击：%s" % id)
 		if TerrainCost.step_cost(map_graph, str(unit.get("hex", "")), target,
-				str(unit.get("mobility", "truck")), weather, true, data) == null:
+				str(unit.get("mobility", "wheel")), weather, true, data) == null:
 			return Result.failure("combat_attacker_path", "攻方单位无路可达目标格：%s" % id)
 	var defenders: Array = []
 	for id: String in state.get("units", {}):

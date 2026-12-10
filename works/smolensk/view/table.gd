@@ -366,7 +366,7 @@ func _inspection_drawer() -> void:
 			_rule()
 			for item: Dictionary in _game.catalog.documents.terrainChart.tec.features:
 				var costs: Array[String] = []
-				for mobility: String in ["track", "truck", "leg"]:
+				for mobility: String in ["track", "wheel", "leg"]:
 					var point: Dictionary = item.mp[mobility]
 					costs.append(str(point.get("value", {"prohibited": "禁", "all": "全", "otherTerrain": "—"}.get(point.kind, "—"))))
 				_kv(TERRAIN_NAMES.get(item.feature, item.feature), "     /     ".join(costs))

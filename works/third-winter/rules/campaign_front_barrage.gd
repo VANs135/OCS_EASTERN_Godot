@@ -208,7 +208,7 @@ static func command_hexes(state: Dictionary, data: Dictionary, start: String) ->
 			for hex: String in neighbors.get(source, []):
 				if visited.has(hex) or hex in facts.enemyCombat or hex in facts.unnegatedEnemyZoc:
 					continue
-				if TerrainCost.step_cost(graph, source, hex, "truck", weather, true, data) == null:
+				if TerrainCost.step_cost(graph, source, hex, "wheel", weather, true, data) == null:
 					continue
 				visited[hex] = true
 				next.append(hex)

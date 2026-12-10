@@ -12,6 +12,8 @@ const STATUS_IN_SUPPLY := "inSupply"
 const STATUS_CAN_EAT_OFF_MAP := "canEatOffTheMap"
 const STATUS_OUT_OF_SUPPLY := "outOfSupply"
 
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+
 
 ## 12.9a/b：非战斗单位不参加追溯补给；指挥部按战斗单位处理。
 static func requires_trace_supply(unit: Dictionary) -> bool:
@@ -20,15 +22,15 @@ static func requires_trace_supply(unit: Dictionary) -> bool:
 	return unit.get("combat") == true
 
 
-## 12.5a：只有轮式/履带/半履带机动的战斗单位需要燃料；
-## 步行、卡车、舰船、飞机、补给单位一律不需要。判据与 `fuel.needs_fuel` 同口径。
-const FUEL_MOBILITIES := ["wheel", "track", "halftrack"]
+## 12.5a：使用 Truck MP 或 Tracked MP 的战斗单位需要燃料；
+## 步行、非战斗运输、舰船、飞机、补给单位一律不需要。判据与 `fuel.needs_fuel` 同口径。
+const FUEL_MOBILITIES := ["wheel", "track"]
 
 
 static func requires_fuel(unit: Dictionary) -> bool:
 	if not requires_trace_supply(unit):
 		return false
-	return FUEL_MOBILITIES.has(str(unit.get("mobility", "")))
+	return UnitModel.normalize_mobility(unit.get("mobility", "")) in FUEL_MOBILITIES
 
 
 ## 12.6c–d / 12.9a：补给状态四档分类，与 Smolensk `UnitSupplyAssessment.status` 同字面。

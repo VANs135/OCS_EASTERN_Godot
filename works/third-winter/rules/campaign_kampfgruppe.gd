@@ -4,7 +4,7 @@ extends RefCounted
 ## 标记池为 4 个具名标记（Balck / Breith / Hube / Vorman），载体数据在数据包
 ## `opening.kgMarkers`，缺省时按池中 4 枚处理。
 ## 规则落点：
-## - 只有与标记同格的单位在 KG 内；单位须为德军且移动面 MA 为 Truck/Track（不必处于该模式）。
+## - 只有与标记同格的单位在 KG 内；单位须为德军且移动面 MA 为轮式/履带（不必处于该模式）。
 ## - 一个 KG 最多 3 RE 再加一个连；密度最多按 3 RE 计（不足按实际）。
 ## - 移动阶段把标记放到合格单位上；单位自由进出，但始终至少一个合格单位同格；
 ##   后续任一轴心移动阶段可自愿收回，最后一个单位被消灭时立即收回。
@@ -13,6 +13,7 @@ extends RefCounted
 ## 数据缺口：单位表没有连级字段，这里以“RE=1 的合格单位”代理那个连，其余 RE 计入 3 RE 上限。
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
@@ -294,7 +295,7 @@ static func place_supply(state: Dictionary, actor: String, marker_id: String) ->
 	return Result.success(next)
 
 
-## 德军判定沿用导出包的单位名首词（Ge）；移动面 MA 类型须为 Truck/Track。
+## 德军判定沿用导出包的单位名首词（Ge）；移动面 MA 类型须为轮式/履带。
 static func eligible(unit: Dictionary, data: Dictionary) -> bool:
 	if str(unit.get("side", "")) != "axis":
 		return false
@@ -305,7 +306,7 @@ static func eligible(unit: Dictionary, data: Dictionary) -> bool:
 	var profile: Variant = definition.get("moveProfile")
 	if not profile is Dictionary:
 		return false
-	return str((profile as Dictionary).get("mobility", "")) in ["truck", "track"]
+	return UnitModel.is_fuel_mobility((profile as Dictionary).get("mobility", ""))
 
 
 ## 2.4e 放置/收回只在轴心的移动阶段（常规移动段）。

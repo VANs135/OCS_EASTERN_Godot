@@ -11,12 +11,14 @@ const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Stacking := preload("res://scripts/rules/series/stacking.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
 static func available(state: Dictionary, side: String, unit: Dictionary) -> bool:
 	return state.get("kind") == "playing" and Turn.actor(state) == side and state.cursor.phase == Phase.MOVEMENT \
 		and unit.get("side") == side and unit.get("movementSupported", true) and unit.get("combat", false) \
-		and unit.get("mobility") in ["leg", "track", "truck"] and Activity.can_move(unit, Phase.MOVEMENT) \
+		and UnitModel.MOBILITIES.has(UnitModel.normalize_mobility(unit.get("mobility", ""))) \
+		and Activity.can_move(unit, Phase.MOVEMENT) \
 		and (not Modes.has_reserve_marker(unit) or unit.get("released", false)) \
 		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
 
@@ -46,7 +48,7 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 		if state.openingAirbases[hex].side != side:
 			blocked[hex] = true
 	var stops := {}
-	if unit.mobility == "truck":
+	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
 		for hex: String in Zoc.unnegated(Zoc.enemy_zoc(state.units, side, board.neighbors), friends):
 			stops[hex] = true
 	var limit := Activity.allowance(unit, Phase.MOVEMENT)

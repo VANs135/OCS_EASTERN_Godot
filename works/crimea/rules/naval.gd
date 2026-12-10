@@ -47,7 +47,7 @@ static func transport(facts: Dictionary) -> Dictionary:
 	var late: bool = facts.get("era") == "1943-44"
 	if facts.get("side") != "soviet" or (facts.get("cargoKind") == "unit" \
 			and ((not late and facts.get("mode") != "move") \
-			or facts.get("mobility") not in (["leg", "truck"] if late else ["leg"]))):
+			or facts.get("mobility") not in (["leg", "wheel"] if late else ["leg"]))):
 		return Result.failure("crimea:naval-transport", "运输舰仅装载符合年代与机动类型的苏军单位或补给")
 	return Result.success({"rangeHexes": 20, "embarkedSupplyUsable": false,
 		"rebuildAfterUnloadOrLoss": int(facts.get("turn", 0)) + 9 if late else null,

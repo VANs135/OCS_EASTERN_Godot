@@ -12,6 +12,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const TYPE_OVERRUN := "declare-campaign-overrun"
 
@@ -135,7 +136,8 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 ## 8.1c：只用目的格与格边取费，公路/桥梁不参与（routes 为空）。
 static func entry_cost(graph: Dictionary, from: String, to: String, mobility: String,
 		weather: String, data: Dictionary = {}) -> Variant:
-	if not (mobility in ["track", "truck", "leg"]):
+	mobility = UnitModel.normalize_mobility(mobility)
+	if not (mobility in ["track", "wheel", "leg"]):
 		return null
 	var edge: Variant = TerrainCost.edge_between(graph, from, to)
 	if edge == null:

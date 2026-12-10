@@ -115,7 +115,7 @@ func move_plan(id: String) -> Dictionary:
 	var enemy: String = Phase.other_side(side)
 	var foes: Dictionary = board.combat_hexes(state, enemy)
 	var stops: Array = Zoc.unnegated(Zoc.enemy_zoc(state.units, side, board.neighbors),
-		board.combat_hexes(state, side)) if unit.mobility == "truck" else []
+		board.combat_hexes(state, side)) if unit.mobility == "wheel" else []
 	var paths := {from: [from]}
 	var best := {from: 0.0}
 	var allowed := func(hex: String) -> bool:

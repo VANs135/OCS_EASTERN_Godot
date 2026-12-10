@@ -2,7 +2,7 @@ extends RefCounted
 
 ## OCS v4.3 §14.8b-c — Trainbusting markers only impede the opposing side.
 ## A marker affects its own hex for leg movement, and its own plus adjacent hexes for
-## truck/mechanised/rail movement. `neighbors` is the map-library adjacency dictionary.
+## wheel/mechanised/rail movement. `neighbors` is the map-library adjacency dictionary.
 
 
 static func in_zone(markers: Variant, side: String, hex: String, neighbors: Dictionary,

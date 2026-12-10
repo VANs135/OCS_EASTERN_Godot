@@ -12,7 +12,7 @@
     "charts-crt.json": "5f2d5ddbe19311afbcfef234fc9ee933ca590f1f1ba2c5c019ed1fae6d48993b",
     "charts-supply-repl.json": "36b0c6c47f2b5fd18174142763f2e5becdb77be463cdfe1f3e14a2f9a68df8fc",
     "charts-tables.json": "8667a53da81d8ce3bb9547964995609ed835ecec2c7dd6421eed916968d22a02",
-    "charts-tec.json": "2c19b2647cb8309a3cd42e99efb975c1554c1df577ec82361f128b04164c0c9a",
+    "charts-tec.json": "70ab62c9c3881876f8b41efa0f493b9684900af72fbe3d0e43eaec500487e618",
     "formations.json": "461c33f820f2d6626c8f818c3871db95458ce3fe64cc85720bd49f98b947c6ba",
     "map-config.json": "2c36dfdab0cf769b959675989f64208a2225fa2c7c119c18a907cf0e4b2b2f93",
     "map-layers.json": "c580edfcc4951970264419a08a2395db494333a972b8444ad08d389bc391e6d8",
@@ -21,7 +21,7 @@
     "rules-constants.json": "8290a3dc91ccdcaa89fb649985b2a99f83df9014d8d0374ece25c7aae3d3ad77",
     "scenario-setup.json": "3f8402386f49b97127464927b63b45bb09482ea357c4464a398b9a78d80faa71",
     "scenarios.json": "cfd4c9b32d0f090b80b4e6ebb40237246bb5f393a97898c0a220f08a891d6537",
-    "units-axis.json": "bd7916f08e98c3c249abefbadba404210995ca9cbc96da976fc4735abe3005d4",
-    "units-soviet.json": "051fbf39cd69e8f7cfd9ed1843de14ee98bdc689acd0ccfdc68f08c78944e15c"
+    "units-axis.json": "b071c12b4c39282f97ddc7afd7911efe9e96561e6b67d4e05452ce300cbe285a",
+    "units-soviet.json": "6ac6ad63712e49924b3095a2f817763ec2fe5b089ae6a073847533ca90bf435a"
   }
 }

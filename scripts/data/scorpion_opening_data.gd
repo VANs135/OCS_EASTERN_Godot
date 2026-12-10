@@ -2,6 +2,7 @@ extends RefCounted
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const TRANSPORT_LIBRARY := "res://works/third-winter/data/transport.json"
 const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
 const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
@@ -141,7 +142,8 @@ static func _assemble_transport(document: Dictionary, hexes: Dictionary) -> Dict
 			return Result.failure("opening_transport", "运输初设的印值、格号或编号无效：%s %s" % [document.scenarioId, row.hex])
 		units[id] = {"side": definition.side, "definition": row.definition, "hex": row.hex,
 			"kind": "transport", "combat": false, "attackCapable": false, "mode": "move",
-			"allowance": definition.moveProfile.allowance, "mobility": definition.moveProfile.mobility,
+			"allowance": definition.moveProfile.allowance,
+			"mobility": UnitModel.normalize_mobility(definition.moveProfile.mobility),
 			"printedRe": 0, "currentRe": 0, "printedSteps": 0, "stepsLost": 0,
 			"actionRating": 0, "strength": 0, "combatClass": "other", "antiTank": 0,
 			"abilities": definition.abilities, "transportCargoTokens": 0}

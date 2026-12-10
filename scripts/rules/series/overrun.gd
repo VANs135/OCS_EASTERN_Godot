@@ -6,6 +6,7 @@ extends RefCounted
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Constants := preload("res://scripts/rules/series/constants.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const COST_KEY := "overrun.costMp"
 
@@ -91,7 +92,7 @@ static func fuel_refusal(unit: Dictionary) -> String:
 
 
 static func mobility_fuel_refusal(mobility: String, fueled: Variant) -> String:
-	if mobility != "leg" and fueled != true:
+	if UnitModel.is_fuel_mobility(mobility) and fueled != true:
 		return "fuel"
 	return ""
 
@@ -147,9 +148,9 @@ static func path_blocked(to: String, enemy_combat: Array, enemy_sources: Array) 
 	return enemy_combat.has(to) or enemy_sources.has(to)
 
 
-## OCS v4.3 §6.3 — 卡车在未抵消 ZOC 中须停下或再次突袭。
-static func truck_zoc_blocked(mobility: String, from: String, unnegated: Array) -> bool:
-	return mobility == "truck" and unnegated.has(from)
+## OCS v4.3 §6.3 — 轮式单位在未抵消 ZOC 中须停下或再次突袭。
+static func wheel_zoc_blocked(mobility: String, from: String, unnegated: Array) -> bool:
+	return UnitModel.normalize_mobility(mobility) == "wheel" and unnegated.has(from)
 
 
 ## 余量不足以支付该步。

@@ -34,7 +34,7 @@ static func run(ctx: Dictionary) -> void:
 static func _check_entry_cost(expect: Callable) -> void:
 	var woods := {"edges": {"a|b": {"road": "road"}},
 		"terrains": {"a": ["Open"], "b": ["Forest"]}}
-	expect.call(_same(CampaignOverrun.entry_cost(woods, "a", "b", "truck", "dry"), 4.0),
+	expect.call(_same(CampaignOverrun.entry_cost(woods, "a", "b", "wheel", "dry"), 4.0),
 		"8.1c：突袭进格不用公路降成本（森林轮式仍为 4）")
 	var mountain := {"edges": {"a|b": {}}, "terrains": {"a": ["Open"], "b": ["Mountain"]}}
 	expect.call(str(CampaignOverrun.entry_cost(mountain, "a", "b", "leg", "dry")) == "all",
@@ -93,7 +93,7 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 	expect.call(not strategic.ok and strategic.errorCode == "overrun_mode",
 		"8.1：战略模式不能突袭")
 	var cost := _state("movement")
-	cost.opening.units.a1.mobility = "truck"
+	cost.opening.units.a1.mobility = "wheel"
 	cost.opening.units.a1.definition = "truck"
 	cost.opening.units.a1.fueled = true
 	var forest := _data(true)

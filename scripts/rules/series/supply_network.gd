@@ -7,6 +7,7 @@ extends RefCounted
 
 const TracePath := preload("res://scripts/rules/series/trace_path.gd")
 const TraceTargets := preload("res://scripts/rules/series/trace_targets.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 var _board: Dictionary
 var _state: Dictionary
@@ -20,7 +21,7 @@ var _extenders: Array = []
 var _adjacency: Dictionary = {}
 var _incoming_adjacency: Dictionary = {}
 var _eligibility: Dictionary = {}
-var _costs: Dictionary = {"leg": {}, "truck": {}, "track": {}}
+var _costs: Dictionary = {"leg": {}, "wheel": {}, "track": {}}
 var _ranges: Dictionary = {}
 var _source_targets: RefCounted
 var _rail_seen: Dictionary = {}
@@ -89,7 +90,7 @@ func rail_accessible(hex: String) -> bool:
 
 
 func allows(hex: String, mobility: String) -> bool:
-	return eligible(hex) and (mobility != "truck" or not _unnegated.has(hex))
+	return eligible(hex) and (UnitModel.normalize_mobility(mobility) != "wheel" or not _unnegated.has(hex))
 
 
 func _rail_neighbors_of(hex: String) -> Array:
@@ -100,6 +101,7 @@ func _rail_neighbors_of(hex: String) -> Array:
 
 
 func trace_cost(from: String, to: String, mobility: String) -> Variant:
+	mobility = UnitModel.normalize_mobility(mobility)
 	if not _costs.has(mobility):
 		_costs[mobility] = {}
 	if not _costs[mobility].has(from):
@@ -112,6 +114,7 @@ func trace_cost(from: String, to: String, mobility: String) -> Variant:
 
 
 func reach(origin: String, range: float, mobility: String) -> Dictionary:
+	mobility = UnitModel.normalize_mobility(mobility)
 	var key := "%s:%s:%s" % [origin, range, mobility]
 	if _ranges.has(key):
 		return _ranges[key]
@@ -270,6 +273,7 @@ func can_connect_extender(link: Dictionary) -> bool:
 
 
 func draw_sources(origin: String, mobility: String) -> Array:
+	mobility = UnitModel.normalize_mobility(mobility)
 	var key := "%s:%s" % [origin, mobility]
 	if _source_matches.has(key):
 		return _source_matches[key]
@@ -300,7 +304,8 @@ func headquarters_in_range(hex: String) -> Array:
 	return result
 
 
-func trace(hex: String, mobility := "truck") -> Array:
+func trace(hex: String, mobility := "wheel") -> Array:
+	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return []
 	connect_sources()
@@ -323,7 +328,8 @@ func trace(hex: String, mobility := "truck") -> Array:
 	return options
 
 
-func prepare_trace_coverage(mobility := "truck") -> void:
+func prepare_trace_coverage(mobility := "wheel") -> void:
+	mobility = UnitModel.normalize_mobility(mobility)
 	if _board.get("incomingNeighbors") == null or _coverage.has(mobility):
 		return
 	connect_sources()
@@ -354,19 +360,20 @@ func prepare_trace_coverage(mobility := "truck") -> void:
 	for hex: String in _hq_coverage:
 		direct[hex] = 0.0
 	# 未抵消 ZOC 的格不能作为轮式补给线的端点（4.5a-B 只筛轮式；步行/履带不受影响）。
-	if _line_can.is_valid() and mobility == "truck":
+	if _line_can.is_valid() and mobility == "wheel":
 		for hex: String in _unnegated.keys():
 			direct.erase(hex)
 	_coverage[mobility] = direct
 
 
-func has_trace(hex: String, mobility := "truck") -> bool:
+func has_trace(hex: String, mobility := "wheel") -> bool:
+	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return false
 	# OCS v4.3 §4.5a-B：补给线的 ZOC 阻断只作用于「用轮式 MP 进入或离开某格」；
 	# 步行/履带的单位与 HQ、延补队不受敌 ZOC 影响，仍可在 EZOC 内拖取。
 	# 08 的 Scorpion 基准（无 roadCanTrace 回调）保留 TS 原语义，只在原生沿路模式生效。
-	if _line_can.is_valid() and mobility == "truck" and _unnegated.has(hex):
+	if _line_can.is_valid() and mobility == "wheel" and _unnegated.has(hex):
 		return false
 	var prepared: Variant = _coverage.get(mobility)
 	if prepared != null:
@@ -402,6 +409,7 @@ func _front_allows(hq: Dictionary, hex: String) -> bool:
 
 ## 严格路径版：路径上的每个中间格都不得越过 Assigned HQ 的方面军边界。
 func _front_reach(hq: Dictionary, origin: String, range: float, mobility: String) -> Dictionary:
+	mobility = UnitModel.normalize_mobility(mobility)
 	var key := "%s:%s:%s:%s" % [str(hq.get("id", "")), origin, range, mobility]
 	if _front_reaches.has(key):
 		return _front_reaches[key]
@@ -420,7 +428,7 @@ func _can_throw_front(hq: Dictionary, hex: String) -> bool:
 	return _reaches(_front_reach(hq, str(hq.hex), float(hq.throwRange), hq.mobility), hex)
 
 
-func can_use_dump(location: String, source: String, mobility := "truck", unit_id := "") -> bool:
+func can_use_dump(location: String, source: String, mobility := "wheel", unit_id := "") -> bool:
 	if not eligible(location) or not eligible(source):
 		return false
 	var hq: Variant = _find_headquarter(unit_id)
@@ -451,7 +459,7 @@ func _direct_front_allows(unit_id: String, location: String, source: String) -> 
 	return _front_allows(hq, source)
 
 
-func can_draw_dump(location: String, source: String, mobility := "truck", unit_id := "") -> bool:
+func can_draw_dump(location: String, source: String, mobility := "wheel", unit_id := "") -> bool:
 	var hq: Variant = _find_headquarter(unit_id)
 	if hq == null:
 		hq = _find_boundary_headquarter(unit_id)

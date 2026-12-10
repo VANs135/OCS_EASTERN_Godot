@@ -167,8 +167,8 @@ static func continue_check(state: Dictionary, side: String, action: Dictionary, 
 			return Result.failure("overrun_path", "突袭续走不能进入敌战斗格或敌补给源")
 		for id: String in ids:
 			var unit: Dictionary = state.get("units", {}).get(id, {})
-			if SeriesOverrun.truck_zoc_blocked(str(unit.get("mobility", "")), from, unnegated):
-				return Result.failure("overrun_zoc", "卡车在敌方控制区须停下或再次突袭")
+			if SeriesOverrun.wheel_zoc_blocked(str(unit.get("mobility", "")), from, unnegated):
+				return Result.failure("overrun_zoc", "轮式单位在敌方控制区须停下或再次突袭")
 			var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.get("mobility", "")), weather, false, data)
 			if (step is int or step is float) and Trainbusting.in_zone(state.get("trainbusting", []),
 					side, to, graph.get("neighbors", {}), str(unit.get("mobility", ""))):

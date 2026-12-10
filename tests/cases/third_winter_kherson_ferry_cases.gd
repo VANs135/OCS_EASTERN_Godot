@@ -100,7 +100,7 @@ static func run(ctx: Dictionary) -> void:
 
 static func _transport_ferry(data: Dictionary, expect: Callable) -> void:
 	var truck := {"side": "axis", "kind": "transport", "combat": false, "hex": WEST,
-		"definition": "transport:id:tp_002", "allowance": 45, "mobility": "truck",
+		"definition": "transport:id:tp_002", "allowance": 45, "mobility": "wheel",
 		"transportCargoTokens": 5, "currentRe": 0}
 	var state := _state({"truck": truck, "u1": _unit("u1", EAST, 2)})
 	var crossed := CampaignMovement.apply(state, "axis", {"type": CampaignMovement.TYPE_MOVE,
@@ -132,7 +132,7 @@ static func _state(units: Dictionary, ice := false) -> Dictionary:
 static func _unit(id: String, hex: String, re: int, mode := "move", side := "axis") -> Dictionary:
 	return {"id": id, "side": side, "kind": "land", "combat": true, "hex": hex,
 		"mode": mode, "moveMode": mode == "move", "currentRe": re, "fueled": true,
-		"allowance": 6, "mobility": "truck"}
+		"allowance": 6, "mobility": "wheel"}
 
 
 static func _enemy(id: String, hex: String) -> Dictionary:

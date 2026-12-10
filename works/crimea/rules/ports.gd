@@ -59,7 +59,7 @@ static func sea_cargo_equivalent(cargo: Array, side: String) -> float:
 	var total := 0.0
 	for item: Dictionary in cargo:
 		var equivalent := RailTransport.transport_equivalent(item)
-		var heavy: bool = item.get("kind") == "unit" and item.get("mobility") in ["truck", "track"]
+		var heavy: bool = item.get("kind") == "unit" and item.get("mobility") in ["wheel", "track"]
 		total += equivalent * (2.0 if side == "axis" and heavy else 1.0)
 	return total
 

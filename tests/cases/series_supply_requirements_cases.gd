@@ -52,8 +52,6 @@ static func _test_requires_trace_supply(expect: Callable) -> void:
 		"12.5a 步行战斗单位不需要燃料")
 	expect.call(SupplyRequirements.requires_fuel({"combat": true, "mobility": "track"}),
 		"12.5a 履带战斗单位需要燃料")
-	expect.call(not SupplyRequirements.requires_fuel({"combat": true, "mobility": "truck"}),
-		"12.5a 卡车机动不需要燃料")
 	expect.call(not SupplyRequirements.requires_trace_supply(
 		{"combat": false, "headquarters": {"throwRange": 5}}),
 		"判据与 Smolensk requiresTraceSupply 一致：只认 combat，不另开 HQ 分支")

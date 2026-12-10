@@ -255,7 +255,7 @@ static func _passable(state: Dictionary, side: String, from: String, to: String,
 			else "dry"
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	for counter: Dictionary in counters:
-		if TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "truck")), weather) == null:
+		if TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "wheel")), weather) == null:
 			return false
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.units[id]
