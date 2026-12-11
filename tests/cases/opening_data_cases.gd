@@ -123,8 +123,9 @@ static func run(ctx: Dictionary) -> void:
 	_check_map_cities(bundle, expect)
 
 
-## 08 迷你图是全图的切片（s(c,r) = B(c-4, r-2)，c<=4 接 A 图），城市表按全图与
-## 印刷版剧本图复原了名称：每格都要有 name + level，且同名的多格必须连续成簇。
+## 08 迷你图是全图的切片：第 2–17 行 s(c,r) = B(c-4, r-2)；第 1 行因 A0≡C34 横缝落在
+## D(c-4).33（如 s6.01 = D2.33）。城市表按全图与印刷版剧本图复原了名称：每格都要有
+## name + level，且同名的多格必须连续成簇。
 static func _check_map_cities(bundle: Dictionary, expect: Callable) -> void:
 	var cities: Variant = bundle.view.get("mapGraph", {}).get("cities", {})
 	expect.call(cities is Dictionary and not (cities as Dictionary).is_empty(),
@@ -154,3 +155,9 @@ static func _check_map_cities(bundle: Dictionary, expect: Callable) -> void:
 	for city: String in ["Kanev", "Smela", "Shpola", "Zvenigorodka", "Mironowka",
 			"Kagariyn", "Talnoje", "Dobrovody", "Torgovilsa"]:
 		expect.call(by_name.has(city), "08 城市表登记 %s" % city)
+
+	# 库尔松（全图 B9.09 → 08 的 s13.11）不是城市：印刷图上只有地名与节点圆点，没有城市
+	# 符号；它是一处双轨铁路与三条二级公路交汇的交通节点。因此不进城市表，也就不参与
+	# 补给与胜利判定。
+	expect.call(not by_name.has("Korsun") and not (cities as Dictionary).has("s13.11"),
+		"08 库尔松只作交通节点，不入城市表")
