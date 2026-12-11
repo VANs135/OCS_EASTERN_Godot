@@ -114,6 +114,20 @@ static func run(ctx: Dictionary) -> void:
 	buster_state.opening.units["cb"]["strength"] = 6
 	var tied: Array = CampaignCombat.tank_buster_loss_candidates(buster_state, "axis", "t1", {})
 	expect.call(tied == ["cb", "mb"], "并列最高时两枚都留在候选内，由守方任选（%s）" % str(tied))
+	# 14.7d-A：低空扫射不占每格每阶段一次的常规轰炸名额；名额按格记，只有常规轰炸才占。
+	var slot := _state()
+	var slot_turn := int(slot.get("turn", 1))
+	var hip_record := {"turn": slot_turn, "phasing": "soviet", "phase": "exploitation",
+		"target": "t2", "hipShoot": true}
+	slot["barrageHistory"] = [hip_record]
+	expect.call(not CampaignCombat._phase_barraged(slot, "t2"),
+		"14.7d-A 低空扫射后同格常规轰炸名额仍在")
+	var plain_record := {"turn": slot_turn, "phasing": "soviet", "phase": "exploitation", "target": "t2"}
+	slot["barrageHistory"] = [hip_record, plain_record]
+	expect.call(CampaignCombat._phase_barraged(slot, "t2"),
+		"14.7d-A 同格打过一次常规轰炸后名额才被占用")
+	expect.call(not CampaignCombat._phase_barraged(slot, "t1"),
+		"14.7d-A 轰炸名额按格记，不牵连别的格")
 
 	_check_real(ctx, data)
 

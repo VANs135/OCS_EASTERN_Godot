@@ -8,6 +8,7 @@ const KirovogradOpening := preload("res://works/third-winter/scenarios/09-kirovo
 const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const Stacking := preload("res://scripts/rules/series/stacking.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const Objectives := preload("res://works/third-winter/rules/scenario_objectives.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
@@ -987,6 +988,28 @@ static func _test_arrival_placement(expect: Callable) -> void:
 	expect.call(done.ok and str(done.value.record.state.cursor.phase) == "movement",
 		"09 落完增援后可进入移动")
 
+	# TTW 4.8a：增援放置允许临时超堆叠——收口前不强制疏解，超堆叠在阶段交接时才处理。
+	var stacked := {
+		"kind": "playing", "turn": 1,
+		"when": {"date": "1944-01-05", "scenarioId": S09},
+		"opening": {"units": {}, "dumps": {}}, "units": {},
+		"cursor": {"phase": "reinforcement", "phasing": "axis", "first": "soviet"},
+		"window": {"stage": "opening", "turn": 1, "side": "axis", "placed": []},
+		"weather": {"ground": "freeze", "flight": "limited"}, "moved": [],
+	}
+	stacked.units["filler"] = {"side": "axis", "combat": true, "hex": "D13.23",
+		"printedRe": 10, "currentRe": 10, "stepsLost": 0, "printedSteps": 1,
+		"actionRating": 2, "kind": "land", "definition": "land:id:1"}
+	var stacked_record := {"state": stacked, "revision": 0, "receipts": []}
+	var over := _submit(stacked_record, "axis",
+		{"type": "place-arrival", "arrivalId": "r1", "hex": "D13.23"}, facts, "arr-over")
+	expect.call(over.ok, "09 增援可落在已满 10 RE 的格（临时超堆叠）")
+	if over.ok:
+		expect.call(not Stacking.overstacked_hexes(over.value.record.state, "axis").is_empty(),
+			"09 落地后该格确实是超堆叠")
+		var closed := _submit(over.value.record, "axis",
+			{"type": "complete-reinforcement"}, facts, "arr-over-done")
+		expect.call(closed.ok, "09 临时超堆叠不阻拦增援收口")
 
 ## OCS 14.1f 与天气表：无飞行根本不能出任务；受限飞行只准本方移动阶段出任务、
 ## 禁止低空扫射。分级只判宣告端，拦截与整备不在本函数。

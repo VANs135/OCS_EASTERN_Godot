@@ -204,6 +204,19 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	expect.call(freed.get("errorCode") != "movement_zoc_negation",
 		"4.5b 下一阶段账本清空后不再按抵消限制该单位")
 
+	# 敌方 ZOC 本身消失（形成 ZOC 的那枚敌单位被消灭）时，抵消债随之消失。
+	var cleared: Dictionary = after.duplicate(true)
+	var zoc_source := ""
+	for id: String in cleared.opening.units:
+		if str(cleared.opening.units[id].get("hex", "")) == "C11.33":
+			zoc_source = id
+			break
+	expect.call(zoc_source != "", "找到在 C11.33 提供 ZOC 的轴心单位")
+	if zoc_source != "":
+		cleared.opening.units.erase(zoc_source)
+		var zoc_gone := CampaignMovement.check(cleared, "soviet", friend, ["C10.31"], data)
+		expect.call(str(zoc_gone.get("errorCode", "")) != "movement_zoc_negation",
+			"4.5b 敌方 ZOC 消失后不再按抵消限制该单位")
 
 static func _record(data: Dictionary) -> Dictionary:
 	var created := Campaign.create_record(data.opening, 9.0, data)
