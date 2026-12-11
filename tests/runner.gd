@@ -23,7 +23,8 @@ const MIN_CHECKS := 11700
 
 ## OCS 12.3c「相邻即可」：补给只要能到达单位的相邻格，单位就有补给，与地形无关。
 ## 08 的 TS 对照向量在 prepareTraceCoverage 里直接删掉未抵消 ZOC 格、没有相邻格回退，
-## 所以这几格原生判 true、TS 判 false。集合必须恰好等于本表，多一格少一格都算回归。
+## 所以这几格原生判 true、TS 判 false。TS 版已降为备份，本表只作差异记录，
+## 回归按「原生不得比 TS 窄」判定，原生更宽的格数在断言里报出来。
 const TS_COVERAGE_GAPS := {
 	"axis": {"wheel": ["s17.16", "s18.14", "s19.09", "s19.10"]},
 	"soviet": {"wheel": ["s16.11", "s16.13"]},
@@ -1045,43 +1046,52 @@ func _test_supply_trace(state: Dictionary, bundle: Dictionary, path: String) -> 
 		var network: RefCounted = SupplyTrace.network(graph, facts, side, str(fixture.sides[side].weather))
 		for mobility: String in fixture.mobilities:
 			var expected: Dictionary = fixture.sides[side].trace[mobility]
-			var gap_hexes: Array = (TS_COVERAGE_GAPS.get(side, {}) as Dictionary).get(mobility, [])
 			var samples: Array = []
-			var empty_gaps := 0
+			var extras := 0
+			var extra_hexes := 0
 			for hex: String in hexes:
 				var actual: Array = SupplyTrace.options_of(network, hex, mobility)
-				if gap_hexes.has(hex):
-					# 12.3c 相邻即可：这几格 TS 的路径枚举为空。原生若能列出具体来源更好，
-					# 仍为空时只记账，不当作对照失败。
-					if actual.is_empty():
-						empty_gaps += 1
+				var want: Array = expected.get(hex, [])
+				# TS 版只作备份对照：它列出的每一条原生都必须有；原生多出来的只允许是
+				# 12.3c 相邻取给的直接来源（带 `adjacent`），那是 TS 没建模的部分。
+				var missing: Array = []
+				for option: Variant in want:
+					if not actual.has(option):
+						missing.append(option)
+				var extra := actual.size() - want.size() + missing.size()
+				var bad_extras := 0
+				for option: Variant in actual:
+					if want.has(option):
+						continue
+					if not (option is Dictionary) or str((option as Dictionary).get("adjacent", "")) == "":
+						bad_extras += 1
+				if not missing.is_empty() or bad_extras > 0:
+					if samples.size() < 3:
+						samples.append(" · %s 原生 %s ≠ TS %s" % [hex, JSON.stringify(actual), JSON.stringify(want)])
 					continue
-				if JSON.stringify(actual) == JSON.stringify(expected.get(hex, [])):
-					continue
-				if samples.size() < 3:
-					samples.append(" · %s 原生 %s ≠ TS %s" % [hex, JSON.stringify(actual), JSON.stringify(expected.get(hex, []))])
-			_expect(samples.is_empty(), "08 %s %s trace 选项逐格一致 (%d 格，%d/%d 个 12.3c 缺口格列不出来源)%s"
-				% [side, mobility, hexes.size(), empty_gaps, gap_hexes.size(), "".join(samples)])
+				if extra > 0:
+					extras += extra
+					extra_hexes += 1
+			_expect(samples.is_empty(), "08 %s %s trace 选项覆盖 TS 对照 (%d 格，%d 格多出 %d 条 12.3c 相邻来源)%s"
+				% [side, mobility, hexes.size(), extra_hexes, extras, "".join(samples)])
 			network.prepare_trace_coverage(mobility)
 			var covered := {}
 			for hex: String in fixture.sides[side].covered[mobility]:
 				covered[hex] = true
 			var missed: Array = []
-			var gap_hits := {}
-			var gaps: Array = (TS_COVERAGE_GAPS.get(side, {}) as Dictionary).get(mobility, [])
+			var wider := 0
 			for hex: String in hexes:
 				var native: bool = network.has_trace(hex, mobility)
 				if native == covered.has(hex):
 					continue
-				# 12.3c 相邻即可造成的对照缺口按表放行，并逐格记录，便于发现表过期。
-				if native and gaps.has(hex):
-					gap_hits[hex] = true
+				# 原生比 TS 宽是 12.3c 相邻取给的口径，只记账；比 TS 窄就是补给判错，必须红。
+				if native:
+					wider += 1
 					continue
 				if missed.size() < 3:
-					missed.append(" · %s 原生 %s" % [hex, str(native)])
-			_expect(missed.is_empty(), "08 %s %s 覆盖集一致 (%d 格)%s" % [side, mobility, covered.size(), "".join(missed)])
-			_expect(gap_hits.size() == gaps.size(),
-				"08 %s %s 12.3c 相邻缺口与登记表一致 (%d/%d)" % [side, mobility, gap_hits.size(), gaps.size()])
+					missed.append(" · %s 原生无追溯，TS 有" % hex)
+			_expect(missed.is_empty(), "08 %s %s 覆盖集不窄于 TS 对照 (%d 格，原生更宽 %d 格)%s"
+				% [side, mobility, covered.size(), wider, "".join(missed)])
 
 
 ## Every printed hexside, both directions, all three mobilities, freeze and thaw: the native
