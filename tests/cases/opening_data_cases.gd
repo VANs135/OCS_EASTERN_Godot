@@ -86,7 +86,7 @@ static func run(ctx: Dictionary) -> void:
 		var def: Dictionary = definitions.get(id, {})
 		var combat: Dictionary = faces[id].get("combat", {})
 		checked += 1
-		if int(combat.get("printedRe", -1)) != int(def.get("re", -1)):
+		if absf(float(combat.get("printedRe", -1.0)) - float(def.get("re", -1.0))) > 1e-9:
 			mismatches.append("%s RE" % id)
 		if not (def.get("abilities", []) is Array):
 			mismatches.append("%s abilities" % id)

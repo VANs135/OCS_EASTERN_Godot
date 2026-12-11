@@ -225,8 +225,8 @@ static func _destinations(state: Dictionary, from_hex: String, data: Dictionary)
 		if str(unit.get("side", "")) != "axis":
 			continue
 		var hex := str(unit.get("hex", ""))
-		friendly_re[hex] = int(friendly_re.get(hex, 0)) + int(unit.get("printedRe", 0)) \
-			- int(unit.get("stepsLost", 0))
+		friendly_re[hex] = float(friendly_re.get(hex, 0.0)) + float(unit.get("printedRe", 0.0)) \
+			- float(unit.get("stepsLost", 0))
 		if unit.get("combat") == true:
 			friendly_combat[hex] = true
 	var zoc: Array = SupplyPosition.enemy_zoc(units, "axis", data)
@@ -245,7 +245,7 @@ static func _destinations(state: Dictionary, from_hex: String, data: Dictionary)
 				continue
 			if _hex_distance(from_hex, hex) != 2:
 				continue
-			if int(friendly_re.get(hex, 0)) + 1 > 10:
+			if float(friendly_re.get(hex, 0.0)) + 1.0 > 10.0:
 				continue
 			if not _open(state, data, occupied, friendly_combat, sources, zoc, weather,
 					graph, near, hex):

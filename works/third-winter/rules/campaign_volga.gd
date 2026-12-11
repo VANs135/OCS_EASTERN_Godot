@@ -367,18 +367,19 @@ static func ferry_charges(state: Dictionary, graph: Dictionary, side: String, un
 	var charges := {}
 	if units.is_empty() or path.is_empty():
 		return charges
-	var total_re := 0
+	var total_re := 0.0
 	for raw: Variant in units:
 		var unit: Dictionary = raw
 		if str(unit.get("mobility", "leg")) != "leg":
 			return charges
-		total_re += int(unit.get("currentRe", unit.get("printedRe", 0)))
+		# 4.6：营 ½、连 ¼，整堆 RE 按浮点累加。
+		total_re += float(unit.get("currentRe", unit.get("printedRe", 0.0)))
 	var from := str((units[0] as Dictionary).get("hex", ""))
 	for raw: Variant in path:
 		var to := str(raw)
 		if ferry_crossing(state, graph, side, from, to, "leg"):
 			var key := TerrainCost.edge_key(from, to)
-			charges[key] = int(charges.get(key, 0)) + total_re
+			charges[key] = float(charges.get(key, 0.0)) + total_re
 		from = to
 	return charges
 

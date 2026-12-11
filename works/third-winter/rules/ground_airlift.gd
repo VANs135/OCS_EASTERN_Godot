@@ -55,10 +55,11 @@ static func prepare(state: Dictionary, side: String, source: Dictionary, ids: Ar
 		if (moved.has(id) and not (activity.get("spent", {}) as Dictionary).has(id)) or spent > limit:
 			return Result.failure("air_cargo_units", "该单位已经用掉超过空运允许的地面移动")
 		units[id] = loaded
-		var re := int(loaded.get("printedRe", 0)) - int(loaded.get("stepsLost", 0))
+		var re := float(loaded.get("printedRe", 0.0)) - float(loaded.get("stepsLost", 0))
 		var allowance := float(loaded.get("allowance", 0))
-		var tokens := re * (2 if allowance >= 1.0 and allowance <= 6.0 else 4)
-		if tokens <= 0:
+		# 4.7b：运输当量按 RE 折算；营 ½、连 ¼ 是小数，不能先取整。
+		var tokens := re * (2.0 if allowance >= 1.0 and allowance <= 6.0 else 4.0)
+		if tokens <= 0.0:
 			return Result.failure("air_cargo_units", "地面单位缺少有效运输当量")
 		cargo.append({"id": id, "tokens": tokens})
 	return Result.success({"cargo": cargo, "units": units})

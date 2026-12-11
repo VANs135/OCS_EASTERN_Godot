@@ -41,7 +41,7 @@ static func work_refusal(facts: Dictionary) -> String:
 	if operation == "reduce":
 		if current == null or int((current as Dictionary).get("level", 0)) <= 1:
 			return "airfield-level-illegal"
-		if not engineer and int(facts.get("local_re", 0)) < 1:
+		if not engineer and float(facts.get("local_re", 0.0)) < 1.0:
 			return "airfield-workers-required"
 		return ""
 	if side != "axis":

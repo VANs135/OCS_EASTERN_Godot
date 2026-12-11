@@ -20,8 +20,9 @@ static func remaining(unit: Dictionary) -> int:
 	return maxi(0, int(unit.get("printedSteps", 1)) - int(unit.get("stepsLost", 0)))
 
 
-static func current_re_after(unit: Dictionary, losses: int) -> int:
-	return int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)) - losses
+## 4.6：RE 是印值（营 ½、连 ¼），剩余 RE 按印值减已损步数，不做取整。
+static func current_re_after(unit: Dictionary, losses: int) -> float:
+	return float(unit.get("printedRe", 0.0)) - int(unit.get("stepsLost", 0)) - losses
 
 
 ## allocation: {unitId: steps}。校验全部通过才落地，失败不改盘也不消耗骰。
@@ -42,7 +43,7 @@ static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary = 
 			return Result.failure("loss_steps", "损失步数不合法：%s" % unit_id)
 		if steps < left:
 			var re := current_re_after(unit, steps)
-			if re <= 0:
+			if re <= 0.0:
 				return Result.failure("loss_re", "损失后剩余 RE 不合法：%s" % unit_id)
 			unit["stepsLost"] = int(unit.get("stepsLost", 0)) + steps
 			unit["currentRe"] = re

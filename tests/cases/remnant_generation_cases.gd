@@ -131,7 +131,7 @@ static func _pending_choice(ctx: Dictionary, bundle: Dictionary, division_id: St
 		return
 	var division: Dictionary = state.units[division_id]
 	var candidates: Array = Remnants.destinations(state, division, bundle)
-	var remaining: int = int(division.get("printedRe", 0)) - int(division.get("stepsLost", 0))
+	var remaining: float = float(division.get("printedRe", 0.0)) - float(division.get("stepsLost", 0))
 	var allocation: Dictionary = {}
 	allocation[division_id] = remaining
 	var res: Dictionary = CombatLosses.apply_losses(state, allocation, bundle, null, [])
@@ -154,7 +154,7 @@ static func _reject_bad_hex(ctx: Dictionary, bundle: Dictionary, division_id: St
 	var expect: Callable = ctx.expect
 	var state: Dictionary = loss_base.duplicate(true)
 	var division: Dictionary = state.units[division_id]
-	var remaining: int = int(division.get("printedRe", 0)) - int(division.get("stepsLost", 0))
+	var remaining: float = float(division.get("printedRe", 0.0)) - float(division.get("stepsLost", 0))
 	var allocation: Dictionary = {}
 	allocation[division_id] = remaining
 	var choices: Array = [{"divisionId": division_id, "hex": "s17.01"}]
@@ -169,7 +169,7 @@ static func _reject_both_remnants_active(ctx: Dictionary, bundle: Dictionary, di
 	state.units["remnant:land:id:3999"] = {"definition": "land:id:3999", "side": "axis", "hex": "s2.10"}
 	state.units["remnant:land:id:4499"] = {"definition": "land:id:4499", "side": "axis", "hex": "s3.10"}
 	var division: Dictionary = state.units[division_id]
-	var remaining: int = int(division.get("printedRe", 0)) - int(division.get("stepsLost", 0))
+	var remaining: float = float(division.get("printedRe", 0.0)) - float(division.get("stepsLost", 0))
 	var allocation: Dictionary = {}
 	allocation[division_id] = remaining
 	var choices: Array = [{"divisionId": division_id, "hex": "s2.10"}]

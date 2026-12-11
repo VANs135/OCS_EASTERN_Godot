@@ -84,7 +84,7 @@ static func _place_pair(state: Dictionary, bundle: Dictionary) -> Dictionary:
 				var axis: Dictionary = state.units[axis_id]
 				if str(axis.get("side", "")) != "axis" or axis.get("attackCapable") != true:
 					continue
-				if int(axis.get("printedRe", 0)) - int(axis.get("stepsLost", 0)) <= 0:
+				if float(axis.get("printedRe", 0.0)) - float(axis.get("stepsLost", 0)) <= 0.0:
 					continue
 				state.units[axis_id].hex = from
 				return {"id": axis_id, "hex": at}

@@ -120,16 +120,18 @@ static func current_base(state: Dictionary, hex_id: String) -> Variant:
 	return null
 
 
-## 15.4：工程单位或目标格内静止的 ≥1 RE 战斗单位承担降级。
-static func local_re(state: Dictionary, side: String, unit_ids: Array, hex_id: String) -> int:
-	var total := 0
+## 15.4：工程单位或目标格内静止的 1 RE 战斗单位承担降级。
+## 原文要求的是"1RE 的单位"本身，不是两枚 ½ RE 营凑成 1 RE，所以取单枚单位的最强者。
+## 4.6 的营 ½、连 ¼ 是小数 RE，按浮点比较。
+static func local_re(state: Dictionary, side: String, unit_ids: Array, hex_id: String) -> float:
+	var strongest := 0.0
 	for entry: Variant in unit_ids:
 		var unit: Dictionary = state.get("units", {}).get(str(entry), {})
 		if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex_id \
 				or unit.get("disorganized", false) == true:
-			return 0
-		total += maxi(0, int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)))
-	return total
+			return 0.0
+		strongest = maxf(strongest, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0)))
+	return strongest
 
 
 ## 15.2：简易跑道标记池按数据包目录中的 marker 定义计；已被空军基地占用的不再可用。

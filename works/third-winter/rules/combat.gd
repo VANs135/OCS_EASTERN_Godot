@@ -334,7 +334,7 @@ static func _facts(unit: Dictionary, attacking: bool, terrain: String, frozen: b
 	var artillery_division: bool = artillery is Dictionary and artillery.get("independentRe") == true
 	return {"attacking": attacking, "terrain": terrain, "frozen": frozen, "supplied": supplied,
 		"enemyAntiTank": enemy_anti_tank, "combatClass": str(unit.get("combatClass", "other")),
-		"strength": int(unit.get("strength", 0)), "printedRe": int(unit.get("printedRe", 0)),
+		"strength": int(unit.get("strength", 0)), "printedRe": float(unit.get("printedRe", 0.0)),
 		"stepsLost": int(unit.get("stepsLost", 0)), "antiTank": int(unit.get("antiTank", 0)),
 		"outOfSupply": unit.get("outOfSupply", false) == true, "artilleryDivision": artillery_division,
 		"attackFactor": 1.0, "defenseFactor": 1.0}

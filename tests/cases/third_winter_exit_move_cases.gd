@@ -54,7 +54,7 @@ static func _check_exit(expect: Callable, data: Dictionary) -> void:
 		"离图后单位离开盘面并标记 offMap")
 	var exits: Array = after.get("offMapExits", [])
 	expect.call(exits.size() == 1 and str(exits[0].hex) == str(probe.host)
-		and str(exits[0].side) == "axis" and int(exits[0].re) > 0,
+		and str(exits[0].side) == "axis" and float(exits[0].re) > 0.0,
 		"离图记入 offMapExits（格、方、RE）")
 
 

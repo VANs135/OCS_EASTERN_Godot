@@ -551,7 +551,7 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: String) -> bool:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var hq_count := 0
-	var independent_re := 0
+	var independent_re := 0.0
 	for id: String in ids:
 		var unit: Dictionary = state.opening.units.get(id, {})
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
@@ -559,11 +559,11 @@ static func _hq_rule_ok(state: Dictionary, data: Dictionary, ids: Array, side: S
 			hq_count += 1
 			continue
 		if not _whole_unit(state, data, id):
-			independent_re += int(unit.get("currentRe", 0))
+			independent_re += float(unit.get("currentRe", 0.0))
 	if hq_count == 0:
 		# 本批不含坦克集团军 HQ 时，只允许不含“独立单位”的批量：军/师本身不算独立单位。
 		return _independent_only(state, data, ids) == false
-	return independent_re <= HQ_RELEASE_RE * hq_count
+	return independent_re <= float(HQ_RELEASE_RE * hq_count)
 
 
 ## 3.5d B：所有轮式/履带机动类型的算子释放后免费加油（按 Single Unit Method）。
@@ -629,7 +629,7 @@ static func contents(state: Dictionary, data: Dictionary, viewer: String) -> Dic
 			var unit: Dictionary = state.opening.units[id]
 			var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 			var row := {"unitId": id, "name": str(definition.get("name", id)),
-				"class": unit_class(definition), "re": int(unit.get("currentRe", 0))}
+				"class": unit_class(definition), "re": float(unit.get("currentRe", 0.0))}
 			if int(unit.get("stepsLost", 0)) == 0:
 				ready.append(row)
 			else:
@@ -907,7 +907,7 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 	if hq == "":
 		return []
 	var units := []
-	var total_re := 0
+	var total_re := 0.0
 	for id: String in box_units(state, box_id):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
@@ -915,8 +915,10 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		if unit_class(definition) != "" or _whole_unit(state, data, id):
 			continue
-		var re := maxi(int(unit.get("currentRe", 1)), 1)
-		if total_re + re > HQ_RELEASE_RE:
+		var re := float(unit.get("currentRe", 1.0))
+		if re <= 0.0:
+			continue
+		if total_re + re > float(HQ_RELEASE_RE):
 			continue
 		units.append(id)
 		total_re += re
@@ -1058,12 +1060,14 @@ static func auto_release(state: Dictionary, data: Dictionary, mover_hex: String,
 static func _fill(state: Dictionary, ids: Array, spots: Array) -> Array:
 	var placements := []
 	var index := 0
-	var used_re := 0
+	var used_re := 0.0
 	for id: String in ids:
-		var re := maxi(int(state.opening.units[id].get("currentRe", 1)), 1)
-		while index < spots.size() and used_re + re > 4:
+		var re := maxf(float(state.opening.units[id].get("currentRe", 1.0)), 0.0)
+		if re <= 0.0:
+			return []
+		while index < spots.size() and used_re + re > 4.0:
 			index += 1
-			used_re = 0
+			used_re = 0.0
 		if index >= spots.size():
 			return []
 		placements.append({"unitId": id, "hex": str(spots[index])})

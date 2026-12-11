@@ -13,7 +13,7 @@ const Crt := preload("res://scripts/rules/series/crt.gd")
 
 const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const RETREAT_REL := "works/third-winter/data/packs/08-retreat.json"
-const WORKER := "setup:land:id:4114:1"
+const WORKER := "setup:land:id:4094:1"
 const BUILD_HEX := "s15.01"
 const BUILD_DUMP := "axis:hex:s15.01"
 
@@ -82,6 +82,8 @@ static func _continue_retreat(ctx: Dictionary, fixture: Dictionary, bundle: Dict
 
 
 ## 环形工事作业：菜单条目直接作为命令载荷提交；首格 16T 支 8T 立 1 级环形工事。
+## 16.0b 要求作业单位本身处于战斗模式且达到 1 RE；s15.01 的两枚（4114 炮营、4072 高炮营）
+## 按 4.6 都是 ½ RE 的营，不能单独作业，所以夹具把 1 RE 的 617 炮团（4094）放到该格。
 static func _hedgehog(ctx: Dictionary, bundle: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var opening: Dictionary = bundle.get("opening", {})
@@ -99,6 +101,7 @@ static func _hedgehog(ctx: Dictionary, bundle: Dictionary) -> void:
 	if not units.has(WORKER):
 		expect.call(false, "初设数据包含环形工事作业单位 %s" % WORKER)
 		return
+	(units[WORKER] as Dictionary)["hex"] = BUILD_HEX
 	var menu: Array = ScorpionView.menu_entries(state, "axis", {"unitId": WORKER, "hex": BUILD_HEX}, bundle)
 	var build := _action_of(menu, "work-hedgehog", "build")
 	expect.call(not build.is_empty(), "侧栏在移动阶段给出构筑环形工事条目")

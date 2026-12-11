@@ -1951,7 +1951,8 @@ static func _append_engage_menu(state: Dictionary, side: String, selection: Dict
 			break
 	if not has_target:
 		return
-	var tokens := int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0))
+	# 9.5b / 12.4：战斗补给按存活步数付 token，与 RE 分开算（营 ½ RE 也要 1T）。
+	var tokens := SeriesCombatSupply.attack_supply_cost(unit)
 	if tokens <= 0:
 		return
 	var ledger := SpPayment.new(state, side, data)
@@ -2984,7 +2985,7 @@ static func _aircraft_name(state: Dictionary, id: String, data: Dictionary) -> S
 
 ## 侧栏用的地面货载当量；与 GroundAirlift.prepare 同口径，只读不改盘面。
 static func _ground_cargo_tokens(state: Dictionary, side: String, unit_id: String, unit: Dictionary,
-		data: Dictionary) -> int:
+		data: Dictionary) -> float:
 	if unit.get("combat") != true or str(unit.get("side", "")) != side or unit.get("reserve") != null:
 		return 0
 	var phase := str(state.get("cursor", {}).get("phase", ""))
@@ -3005,9 +3006,10 @@ static func _ground_cargo_tokens(state: Dictionary, side: String, unit_id: Strin
 		limit = GroundActivity.allowance(loaded, phase) / 2.0
 	if (moved.has(unit_id) and not (activity.get("spent", {}) as Dictionary).has(unit_id)) or spent > limit:
 		return 0
-	var re := int(loaded.get("printedRe", 0)) - int(loaded.get("stepsLost", 0))
+	var re := float(loaded.get("printedRe", 0.0)) - float(loaded.get("stepsLost", 0))
 	var allowance := float(loaded.get("allowance", 0))
-	return re * (2 if allowance >= 1.0 and allowance <= 6.0 else 4)
+	# 4.7b：运输当量 = RE（步行且 1–6 MA 时减半）× 2/4，RE 是小数时不取整。
+	return re * (2.0 if allowance >= 1.0 and allowance <= 6.0 else 4.0)
 
 
 static func _base_label(base: Dictionary) -> String:

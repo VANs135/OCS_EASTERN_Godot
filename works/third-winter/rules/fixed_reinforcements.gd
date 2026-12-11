@@ -79,7 +79,7 @@ static func _counter(side: String, hex: String, definition: String, template: Di
 		"attackCapable": land_combat and has_attack and combat.get("defensiveOnly") != true,
 		"mobility": str(move_profile.get("mobility", "leg")),
 		"allowance": move_profile.get("allowance", 0),
-		"printedRe": int(template.get("re", 1)), "currentRe": int(template.get("re", 1)),
+		"printedRe": float(template.get("re", 1.0)), "currentRe": float(template.get("re", 1.0)),
 		"stepsLost": 0, "strength": attack if has_attack else 0, "mode": "combat",
 		"antiTank": int(template.get("antiTank", 0)), "combatClass": str(template.get("combatClass", "")),
 		"fueled": false,

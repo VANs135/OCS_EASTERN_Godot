@@ -26,7 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	var all_sane := true
 	for id: String in pos.units:
 		var unit: Dictionary = pos.units[id]
-		if int(unit.re) <= 0 or int(unit.steps) < 1:
+		if float(unit.re) <= 0.0 or int(unit.steps) < 1:
 			all_sane = false
 	expect.call(all_sane, "补给盘面每个单位都有正 RE 与剩余步数")
 	expect.call(pos.sources.size() > 0, "补给盘面至少有 %d 个可用源" % pos.sources.size())

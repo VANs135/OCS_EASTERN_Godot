@@ -186,7 +186,7 @@ static func _project_unit(unit: Variant) -> Variant:
 	return {
 		"side": str(source.get("side", "")), "hex": str(source.get("hex", "")),
 		"definition": str(source.get("definition", "")), "combat": source.get("combat", false) == true,
-		"artillery": art, "printedRe": int(source.get("printedRe", 0)),
+		"artillery": art, "printedRe": float(source.get("printedRe", 0.0)),
 		"stepsLost": int(source.get("stepsLost", 0)), "formation": source.get("formation", null),
 		"reserve": source.get("reserve", null),
 		"disorganized": source.get("disorganized", false) == true,

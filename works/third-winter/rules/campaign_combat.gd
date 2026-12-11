@@ -1938,8 +1938,8 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 			continue
 		if CampaignVolga.is_volga(graph, str(unit.get("hex", "")), target):
 			var key := CampaignVolga.TerrainCost.edge_key(str(unit.get("hex", "")), target)
-			var used := int(ledger.get(key, 0)) + int(unit.get("currentRe", unit.get("printedRe", 0)))
-			if used > CampaignVolga.ADVANCE_RE_LIMIT:
+			var used := float(ledger.get(key, 0.0)) + float(unit.get("currentRe", unit.get("printedRe", 0.0)))
+			if used > float(CampaignVolga.ADVANCE_RE_LIMIT):
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
 	_enter_target(next, current)
@@ -1966,7 +1966,7 @@ static func _facts(unit: Dictionary, definitions: Dictionary, attacking: bool, t
 	return {"attacking": attacking, "terrain": terrain, "frozen": frozen, "supplied": supplied,
 		"enemyAntiTank": 0, "combatClass": str(unit.get("combatClass", "other")),
 		"strength": int(face.get("attack", unit.get("strength", 0))),
-		"printedRe": int(unit.get("printedRe", 0)), "stepsLost": int(unit.get("stepsLost", 0)),
+		"printedRe": float(unit.get("printedRe", 0.0)), "stepsLost": int(unit.get("stepsLost", 0)),
 		"antiTank": int(unit.get("antiTank", 0)), "outOfSupply": unit.get("outOfSupply", false) == true,
 		"artilleryDivision": false, "attackFactor": factor, "defenseFactor": factor}
 

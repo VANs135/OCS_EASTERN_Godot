@@ -179,7 +179,7 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 				used_re += int(fb.get("re", 0))
 		facts.append({
 			"id": bid, "strength": int(face.get("strength", 0)),
-			"printedRe": int(unit.get("printedRe", 0)),
+			"printedRe": float(unit.get("printedRe", 0.0)),
 			"independentRe": face.get("independentRe") == true,
 			"remainingSteps": StepLoss.remaining(unit), "usedRe": used_re,
 			"barrageFactor": float(mode.get("barrageFactor", 1)),

@@ -91,12 +91,14 @@ static func work(state: Dictionary, side: String, action: Dictionary, data: Dict
 			return Result.failure("hedgehog_workers", "环形工事作业须由静止的战斗模式合格单位承担")
 		workers.append(worker)
 	var local: bool = true
-	var local_re := 0
+	var strongest_re := 0.0
 	for worker: Dictionary in workers:
 		if str(worker.get("hex", "")) != hex_id or worker.get("disorganized", false) == true:
 			local = false
-		local_re += int(worker.get("printedRe", 0)) - int(worker.get("stepsLost", 0))
-	var eligible_local := local and local_re >= 1
+		# 4.6：营 ½、连 ¼，RE 是小数，按浮点算。16.0b 的原话是"处于战斗模式的 1 RE 的单位"，
+		# 要求的是单枚单位本身达到 1 RE，不是把两枚 ½ 营凑成 1 RE。
+		strongest_re = maxf(strongest_re, float(worker.get("printedRe", 0.0)) - float(worker.get("stepsLost", 0)))
+	var eligible_local := local and strongest_re >= 1.0
 	var eligible_engineer := workers.size() == 1 and can_engineer_at(state, side,
 		str(unit_ids[0]), hex_id, graph)
 	if not eligible_local and not eligible_engineer:

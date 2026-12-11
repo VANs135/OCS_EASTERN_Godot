@@ -525,8 +525,8 @@ static func _assign(state: Dictionary, window: Dictionary, action: Dictionary, p
 		var unit: Dictionary = units_in[unit_id]
 		var remaining := int((pos.units[unit_id] as Dictionary).steps)
 		var destroyed := steps == remaining
-		var current := 0 if destroyed else Supply.current_re(unit, steps)
-		if not destroyed and (current <= 0 or current > int((pos.units[unit_id] as Dictionary).re)):
+		var current: float = 0.0 if destroyed else Supply.current_re(unit, steps)
+		if not destroyed and (current <= 0.0 or current > float((pos.units[unit_id] as Dictionary).re)):
 			return Result.failure(ERROR_FEEDING_UNMIGRATED, "损耗后的剩余 RE 不合法：%s" % unit_id)
 		unit["stepsLost"] = int(unit.get("stepsLost", 0)) + steps
 		unit["currentRe"] = current

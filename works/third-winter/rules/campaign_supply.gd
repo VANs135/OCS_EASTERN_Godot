@@ -26,11 +26,12 @@ static func projects_zoc(unit: Dictionary) -> bool:
 
 ## OCS 4.6 / 9.11 团级当量折算：多军力单位每损失 1 点军力，RE 规模减 1；
 ## 其他战斗单位承受军力损失时视为只有 1 点军力（即整枚消灭），所以这里只做减法。
+## 4.6 的营 1/2、连 1/4 都是小数 RE，这里按浮点算，不能先取整（否则 ½ 会变 0）。
 ## extra_losses 是本阶段新落的损失；返回 0 表示该单位已不再保有 RE（应进 Dead Pile）。
-static func current_re(unit: Dictionary, extra_losses := 0) -> int:
-	var printed := int(unit.get("printedRe", 0)) if unit.get("printedRe") != null else 0
-	var base := int(unit.get("currentRe", printed)) if unit.get("currentRe") != null else printed
-	return maxi(0, base - maxi(0, extra_losses))
+static func current_re(unit: Dictionary, extra_losses := 0) -> float:
+	var printed := float(unit.get("printedRe", 0)) if unit.get("printedRe") != null else 0.0
+	var base := float(unit.get("currentRe", printed)) if unit.get("currentRe") != null else printed
+	return maxf(0.0, base - maxf(0.0, float(extra_losses)))
 
 
 ## TS campaignGroundPosition 的 01 开局快照：敌我战斗格、未抵消敌 ZOC 与可投送 HQ。
