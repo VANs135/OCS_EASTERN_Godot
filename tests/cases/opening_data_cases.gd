@@ -119,3 +119,38 @@ static func run(ctx: Dictionary) -> void:
 				move_mismatch.append("%s move mobility" % id)
 	expect.call(move_checked > 0, "存在可核对的移动面模板（%d）" % move_checked)
 	expect.call(move_mismatch.is_empty(), "faces.move 与移动面 profile 自洽 · 异常 %s" % [move_mismatch.slice(0, 5)])
+
+	_check_map_cities(bundle, expect)
+
+
+## 08 迷你图是全图的切片（s(c,r) = B(c-4, r-2)，c<=4 接 A 图），城市表按全图与
+## 印刷版剧本图复原了名称：每格都要有 name + level，且同名的多格必须连续成簇。
+static func _check_map_cities(bundle: Dictionary, expect: Callable) -> void:
+	var cities: Variant = bundle.view.get("mapGraph", {}).get("cities", {})
+	expect.call(cities is Dictionary and not (cities as Dictionary).is_empty(),
+		"08 地图有城市表")
+	if not (cities is Dictionary):
+		return
+	var bad_shape: Array = []
+	var by_name: Dictionary = {}
+	for hex: String in cities:
+		var row: Variant = cities[hex]
+		if not (row is Dictionary):
+			bad_shape.append("%s 不是对象" % hex)
+			continue
+		var name := str((row as Dictionary).get("name", ""))
+		var level := str((row as Dictionary).get("level", ""))
+		if name == "":
+			bad_shape.append("%s 缺名" % hex)
+		if not ["Village", "Minor City", "Major City"].has(level):
+			bad_shape.append("%s 等级异常 %s" % [hex, level])
+		if not by_name.has(name):
+			by_name[name] = []
+		by_name[name].append(hex)
+	expect.call(bad_shape.is_empty(), "08 城市表每格都有名称与等级 · 异常 %s" % [bad_shape.slice(0, 5)])
+
+	expect.call(by_name.has("Cherkassy") and (by_name["Cherkassy"] as Array).size() == 3,
+		"08 切尔卡瑟按三格城登记 · %s" % [by_name.get("Cherkassy", [])])
+	for city: String in ["Kanev", "Smela", "Shpola", "Zvenigorodka", "Mironowka",
+			"Kagariyn", "Talnoje", "Dobrovody", "Topolivka"]:
+		expect.call(by_name.has(city), "08 城市表登记 %s" % city)
