@@ -300,13 +300,15 @@ static func _enterable_groups(state: Dictionary, data: Dictionary, box_id: Strin
 			order.append(formation)
 		(groups[formation] as Array).append(id)
 	var result := []
+	var trace_cache := {}
 	for formation: String in order:
 		var ids: Array = groups[formation]
 		var ready := true
 		for raw: Variant in ids:
-			var hex := str(units[str(raw)].get("hex", ""))
+			var unit: Dictionary = units[str(raw)]
+			var hex := str(unit.get("hex", ""))
 			if hex == "" or not _within(data, marker, hex, ENTER_RANGE) \
-					or not strat_reachable(state, data, hex, marker, "soviet", str(raw)):
+					or not strat_reachable(state, data, hex, marker, "soviet", str(raw), trace_cache):
 				ready = false
 				break
 		if ready:
@@ -526,6 +528,7 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 	if formation_error != "":
 		return Result.failure("campaign_rvgk_formation_partial", formation_error)
 	var next: Dictionary = state.duplicate(true)
+	var trace_cache := {}
 	for raw: Variant in unit_ids:
 		var unit_id := str(raw)
 		var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
@@ -537,7 +540,11 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 			return Result.failure("campaign_rvgk_already_in_box", "%s 已经在盒里" % unit_id)
 		if not _within(data, marker, str(unit.get("hex", "")), ENTER_RANGE):
 			return Result.failure("campaign_rvgk_too_far", "%s 不在标记 %d 格内" % [unit_id, ENTER_RANGE])
-		if not strat_reachable(state, data, str(unit.get("hex", "")), marker, side, unit_id):
+		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
+		if not _marker_traced(state, data, side, marker, mobility, trace_cache):
+			return Result.failure("campaign_rvgk_marker_no_trace",
+				"标记格 %s 没有追溯补给，战略模式不能在无补给的格内结束移动（OCS 5.8b）" % marker)
+		if not strat_reachable(state, data, str(unit.get("hex", "")), marker, side, unit_id, trace_cache):
 			return Result.failure("campaign_rvgk_no_path", "%s 没有能用战略模式走到标记的路径" % unit_id)
 		var counter: Dictionary = next.opening.units[unit_id]
 		counter.erase("hex")
@@ -765,10 +772,15 @@ static func marker_move(state: Dictionary, data: Dictionary, box_id: String, pat
 
 ## 3.5c：入盒要求"能用战略模式走到标记"（OCS 5.8）。这里按战略模式的真实行走条件判：
 ## MA 取印刷值加倍（5.8），逐格按该单位机动类型的地形取费，敌方单位格与敌方 ZOC 都不能进
-## （5.8a），横渡类“全耗”格边不算正常一步。邻接表没露出这两格时只能按 20 格判。
+## （5.8a），横渡类“全耗”格边不算正常一步；终点还要落在有追溯补给的格（5.8b），所以标记
+## 格本身必须对本方有 trace。邻接表没露出这两格时只能按 20 格判。
 static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: String, marker: String,
-		side: String, unit_id := "") -> bool:
+		side: String, unit_id := "", trace_cache: Variant = null) -> bool:
 	if from_hex == "" or marker == "":
+		return false
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+	var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
+	if not _marker_traced(state, data, side, marker, mobility, trace_cache):
 		return false
 	if from_hex == marker:
 		return true
@@ -778,13 +790,11 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 	var blocked := _strat_blocked(state, neighbors, side)
 	if blocked.has(from_hex):
 		return false
-	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	var budget := _strategic_ma(unit)
 	if budget <= 0.0:
 		# 没有 MA 数据时（夹具、旧档）退回只按邻接与阻挡判，不因缺字段误拒。
 		return _adjacent_reachable(neighbors, blocked, from_hex, marker)
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
-	var mobility := str(unit.get("mobility", "leg"))
 	var weather := "dry"
 	var weather_state: Variant = state.get("weather")
 	if weather_state is Dictionary:
@@ -819,6 +829,24 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 				best[to] = total
 				open.append([to, total])
 	return false
+
+
+## OCS 5.8b：战略模式的单位永远吃不到图上补给，必须在“当前拥有追溯补给”的格内结束移动。
+## 入盒的终点就是标记格，所以标记格本身要能追溯到补给。夹具与旧档没有 supplySources 时
+## 不判（与上面的邻接表退化同口径），免得把测试与旧存档误拒。
+static func _marker_traced(state: Dictionary, data: Dictionary, side: String, marker: String,
+		mobility: String, cache: Variant) -> bool:
+	if marker == "":
+		return false
+	var listed: Variant = data.get("view", {}).get("supplySources", {}).get(side, [])
+	if not (listed is Array) or (listed as Array).is_empty():
+		return true
+	if cache is Dictionary and (cache as Dictionary).has(mobility):
+		return bool((cache as Dictionary)[mobility])
+	var ok: bool = CampaignSupply.network_for(state, data, side).has_trace(marker, mobility)
+	if cache is Dictionary:
+		(cache as Dictionary)[mobility] = ok
+	return ok
 
 
 ## OCS 5.8：战略模式的移动力是算子移动力的两倍。01–09 的算子用 `allowance` 记当前朝向的

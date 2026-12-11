@@ -345,21 +345,22 @@ static func _test_seam_rings(expect: Callable) -> void:
 		expect.call(not Rvgk.force_release(state, data, "RVGK-1", bad, "soviet").ok,
 			"4 格的跨图落点不能强制放出")
 	# 20 格入盒：接缝另一侧一格可入，超过 20 格不行。
+	# 标记格用 B62.0：它在 01 的苏军补给源里能 trace（C62.0 不能，5.8b 会拒绝，见 _test_strategic_cost）。
 	var enter_state := _box_state(5)
-	enter_state.opening.rvgkMarkers = {"rvgk-1": "C62.0"}
-	enter_state.opening.units["m1"] = {"side": "soviet", "definition": "land:id:2", "hex": "D1.1",
+	enter_state.opening.rvgkMarkers = {"rvgk-1": "B62.0"}
+	enter_state.opening.units["m1"] = {"side": "soviet", "definition": "land:id:2", "hex": "D62.33",
 		"currentRe": 2, "stepsLost": 0}
 	var entered: Dictionary = Rvgk.enter(enter_state, data, "RVGK-1", ["m1"], "soviet")
 	expect.call(entered.ok, entered.get("errorMessage", "跨图相邻格可入盒"))
 	var far := ""
 	for hex: String in ["D60.19", "A30.30", "A1.0"]:
-		if Rvgk.map_distance(data, "C62.0", hex, Rvgk.ENTER_RANGE) > Rvgk.ENTER_RANGE:
+		if Rvgk.map_distance(data, "B62.0", hex, Rvgk.ENTER_RANGE) > Rvgk.ENTER_RANGE:
 			far = hex
 			break
 	expect.call(far != "", "01 上能取到距标记超过 20 格的格")
 	if far != "":
 		var far_state := _box_state(5)
-		far_state.opening.rvgkMarkers = {"rvgk-1": "C62.0"}
+		far_state.opening.rvgkMarkers = {"rvgk-1": "B62.0"}
 		far_state.opening.units["m1"] = {"side": "soviet", "definition": "land:id:2", "hex": far,
 			"currentRe": 2, "stepsLost": 0}
 		expect.call(not Rvgk.enter(far_state, data, "RVGK-1", ["m1"], "soviet").ok,
@@ -529,6 +530,28 @@ static func _test_strategic_cost(expect: Callable) -> void:
 	var denied: Dictionary = Rvgk.enter(state, rugged, "RVGK-1", ["w1"], "soviet")
 	expect.call(not denied.ok and str(denied.errorCode) == "campaign_rvgk_no_path",
 		"地形禁行的格边要拒绝入盒（%s）" % str(denied.get("errorCode", "")))
+	# OCS 5.8b：战略模式永远吃不到图上补给，必须在“当前拥有追溯补给”的格内结束移动。
+	# 入盒终点是标记格，标记格没有 trace 时整批都不许入。
+	var starved := _data()
+	starved.view.supplySources = {"soviet": ["D60.35"]}
+	starved.view.firstTurn = {"ground": "dry"}
+	starved.deployment = {"controlSites": {}, "frontControl": {}}
+	var starved_enter: Dictionary = Rvgk.enter(state, starved, "RVGK-1", ["w1"], "soviet")
+	expect.call(not starved_enter.ok and str(starved_enter.errorCode) == "campaign_rvgk_marker_no_trace",
+		"标记格没有追溯补给要拒绝入盒（%s）" % str(starved_enter.get("errorCode", "")))
+	# TTW 3.5c：整编必须一起进，所以只要有一枚走不到（出了 20 格），整批都不能入盒。
+	var split := _box_state(5)
+	for id: String in ["w1", "w2"]:
+		split.opening.units[id] = {"side": "soviet", "definition": "land:id:2", "formation": "9.Tk",
+			"hex": "D60.22", "currentRe": 2, "stepsLost": 0, "allowance": 6, "mobility": "wheel"}
+	split.opening.units["w2"]["hex"] = "D82.19"
+	var gapped: Dictionary = Rvgk.enter(split, data, "RVGK-1", ["w1", "w2"], "soviet")
+	expect.call(not gapped.ok and str(gapped.errorCode) == "campaign_rvgk_too_far",
+		"整编里有一枚超出 20 格时整批拒绝（%s）" % str(gapped.get("errorCode", "")))
+	var near := split.duplicate(true)
+	near.opening.units["w2"]["hex"] = "D60.21"
+	expect.call(Rvgk.enter(near, data, "RVGK-1", ["w1", "w2"], "soviet").ok,
+		"两枚都在 20 格内时整编可一起入盒")
 
 
 ## TTW 3.5d-B / OCS 12.5c-C：主动释放的免费油只在本阶段有效。
