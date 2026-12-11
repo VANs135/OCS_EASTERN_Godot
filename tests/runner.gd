@@ -21,13 +21,13 @@ const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 ## 断言总数下限：用例被删、模块提前 return、或整段断言被跳过时，总数会悄悄变小却仍然"全绿"。
 const MIN_CHECKS := 11700
 
-## OCS 12.3c「相邻即可」：补给只要能到达单位的相邻格，单位就有补给，与地形无关。
-## 08 的 TS 对照向量在 prepareTraceCoverage 里直接删掉未抵消 ZOC 格、没有相邻格回退，
-## 所以这几格原生判 true、TS 判 false。TS 版已降为备份，本表只作差异记录，
-## 回归按「原生不得比 TS 窄」判定，原生更宽的格数在断言里报出来。
-const TS_COVERAGE_GAPS := {
-	"axis": {"wheel": ["s17.16", "s18.14", "s19.09", "s19.10"]},
-	"soviet": {"wheel": ["s16.11", "s16.13"]},
+## OCS 12.3c：相邻即可只放宽**单位本格**那一条格边，不能连着放宽两次。
+## 08 实库这六格此前判成有补给，靠的是「相邻格已经按相邻取得补给、本格再相邻一次」——
+## 同一条规则用了两遍。TS 版对照向量判无补给是对的；现按原文校正，逐格断言原上也必须
+## 无追溯、列不出任何来源。
+const ADJACENCY_CHAIN_HEXES := {
+	"axis": ["s17.16", "s18.14", "s19.09", "s19.10"],
+	"soviet": ["s16.11", "s16.13"],
 }
 
 var _checks := 0
@@ -1092,6 +1092,36 @@ func _test_supply_trace(state: Dictionary, bundle: Dictionary, path: String) -> 
 					missed.append(" · %s 原生无追溯，TS 有" % hex)
 			_expect(missed.is_empty(), "08 %s %s 覆盖集不窄于 TS 对照 (%d 格，原生更宽 %d 格)%s"
 				% [side, mobility, covered.size(), wider, "".join(missed)])
+		# 12.3c 只放宽单位本格那条格边：判定（has_trace）与来源枚举（options_of）必须逐格同一口径，
+		# 不允许出现「判定有补给、补给面板一条来源都报不出来」的格，也不允许反过来。
+		for mobility: String in fixture.mobilities:
+			var drift: Array = []
+			for hex: String in hexes:
+				var covered: bool = network.has_trace(hex, mobility)
+				var options: Array = SupplyTrace.options_of(network, hex, mobility)
+				if covered == options.is_empty():
+					if drift.size() < 3:
+						drift.append(" · %s 判定 %s 而来源 %d 条" % [hex, covered, options.size()])
+					continue
+				for option: Variant in options:
+					if not (option is Dictionary):
+						continue
+					var entry: Dictionary = option
+					var near := str(entry.get("adjacent", ""))
+					if near != "" and not network.has_trace(near, mobility):
+						if drift.size() < 3:
+							drift.append(" · %s 记在相邻格 %s，但该格无追溯" % [hex, near])
+					# 直接拖取的起点只能是本格；写成别处就是路径与结论对不上。
+					if str(entry.get("kind", "")) == "direct" and str(entry.get("from", "")) != hex:
+						if drift.size() < 3:
+							drift.append(" · %s 直取来源起点写成 %s" % [hex, entry.get("from", "")])
+			_expect(drift.is_empty(), "08 %s %s 覆盖判定与来源枚举同口径 (%d 格)%s"
+				% [side, mobility, hexes.size(), "".join(drift)])
+		# 逐格钉死这六格：无双跳通融就是没补给。
+		for hex: String in ADJACENCY_CHAIN_HEXES.get(side, []):
+			_expect(not network.has_trace(hex, "wheel") \
+				and SupplyTrace.options_of(network, hex, "wheel").is_empty(),
+				"12.3c 相邻通融只算一次：%s %s 不得靠相邻格的相邻格取补给" % [side, hex])
 
 
 ## Every printed hexside, both directions, all three mobilities, freeze and thaw: the native

@@ -191,6 +191,20 @@ static func run(ctx: Dictionary) -> void:
 		expect.call(CampaignSupplyStage.has_trace(sourced, kg_unit),
 			"2.4e：KG 单位自选到源后即有 trace")
 
+	# 12.6f：编队选定锚点后，只认该锚点；别的锚点即使可达也不算这一位的 trace。
+	var anchors := {"exempt": [], "fed": [],
+		"trace": {"u1": [{"kind": "direct", "source": "a"}, {"kind": "direct", "source": "b"}]},
+		"formations": [{"formation": "F", "members": ["u1"],
+			"anchors": ["direct:a", "direct:b"], "selected": "direct:a"}]}
+	expect.call(CampaignSupplyStage.has_trace(anchors, "u1"), "12.6f 选中锚点可用即算有 trace")
+	var switched: Dictionary = anchors.duplicate(true)
+	switched.formations[0].selected = "direct:b"
+	expect.call(CampaignSupplyStage.has_trace(switched, "u1"), "12.6f 换到另一条可达锚点仍有 trace")
+	var unreachable: Dictionary = anchors.duplicate(true)
+	unreachable.formations[0].selected = "hq:none"
+	expect.call(not CampaignSupplyStage.has_trace(unreachable, "u1"),
+		"12.6f 编队选了本单位够不到的锚点就不算有 trace")
+
 
 static func _record(data: Dictionary) -> Dictionary:
 	var created := Campaign.create_record(data.opening, 9.0, data)

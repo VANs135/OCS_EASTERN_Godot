@@ -342,13 +342,17 @@ func trace(hex: String, mobility := "wheel") -> Array:
 		return []
 	connect_sources()
 	var options := []
-	if not blocked_origin(hex, mobility):
+	var seen := {}
+	var suppressed := blocked_origin(hex, mobility)
+	if not suppressed:
 		for source: String in draw_sources(hex, mobility):
+			seen[source] = true
 			options.append({"kind": "direct", "from": hex, "source": source})
-	else:
-		# 12.3d 拦“离开该格”：被压制的格不能起算路径，只能按 12.3c 由相邻格取得补给。
-		# 相邻格本身要有追溯补给，配对关系写进 `adjacent`，与覆盖（has_trace）同口径。
-		var seen := {}
+	# OCS 12.3c：最后一条格边不耗 MP。起点被压制时（12.3d 拦“离开该格”）本格根本不能起算，
+	# 只能整条路径从相邻格算起；相邻格必须是真能拖到补给站（draw_sources 非空），
+	# 不能是「相邻格自己也只靠相邻取得补给」，否则同一条规则连用两次。
+	# 配对关系写进 `adjacent`，与 has_trace 的覆盖同口径。
+	if suppressed:
 		for near: String in _neighbors_of(hex):
 			var step := str(near)
 			if not _trace_ok(step, mobility):
@@ -418,13 +422,13 @@ func has_trace(hex: String, mobility := "wheel") -> bool:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return false
-	# 12.3d 也拦“离开该格”：被压制的格不能起算路径，只能按 12.3c 从相邻格取得补给。
-	if blocked_origin(hex, mobility):
-		for near: String in _neighbors_of(hex):
-			if _trace_ok(str(near), mobility):
-				return true
-		return false
-	return _trace_ok(hex, mobility)
+	var prepared: Variant = _coverage.get(mobility)
+	if prepared != null:
+		return prepared.has(hex)
+	# 12.3c 的“相邻即可”只放宽**单位本格**那一条格边，不能连着放宽两次。
+	# 覆盖判定必须与实际来源枚举同一口径：列得出一个来源才算有补给，
+	# 否则会出现“判定有补给、但补给面板上一条来源都报不出来”的格。
+	return not trace(hex, mobility).is_empty()
 
 
 func _trace_ok(hex: String, mobility: String) -> bool:

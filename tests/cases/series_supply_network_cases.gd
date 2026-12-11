@@ -17,6 +17,36 @@ static func run(ctx: Dictionary) -> void:
 	_test_single_adjacency(expect)
 	_test_blocked_origin_trace(expect)
 	_test_plain_direct_draw(expect)
+	_test_hq_adjacency_once(expect)
+
+
+## 12.3c 只放宽单位本格那一条格边。HQ 投送只盖到 M 的相邻格 N 时，M 有补给；
+## 与 M 相邻的 U 不能再靠 M 的这次通融取补给（否则同一条规则连用两次）。
+## 链路 S—P—N—M—U，每边 5 MP；S 是补给站，HQ 在 P（自身由 S 供给）、投送 5 MP 只盖到 P/N/S。
+static func _test_hq_adjacency_once(expect: Callable) -> void:
+	var neighbors := {
+		"S": ["P"], "P": ["S", "N"], "N": ["P", "M"], "M": ["N", "U"], "U": ["M"],
+	}
+	var board := _line_board(neighbors)
+	var hq := {"hex": "P", "id": "hq-probe", "mobility": "wheel", "throwRange": 5}
+	var state := {"controlled": [], "enemyCombat": [], "unnegatedEnemyZoc": [], "headquarters": [hq],
+		"sources": ["S"], "extenders": []}
+	var net := SupplyNetwork.new(board, state)
+	var m_options: Array = net.trace("M", "wheel")
+	expect.call(net.has_trace("M", "wheel") and not m_options.is_empty(),
+		"12.3c HQ 投送到相邻格：M 有补给且报得出来源")
+	var via_hq := false
+	for option: Dictionary in m_options:
+		if str(option.get("kind", "")) == "hq" and str(option.get("headquarters", "")) == "hq-probe":
+			via_hq = true
+	expect.call(via_hq, "12.3c M 的来源记在投送指挥部 P 上")
+	expect.call(not net.has_trace("U", "wheel"), "12.3c 相邻通融不叠加：U 不能靠 M 的相邻再通融一次")
+	expect.call(net.trace("U", "wheel").is_empty(), "12.3c 覆盖与来源同口径：U 也列不出来源")
+	var drift: Array = []
+	for hex: String in ["S", "P", "N", "M", "U"]:
+		if net.has_trace(hex, "wheel") != not net.trace(hex, "wheel").is_empty():
+			drift.append(hex)
+	expect.call(drift.is_empty(), "12.3c 全链覆盖判定与来源枚举同口径（不一致：%s）" % [drift])
 
 
 ## 受压制起点到补给站三条各 5 MP 的边：只通融一条边仍需 10 MP，5 MP 拖不到。
@@ -69,3 +99,15 @@ static func _board() -> Dictionary:
 static func _state(suppressed: Array, sources: Array) -> Dictionary:
 	return {"controlled": [], "enemyCombat": [], "unnegatedEnemyZoc": suppressed,
 		"headquarters": [], "sources": sources, "extenders": []}
+
+
+## 与 `_board` 同一套 5 MP 边，但邻接表由调用方给出。
+static func _line_board(neighbors: Dictionary) -> Dictionary:
+	var has_hex := func(hex: String) -> bool: return neighbors.has(hex)
+	var trace_cost := func(from: String, to: String, _mobility: String) -> Variant:
+		return 5.0 if (neighbors.get(from, []) as Array).has(to) else null
+	var detrainable := func(_hex: String) -> bool: return false
+	var rail := func(_from: String, _to: String) -> bool: return false
+	return {"neighbors": func(hex: String) -> Array: return (neighbors.get(hex, []) as Array).duplicate(),
+		"hasHex": has_hex, "traceCost": trace_cost, "detrainable": detrainable,
+		"railCanTrace": rail}
