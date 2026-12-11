@@ -152,5 +152,5 @@ static func _check_map_cities(bundle: Dictionary, expect: Callable) -> void:
 	expect.call(by_name.has("Cherkassy") and (by_name["Cherkassy"] as Array).size() == 3,
 		"08 切尔卡瑟按三格城登记 · %s" % [by_name.get("Cherkassy", [])])
 	for city: String in ["Kanev", "Smela", "Shpola", "Zvenigorodka", "Mironowka",
-			"Kagariyn", "Talnoje", "Dobrovody", "Topolivka"]:
+			"Kagariyn", "Talnoje", "Dobrovody", "Torgovilsa"]:
 		expect.call(by_name.has(city), "08 城市表登记 %s" % city)
