@@ -201,8 +201,8 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	var next_phase: Dictionary = after.duplicate(true)
 	next_phase["groundMovement"] = {"moved": [], "zocNegated": []}
 	var freed := CampaignMovement.check(next_phase, "soviet", friend, ["C10.31"], data)
-	expect.call(freed.get("errorCode") != "movement_zoc_negation",
-		"4.5b 下一阶段账本清空后不再按抵消限制该单位")
+	expect.call(freed.ok,
+		"4.5b 下一阶段账本清空后不再按抵消限制该单位 · %s" % str(freed.get("errorCode")))
 
 	# 敌方 ZOC 本身消失（形成 ZOC 的那枚敌单位被消灭）时，抵消债随之消失。
 	var cleared: Dictionary = after.duplicate(true)
@@ -215,8 +215,8 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	if zoc_source != "":
 		cleared.opening.units.erase(zoc_source)
 		var zoc_gone := CampaignMovement.check(cleared, "soviet", friend, ["C10.31"], data)
-		expect.call(str(zoc_gone.get("errorCode", "")) != "movement_zoc_negation",
-			"4.5b 敌方 ZOC 消失后不再按抵消限制该单位")
+		expect.call(zoc_gone.ok,
+			"4.5b 敌方 ZOC 消失后不再按抵消限制该单位 · %s" % str(zoc_gone.get("errorCode")))
 
 static func _record(data: Dictionary) -> Dictionary:
 	var created := Campaign.create_record(data.opening, 9.0, data)

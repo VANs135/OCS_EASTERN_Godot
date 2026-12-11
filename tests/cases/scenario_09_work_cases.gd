@@ -988,7 +988,8 @@ static func _test_arrival_placement(expect: Callable) -> void:
 	expect.call(done.ok and str(done.value.record.state.cursor.phase) == "movement",
 		"09 落完增援后可进入移动")
 
-	# TTW 4.8a：增援放置允许临时超堆叠——收口前不强制疏解，超堆叠在阶段交接时才处理。
+	# OCS §4.8a 例外＋§13.6a：增援"在放置时可以超堆叠"，且"增援阶段中没有超堆叠限制"，
+	# 所以收口时不强制疏解；超堆叠留到后续环节按 4.8a 处理。
 	var stacked := {
 		"kind": "playing", "turn": 1,
 		"when": {"date": "1944-01-05", "scenarioId": S09},

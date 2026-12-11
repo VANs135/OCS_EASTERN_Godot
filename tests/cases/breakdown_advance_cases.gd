@@ -7,6 +7,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 
 const BUNDLE_REL := "works/third-winter/data/packs/08-opening-data.json"
 const PARENT := "setup:land:id:3064:1"
@@ -21,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	_advance(ctx, bundle)
 	_rejections(ctx, bundle)
+	_debt_exception(ctx, bundle)
 
 
 static func _state(bundle: Dictionary) -> Dictionary:
@@ -87,6 +89,29 @@ static func _rejections(ctx: Dictionary, bundle: Dictionary) -> void:
 		"同一母单位不能重复拆")
 
 
+## OCS 4.5b：用于抵消 ZOC 的单位"在之后时间里不能消耗 MP 直到当前阶段结束"，但括号里
+## 明确"允许抵消 ZOC 的单位通过战后推进或突围等行动离开该格，因为这些行动不需要消耗 MP"。
+## 这里用 08 实库同一份盘面把两件事钉在一起：s4.12 只剩这一枚战斗单位、且在敌方 ZOC 内，
+## 按格级口径 MP 移动会被锁；战后推进不花 MP，照样放行，且不改写抵消账。
+static func _debt_exception(ctx: Dictionary, bundle: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var state := _state(bundle)
+	var from := str(state.units[PARENT].get("hex", ""))
+	state["groundMovement"] = {"moved": [], "zocNegated": [from]}
+	var view: Dictionary = bundle.get("view", {})
+	var graph: Dictionary = view.get("mapGraph", {})
+	var neighbors: Dictionary = graph.get("neighbors", {})
+	var raw := SeriesZoc.enemy_zoc(state.units, "soviet", neighbors)
+	expect.call(raw.has(from), "4.5b 该格确实落在敌方 ZOC 内")
+	expect.call(SeriesZoc.negation_locked([from], raw, state.units, "soviet", PARENT),
+		"4.5b 该格只剩这一枚战斗单位时 MP 移动会被锁")
+	var action := {"type": "advance-after-combat", "unitIds": [PARENT]}
+	var result := _submit(state, bundle, action, 3)
+	expect.call(result.ok, "4.5b 战后推进不消耗 MP，抵消债不阻拦 · " + str(result.get("errorCode", "")))
+	if not result.ok:
+		return
+	var kept: Dictionary = result.value.record.state.get("groundMovement", {})
+	expect.call((kept.get("zocNegated", []) as Array).has(from), "4.5b 战后推进不改写抵消账")
 static func _submit(state: Dictionary, bundle: Dictionary, action: Dictionary, revision: int,
 		attackers: Array = [PARENT]) -> Dictionary:
 	var combat: Dictionary = state.get("combat", {})
