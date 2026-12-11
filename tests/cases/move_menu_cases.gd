@@ -14,6 +14,7 @@ const PhaseFlow := preload("res://works/third-winter/rules/phase_flow.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const OPENING_REL := "works/third-winter/data/packs/08-opening-data.json"
 
@@ -81,6 +82,103 @@ static func run(ctx: Dictionary) -> void:
 	_minimum_move(ctx, bundle, state, picked, expected)
 	_enemy_source_enterable(ctx, bundle, state)
 	_strat_mode(ctx, bundle, state, blocked)
+	_zoc_negation_lock(ctx, bundle, state)
+
+
+## OCS 4.5b —— 抵消债记在格上：本阶段借过抵消的格，最后那枚战斗单位不能再走；
+## 另有战斗单位接手、或敌方 ZOC 消失后即可走。
+static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var board := SupplyPosition.position(state["units"], state.get("railControl", {}), "axis", bundle)
+	var zoc: Array = board.get("enemyZoc", [])
+	var probe := state.duplicate(true)
+	probe["moved"] = []
+	var unit_id := ""
+	var hex := ""
+	for id: String in probe["units"]:
+		var unit: Dictionary = probe["units"][id]
+		if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
+			continue
+		if UnitModel.normalize_mobility(str(unit.get("mobility", ""))) != "wheel":
+			continue
+		var at := str(unit.get("hex", ""))
+		if not zoc.has(at):
+			continue
+		var alone := true
+		for other: String in probe["units"]:
+			if other == id or str(probe["units"][other].get("side", "")) != "axis" \
+					or probe["units"][other].get("combat") != true:
+				continue
+			if str(probe["units"][other].get("hex", "")) == at:
+				alone = false
+				break
+		if alone:
+			unit_id = id
+			hex = at
+			break
+	## 初设里没有现成的「单独处在敌方 ZOC 的轴心轮式战斗单位」时，把它摆到一个空着的 ZOC 格上。
+	if unit_id == "":
+		for candidate: String in probe["units"]:
+			var unit: Dictionary = probe["units"][candidate]
+			if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
+				continue
+			if UnitModel.normalize_mobility(str(unit.get("mobility", ""))) != "wheel":
+				continue
+			for zoc_hex: Variant in zoc:
+				var occupied := false
+				for other: String in probe["units"]:
+					if str(probe["units"][other].get("hex", "")) == str(zoc_hex):
+						occupied = true
+						break
+				if occupied:
+					continue
+				unit_id = candidate
+				hex = str(zoc_hex)
+				break
+			if unit_id != "":
+				break
+	expect.call(unit_id != "", "有单独处在敌方 ZOC 的轴心轮式战斗单位可用于用例")
+	if unit_id == "":
+		return
+	probe["units"][unit_id]["hex"] = hex
+	# 08 里轴心轮式单位印的移动力为 0（越野受限），用例只关心 4.5b 的抵消债，给它一点移动力。
+	probe["units"][unit_id]["allowance"] = 2.0
+	probe["units"][unit_id]["fueled"] = true
+	probe["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
+		"spent": {}, "airlifted": [], "zocNegated": [hex]}
+	var target := ""
+	for to: Variant in (bundle.get("view", {}).get("mapGraph", {}).get("neighbors", {}) as Dictionary).get(hex, []):
+		if not (board.get("enemyCombat", []) as Array).has(str(to)):
+			target = str(to)
+			break
+	expect.call(target != "", "该格有可走的邻格")
+	if target == "":
+		return
+	var locked := GroundMove.check(probe, "axis", unit_id, [target], bundle)
+	expect.call(str(locked.get("errorCode", "")) == "movement_zoc_negation",
+		"4.5b 抵消债格上的最后一枚战斗单位不能走 · %s" % str(locked.get("errorCode", "")))
+	## 该格再放一枚友方战斗单位顶着，这一枚就能走。
+	var relay := probe.duplicate(true)
+	var relay_id := ""
+	for id: String in relay["units"]:
+		var unit: Dictionary = relay["units"][id]
+		if id != unit_id and str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
+				and str(unit.get("hex", "")) != hex:
+			relay_id = id
+			break
+	if relay_id != "":
+		relay["units"][relay_id]["hex"] = hex
+		relay["units"][relay_id]["fueled"] = true
+		var shared := GroundMove.check(relay, "axis", unit_id, [target], bundle)
+		expect.call(str(shared.get("errorCode", "")) != "movement_zoc_negation",
+			"4.5b 另一枚战斗单位接手后该单位可走 · %s" % str(shared.get("errorCode", "")))
+	## 敌方 ZOC 消失（本阶段账本里该格不再是敌方控制区）时也能走。
+	var cleared := probe.duplicate(true)
+	cleared["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
+		"spent": {}, "airlifted": [], "zocNegated": []}
+	var freed := GroundMove.check(cleared, "axis", unit_id, [target], bundle)
+	expect.call(str(freed.get("errorCode", "")) != "movement_zoc_negation",
+		"4.5b 账本已清后不再按抵消限制 · %s" % str(freed.get("errorCode", "")))
 
 
 ## OCS 5.8 —— 战略模式：移动面朝上、2 倍 MA、不得进入原始敌方 ZOC、须在有 trace 的格结束。

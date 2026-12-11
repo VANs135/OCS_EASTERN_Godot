@@ -34,6 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_air_flak(expect)
 	_test_air_weather(expect)
 	_test_arrival_placement(expect)
+	_test_overstack_close(expect)
 
 
 static func _unit(definition: String, side: String, hex: String) -> Dictionary:
@@ -356,6 +357,54 @@ static func _test_turn_flow(expect: Callable) -> void:
 	var stopped: Dictionary = _submit(record, "soviet", {"type": "complete-movement"}, facts, "end")
 	expect.call(stopped.ok and str(stopped.value.record.state.cursor.phase) == "supply",
 		"09 结束移动进入补给入口")
+
+
+static func _test_overstack_close(expect: Callable) -> void:
+	# OCS 4.8a：移动阶段结束时一格不得超 10 RE，09 的收口要跟共用战役收口同一判据。
+	var facts: Dictionary = _movement_facts()
+	var record: Dictionary = KirovogradOpening.create_record(facts, 25.0).value
+	for step: Dictionary in facts.setup.steps:
+		var outcome: Dictionary = _submit(record, str(step.side),
+			{"type": "setup-confirm", "stepId": str(step.id)}, facts, str(step.id))
+		expect.call(outcome.ok, "09 超堆叠用例初设 · %s" % step.id)
+		if not outcome.ok:
+			return
+		record = outcome.value.record
+	for action: Dictionary in [{"type": "determine-campaign-weather"}, {"type": "complete-refit"},
+			{"type": "complete-reinforcement"}]:
+		var moved_on: Dictionary = _submit(record, "soviet", action, facts, "os-" + str(action.type))
+		expect.call(moved_on.ok, "09 超堆叠用例推进 · %s" % str(action.type))
+		if not moved_on.ok:
+			return
+		record = moved_on.value.record
+	# 把本方三枚单位堆到 D14.30，合成 11 RE。
+	var stacked: Dictionary = record.duplicate(true)
+	for id: String in ["u-sov", "u-held", "u-mech"]:
+		if stacked.state.units.has(id):
+			stacked.state.units[id]["hex"] = "D14.30"
+	stacked.state.units["u-sov"]["currentRe"] = 5
+	stacked.state.units["u-held"]["currentRe"] = 4
+	stacked.state.units["u-mech"]["currentRe"] = 2
+	var refused: Dictionary = _submit(stacked, "soviet", {"type": "complete-movement"}, facts, "os-close")
+	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "movement_overstack",
+		"09 移动收口拒绝 11 RE 超堆叠（%s）" % str(refused.get("errorCode", "")))
+	# 降到 10 RE 后允许收口；注意 0.5 RE 也要按小数累计（4.6）。
+	var legal: Dictionary = record.duplicate(true)
+	for id: String in ["u-sov", "u-held", "u-mech"]:
+		if legal.state.units.has(id):
+			legal.state.units[id]["hex"] = "D14.30"
+	legal.state.units["u-sov"]["currentRe"] = 5
+	legal.state.units["u-held"]["currentRe"] = 4
+	legal.state.units["u-mech"]["currentRe"] = 0.5
+	legal.state.units["u-mech"]["printedRe"] = 0.5
+	var allowed: Dictionary = _submit(legal, "soviet", {"type": "complete-movement"}, facts, "os-close-ok")
+	expect.call(allowed.ok, "09 恰好 10 RE（含 0.5 RE）可以收口 · %s"
+		% str(allowed.get("errorMessage", "")))
+	var quarter: Dictionary = legal.duplicate(true)
+	quarter.state.units["u-mech"]["currentRe"] = 1.5
+	var blocked: Dictionary = _submit(quarter, "soviet", {"type": "complete-movement"}, facts, "os-close-105")
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "movement_overstack",
+		"09 10.5 RE 仍被拦（4.6 小数 RE）")
 
 
 static func _test_supply(expect: Callable) -> void:

@@ -1045,14 +1045,23 @@ func _test_supply_trace(state: Dictionary, bundle: Dictionary, path: String) -> 
 		var network: RefCounted = SupplyTrace.network(graph, facts, side, str(fixture.sides[side].weather))
 		for mobility: String in fixture.mobilities:
 			var expected: Dictionary = fixture.sides[side].trace[mobility]
+			var gap_hexes: Array = (TS_COVERAGE_GAPS.get(side, {}) as Dictionary).get(mobility, [])
 			var samples: Array = []
+			var empty_gaps := 0
 			for hex: String in hexes:
 				var actual: Array = SupplyTrace.options_of(network, hex, mobility)
+				if gap_hexes.has(hex):
+					# 12.3c 相邻即可：这几格 TS 的路径枚举为空。原生若能列出具体来源更好，
+					# 仍为空时只记账，不当作对照失败。
+					if actual.is_empty():
+						empty_gaps += 1
+					continue
 				if JSON.stringify(actual) == JSON.stringify(expected.get(hex, [])):
 					continue
 				if samples.size() < 3:
 					samples.append(" · %s 原生 %s ≠ TS %s" % [hex, JSON.stringify(actual), JSON.stringify(expected.get(hex, []))])
-			_expect(samples.is_empty(), "08 %s %s trace 选项逐格一致 (%d 格)%s" % [side, mobility, hexes.size(), "".join(samples)])
+			_expect(samples.is_empty(), "08 %s %s trace 选项逐格一致 (%d 格，%d/%d 个 12.3c 缺口格列不出来源)%s"
+				% [side, mobility, hexes.size(), empty_gaps, gap_hexes.size(), "".join(samples)])
 			network.prepare_trace_coverage(mobility)
 			var covered := {}
 			for hex: String in fixture.sides[side].covered[mobility]:

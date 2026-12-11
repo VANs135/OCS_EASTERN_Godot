@@ -778,6 +778,7 @@ static func _complete_breakout(state: Dictionary, actor: String) -> Dictionary:
 
 
 ## OCS 4.8a：任一环节或阶段结束时，一格战斗单位不得超过 10 RE（增援阶段豁免，13.6）。
+## 4.6：营 1/2 RE、连与补员 1/4 RE，所以 RE 必须按小数累加——9 RE + 两枚 0.5 RE 是 10 RE，不是 11。
 static func overstacked(state: Dictionary, side: String) -> Dictionary:
 	var totals := {}
 	for id: String in state.get("opening", {}).get("units", {}):
@@ -789,12 +790,29 @@ static func overstacked(state: Dictionary, side: String) -> Dictionary:
 		var hex := str(unit.get("hex", ""))
 		if hex == "" or hex.begins_with("off:"):
 			continue
-		totals[hex] = int(totals.get(hex, 0)) + maxi(int(unit.get("currentRe", 1)), 1)
+		totals[hex] = float(totals.get(hex, 0.0)) + stack_re(unit)
 	var bad := {}
 	for hex: String in totals:
-		if int(totals[hex]) > STACK_LIMIT_RE:
-			bad[hex] = int(totals[hex])
+		if float(totals[hex]) > STACK_LIMIT_RE + 0.0001:
+			bad[hex] = float(totals[hex])
 	return bad
+
+
+## 4.6 的 RE 面额：营 1/2、连与补员 1/4；其余按算子印刷值。缺 `currentRe` 时退回印值。
+static func stack_re(unit: Dictionary) -> float:
+	var current: Variant = unit.get("currentRe")
+	if current is int or current is float:
+		return float(current)
+	var printed: Variant = unit.get("printedRe")
+	if printed is int or printed is float:
+		return float(printed)
+	return 1.0
+
+
+## 移动阶段（含 09）收口前的统一判据：返回空串表示可以结束。
+static func stack_error(state: Dictionary, side: String) -> String:
+	var over := overstacked(state, side)
+	return "" if over.is_empty() else _overstack_message(over)
 
 
 ## 4.8a：拥有者任选摧毁，直到该格回到 10 RE 以内。
@@ -823,7 +841,10 @@ static func _discard_overstack(state: Dictionary, actor: String, action: Diction
 static func _overstack_message(over: Dictionary) -> String:
 	var parts := []
 	for hex: String in over:
-		parts.append("%s %d RE" % [hex, int(over[hex])])
+		var total := float(over[hex])
+		var text := "%d RE" % int(round(total)) if absf(total - round(total)) < 0.001 \
+			else "%.1f RE" % total
+		parts.append("%s %s" % [hex, text])
 	return "超堆叠须先摧毁单位降到 %d RE（4.8a）：%s" % [STACK_LIMIT_RE, "、".join(parts)]
 
 
@@ -834,9 +855,9 @@ static func _complete_movement(state: Dictionary, actor: String, data: Dictionar
 		return Result.failure("movement_wrong_side", "只有当前行动方可以结束移动段")
 	if str(state.get("movementSegment", "")) != "movement":
 		return Result.failure("movement_segment_closed", "当前不是普通移动段")
-	var overweight := overstacked(state, actor)
-	if not overweight.is_empty():
-		return Result.failure("movement_overstack", _overstack_message(overweight))
+	var overweight := stack_error(state, actor)
+	if overweight != "":
+		return Result.failure("movement_overstack", overweight)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var progress: Dictionary = state.get("groundMovement", {})
 	var network: RefCounted
@@ -863,9 +884,9 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 		return Result.failure("movement_barrage_open", "先结束普通移动段再关闭移动阶段")
 	if state.get("barrage") != null or not FrontBarrage.active(state).is_empty():
 		return Result.failure("front_barrage_pending", "先结束方面军炮兵标记及待决轰炸")
-	var over := overstacked(state, actor)
-	if not over.is_empty():
-		return Result.failure("movement_overstack", _overstack_message(over))
+	var over := stack_error(state, actor)
+	if over != "":
+		return Result.failure("movement_overstack", over)
 	var next: Dictionary = state.duplicate(true)
 	# TTW 1.5b：整段未移动的舟桥使修复进度 +1，四回合后于下个移动阶段启用。
 	CampaignVolga.finish_repair_phase(next, actor, data)
@@ -890,7 +911,7 @@ static func _exit_unit(state: Dictionary, side: String, unit_id: String, host: S
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty():
 		return
-	var re := int(unit.get("currentRe", unit.get("printedRe", 0)))
+	var re := stack_re(unit)
 	# 2.5b 只算战斗单位的 RE（HQ 按印刷值算 1）：记账时把 combat / kind 一并落下，
 	# 否则统计侧分不出 HQ、卡车与纯运输，非战斗单位也会凑满 3 RE。
 	var exits: Array = state.get("offMapExits", [])

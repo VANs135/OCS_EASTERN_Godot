@@ -279,6 +279,26 @@ static func air_barrage_available(state: Dictionary, data: Dictionary, actor: St
 	return movement_barrage_open(state, data) and int(state.get("turn", 1)) <= int(windows.get(actor, 0))
 
 
+## 14.7d-A：低空扫射不计入每格每阶段一次的轰炸限制，所以它不能等移动段关掉再去射击段，
+## 而是在移动段就地打。01–07 的战役入口据此把移动段的这批命令交给轰炸模块。
+static func hip_shoot_route_open(state: Dictionary, action: Dictionary) -> bool:
+	var kind := str(action.get("type", ""))
+	if not [TYPE_BARRAGE, TYPE_BARRAGE_TERRAIN, TYPE_BARRAGE_LOSS, TYPE_AIR_FLAK].has(kind):
+		return false
+	if str(state.get("cursor", {}).get("phase", "")) != "movement":
+		return false
+	if str(state.get("movementSegment", "")) != "movement":
+		return false
+	if action.get("hipShoot", false) == true:
+		return true
+	# 宣告之后的选地形、分损失、防空损失都不再带 hipShoot 字段，看账本上的这一笔。
+	var barrage: Variant = state.get("barrage")
+	if barrage is Dictionary and (barrage as Dictionary).get("hipShoot") == true:
+		return true
+	var flak: Variant = state.get("airFlak")
+	return flak is Dictionary and (flak as Dictionary).get("hipShoot") == true
+
+
 ## 14.7d：低空扫射在移动环节进行；10.0e-D 仍禁止空军在战斗阶段轰炸。
 static func air_hip_shoot_available(state: Dictionary, data: Dictionary, actor: String) -> bool:
 	var cursor: Dictionary = state.get("cursor", {})
@@ -935,8 +955,9 @@ static func _barrage_terrain(state: Dictionary, actor: String, action: Dictionar
 	return Result.success(next)
 
 
-## TTW 2.2f-B：反坦克轰炸后，苏军须让“战斗值最高的战斗模式红/黄符号单位”承担损失，
-## 并列最高时任选其一（可多枚分步）。红=装甲、黄=机械化，此处按 combatClass 判定。
+## TTW 2.2f-B：反坦克轰炸后，苏军须让“Combat Mode 战斗值最高的红色/黄色符号单位”承担损失，
+## 并列最高时由苏军任选其一（可多枚分步）。原文比较的是**战斗面**战斗值，与单位当下朝哪一面
+## 无关：行进中（移动面/移动模式）的红黄符号单位同样带战斗面战斗值，不能因为朝向被排除。
 static func tank_buster_loss_candidates(state: Dictionary, defender: String, target: String,
 		data: Dictionary = {}) -> Array:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
@@ -951,11 +972,7 @@ static func tank_buster_loss_candidates(state: Dictionary, defender: String, tar
 			continue
 		if not str(unit.get("combatClass", "other")) in TANK_BUSTER_SYMBOLS:
 			continue
-		# 只有战斗模式（非行进、非战略模式）的单位此刻才带战斗值。
-		if unit.get("moveMode", false) == true or Modes.is_strategic(unit) \
-				or str(unit.get("mode", "combat")) != "combat":
-			continue
-		var strength := int(_face_stats(unit, definitions).get("strength", unit.get("strength", 0)))
+		var strength := _combat_mode_strength(unit, definitions)
 		if strength > best:
 			best = strength
 			ids = [id]
@@ -963,6 +980,18 @@ static func tank_buster_loss_candidates(state: Dictionary, defender: String, tar
 			ids.append(id)
 	ids.sort()
 	return ids
+
+
+## 2.2f-B 的“Combat Mode combat strength”：战斗面上的战斗值。行军把当前值记在 `strength`，
+## 定义里的 `combatStats` 保留同一枚算子的战斗面印值，两处都可作为来源。
+static func _combat_mode_strength(unit: Dictionary, definitions: Dictionary) -> int:
+	var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+	var combat_value: Variant = definition.get("combatStats")
+	var combat: Dictionary = combat_value if combat_value is Dictionary else {}
+	var current: Variant = unit.get("strength")
+	if current is int or current is float:
+		return int(current)
+	return int(combat.get("attack", 0))
 
 
 ## OCS 9.11c：轰炸损失由被轰炸方自由分配到目标格内战斗单位，必须恰好分配。

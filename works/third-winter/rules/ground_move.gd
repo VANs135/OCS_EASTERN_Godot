@@ -9,6 +9,7 @@ const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const Activity := preload("res://works/third-winter/rules/ground_activity.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
@@ -54,6 +55,14 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	else:
 		spent_book[unit_id] = total_spent
 	activity.spent = spent_book
+	# OCS 4.5b：把这次借友军抵消穿过的 ZOC 格记进本阶段的抵消债。
+	var debts: Array = activity.get("zocNegated", []) if activity.get("zocNegated") is Array else []
+	debts = (debts as Array).duplicate()
+	for hex: String in checked.get("zocNegated", []):
+		if not debts.has(hex):
+			debts.append(hex)
+	if not debts.is_empty():
+		activity.zocNegated = debts
 	state.groundActivity = activity
 	var entered := from
 	state.units[unit_id].hex = entered
@@ -144,6 +153,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
 	var wheel := UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel"
 	var from := str(unit.hex)
+	# OCS 4.5b：抵消债记在格上——借友军抵消穿过一个 ZOC 格之后，该格本阶段必须留一枚战斗单位。
+	# 债务格上最后那枚战斗单位不能再走；别人接手的、或敌方 ZOC 已经消失的，照常可以走。
+	if wheel and SeriesZoc.negation_locked(GroundActivity.zoc_negated_hexes(state), enemy_zoc,
+			state.get("units", {}), actor, unit_id):
+		return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，不能移走最后一个战斗单位")
 	if continuation and paused.get("enteredHex") == true and wheel and unnegated.has(from):
 		return _refuse("movement_zoc", "卡车进入敌方控制区后不能继续移动")
 	var spent := 0.0
@@ -185,7 +199,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var network := SupplyPosition.trace_network(state, actor, data)
 		if not network.has_trace(from, str(unit.get("mobility", "wheel"))):
 			return _refuse("movement_strategic_trace", "战略模式必须在有补给 trace 的格结束移动")
-	return {"ok": true, "spent": spent, "to": from}
+	var negated: Array = []
+	if wheel:
+		# 4.5b：起点格与终点格不算，只有中途穿过、靠友军顶住的 ZOC 格才记债。
+		negated = SeriesZoc.negated_hexes([str(unit.get("hex", ""))] + path, enemy_zoc,
+			state.get("units", {}), actor, unit_id)
+	return {"ok": true, "spent": spent, "to": from, "zocNegated": negated}
 
 
 static func _refuse(code: String, message: String) -> Dictionary:

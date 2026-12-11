@@ -168,11 +168,19 @@ func can_draw(origin: String, source: String, mobility: String, front_hq: Varian
 		within = draw_reach_front(front_hq, origin, 5.0, mobility)
 	else:
 		within = draw_reach(origin, 5.0, mobility)
+	# 12.3c 的“最后一条格边不耗 MP”只有一次。起点被压制时这条通融已经用在起点
+	# （从相邻格起算），就不能再在源端叠一次，否则一条 5 MP 边会被算成能拖。
+	if blocked_origin(origin, mobility):
+		return within.has(source)
 	return _reaches(within, source)
 
 
 func _can_throw(hq: Dictionary, hex: String) -> bool:
-	return _reaches(draw_reach(str(hq.get("hex", "")), float(hq.throwRange), hq.mobility), hex)
+	var origin := str(hq.get("hex", ""))
+	var within := draw_reach(origin, float(hq.throwRange), hq.mobility)
+	if blocked_origin(origin, hq.mobility):
+		return within.has(hex)
+	return _reaches(within, hex)
 
 
 func _rail_node(hex: String) -> bool:
@@ -334,8 +342,9 @@ func trace(hex: String, mobility := "wheel") -> Array:
 		return []
 	connect_sources()
 	var options := []
-	for source: String in draw_sources(hex, mobility):
-		options.append({"kind": "direct", "from": hex, "source": source})
+	if not blocked_origin(hex, mobility):
+		for source: String in draw_sources(hex, mobility):
+			options.append({"kind": "direct", "from": hex, "source": source})
 	for hq: Dictionary in headquarters_in_range(hex):
 		var extra := {}
 		if str(hq.get("id", "")) != "":
@@ -349,6 +358,20 @@ func trace(hex: String, mobility := "wheel") -> Array:
 			var option := {"kind": "hq", "from": hq.hex, "source": source}
 			option.merge(extra)
 			options.append(option)
+	if options.is_empty() and blocked_origin(hex, mobility):
+		# 12.3d 拦“离开该格”：被压制的格不能起算路径，只能按 12.3c 从相邻格取得补给。
+		# 回退必须和 has_trace 同口径——只在邻居本身有追溯补给时列出它的来源，
+		# 否则会出现“覆盖为假、路径却列得出来”的反向不一致。
+		var seen := {}
+		for near: String in _neighbors_of(hex):
+			var step := str(near)
+			if not _trace_ok(step, mobility):
+				continue
+			for source: String in draw_sources(step, mobility):
+				if seen.has(source):
+					continue
+				seen[source] = true
+				options.append({"kind": "direct", "from": step, "source": source})
 	return options
 
 
@@ -461,7 +484,11 @@ func _can_throw_front(hq: Dictionary, hex: String) -> bool:
 	# 同上：目标格不能在界外，哪怕它是投送半径末端的相邻格。
 	if not _front_allows(hq, hex):
 		return false
-	return _reaches(draw_reach_front(hq, str(hq.get("hex", "")), float(hq.throwRange), hq.mobility), hex)
+	var origin := str(hq.get("hex", ""))
+	var within: Dictionary = draw_reach_front(hq, origin, float(hq.throwRange), hq.mobility)
+	if blocked_origin(origin, hq.mobility):
+		return within.has(hex)
+	return _reaches(within, hex)
 
 
 ## 3.3b-E 边界版的起点可达集：HQ 自己落在被压制的格时同样只能从相邻格起算。

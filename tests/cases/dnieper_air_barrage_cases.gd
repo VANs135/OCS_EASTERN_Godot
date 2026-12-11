@@ -82,6 +82,39 @@ static func run(ctx: Dictionary) -> void:
 			"target": "t2", "aircraft": ["p1"]}, data)
 		expect.call(not spent.ok and spent.errorCode == "barrage_aircraft",
 			"10.0e-B：一架飞机每阶段只能轰炸一次")
+	# OCS 14.7d：低空扫射在移动环节打，且不占该格每阶段一次的常规轰炸名额。
+	# 01–07 的战役入口必须把这条命令交给轰炸模块，不能落到地面移动。
+	var hip_state := _state()
+	hip_state.cursor = {"phase": "movement", "phasing": "soviet", "first": "soviet"}
+	hip_state.movementSegment = "movement"
+	hip_state.erase("lateTurnSegment")
+	expect.call(CampaignCombat.hip_shoot_route_open(hip_state,
+		{"type": "declare-campaign-barrage", "hipShoot": true}),
+		"移动段的低空扫射路由到轰炸模块")
+	expect.call(not CampaignCombat.hip_shoot_route_open(hip_state,
+		{"type": "declare-campaign-barrage"}),
+		"移动段的常规轰炸仍归地面移动段")
+	hip_state.barrage = {"kind": "air", "hipShoot": true, "target": {"kind": "hex", "hex": "t1"}}
+	expect.call(CampaignCombat.hip_shoot_route_open(hip_state,
+		{"type": "choose-campaign-barrage-terrain", "terrain": "Open"}),
+		"低空扫射结算中的后续命令继续留在轰炸模块")
+	hip_state.erase("barrage")
+	var hip_applied := Campaign.apply(hip_state, "soviet",
+		{"type": "declare-campaign-barrage", "target": "t1", "aircraft": ["p1"], "hipShoot": true}, data)
+	expect.call(str(hip_applied.get("errorCode", "")) != "campaign_action_unavailable",
+		"战役入口不再把移动段低空扫射退给地面移动（%s）" % str(hip_applied.get("errorCode", "")))
+	# 反坦克轰炸候选按战斗面战斗值：移动模式的红符号单位同样带战斗值，不能因朝向被排除。
+	var buster_state := {"opening": {"units": {
+		"mb": {"side": "axis", "combat": true, "hex": "t1", "moveMode": true,
+			"strength": 6, "combatClass": "armor", "printedSteps": 2, "stepsLost": 0},
+		"cb": {"side": "axis", "combat": true, "hex": "t1", "strength": 8,
+			"combatClass": "armor", "printedSteps": 2, "stepsLost": 0}}}}
+	var candidates: Array = CampaignCombat.tank_buster_loss_candidates(buster_state, "axis", "t1", {})
+	expect.call(candidates == ["cb"], "反坦克轰炸候选取战斗面战斗值最高者（%s）" % str(candidates))
+	buster_state.opening.units["cb"]["strength"] = 6
+	var tied: Array = CampaignCombat.tank_buster_loss_candidates(buster_state, "axis", "t1", {})
+	expect.call(tied == ["cb", "mb"], "并列最高时两枚都留在候选内，由守方任选（%s）" % str(tied))
+
 	_check_real(ctx, data)
 
 

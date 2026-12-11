@@ -466,7 +466,7 @@ static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: S
 			continue
 		if not CampaignRvgk._within(data, marker, hex, CampaignRvgk.ENTER_RANGE):
 			continue
-		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet"):
+		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet", id):
 			continue
 		result.append(id)
 	result.sort()
@@ -517,6 +517,10 @@ static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dic
 		var front_checked := CampaignFrontBoundary.validate_minimum(state, data)
 		if not front_checked.ok:
 			return front_checked
+		# 3.5b：低于最低保有量时，"第一个可补的机会"就是本回合能整编入盒的那一刻。
+		var due := CampaignRvgk.minimum_due(state, data)
+		if due != "":
+			return Result.failure("campaign_rvgk_minimum_due", due)
 	var outstanding := Schedule.outstanding(progress(state, data, actor))
 	if not outstanding.is_empty():
 		return Result.failure("campaign_reinforcement_outstanding",

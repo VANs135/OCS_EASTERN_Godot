@@ -6,6 +6,7 @@ extends RefCounted
 
 const Rvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -33,6 +34,9 @@ static func run(ctx: Dictionary) -> void:
 	_test_enter_paths(expect)
 	_test_contents(expect)
 	_test_marker_move(expect)
+	_test_strategic_cost(expect)
+	_test_release_fuel_phase(expect)
+	_test_minimum_due(expect)
 
 
 ## 3.5b 只数“军”和“师”：旅/团/营不计，坦克集团军 HQ 单列。
@@ -505,6 +509,73 @@ static func _test_marker_move(expect: Callable) -> void:
 		"运力记在苏军账上")
 
 
+## TTW 3.5c / OCS 5.8：入盒要能用战略模式真走到标记——地形取费与战略 MA 都要算。
+static func _test_strategic_cost(expect: Callable) -> void:
+	var data := _data()
+	var state := _box_state(5)
+	state.opening.units["w1"] = {"side": "soviet", "definition": "land:id:2", "hex": "D60.22",
+		"currentRe": 2, "stepsLost": 0, "allowance": 6, "mobility": "wheel"}
+	var fine: Dictionary = Rvgk.enter(state, data, "RVGK-1", ["w1"], "soviet")
+	expect.call(fine.ok, fine.get("errorMessage", "战略 MA 够时可用战略模式入盒"))
+	var tired: Dictionary = state.duplicate(true)
+	tired.opening.units["w1"]["allowance"] = 0.5
+	var short: Dictionary = Rvgk.enter(tired, data, "RVGK-1", ["w1"], "soviet")
+	expect.call(not short.ok and str(short.errorCode) == "campaign_rvgk_no_path",
+		"战略 MP 不足要拒绝入盒（%s）" % str(short.get("errorCode", "")))
+	var rugged := _data()
+	rugged.view.mapGraph.terrains["D60.21"] = ["Mountain"]
+	rugged.view.mapGraph.terrains["D60.22"] = ["Mountain"]
+	rugged.view.mapGraph.edges.erase("D60.21|D60.22")
+	var denied: Dictionary = Rvgk.enter(state, rugged, "RVGK-1", ["w1"], "soviet")
+	expect.call(not denied.ok and str(denied.errorCode) == "campaign_rvgk_no_path",
+		"地形禁行的格边要拒绝入盒（%s）" % str(denied.get("errorCode", "")))
+
+
+## TTW 3.5d-B / OCS 12.5c-C：主动释放的免费油只在本阶段有效。
+static func _test_release_fuel_phase(expect: Callable) -> void:
+	var data := _data()
+	var state := _box_state(5)
+	state.opening.units["m1"] = {"side": "soviet", "definition": "land:id:2", "hex": "",
+		"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 2, "stepsLost": 0, "mobility": "wheel"}
+	var released: Dictionary = Rvgk.release(state, data, "RVGK-1",
+		[{"unitId": "m1", "hex": "D60.20"}], "soviet")
+	expect.call(released.ok, released.get("errorMessage", "盒子里的轮式师可主动释放"))
+	if not released.ok:
+		return
+	var unit: Dictionary = released.value.opening.units["m1"]
+	expect.call(unit.get("fueled") == true, "释放后免费加油")
+	expect.call(str(unit.get("fueledPhase", "")) != "", "免费油带阶段戳")
+	expect.call(SeriesFuel.has_phase_fuel(released.value.duplicate(true), unit),
+		"释放当阶段这口油有效")
+	var later: Dictionary = released.value.duplicate(true)
+	later.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
+	later.erase("movementSegment")
+	later.lateTurnSegment = "movement"
+	expect.call(not SeriesFuel.has_phase_fuel(later, later.opening.units["m1"]),
+		"进入进击阶段后免费油失效")
+
+
+## TTW 3.5b/3.5d-A：缺口在、且有能整编入盒的编队时，增援不得先关；敌人逼到门口时先让路。
+static func _test_minimum_due(expect: Callable) -> void:
+	var data := _data()
+	var state := _box_state(5)
+	expect.call(Rvgk.minimum_due(state, data) == "", "达标时不拦增援收口")
+	var short := state.duplicate(true)
+	short.opening.units.erase("f6")
+	expect.call(Rvgk.minimum_due(short, data) == "", "有缺口但盘上没有合格编队时不拦")
+	for index in range(2):
+		short.opening.units["r%d" % (index + 1)] = {"side": "soviet", "kind": "land",
+			"definition": "formation:id:1", "formation": "6.Tk",
+			"hex": "D60.22" if index == 0 else "D60.21",
+			"currentRe": 4, "printedRe": 4, "stepsLost": 0}
+	expect.call(Rvgk.minimum_due(short, data) != "",
+		"缺口在且有整编可补时要先补足最低保有量")
+	var threatened := short.duplicate(true)
+	threatened.opening.units["ax9"] = {"side": "axis", "definition": "land:id:3", "hex": "D60.23",
+		"combat": true, "currentRe": 1, "stepsLost": 0}
+	expect.call(Rvgk.minimum_due(threatened, data) == "", "敌人逼近时先处理威胁，最低量随后再补")
+
+
 static func _data() -> Dictionary:
 	return {
 		"view": {
@@ -540,6 +611,9 @@ static func _data() -> Dictionary:
 					"D60.21|D60.22": "broad", "B43.20|B43.21": "broad",
 				},
 				"cities": {"D60.20": {"name": "Test"}, "B43.21": {"name": "Test"}},
+				"terrains": {"D60.19": ["Open"], "D60.20": ["Open"], "D60.21": ["Open"],
+					"D60.22": ["Open"], "D60.23": ["Open"], "D60.24": ["Open"],
+					"B43.20": ["Open"], "B43.21": ["Open"], "D82.19": ["Open"]},
 			},
 		},
 	}

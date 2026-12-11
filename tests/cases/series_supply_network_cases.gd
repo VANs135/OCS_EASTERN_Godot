@@ -1,0 +1,71 @@
+extends RefCounted
+
+## OCS 12.3a/12.3c/12.3d：直接拖取与 HQ 投递的相邻通融只算一次；
+## 被未抵消敌方 ZOC 压制的格不能起算路径，只能从相邻格取补给（覆盖与路径枚举同口径）。
+
+const SupplyNetwork := preload("res://scripts/rules/series/supply_network.gd")
+
+const A := "s1.01"
+const X := "s1.02"
+const Y := "s1.03"
+const E := "s1.04"
+const Q := "s1.00"
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	_test_single_adjacency(expect)
+	_test_blocked_origin_trace(expect)
+	_test_plain_direct_draw(expect)
+
+
+## 受压制起点到补给站三条各 5 MP 的边：只通融一条边仍需 10 MP，5 MP 拖不到。
+static func _test_single_adjacency(expect: Callable) -> void:
+	var net := SupplyNetwork.new(_board(), _state([A], [E]))
+	expect.call(not net.can_draw(A, E, "wheel"), "12.3c 相邻通融只算一次：15 MP 的链条拖不到")
+	var near := SupplyNetwork.new(_board(), _state([A], [X]))
+	expect.call(near.can_draw(A, X, "wheel"), "12.3d 受压制起点可以按 12.3c 从相邻格取到紧邻的站")
+
+
+## 覆盖（has_trace）说“有补给”，路径枚举（trace）必须能给出同一个来源。
+static func _test_blocked_origin_trace(expect: Callable) -> void:
+	var net := SupplyNetwork.new(_board(), _state([A], [X]))
+	expect.call(net.has_trace(A, "wheel"), "12.3c 受压制格按相邻格算作有追溯补给")
+	var options: Array = net.trace(A, "wheel")
+	expect.call(not options.is_empty(), "12.3c 覆盖为真时路径枚举也要给出来源")
+	if options.is_empty():
+		return
+	var sources := {}
+	for option: Dictionary in options:
+		sources[str(option.get("source", ""))] = true
+	expect.call(sources.has(X), "12.3c 路径枚举给出来源 %s" % X)
+
+
+## 未被压制的起点按 5 MP 正常拖取，相邻格通融也仍然可用。
+static func _test_plain_direct_draw(expect: Callable) -> void:
+	var net := SupplyNetwork.new(_board(), _state([Q], [E]))
+	expect.call(not net.can_draw(Q, E, "wheel"), "12.3a 5 MP 之外的站拖不到")
+	var adjacent := SupplyNetwork.new(_board(), _state([Q], [X]))
+	expect.call(adjacent.can_draw(Q, X, "wheel"), "12.3a 相邻站可以拖取")
+	expect.call(not adjacent.trace(Q, "wheel").is_empty(), "12.3a 正常拖取也给出路径来源")
+
+
+## 盘面：Q—A—X—Y—E 一条线，每边 5 MP；rail 与邻接都不提供额外捷径。
+static func _board() -> Dictionary:
+	var neighbors := {
+		Q: [A], A: [Q, X], X: [A, Y], Y: [X, E], E: [Y],
+	}
+	var has_hex := func(hex: String) -> bool: return neighbors.has(hex)
+	var trace_cost := func(from: String, to: String, _mobility: String) -> Variant:
+		return 5.0 if (neighbors.get(from, []) as Array).has(to) else null
+	var detrainable := func(_hex: String) -> bool: return false
+	var rail := func(_from: String, _to: String) -> bool: return false
+	return {"neighbors": func(hex: String) -> Array: return (neighbors.get(hex, []) as Array).duplicate(),
+		"hasHex": has_hex, "traceCost": trace_cost, "detrainable": detrainable,
+		"railCanTrace": rail}
+
+
+## `suppressed` 里的格带未抵消敌方 ZOC；`sources` 里的格是具象补给源。
+static func _state(suppressed: Array, sources: Array) -> Dictionary:
+	return {"controlled": [], "enemyCombat": [], "unnegatedEnemyZoc": suppressed,
+		"headquarters": [], "sources": sources, "extenders": []}

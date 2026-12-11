@@ -10,6 +10,8 @@ const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
 ## 数据里标记的键（`opening.rvgkMarkers`）：RVGK-1 在 C/D 图，RVGK-2 在 A/B 图。
@@ -231,6 +233,87 @@ static func minimums_ok_after(state: Dictionary, data: Dictionary, leaving: Dict
 	return true
 
 
+## 3.5b：因撤离或部署低于最低量时，"必须在第一个可补的机会入盒"。所以增援阶段收口前
+## 要先看：缺口还在、且本回合确实有整编够格（20 格内 + 战略可达）的编队能把缺口缩小，
+## 那就不能先结束增援。没有合格编队时不拦，免得把局面卡死。
+static func minimum_due(state: Dictionary, data: Dictionary) -> String:
+	var report := minimums(state, data)
+	var missing := ""
+	for key: String in report:
+		if int(report[key].get("gap", 0)) > 0:
+			missing = key
+			break
+	if missing == "":
+		return ""
+	# 3.5d A：敌人已经逼到盒门口（轴心战斗单位在标记 5 格内）时，先处理威胁，
+	# 最低保有量在威胁解除后再补，这一回合不算“可行机会”，否则会把局面卡死。
+	for box_id: String in BOXES:
+		var marker := marker_hex(state, data, box_id)
+		if marker == "" or box_units(state, box_id).is_empty():
+			continue
+		for id: String in state.get("opening", {}).get("units", {}):
+			var unit: Dictionary = state.opening.units[id]
+			if str(unit.get("side", "")) != "axis" or unit.get("combat") != true or _dead_unit(unit):
+				continue
+			var hex := str(unit.get("hex", ""))
+			if hex != "" and _within(data, marker, hex, AUTO_RANGE):
+				return ""
+	var base_gap := _gap_total(report)
+	for box_id: String in BOXES:
+		for raw: Variant in _enterable_groups(state, data, box_id):
+			var group: Array = raw
+			# 入盒后才会被计成一个编队，所以按“已入盒”试算一次再比缺口。
+			var trial: Dictionary = state.duplicate(true)
+			for member: Variant in group:
+				var counter: Dictionary = trial.opening.units[str(member)]
+				counter["rvgkBox"] = box_id
+				counter["rvgkTurn"] = int(state.get("turn", 1))
+			if _gap_total(minimums(trial, data)) < base_gap:
+				return "3.5b 最低保有量不足（%s），本回合有能整编入盒的编队，须先补足再结束增援阶段" % missing
+	return ""
+
+
+static func _gap_total(report: Dictionary) -> int:
+	var total := 0
+	for key: String in report:
+		total += int(report[key].get("gap", 0))
+	return total
+
+
+## 3.5b/3.5c 的入盒候选：在图上、满编一起走、且所有成员都在标记 20 格内并能用战略模式到达。
+static func _enterable_groups(state: Dictionary, data: Dictionary, box_id: String) -> Array:
+	var marker := marker_hex(state, data, box_id)
+	if marker == "":
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var groups := {}
+	var order := []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != "soviet" or _dead_unit(unit) or in_box(unit):
+			continue
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			continue
+		if not groups.has(formation):
+			groups[formation] = []
+			order.append(formation)
+		(groups[formation] as Array).append(id)
+	var result := []
+	for formation: String in order:
+		var ids: Array = groups[formation]
+		var ready := true
+		for raw: Variant in ids:
+			var hex := str(units[str(raw)].get("hex", ""))
+			if hex == "" or not _within(data, marker, hex, ENTER_RANGE) \
+					or not strat_reachable(state, data, hex, marker, "soviet", str(raw)):
+				ready = false
+				break
+		if ready:
+			result.append(ids)
+	return result
+
+
 ## 3.5d A：轴心战斗单位落在某个标记 5 格内时，返回被触发的盒。
 ## `is_combat` 由调用方按单位模式给（3.5d A 只认战斗单位，非战斗单位经过不触发）。
 static func auto_boxes(state: Dictionary, data: Dictionary, mover_hex: String,
@@ -382,8 +465,11 @@ static func release(state: Dictionary, data: Dictionary, box_id: String, placeme
 		counter.erase("rvgkBox")
 		counter["lastSide"] = side
 		# 3.5d B：所有轮式/履带 MA 的算子释放后免费加油（Single Unit Method）。
+		# 原文限定 “in the phase they are released”，而 12.5c-C 的单枚油只在本阶段有效，
+		# 所以这口免费油要带阶段戳：下个阶段要动就得自己付油。
 		if _is_wheel_or_track(state, data, unit_id):
 			counter["fueled"] = true
+			counter["fueledPhase"] = SeriesFuel.phase_key(state)
 	next["rvgk"] = (state.get("rvgk", {}) as Dictionary).duplicate(true)
 	var log: Array = next.rvgk.get("releases", [])
 	log.append({"turn": turn, "box": box_id, "units": ids})
@@ -451,7 +537,7 @@ static func enter(state: Dictionary, data: Dictionary, box_id: String, unit_ids:
 			return Result.failure("campaign_rvgk_already_in_box", "%s 已经在盒里" % unit_id)
 		if not _within(data, marker, str(unit.get("hex", "")), ENTER_RANGE):
 			return Result.failure("campaign_rvgk_too_far", "%s 不在标记 %d 格内" % [unit_id, ENTER_RANGE])
-		if not strat_reachable(state, data, str(unit.get("hex", "")), marker, side):
+		if not strat_reachable(state, data, str(unit.get("hex", "")), marker, side, unit_id):
 			return Result.failure("campaign_rvgk_no_path", "%s 没有能用战略模式走到标记的路径" % unit_id)
 		var counter: Dictionary = next.opening.units[unit_id]
 		counter.erase("hex")
@@ -677,10 +763,11 @@ static func marker_move(state: Dictionary, data: Dictionary, box_id: String, pat
 	return Result.success(charged.value)
 
 
-## 3.5c：入盒要求"能用战略模式走到标记"（OCS 5.8）。战略模式不得进入敌方 ZOC
-## （5.8a），也不得穿过敌方单位占据的格。邻接表没露出这两格时只能按 20 格判。
+## 3.5c：入盒要求"能用战略模式走到标记"（OCS 5.8）。这里按战略模式的真实行走条件判：
+## MA 取印刷值加倍（5.8），逐格按该单位机动类型的地形取费，敌方单位格与敌方 ZOC 都不能进
+## （5.8a），横渡类“全耗”格边不算正常一步。邻接表没露出这两格时只能按 20 格判。
 static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: String, marker: String,
-		side: String) -> bool:
+		side: String, unit_id := "") -> bool:
 	if from_hex == "" or marker == "":
 		return false
 	if from_hex == marker:
@@ -691,6 +778,63 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 	var blocked := _strat_blocked(state, neighbors, side)
 	if blocked.has(from_hex):
 		return false
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+	var budget := _strategic_ma(unit)
+	if budget <= 0.0:
+		# 没有 MA 数据时（夹具、旧档）退回只按邻接与阻挡判，不因缺字段误拒。
+		return _adjacent_reachable(neighbors, blocked, from_hex, marker)
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var mobility := str(unit.get("mobility", "leg"))
+	var weather := "dry"
+	var weather_state: Variant = state.get("weather")
+	if weather_state is Dictionary:
+		weather = str((weather_state as Dictionary).get("ground", "dry"))
+	if weather == "thaw":
+		return false
+	var best := {from_hex: 0.0}
+	var open := [[from_hex, 0.0]]
+	while not open.is_empty():
+		var pick := 0
+		for index in open.size():
+			if float(open[index][1]) < float(open[pick][1]):
+				pick = index
+		var at := str(open[pick][0])
+		var spent := float(open[pick][1])
+		open.remove_at(pick)
+		if spent > float(best.get(at, 1.0e9)):
+			continue
+		for raw: Variant in neighbors.get(at, []):
+			var to := str(raw)
+			if blocked.has(to):
+				continue
+			var step: Variant = TerrainCost.step_cost(graph, at, to, mobility, weather, true, data)
+			if step == null or step is String:
+				continue
+			var total := spent + float(step)
+			if total > budget + 0.0001:
+				continue
+			if to == marker:
+				return true
+			if total < float(best.get(to, 1.0e9)):
+				best[to] = total
+				open.append([to, total])
+	return false
+
+
+## OCS 5.8：战略模式的移动力是算子移动力的两倍。01–09 的算子用 `allowance` 记当前朝向的
+## 移动面 MA，所以这里只做加倍，不另立一套印值表。取不到 MA 时返回 0，由调用方退回旧口径。
+static func _strategic_ma(unit: Dictionary) -> float:
+	if unit.is_empty():
+		return 0.0
+	var current: Variant = unit.get("allowance")
+	if current is int or current is float:
+		return float(current) * 2.0
+	return 0.0
+
+
+## 没有 MA 数据时的旧口径：只按邻接与阻挡判（夹具与旧档专用）。
+static func _adjacent_reachable(neighbors: Dictionary, blocked: Dictionary, from_hex: String,
+		marker: String) -> bool:
 	var seen := {from_hex: true}
 	var frontier := [from_hex]
 	while not frontier.is_empty():

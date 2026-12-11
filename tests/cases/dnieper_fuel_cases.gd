@@ -97,6 +97,50 @@ static func run(ctx: Dictionary) -> void:
 					"action": {"type": "fuel-campaign-unit", "unitId": aa, "sourceKey": "dump:D53.25"}}, data)
 			expect.call(paid_aa.ok, paid_aa.get("errorMessage", "轮式移动面要燃料补给"))
 
+	# OCS 12.5a/12.5c-C：哪个阶段耗油就在哪个阶段付费——反应与进击移动段都要能付，
+	# 而且单独单位油只在该阶段有效，移动阶段的付款不能带进进击阶段。
+	var react := _record(data)
+	react.state.cursor = {"first": "soviet", "phasing": "axis", "phase": "reaction"}
+	react.state.erase("movementSegment")
+	react.state.lateTurnSegment = "movement"
+	var wrong_side: Dictionary = Campaign.submit(react, "axis",
+		{"id": "fuel-reaction-axis", "expectedRevision": react.revision,
+			"action": {"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}}, data)
+	expect.call(not wrong_side.ok, "反应阶段只有反应方付油")
+	var react_paid: Dictionary = Campaign.submit(react, "soviet",
+		{"id": "fuel-reaction", "expectedRevision": react.revision,
+			"action": {"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}}, data)
+	expect.call(react_paid.ok, react_paid.get("errorMessage", "反应阶段可支付单独单位燃料补给"))
+	if react_paid.ok:
+		var react_record: Dictionary = react_paid.value.record
+		expect.call(str(react_record.state.opening.units[TRACK].get("fueledPhase", "")).contains("reaction"),
+			"反应阶段的油带反应阶段戳")
+		var react_move_state: Dictionary = react_record.state.duplicate(true)
+		# 反应阶段只有 released 单位能动（OCS 5.7）；这里补标记，只验付油后的移动放行。
+		react_move_state.opening.units[TRACK]["released"] = true
+		var react_move := CampaignMovement.check(react_move_state, "soviet", TRACK, ["D54.24"], data, true)
+		expect.call(react_move.ok, react_move.get("message", "反应阶段付油后可移动"))
+		var react_again: Dictionary = Campaign.submit(react_record, "soviet",
+			{"id": "fuel-reaction-again", "expectedRevision": react_record.revision,
+				"action": {"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}}, data)
+		expect.call(not react_again.ok and react_again.errorCode == "fuel_not_needed",
+			"同一反应阶段不能重复付油")
+
+	var explo := _record(data)
+	var explo_paid: Dictionary = Campaign.submit(explo, "soviet",
+		{"id": "fuel-explo", "expectedRevision": explo.revision,
+			"action": {"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}}, data)
+	expect.call(explo_paid.ok, explo_paid.get("errorMessage", "移动阶段付油成功（进击对照前置）"))
+	if explo_paid.ok:
+		var explo_record: Dictionary = explo_paid.value.record
+		var explo_state: Dictionary = explo_record.state.duplicate(true)
+		explo_state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
+		explo_state.erase("movementSegment")
+		explo_state.lateTurnSegment = "movement"
+		var refresh: Dictionary = CampaignFuel.apply(explo_state, "soviet",
+			{"type": "fuel-campaign-unit", "unitId": TRACK, "sourceKey": "dump:D53.25"}, data)
+		expect.call(refresh.ok, refresh.get("errorMessage", "进击移动段要按本阶段重新付油"))
+
 	var view := DnieperView.project(record, {"unitId": TRACK}, data, "soviet")
 	var fuel_rows := 0
 	var has_close := false

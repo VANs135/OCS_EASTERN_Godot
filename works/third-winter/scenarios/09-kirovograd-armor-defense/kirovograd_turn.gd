@@ -165,6 +165,10 @@ static func _complete_movement(state: Dictionary, actor: String) -> Dictionary:
 		return Result.failure("movement_phase", "当前不是移动阶段")
 	if str(cursor.get("phasing", "")) != actor:
 		return Result.failure("wrong_actor", "只有当前行动方可以结束移动阶段")
+	# OCS 4.8a：移动阶段结束时一格战斗单位不得超过 10 RE，拥有者须先摧毁到 10 RE 以内。
+	var over := CampaignMovement.stack_error(state, actor)
+	if over != "":
+		return Result.failure("movement_overstack", over)
 	state.erase("supplyPhase")
 	state.erase("movementSegment")
 	state["cursor"] = Phase.advance_cursor(cursor.merged({"first": actor}), actor)

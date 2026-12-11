@@ -20,9 +20,8 @@ const DRAW_MOBILITY := "wheel"
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	if str(action.get("type", "")) != TYPE_FUEL:
 		return Result.failure("campaign_action_unavailable", "这项燃料补给操作尚未迁移")
-	var cursor: Dictionary = state.get("cursor", {})
-	if str(cursor.get("phase", "")) != "movement" or str(cursor.get("phasing", "")) != actor:
-		return Result.failure("fuel_window", "只能在本方移动阶段加油")
+	if not window_open(state, actor):
+		return Result.failure("fuel_window", "只能在本方移动段、反应移动段或进击移动段加油")
 	var unit_id := str(action.get("unitId", ""))
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var unit: Dictionary = units.get(unit_id, {})
@@ -81,6 +80,24 @@ static func sources(state: Dictionary, data: Dictionary, side: String, unit_id :
 			"label": "补给站 %s（%dT）" % [hex, tokens]})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.key) < str(b.key))
 	return rows
+
+
+## OCS 12.5c 开头一句："在发生燃料消耗的任何阶段"都要在消耗时付款；12.5c-C 又限定
+## 单独单位油只在本阶段有效。01–07 会发生地面燃料消耗的只有三个移动段：本方移动阶段、
+## 反应阶段（非行动方）、进击阶段（行动方），所以只在这三段放行。
+static func window_open(state: Dictionary, actor: String) -> bool:
+	var cursor: Dictionary = state.get("cursor", {})
+	var phase := str(cursor.get("phase", ""))
+	if phase == "movement":
+		return str(cursor.get("phasing", "")) == actor \
+			and str(state.get("movementSegment", "")) == "movement"
+	if phase == "reaction":
+		return CampaignMovement.acting_side(cursor) == actor \
+			and str(state.get("lateTurnSegment", "")) == "movement"
+	if phase == "exploitation":
+		return str(cursor.get("phasing", "")) == actor \
+			and str(state.get("lateTurnSegment", "")) == "movement"
+	return false
 
 
 static func _drawable(state: Dictionary, data: Dictionary, side: String, dump_hex: String,
