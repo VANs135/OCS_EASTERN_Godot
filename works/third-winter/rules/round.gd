@@ -250,8 +250,9 @@ static func _live_vp(state: Dictionary) -> int:
 	return int(state.arrival.get("sovietVp", 0))
 
 
-## Scenario Book p.53 — 轴心战斗单位里踩着第聂伯河沿岸的 RE 合计。
-## 河的权威范围见 `dnieper_river.gd`：B8.35 起沿 major 边南下 + 伏尔加级段。
+## Scenario Book p.53 — 自 1 Feb（第 3 回合）起，每有一支贴着第聂伯河的德国战斗**步数**，苏军 -1 VP，
+## 上限 4 VP，Thaw 回合不计。原文写 step，不是 RE：4.6 里单步单位（½/¼ RE 的营连）算 1 步，
+## 多步单位的步数等于印 RE 整数值，所以这里用 int(印 RE) 并保底 1，不再对小数取整。
 static func _axis_dnepr_steps(state: Dictionary, data: Dictionary) -> int:
 	var reach: Dictionary = DnieperRiver.hexes(data)
 	var total := 0
@@ -262,7 +263,7 @@ static func _axis_dnepr_steps(state: Dictionary, data: Dictionary) -> int:
 		var hex := str(unit.get("hex", ""))
 		if not bool(reach.get(hex, false)):
 			continue
-		total += max(1, int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)))
+		total += maxi(1, int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)))
 	return total
 
 

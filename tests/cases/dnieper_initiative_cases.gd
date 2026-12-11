@@ -8,6 +8,7 @@ const CampaignInitiative := preload("res://works/third-winter/rules/campaign_ini
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const Round := preload("res://works/third-winter/rules/round.gd")
+const DnieperRiver := preload("res://works/third-winter/rules/dnieper_river.gd")
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
@@ -19,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_replayed_initiative(expect)
 	_check_victory(expect)
 	_check_endgame(expect)
+	_check_dnepr_penalty(expect)
 
 
 static func _check_initiative(expect: Callable) -> void:
@@ -175,6 +177,38 @@ static func _check_endgame(expect: Callable) -> void:
 		and str(mud.value.victory.reason) == "april-mud" \
 		and str(mud.value.victory.winner) == "soviet",
 		"1.8：4 月第三个连续 Mud 立即终局并按 5.0 判胜")
+
+
+## Scenario Book p.53（Korsun）：自 1 Feb 回合（第 3 回合）起，每有一支贴着第聂伯河的德国战斗
+## **步数**，苏军 -1 VP，上限 4 VP，Thaw 回合不计、可每回合重复。原文只给"step"，故按 4.6 的步数
+## 判定：½/¼ RE 的营连算 1 步，不按 RE 小数缩放。
+static func _check_dnepr_penalty(expect: Callable) -> void:
+	var loaded := ScorpionData.read_for("works/third-winter/data/packs/08-opening-data.json", "08-korsun-pocket")
+	expect.call(loaded.ok, "08 第聂伯河罚分用例可读数据包")
+	if not loaded.ok:
+		return
+	var data: Dictionary = loaded.value
+	var reach: Dictionary = DnieperRiver.hexes(data)
+	expect.call(reach.has("s15.17") and reach.has("s16.15") and reach.has("s21.11") and not reach.has("s1.01"),
+		"08 第聂伯河范围取自大河连通段（s15.17 起），不含 other major 段")
+	var state := {"units": {
+		"d": {"side": "axis", "combat": true, "hex": "s16.15", "printedRe": 4, "stepsLost": 1},
+		"b": {"side": "axis", "combat": true, "hex": "s17.14", "printedRe": 0.5, "stepsLost": 0},
+		"c": {"side": "axis", "combat": true, "hex": "s17.15", "printedRe": 0.25, "stepsLost": 0},
+		"x": {"side": "axis", "combat": true, "hex": "s1.01", "printedRe": 3, "stepsLost": 0},
+		"t": {"side": "axis", "combat": false, "hex": "s16.16", "printedRe": 0, "stepsLost": 0},
+		"s": {"side": "soviet", "combat": true, "hex": "s18.13", "printedRe": 5, "stepsLost": 0},
+	}}
+	expect.call(Round._axis_dnepr_steps(state, data) == 5,
+		"08 第聂伯河罚分按德国战斗步数计：4 RE 损 1 步=3、½ 营=1、¼ 连=1，运输/苏军/离河不计")
+	var freeze := {"ground": "freeze", "flight": "normal", "thawSeen": false, "endGame": false}
+	var thaw := {"ground": "thaw", "flight": "none", "thawSeen": true, "endGame": false}
+	expect.call(int(Round._open_turn(3, freeze, 10, "closed", 6, "").vp) == 6,
+		"08 第 3 回合（1 Feb）起扣 VP，单回合上限 4")
+	expect.call(int(Round._open_turn(3, thaw, 10, "closed", 6, "").vp) == 10,
+		"08 Thaw 回合不扣第聂伯河 VP")
+	expect.call(int(Round._open_turn(2, freeze, 10, "closed", 6, "").vp) == 10,
+		"08 第 2 回合（29 Jan）尚未开始罚分")
 
 
 static func _initiative_state(turn: int) -> Dictionary:
