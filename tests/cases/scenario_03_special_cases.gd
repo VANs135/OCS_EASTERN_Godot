@@ -29,7 +29,32 @@ static func run(ctx: Dictionary) -> void:
 	_test_fronts(state, expect)
 	_test_no_barrage(state, expect)
 	_test_supply_edges(data, expect)
+	_test_markers(state, data, expect)
 	_test_mud_end(state, data, expect)
+
+
+## p.22 的 Wrong Gauge 六格与 RVGK-1 记在 C 图 34–35 行（接缝重复行），
+## 03 只用 A、C 两图的实体格，标记必须落在 hexIds 内，否则盘面放不下。
+static func _test_markers(state: Dictionary, data: Dictionary, expect: Callable) -> void:
+	var hexes: Array = data.get("hexIds", [])
+	var markers: Array = data.get("opening", {}).get("mapMarkers", [])
+	expect.call(markers.size() == 25, "03 标记条目 25 条")
+	var outside := []
+	var gauges := []
+	for marker: Dictionary in markers:
+		var hex := str(marker.get("hex", ""))
+		if not hexes.has(hex):
+			outside.append("%s@%s" % [marker.get("ref"), hex])
+		if str(marker.get("ref", "")) == "Wrong Gauge":
+			gauges.append(hex)
+	expect.call(outside.is_empty(), "03 所有标记都在图内：%s" % [outside])
+	expect.call(gauges.size() == 6, "03 Wrong Gauge 六格（p.22）")
+	expect.call(gauges.has("A41.1"), "C41.35 落到实体格 A41.1")
+	var rvgk_now := []
+	for marker: Dictionary in markers:
+		if str(marker.get("ref", "")) == "RVGK-1 Marker":
+			rvgk_now.append(str(marker.get("hex", "")))
+	expect.call(rvgk_now == ["A58.1"], "RVGK-1 标记在实体格 A58.1")
 
 
 static func _test_fronts(state: Dictionary, expect: Callable) -> void:
