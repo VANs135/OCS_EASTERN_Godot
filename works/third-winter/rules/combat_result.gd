@@ -197,7 +197,7 @@ static func continue_retreat(state: Dictionary, actor: String, action: Dictionar
 	return Result.success({"state": next_state, "advanced": advance})
 
 
-## 进击：存活攻方单位进入目标格。orders 为拆分（breakdown）名单，本轮未实现。
+## 进击：存活攻方单位进入目标格。orders 为拆分（breakdown）名单，进击前由 Breakdown.detach_orders 落实。
 static func advance(state: Dictionary, side: String, ids: Array, data: Dictionary,
 		board: Variant = null, orders: Array = []) -> Dictionary:
 	var combat: Variant = state.get("combat")

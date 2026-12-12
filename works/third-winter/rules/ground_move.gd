@@ -10,6 +10,7 @@ const Activity := preload("res://works/third-winter/rules/ground_activity.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
@@ -153,6 +154,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var weather := "freeze" if str(state.turn.weather.ground) == "freeze" else "dry"
 	var wheel := UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel"
 	var from := str(unit.hex)
+	# TTW 4.2：本阶段按 Jansen 加过油的单位，逐格加"不得与敌相邻"与"每格至少 1 MP"。
+	var jansen := JansenFuel.fueled_for(state, unit_id)
 	# OCS 4.5b：抵消债记在格上——借友军抵消穿过一个 ZOC 格之后，该格本阶段必须留一枚战斗单位。
 	# 债务格上最后那枚战斗单位不能再走；别人接手的、或敌方 ZOC 已经消失的，照常可以走。
 	if wheel and SeriesZoc.negation_locked(GroundActivity.zoc_negated_hexes(state), enemy_zoc,
@@ -167,12 +170,18 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# OCS 4.5/6.3：只有敌方战斗单位占据的格不可进入；敌方补给源格本身不阻挡（进格按夺取结算）。
 		if blocked_by_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
+		# TTW 4.2 第一条：Jansen 加油的单位也不能经过或停在敌相邻格（含补给点/运输点/空军基地）。
+		if jansen and JansenFuel.adjacent(state, actor, to, data):
+			return _refuse("movement_jansen_adjacent", "Jansen 加油的单位不能经过或停在敌方相邻格")
 		# OCS 5.8a：战略模式不得进入敌方 ZOC（原始，不看友方抵消）。
 		if strategic and enemy_zoc.has(to):
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方控制区")
 		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
+		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。
+		if jansen and (step is int or step is float):
+			step = maxf(float(step), JansenFuel.COST_MP_FLOOR)
 		if (step is int or step is float) and Trainbusting.in_zone(state.get("trainbusting", []),
 				actor, to, graph.get("neighbors", {}), str(unit.mobility)):
 			# OCS 14.8c: a Trainbusting marker adds one MP at its hex/adjacent zone.

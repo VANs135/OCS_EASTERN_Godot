@@ -23,6 +23,7 @@ const Hedgehogs := preload("res://works/third-winter/rules/hedgehogs.gd")
 const AirfieldWork := preload("res://works/third-winter/rules/airfield_work.gd")
 const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
 const Fuel := preload("res://works/third-winter/rules/fuel.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const TransportPoints := preload("res://works/third-winter/rules/transport_points.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const Kessel := preload("res://works/third-winter/rules/kessel.gd")
@@ -1733,6 +1734,7 @@ static func _append_transport_fuel_menu(state: Dictionary, side: String, selecti
 		return
 	var ledger := SpPayment.new(state, side, data)
 	_append_bulk_fuel_rows(state, side, unit_id, unit, ledger, menu)
+	_append_jansen_rows(state, side, unit_id, unit, ledger, menu)
 	if phase != "movement":
 		return
 	var paused: Variant = state.get("groundActivity", {}).get("transport")
@@ -1902,6 +1904,32 @@ static func _append_bulk_fuel_rows(state: Dictionary, side: String, unit_id: Str
 				menu.append({"label": "为编队 %s 买批量油（4T · 司令部 %s 经 %s）" % [formation, _tail(hq_route), _tail(dump_id)],
 					"group": "加油", "actions": [{"type": "fuel-formation", "formation": formation,
 						"headquartersId": hq_route, "payments": [{"dumpId": dump_id, "tokens": Fuel.BULK_FUEL_COST}]}]})
+
+
+## TTW 4.2（4.0 可选规则）：整编队 1T。只有打开 4.2 且在本方移动阶段才出行；
+## 编队里不含移动面成员（4.2 第二条），与规则层 `recipients_of` 同一口径。
+static func _append_jansen_rows(state: Dictionary, side: String, unit_id: String, unit: Dictionary,
+		ledger: RefCounted, menu: Array) -> void:
+	if not JansenFuel.enabled(state) or not JansenFuel.window_open(state, side):
+		return
+	var formation := str(unit.get("formation", ""))
+	if formation.is_empty() or JansenFuel.active_for(state, side, formation):
+		return
+	var members: Array = []
+	for id: String in state.get("units", {}):
+		var member: Dictionary = state.units[id]
+		if member.get("combat") == true and str(member.get("side", "")) == side \
+				and str(member.get("formation", "")) == formation and member.get("moveMode") != true:
+			members.append(member)
+	if members.is_empty():
+		return
+	for source: Dictionary in ledger.available(members):
+		var dump_id := str(source.get("dumpId", ""))
+		if int(source.get("tokens", 0)) < JansenFuel.COST_TOKENS:
+			continue
+		menu.append({"label": "Jansen 整编队加油（1T · %s · 4.2）" % _tail(dump_id), "group": "加油",
+			"actions": [{"type": "fuel-formation-jansen", "formation": formation,
+				"payments": [{"dumpId": dump_id, "tokens": JansenFuel.COST_TOKENS}]}]})
 
 
 static func _tail(id: String) -> String:

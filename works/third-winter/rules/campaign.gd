@@ -327,19 +327,19 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		# 所以移动段也要把轰炸命令交给轰炸模块，不能落到地面移动。
 		if CampaignCombat.hip_shoot_route_open(state, action):
 			return CampaignCombat.apply(state, actor, action, data)
-		if kind == CampaignFuel.TYPE_FUEL:
+		if kind in [CampaignFuel.TYPE_FUEL, CampaignFuel.TYPE_FORMATION_FUEL]:
 			return CampaignFuel.apply(state, actor, action, data)
 		return CampaignMovement.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "supply":
 		return CampaignSupplyStage.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "reaction":
 		# OCS 12.5c：反应阶段照样要付油——先接管燃料补给，其余交反应阶段。
-		if kind == CampaignFuel.TYPE_FUEL:
+		if kind in [CampaignFuel.TYPE_FUEL, CampaignFuel.TYPE_FORMATION_FUEL]:
 			return CampaignFuel.apply(state, actor, action, data)
 		return CampaignReaction.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) in ["combat", "exploitation", "cleanup"]:
 		# OCS 12.5c：进击移动同样要先付油（战斗与清理阶段由燃料模块自己拒绝）。
-		if kind == CampaignFuel.TYPE_FUEL:
+		if kind in [CampaignFuel.TYPE_FUEL, CampaignFuel.TYPE_FORMATION_FUEL]:
 			return CampaignFuel.apply(state, actor, action, data)
 		return CampaignCombat.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) != "pre-turn":

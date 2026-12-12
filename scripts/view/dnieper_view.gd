@@ -11,6 +11,7 @@ const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
@@ -752,12 +753,23 @@ static func _fuel_actions(state: Dictionary, data: Dictionary, side: String, sel
 	if unit_id.is_empty():
 		return []
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
-	var profile := CampaignMovement.movement_profile(unit, data)
-	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true \
-			or not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) \
-			or SeriesFuel.has_phase_fuel(state, unit):
+	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true:
 		return []
 	var rows := []
+	# TTW 4.2（4.0 可选规则）：整编队 1T。限制由规则层判，菜单有编队就给一行，
+	# 即使这名成员自己已加过油，也允许从它所在的编队入口买整编队的 Jansen 油。
+	var formation := str(unit.get("formation", ""))
+	if not formation.is_empty() and JansenFuel.enabled(state) and JansenFuel.window_open(state, side) \
+			and not JansenFuel.active_for(state, side, formation):
+		for source: Dictionary in CampaignFuel.sources(state, data, side, unit_id):
+			rows.append({"key": "action:%d:jansen:%s" % [revision, str(source.key)],
+				"label": "Jansen 整编队加油 1T · %s（4.2）" % str(source.label),
+				"actions": [{"type": "fuel-campaign-formation", "formation": formation,
+					"sourceKey": str(source.key)}]})
+	var profile := CampaignMovement.movement_profile(unit, data)
+	if not UnitModel.is_fuel_mobility(profile.get("mobility", "leg")) \
+			or SeriesFuel.has_phase_fuel(state, unit):
+		return rows
 	for source: Dictionary in CampaignFuel.sources(state, data, side, unit_id):
 		rows.append({"key": "action:%d:fuel:%s" % [revision, str(source.key)],
 			"label": "加油 · %s" % str(source.label),

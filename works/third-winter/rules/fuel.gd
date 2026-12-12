@@ -10,6 +10,10 @@ const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
+
+## TTW 4.2（可选规则）：整编队 1T 加油。
+const TYPE_FORMATION_JANSEN := "fuel-formation-jansen"
 
 ## 与通规常量 fuel.singleUnitT 同值（12.5c(C)）。
 const SINGLE_UNIT_FUEL_COST := 1
@@ -205,6 +209,46 @@ static func buy_headquarters_fuel(state: Dictionary, side: String, headquarters_
 	var markers: Array = (state.get("headquartersFuel", []) as Array).duplicate()
 	markers.append({"side": side, "id": headquarters_id})
 	state["headquartersFuel"] = markers
+	return Result.success(state)
+
+
+## TTW 4.2 Jansen（可选规则）：整编队付 1T。开关、窗口、战斗模式与邻敌由 jansen_fuel 判；
+## 本层按 08 的 SpPayment 账扣款，把成员标成 fueled，再记一笔 Jansen 戳记供移动层复检。
+## 原文允许编队内混用：没被覆盖到的成员照旧走 12.5c 单枚法。
+static func buy_jansen_fuel(state: Dictionary, side: String, formation: String, payments: Array,
+		data: Dictionary) -> Dictionary:
+	if state.get("kind") != "playing":
+		return Result.failure("match_not_started", "请先开始 08 对局")
+	var verdict := JansenFuel.validate(state, side, formation, data)
+	if not verdict.get("ok", false):
+		return Result.failure(str(verdict.get("errorCode", "")), str(verdict.get("message", "")))
+	if _total_tokens(payments) != JansenFuel.COST_TOKENS:
+		return Result.failure("jansen_cost", "Jansen 整编队加油只需支付 1T")
+	var ledger := SpPayment.new(state, side, data)
+	var recipients := []
+	for raw: Variant in verdict.get("members", []):
+		var id := str(raw)
+		var unit: Dictionary = state.get("units", {}).get(id, {})
+		if unit.is_empty():
+			continue
+		var ok := true
+		for payment: Dictionary in payments:
+			if not ledger.can_use(unit, str(payment.get("dumpId", "")), {}, id):
+				ok = false
+				break
+		if ok:
+			recipients.append(id)
+	if recipients.is_empty():
+		return Result.failure("jansen_source", "该补给来源不在任何编队成员的抽取或投递范围")
+	var spent := ledger.spend(payments, func(_row: Dictionary) -> bool: return true)
+	if not spent.ok:
+		return spent
+	var settled: Dictionary = ledger.settle(state.get("units", {}))
+	state.units = settled.units
+	state.dumps = settled.dumps
+	for raw: Variant in recipients:
+		state.units[str(raw)]["fueled"] = true
+	JansenFuel.mark(state, side, formation, recipients)
 	return Result.success(state)
 
 

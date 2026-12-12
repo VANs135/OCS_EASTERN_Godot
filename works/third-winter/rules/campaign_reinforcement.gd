@@ -18,6 +18,7 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 
 ## TTW 3.5c：苏军增援阶段的"在图单位进 RVGK 盒"动作。
 const ENTER_RVGK := "enter-campaign-rvgk"
@@ -247,6 +248,10 @@ static func optional_rules(data: Dictionary) -> Array:
 	var result := []
 	for key: String in rules:
 		result.append(key)
+	# TTW 4.0：4.2 不依赖兵力表，任何剧本都可启用，所以不靠日程条目带出来。
+	for rule: String in OptionalRules.NO_FORCE_RULES:
+		if not result.has(rule):
+			result.append(rule)
 	result.sort()
 	return result
 

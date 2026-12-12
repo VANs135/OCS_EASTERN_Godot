@@ -11,14 +11,20 @@ const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 
 const TYPE_FUEL := "fuel-campaign-unit"
+## TTW 4.2（可选规则）：整编队 1T 加油。
+const TYPE_FORMATION_FUEL := "fuel-campaign-formation"
 ## 未选单位时列出全部具象站，只用于总览，不参与距离判定。
 const DRAW_MOBILITY := "wheel"
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
-	if str(action.get("type", "")) != TYPE_FUEL:
+	var kind := str(action.get("type", ""))
+	if kind == TYPE_FORMATION_FUEL:
+		return apply_formation(state, actor, action, data)
+	if kind != TYPE_FUEL:
 		return Result.failure("campaign_action_unavailable", "这项燃料补给操作尚未迁移")
 	if not window_open(state, actor):
 		return Result.failure("fuel_window", "只能在本方移动段、反应移动段或进击移动段加油")
@@ -118,6 +124,39 @@ static func _mobility(unit: Dictionary) -> String:
 	if mobility.is_empty():
 		mobility = str(unit.get("mobility", "leg"))
 	return mobility
+
+
+## TTW 4.2 Jansen（可选规则）：整编队付 1T。开关、窗口、战斗模式与邻敌都由 jansen_fuel 判，
+## 本层只负责从具象补给站扣 1T、把成员标成 fueled（沿用 12.5c 的阶段戳），再记一笔 Jansen 戳记。
+## 原文允许编队内混用：没被这次覆盖到的成员（不在拖取/投递范围、或在移动面）照旧走 12.5c 单枚法。
+static func apply_formation(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var formation := str(action.get("formation", ""))
+	var verdict := JansenFuel.validate(state, actor, formation, data)
+	if not verdict.get("ok", false):
+		return Result.failure(str(verdict.get("errorCode", "")), str(verdict.get("message", "")))
+	var source_key := str(action.get("sourceKey", ""))
+	if source_key.is_empty() or not source_key.begins_with("dump:"):
+		return Result.failure("fuel_source", "燃料补给只能从具象补给站取，不能用抽象补给源")
+	var source_hex := source_key.substr("dump:".length())
+	var next: Dictionary = state.duplicate(true)
+	var recipients := []
+	for raw: Variant in verdict.get("members", []):
+		var id := str(raw)
+		var unit: Dictionary = next.opening.units.get(id, {})
+		if unit.is_empty():
+			continue
+		if _drawable(next, data, actor, source_hex, unit, id):
+			recipients.append(id)
+	if recipients.is_empty():
+		return Result.failure("fuel_source", "该补给站不在编队成员的拖取或投递范围")
+	if not CampaignSupply.debit_dump(next, actor, source_hex, JansenFuel.COST_TOKENS):
+		return Result.failure("fuel_source", "该补给站没有足够的 T")
+	for raw: Variant in recipients:
+		var id := str(raw)
+		next.opening.units[id]["fueled"] = true
+		next.opening.units[id]["fueledPhase"] = SeriesFuel.phase_key(state)
+	JansenFuel.mark(next, actor, formation, recipients)
+	return Result.success(next)
 
 
 static func _has_bulk(state: Dictionary, unit_id: String) -> bool:

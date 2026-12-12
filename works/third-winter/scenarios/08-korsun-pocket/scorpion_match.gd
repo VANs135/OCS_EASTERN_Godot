@@ -50,7 +50,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return result
 	if result.ok and result.value.get("kind") == "playing" and original_type not in [
 			"ground-move", "load-transport", "unload-transport", "fuel-formation",
-			"fuel-headquarters", "fuel-from-paused-transport", "repack-transport"]:
+			"fuel-headquarters", "fuel-from-paused-transport", "repack-transport",
+			"fuel-formation-jansen"]:
 		var activity: Variant = result.value.get("groundActivity")
 		if activity is Dictionary:
 			activity.erase("transport")
@@ -128,6 +129,9 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 	if action.get("type") == "fuel-formation":
 		return Fuel.buy_formation_fuel(state, actor, str(action.get("formation", "")),
 			str(action.get("headquartersId", "")), action.get("payments", []), data)
+	if action.get("type") == "fuel-formation-jansen":
+		return Fuel.buy_jansen_fuel(state, actor, str(action.get("formation", "")),
+			action.get("payments", []), data)
 	if action.get("type") == "fuel-headquarters":
 		return Fuel.buy_headquarters_fuel(state, actor, str(action.get("headquartersId", "")),
 			action.get("payments", []), data)

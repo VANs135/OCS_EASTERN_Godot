@@ -25,6 +25,7 @@ const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
+const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
@@ -347,6 +348,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_unit", "请选择本方的地面算子")
 	# 3.5d A 的自动释放要用移动前起点判"首格进入"，先记下原格。
 	var origin_hex := str(unit.get("hex", ""))
+	# TTW 4.2：本阶段按 Jansen 加过油的单位，逐格加"不得与敌相邻"与"每格至少 1 MP"。
+	var jansen := JansenFuel.fueled_for(state, unit_id)
 	var transport := CampaignExtenders.transport_on_board(unit, data)
 	if transport and (unit.get("extender") != null or cursor.get("phase") != "movement"):
 		return _refuse("movement_transport", "普通运输算子只能在本方移动段行进，延补队须先翻面")
@@ -482,6 +485,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			return _refuse("fortress_city_no_exit", "要塞城内的轴心单位不得移出城市")
 		if enemy_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
+		# TTW 4.2 第一条：Jansen 加油的单位也不能经过或停在敌相邻格（含补给点/运输点/空军基地）。
+		if jansen and JansenFuel.adjacent(state, actor, to, data):
+			return _refuse("movement_jansen_adjacent", "Jansen 加油的单位不能经过或停在敌方相邻格")
 		if must_stop and not last:
 			return _refuse("movement_must_stop", "上一格已要求停下")
 		# OCS v4.3 §4.5b、§5.8a：友方抵消不解除战略模式的原始敌方 ZOC 限制。
@@ -515,6 +521,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 					last_bridgehead_error = str(bridgehead.errorCode)
 		else:
 			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data)
+		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。
+		if jansen and (step is int or step is float):
+			step = maxf(float(step), JansenFuel.COST_MP_FLOOR)
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 1.5a：每阶段每渡口河岸两侧合计 ≤3 RE。
