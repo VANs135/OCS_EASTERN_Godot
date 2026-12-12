@@ -119,7 +119,7 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 				count += 1
 		summary[side] = [count, inside.size()]
 	expect.call(summary.axis == [314, 325], "01 轴心开局在补给 314/325 · 实 %s" % str(summary.axis))
-	expect.call(summary.soviet == [488, 490], "01 苏军开局在补给 488/490 · 实 %s" % str(summary.soviet))
+	expect.call(summary.soviet == [489, 491], "01 苏军开局在补给 489/491 · 实 %s" % str(summary.soviet))
 
 
 ## OCS 12.3a／12.3d：直接拖取算到补给站的距离始终按轮式 MP；唯一例外是投递距离为

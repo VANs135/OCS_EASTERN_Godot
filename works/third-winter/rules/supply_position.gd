@@ -28,6 +28,9 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 		var unit: Dictionary = units[unit_id]
 		if unit.get("combat") != true:
 			continue
+		# TTW 3.5：开局在 RVGK 盒里的单位没有格号，不落在盘面上，也不投射 ZOC。
+		if str(unit.get("hex", "")) == "":
+			continue
 		if unit.get("side") == side:
 			friendly.append({"id": unit_id, "unit": unit})
 		else:
@@ -54,6 +57,8 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 		var unit: Dictionary = units[unit_id]
 		if unit.get("side") != side or unit.get("extender") == null:
 			continue
+		if str(unit.get("hex", "")) == "":
+			continue
 		extenders.append({"hex": unit.hex, "range": unit.extender.range, "mobility": unit.get("mobility")})
 	var detrainable := {}
 	for row: Dictionary in friendly:
@@ -73,8 +78,11 @@ static func position(units: Dictionary, rail_control: Dictionary, side: String, 
 	var occupied := {}
 	for unit_id: String in units:
 		var unit: Dictionary = units[unit_id]
-		if unit.get("combat") == true:
-			occupied[unit.hex] = unit.side
+		if unit.get("combat") != true:
+			continue
+		if str(unit.get("hex", "")) == "":
+			continue
+		occupied[unit.hex] = unit.side
 	var controlled := {}
 	var sources := {}
 	for hex: String in data.view.mapGraph.neighbors:

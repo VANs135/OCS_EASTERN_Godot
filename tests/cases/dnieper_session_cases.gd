@@ -91,6 +91,9 @@ static func _check_stacks(ctx: Dictionary, data: Dictionary, view: Dictionary) -
 
 	var missing_unit := ""
 	for id: String in data.opening.units:
+		# TTW 3.5：开局躺在 RVGK 盒里的单位不在盘面，本来就没有叠层。
+		if str((data.opening.units[id] as Dictionary).get("rvgkBox", "")) != "":
+			continue
 		if not counter_ids.has(id):
 			missing_unit = id
 			break

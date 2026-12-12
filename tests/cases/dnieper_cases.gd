@@ -16,9 +16,9 @@ const TERRAIN_REL := "works/third-winter/data/packs/01-terrain.json"
 # 随源库验收基线：四图可玩格、去重格边随地图库改动同步更新，不是规则常量。
 const HEX_COUNT := 8677
 const EDGE_COUNT := 25643
-const GROUND_UNITS := 815
+const GROUND_UNITS := 902
 const AIRCRAFT := 105
-const HQS := 58
+const HQS := 60
 const TRANSPORTS := 41
 
 

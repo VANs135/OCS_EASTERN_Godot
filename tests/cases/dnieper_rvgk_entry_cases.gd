@@ -2,7 +2,8 @@ extends RefCounted
 
 ## RVGK 盒的界面入口（TTW 3.5d）：苏军移动段开始给"从盒中放出"，交给会话层能整单结算；
 ## 3.5d A 由轴心战斗单位移动触发，整盒自动落到标记 3 格内。
-## 用 01 的真实数据包与真实定义，盒内单位是构造出来的（01 初设盒内为空）。
+## 用 01 的真实数据包与真实定义。01 的 RVGK-1 现在装着原文的 29 枚，
+## 本用例只测入口形状，所以先把该盒清空，再按五类各放“需求 +1”个构造盒内容。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
@@ -116,6 +117,10 @@ static func run(ctx: Dictionary) -> void:
 ## 在盒里按 3.5b 五类各放"需求 +1"个，这样 release_plan 每类正好有 1 个余量。
 static func _fill_box(state: Dictionary, data: Dictionary) -> int:
 	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	# 清掉 01 原文自带的盒内容，改用下面构造的五类单位，入口形状才可控。
+	for unit_id: String in state.opening.units.keys():
+		if str((state.opening.units[unit_id] as Dictionary).get("rvgkBox", "")) == BOX:
+			state.opening.units.erase(unit_id)
 	var pools := {"tank-mech-corps": 6, "cavalry-corps": 1, "artillery-divisions": 2,
 		"infantry-divisions": 3, "tank-army-hq": 1}
 	var index := 0

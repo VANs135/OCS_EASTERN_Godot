@@ -196,7 +196,8 @@ static func restore(saved: Variant, fingerprint: String, data: Dictionary) -> Di
 			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 		var hex := str(unit.get("hex", ""))
 		var removed: bool = unit.get("deadPile") == true or (kind == "campaign" \
-			and (unit.get("offMap") == true or unit.get("withdrawn") == true))
+			and (unit.get("offMap") == true or unit.get("withdrawn") == true \
+			or str(unit.get("rvgkBox", "")) != ""))
 		if not hexes.has(hex) and not (hex == "" and removed):
 			return Result.failure("save_board", "存档中的骰序、算子或格号无法恢复")
 	for piece: Variant in pieces:

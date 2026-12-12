@@ -31,7 +31,7 @@ static func _pack(expect: Callable) -> Dictionary:
 static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(data.get("scenarioId", "")) == "05-ii-ss-pz-corps-strike", "05 包标识")
 	expect.call((data.get("hexIds", []) as Array).size() == 2232, "05 包覆盖 A 图 2232 格")
-	expect.call((data.opening.get("units", {}) as Dictionary).size() == 321, "05 导出 321 枚地面算子")
+	expect.call((data.opening.get("units", {}) as Dictionary).size() == 357, "05 导出 357 枚地面算子（含 RVGK 盒内 36 枚）")
 	expect.call((data.opening.get("pieces", []) as Array).is_empty(), "05 无在盘飞机")
 	expect.call((data.opening.get("pool", []) as Array).size() == 49, "05 保留 49 架待放置飞机")
 	expect.call((data.opening.get("airBases", []) as Array).size() == 26, "05 空军基地标记 26 处")

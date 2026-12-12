@@ -4,6 +4,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const TRANSPORT_LIBRARY := "res://works/third-winter/data/transport.json"
+const RVGK_UNITS_LIBRARY := "res://works/third-winter/data/rvgk-units.json"
 const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
 const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
 
@@ -56,6 +57,9 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
 	if document.has("deployment") and not _valid_deployment(document.deployment, opening, hexes):
 		return Result.failure("opening_deployment_shape", "%s 部署数据的空军基地、Alert 档案或控制点引用无效" % scenario_id)
+	var rvgk_units := _assemble_rvgk_units(document)
+	if not rvgk_units.ok:
+		return rvgk_units
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport
@@ -120,6 +124,23 @@ static func _valid_border(entry: Dictionary) -> bool:
 		if not owner_value is String:
 			return false
 	return true
+
+
+## TTW 3.5：RVGK 盒内算子的目录定义单独放共享库（剧本 01/05/06 的包里只存盒内单位），
+## 读取时并进各剧本 catalog，与 transport.json 同一套做法，避免九包重复维护同一批定义。
+static func _assemble_rvgk_units(document: Dictionary) -> Dictionary:
+	var catalog: Variant = document.get("view", {}).get("catalog")
+	if not catalog is Dictionary or not catalog.get("definitions") is Dictionary:
+		return Result.success(true)
+	var loaded := JsonFile.read(RVGK_UNITS_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library: Dictionary = loaded.value.document
+	var definitions: Variant = library.get("definitions")
+	if not definitions is Dictionary:
+		return Result.failure("opening_rvgk_units", "RVGK 盒内算子目录格式无效")
+	catalog.definitions.merge(definitions)
+	return Result.success(true)
 
 
 ## 运输印值共用，初设点数由各剧本核对稿给出。旧存档读回自己的已落子状态。

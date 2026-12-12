@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var data: Dictionary = bundle.value
 	var units: Dictionary = data.opening.units
-	expect.call(units.size() == 815, "01 初设地面算子 815 枚（随机警戒营由池抽取）")
+	expect.call(units.size() == 902, "01 初设地面算子 902 枚（含 RVGK 盒内，随机警戒营由池抽取）")
 
 	var single := 0
 	var multiple := 0
@@ -54,8 +54,8 @@ static func run(ctx: Dictionary) -> void:
 		"已有步损的算子都必须是多步单位：%s" % [lost_without_two.slice(0, 5)])
 	expect.call(re_mismatched.is_empty(),
 		"当前 RE 按 4.6「每损 1 步减 1」全量成立：%s" % [re_mismatched.slice(0, 5)])
-	expect.call(multiple == 231, "多步算子 231 枚，实为 %d" % multiple)
-	expect.call(single == 584, "单步算子 584 枚，实为 %d" % single)
+	expect.call(multiple == 240, "多步算子 240 枚，实为 %d" % multiple)
+	expect.call(single == 662, "单步算子 662 枚，实为 %d" % single)
 
 	# 真实锚点：苏军单面步兵团、苏军已损 1 步的 2 步单位、轴心已损 2 步的 4 RE 师。
 	var rifle: Dictionary = units.get("campaign-setup:38", {})

@@ -66,6 +66,9 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 		var unit: Dictionary = units[id]
 		if str(unit.get("side", "")) != side:
 			continue
+		# TTW 3.5：RVGK 盒里的单位不在盘面，没有投送格，不能当补给源。
+		if str(unit.get("hex", "")) == "":
+			continue
 		var hq: Variant = unit.get("headquarters")
 		if not hq is Dictionary:
 			continue
