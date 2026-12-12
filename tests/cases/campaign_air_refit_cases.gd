@@ -21,10 +21,47 @@ static func run(ctx: Dictionary) -> void:
 	if not bundle.ok:
 		return
 	var data: Dictionary = bundle.value
+	_hygiene(expect)
 	_window_and_payment(expect, data)
 	_capacity_and_zoc(expect, data)
 	_box_and_weather(expect, data)
 	_ui(expect, data)
+
+
+## 15.0a 一格一基地、飞机只能停在基地或盒里：初设里不存在“停在非基地格”的飞机，
+## 否则它永远无法整备（这正是整备接通后暴露的建库缺陷）。
+static func _hygiene(expect: Callable) -> void:
+	for index in 7:
+		var key := "%02d" % (index + 1)
+		var path := "works/third-winter/data/packs/%s-opening-data.json" % key
+		var file := FileAccess.open("res://" + path, FileAccess.READ)
+		expect.call(file != null, "%s 初设包可读" % key)
+		if file == null:
+			continue
+		var document: Variant = JSON.parse_string(file.get_as_text())
+		expect.call(document is Dictionary, "%s 初设包是对象" % key)
+		if not document is Dictionary:
+			continue
+		var bundle: Dictionary = ScorpionData.read_for(path, str((document as Dictionary).get("scenarioId", "")))
+		expect.call(bundle.ok, bundle.get("errorMessage", "%s 初设包通过版本校验" % key))
+		if not bundle.ok:
+			continue
+		var pack: Dictionary = bundle.value
+		var record: Dictionary = Campaign.create_record(pack.opening, 11.0, pack).value
+		var keys := {"soviet": [], "axis": []}
+		for side: String in keys:
+			for entry: Dictionary in AirRefit.bases(record.state, side, pack):
+				if str(entry.get("kind", "")) == "hex":
+					(keys[side] as Array).append(str(entry.get("hex", "")))
+		for raw: Variant in (record.state.opening.pieces as Array):
+			var piece: Dictionary = raw
+			var location: Dictionary = piece.get("location", {})
+			if str(location.get("kind", "")) != "hex":
+				continue
+			var side := str(piece.get("side", ""))
+			var hex := str(location.get("hex", ""))
+			expect.call((keys.get(side, []) as Array).has(hex),
+				"%s 的 %s 停在基地格 %s" % [key, piece.get("id"), hex])
 
 
 static func _window_and_payment(expect: Callable, data: Dictionary) -> void:
