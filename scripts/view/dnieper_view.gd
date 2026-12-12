@@ -34,6 +34,7 @@ const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -283,6 +284,35 @@ static func _fortress_rows(state: Dictionary, data: Dictionary, viewer: String,
 	return rows
 
 
+## 通规 15.1：飞机整备阶段，选中本方空军基地格时逐架列出待整备飞机；
+## 费用按基地计（本阶段首次 1T，06 离图盒与标 freeRefit 的基地免费），名额 = 等级×2。
+static func _air_refit_rows(state: Dictionary, data: Dictionary, viewer: String,
+		selection: Dictionary, revision: int) -> Array:
+	var rows := []
+	var picked := str(selection.get("hex", "")) if selection.get("hex") != null else ""
+	if picked == "":
+		return rows
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	for entry: Dictionary in CampaignAirRefit.bases(state, viewer, data):
+		if str(entry.get("kind", "")) != "hex" or str(entry.get("hex", "")) != picked:
+			continue
+		if bool(entry.get("blocked", false)) or CampaignAirRefit.remaining(state, viewer, entry) <= 0:
+			continue
+		var charge := CampaignAirRefit.cost(state, viewer, entry)
+		var fee := "免费" if charge == 0 else "%dT" % charge
+		for piece_id: String in CampaignAirRefit.pending(state, viewer, entry):
+			var name := piece_id
+			for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
+				if raw is Dictionary and str((raw as Dictionary).get("id", "")) == piece_id:
+					var definition := str((raw as Dictionary).get("definition", ""))
+					name = str((definitions.get(definition, {}) as Dictionary).get("name", definition))
+			rows.append({"key": "action:%d:air-refit-%s-%s" % [revision, picked, piece_id],
+				"label": "整备 %s @%s（%s，余 %d 架）" % [name, picked, fee,
+					CampaignAirRefit.remaining(state, viewer, entry)],
+				"actions": [{"type": CampaignAirRefit.TYPE, "base": picked, "pieceId": piece_id}]})
+	return rows
+
+
 static func _phase_label(cursor: Dictionary, state: Dictionary) -> String:
 	var phase := str(cursor.get("phase", "opening"))
 	if phase == "setup":
@@ -396,8 +426,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return [{"key": "action:%d:initiative" % revision, "label": "掷先手（2d6）",
 			"actions": [{"type": "roll-campaign-initiative"}]}]
 	if phase == "aircraft-refit":
-		return [{"key": "action:%d:refit" % revision, "label": "完成飞机整备（2.2）",
-			"actions": [{"type": "complete-campaign-refit"}]}]
+		var rows: Array = _air_refit_rows(state, data, viewer, selection, revision)
+		rows.append({"key": "action:%d:refit" % revision, "label": "完成飞机整备（2.2）",
+			"actions": [{"type": "complete-campaign-refit"}]})
+		return rows
 	if phase == "reinforcement" and str(record.state.get("reinforcement", {}).get("stage", "")) == "opening":
 		return [{"key": "action:%d:reinforcement-opening" % revision, "label": "完成增援开局（1.7）",
 			"actions": [{"type": "complete-campaign-reinforcement-opening"}]}]

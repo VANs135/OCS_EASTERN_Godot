@@ -45,6 +45,7 @@ const ReplacementBank := preload("res://works/third-winter/rules/campaign_replac
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
+const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
@@ -383,6 +384,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 2.1b / 3.1b 的飞机进驻只在初设阶段，跨阶段路由前先接管好给出明确拒绝。
 	if kind == CampaignAirPlacement.TYPE:
 		return CampaignAirPlacement.apply(state, actor, action, data)
+	# 通规 15.1：飞机整备阶段逐基地整备；阶段判定在模块内，这里先接管给出明确拒绝。
+	if kind == CampaignAirRefit.TYPE:
+		return CampaignAirRefit.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "setup":
 		return CampaignSetup.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "aircraft-refit":
