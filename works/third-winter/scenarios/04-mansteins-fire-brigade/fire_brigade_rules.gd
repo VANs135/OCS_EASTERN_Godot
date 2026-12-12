@@ -17,5 +17,7 @@ const OBJECTIVE_CITIES := ["Vinnitsa", "Uman"]
 const SOVIET_SUPPLY_HEX := "A62.26"
 const SUPPLY_REPLACEMENT_HALVING := {"sovietSupplyDivisor": 3, "sovietReplacementDivisor": 2,
 	"axisSupplyDivisor": 2, "axisReplacementDivisor": 2}
-const RAIL_CAPACITY := {"soviet": 8.5, "axis": 10, "axisReserve": 8, "sovietReserve": 14}
+## p.33 Soviet Set-Up Information「Rail Cap: 6 / Reserve Markers: 6」，
+## p.35 Axis Set-Up Information「Rail Cap: 6 / Reserve Markers: 8 available」。
+const RAIL_CAPACITY := {"soviet": 6, "axis": 6, "axisReserve": 8, "sovietReserve": 6}
 const RVGK := false

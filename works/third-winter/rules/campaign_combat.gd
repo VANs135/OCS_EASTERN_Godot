@@ -25,6 +25,7 @@ const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd
 const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
@@ -580,10 +581,13 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 		if hip_shoot and not SpecialRules.can_hip_shoot(piece, definitions):
 			return Result.failure("barrage_hip_shoot_aircraft", "该机型不能低空扫射：%s" % piece_id)
 		var location: Variant = piece.get("location")
-		var box_plane := location is Dictionary and RumaniaAirBox.is_box(location) \
-			and RumaniaAirBox.configured(data)
+		# 06 p.43：苏军两个离图 3 级基地。盒位与 1.3 罗马尼亚盒同为 off-map-air，
+		# 用 `box:east` 区分，先判 06 再判 1.3，免得苏联飞机被当成轴心盒。
+		var east_plane := CampaignOffmapAir.usable(location, actor, data)
+		var box_plane := RumaniaAirBox.is_box(location) \
+			and RumaniaAirBox.configured(data) and not east_plane
 		if not location is Dictionary or (location.get("kind") != "hex" and not box_plane \
-				and not off_map_air_support(data, location)):
+				and not east_plane and not off_map_air_support(data, location)):
 			return Result.failure("barrage_aircraft", "该飞机不在可用基地：%s" % piece_id)
 		var base_hex := str((location as Dictionary).get("hex", ""))
 		var factor := _aircraft_bombing(piece, definitions)
@@ -601,6 +605,13 @@ static func _declare_air_barrage(state: Dictionary, actor: String, action: Dicti
 			if box_error != "":
 				return Result.failure(box_error, RumaniaAirBox.error_message(box_error))
 			if not RumaniaAirBox.short_range(target, data):
+				short_range = false
+		elif east_plane:
+			# 06 p.43：两处离图基地距 C 图东缘 10 格，航程从那里起算。
+			var east_error := CampaignOffmapAir.range_error(target, range, data)
+			if east_error != "":
+				return Result.failure(east_error, "目标超出飞机航程：%s" % piece_id)
+			if not CampaignOffmapAir.short_range(target, data):
 				short_range = false
 		elif off_map_air_support(data, location):
 			short_range = false
@@ -1210,8 +1221,10 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	# 不能因为同堆叠里另一枚单位跨河就给领队加成。
 	var crossing_river := CampaignVolga.is_river(graph,
 		str(units[attacker_leader].get("hex", "")), target)
+	# 2.4a：目标格属于已宣布要塞城即算堡垒格，不必等界面显式标注。
 	var has_fortress := bool(action.get("targetFortress", false)) \
-		or bool(state.get("campaign", {}).get("fortressAt", {}).get(target, false))
+		or bool(state.get("campaign", {}).get("fortressAt", {}).get(target, false)) \
+		or not CampaignFortress.city_hexes_at(state, target).is_empty()
 	var hedgehog_level := _hedgehog_level(state, target)
 	var pool_hedgehog := false
 	if hedgehog_level <= 0 and EventModifiers.hedgehog_pool(state, _opponent(actor)) > 0:

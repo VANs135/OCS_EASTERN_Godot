@@ -41,24 +41,43 @@ const OFF_PREFIX := "off:"
 const NODE_TERRAINS := ["Village", "Minor City", "Major City"]
 
 
-## TTW_Soviet_OOA：苏军运力按 6/24/58 回合提高；轴心固定 10。
-## 回合越界返回 -1，调用方按 rail-capacity-unavailable 拒绝。
+## 运力取两个来源：
+##   ① 剧本原文的 Set-Up Information「Rail Cap」（`view.scenario.railCap`，由 create_record
+##      落进 `state.railCap`）：02 = 8/10、03 = 8.5/10、04 = 6/6、05 = 4.5/5、06 = 4/5；
+##      07 的「Rail Cap: None」用 `noRailCap` 记为 0/0，表示双方都没有铁路容量。
+##   ② 没有登记时按 01 战役口径（TTW_Soviet_OOA：苏军 6/24/58 回合提为 7.5/8/8.5，轴心固定 10）。
+## 回合越界与「None」都返回 -1，调用方按 rail-capacity-unavailable 拒绝。
 static func capacity(side: String, turn: int, state: Dictionary = {}) -> float:
 	if turn < TURN_MIN or turn > TURN_MAX:
 		return -1.0
-	var base := AXIS_CAPACITY
-	if side != "axis":
-		if turn < 6:
-			base = 7.0
-		elif turn < 24:
-			base = 7.5
-		elif turn < 58:
-			base = 8.0
-		else:
-			base = 8.5
+	var base := _scenario_cap(side, state)
+	if base < 0.0:
+		base = AXIS_CAPACITY
+		if side != "axis":
+			if turn < 6:
+				base = 7.0
+			elif turn < 24:
+				base = 7.5
+			elif turn < 58:
+				base = 8.0
+			else:
+				base = 8.5
+	elif base == 0.0:
+		return -1.0
 	if not state.is_empty():
 		base += EventModifiers.rail_cap_delta(state, side, turn)
 	return maxf(0.0, base)
+
+
+## 剧本登记的固定运力；未登记返回 -1，交给 01 战役口径兜底。
+static func _scenario_cap(side: String, state: Dictionary) -> float:
+	var table_value: Variant = state.get("railCap", null)
+	if not table_value is Dictionary:
+		return -1.0
+	var table: Dictionary = table_value
+	if not table.has(side):
+		return -1.0
+	return float(table.get(side, 0.0))
 
 
 ## blockers：enemyZoc / enemyCombat / controlBlocked / trainbusting 四个 hex 集合。

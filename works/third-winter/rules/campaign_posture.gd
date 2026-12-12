@@ -58,6 +58,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("campaign_posture_front", "请选择剧本中的苏军方面军")
 	if str(front.get("posture", "")) == target:
 		return Result.failure("campaign_posture_same", "该方面军已处于此姿态")
+	# 剧本锁定（如 07 p.49：第 1、第 2 乌克兰全程进攻）：玩家不能改姿态。
+	if bool(front.get("alwaysOffensive", false)):
+		return Result.failure("campaign_posture_scenario_locked", "本剧本该方面军全程进攻，姿态不可调整")
 	var checked := _check_switch(state, front, str(front.get("posture", "")), target, int(state.get("turn", 1)))
 	if not checked.ok:
 		return checked

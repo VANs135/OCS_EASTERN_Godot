@@ -177,7 +177,10 @@ static func _formation_box_if_complete(state: Dictionary, ids: Array, leaving: D
 ## 3.5b 两盒合计的达标情况：`{key: {need, have, gap}}`；05/06 这类剧本可在数据里声明豁免。
 ## `leaving` 用于“释放后是否仍达标”：这些单位按已离开盒处理，部分离开的编队不再计数。
 static func minimums(state: Dictionary, data: Dictionary, leaving: Array = []) -> Dictionary:
-	var exempt: bool = data.get("view", {}).get("scenario", {}).get("rvgkMinimum", true) == false
+	var scenario_cfg: Dictionary = data.get("view", {}).get("scenario", {})
+	# 05/06 是 3.5b 明文豁免；07 是「RVGK 盒与标记都不使用」，两者都不查最低保有量。
+	var exempt: bool = scenario_cfg.get("rvgkMinimum", true) == false \
+		or bool(scenario_cfg.get("noRvGK", false))
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	var exclude := {}
 	for raw: Variant in leaving:

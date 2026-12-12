@@ -18,6 +18,7 @@ extends RefCounted
 
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 const KIND := "luftflotte-hq"
@@ -208,6 +209,10 @@ static func check_move(state: Dictionary, actor: String, unit_id: String, path: 
 	var unit: Dictionary = _units(state).get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor or str(unit.get("kind", "")) != KIND:
 		return {"ok": false, "errorCode": "luftflotte_unit", "message": "请选择本方航空队 HQ"}
+	# 07 p.52：A1.30/A2.17 在战区外按正常空军基地对待，但 Luftflotte 4 HQ 不得移动。
+	var immobile := CampaignScenarioRules.immobile_error(data, unit)
+	if immobile != "":
+		return {"ok": false, "errorCode": "movement_scenario_immobile", "message": immobile}
 	if path.size() != 1:
 		return {"ok": false, "errorCode": "luftflotte_path", "message": "航空队 HQ 直接拾取放置，路径只能有一个格"}
 	var target := str(path[0])

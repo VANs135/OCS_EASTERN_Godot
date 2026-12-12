@@ -94,7 +94,8 @@ static func decisions_at(state: Dictionary, graph: Dictionary, unit: Dictionary,
 		var key := TerrainCost.edge_key(destination, near)
 		if not is_printed_bridge(graph, destination, near):
 			continue
-		if condition(state, graph, destination, near) != INTACT:
+		# 1.4a 只排除「已经炸毁」的桥：完好桥与被苏军修好的桥都还在，首次接近时轴心仍可炸。
+		if condition(state, graph, destination, near) == DESTROYED:
 			continue
 		if first_approach(state, key) != UNSEEN:
 			continue

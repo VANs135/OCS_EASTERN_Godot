@@ -43,6 +43,31 @@ static func relocation(data: Dictionary) -> Dictionary:
 	return rule if rule is Dictionary else {}
 
 
+## 剧本锁死在地的算子（07 p.52：A1.30/A2.17 在战区外按正常空军基地对待，
+## 但 Luftflotte 4 HQ 不得移动）。返回空字符串表示可以动。
+static func immobile_error(data: Dictionary, unit: Dictionary) -> String:
+	if unit.is_empty():
+		return ""
+	var entry := _entry(data)
+	var rule: Variant = entry.get("immobile")
+	if not rule is Dictionary:
+		return ""
+	var definition := str(unit.get("definition", ""))
+	if definition == "":
+		return ""
+	for raw: Variant in (rule as Dictionary).get("definitions", []):
+		if str(raw) == definition:
+			return str((rule as Dictionary).get("label", "该算子在本剧本中不得移动"))
+	return ""
+
+
+static func _entry(data: Dictionary) -> Dictionary:
+	_load()
+	var scenarios: Dictionary = _document.get("scenarios", {}) if _document.get("scenarios") is Dictionary else {}
+	var entry: Variant = scenarios.get(_scenario_id(data), {})
+	return entry if entry is Dictionary else {}
+
+
 ## 侧栏入口：选中 HQ 且选中一个合法目标格时才给一行，不写说明段落。
 static func offer(state: Dictionary, data: Dictionary, selection: Dictionary) -> Dictionary:
 	var rule := relocation(data)

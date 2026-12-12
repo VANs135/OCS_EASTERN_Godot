@@ -7,6 +7,10 @@
         "side": "axis",
         "definition": "hq:id:4146",
         "label": "1 Pz A HQ 一次性转移"
+      },
+      "immobile": {
+        "definitions": ["luftflotte-hq:id:4359"],
+        "label": "Luftflotte 4 HQ 不得移动（p.52）"
       }
     }
   }

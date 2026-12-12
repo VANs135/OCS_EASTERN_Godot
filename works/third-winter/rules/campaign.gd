@@ -85,7 +85,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"dumps": facts.dumps,
 		"airBases": facts.get("airBases", []),
 		"hedgehogs": facts.get("hedgehogs", []),
-		"fortresses": facts.get("fortresses", []),
+		"fortresses": _opening_fortresses(facts, campaign_data),
 		"rvgkMarkers": facts.get("rvgkMarkers", {}),
 		"kgMarkers": facts.get("kgMarkers", {}),
 		"railheads": facts.get("railheads", []),
@@ -114,11 +114,78 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 			"vp": CampaignVictory.initial(int(facts.get("vp", 0)), campaign_block.get("vp", {}))},
 		"totalTurns": int(scenario_cfg.get("turns", 0)),
 	}
+	# 剧本 Set-Up Information 的「Rail Cap」；07 的「Rail Cap: None」用 noRailCap 记成 0/0。
+	var rail_cap: Variant = scenario_cfg.get("railCap")
+	if rail_cap is Dictionary:
+		state["railCap"] = (rail_cap as Dictionary).duplicate(true)
+	elif bool(scenario_cfg.get("noRailCap", false)):
+		state["railCap"] = {"axis": 0.0, "soviet": 0.0}
+	# 剧本 Set-Up Information 的伏尔加桥初始桥况（02 p.11：D35.13 完好、D25.04 被毁、其余已由苏军修复）。
+	var volga_bridges: Variant = scenario_cfg.get("volgaBridges")
+	if volga_bridges is Dictionary:
+		state["volgaBridges"] = (volga_bridges as Dictionary).duplicate(true)
 	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
 	var formation_checked := CampaignFormationBounds.validate(state, campaign_data)
 	if not formation_checked.ok:
 		return formation_checked
 	return Result.success(CommandLog.create_record(state))
+
+
+## TTW 2.4a：要塞城的唯一证据是开局盘上放了要塞单位（`abilities` 含 `fortress_defense`），
+## 城名与全部城格取自 `mapGraph.cities`；01 的 Poltava / Homostayivka 另在
+## `opening.fortresses` 显式登记，按城名去重后一并保留。
+static func _opening_fortresses(facts: Dictionary, campaign_data: Dictionary) -> Array:
+	var result := []
+	var seen := {}
+	for raw: Variant in (facts.get("fortresses", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var name := str(row.get("city", ""))
+		if name == "" or seen.has(name):
+			continue
+		seen[name] = true
+		result.append(row.duplicate(true))
+	var cities_value: Variant = campaign_data.get("view", {}).get("mapGraph", {}).get("cities", {})
+	if not cities_value is Dictionary:
+		return result
+	var by_name := {}
+	for hex: String in (cities_value as Dictionary):
+		var info: Variant = (cities_value as Dictionary)[hex]
+		if not info is Dictionary:
+			continue
+		var level := str((info as Dictionary).get("level", ""))
+		if level != "Major City" and level != "Minor City":
+			continue
+		var city := str((info as Dictionary).get("name", ""))
+		if city == "":
+			continue
+		if not by_name.has(city):
+			by_name[city] = []
+		(by_name[city] as Array).append(hex)
+	var placed := {}
+	for id: String in (facts.get("units", {}) as Dictionary):
+		var unit: Variant = (facts.get("units", {}) as Dictionary)[id]
+		if not unit is Dictionary:
+			continue
+		var abilities: Variant = (unit as Dictionary).get("abilities", [])
+		if not abilities is Array or not (abilities as Array).has("fortress_defense"):
+			continue
+		placed[str((unit as Dictionary).get("hex", ""))] = true
+	for city: String in by_name:
+		if seen.has(city):
+			continue
+		var hexes: Array = by_name[city]
+		var hit := false
+		for hex: Variant in hexes:
+			if placed.has(str(hex)):
+				hit = true
+				break
+		if not hit:
+			continue
+		seen[city] = true
+		result.append({"city": city, "hexes": hexes.duplicate(), "sinceTurn": 1})
+	return result
 
 
 ## 战役包若带警戒营池，返回池库存；01–07 的开局抽取由 _opening_alert_state 扣减。

@@ -24,6 +24,7 @@ const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
 const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
@@ -346,6 +347,10 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != actor:
 		return _refuse("movement_unit", "请选择本方的地面算子")
+	# 剧本锁死算子（07 p.52：Luftflotte 4 HQ 不得移动）：任何移动段都先拒。
+	var immobile := CampaignScenarioRules.immobile_error(data, unit)
+	if immobile != "":
+		return _refuse("movement_scenario_immobile", immobile)
 	# 3.5d A 的自动释放要用移动前起点判"首格进入"，先记下原格。
 	var origin_hex := str(unit.get("hex", ""))
 	# TTW 4.2：本阶段按 Jansen 加过油的单位，逐格加"不得与敌相邻"与"每格至少 1 MP"。
