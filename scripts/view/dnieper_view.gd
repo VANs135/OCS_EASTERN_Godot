@@ -32,6 +32,7 @@ const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
+const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -203,6 +204,46 @@ static func _phase_id(cursor: Dictionary) -> String:
 	return phase
 
 
+## TTW 2.1b / 3.1b：初设阶段把「any air base」的飞机落到基地。
+## 选中本方空军基地格时给出逐型号的进驻行；剧本声明离图空军盒时另给盒内进驻行。
+static func _air_placement_rows(state: Dictionary, data: Dictionary, viewer: String,
+		selection: Dictionary, revision: int) -> Array:
+	var rows := []
+	var pending := CampaignAirPlacement.pool_for(state, viewer)
+	if pending.is_empty():
+		return rows
+	var counts := {}
+	for entry: Dictionary in pending:
+		var definition := str(entry.get("definition", ""))
+		counts[definition] = int(counts.get(definition, 0)) + 1
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var picked := str(selection.get("hex", "")) if selection.get("hex") != null else ""
+	var bases := CampaignAirPlacement.bases(state, viewer, data)
+	var hex_base := ""
+	for entry: Dictionary in bases:
+		if str(entry.get("kind", "")) == "hex" and str(entry.get("hex", "")) == picked:
+			hex_base = picked
+	for definition: String in counts:
+		var name := str((definitions.get(definition, {}) as Dictionary).get("name", definition))
+		var piece_id := CampaignAirPlacement.next_id_for(state, viewer, definition)
+		if hex_base != "":
+			rows.append({"key": "action:%d:air-place-%s-%s" % [revision, definition, hex_base],
+				"label": "进驻 %s → %s（余 %d 架）" % [name, hex_base, int(counts[definition])],
+				"actions": [{"type": CampaignAirPlacement.TYPE, "side": viewer, "pieceId": piece_id,
+					"base": {"kind": "hex", "hex": hex_base}}]})
+	for entry: Dictionary in bases:
+		if str(entry.get("kind", "")) != "off-map-air":
+			continue
+		for definition: String in counts:
+			var name := str((definitions.get(definition, {}) as Dictionary).get("name", definition))
+			rows.append({"key": "action:%d:air-place-box-%s" % [revision, definition],
+				"label": "进驻离图空军盒 · %s（余 %d 架）" % [name, int(counts[definition])],
+				"actions": [{"type": CampaignAirPlacement.TYPE, "side": viewer,
+					"pieceId": CampaignAirPlacement.next_id_for(state, viewer, definition),
+					"base": entry}]})
+	return rows
+
+
 static func _phase_label(cursor: Dictionary, state: Dictionary) -> String:
 	var phase := str(cursor.get("phase", "opening"))
 	if phase == "setup":
@@ -279,6 +320,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 						rows.append({"key": "action:%d:reserve-mark" % revision, "label": "标为预备（5.7）",
 							"actions": [{"type": "mark-campaign-reserve", "unitId": unit_id, "side": side}]})
 		var done_map: Dictionary = state.get("setup", {}).get("done", {})
+		# TTW 2.1b / 3.1b：原文写 any air base 的飞机在初设阶段由玩家落到空军基地或离图盒。
+		if not bool(done_map.get(viewer, false)):
+			rows.append_array(_air_placement_rows(state, data, viewer, selection, revision))
 		for side: String in ["soviet", "axis"]:
 			if bool(done_map.get(side, false)):
 				continue

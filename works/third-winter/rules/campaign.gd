@@ -44,6 +44,7 @@ const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
@@ -124,11 +125,28 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 	var volga_bridges: Variant = scenario_cfg.get("volgaBridges")
 	if volga_bridges is Dictionary:
 		state["volgaBridges"] = (volga_bridges as Dictionary).duplicate(true)
+	# TTW 2.1b / 3.1b：原文只写 any air base 的飞机先留在待放置池，由玩家在初设时落位。
+	var air_pool := _opening_air_pool(facts)
+	if not air_pool.is_empty():
+		state["airPool"] = air_pool
 	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
 	var formation_checked := CampaignFormationBounds.validate(state, campaign_data)
 	if not formation_checked.ok:
 		return formation_checked
 	return Result.success(CommandLog.create_record(state))
+
+
+## `opening.pool` 同时装警戒营与「any air base」的飞机：这里只挑飞机，其余留给 2.4b。
+static func _opening_air_pool(facts: Dictionary) -> Array:
+	var result := []
+	for raw: Variant in (facts.get("pool", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		if not str(row.get("definition", "")).begins_with("aircraft:"):
+			continue
+		result.append(row.duplicate(true))
+	return result
 
 
 ## TTW 2.4a：要塞城的唯一证据是开局盘上放了要塞单位（`abilities` 含 `fortress_defense`），
@@ -362,6 +380,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignMovement.apply(state, actor, action, data)
 	if kind in [CampaignPanzerLoss.TYPE_ROLL, CampaignPanzerLoss.TYPE_CHOOSE]:
 		return CampaignPanzerLoss.apply(state, actor, action, data)
+	# TTW 2.1b / 3.1b 的飞机进驻只在初设阶段，跨阶段路由前先接管好给出明确拒绝。
+	if kind == CampaignAirPlacement.TYPE:
+		return CampaignAirPlacement.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "setup":
 		return CampaignSetup.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "aircraft-refit":
