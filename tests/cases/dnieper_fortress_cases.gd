@@ -7,6 +7,7 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -26,6 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	_declare(expect, data)
 	_rejections(expect, data)
 	_wiring(expect, data)
+	_ui(expect, data)
 	_movement(expect, data)
 	_retreat(expect, data)
 
@@ -148,6 +150,42 @@ static func _retreat(expect: Callable, data: Dictionary) -> void:
 		[plan], {}, data)
 	expect.call(not refused.ok and refused.errorCode == "fortress_city_no_exit",
 		"撤退计划不得把轴心单位撤出要塞城")
+
+
+static func _ui(expect: Callable, data: Dictionary) -> void:
+	var record := _prepared(data)
+	var view: Dictionary = DnieperView.project(record, {"hex": KIEW_HEX}, data, "axis")
+	var rows := []
+	for row: Dictionary in (view.get("actions", []) as Array):
+		var actions: Array = row.get("actions", [])
+		if not actions.is_empty() \
+				and str((actions[0] as Dictionary).get("type", "")) == CampaignFortress.TYPE_DECLARE:
+			rows.append(row)
+	expect.call(rows.size() >= 2, "选中 Kiev 城格时给出要塞宣布行（单枚/双枚）")
+	if rows.is_empty():
+		return
+	var single: Dictionary = {}
+	var paired: Dictionary = {}
+	for row: Dictionary in rows:
+		if (row.get("actions", []) as Array).size() == 1 and \
+				str(((row.actions as Array)[0] as Dictionary).get("secondHex", "")) == "":
+			single = row
+		elif str(((row.actions as Array)[0] as Dictionary).get("secondHex", "")) != "":
+			paired = row
+	expect.call(not paired.is_empty(), "Kiev 另有「两枚要塞单位」行")
+	if not single.is_empty():
+		var action: Dictionary = (single.actions as Array)[0]
+		expect.call(str(action.get("hex", "")) == KIEW_HEX, "宣布行落在选中的城格")
+		var applied := CampaignFortress.apply(record.state, "axis", action, data)
+		expect.call(applied.ok, applied.get("message", "界面给出的宣布行可直接执行"))
+	var soviet_view: Dictionary = DnieperView.project(record, {"hex": KIEW_HEX}, data, "soviet")
+	var leaked := 0
+	for row: Dictionary in (soviet_view.get("actions", []) as Array):
+		var actions: Array = row.get("actions", [])
+		if not actions.is_empty() \
+				and str((actions[0] as Dictionary).get("type", "")) == CampaignFortress.TYPE_DECLARE:
+			leaked += 1
+	expect.call(leaked == 0, "苏军视角不出现轴心的要塞宣布行")
 
 
 static func _action(data: Dictionary) -> Dictionary:

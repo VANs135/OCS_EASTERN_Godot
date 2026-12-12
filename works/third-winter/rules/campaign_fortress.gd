@@ -95,6 +95,52 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.success(next)
 
 
+## 2.4a：当前可以宣布的城（供界面出选项）。判据与 apply 逐条对齐：
+## 城仍由轴心全格控制、尚不是要塞、敌战斗单位距任一城格 ≤2、池中有要塞单位、城里有空格。
+## `prefer` 是玩家选中的城格，属本城且空着时就用它落位。
+static func declare_options(state: Dictionary, data: Dictionary, prefer: String = "") -> Array:
+	var result := []
+	if str(state.get("cursor", {}).get("phase", "")) == "ended":
+		return result
+	var german_pool := _available(state, data, "german")
+	var rumanian_pool := _available(state, data, "rumanian")
+	if german_pool.is_empty() and rumanian_pool.is_empty():
+		return result
+	var sites: Dictionary = cities(data)
+	var names: Array = sites.keys()
+	names.sort()
+	for city: String in names:
+		var site: Dictionary = sites[city]
+		var hexes: Array = site.get("hexes", [])
+		if _has_fortress(state, city):
+			continue
+		if not _axis_controls(state, hexes) or _soviet_controlled(state, hexes):
+			continue
+		if not _enemy_combat_within(state, data, hexes):
+			continue
+		var open_hex := ""
+		if hexes.has(prefer) and not _occupied(state, prefer):
+			open_hex = prefer
+		if open_hex == "":
+			for hex: Variant in hexes:
+				if not _occupied(state, str(hex)):
+					open_hex = str(hex)
+					break
+		if open_hex == "":
+			continue
+		var second := ""
+		if SECOND_UNIT_CITIES.has(city) and german_pool.size() >= 2:
+			for hex: Variant in hexes:
+				if str(hex) != open_hex and not _occupied(state, str(hex)):
+					second = str(hex)
+					break
+		result.append({"city": city, "level": str(site.get("level", "")), "hexes": hexes.duplicate(),
+			"hex": open_hex, "secondHex": second,
+			"german": not german_pool.is_empty(),
+			"rumanian": not rumanian_pool.is_empty() and _within_rumania(open_hex, data)})
+	return result
+
+
 ## 城内轴心地面单位不得自愿移出/撤出城市；返回拒绝原因或空串。
 static func exit_refusal(state: Dictionary, unit_id: String, from: String, to: String) -> String:
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})

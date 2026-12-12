@@ -33,6 +33,7 @@ const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -85,6 +86,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			if str(row.get("hex", "")) == selected_hex:
 				stack.append(row)
 	var actions := _actions(record, data, selection, viewer, rebuild)
+	actions.append_array(_fortress_rows(state, data, viewer, selection, int(record.revision)))
 	actions.append_array(_front_assignments(state, data, viewer, unit_id, int(record.revision)))
 	var rvgk_boxes: Dictionary = CampaignRvgk.contents(state, data, viewer)
 	var hex_table: Dictionary = data.view.get("hexLayout", {})
@@ -241,6 +243,43 @@ static func _air_placement_rows(state: Dictionary, data: Dictionary, viewer: Str
 				"actions": [{"type": CampaignAirPlacement.TYPE, "side": viewer,
 					"pieceId": CampaignAirPlacement.next_id_for(state, viewer, definition),
 					"base": entry}]})
+	return rows
+
+
+## TTW 2.4a：轴心在敌方战斗单位距城 ≤2 格时可随时宣布要塞（含苏军移动段中途）。
+## 选中该城某格时给出宣布行；Odessa/Kiev/Poltava 池中够两枚时另给「两个要塞单位」行。
+static func _fortress_rows(state: Dictionary, data: Dictionary, viewer: String,
+		selection: Dictionary, revision: int) -> Array:
+	var rows := []
+	if viewer != "axis" or state.get("combat") is Dictionary:
+		return rows
+	var picked := str(selection.get("hex", "")) if selection.get("hex") != null else ""
+	if picked == "":
+		return rows
+	for entry: Dictionary in CampaignFortress.declare_options(state, data, picked):
+		var city := str(entry.get("city", ""))
+		var site := str(entry.get("hex", ""))
+		var base := {"type": CampaignFortress.TYPE_DECLARE, "city": city, "hex": site}
+		if bool(entry.get("german", false)):
+			var german: Dictionary = base.duplicate()
+			german["fortress"] = "german"
+			rows.append({"key": "action:%d:fortress-%s-german" % [revision, site],
+				"label": "宣布要塞 · %s（要塞单位＋1 级工事 @%s）" % [city, site],
+				"actions": [german]})
+			var second := str(entry.get("secondHex", ""))
+			if second != "":
+				var pair: Dictionary = base.duplicate()
+				pair["fortress"] = "german"
+				pair["secondHex"] = second
+				rows.append({"key": "action:%d:fortress-%s-german-pair" % [revision, site],
+					"label": "宣布要塞 · %s（两枚要塞单位 @%s / %s）" % [city, site, second],
+					"actions": [pair]})
+		if bool(entry.get("rumanian", false)):
+			var rumanian: Dictionary = base.duplicate()
+			rumanian["fortress"] = "rumanian"
+			rows.append({"key": "action:%d:fortress-%s-rumanian" % [revision, site],
+				"label": "宣布要塞 · %s（罗军要塞单位＋1 级工事 @%s）" % [city, site],
+				"actions": [rumanian]})
 	return rows
 
 
