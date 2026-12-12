@@ -4,9 +4,10 @@ extends RefCounted
 ## - 1.6b 列车炮：仅战斗模式可轰炸、仅铁路移动、被迫撤退即毁；
 ## - 1.6c 苏军特种突击单位：印刷 AR 只在攻入城市/堡垒/环形工事/河流时使用；
 ## - 2.2e/2.2f 空军王牌与反坦克机；
-## - 4.4 山地单位 AR+1。
+## - 4.4 山地单位 AR+1（4.0 可选规则，需先启用）。
 
 const Result := preload("res://scripts/core/result.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 
 const RAILWAY_GUN_ABILITIES := ["railway_gun", "rail_gun", "railway-artillery"]
 const ASSAULT_ABILITIES := ["assault_engineer", "assault_engineers", "flamethrower_tank"]
@@ -97,7 +98,11 @@ static func is_mountain(unit: Dictionary, definitions: Dictionary) -> bool:
 	return str(definition(unit, definitions).get("category", "")) == "mtn"
 
 
-static func mountain_ar_bonus(unit: Dictionary, definitions: Dictionary, terrain: String) -> int:
+## TTW 4.4（4.0 可选规则）：山地单位在打进城/守山地时 AR+1；未启用时不计。
+static func mountain_ar_bonus(state: Dictionary, unit: Dictionary, definitions: Dictionary,
+		terrain: String) -> int:
+	if not OptionalRules.enabled(state, OptionalRules.MOUNTAIN):
+		return 0
 	if not is_mountain(unit, definitions):
 		return 0
 	return 1 if terrain == "Mountain" else 0

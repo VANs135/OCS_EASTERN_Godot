@@ -8,6 +8,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 
 const RULE := "TTW §4.3"
 const PER_TURN_RE := 6.0
@@ -83,6 +84,8 @@ static func remaining(state: Dictionary, turn: int) -> float:
 
 ## 过河资格。返回 {ok, re}；re 为该单位本次过河需要计入 6 RE 的数值。
 static func crossing_allowed(state: Dictionary, data: Dictionary, unit: Dictionary, hex: String) -> Dictionary:
+	if not enabled(state):
+		return Result.failure("optional_4_3_disabled", "TTW 4.3 是可选规则，请先在增援段启用")
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	if not infantry_type(unit, definitions):
 		return Result.failure("campaign_bridgehead_type", "只有移动模式面徒步 MA 的苏军步兵/伞兵可走桥头堡")
@@ -112,8 +115,14 @@ static func commit_crossing(state: Dictionary, turn: int, re: float) -> void:
 
 ## 攻击跨河资格：不要求桥况，只要求 4.3 的兵种与追溯。
 static func attack_allowed(state: Dictionary, data: Dictionary, unit: Dictionary, hex: String) -> bool:
+	if not enabled(state):
+		return false
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	return infantry_type(unit, definitions) and trace_ok(state, data, hex)
+
+
+static func enabled(state: Dictionary) -> bool:
+	return OptionalRules.enabled(state, OptionalRules.BRIDGEHEAD)
 
 
 ## 一批攻击单位合计的桥头堡 RE；调用方先校验上限，再在落地后 commit。

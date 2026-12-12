@@ -1219,12 +1219,12 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 		pool_hedgehog = true
 	var attacker_ar := CombatTerrain.combat_rating(units[attacker_leader], data) \
 		+ EventModifiers.ar_bonus(units[attacker_leader], turn) \
-		+ SpecialRules.mountain_ar_bonus(units[attacker_leader], definitions, terrain) \
+		+ SpecialRules.mountain_ar_bonus(state, units[attacker_leader], definitions, terrain) \
 		+ SpecialRules.assault_ar_penalty(units[attacker_leader], definitions, true, terrain,
 			has_city, has_fortress, hedgehog_level > 0, crossing_river)
 	var defender_ar := CombatTerrain.combat_rating(units[defender_leader], data) \
 		+ EventModifiers.ar_bonus(units[defender_leader], turn) \
-		+ SpecialRules.mountain_ar_bonus(units[defender_leader], definitions, terrain) \
+		+ SpecialRules.mountain_ar_bonus(state, units[defender_leader], definitions, terrain) \
 		+ SpecialRules.assault_ar_penalty(units[defender_leader], definitions, false, terrain,
 			has_city, has_fortress, hedgehog_level > 0, crossing_river) \
 		+ posture_defender_bonus

@@ -183,6 +183,19 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 	return rows
 
 
+static func _optional_label(rule: String) -> String:
+	match rule:
+		"4.1":
+			return "（Operation Margarethe，苏军 +2 VP）"
+		"4.2":
+			return "（Jansen 整编队加油 1T）"
+		"4.3":
+			return "（第聂伯河桥头堡，每回合 6 RE）"
+		"4.4":
+			return "（山地单位 AR+1）"
+	return ""
+
+
 static func _phase_id(cursor: Dictionary) -> String:
 	var phase := str(cursor.get("phase", ""))
 	if phase == "pre-turn":
@@ -344,7 +357,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			if first_turn > 0 and int(state.get("turn", 1)) < first_turn:
 				continue
 			rows.append({"key": "action:%d:optional:%s" % [revision, rule],
-				"label": "启用可选规则 %s%s" % [rule, "（Operation Margarethe，苏军 +2 VP）" if rule == "4.1" else ""],
+				"label": "启用可选规则 %s%s" % [rule, _optional_label(rule)],
 				"actions": [{"type": "enable-campaign-optional-rule", "rule": rule}]})
 		# TTW 3.5c：苏军增援阶段可把标记 20 格内、战略模式走得到的在图单位整编放进盒。
 		if side == "soviet":
