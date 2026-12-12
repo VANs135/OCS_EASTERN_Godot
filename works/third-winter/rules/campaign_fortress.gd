@@ -104,17 +104,32 @@ static func exit_refusal(state: Dictionary, unit_id: String, from: String, to: S
 		if not raw is Dictionary:
 			continue
 		var hexes: Array = (raw as Dictionary).get("hexes", [])
-		if hexes.has(from) and not hexes.has(to):
+		if hexes.has(from) and not hexes.has(to) and not _soviet_controlled(state, hexes):
 			return "fortress_city_no_exit"
 	return ""
 
 
-## 撤退选路用：从该格出发时允许停留的城格集合；不在要塞城则返回空数组。
+## 撤退选路用：从该格出发时允许停留的城格集合；不在（仍生效的）要塞城则返回空数组。
 static func city_hexes_at(state: Dictionary, from: String) -> Array:
 	for raw: Variant in (state.get("opening", {}).get("fortresses", []) as Array):
-		if raw is Dictionary and ((raw as Dictionary).get("hexes", []) as Array).has(from):
-			return ((raw as Dictionary).get("hexes", []) as Array).duplicate()
+		if not raw is Dictionary:
+			continue
+		var hexes: Array = (raw as Dictionary).get("hexes", [])
+		# 2.4a：要塞状态持续到该城每格均苏控；全城归苏军后城格不再算堡垒格。
+		if hexes.has(from) and not _soviet_controlled(state, hexes):
+			return hexes.duplicate()
 	return []
+
+
+## 2.4a 的终止条件：城市每格的控制方都是苏军。
+static func _soviet_controlled(state: Dictionary, hexes: Array) -> bool:
+	if hexes.is_empty():
+		return false
+	var control: Dictionary = state.get("opening", {}).get("hexControl", {})
+	for hex: Variant in hexes:
+		if str(control.get(str(hex), "")) != "soviet":
+			return false
+	return true
 
 
 static func _has_fortress(state: Dictionary, city: String) -> bool:

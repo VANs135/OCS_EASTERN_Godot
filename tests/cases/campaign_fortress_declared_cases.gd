@@ -7,6 +7,7 @@ extends RefCounted
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Fortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const Rail := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 
 const PACK_REL := "works/third-winter/data/packs/%s"
 const EXPECTED := [
@@ -77,11 +78,45 @@ static func _test_exit_and_declare(expect: Callable) -> void:
 			"城内换格不算出城")
 		expect.call(Fortress.exit_refusal(state, unit_id, "C55.4", "C54.4") == "fortress_city_no_exit",
 			"出城被拒")
+	# 2.4a 原文「even by rail」：要塞城内的轴心单位也不能以铁路出城。
+	if unit_id != "":
+		var railed: Dictionary = state.duplicate(true)
+		railed["cursor"] = {"phase": "movement", "phasing": "axis"}
+		railed["railTransport"] = {"aboard": [unit_id]}
+		var out := Rail._move(railed, "axis", {"unitId": unit_id, "path": ["C54.4"]},
+			_data("06-opening-data.json", "06-rumanian-finish"))
+		expect.call(not out.ok and str(out.get("errorCode", "")) == "fortress_city_no_exit",
+			"要塞城内不能以铁路出城")
+		var inside := Rail._move(railed, "axis", {"unitId": unit_id, "path": ["C55.5"]},
+			_data("06-opening-data.json", "06-rumanian-finish"))
+		expect.call(str(inside.get("errorCode", "")) != "fortress_city_no_exit",
+			"城内换格不撞要塞出城限制")
 	var again := Fortress.apply(state, "axis", {"type": Fortress.TYPE_DECLARE,
 		"city": "Iasi", "hex": "C26.20", "fortress": "german"}, _data("06-opening-data.json",
 		"06-rumanian-finish"))
 	expect.call(not again.ok and str(again.get("errorCode", "")) == "fortress_exists",
 		"已宣布要塞不能重复宣布")
+	# 2.4a：要塞状态持续到该城每格均苏控；部分格失守仍算要塞，全城苏控后城格不再算堡垒格。
+	# 06 开局 C56.4 已在苏军手里，所以只留一格给轴心即「部分失守」。
+	var partial: Dictionary = state.duplicate(true)
+	var control: Dictionary = (partial.opening.get("hexControl", {}) as Dictionary).duplicate(true)
+	for index in odessa.size() - 1:
+		control[str(odessa[index])] = "soviet"
+	# 06 开局 C56.4 已在苏军手里，只留一格给轴心即「部分失守」。
+	control[str(odessa[1])] = "axis"
+	partial.opening["hexControl"] = control
+	expect.call(Fortress.city_hexes_at(partial, str(odessa[1])).size() == odessa.size(),
+		"只丢一部分城格仍是要塞")
+	var all_soviet: Dictionary = state.duplicate(true)
+	var control_all: Dictionary = (all_soviet.opening.get("hexControl", {}) as Dictionary).duplicate(true)
+	for hex: Variant in odessa:
+		control_all[str(hex)] = "soviet"
+	all_soviet.opening["hexControl"] = control_all
+	expect.call(Fortress.city_hexes_at(all_soviet, "C55.4").is_empty(),
+		"全城苏控后要塞状态终止")
+	if unit_id != "":
+		expect.call(Fortress.exit_refusal(all_soviet, unit_id, "C55.4", "C54.4") == "",
+			"要塞终止后不再限制出城")
 
 
 static func _axis_unit_at(state: Dictionary, hex: String) -> String:

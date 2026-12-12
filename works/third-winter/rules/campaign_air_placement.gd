@@ -85,7 +85,10 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 			continue
 		remaining.append(row)
 	next["airPool"] = remaining
-	var pieces: Array = (next.get("pieces", []) as Array).duplicate(true)
+	# 战役状态里飞机一律登记在 `state.opening.pieces`：作战/轰炸取机（campaign_combat._piece_index）、
+	# 任务编组（campaign_air_mission._pieces）、罗马尼亚盒（rumania_air_box）、
+	# 名册（scorpion_view._source）都只读这个键，写顶层 state.pieces 会让飞机在盘面上消失。
+	var pieces: Array = (next.get("opening", {}).get("pieces", []) as Array).duplicate(true)
 	pieces.append({
 		"id": piece_id,
 		"kind": "aircraft",
@@ -96,7 +99,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		"reduced": entry.get("reduced") == true,
 		"active": true,
 	})
-	next["pieces"] = pieces
+	next.opening["pieces"] = pieces
 	return Result.success(next)
 
 

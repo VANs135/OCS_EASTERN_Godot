@@ -25,6 +25,7 @@ const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
+const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
@@ -501,6 +502,14 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var path: Array = action.get("path", [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var side := actor
+	# TTW 2.4a：要塞城内的轴心地面单位不得移出城市，「even by rail」也适用；
+	# 出城这一步先于路线检查判掉，免得给成 rail-not-connected 之类的误导错误。
+	if not path.is_empty():
+		var held: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+		var exit_error := CampaignFortress.exit_refusal(state, unit_id,
+			str(held.get("hex", "")), str(path[0]))
+		if exit_error != "":
+			return Result.failure(exit_error, "要塞城内的轴心单位不得以铁路出城")
 	var plan := offmap_plan(path, state, data, actor)
 	if not plan.get("ok", false):
 		return Result.failure(str(plan.get("reason", "rail_offmap_hex")), "离图铁路端点不可用")

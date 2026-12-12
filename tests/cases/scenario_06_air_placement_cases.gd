@@ -6,6 +6,7 @@ extends RefCounted
 ## 算 3 级基地，没有离图盒。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Placement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 
@@ -27,7 +28,7 @@ static func run(ctx: Dictionary) -> void:
 		return row is Dictionary and str((row as Dictionary).get("definition", "")).begins_with("aircraft:"))
 	expect.call(Placement.pool(state).size() == aircraft.size(), "06 待放置池收齐 any air base 的飞机")
 	expect.call(not Placement.pool_for(state, "soviet").is_empty(), "06 苏军有待放置飞机")
-	var before := (state.get("pieces", []) as Array).size()
+	var top_before := (state.get("pieces", []) as Array).size()
 	var soviet_bases := Placement.bases(state, "soviet", data)
 	var hex_base := ""
 	for entry: Dictionary in soviet_bases:
@@ -43,17 +44,27 @@ static func run(ctx: Dictionary) -> void:
 	if not placed.ok:
 		return
 	var after_state: Dictionary = placed.value
-	expect.call((after_state.pieces as Array).size() == before + 1, "进驻后多一枚飞机算子")
-	var newest: Dictionary = (after_state.pieces as Array).back()
+	var opening_pieces_before: int = (state.opening.get("pieces", []) as Array).size()
+	expect.call((after_state.opening.pieces as Array).size() == opening_pieces_before + 1,
+		"进驻后 opening.pieces 多一枚飞机算子")
+	var newest: Dictionary = (after_state.opening.pieces as Array).back()
 	expect.call(newest.get("active") == true, "进驻即 Active（2.1b）")
 	expect.call(str(newest.get("location", {}).get("hex", "")) == hex_base, "落位记录在所选基地格")
 	expect.call(Placement.pool(after_state).size() == aircraft.size() - 1, "进驻后池内减少一架")
+	expect.call((after_state.get("pieces", []) as Array).size() == top_before,
+		"进驻不写顶层 state.pieces（战役只读 opening.pieces）")
+	var rosters: Array = ScorpionView.roster(after_state, "soviet", data)
+	var listed := false
+	for piece: Dictionary in rosters:
+		if str(piece.get("id", "")) == piece_id:
+			listed = true
+	expect.call(listed, "战术名册能看到刚落位的飞机")
 	var boxed := _place(after_state, "soviet",
 		Placement.next_id_for(after_state, "soviet", _first_definition(after_state, "soviet")),
 		{"kind": "off-map-air", "box": "east"}, data)
 	expect.call(boxed.ok, "06 可把飞机进驻离图空军盒（p.43）")
 	if boxed.ok:
-		var box_piece: Dictionary = ((boxed.value.pieces as Array).back() as Dictionary)
+		var box_piece: Dictionary = ((boxed.value.opening.pieces as Array).back() as Dictionary)
 		expect.call(str(box_piece.get("location", {}).get("kind", "")) == "off-map-air", "盒内落位记为 off-map-air")
 	var axis_base := ""
 	for entry: Dictionary in Placement.bases(after_state, "axis", data):
