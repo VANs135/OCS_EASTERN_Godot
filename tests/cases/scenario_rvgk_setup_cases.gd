@@ -44,6 +44,12 @@ const MARKERS := {
 ## 原文明示豁免或明示不用盒的剧本，不查 3.5b 最低保有量。
 const NO_MINIMUMS := ["04", "05", "06"]
 
+## 剧本本身印出来的 RVGK 盒装不满 3.5b 五档时，需求按初设可入盒的数量封顶（用户口径：
+## 场上绝对数量不足就不是硬性要求）。03 印的盒里没有坦克集团军 HQ、炮兵师只给 1 个。
+const CAPS := {
+	"03": {"artillery-divisions": 1, "tank-army-hq": 0},
+}
+
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
@@ -101,11 +107,18 @@ static func _test_pack(number: String, expect: Callable) -> void:
 		expect.call(leaked == 0, "%s %s 盒内部队没有留在盘面格、也没串盒" % [number, box_id])
 		expect.call(unnamed == 0, "%s %s 盒内每枚都能查到目录定义" % [number, box_id])
 	if not NO_MINIMUMS.has(number):
-		# 盒内容要能被 3.5b 计成编队：坦克／机械化军合计至少 6。
+		# 盒内容要能被 3.5b 计成编队；各档需求按剧本初设能入盒的数量封顶，开局就该达标。
 		var report: Dictionary = Rvgk.minimums(state, data)
-		expect.call(int(report["tank-mech-corps"].have) >= int(report["tank-mech-corps"].need),
-			"%s 坦克／机械化军保有量达标（%d/%d）" % [number,
-				int(report["tank-mech-corps"].have), int(report["tank-mech-corps"].need)])
+		for key: String in report:
+			expect.call(int(report[key]["gap"]) == 0,
+				"%s %s 开局达标（%d/%d）" % [number, key,
+					int(report[key]["have"]), int(report[key]["need"])])
+		expect.call(int(report["tank-mech-corps"]["need"]) == 6, "%s 装甲军需求仍是 6" % number)
+		if CAPS.has(number):
+			var caps: Dictionary = CAPS[number]
+			for key: String in caps:
+				expect.call(int(report[key]["need"]) == int(caps[key]),
+					"%s %s 需求按初设封顶为 %d" % [number, key, int(caps[key])])
 
 
 static func _test_no_rvgk(expect: Callable) -> void:

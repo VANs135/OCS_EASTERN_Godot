@@ -90,8 +90,8 @@ static func marker_hex(state: Dictionary, data: Dictionary, box_id: String) -> S
 	return str(markers.get(MARKER_KEYS.get(box_id, ""), ""))
 
 
-## 3.5b 是“编队”口径：同一编队的所有存活单位必须在同一个盒里才计 1，
-## 不能把军属旅/团当成独立的军或师来数。
+## 3.5b 是“编队”口径：同一编队整体最多计 1，不能把军属旅/团当成独立的军或师来数。
+## 计数条件照原文（见 `_formation_in_boxes`）：至少 1 枚在盒、盘面 0 枚，其余可在任一盒或死亡堆。
 static func _formation_ids(state: Dictionary, formation: String, side: String = "") -> Array:
 	var result := []
 	if formation == "":
@@ -146,32 +146,23 @@ static func _formation_class(state: Dictionary, data: Dictionary, ids: Array) ->
 	return ""
 
 
-## 一个编队若所有存活单位都在同一个盒里，返回盒号；跨盒、在图上、或本批要离开盒的
-## 编队都不算“完整在盒”。死亡堆单位不参与。
-static func _formation_box_if_complete(state: Dictionary, ids: Array, leaving: Dictionary) -> String:
+## 3.5b 原文的计数条件：“For a multi-unit formation to count towards the minimum, at least
+## one unit must be in an RVGK box (even if just the Organic Truck). All its remaining units
+## must be in either the RVGK box or the Dead Pile. None may be deployed on the map.”
+## 即：至少 1 枚存活单位在盒（任一盒），其余存活单位可在两盒中任意一盒或已进死亡堆，
+## 盘面上一枚都不能有。`leaving` 里的单位按已离盒回到盘面处理，因此整个编队不再计数。
+static func _formation_in_boxes(state: Dictionary, ids: Array, leaving: Dictionary) -> bool:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	var box_id := ""
-	var living := 0
-	var excluded := false
+	var boxed := 0
 	for raw: Variant in ids:
 		var id := str(raw)
 		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty() or _dead_unit(unit):
 			continue
-		living += 1
-		if leaving.has(id):
-			excluded = true
-			continue
-		var current := str(unit.get("rvgkBox", ""))
-		if current == "":
-			return ""
-		if box_id == "":
-			box_id = current
-		elif box_id != current:
-			return ""
-	if living == 0 or excluded:
-		return ""
-	return box_id
+		if leaving.has(id) or not in_box(unit):
+			return false
+		boxed += 1
+	return boxed > 0
 
 
 ## 3.5b 两盒合计的达标情况：`{key: {need, have, gap}}`；05/06 这类剧本可在数据里声明豁免。
@@ -207,7 +198,7 @@ static func minimums(state: Dictionary, data: Dictionary, leaving: Array = []) -
 		var klass := _formation_class(state, data, ids)
 		if klass == "":
 			continue
-		if _formation_box_if_complete(state, ids, exclude) != "":
+		if _formation_in_boxes(state, ids, exclude):
 			counts[klass] = int(counts.get(klass, 0)) + 1
 	# 没有 formation 的单枚师/军照旧逐个计数。
 	for id: String in units:
@@ -220,12 +211,48 @@ static func minimums(state: Dictionary, data: Dictionary, leaving: Array = []) -
 		var klass := unit_class(definition)
 		if klass != "":
 			counts[klass] = int(counts.get(klass, 0)) + 1
+	# 剧本本身没给足这类编队时，最低保有量不按空头数额硬卡：3.5b 那句“formations
+	# sufficient to restore the minimum”只能拿剧本实际放进盒里的编队去补，补不出来的
+	# 部分不算缺口。封顶用 `data.opening`（剧本原始初设，恒定），不随玩家调动浮动。
+	var capacity := _minimum_capacity(data)
 	var report := {}
 	for key: String in MINIMUMS:
-		var need := 0 if exempt else int(MINIMUMS[key])
+		var need := 0 if exempt else mini(int(MINIMUMS[key]), int(capacity.get(key, 0)))
 		var have := int(counts.get(key, 0))
 		report[key] = {"need": need, "have": have, "gap": maxi(need - have, 0)}
 	return report
+
+
+## 3.5b 各档在剧本初设里能入盒的编队数：只有剧本没放在盘面上的（盒内或死亡堆）才算，
+## 盘面部署的编队补不进盒，不能计入可补量。
+static func _minimum_capacity(data: Dictionary) -> Dictionary:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var capacity := {}
+	for key: String in MINIMUMS:
+		capacity[key] = 0
+	var units: Dictionary = data.get("opening", {}).get("units", {})
+	var groups := {}
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != "soviet" or _dead_unit(unit):
+			continue
+		var formation := str(unit.get("formation", ""))
+		if formation == "":
+			if not in_box(unit):
+				continue
+			var klass := unit_class(definitions.get(str(unit.get("definition", "")), {}))
+			if klass != "":
+				capacity[klass] = int(capacity.get(klass, 0)) + 1
+			continue
+		if not groups.has(formation):
+			groups[formation] = []
+		(groups[formation] as Array).append(id)
+	for formation: String in groups:
+		var ids: Array = groups[formation]
+		var klass := _formation_class(data, data, ids)
+		if klass != "" and _formation_in_boxes(data, ids, {}):
+			capacity[klass] = int(capacity.get(klass, 0)) + 1
+	return capacity
 
 
 static func minimums_ok_after(state: Dictionary, data: Dictionary, leaving: Dictionary) -> bool:

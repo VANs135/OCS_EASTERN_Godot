@@ -23,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_minimums(expect)
 	_test_minimum_exempt(expect)
 	_test_formation_group(expect)
+	_test_minimum_capacity(expect)
 	_test_formation_entry_release(expect)
 	_test_auto_trigger(expect)
 	_test_auto_path(expect)
@@ -89,7 +90,9 @@ static func _test_minimum_exempt(expect: Callable) -> void:
 		expect.call(int(report[key]["need"]) == 0, "豁免剧本的 %s 需求为 0" % key)
 
 
-## 3.5b 按编队计数：19.Tk 的 7 枚算子只算 1 个坦克军；跨盒则一个都不算。
+## 3.5b 按编队计数：19.Tk 的 7 枚算子只算 1 个坦克军；其余成员分处两盒或已进死亡堆照算，
+## 只要盘面上没有该编队的算子（原文：all its remaining units must be in either the RVGK
+## box or the Dead Pile. None may be deployed on the map.）。
 static func _test_formation_group(expect: Callable) -> void:
 	var state := _box_state(5)
 	for id: String in ["f1", "f2", "f3", "f4", "f5", "f6", "c1"]:
@@ -104,8 +107,34 @@ static func _test_formation_group(expect: Callable) -> void:
 	var split: Dictionary = state.duplicate(true)
 	split.opening.units["real7"]["rvgkBox"] = "RVGK-2"
 	var split_report := Rvgk.minimums(split, _data())
-	expect.call(int(split_report["tank-mech-corps"]["have"]) == 0,
-		"同一编队跨两个盒时一个都不算（%d）" % int(split_report["tank-mech-corps"]["have"]))
+	expect.call(int(split_report["tank-mech-corps"]["have"]) == 1,
+		"同一编队分处两盒仍算 1 个（%d）" % int(split_report["tank-mech-corps"]["have"]))
+	var with_dead: Dictionary = state.duplicate(true)
+	with_dead.opening.units["real3"]["deadPile"] = true
+	with_dead.opening.units["real4"]["deadPile"] = true
+	var dead_report := Rvgk.minimums(with_dead, _data())
+	expect.call(int(dead_report["tank-mech-corps"]["have"]) == 1,
+		"编队有算子进死亡堆仍算 1 个（%d）" % int(dead_report["tank-mech-corps"]["have"]))
+	var leaked: Dictionary = state.duplicate(true)
+	leaked.opening.units["real7"]["hex"] = "D60.20"
+	leaked.opening.units["real7"].erase("rvgkBox")
+	var leaked_report := Rvgk.minimums(leaked, _data())
+	expect.call(int(leaked_report["tank-mech-corps"]["have"]) == 0,
+		"编队有一枚算子留在盘面就一个都不算（%d）" % int(leaked_report["tank-mech-corps"]["have"]))
+
+
+## 剧本本身没给足这类编队时（“绝对数量不足”），最低量按初设能入盒的数量封顶，不硬卡。
+static func _test_minimum_capacity(expect: Callable) -> void:
+	var data := _data()
+	var thin: Dictionary = data.duplicate(true)
+	(thin.opening.units as Dictionary).erase("a2")
+	(thin.opening.units as Dictionary).erase("h1")
+	var report := Rvgk.minimums(_box_state(5), thin)
+	expect.call(int(report["artillery-divisions"]["need"]) == 1,
+		"初设只给 1 个炮兵师时需求封顶为 1（%d）" % int(report["artillery-divisions"]["need"]))
+	expect.call(int(report["tank-army-hq"]["need"]) == 0,
+		"初设没有坦克集团军 HQ 时需求为 0（%d）" % int(report["tank-army-hq"]["need"]))
+	expect.call(int(report["tank-mech-corps"]["need"]) == 6, "初设够 6 个装甲军时需求仍是 6")
 
 
 ## 3.5c/3.5d B：同一编队必须整编同盒进出；只放一枚旅算子要被拒绝。
@@ -639,11 +668,22 @@ static func _data() -> Dictionary:
 					"B43.20": ["Open"], "B43.21": ["Open"], "D82.19": ["Open"]},
 			},
 		},
+		# 剧本初设（恒定）：3.5b 可补量的上限就按这里算，不随玩家调动浮动。
+		"opening": {"units": _opening_units()},
 	}
 
 
 ## 13 个刚好达标的盒内单位（RVGK-1），外加一个待释放的满员步兵师 i4。
 static func _box_state(turn: int) -> Dictionary:
+	var units := _opening_units()
+	return {"turn": turn,
+		"cursor": {"first": "soviet", "phasing": "soviet", "phase": "movement"},
+		"opening": {"units": units,
+			"rvgkMarkers": {"rvgk-1": MARKER_1, "rvgk-2": MARKER_2}}}
+
+
+## 剧本初设口径的盒内容：3.5b 五档都刚好够格，供“可补量封顶”用例使用。
+static func _opening_units() -> Dictionary:
 	var units := {}
 	for index in range(6):
 		var id := "f%d" % (index + 1)
@@ -659,7 +699,4 @@ static func _box_state(turn: int) -> Dictionary:
 			"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 2, "stepsLost": 0}
 	units["h1"] = {"side": "soviet", "definition": "hq:id:4", "hex": "",
 		"rvgkBox": "RVGK-1", "rvgkTurn": 1, "currentRe": 1, "stepsLost": 0}
-	return {"turn": turn,
-		"cursor": {"first": "soviet", "phasing": "soviet", "phase": "movement"},
-		"opening": {"units": units,
-			"rvgkMarkers": {"rvgk-1": MARKER_1, "rvgk-2": MARKER_2}}}
+	return units

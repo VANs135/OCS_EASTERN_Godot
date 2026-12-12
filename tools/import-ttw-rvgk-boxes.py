@@ -183,7 +183,7 @@ def main():
                 definition_id, definition = union[name]
                 units[f"campaign-setup:{next_id}"] = unit_record(
                     definition_id, definition, box, int(plan["stepsLost"].get(name, 0)),
-                    str(rows.get(name, {}).get("formation", "")))
+                    str(rows.get(name, {}).get("formation") or ""))
                 next_id += 1
 
     # 4. 共享目录库：只收盒内容实际引用的定义

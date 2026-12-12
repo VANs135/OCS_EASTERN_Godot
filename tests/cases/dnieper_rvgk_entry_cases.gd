@@ -77,7 +77,7 @@ static func run(ctx: Dictionary) -> void:
 		if sent.ok:
 			expect.call(not (sent.value.record.state.opening.units["x1"] as Dictionary).has("rvgkBox"),
 				"独立单位离开盒")
-	var row := _rvgk_row(view)
+	var row := _rvgk_row(view, BOX)
 	expect.call(not row.is_empty(), "苏军移动段开始给 RVGK 盒的放出行")
 	if row.is_empty():
 		return
@@ -94,7 +94,7 @@ static func run(ctx: Dictionary) -> void:
 	var after: Dictionary = submitted.value.record
 	expect.call(CampaignRvgk.box_units(after.state, BOX).size() == filled - placements.size(),
 		"放出后盒内减少相应数量")
-	var again := _rvgk_row(DnieperView.project(after, {}, data, "soviet"))
+	var again := _rvgk_row(DnieperView.project(after, {}, data, "soviet"), BOX)
 	expect.call(again.is_empty(), "余量用尽后入口消失")
 
 	# 3.5d B 只在本阶段尚未移动时允许。
@@ -189,13 +189,18 @@ static func _row_by_label(view: Dictionary, needle: String) -> Dictionary:
 	return {}
 
 
-static func _rvgk_row(view: Dictionary) -> Dictionary:
+static func _rvgk_row(view: Dictionary, box_id: String = "") -> Dictionary:
 	for row: Variant in (view.get("actions", []) as Array):
 		if not row is Dictionary:
 			continue
 		if str((row as Dictionary).get("label", "")).contains("随坦克集团军 HQ"):
 			continue
 		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
-			if action is Dictionary and str((action as Dictionary).get("type", "")) == "release-campaign-rvgk":
-				return row
+			if not action is Dictionary:
+				continue
+			if str((action as Dictionary).get("type", "")) != "release-campaign-rvgk":
+				continue
+			if box_id != "" and str((action as Dictionary).get("boxId", "")) != box_id:
+				continue
+			return row
 	return {}
