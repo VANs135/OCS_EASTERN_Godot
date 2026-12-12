@@ -47,7 +47,12 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 		if opening.has(key) and not opening.get(key) is Array:
 			return Result.failure("opening_data_shape", "%s 初设的 %s 不是数组" % [scenario_id, key])
 	for unit: Variant in opening.units.values():
-		if not unit is Dictionary or not hexes.has(unit.get("hex")):
+		if not unit is Dictionary:
+			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
+		# TTW 3.5：开局就在 RVGK 盒里的单位不在盘面上，没有格号是正确的（02/03 的盒内容）。
+		if str(unit.get("rvgkBox", "")) != "":
+			continue
+		if not hexes.has(unit.get("hex")):
 			return Result.failure("opening_data_unit_hex", "%s 初设地面算子引用了无效格号" % scenario_id)
 	if document.has("deployment") and not _valid_deployment(document.deployment, opening, hexes):
 		return Result.failure("opening_deployment_shape", "%s 部署数据的空军基地、Alert 档案或控制点引用无效" % scenario_id)

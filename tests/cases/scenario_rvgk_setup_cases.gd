@@ -1,0 +1,113 @@
+extends RefCounted
+
+## TTW 3.5 的 RVGK 两个盒在剧本初设里的落位（对照 Scenario Book 原文）：
+## 02 p.11：RVGK-1 标记 D60.19、RVGK-2 标记 B17.29，盒内容整建制在盒里；
+## 03 p.22–23：RVGK-1 标记 C58.35（接缝重复行，实体格 A58.1）、RVGK-2 标记 A45.20；
+## 05 p.40 只印 RVGK-2 标记 A45.20，06 p.43 只印 RVGK-1 标记 C58.35；
+## 04 p.33「Do not use the RVGK box in this scenario」，因此不查 3.5b 最低保有量。
+##
+## 建库缺陷（本用例锁住的回归）：02/03 的盒内容曾被整堆放在标记格上，等于这些部队
+## 开局就在盘面上；盒空则 3.5b/3.5c/3.5d 全部空转。
+
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
+const Campaign := preload("res://works/third-winter/rules/campaign.gd")
+const Rvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+
+const PACKS := {
+	"02": {"path": "works/third-winter/data/packs/02-opening-data.json", "scenario": "02-gotterdammerung"},
+	"03": {"path": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder"},
+	"04": {"path": "works/third-winter/data/packs/04-opening-data.json", "scenario": "04-mansteins-fire-brigade"},
+	"05": {"path": "works/third-winter/data/packs/05-opening-data.json", "scenario": "05-ii-ss-pz-corps-strike"},
+	"06": {"path": "works/third-winter/data/packs/06-opening-data.json", "scenario": "06-rumanian-finish"},
+}
+
+## 原文逐条点数的盒内容（Ready + Rebuilding 合起来）。
+const BOX_COUNTS := {
+	"02": {"RVGK-1": 49, "RVGK-2": 26},
+	"03": {"RVGK-1": 25, "RVGK-2": 32},
+}
+
+const MARKERS := {
+	"02": {"RVGK-1": "D60.19", "RVGK-2": "B17.29"},
+	"03": {"RVGK-1": "A58.1", "RVGK-2": "A45.20"},
+	"05": {"RVGK-2": "A45.20"},
+	"06": {"RVGK-1": "C58.35"},
+}
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	for number: String in ["02", "03"]:
+		_test_pack(number, expect)
+	for number: String in ["05", "06"]:
+		_test_markers_only(number, expect)
+	_test_no_rvgk(expect)
+
+
+static func _load(number: String, expect: Callable) -> Dictionary:
+	var spec: Dictionary = PACKS[number]
+	var bundle := ScorpionData.read_for(str(spec.path), str(spec.scenario))
+	expect.call(bundle.ok, "%s 数据包可读" % number)
+	if not bundle.ok:
+		return {}
+	var data: Dictionary = bundle.value
+	var made := Campaign.create_record(data.opening, 5.0, data)
+	expect.call(made.ok, "%s 可建盘" % number)
+	if not made.ok:
+		return {}
+	return {"data": data, "state": made.value.state}
+
+
+static func _test_pack(number: String, expect: Callable) -> void:
+	var loaded := _load(number, expect)
+	if loaded.is_empty():
+		return
+	var data: Dictionary = loaded.data
+	var state: Dictionary = loaded.state
+	var markers: Dictionary = MARKERS[number]
+	for box_id: String in markers:
+		expect.call(Rvgk.marker_hex(state, data, box_id) == str(markers[box_id]),
+			"%s %s 标记在 %s" % [number, box_id, markers[box_id]])
+	var counts: Dictionary = BOX_COUNTS[number]
+	for box_id: String in counts:
+		var ids: Array = Rvgk.box_units(state, box_id)
+		expect.call(ids.size() == int(counts[box_id]),
+			"%s %s 盒内 %d 枚（原文 %d）" % [number, box_id, ids.size(), int(counts[box_id])])
+		var leaked := 0
+		for id: String in ids:
+			if str(state.opening.units[id].get("hex", "")) != "":
+				leaked += 1
+		expect.call(leaked == 0, "%s %s 盒内部队没有留在盘面格" % [number, box_id])
+	# 盒内容要能被 3.5b 计成编队：坦克／机械化军合计至少 6。
+	var report: Dictionary = Rvgk.minimums(state, data)
+	expect.call(int(report["tank-mech-corps"].have) >= int(report["tank-mech-corps"].need),
+		"%s 坦克／机械化军保有量达标（%d/%d）" % [number,
+			int(report["tank-mech-corps"].have), int(report["tank-mech-corps"].need)])
+
+
+static func _test_markers_only(number: String, expect: Callable) -> void:
+	var loaded := _load(number, expect)
+	if loaded.is_empty():
+		return
+	var data: Dictionary = loaded.data
+	var state: Dictionary = loaded.state
+	var markers: Dictionary = MARKERS[number]
+	for box_id: String in markers:
+		expect.call(Rvgk.marker_hex(state, data, box_id) == str(markers[box_id]),
+			"%s %s 标记在 %s" % [number, box_id, markers[box_id]])
+	# 原文没印的那一盒：没有标记格，3.5c/3.5d 自然不可用。
+	var other := "RVGK-2" if markers.has("RVGK-1") else "RVGK-1"
+	expect.call(Rvgk.marker_hex(state, data, other) == "",
+		"%s 没有印 %s 标记" % [number, other])
+
+
+static func _test_no_rvgk(expect: Callable) -> void:
+	var loaded := _load("04", expect)
+	if loaded.is_empty():
+		return
+	var data: Dictionary = loaded.data
+	var report: Dictionary = Rvgk.minimums(loaded.state, data)
+	var need := 0
+	for key: String in report:
+		need += int(report[key].need)
+	expect.call(need == 0, "04 不查 3.5b 最低保有量（合计需求 %d）" % need)
