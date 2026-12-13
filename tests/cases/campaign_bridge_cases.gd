@@ -13,6 +13,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_pontoon(expect)
 	_check_minor_downgrade(expect)
 	_check_untouched_edges(expect)
+	_check_trace(expect)
 
 
 ## 大连河：无桥不可通行 → 工程兵降为小河 4 → 舟桥按 track 1。
@@ -103,6 +104,24 @@ static func _graph(river: String) -> Dictionary:
 		"edges": {"a1|a2": edge},
 		"neighbors": {"a1": ["a2"], "a2": ["a1"]},
 	}
+
+
+## 补给追溯（12.3d）：舟桥是图上桥，追溯能过；13.8b 架桥只管单位进出，追溯不算。
+static func _check_trace(expect: Callable) -> void:
+	var graph := _graph("major")
+	var pontoon := _unit("land", "a1")
+	pontoon["abilities"] = ["pontoon"]
+	var by_hex := Bridges.occupied(_state([pontoon]))
+	var ov: Dictionary = Bridges.overlay_from(by_hex, graph, "axis", "a1", "a2", false)
+	expect.call(not ov.is_empty(), "追溯能看到舟桥 track 桥")
+	expect.call(TerrainCost.campaign_trace_step_cost(graph, "a1", "a2", "leg", "dry", {}, ov) == 1.0,
+		"追溯过舟桥按 1 MP")
+	var hq := _unit("hq", "a1")
+	by_hex = Bridges.occupied(_state([hq]))
+	expect.call(Bridges.overlay_from(by_hex, graph, "axis", "a1", "a2", false).is_empty(),
+		"追溯不吃 13.8b 架桥降档")
+	var blocked: Variant = TerrainCost.campaign_trace_step_cost(graph, "a1", "a2", "leg", "dry", {})
+	expect.call(not (blocked is float) and not (blocked is int), "无桥时追溯过不了大河")
 
 
 static func _unit(kind: String, hex: String) -> Dictionary:

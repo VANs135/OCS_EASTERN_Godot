@@ -13,6 +13,7 @@ const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const FrontSupply := preload("res://works/third-winter/rules/campaign_front_supply.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 const KHERSON_WEST := "D14.3"
 const KHERSON_EAST := "D15.3"
@@ -207,8 +208,14 @@ static func network(data: Dictionary, side: String, ice := false, units_override
 	var weather := weather_override if weather_override != "" \
 		else str(data.get("opening", {}).get("weather", {}).get("ground", "dry"))
 	var unload := detrainable_hexes(data, units_override)
+	# 12.3d：追溯按假想非战斗单位算，6.1 限制全部适用；TTW 1.5 的舟桥是图上桥，
+	# 追溯可以过；13.8b 架桥只对"友军单位进出该格"生效，追溯不享受，故关掉 engineering。
+	var bridge_units: Dictionary = units_override if units_override is Dictionary \
+		else data.get("opening", {}).get("units", {})
+	var bridge_by_hex := CampaignBridges.occupied({"opening": {"units": bridge_units}})
 	var cost := func(from: String, to: String, mobility: String) -> Variant:
-		return TerrainCost.campaign_trace_step_cost(graph, from, to, mobility, weather, data)
+		return TerrainCost.campaign_trace_step_cost(graph, from, to, mobility, weather, data,
+			CampaignBridges.overlay_from(bridge_by_hex, graph, side, from, to, false))
 	var can_trace := func(from: String, to: String) -> bool:
 		return _rail_can_trace(graph, from, to, side, ice, gauge_override)
 	var rail_neighbors := func(hex: String) -> Array:

@@ -48,7 +48,16 @@ static func pontoon_ready(unit: Dictionary) -> bool:
 
 ## 本步 overlay：键是 edge_key，值见 scripts/rules/series/terrain_cost.gd::step_cost。
 ## 舟桥 track 桥优先于工程兵降档：两者都能过河时按 track（1 MP）算。
-static func overlay(state: Dictionary, graph: Dictionary, side: String, from: String, to: String) -> Dictionary:
+## with_engineering=false 用于补给追溯：13.8b 只对"友军单位进出该格"生效，
+## 追溯里的假想运输单位不享受架桥降档（12.3d 只并入 6.1 的移动限制）。
+static func overlay(state: Dictionary, graph: Dictionary, side: String, from: String, to: String,
+		with_engineering := true) -> Dictionary:
+	return overlay_from(occupied(state), graph, side, from, to, with_engineering)
+
+
+## 同一判定，但用调用方预先建好的 hex → 单位索引（补给网逐边取费必须这样用，别逐边重建）。
+static func overlay_from(by_hex: Dictionary, graph: Dictionary, side: String, from: String,
+		to: String, with_engineering := true) -> Dictionary:
 	var key := TerrainCost.edge_key(from, to)
 	var edge: Variant = graph.get("edges", {}).get(key, null)
 	if not edge is Dictionary:
@@ -58,9 +67,10 @@ static func overlay(state: Dictionary, graph: Dictionary, side: String, from: St
 		return {}
 	if (edge as Dictionary).get("bridge") == true:
 		return {}
-	var by_hex := occupied(state)
 	if _has_pontoon(by_hex, side, from) or _has_pontoon(by_hex, side, to):
 		return {key: {"bridge": true, "route": TRACK}}
+	if not with_engineering:
+		return {}
 	if _has_engineer(by_hex, side, from) or _has_engineer(by_hex, side, to):
 		return {key: {"river": "minor" if barrier == "major" else "none"}}
 	return {}

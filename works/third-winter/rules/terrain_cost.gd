@@ -76,7 +76,7 @@ static func step_cost(graph: Dictionary, from: String, to: String, mobility: Str
 
 ## 01 补给 trace 的逐边取费：与普通移动同表，但只接受 dry/freeze/mud，伏尔加格边另行处理。
 static func campaign_trace_step_cost(graph: Dictionary, from: String, to: String, mobility: String,
-		weather: String, data: Dictionary = {}) -> Variant:
+		weather: String, data: Dictionary = {}, overlay: Dictionary = {}) -> Variant:
 	if weather != "dry" and weather != "freeze" and weather != "mud":
 		return null
 	var edge: Variant = Series.edge_between(graph, from, to)
@@ -84,10 +84,10 @@ static func campaign_trace_step_cost(graph: Dictionary, from: String, to: String
 		return null
 	if str(edge.get("river", "")) == "volga":
 		return null
-	return step_cost(graph, from, to, mobility, weather, true, data)
+	return step_cost(graph, from, to, mobility, weather, true, data, overlay)
 
 
 ## §17 — 冰冻时取常温与冰冻两列中较优者。
 static func trace_step_cost(graph: Dictionary, from: String, to: String, mobility: String,
-		weather: String, data: Dictionary = {}) -> Variant:
-	return Series.trace_step_cost(TEC, graph, from, to, mobility, weather, data)
+		weather: String, data: Dictionary = {}, overlay: Dictionary = {}) -> Variant:
+	return Series.trace_step_cost(TEC, graph, from, to, mobility, weather, data, overlay)

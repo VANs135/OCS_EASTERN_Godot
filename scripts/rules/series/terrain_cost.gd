@@ -118,11 +118,11 @@ static func step_cost(tec: Dictionary, graph: Dictionary, from: String, to: Stri
 
 ## §17 天气窗口 — 冰冻时格边取常温与冰冻两列中较优者。
 static func trace_step_cost(tec: Dictionary, graph: Dictionary, from: String, to: String,
-		mobility: String, weather: String, data: Dictionary = {}) -> Variant:
-	var normal: Variant = step_cost(tec, graph, from, to, mobility, "dry", true, data)
+		mobility: String, weather: String, data: Dictionary = {}, overlay: Dictionary = {}) -> Variant:
+	var normal: Variant = step_cost(tec, graph, from, to, mobility, "dry", true, data, overlay)
 	if weather != "freeze":
 		return normal
-	var reduced: Variant = step_cost(tec, graph, from, to, mobility, "freeze", true, data)
+	var reduced: Variant = step_cost(tec, graph, from, to, mobility, "freeze", true, data, overlay)
 	if not (reduced is float or reduced is int):
 		return normal
 	if normal is float or normal is int:
