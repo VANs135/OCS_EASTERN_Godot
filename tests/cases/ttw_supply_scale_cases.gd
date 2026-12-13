@@ -20,7 +20,7 @@ const CASES := [
 	{"rel": "works/third-winter/data/packs/01-opening-data.json", "scenario": "01-dnepr-battles",
 		"hexes": {"axis A42.11": 9, "soviet B43.20": 8, "soviet D60.19": 8}},
 	{"rel": "works/third-winter/data/packs/02-opening-data.json", "scenario": "02-gotterdammerung",
-		"hexes": {"axis A31.21": 4, "soviet B1.14": 36, "axis D35.13": 4}},
+		"hexes": {"axis A31.21": 4, "soviet B1.14": 36, "axis D35.13": 4, "soviet B19.0": 4}},
 	{"rel": "works/third-winter/data/packs/03-opening-data.json", "scenario": "03-red-thunder",
 		"hexes": {"axis A6.20": 16, "axis A8.19": 12, "axis A1.30": 3}},
 	{"rel": "works/third-winter/data/packs/04-opening-data.json", "scenario": "04-mansteins-fire-brigade",
