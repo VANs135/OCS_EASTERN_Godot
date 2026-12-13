@@ -50,4 +50,4 @@ python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS�
 - 扩展至其他剧本的玩家布设、到达结算、胜负与回合驱动，联调独立作与 1 月联动。9 月联动仍待合并初设。
 - 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd 和 tests/cases/crimea_operations_cases.gd。
 
-术语及规则差异见 [三作专规对照](../../docs/2026-12-03-TTW-TFB-克里米亚专规对照.md)。
+术语及规则差异见 [三作专规对照](../../docs/ttw-规则资料.md)。

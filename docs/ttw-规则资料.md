@@ -1,8 +1,50 @@
-# 第三冬 TFB 与克里米亚专规对照
+# 第三冬规则资料
+
+> 三份专题文档合并（2026-12-13，提交 `76f3997` 前的原文见 git 历史：
+> `docs/2026-12-03-第三冬专规盘面例外.md`、`docs/2026-12-03-TTW-TFB-克里米亚专规对照.md`、
+> `docs/2026-12-04-四作专规与剧本接入盘点.md`）。合并只做拼接与标题降级，不改内容。
+
+## 一、盘面例外登记
+
+只登记"印刷图上存在、但盘面数据表达不出、数量又极少"的例外。规则原文不动，这里是把它们写实的地方；对应代码里以常量点名，不靠数据推断。
+
+剧本 01（01-dnepr-battles），用户 2026-12-03 定。
+
+### 1.2b Point of Interest 卸货格
+
+原文：*Point of Interest hexes on the map are detrainable.*
+
+全图只有两格：
+
+| 格号（印刷 / 数据） | 地形 | 说明 |
+|---|---|---|
+| B2.35 / B2.35 | Open | B 图最北缘，邻格 3 个；图上没有铁路邻边，靠下条的单轨 |
+| B9.09 / B9.9 | Open | 内陆铁路上的空地，两侧有单轨边（B9.8|B9.9、B9.10|B9.9） |
+
+落点：
+
+- `CampaignSupply.POI_HEXES = ["B2.35", "B9.9"]`，`detrainable_hexes` 与铁路卸货判定 `_has_node` 同时认这两格。
+- 剧本 01 可卸货格总数 62 → 64（这两格都不在原有的城/端头集合里）。
+
+### B2.35 北侧图边单轨
+
+印刷上 B2.35 北侧的格边（图边、无邻格）有一条单轨。盘面数据只能表达格与格之间的边，表达不了"单格对图外的边"。
+
+因此把 B2.35 作为专规点名格：
+
+- `works/third-winter/data/map/board-rules.json` 的 `specialRailHexes = {"B2.35": "standard"}`：该格按轴心标准轨距处理，出图框为 `off:B2.35`，读取端为 `WorkRules.special_gauge()`。
+- 副作用符合 1.2a / 13.3e：B2.35 可作轴心离图铁路出入口，也可当铁路格装卸货；苏军轨距不认这格。
+- 注意它没有图上铁路邻边，所以图上路径到不了 B2.35 之后再往内陆续运；货只能从图外进来、在 B2.35（POI 卸货格）落下，或从 B2.35 出图。
+
+### 维护提示
+
+换剧本或换地图时，这两条都要重新核；`third_winter_poi_cases.gd` 里有断言盯着（B2.35 无铁路邻边、只在轴心 zones、B9.9 在内陆不进 zones）。
+## 二、TTW / TFB / 克里米亚专规对照
+
 
 三作共用 OCS v4.3。TTW 与 TFB 的陆上指挥、补员和后勤结构相近，主要差在触发距离、库存下限和例外。克里米亚保留部分方面军机制，另有分年代的港口、登陆及海峡规则。联动时，各自的 §4.1 覆盖所涉及地图组的图缘、天气、铁路与胜利条件。
 
-## 中文术语
+### 中文术语
 
 | 原文 | 项目用词 | 对照说明 |
 | --- | --- | --- |
@@ -15,7 +57,7 @@
 | Barrage / Barrage Table / Hip Shoot | 轰炸／轰炸表／低空扫射 | 按投送方式写炮兵轰炸、空中轰炸或舰炮轰炸。 |
 | Air Base / Air Strip / Off-Map Box | 空军基地／简易机场／地图外盒 | 保留具体盒名，如新罗西斯克盒、RVGK 盒。 |
 
-## 独立作规则对照
+### 独立作规则对照
 
 表中说明规则口径。具体初设、天气、胜负和到达依所选剧本。
 
@@ -36,35 +78,73 @@
 
 原文见 [TTW Living 专规](https://mmpgamers.com/support/gamersarchive/ocs/TTW_Exclusive_Rules_Living.pdf)、[TTW 勘误](https://mmpgamers.com/support/gamersarchive/ocs/TTW_Errata.pdf)、[TFB 专规](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Exclusive_Rules.pdf)、[TFB 勘误](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Errata.pdf)、[Crimea v1.1 专规](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf)与[Crimea 勘误](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Errata.pdf)。
 
-## 勘误与空军取表
+### 勘误与空军取表
 
 - 守势方面军所属飞机禁做战斗机扫荡及使用普通轰炸表的任务。对设施轰炸和运输破坏使用对设施轰炸表，仍须满足所属航空集团军、任务距离和天气限制。第三冬联动中的 TFB 和克里米亚飞机沿用各自任务资格，两端天气仍分别检查。 [TFB §3.2d](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Exclusive_Rules.pdf#page=9) · [Crimea §3.2e](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf#page=7) · [OCS v4.3 §14.8a](https://mmpgamers.com/support/gamersarchive/ocs/OCS_Rulesv4.3.pdf#page=35)
 - TFB 勘误允许在严寒回合正常放置掷出的环形工事特别补员。维捷布斯克围城剧本指定的冻结、受限飞行持续至 1943 年 12 月 26 日，含当日。 [TFB 2025-03-17 勘误](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Errata.pdf)
 - 克里米亚勘误规定刻赤永久渡轮只在移动阶段运行，并将 11 月 15–29 日天气表的冻结骰值改为 3–6。 [Crimea 2024-06-29 勘误](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Errata.pdf)
 
-## 联动覆盖
+### 联动覆盖
 
-### TFB＋第三冬
+#### TFB＋第三冬
 
 - 大战役可用 1943-09-26 或 1944-01-26 开局。两套地图分别掷天气，飞行同时检查空军基地与任务格。跨组铁路扣**目的地图组**的铁路容量。方面军 HQ 留在本组，边界与指挥半径可跨组，两侧 HQ 间免最小间距。两作各自判胜。 [TFB §4.1](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Exclusive_Rules.pdf#page=13)
 - AGS 按 §4.1 停用。§1.4 用独立局描述两枚标记，§4.1 只点名 AGS。项目在 TFB 真正的北外缘保留 AGN，原南缘被接缝覆盖的部分停用图外补给、自动换轨和图外再入。TFB 的 10 格自动换轨、HQ 驻机和 Kessel 时限可按原文建议扩至两组，开局时明确启用项。 [TFB §§1.4、4.1](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Exclusive_Rules.pdf#page=13)
 - 轴心六城战略铁路在轴心增援阶段办理，起点与落点须分别在两座轴心控制的指定城市一格内。配额另算，基础 10 RE，失去明斯克扣 2 RE，其他指定城市各扣 1 RE，装甲师每次计 5 RE。转运免燃料和普通铁路容量，随后可正常移动，当回合不得再乘普通铁路。苏军可在不同 RVGK 盒的待命区之间转运，当回合不得部署。 [TFB §4.1](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Exclusive_Rules.pdf#page=13)
 - **戈梅利–基辅攻势**是 13 回合的单独联动剧本，有自己的活动区、跨组编队上限、航空队任务和炮兵轰炸留域限制、回收池与净胜利分。该剧本停用 RVGK。 [TFB 剧本册第 26–27 页](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Scenarios.pdf#page=26)
 
-### 第三冬＋克里米亚
+#### 第三冬＋克里米亚
 
 - 克里米亚 F 图接第三冬 D 图，取消第 4 乌克兰方面军以南的旧图缘效果。跨组铁路扣目的地图组的铁路容量。A–D 与 F 各掷天气，空军任务同时看基地和目标格。启用 Krim 航空队标记。沿海方面军独立管理姿态，最低 1 个集团军 HQ 与 1 RE 炮兵，守势时双方同意才采用并行回合。 [Crimea §4.1](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf#page=11)
 - 1943–44 年在克里米亚或塔曼开局的轴心单位须留在 F 图指定界线以南，具体规则可给例外。第 73、111、336 师必须转隶，正常转隶进入克里米亚免移动成本，半岛被孤立时改为三师合计每回合 1 步在塞瓦斯托波尔到达。 [Crimea §4.1](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf#page=11)
 - 停用敖德萨盒。敖德萨和赫尔松可作抽象补给源。克里米亚海运力不在第三冬地图装运，敖德萨仅有专规撤运例外。赫尔松须在两组指定河岸格中各有至少一个敌单位占据的格才被切断。塞瓦斯托波尔撤运限步行机动、战斗模式，2 RE/回合，且苏军已进至 15 格内、敖德萨仍由轴心控制。 [Crimea §4.1](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf#page=11)
 - 1 月开局依印表移位 5 个苏军单位或堆叠，9 月开局仅放 1 枚重复出现的第 6 近卫坦克营。沿用第三冬胜利条件，苏军控制塞瓦斯托波尔**两格合计加 2 VP**。 [Crimea §4.1](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Exclusive_Rules.pdf#page=12)
 
-## 规则归属
+### 规则归属
 
 - 通规负责换轨后的铁路连通、环形工事的基础战斗效果、行动阶段和运输容量算法。各作品提供阈值、部署资格、消耗和例外，例如 20／10 格换轨、工事夺取降级、方面军保障范围。
 - 剧本提供日期、活动区、首回合天气及胜利规则。联动会话再按单位归属、起止地图组、天气区与对应 §4.1 组合裁定。同名图幅用作品名加印刷格号查询。
 
-## 程序复核记录
+### 程序复核记录
 
 - 第三冬与克里米亚联动的留域裁定当前读取第 17 集团军编制字段。§4.1 的适用范围取决于**轴心单位的初始部署区域**。接入定稿初设时，应按起始位置识别单位，覆盖同在半岛开局的其他轴心部队。 [联动裁定](../works/linked-campaigns/rules/third_winter_crimea.gd)
 - 赫尔松断补接口当前使用 control 字段。接到盘面时须传入**当前敌单位占据**，并核验曾经过但已撤空的河岸格。塞瓦斯托波尔每回合到达 1 步的资格还须绑定到上述三师队列。 [联动裁定](../works/linked-campaigns/rules/third_winter_crimea.gd)
 - 两套联动目前可核验地图和裁定。正式单位、到达表与初设仍在核对。其余实现及验收见 [TFB](../works/tfb/README.md)、[克里米亚](../works/crimea/README.md)和[联动交接](../works/linked-campaigns/README.md)。
+## 三、四作专规与剧本接入盘点
+
+
+截至 2026-12-06，Godot 剧本目录共列出 4 作、31 个剧本。第三冬 9 个剧本可单机进入，斯摩棱斯克维捷布斯克可试跑一个玩家回合，TFB 游击队军团和克里米亚逐客通知可试跑首个普通地面移动阶段并进入补给，其余 19 个可查看剧本详情。联动战役的设置索引另外维护。 [菜单目录](../data/catalog/works.json) · [联动设置](../works/linked-campaigns/data/openings.json)
+
+### 独立作品
+
+| 作品 | 已实现和本批完善 | 尚待完成 |
+| --- | --- | --- |
+| 第三冬（2026-12-07 更新） | 九个剧本均通过正式开局测试。01–07 走战役会话，08 走科尔孙专用流程，09 接通规阶段。已核验 03–07 的终局结算、04–07 补给配额及罗马尼亚崩溃的命令接线。守方储备、运输重包、延补队与两类渡口已接入。 | 战役随机事件、早期装甲损耗、图外铁路的盘面选路和部分剧本特例仍需补齐。见第三冬收口核验。 |
+| 斯摩棱斯克 | 原 Web 版可作对照。Godot 已导入 00–07。00 维捷布斯克可走完指定玩家回合，阶段与反应行动方由通规驱动，移动、补给和战斗命令已使用统一修订与回执。 | 00 的空军任务、炮击结算、撤退堆叠和随队例外、续档尚待接。01–07 还需双玩家多回合驱动、按剧本接增援和随机事件、可选规则及胜负，并与 Web 版逐局对照。 |
+| 被遗忘的战役（TFB） | 01–07 已入库，06 走拼接图。05 可完成轴心初设 PG/AG 预警抽取、两枚苏军游击队小径定向和双方布设交接。苏军首个增援阶段发 2 SP、1 Pax，其后按本作 TEC、冻结地况、冰河和小径走普通地面移动，疏解集结格后可进入补给。近卫骑兵白字移动力已按算子图校正。 | 05 的供油付款、游击队自身位移与破坏、设施夺取、补给结算、轴心逐回合预警抽取和供补，以及后续回合和判胜。01–04 的可选机场仍待布设，01 一枚夜战飞机缺算子，07 两枚算子的 E18.22 印刷位置超出 C/D 图范围。 |
+| 克里米亚 | 01–05、07 的固定部队、标记、死堆及地图外盒等已装配，06 归 1 月联动。03 可部署双方 21 架飞机和 11 SP 初设补给，再由轴心选择先手。首个玩家可按印刷边界与本作地形表完成普通地面移动。轴心首个移动阶段的免供油已用于机动单位校验，并在进入补给时结束。 | 03 轴心初设补给暂限已确认的友方格。普通陆路入口暂不处理进入锡瓦什、刻赤渡轮、海运、设施夺取和其余阶段。其他剧本的范围部署、按日增援、撤编、条件到达、随机事件、胜负和续档仍待接。 |
+
+[第三冬 TODO](ttw-遗留TODO.md) · [斯摩棱斯克专规](../works/smolensk/README.md) · [TFB 专规](../works/tfb/README.md) · [克里米亚专规](../works/crimea/README.md)
+
+### 通规状态机与作品装配
+
+通规维护布设顺序、首手选择、阶段推进、反应行动方以及玩家回合交接。作品负责判定布设及本阶段义务是否结清，并执行天气、到达、补员和判胜。剧本的固定参数留在对应目录的 JSON 数据中。命令校验修订并留下回执，重发已确认的命令会返回当前局面。 [状态机](../scripts/rules/series/turn_machine.gd) · [会话入口](../scripts/session/series_session.gd) · [会话用例](../tests/cases/series_runtime_cases.gd)
+
+TFB 05 与克里米亚 03 共用菜单中的试跑窗口。玩家可预览目的格、路线和移动力，确认后实盘落位并留下回执。通规核对行动方、敌占、卡车进入未抵消敌控区后的停步、最小移动及阶段末堆叠。作品提供地形代价、边界和专属许可。试跑终点是首个补给阶段。 [普通地面移动](../scripts/rules/series/ground_movement.gd) · [试跑窗口](../opening-trial.tscn) · [OCS 移动规则](https://mmpgamers.com/support/gamersarchive/ocs/OCS_Rulesv4.3.pdf#page=12) · [TFB 发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Scenarios.pdf#page=25) · [克里米亚发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Playbook.pdf#page=5)
+
+### 联动剧本
+
+| 组合 | 当前状态 | 尚待完成 |
+| --- | --- | --- |
+| TFB＋第三冬 · 戈梅利–基辅 | 281 条地面初设、38 架图上飞机、5 架图外飞机进入拼接初设记录。印刷 A/B 归第三冬，C/D 归 TFB。首回合分区天气、剧本增援和目标已可装配。 | 确认剩余初设活动和标记，接正式回合、跨组行动与胜负。去掉拼接图输入时，开局拒绝把同名格误当 TFB 独立图。 |
+| TFB＋第三冬 · 9 月与 1 月 | 有拼接地图、跨组铁路与留域裁定。 | 两套战役合并初设和到达仍待核对并装配，随后接完整回合和续档。 |
+| 第三冬＋克里米亚 · 1 月 | 已读取合并稿的 1,068 条地面初设、120 架飞机和 146 个增援块，含转隶位置与刻赤初始冰情。 | 用真实对局验证部署、赫尔松断补、转隶、跨图行动、判胜和续档。 |
+| 第三冬＋克里米亚 · 9 月 | 拼接地图、设定索引和部分联动裁定已可用。 | 合并初设、按日到达、初始控制与分区天气待装配。 |
+
+[联动交接](../works/linked-campaigns/README.md) · [TFB 发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Scenarios.pdf#page=25) · [TFB 2025-03-17 勘误](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Errata.pdf)
+
+### 实施顺序
+
+1. 在已可试跑的 TFB 05 和克里米亚 03 接补给追溯和战斗，验证双方回合交接，随后用克里米亚 01 验证首条印刷到达。
+2. 用斯摩棱斯克 00 验证中途保存与续档，再用较短的 04 与 Web 版对照多回合交替、增援、事件与胜负。
+3. 在有初设的戈梅利–基辅及第三冬＋克里米亚 1 月两局，各验收一次跨接缝行动、区域运力和续档。其余联动设置按各自起点配置补齐。

@@ -24,4 +24,4 @@
 
 单板 `data/map.json` 来自 v1.10 封版，共 8,928 格、27,347 边。调用 `works/linked-campaigns/data/board.gd` 的 `load_map("tfb")` 可获拓扑、印刷格号查询和版本指纹。主回归自动加载 `tests/cases/tfb_rules_cases.gd`。
 
-术语及规则差异见 [三作专规对照](../../docs/2026-12-03-TTW-TFB-克里米亚专规对照.md)。
+术语及规则差异见 [三作专规对照](../../docs/ttw-规则资料.md)。

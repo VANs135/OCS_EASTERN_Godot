@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## 为什么只跑 40 步：每步都要重新投影整份数据包，全程跑一本要几千步、分钟级，
 ## 放进常驻回归不可接受。整本剧本到终局的验证交给 `tools/turn-chain-walker.gd` 单独跑，
-## 结果记在 docs/2026-12-01-第三冬架构梳理.md §2.44，不进回归。
+## 结果记在 docs/ttw-架构.md §2.44，不进回归。
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
