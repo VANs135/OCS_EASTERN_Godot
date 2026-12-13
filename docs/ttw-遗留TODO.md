@@ -7,7 +7,7 @@
 1. **九个剧本逐个从正式开局验收到结局**（唯一延续下来的硬项）。
    阶段审计已 9/9 跑到 `ended`，但实盘的移动、战斗、增援、随机事件与中途存读档仍待补；只跑审计脚本不算数。建议先 01（最大盘面）与 07（无 RVGK、全程进攻姿态），再 08/09。
 2. **07 与 09「不掷补员」没被执行**（2026-12-13 核对认定为真缺口，未开工）。
-   07 原文 p.49/p.54「There are no replacements at all」；09 原文（原石译剧本手册 p63）「不进行补员掷骰」。两包的 `view.scenario.noReplacements` / `hube_rules.NO_REPLACEMENTS` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以两剧本每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动。
+   07 原文 p.49/p.54「There are no replacements at all」；09 原文（原石译剧本手册 p63）「不进行补员掷骰」＋p62「没有轴心国补员」——**双方都要挡**。两包的 `view.scenario.noReplacements` / `hube_rules.NO_REPLACEMENTS` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以两剧本每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动，按 `actor` 判而不是写死苏军。
 3. **运行期桥层缺两层**（未开工）：一是**通规 13.8b** 的工程能力架桥降费（`engineering.gd::admits_bridge` 只有资格谓词，`step_cost` 不认工程能力）；二是**专规 1.5** 的 Pontoon Track Bridge（`terrain_cost.gd::admits_pontoon_track_bridge` 只是同义包装，调用者只有测试）。
    专规 1.5a 渡口与 1.5b 桥修**已在**：`campaign_volga.deploy_ferry / remove_ferry / declare_repair` + `campaign_movement` 的 `ferryCharges`（每渡口 3 RE）、冰面拒绝、阶段与战斗面校验。可见症状：05 `A19.34` 三条 minor 河边无印刷桥，浮桥停着不产生渡口。
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
