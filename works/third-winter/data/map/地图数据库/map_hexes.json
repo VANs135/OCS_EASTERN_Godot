@@ -455,7 +455,8 @@
    "fields": [
     "seam_twin",
     "seam_twin_dist_px",
-    "seam_primary"
+    "seam_primary",
+    "seam_dup_of"
    ],
    "rule": "跨面板同一格(格心<70px)记两份 → 引擎消费时按 seam_primary 去重"
   },
@@ -569575,7 +569576,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B1.00",
    "terrains_present": [
     "Woods",
     "Open"
@@ -569663,7 +569664,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B1.01",
    "terrains_present": [
     "Open"
    ],
@@ -572564,7 +572565,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B2.00",
    "terrains_present": [
     "Open"
    ],
@@ -572653,7 +572654,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B2.01",
    "terrains_present": [
     "Open"
    ],
@@ -575545,7 +575546,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B3.00",
    "terrains_present": [
     "Open"
    ],
@@ -575632,7 +575633,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B3.01",
    "terrains_present": [
     "Open"
    ],
@@ -578528,7 +578529,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B4.00",
    "terrains_present": [
     "Open"
    ],
@@ -578617,7 +578618,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B4.01",
    "terrains_present": [
     "Open"
    ],
@@ -581470,7 +581471,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B5.00",
    "terrains_present": [
     "Open"
    ],
@@ -581557,7 +581558,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B5.01",
    "terrains_present": [
     "Open"
    ],
@@ -584458,7 +584459,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B6.00",
    "terrains_present": [
     "Open"
    ],
@@ -584547,7 +584548,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B6.01",
    "terrains_present": [
     "Open"
    ],
@@ -587479,7 +587480,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B7.00",
    "terrains_present": [
     "Open"
    ],
@@ -587566,7 +587567,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B7.01",
    "terrains_present": [
     "Open"
    ],
@@ -590467,7 +590468,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B8.00",
    "terrains_present": [
     "Open"
    ],
@@ -590556,7 +590557,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B8.01",
    "terrains_present": [
     "Open"
    ],
@@ -593430,7 +593431,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B9.00",
    "terrains_present": [
     "Open"
    ],
@@ -593517,7 +593518,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B9.01",
    "terrains_present": [
     "Open"
    ],
@@ -596406,7 +596407,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B10.00",
    "terrains_present": [
     "Open"
    ],
@@ -596495,7 +596496,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B10.01",
    "terrains_present": [
     "Woods",
     "Open"
@@ -599406,7 +599407,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B11.00",
    "terrains_present": [
     "Open"
    ],
@@ -599493,7 +599494,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B11.01",
    "terrains_present": [
     "Woods",
     "Open"
@@ -602440,7 +602441,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B12.00",
    "terrains_present": [
     "Open"
    ],
@@ -602529,7 +602530,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B12.01",
    "terrains_present": [
     "Forest"
    ],
@@ -605447,7 +605448,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B13.00",
    "terrains_present": [
     "Open"
    ],
@@ -605534,7 +605535,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B13.01",
    "terrains_present": [
     "Woods",
     "Open"
@@ -608454,7 +608455,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B14.00",
    "terrains_present": [
     "Open"
    ],
@@ -608543,7 +608544,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B14.01",
    "terrains_present": [
     "Open"
    ],
@@ -611557,7 +611558,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B15.00",
    "terrains_present": [
     "Woods",
     "Open"
@@ -611645,7 +611646,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B15.01",
    "terrains_present": [
     "Woods",
     "Open"
@@ -614596,7 +614597,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B16.00",
    "terrains_present": [
     "Woods",
     "Open"
@@ -614686,7 +614687,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B16.01",
    "terrains_present": [
     "Woods",
     "Open"
@@ -617626,7 +617627,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B17.00",
    "terrains_present": [
     "Open"
    ],
@@ -617713,7 +617714,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B17.01",
    "terrains_present": [
     "Open"
    ],
@@ -620652,7 +620653,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B18.00",
    "terrains_present": [
     "Woods",
     "Open"
@@ -620742,7 +620743,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B18.01",
    "terrains_present": [
     "Open"
    ],
@@ -623641,7 +623642,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B19.00",
    "terrains_present": [
     "Open"
    ],
@@ -623728,7 +623729,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B19.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -626647,7 +626648,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B20.00",
    "terrains_present": [
     "Hills",
     "Open"
@@ -626737,7 +626738,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B20.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -629726,7 +629727,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B21.00",
    "terrains_present": [
     "Woods",
     "Open"
@@ -629814,7 +629815,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B21.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -632759,7 +632760,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B22.00",
    "terrains_present": [
     "Open"
    ],
@@ -632848,7 +632849,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B22.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -635800,7 +635801,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B23.00",
    "terrains_present": [
     "Hills",
     "Open"
@@ -635888,7 +635889,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B23.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -638864,7 +638865,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B24.00",
    "terrains_present": [
     "Rough",
     "Hills"
@@ -638954,7 +638955,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B24.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -641950,7 +641951,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B25.00",
    "terrains_present": [
     "Hills"
    ],
@@ -642037,7 +642038,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B25.01",
    "terrains_present": [
     "Hills",
     "Open"
@@ -644920,7 +644921,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B26.00",
    "terrains_present": [
     "Hills",
     "Open"
@@ -645010,7 +645011,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B26.01",
    "terrains_present": [
     "Swamp",
     "Open"
@@ -647923,7 +647924,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B27.00",
    "terrains_present": [
     "Hills",
     "Open"
@@ -648011,7 +648012,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B27.01",
    "terrains_present": [
     "Open"
    ],
@@ -650957,7 +650958,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B28.00",
    "terrains_present": [
     "Open"
    ],
@@ -651046,7 +651047,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B28.01",
    "terrains_present": [
     "Open"
    ],
@@ -654010,7 +654011,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B29.00",
    "terrains_present": [
     "Hills",
     "Open"
@@ -654098,7 +654099,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B29.01",
    "terrains_present": [
     "Open"
    ],
@@ -657007,7 +657008,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B30.00",
    "terrains_present": [
     "Open",
     "Minor City"
@@ -657102,7 +657103,7 @@
     "6": "DL"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B30.01",
    "terrains_present": [
     "Open"
    ],
@@ -660056,7 +660057,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B31.00",
    "terrains_present": [
     "Open"
    ],
@@ -660143,7 +660144,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B31.01",
    "terrains_present": [
     "Open"
    ],
@@ -663179,7 +663180,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B32.00",
    "terrains_present": [
     "Open"
    ],
@@ -663268,7 +663269,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B32.01",
    "terrains_present": [
     "Open"
    ],
@@ -666220,7 +666221,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B33.00",
    "terrains_present": [
     "Open"
    ],
@@ -666307,7 +666308,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B33.01",
    "terrains_present": [
     "Open"
    ],
@@ -669265,7 +669266,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B34.00",
    "terrains_present": [
     "Open"
    ],
@@ -669354,7 +669355,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B34.01",
    "terrains_present": [
     "Open"
    ],
@@ -672228,7 +672229,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B35.00",
    "terrains_present": [
     "Open"
    ],
@@ -672315,7 +672316,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B35.01",
    "terrains_present": [
     "Open"
    ],
@@ -675233,7 +675234,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B36.00",
    "terrains_present": [
     "Open"
    ],
@@ -675322,7 +675323,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B36.01",
    "terrains_present": [
     "Open"
    ],
@@ -678272,7 +678273,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B37.00",
    "terrains_present": [
     "Open"
    ],
@@ -678359,7 +678360,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B37.01",
    "terrains_present": [
     "Open"
    ],
@@ -681434,7 +681435,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B38.00",
    "terrains_present": [
     "Open"
    ],
@@ -681523,7 +681524,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B38.01",
    "terrains_present": [
     "Open"
    ],
@@ -684554,7 +684555,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B39.00",
    "terrains_present": [
     "Open"
    ],
@@ -684641,7 +684642,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B39.01",
    "terrains_present": [
     "Open"
    ],
@@ -687752,7 +687753,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B40.00",
    "terrains_present": [
     "Open"
    ],
@@ -687841,7 +687842,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B40.01",
    "terrains_present": [
     "Open"
    ],
@@ -690870,7 +690871,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B41.00",
    "terrains_present": [
     "Open"
    ],
@@ -690957,7 +690958,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B41.01",
    "terrains_present": [
     "Open"
    ],
@@ -694032,7 +694033,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B42.00",
    "terrains_present": [
     "Open"
    ],
@@ -694121,7 +694122,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B42.01",
    "terrains_present": [
     "Open"
    ],
@@ -697129,7 +697130,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B43.00",
    "terrains_present": [
     "Swamp",
     "Open"
@@ -697256,7 +697257,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B43.01",
    "terrains_present": [
     "Open"
    ],
@@ -700335,7 +700336,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B44.00",
    "terrains_present": [
     "Open"
    ],
@@ -700424,7 +700425,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B44.01",
    "terrains_present": [
     "Open"
    ],
@@ -703476,7 +703477,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B45.00",
    "terrains_present": [
     "Swamp",
     "Open"
@@ -703603,7 +703604,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B45.01",
    "terrains_present": [
     "Open"
    ],
@@ -706479,7 +706480,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B46.00",
    "terrains_present": [
     "Open"
    ],
@@ -706568,7 +706569,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B46.01",
    "terrains_present": [
     "Open"
    ],
@@ -709466,7 +709467,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B47.00",
    "terrains_present": [
     "Swamp",
     "Open"
@@ -709593,7 +709594,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B47.01",
    "terrains_present": [
     "Open"
    ],
@@ -712548,7 +712549,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B48.00",
    "terrains_present": [
     "Open"
    ],
@@ -712637,7 +712638,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B48.01",
    "terrains_present": [
     "Open"
    ],
@@ -715577,7 +715578,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B49.00",
    "terrains_present": [
     "Open"
    ],
@@ -715664,7 +715665,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B49.01",
    "terrains_present": [
     "Open"
    ],
@@ -718607,7 +718608,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B50.00",
    "terrains_present": [
     "Open"
    ],
@@ -718696,7 +718697,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B50.01",
    "terrains_present": [
     "Open"
    ],
@@ -721565,7 +721566,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B51.00",
    "terrains_present": [
     "Open"
    ],
@@ -721652,7 +721653,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B51.01",
    "terrains_present": [
     "Open"
    ],
@@ -724528,7 +724529,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B52.00",
    "terrains_present": [
     "Open"
    ],
@@ -724617,7 +724618,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B52.01",
    "terrains_present": [
     "Open"
    ],
@@ -727515,7 +727516,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B53.00",
    "terrains_present": [
     "Open"
    ],
@@ -727602,7 +727603,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B53.01",
    "terrains_present": [
     "Open"
    ],
@@ -730505,7 +730506,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B54.00",
    "terrains_present": [
     "Open"
    ],
@@ -730594,7 +730595,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B54.01",
    "terrains_present": [
     "Open"
    ],
@@ -733513,7 +733514,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B55.00",
    "terrains_present": [
     "Open"
    ],
@@ -733592,7 +733593,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B55.01",
    "terrains_present": [
     "Open"
    ],
@@ -736515,7 +736516,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B56.00",
    "terrains_present": [
     "Open"
    ],
@@ -736596,7 +736597,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B56.01",
    "terrains_present": [
     "Open"
    ],
@@ -739475,7 +739476,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B57.00",
    "terrains_present": [
     "Open"
    ],
@@ -739554,7 +739555,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B57.01",
    "terrains_present": [
     "Open"
    ],
@@ -742429,7 +742430,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B58.00",
    "terrains_present": [
     "Open"
    ],
@@ -742518,7 +742519,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B58.01",
    "terrains_present": [
     "Open"
    ],
@@ -745418,7 +745419,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B59.00",
    "terrains_present": [
     "Open"
    ],
@@ -745503,7 +745504,7 @@
     "6": "L"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B59.01",
    "terrains_present": [
     "Open"
    ],
@@ -748418,7 +748419,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B60.00",
    "terrains_present": [
     "Open"
    ],
@@ -748507,7 +748508,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B60.01",
    "terrains_present": [
     "Open"
    ],
@@ -751376,7 +751377,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B61.00",
    "terrains_present": [
     "Open"
    ],
@@ -751463,7 +751464,7 @@
     "6": "D"
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B61.01",
    "terrains_present": [
     "Open"
    ],
@@ -754451,7 +754452,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B62.00",
    "terrains_present": [
     "Open"
    ],
@@ -754541,7 +754542,7 @@
     "6": "."
    },
    "confidence": "medium",
-   "seam_dup_of": null,
+   "seam_dup_of": "B62.01",
    "terrains_present": [
     "Open"
    ],
