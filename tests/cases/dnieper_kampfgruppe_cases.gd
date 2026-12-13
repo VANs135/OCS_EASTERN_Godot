@@ -18,6 +18,9 @@ static func run(ctx: Dictionary) -> void:
 	var pool := CampaignKampfgruppe.marker_table(_move_state())
 	expect.call(pool.size() == 4 and str(pool["kg-balck"].hex) == "",
 		"2.4e：缺省 4 枚 KG 标记都在池中")
+	# 显式声明空池＝本剧本没有 KG 标记（09 原文无可用列表），不能回落到四枚。
+	expect.call(CampaignKampfgruppe.marker_table({"opening": {"kgMarkers": {}}}).is_empty(),
+		"2.4e：显式空 kgMarkers 表示本剧本没有 KG 标记")
 
 	# 放置：轴心移动阶段，放到合格单位所在格。
 	var state := _move_state()

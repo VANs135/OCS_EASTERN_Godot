@@ -56,9 +56,12 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 
 
 ## 标记表：键为标记 id，值含 name / hex（空串表示在池中）/ turn（放下时的回合）。
+## 包内显式写了空的 `kgMarkers` 表示本剧本没有 KG 标记（09 原文即无）；
+## 只有完全没写这个键时才回落到四枚具名池。
 static func marker_table(state: Dictionary) -> Dictionary:
-	var declared: Variant = state.get("opening", {}).get("kgMarkers", {})
-	if declared is Dictionary and not (declared as Dictionary).is_empty():
+	var opening: Variant = state.get("opening", {})
+	var declared: Variant = (opening as Dictionary).get("kgMarkers", null) if opening is Dictionary else null
+	if declared is Dictionary:
 		var table: Dictionary = {}
 		for key: String in (declared as Dictionary):
 			var row: Variant = (declared as Dictionary)[key]

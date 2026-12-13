@@ -6,8 +6,8 @@
 
 1. **九个剧本逐个从正式开局验收到结局**（唯一延续下来的硬项）。
    阶段审计已 9/9 跑到 `ended`，但实盘的移动、战斗、增援、随机事件与中途存读档仍待补；只跑审计脚本不算数。建议先 01（最大盘面）与 07（无 RVGK、全程进攻姿态），再 08/09。
-2. **07「完全没有补员」没被执行**（2026-12-13 核对认定为真缺口，未开工）。
-   原文 p.49/p.54 两处「There are no replacements at all」，`hube_rules.NO_REPLACEMENTS` 与包内 `view.scenario.noReplacements` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以 07 每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动。
+2. **07 与 09「不掷补员」没被执行**（2026-12-13 核对认定为真缺口，未开工）。
+   07 原文 p.49/p.54「There are no replacements at all」；09 原文（原石译剧本手册 p63）「不进行补员掷骰」。两包的 `view.scenario.noReplacements` / `hube_rules.NO_REPLACEMENTS` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以两剧本每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动。
 3. **运行期桥层缺两层**（未开工）：一是**通规 13.8b** 的工程能力架桥降费（`engineering.gd::admits_bridge` 只有资格谓词，`step_cost` 不认工程能力）；二是**专规 1.5** 的 Pontoon Track Bridge（`terrain_cost.gd::admits_pontoon_track_bridge` 只是同义包装，调用者只有测试）。
    专规 1.5a 渡口与 1.5b 桥修**已在**：`campaign_volga.deploy_ferry / remove_ferry / declare_repair` + `campaign_movement` 的 `ferryCharges`（每渡口 3 RE）、冰面拒绝、阶段与战斗面校验。可见症状：05 `A19.34` 三条 minor 河边无印刷桥，浮桥停着不产生渡口。
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
@@ -25,7 +25,7 @@
 
 - **通规 L1 / 过河 / 补给**：12.x「1 SP = 4T」口径已全库统一（01–07 合计 172/365/262/106/132/139/267 T）；12.3d 离格 ZOC 阻挡、12.3c 相邻投递、12.3a 轮式计距、12.5a 换面支付燃料、12.5c-C 单独单位燃料时效、4.5b 格级抵消债、4.8a/13.6a 超堆叠收口、5.8a 战略移动判定均已落地并有正反用例。
 - **专规 L2**：RVGK 全链（接缝距离、起点判圈、盘面落点、入盒与最低保有量、免费油阶段）、2.2a 低空扫射收紧为 Ju.87G/Hs.129、2.2f 反坦克轰炸、要塞宣布、图外空军基地、07 一次性 HQ 转移与进攻姿态、03 泥泞终局与补给源、02 第四乌克兰方面军与 Volga 桥逐边状态、04 重建落任意 HQ、06 补给补漏、盘上标记/吨位/运输点接线，全部完成。
-- **KG 标记池**：按剧本原文重排（01–03 四枚；04 Balck+Breith；05 Balck+Hube；06 Vorman+Breith；07 Breith 在池、Hube 开局在 A27.9；08 Hube+Breith），07 的 `mapMarkers` 重复条目已删。09 的 KG 来源在 `scenarios/09-kirovograd-armor-defense/opening.gd` 的另一套数据，正文未在 `_ttw_scenarios_raw.txt` 内，待核。
+- **KG 标记池**：按剧本原文重排（01–03 四枚；04 Balck+Breith；05 Balck+Hube；06 Vorman+Breith；07 Breith 在池、Hube 开局在 A27.9；08 Hube+Breith）。09 的原文（原石译剧本手册 p62–64，扫描页无文本层）**没有 KG 标记可用列表**，已清空其 `kgMarkers`；同日把 `marker_table` 的回落语义改成「未声明才给四枚，显式空表就是没有」，并补 09 的 `noReplacements` / `noRvGK` / `noRailCap`（原文：不进行补员掷骰、不使用 RVGK 区域与指示物、双方铁路运力 0）。07 的 `mapMarkers` 重复条目已删。
 - **08 子层**：地图数据库按全图重建（城市名/地形/轨级），防空损失待决持久化、Ju.87G 轰炸值按印面改 17/9、Ju.87D 取消低空扫射资格、天气飞行门禁接通。
 - **工程**：仓库清理（`25f8f89`）、格号写法消歧（`6de06e7`）、专规常量去零（`76f3997`）、文档合并（`790b5a4`）。
 
