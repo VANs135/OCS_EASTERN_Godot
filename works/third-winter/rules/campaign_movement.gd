@@ -26,6 +26,7 @@ const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherso
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
@@ -472,7 +473,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			var host := to.substr(4)
 			if not ExitZones.is_exit(host, data, actor, state.get("railGauge", {})):
 				return _refuse("movement_exit", "该格不是本方可出图的铁路端")
-			var edge: Variant = TerrainCost.step_cost(graph, from, host, mobility, weather, true, data)
+			var edge: Variant = TerrainCost.step_cost(graph, from, host, mobility, weather, true, data,
+				CampaignBridges.overlay(state, graph, actor, from, host))
 			if edge == null:
 				return _refuse("movement_passable", "没有可通行的格边")
 			if edge is String:
@@ -525,7 +527,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 				else:
 					last_bridgehead_error = str(bridgehead.errorCode)
 		else:
-			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data)
+			# 桥层：13.8b 架桥降档与 1.5 舟桥 track 桥都只在本步取费里生效。
+			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data,
+				CampaignBridges.overlay(state, graph, actor, from, to))
 		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。
 		if jansen and (step is int or step is float):
 			step = maxf(float(step), JansenFuel.COST_MP_FLOOR)

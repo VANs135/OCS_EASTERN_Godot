@@ -68,9 +68,10 @@ static func edge_between(graph: Dictionary, from: String, to: String) -> Variant
 
 
 ## OCS 6.1d / 6.2 — 08 口径的单步取费（出发格也不可通行即不可达）。
+## overlay 是桥层运行期叠加（§13.8b 架桥、TTW 1.5 舟桥），不写回地图库。
 static func step_cost(graph: Dictionary, from: String, to: String, mobility: String, weather: String,
-		use_routes := true, data: Dictionary = {}) -> Variant:
-	return Series.step_cost(TEC, graph, from, to, mobility, weather, use_routes, data)
+		use_routes := true, data: Dictionary = {}, overlay: Dictionary = {}) -> Variant:
+	return Series.step_cost(TEC, graph, from, to, mobility, weather, use_routes, data, overlay)
 
 
 ## 01 补给 trace 的逐边取费：与普通移动同表，但只接受 dry/freeze/mud，伏尔加格边另行处理。

@@ -80,8 +80,11 @@ static func ordinary_cost(tec: Dictionary, terrains: Array, barrier: String, rou
 
 
 ## §6.1d/6.2 — 单步取费：出发格不可通行即不可达；路线可用则只算路线。
+## overlay（运行期叠加，不写回地图）按 edge_key 给本步改判：
+##   {"bridge": true, "route": "track"}  架桥/浮桥——按该路线过河（§13.8b、TTW §1.5）
+##   {"river": "minor"|"none"}           格边降档（§13.8b 大河降小河、小河降无额外消耗）
 static func step_cost(tec: Dictionary, graph: Dictionary, from: String, to: String, mobility: String,
-		weather: String, use_routes: bool, data: Dictionary = {}) -> Variant:
+		weather: String, use_routes: bool, data: Dictionary = {}, overlay: Dictionary = {}) -> Variant:
 	var edge: Variant = edge_between(graph, from, to)
 	if edge == null:
 		return null
@@ -90,11 +93,23 @@ static func step_cost(tec: Dictionary, graph: Dictionary, from: String, to: Stri
 	if a == null or b == null:
 		return null
 	var river: Variant = edge.get("river")
+	var bridged: bool = edge.get("bridge") == true
+	var forced_route: Variant = null
+	var patch: Variant = overlay.get(edge_key(from, to), null)
+	if patch is Dictionary:
+		if bool((patch as Dictionary).get("bridge", false)):
+			bridged = true
+			forced_route = str((patch as Dictionary).get("route", "track"))
+		if (patch as Dictionary).has("river"):
+			var downgraded := str((patch as Dictionary).get("river", "none"))
+			river = null if downgraded == "none" or downgraded == "" else downgraded
 	var route: Variant = null
-	if use_routes and (river == null or edge.get("bridge") == true):
+	if use_routes and (river == null or bridged):
 		route = edge.get("road")
 		if route == null and edge.get("rail") != null:
 			route = "rail"
+	if route == null and forced_route != null:
+		route = forced_route
 	if route == null and cell_cost(tec, a, mobility, weather, data) == null:
 		return null
 	var routes: Array = [] if route == null else [route]

@@ -1,0 +1,121 @@
+extends RefCounted
+
+## 桥层运行期叠加：只改取费，不写回地图库，单位离开该格或失去资格即消失。
+##   OCS §13.8b 架桥 —— 具备工程能力的单位所在格，大河格边降为小河、小河降为无额外消耗；
+##     只对友军进出该格的移动生效；攻击方不能用它过 overrun；失能即消失。
+##   TTW §1.5 Pontoon Track Bridge —— 朝战斗面的舟桥对所在格相邻的全部大河/小河格边
+##     形成 track 桥（"as if a track is crossing"），任何友军可用；印刷桥不受影响。
+## 伏尔加级格边不在此列：1.5a 渡口与 1.5b 修桥走 campaign_volga。
+
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+
+const TRACK := "track"
+
+
+## §13.8a — 工程能力：战斗模式且未翻到移动面；DG 只要朝战斗面同样算。
+static func engineering_ready(unit: Dictionary) -> bool:
+	if unit.get("moveMode", false) == true:
+		return false
+	if str(unit.get("mode", "combat")) != "combat":
+		return false
+	if unit.get("reserve", false) == true:
+		return false
+	return true
+
+
+## §13.8a — 只有指挥部与工程兵具备工程能力；其他工兵类单位不算。
+static func has_engineering_ability(unit: Dictionary) -> bool:
+	if unit.get("combat") != true:
+		return false
+	if str(unit.get("kind", "")) == "hq":
+		return true
+	var abilities: Variant = unit.get("abilities", [])
+	return abilities is Array and ((abilities as Array).has("engineer") \
+		or (abilities as Array).has("engineering"))
+
+
+## TTW 1.5 — 朝战斗面的舟桥（1.5 原文：whether DG or not）。
+static func pontoon_ready(unit: Dictionary) -> bool:
+	if unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"]):
+		return false
+	if unit.get("moveMode", false) == true or unit.get("reserve", false) == true:
+		return false
+	if str(unit.get("mode", "combat")) != "combat":
+		return false
+	var abilities: Variant = unit.get("abilities", [])
+	return abilities is Array and (abilities as Array).has("pontoon")
+
+
+## 本步 overlay：键是 edge_key，值见 scripts/rules/series/terrain_cost.gd::step_cost。
+## 舟桥 track 桥优先于工程兵降档：两者都能过河时按 track（1 MP）算。
+static func overlay(state: Dictionary, graph: Dictionary, side: String, from: String, to: String) -> Dictionary:
+	var key := TerrainCost.edge_key(from, to)
+	var edge: Variant = graph.get("edges", {}).get(key, null)
+	if not edge is Dictionary:
+		return {}
+	var barrier := str((edge as Dictionary).get("river", ""))
+	if barrier != "major" and barrier != "minor":
+		return {}
+	if (edge as Dictionary).get("bridge") == true:
+		return {}
+	var by_hex := occupied(state)
+	if _has_pontoon(by_hex, side, from) or _has_pontoon(by_hex, side, to):
+		return {key: {"bridge": true, "route": TRACK}}
+	if _has_engineer(by_hex, side, from) or _has_engineer(by_hex, side, to):
+		return {key: {"river": "minor" if barrier == "major" else "none"}}
+	return {}
+
+
+## hex → 图上的单位（只索引有格号的）。
+static func occupied(state: Dictionary) -> Dictionary:
+	var by_hex := {}
+	for raw: Variant in state.get("opening", {}).get("units", {}).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or hex.begins_with("off:") or hex.begins_with("box:"):
+			continue
+		if not by_hex.has(hex):
+			by_hex[hex] = []
+		by_hex[hex].append(unit)
+	return by_hex
+
+
+## 该格是否有本方朝战斗面的舟桥。
+static func _has_pontoon(by_hex: Dictionary, side: String, hex: String) -> bool:
+	for raw: Variant in by_hex.get(hex, []):
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) == side and pontoon_ready(unit):
+			return true
+	return false
+
+
+## 该格是否有本方具备工程能力的单位（13.8b 架桥）。
+static func _has_engineer(by_hex: Dictionary, side: String, hex: String) -> bool:
+	for raw: Variant in by_hex.get(hex, []):
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != side:
+			continue
+		if has_engineering_ability(unit) and engineering_ready(unit):
+			return true
+	return false
+
+
+## 舟桥 track 桥的覆盖边（UI/自检用，按单位算）。
+static func pontoon_edges(state: Dictionary, graph: Dictionary, unit: Dictionary) -> Array:
+	var edges := []
+	if not pontoon_ready(unit):
+		return edges
+	var hex := str(unit.get("hex", ""))
+	if hex == "":
+		return edges
+	for raw: Variant in graph.get("neighbors", {}).get(hex, []):
+		var other := str(raw)
+		var edge: Variant = graph.get("edges", {}).get(TerrainCost.edge_key(hex, other), null)
+		if not edge is Dictionary:
+			continue
+		var barrier := str((edge as Dictionary).get("river", ""))
+		if (barrier == "major" or barrier == "minor") and (edge as Dictionary).get("bridge") != true:
+			edges.append(TerrainCost.edge_key(hex, other))
+	return edges

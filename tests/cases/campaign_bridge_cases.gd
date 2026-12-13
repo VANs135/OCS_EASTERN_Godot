@@ -1,0 +1,117 @@
+extends RefCounted
+
+## 桥层取费：OCS §13.8b 架桥降档 + TTW §1.5 Pontoon Track Bridge。
+## 全部走 scripts/rules/series/terrain_cost.gd::step_cost 的 overlay，不写回地图库。
+
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const Bridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	_check_major_engineer(expect)
+	_check_pontoon(expect)
+	_check_minor_downgrade(expect)
+	_check_untouched_edges(expect)
+
+
+## 大连河：无桥不可通行 → 工程兵降为小河 4 → 舟桥按 track 1。
+static func _check_major_engineer(expect: Callable) -> void:
+	var graph := _graph("major")
+	var hq := _unit("hq", "a1")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "track", "dry") == null,
+		"大河无桥履带不可通行")
+	var state := _state([hq])
+	var overlay: Dictionary = Bridges.overlay(state, graph, "axis", "a1", "a2")
+	expect.call(overlay == {"a1|a2": {"river": "minor"}}, "指挥部把大河格边降为小河")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "track", "dry", true, {}, overlay) == 4.0,
+		"13.8b 降档后为大河格内 1 + 小河 3")
+	hq["moveMode"] = true
+	expect.call(Bridges.overlay(_state([hq]), graph, "axis", "a1", "a2").is_empty(),
+		"翻到移动面不再具备工程能力")
+	hq["moveMode"] = false
+	hq["side"] = "soviet"
+	expect.call(Bridges.overlay(_state([hq]), graph, "axis", "a1", "a2").is_empty(),
+		"架桥只对友军生效")
+
+
+## 舟桥：朝战斗面才架 track 桥，离开或翻面即消失。
+static func _check_pontoon(expect: Callable) -> void:
+	var graph := _graph("major")
+	var pontoon := _unit("land", "a1")
+	pontoon["abilities"] = ["engineering", "pontoon"]
+	var state := _state([pontoon])
+	var overlay: Dictionary = Bridges.overlay(state, graph, "axis", "a1", "a2")
+	expect.call(overlay == {"a1|a2": {"bridge": true, "route": "track"}}, "舟桥战斗面架 track 桥")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "track", "dry", true, {}, overlay) == 1.0,
+		"1.5 过桥按 track 1 MP")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "wheel", "mud", true, {}, overlay) == 4.0,
+		"泥泞轮式过 track 桥按 TEC 4 MP")
+	pontoon["moveMode"] = true
+	expect.call(Bridges.overlay(_state([pontoon]), graph, "axis", "a1", "a2").is_empty(),
+		"舟桥翻到移动面不出桥")
+	pontoon["moveMode"] = false
+	pontoon["mode"] = "strat"
+	expect.call(Bridges.overlay(_state([pontoon]), graph, "axis", "a1", "a2").is_empty(),
+		"战略模式舟桥不出桥")
+	pontoon["mode"] = "combat"
+	pontoon["hex"] = "a3"
+	expect.call(Bridges.overlay(_state([pontoon]), graph, "axis", "a1", "a2").is_empty(),
+		"舟桥离开该格桥即消失")
+	expect.call(Bridges.pontoon_edges(_state([pontoon]), graph, pontoon).is_empty(),
+		"离格后没有覆盖边")
+
+
+## 小河：降为无额外消耗。
+static func _check_minor_downgrade(expect: Callable) -> void:
+	var graph := _graph("minor")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "track", "dry") == 4.0,
+		"小河履带 1 + 3")
+	var engineer := _unit("land", "a2")
+	engineer["abilities"] = ["engineer"]
+	var overlay: Dictionary = Bridges.overlay(_state([engineer]), graph, "axis", "a1", "a2")
+	expect.call(overlay == {"a1|a2": {"river": "none"}}, "工程兵把小河降为无额外消耗")
+	expect.call(TerrainCost.step_cost(graph, "a1", "a2", "track", "dry", true, {}, overlay) == 1.0,
+		"降档后只算格内 1")
+	engineer["abilities"] = ["pioneer"]
+	expect.call(Bridges.overlay(_state([engineer]), graph, "axis", "a1", "a2").is_empty(),
+		"普通工兵不算工程能力（13.8 开头）")
+
+
+## 印刷桥与伏尔加级不受影响。
+static func _check_untouched_edges(expect: Callable) -> void:
+	var pontoon := _unit("land", "a1")
+	pontoon["abilities"] = ["pontoon"]
+	var printed := _graph("major")
+	printed.edges["a1|a2"]["bridge"] = true
+	expect.call(Bridges.overlay(_state([pontoon]), printed, "axis", "a1", "a2").is_empty(),
+		"印刷桥不受舟桥影响")
+	var volga := _graph("volga")
+	expect.call(Bridges.overlay(_state([pontoon]), volga, "axis", "a1", "a2").is_empty(),
+		"伏尔加级格边不归桥层处理")
+	var open_edge := _graph("")
+	expect.call(Bridges.overlay(_state([pontoon]), open_edge, "axis", "a1", "a2").is_empty(),
+		"无河格边不需要桥")
+
+
+static func _graph(river: String) -> Dictionary:
+	var edge := {}
+	if river != "":
+		edge["river"] = river
+	return {
+		"terrains": {"a1": ["Open"], "a2": ["Open"], "a3": ["Open"]},
+		"edges": {"a1|a2": edge},
+		"neighbors": {"a1": ["a2"], "a2": ["a1"]},
+	}
+
+
+static func _unit(kind: String, hex: String) -> Dictionary:
+	return {"side": "axis", "combat": true, "kind": kind, "hex": hex, "mode": "combat",
+		"moveMode": false, "reserve": false}
+
+
+static func _state(units: Array) -> Dictionary:
+	var indexed := {}
+	for index in units.size():
+		indexed["u%d" % index] = units[index]
+	return {"opening": {"units": indexed}}
