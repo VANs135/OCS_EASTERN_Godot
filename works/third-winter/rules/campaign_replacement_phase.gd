@@ -62,9 +62,10 @@ static func credit_scheduled(state: Dictionary, actor: String, data: Dictionary)
 	return Result.success(state)
 
 
-## 07/09 原文明写没有补员：整段不存在，连固定补员也不发。
+## 07 苏军 / 09 双方原文明写没有补员：整段不存在，连固定补员也不发。
+## 07 轴心仍要领 1 Pax（p.51「1 Pax per turn」），所以按阵营判。
 static func _roll_main(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
-	if not ScenarioFlags.has_replacements(data):
+	if not ScenarioFlags.has_replacements(data, actor):
 		return Result.failure("campaign_replacements_none", "本剧本没有补员")
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 	if window.get("replacementAward") != null:

@@ -541,7 +541,7 @@ static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dic
 	var segment := "supply"
 	var supply_rule := rules(data, actor)
 	if int(next.get("turn", 1)) == 1 and supply_rule.has("fixedSupplySp"):
-		segment = ScenarioFlags.after_supply_segment(data)
+		segment = ScenarioFlags.after_supply_segment(data, actor)
 	# 段切换不能清掉已结算清单：已放置的算子已在册，重算会退化成 counter-unavailable。
 	next.reinforcement.window = {"settledOrders": next.reinforcement.window.get("settledOrders", []),
 		"segment": segment, "supplyAward": null,

@@ -109,9 +109,15 @@ static func _fixed_awards(state: Dictionary, data: Dictionary, expect: Callable)
 		expect.call(skipped.ok, "07 · 首回合按印刷跳过补给")
 		if skipped.ok:
 			var repl := Campaign.apply(skipped.value, side, {"type": "roll-campaign-replacements"}, data)
-			expect.call(repl.ok and repl.value.rng == next.rng
-				and repl.value.reinforcement.window.replacementAward.pax == (1 if side == "axis" else 0),
-				"07 · 轴心领 1 Pax，苏军无补员，双方均不掷主表")
+			if side == "soviet":
+				# p.49：苏军 "There are no Replacements at all."。首回合先被 1.7a「第一回合不掷补员」挡住，
+				# 按阵营的拒绝（campaign_replacements_none）由 dnieper_no_replacements_cases 在第 3 回合验。
+				expect.call(not repl.ok and repl.get("errorCode", "") == "campaign_replacement_first_turn",
+					"07 · 苏军首回合不掷补员 · 实 ok=%s err=%s" % [repl.ok, repl.get("errorCode", "")])
+			else:
+				expect.call(repl.ok and repl.value.rng == next.rng
+					and repl.value.reinforcement.window.replacementAward.pax == 1,
+					"07 · 轴心领 1 Pax 且不掷主表")
 		next.turn = 2
 		var grant := Campaign.apply(next, side, supply, data)
 		expect.call(grant.ok and grant.value.rng == next.rng
@@ -125,8 +131,10 @@ static func _fixed_awards(state: Dictionary, data: Dictionary, expect: Callable)
 		for placements: Array in options:
 			var result := Campaign.apply(grant.value, side,
 				{"type": "place-campaign-supply", "placements": placements}, data)
-			expect.call(result.ok and result.value.reinforcement.window.segment == "variable-replacements",
-				"07 · 侧栏放置选项可提交并进入补员段")
+			# p.49 苏军没有补员，放完补给直接进重建合并；p.51 轴心还有 1 Pax 要领。
+			var segment := "variable-replacements" if side == "axis" else "rebuild-consolidate"
+			expect.call(result.ok and result.value.reinforcement.window.segment == segment,
+				"07 · 侧栏放置选项可提交，%s 进 %s" % [side, segment])
 		if side == "axis" and options.size() == 2:
 			var split: Array = options[0].duplicate(true)
 			for row: Dictionary in split:

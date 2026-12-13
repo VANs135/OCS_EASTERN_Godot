@@ -207,7 +207,7 @@ static func skip_first_turn_tables(state: Dictionary, actor: String, which: Stri
 	if which != "supply" and which != "replacements":
 		return Result.failure("campaign_skip_not_due", "未知的跳表类别")
 	# 07/09 没有补员表：旧存档停在补员段时也允许直接放行到重建合并。
-	var no_table := which == "replacements" and not ScenarioFlags.has_replacements(data)
+	var no_table := which == "replacements" and not ScenarioFlags.has_replacements(data, actor)
 	if not no_table and not first_turn_skip(data, state, which):
 		return Result.failure("campaign_skip_not_due", "本回合不适用剧本跳表")
 	var cursor: Dictionary = state.get("cursor", {})
@@ -225,7 +225,7 @@ static func skip_first_turn_tables(state: Dictionary, actor: String, which: Stri
 	if which == "supply":
 		next.reinforcement.window.supplyAward = {"status": "skipped", "pools": [],
 			"grossTokens": 0, "tokensToPlace": 0, "skippedBy": source}
-		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
 	else:
 		next.reinforcement.window.replacementAward = {"skipped": true, "skippedBy": source}
 		next.reinforcement.window.specialReplacements = []

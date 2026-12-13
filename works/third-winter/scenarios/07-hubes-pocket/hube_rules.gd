@@ -25,7 +25,8 @@ const HQ_RELOCATION := {"side": "axis", "definition": "hq:id:4146", "label": "1 
 const VICTORY := {"type": "vp_threshold", "startQualifyingUnits": 76, "perUnits": 4, "perPoints": 1,
 	"major": 10, "minor": 7, "draw": 5, "tarnopol": "A14.22", "tarnopolPoints": 3, "hqDestroyedPoints": -1}
 const NO_RAIL_CAP := true
-const NO_REPLACEMENTS := true
+## 补员按阵营：p.49 苏军「There are no Replacements at all」；p.51 轴心另有 1 Pax per turn。
+const NO_REPLACEMENT_SIDES := ["soviet"]
 const NO_RVGK := true
 const SUPPLY_AWARDS := {"sovietSPPerTurn": 6, "axisSPPerTurn": 9, "axisPaxPerTurn": 1,
 	"axisAlertPerTurn": 1, "axisFirstTwoSpHexes": ["A1.22", "A1.24"], "fiveAprEqRoll": "AR5"}

@@ -119,30 +119,42 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 				count += 1
 		summary[side] = [count, inside.size()]
 	expect.call(summary.axis == [314, 325], "01 轴心开局在补给 314/325 · 实 %s" % str(summary.axis))
-	expect.call(summary.soviet == [489, 491], "01 苏军开局在补给 489/491 · 实 %s" % str(summary.soviet))
+	# 专规 1.5 舟桥成 track 桥后，原本被河隔断的苏军单位接入补给：摘掉 9 个苏军舟桥单位后仍是 489/491，
+	# 差异只在 B11.15／B10.14 两格所在的河对岸。
+	expect.call(summary.soviet == [491, 491], "01 苏军开局在补给 491/491 · 实 %s" % str(summary.soviet))
 
 
 ## OCS 12.3a／12.3d：直接拖取算到补给站的距离始终按轮式 MP；唯一例外是投递距离为
 ## 步行或履带的指挥部。轮式补给路径不得穿过未经抵消的敌方 ZOC。
 static func _check_draw_mobility(expect: Callable, data: Dictionary) -> void:
 	var net: RefCounted = CampaignSupply.network(data, "soviet")
+	# 专规 1.5 的舟桥会把河面变成 track 桥，缩短轮式距离；本段只考 12.3a「拖取一律按轮式」，
+	# 所以先把 9 个苏军舟桥单位摘掉再取网，桥本身的效果在本段末尾单独断言。
+	var plain: Dictionary = _without_pontoons(data)
+	var raw: RefCounted = CampaignSupply.network(plain, "soviet")
 	var leg_id := "campaign-setup:87"
 	var leg_hex := "D48.27"
 	var leg_dump := "D53.25"
-	expect.call(net.can_draw(leg_hex, leg_dump, "leg"),
+	expect.call(raw.can_draw(leg_hex, leg_dump, "leg"),
 		"12.3a %s 按步行 MP 在 %s 的 5 格内" % [leg_hex, leg_dump])
-	expect.call(not net.can_draw(leg_hex, leg_dump, "wheel"),
+	expect.call(not raw.can_draw(leg_hex, leg_dump, "wheel"),
 		"12.3a %s 到 %s 的轮式 MP 超出 5 格" % [leg_hex, leg_dump])
-	expect.call(str(net.draw_mobility(leg_id, "leg")) == "wheel",
+	expect.call(str(raw.draw_mobility(leg_id, "leg")) == "wheel",
 		"12.3a 普通步兵直接拖取的计距类型是轮式")
-	expect.call(not net.can_draw_dump(leg_hex, leg_dump, "leg", leg_id),
+	expect.call(not raw.can_draw_dump(leg_hex, leg_dump, "leg", leg_id),
 		"12.3a 步兵直接拖取不再按自身步行 MP 放行 %s" % leg_dump)
 
 	var track_id := "campaign-setup:107"
-	expect.call(str(net.draw_mobility(track_id, "track")) == "wheel",
+	expect.call(str(raw.draw_mobility(track_id, "track")) == "wheel",
 		"12.3a 履带单位直接拖取的计距类型同样是轮式")
-	expect.call(not net.can_draw_dump("D47.22", "D50.27", "track", track_id),
+	expect.call(not raw.can_draw_dump("D47.22", "D50.27", "track", track_id),
 		"12.3a 履带单位直接拖取不再按履带 MP 放行 D50.27")
+
+	# 专规 1.5：D48.27 就驻着苏军舟桥单位（campaign-setup:88），桥成 track 后上面三条轮式超距全部落回 5 格内。
+	expect.call(net.can_draw(leg_hex, leg_dump, "wheel"),
+		"1.5 舟桥把 %s 的河面变成 track 桥后，轮式 5 格内可达 %s" % [leg_hex, leg_dump])
+	expect.call(net.can_draw_dump("D47.22", "D50.27", "track", track_id),
+		"1.5 舟桥成 track 桥后履带单位可直接拖取 D50.27")
 
 	var zoc := {}
 	for hex: String in CampaignSupply.facts(data, "soviet").unnegatedEnemyZoc:
@@ -180,3 +192,20 @@ static func _check_draw_mobility(expect: Callable, data: Dictionary) -> void:
 	var axis_net: RefCounted = CampaignSupply.network(data, "axis")
 	expect.call(str(axis_net.draw_mobility("campaign-setup:654", "wheel")) == "leg",
 		"12.3a 投递距离为步行的指挥部按步行计拖取距离")
+
+
+## 深拷贝初设包并摘掉舟桥能力，用来把 12.3a 的计距口径与专规 1.5 的桥层分开验证。
+static func _without_pontoons(data: Dictionary) -> Dictionary:
+	var copy: Dictionary = data.duplicate(true)
+	var units: Dictionary = copy.get("opening", {}).get("units", {})
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		var abilities: Array = unit.get("abilities", [])
+		if not abilities.has("pontoon"):
+			continue
+		var filtered: Array = []
+		for ability: Variant in abilities:
+			if str(ability) != "pontoon":
+				filtered.append(ability)
+		unit["abilities"] = filtered
+	return copy

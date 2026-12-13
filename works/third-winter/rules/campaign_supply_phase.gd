@@ -70,7 +70,7 @@ static func _forfeit(state: Dictionary, actor: String, data: Dictionary) -> Dict
 	award["forfeited"] = lost
 	next.reinforcement.window.supplyAward = award
 	if int(award.get("tokensToPlace", 0)) <= 0:
-		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
 	return Result.success(next)
 
 
@@ -83,7 +83,7 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 		if int(state.get("turn", 1)) == 1:
 			# 首回合补给已在初设中部署：没有可掷的表，直接进补员段。
 			var skipped: Dictionary = state.duplicate(true)
-			skipped.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
+			skipped.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
 			skipped.reinforcement.window.supplyAward = {"fixed": true, "status": "first-turn"}
 			return Result.success(skipped)
 		var next := state.duplicate(true)
@@ -231,7 +231,7 @@ static func _place(state: Dictionary, actor: String, action: Dictionary, data: D
 		var used: Dictionary = spending.get(pool_kind, {})
 		for hex: String in used:
 			Supply.credit_dump(next, actor, hex, int(used[hex]))
-	next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
+	next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
 	return Result.success(next)
 
 
@@ -299,7 +299,7 @@ static func _trim_overflow(next: Dictionary, data: Dictionary, side: String) -> 
 	award["forfeited"] = lost
 	next.reinforcement.window.supplyAward = award
 	if int(award.get("tokensToPlace", 0)) <= 0:
-		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, side)
 
 
 ## 侧栏“作废无处可放的补给”用：本轮配额里没有任何合法落点的池总量。

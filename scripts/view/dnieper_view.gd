@@ -530,8 +530,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "variable-replacements":
 		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 		var award: Variant = window.get("replacementAward")
-		# 07/09 原文明写没有补员：这一段没有可点的动作。
-		if not CampaignScenarioFlags.has_replacements(data):
+		# 07/09 原文明写没有补员：该方这一段没有可点的动作（07 轴心有固定 Pax 与日程 Eq，不算无补员）。
+		if not CampaignScenarioFlags.has_replacements(data, str(cursor.get("phasing", ""))):
 			return []
 		var rule := CampaignReinforcement.rules(data, str(cursor.get("phasing", "")))
 		if award == null and rule.has("fixedPax"):
