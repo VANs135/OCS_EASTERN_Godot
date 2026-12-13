@@ -5,3 +5,12 @@
 .test-run.log
 .test-saves/
 .test-artifacts/
+
+# 探针与调试产物（工作文件放仓库外，见 docs/2026-12-02-第三冬工程交接.md 的工作流约定）
+/_*.txt
+/_*.log
+/_*.err
+/_*.exit
+/_*.bin
+/tests/_probe*.gd
+/tools/_probe*.gd
