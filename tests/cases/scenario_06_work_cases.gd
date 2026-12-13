@@ -112,7 +112,7 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call((Rules.POSTURES as Array).size() == 2, "06 专规两个进攻方面军")
 	expect.call(int(Rules.POSTURES[0].front) == 2, "06 专规第 2 方面军")
 	expect.call((Rules.FORTRESSES as Array).has("C26.20"), "06 要塞含 Iasi")
-	expect.call((Rules.FORTRESSES as Array).has("C55.04"), "06 要塞含 Odessa")
+	expect.call((Rules.FORTRESSES as Array).has("C55.4"), "06 要塞含 Odessa（包内写法 C55.4）")
 	expect.call(str(Rules.VICTORY.type) == "rumanian-collapse", "06 胜利为罗马尼亚崩溃")
 	expect.call(str(Rules.VICTORY.vp) == "none", "06 不用 VP 累计")
 	expect.call(int(Rules.VARIABLE_REPLACEMENTS.divisor) == 2, "06 补员表结果除 2")

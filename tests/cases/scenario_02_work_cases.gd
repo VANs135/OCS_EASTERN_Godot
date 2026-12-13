@@ -110,7 +110,7 @@ static func _test_first_turn_skips(data: Dictionary, expect: Callable) -> void:
 static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(Rules.SCENARIO == "02-gotterdammerung", "02 专规模块场景号")
 	expect.call(Rules.BRIDGES.intact.has("D35.13"), "02 D35.13 桥完整")
-	expect.call(Rules.BRIDGES.destroyed.has("D25.04"), "02 D25.04 桥被毁")
+	expect.call(Rules.BRIDGES.destroyed.has("D25.4"), "02 D25.4 桥被毁（包内写法）")
 	expect.call(int(Rules.VICTORY.start) == 2, "02 专规起始 VP")
 	expect.call(CampaignVictory.result_for(12) == "soviet", "02 ≥12 苏军胜")
 	expect.call(CampaignVictory.result_for(6) == "axis", "02 ≤6 轴心胜")

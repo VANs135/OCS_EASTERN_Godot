@@ -17,5 +17,5 @@ const BARRAGE := [
 	{"front": 3, "state": "track", "trackSlot": 1},
 	{"front": 4, "state": "track", "trackSlot": 1},
 ]
-const BRIDGES := {"intact": ["D35.13"], "destroyed": ["D25.04"]}
+const BRIDGES := {"intact": ["D35.13"], "destroyed": ["D25.4"]}
 const VICTORY := {"start": 2, "sovietAtOrAbove": 12, "axisAtOrBelow": 6, "suddenSoviet": 16, "suddenAxis": -2}

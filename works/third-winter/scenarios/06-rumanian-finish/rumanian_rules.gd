@@ -13,7 +13,7 @@ const POSTURES := [
 	{"front": 2, "posture": "offensive", "turnsInPosture": 5},
 	{"front": 3, "posture": "offensive", "turnsInPosture": 5},
 ]
-const FORTRESSES := ["C26.20", "C55.04"]
+const FORTRESSES := ["C26.20", "C55.4"]
 const VICTORY := {"type": "rumanian-collapse", "rule": "2.5b", "vp": "none"}
 const VARIABLE_REPLACEMENTS := {"rolls": 1, "divisor": 2, "round": "up", "takeHigherOfArEq": true}
 const RVGK_MINIMUM_EXEMPT := true
