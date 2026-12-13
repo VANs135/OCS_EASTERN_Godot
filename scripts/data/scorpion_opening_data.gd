@@ -7,6 +7,10 @@ const TRANSPORT_LIBRARY := "res://works/third-winter/data/transport.json"
 const RVGK_UNITS_LIBRARY := "res://works/third-winter/data/rvgk-units.json"
 const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
 const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
+const AIR_ARMY_HQ_LIBRARY := "res://works/third-winter/data/air-army-hq.json"
+const AIR_ARMY_HQ_KIND := "air-army-hq"
+const AIR_ARMY_MARKER_SUFFIX := "Air Army HQ Marker"
+const AIR_ARMY_NAME_PATTERN := "(\\d+)(?:st|nd|rd|th)?\\s+Air\\s+Army"
 
 
 static func read(path: String) -> Dictionary:
@@ -63,6 +67,9 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport
+	var markers := _assemble_map_markers(document, hexes)
+	if not markers.ok:
+		return markers
 	var special := attach_special_rules(document)
 	if not special.ok:
 		return special
@@ -173,7 +180,105 @@ static func _assemble_transport(document: Dictionary, hexes: Dictionary) -> Dict
 			"printedRe": 0, "currentRe": 0, "printedSteps": 0, "stepsLost": 0,
 			"actionRating": 0, "strength": 0, "combatClass": "other", "antiTank": 0,
 			"abilities": definition.abilities, "transportCargoTokens": 0}
+	_normalize_transport_units(units, catalog.definitions)
 	return Result.success(true)
+
+
+## TTW 3.2b/3.2c：Air Army HQ Marker 印的是标记不是算子（无步数、无战斗力），
+## 但 3.2b 允许它在移动阶段拾取放置、3.2c 拿它的格算 15 格任务距离，所以按
+## `air-army-hq` 形态落进 units。印值与方面军配对放共享库（4 枚：1/2/3/4 乌克兰方面军
+## 对应第 2/5/17/8 空军集团军），各剧本只按 opening.mapMarkers 给格号；01 的包里本来
+## 就带这三枚，按 definition 去重不重复落。
+static func _assemble_map_markers(document: Dictionary, hexes: Dictionary) -> Dictionary:
+	var catalog: Variant = document.get("view", {}).get("catalog")
+	if not catalog is Dictionary or not (catalog as Dictionary).get("definitions") is Dictionary:
+		return Result.success(true)
+	var definitions: Dictionary = catalog.definitions
+	var opening: Dictionary = document.opening
+	var markers: Variant = opening.get("mapMarkers")
+	if not markers is Array:
+		return Result.success(true)
+	var loaded := JsonFile.read(AIR_ARMY_HQ_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library: Variant = loaded.value.document.get("definitions")
+	if not library is Dictionary:
+		return Result.failure("opening_map_marker", "空军集团军标记库格式无效")
+	definitions.merge(library)
+	var units: Dictionary = opening.units
+	var placed := {}
+	for raw_id: Variant in units:
+		placed[str((units[raw_id] as Dictionary).get("definition", ""))] = true
+	var regex := RegEx.new()
+	regex.compile(AIR_ARMY_NAME_PATTERN)
+	for entry: Variant in markers:
+		if not entry is Dictionary:
+			continue
+		var row: Dictionary = entry
+		var ref := str(row.get("ref", ""))
+		if not ref.contains(AIR_ARMY_MARKER_SUFFIX):
+			continue
+		var found := regex.search(ref)
+		if found == null:
+			return Result.failure("opening_map_marker", "空军集团军标记读不出编号：%s" % ref)
+		var army := int(found.get_string(1))
+		var hex := str(row.get("hex", ""))
+		var side := str(row.get("side", "soviet"))
+		if army <= 0 or not hexes.has(hex) or side != "soviet":
+			return Result.failure("opening_map_marker", "空军集团军标记的编号或格号无效：%s %s" % [document.scenarioId, ref])
+		var definition_id := _air_army_definition(library, army)
+		if definition_id == "":
+			return Result.failure("opening_map_marker", "标记库缺第 %d 空军集团军：%s" % [army, document.scenarioId])
+		if placed.has(definition_id):
+			continue
+		placed[definition_id] = true
+		units["air-army-hq:setup:%s" % definition_id.get_slice(":", 2)] = {
+			"side": side, "kind": AIR_ARMY_HQ_KIND, "definition": definition_id, "hex": hex,
+			"combat": false, "attackCapable": false, "mobility": "leg", "allowance": 0,
+			"printedRe": 0, "currentRe": 0, "printedSteps": 1, "stepsLost": 0,
+			"actionRating": 0, "strength": 0, "combatClass": "other", "antiTank": 0,
+			"fueled": false}
+	return Result.success(true)
+
+
+## 按印名里的 “Nth Air Army” 找定义（库内四枚各对应一个空军集团军）。
+static func _air_army_definition(library: Dictionary, army: int) -> String:
+	var regex := RegEx.new()
+	regex.compile(AIR_ARMY_NAME_PATTERN)
+	for key: Variant in library:
+		var entry: Variant = library[key]
+		if not entry is Dictionary:
+			continue
+		var found := regex.search(str((entry as Dictionary).get("name", "")))
+		if found != null and int(found.get_string(1)) == army:
+			return str(key)
+	return ""
+
+
+## 包里自带的运输点（01 的 `01-fixed-transport:*` / `01-optional:setup:transport:*`）只写了
+## 印值与格号，缺移动模式、移动力与机动方式。OCS 5.5c/5.6b：运输点没有战斗面、不能进战斗模式，
+## 6.x 的移动力与机动方式按印值补，缺项才补，不覆盖存档里已经落好的状态。
+static func _normalize_transport_units(units: Dictionary, definitions: Dictionary) -> void:
+	for raw_id: Variant in units:
+		var unit: Variant = units[raw_id]
+		if not unit is Dictionary or str((unit as Dictionary).get("kind", "")) != "transport":
+			continue
+		var counter: Dictionary = unit
+		var definition: Variant = definitions.get(str(counter.get("definition", "")))
+		if not definition is Dictionary or str((definition as Dictionary).get("kind", "")) != "transport":
+			continue
+		var profile: Variant = (definition as Dictionary).get("moveProfile")
+		var move_profile: Dictionary = profile if profile is Dictionary else {}
+		counter["combat"] = false
+		counter["attackCapable"] = false
+		if str(counter.get("mode", "")) == "":
+			counter["mode"] = "move"
+		if int(counter.get("allowance", 0)) <= 0:
+			counter["allowance"] = int(move_profile.get("allowance", 0))
+		if str(counter.get("mobility", "")) == "":
+			counter["mobility"] = UnitModel.normalize_mobility(str(move_profile.get("mobility", "leg")))
+		if not counter.has("transportCargoTokens"):
+			counter["transportCargoTokens"] = 0
 
 
 static func _valid_deployment(data: Variant, opening: Dictionary, hexes: Dictionary) -> bool:
