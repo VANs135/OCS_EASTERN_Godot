@@ -17,6 +17,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 
 
 ## 提交收口：先过命令日志（座位、幂等、revision），成功后再问剧本"这一手是否已分胜负"。
@@ -205,7 +206,9 @@ static func skip_first_turn_tables(state: Dictionary, actor: String, which: Stri
 		data: Dictionary, source: String) -> Dictionary:
 	if which != "supply" and which != "replacements":
 		return Result.failure("campaign_skip_not_due", "未知的跳表类别")
-	if not first_turn_skip(data, state, which):
+	# 07/09 没有补员表：旧存档停在补员段时也允许直接放行到重建合并。
+	var no_table := which == "replacements" and not ScenarioFlags.has_replacements(data)
+	if not no_table and not first_turn_skip(data, state, which):
 		return Result.failure("campaign_skip_not_due", "本回合不适用剧本跳表")
 	var cursor: Dictionary = state.get("cursor", {})
 	if str(cursor.get("phase", "")) != "reinforcement" or str(cursor.get("phasing", "")) != actor:
@@ -222,7 +225,7 @@ static func skip_first_turn_tables(state: Dictionary, actor: String, which: Stri
 	if which == "supply":
 		next.reinforcement.window.supplyAward = {"status": "skipped", "pools": [],
 			"grossTokens": 0, "tokensToPlace": 0, "skippedBy": source}
-		next.reinforcement.window.segment = "variable-replacements"
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
 	else:
 		next.reinforcement.window.replacementAward = {"skipped": true, "skippedBy": source}
 		next.reinforcement.window.specialReplacements = []

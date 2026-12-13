@@ -19,6 +19,7 @@ const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
+const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 
 ## TTW 3.5c：苏军增援阶段的"在图单位进 RVGK 盒"动作。
 const ENTER_RVGK := "enter-campaign-rvgk"
@@ -538,7 +539,7 @@ static func _complete(state: Dictionary, actor: String, data: Dictionary) -> Dic
 	var segment := "supply"
 	var supply_rule := rules(data, actor)
 	if int(next.get("turn", 1)) == 1 and supply_rule.has("fixedSupplySp"):
-		segment = "variable-replacements"
+		segment = ScenarioFlags.after_supply_segment(data)
 	# 段切换不能清掉已结算清单：已放置的算子已在册，重算会退化成 counter-unavailable。
 	next.reinforcement.window = {"settledOrders": next.reinforcement.window.get("settledOrders", []),
 		"segment": segment, "supplyAward": null,

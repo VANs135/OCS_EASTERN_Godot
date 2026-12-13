@@ -7,6 +7,7 @@ extends RefCounted
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const CampaignScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
@@ -529,6 +530,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "variable-replacements":
 		var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 		var award: Variant = window.get("replacementAward")
+		# 07/09 原文明写没有补员：这一段没有可点的动作。
+		if not CampaignScenarioFlags.has_replacements(data):
+			return []
 		var rule := CampaignReinforcement.rules(data, str(cursor.get("phasing", "")))
 		if award == null and rule.has("fixedPax"):
 			var label := "领取固定补员（%d Pax）" % int(rule.fixedPax) if int(rule.fixedPax) > 0 \

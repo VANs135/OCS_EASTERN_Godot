@@ -9,6 +9,7 @@ const Tables := preload("res://works/third-winter/rules/campaign_replacement_tab
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
+const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -61,7 +62,10 @@ static func credit_scheduled(state: Dictionary, actor: String, data: Dictionary)
 	return Result.success(state)
 
 
+## 07/09 原文明写没有补员：整段不存在，连固定补员也不发。
 static func _roll_main(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
+	if not ScenarioFlags.has_replacements(data):
+		return Result.failure("campaign_replacements_none", "本剧本没有补员")
 	var window: Dictionary = state.get("reinforcement", {}).get("window", {})
 	if window.get("replacementAward") != null:
 		return Result.failure("campaign_replacement_already_rolled", "本回合补员表已经掷过")

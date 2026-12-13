@@ -340,14 +340,15 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if kind in [SKIP_SUPPLY, SKIP_REPLACEMENTS]:
 		if kind == SKIP_REPLACEMENTS and Rumania.due(state, actor):
 			return Result.failure("rumania_check_required", "先掷本回合的罗马尼亚崩溃检查")
-		if kind == SKIP_REPLACEMENTS and CampaignReinforcement.rules(data, actor).has("fixedPax"):
+		# 固定补员只有在真有 Pax 可领时才挡跳表；07 的 fixedPax 已按原文清掉。
+		if kind == SKIP_REPLACEMENTS and int(CampaignReinforcement.rules(data, actor).get("fixedPax", 0)) > 0:
 			return Result.failure("campaign_skip_not_due", "请按剧本领取固定补员")
 		var which := "supply" if kind == SKIP_SUPPLY else "replacements"
 		return CampaignTurnEngine.skip_first_turn_tables(state, actor, which, data, SKIP_SOURCE)
 	if kind == "roll-campaign-supply" and first_turn_skip(data, state, "supply"):
 		return Result.failure("campaign_supply_first_turn", "首回合补给已在初设中部署")
 	if kind == "roll-campaign-replacements" and first_turn_skip(data, state, "replacements") \
-			and not CampaignReinforcement.rules(data, actor).has("fixedPax"):
+			and int(CampaignReinforcement.rules(data, actor).get("fixedPax", 0)) <= 0:
 		return Result.failure("campaign_replacement_first_turn", "本剧本首回合跳过补员表")
 	# TTW 3.5a 标记铁路移动：属移动阶段的铁路调度，不受地面移动段顺序约束，先接管。
 	if kind == CampaignRvgk.TYPE_MARKER_MOVE:

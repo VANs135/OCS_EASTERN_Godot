@@ -12,6 +12,7 @@ const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
+const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 
 const TOKENS_PER_SP := 4
 
@@ -69,7 +70,7 @@ static func _forfeit(state: Dictionary, actor: String, data: Dictionary) -> Dict
 	award["forfeited"] = lost
 	next.reinforcement.window.supplyAward = award
 	if int(award.get("tokensToPlace", 0)) <= 0:
-		next.reinforcement.window.segment = "variable-replacements"
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
 	return Result.success(next)
 
 
@@ -82,7 +83,7 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 		if int(state.get("turn", 1)) == 1:
 			# 首回合补给已在初设中部署：没有可掷的表，直接进补员段。
 			var skipped: Dictionary = state.duplicate(true)
-			skipped.reinforcement.window.segment = "variable-replacements"
+			skipped.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
 			skipped.reinforcement.window.supplyAward = {"fixed": true, "status": "first-turn"}
 			return Result.success(skipped)
 		var next := state.duplicate(true)
@@ -96,7 +97,7 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 				{"kind": "fixed-edge", "tokens": gross - hq_tokens}]
 		next.reinforcement.window.supplyAward = {"fixed": true, "status": "awaiting-placement",
 			"pools": pools, "grossTokens": gross, "tokensToPlace": gross}
-		_apply_supply_penalty(next, actor)
+		_apply_supply_penalty(next, actor, data)
 		_trim_overflow(next, data, actor)
 		return Result.success(next)
 	var date := str(state.get("when", {}).get("date", ""))
@@ -136,13 +137,13 @@ static func _roll(state: Dictionary, actor: String, data: Dictionary) -> Diction
 		debts[actor] = 0
 		next["withdrawalSupplyDebt"] = debts
 	next.reinforcement.window.supplyAward = award
-	_apply_supply_penalty(next, actor)
+	_apply_supply_penalty(next, actor, data)
 	_trim_overflow(next, data, actor)
 	return Result.success(next)
 
 
 ## TTW 1.9：事件造成的补给减少，从本回合授权总量里扣除。
-static func _apply_supply_penalty(state: Dictionary, actor: String) -> void:
+static func _apply_supply_penalty(state: Dictionary, actor: String, data: Dictionary) -> void:
 	var award: Variant = state.get("reinforcement", {}).get("window", {}).get("supplyAward")
 	if not award is Dictionary:
 		return
@@ -230,7 +231,7 @@ static func _place(state: Dictionary, actor: String, action: Dictionary, data: D
 		var used: Dictionary = spending.get(pool_kind, {})
 		for hex: String in used:
 			Supply.credit_dump(next, actor, hex, int(used[hex]))
-	next.reinforcement.window.segment = "variable-replacements"
+	next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
 	return Result.success(next)
 
 
@@ -298,7 +299,7 @@ static func _trim_overflow(next: Dictionary, data: Dictionary, side: String) -> 
 	award["forfeited"] = lost
 	next.reinforcement.window.supplyAward = award
 	if int(award.get("tokensToPlace", 0)) <= 0:
-		next.reinforcement.window.segment = "variable-replacements"
+		next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data)
 
 
 ## 侧栏“作废无处可放的补给”用：本轮配额里没有任何合法落点的池总量。

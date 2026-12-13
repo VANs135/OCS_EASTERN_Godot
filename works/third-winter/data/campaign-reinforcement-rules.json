@@ -8,16 +8,12 @@
     "05-ii-ss-pz-corps-strike": {"ordinaryAwardDivisor": 2},
     "06-rumanian-finish": {"ordinaryAwardDivisor": 2},
     "07-hubes-pocket": {
-      "soviet": {"fixedSupplySp": 6, "supplyHqKind": "front", "fixedPax": 0},
+      "soviet": {"fixedSupplySp": 6, "supplyHqKind": "front"},
       "axis": {
         "fixedSupplySp": 9,
         "supplyHqKind": "pz_army",
         "supplySpPerHq": 2,
-        "supplyEdges": ["A1.22", "A1.24"],
-        "fixedPax": 1,
-        "scheduledReplacements": [
-          {"side": "axis", "turn": 5, "rating": 5, "quantities": [1, 1, 2, 2, 3, 3]}
-        ]
+        "supplyEdges": ["A1.22", "A1.24"]
       }
     }
   }
