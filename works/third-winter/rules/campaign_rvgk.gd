@@ -331,6 +331,7 @@ static func _enterable_groups(state: Dictionary, data: Dictionary, box_id: Strin
 		(groups[formation] as Array).append(id)
 	var result := []
 	var trace_cache := {}
+	var ctx := reach_context(state, data, "soviet", marker, trace_cache)
 	for formation: String in order:
 		var ids: Array = groups[formation]
 		var ready := true
@@ -338,7 +339,7 @@ static func _enterable_groups(state: Dictionary, data: Dictionary, box_id: Strin
 			var unit: Dictionary = units[str(raw)]
 			var hex := str(unit.get("hex", ""))
 			if hex == "" or not _within(data, marker, hex, ENTER_RANGE) \
-					or not strat_reachable(state, data, hex, marker, "soviet", str(raw), trace_cache):
+					or not strat_reachable(state, data, hex, marker, "soviet", str(raw), trace_cache, ctx):
 				ready = false
 				break
 		if ready:
@@ -804,43 +805,69 @@ static func marker_move(state: Dictionary, data: Dictionary, box_id: String, pat
 ## MA 取印刷值加倍（5.8），逐格按该单位机动类型的地形取费，敌方单位格与敌方 ZOC 都不能进
 ## （5.8a），横渡类“全耗”格边不算正常一步；终点还要落在有追溯补给的格（5.8b），所以标记
 ## 格本身必须对本方有 trace。邻接表没露出这两格时只能按 20 格判。
+##
+## `ctx` 由 `reach_context()` 生成：阻挡格是 O(单位数)、标记追溯要建整张补给网，逐单位重算
+## 会让 01 这种千单位盘面的增援界面卡上几分钟，所以同一次扫描内必须共用一份。
 static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: String, marker: String,
-		side: String, unit_id := "", trace_cache: Variant = null) -> bool:
+		side: String, unit_id := "", trace_cache: Variant = null, ctx: Dictionary = {}) -> bool:
 	if from_hex == "" or marker == "":
 		return false
+	if ctx.is_empty() or str(ctx.get("marker", "")) != marker:
+		ctx = reach_context(state, data, side, marker, trace_cache)
+	elif trace_cache is Dictionary:
+		ctx["trace"] = trace_cache
 	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
 	var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
-	if not _marker_traced(state, data, side, marker, mobility, trace_cache):
+	if not _marker_traced(state, data, side, marker, mobility, ctx.get("trace")):
 		return false
 	if from_hex == marker:
 		return true
-	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var neighbors: Dictionary = ctx.get("neighbors", {})
 	if not neighbors.has(from_hex) or not neighbors.has(marker):
 		return true
-	var blocked := _strat_blocked(state, neighbors, side)
+	var blocked: Dictionary = ctx.get("blocked", {})
 	if blocked.has(from_hex):
 		return false
 	var budget := _strategic_ma(unit)
 	if budget <= 0.0:
 		# 没有 MA 数据时（夹具、旧档）退回只按邻接与阻挡判，不因缺字段误拒。
 		return _adjacent_reachable(neighbors, blocked, from_hex, marker)
+	var weather := str(ctx.get("weather", "dry"))
+	if weather == "thaw":
+		return false
+	return _reach_within(ctx.get("graph", {}), neighbors, blocked, mobility, weather, from_hex,
+		marker, budget, data)
+
+
+## 同一条命令/同一次渲染内共用：阻挡格、邻接表、标记格追溯结果只算一遍。
+static func reach_context(state: Dictionary, data: Dictionary, side: String, marker: String,
+		trace_cache: Variant = null) -> Dictionary:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var neighbors: Dictionary = graph.get("neighbors", {})
 	var weather := "dry"
 	var weather_state: Variant = state.get("weather")
 	if weather_state is Dictionary:
 		weather = str((weather_state as Dictionary).get("ground", "dry"))
-	if weather == "thaw":
-		return false
+	return {
+		"graph": graph,
+		"neighbors": neighbors,
+		"blocked": _strat_blocked(state, neighbors, side),
+		"marker": marker,
+		"weather": weather,
+		"trace": trace_cache if trace_cache is Dictionary else {},
+	}
+
+
+## 战略模式走位：按地形取费做有界 Dijkstra，越出 MA 的一律不入堆，碰到标记格即返回。
+static func _reach_within(graph: Dictionary, neighbors: Dictionary, blocked: Dictionary,
+		mobility: String, weather: String, from_hex: String, marker: String, budget: float,
+		data: Dictionary) -> bool:
 	var best := {from_hex: 0.0}
-	var open := [[from_hex, 0.0]]
-	while not open.is_empty():
-		var pick := 0
-		for index in open.size():
-			if float(open[index][1]) < float(open[pick][1]):
-				pick = index
-		var at := str(open[pick][0])
-		var spent := float(open[pick][1])
-		open.remove_at(pick)
+	var heap: Array = [[0.0, from_hex]]
+	while not heap.is_empty():
+		var top: Array = _heap_pop(heap)
+		var at := str(top[1])
+		var spent := float(top[0])
 		if spent > float(best.get(at, 1.0e9)):
 			continue
 		for raw: Variant in neighbors.get(at, []):
@@ -857,8 +884,44 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 				return true
 			if total < float(best.get(to, 1.0e9)):
 				best[to] = total
-				open.append([to, total])
+				_heap_push(heap, [total, to])
 	return false
+
+
+static func _heap_push(heap: Array, entry: Array) -> void:
+	heap.append(entry)
+	var index := heap.size() - 1
+	while index > 0:
+		var parent := (index - 1) / 2
+		if float(heap[parent][0]) <= float(heap[index][0]):
+			break
+		var swap: Array = heap[parent]
+		heap[parent] = heap[index]
+		heap[index] = swap
+		index = parent
+
+
+static func _heap_pop(heap: Array) -> Array:
+	var top: Array = heap[0]
+	var last: Array = heap.pop_back()
+	if not heap.is_empty():
+		heap[0] = last
+		var index := 0
+		while true:
+			var left := index * 2 + 1
+			var right := left + 1
+			var smallest := index
+			if left < heap.size() and float(heap[left][0]) < float(heap[smallest][0]):
+				smallest = left
+			if right < heap.size() and float(heap[right][0]) < float(heap[smallest][0]):
+				smallest = right
+			if smallest == index:
+				break
+			var swap: Array = heap[smallest]
+			heap[smallest] = heap[index]
+			heap[index] = swap
+			index = smallest
+	return top
 
 
 ## OCS 5.8b：战略模式的单位永远吃不到图上补给，必须在“当前拥有追溯补给”的格内结束移动。

@@ -463,6 +463,8 @@ static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: S
 	if marker == "":
 		return []
 	var result := []
+	# 阻挡格与标记格追溯在同一次扫描内只用算一遍：01 有上千个单位，逐单位重建补给网会卡死界面。
+	var ctx := CampaignRvgk.reach_context(state, data, "soviet", marker)
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != "soviet" or CampaignRvgk.in_box(unit):
@@ -472,7 +474,7 @@ static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: S
 			continue
 		if not CampaignRvgk._within(data, marker, hex, CampaignRvgk.ENTER_RANGE):
 			continue
-		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet", id):
+		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet", id, null, ctx):
 			continue
 		result.append(id)
 	result.sort()
