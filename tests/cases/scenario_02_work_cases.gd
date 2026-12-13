@@ -42,7 +42,7 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	var tokens := 0
 	for id: String in dumps:
 		tokens += int(dumps[id].get("tokens", 0))
-	expect.call(tokens == 84, "02 盘面补给点共 84 SP（原文 85，D19.34 不在图内）")
+	expect.call(tokens == 361, "02 盘面补给合计 361T（84 SP×4 + 25T 计数器；D19.34 不在图内）")
 	expect.call(int(data.opening.get("turns", 0)) == 27, "02 回合数 27")
 	expect.call(str(data.opening.get("weather", {}).get("ground", "")) == "freeze", "02 首回合封冻")
 	var campaign: Dictionary = data.get("campaign", {})

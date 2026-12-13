@@ -422,6 +422,10 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 				seen[hex] = true
 		return bases
 	if actor == "soviet":
+		# 04「曼施坦因的救火队」p.28：Do not use the RVGK box in this scenario; instead have
+		# rebuilt units appear at any HQ. → 苏军重建改为落在任一己方 HQ 所在格。
+		if bool(data.get("view", {}).get("scenario", {}).get("rebuiltAtAnyHq", false)):
+			return _friendly_hq_hexes(state, actor, data, "soviet-hq")
 		return [{"kind": "rvgk", "key": "RVGK-1"}, {"kind": "rvgk", "key": "RVGK-2"}]
 	var result: Array = []
 	var network: Variant = Supply.network_for(state, data, "axis")
@@ -454,6 +458,27 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 		var site := {"kind": ("kessel-hq" if kessel else "axis-hq"), "key": hex}
 		if not result.has(site):
 			result.append(site)
+	return result
+
+
+## 04 的 "rebuilt units appear at any HQ"：任一己方 HQ 所在格都可作落点（13.5a 的
+## ZOC 否决照旧适用；剧本没有 RVGK-1/RVGK-2，所以不能沿用盒内落点）。
+static func _friendly_hq_hexes(state: Dictionary, actor: String, data: Dictionary, kind: String) -> Array:
+	var result: Array = []
+	var seen := {}
+	var enemy_zoc := _unnegated_enemy_zoc(state, actor, data)
+	var units: Dictionary = _units(state)
+	for raw_id: Variant in units:
+		var hq: Dictionary = units[raw_id]
+		if str(hq.get("side", "")) != actor or str(hq.get("kind", "")) != "hq":
+			continue
+		var hex := _counter_hex(hq)
+		if hex == "" or _in_dead_pile(hq) or seen.has(hex):
+			continue
+		if enemy_zoc.has(hex):
+			continue
+		seen[hex] = true
+		result.append({"kind": kind, "key": hex})
 	return result
 
 

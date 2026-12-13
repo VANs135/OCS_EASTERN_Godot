@@ -41,7 +41,7 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	var tokens := 0
 	for id: String in dumps:
 		tokens += int(dumps[id].get("tokens", 0))
-	expect.call(tokens == 30, "06 盘面补给点共 30 SP")
+	expect.call(tokens == 130, "06 盘面补给合计 130T（30 SP×4 + 10T 计数器/基地补给）")
 	expect.call(int(data.opening.get("turns", 0)) == 6, "06 回合数 6")
 	expect.call(str(data.opening.get("weather", {}).get("ground", "")) == "mud", "06 首回合泥泞")
 	expect.call(str(data.opening.get("weather", {}).get("flight", "")) == "limited", "06 首回合有限飞行")
