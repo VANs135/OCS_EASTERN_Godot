@@ -7,24 +7,25 @@
 1. **九个剧本逐个从正式开局验收到结局**（唯一延续下来的硬项）。
    阶段审计已 9/9 跑到 `ended`，但实盘的移动、战斗、增援、随机事件与中途存读档仍待补；只跑审计脚本不算数。建议先 01（最大盘面）与 07（无 RVGK、全程进攻姿态），再 08/09。
 2. **07「完全没有补员」没被执行**（2026-12-13 核对认定为真缺口，未开工）。
-   原文 p.49/p.54 两处「There are no replacements at all」，`hube_rules.NO_REPLACEMENTS` 与包内 `view.scenario.noReplacements` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以 07 每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动，细目见 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`。
-3. **TTW 1.5 舟桥 / 1.5a 渡轮整条缺实现**（同样未开工）。
-   浮桥能力（`abilities: ["pontoon"]`）、TEC 过河费用、1.5b 桥修（`campaign_volga`）都已在，缺的是「战斗模式浮桥单位对相邻 major/minor 河格边造 track bridge」的运行期覆盖层——`terrain_cost.step_cost` 只认静态 `edge.bridge`。可见症状：05 `A19.34` 三条 minor 河边无印刷桥，浮桥停在那儿也不产生渡口。1.5a 的 `state.ferries` 有字段、无消费者。
+   原文 p.49/p.54 两处「There are no replacements at all」，`hube_rules.NO_REPLACEMENTS` 与包内 `view.scenario.noReplacements` 都无读取者；`campaign_replacement_phase._roll_main` 无条件掷 1.7a 主表并入账，`campaign_supply_phase` 有 4 处把段推进到 `variable-replacements`，第 2 回合起 `_skip` 又不让跳，所以 07 每回合都能凭表拿 Eq。修法照 `noRailCap`/`noRvGK` 先例由包字段驱动。
+3. **运行期桥层缺两层**（未开工）：一是**通规 13.8b** 的工程能力架桥降费（`engineering.gd::admits_bridge` 只有资格谓词，`step_cost` 不认工程能力）；二是**专规 1.5** 的 Pontoon Track Bridge（`terrain_cost.gd::admits_pontoon_track_bridge` 只是同义包装，调用者只有测试）。
+   专规 1.5a 渡口与 1.5b 桥修**已在**：`campaign_volga.deploy_ferry / remove_ferry / declare_repair` + `campaign_movement` 的 `ferryCharges`（每渡口 3 RE）、冰面拒绝、阶段与战斗面校验。可见症状：05 `A19.34` 三条 minor 河边无印刷桥，浮桥停着不产生渡口。
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
 5. **专规 4.0 整节**都是可选规则，优先级最最最低；要做也是“专规集的程序”，不影响默认局。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
 
 ## 二、观察项的核对结论（2026-12-13）
 
-三项都查过代码链路，修法与断言写在 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`；其中 07 无补员与 1.5 已升级为「仍开放」。
+三项都查过代码链路，修法与断言写在 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`；其中 07 无补员与桥层已升级为「仍开放」。
 
 - **地图库 D 34/35 的 `seam_dup_of` 为空**：生成器 `p50_build_db.py` 用 4.0 px 阈值配对，D↔B 实测 5.7–5.8 px 未命中；`q230_seam_dedupe.py` 另按 70 px 写 `seam_twin`/`seam_primary`，所以 D 侧只有 twin。248 对孪生格 terrain 逐对相等（0 差异），包内已按 `seam_primary` 去重（01 为 8677），引擎不读 `seam_*`，属数据卫生问题。
-- **其余「无消费者」字段是冗余不是缺口**：`view.scenario.fortresses` 与 `opening.fortresses` 重复；`missionHexRestriction` 由 2.2c 的「无 Luftflotte HQ 即放行」自然覆盖；`offMapAir.hexes`（07）与 `opening.airBases` 的免费整补登记互重；`mapMarkers` 的 Railhead / RVGK / Wrong Gauge / Special Truck Extender 分别由 `opening.railheads`、`opening.rvgkMarkers`、逐边 `mapGraph.railGauge`（14 个错轨格号的铁路边全为 `standard`）、`transport.json::specialExtenders` 承载。只有 `Ge Hube KG`（07 A27.9）待核是开局在图上还是 2.4e 放置。
+- **其余「无消费者」字段是冗余不是缺口**：`view.scenario.fortresses` 与 `opening.fortresses` 重复；`missionHexRestriction` 由 2.2c 的「无 Luftflotte HQ 即放行」自然覆盖；`offMapAir.hexes`（07）与 `opening.airBases` 的免费整补登记互重；`mapMarkers` 的 Railhead / RVGK / Wrong Gauge / Special Truck Extender 分别由 `opening.railheads`、`opening.rvgkMarkers`、逐边 `mapGraph.railGauge`（14 个错轨格号的铁路边全为 `standard`）、`transport.json::specialExtenders` 承载。`Pontoon Track Bridge` 标记按 1.5 原文只是 play aid。
 
 ## 三、已结清摘要
 
 - **通规 L1 / 过河 / 补给**：12.x「1 SP = 4T」口径已全库统一（01–07 合计 172/365/262/106/132/139/267 T）；12.3d 离格 ZOC 阻挡、12.3c 相邻投递、12.3a 轮式计距、12.5a 换面支付燃料、12.5c-C 单独单位燃料时效、4.5b 格级抵消债、4.8a/13.6a 超堆叠收口、5.8a 战略移动判定均已落地并有正反用例。
 - **专规 L2**：RVGK 全链（接缝距离、起点判圈、盘面落点、入盒与最低保有量、免费油阶段）、2.2a 低空扫射收紧为 Ju.87G/Hs.129、2.2f 反坦克轰炸、要塞宣布、图外空军基地、07 一次性 HQ 转移与进攻姿态、03 泥泞终局与补给源、02 第四乌克兰方面军与 Volga 桥逐边状态、04 重建落任意 HQ、06 补给补漏、盘上标记/吨位/运输点接线，全部完成。
+- **KG 标记池**：按剧本原文重排（01–03 四枚；04 Balck+Breith；05 Balck+Hube；06 Vorman+Breith；07 Breith 在池、Hube 开局在 A27.9；08 Hube+Breith），07 的 `mapMarkers` 重复条目已删。09 的 KG 来源在 `scenarios/09-kirovograd-armor-defense/opening.gd` 的另一套数据，正文未在 `_ttw_scenarios_raw.txt` 内，待核。
 - **08 子层**：地图数据库按全图重建（城市名/地形/轨级），防空损失待决持久化、Ju.87G 轰炸值按印面改 17/9、Ju.87D 取消低空扫射资格、天气飞行门禁接通。
 - **工程**：仓库清理（`25f8f89`）、格号写法消歧（`6de06e7`）、专规常量去零（`76f3997`）、文档合并（`790b5a4`）。
 
