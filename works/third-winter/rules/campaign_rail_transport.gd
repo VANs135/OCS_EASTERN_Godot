@@ -26,6 +26,7 @@ const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luf
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
@@ -640,7 +641,11 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 	var ledger := _ledger(next, actor, int(next.get("turn", 1)))
 	(ledger["aboard"] as Array).erase(unit_id)
 	next.railTransport = ledger
-	return Result.success(next)
+	# OCS 9.14b–f：卸货等于该单位进入卸货格，按可攻击单位结算夺取。
+	var entered := CampaignCapture.resolve_entry(next, actor, hex, [unit_id], data)
+	if not entered.ok:
+		return entered
+	return Result.success(entered.value)
 
 
 static func _ledger(state: Dictionary, side: String, turn: int) -> Dictionary:

@@ -34,6 +34,16 @@ static func air_base_capture_loss(die: int, active: bool, after_combat: bool) ->
 	return SpecialCombat.air_base_capture_loss(die, active, after_combat)
 
 
+## §9.14c：只有运输点数（含编内卡车、延补队）参与运输夺取表。
+## 战役盘面的 Air Army HQ 等非战斗标记没有 MA，不能当作运输队掷骰。
+static func _is_transport_point(unit: Dictionary) -> bool:
+	if unit.get("extender") is Dictionary or unit.get("ste") == true:
+		return true
+	if str(unit.get("kind", "")) == "transport":
+		return true
+	return int(unit.get("allowance", 0)) > 0 and str(unit.get("mobility", "")) != ""
+
+
 ## scorpionCaptureAt：探测目标格内属于对方、可被夺取的对象。
 static func capture_at(state: Dictionary, side: String, hex_id: String) -> Dictionary:
 	var owner := _opponent(side)
@@ -45,6 +55,9 @@ static func capture_at(state: Dictionary, side: String, hex_id: String) -> Dicti
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.units[id]
 		if unit.get("combat") == true or str(unit.get("side", "")) != owner:
+			continue
+		# §9.14c 只管运输点数（含编内卡车与延补队）；非运输标记不能套运输夺取表。
+		if not _is_transport_point(unit):
 			continue
 		if str(unit.get("hex", "")) == hex_id:
 			transports.append(id)
@@ -658,7 +671,7 @@ static func _assert_captor(state: Dictionary, side: String, ids: Array) -> Dicti
 		var unit: Dictionary = state.get("units", {}).get(str(id), {})
 		if unit.is_empty() or str(unit.get("side", "")) != side:
 			continue
-		if unit.get("attackCapable") == true and unit.get("reserve") == null:
+		if unit.get("attackCapable") == true and unit.get("reserve") != true:
 			return Result.success(true)
 	return Result.failure("capture_attack_capable",
 		"进入有敌方物资、空军基地或环形工事的格需要一枚可进攻的单位")

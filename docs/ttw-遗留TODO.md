@@ -18,8 +18,6 @@
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
 5. **专规 4.0 整节**都是可选规则，优先级最最最低；要做也是“专规集的程序”，不影响默认局。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
-7. **9.14b–f 战役层进格夺取尚未接线**（2026-12-14 复核发现，独立子系统）。
-   08 的 `capture.gd` 已覆盖补给站、空军基地、环形工事与运输队，并由 `ground_move`／`retreat`／`combat_result`／`overrun`／`kessel`／`airdrop` 消费；但 `campaign_*` 模块没有任何 `Capture` 消费者。`campaign_movement._apply` 只改 `hexControl` 与单位格号，`campaign_combat._enter_target` 也只改控制键，因此 01–07 的敌方补给站、机场、工事、运输点在可攻击单位进格时不会按 9.14b–f 结算夺取。该链路涉及夺取骰、飞机/运输队位移窗口和 UI，需单独立项，未在本轮改动。
 
 ## 二、观察项的核对结论（2026-12-13）
 
@@ -36,6 +34,7 @@
 - **专规 L2**：RVGK 全链（接缝距离、起点判圈、盘面落点、入盒与最低保有量、免费油阶段）、2.2a 低空扫射收紧为 Ju.87G/Hs.129、2.2f 反坦克轰炸、要塞宣布、图外空军基地、07 一次性 HQ 转移与进攻姿态、03 泥泞终局与补给源、02 第四乌克兰方面军与 Volga 桥逐边状态、04 重建落任意 HQ、06 补给补漏、盘上标记/吨位/运输点接线，全部完成。
 - **KG 标记池**：按剧本原文重排（01–03 四枚；04 Balck+Breith；05 Balck+Hube；06 Vorman+Breith；07 Breith 在池、Hube 开局在 A27.9；08 Hube+Breith）。09 的原文（原石译剧本手册 p62–64，扫描页无文本层）**没有 KG 标记可用列表**，已清空其 `kgMarkers`；同日把 `marker_table` 的回落语义改成「未声明才给四枚，显式空表就是没有」，并补 09 的 `noReplacements` / `noRvGK` / `noRailCap`（原文：不进行补员掷骰、不使用 RVGK 区域与指示物、双方铁路运力 0）。07 的 `mapMarkers` 重复条目已删。
 - **08 子层**：地图数据库按全图重建（城市名/地形/轨级），防空损失待决持久化、Ju.87G 轰炸值按印面改 17/9、Ju.87D 取消低空扫射资格、天气飞行门禁接通。
+- **9.14b–f 战役层进格夺取（2026-12-14 已结清）**：新增 `works/third-winter/rules/campaign_capture.gd` 做战役状态与 08 `capture.gd` 的形状适配，复用补给站、运输队、延补队、环形工事、空军基地/停机飞机的既有权衡与自动结清；接入 `campaign_movement` 逐格进入、`campaign_combat` 战后推进/突袭/撤退、`campaign_rail_transport` 卸货。运输点夺取按 9.14c 用 `auto` 结清，混合运输队由自动排序选择；飞机按 9.14f 离开被夺基地、幸存机转 2 倍航程内友方基地并变非激活。`dnieper_movement_cases` 60/60 覆盖补给站、环形工事、空军基地与运输队实移动；08 `capture_cases` 119/119、`capture_menu_cases` 23/23、`series_capture_cases` 28/28、`dnieper_rail_transport_cases` 77/77、`dnieper_combat_cases` 116/116。
 - **工程**：仓库清理（`25f8f89`）、格号写法消歧（`6de06e7`）、专规常量去零（`76f3997`）、文档合并（`790b5a4`）。
 
 ## 四、验收基线

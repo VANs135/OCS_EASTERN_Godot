@@ -21,6 +21,7 @@ const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
@@ -1595,7 +1596,10 @@ static func _finish_defender_result(next: Dictionary, current: Dictionary, data:
 	# 攻方以选项撤退（8.1f）则本阶段移动结束，不再推进。
 	if bool(current.get("overrun", false)):
 		if empty and not bool(current.get("attackerRetreated", false)) and survivors:
-			_enter_target(next, current)
+			var entered := _enter_target(next, current, data)
+			if not entered.ok:
+				return entered
+			next = entered.value
 			CampaignFrontHq.enforce(next, data)
 			CampaignLuftflotte.enforce(next, data)
 		next.erase("combat")
@@ -1949,6 +1953,12 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 	for id: String in moving:
 		if next.opening.units.has(id) and str(next.opening.units[id].get("hex", "")) != "":
 			next.opening.units[id]["hex"] = to
+	# OCS 9.14b–f：撤退进入敌方设施/运输队/机场/工事格时同样结算夺取。
+	var entered := CampaignCapture.resolve_entry(next, side, to, moving, data, false,
+		path.slice(index + 1))
+	if not entered.ok:
+		return entered
+	next = entered.value
 	# TTW 1.5a：舟桥被逼撤退时其渡口立即移除。
 	CampaignVolga.remove_ferries_of(next, moving)
 	CampaignVolga.reconcile_repairs(next, data)
@@ -2013,10 +2023,10 @@ static func _enemy_zoc(state: Dictionary, side: String, data: Dictionary) -> Dic
 
 
 ## 8.0：突袭守方清空后，全体幸存攻击单位无额外成本进入目标格并夺取控制。
-static func _enter_target(next: Dictionary, current: Dictionary) -> void:
+static func _enter_target(next: Dictionary, current: Dictionary, data: Dictionary) -> Dictionary:
 	var target := str(current.get("target", ""))
 	var actor := str(current.get("attacker", ""))
-	var arrived := false
+	var arrived_ids := []
 	for raw: Variant in current.get("attackers", []):
 		var unit_id := str(raw)
 		if not next.opening.units.has(unit_id):
@@ -2025,13 +2035,19 @@ static func _enter_target(next: Dictionary, current: Dictionary) -> void:
 		if str(unit.get("hex", "")) == "":
 			continue
 		unit["hex"] = target
-		arrived = true
-	if arrived:
-		CampaignExtenders.axis_entry(next, actor, [target])
+		arrived_ids.append(unit_id)
 	var controls: Dictionary = next.opening.get("hexControl", {})
 	if controls.has(target):
 		controls[target] = actor
 		next.opening.hexControl = controls
+	# OCS 9.14b–f：战后推进进入目标格时同样结算夺取；空军基地按战后夺取表。
+	var entered := CampaignCapture.resolve_entry(next, actor, target, arrived_ids, data, true)
+	if not entered.ok:
+		return entered
+	next = entered.value
+	if not arrived_ids.is_empty():
+		CampaignExtenders.axis_entry(next, actor, [target])
+	return Result.success(next)
 
 
 ## 进击：攻方幸存单位进入目标格，夺取控制键。
@@ -2066,7 +2082,10 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 			if used > float(CampaignVolga.ADVANCE_RE_LIMIT):
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
-	_enter_target(next, current)
+	var entered := _enter_target(next, current, data)
+	if not entered.ok:
+		return entered
+	next = entered.value
 	# TTW 3.3a-D：敌战斗单位进入方面军 HQ 格时，立即位移到 5 格外的合法铁路格。
 	CampaignFrontHq.enforce(next, data)
 	# TTW 2.2b：苏军战斗单位进入航空队 HQ 10 格内时，立即移走。

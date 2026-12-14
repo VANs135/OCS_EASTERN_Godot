@@ -218,6 +218,153 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 		expect.call(zoc_gone.ok,
 			"4.5b 敌方 ZOC 消失后不再按抵消限制该单位 · %s" % str(zoc_gone.get("errorCode")))
 
+	# 9.14b：地面移动进入敌补给站格，按夺取表结算，不能只改控制。
+	_capture_dump({"expect": expect}, data)
+	_capture_hedgehog({"expect": expect}, data)
+	_capture_airbase({"expect": expect}, data)
+	_capture_transport({"expect": expect}, data)
+
+static func _capture_dump(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record := _record(data)
+	var opened: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-breakout-close", "expectedRevision": record.revision,
+			"action": {"type": "complete-campaign-breakout"}}, data)
+	expect.call(opened.ok, opened.get("errorMessage", "9.14b 前置突破段可结束"))
+	if not opened.ok:
+		return
+	record = opened.value.record
+	var state: Dictionary = record.state
+	state.supplyDumps["axis"]["D59.30"] = 4
+	state.opening.dumps["supply:axis:D59.30"] = {
+		"side": "axis", "tokens": 4, "location": "on-map", "hex": "D59.30",
+	}
+	# 非预备 = reserve 不为 true；false 与缺省都算可进攻，不能只认 null。
+	state.opening.units[UNIT]["reserve"] = false
+	var moved: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-move", "expectedRevision": record.revision,
+			"action": {"type": "move-campaign-ground", "movers": [{"id": UNIT}],
+				"path": ["D59.30"]}}, data)
+	expect.call(moved.ok, moved.get("errorMessage", "9.14b 进入敌补给站仍可移动"))
+	if not moved.ok:
+		return
+	var after: Dictionary = moved.value.record.state
+	expect.call(not (after.supplyDumps.get("axis", {}) as Dictionary).has("D59.30"),
+		"9.14b 敌补给站进格后不再留在原方账上")
+	expect.call(not (after.opening.dumps as Dictionary).has("supply:axis:D59.30"),
+		"9.14b 地图投影的敌补给站同步移除")
+
+
+static func _capture_hedgehog(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record := _record(data)
+	var opened: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-hedge-close", "expectedRevision": record.revision,
+			"action": {"type": "complete-campaign-breakout"}}, data)
+	expect.call(opened.ok, opened.get("errorMessage", "9.14e 前置突破段可结束"))
+	if not opened.ok:
+		return
+	record = opened.value.record
+	var state: Dictionary = record.state
+	(state.opening.hedgehogs as Array).append({"hex": "D59.30", "side": "axis", "level": 2})
+	var moved: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-hedge-move", "expectedRevision": record.revision,
+			"action": {"type": "move-campaign-ground", "movers": [{"id": UNIT}],
+				"path": ["D59.30"]}}, data)
+	expect.call(moved.ok, moved.get("errorMessage", "9.14e 进入敌环形工事仍可移动"))
+	if not moved.ok:
+		return
+	var after: Dictionary = moved.value.record.state
+	var ring: Variant = null
+	for entry: Dictionary in after.opening.hedgehogs:
+		if str(entry.get("hex", "")) == "D59.30":
+			ring = entry
+	expect.call(ring is Dictionary and str((ring as Dictionary).get("side", "")) == "soviet" \
+			and int((ring as Dictionary).get("level", 0)) == 1,
+		"9.14e 环形工事被夺取后按 TTW 1.1b 降一级并翻面")
+
+
+static func _capture_airbase(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record := _record(data)
+	var opened: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-air-close", "expectedRevision": record.revision,
+			"action": {"type": "complete-campaign-breakout"}}, data)
+	expect.call(opened.ok, opened.get("errorMessage", "9.14f 前置突破段可结束"))
+	if not opened.ok:
+		return
+	record = opened.value.record
+	var state: Dictionary = record.state
+	(state.opening.airBases as Array).append({"hex": "D59.30", "side": "axis", "level": 1})
+	var aircraft: Dictionary = {}
+	for piece: Dictionary in state.opening.pieces:
+		if str(piece.get("kind", "")) == "aircraft":
+			aircraft = piece.duplicate(true)
+			break
+	if aircraft.is_empty():
+		expect.call(false, "9.14f 测试飞机可从 01 初设取得")
+		return
+	aircraft["id"] = "air-test:1"
+	aircraft["side"] = "axis"
+	aircraft["location"] = {"kind": "hex", "hex": "D59.30"}
+	(state.opening.pieces as Array).append(aircraft)
+	var moved: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-air-move", "expectedRevision": record.revision,
+			"action": {"type": "move-campaign-ground", "movers": [{"id": UNIT}],
+				"path": ["D59.30"]}}, data)
+	expect.call(moved.ok, moved.get("errorMessage", "9.14f 进入敌空军基地仍可移动"))
+	if not moved.ok:
+		return
+	var after: Dictionary = moved.value.record.state
+	var base_side := ""
+	var aircraft_at: Array = []
+	for base: Dictionary in after.opening.airBases:
+		if str(base.get("hex", "")) == "D59.30":
+			base_side = str(base.get("side", ""))
+	for piece: Dictionary in after.opening.pieces:
+		if str(piece.get("id", "")) == "air-test:1" \
+				and str((piece.get("location", {}) as Dictionary).get("hex", "")) == "D59.30":
+			aircraft_at.append(piece)
+	expect.call(base_side == "soviet", "9.14f 空军基地被夺取后立即改属")
+	expect.call(aircraft_at.is_empty(), "9.14f 停机飞机必须离开被夺取的基地")
+
+
+static func _capture_transport(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record := _record(data)
+	var opened: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-transport-close", "expectedRevision": record.revision,
+			"action": {"type": "complete-campaign-breakout"}}, data)
+	expect.call(opened.ok, opened.get("errorMessage", "9.14c 前置突破段可结束"))
+	if not opened.ok:
+		return
+	record = opened.value.record
+	var state: Dictionary = record.state
+	state.opening.units["axis-transport:test"] = {
+		"side": "axis", "combat": false, "allowance": 45, "mobility": "wheel",
+		"definition": "transport:id:tp_003", "hex": "D59.30", "kind": "transport",
+		"attackCapable": false, "transportCargoTokens": 0, "stepsLost": 0,
+		"fueled": false, "printedSteps": 1,
+	}
+	var moved: Dictionary = Campaign.submit(record, "soviet",
+		{"id": "capture-transport-move", "expectedRevision": record.revision,
+			"action": {"type": "move-campaign-ground", "movers": [{"id": UNIT}],
+				"path": ["D59.30"]}}, data)
+	expect.call(moved.ok, moved.get("errorMessage", "9.14c 进入敌运输队格仍可移动"))
+	if not moved.ok:
+		return
+	var after: Dictionary = moved.value.record.state
+	var transport := after.opening.units.get("axis-transport:test", {}) as Dictionary
+	expect.call(str(transport.get("hex", "")) != "D59.30",
+		"9.14c 原运输队不能留在被进入的格")
+	var reports: Array = after.get("captureHistory", [])
+	expect.call(not reports.is_empty() \
+			and not ((reports[reports.size() - 1] as Dictionary).get("transports", []) as Array).is_empty(),
+		"9.14c 进格触发运输队夺取并记入战报")
+
+
+
+
 static func _record(data: Dictionary) -> Dictionary:
 	var created := Campaign.create_record(data.opening, 9.0, data)
 	var record: Dictionary = created.value

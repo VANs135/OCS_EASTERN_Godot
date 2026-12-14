@@ -24,6 +24,7 @@ const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
@@ -168,6 +169,24 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			_exit_unit(next, actor, unit_id, to.substr(4))
 			continue
 		next.opening.units[unit_id].hex = to
+	# OCS 9.14b–f：逐格进入结算敌方补给站/运输队/空军基地/环形工事。
+	# 先按实际路线把移动单位放到每一格，再进入下一格，保证中途格的夺取也落账。
+	if not transport and not exiting:
+		for index in path.size():
+			var at := str(path[index])
+			if at.begins_with("off:"):
+				continue
+			for unit_id: String in unit_ids:
+				if next.opening.units.has(unit_id):
+					next.opening.units[unit_id].hex = at
+			var entered := CampaignCapture.resolve_entry(next, actor, at, unit_ids, data, false,
+				path.slice(index + 1))
+			if not entered.ok:
+				return entered
+			next = entered.value
+		for unit_id: String in unit_ids:
+			if next.opening.units.has(unit_id):
+				next.opening.units[unit_id].hex = to
 	# TTW 3.2b：轴心战斗单位进入 Air Army HQ 格，标记立即位移。
 	if actor == "axis":
 		next = CampaignAirMission.displace_after_axis_entry(next, data)
