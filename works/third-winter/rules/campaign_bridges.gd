@@ -6,6 +6,10 @@ extends RefCounted
 ##   TTW §1.5 Pontoon Track Bridge —— 朝战斗面的舟桥对所在格相邻的全部大河/小河格边
 ##     形成 track 桥（"as if a track is crossing"），任何友军可用；印刷桥不受影响。
 ## 伏尔加级格边不在此列：1.5a 渡口与 1.5b 修桥走 campaign_volga。
+##
+## 单位字段可能已铺平（01–07 战役层的 opening.units 带 kind/abilities），也可能只留
+## definition（08 对局的 units 现场查编成表），所以工程/舟桥资格都允许回落到
+## `view.catalog.definitions`。
 
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 
@@ -24,26 +28,45 @@ static func engineering_ready(unit: Dictionary) -> bool:
 
 
 ## §13.8a — 只有指挥部与工程兵具备工程能力；其他工兵类单位不算。
-static func has_engineering_ability(unit: Dictionary) -> bool:
+static func has_engineering_ability(unit: Dictionary, definitions: Dictionary = {}) -> bool:
 	if unit.get("combat") != true:
 		return false
-	if str(unit.get("kind", "")) == "hq":
+	if unit_kind(unit, definitions) == "hq":
 		return true
-	var abilities: Variant = unit.get("abilities", [])
-	return abilities is Array and ((abilities as Array).has("engineer") \
-		or (abilities as Array).has("engineering"))
+	var abilities := unit_abilities(unit, definitions)
+	return abilities.has("engineer") or abilities.has("engineering")
 
 
 ## TTW 1.5 — 朝战斗面的舟桥（1.5 原文：whether DG or not）。
-static func pontoon_ready(unit: Dictionary) -> bool:
-	if unit.get("combat") != true or not (str(unit.get("kind", "")) in ["land", "hq"]):
+static func pontoon_ready(unit: Dictionary, definitions: Dictionary = {}) -> bool:
+	if unit.get("combat") != true or not (unit_kind(unit, definitions) in ["land", "hq"]):
 		return false
 	if unit.get("moveMode", false) == true or unit.get("reserve", false) == true:
 		return false
 	if str(unit.get("mode", "combat")) != "combat":
 		return false
-	var abilities: Variant = unit.get("abilities", [])
-	return abilities is Array and (abilities as Array).has("pontoon")
+	return unit_abilities(unit, definitions).has("pontoon")
+
+
+## 单位自身带 kind/abilities 就用自身的，缺了才查编成表（08 对局只带 definition）。
+static func unit_kind(unit: Dictionary, definitions: Dictionary = {}) -> String:
+	if unit.has("kind"):
+		return str(unit.get("kind", ""))
+	var definition: Variant = definitions.get(str(unit.get("definition", "")), null)
+	if definition is Dictionary:
+		return str((definition as Dictionary).get("kind", ""))
+	return ""
+
+
+static func unit_abilities(unit: Dictionary, definitions: Dictionary = {}) -> Array:
+	if unit.has("abilities"):
+		var own: Variant = unit.get("abilities")
+		return own if own is Array else []
+	var definition: Variant = definitions.get(str(unit.get("definition", "")), null)
+	if definition is Dictionary:
+		var listed: Variant = (definition as Dictionary).get("abilities", [])
+		return listed if listed is Array else []
+	return []
 
 
 ## 本步 overlay：键是 edge_key，值见 scripts/rules/series/terrain_cost.gd::step_cost。
@@ -51,13 +74,14 @@ static func pontoon_ready(unit: Dictionary) -> bool:
 ## with_engineering=false 用于补给追溯：13.8b 只对"友军单位进出该格"生效，
 ## 追溯里的假想运输单位不享受架桥降档（12.3d 只并入 6.1 的移动限制）。
 static func overlay(state: Dictionary, graph: Dictionary, side: String, from: String, to: String,
-		with_engineering := true) -> Dictionary:
-	return overlay_from(occupied(state), graph, side, from, to, with_engineering)
+		with_engineering := true, definitions: Dictionary = {}) -> Dictionary:
+	return overlay_from(occupied(state, definitions), graph, side, from, to, with_engineering,
+		definitions)
 
 
 ## 同一判定，但用调用方预先建好的 hex → 单位索引（补给网逐边取费必须这样用，别逐边重建）。
 static func overlay_from(by_hex: Dictionary, graph: Dictionary, side: String, from: String,
-		to: String, with_engineering := true) -> Dictionary:
+		to: String, with_engineering := true, definitions: Dictionary = {}) -> Dictionary:
 	var key := TerrainCost.edge_key(from, to)
 	var edge: Variant = graph.get("edges", {}).get(key, null)
 	if not edge is Dictionary:
@@ -67,19 +91,28 @@ static func overlay_from(by_hex: Dictionary, graph: Dictionary, side: String, fr
 		return {}
 	if (edge as Dictionary).get("bridge") == true:
 		return {}
-	if _has_pontoon(by_hex, side, from) or _has_pontoon(by_hex, side, to):
+	if _has_pontoon(by_hex, side, from, definitions) or _has_pontoon(by_hex, side, to, definitions):
 		return {key: {"bridge": true, "route": TRACK}}
 	if not with_engineering:
 		return {}
-	if _has_engineer(by_hex, side, from) or _has_engineer(by_hex, side, to):
+	if _has_engineer(by_hex, side, from, definitions) or _has_engineer(by_hex, side, to, definitions):
 		return {key: {"river": "minor" if barrier == "major" else "none"}}
 	return {}
 
 
 ## hex → 图上的单位（只索引有格号的）。
-static func occupied(state: Dictionary) -> Dictionary:
+## 08 对局的 playing 盘面把单位放在顶层 `units`，01–07 战役层放在 `opening.units`。
+static func occupied(state: Dictionary, definitions: Dictionary = {}) -> Dictionary:
+	var units: Dictionary = {}
+	var opening: Variant = state.get("opening", null)
+	if str(state.get("kind", "")) == "playing":
+		units = state.get("units", {})
+	elif opening is Dictionary and (opening as Dictionary).get("units") is Dictionary:
+		units = (opening as Dictionary).get("units", {})
+	else:
+		units = state.get("units", {})
 	var by_hex := {}
-	for raw: Variant in state.get("opening", {}).get("units", {}).values():
+	for raw: Variant in units.values():
 		if not raw is Dictionary:
 			continue
 		var unit: Dictionary = raw
@@ -93,29 +126,32 @@ static func occupied(state: Dictionary) -> Dictionary:
 
 
 ## 该格是否有本方朝战斗面的舟桥。
-static func _has_pontoon(by_hex: Dictionary, side: String, hex: String) -> bool:
+static func _has_pontoon(by_hex: Dictionary, side: String, hex: String,
+		definitions: Dictionary = {}) -> bool:
 	for raw: Variant in by_hex.get(hex, []):
 		var unit: Dictionary = raw
-		if str(unit.get("side", "")) == side and pontoon_ready(unit):
+		if str(unit.get("side", "")) == side and pontoon_ready(unit, definitions):
 			return true
 	return false
 
 
 ## 该格是否有本方具备工程能力的单位（13.8b 架桥）。
-static func _has_engineer(by_hex: Dictionary, side: String, hex: String) -> bool:
+static func _has_engineer(by_hex: Dictionary, side: String, hex: String,
+		definitions: Dictionary = {}) -> bool:
 	for raw: Variant in by_hex.get(hex, []):
 		var unit: Dictionary = raw
 		if str(unit.get("side", "")) != side:
 			continue
-		if has_engineering_ability(unit) and engineering_ready(unit):
+		if has_engineering_ability(unit, definitions) and engineering_ready(unit):
 			return true
 	return false
 
 
 ## 舟桥 track 桥的覆盖边（UI/自检用，按单位算）。
-static func pontoon_edges(state: Dictionary, graph: Dictionary, unit: Dictionary) -> Array:
+static func pontoon_edges(state: Dictionary, graph: Dictionary, unit: Dictionary,
+		definitions: Dictionary = {}) -> Array:
 	var edges := []
-	if not pontoon_ready(unit):
+	if not pontoon_ready(unit, definitions):
 		return edges
 	var hex := str(unit.get("hex", ""))
 	if hex == "":

@@ -17,6 +17,7 @@ const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd
 const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const GroundActivity := preload("res://works/third-winter/rules/ground_activity.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const Derivation := preload("res://scripts/rules/series/derivation.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
@@ -64,6 +65,9 @@ static func declare(state: Dictionary, actor: String, action: Dictionary, data: 
 	var airlifted: Array = _airlifted(state)
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" else "dry"
 	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
+	# 13.8b 末句：无桥就无法攻击的格边，可通过架桥能力发动攻击（突袭另受 8.1c 限制，不走 overlay）。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
 	for id: String in attackers:
 		var unit: Dictionary = state.get("units", {}).get(id, {})
 		if unit.is_empty() or unit.get("attackCapable", false) != true or str(unit.get("side", "")) != actor:
@@ -77,7 +81,9 @@ static func declare(state: Dictionary, actor: String, action: Dictionary, data: 
 				and (unit.get("exploit", false) != true or airlifted.has(id)):
 			return Result.failure("combat_attacker_eligible", "未释放预备不能在 exploitation 攻击：%s" % id)
 		if TerrainCost.step_cost(map_graph, str(unit.get("hex", "")), target,
-				str(unit.get("mobility", "wheel")), weather, true, data) == null:
+				str(unit.get("mobility", "wheel")), weather, true, data,
+				{} if overrun else CampaignBridges.overlay_from(bridge_hexes, map_graph, actor,
+					str(unit.get("hex", "")), target, true, definitions)) == null:
 			return Result.failure("combat_attacker_path", "攻方单位无路可达目标格：%s" % id)
 	var defenders: Array = []
 	for id: String in state.get("units", {}):

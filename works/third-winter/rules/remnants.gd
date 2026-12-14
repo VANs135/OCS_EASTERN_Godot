@@ -13,6 +13,7 @@ const GroundMode := preload("res://works/third-winter/rules/ground_mode_actions.
 const Result := preload("res://scripts/core/result.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 ## Scenario booklet p.55 supplies two interchangeable battalions; the first unused printed copy
 ## goes on the board (src/match/scorpion-remnants.ts `scorpionRemnantDefinitions`).
@@ -234,11 +235,14 @@ static func _destinations(state: Dictionary, from_hex: String, data: Dictionary)
 		== "freeze" else "dry"
 	var sources: Array = data.get("view", {}).get("supplySources", {}).get("soviet", [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	# TTW 2.4d 的残部落点是两次正常的地面移动：13.8b 架桥与 1.5 舟桥照常降费。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
 	var near_list: Array = graph.get("neighbors", {}).get(from_hex, [])
 	var out := {}
 	for near: String in near_list:
 		if not _open(state, data, occupied, friendly_combat, sources, zoc, weather,
-				graph, from_hex, near):
+				graph, bridge_hexes, definitions, from_hex, near):
 			continue
 		for hex: String in graph.get("neighbors", {}).get(near, []):
 			if _column(hex) >= _column(from_hex):
@@ -248,7 +252,7 @@ static func _destinations(state: Dictionary, from_hex: String, data: Dictionary)
 			if float(friendly_re.get(hex, 0.0)) + 1.0 > 10.0:
 				continue
 			if not _open(state, data, occupied, friendly_combat, sources, zoc, weather,
-					graph, near, hex):
+					graph, bridge_hexes, definitions, near, hex):
 				continue
 			out[hex] = true
 	var keys: Array = out.keys()
@@ -257,15 +261,17 @@ static func _destinations(state: Dictionary, from_hex: String, data: Dictionary)
 
 
 static func _open(state: Dictionary, data: Dictionary, occupied: Dictionary, friendly_combat: Dictionary,
-		sources: Array, zoc: Array, weather: String, graph: Dictionary, from_hex: String,
-		to_hex: String) -> bool:
+		sources: Array, zoc: Array, weather: String, graph: Dictionary, bridge_hexes: Dictionary,
+		definitions: Dictionary, from_hex: String, to_hex: String) -> bool:
 	if occupied.has(to_hex):
 		return false
 	if sources.has(to_hex):
 		return false
 	if zoc.has(to_hex) and not friendly_combat.has(to_hex):
 		return false
-	return TerrainCost.step_cost(graph, from_hex, to_hex, "leg", weather) != null
+	return TerrainCost.step_cost(graph, from_hex, to_hex, "leg", weather, true, {},
+		CampaignBridges.overlay_from(bridge_hexes, graph, "axis", from_hex, to_hex, true,
+			definitions)) != null
 
 
 ## Soviet-occupied hexes for the occupancy rule (units, air bases, hedgehogs, hex pieces, on-map

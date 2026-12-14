@@ -20,6 +20,7 @@ const Capture := preload("res://works/third-winter/rules/capture.gd")
 const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 ## 每条路线选择窗口最多铺开的合法终点数。
 const ROUTE_OPTION_LIMIT := 24
@@ -254,8 +255,14 @@ static func _passable(state: Dictionary, side: String, from: String, to: String,
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" \
 			else "dry"
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	# 9.12 撤退是"无计划的移动"：13.8b 架桥与 1.5 舟桥同样把河面变成可过（无桥则禁入）。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
+	var overlay: Dictionary = CampaignBridges.overlay_from(bridge_hexes, graph, side, from, to, true,
+		definitions)
 	for counter: Dictionary in counters:
-		if TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "wheel")), weather) == null:
+		if TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "wheel")), weather, true,
+				{}, overlay) == null:
 			return false
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.units[id]

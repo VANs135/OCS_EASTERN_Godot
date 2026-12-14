@@ -11,6 +11,7 @@ const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_
 const CampaignRail := preload("res://works/third-winter/rules/campaign_rail.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 
 const BOXES := ["RVGK-1", "RVGK-2"]
@@ -835,8 +836,8 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 	var weather := str(ctx.get("weather", "dry"))
 	if weather == "thaw":
 		return false
-	return _reach_within(ctx.get("graph", {}), neighbors, blocked, mobility, weather, from_hex,
-		marker, budget, data)
+	return _reach_within(side, ctx.get("graph", {}), neighbors, blocked, mobility, weather, from_hex,
+		marker, budget, data, ctx.get("bridge", {}), ctx.get("definitions", {}))
 
 
 ## 同一条命令/同一次渲染内共用：阻挡格、邻接表、标记格追溯结果只算一遍。
@@ -848,6 +849,7 @@ static func reach_context(state: Dictionary, data: Dictionary, side: String, mar
 	var weather_state: Variant = state.get("weather")
 	if weather_state is Dictionary:
 		weather = str((weather_state as Dictionary).get("ground", "dry"))
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	return {
 		"graph": graph,
 		"neighbors": neighbors,
@@ -855,13 +857,16 @@ static func reach_context(state: Dictionary, data: Dictionary, side: String, mar
 		"marker": marker,
 		"weather": weather,
 		"trace": trace_cache if trace_cache is Dictionary else {},
+		# 5.8 战略模式并不限于沿路，仍按地形取费：13.8b 架桥与 1.5 舟桥照常降费。
+		"bridge": CampaignBridges.occupied(state, definitions),
+		"definitions": definitions,
 	}
 
 
 ## 战略模式走位：按地形取费做有界 Dijkstra，越出 MA 的一律不入堆，碰到标记格即返回。
-static func _reach_within(graph: Dictionary, neighbors: Dictionary, blocked: Dictionary,
+static func _reach_within(side: String, graph: Dictionary, neighbors: Dictionary, blocked: Dictionary,
 		mobility: String, weather: String, from_hex: String, marker: String, budget: float,
-		data: Dictionary) -> bool:
+		data: Dictionary, bridge_hexes: Dictionary = {}, definitions: Dictionary = {}) -> bool:
 	var best := {from_hex: 0.0}
 	var heap: Array = [[0.0, from_hex]]
 	while not heap.is_empty():
@@ -874,7 +879,8 @@ static func _reach_within(graph: Dictionary, neighbors: Dictionary, blocked: Dic
 			var to := str(raw)
 			if blocked.has(to):
 				continue
-			var step: Variant = TerrainCost.step_cost(graph, at, to, mobility, weather, true, data)
+			var step: Variant = TerrainCost.step_cost(graph, at, to, mobility, weather, true, data,
+				CampaignBridges.overlay_from(bridge_hexes, graph, side, at, to, true, definitions))
 			if step == null or step is String:
 				continue
 			var total := spent + float(step)

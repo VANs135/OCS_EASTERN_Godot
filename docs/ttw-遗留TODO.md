@@ -13,6 +13,7 @@
    `scripts/rules/series/terrain_cost.gd::step_cost` / `trace_step_cost` 增加末位可选 `overlay`（缺省空，现有调用不变）；新增 `works/third-winter/rules/campaign_bridges.gd` 按这一步现算：13.8a 资格（指挥部/工程兵、战斗面、非预备，DG 朝战斗面也算）、13.8b 大河降小河/小河降无额外消耗（只对友军进出该格生效）、1.5 舟桥对相邻 major/minor 格边出 track 桥（离格或翻面即消失，印刷桥与伏尔加级不参与）。接入 `campaign_movement` 两处取费；overrun 不加 overlay（13.8b 明文）。
    追溯口径（12.3d「6.1 节包含的所有移动限制都适用」）：舟桥是图上桥，追溯可过；13.8b 只管单位进出，追溯不吃降档。用例 `tests/cases/campaign_bridge_cases.gd`；05 `A19.34` 三条 minor 边实图核对通过。
    实测影响（01）：苏军舟桥 9 枚（D48.27／D48.30／D50.11×2／D49.6／B34.8／B17.17／B12.16 等）成桥后，开局在补给从 489/491 变为 491/491，`D48.27→D53.25` 的轮式距离与 `D47.22→D50.27` 的履带拖取都落回 5 格内；摘掉舟桥则全部回到旧值，可确认差异只来自 1.5。
+   **其余取费点（2026-12-14）**：08 的 `ground_move`（移动）、`retreat`（9.12 无计划移动）、`kessel`（2.3a 正常地面移动）、`remnants`（2.4d）、`combat` 攻击可达性（13.8b 末句，overrun 仍空表）与战役 `campaign_rvgk._reach_within`（5.8 战略不限于沿路）全部接上同一 overlay。08 单位只带 `definition`，资格回落到 `view.catalog.definitions`；`occupied` 兼容 `kind=="playing"` 的顶层 `units` 与战役层 `opening.units`。`overrun` 依 8.1c 明文不加；`campaign_hedgehogs` 建造半径与 `campaign_front_barrage` 指挥半径是距离度量，不接。用例 23→33 条，含 08 实库 `s3.16→s3.17`（leg 1.0/2.0、wheel 3.0/6.0）。
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
 5. **专规 4.0 整节**都是可选规则，优先级最最最低；要做也是“专规集的程序”，不影响默认局。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。

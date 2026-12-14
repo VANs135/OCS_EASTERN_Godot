@@ -12,6 +12,7 @@ const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 
 ## OCS v4.3 §6.1 / §14.8c — one normal single-counter ground move of src/match/scorpion-movement.ts.
@@ -163,6 +164,9 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，不能移走最后一个战斗单位")
 	if continuation and paused.get("enteredHex") == true and wheel and unnegated.has(from):
 		return _refuse("movement_zoc", "卡车进入敌方控制区后不能继续移动")
+	# OCS v4.3 §13.8b 架桥 + TTW 1.5 舟桥：08 的单位只带 definition，资格回落到编成表。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
 	var spent := 0.0
 	for index in path.size():
 		var to: String = path[index]
@@ -176,7 +180,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# OCS 5.8a：战略模式不得进入敌方 ZOC（原始，不看友方抵消）。
 		if strategic and enemy_zoc.has(to):
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方控制区")
-		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data)
+		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data,
+			CampaignBridges.overlay_from(bridge_hexes, graph, actor, from, to, true, definitions))
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。

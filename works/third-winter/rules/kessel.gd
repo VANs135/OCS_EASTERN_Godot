@@ -10,6 +10,7 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcement_board.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 const SLOTS := [
 	{"definition": "hq:id:4150", "originalId": "setup:hq:id:4150:1"},
@@ -165,12 +166,16 @@ static func move_check(state: Dictionary, side: String, action: Dictionary, data
 	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" else "dry"
+	# TTW 2.3a 的 Kessel 行军是正常的地面移动：13.8b 架桥与 1.5 舟桥照常降费。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
 	var from := str(unit.get("hex", ""))
 	for index in path.size():
 		var to: String = path[index]
 		if ReinforcementBoard.hex_distance(str(headquarters.get("hex", "")), to) > 2:
 			return Result.failure("kessel_distance", "每个进入格都须在 Kessel 司令部两格内")
-		var step: Variant = TerrainCost.step_cost(graph, from, to, "leg", weather)
+		var step: Variant = TerrainCost.step_cost(graph, from, to, "leg", weather, true, {},
+			CampaignBridges.overlay_from(bridge_hexes, graph, side, from, to, true, definitions))
 		if step == null or enemy_combat.has(to) or enemy_sources.has(to):
 			return Result.failure("kessel_blocked", "Kessel 行军不能进入受阻地形、敌战斗格或敌补给源")
 		if index < path.size() - 1 and (step is String or unnegated.has(to)):

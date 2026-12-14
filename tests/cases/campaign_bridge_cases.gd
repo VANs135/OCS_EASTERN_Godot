@@ -5,6 +5,7 @@ extends RefCounted
 
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const Bridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
+const JsonFile := preload("res://scripts/data/json_file.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -14,6 +15,8 @@ static func run(ctx: Dictionary) -> void:
 	_check_minor_downgrade(expect)
 	_check_untouched_edges(expect)
 	_check_trace(expect)
+	_check_definition_fallback(expect)
+	_check_scorpion_board(expect)
 
 
 ## 大连河：无桥不可通行 → 工程兵降为小河 4 → 舟桥按 track 1。
@@ -134,3 +137,53 @@ static func _state(units: Array) -> Dictionary:
 	for index in units.size():
 		indexed["u%d" % index] = units[index]
 	return {"opening": {"units": indexed}}
+
+
+## 08 对局的单位只带 definition，工程/舟桥资格要回落到编成表（13.8a）。
+static func _check_definition_fallback(expect: Callable) -> void:
+	var graph := _graph("major")
+	var definitions := {"hq:x": {"kind": "hq", "abilities": ["aa_mod", "engineering", "hq"]},
+		"land:x": {"kind": "land", "abilities": ["pontoon"]}}
+	var hq := {"side": "axis", "combat": true, "definition": "hq:x", "hex": "a1", "mode": "combat",
+		"moveMode": false, "reserve": false}
+	expect.call(Bridges.unit_kind(hq, definitions) == "hq", "编成表回落的 kind 是 hq")
+	expect.call(Bridges.has_engineering_ability(hq, definitions), "只带 definition 的指挥部有工程能力")
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a1", "a2", true, definitions)
+		== {"a1|a2": {"river": "minor"}}, "playing 盘面的 definition 单位也能降档")
+	hq["moveMode"] = true
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a1", "a2", true, definitions).is_empty(),
+		"翻到移动面即失能")
+	var own := _unit("land", "a2")
+	own["abilities"] = ["pontoon"]
+	expect.call(Bridges.overlay(_playing([own]), graph, "axis", "a1", "a2")
+		== {"a1|a2": {"bridge": true, "route": "track"}}, "单位自带 abilities 时按自身字段判")
+
+
+## 08 实库：s3.16 的苏军指挥部挨着小河，降档后 s3.16→s3.17 只算格内 1。
+static func _check_scorpion_board(expect: Callable) -> void:
+	var loaded := JsonFile.read(
+		ProjectSettings.globalize_path("res://").trim_suffix("/") \
+		+ "/works/third-winter/data/packs/08-opening-data.json")
+	expect.call(loaded.get("ok", false), "08 初设包可读")
+	if not loaded.get("ok", false):
+		return
+	var data: Dictionary = loaded.value.document
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var state: Dictionary = {"opening": {"units": data.get("opening", {}).get("units", {}).duplicate(true)}}
+	expect.call(Bridges.overlay(state, graph, "soviet", "s3.16", "s3.17", true, definitions)
+		== {"s3.16|s3.17": {"river": "none"}}, "08 s3.16 的指挥部把小河格边降为无额外消耗")
+	expect.call(TerrainCost.step_cost(graph, "s3.16", "s3.17", "leg", "dry", true, data,
+		{"s3.16|s3.17": {"river": "none"}}) == 1.0, "降档后只算格内 1 MP")
+	expect.call(TerrainCost.step_cost(graph, "s3.16", "s3.17", "leg", "dry", true, data) == 2.0,
+		"不降档时小河格边另加")
+	state.opening.units["setup:hq:id:2530:1"]["moveMode"] = true
+	expect.call(Bridges.overlay(state, graph, "soviet", "s3.16", "s3.17", true, definitions).is_empty(),
+		"该指挥部翻面后桥消失")
+
+
+static func _playing(units: Array) -> Dictionary:
+	var indexed := {}
+	for index in units.size():
+		indexed["u%d" % index] = units[index]
+	return {"kind": "playing", "units": indexed}
