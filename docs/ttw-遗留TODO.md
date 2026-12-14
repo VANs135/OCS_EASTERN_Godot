@@ -18,6 +18,8 @@
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
 5. **专规 4.0 整节**都是可选规则，优先级最最最低；要做也是“专规集的程序”，不影响默认局。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
+7. **9.14b–f 战役层进格夺取尚未接线**（2026-12-14 复核发现，独立子系统）。
+   08 的 `capture.gd` 已覆盖补给站、空军基地、环形工事与运输队，并由 `ground_move`／`retreat`／`combat_result`／`overrun`／`kessel`／`airdrop` 消费；但 `campaign_*` 模块没有任何 `Capture` 消费者。`campaign_movement._apply` 只改 `hexControl` 与单位格号，`campaign_combat._enter_target` 也只改控制键，因此 01–07 的敌方补给站、机场、工事、运输点在可攻击单位进格时不会按 9.14b–f 结算夺取。该链路涉及夺取骰、飞机/运输队位移窗口和 UI，需单独立项，未在本轮改动。
 
 ## 二、观察项的核对结论（2026-12-13）
 
