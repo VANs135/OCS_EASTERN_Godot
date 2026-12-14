@@ -276,6 +276,9 @@ static func absorb(state: Dictionary, side: String, action: Dictionary, data: Di
 		return Result.failure("breakdown_absorb", "只能吸收本方拆分单位")
 	if str(parent.get("hex", "")) != str(detached.get("hex", "")):
 		return Result.failure("breakdown_absorb_hex", "拆分单位必须与母单位同格")
+	# 20.0a：段末只能并回本阶段拆出的单位，不能把普通 1 RE 同型算子当拆分单位吸收。
+	if not (state.get("breakdownDetached", []) as Array).has(detached_id):
+		return Result.failure("breakdown_absorb_tracked", "只能吸收本阶段拆出的单位")
 	if not can_absorb(parent, detached):
 		return Result.failure("breakdown_absorb_flags", "模式或行动值不一致，不能吸收")
 	var definition := str(detached.get("definition", ""))

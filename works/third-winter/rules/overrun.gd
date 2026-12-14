@@ -72,7 +72,7 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 	var target_reason := SeriesOverrun.target_refusal(origin, target, neighbors, has_defender,
 		enemy_sources.has(target))
 	if target_reason == "enemy_source":
-		return Result.failure("overrun_target", "敌方补给源格不能作为突袭目标")
+		return Result.failure("overrun_target", "TTW S08 p.54 禁止进入敌方图缘补给源格")
 	if target_reason == "defender":
 		return Result.failure("overrun_target", "突袭目标格须有敌战斗算子：%s" % target)
 	if target_reason != "":
@@ -109,13 +109,11 @@ static func declare(state: Dictionary, side: String, action: Dictionary, data: D
 		return declared
 	var next: Dictionary = declared.value
 	var ids: Array = action.get("attackers", [])
-	for id: String in ids:
-		remaining[id] = int(remaining.get(id, 0))
 	next["overrunMarch"] = {"remaining": remaining, "enteredHex": false}
 	var activity: Dictionary = next.get("groundActivity", {}).duplicate(true)
 	var spent: Dictionary = activity.get("spent", {}).duplicate()
 	for id: String in ids:
-		spent[id] = int(spent.get(id, 0)) + cost
+		spent[id] = float(spent.get(id, 0)) + float(cost)
 	activity["spent"] = spent
 	next["groundActivity"] = activity
 	var moved: Array = next.get("moved", []).duplicate()
@@ -175,7 +173,7 @@ static func continue_check(state: Dictionary, side: String, action: Dictionary, 
 				step = float(step) + 1.0
 			if SeriesOverrun.remaining_refusal(remaining.get(id, 0), step):
 				return Result.failure("overrun_path", "突袭余量不足以走到该格：%s" % id)
-			remaining[id] = int(remaining.get(id, 0)) - int(step)
+			remaining[id] = float(remaining.get(id, 0)) - float(step)
 		from = to
 	return Result.success({"path": path, "remaining": remaining})
 
@@ -197,7 +195,7 @@ static func continue_apply(state: Dictionary, side: String, action: Dictionary, 
 	var activity: Dictionary = state.get("groundActivity", {}).duplicate(true)
 	var spent: Dictionary = activity.get("spent", {}).duplicate()
 	for id: String in ids:
-		spent[id] = int(spent.get(id, 0)) + int(before.get(id, 0)) - int(checked.value.remaining.get(id, 0))
+		spent[id] = float(spent.get(id, 0)) + float(before.get(id, 0)) - float(checked.value.remaining.get(id, 0))
 	activity["spent"] = spent
 	state["groundActivity"] = activity
 	var working := state
@@ -215,11 +213,11 @@ static func continue_apply(state: Dictionary, side: String, action: Dictionary, 
 	return Result.success(state)
 
 
-static func _remaining(state: Dictionary, id: String, unit: Dictionary) -> int:
+static func _remaining(state: Dictionary, id: String, unit: Dictionary) -> float:
 	var march: Variant = state.get("overrunMarch")
 	if march is Dictionary and (march as Dictionary).get("remaining", {}).has(id):
-		return int((march as Dictionary).remaining[id])
-	return int(unit.get("allowance", 0))
+		return float((march as Dictionary).remaining[id])
+	return float(unit.get("allowance", 0))
 
 
 static func _has_phase_barrage(state: Dictionary) -> bool:

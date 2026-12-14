@@ -31,9 +31,9 @@ static func captured_amount(quantity: int, category: String, die: int) -> int:
 	return int(roundf(float(quantity) * float(percents[die - 1]) / 100.0))
 
 
-## airBaseCaptureLoss：OCS 9.14f 的夺取表判定由通规模块给出。
-static func air_base_capture_loss(die: int, active: bool, after_combat: bool) -> bool:
-	return SpecialCombat.air_base_capture_loss(die, active, after_combat)
+## airBaseCaptureLoss：OCS 9.14f 要求每架飞机掷两枚骰，roll2d6 为两骰之和。
+static func air_base_capture_loss(roll2d6: int, active: bool, after_combat: bool) -> bool:
+	return SpecialCombat.air_base_capture_loss(roll2d6, active, after_combat)
 
 
 ## §9.14c：只有运输点数（含编内卡车、延补队）参与运输夺取表。
@@ -217,7 +217,11 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 			var air_die: Variant = _roll(cursor)
 			if air_die is Dictionary:
 				return air_die
-			var loss := air_base_capture_loss(int(air_die), piece.get("active") == true, after_combat)
+			var air_die2: Variant = _roll(cursor)
+			if air_die2 is Dictionary:
+				return air_die2
+			var air_roll := int(air_die) + int(air_die2)
+			var loss := air_base_capture_loss(air_roll, piece.get("active") == true, after_combat)
 			# 9.14f：幸存飞机一律变非激活；掷出损失的再减编一点。
 			var moved_piece: Dictionary = piece.duplicate(true)
 			moved_piece["active"] = false
@@ -226,7 +230,7 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 			var destinations: Array = []
 			if not (loss and piece.get("reduced") == true):
 				destinations = air_destinations(piece, reduced, hex_id, air_bases, data)
-			aircraft_report.append({"id": piece_id, "die": int(air_die), "loss": loss,
+			aircraft_report.append({"id": piece_id, "die": air_roll, "loss": loss,
 				"eliminated": destinations.is_empty()})
 			if destinations.is_empty():
 				moved_piece["location"] = {"kind": "dead-pile"}

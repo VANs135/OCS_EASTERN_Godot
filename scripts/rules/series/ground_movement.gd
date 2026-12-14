@@ -47,16 +47,20 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 		return Result.failure("move:outside", "出发格超出剧本的地面行动范围")
 	var blocked := {}
 	var friends := {}
+	# §4.8c-A：只有可攻击单位能进入敌方非战斗单位/设施格并按 9.14 结算；
+	# 敌方战斗单位始终阻挡普通移动。
+	var can_enter_enemy_noncombat: bool = unit.get("attackCapable", false)
 	for piece: Dictionary in state.units.values():
 		if piece.side != side:
-			blocked[piece.hex] = true
+			if piece.get("combat", false) or not can_enter_enemy_noncombat:
+				blocked[piece.hex] = true
 		elif piece.get("combat", false):
 			friends[piece.hex] = true
 	for site: Dictionary in state.dumps.values():
-		if site.side != side and site.tokens > 0:
+		if site.side != side and site.tokens > 0 and not can_enter_enemy_noncombat:
 			blocked[site.hex] = true
 	for hex: String in state.get("openingAirbases", {}):
-		if state.openingAirbases[hex].side != side:
+		if state.openingAirbases[hex].side != side and not can_enter_enemy_noncombat:
 			blocked[hex] = true
 	var stops := {}
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":

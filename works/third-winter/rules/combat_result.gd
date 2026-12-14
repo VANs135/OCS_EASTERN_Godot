@@ -395,7 +395,7 @@ static func _finish_overrun(state: Dictionary, combat: Dictionary, empty: bool, 
 		if unit == null:
 			continue
 		survivors.append(id)
-		remaining[id] = int((march as Dictionary).get("remaining", {}).get(id, unit.get("allowance", 0)))
+		remaining[id] = float((march as Dictionary).get("remaining", {}).get(id, unit.get("allowance", 0)))
 	var next: Dictionary = state.duplicate(true)
 	next["combat"] = null
 	if survivors.is_empty() or combat.get("attackerRetreated", false) == true:

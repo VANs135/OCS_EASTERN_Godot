@@ -61,9 +61,9 @@ static func resolve_air_base_capture(modified_roll: int) -> String:
 	return "no_loss" if modified_roll >= AIR_BASE_CAPTURE_NO_LOSS_MIN else "step_loss"
 
 
-## 9.14f：骰面 +（激活 2）+（战后 2）后查表；保留给只掷单骰的调用方。
-static func air_base_capture_loss(die: int, active: bool, after_combat: bool) -> bool:
-	var modified := die + (AIR_BASE_CAPTURE_ACTIVE_SHIFT if active else 0) \
+## 9.14f：骰面（两枚骰之和）+（激活 2）+（战后 2）后查表。
+static func air_base_capture_loss(roll2d6: int, active: bool, after_combat: bool) -> bool:
+	var modified := roll2d6 + (AIR_BASE_CAPTURE_ACTIVE_SHIFT if active else 0) \
 		+ (AIR_BASE_CAPTURE_AFTER_COMBAT_SHIFT if after_combat else 0)
 	return resolve_air_base_capture(modified) == "step_loss"
 
@@ -241,6 +241,8 @@ static func resolve_special_combat(input: Dictionary) -> Dictionary:
 			var drm := AIR_BASE_CAPTURE_AFTER_COMBAT_SHIFT \
 				if input.get("capturedByAdvanceAfterCombat", false) == true else 0
 			for plane: Dictionary in aircraft_input:
+				if not plane.has("roll2d6"):
+					return Result.failure("9.14f", "missingAircraftRoll:%s" % str(plane.get("id", "")))
 				var modified_roll := int(plane.get("roll2d6", 0)) \
 					+ (AIR_BASE_CAPTURE_ACTIVE_SHIFT if plane.get("active", false) == true else 0) + drm
 				var capture_result := resolve_air_base_capture(modified_roll)

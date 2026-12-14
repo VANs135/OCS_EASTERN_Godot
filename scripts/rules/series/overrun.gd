@@ -109,7 +109,9 @@ static func same_origin(origin: String, hex: String) -> bool:
 	return origin == "" or origin == hex
 
 
-## OCS v4.3 §8.1b/8.1d — 目标须相邻、有敌战斗单位；敌方补给源格除外。
+## OCS v4.3 §8.1b/8.1d — 目标须相邻且格内有敌战斗单位。
+## `enemy_source` 是作品层可选 veto（例如 TTW S08 p.54 禁止进入敌方图缘补给源格），
+## 通规 8.1 本身没有“敌补给源格除外”的禁令，调用方不传即不生效。
 static func target_refusal(origin: String, target: String, neighbors: Dictionary,
 		defender_present: bool, enemy_source := false) -> String:
 	if target == "" or not (neighbors.get(origin, []) as Array).has(target):
@@ -143,7 +145,8 @@ static func continuation_refusal(unit: Dictionary) -> String:
 	return fuel_refusal(unit)
 
 
-## OCS v4.3 §8.1d — 不能进入敌战斗格或敌补给源。
+## OCS v4.3 §8.1d — 续走只被敌战斗格阻断。`enemy_sources` 同为作品层可选 veto
+## （TTW S08 p.54）；通规本身不把敌补给源当障碍，9.14c 允许进格夺取。
 static func path_blocked(to: String, enemy_combat: Array, enemy_sources: Array) -> bool:
 	return enemy_combat.has(to) or enemy_sources.has(to)
 
@@ -153,6 +156,8 @@ static func wheel_zoc_blocked(mobility: String, from: String, unnegated: Array) 
 	return UnitModel.normalize_mobility(mobility) == "wheel" and unnegated.has(from)
 
 
-## 余量不足以支付该步。
+## 余量不足以支付该步。MP 可为 0.5 的倍数（§4.1），不能先截成整数再比。
 static func remaining_refusal(remaining: Variant, step: Variant) -> bool:
-	return not (step is int or step is float) or int(remaining) < int(step)
+	if not (remaining is int or remaining is float) or not (step is int or step is float):
+		return true
+	return float(remaining) < float(step)

@@ -116,6 +116,13 @@ static func _absorb(ctx: Dictionary, bundle: Dictionary) -> void:
 	expect.call(windowed.get("breakdownAbsorb") is Dictionary, "会话建立拆分吸收窗口")
 	expect.call((windowed.breakdownAbsorb.obligations as Array).size() == 1,
 		"窗口列出一条母单位义务")
+	var rogue := windowed.duplicate(true)
+	var rogue_id := "breakdown:rogue"
+	rogue.units[rogue_id] = windowed.units[child_id].duplicate(true)
+	var rogue_result := Breakdown.absorb(rogue, "soviet",
+		{"parentId": PARENT, "breakdownId": rogue_id}, bundle)
+	expect.call(not rogue_result.ok and rogue_result.get("errorCode") == "breakdown_absorb_tracked",
+		"20.0a 不能把未拆出的普通同型 1 RE 单位并回母单位")
 	var menu: Array = ScorpionView.menu_entries(windowed, "soviet", {}, bundle)
 	expect.call(_count_type(menu, "absorb-breakdown") == 1, "窗口侧栏只列吸收条目")
 	var blocked := _submit(windowed, bundle, {"type": "complete-movement"}, 2)

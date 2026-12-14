@@ -24,6 +24,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_unnegated_zoc_stops_wheel(expect)
 	_test_strategic_zoc(expect)
 	_test_strategic_trace(expect)
+	_test_attack_capable_enters_enemy_noncombat(expect)
 
 
 ## §4.5b：起点格与终点格不算用掉抵消，中间穿过已抵消的敌方 ZOC 格才算；账记在格上，
@@ -129,6 +130,22 @@ static func _test_strategic_trace(expect: Callable) -> void:
 	fresh.units["m"]["mode"] = "strat"
 	var fed := GroundMovement.move(fresh, "soviet", "m", E, _board({E: true}))
 	expect.call(fed.ok, fed.get("errorMessage", "12.6e 战略模式可在有追溯补给的格结束移动"))
+
+
+## §4.8c-A：可攻击单位可以进入敌方非战斗单位格并按 9.14 结算；不可攻击单位不能进入。
+static func _test_attack_capable_enters_enemy_noncombat(expect: Callable) -> void:
+	var state := _state()
+	var board := _board()
+	state.units["n"] = {"id": "n", "side": "axis", "hex": E, "combat": false,
+		"attackCapable": false, "mobility": "leg", "allowance": 0}
+	var plan := GroundMovement.plan(state, "soviet", "m", board)
+	expect.call(plan.ok and (plan.value.paths as Dictionary).has(E),
+		"4.8c-A 可攻击单位可进入敌方非战斗单位格")
+	var weak := state.duplicate(true)
+	weak.units["m"]["attackCapable"] = false
+	var weak_plan := GroundMovement.plan(weak, "soviet", "m", board)
+	expect.call(weak_plan.ok and not (weak_plan.value.paths as Dictionary).has(E),
+		"4.8c-A 不可攻击单位不能进入敌方非战斗单位格")
 
 
 static func _unit_unit(id: String, side: String, hex: String, mobility: String, mode: String) -> Dictionary:
