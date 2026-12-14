@@ -16,7 +16,7 @@ $catalog = Get-Content $catalogPath -Raw | ConvertFrom-Json
 # 目录里偶有 "4.4.c" 这种把子条款写成第三段的写法（PDF 抽行所致），统一归一到 "4.4c"。
 $keys = @($catalog.PSObject.Properties.Name | ForEach-Object {
     if ($_ -match '^(\d+)\.(\d+)\.([a-z])$') { "$($Matches[1]).$($Matches[2])$($Matches[3])" } else { $_ }
-})
+} | Select-Object -Unique)
 
 function ClauseKey([string]$n) {
     if ($n -notmatch '^(\d+)\.(\d+)([a-z]?)$') { return @(999, 999, '') }
@@ -81,7 +81,7 @@ Get-ChildItem -Path (Join-Path $root 'scripts\rules\series') -Recurse -File -Fil
 # 结构性条款：x.0 是各章总起（无判据可落）；13.7b 是可选的编队标记战雾规则
 # （原文"如果双方玩家同意"，本作专规未采纳），两者不计入缺口。
 $structural = @($keys | Where-Object { $_ -match '^\d+\.0$' } | Sort-Object) + @('13.7b')
-$covered = SortClauses @($cited.Keys)
+$covered = SortClauses @($cited.Keys | Where-Object { $keys -contains $_ })
 $uncovered = @($keys | Where-Object { -not $cited.ContainsKey($_) })
 $exempt = SortClauses @($uncovered | Where-Object { $structural -contains $_ })
 $missing = SortClauses @($uncovered | Where-Object { $structural -notcontains $_ })
