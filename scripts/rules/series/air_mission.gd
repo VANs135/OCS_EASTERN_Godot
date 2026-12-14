@@ -14,7 +14,7 @@ const AirBase := preload("res://scripts/rules/series/airbase.gd")
 
 ## §14.2e — 任务在哪个环节结算：轰炸类在轰炸环节，其余在移动环节。
 const MISSION_SEGMENTS := {
-	"barrage": "barrage", "strafing": "barrage", "trainbusting": "barrage",
+	"barrage": "barrage", "strafing": PhaseNames.MOVEMENT, "trainbusting": "barrage",
 	"interception": PhaseNames.MOVEMENT, "fighter-sweep": PhaseNames.MOVEMENT, "hip-shoot": PhaseNames.MOVEMENT,
 	"base-transfer": PhaseNames.MOVEMENT, "transport": PhaseNames.MOVEMENT, "air-drop": PhaseNames.MOVEMENT,
 }

@@ -80,11 +80,11 @@ static func cargo_ok(is_sp: bool, in_movement_mode: bool, walk_mp: int) -> bool:
 
 
 ## §14.9d — 被空运的战斗单位最多花一半 MA；反应阶段再折半（1/4）。
-## 返回该阶段允许消耗的 MP。
-static func airlifted_mp_allowance(walk_mp: int, phase: String) -> int:
-	var half := int(floor(float(walk_mp) / 2.0))
+## §4.2 — 移动力上限的小数不取整，故 7MA 的一半是 3.5MP，不是 3MP。
+static func airlifted_mp_allowance(walk_mp: int, phase: String) -> float:
+	var half := float(walk_mp) / 2.0
 	if phase == PhaseNames.REACTION:
-		return int(floor(float(half) / 2.0))
+		return half / 2.0
 	return half
 
 

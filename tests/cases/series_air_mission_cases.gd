@@ -48,6 +48,7 @@ static func _test_stacking(expect: Callable) -> void:
 static func _test_segments(expect: Callable) -> void:
 	expect.call(SeriesAirMission.mission_segment("barrage") == "barrage", "轰炸在轰炸环节")
 	expect.call(SeriesAirMission.mission_segment("trainbusting") == "barrage", "运输破坏在轰炸环节")
+	expect.call(SeriesAirMission.mission_segment("strafing") == "movement", "低空扫射在移动环节（14.7d）")
 	expect.call(SeriesAirMission.mission_segment("transport") == "movement", "空运在移动环节")
 	expect.call(SeriesAirMission.mission_segment("air-drop") == "movement", "空投在移动环节")
 	expect.call(SeriesAirMission.mission_segment("base-transfer") == "movement", "基地转移在移动环节")

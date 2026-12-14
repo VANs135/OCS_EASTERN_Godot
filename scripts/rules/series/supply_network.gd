@@ -349,15 +349,14 @@ func trace(hex: String, mobility := "wheel") -> Array:
 			seen[source] = true
 			options.append({"kind": "direct", "from": hex, "source": source})
 	# OCS 12.3c：最后一条格边不耗 MP。起点被压制时（12.3d 拦“离开该格”）本格根本不能起算，
-	# 只能整条路径从相邻格算起；相邻格必须是真能拖到补给站（draw_sources 非空），
-	# 不能是「相邻格自己也只靠相邻取得补给」，否则同一条规则连用两次。
+	# 只能整条路径从相邻格算起；相邻格必须是真能拖到补给站，且它自己不能再靠“相邻通融”
+	# 取得补给（否则同一条规则连用两次）。因此这里只认相邻格自身 5MP 内**直达**的补给源，
+	# 不再让 `matching` 把补给源的相邻格也算进来。
 	# 配对关系写进 `adjacent`，与 has_trace 的覆盖同口径。
 	if suppressed:
 		for near: String in _neighbors_of(hex):
 			var step := str(near)
-			if not _trace_ok(step, mobility):
-				continue
-			for source: String in draw_sources(step, mobility):
+			for source: String in _source_targets.matching_exact(reach(step, 5.0, mobility)):
 				if seen.has(source):
 					continue
 				seen[source] = true

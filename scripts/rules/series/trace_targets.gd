@@ -47,3 +47,13 @@ func matching(within: Dictionary) -> Array:
 	for index: int in order:
 		result.append(_ids[index])
 	return result
+
+
+## 只匹配目标格本身，不把目标的相邻格算进来。用于必须排除“相邻通融”的场景，
+## 例如 12.3c 已经在该格用过一次相邻之后，不能再借该格的相邻续一次。
+func matching_exact(within: Dictionary) -> Array:
+	var result := []
+	for id: String in _ids:
+		if within.has(id):
+			result.append(id)
+	return result

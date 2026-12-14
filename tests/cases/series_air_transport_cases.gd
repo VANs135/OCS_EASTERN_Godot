@@ -65,9 +65,10 @@ static func _test_cargo_and_mp(expect: Callable) -> void:
 	expect.call(SeriesAirTransport.cargo_ok(false, true, 10), "移动面 MA 10 可空运")
 	expect.call(not SeriesAirTransport.cargo_ok(false, true, 11), "移动面 MA 11 不能空运")
 	expect.call(not SeriesAirTransport.cargo_ok(false, false, 10), "未处于移动面不能空运")
-	expect.call(SeriesAirTransport.airlifted_mp_allowance(10, "movement") == 5, "移动阶段可花一半 MA")
-	expect.call(SeriesAirTransport.airlifted_mp_allowance(10, "reaction") == 2, "反应阶段再折半即 1/4 MA")
-	expect.call(SeriesAirTransport.airlifted_mp_allowance(7, "movement") == 3, "7MA 取整为 3MP")
+	expect.call(SeriesAirTransport.airlifted_mp_allowance(10, "movement") == 5.0, "移动阶段可花一半 MA")
+	expect.call(SeriesAirTransport.airlifted_mp_allowance(10, "reaction") == 2.5, "反应阶段再折半即 1/4 MA")
+	expect.call(SeriesAirTransport.airlifted_mp_allowance(7, "movement") == 3.5, "7MA 一半为 3.5MP，4.2 不取整")
+	expect.call(SeriesAirTransport.airlifted_mp_allowance(7, "reaction") == 1.75, "7MA 反应阶段为 1.75MP")
 
 
 static func _test_unload_limit(expect: Callable) -> void:

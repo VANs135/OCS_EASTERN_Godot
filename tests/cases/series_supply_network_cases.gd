@@ -53,8 +53,12 @@ static func _test_hq_adjacency_once(expect: Callable) -> void:
 static func _test_single_adjacency(expect: Callable) -> void:
 	var net := SupplyNetwork.new(_board(), _state([A], [E]))
 	expect.call(not net.can_draw(A, E, "wheel"), "12.3c 相邻通融只算一次：15 MP 的链条拖不到")
+	expect.call(not net.has_trace(A, "wheel"), "12.3d 受压制格不能借相邻格再借一次相邻")
+	expect.call(net.trace(A, "wheel").is_empty(), "12.3c 受压制格的来源枚举也不得叠两次相邻")
 	var near := SupplyNetwork.new(_board(), _state([A], [X]))
 	expect.call(near.can_draw(A, X, "wheel"), "12.3d 受压制起点可以按 12.3c 从相邻格取到紧邻的站")
+	var one_edge := SupplyNetwork.new(_board(), _state([A], [Y]))
+	expect.call(one_edge.has_trace(A, "wheel"), "12.3c 相邻格自身 5MP 直达的源仍可供给受压制格")
 
 
 ## 覆盖（has_trace）说“有补给”，路径枚举（trace）必须能给出同一个来源。
