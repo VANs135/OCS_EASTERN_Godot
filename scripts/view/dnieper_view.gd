@@ -15,6 +15,7 @@ const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
@@ -88,8 +89,12 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			if str(row.get("hex", "")) == selected_hex:
 				stack.append(row)
 	var actions := _actions(record, data, selection, viewer, rebuild)
-	actions.append_array(_fortress_rows(state, data, viewer, selection, int(record.revision)))
-	actions.append_array(_front_assignments(state, data, viewer, unit_id, int(record.revision)))
+	# 夺取窗口期间只留分配行，其它阶段行不加（会话层同样会拒）。
+	var capture_queue: Variant = state.get("capturePending")
+	var capture_blocked: bool = capture_queue is Array and not (capture_queue as Array).is_empty()
+	if not capture_blocked:
+		actions.append_array(_fortress_rows(state, data, viewer, selection, int(record.revision)))
+		actions.append_array(_front_assignments(state, data, viewer, unit_id, int(record.revision)))
 	var rvgk_boxes: Dictionary = CampaignRvgk.contents(state, data, viewer)
 	var hex_table: Dictionary = data.view.get("hexLayout", {})
 	for box_id: String in (rvgk_boxes.get("boxes", {}) as Dictionary):
@@ -369,6 +374,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	var state: Dictionary = record.state
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase", ""))
+	# OCS v4.3 §9.14c：进格夺取的拥有者分配窗口。它是阻塞状态，先于战斗面板。
+	var capture_pending: Variant = state.get("capturePending")
+	if capture_pending is Array and not (capture_pending as Array).is_empty():
+		return _capture_rows(state, data, viewer, revision)
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary:
 		return result_controls(state, data, viewer, revision)
@@ -747,6 +756,41 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			"label": "结束清整（换手/下一回合）",
 			"actions": [{"type": "complete-campaign-cleanup"}]}]
 	return []
+
+
+## OCS v4.3 §9.14c：进格夺取的拥有者分配窗口。等待方只看到提示，不给任何可提交动作；
+## 拥有者按"哪一枚先吃夺取量"逐行列候选，位移格由规则层的最近合法格填好。
+static func _capture_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	var queue: Array = state.capturePending
+	var first: Dictionary = queue[0]
+	var hex := str(first.get("hex", ""))
+	var owner := str(first.get("owner", ""))
+	var queued := "" if queue.size() <= 1 else "（另有 %d 处待安排）" % (queue.size() - 1)
+	if owner != viewer:
+		var owner_label := str(ScorpionView.SIDE_NAMES.get(owner, owner))
+		return [{"key": "action:%d:capture-wait" % revision, "group": "夺取位移",
+			"label": "等待%s安排 %s 的夺取位移%s" % [owner_label, hex, queued], "actions": []}]
+	var candidates: Array = CampaignCapture.settle_actions(state, data)
+	if candidates.is_empty():
+		return [{"key": "action:%d:capture-blocked" % revision, "group": "夺取位移",
+			"label": "%s 的夺取位移没有合法落位%s" % [hex, queued], "actions": []}]
+	var rows: Array = []
+	for index in candidates.size():
+		var action: Dictionary = candidates[index]
+		var subject := str(action.get("subject", ""))
+		var label := "按候选顺序安排 %s 的夺取位移" % hex
+		if subject != "":
+			label = "由 %s 优先承担夺取（%s）" % [_short_unit(subject), hex]
+		if index == 0:
+			label += queued
+		rows.append({"key": "action:%d:capture-settle-%d" % [revision, index],
+			"group": "夺取位移", "label": label, "actions": [action]})
+	return rows
+
+
+static func _short_unit(unit_id: String) -> String:
+	var at := unit_id.rfind(":")
+	return unit_id.substr(at + 1) if at >= 0 else unit_id
 
 
 ## 待决结果与地形选择同时出现在侧栏和目标格菜单。

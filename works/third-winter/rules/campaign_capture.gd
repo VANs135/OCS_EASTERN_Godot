@@ -4,12 +4,16 @@ extends RefCounted
 ## 08 盘面已有完整的 `capture.gd`；本文件只做状态形状适配，不复制夺取表：
 ## 战役 `opening.units/pieces/airBases/hedgehogs` + `supplyDumps`
 ## ↔ 08 的 `units/pieces/airBases/hedgehogs` + `dumps`。
-## 战役盘面没有夺取位移窗口，运输队/飞机/延补队按 08 的自动排序一次结清；
-## 若自动排序无法合法落位，则按 Result.failure 拒绝本次进入，不静默吞掉。
+## §9.14c 把"哪些运输点数被夺取、哪些被转移"交给拥有者玩家：需要选择时，
+## `Capture.resolve_entry` 以 player 口径挂起，本文件把挂起项排进
+## `state.capturePending`，由原属方用 `settle-campaign-capture` 逐条结清。
+## 自动能唯一确定的（无运输队、单落点飞机）仍当场结清，不留空窗口。
 
 const Result := preload("res://scripts/core/result.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+
+const TYPE_SETTLE := "settle-campaign-capture"
 
 
 ## 逐格进入结算；hexes 按实际进入顺序排列，route 传后续路线给运输队自动位移避让。
@@ -42,14 +46,84 @@ static func resolve_entry(state: Dictionary, side: String, hex: String, ids: Arr
 		return Result.success(state)
 	var capture_data := _capture_data(data)
 	var outcome := Capture.resolve_entry(adapter, side, hex, ids, capture_data, after_combat,
-		route, "auto")
+		route, "player")
 	if not outcome.ok:
 		return outcome
 	var settled: Dictionary = outcome.value
-	if settled.get("capture") != null:
-		return Result.failure("campaign_capture_window",
-			"战役盘面没有夺取位移窗口，自动排序未能结清")
-	return Result.success(_sync_back(state, settled, data))
+	var capture: Variant = settled.get("capture")
+	if capture != null:
+		# 自动排序至少要给得出合法落位，否则这次进入根本收不了场，直接拒绝。
+		var probe: Dictionary = Capture.automatic_order(capture, settled, capture_data, route)
+		if probe.has("error"):
+			return Result.failure(str(probe.get("error", "")), str(probe.get("message", "")))
+	var synced := _sync_back(state, settled, data)
+	if capture != null:
+		var queue: Array = (synced.get("capturePending", []) as Array).duplicate(true)
+		queue.append({
+			"capture": capture,
+			"historyIndex": (synced.get("captureHistory", []) as Array).size() - 1,
+			"hex": hex,
+			"owner": str((capture as Dictionary).get("owner", "")),
+			"actor": side,
+			"route": route,
+		})
+		synced["capturePending"] = queue
+	return Result.success(synced)
+
+
+## 当前待决的第一条夺取（没有则 null）。
+static func pending(state: Dictionary) -> Variant:
+	var queue: Variant = state.get("capturePending")
+	if queue is Array and not (queue as Array).is_empty():
+		return (queue as Array)[0]
+	return null
+
+
+## §9.14c 结清：原属方为每个受影响运输队给出夺取量/转移格；飞机与延补队同窗口。
+static func settle(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var first: Variant = pending(state)
+	if not (first is Dictionary):
+		return Result.failure("capture_missing", "当前没有待决的进格夺取")
+	var entry: Dictionary = first
+	if str(entry.get("owner", "")) != actor:
+		return Result.failure("capture_settle_owner", "须由原属方选择位移与配属")
+	var adapter := _capture_state(state)
+	adapter["capture"] = entry.get("capture")
+	var outcome := Capture.settle(adapter, actor, action, _capture_data(data),
+		int(entry.get("historyIndex", -1)))
+	if not outcome.ok:
+		return outcome
+	var synced := _sync_back(state, outcome.value, data)
+	var queue: Array = (synced.get("capturePending", []) as Array).duplicate(true)
+	if not queue.is_empty():
+		queue.remove_at(0)
+	synced["capturePending"] = queue
+	return Result.success(synced)
+
+
+## 把当前待决夺取展开成可直接提交的 settle 动作体；第一项是默认候选，
+## 其后每组按成员先后各给一套候选（9.14c 的拥有者选择：由谁先吃夺取量、谁整队转移）。
+static func settle_actions(state: Dictionary, data: Dictionary, limit := 8) -> Array:
+	var first: Variant = pending(state)
+	if not (first is Dictionary):
+		return []
+	var entry: Dictionary = first
+	var adapter := _capture_state(state)
+	adapter["capture"] = entry.get("capture")
+	var capture_data := _capture_data(data)
+	var orders := Capture.order_candidates(entry.get("capture"), adapter, capture_data,
+		entry.get("route", []), limit)
+	var out: Array = []
+	for order: Dictionary in orders:
+		out.append({
+			"type": TYPE_SETTLE,
+			"aircraft": order.get("aircraft", []),
+			"transports": order.get("transports", []),
+			"extenders": order.get("extenders", []),
+			"subject": str(order.get("subject", "")),
+			"groupIndex": int(order.get("groupIndex", -1)),
+		})
+	return out
 
 
 ## §9.14b–f：有敌方补给站、运输队、空军基地、停机飞机或环形工事才算有夺取物。

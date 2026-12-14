@@ -2013,9 +2013,9 @@ static func _append_capture_menu(state: Dictionary, side: String, data: Dictiona
 		menu.append({"label": "等待%s安排夺取位移 %s" % [owner_label, hex_id], "group": "位移",
 			"actions": []})
 		return
-	var order := Capture.automatic_order(capture, state, data)
-	if order.has("error"):
-		menu.append({"label": "夺取位移 %s · 需人工分配（面板待设计）" % hex_id, "group": "位移",
+	var orders: Array = Capture.order_candidates(capture, state, data)
+	if orders.is_empty():
+		menu.append({"label": "夺取位移 %s · 需人工分配（没有合法落位）" % hex_id, "group": "位移",
 			"actions": []})
 		return
 	var aircraft: Array = capture.get("aircraft", [])
@@ -2045,15 +2045,23 @@ static func _append_capture_menu(state: Dictionary, side: String, data: Dictiona
 				menu.append({"label": "安置夺取飞机 %s" % " · ".join(parts), "group": "位移",
 					"actions": [{"type": "settle-capture", "aircraft": combo, "transports": []}]})
 			return
-	var filled: Array = order.get("aircraft", [])
-	var transports: Array = order.get("transports", [])
-	var extenders: Array = order.get("extenders", [])
-	var summary := "%d 枚飞机、%d 支运输队" % [filled.size(), transports.size()]
-	if not extenders.is_empty():
-		summary += "、%d 枚延补队" % extenders.size()
-	menu.append({"label": "安排夺取位移 %s · 按候选顺序填好（%s）" % [hex_id, summary], "group": "位移",
-		"actions": [{"type": "settle-capture", "aircraft": filled, "transports": transports,
-			"extenders": extenders}]})
+	# 9.14c：混合运输队由拥有者决定"哪些被夺取、哪些被转移"。
+	# 默认候选之外，每组再给"由某一枚独自吃下整组夺取量"的行，玩家点哪行就按哪套配属。
+	for order_row: Dictionary in orders:
+		var filled: Array = order_row.get("aircraft", [])
+		var transports: Array = order_row.get("transports", [])
+		var extenders: Array = order_row.get("extenders", [])
+		var subject := str(order_row.get("subject", ""))
+		var label := "安排夺取位移 %s · 按候选顺序（%d 枚飞机、%d 支运输队" % [
+			hex_id, filled.size(), transports.size()]
+		if not extenders.is_empty():
+			label += "、%d 枚延补队" % extenders.size()
+		label += "）"
+		if subject != "":
+			label = "由 %s 优先承担夺取（%s）" % [subject.substr(subject.rfind(":") + 1), hex_id]
+		menu.append({"label": label, "group": "位移",
+			"actions": [{"type": "settle-capture", "aircraft": filled, "transports": transports,
+				"extenders": extenders}]})
 
 
 static func _capture_combinations(entries: Array, index: int, picked: Array, out: Array, limit: int) -> void:

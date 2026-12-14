@@ -21,6 +21,7 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
@@ -320,6 +321,15 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 static func _apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
 	var kind := str(action.get("type", ""))
 	var cursor: Dictionary = state.get("cursor", {})
+	# OCS v4.3 §9.14c：待决的进格夺取由原属方安排"哪些被夺取、哪些被转移"，
+	# 窗口不结清前其它命令一律拒绝（与 5.7b 的守方补给同构）。
+	var capture_pending: Variant = state.get("capturePending")
+	if capture_pending is Array and not (capture_pending as Array).is_empty():
+		if kind != CampaignCapture.TYPE_SETTLE:
+			return Result.failure("capture_pending", "先安排进格夺取的位移")
+		return CampaignCapture.settle(state, actor, action, data)
+	if kind == CampaignCapture.TYPE_SETTLE:
+		return CampaignCapture.settle(state, actor, action, data)
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \

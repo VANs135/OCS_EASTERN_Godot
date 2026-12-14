@@ -6,6 +6,8 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
+const Capture := preload("res://works/third-winter/rules/capture.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
@@ -223,6 +225,7 @@ static func _check_zoc_negation(expect: Callable, data: Dictionary) -> void:
 	_capture_hedgehog({"expect": expect}, data)
 	_capture_airbase({"expect": expect}, data)
 	_capture_transport({"expect": expect}, data)
+	_capture_transport_choice({"expect": expect}, data)
 
 static func _capture_dump(ctx: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
@@ -317,15 +320,30 @@ static func _capture_airbase(ctx: Dictionary, data: Dictionary) -> void:
 		return
 	var after: Dictionary = moved.value.record.state
 	var base_side := ""
-	var aircraft_at: Array = []
 	for base: Dictionary in after.opening.airBases:
 		if str(base.get("hex", "")) == "D59.30":
 			base_side = str(base.get("side", ""))
-	for piece: Dictionary in after.opening.pieces:
+	expect.call(base_side == "soviet", "9.14f 空军基地被夺取后立即改属")
+	# 9.14f 的落点由原属方选：多落点时挂起，唯一落点时才当场结清。
+	var closed: Dictionary = after
+	var pending: Array = after.get("capturePending", [])
+	if not pending.is_empty():
+		var actions: Array = CampaignCapture.settle_actions(after, data)
+		expect.call(not actions.is_empty(), "9.14f 给得出合法的飞机落点候选")
+		if actions.is_empty():
+			return
+		var settled: Dictionary = Campaign.submit(moved.value.record, "axis",
+			{"id": "capture-air-settle", "expectedRevision": moved.value.record.revision,
+				"action": actions[0]}, data)
+		expect.call(settled.ok, settled.get("errorMessage", "9.14f 原属方可以安排飞机落点"))
+		if not settled.ok:
+			return
+		closed = settled.value.record.state
+	var aircraft_at: Array = []
+	for piece: Dictionary in closed.opening.pieces:
 		if str(piece.get("id", "")) == "air-test:1" \
 				and str((piece.get("location", {}) as Dictionary).get("hex", "")) == "D59.30":
 			aircraft_at.append(piece)
-	expect.call(base_side == "soviet", "9.14f 空军基地被夺取后立即改属")
 	expect.call(aircraft_at.is_empty(), "9.14f 停机飞机必须离开被夺取的基地")
 
 
@@ -354,13 +372,75 @@ static func _capture_transport(ctx: Dictionary, data: Dictionary) -> void:
 	if not moved.ok:
 		return
 	var after: Dictionary = moved.value.record.state
-	var transport := after.opening.units.get("axis-transport:test", {}) as Dictionary
-	expect.call(str(transport.get("hex", "")) != "D59.30",
-		"9.14c 原运输队不能留在被进入的格")
-	var reports: Array = after.get("captureHistory", [])
+	var pending: Array = after.get("capturePending", [])
+	expect.call(pending.size() == 1, "9.14c 进入敌运输队格把分配挂起，等拥有者决定")
+	if pending.is_empty():
+		return
+	var parked := after.opening.units.get("axis-transport:test", {}) as Dictionary
+	expect.call(str(parked.get("hex", "")) == "D59.30", "9.14c 挂起期间运输队仍留在原格")
+	var actions: Array = CampaignCapture.settle_actions(after, data)
+	expect.call(not actions.is_empty(), "9.14c 给得出可提交的分配候选")
+	if actions.is_empty():
+		return
+	# 视图：拥有者看到分配行，夺取方只看到等待提示。
+	var owner_view := DnieperView.project(moved.value.record, {}, data, "axis")
+	expect.call(_has_row(owner_view, "settle-campaign-capture"), "9.14c 拥有者视图给出分配行")
+	var captor_view := DnieperView.project(moved.value.record, {}, data, "soviet")
+	expect.call(not _has_row(captor_view, "settle-campaign-capture"), "9.14c 夺取方视图不给分配行")
+	# 窗口未结清时，其它命令一律拒绝；结清只能由原属方提交。
+	var blocked: Dictionary = Campaign.submit(moved.value.record, "soviet",
+		{"id": "capture-transport-blocked", "expectedRevision": moved.value.record.revision,
+			"action": {"type": "move-campaign-ground", "movers": [{"id": UNIT}],
+				"path": ["D59.29"]}}, data)
+	expect.call(not blocked.ok and blocked.errorCode == "capture_pending",
+		"9.14c 夺取窗口未结清时其它命令被拒")
+	var wrong: Dictionary = Campaign.submit(moved.value.record, "soviet",
+		{"id": "capture-transport-wrong-seat", "expectedRevision": moved.value.record.revision,
+			"action": actions[0]}, data)
+	expect.call(not wrong.ok and wrong.errorCode == "capture_settle_owner",
+		"9.14c 只能由原属方结清夺取")
+	var settled: Dictionary = Campaign.submit(moved.value.record, "axis",
+		{"id": "capture-transport-settle", "expectedRevision": moved.value.record.revision,
+			"action": actions[0]}, data)
+	expect.call(settled.ok, settled.get("errorMessage", "9.14c 原属方可以结清夺取"))
+	if not settled.ok:
+		return
+	var closed: Dictionary = settled.value.record.state
+	expect.call((closed.get("capturePending", []) as Array).is_empty(), "9.14c 结清后窗口关闭")
+	var transport := closed.opening.units.get("axis-transport:test", {}) as Dictionary
+	expect.call(str(transport.get("hex", "")) != "D59.30", "9.14c 原运输队不能留在被进入的格")
+	var reports: Array = closed.get("captureHistory", [])
 	expect.call(not reports.is_empty() \
 			and not ((reports[reports.size() - 1] as Dictionary).get("transports", []) as Array).is_empty(),
 		"9.14c 进格触发运输队夺取并记入战报")
+
+
+## 9.14c 原文：不同运输点数混在一起时，由拥有者决定哪些被夺取、哪些被转移。
+## 这里直接给 `Capture.order_candidates` 一副固定牌面，避免依赖夺取骰。
+static func _capture_transport_choice(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var capture := {"hex": "D59.30", "captor": "soviet", "owner": "axis", "aircraft": [],
+		"transports": [{"kind": "trucks", "die": 3, "points": 3, "tokens": 0, "members": [
+			{"id": "mix:a", "points": 3, "tokens": 0},
+			{"id": "mix:b", "points": 5, "tokens": 0}]}]}
+	var orders: Array = Capture.order_candidates(capture, {"units": {}}, data)
+	expect.call(orders.size() >= 2, "9.14c 混合运输队给出默认候选与换承担者候选")
+	if orders.size() < 2:
+		return
+	var by_subject := {}
+	for order: Dictionary in orders:
+		by_subject[str(order.get("subject", ""))] = order
+	expect.call(by_subject.has("mix:b"), "9.14c 可选由第二枚承担夺取")
+	if not by_subject.has("mix:b"):
+		return
+	var chosen: Dictionary = by_subject["mix:b"]
+	var taken := {}
+	for row: Dictionary in chosen.get("transports", []):
+		taken[str(row.get("id", ""))] = int(row.get("takenPoints", -1))
+	expect.call(int(taken.get("mix:b", -1)) == 3 and int(taken.get("mix:a", -1)) == 0,
+		"9.14c 选定的成员吃下整组夺取量，另一枚全数转移")
+	var default: Dictionary = by_subject.get("", {})
+	expect.call(not default.is_empty(), "9.14c 默认候选仍按 id 序排列")
 
 
 

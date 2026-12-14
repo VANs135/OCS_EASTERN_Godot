@@ -144,6 +144,24 @@ static func _settle_rejections(ctx: Dictionary, fixture: Dictionary, bundle: Dic
 				"displacedTo": "s21.10"}]}, bundle)
 		expect.call(not too_far.ok and too_far.get("errorCode") in ["capture_settle_displacement"],
 			"剩余运输队不能位移到投递距离外")
+	# 战役层会把多条夺取排队结算：战报必须按捕获项索引回写，不能写到"最后一条"上。
+	var order: Dictionary = Capture.automatic_order(capture, state, bundle)
+	if order.has("error"):
+		expect.call(false, "排队结算用例前置：自动排序可给出候选")
+		return
+	var queued: Dictionary = state.duplicate(true)
+	(queued.captureHistory as Array).append({"hex": "sentinel"})
+	var settled: Dictionary = Capture.settle(queued, "soviet",
+		{"aircraft": order.get("aircraft", []), "transports": order.get("transports", []),
+			"extenders": order.get("extenders", [])}, bundle, 0)
+	expect.call(settled.ok, "按捕获项索引结算成功")
+	if not settled.ok:
+		return
+	var history: Array = settled.value.get("captureHistory", [])
+	expect.call(history.size() == 2 \
+			and (history[0] as Dictionary).has("transportAllocation") \
+			and not (history[1] as Dictionary).has("transportAllocation"),
+		"战报回写到本次夺取的条目，不改后一条")
 
 
 ## 会话守卫：夺取窗口未结算时其它命令一律被拒，settle-capture 交给规则层。

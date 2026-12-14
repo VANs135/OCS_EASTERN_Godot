@@ -275,6 +275,10 @@ func _actor() -> String:
 	if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
 			or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
 		# 反应阶段由非行动方操作（OCS 2.2），其余阶段沿用当前行动方。
+		# 9.14c：进格夺取的分配窗口交给原属方，镜头与提交座位都跟着切换。
+		var capture_queue: Variant = _record.state.get("capturePending")
+		if capture_queue is Array and not (capture_queue as Array).is_empty():
+			return str((capture_queue[0] as Dictionary).get("owner", ""))
 		var pending: Variant = _record.state.get("barrage")
 		if pending is Dictionary and pending.get("kind") == "front":
 			return str(pending.defender)

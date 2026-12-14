@@ -299,8 +299,9 @@ static func needs_choice(capture: Dictionary) -> bool:
 
 ## automaticScorpionCaptureOrder：默认策略下由原属方自动排序位移——先避开危险，
 ## 再取距离近的，最后按 id 字典序。危险 = 2×（夺取方战斗算子所在格）+ 1×（还在路线上的格）。
+## priority 按运输队组下标指定"先吃夺取量"的成员 id（9.14c 的拥有者选择，见 order_candidates）。
 static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictionary,
-		route: Array = []) -> Dictionary:
+		route: Array = [], priority := {}) -> Dictionary:
 	var captor := str(capture.get("captor", ""))
 	var blocked: Dictionary = {}
 	for id: String in state.get("units", {}):
@@ -334,7 +335,9 @@ static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictio
 		aircraft.append({"id": str(entry.get("id", "")), "destination": destination})
 	var all_hexes: Array = (data.get("view", {}).get("mapGraph", {}).get("neighbors", {}) as Dictionary).keys()
 	var transports: Array = []
-	for group: Dictionary in capture.get("transports", []):
+	var groups: Array = capture.get("transports", [])
+	for group_index in groups.size():
+		var group: Dictionary = groups[group_index]
 		var kind := str(group.get("kind", ""))
 		var candidates: Array = []
 		for at: Variant in all_hexes:
@@ -343,8 +346,16 @@ static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictio
 		var destination := _nearest_base(candidates, from, blocked, route_hexes)
 		var points := int(group.get("points", 0))
 		var tokens := int(group.get("tokens", 0))
+		var preferred: Array = priority.get(str(group_index), [])
+		var rank := {}
+		for order_index in preferred.size():
+			rank[str(preferred[order_index])] = order_index
 		var members: Array = (group.get("members", []) as Array).duplicate(true)
 		members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var a_rank: int = int(rank.get(str(a.get("id", "")), 999))
+			var b_rank: int = int(rank.get(str(b.get("id", "")), 999))
+			if a_rank != b_rank:
+				return a_rank < b_rank
 			return str(a.get("id", "")) < str(b.get("id", "")))
 		for member: Dictionary in members:
 			var member_points := int(member.get("points", 0))
@@ -369,6 +380,60 @@ static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictio
 			return {"error": "capture_settle_extender", "message": "延补队没有可用的崩溃落点"}
 		extenders.append({"id": str(entry.get("id", "")), "destination": destination})
 	return {"aircraft": aircraft, "transports": transports, "extenders": extenders}
+
+
+## §9.14c：不同运输点数混在一组时由拥有者决定"哪些被夺取、哪些被转移"。
+## 贪心分配只由成员先后决定，所以把选择体面化成"成员先后"的若干套候选：
+## 第一套是按 id 序的默认候选，随后每组把成员的所有排列各给一行（受 limit 约束），
+## 让原属方挑由谁先吃夺取量、谁整队转移。
+## 位移格沿用自动排序的最近合法格——规则允许任意合法格，敌方单位/ZOC/禁入地形都不影响转移。
+static func order_candidates(capture: Dictionary, state: Dictionary, data: Dictionary,
+		route: Array = [], limit := 8) -> Array:
+	var base := automatic_order(capture, state, data, route)
+	if base.has("error"):
+		return []
+	base["subject"] = ""
+	base["groupIndex"] = -1
+	var out: Array = [base]
+	var groups: Array = capture.get("transports", [])
+	for group_index in groups.size():
+		var group: Dictionary = groups[group_index]
+		if int(group.get("points", 0)) <= 0 and int(group.get("tokens", 0)) <= 0:
+			continue
+		var ids: Array = []
+		for member: Dictionary in group.get("members", []):
+			ids.append(str(member.get("id", "")))
+		if ids.size() < 2:
+			continue
+		var orders: Array = []
+		_permutations(ids, [], orders, limit)
+		for ordered: Array in orders:
+			if ordered == ids:
+				continue
+			var alt := automatic_order(capture, state, data, route, {str(group_index): ordered})
+			if alt.has("error"):
+				continue
+			alt["subject"] = str(ordered[0])
+			alt["groupIndex"] = group_index
+			out.append(alt)
+			if out.size() >= limit:
+				return out
+	return out
+
+
+## 成员排列（取前 limit 套即可，运输队同格很少超过三四枚）。
+static func _permutations(ids: Array, picked: Array, out: Array, limit: int) -> void:
+	if out.size() >= limit:
+		return
+	if picked.size() == ids.size():
+		out.append(picked.duplicate())
+		return
+	for id: Variant in ids:
+		if picked.has(id):
+			continue
+		picked.append(id)
+		_permutations(ids, picked, out, limit)
+		picked.pop_back()
 
 
 ## 自动排序用的最近格：危险低优先、距离近次之、id 字典序兜底。
@@ -406,8 +471,10 @@ static func record_control(state: Dictionary, side: String, hex_id: String, data
 
 
 ## settleScorpionCapture：原属方为每个受影响运输队给出「夺取/留下」配属与剩余位移格。
-## 本轮实现运输队配属与整队位移；飞机与 Extender 位移仍显式拒绝，不猜数值。
-static func settle(state: Dictionary, side: String, action: Dictionary, data: Dictionary) -> Dictionary:
+## history_index 指向本次夺取写下的战报条目：战役层会把多条夺取排队结算，
+## 不能用"最后一条"，否则战报会被写到后一次夺取的记录上。
+static func settle(state: Dictionary, side: String, action: Dictionary, data: Dictionary,
+		history_index := -1) -> Dictionary:
 	var capture: Variant = state.get("capture")
 	if capture == null:
 		return Result.failure("capture_missing", "当前没有待决的进格夺取")
@@ -531,7 +598,10 @@ static func settle(state: Dictionary, side: String, action: Dictionary, data: Di
 		settled["pieces"] = pieces
 	var history: Array = settled.get("captureHistory", [])
 	if history.size() > 0:
-		var latest: Dictionary = (history[history.size() - 1] as Dictionary).duplicate(true)
+		var at := history_index
+		if at < 0 or at >= history.size():
+			at = history.size() - 1
+		var latest: Dictionary = (history[at] as Dictionary).duplicate(true)
 		if not choices.is_empty():
 			latest["transportAllocation"] = choices
 		if not chosen_aircraft.is_empty():
@@ -543,7 +613,7 @@ static func settle(state: Dictionary, side: String, action: Dictionary, data: Di
 				record["displacedTo"] = selected_extenders.get(str(entry.get("id", "")), "")
 				displaced.append(record)
 			latest["extenders"] = displaced
-		history[history.size() - 1] = latest
+		history[at] = latest
 		settled["captureHistory"] = history
 	return Result.success(settled)
 
