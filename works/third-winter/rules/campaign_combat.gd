@@ -1741,6 +1741,7 @@ static func _mark_destroyed(state: Dictionary, unit_id: String) -> void:
 
 
 ## 自动选路：按出发格分组，BFS 找到恰好 distance 步的路径（避开战斗开始时敌占格）。
+## 9.12c：整组无共同路线时，按单位拆分；只消灭自身也无路的单位，其余单位继续成组/单独撤退。
 static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array, distance: int,
 		combat: Dictionary, data: Dictionary) -> Dictionary:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
@@ -1753,15 +1754,51 @@ static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array
 	var plans := []
 	var eliminated: Array = []
 	for origin: String in by_origin:
-		var path_res := _retreat_path(state, side, origin, distance, combat, data, by_origin[origin])
-		if not path_res.get("ok", false):
-			# 9.12：撤退必须穿过敌占格或禁入地形时，该组单位消灭（不是拒绝撤退）。
-			if str(path_res.get("errorCode", "")) == "combat_retreat":
-				eliminated.append_array(by_origin[origin])
-				continue
-			return path_res
-		plans.append({"units": by_origin[origin], "path": path_res.value})
+		var planned := _plan_retreat_origin(state, side, origin, distance, combat, data,
+			by_origin[origin])
+		if not planned.get("ok", false):
+			return planned
+		plans.append_array((planned.value as Dictionary).get("plans", []))
+		eliminated.append_array((planned.value as Dictionary).get("eliminated", []))
 	return Result.success({"plans": plans, "eliminated": eliminated})
+
+
+## 一个出发格内的撤退计划。先试整组共同路线；不成立再逐单位探测，
+## 有路的继续成组（仍不行则各自单独），无路的才按 9.12 消灭。
+static func _plan_retreat_origin(state: Dictionary, side: String, origin: String, distance: int,
+		combat: Dictionary, data: Dictionary, group: Array) -> Dictionary:
+	var whole := _retreat_path(state, side, origin, distance, combat, data, group)
+	if whole.get("ok", false):
+		return Result.success({"plans": [{"units": group, "path": whole.value}], "eliminated": []})
+	if str(whole.get("errorCode", "")) != "combat_retreat":
+		return whole
+	var survivors: Array = []
+	var trapped: Array = []
+	for raw: Variant in group:
+		var id := str(raw)
+		var single := _retreat_path(state, side, origin, distance, combat, data, [id])
+		if single.get("ok", false):
+			survivors.append(id)
+		elif str(single.get("errorCode", "")) == "combat_retreat":
+			trapped.append(id)
+		else:
+			return single
+	if survivors.is_empty():
+		return Result.success({"plans": [], "eliminated": trapped})
+	var together := _retreat_path(state, side, origin, distance, combat, data, survivors)
+	if together.get("ok", false):
+		return Result.success({"plans": [{"units": survivors, "path": together.value}],
+			"eliminated": trapped})
+	if str(together.get("errorCode", "")) != "combat_retreat":
+		return together
+	var plans: Array = []
+	for raw: Variant in survivors:
+		var id := str(raw)
+		var single := _retreat_path(state, side, origin, distance, combat, data, [id])
+		if not single.get("ok", false):
+			return single
+		plans.append({"units": [id], "path": single.value})
+	return Result.success({"plans": plans, "eliminated": trapped})
 
 
 static func _retreat_path(state: Dictionary, side: String, origin: String, distance: int,

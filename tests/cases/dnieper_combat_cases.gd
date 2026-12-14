@@ -32,6 +32,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_attacker_option_retreat(ctx, data)
 	_check_zoc_retreat(ctx, data)
 	_check_blocked_retreat_destroyed(expect)
+	_check_mixed_mobility_retreat(expect)
 	_check_defender_loss_choice(ctx, data)
 	_check_rail_arty_retreat_destroyed(ctx, data)
 	_check_stock_cycle(expect, data)
@@ -336,6 +337,35 @@ static func _check_blocked_retreat_destroyed(expect: Callable) -> void:
 			if entry is Dictionary and str(entry.get("id", "")) == "d1":
 				recorded = true
 		expect.call(recorded, "9.12：消灭记入 destroyedUnits")
+
+
+## 9.12c：同格混合机动、整组无共同路线时，有路单位继续撤退，只消灭自身也无路的单位。
+static func _check_mixed_mobility_retreat(expect: Callable) -> void:
+	var state := {"opening": {"units": {
+		"d_leg": {"side": "axis", "combat": true, "hex": "A01.01", "printedSteps": 2,
+			"printedRe": 2, "currentRe": 2, "stepsLost": 0, "mobility": "leg"},
+		"d_wheel": {"side": "axis", "combat": true, "hex": "A01.01", "printedSteps": 1,
+			"printedRe": 1, "currentRe": 1, "stepsLost": 0, "mobility": "wheel"}}},
+		"rng": {}, "cursor": {"phase": "combat"}}
+	var data := {"view": {"mapGraph": {
+		"neighbors": {"A01.01": ["A01.02", "A02.01"], "A01.02": ["A01.01"],
+			"A02.01": ["A01.01"]},
+		"terrains": {"A01.01": ["Open"], "A01.02": ["Swamp"], "A02.01": ["Open"]},
+		"edges": {"A01.01|A01.02": {}, "A01.01|A02.01": {}}}}}
+	var moved := CampaignCombat._execute_retreat(state, "axis", ["d_leg", "d_wheel"], 1, [],
+		{"heldAtStart": {"soviet": ["A02.01"], "axis": ["A01.01"]}}, data)
+	expect.call(moved.ok, "9.12c：混合机动撤退不再整组连坐")
+	if not moved.ok:
+		return
+	var leg: Dictionary = moved.value.opening.units.d_leg
+	var wheel: Dictionary = moved.value.opening.units.d_wheel
+	expect.call(str(leg.get("hex", "")) == "A01.02" and leg.get("deadPile") != true,
+		"9.12c：leg 单位仍有路可撤")
+	expect.call(wheel.get("deadPile") == true and int(wheel.get("currentRe", 1)) == 0,
+		"9.12c：wheel 单位无路被消灭")
+	var destroyed: Array = moved.value.get("destroyedUnits", [])
+	expect.call(destroyed.size() == 1 and str(destroyed[0].get("id", "")) == "d_wheel",
+		"9.12c：只记 wheel 的消灭")
 
 
 ## 9.11c：守方跨枚自选损失，右键给出不同承受方案，而不是按名单顺序硬摊。
