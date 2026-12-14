@@ -18,7 +18,7 @@ const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuil
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
-const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
+const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 
 static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
@@ -225,7 +225,7 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	var network := CampaignSupply.network_for(state, data, viewer)
 	var rows := []
 	# HR-7：对单门选中的炮兵给出因子档位（只打部分轰炸值以省补给）。
-	if unit_id != "" and OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS):
+	if unit_id != "" and SeriesRules.options(data).get("artilleryFactors", false) == true:
 		var battery_unit: Dictionary = units.get(unit_id, {})
 		if str(battery_unit.get("side", "")) == viewer:
 			var face := _face_stats(battery_unit, data.get("view", {}).get("catalog", {}).get("definitions", {}))
@@ -558,7 +558,8 @@ static func _batteries(state: Dictionary, selection: Dictionary, data: Dictionar
 		# HR-7：玩家可在菜单里让本炮只打部分因子，声明时按实际因子算列位与费用。
 		var total := int(raw)
 		var chosen := int((selection.get("barrageFactors", {}) as Dictionary).get(id, total))
-		if chosen >= 1 and chosen < total:
+		if SeriesRules.options(data).get("artilleryFactors", false) == true \
+				and chosen >= 1 and chosen < total:
 			entry["factors"] = chosen
 		batteries.append(entry)
 	return batteries

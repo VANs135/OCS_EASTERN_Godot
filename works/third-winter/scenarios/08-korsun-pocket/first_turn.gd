@@ -36,6 +36,7 @@ static func start(opening: Dictionary, deployment: Dictionary) -> Dictionary:
 		"availableAlerts": opening.availableAlerts,
 		"placedAlerts": [],
 		"victory": null,
+		"optionalRules": (opening.get("optionalRules", []) as Array).duplicate(),
 	}
 	if opening.get("dropPlan") != null:
 		state.dropPlan = opening.dropPlan

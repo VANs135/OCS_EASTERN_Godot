@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW 4.2 Jansen Fueling Rule（4.0 可选规则，需先 `enable-campaign-optional-rule` 打开 "4.2"）。
+## TTW 4.2 Jansen Fueling Rule（4.0 可选规则，开局前勾选 "4.2" 才生效）。
 ##
 ## 原文：多单位编队（MUF）可在本方**移动阶段**（不含反应/进击阶段）以**仅 1T** 给整编队加油并移动；
 ## 限制三条：

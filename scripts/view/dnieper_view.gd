@@ -193,23 +193,6 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 	return rows
 
 
-static func _optional_label(rule: String) -> String:
-	match rule:
-		"4.1":
-			return "（Operation Margarethe，苏军 +2 VP）"
-		"4.2":
-			return "（Jansen 整编队加油 1T）"
-		"4.3":
-			return "（第聂伯河桥头堡，每回合 6 RE）"
-		"4.4":
-			return "（山地单位 AR+1）"
-		"21.2":
-			return "（比例损失，多军力单位按比例折战斗值）"
-		"HR-7":
-			return "（炮兵因子，可少打因子省补给）"
-	return ""
-
-
 static func _phase_id(cursor: Dictionary) -> String:
 	var phase := str(cursor.get("phase", ""))
 	if phase == "pre-turn":
@@ -477,17 +460,6 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:reinforcement:%s" % [revision, order_id],
 				"label": "放置增援 · %s" % str(entry.get("ref", order_id)),
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
-		# 可选规则（如 TTW 4.1 的 58 Pz Corps 一批）默认关闭，由玩家在增援段明示启用。
-		for rule: String in CampaignReinforcement.optional_rules(data):
-			if (state.get("optionalRules", []) as Array).has(rule):
-				continue
-			# 可选规则只在原文允许的回合起才给启用入口（"on or after this turn"）。
-			var first_turn := CampaignReinforcement.optional_rule_turn(data, rule)
-			if first_turn > 0 and int(state.get("turn", 1)) < first_turn:
-				continue
-			rows.append({"key": "action:%d:optional:%s" % [revision, rule],
-				"label": "启用可选规则 %s%s" % [rule, _optional_label(rule)],
-				"actions": [{"type": "enable-campaign-optional-rule", "rule": rule}]})
 		# TTW 3.5c：苏军增援阶段可把标记 20 格内、战略模式走得到的在图单位整编放进盒。
 		if side == "soviet":
 			for box_id: String in CampaignRvgk.BOXES:

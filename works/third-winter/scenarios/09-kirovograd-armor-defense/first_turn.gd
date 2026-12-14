@@ -41,6 +41,7 @@ static func start(state: Dictionary) -> Dictionary:
 		"window": null,
 		"victory": null,
 		"railControl": (opening.get("hexControl", {}) as Dictionary).duplicate(true),
+		"optionalRules": (opening.get("optionalRules", []) as Array).duplicate(),
 	}
 	return Result.success(playing)
 

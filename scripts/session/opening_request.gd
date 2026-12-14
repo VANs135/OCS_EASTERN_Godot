@@ -7,7 +7,8 @@ const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 
-static func make(entry: Dictionary, mode_id := "solo", seat := "", seed := 0, resume_path := "") -> Dictionary:
+static func make(entry: Dictionary, mode_id := "solo", seat := "", seed := 0, resume_path := "",
+		optional_rules: Array = []) -> Dictionary:
 	return {
 		"workId": str(entry.get("workId", "")),
 		"scenarioId": str(entry.get("scenarioId", "")),
@@ -21,6 +22,7 @@ static func make(entry: Dictionary, mode_id := "solo", seat := "", seed := 0, re
 		"scene": str(entry.get("scene", "")),
 		"entry": str(entry.get("entry", "native")),
 		"save": str(entry.get("save", "")),
+		"optionalRules": optional_rules.duplicate(),
 	}
 
 
@@ -38,6 +40,12 @@ static func validate(request: Dictionary) -> Dictionary:
 	var mode_id := str(request.get("modeId", "solo"))
 	if not (entry.modes as Array).has(mode_id):
 		return Result.failure("opening:mode", "剧本 %s 不支持模式 %s" % [scenario_id, mode_id])
+	var optional: Variant = request.get("optionalRules", [])
+	if not optional is Array:
+		return Result.failure("opening:optional", "开局请求的可选规则须为列表")
+	for rule: Variant in (optional as Array):
+		if not rule is String or (rule as String).is_empty():
+			return Result.failure("opening:optional", "可选规则号须为非空字符串")
 	return Result.success(request)
 
 

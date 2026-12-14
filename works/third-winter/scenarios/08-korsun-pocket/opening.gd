@@ -26,5 +26,6 @@ static func create_record(facts: Dictionary, seed: float) -> Dictionary:
 		"drawnAlerts": drawn,
 		"availableAlerts": outcome.value.remaining,
 		"dumps": facts.dumps,
+		"optionalRules": (facts.get("optionalRules", []) as Array).duplicate(),
 	}
 	return Result.success(CommandLog.create_record({"kind": "setup", "opening": opening}))

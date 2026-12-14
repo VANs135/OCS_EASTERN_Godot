@@ -28,6 +28,7 @@ const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 const CampaignSupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignReaction := preload("res://works/third-winter/rules/campaign_reaction.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
@@ -96,6 +97,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"weather": facts.get("weather", {"ground": "dry", "flight": "normal"}),
 		"first": seat,
 	}
+	var optional_rules := OptionalRules.seed(facts.get("optionalRules", []), campaign_data)
 	var state := {
 		"kind": "campaign",
 		"turn": 1,
@@ -108,7 +110,7 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 		"weatherHistory": CampaignWeather.initial_history(),
 		"preTurnRolls": [],
 		"ferries": [],
-		"optionalRules": [],
+		"optionalRules": optional_rules,
 		"supplyDumps": _opening_dumps(facts.get("dumps", {})),
 		"campaign": {
 			"replacementPools": ReplacementBank.initial(campaign_block.get("replacementPools", {})),

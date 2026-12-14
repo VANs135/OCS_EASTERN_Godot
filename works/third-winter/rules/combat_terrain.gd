@@ -35,8 +35,13 @@ static func combat_terrain_category(terrain: String) -> String:
 ## facts 字段同 TS CombatStrengthFacts：attacking, terrain, frozen, supplied, enemyAntiTank,
 ## combatClass, strength, printedRe, stepsLost, antiTank, outOfSupply, artilleryDivision,
 ## attackFactor, defenseFactor。
-static func combat_strength(facts: Dictionary) -> float:
-	return Series.strength(facts, TERRAIN_COMBAT, OPTIONS)
+## §21.2 是通规选项：由开局装配的 `_activeSeriesRules.options.proportionalLoss` 决定，
+## 传 data 即可；不传按缺省（关闭）。
+static func combat_strength(facts: Dictionary, data: Dictionary = {}) -> float:
+	var options := OPTIONS.duplicate()
+	if SeriesRules.options(data).get("proportionalLoss", false) == true:
+		options["proportionalLoss"] = true
+	return Series.strength(facts, TERRAIN_COMBAT, options)
 
 
 ## 行动值（OCS 9.4a 口径）：AR × 模式 AR 系数 + 模式 AR 修正。

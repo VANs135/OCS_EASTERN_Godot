@@ -11,7 +11,6 @@ const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_pha
 const ReplacementPhase := preload("res://works/third-winter/rules/campaign_replacement_phase.gd")
 const RebuildPhase := preload("res://works/third-winter/rules/campaign_rebuild_phase.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
-const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const Rumania := preload("res://works/third-winter/rules/campaign_rumania.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
@@ -19,6 +18,7 @@ const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignRvgk := preload("res://works/third-winter/rules/campaign_rvgk.gd")
 const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
 
 ## TTW 3.5c：苏军增援阶段的"在图单位进 RVGK 盒"动作。
@@ -79,6 +79,13 @@ static func due(data: Dictionary, turn: int, side: String, enabled_optional: Arr
 
 static func outstanding(progress_list: Array) -> Array:
 	return Schedule.outstanding(progress_list)
+
+
+## TTW 4.1：玛格丽特部队真正上场（落到地图格）时给苏军记 2 VP；只勾选、未进场不记分。
+static func optional_arrival_credit(state: Dictionary, order: Dictionary) -> void:
+	if str(order.get("optional", "")) != OptionalRules.MARGARETHE:
+		return
+	CampaignVictory.credit(state, "optional_4_1", 2, "Operation Margarethe", "optional-4.1")
 
 
 static func _applicable_orders(state: Dictionary, data: Dictionary, side: String) -> Array:
@@ -167,7 +174,6 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if kind == "complete-campaign-reinforcement-opening":
 		return Result.failure("campaign_reinforcement_opening_closed", "增援开局已经关闭")
 	if kind != "execute-scheduled-reinforcement" and kind != "complete-scheduled-reinforcements" \
-			and kind != "enable-campaign-optional-rule" \
 			and kind != "roll-campaign-supply" and kind != "place-campaign-supply" \
 			and kind != SupplyPhase.FORFEIT \
 			and kind != "roll-campaign-replacements" and kind != "roll-campaign-special-replacement" \
@@ -207,28 +213,7 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return _complete(state, actor, data)
 	if kind == ENTER_RVGK:
 		return _enter_rvgk(state, actor, action, data)
-	if kind == "enable-campaign-optional-rule":
-		return _enable_optional(state, actor, action, data)
 	return _execute(state, actor, action, data, window)
-
-
-## TTW 4.1 这类"可选规则"：玩家在增援段明示启用后，对应批次才进日程；
-## 启用 4.1 当场给苏军记 +2 胜利点（5.0 的苏军分数方向为正）。
-static func _enable_optional(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
-	var rule := str(action.get("rule", ""))
-	if rule == "":
-		return Result.failure("campaign_optional_unknown", "请给出要启用的可选规则号")
-	var enabled: Array = (state.get("optionalRules", []) as Array).duplicate()
-	if enabled.has(rule):
-		return Result.failure("campaign_optional_enabled", "可选规则 %s 已经启用" % rule)
-	if not optional_rules(data).has(rule):
-		return Result.failure("campaign_optional_unknown", "本剧本数据里没有可选规则 %s" % rule)
-	enabled.append(rule)
-	var next: Dictionary = state.duplicate(true)
-	next["optionalRules"] = enabled
-	if rule == "4.1":
-		CampaignVictory.credit(next, "optional_4_1", 2, "Operation Margarethe", "optional-4.1")
-	return Result.success(next)
 
 
 ## 数据里出现过的可选规则号（按日程条目上的 `optional` 字段收）。
@@ -257,29 +242,7 @@ static func optional_rules(data: Dictionary) -> Array:
 	return result
 
 
-## 某条可选规则最早可在哪一回合启用（原文 "on or after this turn"）；包里没有则返回 0。
-static func optional_rule_turn(data: Dictionary, rule: String) -> int:
-	# 21.2 / HR-7 是开局前的双方约定，只在第 1 回合的增援窗口给入口。
-	if rule in OptionalRules.SERIES_RULES:
-		return 1
-	var earliest := 0
-	var root: Dictionary = schedule(data)
-	for turn: Variant in root:
-		var window: Variant = root[turn]
-		if not window is Dictionary:
-			continue
-		for side: Variant in (window as Dictionary):
-			var list: Variant = (window as Dictionary)[side]
-			if not list is Array:
-				continue
-			for raw: Variant in list:
-				if raw is Dictionary and str((raw as Dictionary).get("optional", "")) == rule:
-					var number := int(turn)
-					if earliest == 0 or number < earliest:
-						earliest = number
-	return earliest
-
-
+## 执行一条已就绪的增援令。
 static func _execute(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
 		window: Dictionary) -> Dictionary:
 	var order_id := str(action.get("orderId", ""))
@@ -367,6 +330,7 @@ static func _place_arrival(state: Dictionary, actor: String, order: Dictionary, 
 			return Result.failure("campaign_reinforcement_missing_definition", "增援令缺少算子定义：%s" % definition_id)
 		state.opening.units[counter_id] = _counter(actor, definition_id, definition, str(placed[counter_id]))
 	_settle(state, str(order.id))
+	optional_arrival_credit(state, order)
 	return Result.success(state)
 
 
@@ -430,6 +394,7 @@ static func _place_quantity(state: Dictionary, actor: String, order: Dictionary,
 		var counter_id := "%s#%d" % [order_id, index + 1]
 		state.opening.units[counter_id] = _counter(actor, definition_id, definition, hex)
 	_settle(state, order_id)
+	optional_arrival_credit(state, order)
 	return Result.success(state)
 
 

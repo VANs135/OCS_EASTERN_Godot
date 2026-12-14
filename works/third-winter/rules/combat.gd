@@ -20,7 +20,6 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const Derivation := preload("res://scripts/rules/series/derivation.gd")
-const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 const CombatOutcome := preload("res://scripts/rules/series/combat_outcome.gd")
 const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
@@ -319,12 +318,12 @@ static func _strengths(state: Dictionary, combat: Dictionary, data: Dictionary, 
 		var defender: Dictionary = state.get("units", {}).get(id, {})
 		anti_tank = maxi(anti_tank, int(defender.get("antiTank", 0)))
 	var attack := 0.0
-	var proportional := OptionalRules.enabled(state, OptionalRules.PROPORTIONAL_LOSS)
+	var proportional: bool = SeriesRules.options(data).get("proportionalLoss", false) == true
 	for id: String in combat.get("attackers", []):
 		var attacker: Dictionary = state.get("units", {}).get(id, {})
 		attack += CombatTerrain.combat_strength(_facts(attacker, true,
 			str(attacking_terrain.get(attacker.get("hex", ""), terrain)), frozen, true, anti_tank,
-			proportional))
+			proportional), data)
 	var defend := 0.0
 	var internal_units: Array = combat.get("defenseInternalUnits", [])
 	for id: String in combat.get("defenders", []):
@@ -332,7 +331,7 @@ static func _strengths(state: Dictionary, combat: Dictionary, data: Dictionary, 
 		var supplied: bool = id in combat.defenseSuppliedUnits if combat.has("defenseSuppliedUnits") \
 			else combat.get("defenseSupplied", false) == true or internal_units.has(id)
 		defend += CombatTerrain.combat_strength(_facts(defender_unit, false, terrain, frozen, supplied, 0,
-			proportional))
+			proportional), data)
 	var attacker_leader: Dictionary = state.get("units", {}).get(str(combat.get("attackerLeader", "")), {})
 	var defender_leader: Dictionary = state.get("units", {}).get(str(combat.get("defenderLeader", "")), {})
 	var modifier := CombatTerrain.combat_rating(attacker_leader, data) - CombatTerrain.combat_rating(defender_leader, data)

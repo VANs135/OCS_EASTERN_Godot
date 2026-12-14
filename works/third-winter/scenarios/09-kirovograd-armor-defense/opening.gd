@@ -31,6 +31,7 @@ static func create_record(facts: Dictionary, seed: float, data: Dictionary = {})
 		"weather": (board.get("weather", {"ground": "freeze", "flight": "limited"}) as Dictionary).duplicate(true),
 		"first": str(board.get("first", "soviet")),
 		"dates": (board.get("dates", []) as Array).duplicate(),
+		"optionalRules": (facts.get("optionalRules", board.get("optionalRules", [])) as Array).duplicate(),
 		"kirovogradHex": str(setup.get("kirovogradHex", "")),	}
 	var state := {
 		"kind": "setup",

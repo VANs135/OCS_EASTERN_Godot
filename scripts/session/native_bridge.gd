@@ -87,12 +87,15 @@ func _boot(data_path: String) -> void:
 	if _resume_enabled():
 		var saved := NativeStore.read(save_path)
 		if saved.ok and saved.value != null:
+			# 通关规则选项锁定在开局：续档沿用存档信封里的选项，不按当前菜单重设。
+			_adopt_saved_options(parsed, saved.value)
 			var restored := NativeStore.restore(saved.value, fingerprint, parsed)
 			if restored.ok:
 				opened = SESSION_SCRIPT.resume(parsed, restored.value, saved.value)
 			else:
 				bridge_log.emit("续档被拒绝，保留原存档并新开对局：%s" % str(restored.get("errorMessage", "")))
 	if opened.is_empty():
+		_apply_start_options(parsed, request)
 		opened = SESSION_SCRIPT.open(parsed, seed_value)
 	if not opened.ok:
 		_fail("原生开局失败：%s" % str(opened.get("errorMessage", "unknown")))
@@ -136,6 +139,41 @@ func _pump() -> void:
 			else:
 				_saved_revision = session.revision()
 		view_ready.emit(view)
+
+
+## 开局前勾选的可选规则：4.x 落 `opening.optionalRules`，21.2 / HR-7 落 `seriesOptions`。
+## 只有第三冬实现了这些条目，别的作品勾了也不注入，避免把未知选项塞给别作。
+func _apply_start_options(parsed: Dictionary, request: Dictionary) -> void:
+	if str(parsed.get("workId", "third-winter")) != "third-winter":
+		return
+	var selected: Variant = request.get("optionalRules", [])
+	if not selected is Array:
+		return
+	var series: Dictionary = (parsed.get("seriesOptions", {}) as Dictionary).duplicate()
+	var opening: Dictionary = (parsed.get("opening", {}) as Dictionary).duplicate(true)
+	var rules: Array = []
+	for raw: Variant in selected:
+		var rule := str(raw)
+		match rule:
+			"21.2":
+				series["proportionalLoss"] = true
+			"HR-7":
+				series["artilleryFactors"] = true
+			"4.1", "4.2", "4.3", "4.4":
+				rules.append(rule)
+	parsed["seriesOptions"] = series
+	opening["optionalRules"] = rules
+	parsed["opening"] = opening
+
+
+## 续档：信封里的规则选项就是本局锁定的选项，先写回 data 再做装配与比对。
+func _adopt_saved_options(parsed: Dictionary, envelope: Dictionary) -> void:
+	var saved: Variant = envelope.get("seriesRules", {})
+	if not saved is Dictionary:
+		return
+	var options: Variant = (saved as Dictionary).get("options", {})
+	if options is Dictionary:
+		parsed["seriesOptions"] = (options as Dictionary).duplicate()
 
 
 ## 从菜单进入时 AppState 已带剧本名；直接开场景（测试/截图）时用数据包补一次 01 的标题。

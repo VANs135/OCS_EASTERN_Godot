@@ -32,7 +32,7 @@ const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offm
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
-const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
+const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignRailAuto := preload("res://works/third-winter/rules/campaign_rail_auto.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
@@ -423,7 +423,7 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		# HR-7 可选：非独立炮兵可只打部分轰炸值，列位与补给费随实打因子下降。
 		var raw_factors: Variant = battery.get("factors")
 		if raw_factors != null:
-			if not OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS):
+			if SeriesRules.options(data).get("artilleryFactors", false) != true:
 				return Result.failure("barrage_factors", "未启用 HR-7，炮兵必须打满全部轰炸值")
 			if independent:
 				return Result.failure("barrage_factors", "独立 RE 炮兵按 RE 选择发射量，不再另选因子")
@@ -1205,7 +1205,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 				"results": barrage_results, "turn": int(state.get("turn", 1))}
 			return Result.success(skipped)
 	var attack := _attack_strength(state, graph, units, definitions, attackers, target,
-		terrain, attacking_terrain, frozen, bridgehead_attackers, actor)
+		terrain, attacking_terrain, frozen, bridgehead_attackers, actor, data)
 	var bridgehead_re := CampaignBridgehead.attack_re(state, units, bridgehead_attackers)
 	if bridgehead_re > 0.0:
 		var limited := CampaignBridgehead.attack_limit_error(state, bridgehead_re)
@@ -1217,7 +1217,7 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	for id: String in defenders:
 		var unit: Dictionary = units[id]
 		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, false, terrain, frozen, true,
-			OptionalRules.enabled(state, OptionalRules.PROPORTIONAL_LOSS)))
+			SeriesRules.options(data).get("proportionalLoss", false)), data)
 		# OCS 5.7：预备单位受攻击时以半战斗强度防御。
 		if unit.has("reserve"):
 			strength *= 0.5
@@ -1331,7 +1331,8 @@ static func _hedgehog_level(state: Dictionary, hex: String) -> int:
 
 static func _attack_strength(state: Dictionary, graph: Dictionary, units: Dictionary,
 		definitions: Dictionary, attackers: Array, target: String, terrain: String,
-		attacking_terrain: Variant, frozen: bool, bridgehead_ids: Array, actor: String = "") -> float:
+		attacking_terrain: Variant, frozen: bool, bridgehead_ids: Array, actor: String = "",
+		data: Dictionary = {}) -> float:
 	var total := 0.0
 	for id: String in attackers:
 		var unit: Dictionary = units[id]
@@ -1344,7 +1345,7 @@ static func _attack_strength(state: Dictionary, graph: Dictionary, units: Dictio
 		if volga:
 			side_terrain = "major-river"
 		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true,
-			OptionalRules.enabled(state, OptionalRules.PROPORTIONAL_LOSS)))
+			SeriesRules.options(data).get("proportionalLoss", false)), data)
 		if volga:
 			# TTW 4.3：桥头堡过河攻击战斗值减至 1/4，优先于渡口倍率。
 			if bridgehead_ids.has(id):

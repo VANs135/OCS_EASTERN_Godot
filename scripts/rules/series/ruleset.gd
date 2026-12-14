@@ -374,6 +374,16 @@ static func implementation(data: Dictionary, point: String) -> Script:
 	return RULES[point].script
 
 
+## 当前对局的通规选项（含未装配时的缺省值）；规则分支只读这里，不再自造开关。
+static func options(data: Dictionary) -> Dictionary:
+	if data.has(DATA_KEY):
+		return data[DATA_KEY].options
+	var defaults := {}
+	for key: String in OPTIONS:
+		defaults[key] = OPTIONS[key].default
+	return defaults
+
+
 static func selection(active: Dictionary) -> Dictionary:
 	return {"version": active.version, "implementationVersion": active.implementationVersion,
 		"options": active.options.duplicate()}

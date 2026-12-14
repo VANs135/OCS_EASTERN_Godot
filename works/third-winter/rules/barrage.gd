@@ -18,7 +18,6 @@ const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_a
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const SeriesBarrage := preload("res://scripts/rules/series/barrage.gd")
 const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
-const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
@@ -188,7 +187,7 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 			"firingFactors": battery.get("factors"),
 		})
 	var volley := _volley_strength(facts, {
-		"artilleryFactors": OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS)})
+		"artilleryFactors": SeriesRules.options(data).get("artilleryFactors", false) == true})
 	if not volley.ok:
 		return volley
 	var strength: float = volley.value.strength

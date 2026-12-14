@@ -61,6 +61,17 @@ const MODES := [
 	},
 ]
 
+## 开局前的可选规则：勾选随开局请求进入对局，进入后不再提供启用入口。
+## 21.2 / HR-7 是通规可选（第三冬专规 4.5 推荐），4.1–4.4 是专规 4.0 整节可选。
+const OPTIONAL_RULES := [
+	{"id": "21.2", "title": "21.2 比例损失", "desc": "多军力单位按当前军力比例折算战斗值，替代 9.11d 的减半。"},
+	{"id": "HR-7", "title": "HR-7 炮兵因子", "desc": "炮兵可少打轰炸因子，按实际因子计列位与补给费。"},
+	{"id": "4.1", "title": "4.1 玛格丽特行动", "desc": "58 装甲军可选批次进场（仅 01/02/03/05 有对应兵力），苏军另记 2 VP。"},
+	{"id": "4.2", "title": "4.2 Jansen 整编队加油", "desc": "1T 编队可整队加一次油。"},
+	{"id": "4.3", "title": "4.3 第聂伯河桥头堡", "desc": "苏军每回合 6 个步兵 RE 的桥头堡容量，跨伏尔加级按 All。"},
+	{"id": "4.4", "title": "4.4 山地单位 AR+1", "desc": "山地单位在山地格行动值 +1。"},
+]
+
 class Backdrop:
 	extends Control
 
@@ -98,6 +109,8 @@ var _scenario_detail: VBoxContainer
 var _works: Array = []
 var _scenarios: Array = []
 var _catalog_error := ""
+## 勾选状态跨页面保留：进入剧本页再回来，已选的规则不丢。
+var _optional_rules := {}
 
 
 func _ready() -> void:
@@ -112,20 +125,28 @@ func _ready() -> void:
 	_load_catalog()
 	if state != null:
 		_selected_mode = _mode_index(str(state.mode_id))
-		_selected_scenario = _scenario_index(OpeningRequest.from_app_state(state).get("scenarioId", "08-korsun-pocket"))
+		var stored := OpeningRequest.from_app_state(state)
+		_selected_scenario = _scenario_index(stored.get("scenarioId", "08-korsun-pocket"))
+		for rule: Variant in stored.get("optionalRules", []):
+			_optional_rules[str(rule)] = true
 	# 仅用于截图/检查：godot --path ... -- --scenarios --capture=E:/...
 	var start_scenarios := false
+	var start_options := false
 	var start_saves := false
 	var capture_path := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--scenarios":
 			start_scenarios = true
+		elif arg == "--options":
+			start_options = true
 		elif arg == "--saves":
 			start_saves = true
 		elif arg.begins_with("--capture="):
 			capture_path = arg.trim_prefix("--capture=")
 	if start_saves:
 		_show_saves()
+	elif start_options:
+		_show_options()
 	elif start_scenarios:
 		_show_scenarios()
 	else:
@@ -272,9 +293,9 @@ func _render_home_detail() -> void:
 	_home_detail.add_child(_stat_line("本地存档", "%d 个可续档位" % _save_slots().size(), MUTED))
 	_home_detail.add_child(_stat_line("规则内核", "OCS v4.3 · 通规集 + 作品专规", MUTED))
 	_home_detail.add_child(_spacer(8))
-	var next := _button("进入剧本选择  →", true)
+	var next := _button("下一步 · 对局选项  →", true)
 	next.custom_minimum_size = Vector2(0, 48)
-	next.pressed.connect(_show_scenarios)
+	next.pressed.connect(_show_options)
 	_home_detail.add_child(next)
 	if not _save_slots().is_empty():
 		var resume := _button("继续对局  →", false)
@@ -312,6 +333,106 @@ func _work_count(work_id: String) -> int:
 		if str(entry.get("workId", "")) == work_id:
 			total += 1
 	return total
+
+
+func _show_options() -> void:
+	_current_page = "options"
+	_clear_page()
+	var page := MarginContainer.new()
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override("margin_left", 48)
+	page.add_theme_constant_override("margin_right", 48)
+	page.add_theme_constant_override("margin_top", 36)
+	page.add_theme_constant_override("margin_bottom", 32)
+	_page_root.add_child(page)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	page.add_child(column)
+	column.add_child(_topbar("GAME OPTIONS", "可选规则在开局前议定，进入对局后不可更改", "对局选项", true))
+	column.add_child(_label("全部默认关闭。勾选后按通规与第三冬专规原文生效；"
+		+ "4.1–4.4 只对第三冬生效，21.2 / HR-7 走通规选项。", 13, MUTED, true))
+	column.add_child(_rule())
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	for entry: Dictionary in OPTIONAL_RULES:
+		var rule := str(entry.id)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _box(
+			PANEL_RAISED if _optional_rules.has(rule) else PANEL,
+			Color(0.84, 0.65, 0.28, 0.42) if _optional_rules.has(rule) else Color(0.40, 0.52, 0.56, 0.22),
+			1, 8))
+		var margin := _margin(16, 16, 12, 12)
+		card.add_child(margin)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		margin.add_child(row)
+		var check := Button.new()
+		check.toggle_mode = true
+		check.button_pressed = _optional_rules.has(rule)
+		check.text = "✓" if _optional_rules.has(rule) else ""
+		check.custom_minimum_size = Vector2(30, 30)
+		check.focus_mode = Control.FOCUS_NONE
+		check.add_theme_font_size_override("font_size", 16)
+		check.add_theme_color_override("font_color", Color(0.10, 0.09, 0.06) if _optional_rules.has(rule) else DIM)
+		check.add_theme_color_override("font_hover_color", Color(0.10, 0.09, 0.06) if _optional_rules.has(rule) else TEXT)
+		check.add_theme_stylebox_override("normal", _box(
+			Color(0.84, 0.65, 0.28, 0.92) if _optional_rules.has(rule) else Color(0, 0, 0, 0),
+			Color(0.84, 0.65, 0.28, 0.92) if _optional_rules.has(rule) else Color(0.40, 0.52, 0.56, 0.55),
+			1, 6))
+		check.add_theme_stylebox_override("hover", _box(
+			Color(0.84, 0.65, 0.28, 0.98) if _optional_rules.has(rule) else Color(0.84, 0.65, 0.28, 0.12),
+			Color(0.84, 0.65, 0.28, 0.92), 1, 6))
+		check.add_theme_stylebox_override("pressed", _box(Color(0.84, 0.65, 0.28, 0.92),
+			Color(0.84, 0.65, 0.28, 0.92), 1, 6))
+		check.toggled.connect(func(on: bool) -> void: _set_optional(rule, on))
+		row.add_child(check)
+		var text := VBoxContainer.new()
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.add_theme_constant_override("separation", 2)
+		row.add_child(text)
+		text.add_child(_label(str(entry.title), 16, TEXT))
+		text.add_child(_label(str(entry.desc), 12, MUTED, true))
+		list.add_child(card)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 12)
+	column.add_child(footer)
+	var hint := _label(_optional_hint(), 12, DIM, true)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(hint)
+	var next := _button("确认 · 选择剧本  →", true)
+	next.custom_minimum_size = Vector2(0, 44)
+	next.pressed.connect(_show_scenarios)
+	footer.add_child(next)
+
+
+func _optional_hint() -> String:
+	var picked := _selected_optional_rules()
+	if picked.is_empty():
+		return "当前未启用任何可选规则。"
+	return "已启用：%s" % "、".join(PackedStringArray(picked))
+
+
+func _set_optional(rule: String, on: bool) -> void:
+	if on:
+		_optional_rules[rule] = true
+	else:
+		_optional_rules.erase(rule)
+	# 勾选框自己就是本页子节点，当场重建会把正在发信号的控件删掉；等这一轮信号走完再刷。
+	call_deferred("_show_options")
+
+
+func _selected_optional_rules() -> Array:
+	var picked := []
+	for entry: Dictionary in OPTIONAL_RULES:
+		if _optional_rules.has(str(entry.id)):
+			picked.append(str(entry.id))
+	return picked
 
 
 func _show_scenarios() -> void:
@@ -455,7 +576,8 @@ func _resume_slot(slot: Dictionary) -> void:
 	var scenario := _scenario_for_save(str(slot.get("name", "")))
 	if scenario.is_empty() or str(scenario.get("scene", "")) != "":
 		return
-	var request := OpeningRequest.make(scenario, "solo", "", 0, str(slot.get("path", "")))
+	var request := OpeningRequest.make(scenario, "solo", "", 0, str(slot.get("path", "")),
+		_selected_optional_rules())
 	var checked := OpeningRequest.validate(request)
 	if not checked.ok:
 		return
@@ -506,6 +628,9 @@ func _render_scenario_detail() -> void:
 	_scenario_detail.add_child(_stat_line("回合数", str(scenario.get("turns", "")), Color(0.84, 0.83, 0.78)))
 	_scenario_detail.add_child(_stat_line("地图范围", str(scenario.get("maps", "")), Color(0.84, 0.83, 0.78)))
 	_scenario_detail.add_child(_stat_line("模式", str(mode.title), Color(0.84, 0.83, 0.78)))
+	var picked := _selected_optional_rules()
+	_scenario_detail.add_child(_stat_line("可选规则", "无" if picked.is_empty() else "、".join(PackedStringArray(picked)),
+		Color(0.84, 0.83, 0.78)))
 	_scenario_detail.add_child(_spacer(4))
 	_scenario_detail.add_child(_status_line(str(scenario.get("status", ""))))
 	var note := _label(str(scenario.get("note", "")), 13, MUTED, true)
@@ -542,7 +667,7 @@ func _enter_scenario() -> void:
 	var scenario: Dictionary = _scenarios[_selected_scenario]
 	var mode: Dictionary = MODES[_selected_mode]
 	var request := OpeningRequest.make(scenario, str(mode.id), "",
-		int(Time.get_unix_time_from_system()))
+		int(Time.get_unix_time_from_system()), "", _selected_optional_rules())
 	var checked := OpeningRequest.validate(request)
 	if not checked.ok:
 		return
@@ -575,6 +700,7 @@ func _enter_scenario() -> void:
 func _reset_selection() -> void:
 	_selected_mode = 0
 	_selected_scenario = _scenario_index("08-korsun-pocket")
+	_optional_rules.clear()
 	_show_home()
 
 
