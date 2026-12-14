@@ -62,18 +62,28 @@ static func category(table: Dictionary, terrain: String) -> String:
 ## §9.5、§9.11d — 战斗强度结算：印刷值/炮兵师 RE、模式系数、断补 ×½、步损减半、
 ## 地形倍率（含河岸列）与开阔地反坦克降级。
 ## options.artilleryDivisionReDefense：作品是否采用"炮兵师防御用当前 RE 且不叠步损减半"的专规口径。
+## §21.2 可选（options.proportionalLoss 或 facts.proportionalLoss）：多军力单位的战斗值改按
+## 「印刷值 × 当前军力 / 印刷军力」取整（4.1 半上取整），替代 §9.11d 的减半，攻守同用。
 static func strength(facts: Dictionary, table: Dictionary, options: Dictionary = {},
 		_data: Dictionary = {}) -> float:
 	var attacking: bool = facts.get("attacking", false) == true
 	var artillery_division: bool = not attacking \
 		and options.get("artilleryDivisionReDefense", false) == true \
 		and facts.get("artilleryDivision", false) == true
+	var proportional: bool = not artillery_division and (
+		options.get("proportionalLoss", false) == true or facts.get("proportionalLoss", false) == true)
 	var current := float(facts.get("printedRe", 0)) - float(facts.get("stepsLost", 0)) \
 		if artillery_division else float(facts.get("strength", 0))
+	var steps_lost := int(facts.get("stepsLost", 0))
+	if proportional and steps_lost > 0:
+		var printed_steps := float(facts.get("printedSteps", facts.get("printedRe", 0)))
+		var printed_strength := float(facts.get("strength", 0))
+		if printed_steps > 0 and steps_lost < printed_steps:
+			current = round(printed_strength * (printed_steps - float(steps_lost)) / printed_steps)
 	var mode_factor := float(facts.get("attackFactor", 1)) if attacking \
 		else float(facts.get("defenseFactor", 1))
 	var base: float = current * mode_factor * (0.5 if facts.get("outOfSupply", false) == true else 1.0)
-	var steps: bool = step_loss_halves(attacking, int(facts.get("stepsLost", 0)),
+	var steps: bool = not proportional and step_loss_halves(attacking, steps_lost,
 		float(facts.get("printedRe", 0)), artillery_division)
 	var combat_class := str(facts.get("combatClass", "other"))
 	var terrain := str(facts.get("terrain", ""))

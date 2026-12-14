@@ -289,7 +289,8 @@ const RULES := {
 }
 
 const OPTIONS := {
-	"proportionalLoss": {"source": "OCS v4.3 §21.2", "default": false},
+	"proportionalLoss": {"source": "OCS v4.3 §21.2", "default": false, "implemented": true},
+	"artilleryFactors": {"source": "OCS House Rule HR-7（10.1）", "default": false, "implemented": true},
 	"supplyCaches": {"source": "OCS v4.3 §21.10", "default": false},
 }
 
@@ -347,9 +348,11 @@ static func resolve(version: Variant, requested: Variant = {}, required: Variant
 			return Result.failure("series_rules_option_unknown", "OCS v%s 无此已登记选项 %s。" % [VERSION, str(key)])
 		if not requested[key] is bool:
 			return Result.failure("series_rules_option_value", "规则选项 %s 须为布尔值。" % key)
-		if requested[key]:
+		# 只登记、行为未接通的选项不得在装配时打开，避免"开了却不起作用"。
+		if requested[key] and OPTIONS[key].get("implemented", false) != true:
 			return Result.failure("series_rules_option_unavailable",
 				"规则选项 %s 的原生能力尚未接通。%s" % [key, OPTIONS[key].source])
+		options[key] = requested[key]
 	for point: Variant in required:
 		if not point is String or not RULES.has(point):
 			return Result.failure("series_rules_capability", "OCS v%s 缺少必需规则点 %s。" % [VERSION, str(point)])

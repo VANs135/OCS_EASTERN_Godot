@@ -44,9 +44,12 @@ static func density(units: Array) -> float:
 
 
 ## §10.0c — 独立 RE 炮兵按实射 RE/印刷 RE 折算强度；超出可用 RE 即失败。
-static func volley_strength(batteries: Array) -> Dictionary:
+## HR-7 可选（options.artilleryFactors）：非独立炮兵可用 firingFactors 只打部分轰炸值以省补给；
+## 独立 RE 炮兵已经按 RE 收缩（§10.0c），不允许再叠一层因子，避免双重折减。
+static func volley_strength(batteries: Array, options: Dictionary = {}) -> Dictionary:
 	var strength := 0.0
 	var fired: Array = []
+	var allow_factors: bool = options.get("artilleryFactors", false) == true
 	for battery: Dictionary in batteries:
 		var remaining: int = (int(battery.get("remainingSteps", 0)) \
 			if battery.get("independentRe") == true else 1) - int(battery.get("usedRe", 0))
@@ -54,6 +57,18 @@ static func volley_strength(batteries: Array) -> Dictionary:
 		var firing_re: int = remaining if firing == null else int(firing)
 		if firing_re < 1 or firing_re > remaining:
 			return Result.failure("barrage_battery", "选择未使用过的可用炮兵 RE")
+		var factors: Variant = battery.get("firingFactors")
+		if factors != null and not allow_factors:
+			return Result.failure("barrage_battery", "未启用 HR-7，炮兵必须打满全部轰炸值")
+		if factors != null:
+			if battery.get("independentRe") == true:
+				return Result.failure("barrage_battery", "独立 RE 炮兵按 RE 选择发射量，不再另选因子")
+			var total := int(battery.get("strength", 0))
+			if not (factors is int or factors is float) or int(factors) < 1 or int(factors) > total:
+				return Result.failure("barrage_battery", "选择 1 到印刷轰炸值之间的因子")
+			strength += float(int(factors)) * float(battery.get("barrageFactor", 1))
+			fired.append({"id": battery.get("id"), "re": firing_re, "factors": int(factors)})
+			continue
 		var divisor: int = int(battery.get("printedRe", 1)) if battery.get("independentRe") == true else 1
 		strength += float(battery.get("strength", 0)) * float(firing_re) / float(divisor) \
 			* float(battery.get("barrageFactor", 1))

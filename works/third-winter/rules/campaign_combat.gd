@@ -32,6 +32,7 @@ const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offm
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignRailAuto := preload("res://works/third-winter/rules/campaign_rail_auto.gd")
 const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
@@ -419,6 +420,20 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		var firing := int(battery.get("re", available))
 		if firing < 1 or firing > available:
 			return Result.failure("barrage_re", "可用发射 RE 不足：%s" % unit_id)
+		# HR-7 可选：非独立炮兵可只打部分轰炸值，列位与补给费随实打因子下降。
+		var raw_factors: Variant = battery.get("factors")
+		if raw_factors != null:
+			if not OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS):
+				return Result.failure("barrage_factors", "未启用 HR-7，炮兵必须打满全部轰炸值")
+			if independent:
+				return Result.failure("barrage_factors", "独立 RE 炮兵按 RE 选择发射量，不再另选因子")
+			if not (raw_factors is int or raw_factors is float) or int(raw_factors) < 1 \
+					or int(raw_factors) > roundi(strength):
+				return Result.failure("barrage_factors", "选择 1 到印刷轰炸值之间的因子：%s" % unit_id)
+			volley += float(int(raw_factors)) * float(firing)
+			batteries.append({"unitId": unit_id, "re": firing, "factors": int(raw_factors)})
+			origins.append(hex)
+			continue
 		volley += strength * float(firing) / float(printed_re if independent else 1)
 		batteries.append({"unitId": unit_id, "re": firing})
 		origins.append(hex)
@@ -1201,7 +1216,8 @@ static func _declare_combat(state: Dictionary, actor: String, action: Dictionary
 	var defend := 0.0
 	for id: String in defenders:
 		var unit: Dictionary = units[id]
-		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, false, terrain, frozen, true))
+		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, false, terrain, frozen, true,
+			OptionalRules.enabled(state, OptionalRules.PROPORTIONAL_LOSS)))
 		# OCS 5.7：预备单位受攻击时以半战斗强度防御。
 		if unit.has("reserve"):
 			strength *= 0.5
@@ -1327,7 +1343,8 @@ static func _attack_strength(state: Dictionary, graph: Dictionary, units: Dictio
 		var volga := CampaignVolga.is_volga(graph, origin, target)
 		if volga:
 			side_terrain = "major-river"
-		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true))
+		var strength := CombatTerrain.combat_strength(_facts(unit, definitions, true, side_terrain, frozen, true,
+			OptionalRules.enabled(state, OptionalRules.PROPORTIONAL_LOSS)))
 		if volga:
 			# TTW 4.3：桥头堡过河攻击战斗值减至 1/4，优先于渡口倍率。
 			if bridgehead_ids.has(id):
@@ -2103,13 +2120,16 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 # ── 事实与工具 ───────────────────────────────────────────────────
 
 static func _facts(unit: Dictionary, definitions: Dictionary, attacking: bool, terrain: String,
-		frozen: bool, supplied: bool) -> Dictionary:
+		frozen: bool, supplied: bool, proportional: bool = false) -> Dictionary:
 	var face := _face_stats(unit, definitions)
 	var factor := 0.0 if Modes.is_strategic(unit) else 1.0
 	return {"attacking": attacking, "terrain": terrain, "frozen": frozen, "supplied": supplied,
 		"enemyAntiTank": 0, "combatClass": str(unit.get("combatClass", "other")),
 		"strength": int(face.get("attack", unit.get("strength", 0))),
 		"printedRe": float(unit.get("printedRe", 0.0)), "stepsLost": int(unit.get("stepsLost", 0)),
+		# §21.2：当前军力按军力点数（印刷步数）折算，没有 printedSteps 时退回印刷 RE。
+		"printedSteps": int(unit.get("printedSteps", unit.get("printedRe", 0))),
+		"proportionalLoss": proportional,
 		"antiTank": int(unit.get("antiTank", 0)), "outOfSupply": unit.get("outOfSupply", false) == true,
 		"artilleryDivision": false, "attackFactor": factor, "defenseFactor": factor}
 

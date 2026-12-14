@@ -18,6 +18,7 @@ const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_a
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 const SeriesBarrage := preload("res://scripts/rules/series/barrage.gd")
 const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
@@ -184,14 +185,19 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 			"remainingSteps": StepLoss.remaining(unit), "usedRe": used_re,
 			"barrageFactor": float(mode.get("barrageFactor", 1)),
 			"firingRe": battery.get("re"),
+			"firingFactors": battery.get("factors"),
 		})
-	var volley := _volley_strength(facts)
+	var volley := _volley_strength(facts, {
+		"artilleryFactors": OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS)})
 	if not volley.ok:
 		return volley
 	var strength: float = volley.value.strength
 	var batteries: Array = []
 	for fired_battery: Dictionary in volley.value.batteries:
-		batteries.append({"unitId": fired_battery.get("id"), "re": fired_battery.get("re")})
+		var entry := {"unitId": fired_battery.get("id"), "re": fired_battery.get("re")}
+		if fired_battery.get("factors") != null:
+			entry["factors"] = int(fired_battery.get("factors"))
+		batteries.append(entry)
 	# OCS 10.0e：每格每阶段一次、同类型、阶段门槛与最低轰炸值统一交给通规模块把关。
 	var spotter := has_spotter(state, actor, target, data)
 	var gate := SeriesBarrage.can_barrage({
@@ -366,8 +372,9 @@ static func _barrage_column(table: Dictionary, strength: float) -> Dictionary:
 static func _barrage_density(units: Array) -> float:
 	return BarrageResolution.density(units)
 ## series/tables/barrage.ts `barrageVolleyStrength`：独立 RE 炮兵按实射 RE/印刷 RE 折算强度。
-static func _volley_strength(batteries: Array) -> Dictionary:
-	return BarrageResolution.volley_strength(batteries)
+## HR-7 可选时允许非独立炮兵按 `firingFactors` 少打因子。
+static func _volley_strength(batteries: Array, options: Dictionary = {}) -> Dictionary:
+	return BarrageResolution.volley_strength(batteries, options)
 ## series/tables/barrage.ts `rollGroundBarrage`：修正列位、掷骰、定代码/损失/混乱。
 static func _roll_ground_barrage(table: Dictionary, initial_column: int, facts: Dictionary,
 		rng_state: Dictionary, target: String, probe: RefCounted) -> Dictionary:

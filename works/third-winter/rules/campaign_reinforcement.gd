@@ -259,6 +259,9 @@ static func optional_rules(data: Dictionary) -> Array:
 
 ## 某条可选规则最早可在哪一回合启用（原文 "on or after this turn"）；包里没有则返回 0。
 static func optional_rule_turn(data: Dictionary, rule: String) -> int:
+	# 21.2 / HR-7 是开局前的双方约定，只在第 1 回合的增援窗口给入口。
+	if rule in OptionalRules.SERIES_RULES:
+		return 1
 	var earliest := 0
 	var root: Dictionary = schedule(data)
 	for turn: Variant in root:

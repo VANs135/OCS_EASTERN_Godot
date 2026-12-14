@@ -486,6 +486,9 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()) and actions.size() == 1 and actions[0] is Dictionary \
 			and str(actions[0].get("type", "")) == "toggle-front-barrage-battery":
 		return _toggle_front_battery(str(actions[0].get("unitId", "")))
+	if (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()) and actions.size() == 1 and actions[0] is Dictionary \
+			and str(actions[0].get("type", "")) == "set-barrage-factors":
+		return _set_barrage_factors(str(actions[0].get("unitId", "")), int(actions[0].get("factors", 0)))
 	var next := _record.duplicate(true)
 	var keep_selection := (_is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session() or _uses_kirovograd_campaign_controls()) \
 		and actions.size() == 1 and actions[0] is Dictionary \
@@ -532,6 +535,22 @@ func _toggle_front_battery(id: String) -> Dictionary:
 	else:
 		picked.append(id)
 	_selection["frontBatteries"] = picked
+	_menu = []
+	_shown = _render()
+	return Result.success(_shown)
+
+
+## HR-7：为单门炮兵记下本次只打的因子数；0 表示恢复全因子。
+func _set_barrage_factors(id: String, factors: int) -> Dictionary:
+	var unit: Dictionary = _record.state.get("opening", {}).get("units", {}).get(id, {})
+	if unit.is_empty() or str(unit.get("side", "")) != _actor():
+		return Result.failure("barrage_factors", "请选择本方炮兵")
+	var chosen: Dictionary = (_selection.get("barrageFactors", {}) as Dictionary).duplicate()
+	if factors <= 0:
+		chosen.erase(id)
+	else:
+		chosen[id] = factors
+	_selection["barrageFactors"] = chosen
 	_menu = []
 	_shown = _render()
 	return Result.success(_shown)

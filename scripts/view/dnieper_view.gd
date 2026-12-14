@@ -203,6 +203,10 @@ static func _optional_label(rule: String) -> String:
 			return "（第聂伯河桥头堡，每回合 6 RE）"
 		"4.4":
 			return "（山地单位 AR+1）"
+		"21.2":
+			return "（比例损失，多军力单位按比例折战斗值）"
+		"HR-7":
+			return "（炮兵因子，可少打因子省补给）"
 	return ""
 
 

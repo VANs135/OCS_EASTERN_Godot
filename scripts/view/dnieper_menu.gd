@@ -18,6 +18,7 @@ const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuil
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const OptionalRules := preload("res://works/third-winter/rules/optional_rules.gd")
 
 
 static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
@@ -223,6 +224,22 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(viewer, {})
 	var network := CampaignSupply.network_for(state, data, viewer)
 	var rows := []
+	# HR-7：对单门选中的炮兵给出因子档位（只打部分轰炸值以省补给）。
+	if unit_id != "" and OptionalRules.enabled(state, OptionalRules.ARTILLERY_FACTORS):
+		var battery_unit: Dictionary = units.get(unit_id, {})
+		if str(battery_unit.get("side", "")) == viewer:
+			var face := _face_stats(battery_unit, data.get("view", {}).get("catalog", {}).get("definitions", {}))
+			var total := int(face.get("barrage", 0))
+			var chosen := int((selection.get("barrageFactors", {}) as Dictionary).get(unit_id, total))
+			if total > 1:
+				for n in range(total - 1, 0, -1):
+					if n == chosen:
+						continue
+					rows.append(_row(revision, rows.size(), "本炮打 %d/%d 因子" % [n, total],
+						[{"type": "set-barrage-factors", "unitId": unit_id, "factors": n}]))
+				if chosen != total:
+					rows.append(_row(revision, rows.size(), "本炮恢复全 %d 因子" % total,
+						[{"type": "set-barrage-factors", "unitId": unit_id, "factors": total}]))
 	if not batteries.is_empty():
 		for dump_hex: String in dumps:
 			if int(dumps[dump_hex]) <= 0:
@@ -537,7 +554,13 @@ static func _batteries(state: Dictionary, selection: Dictionary, data: Dictionar
 			continue
 		if CampaignCombat._distance(neighbors, str(unit.get("hex", "")), target, printed_range) > printed_range:
 			continue
-		batteries.append({"unitId": id})
+		var entry := {"unitId": id}
+		# HR-7：玩家可在菜单里让本炮只打部分因子，声明时按实际因子算列位与费用。
+		var total := int(raw)
+		var chosen := int((selection.get("barrageFactors", {}) as Dictionary).get(id, total))
+		if chosen >= 1 and chosen < total:
+			entry["factors"] = chosen
+		batteries.append(entry)
 	return batteries
 
 
