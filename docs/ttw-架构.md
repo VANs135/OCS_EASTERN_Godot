@@ -2,13 +2,15 @@
 
 2026-12-01 · 原仓库 `VANs135/OCS_EASTERN` · 代码基线 `1737336`（HEAD `7487818`，仅多 2 个文档提交）· 主工作树干净。
 
-**定位**：`OCS_EASTERN` 是 OCS v4.3 通规的实现工程，不是"第三冬专用工程"。通规层（`scripts/rules/series`、`scripts/core`、`data/tables`）与作品层（`works/<work-id>/`）分开；TTW（第三冬）是当前唯一作品，位于 `works/third-winter/`，其专规、剧本、数据、素材全部收在作品目录内。
+**定位**：`OCS_EASTERN` 是 OCS v4.3 通规的实现工程，不是"第三冬专用工程"。通规层（`scripts/rules/series`、`scripts/core`、`data/tables`）与作品层（`works/<work-id>/`）分开；TTW（第三冬）是当前主作品，位于 `works/third-winter/`，同仓还有 `smolensk`、`crimea`、`tfb` 与 `linked-campaigns`。
 
-本文回答两件事：当前代码实际怎么分层、怎么跑；以及把 Godot 工程从 TS 仓里剥离成 `E:\godot\OCS_EASTERN` 独立工程、并按通规/作品重排之后的布局、路径映射和待办。与 [ttw-交接](ttw-交接.md) 冲突时，以本文的代码证据为准；交接着管规则条款与门禁历史，本文管结构与边界。
+本文回答两件事：当前代码实际怎么分层、怎么跑；以及把 Godot 工程从 TS 仓里剥离成 `E:\godot\OCS_EASTERN` 独立工程、并按通规/作品重排之后的布局、路径映射和待办。本文是迁移期结构证据，与现行文档冲突时以 [`东线架构路线.md`](东线架构路线.md) 和 [`ttw-交接.md`](ttw-交接.md) 为准。
+
+> **2026-12-15 校注**：本文主体是 2026-12-01 的迁移期快照。文中“目标三层”“TTW 是当前唯一作品”“入口硬编码 9 路”等判断已被后续实现与可达性实测推翻或改写；**现行分层口径与多作路线以 [`东线架构路线.md`](东线架构路线.md) 为准，当前状态以 [`ttw-交接.md`](ttw-交接.md) 为准**。本文只保留结构证据与迁移过程，引用具体结论前先核对当前代码。
 
 ## 0. 结论速览
 
-- **目标是三层：通规集 / 专规集 / 剧本集**。目录上已经分开；归属上做了一半：`scripts/rules/series` 已按条款实现 34 条通规机制（`stacking`、`overrun`、`barrage`、`zoc`、`artillery`、`weather`、`naval/*` 等），`RULES` 能力点从 13 扩到 41（准入改为"实现落在 L1"），但另有 37 条条款在 `works/third-winter/rules` 还有一份实现，详见 §2.1、§2.2。
+- **（历史判断，已被后续可达性实测推翻）原目标是三层：通规集 / 专规集 / 剧本集**。目录上已经分开；归属上做了一半：`scripts/rules/series` 已按条款实现 34 条通规机制（`stacking`、`overrun`、`barrage`、`zoc`、`artillery`、`weather`、`naval/*` 等），`RULES` 能力点从 13 扩到 41（准入改为"实现落在 L1"），但另有 37 条条款在 `works/third-winter/rules` 还有一份实现，详见 §2.1、§2.2。现行口径是**规则两层、剧本为数据包**，见 `东线架构路线.md`。
 - **规则侧已经是单一战役运行时**：01–07 全部经 `campaign.gd` 的 `apply()` 阶段路由，剧本差异走数据（`view.scenario`、`campaign` 块），规则层几乎不含剧本字面量。交接 §7.1 读起来像"每剧本一套引擎"，实际 04–07 的 `*_match.gd` 只是 `return Campaign.submit(...)` 的转发壳。
 - **真正还分裂的是三处**：入口枚举（`menu.gd` 9 路 + `native_bridge.gd` 9 个存档常量 + `local_session.gd` 8 路分派）、视图层（`dnieper_view` / `kirovograd_view` / `scorpion_view` 三套）、开局包装配（每剧本一支 `godot-*-opening-data.mjs`）。
 - **`*_rules.gd` 已不是运行时依赖**：五个剧本的规则常量只被 `tests/cases/scenario_0X_work_cases.gd` preload，运行时不读；同一批字面量在 `opening.gd` 里又抄了一遍。
@@ -19,15 +21,17 @@
 
 | 项 | 实际 |
 | --- | --- |
-| 仓库 | `VANs135/OCS_EASTERN`，本地 `D:\OCS\OCS_EASTERN` |
-| 分支 / HEAD | `main` / `7487818`（`1737336` + `e1371dd`、`7487818` 两个 docs 提交） |
-| 工作树 | 主树干净；注册工作树 33 个；`stash@{0}` 为交接前的 main 残留 |
+| 仓库 | `VANs135/OCS_EASTERN_Godot`，本地 `E:\godot\OCS_EASTERN` |
+| 分支 / HEAD | `master` / `da5e28e`（跟踪 `origin/main`） |
+| 工作树 | 主树干净 |
 | Godot | 4.7.2 标准版，`E:\godot\Godot_v4.7.2-stable_win64_console.exe` |
 | 外部资料根 | `D:\war game\OCS各作数据库\OCS第三个冬天`（单位、剧本数据） |
 
-## 2. 三层目标：通规集 / 专规集 / 剧本集
+## 2. （历史）三层目标：通规集 / 专规集 / 剧本集
 
-目标模型是三层，不是"通规 + 一作"两层：
+> 本节记录 2026-12-01 的迁移期判断。后续可达性实测表明剧本不承载规则，现行口径是**两层 + 数据包**；本节只作历史证据，不要据此新增“剧本层”。
+
+当时的目标模型是三层，不是"通规 + 一作"两层：
 
 | 层 | 集 | 判定内容 | 现在在哪 | 应有多少耦合 |
 | --- | --- | --- | --- | --- |

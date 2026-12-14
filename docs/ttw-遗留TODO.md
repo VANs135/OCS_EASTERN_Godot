@@ -1,6 +1,6 @@
 # 第三冬遗留 TODO
 
-2026-12-13 合并。原四份清单（`2026-12-01-下一步计划`、`2026-12-03-第三冬通规上移TODO`、`2026-12-07-第三冬专规接入核查`、`2026-12-09-第三冬专规代码审查TODO`）的条目已 99% 结清，只剩下面「仍开放」这几项，所以合并成一份。历史原文取 `76f3997` 的 git 版本，逐条过程见 `D:\OCS\备忘录\2026-12-11-第三冬规则复核待修清单.md`。
+2026-12-13 合并，2026-12-15 复核后更新。原四份清单（`2026-12-01-下一步计划`、`2026-12-03-第三冬通规上移TODO`、`2026-12-07-第三冬专规接入核查`、`2026-12-09-第三冬专规代码审查TODO`）的条目已 99% 结清，只剩下面「仍开放」这几项，所以合并成一份。历史原文取 `76f3997` 的 git 版本，逐条过程见 `D:\OCS\备忘录\2026-12-11-第三冬规则复核待修清单.md`。
 
 ## 一、仍开放
 
@@ -45,9 +45,10 @@
 - **KG 标记池**：按剧本原文重排（01–03 四枚；04 Balck+Breith；05 Balck+Hube；06 Vorman+Breith；07 Breith 在池、Hube 开局在 A27.9；08 Hube+Breith）。09 的原文（原石译剧本手册 p62–64，扫描页无文本层）**没有 KG 标记可用列表**，已清空其 `kgMarkers`；同日把 `marker_table` 的回落语义改成「未声明才给四枚，显式空表就是没有」，并补 09 的 `noReplacements` / `noRvGK` / `noRailCap`（原文：不进行补员掷骰、不使用 RVGK 区域与指示物、双方铁路运力 0）。07 的 `mapMarkers` 重复条目已删。
 - **08 子层**：地图数据库按全图重建（城市名/地形/轨级），防空损失待决持久化、Ju.87G 轰炸值按印面改 17/9、Ju.87D 取消低空扫射资格、天气飞行门禁接通。
 - **9.14b–f 战役层进格夺取（2026-12-14 已结清）**：新增 `works/third-winter/rules/campaign_capture.gd` 做战役状态与 08 `capture.gd` 的形状适配，复用补给站、运输队、延补队、环形工事、空军基地/停机飞机的既有权衡；接入 `campaign_movement` 逐格进入、`campaign_combat` 战后推进/突袭/撤退、`campaign_rail_transport` 卸货。9.14c 的「哪些运输点数被夺取、哪些被转移」交回原属方：待决夺取排进 `capturePending`，由 `settle-campaign-capture` 逐条结清（窗口未清时其它命令一律拒绝，提交座位与镜头切给原属方）；行菜单按成员的先后排列给「由某一枚优先承担夺取」候选，`Capture.order_candidates` 同时供 08 的临时面板使用。飞机按 9.14f 离开被夺基地、幸存机转 2 倍航程内友方基地并变非激活。`dnieper_movement_cases` 75/75 覆盖补给站、环形工事、空军基地、运输队挂起与结清、越权拒绝、混合队逐枚候选；08 `capture_cases` 121/121（含战报按捕获项索引回写）、`capture_menu_cases` 23/23、`series_capture_cases` 28/28、`dnieper_rail_transport_cases` 77/77、`dnieper_combat_cases` 116/116、`retreat_cases` 147/147。
+- **可选规则改到开局前（2026-12-15 复审通过）**：`411833d..da5e28e` 的复审已覆盖菜单、开局请求、桥接、规则读取、08/09 注入与 4.1 记分；未发现当前可触发的本次变更缺陷。`21.2 / HR-7 / 4.1–4.4` 现在都在选剧本前勾选、进入对局锁定；4.1 只在部队真正上场时给苏军 +2 VP，只勾选不记分。旧存档迁移（旧版把 21.2/HR-7 放在 `state.optionalRules`）因当前没有旧档，不作为交付阻塞项；若以后发现旧档，再补续档迁移。
 - **工程**：仓库清理（`25f8f89`）、格号写法消歧（`6de06e7`）、专规常量去零（`76f3997`）、文档合并（`790b5a4`）。
 
 ## 四、验收基线
 
-- 全量 `.\run-tests.ps1`：最近完整绿为 `15822/15822` 通过（`E:\OCS\工作文件\full-reg17.log`，2026-12-13），失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。2026-12-14 08 层 9.12 无路消灭 +5 条、9.12f 敌补给源 +2 条断言后，`retreat_cases` 模块 147/0 通过；全量运行器仍会在 `save_resume` 段挂起（同前 `full-reg18/19`，单独探针 85/0），未取得完整全量。2026-12-14 9.14d 原格口径改动后模块回归全绿：`series_special_combat` 105、`extender` 25、`capture` 121、`capture_menu` 23、`series_capture` 28、`dnieper_movement` 75、`dnieper_combat` 116、`retreat` 147、`air` 128、`campaign_air_refit` 157、`third_winter_rumania_air_box` 29、`scenario_09_work` 162、`scenario_07_locks` 42，合计 1158 条、失败 0。五项门禁全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 442＋结构性豁免 9＋未引用 0；2026-12-14 修口径：只算目录内条码，此前把目录外写法也计入已引用而报 449，与 451 的总数不自洽）。
+- 全量 `.\run-tests.ps1`：最近完整绿为 `15822/15822` 通过（`E:\OCS\工作文件\full-reg17.log`，2026-12-13），失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。2026-12-14 08 层 9.12 无路消灭 +5 条、9.12f 敌补给源 +2 条断言后，`retreat_cases` 模块 147/0 通过；全量运行器仍会在 `save_resume` 段挂起（同前 `full-reg18/19`，单独探针 85/0），未取得完整全量。2026-12-14 9.14d 原格口径改动后模块回归全绿：`series_special_combat` 105、`extender` 25、`capture` 121、`capture_menu` 23、`series_capture` 28、`dnieper_movement` 75、`dnieper_combat` 116、`retreat` 147、`air` 128、`campaign_air_refit` 157、`third_winter_rumania_air_box` 29、`scenario_09_work` 162、`scenario_07_locks` 42，合计 1158 条、失败 0。2026-12-15 可选规则改动（`da5e28e`）的模块回归：可选规则/规则集/炮击/战斗/地形等 1768 checks、08/09/存档/战役 556 checks，均失败 0。五项门禁全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 442＋结构性豁免 9＋未引用 0；2026-12-14 修口径：只算目录内条码，此前把目录外写法也计入已引用而报 449，与 451 的总数不自洽）。
 - 跑 `run-tests.ps1` 时把 `OCS_SAVE_TEST_DIR` 指向可写独立目录，否则续档用例会因默认目录不可写而红。
