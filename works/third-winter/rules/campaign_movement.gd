@@ -474,7 +474,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if not ExitZones.is_exit(host, data, actor, state.get("railGauge", {})):
 				return _refuse("movement_exit", "该格不是本方可出图的铁路端")
 			var edge: Variant = TerrainCost.step_cost(graph, from, host, mobility, weather, true, data,
-				CampaignBridges.overlay(state, graph, actor, from, host))
+				CampaignBridges.overlay(state, graph, actor, from, host, true, {}, unit))
 			if edge == null:
 				return _refuse("movement_passable", "没有可通行的格边")
 			if edge is String:
@@ -529,7 +529,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		else:
 			# 桥层：13.8b 架桥降档与 1.5 舟桥 track 桥都只在本步取费里生效。
 			step = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data,
-				CampaignBridges.overlay(state, graph, actor, from, to))
+				CampaignBridges.overlay(state, graph, actor, from, to, true, {}, unit))
 		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。
 		if jansen and (step is int or step is float):
 			step = maxf(float(step), JansenFuel.COST_MP_FLOOR)

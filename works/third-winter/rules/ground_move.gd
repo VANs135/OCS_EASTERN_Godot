@@ -181,7 +181,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		if strategic and enemy_zoc.has(to):
 			return _refuse("movement_strategic_zoc", "战略模式不能进入敌方控制区")
 		var step: Variant = TerrainCost.step_cost(graph, from, to, str(unit.mobility), weather, true, data,
-			CampaignBridges.overlay_from(bridge_hexes, graph, actor, from, to, true, definitions))
+			CampaignBridges.overlay_from(bridge_hexes, graph, actor, from, to, true, definitions, unit))
 		if step == null:
 			return _refuse("movement_passable", "没有可通行的格边")
 		# TTW 4.2 第二条：道路移动每格至少 1 MP（普通道路 1/2 MP），道路仍否掉格内其他地形。

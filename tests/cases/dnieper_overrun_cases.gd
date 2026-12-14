@@ -52,44 +52,44 @@ static func _check_entry_cost(expect: Callable) -> void:
 static func _check_synthetic_checks(expect: Callable) -> void:
 	var data := _data(false)
 	var state := _state("movement")
-	var ok := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var ok := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(ok.ok, ok.get("errorMessage", "合法突袭可通过校验"))
-	var wrong_side := CampaignOverrun.check(state, "axis", {"attackers": ["a1"], "target": "x1"}, data)
+	var wrong_side := CampaignOverrun.check(state, "axis", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not wrong_side.ok and wrong_side.errorCode == "overrun_phase",
 		"8.0：非行动方不能在移动段突袭")
-	var far := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "x9"}, data)
+	var far := CampaignOverrun.check(state, "soviet", {"attackers": ["a1"], "target": "A01.09"}, data)
 	expect.call(not far.ok and far.errorCode == "overrun_target", "8.1d：只能突袭相邻一格")
 	var empty_target := _state("movement")
 	empty_target.opening.units.erase("d1")
 	var no_defender := CampaignOverrun.check(empty_target, "soviet",
-		{"attackers": ["a1"], "target": "x1"}, data)
+		{"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not no_defender.ok and no_defender.errorCode == "overrun_target",
 		"8.0：目标格须有敌战斗单位")
 	var moved := _state("movement")
 	moved.groundMovement.moved = ["a1"]
-	var spent := CampaignOverrun.check(moved, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var spent := CampaignOverrun.check(moved, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not spent.ok and spent.errorCode == "overrun_moved",
 		"8.1a：本阶段已动的单位不能再突袭")
 	var weak := _state("movement")
 	weak.opening.units.a1.allowance = 2
 	weak.opening.units.a1.definition = ""
-	var low_mp := CampaignOverrun.check(weak, "soviet", {"attackers": ["a1"], "target": "x1"}, data)
+	var low_mp := CampaignOverrun.check(weak, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not low_mp.ok and low_mp.errorCode == "overrun_mp",
 		"8.1a：不足 3 MP 不能突袭")
 	var split := _state("movement")
 	split.opening.units.a2 = {"side": "soviet", "combat": true, "attackCapable": true,
-		"allowance": 4, "mobility": "leg", "definition": "def", "hex": "x0",
+		"allowance": 4, "mobility": "leg", "definition": "def", "hex": "A01.01",
 		"printedRe": 2, "currentRe": 2, "stepsLost": 0, "printedSteps": 2, "actionRating": 2,
 		"kind": "land", "mode": "combat"}
-	split.groundMovement.origins.a2 = "x8"
+	split.groundMovement.origins.a2 = "A01.09"
 	var not_started := CampaignOverrun.check(split, "soviet",
-		{"attackers": ["a1", "a2"], "target": "x1"}, data)
+		{"attackers": ["a1", "a2"], "target": "A01.02"}, data)
 	expect.call(not not_started.ok and not_started.errorCode == "overrun_stack_start",
 		"8.1：只有本阶段开始时就同堆的单位可以一起突袭")
 	var strat := _state("movement")
 	strat.opening.units.a1.mode = "strat"
 	var strategic := CampaignOverrun.check(strat, "soviet",
-		{"attackers": ["a1"], "target": "x1"}, data)
+		{"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not strategic.ok and strategic.errorCode == "overrun_mode",
 		"8.1：战略模式不能突袭")
 	var cost := _state("movement")
@@ -98,7 +98,7 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 	cost.opening.units.a1.fueled = true
 	var forest := _data(true)
 	var too_high := CampaignOverrun.check(cost, "soviet",
-		{"attackers": ["a1"], "target": "x1"}, forest)
+		{"attackers": ["a1"], "target": "A01.02"}, forest)
 	expect.call(not too_high.ok and too_high.errorCode == "overrun_entry",
 		"8.1b：进格成本高于 3 MP 不能突袭")
 
@@ -124,10 +124,10 @@ static func _check_resolution(expect: Callable) -> void:
 			{"type": "settle-campaign-combat-defender", "lossOrder": ["d1"], "optionLosses": 0}, data)
 		expect.call(defender_done.ok, defender_done.get("errorMessage", "守方被灭可结算"))
 		if defender_done.ok:
-			expect.call(str(defender_done.value.opening.units.a1.hex) == "x1",
+			expect.call(str(defender_done.value.opening.units.a1.hex) == "A01.02",
 				"8.0：守方被灭时攻击单位必须全体进入")
 			expect.call(defender_done.value.get("combat") == null, "8.0：突袭结算后清空窗口")
-			expect.call(str(defender_done.value.opening.hexControl.get("x1", "")) == "soviet",
+			expect.call(str(defender_done.value.opening.hexControl.get("A01.02", "")) == "soviet",
 				"8.0：突袭进格后夺取控制")
 	var retreating := _overrun_combat(_state("movement"), {"loss": 0, "option": 0},
 		{"loss": 0, "option": 1})
@@ -139,8 +139,8 @@ static func _check_resolution(expect: Callable) -> void:
 			{"type": "settle-campaign-combat-defender", "lossOrder": [], "optionLosses": 0}, data)
 		expect.call(def2.ok, def2.get("errorMessage", "守方选项撤退可结算"))
 		if def2.ok:
-			expect.call(str(def2.value.opening.units.d1.hex) == "x2", "8.0：守方撤退一格")
-			expect.call(str(def2.value.opening.units.a1.hex) == "x1",
+			expect.call(str(def2.value.opening.units.d1.hex) == "A01.03", "8.0：守方撤退一格")
+			expect.call(str(def2.value.opening.units.a1.hex) == "A01.02",
 				"8.0：守方撤退时攻击单位必须全体进入")
 	var attacker_retreat := _overrun_combat(_state("movement"), {"loss": 0, "option": 1},
 		{"loss": 0, "option": 0})
@@ -154,7 +154,7 @@ static func _check_resolution(expect: Callable) -> void:
 			{"type": "settle-campaign-combat-defender", "lossOrder": [], "optionLosses": 0}, data)
 		expect.call(def3.ok, def3.get("errorMessage", "攻方撤退后守方结果可结算"))
 		if def3.ok:
-			expect.call(str(def3.value.opening.units.a1.hex) != "x1",
+			expect.call(str(def3.value.opening.units.a1.hex) != "A01.02",
 				"8.1f：攻方撤退后不得进入目标格")
 
 
@@ -208,11 +208,11 @@ static func _check_menu(ctx: Dictionary, data: Dictionary) -> void:
 static func _overrun_combat(state: Dictionary, attacker_roll: Dictionary,
 		defender_roll: Dictionary) -> Dictionary:
 	state.lateTurnSegment = "movement"
-	state.combat = {"target": "x1", "attacker": "soviet", "defender": "axis",
+	state.combat = {"target": "A01.02", "attacker": "soviet", "defender": "axis",
 		"attackers": ["a1"], "defenders": ["d1"], "step": "attacker-result",
 		"attackerLeader": "a1", "defenderLeader": "d1", "terrain": "Open",
-		"overrun": true, "heldAtStart": {"soviet": ["x0"], "axis": ["x1"]},
-		"attackerOrigins": ["x0"], "attackerRetreated": false, "defenderMayIgnore": false,
+		"overrun": true, "heldAtStart": {"soviet": ["A01.01"], "axis": ["A01.02"]},
+		"attackerOrigins": ["A01.01"], "attackerRetreated": false, "defenderMayIgnore": false,
 		"roll": {"attacker": attacker_roll, "defender": defender_roll,
 			"disorganize": false, "exploit": null}}
 	return state
@@ -221,18 +221,18 @@ static func _overrun_combat(state: Dictionary, attacker_roll: Dictionary,
 static func _state(phase: String) -> Dictionary:
 	var state := {"opening": {"units": {
 		"a1": {"side": "soviet", "combat": true, "attackCapable": true, "allowance": 4,
-			"mobility": "leg", "definition": "def", "hex": "x0", "printedRe": 2, "currentRe": 2,
+			"mobility": "leg", "definition": "def", "hex": "A01.01", "printedRe": 2, "currentRe": 2,
 			"stepsLost": 0, "printedSteps": 2, "actionRating": 3, "kind": "land", "mode": "combat"},
 		"d1": {"side": "axis", "combat": true, "allowance": 3, "mobility": "leg",
-			"definition": "def", "hex": "x1", "printedRe": 1, "currentRe": 1, "stepsLost": 0,
+			"definition": "def", "hex": "A01.02", "printedRe": 1, "currentRe": 1, "stepsLost": 0,
 			"printedSteps": 1, "actionRating": 1, "kind": "land", "mode": "combat"}},
-		"hexControl": {"x0": "soviet", "x1": "axis"}},
+		"hexControl": {"A01.01": "soviet", "A01.02": "axis"}},
 		"cursor": {"phase": phase, "phasing": "soviet", "first": "soviet"},
 		"movementSegment": "movement", "lateTurnSegment": "movement",
 		"weather": {"ground": "dry", "flight": "normal"}, "rng": {},
 		"groundMovement": {"moved": [], "zocNegated": [],
-			"origins": {"a1": "x0", "d1": "x1"}},
-		"supplyDumps": {"soviet": {"x0": 10}, "axis": {"x1": 10}}}
+			"origins": {"a1": "A01.01", "d1": "A01.02"}},
+		"supplyDumps": {"soviet": {"A01.01": 10}, "axis": {"A01.02": 10}}}
 	if phase == "combat":
 		state.erase("movementSegment")
 		state.lateTurnSegment = "ground-combat"
@@ -242,9 +242,9 @@ static func _state(phase: String) -> Dictionary:
 static func _data(forest: bool) -> Dictionary:
 	var target := ["Forest"] if forest else ["Open"]
 	return {"view": {"mapGraph": {
-		"neighbors": {"x0": ["x1", "x3"], "x1": ["x0", "x2"], "x2": ["x1"], "x3": ["x0"]},
-		"terrains": {"x0": ["Open"], "x1": target, "x2": ["Open"], "x3": ["Open"]},
-		"edges": {"x0|x1": {}, "x1|x2": {}, "x0|x3": {}}},
+		"neighbors": {"A01.01": ["A01.02", "A02.01"], "A01.02": ["A01.01", "A01.03"], "A01.03": ["A01.02"], "A02.01": ["A01.01"]},
+		"terrains": {"A01.01": ["Open"], "A01.02": target, "A01.03": ["Open"], "A02.01": ["Open"]},
+		"edges": {"A01.01|A01.02": {}, "A01.02|A01.03": {}, "A01.01|A02.01": {}}},
 		"catalog": {"definitions": {"def": {"name": "Test", "side": "soviet",
 			"moveProfile": {"mobility": "leg", "allowance": 4},
 			"moveFaceProfile": {"mobility": "leg", "allowance": 4}}}}},

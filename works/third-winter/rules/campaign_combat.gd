@@ -22,6 +22,8 @@ const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
+const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
@@ -1744,6 +1746,10 @@ static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array
 static func _retreat_path(state: Dictionary, side: String, origin: String, distance: int,
 		combat: Dictionary, data: Dictionary, unit_ids: Array = []) -> Dictionary:
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
+	var weather := _retreat_weather(state)
 	var held: Array = (combat.get("heldAtStart", {}) as Dictionary).get(_opponent(side), [])
 	var blocked := {}
 	for hex: String in held:
@@ -1761,6 +1767,16 @@ static func _retreat_path(state: Dictionary, side: String, origin: String, dista
 				var to := str(raw)
 				if path.has(to) or blocked.has(to) or not _retreat_hex_ok(units, to, side):
 					continue
+				# 9.12：撤退路径须避开禁入地形（桥层按 13.8b/1.5 计入）。
+				var crossable := true
+				for raw_id: Variant in unit_ids:
+					var unit: Dictionary = units.get(str(raw_id), {})
+					if not _retreat_terrain_ok(state, side, graph, bridge_hexes, definitions, weather,
+							unit, at, to, data):
+						crossable = false
+						break
+				if not crossable:
+					continue
 				if not unit_ids.is_empty() \
 						and AxisAllies.stack_step_error(state, data, unit_ids, at, to) != "":
 					continue
@@ -1769,10 +1785,39 @@ static func _retreat_path(state: Dictionary, side: String, origin: String, dista
 				var candidate: Array = path.duplicate()
 				candidate.append(to)
 				if candidate.size() - 1 == distance:
+					# 9.12：终点与出发格的直线距离必须正好等于撤退格数（可绕行，但不许少撤）。
+					if not SeriesRetreat.end_distance_ok(origin, to, distance):
+						continue
 					return Result.success(candidate.slice(1))
 				next_frontier.append(candidate)
 		frontier = next_frontier
 	return Result.failure("combat_retreat", "没有可撤退的格")
+
+
+## 战役层地形判定。thaw 期全域禁地面移动（campaign_movement 同口径），不另造 Thaw 列；
+## 伏尔加级格边由 CampaignVolga.retreat_eligible 单独判，取费表里没有 volga 列。
+static func _retreat_terrain_ok(state: Dictionary, side: String, graph: Dictionary,
+		bridge_hexes: Dictionary, definitions: Dictionary, weather: String, unit: Dictionary,
+		from: String, to: String, data: Dictionary) -> bool:
+	if weather == "":
+		return true
+	if CampaignVolga.is_volga(graph, from, to):
+		return CampaignVolga.retreat_eligible(state, graph, from, to,
+			str(unit.get("mobility", "leg")))
+	var mobility := str(unit.get("mobility", "leg"))
+	var overlay: Dictionary = CampaignBridges.overlay_from(bridge_hexes, graph, side, from, to, true,
+		definitions, unit)
+	return TerrainCost.step_cost(graph, from, to, mobility, weather, true, data, overlay) != null
+
+
+static func _retreat_weather(state: Dictionary) -> String:
+	var raw: Variant = state.get("weather")
+	var ground := "dry"
+	if raw is Dictionary:
+		ground = str((raw as Dictionary).get("ground", "dry"))
+	if not (ground in ["dry", "freeze", "mud"]):
+		return ""
+	return ground
 
 
 ## 进入一格：先结算 ZOC 步损与 DG，再落位；恰好同格的友军战斗单位一并 DG（9.12e）。
@@ -1790,12 +1835,18 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		return Result.success(state)
 	# TTW 1.4c：完好/修复桥任何单位可撤；冻结时仅 Leg 可撤；渡口与赫尔松渡口不可撤退。
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
+	var weather := _retreat_weather(state)
 	var from := str(state.opening.units[moving[0]].get("hex", ""))
 	for id: String in moving:
 		var mobility := str(state.opening.units[id].get("mobility", "leg"))
 		if not CampaignVolga.retreat_eligible(state, graph, from, to, mobility):
 			return Result.failure("combat_retreat", "该单位不能经此伏尔加级河岸撤退")
 		var unit_from := str(state.opening.units[id].get("hex", ""))
+		if not _retreat_terrain_ok(state, side, graph, bridge_hexes, definitions, weather,
+				state.opening.units[id], unit_from, to, data):
+			return Result.failure("combat_retreat", "撤退穿过禁入地形")
 		var allied_error := AxisAllies.step_error(state, data, state.opening.units[id], unit_from, to)
 		if allied_error != "":
 			return Result.failure("combat_retreat", AxisAllies.message(allied_error))

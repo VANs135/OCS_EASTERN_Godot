@@ -16,6 +16,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_untouched_edges(expect)
 	_check_trace(expect)
 	_check_definition_fallback(expect)
+	_check_own_bridge_exception(expect)
 	_check_scorpion_board(expect)
 
 
@@ -159,6 +160,32 @@ static func _check_definition_fallback(expect: Callable) -> void:
 		== {"a1|a2": {"bridge": true, "route": "track"}}, "单位自带 abilities 时按自身字段判")
 
 
+## 13.8b 例外：工程单位切移动面后，别人不能用它的桥，它自己能靠这座桥离开。
+static func _check_own_bridge_exception(expect: Callable) -> void:
+	var graph := _graph("major")
+	var definitions := {"hq:x": {"kind": "hq", "abilities": ["aa_mod", "engineering", "hq"]}}
+	var hq := {"side": "axis", "combat": true, "definition": "hq:x", "hex": "a1", "mode": "combat",
+		"moveMode": false, "reserve": false}
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a1", "a2", true, definitions, hq)
+		== {"a1|a2": {"river": "minor"}}, "战斗面指挥部照常降档")
+	hq["moveMode"] = true
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a1", "a2", true, definitions).is_empty(),
+		"切移动面后对别的单位不再成桥")
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a1", "a2", true, definitions, hq)
+		== {"a1|a2": {"river": "minor"}}, "失能后自己仍可用自己的桥离开")
+	expect.call(Bridges.overlay(_playing([hq]), graph, "axis", "a2", "a1", true, definitions, hq).is_empty(),
+		"例外只限离开自己所在格，反向进入不算")
+	var reserve_hq := hq.duplicate(true)
+	reserve_hq["moveMode"] = false
+	reserve_hq["reserve"] = true
+	expect.call(Bridges.overlay(_playing([reserve_hq]), graph, "axis", "a1", "a2", true, definitions,
+		reserve_hq).is_empty(), "预备状态不是切模式，不享例外")
+	var pontoon := {"side": "axis", "combat": true, "kind": "land", "hex": "a1", "mode": "combat",
+		"moveMode": true, "abilities": ["pontoon"]}
+	expect.call(Bridges.overlay(_playing([pontoon]), graph, "axis", "a1", "a2", true, {}, pontoon).is_empty(),
+		"舟桥切移动面后本来就不成桥（1.5）")
+
+
 ## 08 实库：s3.16 的苏军指挥部挨着小河，降档后 s3.16→s3.17 只算格内 1。
 static func _check_scorpion_board(expect: Callable) -> void:
 	var loaded := JsonFile.read(
@@ -177,9 +204,18 @@ static func _check_scorpion_board(expect: Callable) -> void:
 		{"s3.16|s3.17": {"river": "none"}}) == 1.0, "降档后只算格内 1 MP")
 	expect.call(TerrainCost.step_cost(graph, "s3.16", "s3.17", "leg", "dry", true, data) == 2.0,
 		"不降档时小河格边另加")
-	state.opening.units["setup:hq:id:2530:1"]["moveMode"] = true
+	# 13.8b"冻结的河流是否应用架桥效果视具体规则而定"：TTW 无相反规定，按适用处理。
+	expect.call(TerrainCost.step_cost(graph, "s3.16", "s3.17", "wheel", "freeze", true, data,
+		{"s3.16|s3.17": {"river": "none"}}) == 3.0, "冻结轮式降档后只算 Woods 3")
+	expect.call(TerrainCost.step_cost(graph, "s3.16", "s3.17", "wheel", "freeze", true, data) == 6.0,
+		"冻结轮式不降档 3 + 3")
+	var hq_id := "setup:hq:id:2530:1"
+	state.opening.units[hq_id]["moveMode"] = true
 	expect.call(Bridges.overlay(state, graph, "soviet", "s3.16", "s3.17", true, definitions).is_empty(),
 		"该指挥部翻面后桥消失")
+	expect.call(Bridges.overlay(state, graph, "soviet", "s3.16", "s3.17", true, definitions,
+		state.opening.units[hq_id]) == {"s3.16|s3.17": {"river": "none"}},
+		"翻面后它自己仍可用这座桥离开 s3.16")
 
 
 static func _playing(units: Array) -> Dictionary:

@@ -7,6 +7,8 @@ extends RefCounted
 ##     形成 track 桥（"as if a track is crossing"），任何友军可用；印刷桥不受影响。
 ## 伏尔加级格边不在此列：1.5a 渡口与 1.5b 修桥走 campaign_volga。
 ##
+## 13.8b 例外：工程单位切到移动面/朝向而失能后，仍可用自己架的桥离开所在格（只限它自己）。
+##
 ## 单位字段可能已铺平（01–07 战役层的 opening.units 带 kind/abilities），也可能只留
 ## definition（08 对局的 units 现场查编成表），所以工程/舟桥资格都允许回落到
 ## `view.catalog.definitions`。
@@ -74,14 +76,16 @@ static func unit_abilities(unit: Dictionary, definitions: Dictionary = {}) -> Ar
 ## with_engineering=false 用于补给追溯：13.8b 只对"友军单位进出该格"生效，
 ## 追溯里的假想运输单位不享受架桥降档（12.3d 只并入 6.1 的移动限制）。
 static func overlay(state: Dictionary, graph: Dictionary, side: String, from: String, to: String,
-		with_engineering := true, definitions: Dictionary = {}) -> Dictionary:
+		with_engineering := true, definitions: Dictionary = {}, moving: Dictionary = {}) -> Dictionary:
 	return overlay_from(occupied(state, definitions), graph, side, from, to, with_engineering,
-		definitions)
+		definitions, moving)
 
 
 ## 同一判定，但用调用方预先建好的 hex → 单位索引（补给网逐边取费必须这样用，别逐边重建）。
+## moving：正在移动的单位；只为 13.8b"失能后可用自己的桥离开"这一条例外服务。
 static func overlay_from(by_hex: Dictionary, graph: Dictionary, side: String, from: String,
-		to: String, with_engineering := true, definitions: Dictionary = {}) -> Dictionary:
+		to: String, with_engineering := true, definitions: Dictionary = {},
+		moving: Dictionary = {}) -> Dictionary:
 	var key := TerrainCost.edge_key(from, to)
 	var edge: Variant = graph.get("edges", {}).get(key, null)
 	if not edge is Dictionary:
@@ -97,7 +101,26 @@ static func overlay_from(by_hex: Dictionary, graph: Dictionary, side: String, fr
 		return {}
 	if _has_engineer(by_hex, side, from, definitions) or _has_engineer(by_hex, side, to, definitions):
 		return {key: {"river": "minor" if barrier == "major" else "none"}}
+	if _own_bridge(moving, side, from, definitions):
+		return {key: {"river": "minor" if barrier == "major" else "none"}}
 	return {}
+
+
+## 13.8b 例外：该单位原本有工程资格，因切到移动面/朝向而失能，且正要离开自己所在格。
+## reserve 不是"切换"，不算例外；舟桥在切移动面后本来就不成桥（1.5），所以也不适用。
+static func _own_bridge(unit: Dictionary, side: String, from: String,
+		definitions: Dictionary = {}) -> bool:
+	if unit.is_empty() or str(unit.get("side", "")) != side:
+		return false
+	if str(unit.get("hex", "")) != from:
+		return false
+	if not has_engineering_ability(unit, definitions):
+		return false
+	if engineering_ready(unit):
+		return false
+	if unit.get("reserve", false) == true:
+		return false
+	return unit.get("moveMode", false) == true or str(unit.get("mode", "combat")) != "combat"
 
 
 ## hex → 图上的单位（只索引有格号的）。

@@ -5,6 +5,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Supply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 const ASSIGN := "assign-campaign-army-hq"
 const PLACE := "spend-campaign-barrage-marker"
@@ -202,13 +203,19 @@ static func command_hexes(state: Dictionary, data: Dictionary, start: String) ->
 	var weather := str(weather_value.get("ground", "dry")) if weather_value is Dictionary else "dry"
 	var visited := {start: true}
 	var layer := [start]
+	# 3.3a-E：指挥半径不延伸进"Truck MA 当前天气下无法进入"的格。1.5 舟桥是实体 track 桥，
+	# 轮式确实能进，所以这里只吃舟桥层；13.8b 架桥的前提是"友军单位进出该格"，半径丈量不算。
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var bridge_hexes: Dictionary = CampaignBridges.occupied(state, definitions)
 	for _distance in range(COMMAND_RADIUS):
 		var next: Array = []
 		for source: String in layer:
 			for hex: String in neighbors.get(source, []):
 				if visited.has(hex) or hex in facts.enemyCombat or hex in facts.unnegatedEnemyZoc:
 					continue
-				if TerrainCost.step_cost(graph, source, hex, "wheel", weather, true, data) == null:
+				if TerrainCost.step_cost(graph, source, hex, "wheel", weather, true, data,
+						CampaignBridges.overlay_from(bridge_hexes, graph, "soviet", source, hex, false,
+							definitions)) == null:
 					continue
 				visited[hex] = true
 				next.append(hex)

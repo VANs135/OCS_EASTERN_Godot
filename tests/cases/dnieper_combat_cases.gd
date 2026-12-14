@@ -287,20 +287,26 @@ static func _check_zoc_retreat(ctx: Dictionary, data: Dictionary) -> void:
 		[{"id": "t1", "combat": false, "disorganized": false}])
 	expect.call(not bool(brush.disorganize), "纯卡车撤退不触发 DG")
 	var synthetic := {"opening": {"units": {
-		"d1": {"side": "axis", "combat": true, "attackCapable": true, "hex": "b0",
+		"d1": {"side": "axis", "combat": true, "attackCapable": true, "hex": "A01.01",
 			"disorganized": true, "printedSteps": 2, "printedRe": 2, "currentRe": 2,
 			"stepsLost": 0, "mobility": "leg"},
-		"e1": {"side": "soviet", "combat": true, "attackCapable": true, "hex": "b1",
+		"e1": {"side": "soviet", "combat": true, "attackCapable": true, "hex": "A02.01",
 			"disorganized": false, "outOfSupply": false, "reserve": false, "moveMode": false,
 			"printedSteps": 1, "printedRe": 1}}}, "cursor": {"phase": "combat"}, "rng": {}}
-	var map_data := {"view": {"mapGraph": {"neighbors": {
-		"b0": ["c0", "b1"], "b1": ["b0", "c0"], "c0": ["b0", "b1", "d0"], "d0": ["c0"]}}}}
+	var map_data := {"view": {"mapGraph": {
+		"neighbors": {
+			"A01.01": ["A01.02", "A02.01"], "A02.01": ["A01.01", "A01.02"],
+			"A01.02": ["A01.01", "A02.01", "A01.03"], "A01.03": ["A01.02"]},
+		"terrains": {"A01.01": ["Open"], "A01.02": ["Open"], "A01.03": ["Open"],
+			"A02.01": ["Open"]},
+		"edges": {"A01.01|A01.02": {}, "A01.01|A02.01": {}, "A01.02|A01.03": {},
+			"A01.02|A02.01": {}}}}}
 	var moved := CampaignCombat._execute_retreat(synthetic, "axis", ["d1"], 2, [],
-		{"heldAtStart": {"soviet": ["b1"], "axis": ["b0"]}}, map_data)
+		{"heldAtStart": {"soviet": ["A02.01"], "axis": ["A01.01"]}}, map_data)
 	expect.call(moved.ok, moved.get("errorMessage", "逐格撤退可执行"))
 	if moved.ok:
 		var unit: Dictionary = moved.value.opening.units["d1"]
-		expect.call(str(unit.hex) == "d0", "撤退走满两格")
+		expect.call(str(unit.hex) == "A01.03", "撤退走满两格")
 		expect.call(int(unit.get("stepsLost", 0)) == 1, "穿过 ZOC 且进入前已 DG，损失一步")
 		expect.call(unit.get("disorganized") == true, "撤退后保持 DG")
 

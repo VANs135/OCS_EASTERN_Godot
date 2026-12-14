@@ -175,7 +175,10 @@ static func _units(state: Dictionary) -> Dictionary:
 	return top_value if top_value is Dictionary else {}
 
 
-## scorpionCanEngineerAt：非 Kessel 司令部、距目标 ≤2 格，且腿式可通达（直连或经一格中转）。
+## scorpionCanEngineerAt：非 Kessel 司令部、距目标 ≤2 格，且腿式可通达。
+## 13.8d 原文"地形效果会影响这 2 格的长度计算，以步行 MP 计算"：按 2 点腿式 MP 预算走，
+## 所以森林/崎岖（leg 2）只能 1 格，沼泽（leg 3）到不了；13.8b 架桥不参与半径丈量
+## （它只对"友军单位移动进出工程兵所在格"生效）。
 static func can_engineer_at(state: Dictionary, side: String, id: String, hex_id: String,
 		graph: Dictionary) -> bool:
 	var worker := stationary_worker(state, side, id)
@@ -193,20 +196,21 @@ static func can_engineer_at(state: Dictionary, side: String, id: String, hex_id:
 		return true
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" \
 			else "dry"
-	var passable := func(from: String, to: String) -> bool:
-		return TerrainCost.step_cost(graph, from, to, "leg", weather) != null
-	var blocked := {}
-	for unit_id: String in _units(state):
-		var unit: Dictionary = _units(state)[unit_id]
-		if str(unit.get("side", "")) != side:
-			blocked[str(unit.get("hex", ""))] = true
+	var leg_mp := func(from: String, to: String) -> float:
+		var cost: Variant = TerrainCost.step_cost(graph, from, to, "leg", weather)
+		if cost == null or cost is String:
+			return -1.0
+		return float(cost)
 	var worker_hex := str(worker.get("hex", ""))
-	if passable.call(worker_hex, hex_id):
+	var direct := float(leg_mp.call(worker_hex, hex_id))
+	if direct >= 0.0 and direct <= 2.0:
 		return true
 	for near: String in graph.get("neighbors", {}).get(worker_hex, []):
-		if blocked.has(near):
+		var first := float(leg_mp.call(worker_hex, near))
+		if first < 0.0 or first > 2.0:
 			continue
-		if passable.call(worker_hex, near) and passable.call(near, hex_id):
+		var second := float(leg_mp.call(near, hex_id))
+		if second >= 0.0 and first + second <= 2.0:
 			return true
 	return false
 
