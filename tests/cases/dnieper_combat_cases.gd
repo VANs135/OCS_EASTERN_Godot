@@ -31,6 +31,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_retreat(ctx, data)
 	_check_attacker_option_retreat(ctx, data)
 	_check_zoc_retreat(ctx, data)
+	_check_blocked_retreat_destroyed(expect)
 	_check_defender_loss_choice(ctx, data)
 	_check_rail_arty_retreat_destroyed(ctx, data)
 	_check_stock_cycle(expect, data)
@@ -309,6 +310,32 @@ static func _check_zoc_retreat(ctx: Dictionary, data: Dictionary) -> void:
 		expect.call(str(unit.hex) == "A01.03", "撤退走满两格")
 		expect.call(int(unit.get("stepsLost", 0)) == 1, "穿过 ZOC 且进入前已 DG，损失一步")
 		expect.call(unit.get("disorganized") == true, "撤退后保持 DG")
+
+
+## 9.12：撤退必须穿过敌占格或禁入地形时，该组单位消灭，而不是拒绝撤退。
+static func _check_blocked_retreat_destroyed(expect: Callable) -> void:
+	var state := {"opening": {"units": {
+		"d1": {"side": "axis", "combat": true, "hex": "A01.01", "printedSteps": 2,
+			"printedRe": 2, "currentRe": 2, "stepsLost": 0, "mobility": "leg"}}},
+		"rng": {}, "cursor": {"phase": "combat"}}
+	var data := {"view": {"mapGraph": {
+		"neighbors": {"A01.01": ["A01.02", "A02.01"], "A01.02": ["A01.01"],
+			"A02.01": ["A01.01"]},
+		"terrains": {"A01.01": ["Open"], "A01.02": ["Mountain"], "A02.01": ["Open"]},
+		"edges": {"A01.01|A01.02": {}, "A01.01|A02.01": {}}}}}
+	var moved := CampaignCombat._execute_retreat(state, "axis", ["d1"], 1, [],
+		{"heldAtStart": {"soviet": ["A02.01"], "axis": ["A01.01"]}}, data)
+	expect.call(moved.ok, moved.get("errorMessage", "无路可退按 9.12 消灭"))
+	if moved.ok:
+		var unit: Dictionary = moved.value.opening.units.d1
+		expect.call(str(unit.get("hex", "x")) == "" and bool(unit.get("deadPile", false)),
+			"9.12：必须穿过敌占格/禁入地形的单位进死人堆")
+		expect.call(int(unit.get("currentRe", 1)) == 0, "9.12：消灭后 RE 归零")
+		var recorded := false
+		for entry: Variant in (moved.value.get("destroyedUnits", []) as Array):
+			if entry is Dictionary and str(entry.get("id", "")) == "d1":
+				recorded = true
+		expect.call(recorded, "9.12：消灭记入 destroyedUnits")
 
 
 ## 9.11c：守方跨枚自选损失，右键给出不同承受方案，而不是按名单顺序硬摊。

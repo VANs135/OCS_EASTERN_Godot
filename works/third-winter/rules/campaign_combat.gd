@@ -1626,11 +1626,27 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 	if expected.is_empty():
 		return Result.success(state)
 	var routes: Array = plans.duplicate(true)
+	var eliminated: Array = []
 	if routes.is_empty():
 		var auto := _auto_retreat_plans(state, side, expected, distance, combat, data)
 		if not auto.get("ok", false):
 			return auto
-		routes = auto.value
+		routes = (auto.value as Dictionary).get("plans", [])
+		eliminated = (auto.value as Dictionary).get("eliminated", [])
+		if not eliminated.is_empty():
+			var allocation := {}
+			for raw: Variant in eliminated:
+				var id := str(raw)
+				if units.has(id) and str(units[id].get("hex", "")) != "":
+					allocation[id] = maxi(1, Losses.remaining(units[id]))
+			var lost := Losses.apply(state, allocation, data)
+			if not lost.get("ok", false):
+				return lost
+			state = lost.value
+			units = state.get("opening", {}).get("units", {})
+			expected = expected.filter(func(entry: Variant): return not eliminated.has(entry))
+			if expected.is_empty():
+				return Result.success(state)
 	var covered := {}
 	var resolved := []
 	for raw: Variant in routes:
@@ -1735,12 +1751,17 @@ static func _auto_retreat_plans(state: Dictionary, side: String, expected: Array
 			by_origin[hex] = []
 		by_origin[hex].append(id)
 	var plans := []
+	var eliminated: Array = []
 	for origin: String in by_origin:
 		var path_res := _retreat_path(state, side, origin, distance, combat, data, by_origin[origin])
 		if not path_res.get("ok", false):
+			# 9.12：撤退必须穿过敌占格或禁入地形时，该组单位消灭（不是拒绝撤退）。
+			if str(path_res.get("errorCode", "")) == "combat_retreat":
+				eliminated.append_array(by_origin[origin])
+				continue
 			return path_res
 		plans.append({"units": by_origin[origin], "path": path_res.value})
-	return Result.success(plans)
+	return Result.success({"plans": plans, "eliminated": eliminated})
 
 
 static func _retreat_path(state: Dictionary, side: String, origin: String, distance: int,
@@ -1807,7 +1828,9 @@ static func _retreat_terrain_ok(state: Dictionary, side: String, graph: Dictiona
 	var mobility := str(unit.get("mobility", "leg"))
 	var overlay: Dictionary = CampaignBridges.overlay_from(bridge_hexes, graph, side, from, to, true,
 		definitions, unit)
-	return TerrainCost.step_cost(graph, from, to, mobility, weather, true, data, overlay) != null
+	var cost: Variant = TerrainCost.step_cost(graph, from, to, mobility, weather, true, data, overlay)
+	# "all" 是该机动类型完全不可通行，和 null 一样要排除。
+	return cost != null and not (cost is String)
 
 
 static func _retreat_weather(state: Dictionary) -> String:
