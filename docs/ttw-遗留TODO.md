@@ -28,6 +28,9 @@
 - **地图库 D 34/35 的 `seam_dup_of` 为空**（**已补** `4554540`）：`p50_build_db.py` 用 4.0 px 阈值配对，D↔B 实测 5.7–5.8 px 未命中；`q230_seam_dedupe.py` 另按 70 px 写 `seam_twin`/`seam_primary`，所以 D 侧只有 twin。已按 twin+primary 补齐非主侧的 `seam_dup_of`（源库与仓库快照各 +124 格），248 对孪生格 terrain 逐对相等、twin 互指、0 异常；引擎不读 `seam_*`，属数据卫生。
 - **其余「无消费者」字段是冗余不是缺口**：`view.scenario.fortresses` 与 `opening.fortresses` 重复；`missionHexRestriction` 由 2.2c 的「无 Luftflotte HQ 即放行」自然覆盖；`offMapAir.hexes`（07）与 `opening.airBases` 的免费整补登记互重；`mapMarkers` 的 Railhead / RVGK / Wrong Gauge / Special Truck Extender 分别由 `opening.railheads`、`opening.rvgkMarkers`、逐边 `mapGraph.railGauge`（14 个错轨格号的铁路边全为 `standard`）、`transport.json::specialExtenders` 承载。`Pontoon Track Bridge` 标记按 1.5 原文只是 play aid。
 
+- **9.14f「场外空军盒算不算友方空军基地」（2026-12-14 按原文定案）**：算。1.3 原文 `The Axis player has an off-map air base in Rumania`，盒就是空军基地，9.14f 的「任意友方空军基地」自然覆盖它，但盒有归属与距离：轴心只有罗马尼亚盒（对 C 图西缘任意格计 10 格），苏军只有剧本配了 `offMapAir` 的离图基地（06 p.43，东缘外 10 格）。`Capture.air_destinations` 不再无条件附 `off-map-air`：按阵营取盒、按 1.3／06 口径量盒距、与地图格基地一样受 2 倍印刷航程约束；盒距算不出来（08 切片图没有 C 图边缘）时沿用旧口径给无归属的盒外落点，不编造 `box`。落点带 `box` 后 `_destination_allowed` 按盒比对，罗马尼亚盒与苏军东侧盒不能互顶。用例 `third_winter_rumania_air_box_cases` 24→29（轴心 10 格内可取、11 格不可取、苏军有／无 `offMapAir` 两态）。
+  **仍留一个观察项**：08 的转场菜单（`scorpion_view` 的 `base-transfer`）仍无条件给苏军「转场到地图外空军盒」，与 1.3「只有轴心在罗马尼亚有盒」不符；这属于 14.11 转场去向问题，不是 9.14f，按原样保留待 08 空军规程复核时一并处理。
+
 ## 三、已结清摘要
 
 - **通规 L1 / 过河 / 补给**：12.x「1 SP = 4T」口径已全库统一（01–07 合计 172/365/262/106/132/139/267 T）；12.3d 离格 ZOC 阻挡、12.3c 相邻投递、12.3a 轮式计距、12.5a 换面支付燃料、12.5c-C 单独单位燃料时效、4.5b 格级抵消债、4.8a/13.6a 超堆叠收口、5.8a 战略移动判定均已落地并有正反用例。

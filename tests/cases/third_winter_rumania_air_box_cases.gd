@@ -8,6 +8,7 @@ const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.g
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const Capture := preload("res://works/third-winter/rules/capture.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -58,7 +59,38 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(AirBases.in_range(box, near, 10, data) and not AirBases.in_range(box, far, 10, data),
 		"1.3：航程 10 的飞机能从盒飞到西缘，飞不到 C5.3")
 	expect.call(AirBases.in_range(box, far, 10), "未配边界的剧本盒起飞仍按正常航程放行")
+	_check_displacement(expect)
 	_check_campaign_launch(expect)
+
+
+## 9.14f：跑道易手后幸存飞机去「2 倍印刷航程内的任意友方空军基地」。
+## 盒也是空军基地，但盒有归属：轴心＝罗马尼亚盒（1.3，C 图西缘外 10 格），
+## 苏军只有剧本配了 `offMapAir` 的离图基地（06 p.43，东缘外 10 格）；超距不给盒。
+static func _check_displacement(expect: Callable) -> void:
+	var data := {
+		"view": {
+			"mapGraph": {"neighbors": {"C1.5": ["C2.5"], "C2.5": ["C1.5"]}, "edges": {}},
+			"catalog": {"definitions": {"air1": {"kind": "aircraft", "range": 5, "rangeMove": 5}}},
+			"scenario": {"offMapAir": {"bases": 2, "level": 3}},
+		},
+	}
+	var axis_near := Capture.air_destinations({"id": "a1", "side": "axis", "definition": "air1"},
+		false, "C1.5", [], data)
+	expect.call(axis_near.has({"kind": "off-map-air", "box": RumaniaAirBox.NAME}),
+		"9.14f：轴心飞机在盒距 10、2 倍航程 10 内可取罗马尼亚盒")
+	var axis_far := Capture.air_destinations({"id": "a1", "side": "axis", "definition": "air1"},
+		false, "C2.5", [], data)
+	expect.call(not axis_far.has({"kind": "off-map-air", "box": RumaniaAirBox.NAME}),
+		"9.14f：盒距 11 超出 2 倍航程 10，轴心飞机不能取盒")
+	var soviet_boxed := Capture.air_destinations(
+		{"id": "s1", "side": "soviet", "definition": "air1"}, false, "C2.5", [], data)
+	expect.call(soviet_boxed.has({"kind": "off-map-air", "box": "east"}),
+		"9.14f：苏军在配了 offMapAir 的剧本里取东侧离图基地")
+	var no_box := data.duplicate(true)
+	(no_box.view.scenario as Dictionary).erase("offMapAir")
+	var soviet_plain := Capture.air_destinations(
+		{"id": "s1", "side": "soviet", "definition": "air1"}, false, "C2.5", [], no_box)
+	expect.call(soviet_plain.is_empty(), "9.14f：没配离图基地的剧本苏军无盒可取（超出即摧毁）")
 
 
 ## 1.3 战役入口：盒起飞限制必须挂在 `campaign_combat._declare_air_barrage` 上，

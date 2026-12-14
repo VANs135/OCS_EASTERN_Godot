@@ -11,6 +11,8 @@ const ReinforcementBoard := preload("res://works/third-winter/rules/reinforcemen
 const Extender := preload("res://works/third-winter/rules/extender.gd")
 const SeriesCapture := preload("res://scripts/rules/series/capture.gd")
 const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 
 ## 运输队夺取表（packages/series/src/tables/capture.ts）；补给站行在通规模块。
 const CAPTURE_PERCENT := {
@@ -315,18 +317,19 @@ static func automatic_order(capture: Dictionary, state: Dictionary, data: Dictio
 	var aircraft: Array = []
 	for entry: Dictionary in capture.get("aircraft", []):
 		var bases: Array = []
-		var off_map := false
+		var off_map: Dictionary = {}
 		for target: Dictionary in entry.get("destinations", []):
 			if str(target.get("kind", "")) == "hex":
 				bases.append(str(target.get("hex", "")))
-			else:
-				off_map = true
+			elif off_map.is_empty():
+				# 盒有归属（罗马尼亚盒 / 苏军离图基地），落点要连 box 一起带走。
+				off_map = target
 		var pick := _nearest_base(bases, from, blocked, route_hexes)
 		var destination: Variant = null
 		if pick != "":
 			destination = {"kind": "hex", "hex": pick}
-		elif off_map:
-			destination = {"kind": "off-map-air"}
+		elif not off_map.is_empty():
+			destination = off_map
 		else:
 			var first: Array = entry.get("destinations", [])
 			destination = first[0] if not first.is_empty() else null
@@ -691,7 +694,7 @@ static func _assert_air_ranges(aircraft: Array, data: Dictionary) -> Dictionary:
 	return Result.success(true)
 
 
-## airDestinations：跑道易手后本方基地中航程 2 倍以内（按六角距离）的格，外加场外空军基地盒。
+## airDestinations：跑道易手后本方基地中航程 2 倍以内（按六角距离）的格，外加本方真正拥有的场外盒。
 static func air_destinations(piece: Dictionary, reduced: bool, from_hex: String, air_bases: Array,
 		data: Dictionary) -> Array:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
@@ -710,15 +713,44 @@ static func air_destinations(piece: Dictionary, reduced: bool, from_hex: String,
 				"friendlyBase": str(base.get("side", "")) == str(piece.get("side", "")),
 				"sameHex": base_hex == from_hex}):
 			destinations.append({"kind": "hex", "hex": base_hex})
-	destinations.append({"kind": "off-map-air"})
+	destinations.append_array(_off_map_air_bases(piece, printed, from_hex, data))
 	return destinations
+
+
+## 9.14f 的「任意友方空军基地」含场外盒，但盒有归属：轴心只有罗马尼亚空军盒（TTW 1.3，
+## 对 C 图西缘任意格计 10 格）；苏军只有剧本配了 `offMapAir` 的离图基地（06 p.43，东缘外 10 格）。
+## 盒距同样受 2 倍印刷航程约束。08 的切片图没有 C 图边缘、量不出盒距（distance_to 回 999），
+## 这时不作「超出 2 倍」处理——量不出来不等于不在范围内，盒照旧可选。
+static func _off_map_air_bases(piece: Dictionary, printed: float, from_hex: String,
+		data: Dictionary) -> Array:
+	var limit := printed * float(SpecialCombat.AIR_BASE_DISPLACEMENT_FACTOR)
+	var side := str(piece.get("side", ""))
+	if side == "axis":
+		var distance := float(RumaniaAirBox.distance_to(from_hex, data))
+		if distance >= 999.0:
+			# 切片图量不出盒距：沿用旧口径给盒外落点，不编造 box 归属。
+			return [{"kind": "off-map-air"}]
+		if distance <= limit:
+			return [{"kind": "off-map-air", "box": RumaniaAirBox.NAME}]
+		return []
+	if side == "soviet" and CampaignOffmapAir.configured(data):
+		var east := float(CampaignOffmapAir.distance_to(from_hex, data))
+		if east >= 999.0 or east <= limit:
+			return [{"kind": "off-map-air", "box": "east"}]
+		return []
+	return []
 
 
 static func _destination_allowed(allowed: Array, destination: Dictionary) -> bool:
 	for entry: Dictionary in allowed:
 		if str(entry.get("kind", "")) != str(destination.get("kind", "")):
 			continue
-		if str(entry.get("kind", "")) == "off-map-air" or str(entry.get("hex", "")) == str(destination.get("hex", "")):
+		if str(entry.get("kind", "")) == "off-map-air":
+			# 盒有归属：罗马尼亚盒与苏军东侧盒不能互相顶替。
+			if str(entry.get("box", "")) == str(destination.get("box", "")):
+				return true
+			continue
+		if str(entry.get("hex", "")) == str(destination.get("hex", "")):
 			return true
 	return false
 
