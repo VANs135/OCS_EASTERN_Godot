@@ -31,9 +31,37 @@ static func run(ctx: Dictionary) -> void:
 		else:
 			_compare_scenario(ctx, scenario, bundle, board)
 	_reject_paths(ctx, bundle, board)
+	_supply_source_route(ctx, fixture, bundle)
 	_hedgehog_unit(ctx, bundle, board)
 	_no_route_eliminates(ctx, fixture, bundle, board)
 	_session_retreat_choices(ctx, fixture, bundle, board)
+
+
+## 9.12f：敌补给源不是战斗单位，撤退路径不得提前排除；只有战斗开始时含敌战斗单位的格才禁穿。
+static func _supply_source_route(ctx: Dictionary, fixture: Dictionary, bundle: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var scenario: Dictionary = fixture.get("scenarios", [])[0]
+	var state: Dictionary = scenario.get("base", {}).duplicate(true)
+	var combat: Dictionary = scenario.get("steps", [])[0].get("combat", {}).duplicate(true)
+	var data: Dictionary = bundle.duplicate(true)
+	var defender := str(scenario.get("defenderId", ""))
+	var source_hex := "s2.10"
+	(data.get("view", {}).get("supplySources", {}).get("soviet", []) as Array).append(source_hex)
+	var options: Array = Retreat.route_options(state, "axis", [defender], 1, combat, data)
+	expect.call(_endpoints(options).has(source_hex), "9.12f 敌补给源不应阻断撤退路径")
+	state["units"]["probe:supply-block"] = {"side": "soviet", "combat": true,
+		"attackCapable": true, "hex": source_hex, "definition": "probe-blocker",
+		"mobility": "leg", "printedRe": 1, "currentRe": 1}
+	options = Retreat.route_options(state, "axis", [defender], 1, combat, data)
+	expect.call(not _endpoints(options).has(source_hex), "9.12f 战斗开始时含敌战斗单位的格仍禁穿")
+
+
+static func _endpoints(options: Array) -> Array:
+	var out: Array = []
+	for path: Variant in options:
+		if path is Array and not (path as Array).is_empty():
+			out.append(str((path as Array)[-1]))
+	return out
 
 
 ## 9.12：相邻格全被敌方战斗单位封死、无任何合法路线时，撤退单位整组消灭（进死人堆）。

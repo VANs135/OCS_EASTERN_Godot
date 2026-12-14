@@ -250,17 +250,18 @@ static func _validate_truck(route: Dictionary, units: Dictionary) -> Dictionary:
 	return Result.success({})
 
 
-## scorpionRetreatNeighbors：排除原点、路径已走格、战斗开始时敌方占据格与敌方补给源格。
+## scorpionRetreatNeighbors：排除原点、路径已走格、战斗开始时敌方占据格。
+## 9.12f 只禁穿越战斗开始时含敌方战斗单位的格；敌方补给源等设施可按 9.14b
+## 在进格时夺取，不能在这一层提前排除。
 static func _retreat_neighbors(origin: String, path: Array, side: String, combat: Dictionary,
 		data: Dictionary) -> Array:
 	var enemy := "soviet" if side == "axis" else "axis"
 	var held: Array = combat.get("heldAtStart", {}).get(enemy, [])
-	var sources: Array = data.get("view", {}).get("supplySources", {}).get(enemy, [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var last := str(path[-1] if path.size() > 0 else origin)
 	var result: Array = []
 	for hex_id: String in graph.get("neighbors", {}).get(last, []):
-		if hex_id == origin or path.has(hex_id) or SeriesRetreat.entry_blocked(held.has(hex_id)) or sources.has(hex_id):
+		if hex_id == origin or path.has(hex_id) or SeriesRetreat.entry_blocked(held.has(hex_id)):
 			continue
 		result.append(hex_id)
 	return result
