@@ -4,6 +4,7 @@ extends RefCounted
 ## 被夺取时按 TS scorpion-capture 同序先算落点，有落点的挂夺取窗口，无落点的原地翻回。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Extender := preload("res://works/third-winter/rules/extender.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
@@ -101,6 +102,41 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(Capture.settle(captured.value, "axis",
 		{"extenders": [{"id": extender_id, "destination": "s99.99"}]}, bundle).get("errorCode") == "capture_settle_extender",
 		"夺取窗口拒绝窗口外的崩溃落点")
+
+	# 9.14d 末段：投递距离内除原格外没有任何有追溯补给的格 —— 原格不动、翻面、按 9.14c 掷夺取。
+	# 08 的 Kessel HQ 是自成一体的补给源（TTW 2.3），要连 HQ 一起摘掉才真的没有 trace。
+	var starved: Dictionary = bundle.duplicate(true)
+	starved["view"]["supplySources"] = {"axis": [], "soviet": []}
+	var stranded_state: Dictionary = _base_state(starved)
+	for unit_id: String in stranded_state.units:
+		(stranded_state.units[unit_id] as Dictionary).erase("headquarters")
+	stranded_state["rng"] = Rng.create_rng_state(19440126)
+	var stranded_id := "test:extender:2"
+	stranded_state.units[stranded_id] = {
+		"id": stranded_id, "side": "axis", "definition": "land:id:1795", "hex": "s1.10",
+		"combat": false, "mobility": "wheel", "allowance": 45, "stepsLost": 0,
+		"transportCargoTokens": 1, "extender": {"range": 20, "asset": "test"},
+	}
+	var stranded_plans: Array = Extender.displacements(stranded_state, "axis", [stranded_id], starved)
+	expect.call(stranded_plans.size() == 1 \
+		and (stranded_plans[0].get("destinations", []) as Array).is_empty(),
+		"9.14d 没有追溯补给时崩溃不存在合法落点（原格不算）")
+	var stranded_capture: Dictionary = Capture.resolve_entry(stranded_state, "soviet", "s1.10",
+		["setup:land:id:2073:1"], starved)
+	expect.call(stranded_capture.ok, "无合法落点的延补队照常进格结算 · "
+		+ str(stranded_capture.get("errorCode", "")))
+	if stranded_capture.ok:
+		var kept: Dictionary = stranded_capture.value.units[stranded_id]
+		expect.call(str(kept.get("hex", "")) == "s1.10", "无合法落点的延补队留在原格")
+		expect.call(kept.get("extender") == null, "无合法落点的延补队翻回普通运输队面")
+		var window: Variant = stranded_capture.value.get("capture")
+		var listed := false
+		if window is Dictionary:
+			for group: Dictionary in (window.get("transports", []) as Array):
+				for member: Dictionary in group.get("members", []):
+					if str(member.get("id", "")) == stranded_id:
+						listed = true
+		expect.call(listed, "翻回后的运输队按 9.14c 进入夺取骰")
 
 
 static func _base_state(bundle: Dictionary) -> Dictionary:

@@ -86,25 +86,34 @@ static func hedgehog_level_after_capture(level: int, permanent: bool) -> int:
 
 
 ## 9.14d：从一批格中筛出崩溃位移候选（格距 ≤ 该延补队特殊拖取距离），按列 → 行排序。
+## 原格不入候选：崩溃是"位移到别的格"，且进入格已被敌方可攻击单位占据，不能同格共存；
+## 只有"不存在合法格"时才按末段留在原格。同理"原格无追溯补给"也正是末段存在的理由。
 static func extender_displacement_candidates(from_hex: String, range_mp: int, hexes: Array) -> Array:
 	var candidates: Array = []
 	for hex: Variant in hexes:
 		var text := str(hex)
-		if SeriesHex.distance(from_hex, text) <= range_mp:
+		var distance := SeriesHex.distance(from_hex, text)
+		if distance <= 0:
+			continue
+		if distance <= range_mp:
 			candidates.append(text)
 	_sort_hexes(candidates)
 	return candidates
 
 
 ## 9.14d：崩溃落点判定。只查候选格是否此时拥有追溯补给；敌方单位/ZOC/禁入地形无影响。
+## 原格（`extender.hex`）一律不算合法落点：进入格已被敌方占据，崩溃只能位移到别的格。
 static func resolve_extender_collapse(input: Dictionary) -> Dictionary:
 	var extender: Dictionary = input.get("extender", {})
 	var side := str(extender.get("side", ""))
+	var from_hex := str(extender.get("hex", ""))
 	var has_trace: Variant = input.get("hasTraceSupplyAt")
 	var legal: Array = []
 	if has_trace is Callable:
 		for hex: Variant in input.get("candidates", []):
 			var text := str(hex)
+			if not from_hex.is_empty() and SeriesHex.distance(from_hex, text) <= 0:
+				continue
 			if has_trace.call(text, side) == true:
 				legal.append(text)
 	_sort_hexes(legal)

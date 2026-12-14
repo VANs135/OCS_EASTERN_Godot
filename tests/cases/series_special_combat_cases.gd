@@ -113,7 +113,8 @@ static func _test_dump(expect: Callable) -> void:
 static func _test_extender(expect: Callable) -> void:
 	var candidates: Array = SpecialCombat.extender_displacement_candidates(
 		"s1.10", 1, ["s1.12", "s1.11", "s2.10", "s1.10"])
-	expect.call(candidates == ["s1.10", "s1.11", "s2.10"], "9.14d 候选按格距筛选并按列行排序")
+	expect.call(candidates == ["s1.11", "s2.10"], "9.14d 候选按格距筛选并按列行排序")
+	expect.call(not candidates.has("s1.10"), "9.14d 原格不入崩溃候选（进入格已被敌方占据）")
 
 	var has_trace := func(hex: String, _side: String) -> bool:
 		return hex != "s1.12"
@@ -122,10 +123,19 @@ static func _test_extender(expect: Callable) -> void:
 		"candidates": ["s1.12", "s1.11", "s1.10"],
 		"hasTraceSupplyAt": has_trace,
 	})
-	expect.call(collapse.get("legalHexes") == ["s1.10", "s1.11"], "9.14d 合法落点按列行排序")
-	expect.call(str(collapse.get("hex", "")) == "s1.10", "9.14d 缺省取第一个合法落点")
+	expect.call(collapse.get("legalHexes") == ["s1.11"], "9.14d 合法落点按列行排序且剔除原格")
+	expect.call(str(collapse.get("hex", "")) == "s1.11", "9.14d 缺省取第一个合法落点")
 	expect.call(collapse.get("flipToTransportPoints") == true, "9.14d 崩溃后翻面到运输点数面")
 	expect.call(collapse.get("captureCheckRequired") == false, "9.14d 有合法落点时不改判夺取")
+
+	var origin_only: Dictionary = SpecialCombat.resolve_extender_collapse({
+		"extender": {"id": "e1", "hex": "s1.10", "side": "axis", "rangeMp": 2},
+		"candidates": ["s1.10"],
+		"hasTraceSupplyAt": has_trace,
+	})
+	expect.call((origin_only.get("legalHexes") as Array).is_empty() \
+		and origin_only.get("captureCheckRequired") == true,
+		"9.14d 只有原格有补给时按无合法格处理，改判 9.14c")
 
 	var no_trace := func(_hex: String, _side: String) -> bool:
 		return false
@@ -150,7 +160,7 @@ static func _test_extender(expect: Callable) -> void:
 		var outcome: Dictionary = resolved.value.objects[0]
 		expect.call(str(outcome.get("result", "")) == "collapsed", "9.14d 结果类别为 collapsed")
 		expect.call(str(outcome.get("hex", "")) == "s1.11", "9.14d 采用玩家选定的落点")
-		expect.call(outcome.get("legalHexes") == ["s1.10", "s1.11"], "9.14d 同时给出全部合法落点")
+		expect.call(outcome.get("legalHexes") == ["s1.11"], "9.14d 同时给出全部合法落点")
 		expect.call(outcome.get("capturesCheckRequired") == false, "9.14d 有落点时不要求夺取判定")
 
 	var illegal: Dictionary = SpecialCombat.resolve_special_combat(_input({
