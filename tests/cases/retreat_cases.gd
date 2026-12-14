@@ -32,7 +32,41 @@ static func run(ctx: Dictionary) -> void:
 			_compare_scenario(ctx, scenario, bundle, board)
 	_reject_paths(ctx, bundle, board)
 	_hedgehog_unit(ctx, bundle, board)
+	_no_route_eliminates(ctx, fixture, bundle, board)
 	_session_retreat_choices(ctx, fixture, bundle, board)
+
+
+## 9.12：相邻格全被敌方战斗单位封死、无任何合法路线时，撤退单位整组消灭（进死人堆）。
+static func _no_route_eliminates(ctx: Dictionary, fixture: Dictionary, bundle: Dictionary,
+		board: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var scenario: Dictionary = fixture.get("scenarios", [])[0]
+	var state: Dictionary = scenario.get("base", {}).duplicate(true)
+	state["combat"] = scenario.get("steps", [])[0].get("combat", {}).duplicate(true)
+	var origin := str(scenario.get("origin", ""))
+	var defender := str(scenario.get("defenderId", ""))
+	var neighbors: Array = bundle.get("view", {}).get("mapGraph", {}).get("neighbors", {}).get(origin, [])
+	expect.call(not neighbors.is_empty(), "无路消灭夹具存在相邻格")
+	var index := 0
+	for hex: Variant in neighbors:
+		state["units"]["probe:block:%d" % index] = {"side": "soviet", "combat": true,
+			"hex": str(hex), "definition": "probe-blocker", "mobility": "wheel", "printedRe": 1}
+		index += 1
+	var res: Dictionary = CombatResult.resolve(state, "axis",
+		{"lossOrder": [], "optionLosses": 0, "ignoreDefenderOption": false,
+			"retreats": [], "remnants": []}, bundle, board)
+	expect.call(res.ok, "9.12 无路撤退不再报错 · " + str(res.get("errorCode", "")))
+	if not res.ok:
+		return
+	var next: Dictionary = res.value.state
+	expect.call(not next.get("units", {}).has(defender), "9.12 无路单位离开盘面")
+	expect.call(res.value.get("pending") == null, "9.12 无路消灭当场收口")
+	var dead := 0
+	for piece: Dictionary in next.get("pieces", []):
+		if str(piece.get("id", "")) == defender \
+				and str(piece.get("location", {}).get("kind", "")) == "dead-pile":
+			dead += 1
+	expect.call(dead == 1, "9.12 无路单位进入死人堆")
 
 
 ## 会话层撤退选择：空路线先出路线窗口；选 ZOC 路线后再出损步窗口；补选后按 TS 切片落地。

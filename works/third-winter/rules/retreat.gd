@@ -10,6 +10,7 @@ extends RefCounted
 ## - Kessel 司令部离场返还。
 
 const Result := preload("res://scripts/core/result.gd")
+const StepLoss := preload("res://scripts/rules/series/step_loss.gd")
 const SeriesModes := preload("res://scripts/rules/series/modes.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
@@ -94,8 +95,24 @@ static func retreat(state: Dictionary, side: String, involved: Array, distance: 
 		all.append_array(plan.get("units", []))
 	if plans.is_empty() and distance > 0:
 		var options: Array = route_options(state, side, expected, distance, combat, data)
+		# 9.12：无合法路线（敌占格/禁入地形封死）的单位整组消灭；9.12c 允许剩余单位分堆另选路线。
+		while options.is_empty() and not expected.is_empty():
+			var trapped: Array = []
+			for id: Variant in expected:
+				if route_options(state, side, [str(id)], distance, combat, data).is_empty():
+					trapped.append(str(id))
+			if trapped.is_empty():
+				return Result.failure("retreat_plan", "没有任何共同合法撤退路线")
+			var killed: Dictionary = _eliminate_trapped(state, trapped, data)
+			if not killed.ok:
+				return killed
+			state = killed.value
+			expected = expected.filter(func(id): return not trapped.has(str(id)))
+			if expected.is_empty():
+				return Result.success({"state": state, "pending": null})
+			options = route_options(state, side, expected, distance, combat, data)
 		if options.is_empty():
-			return Result.failure("retreat_plan", "没有任何合法撤退路线")
+			return Result.failure("retreat_plan", "没有任何共同合法撤退路线")
 		var choice := Result.failure("retreat_route_choice", "请选择撤退路线")
 		choice["pending"] = {"kind": "retreat-route", "side": side, "distance": distance,
 			"units": expected.duplicate(), "options": options}
@@ -261,8 +278,9 @@ static func _passable(state: Dictionary, side: String, from: String, to: String,
 	var overlay: Dictionary = CampaignBridges.overlay_from(bridge_hexes, graph, side, from, to, true,
 		definitions)
 	for counter: Dictionary in counters:
-		if TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "wheel")), weather, true,
-				{}, overlay) == null:
+		var cost: Variant = TerrainCost.step_cost(graph, from, to, str(counter.get("mobility", "wheel")),
+			weather, true, {}, overlay)
+		if cost == null or cost is String:
 			return false
 	for id: String in state.get("units", {}):
 		var unit: Dictionary = state.units[id]
@@ -271,7 +289,30 @@ static func _passable(state: Dictionary, side: String, from: String, to: String,
 	return true
 
 
-## retreatMode：资格校验；返回的移动面副本只用于取费/资格判定。
+## 9.12 无路消灭：战斗单位走 StepLoss（进死人堆/告警营归池），非战斗单位（运输队等）直接入死人堆。
+## 不生成残部：2.4d 的残部来自战斗损失，撤退被封死不是战斗损步。
+static func _eliminate_trapped(state: Dictionary, ids: Array, data: Dictionary) -> Dictionary:
+	var next: Dictionary = state.duplicate(true)
+	var pieces: Array = (next.get("pieces", []) as Array).duplicate(true)
+	for id: Variant in ids:
+		var unit: Dictionary = next.get("units", {}).get(str(id), {})
+		if unit.is_empty():
+			continue
+		if unit.get("combat") == true:
+			var applied: Dictionary = StepLoss.apply(next, {str(id): StepLoss.remaining(unit)}, data)
+			if not applied.ok:
+				return applied
+			next = applied.value
+			pieces = (next.get("pieces", pieces) as Array).duplicate(true)
+			continue
+		next.units.erase(str(id))
+		pieces.append({"id": str(id), "kind": "ground", "side": str(unit.get("side", "")),
+			"definition": str(unit.get("definition", "")), "location": {"kind": "dead-pile"},
+			"counter": unit})
+	next["pieces"] = pieces
+	return Result.success(next)
+
+
 static func _retreat_mode_result(unit: Dictionary, side: String, origin: String, data: Dictionary) -> Dictionary:
 	if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) != origin \
 			or (unit.get("combat") != true and unit.get("organicTruck") == null):

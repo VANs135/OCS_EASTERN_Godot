@@ -14,7 +14,7 @@
    追溯口径（12.3d「6.1 节包含的所有移动限制都适用」）：舟桥是图上桥，追溯可过；13.8b 只管单位进出，追溯不吃降档。用例 `tests/cases/campaign_bridge_cases.gd`；05 `A19.34` 三条 minor 边实图核对通过。
    实测影响（01）：苏军舟桥 9 枚（D48.27／D48.30／D50.11×2／D49.6／B34.8／B17.17／B12.16 等）成桥后，开局在补给从 489/491 变为 491/491，`D48.27→D53.25` 的轮式距离与 `D47.22→D50.27` 的履带拖取都落回 5 格内；摘掉舟桥则全部回到旧值，可确认差异只来自 1.5。
    **其余取费点（2026-12-14）**：08 的 `ground_move`（移动）、`retreat`（9.12 无计划移动）、`kessel`（2.3a 正常地面移动）、`remnants`（2.4d）、`combat` 攻击可达性（13.8b 末句，overrun 仍空表）与战役 `campaign_rvgk._reach_within`（5.8 战略不限于沿路）全部接上同一 overlay。08 单位只带 `definition`，资格回落到 `view.catalog.definitions`；`occupied` 兼容 `kind=="playing"` 的顶层 `units` 与战役层 `opening.units`。`overrun` 依 8.1c 明文不加；`campaign_hedgehogs` 建造半径与 `campaign_front_barrage` 指挥半径是距离度量，不接。用例 23→33 条，含 08 实库 `s3.16→s3.17`（leg 1.0/2.0、wheel 3.0/6.0）。
-   **13.8b 例外与其余四项（2026-12-14）**：`overlay_from/overlay` 加 `moving` 与 `_own_bridge`——工程单位切移动面失能后，仍可用自己的桥离开所在格；08 `ground_move`、战役 `campaign_movement` 与战役 `_retreat_terrain_ok` 传 unit（撤退也是离开该格），08 `retreat`（临时投影）与各 `combat` 攻击可达性不传。战役撤退补 9.12 禁入地形、`null`/`"all"` 判禁入与 `end_distance_ok`（`campaign_combat.gd::_retreat_terrain_ok/_retreat_path/_retreat_step`）；无路时按 9.12 原文整组消灭（`Losses.apply`），不再报错。thaw 期跳过地形。冻河按 13.8b 适用并补断言。工事半径改为 2 点腿式 MP 预算（森林/崎岖 1 格、沼泽/山地到不了，移除"穿友军格"限制）；方面军指挥半径按 3.3a-E 只吃 1.5 舟桥（`with_engineering=false`）。
+   **13.8b 例外与其余四项（2026-12-14）**：`overlay_from/overlay` 加 `moving` 与 `_own_bridge`——工程单位切移动面失能后，仍可用自己的桥离开所在格；08 `ground_move`、战役 `campaign_movement` 与战役 `_retreat_terrain_ok` 传 unit（撤退也是离开该格），08 `retreat`（临时投影）与各 `combat` 攻击可达性不传。战役撤退补 9.12 禁入地形、`null`/`"all"` 判禁入与 `end_distance_ok`（`campaign_combat.gd::_retreat_terrain_ok/_retreat_path/_retreat_step`）；无路时按 9.12 原文整组消灭（`Losses.apply`），不再报错。08 层同步：`retreat.gd` 逐单位探测无路者，只消灭真正无路的单位，其余按 9.12c 重选共同路线；战斗单位 `StepLoss.apply` 进死人堆，非战斗单位直接入死人堆；`_passable` 把 `"all"` 字符串地形判禁入。thaw 期跳过地形。冻河按 13.8b 适用并补断言。工事半径改为 2 点腿式 MP 预算（森林/崎岖 1 格、沼泽/山地到不了，移除"穿友军格"限制）；方面军指挥半径按 3.3a-E 只吃 1.5 舟桥（`with_engineering=false`）。
 4. **4.5 系列可选规则**：21.2 比例损失、HR-7 炮兵因子。用户口径为优先级最低。
 5. **专规 4.0 整节**都是可选规则，优先级最最最低；要做也是“专规集的程序”，不影响默认局。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
@@ -38,6 +38,5 @@
 
 ## 四、验收基线
 
-- 全量 `.\run-tests.ps1`：`15752/15752` 通过，失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。
-- 五项门禁分开跑、全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 448＋结构性豁免 9＋未引用 0）。
+- 全量 `.\run-tests.ps1`：最近完整绿为 `15822/15822` 通过（`E:\OCS\工作文件\full-reg17.log`，2026-12-13），失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。2026-12-14 08 层 9.12 无路消灭 +5 条断言后，`retreat_cases` 模块 145/0 通过；全量运行器仍会在 `save_resume` 段挂起（同前 `full-reg18/19`，单独探针 85/0），未取得完整全量。五项门禁全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 449＋结构性豁免 9＋未引用 0）。
 - 跑 `run-tests.ps1` 时把 `OCS_SAVE_TEST_DIR` 指向可写独立目录，否则续档用例会因默认目录不可写而红。
