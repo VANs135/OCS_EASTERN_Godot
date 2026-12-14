@@ -40,5 +40,5 @@
 
 ## 四、验收基线
 
-- 全量 `.\run-tests.ps1`：最近完整绿为 `15822/15822` 通过（`E:\OCS\工作文件\full-reg17.log`，2026-12-13），失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。2026-12-14 08 层 9.12 无路消灭 +5 条断言后，`retreat_cases` 模块 145/0 通过；全量运行器仍会在 `save_resume` 段挂起（同前 `full-reg18/19`，单独探针 85/0），未取得完整全量。五项门禁全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 449＋结构性豁免 9＋未引用 0）。
+- 全量 `.\run-tests.ps1`：最近完整绿为 `15822/15822` 通过（`E:\OCS\工作文件\full-reg17.log`，2026-12-13），失败 0，`SCRIPT ERROR` 0；末尾两条 `ERROR: Parse JSON failed`（`native_store.gd`）是故意造坏存档的噪声。2026-12-14 08 层 9.12 无路消灭 +5 条、9.12f 敌补给源 +2 条断言后，`retreat_cases` 模块 147/0 通过；全量运行器仍会在 `save_resume` 段挂起（同前 `full-reg18/19`，单独探针 85/0），未取得完整全量。五项门禁全 exit 0：`check-layers`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（约 269 秒，307 条零引用全在白名单）、`tools/clause-coverage.ps1`（451＝已引用 449＋结构性豁免 9＋未引用 0）。
 - 跑 `run-tests.ps1` 时把 `OCS_SAVE_TEST_DIR` 指向可写独立目录，否则续档用例会因默认目录不可写而红。
