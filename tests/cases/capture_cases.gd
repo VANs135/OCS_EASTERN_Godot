@@ -23,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	for scenario: Dictionary in fixture.get("scenarios", []):
 		_compare_scenario(ctx, scenario, bundle)
 	_unit_tables(ctx)
+	_transport_face(ctx)
 	_settle_rejections(ctx, fixture, bundle)
 	_session_guard(ctx, fixture, bundle)
 
@@ -190,6 +191,48 @@ static func _session_guard(ctx: Dictionary, fixture: Dictionary, bundle: Diction
 		{"type": "settle-capture", "aircraft": [], "transports": []}, bundle)
 	expect.call(not idle.ok and idle.get("errorCode") == "capture_missing",
 		"无窗口时 settle-capture 明确失败")
+
+
+## 运输点数按点发行（同型点数可再按 13.2c 拆分合并）：落点模板必须是印值 1 点的面，
+## 大面额模板不得按点复制，否则 N 点会发成 N 倍点数。
+static func _transport_face(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var data := {
+		"view": {"catalog": {
+			"definitions": {
+				"t1": {"kind": "transport", "side": "soviet", "transport": 1,
+					"moveProfile": {"allowance": 45, "mobility": "wheel"}},
+				"t2": {"kind": "transport", "side": "soviet", "transport": 2,
+					"moveProfile": {"allowance": 45, "mobility": "wheel"}},
+			},
+			"capturedTransports": {
+				"Sov Truck": {"side": "soviet", "kind": "transport", "combat": false,
+					"attackCapable": false, "definition": "t1", "allowance": 45,
+					"mobility": "wheel", "mode": "move"},
+			},
+		}},
+	}
+	var member := {"id": "m1", "points": 2}
+	var pending := {"units": {}, "dumps": {}, "moved": []}
+	var placed: Dictionary = Capture._place_capacity(pending, data, {}, member, "trucks",
+		"soviet", "soviet", "axis", "A1.01", 2, 0, 0, "movement")
+	expect.call(placed.ok and pending.units.size() == 2,
+		"运输点按点发算子：2 点发 2 枚")
+	var all_one_point := true
+	var definitions: Dictionary = data.view.catalog.definitions
+	for id: String in pending.units:
+		var unit: Dictionary = pending.units[id]
+		if str(unit.get("definition", "")) != "t1" \
+				or int((definitions.get(str(unit.definition), {}) as Dictionary).get("transport", 0)) != 1:
+			all_one_point = false
+	expect.call(all_one_point, "发出的每一枚都是 1 点面额")
+	data.view.catalog.capturedTransports["Sov Truck"]["definition"] = "t2"
+	var bad_pending := {"units": {}, "dumps": {}, "moved": []}
+	var bad: Dictionary = Capture._place_capacity(bad_pending, data, {}, member, "trucks",
+		"soviet", "soviet", "axis", "A1.01", 2, 0, 0, "movement")
+	expect.call(not bad.ok and bad.get("errorCode") == "capture_transport_counter" \
+			and bad_pending.units.is_empty(),
+		"2 点面额模板不得按点发行，须明确失败")
 
 
 static func _submit(state: Dictionary, seat: String, action: Dictionary, bundle: Dictionary) -> Dictionary:

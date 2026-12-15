@@ -648,6 +648,15 @@ static func _place_capacity(pending: Dictionary, data: Dictionary, source: Dicti
 		if points > 0 and not (template is Dictionary):
 			return Result.failure("capture_transport_counter",
 				"缺少夺得的 %s 一点算子资料" % alias)
+		if points > 0:
+			# 运输点数按点发行（同型点数可再按 13.2c 拆分合并）：模板必须是印值 1 点的面，
+			# 否则发 N 枚就是发 N 倍点数。缺 1 点面时明确失败，不拿大面额算子顶替。
+			var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+			var printed: Variant = definitions.get(str((template as Dictionary).get("definition", "")))
+			if not (printed is Dictionary) or int((printed as Dictionary).get("transport", 0)) != 1:
+				return Result.failure("capture_transport_counter",
+					"夺得的 %s 落点模板须为印值 1 点的面：%s" \
+						% [alias, str((template as Dictionary).get("definition", ""))])
 		for copy: int in range(1, points + 1):
 			var id := "captured:%d:%s:%d:%s" % [history_length, side, copy, str(member.get("id", ""))]
 			var unit: Dictionary = (template as Dictionary).duplicate(true)
