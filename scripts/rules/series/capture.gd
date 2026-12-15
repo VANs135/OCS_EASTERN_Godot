@@ -125,7 +125,23 @@ static func transport_taken(points: int, kind: String, die: int) -> int:
 	return taken(points, kind, die)
 
 
+## 9.14c 表头把表注号挂成列角标：补给站挂 1（剩余被消灭）、卡车挂 2/4、马车挂 3/4。
+## 距离按列走，不随骰面变化。
+static func footnotes(kind: String) -> Array:
+	var all: Variant = table().get("footnotes", {})
+	if not all is Dictionary:
+		return []
+	var row: Variant = (all as Dictionary).get(kind, null)
+	if not row is Array:
+		return []
+	var out: Array = []
+	for value: Variant in row:
+		out.append(int(value))
+	return out
+
+
 ## 9.14c 表注 2/3：剩余部分的转移距离上限（卡车 10 格、马车 5 格）。
+## 表头把 2/3 挂成卡车列与马车列的角标，所以距离按列走，不随骰面变化。
 static func displacement_limit(kind: String) -> int:
 	var limits: Variant = table().get("displacementLimit", {})
 	if limits is Dictionary:

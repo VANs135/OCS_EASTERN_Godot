@@ -15,6 +15,7 @@
   },
   "transportClassByMoveAllowance": 10,
   "displacementLimit": {"trucks": 10, "wagons": 5},
+  "footnotes": {"dump": [1], "trucks": [2, 4], "wagons": [3, 4]},
   "notes": {
     "1": "剩余部分被消灭。",
     "2": "剩余部分移动最多 10 格。",
