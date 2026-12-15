@@ -58,7 +58,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	else:
 		spent_book[unit_id] = total_spent
 	activity.spent = spent_book
-	# OCS 4.5b：把这次借友军抵消穿过的 ZOC 格连同承诺者记进本阶段的账本。
+	# OCS 4.5b：把这次借友军抵消穿过的 ZOC 格记进本阶段的账本。
 	var debts: Array = activity.get("zocNegated", []) if activity.get("zocNegated") is Array else []
 	debts = SeriesZoc.merge_negations(debts, checked.get("zocNegated", []))
 	if not debts.is_empty():
@@ -157,11 +157,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var from := str(unit.hex)
 	# TTW 4.2：本阶段按 Jansen 加过油的单位，逐格加"不得与敌相邻"与"每格至少 1 MP"。
 	var jansen := JansenFuel.fueled_for(state, unit_id)
-	# OCS 4.5b：承诺账在单位上，锁到本阶段结束；不因敌方 ZOC 消失而提前解锁。
-	# 徒步/履带单位同样受锁——承诺的单位不能再用任何 MP 离开。
-	if SeriesZoc.negation_locked(GroundActivity.zoc_negations(state),
+	# OCS 4.5b：账记在格上，格内还留在敌方 ZOC 时须至少留下一名友方战斗单位；
+	# 中途调进并停下的友军也算顶格的人，敌方 ZOC 消失则不再锁人（徒步/履带同样受锁）。
+	if SeriesZoc.negation_locked(GroundActivity.zoc_negations(state), enemy_zoc,
 			state.get("units", {}), actor, unit_id):
-		return _refuse("movement_zoc_negation", "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP")
+		return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位")
 	if continuation and paused.get("enteredHex") == true and wheel and unnegated.has(from):
 		return _refuse("movement_zoc", "卡车进入敌方控制区后不能继续移动")
 	# OCS v4.3 §13.8b 架桥 + TTW 1.5 舟桥：08 的单位只带 definition，资格回落到编成表。
@@ -221,7 +221,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var negated: Array = []
 	if wheel:
 		# 4.5b：起点格与终点格不算，只有中途穿过、靠友军顶住的 ZOC 格才记债。
-		negated = SeriesZoc.negated_entries([str(unit.get("hex", ""))] + path, enemy_zoc,
+		negated = SeriesZoc.negated_hexes([str(unit.get("hex", ""))] + path, enemy_zoc,
 			state.get("units", {}), actor, unit_id)
 	return {"ok": true, "spent": spent, "to": from, "zocNegated": negated}
 

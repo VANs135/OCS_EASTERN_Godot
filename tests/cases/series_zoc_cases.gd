@@ -86,8 +86,8 @@ static func _test_policy(expect: Callable) -> void:
 		expect.call(SeriesZoc.zoc_affects(action, true, false), "%s 在已抵消 ZOC 中放行" % action)
 
 
-## 4.5b：抵消记在单位上——借道时在场的战斗单位成为承诺者，承诺到本阶段结束；
-## 敌方 ZOC 中途消失不提前解锁，新调进格的单位也不能替原承诺者解套。
+## 4.5b：抵消记在格上——敌方 ZOC 格内有友方战斗单位就算抵消，账记到本阶段结束；
+## 中途调进并停下的友军同样算顶格的人（4.5b 例），敌方 ZOC 消失则不再锁人。
 static func _test_negation_debt(expect: Callable) -> void:
 	var neighbors := {"s2.01": ["s1.01", "s2.02", "s3.01"], "s2.02": ["s2.01", "s2.03", "s1.02"],
 		"s2.03": ["s2.02"]}
@@ -98,32 +98,37 @@ static func _test_negation_debt(expect: Callable) -> void:
 	}
 	var raw := SeriesZoc.enemy_zoc(units, "axis", neighbors)
 	expect.call(raw == ["s1.01", "s2.02", "s3.01"], "4.5b 敌单位在 s2.01 把 ZOC 投到邻格")
-	var start_only := SeriesZoc.negated_entries(["s2.02", "s2.03"], raw, units, "axis", "mover")
+	var start_only := SeriesZoc.negated_hexes(["s2.02", "s2.03"], raw, units, "axis", "mover")
 	expect.call(start_only.is_empty(), "4.5b 起点格不算抵消")
-	expect.call(SeriesZoc.negated_entries(["s2.03", "s2.02"], raw, units, "axis", "mover").is_empty(),
+	expect.call(SeriesZoc.negated_hexes(["s2.03", "s2.02"], raw, units, "axis", "mover").is_empty(),
 		"4.5b 停在 ZOC 格本身不需要抵消")
-	var through := SeriesZoc.negated_entries(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
-	expect.call(through.size() == 1 and str(through[0].get("hex", "")) == "s2.02",
-		"4.5b 穿过有友方战斗单位的 ZOC 格记一笔承诺")
-	expect.call((through[0].get("units", []) as Array) == ["bearer"],
-		"4.5b 承诺者是借道时在场的战斗单位")
-	expect.call(SeriesZoc.negation_locked(through, units, "axis", "bearer"),
-		"4.5b 承诺者被锁到本阶段结束")
-	expect.call(SeriesZoc.negation_locked(["s2.02"], units, "axis", "bearer"),
-		"4.5b 旧格式账本按整格战斗单位兜底")
+	var through := SeriesZoc.negated_hexes(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
+	expect.call(through == ["s2.02"], "4.5b 穿过有友方战斗单位的 ZOC 格记一笔抵消")
+	expect.call(SeriesZoc.negated_hexes(["s2.03", "s2.02", "s2.01"], raw,
+		{"mover": _unit({"hex": "s2.02", "side": "axis"})}, "axis", "mover").is_empty(),
+		"4.5b 格内只有移动者自己时不能给自己抵消")
+	expect.call(SeriesZoc.negation_locked(through, raw, units, "axis", "bearer"),
+		"4.5b 账内格最后一名战斗单位不能消耗 MP 离开")
+	expect.call(not SeriesZoc.negation_locked(through, SeriesZoc.unnegated(raw, {"s2.02": true}),
+		units, "axis", "bearer"), "4.5b 敌方 ZOC 消失后不再锁人")
+	expect.call(not SeriesZoc.negation_locked(["s1.01"], raw, units, "axis", "mover"),
+		"4.5b 没记进账本的格不锁人")
 	units["relay"] = _unit({"hex": "s2.02", "side": "axis"})
-	expect.call(SeriesZoc.negation_locked(through, units, "axis", "bearer"),
-		"4.5b 新调进格的单位不能替原承诺者解套")
-	expect.call(not SeriesZoc.negation_locked(through, units, "axis", "relay"),
-		"4.5b 不在承诺名单里的单位不受锁")
-	var pair := SeriesZoc.negated_entries(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
-	expect.call((pair[0].get("units", []) as Array) == ["bearer", "relay"],
-		"4.5b 借道时在场的两枚战斗单位都记进承诺名单")
-	expect.call(not SeriesZoc.negation_locked(pair, units, "axis", "bearer"),
-		"4.5b 还有另一名承诺者顶着时可以先走")
-	var noncombat := {"noncombat": _unit({"hex": "s2.02", "side": "axis", "combat": false})}
-	expect.call(not SeriesZoc.negation_locked(through, noncombat, "axis", "noncombat"),
-		"4.5b 非战斗单位不承担抵消承诺")
+	expect.call(not SeriesZoc.negation_locked(through, raw, units, "axis", "bearer"),
+		"4.5b 中途调进格并停下的友军也能顶格，原单位可走")
+	units["bearer"]["hex"] = "s2.03"
+	expect.call(SeriesZoc.negation_locked(through, raw, units, "axis", "relay"),
+		"4.5b 原单位走后，接手的友军成了格内最后一个战斗单位，受同样的锁")
+	var mixed := {"fighter": _unit({"hex": "s1.01", "side": "axis"}),
+		"clerk": _unit({"hex": "s1.01", "side": "axis", "combat": false})}
+	expect.call(SeriesZoc.negation_locked(["s1.01"], raw, mixed, "axis", "fighter"),
+		"4.5b 同格的非战斗单位不算顶格的战斗单位")
+	var occupied := {"ally": _unit({"hex": "s2.02", "side": "axis"}),
+		"foe": _unit({"hex": "s2.02", "side": "soviet"})}
+	expect.call(SeriesZoc.negation_locked(["s2.02"], raw, occupied, "axis", "ally"),
+		"4.5b 同格的敌单位不算顶格的友军")
+	expect.call(SeriesZoc.merge_negations(["s2.02"], ["s1.01", "s2.02"]) == ["s1.01", "s2.02"],
+		"4.5b 抵消账按格号排序去重")
 
 ## 作品层只剩委托：常量与判定都从通规模块来，不保留第二份实现。
 static func _test_work_delegates(expect: Callable) -> void:

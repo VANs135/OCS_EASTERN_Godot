@@ -20,8 +20,8 @@ static func activity(state: Dictionary) -> Dictionary:
 		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
 
 
-## OCS §4.5b — 本阶段已经用掉的抵消：账本按格记承诺者（借道时在场的友方战斗单位）。
-## 承诺只到本阶段结束，换阶段后整本作废。
+## OCS §4.5b — 本阶段已经用掉的抵消：账本按格记（哪些格借过本格友军战斗单位的抵消）。
+## 格债只到本阶段结束，换阶段后整本作废；债内格还留在敌方 ZOC 时须有友方战斗单位顶着。
 static func zoc_negations(state: Dictionary) -> Array:
 	var list: Variant = activity(state).get("zocNegated", [])
 	if not list is Array:

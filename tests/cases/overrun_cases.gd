@@ -27,10 +27,10 @@ static func run(ctx: Dictionary) -> void:
 	var promised := state.duplicate(true)
 	promised["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
 		"spent": {}, "airlifted": [],
-		"zocNegated": [{"hex": str(promised.units[ATTACKER].hex), "units": [ATTACKER]}]}
+		"zocNegated": [str(promised.units[ATTACKER].hex)]}
 	var locked: Dictionary = Overrun.check(promised, "axis", action, bundle)
 	expect.call(not locked.ok and str(locked.get("errorCode", "")) == "movement_zoc_negation",
-		"4.5b：承诺顶住 ZOC 的单位不能花 MP 突袭 · " + str(locked.get("errorCode", "")))
+		"4.5b：账内格最后一名战斗单位不能花 MP 突袭 · " + str(locked.get("errorCode", "")))
 	if not checked.ok:
 		return
 	var offer: Array = ScorpionView.menu_entries(state, "axis", {"unitId": ATTACKER, "hex": DEFENDER_HEX},

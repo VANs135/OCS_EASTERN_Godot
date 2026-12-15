@@ -23,10 +23,12 @@ static func available(state: Dictionary, side: String, unit: Dictionary) -> bool
 		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
 
 
-## 4.5b：承诺账在单位上，锁到本阶段结束；敌方 ZOC 是否还在不影响解锁。
-static func negation_error(state: Dictionary, side: String, id: String, _board: Dictionary) -> String:
-	if Zoc.negation_locked(Activity.zoc_negations(state), state.units, side, id):
-		return "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP"
+## 4.5b：账内格仍在敌方 ZOC 内时，最后一名友方战斗单位不能再消耗 MP（抵消要靠它顶着，
+## 有别的友军接手就轮不到它）。中途调进并停下的友军同样算顶格的人。
+static func negation_error(state: Dictionary, side: String, id: String, board: Dictionary) -> String:
+	var raw := Zoc.enemy_zoc(state.units, side, board.get("neighbors", {}))
+	if Zoc.negation_locked(Activity.zoc_negations(state), raw, state.units, side, id):
+		return "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位"
 	return ""
 
 
@@ -128,11 +130,11 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	var path: Array = reach.value.paths[to]
 	var cost: float = reach.value.costs[to]
 	var unit: Dictionary = state.units[id]
-	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格当时在场的友方战斗单位；
-	# 承诺记在这些单位上，锁到本阶段结束。
+	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位；该格本阶段
+	# 必须留一个战斗单位顶着（账记在格上，不锁具体哪一枚）。
 	var negated_now: Array = []
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
-		negated_now = Zoc.negated_entries(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
+		negated_now = Zoc.negated_hexes(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
 			state.units, side, id)
 	unit.hex = to
 	if unit.get("location") is Dictionary:

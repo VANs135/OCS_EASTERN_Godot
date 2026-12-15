@@ -72,10 +72,12 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 	expect.call(not spent.ok and spent.errorCode == "overrun_moved",
 		"8.1a：本阶段已动的单位不能再突袭")
 	var promised := _state("movement")
-	promised.groundMovement.zocNegated = [{"hex": "A01.01", "units": ["a1"]}]
+	# 4.5b 的锁前提是该格仍在敌方 ZOC 内：合成守方默认不带 attackCapable，这里补上让它投射 ZOC。
+	promised.opening.units.d1["attackCapable"] = true
+	promised.groundMovement.zocNegated = ["A01.01"]
 	var locked := CampaignOverrun.check(promised, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not locked.ok and locked.errorCode == "movement_zoc_negation",
-		"4.5b：承诺顶住 ZOC 的单位不能花 MP 突袭")
+		"4.5b：账内格最后一名战斗单位不能花 MP 突袭")
 	var weak := _state("movement")
 	weak.opening.units.a1.allowance = 2
 	weak.opening.units.a1.definition = ""

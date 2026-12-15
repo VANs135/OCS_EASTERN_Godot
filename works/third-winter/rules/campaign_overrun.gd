@@ -64,6 +64,8 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 	if not raw_ids is Array or (raw_ids as Array).is_empty():
 		return _refuse("overrun_attacker", "突袭至少需要一枚攻方单位")
 	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var zoc_neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var raw_zoc: Array = SeriesZoc.enemy_zoc(units, actor, zoc_neighbors)
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
 	var origins: Dictionary = progress.get("origins", {}) if progress.get("origins") is Dictionary \
@@ -92,11 +94,12 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _refuse("overrun_mode", "进击阶段只有带进击标记或已释放的预备可以突袭")
 		if SeriesOverrun.moved_refusal(unit_id, moved) != "":
 			return _refuse("overrun_moved", "该单位本阶段已经动过：%s" % unit_id)
-		# OCS 4.5b：承诺顶住本格 ZOC 的单位本阶段不能再消耗 MP，突袭的 3 MP 同样受锁。
+		# OCS 4.5b：抵消债格仍在敌方 ZOC 内时，最后一名友方战斗单位不能再消耗 MP，
+		# 突袭的 3 MP 同样受锁（中途调进并停下的友军也算顶格的人）。
 		var debts_value: Variant = (state.get("groundMovement", {}) as Dictionary).get("zocNegated", [])
 		var debts: Array = debts_value if debts_value is Array else []
-		if SeriesZoc.negation_locked(debts, units, actor, unit_id):
-			return _refuse("movement_zoc_negation", "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP")
+		if SeriesZoc.negation_locked(debts, raw_zoc, units, actor, unit_id):
+			return _refuse("movement_zoc_negation", "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位")
 		if SeriesOverrun.origins_missing(origins, unit_id):
 			return _refuse("overrun_stack_start", "缺少本阶段开始时的堆叠记录：%s" % unit_id)
 		var profile := CampaignMovement.movement_profile(unit, data, reaction)

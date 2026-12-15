@@ -39,6 +39,7 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 	var seen := {}
 	var origin := ""
 	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)
+	var raw_zoc: Array = SupplyPosition.enemy_zoc(state.get("units", {}), side, data)
 	for id: String in ids:
 		if SeriesOverrun.duplicate_refusal(seen, id) != "":
 			return Result.failure("overrun_attacker", "突袭攻方名单重复：%s" % id)
@@ -58,10 +59,11 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 		var resumed: bool = march is Dictionary and (march as Dictionary).get("remaining", {}).has(id)
 		if SeriesOverrun.moved_refusal(id, state.get("moved", []), resumed) != "":
 			return Result.failure("overrun_attacker", "该算子本阶段已动：%s" % id)
-		# OCS 4.5b：承诺顶住本格 ZOC 的单位本阶段不能再消耗 MP，突袭的 3 MP 同样受锁。
-		if SeriesZoc.negation_locked(GroundActivity.zoc_negations(state),
+		# OCS 4.5b：抵消债格仍在敌方 ZOC 内时，最后一名友方战斗单位不能再消耗 MP，
+		# 突袭的 3 MP 同样受锁（中途调进并停下的友军也算顶格的人）。
+		if SeriesZoc.negation_locked(GroundActivity.zoc_negations(state), raw_zoc,
 				state.get("units", {}), side, id):
-			return Result.failure("movement_zoc_negation", "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP")
+			return Result.failure("movement_zoc_negation", "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位")
 		if SeriesOverrun.fuel_refusal(unit) != "":
 			return Result.failure("overrun_fuel", "机械化突袭须先加油：%s" % id)
 		if SeriesOverrun.allowance_refusal(_remaining(state, id, unit)) != "":

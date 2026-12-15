@@ -58,104 +58,59 @@ static func zoc_affects(action: String, raw: bool, negated: bool) -> bool:
 	return not negated
 
 
-## OCS v4.3 §4.5b — 抵消记在**单位**上：敌方 ZOC 格内有友方战斗单位，且该单位至当前
-## 阶段结束不再消耗 MP，该格 ZOC 才被抵消。借道时把格内当时的战斗单位记成承诺者；
-## 之后只有这些承诺者能顶格，新调进来的单位不能替原承诺者解套。
-## 承诺只到本阶段结束（账本随阶段重置）；敌方 ZOC 中途消失也不提前放人。
+## OCS v4.3 §4.5b — 抵消记在格上：敌方 ZOC 格内有友方战斗单位，且该单位直至当前阶段
+## 结束不再消耗 MP，该格的敌方 ZOC 就被抵消（4.5b 例：阶段开始在格内不动的、或本阶段
+## 移入后停在那里的，都算）。轮式单位借它穿过该 ZOC 格，就把格号记进本阶段账本；
+## 账内格仍在敌方 ZOC 内时，格内必须留至少一名友方战斗单位，最后一名不能消耗 MP 离开。
 ## 起点格不算（4.5a-A：阶段开始时就在敌 ZOC 内的单位可以撤出），终点格也不算
-## （停在 ZOC 格本身合法）。移动者自己不能给自己抵消。
-static func negated_entries(path: Array, raw_zoc: Array, units: Dictionary, side: String,
+## （停在 ZOC 格本身合法）；移动者自己不能给自己抵消。
+static func negated_hexes(path: Array, raw_zoc: Array, units: Dictionary, side: String,
 		mover_id: String) -> Array:
 	var zoc := {}
 	for hex: Variant in raw_zoc:
 		zoc[str(hex)] = true
-	var entries: Array = []
+	var kept := {}
 	for index in range(1, maxi(path.size() - 1, 1)):
 		var hex := str(path[index])
-		if not zoc.has(hex) or _entry_index(entries, hex) >= 0:
+		if not zoc.has(hex) or kept.has(hex):
 			continue
-		var candidates := _candidate_ids(hex, units, side, mover_id)
-		if candidates.is_empty():
-			continue
-		entries.append({"hex": hex, "units": candidates})
-	return entries
+		if _bearers(hex, units, side, mover_id) > 0:
+			kept[hex] = true
+	return _sorted(kept)
 
 
-## 把一个格上的承诺并进本阶段账本：同一格多次借道只并承诺者，不重复记格。
-## 兼容旧存档的字符串条目（"hex" 视作未登记承诺者，按整格战斗单位兜底）。
+## 把本次用掉的抵消格并进本阶段账本：同一格多次借道只记一次，按格号排序去重。
 static func merge_negations(existing: Variant, incoming: Variant) -> Array:
-	var out: Array = []
-	for raw: Variant in (existing if existing is Array else []):
-		_merge_entry(out, raw)
-	for raw: Variant in (incoming if incoming is Array else []):
-		_merge_entry(out, raw)
-	return out
+	var kept := {}
+	for source: Variant in [existing, incoming]:
+		if not source is Array:
+			continue
+		for raw: Variant in source:
+			var hex := str(raw)
+			if hex != "":
+				kept[hex] = true
+	return _sorted(kept)
 
 
-## 取某格的账本条目；旧存档的字符串条目按"无承诺者名单"返回，调用方走兜底。
-static func entry_for(entries: Array, hex: String) -> Dictionary:
-	var index := _entry_index(entries, hex)
-	if index < 0:
-		return {}
-	var raw: Variant = entries[index]
-	if raw is Dictionary:
-		return raw
-	return {"hex": hex, "units": []}
-
-
-## OCS v4.3 §4.5b — 该单位是否被本阶段的抵消承诺锁住。只有"格内当时在场的战斗单位"
-## 之一、且是账本上最后一个还留在此格的承诺者，才不能消耗 MP 离开；敌方 ZOC 是否还在
-## 不参与判定（承诺到阶段结束）。新调进格的单位不在承诺名单里，不受锁。
-static func negation_locked(entries: Array, units: Dictionary, side: String, unit_id: String) -> bool:
+## OCS v4.3 §4.5b — 该单位是否被本阶段的抵消锁住：所在格还在敌方 ZOC 内、本阶段又借过
+## 该格抵消，而它已是格内最后一名友方战斗单位（有别的友军顶着就轮不到它）。
+## 中途调进并停下的友军同样算顶格的人（4.5b 例）；敌方 ZOC 消失就不必再抵消，也不锁人。
+static func negation_locked(debt_hexes: Array, raw_zoc: Array, units: Dictionary,
+		side: String, unit_id: String) -> bool:
 	var unit: Dictionary = units.get(unit_id, {})
 	if unit.is_empty() or unit.get("combat") != true:
 		return false
 	var hex := str(unit.get("hex", ""))
-	if hex == "":
+	if hex == "" or not debt_hexes.has(hex) or not raw_zoc.has(hex):
 		return false
-	var index := _entry_index(entries, hex)
-	if index < 0:
-		return false
-	var raw: Variant = entries[index]
-	var listed: Array = []
-	if raw is Dictionary:
-		listed = raw.get("units", [])
-	if not listed.is_empty() and not listed.has(unit_id):
-		return false
-	return _bearers(hex, units, side, unit_id, listed) == 0
+	return _bearers(hex, units, side, unit_id) == 0
 
 
-## 该格里除本人以外仍在场的承诺者数；旧格式（无名单）按任意友方战斗单位兜底。
-static func _bearers(hex: String, units: Dictionary, side: String, except_id: String,
-		listed: Array = []) -> int:
+## 该格里除本人以外的友方战斗单位数：有一个能顶着 ZOC 就够了，所以判「还有人顶」。
+static func _bearers(hex: String, units: Dictionary, side: String, except_id: String) -> int:
 	if hex == "":
 		return 0
 	var count := 0
-	if listed.is_empty():
-		for id: String in units:
-			if id == except_id:
-				continue
-			var unit: Dictionary = units[id]
-			if str(unit.get("side", "")) != side or unit.get("combat") != true:
-				continue
-			if str(unit.get("hex", "")) == hex:
-				count += 1
-		return count
-	for raw: Variant in listed:
-		var id := str(raw)
-		if id == except_id:
-			continue
-		var unit: Dictionary = units.get(id, {})
-		if unit.is_empty() or unit.get("combat") != true:
-			continue
-		if str(unit.get("hex", "")) == hex:
-			count += 1
-	return count
-
-
-## 借道当时格内的友方战斗单位（承诺者候选），不含移动者本人。
-static func _candidate_ids(hex: String, units: Dictionary, side: String, except_id: String) -> Array:
-	var out: Array = []
 	for id: String in units:
 		if id == except_id:
 			continue
@@ -163,42 +118,8 @@ static func _candidate_ids(hex: String, units: Dictionary, side: String, except_
 		if str(unit.get("side", "")) != side or unit.get("combat") != true:
 			continue
 		if str(unit.get("hex", "")) == hex:
-			out.append(id)
-	out.sort()
-	return out
-
-
-static func _entry_index(entries: Array, hex: String) -> int:
-	for index in entries.size():
-		var raw: Variant = entries[index]
-		if raw is String and str(raw) == hex:
-			return index
-		if raw is Dictionary and str(raw.get("hex", "")) == hex:
-			return index
-	return -1
-
-
-static func _merge_entry(out: Array, raw: Variant) -> void:
-	var hex := ""
-	var listed: Array = []
-	if raw is String:
-		hex = str(raw)
-	elif raw is Dictionary:
-		hex = str(raw.get("hex", ""))
-		var raw_list: Variant = raw.get("units", [])
-		listed = (raw_list as Array).duplicate() if raw_list is Array else []
-	if hex == "":
-		return
-	var index := _entry_index(out, hex)
-	if index < 0:
-		out.append({"hex": hex, "units": listed})
-		return
-	var entry: Dictionary = out[index]
-	var union: Array = entry.get("units", [])
-	for id: Variant in listed:
-		if not union.has(str(id)):
-			union.append(str(id))
-	entry["units"] = union
+			count += 1
+	return count
 
 
 static func _sorted(dictionary: Dictionary) -> Array:

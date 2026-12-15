@@ -86,7 +86,7 @@ static func run(ctx: Dictionary) -> void:
 
 
 ## OCS 4.5b —— 抵消债记在格上：本阶段借过抵消的格，最后那枚战斗单位不能再走；
-## 另有战斗单位接手、或敌方 ZOC 消失后即可走。
+## 另有战斗单位顶着（中途调进并停下的也算）、或敌方 ZOC 消失后即可走。
 static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var board := SupplyPosition.position(state["units"], state.get("railControl", {}), "axis", bundle)
@@ -145,7 +145,7 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 	probe["units"][unit_id]["allowance"] = 2.0
 	probe["units"][unit_id]["fueled"] = true
 	probe["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
-		"spent": {}, "airlifted": [], "zocNegated": [{"hex": hex, "units": [unit_id]}]}
+		"spent": {}, "airlifted": [], "zocNegated": [hex]}
 	var target := ""
 	for to: Variant in (bundle.get("view", {}).get("mapGraph", {}).get("neighbors", {}) as Dictionary).get(hex, []):
 		if not (board.get("enemyCombat", []) as Array).has(str(to)):
@@ -156,8 +156,8 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 		return
 	var locked := GroundMove.check(probe, "axis", unit_id, [target], bundle)
 	expect.call(str(locked.get("errorCode", "")) == "movement_zoc_negation",
-		"4.5b 承诺者不能走 · %s" % str(locked.get("errorCode", "")))
-	## 新调进格的单位不是借道时的承诺者，不能替原承诺者解套。
+		"4.5b 账内格最后一名战斗单位不能走 · %s" % str(locked.get("errorCode", "")))
+	## 4.5b 例：中途调进格并停下的友军同样算顶格的人——原单位可走，接手的那枚成了最后一名，被同样的锁。
 	var relay := probe.duplicate(true)
 	var relay_id := ""
 	for id: String in relay["units"]:
@@ -169,18 +169,16 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 	if relay_id != "":
 		relay["units"][relay_id]["hex"] = hex
 		relay["units"][relay_id]["fueled"] = true
+		relay["units"][relay_id]["allowance"] = 2.0
 		var shared := GroundMove.check(relay, "axis", unit_id, [target], bundle)
-		expect.call(str(shared.get("errorCode", "")) == "movement_zoc_negation",
-			"4.5b 新调进格的友军不能替原承诺者解套 · %s" % str(shared.get("errorCode", "")))
-		## 借道时就在场的第二名战斗单位才是合法接手者。
-		var paired := probe.duplicate(true)
-		paired["units"][relay_id]["hex"] = hex
-		paired["units"][relay_id]["fueled"] = true
-		paired["groundActivity"]["zocNegated"] = [{"hex": hex, "units": [unit_id, relay_id]}]
-		var handed := GroundMove.check(paired, "axis", unit_id, [target], bundle)
-		expect.call(str(handed.get("errorCode", "")) != "movement_zoc_negation",
-			"4.5b 另一名在场承诺者顶着时该单位可走 · %s" % str(handed.get("errorCode", "")))
-	## 徒步/履带单位同样受承诺锁：08 不再只锁轮式。
+		expect.call(str(shared.get("errorCode", "")) != "movement_zoc_negation",
+			"4.5b 中途调进格的友军顶格后原单位可走 · %s" % str(shared.get("errorCode", "")))
+		var takeover := relay.duplicate(true)
+		takeover["units"][unit_id]["hex"] = target
+		var handover := GroundMove.check(takeover, "axis", relay_id, [target], bundle)
+		expect.call(str(handover.get("errorCode", "")) == "movement_zoc_negation",
+			"4.5b 接手的友军成了最后一名战斗单位，同样受锁 · %s" % str(handover.get("errorCode", "")))
+	## 徒步/履带单位同样受格级锁：08 不再只锁轮式。
 	var leg_id := ""
 	for id: String in probe["units"]:
 		var unit: Dictionary = probe["units"][id]
@@ -200,11 +198,12 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 		leg["units"][leg_id]["hex"] = hex
 		leg["units"][leg_id]["allowance"] = 2.0
 		leg["units"][leg_id]["fueled"] = true
-		leg["groundActivity"]["zocNegated"] = [{"hex": hex, "units": [leg_id]}]
+		leg["units"][unit_id]["hex"] = target
+		leg["groundActivity"]["zocNegated"] = [hex]
 		var leg_locked := GroundMove.check(leg, "axis", leg_id, [target], bundle)
 		expect.call(str(leg_locked.get("errorCode", "")) == "movement_zoc_negation",
-			"4.5b 徒步承诺者也受锁 · %s" % str(leg_locked.get("errorCode", "")))
-	## 换阶段后账本清空，承诺解除。
+			"4.5b 徒步顶格单位同样受锁 · %s" % str(leg_locked.get("errorCode", "")))
+	## 换阶段后账本清空，抵消锁解除。
 	var cleared := probe.duplicate(true)
 	cleared["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
 		"spent": {}, "airlifted": [], "zocNegated": []}

@@ -97,21 +97,21 @@ static func _debt_exception(ctx: Dictionary, bundle: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var state := _state(bundle)
 	var from := str(state.units[PARENT].get("hex", ""))
-	state["groundMovement"] = {"moved": [], "zocNegated": [{"hex": from, "units": [PARENT]}]}
+	state["groundMovement"] = {"moved": [], "zocNegated": [from]}
 	var view: Dictionary = bundle.get("view", {})
 	var graph: Dictionary = view.get("mapGraph", {})
 	var neighbors: Dictionary = graph.get("neighbors", {})
 	var raw := SeriesZoc.enemy_zoc(state.units, "soviet", neighbors)
 	expect.call(raw.has(from), "4.5b 该格确实落在敌方 ZOC 内")
-	expect.call(SeriesZoc.negation_locked(state.groundMovement.zocNegated, state.units, "soviet", PARENT),
-		"4.5b 该格只剩这一枚承诺者时 MP 移动会被锁")
+	expect.call(SeriesZoc.negation_locked(state.groundMovement.zocNegated, raw, state.units, "soviet", PARENT),
+		"4.5b 该格只剩这一枚战斗单位时 MP 移动会被锁")
 	var action := {"type": "advance-after-combat", "unitIds": [PARENT]}
 	var result := _submit(state, bundle, action, 3)
-	expect.call(result.ok, "4.5b 战后推进不消耗 MP，抵消承诺不阻拦 · " + str(result.get("errorCode", "")))
+	expect.call(result.ok, "4.5b 战后推进不消耗 MP，抵消锁不阻拦 · " + str(result.get("errorCode", "")))
 	if not result.ok:
 		return
 	var kept: Dictionary = result.value.record.state.get("groundMovement", {})
-	expect.call(not SeriesZoc.entry_for(kept.get("zocNegated", []), from).is_empty(),
+	expect.call((kept.get("zocNegated", []) as Array).has(from),
 		"4.5b 战后推进不改写抵消账")
 static func _submit(state: Dictionary, bundle: Dictionary, action: Dictionary, revision: int,
 		attackers: Array = [PARENT]) -> Dictionary:
