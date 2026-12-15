@@ -52,22 +52,11 @@ static func table() -> Dictionary:
 
 
 ## 测试用：丢掉缓存，让下一次 table() 重新读盘。
-static func reset_cache() -> void:
+static func _reset_cache() -> void:
 	_cache = {}
 
 
-## 某一列的骰面 1–6 百分比表（整型，JSON 里的数字统一落成 int）；列名不合法时返回空数组。
-static func percents(kind: String) -> Array:
-	var row := _row(kind)
-	if row.is_empty():
-		return []
-	var out: Array = []
-	for value: Variant in row:
-		out.append(int(value))
-	return out
-
-
-## 原始行（JSON 数字可能是浮点）；只在本模块内部用。
+## 某一列的原始骰面 1–6 行；列名不合法时返回空数组。生产侧只经 percent/taken 取用。
 static func _row(kind: String) -> Array:
 	var columns: Variant = table().get("columns", {})
 	if not columns is Dictionary:
@@ -94,10 +83,6 @@ static func taken(quantity: int, kind: String, die: int) -> int:
 
 
 ## 补给站行（9.14b/12.11b）：骰面 1–6 为 0/25/25/50/50/75。
-static func dump_percents() -> Array:
-	return percents(DUMP)
-
-
 ## 按骰面取可夺取 T 数；沿用 TS 的 Math.round（正数半值进位）。
 static func dump_taken(tokens: int, die: int) -> int:
 	return taken(tokens, DUMP, die)
@@ -110,34 +95,19 @@ static func dump_settlement(tokens: int, die: int) -> Dictionary:
 
 
 ## 9.14c：运输点数的 MA 分列阈值（表下正文：MA > 10 用「卡车」列，MA ≤ 10 用「马车」列）。
-static func class_threshold() -> int:
+static func _class_threshold() -> int:
 	var raw: Variant = table().get("transportClassByMoveAllowance", 10)
 	return int(raw) if raw is int or raw is float else 10
 
 
 ## 9.14c：按印刷 MA 把运输点数分到卡车列 / 马车列。
 static func transport_class(move_allowance: float) -> String:
-	return TRUCKS if move_allowance > float(class_threshold()) else WAGONS
+	return TRUCKS if move_allowance > float(_class_threshold()) else WAGONS
 
 
 ## 9.14c：运输点数夺取量（取整到最近整点；算式同表下正文）。
 static func transport_taken(points: int, kind: String, die: int) -> int:
 	return taken(points, kind, die)
-
-
-## 9.14c 表头把表注号挂成列角标：补给站挂 1（剩余被消灭）、卡车挂 2/4、马车挂 3/4。
-## 距离按列走，不随骰面变化。
-static func footnotes(kind: String) -> Array:
-	var all: Variant = table().get("footnotes", {})
-	if not all is Dictionary:
-		return []
-	var row: Variant = (all as Dictionary).get(kind, null)
-	if not row is Array:
-		return []
-	var out: Array = []
-	for value: Variant in row:
-		out.append(int(value))
-	return out
 
 
 ## 9.14c 表注 2/3：剩余部分的转移距离上限（卡车 10 格、马车 5 格）。

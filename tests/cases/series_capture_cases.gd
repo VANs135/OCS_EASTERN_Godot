@@ -45,16 +45,42 @@ static func _test_table_file(expect: Callable) -> void:
 		var table: Dictionary = loaded.value
 		expect.call(str(table.get("seriesVersion", "")) == "4.3", "夺取表自带 v4.3 版本")
 		expect.call(str(table.get("rule", "")).contains("9.14"), "夺取表自带条款号")
-		SeriesCapture.reset_cache()
+		SeriesCapture._reset_cache()
 		var columns: Dictionary = table.get("columns", {})
 		expect.call((columns.get("dump", []) as Array).size() == 6
 			and (columns.get("trucks", []) as Array).size() == 6
 			and (columns.get("wagons", []) as Array).size() == 6, "三列各有骰面 1–6 六个值")
-	expect.call(SeriesCapture.percents("unknown").is_empty(), "未知列没有百分比表")
+	expect.call(SeriesCapture.transport_taken(4, "unknown", 4) == 0, "未知列按 0 处理")
+
+
+static func _column(kind: String) -> Array:
+	var columns: Variant = SeriesCapture.table().get("columns", {})
+	if not columns is Dictionary:
+		return []
+	var row: Variant = (columns as Dictionary).get(kind, [])
+	if not row is Array:
+		return []
+	var out: Array = []
+	for value: Variant in row:
+		out.append(int(value))
+	return out
+
+
+static func _notes(kind: String) -> Array:
+	var notes: Variant = SeriesCapture.table().get("footnotes", {})
+	if not notes is Dictionary:
+		return []
+	var row: Variant = (notes as Dictionary).get(kind, [])
+	if not row is Array:
+		return []
+	var out: Array = []
+	for value: Variant in row:
+		out.append(int(value))
+	return out
 
 
 static func _test_dump_row(expect: Callable) -> void:
-	expect.call(SeriesCapture.dump_percents() == [0, 25, 25, 50, 50, 75],
+	expect.call(_column("dump") == [0, 25, 25, 50, 50, 75],
 		"补给站列按骰面 1–6 为 0/25/25/50/50/75")
 	expect.call(SeriesCapture.dump_taken(4, 1) == 0, "骰 1 不夺取")
 	expect.call(SeriesCapture.dump_taken(4, 2) == 1, "骰 2 取 25% → 1T")
@@ -67,21 +93,20 @@ static func _test_dump_row(expect: Callable) -> void:
 
 
 static func _test_transport_rows(expect: Callable) -> void:
-	expect.call(SeriesCapture.percents("trucks") == [0, 0, 25, 50, 50, 75],
+	expect.call(_column("trucks") == [0, 0, 25, 50, 50, 75],
 		"卡车列按骰面 1–6 为 0/0/25/50/50/75")
-	expect.call(SeriesCapture.percents("wagons") == [0, 0, 25, 50, 75, 100],
+	expect.call(_column("wagons") == [0, 0, 25, 50, 75, 100],
 		"马车列按骰面 1–6 为 0/0/25/50/75/100")
-	expect.call(SeriesCapture.class_threshold() == 10, "分列阈值为 MA 10")
 	expect.call(SeriesCapture.transport_class(45.0) == "trucks", "MA 45 走卡车列")
 	expect.call(SeriesCapture.transport_class(11.0) == "trucks", "MA 11 已大于 10，走卡车列")
 	expect.call(SeriesCapture.transport_class(10.0) == "wagons", "MA 10 走马车列")
 	expect.call(SeriesCapture.transport_class(0.0) == "wagons", "无 MA 的运输点不冒充卡车")
 	expect.call(SeriesCapture.displacement_limit("trucks") == 10, "卡车剩余部分移动最多 10 格")
 	expect.call(SeriesCapture.displacement_limit("wagons") == 5, "马车剩余部分移动最多 5 格")
-	var footnotes: Array = SeriesCapture.footnotes("dump")
+	var footnotes: Array = _notes("dump")
 	expect.call(footnotes == [1], "补给站列挂表注 1（剩余被消灭）")
-	expect.call(SeriesCapture.footnotes("wagons") == [3, 4], "马车列挂表注 3、4（5 格 + 移动阶段可动）")
-	expect.call(SeriesCapture.footnotes("trucks") == [2, 4], "卡车列挂表注 2、4（10 格 + 移动阶段可动）")
+	expect.call(_notes("wagons") == [3, 4], "马车列挂表注 3、4（5 格 + 移动阶段可动）")
+	expect.call(_notes("trucks") == [2, 4], "卡车列挂表注 2、4（10 格 + 移动阶段可动）")
 	expect.call(SeriesCapture.transport_taken(4, "trucks", 2) == 0, "卡车骰 2 不夺取")
 	expect.call(SeriesCapture.transport_taken(4, "trucks", 3) == 1, "4 点骰 3 取 25% → 1 点")
 	expect.call(SeriesCapture.transport_taken(3, "wagons", 5) == 2, "3 点骰 5 取 75% → 2.25 取整 2 点")
