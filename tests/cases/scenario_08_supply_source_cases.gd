@@ -6,6 +6,7 @@ extends RefCounted
 const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
+const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 
 const S08 := "08-korsun-pocket"
 
@@ -15,6 +16,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_entry_judge(expect)
 	_test_overlay_veto(expect)
 	_test_campaign_entry_gate(expect)
+	_test_campaign_retreat_gate(expect)
 
 
 static func _test_entry_judge(expect: Callable) -> void:
@@ -61,3 +63,22 @@ static func _test_campaign_entry_gate(expect: Callable) -> void:
 	var other := {"scenarioId": "01-dnepr-battles", "view": {"supplySources": {"axis": ["s1.06"]}}}
 	var allowed: Dictionary = CampaignCapture.resolve_entry({}, "soviet", "s1.06", [], other)
 	expect.call(allowed.ok, "非 08 剧本不受图缘补给源禁入影响")
+
+
+static func _test_campaign_retreat_gate(expect: Callable) -> void:
+	var state := {"opening": {"units": {
+		"d1": {"side": "axis", "combat": true, "hex": "A01.01", "mobility": "leg",
+			"printedSteps": 1, "printedRe": 1, "currentRe": 1, "stepsLost": 0}}},
+		"cursor": {"phase": "combat"}, "rng": {}}
+	var data := {"scenarioId": S08, "view": {
+		"supplySources": {"soviet": ["A01.02"]},
+		"mapGraph": {
+			"neighbors": {"A01.01": ["A01.02"], "A01.02": ["A01.01"]},
+			"terrains": {"A01.01": ["Open"], "A01.02": ["Open"]},
+			"edges": {"A01.01|A01.02": {}}},
+		"catalog": {"definitions": {}}}}
+	var result := CampaignCombat._execute_retreat(state, "axis", ["d1"], 1,
+		[{"units": ["d1"], "path": ["A01.02"]}], {}, data)
+	expect.call(not result.ok
+			and str(result.get("errorCode", "")) == "s08:enemy-supply-source-entry",
+		"S08 p.53：战役撤退不得进入敌方图缘补给源格")

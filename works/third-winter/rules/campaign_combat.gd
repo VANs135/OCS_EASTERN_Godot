@@ -1846,7 +1846,8 @@ static func _retreat_path(state: Dictionary, side: String, origin: String, dista
 			var at := str(path[path.size() - 1])
 			for raw: Variant in neighbors.get(at, []):
 				var to := str(raw)
-				if path.has(to) or blocked.has(to) or not _retreat_hex_ok(units, to, side):
+				if path.has(to) or blocked.has(to) or not _retreat_hex_ok(units, to, side) \
+						or _retreat_source_refusal(data, side, to) is Dictionary:
 					continue
 				# 9.12：撤退路径须避开禁入地形（桥层按 13.8b/1.5 计入）。
 				var crossable := true
@@ -1933,6 +1934,10 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		var allied_error := AxisAllies.step_error(state, data, state.opening.units[id], unit_from, to)
 		if allied_error != "":
 			return Result.failure("combat_retreat", AxisAllies.message(allied_error))
+	var source_refusal: Variant = _retreat_source_refusal(data, side, to)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	if not _retreat_hex_ok(state.opening.units, to, side):
 		return Result.failure("combat_retreat", "撤退穿过敌占格")
 	# OCS v4.3 §5.8a：战斗值为零的战略单位被迫撤入原始敌方 ZOC 时整枚消灭。
@@ -2002,6 +2007,14 @@ static func _retreat_hex_ok(units: Dictionary, hex: String, side: String) -> boo
 			break
 	## §9.12f：战斗开始时/当前含敌方战斗单位的格不可穿越。
 	return not SeriesRetreat.entry_blocked(enemy_combat_present)
+
+
+## TTW S08 p.53：08 撤退同样不得进入敌方图缘补给源；其他剧本仍按 9.12f/9.14 处理。
+static func _retreat_source_refusal(data: Dictionary, side: String, hex: String) -> Variant:
+	var opponent := _opponent(side)
+	var sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
+	return ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), hex, sources)
 
 
 ## OCS 9.12e：进入敌方未抵消 ZOC 时整堆 DG；进入前已 DG 的战斗单位须再吃一步损失。

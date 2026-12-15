@@ -22,6 +22,7 @@ const SeriesRetreat := preload("res://scripts/rules/series/retreat.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 ## 每条路线选择窗口最多铺开的合法终点数。
 const ROUTE_OPTION_LIMIT := 24
@@ -57,8 +58,8 @@ static func _walk_routes(state: Dictionary, side: String, origin: String, units:
 			return
 
 
-## scorpionRetreatPathOptions：当前路径末端相邻、未被战斗开始时敌方占用、非敌方补给源且
-## 撤退堆全体可通过的可选格。route: { units, path, ... }。
+## scorpionRetreatPathOptions：当前路径末端相邻、未被战斗开始时敌方占用、且未被 S08
+## 图缘补给源禁入的可选格。9.12f 允许穿越非战斗设施，但 S08 p.53 对 08 另设禁入。
 static func path_options(state: Dictionary, side: String, route: Dictionary, combat: Dictionary,
 		data: Dictionary) -> Array:
 	var origin := str(route.get("origin", ""))
@@ -227,9 +228,14 @@ static func _validate_route(route: Dictionary, side: String, distance: int, comb
 	if endpoint == "" or not SeriesRetreat.end_distance_ok(str(route.get("origin", "")), endpoint, distance):
 		return Result.failure("retreat_distance", "撤退终点距原点必须恰为指定撤退格数")
 	for index: int in path.size():
+		var hex_id := str(path[index])
+		var source_refusal: Variant = _enemy_source_refusal(data, side, hex_id)
+		if source_refusal is Dictionary:
+			return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+				str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 		var prefix := path.slice(0, index)
 		if not _retreat_neighbors(str(route.get("origin", "")), prefix, side, combat, data) \
-				.has(str(path[index])):
+				.has(hex_id):
 			return Result.failure("retreat_illegal_hex", "撤退路径穿过非法格或战斗开始时被敌方占据的格")
 	for step_key: String in route.get("zocLosses", {}):
 		if not _is_step_key(step_key) or int(step_key) >= path.size():
@@ -263,8 +269,18 @@ static func _retreat_neighbors(origin: String, path: Array, side: String, combat
 	for hex_id: String in graph.get("neighbors", {}).get(last, []):
 		if hex_id == origin or path.has(hex_id) or SeriesRetreat.entry_blocked(held.has(hex_id)):
 			continue
+		if _enemy_source_refusal(data, side, hex_id) is Dictionary:
+			continue
 		result.append(hex_id)
 	return result
+
+
+## S08 p.53：只有 08 禁入敌方图缘补给源；9.12f 的一般撤退穿越口径仍由其他剧本使用。
+static func _enemy_source_refusal(data: Dictionary, side: String, hex: String) -> Variant:
+	var opponent := "soviet" if side == "axis" else "axis"
+	var sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
+	return ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), hex, sources)
 
 
 ## passableRetreatStep：全体撤退单位可支付格边取费，且目标格没有敌方战斗单位。
@@ -425,6 +441,10 @@ static func _retreat_step(state: Dictionary, side: String, route: Dictionary, in
 		if loss != null:
 			return Result.failure("retreat_zoc_loss_unnecessary", "撤退路径上没有单位，ZOC 损失多余")
 		return Result.success({"state": state})
+	var source_refusal: Variant = _enemy_source_refusal(data, side, to)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	var counters: Array = []
 	for id: String in moving:
 		counters.append(units[str(id)])

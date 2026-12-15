@@ -37,18 +37,30 @@ static func run(ctx: Dictionary) -> void:
 	_session_retreat_choices(ctx, fixture, bundle, board)
 
 
-## 9.12f：敌补给源不是战斗单位，撤退路径不得提前排除；只有战斗开始时含敌战斗单位的格才禁穿。
+## 9.12f 的一般口径是敌补给源不是战斗单位；但 TTW S08 p.53 另规定 08 不得进入敌方图缘补给源。
 static func _supply_source_route(ctx: Dictionary, fixture: Dictionary, bundle: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var scenario: Dictionary = fixture.get("scenarios", [])[0]
 	var state: Dictionary = scenario.get("base", {}).duplicate(true)
 	var combat: Dictionary = scenario.get("steps", [])[0].get("combat", {}).duplicate(true)
 	var data: Dictionary = bundle.duplicate(true)
+	data["scenarioId"] = "08-korsun-pocket"
 	var defender := str(scenario.get("defenderId", ""))
 	var source_hex := "s2.10"
 	(data.get("view", {}).get("supplySources", {}).get("soviet", []) as Array).append(source_hex)
 	var options: Array = Retreat.route_options(state, "axis", [defender], 1, combat, data)
-	expect.call(_endpoints(options).has(source_hex), "9.12f 敌补给源不应阻断撤退路径")
+	expect.call(not _endpoints(options).has(source_hex), "S08 p.53：敌方图缘补给源不得作为撤退终点")
+	var planned := Retreat.retreat(state, "axis", [defender], 1,
+		[{"units": [defender], "path": [source_hex]}], combat, data)
+	expect.call(not planned.ok and str(planned.get("errorCode", "")) == "s08:enemy-supply-source-entry",
+		"S08 p.53：手动指定补给源撤退路径也被拒绝")
+
+	var other_data: Dictionary = bundle.duplicate(true)
+	other_data["scenarioId"] = "01-dnepr-battles"
+	(other_data.get("view", {}).get("supplySources", {}).get("soviet", []) as Array).append(source_hex)
+	var other_options: Array = Retreat.route_options(state, "axis", [defender], 1, combat, other_data)
+	expect.call(_endpoints(other_options).has(source_hex),
+		"9.12f：非 S08 剧本的敌补给源不阻断撤退路径")
 	state["units"]["probe:supply-block"] = {"side": "soviet", "combat": true,
 		"attackCapable": true, "hex": source_hex, "definition": "probe-blocker",
 		"mobility": "leg", "printedRe": 1, "currentRe": 1}
