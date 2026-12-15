@@ -46,6 +46,47 @@ static func run(ctx: Dictionary) -> void:
 	_check_cleared_entry(expect, after, bundle)
 	_check_survivor_continue(expect, bundle)
 	_check_trainbusting_threshold(expect, bundle, state)
+	_check_source_gate(expect, bundle, state)
+
+
+## S08 p.53 是剧本专规：只拦 08 的敌方图缘补给源，不外溢到其他剧本。
+static func _check_source_gate(expect: Callable, bundle: Dictionary, state: Dictionary) -> void:
+	var data: Dictionary = bundle.duplicate(true)
+	data["scenarioId"] = "08-korsun-pocket"
+	var view: Dictionary = data.get("view", {})
+	var sources: Dictionary = view.get("supplySources", {})
+	var soviet_sources: Array = (sources.get("soviet", []) as Array).duplicate()
+	for hex: String in [DEFENDER_HEX, "s4.11"]:
+		if not soviet_sources.has(hex):
+			soviet_sources.append(hex)
+	sources["soviet"] = soviet_sources
+	view["supplySources"] = sources
+	data["view"] = view
+	var action := {"target": DEFENDER_HEX, "attackers": [ATTACKER]}
+	var blocked: Dictionary = Overrun.check(state, "axis", action, data)
+	expect.call(not blocked.ok
+		and str(blocked.get("errorCode", "")) == "s08:enemy-supply-source-entry",
+		"08 突袭不得进入敌方图缘补给源格 · " + str(blocked.get("errorCode", "")))
+	var other: Dictionary = data.duplicate(true)
+	other["scenarioId"] = "01-dnepr-battles"
+	var allowed: Dictionary = Overrun.check(state, "axis", action, other)
+	expect.call(allowed.ok, "非 08 突袭不套用图缘补给源禁入 · " + str(allowed.get("errorCode", "")))
+
+	# 续走路径同样只在 08 生效。
+	var continued := state.duplicate(true)
+	continued["units"][ATTACKER]["hex"] = DEFENDER_HEX
+	continued["units"][ATTACKER]["fueled"] = true
+	continued["overrunMarch"] = {"remaining": {ATTACKER: 4}, "enteredHex": true}
+	var path_action := {"path": ["s4.11"]}
+	var blocked_path: Dictionary = Overrun.continue_check(continued, "axis", path_action, data)
+	expect.call(not blocked_path.ok
+		and str(blocked_path.get("errorCode", "")) == "s08:enemy-supply-source-entry",
+		"08 突袭续走不得进入敌方图缘补给源格")
+	var other_path: Dictionary = data.duplicate(true)
+	other_path["scenarioId"] = "01-dnepr-battles"
+	var allowed_path: Dictionary = Overrun.continue_check(continued, "axis", path_action, other_path)
+	expect.call(allowed_path.ok, "非 08 突袭续走不套用图缘补给源禁入 · "
+		+ str(allowed_path.get("errorCode", "")))
 
 
 ## OCS 14.8c — 运输破坏加值计入突袭 3 MP 进格门槛：原本 3 MP 合法的进格，加 1 后必须拒。

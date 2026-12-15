@@ -14,6 +14,7 @@ const SupplyPosition := preload("res://works/third-winter/rules/supply_position.
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 
 static func window(state: Dictionary, side: String) -> bool:
@@ -62,21 +63,22 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 	var target := str(action.get("target", ""))
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var opponent := "soviet" if side == "axis" else "axis"
-	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
 	var has_defender := false
 	for unit: Dictionary in state.get("units", {}).values():
 		if str(unit.get("side", "")) == opponent and str(unit.get("hex", "")) == target \
 				and unit.get("combat", false) == true:
 			has_defender = true
 			break
-	var target_reason := SeriesOverrun.target_refusal(origin, target, neighbors, has_defender,
-		enemy_sources.has(target))
-	if target_reason == "enemy_source":
-		return Result.failure("overrun_target", "TTW S08 p.53 禁止进入敌方图缘补给源格")
+	var target_reason := SeriesOverrun.target_refusal(origin, target, neighbors, has_defender)
+	if target_reason == "target":
+		return Result.failure("overrun_target", "突袭目标须是与出发点相邻的一格")
+	# TTW S08 p.53 是剧本专规：只有 08 禁入敌方图缘补给源格，通规 8.1 本身不设此禁。
+	var source_refusal: Variant = _enemy_source_refusal(data, side, target)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	if target_reason == "defender":
 		return Result.failure("overrun_target", "突袭目标格须有敌战斗算子：%s" % target)
-	if target_reason != "":
-		return Result.failure("overrun_target", "突袭目标须是与出发点相邻的一格")
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" else "dry"
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	for id: String in ids:
@@ -155,14 +157,16 @@ static func continue_check(state: Dictionary, side: String, action: Dictionary, 
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), side, data)
 	var enemy_combat: Array = position.enemyCombat
 	var unnegated: Array = position.unnegatedEnemyZoc
-	var opponent := "soviet" if side == "axis" else "axis"
-	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" else "dry"
 	var remaining: Dictionary = (march as Dictionary).get("remaining", {}).duplicate()
 	for to: String in path:
-		if SeriesOverrun.path_blocked(to, enemy_combat, enemy_sources):
-			return Result.failure("overrun_path", "突袭续走不能进入敌战斗格或敌补给源")
+		if SeriesOverrun.path_blocked(to, enemy_combat):
+			return Result.failure("overrun_path", "突袭续走不能进入敌战斗格")
+		var source_refusal: Variant = _enemy_source_refusal(data, side, to)
+		if source_refusal is Dictionary:
+			return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+				str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 		for id: String in ids:
 			var unit: Dictionary = state.get("units", {}).get(id, {})
 			if SeriesOverrun.wheel_zoc_blocked(str(unit.get("mobility", "")), from, unnegated):
@@ -218,6 +222,14 @@ static func _remaining(state: Dictionary, id: String, unit: Dictionary) -> float
 	if march is Dictionary and (march as Dictionary).get("remaining", {}).has(id):
 		return float((march as Dictionary).remaining[id])
 	return float(unit.get("allowance", 0))
+
+
+## 剧本层禁区：只有该剧本的 `scenarioId` 显式命中时才拦截，通规突袭不感知补给源。
+static func _enemy_source_refusal(data: Dictionary, side: String, hex: String) -> Variant:
+	var opponent := "soviet" if side == "axis" else "axis"
+	var sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
+	return ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), hex, sources)
 
 
 static func _has_phase_barrage(state: Dictionary) -> bool:

@@ -110,14 +110,10 @@ static func same_origin(origin: String, hex: String) -> bool:
 
 
 ## OCS v4.3 §8.1b/8.1d — 目标须相邻且格内有敌战斗单位。
-## `enemy_source` 是作品层可选 veto（例如 TTW S08 p.53 禁止进入敌方图缘补给源格），
-## 通规 8.1 本身没有“敌补给源格除外”的禁令，调用方不传即不生效。
 static func target_refusal(origin: String, target: String, neighbors: Dictionary,
-		defender_present: bool, enemy_source := false) -> String:
+		defender_present: bool) -> String:
 	if target == "" or not (neighbors.get(origin, []) as Array).has(target):
 		return "target"
-	if enemy_source:
-		return "enemy_source"
 	if not defender_present:
 		return "defender"
 	return ""
@@ -145,10 +141,9 @@ static func continuation_refusal(unit: Dictionary) -> String:
 	return fuel_refusal(unit)
 
 
-## OCS v4.3 §8.1d — 续走只被敌战斗格阻断。`enemy_sources` 同为作品层可选 veto
-## （TTW S08 p.53）；通规本身不把敌补给源当障碍，9.14c 允许进格夺取。
-static func path_blocked(to: String, enemy_combat: Array, enemy_sources: Array) -> bool:
-	return enemy_combat.has(to) or enemy_sources.has(to)
+## OCS v4.3 §8.1d — 续走只被敌战斗格阻断。
+static func path_blocked(to: String, enemy_combat: Array) -> bool:
+	return enemy_combat.has(to)
 
 
 ## OCS v4.3 §6.3 — 轮式单位在未抵消 ZOC 中须停下或再次突袭。
