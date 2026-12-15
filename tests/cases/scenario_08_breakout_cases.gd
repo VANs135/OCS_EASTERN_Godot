@@ -40,6 +40,13 @@ static func _test_series_eligibility(expect: Callable) -> void:
 	var non_combat := base.duplicate(true)
 	non_combat.isCombatUnit = false
 	expect.call(not SeriesBreakout.can_attempt(non_combat), "非战斗单位非首回合不能突围")
+	var non_combat_first := non_combat.duplicate(true)
+	non_combat_first.isFirstTurnOutOfSupply = true
+	expect.call(not SeriesBreakout.can_attempt(non_combat_first), "非战斗 HQ/基地首回合也不能突围")
+	var transport_first := non_combat_first.duplicate(true)
+	transport_first.isTransportPoint = true
+	transport_first.baseMA = 0
+	expect.call(SeriesBreakout.can_attempt(transport_first), "12.8e 首回合运输点数无 MA 也可突围")
 	var eligible := base.duplicate(true)
 	eligible.hasPathToSuppliedUnit = true
 	eligible.within15HexesOfSuppliedUnit = true
