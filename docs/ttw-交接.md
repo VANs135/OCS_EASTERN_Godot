@@ -296,7 +296,7 @@ menu.tscn
 | P1-2 | TTW 2.2f-A/B | 反坦克轰炸损失承担者按**战斗面**战斗值比较 |
 | P1-3 | 14.7d / TTW 2.2a 勘误 | 01–07 战役入口在移动环节接通低空扫射，独立于该格常规轰炸名额 |
 | P1-4 | 4.8a / 13.6a | 09 `complete-movement` 强制解决超堆叠，增援收口仍豁免 |
-| P1-5 | 4.5b | 08 移动接入 ZOC 格级锁（抵消义务按格记账） |
+| P1-5 | 4.5b | 08 移动接入 ZOC 锁（2026-12-15 起按单位承诺记账，见 §10.9） |
 | P1-6 | 12.3c–d / 12.6 | 补给覆盖与路径枚举共用相邻规则、12.3d 离格 ZOC 阻挡 |
 | P1-7 | 3.5c / 5.8 | RVGK 入盒按战略模式 Dijkstra 判实际可达 |
 | P2-8 | 3.5d-B / 12.5c-C | 主动释放的免费油只在释放阶段有效 |
@@ -411,8 +411,8 @@ menu.tscn
 
 - `dnieper_air_barrage_cases`：低空扫射不占同格常规轰炸名额；同格打过一次常规轰炸后名额被占；名额按格记。
 - `scenario_09_work_cases._test_arrival_placement`：D13.23 预置 10 RE 造超堆叠后 `place-arrival` 仍被接受，`complete-reinforcement` 仍成功——4.8a 增援收口容忍临时超堆叠。
-- `dnieper_movement_cases._check_zoc_negation`：提供 ZOC 的轴心单位被消灭后，抵消债消失，最后一名战斗单位不再判 `movement_zoc_negation`。
-- `series_zoc_cases._test_negation_debt`（新增）：起点格不算债、停在 ZOC 格不需抵消、穿格记一笔、锁落最后一个战斗单位、有他人顶替则解锁、敌 ZOC 消失解锁、非战斗单位不承担债。
+- `dnieper_movement_cases._check_zoc_negation`：提供 ZOC 的轴心单位被消灭后，抵消债消失，最后一名战斗单位不再判 `movement_zoc_negation`。**（旧口径，2026-12-15 已按原文改掉，见 §10.9）**
+- `series_zoc_cases._test_negation_debt`（新增）：起点格不算债、停在 ZOC 格不需抵消、穿格记一笔、锁落最后一个战斗单位、有他人顶替则解锁、敌 ZOC 消失解锁、非战斗单位不承担债。**（旧口径，同上）**
 
 原文口径：4.5b 限制的是"不能消耗 MP 直到当前阶段结束"，战后推进／突围明确例外。实现上该锁只在 MP 移动门（`ground_movement.check` → `Zoc.negation_locked`）生效，其余窗口不过这道门；08 `breakoutAllowed=false`，所以没有在剧本里伪造突围用例。
 
@@ -421,6 +421,20 @@ menu.tscn
 - 09 增援超堆叠的原文依据是 OCS §4.8a"在增援阶段中没有超堆叠限制(见 13.6)" + §13.6a"地面单位在放置时可以超堆叠"，测试注释原写"TTW 4.8a"（TTW 活规则无 4.8 条）已改正。
 - 4.5b 括号里的"战后推进或突围等行动不需要消耗 MP"，原先没有断言。08 实库 `s4.12` 正好是"只剩一枚战斗单位且在敌方 ZOC 内"的真实局面，`breakdown_advance_cases` 新增 `_debt_exception`：先断言该格在 ZOC 内、`negation_locked` 为真，再断言同盘面 `advance-after-combat` 放行且不改写 `zocNegated`。
 - `dnieper_movement_cases` 里两条"解锁"断言从 `!= movement_zoc_negation` 收紧为 `ok`，避免被别的错误码顶替而空过。
+## 10.9 2026-12-15 复核：4.5b 按原文落到"单位承诺"（取代 §10.8 的格级债）
+
+4.5b 原文的条件是"该战斗单位直至当前阶段结束，不再消耗 MP"，承诺主体是**单位**，不是格。旧实现有三处不合：
+格级债只看"格内现在还有人"，新调进格的单位能替原承诺者解套；敌方 ZOC 消失就提前解锁；08 切片只锁轮式。
+
+现口径（`scripts/rules/series/zoc.gd`）：
+- 账本条目 `{"hex": "...", "units": ["借道时在场的友方战斗单位 id"]}`；同一格多次借道只并名单。
+- `negation_locked` 只锁"名单内、且是名单里最后一个仍留在该格"的承诺者；名单外的单位不受锁，也不能替原承诺者解套。
+- 判定不看 `raw_zoc`：敌方 ZOC 中途消失也不解锁，承诺只随阶段账本重置结束。
+- 只在消耗 MP 的入口生效（普通移动、战役移动、突袭 3 MP）；战后推进、拆分等不耗 MP 的行动照常放行。
+- 08 战役切片与系列层共用同一账本语义；徒步/履带承诺者同样受锁，不再只锁轮式。
+
+测试：`series_zoc_cases`、`series_ground_move_cases`、`breakdown_advance_cases`、`dnieper_movement_cases`、`move_menu_cases` 重写；`dnieper_overrun_cases` 新增突袭受锁断言，并给合成盘面补有效 RNG（夺取表要掷骰，旧夹具 `rng:{}` 会报 `rng_draw_count`）。
+`08-scorpion.json` 的 `records` 按 Godot 现状重生成：TS 版已退役，该文件从"跨实现对照"转为 Godot 回归快照；差异仅为 `optionalRules`、`refittedAirbases`、`phaseOccupancy`、`groundCaptureMove` 等后续 schema 演进。
 ## 11. 2026-12-12～13 收尾（补给口径、接缝格号、常量去零、仓库清理）
 
 本轮四笔提交，全部已推送；`76f3997` 是文档合并前的最后一个版本。

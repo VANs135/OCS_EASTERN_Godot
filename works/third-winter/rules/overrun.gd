@@ -14,6 +14,8 @@ const SupplyPosition := preload("res://works/third-winter/rules/supply_position.
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 
@@ -56,6 +58,10 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 		var resumed: bool = march is Dictionary and (march as Dictionary).get("remaining", {}).has(id)
 		if SeriesOverrun.moved_refusal(id, state.get("moved", []), resumed) != "":
 			return Result.failure("overrun_attacker", "该算子本阶段已动：%s" % id)
+		# OCS 4.5b：承诺顶住本格 ZOC 的单位本阶段不能再消耗 MP，突袭的 3 MP 同样受锁。
+		if SeriesZoc.negation_locked(GroundActivity.zoc_negations(state),
+				state.get("units", {}), side, id):
+			return Result.failure("movement_zoc_negation", "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP")
 		if SeriesOverrun.fuel_refusal(unit) != "":
 			return Result.failure("overrun_fuel", "机械化突袭须先加油：%s" % id)
 		if SeriesOverrun.allowance_refusal(_remaining(state, id, unit)) != "":

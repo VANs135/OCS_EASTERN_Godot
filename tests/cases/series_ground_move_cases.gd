@@ -27,8 +27,8 @@ static func run(ctx: Dictionary) -> void:
 	_test_attack_capable_enters_enemy_noncombat(expect)
 
 
-## §4.5b：起点格与终点格不算用掉抵消，中间穿过已抵消的敌方 ZOC 格才算；账记在格上，
-## 因为只要有一个友方战斗单位就能抵消，不必是全部。
+## §4.5b：起点格与终点格不算用掉抵消，中间穿过已抵消的敌方 ZOC 格才算；
+## 借道时在场的战斗单位都记进承诺名单，锁到本阶段结束。
 static func _test_bearers(expect: Callable) -> void:
 	var units := {
 		"m": _unit_unit("m", "soviet", A, "wheel", "combat"),
@@ -37,24 +37,30 @@ static func _test_bearers(expect: Callable) -> void:
 		"n": _unit_unit("n", "soviet", C, "leg", "combat"),
 	}
 	var raw := [B, C]
-	expect.call(Zoc.negated_hexes([A, B, C, D], [B], units, "soviet", "m") == [B],
-		"4.5b 中途穿过的 ZOC 格用掉抵消，账记在格上")
-	expect.call(Zoc.negated_hexes([A, B, C], raw, units, "soviet", "m") == [B],
-		"4.5b 停在 ZOC 格本身不算用掉抵消")
-	expect.call(Zoc.negated_hexes([B, C, D], [B, C], units, "soviet", "m") == [C],
+	var one := Zoc.negated_entries([A, B, C, D], [B], units, "soviet", "m")
+	expect.call(one.size() == 1 and str(one[0].get("hex", "")) == B,
+		"4.5b 中途穿过的 ZOC 格记一笔承诺")
+	expect.call((one[0].get("units", []) as Array) == ["f", "g"],
+		"4.5b 借道时在场的战斗单位都记进承诺名单")
+	expect.call(Zoc.negated_entries([A, B, C], raw, units, "soviet", "m").size() == 1,
+		"4.5b 终点所在的 ZOC 格不算用掉抵消")
+	var from_zoc := Zoc.negated_entries([B, C, D], [B, C], units, "soviet", "m")
+	expect.call(from_zoc.size() == 1 and str(from_zoc[0].get("hex", "")) == C,
 		"4.5b 起点所在的 ZOC 格不算用掉抵消")
-	expect.call(Zoc.negated_hexes([A, B, C, D], [], units, "soviet", "m").is_empty(),
+	expect.call(Zoc.negated_entries([A, B, C, D], [], units, "soviet", "m").is_empty(),
 		"4.5b 没有敌方 ZOC 时无人承担抵消")
-	expect.call(not Zoc.negation_locked([B], [B], units, "soviet", "n"),
-		"4.5b 债格与本单位所在格对不上时不锁人")
-	expect.call(not Zoc.negation_locked([B], [B], units, "soviet", "f"),
-		"4.5b 该格还有友军顶着时不锁人")
-	expect.call(not Zoc.negation_locked([B], [], units, "soviet", "f"),
-		"4.5b 敌方 ZOC 已消失时不锁人")
+	expect.call(not Zoc.negation_locked(one, units, "soviet", "n"),
+		"4.5b 账本格与本单位所在格对不上时不锁人")
+	expect.call(not Zoc.negation_locked(one, units, "soviet", "f"),
+		"4.5b 该格还有另一名承诺者顶着时不锁人")
+	var last := units.duplicate(true)
+	last.erase("g")
+	expect.call(Zoc.negation_locked(one, last, "soviet", "f"),
+		"4.5b 只剩最后一名承诺者时锁住，不再看敌人 ZOC 是否还在")
 
 
-## 轮式单位穿过已抵消的 ZOC 格后，该格必须留一个战斗单位：只要还有别人顶着，本格
-## 其余单位可以照常走；只剩最后一个战斗单位时不能花 MP；敌方 ZOC 消失后可以走。
+## 轮式单位穿过已抵消的 ZOC 格后，借道时在场的战斗单位成为承诺者：还有别人顶着时
+## 可以先走；只剩最后一名承诺者时不能再花 MP，敌方 ZOC 消失也不提前解锁。
 static func _test_wheel_negation_lock(expect: Callable) -> void:
 	var state := _state()
 	var board := _board()
@@ -62,20 +68,27 @@ static func _test_wheel_negation_lock(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 轮式单位可借友军抵消穿过 ZOC"))
 	if not moved.ok:
 		return
-	expect.call(GroundActivity.zoc_negated_hexes(state) == [B],
-		"4.5b 借道的格记下抵消债 · 实 %s" % str(GroundActivity.zoc_negated_hexes(state)))
+	var entries := GroundActivity.zoc_negations(state)
+	expect.call(entries.size() == 1 and str(entries[0].get("hex", "")) == B
+		and (entries[0].get("units", []) as Array) == ["f", "g"],
+		"4.5b 借道的格记下承诺者 · 实 %s" % str(entries))
 	var first := GroundMovement.move(state, "soviet", "f", A, board)
-	expect.call(first.ok, first.get("errorMessage", "4.5b 该格还有另一个战斗单位接手抵消"))
+	expect.call(first.ok, first.get("errorMessage", "4.5b 该格还有另一名承诺者顶着"))
 	var last_plan := GroundMovement.plan(state, "soviet", "g", board)
 	expect.call(not last_plan.ok and str(last_plan.get("errorCode", "")) == "move:zocNegation",
-		last_plan.get("errorMessage", "4.5b 该格最后一个战斗单位不能再离开"))
+		last_plan.get("errorMessage", "4.5b 该格最后一名承诺者不能再离开"))
 	var cleared := state.duplicate(true)
 	cleared.units.erase("x")
-	var freed := GroundMovement.move(cleared, "soviet", "g", A, board)
-	expect.call(freed.ok, freed.get("errorMessage", "4.5b 敌方 ZOC 消失后最后一个单位可以移动"))
+	var still := GroundMovement.plan(cleared, "soviet", "g", board)
+	expect.call(not still.ok and str(still.get("errorCode", "")) == "move:zocNegation",
+		"4.5b 敌方 ZOC 消失后承诺仍到本阶段结束")
+	cleared.units["h"] = _unit_unit("h", "soviet", B, "leg", "combat")
+	var replaced := GroundMovement.plan(cleared, "soviet", "g", board)
+	expect.call(not replaced.ok and str(replaced.get("errorCode", "")) == "move:zocNegation",
+		"4.5b 新调进格的单位不能替原承诺者解套")
 	state.cursor = {"turn": 2, "first": "soviet", "phasing": "soviet", "phase": "movement"}
 	expect.call(GroundMovement.plan(state, "soviet", "g", board).ok,
-		"4.5b 换到下一阶段后抵消债解除")
+		"4.5b 换到下一阶段后承诺解除")
 
 
 ## 只是停在被抵消的 ZOC 格里不需要谁承担抵消。
@@ -86,8 +99,8 @@ static func _test_stop_in_zoc_needs_no_negation(expect: Callable) -> void:
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 停在被抵消的 ZOC 格合法"))
 	if not moved.ok:
 		return
-	expect.call(GroundActivity.zoc_negated_hexes(state).is_empty(),
-		"4.5b 停在 ZOC 格不产生抵消账")
+	expect.call(GroundActivity.zoc_negations(state).is_empty(),
+		"4.5b 停在 ZOC 格不产生抵消承诺")
 	expect.call(GroundMovement.available(state, "soviet", state.units["f"]),
 		"4.5b 未被征用的友军仍可移动")
 

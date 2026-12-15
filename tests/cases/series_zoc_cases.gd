@@ -86,9 +86,8 @@ static func _test_policy(expect: Callable) -> void:
 		expect.call(SeriesZoc.zoc_affects(action, true, false), "%s 在已抵消 ZOC 中放行" % action)
 
 
-## 4.5b：抵消按格记、债落在该格最后一个战斗单位上；敌方 ZOC 消失即解锁。
-## 原文的"不能消耗 MP 直到本阶段结束"只约束要花 MP 的移动，战后推进／突围这类
-## 不花 MP 的行动不走这道门（08 禁突围，故此处只测 ZOC 侧原语）。
+## 4.5b：抵消记在单位上——借道时在场的战斗单位成为承诺者，承诺到本阶段结束；
+## 敌方 ZOC 中途消失不提前解锁，新调进格的单位也不能替原承诺者解套。
 static func _test_negation_debt(expect: Callable) -> void:
 	var neighbors := {"s2.01": ["s1.01", "s2.02", "s3.01"], "s2.02": ["s2.01", "s2.03", "s1.02"],
 		"s2.03": ["s2.02"]}
@@ -99,24 +98,32 @@ static func _test_negation_debt(expect: Callable) -> void:
 	}
 	var raw := SeriesZoc.enemy_zoc(units, "axis", neighbors)
 	expect.call(raw == ["s1.01", "s2.02", "s3.01"], "4.5b 敌单位在 s2.01 把 ZOC 投到邻格")
-	var debt := SeriesZoc.negated_hexes(["s2.02", "s2.03"], raw, units, "axis", "mover")
-	expect.call(debt.is_empty(), "4.5b 起点格不算抵消债")
-	expect.call(SeriesZoc.negated_hexes(["s2.03", "s2.02"], raw, units, "axis", "mover").is_empty(),
+	var start_only := SeriesZoc.negated_entries(["s2.02", "s2.03"], raw, units, "axis", "mover")
+	expect.call(start_only.is_empty(), "4.5b 起点格不算抵消")
+	expect.call(SeriesZoc.negated_entries(["s2.03", "s2.02"], raw, units, "axis", "mover").is_empty(),
 		"4.5b 停在 ZOC 格本身不需要抵消")
-	var through := SeriesZoc.negated_hexes(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
-	expect.call(through == ["s2.02"], "4.5b 穿过有友方战斗单位的 ZOC 格记一笔抵消债")
-	expect.call(SeriesZoc.negation_locked(through, raw, units, "axis", "bearer"),
-		"4.5b 该格最后一个战斗单位被锁住")
+	var through := SeriesZoc.negated_entries(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
+	expect.call(through.size() == 1 and str(through[0].get("hex", "")) == "s2.02",
+		"4.5b 穿过有友方战斗单位的 ZOC 格记一笔承诺")
+	expect.call((through[0].get("units", []) as Array) == ["bearer"],
+		"4.5b 承诺者是借道时在场的战斗单位")
+	expect.call(SeriesZoc.negation_locked(through, units, "axis", "bearer"),
+		"4.5b 承诺者被锁到本阶段结束")
+	expect.call(SeriesZoc.negation_locked(["s2.02"], units, "axis", "bearer"),
+		"4.5b 旧格式账本按整格战斗单位兜底")
 	units["relay"] = _unit({"hex": "s2.02", "side": "axis"})
-	expect.call(not SeriesZoc.negation_locked(through, raw, units, "axis", "bearer"),
-		"4.5b 格内还有另一枚友方战斗单位时不受锁")
-	expect.call(not SeriesZoc.negation_locked(through, raw, units, "axis", "mover"),
-		"4.5b 不在该格的单位不受锁")
-	expect.call(not SeriesZoc.negation_locked(through, [], units, "axis", "bearer"),
-		"4.5b 敌方 ZOC 消失后锁随之消失")
+	expect.call(SeriesZoc.negation_locked(through, units, "axis", "bearer"),
+		"4.5b 新调进格的单位不能替原承诺者解套")
+	expect.call(not SeriesZoc.negation_locked(through, units, "axis", "relay"),
+		"4.5b 不在承诺名单里的单位不受锁")
+	var pair := SeriesZoc.negated_entries(["s2.03", "s2.02", "s2.01"], raw, units, "axis", "mover")
+	expect.call((pair[0].get("units", []) as Array) == ["bearer", "relay"],
+		"4.5b 借道时在场的两枚战斗单位都记进承诺名单")
+	expect.call(not SeriesZoc.negation_locked(pair, units, "axis", "bearer"),
+		"4.5b 还有另一名承诺者顶着时可以先走")
 	var noncombat := {"noncombat": _unit({"hex": "s2.02", "side": "axis", "combat": false})}
-	expect.call(not SeriesZoc.negation_locked(through, raw, noncombat, "axis", "noncombat"),
-		"4.5b 非战斗单位不承担抵消债")
+	expect.call(not SeriesZoc.negation_locked(through, noncombat, "axis", "noncombat"),
+		"4.5b 非战斗单位不承担抵消承诺")
 
 ## 作品层只剩委托：常量与判定都从通规模块来，不保留第二份实现。
 static func _test_work_delegates(expect: Callable) -> void:

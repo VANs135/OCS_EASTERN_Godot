@@ -23,11 +23,10 @@ static func available(state: Dictionary, side: String, unit: Dictionary) -> bool
 		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
 
 
-## 4.5b：抵消债的锁要看该格是否仍在敌方 ZOC 内，只有盘面能判，所以放在带盘面的 plan 里。
-static func negation_error(state: Dictionary, side: String, id: String, board: Dictionary) -> String:
-	var raw: Array = Zoc.enemy_zoc(state.units, side, board.neighbors)
-	if Zoc.negation_locked(Activity.zoc_negated_hexes(state), raw, state.units, side, id):
-		return "该格仍在敌方控制区内，本阶段不能移走最后一个战斗单位"
+## 4.5b：承诺账在单位上，锁到本阶段结束；敌方 ZOC 是否还在不影响解锁。
+static func negation_error(state: Dictionary, side: String, id: String, _board: Dictionary) -> String:
+	if Zoc.negation_locked(Activity.zoc_negations(state), state.units, side, id):
+		return "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP"
 	return ""
 
 
@@ -129,11 +128,11 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	var path: Array = reach.value.paths[to]
 	var cost: float = reach.value.costs[to]
 	var unit: Dictionary = state.units[id]
-	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位；该格本阶段
-	# 必须留一个战斗单位顶着（账记在格上，不锁具体哪一枚）。
+	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格当时在场的友方战斗单位；
+	# 承诺记在这些单位上，锁到本阶段结束。
 	var negated_now: Array = []
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
-		negated_now = Zoc.negated_hexes(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
+		negated_now = Zoc.negated_entries(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
 			state.units, side, id)
 	unit.hex = to
 	if unit.get("location") is Dictionary:
@@ -147,11 +146,7 @@ static func move(state: Dictionary, side: String, id: String, to: String, board:
 	var activity := Activity.activity_snapshot(state)
 	activity.spent[id] = cost
 	if not negated_now.is_empty():
-		var locked: Array = activity.get("zocNegated", [])
-		for hex: String in negated_now:
-			if not locked.has(hex):
-				locked.append(hex)
-		activity["zocNegated"] = locked
+		activity["zocNegated"] = Zoc.merge_negations(activity.get("zocNegated", []), negated_now)
 	state["groundActivity"] = activity
 	var history: Array = state.get("groundMoves", [])
 	history.append({"unitId": id, "path": path, "cost": cost, "side": side, "turn": state.turn})

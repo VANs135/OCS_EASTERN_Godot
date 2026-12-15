@@ -145,7 +145,7 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 	probe["units"][unit_id]["allowance"] = 2.0
 	probe["units"][unit_id]["fueled"] = true
 	probe["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
-		"spent": {}, "airlifted": [], "zocNegated": [hex]}
+		"spent": {}, "airlifted": [], "zocNegated": [{"hex": hex, "units": [unit_id]}]}
 	var target := ""
 	for to: Variant in (bundle.get("view", {}).get("mapGraph", {}).get("neighbors", {}) as Dictionary).get(hex, []):
 		if not (board.get("enemyCombat", []) as Array).has(str(to)):
@@ -156,8 +156,8 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 		return
 	var locked := GroundMove.check(probe, "axis", unit_id, [target], bundle)
 	expect.call(str(locked.get("errorCode", "")) == "movement_zoc_negation",
-		"4.5b 抵消债格上的最后一枚战斗单位不能走 · %s" % str(locked.get("errorCode", "")))
-	## 该格再放一枚友方战斗单位顶着，这一枚就能走。
+		"4.5b 承诺者不能走 · %s" % str(locked.get("errorCode", "")))
+	## 新调进格的单位不是借道时的承诺者，不能替原承诺者解套。
 	var relay := probe.duplicate(true)
 	var relay_id := ""
 	for id: String in relay["units"]:
@@ -170,15 +170,47 @@ static func _zoc_negation_lock(ctx: Dictionary, bundle: Dictionary, state: Dicti
 		relay["units"][relay_id]["hex"] = hex
 		relay["units"][relay_id]["fueled"] = true
 		var shared := GroundMove.check(relay, "axis", unit_id, [target], bundle)
-		expect.call(str(shared.get("errorCode", "")) != "movement_zoc_negation",
-			"4.5b 另一枚战斗单位接手后该单位可走 · %s" % str(shared.get("errorCode", "")))
-	## 敌方 ZOC 消失（本阶段账本里该格不再是敌方控制区）时也能走。
+		expect.call(str(shared.get("errorCode", "")) == "movement_zoc_negation",
+			"4.5b 新调进格的友军不能替原承诺者解套 · %s" % str(shared.get("errorCode", "")))
+		## 借道时就在场的第二名战斗单位才是合法接手者。
+		var paired := probe.duplicate(true)
+		paired["units"][relay_id]["hex"] = hex
+		paired["units"][relay_id]["fueled"] = true
+		paired["groundActivity"]["zocNegated"] = [{"hex": hex, "units": [unit_id, relay_id]}]
+		var handed := GroundMove.check(paired, "axis", unit_id, [target], bundle)
+		expect.call(str(handed.get("errorCode", "")) != "movement_zoc_negation",
+			"4.5b 另一名在场承诺者顶着时该单位可走 · %s" % str(handed.get("errorCode", "")))
+	## 徒步/履带单位同样受承诺锁：08 不再只锁轮式。
+	var leg_id := ""
+	for id: String in probe["units"]:
+		var unit: Dictionary = probe["units"][id]
+		if id != unit_id and str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
+				and UnitModel.normalize_mobility(str(unit.get("mobility", ""))) == "leg":
+			leg_id = id
+			break
+	if leg_id == "":
+		for id: String in probe["units"]:
+			var unit: Dictionary = probe["units"][id]
+			if id != unit_id and str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
+					and UnitModel.normalize_mobility(str(unit.get("mobility", ""))) != "wheel":
+				leg_id = id
+				break
+	if leg_id != "":
+		var leg := probe.duplicate(true)
+		leg["units"][leg_id]["hex"] = hex
+		leg["units"][leg_id]["allowance"] = 2.0
+		leg["units"][leg_id]["fueled"] = true
+		leg["groundActivity"]["zocNegated"] = [{"hex": hex, "units": [leg_id]}]
+		var leg_locked := GroundMove.check(leg, "axis", leg_id, [target], bundle)
+		expect.call(str(leg_locked.get("errorCode", "")) == "movement_zoc_negation",
+			"4.5b 徒步承诺者也受锁 · %s" % str(leg_locked.get("errorCode", "")))
+	## 换阶段后账本清空，承诺解除。
 	var cleared := probe.duplicate(true)
 	cleared["groundActivity"] = {"turn": 1, "phasing": "axis", "phase": "movement",
 		"spent": {}, "airlifted": [], "zocNegated": []}
 	var freed := GroundMove.check(cleared, "axis", unit_id, [target], bundle)
 	expect.call(str(freed.get("errorCode", "")) != "movement_zoc_negation",
-		"4.5b 账本已清后不再按抵消限制 · %s" % str(freed.get("errorCode", "")))
+		"4.5b 账本清空后不再按抵消限制 · %s" % str(freed.get("errorCode", "")))
 
 
 ## OCS 5.8 —— 战略模式：移动面朝上、2 倍 MA、不得进入原始敌方 ZOC、须在有 trace 的格结束。

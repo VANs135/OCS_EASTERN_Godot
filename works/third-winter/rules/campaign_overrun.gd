@@ -13,6 +13,7 @@ const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
+const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
@@ -91,6 +92,11 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 			return _refuse("overrun_mode", "进击阶段只有带进击标记或已释放的预备可以突袭")
 		if SeriesOverrun.moved_refusal(unit_id, moved) != "":
 			return _refuse("overrun_moved", "该单位本阶段已经动过：%s" % unit_id)
+		# OCS 4.5b：承诺顶住本格 ZOC 的单位本阶段不能再消耗 MP，突袭的 3 MP 同样受锁。
+		var debts_value: Variant = (state.get("groundMovement", {}) as Dictionary).get("zocNegated", [])
+		var debts: Array = debts_value if debts_value is Array else []
+		if SeriesZoc.negation_locked(debts, units, actor, unit_id):
+			return _refuse("movement_zoc_negation", "该单位已承诺顶住本格 ZOC，本阶段不能再消耗 MP")
 		if SeriesOverrun.origins_missing(origins, unit_id):
 			return _refuse("overrun_stack_start", "缺少本阶段开始时的堆叠记录：%s" % unit_id)
 		var profile := CampaignMovement.movement_profile(unit, data, reaction)

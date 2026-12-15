@@ -20,13 +20,13 @@ static func activity(state: Dictionary) -> Dictionary:
 		"phase": str(cursor.get("phase", "")), "spent": {}, "airlifted": []}
 
 
-## OCS §4.5b — 本阶段已经用掉抵消的格（抵消债记在格上：只要有一个友方战斗单位就能
-## 抵消，所以不锁单位，锁的是"该格还留着一个战斗单位"）。
-static func zoc_negated_hexes(state: Dictionary) -> Array:
+## OCS §4.5b — 本阶段已经用掉的抵消：账本按格记承诺者（借道时在场的友方战斗单位）。
+## 承诺只到本阶段结束，换阶段后整本作废。
+static func zoc_negations(state: Dictionary) -> Array:
 	var list: Variant = activity(state).get("zocNegated", [])
 	if not list is Array:
 		return []
-	return (list as Array).duplicate()
+	return (list as Array).duplicate(true)
 
 
 static func airlifted(state: Dictionary) -> Array:
@@ -87,5 +87,5 @@ static func activity_snapshot(state: Dictionary) -> Dictionary:
 	kept["spent"] = kept.get("spent", {}).duplicate()
 	kept["airlifted"] = kept.get("airlifted", []).duplicate()
 	if kept.has("zocNegated"):
-		kept["zocNegated"] = (kept["zocNegated"] as Array).duplicate()
+		kept["zocNegated"] = (kept["zocNegated"] as Array).duplicate(true)
 	return kept

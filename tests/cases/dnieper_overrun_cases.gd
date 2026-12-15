@@ -11,6 +11,7 @@ const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.
 const CampaignCombatLosses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -70,6 +71,11 @@ static func _check_synthetic_checks(expect: Callable) -> void:
 	var spent := CampaignOverrun.check(moved, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
 	expect.call(not spent.ok and spent.errorCode == "overrun_moved",
 		"8.1a：本阶段已动的单位不能再突袭")
+	var promised := _state("movement")
+	promised.groundMovement.zocNegated = [{"hex": "A01.01", "units": ["a1"]}]
+	var locked := CampaignOverrun.check(promised, "soviet", {"attackers": ["a1"], "target": "A01.02"}, data)
+	expect.call(not locked.ok and locked.errorCode == "movement_zoc_negation",
+		"4.5b：承诺顶住 ZOC 的单位不能花 MP 突袭")
 	var weak := _state("movement")
 	weak.opening.units.a1.allowance = 2
 	weak.opening.units.a1.definition = ""
@@ -229,7 +235,7 @@ static func _state(phase: String) -> Dictionary:
 		"hexControl": {"A01.01": "soviet", "A01.02": "axis"}},
 		"cursor": {"phase": phase, "phasing": "soviet", "first": "soviet"},
 		"movementSegment": "movement", "lateTurnSegment": "movement",
-		"weather": {"ground": "dry", "flight": "normal"}, "rng": {},
+		"weather": {"ground": "dry", "flight": "normal"}, "rng": Rng.create_rng_state(7),
 		"groundMovement": {"moved": [], "zocNegated": [],
 			"origins": {"a1": "A01.01", "d1": "A01.02"}},
 		"supplyDumps": {"soviet": {"A01.01": 10}, "axis": {"A01.02": 10}}}
