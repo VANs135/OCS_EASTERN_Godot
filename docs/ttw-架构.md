@@ -1154,6 +1154,8 @@ B6b 把参数赶回数据包后，`scenarios/*/opening.gd` 与 `runtime/campaign
 
 现在删掉该分支，只保留敌方战斗单位格阻挡；测试辅助 `_blocked_hexes` 同步只算敌方战斗单位，新增断言"敌方补给源格不阻挡进入"（取苏军补给源中无单位驻守的一格，跳过 `s1.14` 那种有苏军单位的情况）。
 
+> **2026-12-15 订正（S08 专规）**：本条结论只适用于通规与其他 TTW 剧本；S08 剧本册 p.53 另有 `Units may not enter enemy map-edge supply source hexes (however, they may be barraged).`。08 的 `ground_move.check` 现按 `scenarioId=08-korsun-pocket` 恢复图缘补给源禁入，其他剧本仍不阻挡；原 §2.57 的“不阻挡进入”断言只保留给非 S08 场景。
+
 **验收（§2.57）**：回归 **10897/10897** 全绿（新增 1 条）；层界、剧本数据包、母版纪律、duplicate-scan 全绿。
 **给 08 补战略模式（§2.58）**：TTW 专规 3.5c 明确"苏军 RVGK 用 Strat Mode（OCS 5.8）判定可进入箱"，但 08 的 `set-ground-mode` 只做战斗面↔移动面，专项规则在 08 走不到。5.8 原文四条：战略模式必须移动面朝上、2 倍 MA、可不沿道路；AR=0、不可射击/战斗、不得进入 EZOC。
 

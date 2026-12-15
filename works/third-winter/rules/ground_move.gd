@@ -13,6 +13,7 @@ const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 
 ## OCS v4.3 §6.1 / §14.8c — one normal single-counter ground move of src/match/scorpion-movement.ts.
@@ -148,6 +149,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}), actor, data)
 	var blocked_by_combat: Array = position.enemyCombat
 	var unnegated: Array = position.unnegatedEnemyZoc
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(
+		"soviet" if actor == "axis" else "axis", [])
 	# OCS 5.8a：战略模式看**原始**敌方 ZOC，友方抵消不解除这条限制。
 	var enemy_zoc: Array = position.get("enemyZoc", [])
 	var strategic := Modes.is_strategic(unit)
@@ -171,9 +174,14 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	for index in path.size():
 		var to: String = path[index]
 		var last: bool = index == path.size() - 1
-		# OCS 4.5/6.3：只有敌方战斗单位占据的格不可进入；敌方补给源格本身不阻挡（进格按夺取结算）。
+		# OCS 4.5/6.3：通规只挡敌方战斗单位占据的格；TTW S08 p.53 的图缘补给源禁入另由剧本裁决。
 		if blocked_by_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
+		var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+			str(data.get("scenarioId", "")), to, enemy_sources)
+		if source_refusal is Dictionary:
+			return _refuse(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+				str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 		# TTW 4.2 第一条：Jansen 加油的单位也不能经过或停在敌相邻格（含补给点/运输点/空军基地）。
 		if jansen and JansenFuel.adjacent(state, actor, to, data):
 			return _refuse("movement_jansen_adjacent", "Jansen 加油的单位不能经过或停在敌方相邻格")
