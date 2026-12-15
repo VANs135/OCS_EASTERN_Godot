@@ -14,21 +14,12 @@ const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 
-## 运输队夺取表（packages/series/src/tables/capture.ts）；补给站行在通规模块。
-const CAPTURE_PERCENT := {
-	"trucks": [0, 0, 25, 50, 50, 75],
-	"wagons": [0, 0, 25, 50, 75, 100],
-}
-
-
-## capturedAmount：按类别与骰面取可夺取数量，沿用 TS 的 Math.round（正数半值进位）。
+## capturedAmount：按类别与骰面取可夺取数量。整张夺取表（补给站行 + 卡车/马车列）
+## 都由通规 `series/capture.gd` 持有，作品层只做类别分派，不留第二份表。
 static func captured_amount(quantity: int, category: String, die: int) -> int:
 	if category == "dump":
 		return SeriesCapture.dump_taken(quantity, die)
-	var percents: Array = CAPTURE_PERCENT.get(category, [])
-	if die < 1 or die > percents.size():
-		return 0
-	return int(roundf(float(quantity) * float(percents[die - 1]) / 100.0))
+	return SeriesCapture.transport_taken(quantity, category, die)
 
 
 ## airBaseCaptureLoss：OCS 9.14f 要求每架飞机掷两枚骰，roll2d6 为两骰之和。
@@ -625,12 +616,13 @@ static func settle(state: Dictionary, side: String, action: Dictionary, data: Di
 	return Result.success(settled)
 
 
-## canDisplaceScorpionTransport：卡车 10 格、车队 5 格以内，且不是本格。
+## canDisplaceScorpionTransport：距离上限按 9.14c 表注（卡车 10 格、马车 5 格），且不是本格。
+## 敌单位、ZOC 与禁入地形都不妨碍转移（9.14c 正文），所以这里只量距离。
 static func can_displace(data: Dictionary, kind: String, from_hex: String, at: String) -> bool:
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	if not (graph.get("neighbors", {}) as Dictionary).has(at) or at == from_hex:
 		return false
-	var limit := 10 if kind == "trucks" else 5
+	var limit := SeriesCapture.displacement_limit(kind)
 	return ReinforcementBoard.hex_distance(from_hex, at) <= limit
 
 
@@ -797,7 +789,7 @@ static func _roll_transports(state: Dictionary, ids: Array, data: Dictionary, cu
 		if capacity <= 0:
 			return Result.failure("capture_transport_capacity",
 				"运输队缺少印刷运力：%s" % str(unit.get("definition", "")))
-		var kind := "trucks" if int(unit.get("allowance", 0)) > 10 else "wagons"
+		var kind := SeriesCapture.transport_class(float(unit.get("allowance", 0)))
 		var cargo := int(unit.get("transportCargoTokens", 4 if str(unit.get("organicTruck", "")) == "full" else 0))
 		members[kind].append({"id": id, "points": capacity, "tokens": cargo})
 	for kind: String in ["trucks", "wagons"]:

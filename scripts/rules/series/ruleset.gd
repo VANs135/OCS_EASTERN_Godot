@@ -207,7 +207,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/combat_terrain.gd"),
 	},
 	COMBAT_SPECIAL: {
-		"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与空军基地夺取",
+		"source": "OCS v4.3 §9.14b、§9.14d–h", "window": "进格特殊战斗、延补队崩溃与空军基地夺取",
 		"script": preload("res://scripts/rules/series/special_combat.gd"),
 	},
 	COMBAT_OUTCOME: {
@@ -223,7 +223,7 @@ const RULES := {
 		"script": preload("res://scripts/rules/series/supply_transport.gd"),
 	},
 	SUPPLY_CAPTURE: {
-		"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给站",
+		"source": "OCS v4.3 §9.14b–c、§12.11", "window": "进格夺取敌方补给站与运输点数（夺取表）",
 		"script": preload("res://scripts/rules/series/capture.gd"),
 	},
 	SUPPLY_SPECIAL: {
@@ -313,9 +313,9 @@ const CLAUSES := {
 	"formation.splitSources": {"source": "OCS v4.3 §13.7a", "window": "补给阶段编队追溯"},
 	"airbase.work": {"source": "OCS v4.3 §15.2–§15.4、§13.8d", "window": "空军基地修建、升级、降级与简易跑道"},
 	"combat.terrain": {"source": "OCS v4.3 §9.3–§9.4", "window": "地面战斗与突袭的攻防强度"},
-	"combat.special": {"source": "OCS v4.3 §9.14b–f", "window": "进格特殊战斗、延补队崩溃与空军基地夺取"},
+	"combat.special": {"source": "OCS v4.3 §9.14b、§9.14d–h", "window": "进格特殊战斗、延补队崩溃与空军基地夺取"},
 	"supply.transport": {"source": "OCS v4.3 §12.2", "window": "补给装卸、空运与铁路运输"},
-	"supply.capture": {"source": "OCS v4.3 §12.11", "window": "进格夺取敌方补给站"},
+	"supply.capture": {"source": "OCS v4.3 §9.14b–c、§12.11", "window": "进格夺取敌方补给站与运输点数（夺取表）"},
 	"supply.special": {"source": "OCS v4.3 §12.9a–c", "window": "非战斗单位、指挥部与空军基地整备的补给需求"},
 	"sequence.simulcast": {"source": "OCS v4.3 §2.4", "window": "双方宣布的同步操作回合"},
 	"visibility.fog": {"source": "OCS v4.3 §4.9a–e、§4.8b", "window": "敌方堆叠检查、堆叠顺序与信息纪律"},

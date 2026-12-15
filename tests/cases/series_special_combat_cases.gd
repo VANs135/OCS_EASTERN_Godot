@@ -48,7 +48,8 @@ static func _test_api(expect: Callable) -> bool:
 static func _test_registration(expect: Callable) -> void:
 	var clause: Dictionary = SeriesRules.clause("combat.special")
 	expect.call(not clause.is_empty(), "规则集登记特殊战斗条款")
-	expect.call(str(clause.get("source", "")) == "OCS v4.3 §9.14b–f", "特殊战斗条款覆盖 9.14b–f")
+	expect.call(str(clause.get("source", "")) == "OCS v4.3 §9.14b、§9.14d–h",
+		"特殊战斗条款覆盖 9.14b、9.14d–h（9.14c 在 supply.capture）")
 	expect.call(SeriesRules.RULES.has("combat.special"), "通规 combat.special 已在 L1 登记为能力点")
 
 

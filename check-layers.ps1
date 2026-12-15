@@ -72,7 +72,7 @@ $stray = @()
 $stray += Get-ChildItem -Recurse -File -Include 'ocs-v43-*.json' | Where-Object { $_.FullName -notlike "$tableDir*" }
 if (-not (Test-Path $tableDir)) { $stray += [pscustomobject]@{ FullName = "(缺目录) scripts/rules/series/data/tables" } }
 else {
-    foreach ($id in @('barrage', 'crt', 'facility')) {
+    foreach ($id in @('barrage', 'capture', 'crt', 'facility')) {
         if (-not (Test-Path (Join-Path $tableDir "ocs-v43-$id.json"))) {
             $stray += [pscustomobject]@{ FullName = "缺表：ocs-v43-$id.json" }
         }
@@ -80,7 +80,7 @@ else {
 }
 
 if ($stray.Count -eq 0) {
-    Write-Host '表归属检查通过：v4.3 三张表只在通规集内，作品层无副本。'
+    Write-Host '表归属检查通过：v4.3 印刷表只在通规集内（barrage/capture/crt/facility），作品层无副本。'
 } else {
     Write-Host ("表归属违规 {0} 条：" -f $stray.Count)
     $stray | ForEach-Object { Write-Host ("  - " + $_.FullName.Substring($root.Length + 1)) }

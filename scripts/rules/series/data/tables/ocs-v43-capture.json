@@ -1,0 +1,25 @@
+{
+  "seriesVersion": "4.3",
+  "rule": "OCS v4.3 §9.14b–§9.14c、§12.11b",
+  "chart": {"document": "OCS Charts v4.3", "name": "夺取表（9.14b 及 9.14c）投 1 枚骰子"},
+  "dice": [1, 2, 3, 4, 5, 6],
+  "columns": {
+    "dump": [0, 25, 25, 50, 50, 75],
+    "trucks": [0, 0, 25, 50, 50, 75],
+    "wagons": [0, 0, 25, 50, 75, 100]
+  },
+  "columnLabels": {
+    "dump": "补给站（地图内）",
+    "trucks": "卡车（及运载的 SP）",
+    "wagons": "马车（及运载的 SP）"
+  },
+  "transportClassByMoveAllowance": 10,
+  "displacementLimit": {"trucks": 10, "wagons": 5},
+  "notes": {
+    "1": "剩余部分被消灭。",
+    "2": "剩余部分移动最多 10 格。",
+    "3": "剩余部分移动最多 5 格。",
+    "4": "如果夺取发生在移动阶段，被夺取的车辆可立刻移动。",
+    "extender": "延补队崩溃见 9.14d。"
+  }
+}

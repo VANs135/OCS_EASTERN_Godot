@@ -117,10 +117,12 @@
 
 | 项 | 之前 | 现在 |
 | --- | --- | --- |
-| 表文件 | `data/tables/ocs-v43-{crt,barrage,facility}.json` | `scripts/rules/series/data/tables/…` |
+| 表文件 | `data/tables/ocs-v43-{crt,barrage,facility}.json` | `scripts/rules/series/data/tables/…`（现为 `{barrage,capture,crt,facility}` 四张） |
 | 缺省目录常量 | `crt.gd` 与 L2 `barrage.gd` 各写 `"data/tables"` | 两者都写 `"scripts/rules/series/data/tables"` |
 | L2 直读 | `campaign_combat._load_table` 拼 `base + "/data/tables/"` | 同新相对路径 |
-| 门禁 | 无 | `check-layers.ps1` 增"表归属"：`ocs-v43-*.json` 只允许出现在通规集目录，且三张表必须齐 |
+| 门禁 | 无 | `check-layers.ps1` 增"表归属"：`ocs-v43-*.json` 只允许出现在通规集目录，且 `{barrage,capture,crt,facility}` 四张表必须齐 |
+
+**夺取表补入（2026-12-15）。** 夺取表原先以 GDScript 常量住在作品层 `works/third-winter/rules/capture.gd`，只有补给站行落在 L1，`ruleset` 却把 `combat.special` 声明成 §9.14b–f——声明越界且表有两份。现整表搬进 `ocs-v43-capture.json`（补给站/卡车/马车三列、MA 分列阈值、转移距离 10/5 与表注），L1 `series/capture.gd` 出 `percent`/`taken`/`transport_class`/`displacement_limit`，L2 只留盘面扫描、骰序、挂起窗口与历史；`combat.special` 收窄为 §9.14b、§9.14d–h，`supply.capture` 改为 §9.14b–c、§12.11。战役适配器不再写死 TTW 算子 id，落点模板按目录里同阵营最小面额运输定义推导。
 
 **条款注释口径。** 从中文规则书正文抽出条文首行，得到 **451 条**条款目录（`docs/clause-catalog.json`，随仓保存，脚本不再依赖 PDF）。通规集每个模块头部用 `## 条款：§…` 写清它实现哪几条；纯基础设施模块写 `## 条款：无（…服务 §…）`。`check-layers.ps1` 里加了这条门禁——没有条款号的 L1 模块直接判失败（本轮补了 16 个模块，现在 0 缺失）。
 

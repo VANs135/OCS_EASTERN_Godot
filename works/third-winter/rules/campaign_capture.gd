@@ -11,6 +11,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
+const SeriesCapture := preload("res://scripts/rules/series/capture.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
@@ -262,36 +263,64 @@ static func _capture_data(data: Dictionary) -> Dictionary:
 		if not definition.has("rangeMove"):
 			definition["rangeMove"] = (definition.get("moveStats", {}) as Dictionary).get("range",
 				definition.get("range"))
-	var rows := {
-		"Ge Truck": "transport:id:tp_003",
-		"Ge Wagon": "transport:id:tp_004",
-		"Sov Truck": "transport:id:tp_013",
-		"Sov Wagon": "transport:id:tp_011",
-	}
-	var templates := {}
-	for alias: String in rows:
-		var definition: Dictionary = definitions.get(str(rows[alias]), {})
-		if definition.is_empty():
-			continue
-		var move: Dictionary = definition.get("moveProfile", {})
-		templates[alias] = {
-			"side": str(definition.get("side", "")), "kind": "transport",
-			"combat": false, "attackCapable": false,
-			"definition": str(rows[alias]),
-			"allowance": int(move.get("allowance", 0)),
-			"mobility": UnitModel.normalize_mobility(move.get("mobility", "leg")),
-			"mode": "move", "printedRe": 0, "currentRe": 0, "printedSteps": 0,
-			"strength": 0, "combatClass": "other", "antiTank": 0,
-			"stepsLost": 0, "fueled": false, "transportCargoTokens": 0,
-			"abilities": (definition.get("abilities", []) as Array).duplicate(),
-		}
+	var templates := _captured_transport_templates(definitions)
 	var existing: Variant = catalog.get("capturedTransports")
 	if existing is Dictionary:
-		(existing as Dictionary).merge(templates, true)
+		# 数据包显式给了落点模板就以数据包为准；推导只补缺。
+		(existing as Dictionary).merge(templates, false)
 		catalog["capturedTransports"] = existing
 	else:
 		catalog["capturedTransports"] = templates
 	return copy
+
+
+## 夺得运输点数的落点模板：按目录里同阵营的正规运输点数定义推出来，每点一枚「1 点」算子，
+## 车厢按 9.14c 的 MA 阈值分卡车/马车两列。作品层不写死任何算子 id；
+## 缺该类模板时 `_place_capacity` 会明确报 `capture_transport_counter`，不静默少发。
+static func _captured_transport_templates(definitions: Dictionary) -> Dictionary:
+	var picks := {}
+	for id: String in definitions:
+		var definition: Dictionary = definitions[id]
+		if str(definition.get("kind", "")) != "transport":
+			continue
+		if definition.get("organicTruck", false) == true:
+			continue
+		var side := str(definition.get("side", ""))
+		if side != "axis" and side != "soviet":
+			continue
+		var points := int(definition.get("transport", 0))
+		var move: Dictionary = definition.get("moveProfile", {})
+		var allowance := int(move.get("allowance", 0))
+		if points <= 0 or allowance <= 0:
+			continue
+		var kind := SeriesCapture.transport_class(float(allowance))
+		var alias := ("Ge " if side == "axis" else "Sov ") \
+			+ ("Truck" if kind == SeriesCapture.TRUCKS else "Wagon")
+		var current: Variant = picks.get(alias, null)
+		if current is Dictionary:
+			var current_points := int((current as Dictionary).get("transport", 0))
+			var current_id := str((current as Dictionary).get("id", ""))
+			# 取最小面额（落点按点发算子）；同面额时按 id 定序，结果与遍历顺序无关。
+			if points > current_points or (points == current_points and id > current_id):
+				continue
+		picks[alias] = {"id": id, "transport": points, "side": side,
+			"allowance": allowance, "mobility": str(move.get("mobility", "leg")),
+			"abilities": (definition.get("abilities", []) as Array).duplicate()}
+	var templates := {}
+	for alias: String in picks:
+		var pick: Dictionary = picks[alias]
+		templates[alias] = {
+			"side": str(pick.side), "kind": "transport",
+			"combat": false, "attackCapable": false,
+			"definition": str(pick.id),
+			"allowance": int(pick.allowance),
+			"mobility": UnitModel.normalize_mobility(pick.mobility),
+			"mode": "move", "printedRe": 0, "currentRe": 0, "printedSteps": 0,
+			"strength": 0, "combatClass": "other", "antiTank": 0,
+			"stepsLost": 0, "fueled": false, "transportCargoTokens": 0,
+			"abilities": (pick.abilities as Array).duplicate(),
+		}
+	return templates
 
 
 ## 把 08 结算后的状态写回战役形状；补给、单位、飞机、基地、工事、RNG 一并落账。

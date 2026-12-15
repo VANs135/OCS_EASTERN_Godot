@@ -7,9 +7,9 @@ extends RefCounted
 ## `extenderDisplacementCandidates`：对象视图 → 逐物件结果，dump 分 capturedT/destroyedT，
 ## 延补队给合法落点集，环形工事按 21.11c 降一级，空军基地逐机掷表并转移。
 ##
-## 条款：§9.14b–§9.14h、§16.0a（环形工事等级）、§16.0h（战斗与轰炸结果不缩减环形工事）。
-## 本模块覆盖 9.14b/d/e/f/g/h。9.14c 运输点夺取仍由作品层按现有骰序结算；
-## 格号、骰序、控制记录与作品例外（TTW 1.1b/2.2h）留在作品层。
+## 条款：§9.14b、§9.14d–§9.14h、§16.0a（环形工事等级）、§16.0h（战斗与轰炸结果不缩减环形工事）。
+## 本模块覆盖 9.14b/d/e/f/g/h。9.14c 运输点数的表值与分配判定在 `series/capture.gd`；
+## 骰序、挂起窗口与盘面落点留在作品层（本模块不重掷运输队夺取骰）。
 
 const Result := preload("res://scripts/core/result.gd")
 const SeriesCapture := preload("res://scripts/rules/series/capture.gd")
@@ -170,8 +170,8 @@ static func resolve_special_combat(input: Dictionary) -> Dictionary:
 					return Result.failure("9.14b", "missingDumpDie:%s" % str(item.get("id", "")))
 				outcomes.append(capture_ground_sp(item, int(die), entering_side))
 			"transport":
-				# 9.14c 的运输点夺取在作品层按现有骰序处理，这里不重造。
-				outcomes.append(_unchanged(item, "9.14c 运输点夺取由作品层结算"))
+				# 9.14c 的表值与分配判定在 series/capture.gd；骰序与窗口在调用方，这里不重掷。
+				outcomes.append(_unchanged(item, "9.14c 运输点夺取由调用方按卡车/马车骰序结算"))
 			"extender":
 				if collapse_input.is_empty():
 					return Result.failure("9.14d", "missingCollapseContext:%s" % str(item.get("id", "")))
