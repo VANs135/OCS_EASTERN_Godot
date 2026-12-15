@@ -389,6 +389,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		# TTW 2.1b / 3.1b：原文写 any air base 的飞机在初设阶段由玩家落到空军基地或离图盒。
 		if not bool(done_map.get(viewer, false)):
 			rows.append_array(_air_placement_rows(state, data, viewer, selection, revision))
+		# 剧本 03 p.22：苏军初设阶段自选哪支方面军按第 5 回合进攻姿态开局。
+		rows.append_array(CampaignScenarioRules.setup_posture_rows(state, data, viewer, revision))
 		for side: String in ["soviet", "axis"]:
 			if bool(done_map.get(side, false)):
 				continue

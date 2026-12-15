@@ -378,6 +378,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# 剧本专规（07 的 1 Pz A HQ 一次性转移）跨阶段路由前接管，校验仍看 cursor。
 	if kind == CampaignScenarioRules.TYPE_RELOCATE_HQ:
 		return CampaignScenarioRules.apply(state, actor, action, data)
+	# 剧本 03 p.22：初设阶段苏军玩家自选进攻方面军；校验在模块内看 cursor。
+	if kind == CampaignScenarioRules.TYPE_CHOOSE_POSTURE:
+		return CampaignScenarioRules.apply_posture_choice(state, actor, action, data)
 	# TTW 2.2b：航空队 HQ 每局一次的补给投放，只在轴心移动阶段；在阶段路由前接管。
 	if kind == CampaignLuftflotte.TYPE_PLACE_SUPPLY:
 		return CampaignLuftflotte.place_supply(state, actor, action, data)

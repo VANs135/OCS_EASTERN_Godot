@@ -9,6 +9,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Weather := preload("res://works/third-winter/rules/campaign_weather.gd")
 const Victory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const ScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 
 const PACK := "works/third-winter/data/packs/03-opening-data.json"
 const SCENARIO := "03-red-thunder"
@@ -27,6 +28,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var state: Dictionary = made.value.state
 	_test_fronts(state, expect)
+	_test_posture_choice(state, data, expect)
 	_test_no_barrage(state, expect)
 	_test_supply_edges(data, expect)
 	_test_markers(state, data, expect)
@@ -71,6 +73,68 @@ static func _test_fronts(state: Dictionary, expect: Callable) -> void:
 			first = front
 	expect.call(not first.is_empty(), "第 1 乌克兰方面军进攻姿态")
 	expect.call(int(first.get("turnsInPosture", 0)) >= 5, "第 1 乌克兰已在进攻第 5 回合")
+
+
+## p.22：8 Apr 视为第 1 乌克兰与「任一其他方面军（玩家自选）」进攻第 5 回合。
+## 默认第 2 乌克兰；苏军初设阶段可改选第 3 乌克兰，其余不变。
+static func _test_posture_choice(state: Dictionary, data: Dictionary, expect: Callable) -> void:
+	expect.call(not ScenarioRules.posture_choice(data).is_empty(), "03 登记方面军自选专规")
+	var f2 := _front(state, 2)
+	var f3 := _front(state, 3)
+	expect.call(str(f2.get("posture", "")) == "offensive" and int(f2.get("turnsInPosture", 0)) == 5,
+		"03 默认第 2 乌克兰按第 5 回合进攻")
+	expect.call(str(f3.get("posture", "")) == "regrouping" and int(f3.get("turnsInPosture", -1)) == 0,
+		"03 默认第 3 乌克兰守势")
+	var rows := ScenarioRules.setup_posture_rows(state, data, "soviet", 0)
+	expect.call(rows.size() == 1
+		and int(rows[0].actions[0].front) == 3
+		and str(rows[0].actions[0].type) == ScenarioRules.TYPE_CHOOSE_POSTURE,
+		"03 初设入口提供改选第 3 乌克兰")
+	expect.call(ScenarioRules.setup_posture_rows(state, data, "axis", 0).is_empty(),
+		"03 轴心看不到改选入口")
+	var axis_try := Campaign.apply(state, "axis",
+		{"type": ScenarioRules.TYPE_CHOOSE_POSTURE, "front": 3}, data)
+	expect.call(not axis_try.ok, "03 轴心不能自选进攻方面军")
+	var bad := Campaign.apply(state, "soviet",
+		{"type": ScenarioRules.TYPE_CHOOSE_POSTURE, "front": 4}, data)
+	expect.call(not bad.ok, "03 不在候选中的方面军被拒")
+	var fixed := Campaign.apply(state, "soviet",
+		{"type": ScenarioRules.TYPE_CHOOSE_POSTURE, "front": 1}, data)
+	expect.call(not fixed.ok, "03 第 1 乌克兰固定进攻，不能作为改选项")
+	var chosen := Campaign.apply(state, "soviet",
+		{"type": ScenarioRules.TYPE_CHOOSE_POSTURE, "front": 3}, data)
+	expect.call(chosen.ok, "03 苏军初设阶段可改选第 3 乌克兰进攻")
+	if not chosen.ok:
+		return
+	var next: Dictionary = chosen.value
+	var n2 := _front(next, 2)
+	var n3 := _front(next, 3)
+	var n1 := _front(next, 1)
+	expect.call(str(n3.get("posture", "")) == "offensive" and int(n3.get("turnsInPosture", 0)) == 5,
+		"03 改选后第 3 乌克兰按第 5 回合进攻")
+	expect.call(str(n2.get("posture", "")) == "regrouping" and int(n2.get("turnsInPosture", -1)) == 0,
+		"03 改选后第 2 乌克兰回到守势起点")
+	expect.call(str(n1.get("posture", "")) == "offensive" and int(n1.get("turnsInPosture", 0)) == 5,
+		"03 改选不影响第 1 乌克兰")
+	var rows_after := ScenarioRules.setup_posture_rows(next, data, "soviet", 1)
+	expect.call(rows_after.size() == 1 and int(rows_after[0].actions[0].front) == 2,
+		"03 改选后入口只提供改回第 2 乌克兰")
+	var back := Campaign.apply(next, "soviet",
+		{"type": ScenarioRules.TYPE_CHOOSE_POSTURE, "front": 2}, data)
+	expect.call(back.ok, "03 可改回第 2 乌克兰")
+	if back.ok:
+		var reverted: Dictionary = back.value
+		expect.call(str(_front(reverted, 2).get("posture", "")) == "offensive"
+			and int(_front(reverted, 2).get("turnsInPosture", 0)) == 5
+			and str(_front(reverted, 3).get("posture", "")) == "regrouping",
+			"03 改回后第 2 乌克兰进攻、第 3 乌克兰守势")
+
+
+static func _front(state: Dictionary, number: int) -> Dictionary:
+	for raw: Variant in (state.get("campaign", {}).get("fronts", []) as Array):
+		if raw is Dictionary and int((raw as Dictionary).get("front", 0)) == number:
+			return raw
+	return {}
 
 
 static func _test_no_barrage(state: Dictionary, expect: Callable) -> void:

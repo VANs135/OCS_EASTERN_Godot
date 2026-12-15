@@ -10,6 +10,9 @@ const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.
 
 const RULES_PATH := "res://works/third-winter/data/campaign-scenario-rules.json"
 const TYPE_RELOCATE_HQ := "relocate-campaign-hq"
+## 剧本把「8 Apr 视为第 5 回合进攻」给到某一个可自选的方面军（03 p.22）时，
+## 苏军在初设阶段提交一次改选；入口与候选都来自 view.scenario.postureChoice。
+const TYPE_CHOOSE_POSTURE := "choose-campaign-posture-front"
 
 static var _document: Dictionary = {}
 static var _loaded := false
@@ -185,3 +188,91 @@ static func _record_moved(state: Dictionary, unit_id: String) -> void:
 static func _row(hex: String) -> int:
 	var pieces := hex.split(".")
 	return int(pieces[1]) if pieces.size() == 2 and pieces[1].is_valid_int() else 0
+
+
+## 剧本级方面军姿态自选：8 Apr 视为第 5 回合进攻，交由玩家在候选方面军中挑一个
+## （03 p.22：第 1 乌克兰 + 任一其他方面军）。数据落在 view.scenario.postureChoice。
+static func posture_choice(data: Dictionary) -> Dictionary:
+	var view: Dictionary = data.get("view", {}) if data.get("view") is Dictionary else {}
+	var scenario: Variant = view.get("scenario", {})
+	if not scenario is Dictionary:
+		return {}
+	var rule: Variant = (scenario as Dictionary).get("postureChoice")
+	return rule if rule is Dictionary else {}
+
+
+## 初设阶段侧栏：苏军玩家在候选方面军里改选一个为进攻姿态；当前已是进攻姿态的不重复列。
+static func setup_posture_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	var rule := posture_choice(data)
+	if rule.is_empty():
+		return []
+	if viewer != str(rule.get("side", "soviet")):
+		return []
+	var done: Dictionary = state.get("setup", {}).get("done", {}) if state.get("setup") is Dictionary else {}
+	if bool(done.get(viewer, false)):
+		return []
+	var candidates: Array = rule.get("fronts", [])
+	var current := _chosen_posture_front(state, candidates)
+	var rows := []
+	for raw: Variant in candidates:
+		var number := int(raw)
+		if number == current:
+			continue
+		rows.append({"key": "action:%d:posture-front-%d" % [revision, number],
+			"label": "改选第 %d 方面军为进攻姿态" % number,
+			"actions": [{"type": TYPE_CHOOSE_POSTURE, "front": number}]})
+	return rows
+
+
+static func _chosen_posture_front(state: Dictionary, candidates: Array) -> int:
+	var fronts: Variant = state.get("campaign", {}).get("fronts", [])
+	if not fronts is Array:
+		return 0
+	for raw: Variant in fronts:
+		if not raw is Dictionary:
+			continue
+		var front: Dictionary = raw
+		if candidates.has(int(front.get("front", 0))) and str(front.get("posture", "")) == "offensive":
+			return int(front.get("front", 0))
+	return 0
+
+
+static func apply_posture_choice(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+	var rule := posture_choice(data)
+	if rule.is_empty():
+		return Result.failure("ttw_scenario_rule", "本剧本没有方面军姿态自选专规")
+	if actor != str(rule.get("side", "soviet")):
+		return Result.failure("ttw_scenario_rule_side", "只有苏军玩家可以选择进攻方面军")
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "setup":
+		return Result.failure("ttw_scenario_rule_phase", "方面军姿态自选只在初设阶段")
+	var done: Dictionary = state.get("setup", {}).get("done", {}) if state.get("setup") is Dictionary else {}
+	if bool(done.get(actor, false)):
+		return Result.failure("ttw_scenario_rule_phase", "本方初设已经结束，不能再改选")
+	var number := int(action.get("front", 0))
+	var candidates: Array = rule.get("fronts", [])
+	if not candidates.has(number):
+		return Result.failure("ttw_scenario_rule_front", "只能在本剧本给出的方面军中改选")
+	var next: Dictionary = state.duplicate(true)
+	var frontiers: Variant = next.get("campaign", {}).get("fronts", [])
+	if not frontiers is Array:
+		return Result.failure("ttw_scenario_rule_front", "战役状态缺少方面军记录")
+	var fronts: Array = frontiers
+	var found := false
+	for raw: Variant in fronts:
+		if not raw is Dictionary:
+			continue
+		var front: Dictionary = raw
+		var key := int(front.get("front", 0))
+		if key == number:
+			front["posture"] = "offensive"
+			front["turnsInPosture"] = int(rule.get("turnsInPosture", 5))
+			found = true
+		elif candidates.has(key):
+			front["posture"] = "regrouping"
+			front["turnsInPosture"] = 0
+	if not found:
+		return Result.failure("ttw_scenario_rule_front", "剧本中没有该方面军")
+	next.campaign["fronts"] = fronts
+	next.campaign["postureChoice"] = number
+	return Result.success(next)
