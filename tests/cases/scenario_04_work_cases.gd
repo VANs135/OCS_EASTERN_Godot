@@ -6,6 +6,7 @@ extends RefCounted
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const Rules := preload("res://works/third-winter/scenarios/04-mansteins-fire-brigade/fire_brigade_rules.gd")
+const Posture := preload("res://works/third-winter/rules/campaign_posture.gd")
 
 const PACK := "works/third-winter/data/packs/04-opening-data.json"
 
@@ -18,6 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_pack(data, expect)
 	_test_setup_and_weather(data, expect)
 	_test_rules(data, expect)
+	_test_posture_lock(data, expect)
 
 
 static func _pack(expect: Callable) -> Dictionary:
@@ -50,6 +52,7 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call((campaign.get("fronts", []) as Array).size() == 1, "04 仅一个苏军进攻方面军")
 	expect.call(campaign.fronts[0].get("hqId") == null, "04 方面军不带 Front HQ")
 	expect.call(str(campaign.fronts[0].get("posture", "")) == "offensive", "04 方面军进攻姿态")
+	expect.call(bool(campaign.fronts[0].get("alwaysOffensive", false)), "04 方面军全程进攻（p.33 视为一个进攻姿态方面军）")
 	expect.call((campaign.get("barrageMarkers", []) as Array).is_empty(), "04 不使用炮兵弹幕标记")
 	expect.call(int(campaign.get("vp", {}).get("start", -1)) == 0, "04 不以 VP 开局")
 	var scenario: Dictionary = data.view.scenario
@@ -98,6 +101,8 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(bool(Rules.RANDOM_EVENTS) == false, "04 专规不用随机事件")
 	expect.call(bool(Rules.FRONT_HQ) == false, "04 专规不用 Front HQ")
 	expect.call((Rules.POSTURES as Array).size() == 1, "04 专规一个进攻方面军")
+	expect.call(bool((Rules.POSTURES as Array)[0].get("alwaysOffensive", false)),
+		"04 专规方面军标记全程进攻")
 	expect.call((Rules.OBJECTIVE_CITIES as Array).has("Vinnitsa"), "04 目标城市含 Vinnitsa")
 	expect.call((Rules.OBJECTIVE_CITIES as Array).has("Uman"), "04 目标城市含 Uman")
 	expect.call(str(Rules.SOVIET_SUPPLY_HEX) == "A62.26", "04 苏军 SP 在 A62.26")
@@ -112,3 +117,23 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 		expect.call(str(manifest.playArea.get("kind", "")) == "panels", "04 清单 play-area 为分图")
 		expect.call((manifest.playArea.get("panels", []) as Array) == ["A"], "04 清单只声明 A 图")
 		expect.call((manifest.provides as Array).has("reinforcements"), "04 清单提供增援")
+
+
+## p.33：苏军不用 Front HQ，所有苏军视为属于一个进攻姿态方面军——全程 Offensive，不可切换。
+static func _test_posture_lock(data: Dictionary, expect: Callable) -> void:
+	var made := Campaign.create_record(data.opening, 24.0, data)
+	expect.call(made.ok, "04 可建盘（姿态锁）")
+	if not made.ok:
+		return
+	var armed: Dictionary = made.value.state
+	var fronts: Array = armed.get("campaign", {}).get("fronts", [])
+	expect.call(fronts.size() == 1 and bool(fronts[0].get("alwaysOffensive", false)),
+		"04 建盘后方面军带全程进攻标记")
+	armed["cursor"] = {"phase": "reinforcement", "phasing": "soviet"}
+	var refused := Posture.apply(armed, "soviet", {"type": Posture.TYPE_CHANGE, "front": 1,
+		"posture": "regrouping"}, {})
+	expect.call(not refused.ok
+		and str(refused.get("errorCode", "")) == "campaign_posture_scenario_locked",
+		"04 姿态切换被剧本锁定")
+	expect.call(str(Posture.front_by_number(armed, 1).get("posture", "")) == "offensive",
+		"04 被拒后姿态不变")

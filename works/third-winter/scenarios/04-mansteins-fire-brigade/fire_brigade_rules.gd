@@ -10,8 +10,9 @@ const FIRST_TURN_WEATHER := {"ground": "freeze", "flight": "normal"}
 const FIRST_TURN_SKIPS := {"supply": true, "replacements": true}
 const RANDOM_EVENTS := false
 const FRONT_HQ := false
+## p.33：不用苏军 Front HQ，所有苏军视为属于一个进攻姿态方面军，且全程 Offensive（不可切换）。
 const POSTURES := [
-	{"front": 1, "posture": "offensive", "turnsInPosture": 0},
+	{"front": 1, "posture": "offensive", "turnsInPosture": 0, "alwaysOffensive": true},
 ]
 const OBJECTIVE_CITIES := ["Vinnitsa", "Uman"]
 const SOVIET_SUPPLY_HEX := "A62.26"
