@@ -67,7 +67,7 @@ static func _check_overrides(expect: Callable) -> void:
 	}
 	var scenario := {
 		"layer": "scenario", "id": "08-korsun-pocket", "rulePrefix": "TTW S08", "codePrefix": "s08:",
-		"constants": {"movement.volgaIceCost": {"value": 3, "rule": "TTW S08 p.54"}},
+		"constants": {"movement.volgaIceCost": {"value": 3, "rule": "TTW S08 p.53"}},
 		"judges": {"airMission": {"rule": "TTW S08 p.53", "veto": func(facts):
 			if facts.get("date") == "1944-02-01":
 				return {"code": "s08:air-mission-window-closed", "message": "剧本期限已过"}
@@ -80,7 +80,7 @@ static func _check_overrides(expect: Callable) -> void:
 		return
 	var ice := Rules.constant(compiled.value, "movement.volgaIceCost")
 	expect.call(ice.ok and ice.value.value == 3 and ice.value.layer == "scenario"
-		and ice.value.rule == "TTW S08 p.54", "剧本覆盖生效并保留条款")
+		and ice.value.rule == "TTW S08 p.53", "剧本覆盖生效并保留条款")
 	var work_only := Rules.compile("4.3", [work])
 	expect.call(work_only.ok and Rules.constant(work_only.value, "movement.volgaIceCost").value.layer == "work",
 		"专规新增常量追溯为专规来源")
@@ -118,7 +118,7 @@ static func _check_refusals(expect: Callable) -> void:
 		expect.call(not result.ok and result.get("errorCode") == entry[1], str(entry[1]))
 	var scenario_on_work := Rules.compile("4.3", [base_work,
 		{"layer": "scenario", "id": "08-korsun-pocket", "rulePrefix": "TTW S08", "codePrefix": "s08:",
-			"constants": {"movement.volgaIceCost": {"value": 3, "rule": "TTW S08 p.54"}}}])
+			"constants": {"movement.volgaIceCost": {"value": 3, "rule": "TTW S08 p.53"}}}])
 	expect.call(scenario_on_work.ok, "剧本覆盖专规新增常量允许")
 	var stacking_override := Rules.compile("4.3", [base_work, {
 		"layer": "scenario", "id": "09-kirovograd-armor-defense", "rulePrefix": "TTW S09", "codePrefix": "s09:",

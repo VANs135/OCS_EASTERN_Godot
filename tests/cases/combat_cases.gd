@@ -241,7 +241,7 @@ static func _reject_paths(ctx: Dictionary, bundle: Dictionary, board: Dictionary
 		expect.call(not res.ok and res.get("errorCode") in ["combat_attacker_path", "combat_defender_empty"],
 			"拒绝攻方不可达目标格")
 
-	# 敌方补给源格不得作为战斗目标。
+	# TTW S08 p.53 只禁进入敌方图缘补给源格，不禁以该格为战斗/轰炸目标。
 	var axis_sources: Array = bundle.get("view", {}).get("supplySources", {}).get("axis", [])
 	if axis_sources.size() > 0:
 		var source_target: Dictionary = scenario.get("base", {}).duplicate(true)
@@ -249,7 +249,8 @@ static func _reject_paths(ctx: Dictionary, bundle: Dictionary, board: Dictionary
 			{"target": str(axis_sources[0]), "attackers": [attacker_id],
 				"payments": [{"unitId": attacker_id, "dumpId": "soviet:hex:s1.14", "tokens": 2}],
 				"internalUnitIds": []}, bundle, board)
-		expect.call(not res.ok and res.get("errorCode") == "combat_supply_source", "拒绝以敌方补给源格为目标")
+		expect.call(res.get("errorCode") != "combat_supply_source",
+			"敌方补给源格不再被战斗目标禁令拒绝")
 
 	# 攻方补给未付足：支付 0 token。
 	var unpaid: Dictionary = scenario.get("base", {}).duplicate(true)

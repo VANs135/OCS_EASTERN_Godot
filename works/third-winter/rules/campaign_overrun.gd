@@ -13,6 +13,7 @@ const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const SeriesOverrun := preload("res://scripts/rules/series/overrun.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const TYPE_OVERRUN := "declare-campaign-overrun"
@@ -118,6 +119,14 @@ static func check(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return _refuse("overrun_target", "突袭目标格须有敌战斗单位")
 	if target_reason != "":
 		return _refuse("overrun_target", "突袭目标须是与出发点相邻的一格")
+	# TTW S08 p.53：单位不得进入敌方图缘补给源格；突袭进格同样受此限制。
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(
+		"soviet" if actor == "axis" else "axis", [])
+	var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), target, enemy_sources)
+	if source_refusal is Dictionary:
+		return _refuse(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	var weather := "dry"
 	var weather_value: Variant = state.get("weather")
 	if weather_value is Dictionary:

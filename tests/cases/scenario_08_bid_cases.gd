@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW S08 p.54 — 可选秘密竞价：双方秘密出 0–4 VP，胜方选边，
+## TTW S08 p.53 — 可选秘密竞价：双方秘密出 0–4 VP，胜方选边，
 ## 初设 VP 标记向对手方向调整两价之差的点数；同价随机选边且不调整。
 
 const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
@@ -87,4 +87,4 @@ static func _test_overlay_constant(expect: Callable) -> void:
 	var max_vp := CompiledRuleset.constant(compiled.value, "ttw.s08.bidMaxVp")
 	expect.call(max_vp.ok and int(max_vp.value.value) == 4, "08 覆盖层登记竞价上限 4 VP")
 	expect.call(max_vp.ok and str(max_vp.value.layer) == "scenario"
-		and str(max_vp.value.rule) == "TTW S08 p.54", "08 竞价上限带剧本层来源")
+		and str(max_vp.value.rule) == "TTW S08 p.53", "08 竞价上限带剧本层来源")

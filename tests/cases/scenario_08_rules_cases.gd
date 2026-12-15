@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW S08 瓶中蝎 p.54 — 剧本专属限制：
+## TTW S08 瓶中蝎 p.53 — 剧本专属限制：
 ## 第 1 回合双方不收 SP 或可变增援；不使用 Front HQ，苏军全部按第 1/2 乌克兰
 ## 进攻姿态；苏军两个弹幕标记仅第 1 回合可用；随机事件仅普通事件 41–42，
 ## 且苏军开局持有重掷计数器。
@@ -92,7 +92,7 @@ static func _test_overlay(expect: Callable) -> void:
 	expect.call(denied.ok and denied.value != null
 		and str(denied.value.get("code", "")) == "s08:barrage-turn"
 		and str(denied.value.get("layer", "")) == "scenario"
-		and str(denied.value.get("rule", "")) == "TTW S08 p.54",
+		and str(denied.value.get("rule", "")) == "TTW S08 p.53",
 		"08 弹幕时点否决带剧本层来源")
 
 

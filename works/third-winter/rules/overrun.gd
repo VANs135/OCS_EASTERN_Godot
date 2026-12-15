@@ -72,7 +72,7 @@ static func check(state: Dictionary, side: String, action: Dictionary, data: Dic
 	var target_reason := SeriesOverrun.target_refusal(origin, target, neighbors, has_defender,
 		enemy_sources.has(target))
 	if target_reason == "enemy_source":
-		return Result.failure("overrun_target", "TTW S08 p.54 禁止进入敌方图缘补给源格")
+		return Result.failure("overrun_target", "TTW S08 p.53 禁止进入敌方图缘补给源格")
 	if target_reason == "defender":
 		return Result.failure("overrun_target", "突袭目标格须有敌战斗算子：%s" % target)
 	if target_reason != "":

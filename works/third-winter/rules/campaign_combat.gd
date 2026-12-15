@@ -53,6 +53,7 @@ const EventModifiers := preload("res://works/third-winter/rules/campaign_event_m
 const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignFrontHq := preload("res://works/third-winter/rules/campaign_front_hq.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 const TYPE_SEGMENT := "complete-campaign-late-segment"
 const TYPE_END := "complete-campaign-combat"
@@ -2082,6 +2083,14 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 	var target := str(current.get("target", ""))
 	if _occupied_by(next.opening.units, target, str(current.get("defender", ""))):
 		return Result.failure("combat_advance_occupied", "目标格仍有守方，不能推进")
+	# TTW S08 p.53：单位不得进入敌方图缘补给源格；普通战斗可打，但不能推进进去。
+	var defender_side := str(current.get("defender", _opponent(str(current.get("attacker", "")))))
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(defender_side, [])
+	var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), target, enemy_sources)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	# TTW 1.4c：战后推进每条伏尔加级河岸每阶段 ≤3 RE（跨阶段重置）。
 	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
 	var ledger := {}

@@ -81,7 +81,7 @@ static func _test_target_and_entry(expect: Callable) -> void:
 	expect.call(SeriesOverrun.target_refusal("x0", "x2", neighbors, true) == "target", "非相邻格被拒")
 	expect.call(SeriesOverrun.target_refusal("x0", "x1", neighbors, false) == "defender", "无守方被拒")
 	expect.call(SeriesOverrun.target_refusal("x0", "x1", neighbors, true, true) == "enemy_source",
-		"作品层可传敌补给源禁入 veto（TTW S08 p.54）")
+		"作品层可传敌补给源禁入 veto（TTW S08 p.53）")
 	expect.call(SeriesOverrun.entry_refusal(3.0) == "", "3 MP 进格成本放行")
 	expect.call(SeriesOverrun.entry_refusal(4) == "entry", "超过 3 MP 的进格成本被拒")
 	expect.call(SeriesOverrun.entry_refusal("all") == "entry", "非数值进格成本被拒")
@@ -100,7 +100,7 @@ static func _test_continuation(expect: Callable) -> void:
 	expect.call(SeriesOverrun.continuation_refusal(_unit({"mobility": "wheel"})) == "fuel", "缺油机械化不能续走")
 	expect.call(SeriesOverrun.path_blocked("x1", ["x1"], []), "敌战斗格阻断续走")
 	expect.call(SeriesOverrun.path_blocked("x1", [], ["x1"]),
-		"作品层可传敌补给源阻断 veto（TTW S08 p.54）")
+		"作品层可传敌补给源阻断 veto（TTW S08 p.53）")
 	expect.call(not SeriesOverrun.path_blocked("x1", ["x2"], []), "普通格放行")
 	expect.call(SeriesOverrun.wheel_zoc_blocked("wheel", "x0", ["x0"]), "轮式单位停在未抵消 ZOC")
 	expect.call(not SeriesOverrun.wheel_zoc_blocked("leg", "x0", ["x0"]), "腿式不受 ZOC 停步限制")

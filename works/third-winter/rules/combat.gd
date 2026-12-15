@@ -58,10 +58,6 @@ static func declare(state: Dictionary, actor: String, action: Dictionary, data: 
 		var end_check := _assert_movement_end(state, actor, board)
 		if not end_check.ok:
 			return end_check
-	var opposite := _opponent(actor)
-	var sources: Variant = data.get("view", {}).get("supplySources", {}).get(opposite, [])
-	if sources is Array and sources.has(target):
-		return Result.failure("combat_supply_source", "敌方补给源格不能作为战斗目标")
 	var airlifted: Array = _airlifted(state)
 	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" else "dry"
 	var modes := SeriesRules.implementation(data, SeriesRules.GROUND_MODES)

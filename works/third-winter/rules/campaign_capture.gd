@@ -11,6 +11,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 const TYPE_SETTLE := "settle-campaign-capture"
@@ -35,6 +36,14 @@ static func resolve_entries(state: Dictionary, side: String, hexes: Array, ids: 
 ## 单格进格夺取。没有可夺取物，或没有可攻击的非预备进入单位时，按 9.14 不触发夺取。
 static func resolve_entry(state: Dictionary, side: String, hex: String, ids: Array, data: Dictionary,
 		after_combat := false, route: Array = []) -> Dictionary:
+	# TTW S08 p.53：单位不得进入敌方图缘补给源格；所有地面进入都经此收口。
+	var opponent := "soviet" if side == "axis" else "axis"
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(opponent, [])
+	var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), hex, enemy_sources)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	# 先用战役盘面的轻量扫描挡住空格：避免每走一格都深拷贝整盘单位与飞机。
 	if not _has_raw_objects(state, side, hex):
 		return Result.success(state)

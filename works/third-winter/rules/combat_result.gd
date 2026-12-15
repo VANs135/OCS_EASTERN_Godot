@@ -15,6 +15,7 @@ const Retreat := preload("res://works/third-winter/rules/retreat.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const Remnants := preload("res://works/third-winter/rules/remnants.gd")
 const Breakdown := preload("res://works/third-winter/rules/breakdown.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 
 ## 战斗结果侧栏一次最多铺开的合法分配行数；超出时优先保留「不吃选项」与「吃满选项」。
 const RESOLVE_OPTION_LIMIT := 24
@@ -239,6 +240,14 @@ static func advance(state: Dictionary, side: String, ids: Array, data: Dictionar
 	# 进格夺取（resolveScorpionEntry 口径，afterCombat=true）：地面控制、补给站、环形工事、
 	# 空军基地与运输队窗口；战斗夹具按手动策略（captureResolution='manual'）生成，故此处挂窗口等 settle。
 	var target := str(combat.get("target", ""))
+	# TTW S08 p.53：普通战斗可打，但单位不得进入敌方图缘补给源格。
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(
+		"soviet" if side == "axis" else "axis", [])
+	var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), target, enemy_sources)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	var entry_res: Dictionary = Capture.resolve_entry(advanced, side, target, entrants, data, true, [], "manual")
 	if not entry_res.ok:
 		return entry_res
@@ -406,6 +415,15 @@ static func _finish_overrun(state: Dictionary, combat: Dictionary, empty: bool, 
 	if not empty:
 		return Result.success({"state": next})
 	var target := str(combat.get("target", ""))
+	# TTW S08 p.53：突袭进格同样不得进入敌方图缘补给源格。
+	var attacker := str(combat.get("attacker", ""))
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(
+		"soviet" if attacker == "axis" else "axis", [])
+	var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+		str(data.get("scenarioId", "")), target, enemy_sources)
+	if source_refusal is Dictionary:
+		return Result.failure(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+			str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 	var units: Dictionary = next.get("units", {}).duplicate(true)
 	for id: String in survivors:
 		var moved: Dictionary = units[id].duplicate(true)

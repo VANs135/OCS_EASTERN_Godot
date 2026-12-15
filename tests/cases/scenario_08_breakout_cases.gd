@@ -1,6 +1,6 @@
 extends RefCounted
 
-## TTW S08 瓶中蝎 p.54 — 本剧本不允许 Breakout（OCS 12.8e）。
+## TTW S08 瓶中蝎 p.53 — 本剧本不允许 Breakout（OCS 12.8e）。
 ## 通规突围资格在 series/breakout.gd；作品层只声明剧本关闭并薄委托。
 
 const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
@@ -84,7 +84,7 @@ static func _test_overlay_veto(expect: Callable) -> void:
 		and str(denied.value.get("code", "")) == "s08:breakout-forbidden", "08 否决链拒绝 Breakout")
 	if denied.ok and denied.value != null:
 		expect.call(str(denied.value.get("layer", "")) == "scenario"
-			and str(denied.value.get("rule", "")) == "TTW S08 p.54", "08 Breakout 否决带剧本层来源")
+			and str(denied.value.get("rule", "")) == "TTW S08 p.53", "08 Breakout 否决带剧本层来源")
 
 
 static func _test_work_delegates(expect: Callable) -> void:

@@ -25,6 +25,7 @@ const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
+const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
@@ -438,6 +439,8 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	var enemy_combat := {}
 	for hex: Variant in facts.get("enemyCombat", []):
 		enemy_combat[str(hex)] = true
+	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(
+		"soviet" if actor == "axis" else "axis", [])
 	var zoc := {}
 	for hex: Variant in facts.get("unnegatedEnemyZoc", []):
 		zoc[str(hex)] = true
@@ -511,6 +514,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			return _refuse("fortress_city_no_exit", "要塞城内的轴心单位不得移出城市")
 		if enemy_combat.has(to):
 			return _refuse("movement_blocked", "敌方战斗算子阻挡移动")
+		# TTW S08 p.53：单位不得进入敌方图缘补给源格（可轰炸）。
+		var source_refusal: Variant = ScenarioJudges.supply_source_entry_refusal(
+			str(data.get("scenarioId", "")), to, enemy_sources)
+		if source_refusal is Dictionary:
+			return _refuse(str(source_refusal.get("code", "s08:enemy-supply-source-entry")),
+				str(source_refusal.get("message", "单位不得进入敌方图缘补给源格")))
 		# TTW 4.2 第一条：Jansen 加油的单位也不能经过或停在敌相邻格（含补给点/运输点/空军基地）。
 		if jansen and JansenFuel.adjacent(state, actor, to, data):
 			return _refuse("movement_jansen_adjacent", "Jansen 加油的单位不能经过或停在敌方相邻格")
