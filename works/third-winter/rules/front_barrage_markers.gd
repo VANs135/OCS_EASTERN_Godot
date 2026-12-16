@@ -21,7 +21,7 @@ extends RefCounted
 ## 「may only be used on Turn 1」。
 ## 08 没有方面军 HQ 可画边界，p.53 只给了空军集团军的列号分界（2 空军军＝第 1 乌克兰方面军
 ## ≤ s8.xx；5 空军军＝第 2 乌克兰方面军 ≥ s9.xx），3.4a「对应方面军」的贴格边界沿用这条分界：
-## 方面军弹幕标记与它的免费齐射都只能落在该方面军空军集团军的列号分区内。
+## 只约束方面军弹幕标记的放置格；免费齐射仍按 3.4a 的「标记格 + 相邻格」判定，不套分界。
 ## 8 回合的剧本内 9 回合轮转不可能转回，故只登记 `readyTurn`，不设回收钩子。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -168,9 +168,6 @@ static func volley(state: Dictionary, actor: String, action: Dictionary, data: D
 	var scope: Array = [center] + (graph.get("neighbors", {}).get(center, []) as Array)
 	if not scope.has(target):
 		return Result.failure("front_barrage_scope", "只能轰炸标记格及其相邻格")
-	# 分界两侧相邻格（s8.xx ↔ s9.xx）：靶格也须留在该方面军空军集团军的列号分区内。
-	if CampaignScenarioRules.front_column_refusal(data, front, target) != "":
-		return Result.failure("front_barrage_column", "该方面军的弹幕标记只可用在其空军集团军的列号分区内")
 	var used: Array = Barrage.front_targets(state)
 	if used.has(target):
 		return Result.failure("front_barrage_scope", "该格本轮已经轰炸过")
@@ -180,7 +177,7 @@ static func volley(state: Dictionary, actor: String, action: Dictionary, data: D
 	var cluster := _battery_cluster(state, actor, batteries, data)
 	if not cluster.ok:
 		return cluster
-	return Barrage.declare_free_volley(state, actor, action, data, {"front": int(run.get("front", 0))})
+	return Barrage.declare_free_volley(state, actor, action, data, {"front": front})
 
 
 ## 3.4a「Combat Mode」「same or contiguous hexes」的只读校验，供菜单预先筛选。

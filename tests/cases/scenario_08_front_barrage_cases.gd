@@ -5,8 +5,8 @@ extends RefCounted
 ##       同格或相连格的战斗面炮兵免费轰炸该格与至多两个相邻格，每门只炸一格（1.6d 可拆 RE）。
 ## 3.4b：免费齐射结束后翻面并前推 9 回合，在该回合苏军增援阶段转回 Ready。
 ## 08 p.53：不用 Front HQ；两枚标记仅第 1 回合可用；本剧本没有方面军 HQ 可画边界，
-## 3.4a「对应方面军」的分界沿用空军集团军列号分区：第 1 乌克兰（2 空军军）≤ s8.xx 列（含），
-## 第 2 乌克兰（5 空军军）≥ s9.xx 列（含）。
+## 3.4a「对应方面军」的分界沿用空军集团军列号分区，只约束标记放置格：第 1 乌克兰（2 空军军）
+## ≤ s8.xx 列（含），第 2 乌克兰（5 空军军）≥ s9.01 列（含）；免费齐射仍按「标记格 + 相邻格」。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/front_barrage_markers.gd")
@@ -176,12 +176,19 @@ static func _test_volley(expect: Callable, bundle: Dictionary) -> void:
 	expect.call(SeriesBarrage.can_barrage({"kind": "artillery", "phase": "movement", "total_value": 10,
 		"kinds": ["artillery"], "phase_exempt": true}).ok,
 		"通规 10.0e-D 允许作品层显式豁免阶段窗口")
-	## 分界两侧相邻（s8.xx ↔ s9.xx）：第 1 方面军的免费齐射不得越到 5 空军军那一侧。
+	## 分界只约束标记放置格：第 1 方面军的标记放在 s8.14 后，相邻的 s9.14 仍可作免费齐射靶格（不再被分界拒）。
 	var edge := _with_marker(_base(bundle), 1, FRONT1_EDGE_CENTER)
 	var cross := FrontBarrage.apply(edge, "soviet",
 		{"type": "front-barrage-volley", "target": FRONT1_EDGE_CROSS,
 			"batteries": [{"unitId": BATTERY_A}]}, bundle.data)
-	expect.call(_code(cross) == "front_barrage_column", "08 方面军弹幕 · 免费齐射不得越过空军集团军分界")
+	expect.call(_code(cross) != "front_barrage_column", "08 方面军弹幕 · 免费齐射靶格不套标记放置格的分界")
+	var reachable: Dictionary = edge.duplicate(true)
+	reachable.units[BATTERY_A]["hex"] = "s9.15"
+	var crossed := FrontBarrage.apply(reachable, "soviet",
+		{"type": "front-barrage-volley", "target": FRONT1_EDGE_CROSS,
+			"batteries": [{"unitId": BATTERY_A}]}, bundle.data)
+	expect.call(crossed.ok and int(crossed.value.get("barrage", {}).get("front", 0)) == 1,
+		"08 方面军弹幕 · 分界另一侧的相邻格可被第 1 方面军免费齐射")
 	var own_side := FrontBarrage.apply(edge, "soviet",
 		{"type": "front-barrage-volley", "target": "s8.15", "batteries": [{"unitId": BATTERY_A}]}, bundle.data)
 	expect.call(_code(own_side) != "front_barrage_column", "08 方面军弹幕 · 分界内相邻格只受通规门槛约束")
