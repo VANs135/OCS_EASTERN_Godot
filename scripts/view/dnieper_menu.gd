@@ -18,6 +18,10 @@ const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuil
 const RebuildView := preload("res://scripts/view/dnieper_rebuild_view.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
+const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
+const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
+const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
+const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 
@@ -43,6 +47,9 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 	elif phase == "movement" and str(state.get("movementSegment", "")) == "movement":
 		rows = _overrun_rows(state, selection, data, viewer, hex, unit_id, revision)
 		rows.append_array(_rail_rows(state, data, viewer, hex, unit_id, revision))
+		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
+		rows.append_array(_luftflotte_rows(state, data, viewer, hex, revision))
+		rows.append_array(_ags_supply_rows(state, data, viewer, hex, selection, revision))
 	elif CampaignCombat.movement_barrage_open(state, data) and state.get("barrage") == null:
 		rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 	elif FrontBarrage.window_open(state, viewer) and state.get("barrage") == null:
@@ -50,14 +57,18 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 	elif phase == "reaction" and str(state.get("lateTurnSegment", "")) == "movement":
 		rows = _release_rows(state, viewer, hex, unit_id, revision)
 		rows.append_array(_overrun_rows(state, selection, data, viewer, hex, unit_id, revision))
+		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
 	elif phase == "exploitation" and str(state.get("lateTurnSegment", "")) == "movement":
 		rows = _release_rows(state, viewer, hex, unit_id, revision)
 		rows.append_array(_overrun_rows(state, selection, data, viewer, hex, unit_id, revision))
+		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
 	elif phase in ["reaction", "combat", "exploitation"]:
 		if str(state.get("lateTurnSegment", "")) == "shooting":
 			rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
 		elif str(state.get("lateTurnSegment", "")) == "ground-combat":
 			rows = _combat_rows(state, selection, data, viewer, hex, unit_id, revision)
+	if phase == "reinforcement" and viewer == "axis":
+		rows.append_array(_kessel_rows(state, data, viewer, hex, revision))
 	for offer: Dictionary in CampaignExtenders.ste_offers(state, viewer, hex, unit_id):
 		rows.append(_row(revision, 260 + rows.size(), offer.label, [offer.action]))
 	rows.append_array(_pending_rows(state, data, viewer, hex, revision))
@@ -598,6 +609,139 @@ static func _face_stats(unit: Dictionary, definitions: Dictionary) -> Dictionary
 	if not stats is Dictionary:
 		stats = definition.get("combatStats")
 	return stats if stats is Dictionary else {}
+
+
+## TTW 2.2a / 14.7d：低空扫射只在移动环节由单架 Ju.87/Hs.129 执行（规则层校验观察员/航程/防空）。
+static func _hip_shoot_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		revision: int) -> Array:
+	var rows := []
+	if hex == "" or not CampaignCombat.air_hip_shoot_available(state, data, viewer):
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	if not _enemy_combat_at(units, viewer, hex):
+		return rows
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("kind", "")) != "aircraft" or str(piece.get("side", "")) != viewer \
+				or piece.get("active") != true:
+			continue
+		if not SpecialRules.can_hip_shoot(piece, definitions):
+			continue
+		var piece_id := str(piece.get("id", ""))
+		if piece_id == "":
+			continue
+		var name := str((definitions.get(str(piece.get("definition", "")), {}) as Dictionary).get("name", piece_id))
+		var action := {"type": "declare-campaign-barrage", "hipShoot": true,
+			"aircraft": [piece_id], "target": hex}
+		if not CampaignCombat._declare_barrage(state.duplicate(true), viewer, action, data).ok:
+			continue
+		rows.append({"key": "menu:%d:hip-%d" % [revision, rows.size()],
+			"label": "低空扫射 · %s" % name, "actions": [action]})
+	return rows
+
+
+## TTW 2.2b：航空队 HQ 每局一次空运 1/2 SP 到 60 格内任意友方格。
+static func _luftflotte_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		revision: int) -> Array:
+	var rows := []
+	if viewer != "axis" or hex == "":
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) != CampaignLuftflotte.KIND:
+			continue
+		if str(unit.get("hex", "")) == "" or bool(unit.get("deadPile", false)):
+			continue
+		var action := {"type": CampaignLuftflotte.TYPE_PLACE_SUPPLY, "unitId": str(raw_id), "hex": hex}
+		if not CampaignLuftflotte.place_supply(state.duplicate(true), "axis", action, data).ok:
+			continue
+		rows.append({"key": "menu:%d:luft-%d" % [revision, rows.size()],
+			"label": "航空队空运补给 → %s" % hex, "actions": [action]})
+	return rows
+
+
+## TTW 2.3c D：AGS HQ 在移动阶段开始同格的 1 SP 可装车；战斗模式每回合可投放到投递距离内任意格。
+static func _ags_supply_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		selection: Dictionary, revision: int) -> Array:
+	var rows := []
+	if viewer != "axis" or hex == "":
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) != "hq" \
+				or str(unit.get("hqKind", "")) not in CampaignAgs.ARMY_GROUP_KINDS:
+			continue
+		if str(unit.get("hex", "")) != hex or bool(unit.get("deadPile", false)):
+			continue
+		if int(unit.get("carriedSpTokens", 0)) >= CampaignAgs.SP_TOKENS:
+			continue
+		var load := {"type": CampaignAgs.TYPE_LOAD_SUPPLY, "unitId": str(raw_id)}
+		if CampaignAgs.apply_supply(state.duplicate(true), "axis", load, data).ok:
+			rows.append({"key": "menu:%d:ags-load-%d" % [revision, rows.size()],
+				"label": "AGS 装车 1 SP @%s" % hex, "actions": [load]})
+	var candidates := []
+	var selected := str(selection.get("unitId", ""))
+	if selected != "":
+		candidates.append(selected)
+	for raw: Variant in (selection.get("unitIds", []) as Array):
+		if not candidates.has(str(raw)):
+			candidates.append(str(raw))
+	for raw: Variant in candidates:
+		var hq_id := str(raw)
+		var unit: Dictionary = units.get(hq_id, {})
+		if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) != "hq" \
+				or str(unit.get("hqKind", "")) not in CampaignAgs.ARMY_GROUP_KINDS:
+			continue
+		if str(unit.get("hex", "")) == "" or bool(unit.get("deadPile", false)):
+			continue
+		var place := {"type": CampaignAgs.TYPE_PLACE_SUPPLY, "unitId": hq_id, "hex": hex}
+		if not CampaignAgs.apply_supply(state.duplicate(true), "axis", place, data).ok:
+			continue
+		rows.append({"key": "menu:%d:ags-place-%d" % [revision, rows.size()],
+			"label": "AGS 投放 1 SP → %s" % hex, "actions": [place]})
+	return rows
+
+
+## TTW 2.3a：轴心增援阶段放置/移走 Kessel HQ（规则层负责窗口与 3 回合返还）。
+static func _kessel_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		revision: int) -> Array:
+	var rows := []
+	if viewer != "axis" or hex == "":
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != "axis" or not CampaignKessel.is_kessel_unit(unit, data):
+			continue
+		if str(unit.get("hex", "")) != hex or bool(unit.get("deadPile", false)):
+			continue
+		var remove := {"type": CampaignKessel.TYPE_REMOVE, "unitId": str(raw_id)}
+		if CampaignKessel.apply(state.duplicate(true), "axis", remove, data).ok:
+			rows.append({"key": "menu:%d:kessel-remove-%d" % [revision, rows.size()],
+				"label": "移走 Kessel HQ（3 回合后返还）", "actions": [remove]})
+	var has_combat := false
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
+				and not bool(unit.get("deadPile", false)) and str(unit.get("hex", "")) == hex:
+			has_combat = true
+			break
+	if not has_combat:
+		return rows
+	for slot: Dictionary in CampaignKessel.slots(state, data):
+		if not bool(slot.get("ready", false)):
+			continue
+		var place := {"type": CampaignKessel.TYPE_PLACE, "unitId": str(slot.get("unitId", "")), "hex": hex}
+		if not CampaignKessel.apply(state.duplicate(true), "axis", place, data).ok:
+			continue
+		rows.append({"key": "menu:%d:kessel-place-%d" % [revision, rows.size()],
+			"label": "放置 %s @%s" % [str(slot.get("name", "Kessel HQ")), hex], "actions": [place]})
+	return rows
 
 
 static func _row(revision: int, index: int, label: String, actions: Array) -> Dictionary:

@@ -8,6 +8,7 @@ const Result := preload("res://scripts/core/result.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Victory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
+const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 
 const ARMY_HQ_DESTROYED_VP := 1
 const ARMY_GROUP_HQ_DESTROYED_VP := 2
@@ -58,7 +59,13 @@ static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary = 
 			next["frontHqSurvived"] = {"unit": unit_id, "turn": int(next.get("turn", 1))}
 			continue
 		if str(unit.get("side", "")) == "axis" and str(unit.get("kind", "")) == "hq":
-			if kind in ARMY_GROUP_HQ_KINDS:
+			# TTW 2.3a：Kessel HQ 被战斗摧毁后不进普通军/集团军重建账，3 回合后返还。
+			if CampaignKessel.is_kessel_unit(unit, data):
+				var kessel_returns: Dictionary = (next.get("kesselReturns", {}) as Dictionary).duplicate(true)
+				kessel_returns[str(unit.get("definition", ""))] = \
+					int(next.get("turn", 1)) + CampaignKessel.RETURN_TURNS
+				next["kesselReturns"] = kessel_returns
+			elif kind in ARMY_GROUP_HQ_KINDS:
 				Victory.credit(next, "ag_south_hq_destroyed", ARMY_GROUP_HQ_DESTROYED_VP, unit_id)
 				recoveries.append(_recovery(unit_id, unit, kind, "free-rebuild", 0, next))
 				# TTW 2.3c-G：AGS 被毁至重建完成期间，轴心进攻 -1、防御 +1。

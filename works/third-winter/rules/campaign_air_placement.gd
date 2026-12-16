@@ -8,6 +8,7 @@ const Result := preload("res://scripts/core/result.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 
 const TYPE := "place-campaign-aircraft"
 const SIDES := ["axis", "soviet"]
@@ -54,7 +55,23 @@ static func bases(state: Dictionary, side: String, data: Dictionary) -> Array:
 	var east := {"kind": "off-map-air", "box": "east"}
 	if CampaignOffmapAir.usable(east, side, data):
 		result.append(east)
+	# TTW 1.3：轴心的罗马尼亚空军盒也是可选落位处。
+	if RumaniaAirBox.configured(data) and RumaniaAirBox.usable_by(side):
+		result.append({"kind": "off-map-air", "box": RumaniaAirBox.NAME})
 	return result
+
+
+static func _rumania_count(state: Dictionary, side: String) -> int:
+	var total := 0
+	for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("side", "")) != side or str(piece.get("kind", "")) != "aircraft":
+			continue
+		if RumaniaAirBox.is_box(piece.get("location")):
+			total += 1
+	return total
 
 
 static func apply(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
@@ -77,7 +94,9 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		return Result.failure("air_placement_base", "请选择空军基地或离图空军盒")
 	var checked := _base_error(state, side, base, data)
 	if checked != "":
-		return Result.failure(checked, "该处不能进驻飞机")
+		var reason := RumaniaAirBox.error_message(checked) if checked.begins_with("rumania_") \
+			else "该处不能进驻飞机"
+		return Result.failure(checked, reason)
 	var next: Dictionary = state.duplicate(true)
 	var remaining := []
 	for row: Variant in pool(next):
@@ -127,6 +146,12 @@ static func _normalize_base(value: Variant) -> Dictionary:
 static func _base_error(state: Dictionary, side: String, base: Dictionary, data: Dictionary) -> String:
 	if str(base.get("kind", "")) == "off-map-air":
 		if CampaignOffmapAir.usable(base, side, data):
+			return ""
+		if str(base.get("box", "")) == RumaniaAirBox.NAME:
+			if not RumaniaAirBox.configured(data) or not RumaniaAirBox.usable_by(side):
+				return "air_placement_base"
+			if _rumania_count(state, side) >= RumaniaAirBox.LIMIT:
+				return "rumania_air_box_limit"
 			return ""
 		return "air_placement_base"
 	var hex := str(base.get("hex", ""))

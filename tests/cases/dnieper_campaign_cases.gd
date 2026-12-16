@@ -241,22 +241,20 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 		"苏军特殊骰 4 给 HQ，进入重建段")
 	expect.call(int(session.revision()) == 10, "补员与特殊补员各推进一次修订")
 	view = session.view()
-	expect.call((view.get("actions", []) as Array).size() == 1
-		and str(view.get("actions")[0].get("label", "")).contains("完成重建"),
-		"重建段给收口入口")
+	var rebuild_row := _row_with(view.get("actions", []), "完成重建")
+	expect.call(not rebuild_row.is_empty(), "重建段给收口入口")
 	var rebuild: Dictionary = session.dispatch({"kind": "apply",
-		"key": str(view.actions[0].get("key", ""))})
+		"key": str(rebuild_row.get("key", ""))})
 	expect.call(rebuild.ok, rebuild.get("errorMessage", "重建段可关闭"))
 	state = session.state()
 	expect.call(state.reinforcement.stage == "closing"
 		and int(state.campaign.replacementPools.soviet.pax) == 2,
 		"关闭重建后入账 2 PAX 并进入收尾")
 	view = session.view()
-	expect.call((view.get("actions", []) as Array).size() == 1
-		and str(view.get("actions")[0].get("label", "")).contains("结束增援阶段"),
-		"收尾给结束增援入口")
+	var finish_row := _row_with(view.get("actions", []), "结束增援阶段")
+	expect.call(not finish_row.is_empty(), "收尾给结束增援入口")
 	var finish: Dictionary = session.dispatch({"kind": "apply",
-		"key": str(view.actions[0].get("key", ""))})
+		"key": str(finish_row.get("key", ""))})
 	expect.call(finish.ok, finish.get("errorMessage", "增援收尾可关闭"))
 	state = session.state()
 	expect.call(state.cursor.phase == "movement" and state.cursor.phasing == "soviet"

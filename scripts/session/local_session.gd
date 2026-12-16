@@ -20,6 +20,7 @@ const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovogr
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const Result := preload("res://scripts/core/result.gd")
 const NativeStore := preload("res://scripts/session/native_store.gd")
@@ -712,10 +713,33 @@ func _move_dnieper_rail(unit_id: String, hex: String) -> Dictionary:
 	return Result.success(_shown)
 
 
+## TTW 1.4a：若本次地面移动会触发伏尔加桥首进决策，记下待选窗口交给视图出「炸毁/保留」行。
+func _bridge_pending(unit_ids: Array, path: Array) -> Dictionary:
+	var units: Dictionary = _record.state.get("opening", {}).get("units", {})
+	var mover: Dictionary = units.get(str(unit_ids[0]), {})
+	if mover.is_empty():
+		return {}
+	var graph: Dictionary = _data.get("view", {}).get("mapGraph", {})
+	var offers: Variant = CampaignVolga.decisions_for_path(_record.state, graph, mover, path)
+	if not offers is Array or (offers as Array).is_empty():
+		return {}
+	var movers := []
+	for id: Variant in unit_ids:
+		movers.append({"id": str(id)})
+	return {"offers": (offers as Array).duplicate(), "movers": movers, "path": path.duplicate()}
+
+
 func _move_dnieper_unit(unit_id: String, hex: String) -> Dictionary:
 	var outcome := _run([{"type": "move-campaign-ground", "unitId": unit_id,
 		"movers": [{"id": unit_id}], "path": [hex]}])
 	if not outcome.ok:
+		if str(outcome.get("errorCode", "")) == "movement_bridge_decision":
+			var pending := _bridge_pending([unit_id], [hex])
+			if not pending.is_empty():
+				_selection = {"unitId": unit_id, "unitIds": [unit_id], "hex": hex,
+					"bridgePending": pending}
+				_shown = _render()
+				return Result.success(_shown)
 		return outcome
 	# _run 清空选择；移动后保留该算子，方便连续走下一格。
 	_selection = {"unitId": unit_id, "unitIds": [unit_id], "hex": hex}
@@ -751,6 +775,13 @@ func _move_dnieper_stack(ids: Array, hex: String) -> Dictionary:
 		movers.append({"id": id})
 	var outcome := _run([{"type": "move-campaign-ground", "movers": movers, "path": [hex]}])
 	if not outcome.ok:
+		if str(outcome.get("errorCode", "")) == "movement_bridge_decision":
+			var pending := _bridge_pending(ids, [hex])
+			if not pending.is_empty():
+				_selection = {"unitId": str(ids[0]), "unitIds": ids, "stackUnitIds": ids,
+					"hex": hex, "bridgePending": pending}
+				_shown = _render()
+				return Result.success(_shown)
 		return outcome
 	_selection = {"unitId": str(ids[0]), "unitIds": ids, "stackUnitIds": ids, "hex": hex}
 	_shown = _render()

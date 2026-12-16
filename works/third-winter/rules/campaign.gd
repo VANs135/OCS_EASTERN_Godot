@@ -24,6 +24,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
+const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
@@ -388,6 +389,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 2.2b：航空队 HQ 每局一次的补给投放，只在轴心移动阶段；在阶段路由前接管。
 	if kind == CampaignLuftflotte.TYPE_PLACE_SUPPLY:
 		return CampaignLuftflotte.place_supply(state, actor, action, data)
+	# TTW 2.3a：Kessel HQ 在轴心增援阶段放置/移走，返还计时由模块自管；先于增援路由接管。
+	if kind in [CampaignKessel.TYPE_PLACE, CampaignKessel.TYPE_REMOVE]:
+		return CampaignKessel.apply(state, actor, action, data)
 	# OCS 8.0 突袭与 TTW 2.4e KG 反应跨阶段（移动/反应/进击），在阶段路由之前接管。
 	if kind == CampaignOverrun.TYPE_OVERRUN:
 		return CampaignOverrun.apply(state, actor, action, data,

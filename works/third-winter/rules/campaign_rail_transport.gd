@@ -27,6 +27,8 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const AxisAllies := preload("res://works/third-winter/rules/campaign_axis_allies.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignRailConversion := preload("res://works/third-winter/rules/campaign_rail_conversion.gd")
 
 const AXIS_CAPACITY := 10.0
 const TURN_MIN := 1
@@ -586,7 +588,7 @@ static func _move(state: Dictionary, actor: String, action: Dictionary, data: Di
 	ledger["used"] = float(ledger.get("used", 0.0)) + float(cost.get("cost", 0.0))
 	ledger["lastCost"] = cost
 	(ledger["aboard"] as Array).erase(unit_id)
-	(ledger["moved"] as Array).append({"unitId": unit_id, "cost": cost})
+	(ledger["moved"] as Array).append({"unitId": unit_id, "cost": cost, "path": path.duplicate()})
 	next.railTransport = ledger
 	next.opening.units[unit_id]["hex"] = str(path.back())
 	# TTW 2.2b：苏军铁路移动进入 10 格内时，航空队 HQ 立即移走。
@@ -645,7 +647,15 @@ static func _unload(state: Dictionary, actor: String, action: Dictionary, data: 
 	var entered := CampaignCapture.resolve_entry(next, actor, hex, [unit_id], data)
 	if not entered.ok:
 		return entered
-	return Result.success(entered.value)
+	# OCS 13.3g-A：铁路修理单位卸货到铁路格时可把该格整格换轨（受 13.3f/13.3g 全部限制）。
+	var result_state: Dictionary = entered.value
+	if str(result_state.get("cursor", {}).get("phase", "")) == "movement" \
+			and str(result_state.get("movementSegment", "")) == "movement":
+		var unloaded: Dictionary = result_state.opening.units.get(unit_id, {})
+		if CampaignRailConversion.is_repair_unit(unloaded):
+			CampaignRailConversion.convert_entered(result_state, actor, unit_id, [hex],
+				CampaignMovement.movement_profile(unloaded, data, false), data)
+	return Result.success(result_state)
 
 
 static func _ledger(state: Dictionary, side: String, turn: int) -> Dictionary:

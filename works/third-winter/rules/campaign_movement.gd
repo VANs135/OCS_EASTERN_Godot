@@ -23,6 +23,7 @@ const SeriesTransport := preload("res://scripts/rules/series/transport_points.gd
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignRailConversion := preload("res://works/third-winter/rules/campaign_rail_conversion.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
@@ -227,6 +228,14 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	if actor == "axis":
 		next = CampaignRvgk.auto_release_path(next, data, path, unit_ids, "soviet",
 			str(checked.get("from", "")))
+	# OCS 13.3f-B / 13.3g：铁路修理单位移动进入铁路格即整格换轨；只在移动阶段普通移动段。
+	if not reaction and not transport and str(next.get("cursor", {}).get("phase", "")) == "movement" \
+			and str(next.get("movementSegment", "")) == "movement":
+		for unit_id: String in unit_ids:
+			var entered_unit: Dictionary = next.opening.units.get(unit_id, {})
+			if CampaignRailConversion.is_repair_unit(entered_unit):
+				CampaignRailConversion.convert_entered(next, actor, unit_id, path,
+					movement_profile(entered_unit, data, false), data)
 	return Result.success(next)
 
 

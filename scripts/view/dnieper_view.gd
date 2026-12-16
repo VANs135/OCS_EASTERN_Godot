@@ -37,6 +37,9 @@ const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_pan
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
+const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -230,10 +233,12 @@ static func _air_placement_rows(state: Dictionary, data: Dictionary, viewer: Str
 	for entry: Dictionary in bases:
 		if str(entry.get("kind", "")) != "off-map-air":
 			continue
+		var box := str(entry.get("box", "east"))
+		var box_label := "罗马尼亚空军盒" if box == "rumania" else "离图空军盒"
 		for definition: String in counts:
 			var name := str((definitions.get(definition, {}) as Dictionary).get("name", definition))
-			rows.append({"key": "action:%d:air-place-box-%s" % [revision, definition],
-				"label": "进驻离图空军盒 · %s（余 %d 架）" % [name, int(counts[definition])],
+			rows.append({"key": "action:%d:air-place-box-%s-%s" % [revision, box, definition],
+				"label": "进驻%s · %s（余 %d 架）" % [box_label, name, int(counts[definition])],
 				"actions": [{"type": CampaignAirPlacement.TYPE, "side": viewer,
 					"pieceId": CampaignAirPlacement.next_id_for(state, viewer, definition),
 					"base": entry}]})
@@ -283,26 +288,155 @@ static func _air_refit_rows(state: Dictionary, data: Dictionary, viewer: String,
 		selection: Dictionary, revision: int) -> Array:
 	var rows := []
 	var picked := str(selection.get("hex", "")) if selection.get("hex") != null else ""
-	if picked == "":
-		return rows
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
 	for entry: Dictionary in CampaignAirRefit.bases(state, viewer, data):
-		if str(entry.get("kind", "")) != "hex" or str(entry.get("hex", "")) != picked:
+		var kind := str(entry.get("kind", ""))
+		if kind == "hex":
+			if picked == "" or str(entry.get("hex", "")) != picked:
+				continue
+		elif kind != "off-map-air":
 			continue
 		if bool(entry.get("blocked", false)) or CampaignAirRefit.remaining(state, viewer, entry) <= 0:
 			continue
 		var charge := CampaignAirRefit.cost(state, viewer, entry)
 		var fee := "免费" if charge == 0 else "%dT" % charge
+		var base_key := str(entry.get("key", picked))
+		var base_label := picked
+		if kind == "off-map-air":
+			base_label = "罗马尼亚空军盒" if str(entry.get("box", "")) == "rumania" else "离图空军盒"
 		for piece_id: String in CampaignAirRefit.pending(state, viewer, entry):
 			var name := piece_id
 			for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
 				if raw is Dictionary and str((raw as Dictionary).get("id", "")) == piece_id:
 					var definition := str((raw as Dictionary).get("definition", ""))
 					name = str((definitions.get(definition, {}) as Dictionary).get("name", definition))
-			rows.append({"key": "action:%d:air-refit-%s-%s" % [revision, picked, piece_id],
-				"label": "整备 %s @%s（%s，余 %d 架）" % [name, picked, fee,
+			rows.append({"key": "action:%d:air-refit-%s-%s" % [revision, base_key, piece_id],
+				"label": "整备 %s @%s（%s，余 %d 架）" % [name, base_label, fee,
 					CampaignAirRefit.remaining(state, viewer, entry)],
-				"actions": [{"type": CampaignAirRefit.TYPE, "base": picked, "pieceId": piece_id}]})
+				"actions": [{"type": CampaignAirRefit.TYPE, "base": base_key, "pieceId": piece_id}]})
+	return rows
+
+
+## TTW 1.4a：轴心对每座首次靠近的伏尔加级桥选择炸毁或保留。
+static func _bridge_rows(pending: Dictionary, revision: int) -> Array:
+	var offers: Array = pending.get("offers", [])
+	if offers.is_empty():
+		return []
+	var movers: Array = pending.get("movers", [])
+	var path: Array = pending.get("path", [])
+	var rows := []
+	var count := offers.size()
+	if count <= 3:
+		for mask in range((1 << count) - 1, -1, -1):
+			var decisions := {}
+			var labels := []
+			for index in count:
+				var key := str(offers[index])
+				var destroy := (mask & (1 << index)) != 0
+				decisions[key] = "destroy" if destroy else "decline"
+				labels.append("%s桥 %s" % ["炸毁" if destroy else "保留", key.replace("|", "–")])
+			rows.append({"key": "action:%d:bridge:%d" % [revision, rows.size()],
+				"label": "，".join(labels),
+				"actions": [{"type": "move-campaign-ground", "movers": movers,
+					"path": path, "bridgeDecisions": decisions}]})
+	else:
+		for destroy in [true, false]:
+			var decisions := {}
+			var labels := []
+			for raw: Variant in offers:
+				var key := str(raw)
+				decisions[key] = "destroy" if destroy else "decline"
+				labels.append("%s桥 %s" % ["炸毁" if destroy else "保留", key.replace("|", "–")])
+			rows.append({"key": "action:%d:bridge:%d" % [revision, rows.size()],
+				"label": "，".join(labels),
+				"actions": [{"type": "move-campaign-ground", "movers": movers,
+					"path": path, "bridgeDecisions": decisions}]})
+	return rows
+
+
+## TTW 3.3c–e：方面军姿态切换；规则层负责窗口、最短回合与数量上限校验。
+static func _posture_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int,
+		target: String) -> Array:
+	var rows := []
+	if viewer != "soviet":
+		return rows
+	for front: Dictionary in CampaignPosture.fronts(state):
+		var number := int(front.get("front", 0))
+		var action := {"type": CampaignPosture.TYPE_CHANGE, "front": number, "posture": target}
+		if not CampaignPosture.apply(state.duplicate(true), "soviet", action, data).ok:
+			continue
+		var name := str(front.get("name", ""))
+		if name == "":
+			name = "第 %d 方面军" % number
+		rows.append({"key": "action:%d:posture-%s-%d" % [revision, target, number],
+			"label": "%s → %s" % [name, "进攻姿态" if target == "offensive" else "整补姿态"],
+			"actions": [action]})
+	return rows
+
+
+## TTW 1.5/1.5a/1.5b：战斗面舟桥在本方移动段的架设/撤除渡口与修桥令。
+static func _volga_rows(state: Dictionary, data: Dictionary, side: String, revision: int) -> Array:
+	var rows := []
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for raw_id: Variant in units:
+		var unit_id := str(raw_id)
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != side or not CampaignVolga.is_pontoon(unit):
+			continue
+		var name := str((definitions.get(str(unit.get("definition", "")), {}) as Dictionary).get("name", unit_id))
+		var hex := str(unit.get("hex", ""))
+		var deploy := {"type": CampaignVolga.TYPE_DEPLOY_FERRY, "unitId": unit_id}
+		if CampaignVolga.deploy_ferry(state, side, deploy, data).ok:
+			rows.append({"key": "action:%d:volga:%d" % [revision, rows.size()],
+				"label": "架设渡口 · %s @%s" % [name, hex], "actions": [deploy]})
+		var remove := {"type": CampaignVolga.TYPE_REMOVE_FERRY, "unitId": unit_id}
+		if CampaignVolga.remove_ferry(state, side, remove, data).ok:
+			rows.append({"key": "action:%d:volga:%d" % [revision, rows.size()],
+				"label": "撤除渡口 · %s @%s" % [name, hex], "actions": [remove]})
+		for bridge: Variant in CampaignVolga.destroyed_bridges_at(state, graph, hex):
+			var key := str(bridge)
+			var repair := {"type": CampaignVolga.TYPE_REPAIR_BRIDGE, "unitId": unit_id, "bridgeId": key}
+			if CampaignVolga.declare_repair(state, side, repair, data).ok:
+				rows.append({"key": "action:%d:volga:%d" % [revision, rows.size()],
+					"label": "下达修桥令 · %s @%s（桥 %s）" % [name, hex, key.replace("|", "–")],
+					"actions": [repair]})
+	return rows
+
+
+static func _dump_tokens(state: Dictionary, side: String, hex: String) -> int:
+	var dumps_value: Variant = state.get("supplyDumps")
+	if dumps_value is Dictionary and (dumps_value as Dictionary).has(side) \
+			and (dumps_value as Dictionary)[side] is Dictionary:
+		return int(((dumps_value as Dictionary)[side] as Dictionary).get(hex, 0))
+	var total := 0
+	for raw_key: Variant in (state.get("opening", {}).get("dumps", {}) as Dictionary):
+		var dump: Variant = state.opening.dumps[raw_key]
+		if dump is Dictionary and str((dump as Dictionary).get("side", "")) == side \
+				and str((dump as Dictionary).get("hex", "")) == hex \
+				and str((dump as Dictionary).get("location", "")) == "on-map":
+			total += int((dump as Dictionary).get("tokens", 0))
+	return total
+
+
+## TTW 1.4d：赫松铁路渡轮渡运 SP（D14.3 ↔ D15.3，3 RE 双向额度）。
+static func _ferry_supply_rows(state: Dictionary, data: Dictionary, side: String, revision: int) -> Array:
+	var rows := []
+	var remaining_tokens := int(floor((float(CampaignKherson.RE_LIMIT) - CampaignKherson.used(state)) * 4.0 + 0.0001))
+	if remaining_tokens < 4:
+		return rows
+	for from: String in [CampaignKherson.WEST, CampaignKherson.EAST]:
+		var to := CampaignKherson.other_hex(from)
+		var available := _dump_tokens(state, side, from)
+		var max_tokens := mini(available, remaining_tokens)
+		max_tokens = int(max_tokens / 4) * 4
+		for amount in range(4, max_tokens + 1, 4):
+			var action := {"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": from, "tokens": amount}
+			if not CampaignMovement.apply(state.duplicate(true), side, action, data).ok:
+				continue
+			rows.append({"key": "action:%d:ferry-sp:%d" % [revision, rows.size()],
+				"label": "渡运 %d SP · %s → %s" % [int(amount / 4), from, to], "actions": [action]})
 	return rows
 
 
@@ -365,6 +499,12 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	var capture_pending: Variant = state.get("capturePending")
 	if capture_pending is Array and not (capture_pending as Array).is_empty():
 		return _capture_rows(state, data, viewer, revision)
+	# TTW 1.4a：伏尔加桥首进决策窗口（炸毁/保留），处理完才继续移动。
+	var bridge_pending: Variant = selection.get("bridgePending")
+	if bridge_pending is Dictionary:
+		var bridge_rows := _bridge_rows(bridge_pending, revision)
+		if not bridge_rows.is_empty():
+			return bridge_rows
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary:
 		return result_controls(state, data, viewer, revision)
@@ -474,6 +614,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			rows.append({"key": "action:%d:reinforcement-close" % revision,
 				"label": "完成增援日程（1.7）",
 				"actions": [{"type": "complete-scheduled-reinforcements"}]})
+		# TTW 3.3c：Offensive 只在苏军增援阶段开始时切换；规则层校验窗口与限制。
+		if side == "soviet":
+			rows.append_array(_posture_rows(state, data, "soviet", revision, "offensive"))
 		return rows
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "ordinary" \
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "supply":
@@ -539,12 +682,19 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return []
 	if rebuild is Dictionary:
 		var choices := RebuildView.actions(rebuild, state, data, str(selection.get("unitId", "")), revision)
+		# TTW 3.3d：Regrouping 只在苏军增援阶段结束时切换。
+		if str(cursor.get("phasing", "")) == "soviet":
+			choices.append_array(_posture_rows(state, data, "soviet", revision, "regrouping"))
 		choices.append({"key": "action:%d:rebuild-close" % revision, "label": "完成重建／整编",
 			"actions": [{"type": "complete-campaign-rebuilds"}]})
 		return choices
 	if phase == "reinforcement" and str(state.get("reinforcement", {}).get("stage", "")) == "closing":
-		return [{"key": "action:%d:reinforcement-finish" % revision, "label": "结束增援阶段",
-			"actions": [{"type": "complete-campaign-reinforcement"}]}]
+		var closing_rows := []
+		if str(cursor.get("phasing", "")) == "soviet":
+			closing_rows.append_array(_posture_rows(state, data, "soviet", revision, "regrouping"))
+		closing_rows.append({"key": "action:%d:reinforcement-finish" % revision, "label": "结束增援阶段",
+			"actions": [{"type": "complete-campaign-reinforcement"}]})
+		return closing_rows
 	if phase == "supply":
 		if viewer != str(cursor.get("phasing", "")):
 			return []
@@ -657,6 +807,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			var stack := _stack_action(state, data, str(cursor.get("phasing", "")), selection, revision)
 			if not stack.is_empty():
 				rows.append(stack)
+			# TTW 1.5/1.5a/1.5b 舟桥渡口与修桥令；1.4d 赫松渡轮渡运 SP。
+			var phasing := str(cursor.get("phasing", ""))
+			rows.append_array(_volga_rows(state, data, phasing, revision))
+			rows.append_array(_ferry_supply_rows(state, data, phasing, revision))
 		if str(state.get("movementSegment", "")) == "breakout":
 			rows.append({"key": "action:%d:breakout-close" % revision, "label": "结束突破段（6.0）",
 				"actions": [{"type": "complete-campaign-breakout"}]})

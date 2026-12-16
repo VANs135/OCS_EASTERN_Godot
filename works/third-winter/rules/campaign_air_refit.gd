@@ -10,10 +10,12 @@ const Result := preload("res://scripts/core/result.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const SupplyPosition := preload("res://works/third-winter/rules/supply_position.gd")
 
 const TYPE := "refit-campaign-aircraft"
 const BOX_KEY := "off-map-air:east"
+const RUMANIA_BOX_KEY := "off-map-air:rumania"
 
 
 ## 本阶段的整备账；换回合或换行动方自动重开，不需要额外清理。
@@ -60,6 +62,11 @@ static func bases(state: Dictionary, side: String, data: Dictionary) -> Array:
 			"level": CampaignOffmapAir.level(data),
 			"capacity": CampaignOffmapAir.refit_capacity(data),
 			"free": CampaignOffmapAir.free_refit(data), "blocked": false})
+	# TTW 1.3：轴心罗马尼亚空军盒容量 4，驻盒免费整备。
+	if RumaniaAirBox.configured(data) and RumaniaAirBox.usable_by(side):
+		result.append({"key": RUMANIA_BOX_KEY, "kind": "off-map-air", "hex": "",
+			"box": RumaniaAirBox.NAME, "level": 0, "capacity": RumaniaAirBox.LIMIT,
+			"free": RumaniaAirBox.refit_free(), "blocked": false})
 	return result
 
 
@@ -102,7 +109,16 @@ static func pending(state: Dictionary, side: String, entry: Dictionary) -> Array
 		if kind == "hex":
 			if str(location.get("kind", "")) != "hex" or str(location.get("hex", "")) != hex:
 				continue
-		elif not CampaignOffmapAir.is_box(location):
+		elif kind == "off-map-air":
+			var entry_box := str(entry.get("box", "east"))
+			var location_box := str(location.get("box", ""))
+			if location_box != "":
+				if location_box != entry_box:
+					continue
+			elif entry_box == "east" or not RumaniaAirBox.is_box(location):
+				# 老存档的无 box 离图位只归罗马尼亚盒。
+				continue
+		else:
 			continue
 		ids.append(str(piece.get("id", "")))
 	return ids

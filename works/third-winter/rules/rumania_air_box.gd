@@ -18,7 +18,15 @@ static var _table: Dictionary = {}
 
 
 static func is_box(base: Variant) -> bool:
-	return base is Dictionary and str((base as Dictionary).get("kind", "")) == "off-map-air"
+	if not base is Dictionary:
+		return false
+	var location: Dictionary = base
+	if str(location.get("kind", "")) != "off-map-air":
+		return false
+	# 06 p.43 的苏军离图基地位于同一 kind，用 box 字段区分；老存档没有 box 仍按罗马尼亚盒。
+	if location.has("box") and str(location.get("box", "")) != NAME:
+		return false
+	return true
 
 
 ## 战役状态把飞机放在 `state.opening.pieces`，08 等旧状态仍可能在顶层。
