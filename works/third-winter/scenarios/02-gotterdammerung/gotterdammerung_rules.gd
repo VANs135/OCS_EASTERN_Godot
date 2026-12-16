@@ -18,4 +18,6 @@ const BARRAGE := [
 	{"front": 4, "state": "track", "trackSlot": 1},
 ]
 const BRIDGES := {"intact": ["D35.13"], "destroyed": ["D25.4"]}
+## p.11：The Dnepr River is "Ice"（1.4b）——开局即冰面。
+const RIVER_ICE := true
 const VICTORY := {"start": 2, "sovietAtOrAbove": 12, "axisAtOrBelow": 6, "suddenSoviet": 16, "suddenAxis": -2}

@@ -7,6 +7,8 @@ const LocalSession := preload("res://scripts/session/local_session.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const Rules := preload("res://works/third-winter/scenarios/02-gotterdammerung/gotterdammerung_rules.gd")
+const Volga := preload("res://works/third-winter/rules/campaign_volga.gd")
+const Weather := preload("res://works/third-winter/rules/campaign_weather.gd")
 
 const PACK := "works/third-winter/data/packs/02-opening-data.json"
 
@@ -20,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_setup_and_weather(data, expect)
 	_test_first_turn_skips(data, expect)
 	_test_rules(data, expect)
+	_test_river_ice(data, expect)
 
 
 static func _pack(expect: Callable) -> Dictionary:
@@ -111,6 +114,7 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 	expect.call(Rules.SCENARIO == "02-gotterdammerung", "02 专规模块场景号")
 	expect.call(Rules.BRIDGES.intact.has("D35.13"), "02 D35.13 桥完整")
 	expect.call(Rules.BRIDGES.destroyed.has("D25.4"), "02 D25.4 桥被毁（包内写法）")
+	expect.call(bool(Rules.RIVER_ICE), "02 专规声明第聂伯河冰封（p.11）")
 	expect.call(int(Rules.VICTORY.start) == 2, "02 专规起始 VP")
 	expect.call(CampaignVictory.result_for(12) == "soviet", "02 ≥12 苏军胜")
 	expect.call(CampaignVictory.result_for(6) == "axis", "02 ≤6 轴心胜")
@@ -124,3 +128,29 @@ static func _test_rules(data: Dictionary, expect: Callable) -> void:
 		expect.call(str(manifest.status) == "playable", "02 清单状态 playable")
 		expect.call(str(manifest.playArea.get("kind", "")) == "all-map", "02 清单 play-area 全图")
 		expect.call((manifest.provides as Array).has("reinforcements"), "02 清单提供增援")
+
+
+## p.11：The Dnepr River is "Ice"（1.4b）。开局即冰面，不必等三回合封冻；
+## 之后解冻仍走 1.4b 的连续计数。
+static func _test_river_ice(data: Dictionary, expect: Callable) -> void:
+	expect.call(bool(data.view.scenario.get("riverIce", false)), "02 视图声明河面冰封")
+	var made := Campaign.create_record(data.opening, 21.0, data)
+	expect.call(made.ok, "02 可建盘（冰情）")
+	if not made.ok:
+		return
+	var state: Dictionary = made.value.state
+	expect.call(bool(state.weatherHistory.get("ice", false)), "02 开局第聂伯河即 Ice")
+	expect.call(Volga.ice(state), "02 1.4c 冰面口径生效")
+	# 1.4b：成冰后连续三回合 Mud/Thaw/Dry 才恢复 normal，第三个非冻结回合起解除。
+	var history: Dictionary = state.weatherHistory.duplicate(true)
+	for i: int in 3:
+		var resolved: Dictionary = Weather.resolve({"month": 5, "day": i + 1}, history,
+			func(_check: String) -> int: return 4, {"ground": "dry", "flight": "normal"},
+			Weather.THAW_TIMING, true)
+		expect.call(bool(resolved.get("ok", false)), "02 冰情第 %d 回合可推演" % (i + 1))
+		if not bool(resolved.get("ok", false)):
+			return
+		history = resolved.state
+		if i < 2:
+			expect.call(bool(history.ice), "02 解冻未满三回合仍为 Ice")
+	expect.call(not bool(history.ice), "02 连续三回合非冻结后解除冰面")

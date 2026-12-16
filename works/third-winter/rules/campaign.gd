@@ -129,6 +129,10 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 	var volga_bridges: Variant = scenario_cfg.get("volgaBridges")
 	if volga_bridges is Dictionary:
 		state["volgaBridges"] = (volga_bridges as Dictionary).duplicate(true)
+	# 剧本 Set-Up Information 直接声明河面为 “Ice”（02 p.11：The Dnepr River is "Ice"）：
+	# 冰情按已满足三回合冻结起步，之后仍由 1.4b 的连续计数决定解冻。
+	if bool(scenario_cfg.get("riverIce", false)):
+		state["weatherHistory"] = CampaignWeather.ice_history()
 	# TTW 2.1b / 3.1b：原文只写 any air base 的飞机先留在待放置池，由玩家在初设时落位。
 	var air_pool := _opening_air_pool(facts)
 	if not air_pool.is_empty():

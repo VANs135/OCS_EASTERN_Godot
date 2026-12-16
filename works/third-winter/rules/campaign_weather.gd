@@ -29,6 +29,11 @@ static func initial_history() -> Dictionary:
 	return SeriesWeather.initial_history()
 
 
+## 剧本 Set-Up Information 直接写明河面为 “Ice” 时（1.4b 的三回合冻结已在剧本开局前满足）用它起步。
+static func ice_history() -> Dictionary:
+	return SeriesWeather.ice_history()
+
+
 ## roll 接受 "ground-weather" / "flight-weather" 并返回 1..6。
 ## 通用解析在通规；本作品只提供 TTW 双表与 9 月/10 月 1 日自动干燥。
 static func resolve(date: Dictionary, previous: Dictionary, roll: Callable,

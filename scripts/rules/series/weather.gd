@@ -12,6 +12,12 @@ static func initial_history() -> Dictionary:
 	return {"freezeRun": 0, "thawRun": 0, "aprilMudRun": 0, "ice": false, "iceNextTurn": false}
 
 
+## 剧本直接把河面给定成 “Ice”（1.4b 的成冰条件在剧本开局前已满足）时用它起步：
+## 冻结计数按已满三回合、本回合起即为冰面，之后的解冻仍走同一套连续计数。
+static func ice_history() -> Dictionary:
+	return {"freezeRun": 3, "thawRun": 0, "aprilMudRun": 0, "ice": true, "iceNextTurn": true}
+
+
 ## roll 接受 "ground-weather" / "flight-weather" 并返回 1..6。
 ## 返回 {ok, state, weather, endGame, removeFerries} 或 {ok:false, reason}。
 static func resolve(date: Dictionary, previous: Dictionary, roll: Callable, ground_rows: Array,
