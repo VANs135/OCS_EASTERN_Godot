@@ -13,6 +13,7 @@ extends RefCounted
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const SCENARIO := "02-gotterdammerung"
 const BUNDLE := "works/third-winter/data/packs/02-opening-data.json"
@@ -50,7 +51,7 @@ static func run(ctx: Dictionary) -> void:
 			action = _placement(state, data, str(state.get("cursor", {}).get("phasing", "")),
 				str(action.get("orderId", "")))
 		if str(action.get("type", "")) == "complete-scheduled-reinforcements":
-			_assign_all_army_hqs(state)
+			_assign_all_army_hqs(state, data)
 		var outcome: Dictionary = session.dispatch({"kind": "command", "action": action})
 		expect.call(outcome.ok, "02 第 %d 步（%s）%s 可执行：%s" % [steps, phase,
 			str(action.get("type", "")), outcome.get("errorMessage", "")])
@@ -75,12 +76,11 @@ static func run(ctx: Dictionary) -> void:
 
 
 ## 3.3b-B 的测试夹具：玩家在增援阶段会逐枚编属；这里在结束日程前把在图 Army HQ 都编到第 1 方面军。
-static func _assign_all_army_hqs(state: Dictionary) -> void:
+static func _assign_all_army_hqs(state: Dictionary, data: Dictionary) -> void:
 	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
 	for unit_id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[unit_id]
-		if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "hq" \
-				and str(unit.get("hqKind", "")) == "army" and str(unit.get("hex", "")) != "":
+		if FrontBarrage.is_army_hq_for(data, unit):
 			assignments[unit_id] = 1
 	state["campaign"]["frontAssignments"] = assignments
 

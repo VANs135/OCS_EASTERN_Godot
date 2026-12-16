@@ -61,6 +61,28 @@ static func run(ctx: Dictionary) -> void:
 		{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": WEST, "tokens": 4}, data)
 	expect.call(not dry.ok and str(dry.get("errorCode")) == "kherson_supply", "断补不能渡")
 
+	# 7) 1.4d：SP 必须在移动阶段开始时就在渡口一端。
+	var start_four := _state()
+	start_four.supplyDumps.axis[WEST] = 4
+	start_four.opening.dumps["supply:axis:%s" % WEST].tokens = 4
+	var first := CampaignMovement.apply(start_four, "axis",
+		{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": WEST, "tokens": 4}, data)
+	expect.call(first.ok, "4 token 从 D14.3 渡到 D15.3 成功")
+	if first.ok:
+		var arrived: Dictionary = first.value
+		# 阶段中途又补进 4 token 到西岸：这些不是开始时就在西岸的 SP，不能继续渡。
+		arrived.supplyDumps.axis[WEST] = int(arrived.supplyDumps.axis.get(WEST, 0)) + 4
+		if arrived.opening.dumps.has("supply:axis:%s" % WEST):
+			arrived.opening.dumps["supply:axis:%s" % WEST].tokens = int(arrived.opening.dumps["supply:axis:%s" % WEST].tokens) + 4
+		var late := CampaignMovement.apply(arrived, "axis",
+			{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": WEST, "tokens": 4}, data)
+		expect.call(not late.ok and str(late.get("errorCode")) == "kherson_route",
+			"阶段中途补进西岸的 SP 不能当成本阶段开始时就在渡口端")
+		var east_back := CampaignMovement.apply(arrived, "axis",
+			{"type": CampaignMovement.TYPE_FERRY_SUPPLY, "fromHex": EAST, "tokens": 4}, data)
+		expect.call(not east_back.ok and str(east_back.get("errorCode")) == "kherson_route",
+			"本阶段刚渡到东岸的 SP 不能再从东岸渡回")
+
 
 ## 西岸 D14.3 默认有 8 token；no_dump=true 时该格没有补给站。
 static func _state(ice := false, units := {}, no_dump := false) -> Dictionary:

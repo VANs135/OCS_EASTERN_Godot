@@ -53,12 +53,6 @@
       "note": "KG 反应跨移动/反应/进击三段"
     },
     {
-      "clause": "TTW S02 p.11",
-      "module": "campaign",
-      "probe": "S02 p.11",
-      "note": "26 Jan 双方不掷普通补给表与补员表，做成可执行跳表动作"
-    },
-    {
       "clause": "OCS 8.1e",
       "module": "campaign_overrun",
       "probe": "8.1e",
@@ -74,7 +68,6 @@
   "setup": {
     "first": "soviet",
     "turns": 63,
-    "firstTurnSkips": ["supply", "replacements"],
     "surfaces": {
       "weather": "table-by-date",
       "victory": "campaign-vp",

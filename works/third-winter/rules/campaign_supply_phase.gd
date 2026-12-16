@@ -199,6 +199,21 @@ static func _place(state: Dictionary, actor: String, action: Dictionary, data: D
 		if total > int(quota.maxTokens):
 			return Result.failure("campaign_supply_site_quota", "补给落点超过该格配额：%s" % hex)
 		used[hex] = total
+	var refusal := _spending_refusal(plan, actor, spending, net)
+	if not refusal.is_empty():
+		return Result.failure(str(refusal.code), str(refusal.message))
+	var next: Dictionary = state.duplicate(true)
+	for pool: Dictionary in plan:
+		var pool_kind := str(pool.pool)
+		var used: Dictionary = spending.get(pool_kind, {})
+		for hex: String in used:
+			Supply.credit_dump(next, actor, hex, int(used[hex]))
+	next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
+	return Result.success(next)
+
+
+## 逐池校验落点记账；返回 {code, message}，空字典表示合法。
+static func _spending_refusal(plan: Array, actor: String, spending: Dictionary, net: int) -> Dictionary:
 	var placed_total := 0
 	for pool: Dictionary in plan:
 		var used: Dictionary = spending.get(str(pool.pool), {})
@@ -209,30 +224,41 @@ static func _place(state: Dictionary, actor: String, action: Dictionary, data: D
 		var tokens := int(pool.tokens)
 		if bool(pool.get("flexible", false)):
 			if pool_total > tokens:
-				return Result.failure("campaign_supply_pool_total", "补给池落点超过授权总量：%s" % str(pool.pool))
+				return {"code": "campaign_supply_pool_total", "message": "补给池落点超过授权总量：%s" % str(pool.pool)}
 		elif pool_total != tokens:
-			return Result.failure("campaign_supply_pool_total", "补给池必须恰好放置授权总量：%s" % str(pool.pool))
+			return {"code": "campaign_supply_pool_total", "message": "补给池必须恰好放置授权总量：%s" % str(pool.pool)}
 		for site: Dictionary in pool.sites:
 			var amount := int(used.get(str(site.hex), 0))
 			if amount < int(site.minTokens):
-				return Result.failure("campaign_supply_site_minimum",
-					"补给落点低于强制配额：%s（至少 %dT）" % [str(site.hex), int(site.minTokens)])
+				return {"code": "campaign_supply_site_minimum",
+					"message": "补给落点低于强制配额：%s（至少 %dT）" % [str(site.hex), int(site.minTokens)]}
 	if placed_total != net:
-		return Result.failure("campaign_supply_net_total", "必须恰好放置净补给总量 %dT" % net)
+		return {"code": "campaign_supply_net_total", "message": "必须恰好放置净补给总量 %dT" % net}
 	if actor == "axis":
 		var refusal := _axis_city_refusal(plan, spending)
 		if refusal != "":
-			return Result.failure("campaign_supply_city_split", refusal)
+			return {"code": "campaign_supply_city_split", "message": refusal}
 		if (spending.get("fixed-edge", {}) as Dictionary).size() > 1:
-			return Result.failure("campaign_supply_edge_split", "剩余补给须全部放在同一入场格")
-	var next: Dictionary = state.duplicate(true)
-	for pool: Dictionary in plan:
-		var pool_kind := str(pool.pool)
-		var used: Dictionary = spending.get(pool_kind, {})
-		for hex: String in used:
-			Supply.credit_dump(next, actor, hex, int(used[hex]))
-	next.reinforcement.window.segment = ScenarioFlags.after_supply_segment(data, actor)
-	return Result.success(next)
+			return {"code": "campaign_supply_edge_split", "message": "剩余补给须全部放在同一入场格"}
+	return {}
+
+
+## 把落点数组折成 pool → hex → T，供方案生成与校验复用。
+static func _spending_of(placements: Array) -> Dictionary:
+	var spending := {}
+	for raw: Variant in placements:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var pool := str(row.get("pool", ""))
+		var hex := str(row.get("hex", ""))
+		var tokens := int(row.get("tokens", 0))
+		if pool == "" or hex == "" or tokens <= 0:
+			continue
+		if not spending.has(pool):
+			spending[pool] = {}
+		spending[pool][hex] = int(spending[pool].get(hex, 0)) + tokens
+	return spending
 
 
 ## 只读方案：池总量与逐格 min/max，UI 和放置校验共用。
@@ -251,7 +277,7 @@ static func plan(state: Dictionary, data: Dictionary, side: String) -> Array:
 		if kind == "axis-cities":
 			_axis_city_sites(state, data, side, tokens, sites)
 		elif kind == "axis-hq":
-			_axis_hq_sites(state, side, tokens, sites)
+			_axis_hq_sites(state, data, side, tokens, sites)
 		elif kind == "soviet-supply":
 			_soviet_sites(state, data, side, tokens, sites)
 		elif kind in ["fixed-hqs", "fixed-fronts"]:
@@ -358,7 +384,7 @@ static func default_placements(state: Dictionary, data: Dictionary, side: String
 				return []
 			used += city_budget
 		var hq := _plan_entry(current, "axis-hq")
-		if not _fill_pool(spending, hq, net - used):
+		if not _fill_axis_hq(spending, hq, net - used):
 			return []
 	else:
 		var pool := _plan_entry(current, "soviet-supply")
@@ -372,6 +398,98 @@ static func default_placements(state: Dictionary, data: Dictionary, side: String
 			if tokens > 0:
 				placements.append({"pool": kind, "hex": hex, "tokens": tokens})
 	return placements
+
+
+## 2.1b / 2.3b-B / 2.3c-B 的落点选项：默认方案之外，给玩家可提交的
+## 集团军 HQ（每座至多 3 SP）与在补轴心空军基地（每处 1T 或 2T）方案；
+## 余量仍落在集团军群 HQ。每个返回项都经同一套落点校验。
+static func placement_choices(state: Dictionary, data: Dictionary, side: String) -> Array:
+	var current := plan(state, data, side)
+	var base := default_placements(state, data, side)
+	if current.is_empty() or base.is_empty():
+		return []
+	var award: Variant = state.get("reinforcement", {}).get("window", {}).get("supplyAward")
+	if not award is Dictionary:
+		return []
+	var net := int((award as Dictionary).get("tokensToPlace", 0))
+	var choices := []
+	var seen := {}
+	_append_choice(choices, seen, current, side, net, base)
+	if side != "axis":
+		return choices
+	var hq := _plan_entry(current, "axis-hq")
+	if hq.is_empty():
+		return choices
+	var ag_hex := ""
+	for site: Dictionary in hq.get("sites", []):
+		if (site.get("kinds", []) as Array).has("army-group"):
+			ag_hex = str(site.get("hex", ""))
+			break
+	if ag_hex == "":
+		return choices
+	var ag_max := 0
+	for site: Dictionary in hq.get("sites", []):
+		if str(site.get("hex", "")) == ag_hex:
+			ag_max = int(site.get("maxTokens", 0))
+			break
+	var fixed_rows := []
+	for row: Variant in base:
+		if str((row as Dictionary).get("pool", "")) != "axis-hq":
+			fixed_rows.append((row as Dictionary).duplicate(true))
+	var pool_tokens := int(hq.get("tokens", 0))
+	for site: Dictionary in hq.get("sites", []):
+		var hex := str(site.get("hex", ""))
+		if hex == ag_hex:
+			continue
+		var kinds: Array = site.get("kinds", [])
+		if kinds.has("army"):
+			for sp in [1, 2, 3]:
+				var amount: int = int(sp) * TOKENS_PER_SP
+				if amount > int(site.get("maxTokens", 0)):
+					continue
+				var variant := _hq_choice(fixed_rows, hq.pool, hex, amount, ag_hex,
+					pool_tokens - amount, ag_max)
+				if not variant.is_empty():
+					_append_choice(choices, seen, current, side, net, variant)
+		if kinds.has("airbase"):
+			for amount in [1, 2]:
+				if amount > int(site.get("maxTokens", 0)):
+					continue
+				var variant := _hq_choice(fixed_rows, hq.pool, hex, amount, ag_hex,
+					pool_tokens - amount, ag_max)
+				if not variant.is_empty():
+					_append_choice(choices, seen, current, side, net, variant)
+	return choices
+
+
+static func _hq_choice(fixed_rows: Array, pool: String, hex: String, amount: int,
+		ag_hex: String, remainder: int, ag_max: int) -> Array:
+	if amount <= 0 or remainder < 0 or remainder > ag_max:
+		return []
+	var variant := fixed_rows.duplicate(true)
+	variant.append({"pool": pool, "hex": hex, "tokens": amount})
+	if remainder > 0:
+		variant.append({"pool": pool, "hex": ag_hex, "tokens": remainder})
+	return variant
+
+
+static func _append_choice(choices: Array, seen: Dictionary, current: Array, side: String,
+		net: int, placements: Array) -> void:
+	var spending := _spending_of(placements)
+	for entry: Variant in placements:
+		var row: Dictionary = entry
+		var quota := _quota(_plan_entry(current, str(row.get("pool", ""))), str(row.get("hex", "")))
+		if quota.is_empty() or int(row.get("tokens", 0)) <= 0:
+			return
+		if int((spending.get(str(row.pool), {}) as Dictionary).get(str(row.hex), 0)) > int(quota.maxTokens):
+			return
+	if not _spending_refusal(current, side, spending, net).is_empty():
+		return
+	var key := JSON.stringify(placements)
+	if seen.has(key):
+		return
+	seen[key] = true
+	choices.append(placements)
 
 
 ## 固定补给的落点选项。苏军可按 T 分配，德军可选任一合法边缘格。
@@ -467,7 +585,8 @@ static func _axis_city_sites(state: Dictionary, data: Dictionary, side: String, 
 				_add(sites, hex, side, 0, tokens, false, "")
 
 
-static func _axis_hq_sites(state: Dictionary, side: String, tokens: int, sites: Dictionary) -> void:
+static func _axis_hq_sites(state: Dictionary, data: Dictionary, side: String, tokens: int,
+		sites: Dictionary) -> void:
 	var occupied := _occupancy(state)
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
@@ -479,8 +598,29 @@ static func _axis_hq_sites(state: Dictionary, side: String, tokens: int, sites: 
 		var klass := Reinforcement.hq_class(str(unit.get("hqKind", "")))
 		if klass == "army":
 			_add(sites, hex, side, 0, 3 * TOKENS_PER_SP, true, "")
+			_add_kind(sites, hex, "army")
 		elif klass == "army-group":
 			_add(sites, hex, side, 0, tokens, true, "")
+			_add_kind(sites, hex, "army-group")
+	# TTW 2.1b：补给表收到的 SP 可在 trace supply 中的任意多处轴心空军基地
+	# 各放 1T 或 2T（含罗马尼亚空军盒，盒外落点在盒模块接入时另列）。
+	if side == "axis":
+		var network := Supply.network_for(state, data, "axis")
+		for raw: Variant in state.get("opening", {}).get("airBases", []):
+			if not raw is Dictionary:
+				continue
+			var airbase: Dictionary = raw
+			var hex := str(airbase.get("hex", ""))
+			if str(airbase.get("side", "")) != side or hex == "":
+				continue
+			if int(airbase.get("level", 0)) <= 0 and not bool(airbase.get("strip", false)):
+				continue
+			if not _free(occupied, side, hex):
+				continue
+			if not (network as RefCounted).has_trace(hex, "wheel"):
+				continue
+			_add(sites, hex, side, 0, 2, true, "")
+			_add_kind(sites, hex, "airbase")
 
 
 static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tokens: int,
@@ -564,7 +704,43 @@ static func _add(sites: Dictionary, hex: String, side: String, minimum: int, max
 	sites[hex] = {"hex": hex, "side": side,
 		"minTokens": int(prior.get("minTokens", 0)) + minimum,
 		"maxTokens": int(prior.get("maxTokens", 0)) + maximum if additive else maxi(int(prior.get("maxTokens", 0)), maximum),
-		"city": city if city != "" else str(prior.get("city", ""))}
+		"city": city if city != "" else str(prior.get("city", "")),
+		"kinds": (prior.get("kinds", []) as Array).duplicate()}
+
+
+static func _add_kind(sites: Dictionary, hex: String, kind: String) -> void:
+	if not sites.has(hex):
+		return
+	var kinds: Array = (sites[hex] as Dictionary).get("kinds", [])
+	if not kinds.has(kind):
+		kinds.append(kind)
+	(sites[hex] as Dictionary)["kinds"] = kinds
+
+
+## 默认方案仍把集团军群 HQ 当余量兜底（2.3c-B），再依次用集团军 HQ、空军基地。
+static func _fill_axis_hq(spending: Dictionary, entry: Dictionary, budget: int) -> bool:
+	if entry.is_empty():
+		return budget == 0
+	var pool := str(entry.pool)
+	if not spending.has(pool):
+		spending[pool] = {}
+	var used := 0
+	for wanted: String in ["army-group", "army", "airbase"]:
+		for site: Dictionary in entry.get("sites", []):
+			if not (site.get("kinds", []) as Array).has(wanted):
+				continue
+			var hex := str(site.hex)
+			var current := int(spending[pool].get(hex, 0))
+			var room := int(site.maxTokens) - current
+			if room <= 0:
+				continue
+			var add := mini(room, budget - used)
+			if add > 0:
+				spending[pool][hex] = current + add
+				used += add
+			if used >= budget:
+				return true
+	return used == budget
 
 
 static func _sorted_sites(sites: Dictionary) -> Array:

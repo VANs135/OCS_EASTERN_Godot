@@ -700,7 +700,13 @@ static func _air_flak_site_modifier(state: Dictionary, data: Dictionary, target:
 			has_hq = true
 			break
 	var level := 0
-	for base: Dictionary in (state.get("airBases", []) as Array):
+	var bases: Array = []
+	var opening: Variant = state.get("opening")
+	if opening is Dictionary and (opening as Dictionary).get("airBases") is Array:
+		bases = (opening as Dictionary).get("airBases", [])
+	elif state.get("airBases") is Array:
+		bases = state.get("airBases", [])
+	for base: Dictionary in bases:
 		if str(base.get("hex", "")) == target:
 			level = int(base.get("level", 0))
 			break

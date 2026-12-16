@@ -153,14 +153,26 @@ static func stationary_worker(state: Dictionary, side: String, id: String) -> Di
 	var unit: Dictionary = units.get(id, {})
 	if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat") != true:
 		return {}
+	if str(unit.get("mode", "combat")) != "combat":
+		return {}
 	if unit.get("moveMode", false) == true or unit.get("reserve") != null or unit.get("exploit", false) == true:
 		return {}
-	if state.get("moved", []).has(id):
+	if _moved(state, id):
 		return {}
 	var airlifted: Array = GroundActivity.airlifted(state)
 	if airlifted.has(id):
 		return {}
 	return unit
+
+
+## 战役层把本阶段已移动单位记在 `groundMovement.moved`，08/夹具仍用顶层 `moved`。
+static func _moved(state: Dictionary, id: String) -> bool:
+	if (state.get("moved", []) as Array).has(id):
+		return true
+	var progress: Variant = state.get("groundMovement")
+	if progress is Dictionary and ((progress as Dictionary).get("moved", []) as Array).has(id):
+		return true
+	return false
 
 
 ## 战役层把算子放在 `state.opening.units`，08/夹具仍用顶层 `state.units`。
@@ -188,14 +200,30 @@ static func can_engineer_at(state: Dictionary, side: String, id: String, hex_id:
 	if str(worker.get("kind", "")) == "hq" and str(worker.get("hqKind", "")) == "ags":
 		return false
 	var headquarters: Variant = worker.get("headquarters")
-	if headquarters == null or (headquarters is Dictionary and headquarters.get("kessel") == true):
+	if headquarters is Dictionary and (headquarters as Dictionary).get("kessel") == true:
+		return false
+	# OCS 13.8a：工程能力只属于 HQ 与工程单位；01–07 的 opening.units 自带
+	# kind/abilities（工程兵没有 headquarters 字段）；08/旧夹具仍以 headquarters 字段判定。
+	var worker_kind := str(worker.get("kind", ""))
+	var has_ability := false
+	var abilities_value: Variant = worker.get("abilities", [])
+	if abilities_value is Array:
+		has_ability = (abilities_value as Array).has("engineering") or (abilities_value as Array).has("engineer")
+	if worker_kind != "" or has_ability:
+		if worker_kind != "hq" and not has_ability:
+			return false
+	elif headquarters == null:
 		return false
 	if ReinforcementBoard.hex_distance(str(worker.get("hex", "")), hex_id) > 2:
 		return false
 	if str(worker.get("hex", "")) == hex_id:
 		return true
-	var weather := "freeze" if str(state.get("turn", {}).get("weather", {}).get("ground", "")) == "freeze" \
-			else "dry"
+	var ground := ""
+	if state.get("turn", {}).get("weather", {}) is Dictionary:
+		ground = str(state.get("turn", {}).get("weather", {}).get("ground", ""))
+	if ground == "" and state.get("weather", {}) is Dictionary:
+		ground = str(state.get("weather", {}).get("ground", ""))
+	var weather := "freeze" if ground == "freeze" else "dry"
 	var leg_mp := func(from: String, to: String) -> float:
 		var cost: Variant = TerrainCost.step_cost(graph, from, to, "leg", weather)
 		if cost == null or cost is String:

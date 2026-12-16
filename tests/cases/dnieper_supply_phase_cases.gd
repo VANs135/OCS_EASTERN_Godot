@@ -7,6 +7,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
 const SupplyTables := preload("res://works/third-winter/rules/campaign_supply_tables.gd")
+const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -22,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_tables(expect)
 	_check_soviet(expect, data)
 	_check_axis(expect, data)
+	_check_axis_choices(expect, data)
 
 
 static func _check_tables(expect: Callable) -> void:
@@ -122,6 +124,87 @@ static func _check_axis(expect: Callable, data: Dictionary) -> void:
 		"A1.30 获得 10T 城市补给")
 	expect.call(record.state.reinforcement.window.segment == "variable-replacements",
 		"轴心补给落完进入补员段")
+
+
+## TTW 2.1b / 2.3b-B / 2.3c-B：轴心补给表池可在 trace 空军基地各放 1T/2T，
+## 每座集团军 HQ 至多 3 SP，余量落集团军群 HQ；界面须给玩家可选方案。
+static func _check_axis_choices(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data, "axis", 4.0)
+	var rolled: Dictionary = Campaign.submit(record, "axis",
+		{"id": "supply-roll-axis-choices", "expectedRevision": record.revision,
+			"action": {"type": "roll-campaign-supply"}}, data)
+	expect.call(rolled.ok, rolled.get("errorMessage", "轴心补给表可掷（落点选项）"))
+	if not rolled.ok:
+		return
+	record = rolled.value.record
+	var plan := CampaignSupplyPhase.plan(record.state, data, "axis")
+	var sites := {}
+	for site: Dictionary in plan[1].sites:
+		sites[str(site.hex)] = site
+	expect.call((sites.get("A27.17", {}).get("kinds", []) as Array).has("airbase")
+		and int(sites.get("A27.17", {}).get("maxTokens", 0)) == 2,
+		"在补轴心空军基地可收 1T/2T 补给")
+	expect.call((sites.get("A48.24", {}).get("kinds", []) as Array).has("army")
+		and int(sites.get("A48.24", {}).get("maxTokens", 0)) == 14,
+		"集团军 HQ 3 SP 配额与同格空军基地 2T 相加")
+	expect.call((sites.get("A42.11", {}).get("kinds", []) as Array).has("army-group"),
+		"集团军群 HQ 承担余量兜底")
+	var choices := CampaignSupplyPhase.placement_choices(record.state, data, "axis")
+	expect.call(choices.size() > 1, "轴心补给落点有玩家可选方案")
+	var army_choice: Variant = null
+	var base_choice: Variant = null
+	for choice: Variant in choices:
+		var placements: Array = choice
+		if _has_pool_row(placements, "axis-hq", "A48.24", 12) \
+				and _has_pool_row(placements, "axis-hq", "A42.11", 28):
+			army_choice = placements
+		if _has_pool_row(placements, "axis-hq", "A27.17", 2) \
+				and _has_pool_row(placements, "axis-hq", "A42.11", 38):
+			base_choice = placements
+	expect.call(army_choice != null, "可选 3 SP 放到任一集团军 HQ，余量给集团军群 HQ")
+	expect.call(base_choice != null, "可选 2T 放到在补空军基地，余量给集团军群 HQ")
+	var view: Dictionary = DnieperView.project(record, {}, data, "axis")
+	var place_rows := 0
+	for row: Dictionary in (view.get("actions", []) as Array):
+		for action: Dictionary in (row.get("actions", []) as Array):
+			if str(action.get("type", "")) == "place-campaign-supply":
+				place_rows += 1
+	expect.call(place_rows == choices.size(), "界面给出全部可选补给落点方案：%d" % choices.size())
+	if army_choice == null:
+		return
+	var chosen: Array = army_choice
+	var hq_before := int(record.state.supplyDumps.axis.get("A48.24", 0))
+	var placed: Dictionary = Campaign.submit(record, "axis",
+		{"id": "supply-place-axis-hq", "expectedRevision": record.revision,
+			"action": {"type": "place-campaign-supply", "placements": chosen}}, data)
+	expect.call(placed.ok, placed.get("errorMessage", "集团军 HQ 落点方案可提交"))
+	if not placed.ok:
+		return
+	expect.call(int(placed.value.record.state.supplyDumps.axis.get("A48.24", 0)) == hq_before + 12,
+		"A48.24 获得 3 SP（12T）集团军 HQ 补给")
+	var over := []
+	for row: Dictionary in chosen:
+		var copied: Dictionary = row.duplicate(true)
+		if copied.pool == "axis-hq" and copied.hex == "A48.24":
+			copied.tokens = 15
+		over.append(copied)
+	for row: Dictionary in over:
+		if row.pool == "axis-hq" and row.hex == "A42.11":
+			row.tokens = int(row.tokens) - 1
+	var rejected: Dictionary = Campaign.submit(record, "axis",
+		{"id": "supply-place-axis-over", "expectedRevision": record.revision,
+			"action": {"type": "place-campaign-supply", "placements": over}}, data)
+	expect.call(not rejected.ok and str(rejected.get("errorCode", "")) == "campaign_supply_site_quota",
+		"集团军 HQ 超过 3 SP 配额被拒绝")
+
+
+static func _has_pool_row(placements: Array, pool: String, hex: String, tokens: int) -> bool:
+	for raw: Variant in placements:
+		var row: Dictionary = raw
+		if str(row.get("pool", "")) == pool and str(row.get("hex", "")) == hex \
+				and int(row.get("tokens", 0)) == tokens:
+			return true
+	return false
 
 
 static func _record(data: Dictionary, side: String, seed: float) -> Dictionary:

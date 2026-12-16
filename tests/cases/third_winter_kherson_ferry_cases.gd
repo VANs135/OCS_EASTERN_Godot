@@ -95,6 +95,14 @@ static func run(ctx: Dictionary) -> void:
 		"type": "move-campaign-ground", "unitId": "u1", "path": [EAST]}, data)
 	expect.call(fresh.ok and CampaignKherson.used(fresh.value) == 2,
 		"新移动段重新计满 3 RE 额度")
+
+	# 10) 1.4d：单位必须在移动阶段开始时就在渡口一端；本阶段中途进入渡口格不能渡。
+	var late_state := _state({"u1": _unit("u1", WEST, 2)})
+	late_state["khersonStart"] = {"turn": 1, "actor": "axis", "units": {}, "tokens": {WEST: 0, EAST: 0}}
+	var late := CampaignMovement.apply(late_state, "axis", {
+		"type": "move-campaign-ground", "unitId": "u1", "path": [EAST]}, data)
+	expect.call(not late.ok and str(late.errorCode) == "kherson_route",
+		"本阶段中途进入渡口格的单位不能使用赫松渡轮")
 	_transport_ferry(data, expect)
 
 

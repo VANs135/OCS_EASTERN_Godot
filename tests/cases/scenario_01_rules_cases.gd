@@ -20,8 +20,9 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var doc: Dictionary = read.value.document
 	var clauses: Array = doc.get("ruleClauses", [])
-	expect.call(clauses.size() >= 9, "01 专规清单至少九条")
+	expect.call(clauses.size() >= 8, "01 专规清单至少八条")
 	expect.call(_covers(clauses, "TTW 2.4a"), "清单能被条款号反查")
+	expect.call(not _covers(clauses, "TTW S02 p.11"), "01 不含剧本 02 的首回合跳表条款")
 	expect.call(not _covers(clauses, "TTW 9.9"), "未声明的条款反查为空")
 
 	var duplicates: Array = []
@@ -54,7 +55,7 @@ static func run(ctx: Dictionary) -> void:
 
 	var setup: Dictionary = doc.get("setup", {})
 	expect.call(str(doc.get("scenarioId", "")) == "01-dnepr-battles", "声明档的剧本号对得上")
-	expect.call((setup.get("firstTurnSkips", []) as Array).size() == 2, "声明了 S02 p.11 的两张跳表")
+	expect.call((setup.get("firstTurnSkips", []) as Array).is_empty(), "01 首回合不跳补给/补员表")
 	expect.call(str(setup.get("first", "")) == "soviet", "初设块声明苏军先手")
 	expect.call(int(setup.get("turns", 0)) == 63, "初设块声明 63 回合")
 

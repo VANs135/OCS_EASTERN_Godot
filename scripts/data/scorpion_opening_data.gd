@@ -8,6 +8,7 @@ const RVGK_UNITS_LIBRARY := "res://works/third-winter/data/rvgk-units.json"
 const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
 const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
 const AIR_ARMY_HQ_LIBRARY := "res://works/third-winter/data/air-army-hq.json"
+const AIR_STRIPS_LIBRARY := "res://works/third-winter/data/air-strips.json"
 const AIR_ARMY_HQ_KIND := "air-army-hq"
 const AIR_ARMY_MARKER_SUFFIX := "Air Army HQ Marker"
 const AIR_ARMY_NAME_PATTERN := "(\\d+)(?:st|nd|rd|th)?\\s+Air\\s+Army"
@@ -73,7 +74,32 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	var special := attach_special_rules(document)
 	if not special.ok:
 		return special
+	var strips := _assemble_airstrips(document)
+	if not strips.ok:
+		return strips
 	return Result.success(document)
+
+
+## TTW 2.2h：Air Strip 1–6 标记为全作共用军械库，01–07/09 的战役包原包只带
+## 自己用到的标记名；统一由共享库补上 view.airstrips（08 包已有且相同）。
+static func _assemble_airstrips(document: Dictionary) -> Dictionary:
+	if not document.get("campaign") is Dictionary:
+		return Result.success(true)
+	var view_value: Variant = document.get("view")
+	if not view_value is Dictionary:
+		return Result.failure("opening_airstrips", "战役包缺少 view 容器")
+	var view: Dictionary = view_value
+	if view.get("airstrips") is Array and not (view.get("airstrips") as Array).is_empty():
+		return Result.success(true)
+	var loaded := JsonFile.read(AIR_STRIPS_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library: Variant = loaded.value.document
+	var strips: Variant = (library as Dictionary).get("airstrips") if library is Dictionary else null
+	if not strips is Array or (strips as Array).is_empty():
+		return Result.failure("opening_airstrips", "简易跑道共享库格式无效")
+	view["airstrips"] = (strips as Array).duplicate(true)
+	return Result.success(true)
 
 
 ## 专规集公共盘面事实：罗马尼亚国境线不再由 01 剧本私存，统一从 data/special-rules.json 注入。

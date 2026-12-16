@@ -17,6 +17,7 @@ const CampaignKhersonFerry := preload("res://works/third-winter/rules/campaign_k
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -32,6 +33,7 @@ static func run(ctx: Dictionary) -> void:
 	var data: Dictionary = (bundle.value as Dictionary).duplicate(true)
 	_check_kessel(expect, data)
 	_check_rumania_box(expect, data)
+	_check_front_hq_kinds(expect, data)
 	_check_rail_conversion(expect, data)
 	_check_bridge_rows(expect, data)
 	_check_view_rows(expect, data)
@@ -45,6 +47,27 @@ static func _record(data: Dictionary) -> Dictionary:
 	record.state.opening.hexControl = {}
 	record.state.groundMovement = {"moved": [], "zocNegated": []}
 	return record
+
+
+static func _check_front_hq_kinds(expect: Callable, data: Dictionary) -> void:
+	var kinds := ["army", "tank_army", "guard_army", "guard_tank_army", "shock_army"]
+	var expected := 0
+	var covered := {}
+	for raw_id: Variant in data.opening.units:
+		var unit: Dictionary = data.opening.units[raw_id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("kind", "")) != "hq" \
+				or str(unit.get("hex", "")) == "":
+			continue
+		var hq_kind := str(unit.get("hqKind", ""))
+		if hq_kind in kinds:
+			expected += 1
+		if FrontBarrage.is_army_hq_for(data, unit):
+			covered[hq_kind] = true
+	expect.call(expected >= 27 and covered.size() == kinds.size(),
+		"3.3b：01 在图各类集团军 HQ 全部计入方面军编成（%d 枚）" % expected)
+	expect.call(covered.has("tank_army") and covered.has("guard_army")
+		and covered.has("guard_tank_army") and covered.has("shock_army"),
+		"3.3b：坦克/近卫/近卫坦克/突击集团军 HQ 不再漏计")
 
 
 static func _check_kessel(expect: Callable, data: Dictionary) -> void:

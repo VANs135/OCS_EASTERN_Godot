@@ -39,6 +39,8 @@ const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortr
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
+const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 
 
@@ -420,6 +422,124 @@ static func _dump_tokens(state: Dictionary, side: String, hex: String) -> int:
 	return total
 
 
+## TTW 2.3a(B)：轴心步行单位在 Kessel HQ 两格内免费行军（1–4 格、不更东）。
+## 以所选单位为起点枚举可行落点，逐条交规则层验证后各出行动作。
+static func _kessel_free_rows(state: Dictionary, data: Dictionary, selection: Dictionary, revision: int) -> Array:
+	var unit_id := str(selection.get("unitId", ""))
+	if unit_id == "":
+		return []
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+	if unit.is_empty() or str(unit.get("hex", "")) == "":
+		return []
+	var hqs: Array = CampaignKessel.on_board_hqs(state, data)
+	if hqs.is_empty():
+		return []
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var neighbors: Dictionary = graph.get("neighbors", {})
+	var allowed := {}
+	for hq: Dictionary in hqs:
+		var start := str(hq.get("hex", ""))
+		if start == "":
+			continue
+		allowed[start] = true
+		for raw1: Variant in neighbors.get(start, []):
+			var near := str(raw1)
+			allowed[near] = true
+			for raw2: Variant in neighbors.get(near, []):
+				allowed[str(raw2)] = true
+	var from := str(unit.get("hex", ""))
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var name := str((definitions.get(str(unit.get("definition", "")), {}) as Dictionary).get("name", unit_id))
+	var rows := []
+	var visited := {from: true}
+	var queue: Array = [{"hex": from, "path": []}]
+	while not queue.is_empty():
+		var node: Dictionary = queue.pop_front()
+		var path: Array = node.path
+		if path.size() >= 4:
+			continue
+		for raw: Variant in neighbors.get(str(node.hex), []):
+			var next_hex := str(raw)
+			if visited.has(next_hex) or not allowed.has(next_hex):
+				continue
+			var next_path: Array = path.duplicate()
+			next_path.append(next_hex)
+			var verdict := CampaignMovement.check(state, "axis", unit_id, next_path, data, false, true)
+			if not verdict.ok:
+				continue
+			visited[next_hex] = true
+			rows.append({"key": "action:%d:kessel-free:%s:%s" % [revision, unit_id, next_hex],
+				"label": "Kessel 免费行军 · %s @%s → %s" % [name, from, next_hex],
+				"actions": [{"type": CampaignMovement.TYPE_MOVE, "unitId": unit_id,
+					"movers": [{"id": unit_id}], "path": next_path, "kesselFreeMove": true}]})
+			if next_path.size() < 4:
+				queue.append({"hex": next_hex, "path": next_path})
+	return rows
+
+
+## TTW 2.2h / OCS 15.2–15.4：轴心工程单位在两格内新建/降级空军基地或修建简易跑道。
+static func _airfield_work_rows(state: Dictionary, data: Dictionary, selection: Dictionary,
+		revision: int, side: String) -> Array:
+	var unit_id := str(selection.get("unitId", ""))
+	if unit_id == "":
+		return []
+	var unit: Dictionary = state.get("opening", {}).get("units", {}).get(unit_id, {})
+	if unit.is_empty() or str(unit.get("hex", "")) == "":
+		return []
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var neighbors: Dictionary = graph.get("neighbors", {})
+	var from := str(unit.get("hex", ""))
+	var candidates := {from: true}
+	for raw1: Variant in neighbors.get(from, []):
+		var near := str(raw1)
+		candidates[near] = true
+		for raw2: Variant in neighbors.get(near, []):
+			candidates[str(raw2)] = true
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var rows := []
+	var payments_by_cost := {}
+	for hex_id: String in candidates:
+		var base: Variant = CampaignAirfieldWork.current_base(state, hex_id)
+		var base_facts: Variant = null
+		if base is Dictionary:
+			base_facts = {"side": str((base as Dictionary).get("side", "")),
+				"level": int((base as Dictionary).get("level", 0)),
+				"strip": (base as Dictionary).has("strip") \
+					and int((base as Dictionary).get("level", 0)) <= 0}
+		for operation: String in ["build-strip", "build", "reduce"]:
+			if operation == "build-strip" and base != null:
+				continue
+			if operation == "build" and base is Dictionary \
+					and int((base as Dictionary).get("level", 0)) >= CampaignAirfieldWork.max_level():
+				continue
+			if operation == "reduce" and (base == null \
+					or int((base as Dictionary).get("level", 0)) <= 1):
+				continue
+			var cost := CampaignAirfieldWork.token_cost(operation, base_facts)
+			if not payments_by_cost.has(cost):
+				payments_by_cost[cost] = CampaignAirfieldWork.auto_payment(state, data,
+					side, unit, cost) if cost > 0 else []
+			var payments: Array = payments_by_cost[cost]
+			if cost > 0 and payments.is_empty():
+				continue
+			var action := {"type": CampaignAirfieldWork.TYPE, "operation": operation,
+				"hex": hex_id, "unitIds": [unit_id], "payments": payments}
+			var verdict := CampaignAirfieldWork.check(state, side, action, data)
+			if not verdict.ok:
+				continue
+			var name := str((definitions.get(str(unit.get("definition", "")), {}) \
+				as Dictionary).get("name", unit_id))
+			var label := "修建简易跑道（2.2h）· %s @%s" % [name, hex_id]
+			if operation == "build":
+				label = ("升级空军基地（15.3）" if base != null else "新建空军基地（15.2）") \
+					+ " · %s @%s" % [name, hex_id]
+			elif operation == "reduce":
+				label = "降级空军基地（15.4）· %s @%s" % [name, hex_id]
+			rows.append({"key": "action:%d:airfield:%s:%s" % [revision, operation, hex_id],
+				"label": label, "actions": [action]})
+	return rows
+
+
 ## TTW 1.4d：赫松铁路渡轮渡运 SP（D14.3 ↔ D15.3，3 RE 双向额度）。
 static func _ferry_supply_rows(state: Dictionary, data: Dictionary, side: String, revision: int) -> Array:
 	var rows := []
@@ -642,10 +762,21 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 						"label": "放置固定补给 · " + " / ".join(amounts),
 						"actions": [{"type": "place-campaign-supply", "placements": placements}]})
 				return rows
-			var placements := CampaignSupplyPhase.default_placements(state, data, side)
-			if not placements.is_empty():
-				return [{"key": "action:%d:supply-place" % revision, "label": "按配额放置补给（1.7c）",
-					"actions": [{"type": "place-campaign-supply", "placements": placements}]}]
+			var choices := CampaignSupplyPhase.placement_choices(state, data, side)
+			if not choices.is_empty():
+				var rows := []
+				for index in choices.size():
+					var placements: Array = choices[index]
+					var amounts := PackedStringArray()
+					for site: Dictionary in placements:
+						if str(site.pool) == "axis-hq":
+							amounts.append("%s %dT" % [str(site.hex), int(site.tokens)])
+					var suffix := "默认" if index == 0 else ("HQ/空军基地 " + " / ".join(amounts) if not amounts.is_empty() \
+						else "按配额")
+					rows.append({"key": "action:%d:supply-place:%d" % [revision, index],
+						"label": "放置补给（1.7c）· " + suffix,
+						"actions": [{"type": "place-campaign-supply", "placements": placements}]})
+				return rows
 			var forfeitable := CampaignSupplyPhase.forfeitable_tokens(state, data, side)
 			if forfeitable > 0:
 				return [{"key": "action:%d:supply-forfeit" % revision,
@@ -811,6 +942,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			var phasing := str(cursor.get("phasing", ""))
 			rows.append_array(_volga_rows(state, data, phasing, revision))
 			rows.append_array(_ferry_supply_rows(state, data, phasing, revision))
+			if phasing == "axis":
+				rows.append_array(_kessel_free_rows(state, data, selection, revision))
+			rows.append_array(_airfield_work_rows(state, data, selection, revision, phasing))
 		if str(state.get("movementSegment", "")) == "breakout":
 			rows.append({"key": "action:%d:breakout-close" % revision, "label": "结束突破段（6.0）",
 				"actions": [{"type": "complete-campaign-breakout"}]})

@@ -20,15 +20,17 @@ static func assignment_window(state: Dictionary, actor: String) -> bool:
 		and state.get("reinforcement", {}).get("stage") in ["opening", "ordinary", "closing"]
 
 
+const DEFAULT_ARMY_HQ_KINDS := ["army", "tank_army", "guard_army", "guard_tank_army", "shock_army"]
+
 static func is_army_hq(unit: Dictionary) -> bool:
 	return _is_army_hq_kind(unit, ["army"])
 
 
-## 某些剧本把诸兵种集团军、坦克集团军、近卫集团军都算作 3.3b 的集团军 HQ；
-## 具体类别由数据包 `view.scenario.armyHqKinds` 声明，未声明时维持既有“army”口径。
+## TTW 3.3b：诸兵种/坦克/近卫/近卫坦克/突击集团军 HQ 都属于“Army HQ”；
+## 数据包可用 `view.scenario.armyHqKinds` 显式覆盖该集合。
 static func is_army_hq_for(data: Dictionary, unit: Dictionary) -> bool:
 	var scenario: Variant = data.get("view", {}).get("scenario", {})
-	var kinds: Array = ["army"]
+	var kinds: Array = DEFAULT_ARMY_HQ_KINDS
 	if scenario is Dictionary:
 		var configured: Variant = (scenario as Dictionary).get("armyHqKinds", [])
 		if configured is Array and not (configured as Array).is_empty():

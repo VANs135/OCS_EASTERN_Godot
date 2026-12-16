@@ -12,6 +12,7 @@ extends RefCounted
 ## 本模块只做放置/移走/返还计时，状态取战役层 `state.opening.units`。
 
 const Result := preload("res://scripts/core/result.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const KIND := "kessel"
 const RETURN_TURNS := 3
@@ -175,3 +176,98 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 	remaining.erase(definition)
 	placed["kesselReturns"] = remaining
 	return Result.success(placed)
+
+
+# ---------- TTW 2.3a-B：Kessel HQ 免费行军 ----------
+
+## 盘面上的轴心 Kessel HQ（含格号；离场/被毁的不算）。
+static func on_board_hqs(state: Dictionary, data: Dictionary) -> Array:
+	var result := []
+	var units := _units(state)
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != "axis" or not is_kessel_unit(unit, data) \
+				or not on_board(state, unit):
+			continue
+		result.append({"unitId": str(raw_id), "hex": str(unit.get("hex", ""))})
+	return result
+
+
+## 格距按地图邻接 BFS，最多走两格。
+static func within_two(graph: Dictionary, start: String, target: String) -> bool:
+	if start == "" or target == "" or target.begins_with("off:"):
+		return false
+	if start == target:
+		return true
+	var neighbors: Dictionary = graph.get("neighbors", {})
+	var visited := {start: true}
+	var frontier: Array = [start]
+	for _depth in 2:
+		var next: Array = []
+		for raw: Variant in frontier:
+			for edge: Variant in neighbors.get(str(raw), []):
+				var hex := str(edge)
+				if visited.has(hex):
+					continue
+				if hex == target:
+					return true
+				visited[hex] = true
+				next.append(hex)
+		frontier = next
+	return false
+
+
+## 能覆盖整条路径（每个进入格都在 HQ 两格内）的 Kessel HQ。
+static func hqs_for_path(state: Dictionary, data: Dictionary, path: Array) -> Array:
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var result := []
+	for hq: Dictionary in on_board_hqs(state, data):
+		var hex := str(hq.get("hex", ""))
+		var covered := true
+		for raw: Variant in path:
+			if not within_two(graph, hex, str(raw)):
+				covered = false
+				break
+		if covered:
+			result.append(str(hq.get("unitId", "")))
+	return result
+
+
+## 地图 x 坐标向东递增；缺坐标时退回印刷列号。
+static func east_x(data: Dictionary, hex: String) -> float:
+	var table: Variant = data.get("view", {}).get("hexLayout", {}).get("hexes", {})
+	if table is Dictionary and (table as Dictionary).has(hex):
+		var point: Variant = (table as Dictionary)[hex]
+		if point is Array and (point as Array).size() >= 1:
+			return float((point as Array)[0])
+	return float(HexGrid.column(hex))
+
+
+static func further_east(data: Dictionary, from_hex: String, to_hex: String) -> bool:
+	return east_x(data, to_hex) > east_x(data, from_hex) + 0.01
+
+
+static func chain_hq_error(state: Dictionary, unit_id: String, hq_id: String) -> String:
+	var used_value: Variant = state.get("kesselFreeUse")
+	if not used_value is Dictionary:
+		return ""
+	var used: Dictionary = used_value
+	var entry: Variant = used.get(unit_id)
+	if not entry is Dictionary:
+		return ""
+	var record: Dictionary = entry
+	if int(record.get("turn", -1)) != int(state.get("turn", 1)):
+		return ""
+	var prior := str(record.get("hq", ""))
+	if prior != "" and prior != hq_id:
+		return "kessel_free_daisy"
+	return ""
+
+
+static func record_free_move(state: Dictionary, unit_ids: Array, hq_id: String) -> void:
+	var turn := int(state.get("turn", 1))
+	var used_value: Variant = state.get("kesselFreeUse")
+	var used: Dictionary = (used_value as Dictionary).duplicate(true) if used_value is Dictionary else {}
+	for raw: Variant in unit_ids:
+		used[str(raw)] = {"turn": turn, "hq": hq_id}
+	state["kesselFreeUse"] = used

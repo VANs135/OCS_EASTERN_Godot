@@ -183,10 +183,17 @@ static func resolve_entry(state: Dictionary, side: String, hex_id: String, ids: 
 		var base: Dictionary = air_bases[index]
 		if str(base.get("side", "")) != str(objects.owner) or str(base.get("hex", "")) != hex_id:
 			continue
-		# TTW 2.2h — 苏军占领轴心空军基地时收走跑道算子，而不是把基地翻面归己。
+		# TTW 2.2h — 苏军占领轴心空军基地时收走跑道算子；零级跑道随基地一起移除，
+		# 已升级的一级空军基地翻面归苏军、只把跑道标记收回池。
 		if side == "soviet" and base.get("strip") != null:
 			airstrip_removed = base.get("strip")
-			air_bases.remove_at(index)
+			if int(base.get("level", 0)) <= 0:
+				air_bases.remove_at(index)
+			else:
+				var flipped_base: Dictionary = base.duplicate(true)
+				flipped_base.erase("strip")
+				flipped_base["side"] = side
+				air_bases[index] = flipped_base
 		else:
 			var flipped: Dictionary = base.duplicate(true)
 			flipped["side"] = side

@@ -103,3 +103,87 @@ static func ferried(state: Dictionary, unit_id: String) -> bool:
 	var progress_value: Variant = state.get("groundMovement")
 	var progress: Dictionary = progress_value if progress_value is Dictionary else {}
 	return (progress.get("khersonUnits", []) as Array).has(unit_id)
+
+
+## TTW 1.4d：对象须在移动阶段开始时位于渡口一端。
+## 快照按“回合 + 行动方”记在 `khersonStart`，每个移动阶段第一笔动作前落一次。
+static func ensure_start(state: Dictionary, actor: String) -> void:
+	var turn := int(state.get("turn", 1))
+	var existing: Variant = state.get("khersonStart")
+	if existing is Dictionary and int((existing as Dictionary).get("turn", -1)) == turn \
+			and str((existing as Dictionary).get("actor", "")) == actor:
+		return
+	var units_on := {}
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != actor or bool(unit.get("deadPile", false)):
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == WEST or hex == EAST:
+			units_on[str(raw_id)] = hex
+	var tokens := {WEST: _tokens_at(state, actor, WEST), EAST: _tokens_at(state, actor, EAST)}
+	state["khersonStart"] = {"turn": turn, "actor": actor, "units": units_on, "tokens": tokens}
+
+
+static func started_with_unit(state: Dictionary, actor: String, unit_id: String, hex: String) -> bool:
+	var start: Variant = state.get("khersonStart")
+	if not start is Dictionary:
+		return true
+	var recorded: Dictionary = start
+	if int(recorded.get("turn", -1)) != int(state.get("turn", 1)) \
+			or str(recorded.get("actor", "")) != actor:
+		return true
+	return str((recorded.get("units", {}) as Dictionary).get(unit_id, "")) == hex
+
+
+static func started_tokens(state: Dictionary, actor: String, hex: String) -> int:
+	var start: Variant = state.get("khersonStart")
+	if not start is Dictionary:
+		return _tokens_at(state, actor, hex)
+	var recorded: Dictionary = start
+	if int(recorded.get("turn", -1)) != int(state.get("turn", 1)) \
+			or str(recorded.get("actor", "")) != actor:
+		return _tokens_at(state, actor, hex)
+	return int((recorded.get("tokens", {}) as Dictionary).get(hex, 0))
+
+
+## 本阶段从该端已渡走的 SP 会消耗“开始时就在该端”的份额，后补进格的 SP 不算。
+static func supply_start_error(state: Dictionary, actor: String, hex: String, tokens: int) -> bool:
+	var start: Variant = state.get("khersonStart")
+	if not start is Dictionary:
+		return false
+	var recorded: Dictionary = start
+	if int(recorded.get("turn", -1)) != int(state.get("turn", 1)) \
+			or str(recorded.get("actor", "")) != actor:
+		return false
+	var at_start := int((recorded.get("tokens", {}) as Dictionary).get(hex, 0))
+	var spent := int((recorded.get("spentTokens", {}) as Dictionary).get(hex, 0))
+	return spent + tokens > at_start
+
+
+static func note_supply_moved(state: Dictionary, actor: String, hex: String, tokens: int) -> void:
+	var start_value: Variant = state.get("khersonStart")
+	if not start_value is Dictionary:
+		return
+	var start: Dictionary = start_value
+	if int(start.get("turn", -1)) != int(state.get("turn", 1)) \
+			or str(start.get("actor", "")) != actor:
+		return
+	var spent: Dictionary = (start.get("spentTokens", {}) as Dictionary).duplicate()
+	spent[hex] = int(spent.get(hex, 0)) + tokens
+	start["spentTokens"] = spent
+	state["khersonStart"] = start
+
+
+static func _tokens_at(state: Dictionary, actor: String, hex: String) -> int:
+	var dumps: Dictionary = state.get("supplyDumps", {}) if state.get("supplyDumps") is Dictionary else {}
+	if dumps.has(actor):
+		return int((dumps.get(actor, {}) as Dictionary).get(hex, 0))
+	var total := 0
+	var opening_dumps: Dictionary = state.get("opening", {}).get("dumps", {})
+	for dump_id: Variant in opening_dumps:
+		var dump: Dictionary = opening_dumps[dump_id]
+		if str(dump.get("side", "")) == actor and str(dump.get("hex", "")) == hex:
+			total += int(dump.get("tokens", 0))
+	return total

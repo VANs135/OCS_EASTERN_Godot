@@ -42,7 +42,7 @@ static func work(state: Dictionary, side: String, action: Dictionary, data: Dict
 	var current_facts: Variant = null
 	if current is Dictionary:
 		current_facts = {"side": str(current.get("side", "")), "level": int(current.get("level", 0)),
-			"strip": current.has("strip")}
+			"strip": current.has("strip") and int(current.get("level", 0)) <= 0}
 	var engineer := unit_ids.size() == 1 and on_map \
 		and Hedgehogs.can_engineer_at(state, side, str(unit_ids[0]), hex_id, graph)
 	var local_re := local_re(state, side, unit_ids, hex_id)
@@ -134,15 +134,25 @@ static func local_re(state: Dictionary, side: String, unit_ids: Array, hex_id: S
 	return strongest
 
 
-## 15.2：简易跑道标记池按数据包目录中的 marker 定义计；已被空军基地占用的不再可用。
+## 15.2：简易跑道标记池按数据包的 view.airstrips（共享跑道库）计；已被空军基地占用的不再可用。
+## 兼容旧夹具：没有 view.airstrips 时回退目录 marker 定义。
 static func airstrip_pool(state: Dictionary, data: Dictionary) -> Array:
 	var in_use := {}
 	for base: Variant in state.get("airBases", []):
 		if base is Dictionary and (base as Dictionary).has("strip"):
 			in_use[str((base as Dictionary).get("strip", ""))] = true
+	var keys: Array = []
+	for raw: Variant in (data.get("view", {}).get("airstrips", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var key := str((raw as Dictionary).get("definition", ""))
+		if key != "" and not in_use.has(key) and not keys.has(key):
+			keys.append(key)
+	if not keys.is_empty() or not (data.get("view", {}).get("airstrips", []) as Array).is_empty():
+		return keys
 	var pattern := RegEx.create_from_string(STRIP_NAME_PATTERN)
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
-	var keys: Array = []
+	keys = []
 	for key: Variant in definitions:
 		var entry: Variant = definitions[key]
 		if not entry is Dictionary or str((entry as Dictionary).get("kind", "")) != "marker":

@@ -146,6 +146,14 @@ static func _check_real(ctx: Dictionary, _synthetic: Dictionary) -> void:
 		expect.call(target != "", "01 盘面存在空军轰炸目标")
 		if target == "":
 			continue
+		# 14.4b：目标格空军基地等级计入防空判定（战役态基地在 opening.airBases）。
+		var with_base: Dictionary = record.state.duplicate(true)
+		with_base.opening.airBases = [{"hex": target, "side": "axis", "level": 2}]
+		var without_base: Dictionary = record.state.duplicate(true)
+		without_base.opening.airBases = []
+		var base_delta := CampaignCombat._air_flak_site_modifier(with_base, data, target, "axis") \
+			- CampaignCombat._air_flak_site_modifier(without_base, data, target, "axis")
+		expect.call(base_delta == 2, "目标格 2 级空军基地使防空修正 +2")
 		var rows := DnieperMenu.build(record.state, {}, data, "soviet", target, "",
 			int(record.revision))
 		var action := {}

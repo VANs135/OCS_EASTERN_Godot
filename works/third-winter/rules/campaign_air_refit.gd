@@ -50,8 +50,14 @@ static func bases(state: Dictionary, side: String, data: Dictionary) -> Array:
 		if hex == "":
 			continue
 		var level := int(base.get("level", 0))
-		var strip: bool = base.get("strip") == true
-		var capacity := Airbase.refit_capacity(level, strip)
+		var strip_value: Variant = base.get("strip", null)
+		var strip := false
+		if strip_value is String:
+			strip = strip_value != ""
+		elif strip_value is bool:
+			strip = strip_value
+		var is_airstrip := strip and level <= 0
+		var capacity := Airbase.refit_capacity(level, is_airstrip)
 		if capacity <= 0:
 			continue
 		result.append({"key": hex, "kind": "hex", "hex": hex, "level": level,

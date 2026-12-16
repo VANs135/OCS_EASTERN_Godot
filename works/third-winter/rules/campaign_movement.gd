@@ -23,6 +23,7 @@ const SeriesTransport := preload("res://scripts/rules/series/transport_points.gd
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const ExitZones := preload("res://works/third-winter/rules/exit_zones.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
+const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const CampaignRailConversion := preload("res://works/third-winter/rules/campaign_rail_conversion.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
@@ -79,6 +80,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			and str(opening_cursor.get("phasing", "")) == actor:
 		# TTW 1.5b：第五个移动阶段开始时启用修好的桥；敌占桥端则清空进度。
 		CampaignVolga.begin_movement_phase(state, actor, data)
+		# TTW 1.4d：赫松渡轮对象须在移动阶段开始时位于渡口一端。
+		CampaignKherson.ensure_start(state, actor)
 	if reaction and kind != TYPE_MOVE:
 		return Result.failure("campaign_action_unavailable", "反应阶段只接地面移动与阶段收口")
 	if kind in [CampaignExtenders.FORM, CampaignExtenders.DISMANTLE,
@@ -127,7 +130,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	var path := []
 	for hex: Variant in raw_path:
 		path.append(str(hex))
-	var checked := check_stack(state, actor, unit_ids, path, data, reaction)
+	var free_move := bool(action.get("kesselFreeMove", false))
+	var checked := check_stack(state, actor, unit_ids, path, data, reaction, free_move)
 	if not checked.ok:
 		return Result.failure(str(checked.errorCode), str(checked.message))
 	# TTW 1.4a：苏军战斗单位首次进入伏尔加桥端时，轴心须当场选择炸或不炸。
@@ -236,27 +240,40 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			if CampaignRailConversion.is_repair_unit(entered_unit):
 				CampaignRailConversion.convert_entered(next, actor, unit_id, path,
 					movement_profile(entered_unit, data, false), data)
+	if free_move:
+		CampaignKessel.record_free_move(next, unit_ids, str(checked.get("kesselHq", "")))
 	return Result.success(next)
 
 
 ## 同格堆叠校验：每枚都走同一路线，各付各的 MP；任何一枚不合格整次拒绝。
 static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path: Array, data: Dictionary,
-		reaction: bool = false) -> Dictionary:
+		reaction: bool = false, free_move: bool = false) -> Dictionary:
 	var first_hex := ""
 	var enemy_combat := {}
 	var kherson_re := 0.0
 	var bridgehead_re := 0.0
 	var to := ""
 	var moves := {}
+	var kessel_hq := ""
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	# TTW 3.2b：Air Army HQ 标记直接拾取放置，不走普通 MA 路线。
 	if unit_ids.size() == 1:
 		var solo: Dictionary = units.get(str(unit_ids[0]), {})
-		if str(solo.get("kind", "")) == "air-army-hq":
+		if str(solo.get("kind", "")) == "air-army-hq" and not free_move:
 			return CampaignAirMission.check_move(state, actor, str(unit_ids[0]), path, data, reaction)
 		# TTW 2.2b：航空队 HQ 同样是移动阶段的拾取放置，不是普通地面移动。
-		if str(solo.get("kind", "")) == CampaignLuftflotte.KIND:
+		if str(solo.get("kind", "")) == CampaignLuftflotte.KIND and not free_move:
 			return CampaignLuftflotte.check_move(state, actor, str(unit_ids[0]), path, data, reaction)
+	if free_move:
+		var hq_candidates := CampaignKessel.hqs_for_path(state, data, path)
+		if hq_candidates.is_empty():
+			return _refuse("movement_kessel_distance", "Kessel 免费行军的每个进入格都须在 Kessel HQ 两格内")
+		for raw: Variant in hq_candidates:
+			if CampaignKessel.chain_hq_error(state, str(unit_ids[0]), str(raw)) == "":
+				kessel_hq = str(raw)
+				break
+		if kessel_hq == "":
+			return _refuse("kessel_free_daisy", "同一单位一回合只能受一个 Kessel HQ 的免费行军加成")
 	for unit_id: String in unit_ids:
 		var unit: Dictionary = units.get(unit_id, {})
 		if unit_ids.size() > 1 and CampaignExtenders.transport_on_board(unit, data):
@@ -266,9 +283,11 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 			first_hex = hex
 		elif hex != first_hex:
 			return _refuse("movement_stack_mixed", "整堆移动的单位必须在同一格")
-		var checked := check(state, actor, unit_id, path, data, reaction)
+		var checked := check(state, actor, unit_id, path, data, reaction, free_move)
 		if not checked.ok:
 			return checked
+		if free_move and kessel_hq != "" and str(checked.get("kesselHq", "")) != kessel_hq:
+			return _refuse("kessel_free_daisy", "同一单位一回合只能受一个 Kessel HQ 的免费行军加成")
 		moves[unit_id] = checked
 		enemy_combat = checked.enemyCombat
 		kherson_re += float(checked.get("khersonRe", 0.0))
@@ -300,7 +319,7 @@ static func check_stack(state: Dictionary, actor: String, unit_ids: Array, path:
 		return _refuse("movement_ferry_capacity", CampaignKherson.message("kherson_capacity"))
 	return {"ok": true, "to": to, "from": first_hex, "enemyCombat": enemy_combat, "ferryCharges": charges,
 		"khersonRe": kherson_re, "bridgeheadRe": bridgehead_re, "moves": moves,
-		"zocNegated": zoc_negated}
+		"zocNegated": zoc_negated, "kesselHq": kessel_hq}
 
 
 ## OCS 4.5b：抵消债在格上。整堆移动时把本次要走的战斗单位一起扣掉，看该格是否还留得下
@@ -347,7 +366,7 @@ static func scenario_bound_error(data: Dictionary, hex: String) -> String:
 
 ## 纯校验：视图的“移动到 X”与规则落地共用。
 static func check(state: Dictionary, actor: String, unit_id: String, path: Array, data: Dictionary,
-		reaction: bool = false) -> Dictionary:
+		reaction: bool = false, free_move: bool = false) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	if reaction:
 		if str(cursor.get("phase", "")) != "reaction":
@@ -441,6 +460,29 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		return _refuse("movement_weather", "解冻天气禁止移动")
 	if path.is_empty():
 		return _refuse("movement_path", "请选择移动路线")
+	var kessel_hq := ""
+	if free_move:
+		if actor != "axis" or reaction or str(cursor.get("phase", "")) != "movement" \
+				or str(cursor.get("phasing", "")) != actor \
+				or str(state.get("movementSegment", "")) != "movement":
+			return _refuse("movement_kessel_window", "Kessel 免费行军只在轴心本方移动段进行")
+		if transport:
+			return _refuse("movement_kessel_unit", "Kessel 免费行军不适用于运输算子/延补队")
+		if str(profile.get("mode", "")) not in ["combat", "move"] or mobility != "leg":
+			return _refuse("movement_kessel_unit", "Kessel 免费行军要求战斗/移动模式下的步行（Leg MA）单位")
+		if path.size() > 4:
+			return _refuse("movement_kessel_path", "Kessel 免费行军最多 4 格")
+		if CampaignKessel.further_east(data, origin_hex, str(path[path.size() - 1])):
+			return _refuse("movement_kessel_east", "Kessel 免费行军的终点不得比起始格更靠东")
+		var hq_candidates := CampaignKessel.hqs_for_path(state, data, path)
+		if hq_candidates.is_empty():
+			return _refuse("movement_kessel_distance", "Kessel 免费行军的每个进入格都须在 Kessel HQ 两格内")
+		for raw_hq: Variant in hq_candidates:
+			if CampaignKessel.chain_hq_error(state, unit_id, str(raw_hq)) == "":
+				kessel_hq = str(raw_hq)
+				break
+		if kessel_hq == "":
+			return _refuse("kessel_free_daisy", "同一单位一回合只能受一个 Kessel HQ 的免费行军加成")
 	var facts := CampaignSupply.facts(data, actor, units, state.get("opening", {}).get("hexControl", {}))
 	var enemy_combat := {}
 	for hex: Variant in facts.get("enemyCombat", []):
@@ -537,7 +579,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		# TTW 1.4d：赫松永久铁路渡轮。大河在 dry 时对非步行单位是"不可通行"，
 		# 渡轮是例外：移动面单位整车过河，但必须整段只走这一跨，且双向合计 ≤3 RE。
 		if CampaignKherson.is_edge(from, to):
+			if free_move:
+				return _refuse("movement_kessel_ferry", "Kessel 免费行军不能借赫松铁路渡轮过河")
 			if prior_spent > 0.0 or CampaignKherson.ferried(state, unit_id):
+				return _refuse("kherson_route", CampaignKherson.message("kherson_route"))
+			if not CampaignKherson.started_with_unit(state, actor, unit_id, from):
 				return _refuse("kherson_route", CampaignKherson.message("kherson_route"))
 			var verdict := CampaignKherson.check_crossing(state, unit, profile, facts, index, path.size())
 			if verdict != "":
@@ -552,8 +598,12 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 		var step: Variant
 		if CampaignVolga.is_volga(graph, from, to):
 			step = CampaignVolga.crossing_cost(state, graph, actor, from, to, mobility, weather, data)
-			# TTW 4.3：无桥可过时，满足兵种/追溯的苏军步兵可走桥头堡，按 All 成本过河。
-			if step == null:
+			if free_move:
+				# TTW 2.3a(B)：未架桥或 Normal 状态 Volga 级河不能靠 Kessel 免费行军通过。
+				if step == null or step is String:
+					return _refuse("movement_kessel_volga", "未架桥或 Normal 级 Volga 河不能靠 Kessel 免费行军通过")
+			elif step == null:
+				# TTW 4.3：无桥可过时，满足兵种/追溯的苏军步兵可走桥头堡，按 All 成本过河。
 				var bridgehead := CampaignBridgehead.crossing_allowed(state, data, unit, from)
 				if bridgehead.ok:
 					step = "all"
@@ -576,7 +626,16 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 			if CampaignVolga.ferry_capacity_error(state, ferry_charges) != "":
 				return _refuse("movement_ferry_capacity", "该渡口河岸本阶段已满 3 RE")
 		# OCS 地面移动：第一步不够付时可耗尽剩余 MP，但只能停在那一格。
-		if step is String:
+		if free_move:
+			if step is String:
+				must_stop = true
+				if not last:
+					return _refuse("movement_kessel_stop", "Kessel 免费行军须在 All 成本格/格边停下")
+			if zoc.has(to):
+				must_stop = true
+				if not last:
+					return _refuse("movement_kessel_zoc", "Kessel 免费行军进入未抵消敌 ZOC 必须停下")
+		elif step is String:
 			if not last:
 				return _refuse("movement_crossing", "该横渡必须作为路线终点")
 			spent = allowance
@@ -590,11 +649,11 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 				return _refuse("movement_must_stop", "最低移动只能走到该格")
 		else:
 			spent += float(step)
-		if mobility == "wheel" and zoc.has(to):
+		if not free_move and mobility == "wheel" and zoc.has(to):
 			must_stop = true
 			if not last:
 				return _refuse("movement_zoc", "轮式单位进入敌方控制区必须停下")
-		if spent >= allowance:
+		if not free_move and spent >= allowance:
 			must_stop = true
 			if not last:
 				return _refuse("movement_must_stop", "移动力已用尽")
@@ -617,7 +676,7 @@ static func check(state: Dictionary, actor: String, unit_id: String, path: Array
 	return {"ok": true, "spent": spent, "to": from, "from": origin_hex,
 		"enemyCombat": enemy_combat, "khersonRe": kherson_re,
 		"bridgeheadRe": bridgehead_re, "zocNegated": negated,
-		"stopped": must_stop, "ferryCharges": ferry_charges}
+		"stopped": must_stop, "ferryCharges": ferry_charges, "kesselHq": kessel_hq}
 
 
 ## OCS 5.7：预备在普通移动阶段只走 1/4 MA；5.7b：反应阶段已释放预备走 1/2 MA。
@@ -743,7 +802,10 @@ static func _ferry_supply(state: Dictionary, actor: String, action: Dictionary,
 	var next: Dictionary = state.duplicate(true)
 	if not CampaignSupply.debit_dump(next, actor, from, tokens):
 		return _refuse("kherson_supply", "该格没有足够的补给可以渡运")
+	if CampaignKherson.supply_start_error(state, actor, from, tokens):
+		return _refuse("kherson_route", CampaignKherson.message("kherson_route"))
 	CampaignSupply.credit_dump(next, actor, to, tokens)
+	CampaignKherson.note_supply_moved(next, actor, from, tokens)
 	CampaignKherson.settle(next, re, [])
 	return Result.success(next)
 

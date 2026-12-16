@@ -8,6 +8,7 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const LocalSession := preload("res://scripts/session/local_session.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignWeather := preload("res://works/third-winter/rules/campaign_weather.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -189,7 +190,7 @@ static func _check_no_event(expect: Callable, data: Dictionary) -> void:
 	view = session.view()
 	var close_row := _row_with(view.get("actions", []), "完成增援日程")
 	expect.call(not close_row.is_empty(), "日程结算完给关闭入口")
-	_assign_all_army_hqs(state)
+	_assign_all_army_hqs(state, data)
 	var closed: Dictionary = session.dispatch({"kind": "apply",
 		"key": str(close_row.get("key", ""))})
 	expect.call(closed.ok, closed.get("errorMessage", "增援日程可以关闭"))
@@ -276,12 +277,11 @@ static func _row_with(rows: Array, label: String) -> Dictionary:
 	return {}
 
 
-static func _assign_all_army_hqs(state: Dictionary) -> void:
+static func _assign_all_army_hqs(state: Dictionary, data: Dictionary) -> void:
 	var assignments: Dictionary = state.get("campaign", {}).get("frontAssignments", {})
 	for unit_id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[unit_id]
-		if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "hq" \
-				and str(unit.get("hqKind", "")) == "army" and str(unit.get("hex", "")) != "":
+		if FrontBarrage.is_army_hq_for(data, unit):
 			assignments[unit_id] = 1
 	state["campaign"]["frontAssignments"] = assignments
 

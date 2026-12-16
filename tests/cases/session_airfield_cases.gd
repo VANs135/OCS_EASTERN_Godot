@@ -127,29 +127,29 @@ static func _refusals(ctx: Dictionary, bundle: Dictionary, state: Dictionary) ->
 	var short := _submit(poor, bundle, {"type": "work-airfield", "operation": "build",
 		"hex": BUILD_HEX, "unitIds": [HQ], "payments": [{"dumpId": DUMP, "tokens": 3}]})
 	expect.call(not short.ok and short.get("errorCode") == "airfield_cost", "费用不足 4T 拒绝新建")
-	var strip := _submit(state, bundle, {"type": "work-airfield", "operation": "build-strip",
+	var strip_pool: Array = bundle.get("view", {}).get("airstrips", [])
+	expect.call(strip_pool.size() == 6, "08 数据包带六枚简易跑道标记")
+	var exhausted: Dictionary = state.duplicate(true)
+	for index in strip_pool.size():
+		exhausted["airBases"].append({"hex": "dummy%d.1" % index, "side": "axis",
+			"level": 0, "strip": str((strip_pool[index] as Dictionary).get("definition", ""))})
+	var strip := _submit(exhausted, bundle, {"type": "work-airfield", "operation": "build-strip",
 		"hex": BUILD_HEX, "unitIds": [HQ], "payments": [{"dumpId": DUMP, "tokens": 1}]})
 	expect.call(not strip.ok and strip.get("errorCode") == "airfield-strip-pool-empty",
-		"实库无跑道标记池时拒绝修跑道（数据缺口）")
+		"六枚跑道标记全在盘上时拒绝再修跑道")
 
 
-## 修跑道：注入标记目录后 1T、写回 level 0 的跑道记录。真实数据包缺该目录，缺口另行登记。
+## 修跑道：08 共享跑道库 6 枚、1T、写回 level 0 的跑道记录。
 static func _strip(ctx: Dictionary, bundle: Dictionary, state: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var data: Dictionary = bundle.duplicate(true)
-	var catalog: Dictionary = data.get("view", {}).get("catalog", {})
-	var definitions: Dictionary = catalog.get("definitions", {})
-	definitions["strip:1"] = {"kind": "marker", "source": {"name": "Air Strip 1"}}
-	catalog["definitions"] = definitions
-	data.view["catalog"] = catalog
-	var res := _submit(state, data, {"type": "work-airfield", "operation": "build-strip",
+	var res := _submit(state, bundle, {"type": "work-airfield", "operation": "build-strip",
 		"hex": BUILD_HEX, "unitIds": [HQ], "payments": [{"dumpId": DUMP, "tokens": 1}]})
 	expect.call(bool(res.get("ok", false)), "修跑道经会话入口成功 · " + str(res.get("errorCode", "")))
 	if not res.get("ok", false):
 		return
 	var next: Dictionary = res.value.record.state
 	var base := _base_at(next, BUILD_HEX)
-	expect.call(int(base.get("level", 0)) == 0 and str(base.get("strip", "")) == "strip:1",
+	expect.call(int(base.get("level", 0)) == 0 and str(base.get("strip", "")) == "marker:id:4409",
 		"跑道以 level 0 与标记身份写回")
 	expect.call(int(next.get("dumps", {}).get(DUMP, {}).get("tokens", 0)) == 15, "修跑道支走 1T")
 
