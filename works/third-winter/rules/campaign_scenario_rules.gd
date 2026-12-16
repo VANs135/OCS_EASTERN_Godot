@@ -46,6 +46,31 @@ static func relocation(data: Dictionary) -> Dictionary:
 	return rule if rule is Dictionary else {}
 
 
+## 剧本给苏军空军集团军划的列号分区（08 p.53：2 空军军 ≤s8.xx、5 空军军 ≥s9.xx）。
+## 没有登记该条的剧本一律返回空字典，等于不加分区限制。
+static func air_army_columns(data: Dictionary) -> Dictionary:
+	var rule: Variant = _entry(data).get("airArmyColumns")
+	if not rule is Dictionary:
+		return {}
+	var bounds: Variant = (rule as Dictionary).get("bounds")
+	return bounds if bounds is Dictionary else {}
+
+
+## 按分区判定飞机能否在该格执行任务。返回空字符串表示放行，否则返回拒绝码。
+static func air_army_column_refusal(data: Dictionary, army: String, column: int) -> String:
+	var bounds := air_army_columns(data)
+	if bounds.is_empty() or army == "":
+		return ""
+	var limit: Variant = bounds.get(army)
+	if not limit is Dictionary:
+		return ""
+	if (limit as Dictionary).has("maxColumn") and column <= int((limit as Dictionary).get("maxColumn")):
+		return ""
+	if (limit as Dictionary).has("minColumn") and column >= int((limit as Dictionary).get("minColumn")):
+		return ""
+	return "ttw:air-army-column"
+
+
 ## 剧本锁死在地的算子（07 p.52：A1.30/A2.17 在战区外按正常空军基地对待，
 ## 但 Luftflotte 4 HQ 不得移动）。返回空字符串表示可以动。
 static func immobile_error(data: Dictionary, unit: Dictionary) -> String:

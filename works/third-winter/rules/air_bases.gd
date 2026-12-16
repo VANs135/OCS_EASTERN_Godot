@@ -11,6 +11,7 @@ const SeriesAirMission := preload("res://scripts/rules/series/air_mission.gd")
 const SeriesAircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Result := preload("res://scripts/core/result.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 
 ## 14.11：转场可用两倍印刷航程。
 const BASE_TRANSFER_RANGE_MULTIPLIER := SeriesAircraft.TRANSFER_RANGE_MULTIPLIER
@@ -168,9 +169,12 @@ static func return_options(state: Dictionary, side: String, id: String, data: Di
 	return options
 
 
-## 苏军 Air Army 分区（TTW 3.2a/3.2c–d 与 Q08）：2 集团军限 1–8 列，5 集团军限 9 列以后。
+## 苏军空军任务门禁：3.2a 禁低空扫射（hip shoot）、3.2d 不同集团军不得混编；
+## 剧本另给列号分区时（08 p.53：2 集团军 ≤s8.xx、5 集团军 ≥s9.xx）按剧本数据判，
+## 没登记的剧本不加分区，独立飞机（无 stripe）始终不限。
 ## 返回 null 表示放行，否则返回拒绝码。
-static func soviet_restriction(mission: String, profiles: Array, target: Dictionary) -> Variant:
+static func soviet_restriction(mission: String, profiles: Array, target: Dictionary,
+		data: Dictionary) -> Variant:
 	if mission == "hip-shoot":
 		return "ttw:3.2a"
 	var armies := {}
@@ -180,15 +184,15 @@ static func soviet_restriction(mission: String, profiles: Array, target: Diction
 			armies[str(army)] = true
 	if armies.size() > 1:
 		return "ttw:3.2d"
-	if str(target.get("kind", "")) != "hex":
+	if armies.is_empty() or str(target.get("kind", "")) != "hex":
+		return null
+	if CampaignScenarioRules.air_army_columns(data).is_empty():
 		return null
 	var column := HexGrid.column(str(target.get("hex", "")))
 	for army: String in armies:
-		if army == "2" and column <= 8:
-			continue
-		if army == "5" and column >= 9:
-			continue
-		return "ttw:scenario-8:p53"
+		var refusal := CampaignScenarioRules.air_army_column_refusal(data, army, column)
+		if refusal != "":
+			return refusal
 	return null
 
 

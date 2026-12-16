@@ -7,6 +7,8 @@ extends RefCounted
 
 const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
+const ScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
+const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 
 const S08 := "08-korsun-pocket"
 
@@ -18,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_front_posture(expect)
 	_test_barrage_markers(expect)
 	_test_random_events(expect)
+	_test_air_army_columns(expect)
 	_test_overlay(expect)
 
 
@@ -75,6 +78,40 @@ static func _test_random_events(expect: Callable) -> void:
 		"08 拒绝其他普通事件")
 	expect.call(_code(ScenarioJudges.scorpion_random_event_refusal({"category": "campaign", "roll": 41})) == "s08:random-event",
 		"08 拒绝战役随机事件")
+
+
+## TTW S08 p.53 — 2 空军军只在 s8.xx 列（含）以西、5 空军军只在 s9.xx 列（含）以东执行任务；
+## 独立飞机全图任意。分区是剧本数据，未登记分区的剧本不加此限制。
+static func _test_air_army_columns(expect: Callable) -> void:
+	var data := {"view": {"scenario": {"id": S08}}}
+	var other := {"view": {"scenario": {"id": "01-dnepr-battles"}}}
+	var second := {"airArmy": "2"}
+	var fifth := {"airArmy": "5"}
+	var independent := {"airArmy": null}
+	expect.call(ScenarioRules.air_army_column_refusal(data, "2", 8) == "", "08 2 空军军在西侧 s8 列放行")
+	expect.call(ScenarioRules.air_army_column_refusal(data, "2", 9) == "ttw:air-army-column",
+		"08 2 空军军越到 s9 列被拒")
+	expect.call(ScenarioRules.air_army_column_refusal(data, "5", 9) == "", "08 5 空军军在东侧 s9 列放行")
+	expect.call(ScenarioRules.air_army_column_refusal(data, "5", 8) == "ttw:air-army-column",
+		"08 5 空军军越到 s8 列被拒")
+	expect.call(ScenarioRules.air_army_column_refusal(data, "", 3) == "", "08 独立飞机不受列号分区限制")
+	expect.call(ScenarioRules.air_army_columns(other).is_empty(), "未登记分区的剧本不加空军分区")
+	expect.call(ScenarioRules.air_army_column_refusal(other, "2", 9) == "",
+		"其他剧本的 2 空军军不受 08 分区约束")
+	expect.call(AirBases.soviet_restriction("fighter-sweep", [second],
+		{"kind": "hex", "hex": "s9.13"}, data) == "ttw:air-army-column",
+		"08 任务入口拦截 2 空军军越界任务")
+	expect.call(AirBases.soviet_restriction("fighter-sweep", [fifth],
+		{"kind": "hex", "hex": "s8.13"}, data) == "ttw:air-army-column",
+		"08 任务入口拦截 5 空军军越界任务")
+	expect.call(AirBases.soviet_restriction("fighter-sweep", [independent],
+		{"kind": "hex", "hex": "s9.13"}, data) == null, "08 独立飞机任务入口放行")
+	expect.call(AirBases.soviet_restriction("fighter-sweep", [second],
+		{"kind": "hex", "hex": "s9.13"}, other) == null, "其他剧本不套用 08 分区")
+	expect.call(AirBases.soviet_restriction("fighter-sweep", [second, fifth],
+		{"kind": "hex", "hex": "s9.13"}, data) == "ttw:3.2d", "08 不同集团军不得混编")
+	expect.call(AirBases.soviet_restriction("hip-shoot", [independent],
+		{"kind": "hex", "hex": "s9.13"}, data) == "ttw:3.2a", "08 苏军不得低空扫射")
 
 
 static func _test_overlay(expect: Callable) -> void:

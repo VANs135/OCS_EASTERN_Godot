@@ -210,7 +210,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		if profile.get("tankBuster") == true and (not is_strike or kind == "trainbusting"):
 			return Result.failure("air_aircraft", "该机不适合本次任务")
 		if kind != "hip-shoot":
-			var restricted: Variant = AirBases.soviet_restriction(kind, [profile], target)
+			var restricted: Variant = AirBases.soviet_restriction(kind, [profile], target, data)
 			if restricted != null:
 				return Result.failure(str(restricted), "任务格超出该机所属空军集团军分区")
 		profiles.append(profile)
@@ -285,7 +285,7 @@ static func _offer_interception(state: Dictionary, mission: Dictionary, data: Di
 	var candidates: Array = []
 	for piece: Dictionary in patrol:
 		var profile := AirBases.profile_of(data, piece)
-		var restricted: Variant = AirBases.soviet_restriction("intercept", [profile], target)
+		var restricted: Variant = AirBases.soviet_restriction("intercept", [profile], target, data)
 		if restricted == null:
 			candidates.append(str(piece.get("id", "")))
 	var next: Dictionary = mission.duplicate(true)

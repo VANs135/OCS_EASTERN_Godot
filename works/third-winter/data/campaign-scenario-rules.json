@@ -2,6 +2,12 @@
   "schema": "ttw-campaign-scenario-rules-v1",
   "note": "只对单个剧本生效、又不在 5.0a 计分语义里的专规条目。格号用地图包的不补零写法。",
   "scenarios": {
+    "08-korsun-pocket": {
+      "airArmyColumns": {
+        "bounds": {"2": {"maxColumn": 8}, "5": {"minColumn": 9}},
+        "label": "2 空军军在 s8.xx 列（含）以西、5 空军军在 s9.xx 列（含）以东执行任务；独立空军不限（p.53）"
+      }
+    },
     "07-hubes-pocket": {
       "hqRelocation": {
         "side": "axis",
