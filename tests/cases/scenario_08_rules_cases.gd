@@ -9,6 +9,7 @@ const CompiledRuleset := preload("res://scripts/rules/series/contracts/compiled_
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const ScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
+const Reinforcement := preload("res://works/third-winter/rules/reinforcement.gd")
 
 const S08 := "08-korsun-pocket"
 
@@ -21,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_barrage_markers(expect)
 	_test_random_events(expect)
 	_test_air_army_columns(expect)
+	_test_variable_supply(expect)
 	_test_overlay(expect)
 
 
@@ -112,6 +114,29 @@ static func _test_air_army_columns(expect: Callable) -> void:
 		{"kind": "hex", "hex": "s9.13"}, data) == "ttw:3.2d", "08 不同集团军不得混编")
 	expect.call(AirBases.soviet_restriction("hip-shoot", [independent],
 		{"kind": "hex", "hex": "s9.13"}, data) == "ttw:3.2a", "08 苏军不得低空扫射")
+
+
+## TTW S08 p.53 — 可变补给表：苏军 2-5 = 5 SP、6-8 = 6 SP、9-12 = 7 SP；
+## 轴心 2-3 = 4 SP、4-10 = 5 SP、11-12 = 6 SP。
+static func _test_variable_supply(expect: Callable) -> void:
+	for total in [2, 3, 4, 5]:
+		expect.call(Reinforcement.variable_supply_sp("soviet", total) == 5,
+			"08 苏军 2d6 %d 得 5 SP" % total)
+	for total in [6, 7, 8]:
+		expect.call(Reinforcement.variable_supply_sp("soviet", total) == 6,
+			"08 苏军 2d6 %d 得 6 SP" % total)
+	for total in [9, 10, 11, 12]:
+		expect.call(Reinforcement.variable_supply_sp("soviet", total) == 7,
+			"08 苏军 2d6 %d 得 7 SP" % total)
+	for total in [2, 3]:
+		expect.call(Reinforcement.variable_supply_sp("axis", total) == 4,
+			"08 轴心 2d6 %d 得 4 SP" % total)
+	for total in [4, 7, 10]:
+		expect.call(Reinforcement.variable_supply_sp("axis", total) == 5,
+			"08 轴心 2d6 %d 得 5 SP" % total)
+	for total in [11, 12]:
+		expect.call(Reinforcement.variable_supply_sp("axis", total) == 6,
+			"08 轴心 2d6 %d 得 6 SP" % total)
 
 
 static func _test_overlay(expect: Callable) -> void:

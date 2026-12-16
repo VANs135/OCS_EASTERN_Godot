@@ -238,6 +238,14 @@ static func _finish_scheduled(state: Dictionary, actor: String, data: Dictionary
 	return _award_variable(state, actor, data.get("_reroll_probe"))
 
 
+## TTW S08 p.53 — 双方可变补给表：苏军 2d6 2-5=5 SP、6-8=6 SP、9-12=7 SP；
+## 轴心 2-3=4 SP、4-10=5 SP、11-12=6 SP。首回合双方都不收 SP。
+static func variable_supply_sp(side: String, total: int) -> int:
+	if side == "axis":
+		return 4 if total <= 3 else (5 if total <= 10 else 6)
+	return 5 if total <= 5 else (6 if total <= 8 else 7)
+
+
 ## TTW S08 p.53 — the printed variable table. The first turn awards nothing and draws no dice.
 static func _award_variable(state: Dictionary, actor: String, probe: RefCounted) -> Dictionary:
 	var window: Dictionary = state.window
@@ -256,12 +264,10 @@ static func _award_variable(state: Dictionary, actor: String, probe: RefCounted)
 		var faces: Array = draw.value.value.faces
 		dice = faces.duplicate()
 		var total := int(faces[0]) + int(faces[1])
+		sp = variable_supply_sp(actor, total)
 		if actor == "axis":
-			sp = 4 if total <= 3 else (5 if total <= 10 else 6)
 			pax = 1
 			alert = 1
-		else:
-			sp = 5 if total <= 5 else (6 if total <= 7 else 7)
 	var pending: Variant = null
 	var pool := _list(state.get("availableAlerts"))
 	if alert > 0 and not pool.is_empty():
