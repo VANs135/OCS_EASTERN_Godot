@@ -37,6 +37,7 @@ const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const GroundActivity := preload("res://works/third-winter/rules/ground_activity.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/front_barrage_markers.gd")
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏军"}
 const PHASE_NAMES := {
@@ -316,6 +317,9 @@ static func playing_choices(state: Dictionary, side: String, selection: Dictiona
 	if phase == "supply":
 		return _supply_choices(state, side, selection, data)
 	# OCS 2.2 — the closing command of each segment with no pending combat.
+	# 移动阶段收尾另有空军/海军轰炸环节：该环节只做轰炸，收口才进补给阶段。
+	if phase == "movement" and str(state.get("movementSegment", "")) == "barrage":
+		return [{"label": "结束空军/海军轰炸", "type": "complete-movement"}]
 	return [{"label": "结束" + str(PHASE_NAMES.get(phase, phase)), "type": "complete-" + phase}]
 
 
@@ -2461,6 +2465,62 @@ static func _append_barrage_menu(state: Dictionary, side: String, selection: Dic
 	if barrage != null and barrage is Dictionary:
 		_append_barrage_reply_menu(state, side, barrage, data, menu)
 	_append_barrage_declare_menu(state, side, selection, data, menu)
+	_append_front_barrage_menu(state, side, selection, data, menu)
+
+
+## TTW 3.4a — 空军/海军轰炸环节的方面军炮兵弹幕标记：摆放 / 免费齐射 / 收口翻面。
+static func _append_front_barrage_menu(state: Dictionary, side: String, selection: Dictionary,
+		data: Dictionary, menu: Array) -> void:
+	if not FrontBarrage.window_open(state, side) or state.get("barrage") != null:
+		return
+	var run: Dictionary = FrontBarrage.active(state)
+	if run.is_empty():
+		var target := str(selection.get("hex", ""))
+		if target.is_empty():
+			return
+		for row: Dictionary in FrontBarrage.markers(state):
+			if str(row.get("state", "")) != "ready":
+				continue
+			if not FrontBarrage.placement(state, side, data, target).ok:
+				continue
+			menu.append({"label": "放第%d方面军弹幕标记 @ %s" % [int(row.get("front", 0)), target],
+				"group": "方面军弹幕", "actions": [{"type": "declare-front-barrage",
+					"front": int(row.get("front", 0)), "target": target}]})
+		return
+	var center := str(run.get("center", ""))
+	var scope: Array = [center] + (data.view.get("mapGraph", {}).get("neighbors", {}).get(center, []) as Array)
+	var used: Array = Barrage.front_targets(state)
+	for hex: Variant in scope:
+		var target := str(hex)
+		if used.has(target) or used.size() >= FrontBarrage.RUN_TARGET_LIMIT:
+			continue
+		var batteries := _front_batteries(state, side, target, data)
+		if batteries.is_empty():
+			continue
+		menu.append({"label": "方面军弹幕 %s · %d 门 · 免补给" % [target, batteries.size()],
+			"group": "方面军弹幕", "actions": [{"type": "front-barrage-volley", "target": target,
+				"batteries": batteries}]})
+	menu.append({"label": "结束方面军弹幕（标记翻面）", "group": "方面军弹幕",
+		"actions": [{"type": "close-front-barrage"}]})
+
+
+## 3.4a 齐射炮组：战斗面炮兵、合起来能过通规齐射门槛；合成一组不行就逐门单列。
+static func _front_batteries(state: Dictionary, side: String, target: String, data: Dictionary) -> Array:
+	var singles: Array = []
+	for id: String in state.get("units", {}):
+		var unit: Dictionary = state.units[id]
+		if str(unit.get("side", "")) != side or not (unit.get("artillery") is Dictionary):
+			continue
+		var preview := Barrage.volley_preview(state, side, {"target": target, "batteries": [{"unitId": id}]},
+			data, true)
+		if preview.get("ok", false) == true:
+			singles.append({"unitId": id})
+	if singles.is_empty():
+		return []
+	var combined := Barrage.volley_preview(state, side, {"target": target, "batteries": singles}, data, true)
+	if combined.get("ok", false) == true and FrontBarrage.cluster_ok(state, side, singles, data):
+		return combined.value.get("batteries", singles)
+	return singles
 
 
 static func _append_barrage_reply_menu(state: Dictionary, side: String, barrage: Dictionary, data: Dictionary, menu: Array) -> void:

@@ -30,6 +30,15 @@ const TransportLoad := preload("res://works/third-winter/rules/transport_load.gd
 const StockRecovery := preload("res://works/third-winter/rules/stock_recovery.gd")
 const Extender := preload("res://works/third-winter/rules/extender.gd")
 const AirOperations := preload("res://works/third-winter/rules/air_operations.gd")
+const FrontBarrage := preload("res://works/third-winter/rules/front_barrage_markers.gd")
+
+## OCS v4.3 §2.2 — 移动阶段收尾的空军/海军轰炸环节只做轰炸：地面移动、突袭、构筑、运输与
+## 燃油投送都属于前面的移动环节，在该环节内一律拒绝（TTW 3.4a 的方面军弹幕标记在此花用）。
+## 翻面（set-ground-mode）不在此列：3.4a 要求炮组处于战斗面，而翻面在移动阶段内不耗 MP。
+const MOVEMENT_SEGMENT_COMMANDS := ["ground-move", "load-transport", "unload-transport",
+	"fuel-formation", "fuel-headquarters", "fuel-from-paused-transport", "repack-transport",
+	"fuel-formation-jansen", "declare-overrun", "continue-overrun-move", "work-hedgehog",
+	"work-airfield", "mark-reserve", "leave-reserve"]
 
 ## 空军任务的宣告与应答命令（src/match/scorpion-air-actions.ts）。
 const AIR_COMMANDS := ["launch-air-mission", "respond-interception", "choose-air-aborts",
@@ -78,6 +87,9 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 		return Result.failure("breakdown_absorb_pending", "须先完成段末拆分单位吸收")
 	if action.get("type") == "settle-capture":
 		return Capture.settle(state, actor, action, data)
+	if state.get("kind") == "playing" and str(state.get("movementSegment", "")) == "barrage" \
+			and str(action.get("type", "")) in MOVEMENT_SEGMENT_COMMANDS:
+		return Result.failure("movement_segment", "空军/海军轰炸环节只做轰炸，地面移动已在本阶段关闭")
 	# 空军任务宣告与应答（OCS 14.2f）：任务挂起期间其它命令一律先结算任务。
 	if str(action.get("type", "")) in AIR_COMMANDS:
 		return AirOperations.apply(state, actor, action, data)
@@ -196,6 +208,12 @@ static func _dispatch(state: Dictionary, actor: String, action: Dictionary, data
 	# OCS 15.2–15.4 空军基地/跑道施工：与环形工事同一移动阶段窗口，判定在通规 series。
 	if action.get("type") == "work-airfield":
 		return AirfieldWork.work(state, actor, action, data)
+	# TTW 3.4 — 方面军炮兵弹幕标记：放置（空军/海军轰炸环节）/ 免费齐射 / 收口翻面。
+	if action.get("type") in ["declare-front-barrage", "front-barrage-volley", "close-front-barrage"]:
+		var fronted := FrontBarrage.apply(state, actor, action, data)
+		if not fronted.ok:
+			return fronted
+		return AirOperations.finish_air_barrage(fronted.value)
 	# OCS 10.0 地面炮兵轰炸：声明 / 选地形 / 分配射击损失；空中轰炸共用同一条应答链。
 	if action.get("type") in ["declare-artillery-barrage", "choose-barrage-terrain", "assign-barrage-loss"]:
 		var applied := Barrage.apply(state, actor, action, data)
