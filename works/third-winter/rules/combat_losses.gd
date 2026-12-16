@@ -19,6 +19,32 @@ static func remaining(unit: Dictionary) -> int:
 	return StepLoss.remaining(unit)
 
 
+## 剧本册 08 p.53：轴心单位在“损失发生的那一刻”是否断补。
+## 战斗损失、损耗、炮兵/空中轰炸三种消灭路径共用这一口径。
+static func axis_out_of_trace(state: Dictionary, unit: Dictionary, data: Dictionary) -> bool:
+	if unit.is_empty() or str(unit.get("side", "")) != "axis":
+		return false
+	var position := SupplyPosition.position(state.get("units", {}), state.get("railControl", {}),
+		"axis", data)
+	var weather := str(state.get("turn", {}).get("weather", {}).get("ground", "dry"))
+	var graph: Dictionary = data.get("view", {}).get("mapGraph", {})
+	var network := SupplyTrace.network_for(data, graph, position, "axis", weather)
+	var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "wheel")))
+	return not network.has_trace(str(unit.get("hex", "")), mobility)
+
+
+## 剧本册 08 p.53：断补轴心单位每损失一步记 1 VP；账本与突然死亡判定与战斗损失同源。
+static func award_isolated_steps(state: Dictionary, steps: int) -> Dictionary:
+	if steps <= 0:
+		return state
+	var vp: int = int(state.get("arrival", {}).get("sovietVp", 0)) + steps
+	var arrival: Dictionary = state.get("arrival", {}).duplicate(true)
+	arrival["sovietVp"] = vp
+	state["arrival"] = arrival
+	state["victory"] = _sudden_death(int(state.get("turn", {}).get("number", 1)), vp)
+	return state
+
+
 ## §9.11c 军力损失分配校验：参战资格在本层核对，逐轮均摊判定在通规 combat_loss_order.gd。
 ## 返回 Result.success({ allocation: { unitId: steps } })。
 static func validate_loss_order(state: Dictionary, participants: Array, leader: String,
@@ -51,14 +77,7 @@ static func apply_losses(state: Dictionary, allocation: Dictionary, data: Dictio
 		var unit: Dictionary = current.get("units", {}).get(id, {})
 		if unit.is_empty():
 			return Result.failure("loss_unit", "承受损失的算子不在盘面：%s" % id)
-		var isolated_flag := false
-		if str(unit.get("side", "")) == "axis":
-			var position := SupplyPosition.position(current.get("units", {}),
-				current.get("railControl", {}), "axis", data)
-			var weather := str(current.get("turn", {}).get("weather", {}).get("ground", "dry"))
-			var network := SupplyTrace.network_for(data, data.get("view", {}).get("mapGraph", {}), position, "axis", weather)
-			var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "wheel")))
-			isolated_flag = not network.has_trace(unit.hex, mobility)
+		var isolated_flag := axis_out_of_trace(current, unit, data)
 		var lost: Dictionary = StepLoss.apply(current, {id: steps}, data)
 		if not lost.ok:
 			return lost

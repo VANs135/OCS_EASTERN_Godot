@@ -10,8 +10,13 @@ const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.
 const ScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
 const Reinforcement := preload("res://works/third-winter/rules/reinforcement.gd")
+const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
+const Barrage := preload("res://works/third-winter/rules/barrage.gd")
+const JsonFile := preload("res://scripts/data/json_file.gd")
 
 const S08 := "08-korsun-pocket"
+## 08 初设局面里撤掉轴心司令部后唯一断补的轴心战斗单位（残部夹具 base 状态）。
+const BARRAGE_VP_UNIT := "setup:land:id:4031:1"
 
 
 static func run(ctx: Dictionary) -> void:
@@ -23,6 +28,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_random_events(expect)
 	_test_air_army_columns(expect)
 	_test_variable_supply(expect)
+	_test_barrage_vp(expect)
 	_test_overlay(expect)
 
 
@@ -137,6 +143,61 @@ static func _test_variable_supply(expect: Callable) -> void:
 	for total in [11, 12]:
 		expect.call(Reinforcement.variable_supply_sp("axis", total) == 6,
 			"08 轴心 2d6 %d 得 6 SP" % total)
+
+
+## TTW S08 p.53 — 断补轴心单位每损失一步记 1 VP，含“任何原因（损耗、轰炸、战斗）”。
+## 战斗/损耗口径已由战斗损失与残部用例看住，本用例专钉炮兵轰炸口径。
+static func _test_barrage_vp(expect: Callable) -> void:
+	var fixture: Dictionary = _document("works/third-winter/data/packs/08-remnant-gen.json")
+	var bundle: Dictionary = _document("works/third-winter/data/packs/08-opening-data.json")
+	if fixture.is_empty() or bundle.is_empty():
+		expect.call(false, "08 轰炸 VP 用例可读夹具")
+		return
+	var scenarios: Array = fixture.get("scenarios", [])
+	var base: Dictionary = (scenarios[0].get("base", {}) as Dictionary).duplicate(true)
+	var hex := str(base.get("units", {}).get(BARRAGE_VP_UNIT, {}).get("hex", ""))
+	expect.call(hex != "", "08 轰炸 VP · 夹具含受测单位")
+	if hex == "":
+		return
+	var in_trace := _barrage_pending(base, hex)
+	expect.call(not CombatLosses.axis_out_of_trace(in_trace, in_trace.units[BARRAGE_VP_UNIT], bundle),
+		"08 轰炸 VP · 基准局面该单位在补给内")
+	var supplied: Dictionary = Barrage.apply(in_trace, "axis", _barrage_allocation(), bundle)
+	expect.call(supplied.ok, "08 轰炸 VP · 在补给内轰炸损失落地")
+	if supplied.ok:
+		expect.call(int(supplied.value.arrival.get("sovietVp", 0)) == 0,
+			"08 轰炸 VP · 在补给内损失不记苏军 VP")
+	var cut := _barrage_pending((scenarios[0].get("base", {}) as Dictionary).duplicate(true), hex)
+	for id: String in cut.units.keys():
+		if str(cut.units[id].get("side", "")) == "axis" and id.find(":hq:") != -1:
+			cut.units.erase(id)
+	expect.call(CombatLosses.axis_out_of_trace(cut, cut.units.get(BARRAGE_VP_UNIT, {}), bundle),
+		"08 轰炸 VP · 撤掉轴心司令部后该单位断补")
+	var starved: Dictionary = Barrage.apply(cut, "axis", _barrage_allocation(), bundle)
+	expect.call(starved.ok, "08 轰炸 VP · 断补轰炸损失落地")
+	if starved.ok:
+		expect.call(int(starved.value.arrival.get("sovietVp", 0)) == 1,
+			"08 轰炸 VP · 断补轰炸打光一步记 1 VP")
+		expect.call(not starved.value.units.has(BARRAGE_VP_UNIT),
+			"08 轰炸 VP · 一步单位被轰炸打光离场")
+		expect.call(starved.value.get("barrage", {}) == null, "08 轰炸 VP · 结算后清空待决轰炸")
+
+
+static func _barrage_pending(state: Dictionary, hex: String) -> Dictionary:
+	state["barrage"] = {"target": hex, "defender": "axis", "batteries": [], "strength": 10.0,
+		"initialColumn": 0, "cost": 0, "hedgehog": 0, "roll": {"loss": 1}, "lossesDue": 1}
+	return state
+
+
+static func _barrage_allocation() -> Dictionary:
+	return {"type": "assign-barrage-loss", "allocation": [{"unitId": BARRAGE_VP_UNIT, "steps": 1}]}
+
+
+static func _document(rel: String) -> Dictionary:
+	var read: Dictionary = JsonFile.read("res://" + rel)
+	if not read.get("ok", false):
+		return {}
+	return read.value.document
 
 
 static func _test_overlay(expect: Callable) -> void:

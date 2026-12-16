@@ -13,6 +13,7 @@ const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
 const StepLoss := preload("res://scripts/rules/series/step_loss.gd")
+const CombatLosses := preload("res://works/third-winter/rules/combat_losses.gd")
 const Stacking := preload("res://works/third-winter/rules/stacking.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
@@ -342,10 +343,16 @@ static func _assign_loss(state: Dictionary, actor: String, barrage: Dictionary, 
 		if loss_candidates is Array and not (loss_candidates as Array).has(uid):
 			return Result.failure("barrage_allocation", "反坦克损失须由最高战斗模式强度的合格单位承受")
 		allocation_map[uid] = steps
+	## 剧本册 08 p.53：断补轴心单位每损失一步记 1 VP，含轰炸消灭（口径同战损）。
+	var isolated_steps := 0
+	for uid: String in allocation_map:
+		if CombatLosses.axis_out_of_trace(state, defenders.get(uid, {}), data):
+			isolated_steps += int(allocation_map[uid])
 	var settled := state.duplicate(true)
 	var applied := StepLoss.apply(settled, allocation_map, data)
 	if not applied.ok:
 		return applied
+	settled = CombatLosses.award_isolated_steps(applied.value, isolated_steps)
 	return Result.success(_finish_barrage(settled))
 
 
