@@ -38,6 +38,7 @@ const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const GroundActivity := preload("res://works/third-winter/rules/ground_activity.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/front_barrage_markers.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏军"}
 const PHASE_NAMES := {
@@ -2479,20 +2480,25 @@ static func _append_front_barrage_menu(state: Dictionary, side: String, selectio
 		if target.is_empty():
 			return
 		for row: Dictionary in FrontBarrage.markers(state):
+			var front := int(row.get("front", 0))
 			if str(row.get("state", "")) != "ready":
 				continue
-			if not FrontBarrage.placement(state, side, data, target).ok:
+			if not FrontBarrage.placement(state, side, data, target, front).ok:
 				continue
-			menu.append({"label": "放第%d方面军弹幕标记 @ %s" % [int(row.get("front", 0)), target],
+			menu.append({"label": "放第%d方面军弹幕标记 @ %s" % [front, target],
 				"group": "方面军弹幕", "actions": [{"type": "declare-front-barrage",
-					"front": int(row.get("front", 0)), "target": target}]})
+					"front": front, "target": target}]})
 		return
 	var center := str(run.get("center", ""))
+	var front := int(run.get("front", 0))
 	var scope: Array = [center] + (data.view.get("mapGraph", {}).get("neighbors", {}).get(center, []) as Array)
 	var used: Array = Barrage.front_targets(state)
 	for hex: Variant in scope:
 		var target := str(hex)
 		if used.has(target) or used.size() >= FrontBarrage.RUN_TARGET_LIMIT:
+			continue
+		# 分界两侧的相邻格（s8.xx ↔ s9.xx）不在该方面军空军集团军分区内，不给入口。
+		if CampaignScenarioRules.front_column_refusal(data, front, target) != "":
 			continue
 		var batteries := _front_batteries(state, side, target, data)
 		if batteries.is_empty():

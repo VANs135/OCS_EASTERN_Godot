@@ -18,12 +18,16 @@ extends RefCounted
 ## in Offensive Posture throughout this scenario (1st and 2nd Ukrainian Fronts)」——因此「方面军
 ## 在进攻姿态」「HQ 隶属该方面军并在其指挥半径内」两条件在 08 内恒真，落库口径收缩为：
 ## 目标格邻接苏军战斗单位 + 在某支在图苏军司令部的投送距离内。标记数两枚（每方面军一枚）且
-## 「may only be used on Turn 1」。8 回合的剧本内 9 回合轮转不可能转回，故只登记 `readyTurn`，
-## 不设回收钩子。
+## 「may only be used on Turn 1」。
+## 08 没有方面军 HQ 可画边界，p.53 只给了空军集团军的列号分界（2 空军军＝第 1 乌克兰方面军
+## ≤ s8.xx；5 空军军＝第 2 乌克兰方面军 ≥ s9.xx），3.4a「对应方面军」的贴格边界沿用这条分界：
+## 方面军弹幕标记与它的免费齐射都只能落在该方面军空军集团军的列号分区内。
+## 8 回合的剧本内 9 回合轮转不可能转回，故只登记 `readyTurn`，不设回收钩子。
 
 const Result := preload("res://scripts/core/result.gd")
 const Barrage := preload("res://works/third-winter/rules/barrage.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
+const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
 const SeriesArtillery := preload("res://scripts/rules/series/artillery.gd")
 
@@ -105,7 +109,7 @@ static func place(state: Dictionary, actor: String, action: Dictionary, data: Di
 	var center := _hex_id(str(action.get("target", "")))
 	if not Barrage.map_has_hex(data, center):
 		return Result.failure("front_barrage_target", "弹幕标记须放在图上已有的格")
-	var placement := placement(state, actor, data, center)
+	var placement := placement(state, actor, data, center, front)
 	if not placement.ok:
 		return placement
 	var next := state.duplicate(true)
@@ -114,9 +118,13 @@ static func place(state: Dictionary, actor: String, action: Dictionary, data: Di
 	return Result.success(next)
 
 
-## 3.4a 放置限制：邻接苏军战斗单位，且在在图苏军司令部的投送距离内。
+## 3.4a 放置限制：在该方面军空军集团军的列号分区内（08 无方面军 HQ，分界沿用空军集团军），
+## 邻接苏军战斗单位，且在在图苏军司令部的投送距离内。
 ## 返回 Result.success(hqId)；不满足时给出失败原因。
-static func placement(state: Dictionary, actor: String, data: Dictionary, center: String) -> Dictionary:
+static func placement(state: Dictionary, actor: String, data: Dictionary, center: String,
+		front: int = 0) -> Dictionary:
+	if CampaignScenarioRules.front_column_refusal(data, front, center) != "":
+		return Result.failure("front_barrage_column", "该方面军的弹幕标记只可用在其空军集团军的列号分区内")
 	var graph: Dictionary = data.view.get("mapGraph", {})
 	var neighbors: Array = graph.get("neighbors", {}).get(center, [])
 	if neighbors.is_empty():
@@ -155,10 +163,14 @@ static func volley(state: Dictionary, actor: String, action: Dictionary, data: D
 		return Result.failure("front_barrage_pending", "先结算当前轰炸")
 	var target := _hex_id(str(action.get("target", "")))
 	var center := str(run.get("center", ""))
+	var front := int(run.get("front", 0))
 	var graph: Dictionary = data.view.get("mapGraph", {})
 	var scope: Array = [center] + (graph.get("neighbors", {}).get(center, []) as Array)
 	if not scope.has(target):
 		return Result.failure("front_barrage_scope", "只能轰炸标记格及其相邻格")
+	# 分界两侧相邻格（s8.xx ↔ s9.xx）：靶格也须留在该方面军空军集团军的列号分区内。
+	if CampaignScenarioRules.front_column_refusal(data, front, target) != "":
+		return Result.failure("front_barrage_column", "该方面军的弹幕标记只可用在其空军集团军的列号分区内")
 	var used: Array = Barrage.front_targets(state)
 	if used.has(target):
 		return Result.failure("front_barrage_scope", "该格本轮已经轰炸过")

@@ -7,6 +7,7 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const RULES_PATH := "res://works/third-winter/data/campaign-scenario-rules.json"
 const TYPE_RELOCATE_HQ := "relocate-campaign-hq"
@@ -69,6 +70,25 @@ static func air_army_column_refusal(data: Dictionary, army: String, column: int)
 	if (limit as Dictionary).has("minColumn") and column >= int((limit as Dictionary).get("minColumn")):
 		return ""
 	return "ttw:air-army-column"
+
+
+## 方面军 → 空军集团军 配对（08 p.53：「2nd Air Army (1st Ukrainian Front)」「5th Air Army
+## (2nd Ukrainian Front)」）。没有登记该条的剧本一律返回空字典。
+static func front_air_armies(data: Dictionary) -> Dictionary:
+	var rule: Variant = _entry(data).get("airArmyColumns")
+	if not rule is Dictionary:
+		return {}
+	var fronts: Variant = (rule as Dictionary).get("fronts")
+	return fronts if fronts is Dictionary else {}
+
+
+## 该方面军的炮兵弹幕标记能否用在某格：08 不用方面军 HQ，3.4a 的「对应方面军」边界
+## 改用同一空军集团军的列号分区。没有登记该条的剧本放行（返回空字符串）。
+static func front_column_refusal(data: Dictionary, front: int, hex: String) -> String:
+	var army := str(front_air_armies(data).get(str(front), ""))
+	if army == "":
+		return ""
+	return air_army_column_refusal(data, army, HexGrid.column(hex))
 
 
 ## 剧本锁死在地的算子（07 p.52：A1.30/A2.17 在战区外按正常空军基地对待，
