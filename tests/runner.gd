@@ -397,7 +397,8 @@ func _test_movement_commands(record: Dictionary, vector: Dictionary, data: Dicti
 			break
 	_reject_scorpion(record, data, "soviet", {"type": "ground-move", "unitId": fresh,
 		"path": [enemy_hex]}, "movement_blocked")
-	# The oracle closes the segment here and the supply window must match the TS trace book.
+	# OCS 4.3 §2.2：移动阶段收尾先进入空军/海军轰炸环节（TTW 3.4），再进补给阶段。
+	# oracle 修订 40＝关移动段、进入轰炸环节（再一道 complete-movement 才算关完）；41＝补给窗口打开。
 	var next_index := index + 1
 	var closed: Dictionary = vector.records.get(str(next_index), {})
 	if closed.is_empty():
@@ -409,8 +410,21 @@ func _test_movement_commands(record: Dictionary, vector: Dictionary, data: Dicti
 	_expect(opened.ok, "08 原生结束移动 %s" % opened.get("errorMessage", ""))
 	if not opened.ok:
 		return
-	_compare_supply(opened.value.record.state, closed.state, "08 原生补给窗口修订 %d" % next_index)
-	_compare_view_at(opened.value.record, vector, data, "08 原生补给视图修订 %d" % next_index)
+	_compare_movement(opened.value.record.state, closed.state, "08 原生空军/海军轰炸环节修订 %d" % next_index)
+	_compare_view_at(opened.value.record, vector, data, "08 原生空军/海军轰炸视图修订 %d" % next_index)
+	var supply_index := next_index + 1
+	var supply_record: Dictionary = vector.records.get(str(supply_index), {})
+	if supply_record.is_empty():
+		_expect(false, "08 补给阶段缺少 oracle 修订 %d" % supply_index)
+		return
+	var barrage_close: Dictionary = supply_record.receipts[supply_index - 1].action
+	opened = ScorpionMatch.submit(opened.value.record.duplicate(true), "soviet",
+		{"id": "close-%d" % supply_index, "expectedRevision": opened.value.record.revision, "action": barrage_close}, data)
+	_expect(opened.ok, "08 原生结束空军/海军轰炸 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	_compare_supply(opened.value.record.state, supply_record.state, "08 原生补给窗口修订 %d" % supply_index)
+	_compare_view_at(opened.value.record, vector, data, "08 原生补给视图修订 %d" % supply_index)
 	_test_supply_split(opened.value.record, data)
 	_test_supply_attrition(opened.value.record, data)
 	_test_supply_feed(opened.value.record, data)
@@ -424,8 +438,8 @@ func _test_movement_commands(record: Dictionary, vector: Dictionary, data: Dicti
 		"phase_command")
 	# Then the oracle checks attrition and closes the phase, one revision each.
 	var after_supply: Dictionary = opened.value.record
-	for offset in [2, 3, 4]:
-		var at: int = index + offset
+	for offset in [1, 2, 3]:
+		var at: int = supply_index + offset
 		var later: Dictionary = vector.records.get(str(at), {})
 		if later.is_empty():
 			_expect(false, "08 后勤阶段缺少 oracle 修订 %d" % at)
@@ -439,10 +453,10 @@ func _test_movement_commands(record: Dictionary, vector: Dictionary, data: Dicti
 		after_supply = settled.value.record
 		_compare_supply(after_supply.state, later.state, "08 原生 %s 修订 %d" % [str(step_action.get("type")), at])
 		_compare_view_at(after_supply, vector, data, "08 原生 %s 视图修订 %d" % [str(step_action.get("type")), at])
-		if offset == 2:
+		if offset == 1:
 			_reject_scorpion(after_supply, data, "soviet", {"type": "check-attrition"},
 				"supply_allocation")
-	# Combat and exploitation have no oracle past revision 43, so only the invariants are asserted:
+	# Combat and exploitation have no oracle past revision 44, so only the invariants are asserted:
 	# each close advances the cursor, clears the movement books and leaves the cleanup rollover refused.
 	after_supply = _phase_close(after_supply, data, "complete-combat", "exploitation")
 	after_supply = _phase_close(after_supply, data, "complete-exploitation", "cleanup")

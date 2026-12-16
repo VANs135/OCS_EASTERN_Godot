@@ -915,6 +915,7 @@ static func _build_data(fixture: Dictionary) -> Dictionary:
 	var slice: Dictionary = fixture.get("data", {})
 	var view: Dictionary = slice.get("view", {})
 	return {
+		"scenarioId": str(fixture.get("scenarioId", "")),
 		"view": {"mapGraph": view.get("mapGraph", {}), "catalog": view.get("catalog", {}),
 			"supplySources": view.get("supplySources", {}), "dates": view.get("dates", []),
 			"arrivals": view.get("arrivals", []),
