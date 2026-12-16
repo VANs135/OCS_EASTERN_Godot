@@ -100,7 +100,9 @@ static func can_barrage(input: Dictionary) -> Dictionary:
 		return _reject("10.0e-A", "hex_already_barraged")
 
 	var phase := str(input.get("phase", ""))
-	if not phase_allows(kind, phase):
+	# 作品层专规可显式豁免阶段窗口（TTW 3.4a：方面军炮兵弹幕标记在空军/海军轰炸环节开火）。
+	var phase_exempt: bool = input.get("phase_exempt") == true
+	if not phase_exempt and not phase_allows(kind, phase):
 		return _reject("10.0e-D" if kind == "artillery" else "10.0e-C",
 			"wrong_phase_for_%s:%s" % [kind, phase])
 
@@ -108,7 +110,7 @@ static func can_barrage(input: Dictionary) -> Dictionary:
 	var segment := str(input.get("segment", ""))
 	var in_movement_step := segment != "" \
 		and (segment.ends_with(".modeAndMovement") or segment.ends_with(".movement"))
-	if in_movement_step and not (kind == "air" and hip_shoot):
+	if not phase_exempt and in_movement_step and not (kind == "air" and hip_shoot):
 		return _reject("10.0", "movement_segment_only_hip_shoot")
 
 	# §10.0b：低空扫射必须有正确的观察员。

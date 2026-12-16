@@ -4,7 +4,8 @@ extends RefCounted
 ## 移植自 games/third-winter/src/match/scorpion-barrage.ts 的普通地面炮兵轰炸路径：
 ## `declare-artillery-barrage` / `choose-barrage-terrain` / `assign-barrage-loss` 三个动作。
 ## 本切片提供地面轰炸动作；设施轰炸表的读取与掷骰入口供 AirBarrage 的空军基地轰炸/运输破坏复用。
-## 不含：空中轰炸（scorpion-air-barrage.ts）、前沿轰炸（declare-front-barrage / ScorpionFrontBarrage）。
+## 不含：空中轰炸（scorpion-air-barrage.ts）。TTW 3.4a 方面军炮兵弹幕标记的免费齐射走
+## `declare_free_volley`（免补给、由专规豁免火炮阶段窗口），标记本身在 `front_barrage_markers.gd`。
 
 const Result := preload("res://scripts/core/result.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
@@ -55,10 +56,11 @@ static func target_units(state: Dictionary, side: String, at: String) -> Array:
 
 
 ## 只读预览：复用声明资格核查与齐射强度/列位/费用计算，供菜单草案列出合格炮兵与费用；不改盘面。
-static func volley_preview(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
+static func volley_preview(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
+		free: bool = false) -> Dictionary:
 	var fired: Array = _phase_battery_history(state)
 	var target := _hex_id(str(action.get("target", "")))
-	return _prepare_barrage(state, actor, action, data, fired, target)
+	return _prepare_barrage(state, actor, action, data, fired, target, {"free": free})
 
 
 ## OCS 10.0b 正确的观察员：相邻、本方、战斗单位、未装载于登陆艇。
@@ -139,7 +141,7 @@ static func _declare(state: Dictionary, actor: String, action: Dictionary, data:
 
 ## src/match/scorpion-barrage.ts `prepareBarrage`：资格核查、齐射强度合计与列位/费用。
 static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
-		fired: Array, target: String) -> Dictionary:
+		fired: Array, target: String, options: Dictionary = {}) -> Dictionary:
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase"))
 	var activity := _activity(state)
@@ -204,6 +206,7 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 		"kind": "artillery", "phase": phase, "total_value": strength,
 		"kinds": ["artillery"], "has_spotter": spotter,
 		"hex_already_barraged": _regular_targets(state).has(target),
+		"phase_exempt": options.get("free") == true,
 	})
 	if not gate.get("ok", false):
 		return Result.failure("barrage_phase",
@@ -222,6 +225,57 @@ static func _prepare_barrage(state: Dictionary, actor: String, action: Dictionar
 		"hedgehog": hedgehog,
 	}
 	return Result.success(barrage)
+
+
+## TTW 3.4a — 方面军炮兵弹幕标记驱动的**免费**齐射：专规明令「There is no supply cost for this
+## Barrage」，且该环节属移动阶段收尾的空军/海军轰炸环节，通规 10.0e-D 的火炮阶段窗口被专规开口子。
+## 其余全部照通规：射程/最低轰炸值/每格每阶段一次/同类型齐射/混编禁止。标记与轮转由
+## `front_barrage_markers.gd` 负责，这里只认 `front` 号以便轮次台账归属。
+static func declare_free_volley(state: Dictionary, actor: String, action: Dictionary, data: Dictionary,
+		scope: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if _acting_side(cursor) != actor:
+		return Result.failure("barrage_phase", "只能由当前行动方轰炸")
+	var target := _hex_id(str(action.get("target", "")))
+	if target == "":
+		return Result.failure("barrage_target", "轰炸目标格号无效")
+	var busy: bool = state.get("barrage") != null or state.get("combat") != null \
+		or (state.get("combatTargets", []) as Array).size() > 0
+	if busy:
+		return Result.failure("barrage_pending", "先结算当前轰炸或战斗")
+	if not _map_has_hex(data, target):
+		return Result.failure("barrage_target", "目标格不在图上")
+	var defender := "soviet" if actor == "axis" else "axis"
+	if target_units(state, defender, target).is_empty():
+		return Result.failure("barrage_target", "轰炸目标须有敌方战斗单位")
+	var fired: Array = _phase_battery_history(state)
+	var prepared := _prepare_barrage(state, actor, action, data, fired, target,
+		{"free": true, "front": int(scope.get("front", 0))})
+	if not prepared.ok:
+		return prepared
+	var barrage: Dictionary = prepared.value
+	barrage["cost"] = 0
+	barrage["free"] = true
+	barrage["front"] = int(scope.get("front", 0))
+	var free := state.duplicate(true)
+	free.barrage = barrage
+	return Result.success(free)
+
+
+## 本环节该方面军标记已经炸过的格（含正在结算的一发）。
+static func front_targets(state: Dictionary) -> Array:
+	var targets: Array = []
+	for entry: Dictionary in _phase_barrages(state):
+		if entry.get("front") == null:
+			continue
+		var at := str(entry.get("target", ""))
+		if not targets.has(at):
+			targets.append(at)
+	if state.get("barrage") is Dictionary and state.barrage.get("front") != null:
+		var flying := str(state.barrage.get("target", ""))
+		if not targets.has(flying):
+			targets.append(flying)
+	return targets
 
 
 # ---------- 被轰炸方应答 ----------

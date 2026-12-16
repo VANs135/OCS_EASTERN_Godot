@@ -36,9 +36,18 @@ static func complete_movement(state: Dictionary, actor: String, data: Dictionary
 	var stacked := Stacking.assert_phase_stacking(state, actor)
 	if not stacked.ok:
 		return stacked
+	# OCS v4.3 §2.2：移动阶段＝突围环节 → 移动环节 → 空军/海军轰炸环节（该环节通规不含火炮轰炸）。
+	# 第一道收口只关移动环节，转入轰炸环节；TTW 3.4a 的方面军炮兵弹幕标记在该环节花用。
+	if str(state.get("movementSegment", "")) != "barrage":
+		var closing := state.duplicate(true)
+		closing.movementSegment = "barrage"
+		closing.overrunMarch = null
+		closing.groundCaptureMove = null
+		return Result.success(closing)
 	var next := Reinforcement.advance(state.cursor, actor)
 	if next.is_empty() or str(next.get("phase")) != "supply":
 		return Result.failure("supply_transition", "无法进入补给阶段")
+	state.movementSegment = ""
 	state.cursor = next
 	state.overrunMarch = null
 	state.groundCaptureMove = null
