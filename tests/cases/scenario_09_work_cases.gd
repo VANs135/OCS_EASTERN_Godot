@@ -660,17 +660,28 @@ static func _test_artillery_and_air_support(expect: Callable) -> void:
 	facts.setup["airSupportThroughTurn"] = {"axis": 5, "soviet": 3}
 	facts.view.catalog.definitions["land:id:1"]["combatStats"] = {"barrage": 12, "range": 3}
 	facts.view.catalog.definitions["air:A"] = {"combatStats": {"bombing": 5, "range": 12}}
-	var record := _late_record(facts, "movement", "axis")
-	record.state["movementSegment"] = "barrage"
-	record.state.units["u-axis"]["hex"] = "D14.31"
-	record.state["supplyDumps"] = {"axis": {"D14.31": 5}, "soviet": {}}
-	record.state["pieces"] = [{"id": "air-A", "kind": "aircraft", "side": "axis", "active": true,
-		"definition": "air:A", "location": {"kind": "off-map-air"}}]
-	var battery := _submit(record, "axis", {"type": "declare-campaign-barrage", "target": "D14.30",
-		"batteries": [{"unitId": "u-axis"}], "supply": {"source": {"kind": "dump", "hex": "D14.31"}}}, facts, "barrage")
+	# OCS 10.0e-C/D：移动阶段的轰炸环节只准空军/海军，地面炮兵只能在战斗/反应/进击阶段射击。
+	var battery_record := _late_record(facts, "combat", "axis")
+	battery_record.state["lateTurnSegment"] = "shooting"
+	battery_record.state.units["u-axis"]["hex"] = "D14.31"
+	battery_record.state["supplyDumps"] = {"axis": {"D14.31": 5}, "soviet": {}}
+	var battery_action := {"type": "declare-campaign-barrage", "target": "D14.30",
+		"batteries": [{"unitId": "u-axis"}], "supply": {"source": {"kind": "dump", "hex": "D14.31"}}}
+	var wrong_phase := battery_record.duplicate(true)
+	wrong_phase.state.cursor["phase"] = "movement"
+	wrong_phase.state["movementSegment"] = "barrage"
+	var no_movement_artillery := _submit(wrong_phase, "axis", battery_action, facts, "barrage-movement")
+	expect.call(no_movement_artillery.get("errorCode") == "barrage_phase",
+		no_movement_artillery.get("errorMessage", "09 地面炮兵不能在移动轰炸环节射击"))
+	var battery := _submit(battery_record, "axis", battery_action, facts, "barrage")
 	expect.call(battery.ok and battery.value.record.state.barrage.cost == 1
 		and battery.value.record.state.supplyDumps.axis["D14.31"] == 4,
 		battery.get("errorMessage", "09 3T 轰炸表费减半后实扣 1T"))
+	var record := _late_record(facts, "movement", "axis")
+	record.state["movementSegment"] = "barrage"
+	record.state.units["u-axis"]["hex"] = "D14.31"
+	record.state["pieces"] = [{"id": "air-A", "kind": "aircraft", "side": "axis", "active": true,
+		"definition": "air:A", "location": {"kind": "off-map-air"}}]
 	var air := {"type": "declare-campaign-barrage", "target": "D14.30", "aircraft": ["air-A"]}
 	record.state.turn = 5
 	var launched := _submit(record, "axis", air, facts, "air")

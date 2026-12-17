@@ -20,6 +20,7 @@ const KirovogradMatch := preload("res://works/third-winter/scenarios/09-kirovogr
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -280,6 +281,9 @@ func _actor() -> String:
 		var capture_queue: Variant = _record.state.get("capturePending")
 		if capture_queue is Array and not (capture_queue as Array).is_empty():
 			return str((capture_queue[0] as Dictionary).get("owner", ""))
+		var air_pending := CampaignAirOperations.pending_actor(_record.state, _data)
+		if air_pending != "":
+			return air_pending
 		var pending: Variant = _record.state.get("barrage")
 		if pending is Dictionary and pending.get("kind") == "front":
 			return str(pending.defender)

@@ -83,13 +83,13 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 			return Result.failure("air_cargo_mode", "空运运力模式无效")
 	var carriers: Array = []
 	var selected_modes: Array = []
-	var capacity := 0
+	var capacity := 0.0
 	for index: int in flights.size():
 		var flight: Dictionary = flights[index]
 		var id := str(flight.get("id", ""))
 		var origin: Dictionary = flight.get("origin", {})
 		var profile: Dictionary = profiles[index]
-		var loading: bool = AirBases.at_base(origin, source) and float(profile.get("transport", 0)) > 0
+		var loading: bool = AirBases.at_base(origin, source) and float(profile.get("transport", 0)) > 0.0
 		var mode := str(modes.get(id, ""))
 		if mode.is_empty():
 			mode = "double-capacity" if loading and str(origin.get("kind", "")) == "off-map-air" else "normal"
@@ -102,13 +102,14 @@ static func load(state: Dictionary, side: String, target: Dictionary, action: Di
 		if loading:
 			carriers.append(id)
 			selected_modes.append({"id": id, "mode": mode})
-			capacity += int(floor(float(profile.get("transport", 0)) * int(limits.capacity)))
-	if capacity <= 0:
+			# OCS 14.9a/b：1/2T 运力须按原值合并（两架 1/2T = 1T），不能逐架向下取整。
+			capacity += float(profile.get("transport", 0)) * float(int(limits.capacity))
+	if capacity <= 0.0:
 		return Result.failure("air_cargo_capacity", "装载空军基地没有可用运输机")
-	var ground_tokens := 0
+	var ground_tokens := 0.0
 	for item: Dictionary in (ground.value.cargo as Array):
-		ground_tokens += int(item.get("tokens", 0))
-	if tokens + ground_tokens > capacity:
+		ground_tokens += float(item.get("tokens", 0))
+	if float(tokens) + ground_tokens > capacity + 0.000001:
 		return Result.failure("air_cargo_capacity", "货载超过运输机总运力")
 
 	var airlift := {"tokens": tokens, "source": source, "carriers": carriers,
@@ -132,26 +133,26 @@ static func cargo_options(ground: Array, tokens: int, capacity: float) -> Array:
 		return options
 	for mask in range(1 << count):
 		var kept: Array = []
-		var cost := 0
+		var cost := 0.0
 		for index in count:
 			if (mask & (1 << index)) == 0:
 				continue
 			var item: Dictionary = ground[index]
 			kept.append(str(item.get("id", "")))
-			cost += int(item.get("tokens", 0))
-		if float(cost) > capacity:
+			cost += float(item.get("tokens", 0))
+		if cost > capacity + 0.000001:
 			continue
-		var max_tokens := mini(tokens, int(floor(capacity - float(cost))))
+		var max_tokens := mini(tokens, int(floor(capacity - cost + 0.000001)))
 		for kept_tokens in range(max_tokens + 1):
-			var kept_cost := cost + kept_tokens
+			var kept_cost := cost + float(kept_tokens)
 			var valid := true
 			for index in count:
 				if (mask & (1 << index)) != 0:
 					continue
-				if float(kept_cost + int(ground[index].get("tokens", 0))) <= capacity:
+				if kept_cost + float(ground[index].get("tokens", 0)) <= capacity + 0.000001:
 					valid = false
 					break
-			if valid and kept_tokens < tokens and float(kept_cost + 1) <= capacity:
+			if valid and kept_tokens < tokens and kept_cost + 1.0 <= capacity + 0.000001:
 				valid = false
 			if valid:
 				options.append({"unitIds": kept, "tokens": kept_tokens, "cost": kept_cost})
@@ -187,8 +188,8 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 		var limits := mode_limits(mode)
 		if limits.is_empty():
 			continue
-		var capacity := int(floor(float(AirBases.profile_of(data, piece).get("transport", 0)) * int(limits.capacity)))
-		if capacity <= 0:
+		var capacity := float(AirBases.profile_of(data, piece).get("transport", 0)) * float(int(limits.capacity))
+		if capacity <= 0.0:
 			continue
 		at_destination.append(id)
 		capacities[id] = capacity
@@ -203,14 +204,14 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 		surviving_capacity += float(capacities[id])
 	var tokens := int(airlift.get("tokens", 0))
 	var ground: Array = airlift.get("ground", [])
-	var total_cargo := tokens
+	var total_cargo := float(tokens)
 	for item: Dictionary in ground:
-		total_cargo += int(item.get("tokens", 0))
+		total_cargo += float(item.get("tokens", 0))
 	var capacity := surviving_capacity
-	if surviving_capacity < float(total_cargo):
+	if surviving_capacity < total_cargo:
 		capacity = ceilf(surviving_capacity)
 	# 地面货载无法全装时先让玩家选择保留哪些单位（TS choose-cargo）；未选择时不能静默丢弃单位。
-	if not ground.is_empty() and capacity > 0.0 and float(total_cargo) > capacity and not decision.has("cargo"):
+	if not ground.is_empty() and capacity > 0.0 and total_cargo > capacity + 0.000001 and not decision.has("cargo"):
 		var all_ids: Array = []
 		for item: Dictionary in ground:
 			all_ids.append(str(item.get("id", "")))
@@ -225,9 +226,9 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 		kept_tokens = int(chosen.get("tokens", 0))
 	else:
 		for item: Dictionary in ground:
-			if capacity >= float(total_cargo):
+			if capacity + 0.000001 >= total_cargo:
 				kept_units.append(str(item.get("id", "")))
-		kept_tokens = mini(tokens, int(floor(capacity)))
+		kept_tokens = mini(tokens, int(floor(capacity + 0.000001)))
 	var retained := {}
 	for raw_id: Variant in kept_units:
 		var id := str(raw_id)
@@ -245,19 +246,19 @@ static func settle(state: Dictionary, side: String, target: Dictionary,
 	for item: Dictionary in ground:
 		if not retained.has(str(item.get("id", ""))):
 			lost_units.append(str(item.get("id", "")))
-	var kept_cost := kept_tokens
+	var kept_cost := float(kept_tokens)
 	for item: Dictionary in ground:
 		if retained.has(str(item.get("id", ""))):
-			kept_cost += int(item.get("tokens", 0))
+			kept_cost += float(item.get("tokens", 0))
 	if kept_tokens < 0 or kept_tokens > tokens:
 		return Result.failure("airlift_cargo", "保留的补给数量无效")
 	for item: Dictionary in ground:
 		var id := str(item.get("id", ""))
-		if not retained.has(id) and kept_cost + int(item.get("tokens", 0)) <= int(capacity):
+		if not retained.has(id) and kept_cost + float(item.get("tokens", 0)) <= capacity + 0.000001:
 			return Result.failure("airlift_cargo", "能装下的地面单位必须保留")
-	if kept_tokens < tokens and kept_cost + 1 <= int(capacity):
+	if kept_tokens < tokens and kept_cost + 1.0 <= capacity + 0.000001:
 		return Result.failure("airlift_cargo", "能装下的补给点必须保留")
-	if float(kept_cost) > capacity:
+	if kept_cost > capacity + 0.000001:
 		return Result.failure("airlift_cargo", "保留货载超过幸存运输机运力")
 
 	var staying_capacity := 0.0

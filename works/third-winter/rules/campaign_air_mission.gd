@@ -204,9 +204,10 @@ static func axis_range_error(state: Dictionary, data: Dictionary, target: String
 static func mission_error(state: Dictionary, data: Dictionary, actor: String, target: String,
 		aircraft_ids: Array, hip_shoot: bool = false) -> String:
 	# 3.2 整节只约束苏军方面军空军；轴心飞机不受 15 格与 Air Army 编组限制，
-	# 但受 2.2c 的 Luftflotte HQ 60 格任务范围限制。
+	# 但受 2.2c 的 Luftflotte HQ 60 格任务范围限制（2.2c 仅列 Barrage/Fighter Sweep/
+	# Trainbusting，2.2f 将 Hip Shoot 单列，故低空扫射不受 60 格限制）。
 	if actor != "soviet":
-		if actor == "axis":
+		if actor == "axis" and not hip_shoot:
 			return axis_range_error(state, data, target)
 		return ""
 	if hip_shoot:

@@ -75,6 +75,15 @@ static func _roll_main(state: Dictionary, actor: String, data: Dictionary) -> Di
 		var next := state.duplicate(true)
 		var fixed := {"pax": int(scenario_rule.fixedPax), "fixed": true}
 		ReplacementBank.credit(next, actor, fixed)
+		# 07 p.51：轴心每回合另领 1 枚 Alert（从离图 Alert 池随机抽取，2.4b）。
+		var alert_count := int(scenario_rule.get("axisAlertPerTurn", 0))
+		if alert_count > 0:
+			var alert_results: Array = []
+			for _index in range(alert_count):
+				alert_results.append("alert")
+			fixed["alert"] = alert_count
+			ReplacementBank.credit_special(next, actor, alert_results)
+			next.reinforcement.window.specialReplacements = alert_results
 		next.reinforcement.window.replacementAward = fixed
 		next.reinforcement.window.segment = "rebuild-consolidate"
 		return Result.success(next)

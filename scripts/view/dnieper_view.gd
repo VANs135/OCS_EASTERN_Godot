@@ -37,11 +37,22 @@ const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_pan
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
+const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
+const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+
+
+## 2.1b / 06 p.43：盒外空军基地没有地图格号，补给方案里用可读名称。
+static func _supply_site_label(hex: String) -> String:
+	if hex == "off-map-air:rumania":
+		return "罗马尼亚空军盒"
+	if hex == "off-map-air:east":
+		return "苏军离图空军盒"
+	return hex
 
 
 static func project(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
@@ -628,6 +639,12 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary:
 		return result_controls(state, data, viewer, revision)
+	# TTW 3.2 / OCS ch.14：待应答的空军任务（拦截/空战/高炮/货载/返航）与基地超容。
+	var air_pending := CampaignAirOperations.pending_actor(state, data)
+	if air_pending != "":
+		if viewer != "" and viewer != air_pending:
+			return []
+		return _air_pending_rows(state, data, viewer, revision)
 	if phase == "setup":
 		var rows := []
 		var unit_id := str(selection.get("unitId", ""))
@@ -686,6 +703,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			"actions": [{"type": "roll-campaign-initiative"}]}]
 	if phase == "aircraft-refit":
 		var rows: Array = _air_refit_rows(state, data, viewer, selection, revision)
+		rows.append_array(_air_drop_plan_view_rows(state, data, viewer, revision))
 		rows.append({"key": "action:%d:refit" % revision, "label": "完成飞机整备（2.2）",
 			"actions": [{"type": "complete-campaign-refit"}]})
 		return rows
@@ -757,7 +775,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				for placements: Array in CampaignSupplyPhase.fixed_placements(state, data, side):
 					var amounts := PackedStringArray()
 					for site: Dictionary in placements:
-						amounts.append("%s · %dT" % [site.hex, site.tokens])
+						amounts.append("%s · %dT" % [_supply_site_label(str(site.hex)), int(site.tokens)])
 					rows.append({"key": "action:%d:fixed-supply:%d" % [revision, rows.size()],
 						"label": "放置固定补给 · " + " / ".join(amounts),
 						"actions": [{"type": "place-campaign-supply", "placements": placements}]})
@@ -769,10 +787,14 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 					var placements: Array = choices[index]
 					var amounts := PackedStringArray()
 					for site: Dictionary in placements:
-						if str(site.pool) == "axis-hq":
-							amounts.append("%s %dT" % [str(site.hex), int(site.tokens)])
-					var suffix := "默认" if index == 0 else ("HQ/空军基地 " + " / ".join(amounts) if not amounts.is_empty() \
-						else "按配额")
+						var site_pool := str(site.pool)
+						var site_hex := str(site.hex)
+						if site_pool == "axis-hq" or (site_pool == "soviet-supply" \
+								and site_hex == CampaignSupplyPhase.SOVIET_OFFMAP_AIR_BOX):
+							amounts.append("%s %dT" % [_supply_site_label(site_hex), int(site.tokens)])
+					var suffix := "默认" if index == 0 else ("按配额")
+					if index > 0 and not amounts.is_empty():
+						suffix = ("HQ/空军基地 " if side == "axis" else "离图空军盒 ") + " / ".join(amounts)
 					rows.append({"key": "action:%d:supply-place:%d" % [revision, index],
 						"label": "放置补给（1.7c）· " + suffix,
 						"actions": [{"type": "place-campaign-supply", "placements": placements}]})
@@ -813,6 +835,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return []
 	if rebuild is Dictionary:
 		var choices := RebuildView.actions(rebuild, state, data, str(selection.get("unitId", "")), revision)
+		choices.append_array(RebuildView.hex_actions(rebuild, state, data, viewer, revision,
+			str(selection.get("hex", ""))))
 		# TTW 3.3d：Regrouping 只在苏军增援阶段结束时切换。
 		if str(cursor.get("phasing", "")) == "soviet":
 			choices.append_array(_posture_rows(state, data, "soviet", revision, "regrouping"))
@@ -945,6 +969,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			if phasing == "axis":
 				rows.append_array(_kessel_free_rows(state, data, selection, revision))
 			rows.append_array(_airfield_work_rows(state, data, selection, revision, phasing))
+			rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer, str(selection.get("hex", "")), revision))
 		if str(state.get("movementSegment", "")) == "breakout":
 			rows.append({"key": "action:%d:breakout-close" % revision, "label": "结束突破段（6.0）",
 				"actions": [{"type": "complete-campaign-breakout"}]})
@@ -963,6 +988,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				"actions": [{"type": "complete-campaign-ground-movement"}]})
 		elif str(state.get("movementSegment", "")) == "barrage":
 			var active := FrontBarrage.active(state)
+			var barrage_hex := str(selection.get("hex", ""))
 			if active.is_empty():
 				rows.append({"key": "action:%d:phase-close" % revision, "label": "结束移动阶段（进入补给）",
 					"actions": [{"type": "complete-campaign-movement-phase"}]})
@@ -970,6 +996,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				var label := "撤回炮兵标记" if active.targets.is_empty() else "结束方面军轰炸"
 				rows.append({"key": "action:%d:front-barrage-close" % revision, "label": label,
 					"actions": [{"type": FrontBarrage.CLOSE}]})
+			rows.append_array(DnieperMenu._air_barrage_rows(state, data, viewer, barrage_hex, revision))
+			rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer, barrage_hex, revision))
 		return rows
 	if phase == "reaction":
 		var side := CampaignMovement.acting_side(cursor)
@@ -982,13 +1010,18 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				reaction_rows.append(stack_row)
 			if side == "axis":
 				reaction_rows.append_array(_kg_reaction_rows(state, data, revision))
+			reaction_rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer,
+				str(selection.get("hex", "")), revision))
 			reaction_rows.append({"key": "action:%d:reaction-shooting" % revision,
 				"label": "结束反应移动（进入射击）",
 				"actions": [{"type": "complete-campaign-late-segment", "segment": "shooting"}]})
 		elif str(state.get("lateTurnSegment", "")) == "shooting":
+			var shooting_hex := str(selection.get("hex", ""))
 			reaction_rows.append({"key": "action:%d:reaction-close" % revision,
 				"label": "结束反应阶段（进入战斗）",
 				"actions": [{"type": "complete-campaign-reaction"}]})
+			reaction_rows.append_array(DnieperMenu._air_barrage_rows(state, data, viewer, shooting_hex, revision))
+			reaction_rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer, shooting_hex, revision))
 		return reaction_rows
 	if phase == "combat" or phase == "exploitation":
 		var side := CampaignMovement.acting_side(cursor)
@@ -999,6 +1032,8 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		var late_rows := []
 		var segment := str(state.get("lateTurnSegment", ""))
 		if segment == "movement" and phase == "exploitation":
+			late_rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer,
+				str(selection.get("hex", "")), revision))
 			late_rows.append({"key": "action:%d:late-shooting" % revision,
 				"label": "结束进击移动（进入射击）",
 				"actions": [{"type": "complete-campaign-late-segment", "segment": "shooting"}]})
@@ -1006,6 +1041,10 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			late_rows.append({"key": "action:%d:late-combat" % revision,
 				"label": "结束射击段（进入地面战斗）",
 				"actions": [{"type": "complete-campaign-late-segment", "segment": "ground-combat"}]})
+			if phase == "exploitation":
+				var shooting_hex := str(selection.get("hex", ""))
+				late_rows.append_array(DnieperMenu._air_barrage_rows(state, data, viewer, shooting_hex, revision))
+				late_rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer, shooting_hex, revision))
 		if phase == "combat" and segment == "ground-combat":
 			late_rows.append({"key": "action:%d:combat-close" % revision,
 				"label": "结束战斗阶段（进入进击）",
@@ -1343,6 +1382,37 @@ static func _rvgk_unmoved(state: Dictionary) -> bool:
 	var progress: Variant = state.get("groundMovement")
 	var moved: Array = (progress as Dictionary).get("moved", []) if progress is Dictionary else []
 	return moved.is_empty()
+
+
+## TTW 3.2 / OCS ch.14：待应答空军任务菜单。复用 08 的纯展示整理，规则校验仍由规则层完成。
+static func _air_pending_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	var board := CampaignAirOperations.board_view(state, data)
+	var menu: Array = []
+	if state.get("airfieldCapacityChoice") is Dictionary:
+		ScorpionView._append_air_capacity_menu(board, viewer, data, menu)
+	else:
+		ScorpionView._append_air_pending_menu(board, viewer, data, menu)
+	var rows := []
+	for entry: Dictionary in menu:
+		rows.append({"key": "action:%d:air:%d" % [revision, rows.size()],
+			"label": str(entry.get("label", "")), "actions": entry.get("actions", [])})
+	return rows
+
+
+static func _air_drop_plan_view_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	if viewer != "soviet" or str((state.get("cursor", {}) as Dictionary).get("phasing", "")) != "soviet":
+		return []
+	var plan_value: Variant = state.get("campaignDropPlan")
+	if not plan_value is Dictionary or (plan_value as Dictionary).is_empty():
+		return []
+	var plan: Dictionary = plan_value
+	var rows := []
+	rows.append({"key": "action:%d:drop-delay" % revision,
+		"label": "空投计划（第 %d 回合）延后 1 回合" % int(plan.get("turn", 0)),
+		"actions": [{"type": "delay-air-drop"}]})
+	rows.append({"key": "action:%d:drop-cancel" % revision, "label": "取消空投计划",
+		"actions": [{"type": "cancel-air-drop"}]})
+	return rows
 
 
 static func hex_at(data: Dictionary, x: float, y: float) -> String:

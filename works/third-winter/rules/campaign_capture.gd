@@ -218,6 +218,19 @@ static func _capture_state(state: Dictionary) -> Dictionary:
 
 
 ## 08 的 dumps 键是 `side:hex:<格>`；战役 supplyDumps 是 side → hex → T。
+## 离图空军盒在战役里以 `off-map-air:<box>` 键登记，投影到 08 走 `side:air-box`。
+static func board_dump_key(side: String, hex: String) -> String:
+	if hex.begins_with("off-map-air:"):
+		return "%s:air-box" % side
+	return "%s:hex:%s" % [side, hex]
+
+
+static func board_dump(side: String, hex: String, tokens: int) -> Dictionary:
+	if hex.begins_with("off-map-air:"):
+		return {"side": side, "location": "off-map", "tokens": tokens, "box": hex.get_slice(":", 1)}
+	return {"side": side, "location": "on-map", "tokens": tokens}
+
+
 static func _dumps_for_capture(state: Dictionary) -> Dictionary:
 	var dumps := {}
 	var supply: Dictionary = state.get("supplyDumps", {})
@@ -227,8 +240,7 @@ static func _dumps_for_capture(state: Dictionary) -> Dictionary:
 			var tokens := int(by_hex[hex])
 			if tokens <= 0:
 				continue
-			dumps["%s:hex:%s" % [side, hex]] = {"side": side, "location": "on-map",
-				"tokens": tokens}
+			dumps[board_dump_key(side, hex)] = board_dump(side, hex, tokens)
 	return dumps
 
 
@@ -358,38 +370,91 @@ static func _hedgehog_array(raw: Variant) -> Array:
 	return out
 
 
-## 08 dumps 的 on-map 项写回战役 supplyDumps；opening.dumps 只保留非 on-map 项后重建。
+## 08 dumps 写回战役 supplyDumps：on-map 落原格；`side:air-box`（或 location=off-map）
+## 落回 `off-map-air:<box>`，不能在空军任务往返时丢掉离图盒补给。
 static func _sync_dumps(state: Dictionary, raw: Variant) -> void:
 	var by_side := {}
 	if raw is Dictionary:
 		for key: String in raw:
 			var parts := key.split(":")
-			if parts.size() < 3 or parts[1] != "hex":
+			if parts.size() < 2:
 				continue
-			var dump: Dictionary = raw[key]
-			if str(dump.get("location", "on-map")) != "on-map":
+			var dump_value: Variant = raw[key]
+			if not dump_value is Dictionary:
 				continue
+			var dump: Dictionary = dump_value
 			var tokens := int(dump.get("tokens", 0))
 			if tokens <= 0:
 				continue
 			var side := str(dump.get("side", parts[0]))
-			var hex := str(dump.get("hex", parts[2]))
 			if not by_side.has(side):
 				by_side[side] = {}
+			var location := str(dump.get("location", "on-map"))
+			var hex := str(dump.get("hex", ""))
+			var is_offmap := location == "off-map" or (parts.size() >= 2 and parts[1] == "air-box") \
+				or (parts.size() >= 3 and parts[1] == "hex" and parts[2] == "off-map-air") \
+				or hex.begins_with("off-map-air:")
+			if is_offmap:
+				var box := str(dump.get("box", ""))
+				if box == "" and hex.begins_with("off-map-air:"):
+					box = hex.get_slice(":", 1)
+				if box == "" and parts.size() >= 3 and parts[1] == "hex":
+					box = parts[2].get_slice(":", 1)
+				if box == "":
+					box = _offmap_box(state, side)
+				if box == "":
+					continue
+				by_side[side]["off-map-air:%s" % box] = tokens
+				continue
+			if location != "on-map" or parts.size() < 3 or parts[1] != "hex":
+				continue
+			if hex == "":
+				hex = parts[2]
+			if hex == "":
+				continue
 			by_side[side][hex] = tokens
 	state["supplyDumps"] = by_side
-	var opening_dumps: Dictionary = state.get("opening", {}).get("dumps", {})
-	for id: String in opening_dumps.keys():
-		var dump: Dictionary = opening_dumps[id]
-		if str(dump.get("location", "")) == "on-map":
+	var opening: Dictionary = state.get("opening", {}) if state.get("opening") is Dictionary else {}
+	var opening_dumps: Dictionary = opening.get("dumps", {}) if opening.get("dumps") is Dictionary else {}
+	for id: Variant in opening_dumps.keys():
+		if str(id).begins_with("supply:"):
 			opening_dumps.erase(id)
 	for side: String in by_side:
 		var by_hex: Dictionary = by_side[side]
 		for hex: String in by_hex:
-			opening_dumps["supply:%s:%s" % [side, hex]] = {
-				"side": side, "tokens": int(by_hex[hex]), "location": "on-map", "hex": hex,
-			}
-	state["opening"]["dumps"] = opening_dumps
+			var tokens := int(by_hex[hex])
+			var id := "supply:%s:%s" % [side, hex]
+			if hex.begins_with("off-map-air:"):
+				opening_dumps[id] = {"side": side, "tokens": tokens, "location": "off-map",
+					"box": hex.get_slice(":", 1)}
+			else:
+				opening_dumps[id] = {"side": side, "tokens": tokens, "location": "on-map", "hex": hex}
+	opening["dumps"] = opening_dumps
+	state["opening"] = opening
+
+
+static func _offmap_box(state: Dictionary, side: String) -> String:
+	var existing: Variant = state.get("supplyDumps", {})
+	if existing is Dictionary:
+		for hex: String in ((existing as Dictionary).get(side, {}) as Dictionary):
+			if hex.begins_with("off-map-air:"):
+				return hex.get_slice(":", 1)
+	var opening: Variant = state.get("opening", {})
+	if opening is Dictionary:
+		var dumps: Variant = (opening as Dictionary).get("dumps", {})
+		if dumps is Dictionary:
+			for id: String in dumps:
+				var row: Variant = (dumps as Dictionary)[id]
+				if row is Dictionary and str((row as Dictionary).get("side", "")) == side \
+						and str((row as Dictionary).get("location", "")) == "off-map":
+					var box := str((row as Dictionary).get("box", ""))
+					if box != "":
+						return box
+	if side == "axis":
+		return "rumania"
+	if side == "soviet":
+		return "east"
+	return ""
 
 
 static func _sync_moved(state: Dictionary, raw: Variant) -> void:

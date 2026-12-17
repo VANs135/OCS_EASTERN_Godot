@@ -31,6 +31,7 @@ static func run(ctx: Dictionary) -> void:
 		_check_cities(state, str(row.id), row.cities as Dictionary, expect)
 	_test_opening_fortresses(expect)
 	_test_exit_and_declare(expect)
+	_test_fortress_pools(expect)
 
 
 static func _check_cities(state: Dictionary, label: String, expected: Dictionary,
@@ -117,6 +118,25 @@ static func _test_exit_and_declare(expect: Callable) -> void:
 	if unit_id != "":
 		expect.call(Fortress.exit_refusal(all_soviet, unit_id, "C55.4", "C54.4") == "",
 			"要塞终止后不再限制出城")
+
+
+## 2.4a 要塞池：02 p.11 = 8 German + 1 Rum 可用；05 p.41 = 已宣布 2 German，
+## 另 1 German 可用。模板缺失会让宣布入口直接不可用。
+static func _test_fortress_pools(expect: Callable) -> void:
+	var state_02 := _state("02-opening-data.json", "02-gotterdammerung", expect)
+	if not state_02.is_empty():
+		var data_02 := _data("02-opening-data.json", "02-gotterdammerung")
+		expect.call(Fortress._available(state_02, data_02, "german").size() == 8,
+			"02 德军要塞池 8 枚")
+		expect.call(Fortress._available(state_02, data_02, "rumanian").size() == 1,
+			"02 罗军要塞池 1 枚")
+	var state_05 := _state("05-opening-data.json", "05-ii-ss-pz-corps-strike", expect)
+	if not state_05.is_empty():
+		var data_05 := _data("05-opening-data.json", "05-ii-ss-pz-corps-strike")
+		expect.call(Fortress._available(state_05, data_05, "german").size() == 1,
+			"05 德军要塞池剩 1 枚")
+		expect.call(Fortress._available(state_05, data_05, "rumanian").is_empty(),
+			"05 无罗军要塞池")
 
 
 static func _axis_unit_at(state: Dictionary, hex: String) -> String:

@@ -18,6 +18,7 @@ const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.g
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const CampaignSupplyPhase := preload("res://works/third-winter/rules/campaign_supply_phase.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -33,6 +34,7 @@ static func run(ctx: Dictionary) -> void:
 	var data: Dictionary = (bundle.value as Dictionary).duplicate(true)
 	_check_kessel(expect, data)
 	_check_rumania_box(expect, data)
+	_check_rumania_box_sp(expect, data)
 	_check_front_hq_kinds(expect, data)
 	_check_rail_conversion(expect, data)
 	_check_bridge_rows(expect, data)
@@ -171,6 +173,47 @@ static func _check_rumania_box(expect: Callable, data: Dictionary) -> void:
 		{"type": CampaignAirPlacement.TYPE, "side": "axis", "pieceId": "test-place-plane",
 			"base": {"kind": "off-map-air", "box": "rumania"}}, data)
 	expect.call(not overflow.ok, "1.3：罗马尼亚盒满 4 架后拒绝第 5 架进驻")
+
+
+static func _check_rumania_box_sp(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	var state: Dictionary = record.state.duplicate(true)
+	state.cursor = {"first": "axis", "phasing": "axis", "phase": "reinforcement"}
+	state.reinforcement = {"stage": "ordinary", "window": {"segment": "supply",
+		"supplyAward": {"status": "awaiting-placement", "pools": [{"kind": "axis-hq", "tokens": 8}],
+			"grossTokens": 8, "tokensToPlace": 8}}}
+	var plan: Array = CampaignSupplyPhase.plan(state, data, "axis")
+	var hq: Dictionary = {}
+	for entry: Dictionary in plan:
+		if str(entry.get("pool", "")) == "axis-hq":
+			hq = entry
+	var box_site: Dictionary = {}
+	var army_group := ""
+	for site: Dictionary in hq.get("sites", []):
+		if str(site.get("hex", "")) == "off-map-air:rumania":
+			box_site = site
+		if (site.get("kinds", []) as Array).has("army-group"):
+			army_group = str(site.get("hex", ""))
+	expect.call(not box_site.is_empty() and int(box_site.get("maxTokens", 0)) == 2,
+		"2.1b：轴心补给表可在罗马尼亚空军盒各放至多 2T")
+	var choices: Array = CampaignSupplyPhase.placement_choices(state, data, "axis")
+	var has_box_choice := false
+	for choice: Array in choices:
+		for row: Dictionary in choice:
+			if str(row.get("hex", "")) == "off-map-air:rumania" and int(row.get("tokens", 0)) in [1, 2]:
+				has_box_choice = true
+	expect.call(has_box_choice, "2.1b：补给落点选项包含罗马尼亚空军盒")
+	if box_site.is_empty() or army_group == "":
+		return
+	var placements := [{"pool": "axis-hq", "hex": "off-map-air:rumania", "tokens": 2},
+		{"pool": "axis-hq", "hex": army_group, "tokens": 6}]
+	var placed: Dictionary = CampaignSupplyPhase.apply(state, "axis",
+		{"type": "place-campaign-supply", "placements": placements}, data)
+	expect.call(placed.ok, "2.1b：可提交罗马尼亚空军盒 2T + 集团军群 HQ 6T 的补给分配")
+	if placed.ok:
+		var dumps: Dictionary = placed.value.get("supplyDumps", {}).get("axis", {})
+		expect.call(int(dumps.get("off-map-air:rumania", 0)) == 2,
+			"2.1b：盒内补给记入轴心补给账")
 
 
 static func _check_rail_conversion(expect: Callable, data: Dictionary) -> void:

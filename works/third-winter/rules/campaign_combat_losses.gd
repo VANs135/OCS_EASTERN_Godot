@@ -9,6 +9,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Victory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 
 const ARMY_HQ_DESTROYED_VP := 1
 const ARMY_GROUP_HQ_DESTROYED_VP := 2
@@ -89,6 +90,8 @@ static func apply(state: Dictionary, allocation: Dictionary, data: Dictionary = 
 		destroyed.append({"id": unit_id, "definition": str(unit.get("definition", "")),
 			"side": str(unit.get("side", "")), "kind": str(unit.get("kind", "")),
 			"turn": int(next.get("turn", 1))})
+		# TTW 2.4b：警戒营被消灭后回到离图 Alert 池。
+		OpeningAlerts.return_to_pool(next, unit, data)
 	next["hqRecoveries"] = recoveries
 	next["destroyedUnits"] = destroyed
 	next["rng"] = rng

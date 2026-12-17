@@ -53,7 +53,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_sweep_phase(ctx, fixture, data)
 
 
-## OCS 14.6 — 战机扫荡只在移动环节；反应与追击阶段必须拒绝，不能借"空军任务可三阶段起飞"绕过。
+## OCS 2.3 / 14.2e：战机扫荡在移动环节执行，移动、反应、进击三阶段的移动环节都可起飞。
 static func _check_sweep_phase(ctx: Dictionary, fixture: Dictionary, data: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var source_case: Dictionary = _case_of(fixture.get("cases", []), "fighterSweep")
@@ -64,16 +64,17 @@ static func _check_sweep_phase(ctx: Dictionary, fixture: Dictionary, data: Dicti
 	var actor := str((source_case.get("actors", []) as Array)[0])
 	var reaction: Dictionary = source_case.get("state", {}).duplicate(true)
 	reaction.cursor.phase = "reaction"
+	reaction.cursor.phasing = "axis"
 	reaction.turn.weather.flight = "normal"
-	var rejected: Dictionary = AirOperations.apply(reaction, actor, action, data)
-	expect.call(not rejected.ok and str(rejected.get("errorCode", "")) == "air_mission_phase",
-		"战机扫荡在反应阶段被拒 · " + str(rejected.get("errorCode", "")))
+	var accepted_reaction: Dictionary = AirOperations.apply(reaction, actor, action, data)
+	expect.call(accepted_reaction.ok,
+		"战机扫荡在反应阶段可起飞 · " + str(accepted_reaction.get("errorCode", "")))
 	var exploitation: Dictionary = source_case.get("state", {}).duplicate(true)
 	exploitation.cursor.phase = "exploitation"
 	exploitation.turn.weather.flight = "normal"
-	var rejected_exploit: Dictionary = AirOperations.apply(exploitation, actor, action, data)
-	expect.call(not rejected_exploit.ok and str(rejected_exploit.get("errorCode", "")) == "air_mission_phase",
-		"战机扫荡在追击阶段被拒 · " + str(rejected_exploit.get("errorCode", "")))
+	var accepted_exploit: Dictionary = AirOperations.apply(exploitation, actor, action, data)
+	expect.call(accepted_exploit.ok,
+		"战机扫荡在追击阶段可起飞 · " + str(accepted_exploit.get("errorCode", "")))
 
 
 ## OCS 14.4 — 在任务中的飞机要在地图上标“飞”，待返航标“返”，且优先压在同格单位之上。

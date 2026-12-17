@@ -57,7 +57,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, data: Dic
 		if target.is_empty() or not terrains.has(target) or axis_sources.has(target):
 			return Result.failure("drop_plan_target", "选择合法的地图内空投格")
 		var earliest := 1 if setup else current_turn + 2
-		var dates: Array = data.get("view", {}).get("dates", [])
+		var view: Dictionary = data.get("view", {})
+		var dates: Array = view.get("turnDates", view.get("dates", []))
 		var raw_turn: Variant = action.get("turn")
 		if not (raw_turn is int or raw_turn is float):
 			return Result.failure("airdrop_plan_turn", "空投回合须为整数")
@@ -69,7 +70,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, data: Dic
 		if setup or not pending or plan.is_empty():
 			return Result.failure("drop_plan_pending", "只能在整备阶段修改待决空投计划")
 		if action_type == "delay-air-drop":
-			var dates: Array = data.get("view", {}).get("dates", [])
+			var view: Dictionary = data.get("view", {})
+			var dates: Array = view.get("turnDates", view.get("dates", []))
 			if int(plan.get("turn", 0)) >= dates.size():
 				return Result.failure("airdrop_plan_turn", "延后后的空投仍须在本剧本范围内")
 			next = plan.duplicate(true)

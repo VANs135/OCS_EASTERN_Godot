@@ -7,6 +7,7 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const Borders := preload("res://works/third-winter/rules/borders.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const RULES_PATH := "res://works/third-winter/data/campaign-scenario-rules.json"
@@ -200,6 +201,9 @@ static func _check(state: Dictionary, data: Dictionary, rule: Dictionary, unit: 
 		if _row(hex) >= int(bounds.northOfRow):
 			return Result.failure("ttw_scenario_rule_bound",
 				"目标格在剧本北界第 %d 行（含）以北" % int(bounds.northOfRow))
+	if bounds is Dictionary and (bounds as Dictionary).has("dnestr"):
+		if Borders.is_inside("rumania", hex, data):
+			return Result.failure("ttw_scenario_rule_bound", "目标格在德涅斯特河以南")
 	if _already_moved(state, unit_id):
 		return Result.failure("ttw_scenario_rule_moved", "该 HQ 本阶段已经移动或上车")
 	return Result.success(true)

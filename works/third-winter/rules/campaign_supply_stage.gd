@@ -17,6 +17,7 @@ const CampaignPayments := preload("res://works/third-winter/rules/campaign_payme
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"
 const TYPE_RECOVER := "recover-campaign-internal-stocks"
@@ -535,6 +536,7 @@ static func _assign(state: Dictionary, window: Dictionary, action: Dictionary, p
 			unit["hex"] = ""
 			unit["deadPile"] = true
 			unit["outOfSupply"] = false
+			OpeningAlerts.return_to_pool(state, unit)
 	target["assigned"] = true
 	return Result.success(state)
 

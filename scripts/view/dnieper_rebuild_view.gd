@@ -4,7 +4,9 @@ extends RefCounted
 
 const POINT_LABELS := {"pax": "Pax", "ally": "盟军 Pax", "air": "Air", "eq": "Eq"}
 const SPECIAL_LABELS := {"artillery": "炮兵", "assault": "突击单位", "flak": "高射炮",
-	"aa": "防空", "hq": "HQ", "pontoon": "浮桥", "tiger": "虎式"}
+	"aa": "防空", "hq": "HQ", "pontoon": "浮桥", "tiger": "虎式",
+	"hedgehog": "环形工事", "alert": "警戒营"}
+const CampaignRebuild := preload("res://works/third-winter/rules/campaign_rebuild.gd")
 
 
 static func roster(options: Dictionary, state: Dictionary, data: Dictionary) -> Array:
@@ -77,6 +79,27 @@ static func actions(options: Dictionary, state: Dictionary, data: Dictionary,
 				if hex == "" or hex == site:
 					_append(rows, revision, "HQ 免费回收 → %s" % site,
 						{"type": "place-campaign-hq-recovery", "recoveryId": id, "hex": site})
+	return rows
+
+
+## 目标格型特殊补员（1.7b 环形工事 / Alert）：不需要先在名册选中单位，直接对目标格出招。
+static func hex_actions(options: Dictionary, state: Dictionary, data: Dictionary,
+		viewer: String, revision: int, hex: String) -> Array:
+	var rows: Array = []
+	if hex == "":
+		return rows
+	for result: Dictionary in options.get("special", {}).get("results", []):
+		if not bool(result.get("supported", false)):
+			continue
+		var category := str(result.get("category", ""))
+		if category == "hedgehog" and CampaignRebuild.can_place_hedgehog(state, viewer, hex, data):
+			_append(rows, revision, "特殊补员 · %s → %s" % [SPECIAL_LABELS[category], hex],
+				{"type": "apply-campaign-special-replacement", "index": result.index,
+				"category": category, "hex": hex})
+		elif category == "alert" and CampaignRebuild.can_place_alert(state, viewer, hex, data):
+			_append(rows, revision, "特殊补员 · %s → %s" % [SPECIAL_LABELS[category], hex],
+				{"type": "apply-campaign-special-replacement", "index": result.index,
+				"category": category, "hex": hex})
 	return rows
 
 

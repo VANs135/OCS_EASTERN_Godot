@@ -15,6 +15,7 @@
         "supplySpPerHq": 2,
         "supplyEdges": ["A1.22", "A1.24"],
         "fixedPax": 1,
+        "axisAlertPerTurn": 1,
         "scheduledReplacements": [
           {"side": "axis", "turn": 5, "rating": 5, "quantities": [1, 1, 2, 2, 3, 3]}
         ]

@@ -113,9 +113,8 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		return Result.failure("air_weather", "天气禁止飞行")
 	if flight_weather == "limited" and (phase != "movement" or kind == "hip-shoot"):
 		return Result.failure("air_weather", "有限飞行只能在本方移动阶段执行普通任务")
-	# 14.6：战机扫荡只在移动环节进行，反应与追击阶段不能起飞扫荡任务。
-	if kind == "fighter-sweep" and phase != AirInterception.sweep_segment():
-		return Result.failure("air_mission_phase", "战机扫荡只能在移动阶段执行")
+	# OCS 2.3/14.2e：移动、反应、进击三阶段的移动环节都可执行战机扫荡；
+	# 环节细分由战役层（movement/lateTurnSegment）负责，08 只按阶段放行。
 	var is_strike: bool = barrage_segment or kind == "hip-shoot"
 	var is_cargo: bool = kind == "transport" or kind == "air-drop"
 	var is_airdrop: bool = kind == "air-drop"
@@ -147,7 +146,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 			return Result.failure("air_sweep_target", "扫荡目标须为有 Active 敌机的敌方空军基地")
 	elif kind == "base-transfer":
 		var landing_ok := false
-		for base: Dictionary in AirBases.friendly_bases(state, actor):
+		for base: Dictionary in AirBases.friendly_bases(state, actor, data):
 			if AirBases.at_base(base, target):
 				landing_ok = true
 				break
@@ -158,7 +157,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 			return Result.failure("airdrop_target", "空投目标须为地图格")
 	elif is_cargo:
 		var destination_ok := false
-		for base: Dictionary in AirBases.friendly_bases(state, actor):
+		for base: Dictionary in AirBases.friendly_bases(state, actor, data):
 			if AirBases.at_base(base, target):
 				destination_ok = true
 				break
@@ -172,7 +171,7 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		drop = prepared.value
 		if (action.get("flightModes", []) as Array).any(func(entry: Variant) -> bool:
 				return entry is Dictionary and str(entry.get("mode", "")) == "extended") \
-				and not _friendly_base_at(state, actor, target):
+				and not _friendly_base_at(state, actor, target, data):
 			return Result.failure("airdrop_extended", "双倍航程的空投机必须落在本方目标空军基地")
 	var modes := AirTransport.modes_from_action(action)
 	if not (action.get("flightModes", []) as Array).is_empty() and modes.is_empty():
@@ -190,12 +189,24 @@ static func _launch(state: Dictionary, actor: String, action: Dictionary, data: 
 		if origin.is_empty() or not AirMission.mission_once_per_phase(int(flight_counts.get(str(id), 0))) \
 				or AirBases.at_base(origin, target):
 			return Result.failure("air_aircraft", "飞机须停在本方基地、本阶段未飞过、且目标不同于驻地")
-		# 1.3：罗马尼亚空军盒起飞的飞机只能飞罗马尼亚境内（转场是换驻地，不算对境内执行任务）。
-		# 仅在该剧本真的配了 `borders.rumania` 时才生效，08 作没有这条边界，盒起飞照旧放行。
-		if RumaniaAirBox.is_box(origin) and kind != "base-transfer" \
-				and str(target.get("kind", "")) == "hex" and RumaniaAirBox.configured(data) \
+		# 1.3：罗马尼亚空军盒起飞的飞机只能飞罗马尼亚境内；「去罗马尼亚即永久」，
+		# 因此也不能从盒内转场回地图（转场是换驻地，不算对境内执行任务）。
+		var from_rumania_box: bool = RumaniaAirBox.is_box(origin) and RumaniaAirBox.configured(data)
+		if from_rumania_box and kind == "base-transfer":
+			return Result.failure("rumania_air_box_bounds", "罗马尼亚空军盒内的飞机不能转场出盒")
+		if from_rumania_box and str(target.get("kind", "")) == "hex" \
 				and not RumaniaAirBox.target_in_rumania(str(target.get("hex", "")), data):
 			return Result.failure("rumania_air_box_bounds", "罗马尼亚空军盒起飞的飞机只能在罗马尼亚境内执行任务")
+		if kind == "base-transfer" and actor == "axis" and RumaniaAirBox.configured(data) \
+				and RumaniaAirBox.is_box(target):
+			var in_box := 0
+			for existing: Dictionary in (state.get("pieces", []) as Array):
+				if str(existing.get("side", "")) == actor and str(existing.get("kind", "")) == "aircraft" \
+						and RumaniaAirBox.is_box(existing.get("location")):
+					in_box += 1
+			if in_box >= RumaniaAirBox.LIMIT:
+				return Result.failure("rumania_air_box_limit",
+					RumaniaAirBox.error_message("rumania_air_box_limit"))
 		var profile := AirBases.profile_of(data, piece)
 		if profile.is_empty():
 			return Result.failure("air_profile", "缺少飞机印刷数值：%s" % str(piece.get("definition", "")))
@@ -820,14 +831,18 @@ static func _abort_aircraft(state: Dictionary, mission: Dictionary, ids: Array, 
 			var here := AirBases.based_at(state, piece)
 			if not here.is_empty():
 				forced = here
-		# 1.3：从罗马尼亚空军盒起飞的任务，结束后必须回盒（"去罗马尼亚即永久"，不给其他降落选项）。
-		if forced == null and timing == "mission-return":
-			for flight: Dictionary in (mission.get("flights", []) as Array):
-				if str(flight.get("id", "")) == str(piece.get("id", "")):
-					var flight_origin: Variant = flight.get("origin")
-					if RumaniaAirBox.is_box(flight_origin):
-						forced = flight_origin
-					break
+		# 1.3：从罗马尼亚空军盒起飞的任务，无论正常返航还是中途弃机/中弹，
+		# 结束后都必须回盒（"去罗马尼亚即永久"，不给其他降落选项）。
+		if forced == null:
+			var box_rule: bool = timing == "mission-return" \
+				or RumaniaAirBox.configured(state.get("_airData", {}))
+			if box_rule:
+				for flight: Dictionary in (mission.get("flights", []) as Array):
+					if str(flight.get("id", "")) == str(piece.get("id", "")):
+						var flight_origin: Variant = flight.get("origin")
+						if RumaniaAirBox.is_box(flight_origin):
+							forced = flight_origin
+						break
 		var aborted: Dictionary = piece.duplicate(true)
 		if forced != null:
 			aborted["location"] = forced
@@ -901,8 +916,8 @@ static func _enemy_base(state: Dictionary, side: String, hex: String) -> bool:
 	return false
 
 
-static func _friendly_base_at(state: Dictionary, side: String, target: Dictionary) -> bool:
-	for base: Dictionary in AirBases.friendly_bases(state, side):
+static func _friendly_base_at(state: Dictionary, side: String, target: Dictionary, data: Dictionary = {}) -> bool:
+	for base: Dictionary in AirBases.friendly_bases(state, side, data):
 		if AirBases.at_base(base, target):
 			return true
 	return false

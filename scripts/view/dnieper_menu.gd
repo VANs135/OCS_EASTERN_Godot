@@ -23,17 +23,27 @@ const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const SpecialRules := preload("res://works/third-winter/rules/campaign_special_rules.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
+const DropPlan := preload("res://works/third-winter/rules/drop_plan.gd")
+const AirBases := preload("res://works/third-winter/rules/air_bases.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 
 
 static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
 	if hex == "":
 		return []
+	var air_pending := CampaignAirOperations.pending_actor(state, data)
+	if air_pending != "":
+		return _air_pending_rows(state, data, viewer, revision) if viewer == air_pending else []
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase", ""))
 	var rows := []
 	if phase == "setup":
 		rows = _setup_rows(state, data, viewer, hex, unit_id, revision)
+		if viewer == "soviet":
+			rows.append_array(_air_drop_plan_rows(state, data, viewer, hex, unit_id, revision))
 	elif phase == "reinforcement":
 		var options: Variant = CampaignRebuild.options(state, viewer, data)
 		if options is Dictionary:
@@ -42,29 +52,44 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 				rows = RebuildView.actions(options, state, data, selected, revision, hex)
 			if unit_id != "":
 				rows.append_array(RebuildView.actions(options, state, data, unit_id, revision))
+			rows.append_array(RebuildView.hex_actions(options, state, data, viewer, revision, hex))
 			for index in range(rows.size()):
 				rows[index].key = "action:%d:rebuild-menu:%d" % [revision, index]
 	elif phase == "movement" and str(state.get("movementSegment", "")) == "movement":
 		rows = _overrun_rows(state, selection, data, viewer, hex, unit_id, revision)
 		rows.append_array(_rail_rows(state, data, viewer, hex, unit_id, revision))
 		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
+		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 		rows.append_array(_luftflotte_rows(state, data, viewer, hex, revision))
 		rows.append_array(_ags_supply_rows(state, data, viewer, hex, selection, revision))
 	elif CampaignCombat.movement_barrage_open(state, data) and state.get("barrage") == null:
-		rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
+		# OCS SOP 移动阶段末空/海军射击段：只列空军轰炸/空军任务与 TTW 3.4 苏军方面军标记；
+		# 普通地面炮兵只能在射击段轰炸，不能在这里走 _barrage_rows。
+		if FrontBarrage.window_open(state, viewer):
+			rows = _front_barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
+		rows.append_array(_air_barrage_rows(state, data, viewer, hex, revision))
+		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 	elif FrontBarrage.window_open(state, viewer) and state.get("barrage") == null:
 		rows = _front_barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
+		rows.append_array(_air_barrage_rows(state, data, viewer, hex, revision))
+		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
+	elif phase == "aircraft-refit":
+		rows = _air_drop_plan_rows(state, data, viewer, hex, unit_id, revision)
 	elif phase == "reaction" and str(state.get("lateTurnSegment", "")) == "movement":
 		rows = _release_rows(state, viewer, hex, unit_id, revision)
 		rows.append_array(_overrun_rows(state, selection, data, viewer, hex, unit_id, revision))
 		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
+		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 	elif phase == "exploitation" and str(state.get("lateTurnSegment", "")) == "movement":
 		rows = _release_rows(state, viewer, hex, unit_id, revision)
 		rows.append_array(_overrun_rows(state, selection, data, viewer, hex, unit_id, revision))
 		rows.append_array(_hip_shoot_rows(state, data, viewer, hex, revision))
+		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 	elif phase in ["reaction", "combat", "exploitation"]:
 		if str(state.get("lateTurnSegment", "")) == "shooting":
 			rows = _barrage_rows(state, selection, data, viewer, hex, unit_id, revision)
+			if phase != "combat":
+				rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 		elif str(state.get("lateTurnSegment", "")) == "ground-combat":
 			rows = _combat_rows(state, selection, data, viewer, hex, unit_id, revision)
 	if phase == "reinforcement" and viewer == "axis":
@@ -276,10 +301,13 @@ static func _barrage_rows(state: Dictionary, selection: Dictionary, data: Dictio
 	return rows
 
 
-## 按轰炸值从高到低挑最多四架现役飞机；只用同一基地出发的航程判定。
+## 按轰炸值从高到低挑最多四架现役飞机；地图基地按印刷航程，盒外基地按 1.3/06 的盒距口径。
 static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, target: String) -> Array:
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
-	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var defender := "soviet" if viewer == "axis" else "axis"
+	# TTW 2.2f：反坦克机（Hs.129/Ju.87G）只能轰炸含黄/红符号的格，右键行不能把它们混进普通目标任务。
+	var tank_buster_ok := SpecialRules.tank_buster_target_ok(state, target, defender)
+	var target_base := {"kind": "hex", "hex": target}
 	var candidates := []
 	for raw: Variant in state.get("opening", {}).get("pieces", []):
 		if not raw is Dictionary:
@@ -288,13 +316,22 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 		if str(piece.get("kind", "")) != "aircraft" or str(piece.get("side", "")) != viewer \
 				or piece.get("active") != true:
 			continue
+		if not tank_buster_ok and SpecialRules.is_tank_buster(piece, definitions):
+			continue
 		var location: Variant = piece.get("location")
 		if not location is Dictionary:
 			continue
-		var off_map := CampaignCombat.off_map_air_support(data, location)
-		var base_hex := str(location.get("hex", ""))
-		if not off_map and (location.get("kind") != "hex" or base_hex == ""):
+		var base := AirBases.normalize_base(location)
+		if base.is_empty():
 			continue
+		if str(base.get("kind", "")) == "off-map-air":
+			# 1.3 罗马尼亚盒只给轴心；06 苏军东侧盒只给苏军。不能用错阵营盒里的飞机出任务。
+			if RumaniaAirBox.is_box(base):
+				if viewer != "axis" or not RumaniaAirBox.configured(data) \
+						or RumaniaAirBox.capacity_error(state, viewer) != "":
+					continue
+			elif not CampaignOffmapAir.usable(base, viewer, data):
+				continue
 		var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
 		var key := "moveStats" if piece.get("reduced") == true else "combatStats"
 		var stats: Variant = definition.get(key)
@@ -308,8 +345,10 @@ static func _aircraft_for(state: Dictionary, data: Dictionary, viewer: String, t
 			continue
 		if not (range is int or range is float):
 			continue
-		var distance := CampaignCombat._distance(neighbors, base_hex, target, int(range))
-		if not off_map and distance > int(range):
+		if str(base.get("kind", "")) == "off-map-air" and RumaniaAirBox.is_box(base) \
+				and RumaniaAirBox.mission_error(target, int(range), data) != "":
+			continue
+		if not AirBases.in_range(base, target_base, int(range), data):
 			continue
 		candidates.append({"id": str(piece.get("id", "")), "bombing": float(bombing)})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -741,6 +780,101 @@ static func _kessel_rows(state: Dictionary, data: Dictionary, viewer: String, he
 			continue
 		rows.append({"key": "menu:%d:kessel-place-%d" % [revision, rows.size()],
 			"label": "放置 %s @%s" % [str(slot.get("name", "Kessel HQ")), hex], "actions": [place]})
+	return rows
+
+
+static func _air_pending_rows(state: Dictionary, data: Dictionary, viewer: String, revision: int) -> Array:
+	var board := CampaignAirOperations.board_view(state, data)
+	var menu: Array = []
+	if state.get("airfieldCapacityChoice") is Dictionary:
+		ScorpionView._append_air_capacity_menu(board, viewer, data, menu)
+	else:
+		ScorpionView._append_air_pending_menu(board, viewer, data, menu)
+	var rows := []
+	for entry: Dictionary in menu:
+		rows.append(_row(revision, 100 + rows.size(), str(entry.get("label", "")),
+			entry.get("actions", [])))
+	return rows
+
+
+## OCS 14.7：移动阶段末空/海军射击段的空军轰炸行（地面炮兵不在该段轰炸）。
+static func _air_barrage_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		revision: int) -> Array:
+	if state.get("barrage") != null or state.get("combat") != null:
+		return []
+	if state.get("airMission") is Dictionary or state.get("airfieldCapacityChoice") != null:
+		return []
+	var cursor: Dictionary = state.get("cursor", {})
+	if CampaignMovement.acting_side(cursor) != viewer:
+		return []
+	if not CampaignCombat.air_barrage_available(state, data, viewer) \
+			or CampaignCombat._phase_barraged(state, hex):
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	if not _enemy_combat_at(units, viewer, hex):
+		return []
+	var aircraft := _aircraft_for(state, data, viewer, hex)
+	if aircraft.is_empty():
+		return []
+	return [_row(revision, 240, "空军轰炸", [{"type": "declare-campaign-barrage",
+		"aircraft": aircraft, "target": hex}])]
+
+
+## TTW 3.2：出动扫荡/运输破坏/转场/空运/空投。轰炸与贴地射击仍由战役轰炸入口处理。
+static func _air_launch_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		revision: int) -> Array:
+	if state.get("airMission") is Dictionary or state.get("airfieldCapacityChoice") != null:
+		return []
+	var cursor: Dictionary = state.get("cursor", {})
+	if CampaignMovement.acting_side(cursor) != viewer:
+		return []
+	var allowed := CampaignAirOperations.segment_missions(state)
+	if allowed.is_empty():
+		return []
+	var board := CampaignAirOperations.board_view(state, data)
+	var selection := {"hex": hex}
+	var menu: Array = []
+	ScorpionView._append_air_launch_menu(board, viewer, selection, data, menu, allowed)
+	var rows := []
+	for entry: Dictionary in menu:
+		var actions: Array = entry.get("actions", [])
+		if actions.size() != 1:
+			continue
+		var action: Dictionary = actions[0]
+		if str(action.get("mission", "")) not in CampaignAirOperations.OPS_MISSIONS:
+			continue
+		rows.append(_row(revision, 150 + rows.size(), str(entry.get("label", "")), actions))
+		if rows.size() >= 16:
+			break
+	return rows
+
+
+static func _air_drop_plan_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		unit_id: String, revision: int) -> Array:
+	if viewer != "soviet":
+		return []
+	var cursor: Dictionary = state.get("cursor", {})
+	var phase := str(cursor.get("phase", ""))
+	if phase != "setup" and str(cursor.get("phasing", "")) != "soviet":
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var unit: Dictionary = units.get(unit_id, {}) if unit_id != "" else {}
+	if unit.is_empty() or not DropPlan.eligible_unit(unit, data):
+		return []
+	var view: Dictionary = data.get("view", {})
+	var dates: Array = view.get("turnDates", view.get("dates", []))
+	var current_turn := int(state.get("turn", 0))
+	var earliest := 1 if phase == "setup" else current_turn + 2
+	var rows := []
+	for turn in [earliest, earliest + 1]:
+		if turn < earliest or turn > dates.size():
+			continue
+		var action := {"type": "plan-air-drop", "unitId": unit_id, "target": hex, "turn": turn}
+		var checked := CampaignAirOperations.apply(state, "soviet", action, data)
+		if not checked.ok:
+			continue
+		rows.append(_row(revision, 180 + rows.size(), "规划空投 %s → %s（第 %d 回合）" % [
+			str(unit.get("label", unit_id)), hex, turn], [action]))
 	return rows
 
 

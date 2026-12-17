@@ -13,8 +13,12 @@ const Reinforcement := preload("res://works/third-winter/rules/campaign_reinforc
 const EventModifiers := preload("res://works/third-winter/rules/campaign_event_modifiers.gd")
 const WorkRules := preload("res://works/third-winter/rules/work_rules.gd")
 const ScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
+const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 
 const TOKENS_PER_SP := 4
+const RUMANIA_AIR_BOX := "off-map-air:rumania"
+const SOVIET_OFFMAP_AIR_BOX := "off-map-air:east"
 
 const FORFEIT := "forfeit-campaign-supply"
 
@@ -416,6 +420,8 @@ static func placement_choices(state: Dictionary, data: Dictionary, side: String)
 	var seen := {}
 	_append_choice(choices, seen, current, side, net, base)
 	if side != "axis":
+		if side == "soviet":
+			_append_soviet_offmap_choices(choices, seen, current, side, net, base)
 		return choices
 	var hq := _plan_entry(current, "axis-hq")
 	if hq.is_empty():
@@ -460,6 +466,63 @@ static func placement_choices(state: Dictionary, data: Dictionary, side: String)
 				if not variant.is_empty():
 					_append_choice(choices, seen, current, side, net, variant)
 	return choices
+
+
+## 06 p.43：苏军可从强制配额（各 Front HQ 2 SP）之外的到达 SP 中拨任意 T 数进离图空军盒。
+## 从默认方案的非强制余量里逆序挪出，保证其余落点仍满足 3.1b 最低额与总量。
+static func _append_soviet_offmap_choices(choices: Array, seen: Dictionary, current: Array,
+		side: String, net: int, base: Array) -> void:
+	var pool := _plan_entry(current, "soviet-supply")
+	if pool.is_empty():
+		return
+	var box_site := _quota(pool, SOVIET_OFFMAP_AIR_BOX)
+	if box_site.is_empty():
+		return
+	var minimums := {}
+	for site: Dictionary in pool.get("sites", []):
+		minimums[str(site.hex)] = int(site.get("minTokens", 0))
+	var spare := 0
+	for row: Dictionary in base:
+		if str(row.get("pool", "")) != "soviet-supply":
+			continue
+		var hex := str(row.get("hex", ""))
+		if hex == SOVIET_OFFMAP_AIR_BOX:
+			continue
+		spare += maxi(0, int(row.get("tokens", 0)) - int(minimums.get(hex, 0)))
+	var limit := mini(spare, int(box_site.get("maxTokens", 0)))
+	for amount in range(1, limit + 1):
+		var variant: Array = base.duplicate(true)
+		var remaining := amount
+		for index in range(variant.size() - 1, -1, -1):
+			var row: Dictionary = variant[index]
+			if str(row.get("pool", "")) != "soviet-supply":
+				continue
+			var hex := str(row.get("hex", ""))
+			if hex == SOVIET_OFFMAP_AIR_BOX:
+				continue
+			var minimum := int(minimums.get(hex, 0))
+			var take := mini(remaining, maxi(0, int(row.get("tokens", 0)) - minimum))
+			if take <= 0:
+				continue
+			row["tokens"] = int(row.get("tokens", 0)) - take
+			remaining -= take
+			if remaining <= 0:
+				break
+		if remaining > 0:
+			continue
+		var cleaned := []
+		var found := false
+		for row: Dictionary in variant:
+			if int(row.get("tokens", 0)) <= 0:
+				continue
+			if str(row.get("pool", "")) == "soviet-supply" and str(row.get("hex", "")) == SOVIET_OFFMAP_AIR_BOX:
+				row["tokens"] = int(row.get("tokens", 0)) + amount
+				found = true
+			cleaned.append(row)
+		if not found:
+			cleaned.append({"pool": "soviet-supply", "hex": SOVIET_OFFMAP_AIR_BOX,
+				"tokens": amount})
+		_append_choice(choices, seen, current, side, net, cleaned)
 
 
 static func _hq_choice(fixed_rows: Array, pool: String, hex: String, amount: int,
@@ -603,7 +666,7 @@ static func _axis_hq_sites(state: Dictionary, data: Dictionary, side: String, to
 			_add(sites, hex, side, 0, tokens, true, "")
 			_add_kind(sites, hex, "army-group")
 	# TTW 2.1b：补给表收到的 SP 可在 trace supply 中的任意多处轴心空军基地
-	# 各放 1T 或 2T（含罗马尼亚空军盒，盒外落点在盒模块接入时另列）。
+	# 各放 1T 或 2T；罗马尼亚空军盒（1.3）是同级的盒外空军基地。
 	if side == "axis":
 		var network := Supply.network_for(state, data, "axis")
 		for raw: Variant in state.get("opening", {}).get("airBases", []):
@@ -621,6 +684,9 @@ static func _axis_hq_sites(state: Dictionary, data: Dictionary, side: String, to
 				continue
 			_add(sites, hex, side, 0, 2, true, "")
 			_add_kind(sites, hex, "airbase")
+		if RumaniaAirBox.configured(data) and RumaniaAirBox.usable_by(side):
+			_add(sites, RUMANIA_AIR_BOX, side, 0, 2, true, "")
+			_add_kind(sites, RUMANIA_AIR_BOX, "airbase")
 
 
 static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tokens: int,
@@ -631,6 +697,10 @@ static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tok
 		if _free(occupied, side, fixed_hex):
 			_add(sites, fixed_hex, side, tokens, tokens, false, "")
 		return
+	# 06 p.43：到达的 SP 可放进离图空军盒，之后再按空运任务送上地图。
+	if CampaignOffmapAir.configured(data) and CampaignOffmapAir.accepts_supply(data) \
+			and CampaignOffmapAir.usable({"kind": "off-map-air", "box": "east"}, side, data):
+		_add(sites, SOVIET_OFFMAP_AIR_BOX, side, 0, tokens, false, "")
 	var network := Supply.network_for(state, data, "soviet")
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]

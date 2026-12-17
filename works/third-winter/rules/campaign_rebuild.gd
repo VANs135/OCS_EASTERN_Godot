@@ -7,8 +7,11 @@ const Losses := preload("res://works/third-winter/rules/campaign_combat_losses.g
 const ReplacementBank := preload("res://works/third-winter/rules/campaign_replacement_bank.gd")
 const Consolidation := preload("res://scripts/rules/series/consolidation.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 
-const SPECIAL_CATEGORIES := ["artillery", "assault", "flak", "aa", "hq", "pontoon", "tiger"]
+const SPECIAL_CATEGORIES := ["artillery", "assault", "flak", "aa", "hq", "pontoon", "tiger",
+	"hedgehog", "alert"]
+const HEX_SPECIAL_CATEGORIES := ["hedgehog", "alert"]
 
 
 static func options(state: Dictionary, actor: String, data: Dictionary) -> Variant:
@@ -27,7 +30,8 @@ static func options(state: Dictionary, actor: String, data: Dictionary) -> Varia
 	for index in range(results.size()):
 		var category := str(results[index])
 		special.append({"index": index, "category": category,
-			"supported": SPECIAL_CATEGORIES.has(category), "candidates": []})
+			"supported": SPECIAL_CATEGORIES.has(category), "candidates": [],
+			"requiresHex": HEX_SPECIAL_CATEGORIES.has(category)})
 	var destination_cache := {}
 	for raw_id: Variant in counters:
 		var unit: Dictionary = counters[raw_id]
@@ -227,6 +231,10 @@ static func _special(state: Dictionary, actor: String, action: Dictionary, data:
 	var category := str(results[index])
 	if not SPECIAL_CATEGORIES.has(category):
 		return _fail("campaign_special_unsupported", "该特殊补员类别尚未支持")
+	if category == "hedgehog":
+		return _special_hedgehog(state, actor, index, action, data)
+	if category == "alert":
+		return _special_alert(state, actor, index, action, data)
 	var found := _find_counter(state, str(action.get("counterId", "")))
 	if found.is_empty():
 		return _fail("campaign_rebuild_counter_not_found", "找不到特殊补员目标算子")
@@ -264,6 +272,190 @@ static func _special(state: Dictionary, actor: String, action: Dictionary, data:
 	state["lastSpecialRebuild"] = {"side": actor, "counterId": str(action.get("counterId", "")),
 		"category": category, "inDeadPile": in_dead, "stepsRestored": steps_after - steps_before}
 	return _ok(state)
+
+
+static func _special_hedgehog(state: Dictionary, actor: String, index: int, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var hex := str(action.get("hex", ""))
+	if hex == "":
+		return _fail("campaign_special_hex_required", "特殊补员必须指定目标格")
+	if _hedgehog_level(state, hex) > 0:
+		return _fail("campaign_special_hedgehog_exists", "该格已有环形工事，不能把等级抬高")
+	if not _trace_hex(state, actor, hex, data):
+		return _fail("campaign_special_hedgehog_not_in_trace", "环形工事只能放在补给线可达的格")
+	var opening: Dictionary = state.get("opening", {})
+	var raw: Variant = opening.get("hedgehogs", [])
+	var entry := {"hex": hex, "side": actor, "level": 1}
+	if raw is Dictionary:
+		(raw as Dictionary)[hex] = entry
+		opening["hedgehogs"] = raw
+	else:
+		var entries: Array = []
+		if raw is Array:
+			entries = (raw as Array).duplicate(true)
+		entries.append(entry)
+		opening["hedgehogs"] = entries
+	state["opening"] = opening
+	ReplacementBank.spend_special(state, actor, index)
+	state["lastSpecialRebuild"] = {"side": actor, "counterId": "", "category": "hedgehog",
+		"hex": hex, "level": 1, "inDeadPile": false, "stepsRestored": 0}
+	return _ok(state)
+
+
+static func _special_alert(state: Dictionary, actor: String, index: int, action: Dictionary,
+		data: Dictionary) -> Dictionary:
+	var opening: Dictionary = state.get("opening", {})
+	var pool_value: Variant = opening.get("availableAlerts", [])
+	if not pool_value is Array or (pool_value as Array).is_empty():
+		return _fail("campaign_alert_pool_empty", "Alert 池中没有可抽取的警戒营")
+	var pool: Array = (pool_value as Array).duplicate(true)
+	var hex := str(action.get("hex", ""))
+	var first: Variant = pool[0]
+	if not first is Dictionary:
+		return _fail("campaign_alert_pool_invalid", "Alert 池条目无效")
+	var definition := str((first as Dictionary).get("definition", ""))
+	var profiles := _alert_profiles(data)
+	var profile_value: Variant = profiles.get(definition)
+	if not profile_value is Dictionary:
+		return _fail("campaign_alert_profile_missing", "缺少警戒营算子模板：%s" % definition)
+	var placement_profile := _alert_placement_profile(data, definition)
+	if hex == "" or not _alert_hex_allowed(state, actor, placement_profile, hex, data):
+		return _fail("campaign_alert_bad_destination", "警戒营只能放在补给线内合适国籍的 HQ 或 Kessel HQ")
+	var draw := OpeningAlerts.draw(state.get("rng", {}), pool, 1)
+	if not draw.ok:
+		return draw
+	var outcome: Dictionary = draw.value
+	var draws: Array = outcome.get("draws", [])
+	if draws.is_empty():
+		return _fail("campaign_alert_draw_empty", "警戒营抽取结果为空")
+	var picked: Dictionary = draws[0].get("item", {})
+	var unit_definition := str(picked.get("definition", ""))
+	var unit_profile_value: Variant = profiles.get(unit_definition)
+	if not unit_profile_value is Dictionary:
+		return _fail("campaign_alert_profile_missing", "缺少警戒营算子模板：%s" % unit_definition)
+	var unit_id := str(picked.get("id", ""))
+	if unit_id == "":
+		return _fail("campaign_alert_pool_invalid", "Alert 池条目缺少算子编号")
+	var unit: Dictionary = (unit_profile_value as Dictionary).duplicate(true)
+	unit["id"] = unit_id
+	unit["side"] = actor
+	unit["hex"] = hex
+	unit["definition"] = unit_definition
+	unit["isAlert"] = true
+	if str(unit.get("nation", "")) == "":
+		unit["nation"] = str(_alert_placement_profile(data, unit_definition).get("nation", "Ge"))
+	unit.erase("deadPile")
+	var units: Dictionary = opening.get("units", {})
+	units[unit_id] = unit
+	opening["units"] = units
+	opening["availableAlerts"] = outcome.get("remaining", [])
+	state["opening"] = opening
+	state["rng"] = outcome.get("rng", state.get("rng", {}))
+	ReplacementBank.spend_special(state, actor, index)
+	state["lastSpecialRebuild"] = {"side": actor, "counterId": unit_id, "category": "alert",
+		"hex": hex, "definition": unit_definition, "inDeadPile": false, "stepsRestored": 0}
+	return _ok(state)
+
+
+static func can_place_hedgehog(state: Dictionary, actor: String, hex: String, data: Dictionary) -> bool:
+	return hex != "" and _hedgehog_level(state, hex) <= 0 and _trace_hex(state, actor, hex, data)
+
+
+static func can_place_alert(state: Dictionary, actor: String, hex: String, data: Dictionary) -> bool:
+	if hex == "":
+		return false
+	var opening: Dictionary = state.get("opening", {})
+	var pool_value: Variant = opening.get("availableAlerts", [])
+	if not pool_value is Array or (pool_value as Array).is_empty():
+		return false
+	var first: Variant = (pool_value as Array)[0]
+	if not first is Dictionary:
+		return false
+	var placement_profile := _alert_placement_profile(data, str((first as Dictionary).get("definition", "")))
+	if placement_profile.is_empty():
+		return false
+	return _alert_hex_allowed(state, actor, placement_profile, hex, data)
+
+
+static func alert_destinations(state: Dictionary, actor: String, data: Dictionary) -> Array:
+	var opening: Dictionary = state.get("opening", {})
+	var pool_value: Variant = opening.get("availableAlerts", [])
+	if not pool_value is Array or (pool_value as Array).is_empty():
+		return []
+	var first: Variant = (pool_value as Array)[0]
+	if not first is Dictionary:
+		return []
+	var profile := _alert_placement_profile(data, str((first as Dictionary).get("definition", "")))
+	if profile.is_empty():
+		profile = {"isAlert": true, "nation": ("Ge" if actor == "axis" else "")}
+	var out: Array = []
+	for site: Dictionary in _destinations(state, actor, profile, data):
+		if str(site.get("kind", "")) in ["axis-hq", "kessel-hq"]:
+			out.append(str(site.get("key", "")))
+	return out
+
+
+static func _alert_hex_allowed(state: Dictionary, actor: String, profile: Dictionary,
+		hex: String, data: Dictionary) -> bool:
+	for site: Dictionary in _destinations(state, actor, profile, data):
+		if str(site.get("kind", "")) in ["axis-hq", "kessel-hq"] and str(site.get("key", "")) == hex:
+			return true
+	return false
+
+
+static func _alert_profiles(data: Dictionary) -> Dictionary:
+	var profiles := {}
+	for raw: Variant in [data.get("opening", {}).get("alertProfiles", {}),
+			data.get("deployment", {}).get("alertProfiles", {})]:
+		if raw is Dictionary:
+			profiles.merge((raw as Dictionary).duplicate(true), true)
+	return profiles
+
+
+static func _alert_placement_profile(data: Dictionary, definition: String) -> Dictionary:
+	var templates := _alert_profiles(data)
+	var raw: Variant = templates.get(definition)
+	if not raw is Dictionary:
+		return {}
+	var profile: Dictionary = (raw as Dictionary).duplicate(true)
+	var catalog: Variant = data.get("view", {}).get("catalog", {}).get("rebuild", {})
+	if catalog is Dictionary:
+		var extra: Variant = (catalog as Dictionary).get(definition)
+		if extra is Dictionary:
+			profile.merge((extra as Dictionary).duplicate(true), false)
+	# TTW 2.4b：Alert 是德军后方部队（Design Note），部分剧本书的 rebuild 目录未收录
+	# 离图池模板的 nation/isAlert；放置时按 Alert 身份与德军国籍补齐，避免误放盟军 HQ
+	# 或漏掉 Kessel HQ 落点。
+	profile["isAlert"] = true
+	if str(profile.get("nation", "")) == "":
+		profile["nation"] = "Ge"
+	return profile
+
+
+static func _trace_hex(state: Dictionary, actor: String, hex: String, data: Dictionary) -> bool:
+	var network: Variant = Supply.network_for(state, data, actor)
+	if network is Object and network.has_method("has_trace"):
+		return bool(network.has_trace(hex, "wheel"))
+	return false
+
+
+static func _hedgehog_level(state: Dictionary, hex: String) -> int:
+	var opening: Dictionary = state.get("opening", {})
+	var raw: Variant = opening.get("hedgehogs", [])
+	if raw is Dictionary:
+		if (raw as Dictionary).has(hex):
+			var value: Variant = raw[hex]
+			if value is Dictionary:
+				return int((value as Dictionary).get("level", 1))
+			return int(value)
+		for value: Variant in (raw as Dictionary).values():
+			if value is Dictionary and str((value as Dictionary).get("hex", "")) == hex:
+				return int((value as Dictionary).get("level", 1))
+	elif raw is Array:
+		for value: Variant in raw:
+			if value is Dictionary and str((value as Dictionary).get("hex", "")) == hex:
+				return int((value as Dictionary).get("level", 1))
+	return 0
 
 
 static func _consolidate(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
@@ -451,7 +643,7 @@ static func _destinations(state: Dictionary, actor: String, profile: Dictionary,
 		# TTW 1.7a: any HQ "of the appropriate nationality" in trace supply.
 		if hq_nation != "" and unit_nation != "" and hq_nation != unit_nation:
 			continue
-		if network is Object and network.has_method("has_trace"):
+		if not kessel and network is Object and network.has_method("has_trace"):
 			var mobility := str(hq.get("traceDrawMobility", "leg"))
 			if not bool(network.has_trace(hex, mobility)):
 				continue

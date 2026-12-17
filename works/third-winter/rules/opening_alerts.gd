@@ -47,10 +47,48 @@ static func draw_at(rng: Dictionary, pool: Array, sites: Array, profiles: Dictio
 			if units.has(id):
 				return Result.failure("invalid_alert_draws", "Alert 抽取产生重复算子编号：%s" % id)
 			var unit: Dictionary = (profile as Dictionary).duplicate(true)
+			unit["id"] = id
 			unit["hex"] = hex
 			units[id] = unit
 			drawn.append({"id": id, "definition": definition, "hex": hex})
 	return Result.success({"rng": current, "units": units, "drawn": drawn, "remaining": remaining})
+
+
+## TTW 2.4b：警戒营被消灭后回到离图 Alert 池（不是死亡堆永久损失）。
+## 只处理来自 alertProfiles 的算子；普通单位被毁不受影响。
+static func return_to_pool(state: Dictionary, unit: Dictionary, data: Dictionary = {}) -> bool:
+	var definition := str(unit.get("definition", ""))
+	if definition == "":
+		return false
+	var opening: Dictionary = state.get("opening", {})
+	var profiles := _profiles(data)
+	var unit_id := str(unit.get("id", ""))
+	var is_alert := profiles.has(definition) or (unit.get("abilities", []) as Array).has("alert_battalion") \
+		or unit_id.find(":alert:") >= 0
+	if not is_alert:
+		return false
+	var available_value: Variant = opening.get("availableAlerts", [])
+	var available: Array = []
+	if available_value is Array:
+		available = (available_value as Array).duplicate(true)
+	if unit_id == "":
+		unit_id = "alert:%s:returned:%d" % [definition, available.size() + 1]
+	for entry: Variant in available:
+		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == unit_id:
+			return false
+	available.append({"id": unit_id, "definition": definition})
+	opening["availableAlerts"] = available
+	state["opening"] = opening
+	return true
+
+
+static func _profiles(data: Dictionary) -> Dictionary:
+	var profiles := {}
+	for raw: Variant in [data.get("opening", {}).get("alertProfiles", {}),
+			data.get("deployment", {}).get("alertProfiles", {})]:
+		if raw is Dictionary:
+			profiles.merge((raw as Dictionary).duplicate(true), true)
+	return profiles
 
 
 static func _validate_pool(pool: Array) -> Dictionary:

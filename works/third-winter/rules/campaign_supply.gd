@@ -244,6 +244,9 @@ static func credit_dump(state: Dictionary, side: String, hex: String, tokens: in
 	var dump_id := "supply:%s:%s" % [side, hex]
 	if opening_dumps.has(dump_id):
 		opening_dumps[dump_id].tokens = int(opening_dumps[dump_id].get("tokens", 0)) + tokens
+	elif hex.begins_with("off-map-air:"):
+		opening_dumps[dump_id] = {"side": side, "tokens": tokens, "location": "off-map",
+			"box": hex.get_slice(":", 1)}
 	else:
 		opening_dumps[dump_id] = {"side": side, "tokens": tokens, "location": "on-map", "hex": hex}
 
@@ -267,7 +270,11 @@ static func debit_dump(state: Dictionary, side: String, hex: String, tokens: int
 	var remaining := tokens
 	for dump_id: String in opening_dumps.keys():
 		var dump: Dictionary = opening_dumps[dump_id]
-		if dump.get("side") != side or dump.get("hex") != hex or dump.get("location") != "on-map":
+		if dump.get("side") != side:
+			continue
+		if dump.get("location") == "on-map" and dump.get("hex") != hex:
+			continue
+		if dump.get("location") != "on-map" and dump_id != "supply:%s:%s" % [side, hex]:
 			continue
 		var take := mini(remaining, maxi(0, int(dump.get("tokens", 0))))
 		dump.tokens = int(dump.get("tokens", 0)) - take

@@ -841,6 +841,7 @@ static func _deploy_alert_units(state: Dictionary, requested: int, data: Diction
 		if unit_id == "" or units.has(unit_id):
 			unit_id = "alert:%s:%d" % [target, placed.size() + 1]
 		var unit: Dictionary = (profile_value as Dictionary).duplicate(true)
+		unit["id"] = unit_id
 		unit["side"] = "axis"
 		unit["hex"] = target
 		unit["definition"] = definition_id

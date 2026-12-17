@@ -28,6 +28,7 @@ const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const CampaignFlak := preload("res://works/third-winter/rules/campaign_flak.gd")
 const CampaignAirMission := preload("res://works/third-winter/rules/campaign_air_mission.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
@@ -267,7 +268,8 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 # ── 地面轰炸（OCS 10.0） ──────────────────────────────────────────
 
 static func movement_barrage_open(state: Dictionary, data: Dictionary) -> bool:
-	return data.get("setup", {}).get("movementBarrage") == true \
+	# TTW 3.4 / OCS SOP：每次移动阶段末尾都有空/海军射击环节；仅数据包显式关闭时才跳过。
+	return data.get("setup", {}).get("movementBarrage", true) != false \
 		and state.get("cursor", {}).get("phase") == "movement" and state.get("movementSegment") == "barrage"
 
 
@@ -277,12 +279,14 @@ static func _barrage_segment_open(state: Dictionary, data: Dictionary) -> bool:
 	return state.get("cursor", {}).get("phase") in BARRAGE_PHASES and state.get("lateTurnSegment") == "shooting"
 
 
-## 剧本指定空援按己方移动射击环节与数据包的到期回合放行。
+## 剧本指定空援按回合上限放行；具体在哪个环节执行由调用处的环节门禁判定。
 static func air_barrage_available(state: Dictionary, data: Dictionary, actor: String) -> bool:
+	if str(state.get("cursor", {}).get("phase", "")) == "combat":
+		return false
 	var windows: Dictionary = data.get("setup", {}).get("airSupportThroughTurn", {})
 	if windows.is_empty():
-		return state.get("cursor", {}).get("phase") != "combat"
-	return movement_barrage_open(state, data) and int(state.get("turn", 1)) <= int(windows.get(actor, 0))
+		return true
+	return int(state.get("turn", 1)) <= int(windows.get(actor, 0))
 
 
 ## 14.7d-A：低空扫射不计入每格每阶段一次的轰炸限制，所以它不能等移动段关掉再去射击段，
@@ -340,7 +344,9 @@ static func _declare_barrage(state: Dictionary, actor: String, action: Dictionar
 		return _declare_air_barrage(state, actor, action, data)
 	var cursor: Dictionary = state.get("cursor", {})
 	var front_volley := FrontBarrage.window_open(state, actor)
-	if not front_volley and (not (cursor.get("phase") in BARRAGE_PHASES or movement_barrage_open(state, data)) \
+	# OCS 10.0a / SOP：普通地面炮兵的轰击只在射击段（战斗/反应/进击）进行；
+	# 移动阶段末的空/海军射击段只开放空军轰炸（14.7）和 TTW 3.4 苏军方面军标记合射。
+	if not front_volley and (not (cursor.get("phase") in BARRAGE_PHASES) \
 			or CampaignMovement.acting_side(cursor) != actor):
 		return Result.failure("barrage_phase", "当前阶段不能轰炸")
 	if not front_volley and not _barrage_segment_open(state, data):
@@ -1767,6 +1773,7 @@ static func _mark_destroyed(state: Dictionary, unit_id: String) -> void:
 	destroyed.append({"id": unit_id, "definition": str(unit.get("definition", "")),
 		"side": str(unit.get("side", "")), "kind": str(unit.get("kind", ""))})
 	state["destroyedUnits"] = destroyed
+	OpeningAlerts.return_to_pool(state, unit)
 
 
 ## 自动选路：按出发格分组，BFS 找到恰好 distance 步的路径（避开战斗开始时敌占格）。

@@ -18,6 +18,7 @@ const SeriesZoc := preload("res://scripts/rules/series/zoc.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
 const SeriesGroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const SeriesTransport := preload("res://scripts/rules/series/transport_points.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
@@ -949,6 +950,7 @@ static func _discard_overstack(state: Dictionary, actor: String, action: Diction
 	target["outOfSupply"] = false
 	target["currentRe"] = 0
 	target["stepsLost"] = int(target.get("printedSteps", 1))
+	OpeningAlerts.return_to_pool(next, target)
 	return Result.success(next)
 
 

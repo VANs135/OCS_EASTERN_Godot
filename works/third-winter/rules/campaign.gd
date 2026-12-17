@@ -49,6 +49,7 @@ const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_bar
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
+const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
@@ -289,6 +290,7 @@ static func _opening_control(facts: Dictionary, campaign_data: Dictionary) -> Di
 
 
 ## 初设补给站与战役层 side→格→T 记账同源；空表会让后续补给规则看不到开局存量。
+## 离图空军盒（location=off-map + box）记在 `off-map-air:<box>` 键，不因无 hex 而丢失。
 static func _opening_dumps(dumps: Dictionary) -> Dictionary:
 	var result := {"axis": {}, "soviet": {}}
 	for _id: String in dumps:
@@ -297,6 +299,10 @@ static func _opening_dumps(dumps: Dictionary) -> Dictionary:
 			continue
 		var side := str((dump as Dictionary).get("side", ""))
 		var hex := str((dump as Dictionary).get("hex", ""))
+		if hex == "" and str((dump as Dictionary).get("location", "")) == "off-map":
+			var box := str((dump as Dictionary).get("box", ""))
+			if box != "":
+				hex = "off-map-air:%s" % box
 		if (side != "axis" and side != "soviet") or hex == "":
 			continue
 		result[side][hex] = int(result[side].get(hex, 0)) + int((dump as Dictionary).get("tokens", 0))
@@ -338,6 +344,12 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignCapture.settle(state, actor, action, data)
 	if kind == CampaignCapture.TYPE_SETTLE:
 		return CampaignCapture.settle(state, actor, action, data)
+	# OCS ch.14 / TTW 1.3、2.2c–d、3.2：扫荡、运输破坏、转场、空运、空投及其应答状态机。
+	# 战斗轰炸/贴地射击仍走 CampaignCombat；这里只接管非轰炸任务与空投计划。
+	if CampaignAirOperations.handles(kind):
+		return CampaignAirOperations.apply(state, actor, action, data)
+	if state.get("airMission") is Dictionary or state.get("airfieldCapacityChoice") is Dictionary:
+		return Result.failure("air_mission_pending", "先完成当前空军任务或基地超容选择")
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \

@@ -7,8 +7,10 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const HubeRules := preload("res://works/third-winter/scenarios/07-hubes-pocket/hube_rules.gd")
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 
 const PACK := "works/third-winter/data/packs/07-opening-data.json"
+const SCENARIO := "07-hubes-pocket"
 const HQ := "campaign-setup:268"
 const START := "A21.9"
 const TARNOPOL := "A14.22"
@@ -16,12 +18,11 @@ const TARNOPOL := "A14.22"
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	var text := FileAccess.get_file_as_string(PACK)
-	var parsed: Variant = JSON.parse_string(text)
-	expect.call(parsed is Dictionary, "07 专规用例可读开局包")
-	if not parsed is Dictionary:
+	var loaded := ScorpionData.read_for(PACK, SCENARIO)
+	expect.call(loaded.ok, "07 专规用例可读开局包")
+	if not loaded.ok:
 		return
-	var data: Dictionary = parsed
+	var data: Dictionary = loaded.value
 	expect.call(str(HubeRules.HQ_RELOCATION.get("definition", "")) == "hq:id:4146", "07 专规登记 1 Pz A HQ")
 	var state := _state(data)
 	expect.call(CampaignScenarioRules.relocation(data).has("definition"), "07 专规可读出 HQ 转移条目")
@@ -51,6 +52,9 @@ static func _test_offer(state: Dictionary, data: Dictionary, expect: Callable) -
 	# 第 25 行（含）以北不可去：A20.25 是铁路端点，正好卡界。
 	expect.call(CampaignScenarioRules.offer(state, data, {"unitId": HQ, "hex": "A20.25"}).is_empty(),
 		"07 北界第 25 行不给入口")
+	# 南界：A13.5 是可卸车格但位于德涅斯特河以南的罗马尼亚境内。
+	expect.call(CampaignScenarioRules.offer(state, data, {"unitId": HQ, "hex": "A13.5"}).is_empty(),
+		"07 德涅斯特河以南不给入口")
 	expect.call(CampaignScenarioRules.offer(state, data, {"unitId": "none", "hex": TARNOPOL}).is_empty(),
 		"07 未选中 HQ 不给入口")
 
@@ -85,6 +89,10 @@ static func _test_refusals(state: Dictionary, data: Dictionary, expect: Callable
 		{"type": CampaignScenarioRules.TYPE_RELOCATE_HQ, "unitId": HQ, "hex": "A20.25"}, data)
 	expect.call(not north.ok and str(north.errorCode) == "ttw_scenario_rule_bound",
 		"07 第 25 行（含）以北被拒")
+	var south: Dictionary = Campaign.apply(state, "axis",
+		{"type": CampaignScenarioRules.TYPE_RELOCATE_HQ, "unitId": HQ, "hex": "A13.5"}, data)
+	expect.call(not south.ok and str(south.errorCode) == "ttw_scenario_rule_bound",
+		"07 德涅斯特河以南被拒")
 	var spent := _state(data)
 	spent["groundMovement"]["moved"] = [HQ]
 	var moved: Dictionary = Campaign.apply(spent, "axis", action, data)
