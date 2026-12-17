@@ -7,6 +7,7 @@ extends Node
 signal bootstrap_ready(model: Dictionary, view: Dictionary)
 signal view_ready(view: Dictionary)
 signal bridge_failed(message: String)
+signal action_rejected(message: String)
 signal bridge_log(message: String)
 
 const SESSION_SCRIPT := preload("res://scripts/session/local_session.gd")
@@ -121,7 +122,13 @@ func _pump() -> void:
 		var command: Dictionary = _queue.pop_front()
 		var outcome: Dictionary = session.dispatch(command)
 		if not outcome.ok:
-			_fail(str(outcome.get("errorMessage", "unknown")))
+			var reason := str(outcome.get("errorMessage", "unknown"))
+			var code := str(outcome.get("errorCode", ""))
+			print("[Native] 操作拒绝：", reason)
+			action_rejected.emit(reason)
+			# 协议层错误（迟到修订/非法请求）同时保留原 bridge_failed 信号，兼容既有桥契约。
+			if code in ["stale_revision", "invalid_request", "invalid_command_action"]:
+				bridge_failed.emit(reason)
 			continue
 		var view: Dictionary = outcome.value
 		if view.is_empty():

@@ -1,6 +1,12 @@
 extends Node2D
 
 ## EASTERN 地图显示层。规则全部由 Node 引擎结算，Godot 只负责显示与转发输入。
+## 对局壳走 v32 极简布局：顶栏 44、底行 22、图片堆叠条、图片阵列会话窗与右键菜单。
+
+const Shell := preload("res://scripts/view/ttw_shell.gd")
+const TOP := 44.0
+const FOOT := 22.0
+const MIN_FIT_ZOOM := 0.32
 
 var model: Dictionary = {}
 var view: Dictionary = {}
@@ -9,17 +15,11 @@ var camera: Camera2D
 var map_texture: Texture2D
 var _textures: Dictionary = {}
 var _ui_layer: CanvasLayer
-var _headline: Label
-var _context: Label
-var _status: Label
-var _list: VBoxContainer
+var _shell: Control
 var _panning := false
 var _request_pending := false
 ## 01 初设里 Kiev/Poltava 有 9–11 枚同格算子，一页四枚；记住每格翻到第几页。
 var _page: Dictionary = {}
-
-const PANEL_WIDTH := 390.0
-const MIN_FIT_ZOOM := 0.32
 
 
 func _ready() -> void:
@@ -29,11 +29,25 @@ func _ready() -> void:
 		bridge.view_ready.connect(_on_view)
 		bridge.bridge_failed.connect(_on_bridge_failed)
 		bridge.bridge_log.connect(_on_bridge_log)
+		if bridge.has_signal("action_rejected"):
+			bridge.action_rejected.connect(_on_action_rejected)
 	camera = Camera2D.new()
 	camera.name = "Camera2D"
 	add_child(camera)
 	camera.make_current()
 	_build_ui()
+
+
+func _build_ui() -> void:
+	_ui_layer = CanvasLayer.new()
+	add_child(_ui_layer)
+	_shell = Shell.new()
+	_shell.name = "Shell"
+	_ui_layer.add_child(_shell)
+	_shell.requested.connect(_on_shell_requested)
+	_shell.fit_requested.connect(_fit_camera)
+	_shell.return_requested.connect(_return_to_menu)
+	_shell.unit_context_requested.connect(_on_unit_context_requested)
 
 
 func _on_bootstrap(next_model: Dictionary, next_view: Dictionary) -> void:
@@ -42,28 +56,36 @@ func _on_bootstrap(next_model: Dictionary, next_view: Dictionary) -> void:
 	view = next_view
 	_page.clear()
 	_load_map()
+	_shell.set_model(model)
+	_shell.set_view(view)
 	_fit_camera()
-	_refresh_ui()
 	queue_redraw()
 
 
 func _on_view(next_view: Dictionary) -> void:
 	_request_pending = false
 	view = next_view
-	_refresh_ui()
+	if _shell != null:
+		_shell.set_view(view)
 	queue_redraw()
+
+
+func _on_action_rejected(message: String) -> void:
+	_request_pending = false
+	if _shell != null:
+		_shell.show_rejection(message)
 
 
 func _on_bridge_failed(message: String) -> void:
 	_request_pending = false
-	if _status != null:
-		_status.text = "桥接失败：%s" % message
+	if _shell != null:
+		_shell.show_rejection("桥接失败：%s" % message)
 	queue_redraw()
 
 
 func _on_bridge_log(message: String) -> void:
-	if _status != null:
-		_status.tooltip_text = message
+	if _shell != null:
+		_shell.tooltip_text = message
 
 
 func _load_map() -> void:
@@ -83,8 +105,9 @@ func _fit_camera() -> void:
 	var width := maxf(float(model.get("width", 1)), 1.0)
 	var height := maxf(float(model.get("height", 1)), 1.0)
 	var viewport := get_viewport_rect().size
-	var usable_width := maxf(viewport.x - PANEL_WIDTH, 200.0)
-	var zoom := minf(usable_width / width, viewport.y / height) * 0.94
+	var usable_width := maxf(viewport.x, 200.0) * 0.94
+	var usable_height := maxf(viewport.y - TOP - FOOT, 120.0) * 0.94
+	var zoom := minf(usable_width / width, usable_height / height)
 	# 01 的 A–D 合版图拉到全图只有 7px 算子；初始至少给到能辨认印刷初设的倍率。
 	zoom = maxf(zoom, MIN_FIT_ZOOM)
 	camera.zoom = Vector2(zoom, zoom)
@@ -258,187 +281,6 @@ func _counter_texture(asset: String) -> Texture2D:
 	return texture
 
 
-func _build_ui() -> void:
-	_ui_layer = CanvasLayer.new()
-	add_child(_ui_layer)
-
-	var background := ColorRect.new()
-	background.color = Color(0.055, 0.065, 0.075, 0.94)
-	background.anchor_left = 1.0
-	background.anchor_right = 1.0
-	background.anchor_top = 0.0
-	background.anchor_bottom = 1.0
-	background.offset_left = -PANEL_WIDTH
-	background.offset_right = -8.0
-	background.offset_top = 8.0
-	background.offset_bottom = -8.0
-	_ui_layer.add_child(background)
-
-	var margin := MarginContainer.new()
-	margin.anchor_left = 1.0
-	margin.anchor_right = 1.0
-	margin.anchor_top = 0.0
-	margin.anchor_bottom = 1.0
-	margin.offset_left = -PANEL_WIDTH + 12.0
-	margin.offset_right = -20.0
-	margin.offset_top = 18.0
-	margin.offset_bottom = -18.0
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_right", 10)
-	_ui_layer.add_child(margin)
-
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	margin.add_child(column)
-
-	_headline = Label.new()
-	_headline.text = "EASTERN · 正在连接引擎"
-	_headline.add_theme_font_size_override("font_size", 20)
-	_headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_headline)
-
-	_context = Label.new()
-	_context.text = "剧本 / 模式"
-	_context.add_theme_font_size_override("font_size", 12)
-	_context.add_theme_color_override("font_color", Color(0.84, 0.65, 0.28))
-	_context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_context)
-
-	var home := Button.new()
-	home.text = "← 返回主页面"
-	home.custom_minimum_size = Vector2(0, 30)
-	home.pressed.connect(_return_to_menu)
-	column.add_child(home)
-
-	var reset := Button.new()
-	reset.text = "重置视图"
-	reset.custom_minimum_size = Vector2(0, 28)
-	reset.pressed.connect(_fit_camera)
-	column.add_child(reset)
-
-	_status = Label.new()
-	_status.text = "等待规则会话…"
-	_status.add_theme_font_size_override("font_size", 12)
-	_status.add_theme_color_override("font_color", Color(0.72, 0.78, 0.84))
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(0, 64)
-	column.add_child(_status)
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(scroll)
-
-	_list = VBoxContainer.new()
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", 4)
-	scroll.add_child(_list)
-
-
-func _refresh_ui() -> void:
-	if _headline == null:
-		return
-	_headline.text = str(view.get("headline", "EASTERN"))
-	var state := get_node_or_null("/root/AppState")
-	if _context != null and state != null:
-		_context.text = "%s  ·  %s" % [str(state.scenario_label), str(state.mode_label)]
-	_status.text = "%s\n修订 %s · 阶段 %s\n左键格/算子，右键动作菜单，中键拖动，滚轮缩放%s" % [
-		str(view.get("phase", "")), str(view.get("revision", 0)), str(view.get("phaseId", "")),
-		_page_hint()]
-	var reserves: Variant = view.get("reserveMarkers")
-	if reserves is Dictionary and reserves.has(view.get("actor")):
-		var balance: Dictionary = reserves[view.actor]
-		_status.text += "\n预备标记 %d/%d 已占用" % [balance.used, balance.limit]
-	var front: Dictionary = view.get("frontBarrage", {})
-	var rvgk: Variant = view.get("rvgkBoxes")
-	if rvgk is Dictionary and not bool((rvgk as Dictionary).get("hidden", true)):
-		var parts: Array = []
-		for box_id: String in ((rvgk as Dictionary).get("boxes", {}) as Dictionary):
-			var entry: Dictionary = rvgk.boxes[box_id]
-			parts.append("%s %s · 可用 %d / 重建 %d" % [box_id, str(entry.get("marker", "")),
-				(entry.get("ready", []) as Array).size(),
-				(entry.get("rebuilding", []) as Array).size()])
-		if not parts.is_empty():
-			_status.text += "\n" + "；".join(PackedStringArray(parts))
-	if not front.is_empty():
-		_status.text += "\n第 %d 方面军炮兵 · %s · 已射击 %d/3 格" % [
-			int(front.front), str(front.center), front.targets.size()]
-	else:
-		var ready: Array = []
-		for marker: Dictionary in view.get("frontBarrageMarkers", []):
-			if marker.get("state") == "ready":
-				ready.append(str(int(marker.front)))
-		if not ready.is_empty():
-			_status.text += "\n就绪方面军炮兵 %s · 右键目标格放置" % "、".join(ready)
-	var boundary_hint := str(view.get("frame", {}).get("frontBoundaryHint", ""))
-	if boundary_hint != "":
-		_status.text += "\n" + boundary_hint
-	_clear_list()
-	var boundary: Variant = view.get("frontBoundaryControl")
-	if boundary is Dictionary and not (boundary as Dictionary).is_empty():
-		_add_section("方面军边界")
-		_add_button(str((boundary as Dictionary).get("label", "划定方面军边界")),
-			str((boundary as Dictionary).get("key", "")), "action")
-	var actions: Array = view.get("actions", [])
-	if not actions.is_empty():
-		_add_section("可用操作")
-		for action in actions:
-			if action is Dictionary:
-				_add_button(str(action.get("label", "")), str(action.get("key", "")), "action")
-	var menu: Array = view.get("menu", [])
-	if not menu.is_empty():
-		_add_section("刚刚打开的动作菜单")
-		for action in menu:
-			if action is Dictionary:
-				_add_button(str(action.get("label", "")), str(action.get("key", "")), "action")
-	var stack: Array = view.get("stack", [])
-	if not stack.is_empty():
-		_add_section("当前堆叠")
-		for unit in stack:
-			if unit is Dictionary:
-				_add_button(str(unit.get("label", unit.get("id", ""))), str(unit.get("id", "")), "unit")
-	var roster: Array = view.get("roster", [])
-	var rebuild: Variant = view.get("rebuild")
-	if not roster.is_empty():
-		_add_section("重建／整编算子" if rebuild is Dictionary else "可操作算子（前 24 枚）")
-		var shown := 0
-		for unit in roster:
-			if shown >= 24 and not rebuild is Dictionary:
-				break
-			if unit is Dictionary:
-				_add_button(str(unit.get("label", unit.get("id", ""))), str(unit.get("id", "")), "unit")
-				shown += 1
-
-
-func _clear_list() -> void:
-	for child in _list.get_children():
-		_list.remove_child(child)
-		child.queue_free()
-
-
-func _add_section(text: String) -> void:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 12)
-	label.add_theme_color_override("font_color", Color(0.98, 0.78, 0.34))
-	_list.add_child(label)
-
-
-func _add_button(text: String, id: String, kind: String) -> void:
-	var button := Button.new()
-	button.text = text
-	button.tooltip_text = id
-	button.custom_minimum_size = Vector2(0, 32)
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if kind == "action":
-		button.pressed.connect(_on_action_pressed.bind(id))
-	else:
-		button.pressed.connect(_on_unit_pressed.bind(id))
-	_list.add_child(button)
-
-
 func _send(request: Dictionary) -> void:
 	if bridge == null or _request_pending:
 		return
@@ -446,31 +288,42 @@ func _send(request: Dictionary) -> void:
 	bridge.request(request)
 
 
-func _on_action_pressed(key: String) -> void:
+func _on_shell_requested(command: Dictionary) -> void:
 	if bridge == null:
 		return
-	_send({"kind": "apply", "key": key, "revision": int(view.get("revision", 0))})
+	var kind := str(command.get("kind", ""))
+	if kind == "apply":
+		_send({"kind": "apply", "key": str(command.get("key", "")),
+			"revision": int(view.get("revision", 0))})
+	elif kind == "command":
+		_send({"kind": "command", "action": command.get("action")})
+	elif kind == "select-unit":
+		_send({"kind": "select-unit", "unitId": str(command.get("unitId", ""))})
+	elif kind == "undo":
+		_send({"kind": "undo"})
 
 
-func _on_unit_pressed(unit_id: String) -> void:
-	if bridge == null:
+func _on_unit_context_requested(unit_id: String) -> void:
+	var world := _counter_world_by_unit(unit_id)
+	if world == Vector2.INF:
 		return
-	_send({"kind": "select-unit", "unitId": unit_id})
+	_send_context_menu(world, unit_id, get_viewport().get_mouse_position())
 
 
-func _page_hint() -> String:
-	var selected: Variant = view.get("frame", {}).get("selectedHex")
-	if not selected is Dictionary:
-		return ""
-	var hex := str((selected as Dictionary).get("hex", ""))
-	for stack in view.get("frame", {}).get("mapStacks", []):
-		if not (stack is Dictionary) or str(stack.get("hex", "")) != hex:
+func _counter_world_by_unit(unit_id: String) -> Vector2:
+	var frame: Dictionary = view.get("frame", {})
+	for stack in frame.get("mapStacks", []):
+		if not stack is Dictionary:
 			continue
-		var pages: Array = stack.get("pages", [])
-		if pages.size() > 1:
-			return "\n第 %d/%d 页 · 再点该格翻页" % [int(_page.get(hex, 0)) % pages.size() + 1,
-				pages.size()]
-	return ""
+		var sx := float(stack.get("x", 0))
+		var sy := float(stack.get("y", 0))
+		for raw_page in stack.get("pages", []):
+			if not raw_page is Array:
+				continue
+			for counter in raw_page:
+				if counter is Dictionary and str(counter.get("id", "")) == unit_id:
+					return Vector2(sx + float(counter.get("x", 0)), sy + float(counter.get("y", 0)))
+	return Vector2.INF
 
 
 func _stack_at(world: Vector2) -> Dictionary:
@@ -515,21 +368,50 @@ func _screen_to_world(screen: Vector2) -> Vector2:
 	return camera.position + (screen - viewport * 0.5) / camera.zoom
 
 
+func _send_context_menu(world: Vector2, unit_id: String, anchor: Vector2) -> void:
+	if _shell == null:
+		return
+	_shell.open_menu_at(anchor)
+	var request := {"kind": "board-menu", "x": world.x, "y": world.y,
+		"revision": int(view.get("revision", 0))}
+	if unit_id != "":
+		request["unitId"] = unit_id
+	_send(request)
+
+
 func _input(event: InputEvent) -> void:
 	if model.is_empty():
 		return
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if _shell != null:
+			_shell.close_card()
+			_shell.close_menu()
+			if _shell.is_float_open():
+				_shell.close_float()
+		return
 	if event is InputEventMouseButton:
+		var over_ui: bool = _shell != null and _shell.blocks_map(event.position)
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			_zoom(1.12)
+			if not over_ui:
+				_zoom(1.12)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			_zoom(1.0 / 1.12)
+			if not over_ui:
+				_zoom(1.0 / 1.12)
 		elif event.button_index == MOUSE_BUTTON_MIDDLE:
-			_panning = event.pressed
+			_panning = event.pressed and not over_ui
 		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			var viewport := get_viewport_rect().size
-			if event.position.x > viewport.x - PANEL_WIDTH:
+			if over_ui:
 				return
+			if _shell != null:
+				_shell.close_menu()
+			if _shell != null and _shell.is_float_open():
+				_shell.close_float()
 			var world := _screen_to_world(event.position)
+			if _shell != null:
+				var off_box: Dictionary = _shell.off_map_box_at(world)
+				if not off_box.is_empty() and not _shell.has_pending_air_selection():
+					_shell.open_offmap_box(str(off_box.get("side", "")), off_box.get("inventory", {}))
+					return
 			var hit := _stack_at(world)
 			if not hit.is_empty() and not event.double_click:
 				var hex := str(hit.get("hex", ""))
@@ -539,7 +421,6 @@ func _input(event: InputEvent) -> void:
 					if pages.size() > 1:
 						_page[hex] = (int(_page.get(hex, 0)) + 1) % pages.size()
 						queue_redraw()
-						_refresh_ui()
 			var unit_id := _counter_at(world)
 			var request := {"kind": "board-left", "x": world.x, "y": world.y,
 				"revision": int(view.get("revision", 0))}
@@ -550,17 +431,11 @@ func _input(event: InputEvent) -> void:
 			print("[Input] board-left ", request)
 			_send(request)
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			var viewport := get_viewport_rect().size
-			if event.position.x > viewport.x - PANEL_WIDTH:
+			if over_ui:
 				return
 			var world := _screen_to_world(event.position)
 			var unit_id := _counter_at(world)
-			var request := {"kind": "board-menu", "x": world.x, "y": world.y,
-				"revision": int(view.get("revision", 0))}
-			if not unit_id.is_empty():
-				request["unitId"] = unit_id
-			print("[Input] board-menu ", request)
-			_send(request)
+			_send_context_menu(world, unit_id, event.position)
 	elif event is InputEventMouseMotion and _panning:
 		camera.position -= event.relative / camera.zoom
 

@@ -44,6 +44,10 @@ const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherso
 const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+
+const AUX_CARD_KEYS := ["axis-breakdowns", "axis-dead", "axis-off-map",
+	"soviet-breakdowns", "soviet-dead", "soviet-off-map", "soviet-rvgk", "turn-weather"]
 
 
 ## 2.1b / 06 p.43：盒外空军基地没有地图格号，补给方案里用可读名称。
@@ -61,7 +65,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	var layout := func(hex: String) -> Dictionary: return CampaignLayout.layout(table, hex)
 	var stacks: Array = ScorpionView.map_stacks(state, data, layout)
 	var frame := {
-		"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": [],
+		"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": _auxiliary_cards(),
 		"mapStacks": stacks, "selectedUnits": [], "targets": [], "route": [],
 	}
 	var boundary_lines := _front_boundary_lines(state, data)
@@ -99,6 +103,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	var roster := RebuildView.roster(rebuild, state, data) if rebuild is Dictionary else _roster(state, data, viewer)
 	var unit_id := str(selection.get("unitId", ""))
 	var selected_hex := str(selection.get("hex", ""))
+	frame["selectedHexInfo"] = _hex_info(state, data, selected_hex, stacks)
 	var stack := []
 	if selected_hex != "":
 		for row: Dictionary in roster:
@@ -129,6 +134,10 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"protocolVersion": 1, "revision": int(record.revision), "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [str(scenario.get("title", "第聂伯河战役")), turn, date, label],
 		"phase": label, "phaseId": _phase_id(cursor),
+		"status": _status(state, data, viewer, label),
+		"airRefit": _air_refit_view(state, data, selection, viewer),
+		"combatInfo": _combat_info(state, data),
+		"initiativeInfo": _initiative_info(state, data),
 		"roster": roster, "stack": stack, "stacking": [], "unitId": unit_id if unit_id != "" else null,
 		"unitIds": [unit_id] if unit_id != "" else [], "hex": selected_hex if selected_hex != "" else null,
 		"route": [],
@@ -142,6 +151,166 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"frontBarrage": front_barrage,
 		"transportStock": [], "breakdownStock": [], "frame": frame,
 	}
+
+
+static func _auxiliary_cards() -> Dictionary:
+	var cards := {}
+	for key: String in AUX_CARD_KEYS:
+		cards[key] = {"counters": [], "captions": []}
+	return cards
+
+
+## 左上格盒：格号、地形、控制方、堆叠数与工事等级。战斗迷雾由棋盘视图处理，不在此投影。
+static func _hex_info(state: Dictionary, data: Dictionary, hex: String, stacks: Array) -> Dictionary:
+	if hex == "":
+		return {}
+	var terrain := ""
+	var terrains: Dictionary = data.get("view", {}).get("mapGraph", {}).get("terrains", {})
+	var raw_terrain: Variant = terrains.get(hex, [])
+	if raw_terrain is Array:
+		var parts: Array = []
+		for item: Variant in raw_terrain:
+			parts.append(str(item))
+		terrain = "/".join(parts)
+	elif raw_terrain is String:
+		terrain = str(raw_terrain)
+	elif raw_terrain is Dictionary:
+		terrain = str((raw_terrain as Dictionary).get("name", ""))
+	var control := ""
+	var table: Variant = state.get("opening", {}).get("hexControl", {})
+	if table is Dictionary:
+		control = str((table as Dictionary).get(hex, ""))
+	var stack_count := 0
+	for stack: Variant in stacks:
+		if stack is Dictionary and str((stack as Dictionary).get("hex", "")) == hex:
+			for page: Variant in (stack as Dictionary).get("pages", []):
+				if page is Array:
+					stack_count += (page as Array).size()
+	var fort := 0
+	for raw: Variant in (state.get("opening", {}).get("hedgehogs", []) as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex:
+			fort = maxi(fort, int((raw as Dictionary).get("level", 0)))
+	var fortress := false
+	for raw: Variant in (state.get("opening", {}).get("fortresses", []) as Array):
+		if raw is Dictionary and hex in (raw as Dictionary).get("hexes", []):
+			fortress = true
+			break
+	return {"hex": hex, "terrain": terrain, "control": control, "stack": stack_count,
+		"fort": fort, "fortress": fortress}
+
+
+static func _status(state: Dictionary, data: Dictionary, viewer: String, label: String) -> Dictionary:
+	var turn := int(state.get("turn", data.view.get("firstTurn", {}).get("number", 1)))
+	var turns := int(state.get("totalTurns", data.view.get("scenario", {}).get("turns", 0)))
+	if turns <= 0:
+		turns = int(data.view.get("scenario", {}).get("turns", 0))
+	var date := str(state.get("when", {}).get("date", data.view.get("firstTurn", {}).get("date", "")))
+	var weather: Variant = state.get("weather")
+	var first: Dictionary = data.view.get("firstTurn", {})
+	var ground := str((weather as Dictionary).get("ground", first.get("ground", ""))) if weather is Dictionary else str(first.get("ground", ""))
+	var flight := str((weather as Dictionary).get("flight", first.get("flight", ""))) if weather is Dictionary else str(first.get("flight", ""))
+	return {"date": date.replace("-", "."), "turn": turn, "turns": turns,
+		"ground": ground, "flight": flight, "actor": viewer, "phase": label,
+		"vp": CampaignVictory.score(state)}
+
+
+## 15.1 机场整备：每个可选基地/离图盒带待整备飞机图与费用、名额。
+static func _air_refit_view(state: Dictionary, data: Dictionary, selection: Dictionary, viewer: String) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "aircraft-refit":
+		return {}
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var pieces: Dictionary = {}
+	for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
+		if raw is Dictionary:
+			pieces[str((raw as Dictionary).get("id", ""))] = raw
+	var selected_hex := str(selection.get("hex", ""))
+	var bases := []
+	for raw: Variant in CampaignAirRefit.bases(state, viewer, data):
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = (raw as Dictionary).duplicate(true)
+		var aircraft := []
+		for piece_id: Variant in CampaignAirRefit.pending(state, viewer, entry):
+			var piece: Dictionary = pieces.get(str(piece_id), {})
+			var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
+			var faces: Dictionary = definition.get("faces", {})
+			var asset: Variant = faces.get("move" if piece.get("reduced") == true else "combat", faces.get("combat"))
+			aircraft.append({"id": str(piece_id), "name": str(definition.get("name", piece_id)),
+				"asset": asset})
+		entry["aircraft"] = aircraft
+		entry["refitted"] = CampaignAirRefit.refitted(state, viewer, str(entry.get("key", "")))
+		entry["remaining"] = CampaignAirRefit.remaining(state, viewer, entry)
+		entry["cost"] = CampaignAirRefit.cost(state, viewer, entry)
+		entry["selected"] = selected_hex != "" and str(entry.get("hex", "")) == selected_hex
+		bases.append(entry)
+	return {"bases": bases}
+
+
+## 战斗/轰炸结算窗口的算子阵列与图标（决策按钮仍取自 actions / menu）。
+static func _combat_info(state: Dictionary, data: Dictionary) -> Dictionary:
+	var pending: Variant = state.get("combat")
+	var kind := "combat"
+	if not pending is Dictionary:
+		pending = state.get("barrage")
+		kind = "barrage"
+	if not pending is Dictionary:
+		return {}
+	var current: Dictionary = pending
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var target := str(current.get("target", ""))
+	var groups := []
+	var rows := func(ids: Array) -> Array:
+		var list := []
+		for raw: Variant in ids:
+			var id := str(raw)
+			var unit: Dictionary = units.get(id, {})
+			var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+			var faces: Dictionary = definition.get("faces", {})
+			var total := maxi(1, int(unit.get("printedSteps", 1)))
+			var lost := clampi(int(unit.get("stepsLost", 0)), 0, total)
+			list.append({"id": id, "name": str(definition.get("name", id)),
+				"asset": faces.get("combat", faces.get("move")),
+				"steps": total, "lost": lost, "remain": total - lost})
+		return list
+	if kind == "combat":
+		if str(current.get("attacker", "")) != "":
+			groups.append({"title": "攻方", "side": str(current.get("attacker", "")),
+				"counters": rows.call(current.get("attackers", []))})
+		if str(current.get("defender", "")) != "":
+			groups.append({"title": "守方", "side": str(current.get("defender", "")),
+				"counters": rows.call(current.get("defenders", []))})
+	else:
+		var ids := []
+		for id: String in units:
+			var unit: Dictionary = units[id]
+			if unit.get("combat") == true and str(unit.get("hex", "")) == target:
+				ids.append(id)
+		groups.append({"title": "目标格", "side": str(current.get("defender", "")),
+			"counters": rows.call(ids)})
+	return {"kind": kind, "target": target, "terrain": str(current.get("terrain", "")),
+		"step": str(current.get("step", "")), "groups": groups}
+
+
+## 2.3 主动权窗口：掷骰前/掷骰后等胜者选先后。
+static func _initiative_info(state: Dictionary, data: Dictionary) -> Dictionary:
+	var pending: Variant = state.get("initiativePending")
+	var cursor: Dictionary = state.get("cursor", {})
+	if not pending is Dictionary and not (str(cursor.get("phase", "")) == "pre-turn" \
+			and str(cursor.get("segment", "")) == "initiative"):
+		return {}
+	var turn := int(state.get("turn", 1))
+	var first := str(cursor.get("first", data.view.get("scenario", {}).get("first", "soviet")))
+	var info := {"turn": turn, "turns": int(state.get("totalTurns", data.view.get("scenario", {}).get("turns", 0))),
+		"first": first, "rolled": pending is Dictionary}
+	if pending is Dictionary:
+		info["winner"] = str((pending as Dictionary).get("winner", ""))
+		var scores: Dictionary = (pending as Dictionary).get("scores", {})
+		info["sovietDice"] = int(scores.get("soviet", 0))
+		info["axisDice"] = int(scores.get("axis", 0))
+		info["source"] = str((pending as Dictionary).get("source", ""))
+	return info
 
 
 ## 移动段只投影本方地面战斗算子；机械化单位付油后才能离开出发格。
@@ -568,6 +737,100 @@ static func _ferry_supply_rows(state: Dictionary, data: Dictionary, side: String
 				continue
 			rows.append({"key": "action:%d:ferry-sp:%d" % [revision, rows.size()],
 				"label": "渡运 %d SP · %s → %s" % [int(amount / 4), from, to], "actions": [action]})
+	return rows
+
+
+## 右键菜单补充的 TTW 选中单位/格上下文动作：作战模式、加油、运输重包、整堆、舟桥渡口、
+## 赫松渡轮补给、Kessel 免费行军、空军基地工事、KG 标记与 HQ 转移。规则层逐条校验后才出现。
+static func context_actions(record: Dictionary, data: Dictionary, selection: Dictionary,
+		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
+	var state: Dictionary = record.state
+	var cursor: Dictionary = state.get("cursor", {})
+	var phase := str(cursor.get("phase", ""))
+	var rows: Array = []
+	if viewer == "":
+		return rows
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var own_id := ""
+	if unit_id != "" and units.has(unit_id) and str(units[unit_id].get("side", "")) == viewer:
+		own_id = unit_id
+	else:
+		var selected_id := str(selection.get("unitId", ""))
+		if selected_id != "" and units.has(selected_id) \
+				and str(units[selected_id].get("side", "")) == viewer \
+				and str(units[selected_id].get("hex", "")) == hex:
+			own_id = selected_id
+	if phase == "supply":
+		if viewer != str(cursor.get("phasing", "")):
+			return rows
+		var ctx_supply: Dictionary = {"hex": hex}
+		if own_id != "":
+			ctx_supply["unitId"] = own_id
+		for row: Dictionary in _actions(record, data, ctx_supply, viewer, null):
+			var matched := false
+			for action: Variant in row.get("actions", []):
+				if not action is Dictionary:
+					continue
+				var action_type := str((action as Dictionary).get("type", ""))
+				if action_type == CampaignSupplyStage.TYPE_RECOVER \
+						and own_id != "" and str((action as Dictionary).get("unitId", "")) == own_id:
+					matched = true
+				elif action_type == "choose-campaign-formation-trace":
+					var anchor := str((action as Dictionary).get("anchor", ""))
+					if anchor == hex or (own_id != "" and anchor.ends_with(":" + own_id)):
+						matched = true
+				elif action_type == "assign-campaign-attrition" \
+						and str((action as Dictionary).get("hex", "")).to_lower() == hex.to_lower():
+					matched = true
+			if matched:
+				rows.append(row)
+		return rows
+	if phase != "movement" or str(state.get("movementSegment", "")) != "movement":
+		return rows
+	if str(cursor.get("phasing", "")) != viewer:
+		return rows
+	var ctx: Dictionary = {"hex": hex}
+	if own_id != "":
+		ctx["unitId"] = own_id
+	rows.append_array(_mode_actions(state, data, viewer, ctx, revision))
+	rows.append_array(_fuel_actions(state, data, viewer, ctx, revision))
+	if own_id != "":
+		var selected_ids := [own_id]
+		var transports := Transport.campaign_options(state, viewer, selected_ids, data)
+		var group := Transport.same_hex_group(state.opening.units, viewer, own_id, data)
+		if group.size() > 1:
+			transports.append_array(Transport.campaign_options(state, viewer, group, data))
+		for action: Dictionary in transports:
+			var pieces: Array = action.divisions.map(func(row: Dictionary) -> String:
+				return "%d 点" % row.points if row.tokens == 0 else "%d 点载 %dT" % [row.points, row.tokens])
+			var label := "重包运输点数 · " + " + ".join(pieces)
+			if action.unitIds.size() > 1:
+				label = "重包同格 %d 枚 · %s" % [action.unitIds.size(), " + ".join(pieces)]
+			if action.has("continueWith"):
+				label += " · 续移第 %d 枚" % (int(action.continueWith) + 1)
+			rows.append({"key": "ctx:%d:transport:%d" % [revision, rows.size()], "label": label,
+				"actions": [action]})
+		var flip := CampaignExtenders.offer(state, viewer, own_id, data)
+		if not flip.is_empty():
+			rows.append({"key": "ctx:%d:extender:%s" % [revision, own_id],
+				"label": flip.label, "actions": [flip.action]})
+		var stack := _stack_action(state, data, viewer, ctx, revision)
+		if not stack.is_empty():
+			rows.append(stack)
+		if viewer == "axis":
+			rows.append_array(_kg_marker_rows(state, data, ctx, revision))
+			var relocation := CampaignScenarioRules.offer(state, data, ctx)
+			if not relocation.is_empty():
+				rows.append({"key": "ctx:%d:hq-relocation" % revision,
+					"label": relocation.label, "actions": [relocation.action]})
+		for row: Dictionary in _volga_rows(state, data, viewer, revision):
+			var action_list: Array = row.get("actions", [])
+			if action_list.size() == 1 and str((action_list[0] as Dictionary).get("unitId", "")) == own_id:
+				rows.append(row)
+		rows.append_array(_kessel_free_rows(state, data, ctx, revision))
+		rows.append_array(_airfield_work_rows(state, data, ctx, revision, viewer))
+	if hex == CampaignKherson.WEST or hex == CampaignKherson.EAST:
+		rows.append_array(_ferry_supply_rows(state, data, viewer, revision))
 	return rows
 
 

@@ -47,6 +47,7 @@ var _menu: Array = []
 var _hex_ids: Dictionary = {}
 var _command_count: int = 0
 var _front_boundary: Dictionary = {}
+var _undo: Array = []
 
 
 static func open(data: Dictionary, seed: float) -> Dictionary:
@@ -231,6 +232,8 @@ func dispatch(request: Dictionary) -> Dictionary:
 			return _board_left(request)
 		"board-menu":
 			return _board_menu(request)
+		"undo":
+			return _undo_last()
 		"apply":
 			if str(request.get("key", "")).begins_with("front-boundary:begin:"):
 				return _begin_front_boundary()
@@ -257,15 +260,32 @@ func dispatch(request: Dictionary) -> Dictionary:
 
 
 func project(viewer: String) -> Dictionary:
+	var projected: Dictionary
 	if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
 			or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
 		var shown_selection: Dictionary = _selection.duplicate(true)
 		if not _front_boundary.is_empty():
 			shown_selection["frontDraw"] = _front_boundary.duplicate(true)
-		return DnieperView.project(_record, shown_selection, _data, viewer)
-	if _is_kirovograd_session():
-		return KirovogradView.project(_record, _selection, _data, viewer)
-	return ScorpionView.project(_record, _selection, _data, viewer)
+		projected = DnieperView.project(_record, shown_selection, _data, viewer)
+	elif _is_kirovograd_session():
+		projected = KirovogradView.project(_record, _selection, _data, viewer)
+	else:
+		projected = ScorpionView.project(_record, _selection, _data, viewer)
+	if not projected.is_empty():
+		projected["canUndo"] = not _undo.is_empty()
+	return projected
+
+
+func _undo_last() -> Dictionary:
+	if _undo.is_empty():
+		return Result.failure("undo_empty", "没有可撤回的操作")
+	var snapshot: Dictionary = _undo.pop_back()
+	_record = snapshot.get("record", _record)
+	_selection = snapshot.get("selection", {})
+	_menu = []
+	_front_boundary = {}
+	_shown = _render()
+	return Result.success(_shown)
 
 
 func _render() -> Dictionary:
@@ -446,8 +466,37 @@ func _board_menu(request: Dictionary) -> Dictionary:
 			unit_id = str(hit.ownIds[0])
 		_menu = DnieperMenu.build(_record.state, _selection, _data, _actor(), hex, unit_id,
 			int(_record.revision))
+		if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
+			var revision := int(_record.revision)
+			var seen := {}
+			for entry: Dictionary in _menu:
+				seen[JSON.stringify(entry.get("actions", []))] = true
+			for raw_row: Variant in DnieperView.context_actions(_record, _data, _selection,
+					_actor(), hex, unit_id, revision):
+				if not raw_row is Dictionary:
+					continue
+				var sig := JSON.stringify((raw_row as Dictionary).get("actions", []))
+				if seen.has(sig):
+					continue
+				seen[sig] = true
+				var row: Dictionary = (raw_row as Dictionary).duplicate(true)
+				row["key"] = "menu:%d:ctx:%d" % [revision, _menu.size()]
+				_menu.append(row)
 	else:
-		_menu = []
+		var context: Dictionary = _selection.duplicate(true)
+		var hit_hex := str(hit.get("hex", ""))
+		if hit_hex != "":
+			context["hex"] = hit_hex
+		var hit_unit := str(hit.get("unitId", ""))
+		if hit_unit != "" and (hit.get("ownIds", []) as Array).has(hit_unit):
+			context["unitId"] = hit_unit
+		_menu = ScorpionView.menu_entries(_record.state, _actor(), context, _data)
+		var revision := int(_record.revision)
+		for index in range(_menu.size()):
+			_menu[index]["key"] = "menu:%d:%d" % [revision, index]
+		_shown = _render()
+		_shown["menu"] = _menu
+		return Result.success(_shown)
 	_shown = _render()
 	_shown["menu"] = _menu
 	return Result.success(_shown)
@@ -522,6 +571,10 @@ func _run(actions: Array, seat_override: String = "") -> Dictionary:
 		if not outcome.ok:
 			return outcome
 		next = outcome.value.record
+	if next != _record:
+		_undo.append({"record": _record.duplicate(true), "selection": prior_selection.duplicate(true)})
+		if _undo.size() > 32:
+			_undo.pop_front()
 	_record = next
 	# Setup actions do not retain a counter selection; mode changes keep the selected counter.
 	_selection = prior_selection if keep_selection else {}
@@ -803,14 +856,36 @@ func _hit_at(request: Dictionary) -> Dictionary:
 	var x := float(request.get("x", 0.0))
 	var y := float(request.get("y", 0.0))
 	var hex := ""
-	if _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
-			or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session():
+	var campaign := _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
+		or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() or _is_hube_session()
+	if campaign:
 		hex = DnieperView.hex_at(_data, x, y)
 	elif _is_kirovograd_session():
 		hex = KirovogradView.hex_at(_data, x, y)
 	else:
 		hex = HexLayout.hex_at(x, y)
+	var box_hit := false
+	if not campaign and not _is_kirovograd_session():
+		var box_id := -1
+		for raw: Variant in (_data.get("view", {}).get("model", {}) as Dictionary).get("boxes", []):
+			if not raw is Dictionary:
+				continue
+			var box: Dictionary = raw
+			var bx := float(box.get("x", 0.0))
+			var by := float(box.get("y", 0.0))
+			if x >= bx and x <= bx + float(box.get("w", 0.0)) \
+					and y >= by and y <= by + float(box.get("h", 0.0)):
+				box_id = int(box.get("id", -1))
+				break
+		if box_id >= 0:
+			for raw: Variant in _shown.get("frame", {}).get("inventories", []):
+				if raw is Dictionary and int((raw as Dictionary).get("cell", -1)) == box_id \
+						and str((raw as Dictionary).get("label", "")).contains("地图外空军"):
+					box_hit = true
+					break
 	if hex.is_empty() or not _hex_ids.has(hex):
+		if box_hit:
+			return {"hex": "", "unitId": "", "ownIds": [], "box": true}
 		return {}
 	var counters: Array = []
 	for stack: Dictionary in _shown.get("frame", {}).get("mapStacks", []):
@@ -827,4 +902,4 @@ func _hit_at(request: Dictionary) -> Dictionary:
 	for counter: Dictionary in counters:
 		if ScorpionView._roster_has(_shown.get("roster", []), counter.get("id")):
 			own_ids.append(counter.get("id"))
-	return {"hex": hex, "unitId": unit_id, "ownIds": own_ids}
+	return {"hex": hex, "unitId": unit_id, "ownIds": own_ids, "box": box_hit}

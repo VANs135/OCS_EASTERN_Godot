@@ -133,6 +133,26 @@ static func _counter_entry(id: String, definition: String, hex: Variant, detail:
 	return entry
 
 
+## 面板算子图：roster 条目保持原契约（oracle 严格比对），图名单列，供离线盒窗口等按 id 取图。
+static func roster_assets(entries: Array, state: Dictionary, data: Dictionary) -> Dictionary:
+	var opening := _source(state)
+	var definitions := {}
+	for piece: Dictionary in opening.get("pieces", []):
+		definitions[str(piece.get("id", ""))] = str(piece.get("definition", ""))
+	for id: String in opening.get("units", {}):
+		definitions[id] = str(opening.units[id].get("definition", ""))
+	var assets := {}
+	for entry: Dictionary in entries:
+		var id := str(entry.get("id", ""))
+		var definition := str(definitions.get(id, ""))
+		var faces: Variant = _definition(data, definition).get("faces", {})
+		if faces is Dictionary:
+			var asset: Variant = faces.get("combat", faces.get("move", ""))
+			if asset is String and not (asset as String).is_empty():
+				assets[id] = asset
+	return assets
+
+
 ## Legal setup commands, in the printed order the desktop menu shows them.
 static func choices(state: Dictionary, side: String, selection: Dictionary, data: Dictionary) -> Array:
 	if state.kind == "playing":
@@ -283,12 +303,15 @@ static func _project_phase(record: Dictionary, selection: Dictionary, data: Dict
 		var layout := HexLayout.layout(str(picked_hex))
 		if not layout.is_empty():
 			frame.selectedHex = layout
+	frame["selectedHexInfo"] = _hex_info(state, data, str(picked_hex) if picked_hex != null else "", stacks)
 	var phase: String = PHASE_NAMES.get(str(state.cursor.phase), str(state.cursor.phase))
 	return {
 		"protocolVersion": 1, "revision": revision, "actor": actor,
 		"headline": "第 %d 回合 · %s · %s" % [int(state.turn.number), side_name(actor), phase],
 		"phase": phase, "phaseId": str(state.cursor.phase),
-		"roster": entries, "stack": _stack(selection, stacks, entries), "stacking": [],
+		"status": _status(state, data, actor, phase),
+		"roster": entries, "rosterAssets": roster_assets(entries, state, data),
+		"stack": _stack(selection, stacks, entries), "stacking": [],
 		"unitId": unit_id, "unitIds": unit_ids, "hex": picked_hex, "route": [],
 		"actions": actions, "menu": _menu_keys(menu_entries(state, viewer if state.get("reroll") is Dictionary else actor, selection, data), revision),
 		"ended": state.get("victory") != null,
@@ -526,7 +549,8 @@ static func project_playing(record: Dictionary, selection: Dictionary, data: Dic
 		"protocolVersion": 1, "revision": revision, "actor": actor,
 		"headline": "第 %d 回合 · %s · %s" % [int(state.turn.number), side_name(actor), phase],
 		"phase": phase, "phaseId": str(state.cursor.phase),
-		"roster": entries, "stack": _stack(selection, stacks, entries), "stacking": [],
+		"roster": entries, "rosterAssets": roster_assets(entries, state, data),
+		"stack": _stack(selection, stacks, entries), "stacking": [],
 		"unitId": unit_id, "unitIds": unit_ids, "hex": picked_hex, "route": [],
 		"actions": actions, "menu": _menu_keys(menu_entries(state, viewer if state.get("reroll") is Dictionary else actor, picked, data), revision), "ended": false,
 			"turnNumber": int(state.turn.number), "phasingSide": str(state.cursor.phasing),
@@ -711,13 +735,16 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		var layout := HexLayout.layout(str(picked_hex))
 		if not layout.is_empty():
 			frame.selectedHex = layout
+	frame["selectedHexInfo"] = _hex_info(state, data, str(picked_hex) if picked_hex != null else "", stacks)
 	var view := {
 		"protocolVersion": 1, "revision": revision, "actor": actor,
 		"headline": "%s · 开局部署" % side_name(actor),
 		"phase": "开局部署", "phaseId": "setup",
-		"roster": entries, "stack": _stack(selection, stacks, entries), "stacking": [],
+		"status": _status(state, data, actor, "开局部署"),
+		"roster": entries, "rosterAssets": roster_assets(entries, state, data),
+		"stack": _stack(selection, stacks, entries), "stacking": [],
 		"unitId": unit_id, "unitIds": unit_ids, "hex": picked_hex, "route": [],
-		"actions": actions, "menu": [], "ended": false,
+		"actions": actions, "menu": _menu_keys(menu_entries(state, actor, picked, data), revision), "ended": false,
 		"transportStock": transport_stock(opening.units, viewer, data),
 		"breakdownStock": breakdown_stock(opening.units, state.get("pieces", []), data),
 		"frame": frame,
@@ -1046,6 +1073,56 @@ static func _reserve_card(side: String, state: Dictionary, data: Dictionary) -> 
 	return card
 
 
+static func _hex_info(state: Dictionary, data: Dictionary, hex: String, stacks: Array) -> Dictionary:
+	if hex == "":
+		return {}
+	var terrain := ""
+	var terrains: Dictionary = data.get("view", {}).get("mapGraph", {}).get("terrains", {})
+	var raw_terrain: Variant = terrains.get(hex, [])
+	if raw_terrain is Array:
+		var parts: Array = []
+		for item: Variant in raw_terrain:
+			parts.append(str(item))
+		terrain = "/".join(parts)
+	elif raw_terrain is String:
+		terrain = str(raw_terrain)
+	elif raw_terrain is Dictionary:
+		terrain = str((raw_terrain as Dictionary).get("name", ""))
+	var control := ""
+	var table: Variant = state.get("opening", {}).get("hexControl", {})
+	if table is Dictionary:
+		control = str((table as Dictionary).get(hex, ""))
+	elif state.get("hexControl") is Dictionary:
+		control = str((state.get("hexControl") as Dictionary).get(hex, ""))
+	var stack_count := 0
+	for stack: Variant in stacks:
+		if stack is Dictionary and str((stack as Dictionary).get("hex", "")) == hex:
+			for page: Variant in (stack as Dictionary).get("pages", []):
+				if page is Array:
+					stack_count += (page as Array).size()
+	var fort := 0
+	for raw: Variant in (state.get("opening", {}).get("hedgehogs", []) as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex:
+			fort = maxi(fort, int((raw as Dictionary).get("level", 0)))
+	return {"hex": hex, "terrain": terrain, "control": control, "stack": stack_count,
+		"fort": fort, "fortress": false}
+
+
+static func _status(state: Dictionary, data: Dictionary, viewer: String, label: String) -> Dictionary:
+	var first: Dictionary = data.view.get("firstTurn", {})
+	var playing: bool = str(state.get("kind", "")) == "playing"
+	var turn := int(state.get("turn", {}).get("number", first.get("number", 1))) if playing else int(first.get("number", 1))
+	var dates: Array = data.view.get("dates", [])
+	var date := str(dates[turn - 1]) if turn >= 1 and turn <= dates.size() else str(first.get("date", ""))
+	var weather: Dictionary = state.get("turn", {}).get("weather", {}) if playing else {}
+	var ground := str(weather.get("ground", first.get("ground", "")))
+	var flight := str(weather.get("flight", first.get("flight", "")))
+	var vp := int(state.get("vp", first.get("vp", 0))) + int(state.get("sovietVp", 0))
+	return {"date": date.replace("-", "."), "turn": turn,
+		"turns": int(data.view.get("scenario", {}).get("turns", dates.size())),
+		"ground": ground, "flight": flight, "actor": viewer, "phase": label, "vp": vp}
+
+
 static func _turn_card(state: Dictionary, data: Dictionary) -> Dictionary:
 	var playing: bool = state.kind == "playing"
 	var first: Dictionary = data.view.firstTurn
@@ -1283,6 +1360,10 @@ static func _stable_sort(items: Array, less: Callable) -> Array:
 ## menu 字段不参与 runner 视图对照；被比对的 actions 列表仍只由 playing_choices 等生成。
 static func menu_entries(state: Dictionary, side: String, selection: Dictionary, data: Dictionary) -> Array:
 	var menu: Array = []
+	if str(state.get("kind")) == "setup":
+		for choice: Dictionary in choices(state, side, selection, data):
+			menu.append({"label": choice.label, "group": "开局部署", "actions": choice.actions})
+		return menu
 	if state.get("kind") != "playing" or state.get("victory") != null:
 		return menu
 	if state.get("reroll") is Dictionary:
