@@ -31,10 +31,10 @@ static func _pack(expect: Callable) -> Dictionary:
 static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call(str(data.get("scenarioId", "")) == "06-rumanian-finish", "06 包标识")
 	expect.call((data.get("hexIds", []) as Array).size() == 2232, "06 包覆盖 C 图 62×36 格")
-	expect.call((data.opening.get("units", {}) as Dictionary).size() == 411, "06 导出 411 枚地面算子（含 RVGK 盒内 29 枚）")
+	expect.call((data.opening.get("units", {}) as Dictionary).size() == 424, "06 导出 424 枚地面算子（含 RVGK 盒内 29 枚；接缝 34/35 行 13 枚）")
 	expect.call((data.opening.get("pieces", []) as Array).size() == 2, "06 在盘飞机 2 架")
 	expect.call((data.opening.get("pool", []) as Array).size() == 43, "06 保留 43 架待放置飞机")
-	expect.call((data.opening.get("airBases", []) as Array).size() == 13, "06 空军基地标记 13 处")
+	expect.call((data.opening.get("airBases", []) as Array).size() == 15, "06 空军基地标记 15 处（含 C58.35 三级、C42.35 二级）")
 	expect.call((data.opening.get("hedgehogs", []) as Array).size() == 6, "06 环形工事标记 6 处")
 	expect.call((data.opening.get("railheads", []) as Array).size() == 4, "06 铁路端点 4 处")
 	var dumps: Dictionary = data.opening.get("dumps", {})
@@ -51,7 +51,10 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	var campaign: Dictionary = data.get("campaign", {})
 	expect.call((campaign.get("fronts", []) as Array).size() == 2, "06 两个苏军方面军")
 	expect.call(int(campaign.fronts[0].get("front", 0)) == 2, "06 第 2 方面军在场")
-	expect.call(campaign.fronts[0].get("hqId") == null, "06 第 2 方面军 HQ 缺格，hqId 为空")
+	expect.call(campaign.fronts[0].get("hqId") == "campaign-setup:436", "06 第 2 方面军 HQ 落在 C29.35")
+	var hq_unit: Dictionary = (data.opening.get("units", {}) as Dictionary).get(str(campaign.fronts[0].get("hqId", "")), {})
+	expect.call(str(hq_unit.get("definition", "")) == "hq:id:4546" and str(hq_unit.get("hex", "")) == "C29.35", "06 2nd Ukr Front HQ 算子与定义齐全")
+	expect.call((data.opening.get("units", {}) as Dictionary).values().filter(func(u: Dictionary) -> bool: return str(u.get("hex", "")) == "C29.35").size() == 2, "06 C29.35 同时有方面军 HQ 与 RVGK2 铁道修理团")
 	expect.call(str(campaign.fronts[0].get("posture", "")) == "offensive", "06 第 2 方面军进攻")
 	expect.call(int(campaign.fronts[0].get("turnsInPosture", 0)) == 5, "06 第 2 方面军进攻第 5 回合")
 	expect.call(int(campaign.fronts[1].get("front", 0)) == 3, "06 第 3 方面军在场")
@@ -70,6 +73,10 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(scenario.get("offMapAir", {}).get("distanceFromEastEdge", 0)) == 10, "06 地图外基地距东缘 10 格")
 	expect.call((scenario.get("railGauge", {}).get("soviet", []) as Array).size() == 4, "06 四段苏制轨距")
 	expect.call((scenario.get("railGauge", {}).get("wrong", []) as Array).size() == 3, "06 三枚 Wrong Gauge")
+	var wrong_markers: Array = (data.opening.get("mapMarkers", []) as Array).filter(func(m: Dictionary) -> bool: return str(m.get("ref", "")) == "Wrong Gauge")
+	var wrong_hexes: Array = wrong_markers.map(func(m: Dictionary) -> String: return str(m.get("hex", "")))
+	wrong_hexes.sort()
+	expect.call(wrong_hexes == ["C35.35", "C41.35", "C44.26"], "06 三枚 Wrong Gauge 标记均在 opening.mapMarkers（含接缝行 C35.35/C41.35）")
 
 
 static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:
