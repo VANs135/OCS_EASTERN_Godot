@@ -1,0 +1,2078 @@
+{
+  "source": {
+    "library": "data/units_inf_div.json (type=拆分单位)",
+    "note": "TTW 1.6e / OCS 20.0 拆分单位共享库：13 个拆分单位定义、正反两面前值、拆分池库存（拆分卡印量）与各师拆分池映射（01–07/09 战役与独立包共用）。"
+  },
+  "schema": "ttw-breakdowns-v1",
+  "definitions": {
+    "land:id:4008": {
+      "name": "Ge 4-4-3 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4008",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 4,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S6 R08 C01.png",
+        "move": "TTW S6 R08 C01B.png"
+      }
+    },
+    "land:id:4007": {
+      "name": "Ge 3-3-3 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4007",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S6 R07 C04.png",
+        "move": "TTW S6 R07 C04B.png"
+      }
+    },
+    "land:id:4009": {
+      "name": "Ge Jg 4-4-3 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4009",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 4,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S6 R07 C06.png",
+        "move": "TTW S6 R07 C06B.png"
+      }
+    },
+    "land:id:4163": {
+      "name": "Ge 4-5-3 FJ 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4163",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 4,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S5 R14 C13.png",
+        "move": "TTW S5 R14 C13B.png"
+      }
+    },
+    "land:id:4227": {
+      "name": "Hun 3-3-3 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4227",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S6 R09 C18.png",
+        "move": "TTW S6 R09 C18B.png"
+      }
+    },
+    "land:id:4329": {
+      "name": "Hun 3-2-2 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4329",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 2,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 2
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S6 R09 C15.png",
+        "move": "TTW S6 R09 C15B.png"
+      }
+    },
+    "land:id:4193": {
+      "name": "Rum 3-3-3 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4193",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S7 R06 C09.png",
+        "move": "TTW S7 R06 C09B.png"
+      }
+    },
+    "land:id:4194": {
+      "name": "Rum 3-2-2 拆分单位",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4194",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 2,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 2
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S7 R09 C05.png",
+        "move": "TTW S7 R09 C05B.png"
+      }
+    },
+    "land:id:1724": {
+      "name": "Sov 3-2-2 拆分单位",
+      "side": "soviet",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "1724",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 2,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 2
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S1 R01 C14.png",
+        "move": "TTW S1 R01 C14B.png"
+      }
+    },
+    "land:id:1723": {
+      "name": "Sov 3-3-3 拆分单位",
+      "side": "soviet",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "1723",
+      "abilities": [
+        "breakdown_regiment"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S3 R13 C12.png",
+        "move": "TTW S3 R13 C12B.png"
+      }
+    },
+    "land:id:2575": {
+      "name": "Sov Gd 3-3-3 拆分单位",
+      "side": "soviet",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "2575",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C13.png",
+        "move": "TTW S6 R13 C13B.png"
+      }
+    },
+    "land:id:2576": {
+      "name": "Sov Gd 3-2-2 拆分单位",
+      "side": "soviet",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "2576",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 2,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 2
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S6 R12 C13.png",
+        "move": "TTW S6 R12 C13B.png"
+      }
+    },
+    "land:id:2574": {
+      "name": "Sov Gd 3-4-3 拆分单位",
+      "side": "soviet",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "2574",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ],
+      "category": "other",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 3,
+        "artRange": null,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 2,
+        "artRange": null,
+        "move": 5,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 5
+      },
+      "faces": {
+        "combat": "TTW S6 R13 C11.png",
+        "move": "TTW S6 R13 C11B.png"
+      }
+    }
+  },
+  "counters": {
+    "land:id:4008": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4008",
+      "printedRe": 1,
+      "actionRating": 4,
+      "attackCapable": true,
+      "strength": 4,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4007": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4007",
+      "printedRe": 1,
+      "actionRating": 3,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4009": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4009",
+      "printedRe": 1,
+      "actionRating": 4,
+      "attackCapable": true,
+      "strength": 4,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4163": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4163",
+      "printedRe": 1,
+      "actionRating": 5,
+      "attackCapable": true,
+      "strength": 4,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4227": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4227",
+      "printedRe": 1,
+      "actionRating": 3,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4329": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 2,
+      "mobility": "leg",
+      "definition": "land:id:4329",
+      "printedRe": 1,
+      "actionRating": 2,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4193": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:4193",
+      "printedRe": 1,
+      "actionRating": 3,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:4194": {
+      "side": "axis",
+      "combat": true,
+      "allowance": 2,
+      "mobility": "leg",
+      "definition": "land:id:4194",
+      "printedRe": 1,
+      "actionRating": 2,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:1724": {
+      "side": "soviet",
+      "combat": true,
+      "allowance": 2,
+      "mobility": "leg",
+      "definition": "land:id:1724",
+      "printedRe": 1,
+      "actionRating": 2,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:1723": {
+      "side": "soviet",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:1723",
+      "printedRe": 1,
+      "actionRating": 3,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment"
+      ]
+    },
+    "land:id:2575": {
+      "side": "soviet",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:2575",
+      "printedRe": 1,
+      "actionRating": 3,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ]
+    },
+    "land:id:2576": {
+      "side": "soviet",
+      "combat": true,
+      "allowance": 2,
+      "mobility": "leg",
+      "definition": "land:id:2576",
+      "printedRe": 1,
+      "actionRating": 2,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ]
+    },
+    "land:id:2574": {
+      "side": "soviet",
+      "combat": true,
+      "allowance": 3,
+      "mobility": "leg",
+      "definition": "land:id:2574",
+      "printedRe": 1,
+      "actionRating": 4,
+      "attackCapable": true,
+      "strength": 3,
+      "combatClass": "other",
+      "antiTank": 0,
+      "stepsLost": 0,
+      "fueled": false,
+      "printedSteps": 1,
+      "currentRe": 1,
+      "kind": "land",
+      "abilities": [
+        "breakdown_regiment",
+        "guard"
+      ]
+    }
+  },
+  "faces": {
+    "land:id:4008": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4008",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 4,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:4008",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4007": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4007",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:4007",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4009": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4009",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 4,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:4009",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4163": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4163",
+        "printedRe": 1,
+        "actionRating": 5,
+        "attackCapable": true,
+        "strength": 4,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:4163",
+        "printedRe": 1,
+        "actionRating": 5,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4227": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4227",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:4227",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4329": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 2,
+        "mobility": "leg",
+        "definition": "land:id:4329",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:4329",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4193": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:4193",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:4193",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:4194": {
+      "combat": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 2,
+        "mobility": "leg",
+        "definition": "land:id:4194",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "axis",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:4194",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:1724": {
+      "combat": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 2,
+        "mobility": "leg",
+        "definition": "land:id:1724",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:1724",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:1723": {
+      "combat": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:1723",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ]
+      },
+      "move": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:1723",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:2575": {
+      "combat": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:2575",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ]
+      },
+      "move": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:2575",
+        "printedRe": 1,
+        "actionRating": 3,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:2576": {
+      "combat": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 2,
+        "mobility": "leg",
+        "definition": "land:id:2576",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ]
+      },
+      "move": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 4,
+        "mobility": "leg",
+        "definition": "land:id:2576",
+        "printedRe": 1,
+        "actionRating": 2,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ],
+        "moveMode": true
+      }
+    },
+    "land:id:2574": {
+      "combat": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 3,
+        "mobility": "leg",
+        "definition": "land:id:2574",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 3,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ]
+      },
+      "move": {
+        "side": "soviet",
+        "combat": true,
+        "allowance": 5,
+        "mobility": "leg",
+        "definition": "land:id:2574",
+        "printedRe": 1,
+        "actionRating": 4,
+        "attackCapable": true,
+        "strength": 2,
+        "combatClass": "other",
+        "antiTank": 0,
+        "stepsLost": 0,
+        "fueled": false,
+        "printedSteps": 1,
+        "currentRe": 1,
+        "kind": "land",
+        "abilities": [
+          "breakdown_regiment",
+          "guard"
+        ],
+        "moveMode": true
+      }
+    }
+  },
+  "rows": [
+    {
+      "definition": "land:id:4008",
+      "side": "axis",
+      "pool": "axis:heer",
+      "copies": 30
+    },
+    {
+      "definition": "land:id:4007",
+      "side": "axis",
+      "pool": "axis:heer",
+      "copies": 22
+    },
+    {
+      "definition": "land:id:4009",
+      "side": "axis",
+      "pool": "axis:jg",
+      "copies": 5
+    },
+    {
+      "definition": "land:id:4163",
+      "side": "axis",
+      "pool": "axis:fj",
+      "copies": 2
+    },
+    {
+      "definition": "land:id:4227",
+      "side": "axis",
+      "pool": "axis:hun",
+      "copies": 3
+    },
+    {
+      "definition": "land:id:4329",
+      "side": "axis",
+      "pool": "axis:hun",
+      "copies": 6
+    },
+    {
+      "definition": "land:id:4193",
+      "side": "axis",
+      "pool": "axis:rum",
+      "copies": 2
+    },
+    {
+      "definition": "land:id:4194",
+      "side": "axis",
+      "pool": "axis:rum",
+      "copies": 6
+    },
+    {
+      "definition": "land:id:1724",
+      "side": "soviet",
+      "pool": "soviet:regular",
+      "copies": 34
+    },
+    {
+      "definition": "land:id:1723",
+      "side": "soviet",
+      "pool": "soviet:regular",
+      "copies": 7
+    },
+    {
+      "definition": "land:id:2575",
+      "side": "soviet",
+      "pool": "soviet:guard",
+      "copies": 16
+    },
+    {
+      "definition": "land:id:2576",
+      "side": "soviet",
+      "pool": "soviet:guard",
+      "copies": 8
+    },
+    {
+      "definition": "land:id:2574",
+      "side": "soviet",
+      "pool": "soviet:guard",
+      "copies": 5
+    }
+  ],
+  "parents": {
+    "land:id:2061": "soviet:regular",
+    "land:id:2062": "soviet:regular",
+    "land:id:2063": "soviet:regular",
+    "land:id:2064": "soviet:regular",
+    "land:id:2065": "soviet:regular",
+    "land:id:2066": "soviet:regular",
+    "land:id:2067": "soviet:regular",
+    "land:id:2068": "soviet:regular",
+    "land:id:2069": "soviet:regular",
+    "land:id:2070": "soviet:regular",
+    "land:id:2071": "soviet:regular",
+    "land:id:2072": "soviet:regular",
+    "land:id:2073": "soviet:regular",
+    "land:id:2074": "soviet:regular",
+    "land:id:2075": "soviet:regular",
+    "land:id:2076": "soviet:regular",
+    "land:id:2077": "soviet:regular",
+    "land:id:2078": "soviet:regular",
+    "land:id:2079": "soviet:regular",
+    "land:id:2080": "soviet:regular",
+    "land:id:2081": "soviet:regular",
+    "land:id:2082": "soviet:regular",
+    "land:id:2083": "soviet:regular",
+    "land:id:2084": "soviet:regular",
+    "land:id:2085": "soviet:regular",
+    "land:id:2086": "soviet:regular",
+    "land:id:2087": "soviet:regular",
+    "land:id:2088": "soviet:regular",
+    "land:id:2089": "soviet:regular",
+    "land:id:2090": "soviet:regular",
+    "land:id:2091": "soviet:regular",
+    "land:id:2092": "soviet:regular",
+    "land:id:2093": "soviet:regular",
+    "land:id:2094": "soviet:regular",
+    "land:id:2095": "soviet:regular",
+    "land:id:2096": "soviet:regular",
+    "land:id:2097": "soviet:regular",
+    "land:id:2098": "soviet:regular",
+    "land:id:2099": "soviet:regular",
+    "land:id:2100": "soviet:regular",
+    "land:id:2101": "soviet:regular",
+    "land:id:2102": "soviet:regular",
+    "land:id:2103": "soviet:regular",
+    "land:id:2104": "soviet:regular",
+    "land:id:2105": "soviet:regular",
+    "land:id:2106": "soviet:regular",
+    "land:id:2107": "soviet:regular",
+    "land:id:2108": "soviet:regular",
+    "land:id:2109": "soviet:regular",
+    "land:id:2110": "soviet:regular",
+    "land:id:2111": "soviet:regular",
+    "land:id:2112": "soviet:regular",
+    "land:id:2113": "soviet:regular",
+    "land:id:2114": "soviet:regular",
+    "land:id:2115": "soviet:regular",
+    "land:id:2116": "soviet:regular",
+    "land:id:2117": "soviet:regular",
+    "land:id:2118": "soviet:regular",
+    "land:id:2119": "soviet:regular",
+    "land:id:2120": "soviet:regular",
+    "land:id:2121": "soviet:regular",
+    "land:id:2122": "soviet:regular",
+    "land:id:2123": "soviet:regular",
+    "land:id:2124": "soviet:regular",
+    "land:id:2125": "soviet:regular",
+    "land:id:2126": "soviet:regular",
+    "land:id:2127": "soviet:regular",
+    "land:id:2128": "soviet:regular",
+    "land:id:2129": "soviet:regular",
+    "land:id:2130": "soviet:regular",
+    "land:id:2131": "soviet:regular",
+    "land:id:2132": "soviet:regular",
+    "land:id:2133": "soviet:regular",
+    "land:id:2134": "soviet:regular",
+    "land:id:2135": "soviet:regular",
+    "land:id:2136": "soviet:regular",
+    "land:id:2137": "soviet:regular",
+    "land:id:2138": "soviet:regular",
+    "land:id:2139": "soviet:regular",
+    "land:id:2140": "soviet:regular",
+    "land:id:2141": "soviet:regular",
+    "land:id:2142": "soviet:regular",
+    "land:id:2143": "soviet:regular",
+    "land:id:2144": "soviet:regular",
+    "land:id:2145": "soviet:regular",
+    "land:id:2146": "soviet:regular",
+    "land:id:2147": "soviet:regular",
+    "land:id:2148": "soviet:regular",
+    "land:id:2149": "soviet:regular",
+    "land:id:2150": "soviet:regular",
+    "land:id:2151": "soviet:regular",
+    "land:id:2152": "soviet:regular",
+    "land:id:2153": "soviet:regular",
+    "land:id:2154": "soviet:regular",
+    "land:id:2155": "soviet:regular",
+    "land:id:2156": "soviet:regular",
+    "land:id:2157": "soviet:regular",
+    "land:id:2158": "soviet:regular",
+    "land:id:2159": "soviet:regular",
+    "land:id:2160": "soviet:regular",
+    "land:id:2161": "soviet:regular",
+    "land:id:2162": "soviet:regular",
+    "land:id:2163": "soviet:regular",
+    "land:id:2164": "soviet:regular",
+    "land:id:2165": "soviet:regular",
+    "land:id:2166": "soviet:regular",
+    "land:id:2167": "soviet:regular",
+    "land:id:2168": "soviet:regular",
+    "land:id:2169": "soviet:regular",
+    "land:id:2170": "soviet:regular",
+    "land:id:2171": "soviet:regular",
+    "land:id:2172": "soviet:regular",
+    "land:id:2173": "soviet:regular",
+    "land:id:2174": "soviet:regular",
+    "land:id:2175": "soviet:regular",
+    "land:id:2176": "soviet:regular",
+    "land:id:2177": "soviet:regular",
+    "land:id:2178": "soviet:regular",
+    "land:id:2179": "soviet:regular",
+    "land:id:2180": "soviet:regular",
+    "land:id:2181": "soviet:regular",
+    "land:id:2182": "soviet:regular",
+    "land:id:2183": "soviet:regular",
+    "land:id:2184": "soviet:regular",
+    "land:id:2185": "soviet:regular",
+    "land:id:2186": "soviet:regular",
+    "land:id:2187": "soviet:regular",
+    "land:id:2188": "soviet:regular",
+    "land:id:2189": "soviet:regular",
+    "land:id:2190": "soviet:regular",
+    "land:id:2191": "soviet:regular",
+    "land:id:2192": "soviet:regular",
+    "land:id:2193": "soviet:regular",
+    "land:id:2194": "soviet:regular",
+    "land:id:2457": "soviet:guard",
+    "land:id:2458": "soviet:guard",
+    "land:id:2465": "soviet:guard",
+    "land:id:2466": "soviet:guard",
+    "land:id:2467": "soviet:guard",
+    "land:id:2468": "soviet:regular",
+    "land:id:2469": "soviet:regular",
+    "land:id:2470": "soviet:regular",
+    "land:id:2471": "soviet:regular",
+    "land:id:2472": "soviet:regular",
+    "land:id:2473": "soviet:regular",
+    "land:id:2474": "soviet:regular",
+    "land:id:2475": "soviet:regular",
+    "land:id:2476": "soviet:regular",
+    "land:id:2477": "soviet:regular",
+    "land:id:2478": "soviet:regular",
+    "land:id:2479": "soviet:regular",
+    "land:id:2480": "soviet:regular",
+    "land:id:2481": "soviet:regular",
+    "land:id:3044": "soviet:guard",
+    "land:id:3045": "soviet:guard",
+    "land:id:3046": "soviet:guard",
+    "land:id:3047": "soviet:guard",
+    "land:id:3048": "soviet:guard",
+    "land:id:3049": "soviet:guard",
+    "land:id:3050": "soviet:guard",
+    "land:id:3051": "soviet:guard",
+    "land:id:3052": "soviet:guard",
+    "land:id:3053": "soviet:guard",
+    "land:id:3054": "soviet:guard",
+    "land:id:3055": "soviet:guard",
+    "land:id:3056": "soviet:guard",
+    "land:id:3057": "soviet:guard",
+    "land:id:3058": "soviet:guard",
+    "land:id:3059": "soviet:guard",
+    "land:id:3060": "soviet:guard",
+    "land:id:3061": "soviet:guard",
+    "land:id:3062": "soviet:guard",
+    "land:id:3063": "soviet:guard",
+    "land:id:3064": "soviet:guard",
+    "land:id:3065": "soviet:guard",
+    "land:id:3066": "soviet:guard",
+    "land:id:3067": "soviet:guard",
+    "land:id:3068": "soviet:guard",
+    "land:id:3069": "soviet:guard",
+    "land:id:3070": "soviet:guard",
+    "land:id:3071": "soviet:guard",
+    "land:id:3072": "soviet:guard",
+    "land:id:3073": "soviet:guard",
+    "land:id:3074": "soviet:guard",
+    "land:id:3075": "soviet:guard",
+    "land:id:3076": "soviet:guard",
+    "land:id:3077": "soviet:guard",
+    "land:id:3078": "soviet:guard",
+    "land:id:3079": "soviet:guard",
+    "land:id:3080": "soviet:guard",
+    "land:id:3081": "soviet:guard",
+    "land:id:3082": "soviet:guard",
+    "land:id:3083": "soviet:guard",
+    "land:id:3084": "soviet:guard",
+    "land:id:3085": "soviet:guard",
+    "land:id:3086": "soviet:guard",
+    "land:id:3087": "soviet:guard",
+    "land:id:3088": "soviet:guard",
+    "land:id:3089": "soviet:guard",
+    "land:id:3090": "soviet:guard",
+    "land:id:3091": "soviet:guard",
+    "land:id:3092": "soviet:guard",
+    "land:id:3093": "soviet:guard",
+    "land:id:3094": "soviet:guard",
+    "land:id:3095": "soviet:guard",
+    "land:id:3096": "soviet:guard",
+    "land:id:3097": "soviet:guard",
+    "land:id:3098": "soviet:guard",
+    "land:id:3099": "soviet:guard",
+    "land:id:3100": "soviet:guard",
+    "land:id:3101": "soviet:guard",
+    "land:id:3102": "soviet:guard",
+    "land:id:3103": "soviet:guard",
+    "land:id:3104": "soviet:guard",
+    "land:id:3105": "soviet:guard",
+    "land:id:3106": "soviet:guard",
+    "land:id:3107": "soviet:guard",
+    "land:id:3108": "soviet:guard",
+    "land:id:3109": "soviet:guard",
+    "land:id:3110": "soviet:guard",
+    "land:id:3111": "soviet:guard",
+    "land:id:3112": "soviet:guard",
+    "land:id:3113": "soviet:guard",
+    "land:id:3114": "soviet:guard",
+    "land:id:3115": "soviet:guard",
+    "land:id:3116": "soviet:guard",
+    "land:id:3117": "soviet:guard",
+    "land:id:3939": "axis:heer",
+    "land:id:3940": "axis:heer",
+    "land:id:3941": "axis:heer",
+    "land:id:3942": "axis:heer",
+    "land:id:3943": "axis:heer",
+    "land:id:3944": "axis:heer",
+    "land:id:3945": "axis:heer",
+    "land:id:3946": "axis:heer",
+    "land:id:3947": "axis:heer",
+    "land:id:3948": "axis:heer",
+    "land:id:3949": "axis:heer",
+    "land:id:3950": "axis:heer",
+    "land:id:3951": "axis:heer",
+    "land:id:3952": "axis:heer",
+    "land:id:3953": "axis:heer",
+    "land:id:3954": "axis:heer",
+    "land:id:3955": "axis:heer",
+    "land:id:3956": "axis:heer",
+    "land:id:3957": "axis:heer",
+    "land:id:3958": "axis:heer",
+    "land:id:3959": "axis:heer",
+    "land:id:3960": "axis:heer",
+    "land:id:3961": "axis:heer",
+    "land:id:3962": "axis:heer",
+    "land:id:3963": "axis:heer",
+    "land:id:3964": "axis:heer",
+    "land:id:3965": "axis:heer",
+    "land:id:3966": "axis:heer",
+    "land:id:3967": "axis:heer",
+    "land:id:3968": "axis:heer",
+    "land:id:3969": "axis:heer",
+    "land:id:3970": "axis:heer",
+    "land:id:3971": "axis:heer",
+    "land:id:3972": "axis:heer",
+    "land:id:3973": "axis:heer",
+    "land:id:3974": "axis:heer",
+    "land:id:3975": "axis:heer",
+    "land:id:3976": "axis:heer",
+    "land:id:3977": "axis:heer",
+    "land:id:3978": "axis:heer",
+    "land:id:3979": "axis:heer",
+    "land:id:3980": "axis:heer",
+    "land:id:3981": "axis:heer",
+    "land:id:3982": "axis:heer",
+    "land:id:3983": "axis:heer",
+    "land:id:3984": "axis:heer",
+    "land:id:3985": "axis:heer",
+    "land:id:3986": "axis:heer",
+    "land:id:3987": "axis:heer",
+    "land:id:3988": "axis:heer",
+    "land:id:3989": "axis:heer",
+    "land:id:3990": "axis:heer",
+    "land:id:3991": "axis:heer",
+    "land:id:3992": "axis:heer",
+    "land:id:3993": "axis:heer",
+    "land:id:3994": "axis:heer",
+    "land:id:3995": "axis:heer",
+    "land:id:3996": "axis:heer",
+    "land:id:3997": "axis:heer",
+    "land:id:4000": "axis:heer",
+    "land:id:4001": "axis:heer",
+    "land:id:4002": "axis:heer",
+    "land:id:4003": "axis:jg",
+    "land:id:4004": "axis:jg",
+    "land:id:4005": "axis:jg",
+    "land:id:4006": "axis:jg",
+    "land:id:4043": "axis:heer",
+    "land:id:4044": "axis:heer",
+    "land:id:4045": "axis:heer",
+    "land:id:4046": "axis:heer",
+    "land:id:4047": "axis:heer",
+    "land:id:4160": "axis:fj",
+    "land:id:4161": "axis:fj",
+    "land:id:4177": "axis:rum",
+    "land:id:4178": "axis:rum",
+    "land:id:4179": "axis:rum",
+    "land:id:4180": "axis:rum",
+    "land:id:4181": "axis:rum",
+    "land:id:4182": "axis:rum",
+    "land:id:4183": "axis:rum",
+    "land:id:4184": "axis:rum",
+    "land:id:4185": "axis:rum",
+    "land:id:4186": "axis:rum",
+    "land:id:4187": "axis:rum",
+    "land:id:4188": "axis:rum",
+    "land:id:4189": "axis:rum",
+    "land:id:4190": "axis:rum",
+    "land:id:4191": "axis:rum",
+    "land:id:4192": "axis:rum",
+    "land:id:4216": "axis:hun",
+    "land:id:4217": "axis:hun",
+    "land:id:4218": "axis:hun",
+    "land:id:4219": "axis:hun",
+    "land:id:4220": "axis:hun",
+    "land:id:4221": "axis:hun",
+    "land:id:4222": "axis:hun",
+    "land:id:4223": "axis:hun",
+    "land:id:4224": "axis:hun",
+    "land:id:4365": "soviet:guard",
+    "land:id:4482": "axis:rum"
+  },
+  "cardBoxes": {
+    "axis": [
+      {
+        "definition": "land:id:4008",
+        "copies": 30,
+        "x": 25,
+        "y": 191,
+        "w": 652,
+        "h": 177
+      },
+      {
+        "definition": "land:id:4007",
+        "copies": 22,
+        "x": 26,
+        "y": 378,
+        "w": 573,
+        "h": 180
+      },
+      {
+        "definition": "land:id:4009",
+        "copies": 5,
+        "x": 26,
+        "y": 563,
+        "w": 350,
+        "h": 125
+      },
+      {
+        "definition": "land:id:4163",
+        "copies": 2,
+        "x": 395,
+        "y": 562,
+        "w": 205,
+        "h": 126
+      },
+      {
+        "definition": "land:id:4227",
+        "copies": 3,
+        "x": 718,
+        "y": 202,
+        "w": 192,
+        "h": 123
+      },
+      {
+        "definition": "land:id:4329",
+        "copies": 6,
+        "x": 920,
+        "y": 202,
+        "w": 264,
+        "h": 188
+      },
+      {
+        "definition": "land:id:4193",
+        "copies": 2,
+        "x": 717,
+        "y": 498,
+        "w": 193,
+        "h": 128
+      },
+      {
+        "definition": "land:id:4194",
+        "copies": 6,
+        "x": 921,
+        "y": 498,
+        "w": 262,
+        "h": 189
+      }
+    ],
+    "soviet": [
+      {
+        "definition": "land:id:1724",
+        "copies": 34,
+        "x": 24,
+        "y": 140,
+        "w": 654,
+        "h": 311
+      },
+      {
+        "definition": "land:id:1723",
+        "copies": 7,
+        "x": 25,
+        "y": 466,
+        "w": 652,
+        "h": 172
+      },
+      {
+        "definition": "land:id:2575",
+        "copies": 16,
+        "x": 705,
+        "y": 141,
+        "w": 481,
+        "h": 212
+      },
+      {
+        "definition": "land:id:2576",
+        "copies": 8,
+        "x": 705,
+        "y": 369,
+        "w": 232,
+        "h": 301
+      },
+      {
+        "definition": "land:id:2574",
+        "copies": 5,
+        "x": 965,
+        "y": 371,
+        "w": 220,
+        "h": 149
+      }
+    ]
+  }
+}

@@ -28,6 +28,7 @@ const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.
 const CampaignRailConversion := preload("res://works/third-winter/rules/campaign_rail_conversion.gd")
 const CampaignExtenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const ScenarioJudges := preload("res://works/third-winter/rules/scenario_judges.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
@@ -1004,6 +1005,9 @@ static func _complete_phase(state: Dictionary, actor: String, data: Dictionary) 
 	if over != "":
 		return Result.failure("movement_overstack", over)
 	var next: Dictionary = state.duplicate(true)
+	# OCS 20.0d：阶段末同格有可吸收的拆分单位时挂起吸收窗口，并回后才允许关闭移动阶段。
+	if CampaignBreakdown.open_window(next, actor):
+		return Result.success(next)
 	# TTW 1.5b：整段未移动的舟桥使修复进度 +1，四回合后于下个移动阶段启用。
 	CampaignVolga.finish_repair_phase(next, actor, data)
 	next.erase("movementSegment")

@@ -23,6 +23,15 @@
 5. ~~专规 4.0 整节都是可选规则~~（2026-12-14 核对原文后改写：4.1–4.4 已全部实现为开局前勾选、默认关）。4.1 Operation Margarethe（可选部队进场；部队真正上场时给苏军 +2 VP，Lvov 或西缘 10 格内；01/02/03/05 包内 `optional: "4.1"` 数据齐）、4.2 Jansen 1T 编队加油、4.3 第聂伯桥头堡（每回合 6 步兵 RE、跨伏尔加级「All」、战斗值 1/4）、4.4 山地单位 AR+1（`SpecialRules.mountain_ar_bonus` 接战役战斗）。4.2 的开关随 `opening.optionalRules` 带进 08/09 开局状态。剩下只有 4.5 指向的 21.2 / HR-7，并入第 4 项。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
 
+### 2026-12-18 复核新增（按清单修正）
+
+7. ~~**[G14] 战役层 20.0 拆分没有接**~~（2026-12-18 **已结清**）。01–07/09 的 `axis-breakdowns` / `soviet-breakdowns` 辅助卡是空壳（`empty.call()`），`view` 没有 `breakdownRows` / `breakdownParents`，`catalog` 没有 `counters` / `faces`；战役层没有拆出/吸收动作，战后推进与战后撤退两个窗口也没接；01/02/03/05/06/07/09 各包只自带 1–6 个拆分定义（13 个拆分算子不全）。
+   落地：新增共享库 `works/third-winter/data/breakdowns.json`（`ttw-breakdowns-v1`：13 个拆分定义/正反面值/库存/cardBoxes/327 条父师拆分池），`scorpion_opening_data._assemble_breakdowns` 注入 01–07/09（08 自带数据不覆盖），`view.breakdownCards` 带辅助卡印盒；规则适配层 `works/third-winter/rules/campaign_breakdown.gd` 复用系列 `breakdown.gd`（开始移动窗口拆出 `detach-campaign-breakdown`、20.0d 阶段末吸收阻塞窗口 `breakdownAbsorb`/`absorb-campaign-breakdown`、推进/撤退用 `detach_orders`）；`campaign.gd`、`campaign_movement.gd`、`campaign_reaction.gd`、`campaign_supply_stage.gd`、`campaign_combat.gd`（推进 `_advance_combat` 与撤退 `_execute_retreat` 带拆出随行）与 09 `kirovograd_turn.gd` 全部接线；右键菜单 `dnieper_menu.gd` 出拆出/吸收/推进拆出/撤退拆出行并在吸收窗口只留吸收行；`dnieper_view.gd` 拆分卡按剩余库存摆算子图 + 余量徽标（拆出/吸收后随动）、`breakdownStock` 投影、选中拆分单位与卡片联动。用例 `tests/cases/third_winter_campaign_breakdown_cases.gd` 86/86；相关回归 `dnieper_menu_cases` 26、`dnieper_combat_cases` 116、`dnieper_movement_cases` 75、`dnieper_phase_cases` 13、`dnieper_campaign_cases` 76、`opening_data_cases` 25、`scenario_09_work_cases` 163、`scenario_09_open_smoke_cases` 14、`breakdown_cases` 29、`breakdown_advance_cases` 16、`breakdown_retreat_cases` 11、`third_winter_dnieper_cases` 7、`third_winter_scenario1_wiring_cases` 46、`third_winter_off_map_air_cases` 12 全通过。注：斯洛伐克师 `land:id:4232` 无拆分池（轴心拆分卡无对应池），不映射为父。
+8. **进攻轨第 9 格永远不显示**。`dnieper_view._front_counters()` 在 `turns >= maxOffensiveTurns(9)` 时直接落到红色「10 Regroup Required」格，卡面 1…9 的 9 号格从未出现；`required()` 阈值与卡面第 10 格的关系需按 3.3e 原文对齐。
+9. **方面军姿态计时疑似每 game turn 推进 2 次**。`campaign.gd` 的 `complete-campaign-reinforcement-opening` 对任意一方都调 `advance_posture`，但 3.3e 原文是 each **Soviet** Player Turn；另需按 3.3e Play Example（1 Oct 切 Regrouping → 12 Oct 前不得回 Offensive）核对 Regrouping→Offensive 的「满 3 回合」门槛是否差一回合。
+10. **离图空军盒的飞机不上辅助卡**。09 的 `opening.pieces` 有 8 枚 `location.kind == "off-map-air"` 飞机（苏军 2557×3、2545×3；轴心 4170、4171），`dnieper_view._off_map_card` 只画 Reserve / Front / Barrage，没有任何离图飞机投影；01–07 初设落进离图盒的飞机同样不可见。
+11. **`air_interception.sweep_segment` 判据未接线**。`tools/check-judgements.ps1` 当前唯一违规：系列 `sweep_segment()` 只被系列用例引用，战役层 `campaign_air_operations.gd` 用硬编码 `MOVEMENT_MISSIONS` 段表；`docs/ttw-架构.md` 还留着 `81088e3` 之前的旧扫荡门禁结论。
+
 ## 二、观察项的核对结论（2026-12-13）
 
 三项都查过代码链路，修法与断言写在 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`；三项现已全部结清（07 苏军无补员／轴心 1 Pax+AR5 Eq、桥层两层、seam 补值）。

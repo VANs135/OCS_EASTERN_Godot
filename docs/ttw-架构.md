@@ -1120,6 +1120,8 @@ B6b 把参数赶回数据包后，`scenarios/*/opening.gd` 与 `runtime/campaign
 
 **验收（§2.51）**：回归 **10892/10892** 全绿（新增 2 条：反应阶段与追击阶段起扫荡均被拒，移动阶段由既有 `fighterSweep` 用例继续覆盖）；判据审计 606 个：生产引用 254 → 256、零引用 352 → 350（"只有测试" 341 → 339）；层界、图版归属、条款注释全绿。
 
+**§2.51 现状（2026-12-18 订正）**：`81088e3` 已把 `air_operations._launch` 里那条 `phase != AirInterception.sweep_segment()` 门禁删掉——08 的 `_launch` 只按阶段放行，环节细分统一由战役层 `campaign_air_operations.gd` 负责。现在扫荡归环节的判据不写死：`campaign_air_operations.movement_missions()` 读 `AirInterception.sweep_segment()`（§14.6 = movement）决定 `fighter-sweep` 是否进移动环节任务表，`segment_missions(state)`（UI 预筛与 `_launch_checks` 共用）调之。同文件旧的 `MOVEMENT_MISSIONS` 常量已删；`series_air_ops_cases` 的 `sweep_segment() == "movement"` 与 `third_winter_campaign_air_operations_cases` 的段矩阵共同守住两侧。
+
 **任务归属与巡逻区半径（§2.52）**：两处"读了一份 L1 常量副本、自己算"的写法改成调判据：作品层的 `barrage_segment` 与炮击段目标过滤（`_regular_targets`）原来各读一次 `MISSION_SEGMENTS` 副本，现在都调 `AirMission.mission_segment(kind)`，该副本删除；`air_bases.patrol_fighters` 的 10 格判断改用 `AirMission.in_patrol_zone(distance, true)`，本地 `PATROL_RADIUS` 副本删除。两处都是等价替换，行为不变。
 
 **验收（§2.52）**：回归 **10892/10892** 全绿（基数不变）；判据审计 606 个：生产引用 256 → 258、零引用 350 → 348（"只有测试" 339 → 337）；层界、剧本数据包、母版纪律、duplicate-scan 全绿。

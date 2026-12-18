@@ -90,7 +90,10 @@ static func _check_switch(state: Dictionary, front: Dictionary, current: String,
 		var lock: Variant = front.get("lockOffensiveUntilTurn")
 		if lock != null and turn < int(lock):
 			return Result.failure("campaign_posture_locked", "该方面军仍受随机事件的进攻锁定")
-		if int(front.get("turnsInPosture", 0)) < int(front.get("minTurnsInPosture", MIN_TURNS)):
+		# 3.3e 原例：1 Oct 切 Regrouping 时计第 1 回合，5 Oct 第 2、8 Oct 第 3（卡面
+		# 第 3 格），12 Oct 再往右才进 Ready（第 4 回合）——「After three turns」才可
+		# 按 3.3c 在增援阶段开始时转回 Offensive，所以门槛是 turnsInPosture > 最短回合数。
+		if int(front.get("turnsInPosture", 0)) <= int(front.get("minTurnsInPosture", MIN_TURNS)):
 			return Result.failure("campaign_posture_minimum", "该方面军尚未完成当前姿态的最短 3 回合")
 		return Result.success({})
 	if target == "regrouping":
@@ -106,11 +109,17 @@ static func _check_switch(state: Dictionary, front: Dictionary, current: String,
 	return Result.failure("campaign_posture_target", "未知方面军姿态")
 
 
+## 3.3e「must do so after nine turns」：攻势标记从第 1 格起每回合右移一格，第 9 格
+## 是最后一个黑色数字格，第 10 格才是红底 Regroup Required——走到第 10 格（计时 =
+## 上限 + 1）的那次苏军增援阶段结束时必须切回 Regrouping。
+## 剧本锁定「全程进攻」的方面军（04/07 的 alwaysOffensive）不能切换姿态，不受该上限约束。
 static func required(state: Dictionary) -> Array:
 	var due := []
 	for front: Dictionary in fronts(state):
+		if bool(front.get("alwaysOffensive", false)):
+			continue
 		if str(front.get("posture", "")) == "offensive" \
-				and int(front.get("turnsInPosture", 0)) >= int(front.get("maxOffensiveTurns", MAX_OFFENSIVE_TURNS)):
+				and int(front.get("turnsInPosture", 0)) > int(front.get("maxOffensiveTurns", MAX_OFFENSIVE_TURNS)):
 			due.append(int(front.get("front", 0)))
 	return due
 

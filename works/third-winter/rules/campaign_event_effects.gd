@@ -547,9 +547,10 @@ static func _front_limit(state: Dictionary, effect: Dictionary) -> Dictionary:
 		return {"ok": false, "effect": effect, "error": "front-missing"}
 	var cap := mini(int(effect.get("max", 11)), int(front.get("maxOffensiveTurns", 9)) + int(effect.get("delta", 0)))
 	front["maxOffensiveTurns"] = maxi(3, cap)
-	if int(front.get("turnsInPosture", 0)) >= int(front.get("maxOffensiveTurns", 9)):
+	# 3.3e：卡面第 (上限 + 1) 格才是 Regroup Required，计时越过上限才强制回守势。
+	if int(front.get("turnsInPosture", 0)) > int(front.get("maxOffensiveTurns", 9)):
 		front["posture"] = "regrouping"
-		front["turnsInPosture"] = 0
+		front["turnsInPosture"] = 1
 	var mods := _mods(state)
 	mods["frontLimit"] = {"front": int(front.get("front", 0)),
 		"max": int(front.get("maxOffensiveTurns", 9)), "turn": _turn(state)}

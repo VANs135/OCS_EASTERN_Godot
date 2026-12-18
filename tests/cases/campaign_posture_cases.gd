@@ -36,7 +36,7 @@ static func _state() -> Dictionary:
 			{"front": 2, "hqId": "campaign-setup:705", "posture": "offensive",
 				"turnsInPosture": 3, "minTurnsInPosture": 3, "maxOffensiveTurns": 9},
 			{"front": 3, "hqId": "campaign-setup:698", "posture": "regrouping",
-				"turnsInPosture": 3, "minTurnsInPosture": 3, "maxOffensiveTurns": 9},
+				"turnsInPosture": 4, "minTurnsInPosture": 3, "maxOffensiveTurns": 9},
 			{"front": 4, "hqId": "campaign-setup:699", "posture": "regrouping",
 				"turnsInPosture": 2, "minTurnsInPosture": 3, "maxOffensiveTurns": 9},
 		]},
@@ -82,9 +82,29 @@ static func _check_minimum_and_lock(expect: Callable) -> void:
 	var too_soon := CampaignPosture.apply(state, "soviet", {"front": 4, "posture": "offensive"}, {})
 	expect.call(not too_soon.ok and too_soon.errorCode == "campaign_posture_minimum",
 		"不足 3 回合不能离开当前姿态")
+	# 3.3e Play Example：1 Oct 切 Regrouping 计第 1 回合，5 Oct 第 2、8 Oct 第 3（卡面第 3 格），
+	# 12 Oct 才进 Ready，所以 regroup turns=3 在 3.3c 的开窗仍不够，要到 4。
+	var third := CampaignPosture.apply(state, "soviet", {"front": 1, "posture": "offensive"}, {})
+	expect.call(not third.ok and third.errorCode == "campaign_posture_minimum",
+		"守势计时第 3 回合（卡面 3 号格）尚不能按 3.3c 转攻势")
+	var example := _state()
+	example.campaign.fronts[0].posture = "regrouping"
+	example.campaign.fronts[0].turnsInPosture = 1
+	example.turn = 2
+	CampaignPosture.advance_posture(example)
+	example.turn = 3
+	CampaignPosture.advance_posture(example)
+	expect.call(int(example.campaign.fronts[0].turnsInPosture) == 3,
+		"1 Oct 起算：5 Oct 第 2 回合、8 Oct 第 3 回合")
+	expect.call(not CampaignPosture.apply(example, "soviet", {"front": 1, "posture": "offensive"}, {}).ok,
+		"8 Oct（第 3 回合）仍不可回 Offensive")
+	example.turn = 4
+	CampaignPosture.advance_posture(example)
+	var back := CampaignPosture.apply(example, "soviet", {"front": 1, "posture": "offensive"}, {})
+	expect.call(back.ok, "12 Oct（第 4 个苏军增援阶段，卡面 Ready）可回 Offensive")
 	var locked := _state()
 	locked.campaign.fronts[0].posture = "regrouping"
-	locked.campaign.fronts[0].turnsInPosture = 3
+	locked.campaign.fronts[0].turnsInPosture = 4
 	locked.campaign.fronts[0].lockOffensiveUntilTurn = 5
 	locked.turn = 3
 	var denied := CampaignPosture.apply(locked, "soviet", {"front": 1, "posture": "offensive"}, {})
@@ -98,7 +118,12 @@ static func _check_advance_and_required(expect: Callable) -> void:
 	CampaignPosture.advance_posture(state)
 	expect.call(int(state.campaign.fronts[0].turnsInPosture) == 4, "第 2 回合开始攻势计时 +1")
 	state.campaign.fronts[0].turnsInPosture = 9
-	expect.call(CampaignPosture.required(state) == [1], "满 9 回合的 Offensive 必须切回 Regrouping")
+	expect.call(CampaignPosture.required(state).is_empty(), "攻势第 9 回合仍在卡面 9 号格，不触发强制切换")
+	state.campaign.fronts[0].turnsInPosture = 10
+	expect.call(CampaignPosture.required(state) == [1], "走到第 10 格 Regroup Required 才必须切回 Regrouping")
+	state.campaign.fronts[0]["alwaysOffensive"] = true
+	state.campaign.fronts[0].turnsInPosture = 20
+	expect.call(CampaignPosture.required(state).is_empty(), "剧本锁定全程进攻的方面军不触发强制切换")
 	state.turn = 1
 	var first := _state()
 	CampaignPosture.advance_posture(first)

@@ -15,6 +15,8 @@ const CampaignCapture := preload("res://works/third-winter/rules/campaign_captur
 const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offmap_air.gd")
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 const PhaseOccupancy := preload("res://works/third-winter/rules/phase_occupancy.gd")
+const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
+const PhaseNames := preload("res://scripts/rules/series/phase_names.gd")
 
 const LAUNCH_TYPES := ["launch-air-mission"]
 const RESPONSE_TYPES := ["respond-interception", "choose-air-aborts", "choose-air-combat-unit",
@@ -25,8 +27,17 @@ const CAPACITY_TYPES := ["settle-airfield-capacity"]
 ## 战役层已有独立的轰炸/贴地射击状态机（CampaignCombat），这里只承接其余任务类型。
 const OPS_MISSIONS := ["fighter-sweep", "trainbusting", "base-transfer", "transport", "air-drop"]
 ## OCS 2.3/14.2e：移动环节可做扫荡/转场/空运/空投；轰炸环节只做运输破坏（轰炸走 CampaignCombat）。
-const MOVEMENT_MISSIONS := ["fighter-sweep", "base-transfer", "transport", "air-drop"]
+## 扫荡归哪个环节不写死在这里，由通规 §14.6 判据 `AirInterception.sweep_segment()` 给出。
 const BARRAGE_MISSIONS := ["trainbusting"]
+
+
+## 移动环节可起飞的非轰炸空军任务：除扫荡外固定在移动环节（OCS 14.2e），
+## 扫荡只在系列判据 sweep_segment() 指定的环节放行。
+static func movement_missions() -> Array:
+	var missions := ["base-transfer", "transport", "air-drop"]
+	if AirInterception.sweep_segment() == PhaseNames.MOVEMENT:
+		missions.push_front("fighter-sweep")
+	return missions
 
 
 ## 当前阶段/环节允许起飞的非轰炸空军任务；与 UI 预筛共用同一规则。
@@ -35,13 +46,13 @@ static func segment_missions(state: Dictionary) -> Array:
 	var segment := CampaignCombat.movement_segment(state)
 	if phase == "movement":
 		if segment == "movement":
-			return MOVEMENT_MISSIONS.duplicate()
+			return movement_missions()
 		if segment == "barrage":
 			return BARRAGE_MISSIONS.duplicate()
 		return []
 	if phase in ["reaction", "exploitation"]:
 		if segment == "movement":
-			return MOVEMENT_MISSIONS.duplicate()
+			return movement_missions()
 		if segment == "shooting":
 			return BARRAGE_MISSIONS.duplicate()
 	return []

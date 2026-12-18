@@ -10,6 +10,8 @@ const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
 const AIR_ARMY_HQ_LIBRARY := "res://works/third-winter/data/air-army-hq.json"
 const AIR_STRIPS_LIBRARY := "res://works/third-winter/data/air-strips.json"
 const ALERT_UNITS_LIBRARY := "res://works/third-winter/data/alert-units.json"
+const BREAKDOWNS_LIBRARY := "res://works/third-winter/data/breakdowns.json"
+const BREAKDOWNS_SCHEMA := "ttw-breakdowns-v1"
 const AIR_ARMY_HQ_KIND := "air-army-hq"
 const AIR_ARMY_MARKER_SUFFIX := "Air Army HQ Marker"
 const AIR_ARMY_NAME_PATTERN := "(\\d+)(?:st|nd|rd|th)?\\s+Air\\s+Army"
@@ -69,6 +71,9 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	var alert_units := _assemble_alert_units(document)
 	if not alert_units.ok:
 		return alert_units
+	var breakdowns := _assemble_breakdowns(document)
+	if not breakdowns.ok:
+		return breakdowns
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport
@@ -197,6 +202,54 @@ static func _assemble_alert_units(document: Dictionary) -> Dictionary:
 	return Result.success(true)
 
 
+## TTW 1.6e / OCS 20.0 — 拆分单位共享库：13 个拆分单位定义、正反两面前值、拆分卡印量（breakdownRows）
+## 与各师拆分池（breakdownParents）由共享库注入 01–07/09 包；08 的包自带剧本拆分数据，不覆盖。
+static func _assemble_breakdowns(document: Dictionary) -> Dictionary:
+	var view_value: Variant = document.get("view")
+	if not view_value is Dictionary:
+		return Result.success(true)
+	var view: Dictionary = view_value
+	var catalog_value: Variant = view.get("catalog")
+	if not catalog_value is Dictionary or not (catalog_value as Dictionary).get("definitions") is Dictionary:
+		return Result.success(true)
+	if view.get("breakdownRows") is Array and not (view.get("breakdownRows") as Array).is_empty():
+		return Result.success(true)
+	var loaded := JsonFile.read(BREAKDOWNS_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library_value: Variant = loaded.value.document
+	if not library_value is Dictionary or str((library_value as Dictionary).get("schema", "")) != BREAKDOWNS_SCHEMA:
+		return Result.failure("opening_breakdowns", "拆分单位共享库格式无效")
+	var library: Dictionary = library_value
+	var definitions: Variant = library.get("definitions")
+	var counters: Variant = library.get("counters")
+	var faces: Variant = library.get("faces")
+	var rows: Variant = library.get("rows")
+	if not definitions is Dictionary or not counters is Dictionary or not faces is Dictionary or not rows is Array:
+		return Result.failure("opening_breakdowns", "拆分单位共享库缺少定义、面值或库存")
+	var catalog: Dictionary = catalog_value
+	# 包内已有的拆分单位定义保留原样（01 的 4009 等），缺的从共享库补齐。
+	(catalog.get("definitions") as Dictionary).merge(definitions as Dictionary, false)
+	var catalog_counters: Dictionary = catalog.get("counters", {}) if catalog.get("counters") is Dictionary else {}
+	catalog_counters.merge((counters as Dictionary).duplicate(true))
+	catalog["counters"] = catalog_counters
+	var catalog_faces: Dictionary = catalog.get("faces", {}) if catalog.get("faces") is Dictionary else {}
+	catalog_faces.merge((faces as Dictionary).duplicate(true))
+	catalog["faces"] = catalog_faces
+	view["breakdownRows"] = (rows as Array).duplicate(true)
+	var parent_pool: Dictionary = {}
+	var parents: Variant = library.get("parents")
+	if parents is Dictionary:
+		var known: Dictionary = catalog.get("definitions", {})
+		for definition: Variant in (parents as Dictionary):
+			if known.has(definition):
+				parent_pool[definition] = (parents as Dictionary)[definition]
+	view["breakdownParents"] = parent_pool
+	# 拆分卡印面盒位（辅助卡标定）：按卡分 side，供视图摆剩余拆分单位与余量徽标。
+	view["breakdownCards"] = (library.get("cardBoxes", {}) as Dictionary).duplicate(true) if library.get("cardBoxes") is Dictionary else {}
+	return Result.success(true)
+
+
 ## 实盘入口（原生桥直接读包 JSON）不经过 read_for 的校验装订，但共享库必须并进同一份文档：
 ## RVGK 盒内算子定义、警戒营定义、运输印值与初设、空军集团军标记、专规边界、简易跑道。
 ## 与 read_for 共用同一批 _assemble_* 实现，题库与实盘看到同一份数据；可重复调用（幂等）。
@@ -213,6 +266,9 @@ static func attach_shared_libraries(document: Dictionary) -> Dictionary:
 	var alert_units := _assemble_alert_units(document)
 	if not alert_units.ok:
 		return alert_units
+	var breakdowns := _assemble_breakdowns(document)
+	if not breakdowns.ok:
+		return breakdowns
 	var transport := _assemble_transport(document, hexes, true)
 	if not transport.ok:
 		return transport

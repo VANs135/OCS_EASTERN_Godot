@@ -18,6 +18,7 @@ const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const Logistics := preload("res://scripts/rules/series/ground_logistics.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 const OpeningAlerts := preload("res://works/third-winter/rules/opening_alerts.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 
 const TYPE_COMPLETE_RECOVERY := "complete-campaign-stock-recovery"
 const TYPE_RECOVER := "recover-campaign-internal-stocks"
@@ -548,6 +549,9 @@ static func _complete(state: Dictionary, window: Dictionary, actor: String) -> D
 	for item: Dictionary in stacks:
 		if item.get("assigned") != true:
 			return Result.failure(ERROR_FEEDING_UNMIGRATED, "还有损耗未分配")
+	# OCS 20.0d：补给阶段末有同格可吸收的拆分单位时挂起吸收窗口。
+	if CampaignBreakdown.open_window(state, actor):
+		return Result.success(state)
 	state.erase("supplyPhase")
 	state["lateTurnSegment"] = "movement"
 	# 反应阶段换人行动，移动记录另起一本账；同时记下反应移动段开始时的堆叠。

@@ -6,6 +6,7 @@ extends RefCounted
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const CampaignOverrun := preload("res://works/third-winter/rules/campaign_overrun.gd")
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
@@ -34,6 +35,9 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 		viewer: String, hex: String, unit_id: String, revision: int) -> Array:
 	if hex == "":
 		return []
+	# OCS 20.0d：阶段末吸收窗口是阻塞态，只列窗口方的吸收行。
+	if state.get("breakdownAbsorb") is Dictionary:
+		return _breakdown_absorb_rows(state, data, viewer, revision)
 	var air_pending := CampaignAirOperations.pending_actor(state, data)
 	if air_pending != "":
 		return _air_pending_rows(state, data, viewer, revision) if viewer == air_pending else []
@@ -62,6 +66,7 @@ static func build(state: Dictionary, selection: Dictionary, data: Dictionary,
 		rows.append_array(_air_launch_rows(state, data, viewer, hex, revision))
 		rows.append_array(_luftflotte_rows(state, data, viewer, hex, revision))
 		rows.append_array(_ags_supply_rows(state, data, viewer, hex, selection, revision))
+		rows.append_array(_breakdown_rows(state, data, viewer, hex, unit_id, revision))
 	elif CampaignCombat.movement_barrage_open(state, data) and state.get("barrage") == null:
 		# OCS SOP 移动阶段末空/海军射击段：只列空军轰炸/空军任务与 TTW 3.4 苏军方面军标记；
 		# 普通地面炮兵只能在射击段轰炸，不能在这里走 _barrage_rows。
@@ -502,16 +507,114 @@ static func _pending_rows(state: Dictionary, data: Dictionary, viewer: String, h
 				rows.append(_row(revision, 100 + rows.size(), ScorpionView.defense_supply_label(option, payment.board, data),
 					[option.merged({"type": CampaignCombat.TYPE_DEFENSE_SUPPLY})]))
 		elif step == "attacker-result" and str(current.get("attacker", "")) == viewer and target == hex:
-			rows.append_array(_attacker_result_rows(current, state, revision))
+			rows.append_array(_attacker_result_rows(current, state, data, viewer, revision))
 		elif step == "defender-result" and str(current.get("defender", "")) == viewer and target == hex:
-			rows.append_array(_defender_result_rows(current, state, revision))
+			rows.append_array(_defender_result_rows_for(current, state, data, viewer, revision))
 		elif step == "advance" and str(current.get("attacker", "")) == viewer and target == hex:
 			rows.append(_row(revision, 201, "推进战斗", [{"type": "advance-campaign-combat"}]))
+			rows.append_array(_advance_breakdown_rows(current, state, data, viewer, revision))
+	return rows
+
+
+## OCS 20.0a 第二窗口：战后推进前，攻方存活参战者可拆出拆分单位并随同进格。
+static func _advance_breakdown_rows(combat: Dictionary, state: Dictionary, data: Dictionary,
+		viewer: String, revision: int) -> Array:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var attackers: Array = combat.get("attackers", [])
+	var rows := []
+	for raw_id: Variant in attackers:
+		var parent_id := str(raw_id)
+		if not units.has(parent_id) or str(units[parent_id].get("hex", "")) == "":
+			continue
+		for option: Dictionary in CampaignBreakdown.advance_options(state, viewer, parent_id, data, attackers):
+			rows.append(_row(revision, 220 + rows.size(), "推进并拆出 %s · %s" % [
+				str(option.get("name", "")), str(units[parent_id].get("label", parent_id))],
+				[{"type": "advance-campaign-combat", "breakdowns": [{"parentId": parent_id,
+					"definitions": [str(option.get("definition", ""))]}]}]))
+	return rows
+
+
+## OCS 20.0d：阶段末吸收窗口 — 只列义务清单里的母单位与拆分单位，玩家逐条并回。
+static func _breakdown_absorb_rows(state: Dictionary, data: Dictionary, viewer: String,
+		revision: int) -> Array:
+	var window: Dictionary = state.get("breakdownAbsorb", {})
+	if str(window.get("side", "")) != viewer:
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var rows := []
+	for obligation: Dictionary in (window.get("obligations", []) as Array):
+		var parent_id := str(obligation.get("parentId", ""))
+		var parent: Dictionary = units.get(parent_id, {})
+		var parent_name := str((definitions.get(str(parent.get("definition", "")), {}) as Dictionary).get(
+			"name", str(parent.get("label", parent_id))))
+		for raw_id: Variant in (obligation.get("breakdownIds", []) as Array):
+			var detached_id := str(raw_id)
+			var detached: Dictionary = units.get(detached_id, {})
+			var detached_name := str((definitions.get(str(detached.get("definition", "")), {}) as Dictionary).get(
+				"name", str(detached.get("label", detached_id))))
+			rows.append(_row(revision, 400 + rows.size(), "吸收 %s 回 %s" % [detached_name, parent_name],
+				[{"type": CampaignBreakdown.TYPE_ABSORB, "parentId": parent_id, "breakdownId": detached_id}]))
+	return rows
+
+
+## OCS 20.0a 第一窗口 — 开始移动：选中（或右击格内）多步战斗单位列出可拆出的 1 RE 拆分单位。
+static func _breakdown_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
+		unit_id: String, revision: int) -> Array:
+	if not CampaignBreakdown.in_detach_window(state, viewer):
+		return []
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var candidates: Array = []
+	if unit_id != "" and units.has(unit_id):
+		candidates.append(unit_id)
+	else:
+		for raw_id: Variant in units:
+			var unit: Dictionary = units[raw_id]
+			if str(unit.get("side", "")) == viewer and str(unit.get("hex", "")) == hex:
+				candidates.append(str(raw_id))
+	var rows := []
+	for raw_id: Variant in candidates:
+		var parent_id := str(raw_id)
+		var unit: Dictionary = units.get(parent_id, {})
+		if str(unit.get("side", "")) != viewer or str(unit.get("hex", "")) != hex:
+			continue
+		for option: Dictionary in CampaignBreakdown.options(state, viewer, parent_id, data):
+			rows.append(_row(revision, 190 + rows.size(), "拆出 %s · 1 步" % str(option.get("name", "")),
+				[{"type": CampaignBreakdown.TYPE_DETACH, "parentId": parent_id,
+					"definitions": [str(option.get("definition", ""))]}]))
+	return rows
+
+
+## 撤退窗口（9.12）：母单位在本步结算后仍留超过 1 步时，才列随撤退拆出的候选。
+static func _retreat_breakdown_rows(state: Dictionary, data: Dictionary, side: String,
+		units: Dictionary, departing: Array, loss_order: Array, option: int,
+		action_base: Dictionary, label_prefix: String, index_base: int, revision: int) -> Array:
+	var rows := []
+	for raw_id: Variant in departing:
+		var parent_id := str(raw_id)
+		var parent: Dictionary = units.get(parent_id, {})
+		if parent.is_empty() or str(parent.get("hex", "")) == "":
+			continue
+		var lost := 0
+		for entry: Variant in loss_order:
+			if str(entry) == parent_id:
+				lost += 1
+		if int(parent.get("printedRe", 0)) - int(parent.get("stepsLost", 0)) - lost <= 1:
+			continue
+		for split_option: Dictionary in CampaignBreakdown.retreat_options(state, side, parent_id,
+				data, departing):
+			var action: Dictionary = action_base.duplicate(true)
+			action["breakdowns"] = [{"parentId": parent_id,
+				"definitions": [str(split_option.get("definition", ""))]}]
+			rows.append(_row(revision, index_base + rows.size(), "%s · 拆出 %s · %s" % [
+				label_prefix, str(split_option.get("name", "")),
+				str(parent.get("label", parent_id))], [action]))
 	return rows
 
 
 ## 攻方结果：吃成步损或把选项换成撤退（9.10d：撤退则不给进击标记）。
-static func _attacker_result_rows(combat: Dictionary, state: Dictionary, revision: int) -> Array:
+static func _attacker_result_rows(combat: Dictionary, state: Dictionary, data: Dictionary,
+		viewer: String, revision: int) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var ids: Array = combat.get("attackers", [])
 	var leader := str(combat.get("attackerLeader", ""))
@@ -534,13 +637,21 @@ static func _attacker_result_rows(combat: Dictionary, state: Dictionary, revisio
 			[{"type": "resolve-campaign-combat", "lossOrder": order, "optionLosses": option_limit}]))
 	if option > 0:
 		var retreat_order := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
-		rows.append(_row(revision, 210, "选项：撤退 %d 格" % option,
-			[{"type": "resolve-campaign-combat", "lossOrder": retreat_order, "optionLosses": 0}]))
+		var retreat_action := {"type": "resolve-campaign-combat", "lossOrder": retreat_order,
+			"optionLosses": 0}
+		rows.append(_row(revision, 210, "选项：撤退 %d 格" % option, [retreat_action]))
+		rows.append_array(_retreat_breakdown_rows(state, data, str(combat.get("attacker", viewer)),
+			units, ids, retreat_order, option, retreat_action, "选项：撤退 %d 格" % option, 211, revision))
 	return rows
 
 
 ## 守方结果：逐枚选择谁挨打（9.11c），或把选项换成撤退/忽略（9.10c）。
 static func _defender_result_rows(combat: Dictionary, state: Dictionary, revision: int) -> Array:
+	return _defender_result_rows_for(combat, state, {}, "", revision)
+
+
+static func _defender_result_rows_for(combat: Dictionary, state: Dictionary, data: Dictionary,
+		viewer: String, revision: int) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var ids: Array = combat.get("defenders", [])
 	var leader := str(combat.get("defenderLeader", ""))
@@ -567,8 +678,11 @@ static func _defender_result_rows(combat: Dictionary, state: Dictionary, revisio
 				"optionLosses": option_limit}]))
 	if option > 0:
 		var base := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
-		rows.append(_row(revision, 350, "选项：撤退 %d 格" % option,
-			[{"type": "settle-campaign-combat-defender", "lossOrder": base, "optionLosses": 0}]))
+		var retreat_action := {"type": "settle-campaign-combat-defender", "lossOrder": base,
+			"optionLosses": 0}
+		rows.append(_row(revision, 350, "选项：撤退 %d 格" % option, [retreat_action]))
+		rows.append_array(_retreat_breakdown_rows(state, data, str(combat.get("defender", viewer)),
+			units, ids, base, option, retreat_action, "选项：撤退 %d 格" % option, 352, revision))
 	if bool(combat.get("defenderMayIgnore", false)):
 		var base2 := CampaignCombat._default_loss_order(remaining, leader, mandatory, ids)
 		rows.append(_row(revision, 351, "忽略选项（损失 %d 步）" % mandatory,

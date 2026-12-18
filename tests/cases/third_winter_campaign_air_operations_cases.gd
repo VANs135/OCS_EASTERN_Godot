@@ -227,7 +227,7 @@ static func _test_phase_segment_gates(expect: Callable, data: Dictionary) -> voi
 	var probe: Dictionary = _record(data).state
 	probe.cursor = {"first": "axis", "phasing": "axis", "phase": "movement"}
 	probe.movementSegment = "movement"
-	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.MOVEMENT_MISSIONS,
+	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.movement_missions(),
 		"移动阶段移动环节放行扫荡/转场/空运/空投")
 	probe.movementSegment = "barrage"
 	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.BARRAGE_MISSIONS,
@@ -237,7 +237,7 @@ static func _test_phase_segment_gates(expect: Callable, data: Dictionary) -> voi
 	probe.cursor = {"first": "axis", "phasing": "axis", "phase": "reaction"}
 	probe.erase("movementSegment")
 	probe.lateTurnSegment = "movement"
-	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.MOVEMENT_MISSIONS,
+	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.movement_missions(),
 		"反应阶段移动环节放行扫荡/转场/空运/空投")
 	probe.lateTurnSegment = "shooting"
 	expect.call(CampaignAirOperations.segment_missions(probe) == CampaignAirOperations.BARRAGE_MISSIONS,

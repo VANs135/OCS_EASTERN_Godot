@@ -21,6 +21,7 @@ const CampaignPosture := preload("res://works/third-winter/rules/campaign_postur
 const CampaignFrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const CampaignLuftflotte := preload("res://works/third-winter/rules/campaign_luftflotte.gd")
@@ -344,6 +345,13 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignCapture.settle(state, actor, action, data)
 	if kind == CampaignCapture.TYPE_SETTLE:
 		return CampaignCapture.settle(state, actor, action, data)
+	# OCS 20.0d：阶段末吸收窗口是阻塞态——窗口在盘时只有 absorb-campaign-breakdown 能过。
+	if state.get("breakdownAbsorb") is Dictionary:
+		if kind != CampaignBreakdown.TYPE_ABSORB:
+			return Result.failure("breakdown_absorb_pending", "先吸收同格的拆分单位")
+		return CampaignBreakdown.absorb(state, actor, action, data)
+	if kind == CampaignBreakdown.TYPE_ABSORB:
+		return CampaignBreakdown.absorb(state, actor, action, data)
 	# OCS ch.14 / TTW 1.3、2.2c–d、3.2：扫荡、运输破坏、转场、空运、空投及其应答状态机。
 	# 战斗轰炸/贴地射击仍走 CampaignCombat；这里只接管非轰炸任务与空投计划。
 	if CampaignAirOperations.handles(kind):
@@ -438,7 +446,10 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 			return CampaignReinforcement.apply(state, actor, action, data)
 		if kind == REINFORCEMENT_OPENING_ACTION:
 			var advanced := state.duplicate(true)
-			CampaignPosture.advance_posture(advanced)
+			# TTW 3.3e 卡面：Move right one box during the Reinforcement Phase of each
+			# Soviet Player Turn。只有苏军增援阶段推进姿态计时；轴心增援阶段开局不动。
+			if actor == "soviet":
+				CampaignPosture.advance_posture(advanced)
 			return CampaignTurnEngine.close_reinforcement_opening(advanced, actor, kind,
 				REINFORCEMENT_OPENING_ACTION)
 		return CampaignTurnEngine.close_reinforcement_opening(state, actor, kind,
@@ -459,6 +470,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		# 所以移动段也要把轰炸命令交给轰炸模块，不能落到地面移动。
 		if CampaignCombat.hip_shoot_route_open(state, action):
 			return CampaignCombat.apply(state, actor, action, data)
+		# OCS 20.0a 第一窗口：开始移动时拆出 1 RE 拆分单位（窗口校验在模块内）。
+		if kind == CampaignBreakdown.TYPE_DETACH:
+			return CampaignBreakdown.detach(state, actor, action, data)
 		if kind in [CampaignFuel.TYPE_FUEL, CampaignFuel.TYPE_FORMATION_FUEL]:
 			return CampaignFuel.apply(state, actor, action, data)
 		return CampaignMovement.apply(state, actor, action, data)

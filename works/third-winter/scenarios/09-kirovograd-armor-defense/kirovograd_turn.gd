@@ -7,6 +7,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const Transport := preload("res://works/third-winter/rules/transport_points.gd")
 const Extenders := preload("res://works/third-winter/rules/campaign_extenders.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
@@ -57,6 +58,11 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 
 static func _apply_action(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
+	# OCS 20.0 拆分：创建/吸收命令与 20.0d 阶段末吸收阻塞窗口（与战役层共用同一模块）。
+	if CampaignBreakdown.handles(kind):
+		return CampaignBreakdown.apply(state, actor, action, data)
+	if state.get("breakdownAbsorb") is Dictionary:
+		return Result.failure("breakdown_absorb_pending", "先吸收同格的拆分单位")
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \
@@ -169,6 +175,9 @@ static func _complete_movement(state: Dictionary, actor: String) -> Dictionary:
 	var over := CampaignMovement.stack_error(state, actor)
 	if over != "":
 		return Result.failure("movement_overstack", over)
+	# OCS 20.0d：阶段末有同格可吸收的拆分单位时挂起吸收窗口，并回后才允许结束移动阶段。
+	if CampaignBreakdown.open_window(state, actor):
+		return Result.success(state)
 	state.erase("supplyPhase")
 	state.erase("movementSegment")
 	state["cursor"] = Phase.advance_cursor(cursor.merged({"first": actor}), actor)

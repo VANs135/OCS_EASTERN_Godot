@@ -129,6 +129,10 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			boundary_label = "重划方面军边界（默认沿用上回合，可改）"
 		boundary_control = {"key": "front-boundary:begin:%d" % int(record.revision),
 			"label": boundary_label}
+	var breakdown_stock: Array = []
+	if data.get("view", {}).get("breakdownRows") is Array and not (data.view.breakdownRows as Array).is_empty():
+		breakdown_stock = ScorpionView.breakdown_stock(state.get("opening", {}).get("units", {}),
+			state.get("opening", {}).get("pieces", []), data)
 	return {
 		"protocolVersion": 1, "revision": int(record.revision), "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [str(scenario.get("title", "第聂伯河战役")), turn, date, label],
@@ -148,7 +152,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"rvgkBoxes": rvgk_boxes,
 		"frontBarrageMarkers": FrontBarrage.markers(state, data) if FrontBarrage.window_open(state, viewer) else [],
 		"frontBarrage": front_barrage,
-		"transportStock": [], "breakdownStock": [], "frame": frame,
+		"transportStock": [], "breakdownStock": breakdown_stock, "frame": frame,
 	}
 
 
@@ -186,6 +190,11 @@ const BARRAGE_READY_SLOTS := [Vector2(906.5, 941.5), Vector2(947.5, 941.5),
 	Vector2(906.5, 1031.0), Vector2(947.5, 1031.0)]
 ## 一格宽度不够并排两枚时用的槽内网格（印格都是竖长框）。
 const SLOT_BOX := Vector2(64.0, 126.0)
+## 1.3：Axis Off Map 卡印好的 Rumania - Off Map Air Box（标定 B16: 738,582,180,153）的四格区。
+const RUMANIA_AIR_BOX_AREA := Rect2(742.0, 612.0, 172.0, 118.0)
+## 06 p.43 / 09：苏军离图空军基地没有印格，借用苏联离图卡 Special Truck Extenders 左侧留白。
+const SOVIET_AIR_BOX_AREA := Rect2(26.0, 268.0, 290.0, 156.0)
+const SOVIET_AIR_BOX_CAPTION := Vector2(28.0, 244.0)
 
 
 static func _card_marker_asset(data: Dictionary, ref: String, face: String = "combat") -> String:
@@ -401,17 +410,21 @@ static func _front_counters(card: Dictionary, state: Dictionary, data: Dictionar
 		var posture := str(front.get("posture", ""))
 		var turns := int(front.get("turnsInPosture", 0))
 		var at_offensive: bool = posture == "offensive"
+		# 3.3e：守势计时按回合递增，满最短回合数（3）之后的下一次推进才进卡面 Ready
+		# （原例 1 Oct 切 Regrouping → 12 Oct 才可回 Offensive），所以是严格大于。
 		var can_switch: bool = (not at_offensive) \
-			and turns >= int(front.get("minTurnsInPosture", CampaignPosture.MIN_TURNS))
-		# 印面 Ready 四个格画的是正面（Turns Offensive）：守势满 3 回合即翻回正面摆进 Ready。
+			and turns > int(front.get("minTurnsInPosture", CampaignPosture.MIN_TURNS))
+		# 印面 Ready 四个格画的是正面（Turns Offensive）：守势计时越过最短回合数即进 Ready。
 		var label := "进攻" if at_offensive else ("守势 · 可转进攻" if can_switch else "守势")
 		var counter := {"id": "front:%d" % number, "link": "front:%d" % number,
 			"label": "%d 乌克兰方面军 · %s" % [number, label],
 			"asset": _card_marker_asset(data, "Front %d" % number,
 				"combat" if (at_offensive or can_switch) else "move")}
 		if at_offensive:
+			# 卡面 Turns Offensive 有 1–9 九格数字格，右侧红格「10 Regroup Required」是
+			# 计时越过上限（第 10 格）才落的位置；9 回合时仍显示在 9 号格。
 			var slot: Vector2 = OFFENSIVE_REGROUP_REQUIRED \
-				if turns >= int(front.get("maxOffensiveTurns", CampaignPosture.MAX_OFFENSIVE_TURNS)) \
+				if turns > int(front.get("maxOffensiveTurns", CampaignPosture.MAX_OFFENSIVE_TURNS)) \
 				else OFFENSIVE_TRACK_ORIGIN + Vector2(OFFENSIVE_TRACK_PITCH * float(clampi(turns, 1, 9) - 1), 0.0)
 			_append_slot(offensive_slots, slot, counter)
 		elif can_switch:
@@ -475,13 +488,69 @@ static func _barrage_counters(card: Dictionary, state: Dictionary, data: Diction
 		card.counters.append_array(track_slots[slot])
 
 
-static func _off_map_card(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+static func _off_map_card(state: Dictionary, data: Dictionary, side: String, viewer: String) -> Dictionary:
 	var card := {"counters": [], "captions": []}
 	_reserve_counters(card, state, data, side)
+	_off_map_air_counters(card, state, data, side, viewer)
 	if side == "soviet":
 		_front_counters(card, state, data)
 		_barrage_counters(card, state, data)
 	return card
+
+
+## 离图空军盒里的本方飞机（战役态在 `state.opening.pieces`；顶层 `state.pieces` 是 08 旧口径）。
+static func _off_map_air_pieces(state: Dictionary, side: String) -> Array:
+	var pieces: Array = []
+	for raw: Variant in (state.get("opening", {}).get("pieces", []) as Array):
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("kind", "")) != "aircraft" or str(piece.get("side", "")) != side:
+			continue
+		var location: Variant = piece.get("location")
+		if not (location is Dictionary) or str((location as Dictionary).get("kind", "")) != "off-map-air":
+			continue
+		pieces.append(piece)
+	return pieces
+
+
+## 离图空军盒的飞机上卡：轴心落在印好的罗马尼亚盒，苏军（06 东侧基地 / 09 初设）落在离图卡留白区。
+## 对方盒内飞机不投影（与 08 inventories 的隐藏口径一致）；选中时与盒轨共用 link `air:<side>`。
+static func _off_map_air_counters(card: Dictionary, state: Dictionary, data: Dictionary,
+		side: String, viewer: String) -> void:
+	if viewer != side:
+		return
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var pieces: Array = _off_map_air_pieces(state, side)
+	if pieces.is_empty():
+		return
+	var area: Rect2 = RUMANIA_AIR_BOX_AREA if side == "axis" else SOVIET_AIR_BOX_AREA
+	if side == "soviet":
+		card.captions.append({"x": SOVIET_AIR_BOX_CAPTION.x, "y": SOVIET_AIR_BOX_CAPTION.y,
+			"text": "离图空军"})
+	var cols := 1
+	var cell := 0.0
+	for candidate in range(1, mini(4, pieces.size()) + 1):
+		var sized := _grid_cell(pieces.size(), area.size, candidate)
+		if sized > cell:
+			cell = sized
+			cols = candidate
+	var rows: int = int(ceil(float(pieces.size()) / float(cols)))
+	var total := Vector2(float(cols) * cell + float(cols - 1) * 2.0,
+		float(rows) * cell + float(rows - 1) * 2.0)
+	var start: Vector2 = area.position + (area.size - total) * 0.5
+	for index in pieces.size():
+		var piece: Dictionary = pieces[index]
+		var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
+		var faces: Dictionary = definition.get("faces", {})
+		var counter := {"id": str(piece.get("id", "")), "link": "air:%s" % side,
+			"asset": str(faces.get("move") if piece.get("reduced") == true else faces.get("combat", "")),
+			"label": str(definition.get("name", piece.get("id", ""))),
+			"x": start.x + float(index % cols) * (cell + 2.0),
+			"y": start.y + float(int(index / cols)) * (cell + 2.0), "size": cell}
+		if piece.get("active") == false:
+			counter["badges"] = [{"label": "非激活", "text": "停"}]
+		card.counters.append(counter)
 
 
 ## 3.5a：RVGK 两盒的 Ready / Rebuilding 区按格网摆盒内单位；轴心视角只看到隐藏（空卡）。
@@ -526,21 +595,74 @@ static func _rvgk_card(state: Dictionary, data: Dictionary, viewer: String) -> D
 
 
 static func auxiliary_cards(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
-	var empty := func() -> Dictionary: return {"counters": [], "captions": []}
 	return {
-		"axis-breakdowns": empty.call(),
-		"soviet-breakdowns": empty.call(),
+		"axis-breakdowns": _breakdown_card(state, data, "axis"),
+		"soviet-breakdowns": _breakdown_card(state, data, "soviet"),
 		"axis-dead": _dead_pile_card(state, data, "axis"),
 		"soviet-dead": _dead_pile_card(state, data, "soviet"),
-		"axis-off-map": _off_map_card(state, data, "axis"),
-		"soviet-off-map": _off_map_card(state, data, "soviet"),
+		"axis-off-map": _off_map_card(state, data, "axis", viewer),
+		"soviet-off-map": _off_map_card(state, data, "soviet", viewer),
 		"soviet-rvgk": _rvgk_card(state, data, viewer),
 		"turn-weather": _turn_weather_card(state, data),
 	}
 
 
+## TTW 1.6e / OCS 20.0：拆分卡印盒里按剩余可用量摆出拆分单位图片，徽标写剩余数（拆出/吸收后随动）。
+static func _breakdown_card(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var card := {"counters": [], "captions": []}
+	var view: Dictionary = data.get("view", {})
+	if not (view.get("breakdownRows") is Array) or (view.get("breakdownRows") as Array).is_empty():
+		return card
+	var cards: Dictionary = view.get("breakdownCards", {}) if view.get("breakdownCards") is Dictionary else {}
+	if not (cards.get(side) is Array) or (cards.get(side) as Array).is_empty():
+		return card
+	var opening: Dictionary = state.get("opening", {})
+	var used := {}
+	for id: String in (opening.get("units", {}) as Dictionary):
+		var unit: Dictionary = opening.units[id]
+		var definition := str(unit.get("definition", ""))
+		if definition != "":
+			used[definition] = int(used.get(definition, 0)) + 1
+	for raw: Variant in (opening.get("pieces", []) as Array):
+		if raw is Dictionary:
+			var definition := str((raw as Dictionary).get("definition", ""))
+			if definition != "":
+				used[definition] = int(used.get(definition, 0)) + 1
+	var stock := {}
+	for raw: Variant in (view.get("breakdownRows") as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("side", "")) == side:
+			stock[str((raw as Dictionary).get("definition", ""))] = raw
+	var definitions: Dictionary = view.get("catalog", {}).get("definitions", {})
+	for raw: Variant in (cards.get(side) as Array):
+		if not raw is Dictionary:
+			continue
+		var box: Dictionary = raw
+		var definition := str(box.get("definition", ""))
+		var row: Variant = stock.get(definition)
+		if row == null:
+			continue
+		var copies := int((row as Dictionary).get("copies", box.get("copies", 0)))
+		var remaining := maxi(0, copies - int(used.get(definition, 0)))
+		if remaining <= 0:
+			continue
+		var entry: Dictionary = definitions.get(definition, {})
+		var size: float = minf(60.0, minf(float(box.get("w", 60.0)) - 8.0, float(box.get("h", 60.0)) - 8.0))
+		size = maxf(size, 24.0)
+		var pool := str((row as Dictionary).get("pool", ""))
+		card.counters.append({
+			"id": "breakdown-stock:%s:%s" % [side, definition],
+			"link": "breakdown:%s:%s" % [side, definition],
+			"label": "%s · 剩余 %d" % [str(entry.get("name", definition)), remaining],
+			"asset": str((entry.get("faces", {}) as Dictionary).get("combat", "")),
+			"x": float(box.get("x", 0.0)) + 4.0,
+			"y": float(box.get("y", 0.0)) + (float(box.get("h", 0.0)) - size) * 0.5,
+			"size": size,
+			"badges": [{"label": "剩余 %s" % pool, "text": str(remaining)}]})
+	return card
+
+
 ## 选中态在「辅助卡 / 盘面」共用同一个 link：带预备标记的单位 → 预备标记，RVGK 盒内单位 → 该盒。
-static func _selection_link(state: Dictionary, selection: Dictionary) -> String:
+static func _selection_link(state: Dictionary, selection: Dictionary, data: Dictionary) -> String:
 	var explicit := str(selection.get("link", ""))
 	if explicit != "":
 		return explicit
@@ -555,11 +677,17 @@ static func _selection_link(state: Dictionary, selection: Dictionary) -> String:
 	var box_id := str((unit as Dictionary).get("rvgkBox", ""))
 	if box_id != "":
 		return "rvgk:%s" % box_id
+	var definition := str((unit as Dictionary).get("definition", ""))
+	var rows: Variant = data.get("view", {}).get("breakdownRows", [])
+	if definition != "" and rows is Array:
+		for raw: Variant in (rows as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("definition", "")) == definition:
+				return "breakdown:%s:%s" % [str((unit as Dictionary).get("side", "")), definition]
 	return ""
 
 
 static func link_fields(state: Dictionary, data: Dictionary, viewer: String, selection: Dictionary) -> Dictionary:
-	var link := _selection_link(state, selection)
+	var link := _selection_link(state, selection, data)
 	return {"boxItems": box_items(state, data, viewer), "link": link,
 		"linkTargets": link_targets(state, data, link)}
 
@@ -572,11 +700,22 @@ static func box_items(state: Dictionary, data: Dictionary, viewer: String) -> Ar
 			var counter: Dictionary = raw
 			items.append({"cell": 0, "id": str(counter.id), "link": "dead:%s" % side,
 				"asset": counter.asset, "label": counter.label, "side": side, "badges": [], "kind": "piece"})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	for raw: Variant in _off_map_air_pieces(state, viewer):
+		var piece: Dictionary = raw
+		var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
+		var faces: Dictionary = definition.get("faces", {})
+		var badges: Array = []
+		if piece.get("active") == false:
+			badges.append({"label": "非激活", "text": "停"})
+		items.append({"cell": 0, "id": str(piece.get("id", "")), "link": "air:%s" % viewer,
+			"asset": str(faces.get("move") if piece.get("reduced") == true else faces.get("combat", "")),
+			"label": str(definition.get("name", piece.get("id", ""))), "side": viewer,
+			"badges": badges, "kind": "piece"})
 	if viewer != "soviet":
 		return items
 	var contents: Dictionary = CampaignRvgk.contents(state, data, viewer)
 	var boxes: Dictionary = contents.get("boxes", {})
-	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for box_id: String in CampaignRvgk.BOXES:
 		var entry: Dictionary = boxes.get(box_id, {})
@@ -628,6 +767,14 @@ static func link_targets(state: Dictionary, data: Dictionary, link: String) -> D
 			var front: Dictionary = raw
 			if int(front.get("front", 0)) == number:
 				hexes.append(_unit_hex(state, str(front.get("hqId", ""))))
+	elif link.begins_with("breakdown:"):
+		var parts := link.split(":")
+		if parts.size() >= 3:
+			var units: Dictionary = state.get("opening", {}).get("units", {})
+			for id: String in units:
+				var unit: Dictionary = units[id]
+				if str(unit.get("side", "")) == parts[1] and str(unit.get("definition", "")) == parts[2]:
+					hexes.append(str(unit.get("hex", "")))
 	var unique: Array = []
 	for hex: String in hexes:
 		if hex != "" and not unique.has(hex):

@@ -251,7 +251,7 @@ func _current_link() -> String:
 
 ## 卡片上的槽位以标记为身份（预备标记、跑道、弹幕…），其余按具体算子 id 选。
 const LINK_ID_PREFIXES := ["reserve:", "reserve-count:", "airstrip:", "kessel-box:",
-	"alert-pool:", "remnant-pool:", "artillery:", "front:", "track-", "pax:"]
+	"alert-pool:", "remnant-pool:", "artillery:", "front:", "track-", "pax:", "breakdown-stock:"]
 
 
 static func is_link_id(id: String) -> bool:
@@ -284,6 +284,8 @@ static func link_of_id(id: String) -> String:
 		return "track:" + id.substr(6)
 	if id.begins_with("pax:"):
 		return id
+	if id.begins_with("breakdown-stock:"):
+		return "breakdown:" + id.substr(16)
 	return ""
 
 

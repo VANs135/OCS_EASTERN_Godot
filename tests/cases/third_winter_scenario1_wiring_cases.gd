@@ -304,7 +304,7 @@ static func _check_view_rows(expect: Callable, data: Dictionary) -> void:
 		if str(row.get("label", "")).contains("渡运") and str(row.get("label", "")).contains("SP"):
 			has_ferry = true
 	expect.call(has_ferry, "1.4d：渡口端有 SP 时给出渡运行")
-	# 3.3 姿态：满足最短回合且窗口为增援开始时给进攻姿态行。
+	# 3.3 姿态：守势计时已越过最短回合数（3.3e 原例：第 4 个增援阶段才进 Ready）且窗口为增援开始时给进攻姿态行。
 	var posture_state: Dictionary = state.duplicate(true)
 	posture_state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "reinforcement"}
 	posture_state.reinforcement = {"stage": "ordinary",
@@ -312,7 +312,7 @@ static func _check_view_rows(expect: Callable, data: Dictionary) -> void:
 	var fronts: Array = (posture_state.campaign.get("fronts", []) as Array).duplicate(true)
 	for front: Dictionary in fronts:
 		front["posture"] = "regrouping"
-		front["turnsInPosture"] = 3
+		front["turnsInPosture"] = 4
 		front["minTurnsInPosture"] = 3
 		front.erase("lockOffensiveUntilTurn")
 		front.erase("alwaysOffensive")

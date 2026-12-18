@@ -10,6 +10,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 
 const TYPE_MOVE := "move-campaign-ground"
@@ -76,6 +77,9 @@ static func _complete(state: Dictionary, actor: String) -> Dictionary:
 	if str(state.get("lateTurnSegment", "")) != "shooting":
 		return Result.failure("campaign_reaction_segment_closed", "先结束反应移动段并处理射击段")
 	var next: Dictionary = state.duplicate(true)
+	# OCS 20.0d：反应阶段末（非行动方收口）有同格可吸收的拆分单位时挂起吸收窗口。
+	if CampaignBreakdown.open_window(next, actor):
+		return Result.success(next)
 	next.erase("groundMovement")
 	for id: String in next.get("opening", {}).get("units", {}):
 		next.opening.units[id].erase("released")

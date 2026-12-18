@@ -21,6 +21,7 @@ const CombatRolls := preload("res://works/third-winter/rules/combat_rolls.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
 const CombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
+const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const CampaignCapture := preload("res://works/third-winter/rules/campaign_capture.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
@@ -107,7 +108,7 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		TYPE_RESOLVE:
 			return _resolve_combat_result(state, actor, action, data)
 		TYPE_ADVANCE:
-			return _advance_combat(state, actor, data)
+			return _advance_combat(state, actor, action, data)
 		TYPE_EXPLOIT_END:
 			return _complete_exploitation(state, actor)
 		TYPE_CLEANUP_END:
@@ -173,6 +174,9 @@ static func _complete_phase(state: Dictionary, actor: String) -> Dictionary:
 	if state.get("barrage") != null or state.get("combat") != null:
 		return Result.failure("campaign_combat_pending", "先结算待决的轰炸或战斗")
 	var next: Dictionary = state.duplicate(true)
+	# OCS 20.0d：战斗阶段末有同格可吸收的拆分单位时挂起吸收窗口。
+	if CampaignBreakdown.open_window(next, actor):
+		return Result.success(next)
 	next.erase("combatTargets")
 	next.erase("combatAttackers")
 	next.erase("barrageHistory")
@@ -194,6 +198,9 @@ static func _complete_exploitation(state: Dictionary, actor: String) -> Dictiona
 	if state.get("combat") != null or state.get("barrage") != null:
 		return Result.failure("campaign_exploitation_pending", "先结算待决的轰炸或战斗")
 	var next: Dictionary = state.duplicate(true)
+	# OCS 20.0d：进击阶段末有同格可吸收的拆分单位时挂起吸收窗口。
+	if CampaignBreakdown.open_window(next, actor):
+		return Result.success(next)
 	next.erase("combatTargets")
 	next.erase("combatAttackers")
 	next.erase("barrageHistory")
@@ -214,6 +221,9 @@ static func _complete_cleanup(state: Dictionary, actor: String, data: Dictionary
 	var first := str(cursor.get("first", "soviet"))
 	var phasing := str(cursor.get("phasing", first))
 	var next: Dictionary = state.duplicate(true)
+	# OCS 20.0d：清理阶段末有同格可吸收的拆分单位时挂起吸收窗口。
+	if CampaignBreakdown.open_window(next, actor):
+		return Result.success(next)
 	# OCS 13.8/12.5b：只清理本方 DG、油料与进击标记；对方的标记留到其本方清理。
 	for id: String in next.get("opening", {}).get("units", {}):
 		var unit: Dictionary = next.opening.units[id]
@@ -1578,7 +1588,9 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 				if next.opening.units.get(id, {}).get("deadPile", false) != true:
 					_mark_destroyed(next, id)
 			ids = ids.filter(func(entry: Variant): return not doomed.has(str(entry)))
-		var retreat_res := _execute_retreat(next, actor, ids, distance, plans, current, data)
+		var retreat_orders: Variant = action.get("breakdowns", [])
+		var retreat_res := _execute_retreat(next, actor, ids, distance, plans, current, data,
+			retreat_orders if retreat_orders is Array else [])
 		if not retreat_res.get("ok", false):
 			return retreat_res
 		next = retreat_res.value
@@ -1650,7 +1662,7 @@ static func _finish_defender_result(next: Dictionary, current: Dictionary, data:
 
 ## 执行撤退：distance 格；plans 为空时按 BFS 自动选路。逐格结算 ZOC 效果（9.12e）。
 static func _execute_retreat(state: Dictionary, side: String, involved: Array, distance: int,
-		plans: Array, combat: Dictionary, data: Dictionary) -> Dictionary:
+		plans: Array, combat: Dictionary, data: Dictionary, orders: Array = []) -> Dictionary:
 	if distance == 0 and plans.is_empty():
 		return Result.success(state)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
@@ -1709,6 +1721,29 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 	for id: String in expected:
 		if not covered.has(id):
 			return Result.failure("combat_retreat", "撤退单位必须恰好覆盖幸存参战单位")
+	# OCS 20.0a 第三窗口：战后撤退前，撤退堆里的多步单位可拆出拆分单位，
+	# 拆分单位随母单位沿同一条撤退路线同行。
+	if not orders.is_empty():
+		var departing: Array = []
+		for route: Dictionary in resolved:
+			for id: String in route.get("units", []):
+				departing.append(id)
+		var split: Dictionary = CampaignBreakdown.detach_orders(state, side, orders, departing, data)
+		if not split.ok:
+			return split
+		state = split.value.state
+		units = state.get("opening", {}).get("units", {})
+		var created_by_parent := {}
+		for entry: Dictionary in (split.value.created as Array):
+			created_by_parent[str(entry.get("parentId", ""))] = str(entry.get("id", ""))
+		for route: Dictionary in resolved:
+			var route_units: Array = route.get("units", [])
+			var extra: Array = []
+			for id: String in route_units:
+				if created_by_parent.has(id):
+					extra.append(created_by_parent[id])
+			if not extra.is_empty():
+				route["units"] = route_units + extra
 	# TTW 2.4a：要塞城内的轴心单位不得撤出城市（后续入城者同样受限）。
 	if side == "axis":
 		for route: Dictionary in resolved:
@@ -2068,11 +2103,15 @@ static func _enemy_zoc(state: Dictionary, side: String, data: Dictionary) -> Dic
 
 
 ## 8.0：突袭守方清空后，全体幸存攻击单位无额外成本进入目标格并夺取控制。
-static func _enter_target(next: Dictionary, current: Dictionary, data: Dictionary) -> Dictionary:
+## extra_ids 为战后推进窗口拆出的拆分单位（OCS 20.0a：随母单位一同进格）。
+static func _enter_target(next: Dictionary, current: Dictionary, data: Dictionary,
+		extra_ids: Array = []) -> Dictionary:
 	var target := str(current.get("target", ""))
 	var actor := str(current.get("attacker", ""))
 	var arrived_ids := []
-	for raw: Variant in current.get("attackers", []):
+	var entrants: Array = (current.get("attackers", []) as Array).duplicate()
+	entrants.append_array(extra_ids)
+	for raw: Variant in entrants:
 		var unit_id := str(raw)
 		if not next.opening.units.has(unit_id):
 			continue
@@ -2096,7 +2135,7 @@ static func _enter_target(next: Dictionary, current: Dictionary, data: Dictionar
 
 
 ## 进击：攻方幸存单位进入目标格，夺取控制键。
-static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) -> Dictionary:
+static func _advance_combat(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var combat: Variant = state.get("combat")
 	if not combat is Dictionary:
 		return Result.failure("combat_missing", "当前没有进行中的战斗")
@@ -2109,6 +2148,19 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 	var target := str(current.get("target", ""))
 	if _occupied_by(next.opening.units, target, str(current.get("defender", ""))):
 		return Result.failure("combat_advance_occupied", "目标格仍有守方，不能推进")
+	# OCS 20.0a 第二窗口：战后推进前，攻方存活参战者可拆出拆分单位，随同进入目标格。
+	var extra_ids: Array = []
+	var orders: Variant = action.get("breakdowns", [])
+	if orders is Array and not (orders as Array).is_empty():
+		var departing: Array = []
+		for raw_id: Variant in current.get("attackers", []):
+			departing.append(str(raw_id))
+		var split: Dictionary = CampaignBreakdown.detach_orders(next, actor, orders, departing, data)
+		if not split.ok:
+			return split
+		next = split.value.state
+		for entry: Dictionary in (split.value.created as Array):
+			extra_ids.append(str(entry.get("id", "")))
 	# TTW S08 p.53：单位不得进入敌方图缘补给源格；普通战斗可打，但不能推进进去。
 	var defender_side := str(current.get("defender", _opponent(str(current.get("attacker", "")))))
 	var enemy_sources: Array = data.get("view", {}).get("supplySources", {}).get(defender_side, [])
@@ -2123,7 +2175,10 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 	var stored: Variant = state.get("volgaAdvance")
 	if stored is Dictionary and str((stored as Dictionary).get("phase", "")) == str(state.get("cursor", {}).get("phase", "")):
 		ledger = (stored as Dictionary).get("re", {}).duplicate()
-	for id: String in current.get("attackers", []):
+	var entrants: Array = (current.get("attackers", []) as Array).duplicate()
+	entrants.append_array(extra_ids)
+	for raw_id: Variant in entrants:
+		var id := str(raw_id)
 		if not next.opening.units.has(id):
 			continue
 		var unit: Dictionary = next.opening.units[id]
@@ -2135,7 +2190,7 @@ static func _advance_combat(state: Dictionary, actor: String, data: Dictionary) 
 			if used > float(CampaignVolga.ADVANCE_RE_LIMIT):
 				return Result.failure("combat_advance_volga", "跨伏尔加级河推进超过每阶段 3 RE")
 			ledger[key] = used
-	var entered := _enter_target(next, current, data)
+	var entered := _enter_target(next, current, data, extra_ids)
 	if not entered.ok:
 		return entered
 	next = entered.value
