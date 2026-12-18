@@ -27,6 +27,10 @@ static func active_step(state: Dictionary) -> Dictionary:
 
 
 static func decision_side(state: Dictionary) -> String:
+	# OCS 20.0d：阶段末吸收窗口把席位交给窗口方（先收口方，清完切另一方）。
+	var absorb: Variant = state.get("breakdownAbsorb")
+	if absorb is Dictionary and str((absorb as Dictionary).get("side", "")) != "":
+		return str((absorb as Dictionary).get("side", ""))
 	if str(state.get("kind", "")) == "setup":
 		var step := Deployment.active_step(state)
 		if not step.is_empty():

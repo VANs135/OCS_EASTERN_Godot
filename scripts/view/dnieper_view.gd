@@ -768,12 +768,16 @@ static func link_targets(state: Dictionary, data: Dictionary, link: String) -> D
 			if int(front.get("front", 0)) == number:
 				hexes.append(_unit_hex(state, str(front.get("hqId", ""))))
 	elif link.begins_with("breakdown:"):
-		var parts := link.split(":")
-		if parts.size() >= 3:
+		# link 形如 breakdown:<side>:<definition>，definition 自带冒号（land:id:1724），只能按首两段切。
+		var rest := link.substr(10)
+		var sep := rest.find(":")
+		if sep > 0:
+			var side := rest.substr(0, sep)
+			var definition := rest.substr(sep + 1)
 			var units: Dictionary = state.get("opening", {}).get("units", {})
 			for id: String in units:
 				var unit: Dictionary = units[id]
-				if str(unit.get("side", "")) == parts[1] and str(unit.get("definition", "")) == parts[2]:
+				if str(unit.get("side", "")) == side and str(unit.get("definition", "")) == definition:
 					hexes.append(str(unit.get("hex", "")))
 	var unique: Array = []
 	for hex: String in hexes:

@@ -319,6 +319,10 @@ func _actor() -> String:
 		var capture_queue: Variant = _record.state.get("capturePending")
 		if capture_queue is Array and not (capture_queue as Array).is_empty():
 			return str((capture_queue[0] as Dictionary).get("owner", ""))
+		# OCS 20.0d：阶段末吸收窗口把席位交给窗口方（先收口方，清完切另一方）。
+		var absorb_window: Variant = _record.state.get("breakdownAbsorb")
+		if absorb_window is Dictionary and str((absorb_window as Dictionary).get("side", "")) != "":
+			return str((absorb_window as Dictionary).get("side", ""))
 		var air_pending := CampaignAirOperations.pending_actor(_record.state, _data)
 		if air_pending != "":
 			return air_pending

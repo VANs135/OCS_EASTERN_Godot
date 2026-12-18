@@ -58,11 +58,14 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 
 static func _apply_action(state: Dictionary, actor: String, action: Dictionary, data: Dictionary) -> Dictionary:
 	var kind := str(action.get("type", ""))
+	# OCS 20.0d：阶段末吸收窗口是阻塞态——窗口在盘时只放行吸收（与 campaign.gd 同序）。
+	if state.get("breakdownAbsorb") is Dictionary:
+		if kind != CampaignBreakdown.TYPE_ABSORB:
+			return Result.failure("breakdown_absorb_pending", "先吸收同格的拆分单位")
+		return CampaignBreakdown.apply(state, actor, action, data)
 	# OCS 20.0 拆分：创建/吸收命令与 20.0d 阶段末吸收阻塞窗口（与战役层共用同一模块）。
 	if CampaignBreakdown.handles(kind):
 		return CampaignBreakdown.apply(state, actor, action, data)
-	if state.get("breakdownAbsorb") is Dictionary:
-		return Result.failure("breakdown_absorb_pending", "先吸收同格的拆分单位")
 	var combat: Variant = state.get("combat")
 	if combat is Dictionary and combat.get("step") == "defender-supply":
 		return CampaignCombat.apply(state, actor, action, data) if kind == CampaignCombat.TYPE_DEFENSE_SUPPLY \

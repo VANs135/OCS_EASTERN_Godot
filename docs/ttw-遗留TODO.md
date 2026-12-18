@@ -32,6 +32,16 @@
 10. **离图空军盒的飞机不上辅助卡**。09 的 `opening.pieces` 有 8 枚 `location.kind == "off-map-air"` 飞机（苏军 2557×3、2545×3；轴心 4170、4171），`dnieper_view._off_map_card` 只画 Reserve / Front / Barrage，没有任何离图飞机投影；01–07 初设落进离图盒的飞机同样不可见。
 11. **`air_interception.sweep_segment` 判据未接线**。`tools/check-judgements.ps1` 当前唯一违规：系列 `sweep_segment()` 只被系列用例引用，战役层 `campaign_air_operations.gd` 用硬编码 `MOVEMENT_MISSIONS` 段表；`docs/ttw-架构.md` 还留着 `81088e3` 之前的旧扫荡门禁结论。
 
+### 2026-12-18 对 9eb7e6a 的 review 追加（已全部结清）
+
+12. **20.0d 阶段末吸收窗口只查收口方**（已结清）。`campaign_breakdown.gd::open_window` 原只对 `actor` 调 `Breakdown.obligations`；轴心守方在苏军战斗阶段战后撤退拆出后同格且母单位减损，苏军收口时轴心义务不进窗、阶段直接推进（违反 20.0d 无行动方限定的原文）。修法：`open_window` 同时收集双方义务，窗口先给收口方、该方清完切另一方，双方清完才撤窗；`absorb` 校验窗口 side 且吸收后按双方义务重新定窗；`local_session._actor()` 与 `KirovogradView.decision_side` 跟随窗口 side（会话席位交给窗口方，撤窗后回到行动方）。
+13. **拆分卡与拆分单位盘面高亮联动失效**（已结清）。`dnieper_view.gd::link_targets` 原用 `link.split(":")[2]` 解析 `breakdown:<side>:<definition>`，而 definition 自带冒号（`land:id:1724`），比较恒假 → 不圈格。已改为按前两个冒号切分（`substr(10)` 后取首个冒号前后）。
+14. **战后撤退同母单位拆多枚只带末枚**（已结清）。`campaign_combat.gd::_execute_retreat` 的 `created_by_parent` 改为 `parentId → Array`，同母拆出的全部拆分单位 `append_array` 进撤退路线 `units`，随母单位同行。
+15. **09 吸收阻塞窗口可被继续拆出绕过**（已结清）。`kirovograd_turn.gd::_apply_action` 把 `breakdownAbsorb` 阻塞检查提到 `CampaignBreakdown.handles(kind)` 之前，窗口在盘时只放行 `TYPE_ABSORB`（与 `campaign.gd` 同序）。
+16. **预备守方撤退拆出后子单位保留 `reserve`**（已结清）。按 5.7d 把守方预备清除移到 `_resolve_combat_result` 承伤之后、`_execute_retreat` 拆出之前（`as_defender` 且仍在盘的守方单位全部 `erase("reserve")`），克隆不再继承 `reserve`，母子旗标一致可吸收；`_finish_defender_result` 的迟到清除已移除。
+
+验证（2026-12-18）：`third_winter_campaign_breakdown_cases` 86 → 126/126（新增双方窗口/会话席位、拆分卡 linkTargets、一次拆两枚+预备守方、09 窗口阻塞与席位用例）；回归批次全绿：`breakdown_cases` 29、`breakdown_advance_cases` 16、`breakdown_retreat_cases` 11、`dnieper_menu_cases` 26、`dnieper_combat_cases` 116、`dnieper_movement_cases` 75、`dnieper_phase_cases` 13、`dnieper_campaign_cases` 76、`dnieper_reaction_cases` 41、`dnieper_session_cases` 24、`dnieper_exploitation_cases` 12、`dnieper_cleanup_cases` 42、`dnieper_retreat_delegation_cases` 8、`scenario_09_work_cases` 163、`scenario_09_open_smoke_cases` 14、`third_winter_dnieper_cases` 7、`third_winter_scenario1_wiring_cases` 46、`third_winter_off_map_air_cases` 12、`dnieper_reinforcement_cases` 31、`third_winter_rumania_air_box_cases` 29、`opening_data_cases` 25、`campaign_posture_cases` 38、`third_winter_campaign_air_operations_cases` 84、`dnieper_supply_stage_cases` 33、`dnieper_supply_phase_cases` 44、`dnieper_overrun_cases` 38、`dnieper_reserve_cases` 41、`dnieper_steps_cases` 18、`dnieper_initiative_cases` 38；四道门禁 exit 0：check-layers、check-scenarios、check-master-discipline、check-judgements。
+
 ## 二、观察项的核对结论（2026-12-13）
 
 三项都查过代码链路，修法与断言写在 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`；三项现已全部结清（07 苏军无补员／轴心 1 Pax+AR5 Eq、桥层两层、seam 补值）。

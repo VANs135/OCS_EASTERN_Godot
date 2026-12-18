@@ -1562,6 +1562,13 @@ static func _resolve_combat_result(state: Dictionary, actor: String, action: Dic
 		return settled
 	var next: Dictionary = settled.value
 	CampaignVolga.drop_ferries(next)
+	# OCS 5.7d：守方在突袭/常规战斗中防御时，只要承受任何战斗结果（含被忽略的 Do1），
+	# 就要先把预备标记从守方堆叠移除。必须在战后撤退与拆出（20.0a 第三窗口）之前做，
+	# 否则先克隆出来的拆分单位会继承 reserve，与随后被清旗标的母单位永久不一致、无法吸收。
+	if as_defender:
+		for id: String in ids:
+			if next.opening.units.has(id) and str(next.opening.units[id].get("hex", "")) != "":
+				next.opening.units[id].erase("reserve")
 	var distance := int(obligations.get("retreatDistance", 0))
 	var raw_plans: Variant = action.get("retreats", [])
 	if not raw_plans is Array:
@@ -1625,10 +1632,7 @@ static func _finish_attacker_result(next: Dictionary, current: Dictionary, ids: 
 static func _finish_defender_result(next: Dictionary, current: Dictionary, data: Dictionary) -> Dictionary:
 	var defender_side := str(current.get("defender", _opponent(str(current.get("attacker", "")))))
 	var target := str(current.get("target", ""))
-	# OCS 5.7d：守方吃到战斗结果即移除预备标记。
-	for id: String in current.get("defenders", []):
-		if next.opening.units.has(id) and str(next.opening.units[id].get("hex", "")) != "":
-			next.opening.units[id].erase("reserve")
+	# OCS 5.7d 的预备清除已在 _resolve_combat_result 承伤后、撤退/拆出之前完成。
 	var empty := not _occupied_by(next.get("opening", {}).get("units", {}), target, defender_side)
 	var survivors := false
 	for id: String in current.get("attackers", []):
@@ -1735,13 +1739,16 @@ static func _execute_retreat(state: Dictionary, side: String, involved: Array, d
 		units = state.get("opening", {}).get("units", {})
 		var created_by_parent := {}
 		for entry: Dictionary in (split.value.created as Array):
-			created_by_parent[str(entry.get("parentId", ""))] = str(entry.get("id", ""))
+			var entry_parent := str(entry.get("parentId", ""))
+			if not created_by_parent.has(entry_parent):
+				created_by_parent[entry_parent] = []
+			created_by_parent[entry_parent].append(str(entry.get("id", "")))
 		for route: Dictionary in resolved:
 			var route_units: Array = route.get("units", [])
 			var extra: Array = []
 			for id: String in route_units:
 				if created_by_parent.has(id):
-					extra.append(created_by_parent[id])
+					extra.append_array(created_by_parent[id])
 			if not extra.is_empty():
 				route["units"] = route_units + extra
 	# TTW 2.4a：要塞城内的轴心单位不得撤出城市（后续入城者同样受限）。

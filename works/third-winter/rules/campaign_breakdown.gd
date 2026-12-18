@@ -149,13 +149,32 @@ static func obligations(state: Dictionary, side: String) -> Array:
 	return Breakdown.obligations(_view(state), side)
 
 
-## 20.0d：阶段收口前调用。有同格可吸收义务时把窗口挂到 next 上并返回 true（调用方原样返回
-## 这份 next，不再推进阶段）；没有义务返回 false。
+static func _opponent(side: String) -> String:
+	return "axis" if side == "soviet" else "soviet"
+
+
+## 20.0d：阶段收口前调用。只要有任一方存在同格可吸收义务，就把窗口挂到 next 上并返回 true
+## （调用方原样返回这份 next，不再推进阶段）；没有义务返回 false。
+## 原文没有行动方限定：减损的多军力单位在「任何」阶段结束时都必须吸收同格的拆分单位，
+## 所以窗口同时收集双方义务，一次只交给一方（先收口方，清完切另一方），双方清完才撤窗。
 static func open_window(next: Dictionary, actor: String) -> bool:
-	var pending: Array = Breakdown.obligations(_view(next), actor)
-	if pending.is_empty():
+	var view := _view(next)
+	var sides: Array = [actor]
+	var other := _opponent(actor)
+	if other != actor:
+		sides.append(other)
+	var pending := {}
+	var first := ""
+	for side: String in sides:
+		var items: Array = Breakdown.obligations(view, side)
+		if items.is_empty():
+			continue
+		pending[side] = items
+		if first == "":
+			first = side
+	if first == "":
 		return false
-	next["breakdownAbsorb"] = {"side": actor, "obligations": pending}
+	next["breakdownAbsorb"] = {"side": first, "obligations": pending[first]}
 	return true
 
 
@@ -164,11 +183,22 @@ static func absorb(state: Dictionary, side: String, action: Dictionary, data: Di
 	if not window_value is Dictionary:
 		return Result.failure("breakdown_absorb_window", "拆分单位只能在阶段结束时吸收")
 	if str((window_value as Dictionary).get("side", "")) != side:
-		return Result.failure("breakdown_absorb_side", "只有阶段收口的行动方可以吸收拆分单位")
+		return Result.failure("breakdown_absorb_side", "只有阶段收口的窗口方可以吸收拆分单位")
 	var view := _view(state)
 	var absorbed: Dictionary = Breakdown.absorb(view, side, action, data)
 	if not absorbed.ok:
 		return absorbed
+	# 20.0d 双方义务：当前方清完还有义务则换成另一方；双方都清空才撤窗。
+	var remaining: Array = Breakdown.obligations(view, side)
+	if remaining.is_empty():
+		var other := _opponent(side)
+		var other_pending: Array = Breakdown.obligations(view, other)
+		if other_pending.is_empty():
+			view.erase("breakdownAbsorb")
+		else:
+			view["breakdownAbsorb"] = {"side": other, "obligations": other_pending}
+	else:
+		view["breakdownAbsorb"] = {"side": side, "obligations": remaining}
 	var next: Dictionary = state.duplicate(true)
 	_sync(next, view)
 	return Result.success(next)

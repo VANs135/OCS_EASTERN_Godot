@@ -7,8 +7,11 @@ const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignBreakdown := preload("res://works/third-winter/rules/campaign_breakdown.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
+const Breakdown := preload("res://scripts/rules/series/breakdown.gd")
+const LocalSession := preload("res://scripts/session/local_session.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
+const KirovogradView := preload("res://scripts/view/kirovograd_view.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const KirovogradTurn := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_turn.gd")
 
@@ -28,7 +31,9 @@ static func run(ctx: Dictionary) -> void:
 	_check_library(expect)
 	_check_movement_window(expect, data)
 	_check_absorb_window(expect, data)
+	_check_both_sides_window(expect, data)
 	_check_retreat_window(expect, data)
+	_check_multi_retreat_and_reserve(expect, data)
 	_check_advance_window(expect, data)
 	_check_cards(expect, data)
 	var b9: Dictionary = ScorpionData.read_for(BUNDLE_09, "09-kirovograd-armor-defense")
@@ -234,6 +239,104 @@ static func _check_absorb_window(expect: Callable, data: Dictionary) -> void:
 			"移动阶段推进到下一阶段")
 
 
+## 20.0d 无行动方限定：阶段收口时双方义务都进窗；先收口方，清完切另一方，双方清完才推进。
+static func _check_both_sides_window(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	var soviet_parent := "campaign-setup:1"
+	var soviet_def := "land:id:1723"
+	var soviet_detach := _submit(record, data, "soviet", {"type": CampaignBreakdown.TYPE_DETACH,
+		"parentId": soviet_parent, "definitions": [soviet_def]})
+	expect.call(soviet_detach.ok, soviet_detach.get("errorMessage", "双方窗口：苏军拆出"))
+	if not soviet_detach.ok:
+		return
+	record = soviet_detach.value.record
+	# 轴心在苏军移动阶段没有行动，但同样可能有减损母单位 + 同格拆分单位（例如上一场战斗撤退拆出）。
+	var axis_parent := "campaign-setup:440"
+	var axis_pair := _absorbable_option(record.state, "axis", axis_parent, data)
+	expect.call(not axis_pair.is_empty(), "双方窗口：轴心 440 有同 AR 拆分候选")
+	if axis_pair.is_empty():
+		return
+	var axis_def := str(axis_pair.definition)
+	var split := CampaignBreakdown.detach_orders(record.state, "axis",
+		[{"parentId": axis_parent, "definitions": [axis_def]}], [axis_parent], data)
+	expect.call(split.ok, split.get("errorMessage", "双方窗口：轴心带拆出"))
+	if not split.ok:
+		return
+	record["state"] = split.value.state
+	var soviet_child := "breakdown:%s:1" % soviet_def
+	var axis_child := "breakdown:%s:1" % axis_def
+	var to_barrage := _submit(record, data, "soviet", {"type": "complete-campaign-ground-movement"})
+	expect.call(to_barrage.ok, to_barrage.get("errorMessage", "双方窗口：进入轰炸准备段"))
+	if not to_barrage.ok:
+		return
+	record = to_barrage.value.record
+	var closing := _submit(record, data, "soviet", {"type": "complete-campaign-movement-phase"})
+	expect.call(closing.ok, closing.get("errorMessage", "双方窗口：苏军收口挂窗"))
+	if not closing.ok:
+		return
+	record = closing.value.record
+	var window: Variant = record.state.get("breakdownAbsorb")
+	expect.call(window is Dictionary and str(window.side) == "soviet",
+		"双方都有义务时先给收口方苏军")
+	if not (window is Dictionary):
+		return
+	expect.call(str(record.state.cursor.phase) == "movement", "双方窗口未清不推进阶段")
+	var opened := LocalSession.open(data, 1.0)
+	if opened.ok:
+		var session: RefCounted = opened.value
+		session._record["state"] = record.state
+		expect.call(str(session._actor()) == "soviet", "会话席位跟到窗口方苏军")
+	var soviet_absorb := _submit(record, data, "soviet", {"type": CampaignBreakdown.TYPE_ABSORB,
+		"parentId": soviet_parent, "breakdownId": soviet_child})
+	expect.call(soviet_absorb.ok, soviet_absorb.get("errorMessage", "双方窗口：苏军吸收"))
+	if not soviet_absorb.ok:
+		return
+	record = soviet_absorb.value.record
+	window = record.state.get("breakdownAbsorb")
+	expect.call(window is Dictionary and str(window.side) == "axis", "苏军清完后窗口切到轴心")
+	if not (window is Dictionary):
+		return
+	expect.call(str(record.state.cursor.phase) == "movement", "轴心义务未清仍不推进阶段")
+	if opened.ok:
+		var session_axis: RefCounted = opened.value
+		session_axis._record["state"] = record.state
+		expect.call(str(session_axis._actor()) == "axis", "会话席位跟到窗口方轴心")
+	var soviet_again := _submit(record, data, "soviet", {"type": CampaignBreakdown.TYPE_ABSORB,
+		"parentId": axis_parent, "breakdownId": axis_child})
+	expect.call(not soviet_again.ok, "窗口切到轴心后苏军不能再吸收")
+	var axis_absorb := _submit(record, data, "axis", {"type": CampaignBreakdown.TYPE_ABSORB,
+		"parentId": axis_parent, "breakdownId": axis_child})
+	expect.call(axis_absorb.ok, axis_absorb.get("errorMessage", "双方窗口：轴心吸收"))
+	if not axis_absorb.ok:
+		return
+	record = axis_absorb.value.record
+	expect.call(record.state.get("breakdownAbsorb") == null, "双方义务清空后窗口关闭")
+	if opened.ok:
+		var session_done: RefCounted = opened.value
+		session_done._record["state"] = record.state
+		expect.call(str(session_done._actor()) == "soviet", "窗口关闭后会话席位回到行动方苏军")
+	var finished := _submit(record, data, "soviet", {"type": "complete-campaign-movement-phase"})
+	expect.call(finished.ok, finished.get("errorMessage", "双方义务清完后苏军结束移动阶段"))
+	if finished.ok:
+		expect.call(str(finished.value.record.state.cursor.phase) != "movement",
+			"双方义务清完后移动阶段推进")
+
+
+## 某父师在战后撤退窗口里 AR 等于母单位（符合 20.0b 吸收）的拆分候选。
+static func _absorbable_option(state: Dictionary, side: String, parent_id: String,
+		data: Dictionary) -> Dictionary:
+	var parent: Dictionary = state.opening.units.get(parent_id, {})
+	if parent.is_empty():
+		return {}
+	var counters: Dictionary = data.view.catalog.counters
+	for option: Dictionary in CampaignBreakdown.retreat_options(state, side, parent_id, data, [parent_id]):
+		var definition := str(option.definition)
+		if int((counters.get(definition, {}) as Dictionary).get("actionRating", 0)) \
+				== int(parent.get("actionRating", 0)):
+			return {"definition": definition}
+	return {}
+
+
 ## 20.0a 第三窗口：守方撤退前拆出，拆分单位随母单位沿撤退路线同行。
 static func _check_retreat_window(expect: Callable, data: Dictionary) -> void:
 	var record := _record(data)
@@ -292,6 +395,81 @@ static func _check_retreat_window(expect: Callable, data: Dictionary) -> void:
 			"拆分单位与母单位撤到同一格")
 	expect.call(int(record.state.opening.units[parent_id].stepsLost) >= 1,
 		"撤退拆出后母单位步损至少 +1（另含撤退 ZOC 损失；实际 %s）" % str(record.state.opening.units[parent_id].stepsLost))
+
+
+## 20.0a「一个或多个」+ 5.7d：预备守方一次撤退拆两枚 —— 两枚都随母单位撤到终点、目标格清空；
+## 承受战斗结果先清预备，拆出子单位不再继承 reserve，同 AR 拆分单位与母单位旗标一致可吸收。
+static func _check_multi_retreat_and_reserve(expect: Callable, data: Dictionary) -> void:
+	var record := _record(data)
+	record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "combat"}
+	record.state.erase("movementSegment")
+	record.state.lateTurnSegment = "ground-combat"
+	var pair := _find_multi_split_pair(record.state, data)
+	expect.call(not pair.is_empty(), "多枚拆出：找得到可拆两枚的轴心多步师守方")
+	if pair.is_empty():
+		return
+	var target := str(pair.target)
+	var parent_id := str(pair.defender_parent)
+	var options := CampaignBreakdown.retreat_options(record.state, "axis", parent_id, data,
+		pair.defenders)
+	var defs: Array = []
+	var equal_def := ""
+	var counters: Dictionary = data.view.catalog.counters
+	for option: Dictionary in options:
+		var definition := str(option.definition)
+		if not defs.has(definition):
+			defs.append(definition)
+		if equal_def == "" and int((counters.get(definition, {}) as Dictionary).get("actionRating", 0)) \
+				== int(record.state.opening.units[parent_id].get("actionRating", 0)):
+			equal_def = definition
+	expect.call(defs.size() >= 2, "多枚拆出：父师有至少两个不同拆分候选")
+	if defs.size() < 2:
+		return
+	# 预备守方：5.7d 承受战斗结果即从堆叠移除预备标记。
+	record.state.opening.units[parent_id]["reserve"] = true
+	record.state.combat = _synthetic_combat(pair, record.state.opening.units,
+		{"loss": 0, "option": 0}, {"loss": 0, "option": 2})
+	var resolved := _submit(record, data, "soviet", {"type": "resolve-campaign-combat",
+		"lossOrder": [], "optionLosses": 0})
+	expect.call(resolved.ok, resolved.get("errorMessage", "多枚拆出：攻方结算进入守方结果"))
+	if not resolved.ok:
+		return
+	record = resolved.value.record
+	var settled := _submit(record, data, "axis", {"type": "settle-campaign-combat-defender",
+		"lossOrder": [], "optionLosses": 0,
+		"breakdowns": [{"parentId": parent_id, "definitions": [defs[0], defs[1]]}]})
+	expect.call(settled.ok, settled.get("errorMessage", "守方撤退一次拆两枚可结算"))
+	if not settled.ok:
+		return
+	record = settled.value.record
+	var units: Dictionary = record.state.opening.units
+	var parent: Dictionary = units.get(parent_id, {})
+	expect.call(not parent.is_empty() and str(parent.get("hex", "")) != target
+		and str(parent.get("hex", "")) != "", "母单位已离开战斗目标格")
+	for index in range(2):
+		var child_id := "breakdown:%s:1" % str(defs[index])
+		expect.call(units.has(child_id), "第 %d 枚拆分单位落到盘上" % (index + 1))
+		if units.has(child_id):
+			var child: Dictionary = units[child_id]
+			expect.call(str(child.get("hex", "")) == str(parent.get("hex", "")),
+				"第 %d 枚拆分单位与母单位撤到同一格" % (index + 1))
+			expect.call(not child.has("reserve"),
+				"预备守方拆出的第 %d 枚拆分单位不保留 reserve" % (index + 1))
+	expect.call(not parent.has("reserve"), "承受战斗结果的守方母单位移除 reserve")
+	var still_axis := false
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) == "axis" and unit.get("combat") == true \
+				and str(unit.get("hex", "")) == target:
+			still_axis = true
+	expect.call(not still_axis, "守方撤退后目标格不再有轴心战斗单位")
+	var child_abs := "breakdown:%s:1" % equal_def if equal_def != "" else ""
+	if child_abs != "" and units.has(child_abs):
+		var child_unit: Dictionary = units[child_abs]
+		if int(child_unit.get("stepsLost", 0)) == 0 and int(parent.get("stepsLost", 0)) > 0 \
+				and int(parent.get("stepsLost", 0)) < int(parent.get("printedRe", 0)):
+			expect.call(Breakdown.can_absorb(parent, child_unit),
+				"同 AR 拆分单位与母单位旗标一致、可吸收")
 
 
 ## 20.0a 第二窗口：战后推进前拆出，拆分单位随攻方进入目标格。
@@ -403,10 +581,28 @@ static func _check_cards(expect: Callable, data: Dictionary) -> void:
 		var detached := _submit(record, data, "soviet", {"type": CampaignBreakdown.TYPE_DETACH,
 			"parentId": "campaign-setup:1", "definitions": [used_def]})
 		if detached.ok:
-			var after_cards := DnieperView.auxiliary_cards(detached.value.record.state, data, "soviet")
+			var after_state: Dictionary = detached.value.record.state
+			var after_cards := DnieperView.auxiliary_cards(after_state, data, "soviet")
 			var after := _soviet_stock_text(after_cards.get("soviet-breakdowns", {}), used_def)
 			expect.call(after != "" and int(after) == int(_soviet_stock_text(sov_card, used_def)) - 1,
 				"拆出 1 枚后拆分卡对应印盒余量 -1")
+			var child_id := "breakdown:%s:1" % used_def
+			var child_hex := str(after_state.opening.units.get(child_id, {}).get("hex", ""))
+			expect.call(child_hex != "", "拆分卡随动：盘上出现拆分单位")
+			if child_hex != "":
+				var link := DnieperView._selection_link(after_state, {"unitId": child_id}, data)
+				expect.call(link == "breakdown:soviet:%s" % used_def,
+					"选中拆分单位给出拆分卡 link（definition 含冒号）")
+				var targets := DnieperView.link_targets(after_state, data, link)
+				expect.call((targets.get("hexes", []) as Array).has(child_hex),
+					"拆分卡 link 圈出拆分单位所在格")
+				expect.call((targets.get("points", []) as Array).size()
+					== (targets.get("hexes", []) as Array).size(),
+					"拆分卡 link 的圈格点与格号一一对应")
+				var stock_targets := DnieperView.link_targets(after_state, data,
+					"breakdown:soviet:%s" % used_def)
+				expect.call((stock_targets.get("hexes", []) as Array).has(child_hex),
+					"拆分卡印盒 link 圈出该拆分单位所在格")
 		else:
 			expect.call(false, detached.get("errorMessage", "拆分卡随动用例拆出"))
 	expect.call(ScorpionView.breakdown_stock(record.state.opening.units,
@@ -448,6 +644,13 @@ static func _check_09(expect: Callable, data: Dictionary) -> void:
 		return
 	state = closing.value
 	expect.call(str(state.cursor.get("phase", "")) == "movement", "09：吸收窗口未清不推进阶段")
+	expect.call(KirovogradView.decision_side(state) == "soviet", "09：吸收窗口席位跟到窗口方苏军")
+	expect.call(KirovogradView.decision_side({"breakdownAbsorb": {"side": "axis", "obligations": []},
+		"cursor": {"phase": "movement", "phasing": "soviet"}}) == "axis", "09：窗口方为轴心时席位切到轴心")
+	var blocked := KirovogradTurn.apply(state.duplicate(true), "soviet", {"type": CampaignBreakdown.TYPE_DETACH,
+		"parentId": parent_id, "definitions": [definition]}, data)
+	expect.call(not blocked.ok and blocked.errorCode == "breakdown_absorb_pending",
+		"09：吸收窗口挂起期间不能继续拆出")
 	var absorbed := KirovogradTurn.apply(state, "soviet", {"type": CampaignBreakdown.TYPE_ABSORB,
 		"parentId": parent_id, "breakdownId": new_id}, data)
 	expect.call(absorbed.ok, absorbed.get("errorMessage", "09 吸收拆分单位"))
@@ -508,6 +711,70 @@ static func _find_retreat_pair(state: Dictionary, data: Dictionary) -> Dictionar
 			if parent_id == "" and int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)) > 1 \
 					and str(unit.get("combatClass", "")) == "other" \
 					and data.view.breakdownParents.has(str(unit.get("definition", ""))):
+				parent_id = id
+		if defenders.is_empty() or parent_id == "":
+			continue
+		var attackers := []
+		var attacker_hexes := {}
+		for near: String in neighbors.get(target, []):
+			for id: String in by_hex.get(near, []):
+				var unit: Dictionary = units[id]
+				if str(unit.get("side", "")) == "soviet" and unit.get("attackCapable") == true:
+					attackers.append(id)
+					attacker_hexes[near] = true
+		if attackers.is_empty():
+			continue
+		var attacker_can := false
+		for id: String in attackers:
+			for raw: Variant in neighbors.get(str(units[id].get("hex", "")), []):
+				if str(raw) != target:
+					attacker_can = true
+					break
+			if attacker_can:
+				break
+		var defender_can := false
+		for raw: Variant in neighbors.get(target, []):
+			if not attacker_hexes.has(str(raw)):
+				defender_can = true
+				break
+		if attacker_can and defender_can:
+			return {"target": target, "attackers": attackers, "defenders": defenders,
+				"defender_parent": parent_id}
+	return {}
+
+
+## 找可一次拆两枚的轴心守方格：父师剩余 ≥3 步、至少两个不同拆分候选，且有同 AR（可吸收）候选。
+static func _find_multi_split_pair(state: Dictionary, data: Dictionary) -> Dictionary:
+	var units: Dictionary = state.opening.units
+	var neighbors: Dictionary = data.view.mapGraph.neighbors
+	var by_hex := {}
+	for id: String in units:
+		var hex := str(units[id].get("hex", ""))
+		if hex != "":
+			by_hex[hex] = by_hex.get(hex, []) + [id]
+	for target: String in by_hex:
+		var defenders := []
+		var parent_id := ""
+		for id: String in by_hex[target]:
+			var unit: Dictionary = units[id]
+			if str(unit.get("side", "")) != "axis" or unit.get("combat") != true:
+				continue
+			defenders.append(id)
+			if parent_id != "" or int(unit.get("printedRe", 0)) - int(unit.get("stepsLost", 0)) < 3:
+				continue
+			if str(unit.get("combatClass", "")) != "other" \
+					or not data.view.breakdownParents.has(str(unit.get("definition", ""))):
+				continue
+			var options := CampaignBreakdown.retreat_options(state, "axis", id, data, [id])
+			var distinct := {}
+			var equal_ar := false
+			for option: Dictionary in options:
+				var definition := str(option.definition)
+				distinct[definition] = true
+				if int((data.view.catalog.counters.get(definition, {}) as Dictionary).get(
+						"actionRating", 0)) == int(unit.get("actionRating", 0)):
+					equal_ar = true
+			if distinct.size() >= 2 and equal_ar:
 				parent_id = id
 		if defenders.is_empty() or parent_id == "":
 			continue
