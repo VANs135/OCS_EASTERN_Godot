@@ -216,10 +216,20 @@ static func _turn_stamp(state: Dictionary, data: Dictionary) -> Dictionary:
 	return {"turn": number, "date": date}
 
 
+## 半年轨「Half-Week Record」只有 9 个印格（1/5/8/12/15/19/22/26/29），日期落在别处时取最近的一格。
 static func _day_slot(date: String) -> float:
 	var days := [1, 5, 8, 12, 15, 19, 22, 26, 29]
-	var day := int(date.substr(8, 2)) if date.length() >= 10 else 0
-	return 121.0 + float(maxi(0, days.find(day))) * 90.0
+	var day := int(date.substr(8, 2)) if date.length() >= 10 else 1
+	var best := 0
+	for index in days.size():
+		if absi(int(days[index]) - day) < absi(int(days[best]) - day):
+			best = index
+	return 120.5 + float(best) * 90.0
+
+
+## 壳按 (x, y)+size 摆放，而印位是印格中心：这里统一换算成左上角，标记才落在格内。
+static func _at_center(center: Vector2, size: float) -> Dictionary:
+	return {"x": center.x - size * 0.5, "y": center.y - size * 0.5, "size": size}
 
 
 static func _turn_weather_card(state: Dictionary, data: Dictionary) -> Dictionary:
@@ -232,35 +242,39 @@ static func _turn_weather_card(state: Dictionary, data: Dictionary) -> Dictionar
 	var ground := str((weather as Dictionary).get("ground", ""))
 	var flight := str((weather as Dictionary).get("flight", ""))
 	var card := {"counters": [], "captions": []}
-	card.counters.append({"id": "track-year", "link": "track:year", "label": date.substr(0, 4),
-		"asset": _card_marker_asset(data, "Year", "move"), "x": 107.0, "y": 120.0, "size": 50.0})
+	# 印位（Turn Record b.jpg，卡图像素）：年格 70–143 × 83–155，月格 90 间距，日格同间距。
+	card.counters.append(_stamp_counter(_at_center(Vector2(106.5, 119.0), 50.0), "track-year",
+		"track:year", date.substr(0, 4), _card_marker_asset(data, "Year", "move")))
 	var month := int(date.substr(5, 2)) if date.length() >= 7 else 0
 	var month_slot := (month - 9) if month >= 9 else (month + 3)
-	card.counters.append({"id": "track-month", "link": "track:month", "label": date.substr(0, 7),
-		"asset": _card_marker_asset(data, "Month"),
-		"x": 246.0 + 90.0 * float(clampi(month_slot, 0, 7)), "y": 113.0, "size": 42.0})
-	card.counters.append({"id": "track-turn", "link": "track:turn",
-		"label": "第 %d 回合 · %s" % [int(stamp.turn), date],
-		"asset": _card_marker_asset(data, "Turn"), "x": _day_slot(date), "y": 324.0, "size": 36.0})
+	card.counters.append(_stamp_counter(_at_center(
+		Vector2(247.5 + 90.0 * float(clampi(month_slot, 0, 7)), 122.0), 42.0), "track-month",
+		"track:month", date.substr(0, 7), _card_marker_asset(data, "Month")))
+	card.counters.append(_stamp_counter(_at_center(Vector2(_day_slot(date), 311.5), 36.0),
+		"track-turn", "track:turn", "第 %d 回合 · %s" % [int(stamp.turn), date],
+		_card_marker_asset(data, "Turn")))
 	var cursor: Dictionary = state.get("cursor", {})
 	if cursor.has("phasing") and cursor.has("first"):
 		var player_turn := 1 if str(cursor.get("phasing")) == str(cursor.get("first")) else 2
-		card.counters.append({"id": "track-player-turn", "link": "track:player-turn",
-			"label": "第 %d 个玩家回合" % player_turn,
-			"asset": _card_marker_asset(data, "Player Turn", "move" if player_turn == 2 else "combat"),
-			"x": 795.0, "y": 219.0, "size": 51.0})
-	var grounds := {"dry": [377.0, "干燥"], "mud": [462.0, "泥泞"],
-		"freeze": [547.0, "冻结"], "thaw": [631.0, "解冻"]}
-	var ground_slot: Array = grounds.get(ground, [377.0, ground])
-	card.counters.append({"id": "track-ground", "link": "track:ground",
-		"asset": _card_marker_asset(data, "Ground"),
-		"label": str(ground_slot[1]), "x": float(ground_slot[0]), "y": 504.0, "size": 43.0})
-	var flights := {"normal": [742.0, "正常飞行"], "limited": [825.0, "飞行受限"], "none": [909.0, "禁飞"]}
-	var flight_slot: Array = flights.get(flight, [742.0, flight])
-	card.counters.append({"id": "track-flight", "link": "track:flight",
-		"asset": _card_marker_asset(data, "Flight"),
-		"label": str(flight_slot[1]), "x": float(flight_slot[0]), "y": 659.0, "size": 41.0})
+		card.counters.append(_stamp_counter(_at_center(Vector2(795.0, 219.0), 51.0),
+			"track-player-turn", "track:player-turn", "第 %d 个玩家回合" % player_turn,
+			_card_marker_asset(data, "Player Turn", "move" if player_turn == 2 else "combat")))
+	var grounds := {"dry": [379.0, "干燥"], "mud": [462.0, "泥泞"],
+		"freeze": [546.5, "冻结"], "thaw": [630.5, "解冻"]}
+	var ground_slot: Array = grounds.get(ground, [379.0, ground])
+	card.counters.append(_stamp_counter(_at_center(Vector2(float(ground_slot[0]), 501.0), 43.0),
+		"track-ground", "track:ground", str(ground_slot[1]), _card_marker_asset(data, "Ground")))
+	var flights := {"normal": [737.5, "正常飞行"], "limited": [817.0, "飞行受限"],
+		"none": [903.5, "禁飞"]}
+	var flight_slot: Array = flights.get(flight, [737.5, flight])
+	card.counters.append(_stamp_counter(_at_center(Vector2(float(flight_slot[0]), 656.0), 41.0),
+		"track-flight", "track:flight", str(flight_slot[1]), _card_marker_asset(data, "Flight")))
 	return card
+
+
+static func _stamp_counter(at: Dictionary, id: String, link: String, label: String, asset: String) -> Dictionary:
+	return {"id": id, "link": link, "label": label, "asset": asset,
+		"x": float(at.x), "y": float(at.y), "size": float(at.size)}
 
 
 ## 死人堆：地面单位看 deadPile，飞机看 location.kind = dead-pile（与 08 inventories 同源）。
@@ -310,15 +324,14 @@ static func _dead_pile_card(state: Dictionary, data: Dictionary, side: String) -
 	return {"counters": counters, "captions": []}
 
 
-## 同一印格里有多枚标记时按 2 列小网格摊开（印格都是竖长框，最多 4 枚）。
+## 同一印格里有多枚标记时按网格摊开；印格是竖长框，取能给出最大标记面的列数（2 枚就竖排）。
 static func _slot_layout(slot: Vector2, members: Array, box: Vector2 = SLOT_BOX) -> void:
 	var count := members.size()
 	if count <= 0:
 		return
-	var cols := 1 if count == 1 else 2
+	var cols := 1 if count == 1 else (2 if _grid_cell(count, box, 2) > _grid_cell(count, box, 1) else 1)
 	var rows: int = int(ceil(float(count) / float(cols)))
-	var cell: float = minf(60.0, minf((box.x - 4.0 * float(cols)) / float(cols),
-		(box.y - 4.0 * float(rows)) / float(rows)))
+	var cell := _grid_cell(count, box, cols)
 	var total := Vector2(float(cols) * cell + float(cols - 1) * 2.0,
 		float(rows) * cell + float(rows - 1) * 2.0)
 	for index in count:
@@ -326,6 +339,12 @@ static func _slot_layout(slot: Vector2, members: Array, box: Vector2 = SLOT_BOX)
 		counter["x"] = slot.x - total.x * 0.5 + float(index % cols) * (cell + 2.0)
 		counter["y"] = slot.y - total.y * 0.5 + float(int(index / cols)) * (cell + 2.0)
 		counter["size"] = cell
+
+
+static func _grid_cell(count: int, box: Vector2, cols: int) -> float:
+	var rows: int = int(ceil(float(count) / float(cols)))
+	return minf(60.0, minf((box.x - 4.0 * float(cols)) / float(cols),
+		(box.y - 4.0 * float(rows)) / float(rows)))
 
 
 static func _append_slot(slots: Dictionary, slot: Vector2, counter: Dictionary) -> void:
@@ -382,15 +401,20 @@ static func _front_counters(card: Dictionary, state: Dictionary, data: Dictionar
 		var posture := str(front.get("posture", ""))
 		var turns := int(front.get("turnsInPosture", 0))
 		var at_offensive: bool = posture == "offensive"
+		var can_switch: bool = (not at_offensive) \
+			and turns >= int(front.get("minTurnsInPosture", CampaignPosture.MIN_TURNS))
+		# 印面 Ready 四个格画的是正面（Turns Offensive）：守势满 3 回合即翻回正面摆进 Ready。
+		var label := "进攻" if at_offensive else ("守势 · 可转进攻" if can_switch else "守势")
 		var counter := {"id": "front:%d" % number, "link": "front:%d" % number,
-			"label": "%d 乌克兰方面军 · %s" % [number, "进攻" if at_offensive else "守势"],
-			"asset": _card_marker_asset(data, "Front %d" % number, "combat" if at_offensive else "move")}
+			"label": "%d 乌克兰方面军 · %s" % [number, label],
+			"asset": _card_marker_asset(data, "Front %d" % number,
+				"combat" if (at_offensive or can_switch) else "move")}
 		if at_offensive:
 			var slot: Vector2 = OFFENSIVE_REGROUP_REQUIRED \
 				if turns >= int(front.get("maxOffensiveTurns", CampaignPosture.MAX_OFFENSIVE_TURNS)) \
 				else OFFENSIVE_TRACK_ORIGIN + Vector2(OFFENSIVE_TRACK_PITCH * float(clampi(turns, 1, 9) - 1), 0.0)
 			_append_slot(offensive_slots, slot, counter)
-		elif turns >= int(front.get("minTurnsInPosture", CampaignPosture.MIN_TURNS)):
+		elif can_switch:
 			# 守势已满最短回合数：进 Ready（下次苏军增援阶段段首可转进攻）。
 			ready.append(counter)
 			counter["slot"] = REGROUPING_READY_SLOTS[number - 1]
@@ -413,7 +437,8 @@ static func _front_counters(card: Dictionary, state: Dictionary, data: Dictionar
 
 
 ## 3.4a–b：炮兵弹幕标记 Ready 时放在 Ready 区的印位（正面），未 Ready 时放计时轨（背面）。
-## 计时轨 9 格，每回合向 Ready 推一格：格号 = 应恢复回合 - 当前回合 + 10（刚打完 = 1，到期 = 10 → 复位）。
+## 计时轨 9 格自左向右推进：刚打完 = 第 1 格，到期 = 第 9 格（下一回合复位）。
+## state 里存的是「应恢复回合号」（readyTurn / trackSlot），所以格号 = 10 - (应恢复回合 - 当前回合)。
 static func _barrage_counters(card: Dictionary, state: Dictionary, data: Dictionary) -> void:
 	var markers: Array = FrontBarrage.markers(state, data)
 	if markers.is_empty():
@@ -440,7 +465,10 @@ static func _barrage_counters(card: Dictionary, state: Dictionary, data: Diction
 			counter["size"] = size
 			card.counters.append(counter)
 		else:
-			var slot_number: int = clampi(int(marker.get("trackSlot", 0)) - turn + 10, 1, 9)
+			var due: Variant = marker.get("readyTurn")
+			if due == null:
+				due = marker.get("trackSlot")
+			var slot_number: int = clampi(10 - (int(due) - turn), 1, 9)
 			_append_slot(track_slots, BARRAGE_TRACK_ORIGIN + Vector2(BARRAGE_TRACK_PITCH * float(slot_number - 1), 0.0), counter)
 	for slot: Vector2 in track_slots:
 		_slot_layout(slot, track_slots[slot])

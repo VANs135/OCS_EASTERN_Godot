@@ -475,8 +475,9 @@ menu.tscn
 §12 的“只在 08 生效”作废：01–07（`dnieper_view.gd`）与 09（`kirovograd_view.gd`）用同一张大地图、同 8 张辅助卡，现在与 08 走同一套 link 语义（`frame` 顶层 `boxItems / link / linkTargets` 与 `auxiliaryCards`）。
 
 - `DnieperView.auxiliary_cards(state, data, viewer)`：
-  - `turn-weather`：年（左上印格）、月（9–4 月槽）、日（Half-Week Record Track 1/5/8/12/15/19/22/26/29）、玩家回合、地况（dry/mud/freeze/thaw）、飞行（normal/limited/none）；`state.when.date` → `state.turn` → `view.turnDates`/`dates` → `view.firstTurn` 逐级回退（09 初设 `state.when/weather` 缺失时落到 `firstTurn`）。
-  - `axis-off-map` / `soviet-off-map`：预备标记与 tracker（数随 `Reserve.balance` 实时变）；苏方另加 4 方面军姿态标记（3.3c/d：offensive 槽 1–9 或满回合落红格、regrouping 槽 1–3 或满 3 回合落 Ready 印位，进攻图 `faces.combat` A 面、守势图 `faces.move` B 面）与 4 炮兵弹幕标记（3.4：Ready 正面 / 轨槽号 `clamp(trackSlot - turn + 10, 1, 9)` 背面）。
+  - `turn-weather`：年（`1943 or 1944` 印格中心 106.5/119）、月（9–4 月槽，槽心 247.5+90k）、日（Half-Week Record Track 1/5/8/12/15/19/22/26/29，非印日取最近格）、玩家回合、地况（dry/mud/freeze/thaw）、飞行（normal/limited/none）；`state.when.date` → `state.turn` → `view.turnDates`/`dates` → `view.firstTurn` 逐级回退（09 初设 `state.when/weather` 缺失时落到 `firstTurn`）。印位常量都是**印格中心**，`_at_center()` 统一换成壳要的左上角（壳按 `(x,y)+size` 摆放）。
+  - `axis-off-map` / `soviet-off-map`：预备标记与 tracker（数随 `Reserve.balance` 实时变）；苏方另加 4 方面军姿态标记（3.3c/d：offensive 槽 1–9 或满回合落红格、regrouping 槽 1–3 或满 3 回合落 Ready 印位；Ready 四个印格画的是 A 面，守势满 3 回合即翻回 `faces.combat`，仍在 regrouping 轨上的用 `faces.move`）与 4 炮兵弹幕标记（3.4：Ready 正面 / 轨槽号 `10 - (readyTurn - turn)`、即刚打完第 1 格、到期第 9 格，背面）。
+  - 同格多枚标记按槽宽高比取列数（`_grid_cell` 两种排法取标记更大的一种，竖长槽两枚就竖排）。
   - `axis-dead` / `soviet-dead`：`opening.units[].deadPile` 与 `opening.pieces[].location.kind == "dead-pile"`（飞机减员取 `faces.move`），格网公式同 08。
   - `soviet-rvgk`：`CampaignRvgk.contents` 的 ready / rebuilding 格网（`RVGK-1` x0=34、`RVGK-2` x0=510，w=424），轴心视角空卡。
   - `axis-breakdowns` / `soviet-breakdowns`：空壳（战役没有拆分队池）。
@@ -498,5 +499,17 @@ menu.tscn
 - 探针（都在 `E:\OCS\工作文件\`）：`probe_data_assembly.gd`（open 后与 `read_for` 的定义/单位/跑道计数 01–07/09 全一致）；`probe_cards.gd`（八卡计数器与 link 目标）；`probe_link_campaign.gd`（`link`/`select-unit` dispatch 与合成预备/阵亡联动）；`probe_front_face.gd`（HQ 翻面）；`probe_null_asset.gd`（九包实盘启动 `mapStacks` 无 `asset` 为空，01/02/03/04/05/06/07/09 均 0）。
 - 实机截图（`capture_01_cards.gd` / `capture_cards.gd`，`OCS_NATIVE_DATA` 指向 `ui_probe_<剧本>.json`，imageDirectory 指 vmod/images）：01、02、07、09 的 `soviet-off-map` / `soviet-rvgk` / `turn-weather` / `axis-off-map` 已核，无 `load_image` 报错；01 RVGK 卡 29+57 枚、02 卡 75 枚 + 3 枚 Rebuilding。
 - 全量回归 `16374/16374` 通过、`SCRIPT ERROR` 0（日志 `E:\OCS\工作文件\run_tests_after_assembly.log`）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 通过；`tools/check-judgements.ps1` 仍只有既有 1 条 `air_interception.sweep_segment`。
+
+## 14. 2026-12-18 复核 §12/§13 的辅助卡投影（三处真缺陷已修）
+
+复核对象是 `3a2fd9e` 本身，口径按 `doubao-coding-review-code`：只认本次变更新引入、当前可触发、证据闭合的缺陷。结论：**四处要改，三处是缺陷、一处是观感取舍**，其余核对项无问题。
+
+- **弹幕计时轨方向反了（功能缺陷）**。`campaign_front_barrage.gd` 的 `close()` 把“应恢复回合号”`turn+9` 写进 `trackSlot`/`readyTurn`，`recover()` 用 `turn >= due` 复位；`_barrage_counters` 旧式 `clampi(trackSlot - turn + 10, 1, 9)` 符号相反，导致整段恢复期标记钉在第 9 格不动、到期直接跳 Ready。改为先取 `readyTurn`（空则回退 `trackSlot`）再算 `clampi(10 - (due - turn), 1, 9)`：刚打完落第 1 格、每回合右移一格、到期第 9 格。01 初设 `trackSlot=2`、`turn=1` 时错误式得 11 被 clamp 到 9、正确式也得 9，所以老截图看不出来——这是它一直没被截图抓到原因。
+- **回合天气卡把印格中心当左上角（系统性偏移）**。`ttw_shell._layout_overlay` 按 `position=(x,y)*scale`、`size=(size,size)` 摆放，(x,y) 是**左上角**；而 `_turn_weather_card`（与 08 的 `_turn_card`）常量全是印格中心，于是每枚标记右下各偏半个身位、压框线甚至出框。01–07/09 新增 `_at_center()`+`_stamp_counter()`，08 拆出 `_with_stamp()`，中心值按 `Turn Record b.jpg`（966×715）重新量测：年 (106.5,119)，月 (247.5+90k,122)，日 (120.5+90×最近印格,311.5)，玩家回合 (795,219)，地况 (379/462/546.5/630.5,501)，飞行 (737.5/817/903.5,656)。08 旧常量（606/696/547/631/742/825/909，y 113/324/504/659）是同源缺陷，一并改。
+- **同槽多枚标记被压成 28px 微算子（排版退化）**。旧 `_slot_layout` 只要两枚就强行两列，`64×126` 竖槽算出 28px；改为 `_grid_cell` 同求一列/两列两种排法的标记尺寸、取更大者定列数（竖槽两枚 → 一列两行、cell 59）。
+- **口径取舍**：方面军守势满 3 回合进 Ready 改用 A 面（`faces.combat`）——卡面 Ready 四格印的就是 `Turns Offensive` 面，3.3e 正文未规定翻面；盘面 HQ 仍按真实姿态保持 B 面。非印日从“落第 1 格”改成“取最近印格”（两处视图同改）。
+- **复查确认无问题**：`attach_shared_libraries` 幂等（08 open 后 units 155→155、pieces 26→26、airstrips 6→6）；01 八张卡无空 asset；Ready 四槽 (677.5,743)/(729,743)/(677.5,833)/(729,833)、regrouping 轨 (452/525/599,790)、offensive 轨原点 (250.5,600) pitch 75、弹幕轨原点 (246,992) pitch 75、苏/轴预备行印位均与卡图吻合；08 包无 `campaign.fronts`/`barrageMarkers`，走不到 3.3/3.4 轨道，`aid_counters` 是静态美术；`boxItems` 的 `cell: 0` 对 01–07/09 惰性（无 `model.boxes`）。
+- **录制视图同步**：改了视图几何必须刷 08 录制基线，否则是假绿/假红。按 `track-turn` 标签日期、`track-ground`/`track-flight` 标签反推格位重算（与直接按新常量换算结果一致）：`08-scorpion.json` 280 枚、`08-scorpion-extended.json` 692 枚计数器改 `x/y`，`size` 不动；两文件都验证过 `json.dumps(ensure_ascii=False, separators=(',',':'))` 可字节级原样往返，所以 diff 只有这些坐标。
+- **验证**：全量回归 `16374/16374` 通过、`SCRIPT ERROR` 0（`E:\OCS\工作文件\run_tests_after_repatch.log`）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 通过，`tools/check-judgements.ps1` 仍是既有 1 条 `air_interception.sweep_segment`；实机截图核过 01（含 `soviet-off-map` 竖排两枚方面军、Ready/regrouping 印位）、08 与 09 的回合天气卡（`ui_capture_fix02_*`、`ui_capture_fix08_turn-weather.png`、`ui_capture_fix09_turn-weather.png`）。
 
 开放项：`works/third-winter/assets/images` 只带 08 的卡图与少量素材，01–07/09 的算子/卡图仍按 `D:\war game\OCS各作数据库\OCS第三个冬天\vmod\images` 读取（实机截图靠 `ui_probe_*.json` 改 imageDirectory）；是否把素材同步进仓库待定。01–07 的离图卡图（`Soviet Off Map.jpg` 等）在 `imageDirectory` 下能找到，未改。

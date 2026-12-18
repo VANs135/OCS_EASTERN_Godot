@@ -1246,35 +1246,50 @@ static func _turn_card(state: Dictionary, data: Dictionary) -> Dictionary:
 	var ground := str(state.turn.weather.ground) if playing else str(first.ground)
 	var freeze: bool = ground == "freeze"
 	var card := {"counters": [], "captions": []}
-	card.counters.append({"id": "track-year", "label": date.substr(0, 4),
-		"asset": _marker_asset(data, "Year", "move"), "x": 107.0, "y": 120.0, "size": 50.0})
-	card.counters.append({"id": "track-month", "label": date.substr(0, 7),
-		"asset": _marker_asset(data, "Month"), "x": 606.0 if int(date.substr(5, 2)) == 1 else 696.0,
-		"y": 113.0, "size": 42.0})
-	card.counters.append({"id": "track-turn", "label": "第 %d 回合 · %s" % [number, date],
-		"asset": _marker_asset(data, "Turn"), "x": _day_slot(date), "y": 324.0, "size": 36.0})
+	# 印位（Turn Record b.jpg）给的是印格中心，壳按左上角摆放，这里统一换算。
+	card.counters.append(_with_stamp({"id": "track-year", "label": date.substr(0, 4),
+		"asset": _marker_asset(data, "Year", "move")}, Vector2(106.5, 119.0), 50.0))
+	card.counters.append(_with_stamp({"id": "track-month", "label": date.substr(0, 7),
+		"asset": _marker_asset(data, "Month")},
+		Vector2(607.5 if int(date.substr(5, 2)) == 1 else 697.5, 122.0), 42.0))
+	card.counters.append(_with_stamp({"id": "track-turn", "label": "第 %d 回合 · %s" % [number, date],
+		"asset": _marker_asset(data, "Turn")}, Vector2(_day_slot(date), 311.5), 36.0))
 	if playing and str(state.turn.step.kind) == "player-turn":
 		var player_turn := 1 if str(state.cursor.phasing) == str(state.cursor.first) else 2
-		card.counters.append({"id": "track-player-turn", "label": "第 %d 个玩家回合" % player_turn,
-			"asset": _marker_asset(data, "Player Turn", "move" if player_turn == 2 else "combat"),
-			"x": 795.0, "y": 219.0, "size": 51.0})
-	card.counters.append({"id": "track-ground", "asset": _marker_asset(data, "Ground"),
-		"label": "冻结" if freeze else "解冻", "x": 547.0 if freeze else 631.0, "y": 504.0, "size": 43.0})
+		card.counters.append(_with_stamp({"id": "track-player-turn",
+			"label": "第 %d 个玩家回合" % player_turn,
+			"asset": _marker_asset(data, "Player Turn", "move" if player_turn == 2 else "combat")},
+			Vector2(795.0, 219.0), 51.0))
+	card.counters.append(_with_stamp({"id": "track-ground", "asset": _marker_asset(data, "Ground"),
+		"label": "冻结" if freeze else "解冻"},
+		Vector2(546.5 if freeze else 630.5, 501.0), 43.0))
 	var flight: Array = []
 	if playing:
-		var flights := {"normal": [742.0, "正常飞行"], "limited": [825.0, "飞行受限"], "none": [909.0, "禁飞"]}
-		flight = flights.get(str(state.turn.weather.flight), [742.0, "正常飞行"])
+		var flights := {"normal": [737.5, "正常飞行"], "limited": [817.0, "飞行受限"], "none": [903.5, "禁飞"]}
+		flight = flights.get(str(state.turn.weather.flight), [737.5, "正常飞行"])
 	else:
-		var flights := {"normal": [742.0, "正常飞行"], "limited": [825.0, "飞行受限"], "none": [909.0, "禁飞"]}
-		flight = flights.get(str(first.flight), [742.0, "正常飞行"])
-	card.counters.append({"id": "track-flight", "asset": _marker_asset(data, "Flight"),
-		"label": str(flight[1]), "x": flight[0], "y": 659.0, "size": 41.0})
+		var flights := {"normal": [737.5, "正常飞行"], "limited": [817.0, "飞行受限"], "none": [903.5, "禁飞"]}
+		flight = flights.get(str(first.flight), [737.5, "正常飞行"])
+	card.counters.append(_with_stamp({"id": "track-flight", "asset": _marker_asset(data, "Flight"),
+		"label": str(flight[1])}, Vector2(float(flight[0]), 656.0), 41.0))
 	return card
+
+
+static func _with_stamp(counter: Dictionary, center: Vector2, size: float) -> Dictionary:
+	counter["x"] = center.x - size * 0.5
+	counter["y"] = center.y - size * 0.5
+	counter["size"] = size
+	return counter
 
 
 static func _day_slot(date: String) -> float:
 	var days := [1, 5, 8, 12, 15, 19, 22, 26, 29]
-	return 121.0 + days.find(int(date.substr(8, 2))) * 90.0
+	var day := int(date.substr(8, 2)) if date.length() >= 10 else 1
+	var best := 0
+	for index in days.size():
+		if absi(int(days[index]) - day) < absi(int(days[best]) - day):
+			best = index
+	return 120.5 + float(best) * 90.0
 
 
 static func _dead_card(boxes: Array, cell: int) -> Dictionary:

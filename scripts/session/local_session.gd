@@ -76,6 +76,9 @@ static func open(data: Dictionary, seed: float) -> Dictionary:
 	return Result.success(session)
 
 
+## 注意：这里是浅复制，`opening`/`view`/`campaign` 与调用方共用同一批字典；
+## `ScorpionData.attach_shared_libraries` 补的定义与初设会落到调用方那份上，
+## 后面 `create_record(data.opening, …)` 才能看到 RVGK 盒内定义。改动此约定要同时改 create_record 的入参。
 static func _assemble_series(data: Dictionary) -> Dictionary:
 	var rules := SeriesRules.resolve(data.get("rulesVersion", SeriesRules.VERSION),
 		data.get("seriesOptions", {}), data.get("requiredSeriesRules", []))
