@@ -451,3 +451,21 @@ menu.tscn
 回归基线：`15752/15752` 通过、`SCRIPT ERROR` 0；五项静态门禁全过（`clause-coverage` 451＝448＋9＋0）。
 
 文档合并：2026-12-13 `docs/` 的手写叙事文档由 14 份收敛为 7 份；2026-12-15 又把 `三层架构落地规范.md` 的规范条文并入 `东线架构路线.md`，旧文件留作占位（见 §9）。
+
+## 12. 2026-12-18 联动：辅助卡 / 08 盒轨 / 盘面 同一个 link
+
+目标：同一枚标记或算子在「辅助卡槽位」「08 小图印好的盒区（盒轨）」「盘面堆叠」任一处选中，其余两处同步高亮，数量随局面刷新；盒里看到的算子与卡上、盘上是同一批。
+
+做法（只在投影顶层**新增**键，绝不往既有结构里加字段）：
+
+- `ScorpionView.box_items(state, data, viewer)` → `frame.boxItems`：`[{cell, id, link, asset, label, side, badges, kind}]`。`cell` 就是 08 小图印好的盒号（`view.model.boxes[].id`，11–53），把 `trackers(data)` 的回合/地况/飞行/VP 四个轨道标记与 `inventories(...)` 的各盒算子合成一条盒轨；初设阶段额外把 `location.kind == "air-setup"` 的待部署飞机按己方并入盒 20（轴心）/26（苏军），对手方按战雾跳过。
+- `ScorpionView.link_targets(state, data, link)` → `frame.linkTargets`：`{hexes, points}`，把 link 反投成盘面格并换算世界坐标，支持 `reserve:` / `airfield:` / `barrage:` / `dump:`。
+- `ScorpionView._selection_link(...)` → `frame.link`：显式 `selection.link` 优先；否则选中带 `reserve` 的单位时返回 `reserve:<side>`。
+- link 键规范：`track:turn|ground|flight|vp|year|month|player-turn`、`dead:<side>`、`air:<side>`、`reserve:<side>`、`airfield:<definition>`、`barrage:first-ukrainian|second-ukrainian`、`kessel:<definition>`、`alert:<id>`、`remnant:<definition>`、`pax:<side>`、`dump`。
+- UI：`map_view.gd` 的 `_draw_boxes` / `_box_rail` / `_box_item_at` 按同一套格子绘制与命中，选中那一类画金框，超容量画 `+N`；`ttw_shell.gd` 的卡片槽位用 `link_of_id(id)` 折成同一个 link 键并加金框；`local_session.dispatch` 增 `link` 分支（空串即清除），`select-unit` 在 roster 未命中时回退 `_select_box_piece`（盒内算子不在 roster 上）。
+
+踩过的坑（重要）：`tests/runner.gd::_view_slice()` 只切 `trackers/inventories/aidCounters/auxiliaryCards/mapStacks/selectedUnits/targets/route/selectedHex` 九个 frame 字段，`_first_difference()` 对 Dictionary 取双方键并集逐键比较——**在既有结构里加字段必挂**（第一版往 `inventories[].counters[]` 塞 `side`/`link`，48 条失败）。因此盒轨只能走 `frame` 顶层新键，卡片槽位的 link 由 id 前缀推导。
+
+范围说明：盒轨只在 08（Scorpion 投影）生效；01–07 走 `dnieper_view.gd`、09 走 `kirovograd_view.gd`，其 `trackers/inventories/auxiliaryCards` 为空数组，且战役图/09 图上没有印盒区，故未接。
+
+验证：全量回归 `16374/16374` 通过、失败 0（日志 `E:\OCS\工作文件\run_tests_link2.log`，其中两条 `Parse JSON failed` 是 `save_resume_cases` 故意喂坏数据的用例）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 全过；`tools/check-judgements.ps1` 仍有 1 条既有项 `air_interception.sweep_segment`（`81088e3` 删 air_operations 扫荡阶段门禁所致，与 UI 无关，待规则层决定恢复或登记豁免）。

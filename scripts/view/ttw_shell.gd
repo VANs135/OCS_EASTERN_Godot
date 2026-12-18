@@ -244,6 +244,47 @@ func set_view(next_view: Dictionary) -> void:
 	_rebuild_all()
 
 
+## 当前选中的那一枚标记（辅助卡 / 盒轨 / 盘面共用同一个 link）。
+func _current_link() -> String:
+	return str(view.get("frame", {}).get("link", ""))
+
+
+## 卡片上的槽位以标记为身份（预备标记、跑道、弹幕…），其余按具体算子 id 选。
+const LINK_ID_PREFIXES := ["reserve:", "reserve-count:", "airstrip:", "kessel-box:",
+	"alert-pool:", "remnant-pool:", "artillery:", "track-", "pax:"]
+
+
+static func is_link_id(id: String) -> bool:
+	for prefix: String in LINK_ID_PREFIXES:
+		if id.begins_with(prefix):
+			return true
+	return false
+
+
+## 卡片槽位的 id 折成与投影 frame.link 同一个键（同一枚标记在卡、盒轨、盘面共用一个键）。
+static func link_of_id(id: String) -> String:
+	if id.begins_with("reserve-count:"):
+		return "reserve:" + id.substr(14)
+	if id.begins_with("reserve:"):
+		var parts := id.split(":")
+		return "reserve:%s" % parts[1] if parts.size() >= 3 else id
+	if id.begins_with("airstrip:"):
+		return "airfield:" + id.substr(9)
+	if id.begins_with("kessel-box:"):
+		return "kessel:" + id.substr(11)
+	if id.begins_with("alert-pool:"):
+		return "alert:" + id.substr(11)
+	if id.begins_with("remnant-pool:"):
+		return "remnant:" + id.substr(13)
+	if id.begins_with("artillery:"):
+		return "barrage:" + id.substr(10)
+	if id.begins_with("track-"):
+		return "track:" + id.substr(6)
+	if id.begins_with("pax:"):
+		return id
+	return ""
+
+
 func show_rejection(message: String) -> void:
 	_reject_text = message
 	if _reject_label != null:
@@ -1199,6 +1240,27 @@ func _layout_popup() -> void:
 	_popup.position = Vector2(x, y)
 
 
+## 辅助卡上的一枚标记/算子：点它就是选中它，盘面与盒轨同步高亮；再点一次取消。
+func _on_card_counter_input(event: InputEvent, data: Dictionary) -> void:
+	if not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed \
+			or (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT:
+		return
+	accept_event()
+	activate_card_counter(data)
+
+
+func activate_card_counter(data: Dictionary) -> void:
+	var id := str(data.get("id", ""))
+	if is_link_id(id):
+		var link := link_of_id(id)
+		if link == "":
+			return
+		requested.emit({"kind": "link", "link": "" if _current_link() == link else link})
+		return
+	if id != "":
+		requested.emit({"kind": "select-unit", "unitId": id})
+
+
 func _rebuild_overlay() -> void:
 	if _overlay == null:
 		return
@@ -1262,14 +1324,35 @@ func _layout_overlay() -> void:
 				var tex := TextureRect.new()
 				tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				tex.mouse_filter = Control.MOUSE_FILTER_STOP
 				tex.texture = _texture(str(data.get("asset", "")))
+				tex.tooltip_text = str(data.get("label", ""))
+				tex.gui_input.connect(_on_card_counter_input.bind(data))
 				_overlay_content.add_child(tex)
 				data["_node"] = tex
 			var node: TextureRect = data.get("_node")
 			var csize := float(data.get("size", 44.0)) * scale
 			node.position = Vector2(float(data.get("x", 0.0)), float(data.get("y", 0.0))) * scale
 			node.size = Vector2(csize, csize)
+			var active: bool = str(data.get("id", "")) != "" \
+				and link_of_id(str(data.get("id", ""))) == _current_link() \
+				and _current_link() != ""
+			if active and (not data.has("_frame") or not is_instance_valid(data.get("_frame"))):
+				var border := Panel.new()
+				border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				var style := StyleBoxFlat.new()
+				style.bg_color = Color(0, 0, 0, 0)
+				style.border_color = GOLD
+				style.set_border_width_all(2)
+				border.add_theme_stylebox_override("panel", style)
+				_overlay_content.add_child(border)
+				data["_frame"] = border
+			if data.has("_frame") and is_instance_valid(data.get("_frame")):
+				var border: Panel = data.get("_frame")
+				border.visible = active
+				if active:
+					border.position = node.position - Vector2(2, 2)
+					border.size = node.size + Vector2(4, 4)
 			var badges: Array = data.get("badges", []) if data.get("badges") is Array else []
 			if not badges.is_empty() and not data.has("_badge"):
 				var badge: Dictionary = badges[0]

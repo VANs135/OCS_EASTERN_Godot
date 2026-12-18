@@ -298,6 +298,7 @@ static func _project_phase(record: Dictionary, selection: Dictionary, data: Dict
 		"aidCounters": aid_counters(data), "auxiliaryCards": auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": unit_ids, "targets": [], "route": [],
 	}
+	frame.merge(_link_fields(state, data, viewer, selection), true)
 	var picked_hex: Variant = selection.get("hex")
 	if picked_hex != null:
 		var layout := HexLayout.layout(str(picked_hex))
@@ -540,6 +541,7 @@ static func project_playing(record: Dictionary, selection: Dictionary, data: Dic
 		"aidCounters": aid_counters(data), "auxiliaryCards": auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": unit_ids, "targets": [], "route": [],
 	}
+	frame.merge(_link_fields(state, data, viewer, selection), true)
 	if picked_hex != null:
 		var layout := HexLayout.layout(str(picked_hex))
 		if not layout.is_empty():
@@ -730,6 +732,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"aidCounters": aid_counters(data), "auxiliaryCards": auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": unit_ids, "targets": [], "route": [],
 	}
+	frame.merge(_link_fields(state, data, viewer, selection), true)
 	# The placeable counter has no printed hex, so the marker is absent rather than null.
 	if picked_hex != null:
 		var layout := HexLayout.layout(str(picked_hex))
@@ -964,6 +967,107 @@ static func inventories(state: Dictionary, data: Dictionary, viewer: String) -> 
 			var label: String = "%s死人堆" % names[side] if kind == "dead-pile" else "%s地图外空军" % names[side]
 			boxes.append({"cell": cell, "label": label, "counters": counters, "hidden": hidden})
 	return boxes
+
+
+## 选中态在「辅助卡 / 盒轨 / 盘面」三处共用同一个 link：选中单位带预备标记时也算选中该标记。
+static func _selection_link(state: Dictionary, selection: Dictionary) -> String:
+	var explicit := str(selection.get("link", ""))
+	if explicit != "":
+		return explicit
+	var unit_id: Variant = selection.get("unitId")
+	if unit_id == null:
+		return ""
+	var unit: Variant = _source(state).units.get(str(unit_id))
+	if unit is Dictionary and (unit as Dictionary).get("reserve") != null:
+		return "reserve:%s" % str((unit as Dictionary).get("side", ""))
+	return ""
+
+
+static func _link_fields(state: Dictionary, data: Dictionary, viewer: String,
+		selection: Dictionary) -> Dictionary:
+	var link := _selection_link(state, selection)
+	return {"boxItems": box_items(state, data, viewer), "link": link,
+		"linkTargets": link_targets(state, data, link)}
+
+
+## 盒轨：把轨道标记与盒内算子在 08 小图上按印好的盒号摆成一条，供 UI 直接画。
+## 与辅助卡同源（trackers / inventories），因此同一枚标记在卡上与盒里是同一个 id/link。
+static func box_items(state: Dictionary, data: Dictionary, viewer: String) -> Array:
+	var items: Array = []
+	for track: Dictionary in trackers(data):
+		var link := "track:%s" % str(track.get("id", ""))
+		items.append({"cell": int(track.get("cell", 0)), "id": link, "link": link,
+			"asset": track.get("asset"), "label": track.get("label", ""), "kind": "tracker"})
+	for box: Dictionary in inventories(state, data, viewer):
+		if bool(box.get("hidden", false)):
+			continue
+		var label_text := str(box.get("label", ""))
+		var side := "soviet" if label_text.contains("苏联") else "axis"
+		var box_link := "%s:%s" % ["dead" if label_text.contains("死人堆") else "air", side]
+		for raw: Variant in box.get("counters", []):
+			if not raw is Dictionary:
+				continue
+			var counter: Dictionary = raw
+			items.append({"cell": int(box.get("cell", 0)), "id": str(counter.get("id", "")),
+				"link": box_link, "asset": counter.get("asset"),
+				"label": counter.get("label", ""), "side": side,
+				"badges": counter.get("badges", []), "kind": "piece"})
+	# 初设里待部署的飞机印在地图外空军盒（20/26），与开局名册同源，只是 location.kind = air-setup。
+	if str(state.get("kind", "")) != "playing":
+		var air_cells := {"axis": 20, "soviet": 26}
+		for piece: Dictionary in _source(state).pieces:
+			if str(piece.location.kind) != "air-setup":
+				continue
+			var piece_side := str(piece.get("side", ""))
+			if viewer != piece_side:
+				continue
+			var definition := _definition(data, piece.get("definition"))
+			var faces: Dictionary = definition.get("faces", {})
+			items.append({"cell": int(air_cells.get(piece_side, 0)), "id": str(piece.get("id", "")),
+				"link": "air:%s" % piece_side,
+				"asset": faces.get("move") if piece.get("reduced") else faces.get("combat"),
+				"label": definition.get("name", str(piece.get("id", ""))), "side": piece_side,
+				"badges": [], "kind": "piece"})
+	return items
+
+
+## 选中态回投：点卡片或盒轨上的标记时，把对应的盘面格找出来画圈（无对应格则空）。
+static func link_targets(state: Dictionary, data: Dictionary, link: String) -> Dictionary:
+	var hexes: Array = []
+	if link.begins_with("reserve:"):
+		var side := link.substr(8)
+		for id: String in _source(state).units:
+			var unit: Dictionary = _source(state).units[id]
+			if str(unit.get("side")) == side and unit.get("reserve") != null and str(unit.get("hex", "")) != "":
+				hexes.append(str(unit.hex))
+	elif link.begins_with("airfield:"):
+		for airbase: Dictionary in _source(state).get("airBases", data.deployment.get("airBases", [])):
+			if str(airbase.get("hex", "")) != "":
+				hexes.append(str(airbase.hex))
+	elif link.begins_with("barrage:"):
+		var front := 1 if link.ends_with("first-ukrainian") else 2
+		var row := FrontBarrage.marker(state, front)
+		if str(row.get("state", "")) == "placed" and str(row.get("hex", "")) != "":
+			hexes.append(str(row.hex))
+		var run: Variant = state.get("frontBarrage")
+		if run is Dictionary and int((run as Dictionary).get("front", 0)) == front:
+			hexes.append(str((run as Dictionary).get("center", "")))
+	elif link.begins_with("dump:"):
+		for id: String in _source(state).dumps:
+			var dump: Dictionary = _source(state).dumps[id]
+			if dump.location == "on-map" and str(dump.get("hex", "")) != "":
+				hexes.append(str(dump.hex))
+	var unique: Array = []
+	for hex: String in hexes:
+		if hex != "" and not unique.has(hex):
+			unique.append(hex)
+	var points: Array = []
+	for hex: String in unique:
+		var layout := HexLayout.layout(hex)
+		if not layout.is_empty():
+			points.append({"hex": hex, "x": float(layout.get("x", 0.0)), "y": float(layout.get("y", 0.0)),
+				"scale": float(layout.get("scale", 1.0))})
+	return {"hexes": unique, "points": points}
 
 
 ## Soviet aid card keeps the two army-group artillery markers on their ready slots.

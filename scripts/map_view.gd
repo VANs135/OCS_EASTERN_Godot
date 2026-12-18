@@ -140,9 +140,10 @@ func _draw() -> void:
 	if view.is_empty():
 		return
 	var frame: Dictionary = view.get("frame", {})
-	_draw_boxes(model.get("boxes", []))
+	_draw_boxes(model.get("boxes", []), frame)
 	_draw_front_boundary(frame)
 	_draw_stacks(frame.get("mapStacks", []), frame.get("selectedUnits", []))
+	_draw_link_targets(frame)
 	_draw_markers(frame)
 	_draw_rvgk(view.get("rvgkBoxes", {}))
 
@@ -209,7 +210,11 @@ func _draw_rvgk(boxes: Variant) -> void:
 			glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, int(radius * 1.1), Color(1, 1, 1, 0.95))
 
 
-func _draw_boxes(boxes: Array) -> void:
+## 盒区按印好的盒号画，盒里按「盒轨」摆同一批标记/算子（与辅助卡同源，见 ScorpionView.box_items）。
+## 选中的那一类（frame.link）在盒轨里带金框；盒内算子点一下即选中，与卡片上点它是同一个目标。
+func _draw_boxes(boxes: Array, frame: Dictionary) -> void:
+	var items_by_cell := _box_items_by_cell(frame)
+	var link := str(frame.get("link", ""))
 	for box in boxes:
 		if not (box is Dictionary):
 			continue
@@ -217,6 +222,73 @@ func _draw_boxes(boxes: Array) -> void:
 			float(box.get("w", 0)), float(box.get("h", 0)))
 		draw_rect(rect, Color(1.0, 0.82, 0.28, 0.06), true)
 		draw_rect(rect, Color(1.0, 0.82, 0.28, 0.35), false, 1.0)
+		var items: Array = items_by_cell.get(int(box.get("id", -1)), [])
+		if items.is_empty():
+			continue
+		var layout := _box_rail(rect, items.size())
+		for index in items.size():
+			var at: Dictionary = layout
+			var slots: int = int(at.get("per_row", 1))
+			var icon: float = float(at.get("icon", 0.0))
+			if icon < 6.0:
+				break
+			var col := index % slots
+			var row := int(index / slots)
+			var start_x: float = float(at.get("x", 0.0))
+			var start_y: float = float(at.get("y", 0.0))
+			var item: Dictionary = items[index]
+			var texture := _counter_texture(str(item.get("asset", "")))
+			var cell_rect := Rect2(start_x + col * icon, start_y + row * icon, icon, icon)
+			if texture != null:
+				draw_texture_rect(texture, cell_rect, false)
+			var item_link := str(item.get("link", ""))
+			if link != "" and item_link == link:
+				draw_rect(cell_rect.grow(1.5), Color(1.0, 0.86, 0.2, 1.0), false, 2.0)
+		if items.size() > int(layout.get("capacity", items.size())):
+			var extra := items.size() - int(layout.get("capacity", items.size()))
+			draw_string(ThemeDB.fallback_font, rect.position + rect.size - Vector2(20, 4),
+				"+%d" % extra, HORIZONTAL_ALIGNMENT_RIGHT, 20, 12, Color(1.0, 0.92, 0.7, 0.9))
+
+
+func _box_items_by_cell(frame: Dictionary) -> Dictionary:
+	var table: Dictionary = {}
+	for raw in frame.get("boxItems", []):
+		if not (raw is Dictionary):
+			continue
+		var cell := int((raw as Dictionary).get("cell", 0))
+		if not table.has(cell):
+			table[cell] = []
+		(table[cell] as Array).append(raw)
+	return table
+
+
+func _box_rail(rect: Rect2, count: int) -> Dictionary:
+	var pad := 3.0
+	var inner := Rect2(rect.position + Vector2(pad, pad), rect.size - Vector2(pad * 2.0, pad * 2.0))
+	if inner.size.x <= 4.0 or inner.size.y <= 4.0:
+		return {"capacity": 0}
+	var icon: float = clampf(inner.size.y / 2.0, 8.0, 34.0)
+	var per_row: int = maxi(1, int(floor(inner.size.x / icon)))
+	var rows: int = maxi(1, int(floor(inner.size.y / icon)))
+	var capacity := per_row * rows
+	icon = floorf(minf(inner.size.x / float(per_row), inner.size.y / float(mini(rows, maxi(1, int(ceil(float(mini(count, capacity)) / float(per_row))))))))
+	var used_rows: int = maxi(1, int(ceil(float(mini(count, capacity)) / float(per_row))))
+	return {"capacity": capacity, "per_row": per_row, "icon": icon,
+		"x": inner.position.x, "y": inner.position.y + maxf((inner.size.y - used_rows * icon) * 0.5, 0.0)}
+
+
+## 选中标记时把对应的盘面格圈出来（预备标记、空军基地、方面军弹幕标记、补给堆）。
+func _draw_link_targets(frame: Dictionary) -> void:
+	var targets: Variant = frame.get("linkTargets")
+	if not (targets is Dictionary):
+		return
+	for raw in (targets as Dictionary).get("points", []):
+		if not (raw is Dictionary):
+			continue
+		var at: Dictionary = raw
+		var center := Vector2(float(at.get("x", 0)), float(at.get("y", 0)))
+		var radius := 26.0 * float(at.get("scale", 1.0))
+		draw_arc(center, radius, 0.0, TAU, 32, Color(1.0, 0.86, 0.2, 0.95), 3.0, true)
 
 
 func _draw_stacks(stacks: Array, selected: Array) -> void:
@@ -299,6 +371,9 @@ func _on_shell_requested(command: Dictionary) -> void:
 		_send({"kind": "command", "action": command.get("action")})
 	elif kind == "select-unit":
 		_send({"kind": "select-unit", "unitId": str(command.get("unitId", ""))})
+	elif kind == "link":
+		# 卡片/盒轨上选中标记：回到规则层走同一条选中态，再整帧重画。
+		_send({"kind": "link", "link": str(command.get("link", ""))})
 	elif kind == "undo":
 		_send({"kind": "undo"})
 
@@ -363,6 +438,45 @@ func _counter_at(world: Vector2) -> String:
 	return ""
 
 
+## 盒轨上的一枚（轨道标记或盒内算子）；画法与命中用同一套格子，保证点哪枚就是哪枚。
+func _box_item_at(world: Vector2) -> Dictionary:
+	var frame: Dictionary = view.get("frame", {})
+	var table := _box_items_by_cell(frame)
+	for raw in model.get("boxes", []):
+		if not (raw is Dictionary):
+			continue
+		var rect := Rect2(float((raw as Dictionary).get("x", 0)), float((raw as Dictionary).get("y", 0)),
+			float((raw as Dictionary).get("w", 0)), float((raw as Dictionary).get("h", 0)))
+		if not rect.has_point(world):
+			continue
+		var items: Array = table.get(int((raw as Dictionary).get("id", -1)), [])
+		if items.is_empty():
+			return {}
+		var rail := _box_rail(rect, items.size())
+		var icon := float(rail.get("icon", 0.0))
+		var per_row := int(rail.get("per_row", 1))
+		if icon < 6.0 or per_row < 1:
+			return {}
+		for index in mini(items.size(), int(rail.get("capacity", 0))):
+			var cell_rect := Rect2(float(rail.get("x", 0.0)) + (index % per_row) * icon,
+				float(rail.get("y", 0.0)) + int(index / per_row) * icon, icon, icon)
+			if cell_rect.has_point(world):
+				return items[index]
+		return {}
+	return {}
+
+
+func _activate_box_item(item: Dictionary) -> void:
+	if str(item.get("kind", "")) == "piece":
+		# 盒内算子按同一枚选中：规则层认 id，卡片与盒轨按 link 一起亮。
+		_send({"kind": "select-unit", "unitId": str(item.get("id", ""))})
+		return
+	var link := str(item.get("link", ""))
+	if link != "":
+		var current := str(view.get("frame", {}).get("link", ""))
+		_send({"kind": "link", "link": "" if current == link else link})
+
+
 func _screen_to_world(screen: Vector2) -> Vector2:
 	var viewport := get_viewport_rect().size
 	return camera.position + (screen - viewport * 0.5) / camera.zoom
@@ -407,6 +521,10 @@ func _input(event: InputEvent) -> void:
 			if _shell != null and _shell.is_float_open():
 				_shell.close_float()
 			var world := _screen_to_world(event.position)
+			var box_item := _box_item_at(world)
+			if not box_item.is_empty():
+				_activate_box_item(box_item)
+				return
 			if _shell != null:
 				var off_box: Dictionary = _shell.off_map_box_at(world)
 				if not off_box.is_empty() and not _shell.has_pending_air_selection():

@@ -225,9 +225,19 @@ func dispatch(request: Dictionary) -> Dictionary:
 		"select-unit":
 			# 侧栏选算子视为退出拉线态，避免下一次点格仍被当成边界端点。
 			_front_boundary = {}
-			var picked := _pick_unit(str(request.get("unitId", "")))
+			var target_id := str(request.get("unitId", ""))
+			var picked := _pick_unit(target_id)
 			if not picked.ok:
-				return picked
+				# 盒内算子（死人堆 / 地图外空军）不在 roster 上，但仍是同一枚，点它就选中它。
+				var boxed := _select_box_piece(target_id)
+				if not boxed.ok:
+					return picked
+		"link":
+			# 辅助卡或盒轨上点了一枚标记：选中态回到盘面，同一 link 在卡与盒里一起高亮。
+			var chosen_link := str(request.get("link", ""))
+			_selection = {} if chosen_link == "" else {"link": chosen_link}
+			_shown = _render()
+			return Result.success(_shown)
 		"board-left":
 			return _board_left(request)
 		"board-menu":
@@ -321,6 +331,18 @@ func _actor() -> String:
 	if _is_kirovograd_session():
 		return KirovogradView.decision_side(_record.state)
 	return ScorpionView.decision_side(_record.state)
+
+
+## 盒内算子（死人堆 / 地图外空军）不在 roster 上，但仍是同一枚：点它就选中它，卡片与盒轨一起亮。
+func _select_box_piece(unit_id: String) -> Dictionary:
+	if unit_id == "":
+		return Result.failure("invalid_unit", "请选择当前一方的算子")
+	for raw: Variant in _shown.get("frame", {}).get("boxItems", []):
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == unit_id:
+			_selection = {"unitId": unit_id, "link": str((raw as Dictionary).get("link", ""))}
+			_shown = _render()
+			return Result.success(_shown)
+	return Result.failure("invalid_unit", "请选择当前一方的算子")
 
 
 func _pick_unit(unit_id: String) -> Dictionary:
@@ -432,6 +454,7 @@ func _board_left(request: Dictionary) -> Dictionary:
 			return picked
 		_shown = _render()
 		return Result.success(_shown)
+	# 盘面上的预备标记单位由 _selection_link 反投回卡片与盒轨，这里不需要额外分支。
 	var subject: Dictionary = {"unitId": current.unitId, "unitIds": current.unitIds, "hex": hit.hex, "route": []}
 	var direct: Array = []
 	for choice: Dictionary in ScorpionView.choices(_record.state, _actor(), subject, _data):
