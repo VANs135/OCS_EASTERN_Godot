@@ -89,6 +89,11 @@ static func _assemble_series(data: Dictionary) -> Dictionary:
 		if not work_rules.ok:
 			return work_rules
 		assembled[ThirdWinterRules.DATA_KEY] = work_rules.value
+		# 实盘直接读包 JSON，不走 ScorpionData.read_for：共享库（RVGK 盒内定义、运输、空军集团军标记、
+		# 专规边界、简易跑道）在这里补装，保证实盘与测试看到同一份数据。
+		var libraries := ScorpionData.attach_shared_libraries(assembled)
+		if not libraries.ok:
+			return libraries
 	return Result.success(assembled)
 
 

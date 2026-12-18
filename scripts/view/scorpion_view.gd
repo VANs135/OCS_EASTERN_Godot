@@ -849,6 +849,16 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 		var definition := _definition(data, str(unit.get("definition", "")))
 		var asset: Variant = definition.get("faces", {}).get("combat")
 		var label: String = definition.get("name", id)
+		if str(unit.get("hqKind", "")) == "front":
+			# TTW 3.3c–d：方面军 HQ 翻面就是姿态（A 面进攻 / B 面守势），与辅助卡上的方面军标记同一对图。
+			var fronts: Array = state.get("campaign", {}).get("fronts", data.get("campaign", {}).get("fronts", []))
+			for raw: Variant in fronts:
+				if raw is Dictionary and str((raw as Dictionary).get("hqId", "")) == id \
+						and str((raw as Dictionary).get("posture", "")) == "regrouping":
+					var back: Variant = definition.get("faces", {}).get("move")
+					if back != null and str(back) != "":
+						asset = back
+					break
 		if unit.get("extender") is Dictionary and definition.has("extenderProfile"):
 			asset = definition.extenderProfile.get("face", asset)
 			label += " · 延补队"

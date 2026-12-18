@@ -74,7 +74,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	return _playing(record, selection, data, viewer, scenario, stacks)
 
 
-static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, _viewer: String,
+static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, viewer: String,
 		scenario: Dictionary, stacks: Array) -> Dictionary:
 	var state: Dictionary = record.state
 	var step := Deployment.active_step(state)
@@ -113,8 +113,10 @@ static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, 
 			if str(row.get("id", "")) == selected:
 				picked_hex = row.get("hex")
 				break
-	var frame := {"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": [],
+	var frame := {"trackers": [], "inventories": [], "aidCounters": [],
+		"auxiliaryCards": CampaignView.auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": [] if selected == "" else [selected], "targets": [], "route": []}
+	frame.merge(CampaignView.link_fields(state, data, viewer, selection), true)
 	if step.get("kind") == "place":
 		var destinations := []
 		for hex: String in step.get("destinations", []):
@@ -176,8 +178,10 @@ static func _playing(record: Dictionary, selection: Dictionary, data: Dictionary
 				if pending.is_empty() and supplies.is_empty():
 					actions.append({"key": "action:%d:reinforcement" % revision, "label": "完成增援开局（1.7）",
 						"kind": "command", "actions": [{"type": "complete-reinforcement"}]})
-	var frame := {"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": [],
+	var frame := {"trackers": [], "inventories": [], "aidCounters": [],
+		"auxiliaryCards": CampaignView.auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": [] if selected == "" else [selected], "targets": [], "route": []}
+	frame.merge(CampaignView.link_fields(state, data, viewer, selection), true)
 	return {
 		"protocolVersion": 1, "revision": revision, "actor": viewer,
 		"headline": "%s · 第 %d 回合 · %s · %s" % [title, turn, date, label],

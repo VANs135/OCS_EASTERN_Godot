@@ -469,3 +469,34 @@ menu.tscn
 范围说明：盒轨只在 08（Scorpion 投影）生效；01–07 走 `dnieper_view.gd`、09 走 `kirovograd_view.gd`，其 `trackers/inventories/auxiliaryCards` 为空数组，且战役图/09 图上没有印盒区，故未接。
 
 验证：全量回归 `16374/16374` 通过、失败 0（日志 `E:\OCS\工作文件\run_tests_link2.log`，其中两条 `Parse JSON failed` 是 `save_resume_cases` 故意喂坏数据的用例）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 全过；`tools/check-judgements.ps1` 仍有 1 条既有项 `air_interception.sweep_segment`（`81088e3` 删 air_operations 扫荡阶段门禁所致，与 UI 无关，待规则层决定恢复或登记豁免）。
+
+## 13. 2026-12-18 续：01–07 / 09 辅助卡接通、实盘共享库装订
+
+§12 的“只在 08 生效”作废：01–07（`dnieper_view.gd`）与 09（`kirovograd_view.gd`）用同一张大地图、同 8 张辅助卡，现在与 08 走同一套 link 语义（`frame` 顶层 `boxItems / link / linkTargets` 与 `auxiliaryCards`）。
+
+- `DnieperView.auxiliary_cards(state, data, viewer)`：
+  - `turn-weather`：年（左上印格）、月（9–4 月槽）、日（Half-Week Record Track 1/5/8/12/15/19/22/26/29）、玩家回合、地况（dry/mud/freeze/thaw）、飞行（normal/limited/none）；`state.when.date` → `state.turn` → `view.turnDates`/`dates` → `view.firstTurn` 逐级回退（09 初设 `state.when/weather` 缺失时落到 `firstTurn`）。
+  - `axis-off-map` / `soviet-off-map`：预备标记与 tracker（数随 `Reserve.balance` 实时变）；苏方另加 4 方面军姿态标记（3.3c/d：offensive 槽 1–9 或满回合落红格、regrouping 槽 1–3 或满 3 回合落 Ready 印位，进攻图 `faces.combat` A 面、守势图 `faces.move` B 面）与 4 炮兵弹幕标记（3.4：Ready 正面 / 轨槽号 `clamp(trackSlot - turn + 10, 1, 9)` 背面）。
+  - `axis-dead` / `soviet-dead`：`opening.units[].deadPile` 与 `opening.pieces[].location.kind == "dead-pile"`（飞机减员取 `faces.move`），格网公式同 08。
+  - `soviet-rvgk`：`CampaignRvgk.contents` 的 ready / rebuilding 格网（`RVGK-1` x0=34、`RVGK-2` x0=510，w=424），轴心视角空卡。
+  - `axis-breakdowns` / `soviet-breakdowns`：空壳（战役没有拆分队池）。
+- `DnieperView.box_items` / `link_fields` / `link_targets`：`dead:<side>`（死人堆卡 + 盘面 `deadPile` 单位）、`rvgk:<box>`（盒卡 + 带 `rvgkBox` 的单位）、`reserve:<side>`（tracker、预备标记 + 带 `reserve` 的单位）、`front:<n>`（方面军标记 → 该方面军 HQ 单位所在格）、`barrage:<n>`（弹幕标记 → HQ 格；`FrontBarrage.active` 命中时另含 center）、`track:*`（只高亮卡上槽位）。`_selection_link` 显式 `selection.link` 优先，否则由选中单位的 `reserve` / `rvgkBox` 推导。
+- `kirovograd_view.gd`：`_setup` / `_playing` 的 frame 补 `auxiliaryCards` 与 `link_fields`（09 无 fronts / 弹幕 / RVGK，只出双方离图与回合天气）。
+- `ttw_shell.gd`：`LINK_ID_PREFIXES` / `link_of_id` 增 `front:`；`_layout_overlay` 的金框判定优先用计数器自带的 `link` 键（同图不同 link 的计数器互不点亮）。
+- `scorpion_view.gd::map_stacks`：`hqKind == "front"` 的单位按 `state.campaign.fronts[].posture` 翻面（regrouping 用 `faces.move`，否则 `faces.combat`），与卡上的方面军标记同图。
+
+### 实盘数据装订缺口（实机截图暴露，已在运行时装订修掉）
+
+`native_bridge._boot` 直接读包 JSON 后 `LocalSession.open/resume`，不经过 `ScorpionData.read_for` 的共享库装订，导致实盘与测试看到的数据不同：
+
+- `ScorpionData.attach_shared_libraries(document)`：与 `read_for` 共用同一批 `_assemble_*`（RVGK 盒内定义、警戒营定义、运输印值与初设、空军集团军标记、专规边界、简易跑道）。`_assemble_transport` 增 `allow_existing` 形参（已装订过的文档跳过已落的运输初设，幂等）；`local_session._assemble_series`（`open` 与 `resume` 共用）在末尾调用它。修后 01 的 86 枚 RVGK 单位全部有定义有图（修前 73 枚是 `land:id:xxxx`、无图），并补齐运输初设 6 条与 6 条 `view.airstrips`。
+- `works/third-winter/data/alert-units.json`（新共享库）：2.4b 的三枚警戒营定义（`land:id:4011/4012/4013`，取 01/09 包的完整条目），`_assemble_alert_units` 按缺失合并（已有条目不覆盖，08 自带的精简条目保持原样）。此前 02 缺 4011、03/05/06 缺全部三枚、04 缺 4012/4013、07 缺 4011/4013——实盘盘面上这些算子无图无名（`load_image <null>`）。
+- `transport.json` 增两枚 STE 定义 `ste:soviet:1/2`（`TTW S7 R05 C09.png`，VASSAL `Sov Sp Truck Extender` gpid 4369）：`Extender.ste_unit` 的 `definition` 就是 `ste:soviet:N`，此前无定义，01 的 B18.15 实机报 `load_image <null>`。
+
+### 验证（本轮）
+
+- 探针（都在 `E:\OCS\工作文件\`）：`probe_data_assembly.gd`（open 后与 `read_for` 的定义/单位/跑道计数 01–07/09 全一致）；`probe_cards.gd`（八卡计数器与 link 目标）；`probe_link_campaign.gd`（`link`/`select-unit` dispatch 与合成预备/阵亡联动）；`probe_front_face.gd`（HQ 翻面）；`probe_null_asset.gd`（九包实盘启动 `mapStacks` 无 `asset` 为空，01/02/03/04/05/06/07/09 均 0）。
+- 实机截图（`capture_01_cards.gd` / `capture_cards.gd`，`OCS_NATIVE_DATA` 指向 `ui_probe_<剧本>.json`，imageDirectory 指 vmod/images）：01、02、07、09 的 `soviet-off-map` / `soviet-rvgk` / `turn-weather` / `axis-off-map` 已核，无 `load_image` 报错；01 RVGK 卡 29+57 枚、02 卡 75 枚 + 3 枚 Rebuilding。
+- 全量回归 `16374/16374` 通过、`SCRIPT ERROR` 0（日志 `E:\OCS\工作文件\run_tests_after_assembly.log`）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 通过；`tools/check-judgements.ps1` 仍只有既有 1 条 `air_interception.sweep_segment`。
+
+开放项：`works/third-winter/assets/images` 只带 08 的卡图与少量素材，01–07/09 的算子/卡图仍按 `D:\war game\OCS各作数据库\OCS第三个冬天\vmod\images` 读取（实机截图靠 `ui_probe_*.json` 改 imageDirectory）；是否把素材同步进仓库待定。01–07 的离图卡图（`Soviet Off Map.jpg` 等）在 `imageDirectory` 下能找到，未改。

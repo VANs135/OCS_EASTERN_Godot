@@ -599,6 +599,76 @@
         "move": null
       },
       "transport": 1
+    },
+    "ste:soviet:1": {
+      "name": "Sov Sp Truck Extender 1",
+      "side": "soviet",
+      "kind": "marker",
+      "re": null,
+      "sourceId": "4369",
+      "abilities": [
+        "no_combat_value",
+        "special_truck_extender"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": null,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": null,
+      "moveFaceProfile": null,
+      "faces": {
+        "combat": "TTW S7 R05 C09.png",
+        "move": null
+      }
+    },
+    "ste:soviet:2": {
+      "name": "Sov Sp Truck Extender 2",
+      "side": "soviet",
+      "kind": "marker",
+      "re": null,
+      "sourceId": "4369",
+      "abilities": [
+        "no_combat_value",
+        "special_truck_extender"
+      ],
+      "category": "transport",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": null,
+        "artRange": null,
+        "move": null,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": null,
+      "moveProfile": null,
+      "moveFaceProfile": null,
+      "faces": {
+        "combat": "TTW S7 R05 C09.png",
+        "move": null
+      }
     }
   },
   "initialPlacements": {

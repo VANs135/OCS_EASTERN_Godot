@@ -46,9 +46,6 @@ const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_a
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 
-const AUX_CARD_KEYS := ["axis-breakdowns", "axis-dead", "axis-off-map",
-	"soviet-breakdowns", "soviet-dead", "soviet-off-map", "soviet-rvgk", "turn-weather"]
-
 
 ## 2.1b / 06 p.43：盒外空军基地没有地图格号，补给方案里用可读名称。
 static func _supply_site_label(hex: String) -> String:
@@ -65,9 +62,11 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	var layout := func(hex: String) -> Dictionary: return CampaignLayout.layout(table, hex)
 	var stacks: Array = ScorpionView.map_stacks(state, data, layout)
 	var frame := {
-		"trackers": [], "inventories": [], "aidCounters": [], "auxiliaryCards": _auxiliary_cards(),
+		"trackers": [], "inventories": [], "aidCounters": [],
+		"auxiliaryCards": auxiliary_cards(state, data, viewer),
 		"mapStacks": stacks, "selectedUnits": [], "targets": [], "route": [],
 	}
+	frame.merge(link_fields(state, data, viewer, selection), true)
 	var boundary_lines := _front_boundary_lines(state, data)
 	if not boundary_lines.is_empty():
 		frame["frontBoundaryLines"] = boundary_lines
@@ -153,11 +152,466 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 	}
 
 
-static func _auxiliary_cards() -> Dictionary:
-	var cards := {}
-	for key: String in AUX_CARD_KEYS:
-		cards[key] = {"counters": [], "captions": []}
-	return cards
+## 辅助卡印面上的标记图：战役包的 catalog.markers 只有补给/基地等条目，轨道标记在视图层回退。
+## 键沿用 08 目录里同一枚标记的名字，值为 [正面, 背面]；08 目录里有的仍以目录为准。
+const CAMPAIGN_MARKER_ASSETS := {
+	"Year": ["TTW S7 R14 C10.png", "TTW S7 R14 C10B.png"],
+	"Month": ["month.png", ""],
+	"Turn": ["TTW S7 R14 C13.png", "TTW S7 R14 C13B.png"],
+	"Player Turn": ["TTW S7 R14 C12.png", "TTW S7 R14 C12B.png"],
+	"Ground": ["ground.png", ""],
+	"Flight": ["flight.png", ""],
+	"Axis Reserves Tracker": ["Reserves AvailX.png", "Reserves AvailXB.png"],
+	"Soviet Reserves Tracker": ["Reserves Avail.png", "Reserves AvailB.png"],
+	"1st Ukr Arty Ready": ["TTW S7 R01 C05.png", "TTW S7 R01 C05B.png"],
+	"2nd Ukr Arty Ready": ["TTW S7 R01 C06.png", "TTW S7 R01 C06B.png"],
+	"3rd Ukr Arty Ready": ["TTW S7 R01 C07.png", "TTW S7 R01 C07B.png"],
+	"4th Ukr Arty Ready": ["TTW S7 R01 C08.png", "TTW S7 R01 C08B.png"],
+	"Front 1": ["1 UKR.png", "1 UKRB.png"],
+	"Front 2": ["2 UKR.png", "2 UKRB.png"],
+	"Front 3": ["3 UKR.png", "3 UKRB.png"],
+	"Front 4": ["4 UKR.png", "4 UKRB.png"],
+}
+## 「苏军离图」卡上方面军 / 炮兵弹幕标记轨的印格中心（卡图像素）。
+const FRONT_ORDINALS := ["1st", "2nd", "3rd", "4th"]
+const OFFENSIVE_TRACK_ORIGIN := Vector2(250.5, 600.0)
+const OFFENSIVE_TRACK_PITCH := 75.0
+const OFFENSIVE_REGROUP_REQUIRED := Vector2(932.0, 595.0)
+const REGROUPING_TRACK_CENTERS := [Vector2(452.0, 790.0), Vector2(525.0, 790.0), Vector2(599.0, 790.0)]
+const REGROUPING_READY_SLOTS := [Vector2(677.5, 743.0), Vector2(729.0, 743.0),
+	Vector2(677.5, 833.0), Vector2(729.0, 833.0)]
+const BARRAGE_TRACK_ORIGIN := Vector2(246.0, 992.0)
+const BARRAGE_TRACK_PITCH := 75.0
+const BARRAGE_READY_SLOTS := [Vector2(906.5, 941.5), Vector2(947.5, 941.5),
+	Vector2(906.5, 1031.0), Vector2(947.5, 1031.0)]
+## 一格宽度不够并排两枚时用的槽内网格（印格都是竖长框）。
+const SLOT_BOX := Vector2(64.0, 126.0)
+
+
+static func _card_marker_asset(data: Dictionary, ref: String, face: String = "combat") -> String:
+	var asset := ScorpionView._marker_asset(data, ref, face)
+	if asset != "":
+		return asset
+	var entry: Variant = CAMPAIGN_MARKER_ASSETS.get(ref)
+	if entry is Array:
+		var faces: Array = entry
+		return str(faces[1]) if face == "move" and faces.size() > 1 else str(faces[0])
+	return str(entry) if entry != null else ""
+
+
+## 08 同款：年、半年轨月/日、玩家回合、地况、飞行；战役日期取自 state.when（初设回退 firstTurn）。
+static func _turn_stamp(state: Dictionary, data: Dictionary) -> Dictionary:
+	var first: Dictionary = data.view.get("firstTurn", {})
+	var when: Variant = state.get("when")
+	var date := str((when as Dictionary).get("date", "")) if when is Dictionary else ""
+	var raw_turn: Variant = state.get("turn")
+	var number := int(raw_turn) if raw_turn != null else 0
+	var dates: Array = data.view.get("turnDates", data.view.get("dates", []))
+	if date == "" and number >= 1 and number <= dates.size():
+		date = str(dates[number - 1])
+	if date == "":
+		date = str(first.get("date", ""))
+	if number <= 0:
+		number = int(first.get("number", 1))
+	return {"turn": number, "date": date}
+
+
+static func _day_slot(date: String) -> float:
+	var days := [1, 5, 8, 12, 15, 19, 22, 26, 29]
+	var day := int(date.substr(8, 2)) if date.length() >= 10 else 0
+	return 121.0 + float(maxi(0, days.find(day))) * 90.0
+
+
+static func _turn_weather_card(state: Dictionary, data: Dictionary) -> Dictionary:
+	var stamp := _turn_stamp(state, data)
+	var date := str(stamp.date)
+	var first: Dictionary = data.view.get("firstTurn", {})
+	var weather: Variant = state.get("weather")
+	if not (weather is Dictionary):
+		weather = first
+	var ground := str((weather as Dictionary).get("ground", ""))
+	var flight := str((weather as Dictionary).get("flight", ""))
+	var card := {"counters": [], "captions": []}
+	card.counters.append({"id": "track-year", "link": "track:year", "label": date.substr(0, 4),
+		"asset": _card_marker_asset(data, "Year", "move"), "x": 107.0, "y": 120.0, "size": 50.0})
+	var month := int(date.substr(5, 2)) if date.length() >= 7 else 0
+	var month_slot := (month - 9) if month >= 9 else (month + 3)
+	card.counters.append({"id": "track-month", "link": "track:month", "label": date.substr(0, 7),
+		"asset": _card_marker_asset(data, "Month"),
+		"x": 246.0 + 90.0 * float(clampi(month_slot, 0, 7)), "y": 113.0, "size": 42.0})
+	card.counters.append({"id": "track-turn", "link": "track:turn",
+		"label": "第 %d 回合 · %s" % [int(stamp.turn), date],
+		"asset": _card_marker_asset(data, "Turn"), "x": _day_slot(date), "y": 324.0, "size": 36.0})
+	var cursor: Dictionary = state.get("cursor", {})
+	if cursor.has("phasing") and cursor.has("first"):
+		var player_turn := 1 if str(cursor.get("phasing")) == str(cursor.get("first")) else 2
+		card.counters.append({"id": "track-player-turn", "link": "track:player-turn",
+			"label": "第 %d 个玩家回合" % player_turn,
+			"asset": _card_marker_asset(data, "Player Turn", "move" if player_turn == 2 else "combat"),
+			"x": 795.0, "y": 219.0, "size": 51.0})
+	var grounds := {"dry": [377.0, "干燥"], "mud": [462.0, "泥泞"],
+		"freeze": [547.0, "冻结"], "thaw": [631.0, "解冻"]}
+	var ground_slot: Array = grounds.get(ground, [377.0, ground])
+	card.counters.append({"id": "track-ground", "link": "track:ground",
+		"asset": _card_marker_asset(data, "Ground"),
+		"label": str(ground_slot[1]), "x": float(ground_slot[0]), "y": 504.0, "size": 43.0})
+	var flights := {"normal": [742.0, "正常飞行"], "limited": [825.0, "飞行受限"], "none": [909.0, "禁飞"]}
+	var flight_slot: Array = flights.get(flight, [742.0, flight])
+	card.counters.append({"id": "track-flight", "link": "track:flight",
+		"asset": _card_marker_asset(data, "Flight"),
+		"label": str(flight_slot[1]), "x": float(flight_slot[0]), "y": 659.0, "size": 41.0})
+	return card
+
+
+## 死人堆：地面单位看 deadPile，飞机看 location.kind = dead-pile（与 08 inventories 同源）。
+static func _dead_counters(state: Dictionary, data: Dictionary, side: String) -> Array:
+	var opening: Dictionary = state.get("opening", {})
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	var counters: Array = []
+	var units: Dictionary = opening.get("units", {})
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != side or not bool(unit.get("deadPile", false)):
+			continue
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		counters.append({"id": id, "asset": str(definition.get("faces", {}).get("combat", "")),
+			"label": str(definition.get("name", id))})
+	for raw: Variant in opening.get("pieces", []):
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("side", "")) != side:
+			continue
+		var location: Variant = piece.get("location", {})
+		if not (location is Dictionary) or str((location as Dictionary).get("kind", "")) != "dead-pile":
+			continue
+		var definition: Dictionary = definitions.get(str(piece.get("definition", "")), {})
+		var faces: Dictionary = definition.get("faces", {})
+		counters.append({"id": str(piece.get("id", "")),
+			"asset": str(faces.get("move") if piece.get("reduced") else faces.get("combat")),
+			"label": str(definition.get("name", piece.get("id", "")))})
+	return counters
+
+
+static func _dead_pile_card(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var contents := _dead_counters(state, data, side)
+	var count := contents.size()
+	var columns: int = max(1, int(ceil(sqrt(count * 1.4)))) if count else 1
+	var rows: int = max(1, int(ceil(float(count) / float(columns))))
+	var pitch: float = minf(76.0, minf(840.0 / float(columns), 480.0 / float(rows)))
+	var counters: Array = []
+	for index in count:
+		var counter: Dictionary = (contents[index] as Dictionary).duplicate()
+		counter["link"] = "dead:%s" % side
+		counter["x"] = 65.0 + pitch * float(index % columns)
+		counter["y"] = 130.0 + pitch * float(int(index / columns))
+		counter["size"] = pitch - 6.0
+		counters.append(counter)
+	return {"counters": counters, "captions": []}
+
+
+## 同一印格里有多枚标记时按 2 列小网格摊开（印格都是竖长框，最多 4 枚）。
+static func _slot_layout(slot: Vector2, members: Array, box: Vector2 = SLOT_BOX) -> void:
+	var count := members.size()
+	if count <= 0:
+		return
+	var cols := 1 if count == 1 else 2
+	var rows: int = int(ceil(float(count) / float(cols)))
+	var cell: float = minf(60.0, minf((box.x - 4.0 * float(cols)) / float(cols),
+		(box.y - 4.0 * float(rows)) / float(rows)))
+	var total := Vector2(float(cols) * cell + float(cols - 1) * 2.0,
+		float(rows) * cell + float(rows - 1) * 2.0)
+	for index in count:
+		var counter: Dictionary = members[index]
+		counter["x"] = slot.x - total.x * 0.5 + float(index % cols) * (cell + 2.0)
+		counter["y"] = slot.y - total.y * 0.5 + float(int(index / cols)) * (cell + 2.0)
+		counter["size"] = cell
+
+
+static func _append_slot(slots: Dictionary, slot: Vector2, counter: Dictionary) -> void:
+	if not slots.has(slot):
+		slots[slot] = []
+	(slots[slot] as Array).append(counter)
+
+
+## 预备标记行：左端是剩余数跟踪标记，右侧按限额把可用标记排开。
+static func _reserve_counters(card: Dictionary, state: Dictionary, data: Dictionary, side: String) -> void:
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var balance: Dictionary = Reserve.balance(units, data).get(side, {})
+	var available := int(balance.get("available", 0))
+	var axis: bool = side == "axis"
+	var area := Vector2(204.0, 958.0) if axis else Vector2(146.0, 950.0)
+	var center_y := 854.0 if axis else 1178.0
+	var tracker_size := 50.0
+	var tracker_x := area.x + 4.0
+	var tracker_label := "剩余预备标记 %d / %d" % [available, int(balance.get("limit", 0))]
+	var reserve_link := "reserve:%s" % side
+	card.counters.append({"id": "reserve-count:%s" % side, "link": reserve_link, "label": tracker_label,
+		"asset": _card_marker_asset(data, "Axis Reserves Tracker" if axis else "Soviet Reserves Tracker"),
+		"x": tracker_x, "y": center_y - tracker_size * 0.5, "size": tracker_size,
+		"badges": [{"label": tracker_label, "text": str(available)}]})
+	var left := tracker_x + tracker_size + 8.0
+	var right := area.y - 4.0
+	var width := right - left
+	var pitch: float = minf(88.0, width / float(maxi(available, 1)))
+	var marker_size: float = minf(50.0, pitch - 4.0)
+	var start_x: float = left + (width - pitch * float(available)) * 0.5 + (pitch - marker_size) * 0.5
+	for index in available:
+		card.counters.append({"id": "reserve:%s:%d" % [side, index], "link": reserve_link,
+			"label": "可用预备标记",
+			"asset": _card_marker_asset(data, "Axis Reserve" if axis else "Sov Reserve"),
+			"x": start_x + pitch * float(index), "y": center_y - marker_size * 0.5, "size": marker_size})
+
+
+## 3.3c–e：方面军标记按姿态落在 Turns Offensive 1–10 / Turns Regrouping 1–3 / Ready；
+## 正面「Turns Offensive」、背面「Turns Regrouping」（与图上 Front HQ 翻面同一对图）。
+static func _front_counters(card: Dictionary, state: Dictionary, data: Dictionary) -> void:
+	var fronts: Array = FrontBarrage.fronts(state, data)
+	if fronts.is_empty():
+		return
+	var offensive_slots: Dictionary = {}
+	var regrouping_slots: Dictionary = {}
+	var ready: Array = []
+	for raw: Variant in fronts:
+		if not raw is Dictionary:
+			continue
+		var front: Dictionary = raw
+		var number := int(front.get("front", 0))
+		if number < 1 or number > 4:
+			continue
+		var posture := str(front.get("posture", ""))
+		var turns := int(front.get("turnsInPosture", 0))
+		var at_offensive: bool = posture == "offensive"
+		var counter := {"id": "front:%d" % number, "link": "front:%d" % number,
+			"label": "%d 乌克兰方面军 · %s" % [number, "进攻" if at_offensive else "守势"],
+			"asset": _card_marker_asset(data, "Front %d" % number, "combat" if at_offensive else "move")}
+		if at_offensive:
+			var slot: Vector2 = OFFENSIVE_REGROUP_REQUIRED \
+				if turns >= int(front.get("maxOffensiveTurns", CampaignPosture.MAX_OFFENSIVE_TURNS)) \
+				else OFFENSIVE_TRACK_ORIGIN + Vector2(OFFENSIVE_TRACK_PITCH * float(clampi(turns, 1, 9) - 1), 0.0)
+			_append_slot(offensive_slots, slot, counter)
+		elif turns >= int(front.get("minTurnsInPosture", CampaignPosture.MIN_TURNS)):
+			# 守势已满最短回合数：进 Ready（下次苏军增援阶段段首可转进攻）。
+			ready.append(counter)
+			counter["slot"] = REGROUPING_READY_SLOTS[number - 1]
+		else:
+			_append_slot(regrouping_slots, REGROUPING_TRACK_CENTERS[clampi(turns, 1, 3) - 1], counter)
+	for slot: Vector2 in offensive_slots:
+		_slot_layout(slot, offensive_slots[slot])
+		card.counters.append_array(offensive_slots[slot])
+	for slot: Vector2 in regrouping_slots:
+		_slot_layout(slot, regrouping_slots[slot])
+		card.counters.append_array(regrouping_slots[slot])
+	for counter: Dictionary in ready:
+		var slot: Vector2 = counter.get("slot")
+		counter.erase("slot")
+		var size := 42.0
+		counter["x"] = slot.x - size * 0.5
+		counter["y"] = slot.y - size * 0.5
+		counter["size"] = size
+		card.counters.append(counter)
+
+
+## 3.4a–b：炮兵弹幕标记 Ready 时放在 Ready 区的印位（正面），未 Ready 时放计时轨（背面）。
+## 计时轨 9 格，每回合向 Ready 推一格：格号 = 应恢复回合 - 当前回合 + 10（刚打完 = 1，到期 = 10 → 复位）。
+static func _barrage_counters(card: Dictionary, state: Dictionary, data: Dictionary) -> void:
+	var markers: Array = FrontBarrage.markers(state, data)
+	if markers.is_empty():
+		return
+	var turn := int(_turn_stamp(state, data).turn)
+	var track_slots: Dictionary = {}
+	for raw: Variant in markers:
+		if not raw is Dictionary:
+			continue
+		var marker: Dictionary = raw
+		var number := int(marker.get("front", 0))
+		if number < 1 or number > 4:
+			continue
+		var is_ready := str(marker.get("state", "")) == "ready"
+		var counter := {"id": "artillery:%d" % number, "link": "barrage:%d" % number,
+			"label": "%d 乌克兰方面军炮兵弹幕 · %s" % [number, "就绪" if is_ready else "未就绪"],
+			"asset": _card_marker_asset(data, "%s Ukr Arty Ready" % FRONT_ORDINALS[number - 1],
+				"combat" if is_ready else "move")}
+		if is_ready:
+			var slot: Vector2 = BARRAGE_READY_SLOTS[number - 1]
+			var size := 36.0
+			counter["x"] = slot.x - size * 0.5
+			counter["y"] = slot.y - size * 0.5
+			counter["size"] = size
+			card.counters.append(counter)
+		else:
+			var slot_number: int = clampi(int(marker.get("trackSlot", 0)) - turn + 10, 1, 9)
+			_append_slot(track_slots, BARRAGE_TRACK_ORIGIN + Vector2(BARRAGE_TRACK_PITCH * float(slot_number - 1), 0.0), counter)
+	for slot: Vector2 in track_slots:
+		_slot_layout(slot, track_slots[slot])
+		card.counters.append_array(track_slots[slot])
+
+
+static func _off_map_card(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	var card := {"counters": [], "captions": []}
+	_reserve_counters(card, state, data, side)
+	if side == "soviet":
+		_front_counters(card, state, data)
+		_barrage_counters(card, state, data)
+	return card
+
+
+## 3.5a：RVGK 两盒的 Ready / Rebuilding 区按格网摆盒内单位；轴心视角只看到隐藏（空卡）。
+static func _rvgk_area(card: Dictionary, state: Dictionary, data: Dictionary, box_id: String,
+		rows: Variant, x0: float, y0: float, width: float, height: float) -> void:
+	if not (rows is Array) or (rows as Array).is_empty():
+		return
+	var count: int = (rows as Array).size()
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	var columns: int = max(1, int(ceil(sqrt(float(count) * width / height))))
+	var grid_rows: int = max(1, int(ceil(float(count) / float(columns))))
+	var pitch: float = minf(48.0, minf(width / float(columns), height / float(grid_rows)))
+	var size: float = pitch - 4.0
+	var start_x: float = x0 + (width - float(columns) * pitch) * 0.5 + (pitch - size) * 0.5
+	var start_y: float = y0 + (height - float(grid_rows) * pitch) * 0.5 + (pitch - size) * 0.5
+	for index in count:
+		var row: Dictionary = rows[index]
+		var unit_id := str(row.get("unitId", ""))
+		var unit: Dictionary = units.get(unit_id, {})
+		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+		card.counters.append({"id": unit_id, "link": "rvgk:%s" % box_id,
+			"asset": str(definition.get("faces", {}).get("combat", "")),
+			"label": str(row.get("name", unit_id)),
+			"x": start_x + pitch * float(index % columns),
+			"y": start_y + pitch * float(int(index / columns)), "size": size})
+
+
+static func _rvgk_card(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
+	var card := {"counters": [], "captions": []}
+	if viewer != "soviet":
+		return card
+	var contents: Dictionary = CampaignRvgk.contents(state, data, viewer)
+	var boxes: Dictionary = contents.get("boxes", {})
+	for index in CampaignRvgk.BOXES.size():
+		var box_id: String = CampaignRvgk.BOXES[index]
+		var entry: Dictionary = boxes.get(box_id, {})
+		var x0 := 34.0 + 476.0 * float(index)
+		_rvgk_area(card, state, data, box_id, entry.get("ready", []), x0, 132.0, 424.0, 276.0)
+		_rvgk_area(card, state, data, box_id, entry.get("rebuilding", []), x0, 482.0, 424.0, 269.0)
+	return card
+
+
+static func auxiliary_cards(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
+	var empty := func() -> Dictionary: return {"counters": [], "captions": []}
+	return {
+		"axis-breakdowns": empty.call(),
+		"soviet-breakdowns": empty.call(),
+		"axis-dead": _dead_pile_card(state, data, "axis"),
+		"soviet-dead": _dead_pile_card(state, data, "soviet"),
+		"axis-off-map": _off_map_card(state, data, "axis"),
+		"soviet-off-map": _off_map_card(state, data, "soviet"),
+		"soviet-rvgk": _rvgk_card(state, data, viewer),
+		"turn-weather": _turn_weather_card(state, data),
+	}
+
+
+## 选中态在「辅助卡 / 盘面」共用同一个 link：带预备标记的单位 → 预备标记，RVGK 盒内单位 → 该盒。
+static func _selection_link(state: Dictionary, selection: Dictionary) -> String:
+	var explicit := str(selection.get("link", ""))
+	if explicit != "":
+		return explicit
+	var unit_id: Variant = selection.get("unitId")
+	if unit_id == null:
+		return ""
+	var unit: Variant = state.get("opening", {}).get("units", {}).get(str(unit_id))
+	if not (unit is Dictionary):
+		return ""
+	if (unit as Dictionary).get("reserve") != null:
+		return "reserve:%s" % str((unit as Dictionary).get("side", ""))
+	var box_id := str((unit as Dictionary).get("rvgkBox", ""))
+	if box_id != "":
+		return "rvgk:%s" % box_id
+	return ""
+
+
+static func link_fields(state: Dictionary, data: Dictionary, viewer: String, selection: Dictionary) -> Dictionary:
+	var link := _selection_link(state, selection)
+	return {"boxItems": box_items(state, data, viewer), "link": link,
+		"linkTargets": link_targets(state, data, link)}
+
+
+## 卡上的盒内算子（死人堆、RVGK 盒内单位）不在 roster 上，但点它就是选中它：卡片、盒内和盘面一起亮。
+static func box_items(state: Dictionary, data: Dictionary, viewer: String) -> Array:
+	var items: Array = []
+	for side: String in ["axis", "soviet"]:
+		for raw: Variant in _dead_counters(state, data, side):
+			var counter: Dictionary = raw
+			items.append({"cell": 0, "id": str(counter.id), "link": "dead:%s" % side,
+				"asset": counter.asset, "label": counter.label, "side": side, "badges": [], "kind": "piece"})
+	if viewer != "soviet":
+		return items
+	var contents: Dictionary = CampaignRvgk.contents(state, data, viewer)
+	var boxes: Dictionary = contents.get("boxes", {})
+	var definitions: Dictionary = data.view.get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	for box_id: String in CampaignRvgk.BOXES:
+		var entry: Dictionary = boxes.get(box_id, {})
+		if bool(entry.get("hidden", false)):
+			continue
+		for kind: String in ["ready", "rebuilding"]:
+			for raw: Variant in entry.get(kind, []):
+				var row: Dictionary = raw
+				var unit_id := str(row.get("unitId", ""))
+				var unit: Dictionary = units.get(unit_id, {})
+				var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
+				items.append({"cell": 0, "id": unit_id, "link": "rvgk:%s" % box_id,
+					"asset": str(definition.get("faces", {}).get("combat", "")),
+					"label": str(row.get("name", unit_id)), "side": "soviet", "badges": [], "kind": "piece"})
+	return items
+
+
+static func _unit_hex(state: Dictionary, unit_id: String) -> String:
+	if unit_id == "":
+		return ""
+	var unit: Variant = state.get("opening", {}).get("units", {}).get(unit_id)
+	return str((unit as Dictionary).get("hex", "")) if unit is Dictionary else ""
+
+
+## 点卡片上的标记时把对应的盘面格圈出来：预备单位所在格、RVGK 标记格、方面军 HQ 格、弹幕中心格。
+static func link_targets(state: Dictionary, data: Dictionary, link: String) -> Dictionary:
+	var hexes: Array = []
+	if link.begins_with("reserve:"):
+		var side := link.substr(8)
+		var units: Dictionary = state.get("opening", {}).get("units", {})
+		for id: String in units:
+			var unit: Dictionary = units[id]
+			if str(unit.get("side", "")) == side and unit.get("reserve") != null and str(unit.get("hex", "")) != "":
+				hexes.append(str(unit.hex))
+	elif link.begins_with("rvgk:"):
+		hexes.append(CampaignRvgk.marker_hex(state, data, link.substr(5)))
+	elif link.begins_with("barrage:"):
+		var number := int(link.substr(8))
+		for raw: Variant in FrontBarrage.markers(state, data):
+			var marker: Dictionary = raw
+			if int(marker.get("front", 0)) == number:
+				hexes.append(_unit_hex(state, str(marker.get("frontHqId", ""))))
+		var run := FrontBarrage.active(state)
+		if not run.is_empty() and int(run.get("front", 0)) == number:
+			hexes.append(str(run.get("center", "")))
+	elif link.begins_with("front:"):
+		var number := int(link.substr(6))
+		for raw: Variant in FrontBarrage.fronts(state, data):
+			var front: Dictionary = raw
+			if int(front.get("front", 0)) == number:
+				hexes.append(_unit_hex(state, str(front.get("hqId", ""))))
+	var unique: Array = []
+	for hex: String in hexes:
+		if hex != "" and not unique.has(hex):
+			unique.append(hex)
+	var points: Array = []
+	var table: Dictionary = data.view.get("hexLayout", {})
+	for hex: String in unique:
+		var placement := CampaignLayout.layout(table, hex)
+		if not placement.is_empty():
+			points.append({"hex": hex, "x": float(placement.get("x", 0.0)),
+				"y": float(placement.get("y", 0.0)), "scale": float(placement.get("scale", 1.0))})
+	return {"hexes": unique, "points": points}
 
 
 ## 左上格盒：格号、地形、控制方、堆叠数与工事等级。战斗迷雾由棋盘视图处理，不在此投影。

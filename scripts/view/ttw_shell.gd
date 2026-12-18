@@ -251,7 +251,7 @@ func _current_link() -> String:
 
 ## 卡片上的槽位以标记为身份（预备标记、跑道、弹幕…），其余按具体算子 id 选。
 const LINK_ID_PREFIXES := ["reserve:", "reserve-count:", "airstrip:", "kessel-box:",
-	"alert-pool:", "remnant-pool:", "artillery:", "track-", "pax:"]
+	"alert-pool:", "remnant-pool:", "artillery:", "front:", "track-", "pax:"]
 
 
 static func is_link_id(id: String) -> bool:
@@ -278,6 +278,8 @@ static func link_of_id(id: String) -> String:
 		return "remnant:" + id.substr(13)
 	if id.begins_with("artillery:"):
 		return "barrage:" + id.substr(10)
+	if id.begins_with("front:"):
+		return id
 	if id.begins_with("track-"):
 		return "track:" + id.substr(6)
 	if id.begins_with("pax:"):
@@ -1334,9 +1336,11 @@ func _layout_overlay() -> void:
 			var csize := float(data.get("size", 44.0)) * scale
 			node.position = Vector2(float(data.get("x", 0.0)), float(data.get("y", 0.0))) * scale
 			node.size = Vector2(csize, csize)
+			var counter_link := str(data.get("link", ""))
+			if counter_link == "":
+				counter_link = link_of_id(str(data.get("id", "")))
 			var active: bool = str(data.get("id", "")) != "" \
-				and link_of_id(str(data.get("id", ""))) == _current_link() \
-				and _current_link() != ""
+				and counter_link == _current_link() and _current_link() != ""
 			if active and (not data.has("_frame") or not is_instance_valid(data.get("_frame"))):
 				var border := Panel.new()
 				border.mouse_filter = Control.MOUSE_FILTER_IGNORE

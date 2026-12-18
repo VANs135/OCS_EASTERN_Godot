@@ -1,0 +1,164 @@
+{
+  "source": {
+    "library": "data/units_inf_div.json",
+    "note": "TTW 2.4b Alert Units: 三枚警戒营定义各剧本共用（VASSAL sourceId 4011-4013）；02-07 包只带部分或缺失，读取时按缺失补齐（已有条目以包内为准）。"
+  },
+  "definitions": {
+    "land:id:4011": {
+      "name": "Ge 2-3-3 Alert",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4011",
+      "abilities": [
+        "alert_battalion"
+      ],
+      "category": "infantry",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 2,
+        "artRange": 3,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 1,
+        "artRange": 3,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S4 R12 C07.png",
+        "move": "TTW S4 R12 C07B.png"
+      }
+    },
+    "land:id:4012": {
+      "name": "Ge 2-3-3 Mot Alert",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4012",
+      "abilities": [
+        "alert_battalion"
+      ],
+      "category": "infantry",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 2,
+        "artRange": 3,
+        "move": 3,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 1,
+        "artRange": 3,
+        "move": 16,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 3
+      },
+      "moveFaceProfile": {
+        "mobility": "wheel",
+        "allowance": 16
+      },
+      "faces": {
+        "combat": "TTW1 S4 R11 C09.png",
+        "move": "TTW1 S4 R11 C09B.png"
+      }
+    },
+    "land:id:4013": {
+      "name": "Ge 2-2-2 Alert",
+      "side": "axis",
+      "kind": "land",
+      "re": 1,
+      "sourceId": "4013",
+      "abilities": [
+        "alert_battalion"
+      ],
+      "category": "infantry",
+      "hqKind": null,
+      "combatClass": "other",
+      "antiTank": 0,
+      "combatStats": {
+        "attack": 2,
+        "artRange": 2,
+        "move": 2,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveStats": {
+        "attack": 1,
+        "artRange": 2,
+        "move": 4,
+        "barrage": null,
+        "range": null,
+        "aaMod": null,
+        "dropRange": null,
+        "transport": null,
+        "airCombat": null,
+        "bombing": null,
+        "defensiveOnly": false
+      },
+      "moveProfile": {
+        "mobility": "leg",
+        "allowance": 2
+      },
+      "moveFaceProfile": {
+        "mobility": "leg",
+        "allowance": 4
+      },
+      "faces": {
+        "combat": "TTW S4 R12 C01.png",
+        "move": "TTW S4 R12 C01B.png"
+      }
+    }
+  }
+}

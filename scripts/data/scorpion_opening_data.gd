@@ -9,6 +9,7 @@ const SPECIAL_RULES := "res://works/third-winter/data/special-rules.json"
 const SPECIAL_RULES_SCHEMA := "ttw-special-rules-v1"
 const AIR_ARMY_HQ_LIBRARY := "res://works/third-winter/data/air-army-hq.json"
 const AIR_STRIPS_LIBRARY := "res://works/third-winter/data/air-strips.json"
+const ALERT_UNITS_LIBRARY := "res://works/third-winter/data/alert-units.json"
 const AIR_ARMY_HQ_KIND := "air-army-hq"
 const AIR_ARMY_MARKER_SUFFIX := "Air Army HQ Marker"
 const AIR_ARMY_NAME_PATTERN := "(\\d+)(?:st|nd|rd|th)?\\s+Air\\s+Army"
@@ -65,6 +66,9 @@ static func read_for(path: String, scenario_id: String) -> Dictionary:
 	var rvgk_units := _assemble_rvgk_units(document)
 	if not rvgk_units.ok:
 		return rvgk_units
+	var alert_units := _assemble_alert_units(document)
+	if not alert_units.ok:
+		return alert_units
 	var transport := _assemble_transport(document, hexes)
 	if not transport.ok:
 		return transport
@@ -176,8 +180,54 @@ static func _assemble_rvgk_units(document: Dictionary) -> Dictionary:
 	return Result.success(true)
 
 
+## TTW 2.4b：三枚警戒营（VASSAL sourceId 4011–4013）全作共用，02–07 的包里只带了自己抽得到的那几条。
+## 读取时按缺失补齐，package 已带的条目以包内为准（08 自带旧版精简条目，不被覆盖）。
+static func _assemble_alert_units(document: Dictionary) -> Dictionary:
+	var catalog: Variant = document.get("view", {}).get("catalog")
+	if not catalog is Dictionary or not catalog.get("definitions") is Dictionary:
+		return Result.success(true)
+	var loaded := JsonFile.read(ALERT_UNITS_LIBRARY)
+	if not loaded.ok:
+		return loaded
+	var library: Dictionary = loaded.value.document
+	var definitions: Variant = library.get("definitions")
+	if not definitions is Dictionary:
+		return Result.failure("opening_alert_units", "警戒营目录共享库格式无效")
+	catalog.definitions.merge(definitions)
+	return Result.success(true)
+
+
+## 实盘入口（原生桥直接读包 JSON）不经过 read_for 的校验装订，但共享库必须并进同一份文档：
+## RVGK 盒内算子定义、警戒营定义、运输印值与初设、空军集团军标记、专规边界、简易跑道。
+## 与 read_for 共用同一批 _assemble_* 实现，题库与实盘看到同一份数据；可重复调用（幂等）。
+static func attach_shared_libraries(document: Dictionary) -> Dictionary:
+	if not document.get("view") is Dictionary or not document.get("opening") is Dictionary:
+		return Result.success(true)
+	var hexes: Dictionary = {}
+	for hex: Variant in document.get("hexIds", []):
+		if hex is String:
+			hexes[hex] = true
+	var rvgk_units := _assemble_rvgk_units(document)
+	if not rvgk_units.ok:
+		return rvgk_units
+	var alert_units := _assemble_alert_units(document)
+	if not alert_units.ok:
+		return alert_units
+	var transport := _assemble_transport(document, hexes, true)
+	if not transport.ok:
+		return transport
+	var markers := _assemble_map_markers(document, hexes)
+	if not markers.ok:
+		return markers
+	var special := attach_special_rules(document)
+	if not special.ok:
+		return special
+	return _assemble_airstrips(document)
+
+
 ## 运输印值共用，初设点数由各剧本核对稿给出。旧存档读回自己的已落子状态。
-static func _assemble_transport(document: Dictionary, hexes: Dictionary) -> Dictionary:
+## `allow_existing` 给运行时装订用：已装订过的文档（read_for 产物）跳过已落的运输初设，不报错。
+static func _assemble_transport(document: Dictionary, hexes: Dictionary, allow_existing: bool = false) -> Dictionary:
 	var catalog: Variant = document.get("view", {}).get("catalog")
 	if not catalog is Dictionary or not catalog.get("definitions") is Dictionary:
 		return Result.success(true)
@@ -197,7 +247,11 @@ static func _assemble_transport(document: Dictionary, hexes: Dictionary) -> Dict
 		var row: Dictionary = issued[index]
 		var definition: Dictionary = catalog.definitions.get(row.definition, {})
 		var id := "transport:setup:%d" % (index + 1)
-		if definition.get("kind") != "transport" or not hexes.has(row.hex) or units.has(id):
+		if definition.get("kind") != "transport" or not hexes.has(row.hex):
+			return Result.failure("opening_transport", "运输初设的印值、格号或编号无效：%s %s" % [document.scenarioId, row.hex])
+		if units.has(id):
+			if allow_existing:
+				continue
 			return Result.failure("opening_transport", "运输初设的印值、格号或编号无效：%s %s" % [document.scenarioId, row.hex])
 		units[id] = {"side": definition.side, "definition": row.definition, "hex": row.hex,
 			"kind": "transport", "combat": false, "attackCapable": false, "mode": "move",
