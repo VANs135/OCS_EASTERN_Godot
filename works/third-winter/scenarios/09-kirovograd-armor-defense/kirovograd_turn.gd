@@ -21,6 +21,7 @@ const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.
 const CampaignAgs := preload("res://works/third-winter/rules/campaign_ags.gd")
 const FormationHold := preload("res://works/third-winter/rules/formation_hold.gd")
 const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
+const CampaignHedgehogs := preload("res://works/third-winter/rules/campaign_hedgehogs.gd")
 
 const TYPE_REFIT := "complete-refit"
 const TYPE_ARRIVAL := "place-arrival"
@@ -73,6 +74,13 @@ static func _apply_action(state: Dictionary, actor: String, action: Dictionary, 
 	# OCS v4.3 §4.8a — 超堆叠拥有者自选消灭单位至 10 RE；增援阶段除外。
 	if kind == TTWStacking.TYPE_REDUCE:
 		return TTWStacking.reduce_overstack(state, actor, action)
+	# OCS 4.8a 移动段收口：战役层自选消灭超堆叠战斗单位（09 走同一 CampaignMovement）。
+	if str(state.get("cursor", {}).get("phase", "")) == "movement" \
+			and kind == CampaignMovement.TYPE_DISCARD_OVERSTACK:
+		return CampaignMovement.apply(state, actor, action, data)
+	# TTW 1.1b + OCS 16.0b–c：移动阶段构筑/拆除环形工事。
+	if kind == CampaignHedgehogs.TYPE:
+		return CampaignHedgehogs.apply(state, actor, action, data)
 	var phase := str(state.get("cursor", {}).get("phase", ""))
 	if kind == TYPE_MOVE and phase != "movement":
 		return Result.failure("movement_phase", "当前不是移动阶段")

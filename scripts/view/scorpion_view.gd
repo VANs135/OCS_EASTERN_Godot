@@ -39,6 +39,7 @@ const AirTransport := preload("res://works/third-winter/rules/air_transport.gd")
 const GroundModeActions := preload("res://works/third-winter/rules/ground_mode_actions.gd")
 const GroundActivity := preload("res://works/third-winter/rules/ground_activity.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/front_barrage_markers.gd")
+const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏军"}
 const PHASE_NAMES := {
@@ -315,7 +316,7 @@ static func _project_phase(record: Dictionary, selection: Dictionary, data: Dict
 		"stack": _stack(selection, stacks, entries), "stacking": [],
 		"unitId": unit_id, "unitIds": unit_ids, "hex": picked_hex, "route": [],
 		"actions": actions, "menu": _menu_keys(menu_entries(state, viewer if state.get("reroll") is Dictionary else actor, selection, data), revision),
-		"ended": state.get("victory") != null,
+		"ended": state.get("victory") != null, "victory": state.get("victory"),
 		"turnNumber": int(state.turn.number), "phasingSide": str(state.cursor.phasing),
 		"transportStock": transport_stock(state.get("units", {}), viewer, data),
 		"breakdownStock": breakdown_stock(state.get("units", {}), state.get("pieces", []), data),
@@ -1543,6 +1544,7 @@ static func menu_entries(state: Dictionary, side: String, selection: Dictionary,
 	_append_kessel_rows(state, side, selection, data, menu)
 	_append_engage_menu(state, side, selection, data, menu)
 	_append_hedgehog_menu(state, side, selection, data, menu)
+	_append_overstack_menu(state, side, selection, menu)
 	_append_airfield_menu(state, side, selection, data, menu)
 	_append_combat_menu(state, side, data, menu)
 	_append_barrage_menu(state, side, selection, data, menu)
@@ -2349,6 +2351,74 @@ static func _append_hedgehog_menu(state: Dictionary, side: String, selection: Di
 
 ## OCS 13.2c — 8T 可以从多个补给站拼：先枚单一来源，再列至多三源的组合，
 ## 每条只带真实存在的 Token 份额；规则层仍按 `payments` 总额复核。
+## OCS 4.8a — 超堆叠格的拥有者自选消灭同格本方战斗单位，一次消灭量须使该格 ≤10 RE。
+## 增援阶段按 13.6 无超堆叠限制，不给入口；组合按当前 RE 枚举到刚好覆盖超出的部分为止。
+static func _append_overstack_menu(state: Dictionary, side: String, selection: Dictionary,
+		menu: Array) -> void:
+	var cursor: Dictionary = state.get("cursor", {})
+	var phase := str(cursor.get("phase", ""))
+	if phase == "" or phase == "reinforcement" or str(cursor.get("phasing", "")) != side:
+		return
+	var hex_id := str(selection.get("hex", ""))
+	if hex_id.is_empty():
+		var selected := _selected_unit_id(selection)
+		if not selected.is_empty():
+			hex_id = str(state.get("units", {}).get(selected, {}).get("hex", ""))
+	if hex_id.is_empty():
+		return
+	var units: Dictionary = state.get("units", {})
+	var fighters: Array = []
+	var total := 0.0
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) != hex_id:
+			continue
+		if unit.get("deadPile") == true or unit.get("combat") != true:
+			continue
+		var re := maxf(0.0, float(unit.get("printedRe", 0.0)) - int(unit.get("stepsLost", 0)))
+		if re <= 0.0:
+			continue
+		fighters.append({"id": id, "re": re})
+		total += re
+	if total <= float(TTWStacking.limit()):
+		return
+	var excess := total - float(TTWStacking.limit())
+	var combos: Array = []
+	_overstack_combos(fighters, excess, 0, [], 0.0, combos)
+	for combo: Array in combos:
+		var ids: Array = []
+		var labels: Array = []
+		var removed := 0.0
+		for row: Dictionary in combo:
+			ids.append(str(row.id))
+			labels.append(_tail(str(row.id)))
+			removed += float(row.re)
+		menu.append({"label": "超堆叠消灭 · 格 %s：%s（-%s RE）" % [
+			hex_id, "/".join(labels), _re_label(removed)], "group": "超堆叠",
+			"actions": [{"type": TTWStacking.TYPE_REDUCE, "hex": hex_id, "unitIds": ids}]})
+
+
+static func _overstack_combos(fighters: Array, excess: float, start: int, chosen: Array,
+		removed: float, out: Array) -> void:
+	if removed + 0.0001 >= excess:
+		out.append(chosen.duplicate())
+		return
+	if out.size() >= 24 or start >= fighters.size():
+		return
+	for index in range(start, fighters.size()):
+		var row: Dictionary = fighters[index]
+		chosen.append(row)
+		_overstack_combos(fighters, excess, index + 1, chosen,
+			removed + float(row.re), out)
+		chosen.pop_back()
+		if out.size() >= 24:
+			return
+
+
+static func _re_label(value: float) -> String:
+	return str(int(value)) if absf(value - roundf(value)) < 0.0001 else str(snappedf(value, 0.01))
+
+
 static func _append_hedgehog_build_rows(menu: Array, hex_id: String, worker_ids: Array, sources: Array) -> void:
 	var usable: Array = []
 	for source: Dictionary in sources:

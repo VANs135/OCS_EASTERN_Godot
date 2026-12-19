@@ -693,9 +693,22 @@ func _rebuild_footer() -> void:
 	var center := "%s · %s" % [str(SIDE_NAMES.get(actor, actor)), phase]
 	if flight != "" and flight != "正常":
 		center += " · 飞行%s" % flight
+	var bridgehead: Variant = status.get("bridgehead")
+	if bridgehead is Dictionary and not (bridgehead as Dictionary).is_empty():
+		center += " · 桥头堡 %s/%s RE" % [
+			_number_text(float(bridgehead.get("remaining", 0.0))),
+			_number_text(float(bridgehead.get("limit", 0.0)))]
 	_footer_center.text = center
 	var vp := int(status.get("vp", 0))
-	_footer_right.text = "VP 苏联 %+d" % vp
+	var victory: Variant = view.get("victory")
+	var ended := bool(view.get("ended", false)) or (victory is Dictionary and not (victory as Dictionary).is_empty())
+	if ended and victory is Dictionary and (victory as Dictionary).has("vp"):
+		vp = int((victory as Dictionary).get("vp", vp))
+	var show_vp := true
+	if ended and victory is Dictionary and not (victory as Dictionary).has("vp") \
+			and not (victory as Dictionary).has("outcome"):
+		show_vp = false
+	_footer_right.text = "VP 苏联 %+d" % vp if show_vp else ""
 	_footer_left.tooltip_text = ""
 	_footer_center.tooltip_text = "飞行%s" % flight if flight != "" else ""
 	_layout_footer()
@@ -844,6 +857,23 @@ func _rebuild_chips() -> void:
 			air_chip.add_theme_color_override("font_color", TITLE)
 		_chip_box.add_child(air_chip)
 		_left_chips.append(air_chip)
+	# TTW 3.3b：苏军增援阶段拉方面军边界，入口放左侧按钮带；草稿态时按钮文字切为提示。
+	var boundary: Variant = view.get("frontBoundaryControl")
+	if boundary is Dictionary and not (boundary as Dictionary).is_empty():
+		var frame: Dictionary = view.get("frame", {}) if view.get("frame") is Dictionary else {}
+		var hint := str(frame.get("frontBoundaryHint", ""))
+		var boundary_key := str((boundary as Dictionary).get("key", ""))
+		var boundary_label := str((boundary as Dictionary).get("label", ""))
+		var boundary_chip := _make_button(hint if hint != "" else boundary_label, 28, 11)
+		boundary_chip.set_meta("chip_width", 200.0)
+		boundary_chip.focus_mode = Control.FOCUS_NONE
+		boundary_chip.tooltip_text = boundary_label
+		boundary_chip.pressed.connect(_on_chip_pressed.bind(boundary_key))
+		if hint != "":
+			boundary_chip.add_theme_stylebox_override("normal", _style(SELECTED, Color(1, 1, 1, 0.95), 2, 2))
+			boundary_chip.add_theme_color_override("font_color", TITLE)
+		_chip_box.add_child(boundary_chip)
+		_left_chips.append(boundary_chip)
 	var refit: Variant = view.get("airRefit")
 	if refit is Dictionary:
 		for raw: Variant in (refit as Dictionary).get("bases", []):
@@ -886,7 +916,8 @@ func _layout_chips() -> void:
 		left_y += 46.0
 	for raw: Variant in _left_chips:
 		var left_button: Button = raw
-		left_button.size = Vector2(124, 28)
+		var left_width := float(left_button.get_meta("chip_width", 124.0))
+		left_button.size = Vector2(left_width, 28)
 		left_button.position = Vector2(8.0, left_y)
 	left_y = TOP + 8.0
 	_chip_box.position = Vector2.ZERO
@@ -954,6 +985,8 @@ func _rebuild_sheet() -> void:
 			_fill_refit_sheet(content, box, sheet_data)
 		"combat":
 			_fill_combat_sheet(content, sheet_data)
+		"result":
+			_fill_result_sheet(content, sheet_data)
 		"initiative":
 			_fill_initiative_sheet(content, sheet_data)
 		"actions":
@@ -961,6 +994,12 @@ func _rebuild_sheet() -> void:
 
 
 func _determine_sheet() -> Dictionary:
+	var victory: Variant = view.get("victory")
+	var ended := bool(view.get("ended", false)) \
+		or (victory is Dictionary and not (victory as Dictionary).is_empty())
+	if ended:
+		return {"kind": "result", "title": "终局 5.0", "closable": false,
+			"victory": victory if victory is Dictionary else {}}
 	var refit: Variant = view.get("airRefit")
 	if refit is Dictionary and _refit_base != "":
 		var base := _refit_base_entry()
@@ -989,7 +1028,7 @@ const SHEET_HIDDEN_ACTION_TYPES := {
 	"recall-ste": true, "deploy-ste": true,
 	"deploy-campaign-ferry": true, "remove-campaign-ferry": true,
 	"repair-campaign-volga-bridge": true, "ferry-campaign-supply": true,
-	"work-campaign-airfield": true,
+	"work-campaign-airfield": true, "work-campaign-hedgehog": true,
 	"place-campaign-kampfgruppe": true, "recall-campaign-kampfgruppe": true,
 	"relocate-campaign-hq": true, "place-campaign-aircraft": true,
 	"base-aircraft": true, "place-setup-alert": true, "choose-setup-loss": true,
@@ -1157,6 +1196,50 @@ func _fill_combat_sheet(content: VBoxContainer, sheet_data: Dictionary) -> void:
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.pressed.connect(_send_row.bind(row_data))
 		content.add_child(button)
+
+
+func _fill_result_sheet(content: VBoxContainer, sheet_data: Dictionary) -> void:
+	var info: Dictionary = sheet_data.get("victory", {})
+	var status: Dictionary = view.get("status", {}) if view.get("status") is Dictionary else {}
+	if info.is_empty():
+		content.add_child(_label("对局已结束", 11, TEXT))
+		return
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 6)
+	content.add_child(grid)
+	var outcome := str(info.get("winner", info.get("outcome", "")))
+	var outcome_text := "平局" if outcome == "draw" else "%s胜" % str(SIDE_NAMES.get(outcome, outcome))
+	grid.add_child(_label("结果", 11, MUTED))
+	grid.add_child(_label(outcome_text, 11, TITLE))
+	var level := str(info.get("level", info.get("degree", "")))
+	if level != "":
+		grid.add_child(_label("等级", 11, MUTED))
+		grid.add_child(_label(str({"major": "大胜", "minor": "小胜", "draw": "平局"}.get(level, level)), 11, TEXT))
+	if info.has("vp"):
+		grid.add_child(_label("VP", 11, MUTED))
+		grid.add_child(_label("苏联 %+d" % int(info.get("vp", 0)), 11, TEXT))
+	elif info.has("outcome") and status.has("vp"):
+		grid.add_child(_label("VP", 11, MUTED))
+		grid.add_child(_label("苏联 %+d" % int(status.get("vp", 0)), 11, TEXT))
+	if info.has("sovietVp") or info.has("axisVp"):
+		grid.add_child(_label("分项", 11, MUTED))
+		grid.add_child(_label("苏 %d · 轴 %d" % [int(info.get("sovietVp", 0)),
+			int(info.get("axisVp", 0))], 11, TEXT))
+	var turn := int(info.get("turn", status.get("turn", 0)))
+	if turn > 0:
+		grid.add_child(_label("回合", 11, MUTED))
+		grid.add_child(_label(str(turn), 11, TEXT))
+	var reason := str(info.get("reason", ""))
+	if reason != "":
+		grid.add_child(_label("原因", 11, MUTED))
+		grid.add_child(_label(str({"april-mud": "四月泥泞", "turn-limit": "回合终了",
+			"evacuation": "撤离结算"}.get(reason, reason)), 11, TEXT))
+
+
+func _number_text(value: float) -> String:
+	return str(int(roundf(value))) if absf(value - roundf(value)) < 0.001 else str(snappedf(value, 0.1))
 
 
 func _fill_initiative_sheet(content: VBoxContainer, sheet_data: Dictionary) -> void:
@@ -1630,6 +1713,12 @@ func _close_card() -> void:
 
 
 func _on_chip_pressed(key: String) -> void:
+	# 方面军边界拉线：按钮发 apply，会话进入拉线态后两次点格由盘面处理。
+	if key.begins_with("front-boundary:begin:"):
+		close_menu()
+		requested.emit({"kind": "apply", "key": key,
+			"revision": int(view.get("revision", 0))})
+		return
 	_refit_base = key
 	_refit_piece = ""
 	var base := _refit_base_entry()

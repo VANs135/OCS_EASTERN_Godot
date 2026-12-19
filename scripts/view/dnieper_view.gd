@@ -43,6 +43,8 @@ const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd
 const CampaignKherson := preload("res://works/third-winter/rules/campaign_kherson_ferry.gd")
 const CampaignKessel := preload("res://works/third-winter/rules/campaign_kessel.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
+const CampaignHedgehogs := preload("res://works/third-winter/rules/campaign_hedgehogs.gd")
+const CampaignBridgehead := preload("res://works/third-winter/rules/campaign_bridgehead.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 
@@ -845,7 +847,22 @@ static func _status(state: Dictionary, data: Dictionary, viewer: String, label: 
 	var flight := str((weather as Dictionary).get("flight", first.get("flight", ""))) if weather is Dictionary else str(first.get("flight", ""))
 	return {"date": date.replace("-", "."), "turn": turn, "turns": turns,
 		"ground": ground, "flight": flight, "actor": viewer, "phase": label,
+		"bridgehead": {"remaining": CampaignBridgehead.remaining(state, turn),
+			"limit": CampaignBridgehead.PER_TURN_RE} if CampaignBridgehead.enabled(state) else {},
 		"vp": CampaignVictory.score(state)}
+
+
+## TTW 1.1b + OCS 16.0b–c：移动阶段按选中静止作业单位给环形工事构筑/拆除行。
+static func _campaign_hedgehog_rows(state: Dictionary, data: Dictionary, selection: Dictionary,
+		viewer: String, revision: int, prefix: String) -> Array:
+	var rows := []
+	for option: Dictionary in CampaignHedgehogs.options(state, data, viewer, selection):
+		var action: Dictionary = option.action
+		var hex_id := str(action.get("hex", ""))
+		var op := str(action.get("operation", ""))
+		rows.append({"key": "%s:%d:hedgehog:%s:%s:%d" % [prefix, revision, op, hex_id, rows.size()],
+			"label": str(option.label), "actions": [action]})
+	return rows
 
 
 ## 15.1 机场整备：每个可选基地/离图盒带待整备飞机图与费用、名额。
@@ -1471,6 +1488,7 @@ static func context_actions(record: Dictionary, data: Dictionary, selection: Dic
 				rows.append(row)
 		rows.append_array(_kessel_free_rows(state, data, ctx, revision))
 		rows.append_array(_airfield_work_rows(state, data, ctx, revision, viewer))
+		rows.append_array(_campaign_hedgehog_rows(state, data, ctx, viewer, revision, "ctx"))
 	if hex == CampaignKherson.WEST or hex == CampaignKherson.EAST:
 		rows.append_array(_ferry_supply_rows(state, data, viewer, revision))
 	return rows
@@ -1881,6 +1899,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			if phasing == "axis":
 				rows.append_array(_kessel_free_rows(state, data, selection, revision))
 			rows.append_array(_airfield_work_rows(state, data, selection, revision, phasing))
+			rows.append_array(_campaign_hedgehog_rows(state, data, selection, phasing, revision, "action"))
 			rows.append_array(DnieperMenu._air_launch_rows(state, data, viewer, str(selection.get("hex", "")), revision))
 		if str(state.get("movementSegment", "")) == "breakout":
 			rows.append({"key": "action:%d:breakout-close" % revision, "label": "结束突破段（6.0）",

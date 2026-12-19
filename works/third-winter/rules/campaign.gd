@@ -52,6 +52,7 @@ const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_a
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
+const CampaignHedgehogs := preload("res://works/third-winter/rules/campaign_hedgehogs.gd")
 const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const TTWStacking := preload("res://works/third-winter/rules/stacking.gd")
 
@@ -435,6 +436,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 2.2h：轴心在移动阶段修/降空军基地或简易跑道；阶段判定在模块内。
 	if kind == CampaignAirfieldWork.TYPE:
 		return CampaignAirfieldWork.apply(state, actor, action, data)
+	# TTW 1.1b + OCS 16.0b–c：移动阶段构筑/拆除环形工事（战役态适配层，阶段与上限在模块内）。
+	if kind == CampaignHedgehogs.TYPE:
+		return CampaignHedgehogs.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "setup":
 		return CampaignSetup.apply(state, actor, action, data)
 	if str(cursor.get("phase", "")) == "aircraft-refit":
