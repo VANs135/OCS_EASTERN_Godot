@@ -23,6 +23,14 @@
 5. ~~专规 4.0 整节都是可选规则~~（2026-12-14 核对原文后改写：4.1–4.4 已全部实现为开局前勾选、默认关）。4.1 Operation Margarethe（可选部队进场；部队真正上场时给苏军 +2 VP，Lvov 或西缘 10 格内；01/02/03/05 包内 `optional: "4.1"` 数据齐）、4.2 Jansen 1T 编队加油、4.3 第聂伯桥头堡（每回合 6 步兵 RE、跨伏尔加级「All」、战斗值 1/4）、4.4 山地单位 AR+1（`SpecialRules.mountain_ar_bonus` 接战役战斗）。4.2 的开关随 `opening.optionalRules` 带进 08/09 开局状态。剩下只有 4.5 指向的 21.2 / HR-7，并入第 4 项。
 6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
 
+### 2026-12-20 初设自由项改造后遗留
+
+- **全量回归未最终收尾**：`44648d7` 已推送（01–03 初设右侧改为只列自由初设项 + `setupChoices`）。受影响 9 个用例模块共 538 项断言全绿；全量 runner 因耗时较长未完整跑完，下一次按 `run-tests.ps1`（设 `OCS_SAVE_TEST_DIR`）补跑后更新基线。直接无参跑 `tests/runner.gd` 时 `opening_data_cases` 会因缺 08 数据包参数变红，属调用方式问题。
+- **02/03 自由初设 UI 待实盘验收**：01 的苏 5 SP、轴心 2 SP / 5 Hedgehog / 12 Truck / 14 Wagon 已通过探针验证选格与落位；02（10 SP / 10 Truck / 10 Wagon）与 03（`Sov 76 AA Div`）只跑了数据与规则落位探针，尚未做真实界面点击验收。
+- **01/02 要塞池是否进自由初设待确认**：01 `Rum Fortress`、02 `Ge Fortress 1–8` + `Rum Fortress` 仍未放入 `setupChoices`，2.4a 的 available 池是否应自由初设待定。
+- **03 `Sov 76 AA Div`（`land:id:2456`）数据卫生**：已补入 03 catalog 与 `setupChoices`，`read_for` 通过；catalog/fingerprint 一致性尚未单独补测。
+- **3.4b 回收**：用户后续自行实机测试，暂不记为缺陷。
+
 ### 2026-12-18 复核新增（按清单修正）
 
 7. ~~**[G14] 战役层 20.0 拆分没有接**~~（2026-12-18 **已结清**）。01–07/09 的 `axis-breakdowns` / `soviet-breakdowns` 辅助卡是空壳（`empty.call()`），`view` 没有 `breakdownRows` / `breakdownParents`，`catalog` 没有 `counters` / `faces`；战役层没有拆出/吸收动作，战后推进与战后撤退两个窗口也没接；01/02/03/05/06/07/09 各包只自带 1–6 个拆分定义（13 个拆分算子不全）。
