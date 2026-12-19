@@ -42,6 +42,12 @@
 
 验证（2026-12-18）：`third_winter_campaign_breakdown_cases` 86 → 126/126（新增双方窗口/会话席位、拆分卡 linkTargets、一次拆两枚+预备守方、09 窗口阻塞与席位用例）；回归批次全绿：`breakdown_cases` 29、`breakdown_advance_cases` 16、`breakdown_retreat_cases` 11、`dnieper_menu_cases` 26、`dnieper_combat_cases` 116、`dnieper_movement_cases` 75、`dnieper_phase_cases` 13、`dnieper_campaign_cases` 76、`dnieper_reaction_cases` 41、`dnieper_session_cases` 24、`dnieper_exploitation_cases` 12、`dnieper_cleanup_cases` 42、`dnieper_retreat_delegation_cases` 8、`scenario_09_work_cases` 163、`scenario_09_open_smoke_cases` 14、`third_winter_dnieper_cases` 7、`third_winter_scenario1_wiring_cases` 46、`third_winter_off_map_air_cases` 12、`dnieper_reinforcement_cases` 31、`third_winter_rumania_air_box_cases` 29、`opening_data_cases` 25、`campaign_posture_cases` 38、`third_winter_campaign_air_operations_cases` 84、`dnieper_supply_stage_cases` 33、`dnieper_supply_phase_cases` 44、`dnieper_overrun_cases` 38、`dnieper_reserve_cases` 41、`dnieper_steps_cases` 18、`dnieper_initiative_cases` 38；四道门禁 exit 0：check-layers、check-scenarios、check-master-discipline、check-judgements。
 
+### 2026-12-19 对 885146a 的 review 追加（已结清）
+
+17. **吸收窗口席位切到非行动方后该方 roster / actions 全空**（已结清）。F1 把窗口交给非行动方后（如苏军移动阶段收口 → `breakdownAbsorb.side = axis`，`cursor.phasing` 仍是 `soviet`），`dnieper_view._roster` 仍按 `CampaignMovement.acting_side(cursor) != viewer` 早退，`_actions` 没有 `breakdownAbsorb` 分支且按阶段行动方过滤，窗口方投影得 `roster=0 actions=0`（非窗口方苏军反而 roster=469 actions=1）。修法：`_actions` 在 `capturePending` 之后加 `breakdownAbsorb` 分支——只窗口方拿与右键菜单同形的 `DnieperMenu._breakdown_absorb_rows` 吸收行，另一方返回空（1v1 席位隔离：既看不到吸收窗口，也不给阶段行）；`_roster` 在窗口期按 viewer 隔离——窗口方（即使不是本阶段行动方）投影本方名册，另一方返回空；`project()` 在窗口期屏蔽 `_fortress_rows` / `_front_assignments` 追加行（与 `capturePending` 同序）。`local_session._actor()` / `KirovogradView.decision_side` 本就把席位交给窗口方，热座与 1v1 同一投影口径。
+
+验证（2026-12-19）：`third_winter_campaign_breakdown_cases` 126 → 138/138（新增双方窗口两段投影隔离：苏军收口时苏军有吸收行+名册、轴心全空；切到轴心后轴心得吸收行+仅 axis 名册+右键吸收行、苏军全空；09 `KirovogradView.project` 同口径）；探针 `probe_window_ui.gd`：`window side=axis / axis roster=319 actions=1 / sov roster=0 actions=0 / menu on D26.4 rows=1`；回归批次 30 模块 1288/1288 全绿；四道门禁 exit 0：check-layers、check-scenarios、check-master-discipline、check-judgements。
+
 ## 二、观察项的核对结论（2026-12-13）
 
 三项都查过代码链路，修法与断言写在 `D:\OCS\备忘录\2026-12-13-第三冬观察项修正TODO.md`；三项现已全部结清（07 苏军无补员／轴心 1 Pax+AR5 Eq、桥层两层、seam 补值）。

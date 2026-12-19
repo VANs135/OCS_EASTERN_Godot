@@ -281,6 +281,19 @@ static func _check_both_sides_window(expect: Callable, data: Dictionary) -> void
 	if not (window is Dictionary):
 		return
 	expect.call(str(record.state.cursor.phase) == "movement", "双方窗口未清不推进阶段")
+	# 1v1 席位隔离：窗口在谁手上，只有谁的投影能看到吸收窗口（名册 + 吸收行）。
+	var pre_soviet := DnieperView.project(record, {}, data, "soviet")
+	var pre_soviet_absorbs := 0
+	for row: Dictionary in (pre_soviet.get("actions", []) as Array):
+		for action: Variant in (row.get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == CampaignBreakdown.TYPE_ABSORB:
+				pre_soviet_absorbs += 1
+	expect.call(pre_soviet_absorbs >= 1, "窗口归收口方苏军时苏军投影列出吸收行")
+	expect.call(not (pre_soviet.get("roster", []) as Array).is_empty(), "窗口归收口方苏军时苏军名册非空")
+	var pre_axis := DnieperView.project(record, {}, data, "axis")
+	expect.call((pre_axis.get("actions", []) as Array).is_empty()
+		and (pre_axis.get("roster", []) as Array).is_empty(),
+		"1v1 隔离：窗口归苏军时轴心投影无动作无名册")
 	var opened := LocalSession.open(data, 1.0)
 	if opened.ok:
 		var session: RefCounted = opened.value
@@ -301,6 +314,35 @@ static func _check_both_sides_window(expect: Callable, data: Dictionary) -> void
 		var session_axis: RefCounted = opened.value
 		session_axis._record["state"] = record.state
 		expect.call(str(session_axis._actor()) == "axis", "会话席位跟到窗口方轴心")
+	# 1v1 席位隔离：窗口切到轴心（非行动方）后，只有轴心投影出窗口，苏军投影全空。
+	var axis_projection := DnieperView.project(record, {}, data, "axis")
+	var axis_absorb_row := {}
+	for row: Dictionary in (axis_projection.get("actions", []) as Array):
+		for action: Variant in (row.get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == CampaignBreakdown.TYPE_ABSORB \
+					and str((action as Dictionary).get("parentId", "")) == axis_parent:
+				axis_absorb_row = row
+	expect.call(not axis_absorb_row.is_empty(), "窗口切到轴心后轴心投影给出吸收行")
+	var axis_roster: Array = axis_projection.get("roster", [])
+	expect.call(not axis_roster.is_empty(), "窗口切到轴心后轴心名册非空")
+	var axis_only := true
+	for entry: Dictionary in axis_roster:
+		if str(entry.get("side", "")) != "axis":
+			axis_only = false
+	expect.call(axis_only, "吸收窗口名册只投影窗口方算子")
+	var soviet_projection := DnieperView.project(record, {}, data, "soviet")
+	expect.call((soviet_projection.get("actions", []) as Array).is_empty(),
+		"1v1 隔离：窗口归轴心时苏军投影不给任何动作（含吸收行与阶段行）")
+	expect.call((soviet_projection.get("roster", []) as Array).is_empty(),
+		"1v1 隔离：窗口归轴心时苏军投影不排名册")
+	var axis_menu := DnieperMenu.build(record.state, {}, data, "axis",
+		str(record.state.opening.units[axis_parent].hex), "", int(record.revision))
+	var axis_menu_absorbs := 0
+	for row: Dictionary in axis_menu:
+		for action: Variant in (row.get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == CampaignBreakdown.TYPE_ABSORB:
+				axis_menu_absorbs += 1
+	expect.call(axis_menu_absorbs >= 1, "窗口切到轴心后轴心右键菜单给出吸收行")
 	var soviet_again := _submit(record, data, "soviet", {"type": CampaignBreakdown.TYPE_ABSORB,
 		"parentId": axis_parent, "breakdownId": axis_child})
 	expect.call(not soviet_again.ok, "窗口切到轴心后苏军不能再吸收")
@@ -647,6 +689,24 @@ static func _check_09(expect: Callable, data: Dictionary) -> void:
 	expect.call(KirovogradView.decision_side(state) == "soviet", "09：吸收窗口席位跟到窗口方苏军")
 	expect.call(KirovogradView.decision_side({"breakdownAbsorb": {"side": "axis", "obligations": []},
 		"cursor": {"phase": "movement", "phasing": "soviet"}}) == "axis", "09：窗口方为轴心时席位切到轴心")
+	# 09 走同一投影：窗口归苏军时苏军拿吸收窗口（名册 + 吸收行），轴心投影全空。
+	var view_state: Dictionary = state.duplicate(true)
+	view_state["kind"] = "playing"
+	if not view_state.has("units"):
+		view_state["units"] = view_state.opening.units
+	var view_record := {"state": view_state, "revision": 1}
+	var soviet_view := KirovogradView.project(view_record, {}, data, "soviet")
+	var soviet_absorbs := 0
+	for row: Dictionary in (soviet_view.get("actions", []) as Array):
+		for action: Variant in (row.get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == CampaignBreakdown.TYPE_ABSORB:
+				soviet_absorbs += 1
+	expect.call(soviet_absorbs >= 1, "09：窗口方苏军投影列出吸收行")
+	expect.call(not (soviet_view.get("roster", []) as Array).is_empty(), "09：窗口方苏军名册非空")
+	var axis_view := KirovogradView.project(view_record, {}, data, "axis")
+	expect.call((axis_view.get("actions", []) as Array).is_empty()
+		and (axis_view.get("roster", []) as Array).is_empty(),
+		"09：1v1 隔离——非窗口方轴心投影无动作无名册")
 	var blocked := KirovogradTurn.apply(state.duplicate(true), "soviet", {"type": CampaignBreakdown.TYPE_DETACH,
 		"parentId": parent_id, "definitions": [definition]}, data)
 	expect.call(not blocked.ok and blocked.errorCode == "breakdown_absorb_pending",

@@ -729,7 +729,7 @@ menu.tscn
 1. **单一状态写入口**：`CommandLog.accept_command` 是唯一把草稿变成新 `record` 的地方；规则模块只接收并返回 `state`，不直接持有记录。
 2. **拒绝不改局面**：校验失败在 `apply` 之前返回；`apply` 收到的也是 `state.duplicate(true)`，失败即丢弃。同 `id` 重试返回 `duplicate=true` 的旧回执，不重放。
 3. **随机可复现**：`rng.gd` 的 `drawCount` 随命令递增，`record.rng` 存档后可回放；同一次检定连续掷骰合并成一条 `preTurnRolls`。
-4. **观察方投影**：`project(viewer)` 负责裁剪对方盒区与隐藏信息；`_actor()` 在反应阶段切到非行动方（OCS 2.2）。
+4. **观察方投影**：`project(viewer)` 负责裁剪对方盒区与隐藏信息；`_actor()` 在反应阶段切到非行动方（OCS 2.2），阶段末吸收窗口（20.0d）把席位交给窗口方（`breakdownAbsorb.side`，双方义务都进窗时先收口方、清完切另一方）。窗口期按 viewer 做 1v1 隔离：只窗口方的投影带吸收行（`_actions` → `DnieperMenu._breakdown_absorb_rows`）与本方名册，非窗口方 `actions`/`roster` 均为空。
 5. **数据边界**：外部 JSON 从 `unknown` 进入导入层，形状/唯一性/引用校验后才归一；印刷格号与运行时键分开（`S5.16`→`s5.16`、`D14.03`→`D14.3`）。
 
 ## 7. 已知结构性问题

@@ -109,10 +109,11 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			if str(row.get("hex", "")) == selected_hex:
 				stack.append(row)
 	var actions := _actions(record, data, selection, viewer, rebuild)
-	# 夺取窗口期间只留分配行，其它阶段行不加（会话层同样会拒）。
+	# 夺取窗口/吸收窗口期间只留窗口行，其它阶段行不加（会话层同样会拒）。
 	var capture_queue: Variant = state.get("capturePending")
 	var capture_blocked: bool = capture_queue is Array and not (capture_queue as Array).is_empty()
-	if not capture_blocked:
+	var absorb_blocked: bool = state.get("breakdownAbsorb") is Dictionary
+	if not capture_blocked and not absorb_blocked:
 		actions.append_array(_fortress_rows(state, data, viewer, selection, int(record.revision)))
 		actions.append_array(_front_assignments(state, data, viewer, unit_id, int(record.revision)))
 	var rvgk_boxes: Dictionary = CampaignRvgk.contents(state, data, viewer)
@@ -951,10 +952,18 @@ static func _roster(state: Dictionary, data: Dictionary, viewer: String) -> Arra
 	var cursor: Dictionary = state.get("cursor", {})
 	var phase := str(cursor.get("phase", ""))
 	var assigning := FrontBarrage.assignment_window(state, viewer)
+	# OCS 20.0d：阶段末吸收窗口按 1v1 席位隔离——窗口方（可能不是本阶段行动方）
+	# 投影本方名册，另一方不排名册。
+	var absorb: Variant = state.get("breakdownAbsorb")
+	var window_side := str((absorb as Dictionary).get("side", "")) if absorb is Dictionary else ""
+	if absorb is Dictionary and window_side != viewer:
+		return []
 	if phase == "setup":
 		var done: Dictionary = state.get("setup", {}).get("done", {})
 		if bool(done.get(viewer, false)):
 			return []
+	elif absorb is Dictionary and window_side == viewer:
+		pass
 	elif phase in ["movement", "reaction", "combat", "exploitation"]:
 		if CampaignMovement.acting_side(cursor) != viewer:
 			return []
@@ -1526,6 +1535,13 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 	var capture_pending: Variant = state.get("capturePending")
 	if capture_pending is Array and not (capture_pending as Array).is_empty():
 		return _capture_rows(state, data, viewer, revision)
+	# OCS 20.0d：阶段末吸收窗口是阻塞态，按 1v1 席位隔离：只窗口方拿吸收窗口行
+	# （与右键菜单同形），另一方既无吸收行也不给阶段行。
+	var absorb_window: Variant = state.get("breakdownAbsorb")
+	if absorb_window is Dictionary:
+		if str((absorb_window as Dictionary).get("side", "")) != viewer:
+			return []
+		return DnieperMenu._breakdown_absorb_rows(state, data, viewer, revision)
 	# TTW 1.4a：伏尔加桥首进决策窗口（炸毁/保留），处理完才继续移动。
 	var bridge_pending: Variant = selection.get("bridgePending")
 	if bridge_pending is Dictionary:
