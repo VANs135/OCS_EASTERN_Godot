@@ -8,8 +8,8 @@ const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
-const COMMANDS := ["advance", "flip", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance"]
+const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -90,6 +90,12 @@ func _run(action: Dictionary) -> Dictionary:
 	match str(action.type):
 		"advance":
 			return _game.advance()
+		"setup-move":
+			return _game.setup_move_unit(unit_id, str(action.get("target", "")))
+		"setup-flip":
+			return _game.setup_flip_unit(unit_id)
+		"setup-reserve":
+			return _game.setup_toggle_reserve(unit_id)
 		"flip":
 			return _game.flip_unit(unit_id)
 		"fuel":
@@ -118,6 +124,29 @@ func _run(action: Dictionary) -> Dictionary:
 		"combat-advance":
 			if _is_string_list(action.get("units")):
 				return LandCombat.advance_after_combat(_game, action.units)
+		"refit-base":
+			if _is_string_list(action.get("aircraftIds", [])):
+				return _game.refit_base(str(action.get("hex", "")), action.get("aircraftIds", []), str(action.get("source", "")))
+		"refit-air-box":
+			if _is_string_list(action.get("aircraftIds", [])):
+				return _game.refit_air_box(action.get("aircraftIds", []))
+		"air-mission":
+			if _is_string_list(action.get("planeIds", [])):
+				return _game.execute_air_mission(str(action.get("kind", "barrage")), action.get("planeIds", []), str(action.get("target", "")))
+		"artillery-barrage":
+			if _is_string_list(action.get("units", [])):
+				return _game.artillery_barrage(action.get("units", []), str(action.get("target", "")))
+		"arrival-place":
+			if _is_step_count(action.get("index", -1)) and int(action.get("index", -1)) >= 0 and action.get("hex", "") is String and action.get("recordId", "") is String:
+				return _game.arrival_place(int(action.index), str(action.get("hex", "")), str(action.get("recordId", "")), bool(action.get("airBox", false)))
+		"arrival-remove":
+			if _is_step_count(action.get("index", -1)) and int(action.get("index", -1)) >= 0:
+				return _game.arrival_remove(int(action.index))
+		"variable-repl":
+			return _game.roll_variable_reinforcement()
+		"variable-supply":
+			if action.get("hex", "") is String:
+				return _game.place_variable_supply(str(action.get("hex", "")))
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 

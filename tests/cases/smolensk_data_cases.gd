@@ -53,8 +53,8 @@ static func run(ctx: Dictionary) -> void:
 		var entry: Dictionary = scenario.manifest.data
 		cmp.call([entry.setupSourceId, scenario.setupEntries.size(), scenario.turnDates.size(), entry.victoryProfile],
 			expected[entry.sourceId], "斯摩棱斯克数据 · 初设来源、条数、回合及胜负 " + item.scenarioId)
-		expect.call(not item.playable and scenario.manifest.status == "declared",
-			"斯摩棱斯克数据 · 数据导入状态 " + item.scenarioId)
+		expect.call(bool(item.playable) and str(item.get("dataStatus", "")) == "data-pack",
+			"斯摩棱斯克数据 · 八个剧本均可由原生入口开局 " + item.scenarioId)
 	var intro: Dictionary = Catalog.scenario_data(data, "00-vitebsk").value
 	cmp.call(intro.playArea.size(), 267, "斯摩棱斯克数据 · 入门活动范围")
 	expect.call(intro.playArea.has("01.31") and not intro.playArea.has("02.31") and not intro.playArea.has("25.30"),

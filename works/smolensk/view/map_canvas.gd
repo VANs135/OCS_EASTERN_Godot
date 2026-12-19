@@ -22,6 +22,7 @@ var reach := {}
 var focused_unit := ""
 var payment_hexes := {}
 var _hovered := ""
+var visible_side := ""
 var _zoom := 1.0
 var _offset := Vector2.ZERO
 var _centers := {}
@@ -87,6 +88,10 @@ func _center(id: String) -> Vector2:
 	return _offset + (_centers[id] as Vector2) * _zoom
 
 
+func screen_center(id: String) -> Vector2:
+	return get_global_transform() * _center(id)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BACK)
 	if game == null or _font == null:
@@ -127,10 +132,14 @@ func _draw() -> void:
 	for index: int in range(1, preview.size()):
 		draw_line(_center(preview[index - 1]), _center(preview[index]), Color("#a3c99e"), 3.0, true)
 	for dump: Dictionary in game.state.dumps.values():
+		if visible_side != "" and dump.side != visible_side:
+			continue
 		if drawn.has(dump.hex) and dump.tokens > 0:
 			_draw_stock(dump)
 	var piles := {}
 	for unit: Dictionary in game.state.units.values():
+		if visible_side != "" and unit.side != visible_side:
+			continue
 		if drawn.has(unit.hex):
 			if not piles.has(unit.hex):
 				piles[unit.hex] = []

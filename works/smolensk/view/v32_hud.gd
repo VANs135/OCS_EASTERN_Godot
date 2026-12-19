@@ -29,6 +29,7 @@ var _flow: Label
 var _notice: Label
 var _score: Label
 var _inspector_buttons: Dictionary = {}
+var _side_buttons: Dictionary = {"axis": [], "soviet": []}
 
 
 func build(map: Control) -> void:
@@ -82,7 +83,17 @@ func _band_icon(row: HBoxContainer, icon: String, label: String, action: String,
 	var button := Style32.icon(icon, label, _request.bind(action), color)
 	_inspector_buttons[action] = button
 	row.add_child(button)
+	if action.ends_with("-axis"):
+		_side_buttons["axis"].append(button)
+	elif action.ends_with("-soviet"):
+		_side_buttons["soviet"].append(button)
 	return button
+
+
+func set_band_side(side: String) -> void:
+	for key: String in _side_buttons:
+		for button: Button in _side_buttons[key]:
+			button.visible = key == side and side != ""
 
 
 func _build_hex_box() -> void:

@@ -18,6 +18,9 @@ const SOURCE_FILES := {
 	"auxCards": "aux-cards.json",
 	"panelScans": "panel-scans.json",
 	"terrainChart": "charts-tec.json",
+	"chartsTables": "charts-tables.json",
+	"rulesConstants": "rules-constants.json",
+	"chartsSupplyRepl": "charts-supply-repl.json",
 	"axisArrivals": "arrivals-axis.json",
 	"sovietArrivals": "arrivals-soviet.json",
 	"scenarios": "scenarios.json",
@@ -62,10 +65,14 @@ static func load_catalog() -> Dictionary:
 		if not setup_entries.has(row.scenarioId):
 			setup_entries[row.scenarioId] = []
 		setup_entries[row.scenarioId].append(row)
+	var rules_doc := _read_object(ROOT + "/data/rules.json")
+	if not rules_doc.ok:
+		return rules_doc
 
 	return Result.success({
 		"source": source.value, "documents": documents, "registry": registry.value.scenarios,
 		"manifests": manifests, "map": board.value, "setupEntries": setup_entries,
+		"victoryConfig": rules_doc.value.get("victory", {}),
 		"scenarios": _index_by(documents.scenarios.scenarios, "id"),
 		"groundUnits": _index_by(documents.axisUnits.units + documents.sovietUnits.units, "id"),
 		"aircraft": _index_by(documents.aircraft.aircraft, "aircraftId"),
@@ -100,9 +107,33 @@ static func scenario_data(catalog: Dictionary, scenario_id: String) -> Dictionar
 			dates.append(turn.date)
 	if dates.size() != int(manifest.setup.turns):
 		return Result.failure("smolensk:turn-dates", "剧本 %s 的回合数与日期范围不一致" % scenario_id)
-	return Result.success({"manifest": manifest, "scenario": scenario,
-		"setupEntries": catalog.setupEntries[setup_id], "sharedSetupScheme": catalog.scenarios[setup_id].setup,
+	var effective_setup := _effective_setup(catalog, scenario)
+	var setup_owner: Dictionary = catalog.scenarios[setup_id]
+	return Result.success({"manifest": manifest, "scenario": scenario, "effectiveSetup": effective_setup,
+		"setupEntries": catalog.setupEntries[setup_id], "sharedSetupScheme": _effective_setup(catalog, setup_owner),
 		"playArea": area, "turnDates": dates})
+
+
+## Web 剧本数据用 `inherits` 串起同初设的剧本（02→1、04→3、06→5、07→5）。
+## 继承只补缺省：子剧本自己声明的键覆盖父剧本，嵌套对象逐层合并。
+static func _effective_setup(catalog: Dictionary, scenario: Dictionary) -> Dictionary:
+	var merged := {}
+	var parent := str(scenario.get("inherits", ""))
+	if parent != "" and catalog.scenarios.has(parent):
+		merged = _effective_setup(catalog, catalog.scenarios[parent]).duplicate(true)
+	var own: Dictionary = scenario.get("setup", {})
+	return _merge_dictionaries(merged, own)
+
+
+static func _merge_dictionaries(base: Dictionary, patch: Dictionary) -> Dictionary:
+	var out := base.duplicate(true)
+	for key in patch:
+		var value = patch[key]
+		if value is Dictionary and out.get(key) is Dictionary:
+			out[key] = _merge_dictionaries(out[key], value)
+		else:
+			out[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+	return out
 
 
 static func _read_object(path: String) -> Dictionary:

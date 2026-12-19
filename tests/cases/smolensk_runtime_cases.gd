@@ -16,8 +16,10 @@ static func run(ctx: Dictionary) -> void:
 	var game: RefCounted = loaded.value
 	compare.call(Phase.index_of(game.state.phase), 0, "斯摩棱斯克运行 · 开局在通规阶段表首段")
 	var campaign := Match.start(1977, "01-smolensk-campaign")
-	expect.call(not campaign.ok and str(campaign.get("errorCode", "")) == "smolensk:turn-package",
-		"斯摩棱斯克运行 · 非单回合包被入口拒绝")
+	expect.call(campaign.ok, "斯摩棱斯克运行 · 战役剧本原生开局 %s" % campaign.get("errorMessage", ""))
+	if campaign.ok:
+		expect.call(campaign.value.is_setup_open() and campaign.value.actor() == "axis",
+			"斯摩棱斯克运行 · 战役先进入轴心初设")
 	compare.call(game.board.area.size(), 267, "斯摩棱斯克运行 · 逐格活动区")
 	var planes: Array = game.state.units.values().filter(func(unit: Dictionary): return unit.kind == "aircraft")
 	compare.call(planes.size(), 7, "斯摩棱斯克运行 · 同型飞机按数量展开")
