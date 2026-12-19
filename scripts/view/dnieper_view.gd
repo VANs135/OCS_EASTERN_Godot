@@ -5,6 +5,7 @@ extends RefCounted
 ## 战斗及之后的阶段仍未迁移，因此那些阶段只投影、不给操作。
 
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
+const TtwRecordTrack := preload("res://scripts/view/ttw_record_track.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const CampaignScenarioFlags := preload("res://works/third-winter/rules/campaign_scenario_flags.gd")
@@ -77,6 +78,13 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		var drawn := _front_boundary_draft(draft, state, data)
 		frame["frontBoundaryDraft"] = drawn
 		frame["frontBoundaryHint"] = str(drawn.get("hint", ""))
+	var setup_info := _setup_view(state, data, selection, viewer, int(record.revision))
+	if not setup_info.is_empty() and str(selection.get("setupAir", "")) != "":
+		for raw_base: Variant in setup_info.get("usableHexBases", []):
+			var base_hex := str(raw_base)
+			var base_point: Dictionary = layout.call(base_hex)
+			if not base_point.is_empty():
+				frame.targets.append(base_point)
 	var front_barrage := FrontBarrage.active(state)
 	if not front_barrage.is_empty():
 		if viewer == "soviet":
@@ -155,6 +163,7 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 		"rvgkBoxes": rvgk_boxes,
 		"frontBarrageMarkers": FrontBarrage.markers(state, data) if FrontBarrage.window_open(state, viewer) else [],
 		"frontBarrage": front_barrage,
+		"setupInfo": setup_info,
 		"transportStock": [], "breakdownStock": breakdown_stock, "frame": frame,
 	}
 
@@ -170,6 +179,14 @@ const CAMPAIGN_MARKER_ASSETS := {
 	"Flight": ["flight.png", ""],
 	"Axis Reserves Tracker": ["Reserves AvailX.png", "Reserves AvailXB.png"],
 	"Soviet Reserves Tracker": ["Reserves Avail.png", "Reserves AvailB.png"],
+	"German Pax Tracker": ["TTW S7 R11 C09.png", "TTW S7 R11 C09B.png"],
+	"Axis Allies Pax Tracker": ["TTW S7 R11 C10.png", "TTW S7 R11 C10B.png"],
+	"German Tiger Eq Tracker": ["TTW S7 R11 C08.png", "TTW S7 R11 C08B.png"],
+	"Soviet Pax Tracker": ["TTW S7 R02 C10.png", "TTW S7 R02 C10B.png"],
+	"Axis Rail Cap SP": "TTW S7 R14 C14.png",
+	"Axis Rail Cap T": "TTW S7 R13 C14.png",
+	"Soviet Rail Cap SP": "TTW S7 R14 C15.png",
+	"Soviet Rail Cap T": "TTW S7 R13 C15.png",
 	"1st Ukr Arty Ready": ["TTW S7 R01 C05.png", "TTW S7 R01 C05B.png"],
 	"2nd Ukr Arty Ready": ["TTW S7 R01 C06.png", "TTW S7 R01 C06B.png"],
 	"3rd Ukr Arty Ready": ["TTW S7 R01 C07.png", "TTW S7 R01 C07B.png"],
@@ -365,24 +382,59 @@ static func _append_slot(slots: Dictionary, slot: Vector2, counter: Dictionary) 
 	(slots[slot] as Array).append(counter)
 
 
-## 预备标记行：左端是剩余数跟踪标记，右侧按限额把可用标记排开。
+## 地图外卡 General Record Track：预备上限、补员点余额、双方铁路运力余量。
+## 个位/十位用同一枚标记的 x1 / +10 面；铁路运力按 1 SP = 4 T 用 SP/T 两面。
+static func _record_track_counters(card: Dictionary, state: Dictionary, data: Dictionary, side: String) -> void:
+	var slots: Dictionary = TtwRecordTrack.new_slots()
+	var axis: bool = side == "axis"
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var balance: Dictionary = Reserve.balance(units, data).get(side, {})
+	var limit := int(balance.get("limit", 0))
+	var tracker := "Axis Reserves Tracker" if axis else "Soviet Reserves Tracker"
+	TtwRecordTrack.push_value(slots, side, limit,
+		_card_marker_asset(data, tracker, "combat"), _card_marker_asset(data, tracker, "move"),
+		"reserve-count:%s" % side, "reserve:%s" % side, "预备标记上限")
+	var pools: Dictionary = state.get("campaign", {}).get("replacementPools", {}).get(side, {})
+	if axis:
+		TtwRecordTrack.push_value(slots, side, int(pools.get("pax", 0)),
+			_card_marker_asset(data, "German Pax Tracker", "combat"),
+			_card_marker_asset(data, "German Pax Tracker", "move"),
+			"pax:axis:german", "pax:axis:german", "德军人员补充点")
+		TtwRecordTrack.push_value(slots, side, int(pools.get("allyPax", 0)),
+			_card_marker_asset(data, "Axis Allies Pax Tracker", "combat"),
+			_card_marker_asset(data, "Axis Allies Pax Tracker", "move"),
+			"pax:axis:ally", "pax:axis:ally", "轴心盟军人员补充点")
+		TtwRecordTrack.push_value(slots, side, int(pools.get("tiger", 0)),
+			_card_marker_asset(data, "German Tiger Eq Tracker", "combat"),
+			_card_marker_asset(data, "German Tiger Eq Tracker", "move"),
+			"pax:axis:tiger", "pax:axis:tiger", "德军虎式装备补充点")
+	else:
+		TtwRecordTrack.push_value(slots, side, int(pools.get("pax", 0)),
+			_card_marker_asset(data, "Soviet Pax Tracker", "combat"),
+			_card_marker_asset(data, "Soviet Pax Tracker", "move"),
+			"pax:soviet", "pax:soviet", "苏军人员补充点")
+	var turn := int(state.get("turn", 1))
+	var remaining: float = CampaignRailTransport.remaining(state, side, turn)
+	if remaining >= 0.0:
+		TtwRecordTrack.push_rail(slots, side, remaining,
+			_card_marker_asset(data, "Axis Rail Cap SP" if axis else "Soviet Rail Cap SP"),
+			_card_marker_asset(data, "Axis Rail Cap T" if axis else "Soviet Rail Cap T"),
+			"railcap:%s" % side, "railcap:%s" % side,
+			"轴心铁路运力" if axis else "苏军铁路运力")
+	TtwRecordTrack.flush(card, slots, side)
+
+
+## 预备标记行：按限额把可用预备标记在 Reserve Markers 条内居中排开；
+## 上限本身由 General Record Track 的 Available 十位/个位标记记录。
 static func _reserve_counters(card: Dictionary, state: Dictionary, data: Dictionary, side: String) -> void:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var balance: Dictionary = Reserve.balance(units, data).get(side, {})
 	var available := int(balance.get("available", 0))
 	var axis: bool = side == "axis"
-	var area := Vector2(204.0, 958.0) if axis else Vector2(146.0, 950.0)
+	var left: float = (204.0 if axis else 146.0) + 4.0
+	var right: float = 958.0 if axis else 950.0
 	var center_y := 854.0 if axis else 1178.0
-	var tracker_size := 50.0
-	var tracker_x := area.x + 4.0
-	var tracker_label := "剩余预备标记 %d / %d" % [available, int(balance.get("limit", 0))]
 	var reserve_link := "reserve:%s" % side
-	card.counters.append({"id": "reserve-count:%s" % side, "link": reserve_link, "label": tracker_label,
-		"asset": _card_marker_asset(data, "Axis Reserves Tracker" if axis else "Soviet Reserves Tracker"),
-		"x": tracker_x, "y": center_y - tracker_size * 0.5, "size": tracker_size,
-		"badges": [{"label": tracker_label, "text": str(available)}]})
-	var left := tracker_x + tracker_size + 8.0
-	var right := area.y - 4.0
 	var width := right - left
 	var pitch: float = minf(88.0, width / float(maxi(available, 1)))
 	var marker_size: float = minf(50.0, pitch - 4.0)
@@ -493,6 +545,7 @@ static func _barrage_counters(card: Dictionary, state: Dictionary, data: Diction
 
 static func _off_map_card(state: Dictionary, data: Dictionary, side: String, viewer: String) -> Dictionary:
 	var card := {"counters": [], "captions": []}
+	_record_track_counters(card, state, data, side)
 	_reserve_counters(card, state, data, side)
 	_off_map_air_counters(card, state, data, side, viewer)
 	if side == "soviet":
@@ -1086,6 +1139,116 @@ static func _air_placement_rows(state: Dictionary, data: Dictionary, viewer: Str
 	return rows
 
 
+## 初设窗（v32 初设与开局）：固定项已落，界面只需给出三类待落位、预备标记与飞机阵列。
+static func _setup_view(state: Dictionary, data: Dictionary, selection: Dictionary,
+		viewer: String, revision: int) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "setup":
+		return {}
+	var opening: Dictionary = state.get("opening", {})
+	var units: Dictionary = opening.get("units", {})
+	var pieces: Array = opening.get("pieces", [])
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var balance_table := Reserve.balance(units, data)
+	var balance: Dictionary = balance_table.get(viewer, {})
+	var pool := CampaignAirPlacement.pool_for(state, viewer)
+	# 卡片按原始池序合并待落位与已落位：落一张只是在原格压暗，回手也回原格。
+	var buckets := {"ok": [], "reduced": []}
+	var seq := 0
+	for raw: Variant in pool:
+		if raw is Dictionary:
+			var entry: Dictionary = raw
+			var chip := _setup_air_chip(entry, definitions, false)
+			var order := int(entry.get("setupOrder", -1))
+			if order < 0:
+				order = 1000000 + seq
+			seq += 1
+			buckets["reduced" if bool(chip.reduced) else "ok"].append({"order": order, "chip": chip})
+	for raw: Variant in pieces:
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("side", "")) != viewer or str(piece.get("kind", "")) != "aircraft" \
+				or piece.get("setupPlaced", false) != true:
+			continue
+		var chip := _setup_air_chip(piece, definitions, true)
+		var order := int(piece.get("setupOrder", -1))
+		if order < 0:
+			order = 1000000 + seq
+		seq += 1
+		buckets["reduced" if bool(chip.reduced) else "ok"].append({"order": order, "chip": chip})
+	var groups := []
+	for key: String in ["ok", "reduced"]:
+		var bucket: Array = (buckets[key] as Array).duplicate()
+		bucket.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a.get("order", 0)) < int(b.get("order", 0)))
+		var chips: Array = []
+		for row: Variant in bucket:
+			chips.append((row as Dictionary).get("chip", {}))
+		if chips.is_empty():
+			continue
+		groups.append({"key": key, "label": "激活 · 完好" if key == "ok" else "激活 · 减损",
+			"count": chips.size(), "chips": chips})
+	var bases := CampaignAirPlacement.bases(state, viewer, data)
+	var usable_hex: Array = []
+	var offmap: Array = []
+	for raw_base: Variant in bases:
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("kind", "")) == "hex":
+			var hex := str(base.get("hex", ""))
+			if hex != "" and CampaignAirPlacement._base_error(state, viewer, base, data) == "":
+				usable_hex.append(hex)
+		elif str(base.get("kind", "")) == "off-map-air":
+			offmap.append(base)
+	var fixed_count := 0
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		if str(unit.get("side", "")) == viewer and str(unit.get("hex", "")) != "":
+			fixed_count += 1
+	var box_air := 0
+	for raw: Variant in pieces:
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("side", "")) != viewer or str(piece.get("kind", "")) != "aircraft":
+			continue
+		var location: Variant = piece.get("location")
+		if location is Dictionary and str((location as Dictionary).get("kind", "")) == "off-map-air":
+			box_air += 1
+		elif piece.get("setupPlaced", false) != true and location != null:
+			fixed_count += 1
+	var posture := CampaignScenarioRules.setup_posture_rows(state, data, viewer, revision)
+	return {
+		"side": viewer,
+		"rule": "5.7",
+		"pending": {"ground": 0, "supply": 0, "air": pool.size()},
+		"reserve": {"used": int(balance.get("used", 0)), "limit": int(balance.get("limit", 0)),
+			"available": int(balance.get("available", 0))},
+		"fixedCount": fixed_count,
+		"air": {"pending": pool.size(), "groups": groups, "boxCount": box_air,
+			"offmapBases": offmap, "selected": str(selection.get("setupAir", ""))},
+		"usableHexBases": usable_hex,
+		"postureRows": posture,
+		"done": bool((state.get("setup", {}).get("done", {}) as Dictionary).get(viewer, false)),
+	}
+
+
+static func _setup_air_chip(piece: Dictionary, definitions: Dictionary, placed: bool) -> Dictionary:
+	var definition_id := str(piece.get("definition", ""))
+	var definition: Dictionary = definitions.get(definition_id, {})
+	var faces: Dictionary = definition.get("faces", {}) if definition.get("faces") is Dictionary else {}
+	var reduced: bool = piece.get("reduced", false) == true
+	var face_key := "move" if reduced else "combat"
+	var asset: Variant = faces.get(face_key, faces.get("combat", ""))
+	if asset == null:
+		asset = ""
+	return {"id": str(piece.get("id", "")), "definition": definition_id,
+		"name": str(definition.get("name", definition_id)), "asset": str(asset),
+		"reduced": reduced, "active": bool(piece.get("active", true)), "placed": placed}
+
+
 ## TTW 2.4a：轴心在敌方战斗单位距城 ≤2 格时可随时宣布要塞（含苏军移动段中途）。
 ## 选中该城某格时给出宣布行；Odessa/Kiev/Poltava 池中够两枚时另给「两个要塞单位」行。
 static func _fortress_rows(state: Dictionary, data: Dictionary, viewer: String,
@@ -1497,7 +1660,7 @@ static func context_actions(record: Dictionary, data: Dictionary, selection: Dic
 static func _phase_label(cursor: Dictionary, state: Dictionary) -> String:
 	var phase := str(cursor.get("phase", "opening"))
 	if phase == "setup":
-		return "初设 · 预备放置"
+		return "初设"
 	if phase == "pre-turn":
 		if str(cursor.get("segment", "")) == "weather":
 			return "预回合 · 天气"
@@ -1577,35 +1740,19 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 		return _air_pending_rows(state, data, viewer, revision)
 	if phase == "setup":
 		var rows := []
-		var unit_id := str(selection.get("unitId", ""))
-		if unit_id != "":
-			var units: Dictionary = state.get("opening", {}).get("units", {})
-			var unit: Dictionary = units.get(unit_id, {})
-			var side := str(unit.get("side", ""))
-			var done: Dictionary = state.get("setup", {}).get("done", {})
-			if side in ["axis", "soviet"] and not bool(done.get(side, false)):
-				var checked := CampaignSetup.reserve_check(state, side, unit_id, data)
-				if bool(checked.get("ok", false)):
-					if unit.has("reserve"):
-						rows.append({"key": "action:%d:reserve-unmark" % revision, "label": "取消预备",
-							"actions": [{"type": "unmark-campaign-reserve", "unitId": unit_id, "side": side}]})
-					else:
-						rows.append({"key": "action:%d:reserve-mark" % revision, "label": "标为预备（5.7）",
-							"actions": [{"type": "mark-campaign-reserve", "unitId": unit_id, "side": side}]})
 		var done_map: Dictionary = state.get("setup", {}).get("done", {})
 		# TTW 2.1b / 3.1b：原文写 any air base 的飞机在初设阶段由玩家落到空军基地或离图盒。
 		if not bool(done_map.get(viewer, false)):
 			rows.append_array(_air_placement_rows(state, data, viewer, selection, revision))
 		# 剧本 03 p.22：苏军初设阶段自选哪支方面军按第 5 回合进攻姿态开局。
 		rows.append_array(CampaignScenarioRules.setup_posture_rows(state, data, viewer, revision))
-		for side: String in ["soviet", "axis"]:
-			if bool(done_map.get(side, false)):
-				continue
-			var used := CampaignSetup.reserve_hexes(state.get("opening", {}).get("units", {}), side).size()
-			var limit := CampaignSetup.marker_limit(data, side)
-			rows.append({"key": "action:%d:setup-%s" % [revision, side],
-				"label": "结束%s初设（预备 %d/%d）" % ["苏军" if side == "soviet" else "轴心", used, limit],
-				"actions": [{"type": "complete-campaign-setup", "side": side}]})
+		# 1v1 席位隔离：初设窗只给当前布设方自己的「完成初设」。
+		if not bool(done_map.get(viewer, false)):
+			var used := CampaignSetup.reserve_hexes(state.get("opening", {}).get("units", {}), viewer).size()
+			var limit := CampaignSetup.marker_limit(data, viewer)
+			rows.append({"key": "action:%d:setup-%s" % [revision, viewer],
+				"label": "结束%s初设（预备 %d/%d）" % ["苏军" if viewer == "soviet" else "轴心", used, limit],
+				"actions": [{"type": "complete-campaign-setup", "side": viewer}]})
 		return rows
 	if phase == "pre-turn" and str(cursor.get("segment", "")) == "weather":
 		return [{"key": "action:%d:weather" % revision, "label": "确定天气（1.4b）",

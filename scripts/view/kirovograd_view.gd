@@ -9,6 +9,7 @@ const Movement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CAMPAIGN_PHASES := ["movement", "supply", "reaction", "combat", "exploitation", "cleanup", "ended"]
 
 const CampaignSetup := preload("res://works/third-winter/rules/campaign_setup.gd")
+const CampaignReserve := preload("res://works/third-winter/rules/campaign_reserve.gd")
 const CampaignLayout := preload("res://scripts/view/campaign_layout.gd")
 const Deployment := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/deployment.gd")
 const FixedReinforcements := preload("res://works/third-winter/rules/fixed_reinforcements.gd")
@@ -89,28 +90,7 @@ static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, 
 		selected = str(step.get("counterId", ""))
 	var revision := int(record.revision)
 	var actions: Array = []
-	match str(step.get("kind", "")):
-		"place":
-			var name := _name(data, _definition_of(state, str(step.get("counterId", ""))))
-			for hex: String in step.get("destinations", []):
-				actions.append({"key": "action:%d:%d" % [revision, actions.size()],
-					"label": "放置 %s → %s" % [name, hex], "kind": "command",
-					"actions": [{"type": "setup-place", "stepId": str(step.get("id", "")), "hex": hex}]})
-		"draw":
-			actions.append({"key": "action:%d:draw" % revision, "label": "抽取警戒营（%s）" % str(step.get("hex", "")),
-				"kind": "command", "actions": [{"type": "setup-draw", "stepId": str(step.get("id", ""))}]})
-		"confirm":
-			var unit: Dictionary = state.opening.get("units", {}).get(selected, {})
-			if unit.get("side") == actor:
-				var marked := unit.has("reserve")
-				if marked or CampaignSetup.reserve_check(state, actor, selected, data).ok:
-					actions.append({"key": "action:%d:reserve" % revision,
-						"label": "取消预备" if marked else "标为预备（5.7）", "kind": "command",
-						"actions": [{"type": CampaignSetup.TYPE_UNMARK if marked else CampaignSetup.TYPE_MARK,
-							"unitId": selected}]})
-			actions.append({"key": "action:%d:confirm" % revision,
-				"label": "结束%s初设" % SIDE_NAMES.get(actor, actor), "kind": "command",
-				"actions": [{"type": "setup-confirm", "stepId": str(step.get("id", ""))}]})
+	var setup_info := _setup_info(state, data, selection, revision) if viewer == actor else {}
 	var picked_hex: Variant = selection.get("hex")
 	if not picked_hex is String or str(picked_hex).is_empty():
 		for row: Dictionary in roster:
@@ -136,6 +116,72 @@ static func _setup(record: Dictionary, selection: Dictionary, data: Dictionary, 
 		"unitId": selected if selected != "" else null, "unitIds": [] if selected == "" else [selected],
 		"hex": picked_hex if picked_hex is String and str(picked_hex) != "" else null,
 		"route": [], "actions": actions, "menu": [], "ended": false, "frame": frame,
+		"setupInfo": setup_info,
+	}
+
+
+static func _setup_info(state: Dictionary, data: Dictionary, selection: Dictionary, _revision: int) -> Dictionary:
+	var step := Deployment.active_step(state)
+	if step.is_empty():
+		return {}
+	var actor := str(step.get("side", decision_side(state)))
+	var setup_state: Dictionary = state.get("setup", {})
+	var steps: Array = setup_state.get("steps", []) if setup_state.get("steps") is Array else []
+	var index := int(setup_state.get("stepIndex", 0))
+	var remaining_place := 0
+	var remaining_draw := 0
+	for i in range(maxi(index, 0), steps.size()):
+		var raw_step: Variant = steps[i]
+		if not raw_step is Dictionary or str((raw_step as Dictionary).get("side", "")) != actor:
+			continue
+		var kind_now := str((raw_step as Dictionary).get("kind", ""))
+		if kind_now == "place":
+			remaining_place += 1
+		elif kind_now == "draw":
+			remaining_draw += 1
+	var opening: Dictionary = state.get("opening", {})
+	var units: Dictionary = opening.get("units", {})
+	var fixed_count := 0
+	for id: String in units:
+		var unit_row: Dictionary = units[id]
+		if str(unit_row.get("side", "")) == actor and str(unit_row.get("hex", "")) != "":
+			fixed_count += 1
+	var balance_table := CampaignReserve.balance(units, data)
+	var balance: Dictionary = balance_table.get(actor, {})
+	var step_kind := str(step.get("kind", ""))
+	var card := {}
+	if step_kind == "place":
+		var counter_id := str(step.get("counterId", ""))
+		var available: Dictionary = opening.get("availableUnits", {})
+		var unit_value: Variant = available.get(counter_id)
+		var unit: Dictionary = unit_value if unit_value is Dictionary else {}
+		var definition_id := str(unit.get("definition", ""))
+		var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+		var definition: Dictionary = definitions.get(definition_id, {})
+		var faces: Dictionary = definition.get("faces", {}) if definition.get("faces") is Dictionary else {}
+		var asset: Variant = faces.get("combat", faces.get("move", ""))
+		card = {"id": counter_id, "definition": definition_id,
+			"name": str(definition.get("name", definition_id)),
+			"asset": str(asset) if asset != null else ""}
+	var primary_action := {}
+	var complete_action := {}
+	var primary_label := ""
+	if step_kind == "draw":
+		primary_action = {"type": "setup-draw", "stepId": str(step.get("id", ""))}
+		primary_label = "抽取"
+	elif step_kind == "confirm":
+		complete_action = {"type": "setup-confirm", "stepId": str(step.get("id", ""))}
+	return {
+		"side": actor, "rule": "5.7", "scripted": true, "stepKind": step_kind,
+		"pending": {"ground": remaining_place, "supply": 0, "air": 0},
+		"reserve": {"used": int(balance.get("used", 0)), "limit": int(balance.get("limit", 0)),
+			"available": int(balance.get("available", 0))},
+		"fixedCount": fixed_count,
+		"air": {"pending": 0, "groups": [], "boxCount": 0, "offmapBases": [], "selected": ""},
+		"usableHexBases": [], "postureRows": [],
+		"currentCard": card, "drawRemaining": remaining_draw,
+		"primaryLabel": primary_label, "primaryAction": primary_action,
+		"completeAction": complete_action, "done": false,
 	}
 
 

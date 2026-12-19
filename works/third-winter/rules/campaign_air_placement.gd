@@ -11,6 +11,7 @@ const CampaignOffmapAir := preload("res://works/third-winter/rules/campaign_offm
 const RumaniaAirBox := preload("res://works/third-winter/rules/rumania_air_box.gd")
 
 const TYPE := "place-campaign-aircraft"
+const TYPE_RETURN := "return-campaign-aircraft"
 const SIDES := ["axis", "soviet"]
 const TRACE_MOBILITY := "leg"
 
@@ -117,8 +118,54 @@ static func apply(state: Dictionary, actor: String, action: Dictionary, data: Di
 		"stepsLost": 0,
 		"reduced": entry.get("reduced") == true,
 		"active": true,
+		"setupPlaced": true,
+		"setupOrder": int(entry.get("setupOrder", -1)),
 	})
 	next.opening["pieces"] = pieces
+	return Result.success(next)
+
+
+## 初设期把刚落到盘上/盒里的本方飞机放回待落位池（界面「点压暗卡回手」）。
+static func return_to_pool(state: Dictionary, actor: String, action: Dictionary, data: Dictionary = {}) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {})
+	if str(cursor.get("phase", "")) != "setup":
+		return Result.failure("air_placement_closed", "飞机进驻只在初设阶段")
+	var side := str(action.get("side", actor))
+	if not (side in SIDES):
+		return Result.failure("air_placement_side", "无法识别阵营")
+	var done_value: Variant = state.get("setup", {}).get("done", {})
+	var done: Dictionary = done_value if done_value is Dictionary else {}
+	if bool(done.get(side, false)):
+		return Result.failure("air_placement_closed", "%s初设已经结束" % ("苏军" if side == "soviet" else "轴心"))
+	var piece_id := str(action.get("pieceId", ""))
+	var pieces: Array = state.get("opening", {}).get("pieces", [])
+	var found_index := -1
+	for index in pieces.size():
+		var raw: Variant = pieces[index]
+		if not raw is Dictionary:
+			continue
+		var piece: Dictionary = raw
+		if str(piece.get("id", "")) == piece_id:
+			found_index = index
+			break
+	if found_index < 0:
+		return Result.failure("air_placement_piece", "请选择本方待放置的飞机")
+	var found: Dictionary = pieces[found_index]
+	if str(found.get("side", "")) != side or str(found.get("kind", "")) != "aircraft" \
+			or found.get("setupPlaced", false) != true:
+		return Result.failure("air_placement_piece", "这架飞机不是初设中刚落位的")
+	var next: Dictionary = state.duplicate(true)
+	var next_pieces: Array = (next.opening.pieces as Array).duplicate(true)
+	next_pieces.remove_at(found_index)
+	next.opening["pieces"] = next_pieces
+	var pool_value: Variant = next.get("airPool")
+	var pool_next: Array = (pool_value as Array).duplicate(true) if pool_value is Array else []
+	var returned := {"id": piece_id, "side": side, "definition": str(found.get("definition", "")),
+		"reduced": found.get("reduced") == true}
+	if found.has("setupOrder"):
+		returned["setupOrder"] = int(found.get("setupOrder", -1))
+	pool_next.append(returned)
+	next["airPool"] = pool_next
 	return Result.success(next)
 
 

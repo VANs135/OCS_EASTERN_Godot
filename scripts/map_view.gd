@@ -4,9 +4,15 @@ extends Node2D
 ## 对局壳走 v32 极简布局：顶栏 44、底行 22、图片堆叠条、图片阵列会话窗与右键菜单。
 
 const Shell := preload("res://scripts/view/ttw_shell.gd")
+const AssetPaths := preload("res://scripts/view/asset_paths.gd")
 const TOP := 44.0
 const FOOT := 22.0
 const MIN_FIT_ZOOM := 0.32
+const MIN_ZOOM := 0.12
+const MAX_ZOOM := 3.5
+const DRAG_THRESHOLD := 5.0
+const TOUCH_DRAG_THRESHOLD := 8.0
+const LONG_PRESS_SECONDS := 0.5
 
 var model: Dictionary = {}
 var view: Dictionary = {}
@@ -14,9 +20,29 @@ var bridge: Node
 var camera: Camera2D
 var map_texture: Texture2D
 var _textures: Dictionary = {}
+var _asset_dirs: Array = []
 var _ui_layer: CanvasLayer
 var _shell: Control
 var _panning := false
+var _drag_button := 0
+var _drag_press := Vector2.ZERO
+var _drag_moved := false
+var _drag_active := false
+var _drag_was_double := false
+var _touch_points: Dictionary = {}
+var _touch_tap_id := -1
+var _touch_tap := false
+var _touch_tap_start := Vector2.ZERO
+var _touch_dragging := false
+var _touch_last_ms := -10000
+var _pinch_active := false
+var _pinch_start_dist := 1.0
+var _pinch_start_zoom := 1.0
+var _pinch_world := Vector2.ZERO
+var _long_press_pending := false
+var _long_press_fired := false
+var _long_press_origin := Vector2.ZERO
+var _long_press_elapsed := 0.0
 var _request_pending := false
 ## 01 初设里 Kiev/Poltava 有 9–11 枚同格算子，一页四枚；记住每格翻到第几页。
 var _page: Dictionary = {}
@@ -46,6 +72,8 @@ func _build_ui() -> void:
 	_ui_layer.add_child(_shell)
 	_shell.requested.connect(_on_shell_requested)
 	_shell.fit_requested.connect(_fit_camera)
+	_shell.zoom_in_requested.connect(func() -> void: _zoom_at(1.16, get_viewport_rect().size * 0.5))
+	_shell.zoom_out_requested.connect(func() -> void: _zoom_at(1.0 / 1.16, get_viewport_rect().size * 0.5))
 	_shell.return_requested.connect(_return_to_menu)
 	_shell.unit_context_requested.connect(_on_unit_context_requested)
 
@@ -54,6 +82,8 @@ func _on_bootstrap(next_model: Dictionary, next_view: Dictionary) -> void:
 	_request_pending = false
 	model = next_model
 	view = next_view
+	_asset_dirs = AssetPaths.directories(model)
+	_textures.clear()
 	_page.clear()
 	_load_map()
 	_shell.set_model(model)
@@ -241,6 +271,8 @@ func _draw_boxes(boxes: Array, frame: Dictionary) -> void:
 			var cell_rect := Rect2(start_x + col * icon, start_y + row * icon, icon, icon)
 			if texture != null:
 				draw_texture_rect(texture, cell_rect, false)
+			else:
+				_draw_missing_counter(cell_rect)
 			var item_link := str(item.get("link", ""))
 			if link != "" and item_link == link:
 				draw_rect(cell_rect.grow(1.5), Color(1.0, 0.86, 0.2, 1.0), false, 2.0)
@@ -306,14 +338,24 @@ func _draw_stacks(stacks: Array, selected: Array) -> void:
 			if not (counter is Dictionary):
 				continue
 			var texture := _counter_texture(str(counter.get("asset", "")))
-			if texture == null:
-				continue
 			var size := float(counter.get("size", 42))
 			var rect := Rect2(sx + float(counter.get("x", 0)) - size * 0.5,
 				sy + float(counter.get("y", 0)) - size * 0.5, size, size)
-			draw_texture_rect(texture, rect, false)
+			if texture != null:
+				draw_texture_rect(texture, rect, false)
+			else:
+				# 素材未装时也要把初设算子画在盘面上，避免整盘空白误判为算子未落位。
+				_draw_missing_counter(rect)
 			if str(counter.get("id", "")) in selected:
 				draw_rect(rect.grow(2.0), Color(1.0, 0.86, 0.2, 1.0), false, 2.0)
+
+
+func _draw_missing_counter(rect: Rect2) -> void:
+	draw_rect(rect, Color(0.78, 0.76, 0.66), true)
+	draw_rect(rect, Color(0.16, 0.18, 0.15), false, 1.0)
+	draw_string(ThemeDB.fallback_font, rect.position + Vector2(1.0, rect.size.y * 0.62),
+		"?", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 2.0, maxi(9, int(rect.size.y * 0.42)),
+		Color(0.18, 0.2, 0.16))
 
 
 func _draw_markers(frame: Dictionary) -> void:
@@ -339,18 +381,7 @@ func _draw_markers(frame: Dictionary) -> void:
 
 
 func _counter_texture(asset: String) -> Texture2D:
-	if asset.is_empty():
-		return null
-	if _textures.has(asset):
-		return _textures[asset]
-	var path := str(model.get("imageDirectory", "")).path_join(asset)
-	var image := Image.load_from_file(path)
-	if image == null:
-		_textures[asset] = null
-		return null
-	var texture := ImageTexture.create_from_image(image)
-	_textures[asset] = texture
-	return texture
+	return AssetPaths.load_texture(asset, _asset_dirs, _textures)
 
 
 func _send(request: Dictionary) -> void:
@@ -368,7 +399,15 @@ func _on_shell_requested(command: Dictionary) -> void:
 		_send({"kind": "apply", "key": str(command.get("key", "")),
 			"revision": int(view.get("revision", 0))})
 	elif kind == "command":
-		_send({"kind": "command", "action": command.get("action")})
+		if command.get("actions") is Array:
+			_send({"kind": "command-actions", "actions": command.get("actions")})
+		else:
+			_send({"kind": "command", "action": command.get("action")})
+	elif kind == "setup-air-pick":
+		_send({"kind": "setup-air-pick", "pieceId": str(command.get("pieceId", ""))})
+	elif kind == "setup-air-place":
+		_send({"kind": "setup-air-place", "pieceId": str(command.get("pieceId", "")),
+			"base": command.get("base", {})})
 	elif kind == "select-unit":
 		_send({"kind": "select-unit", "unitId": str(command.get("unitId", ""))})
 	elif kind == "link":
@@ -496,71 +535,252 @@ func _send_context_menu(world: Vector2, unit_id: String, anchor: Vector2) -> voi
 func _input(event: InputEvent) -> void:
 	if model.is_empty():
 		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		if _shell != null:
-			_shell.close_card()
-			_shell.close_menu()
-			if _shell.is_float_open():
-				_shell.close_float()
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_ESCAPE:
+			if _shell != null:
+				_shell.close_card()
+				_shell.close_menu()
+				if _shell.is_float_open():
+					_shell.close_float()
+			return
+		if event.keycode == KEY_EQUAL or event.keycode == KEY_PLUS or event.keycode == KEY_KP_ADD:
+			_zoom_at(1.16, get_viewport_rect().size * 0.5)
+			return
+		if event.keycode == KEY_MINUS or event.keycode == KEY_KP_SUBTRACT:
+			_zoom_at(1.0 / 1.16, get_viewport_rect().size * 0.5)
+			return
+		if event.keycode == KEY_0:
+			_fit_camera()
+			return
+		if event.keycode == KEY_U and _shell != null and not event.echo:
+			_shell.undo_last()
+			return
+	if event is InputEventScreenTouch:
+		_on_screen_touch(event)
+		return
+	if event is InputEventScreenDrag:
+		_on_screen_drag(event)
+		return
+	# 触摸屏会被系统模拟成鼠标事件，避免同一根手指触发两套手势。
+	if Time.get_ticks_msec() - _touch_last_ms < 250:
 		return
 	if event is InputEventMouseButton:
 		var over_ui: bool = _shell != null and _shell.blocks_map(event.position)
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			if not over_ui:
-				_zoom(1.12)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+				_zoom_at(1.12, event.position)
+			return
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
 			if not over_ui:
-				_zoom(1.0 / 1.12)
-		elif event.button_index == MOUSE_BUTTON_MIDDLE:
-			_panning = event.pressed and not over_ui
-		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			if over_ui:
+				_zoom_at(1.0 / 1.12, event.position)
+			return
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			if event.pressed:
+				if over_ui:
+					return
+				_drag_button = event.button_index
+				_drag_press = event.position
+				_drag_moved = false
+				_drag_active = true
+				_drag_was_double = event.double_click
 				return
+			if not _drag_active or _drag_button != event.button_index:
+				return
+			var was_drag := _drag_moved
+			var button := _drag_button
+			var was_double := _drag_was_double
+			_reset_drag()
+			if was_drag:
+				return
+			if button == MOUSE_BUTTON_LEFT:
+				_map_left_click(event.position, was_double)
+			elif button == MOUSE_BUTTON_RIGHT:
+				_map_context_click(event.position)
+		return
+	if event is InputEventMouseMotion and _drag_active:
+		if not _drag_moved and event.position.distance_to(_drag_press) >= DRAG_THRESHOLD:
+			_drag_moved = true
 			if _shell != null:
 				_shell.close_menu()
-			if _shell != null and _shell.is_float_open():
+			if _drag_button == MOUSE_BUTTON_LEFT and _shell != null and _shell.is_float_open():
 				_shell.close_float()
-			var world := _screen_to_world(event.position)
-			var box_item := _box_item_at(world)
-			if not box_item.is_empty():
-				_activate_box_item(box_item)
-				return
-			if _shell != null:
-				var off_box: Dictionary = _shell.off_map_box_at(world)
-				if not off_box.is_empty() and not _shell.has_pending_air_selection():
-					_shell.open_offmap_box(str(off_box.get("side", "")), off_box.get("inventory", {}))
-					return
-			var hit := _stack_at(world)
-			if not hit.is_empty() and not event.double_click:
-				var hex := str(hit.get("hex", ""))
-				var selected: Variant = view.get("frame", {}).get("selectedHex")
-				if selected is Dictionary and str((selected as Dictionary).get("hex", "")) == hex:
-					var pages: Array = hit.get("pages", [])
-					if pages.size() > 1:
-						_page[hex] = (int(_page.get(hex, 0)) + 1) % pages.size()
-						queue_redraw()
-			var unit_id := _counter_at(world)
-			var request := {"kind": "board-left", "x": world.x, "y": world.y,
-				"revision": int(view.get("revision", 0))}
-			if not unit_id.is_empty():
-				request["unitId"] = unit_id
-			if event.double_click:
-				request["confirm"] = true
-			print("[Input] board-left ", request)
-			_send(request)
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			if over_ui:
-				return
-			var world := _screen_to_world(event.position)
-			var unit_id := _counter_at(world)
-			_send_context_menu(world, unit_id, event.position)
-	elif event is InputEventMouseMotion and _panning:
+		if _drag_moved:
+			_panning = true
+			camera.position -= event.relative / camera.zoom
+
+
+func _process(delta: float) -> void:
+	if not _long_press_pending or _long_press_fired or _touch_dragging or _pinch_active:
+		return
+	_long_press_elapsed += delta
+	if _long_press_elapsed >= LONG_PRESS_SECONDS:
+		_long_press_fired = true
+		_touch_tap = false
+		_map_context_click(_long_press_origin)
+
+
+func _reset_drag() -> void:
+	_drag_button = 0
+	_drag_moved = false
+	_drag_active = false
+	_drag_was_double = false
+	_panning = false
+
+
+func _on_screen_touch(event: InputEventScreenTouch) -> void:
+	_touch_last_ms = Time.get_ticks_msec()
+	if event.pressed:
+		if _shell != null and _shell.blocks_map(event.position):
+			return
+		_touch_points[event.index] = event.position
+		if _touch_points.size() == 1:
+			_touch_tap_id = event.index
+			_touch_tap = true
+			_touch_tap_start = event.position
+			_touch_dragging = false
+			_long_press_pending = true
+			_long_press_fired = false
+			_long_press_origin = event.position
+			_long_press_elapsed = 0.0
+		elif _touch_points.size() == 2:
+			_touch_tap = false
+			_touch_dragging = false
+			_long_press_pending = false
+			_begin_pinch()
+		return
+	if not _touch_points.has(event.index):
+		return
+	_touch_points.erase(event.index)
+	if _pinch_active:
+		if _touch_points.size() >= 2:
+			_begin_pinch()
+		else:
+			_pinch_active = false
+			_touch_tap = false
+			_touch_dragging = false
+			_long_press_pending = false
+			var remaining: Array = _touch_points.keys()
+			_touch_tap_id = int(remaining[0]) if remaining.size() == 1 else -1
+			if remaining.size() == 1:
+				_touch_tap_start = _touch_points[remaining[0]]
+		return
+	if event.index != _touch_tap_id:
+		return
+	_long_press_pending = false
+	if _long_press_fired:
+		_long_press_fired = false
+		_touch_tap = false
+		_touch_dragging = false
+		_touch_tap_id = -1
+		return
+	if _touch_tap and not _touch_dragging \
+			and event.position.distance_to(_touch_tap_start) <= TOUCH_DRAG_THRESHOLD:
+		_map_left_click(event.position, false)
+	_touch_tap = false
+	_touch_dragging = false
+	_touch_tap_id = -1
+
+
+func _on_screen_drag(event: InputEventScreenDrag) -> void:
+	_touch_last_ms = Time.get_ticks_msec()
+	if not _touch_points.has(event.index):
+		return
+	_touch_points[event.index] = event.position
+	if _pinch_active and _touch_points.size() >= 2:
+		var keys: Array = _touch_points.keys()
+		var a: Vector2 = _touch_points[keys[0]]
+		var b: Vector2 = _touch_points[keys[1]]
+		var mid := (a + b) * 0.5
+		var dist := maxf(a.distance_to(b), 1.0)
+		var next := clampf(_pinch_start_zoom * dist / _pinch_start_dist, MIN_ZOOM, MAX_ZOOM)
+		camera.zoom = Vector2(next, next)
+		camera.position = _pinch_world - (mid - get_viewport_rect().size * 0.5) / next
+		return
+	if event.index != _touch_tap_id or _long_press_fired:
+		return
+	if not _touch_dragging \
+			and event.position.distance_to(_touch_tap_start) >= TOUCH_DRAG_THRESHOLD:
+		_touch_dragging = true
+		_touch_tap = false
+		_long_press_pending = false
+		if _shell != null:
+			_shell.close_menu()
+	if _touch_dragging:
 		camera.position -= event.relative / camera.zoom
 
 
-func _zoom(factor: float) -> void:
-	var next := clampf(camera.zoom.x * factor, 0.12, 1.6)
+func _begin_pinch() -> void:
+	_pinch_active = true
+	var keys: Array = _touch_points.keys()
+	if keys.size() < 2:
+		_pinch_active = false
+		return
+	var a: Vector2 = _touch_points[keys[0]]
+	var b: Vector2 = _touch_points[keys[1]]
+	var mid := (a + b) * 0.5
+	_pinch_start_dist = maxf(a.distance_to(b), 1.0)
+	_pinch_start_zoom = camera.zoom.x
+	_pinch_world = _screen_to_world(mid)
+
+
+func _map_left_click(screen_position: Vector2, double_click: bool) -> void:
+	if _shell != null:
+		_shell.close_menu()
+	if _shell != null and _shell.is_float_open():
+		_shell.close_float()
+	var world := _screen_to_world(screen_position)
+	var box_item := _box_item_at(world)
+	if not box_item.is_empty():
+		_activate_box_item(box_item)
+		return
+	if _shell != null:
+		var off_box: Dictionary = _shell.off_map_box_at(world)
+		if not off_box.is_empty() and not _shell.has_pending_air_selection():
+			_shell.open_offmap_box(str(off_box.get("side", "")), off_box.get("inventory", {}))
+			return
+	var hit := _stack_at(world)
+	if not hit.is_empty() and not double_click:
+		var hex := str(hit.get("hex", ""))
+		var selected: Variant = view.get("frame", {}).get("selectedHex")
+		if selected is Dictionary and str((selected as Dictionary).get("hex", "")) == hex:
+			var pages: Array = hit.get("pages", [])
+			if pages.size() > 1:
+				_page[hex] = (int(_page.get(hex, 0)) + 1) % pages.size()
+				queue_redraw()
+	var unit_id := _counter_at(world)
+	var request := {"kind": "board-left", "x": world.x, "y": world.y,
+		"revision": int(view.get("revision", 0))}
+	if not unit_id.is_empty():
+		request["unitId"] = unit_id
+	if double_click:
+		request["confirm"] = true
+	_send(request)
+
+
+func _map_context_click(screen_position: Vector2) -> void:
+	_close_pinch_if_needed()
+	var world := _screen_to_world(screen_position)
+	var unit_id := _counter_at(world)
+	_send_context_menu(world, unit_id, screen_position)
+
+
+func _close_pinch_if_needed() -> void:
+	_pinch_active = false
+
+
+func _zoom_at(factor: float, screen_position: Vector2) -> void:
+	var viewport := get_viewport_rect().size
+	var current := camera.zoom.x
+	var next := clampf(current * factor, MIN_ZOOM, MAX_ZOOM)
+	if is_equal_approx(current, next):
+		return
+	var world_before := camera.position + (screen_position - viewport * 0.5) / current
 	camera.zoom = Vector2(next, next)
+	camera.position = world_before - (screen_position - viewport * 0.5) / next
+
+
+func _zoom(factor: float) -> void:
+	_zoom_at(factor, get_viewport_rect().size * 0.5)
 
 
 func _return_to_menu() -> void:

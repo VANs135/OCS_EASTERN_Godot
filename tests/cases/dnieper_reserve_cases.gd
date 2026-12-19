@@ -25,6 +25,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(int(limits.get("axis", 0)) == 8 and int(limits.get("soviet", 0)) == 10,
 		"剧本 1 预备标记上限 轴心 8 / 苏军 10")
 	_check_setup(ctx, data)
+	_check_setup_modes(ctx, data)
 	_check_reaction(ctx, data)
 	_check_split_pool(ctx, data)
 
@@ -38,9 +39,16 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 	var record: Dictionary = created.value
 	expect.call(str(record.state.cursor.phase) == "setup", "开局停在初设阶段")
 	var view := DnieperView.project(record, {}, data, "soviet")
-	expect.call(str(view.get("phase", "")) == "初设 · 预备放置", "初设显示预备放置")
+	expect.call(str(view.get("phase", "")) == "初设", "初设显示初设")
 	expect.call(_has_action(view, "complete-campaign-setup"), "初设给结束入口")
 	expect.call((view.get("roster", []) as Array).size() > 0, "初设名册给出双方地面算子")
+	var setup_info: Dictionary = view.get("setupInfo", {}) if view.get("setupInfo") is Dictionary else {}
+	expect.call(str(setup_info.get("side", "")) == "soviet", "01 初设 UI 投射当前布设方")
+	expect.call(int(setup_info.get("pending", {}).get("air", -1)) == 0, "01 无待落位飞机")
+	expect.call(not (setup_info.get("usableHexBases", []) as Array).is_empty(), "01 初设投射可用空军基地格")
+	var axis_view := DnieperView.project(record, {}, data, "axis")
+	var axis_setup: Dictionary = axis_view.get("setupInfo", {}) if axis_view.get("setupInfo") is Dictionary else {}
+	expect.call(str(axis_setup.get("side", "")) == "axis", "01 轴心初设 UI 投射本方为布设方")
 
 	var eligible := _eligible(data, "soviet")
 	expect.call(eligible.size() >= 11, "苏军至少有 11 枚可放置预备的算子")
@@ -53,8 +61,8 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 			var hex := str(data.opening.units[unit_id].get("hex", ""))
 			if marked_hexes.has(hex):
 				continue
-			var outcome := _submit(record, data, {"type": "mark-campaign-reserve",
-				"unitId": unit_id, "side": "soviet"})
+			var outcome := _submit(record, data, {"type": "set-campaign-mode",
+				"unitId": unit_id, "mode": "reserve"})
 			if outcome.ok:
 				record = outcome.value.record
 				marked_ids.append(unit_id)
@@ -69,17 +77,22 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 			if CampaignSetup.reserve_check(record.state, "soviet", unit_id, data).get("ok", false):
 				overflow_id = unit_id
 				break
-		var overflow := _submit(record, data, {"type": "mark-campaign-reserve",
-			"unitId": overflow_id, "side": "soviet"})
+		var overflow := _submit(record, data, {"type": "set-campaign-mode",
+			"unitId": overflow_id, "mode": "reserve"})
 		expect.call(not overflow.ok and overflow.errorCode == "campaign_setup_reserve_limit",
 			"第 11 个预备标记被上限拒绝")
-		var selected := DnieperView.project(record, {"unitId": marked_ids[0]}, data, "soviet")
-		expect.call(_has_action(selected, "unmark-campaign-reserve"), "已预备算子给出取消入口")
-		var removed := _submit(record, data, {"type": "unmark-campaign-reserve",
-			"unitId": marked_ids[0], "side": "soviet"})
-		expect.call(removed.ok, removed.get("errorMessage", "可以取消预备"))
-		if removed.ok:
-			record = removed.value.record
+		var marked_id := str(marked_ids[0])
+		expect.call(not CampaignSetup.mode_options(record.state, data, "soviet", marked_id).any(
+			func(option: Dictionary) -> bool: return str(option.get("mode", "")) == "reserve"),
+			"已在预备的算子不再列初设设为预备")
+		var cleared := _submit(record, data, {"type": "set-campaign-mode",
+			"unitId": marked_id, "mode": "combat"})
+		expect.call(cleared.ok, cleared.get("errorMessage", "初设可改回战斗模式"))
+		if cleared.ok:
+			record = cleared.value.record
+		expect.call(not record.state.opening.units[marked_id].has("reserve")
+			and str(record.state.opening.units[marked_id].get("mode", "")) == "combat",
+			"改回战斗模式移除预备标记")
 
 	var axis_done := _submit(record, data, {"type": "complete-campaign-setup", "side": "axis"})
 	expect.call(axis_done.ok and str(axis_done.value.record.state.cursor.phase) == "setup",
@@ -92,6 +105,67 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 		record = soviet_done.value.record
 		expect.call(str(record.state.cursor.phase) == "pre-turn"
 			and str(record.state.cursor.segment) == "weather", "双方初设完成后进入天气")
+
+
+static func _check_setup_modes(ctx: Dictionary, data: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var record: Dictionary = Campaign.create_record(data.opening, 7.0, data).value
+	var soviet := _eligible(data, "soviet")
+	expect.call(not soviet.is_empty(), "初设模式测试找得到苏军地面算子")
+	if soviet.is_empty():
+		return
+	var unit_id := str(soviet[0])
+	var moved := _submit(record, data, {"type": "set-campaign-mode", "unitId": unit_id, "mode": "move"})
+	expect.call(moved.ok and str(moved.value.record.state.opening.units[unit_id].mode) == "move",
+		"初设可设为移动模式（IV-B）")
+	if moved.ok:
+		record = moved.value.record
+	var reserved := _submit(record, data, {"type": "set-campaign-mode", "unitId": unit_id, "mode": "reserve"})
+	expect.call(reserved.ok, reserved.get("errorMessage", "初设移动面可进入预备"))
+	if reserved.ok:
+		record = reserved.value.record
+		var unit: Dictionary = record.state.opening.units[unit_id]
+		expect.call(bool(unit.get("reserve", false)) and str(unit.get("mode", "")) == "move",
+			"预备保持当前朝向（移动面）")
+	var back := _submit(record, data, {"type": "set-campaign-mode", "unitId": unit_id, "mode": "combat"})
+	expect.call(back.ok, back.get("errorMessage", "初设可改回战斗面"))
+	if back.ok:
+		record = back.value.record
+		expect.call(not record.state.opening.units[unit_id].has("reserve")
+			and str(record.state.opening.units[unit_id].get("mode", "")) == "combat", "战斗模式移除预备")
+	var probe: Dictionary = record.state.duplicate(true)
+	var neighbors: Dictionary = data.view.mapGraph.neighbors
+	var home := ""
+	var beside := ""
+	for raw_hex: String in neighbors:
+		var list: Array = neighbors[raw_hex]
+		if not list.is_empty():
+			home = str(list[0])
+			beside = raw_hex
+			break
+	var axis := _eligible(data, "axis")
+	if home != "" and not axis.is_empty():
+		probe.opening.units[unit_id]["hex"] = home
+		probe.opening.units[axis[0]]["hex"] = beside
+		probe.opening.units[axis[0]].erase("reserve")
+		probe.opening.units[axis[0]]["mode"] = "combat"
+		probe.opening.units[unit_id].erase("reserve")
+		probe.opening.units[unit_id]["mode"] = "combat"
+		var reserve_blocked := CampaignSetup.setup_mode_check(probe, "soviet", unit_id, "reserve", data)
+		var strat_blocked := CampaignSetup.setup_mode_check(probe, "soviet", unit_id, "strat", data)
+		expect.call(not reserve_blocked.ok and str(reserve_blocked.errorCode) == "campaign_setup_contact",
+			"相邻敌方攻击能力单位不能初设进入预备（IV-B）")
+		expect.call(not strat_blocked.ok and str(strat_blocked.errorCode) == "campaign_setup_contact",
+			"相邻敌方攻击能力单位不能初设进入战略（IV-B）")
+		expect.call(CampaignSetup.setup_mode_check(probe, "soviet", unit_id, "move", data).ok,
+			"相邻敌方仍可初设设为移动")
+		probe.opening.units[axis[0]]["reserve"] = true
+		expect.call(CampaignSetup.setup_mode_check(probe, "soviet", unit_id, "reserve", data).ok,
+			"4.4：敌方处于预备后不再算攻击能力单位")
+		probe.opening.units[axis[0]].erase("reserve")
+		probe.opening.units[axis[0]]["mode"] = "strat"
+		expect.call(CampaignSetup.setup_mode_check(probe, "soviet", unit_id, "strat", data).ok,
+			"4.4：敌方处于战略后不再算攻击能力单位")
 
 
 static func _check_reaction(ctx: Dictionary, data: Dictionary) -> void:

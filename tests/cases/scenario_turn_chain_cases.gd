@@ -108,9 +108,20 @@ static func _first_from(frame: Dictionary) -> Dictionary:
 	for act: Variant in (frame.get("actions", []) as Array):
 		if not act is Dictionary:
 			continue
-		if str(act.get("type", "")) != "":
-			return act
-		for inner: Variant in (act.get("actions", []) as Array):
-			if inner is Dictionary and str(inner.get("type", "")) != "":
-				return inner
+		var picked := act as Dictionary
+		var action_type := str(picked.get("type", ""))
+		if action_type == "place-campaign-aircraft":
+			continue
+		if action_type != "":
+			return picked
+		for inner: Variant in (picked.get("actions", []) as Array):
+			if not inner is Dictionary:
+				continue
+			var typed := inner as Dictionary
+			# 初设飞机落位已由 setupInfo 卡片流接管，不再作为通用动作行交给玩家；
+			# 本条烟测只走回合链，跳过这个子流程直接进入完成初设。
+			if str(typed.get("type", "")) == "place-campaign-aircraft":
+				continue
+			if str(typed.get("type", "")) != "":
+				return typed
 	return {}

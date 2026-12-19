@@ -158,7 +158,10 @@ static func _opening_air_pool(facts: Dictionary) -> Array:
 		var row: Dictionary = raw
 		if not str(row.get("definition", "")).begins_with("aircraft:"):
 			continue
-		result.append(row.duplicate(true))
+		var entry := row.duplicate(true)
+		# 初设阵列按原始池序铺卡，落位/回手都回原格，不重排（v32 飞机阵列卡）。
+		entry["setupOrder"] = result.size()
+		result.append(entry)
 	return result
 
 
@@ -430,6 +433,8 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 	# TTW 2.1b / 3.1b 的飞机进驻只在初设阶段，跨阶段路由前先接管好给出明确拒绝。
 	if kind == CampaignAirPlacement.TYPE:
 		return CampaignAirPlacement.apply(state, actor, action, data)
+	if kind == CampaignAirPlacement.TYPE_RETURN:
+		return CampaignAirPlacement.return_to_pool(state, actor, action, data)
 	# 通规 15.1：飞机整备阶段逐基地整备；阶段判定在模块内，这里先接管给出明确拒绝。
 	if kind == CampaignAirRefit.TYPE:
 		return CampaignAirRefit.apply(state, actor, action, data)

@@ -252,17 +252,48 @@ func _resolve_path(value: String) -> String:
 
 
 ## 地图随项目走：开局包给 res://works/third-winter/assets/images，这里解析成运行时绝对路径；
-## 计数图仍按同一 imageDirectory 拼接，地图与辅助图都不再依赖外部素材根。
+## 计数图先查同一 imageDirectory，再查 local_assets/third-winter/images 等回退根。
 func _native_model(raw_model: Dictionary) -> Dictionary:
 	var next: Dictionary = raw_model.duplicate(true)
 	var directory := str(next.get("imageDirectory", "")).replace("\\", "/")
 	if directory.begins_with("res://") or directory.begins_with("user://"):
 		directory = _resolve_path(directory)
 	next.imageDirectory = directory
+	var directories: Array = []
+	for candidate: String in [directory, _asset_fallback_root(),
+			_resolve_path("local_assets/third-winter/images"),
+			_resolve_path("res://works/third-winter/assets/images")]:
+		var normalized := candidate.replace("\\", "/").trim_suffix("/")
+		if not normalized.is_empty() and not directories.has(normalized) \
+				and DirAccess.dir_exists_absolute(normalized):
+			directories.append(normalized)
+	if config.get("asset_fallbacks") is Array:
+		for raw: Variant in config.asset_fallbacks:
+			var fallback := _resolve_path(str(raw))
+			if not fallback.is_empty() and not directories.has(fallback) \
+					and DirAccess.dir_exists_absolute(fallback):
+				directories.append(fallback)
+	next.imageDirectories = directories
 	var map := str(next.get("map", ""))
 	if not map.is_empty():
-		next.map = directory.path_join(map)
+		var resolved_map := ""
+		for root: Variant in directories:
+			var probe := str(root).path_join(map)
+			if FileAccess.file_exists(probe):
+				resolved_map = probe
+				break
+		next.map = resolved_map if not resolved_map.is_empty() else directory.path_join(map)
 	return next
+
+
+func _asset_fallback_root() -> String:
+	for env_name: String in ["OCS_NATIVE_IMAGES", "OCS_TTW_IMAGES"]:
+		var raw := OS.get_environment(env_name).replace("\\", "/").trim_suffix("/")
+		if not raw.is_empty():
+			var resolved := _resolve_path(raw)
+			if DirAccess.dir_exists_absolute(resolved):
+				return resolved
+	return ""
 
 
 func _capture_path() -> String:

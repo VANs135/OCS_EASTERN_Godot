@@ -19,6 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	if data.is_empty():
 		return
 	_test_pack(data, expect)
+	_test_setup_ui_flow(data, expect)
 	_test_setup_and_weather(data, expect)
 	_test_first_turn_skips(data, expect)
 	_test_rules(data, expect)
@@ -56,6 +57,78 @@ static func _test_pack(data: Dictionary, expect: Callable) -> void:
 	expect.call(int(campaign.barrageMarkers[2].get("trackSlot", 0)) == 1, "02 第 3 方面军轰炸在 1 格")
 	expect.call(int(campaign.get("vp", {}).get("start", 0)) == 2, "02 起始 VP 2")
 	expect.call((campaign.get("events", {}).get("table", {}).get("common", []) as Array).size() > 0, "02 复用战役事件表")
+
+
+static func _test_setup_ui_flow(data: Dictionary, expect: Callable) -> void:
+	var opened: Dictionary = LocalSession.open(data, 21.0)
+	expect.call(opened.ok, "02 初设 UI 会话可打开")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var info: Dictionary = session.view().get("setupInfo", {}) if session.view().get("setupInfo") is Dictionary else {}
+	expect.call(str(info.get("side", "")) == "soviet", "02 初设 UI 投射当前布设方为苏军")
+	var pending: Dictionary = info.get("pending", {}) if info.get("pending") is Dictionary else {}
+	expect.call(int(pending.get("air", 0)) == 72, "02 苏军初设待落位飞机 72 架")
+	var groups: Array = info.get("air", {}).get("groups", []) if info.get("air", {}).get("groups") is Array else []
+	expect.call(groups.size() == 2, "02 苏军飞机按完好/减损两组投影")
+	var hexes: Array = info.get("usableHexBases", []) if info.get("usableHexBases") is Array else []
+	expect.call(not hexes.is_empty(), "02 苏军初设给出可用空军基地格")
+	if hexes.is_empty():
+		return
+	var first_chip := {}
+	var origin_group_index := -1
+	var origin_chip_index := -1
+	for group_index in groups.size():
+		var raw_group_now: Variant = groups[group_index]
+		var group_chips: Array = (raw_group_now as Dictionary).get("chips", []) \
+			if raw_group_now is Dictionary else []
+		for chip_index in group_chips.size():
+			var raw_chip_now: Variant = group_chips[chip_index]
+			if raw_chip_now is Dictionary and not bool((raw_chip_now as Dictionary).get("placed", false)):
+				first_chip = raw_chip_now
+				origin_group_index = group_index
+				origin_chip_index = chip_index
+				break
+		if not first_chip.is_empty():
+			break
+	var piece_id := str(first_chip.get("id", ""))
+	var picked: Dictionary = session.dispatch({"kind": "setup-air-pick", "pieceId": piece_id})
+	expect.call(picked.ok and str(session.view().get("setupInfo", {}).get("air", {}).get("selected", "")) == piece_id,
+		"02 初设点选飞机卡进入选格")
+	var picked_targets: Array = session.view().get("frame", {}).get("targets", [])
+	expect.call(picked_targets.size() == hexes.size(), "02 初设选机后地图标出可用空军基地格")
+	var placed: Dictionary = session.dispatch({"kind": "setup-air-place", "pieceId": piece_id,
+		"base": {"kind": "hex", "hex": str(hexes[0])}})
+	expect.call(placed.ok and int(session.view().get("setupInfo", {}).get("pending", {}).get("air", 0)) == 71,
+		"02 初设点基地格落一架飞机")
+	if placed.ok:
+		var placed_groups_raw: Variant = session.view().get("setupInfo", {}).get("air", {}).get("groups", [])
+		var placed_groups: Array = placed_groups_raw if placed_groups_raw is Array else []
+		var same_slot := origin_group_index >= 0 and origin_group_index < placed_groups.size()
+		if same_slot:
+			var slot_chips: Array = (placed_groups[origin_group_index] as Dictionary).get("chips", [])
+			same_slot = origin_chip_index >= 0 and origin_chip_index < slot_chips.size() \
+				and str((slot_chips[origin_chip_index] as Dictionary).get("id", "")) == piece_id \
+				and bool((slot_chips[origin_chip_index] as Dictionary).get("placed", false))
+		expect.call(same_slot, "02 飞机落位后原格压暗不重排")
+		var placed_chip := {}
+		for raw_group: Variant in session.view().get("setupInfo", {}).get("air", {}).get("groups", []):
+			for raw_chip: Variant in (raw_group as Dictionary).get("chips", []):
+				if raw_chip is Dictionary and bool((raw_chip as Dictionary).get("placed", false)):
+					placed_chip = raw_chip
+					break
+			if not placed_chip.is_empty():
+				break
+		var returned: Dictionary = session.dispatch({"kind": "command", "action": {
+			"type": "return-campaign-aircraft", "side": "soviet",
+			"pieceId": str(placed_chip.get("id", ""))}})
+		expect.call(returned.ok and int(session.view().get("setupInfo", {}).get("pending", {}).get("air", 0)) == 72,
+			"02 初设点压暗卡回手回到待落位池")
+	var done_soviet: Dictionary = session.dispatch({"kind": "command", "action": {
+		"type": "complete-campaign-setup", "side": "soviet"}})
+	expect.call(done_soviet.ok and str(session.view().get("actor", "")) == "axis" \
+		and str(session.view().get("setupInfo", {}).get("side", "")) == "axis",
+		"02 苏军完成初设后初设窗口交给轴心")
 
 
 static func _test_setup_and_weather(data: Dictionary, expect: Callable) -> void:

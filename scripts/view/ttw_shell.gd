@@ -5,15 +5,23 @@ extends Control
 
 signal requested(command: Dictionary)
 signal fit_requested
+signal zoom_in_requested
+signal zoom_out_requested
 signal return_requested
 signal unit_context_requested(unit_id: String)
 
 const Icon := preload("res://scripts/view/ttw_icon.gd")
+const AssetPaths := preload("res://scripts/view/asset_paths.gd")
 
 const TOP := 44.0
 const FOOT := 22.0
 const SHEET_W := 320.0
+const DOCK_W := 430.0
+const DOCK_MAX_H := 0.72
+const TRAY_H := 59.0
+const HEAD_H := 30.0
 const CARD := 52.0
+const GLASS := Color(0.0627, 0.0745, 0.0627, 0.86)
 
 const BACK := Color("#0b0c0b")
 const BAR := Color("#101210")
@@ -53,17 +61,8 @@ const COMMON_CARD_DEFS := [
 	{"id": "soviet-rvgk", "side": "soviet", "l1": "苏联", "l2": "RVGK", "asset": "Soviet RVGK.jpg"},
 	{"id": "turn-weather", "side": "shared", "l1": "回合", "l2": "记录", "asset": "Turn Record b.jpg"},
 ]
-const EXTRA_CARD_ORDER := [
-	"axis-formations-1", "axis-formations-2", "axis-supply-1", "axis-supply-2",
-	"soviet-formations-1", "soviet-formations-2", "rail-sea-cap",
-]
+const EXTRA_CARD_ORDER := ["rail-sea-cap"]
 const EXTRA_CARD_DEFS := {
-	"axis-formations-1": {"side": "axis", "l1": "轴心", "l2": "编组1"},
-	"axis-formations-2": {"side": "axis", "l1": "轴心", "l2": "编组2"},
-	"axis-supply-1": {"side": "axis", "l1": "轴心", "l2": "补给1"},
-	"axis-supply-2": {"side": "axis", "l1": "轴心", "l2": "补给2"},
-	"soviet-formations-1": {"side": "soviet", "l1": "苏联", "l2": "编组1"},
-	"soviet-formations-2": {"side": "soviet", "l1": "苏联", "l2": "编组2"},
 	"rail-sea-cap": {"side": "shared", "l1": "共用", "l2": "海运"},
 }
 const SINGLE_ADVANCE_TYPES := [
@@ -75,6 +74,7 @@ const BLOCKING_CODES := ["interface"]
 var model: Dictionary = {}
 var view: Dictionary = {}
 var _image_dir := ""
+var _image_dirs: Array = []
 var _textures: Dictionary = {}
 var _card_defs: Array = []
 var _card_lookup: Dictionary = {}
@@ -82,9 +82,21 @@ var _card_lookup: Dictionary = {}
 var _top: Panel
 var _footer: Panel
 var _hex_box: PanelContainer
+var _setup_summary: PanelContainer
+var _setup_tab := ""
+var _setup_side := ""
+var _tray: Panel
 var _stack_bar: HBoxContainer
 var _chip_box: Control
+var _zoom_box: VBoxContainer
 var _sheet: PanelContainer
+var _sheet_dock := false
+var _sheet_custom_pos := Vector2(-1, -1)
+var _sheet_pos_kind := ""
+var _float_custom_pos := Vector2(-1, -1)
+var _float_pos_mode := ""
+var _drag_window := ""
+var _drag_window_offset := Vector2.ZERO
 var _popup: PanelContainer
 var _popup_scroll: ScrollContainer
 var _popup_box: VBoxContainer
@@ -117,11 +129,18 @@ var _refit_piece := ""
 var _refit_suppressed_hex := ""
 var _menu_open := false
 var _menu_waiting := false
+var _menu_open_group := ""
 var _menu_anchor := Vector2.ZERO
 var _settings_open := false
 var _reject_text := ""
 var _sheet_kind := ""
 var _overlay_open := false
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and not event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		_drag_window = ""
 
 
 func _ready() -> void:
@@ -156,12 +175,25 @@ func _build_static() -> void:
 	_hex_box = PanelContainer.new()
 	_hex_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hex_box.add_theme_stylebox_override("panel",
-		_style(Color(PANEL, 0.9), HAIR, 1, 1, 6, 4))
+		_style(Color(GLASS, 0.92), HAIR, 1, 0, 6, 4))
 	add_child(_hex_box)
+
+	_setup_summary = PanelContainer.new()
+	_setup_summary.mouse_filter = Control.MOUSE_FILTER_STOP
+	_setup_summary.visible = false
+	_setup_summary.add_theme_stylebox_override("panel",
+		_style(Color(GLASS, 0.94), HAIR, 1, 0))
+	add_child(_setup_summary)
+
+	_tray = Panel.new()
+	_tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tray.visible = false
+	_tray.add_theme_stylebox_override("panel", _tray_style())
+	add_child(_tray)
 
 	_stack_bar = HBoxContainer.new()
 	_stack_bar.add_theme_constant_override("separation", 4)
-	_stack_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_stack_bar.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_stack_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_stack_bar)
 
@@ -169,16 +201,33 @@ func _build_static() -> void:
 	_chip_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_chip_box)
 
+	_zoom_box = VBoxContainer.new()
+	_zoom_box.add_theme_constant_override("separation", 3)
+	_zoom_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_zoom_box)
+	for entry: Array in [["plus", "zoom_in_requested"], ["minus", "zoom_out_requested"], ["fit", "fit_requested"]]:
+		var zoom_button := Icon.new()
+		zoom_button.glyph = str(entry[0])
+		zoom_button.tint = ACCENT
+		zoom_button.focus_mode = Control.FOCUS_NONE
+		zoom_button.custom_minimum_size = Vector2(28, 28)
+		zoom_button.add_theme_stylebox_override("normal", _style(Color(GLASS, 0.92), HAIR, 1, 0))
+		zoom_button.add_theme_stylebox_override("hover", _style(RAISED, EDGE, 1, 0))
+		zoom_button.add_theme_stylebox_override("pressed", _style(SELECTED, Color(1, 1, 1, 0.9), 1, 0))
+		var signal_name := str(entry[1])
+		zoom_button.pressed.connect(func() -> void: emit_signal(signal_name))
+		_zoom_box.add_child(zoom_button)
+
 	_sheet = PanelContainer.new()
 	_sheet.mouse_filter = Control.MOUSE_FILTER_STOP
 	_sheet.visible = false
-	_sheet.add_theme_stylebox_override("panel", _style(Color(PANEL, 0.96), HAIR, 1, 0))
+	_sheet.add_theme_stylebox_override("panel", _style(GLASS, HAIR, 1, 0))
 	add_child(_sheet)
 
 	_popup = PanelContainer.new()
 	_popup.mouse_filter = Control.MOUSE_FILTER_STOP
 	_popup.visible = false
-	_popup.add_theme_stylebox_override("panel", _style(Color(RAISED, 0.98), EDGE, 1, 2, 4, 4))
+	_popup.add_theme_stylebox_override("panel", _style(Color(GLASS, 0.96), EDGE, 1, 0, 4, 4))
 	add_child(_popup)
 	_popup_scroll = ScrollContainer.new()
 	_popup_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -213,13 +262,13 @@ func _build_static() -> void:
 	_settings = PanelContainer.new()
 	_settings.mouse_filter = Control.MOUSE_FILTER_STOP
 	_settings.visible = false
-	_settings.add_theme_stylebox_override("panel", _style(Color(RAISED, 0.98), EDGE, 1, 2, 6, 6))
+	_settings.add_theme_stylebox_override("panel", _style(GLASS, HAIR, 1, 0))
 	add_child(_settings)
 
 	_float_panel = PanelContainer.new()
 	_float_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_float_panel.visible = false
-	_float_panel.add_theme_stylebox_override("panel", _style(Color(PANEL, 0.98), EDGE, 1, 2, 8, 6))
+	_float_panel.add_theme_stylebox_override("panel", _style(GLASS, HAIR, 1, 0))
 	add_child(_float_panel)
 
 	_reject_label = _label("", 12, ALERT)
@@ -232,6 +281,7 @@ func _build_static() -> void:
 func set_model(next_model: Dictionary) -> void:
 	model = next_model
 	_image_dir = str(model.get("imageDirectory", ""))
+	_image_dirs = AssetPaths.directories(model)
 	_textures.clear()
 	_build_card_defs()
 	_rebuild_all()
@@ -251,7 +301,8 @@ func _current_link() -> String:
 
 ## 卡片上的槽位以标记为身份（预备标记、跑道、弹幕…），其余按具体算子 id 选。
 const LINK_ID_PREFIXES := ["reserve:", "reserve-count:", "airstrip:", "kessel-box:",
-	"alert-pool:", "remnant-pool:", "artillery:", "front:", "track-", "pax:", "breakdown-stock:"]
+	"alert-pool:", "remnant-pool:", "artillery:", "front:", "track-", "pax:", "railcap:",
+	"breakdown-stock:"]
 
 
 static func is_link_id(id: String) -> bool:
@@ -264,7 +315,8 @@ static func is_link_id(id: String) -> bool:
 ## 卡片槽位的 id 折成与投影 frame.link 同一个键（同一枚标记在卡、盒轨、盘面共用一个键）。
 static func link_of_id(id: String) -> String:
 	if id.begins_with("reserve-count:"):
-		return "reserve:" + id.substr(14)
+		var reserve_parts := id.split(":")
+		return "reserve:%s" % reserve_parts[1] if reserve_parts.size() >= 2 else id
 	if id.begins_with("reserve:"):
 		var parts := id.split(":")
 		return "reserve:%s" % parts[1] if parts.size() >= 3 else id
@@ -283,7 +335,13 @@ static func link_of_id(id: String) -> String:
 	if id.begins_with("track-"):
 		return "track:" + id.substr(6)
 	if id.begins_with("pax:"):
-		return id
+		var stem := id
+		if stem.ends_with(":tens") or stem.ends_with(":ones"):
+			stem = stem.substr(0, stem.length() - 5)
+		return stem
+	if id.begins_with("railcap:"):
+		var rail_parts := id.split(":")
+		return "railcap:%s" % rail_parts[1] if rail_parts.size() >= 2 else id
 	if id.begins_with("breakdown-stock:"):
 		return "breakdown:" + id.substr(16)
 	return ""
@@ -306,6 +364,7 @@ func show_rejection(message: String) -> void:
 func open_menu_at(screen_position: Vector2) -> void:
 	_menu_open = true
 	_menu_waiting = true
+	_menu_open_group = ""
 	_menu_anchor = screen_position
 	_rebuild_popup()
 	_layout()
@@ -314,6 +373,7 @@ func open_menu_at(screen_position: Vector2) -> void:
 func close_menu() -> void:
 	_menu_open = false
 	_menu_waiting = false
+	_menu_open_group = ""
 	if _popup != null:
 		_popup.visible = false
 
@@ -326,6 +386,8 @@ func close_float() -> void:
 	_float_mode = ""
 	_float_side = ""
 	_float_inventory = {}
+	_float_pos_mode = ""
+	_float_custom_pos = Vector2(-1, -1)
 	_rebuild_all()
 
 
@@ -419,12 +481,15 @@ func blocks_map(screen_point: Vector2) -> bool:
 		return true
 	if _footer != null and _footer.get_global_rect().has_point(screen_point):
 		return true
+	if _tray != null and _tray.visible and _tray.get_global_rect().has_point(screen_point):
+		return true
 	if _stack_bar != null and _stack_bar.visible and _stack_bar.get_global_rect().has_point(screen_point):
+		return true
+	if _zoom_box != null and _zoom_box.visible and _zoom_box.get_global_rect().has_point(screen_point):
 		return true
 	if _chip_box != null and _chip_blocks(screen_point):
 		return true
-	if _hex_box != null and _hex_box.visible and _hex_box.get_global_rect().has_point(screen_point):
-		return true
+	# 格信息盒与 Web 版一样 pointer-events:none，拖动地图可以直接穿过它。
 	return false
 
 
@@ -521,6 +586,23 @@ func _sync_state() -> void:
 	elif _float_mode == "offmap-view" and _float_inventory.is_empty():
 		_float_mode = ""
 		_float_side = ""
+	var setup_now := _setup_info()
+	if setup_now.is_empty():
+		_setup_side = ""
+		_setup_tab = ""
+	else:
+		var setup_side_now := str(setup_now.get("side", ""))
+		if setup_side_now != _setup_side:
+			_setup_side = setup_side_now
+			var pending_now: Dictionary = setup_now.get("pending", {})
+			_setup_tab = "air" if int(pending_now.get("air", 0)) > 0 else "ground"
+
+
+func _setup_info() -> Dictionary:
+	var info: Variant = view.get("setupInfo")
+	if info is Dictionary:
+		return info
+	return {}
 
 
 func _refit_base_entry() -> Dictionary:
@@ -539,6 +621,7 @@ func _rebuild_all() -> void:
 	_rebuild_top()
 	_rebuild_footer()
 	_rebuild_hex_box()
+	_rebuild_setup_summary()
 	_rebuild_stack_bar()
 	_rebuild_chips()
 	_rebuild_sheet()
@@ -585,7 +668,8 @@ func _rebuild_top() -> void:
 		column.alignment = BoxContainer.ALIGNMENT_CENTER
 		column.add_theme_constant_override("separation", -2)
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var top := _label(str(card.l1), 8, MUTED if not active else DIM)
+		var side_color := AXIS if str(card.side) == "axis" else (SOVIET if str(card.side) == "soviet" else MUTED)
+		var top := _label(str(card.l1), 8, side_color if not active else DIM)
 		top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(top)
@@ -698,6 +782,12 @@ func _rebuild_footer() -> void:
 		center += " · 桥头堡 %s/%s RE" % [
 			_number_text(float(bridgehead.get("remaining", 0.0))),
 			_number_text(float(bridgehead.get("limit", 0.0)))]
+	var setup_now := _setup_info()
+	if not setup_now.is_empty():
+		var pending_now: Dictionary = setup_now.get("pending", {})
+		var pending_count := int(pending_now.get("ground", 0)) + int(pending_now.get("supply", 0)) \
+			+ int(pending_now.get("air", 0))
+		center = "%s · 初设 · 待落位 %d 项" % [str(SIDE_NAMES.get(actor, actor)), pending_count]
 	_footer_center.text = center
 	var vp := int(status.get("vp", 0))
 	var victory: Variant = view.get("victory")
@@ -728,8 +818,15 @@ func _layout_footer() -> void:
 	_footer_right.size = Vector2(84, FOOT)
 
 
+func _hex_box_height() -> float:
+	return 62.0 if _hex_box != null and _hex_box.visible else 0.0
+
+
 func _rebuild_hex_box() -> void:
 	_clear(_hex_box)
+	if not _setup_info().is_empty():
+		_hex_box.visible = false
+		return
 	var frame: Dictionary = view.get("frame", {})
 	var info: Variant = frame.get("selectedHexInfo")
 	if not info is Dictionary or (info as Dictionary).is_empty():
@@ -740,30 +837,42 @@ func _rebuild_hex_box() -> void:
 	var title_text := str(hex_info.get("hex", ""))
 	if terrain != "":
 		title_text += " " + terrain
-	var parts: Array = []
-	var stack := int(hex_info.get("stack", 0))
-	if stack > 0:
-		parts.append("堆叠 %d" % stack)
-	var fort := int(hex_info.get("fort", 0))
-	if fort > 0:
-		parts.append("工事 %d" % fort)
-	if bool(hex_info.get("fortress", false)):
-		parts.append("要塞")
-	var control := str(hex_info.get("control", ""))
-	if control != "":
-		parts.append(str(SIDE_NAMES.get(control, control)))
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 0)
+	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var title := _label(title_text, 12, TITLE)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(title)
-	var sub := _label(" · ".join(PackedStringArray(parts)), 10, DIM)
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(sub)
+	var divider := ColorRect.new()
+	divider.color = HAIR
+	divider.custom_minimum_size = Vector2(0, 1)
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(divider)
+	var control := str(hex_info.get("control", ""))
+	var stack := int(hex_info.get("stack", 0))
+	var fort := int(hex_info.get("fort", 0))
+	var fort_parts := PackedStringArray()
+	if fort > 0:
+		fort_parts.append(str(fort))
+	if bool(hex_info.get("fortress", false)):
+		fort_parts.append("要塞")
+	for pair: Array in [["控制", str(SIDE_NAMES.get(control, control)) if control != "" else "—"],
+			["堆叠", str(stack)], ["工事", " ".join(fort_parts) if not fort_parts.is_empty() else "—"]]:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 4)
+		var key_label := _label(str(pair[0]), 10, MUTED)
+		key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(key_label)
+		var value_label := _label(str(pair[1]), 10, TEXT)
+		value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(value_label)
+		column.add_child(row)
 	_hex_box.add_child(column)
 	_hex_box.visible = true
-	_hex_box.size = Vector2(152, 40)
+	_hex_box.size = Vector2(108, 62)
 	_hex_box.position = Vector2(8, TOP + 6)
 
 
@@ -778,6 +887,7 @@ func _rebuild_stack_bar() -> void:
 			selected_hex = str((info as Dictionary).get("hex", ""))
 	if selected_hex == "":
 		_stack_bar.visible = false
+		_tray.visible = false
 		return
 	var counters: Array = []
 	for raw: Variant in view.get("frame", {}).get("mapStacks", []):
@@ -794,6 +904,7 @@ func _rebuild_stack_bar() -> void:
 		break
 	if counters.is_empty():
 		_stack_bar.visible = false
+		_tray.visible = false
 		return
 	var roster_ids := {}
 	for raw: Variant in view.get("roster", []):
@@ -805,8 +916,8 @@ func _rebuild_stack_bar() -> void:
 	if view.get("unitId") != null:
 		selected_ids[str(view.get("unitId"))] = true
 	var shown := counters.slice(0, 12)
-	var sheet_open := _sheet.visible if _sheet != null else false
-	var available := maxf(size.x - (SHEET_W if sheet_open else 0.0) - 20.0, 160.0)
+	var tray_width := _tray_width()
+	var available := maxf(tray_width - 20.0, 160.0)
 	var gap := 4.0
 	var card_size := floorf((available - gap * maxf(shown.size() - 1, 0)) / maxf(shown.size(), 1))
 	card_size = clampf(card_size, 32.0, CARD)
@@ -826,19 +937,30 @@ func _rebuild_stack_bar() -> void:
 		button.gui_input.connect(_on_stack_card_gui_input.bind(id))
 		_stack_bar.add_child(button)
 	_stack_bar.visible = true
+	_tray.visible = true
 	_layout_stack_bar(card_size)
+
+
+func _full_sheet_open() -> bool:
+	return _sheet != null and _sheet.visible and not _sheet_dock
+
+
+func _tray_width() -> float:
+	return maxf(size.x - (SHEET_W if _full_sheet_open() else 0.0), 160.0)
 
 
 func _layout_stack_bar(card_size: float = CARD) -> void:
 	if _stack_bar == null or not _stack_bar.visible:
 		return
-	var sheet_open := _sheet.visible if _sheet != null else false
-	var center_x := size.x * 0.5 - (SHEET_W * 0.5 if sheet_open else 0.0)
+	var tray_width := _tray_width()
+	var tray_y := size.y - FOOT - TRAY_H
+	if _tray != null:
+		_tray.visible = true
+		_tray.position = Vector2(0, tray_y)
+		_tray.size = Vector2(tray_width, TRAY_H)
 	var count := _stack_bar.get_child_count()
 	var width := count * card_size + maxf(count - 1, 0) * 4.0
-	var pos := Vector2(clampf(center_x - width * 0.5, 6.0, maxf(size.x - width - 6.0, 6.0)),
-		size.y - FOOT - card_size - 6.0)
-	_stack_bar.position = pos
+	_stack_bar.position = Vector2(8.0, tray_y + floorf((TRAY_H - card_size) * 0.5))
 	_stack_bar.size = Vector2(width, card_size)
 
 
@@ -903,7 +1025,7 @@ func _rebuild_chips() -> void:
 func _layout_chips() -> void:
 	if _chip_box == null:
 		return
-	var sheet_open := _sheet.visible if _sheet != null else false
+	var sheet_open := _full_sheet_open()
 	var right := size.x - (SHEET_W if sheet_open else 0.0) - 8.0
 	var cursor := TOP + 8.0
 	for raw: Variant in _chip_buttons:
@@ -913,12 +1035,16 @@ func _layout_chips() -> void:
 		cursor += 32.0
 	var left_y := TOP + 6.0
 	if _hex_box != null and _hex_box.visible:
-		left_y += 46.0
+		left_y += _hex_box_height() + 4.0
 	for raw: Variant in _left_chips:
 		var left_button: Button = raw
 		var left_width := float(left_button.get_meta("chip_width", 124.0))
 		left_button.size = Vector2(left_width, 28)
 		left_button.position = Vector2(8.0, left_y)
+	if _zoom_box != null:
+		var zoom_x := size.x - (SHEET_W if _full_sheet_open() else 0.0) - 36.0
+		_zoom_box.position = Vector2(maxf(zoom_x, 4.0), size.y - FOOT - TRAY_H - 92.0)
+		_zoom_box.size = Vector2(28, 90)
 	left_y = TOP + 8.0
 	_chip_box.position = Vector2.ZERO
 	_chip_box.size = Vector2(size.x, maxf(size.y, 1.0))
@@ -937,52 +1063,156 @@ func _chip_blocks(point: Vector2) -> bool:
 	return false
 
 
+func _build_dock_header(sheet_data: Dictionary, closable: bool, window_name: String) -> PanelContainer:
+	var header := PanelContainer.new()
+	header.custom_minimum_size = Vector2(0, HEAD_H)
+	header.mouse_filter = Control.MOUSE_FILTER_STOP
+	header.add_theme_stylebox_override("panel", _header_style())
+	header.gui_input.connect(_on_dock_header_input.bind(window_name))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(row)
+	var title := _label(str(sheet_data.get("title", "")), 13, TITLE)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(title)
+	var subtitle := str(sheet_data.get("subtitle", ""))
+	if subtitle != "":
+		var sub := _label(subtitle, 10, DIM)
+		sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sub.clip_text = true
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(sub)
+	else:
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(spacer)
+	var tag_text := str(sheet_data.get("rule", ""))
+	if tag_text != "":
+		var tag := PanelContainer.new()
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag.add_theme_stylebox_override("panel", _style(Color(0, 0, 0, 0), EDGE, 1, 0, 4, 1))
+		var tag_label := _label(tag_text, 9, ACCENT)
+		tag_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag.add_child(tag_label)
+		row.add_child(tag)
+	if closable:
+		var close := Icon.new()
+		close.glyph = "close"
+		close.tint = ACCENT
+		close.focus_mode = Control.FOCUS_NONE
+		close.custom_minimum_size = Vector2(26, 24)
+		close.mouse_filter = Control.MOUSE_FILTER_STOP
+		close.add_theme_stylebox_override("normal", _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+		close.add_theme_stylebox_override("hover", _style(RAISED, HAIR, 1, 0))
+		close.add_theme_stylebox_override("pressed", _style(SELECTED, EDGE, 1, 0))
+		if window_name == "float":
+			close.pressed.connect(_close_float_pressed)
+		elif window_name == "settings":
+			close.pressed.connect(func() -> void:
+				_settings_open = false
+				_rebuild_settings()
+				_layout())
+		else:
+			close.pressed.connect(_close_sheet)
+		row.add_child(close)
+	return header
+
+
+func _tray_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(GLASS, 0.9)
+	style.border_color = HAIR
+	style.border_width_top = 1
+	return style
+
+
+func _header_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = HAIR
+	style.border_width_bottom = 1
+	style.content_margin_left = 10
+	style.content_margin_right = 4
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
+	return style
+
+
+func _on_dock_header_input(event: InputEvent, window_name: String) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if event.double_click:
+				if window_name == "float":
+					_float_custom_pos = Vector2(-1, -1)
+				else:
+					_sheet_custom_pos = Vector2(-1, -1)
+				_layout()
+				return
+			_drag_window = window_name
+			var origin := _float_panel.position if window_name == "float" else _sheet.position
+			_drag_window_offset = get_global_mouse_position() - origin
+		else:
+			if _drag_window == window_name:
+				_drag_window = ""
+	elif event is InputEventMouseMotion and _drag_window == window_name:
+		var target := get_global_mouse_position() - _drag_window_offset
+		if window_name == "float":
+			_float_custom_pos = target
+		else:
+			_sheet_custom_pos = target
+		_layout()
+
+
 func _rebuild_sheet() -> void:
 	_clear(_sheet)
 	_sheet.visible = false
 	_sheet_kind = ""
+	_sheet_dock = false
 	var sheet_data := _determine_sheet()
 	var kind := str(sheet_data.get("kind", ""))
 	if kind == "":
 		return
 	_sheet_kind = kind
+	_sheet_dock = kind in ["combat", "initiative", "result", "refit"]
 	_sheet.visible = true
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	_sheet.add_child(box)
-	var header := HBoxContainer.new()
-	header.custom_minimum_size = Vector2(0, 30)
-	header.add_theme_constant_override("separation", 4)
+	var header := _build_dock_header(sheet_data, bool(sheet_data.get("closable", false)), "sheet")
 	box.add_child(header)
-	var title := _label(str(sheet_data.get("title", "")), 12, TITLE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(title)
-	if bool(sheet_data.get("closable", false)):
-		var close := Icon.new()
-		close.glyph = "close"
-		close.tint = ACCENT
-		close.focus_mode = Control.FOCUS_NONE
-		close.custom_minimum_size = Vector2(28, 28)
-		close.add_theme_stylebox_override("normal", _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 2))
-		close.add_theme_stylebox_override("hover", _style(RAISED, HAIR, 1, 2))
-		close.pressed.connect(_close_sheet)
-		header.add_child(close)
-	var divider := ColorRect.new()
-	divider.color = HAIR
-	divider.custom_minimum_size = Vector2(0, 1)
-	box.add_child(divider)
+	if kind == "setup":
+		_fill_setup_sheet(box, sheet_data)
+		return
+	var body_margin := MarginContainer.new()
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_left", 10)
+	body_margin.add_theme_constant_override("margin_right", 10)
+	body_margin.add_theme_constant_override("margin_top", 8)
+	body_margin.add_theme_constant_override("margin_bottom", 8)
+	box.add_child(body_margin)
 	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
+	body_margin.add_child(scroll)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 6)
 	scroll.add_child(content)
+	var footer_margin := MarginContainer.new()
+	footer_margin.add_theme_constant_override("margin_left", 10)
+	footer_margin.add_theme_constant_override("margin_right", 10)
+	footer_margin.add_theme_constant_override("margin_top", 0)
+	footer_margin.add_theme_constant_override("margin_bottom", 8)
+	box.add_child(footer_margin)
+	var footer_box := VBoxContainer.new()
+	footer_box.add_theme_constant_override("separation", 6)
+	footer_margin.add_child(footer_box)
 	match kind:
 		"refit":
-			_fill_refit_sheet(content, box, sheet_data)
+			_fill_refit_sheet(content, footer_box, sheet_data)
 		"combat":
 			_fill_combat_sheet(content, sheet_data)
 		"result":
@@ -993,30 +1223,480 @@ func _rebuild_sheet() -> void:
 			_fill_actions_sheet(content, sheet_data)
 
 
+func _rebuild_setup_summary() -> void:
+	if _setup_summary == null:
+		return
+	_clear(_setup_summary)
+	var setup_now := _setup_info()
+	if setup_now.is_empty():
+		_setup_summary.visible = false
+		return
+	var pending_now: Dictionary = setup_now.get("pending", {})
+	var pending_count := int(pending_now.get("ground", 0)) + int(pending_now.get("supply", 0)) \
+		+ int(pending_now.get("air", 0))
+	var scripted_now := bool(setup_now.get("scripted", false))
+	var step_kind_now := str(setup_now.get("stepKind", ""))
+	_setup_summary.visible = pending_count == 0 and (not scripted_now or step_kind_now == "confirm")
+	if not _setup_summary.visible:
+		return
+	_setup_summary.add_theme_stylebox_override("panel", _style(Color(GLASS, 0.94), HAIR, 1, 0, 10, 8))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 3)
+	_setup_summary.add_child(column)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	column.add_child(head)
+	head.add_child(_label("初设", 12, TITLE))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	head.add_child(_setup_tag(str(setup_now.get("rule", "5.7"))))
+	column.add_child(_setup_divider())
+	column.add_child(_label("固定项 · 自动 %d 枚" % int(setup_now.get("fixedCount", 0)), 10, TEXT))
+	column.add_child(_label("地面与基地 %d" % int(pending_now.get("ground", 0)), 10, TEXT))
+	column.add_child(_label("SP 与运输点 %d" % int(pending_now.get("supply", 0)), 10, TEXT))
+	column.add_child(_label("飞机 %d" % int(pending_now.get("air", 0)), 10, TEXT))
+	var reserve_now: Dictionary = setup_now.get("reserve", {})
+	var limit_now := int(reserve_now.get("limit", 0))
+	if limit_now > 0:
+		column.add_child(_label("预备标记 %d/%d" % [int(reserve_now.get("used", 0)), limit_now], 10, TEXT))
+	var done := _setup_primary_button("完成初设", 28)
+	done.custom_minimum_size = Vector2(0, 28)
+	done.pressed.connect(_complete_setup_pressed.bind(str(setup_now.get("side", ""))))
+	column.add_child(done)
+
+
+func _setup_tag(text: String) -> PanelContainer:
+	var tag := PanelContainer.new()
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_theme_stylebox_override("panel", _style(Color(0, 0, 0, 0), EDGE, 1, 0, 4, 1))
+	var tag_label := _label(text, 9, ACCENT)
+	tag_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_child(tag_label)
+	return tag
+
+
+func _setup_divider() -> ColorRect:
+	var divider := ColorRect.new()
+	divider.color = HAIR
+	divider.custom_minimum_size = Vector2(0, 1)
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return divider
+
+
+func _setup_primary_button(text: String, height: float) -> Button:
+	var button := _make_button(text, height, 10)
+	button.add_theme_color_override("font_color", Color("#121512"))
+	button.add_theme_color_override("font_hover_color", Color("#0b0d0b"))
+	button.add_theme_color_override("font_pressed_color", Color("#0b0d0b"))
+	button.add_theme_color_override("font_disabled_color", Color("#4b524c"))
+	button.add_theme_stylebox_override("normal", _style(Color("#c9cfcb"), Color("#e8ece8"), 1, 2))
+	button.add_theme_stylebox_override("hover", _style(Color("#dfe5e0"), Color("#ffffff"), 1, 2))
+	button.add_theme_stylebox_override("pressed", _style(Color("#aeb5b0"), Color("#dfe5e0"), 1, 2))
+	button.add_theme_stylebox_override("disabled", _style(Color("#4a514c"), Color("#5c645e"), 1, 2))
+	return button
+
+
+func _selected_setup_tab() -> String:
+	if _setup_tab == "ground" or _setup_tab == "supply" or _setup_tab == "air":
+		return _setup_tab
+	return "ground"
+
+
+func _fill_setup_sheet(sheet_box: VBoxContainer, sheet_data: Dictionary) -> void:
+	var setup_now: Dictionary = sheet_data.get("setup", {})
+	var pending_now: Dictionary = setup_now.get("pending", {})
+	var pending_count := int(pending_now.get("ground", 0)) + int(pending_now.get("supply", 0)) \
+		+ int(pending_now.get("air", 0))
+	var tab_key := _selected_setup_tab()
+	var tabs_margin := MarginContainer.new()
+	tabs_margin.add_theme_constant_override("margin_left", 8)
+	tabs_margin.add_theme_constant_override("margin_right", 8)
+	tabs_margin.add_theme_constant_override("margin_top", 6)
+	tabs_margin.add_theme_constant_override("margin_bottom", 4)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	tabs_margin.add_child(tabs)
+	sheet_box.add_child(tabs_margin)
+	var tab_specs := [["ground", "地面与基地"], ["supply", "SP 与运输点"], ["air", "飞机"]]
+	for spec: Array in tab_specs:
+		var key := str(spec[0])
+		var tab_button := _make_button("%s %d" % [str(spec[1]), int(pending_now.get(key, 0))], 24, 9)
+		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if key == tab_key:
+			tab_button.add_theme_color_override("font_color", TITLE)
+			tab_button.add_theme_stylebox_override("normal", _style(SELECTED, TITLE, 1, 2))
+			tab_button.add_theme_stylebox_override("hover", _style(SELECTED, TITLE, 1, 2))
+		tab_button.pressed.connect(_setup_tab_pressed.bind(key))
+		tabs.add_child(tab_button)
+	sheet_box.add_child(_setup_divider())
+	if tab_key == "air":
+		sheet_box.add_child(_build_setup_air_pickbar(setup_now))
+	var body_margin := MarginContainer.new()
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_left", 10)
+	body_margin.add_theme_constant_override("margin_right", 10)
+	body_margin.add_theme_constant_override("margin_top", 6)
+	body_margin.add_theme_constant_override("margin_bottom", 6)
+	sheet_box.add_child(body_margin)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body_margin.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 6)
+	scroll.add_child(content)
+	match tab_key:
+		"ground":
+			_fill_setup_ground(content, setup_now)
+		"supply":
+			_fill_setup_supply(content, setup_now)
+		"air":
+			_fill_setup_air(content, setup_now)
+	var scripted_now := bool(setup_now.get("scripted", false))
+	var primary_action_value: Variant = setup_now.get("primaryAction", {})
+	var has_primary_action := primary_action_value is Dictionary and not (primary_action_value as Dictionary).is_empty()
+	var show_footer := false
+	if scripted_now:
+		show_footer = has_primary_action
+	else:
+		show_footer = pending_count > 0
+	if show_footer:
+		var footer_margin := MarginContainer.new()
+		footer_margin.add_theme_constant_override("margin_left", 10)
+		footer_margin.add_theme_constant_override("margin_right", 10)
+		footer_margin.add_theme_constant_override("margin_top", 0)
+		footer_margin.add_theme_constant_override("margin_bottom", 8)
+		sheet_box.add_child(footer_margin)
+		var footer_row := HBoxContainer.new()
+		footer_row.add_theme_constant_override("separation", 6)
+		footer_margin.add_child(footer_row)
+		if scripted_now:
+			var primary_button := _setup_primary_button(str(setup_now.get("primaryLabel", "")), 30)
+			primary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			primary_button.pressed.connect(_setup_primary_action_pressed)
+			footer_row.add_child(primary_button)
+		else:
+			var auto_button := _make_button("自动放置", 30, 9)
+			auto_button.custom_minimum_size = Vector2(108, 30)
+			var has_pending_air := false
+			for raw_chip: Variant in _setup_air_all_chips(setup_now):
+				if raw_chip is Dictionary and not bool((raw_chip as Dictionary).get("placed", false)):
+					has_pending_air = true
+					break
+			auto_button.disabled = not has_pending_air
+			auto_button.pressed.connect(_setup_auto_place_pressed)
+			footer_row.add_child(auto_button)
+			var complete_button := _setup_primary_button("确认", 30)
+			complete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			complete_button.pressed.connect(_complete_setup_pressed.bind(str(setup_now.get("side", ""))))
+			footer_row.add_child(complete_button)
+
+
+func _setup_tab_pressed(key: String) -> void:
+	_setup_tab = key
+	_rebuild_all()
+
+
+func _fill_setup_ground(content: VBoxContainer, setup_now: Dictionary) -> void:
+	var pending_now: Dictionary = setup_now.get("pending", {})
+	var scripted_now := bool(setup_now.get("scripted", false))
+	var step_kind := str(setup_now.get("stepKind", ""))
+	content.add_child(_label("待落位 %d 项" % int(pending_now.get("ground", 0)), 9, MUTED))
+	if scripted_now:
+		if step_kind == "place":
+			var card_value: Variant = setup_now.get("currentCard", {})
+			if card_value is Dictionary and not (card_value as Dictionary).is_empty():
+				var card: Dictionary = card_value
+				content.add_child(_setup_divider())
+				var card_row := HBoxContainer.new()
+				card_row.add_theme_constant_override("separation", 8)
+				content.add_child(card_row)
+				var unit_chip := _icon_button(str(card.get("asset", "")), Vector2(40, 40), false, false)
+				unit_chip.tooltip_text = str(card.get("name", ""))
+				card_row.add_child(unit_chip)
+				var card_labels := VBoxContainer.new()
+				card_labels.add_theme_constant_override("separation", 1)
+				card_labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				card_row.add_child(card_labels)
+				var name_label := _label(str(card.get("name", "")), 10, TEXT)
+				name_label.clip_text = true
+				card_labels.add_child(name_label)
+				card_labels.add_child(_label("剩 %d" % int(pending_now.get("ground", 0)), 9, DIM))
+			return
+		if step_kind == "draw":
+			content.add_child(_setup_divider())
+			var draw_row := HBoxContainer.new()
+			draw_row.add_theme_constant_override("separation", 6)
+			content.add_child(draw_row)
+			draw_row.add_child(_label("警戒营", 10, TEXT))
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			draw_row.add_child(spacer)
+			draw_row.add_child(_label("剩 %d" % int(setup_now.get("drawRemaining", 0)), 9, DIM))
+			return
+		if step_kind != "confirm":
+			return
+	var posture_rows: Array = setup_now.get("postureRows", []) if setup_now.get("postureRows") is Array else []
+	if not posture_rows.is_empty():
+		content.add_child(_setup_divider())
+		content.add_child(_label("姿态", 9, MUTED))
+		for raw: Variant in posture_rows:
+			if not raw is Dictionary:
+				continue
+			var row: Dictionary = raw
+			var posture_button := _make_button(str(row.get("label", "")), 28, 10)
+			posture_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			posture_button.pressed.connect(_send_row.bind(row))
+			content.add_child(posture_button)
+
+
+func _fill_setup_supply(content: VBoxContainer, _setup_now: Dictionary) -> void:
+	content.add_child(_label("待落位 0 项", 9, MUTED))
+
+
+func _setup_air_all_chips(setup_now: Dictionary) -> Array:
+	var chips: Array = []
+	var air_now: Dictionary = setup_now.get("air", {})
+	var groups: Array = air_now.get("groups", []) if air_now.get("groups") is Array else []
+	for raw_group: Variant in groups:
+		if not raw_group is Dictionary:
+			continue
+		var group_chips: Variant = (raw_group as Dictionary).get("chips", [])
+		if group_chips is Array:
+			for chip_raw: Variant in group_chips:
+				if chip_raw is Dictionary:
+					chips.append(chip_raw)
+	return chips
+
+
+func _setup_air_chip_by_id(setup_now: Dictionary, piece_id: String) -> Dictionary:
+	for raw: Variant in _setup_air_all_chips(setup_now):
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == piece_id:
+			return raw
+	return {}
+
+
+func _fill_setup_air(content: VBoxContainer, setup_now: Dictionary) -> void:
+	var air_now: Dictionary = setup_now.get("air", {})
+	var groups: Array = air_now.get("groups", []) if air_now.get("groups") is Array else []
+	if groups.is_empty():
+		content.add_child(_label("待落位 0 项", 9, MUTED))
+		return
+	var selected := str(air_now.get("selected", ""))
+	for group_index in groups.size():
+		var raw_group: Variant = groups[group_index]
+		if not raw_group is Dictionary:
+			continue
+		var group: Dictionary = raw_group
+		if group_index > 0:
+			content.add_child(_setup_divider())
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 6)
+		content.add_child(head)
+		head.add_child(_label(str(group.get("label", "")), 9, MUTED))
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(spacer)
+		head.add_child(_label(str(int(group.get("count", 0))), 9, DIM))
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.add_theme_constant_override("h_separation", 4)
+		grid.add_theme_constant_override("v_separation", 4)
+		content.add_child(grid)
+		var group_chips: Array = group.get("chips", []) if group.get("chips") is Array else []
+		for raw_chip: Variant in group_chips:
+			if not raw_chip is Dictionary:
+				continue
+			var chip: Dictionary = raw_chip
+			var piece_id := str(chip.get("id", ""))
+			var placed := bool(chip.get("placed", false))
+			var is_selected := selected != "" and selected == piece_id
+			var card := _icon_button(str(chip.get("asset", "")), Vector2(40, 40), is_selected, true)
+			card.tooltip_text = str(chip.get("name", piece_id))
+			if placed:
+				card.modulate = Color(1, 1, 1, 0.36)
+				card.pressed.connect(_setup_air_return_pressed.bind(str(setup_now.get("side", "")), piece_id))
+			else:
+				if bool(chip.get("reduced", false)):
+					var badge := _label("减", 7, Color("#ffd9d0"))
+					badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					badge.add_theme_stylebox_override("normal",
+						_style(Color("#5a1d14"), Color("#c86a5a"), 1, 1, 2, 0))
+					badge.position = Vector2(26, 28)
+					badge.size = Vector2(12, 10)
+					card.add_child(badge)
+				card.pressed.connect(_setup_air_pick_pressed.bind(piece_id))
+			grid.add_child(card)
+
+
+func _build_setup_air_pickbar(setup_now: Dictionary) -> Control:
+	var air_now: Dictionary = setup_now.get("air", {})
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 10)
+	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 2)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	margin.add_child(row)
+	var selected := str(air_now.get("selected", ""))
+	if selected != "":
+		var chip := _setup_air_chip_by_id(setup_now, selected)
+		var offmap_bases: Array = air_now.get("offmapBases", []) if air_now.get("offmapBases") is Array else []
+		for raw_base: Variant in offmap_bases:
+			var base_name := str((raw_base as Dictionary).get("box", "")) if raw_base is Dictionary else str(raw_base)
+			if base_name == "":
+				continue
+			var label_text := "入盒"
+			if offmap_bases.size() > 1:
+				label_text = "入盒·%s" % _setup_box_short_name(base_name)
+			var box_button := _make_button(label_text, 22, 9)
+			box_button.pressed.connect(_setup_air_box_pressed.bind(selected, base_name))
+			row.add_child(box_button)
+		var cancel := _make_button("取消选格", 22, 9)
+		cancel.pressed.connect(_setup_air_pick_pressed.bind(""))
+		row.add_child(cancel)
+		row.add_child(_label(str(chip.get("name", selected)), 9, TEXT))
+		var definition := str(chip.get("definition", ""))
+		var remaining := 0
+		for raw: Variant in _setup_air_all_chips(setup_now):
+			if raw is Dictionary and not bool((raw as Dictionary).get("placed", false)) \
+					and str((raw as Dictionary).get("definition", "")) == definition:
+				remaining += 1
+		row.add_child(_label("剩 %d" % remaining, 9, DIM))
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(spacer)
+	else:
+		var spacer_left := Control.new()
+		spacer_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(spacer_left)
+	row.add_child(_label("盒 %d" % int(air_now.get("boxCount", 0)), 9, DIM))
+	return margin
+
+
+func _setup_box_short_name(base_name: String) -> String:
+	match base_name:
+		"rumania":
+			return "罗马尼亚"
+		"east":
+			return "东线"
+	return base_name
+
+
+func _setup_air_pick_pressed(piece_id: String) -> void:
+	var air_now: Dictionary = _setup_info().get("air", {})
+	var current := str(air_now.get("selected", ""))
+	requested.emit({"kind": "setup-air-pick", "pieceId": "" if current == piece_id else piece_id})
+
+
+func _setup_air_return_pressed(side: String, piece_id: String) -> void:
+	requested.emit({"kind": "command", "action": {
+		"type": "return-campaign-aircraft", "side": side, "pieceId": piece_id}})
+
+
+func _setup_air_box_pressed(piece_id: String, base_name: String) -> void:
+	requested.emit({"kind": "setup-air-place", "pieceId": piece_id,
+		"base": {"kind": "off-map-air", "box": base_name}})
+
+
+func _setup_auto_place_pressed() -> void:
+	var setup_now := _setup_info()
+	if setup_now.is_empty():
+		return
+	var air_now: Dictionary = setup_now.get("air", {})
+	var usable_hex: Array = setup_now.get("usableHexBases", []) if setup_now.get("usableHexBases") is Array else []
+	var fallback_base := {}
+	if usable_hex.is_empty():
+		var offmap_bases: Array = air_now.get("offmapBases", []) if air_now.get("offmapBases") is Array else []
+		for raw_base: Variant in offmap_bases:
+			var box_name := str((raw_base as Dictionary).get("box", "")) if raw_base is Dictionary else str(raw_base)
+			if box_name != "":
+				fallback_base = {"kind": "off-map-air", "box": box_name}
+				break
+	if usable_hex.is_empty() and fallback_base.is_empty():
+		return
+	var actions: Array = []
+	var index := 0
+	for raw: Variant in _setup_air_all_chips(setup_now):
+		if raw is Dictionary and not bool((raw as Dictionary).get("placed", false)):
+			var base := fallback_base
+			if not usable_hex.is_empty():
+				base = {"kind": "hex", "hex": str(usable_hex[index % usable_hex.size()])}
+				index += 1
+			actions.append({"type": "place-campaign-aircraft",
+				"side": str(setup_now.get("side", "")),
+				"pieceId": str((raw as Dictionary).get("id", "")), "base": base})
+	if actions.is_empty():
+		return
+	requested.emit({"kind": "command", "actions": actions})
+
+
+func _complete_setup_pressed(side: String) -> void:
+	if side == "":
+		return
+	var setup_now := _setup_info()
+	var complete_value: Variant = setup_now.get("completeAction", {})
+	if complete_value is Dictionary and not (complete_value as Dictionary).is_empty():
+		requested.emit({"kind": "command", "action": complete_value})
+		return
+	requested.emit({"kind": "command", "action": {
+		"type": "complete-campaign-setup", "side": side}})
+
+
+func _setup_primary_action_pressed() -> void:
+	var setup_now := _setup_info()
+	var action_value: Variant = setup_now.get("primaryAction", {})
+	if action_value is Dictionary and not (action_value as Dictionary).is_empty():
+		requested.emit({"kind": "command", "action": action_value})
+
+
 func _determine_sheet() -> Dictionary:
 	var victory: Variant = view.get("victory")
 	var ended := bool(view.get("ended", false)) \
 		or (victory is Dictionary and not (victory as Dictionary).is_empty())
 	if ended:
-		return {"kind": "result", "title": "终局 5.0", "closable": false,
+		return {"kind": "result", "title": "终局", "subtitle": "对局结果",
+			"rule": "5.0", "closable": false,
 			"victory": victory if victory is Dictionary else {}}
 	var refit: Variant = view.get("airRefit")
 	if refit is Dictionary and _refit_base != "":
 		var base := _refit_base_entry()
 		if not base.is_empty() and str(base.get("kind", "")) != "off-map-air":
-			return {"kind": "refit", "title": "整备 15.1 · 选机", "closable": true, "base": base}
+			return {"kind": "refit", "title": "整备 · 选机", "subtitle": "点选飞机后确认",
+				"rule": "15.1", "closable": true, "base": base}
 	var combat: Variant = view.get("combatInfo")
 	if combat is Dictionary and not (combat as Dictionary).is_empty():
 		var info: Dictionary = combat
-		var title_text := "战斗结算 9.11" if str(info.get("kind", "")) == "combat" else "轰炸结算 9.11"
-		return {"kind": "combat", "title": title_text, "closable": false, "info": info}
+		var title_text := "战斗结算" if str(info.get("kind", "")) == "combat" else "轰炸结算"
+		var sub_parts: Array = []
+		if str(info.get("target", "")) != "":
+			sub_parts.append(str(info.get("target", "")))
+		var terrain := _terrain_text(str(info.get("terrain", "")))
+		if terrain != "":
+			sub_parts.append(terrain)
+		return {"kind": "combat", "title": title_text,
+			"subtitle": " · ".join(PackedStringArray(sub_parts)),
+			"rule": "9.11", "closable": false, "info": info}
 	var initiative: Variant = view.get("initiativeInfo")
 	if initiative is Dictionary and not (initiative as Dictionary).is_empty():
-		return {"kind": "initiative", "title": "回合结束 2.3 · 主动权", "closable": false,
-			"info": initiative}
+		return {"kind": "initiative", "title": "回合结束", "subtitle": "主动权",
+			"rule": "2.3", "closable": false, "info": initiative}
+	var setup_now := _setup_info()
+	if not setup_now.is_empty():
+		var setup_side := str(setup_now.get("side", ""))
+		return {"kind": "setup", "title": "初设与开局",
+			"subtitle": str(SIDE_NAMES.get(setup_side, setup_side)),
+			"rule": str(setup_now.get("rule", "5.7")), "closable": false,
+			"setup": setup_now}
 	var rows := _sheet_action_rows()
 	if not rows.is_empty():
-		return {"kind": "actions", "title": _actions_title(), "closable": false, "rows": rows}
+		return {"kind": "actions", "title": _actions_title(), "subtitle": "",
+			"rule": "", "closable": false, "rows": rows}
 	return {}
 
 
@@ -1293,9 +1973,17 @@ func _rebuild_popup() -> void:
 			continue
 		var row: Dictionary = raw
 		var group := str(row.get("group", ""))
-		if group != "" and group != last_group:
-			_popup_box.add_child(_label(group, 10, MUTED))
+		if group == "":
+			last_group = ""
+		elif group != last_group:
+			var open := _menu_open_group == group
+			var group_button := _make_button(("▾ " if open else "▸ ") + group, 28, 10)
+			group_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			group_button.pressed.connect(_menu_group_pressed.bind(group))
+			_popup_box.add_child(group_button)
 			last_group = group
+		if group != "" and _menu_open_group != group:
+			continue
 		var actions: Array = row.get("actions", []) if row.get("actions") is Array else []
 		if actions.is_empty() and str(row.get("key", "")) == "":
 			var wait := _label(str(row.get("label", "")), 11, MUTED)
@@ -1311,11 +1999,17 @@ func _rebuild_popup() -> void:
 	_layout_popup()
 
 
+func _menu_group_pressed(group: String) -> void:
+	_menu_open_group = "" if _menu_open_group == group else group
+	_rebuild_popup()
+
+
 func _layout_popup() -> void:
 	if _popup == null or not _popup.visible:
 		return
 	var rows := _popup_box.get_child_count()
-	var max_h := maxf(size.y - TOP - FOOT - 16.0, 80.0)
+	var bottom_reserved := FOOT + (TRAY_H if _tray != null and _tray.visible else 0.0) + 8.0
+	var max_h := maxf(size.y - TOP - bottom_reserved - 8.0, 80.0)
 	var height := minf(maxf(rows * 32.0 + 14.0, 36.0), max_h)
 	var width := 250.0
 	_popup.size = Vector2(width, height)
@@ -1323,7 +2017,8 @@ func _layout_popup() -> void:
 	_popup_scroll.size = Vector2(width - 8, height - 8)
 	_popup_box.custom_minimum_size = Vector2(width - 16, 0)
 	var x := clampf(_menu_anchor.x, 4.0, maxf(size.x - width - 4.0, 4.0))
-	var y := clampf(_menu_anchor.y, TOP + 4.0, maxf(size.y - FOOT - height - 4.0, TOP + 4.0))
+	var y := clampf(_menu_anchor.y, TOP + 4.0,
+		maxf(size.y - bottom_reserved - height - 4.0, TOP + 4.0))
 	_popup.position = Vector2(x, y)
 
 
@@ -1471,6 +2166,7 @@ func _rebuild_float() -> void:
 		return
 	var title_text := ""
 	var subtitle := ""
+	var rule_text := ""
 	var items: Array = []
 	var refit_base := {}
 	match _float_mode:
@@ -1497,6 +2193,7 @@ func _rebuild_float() -> void:
 					"name": str(counter.get("label", "")), "badge": badge_text})
 			subtitle = "在册 %d 架" % items.size()
 		"offmap-refit":
+			rule_text = "15.1"
 			refit_base = _refit_base_entry()
 			if refit_base.is_empty():
 				_float_mode = ""
@@ -1518,41 +2215,30 @@ func _rebuild_float() -> void:
 			return
 	_float_panel.visible = true
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 0)
 	_float_panel.add_child(box)
-	var header := HBoxContainer.new()
-	header.custom_minimum_size = Vector2(0, 28)
-	header.add_theme_constant_override("separation", 4)
-	box.add_child(header)
-	var title := _label(title_text, 12, TITLE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	var close := Icon.new()
-	close.glyph = "close"
-	close.tint = ACCENT
-	close.focus_mode = Control.FOCUS_NONE
-	close.custom_minimum_size = Vector2(28, 28)
-	close.add_theme_stylebox_override("normal", _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 2))
-	close.add_theme_stylebox_override("hover", _style(RAISED, HAIR, 1, 2))
-	close.pressed.connect(_close_float_pressed)
-	header.add_child(close)
-	var divider := ColorRect.new()
-	divider.color = HAIR
-	divider.custom_minimum_size = Vector2(0, 1)
-	box.add_child(divider)
-	if subtitle != "":
-		box.add_child(_label(subtitle, 10, DIM))
+	box.add_child(_build_dock_header({"title": title_text, "subtitle": subtitle,
+		"rule": rule_text}, true, "float"))
+	var body_margin := MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 10)
+	body_margin.add_theme_constant_override("margin_right", 10)
+	body_margin.add_theme_constant_override("margin_top", 8)
+	body_margin.add_theme_constant_override("margin_bottom", 8)
+	box.add_child(body_margin)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	body_margin.add_child(body)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
+	body.add_child(scroll)
 	var flow := HFlowContainer.new()
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 6)
 	scroll.add_child(flow)
-	var panel_width := clampf(size.x - 24.0, 240.0, 430.0)
+	var panel_width := clampf(size.x - 24.0, 240.0, DOCK_W)
 	var columns := maxi(1, int((panel_width - 22.0 + 6.0) / 70.0))
 	var rows := maxi(1, int(ceil(float(maxi(items.size(), 1)) / float(columns))))
 	var natural_h := maxf(rows * 70.0 - 6.0, 24.0)
@@ -1586,7 +2272,7 @@ func _rebuild_float() -> void:
 	if _float_mode == "offmap-refit":
 		var footer := HBoxContainer.new()
 		footer.add_theme_constant_override("separation", 6)
-		box.add_child(footer)
+		body.add_child(footer)
 		var confirm := _make_button("确认整备", 32, 12)
 		confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var can_confirm := _refit_piece != "" and int(refit_base.get("remaining", 0)) > 0 \
@@ -1602,13 +2288,22 @@ func _rebuild_float() -> void:
 func _layout_float() -> void:
 	if _float_panel == null or not _float_panel.visible:
 		return
-	var width := clampf(size.x - 24.0, 240.0, 430.0)
+	if _float_pos_mode != _float_mode:
+		_float_pos_mode = _float_mode
+		_float_custom_pos = Vector2(-1, -1)
+	var width := clampf(size.x - 24.0, 240.0, DOCK_W)
 	_float_panel.size = Vector2(width, 0)
 	_float_panel.reset_size()
 	var min_size := _float_panel.get_combined_minimum_size()
 	var height := clampf(min_size.y, 110.0, maxf(size.y - TOP - FOOT - 24.0, 110.0))
 	_float_panel.size = Vector2(width, height)
-	_float_panel.position = Vector2(maxf((size.x - width) * 0.5, 8.0), TOP + 10.0)
+	var pos := _float_custom_pos
+	if pos.x < 0.0:
+		pos = Vector2(maxf((size.x - width) * 0.5, 8.0), TOP + 10.0)
+	pos.x = clampf(pos.x, 4.0, maxf(size.x - width - 4.0, 4.0))
+	pos.y = clampf(pos.y, TOP + 2.0, maxf(size.y - FOOT - height - 4.0, TOP + 2.0))
+	_float_custom_pos = pos
+	_float_panel.position = pos
 
 
 func _close_float_pressed() -> void:
@@ -1618,6 +2313,8 @@ func _close_float_pressed() -> void:
 	_float_mode = ""
 	_float_side = ""
 	_float_inventory = {}
+	_float_pos_mode = ""
+	_float_custom_pos = Vector2(-1, -1)
 	_rebuild_all()
 
 
@@ -1635,33 +2332,37 @@ func _rebuild_settings() -> void:
 	if not _settings_open:
 		return
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 0)
 	_settings.add_child(box)
-	var title := _label("设置", 12, TITLE)
-	box.add_child(title)
-	var divider := ColorRect.new()
-	divider.color = HAIR
-	divider.custom_minimum_size = Vector2(0, 1)
-	box.add_child(divider)
+	box.add_child(_build_dock_header({"title": "设置", "subtitle": "", "rule": ""}, true, "settings"))
+	var body_margin := MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 10)
+	body_margin.add_theme_constant_override("margin_right", 10)
+	body_margin.add_theme_constant_override("margin_top", 8)
+	body_margin.add_theme_constant_override("margin_bottom", 8)
+	box.add_child(body_margin)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	body_margin.add_child(body)
 	var resume := _make_button("继续", 30, 12)
 	resume.pressed.connect(func() -> void:
 		_settings_open = false
 		_rebuild_settings()
 		_layout())
-	box.add_child(resume)
+	body.add_child(resume)
 	var fit := _make_button("重置视角", 30, 12)
 	fit.pressed.connect(func() -> void:
 		_settings_open = false
 		_rebuild_settings()
 		_layout()
 		fit_requested.emit())
-	box.add_child(fit)
+	body.add_child(fit)
 	var back := _make_button("返回主界面", 30, 12)
 	back.pressed.connect(func() -> void:
 		_settings_open = false
 		_rebuild_settings()
 		return_requested.emit())
-	box.add_child(back)
+	body.add_child(back)
 	_settings.size = Vector2(180, 0)
 	_settings.position = Vector2(maxf(size.x - 188, 4), TOP + 4)
 	_settings.reset_size()
@@ -1675,9 +2376,35 @@ func _layout() -> void:
 	_layout_footer()
 	if _hex_box != null and _hex_box.visible:
 		_hex_box.position = Vector2(8, TOP + 6)
+		_hex_box.size = Vector2(108, 62)
+	if _setup_summary != null and _setup_summary.visible:
+		_setup_summary.position = Vector2(8, TOP + 8)
+		var summary_width := 240.0
+		_setup_summary.size = Vector2(summary_width, 0)
+		var summary_height := _setup_summary.get_combined_minimum_size().y
+		_setup_summary.size = Vector2(summary_width, maxf(summary_height, 60.0))
 	if _sheet != null and _sheet.visible:
-		_sheet.position = Vector2(size.x - SHEET_W, TOP)
-		_sheet.size = Vector2(SHEET_W, maxf(size.y - TOP - FOOT, 80))
+		if _sheet_pos_kind != _sheet_kind:
+			_sheet_pos_kind = _sheet_kind
+			_sheet_custom_pos = Vector2(-1, -1)
+		if _sheet_dock:
+			var width := clampf(size.x - 16.0, 260.0, DOCK_W)
+			var max_h := maxf((size.y - TOP - FOOT) * DOCK_MAX_H, 160.0)
+			_sheet.size = Vector2(width, 0)
+			var min_h := _sheet.get_combined_minimum_size().y
+			var height := clampf(min_h, 120.0, max_h)
+			_sheet.size = Vector2(width, height)
+			var pos := _sheet_custom_pos
+			if pos.x < 0.0:
+				var default_x := 8.0 if _sheet_kind == "combat" else size.x - width - 8.0
+				pos = Vector2(default_x, TOP + 8.0)
+			pos.x = clampf(pos.x, 4.0, maxf(size.x - width - 4.0, 4.0))
+			pos.y = clampf(pos.y, TOP + 4.0, maxf(size.y - FOOT - height - 4.0, TOP + 4.0))
+			_sheet_custom_pos = pos
+			_sheet.position = pos
+		else:
+			_sheet.position = Vector2(size.x - SHEET_W, TOP)
+			_sheet.size = Vector2(SHEET_W, maxf(size.y - TOP - FOOT, 80))
 	_layout_stack_bar(_stack_card_size())
 	_layout_chips()
 	_layout_popup()
@@ -1686,7 +2413,7 @@ func _layout() -> void:
 	if _settings != null and _settings.visible:
 		_settings.position = Vector2(maxf(size.x - 188, 4), TOP + 4)
 	if _reject_label != null:
-		_reject_label.position = Vector2(8, size.y - FOOT - 26)
+		_reject_label.position = Vector2(8, size.y - FOOT - TRAY_H - 24)
 		_reject_label.size = Vector2(maxf(size.x - 16, 60), 20)
 
 
@@ -1789,6 +2516,8 @@ func _advance_pressed() -> void:
 
 
 func _advance_row() -> Dictionary:
+	if not _setup_info().is_empty():
+		return {}
 	var rows: Array = view.get("actions", []) if view.get("actions") is Array else []
 	var direct: Array = []
 	for raw: Variant in rows:
@@ -1857,17 +2586,16 @@ func _texture(asset: String) -> Texture2D:
 		return null
 	if _textures.has(asset):
 		return _textures[asset]
-	var directory := _image_dir
-	if directory == "":
-		directory = str(model.get("imageDirectory", ""))
-	var path := directory.path_join(asset)
-	var image := Image.load_from_file(path)
-	if image == null:
-		_textures[asset] = null
-		return null
-	var texture := ImageTexture.create_from_image(image)
-	_textures[asset] = texture
+	var dirs := _image_dirs
+	if dirs.is_empty():
+		dirs = AssetPaths.directories(model)
+		_image_dirs = dirs
+	var texture := AssetPaths.load_texture(asset, dirs, _textures)
 	return texture
+
+
+func undo_last() -> void:
+	_undo_pressed()
 
 
 func _icon_button(asset: String, icon_size: Vector2, selected: bool, interactive: bool) -> Button:

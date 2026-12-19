@@ -192,33 +192,41 @@ static func _add_front_volley(rows: Array, state: Dictionary, data: Dictionary, 
 		rows.append(_row(revision, rows.size(), "免费轰炸 · %s" % label, [action]))
 
 
+## OCS IV-B 初设右键：只列此刻真能切换的模式，归入「模式改变」组。
 static func _setup_rows(state: Dictionary, data: Dictionary, viewer: String, hex: String,
 		unit_id: String, revision: int) -> Array:
 	var units: Dictionary = state.get("opening", {}).get("units", {})
-	if unit_id == "":
+	if unit_id != "":
+		var picked: Dictionary = units.get(unit_id, {})
+		if str(picked.get("side", "")) != viewer:
+			return []
+	else:
 		for id: String in units:
-			if str(units[id].get("hex", "")) != hex:
+			if str(units[id].get("side", "")) != viewer or str(units[id].get("hex", "")) != hex:
 				continue
-			var side := str(units[id].get("side", ""))
-			if units[id].has("reserve") or bool(CampaignSetup.reserve_check(state, side, id, data).get("ok", false)):
+			if not CampaignSetup.mode_options(state, data, viewer, id).is_empty():
 				unit_id = id
 				break
 	if unit_id == "":
 		return []
-	var unit: Dictionary = units.get(unit_id, {})
-	var side := str(unit.get("side", ""))
-	if side == "":
+	var done_value: Variant = state.get("setup", {}).get("done", {})
+	var done: Dictionary = done_value if done_value is Dictionary else {}
+	if bool(done.get(viewer, false)):
 		return []
-	var done: Dictionary = state.get("setup", {}).get("done", {})
-	if bool(done.get(side, false)):
-		return []
-	if unit.has("reserve"):
-		return [_row(revision, 0, "取消预备", [{"type": "unmark-campaign-reserve",
-			"unitId": unit_id, "side": side}])]
-	if not bool(CampaignSetup.reserve_check(state, side, unit_id, data).get("ok", false)):
-		return []
-	return [_row(revision, 0, "标为预备", [{"type": "mark-campaign-reserve",
-		"unitId": unit_id, "side": side}])]
+	var rows := []
+	for raw: Variant in CampaignSetup.mode_options(state, data, viewer, unit_id):
+		if not raw is Dictionary:
+			continue
+		var option: Dictionary = raw
+		var mode := str(option.get("mode", ""))
+		rows.append({
+			"key": "action:%d:setup-mode:%s:%s" % [revision, unit_id, mode],
+			"label": "初设设为%s" % str(option.get("label", mode)),
+			"group": "模式改变",
+			"rule": "IV-B",
+			"actions": [{"type": CampaignSetup.TYPE_MODE, "unitId": unit_id, "mode": mode}],
+		})
+	return rows
 
 
 static func _release_rows(state: Dictionary, viewer: String, hex: String, unit_id: String,

@@ -21,6 +21,7 @@ const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_bar
 const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
+const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -144,6 +145,13 @@ func _uses_kirovograd_campaign_controls() -> bool:
 	return _is_kirovograd_session() and KirovogradView.uses_campaign_controls(_record.state)
 
 
+## 战役初设（01–07）看 cursor.phase，09 的脚本化初设看 state.kind。
+func _in_setup() -> bool:
+	if str(_record.state.get("kind", "")) == "setup":
+		return true
+	return str((_record.state.get("cursor", {}) as Dictionary).get("phase", "")) == "setup"
+
+
 func _is_gotterdammerung_session() -> bool:
 	return _is_gotterdammerung(_data)
 
@@ -246,6 +254,27 @@ func dispatch(request: Dictionary) -> Dictionary:
 			_selection = {} if chosen_link == "" else {"link": chosen_link}
 			_shown = _render()
 			return Result.success(_shown)
+		"setup-air-pick":
+			if not _in_setup():
+				return Result.failure("setup_air_pick_phase", "初设已经结束")
+			var piece_id := str(request.get("pieceId", ""))
+			_selection = {} if piece_id == "" else {"setupAir": piece_id}
+			_menu = []
+			_shown = _render()
+			return Result.success(_shown)
+		"command-actions":
+			var batch_value: Variant = request.get("actions", [])
+			if not batch_value is Array or (batch_value as Array).is_empty():
+				return Result.failure("invalid_command_actions", "无法识别此操作")
+			return _run(batch_value)
+		"setup-air-place":
+			if not _in_setup():
+				return Result.failure("setup_air_place_phase", "初设已经结束")
+			var place_id := str(request.get("pieceId", ""))
+			var base_value: Variant = request.get("base", {})
+			if place_id == "" or not base_value is Dictionary:
+				return Result.failure("invalid_setup_air_place", "无法识别此操作")
+			return _setup_place_air(place_id, base_value)
 		"board-left":
 			return _board_left(request)
 		"board-menu":
@@ -337,12 +366,46 @@ func _actor() -> String:
 		if initiative is Dictionary and str((initiative as Dictionary).get("winner", "")) != "":
 			return str((initiative as Dictionary).get("winner"))
 		var cursor: Dictionary = _record.state.get("cursor", {})
+		if str(cursor.get("phase", "")) == "setup":
+			var done_value: Variant = _record.state.get("setup", {}).get("done", {})
+			var done: Dictionary = done_value if done_value is Dictionary else {}
+			var first := str((_record.state.get("opening", {}) as Dictionary).get("seat", "soviet"))
+			if not bool(done.get(first, false)):
+				return first
+			var second := "axis" if first == "soviet" else "soviet"
+			if not bool(done.get(second, false)):
+				return second
 		if cursor.has("phasing"):
 			return CampaignMovement.acting_side(cursor)
 		return str((_record.state.get("opening", {}) as Dictionary).get("seat", "soviet"))
 	if _is_kirovograd_session():
 		return KirovogradView.decision_side(_record.state)
 	return ScorpionView.decision_side(_record.state)
+
+
+## 初设飞机落位：同型可连续点格/入盒，落一枚后自动接同型下一枚。
+func _setup_place_air(piece_id: String, base: Dictionary) -> Dictionary:
+	var actor_side := _actor()
+	if CampaignAirPlacement._base_error(_record.state, actor_side, base, _data) != "":
+		return Result.success(_shown)
+	var pool_entry := {}
+	for raw: Variant in CampaignAirPlacement.pool_for(_record.state, actor_side):
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == piece_id:
+			pool_entry = raw
+			break
+	var definition := str(pool_entry.get("definition", ""))
+	var placed := _run([{"type": CampaignAirPlacement.TYPE, "side": actor_side,
+		"pieceId": piece_id, "base": base}])
+	if not placed.ok:
+		return placed
+	var next_id := ""
+	for raw: Variant in CampaignAirPlacement.pool_for(_record.state, actor_side):
+		if raw is Dictionary and str((raw as Dictionary).get("definition", "")) == definition:
+			next_id = str((raw as Dictionary).get("id", ""))
+			break
+	_selection = {"setupAir": next_id} if next_id != "" else {}
+	_shown = _render()
+	return Result.success(_shown)
 
 
 ## 盒内算子（死人堆 / 地图外空军）不在 roster 上，但仍是同一枚：点它就选中它，卡片与盒轨一起亮。
@@ -417,6 +480,13 @@ func _board_left(request: Dictionary) -> Dictionary:
 	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
 		if _selection.has("reinforcementOrder"):
 			return _place_reinforcement(str(hit.get("hex", "")))
+		var setup_phase := str(_record.state.get("cursor", {}).get("phase", "")) == "setup"
+		var setup_air := str(_selection.get("setupAir", ""))
+		if setup_phase and setup_air != "":
+			var target_hex := str(hit.get("hex", ""))
+			if target_hex == "":
+				return Result.success(_shown)
+			return _setup_place_air(setup_air, {"kind": "hex", "hex": target_hex})
 		var unit_id := str(_selection.get("unitId", ""))
 		var clicked := str(hit.unitId)
 		if not hit.ownIds.has(clicked):
@@ -494,29 +564,35 @@ func _board_menu(request: Dictionary) -> Dictionary:
 	if not _front_boundary.is_empty():
 		return Result.success(_shown)
 	var hit := _hit_at(request)
-	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
+	if _is_kirovograd_session() and _in_setup():
+		var step := KirovogradView.active_step(_record.state)
+		if str(step.get("kind", "")) != "confirm":
+			_menu = []
+			_shown = _render()
+			_shown["menu"] = _menu
+			return Result.success(_shown)
+	if _is_dnieper_session() or _uses_kirovograd_campaign_controls() or (_is_kirovograd_session() and _in_setup()):
 		var hex := str(hit.get("hex", ""))
 		var unit_id := str(hit.get("unitId", ""))
 		if unit_id == "" and (hit.get("ownIds", []) as Array).size() == 1:
 			unit_id = str(hit.ownIds[0])
 		_menu = DnieperMenu.build(_record.state, _selection, _data, _actor(), hex, unit_id,
 			int(_record.revision))
-		if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
-			var revision := int(_record.revision)
-			var seen := {}
-			for entry: Dictionary in _menu:
-				seen[JSON.stringify(entry.get("actions", []))] = true
-			for raw_row: Variant in DnieperView.context_actions(_record, _data, _selection,
-					_actor(), hex, unit_id, revision):
-				if not raw_row is Dictionary:
-					continue
-				var sig := JSON.stringify((raw_row as Dictionary).get("actions", []))
-				if seen.has(sig):
-					continue
-				seen[sig] = true
-				var row: Dictionary = (raw_row as Dictionary).duplicate(true)
-				row["key"] = "menu:%d:ctx:%d" % [revision, _menu.size()]
-				_menu.append(row)
+		var revision := int(_record.revision)
+		var seen := {}
+		for entry: Dictionary in _menu:
+			seen[JSON.stringify(entry.get("actions", []))] = true
+		for raw_row: Variant in DnieperView.context_actions(_record, _data, _selection,
+				_actor(), hex, unit_id, revision):
+			if not raw_row is Dictionary:
+				continue
+			var sig := JSON.stringify((raw_row as Dictionary).get("actions", []))
+			if seen.has(sig):
+				continue
+			seen[sig] = true
+			var row: Dictionary = (raw_row as Dictionary).duplicate(true)
+			row["key"] = "menu:%d:ctx:%d" % [revision, _menu.size()]
+			_menu.append(row)
 	else:
 		var context: Dictionary = _selection.duplicate(true)
 		var hit_hex := str(hit.get("hex", ""))

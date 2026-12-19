@@ -215,7 +215,7 @@ static func _shell_result_sheet(expect: Callable) -> void:
 		"5.0 · 终局态固定打开结果窗")
 	var texts: Array = []
 	_collect_label_texts(sheet, texts)
-	expect.call(texts.has("终局 5.0") and texts.has("苏联胜") and texts.has("大胜") and texts.has("苏联 +12"),
+	expect.call(texts.has("终局") and texts.has("5.0") and texts.has("苏联胜") and texts.has("大胜") and texts.has("苏联 +12"),
 		"5.0 · 结果窗列出胜方、等级与 VP")
 	shell.free()
 

@@ -22,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	_test_opening(expect)
 	_test_setup_flow(expect)
+	_test_setup_reserve_ui(expect)
 	_test_first_turn(expect)
 	_test_view(expect)
 	_test_session_branch(expect)
@@ -135,6 +136,91 @@ static func _test_setup_flow(expect: Callable) -> void:
 	expect.call(started.ok and str(started.value.record.state.kind) == "playing", "09 初设完成后状态为 playing")
 
 
+## 09 确认步的预备标记：脚本化初设没有 cursor.phase，也要能通过会话入口开关并点算子标记。
+static func _setup_mode_row(menu_view: Dictionary, mode: String) -> Dictionary:
+	for raw: Variant in menu_view.get("menu", []):
+		if not raw is Dictionary or str((raw as Dictionary).get("group", "")) != "模式改变":
+			continue
+		var row: Dictionary = raw
+		for action: Variant in row.get("actions", []):
+			if action is Dictionary and str((action as Dictionary).get("type", "")) == "set-campaign-mode" \
+					and str((action as Dictionary).get("mode", "")) == mode:
+				return row
+	return {}
+
+
+static func _test_setup_reserve_ui(expect: Callable) -> void:
+	var facts: Dictionary = _facts()
+	facts["workId"] = "third-winter"
+	facts["scenarioId"] = S09
+	var opened: Dictionary = LocalSession.open(facts, 21.0)
+	expect.call(opened.ok, "09 初设模式夹具可开会话")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var placed: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "setup-place", "stepId": "place:u-place", "hex": "D10.30"}})
+	expect.call(placed.ok, "09 初设模式流程：轴心放置")
+	var early_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	expect.call(early_menu.ok and (early_menu.value.get("menu", []) as Array).is_empty(),
+		"09 放位步骤右键不出初设模式")
+	var drawn: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "setup-draw", "stepId": "draw:1"}})
+	expect.call(drawn.ok, "09 初设模式流程：轴心抽签")
+	var axis_done: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "setup-confirm", "stepId": "confirm:axis"}})
+	expect.call(axis_done.ok, "09 初设模式流程：轴心确认")
+	var view: Dictionary = session.view()
+	var setup_info: Dictionary = view.get("setupInfo", {}) if view.get("setupInfo") is Dictionary else {}
+	expect.call(not setup_info.has("reserveMode"), "09 初设窗不再投射纸质预备卡选格态")
+	var menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	expect.call(menu.ok, menu.get("errorMessage", "09 确认步右键可出菜单"))
+	var reserve_row := _setup_mode_row(menu.value, "reserve")
+	expect.call(not reserve_row.is_empty() and str(reserve_row.get("label", "")) == "初设设为预备",
+		"09 确认步右键有「模式改变」初设设为预备")
+	if not reserve_row.is_empty():
+		var marked: Dictionary = session.dispatch({"kind": "apply", "key": str(reserve_row.key)})
+		expect.call(marked.ok, marked.get("errorMessage", "09 确认步可右键设预备"))
+		expect.call(session.state().get("opening", {}).get("units", {}).get("u-sov", {}).has("reserve"),
+			"09 右键设预备后 u-sov 带 reserve 标记")
+	var combat_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	var cleared_row := _setup_mode_row(combat_menu.value, "combat")
+	expect.call(not cleared_row.is_empty() and str(cleared_row.get("label", "")) == "初设设为战斗",
+		"09 预备算子右键列初设设为战斗")
+	if not cleared_row.is_empty():
+		var cleared: Dictionary = session.dispatch({"kind": "apply", "key": str(cleared_row.key)})
+		expect.call(cleared.ok and not session.state().get("opening", {}).get("units", {}).get("u-sov", {}).has("reserve"),
+			"09 右键设战斗移除预备")
+	var move_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	var move_row := _setup_mode_row(move_menu.value, "move")
+	expect.call(not move_row.is_empty(), "09 初设右键列初设设为移动")
+	if not move_row.is_empty():
+		var moved: Dictionary = session.dispatch({"kind": "apply", "key": str(move_row.key)})
+		expect.call(moved.ok and str(session.state().opening.units.get("u-sov", {}).get("mode", "")) == "move",
+			"09 右键可设移动模式")
+	var reserve_move_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	var reserve_move_row := _setup_mode_row(reserve_move_menu.value, "reserve")
+	if not reserve_move_row.is_empty():
+		var reserved: Dictionary = session.dispatch({"kind": "apply", "key": str(reserve_move_row.key)})
+		var unit_now: Dictionary = session.state().opening.units.get("u-sov", {})
+		expect.call(reserved.ok and bool(unit_now.get("reserve", false)) and str(unit_now.get("mode", "")) == "move",
+			"09 预备保持当前移动面")
+	var confirm_menu: Dictionary = session.dispatch({"kind": "board-menu", "x": 420.0, "y": 100.0,
+		"revision": int(session.revision())})
+	var back_row := _setup_mode_row(confirm_menu.value, "combat")
+	if not back_row.is_empty():
+		session.dispatch({"kind": "apply", "key": str(back_row.key)})
+	var confirmed: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "setup-confirm", "stepId": "confirm:soviet"}})
+	expect.call(confirmed.ok and str(session.state().get("kind", "")) == "playing",
+		"09 苏军确认步可完成初设")
+
+
 static func _test_first_turn(expect: Callable) -> void:
 	var facts: Dictionary = _facts()
 	var record: Dictionary = KirovogradOpening.create_record(facts, 21.0).value
@@ -171,7 +257,15 @@ static func _test_view(expect: Callable) -> void:
 	var view: Dictionary = KirovogradView.project(record, {}, facts, "axis")
 	expect.call(str(view.get("actor", "")) == "axis", "09 初设投影行动方为轴心")
 	expect.call(str(view.get("phaseId", "")) == "setup", "09 初设投影阶段为 setup")
-	expect.call((view.get("actions", []) as Array).size() >= 2, "09 初设投影给出候选放置动作")
+	var setup_info: Dictionary = view.get("setupInfo", {}) if view.get("setupInfo") is Dictionary else {}
+	expect.call(bool(setup_info.get("scripted", false)) and str(setup_info.get("stepKind", "")) == "place",
+		"09 初设投影给出脚本化初设面板")
+	var current_card: Dictionary = setup_info.get("currentCard", {}) if setup_info.get("currentCard") is Dictionary else {}
+	expect.call(str(current_card.get("id", "")) == "u-place", "09 初设面板带当前待放算子卡")
+	expect.call((view.get("actions", []) as Array).is_empty(), "09 初设不再用右栏行列候选格")
+	var other_view: Dictionary = KirovogradView.project(record, {}, facts, "soviet")
+	expect.call(other_view.get("setupInfo", {}).is_empty() and (other_view.get("actions", []) as Array).is_empty(),
+		"09 非当前初设方不显示初设操作")
 	expect.call(view.has("frame") and view.frame.has("mapStacks"), "09 初设投影带地图叠层")
 
 

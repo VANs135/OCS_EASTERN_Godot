@@ -47,11 +47,22 @@ static func _check_setup_menu(ctx: Dictionary, data: Dictionary) -> void:
 	var menu: Dictionary = session.dispatch({"kind": "board-menu", "x": float(point[0]),
 		"y": float(point[1]), "revision": int(session.revision())})
 	expect.call(menu.ok, menu.get("errorMessage", "初设右键出菜单"))
-	var mark := _find_menu(menu.value, "mark-campaign-reserve")
-	expect.call(not mark.is_empty(), "初设右键给出标为预备")
-	if not mark.is_empty():
-		var applied: Dictionary = session.dispatch({"kind": "apply", "key": str(mark.key)})
-		expect.call(applied.ok, applied.get("errorMessage", "菜单项可提交预备"))
+	var mode_row := {}
+	for row: Dictionary in menu.value.get("menu", []):
+		if str(row.get("group", "")) != "模式改变":
+			continue
+		for action: Dictionary in row.get("actions", []):
+			if str(action.get("type", "")) == "set-campaign-mode" \
+					and str(action.get("mode", "")) == "reserve":
+				mode_row = row
+				break
+		if not mode_row.is_empty():
+			break
+	expect.call(not mode_row.is_empty(), "初设右键给出「模式改变」组的初设设为预备")
+	if not mode_row.is_empty():
+		expect.call(str(mode_row.get("label", "")) == "初设设为预备", "初设模式项用斯摩棱斯克文案")
+		var applied: Dictionary = session.dispatch({"kind": "apply", "key": str(mode_row.key)})
+		expect.call(applied.ok, applied.get("errorMessage", "初设模式菜单可提交预备"))
 		expect.call(bool(session.state().opening.units[unit_id].get("reserve", false)),
 			"菜单提交后算子进入预备")
 

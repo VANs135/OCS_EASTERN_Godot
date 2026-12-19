@@ -32,11 +32,11 @@ static func apply_action(state: Dictionary, actor: String, action: Dictionary, d
 			return _place(state, step, action)
 		"setup-draw":
 			return _draw(state, step, action)
-		CampaignSetup.TYPE_MARK, CampaignSetup.TYPE_UNMARK:
+		CampaignSetup.TYPE_MARK, CampaignSetup.TYPE_UNMARK, CampaignSetup.TYPE_MODE:
 			if step.get("kind") != "confirm":
 				return Result.failure("setup_step", "先完成本方算子的初设落位")
 			state["cursor"] = {"phase": "setup"}
-			return CampaignSetup.apply(state, actor, {"type": action.type, "unitId": action.get("unitId", "")}, data)
+			return CampaignSetup.apply(state, actor, action, data)
 		"setup-confirm":
 			return _confirm(state, step, action)
 	return Result.failure("unsupported_action", "当前初设步骤不可执行此操作")

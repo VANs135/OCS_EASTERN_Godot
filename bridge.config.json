@@ -3,5 +3,6 @@
   "native": true,
   "native_data": "works/third-winter/data/packs/08-opening-data.json",
   "map_root": "works/third-winter/data/map",
-  "asset_root": "works/third-winter/assets/images"
+  "asset_root": "works/third-winter/assets/images",
+  "asset_fallbacks": ["local_assets/third-winter/images"]
 }

@@ -5,6 +5,7 @@ extends RefCounted
 ## Only the setup phase is projected here; later phases are added with their own mechanisms.
 
 const HexLayout := preload("res://scripts/view/hex_layout.gd")
+const TtwRecordTrack := preload("res://scripts/view/ttw_record_track.gd")
 const Reinforcement := preload("res://works/third-winter/rules/reinforcement.gd")
 const Combat := preload("res://works/third-winter/rules/combat.gd")
 const CombatResult := preload("res://works/third-winter/rules/combat_result.gd")
@@ -863,6 +864,11 @@ static func map_stacks(state: Dictionary, data: Dictionary, layout: Callable = C
 		if unit.get("extender") is Dictionary and definition.has("extenderProfile"):
 			asset = definition.extenderProfile.get("face", asset)
 			label += " · 延补队"
+		# TTW 战役模式：移动面 / 战略模式朝向必须是移动面（5.6 / 5.8）。
+		if str(unit.get("mode", "")) in ["move", "strat"]:
+			var mode_face: Variant = definition.get("faces", {}).get("move")
+			if mode_face != null and str(mode_face) != "":
+				asset = mode_face
 		var show_reserve: bool = unit.get("reserve") != null \
 			and not marked_reserves.has("%s:%s" % [unit.side, unit_hex])
 		if show_reserve:
@@ -1098,9 +1104,6 @@ static func aid_counters(data: Dictionary) -> Array:
 static func auxiliary_cards(state: Dictionary, data: Dictionary, viewer: String) -> Dictionary:
 	var boxes: Array = inventories(state, data, viewer)
 	var soviet := _reserve_card("soviet", state, data)
-	var pax: Variant = _pax_marker(state, "soviet", data)
-	if pax != null:
-		soviet.counters.append(pax)
 	return {
 		"axis-off-map": _axis_card(state, data),
 		"soviet-off-map": soviet,
@@ -1160,9 +1163,6 @@ static func _axis_card(state: Dictionary, data: Dictionary) -> Dictionary:
 			continue
 		card.counters.append({"id": "remnant-pool:%s" % definition, "asset": asset,
 			"label": "可用德军残部营", "x": 183.0 + index * 75.0, "y": 317.0, "size": 54.0})
-	var pax: Variant = _pax_marker(state, "axis", data)
-	if pax != null:
-		card.counters.append(pax)
 	return card
 
 
@@ -1173,18 +1173,37 @@ static func _reserve_card(side: String, state: Dictionary, data: Dictionary) -> 
 		var unit: Dictionary = opening.units[id]
 		if unit.side == side and unit.get("reserve") != null:
 			used[unit.hex] = true
-	var count: int = max(0, 6 - used.size())
+	var limit := 6
+	var available: int = max(0, limit - used.size())
 	var axis: bool = side == "axis"
 	var card := {"counters": [], "captions": []}
-	for index in count:
-		card.counters.append({"id": "reserve:%s:%d" % [side, index], "label": "可用预备标记",
+	var left: float = (204.0 if axis else 146.0) + 4.0
+	var right: float = 958.0 if axis else 950.0
+	var center_y := 854.0 if axis else 1178.0
+	var width := right - left
+	var pitch: float = minf(88.0, width / float(maxi(available, 1)))
+	var marker_size: float = minf(50.0, pitch - 4.0)
+	var start_x: float = left + (width - pitch * float(available)) * 0.5 + (pitch - marker_size) * 0.5
+	for index in available:
+		card.counters.append({"id": "reserve:%s:%d" % [side, index],
+			"label": "可用预备标记",
 			"asset": _marker_asset(data, "Axis Reserve" if axis else "Sov Reserve"),
-			"x": (256.0 if axis else 196.0) + index * 93.0, "y": 852.0 if axis else 1176.0, "size": 50.0})
-	var label := "剩余预备标记 %d" % count
-	card.counters.append({"id": "reserve-count:%s" % side, "label": label,
-		"asset": _marker_asset(data, "Axis Reserves Tracker" if axis else "Soviet Reserves Tracker"),
-		"x": 915.0, "y": 852.0 if axis else 1176.0, "size": 57.0,
-		"badges": [{"label": label, "text": str(count)}]})
+			"x": start_x + pitch * float(index), "y": center_y - marker_size * 0.5, "size": marker_size})
+	var slots: Dictionary = TtwRecordTrack.new_slots()
+	var tracker := "Axis Reserves Tracker" if axis else "Soviet Reserves Tracker"
+	TtwRecordTrack.push_value(slots, side, limit,
+		_marker_asset(data, tracker, "combat"), _marker_asset(data, tracker, "move"),
+		"reserve-count:%s" % side, "reserve:%s" % side, "预备标记上限")
+	if state.get("kind", "") == "playing":
+		var pax_state: Dictionary = state.get("pax", {}) if state.get("pax") is Dictionary else {}
+		var pax := int(pax_state.get(side, 0))
+		var ref := "German Pax Tracker" if axis else "Soviet Pax Tracker"
+		TtwRecordTrack.push_value(slots, side, pax,
+			_marker_asset(data, ref, "combat"), _marker_asset(data, ref, "move"),
+			"pax:%s" % ("axis:german" if axis else "soviet"),
+			"pax:%s" % ("axis:german" if axis else "soviet"),
+			"人员补充点")
+	TtwRecordTrack.flush(card, slots, side)
 	return card
 
 
@@ -1447,22 +1466,6 @@ static func _marker_asset(data: Dictionary, ref: String, face: String = "combat"
 	var marker: Variant = (markers as Dictionary).get(ref, {}) if markers is Dictionary else {}
 	var asset: Variant = (marker as Dictionary).get(face) if marker is Dictionary else null
 	return "" if asset == null else str(asset)
-
-
-## src/view/scorpion-auxiliary-cards.ts only draws the Pax trackers once play starts.
-static func _pax_marker(state: Dictionary, side: String, data: Dictionary) -> Variant:
-	if state.kind != "playing":
-		return null
-	var value: int = int(state.get("pax", {}).get(side, 0))
-	var asset := _marker_asset(data, "German Pax Tracker" if side == "axis" else "Soviet Pax Tracker")
-	if asset == "":
-		return null
-	var label := "人员补充点 %d" % value
-	var x := 54.0 if side == "axis" else 58.0
-	if value > 0:
-		x = (255.0 if side == "axis" else 265.0) + 82.0 * (min(9, value) - 1)
-	return {"id": "pax:%s" % side, "label": label, "asset": asset, "x": x, "y": 174.0, "size": 32.0,
-		"badges": [{"label": label, "text": str(value)}]}
 
 
 static func _definition(data: Dictionary, id: String) -> Dictionary:

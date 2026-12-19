@@ -40,8 +40,14 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((opening.get("units", {}) as Dictionary).size() > 0, "09 初设带地面算子")
 	expect.call((opening.get("alertPool", []) as Array).size() > 0, "09 初设带警戒营池")
 
-	var frame := KirovogradView.project(record.value, {}, data, "soviet")
+	var frame := KirovogradView.project(record.value, {}, data, "axis")
 	expect.call(not frame.is_empty(), "09 初设视图可投影")
 	expect.call(str(frame.get("phaseId", "")) == "setup", "09 视图停在初始部署")
 	expect.call(not (frame.get("roster", []) as Array).is_empty(), "09 视图带可放置名册")
-	expect.call(not (frame.get("actions", []) as Array).is_empty(), "09 视图给出下一步动作")
+	var setup_info: Dictionary = frame.get("setupInfo", {}) if frame.get("setupInfo") is Dictionary else {}
+	expect.call(bool(setup_info.get("scripted", false)) and str(setup_info.get("stepKind", "")) == "place",
+		"09 初设视图给出脚本化当前步骤")
+	expect.call(not (frame.get("frame", {}).get("targets", []) as Array).is_empty(),
+		"09 初设视图在地图给出候选放置格")
+	var other := KirovogradView.project(record.value, {}, data, "soviet")
+	expect.call(other.get("setupInfo", {}).is_empty(), "09 初设视图只给当前方窗口")
