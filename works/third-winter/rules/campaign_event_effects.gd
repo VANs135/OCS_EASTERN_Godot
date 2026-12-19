@@ -433,7 +433,7 @@ static func _air_base_inactive(state: Dictionary, effect: Dictionary, data: Dict
 			count += 1
 	var mods := _mods(state)
 	mods["airBaseInactive"] = {"side": side, "hex": base, "turn": _turn(state)}
-	return {"ok": count > 0, "effect": effect, "detail": {"hex": base, "aircraft": count}}
+	return {"ok": true, "effect": effect, "detail": {"hex": base, "aircraft": count}}
 
 
 static func _rail_cap(state: Dictionary, effect: Dictionary) -> Dictionary:

@@ -36,6 +36,7 @@ const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignScenarioRules := preload("res://works/third-winter/rules/campaign_scenario_rules.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
+const CampaignSetupChoice := preload("res://works/third-winter/rules/campaign_setup_choice.gd")
 const CampaignFortress := preload("res://works/third-winter/rules/campaign_fortress.gd")
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
@@ -85,6 +86,16 @@ static func project(record: Dictionary, selection: Dictionary, data: Dictionary,
 			var base_point: Dictionary = layout.call(base_hex)
 			if not base_point.is_empty():
 				frame.targets.append(base_point)
+	elif not setup_info.is_empty() and str(selection.get("setupChoice", "")) != "":
+		var picked_choice := str(selection.get("setupChoice", ""))
+		for raw_choice: Variant in setup_info.get("choices", []):
+			if not raw_choice is Dictionary or str((raw_choice as Dictionary).get("id", "")) != picked_choice:
+				continue
+			for raw_hex: Variant in (raw_choice as Dictionary).get("candidates", []):
+				var candidate_point: Dictionary = layout.call(str(raw_hex))
+				if not candidate_point.is_empty():
+					frame.targets.append(candidate_point)
+			break
 	var front_barrage := FrontBarrage.active(state)
 	if not front_barrage.is_empty():
 		if viewer == "soviet":
@@ -1220,18 +1231,69 @@ static func _setup_view(state: Dictionary, data: Dictionary, selection: Dictiona
 		elif piece.get("setupPlaced", false) != true and location != null:
 			fixed_count += 1
 	var posture := CampaignScenarioRules.setup_posture_rows(state, data, viewer, revision)
+	var selected_choice := str(selection.get("setupChoice", "")) if selection.get("setupChoice") != null else ""
+	var choice_rows := []
+	var pending_counts := {"ground": 0, "supply": 0}
+	for raw_choice: Variant in CampaignSetupChoice.choices_for(state, viewer):
+		if not raw_choice is Dictionary:
+			continue
+		var choice: Dictionary = raw_choice
+		var left := CampaignSetupChoice.remaining(state, choice)
+		if left <= 0:
+			continue
+		var chip := _setup_choice_chip(choice, definitions, data, left)
+		chip["selected"] = str(chip.get("id", "")) == selected_choice
+		chip["candidates"] = CampaignSetupChoice.candidates(state, choice)
+		choice_rows.append(chip)
+		var category := str(chip.get("category", "ground"))
+		pending_counts[category] = int(pending_counts.get(category, 0)) + 1
 	return {
 		"side": viewer,
 		"rule": "5.7",
-		"pending": {"ground": 0, "supply": 0, "air": pool.size()},
+		"pending": {"ground": int(pending_counts.get("ground", 0)), "supply": int(pending_counts.get("supply", 0)), "air": pool.size()},
 		"reserve": {"used": int(balance.get("used", 0)), "limit": int(balance.get("limit", 0)),
 			"available": int(balance.get("available", 0))},
 		"fixedCount": fixed_count,
+		"choices": choice_rows,
+		"choiceSelected": selected_choice,
 		"air": {"pending": pool.size(), "groups": groups, "boxCount": box_air,
 			"offmapBases": offmap, "selected": str(selection.get("setupAir", ""))},
 		"usableHexBases": usable_hex,
 		"postureRows": posture,
 		"done": bool((state.get("setup", {}).get("done", {}) as Dictionary).get(viewer, false)),
+	}
+
+
+static func _setup_choice_chip(choice: Dictionary, definitions: Dictionary, data: Dictionary, left: int) -> Dictionary:
+	var kind := str(choice.get("kind", ""))
+	var definition_id := str(choice.get("definition", ""))
+	var definition: Dictionary = definitions.get(definition_id, {})
+	var category := "supply" if kind in ["supply", "transport"] else "ground"
+	var name := str(choice.get("label", ""))
+	var asset := ""
+	match kind:
+		"supply":
+			name = "SP"
+			asset = ScorpionView._marker_asset(data, "Supply Point 1")
+		"hedgehog":
+			name = "环形工事"
+			asset = ScorpionView._marker_asset(data, "Hedgehog %d" % int(choice.get("level", 1)))
+		"transport":
+			var label := str(choice.get("label", ""))
+			name = "卡车点" if label.contains("Truck") else ("马车点" if label.contains("Wagon") else "运输点")
+			var faces: Dictionary = definition.get("faces", {}) if definition.get("faces") is Dictionary else {}
+			var face: Variant = faces.get("combat", faces.get("move", ""))
+			asset = "" if face == null else str(face)
+		"unit":
+			name = str(definition.get("name", name))
+			var faces: Dictionary = definition.get("faces", {}) if definition.get("faces") is Dictionary else {}
+			var face: Variant = faces.get("combat", faces.get("move", ""))
+			asset = "" if face == null else str(face)
+	return {
+		"id": str(choice.get("id", "")), "kind": kind, "category": category,
+		"name": name, "asset": asset, "remaining": left, "count": int(choice.get("count", 0)),
+		"tokensPerPlacement": int(choice.get("tokensPerPlacement", 0)),
+		"uniqueHex": bool(choice.get("uniqueHex", false)),
 	}
 
 

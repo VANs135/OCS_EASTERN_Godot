@@ -16,10 +16,12 @@ const TERRAIN_REL := "works/third-winter/data/packs/01-terrain.json"
 # 随源库验收基线：四图可玩格、去重格边随地图库改动同步更新，不是规则常量。
 const HEX_COUNT := 8677
 const EDGE_COUNT := 25643
-const GROUND_UNITS := 902
-const AIRCRAFT := 105
+const GROUND_UNITS := 876
+const FIXED_AIRCRAFT := 3
+const FREE_AIRCRAFT := 101
 const HQS := 60
-const TRANSPORTS := 41
+const TRANSPORTS := 15
+const SETUP_CHOICES := 5
 
 
 static func run(ctx: Dictionary) -> void:
@@ -47,8 +49,16 @@ static func run(ctx: Dictionary) -> void:
 		if kinds.has(kind):
 			kinds[kind] += 1
 	expect.call(units.size() == GROUND_UNITS, "01 地面/指挥部算子 %d 枚 · 实 %d" % [GROUND_UNITS, units.size()])
-	expect.call((data.opening.pieces as Array).size() == AIRCRAFT,
-		"01 飞机 %d 架 · 实 %d" % [AIRCRAFT, (data.opening.pieces as Array).size()])
+	expect.call((data.opening.pieces as Array).size() == FIXED_AIRCRAFT,
+		"01 固定预置飞机 %d 架 · 实 %d" % [FIXED_AIRCRAFT, (data.opening.pieces as Array).size()])
+	var pool_aircraft := 0
+	for raw_pool: Variant in (data.opening.get("pool", []) as Array):
+		if raw_pool is Dictionary and str((raw_pool as Dictionary).get("definition", "")).begins_with("aircraft:"):
+			pool_aircraft += 1
+	expect.call(pool_aircraft == FREE_AIRCRAFT,
+		"01 自由初设飞机 %d 架（池内）· 实 %d" % [FREE_AIRCRAFT, pool_aircraft])
+	expect.call((data.opening.get("setupChoices", []) as Array).size() == SETUP_CHOICES,
+		"01 自由初设项 %d 条 · 实 %d" % [SETUP_CHOICES, (data.opening.get("setupChoices", []) as Array).size()])
 	expect.call(kinds.hq == HQS, "01 指挥部 %d 个 · 实 %d" % [HQS, kinds.hq])
 	expect.call(kinds.transport == TRANSPORTS, "01 运输队 %d 枚 · 实 %d" % [TRANSPORTS, kinds.transport])
 
@@ -115,9 +125,15 @@ static func _check_markers(expect: Callable, data: Dictionary, hex_set: Dictiona
 	var levels := {}
 	for hedgehog: Dictionary in opening.get("hedgehogs", []):
 		levels[int(hedgehog.get("level", 0))] = true
-	# 13 条初设环形工事 + B10 一带 5 处；初设一律 1 级，升级只来自施工。
-	expect.call((opening.get("hedgehogs", []) as Array).size() == 18,
-		"01 初设环形工事 18 处 · 实 %d" % (opening.get("hedgehogs", []) as Array).size())
+	# 13 条固定初设环形工事；Map B 邻 Dnepr 的 5 处 Level 1 属自由初设（setupChoices）。
+	var hedgehogs: int = (opening.get("hedgehogs", []) as Array).size()
+	expect.call(hedgehogs == 13,
+		"01 固定初设环形工事 13 处 · 实 %d" % hedgehogs)
+	var free_hedgehog := 0
+	for raw_choice: Variant in (opening.get("setupChoices", []) as Array):
+		if raw_choice is Dictionary and str((raw_choice as Dictionary).get("kind", "")) == "hedgehog":
+			free_hedgehog += int((raw_choice as Dictionary).get("count", 0))
+	expect.call(free_hedgehog == 5, "01 自由初设 Level 1 环形工事 5 处 · 实 %d" % free_hedgehog)
 	expect.call(levels.keys() == [1], "01 初设环形工事全为 1 级 · 级别 %s" % str(levels.keys()))
 
 

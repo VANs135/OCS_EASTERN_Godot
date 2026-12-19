@@ -598,7 +598,38 @@ static func _record(data: Dictionary) -> Dictionary:
 	record.state.cursor = {"first": "axis", "phasing": "axis", "phase": "movement"}
 	record.state.movementSegment = "barrage"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
+	_place_free_aircraft(record.state)
 	return record
+
+
+## 初设结束后自由初设飞机已落位：把池里的飞机按本方空军基地轮流铺开，供空军任务用例取机。
+static func _place_free_aircraft(state: Dictionary) -> void:
+	var bases := {"axis": [], "soviet": []}
+	for raw_base: Variant in state.opening.airBases:
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("side", "")) in bases:
+			var hex := str((raw_base as Dictionary).get("hex", ""))
+			if hex != "":
+				(bases[str((raw_base as Dictionary).get("side", ""))] as Array).append(hex)
+	var remaining := []
+	var cursor := {"axis": 0, "soviet": 0}
+	for raw_pool: Variant in state.get("airPool", []):
+		if not raw_pool is Dictionary:
+			continue
+		var entry: Dictionary = raw_pool
+		var side := str(entry.get("side", ""))
+		var side_bases: Array = bases.get(side, [])
+		if side_bases.is_empty():
+			remaining.append(entry)
+			continue
+		var base_hex := str(side_bases[int(cursor.get(side, 0)) % side_bases.size()])
+		cursor[side] = int(cursor.get(side, 0)) + 1
+		(state.opening.pieces as Array).append({
+			"id": str(entry.get("id", "")), "kind": "aircraft", "side": side,
+			"definition": str(entry.get("definition", "")),
+			"location": {"kind": "hex", "hex": base_hex},
+			"stepsLost": 0, "reduced": entry.get("reduced") == true, "active": true,
+			"setupPlaced": true})
+	state["airPool"] = remaining
 
 
 static func _launch_trainbusting(state: Dictionary, data: Dictionary, side: String) -> Dictionary:

@@ -1332,6 +1332,10 @@ func _fill_setup_sheet(sheet_box: VBoxContainer, sheet_data: Dictionary) -> void
 	sheet_box.add_child(_setup_divider())
 	if tab_key == "air":
 		sheet_box.add_child(_build_setup_air_pickbar(setup_now))
+	elif str(setup_now.get("choiceSelected", "")) != "":
+		var choice_pickbar := _build_setup_choice_pickbar(setup_now)
+		if choice_pickbar != null:
+			sheet_box.add_child(choice_pickbar)
 	var body_margin := MarginContainer.new()
 	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_margin.add_theme_constant_override("margin_left", 10)
@@ -1381,12 +1385,7 @@ func _fill_setup_sheet(sheet_box: VBoxContainer, sheet_data: Dictionary) -> void
 		else:
 			var auto_button := _make_button("自动放置", 30, 9)
 			auto_button.custom_minimum_size = Vector2(108, 30)
-			var has_pending_air := false
-			for raw_chip: Variant in _setup_air_all_chips(setup_now):
-				if raw_chip is Dictionary and not bool((raw_chip as Dictionary).get("placed", false)):
-					has_pending_air = true
-					break
-			auto_button.disabled = not has_pending_air
+			auto_button.disabled = pending_count <= 0
 			auto_button.pressed.connect(_setup_auto_place_pressed)
 			footer_row.add_child(auto_button)
 			var complete_button := _setup_primary_button("确认", 30)
@@ -1439,6 +1438,7 @@ func _fill_setup_ground(content: VBoxContainer, setup_now: Dictionary) -> void:
 			return
 		if step_kind != "confirm":
 			return
+	_fill_setup_choices(content, setup_now, "ground")
 	var posture_rows: Array = setup_now.get("postureRows", []) if setup_now.get("postureRows") is Array else []
 	if not posture_rows.is_empty():
 		content.add_child(_setup_divider())
@@ -1453,8 +1453,88 @@ func _fill_setup_ground(content: VBoxContainer, setup_now: Dictionary) -> void:
 			content.add_child(posture_button)
 
 
-func _fill_setup_supply(content: VBoxContainer, _setup_now: Dictionary) -> void:
-	content.add_child(_label("待落位 0 项", 9, MUTED))
+func _fill_setup_supply(content: VBoxContainer, setup_now: Dictionary) -> void:
+	var pending_now: Dictionary = setup_now.get("pending", {})
+	content.add_child(_label("待落位 %d 项" % int(pending_now.get("supply", 0)), 9, MUTED))
+	_fill_setup_choices(content, setup_now, "supply")
+
+
+func _setup_choices_of(setup_now: Dictionary, category: String) -> Array:
+	var result := []
+	var raw_list: Variant = setup_now.get("choices", [])
+	if not raw_list is Array:
+		return result
+	for raw: Variant in raw_list:
+		if raw is Dictionary and str((raw as Dictionary).get("category", "ground")) == category:
+			result.append(raw)
+	return result
+
+
+func _fill_setup_choices(content: VBoxContainer, setup_now: Dictionary, category: String) -> void:
+	var choices := _setup_choices_of(setup_now, category)
+	if choices.is_empty():
+		return
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	content.add_child(grid)
+	for raw: Variant in choices:
+		if not raw is Dictionary:
+			continue
+		var choice: Dictionary = raw
+		var choice_id := str(choice.get("id", ""))
+		var is_selected := bool(choice.get("selected", false))
+		var card := _icon_button(str(choice.get("asset", "")), Vector2(40, 40), is_selected, true)
+		card.tooltip_text = str(choice.get("name", choice_id))
+		var remaining := int(choice.get("remaining", 0))
+		if int(choice.get("count", 0)) > 1 and remaining > 0:
+			var badge := _label(str(remaining), 7, Color("#f4f7f4"))
+			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			badge.add_theme_stylebox_override("normal",
+				_style(Color("#262b28"), Color("#c9cfcb"), 1, 1, 2, 0))
+			badge.position = Vector2(24, 26)
+			badge.size = Vector2(14, 12)
+			card.add_child(badge)
+		card.pressed.connect(_setup_choice_pick_pressed.bind(choice_id))
+		grid.add_child(card)
+
+
+func _setup_choice_by_id(setup_now: Dictionary, choice_id: String) -> Dictionary:
+	var raw_list: Variant = setup_now.get("choices", [])
+	if raw_list is Array:
+		for raw: Variant in raw_list:
+			if raw is Dictionary and str((raw as Dictionary).get("id", "")) == choice_id:
+				return raw
+	return {}
+
+
+func _build_setup_choice_pickbar(setup_now: Dictionary) -> Control:
+	var selected := str(setup_now.get("choiceSelected", ""))
+	var choice := _setup_choice_by_id(setup_now, selected)
+	if choice.is_empty():
+		return null
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 10)
+	margin.add_theme_constant_override("margin_right", 10)
+	margin.add_theme_constant_override("margin_top", 2)
+	margin.add_theme_constant_override("margin_bottom", 2)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	margin.add_child(row)
+	var cancel := _make_button("取消选格", 22, 9)
+	cancel.pressed.connect(_setup_choice_pick_pressed.bind(""))
+	row.add_child(cancel)
+	row.add_child(_label(str(choice.get("name", selected)), 9, TEXT))
+	row.add_child(_label("剩 %d" % int(choice.get("remaining", 0)), 9, DIM))
+	return margin
+
+
+func _setup_choice_pick_pressed(choice_id: String) -> void:
+	var current := str(_setup_info().get("choiceSelected", ""))
+	requested.emit({"kind": "setup-choice-pick", "choiceId": "" if current == choice_id else choice_id})
 
 
 func _setup_air_all_chips(setup_now: Dictionary) -> Array:
@@ -1608,6 +1688,32 @@ func _setup_auto_place_pressed() -> void:
 	var setup_now := _setup_info()
 	if setup_now.is_empty():
 		return
+	var actions: Array = []
+	var side := str(setup_now.get("side", ""))
+	for raw_choice: Variant in setup_now.get("choices", []):
+		if not raw_choice is Dictionary:
+			continue
+		var choice: Dictionary = raw_choice
+		var left := int(choice.get("remaining", 0))
+		var raw_candidates: Variant = choice.get("candidates", [])
+		var candidates: Array = raw_candidates if raw_candidates is Array else []
+		if left <= 0 or candidates.is_empty():
+			continue
+		var unique := bool(choice.get("uniqueHex", false))
+		var used := {}
+		for index in left:
+			var picked := ""
+			for offset in candidates.size():
+				var candidate := str(candidates[(index + offset) % candidates.size()])
+				if unique and used.has(candidate):
+					continue
+				picked = candidate
+				break
+			if picked == "":
+				break
+			used[picked] = true
+			actions.append({"type": "place-campaign-setup-choice", "side": side,
+				"choiceId": str(choice.get("id", "")), "hex": picked})
 	var air_now: Dictionary = setup_now.get("air", {})
 	var usable_hex: Array = setup_now.get("usableHexBases", []) if setup_now.get("usableHexBases") is Array else []
 	var fallback_base := {}
@@ -1618,19 +1724,16 @@ func _setup_auto_place_pressed() -> void:
 			if box_name != "":
 				fallback_base = {"kind": "off-map-air", "box": box_name}
 				break
-	if usable_hex.is_empty() and fallback_base.is_empty():
-		return
-	var actions: Array = []
-	var index := 0
-	for raw: Variant in _setup_air_all_chips(setup_now):
-		if raw is Dictionary and not bool((raw as Dictionary).get("placed", false)):
-			var base := fallback_base
-			if not usable_hex.is_empty():
-				base = {"kind": "hex", "hex": str(usable_hex[index % usable_hex.size()])}
-				index += 1
-			actions.append({"type": "place-campaign-aircraft",
-				"side": str(setup_now.get("side", "")),
-				"pieceId": str((raw as Dictionary).get("id", "")), "base": base})
+	if not (usable_hex.is_empty() and fallback_base.is_empty()):
+		var index := 0
+		for raw: Variant in _setup_air_all_chips(setup_now):
+			if raw is Dictionary and not bool((raw as Dictionary).get("placed", false)):
+				var base := fallback_base
+				if not usable_hex.is_empty():
+					base = {"kind": "hex", "hex": str(usable_hex[index % usable_hex.size()])}
+					index += 1
+				actions.append({"type": "place-campaign-aircraft", "side": side,
+					"pieceId": str((raw as Dictionary).get("id", "")), "base": base})
 	if actions.is_empty():
 		return
 	requested.emit({"kind": "command", "actions": actions})

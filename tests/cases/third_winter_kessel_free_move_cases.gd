@@ -112,7 +112,7 @@ static func run(ctx: Dictionary) -> void:
 
 	# 10) 运输算子/延补队不能免费行军。
 	var transport_state := _state(source, "B42.6")
-	var transport_unit: Dictionary = source.opening.units["01-optional:setup:transport:2:1"].duplicate(true)
+	var transport_unit: Dictionary = source.opening.units["01-fixed-transport:13"].duplicate(true)
 	transport_unit.hex = "B42.6"
 	transport_state.opening.units["truck"] = transport_unit
 	var transport_check := CampaignMovement.check(transport_state, "axis", "truck", ["B41.6"], data, false, true)

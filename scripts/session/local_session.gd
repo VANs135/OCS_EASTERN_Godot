@@ -22,6 +22,7 @@ const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_bo
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
+const CampaignSetupChoice := preload("res://works/third-winter/rules/campaign_setup_choice.gd")
 const CampaignVolga := preload("res://works/third-winter/rules/campaign_volga.gd")
 const CampaignRailTransport := preload("res://works/third-winter/rules/campaign_rail_transport.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -262,6 +263,14 @@ func dispatch(request: Dictionary) -> Dictionary:
 			_menu = []
 			_shown = _render()
 			return Result.success(_shown)
+		"setup-choice-pick":
+			if not _in_setup():
+				return Result.failure("setup_choice_pick_phase", "初设已经结束")
+			var choice_id := str(request.get("choiceId", ""))
+			_selection = {} if choice_id == "" else {"setupChoice": choice_id}
+			_menu = []
+			_shown = _render()
+			return Result.success(_shown)
 		"command-actions":
 			var batch_value: Variant = request.get("actions", [])
 			if not batch_value is Array or (batch_value as Array).is_empty():
@@ -275,6 +284,14 @@ func dispatch(request: Dictionary) -> Dictionary:
 			if place_id == "" or not base_value is Dictionary:
 				return Result.failure("invalid_setup_air_place", "无法识别此操作")
 			return _setup_place_air(place_id, base_value)
+		"setup-choice-place":
+			if not _in_setup():
+				return Result.failure("setup_choice_place_phase", "初设已经结束")
+			var chosen_choice := str(request.get("choiceId", ""))
+			var chosen_hex := str(request.get("hex", ""))
+			if chosen_choice == "" or chosen_hex == "":
+				return Result.failure("invalid_setup_choice_place", "无法识别此操作")
+			return _setup_place_choice(chosen_choice, chosen_hex)
 		"board-left":
 			return _board_left(request)
 		"board-menu":
@@ -408,6 +425,22 @@ func _setup_place_air(piece_id: String, base: Dictionary) -> Dictionary:
 	return Result.success(_shown)
 
 
+## 初设自由项落位（SP / 运输点 / 工事 / 任意 HQ 单位）：同一项未放完时保持选中，继续点下一格。
+func _setup_place_choice(choice_id: String, hex: String) -> Dictionary:
+	var actor_side := _actor()
+	if CampaignSetupChoice.placement_error(_record.state, actor_side, choice_id, hex, _data) != "":
+		return Result.success(_shown)
+	var placed := _run([{"type": CampaignSetupChoice.TYPE, "side": actor_side,
+		"choiceId": choice_id, "hex": hex}])
+	if not placed.ok:
+		return placed
+	var choice := CampaignSetupChoice._choice(_record.state, choice_id)
+	var left := 0 if choice.is_empty() else CampaignSetupChoice.remaining(_record.state, choice)
+	_selection = {"setupChoice": choice_id} if left > 0 else {}
+	_shown = _render()
+	return Result.success(_shown)
+
+
 ## 盒内算子（死人堆 / 地图外空军）不在 roster 上，但仍是同一枚：点它就选中它，卡片与盒轨一起亮。
 func _select_box_piece(unit_id: String) -> Dictionary:
 	if unit_id == "":
@@ -481,6 +514,12 @@ func _board_left(request: Dictionary) -> Dictionary:
 		if _selection.has("reinforcementOrder"):
 			return _place_reinforcement(str(hit.get("hex", "")))
 		var setup_phase := str(_record.state.get("cursor", {}).get("phase", "")) == "setup"
+		var setup_choice := str(_selection.get("setupChoice", ""))
+		if setup_phase and setup_choice != "":
+			var choice_hex := str(hit.get("hex", ""))
+			if choice_hex == "":
+				return Result.success(_shown)
+			return _setup_place_choice(setup_choice, choice_hex)
 		var setup_air := str(_selection.get("setupAir", ""))
 		if setup_phase and setup_air != "":
 			var target_hex := str(hit.get("hex", ""))

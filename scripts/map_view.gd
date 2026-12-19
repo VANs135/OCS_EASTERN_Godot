@@ -408,6 +408,8 @@ func _on_shell_requested(command: Dictionary) -> void:
 	elif kind == "setup-air-place":
 		_send({"kind": "setup-air-place", "pieceId": str(command.get("pieceId", "")),
 			"base": command.get("base", {})})
+	elif kind == "setup-choice-pick":
+		_send({"kind": "setup-choice-pick", "choiceId": str(command.get("choiceId", ""))})
 	elif kind == "select-unit":
 		_send({"kind": "select-unit", "unitId": str(command.get("unitId", ""))})
 	elif kind == "link":

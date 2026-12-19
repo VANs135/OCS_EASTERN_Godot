@@ -68,10 +68,16 @@ static func _barrage(expect: Callable, data: Dictionary) -> void:
 	record.state.opening.units = {
 		"campaign-setup:422": _at(data.opening.units["campaign-setup:422"], "D16.28"),
 		"campaign-setup:439": _at(data.opening.units["campaign-setup:439"], "D16.28")}
-	var plane: Array = data.opening.pieces.duplicate(true)
-	for raw: Variant in plane:
-		if str((raw as Dictionary).get("id", "")) == "01-air:1":
-			raw["location"] = {"kind": "hex", "hex": "D16.27"}
+	var plane := []
+	var definition := ""
+	for raw_pool: Variant in data.opening.get("pool", []):
+		if raw_pool is Dictionary and str((raw_pool as Dictionary).get("id", "")) == "01-air:1":
+			definition = str((raw_pool as Dictionary).get("definition", ""))
+			break
+	if definition != "":
+		plane.append({"id": "01-air:1", "kind": "aircraft", "side": "soviet",
+			"definition": definition, "location": {"kind": "hex", "hex": "D16.27"},
+			"stepsLost": 0, "reduced": false, "active": true})
 	record.state.opening.pieces = plane
 	var declared: Dictionary = CampaignCombat.apply(record.state, "soviet", {"type": "declare-campaign-barrage",
 		"target": "D16.28", "aircraft": ["01-air:1"]}, data)

@@ -44,7 +44,7 @@ static func _check_setup(ctx: Dictionary, data: Dictionary) -> void:
 	expect.call((view.get("roster", []) as Array).size() > 0, "初设名册给出双方地面算子")
 	var setup_info: Dictionary = view.get("setupInfo", {}) if view.get("setupInfo") is Dictionary else {}
 	expect.call(str(setup_info.get("side", "")) == "soviet", "01 初设 UI 投射当前布设方")
-	expect.call(int(setup_info.get("pending", {}).get("air", -1)) == 0, "01 无待落位飞机")
+	expect.call(int(setup_info.get("pending", {}).get("air", -1)) == 68, "01 苏军 68 架待落位自由初设飞机")
 	expect.call(not (setup_info.get("usableHexBases", []) as Array).is_empty(), "01 初设投射可用空军基地格")
 	var axis_view := DnieperView.project(record, {}, data, "axis")
 	var axis_setup: Dictionary = axis_view.get("setupInfo", {}) if axis_view.get("setupInfo") is Dictionary else {}

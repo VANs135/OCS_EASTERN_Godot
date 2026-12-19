@@ -187,7 +187,38 @@ static func _record(data: Dictionary, phase: String) -> Dictionary:
 		record.state.cursor = {"first": "soviet", "phasing": "soviet", "phase": "exploitation"}
 	record.state.lateTurnSegment = "shooting"
 	record.state.weather = {"ground": "dry", "flight": "normal"}
+	_place_soviet_aircraft(record.state)
 	return record
+
+
+## 初设结束后苏军自由初设飞机已落位：把池里的苏军飞机轮流放到本方空军基地，供空军轰炸菜单筛选。
+static func _place_soviet_aircraft(state: Dictionary) -> void:
+	var bases := []
+	for raw_base: Variant in state.opening.airBases:
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("side", "")) == "soviet":
+			var hex := str((raw_base as Dictionary).get("hex", ""))
+			if hex != "":
+				bases.append(hex)
+	if bases.is_empty():
+		return
+	var remaining := []
+	var cursor := 0
+	for raw_pool: Variant in state.get("airPool", []):
+		if not raw_pool is Dictionary:
+			continue
+		var entry: Dictionary = raw_pool
+		if str(entry.get("side", "")) != "soviet":
+			remaining.append(entry)
+			continue
+		var base: String = bases[cursor % bases.size()]
+		cursor += 1
+		(state.opening.pieces as Array).append({
+			"id": str(entry.get("id", "")), "kind": "aircraft", "side": "soviet",
+			"definition": str(entry.get("definition", "")),
+			"location": {"kind": "hex", "hex": base},
+			"stepsLost": 0, "reduced": entry.get("reduced") == true, "active": true,
+			"setupPlaced": true})
+	state["airPool"] = remaining
 
 
 ## TTW 3.2c：任务格须在任一 Front/Air Army HQ 15 格内；取一个满足此条的轴心目标。

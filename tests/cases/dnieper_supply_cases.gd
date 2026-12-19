@@ -22,7 +22,7 @@ const AXIS_HQ := 27
 const SOVIET_HQ := 27
 # 3.3a-B 后：原 64 个城市/POI/铁路端头 + B53.1、B35.17 两个方面军 HQ 格。
 const DETRAINABLE := 66
-const GROUND_UNITS := 815
+const GROUND_UNITS := 789
 
 
 static func run(ctx: Dictionary) -> void:
@@ -118,7 +118,7 @@ static func _check_trace(expect: Callable, data: Dictionary) -> void:
 			if value:
 				count += 1
 		summary[side] = [count, inside.size()]
-	expect.call(summary.axis == [314, 325], "01 轴心开局在补给 314/325 · 实 %s" % str(summary.axis))
+	expect.call(summary.axis == [298, 299], "01 轴心开局在补给 298/299 · 实 %s" % str(summary.axis))
 	# 专规 1.5 舟桥成 track 桥后，原本被河隔断的苏军单位接入补给：摘掉 9 个苏军舟桥单位后仍是 489/491，
 	# 差异只在 B11.15／B10.14 两格所在的河对岸。
 	expect.call(summary.soviet == [491, 491], "01 苏军开局在补给 491/491 · 实 %s" % str(summary.soviet))

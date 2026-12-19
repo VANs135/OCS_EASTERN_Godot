@@ -49,6 +49,7 @@ const ReplacementBank := preload("res://works/third-winter/rules/campaign_replac
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignAirPlacement := preload("res://works/third-winter/rules/campaign_air_placement.gd")
+const CampaignSetupChoice := preload("res://works/third-winter/rules/campaign_setup_choice.gd")
 const CampaignAirRefit := preload("res://works/third-winter/rules/campaign_air_refit.gd")
 const CampaignAirOperations := preload("res://works/third-winter/rules/campaign_air_operations.gd")
 const CampaignAirfieldWork := preload("res://works/third-winter/rules/campaign_airfield_work.gd")
@@ -142,6 +143,10 @@ static func create_record(facts: Dictionary, seed: float, campaign_data: Diction
 	var air_pool := _opening_air_pool(facts)
 	if not air_pool.is_empty():
 		state["airPool"] = air_pool
+	var setup_choices: Variant = facts.get("setupChoices")
+	if setup_choices is Array and not (setup_choices as Array).is_empty():
+		state["setupChoices"] = (setup_choices as Array).duplicate(true)
+		state["setupChoicePlaced"] = []
 	CampaignExtenders.seed_special(state, facts.get("steHexes", []), campaign_data)
 	var formation_checked := CampaignFormationBounds.validate(state, campaign_data)
 	if not formation_checked.ok:
@@ -435,6 +440,9 @@ static func _apply(state: Dictionary, actor: String, action: Dictionary, data: D
 		return CampaignAirPlacement.apply(state, actor, action, data)
 	if kind == CampaignAirPlacement.TYPE_RETURN:
 		return CampaignAirPlacement.return_to_pool(state, actor, action, data)
+	# 初设信息里的 SP / 运输点 / Hedgehog / 任意方面军 HQ 单位：只在初设阶段自由落位。
+	if kind == CampaignSetupChoice.TYPE:
+		return CampaignSetupChoice.apply(state, actor, action, data)
 	# 通规 15.1：飞机整备阶段逐基地整备；阶段判定在模块内，这里先接管给出明确拒绝。
 	if kind == CampaignAirRefit.TYPE:
 		return CampaignAirRefit.apply(state, actor, action, data)

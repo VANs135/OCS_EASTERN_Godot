@@ -125,11 +125,31 @@ static func _check_aircraft(expect: Callable, data: Dictionary) -> void:
 	var c35 := _apply(expect, data, 35)
 	if not c35.is_empty():
 		expect.call(_aircraft_count(c35, "soviet") >= 1, "C-35 苏军 B-25 到达")
-	var c51 := _apply(expect, data, 51)
-	if not c51.is_empty():
+	var c51_state := _state(data, 51)
+	var c51_base := ""
+	for raw_base: Variant in c51_state.opening.get("airBases", []):
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("side", "")) == "soviet":
+			c51_base = str((raw_base as Dictionary).get("hex", ""))
+			break
+	var c51_entry := {}
+	for raw_pool: Variant in c51_state.get("airPool", []):
+		if raw_pool is Dictionary and str((raw_pool as Dictionary).get("side", "")) == "soviet":
+			c51_entry = raw_pool
+			break
+	expect.call(c51_base != "" and not c51_entry.is_empty(), "C-51 测试前置：有苏军空军基地与飞机")
+	if c51_base != "" and not c51_entry.is_empty():
+		(c51_state.opening.pieces as Array).append({
+			"id": str(c51_entry.get("id", "")), "kind": "aircraft", "side": "soviet",
+			"definition": str(c51_entry.get("definition", "")),
+			"location": {"kind": "hex", "hex": c51_base},
+			"stepsLost": 0, "reduced": false, "active": true, "setupPlaced": true})
+	var c51_done := Events.apply(c51_state, "soviet", {"type": TYPE}, data)
+	expect.call(c51_done.ok, "C-51 事件可结算")
+	if c51_done.ok:
+		var c51: Dictionary = c51_done.value
 		var inactive := 0
 		for piece: Dictionary in c51.opening.pieces:
-			if piece.get("active") == false:
+			if piece.get("active") == false and str(piece.get("location", {}).get("hex", "")) == c51_base:
 				inactive += 1
 		expect.call(inactive >= 1, "C-51 空军基地飞机转 Inactive")
 

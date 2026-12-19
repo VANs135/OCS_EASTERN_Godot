@@ -314,9 +314,19 @@ static func _check_rebuild(expect: Callable, data: Dictionary) -> void:
 	var air_state := _rebuild_state(data, "soviet", {"air": 1})
 	var aircraft: Dictionary = {}
 	for piece: Variant in air_state.opening.pieces:
-		if str((piece as Dictionary).get("side", "")) == "soviet":
+		if str((piece as Dictionary).get("side", "")) == "soviet" \
+				and str((piece as Dictionary).get("kind", "")) == "aircraft":
 			aircraft = piece as Dictionary
 			break
+	if aircraft.is_empty():
+		for raw_pool: Variant in air_state.get("airPool", []):
+			if raw_pool is Dictionary and str((raw_pool as Dictionary).get("side", "")) == "soviet":
+				aircraft = {"id": str((raw_pool as Dictionary).get("id", "")), "kind": "aircraft",
+					"side": "soviet", "definition": str((raw_pool as Dictionary).get("definition", "")),
+					"location": {"kind": "dead-pile"}, "stepsLost": 0,
+					"reduced": (raw_pool as Dictionary).get("reduced") == true, "active": true}
+				(air_state.opening.pieces as Array).append(aircraft)
+				break
 	var base_hex := ""
 	for base: Dictionary in data.opening.airBases:
 		if str(base.get("side", "")) == "soviet":
