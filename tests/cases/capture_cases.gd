@@ -7,6 +7,7 @@ extends RefCounted
 ## 入口契约：static func run(ctx: Dictionary) -> void；ctx 提供 expect / compare / reject / state_slice / args。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
+const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const Capture := preload("res://works/third-winter/rules/capture.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 
@@ -24,6 +25,7 @@ static func run(ctx: Dictionary) -> void:
 		_compare_scenario(ctx, scenario, bundle)
 	_unit_tables(ctx)
 	_transport_face(ctx)
+	_pack_captured_aliases(ctx)
 	_settle_rejections(ctx, fixture, bundle)
 	_session_guard(ctx, fixture, bundle)
 
@@ -233,6 +235,47 @@ static func _transport_face(ctx: Dictionary) -> void:
 	expect.call(not bad.ok and bad.get("errorCode") == "capture_transport_counter" \
 			and bad_pending.units.is_empty(),
 		"2 点面额模板不得按点发行，须明确失败")
+
+
+## 9.14c 落点模板：08 包四个别名齐全（Ge/Sov × Truck/Wagon），对应共享运输库的 1 点面额。
+## 轴心马车（如 5 点被夺 2 点后余 3 点）整编留下时按 "Ge Wagon" 别名发新算子；缺别名会报
+## capture_transport_counter。
+static func _pack_captured_aliases(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var base := ProjectSettings.globalize_path("res://").trim_suffix("/")
+	var read: Dictionary = ScorpionData.read((base + "/" + BUNDLE_REL).simplify_path())
+	expect.call(read.ok, "08 初设数据可按运行时共享库装订读取")
+	if not read.ok:
+		return
+	var data: Dictionary = read.value
+	var catalog: Dictionary = data.view.catalog
+	var templates: Dictionary = catalog.get("capturedTransports", {})
+	var definitions: Dictionary = catalog.get("definitions", {})
+	var expected := {
+		"Ge Truck": {"definition": "transport:id:tp_003", "side": "axis", "allowance": 45, "mobility": "wheel"},
+		"Ge Wagon": {"definition": "transport:id:tp_001", "side": "axis", "allowance": 10, "mobility": "leg"},
+		"Sov Truck": {"definition": "transport:id:tp_013", "side": "soviet", "allowance": 45, "mobility": "wheel"},
+		"Sov Wagon": {"definition": "transport:id:tp_011", "side": "soviet", "allowance": 10, "mobility": "leg"},
+	}
+	for alias: String in expected:
+		var want: Dictionary = expected[alias]
+		var tpl: Variant = templates.get(alias)
+		var defined: Variant = definitions.get(str(want.definition))
+		expect.call(tpl is Dictionary and defined is Dictionary \
+				and str((tpl as Dictionary).get("definition", "")) == want.definition \
+				and str((tpl as Dictionary).get("side", "")) == want.side \
+				and int((tpl as Dictionary).get("allowance", 0)) == int(want.allowance) \
+				and str((tpl as Dictionary).get("mobility", "")) == want.mobility \
+				and int((defined as Dictionary).get("transport", 0)) == 1,
+			"08 夺得模板 %s → %s（1 点面额）" % [alias, want.definition])
+	var pending := {"units": {}, "dumps": {}, "moved": []}
+	var placed: Dictionary = Capture._place_capacity(pending, data, {"id": "w1"},
+		{"id": "w1", "points": 5}, "wagons", "axis", "soviet", "axis", "s1.11", 3, 0, 0, "movement")
+	var placed_units: Array = pending.units.values()
+	expect.call(placed.ok and placed_units.size() == 3 \
+			and str((placed_units[0] as Dictionary).get("definition", "")) == "transport:id:tp_001" \
+			and str((placed_units[0] as Dictionary).get("side", "")) == "axis",
+		"08 轴心马车被夺后余 3 点按 Ge Wagon 模板发 3 枚")
 
 
 static func _submit(state: Dictionary, seat: String, action: Dictionary, bundle: Dictionary) -> Dictionary:
