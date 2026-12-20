@@ -30,6 +30,7 @@ const TransportActions := preload("res://scripts/rules/series/actions/transport_
 const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
+const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
@@ -1272,7 +1273,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"combatArRefusal": func(details: Dictionary) -> Variant: return SovietRules.nkvd_ar_refusal(details),
 		"combatOptionOverride": func(defenders: Array, chosen_id: String, original_points: int) -> Variant:
 			return SovietRules.nkvd_option_override(defenders, chosen_id, original_points),
-		"fortLevel": func(hex: String) -> int: return int(board.forts.get(hex, {}).get("level", 0)),
+		"fortLevel": Callable(self, "fort_level"),
+		"fortAt": Callable(self, "fort_at"),
 		"barrageTable": Callable(self, "barrage_table"),
 		"barrageStackRefusal": func(details: Dictionary) -> Variant: return SovietRules.barrage_stack_refusal(details),
 		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
@@ -1536,6 +1538,38 @@ func rail_transport(unit_id: String, dest: String) -> Dictionary:
 
 func _base_at_state(hex: String) -> Dictionary:
 	return AirbaseActions.base_at(state, hex)
+
+
+## 16.0b/c：印刷环形工事（永久不可降）与运行期动态工事合并后的格级事实。
+func fort_at(hex: String) -> Dictionary:
+	var printed: Variant = board.forts.get(hex, {})
+	var row: Dictionary = (printed as Dictionary).duplicate(true) if printed is Dictionary else {}
+	var level := int(row.get("level", 0))
+	var owner := ""
+	var hedgehogs: Variant = state.get("hedgehogs", {})
+	if hedgehogs is Dictionary:
+		var dynamic: Variant = (hedgehogs as Dictionary).get(hex, {})
+		if dynamic is Dictionary:
+			level = maxi(level, int((dynamic as Dictionary).get("level", 0)))
+			owner = str((dynamic as Dictionary).get("side", ""))
+	row["level"] = level
+	row["permanent"] = bool(row.get("permanent", false)) or bool(row.get("cannotReduce", false))
+	if owner != "":
+		row["side"] = owner
+	return row
+
+
+func fort_level(hex: String) -> int:
+	return int(fort_at(hex).get("level", 0))
+
+
+## 16.0b–16.0c：环形工事修建/降低；目标格 1RE 战斗模式单位或 2 格内工程单位，修建扣 2SP（8T）。
+func hedgehog_options(hex: String, side: String) -> Array:
+	return HedgehogActions.options(_action_context(), hex, side)
+
+
+func hedgehog_work(hex: String, operation: String) -> Dictionary:
+	return _run_action(HedgehogActions.plan_work(_action_context(), hex, operation))
 
 
 ## 15.2–15.4：空军基地修建/降低；工兵须在 2 格内且未移动，修建扣 4T（跑道上升级 3T）。

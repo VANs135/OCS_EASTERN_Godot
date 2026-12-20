@@ -186,6 +186,22 @@ func _draw() -> void:
 		draw_circle(marker_pos, radius, Color("#8f2b2b"))
 		draw_string(_font, marker_pos + Vector2(-radius * 0.6, radius * 0.45), "破",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(9, 11 * _zoom)), Color("#fff1df"))
+	var hedgehogs: Variant = game.state.get("hedgehogs", {})
+	if hedgehogs is Dictionary:
+		for raw_hex: Variant in hedgehogs:
+			var fort_hex := str(raw_hex)
+			var raw_fort: Variant = (hedgehogs as Dictionary).get(raw_hex, {})
+			if not (raw_fort is Dictionary) or not drawn.has(fort_hex) \
+					or int((raw_fort as Dictionary).get("level", 0)) <= 0:
+				continue
+			var fort_pos := _center(fort_hex) + Vector2(RADIUS * _zoom * 0.42, RADIUS * _zoom * 0.50)
+			var fort_radius := maxf(4.5, 5.5 * _zoom)
+			var fort_color := Color("#9dc0e2") if str((raw_fort as Dictionary).get("side", "")) == "axis" \
+				else Color("#e0a79d")
+			draw_circle(fort_pos, fort_radius + 1.2, Color("#141512", 0.9))
+			draw_circle(fort_pos, fort_radius, fort_color)
+			draw_string(_font, fort_pos + Vector2(-fort_radius * 0.62, fort_radius * 0.45), "环",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(8, 10 * _zoom)), Color("#141512"))
 
 
 func _draw_schematic_features(drawn: Dictionary) -> void:

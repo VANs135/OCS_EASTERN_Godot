@@ -72,6 +72,7 @@ static func run(ctx: Dictionary) -> void:
 	_forced_supply(expect, compare)
 	_logistics_rail(expect, compare)
 	_airbase_work(expect, compare)
+	_hedgehog_work(expect, compare)
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -114,6 +115,88 @@ static func _airbase_work(expect: Callable, compare: Callable) -> void:
 	expect.call(reduced.ok and int(game._base_at_state("05.27").level) == 1,
 		"斯摩棱斯克运行 · 空军基地降低一级免费")
 	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 1, "斯摩棱斯克运行 · 降低基地不扣 T")
+
+
+static func _hedgehog_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "斯摩棱斯克运行 · 环形工事施工需剧本1开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.hedgehogs = {}
+	game.state.hedgehogLedger = {}
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.units.clear()
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 10}
+	game.state.units["test-inf"] = {"id": "test-inf", "definitionId": "", "name": "Infantry",
+		"kind": "ground", "side": "axis", "hex": "05.27", "combat": true, "attackCapable": true,
+		"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true, "reserve": false,
+		"allowance": 4.0, "mobility": "leg", "printedRe": 1.0, "printedSteps": 1, "steps": 1,
+		"ability": ["infantry"], "abilities": []}
+	compare.call(game.hedgehog_options("05.27", "axis"), ["build"],
+		"斯摩棱斯克运行 · 目标格 1RE 战斗单位可修建环形工事")
+	var built: Dictionary = game.hedgehog_work("05.27", "build")
+	expect.call(built.ok, "斯摩棱斯克运行 · 环形工事修建成功")
+	compare.call(game.fort_level("05.27"), 1, "斯摩棱斯克运行 · 动态环形工事进入格级等级")
+	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 2, "斯摩棱斯克运行 · 修建环形工事扣 2SP（8T）")
+	compare.call(str(game.state.hedgehogs.get("05.27", {}).get("side", "")), "axis",
+		"斯摩棱斯克运行 · 动态环形工事记录归属")
+	compare.call(game.state.spent.has("test-inf"), true, "斯摩棱斯克运行 · 施工单位本阶段定身")
+	compare.call(game.hedgehog_options("05.27", "axis"), [], "斯摩棱斯克运行 · 已达专规 1 级上限且本回合已修建")
+	var over: Dictionary = game.hedgehog_work("05.27", "build")
+	expect.call(not over.ok, "斯摩棱斯克运行 · 复核重复修建被拒绝")
+	# 同回合已修建成账，下回合可免费降低并移除。
+	game.state.turn = int(game.state.turn) + 1
+	game.state.spent = {}
+	compare.call(game.hedgehog_options("05.27", "axis"), ["reduce"],
+		"斯摩棱斯克运行 · 下回合可降低己方环形工事")
+	var reduced: Dictionary = game.hedgehog_work("05.27", "reduce")
+	expect.call(reduced.ok and game.fort_level("05.27") == 0 and not game.state.hedgehogs.has("05.27"),
+		"斯摩棱斯克运行 · 环形工事降低至 0 级移除")
+	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 2, "斯摩棱斯克运行 · 降低环形工事不扣 T")
+	# 印刷永久工事不可降低（专规 1.3a），且 1 级封顶不可再建（专规 1.3b）。
+	game.state.spent = {}
+	game.state.dumps["axis:hex:58.35"] = {"side": "axis", "location": "hex", "hex": "58.35", "tokens": 10}
+	game.state.units["test-inf"].hex = "58.35"
+	compare.call(game.hedgehog_options("58.35", "axis"), [],
+		"斯摩棱斯克运行 · 印刷永久工事不可修建或降低")
+	var deny_build: Dictionary = game.hedgehog_work("58.35", "build")
+	expect.call(not deny_build.ok and str(deny_build.get("errorCode", "")) == "smolensk:hedgehog-level",
+		"斯摩棱斯克运行 · 印刷一级工事受专规 1.3b 封顶否决")
+	var deny_reduce: Dictionary = game.hedgehog_work("58.35", "reduce")
+	expect.call(not deny_reduce.ok and str(deny_reduce.get("errorCode", "")) == "smolensk:permanent-hedgehog",
+		"斯摩棱斯克运行 · 印刷永久工事受专规 1.3a 否决")
+	# 13.8a：HQ 须战斗面才具工程能力；战斗面 HQ 在邻格可施工并从其可达补给站付款。
+	game.state.turn = int(game.state.turn) + 1
+	game.state.spent = {}
+	game.state.hedgehogs = {}
+	game.state.hedgehogLedger = {}
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 8}
+	var target := str(game.board.neighbors.get("05.27", [])[0])
+	game.state.units["test-hq"] = {"id": "test-hq", "definitionId": "", "name": "HQ",
+		"kind": "ground", "side": "axis", "hex": "05.27", "combat": true, "attackCapable": true,
+		"mode": "move", "moveMode": true, "disorganized": false, "fueled": true, "reserve": false,
+		"allowance": 4.0, "mobility": "leg", "printedRe": 1.0, "printedSteps": 1, "steps": 1,
+		"ability": ["hq"], "abilities": ["engineering_when_combat"]}
+	compare.call(game.hedgehog_options(target, "axis"), [],
+		"斯摩棱斯克运行 · 移动面 HQ 不具工程能力")
+	game.state.units["test-hq"].mode = "combat"
+	game.state.units["test-hq"].moveMode = false
+	compare.call(game.hedgehog_options(target, "axis"), ["build"],
+		"斯摩棱斯克运行 · 战斗面 HQ 按 13.8a 具工程能力")
+	var hq_built: Dictionary = game.hedgehog_work(target, "build")
+	expect.call(hq_built.ok and game.fort_level(target) == 1,
+		"斯摩棱斯克运行 · HQ 按 13.8d 在 2 格内修建环形工事 %s" % hq_built.get("errorMessage", ""))
 
 
 static func _test_tp(game: RefCounted, id: String, definition_id: String, hex: String, side: String) -> Dictionary:

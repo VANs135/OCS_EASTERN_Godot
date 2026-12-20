@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work"]
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -231,6 +231,9 @@ func _run(action: Dictionary) -> Dictionary:
 		"airbase-work":
 			if action.get("hex", "") is String and action.get("operation", "") is String:
 				return _game.airbase_work(str(action.get("hex", "")), str(action.get("operation", "")))
+		"hedgehog-work":
+			if action.get("hex", "") is String and action.get("operation", "") is String:
+				return _game.hedgehog_work(str(action.get("hex", "")), str(action.get("operation", "")))
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 

@@ -19,6 +19,8 @@ static func run(ctx: Dictionary) -> void:
 	compare.call(str(view.session), "smolensk", "会话适配 · 投影带作品键")
 	compare.call(str(view.phase), Phase.AIRCRAFT_REFIT, "会话适配 · 首段来自通规阶段表")
 	expect.call((view.commands as Array).has("advance"), "会话适配 · 首批命令含推进")
+	expect.call((view.commands as Array).has("hedgehog-work"), "会话适配 · 首批命令含环形工事施工")
+	expect.call((view.commands as Array).has("airbase-work"), "会话适配 · 首批命令含空军基地施工")
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
 	expect.call(not session.dispatch({"kind": "command", "revision": 9,
 		"action": {"type": "advance"}}).ok, "会话适配 · 过期修订被拒绝")

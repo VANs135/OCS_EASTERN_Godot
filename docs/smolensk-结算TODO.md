@@ -6,10 +6,10 @@
 
 ## 架构收口（2026-12-20，进行中）
 
-- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布与执行、飞机整备与盒整备、地面炮击预览/执行/结果码落盘、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（196 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`（15 个规划器）；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、环形工事修建/降低、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布与执行、飞机整备与盒整备、地面炮击预览/执行/结果码落盘、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（222 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`（16 个规划器）；斯摩棱斯克基线 `398 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
-- [x] 阶段 3 收口：已实现的通规执行链已抽取完毕（含盘面契约与格号距离委托 `contracts/board.gd`）；`arrivals.gd` / `rebuild.gd` / `special_repl.gd` / `variable_reinforcement.gd` 属斯摩棱斯克剧本表与 `game` 对象适配，留在作品层；工程/工事执行链在作品运行时尚未实现，后续实现时直接落 L1 动作规划器。
+- [x] 阶段 3 收口：已实现的通规执行链已抽取完毕（含盘面契约与格号距离委托 `contracts/board.gd`）；`arrivals.gd` / `rebuild.gd` / `special_repl.gd` / `variable_reinforcement.gd` 属斯摩棱斯克剧本表与 `game` 对象适配，留在作品层；工程/工事中，空军基地与环形工事已落 L1 规划器（`airbase_actions.gd` / `hedgehog_actions.gd`），施工标记、运输破坏/桥梁施工等仍待按同一形态实现。
 - [x] 阶段 4：第二作品试点——`ground_move_actions.gd` 接入 `works/tfb/runtime/match.gd` 与 `works/crimea/runtime/match.gd` 的 `move-ground`，由 `series_runtime_cases.gd` 的 TFB/Crimea 实库链路与 `tools/check-actions.ps1` 门禁验证。
 - 说明：`check-scenarios.ps1` 通过；`check-judgements.ps1` 通过（301 条白名单）；`check-master-discipline.ps1` 仍有 23 条既有违规（位于 `works/smolensk/runtime`、`view/table.gd` 的具体日期/剧本号，非本轮引入）。
 
@@ -79,8 +79,8 @@
 | `move.railTransport` | 已完成 | 铁路寻路、轨距/敌占/ZOC 检查、运力扣减、终点落位、右键选目标 |
 | `move.railConversion` | 部分 | 右键手动换轨+限额；普通移动进入铁路格自动触发未接、railhead 推导未接 |
 | `move.loadUnload` | 部分 | 运输点数装载/卸载已接；空运装卸/容量未接 |
-| `move.construction` | 部分 | 空军基地修建（工兵 2 格内、未移动、4T，跑道升级 3T 判据）/降低已接；运输破坏标记、施工标记（桥梁/简易机场）、环工事见下 |
-| `move.hedgehog` | 未接 | 环形工事建造/降低未接 |
+| `move.construction` | 部分 | 空军基地修建（工兵 2 格内、未移动、4T，跑道升级 3T 判据）/降低已接；运输破坏标记、施工标记（桥梁/简易机场）未接 |
+| `move.hedgehog` | 已完成 | 环形工事修建/降低：本地 1RE 战斗模式未移动单位或 2 格内工程单位（HQ `engineering_when_combat` 按 13.8a），步行 MP 2 格，修建 2SP/8T、降低免费，同格每回合 ±1 级，专规 1 级封顶与印刷永久工事不可降均由 `hedgehogBuild`/`hedgehogReduce` 否决；动态等级并入 `fortLevel` 供战斗/轰炸/格信息与地图徽记 |
 | `move.breakdown` | 未接 | 拆分创建未接（与运输点拆分不是同一动作） |
 | `move.dumpBlow` | 未接 | 补给站自毁未接 |
 | `move.extenderConvert` | 已完成 | 5 点组成延补队/翻回运输点，右键自动凑 5 点 |
@@ -102,11 +102,12 @@
 - [x] 顶栏补齐 `开始台` 返回；战果窗补 `攻 / 守` 战力读数；盒组整备阶段预选全部可整备飞机并按选择提交。
 - [x] 单位右键菜单补齐运输点数装载/卸载/合并/拆分/转延补队/翻回、铁路运输（点目标格）、铁路修理单位换轨；极简按钮，无说明段落。
 - [x] 本轮补齐：延补队初设入补给网络（原 `state.extenders` 恒空导致初设延补队无效）、运输点 `definitionId` 与马车 MA=10（原硬编码 45 且无图）、剧本1换轨走廊落边与补给网络轨距、铁路运输/换轨/运输点装卸/合并拆分/延补队生成翻回、右键菜单入口；空军基地修建/降低（工兵 2 格内、定身、4T/免费、同回合每格一次）及右键入口。
-- [x] 回归：`TOTAL ok=381 fail=0`（运行时 75 条，较上轮 +31 条）；UI 冒烟 `SMOKE OK scenario=01-smolensk-campaign actor=axis`。
-- 仍依赖引擎未实现规则、暂无法提供的 Web 窗口见上一节动作矩阵：完整战斗 9 步、完整补给阶段、空军拦截/空战/防空/空运装卸/空投返航落位、铁路自动换轨/railhead、超堆叠处理、环形工事/施工标记/合并、方面军预备队、增援编队抽移等。
+- [x] 后续补齐：环形工事修建/降低 `hedgehog_actions.gd`（L1 规划器 + 斯摩棱斯克 `hedgehog-work` 命令/右键菜单/动态 `state.hedgehogs` 与 `hedgehogLedger`；印刷永久工事与 1 级封顶走专规否决；HQ 工程能力按 13.8a 战斗面判定；动态等级接入 `fortLevel`、HUD 与地图“环”徽记）。
+- [x] 回归：`TOTAL ok=398 fail=0`（运行时 92 条，较上轮 +17 条）；通规动作夹具 `ACTIONS ok=222 fail=0`；UI 冒烟 `SMOKE OK scenario=01-smolensk-campaign actor=axis`。
+- 仍依赖引擎未实现规则、暂无法提供的 Web 窗口见上一节动作矩阵：完整战斗 9 步、完整补给阶段、空军拦截/空战/防空/空运装卸/空投返航落位、铁路自动换轨/railhead、超堆叠处理、施工标记/合并、方面军预备队、增援编队抽移等。
 
 ## 验收与门禁
 
 - 回归入口：`Godot_v4.7.2-stable_win64_console.exe --headless --path E:\godot\OCS_EASTERN --script E:\OCS\工作文件\check_smol_tests.gd`
-- 当前基线：381 checks / 0 fail（2026-12-20，含新增 31 条后勤/铁路/延补队/空军基地施工回归）。
+- 当前基线：398 checks / 0 fail（2026-12-20，含新增环形工事 17 条回归与 222 checks 通规动作夹具）。
 - 每项修复需新增至少一条能区分旧实现的断言；不改无授权范围，不运行 `ai-selfplay`。

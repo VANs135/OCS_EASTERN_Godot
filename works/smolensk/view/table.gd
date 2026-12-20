@@ -447,6 +447,11 @@ func _context_requested(hex: String) -> void:
 			items.append({"label": "修建空军基地", "action": _play_command.bind({"type": "airbase-work", "hex": hex, "operation": "build"})})
 		if airbase_ops.has("reduce"):
 			items.append({"label": "降低空军基地", "action": _play_command.bind({"type": "airbase-work", "hex": hex, "operation": "reduce"})})
+		var hedgehog_ops: Array = _game.hedgehog_options(hex, _game.actor())
+		if hedgehog_ops.has("build"):
+			items.append({"label": "修建环形工事", "action": _play_command.bind({"type": "hedgehog-work", "hex": hex, "operation": "build"})})
+		if hedgehog_ops.has("reduce"):
+			items.append({"label": "降低环形工事", "action": _play_command.bind({"type": "hedgehog-work", "hex": hex, "operation": "reduce"})})
 		var has_active_air := false
 		for air_unit: Dictionary in _game.state.units.values():
 			if air_unit.kind == "aircraft" and air_unit.side == _game.actor() and air_unit.get("active", false) == true:
@@ -752,7 +757,7 @@ func _update_hex_box() -> void:
 	var owner: String = _game.state.control.get(hex, "")
 	_hud.update_hex("%s  %s" % [hex, TERRAIN_NAMES.get(terrain, TERRAIN_NAMES.get(cell.terrain, terrain))],
 		"—" if owner == "" else _side(owner), _game.units_at(hex).size(),
-		int(_game.board.forts.get(hex, {}).get("level", 0)))
+		_game.fort_level(hex))
 
 
 func _update_status() -> void:

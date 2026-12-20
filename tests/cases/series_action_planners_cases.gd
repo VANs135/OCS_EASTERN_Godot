@@ -9,6 +9,7 @@ const TransportActions := preload("res://scripts/rules/series/actions/transport_
 const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
+const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
@@ -44,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_extenders(expect, compare)
 	_rail(expect, compare)
 	_airbase(expect, compare)
+	_hedgehog(expect, compare)
 	_modes(expect, compare)
 	_fuel(expect, compare)
 	_supply_network(expect, compare)
@@ -242,6 +244,114 @@ static func _airbase(expect: Callable, compare: Callable) -> void:
 		compare.call(float(sets.spent.eng), 4.0, "通规动作 · 施工工兵定身写入 patch")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 空军基地规划不直接修改对局状态")
+
+
+static func _max_one_judge() -> Dictionary:
+	return {"judges": {"hedgehogBuild": [{"layer": "work", "codePrefix": "test:", "rule": "test",
+		"veto": func(facts: Dictionary) -> Variant:
+			if int(facts.get("targetLevel", 0)) > 1:
+				return {"code": "test:hedgehog-level", "message": "环形工事最高一级"}
+			return null}]}}
+
+
+static func _hedgehog(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.dumps = {"d1": {"side": "axis", "location": "hex", "hex": "A", "tokens": 10}}
+	state.units["inf1"] = {"id": "inf1", "definitionId": "inf", "name": "Inf",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat",
+		"allowance": 4.0, "printedRe": 1.0, "ability": [], "abilities": []}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	compare.call(HedgehogActions.options(context, "A", "axis"), ["build"],
+		"通规动作 · 目标格 1RE 战斗模式单位可修建环形工事")
+	var built := HedgehogActions.plan_work(context, "A", "build")
+	expect.call(built.ok, "通规动作 · 夹具可修建环形工事")
+	if built.ok:
+		var patch: Dictionary = built.value.patch
+		var sets: Dictionary = patch.stateSets
+		compare.call(int(sets.hedgehogs.A.level), 1, "通规动作 · 环形工事 1 级写入 patch")
+		compare.call(str(sets.hedgehogs.A.side), "axis", "通规动作 · 环形工事归属写入 patch")
+		compare.call(int(patch.dumpUpserts.d1.tokens), 2, "通规动作 · 修建环形工事扣 2SP（8T）")
+		compare.call(float(sets.spent.inf1), 4.0, "通规动作 · 施工小队本阶段定身")
+		compare.call(int(sets.hedgehogLedger["2|A"].built), 1, "通规动作 · 本回合已修建账本")
+		compare.call(int(built.value.cost), 2, "通规动作 · 环形工事费用摘要为 2 SP")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 环形工事规划不直接修改对局状态")
+	var moved_state := state.duplicate(true)
+	moved_state.spent = {"inf1": 1.0}
+	compare.call(HedgehogActions.options(_context(moved_state), "A", "axis"), [],
+		"通规动作 · 已移动单位不能修建环形工事")
+	var built_again_state := state.duplicate(true)
+	built_again_state.hedgehogLedger = {"2|A": {"built": 1, "reduced": 0}}
+	var built_twice := HedgehogActions.plan_work(_context(built_again_state), "A", "build")
+	expect.call(not built_twice.ok and built_twice.errorCode == "action:hedgehog-built",
+		"通规动作 · 同格同回合不能再次修建")
+	# 16.0c：己方动态工事免费降低一级，降到 0 即移除。
+	var red_state := _base_state()
+	red_state.dumps = {"d1": {"side": "axis", "location": "hex", "hex": "A", "tokens": 10}}
+	red_state.hedgehogs = {"A": {"level": 1, "side": "axis"}}
+	red_state.units["inf1"] = {"id": "inf1", "definitionId": "inf", "name": "Inf",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat",
+		"allowance": 4.0, "printedRe": 1.0, "ability": [], "abilities": []}
+	var red_ctx := _context(red_state)
+	red_ctx["fortAt"] = func(hex: String) -> Dictionary: return red_state.hedgehogs.get(hex, {})
+	red_ctx["compiled"] = _max_one_judge()
+	compare.call(HedgehogActions.options(red_ctx, "A", "axis"), ["reduce"],
+		"通规动作 · 己方环形工事可降低")
+	var reduced := HedgehogActions.plan_work(red_ctx, "A", "reduce")
+	expect.call(reduced.ok, "通规动作 · 夹具可降低环形工事")
+	if reduced.ok:
+		var rpatch: Dictionary = reduced.value.patch
+		var rsets: Dictionary = rpatch.stateSets
+		expect.call(not rsets.hedgehogs.has("A"), "通规动作 · 降到 1 级以下移除工事")
+		compare.call(int(rsets.hedgehogLedger["2|A"].reduced), 1, "通规动作 · 本回合已降低账本")
+		expect.call((rpatch.dumpUpserts as Dictionary).is_empty(), "通规动作 · 降低环形工事免费")
+		compare.call(float(rsets.spent.inf1), 4.0, "通规动作 · 降低工事同样定身")
+	var enemy_ctx := _context(red_state)
+	enemy_ctx["forts"] = {"A": {"level": 1, "side": "soviet"}}
+	var enemy_red := HedgehogActions.plan_work(enemy_ctx, "A", "reduce")
+	expect.call(not enemy_red.ok and enemy_red.errorCode == "action:hedgehog-enemy",
+		"通规动作 · 不能降低敌方环形工事")
+	# 13.8d / 13.8a：HQ 的 engineering_when_combat、步行 2 格半径、未移动。
+	var hq_state := _base_state()
+	hq_state.dumps = {"d1": {"side": "axis", "location": "hex", "hex": "A", "tokens": 8}}
+	hq_state.units["hq"] = {"id": "hq", "definitionId": "", "name": "HQ",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat",
+		"allowance": 4.0, "printedRe": 1.0, "ability": ["hq"], "abilities": ["engineering_when_combat"]}
+	var hq_ctx := _context(hq_state)
+	hq_ctx.board.cost = func(_a: String, _b: String, _mobility: String) -> Variant: return 1.0
+	compare.call(HedgehogActions.options(hq_ctx, "B", "axis"), ["build"],
+		"通规动作 · 战斗面 HQ 具工程能力可在 1 格内施工")
+	var hq_built := HedgehogActions.plan_work(hq_ctx, "B", "build")
+	expect.call(hq_built.ok and str(hq_built.value.builderKind) == "engineer"
+		and hq_built.value.builderIds == ["hq"], "通规动作 · 工程 HQ 施工记录工程执行者")
+	if hq_built.ok:
+		compare.call(int(hq_built.value.patch.dumpUpserts.d1.tokens), 0,
+			"通规动作 · 工程 HQ 从其可达补给站扣 8T")
+		compare.call(int(hq_built.value.patch.stateSets.hedgehogs.B.level), 1,
+			"通规动作 · 工程 HQ 在目标格写入 1 级工事")
+	var hq_move_state := hq_state.duplicate(true)
+	hq_move_state.units.hq.mode = "move"
+	var hq_move_ctx := _context(hq_move_state)
+	hq_move_ctx.board.cost = func(_a: String, _b: String, _mobility: String) -> Variant: return 1.0
+	compare.call(HedgehogActions.options(hq_move_ctx, "B", "axis"), [],
+		"通规动作 · 移动面 HQ 不具工程能力")
+	# 步行 MP > 2 不可施工：A→B→C 共 2 格可达，D 共 3 格不可达。
+	var far_ctx := _context(hq_state)
+	far_ctx.board.area = {"A": true, "B": true, "C": true, "D": true}
+	far_ctx.board.neighbors = {"A": ["B"], "B": ["A", "C"], "C": ["B", "D"], "D": ["C"]}
+	far_ctx.board.cost = func(_a: String, _b: String, _mobility: String) -> Variant: return 1.0
+	compare.call(HedgehogActions.options(far_ctx, "C", "axis"), ["build"],
+		"通规动作 · 工程单位可及步行 MP 2 格")
+	compare.call(HedgehogActions.options(far_ctx, "D", "axis"), [],
+		"通规动作 · 工程单位不可及步行 MP 3 格")
+	# 专规格局否决（如斯摩棱斯克 1 级封顶）由 context.compiled 传入。
+	var veto_ctx := _context(state)
+	veto_ctx["forts"] = {"A": {"level": 1, "side": "axis"}}
+	veto_ctx["compiled"] = _max_one_judge()
+	var denied := HedgehogActions.plan_work(veto_ctx, "A", "build")
+	expect.call(not denied.ok and denied.errorCode == "test:hedgehog-level",
+		"通规动作 · 环形工事修建调用专规否决")
 
 
 static func _modes(expect: Callable, compare: Callable) -> void:
