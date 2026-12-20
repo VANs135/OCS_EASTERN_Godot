@@ -16,6 +16,7 @@ const MovementActions := preload("res://scripts/rules/series/actions/movement_ac
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
+const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -50,6 +51,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_plan(expect, compare)
 	_combat_roll(expect, compare)
 	_combat_resolution(expect, compare)
+	_air_refit(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -730,3 +732,50 @@ static func _combat_resolution(expect: Callable, compare: Callable) -> void:
 			true, "通规动作 · 撤退完成后开放攻方推进")
 	compare.call(JSON.stringify(chosen_state) == JSON.stringify(chosen_before), true,
 		"通规动作 · 选择撤退路线不直接修改对局状态")
+
+
+static func _air_refit(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "aircraft-refit"
+	state["phasing"] = "axis"
+	state["airBases"] = [{"hex": "B", "side": "axis", "level": 2}]
+	state["refittedBases"] = {}
+	state["dumps"] = {"d1": {"side": "axis", "location": "hex", "hex": "B", "tokens": 3}}
+	state.units["p1"] = {"id": "p1", "kind": "aircraft", "side": "axis", "hex": "B",
+		"active": false, "definitionId": "air"}
+	state.units["p2"] = {"id": "p2", "kind": "aircraft", "side": "axis", "hex": "B",
+		"active": false, "definitionId": "air"}
+	state.units["p3"] = {"id": "p3", "kind": "aircraft", "side": "axis", "hex": "B",
+		"active": true, "definitionId": "air"}
+	state.units["p4"] = {"id": "p4", "kind": "aircraft", "side": "axis", "hex": "",
+		"active": false, "definitionId": "air"}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["paymentSources"] = func(_unit: Dictionary, amount: int, _purpose: String) -> Array:
+		var dumps: Dictionary = state.get("dumps", {})
+		if dumps.has("d1") and int(dumps.d1.get("tokens", 0)) >= amount:
+			return [{"id": "d1", "tokens": int(dumps.d1.tokens)}]
+		return []
+	compare.call(AirRefitActions.block_reason(context, "B"), "", "通规动作 · 满足条件时基地可整备")
+	compare.call(AirRefitActions.capacity(context, "B"), 4, "通规动作 · 整备容量取等级×2 与激活上限较小值")
+	var planned := AirRefitActions.plan_base(context, "B", ["p2"], "d1")
+	expect.call(planned.ok, "通规动作 · 基地整备规划成功")
+	if planned.ok:
+		var patch: Dictionary = planned.value.patch
+		if (patch.get("unitUpserts", {}) as Dictionary).has("p2"):
+			compare.call(bool(patch.unitUpserts.p2.get("active", false)), true, "通规动作 · 整备飞机转为激活")
+		if (patch.get("dumpUpserts", {}) as Dictionary).has("d1"):
+			compare.call(int(patch.dumpUpserts.d1.get("tokens", -1)), 2, "通规动作 · 基地整备扣 1T")
+		compare.call(bool((patch.get("stateSets", {}) as Dictionary).get("refittedBases", {}).get("B", false)),
+			true, "通规动作 · 整备记录基地本阶段已用")
+		expect.call((patch.get("logs", []) as Array).has("B 整备 1 架（1T）"), "通规动作 · 整备写入日志")
+	var box := AirRefitActions.plan_air_box(context, [])
+	expect.call(box.ok, "通规动作 · 地图外空军盒可免费整备")
+	if box.ok:
+		var box_patch: Dictionary = box.value.patch
+		compare.call((box_patch.get("unitUpserts", {}) as Dictionary).keys(), ["p4"],
+			"通规动作 · 盒整备只选地图外非激活飞机")
+		expect.call((box_patch.get("dumpUpserts", {}) as Dictionary).is_empty(),
+			"通规动作 · 盒整备不扣补给")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 飞机整备规划不直接修改对局状态")

@@ -32,6 +32,7 @@ const TransportActions := preload("res://scripts/rules/series/actions/transport_
 const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
+const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
@@ -204,115 +205,36 @@ func fuel_unit(id: String, source: String) -> Dictionary:
 ## §15.1：在飞机整备阶段让某基地的非激活飞机转为激活。
 ## 每基地每整备阶段一次、费用 1T、容量为等级×2 且不得超出 14.2a 激活堆叠上限。
 func refit_candidates(base_hex: String) -> Array:
-	var side := actor()
-	var result: Array = []
-	for unit: Dictionary in state.units.values():
-		if unit.kind == "aircraft" and unit.side == side and unit.hex == base_hex and unit.get("active", false) != true:
-			result.append(unit)
-	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
-	return result
+	return AirRefitActions.candidates(_action_context(), base_hex)
 
 
 func refit_block_reason(base_hex: String) -> String:
-	if state.phase != Phase.AIRCRAFT_REFIT:
-		return "整备只在飞机整备阶段进行（15.1A）"
-	var side := actor()
-	var base: Dictionary = {}
-	for item: Dictionary in state.airBases:
-		if item.get("hex") == base_hex:
-			base = item
-			break
-	if base.is_empty() or base.get("side") != side:
-		return "只能在本方空军基地整备（15.1）"
-	if state.get("refittedBases", {}).has(base_hex):
-		return "该基地本阶段已整备（15.1A）"
-	var raw: Array = Zoc.enemy_zoc(state.units, side, board.neighbors)
-	var unnegated: Array = Zoc.unnegated(raw, board.combat_hexes(state, side))
-	if unnegated.has(base_hex):
-		return "基地处于未抵消的敌方 ZOC 内（15.1C）"
-	if refit_candidates(base_hex).is_empty():
-		return "基地内没有非激活飞机"
-	if refit_capacity(base_hex) <= 0:
-		return "基地容量或激活堆叠已满"
-	return ""
+	return AirRefitActions.block_reason(_action_context(), base_hex)
 
 
 func refit_capacity(base_hex: String) -> int:
-	var level := 1
-	for base: Dictionary in state.airBases:
-		if base.get("hex") == base_hex:
-			level = maxi(1, int(base.get("level", 1)))
-			break
-	var active := 0
-	for unit: Dictionary in state.units.values():
-		if unit.kind == "aircraft" and unit.hex == base_hex and unit.get("active", false) == true:
-			active += 1
-	return maxi(0, mini(level * 2, 4 + level - active))
+	return AirRefitActions.capacity(_action_context(), base_hex)
 
 
 func refit_payment_sources(base_hex: String) -> Array:
-	var side := actor()
-	return payment_sources({"id": "", "hex": base_hex, "side": side, "formation": ""}, 1)
+	return AirRefitActions.payment_sources(_action_context(), base_hex)
 
 
 func refit_base(base_hex: String, aircraft_ids: Array = [], source: String = "") -> Dictionary:
-	var blocked := refit_block_reason(base_hex)
-	if blocked != "":
-		return Result.failure("smolensk:refit", blocked)
-	var candidates := refit_candidates(base_hex)
-	var picked: Array = []
-	for unit: Dictionary in candidates:
-		if aircraft_ids.is_empty() or unit.id in aircraft_ids:
-			picked.append(unit)
-	if picked.is_empty():
-		return Result.failure("smolensk:refit-roster", "请选择基地内待整备的非激活飞机")
-	if aircraft_ids.size() > 0:
-		for id: String in aircraft_ids:
-			var found := false
-			for unit: Dictionary in candidates:
-				found = found or unit.id == id
-			if not found:
-				return Result.failure("smolensk:refit-roster", "所选飞机不在此基地待整备名单内")
-	if picked.size() > refit_capacity(base_hex):
-		return Result.failure("smolensk:refit-limit", "超出本阶段整备容量或激活堆叠上限（15.1B）")
-	var sources := refit_payment_sources(base_hex)
-	var pay_id := source
-	if pay_id == "" and not sources.is_empty():
-		pay_id = str(sources[0].id)
-	var valid := sources.any(func(entry: Dictionary) -> bool: return str(entry.id) == pay_id)
-	if pay_id == "" or not valid:
-		return Result.failure("smolensk:refit-supply", "基地可拖取的补给中须有 1T 支付整备（15.1B）")
-	spend(pay_id, 1)
-	for unit: Dictionary in picked:
-		unit["active"] = true
-	if not state.has("refittedBases"):
-		state["refittedBases"] = {}
-	state.refittedBases[base_hex] = true
-	_log("%s 整备 %d 架（1T）" % [base_hex, picked.size()])
-	return Result.success({"baseHex": base_hex, "refitIds": picked.map(func(unit: Dictionary) -> String: return unit.id)})
+	var planned := AirRefitActions.plan_base(_action_context(), base_hex, aircraft_ids, source)
+	if not planned.ok:
+		return planned
+	_apply_action_patch(planned.value.patch)
+	return Result.success({"baseHex": planned.value.baseHex, "refitIds": planned.value.refitIds})
 
 
 ## §1.4a：地图外空军盒可免费整备任意架数，不占基地整备额度。
 func refit_air_box(aircraft_ids: Array = []) -> Dictionary:
-	if state.phase != Phase.AIRCRAFT_REFIT:
-		return Result.failure("smolensk:refit-phase", "整备只在飞机整备阶段进行（15.1A）")
-	var side := actor()
-	var candidates: Array = []
-	for unit: Dictionary in state.units.values():
-		if unit.kind == "aircraft" and unit.side == side and unit.hex == "" and unit.get("active", false) != true:
-			candidates.append(unit)
-	if candidates.is_empty():
-		return Result.failure("smolensk:refit-roster", "地图外空军盒没有非激活飞机")
-	var picked: Array = []
-	for unit: Dictionary in candidates:
-		if aircraft_ids.is_empty() or unit.id in aircraft_ids:
-			picked.append(unit)
-	if picked.is_empty():
-		return Result.failure("smolensk:refit-roster", "请选择要整备的飞机")
-	for unit: Dictionary in picked:
-		unit["active"] = true
-	_log("地图外空军盒整备 %d 架（免费）" % picked.size())
-	return Result.success({"refitIds": picked.map(func(unit: Dictionary) -> String: return unit.id)})
+	var planned := AirRefitActions.plan_air_box(_action_context(), aircraft_ids)
+	if not planned.ok:
+		return planned
+	_apply_action_patch(planned.value.patch)
+	return Result.success({"refitIds": planned.value.refitIds})
 
 
 func flip_unit(id: String) -> Dictionary:
