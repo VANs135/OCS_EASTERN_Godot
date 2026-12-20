@@ -6,8 +6,8 @@
 
 ## 架构收口（2026-12-20，进行中）
 
-- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整），只读 `context.state` 返回 `patch`；`match.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（42 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油），只读 `context.state` 返回 `patch`；`match.gd` 保留同名薄封装与命令接口。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（48 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
 - [ ] 阶段 3 余项：继续抽移动/燃料、补给、战斗、空军、增援等通用执行链，并拆 `board.gd` 通用盘面契约与作品适配。
 - [ ] 阶段 4：第二作品试点接一组动作规划器，验证跨作品复用。

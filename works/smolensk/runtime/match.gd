@@ -36,6 +36,7 @@ const ExtenderActions := preload("res://scripts/rules/series/actions/extender_ac
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
+const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 
 var catalog: Dictionary
 var scenario: Dictionary
@@ -269,21 +270,7 @@ func arrive(unit: Dictionary, hex: String) -> void:
 
 ## 同一条通规链提供燃料的直接拖取与司令部投送资格。用户指定支取来源。
 func payment_sources(unit: Dictionary, amount: int, purpose := "other") -> Array:
-	var sources: Array = []
-	var network: RefCounted = board.supply_network(state, unit.side)
-	for id: String in state.dumps:
-		var dump: Dictionary = state.dumps[id]
-		if dump.side == unit.side and int(dump.tokens) >= amount and network.can_use_dump(unit.hex, dump.hex):
-			# 专规 3.4b（可选）：多单位编队的燃油/战斗/轰炸不能用另一装甲集群或未归属的 SP。
-			if not _panzer_dump_allowed(dump, unit, purpose):
-				continue
-			sources.append({"id": id, "side": dump.side, "hex": dump.hex, "tokens": dump.tokens})
-	for id: String in state.units:
-		var wagon: Dictionary = state.units[id]
-		if wagon.side == unit.side and int(wagon.get("cargo", 0)) >= amount and network.can_use_dump(unit.hex, wagon.hex):
-			if wagon.get("formation", "") == "" or wagon.get("formation", "") == unit.get("formation", ""):
-				sources.append({"id": id, "hex": wagon.hex, "tokens": wagon.cargo})
-	return sources
+	return FuelActions.payment_sources(_action_context(), unit, amount, purpose)
 
 
 func spend(id: String, amount: int) -> void:
@@ -294,16 +281,7 @@ func spend(id: String, amount: int) -> void:
 
 
 func fuel_unit(id: String, source: String) -> Dictionary:
-	var unit: Dictionary = state.units.get(id, {})
-	if not _can_move(unit) or not Fuel.needs_fuel(unit, actor()):
-		return Result.failure("smolensk:fuel-window", "当前没有该单位单枚供油动作")
-	for payment: Dictionary in payment_sources(unit, Fuel.single_unit_tokens(), "fuel"):
-		if payment.id == source:
-			spend(source, Fuel.single_unit_tokens())
-			unit.fueled = true
-			_log("%s 已加油（1T）" % unit.name)
-			return Result.success(true)
-	return Result.failure("smolensk:fuel-source", "该来源无法向所选单位供油")
+	return _run_action_bool(FuelActions.plan_fuel_unit(_action_context(), id, source))
 
 
 ## §15.1：在飞机整备阶段让某基地的非激活飞机转为激活。
@@ -1650,12 +1628,18 @@ func _unit_definition(unit: Dictionary) -> Dictionary:
 
 
 func _action_context(extra: Dictionary = {}) -> Dictionary:
+	var supply_cache := {}
 	var ctx := {
 		"state": state,
 		"actor": actor(),
 		"setupOpen": is_setup_open(),
 		"date": str(board.date),
 		"canAct": Callable(self, "_can_move"),
+		"allowPayment": Callable(self, "_panzer_dump_allowed"),
+		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
+			if not supply_cache.has(side):
+				supply_cache[side] = board.supply_network(state, side)
+			return supply_cache[side].can_use_dump(unit_hex, source_hex),
 		"definitions": catalog.groundUnits,
 		"board": {
 			"area": board.area,

@@ -10,6 +10,7 @@ const ExtenderActions := preload("res://scripts/rules/series/actions/extender_ac
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
+const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -20,6 +21,7 @@ static func run(ctx: Dictionary) -> void:
 	_rail(expect, compare)
 	_airbase(expect, compare)
 	_modes(expect, compare)
+	_fuel(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -53,6 +55,8 @@ static func _context(state: Dictionary, edges := {}) -> Dictionary:
 		},
 		"railGauge": func(side: String) -> String:
 			return "standard" if side == "axis" else "broad",
+		"canUseSource": func(_side: String, _unit_hex: String, _source_hex: String) -> bool:
+			return true,
 		"normalizeHex": func(raw: String) -> String: return raw,
 		"nextUnitId": func(prefix: String, reserved: Dictionary) -> String:
 			var index := 1
@@ -234,3 +238,29 @@ static func _modes(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 初设翻面只写 patch")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 初设规划不直接修改对局状态")
+
+
+static func _fuel(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.units["arm1"] = {"id": "arm1", "definitionId": "inf", "name": "Armor",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat",
+		"mobility": "wheel", "fueled": false, "formation": "PzG 2", "allowance": 8.0}
+	state.units["wagon1"] = {"id": "wagon1", "definitionId": "", "name": "Wagon",
+		"kind": "transport", "side": "axis", "hex": "A", "cargo": 2, "formation": "PzG 2"}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	var sources := FuelActions.payment_sources(context, state.units.arm1, 1, "fuel")
+	expect.call(sources.size() == 2 and str(sources[0].id) == "d1" and str(sources[1].id) == "wagon1",
+		"通规动作 · 燃料付款来源列出可达补给站与同编队运输车")
+	var fueled := FuelActions.plan_fuel_unit(context, "arm1", "d1")
+	expect.call(fueled.ok, "通规动作 · 夹具单位可从补给站加油")
+	if fueled.ok:
+		var patch: Dictionary = fueled.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 5, "通规动作 · 加油扣 1T 写入 patch")
+		compare.call(bool(patch.unitUpserts.arm1.fueled), true, "通规动作 · 加油标记写入 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 加油规划不直接修改对局状态")
+	var wagon_fuel := FuelActions.plan_fuel_unit(context, "arm1", "wagon1")
+	expect.call(wagon_fuel.ok and int(wagon_fuel.value.patch.unitUpserts.wagon1.cargo) == 1,
+		"通规动作 · 运输车货载加油写入 patch")
