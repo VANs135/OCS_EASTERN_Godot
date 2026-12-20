@@ -5,6 +5,7 @@ extends RefCounted
 ## 且必须在有追溯补给的格结束移动。用自建盘面，几何与费用都可控。
 
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
+const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 
@@ -62,13 +63,13 @@ static func _test_bearers(expect: Callable) -> void:
 static func _test_wheel_negation_lock(expect: Callable) -> void:
 	var state := _state()
 	var board := _board()
-	var moved := GroundMovement.move(state, "soviet", "m", C, board)
+	var moved := _move(state, "soviet", "m", C, board)
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 轮式单位可借友军抵消穿过 ZOC"))
 	if not moved.ok:
 		return
 	var debts := GroundActivity.zoc_negations(state)
 	expect.call(debts == [B], "4.5b 借道的格记进抵消账 · 实 %s" % str(debts))
-	var first := GroundMovement.move(state, "soviet", "f", A, board)
+	var first := _move(state, "soviet", "f", A, board)
 	expect.call(first.ok, first.get("errorMessage", "4.5b 该格还有另一名友方战斗单位顶着"))
 	var last_plan := GroundMovement.plan(state, "soviet", "g", board)
 	expect.call(not last_plan.ok and str(last_plan.get("errorCode", "")) == "move:zocNegation",
@@ -90,7 +91,7 @@ static func _test_wheel_negation_lock(expect: Callable) -> void:
 static func _test_stop_in_zoc_needs_no_negation(expect: Callable) -> void:
 	var state := _state()
 	var board := _board()
-	var moved := GroundMovement.move(state, "soviet", "m", B, board)
+	var moved := _move(state, "soviet", "m", B, board)
 	expect.call(moved.ok, moved.get("errorMessage", "4.5b 停在被抵消的 ZOC 格合法"))
 	if not moved.ok:
 		return
@@ -109,7 +110,7 @@ static func _test_unnegated_zoc_stops_wheel(expect: Callable) -> void:
 		"4.5a 轮式单位不能穿过未经抵消的敌方 ZOC")
 	expect.call(plan.ok and (plan.value.paths as Dictionary).has(B),
 		"4.5a 轮式单位可以进入该 ZOC 格并停下")
-	var refused := GroundMovement.move(state, "soviet", "m", C, board)
+	var refused := _move(state, "soviet", "m", C, board)
 	expect.call(not refused.ok, "4.5a 穿过未抵消 ZOC 的移动被拒")
 
 
@@ -123,7 +124,7 @@ static func _test_strategic_zoc(expect: Callable) -> void:
 		"5.8a 战略模式不能穿过敌方 ZOC")
 	expect.call(plan.ok and not (plan.value.paths as Dictionary).has(B),
 		"5.8a 战略模式连进入已抵消的敌方 ZOC 格也不行")
-	var refused := GroundMovement.move(state, "soviet", "m", B, board)
+	var refused := _move(state, "soviet", "m", B, board)
 	expect.call(not refused.ok, "5.8a 战略模式进入敌方 ZOC 的移动被拒")
 
 
@@ -131,12 +132,12 @@ static func _test_strategic_zoc(expect: Callable) -> void:
 static func _test_strategic_trace(expect: Callable) -> void:
 	var state := _state()
 	state.units["m"]["mode"] = "strat"
-	var dry := GroundMovement.move(state, "soviet", "m", E, _board({}))
+	var dry := _move(state, "soviet", "m", E, _board({}))
 	expect.call(not dry.ok and str(dry.get("errorCode", "")) == "move:stratTrace",
 		"12.6e 战略模式不能在无追溯补给的格结束移动")
 	var fresh := _state()
 	fresh.units["m"]["mode"] = "strat"
-	var fed := GroundMovement.move(fresh, "soviet", "m", E, _board({E: true}))
+	var fed := _move(fresh, "soviet", "m", E, _board({E: true}))
 	expect.call(fed.ok, fed.get("errorMessage", "12.6e 战略模式可在有追溯补给的格结束移动"))
 
 
@@ -154,6 +155,18 @@ static func _test_attack_capable_enters_enemy_noncombat(expect: Callable) -> voi
 	var weak_plan := GroundMovement.plan(weak, "soviet", "m", board)
 	expect.call(weak_plan.ok and not (weak_plan.value.paths as Dictionary).has(E),
 		"4.8c-A 不可攻击单位不能进入敌方非战斗单位格")
+
+
+static func _move(state: Dictionary, side: String, id: String, to: String, board: Dictionary) -> Dictionary:
+	var planned := GroundMoveActions.plan_move(state, side, id, to, board)
+	if not planned.ok:
+		return planned
+	var patch: Dictionary = planned.value.patch
+	for unit_id: String in patch.unitUpserts:
+		state.units[unit_id] = patch.unitUpserts[unit_id]
+	for key: String in patch.stateSets:
+		state[key] = patch.stateSets[key]
+	return planned
 
 
 static func _unit_unit(id: String, side: String, hex: String, mobility: String, mode: String) -> Dictionary:

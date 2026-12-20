@@ -118,44 +118,6 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 		"blockedReason": blocked_reason, "strategic": strategic})
 
 
-static func move(state: Dictionary, side: String, id: String, to: String, board: Dictionary) -> Dictionary:
-	var reach := plan(state, side, id, board)
-	if not reach.ok:
-		return reach
-	if not reach.value.paths.has(to):
-		if (reach.value.get("blockedReason", {}) as Dictionary).has(to):
-			var reason := str(reach.value.blockedReason[to])
-			return Result.failure(reason, "战略模式必须在有追溯补给的格内结束移动")
-		return Result.failure("move:destination", "当前无法移动到该格")
-	var path: Array = reach.value.paths[to]
-	var cost: float = reach.value.costs[to]
-	var unit: Dictionary = state.units[id]
-	# 4.5b：轮式单位穿过已抵消的敌方 ZOC 格，靠的是该格友方战斗单位；该格本阶段
-	# 必须留一个战斗单位顶着（账记在格上，不锁具体哪一枚）。
-	var negated_now: Array = []
-	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":
-		negated_now = Zoc.negated_hexes(path, Zoc.enemy_zoc(state.units, side, board.neighbors),
-			state.units, side, id)
-	unit.hex = to
-	if unit.get("location") is Dictionary:
-		unit.location = {"kind": "hex", "hex": to}
-	if unit.get("attackCapable", false):
-		var control: Dictionary = state.get("control", {})
-		for hex: String in path.slice(1):
-			if board.settlement.call(hex):
-				control[hex] = side
-		state["control"] = control
-	var activity := Activity.activity_snapshot(state)
-	activity.spent[id] = cost
-	if not negated_now.is_empty():
-		activity["zocNegated"] = Zoc.merge_negations(activity.get("zocNegated", []), negated_now)
-	state["groundActivity"] = activity
-	var history: Array = state.get("groundMoves", [])
-	history.append({"unitId": id, "path": path, "cost": cost, "side": side, "turn": state.turn})
-	state["groundMoves"] = history
-	return Result.success(state)
-
-
 static func finish(state: Dictionary, side: String) -> Dictionary:
 	var stacking := Stacking.assert_phase_stacking(state, side)
 	if not stacking.ok:

@@ -149,7 +149,7 @@
 ## 验收与门禁
 
 - 回归入口（斯摩棱斯克运行时）：`Godot_v4.7.2-stable_win64_console.exe --headless --path E:\godot\OCS_EASTERN --script E:\OCS\工作文件\check_smol_tests.gd`
-- 通规动作夹具：`E:\OCS\工作文件\check_series_actions.gd`（`ACTIONS ok=277 fail=0`）；通规 UI 夹具：`E:\OCS\工作文件\check_series_ui.gd`（138 checks / 0 fail，不加载 `works/`）。
-- 静态门禁：`tools/check-actions.ps1`（17 个 L1 规划器）、`tools/check-series-ui.ps1`（4 个通规 UI 文件）、`tools/check-scenarios.ps1`、`tools/check-judgements.ps1`、`tools/check-master-discipline.ps1`（23 条既有违规，非本轮引入）。
+- 通规动作夹具：`E:\OCS\工作文件\check_series_actions.gd`（`ACTIONS ok=277 fail=0`）；通规 UI 夹具：`E:\OCS\工作文件\check_series_ui.gd`（138 checks / 0 fail，不加载 `works/`）；通规地面移动夹具 `tests/cases/series_ground_move_cases.gd`（28 checks / 0 fail，经生产路径 `GroundMoveActions.plan_move` 驱动）。
+- 静态门禁：`tools/check-actions.ps1`（17 个 L1 规划器）、`tools/check-series-ui.ps1`（4 个通规 UI 文件）、`tools/check-scenarios.ps1`、`tools/check-judgements.ps1`（301 条零引用白名单，已通过）、`tools/check-master-discipline.ps1`（23 条既有违规，非本轮引入）。
 - 当前基线：444 checks / 0 fail（2026-12-21，含新增轨距转换/铁路修理单位/端头推导 15 条运行时回归与 277 checks 通规动作夹具）；通规 UI 138 checks / 0 fail。
 - 每项修复需新增至少一条能区分旧实现的断言；不改无授权范围，不运行 `ai-selfplay`。通规项必带「不加载作品」的夹具；专规项必带真实斯摩棱斯克开局→命令→状态断言。

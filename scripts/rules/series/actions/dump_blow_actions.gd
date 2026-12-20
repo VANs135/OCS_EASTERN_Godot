@@ -48,7 +48,7 @@ static func _attempted_this_phase(state: Dictionary, dump_id: String, turn: int,
 
 
 ## §12.11a 百分表：1→25，2–3→50，4–5→75，6→100。
-static func percent_for_die(die: int) -> int:
+static func _percent_for_die(die: int) -> int:
 	return int(BLOW_PCT.get(die, 0))
 
 
@@ -147,7 +147,7 @@ static func plan_blow(context: Dictionary, dump_id: String, requested_tokens := 
 		new_rng = rolled.value.rng
 	elif die < 1 or die > 6:
 		return Result.failure(_code(context, "dump-blow-die"), "骰面必须在 1–6 之间")
-	var percent := percent_for_die(die)
+	var percent := _percent_for_die(die)
 	var requested := int(evaluated.requestedT)
 	var before := int(evaluated.tokens)
 	var destroyed := clampi(roundi(float(requested) * float(percent) / 100.0), 0, before)
