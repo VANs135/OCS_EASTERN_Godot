@@ -24,6 +24,10 @@ const BarrageResolution := preload("res://scripts/rules/series/barrage_resolutio
 const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 const Arrivals := preload("res://works/smolensk/runtime/arrivals.gd")
 const VariableReinforcement := preload("res://works/smolensk/runtime/variable_reinforcement.gd")
+const SpecialRepl := preload("res://works/smolensk/runtime/special_repl.gd")
+const Rebuild := preload("res://works/smolensk/runtime/rebuild.gd")
+const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
+const AxisRules := preload("res://works/smolensk/rules/axis_rules.gd")
 
 var catalog: Dictionary
 var scenario: Dictionary
@@ -31,9 +35,10 @@ var compiled: Dictionary
 var board: RefCounted
 var state: Dictionary
 var _range_cache := {}
+var _panzer_path: Array = []
 
 
-static func start(seed: int, scenario_id := "") -> Dictionary:
+static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	var data := Catalog.load_catalog()
 	if not data.ok:
 		return data
@@ -76,8 +81,14 @@ static func start(seed: int, scenario_id := "") -> Dictionary:
 	game.state["variableRepl"] = {}
 	game.state["variableExitResolved"] = false
 	game.state["replSupplyPending"] = {"axis": 0, "soviet": 0}
+	game.state["supplyGroupPending"] = {"guderian": 0, "hoth": 0}
 	game.state["specialReplDone"] = {}
 	game.state["specialReplResult"] = {}
+	game.state["specialReplChoice"] = {}
+	game.state["specialReplPending"] = {"axis": [], "soviet": []}
+	game.state["options"] = options.duplicate(true) if options is Dictionary else {}
+	game.state["panzerDgResolved"] = {}
+	game.state["mobilizationUnlocked"] = {}
 	return Result.success(game)
 
 
@@ -128,6 +139,8 @@ func move_budget(unit: Dictionary) -> float:
 
 func move_plan(id: String) -> Dictionary:
 	var unit: Dictionary = state.units.get(id, {})
+	if unit.get("locked", false):
+		return Result.failure("smolensk:mobilization-locked", "尚未动员的师不能移动或拆分")
 	if not _can_move(unit):
 		return Result.failure("smolensk:move-phase", "该单位当前不可移动")
 	if Fuel.needs_fuel(unit, actor()):
@@ -161,7 +174,7 @@ func move_plan(id: String) -> Dictionary:
 			if raw == null:
 				return null
 			var full_move := raw is String
-			var cost: float = spent if raw is String else spent + float(raw)
+			var cost: float = spent if raw is String else spent + float(raw) + _trainbusting_surcharge(side, str(unit.mobility), b)
 			if cost > limit:
 				if Activity.minimum_move_step(paths[a].size() - 1, state.spent.has(id)):
 					cost = limit
@@ -241,13 +254,16 @@ func arrive(unit: Dictionary, hex: String) -> void:
 
 
 ## 同一条通规链提供燃料的直接拖取与司令部投送资格。用户指定支取来源。
-func payment_sources(unit: Dictionary, amount: int) -> Array:
+func payment_sources(unit: Dictionary, amount: int, purpose := "other") -> Array:
 	var sources: Array = []
 	var network: RefCounted = board.supply_network(state, unit.side)
 	for id: String in state.dumps:
 		var dump: Dictionary = state.dumps[id]
 		if dump.side == unit.side and int(dump.tokens) >= amount and network.can_use_dump(unit.hex, dump.hex):
-			sources.append({"id": id, "hex": dump.hex, "tokens": dump.tokens})
+			# 专规 3.4b（可选）：多单位编队的燃油/战斗/轰炸不能用另一装甲集群或未归属的 SP。
+			if not _panzer_dump_allowed(dump, unit, purpose):
+				continue
+			sources.append({"id": id, "side": dump.side, "hex": dump.hex, "tokens": dump.tokens})
 	for id: String in state.units:
 		var wagon: Dictionary = state.units[id]
 		if wagon.side == unit.side and int(wagon.get("cargo", 0)) >= amount and network.can_use_dump(unit.hex, wagon.hex):
@@ -267,7 +283,7 @@ func fuel_unit(id: String, source: String) -> Dictionary:
 	var unit: Dictionary = state.units.get(id, {})
 	if not _can_move(unit) or not Fuel.needs_fuel(unit, actor()):
 		return Result.failure("smolensk:fuel-window", "当前没有该单位单枚供油动作")
-	for payment: Dictionary in payment_sources(unit, Fuel.single_unit_tokens()):
+	for payment: Dictionary in payment_sources(unit, Fuel.single_unit_tokens(), "fuel"):
 		if payment.id == source:
 			spend(source, Fuel.single_unit_tokens())
 			unit.fueled = true
@@ -559,14 +575,24 @@ func _shift_formation_west(formation: String, hexes: int) -> void:
 
 
 func _swap_formation_aufk(formation: String) -> void:
+	var host_code := ""
+	for unit: Dictionary in _formation_units(formation):
+		var host_definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+		if str(host_definition.get("formation", "")) != "":
+			host_code = str(host_definition.get("formation", ""))
+			break
 	var dead_index := -1
 	var dead_definition: Dictionary = {}
 	for index in state.deadPile.size():
 		var entry: Dictionary = state.deadPile[index]
-		if not str(entry.get("name", "")).to_lower().contains("aufk"):
+		if not str(entry.get("name", "")).to_lower().contains("aufk") \
+				and not str(entry.get("unitId", "")).to_lower().contains("arm-rec"):
 			continue
 		var candidate: Dictionary = catalog.groundUnits.get(str(entry.get("unitId", "")), {})
 		if candidate.is_empty():
+			continue
+		# 互换必须是该编队自己在死亡堆中的侦察营，不能拿别师/别装甲集群的算子顶替。
+		if host_code != "" and str(candidate.get("formation", "")) != host_code:
 			continue
 		dead_index = index
 		dead_definition = candidate
@@ -617,8 +643,15 @@ func advance() -> Dictionary:
 		var b_side: String = actor()
 		if int(state.get("replSupplyPending", {}).get(b_side, 0)) > 0:
 			return Result.failure("smolensk:supply-pending", "先放置可变增援所得的 SP")
+		if not SpecialRepl.pending_returns(self, b_side).is_empty():
+			return Result.failure("smolensk:special-repl-place", "先放置 1.6c 返场单位")
 		if not single_turn and not state.get("variableRepl", {}).has("%d|%s" % [int(state.turn), b_side]):
 			return Result.failure("smolensk:variable-repl", "先掷可变增援表（1.6b）")
+		if not single_turn:
+			if not SpecialRepl.pending_choice(self, b_side).is_empty():
+				return Result.failure("smolensk:special-repl-choice", "先选定特殊补员第二项（1.6c）")
+			if not SpecialRepl.stopped(self, b_side) and not SpecialRepl.done(self, b_side):
+				return Result.failure("smolensk:special-repl", "先掷特殊补员表（1.6c）")
 	if state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]:
 		var totals := {}
 		for unit: Dictionary in state.units.values():
@@ -626,6 +659,8 @@ func advance() -> Dictionary:
 				totals[unit.hex] = float(totals.get(unit.hex, 0)) + maxf(0, float(unit.printedRe) - float(unit.stepsLost))
 				if totals[unit.hex] > Stacking.limit():
 					return Result.failure("smolensk:stacking", "%s 超过通规堆叠上限" % unit.hex)
+	if actor() == "axis" and not panzer_dg_obligations().is_empty():
+		return Result.failure("smolensk:panzer-dg", "先对 3.4a 命中的装甲集群单位投 DG")
 	if state.phase == Phase.SUPPLY:
 		var supply := Supply.close(self)
 		if not supply.ok:
@@ -658,7 +693,15 @@ func advance() -> Dictionary:
 			state.first = next_first
 			state.spent = {}
 			state["stopped"] = {}
+			# 专规 1.5 / 通规 17.0：新回合掷 1 骰，1 = 受限飞行，2–6 = 正常飞行。
+			var weather_constants: Dictionary = catalog.documents.rulesConstants.get("smolensk", {}).get("weather", {})
+			var weather_dice := _roll_dice(1)
+			var weather_die := int(weather_dice[0]) if not weather_dice.is_empty() else 6
+			var limited := weather_die <= int(weather_constants.get("limitedFlightMaxDice", 1))
+			state["weather"] = {"ground": "good", "air": "limited" if limited else "normal",
+				"die": weather_die}
 			_log("第 %d 回合开始（%s）" % [state.turn, board.date])
+			_log("天气：空中 %s（1 骰 %d）" % ["受限飞行" if limited else "正常飞行", weather_die])
 	else:
 		state.phase = transition.value.cursor.phase
 		state.phasing = transition.value.cursor.phasing
@@ -667,11 +710,21 @@ func advance() -> Dictionary:
 	if state.phase == Phase.AIRCRAFT_REFIT:
 		state["refittedBases"] = {}
 		state["airMissions"] = {}
+	state["panzerDgResolved"] = {}
 	if leaving_phase == Phase.REINFORCEMENT:
 		var holdings: Dictionary = state.get("replHoldings", {}).get(leaving_actor, {})
 		if not holdings.is_empty():
 			holdings["ftr"] = 0
 			holdings["tac"] = 0
+	# 通规 14.8c：敌方空军任务放置的运输破坏标记，在下一敌方清理阶段移除。
+	if state.phase == Phase.CLEANUP:
+		var kept: Array = []
+		for marker: Dictionary in state.get("markers", []):
+			if marker.get("kind", "") == "trainbusting" and marker.get("cause", "") == "airMission" \
+					and marker.get("side", "") != actor():
+				continue
+			kept.append(marker)
+		state["markers"] = kept
 	if state.phase == Phase.SUPPLY:
 		Supply.open(self)
 	_log("进入 %s" % state.phase)
@@ -707,12 +760,14 @@ func _barrage_column(table: Dictionary, strength: float) -> int:
 	return BarrageResolution.match_row_index(table.get("columns", []), int(roundi(strength)))
 
 
-func _pay_barrage(cost: int, target_hex: String) -> Dictionary:
+func _pay_barrage(cost: int, target_hex: String, firing_unit_id := "") -> Dictionary:
 	if cost <= 0:
 		return Result.success(true)
 	var actor_side: String = actor()
 	var payer := {"id": "", "hex": target_hex, "side": actor_side, "formation": ""}
-	var sources: Array = payment_sources(payer, cost).filter(func(entry: Dictionary): return entry.get("side", actor_side) == actor_side)
+	if firing_unit_id != "" and state.units.has(firing_unit_id):
+		payer = state.units[firing_unit_id]
+	var sources: Array = payment_sources(payer, cost, "barrage").filter(func(entry: Dictionary): return entry.get("side", actor_side) == actor_side)
 	if sources.is_empty():
 		return Result.failure("smolensk:barrage-supply", "没有可支付轰炸费用的补给来源")
 	spend(str(sources[0].id), cost)
@@ -748,6 +803,8 @@ func _apply_barrage_code(code: String, target: String, enemy: String) -> Diction
 			steps -= 1
 			report.stepLosses += 1
 			if current <= 0:
+				victim["destroyedByEnemy"] = true
+				victim["destroyedByEnemy"] = true
 				state.units.erase(victim.id)
 				state.deadPile.append(victim.duplicate(true))
 				report.destroyed.append(victim.id)
@@ -821,12 +878,14 @@ func artillery_barrage(unit_ids: Array, target: String) -> Dictionary:
 		return Result.failure("smolensk:barrage-target", "请选择本方炮兵与目标格")
 	var side: String = actor()
 	var strength := 0.0
+	var artillery_hexes: Array = []
 	for id: String in unit_ids:
 		var unit: Dictionary = state.units.get(id, {})
 		if unit.is_empty() or unit.get("side") != side or unit.get("combat", false) != true or unit.get("hex", "") == "":
 			return Result.failure("smolensk:barrage-battery", "只能选择本方战斗单位炮兵")
 		if state.spent.has(id):
 			return Result.failure("smolensk:barrage-spent", "该炮兵本阶段已行动")
+		artillery_hexes.append(str(unit.hex))
 		var stats := unit_stats(unit)
 		var distance: int = board.distance(unit.hex, target)
 		if distance < 0 or distance > int(stats.get("range", 0)):
@@ -834,6 +893,10 @@ func artillery_barrage(unit_ids: Array, target: String) -> Dictionary:
 		if not units_at(target).any(func(other: Dictionary): return other.side != side and other.get("combat", false)):
 			return Result.failure("smolensk:barrage-target", "目标格没有敌方战斗单位")
 		strength += float(stats.get("barrage", 0))
+	# 专规 2.3d：苏军合并地面轰炸时所有炮兵必须同格。
+	var stack_refusal: Variant = SovietRules.barrage_stack_refusal({"side": side, "artilleryHexes": artillery_hexes})
+	if stack_refusal != null:
+		return Result.failure(stack_refusal.code, stack_refusal.message)
 	if strength < 1.0:
 		return Result.failure("smolensk:barrage-strength", "轰炸值不足 1")
 	var table := barrage_table("barrage")
@@ -846,7 +909,7 @@ func artillery_barrage(unit_ids: Array, target: String) -> Dictionary:
 	column = clampi(column + BarrageResolution.shift_sum(shifts), 0, table.columns.size() - 1)
 	var cost := int(table.get("cost", [])[_barrage_column(table, strength)])
 	var payer_hex := str(state.units.get(unit_ids[0], {}).get("hex", target))
-	var paid := _pay_barrage(cost, payer_hex)
+	var paid := _pay_barrage(cost, payer_hex, str(unit_ids[0]))
 	if not paid.ok:
 		return paid
 	var dice := _roll_dice(2)
@@ -860,6 +923,458 @@ func artillery_barrage(unit_ids: Array, target: String) -> Dictionary:
 		state.spent[id] = true
 	_log("炮击 %s：%s（%s）" % [target, outcome, str(dice)])
 	return Result.success(report)
+
+
+## ── 专规 3.3b 治安需求 / 通规 14.8 运输破坏标记 ──
+func trainbusting_markers() -> Array:
+	var result: Array = []
+	for marker: Dictionary in state.get("markers", []):
+		if marker.get("kind", "") == "trainbusting":
+			result.append(marker)
+	return result
+
+
+## 进入敌方运输破坏区：标记格 +1 MP；相邻格对非步行单位 +1 MP（14.8b/c，重叠不叠加）。
+func _trainbusting_surcharge(side: String, mobility: String, to_hex: String) -> float:
+	for marker: Dictionary in state.get("markers", []):
+		if marker.get("kind", "") != "trainbusting" or marker.get("side", "") == side:
+			continue
+		if marker.get("hex", "") == to_hex:
+			return 1.0
+		if mobility != "leg" and board.neighbors_of(str(marker.get("hex", ""))).has(to_hex):
+			return 1.0
+	return 0.0
+
+
+func security_cities() -> Array:
+	var rows: Array = []
+	var axis_combat: Dictionary = board.combat_hexes(state, "axis")
+	for hex: String in board.cells:
+		var cell: Dictionary = board.cells[hex]
+		if not cell.has("city"):
+			continue
+		var occupied := false
+		for unit: Dictionary in units_at(hex):
+			if unit.get("side", "") == "axis" and unit.get("attackCapable", false):
+				occupied = true
+				break
+		var covered := false
+		for neighbor: String in board.neighbors_of(hex):
+			if axis_combat.has(neighbor):
+				covered = true
+				break
+		var has_marker := false
+		for marker: Dictionary in state.get("markers", []):
+			if marker.get("kind", "") == "trainbusting" and marker.get("hex", "") == hex \
+					and marker.get("cause", "") == "securityNeeds":
+				has_marker = true
+				break
+		var city: Dictionary = cell.city
+		rows.append({"hex": hex, "name": str(city.get("name", "")),
+			"control": str(state.control.get(hex, "")), "attackCapable": occupied,
+			"axisZoc": covered, "hasSecurityMarker": has_marker})
+	return rows
+
+
+func security_review() -> Dictionary:
+	var changes: Dictionary = AxisRules.security_changes(security_cities(), state.phase)
+	changes["markers"] = trainbusting_markers()
+	return changes
+
+
+## 专规 3.3b：任意阶段可补放治安标记，只能放在检查结果所列的城市格。
+func place_security_marker(hex: String) -> Dictionary:
+	if state.outcome != "" or not board.area.has(hex):
+		return Result.failure("smolensk:security-hex", "无效城市格")
+	var review := security_review()
+	if not review.get("placeAt", []).has(hex):
+		return Result.failure("smolensk:security-not-needed", "该城当前不需要治安标记")
+	state.markers.append({"id": "trainbusting:%s:security" % hex, "kind": "trainbusting",
+		"hex": hex, "side": "soviet", "cause": "securityNeeds"})
+	_log("治安标记 → %s（3.3b）" % hex)
+	return Result.success(true)
+
+
+## 专规 3.3b：仅清理阶段可移除满足条件或已转苏控城市的治安标记。
+func remove_security_marker(hex: String) -> Dictionary:
+	if state.outcome != "" or state.phase != Phase.CLEANUP:
+		return Result.failure("smolensk:security-phase", "仅清理阶段可移除治安标记")
+	var review := security_review()
+	if not review.get("removeAt", []).has(hex):
+		return Result.failure("smolensk:security-still-needed", "该城治安需求尚未满足")
+	var kept: Array = []
+	for marker: Dictionary in state.get("markers", []):
+		if marker.get("kind", "") == "trainbusting" and marker.get("hex", "") == hex \
+				and marker.get("cause", "") == "securityNeeds":
+			continue
+		kept.append(marker)
+	if kept.size() == state.markers.size():
+		return Result.failure("smolensk:security-marker", "该城没有治安标记")
+	state["markers"] = kept
+	_log("移除治安标记 %s（3.3b）" % hex)
+	return Result.success(true)
+
+
+## ── 专规 3.4 / 3.4a 装甲集群分界线 ──
+func _hex_cr(hex: String) -> Array:
+	var parts := hex.split(".")
+	if parts.size() != 2:
+		return [0, 0]
+	return [int(parts[0]), int(parts[1])]
+
+
+func _panzer_boundary_path() -> Array:
+	if not _panzer_path.is_empty():
+		return _panzer_path
+	var raw: Variant = catalog.documents.mapConfig.get("panzerGroupBoundary", [])
+	if not (raw is Array) or raw.is_empty():
+		return []
+	var pair: Array = raw[0] if raw[0] is Array else raw
+	if pair.size() < 2:
+		return []
+	var first: Dictionary = pair[0]
+	var last: Dictionary = pair[pair.size() - 1]
+	var start := "%02d.%02d" % [int(first.col), int(first.row)]
+	var end := "%02d.%02d" % [int(last.col), int(last.row)]
+	var previous := {start: null}
+	var queue: Array = [start]
+	while not queue.is_empty():
+		var current: String = queue.pop_front()
+		if current == end:
+			break
+		for next: String in board.neighbors_of(current):
+			if previous.has(next):
+				continue
+			var edge: Dictionary = board.edge_of(current, next)
+			if edge.get("multiTrack", false) != true:
+				continue
+			previous[next] = current
+			queue.append(next)
+	if not previous.has(end):
+		return []
+	var path: Array = []
+	var node: Variant = end
+	while node != null:
+		path.append(str(node))
+		node = previous.get(node, null)
+	path.reverse()
+	_panzer_path = path
+	return _panzer_path
+
+
+func _panzer_boundary_side(hex: String) -> String:
+	var path := _panzer_boundary_path()
+	if path.is_empty():
+		return "onLine"
+	var cr := _hex_cr(hex)
+	var col: int = cr[0]
+	var row: int = cr[1]
+	var rows: Array = []
+	var western: Array = []
+	var eastern: Array = []
+	for phex: String in path:
+		var p := _hex_cr(phex)
+		if int(p[0]) == col:
+			rows.append(int(p[1]))
+		elif int(p[0]) < col:
+			western.append(p)
+		elif eastern.is_empty():
+			eastern.append(p)
+	if not rows.is_empty():
+		var low: int = rows.min()
+		var high: int = rows.max()
+		if row > high:
+			return "north"
+		if row < low:
+			return "south"
+		return "onLine"
+	var west: Array = western.back() if not western.is_empty() else _hex_cr(str(path[0]))
+	var east: Array = eastern[0] if not eastern.is_empty() else _hex_cr(str(path[path.size() - 1]))
+	var span: float = float(int(east[0]) - int(west[0]))
+	if is_zero_approx(span):
+		if row > int(west[1]):
+			return "north"
+		if row < int(west[1]):
+			return "south"
+		return "onLine"
+	var line_row: float = float(int(west[1])) + (float(col - int(west[0])) / span) * float(int(east[1]) - int(west[1]))
+	var delta: float = float(row) - line_row
+	if absf(delta) < 0.5:
+		return "onLine"
+	return "north" if delta > 0.0 else "south"
+
+
+func _orsha_hex() -> String:
+	for hex: String in board.cells:
+		var cell: Dictionary = board.cells[hex]
+		if cell.has("city") and str(cell.city.get("name", "")) == "Orsha":
+			return hex
+	return "18.18"
+
+
+func _panzer_option_ignored() -> bool:
+	var options: Dictionary = state.get("options", {})
+	for item: Variant in options.get("agreedOptions", []):
+		var text := str(item)
+		if text.contains("4.1a") and text.contains("3.4"):
+			return true
+	return false
+
+
+func _panzer_raw_obligations() -> Array:
+	var rules: Dictionary = catalog.documents.rulesConstants.get("smolensk", {})
+	var end_date := str(rules.get("panzerGroupConstraintEnd", "1941-08-19"))
+	var date := str(state.get("date", board.date))
+	if date >= end_date or _panzer_option_ignored():
+		return []
+	var groups := {"guderian": [], "hoth": []}
+	for unit: Dictionary in state.units.values():
+		if unit.get("side", "") != "axis" or str(unit.get("hex", "")) == "" or unit.get("kind", "") == "aircraft":
+			continue
+		var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+		var group := str(definition.get("panzerGroup", ""))
+		if groups.has(group):
+			groups[group].append(unit)
+	var orsha := _orsha_hex()
+	var orsha_cr := _hex_cr(orsha)
+	var west_cr := _hex_cr(str(_panzer_boundary_path()[0])) if not _panzer_boundary_path().is_empty() else [19, 19]
+	var obligations: Array = []
+	for group: String in ["guderian", "hoth"]:
+		var members: Array = groups[group]
+		if members.is_empty():
+			continue
+		var other_group := "hoth" if group == "guderian" else "guderian"
+		var others: Array = groups[other_group]
+		var cross: Array = []
+		for unit: Dictionary in members:
+			for other: Dictionary in others:
+				if unit.hex == other.hex or board.neighbors_of(str(unit.hex)).has(str(other.hex)):
+					cross.append(str(unit.id))
+					break
+		if not cross.is_empty():
+			obligations.append({"group": group, "unitIds": cross, "reason": "crossGroupStackedOrAdjacent"})
+			continue
+		var allowed := "south" if group == "guderian" else "north"
+		var wrong: Array = []
+		for unit: Dictionary in members:
+			var cr := _hex_cr(str(unit.hex))
+			var in_scope: bool = int(cr[0]) >= int(west_cr[0]) and int(cr[0]) > int(orsha_cr[0])
+			if not in_scope:
+				continue
+			var side := _panzer_boundary_side(str(unit.hex))
+			if side != "onLine" and side != allowed:
+				wrong.append(str(unit.id))
+		if not wrong.is_empty():
+			obligations.append({"group": group, "unitIds": wrong, "reason": "wrongSideOfLineEastOfOrsha"})
+	return obligations
+
+
+func panzer_dg_obligations() -> Array:
+	var resolved: Dictionary = state.get("panzerDgResolved", {})
+	return _panzer_raw_obligations().filter(func(item: Dictionary): return not resolved.has(str(item.group)))
+
+
+func apply_panzer_dg(unit_id: String) -> Dictionary:
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	for obligation: Dictionary in panzer_dg_obligations():
+		if obligation.unitIds.has(unit_id):
+			if not state.units.has(unit_id):
+				return Result.failure("smolensk:panzer-unit", "单位不在场")
+			state.units[unit_id]["disorganized"] = true
+			state.panzerDgResolved[str(obligation.group)] = unit_id
+			_log("%s 投 DG：%s（3.4a %s）" % [str(obligation.group), state.units[unit_id].get("name", unit_id), obligation.reason])
+			return Result.success(true)
+	return Result.failure("smolensk:panzer-dg", "该单位当前不属于 3.4a 命中单位")
+
+
+func _panzer_option_enabled(token: String) -> bool:
+	for item: Variant in state.get("options", {}).get("agreedOptions", []):
+		if str(item).contains(token):
+			return true
+	return false
+
+
+func _panzer_rules_active() -> bool:
+	if not _panzer_option_enabled("3.4b"):
+		return false
+	var end := str(catalog.documents.rulesConstants.get("smolensk", {}).get("panzerGroupConstraintEnd", "1941-08-19"))
+	return str(state.get("date", "")) < end
+
+
+func _panzer_dump_allowed(dump: Dictionary, unit: Dictionary, purpose: String) -> bool:
+	if not _panzer_rules_active() or str(dump.get("side", "")) != "axis" or str(unit.get("side", "")) != "axis":
+		return true
+	if purpose not in ["fuel", "combat", "barrage"]:
+		return true
+	var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+	var formation_group := str(definition.get("panzerGroup", ""))
+	if formation_group == "":
+		return true
+	var dump_group := str(dump.get("panzerGroup", ""))
+	return dump_group != "" and dump_group == formation_group
+
+
+## 专规 3.4b（可选）：玩家给地图上轴方 SP 补给堆指定装甲集群归属。
+func assign_dump_panzer_group(dump_id: String, group: String) -> Dictionary:
+	if not _panzer_rules_active():
+		return Result.failure("smolensk:panzer-group-option", "未启用 3.4b 或装甲集群分界约束已到期")
+	if group not in ["guderian", "hoth"]:
+		return Result.failure("smolensk:panzer-group-name", "装甲集群须为 Guderian 或 Hoth")
+	if not state.dumps.has(dump_id):
+		return Result.failure("smolensk:panzer-dump", "补给堆不在场")
+	var dump: Dictionary = state.dumps[dump_id]
+	if str(dump.get("side", "")) != "axis" or int(dump.get("tokens", 0)) <= 0:
+		return Result.failure("smolensk:panzer-dump", "这里没有轴方 SP 补给堆")
+	dump["panzerGroup"] = group
+	_log("补给堆 %s 归属 %s（3.4b）" % [str(dump.get("hex", dump_id)), group])
+	return Result.success({"dumpId": dump_id, "panzerGroup": group})
+
+
+func _add_repl_supply(side: String, points: int) -> void:
+	if points <= 0:
+		return
+	state.replSupplyPending[side] = int(state.replSupplyPending.get(side, 0)) + points
+	if side != "axis" or not _panzer_rules_active():
+		return
+	if not state.has("supplyGroupPending"):
+		state["supplyGroupPending"] = {"guderian": 0, "hoth": 0}
+	# Supply Table 到货均分，奇数点归 Guderian。
+	var guderian := int(ceil(points / 2.0))
+	state.supplyGroupPending["guderian"] = int(state.supplyGroupPending.get("guderian", 0)) + guderian
+	state.supplyGroupPending["hoth"] = int(state.supplyGroupPending.get("hoth", 0)) + (points - guderian)
+
+
+## 专规 2.4：慢动员。被锁师在苏军增援阶段按当回合集团军配额解锁。
+func _mobilization_rows() -> Array:
+	var smol: Dictionary = catalog.documents.rulesConstants.get("smolensk", {})
+	var slow: Variant = smol.get("slowMobilization", {})
+	if slow is Dictionary and slow.has("table"):
+		return slow.get("table", [])
+	return smol.get("mobilization", [])
+
+
+func _mobilization_key(army: String) -> String:
+	return "%d|%s" % [int(state.get("turn", 0)), army]
+
+
+func _mobilization_unlocked_this_turn(army: String) -> int:
+	return int(state.get("mobilizationUnlocked", {}).get(_mobilization_key(army), 0))
+
+
+func mobilization_quota_for(army: String) -> int:
+	var date := str(state.get("date", board.date))
+	var total := 0
+	for row: Dictionary in _mobilization_rows():
+		if str(row.get("date", "")) == date and str(row.get("army", "")) == army:
+			total += int(row.get("unlockDivisions", 0))
+	return total
+
+
+func mobilization_status(side := "soviet") -> Dictionary:
+	var date := str(state.get("date", board.date))
+	var armies := {}
+	for row: Dictionary in _mobilization_rows():
+		if str(row.get("date", "")) != date:
+			continue
+		var army := str(row.get("army", ""))
+		armies[army] = int(armies.get(army, 0)) + int(row.get("unlockDivisions", 0))
+	var result := {}
+	for army: String in armies:
+		var quota := int(armies[army])
+		var used := _mobilization_unlocked_this_turn(army)
+		var locked_ids: Array = []
+		for id: String in state.units:
+			var unit: Dictionary = state.units[id]
+			if unit.get("side", "") == side and unit.get("locked", false) and str(unit.get("slowMobilizationArmy", "")) == army:
+				locked_ids.append(id)
+		var remaining := maxi(0, quota - used)
+		result[army] = {"quota": quota, "unlocked": used, "remaining": remaining,
+			"required": mini(remaining, locked_ids.size()), "lockedIds": locked_ids}
+	return result
+
+
+func _mobilization_unlock_refusal(unit_id: String) -> String:
+	if state.outcome != "":
+		return "对局已结束"
+	if state.phase != Phase.REINFORCEMENT:
+		return "慢动员解锁只在增援阶段进行（2.4）"
+	if actor() != "soviet":
+		return "只有苏军可解锁慢动员师（2.4）"
+	var unit: Dictionary = state.units.get(unit_id, {})
+	if unit.is_empty() or unit.get("side", "") != "soviet":
+		return "只能解锁苏军单位"
+	if not unit.get("locked", false):
+		return "该单位未被锁定"
+	var army := str(unit.get("slowMobilizationArmy", ""))
+	if army == "":
+		return "该单位没有慢动员集团军归属"
+	if mobilization_quota_for(army) <= 0:
+		return "今日该集团军没有解锁配额（2.4）"
+	if _mobilization_unlocked_this_turn(army) >= mobilization_quota_for(army):
+		return "该集团军本回合解锁配额已用完（2.4）"
+	return ""
+
+
+func can_unlock_mobilization(unit_id: String) -> bool:
+	return _mobilization_unlock_refusal(unit_id) == ""
+
+
+func unlock_mobilization_unit(unit_id: String) -> Dictionary:
+	var refusal := _mobilization_unlock_refusal(unit_id)
+	if refusal != "":
+		return Result.failure("smolensk:mobilization-unlock", refusal)
+	var unit: Dictionary = state.units[unit_id]
+	var army := str(unit.get("slowMobilizationArmy", ""))
+	unit["locked"] = false
+	if not state.has("mobilizationUnlocked"):
+		state["mobilizationUnlocked"] = {}
+	var key := _mobilization_key(army)
+	state.mobilizationUnlocked[key] = _mobilization_unlocked_this_turn(army) + 1
+	_log("%s 集团军 %s 解锁（2.4，剩余 %d）" % [army, unit.get("name", unit_id),
+		maxi(0, mobilization_quota_for(army) - _mobilization_unlocked_this_turn(army))])
+	return Result.success({"unitId": unit_id, "army": army,
+		"remaining": maxi(0, mobilization_quota_for(army) - _mobilization_unlocked_this_turn(army))})
+
+
+## 与 Web 版 2.4 面板一致：按集团军整批提交，选中数必须等于本回合应解锁数。
+func unlock_mobilization_batch(army: String, ids: Array) -> Dictionary:
+	var status: Dictionary = mobilization_status("soviet")
+	if not status.has(army):
+		return Result.failure("smolensk:mobilization-army", "今日该集团军没有解锁配额（2.4）")
+	var group: Dictionary = status[army]
+	var required := int(group.get("required", 0))
+	if required <= 0:
+		return Result.failure("smolensk:mobilization-none", "该集团军本回合没有待解锁的师")
+	var seen := {}
+	for raw: Variant in ids:
+		var unit_id := str(raw)
+		if seen.has(unit_id) or not group.get("lockedIds", []).has(unit_id):
+			return Result.failure("smolensk:mobilization-unit", "只能选择该集团军仍锁定的不同师")
+		seen[unit_id] = true
+	if ids.size() != required:
+		return Result.failure("smolensk:mobilization-fill", "须等额选择 %d 个师" % required)
+	var unlocked: Array = []
+	for raw: Variant in ids:
+		var unit_id := str(raw)
+		var result := unlock_mobilization_unit(unit_id)
+		if not result.ok:
+			return result
+		unlocked.append(unit_id)
+	return Result.success({"army": army, "unlockedIds": unlocked, "required": required})
+
+
+## 通规 10.0c / 14.8c：空军运输破坏任务成功后在目标格放本方的运输破坏标记。
+func place_air_trainbusting(target: String, side: String) -> Dictionary:
+	if not board.area.has(target):
+		return Result.failure("smolensk:trainbusting-hex", "无效目标格")
+	for marker: Dictionary in state.get("markers", []):
+		if marker.get("kind", "") == "trainbusting" and marker.get("hex", "") == target:
+			return Result.success(marker)
+	var marker := {"id": "trainbusting:%s:air" % target, "kind": "trainbusting",
+		"hex": target, "side": side, "cause": "airMission"}
+	state.markers.append(marker)
+	return Result.success(marker)
 
 
 ## ── B 阶段增援到达链（OCS 13.6 / 专规 1.6a、2.1、2.4）──
@@ -927,11 +1442,11 @@ func roll_variable_reinforcement() -> Dictionary:
 	var holdings: Dictionary = state.replHoldings[side]
 	for kind: String in ["ftr", "tac", "pax", "eq"]:
 		holdings[kind] = int(holdings.get(kind, 0)) + int(repl.get(kind, 0))
-	state.replSupplyPending[side] = int(state.replSupplyPending.get(side, 0)) + int(value.get("sp", 0))
+	_add_repl_supply(side, int(value.get("sp", 0)))
 	var event: Variant = value.get("randomEvent")
 	if event is Dictionary and not event.is_empty():
 		if str(event.get("kind", "")) == "supply_train":
-			state.replSupplyPending[side] = int(state.replSupplyPending.get(side, 0)) + int(event.get("sp", 2))
+			_add_repl_supply(side, int(event.get("sp", 2)))
 		elif str(event.get("kind", "")) == "aircraft":
 			_deactivate_event_aircraft(side, str(event.get("aircraft", "")))
 	var exit: Variant = value.get("variableExit")
@@ -960,9 +1475,27 @@ func place_variable_supply(hex: String) -> Dictionary:
 	if not variable_supply_candidates().has(hex):
 		return Result.failure("smolensk:variable-supply-hex", "SP 只能落到本国开放的边缘补给源")
 	var dump_id: String = "%s:hex:%s" % [side, hex]
-	if not state.dumps.has(dump_id):
+	var existing: Dictionary = state.dumps.get(dump_id, {})
+	var group := ""
+	if side == "axis" and _panzer_rules_active():
+		if not state.has("supplyGroupPending"):
+			state["supplyGroupPending"] = {"guderian": 0, "hoth": 0}
+		var quotas: Dictionary = state.supplyGroupPending
+		for choice: String in ["guderian", "hoth"]:
+			if int(quotas.get(choice, 0)) > 0 and (existing.is_empty() or str(existing.get("panzerGroup", "")) == choice):
+				group = choice
+				break
+		if group == "":
+			return Result.failure("smolensk:panzer-supply-group", "该格已有其他装甲集群的补给堆，或本批新 SP 的集群配额已分配完")
+	if existing.is_empty():
 		state.dumps[dump_id] = {"side": side, "location": "hex", "hex": hex, "tokens": 0}
+		if group != "":
+			state.dumps[dump_id]["panzerGroup"] = group
+	elif str(existing.get("panzerGroup", "")) != "" and group != "" and str(existing.get("panzerGroup", "")) != group:
+		return Result.failure("smolensk:panzer-supply-group", "该格补给堆已属另一装甲集群")
 	state.dumps[dump_id].tokens = int(state.dumps[dump_id].tokens) + 4
+	if group != "":
+		state.supplyGroupPending[group] = int(state.supplyGroupPending.get(group, 0)) - 1
 	state.replSupplyPending[side] = int(state.replSupplyPending[side]) - 1
 	_log("可变增援 SP 落到 %s" % hex)
 	return Result.success({"hex": hex, "remaining": int(state.replSupplyPending[side])})
@@ -986,6 +1519,66 @@ func _model_key(text: String) -> String:
 		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
 			out += ch
 	return out
+
+
+## ── 专规 1.6c：特殊补员；通规 13.5：重建 ──
+
+func special_replacement_due(side := "") -> bool:
+	return SpecialRepl.due(self, side if side != "" else actor())
+
+
+func special_replacement_status(side := "") -> Dictionary:
+	var who := side if side != "" else actor()
+	return {"due": SpecialRepl.due(self, who), "stopped": SpecialRepl.stopped(self, who),
+		"done": SpecialRepl.done(self, who), "choice": SpecialRepl.pending_choice(self, who),
+		"returns": SpecialRepl.pending_returns(self, who),
+		"result": state.get("specialReplResult", {}).get(SpecialRepl.key(self, who), {})}
+
+
+func roll_special_replacement(fixed_die := 0) -> Dictionary:
+	return SpecialRepl.roll(self, fixed_die)
+
+
+func confirm_special_replacement(unit_id: String) -> Dictionary:
+	return SpecialRepl.confirm(self, unit_id)
+
+
+func special_replacement_candidates(kind: String) -> Array:
+	if kind == "division":
+		return SpecialRepl._candidate_view(self, SpecialRepl.division_candidates(self))
+	if kind == "recon":
+		return SpecialRepl._candidate_view(self, SpecialRepl.recon_candidates(self))
+	if kind == "alarm":
+		return SpecialRepl._candidate_view(self, SpecialRepl.alarm_candidates(self))
+	return []
+
+
+func special_return_candidates(side := "") -> Array:
+	return SpecialRepl.hand_candidates(self, side if side != "" else actor())
+
+
+func place_special_return(unit_id: String, hex: String) -> Dictionary:
+	return SpecialRepl.place_return(self, actor(), unit_id, hex)
+
+
+func rebuild_candidates(side := "") -> Array:
+	return Rebuild.candidates(self, side if side != "" else actor())
+
+
+func rebuild_hexes(key: String, side := "") -> Array:
+	return Rebuild.hexes(self, side if side != "" else actor(), key)
+
+
+func rebuild_table_rows(side := "") -> Array:
+	return Rebuild.rows(self, side if side != "" else actor())
+
+
+func rebuild_plan(key: String, hex: String, steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:
+	return Rebuild.plan(self, actor(), key, hex, steps_to_restore, rebuild_type, mode)
+
+
+func rebuild_unit(key: String, hex: String, steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:
+	return Rebuild.commit(self, actor(), key, hex, steps_to_restore, rebuild_type, mode)
 
 
 func _remove_formation_everywhere(formation: String) -> void:

@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply"]
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -147,6 +147,37 @@ func _run(action: Dictionary) -> Dictionary:
 		"variable-supply":
 			if action.get("hex", "") is String:
 				return _game.place_variable_supply(str(action.get("hex", "")))
+		"special-repl":
+			return _game.roll_special_replacement(int(action.get("die", 0)) if _is_step_count(action.get("die", 0)) else 0)
+		"special-pick":
+			if action.get("unitId", "") is String:
+				return _game.confirm_special_replacement(str(action.get("unitId", "")))
+		"special-return":
+			if action.get("unitId", "") is String and action.get("hex", "") is String:
+				return _game.place_special_return(str(action.get("unitId", "")), str(action.get("hex", "")))
+		"rebuild":
+			if action.get("key", "") is String and action.get("hex", "") is String:
+				var steps := int(action.get("steps", 0)) if _is_step_count(action.get("steps", 0)) else 0
+				return _game.rebuild_unit(str(action.get("key", "")), str(action.get("hex", "")),
+					steps, str(action.get("rebuildType", "")), str(action.get("mode", "combat")))
+		"security-place":
+			if action.get("hex", "") is String:
+				return _game.place_security_marker(str(action.get("hex", "")))
+		"security-remove":
+			if action.get("hex", "") is String:
+				return _game.remove_security_marker(str(action.get("hex", "")))
+		"panzer-dg":
+			if action.get("unitId", "") is String:
+				return _game.apply_panzer_dg(str(action.get("unitId", "")))
+		"dump-panzer":
+			if action.get("dumpId", "") is String and action.get("group", "") is String:
+				return _game.assign_dump_panzer_group(str(action.get("dumpId", "")), str(action.get("group", "")))
+		"mobilization-unlock":
+			if action.get("unitId", "") is String:
+				return _game.unlock_mobilization_unit(str(action.get("unitId", "")))
+		"mobilization-batch":
+			if action.get("army", "") is String and action.get("ids", []) is Array:
+				return _game.unlock_mobilization_batch(str(action.get("army", "")), action.get("ids", []))
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 

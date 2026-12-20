@@ -7,6 +7,7 @@ const Aircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Missions := preload("res://scripts/rules/series/air_mission.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const MapRules := preload("res://works/smolensk/rules/map_rules.gd")
+const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
 
 const CAPABILITY := {"barrage": "canBarrage", "hip-shoot": "canHipShoot", "fighter-sweep": "canInitiateAirCombat",
 	"trainbusting": "canBarrage", "air-drop": "canAirDrop"}
@@ -29,6 +30,10 @@ static func plan(game: RefCounted, kind: String, plane_ids: Array, target: Strin
 		return veto
 	if veto.value != null:
 		return Result.failure(veto.value.code, veto.value.message)
+	# 专规 1.5 / 2.2 / 3.2a：苏军阶段与任务限制、受限飞行天气限制。
+	var side_refusal: Variant = SovietRules.air_mission_refusal(details)
+	if side_refusal != null:
+		return Result.failure(side_refusal.code, side_refusal.message)
 	if details.airWeather == "none" or not _target_allowed(game, side, kind, target):
 		return Result.failure("smolensk:air-target", "当前飞行天气或任务对象不允许本次行动")
 	var legs := {}

@@ -95,7 +95,7 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		"turn": 1, "phasing": side_first, "phase": PhaseOrder.AIRCRAFT_REFIT, "outcome": "",
 		"control": HexControl.seed(catalog.map, controlling, cities.keys(), explicit),
 		"weather": scenario.manifest.setup.firstWeather.duplicate(), "rng": Rng.create_rng_state(seed),
-		"spent": {}, "attacked": {}, "history": [], "pending": {},
+		"spent": {}, "attacked": {}, "history": [], "pending": {}, "markers": [],
 		"setupScheme": setup.duplicate(true),
 		"railCap": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
 			"soviet": int(setup.get("railCap", {}).get("soviet", 0))},

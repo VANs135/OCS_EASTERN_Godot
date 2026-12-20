@@ -146,6 +146,14 @@ func _draw() -> void:
 			piles[unit.hex].append(unit)
 	for hex: String in piles:
 		_draw_pile(_center(hex), piles[hex])
+	for marker: Dictionary in game.state.get("markers", []):
+		if marker.get("kind", "") != "trainbusting" or not drawn.has(str(marker.get("hex", ""))):
+			continue
+		var marker_pos := _center(str(marker.hex)) + Vector2(-RADIUS * _zoom * 0.55, -RADIUS * _zoom * 0.55)
+		var radius := maxf(5.0, 6.0 * _zoom)
+		draw_circle(marker_pos, radius, Color("#8f2b2b"))
+		draw_string(_font, marker_pos + Vector2(-radius * 0.6, radius * 0.45), "破",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(9, 11 * _zoom)), Color("#fff1df"))
 
 
 func _draw_schematic_features(drawn: Dictionary) -> void:

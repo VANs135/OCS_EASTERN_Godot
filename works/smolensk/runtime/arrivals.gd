@@ -340,7 +340,8 @@ static func direct_draw_hq_hexes(game: RefCounted, side: String) -> Array:
 		var definition: Dictionary = game.catalog.groundUnits.get(unit.get("definitionId", ""), {})
 		if not definition.has("throwRange") and not ("hq" in definition.get("specialized", [])):
 			continue
-		if unit.get("disorganized", false):
+		# 13.5a / 2.1：战斗面 HQ 可直接抽取；DG 但朝向战斗面的仍按战斗面计。
+		if str(unit.get("mode", "combat")) != "combat":
 			continue
 		if network.trace(unit.hex).is_empty():
 			continue

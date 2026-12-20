@@ -145,6 +145,8 @@ static func assign(game: RefCounted, losses: Dictionary) -> Dictionary:
 		unit.steps -= int(losses[id])
 		unit.stepsLost += int(losses[id])
 		if unit.steps == 0:
+			unit["destroyedByEnemy"] = false
+			game.state.deadPile.append(unit.duplicate(true))
 			game.state.units.erase(id)
 	game.state.supplyDecisions[pending.hex] = "cut"
 	game.state.pending = {}

@@ -60,6 +60,12 @@ var _barrage_units: Array = []
 var _arrival_index := -1
 var _arrival_record := ""
 var _arrival_pick := false
+var _special_return := ""
+var _rebuild_key := ""
+var _rebuild_type := ""
+var _rebuild_mode := "combat"
+var _slow_picks := {}
+var _slow_notice := ""
 
 
 func _ready() -> void:
@@ -138,6 +144,28 @@ func _pick_hex(hex: String) -> void:
 		var placed := _dispatch({"type": "variable-supply", "hex": hex})
 		if placed.ok:
 			_notice = "SP 落到 %s，剩余 %d" % [hex, int((placed.value as Dictionary).get("remaining", 0))]
+		_render()
+		return
+	if _action == "special-place" and _special_return != "":
+		var placed := _dispatch({"type": "special-return", "unitId": _special_return, "hex": hex})
+		if placed.ok:
+			_notice = "返场到 %s" % hex
+			_special_return = ""
+		else:
+			_notice = placed.errorMessage
+		_render()
+		return
+	if _action == "rebuild-place" and _rebuild_key != "":
+		var rebuilt := _dispatch({"type": "rebuild", "key": _rebuild_key, "hex": hex,
+			"steps": 0, "rebuildType": _rebuild_type, "mode": _rebuild_mode})
+		if rebuilt.ok:
+			var history: Array = _game.state.get("history", [])
+			_notice = str(history[history.size() - 1]) if not history.is_empty() else "已重建"
+			_rebuild_key = ""
+			_rebuild_type = ""
+			_action = "rebuild"
+		else:
+			_notice = rebuilt.errorMessage
 		_render()
 		return
 	if _action == "barrage":
@@ -265,9 +293,15 @@ func _context_requested(hex: String) -> void:
 		for unit: Dictionary in stack:
 			if unit.side == _game.actor() and (unit.id == _unit_id or own.is_empty()):
 				own = unit
+		var panzer_ids := {}
+		for obligation: Dictionary in _game.panzer_dg_obligations():
+			for obligated_id: String in obligation.get("unitIds", []):
+				panzer_ids[obligated_id] = true
 		for unit: Dictionary in stack:
 			if unit.side == _game.actor():
 				items.append({"label": "选择 %s" % _short_name(unit), "action": _select_from_context.bind(unit.id, hex)})
+				if panzer_ids.has(unit.id):
+					items.append({"label": "%s · 投 DG（3.4a）" % _short_name(unit), "action": _play_command.bind({"type": "panzer-dg", "unitId": unit.id})})
 		if not own.is_empty():
 			var short := _short_name(own)
 			if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] and not _game.state.spent.has(own.id) and _game.move_plan(own.id).ok:
@@ -293,7 +327,23 @@ func _context_requested(hex: String) -> void:
 			items.append({"label": "查看堆叠", "action": _inspect_hex.bind(hex, true)})
 		if _game.state.phase == Phase.REINFORCEMENT:
 			items.append({"label": "可变增援", "action": _show.bind("repl")})
+			items.append({"label": "慢动员", "action": _show.bind("slow")})
+			items.append({"label": "特殊补员", "action": _show.bind("special")})
+			items.append({"label": "重建", "action": _show.bind("rebuild")})
 			items.append({"label": "增援到达", "action": _open_arrival})
+		if _game._panzer_rules_active():
+			var dump: Dictionary = _game.state.dumps.get("axis:hex:%s" % hex, {})
+			if not dump.is_empty() and int(dump.get("tokens", 0)) > 0:
+				for group: String in ["guderian", "hoth"]:
+					if str(dump.get("panzerGroup", "")) != group:
+						var group_label := "Guderian" if group == "guderian" else "Hoth"
+						items.append({"label": "补给归 %s（3.4b）" % group_label,
+							"action": _play_command.bind({"type": "dump-panzer", "dumpId": "axis:hex:%s" % hex, "group": group})})
+		var security: Dictionary = _game.security_review()
+		if security.get("placeAt", []).has(hex):
+			items.append({"label": "放置治安标记", "action": _play_command.bind({"type": "security-place", "hex": hex})})
+		if security.get("removeAt", []).has(hex) and _game.state.phase == Phase.CLEANUP:
+			items.append({"label": "移除治安标记", "action": _play_command.bind({"type": "security-remove", "hex": hex})})
 		if items.is_empty():
 			return
 	_render()
@@ -464,10 +514,16 @@ func _render() -> void:
 		for candidate: String in _game.variable_supply_candidates():
 			_map.reach[candidate] = true
 	if _action == "arrival" and _arrival_index >= 0:
-			var data: Dictionary = _game.arrival_plan()
-			if _arrival_index < data.demands.size():
-				for candidate: Variant in data.demands[_arrival_index].candidates:
-					_map.reach[str(candidate)] = true
+		var data: Dictionary = _game.arrival_plan()
+		if _arrival_index < data.demands.size():
+			for candidate: Variant in data.demands[_arrival_index].candidates:
+				_map.reach[str(candidate)] = true
+	if _action == "special-place" and _special_return != "":
+		for candidate: String in _game.special_return_candidates():
+			_map.reach[candidate] = true
+	if _action == "rebuild-place" and _rebuild_key != "":
+		for candidate: String in _game.rebuild_hexes(_rebuild_key):
+			_map.reach[candidate] = true
 	if setup_open and not _briefing:
 		stack = stack.filter(func(unit: Dictionary): return unit.side == _game.actor())
 	if _briefing:
@@ -496,6 +552,9 @@ func _render() -> void:
 			"air": _air_drawer()
 			"arrival": _arrival_drawer()
 			"repl", "variable-supply": _variable_drawer()
+			"special", "special-place": _special_drawer()
+			"slow": _slow_drawer()
+			"rebuild", "rebuild-place": _rebuild_drawer()
 			"": _plot_reach()
 			_: _inspection_drawer()
 	_hud.finish_drawer()
@@ -736,6 +795,9 @@ func _inspection_drawer() -> void:
 				_add_action("补给阶段", _show.bind("supply"), true)
 			if _game.state.phase == Phase.REINFORCEMENT:
 				_add_action("可变增援", _show.bind("repl"))
+				_add_action("慢动员", _show.bind("slow"))
+				_add_action("特殊补员", _show.bind("special"))
+				_add_action("重建", _show.bind("rebuild"))
 				_add_action("增援到达", _open_arrival, true)
 
 
@@ -951,7 +1013,255 @@ func _variable_drawer() -> void:
 				_add_action("返回", _show.bind("repl"))
 			else:
 				_add_action("放置 SP", _show.bind("variable-supply"), true)
+	_add_action("特殊补员", _show.bind("special"))
+	_add_action("重建", _show.bind("rebuild"))
 	_add_action("本阶段", _show.bind(""), false)
+
+
+func _unit_piece(unit: Dictionary) -> Dictionary:
+	var definition_id := str(unit.get("definitionId", ""))
+	var aircraft := str(unit.get("kind", "")) == "aircraft"
+	var definition: Dictionary = _game.catalog.aircraft.get(definition_id, {}) if aircraft \
+		else _game.catalog.groundUnits.get(definition_id, {})
+	var steps_value: Variant = definition.get("steps", 1)
+	var total := int(steps_value.get("total", 1)) if steps_value is Dictionary else int(steps_value)
+	return {"id": str(unit.get("id", "__special__")), "definitionId": definition_id,
+		"kind": "aircraft" if aircraft else "ground", "side": str(unit.get("side", _game.actor())),
+		"name": str(unit.get("name", definition.get("vassalName", definition.get("name", "")))),
+		"mode": str(unit.get("mode", "combat")), "combat": bool(definition.get("isCombat", false)),
+		"steps": maxi(1, int(unit.get("steps", total))), "reduced": bool(unit.get("reduced", false))}
+
+
+func _special_drawer() -> void:
+	var side: String = _game.actor()
+	_heading("特殊补员", "1.6c")
+	var status: Dictionary = _game.special_replacement_status(side)
+	var choice: Dictionary = status.choice
+	if not choice.is_empty():
+		_row("第二项")
+		var ids: Array = choice.get("candidateIds", [])
+		var grid := _grid()
+		for view: Dictionary in _game.special_replacement_candidates(str(choice.get("secondKind", ""))):
+			if not ids.has(str(view.get("id", ""))):
+				continue
+			var unit := {"id": str(view.id), "definitionId": str(view.definitionId), "side": side,
+				"name": str(view.name), "steps": int(view.steps), "kind": "ground"}
+			_tile(grid, _unit_piece(unit), false, _pick_special.bind(str(view.id)))
+	elif bool(status.due):
+		_add_action("掷表", _roll_special_repl, true)
+	elif bool(status.done) and not status.result.is_empty():
+		_row(str(status.result.get("detail", "")))
+	elif bool(status.stopped):
+		_row("1941-08-19 起停止", Style32.DIM)
+	var returns: Array = status.returns
+	if not returns.is_empty():
+		_rule()
+		_kv("待返场", str(returns.size()))
+		var grid := _grid()
+		for unit: Dictionary in returns:
+			_tile(grid, _unit_piece(unit), str(unit.get("id", "")) == _special_return,
+				_select_special_return.bind(str(unit.get("id", ""))))
+		if _action == "special-place":
+			_row("点地图高亮格", Style32.DIM)
+		elif _special_return != "":
+			_add_action("选择落点", _special_map, true)
+	_add_action("返回", _show.bind("repl"))
+
+
+func _roll_special_repl() -> void:
+	var result := _dispatch({"type": "special-repl"})
+	if result.ok:
+		var status: Dictionary = _game.special_replacement_status(_game.actor())
+		if not status.choice.is_empty():
+			_notice = "选择第二项"
+		elif bool(status.done) and not status.result.is_empty():
+			_notice = str(status.result.get("detail", ""))
+		else:
+			_notice = ""
+	else:
+		_notice = result.errorMessage
+	_render()
+
+
+func _pick_special(unit_id: String) -> void:
+	var result := _dispatch({"type": "special-pick", "unitId": unit_id})
+	if result.ok:
+		var status: Dictionary = _game.special_replacement_status(_game.actor())
+		_notice = str(status.result.get("detail", "")) if not status.result.is_empty() else ""
+	else:
+		_notice = result.errorMessage
+	_render()
+
+
+func _select_special_return(unit_id: String) -> void:
+	_special_return = "" if _special_return == unit_id else unit_id
+	_render()
+
+
+func _special_map() -> void:
+	if _special_return == "":
+		return
+	if _game.special_return_candidates().is_empty():
+		_notice = "没有合法返场格（2.1）"
+		_render()
+		return
+	_action = "special-place"
+	_notice = "选择高亮落点"
+	_render()
+
+
+func _slow_drawer() -> void:
+	_heading("慢动员", "2.4")
+	var status: Dictionary = _game.mobilization_status("soviet")
+	var has_group := false
+	for army: String in ["30th", "28th", "24th"]:
+		if not status.has(army):
+			continue
+		var group: Dictionary = status[army]
+		var required := int(group.get("required", 0))
+		if required <= 0:
+			continue
+		has_group = true
+		if not _slow_picks.has(army):
+			_slow_picks[army] = []
+		var picks: Array = _slow_picks[army]
+		picks = picks.filter(func(id: String) -> bool: return group.get("lockedIds", []).has(id))
+		_slow_picks[army] = picks
+		_row("%s 集团军" % army, Style32.TITLE)
+		_kv("配额 / 应解锁 / 已选", "%d / %d / %d" % [int(group.get("quota", 0)), required, picks.size()])
+		var grid := _grid()
+		for unit_id: String in group.get("lockedIds", []):
+			var unit: Dictionary = _game.state.units.get(unit_id, {})
+			if unit.is_empty():
+				continue
+			_tile(grid, _unit_piece(unit), picks.has(unit_id), _toggle_slow_pick.bind(army, unit_id))
+	if not has_group:
+		_row("本回合无需解锁", Style32.MUTED)
+	if _slow_notice != "":
+		_row(_slow_notice, Style32.ALERT)
+	if has_group:
+		_rule()
+		_add_action("提交", _submit_slow_mobilization, true)
+	_add_action("返回", _show.bind("repl"))
+
+
+func _toggle_slow_pick(army: String, unit_id: String) -> void:
+	_slow_notice = ""
+	if not _slow_picks.has(army):
+		_slow_picks[army] = []
+	var picks: Array = _slow_picks[army]
+	if picks.has(unit_id):
+		picks.erase(unit_id)
+	else:
+		var status: Dictionary = _game.mobilization_status("soviet")
+		var quota := int(status.get(army, {}).get("remaining", 0))
+		if picks.size() >= quota:
+			_slow_notice = "本回合该集团军最多选择 %d 个师" % quota
+			_render()
+			return
+		picks.append(unit_id)
+	_render()
+
+
+func _submit_slow_mobilization() -> void:
+	_slow_notice = ""
+	var status: Dictionary = _game.mobilization_status("soviet")
+	for army: String in ["30th", "28th", "24th"]:
+		if not status.has(army):
+			continue
+		var required := int(status[army].get("required", 0))
+		if required <= 0:
+			continue
+		var picks: Array = _slow_picks.get(army, [])
+		if picks.size() != required:
+			_slow_notice = "%s 集团军须等额选择 %d 个师（已选 %d）" % [army, required, picks.size()]
+			_render()
+			return
+		var result := _dispatch({"type": "mobilization-batch", "army": army, "ids": picks.duplicate()})
+		if not result.ok:
+			_slow_notice = result.errorMessage
+			_render()
+			return
+		_slow_picks[army] = []
+	_render()
+
+
+func _rebuild_drawer() -> void:
+	var side: String = _game.actor()
+	_heading("重建", "13.5")
+	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(side, {})
+	_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
+	_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
+	var candidates: Array = _game.rebuild_candidates(side)
+	var selected: Dictionary = {}
+	var grid := _grid()
+	for candidate: Dictionary in candidates:
+		if str(candidate.key) == _rebuild_key:
+			selected = candidate
+		var piece := {"id": str(candidate.key), "definitionId": str(candidate.definitionId),
+			"kind": "aircraft" if bool(candidate.aircraft) else "ground", "side": side,
+			"name": str(candidate.name), "mode": "combat",
+			"combat": bool(_game.catalog.groundUnits.get(str(candidate.definitionId), {}).get("isCombat", false)),
+			"steps": int(candidate.steps), "reduced": int(candidate.steps) < int(candidate.printedSteps)}
+		_tile(grid, piece, str(candidate.key) == _rebuild_key, _select_rebuild.bind(str(candidate.key)))
+	if selected.is_empty():
+		_rebuild_key = ""
+	elif str(selected.suggestedType) != "":
+		_rebuild_type = str(selected.suggestedType)
+	if not selected.is_empty():
+		_rule()
+		_kv("单位", "%s  %d/%d" % [str(selected.name), int(selected.steps), int(selected.printedSteps)])
+		if str(selected.suggestedType) == "":
+			var options: Array = []
+			for row: Dictionary in _game.rebuild_table_rows(side):
+				if str(row.get("rebuild", {}).get("kind", "")) == "normal":
+					options.append(str(row.unitType))
+			if _rebuild_type == "" and not options.is_empty():
+				_rebuild_type = options[0]
+			var picker := OptionButton.new()
+			for index in options.size():
+				picker.add_item(options[index], index)
+				if options[index] == _rebuild_type:
+					picker.select(index)
+			picker.item_selected.connect(func(index: int) -> void:
+				_rebuild_type = options[index]
+				_render())
+			_hud.content.add_child(picker)
+		else:
+			_kv("重建表行", _rebuild_type)
+		_kv("模式", "战斗面" if _rebuild_mode == "combat" else "移动面")
+		_add_action("战斗面", _set_rebuild_mode.bind("combat"))
+		_add_action("移动面", _set_rebuild_mode.bind("move"))
+		_add_action("选择落点", _rebuild_map, true)
+	_add_action("返回", _show.bind("repl"))
+
+
+func _select_rebuild(key: String) -> void:
+	_rebuild_key = key
+	_rebuild_type = ""
+	_rebuild_mode = "combat"
+	for candidate: Dictionary in _game.rebuild_candidates(_game.actor()):
+		if str(candidate.key) == key:
+			_rebuild_type = str(candidate.suggestedType)
+			break
+	_render()
+
+
+func _set_rebuild_mode(mode: String) -> void:
+	_rebuild_mode = mode
+	_render()
+
+
+func _rebuild_map() -> void:
+	if _rebuild_key == "":
+		return
+	if _game.rebuild_hexes(_rebuild_key).is_empty():
+		_notice = "没有合法重建落点（13.5a / 13.5f）"
+		_render()
+		return
+	_action = "rebuild-place"
+	_notice = "选择高亮落点"
+	_render()
 
 
 func _open_arrival() -> void:

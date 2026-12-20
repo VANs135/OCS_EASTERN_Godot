@@ -44,9 +44,9 @@ static func declare(game: RefCounted, ids: Array, hex: String) -> Dictionary:
 
 
 static func _common_sources(game: RefCounted, units: Array, tokens: int) -> Array:
-	var common: Array = game.payment_sources(units[0], tokens)
+	var common: Array = game.payment_sources(units[0], tokens, "combat")
 	for unit: Dictionary in units.slice(1):
-		var next: Array = game.payment_sources(unit, tokens)
+		var next: Array = game.payment_sources(unit, tokens, "combat")
 		var ids: Array = next.map(func(row: Dictionary): return row.id)
 		common = common.filter(func(row: Dictionary): return ids.has(row.id))
 	return common
@@ -201,6 +201,8 @@ static func _next_retreat(game: RefCounted, resolution: Dictionary, interactive:
 		var routes: Array = []
 		_retreat_paths(game, unit, unit.hex, [unit.hex], task.count, task.occupied, routes)
 		if routes.is_empty():
+			unit["destroyedByEnemy"] = true
+			game.state.deadPile.append(unit.duplicate(true))
 			game.state.units.erase(unit.id)
 			resolution.queue.pop_front()
 		elif interactive:
@@ -298,6 +300,8 @@ static func _take_steps(game: RefCounted, units: Array, lead: String, count: int
 		unit.stepsLost += lost
 		count -= lost
 		if unit.steps == 0:
+			unit["destroyedByEnemy"] = true
+			game.state.deadPile.append(unit.duplicate(true))
 			game.state.units.erase(unit.id)
 
 
