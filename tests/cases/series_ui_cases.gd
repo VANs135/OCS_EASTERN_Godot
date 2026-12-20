@@ -291,6 +291,20 @@ static func _action_ui(expect: Callable, compare: Callable) -> void:
 	compare.call(chips_picked, ["c"], "标签条点选")
 	compare.call(ActionUI.short_name({"name": "第 22 装甲师"}), "第 22 装甲师", "短名保留 ≤10 字")
 	compare.call(ActionUI.short_name({"name": "第 22 装甲师第 1 团"}), "第 22 装甲师第…", "短名截断 10 字含省略")
+	var merged_row := ActionUI.consolidation_choice({"kind": "multi-step", "keepId": "k", "removeId": "r",
+		"stepsAfter": 3, "overflowLost": 1}, {"r": {"name": "第 14 装甲师"}})
+	compare.call(merged_row.label, "并入 第 14 装甲师 → 3 步（溢出 1）", "整编行 · 多步并入文案")
+	compare.call(merged_row.command, {"type": "consolidate", "unitId": "k", "removeId": "r"}, "整编行 · 并入命令形状")
+	var air_row := ActionUI.consolidation_choice({"kind": "aircraft", "keepId": "p1", "removeId": "p2",
+		"stepsAfter": 2}, {"p2": {"name": "Pe.2"}})
+	compare.call(air_row.label, "并入 Pe.2 → 2 步", "整编行 · 飞机合并文案")
+	var exchange_row := ActionUI.consolidation_choice({"kind": "formation-exchange", "keepId": "k",
+		"deadIndex": 2, "replacementName": "Dead 50 Tk", "replacementFormation": "50 Tk Div"}, {})
+	compare.call(exchange_row.label, "换 Dead 50 Tk · 50 Tk Div", "整编行 · 编队互换文案")
+	compare.call(exchange_row.command, {"type": "consolidate", "unitId": "k", "deadIndex": 2}, "整编行 · 死亡堆命令形状")
+	var absorb_row := ActionUI.consolidation_choice({"kind": "independent-into-formation", "keepId": "k",
+		"deadIndex": 0, "replacementName": "Ru 48 Tk", "replacementFormation": "48 Tk Div"}, {})
+	compare.call(absorb_row.label, "并入编队 48 Tk Div · Ru 48 Tk", "整编行 · 独立并入文案")
 	shell.free()
 
 

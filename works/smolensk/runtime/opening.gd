@@ -232,13 +232,16 @@ static func _objective_hexes(catalog: Dictionary) -> Array:
 
 
 static func _record_dead_pile(entry: Dictionary, dead_pile: Array) -> void:
+	# 13.9-2/3：死亡堆编队算子要能追溯所属编队与印刷身份，供整编互换判定。
 	if entry.kind == "formation":
+		var formation := str(entry.get("name", entry.get("raw", "")))
 		for sub: Dictionary in entry.get("subordinates", []):
 			dead_pile.append({"side": entry.side, "kind": "formation-part", "unitId": sub.get("unitId", ""),
+				"definitionId": sub.get("unitId", ""), "formation": formation,
 				"name": sub.get("raw", sub.get("name", ""))})
 	else:
 		dead_pile.append({"side": entry.side, "kind": str(entry.kind), "unitId": entry.get("unitId", ""),
-			"name": entry.get("raw", ""), "count": int(entry.get("count", 1))})
+			"definitionId": entry.get("unitId", ""), "name": entry.get("raw", ""), "count": int(entry.get("count", 1))})
 
 
 static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dictionary, units: Dictionary,

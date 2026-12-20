@@ -21,6 +21,7 @@ const CombatActions := preload("res://scripts/rules/series/actions/combat_action
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
+const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -62,6 +63,7 @@ static func run(ctx: Dictionary) -> void:
 	_barrage(expect, compare)
 	_air_mission_execute(expect, compare)
 	_ground_move(expect, compare)
+	_consolidation(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -1336,3 +1338,159 @@ static func _ground_move(expect: Callable, compare: Callable) -> void:
 	compare.call(blocked.ok, false, "通规动作 · 不可达目标返回失败")
 	if not blocked.ok:
 		compare.call(blocked.errorCode, "move:destination", "通规动作 · 不可达目标错误码")
+
+
+static func _consolidation_context(state: Dictionary) -> Dictionary:
+	return {
+		"state": state,
+		"actor": "soviet",
+		"definitions": {
+			"inf": {"id": "inf", "isCombat": true, "vassalName": "Rifle",
+				"factors": {"combat": {"attack": 4, "ar": 3, "ma": 6}, "move": {"attack": 0, "ar": 0, "ma": 8}}},
+			"truck": {"id": "truck", "isCombat": false, "noncombatKind": "transport_point",
+				"factors": {"combat": {"attack": 0, "ar": 0, "ma": 10}, "move": {"attack": 0, "ar": 0, "ma": 10}}},
+		},
+		"aircraftDefinitions": {
+			"il2": {"aircraftId": "il2", "barrageStrength": 3, "barrageStrengthBack": 2,
+				"airCombatRating": 2, "rangeHexes": 5, "steps": 2},
+		},
+	}
+
+
+static func _consolidation_unit(id: String, hex: String, steps: int, printed: int, formation: String,
+		extra := {}) -> Dictionary:
+	var unit := {"id": id, "definitionId": "inf", "name": id, "side": "soviet", "hex": hex,
+		"kind": "ground", "combat": true, "attackCapable": true, "mode": "combat", "moveMode": false,
+		"formation": formation, "steps": steps, "printedSteps": printed, "stepsLost": printed - steps,
+		"allowance": 6.0, "mobility": "leg", "fueled": false, "cargo": 0, "transportPoints": 0}
+	unit.merge(extra, true)
+	return unit
+
+
+static func _consolidation(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "reinforcement"
+	state["phasing"] = "soviet"
+	state["units"] = {
+		"a": _consolidation_unit("a", "H1", 3, 4, "10 Div"),
+		"b": _consolidation_unit("b", "H1", 2, 4, "10 Div"),
+		"c": _consolidation_unit("c", "H1", 1, 1, "10 Div"),
+		"d": _consolidation_unit("d", "H2", 2, 4, "10 Div"),
+		"ind": _consolidation_unit("ind", "H1", 1, 1, ""),
+		"dg": _consolidation_unit("dg", "H1", 2, 4, "10 Div", {"disorganized": true}),
+		"p1": {"id": "p1", "definitionId": "il2", "name": "IL-2", "kind": "aircraft", "side": "soviet",
+			"hex": "H1", "box": "", "active": true, "steps": 1, "printedSteps": 2, "stepsLost": 1},
+		"p2": {"id": "p2", "definitionId": "il2", "name": "IL-2", "kind": "aircraft", "side": "soviet",
+			"hex": "H1", "box": "", "active": true, "steps": 1, "printedSteps": 2, "stepsLost": 1},
+		"p3": {"id": "p3", "definitionId": "il2", "name": "IL-2", "kind": "aircraft", "side": "soviet",
+			"hex": "H1", "box": "", "active": false, "steps": 1, "printedSteps": 2, "stepsLost": 1},
+	}
+	state["deadPile"] = [
+		{"id": "dead-0", "definitionId": "inf", "name": "Dead X", "side": "soviet", "kind": "ground",
+			"formation": "16 Div", "steps": 1, "printedSteps": 1, "stepsLost": 0},
+		{"id": "dead-1", "definitionId": "inf", "name": "Dead Y", "side": "soviet", "kind": "ground",
+			"formation": "20 Div", "steps": 1, "printedSteps": 1, "stepsLost": 0},
+	]
+	var context := _consolidation_context(state)
+	var before := state.duplicate(true)
+
+	# 13.9-1 多军力合并
+	var merged := ConsolidationActions.plan(context, "a", "b")
+	expect.call(merged.ok, "通规动作 · 13.9-1 同格多军力合并规划成功")
+	if merged.ok:
+		compare.call(int(merged.value.stepsAfter), 4, "通规动作 · 13.9-1 合并后步数取印刷上限")
+		compare.call(int(merged.value.overflowLost), 1, "通规动作 · 13.9-1 溢出步数损失")
+		var patch: Dictionary = merged.value.patch
+		compare.call(int(patch.unitUpserts.a.steps), 4, "通规动作 · 13.9-1 保留方步数落盘")
+		compare.call(int(patch.unitUpserts.a.stepsLost), 0, "通规动作 · 13.9-1 保留方 stepsLost 对齐")
+		compare.call(patch.unitRemoves, ["b"], "通规动作 · 13.9-1 移除被并入单位")
+	var dg := ConsolidationActions.plan(context, "a", "dg")
+	compare.call(dg.ok == false and dg.errorCode == "action:consolidate-unit-is-disorganized", true,
+		"通规动作 · 13.9-1 DG 单位不可合并")
+	var apart := ConsolidationActions.plan(context, "a", "d")
+	compare.call(apart.ok == false and apart.errorCode == "action:consolidate-different-location", true,
+		"通规动作 · 13.9-1 跨格不可合并")
+	var single := ConsolidationActions.plan(context, "a", "c")
+	compare.call(single.ok == false and single.errorCode == "action:consolidate-not-a-multi-step-unit", true,
+		"通规动作 · 13.9-1 单步单位不可参与多军力合并")
+
+	# 13.9-2 编队互换（编队换死亡堆另一编队同等单位）
+	var exchange := ConsolidationActions.plan(context, "c", "", 0)
+	expect.call(exchange.ok, "通规动作 · 13.9-2 编队与死亡堆另一编队互换成功")
+	if exchange.ok:
+		compare.call(exchange.value.kind, "formation-exchange", "通规动作 · 13.9-2 判为编队互换")
+		var patch: Dictionary = exchange.value.patch
+		var updated: Dictionary = patch.unitUpserts.get("c", {})
+		compare.call(str(updated.get("formation", "")), "16 Div", "通规动作 · 13.9-2 保留 id/格位并换成替换单位身份")
+		compare.call(str(updated.get("name", "")), "Dead X", "通规动作 · 13.9-2 身份并入替换单位")
+		compare.call(str(patch.stateSets.deadPile.size()), "1", "通规动作 · 13.9-2 死亡堆移除已换出条目")
+		compare.call(str(patch.stateSets.deadPile[0].id), "dead-1", "通规动作 · 13.9-2 死亡堆下标重建保留其余条目")
+		compare.call(patch.unitRemoves.is_empty(), true, "通规动作 · 13.9-2 不删除保留单位")
+	var same_formation := ConsolidationActions.plan(context, "a", "", 0)
+	expect.call(same_formation.ok, "通规动作 · 13.9-2 多军力编队成员可换死亡堆")
+	# 13.9-3 独立单位并入编队
+	var absorbed := ConsolidationActions.plan(context, "ind", "", 1)
+	expect.call(absorbed.ok, "通规动作 · 13.9-3 独立单位并入编队成功")
+	if absorbed.ok:
+		compare.call(absorbed.value.kind, "independent-into-formation", "通规动作 · 13.9-3 判为独立并入")
+		var updated: Dictionary = absorbed.value.patch.unitUpserts.get("ind", {})
+		compare.call(str(updated.get("formation", "")), "20 Div", "通规动作 · 13.9-3 并入后带新编队")
+	# 作品否决（3.3d 口径）
+	var banned := context.duplicate()
+	banned["consolidationVeto"] = func(kind: String, _keep: Dictionary, _remove: Dictionary) -> String:
+		return "专规 3.3d：轴心国多单位编队不得整编" if kind != "aircraft" else ""
+	var vetoed := ConsolidationActions.plan(banned, "a", "b")
+	compare.call(vetoed.ok == false and vetoed.errorCode == "action:consolidate-veto", true,
+		"通规动作 · 13.9 作品否决回调可拦下合并")
+	# 时机
+	var early := state.duplicate(true)
+	early["phase"] = "movement"
+	var wrong_phase := ConsolidationActions.plan(_consolidation_context(early), "a", "b")
+	compare.call(wrong_phase.ok == false and wrong_phase.errorCode == "action:consolidate-phase", true,
+		"通规动作 · 13.9-1 仅本方增援阶段可合并")
+	var other_actor := context.duplicate()
+	other_actor["actor"] = "axis"
+	var not_owner := ConsolidationActions.plan(other_actor, "a", "b")
+	compare.call(not_owner.ok == false and not_owner.errorCode == "action:consolidate-owner", true,
+		"通规动作 · 13.9 只能整编本方单位")
+	var busy := state.duplicate(true)
+	busy["pending"] = {"kind": "combat"}
+	var pending := ConsolidationActions.plan(_consolidation_context(busy), "a", "b")
+	compare.call(pending.ok == false and pending.errorCode == "action:consolidate-pending", true,
+		"通规动作 · 13.9 待结算时不可整编")
+
+	# 13.9-4 减损飞机合并（任何阶段、任何激活状态相同）
+	var any_phase := state.duplicate(true)
+	any_phase["phase"] = "movement"
+	var air_context := _consolidation_context(any_phase)
+	var air := ConsolidationActions.plan(air_context, "p1", "p2")
+	expect.call(air.ok, "通规动作 · 13.9-4 减损飞机可在移动阶段合并")
+	if air.ok:
+		compare.call(air.value.kind, "aircraft", "通规动作 · 13.9-4 判为飞机合并")
+		compare.call(int(air.value.stepsAfter), 2, "通规动作 · 13.9-4 合并后恢复满步")
+		var patch: Dictionary = air.value.patch
+		compare.call(int(patch.unitUpserts.p1.steps), 2, "通规动作 · 13.9-4 保留机步数更新")
+		compare.call(int(patch.unitUpserts.p1.stepsLost), 0, "通规动作 · 13.9-4 保留机 stepsLost 清零")
+		compare.call(patch.unitRemoves, ["p2"], "通规动作 · 13.9-4 移除另一架")
+	var inactive := ConsolidationActions.plan(air_context, "p1", "p3")
+	compare.call(inactive.ok == false and inactive.errorCode == "action:consolidate-different-aircraft-status", true,
+		"通规动作 · 13.9-4 激活状态不同不可合并")
+	var no_dead := ConsolidationActions.plan(air_context, "p1", "", 0)
+	compare.call(no_dead.ok == false and no_dead.errorCode == "action:consolidate-kind", true,
+		"通规动作 · 13.9-4 飞机不能与死亡堆互换")
+
+	# 选项枚举
+	var options := ConsolidationActions.options(context, "ind")
+	expect.call(options.ok, "通规动作 · 13.9 独立单位选项枚举成功")
+	if options.ok:
+		var rows: Array = options.value.options
+		compare.call(rows.size(), 2, "通规动作 · 13.9 独立单位可换死亡堆两枚编队算子")
+		compare.call(str(rows[0].kind), "independent-into-formation", "通规动作 · 13.9 选项标注并入类型")
+	var air_options := ConsolidationActions.options(air_context, "p1")
+	compare.call(air_options.ok and air_options.value.options.size() == 1
+		and str(air_options.value.options[0].removeId) == "p2", true,
+		"通规动作 · 13.9 飞机选项只列同型同状态减损伙伴")
+	compare.call(ConsolidationActions.legal_options(context).size() > 0, true,
+		"通规动作 · 13.9 legal_options 列出本方全部可执行整编")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 13.9 整编规划不直接修改对局状态")

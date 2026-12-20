@@ -22,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((view.commands as Array).has("hedgehog-work"), "会话适配 · 首批命令含环形工事施工")
 	expect.call((view.commands as Array).has("airbase-work"), "会话适配 · 首批命令含空军基地施工")
 	expect.call((view.commands as Array).has("dump-blow"), "会话适配 · 首批命令含销毁补给站")
+	expect.call((view.commands as Array).has("consolidate"), "会话适配 · 首批命令含整编")
 	expect.call((view.commands as Array).has("reserve-release"), "会话适配 · 首批命令含释放预备")
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
 	expect.call(not session.dispatch({"kind": "command", "revision": 9,
@@ -94,3 +95,39 @@ static func run(ctx: Dictionary) -> void:
 				break
 		compare.call(bool(released_unit.get("reserve", true)), false, "会话适配 · 释放预备后投影移除预备")
 		compare.call(bool(released_unit.get("released", false)), true, "会话适配 · 释放预备后投影置已释放")
+
+	var game: Object = session._game
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "soviet"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.deadPile = []
+	var definitions: Dictionary = game.catalog.groundUnits
+	var keep_id := "session-consolidate-keep"
+	var remove_id := "session-consolidate-remove"
+	for pair: Array in [[keep_id, "su-armor_tk-ru-13-tk-div", 2], [remove_id, "su-armor_tk-ru-14-tk-div", 1]]:
+		var definition: Dictionary = definitions[pair[1]]
+		var printed := int(definition.get("steps", {}).get("total", 1))
+		var raw: Dictionary = definition.get("factors", {}).get("combat", {})
+		game.state.units[pair[0]] = {"id": pair[0], "definitionId": pair[1],
+			"name": str(definition.get("vassalName", pair[0])), "side": "soviet", "hex": "19.27",
+			"kind": "ground", "combat": true, "attackCapable": definition.get("attackCapable", false),
+			"bracketed": definition.get("attackValueBracketed", false), "mode": "combat", "moveMode": false,
+			"reserve": false, "fueled": false, "formation": "", "ability": definition.get("specialized", []),
+			"abilities": definition.get("specialAbilities", []), "printedRe": float(definition.get("reSize", 0)),
+			"printedSteps": printed, "steps": int(pair[2]), "stepsLost": printed - int(pair[2]),
+			"allowance": float(raw.get("ma", 0)),
+			"mobility": definition.get("mobilityByFace", {}).get("combat", "leg"),
+			"transportPoints": int(definition.get("noncombatDetails", {}).get("transport", 0)), "cargo": 0}
+	var listed: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "consolidate", "unitId": keep_id, "removeId": remove_id}})
+	expect.call(listed.ok, "会话适配 · 经命令整编合并 %s" % listed.get("errorMessage", ""))
+	if listed.ok:
+		expect.call(not game.state.units.has(remove_id), "会话适配 · 整编并入方移除")
+		compare.call(int(game.state.units[keep_id].get("steps", 0)), 3, "会话适配 · 整编后步数为三步")
+		var projected_steps := -1
+		for unit: Dictionary in listed.value.units:
+			if str(unit.id) == keep_id:
+				projected_steps = int(unit.get("steps", -1))
+		compare.call(projected_steps, 3, "会话适配 · 整编结果经投影透出")
+		game.state.units.erase(keep_id)

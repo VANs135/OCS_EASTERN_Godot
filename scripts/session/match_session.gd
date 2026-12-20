@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow"]
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -236,6 +236,13 @@ func _run(action: Dictionary) -> Dictionary:
 		"hedgehog-work":
 			if action.get("hex", "") is String and action.get("operation", "") is String:
 				return _game.hedgehog_work(str(action.get("hex", "")), str(action.get("operation", "")))
+		"consolidate":
+			if action.get("unitId", "") is String:
+				var remove_id := str(action.get("removeId", "")) if action.get("removeId", "") is String else ""
+				var dead_index := -1
+				if action.has("deadIndex") and _is_step_count(action.get("deadIndex")):
+					dead_index = int(action.get("deadIndex"))
+				return _game.consolidate(str(action.get("unitId", "")), remove_id, dead_index)
 		"dump-blow":
 			if action.get("dumpId", "") is String:
 				var requested := -1

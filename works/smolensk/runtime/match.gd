@@ -38,6 +38,7 @@ const AirMissionActions := preload("res://scripts/rules/series/actions/air_missi
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
+const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
 
 var catalog: Dictionary
 var scenario: Dictionary
@@ -1314,6 +1315,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 				supply_cache[side] = board.supply_network(state, side)
 			return supply_cache[side].can_use_dump(unit_hex, source_hex),
 		"definitions": catalog.groundUnits,
+		"aircraftDefinitions": catalog.aircraft,
+		"consolidationVeto": Callable(self, "_consolidation_veto"),
 		"board": {
 			"area": board.area,
 			"cells": board.cells,
@@ -1631,6 +1634,30 @@ func dump_blow(dump_id: String, requested_tokens := -1, fixed_die := 0) -> Dicti
 ## 13.3g：铁路修理单位移动进入铁路格时自动换轨（每阶段 min(4, MA) 格）。
 func rail_repair_auto_convert(unit: Dictionary, hex: String) -> Dictionary:
 	return _run_action(RailActions.plan_repair_auto_convert(_action_context(), unit, hex))
+
+
+## 13.9 / 14.1b：整编合并选项（四型：多军力合并 / 编队互换 / 独立并入编队 / 减损飞机合并）。
+func consolidation_options(unit_id: String) -> Dictionary:
+	return ConsolidationActions.options(_action_context(), unit_id)
+
+
+func consolidation_candidates() -> Array:
+	return ConsolidationActions.legal_options(_action_context())
+
+
+func consolidate(keep_id: String, remove_id := "", dead_index := -1) -> Dictionary:
+	return _run_action(ConsolidationActions.plan(_action_context(), keep_id, remove_id, dead_index))
+
+
+## 专规 3.3d：轴心国多单位编队不得整编（独立师/独立单位与飞机不受限）。
+func _consolidation_veto(kind: String, keep: Dictionary, remove: Dictionary) -> String:
+	if kind == ConsolidationActions.KIND_AIRCRAFT or actor() != "axis":
+		return ""
+	for facts: Dictionary in [keep, remove]:
+		var formation: Variant = facts.get("formation_id", null)
+		if formation != null and str(formation) != "":
+			return "专规 3.3d：轴心国多单位编队不得整编"
+	return ""
 
 
 func _remove_formation_everywhere(formation: String) -> void:

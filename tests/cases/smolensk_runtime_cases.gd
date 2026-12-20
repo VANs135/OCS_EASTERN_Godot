@@ -77,6 +77,7 @@ static func run(ctx: Dictionary) -> void:
 	_hedgehog_work(expect, compare)
 	_dump_blow_work(expect, compare)
 	_reserve_release_work(expect, compare)
+	_consolidation_work(expect, compare)
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -350,6 +351,116 @@ static func _reserve_release_work(expect: Callable, compare: Callable) -> void:
 		if exploit_release.ok:
 			compare.call(game.move_budget(game.state.units[str(axis_unit.id)]),
 				float(axis_unit.get("allowance", 0)), "斯摩棱斯克运行 · 进击阶段释放后机动预算为全 MA")
+
+
+static func _consolidation_unit(game: RefCounted, id: String, definition_id: String, hex: String,
+		side: String, steps: int, formation: String) -> Dictionary:
+	var definition: Dictionary = game.catalog.groundUnits[definition_id]
+	var printed := int(definition.get("steps", {}).get("total", 1))
+	var raw: Dictionary = definition.get("factors", {}).get("combat", {})
+	var unit := {"id": id, "definitionId": definition_id, "name": str(definition.get("vassalName", id)),
+		"side": side, "hex": hex, "kind": "ground" if definition.get("isCombat", true) else "transport",
+		"combat": definition.get("isCombat", true), "attackCapable": definition.get("attackCapable", false),
+		"bracketed": definition.get("attackValueBracketed", false), "mode": "combat", "moveMode": false,
+		"reserve": false, "fueled": false, "formation": formation,
+		"ability": definition.get("specialized", []), "abilities": definition.get("specialAbilities", []),
+		"printedRe": float(definition.get("reSize", 0)), "printedSteps": printed, "steps": steps,
+		"stepsLost": printed - steps, "allowance": float(raw.get("ma", 0)),
+		"mobility": definition.get("mobilityByFace", {}).get("combat", "leg"),
+		"transportPoints": int(definition.get("noncombatDetails", {}).get("transport", 0)), "cargo": 0}
+	game.state.units[id] = unit
+	return unit
+
+
+static func _consolidation_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 剧本1可开局供整编验证")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.setupConfirmed = ["axis", "soviet"]
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "soviet"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.deadPile = []
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	for id: String in game.state.units.keys().duplicate():
+		game.state.units.erase(id)
+	# 13.9-1 同格两支多军力坦克师合并。
+	var u1 := _consolidation_unit(game, "test-cu1", "su-armor_tk-ru-13-tk-div", "19.27", "soviet", 2, "13 Tk Div")
+	var u2 := _consolidation_unit(game, "test-cu2", "su-armor_tk-ru-14-tk-div", "19.27", "soviet", 1, "14 Tk Div")
+	var listed: Dictionary = game.consolidation_options(u1.id)
+	expect.call(listed.ok and (listed.value.options as Array).any(
+		func(row: Dictionary) -> bool: return str(row.get("removeId", "")) == u2.id),
+		"斯摩棱斯克运行 · 整编选项列出同格多军力伙伴")
+	var merged: Dictionary = game.consolidate(u1.id, u2.id)
+	expect.call(merged.ok, "斯摩棱斯克运行 · 13.9-1 同格多军力合并落盘 %s" % merged.get("errorMessage", ""))
+	if merged.ok:
+		compare.call(int(game.state.units[u1.id].steps), 3, "斯摩棱斯克运行 · 合并后步数 = 2+1")
+		compare.call(int(game.state.units[u1.id].stepsLost), 0, "斯摩棱斯克运行 · 合并后 stepsLost 归零")
+		compare.call(game.state.units.has(u2.id), false, "斯摩棱斯克运行 · 被并入单位移出盘面")
+	# 非本方增援阶段拒绝。
+	game.state.phase = Phase.MOVEMENT
+	var early: Dictionary = game.consolidate("test-cu1", "")
+	expect.call(not early.ok, "斯摩棱斯克运行 · 非增援阶段多军力合并被拒")
+	game.state.phase = Phase.REINFORCEMENT
+	# 13.9-3 独立单位并入死亡堆里的编队。
+	var ind := _consolidation_unit(game, "test-ci", "su-armor_tk-ru-48-tk-div", "19.28", "soviet", 1, "")
+	game.state.deadPile.append({"side": "soviet", "kind": "formation-part",
+		"unitId": "su-armor_tk-ru-48-tk-div", "definitionId": "su-armor_tk-ru-48-tk-div",
+		"formation": "48 Tk Div", "name": "Ru 48 Tk Div"})
+	var absorbed: Dictionary = game.consolidate(ind.id, "", 0)
+	expect.call(absorbed.ok, "斯摩棱斯克运行 · 13.9-3 独立单位并入编队 %s" % absorbed.get("errorMessage", ""))
+	if absorbed.ok:
+		compare.call(str(absorbed.value.kind), "independent-into-formation", "斯摩棱斯克运行 · 判为独立并入编队")
+		compare.call(str(game.state.units[ind.id].formation), "48 Tk Div", "斯摩棱斯克运行 · 并入后带编队番号")
+		compare.call(game.state.deadPile.is_empty(), true, "斯摩棱斯克运行 · 死亡堆条目被换出")
+	# 13.9-2 编队单位与死亡堆另一编队对等单位互换。
+	var member := _consolidation_unit(game, "test-cm", "su-armor_tk-ru-48-tk-div", "19.28", "soviet", 2, "48 Tk Div")
+	game.state.deadPile.append({"side": "soviet", "kind": "formation-part",
+		"unitId": "su-armor_tk-ru-48-tk-div", "definitionId": "su-armor_tk-ru-48-tk-div",
+		"formation": "50 Tk Div", "name": "Ru 50 Tk Div"})
+	var exchange: Dictionary = game.consolidate(member.id, "", 0)
+	expect.call(exchange.ok, "斯摩棱斯克运行 · 13.9-2 编队与死亡堆对等单位互换 %s" % exchange.get("errorMessage", ""))
+	if exchange.ok:
+		compare.call(str(exchange.value.kind), "formation-exchange", "斯摩棱斯克运行 · 判为编队互换")
+		compare.call(str(game.state.units[member.id].formation), "50 Tk Div", "斯摩棱斯克运行 · 换成另一编队身份")
+		compare.call(int(game.state.units[member.id].steps), 2, "斯摩棱斯克运行 · 互换后按替换单位满步")
+	# 专规 3.3d：轴心多单位编队禁用整编；无编队轴心单位仍可合并。
+	game.state.phasing = "axis"
+	var a1 := _consolidation_unit(game, "test-ca1", "ax-infantry-ge-5-inf-div", "05.27", "axis", 2, "5 Inf Div")
+	var a2 := _consolidation_unit(game, "test-ca2", "ax-infantry-ge-6-inf-div", "05.27", "axis", 1, "6 Inf Div")
+	var vetoed: Dictionary = game.consolidate(a1.id, a2.id)
+	expect.call(not vetoed.ok and vetoed.get("errorCode", "") == "action:consolidate-veto",
+		"斯摩棱斯克运行 · 专规 3.3d 轴心多单位编队不得整编")
+	if not vetoed.ok:
+		compare.call(str(vetoed.errorMessage), "专规 3.3d：轴心国多单位编队不得整编", "斯摩棱斯克运行 · 3.3d 拒绝文案")
+	a1["formation"] = ""
+	a2["formation"] = ""
+	var allowed: Dictionary = game.consolidate(a1.id, a2.id)
+	expect.call(allowed.ok and int(game.state.units[a1.id].steps) == 3, "斯摩棱斯克运行 · 轴心无编队单位仍可合并")
+	# 13.9-4 减损飞机任何阶段合并（由阶段玩家执行）。
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "soviet"
+	var plane_a := {"id": "test-cp1", "definitionId": "su-aircraft-ru-pe-2", "name": "Ru Pe.2",
+		"kind": "aircraft", "side": "soviet", "hex": "19.27", "box": "", "active": true, "steps": 1, "stepsLost": 1}
+	var plane_b := plane_a.duplicate(true)
+	plane_b["id"] = "test-cp2"
+	game.state.units[plane_a.id] = plane_a
+	game.state.units[plane_b.id] = plane_b
+	var air: Dictionary = game.consolidate(plane_a.id, plane_b.id)
+	expect.call(air.ok, "斯摩棱斯克运行 · 13.9-4 移动阶段可合并两架减损同型飞机 %s" % air.get("errorMessage", ""))
+	if air.ok:
+		compare.call(str(air.value.kind), "aircraft", "斯摩棱斯克运行 · 判为飞机合并")
+		compare.call(int(game.state.units[plane_a.id].steps), 2, "斯摩棱斯克运行 · 飞机恢复满步")
+		compare.call(game.state.units.has(plane_b.id), false, "斯摩棱斯克运行 · 另一架飞机移除")
+	for key: String in ["test-cu1", "test-ci", "test-cm", "test-ca1", "test-cp1"]:
+		game.state.units.erase(key)
 
 
 static func _test_tp(game: RefCounted, id: String, definition_id: String, hex: String, side: String) -> Dictionary:

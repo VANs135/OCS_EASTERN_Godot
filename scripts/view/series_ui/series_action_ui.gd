@@ -170,3 +170,30 @@ static func context_menu(items: Array, anchor: Vector2, view: Vector2, width := 
 static func short_name(unit: Dictionary, limit := 10) -> String:
 	var value := str(unit.get("name", unit.get("id", "单位")))
 	return value if value.length() <= limit else value.left(limit - 1) + "…"
+
+
+## §13.9 整编：把规划器 options(keep) 的选项行转成按钮文案与通用命令。
+## 通用命令形状（其它作品会话层照此实现即可复用本窗口）：
+##   同格并入 / 飞机合并 → {type:"consolidate", unitId, removeId}
+##   死亡堆互换 / 并入 → {type:"consolidate", unitId, deadIndex}
+static func consolidation_choice(row: Dictionary, units: Dictionary) -> Dictionary:
+	var kind := str(row.get("kind", ""))
+	var keep_id := str(row.get("keepId", ""))
+	if kind == "multi-step" or kind == "aircraft":
+		var partner: Dictionary = units.get(str(row.get("removeId", "")), {})
+		var partner_name := short_name(partner) if not partner.is_empty() else str(row.get("removeId", ""))
+		var label := "并入 %s → %d 步" % [partner_name, int(row.get("stepsAfter", 0))]
+		var overflow := int(row.get("overflowLost", 0))
+		if overflow > 0:
+			label += "（溢出 %d）" % overflow
+		return {"label": label, "command": {"type": "consolidate", "unitId": keep_id,
+			"removeId": str(row.get("removeId", ""))}}
+	var replacement_name := str(row.get("replacementName", "—"))
+	var formation := str(row.get("replacementFormation", "—"))
+	var label := ""
+	if kind == "independent-into-formation":
+		label = "并入编队 %s · %s" % [formation, replacement_name]
+	else:
+		label = "换 %s · %s" % [replacement_name, formation]
+	return {"label": label, "command": {"type": "consolidate", "unitId": keep_id,
+		"deadIndex": int(row.get("deadIndex", -1))}}

@@ -57,6 +57,7 @@ var _retreat_index := 0
 var _inspect_id := ""
 var _supply_hex := ""
 var _dump_blow_hex := ""
+var _consolidate_keep := ""
 var _result_step := 0
 var _advance_ids: Array = []
 var _briefing := true
@@ -419,6 +420,9 @@ func _context_requested(hex: String) -> void:
 					items.append({"label": "%s · 投 DG（3.4a）" % _short_name(unit), "action": _play_command.bind({"type": "panzer-dg", "unitId": unit.id})})
 		if not own.is_empty():
 			var short := _short_name(own)
+			var consolidation: Dictionary = _game.consolidation_options(own.id)
+			if consolidation.ok and not (consolidation.value.options as Array).is_empty():
+				items.append({"label": "%s · 整编" % short, "action": _open_consolidate.bind(own.id)})
 			if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] and not _game.state.spent.has(own.id) and _game.move_plan(own.id).ok:
 				items.append({"label": "%s · 移动" % short, "action": _select_from_context.bind(own.id, hex)})
 			var own_stats: Dictionary = _game.unit_stats(own) if own.get("combat", false) else {}
@@ -591,6 +595,7 @@ func _dismiss() -> void:
 	_barrage_source = ""
 	_air_planes = []
 	_air_target = ""
+	_consolidate_keep = ""
 	_show("")
 
 
@@ -716,6 +721,7 @@ func _render() -> void:
 			"combat": _combat_drawer()
 			"supply", "supply-pay": _supply_drawer()
 			"dump-blow": _dump_blow_drawer()
+			"consolidate": _consolidate_drawer()
 			"barrage": _barrage_drawer()
 			"air": _air_drawer()
 			"arrival": _arrival_drawer()
@@ -2395,6 +2401,46 @@ func _confirm_dump_blow(dump_id: String) -> void:
 	else:
 		_notice = str(result.get("errorMessage", ""))
 	_render()
+
+
+func _open_consolidate(id: String) -> void:
+	_close_context()
+	_unit_id = id
+	_consolidate_keep = id
+	_show("consolidate")
+
+
+func _consolidate_drawer() -> void:
+	var keep: Dictionary = _game.state.units.get(_consolidate_keep, {})
+	_heading("整编", "13.9")
+	if keep.is_empty():
+		_row("—", Style32.MUTED)
+		_add_action("返回", _dismiss)
+		return
+	_kv("保留", _short_name(keep))
+	var result: Dictionary = _game.consolidation_options(_consolidate_keep)
+	if not result.ok:
+		_row(str(result.get("errorMessage", "—")), Style32.MUTED)
+		_add_action("返回", _dismiss)
+		return
+	var rows: Array = result.value.options
+	if rows.is_empty():
+		_row("无可合并伙伴", Style32.MUTED)
+	for index: int in range(rows.size()):
+		var choice := ActionUI.consolidation_choice(rows[index], _game.state.units)
+		_add_action(str(choice.label), _confirm_consolidate.bind(choice.command), index == 0)
+	_add_action("返回", _dismiss)
+
+
+func _confirm_consolidate(command: Dictionary) -> void:
+	var result := _dispatch(command)
+	if result.ok:
+		var history: Array = _game.state.get("history", [])
+		_notice = str(history[-1]) if not history.is_empty() else ""
+		_show("")
+	else:
+		_notice = str(result.get("errorMessage", ""))
+		_render()
 
 
 func _supply_drawer() -> void:
