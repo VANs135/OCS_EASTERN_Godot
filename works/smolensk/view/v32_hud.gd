@@ -2,6 +2,7 @@ extends VBoxContainer
 
 signal requested(action: String)
 signal stack_picked(id: String)
+signal stack_context_requested(id: String)
 
 const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
@@ -30,6 +31,9 @@ var _notice: Label
 var _score: Label
 var _inspector_buttons: Dictionary = {}
 var _side_buttons: Dictionary = {"axis": [], "soviet": []}
+var _menu_layer: Control
+var _menu_panel: PanelContainer
+var _menu_box: VBoxContainer
 
 
 func build(map: Control) -> void:
@@ -45,6 +49,7 @@ func build(map: Control) -> void:
 	_build_tray()
 	_build_zoom()
 	_build_drawer()
+	_build_menu()
 	_build_footer()
 
 
@@ -68,14 +73,13 @@ func _build_band() -> void:
 	_band_icon(strip, "track", "容量轨", "track")
 	strip.add_child(Style32.divider(22))
 	_band_icon(strip, "status", "战况", "status")
-	_band_icon(strip, "table", "表", "tables")
 	_band_icon(strip, "log", "战报", "log")
 	strip.add_child(Style32.divider(22))
 	_band_icon(strip, "undo", "撤回 · 当前无可撤操作", "undo").disabled = true
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strip.add_child(spacer)
-	_band_icon(strip, "settings", "设置", "settings")
+	_band_icon(strip, "settings", "设置与菜单", "settings")
 
 
 func _band_icon(row: HBoxContainer, icon: String, label: String, action: String,
@@ -94,6 +98,15 @@ func set_band_side(side: String) -> void:
 	for key: String in _side_buttons:
 		for button: Button in _side_buttons[key]:
 			button.visible = key == side and side != ""
+
+
+func set_undo_available(available: bool) -> void:
+	var button: Button = _inspector_buttons.get("undo")
+	if button == null:
+		return
+	button.disabled = not available
+	button.tooltip_text = "撤回" if available else "撤回 · 当前无可撤操作"
+	button.queue_redraw()
 
 
 func _build_hex_box() -> void:
@@ -261,6 +274,10 @@ func update_tray(units: Array, definitions: Dictionary, chosen: String, sheet: b
 		tile.tooltip_text = unit.name
 		tile.accessibility_name = unit.name
 		tile.pressed.connect(_pick_stack.bind(unit.id))
+		tile.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+				stack_context_requested.emit(str(unit.id))
+				tile.accept_event())
 		_tray_row.add_child(tile)
 
 
@@ -274,12 +291,6 @@ func reset_drawer(show: bool, mode: String) -> void:
 	var width := Style32.SHEET_WIDTH
 	if mode == "supply":
 		width = Style32.SUPPLY_WIDTH
-	if mode == "settings":
-		drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-		drawer.offset_left = -176
-		drawer.offset_right = -4
-		drawer.offset_top = 4
-		drawer.offset_bottom = 197
 	elif mode == "move" or mode == "unit":
 		drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		drawer.offset_left = 12
@@ -322,6 +333,90 @@ func show_band_selection(action: String) -> void:
 		var button: Button = _inspector_buttons[id]
 		button.add_theme_stylebox_override("normal",
 			Style32.box(Style32.SELECTED if id == action else Style32.BAR, Style32.TITLE if id == action else Style32.EDGE))
+
+
+func _build_menu() -> void:
+	_menu_layer = Control.new()
+	_menu_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	workspace.add_child(_menu_layer)
+	var mask := ColorRect.new()
+	mask.color = Color(0, 0, 0, 0.001)
+	mask.mouse_filter = Control.MOUSE_FILTER_STOP
+	mask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mask.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			close_menu()
+			mask.accept_event())
+	_menu_layer.add_child(mask)
+	_menu_panel = PanelContainer.new()
+	_menu_panel.add_theme_stylebox_override("panel", Style32.box(Style32.GLASS, Style32.EDGE))
+	_menu_layer.add_child(_menu_panel)
+	_menu_box = VBoxContainer.new()
+	_menu_box.add_theme_constant_override("separation", 0)
+	_menu_panel.add_child(_menu_box)
+	_menu_layer.visible = false
+
+
+func close_menu() -> void:
+	if _menu_layer != null:
+		_menu_layer.visible = false
+
+
+func menu_open() -> bool:
+	return _menu_layer != null and _menu_layer.visible
+
+
+func show_gear_menu() -> void:
+	show_menu("", [
+		{"label": "设置", "action": "view-settings"},
+		{"label": "表", "action": "tables"},
+		{"label": "退出对局", "action": "exit"},
+	], 180, 0, 0)
+
+
+func show_status_menu(items: Array) -> void:
+	show_menu("战况", items, 168, 12, 6)
+
+
+func show_menu(heading: String, items: Array, width: int, right_margin: int, top: int) -> void:
+	_clear(_menu_box)
+	if heading != "":
+		var head := HBoxContainer.new()
+		head.custom_minimum_size.y = 30
+		var left := Style32.margin(10, 0, 0)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var title := Style32.label(heading, Style32.TITLE, Style32.HEAD_SIZE)
+		left.add_child(title)
+		head.add_child(left)
+		head.add_child(Style32.icon("close", "收起", close_menu, Style32.MUTED, false, true))
+		_menu_box.add_child(head)
+		_menu_box.add_child(Style32.divider())
+	for item: Dictionary in items:
+		var button := Style32.button(str(item.label), _menu_pick.bind(str(item.get("action", ""))))
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size.y = 34
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if bool(item.get("disabled", false)):
+			button.disabled = true
+		_menu_box.add_child(button)
+	_menu_layer.visible = true
+	_menu_layer.move_to_front()
+	_menu_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_menu_panel.offset_left = -float(width + right_margin)
+	_menu_panel.offset_right = -float(right_margin)
+	_menu_panel.offset_top = float(top)
+	_menu_panel.offset_bottom = float(top + 30 + items.size() * 35 + (34 if heading != "" else 8))
+
+
+func _menu_pick(action: String) -> void:
+	close_menu()
+	if action != "":
+		requested.emit(action)
+
+
+func set_advance_visible(visible_now: bool) -> void:
+	advance.visible = visible_now
 
 
 func _request(action: String) -> void:

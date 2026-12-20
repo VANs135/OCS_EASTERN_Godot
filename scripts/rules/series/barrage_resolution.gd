@@ -118,6 +118,38 @@ static func shift_sum(values: Dictionary) -> int:
 	return int(roundi(total))
 
 
+## §10.0a — 轰炸表结果码解析：`-` / `DG` / `#` / `1/2` / `[1/2]`。
+## facts 键：hedgehogLevel、kind（artillery/air）、hasSpotter、strategicBomber、halfDie。
+## 返回 {dg, stepLosses, needsHalfDie, rule}；缺省 halfDie 且需要取整骰时 needsHalfDie=true。
+static func outcome_code(code: String, facts: Dictionary = {}) -> Dictionary:
+	var trimmed := code.strip_edges()
+	if trimmed == "-":
+		return Result.success({"dg": false, "stepLosses": 0, "needsHalfDie": false, "rule": "10.0a"})
+	if trimmed == "DG":
+		return Result.success({"dg": true, "stepLosses": 0, "needsHalfDie": false, "rule": "10.0a"})
+	var bracketed := trimmed.begins_with("[")
+	if bracketed or trimmed == "1/2":
+		var hedgehog: int = int(facts.get("hedgehogLevel", 0))
+		var kind: String = str(facts.get("kind", "artillery"))
+		var has_spotter: bool = facts.get("hasSpotter", true) != false
+		var strategic: bool = facts.get("strategicBomber", false) == true
+		var direct: bool = bracketed and (hedgehog >= 3 or kind == "air" or not has_spotter or strategic)
+		if direct:
+			return Result.success({"dg": true, "stepLosses": 0, "needsHalfDie": false, "rule": "10.0a"})
+		var die: Variant = facts.get("halfDie")
+		if die == null:
+			return Result.success({"dg": true, "stepLosses": 0, "needsHalfDie": true, "rule": "10.0a"})
+		var face: int = int(die)
+		if face < 1 or face > 6:
+			return Result.failure("barrage_table", "取整骰应为 1–6")
+		return Result.success({"dg": true, "stepLosses": 1 if face >= 4 else 0, "needsHalfDie": false,
+			"halfDie": face, "rule": "10.0a"})
+	var digits: String = trimmed.trim_prefix("[").trim_suffix("]")
+	if not digits.is_valid_int() or int(digits) <= 0:
+		return Result.failure("barrage_table", "无法解析轰炸结果码：%s" % code)
+	return Result.success({"dg": true, "stepLosses": int(digits), "needsHalfDie": false, "rule": "10.0a"})
+
+
 ## §10.0 设施轰炸（空军基地/运输破坏）结果码：`1 S (4)` 类；无效码返回失败。
 static func facility_code(code: String) -> Dictionary:
 	var found: Variant = RegEx.create_from_string(FACILITY_CODE_PATTERN).search(code)

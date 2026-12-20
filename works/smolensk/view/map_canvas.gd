@@ -6,6 +6,7 @@ signal hovered(hex: String)
 
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const RADIUS := 34.0
 const TERRAIN := {"Open": Color("#59582e"), "Woods": Color("#4f542f"),
 	"Forest": Color("#3e492e"), "Swamp": Color("#405448")}
@@ -21,6 +22,12 @@ var coverage := {}
 var reach := {}
 var focused_unit := ""
 var payment_hexes := {}
+var show_image := true
+var show_grid := false
+var show_labels := true
+var show_edges := true
+var show_control := true
+var show_zoc := false
 var _hovered := ""
 var visible_side := ""
 var _zoom := 1.0
@@ -96,10 +103,15 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BACK)
 	if game == null or _font == null:
 		return
-	if _map_scan != null:
+	var raster: bool = _map_scan != null and show_image
+	if raster:
 		draw_texture_rect(_map_scan, Rect2(_offset + _scan_rect.position * _zoom, _scan_rect.size * _zoom), false)
 	else:
 		_draw_underlay()
+	var zoc_hexes := {}
+	if show_zoc and visible_side != "":
+		for zoc_hex: Variant in Zoc.enemy_zoc(game.state.units, visible_side, game.board.neighbors):
+			zoc_hexes[str(zoc_hex)] = true
 	var visible := Rect2(Vector2.ZERO, size).grow(RADIUS * _zoom)
 	var drawn := {}
 	for hex: String in _centers:
@@ -116,13 +128,33 @@ func _draw() -> void:
 		elif reach.has(hex):
 			color = color.lerp(Color("#90a378"), 0.38)
 		var corners := _polygon(p, RADIUS * _zoom)
-		if _map_scan == null:
+		if not raster:
 			draw_colored_polygon(corners, color)
 			corners.append(corners[0])
 			draw_polyline(corners, GRID, 1.0, true)
-		elif not game.board.area.has(hex) or coverage.has(hex) or reach.has(hex):
-			draw_colored_polygon(corners, Color(color, 0.52 if not game.board.area.has(hex) else 0.38))
-	if _map_scan == null:
+		else:
+			if not game.board.area.has(hex) or coverage.has(hex) or reach.has(hex):
+				draw_colored_polygon(corners, Color(color, 0.52 if not game.board.area.has(hex) else 0.38))
+			if show_grid:
+				corners.append(corners[0])
+				draw_polyline(corners, Color("#3b3d26"), 1.0, true)
+		if zoc_hexes.has(hex):
+			draw_colored_polygon(corners, Color("#a2483c", 0.20))
+			var zoc_ring := _polygon(p, RADIUS * _zoom - 2.5)
+			zoc_ring.append(zoc_ring[0])
+			draw_polyline(zoc_ring, Color("#c56656"), 1.5, true)
+		if show_labels and raster and _zoom >= 0.42:
+			draw_string(_font, p + Vector2(-RADIUS * _zoom * 0.42, RADIUS * _zoom * 0.62), hex,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(9.0 * _zoom, 7.0, 12.0)), Color(PAPER, 0.86))
+		if show_control:
+			var owner: String = str(game.state.control.get(hex, ""))
+			if owner in ["axis", "soviet"]:
+				var dot := p + Vector2(RADIUS * _zoom * 0.42, -RADIUS * _zoom * 0.48)
+				var dot_radius: float = clampf(4.2 * _zoom, 3.0, 7.0)
+				draw_circle(dot, dot_radius + 1.0, Color("#141512", 0.85))
+				var side_color: Color = Color("#9dc0e2") if owner == "axis" else Color("#e0a79d")
+				draw_circle(dot, dot_radius, side_color)
+	if not raster and show_edges:
 		_draw_schematic_features(drawn)
 
 	if _centers.has(selected):

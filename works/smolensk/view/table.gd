@@ -6,6 +6,7 @@ const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const Hud := preload("res://works/smolensk/view/v32_hud.gd")
 const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
+const Assets := preload("res://works/smolensk/view/assets.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
@@ -20,6 +21,9 @@ const SCENARIO_TITLES := {"00-vitebsk": "维捷布斯克", "01-smolensk-campaign
 	"04-first-counteroffensive": "第一次反攻", "05-early-august-start": "八月上旬开局",
 	"06-second-counteroffensive": "第二次反攻", "07-third-counteroffensive": "第三次反攻"}
 const SETUP_TABS := [["units", "战斗单位"], ["sp", "SP 与运输点"], ["air", "飞机"]]
+const INSPECT_ACTIONS := ["view-settings", "exit", "log", "tables", "feedback", "record", "reinfostatus", "supplyledger", "victory", "track"]
+const CHART_SCREENS := [["crt", "CRT"], ["supply", "补给与补员"], ["tec", "TEC"], ["vars", "变量与事件"]]
+const LAYER_OPTIONS := [["image", "扫描图"], ["grid", "网格"], ["labels", "格号"], ["edges", "河 / 路 / 铁"], ["control", "控制标记"], ["zoc", "ZOC"]]
 
 var _game: RefCounted
 var _session: RefCounted
@@ -66,6 +70,11 @@ var _rebuild_type := ""
 var _rebuild_mode := "combat"
 var _slow_picks := {}
 var _slow_notice := ""
+var _start_seed := 0
+var _start_scenario := ""
+var _agreed_checked := {}
+var _chart_screen := "crt"
+var _layers := {"image": true, "grid": false, "labels": true, "edges": true, "control": true, "zoc": false}
 
 
 func _ready() -> void:
@@ -85,6 +94,8 @@ func _ready() -> void:
 	var seed := int(request.get("seed", 0))
 	if seed <= 0:
 		seed = int(Time.get_unix_time_from_system())
+	_start_seed = seed
+	_start_scenario = scenario_id
 	var opened := Match.start(seed, scenario_id)
 	if not opened.ok:
 		var error := Style32.label(opened.errorMessage, Style32.ALERT)
@@ -102,6 +113,7 @@ func _ready() -> void:
 	_hud.build(_map)
 	_hud.requested.connect(_command)
 	_hud.stack_picked.connect(_select_unit)
+	_hud.stack_context_requested.connect(_stack_context)
 	_map.configure(_game, _font)
 	_map.hex_selected.connect(_pick_hex)
 	_map.inspect_requested.connect(_context_requested)
@@ -114,6 +126,32 @@ func _ready() -> void:
 	_render()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key := event as InputEventKey
+	if not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+		return
+	if _hud.menu_open():
+		_hud.close_menu()
+	elif _context_panel != null:
+		_close_context()
+	elif not _briefing:
+		if _action != "" and _action not in INSPECT_ACTIONS:
+			_dismiss()
+		elif _action in INSPECT_ACTIONS:
+			_show("")
+		elif _setup_unit != "":
+			_setup_unit = ""
+			_render()
+		else:
+			_unit_id = ""
+			_selected_hex = ""
+			_target = ""
+			_render()
+	get_viewport().set_input_as_handled()
+
+
 func _command(action: String) -> void:
 	match action:
 		"advance": _next_phase()
@@ -121,14 +159,38 @@ func _command(action: String) -> void:
 		"plus": _map.zoom_by(1.16, _map.size / 2.0)
 		"fit": _map.fit()
 		"close": _dismiss()
-		"undo": pass
+		"undo":
+			if not _briefing and _game.state.outcome == "" and _session.can_undo() and _session.undo():
+				_unit_id = ""
+				_selected_hex = ""
+				_target = ""
+				_action = ""
+				_attackers = []
+				_combat_step = 0
+				_declaring_defender = false
+				_attack_lead = ""
+				_defend_lead = ""
+				_payment_selected = ""
+				_result_step = 0
+				_advance_ids = []
+				_notice = "已撤回上一步"
+				_render()
+		"status":
+			_hud.show_status_menu(_status_menu_items())
+		"settings":
+			_hud.show_gear_menu()
 		_:
-			if not _briefing and _game.state.pending.is_empty() and _game.state.outcome == "":
+			if action in INSPECT_ACTIONS:
+				_show(action)
+			elif not _briefing and _game.state.pending.is_empty() and _game.state.outcome == "":
 				_show("" if action == _action else action)
 
 
 func _pick_hex(hex: String) -> void:
 	_close_context()
+	_hud.close_menu()
+	if _action in INSPECT_ACTIONS:
+		_action = ""
 	if _briefing or _game.state.outcome != "":
 		return
 	if _game.is_setup_open():
@@ -210,8 +272,7 @@ func _pick_hex(hex: String) -> void:
 	if _unit_id != "":
 		var plan: Dictionary = _game.move_plan(_unit_id)
 		if plan.ok and plan.value.paths.has(hex):
-			_target = hex
-			_show("move")
+			_submit({"type": "move", "unitId": _unit_id, "target": hex}, "")
 			return
 	_inspect_hex(hex, false)
 
@@ -432,10 +493,14 @@ func _hover_hex(hex: String) -> void:
 func _show(action: String) -> void:
 	_action = action
 	_notice = ""
+	_hud.close_menu()
 	_render()
 
 
 func _dismiss() -> void:
+	if _action in INSPECT_ACTIONS:
+		_show("")
+		return
 	if not _game.state.pending.is_empty() or _briefing or _game.state.outcome != "":
 		return
 	_target = ""
@@ -491,16 +556,24 @@ func _render() -> void:
 	_close_context()
 	var pending: Dictionary = _game.state.pending
 	var setup_open: bool = _game.is_setup_open()
+	var inspection: bool = _action in INSPECT_ACTIONS
 	var mode := _action
-	if setup_open:
+	if setup_open and not inspection:
 		mode = "setup"
-	if mode.begins_with("supply") or pending.get("kind") == "attrition":
-		mode = "supply"
-	if not pending.is_empty() or _briefing or _game.state.outcome != "":
-		mode = "supply" if pending.get("kind") == "attrition" else "sheet"
+	if not inspection:
+		if mode.begins_with("supply") or pending.get("kind") == "attrition":
+			mode = "supply"
+		if not pending.is_empty() or _briefing or _game.state.outcome != "":
+			mode = "supply" if pending.get("kind") == "attrition" else "sheet"
 	var show := mode != "" or setup_open
 	_hud.set_band_side("" if _briefing else _game.actor())
 	_hud.reset_drawer(show, mode)
+	_map.show_image = bool(_layers.image)
+	_map.show_grid = bool(_layers.grid)
+	_map.show_labels = bool(_layers.labels)
+	_map.show_edges = bool(_layers.edges)
+	_map.show_control = bool(_layers.control)
+	_map.show_zoc = bool(_layers.zoc)
 	_map.selected = _selected_hex if _target == "" else _target
 	_map.focused_unit = _setup_unit if setup_open else _unit_id
 	_map.visible_side = _game.actor() if setup_open and not _briefing else ""
@@ -526,7 +599,9 @@ func _render() -> void:
 			_map.reach[candidate] = true
 	if setup_open and not _briefing:
 		stack = stack.filter(func(unit: Dictionary): return unit.side == _game.actor())
-	if _briefing:
+	if inspection:
+		_inspection_drawer()
+	elif _briefing:
 		_brief_drawer()
 	elif setup_open:
 		_setup_drawer()
@@ -559,11 +634,12 @@ func _render() -> void:
 			_: _inspection_drawer()
 	_hud.finish_drawer()
 	_hud.show_band_selection(_action)
-	_hud.update_tray(stack, _game.catalog.groundUnits, _setup_unit if setup_open else _unit_id,
-		show and mode not in ["unit", "move", "settings", "setup"])
+	_hud.update_tray(stack, _game.catalog.groundUnits, _setup_unit if setup_open and not inspection else ("" if inspection else _unit_id),
+		show and mode not in ["unit", "move", "view-settings", "setup"])
 	_update_hex_box()
 	_update_status()
-	if show and mode not in ["unit", "move", "settings"] and (_action == "combat" or not pending.is_empty() or _payment_selected != ""):
+	if show and mode not in ["unit", "move", "view-settings"] and _action == "combat" or (
+			show and mode not in ["unit", "move", "view-settings"] and (not pending.is_empty() or _payment_selected != "")):
 		var focus: String = pending.get("hex", _map.selected)
 		_map.reveal(focus, _hud.drawer.position.x)
 	_map.queue_redraw()
@@ -597,16 +673,16 @@ func _update_status() -> void:
 		else:
 			decision = "双方"
 	var setup_open: bool = _game.is_setup_open() and not _briefing
-	var flow := ("决策方 %s   初设" % decision) if _game.is_setup_open() else ("决策方 %s   %s阶段" % [decision, TITLES[phase]])
-	var step := "开局" if _briefing else ("初设" if setup_open else "")
+	var flow := "决策方 %s   %s" % [decision, "初设" if _game.is_setup_open() else TITLES[phase] + "阶段"]
+	var step := "开局" if _briefing else ""
 	if _action == "move":
 		step = "模式与移动"
 	elif _action.begins_with("supply"):
 		step = "补给检查"
 	elif _action == "combat" or not state.pending.is_empty():
 		step = "待确认"
-	if step != "":
-		flow += "   " + step
+	if step != "" and not _action in INSPECT_ACTIONS:
+		flow += " · " + step
 	var date_parts: PackedStringArray = _game.board.date.split("-")
 	var date := "%d.%d.%d" % [int(date_parts[0]), int(date_parts[1]), int(date_parts[2])]
 	var when := "%s   回合 %s/%s   %s" % [date, state.turn,
@@ -618,7 +694,21 @@ func _update_status() -> void:
 			counts[who] += 1
 	var score := "控制  轴 %d · 苏 %d" % [counts.axis, counts.soviet]
 	var hint := "开局" if _briefing else ("完成初设" if setup_open else ("结算" if phase == Phase.CLEANUP else "推进至下一阶段"))
-	_hud.update_footer(when, flow, _notice, score, hint, (not state.pending.is_empty() and not setup_open) or state.outcome != "")
+	_hud.set_advance_visible(not _briefing and not setup_open and state.outcome == "")
+	_hud.set_undo_available(not _briefing and state.outcome == "" and _session.can_undo())
+	_hud.update_footer(when, flow, _notice, score, hint, not state.pending.is_empty() or state.outcome != "")
+
+
+func _status_menu_items() -> Array:
+	var items: Array = [
+		{"label": "操作反馈", "action": "feedback"},
+		{"label": "记录轨与盒", "action": "record"},
+		{"label": "增援", "action": "reinfostatus"},
+	]
+	if _game.state.phase == Phase.SUPPLY:
+		items.append({"label": "补给账本", "action": "supplyledger"})
+	items.append({"label": "胜利条件", "action": "victory"})
+	return items
 
 
 func _scenario_title() -> String:
@@ -634,8 +724,10 @@ func _brief_drawer() -> void:
 	_kv("回合", "%d 回合" % int(_game.scenario.manifest.setup.get("turns", 1)))
 	_rule()
 	if profile == "intro":
-		_row("大胜  ·  控制维捷布斯克 19.27 与 19.28", Style32.TITLE)
-		_row("小胜  ·  两格均无法追溯苏军抽象补给")
+		var victory: Dictionary = _game.rule_data().victory
+		var vhexes: Array = victory.cities.axis.Vitebsk
+		_row("大胜  ·  控制维捷布斯克 %s" % " 与 ".join(PackedStringArray(vhexes)), Style32.TITLE)
+		_row("小胜  ·  %s 均无法追溯苏军抽象补给" % "、".join(PackedStringArray(vhexes)))
 	else:
 		var victory: Dictionary = _game.rule_data().victory
 		if profile == "short":
@@ -643,7 +735,42 @@ func _brief_drawer() -> void:
 		else:
 			_row("大胜  ·  轴 %s  /  苏 %s" % [victory.decisive.axis, victory.decisive.soviet], Style32.TITLE)
 			_row("终局  ·  轴 %s  /  苏 %s" % [victory.final.axis, victory.final.soviet])
-	_add_action("进入初设" if _game.is_setup_open() else "开局", _next_phase, true)
+	var options: Array = _game.catalog.documents.scenarios.get("agreedOptions", {}).get("items", [])
+	if not options.is_empty():
+		_rule()
+		_row("开局共识", Style32.TITLE)
+		for raw: Variant in options:
+			var item := str(raw)
+			var check := CheckBox.new()
+			check.text = item
+			check.button_pressed = _agreed_checked.has(item)
+			check.add_theme_font_size_override("font_size", 11)
+			check.toggled.connect(_toggle_agreed.bind(item))
+			_hud.content.add_child(check)
+	_add_action("进入初设" if _game.is_setup_open() else "开局", _start_with_agreed, true)
+
+
+func _toggle_agreed(pressed: bool, item: String) -> void:
+	if pressed:
+		_agreed_checked[item] = true
+	else:
+		_agreed_checked.erase(item)
+
+
+func _start_with_agreed() -> void:
+	if not _agreed_checked.is_empty():
+		var options := {"agreedOptions": _agreed_checked.keys()}
+		var opened := Match.start(_start_seed, _start_scenario, options)
+		if not opened.ok:
+			_notice = opened.errorMessage
+			_render()
+			return
+		_game = opened.value
+		_session = MatchSession.from_match(_game)
+		_starting_units = _game.state.units.duplicate(true)
+		_map.configure(_game, _font)
+	_briefing = false
+	_show("")
 
 
 func _end_drawer() -> void:
@@ -656,37 +783,21 @@ func _end_drawer() -> void:
 
 func _setup_drawer() -> void:
 	var actor: String = _game.actor()
-	_heading("初设与开局", "IV / 2.2")
-	_kv("决策方", _side(actor))
+	_heading("初设与开局", "IV / 2.2  ·  " + _side(actor))
 	var tabs: Control = _hud.tabs
-	for entry: Array in SETUP_TABS:
-		var active: bool = str(entry[0]) == _setup_tab
-		var button := Style32.button(str(entry[1]), _set_setup_tab.bind(str(entry[0])), active)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 24
-		button.add_theme_font_size_override("font_size", 11)
-		tabs.add_child(button)
 	_match_setup_unit(actor)
+	for entry: Array in SETUP_TABS:
+		var key := str(entry[0])
+		var active: bool = key == _setup_tab
+		var count: int = _setup_units(actor, key).size()
+		var button := Style32.button("%s  %d" % [str(entry[1]), count], _set_setup_tab.bind(key), active)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 32
+		button.add_theme_font_size_override("font_size", 10)
+		if count == 0 and not active:
+			button.add_theme_color_override("font_color", Style32.MUTED)
+		tabs.add_child(button)
 	var list := _setup_units(actor, _setup_tab)
-	if _setup_tab == "units":
-		_map.reach = {}
-		var grid := _grid()
-		for unit: Dictionary in list:
-			_tile(grid, unit, unit.id == _setup_unit, _setup_select.bind(unit.id))
-	elif _setup_tab == "sp":
-		var own_dumps: Array = []
-		for dump: Dictionary in _game.state.dumps.values():
-			if dump.side == actor and int(dump.tokens) > 0:
-				own_dumps.append(dump)
-		for dump: Dictionary in own_dumps:
-			_kv(dump.hex, "%d T" % int(dump.tokens))
-		var grid := _grid()
-		for unit: Dictionary in list:
-			_tile(grid, unit, unit.id == _setup_unit, _setup_select.bind(unit.id))
-	else:
-		var grid := _grid()
-		for unit: Dictionary in list:
-			_tile(grid, unit, unit.id == _setup_unit, _setup_select.bind(unit.id))
 	if not _setup_unit.is_empty() and _game.state.units.has(_setup_unit):
 		var unit: Dictionary = _game.state.units[_setup_unit]
 		_rule()
@@ -694,8 +805,48 @@ func _setup_drawer() -> void:
 			("预备 " if unit.get("reserve", false) else "") + ("移动面" if unit.get("moveMode", false) else "战斗面")])
 		if unit.kind != "aircraft":
 			_kv("步数", "%d / %d" % [int(unit.get("steps", 0)), int(unit.get("printedSteps", unit.get("steps", 0)))])
-	_hud.note.text = "待部署 %d" % list.size() if _setup_tab == "units" else _hud.note.text
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		_hud.content.add_child(row)
+		var cancel := Style32.button("取消选格", _setup_cancel)
+		cancel.custom_minimum_size.y = 24
+		cancel.add_theme_font_size_override("font_size", 11)
+		cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(cancel)
+		if unit.kind != "aircraft" and unit.get("combat", false):
+			var flip := Style32.button("翻面", _setup_command.bind({"type": "setup-flip", "unitId": unit.id}))
+			flip.custom_minimum_size.y = 24
+			flip.add_theme_font_size_override("font_size", 11)
+			flip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(flip)
+			var reserve := Style32.button("预备", _setup_command.bind({"type": "setup-reserve", "unitId": unit.id}))
+			reserve.custom_minimum_size.y = 24
+			reserve.add_theme_font_size_override("font_size", 11)
+			reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(reserve)
+		_rule()
+	if _setup_tab == "units":
+		_map.reach = {}
+	elif _setup_tab == "sp":
+		var own_dumps: Array = []
+		for dump: Dictionary in _game.state.dumps.values():
+			if dump.side == actor and int(dump.tokens) > 0:
+				own_dumps.append(dump)
+		for dump: Dictionary in own_dumps:
+			_kv(dump.hex, "%d T" % int(dump.tokens))
+	var grid := _grid()
+	for unit: Dictionary in list:
+		_tile(grid, unit, unit.id == _setup_unit, _setup_select.bind(unit.id))
+	if list.is_empty():
+		_row("—", Style32.MUTED)
+	_hud.note.text = "%d 枚" % list.size()
 	_add_action("完成初设", func(): _dispatch_and_render({"type": "advance"}), true)
+
+
+func _setup_cancel() -> void:
+	_setup_unit = ""
+	_notice = ""
+	_render()
 
 
 func _dispatch_and_render(action: Dictionary) -> void:
@@ -747,17 +898,12 @@ func _inspection_drawer() -> void:
 		_boxes_drawer()
 		return
 	match _action:
-		"settings":
-			_heading("设置")
-			_hud.content.add_child(Style32.button("全图", _command.bind("fit")))
-			_hud.content.add_child(Style32.button("放大", _command.bind("plus")))
-			_hud.content.add_child(Style32.button("缩小", _command.bind("minus")))
-			_rule()
-			_hud.content.add_child(Style32.button("退出对局", _show.bind("exit")))
+		"view-settings":
+			_settings_view()
 		"exit":
 			_heading("退出对局")
 			_row("退出会结束当前对局。")
-			_add_action("取消", _show.bind("settings"))
+			_add_action("取消", _show.bind(""))
 			_add_action("退出", func(): get_tree().change_scene_to_file("res://menu.tscn"), true)
 		"log":
 			_heading("战报")
@@ -765,40 +911,262 @@ func _inspection_drawer() -> void:
 				_row("暂无记录", Style32.MUTED)
 			for message: String in _game.state.history:
 				_row(message)
-		"track":
-			_heading("容量轨", "1.2")
-			for side: String in ["axis", "soviet"]:
-				_kv(_side(side), "%s" % _game.scenario.scenario.setup.railCap[side])
 		"tables":
-			_heading("地形效果表", "6.2")
-			_kv("地形", "履带   /   轮式   /   徒步")
-			_rule()
-			for item: Dictionary in _game.catalog.documents.terrainChart.tec.features:
-				var costs: Array[String] = []
-				for mobility: String in ["track", "wheel", "leg"]:
-					var point: Dictionary = item.mp[mobility]
-					costs.append(str(point.get("value", {"prohibited": "禁", "all": "全", "otherTerrain": "—"}.get(point.kind, "—"))))
-				_kv(TERRAIN_NAMES.get(item.feature, item.feature), "     /     ".join(costs))
+			_charts_view()
+		"track":
+			_capacity_view()
+		"feedback":
+			_feedback_view()
+		"record":
+			_record_view()
+		"reinfostatus":
+			_reinforcement_status_view()
+		"supplyledger":
+			_supply_ledger_view()
+		"victory":
+			_victory_view()
 		_:
-			_heading("战况", TITLES[_game.state.phase] + "阶段")
-			_kv("执行方", _side(_game.actor()))
-			_kv("天气", "受限飞行" if _game.state.weather.air == "limited" else "正常飞行")
-			_rule()
-			for dump: Dictionary in _game.state.dumps.values():
-				_kv(_side(dump.side) + "  " + dump.hex, "%s T" % dump.tokens)
-			if _game.state.phase == Phase.AIRCRAFT_REFIT:
-				for base: Dictionary in _game.state.airBases:
-					if base.get("side") == _game.actor() and not _game.refit_candidates(str(base.get("hex", ""))).is_empty():
-						var hex := str(base.get("hex", ""))
-						_add_action("整备 %s" % hex, _open_refit.bind(hex))
-			if _game.state.phase == Phase.SUPPLY:
-				_add_action("补给阶段", _show.bind("supply"), true)
-			if _game.state.phase == Phase.REINFORCEMENT:
-				_add_action("可变增援", _show.bind("repl"))
-				_add_action("慢动员", _show.bind("slow"))
-				_add_action("特殊补员", _show.bind("special"))
-				_add_action("重建", _show.bind("rebuild"))
-				_add_action("增援到达", _open_arrival, true)
+			_victory_view()
+
+
+func _settings_view() -> void:
+	_heading("设置")
+	_row("视图", Style32.TITLE)
+	for option: Array in LAYER_OPTIONS:
+		var key := str(option[0])
+		var check := CheckBox.new()
+		check.text = str(option[1])
+		check.button_pressed = bool(_layers.get(key, false))
+		check.add_theme_font_size_override("font_size", 11)
+		check.toggled.connect(_toggle_layer.bind(key))
+		_hud.content.add_child(check)
+	_rule()
+	_row("对局控制", Style32.TITLE)
+	_kv("对局模式", "本地热座")
+	var viewer := "当前行动方 · " + _side(_game.actor())
+	if _briefing:
+		viewer = "初设方 · " + _side(_game.actor())
+	_kv("视角", viewer)
+	var state: String = _game.state.outcome
+	if state != "":
+		_rule()
+		_kv("对局", "已终局")
+
+
+func _toggle_layer(pressed: bool, key: String) -> void:
+	_layers[key] = pressed
+	_map.show_image = bool(_layers.image)
+	_map.show_grid = bool(_layers.grid)
+	_map.show_labels = bool(_layers.labels)
+	_map.show_edges = bool(_layers.edges)
+	_map.show_control = bool(_layers.control)
+	_map.show_zoc = bool(_layers.zoc)
+	_map.queue_redraw()
+
+
+func _charts_view() -> void:
+	_heading("表")
+	for entry: Array in CHART_SCREENS:
+		var key := str(entry[0])
+		var button := Style32.button(str(entry[1]), _set_chart_screen.bind(key), key == _chart_screen)
+		button.custom_minimum_size.y = 24
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 11)
+		_hud.tabs.add_child(button)
+	var scans: Array = _game.catalog.get("documents", {}).get("panelScans", {}).get("scans", [])
+	for scan: Dictionary in scans:
+		if str(scan.get("screen", "")) != _chart_screen:
+			continue
+		_add_scan(str(scan.get("image", "")), str(scan.get("title", "")))
+
+
+func _set_chart_screen(key: String) -> void:
+	_chart_screen = key
+	_render()
+
+
+func _add_scan(image: String, caption: String) -> void:
+	var texture := Assets.aux_texture(image)
+	if texture == null:
+		_row("缺少素材  %s" % image, Style32.MUTED)
+		return
+	var width := maxf(220.0, float(Style32.SHEET_WIDTH - 18))
+	var item := TextureRect.new()
+	item.texture = texture
+	item.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	item.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.custom_minimum_size = Vector2(width, roundf(width * float(texture.get_height()) / float(texture.get_width())))
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.content.add_child(item)
+	if caption != "":
+		var label := Style32.label(caption, Style32.DIM, 11)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_hud.content.add_child(label)
+	_rule()
+
+
+func _capacity_view() -> void:
+	_heading("容量轨", "1.2")
+	var cards: Array = _game.catalog.get("documents", {}).get("auxCards", {}).get("cards", [])
+	for card: Dictionary in cards:
+		if str(card.get("boxKind", "")) == "capacity_track":
+			_add_scan(str(card.get("image", "")), str(card.get("name", "")))
+			break
+	for side: String in ["axis", "soviet"]:
+		_kv(_side(side), "%s" % _game.scenario.scenario.setup.railCap[side])
+
+
+func _feedback_view() -> void:
+	_heading("操作反馈", "最近 6 条")
+	if _notice != "":
+		_row(_notice, Style32.ALERT)
+	var history: Array = _game.state.history
+	var start := maxi(0, history.size() - 6)
+	for index in range(history.size() - 1, start - 1, -1):
+		_row(str(history[index]))
+	if _notice == "" and history.is_empty():
+		_row("暂无反馈", Style32.MUTED)
+
+
+func _record_view() -> void:
+	_heading("记录轨与盒")
+	var side: String = _game.actor()
+	var state: Dictionary = _game.state
+	var date := _short_date(_game.board.date)
+	var dates: int = _game.scenario.turnDates.size()
+	var rail: Dictionary = _game.scenario.scenario.setup.railCap
+	var cache: Dictionary = state.get("supplyCaches", {})
+	var dead: Array = state.get("deadPile", [])
+	var cards: Array = _game.catalog.get("documents", {}).get("auxCards", {}).get("cards", [])
+	var box_count := 0
+	for card: Dictionary in cards:
+		if str(card.get("side", "")) in [side, "both"]:
+			box_count += 1
+	var air_in_box := 0
+	for unit: Dictionary in state.units.values():
+		if unit.side == side and unit.kind == "aircraft" and unit.hex == "":
+			air_in_box += 1
+	var drawn: Array[String] = []
+	for item: Dictionary in state.get("formationDraw", []):
+		for formation: String in item.get("formations", []):
+			drawn.append(formation)
+	var rows: Array = [
+		["回合", "T%d · %s" % [int(state.turn), date]],
+		["轨位", "%d/%d" % [int(state.turn), dates]],
+		["天气", "正常飞行" if state.weather.air == "normal" else "受限飞行"],
+		["铁路容量", "轴 %s · 苏 %s" % [rail.axis, rail.soviet]],
+		["缓存 · %s" % _side(side), str(int(cache.get(side, 0)))],
+		["盒 · 名册 · %s" % _side(side), "%d 盒" % box_count],
+		["死亡堆", "%d 枚" % dead.size()],
+		["损毁池", "—"],
+		["编队抽牌", "、".join(drawn) if not drawn.is_empty() else "—"],
+		["空军盒 · %s" % _side(side), "%d 枚" % air_in_box],
+	]
+	for row: Array in rows:
+		_kv(str(row[0]), str(row[1]))
+
+
+func _short_date(text: String) -> String:
+	var parts := text.split("-")
+	if parts.size() != 3:
+		return text
+	return "%d.%d.%d" % [int(parts[0]), int(parts[1]), int(parts[2])]
+
+
+func _reinforcement_status_view() -> void:
+	_heading("增援", _short_date(_game.board.date))
+	var plan: Dictionary = _game.arrival_plan()
+	var pending_demands := 0
+	for demand: Dictionary in plan.demands:
+		if not bool(demand.get("placed", false)):
+			pending_demands += 1
+	var undone := 0
+	for removal: Dictionary in plan.removals:
+		if not bool(removal.done):
+			undone += 1
+	_kv("到达", "%d 项未落位" % pending_demands)
+	_kv("移除", "%d 项未执行" % undone)
+	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(_game.actor(), {})
+	_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
+	_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
+	var record: Dictionary = _game.variable_reinforcement_record(_game.actor())
+	if not record.is_empty():
+		_rule()
+		_row(str(record.get("detail", "")))
+	if _game.state.phase == Phase.REINFORCEMENT and _game.state.pending.is_empty() and _game.state.outcome == "":
+		_add_action("增援表", _show.bind("repl"), true)
+		_add_action("到达投放", _open_arrival)
+		_add_action("重建", _show.bind("rebuild"))
+
+
+func _supply_ledger_view() -> void:
+	_heading("补给账本", "12.6")
+	var caches: Dictionary = _game.state.get("supplyCaches", {})
+	_kv("缓存 · 轴心", str(int(caches.get("axis", 0))))
+	_kv("缓存 · 苏军", str(int(caches.get("soviet", 0))))
+	_rule()
+	for side: String in ["axis", "soviet"]:
+		for dump: Dictionary in _game.state.dumps.values():
+			if dump.side == side and int(dump.tokens) > 0:
+				_kv("%s · %s" % [_side(side), dump.hex], "%d T" % int(dump.tokens))
+	var rows: Array = Supply.groups(_game)
+	if not rows.is_empty():
+		_rule()
+		var unresolved := 0
+		for row: Dictionary in rows:
+			if row.has("unitIds"):
+				unresolved += 1
+		_kv("待处理堆叠", str(unresolved))
+	if _game.state.phase == Phase.SUPPLY and _game.state.pending.is_empty() and _game.state.outcome == "":
+		_add_action("补给阶段", _show.bind("supply"), true)
+
+
+func _victory_view() -> void:
+	_heading("胜利条件", "5.0")
+	var manifest: Dictionary = _game.scenario.manifest
+	var profile := str(manifest.data.get("victoryProfile", "intro"))
+	var config: Dictionary = _game.catalog.get("victoryConfig", {})
+	var control: Dictionary = _game.state.control
+	_kv("剧本", _scenario_title())
+	if profile == "intro":
+		var vhexes: Array = config.get("cities", {}).get("axis", {}).get("Vitebsk", [])
+		var held := 0
+		for hex: String in vhexes:
+			if control.get(hex, "") == "axis":
+				held += 1
+		_kv("维捷布斯克", "%d/%d" % [held, vhexes.size()])
+		_row("大胜：控制 %s" % " 与 ".join(PackedStringArray(vhexes)), Style32.TITLE)
+		_row("小胜：%s 均无法追溯苏军抽象补给" % "、".join(PackedStringArray(vhexes)))
+	else:
+		var listed: Array = config.get("shortListedHexes" if profile == "short" else "listedHexes", [])
+		var counts := {"axis": 0, "soviet": 0}
+		for hex: String in listed:
+			var owner: String = control.get(hex, "")
+			if counts.has(owner):
+				counts[owner] += 1
+		var threshold: Dictionary = config.get("shortFinal" if profile == "short" else "final", {})
+		_kv("目标格", "轴 %d/%s · 苏 %d/%s" % [counts.axis, threshold.get("axis", "—"),
+			counts.soviet, threshold.get("soviet", "—")])
+		for side: String in ["axis", "soviet"]:
+			var cities: Dictionary = config.get("cities", {}).get(side, {})
+			var parts: Array[String] = []
+			for city: String in cities:
+				var all_held := true
+				for hex: String in cities[city]:
+					if control.get(hex, "") != side:
+						all_held = false
+						break
+				parts.append("%s%s" % [city, "✓" if all_held else "·"])
+			_row("%s：%s" % [_side(side), "  ".join(parts)], Style32.DIM)
+		if profile == "standard" and _game.board.date >= str(config.get("decisiveFrom", "")):
+			var decisive: Dictionary = config.get("decisive", {})
+			_kv("决胜线", "轴 %s · 苏 %s" % [decisive.get("axis", "—"), decisive.get("soviet", "—")])
+	var outcome := str(_game.state.outcome)
+	if outcome != "":
+		_rule()
+		var labels := {"major": "轴心方大胜", "minor": "轴心方小胜", "axis": "轴心方胜", "soviet": "苏军胜", "draw": "平局"}
+		_kv("结果", str(labels.get(outcome, outcome)))
 
 
 func _boxes_drawer() -> void:
@@ -806,6 +1174,15 @@ func _boxes_drawer() -> void:
 	var side := _action.get_slice("-", 1)
 	var labels := {"air": "空军盒", "dead": "死亡堆", "offmap": "地图外盒"}
 	_heading(_side(side) + labels[kind], "1.4" if kind != "dead" else "")
+	var box_kind: String = str({"air": "air_box", "dead": "dead_pile", "offmap": "offboard"}.get(kind, ""))
+	var cards: Array = _game.catalog.get("documents", {}).get("auxCards", {}).get("cards", [])
+	var card := {}
+	for entry: Dictionary in cards:
+		if str(entry.get("boxKind", "")) == box_kind and str(entry.get("side", "")) == side:
+			card = entry
+			break
+	if not card.is_empty():
+		_add_scan(str(card.get("image", "")), str(card.get("name", "")))
 	var units: Array = []
 	match kind:
 		"air":
@@ -992,9 +1369,27 @@ func _roll_variable_repl() -> void:
 	_render()
 
 
+func _reinforcement_tabs(active: String) -> void:
+	var entries: Array = [
+		["增援表", "repl", _show.bind("repl")],
+		["到达投放", "arrival", _open_arrival],
+		["特殊补员", "special", _show.bind("special")],
+		["重建", "rebuild", _show.bind("rebuild")],
+		["慢动员", "slow", _show.bind("slow")],
+	]
+	for entry: Array in entries:
+		var key := str(entry[1])
+		var button := Style32.button(str(entry[0]), entry[2], key == active)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 26
+		button.add_theme_font_size_override("font_size", 10)
+		_hud.tabs.add_child(button)
+
+
 func _variable_drawer() -> void:
 	var side: String = _game.actor()
-	_heading("可变增援", "1.6b")
+	_heading("增援与编制", "1.6 / 13.5")
+	_reinforcement_tabs("repl")
 	_kv("执行方", _side(side))
 	var record: Dictionary = _game.variable_reinforcement_record(side)
 	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(side, {})
@@ -1013,8 +1408,6 @@ func _variable_drawer() -> void:
 				_add_action("返回", _show.bind("repl"))
 			else:
 				_add_action("放置 SP", _show.bind("variable-supply"), true)
-	_add_action("特殊补员", _show.bind("special"))
-	_add_action("重建", _show.bind("rebuild"))
 	_add_action("本阶段", _show.bind(""), false)
 
 
@@ -1034,7 +1427,8 @@ func _unit_piece(unit: Dictionary) -> Dictionary:
 
 func _special_drawer() -> void:
 	var side: String = _game.actor()
-	_heading("特殊补员", "1.6c")
+	_heading("增援与编制", "1.6c")
+	_reinforcement_tabs("special")
 	var status: Dictionary = _game.special_replacement_status(side)
 	var choice: Dictionary = status.choice
 	if not choice.is_empty():
@@ -1111,7 +1505,8 @@ func _special_map() -> void:
 
 
 func _slow_drawer() -> void:
-	_heading("慢动员", "2.4")
+	_heading("增援与编制", "2.4")
+	_reinforcement_tabs("slow")
 	var status: Dictionary = _game.mobilization_status("soviet")
 	var has_group := false
 	for army: String in ["30th", "28th", "24th"]:
@@ -1188,7 +1583,8 @@ func _submit_slow_mobilization() -> void:
 
 func _rebuild_drawer() -> void:
 	var side: String = _game.actor()
-	_heading("重建", "13.5")
+	_heading("增援与编制", "13.5")
+	_reinforcement_tabs("rebuild")
 	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(side, {})
 	_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
 	_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
@@ -1361,7 +1757,8 @@ func _arrival_filter(demand: Dictionary) -> String:
 
 func _arrival_drawer() -> void:
 	var data: Dictionary = _game.arrival_plan()
-	_heading("增援到达", str(data.date))
+	_heading("增援与编制", "到达投放  ·  " + str(data.date))
+	_reinforcement_tabs("arrival")
 	var undone: Array = []
 	for index in data.removals.size():
 		if not data.removals[index].done:
@@ -1477,11 +1874,42 @@ func _select_unit(id: String) -> void:
 	var unit: Dictionary = _game.state.units.get(id, {})
 	if unit.is_empty() or not _game.state.pending.is_empty() or _briefing:
 		return
+	if _game.is_setup_open():
+		if unit.side != _game.actor():
+			return
+		_setup_tab = "air" if unit.kind == "aircraft" else ("sp" if unit.kind == "transport" else "units")
+		_setup_unit = "" if _setup_unit == id else id
+		_selected_hex = unit.hex
+		_notice = ""
+		_render()
+		return
+	if _action in INSPECT_ACTIONS:
+		_action = ""
 	_selected_hex = unit.hex
-	_unit_id = id if unit.side == _game.actor() else ""
+	if unit.side != _game.actor():
+		_unit_id = ""
+		_show("unit")
+		return
+	if _unit_id == id and _action == "unit":
+		_unit_id = ""
+		_show("")
+		return
+	_unit_id = id
 	_target = ""
 	_payment_selected = ""
 	_show("unit")
+
+
+func _stack_context(id: String) -> void:
+	if _briefing or _game.state.outcome != "" or not _game.state.pending.is_empty():
+		return
+	var unit: Dictionary = _game.state.units.get(id, {})
+	if unit.is_empty():
+		return
+	_hud.close_menu()
+	if not _game.is_setup_open():
+		_unit_id = id
+	_context_requested(unit.hex)
 
 
 func _confirm_move() -> void:
@@ -1861,7 +2289,7 @@ func _rule() -> void:
 
 func _grid() -> GridContainer:
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 7
 	grid.add_theme_constant_override("h_separation", 3)
 	grid.add_theme_constant_override("v_separation", 4)
 	_hud.content.add_child(grid)
@@ -1873,7 +2301,7 @@ func _tile(parent: Control, piece: Dictionary, selected: bool, action := Callabl
 	tile.flat = true
 	tile.piece = piece
 	tile.selected = selected
-	tile.custom_minimum_size = Vector2(36, 36)
+	tile.custom_minimum_size = Vector2.ONE * 40
 	var library: Dictionary = _game.catalog.aircraft if piece.kind == "aircraft" else _game.catalog.groundUnits
 	tile.definition = library.get(piece.get("definitionId", ""), {})
 	tile.tooltip_text = piece.name

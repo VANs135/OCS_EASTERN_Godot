@@ -11,6 +11,7 @@ const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const CombatTerrain := preload("res://scripts/rules/series/combat_terrain.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
+const CombatLedger := preload("res://works/smolensk/runtime/combat_ledger.gd")
 
 
 static func declare(game: RefCounted, ids: Array, hex: String) -> Dictionary:
@@ -35,7 +36,7 @@ static func declare(game: RefCounted, ids: Array, hex: String) -> Dictionary:
 		return Result.failure("smolensk:combat-participants", "须选择邻接攻方和有守军的目标")
 	var attack_cost := 0
 	for unit: Dictionary in attackers:
-		attack_cost += int(unit.steps)
+		attack_cost += CombatSupply.attack_supply_cost(unit)
 	var defense_cost := CombatSupply.defensive_supply_cost(defenders)
 	return Result.success({"hex": hex, "attackers": attackers, "defenders": defenders,
 		"attackCost": attack_cost, "defenseCost": defense_cost,
@@ -57,6 +58,15 @@ static func candidate(game: RefCounted, id: String, target: String) -> bool:
 	return not unit.is_empty() and _can_attack(game, unit, target)
 
 
+## 战斗面板宣布步的只读预览：不消耗补给、不掷骰，仅按当前参战与守方补给选择给出地形列和战力。
+static func preview(game: RefCounted, ids: Array, hex: String, defense_supplied: bool) -> Dictionary:
+	var plan := declare(game, ids, hex)
+	if not plan.ok:
+		return plan
+	var computed := _strengths(game, plan.value, defense_supplied)
+	return Result.success({"attack": computed.attack, "defense": computed.defense, "category": computed.category})
+
+
 static func _can_attack(game: RefCounted, unit: Dictionary, target: String) -> bool:
 	if unit.side != game.actor() or unit.hex == "" or not unit.get("attackCapable", false):
 		return false
@@ -68,12 +78,18 @@ static func _can_attack(game: RefCounted, unit: Dictionary, target: String) -> b
 
 
 static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, defense_sp: String,
-		attacker_lead: String, defender_lead: String) -> Dictionary:
+		attacker_lead: String, defender_lead: String,
+		attack_payments: Array = [], attack_internal: Array = [],
+		defense_payments: Array = [], defense_internal: Array = []) -> Dictionary:
 	var plan := declare(game, ids, hex)
 	if not plan.ok:
 		return plan
 	var setup: Dictionary = plan.value
-	if not _has_id(setup.attackSources, attack_sp) or (defense_sp != "" and not _has_id(setup.defenseSources, defense_sp)):
+	if attack_payments.is_empty() and attack_internal.is_empty():
+		if not _has_id(setup.attackSources, attack_sp):
+			return Result.failure("smolensk:combat-supply", "该战斗补给源不适用于所有参战单位")
+	if defense_payments.is_empty() and defense_internal.is_empty() and defense_sp != "" \
+			and not _has_id(setup.defenseSources, defense_sp):
 		return Result.failure("smolensk:combat-supply", "该战斗补给源不适用于所有参战单位")
 	if not _has_id(setup.attackers, attacker_lead) or not _has_id(setup.defenders, defender_lead):
 		return Result.failure("smolensk:combat-ar", "行动值须由参战单位提供")
@@ -83,21 +99,49 @@ static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, d
 	var table := Crt.load_table()
 	if not table.ok:
 		return table
-	var computed := _strengths(game, setup, defense_sp != "")
+	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty()
+	var computed := _strengths(game, setup, defense_paid)
 	var modifier := int(game.unit_stats(game.state.units[attacker_lead]).ar) 		- int(game.unit_stats(game.state.units[defender_lead]).ar)
 	var hedge := int(game.board.forts.get(hex, {}).get("level", 0))
 	var rolls := Rolls.new(game.state.rng)
 	var report := Outcome.roll_combat(table.value, computed.category, computed.attack, computed.defense, modifier, hedge, rolls)
 	if not report.ok:
 		return report
-	game.spend(attack_sp, setup.attackCost)
-	if defense_sp != "":
-		game.spend(defense_sp, setup.defenseCost)
+	# 通规 §9.5 / §12.4 / §12.10g：攻守补给统一走 combat_supply.gd 的账本与逐单位付款。
+	var attack_rows: Array = attack_payments.duplicate(true)
+	var paid_attack := {}
+	for row: Variant in attack_rows:
+		if row is Dictionary:
+			paid_attack[str(row.get("unitId", ""))] = true
+	if attack_sp != "":
+		for unit: Dictionary in setup.attackers:
+			if attack_internal.has(unit.id) or paid_attack.has(unit.id):
+				continue
+			var cost := CombatSupply.attack_supply_cost(unit)
+			if cost > 0:
+				attack_rows.append({"unitId": unit.id, "dumpId": attack_sp, "tokens": cost})
+	var defense_rows: Array = defense_payments.duplicate(true)
+	if defense_rows.is_empty() and defense_internal.is_empty() and defense_sp != "":
+		defense_rows.append({"dumpId": defense_sp, "tokens": int(setup.defenseCost)})
+	var ledger := CombatLedger.new(game)
+	var attack_result := CombatSupply.attack_with_supply(game.state, ledger, ids, attack_rows, attack_internal)
+	if not attack_result.ok:
+		return attack_result
+	var defender_ids: Array = setup.defenders.map(func(unit: Dictionary): return str(unit.id))
+	var defense_result := CombatSupply.defend_with_supply(game.state, ledger, defender_ids, defense_rows, defense_internal)
+	if not defense_result.ok:
+		return defense_result
+	for id: String in ids:
+		if game.state.units.has(id) and attack_result.value.units.has(id):
+			game.state.units[id] = attack_result.value.units[id]
+	for id: String in defender_ids:
+		if game.state.units.has(id) and defense_result.value.units.has(id):
+			game.state.units[id] = defense_result.value.units[id]
+	ledger.commit()
 	game.state.rng = rolls.rng
 	game.state.pending = report.value.merged(computed)
 	game.state.pending.merge({"hex": hex, "attackers": ids.duplicate(),
-		"defenders": setup.defenders.map(func(unit: Dictionary): return unit.id),
-		"attackerLead": attacker_lead, "defenderLead": defender_lead})
+		"defenders": defender_ids, "attackerLead": attacker_lead, "defenderLead": defender_lead})
 	game._log("%s · 战果 %s" % [hex, report.value.code])
 	return Result.success(game.state.pending)
 

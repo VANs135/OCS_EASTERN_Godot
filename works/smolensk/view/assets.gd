@@ -9,6 +9,12 @@ static func map_texture() -> Texture2D:
 	return _read(MAP_PATH)
 
 
+static func aux_texture(image: String) -> Texture2D:
+	if image.is_empty() or image.get_file() != image:
+		return null
+	return _read("aux-cards/%s" % image)
+
+
 static func counter_texture(unit: Dictionary, definition: Dictionary) -> Texture2D:
 	var images: Dictionary = definition.get("images", {})
 	var flipped: bool = unit.get("moveMode", false) == true

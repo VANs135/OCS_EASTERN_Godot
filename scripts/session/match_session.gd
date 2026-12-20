@@ -14,6 +14,7 @@ const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip
 var _game: RefCounted
 var _record: Dictionary
 var _shown: Dictionary = {}
+var _undo_states: Array = []
 
 
 static func open(seed: int, scenario_id := "") -> Dictionary:
@@ -71,6 +72,7 @@ func dispatch(request: Dictionary) -> Dictionary:
 		return Result.failure("invalid_command_action", "无法识别此操作")
 	var command := {"id": request.get("id", "local:%d" % revision()),
 		"expectedRevision": request.get("revision", revision()), "action": action}
+	var before: Dictionary = _game.state.duplicate(true)
 	var accepted := CommandLog.accept_command(_record, "local", command,
 		func(next: Dictionary, _seat: String, order: Dictionary) -> Dictionary:
 			_game.state = next
@@ -79,10 +81,31 @@ func dispatch(request: Dictionary) -> Dictionary:
 	if not accepted.ok:
 		_game.state = _record.state
 		return accepted
+	var duplicate: bool = bool(accepted.value.get("duplicate", false))
 	_record = accepted.value.record
 	_game.state = _record.state
+	if not duplicate:
+		_undo_states.append(before)
+		if _undo_states.size() > 30:
+			_undo_states.pop_front()
 	_shown = project()
 	return Result.success(view())
+
+
+func can_undo() -> bool:
+	return not _undo_states.is_empty()
+
+
+## 本地热座撤回上一条命令：恢复命令前局面并重建命令日志。
+func undo() -> bool:
+	if _undo_states.is_empty():
+		return false
+	_game.state = _undo_states.pop_back()
+	if _game.has_method("clear_caches"):
+		_game.clear_caches()
+	_record = CommandLog.create_record(_game.state.duplicate(true))
+	_shown = project()
+	return true
 
 
 func _run(action: Dictionary) -> Dictionary:

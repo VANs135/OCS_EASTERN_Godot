@@ -133,6 +133,10 @@ func mode_state(unit: Dictionary) -> Dictionary:
 	return {"face": unit.get("mode", "combat"), "marker": marker, "released": unit.get("released", false)}
 
 
+func clear_caches() -> void:
+	_range_cache.clear()
+
+
 func move_budget(unit: Dictionary) -> float:
 	return Activity.allowance(unit, state.phase)
 
@@ -774,44 +778,53 @@ func _pay_barrage(cost: int, target_hex: String, firing_unit_id := "") -> Dictio
 	return Result.success(true)
 
 
-func _apply_barrage_code(code: String, target: String, enemy: String) -> Dictionary:
-	var report := {"code": code, "stepLosses": 0, "dg": false, "destroyed": []}
-	if code == "" or code == "-":
-		return report
-	var half := code.contains("1/2")
-	var dg := code.contains("DG")
-	var fixed := 0
-	if not half and not dg and code.is_valid_int():
-		fixed = int(code)
-	if dg:
-		if not state.has("dg"):
-			state["dg"] = {}
-		state.dg[target] = enemy
-		report.dg = true
-	var steps := fixed
-	if half:
+func _apply_barrage_code(code: String, target: String, enemy: String, kind := "artillery",
+		hedgehog_level := 0, has_spotter := true) -> Dictionary:
+	var facts := {"kind": kind, "hedgehogLevel": hedgehog_level, "hasSpotter": has_spotter}
+	var parsed := BarrageResolution.outcome_code(code, facts)
+	if parsed.ok and bool(parsed.value.needsHalfDie):
 		var die := _roll_dice(1)
-		if not die.is_empty() and int(die[0]) % 2 == 1:
-			steps = 1
-	if steps > 0:
-		var victims: Array = units_at(target).filter(func(unit: Dictionary): return unit.side == enemy and unit.get("combat", false))
-		for victim: Dictionary in victims:
-			if steps <= 0:
+		facts["halfDie"] = int(die[0]) if not die.is_empty() else 1
+		parsed = BarrageResolution.outcome_code(code, facts)
+	if not parsed.ok:
+		return parsed
+	var outcome: Dictionary = parsed.value
+	var report: Dictionary = {"code": code, "stepLosses": 0, "dg": false, "destroyed": [], "outcome": outcome}
+	var remaining := int(outcome.stepLosses)
+	if remaining > 0:
+		var ids: Array = units_at(target).filter(func(unit: Dictionary):
+			return unit.side == enemy and unit.get("combat", false)).map(func(unit: Dictionary):
+			return str(unit.id))
+		while remaining > 0:
+			var took := false
+			for id: String in ids:
+				if remaining <= 0:
+					break
+				if not state.units.has(id):
+					continue
+				var victim: Dictionary = state.units[id]
+				var current := int(victim.get("steps", 0))
+				if current <= 0:
+					continue
+				victim["steps"] = current - 1
+				victim["stepsLost"] = int(victim.get("stepsLost", 0)) + 1
+				remaining -= 1
+				report.stepLosses += 1
+				took = true
+				if int(victim.steps) <= 0:
+					victim["destroyedByEnemy"] = true
+					state.units.erase(id)
+					state.deadPile.append(victim.duplicate(true))
+					report.destroyed.append(id)
+				else:
+					victim["reduced"] = true
+			if not took:
 				break
-			var current := int(victim.get("steps", 1))
-			current -= 1
-			steps -= 1
-			report.stepLosses += 1
-			if current <= 0:
-				victim["destroyedByEnemy"] = true
-				victim["destroyedByEnemy"] = true
-				state.units.erase(victim.id)
-				state.deadPile.append(victim.duplicate(true))
-				report.destroyed.append(victim.id)
-			else:
-				victim["steps"] = current
-				victim["reduced"] = true
-	return report
+	# 通规 5.10a：DG 落到该格全部敌方战斗单位，而不是只记一个格级标记。
+	if bool(outcome.dg):
+		Modes.disorganize_hex(state.units, target, enemy)
+		report.dg = true
+	return Result.success(report)
 
 
 func execute_air_mission(kind: String, plane_ids: Array, target: String) -> Dictionary:
@@ -838,7 +851,11 @@ func execute_air_mission(kind: String, plane_ids: Array, target: String) -> Dict
 		if dice.is_empty():
 			return Result.failure("smolensk:barrage-dice", "无法掷骰")
 		var outcome: String = str(table.grid[int(dice[0]) + int(dice[1]) - 2][column])
-		var report := _apply_barrage_code(outcome, target, Phase.other_side(side))
+		var applied := _apply_barrage_code(outcome, target, Phase.other_side(side), "air",
+			int(board.forts.get(target, {}).get("level", 0)), true)
+		if not applied.ok:
+			return applied
+		var report: Dictionary = applied.value
 		report["strength"] = strength
 		report["column"] = column
 		report["dice"] = dice
@@ -914,7 +931,11 @@ func artillery_barrage(unit_ids: Array, target: String) -> Dictionary:
 		return paid
 	var dice := _roll_dice(2)
 	var outcome: String = str(table.grid[int(dice[0]) + int(dice[1]) - 2][column])
-	var report := _apply_barrage_code(outcome, target, Phase.other_side(side))
+	var applied := _apply_barrage_code(outcome, target, Phase.other_side(side), "artillery",
+		int(board.forts.get(target, {}).get("level", 0)), true)
+	if not applied.ok:
+		return applied
+	var report: Dictionary = applied.value
 	report["strength"] = strength
 	report["column"] = column
 	report["dice"] = dice

@@ -102,6 +102,7 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		"railCapRemaining": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
 			"soviet": int(setup.get("railCap", {}).get("soviet", 0))},
 		"railHeads": setup.get("railheads", {}).get("hexes", []).duplicate(),
+		"extenders": [],
 		"constructionMarkers": int(setup.get("constructionMarkers", 0))})
 
 

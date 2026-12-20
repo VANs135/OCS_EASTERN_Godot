@@ -8,6 +8,9 @@ const FireSupport := preload("res://works/smolensk/rules/fire_support.gd")
 const Cache := preload("res://works/smolensk/rules/supply_cache.gd")
 const Tables := preload("res://scripts/rules/series/table_loader.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
+const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
+const CombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
+const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -19,6 +22,9 @@ static func run(ctx: Dictionary) -> void:
 	_retreat(opened.value, expect)
 	_forage(Match.start(42).value, expect)
 	_air(Match.start(42).value, expect)
+	_barrage_outcome(Match.start(42).value, expect)
+	_combat_ledger(Match.start(42).value, expect)
+	_supply_extenders(Match.start(42).value, expect)
 	var table := Tables.load_table("barrage", [Crt.series_table_dir()], "OCS v4.3 §10.0")
 	expect.call(table.ok, "火力缓存使用通规轰炸表")
 	if not table.ok:
@@ -120,6 +126,117 @@ static func _forage(game: RefCounted, expect: Callable) -> void:
 	expect.call(game.state.forageUnits.has(selected.hqId) and not _command(session, forage).ok
 		and session.revision() == 1,
 		"覆盖 HQ，禁止同一 HQ 在回合中重复使用")
+
+
+static func _barrage_outcome(game: RefCounted, expect: Callable) -> void:
+	var loss4: Dictionary = BarrageResolution.outcome_code("1/2", {"halfDie": 4})
+	var loss3: Dictionary = BarrageResolution.outcome_code("1/2", {"halfDie": 3})
+	expect.call(loss4.ok and bool(loss4.value.dg) and int(loss4.value.stepLosses) == 1,
+		"1/2 取整骰 4–6 损 1 步并 DG")
+	expect.call(loss3.ok and bool(loss3.value.dg) and int(loss3.value.stepLosses) == 0,
+		"1/2 取整骰 1–3 只 DG")
+	var direct: Dictionary = BarrageResolution.outcome_code("[1/2]", {"hedgehogLevel": 3, "kind": "artillery"})
+	expect.call(direct.ok and bool(direct.value.dg) and not bool(direct.value.needsHalfDie)
+		and int(direct.value.stepLosses) == 0, "等级 ≥3 环形工事内 [1/2] 直接视为 DG")
+	var air_direct: Dictionary = BarrageResolution.outcome_code("[1/2]", {"kind": "air"})
+	expect.call(air_direct.ok and bool(air_direct.value.dg) and not bool(air_direct.value.needsHalfDie),
+		"飞机轰炸 [1/2] 直接视为 DG")
+	var target := ""
+	var victim_id := ""
+	var before := 0
+	for unit: Dictionary in game.state.units.values():
+		if unit.side == "soviet" and unit.get("combat", false) and int(unit.get("steps", 0)) > 0 \
+				and not unit.hex.is_empty() and unit.kind != "aircraft":
+			target = unit.hex
+			victim_id = unit.id
+			before = int(unit.get("stepsLost", 0))
+			break
+	expect.call(target != "", "实盘存在炮击目标格")
+	if target == "":
+		return
+	var hit: Dictionary = game._apply_barrage_code("1", target, "soviet", "artillery", 0, true)
+	expect.call(hit.ok and bool(hit.value.dg) and int(hit.value.stepLosses) == 1
+		and int(hit.value.destroyed.size()) <= 1, "炮击数值结果损 1 步并 DG")
+	var after := before
+	if game.state.units.has(victim_id):
+		after = int(game.state.units[victim_id].get("stepsLost", 0))
+	else:
+		for entry: Variant in game.state.deadPile:
+			if entry is Dictionary and str(entry.get("id", "")) == victim_id:
+				after = int(entry.get("stepsLost", 0))
+	expect.call(after - before == 1, "炮击减步同步写入 stepsLost")
+	expect.call(game.units_at(target).filter(func(unit: Dictionary) -> bool:
+		return unit.side == "soviet" and unit.get("combat", false) and not unit.get("disorganized", false)).is_empty(),
+		"炮击 DG 落到目标格全部战斗单位")
+	var disorg: Dictionary = BarrageResolution.outcome_code("DG")
+	expect.call(disorg.ok and bool(disorg.value.dg) and int(disorg.value.stepLosses) == 0, "DG 结果只置 DG 不损步")
+	expect.call(not bool(BarrageResolution.outcome_code("junk").ok), "无法解析的轰炸结果码被拒绝")
+
+
+static func _combat_ledger(game: RefCounted, expect: Callable) -> void:
+	var defender: Dictionary = {}
+	for unit: Dictionary in game.units_at("19.28"):
+		if unit.side == "soviet" and unit.get("combat", false):
+			defender = unit
+			break
+	var attackers: Array = game.state.units.values().filter(func(unit: Dictionary):
+		return unit.side == "axis" and unit.kind == "ground" and unit.get("attackCapable", false) \
+			and int(unit.get("steps", 0)) > 0)
+	expect.call(not defender.is_empty() and attackers.size() >= 2, "实盘存在两家可分别付款的攻方与守军")
+	if defender.is_empty() or attackers.size() < 2:
+		return
+	var first: Dictionary = attackers[0]
+	var second: Dictionary = attackers[1]
+	first.hex = "19.29"
+	second.hex = "19.29"
+	game.state.phase = "combat"
+	game.state.pending = {}
+	game.state.attacked = {}
+	game.state.dumps["axis:hex:19.29"] = {"side": "axis", "location": "hex", "hex": "19.29", "tokens": 10}
+	game.state.dumps["axis:hex:20.29"] = {"side": "axis", "location": "hex", "hex": "20.29", "tokens": 10}
+	game.state.dumps["soviet:hex:19.28"] = {"side": "soviet", "location": "hex", "hex": "19.28", "tokens": 10}
+	var cost_first := CombatSupply.attack_supply_cost(first)
+	var cost_second := CombatSupply.attack_supply_cost(second)
+	var defense_cost := CombatSupply.defensive_supply_cost([defender])
+	var defenders: Array = [str(defender.id)]
+	var incomplete: Dictionary = LandCombat.roll(game, [first.id, second.id], "19.28", "", "",
+		str(first.id), str(defender.id),
+		[{"unitId": first.id, "dumpId": "axis:hex:19.29", "tokens": cost_first}], [],
+		[{"dumpId": "soviet:hex:19.28", "tokens": defense_cost}], [])
+	expect.call(not incomplete.ok, "缺一枚攻方补给的付款计划被拒")
+	expect.call(int(game.state.dumps["axis:hex:19.29"].tokens) == 10
+		and int(game.state.dumps["axis:hex:20.29"].tokens) == 10
+		and int(game.state.dumps["soviet:hex:19.28"].tokens) == 10,
+		"付款失败不扣任何补给（账本未提交）")
+	var valid: Dictionary = LandCombat.roll(game, [first.id, second.id], "19.28", "", "",
+		str(first.id), str(defender.id),
+		[{"unitId": first.id, "dumpId": "axis:hex:19.29", "tokens": cost_first},
+		 {"unitId": second.id, "dumpId": "axis:hex:20.29", "tokens": cost_second}], [],
+		[{"dumpId": "soviet:hex:19.28", "tokens": defense_cost}], [])
+	expect.call(valid.ok, "逐单位攻击补给与守方付款可分别来自不同补给站 %s" % valid.get("errorMessage", ""))
+	expect.call(int(game.state.dumps["axis:hex:19.29"].tokens) == 10 - cost_first
+		and int(game.state.dumps["axis:hex:20.29"].tokens) == 10 - cost_second
+		and int(game.state.dumps["soviet:hex:19.28"].tokens) == 10 - defense_cost,
+		"攻方逐单位付款与守方整堆付款分别扣到各自补给站")
+
+
+static func _supply_extenders(game: RefCounted, expect: Callable) -> void:
+	var before: RefCounted = game.board.supply_network(game.state, "axis")
+	var remote := ""
+	for hex: String in game.board.area:
+		if not before.has_trace(hex, "leg") and not game.board.cells[hex].has("city"):
+			remote = hex
+			break
+	expect.call(remote != "", "实盘存在仅靠延补队才能连通的远端格")
+	if remote == "":
+		return
+	expect.call(before.trace(remote, "leg").is_empty(), "无延补队时远端格不通补给")
+	var link := {"hex": remote, "range": 999.0, "mobility": "leg"}
+	game.state.extenders = [link]
+	var after: RefCounted = game.board.supply_network(game.state, "axis")
+	expect.call(after.can_connect_extender(link), "补给网络接收状态中的延补队并判定可连接")
+	expect.call(after.has_trace(remote, "leg"), "延补队所在格成为追溯补给源")
+	game.state.extenders = []
 
 
 static func _command(session: RefCounted, action: Dictionary) -> Dictionary:

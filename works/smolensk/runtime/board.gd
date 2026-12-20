@@ -119,7 +119,8 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 			var edge := edge_of(a, b)
 			return edge.get("rail", false) and edge.get("gauge", "broad") == gauge},
 		{"sources": sources, "controlled": controlled, "enemyCombat": enemies.keys(),
-		 "unnegatedEnemyZoc": Zoc.unnegated(raw_zoc, combat_hexes(state, side)), "headquarters": hqs})
+		 "unnegatedEnemyZoc": Zoc.unnegated(raw_zoc, combat_hexes(state, side)), "headquarters": hqs,
+		 "extenders": state.get("extenders", [])})
 
 
 func distance(a: String, b: String) -> int:
