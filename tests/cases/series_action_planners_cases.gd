@@ -15,6 +15,7 @@ const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
+const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -46,6 +47,7 @@ static func run(ctx: Dictionary) -> void:
 	_movement(expect, compare)
 	_supply(expect, compare)
 	_air_mission(expect, compare)
+	_combat_plan(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -525,3 +527,51 @@ static func _air_mission(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 制空扫荡须以敌基地与激活敌机为对象")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 空军任务规划不直接修改对局状态")
+
+
+static func _combat_plan(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["attacked"] = {}
+	state["pending"] = {}
+	state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "lastAttack": "", "bracketed": false}
+	state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "bracketed": false}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["actor"] = "axis"
+	context["definitions"] = {"inf": {"id": "inf",
+		"factors": {"combat": {"attack": 3, "defense": 4}},
+		"classes": {"combatClass": "other"}}}
+	context["board"]["cells"] = {"A": {"terrainsPresent": ["Clear"]}, "B": {"terrainsPresent": ["Clear"]},
+		"C": {"terrainsPresent": ["Clear"]}}
+	context["board"]["features"] = {"Clear": {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 1]}}}}
+	context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	context["unitStats"] = func(_unit: Dictionary) -> Dictionary: return {"canAttack": true, "ar": 2}
+	context["modeState"] = func(unit: Dictionary) -> Dictionary:
+		return {"face": str(unit.get("mode", "combat")), "marker": null, "released": false}
+	context["paymentSources"] = func(_unit: Dictionary, _tokens: int, _purpose: String) -> Array:
+		return [{"id": "d1"}]
+	expect.call(CombatActions.candidate(context, "att", "B"),
+		"通规动作 · 邻接可攻击单位可作为战斗候选")
+	expect.call(not CombatActions.candidate(context, "att", "C"),
+		"通规动作 · 非邻接目标不得宣布战斗")
+	var declared := CombatActions.declare(context, ["att"], "B")
+	expect.call(declared.ok, "通规动作 · 夹具可宣布地面战斗")
+	if declared.ok:
+		compare.call(int(declared.value.attackCost), 4, "通规动作 · 攻方战斗补给按存活 RE 计")
+		compare.call(int(declared.value.defenseCost), 2, "通规动作 · 守方整堆超过 1 RE 付 2T")
+		compare.call((declared.value.attackSources as Array).size(), 1, "通规动作 · 战斗补给来源取参战单位共同可用源")
+	var preview := CombatActions.preview(context, ["att"], "B", true)
+	expect.call(preview.ok, "通规动作 · 战斗预览可给出地形列与战力")
+	if preview.ok:
+		compare.call(float(preview.value.attack), 3.0, "通规动作 · 攻方战力按印刷攻击值与地形倍率")
+		compare.call(float(preview.value.defense), 3.0, "通规动作 · 守方战力按印刷值与守方倍率")
+		compare.call(str(preview.value.category), "Open", "通规动作 · 战斗地形列取目标格地形")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 地面战斗宣布与预览不直接修改对局状态")

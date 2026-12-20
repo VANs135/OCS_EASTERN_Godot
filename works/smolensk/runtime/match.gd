@@ -1558,6 +1558,9 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"needsFuel": func(unit: Dictionary, side: String) -> bool: return Fuel.needs_fuel(unit, side),
 		"moveBudget": Callable(self, "move_budget"),
 		"movementSurcharge": Callable(self, "_trainbusting_surcharge"),
+		"unitStats": Callable(self, "unit_stats"),
+		"modeState": Callable(self, "mode_state"),
+		"paymentSources": Callable(self, "payment_sources"),
 		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
 			if not supply_cache.has(side):
 				supply_cache[side] = board.supply_network(state, side)
@@ -1567,6 +1570,7 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 			"area": board.area,
 			"cells": board.cells,
 			"neighbors": board.neighbors,
+			"features": board.features,
 			"edgeOf": Callable(board, "edge_of"),
 			"distance": Callable(board, "distance"),
 			"cost": Callable(board, "cost"),

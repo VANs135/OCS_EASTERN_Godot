@@ -12,69 +12,20 @@ const CombatTerrain := preload("res://scripts/rules/series/combat_terrain.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
 const CombatLedger := preload("res://works/smolensk/runtime/combat_ledger.gd")
+const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 
 
 static func declare(game: RefCounted, ids: Array, hex: String) -> Dictionary:
-	var state: Dictionary = game.state
-	if state.phase not in [Phase.COMBAT, Phase.EXPLOITATION] or not state.pending.is_empty():
-		return Result.failure("smolensk:combat-window", "当前不可宣布地面战斗")
-	if not game.board.area.has(hex) or state.attacked.has(state.phase + ":" + hex):
-		return Result.failure("smolensk:combat-target", "该格在活动范围外或本阶段已被攻击")
-	var attackers: Array = []
-	var seen := {}
-	for id: String in ids:
-		var unit: Dictionary = state.units.get(id, {})
-		if unit.is_empty() or seen.has(id) or not _can_attack(game, unit, hex):
-			return Result.failure("smolensk:combat-attacker", "名单中含不可参战或重复单位")
-		seen[id] = true
-		attackers.append(unit)
-	var defenders: Array = []
-	for unit: Dictionary in game.units_at(hex):
-		if unit.side != game.actor() and unit.get("combat", false):
-			defenders.append(unit)
-	if attackers.is_empty() or defenders.is_empty():
-		return Result.failure("smolensk:combat-participants", "须选择邻接攻方和有守军的目标")
-	var attack_cost := 0
-	for unit: Dictionary in attackers:
-		attack_cost += CombatSupply.attack_supply_cost(unit)
-	var defense_cost := CombatSupply.defensive_supply_cost(defenders)
-	return Result.success({"hex": hex, "attackers": attackers, "defenders": defenders,
-		"attackCost": attack_cost, "defenseCost": defense_cost,
-		"attackSources": _common_sources(game, attackers, attack_cost),
-		"defenseSources": _common_sources(game, defenders, defense_cost)})
-
-
-static func _common_sources(game: RefCounted, units: Array, tokens: int) -> Array:
-	var common: Array = game.payment_sources(units[0], tokens, "combat")
-	for unit: Dictionary in units.slice(1):
-		var next: Array = game.payment_sources(unit, tokens, "combat")
-		var ids: Array = next.map(func(row: Dictionary): return row.id)
-		common = common.filter(func(row: Dictionary): return ids.has(row.id))
-	return common
+	return CombatActions.declare(game._action_context(), ids, hex)
 
 
 static func candidate(game: RefCounted, id: String, target: String) -> bool:
-	var unit: Dictionary = game.state.units.get(id, {})
-	return not unit.is_empty() and _can_attack(game, unit, target)
+	return CombatActions.candidate(game._action_context(), id, target)
 
 
 ## 战斗面板宣布步的只读预览：不消耗补给、不掷骰，仅按当前参战与守方补给选择给出地形列和战力。
 static func preview(game: RefCounted, ids: Array, hex: String, defense_supplied: bool) -> Dictionary:
-	var plan := declare(game, ids, hex)
-	if not plan.ok:
-		return plan
-	var computed := _strengths(game, plan.value, defense_supplied)
-	return Result.success({"attack": computed.attack, "defense": computed.defense, "category": computed.category})
-
-
-static func _can_attack(game: RefCounted, unit: Dictionary, target: String) -> bool:
-	if unit.side != game.actor() or unit.hex == "" or not unit.get("attackCapable", false):
-		return false
-	if unit.get("lastAttack", "") == game.state.phase or not game.board.neighbors_of(unit.hex).has(target):
-		return false
-	if game.state.phase == Phase.EXPLOITATION and not unit.get("exploit", false) and not unit.get("released", false):
-		return false
-	return game.unit_stats(unit).canAttack and game.board.cost(unit.hex, target, unit.mobility) != null
+	return CombatActions.preview(game._action_context(), ids, hex, defense_supplied)
 
 
 static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, defense_sp: String,
@@ -100,7 +51,7 @@ static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, d
 	if not table.ok:
 		return table
 	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty()
-	var computed := _strengths(game, setup, defense_paid)
+	var computed := CombatActions.strengths(game._action_context(), setup, defense_paid)
 	var modifier := int(game.unit_stats(game.state.units[attacker_lead]).ar) 		- int(game.unit_stats(game.state.units[defender_lead]).ar)
 	var hedge := int(game.board.forts.get(hex, {}).get("level", 0))
 	var rolls := Rolls.new(game.state.rng)
@@ -148,53 +99,6 @@ static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, d
 
 static func _has_id(rows: Array, id: String) -> bool:
 	return rows.any(func(row: Dictionary): return row.id == id)
-
-
-static func _strengths(game: RefCounted, setup: Dictionary, defense_supplied: bool) -> Dictionary:
-	var min_odds := INF
-	var selected := {}
-	for feature: String in game.board.cells[setup.hex].terrainsPresent:
-		var category: String = game.board.features[feature].combatLine
-		var attack := 0.0
-		var defense := 0.0
-		for unit: Dictionary in setup.attackers:
-			attack += _strength(game, unit, feature, setup.hex, true, true)
-		for unit: Dictionary in setup.defenders:
-			defense += _strength(game, unit, feature, setup.hex, false, defense_supplied)
-		var odds: float = attack / defense if defense > 0 else INF
-		if selected.is_empty() or odds < min_odds or (odds == min_odds and
-				["Open", "Close", "Very Close", "Extr Close"].find(category) >
-				["Open", "Close", "Very Close", "Extr Close"].find(selected.category)):
-			min_odds = odds
-			selected = {"attack": attack, "defense": defense, "category": category}
-	return selected
-
-
-static func _strength(game: RefCounted, unit: Dictionary, feature: String, hex: String,
-		attacking: bool, supplied: bool) -> float:
-	var definition: Dictionary = game.catalog.groundUnits[unit.definitionId]
-	var face: Dictionary = definition.factors.get(unit.mode, {})
-	var effect := Modes.ground_mode_effect(game.mode_state(unit))
-	var combat_class := str(definition.classes.get("combatClass", "other"))
-	var row: Dictionary = game.board.features[feature].attack[combat_class]
-	var terrain_mult := _multiplier(row, attacking)
-	if attacking:
-		var crossing: Dictionary = game.board.edge_of(unit.hex, hex)
-		var river: String = crossing.get("river", "")
-		if river != "":
-			var river_name: String = {"minor": "Minor River", "major": "Major River", "lake": "Lake/Blocked"}[river]
-			terrain_mult *= _multiplier(game.board.features[river_name].attack[combat_class], true)
-	var printed := 0.0 if unit.bracketed else float(face.get("attack", 0))
-	return CombatTerrain.strength({"attacking": attacking, "printedRe": unit.printedRe, "stepsLost": unit.stepsLost,
-		"strength": printed, "attackFactor": effect.attackFactor, "defenseFactor": effect.defenseFactor,
-		"supplied": supplied, "outOfSupply": unit.get("outOfSupply", false), "combatClass": combat_class},
-		{}) * terrain_mult
-
-
-static func _multiplier(row: Dictionary, attacking: bool) -> float:
-	if row.kind != "multiplier" or (row.attackerOnly and not attacking):
-		return 1.0
-	return float(row.mult[0]) / float(row.mult[1])
 
 
 ## 结果窗提供吃损或按余下选项撤退。连队的第一步由行动值单位承担。
