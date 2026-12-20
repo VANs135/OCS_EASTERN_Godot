@@ -1,0 +1,236 @@
+extends RefCounted
+
+## L1 通规动作规划器夹具测试：不加载任何作品数据或作品运行时。
+## 证明规划器只读 context、返回 patch，并且不依赖斯摩棱斯克实现即可完成规则落盘。
+
+const Result := preload("res://scripts/core/result.gd")
+const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
+const TransportActions := preload("res://scripts/rules/series/actions/transport_points_actions.gd")
+const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
+const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
+const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
+const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var compare: Callable = ctx.compare
+	_transport_points(expect, compare)
+	_extenders(expect, compare)
+	_rail(expect, compare)
+	_airbase(expect, compare)
+	_modes(expect, compare)
+
+
+static func _base_state() -> Dictionary:
+	return {
+		"phase": "movement", "phasing": "axis", "outcome": "", "pending": {},
+		"turn": 2, "units": {}, "dumps": {"d1": {"side": "axis", "location": "hex",
+			"hex": "A", "tokens": 6}},
+		"spent": {}, "markers": [], "airBases": [], "airBaseLedger": {},
+		"convertedRailEdges": {}, "railConvertedThisPhase": {"axis": 0, "soviet": 0},
+		"railCapRemaining": {"axis": 5.0, "soviet": 0.0},
+	}
+
+
+static func _context(state: Dictionary, edges := {}) -> Dictionary:
+	var context := {
+		"state": state,
+		"actor": "axis",
+		"definitions": {
+			"tp": {"id": "tp", "noncombatKind": "transport_point"},
+			"ext-truck": {"id": "ext-truck", "noncombatKind": "supply_extender"},
+			"inf": {"id": "inf", "factors": {"combat": {"ma": 4}, "move": {"ma": 6}},
+				"mobilityByFace": {"combat": "leg", "move": "leg"}},
+		},
+		"board": {
+			"area": {"A": true, "B": true, "C": true},
+			"cells": {"A": {"city": true}, "B": {}, "C": {"city": true}},
+			"neighbors": {"A": ["B"], "B": ["A", "C"], "C": ["B"]},
+			"edgeOf": func(a: String, b: String) -> Dictionary:
+				return edges.get(ActionSupport.edge_key(a, b), {}),
+			"distance": func(a: String, b: String) -> int: return 0 if a == b else 1,
+		},
+		"railGauge": func(side: String) -> String:
+			return "standard" if side == "axis" else "broad",
+		"normalizeHex": func(raw: String) -> String: return raw,
+		"nextUnitId": func(prefix: String, reserved: Dictionary) -> String:
+			var index := 1
+			while state.units.has("%s-%d" % [prefix, index]) \
+					or reserved.has("%s-%d" % [prefix, index]):
+				index += 1
+			return "%s-%d" % [prefix, index],
+		"makeTransportPoint": func(_side: String, kind: String, points: int, hex: String,
+				id: String) -> Dictionary:
+			return {"id": id, "definitionId": "tp", "name": "%d TP" % points,
+				"kind": "transport", "side": "axis", "hex": hex, "transportPoints": points,
+				"cargo": 0, "allowance": 40.0, "mobility": "leg" if kind == "wagon" else "wheel",
+				"transportKind": kind, "combat": false, "fueled": true, "mode": "combat"},
+		"makeExtender": func(_side: String, kind: String, hex: String, id: String,
+				split_points: Array) -> Dictionary:
+			return {"id": id, "definitionId": "ext-truck", "name": "Extender",
+				"side": "axis", "hex": hex, "kind": "transport", "combat": false,
+				"allowance": 20.0, "mobility": "wheel", "transportPoints": 0, "cargo": 0,
+				"transportKind": kind, "splitPoints": split_points.duplicate()},
+		"resizeTransportPoint": func(unit: Dictionary, points: int) -> Dictionary:
+			var copy: Dictionary = unit.duplicate(true)
+			copy["transportPoints"] = points
+			return copy,
+	}
+	return context
+
+
+static func _tp(id: String, points: int, hex := "A", cargo := 0) -> Dictionary:
+	return {"id": id, "definitionId": "tp", "name": "%s TP" % id, "kind": "transport",
+		"side": "axis", "hex": hex, "transportPoints": points, "cargo": cargo,
+		"allowance": 40.0, "mobility": "wheel", "transportKind": "truck",
+		"combat": false, "fueled": true, "mode": "combat"}
+
+
+static func _transport_points(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.units["tp4"] = _tp("tp4", 4)
+	var before := state.duplicate(true)
+	var context := _context(state)
+	var loaded := TransportActions.plan_load(context, "tp4")
+	expect.call(loaded.ok, "通规动作 · 夹具运输点可装载")
+	if loaded.ok:
+		var patch: Dictionary = loaded.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 0, "通规动作 · 装载只把补给站减少写入 patch")
+		compare.call(int(patch.unitUpserts.tp4.cargo), 6, "通规动作 · 装载货载写入 patch")
+		compare.call(float(patch.stateSets.spent.tp4), 4.0, "通规动作 · 装载耗 10% MA 写入 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 装载规划不直接修改对局状态")
+	var split_state := _base_state()
+	split_state.units["tp2"] = _tp("tp2", 2, "A", 5)
+	var split_before := split_state.duplicate(true)
+	var split := TransportActions.plan_split(_context(split_state), "tp2")
+	expect.call(split.ok, "通规动作 · 夹具运输点可拆分")
+	if split.ok:
+		var patch: Dictionary = split.value.patch
+		compare.call((patch.unitUpserts as Dictionary).size(), 2, "通规动作 · 拆分返回两个算子落盘")
+		compare.call(int(patch.unitUpserts.tp2.transportPoints), 1, "通规动作 · 拆分保留原算子 1 点")
+		compare.call(int(patch.unitUpserts[str(split.value.newId)].cargo), 4, "通规动作 · 拆分新算子带走 4T")
+	compare.call(JSON.stringify(split_state) == JSON.stringify(split_before), true,
+		"通规动作 · 拆分规划不直接修改对局状态")
+
+
+static func _extenders(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.units["tp3"] = _tp("tp3", 3)
+	state.units["tp2"] = _tp("tp2", 2)
+	var before := state.duplicate(true)
+	var formed := ExtenderActions.plan_convert(_context(state), ["tp3", "tp2"])
+	expect.call(formed.ok, "通规动作 · 夹具 5 点可组成延补队")
+	if formed.ok:
+		var patch: Dictionary = formed.value.patch
+		var ext_id := str(formed.value.unitId)
+		expect.call(patch.unitUpserts.has(ext_id) and (patch.unitRemoves as Array).size() == 2,
+			"通规动作 · 延补队转换只生成 patch 增删")
+		compare.call(float(patch.stateSets.spent[ext_id]), 10.0, "通规动作 · 延补队半额 MA 写入 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 延补队规划不直接修改对局状态")
+	var ext_state := _base_state()
+	ext_state.units["ext1"] = {"id": "ext1", "definitionId": "ext-truck", "name": "Extender",
+		"side": "axis", "hex": "A", "kind": "transport", "allowance": 20.0,
+		"mobility": "wheel", "transportKind": "truck", "splitPoints": [3, 2]}
+	var flipped := ExtenderActions.plan_split(_context(ext_state), "ext1")
+	expect.call(flipped.ok, "通规动作 · 夹具延补队可翻回运输点数")
+	if flipped.ok:
+		var patch: Dictionary = flipped.value.patch
+		var ids: Array = flipped.value.unitIds
+		expect.call(ids.size() == 2 and str(ids[0]) != str(ids[1]),
+			"通规动作 · 一次翻回的多个运输点编号互不冲突")
+		compare.call(int(patch.unitUpserts[str(ids[0])].transportPoints), 3, "通规动作 · 翻回保留原 3 点面额")
+		compare.call(int(patch.unitUpserts[str(ids[1])].transportPoints), 2, "通规动作 · 翻回保留原 2 点面额")
+
+
+static func _rail(expect: Callable, compare: Callable) -> void:
+	var edges := {
+		"A|B": {"rail": true, "gauge": "standard"},
+		"B|C": {"rail": true, "gauge": "standard"},
+	}
+	var state := _base_state()
+	state.units["r1"] = {"id": "r1", "definitionId": "recon", "name": "Rail Unit",
+		"side": "axis", "hex": "A", "combat": true, "mode": "move", "mobility": "wheel",
+		"printedRe": 1.0, "allowance": 10.0}
+	var before := state.duplicate(true)
+	var context := _context(state, edges)
+	compare.call(RailActions.targets(context, "r1"), ["C"], "通规动作 · 铁路可达目标由可用轨边枚举")
+	var moved := RailActions.plan_transport(context, "r1", "C")
+	expect.call(moved.ok, "通规动作 · 夹具可铁路运输")
+	if moved.ok:
+		var patch: Dictionary = moved.value.patch
+		compare.call(str(patch.unitUpserts.r1.hex), "C", "通规动作 · 铁路落位写入 patch")
+		compare.call(float(patch.stateSets.spent.r1), 10.0, "通规动作 · 铁路运输后定身写入 patch")
+		expect.call(float(patch.stateSets.railCapRemaining.axis) < 5.0,
+			"通规动作 · 铁路运力扣减写入 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 铁路运输规划不直接修改对局状态")
+	var repair_state := _base_state()
+	var repair_context := _context(repair_state, {
+		"A|B": {"rail": true}, "B|C": {"rail": true},
+	})
+	var engineer := {"id": "rr", "side": "axis", "hex": "B", "allowance": 20.0,
+		"ability": ["rail_repair"]}
+	var converted := RailActions.plan_repair_auto_convert(repair_context, engineer, "B")
+	expect.call(converted.ok, "通规动作 · 夹具工兵可自动换轨")
+	if converted.ok:
+		var sets: Dictionary = converted.value.patch.stateSets
+		compare.call((sets.convertedRailEdges as Dictionary).size(), 2, "通规动作 · 换轨只写入两条轨边")
+		compare.call(int(sets.railConvertedThisPhase.axis), 2, "通规动作 · 换轨额度写入 patch")
+	compare.call(repair_state.convertedRailEdges.is_empty(), true,
+		"通规动作 · 换轨规划不直接修改对局状态")
+
+
+static func _airbase(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.dumps = {"d1": {"side": "axis", "location": "hex", "hex": "B", "tokens": 5}}
+	state.units["eng"] = {"id": "eng", "definitionId": "", "name": "Engineer",
+		"side": "axis", "hex": "B", "combat": true, "mode": "combat",
+		"allowance": 4.0, "printedRe": 1.0, "ability": ["engineer"]}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	compare.call(AirbaseActions.options(context, "A", "axis"), ["build"],
+		"通规动作 · 基地施工选项由工兵距离与施工记录决定")
+	var built := AirbaseActions.plan_work(context, "A", "build")
+	expect.call(built.ok, "通规动作 · 夹具可修建空军基地")
+	if built.ok:
+		var patch: Dictionary = built.value.patch
+		var sets: Dictionary = patch.stateSets
+		compare.call(int((sets.airBases as Array)[0].level), 1, "通规动作 · 新建基地 1 级写入 patch")
+		compare.call(int(patch.dumpUpserts.d1.tokens), 1, "通规动作 · 新建基地扣 4T 写入 patch")
+		compare.call(float(sets.spent.eng), 4.0, "通规动作 · 施工工兵定身写入 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 空军基地规划不直接修改对局状态")
+
+
+static func _modes(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.units["inf1"] = {"id": "inf1", "definitionId": "inf", "name": "Inf",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat", "moveMode": false,
+		"allowance": 4.0, "mobility": "leg", "reserve": false, "disorganized": false}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	var flipped := ModeActions.plan_flip(context, "inf1")
+	expect.call(flipped.ok, "通规动作 · 夹具单位可翻至移动面")
+	if flipped.ok:
+		var patch: Dictionary = flipped.value.patch
+		compare.call(str(patch.unitUpserts.inf1.mode), "move", "通规动作 · 翻面模式写入 patch")
+		compare.call(float(patch.unitUpserts.inf1.allowance), 6.0, "通规动作 · 翻面 MA 取印刷面")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 翻面规划不直接修改对局状态")
+	var setup_ctx := _context(state)
+	setup_ctx["setupOpen"] = true
+	var moved := ModeActions.plan_setup_move(setup_ctx, "inf1", "C")
+	expect.call(moved.ok and str(moved.value.patch.unitUpserts.inf1.hex) == "C",
+		"通规动作 · 初设移动只写 patch")
+	var reserve := ModeActions.plan_setup_toggle_reserve(setup_ctx, "inf1")
+	expect.call(reserve.ok and bool(reserve.value.patch.unitUpserts.inf1.reserve),
+		"通规动作 · 初设预备切换只写 patch")
+	var setup_flip := ModeActions.plan_setup_flip(setup_ctx, "inf1")
+	expect.call(setup_flip.ok and str(setup_flip.value.patch.unitUpserts.inf1.mode) == "move",
+		"通规动作 · 初设翻面只写 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 初设规划不直接修改对局状态")

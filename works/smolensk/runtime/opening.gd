@@ -95,15 +95,61 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		"turn": 1, "phasing": side_first, "phase": PhaseOrder.AIRCRAFT_REFIT, "outcome": "",
 		"control": HexControl.seed(catalog.map, controlling, cities.keys(), explicit),
 		"weather": scenario.manifest.setup.firstWeather.duplicate(), "rng": Rng.create_rng_state(seed),
-		"spent": {}, "attacked": {}, "history": [], "pending": {}, "markers": [],
+		"spent": {}, "barraged": {}, "attacked": {}, "history": [], "pending": {}, "markers": [],
 		"setupScheme": setup.duplicate(true),
 		"railCap": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
 			"soviet": int(setup.get("railCap", {}).get("soviet", 0))},
 		"railCapRemaining": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
 			"soviet": int(setup.get("railCap", {}).get("soviet", 0))},
 		"railHeads": setup.get("railheads", {}).get("hexes", []).duplicate(),
+		"convertedRailEdges": _converted_rail_edges(catalog.map,
+			setup.get("convertedAxisRails", {}).get("runs", []), "axis"),
+		"railConvertedThisPhase": {"axis": 0, "soviet": 0},
+		"trainbusting": setup.get("trainbusting", {}).duplicate(true) if setup.has("trainbusting") else {},
 		"extenders": [],
 		"constructionMarkers": int(setup.get("constructionMarkers", 0))})
+
+
+static func _converted_rail_edges(board: Dictionary, runs: Array, side: String) -> Dictionary:
+	var converted := {}
+	if side != "axis":
+		return converted
+	var edges: Dictionary = board.get("printedEdges", {})
+	var neighbors: Dictionary = board.get("neighbors", {})
+	for raw_run: Variant in runs:
+		var parts := str(raw_run).split(" to ", false, 1)
+		if parts.size() != 2:
+			parts = str(raw_run).split("–", false, 1)
+		if parts.size() != 2:
+			continue
+		var start := MapData.normalize_hex(parts[0].strip_edges())
+		var goal := MapData.normalize_hex(parts[1].strip_edges())
+		if start == "" or goal == "" or not neighbors.has(start) or not neighbors.has(goal):
+			continue
+		# 已转换走廊按铁路网最短路径落边；只取印刷轨距轨道。
+		var queue: Array = [start]
+		var parent := {start: ""}
+		while not queue.is_empty():
+			var here: String = queue.pop_front()
+			if here == goal:
+				break
+			for next: String in neighbors.get(here, []):
+				if parent.has(next):
+					continue
+				if not edges.get(MapData.edge_key(here, next), {}).get("rail", false):
+					continue
+				parent[next] = here
+				queue.append(next)
+		if not parent.has(goal):
+			continue
+		var cursor := goal
+		while cursor != start and cursor != "":
+			var prev: String = str(parent.get(cursor, ""))
+			if prev == "":
+				break
+			converted[MapData.edge_key(prev, cursor)] = true
+			cursor = prev
+	return converted
 
 
 static func _is_special_location(entry: Dictionary) -> bool:
@@ -240,11 +286,17 @@ static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dicti
 			"transport_point":
 				var id := "transport-%d" % units.size()
 				var raw := str(entry.get("raw", ""))
-				units[id] = {"id": id, "name": "%s TP" % entry.count, "kind": "transport", "side": side,
-					"hex": hex, "transportPoints": entry.count, "cargo": 0, "allowance": 45.0,
-					"mobility": "wagon" if raw.contains("Wagon") else "truck", "transportKind":
-					"wagon" if raw.contains("Wagon") else "truck",
-					"combat": false, "fueled": true, "mode": "move"}
+				var transport_kind := "wagon" if raw.contains("Wagon") else "truck"
+				var prefix := "ax" if str(entry.side) == "axis" else "su"
+				var points := maxi(1, int(entry.get("count", 1)))
+				var definition: Dictionary = catalog.groundUnits.get("%s-transport-%s-%d" % [prefix, transport_kind, points], {})
+				var face: Dictionary = definition.get("factors", {}).get("combat", {})
+				units[id] = {"id": id, "definitionId": str(definition.get("id", "")),
+					"name": "%s TP" % entry.count, "kind": "transport", "side": side,
+					"hex": hex, "transportPoints": points, "cargo": 0,
+					"allowance": float(face.get("ma", 45.0 if transport_kind == "truck" else 10.0)),
+					"mobility": definition.get("mobilityByFace", {}).get("combat", "wheel" if transport_kind == "truck" else "leg"),
+					"transportKind": transport_kind, "combat": false, "fueled": true, "mode": "combat"}
 			_:
 				return Result.failure("smolensk:opening-kind", "未处理的初设条目 %s" % entry.kind)
 	return Result.success(true)

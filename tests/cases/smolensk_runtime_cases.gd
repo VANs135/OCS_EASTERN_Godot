@@ -70,6 +70,167 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(game.state.outcome in ["major", "minor", "soviet"], "斯摩棱斯克运行 · 胜负由专规判定")
 	expect.call(not game.advance().ok, "斯摩棱斯克运行 · 终局吸收")
 	_forced_supply(expect, compare)
+	_logistics_rail(expect, compare)
+	_airbase_work(expect, compare)
+
+
+static func _airbase_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "斯摩棱斯克运行 · 空军基地施工需剧本1开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.airBaseLedger = {}
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 5}
+	game.state.units["test-eng"] = {"id": "test-eng", "definitionId": "", "name": "Pionier",
+		"kind": "ground", "side": "axis", "hex": "05.27", "combat": true, "attackCapable": true,
+		"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true,
+		"allowance": 4.0, "mobility": "leg", "printedRe": 1.0, "printedSteps": 1, "steps": 1,
+		"ability": ["engineer"], "abilities": []}
+	expect.call(game.airbase_options("05.27", "axis").has("build"), "斯摩棱斯克运行 · 工兵 2 格内可修建空军基地")
+	var built: Dictionary = game.airbase_work("05.27", "build")
+	expect.call(built.ok and not game._base_at_state("05.27").is_empty()
+		and int(game._base_at_state("05.27").level) == 1,
+		"斯摩棱斯克运行 · 修建 1 级空军基地 %s" % built.get("errorMessage", ""))
+	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 1, "斯摩棱斯克运行 · 新建基地耗 4T")
+	compare.call(float(game.state.spent["test-eng"]), 4.0, "斯摩棱斯克运行 · 施工工兵本阶段定身")
+	expect.call(not game.airbase_work("05.27", "build").ok, "斯摩棱斯克运行 · 工兵已动后不能再施工")
+	# 同回合每格一次、降低需 >1 级且免费。
+	game._base_at_state("05.27")["level"] = 2
+	game.state.spent.clear()
+	expect.call(not game.airbase_work("05.27", "reduce").ok, "斯摩棱斯克运行 · 同回合已施工格不能再次改变等级")
+	game.state.airBaseLedger.clear()
+	var reduced: Dictionary = game.airbase_work("05.27", "reduce")
+	expect.call(reduced.ok and int(game._base_at_state("05.27").level) == 1,
+		"斯摩棱斯克运行 · 空军基地降低一级免费")
+	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 1, "斯摩棱斯克运行 · 降低基地不扣 T")
+
+
+static func _test_tp(game: RefCounted, id: String, definition_id: String, hex: String, side: String) -> Dictionary:
+	var definition: Dictionary = game.catalog.groundUnits[definition_id]
+	var kind := "wagon" if str(definition.get("noncombatKind", "")) == "transport_point" \
+		and definition.get("mobilityByFace", {}).get("combat", "") == "leg" else "truck"
+	if str(definition.get("noncombatKind", "")) == "organic_truck":
+		kind = "truck"
+	var unit := {"id": id, "definitionId": definition_id, "name": str(definition.get("vassalName", id)),
+		"kind": "transport", "side": side, "hex": hex,
+		"transportPoints": int(definition.get("noncombatDetails", {}).get("transport", 1)), "cargo": 0,
+		"allowance": float(definition.get("factors", {}).get("combat", {}).get("ma", 45)),
+		"mobility": definition.get("mobilityByFace", {}).get("combat", "wheel"),
+		"transportKind": kind, "combat": false, "fueled": true, "mode": "combat"}
+	game.state.units[id] = unit
+	return unit
+
+
+static func _logistics_rail(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 剧本1可开局供后勤铁路验证")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.spent = {}
+	game.state.outcome = ""
+	# 初设：延补队进补给网络；运输点带定义且马车 MA=10。
+	expect.call(not game.state.convertedRailEdges.is_empty(), "斯摩棱斯克运行 · 剧本1已换轨走廊从初设落边")
+	var initial_extenders: Array = game.state.units.values().filter(
+		func(unit: Dictionary) -> bool: return game.is_extender(unit))
+	expect.call(not initial_extenders.is_empty(), "斯摩棱斯克运行 · 剧本初设含延补队算子")
+	var network: RefCounted = game.board.supply_network(game.state, "axis")
+	expect.call(network != null, "斯摩棱斯克运行 · 初设延补队可进补给网络")
+	var wagon_tp: Dictionary = game.state.units.get("transport-4", {})
+	expect.call(not wagon_tp.is_empty() and wagon_tp.get("definitionId", "") != ""
+		and float(wagon_tp.get("allowance", 0.0)) == 10.0,
+		"斯摩棱斯克运行 · 初设马车运输点带定义且 MA=10")
+	# 装载：同格补给站，付 10% 印值 MA，货载 4T/点。
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 20}
+	var t3 := _test_tp(game, "test-t3", "ax-transport-truck-3", "05.27", "axis")
+	game.state.units.erase("transport-4")
+	game.state.units[t3.id] = t3
+	var loaded_tp: Dictionary = game.transport_load(t3.id)
+	expect.call(loaded_tp.ok and int(loaded_tp.value.loaded) == 12 and int(loaded_tp.value.mp) == 5,
+		"斯摩棱斯克运行 · 运输点装载 12T 付 5MP")
+	compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 8, "斯摩棱斯克运行 · 装载从同格补给站扣 T")
+	expect.call(not game.transport_load(t3.id).ok, "斯摩棱斯克运行 · 满载拒绝再装")
+	# 卸载到空军基地格（19.28）。
+	game.state.airBases.append({"side": "axis", "kind": "hex", "hex": "02.02", "level": 1})
+	t3.hex = "02.02"
+	var unloaded_tp: Dictionary = game.transport_unload(t3.id)
+	expect.call(unloaded_tp.ok and int(unloaded_tp.value.unloaded) == 12, "斯摩棱斯克运行 · 空军基地格可卸载")
+	expect.call(game._dumps_at("02.02", "axis").size() == 1, "斯摩棱斯克运行 · 卸载生成同格补给站")
+	# 合并/拆分守恒。
+	var m3 := _test_tp(game, "test-m3", "ax-transport-truck-3", "02.02", "axis")
+	var m2 := _test_tp(game, "test-m2", "ax-transport-truck-2", "02.02", "axis")
+	m3.cargo = 8
+	var merged: Dictionary = game.transport_merge(m3.id)
+	expect.call(merged.ok and int(game.state.units[m3.id].transportPoints) == 5
+		and int(game.state.units[m3.id].cargo) == 8 and not game.state.units.has(m2.id),
+		"斯摩棱斯克运行 · 同格同型运输点合并为 5 点")
+	var split: Dictionary = game.transport_split(m3.id)
+	expect.call(split.ok and int(game.state.units[m3.id].transportPoints) == 4
+		and int(game.state.units[str(split.value.newId)].transportPoints) == 1
+		and int(game.state.units[m3.id].cargo) + int(game.state.units[str(split.value.newId)].cargo) == 8,
+		"斯摩棱斯克运行 · 运输点拆分点数与货载守恒")
+	# 延补队：5 点空载转为延补队，半额 MA；翻回恢复原面额。
+	var e3 := _test_tp(game, "test-e3", "ax-transport-truck-3", "02.02", "axis")
+	var e2 := _test_tp(game, "test-e2", "ax-transport-truck-2", "02.02", "axis")
+	var formed: Dictionary = game.convert_extenders([e3.id, e2.id])
+	expect.call(formed.ok and game.state.units.has(str(formed.value.unitId)), "斯摩棱斯克运行 · 5 点运输点数组成延补队")
+	if formed.ok:
+		var extender: Dictionary = game.state.units[str(formed.value.unitId)]
+		compare.call(float(extender.allowance), 20.0, "斯摩棱斯克运行 · 卡车延补队印值 MA=20")
+		compare.call(float(game.state.spent[str(formed.value.unitId)]), 10.0, "斯摩棱斯克运行 · 转延补队付半额 MA")
+		game.state.spent.erase(extender.id)
+		var flipped: Dictionary = game.split_extender(extender.id)
+		expect.call(flipped.ok and game.state.units[str(flipped.value.unitIds[0])].transportPoints == 3
+			and game.state.units[str(flipped.value.unitIds[1])].transportPoints == 2,
+			"斯摩棱斯克运行 · 延补队翻回原 3+2 运输点数")
+	# 铁路运输：清空敌军后全图标轨，05.27→02.02。
+	for id: String in game.state.units.keys().duplicate():
+		game.state.units.erase(id)
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	for key: String in game.board.edges:
+		if game.board.edges[key].get("rail", false):
+			game.state.convertedRailEdges[key] = true
+	game.state.railCapRemaining["axis"] = 5.0
+	var r3 := _test_tp(game, "test-r3", "ax-transport-truck-3", "05.27", "axis")
+	var rail_move: Dictionary = game.rail_transport(r3.id, "19.28")
+	expect.call(rail_move.ok, "斯摩棱斯克运行 · 标轨铁路运输 05.27→19.28 %s" % rail_move.get("errorMessage", ""))
+	if rail_move.ok:
+		compare.call(str(game.state.units[r3.id].hex), "19.28", "斯摩棱斯克运行 · 铁路运输实际落位")
+		compare.call(float(game.state.railCapRemaining["axis"]), 2.0, "斯摩棱斯克运行 · 3 点运输点耗 3 铁路运力")
+		compare.call(float(game.state.spent[r3.id]), float(r3.allowance), "斯摩棱斯克运行 · 铁路卸货后不可再移动")
+	expect.call(not game.rail_transport(r3.id, "01.03").ok, "斯摩棱斯克运行 · 非卸货城市拒绝铁路运输")
+	# 轨距转换：铁路修理单位进入铁路格自动换轨，受每阶段 min(4, MA) 限额。
+	game.state.convertedRailEdges.clear()
+	game.state.railConvertedThisPhase = {"axis": 0, "soviet": 0}
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 0}
+	var rr := _test_tp(game, "test-rr", "ax-transport-truck-1", "05.27", "axis")
+	rr["kind"] = "ground"
+	rr["combat"] = true
+	rr["mode"] = "combat"
+	rr["ability"] = ["rail_repair"]
+	rr["allowance"] = 4.0
+	game.state.spent.erase(rr.id)
+	var converted: Dictionary = game.rail_repair_auto_convert(rr, "05.27")
+	expect.call(converted.ok and int(game.state.railConvertedThisPhase["axis"]) > 0,
+		"斯摩棱斯克运行 · 铁路修理单位自动换轨成功 %s" % converted.get("errorMessage", ""))
+	expect.call(not game.rail_repair_auto_convert(rr, "05.27").ok, "斯摩棱斯克运行 · 已是本方轨距时不重复换轨")
 
 
 static func _forced_supply(expect: Callable, compare: Callable) -> void:

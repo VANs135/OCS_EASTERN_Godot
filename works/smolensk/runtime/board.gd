@@ -112,15 +112,32 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 		var hex := MapData.normalize_hex(raw)
 		if is_source(hex, side):
 			sources.append(hex)
+	var extenders: Array = []
+	var converted: Dictionary = state.get("convertedRailEdges", {})
+	for unit: Dictionary in state.units.values():
+		if unit.side != side or unit.hex == "" or unit.get("disorganized", false):
+			continue
+		var definition: Dictionary = definitions.get(unit.get("definitionId"), {})
+		if str(definition.get("noncombatKind", "")) == "supply_extender":
+			extenders.append({"hex": unit.hex, "range": float(unit.get("allowance", 0)),
+				"mobility": unit.get("mobility", "wheel"), "unitId": unit.id})
+	for link: Dictionary in state.get("extenders", []):
+		if str(link.get("side", "")) in ["", side]:
+			extenders.append(link)
 	var gauge: String = MapRules.rail_policy(rules.map, side, date).usableGauge
 	return SupplyNetwork.new({"hasHex": func(hex: String) -> bool: return cells.has(hex), "neighbors": neighbors_of, "traceCost": cost,
 		"detrainable": func(hex: String) -> bool: return cells[hex].has("city"),
 		"railCanTrace": func(a: String, b: String) -> bool:
 			var edge := edge_of(a, b)
-			return edge.get("rail", false) and edge.get("gauge", "broad") == gauge},
+			if not edge.get("rail", false):
+				return false
+			var edge_gauge: String = str(edge.get("gauge", "broad"))
+			if converted.has(MapData.edge_key(a, b)):
+				edge_gauge = "standard"
+			return edge_gauge == gauge},
 		{"sources": sources, "controlled": controlled, "enemyCombat": enemies.keys(),
 		 "unnegatedEnemyZoc": Zoc.unnegated(raw_zoc, combat_hexes(state, side)), "headquarters": hqs,
-		 "extenders": state.get("extenders", [])})
+		 "extenders": extenders})
 
 
 func distance(a: String, b: String) -> int:

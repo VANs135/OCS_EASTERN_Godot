@@ -22,7 +22,9 @@ static func run(ctx: Dictionary) -> void:
 	_retreat(opened.value, expect)
 	_forage(Match.start(42).value, expect)
 	_air(Match.start(42).value, expect)
+	_air_trainbusting(Match.start(42).value, expect)
 	_barrage_outcome(Match.start(42).value, expect)
+	_barrage_interaction(Match.start(42).value, expect)
 	_combat_ledger(Match.start(42).value, expect)
 	_supply_extenders(Match.start(42).value, expect)
 	var table := Tables.load_table("barrage", [Crt.series_table_dir()], "OCS v4.3 §10.0")
@@ -68,6 +70,28 @@ static func _air(game: RefCounted, expect: Callable) -> void:
 		var denied := Air.plan(game, "barrage", [unit.id, unit.id], "19.28")
 		expect.call(not denied.ok, "飞机不能重复编入任务")
 	expect.call(success and short, "实盘空军航程含西缘 30 格，短程飞机被拒")
+
+
+static func _air_trainbusting(game: RefCounted, expect: Callable) -> void:
+	game.advance()
+	var actor: String = game.actor()
+	for unit: Dictionary in game.state.units.values():
+		if unit.kind != "aircraft" or unit.side != actor or unit.get("active", false) != true \
+				or not str(unit.get("hex", "")).is_empty():
+			continue
+		for hex: String in game.board.area:
+			if not Air.plan(game, "trainbusting", [unit.id], hex).ok:
+				continue
+			var executed: Dictionary = game.execute_air_mission("trainbusting", [unit.id], hex)
+			expect.call(executed.ok, "实盘可执行空军运输破坏任务")
+			var placed := false
+			for marker: Dictionary in game.trainbusting_markers():
+				if marker.get("hex") == hex and marker.get("side") == actor and marker.get("cause") == "airMission":
+					placed = true
+			expect.call(placed, "空军运输破坏任务放置运输破坏标记")
+			expect.call(game.state.units[unit.id].get("active", false) == false, "空军任务后飞机转为未激活")
+			return
+	expect.call(false, "实盘存在可执行的空军运输破坏任务")
 
 
 static func _retreat(game: RefCounted, expect: Callable) -> void:
@@ -126,6 +150,56 @@ static func _forage(game: RefCounted, expect: Callable) -> void:
 	expect.call(game.state.forageUnits.has(selected.hqId) and not _command(session, forage).ok
 		and session.revision() == 1,
 		"覆盖 HQ，禁止同一 HQ 在回合中重复使用")
+
+
+static func _barrage_interaction(game: RefCounted, expect: Callable) -> void:
+	game.advance()
+	var move_candidates: Array = game.artillery_candidates()
+	expect.call(not move_candidates.is_empty(), "炮兵候选由射程与轰炸值筛出")
+	var early: Dictionary = game.artillery_barrage_preview([move_candidates[0].id], "00.00")
+	expect.call(not early.ok and early.errorCode == "smolensk:barrage-window", "移动阶段不可执行地面炮击")
+	game.state.phase = "combat"
+	var candidates: Array = game.artillery_candidates()
+	if candidates.is_empty():
+		return
+	var battery: Dictionary = candidates[0]
+	var target := ""
+	var plan: Dictionary = {}
+	for row: Dictionary in candidates:
+		for enemy: Dictionary in game.state.units.values():
+			if enemy.get("side") == "axis" or enemy.get("combat", false) != true or enemy.get("hex", "") == "":
+				continue
+			var preview: Dictionary = game.artillery_barrage_preview([row.id], enemy.hex)
+			if preview.ok:
+				battery = row
+				target = str(enemy.hex)
+				plan = preview.value
+				if plan.sources.size() >= 2:
+					break
+		if not target.is_empty() and plan.get("sources", []).size() >= 2:
+			break
+	expect.call(not target.is_empty() and plan.get("cost", 0) > 0
+		and int(plan.get("initialColumn", -1)) >= 0 and not plan.sources.is_empty(),
+		"炮击预览产出初始列、移位后列、费用与补给来源")
+	if target.is_empty() or plan.sources.is_empty():
+		return
+	var invalid: Dictionary = game.artillery_barrage([battery.id], target, "no-such-source")
+	expect.call(not invalid.ok and invalid.errorCode == "smolensk:barrage-supply"
+		and not game.state.barraged.has(game._barrage_hex_key(target))
+		and not game.state.spent.has(battery.id), "非法补给来源不扣款且不占地格炮击额度")
+	var sources: Array = plan.sources
+	var chosen: Dictionary = sources[-1]
+	var before_tokens := int(chosen.tokens)
+	var fired: Dictionary = game.artillery_barrage([battery.id], target, str(chosen.id))
+	expect.call(fired.ok and str(fired.value.get("source", "")) == str(chosen.id)
+		and game.state.spent.has(battery.id)
+		and game.state.barraged.has(game._barrage_hex_key(target)),
+		"炮击按所选来源付款并占据本阶段该格炮击额度")
+	var after_tokens := int(game.state.dumps[chosen.id].tokens) if game.state.dumps.has(chosen.id) \
+		else int(game.state.units[chosen.id].cargo)
+	expect.call(after_tokens == before_tokens - int(plan.cost), "炮击费用从所选来源扣除")
+	var again: Dictionary = game.artillery_barrage_preview([battery.id], target)
+	expect.call(not again.ok and again.errorCode == "smolensk:barrage-hex", "同阶段同一目标格仅可轰炸一次")
 
 
 static func _barrage_outcome(game: RefCounted, expect: Callable) -> void:

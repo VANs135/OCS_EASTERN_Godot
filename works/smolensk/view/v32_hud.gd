@@ -17,6 +17,7 @@ var content: VBoxContainer
 var actions: HBoxContainer
 var drawer_note: PanelContainer
 var note: Label
+var close_button: Button
 var _drawer_stack: VBoxContainer
 var _hex: PanelContainer
 var _hex_header: Label
@@ -63,6 +64,8 @@ func _build_band() -> void:
 	bar.add_child(strip)
 	advance = Style32.icon("advance", "推进", _request.bind("advance"), Style32.TITLE, true)
 	strip.add_child(advance)
+	_band_icon(strip, "back", "开始台", "menu")
+	strip.add_child(Style32.divider(22))
 	for side: String in ["axis", "soviet"]:
 		var label := "轴心" if side == "axis" else "苏军"
 		var ink := Style32.AXIS if side == "axis" else Style32.SOVIET
@@ -190,7 +193,8 @@ func _build_drawer() -> void:
 	tag = Style32.label("", Style32.MUTED, 11)
 	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(tag)
-	row.add_child(Style32.icon("close", "关闭", _request.bind("close"), Style32.MUTED, false, true))
+	close_button = Style32.icon("close", "关闭", _request.bind("close"), Style32.MUTED, false, true)
+	row.add_child(close_button)
 	tabs = HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 0)
 	_drawer_stack.add_child(tabs)
@@ -303,6 +307,11 @@ func reset_drawer(show: bool, mode: String) -> void:
 		drawer.offset_right = 0
 		drawer.offset_top = 0
 		drawer.offset_bottom = 0
+
+
+func set_drawer_locked(locked: bool) -> void:
+	if close_button != null:
+		close_button.visible = not locked
 
 
 func finish_drawer() -> void:

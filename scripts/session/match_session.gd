@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch"]
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -158,7 +158,7 @@ func _run(action: Dictionary) -> Dictionary:
 				return _game.execute_air_mission(str(action.get("kind", "barrage")), action.get("planeIds", []), str(action.get("target", "")))
 		"artillery-barrage":
 			if _is_string_list(action.get("units", [])):
-				return _game.artillery_barrage(action.get("units", []), str(action.get("target", "")))
+				return _game.artillery_barrage(action.get("units", []), str(action.get("target", "")), str(action.get("source", "")))
 		"arrival-place":
 			if _is_step_count(action.get("index", -1)) and int(action.get("index", -1)) >= 0 and action.get("hex", "") is String and action.get("recordId", "") is String:
 				return _game.arrival_place(int(action.index), str(action.get("hex", "")), str(action.get("recordId", "")), bool(action.get("airBox", false)))
@@ -201,6 +201,36 @@ func _run(action: Dictionary) -> Dictionary:
 		"mobilization-batch":
 			if action.get("army", "") is String and action.get("ids", []) is Array:
 				return _game.unlock_mobilization_batch(str(action.get("army", "")), action.get("ids", []))
+		"transport-load":
+			if action.get("unitId", "") is String:
+				return _game.transport_load(str(action.get("unitId", "")))
+		"transport-unload":
+			if action.get("unitId", "") is String:
+				return _game.transport_unload(str(action.get("unitId", "")))
+		"transport-merge":
+			if action.get("unitId", "") is String:
+				return _game.transport_merge(str(action.get("unitId", "")))
+		"transport-split":
+			if action.get("unitId", "") is String:
+				return _game.transport_split(str(action.get("unitId", "")))
+		"extender-convert":
+			if action.get("ids", []) is Array:
+				return _game.convert_extenders(action.get("ids", []))
+		"extender-split":
+			if action.get("unitId", "") is String:
+				return _game.split_extender(str(action.get("unitId", "")))
+		"rail-transport":
+			if action.get("unitId", "") is String and action.get("hex", "") is String:
+				return _game.rail_transport(str(action.get("unitId", "")), str(action.get("hex", "")))
+		"rail-convert":
+			if action.get("unitId", "") is String and action.get("hex", "") is String:
+				var rail_unit: Dictionary = _game.state.units.get(str(action.get("unitId", "")), {})
+				if rail_unit.is_empty():
+					return Result.failure("invalid_command_action", "单位不存在")
+				return _game.rail_repair_auto_convert(rail_unit, str(action.get("hex", "")))
+		"airbase-work":
+			if action.get("hex", "") is String and action.get("operation", "") is String:
+				return _game.airbase_work(str(action.get("hex", "")), str(action.get("operation", "")))
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 
