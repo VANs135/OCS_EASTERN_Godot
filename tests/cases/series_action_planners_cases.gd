@@ -18,6 +18,7 @@ const AirMissionActions := preload("res://scripts/rules/series/actions/air_missi
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
+const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -55,6 +56,7 @@ static func run(ctx: Dictionary) -> void:
 	_air_refit(expect, compare)
 	_barrage(expect, compare)
 	_air_mission_execute(expect, compare)
+	_ground_move(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -931,3 +933,40 @@ static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
 				"通规动作 · 运输破坏任务后飞机转为未激活")
 		compare.call(JSON.stringify(context.state) == JSON.stringify(after_barrage), true,
 			"通规动作 · 运输破坏任务执行不直接修改对局状态")
+
+
+static func _ground_move(expect: Callable, compare: Callable) -> void:
+	var state := {
+		"kind": "playing", "turn": 3, "cursor": {"turn": 3, "phasing": "axis", "phase": "movement"},
+		"units": {"u1": {"id": "u1", "name": "Rifle", "side": "axis", "hex": "A", "combat": true,
+			"attackCapable": true, "mobility": "leg", "allowance": 6.0, "location": {"kind": "hex", "hex": "A"}}},
+		"control": {}, "groundMoves": [], "dumps": {}, "openingAirbases": {},
+		"groundActivity": {"turn": 3, "phasing": "axis",
+			"phase": "movement", "spent": {}, "airlifted": [], "zocNegated": []},
+	}
+	var board := {
+		"neighbors": {"A": ["B"], "B": ["A", "C"], "C": ["B"]},
+		"inPlay": func(hex: String) -> bool: return hex in ["A", "B", "C"],
+		"settlement": func(hex: String) -> bool: return hex == "C",
+		"cost": func(_state: Dictionary, _unit: Dictionary, _from: String, _to: String) -> Variant: return 1.0,
+	}
+	var before := state.duplicate(true)
+	var planned := GroundMoveActions.plan_move(state, "axis", "u1", "C", board)
+	expect.call(planned.ok, "通规动作 · ground_movement 移动规划成功")
+	if planned.ok:
+		compare.call(planned.value.cost, 2.0, "通规动作 · ground_movement 移动按格计费")
+		var patch: Dictionary = planned.value.patch
+		var moved: Dictionary = patch.unitUpserts.get("u1", {})
+		compare.call(str(moved.get("hex", "")), "C", "通规动作 · 地面移动 patch 写入目的格")
+		compare.call(str(moved.get("location", {}).get("hex", "")), "C", "通规动作 · 地面移动同步 location")
+		var sets: Dictionary = patch.stateSets
+		compare.call(float(sets.get("groundActivity", {}).get("spent", {}).get("u1", -1.0)), 2.0,
+			"通规动作 · 地面活动账本记已花 MP")
+		compare.call(sets.get("groundMoves", []).size(), 1, "通规动作 · 地面移动历史追加一条")
+		compare.call(str(sets.get("control", {}).get("C", "")), "axis", "通规动作 · 经过居民点涂控制")
+		compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+			"通规动作 · ground_movement 规划不直接修改对局状态")
+	var blocked := GroundMoveActions.plan_move(state, "axis", "u1", "X", board)
+	compare.call(blocked.ok, false, "通规动作 · 不可达目标返回失败")
+	if not blocked.ok:
+		compare.call(blocked.errorCode, "move:destination", "通规动作 · 不可达目标错误码")

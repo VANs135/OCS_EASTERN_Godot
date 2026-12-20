@@ -12,6 +12,8 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Setup := preload("res://scripts/rules/series/setup_placement.gd")
 const Counter := preload("res://scripts/data/counter_movement.gd")
 const Movement := preload("res://scripts/rules/series/ground_movement.gd")
+const GroundMove := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
+const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
 
 
@@ -53,8 +55,12 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		"playing":
 			if state.cursor.phase == Phase.MOVEMENT:
 				if action.type == "move-ground":
-					return Movement.move(state, side, str(action.get("unitId", "")),
+					var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 						MapData.normalize_hex(str(action.get("target", ""))), _board(game))
+					if not planned.ok:
+						return planned
+					ActionSupport.apply_patch_to_work(state, planned.value.patch)
+					return Result.success(state)
 				if action.type == "complete-phase":
 					return Movement.finish(state, side)
 			if action.type == "complete-phase":

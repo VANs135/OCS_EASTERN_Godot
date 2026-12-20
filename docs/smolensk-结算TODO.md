@@ -7,10 +7,10 @@
 ## 架构收口（2026-12-20，进行中）
 
 - [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布与执行、飞机整备与盒整备、地面炮击预览/执行/结果码落盘、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（186 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（196 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`（15 个规划器）；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
 - [ ] 阶段 3 余项：继续抽增援/重建/补员的通用执行链；工程/工事执行链尚未实现，待实现时直接落 L1 动作规划器；`board.gd` 格号距离已委托 `contracts/board.gd`。
-- [ ] 阶段 4：第二作品试点接一组动作规划器，验证跨作品复用。
+- [x] 阶段 4：第二作品试点——`ground_move_actions.gd` 接入 `works/tfb/runtime/match.gd` 与 `works/crimea/runtime/match.gd` 的 `move-ground`，由 `series_runtime_cases.gd` 的 TFB/Crimea 实库链路与 `tools/check-actions.ps1` 门禁验证。
 - 说明：`check-scenarios.ps1` 通过；`check-judgements.ps1` 通过（301 条白名单）；`check-master-discipline.ps1` 仍有 23 条既有违规（位于 `works/smolensk/runtime`、`view/table.gd` 的具体日期/剧本号，非本轮引入）。
 
 ## P0：结算正确性
