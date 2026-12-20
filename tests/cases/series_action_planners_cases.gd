@@ -13,7 +13,23 @@ const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
+const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+
+
+class FakeNetwork:
+	var traced: Dictionary = {}
+	var throws: Dictionary = {}
+
+	func has_trace(hex: String) -> bool:
+		return bool(traced.get(hex, false))
+
+	func in_throw_range(hq_id: String, hex: String) -> bool:
+		var row: Dictionary = throws.get(hq_id, {})
+		return bool(row.get(hex, false))
+
+	func trace(hex: String) -> Array:
+		return ["SRC", hex] if traced.get(hex, false) else []
 
 
 static func run(ctx: Dictionary) -> void:
@@ -27,6 +43,7 @@ static func run(ctx: Dictionary) -> void:
 	_fuel(expect, compare)
 	_supply_network(expect, compare)
 	_movement(expect, compare)
+	_supply(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -350,3 +367,120 @@ static func _movement(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 单步进格只返回 patch")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 单步进格规划不直接修改对局状态")
+
+
+static func _supply_context(state: Dictionary, network: FakeNetwork) -> Dictionary:
+	var context := _context(state)
+	context["actor"] = "axis"
+	context["definitions"]["hq"] = {"id": "hq", "throwRange": {"combatFace": 4, "moveFace": 4}}
+	context["networkFor"] = func(_side: String) -> Variant: return network
+	context["unitStats"] = func(_unit: Dictionary) -> Dictionary: return {"ar": 2}
+	context["paymentSources"] = func(_unit: Dictionary, _cost: int) -> Array: return [{"id": "d1"}]
+	return context
+
+
+static func _supply(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "supply"
+	state["phasing"] = "axis"
+	state["turn"] = 3
+	state["supplyCaches"] = {"axis": 2, "soviet": 2}
+	state["supplyDecisions"] = {}
+	state["forageUnits"] = {}
+	state["foragedHqs"] = {}
+	state["deadPile"] = []
+	state["rng"] = Rng.create_rng_state(12345)
+	state.units["hq1"] = {"id": "hq1", "definitionId": "hq", "name": "HQ 1", "side": "axis",
+		"hex": "A", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	state.units["hq2"] = {"id": "hq2", "definitionId": "hq", "name": "HQ 2", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	state.units["inf1"] = {"id": "inf1", "definitionId": "inf", "name": "Inf", "side": "axis",
+		"hex": "B", "combat": true, "steps": 2, "stepsLost": 0, "printedRe": 2.0}
+	state.units["enemy"] = {"id": "enemy", "side": "soviet", "hex": "C", "combat": true}
+	var network := FakeNetwork.new()
+	network.traced = {"A": true, "B": false}
+	network.throws = {"hq2": {"B": true}}
+	var context := _supply_context(state, network)
+	var before := state.duplicate(true)
+	var opened := SupplyActions.plan_open(context)
+	expect.call(opened.ok, "通规动作 · 补给阶段开启可生成补丁")
+	if opened.ok:
+		var patch: Dictionary = opened.value.patch
+		compare.call(int((patch.unitUpserts.hq2 as Dictionary).hqCutSince), 3,
+			"通规动作 · 首次断补 HQ 记录断补回合")
+		expect.call(not (patch.unitUpserts as Dictionary).has("hq1"),
+			"通规动作 · 在补给网内的 HQ 不记断补")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 补给开启规划不直接修改对局状态")
+	var cut_state := state.duplicate(true)
+	cut_state.units.hq2["hqCutSince"] = 3
+	var cut_before := cut_state.duplicate(true)
+	var cut_context := _supply_context(cut_state, network)
+	var choices := SupplyActions.forage_options(cut_context)
+	expect.call(choices.size() == 1 and str(choices[0].hqId) == "hq2" \
+			and (choices[0].unitIds as Array).has("inf1"),
+		"通规动作 · 首次断补且能投递的 HQ 可吃缓存并覆盖投递范围内部队")
+	var foraged := SupplyActions.plan_forage(cut_context, "hq2")
+	expect.call(foraged.ok, "通规动作 · 吃缓存可生成补丁")
+	if foraged.ok:
+		var sets: Dictionary = foraged.value.patch.stateSets
+		compare.call(int((sets.supplyCaches as Dictionary).axis), 1, "通规动作 · 吃缓存扣执行方 1 枚")
+		compare.call(bool((sets.foragedHqs as Dictionary).has("hq2")), true, "通规动作 · 吃缓存记录 HQ")
+		compare.call(bool((sets.forageUnits as Dictionary).has("inf1")), true, "通规动作 · 投递范围内部队临时取得补给")
+	compare.call(JSON.stringify(cut_state) == JSON.stringify(cut_before), true,
+		"通规动作 · 吃缓存规划不直接修改对局状态")
+	var rows := SupplyActions.groups(context)
+	var cut_row: Dictionary = {}
+	for row: Dictionary in rows:
+		if str(row.get("hex", "")) == "B":
+			cut_row = row
+	expect.call(not cut_row.is_empty() and (cut_row.get("unitIds", []) as Array).has("inf1") \
+			and int(cut_row.get("cost", 0)) == 2 and int(cut_row.get("steps", 0)) == 3,
+		"通规动作 · 断补堆叠按 RE 折半向上取整计算供养费用")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 断补堆叠查询不修改对局状态")
+	var fed := SupplyActions.plan_choose(context, "B", "d1")
+	expect.call(fed.ok, "通规动作 · 支付补给站供养可生成补丁")
+	if fed.ok:
+		var patch: Dictionary = fed.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 4, "通规动作 · 供养扣 T 写入 dumpUpserts")
+		compare.call(str(patch.stateSets.supplyDecisions.B), "fed", "通规动作 · 供养结果写入 supplyDecisions")
+	var rolled := SupplyActions.plan_choose(context, "B", "")
+	expect.call(rolled.ok, "通规动作 · 断补骰与损耗表可生成补丁")
+	if rolled.ok:
+		var patch: Dictionary = rolled.value.patch
+		expect.call(patch.stateSets.has("rng"), "通规动作 · 断补骰推进写入随机状态")
+		expect.call(patch.stateSets.has("pending") or patch.stateSets.has("supplyDecisions"),
+			"通规动作 · 断补结果写入待分配或已裁定")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 断补掷骰规划不直接修改对局状态")
+	var assign_state := state.duplicate(true)
+	assign_state["pending"] = {"kind": "attrition", "hex": "B", "dice": [3, 4], "losses": 1,
+		"units": ["inf1"]}
+	var assign_context := _supply_context(assign_state, network)
+	var assign_before := assign_state.duplicate(true)
+	expect.call(not SupplyActions.plan_assign(assign_context, {}).ok, "通规动作 · 损耗分配总数不符须失败")
+	var assigned := SupplyActions.plan_assign(assign_context, {"inf1": 1})
+	expect.call(assigned.ok, "通规动作 · 断补损耗分配可生成补丁")
+	if assigned.ok:
+		var patch: Dictionary = assigned.value.patch
+		compare.call(int(patch.unitUpserts.inf1.steps), 1, "通规动作 · 断补步损写入单位步数")
+		compare.call(int(patch.unitUpserts.inf1.stepsLost), 1, "通规动作 · 断补步损累计 stepsLost")
+		compare.call(str(patch.stateSets.supplyDecisions.B), "cut", "通规动作 · 分配完成标记断补已裁定")
+		expect.call((patch.stateSets.pending as Dictionary).is_empty(), "通规动作 · 分配完成清空待分配")
+	compare.call(JSON.stringify(assign_state) == JSON.stringify(assign_before), true,
+		"通规动作 · 损耗分配规划不直接修改对局状态")
+	var close_state := state.duplicate(true)
+	close_state["supplyDecisions"] = {"B": "cut"}
+	var close_context := _supply_context(close_state, network)
+	var close_before := close_state.duplicate(true)
+	var closed := SupplyActions.plan_close(close_context)
+	expect.call(closed.ok, "通规动作 · 补给阶段收口可生成补丁")
+	if closed.ok:
+		var upserts: Dictionary = closed.value.patch.unitUpserts
+		compare.call(bool(upserts.inf1.outOfSupply), true, "通规动作 · 断补单位标记 outOfSupply")
+		expect.call(not (upserts as Dictionary).has("hq1") \
+				or not bool((upserts.hq1 as Dictionary).get("outOfSupply", false)),
+			"通规动作 · 有补给线单位不标记断补")
+	compare.call(JSON.stringify(close_state) == JSON.stringify(close_before), true,
+		"通规动作 · 补给收口规划不直接修改对局状态")
