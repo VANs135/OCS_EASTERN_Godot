@@ -419,6 +419,10 @@ func _context_requested(hex: String) -> void:
 				items.append({"label": "%s · 翻面" % short, "action": _play_command.bind({"type": "flip", "unitId": own.id})})
 				if Fuel.needs_fuel(own, _game.actor()):
 					items.append({"label": "%s · 供油 1T" % short, "action": _open_fuel.bind(own.id)})
+			for release_row: Dictionary in _game.reserve_release_options(hex):
+				var release_unit: Dictionary = _game.state.units.get(str(release_row.unitId), own)
+				items.append({"label": "%s · 释放预备" % _short_name(release_unit),
+					"action": _play_command.bind({"type": "reserve-release", "unitId": str(release_row.unitId)})})
 			if _game.state.phase == Phase.MOVEMENT and own.side == _game.actor():
 				if _game.is_cargo_carrier(own):
 					if int(own.get("cargo", 0)) > 0:

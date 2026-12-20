@@ -74,6 +74,7 @@ static func run(ctx: Dictionary) -> void:
 	_airbase_work(expect, compare)
 	_hedgehog_work(expect, compare)
 	_dump_blow_work(expect, compare)
+	_reserve_release_work(expect, compare)
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -255,6 +256,98 @@ static func _dump_blow_work(expect: Callable, compare: Callable) -> void:
 	var denied: Dictionary = game.dump_blow("axis:hex:05.27", -1, 6)
 	expect.call(not denied.ok and str(denied.get("errorCode", "")) == "smolensk:dump-blow-phase",
 		"斯摩棱斯克运行 · 补给阶段不可销毁补给站")
+
+
+static func _reserve_release_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		expect.call(false, "斯摩棱斯克运行 · 预备释放需剧本开局")
+		return
+	var game: RefCounted = loaded.value
+	game.advance()
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.REACTION
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	var reserve_unit: Dictionary = {}
+	for unit: Dictionary in game.state.units.values():
+		if unit.get("side", "") == "soviet" and unit.get("combat", false) \
+				and unit.get("hex", "") != "" and str(unit.get("kind", "")) != "aircraft":
+			reserve_unit = unit
+			break
+	expect.call(not reserve_unit.is_empty(), "斯摩棱斯克运行 · 反应阶段可找到苏军盘上战斗单位")
+	if reserve_unit.is_empty():
+		return
+	reserve_unit["reserve"] = true
+	reserve_unit["released"] = false
+	reserve_unit["disorganized"] = false
+	reserve_unit["exploit"] = false
+	var unit_id := str(reserve_unit.id)
+	var unit_hex := str(reserve_unit.hex)
+	var rows: Array = game.reserve_release_options(unit_hex)
+	var listed: Dictionary = {}
+	for row: Dictionary in rows:
+		if str(row.unitId) == unit_id:
+			listed = row
+	expect.call(not listed.is_empty(), "斯摩棱斯克运行 · 反应阶段非阶段方列出本方预备")
+	if not listed.is_empty():
+		compare.call(float(listed.maMult), 0.5, "斯摩棱斯克运行 · 反应阶段释放预备半 MA")
+	var half_budget := float(reserve_unit.get("allowance", 0)) * 0.5
+	var released: Dictionary = game.release_reserve(unit_id)
+	expect.call(released.ok, "斯摩棱斯克运行 · 反应阶段释放本方预备 %s" % released.get("errorMessage", ""))
+	if released.ok:
+		compare.call(bool(game.state.units[unit_id].get("reserve", true)), false,
+			"斯摩棱斯克运行 · 释放后预备标记从盘面移除")
+		compare.call(bool(game.state.units[unit_id].get("released", false)), true,
+			"斯摩棱斯克运行 · 释放后置本阶段已释放旗标")
+		compare.call(game.move_budget(game.state.units[unit_id]), half_budget,
+			"斯摩棱斯克运行 · 释放后反应阶段机动预算为半 MA")
+		var history: Array = game.state.history
+		expect.call(not history.is_empty() and str(history[-1]).contains("释放预备"),
+			"斯摩棱斯克运行 · 预备释放写入战报")
+	var still_listed := false
+	for row: Dictionary in game.reserve_release_options(unit_hex):
+		if str(row.unitId) == unit_id:
+			still_listed = true
+	compare.call(still_listed, false, "斯摩棱斯克运行 · 已释放单位移出可用列表")
+	var repeated: Dictionary = game.release_reserve(unit_id)
+	expect.call(not repeated.ok and str(repeated.get("errorCode", "")) == "action:reserve-release",
+		"斯摩棱斯克运行 · 同一阶段不可重复释放")
+	if game.advance().ok:
+		compare.call(bool(game.state.units[unit_id].get("released", true)), false,
+			"斯摩棱斯克运行 · 换阶段清除已释放旗标")
+		compare.call(bool(game.state.units[unit_id].get("reserve", false)), false,
+			"斯摩棱斯克运行 · 换阶段后仍保持无预备标记")
+	game.state.phase = Phase.EXPLOITATION
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	var axis_unit: Dictionary = {}
+	for unit: Dictionary in game.state.units.values():
+		if unit.get("side", "") == "axis" and unit.get("combat", false) \
+				and unit.get("hex", "") != "" and str(unit.get("kind", "")) != "aircraft":
+			axis_unit = unit
+			break
+	if not axis_unit.is_empty():
+		axis_unit["reserve"] = true
+		axis_unit["released"] = false
+		axis_unit["disorganized"] = false
+		axis_unit["exploit"] = false
+		var exploit_rows: Array = game.reserve_release_options(str(axis_unit.hex))
+		var found := false
+		for row: Dictionary in exploit_rows:
+			if str(row.unitId) == str(axis_unit.id):
+				found = true
+				compare.call(float(row.maMult), 1.0, "斯摩棱斯克运行 · 进击阶段释放预备获全 MA")
+		expect.call(found, "斯摩棱斯克运行 · 进击阶段阶段方可释放本方预备")
+		var exploit_release: Dictionary = game.release_reserve(str(axis_unit.id))
+		expect.call(exploit_release.ok, "斯摩棱斯克运行 · 进击阶段释放本方预备 %s" % exploit_release.get("errorMessage", ""))
+		if exploit_release.ok:
+			compare.call(game.move_budget(game.state.units[str(axis_unit.id)]),
+				float(axis_unit.get("allowance", 0)), "斯摩棱斯克运行 · 进击阶段释放后机动预算为全 MA")
 
 
 static func _test_tp(game: RefCounted, id: String, definition_id: String, hex: String, side: String) -> Dictionary:

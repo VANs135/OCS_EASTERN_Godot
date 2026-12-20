@@ -49,6 +49,7 @@ static func run(ctx: Dictionary) -> void:
 	_hedgehog(expect, compare)
 	_dump_blow(expect, compare)
 	_modes(expect, compare)
+	_reserve_release(expect, compare)
 	_fuel(expect, compare)
 	_supply_network(expect, compare)
 	_movement(expect, compare)
@@ -485,6 +486,65 @@ static func _modes(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 初设翻面只写 patch")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 初设规划不直接修改对局状态")
+
+
+static func _reserve_release(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.phase = "reaction"
+	state.phasing = "soviet"
+	var base_unit := {"id": "res1", "definitionId": "inf", "name": "Reserve",
+		"side": "axis", "hex": "A", "combat": true, "mode": "combat", "moveMode": false,
+		"allowance": 4.0, "mobility": "leg", "reserve": true, "released": false,
+		"disorganized": false}
+	state.units["res1"] = base_unit.duplicate(true)
+	state.units["res2"] = {"id": "res2", "definitionId": "inf", "name": "Soviet Reserve",
+		"side": "soviet", "hex": "B", "combat": true, "mode": "combat", "moveMode": false,
+		"allowance": 4.0, "mobility": "leg", "reserve": true, "released": false,
+		"disorganized": false}
+	state.units["dg1"] = {"id": "dg1", "definitionId": "inf", "name": "DG Reserve",
+		"side": "axis", "hex": "C", "combat": true, "mode": "combat", "moveMode": false,
+		"allowance": 4.0, "mobility": "leg", "reserve": true, "released": false,
+		"disorganized": true}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	var planned := ModeActions.plan_release_reserve(context, "res1")
+	expect.call(planned.ok, "通规动作 · 反应阶段非阶段方可释放预备 %s" % planned.get("errorMessage", ""))
+	if planned.ok:
+		var patch: Dictionary = planned.value.patch
+		compare.call(bool(patch.unitUpserts.res1.reserve), false, "通规动作 · 释放预备摘除预备标记")
+		compare.call(bool(patch.unitUpserts.res1.released), true, "通规动作 · 释放预备置本阶段已释放旗标")
+		compare.call(float(planned.value.maMult), 0.5, "通规动作 · 反应阶段释放预备半 MA")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 预备释放规划不直接修改对局状态")
+	var phasing_context := _context(state)
+	phasing_context.actor = "soviet"
+	phasing_context.state = state.duplicate(true)
+	phasing_context.state.phasing = "soviet"
+	var phasing_denied := ModeActions.plan_release_reserve(phasing_context, "res2")
+	expect.call(not phasing_denied.ok, "通规动作 · 反应阶段阶段玩家不能释放预备")
+	var owner_denied := ModeActions.plan_release_reserve(context, "res2")
+	expect.call(not owner_denied.ok and owner_denied.errorCode == "action:reserve-owner",
+		"通规动作 · 不能释放敌方预备")
+	var dg_denied := ModeActions.plan_release_reserve(context, "dg1")
+	expect.call(not dg_denied.ok, "通规动作 · 混乱单位不能释放预备")
+	var released_state := state.duplicate(true)
+	released_state.units.res1.reserve = false
+	released_state.units.res1.released = true
+	var released_denied := ModeActions.plan_release_reserve(_context(released_state), "res1")
+	expect.call(not released_denied.ok, "通规动作 · 本阶段已释放不能再释放")
+	var movement_state := state.duplicate(true)
+	movement_state.phase = "movement"
+	movement_state.phasing = "axis"
+	var movement_denied := ModeActions.plan_release_reserve(_context(movement_state), "res1")
+	expect.call(not movement_denied.ok, "通规动作 · 移动阶段不能释放预备")
+	var exploit_state := state.duplicate(true)
+	exploit_state.phase = "exploitation"
+	exploit_state.phasing = "axis"
+	var exploit_context := _context(exploit_state)
+	exploit_context.actor = "axis"
+	var exploit_planned := ModeActions.plan_release_reserve(exploit_context, "res1")
+	expect.call(exploit_planned.ok and float(exploit_planned.value.maMult) == 1.0,
+		"通规动作 · 进击阶段阶段玩家可释放预备并获全 MA")
 
 
 static func _fuel(expect: Callable, compare: Callable) -> void:

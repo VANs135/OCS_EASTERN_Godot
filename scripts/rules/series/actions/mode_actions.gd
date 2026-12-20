@@ -91,6 +91,58 @@ static func plan_setup_flip(context: Dictionary, unit_id: String) -> Dictionary:
 	return Result.success({"unitId": unit_id, "face": face, "patch": patch})
 
 
+## 5.7b：反应/进击阶段释放本方预备（永久移除预备标记，本阶段按已释放计算机动）。
+static func plan_release_reserve(context: Dictionary, unit_id: String) -> Dictionary:
+	var state := Support.state_of(context)
+	var unit := Support.unit_by_id(state, unit_id)
+	if unit.is_empty():
+		return Result.failure("action:reserve-unit", "请选择单位")
+	var actor := str(context.get("actor", ""))
+	if str(unit.get("side", "")) != actor:
+		return Result.failure("action:reserve-owner", "只能释放本方预备")
+	if bool(state.get("setupOpen", context.get("setupOpen", false))):
+		return Result.failure("action:reserve-setup", "初设阶段不能释放预备")
+	if str(state.get("outcome", "")) != "":
+		return Result.failure("action:reserve-outcome", "对局已结束")
+	var pending: Variant = state.get("pending", {})
+	if pending is Dictionary and not (pending as Dictionary).is_empty():
+		return Result.failure("action:reserve-pending", "先完成当前结算")
+	if str(unit.get("hex", "")) == "":
+		return Result.failure("action:reserve-hex", "只能释放盘面上的预备")
+	var mode_state: Dictionary = _unit_mode_state(context, unit)
+	var phase := str(state.get("phase", ""))
+	var verdict := Modes.can_release_reserve({"state": mode_state, "side": actor,
+		"activeSide": str(state.get("phasing", "")), "phase": phase})
+	if not verdict.get("ok", false):
+		return Result.failure("action:reserve-release", str(verdict.get("reason", "不能释放预备")))
+	var updated := unit.duplicate(true)
+	updated["reserve"] = false
+	updated["released"] = true
+	var patch := Support.base_patch()
+	(patch.unitUpserts as Dictionary)[unit_id] = updated
+	(patch.logs as Array).append("%s 释放预备（%s）" % [str(unit.get("name", unit_id)),
+		"进击阶段" if phase == "exploitation" else "反应阶段"])
+	return Result.success({"unitId": unit_id, "phase": phase,
+		"maMult": float(verdict.get("maMult", 1.0)), "patch": patch})
+
+
+static func _unit_mode_state(context: Dictionary, unit: Dictionary) -> Dictionary:
+	var cb: Variant = context.get("modeState", null)
+	if cb is Callable and (cb as Callable).is_valid():
+		var value: Variant = (cb as Callable).call(unit)
+		if value is Dictionary:
+			return value
+	var marker: Variant = null
+	if unit.get("disorganized", false):
+		marker = "dg"
+	elif unit.get("reserve", false):
+		marker = "reserve"
+	elif unit.get("exploit", false):
+		marker = "exploit"
+	return {"face": unit.get("mode", "combat"), "marker": marker,
+		"released": unit.get("released", false)}
+
+
 ## 初设：切换预备标记。
 static func plan_setup_toggle_reserve(context: Dictionary, unit_id: String) -> Dictionary:
 	var state := Support.state_of(context)

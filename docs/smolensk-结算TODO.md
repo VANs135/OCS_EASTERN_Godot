@@ -7,7 +7,7 @@
 ## 架构收口（2026-12-20，进行中）
 
 - [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、环形工事修建/降低、补给站销毁（§12.11a）、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布与执行、飞机整备与盒整备、地面炮击预览/执行/结果码落盘、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（251 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`（17 个规划器）；斯摩棱斯克基线 `413 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（262 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`（17 个规划器）；斯摩棱斯克基线 `429 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
 - [x] 阶段 3 收口：已实现的通规执行链已抽取完毕（含盘面契约与格号距离委托 `contracts/board.gd`）；`arrivals.gd` / `rebuild.gd` / `special_repl.gd` / `variable_reinforcement.gd` 属斯摩棱斯克剧本表与 `game` 对象适配，留在作品层；工程/工事中，空军基地、环形工事与补给站销毁已落 L1 规划器（`airbase_actions.gd` / `hedgehog_actions.gd` / `dump_blow_actions.gd`），施工标记、运输破坏/桥梁施工等仍待按同一形态实现。
 - [x] 阶段 4：第二作品试点——`ground_move_actions.gd` 接入 `works/tfb/runtime/match.gd` 与 `works/crimea/runtime/match.gd` 的 `move-ground`，由 `series_runtime_cases.gd` 的 TFB/Crimea 实库链路与 `tools/check-actions.ps1` 门禁验证。
@@ -73,7 +73,7 @@
 | `rein.specialRepl` | 已完成 | 特殊补员选择/返场 |
 | `rein.frontalReserves` | 未接 | 方面军预备队未接流程 |
 | `move.breakout` | 未接 | 突围判定未接战斗/移动流程 |
-| `move.modeChange` | 部分 | 翻面/预备右键已有；预备模式释放等细则未齐 |
+| `move.modeChange` | 已完成 | 开拔前翻面、初设格内调整；反应/进击阶段释放本方预备（永久移除预备标记、本阶段置已释放旗标，换段/换方/换回合清除；反应半 MA、进击全 MA） |
 | `move.order` | 未接 | 军令/指挥范围移动未接 |
 | `move.overrun` | 未接 | 超越判定未接运行时与 UI |
 | `move.railTransport` | 已完成 | 铁路寻路、轨距/敌占/ZOC 检查、运力扣减、终点落位、右键选目标 |
@@ -90,7 +90,7 @@
 | `supply.draw` | 部分 | 补给支付与首次断补 HQ 缓存续补；完整补给阶段抽取未接 |
 | `supply.fuel` | 已完成 | 单位供油窗与付款来源 |
 | `supply.attrition` | 已完成 | 断补损耗分配窗与落盘 |
-| `reserve.release` | 未接 | 预备释放流程未接 |
+| `reserve.release` | 已完成 | 5.7b：反应阶段非阶段方 / 进击阶段阶段方右键释放本方盘上预备；`mode_actions.gd::plan_release_reserve` + `reserve-release` 命令 + 换段清除已释放旗标 |
 | `exclusive.forage` | 未接 | 征粮规则未接 |
 | `exclusive.panzerObligation` | 部分 | 投 DG/补给归组已接；完整装甲义务窗口未齐 |
 | `air.mission` | 部分 | 轰炸与运输破坏落点已接；运输/转场/低空扫射/战斗机扫场/空投/拦截空战/防空/返航落点未接 |
@@ -104,11 +104,12 @@
 - [x] 本轮补齐：延补队初设入补给网络（原 `state.extenders` 恒空导致初设延补队无效）、运输点 `definitionId` 与马车 MA=10（原硬编码 45 且无图）、剧本1换轨走廊落边与补给网络轨距、铁路运输/换轨/运输点装卸/合并拆分/延补队生成翻回、右键菜单入口；空军基地修建/降低（工兵 2 格内、定身、4T/免费、同回合每格一次）及右键入口。
 - [x] 后续补齐：环形工事修建/降低 `hedgehog_actions.gd`（L1 规划器 + 斯摩棱斯克 `hedgehog-work` 命令/右键菜单/动态 `state.hedgehogs` 与 `hedgehogLedger`；印刷永久工事与 1 级封顶走专规否决；HQ 工程能力按 13.8a 战斗面判定；动态等级接入 `fortLevel`、HUD 与地图“环”徽记）。
 - [x] 后续补齐：补给站销毁 `dump_blow_actions.gd`（L1 规划器 + 斯摩棱斯克 `dump-blow` 命令、`dump_blow_options`/`dump_blow` 薄封装、`state.dumpBlowAttempts` 阶段盖戳记账、补给站格右键“销毁补给站”与极简确认抽屉；随机骰面经 `state.rng` 推进并写入 patch）。
-- [x] 回归：`TOTAL ok=413 fail=0`（运行时 107 条，较上轮 +15 条）；通规动作夹具 `ACTIONS ok=251 fail=0`；`MATCH_SESSION ok=23 fail=0`；`SERIES_RUNTIME ok=104 fail=0`；UI 冒烟 `SMOKE OK scenario=01-smolensk-campaign actor=axis` 与销毁补给站抽屉冒烟通过。
+- [x] 后续补齐：预备释放 `mode_actions.gd::plan_release_reserve`（5.7b；L1 只读规划 + 斯摩棱斯克 `reserve-release` 命令、`reserve_release_options`/`release_reserve` 薄封装、反应/进击阶段己方预备单位右键“释放预备”；`advance()` 换段时清除 `released` 旗标）。
+- [x] 回归：`TOTAL ok=429 fail=0`（运行时 123 条，较上轮 +16 条）；通规动作夹具 `ACTIONS ok=262 fail=0`；`MATCH_SESSION ok=27 fail=0`；`SERIES_RUNTIME ok=104 fail=0`；UI 冒烟 `SMOKE OK scenario=01-smolensk-campaign actor=axis` 与预备释放右键菜单冒烟通过。
 - 仍依赖引擎未实现规则、暂无法提供的 Web 窗口见上一节动作矩阵：完整战斗 9 步、完整补给阶段、空军拦截/空战/防空/空运装卸/空投返航落位、铁路自动换轨/railhead、超堆叠处理、施工标记/合并、方面军预备队、增援编队抽移等。
 
 ## 验收与门禁
 
 - 回归入口：`Godot_v4.7.2-stable_win64_console.exe --headless --path E:\godot\OCS_EASTERN --script E:\OCS\工作文件\check_smol_tests.gd`
-- 当前基线：413 checks / 0 fail（2026-12-20，含新增补给站销毁 15 条回归与 251 checks 通规动作夹具）。
+- 当前基线：429 checks / 0 fail（2026-12-20，含新增预备释放 16 条回归与 262 checks 通规动作夹具）。
 - 每项修复需新增至少一条能区分旧实现的断言；不改无授权范围，不运行 `ai-selfplay`。

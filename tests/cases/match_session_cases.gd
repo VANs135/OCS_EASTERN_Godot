@@ -22,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((view.commands as Array).has("hedgehog-work"), "会话适配 · 首批命令含环形工事施工")
 	expect.call((view.commands as Array).has("airbase-work"), "会话适配 · 首批命令含空军基地施工")
 	expect.call((view.commands as Array).has("dump-blow"), "会话适配 · 首批命令含销毁补给站")
+	expect.call((view.commands as Array).has("reserve-release"), "会话适配 · 首批命令含释放预备")
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
 	expect.call(not session.dispatch({"kind": "command", "revision": 9,
 		"action": {"type": "advance"}}).ok, "会话适配 · 过期修订被拒绝")
@@ -72,3 +73,24 @@ static func run(ctx: Dictionary) -> void:
 				landed = str(unit.hex)
 		compare.call(landed, str(plan.value.paths.keys()[0]), "会话适配 · 投影与实盘落位一致")
 		compare.call(int(moved.value.revision), session.revision(), "会话适配 · 投影修订与会话一致")
+
+	session._game.state.phase = Phase.REACTION
+	session._game.state.phasing = "soviet"
+	session._game.state.pending = {}
+	session._game.state.outcome = ""
+	var reserve_unit: Dictionary = session._game.state.units[unit_id]
+	reserve_unit["reserve"] = true
+	reserve_unit["released"] = false
+	reserve_unit["disorganized"] = false
+	reserve_unit["exploit"] = false
+	var released: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "reserve-release", "unitId": unit_id}})
+	expect.call(released.ok, "会话适配 · 经命令释放预备 %s" % released.get("errorMessage", ""))
+	if released.ok:
+		var released_unit := {}
+		for unit: Dictionary in released.value.units:
+			if str(unit.id) == unit_id:
+				released_unit = unit
+				break
+		compare.call(bool(released_unit.get("reserve", true)), false, "会话适配 · 释放预备后投影移除预备")
+		compare.call(bool(released_unit.get("released", false)), true, "会话适配 · 释放预备后投影置已释放")

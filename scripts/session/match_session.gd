@@ -8,7 +8,7 @@ const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
-const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
+const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage",
 	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow"]
 
 var _game: RefCounted
@@ -121,6 +121,8 @@ func _run(action: Dictionary) -> Dictionary:
 			return _game.setup_toggle_reserve(unit_id)
 		"flip":
 			return _game.flip_unit(unit_id)
+		"reserve-release":
+			return _game.release_reserve(unit_id)
 		"fuel":
 			return _game.fuel_unit(unit_id, str(action.get("source", "")))
 		"move":
@@ -266,7 +268,8 @@ func project() -> Dictionary:
 			"mode": str(unit.get("mode", "combat")), "steps": int(unit.get("steps", 0)),
 			"allowance": float(unit.get("allowance", 0)), "spent": float(state.spent.get(id, 0)),
 			"disorganized": bool(unit.get("disorganized", false)),
-			"reserve": bool(unit.get("reserve", false)), "exploit": bool(unit.get("exploit", false))})
+			"reserve": bool(unit.get("reserve", false)), "released": bool(unit.get("released", false)),
+			"exploit": bool(unit.get("exploit", false))})
 	return {
 		"session": "smolensk", "scenarioId": str(_game.scenario.get("scenarioId", "")),
 		"revision": revision(), "phase": str(state.phase), "phasing": str(state.phasing),

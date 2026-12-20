@@ -255,6 +255,24 @@ func setup_toggle_reserve(id: String) -> Dictionary:
 	return _run_action_bool(ModeActions.plan_setup_toggle_reserve(_action_context(), id))
 
 
+func reserve_release_options(hex := "") -> Array:
+	var context := _action_context()
+	var rows: Array = []
+	for id: String in state.units:
+		var unit: Dictionary = state.units[id]
+		if hex != "" and str(unit.get("hex", "")) != hex:
+			continue
+		var planned: Dictionary = ModeActions.plan_release_reserve(context, id)
+		if planned.ok:
+			rows.append({"unitId": id, "name": str(unit.get("name", id)), "hex": str(unit.get("hex", "")),
+				"maMult": float(planned.value.get("maMult", 1.0))})
+	return rows
+
+
+func release_reserve(id: String) -> Dictionary:
+	return _run_action(ModeActions.plan_release_reserve(_action_context(), id))
+
+
 func trace_rows(side: String) -> Array:
 	var network: RefCounted = board.supply_network(state, side)
 	var result: Array = []
@@ -494,6 +512,11 @@ func advance() -> Dictionary:
 		state.phasing = transition.value.cursor.phasing
 		state.spent = {}
 		state["stopped"] = {}
+	# 通规 5.7b：已释放预备只在释放当阶段保有 released 旗标，换段/换方/换回合即失效。
+	for id: String in state.units:
+		var released_unit: Dictionary = state.units[id]
+		if released_unit.get("released", false):
+			released_unit["released"] = false
 	if state.phase == Phase.AIRCRAFT_REFIT:
 		state["refittedBases"] = {}
 		state["airMissions"] = {}
