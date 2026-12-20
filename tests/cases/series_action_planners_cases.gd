@@ -48,6 +48,7 @@ static func run(ctx: Dictionary) -> void:
 	_supply(expect, compare)
 	_air_mission(expect, compare)
 	_combat_plan(expect, compare)
+	_combat_roll(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -575,3 +576,58 @@ static func _combat_plan(expect: Callable, compare: Callable) -> void:
 		compare.call(str(preview.value.category), "Open", "通规动作 · 战斗地形列取目标格地形")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 地面战斗宣布与预览不直接修改对局状态")
+
+
+static func _combat_context(state: Dictionary) -> Dictionary:
+	var context := _context(state)
+	context["actor"] = "axis"
+	context["definitions"] = {"inf": {"id": "inf",
+		"factors": {"combat": {"attack": 3, "defense": 4}},
+		"classes": {"combatClass": "other"}}}
+	context["board"]["cells"] = {"A": {"terrainsPresent": ["Clear"]}, "B": {"terrainsPresent": ["Clear"]},
+		"C": {"terrainsPresent": ["Clear"]}}
+	context["board"]["features"] = {"Clear": {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 1]}}}}
+	context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	context["unitStats"] = func(_unit: Dictionary) -> Dictionary: return {"canAttack": true, "ar": 2}
+	context["modeState"] = func(unit: Dictionary) -> Dictionary:
+		return {"face": str(unit.get("mode", "combat")), "marker": null, "released": false}
+	context["paymentSources"] = func(_unit: Dictionary, _tokens: int, _purpose: String) -> Array:
+		return [{"id": "d1"}]
+	return context
+
+
+static func _combat_roll(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["attacked"] = {}
+	state["pending"] = {}
+	state["rng"] = Rng.create_rng_state(7)
+	state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "lastAttack": "", "bracketed": false}
+	state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "bracketed": false}
+	var before := state.duplicate(true)
+	var context := _combat_context(state)
+	var rng_before := JSON.stringify(state.get("rng", {}))
+	var planned := CombatActions.roll(context, ["att"], "B", "d1", "d1", "att", "def")
+	expect.call(planned.ok, "通规动作 · 夹具可完成地面战斗掷骰与补给付款规划")
+	if planned.ok:
+		var patch: Dictionary = planned.value.patch
+		var sets: Dictionary = patch.get("stateSets", {})
+		expect.call(sets.has("pending") and sets.has("rng"), "通规动作 · 战斗规划写回 pending 与 rng")
+		if sets.has("pending"):
+			compare.call(str(sets.pending.get("hex", "")), "B", "通规动作 · 战斗待结算记录目标格")
+			compare.call((sets.pending.get("attackers", []) as Array).size(), 1, "通规动作 · 战斗待结算记录攻方")
+		if sets.has("rng"):
+			expect.call(JSON.stringify(sets.rng) != rng_before, "通规动作 · 战斗规划推进 rng 状态")
+		var dumps: Dictionary = patch.get("dumpUpserts", {})
+		compare.call(not dumps.is_empty(), true, "通规动作 · 战斗补给扣款写进 patch")
+		if dumps.has("d1"):
+			compare.call(int(dumps.d1.get("tokens", -1)), 0, "通规动作 · 攻守共用补给源合计扣除 4T+2T")
+		expect.call((patch.get("logs", []) as Array).size() > 0, "通规动作 · 战斗规划带战果日志")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 掷骰与补给付款规划不直接修改对局状态")

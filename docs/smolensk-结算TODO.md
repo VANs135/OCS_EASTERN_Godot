@@ -6,8 +6,8 @@
 
 ## 架构收口（2026-12-20，进行中）
 
-- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布规划、地面战斗宣布/候选/预览与战力），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（116 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布规划、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（125 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
 - [ ] 阶段 3 余项：继续抽移动/燃料、补给、战斗、空军、增援等通用执行链，并拆 `board.gd` 通用盘面契约与作品适配。
 - [ ] 阶段 4：第二作品试点接一组动作规划器，验证跨作品复用。
@@ -27,7 +27,7 @@
   - 验收：新增 7 条炮击交互回归，当前 `347 checks / 0 fail`。
 - [ ] **P0-3 陆战接入战斗补给通规模块（部分完成）**
   - 现状：`land_combat.gd` 预加载 `combat_supply.gd` 却手写共同补给源；攻方按整组共同源付款，守方只取一个共同源；未接 §12.10g 内部库存与逐单位付款。
-  - 已完成：新增 `works/smolensk/runtime/combat_ledger.gd`，把盘上补给站/运输车货载按可达性提供给 `CombatSupply.attack_with_supply()` 与 `defend_with_supply()`；`LandCombat.roll()` 支持逐单位 `attack_payments` / `attack_internal` 与 `defense_payments` / `defense_internal`，旧单源参数保持兼容；账本先记本地副本，掷骰与双方供应都成功后才 `commit()`，失败不漏扣。
+  - 已完成：战斗补给账本与逐单位付款已随 `roll` 迁入 L1 `scripts/rules/series/actions/combat_actions.gd`（内嵌 `CombatLedger`，只读 context，扣款写进 patch）；`LandCombat.roll()` 支持逐单位 `attack_payments` / `attack_internal` 与 `defense_payments` / `defense_internal`，旧单源参数保持兼容；账本先记本地副本，掷骰与双方供应都成功后才写 patch，失败不漏扣。
   - 仍缺：单位内部库存字段/恢复与在 UI/会话层透出付款计划；`declare()` 的 `defenseOptions` 枚举；`defend_with_supply` 的守方不给补给战力折减验收用例。
   - 验收：新增 5 条回归（缺枚攻方付款被拒且不扣、多源攻方 + 守方付款分别扣源）。
 - [ ] **P0-4 陆战完整流程**
