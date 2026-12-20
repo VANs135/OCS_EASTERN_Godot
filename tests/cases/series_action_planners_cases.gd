@@ -12,6 +12,8 @@ const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_acti
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
+const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -24,6 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	_modes(expect, compare)
 	_fuel(expect, compare)
 	_supply_network(expect, compare)
+	_movement(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -288,3 +291,62 @@ static func _supply_network(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 补给网络装配使用状态内敌战斗单位排除格")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 补给网络装配不修改对局状态")
+
+
+static func _movement(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["control"] = {}
+	state["stopped"] = {}
+	state["rng"] = Rng.create_rng_state(12345)
+	state["airBases"] = [{"side": "soviet", "hex": "B", "level": 1}]
+	state.dumps["enemy_dump"] = {"side": "soviet", "location": "hex", "hex": "B", "tokens": 10}
+	state.units["arm"] = {"id": "arm", "definitionId": "inf", "name": "Armor", "kind": "ground",
+		"side": "axis", "hex": "A", "combat": true, "attackCapable": true, "mode": "move",
+		"mobility": "wheel", "allowance": 8.0}
+	state.units["truck"] = {"id": "truck", "definitionId": "tp", "name": "Truck", "kind": "transport",
+		"side": "axis", "hex": "A", "combat": false, "attackCapable": false, "mode": "combat",
+		"mobility": "wheel", "allowance": 8.0}
+	state.units["enemy"] = {"id": "enemy", "side": "soviet", "hex": "C", "combat": true,
+		"attackCapable": true}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	context["moveBudget"] = func(unit: Dictionary) -> float: return float(unit.get("allowance", 0.0))
+	context["movementSurcharge"] = func(side: String, _mobility: String, to_hex: String) -> float:
+		return 1.0 if side == "axis" and to_hex == "B" else 0.0
+	context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	context["board"]["isSource"] = func(_hex: String, _side: String) -> bool: return false
+	var blocked := MovementActions.plan_move(context, "truck")
+	expect.call(blocked.ok and (blocked.value.costs as Dictionary).is_empty(),
+		"通规动作 · 非战斗单位不得进入敌方补给设施格")
+	var planned := MovementActions.plan_move(context, "arm")
+	expect.call(planned.ok, "通规动作 · 夹具单位可规划地面移动")
+	if planned.ok:
+		compare.call(float(planned.value.costs.get("B", -1.0)), 2.0,
+			"通规动作 · 进入格费用叠加运输破坏附加")
+		expect.call(not (planned.value.costs as Dictionary).has("C"),
+			"通规动作 · 不得进入敌方战斗格")
+		expect.call((planned.value.stops as Array).has("B"),
+			"通规动作 · 轮式单位进入未抵消敌 ZOC 即停")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 地面移动规划不直接修改对局状态")
+	var moved := MovementActions.plan_move_unit(context, "arm", "B")
+	expect.call(moved.ok, "通规动作 · 夹具单位可生成落位补丁")
+	if moved.ok:
+		var patch: Dictionary = moved.value.patch
+		compare.call(str(patch.unitUpserts.arm.hex), "B", "通规动作 · 移动终点写入 patch")
+		compare.call(float(patch.stateSets.spent.arm), 2.0, "通规动作 · 已耗 MP 写入 patch")
+		compare.call(bool(patch.stateSets.stopped.arm), true, "通规动作 · ZOC 停顿写入 patch")
+		compare.call(str(patch.stateSets.control.B), "axis", "通规动作 · 进格控制权写入 patch")
+		compare.call(str((patch.stateSets.airBases as Array)[0].side), "axis",
+			"通规动作 · 进格占领敌空军基地写入 patch")
+		compare.call((patch.dumpRemoves as Array).has("enemy_dump"), true,
+			"通规动作 · 进格夺取敌补给站走 dumpRemoves")
+		expect.call(patch.stateSets.has("rng"), "通规动作 · 夺取骰推进后写回随机状态")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 移动落位规划不直接修改对局状态")
+	var arrived := MovementActions.plan_arrive(context, "arm", "B")
+	expect.call(arrived.ok and str(arrived.value.patch.unitUpserts.arm.hex) == "B",
+		"通规动作 · 单步进格只返回 patch")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 单步进格规划不直接修改对局状态")

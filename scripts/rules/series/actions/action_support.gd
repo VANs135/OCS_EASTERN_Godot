@@ -85,6 +85,25 @@ static func combat_hexes(state: Dictionary, side: String) -> Dictionary:
 	return result
 
 
+static func enemy_facility_at(state: Dictionary, hex: String, enemy: String) -> bool:
+	var dumps: Variant = state.get("dumps", {})
+	if dumps is Dictionary:
+		for dump: Variant in (dumps as Dictionary).values():
+			if dump is Dictionary and str((dump as Dictionary).get("hex", "")) == hex \
+					and str((dump as Dictionary).get("side", "")) == enemy:
+				return true
+	var bases: Variant = state.get("airBases", [])
+	if bases is Array:
+		for base: Variant in bases:
+			if base is Dictionary and str((base as Dictionary).get("hex", "")) == hex \
+					and str((base as Dictionary).get("side", "")) == enemy:
+				return true
+	for unit: Dictionary in units_at(state, hex):
+		if str(unit.get("side", "")) == enemy and not unit.get("combat", false):
+			return true
+	return false
+
+
 static func units_at(state: Dictionary, hex: String) -> Array:
 	var out: Array = []
 	var units: Dictionary = state.get("units", {})

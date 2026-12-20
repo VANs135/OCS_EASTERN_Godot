@@ -14,11 +14,8 @@ const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Rng := preload("res://scripts/core/rng.gd")
-const Capture := preload("res://scripts/rules/series/capture.gd")
-const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Stacking := preload("res://scripts/rules/series/stacking.gd")
-const TracePath := preload("res://scripts/rules/series/trace_path.gd")
 const AirPlanning := preload("res://works/smolensk/runtime/air_planning.gd")
 const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
 const AirMission := preload("res://scripts/rules/series/air_mission.gd")
@@ -37,6 +34,7 @@ const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
+const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
 
 var catalog: Dictionary
 var scenario: Dictionary
@@ -153,58 +151,12 @@ func move_budget(unit: Dictionary) -> float:
 
 
 func move_plan(id: String) -> Dictionary:
-	var unit: Dictionary = state.units.get(id, {})
-	if unit.get("locked", false):
-		return Result.failure("smolensk:mobilization-locked", "尚未动员的师不能移动或拆分")
-	if not _can_move(unit):
-		return Result.failure("smolensk:move-phase", "该单位当前不可移动")
-	if Fuel.needs_fuel(unit, actor()):
-		return Result.failure("smolensk:fuel", "该机动战斗单位须先付燃料")
-	var limit: float = maxf(0.0, move_budget(unit) - float(state.spent.get(id, 0)))
-	if limit <= 0.0:
-		return Result.failure("smolensk:no-mp", "单位已用尽移动力")
 	if _range_cache.has(id):
 		return _range_cache[id]
-	var from: String = unit.hex
-	var side: String = unit.side
-	var enemy: String = Phase.other_side(side)
-	var foes: Dictionary = board.combat_hexes(state, enemy)
-	var stops: Array = Zoc.unnegated(Zoc.enemy_zoc(state.units, side, board.neighbors),
-		board.combat_hexes(state, side)) if unit.mobility == "wheel" else []
-	var paths := {from: [from]}
-	var best := {from: 0.0}
-	var allowed := func(hex: String) -> bool:
-		if hex == from:
-			return true
-		if not board.area.has(hex) or foes.has(hex) or (not unit.get("attackCapable", false) and _enemy_facility_at(hex, enemy)):
-			return false
-		var verdict := Compiled.veto(compiled, "supplySourceEntry", {"side": side, "sourceSide": enemy,
-			"operation": "ground-entry", "openEdgeSource": board.is_source(hex, enemy)})
-		return verdict.ok and verdict.value == null
-	var costs := TracePath.bounded_reach([from], limit, allowed, board.neighbors_of,
-		func(a: String, b: String, spent: float) -> Variant:
-			if a != from and stops.has(a):
-				return null
-			var raw: Variant = board.cost(a, b, unit.mobility)
-			if raw == null:
-				return null
-			var full_move := raw is String
-			var cost: float = spent if raw is String else spent + float(raw) + _trainbusting_surcharge(side, str(unit.mobility), b)
-			if cost > limit:
-				if Activity.minimum_move_step(paths[a].size() - 1, state.spent.has(id)):
-					cost = limit
-				else:
-					return null
-			cost = limit if full_move else cost
-			if cost < float(best.get(b, INF)):
-				best[b] = cost
-				paths[b] = paths[a] + [b]
-			return cost)
-	costs.erase(from)
-	paths.erase(from)
-	var result := Result.success({"costs": costs, "paths": paths, "stops": stops})
-	_range_cache[id] = result
-	return result
+	var planned := MovementActions.plan_move(_action_context(), id)
+	if planned.ok:
+		_range_cache[id] = planned
+	return planned
 
 
 func _can_move(unit: Dictionary) -> bool:
@@ -213,59 +165,24 @@ func _can_move(unit: Dictionary) -> bool:
 
 
 func move_unit(id: String, target: String) -> Dictionary:
-	var plan := move_plan(id)
-	if not plan.ok:
-		return plan
-	if not plan.value.costs.has(target):
-		return Result.failure("smolensk:move-unreachable", "目的格当前不可达")
-	var unit: Dictionary = state.units[id]
-	for hex: String in plan.value.paths[target].slice(1):
-		arrive(unit, hex)
-	state.spent[id] = float(state.spent.get(id, 0)) + float(plan.value.costs[target])
-	if plan.value.stops.has(target):
-		if not state.has("stopped"):
-			state["stopped"] = {}
-		state.stopped[id] = true
-	_log("%s → %s · %s MP" % [unit.name, target, plan.value.costs[target]])
+	var planned := MovementActions.plan_move_unit(_action_context(), id, target)
+	if not planned.ok:
+		return planned
+	_run_action(planned)
+	clear_caches()
 	return Result.success(true)
 
 
 func _enemy_facility_at(hex: String, enemy: String) -> bool:
-	for dump: Dictionary in state.dumps.values():
-		if dump.hex == hex and dump.side == enemy:
-			return true
-	for base: Dictionary in state.airBases:
-		if base.hex == hex and base.side == enemy:
-			return true
-	for unit: Dictionary in units_at(hex):
-		if unit.side == enemy and not unit.get("combat", false):
-			return true
-	return false
+	return ActionSupport.enemy_facility_at(state, hex, enemy)
 
 
 func arrive(unit: Dictionary, hex: String) -> void:
-	unit.hex = hex
-	if not unit.get("attackCapable", false):
-		return
-	state.control[hex] = Victory.control_of(unit.side, str(state.control.get(hex, "")))
-	for id: String in state.dumps.keys():
-		var dump: Dictionary = state.dumps[id]
-		if dump.hex != hex or dump.side == unit.side:
-			continue
-		var rolled := Rng.roll_die(state.rng)
-		if not rolled.ok:
-			continue
-		state.rng = rolled.value.rng
-		var captured := Capture.dump_taken(dump.tokens, rolled.value.value)
-		state.dumps.erase(id)
-		if captured > 0:
-			var owned := BoardContract.dump_id(unit.side, hex)
-			if not state.dumps.has(owned):
-				state.dumps[owned] = {"side": unit.side, "location": "hex", "hex": hex, "tokens": 0}
-			state.dumps[owned].tokens += captured
-	for base: Dictionary in state.airBases:
-		if base.hex == hex and base.side != unit.side:
-			base.side = unit.side
+	var planned := MovementActions.plan_arrive(_action_context(), str(unit.get("id", "")), hex)
+	if planned.ok:
+		_apply_action_patch(planned.value.patch)
+	else:
+		unit["hex"] = hex
 
 
 ## 同一条通规链提供燃料的直接拖取与司令部投送资格。用户指定支取来源。
@@ -1634,8 +1551,13 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"actor": actor(),
 		"setupOpen": is_setup_open(),
 		"date": str(board.date),
+		"errorNamespace": "smolensk",
+		"compiled": compiled,
 		"canAct": Callable(self, "_can_move"),
 		"allowPayment": Callable(self, "_panzer_dump_allowed"),
+		"needsFuel": func(unit: Dictionary, side: String) -> bool: return Fuel.needs_fuel(unit, side),
+		"moveBudget": Callable(self, "move_budget"),
+		"movementSurcharge": Callable(self, "_trainbusting_surcharge"),
 		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
 			if not supply_cache.has(side):
 				supply_cache[side] = board.supply_network(state, side)
@@ -1647,6 +1569,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 			"neighbors": board.neighbors,
 			"edgeOf": Callable(board, "edge_of"),
 			"distance": Callable(board, "distance"),
+			"cost": Callable(board, "cost"),
+			"isSource": Callable(board, "is_source"),
 		},
 		"railGauge": Callable(self, "_action_rail_gauge"),
 		"normalizeHex": Callable(self, "_action_normalize_hex"),
