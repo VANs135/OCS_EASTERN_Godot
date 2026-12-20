@@ -13,6 +13,7 @@ const Capture := preload("res://scripts/rules/series/capture.gd")
 const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
+const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 
 
 static func plan_move(context: Dictionary, unit_id: String) -> Dictionary:
@@ -104,8 +105,18 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 		var stopped: Dictionary = _dict(state.get("stopped", {})).duplicate(true)
 		stopped[unit_id] = true
 		sets["stopped"] = stopped
+	var logs: Array = ["%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost]]
+	## 13.3f-B / 13.3g：铁路修理单位普通移动“走过即换轨”，每进入一个铁路格免费转换该格轨距。
+	if RailActions.is_repair_unit(unit) and path.size() > 1:
+		var converted := RailActions.plan_entered_conversions(context, unit, path.slice(1))
+		if converted.ok:
+			var conv_sets: Dictionary = converted.value.get("sets", {})
+			for key: Variant in conv_sets:
+				sets[str(key)] = conv_sets[key]
+			for entry: Variant in _array(converted.value.get("logs", [])):
+				logs.append(str(entry))
 	patch.stateSets = sets
-	patch.logs = ["%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost]]
+	patch.logs = logs
 	return Result.success({"patch": patch, "target": target, "cost": cost, "path": path})
 
 

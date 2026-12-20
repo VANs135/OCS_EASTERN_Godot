@@ -105,6 +105,9 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		"convertedRailEdges": _converted_rail_edges(catalog.map,
 			setup.get("convertedAxisRails", {}).get("runs", []), "axis"),
 		"railConvertedThisPhase": {"axis": 0, "soviet": 0},
+		"railConvertedByUnitThisPhase": {},
+		"convertedRailHexesThisPhase": [],
+		"railRepairLeapfrog": {},
 		"trainbusting": setup.get("trainbusting", {}).duplicate(true) if setup.has("trainbusting") else {},
 		"extenders": [],
 		"constructionMarkers": int(setup.get("constructionMarkers", 0))})

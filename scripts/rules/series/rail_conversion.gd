@@ -27,5 +27,10 @@ static func refusal(mode: Dictionary, current_ma: float, converted: int, raw_ene
 
 
 static func is_repair_unit(unit: Dictionary) -> bool:
-	var abilities: Array = unit.get("abilities", [])
-	return abilities.has("rail_repair")
+	## 作品运行时同时保存 `ability`（specialized）与 `abilities`（specialAbilities）；
+	## 夹具可能只给其中一个，两处都认，避免同一条 13.3g 判据在两套字段间漏接。
+	var raw_a: Variant = unit.get("ability", [])
+	if raw_a is Array and (raw_a as Array).has("rail_repair"):
+		return true
+	var raw_b: Variant = unit.get("abilities", [])
+	return raw_b is Array and (raw_b as Array).has("rail_repair")

@@ -222,9 +222,103 @@ static func _rail(expect: Callable, compare: Callable) -> void:
 	if converted.ok:
 		var sets: Dictionary = converted.value.patch.stateSets
 		compare.call((sets.convertedRailEdges as Dictionary).size(), 2, "通规动作 · 换轨只写入两条轨边")
-		compare.call(int(sets.railConvertedThisPhase.axis), 2, "通规动作 · 换轨额度写入 patch")
+		compare.call(int(sets.railConvertedThisPhase.axis), 1, "通规动作 · 换轨按格计数（一格多条轨边仍计 1 格）")
+		compare.call(int(sets.railConvertedByUnitThisPhase.rr), 1, "通规动作 · 换轨同时按单位记额度")
+		compare.call((sets.convertedRailHexesThisPhase as Array), ["B"], "通规动作 · 本阶段已换轨格入账")
 	compare.call(repair_state.convertedRailEdges.is_empty(), true,
 		"通规动作 · 换轨规划不直接修改对局状态")
+
+	## 13.3f-B / 13.3g：普通移动进入铁路格自动换轨，不耗额外 MP；非战斗面/敌 ZOC 不换轨。
+	var move_state := _base_state()
+	move_state["control"] = {}
+	move_state["stopped"] = {}
+	move_state["rng"] = Rng.create_rng_state(12345)
+	move_state.units["rr"] = {"id": "rr", "name": "Rail Repair", "side": "axis", "hex": "A",
+		"combat": true, "attackCapable": false, "mode": "combat", "mobility": "leg",
+		"allowance": 4.0, "printedRe": 1.0, "ability": ["rail_repair"]}
+	var move_context := _context(move_state, {
+		"A|B": {"rail": true}, "B|C": {"rail": true}, "C|D": {"rail": true},
+	})
+	move_context["board"]["area"]["D"] = true
+	move_context["board"]["cells"]["D"] = {}
+	move_context["board"]["neighbors"]["C"] = ["B", "D"]
+	move_context["board"]["neighbors"]["D"] = ["C"]
+	move_context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	move_context["moveBudget"] = func(unit: Dictionary) -> float: return float(unit.get("allowance", 0.0))
+	move_context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	move_context["board"]["isSource"] = func(_hex: String, _side: String) -> bool: return false
+	var auto_move := MovementActions.plan_move_unit(move_context, "rr", "D")
+	expect.call(auto_move.ok, "通规动作 · 铁路修理单位可普通移动进入铁路格")
+	if auto_move.ok:
+		var moved_patch: Dictionary = auto_move.value.patch
+		var moved_sets: Dictionary = moved_patch.stateSets
+		compare.call(str(moved_patch.unitUpserts.rr.hex), "D", "通规动作 · 自动换轨不改变移动落位")
+		compare.call(float(moved_sets.spent.rr), 3.0, "通规动作 · 自动换轨不额外消耗 MP")
+		compare.call((moved_sets.convertedRailEdges as Dictionary).size(), 3,
+			"通规动作 · 沿途进入的铁路格自动换轨（B、C 两格共 3 条轨边）")
+		compare.call(int(moved_sets.railConvertedByUnitThisPhase.rr), 2,
+			"通规动作 · 自动换轨按进入格数记额度")
+	var move_face_state := _base_state()
+	move_face_state["control"] = {}
+	move_face_state["stopped"] = {}
+	move_face_state.units["rr2"] = {"id": "rr2", "name": "Rail Repair", "side": "axis", "hex": "A",
+		"combat": true, "mode": "move", "mobility": "leg", "allowance": 4.0, "printedRe": 1.0,
+		"ability": ["rail_repair"]}
+	var move_face_context := _context(move_face_state, {"A|B": {"rail": true}})
+	move_face_context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	move_face_context["moveBudget"] = func(unit: Dictionary) -> float: return float(unit.get("allowance", 0.0))
+	move_face_context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	move_face_context["board"]["isSource"] = func(_hex: String, _side: String) -> bool: return false
+	var move_face := MovementActions.plan_move_unit(move_face_context, "rr2", "B")
+	expect.call(move_face.ok and not (move_face.value.patch.stateSets as Dictionary).has("convertedRailEdges"),
+		"通规动作 · 13.3g-D 非战斗面移动进入铁路格不自动换轨")
+	var zoc_state := _base_state()
+	zoc_state["control"] = {}
+	zoc_state["stopped"] = {}
+	zoc_state.units["rr3"] = {"id": "rr3", "name": "Rail Repair", "side": "axis", "hex": "A",
+		"combat": true, "mode": "combat", "mobility": "leg", "allowance": 4.0, "printedRe": 1.0,
+		"ability": ["rail_repair"]}
+	zoc_state.units["enemy"] = {"id": "enemy", "side": "soviet", "hex": "C", "combat": true,
+		"attackCapable": true}
+	var zoc_context := _context(zoc_state, {"A|B": {"rail": true}, "B|C": {"rail": true}})
+	zoc_context["canAct"] = func(_unit: Dictionary) -> bool: return true
+	zoc_context["moveBudget"] = func(unit: Dictionary) -> float: return float(unit.get("allowance", 0.0))
+	zoc_context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	zoc_context["board"]["isSource"] = func(_hex: String, _side: String) -> bool: return false
+	var zoc_move := MovementActions.plan_move_unit(zoc_context, "rr3", "B")
+	expect.call(zoc_move.ok and not (zoc_move.value.patch.stateSets as Dictionary).has("convertedRailEdges"),
+		"通规动作 · 13.3f-A 敌方 ZOC 格自动换轨被拒绝")
+
+	## 13.3g-B/C：铁路修理单位可在战斗模式下铁路运输，且可在任意铁路格登车/卸货；不扣后续 MA。
+	var rail_repair_state := _base_state()
+	rail_repair_state.units["rr"] = {"id": "rr", "name": "Rail Repair", "side": "axis", "hex": "A",
+		"combat": true, "mode": "combat", "mobility": "leg", "allowance": 4.0,
+		"printedRe": 1.0, "ability": ["rail_repair"]}
+	var rail_repair_context := _context(rail_repair_state, {"A|B": {"rail": true, "gauge": "standard"}})
+	var combat_rail := RailActions.plan_transport(rail_repair_context, "rr", "B")
+	expect.call(combat_rail.ok, "通规动作 · 13.3g-B 铁路修理单位战斗模式可铁路运输")
+	if combat_rail.ok:
+		var combat_patch: Dictionary = combat_rail.value.patch
+		compare.call(str(combat_patch.unitUpserts.rr.hex), "B", "通规动作 · 铁路修理单位可在非卸货格卸货")
+		expect.call(not (combat_patch.stateSets.spent as Dictionary).has("rr"),
+			"通规动作 · 13.3g-B 铁路修理单位铁路运输后保留剩余 MA（不减登车前额度）")
+	var overload_state := _base_state()
+	overload_state["spent"] = {"rr": 3.0}
+	overload_state.units["rr"] = rail_repair_state.units["rr"].duplicate(true)
+	var overload_context := _context(overload_state, {"A|B": {"rail": true, "gauge": "standard"}})
+	var overload := RailActions.plan_transport(overload_context, "rr", "B")
+	expect.call(not overload.ok, "通规动作 · 13.3e-1 登车前超过一半 MA 不能铁路运输")
+	rail_repair_state["convertedRailHexesThisPhase"] = ["A"]
+	var leap_context := _context(rail_repair_state, {"A|B": {"rail": true, "gauge": "standard"}})
+	var leap_rail := RailActions.plan_transport(leap_context, "rr", "B")
+	expect.call(leap_rail.ok and bool(leap_rail.value.patch.stateSets.railRepairLeapfrog.rr),
+		"通规动作 · 13.3g-A 铁路修理单位经本阶段已换轨格铁路移动即记接力")
+	if leap_rail.ok:
+		rail_repair_state.units.rr.hex = "B"
+		rail_repair_state["railRepairLeapfrog"] = {"rr": true}
+		rail_repair_state["convertedRailEdges"] = {}
+		var leap_denied := RailActions.plan_repair_auto_convert(leap_context, rail_repair_state.units.rr, "B")
+		expect.call(not leap_denied.ok, "通规动作 · 13.3g-A 已铁路移动经过新换轨格的工兵不能再换轨（不能接力）")
 
 
 static func _airbase(expect: Callable, compare: Callable) -> void:

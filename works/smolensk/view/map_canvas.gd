@@ -202,6 +202,17 @@ func _draw() -> void:
 			draw_circle(fort_pos, fort_radius, fort_color)
 			draw_string(_font, fort_pos + Vector2(-fort_radius * 0.62, fort_radius * 0.45), "环",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(8, 10 * _zoom)), Color("#141512"))
+	## 通规 13.3c：铁路端头（Railhead）标记，随换轨网络自动推进。
+	for raw_head: Variant in game.state.get("railHeads", []):
+		var head_hex := str(raw_head)
+		if not drawn.has(head_hex):
+			continue
+		var head_pos := _center(head_hex) + Vector2(-RADIUS * _zoom * 0.42, RADIUS * _zoom * 0.50)
+		var head_radius := maxf(4.0, 5.0 * _zoom)
+		draw_circle(head_pos, head_radius + 1.0, Color("#141512", 0.9))
+		draw_circle(head_pos, head_radius, Color("#d9c27a"))
+		draw_string(_font, head_pos + Vector2(-head_radius * 0.62, head_radius * 0.45), "端",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(8, 10 * _zoom)), Color("#141512"))
 
 
 func _draw_schematic_features(drawn: Dictionary) -> void:

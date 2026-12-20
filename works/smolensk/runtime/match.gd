@@ -99,6 +99,9 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.state["options"] = options.duplicate(true) if options is Dictionary else {}
 	game.state["panzerDgResolved"] = {}
 	game.state["mobilizationUnlocked"] = {}
+	## 通规 13.3c：剧本初设的端头作为交叉口钉点保留；运行时按已换轨网络持续推导当前端头。
+	game.state["_railHeadPins"] = (game.state.get("railHeads", []) as Array).duplicate()
+	game.state["railHeads"] = RailActions.derive_rail_heads(game._action_context(), "axis")
 	return Result.success(game)
 
 
@@ -517,6 +520,11 @@ func advance() -> Dictionary:
 		var released_unit: Dictionary = state.units[id]
 		if released_unit.get("released", false):
 			released_unit["released"] = false
+	# 通规 13.3g：换轨额度、本阶段已换轨格与接力记录按阶段清零。
+	state["railConvertedThisPhase"] = {"axis": 0, "soviet": 0}
+	state["railConvertedByUnitThisPhase"] = {}
+	state["convertedRailHexesThisPhase"] = []
+	state["railRepairLeapfrog"] = {}
 	if state.phase == Phase.AIRCRAFT_REFIT:
 		state["refittedBases"] = {}
 		state["airMissions"] = {}
@@ -1401,6 +1409,8 @@ func _apply_action_patch(patch: Dictionary) -> void:
 	if state_sets is Dictionary:
 		for key: Variant in state_sets:
 			state[str(key)] = (state_sets as Dictionary)[key]
+		if (state_sets as Dictionary).has("convertedRailEdges"):
+			state["railHeads"] = RailActions.derive_rail_heads(_action_context(), "axis")
 	var upserts: Variant = patch.get("unitUpserts", {})
 	if upserts is Dictionary:
 		for id: Variant in upserts:

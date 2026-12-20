@@ -441,9 +441,6 @@ func _context_requested(hex: String) -> void:
 					items.append({"label": "%s · 翻回运输点" % short, "action": _play_command.bind({"type": "extender-split", "unitId": own.id})})
 				if not _game.rail_targets(own.id).is_empty():
 					items.append({"label": "%s · 铁路运输" % short, "action": _start_rail.bind(own.id)})
-				if own.get("ability", []).has("rail_repair"):
-					items.append({"label": "%s · 换轨" % short,
-						"action": _play_command.bind({"type": "rail-convert", "unitId": own.id, "hex": hex})})
 		var base := _base_at(hex)
 		if not base.is_empty() and base.get("side") == _game.actor() and _game.state.phase == Phase.AIRCRAFT_REFIT:
 			items.append({"label": "整备基地", "action": _open_refit.bind(hex)})

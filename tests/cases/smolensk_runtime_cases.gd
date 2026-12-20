@@ -4,6 +4,7 @@ const Match := preload("res://works/smolensk/runtime/match.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -71,6 +72,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not game.advance().ok, "斯摩棱斯克运行 · 终局吸收")
 	_forced_supply(expect, compare)
 	_logistics_rail(expect, compare)
+	_rail_heads(expect, compare)
 	_airbase_work(expect, compare)
 	_hedgehog_work(expect, compare)
 	_dump_blow_work(expect, compare)
@@ -465,6 +467,79 @@ static func _logistics_rail(expect: Callable, compare: Callable) -> void:
 	expect.call(converted.ok and int(game.state.railConvertedThisPhase["axis"]) > 0,
 		"斯摩棱斯克运行 · 铁路修理单位自动换轨成功 %s" % converted.get("errorMessage", ""))
 	expect.call(not game.rail_repair_auto_convert(rr, "05.27").ok, "斯摩棱斯克运行 · 已是本方轨距时不重复换轨")
+	# 13.3f-B 自动换轨：铁路修理单位普通移动进入相邻铁路格时自动转换，无需手动命令。
+	game.state.convertedRailEdges.clear()
+	game.state.railConvertedThisPhase = {"axis": 0, "soviet": 0}
+	game.state.railConvertedByUnitThisPhase = {}
+	game.state.convertedRailHexesThisPhase = []
+	game.state.railRepairLeapfrog = {}
+	game.state.stopped = {}
+	rr["mode"] = "combat"
+	rr["moveMode"] = false
+	game.state.spent.erase(rr.id)
+	var rail_neighbor := ""
+	for raw_next: Variant in game.board.neighbors_of("05.27"):
+		var next := str(raw_next)
+		if game.board.edge_of("05.27", next).get("rail", false):
+			rail_neighbor = next
+			break
+	expect.call(rail_neighbor != "", "斯摩棱斯克运行 · 05.27 存在相邻铁路格供自动换轨验证")
+	if rail_neighbor != "":
+		var auto_moved: Dictionary = game.move_unit(rr.id, rail_neighbor)
+		expect.call(auto_moved.ok, "斯摩棱斯克运行 · 铁路修理单位普通移动进入铁路格 %s" % auto_moved.get("errorMessage", ""))
+		if auto_moved.ok:
+			compare.call(str(game.state.units[rr.id].hex), rail_neighbor, "斯摩棱斯克运行 · 自动换轨后正常落位")
+			expect.call(not (game.state.convertedRailEdges as Dictionary).is_empty()
+				and int(game.state.railConvertedByUnitThisPhase.get(rr.id, 0)) >= 1
+				and not (game.state.convertedRailHexesThisPhase as Array).is_empty(),
+				"斯摩棱斯克运行 · 普通移动进入铁路格自动换轨并记单位/格账")
+			compare.call(game.state.railRepairLeapfrog.has(rr.id), false, "斯摩棱斯克运行 · 普通移动换轨不触发 13.3g-A 接力限制")
+		game.state.units.erase(rr.id)
+		var left_movement: Dictionary = game.advance()
+		expect.call(left_movement.ok, "斯摩棱斯克运行 · 清空单位后可离开移动阶段验证换轨账清零")
+		if left_movement.ok:
+			compare.call(int(game.state.railConvertedThisPhase.get("axis", -1)), 0, "斯摩棱斯克运行 · 换阶段清零换轨额度")
+			compare.call((game.state.convertedRailHexesThisPhase as Array).is_empty(), true, "斯摩棱斯克运行 · 换阶段清空已换轨格账")
+			compare.call((game.state.railRepairLeapfrog as Dictionary).is_empty(), true, "斯摩棱斯克运行 · 换阶段清空接力标记")
+
+
+static func _rail_heads(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 剧本1可开局供铁路端头验证")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.setupConfirmed = ["axis", "soviet"]
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	compare.call(game.state.railHeads, ["02.02"], "斯摩棱斯克运行 · 初设按已换轨走廊推导端头 02.02")
+	for id: String in game.state.units.keys().duplicate():
+		game.state.units.erase(id)
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.stopped = {}
+	var rr := _test_tp(game, "test-rh", "ax-transport-truck-1", "02.02", "axis")
+	rr["kind"] = "ground"
+	rr["combat"] = true
+	rr["mode"] = "combat"
+	rr["moveMode"] = false
+	rr["mobility"] = "leg"
+	rr["ability"] = ["rail_repair"]
+	rr["allowance"] = 4.0
+	rr.erase("transportPoints")
+	rr.erase("transportKind")
+	var moved: Dictionary = game.move_unit(rr.id, "03.02")
+	expect.call(moved.ok, "斯摩棱斯克运行 · 工兵普通移动进入 03.02 自动换轨 %s" % moved.get("errorMessage", ""))
+	if moved.ok:
+		compare.call(str(game.state.units[rr.id].hex), "03.02", "斯摩棱斯克运行 · 工兵推进到 03.02")
+		compare.call(game.state.railHeads, ["03.01"], "斯摩棱斯克运行 · 换轨推进后铁路端头由 02.02 前移到 03.01")
+		compare.call(ActionSupport.detrainable(game._action_context(), "03.01"), true,
+			"斯摩棱斯克运行 · 新端头 03.01 可火车卸货")
 
 
 static func _forced_supply(expect: Callable, compare: Callable) -> void:
