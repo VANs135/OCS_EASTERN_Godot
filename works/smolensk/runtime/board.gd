@@ -5,6 +5,7 @@ const MapRules := preload("res://works/smolensk/rules/map_rules.gd")
 const GroundTerrain := preload("res://scripts/rules/series/ground_terrain.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
+const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 
 var cells: Dictionary
 var neighbors: Dictionary
@@ -137,12 +138,4 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 
 
 func distance(a: String, b: String) -> int:
-	var first := MapData.normalize_hex(a).split(".")
-	var last := MapData.normalize_hex(b).split(".")
-	if first.size() != 2 or last.size() != 2:
-		return 999
-	var af := {"col": int(first[0]), "row": int(first[1])}
-	var bf := {"col": int(last[0]), "row": int(last[1])}
-	var q := int(af.col) - int(bf.col)
-	var r := int(af.row) - floori(float(af.col - 1) / 2.0) - int(bf.row) + floori(float(bf.col - 1) / 2.0)
-	return maxi(absi(q), maxi(absi(r), absi(q + r)))
+	return BoardContract.distance(MapData.normalize_hex(a), MapData.normalize_hex(b))

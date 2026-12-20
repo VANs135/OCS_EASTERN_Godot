@@ -22,7 +22,21 @@ const OPTIONAL := {
 const DUMP_LOCATION_ON_MAP := "on-map"
 
 
-## state 的游标：只暴露三个字段，避免调用方顺手读作品私有键。
+## 格号坐标距离：`<col>.<row>` 平顶偶列六角格；任一格号无效返回 999。
+## 作品盘面若格号同形，直接委托本函数，不再自带一份算距副本。
+static func distance(a: String, b: String) -> int:
+	var first := a.split(".")
+	var last := b.split(".")
+	if first.size() != 2 or last.size() != 2 or not first[0].is_valid_int() or not first[1].is_valid_int() \
+			or not last[0].is_valid_int() or not last[1].is_valid_int():
+		return 999
+	var af := {"col": int(first[0]), "row": int(first[1])}
+	var bf := {"col": int(last[0]), "row": int(last[1])}
+	var q := int(af.col) - int(bf.col)
+	var r := int(af.row) - floori(float(af.col - 1) / 2.0) - int(bf.row) + floori(float(bf.col - 1) / 2.0)
+	return maxi(absi(q), maxi(absi(r), absi(q + r)))
+
+
 static func cursor_of(state: Dictionary) -> Dictionary:
 	var cursor: Variant = state.get("cursor")
 	if not cursor is Dictionary:

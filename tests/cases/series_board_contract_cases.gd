@@ -20,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_validate_failures(expect)
 	_test_accessors(expect)
 	_test_phase_stamp(expect)
+	_test_distance(expect)
 
 
 static func _test_validate_ok(expect: Callable) -> void:
@@ -122,6 +123,14 @@ static func _test_phase_stamp(expect: Callable) -> void:
 	expect.call(int(stamp.get("turn", 0)) == 1 and str(stamp.get("phasing", "")) == "axis",
 		"阶段戳与游标同形")
 	expect.call(Board.cursor_of({}).is_empty(), "没有游标时返回空字典")
+
+
+static func _test_distance(expect: Callable) -> void:
+	expect.call(Board.distance("01.02", "01.02") == 0, "同格距离为 0")
+	expect.call(Board.distance("01.02", "02.02") == 1, "偶列平顶相邻列距离为 1")
+	expect.call(Board.distance("01.02", "03.02") == 2, "跨两列距离为 2")
+	expect.call(Board.distance("01.02", "bad") == 999, "无效格号距离为 999")
+	expect.call(Board.distance("1.2", "02.02") == 1, "未补零格号与补零格号按数值同格距")
 
 
 static func _has_path(result: Dictionary, path: String) -> bool:
