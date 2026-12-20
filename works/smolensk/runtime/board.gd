@@ -3,9 +3,8 @@ extends RefCounted
 const MapData := preload("res://works/smolensk/data/map_data.gd")
 const MapRules := preload("res://works/smolensk/rules/map_rules.gd")
 const GroundTerrain := preload("res://scripts/rules/series/ground_terrain.gd")
-const SupplyNetwork := preload("res://scripts/rules/series/supply_network.gd")
-const Zoc := preload("res://scripts/rules/series/zoc.gd")
-const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
+const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
+const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 
 var cells: Dictionary
 var neighbors: Dictionary
@@ -84,16 +83,10 @@ func is_source(hex: String, side: String) -> bool:
 
 
 func combat_hexes(state: Dictionary, side: String) -> Dictionary:
-	var result := {}
-	for unit: Dictionary in state.units.values():
-		if unit.side == side and unit.get("combat", false) and unit.hex != "":
-			result[unit.hex] = true
-	return result
+	return ActionSupport.combat_hexes(state, side)
 
 
 func supply_network(state: Dictionary, side: String) -> RefCounted:
-	var raw_zoc := Zoc.enemy_zoc(state.units, side, neighbors)
-	var enemies := combat_hexes(state, PhaseOrder.other_side(side))
 	var hqs: Array = []
 	for unit: Dictionary in state.units.values():
 		if unit.side != side or unit.hex == "" or unit.get("disorganized", false):
@@ -125,7 +118,12 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 		if str(link.get("side", "")) in ["", side]:
 			extenders.append(link)
 	var gauge: String = MapRules.rail_policy(rules.map, side, date).usableGauge
-	return SupplyNetwork.new({"hasHex": func(hex: String) -> bool: return cells.has(hex), "neighbors": neighbors_of, "traceCost": cost,
+	return SupplyNetworkActions.build({
+		"state": state, "side": side, "board": {"neighbors": neighbors},
+		"sources": sources, "controlled": controlled, "headquarters": hqs, "extenders": extenders,
+		"hasHex": func(hex: String) -> bool: return cells.has(hex),
+		"neighborsOf": Callable(self, "neighbors_of"),
+		"traceCost": Callable(self, "cost"),
 		"detrainable": func(hex: String) -> bool: return cells[hex].has("city"),
 		"railCanTrace": func(a: String, b: String) -> bool:
 			var edge := edge_of(a, b)
@@ -134,10 +132,8 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 			var edge_gauge: String = str(edge.get("gauge", "broad"))
 			if converted.has(MapData.edge_key(a, b)):
 				edge_gauge = "standard"
-			return edge_gauge == gauge},
-		{"sources": sources, "controlled": controlled, "enemyCombat": enemies.keys(),
-		 "unnegatedEnemyZoc": Zoc.unnegated(raw_zoc, combat_hexes(state, side)), "headquarters": hqs,
-		 "extenders": extenders})
+			return edge_gauge == gauge,
+	})
 
 
 func distance(a: String, b: String) -> int:

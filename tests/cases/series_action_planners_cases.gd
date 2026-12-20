@@ -11,6 +11,7 @@ const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
+const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -22,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	_airbase(expect, compare)
 	_modes(expect, compare)
 	_fuel(expect, compare)
+	_supply_network(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -264,3 +266,25 @@ static func _fuel(expect: Callable, compare: Callable) -> void:
 	var wagon_fuel := FuelActions.plan_fuel_unit(context, "arm1", "wagon1")
 	expect.call(wagon_fuel.ok and int(wagon_fuel.value.patch.unitUpserts.wagon1.cargo) == 1,
 		"通规动作 · 运输车货载加油写入 patch")
+
+
+static func _supply_network(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.units["friend"] = {"id": "friend", "side": "axis", "hex": "A", "combat": true}
+	state.units["enemy"] = {"id": "enemy", "side": "soviet", "hex": "C", "combat": true}
+	var before := state.duplicate(true)
+	var neighbors := {"A": ["B"], "B": ["A", "C"], "C": ["B"]}
+	var context := {
+		"state": state, "side": "axis", "board": {"neighbors": neighbors},
+		"sources": ["A"], "controlled": ["A"], "headquarters": [], "extenders": [],
+		"hasHex": func(_hex: String) -> bool: return true,
+		"neighborsOf": func(hex: String) -> Array: return neighbors.get(hex, []),
+		"traceCost": func(_a: String, _b: String, _mobility: String) -> Variant: return 1,
+		"detrainable": func(_hex: String) -> bool: return false,
+		"railCanTrace": func(_a: String, _b: String) -> bool: return false,
+	}
+	var network: RefCounted = SupplyNetworkActions.build(context)
+	expect.call(network != null and network.eligible("A") and not network.eligible("C"),
+		"通规动作 · 补给网络装配使用状态内敌战斗单位排除格")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 补给网络装配不修改对局状态")

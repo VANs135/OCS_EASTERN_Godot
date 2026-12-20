@@ -71,6 +71,20 @@ static func unit_by_id(state: Dictionary, unit_id: String) -> Dictionary:
 	return value if value is Dictionary else {}
 
 
+static func combat_hexes(state: Dictionary, side: String) -> Dictionary:
+	var result := {}
+	var units: Dictionary = state.get("units", {})
+	for id: Variant in units:
+		var raw: Variant = units[id]
+		if not (raw is Dictionary):
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) == side and unit.get("combat", false) \
+				and str(unit.get("hex", "")) != "":
+			result[str(unit.hex)] = true
+	return result
+
+
 static func units_at(state: Dictionary, hex: String) -> Array:
 	var out: Array = []
 	var units: Dictionary = state.get("units", {})

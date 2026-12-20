@@ -29,14 +29,8 @@ static func blocked_hexes(context: Dictionary, side: String) -> Dictionary:
 	var units: Dictionary = state.get("units", {})
 	var raw_zoc: Array = Zoc.enemy_zoc(units, side, neighbors)
 	var other := PhaseOrder.other_side(side)
-	var combat := {}
+	var combat := Support.combat_hexes(state, other)
 	var blocked := {}
-	for id: Variant in units:
-		var unit: Variant = units[id]
-		if unit is Dictionary and str((unit as Dictionary).get("side", "")) == other \
-				and (unit as Dictionary).get("combat", false) \
-				and str((unit as Dictionary).get("hex", "")) != "":
-			combat[str((unit as Dictionary).hex)] = true
 	for cell: Variant in Zoc.unnegated(raw_zoc, combat):
 		blocked[str(cell)] = true
 	for id: Variant in units:
