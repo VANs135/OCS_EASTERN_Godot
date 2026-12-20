@@ -49,6 +49,7 @@ static func run(ctx: Dictionary) -> void:
 	_air_mission(expect, compare)
 	_combat_plan(expect, compare)
 	_combat_roll(expect, compare)
+	_combat_resolution(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -631,3 +632,101 @@ static func _combat_roll(expect: Callable, compare: Callable) -> void:
 		expect.call((patch.get("logs", []) as Array).size() > 0, "通规动作 · 战斗规划带战果日志")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 掷骰与补给付款规划不直接修改对局状态")
+
+
+static func _combat_resolution(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["attacked"] = {}
+	state["deadPile"] = []
+	state["control"] = {"A": "axis", "B": "soviet", "C": ""}
+	state["dumps"] = {}
+	state["rng"] = Rng.create_rng_state(11)
+	state["pending"] = {"attacker": {"loss": 0, "option": 0, "exploit": null},
+		"defender": {"loss": 1, "option": 0}, "code": "DL1", "hex": "B",
+		"attackers": ["att"], "defenders": ["def"], "attackerLead": "att",
+		"defenderLead": "def", "disorganize": false, "exploit": null}
+	state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "lastAttack": "", "bracketed": false}
+	state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 1.0, "steps": 1, "stepsLost": 0, "bracketed": false}
+	var before := state.duplicate(true)
+	var context := _combat_context(state)
+	var settled := CombatActions.settle(context, 0, 0, false)
+	expect.call(settled.ok, "通规动作 · 夹具可完成战果结算")
+	var settled_patch: Dictionary = {}
+	if settled.ok:
+		settled_patch = settled.value.patch
+		expect.call((settled_patch.get("unitRemoves", []) as Array).has("def"),
+			"通规动作 · 被消灭守方写入 unitRemoves")
+		var sets: Dictionary = settled_patch.get("stateSets", {})
+		compare.call((sets.get("deadPile", []) as Array).size(), 1, "通规动作 · 阵亡单位写入 deadPile")
+		compare.call((sets.get("pending", {}).get("advance", []) as Array).has("att"), true,
+			"通规动作 · 守军清空后可推进")
+		compare.call(str(sets.get("attacked", {}).get("combat:B", "")), "true",
+			"通规动作 · 结算记录本阶段该格已攻击")
+		var upserts: Dictionary = settled_patch.get("unitUpserts", {})
+		if upserts.has("att"):
+			compare.call(str(upserts.att.get("lastAttack", "")), "combat",
+				"通规动作 · 参战攻方记录本阶段已攻击")
+		expect.call((settled_patch.get("logs", []) as Array).has("应用战果 DL1"),
+			"通规动作 · 结算写入战果日志")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 战果结算不直接修改对局状态")
+	if not settled.ok:
+		return
+	var advance_state := state.duplicate(true)
+	advance_state["pending"] = settled_patch.stateSets.pending
+	var advance_context := _combat_context(advance_state)
+	var advance_before := advance_state.duplicate(true)
+	var advanced := CombatActions.advance_after_combat(advance_context, ["att"])
+	expect.call(advanced.ok, "通规动作 · 战后推进规划成功")
+	if advanced.ok:
+		var apatch: Dictionary = advanced.value.patch
+		if (apatch.get("unitUpserts", {}) as Dictionary).has("att"):
+			compare.call(str(apatch.unitUpserts.att.get("hex", "")), "B",
+				"通规动作 · 推进单位移到目标格")
+		compare.call((apatch.get("stateSets", {}) as Dictionary).get("pending", {"x": 1}), {},
+			"通规动作 · 推进后清空 pending")
+	compare.call(JSON.stringify(advance_state) == JSON.stringify(advance_before), true,
+		"通规动作 · 战后推进规划不直接修改对局状态")
+	# 交互撤退：守方撤一格后进入待选路线，再按所选路线落盘。
+	var retreat_state := state.duplicate(true)
+	retreat_state["pending"] = state.pending.duplicate(true)
+	retreat_state.pending.attacker = {"loss": 0, "option": 0, "exploit": null}
+	retreat_state.pending.defender = {"loss": 0, "option": 1}
+	retreat_state.units.def.steps = 4
+	retreat_state.units.def.printedRe = 4.0
+	var retreat_before := retreat_state.duplicate(true)
+	var retreat_context := _combat_context(retreat_state)
+	var pending_retreat := CombatActions.settle(retreat_context, 0, 0, true)
+	expect.call(pending_retreat.ok, "通规动作 · 交互结算可进入撤退选路")
+	var retreat_pending: Dictionary = {}
+	if pending_retreat.ok:
+		retreat_pending = (pending_retreat.value.patch.get("stateSets", {}) as Dictionary).get("pending", {})
+		compare.call(str(retreat_pending.get("kind", "")), "retreat",
+			"通规动作 · 有撤退义务时挂起撤退窗口")
+		compare.call((retreat_pending.get("routes", []) as Array).has(["B", "C"]), true,
+			"通规动作 · 撤退路线枚举避开战斗开始格与敌补给源")
+	compare.call(JSON.stringify(retreat_state) == JSON.stringify(retreat_before), true,
+		"通规动作 · 悬挂撤退窗口不直接修改对局状态")
+	if str(retreat_pending.get("kind", "")) != "retreat":
+		return
+	var chosen_state := retreat_state.duplicate(true)
+	chosen_state["pending"] = retreat_pending
+	var chosen_before := chosen_state.duplicate(true)
+	var chosen_context := _combat_context(chosen_state)
+	var chosen := CombatActions.choose_retreat_path(chosen_context, ["B", "C"])
+	expect.call(chosen.ok, "通规动作 · 选择合法撤退路线可结算")
+	if chosen.ok:
+		var cpatch: Dictionary = chosen.value.patch
+		if (cpatch.get("unitUpserts", {}) as Dictionary).has("def"):
+			compare.call(str(cpatch.unitUpserts.def.get("hex", "")), "C",
+				"通规动作 · 守方按所选路线撤到终点")
+		compare.call((cpatch.get("stateSets", {}) as Dictionary).get("pending", {}).get("advance", []).has("att"),
+			true, "通规动作 · 撤退完成后开放攻方推进")
+	compare.call(JSON.stringify(chosen_state) == JSON.stringify(chosen_before), true,
+		"通规动作 · 选择撤退路线不直接修改对局状态")

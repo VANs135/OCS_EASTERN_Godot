@@ -1,12 +1,6 @@
 extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
-const Outcome := preload("res://scripts/rules/series/combat_outcome.gd")
-const Modes := preload("res://scripts/rules/series/modes.gd")
-const Retreat := preload("res://scripts/rules/series/retreat.gd")
-const Zoc := preload("res://scripts/rules/series/zoc.gd")
-const Phase := preload("res://scripts/rules/series/phase_order.gd")
-const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 
 
@@ -38,179 +32,25 @@ static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, d
 ## 结果窗提供吃损或按余下选项撤退。连队的第一步由行动值单位承担。
 static func settle(game: RefCounted, attacking_losses: int, defending_losses: int,
 		choose_retreat := false) -> Dictionary:
-	var battle: Dictionary = game.state.pending
-	if not battle.has("attacker") or not battle.has("defender"):
-		return Result.failure("smolensk:combat-result", "没有待应用战果")
-	var attackers := _survivors(game, battle.attackers)
-	var defenders := _survivors(game, battle.defenders)
-	var atk := Outcome.obligations(battle.attacker, _steps(attackers), {"optionLosses": attacking_losses})
-	if not atk.ok:
-		return atk
-	var attacker_side: String = game.actor()
-	var defender_side := Phase.other_side(attacker_side)
-	var attacker_origins: Dictionary = game.board.combat_hexes(game.state, attacker_side)
-	var defender_origins: Dictionary = game.board.combat_hexes(game.state, defender_side)
-	var override: Variant = SovietRules.nkvd_option_override(defenders, battle.defenderLead, battle.defender.option)
-	var has_attacker_retreat: bool = atk.value.retreatDistance > 0
-	var ignore: bool = has_attacker_retreat and defending_losses == 0 and override == null
-	if override != null:
-		defending_losses = mini(int(override.losses), maxi(0, _steps(defenders) - int(battle.defender.loss)))
-	var def := Outcome.obligations(battle.defender, _steps(defenders),
-		{"optionLosses": defending_losses, "ignoreOption": ignore})
-	if not def.ok:
-		return def
-	_take_steps(game, attackers, battle.attackerLead, int(atk.value.totalLosses))
-	_take_steps(game, defenders, battle.defenderLead, int(def.value.totalLosses))
-	var queues := []
-	for side: Dictionary in [{"ids": battle.attackers, "count": atk.value.retreatDistance, "occupied": defender_origins},
-			{"ids": battle.defenders, "count": def.value.retreatDistance, "occupied": attacker_origins}]:
-		if side.count <= 0:
-			continue
-		for unit: Dictionary in _survivors(game, side.ids):
-			queues.append({"id": unit.id, "count": side.count, "occupied": side.occupied})
-	var resolution := {"battle": battle, "attackerRetreated": has_attacker_retreat,
-		"unmetOptions": atk.value.unmetOptions, "queue": queues}
-	return _next_retreat(game, resolution, choose_retreat)
-
-
-static func _next_retreat(game: RefCounted, resolution: Dictionary, interactive: bool) -> Dictionary:
-	while not resolution.queue.is_empty():
-		var task: Dictionary = resolution.queue[0]
-		var unit: Dictionary = game.state.units.get(task.id, {})
-		if unit.is_empty():
-			resolution.queue.pop_front()
-			continue
-		var routes: Array = []
-		_retreat_paths(game, unit, unit.hex, [unit.hex], task.count, task.occupied, routes)
-		if routes.is_empty():
-			unit["destroyedByEnemy"] = true
-			game.state.deadPile.append(unit.duplicate(true))
-			game.state.units.erase(unit.id)
-			resolution.queue.pop_front()
-		elif interactive:
-			game.state.pending = {"kind": "retreat", "hex": unit.hex, "unitId": unit.id,
-				"routes": routes, "resolution": resolution}
-			return Result.success(true)
-		else:
-			_apply_retreat(game, unit, routes[0])
-			resolution.queue.pop_front()
-	return _finish(game, resolution.battle, resolution.attackerRetreated, resolution.unmetOptions)
+	var planned := CombatActions.settle(game._action_context(), attacking_losses, defending_losses,
+		choose_retreat)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
+	return Result.success(true)
 
 
 static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
-	var pending: Dictionary = game.state.pending
-	if pending.get("kind") != "retreat" or path not in pending.routes:
-		return Result.failure("smolensk:retreat-path", "须从当前合法撤退路线中选择")
-	var unit: Dictionary = game.state.units[pending.unitId]
-	_apply_retreat(game, unit, path)
-	var resolution: Dictionary = pending.resolution
-	resolution.queue.pop_front()
-	return _next_retreat(game, resolution, true)
-
-
-static func _finish(game: RefCounted, battle: Dictionary, has_attacker_retreat: bool,
-		unmet_options: int) -> Dictionary:
-	var defender_side := Phase.other_side(game.actor())
-	if battle.disorganize:
-		Modes.disorganize_hex(game.state.units, battle.hex, Phase.other_side(game.actor()))
-	var remaining := _survivors(game, battle.attackers)
-	var origins: Array = []
-	var exploit_candidates: Array = []
-	for unit: Dictionary in remaining:
-		unit.lastAttack = game.state.phase
-		if not origins.has(unit.hex):
-			origins.append(unit.hex)
-		exploit_candidates.append({"id": unit.id, "rating": game.unit_stats(unit).ar,
-			"disorganized": unit.get("disorganized", false)})
-	for id: String in Outcome.exploit_eligibility({"threshold": battle.exploit,
-			"combatPhase": game.state.phase == Phase.COMBAT, "unmetOptions": unmet_options,
-			"origins": origins, "attackers": exploit_candidates},
-			func(a: String, b: String) -> bool: return game.board.neighbors_of(a).has(b)):
-		game.state.units[id]["exploit"] = true
-	game.state.attacked[game.state.phase + ":" + battle.hex] = true
-	var advance_ids: Array = []
-	if Retreat.may_advance({"spentCombatSupply": true, "attackerChoseRetreat": has_attacker_retreat}) and (
-			not game.board.combat_hexes(game.state, defender_side).has(battle.hex)
-			and not game.board.is_source(battle.hex, defender_side)):
-		for unit: Dictionary in _survivors(game, battle.attackers):
-			if game.board.neighbors_of(unit.hex).has(battle.hex) and game.board.cost(unit.hex, battle.hex, unit.mobility) != null:
-				advance_ids.append(unit.id)
-	game.state.pending = {}
-	if not advance_ids.is_empty():
-		game.state.pending = {"advance": advance_ids, "hex": battle.hex}
-	game._log("应用战果 %s" % battle.code)
+	var planned := CombatActions.choose_retreat_path(game._action_context(), path)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
 	return Result.success(true)
 
 
 static func advance_after_combat(game: RefCounted, ids: Array) -> Dictionary:
-	var pending: Dictionary = game.state.pending
-	if not pending.has("advance"):
-		return Result.failure("smolensk:combat-advance", "当前无战后推进入口")
-	for id: String in ids:
-		if not pending.advance.has(id):
-			return Result.failure("smolensk:combat-advance", "所选单位无推进资格")
-	for id: String in ids:
-		game.arrive(game.state.units[id], pending.hex)
-	game.state.pending = {}
-	game._log("结束战后推进")
+	var planned := CombatActions.advance_after_combat(game._action_context(), ids)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
 	return Result.success(true)
-
-
-static func _survivors(game: RefCounted, ids: Array) -> Array:
-	var units: Array = []
-	for id: String in ids:
-		if game.state.units.has(id):
-			units.append(game.state.units[id])
-	return units
-
-
-static func _steps(units: Array) -> int:
-	var number := 0
-	for unit: Dictionary in units:
-		number += int(unit.steps)
-	return number
-
-
-static func _take_steps(game: RefCounted, units: Array, lead: String, count: int) -> void:
-	var order := units.duplicate()
-	order.sort_custom(func(a: Dictionary, b: Dictionary): return a.id == lead and b.id != lead)
-	for unit: Dictionary in order:
-		if count <= 0:
-			break
-		var lost := mini(int(unit.steps), count)
-		unit.steps -= lost
-		unit.stepsLost += lost
-		count -= lost
-		if unit.steps == 0:
-			unit["destroyedByEnemy"] = true
-			game.state.deadPile.append(unit.duplicate(true))
-			game.state.units.erase(unit.id)
-
-
-static func _apply_retreat(game: RefCounted, unit: Dictionary, route: Array) -> void:
-	for index: int in range(1, route.size()):
-		var to: String = route[index]
-		var enemy_zoc := Zoc.enemy_zoc(game.state.units, unit.side, game.board.neighbors)
-		game.arrive(unit, to)
-		var enters: bool = enemy_zoc.has(to)
-		if Retreat.ezoc_stack_loses_step(enters, unit.get("disorganized", false)):
-			_take_steps(game, [unit], unit.id, 1)
-		if Retreat.hex_takes_dg(enters, index - 1, true):
-			Modes.disorganize_hex(game.state.units, to, unit.side)
-		if not game.state.units.has(unit.id):
-			break
-
-
-static func _retreat_paths(game: RefCounted, unit: Dictionary, origin: String, path: Array,
-		left: int, occupied: Dictionary, routes: Array) -> void:
-	if left == 0:
-		if game.board.distance(origin, path.back()) == path.size() - 1:
-			routes.append(path)
-		return
-	var at: String = path.back()
-	var enemy: String = Phase.other_side(unit.side)
-	for to: String in game.board.neighbors_of(at):
-		if not game.board.area.has(to) or path.has(to) or Retreat.entry_blocked(occupied.has(to)) or game.board.is_source(to, enemy):
-			continue
-		if game.board.cost(at, to, unit.mobility) != null:
-			_retreat_paths(game, unit, origin, path + [to], left - 1, occupied, routes)

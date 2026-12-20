@@ -10,10 +10,14 @@ const CombatTerrain := preload("res://scripts/rules/series/combat_terrain.gd")
 const Crt := preload("res://scripts/rules/series/crt.gd")
 const Rolls := preload("res://scripts/rules/series/combat_rolls.gd")
 const Outcome := preload("res://scripts/rules/series/combat_outcome.gd")
+const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
+const Retreat := preload("res://scripts/rules/series/retreat.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 
 const COMBAT_LINE_ORDER := ["Open", "Close", "Very Close", "Extr Close"]
+const RESOLUTION_STATE_KEYS := ["pending", "attacked", "deadPile", "control", "dumps", "rng", "airBases"]
 
 
 static func can_attack(context: Dictionary, unit: Dictionary, target: String) -> bool:
@@ -196,6 +200,320 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	patch.stateSets = {"rng": rolls.rng, "pending": pending}
 	patch.logs = ["%s · 战果 %s" % [hex, report.value.code]]
 	return Result.success({"patch": patch, "pending": pending})
+
+
+## 战果结算：吃损/撤退/进击/推进入口。在工作副本上结算，最终以 patch 返回。
+static func settle(context: Dictionary, attacking_losses: int, defending_losses: int,
+		choose_retreat := false) -> Dictionary:
+	var state := Support.state_of(context)
+	var battle: Dictionary = _dict(state.get("pending", {})).duplicate(true)
+	if not battle.has("attacker") or not battle.has("defender"):
+		return Result.failure(_code(context, "combat-result"), "没有待应用战果")
+	var work: Dictionary = state.duplicate(true)
+	var touched := {}
+	var attackers: Array = _survivors(work, battle.get("attackers", []))
+	var defenders: Array = _survivors(work, battle.get("defenders", []))
+	var atk := Outcome.obligations(_dict(battle.get("attacker", {})), _steps(attackers),
+		{"optionLosses": attacking_losses})
+	if not atk.ok:
+		return atk
+	var attacker_side := _actor(context)
+	var defender_side := PhaseOrder.other_side(attacker_side)
+	var attacker_origins: Dictionary = Support.combat_hexes(work, attacker_side)
+	var defender_origins: Dictionary = Support.combat_hexes(work, defender_side)
+	var override: Variant = null
+	var override_cb := _callable(context, "combatOptionOverride")
+	if override_cb.is_valid():
+		override = override_cb.call(defenders, str(battle.get("defenderLead", "")),
+			int(_dict(battle.get("defender", {})).get("option", 0)))
+	var has_attacker_retreat: bool = int(_dict(atk.value).get("retreatDistance", 0)) > 0
+	var ignore: bool = has_attacker_retreat and defending_losses == 0 and override == null
+	if override != null:
+		var override_row: Dictionary = _dict(override)
+		defending_losses = mini(int(override_row.get("losses", 0)),
+			maxi(0, _steps(defenders) - int(_dict(battle.get("defender", {})).get("loss", 0))))
+	var def := Outcome.obligations(_dict(battle.get("defender", {})), _steps(defenders),
+		{"optionLosses": defending_losses, "ignoreOption": ignore})
+	if not def.ok:
+		return def
+	_take_steps_work(work, attackers, str(battle.get("attackerLead", "")),
+		int(_dict(atk.value).get("totalLosses", 0)), touched)
+	_take_steps_work(work, defenders, str(battle.get("defenderLead", "")),
+		int(_dict(def.value).get("totalLosses", 0)), touched)
+	var queues: Array = []
+	var sides: Array = [
+		{"ids": battle.get("attackers", []), "count": int(_dict(atk.value).get("retreatDistance", 0)),
+			"occupied": defender_origins},
+		{"ids": battle.get("defenders", []), "count": int(_dict(def.value).get("retreatDistance", 0)),
+			"occupied": attacker_origins}]
+	for side: Dictionary in sides:
+		if int(side.count) <= 0:
+			continue
+		for unit: Dictionary in _survivors(work, side.ids):
+			queues.append({"id": str(unit.get("id", "")), "count": int(side.count),
+				"occupied": side.occupied})
+	var resolution := {"battle": battle, "attackerRetreated": has_attacker_retreat,
+		"unmetOptions": _dict(atk.value).get("unmetOptions", 0), "queue": queues}
+	var logs: Array = []
+	var applied := _next_retreat_work(context, work, resolution, choose_retreat, touched, logs)
+	if not applied.ok:
+		return applied
+	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
+	patch.logs = logs
+	return Result.success({"patch": patch})
+
+
+static func choose_retreat_path(context: Dictionary, path: Array) -> Dictionary:
+	var state := Support.state_of(context)
+	var pending: Dictionary = _dict(state.get("pending", {}))
+	if str(pending.get("kind", "")) != "retreat" or not _array(pending.get("routes", [])).has(path):
+		return Result.failure(_code(context, "retreat-path"), "须从当前合法撤退路线中选择")
+	var work: Dictionary = state.duplicate(true)
+	var touched := {}
+	var work_pending: Dictionary = _dict(work.get("pending", {}))
+	var resolution: Dictionary = _dict(work_pending.get("resolution", {})).duplicate(true)
+	var unit_id := str(work_pending.get("unitId", ""))
+	var applied := _apply_retreat_work(context, work, unit_id, path, touched)
+	if not applied.ok:
+		return applied
+	var queue: Array = _array(resolution.get("queue", [])).duplicate(true)
+	if not queue.is_empty():
+		queue.pop_front()
+	resolution["queue"] = queue
+	var logs: Array = []
+	var next := _next_retreat_work(context, work, resolution, true, touched, logs)
+	if not next.ok:
+		return next
+	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
+	patch.logs = logs
+	return Result.success({"patch": patch})
+
+
+static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
+	var state := Support.state_of(context)
+	var pending: Dictionary = _dict(state.get("pending", {}))
+	if not pending.has("advance"):
+		return Result.failure(_code(context, "combat-advance"), "当前无战后推进入口")
+	var advance: Array = _array(pending.get("advance", []))
+	var normalized: Array = []
+	for raw_id: Variant in ids:
+		var id := str(raw_id)
+		if not advance.has(id):
+			return Result.failure(_code(context, "combat-advance"), "所选单位无推进资格")
+		normalized.append(id)
+	var work: Dictionary = state.duplicate(true)
+	var touched := {}
+	for id: String in normalized:
+		if Support.unit_by_id(work, id).is_empty():
+			return Result.failure(_code(context, "combat-advance"), "所选单位无推进资格")
+		var arrived := _arrive_work(context, work, id, str(pending.get("hex", "")), touched)
+		if not arrived.ok:
+			return arrived
+	work["pending"] = {}
+	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
+	patch.logs = ["结束战后推进"]
+	return Result.success({"patch": patch})
+
+
+static func _next_retreat_work(context: Dictionary, work: Dictionary, resolution: Dictionary,
+		interactive: bool, touched: Dictionary, logs: Array) -> Dictionary:
+	var queue: Array = _array(resolution.get("queue", []))
+	while not queue.is_empty():
+		var task: Dictionary = _dict(queue[0])
+		var unit_id := str(task.get("id", ""))
+		var units: Dictionary = _dict(work.get("units", {}))
+		if not units.has(unit_id) or not units[unit_id] is Dictionary:
+			queue.pop_front()
+			continue
+		var unit: Dictionary = units[unit_id]
+		var origin := str(unit.get("hex", ""))
+		var routes: Array = []
+		_retreat_paths(context, unit, origin, [origin], int(task.get("count", 0)),
+			_dict(task.get("occupied", {})), routes)
+		if routes.is_empty():
+			unit["destroyedByEnemy"] = true
+			_append_dead(work, unit)
+			units.erase(unit_id)
+			touched[unit_id] = true
+			queue.pop_front()
+		elif interactive:
+			work["pending"] = {"kind": "retreat", "hex": origin, "unitId": unit_id,
+				"routes": routes, "resolution": resolution}
+			return Result.success({})
+		else:
+			var applied := _apply_retreat_work(context, work, unit_id, routes[0], touched)
+			if not applied.ok:
+				return applied
+			queue.pop_front()
+	return _finish_work(context, work, _dict(resolution.get("battle", {})),
+		bool(resolution.get("attackerRetreated", false)),
+		int(resolution.get("unmetOptions", 0)), touched, logs)
+
+
+static func _finish_work(context: Dictionary, work: Dictionary, battle: Dictionary,
+		has_attacker_retreat: bool, unmet_options: int, touched: Dictionary, logs: Array) -> Dictionary:
+	var attacker_side := _actor(context)
+	var defender_side := PhaseOrder.other_side(attacker_side)
+	var battle_hex := str(battle.get("hex", ""))
+	if battle.get("disorganize", false):
+		_disorganize_work(work, battle_hex, defender_side, touched)
+	var remaining: Array = _survivors(work, battle.get("attackers", []))
+	var origins: Array = []
+	var exploit_candidates: Array = []
+	var phase := str(work.get("phase", ""))
+	for unit: Dictionary in remaining:
+		unit["lastAttack"] = phase
+		touched[str(unit.get("id", ""))] = true
+		if not origins.has(unit.get("hex", "")):
+			origins.append(unit.get("hex", ""))
+		exploit_candidates.append({"id": str(unit.get("id", "")),
+			"rating": int(_unit_stats(context, unit).get("ar", 0)),
+			"disorganized": unit.get("disorganized", false)})
+	var adjacent := func(a: String, b: String) -> bool:
+		return Support.neighbors_of(context, a).has(b)
+	for raw_id: Variant in Outcome.exploit_eligibility({"threshold": battle.get("exploit"),
+			"combatPhase": phase == PhaseOrder.COMBAT, "unmetOptions": unmet_options,
+			"origins": origins, "attackers": exploit_candidates}, adjacent):
+		var id := str(raw_id)
+		var units: Dictionary = _dict(work.get("units", {}))
+		if units.has(id) and units[id] is Dictionary:
+			(units[id] as Dictionary)["exploit"] = true
+			touched[id] = true
+	var attacked: Dictionary = _dict(work.get("attacked", {})).duplicate(true)
+	attacked[phase + ":" + battle_hex] = true
+	work["attacked"] = attacked
+	var advance_ids: Array = []
+	if Retreat.may_advance({"spentCombatSupply": true, "attackerChoseRetreat": has_attacker_retreat}) \
+			and not Support.combat_hexes(work, defender_side).has(battle_hex) \
+			and not Support.is_source(context, battle_hex, defender_side):
+		for unit: Dictionary in _survivors(work, battle.get("attackers", [])):
+			var from := str(unit.get("hex", ""))
+			if Support.neighbors_of(context, from).has(battle_hex) \
+					and Support.move_cost(context, from, battle_hex, str(unit.get("mobility", ""))) != null:
+				advance_ids.append(str(unit.get("id", "")))
+	work["pending"] = {}
+	if not advance_ids.is_empty():
+		work["pending"] = {"advance": advance_ids, "hex": battle_hex}
+	logs.append("应用战果 %s" % str(battle.get("code", "")))
+	return Result.success({})
+
+
+static func _take_steps_work(work: Dictionary, units: Array, lead: String, count: int,
+		touched: Dictionary) -> void:
+	var order: Array = units.duplicate()
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("id", "")) == lead and str(b.get("id", "")) != lead)
+	var work_units: Dictionary = _dict(work.get("units", {}))
+	for unit: Dictionary in order:
+		if count <= 0:
+			break
+		var id := str(unit.get("id", ""))
+		if not work_units.has(id) or not work_units[id] is Dictionary:
+			continue
+		var live: Dictionary = work_units[id]
+		var lost := mini(int(live.get("steps", 0)), count)
+		live["steps"] = int(live.get("steps", 0)) - lost
+		live["stepsLost"] = int(live.get("stepsLost", 0)) + lost
+		touched[id] = true
+		count -= lost
+		if int(live.get("steps", 0)) == 0:
+			live["destroyedByEnemy"] = true
+			_append_dead(work, live)
+			work_units.erase(id)
+
+
+static func _append_dead(work: Dictionary, unit: Dictionary) -> void:
+	var dead: Variant = work.get("deadPile", [])
+	if not dead is Array:
+		dead = []
+		work["deadPile"] = dead
+	(dead as Array).append(unit.duplicate(true))
+
+
+static func _disorganize_work(work: Dictionary, hex: String, side: String, touched: Dictionary) -> void:
+	var units: Dictionary = _dict(work.get("units", {}))
+	for raw_id: Variant in units.keys():
+		var id := str(raw_id)
+		var row: Variant = units[raw_id]
+		if row is Dictionary and str((row as Dictionary).get("side", "")) == side \
+				and str((row as Dictionary).get("hex", "")) == hex:
+			touched[id] = true
+	Modes.disorganize_hex(units, hex, side)
+
+
+static func _arrive_work(context: Dictionary, work: Dictionary, unit_id: String, hex: String,
+		touched: Dictionary) -> Dictionary:
+	var work_context: Dictionary = context.duplicate()
+	work_context["state"] = work
+	var planned := MovementActions.plan_arrive(work_context, unit_id, hex)
+	if planned.ok:
+		Support.apply_patch_to_work(work, planned.value.patch)
+		touched[unit_id] = true
+		return Result.success({})
+	var unit := Support.unit_by_id(work, unit_id)
+	if not unit.is_empty():
+		unit["hex"] = hex
+		touched[unit_id] = true
+	return Result.success({})
+
+
+static func _apply_retreat_work(context: Dictionary, work: Dictionary, unit_id: String, route: Array,
+		touched: Dictionary) -> Dictionary:
+	var neighbors: Dictionary = _dict(Support.board_of(context).get("neighbors", {}))
+	for index: int in range(1, route.size()):
+		var to := str(route[index])
+		var unit := Support.unit_by_id(work, unit_id)
+		if unit.is_empty():
+			break
+		var enemy_zoc := Zoc.enemy_zoc(_dict(work.get("units", {})), str(unit.get("side", "")), neighbors)
+		var arrived := _arrive_work(context, work, unit_id, to, touched)
+		if not arrived.ok:
+			return arrived
+		unit = Support.unit_by_id(work, unit_id)
+		if unit.is_empty():
+			break
+		var enters: bool = enemy_zoc.has(to)
+		if Retreat.ezoc_stack_loses_step(enters, unit.get("disorganized", false)):
+			_take_steps_work(work, [unit], unit_id, 1, touched)
+		if Retreat.hex_takes_dg(enters, index - 1, true):
+			_disorganize_work(work, to, str(unit.get("side", "")), touched)
+		if not _dict(work.get("units", {})).has(unit_id):
+			break
+	return Result.success({})
+
+
+static func _retreat_paths(context: Dictionary, unit: Dictionary, origin: String, path: Array,
+		left: int, occupied: Dictionary, routes: Array) -> void:
+	if left == 0:
+		if Support.distance_between(context, origin, str(path.back())) == path.size() - 1:
+			routes.append(path)
+		return
+	var at := str(path.back())
+	var enemy := PhaseOrder.other_side(str(unit.get("side", "")))
+	for raw_to: Variant in Support.neighbors_of(context, at):
+		var to := str(raw_to)
+		if not Support.area_has(context, to) or path.has(to) or Retreat.entry_blocked(occupied.has(to)) \
+				or Support.is_source(context, to, enemy):
+			continue
+		if Support.move_cost(context, at, to, str(unit.get("mobility", ""))) != null:
+			_retreat_paths(context, unit, origin, path + [to], left - 1, occupied, routes)
+
+
+static func _survivors(work: Dictionary, raw_ids: Variant) -> Array:
+	var units: Array = []
+	var table: Dictionary = _dict(work.get("units", {}))
+	for raw_id: Variant in _array(raw_ids):
+		var id := str(raw_id)
+		if table.has(id) and table[id] is Dictionary:
+			units.append(table[id])
+	return units
+
+
+static func _steps(units: Array) -> int:
+	var number := 0
+	for unit: Dictionary in units:
+		number += int(unit.get("steps", 0))
+	return number
 
 
 static func strengths(context: Dictionary, setup: Dictionary, defense_supplied: bool) -> Dictionary:

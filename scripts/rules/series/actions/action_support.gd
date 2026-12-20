@@ -184,6 +184,20 @@ static func edge_between(context: Dictionary, a: String, b: String) -> Dictionar
 	return {}
 
 
+static func move_cost(context: Dictionary, a: String, b: String, mobility: String) -> Variant:
+	var callable: Variant = board_of(context).get("cost", null)
+	if callable is Callable and (callable as Callable).is_valid():
+		return (callable as Callable).call(a, b, mobility)
+	return null
+
+
+static func is_source(context: Dictionary, hex: String, side: String) -> bool:
+	var callable: Variant = board_of(context).get("isSource", null)
+	if callable is Callable and (callable as Callable).is_valid():
+		return bool((callable as Callable).call(hex, side))
+	return false
+
+
 static func distance_between(context: Dictionary, a: String, b: String) -> int:
 	var callable: Variant = board_of(context).get("distance", null)
 	if callable is Callable and (callable as Callable).is_valid():
@@ -279,3 +293,96 @@ static func resize_transport_point(context: Dictionary, unit: Dictionary, points
 static func base_patch() -> Dictionary:
 	return {"unitUpserts": {}, "unitRemoves": [], "dumpUpserts": {}, "dumpRemoves": [],
 		"stateSets": {}, "logs": []}
+
+
+## 把规划器返回的 patch 应用到本地工作副本（不触碰对局原状态）。
+## 规则与作品运行时 `_apply_action_patch` 一致：已存在的单位/补给站原地合并以保留引用。
+static func apply_patch_to_work(work: Dictionary, patch: Dictionary) -> void:
+	var state_sets: Variant = patch.get("stateSets", {})
+	if state_sets is Dictionary:
+		for key: Variant in state_sets:
+			work[str(key)] = (state_sets as Dictionary)[key]
+	var upserts: Variant = patch.get("unitUpserts", {})
+	if upserts is Dictionary and not (upserts as Dictionary).is_empty():
+		var units: Variant = work.get("units", {})
+		if not units is Dictionary:
+			units = {}
+			work["units"] = units
+		for raw_id: Variant in upserts:
+			var id := str(raw_id)
+			var row: Dictionary = (upserts as Dictionary)[raw_id]
+			if (units as Dictionary).has(id) and (units as Dictionary)[id] is Dictionary:
+				var existing: Dictionary = (units as Dictionary)[id]
+				existing.clear()
+				existing.merge(row, true)
+			else:
+				(units as Dictionary)[id] = row.duplicate(true)
+	var removes: Variant = patch.get("unitRemoves", [])
+	if removes is Array and not (removes as Array).is_empty():
+		var units_remove: Variant = work.get("units", {})
+		if units_remove is Dictionary:
+			for raw_id: Variant in removes:
+				(units_remove as Dictionary).erase(str(raw_id))
+	var dump_upserts: Variant = patch.get("dumpUpserts", {})
+	if dump_upserts is Dictionary and not (dump_upserts as Dictionary).is_empty():
+		var dumps: Variant = work.get("dumps", {})
+		if not dumps is Dictionary:
+			dumps = {}
+			work["dumps"] = dumps
+		for raw_id: Variant in dump_upserts:
+			var id := str(raw_id)
+			var row: Dictionary = (dump_upserts as Dictionary)[raw_id]
+			if (dumps as Dictionary).has(id) and (dumps as Dictionary)[id] is Dictionary:
+				var existing_dump: Dictionary = (dumps as Dictionary)[id]
+				existing_dump.clear()
+				existing_dump.merge(row, true)
+			else:
+				(dumps as Dictionary)[id] = row.duplicate(true)
+	var dump_removes: Variant = patch.get("dumpRemoves", [])
+	if dump_removes is Array and not (dump_removes as Array).is_empty():
+		var dumps_remove: Variant = work.get("dumps", {})
+		if dumps_remove is Dictionary:
+			for raw_id: Variant in dump_removes:
+				(dumps_remove as Dictionary).erase(str(raw_id))
+
+
+## 从原始状态与工作副本的差异生成 patch：只比较被点名的单位与状态字段。
+static func patch_from_work(original: Dictionary, work: Dictionary, touched_units: Dictionary,
+		state_keys: Array) -> Dictionary:
+	var patch := base_patch()
+	var orig_units: Dictionary = {}
+	var work_units: Dictionary = {}
+	if original.get("units", {}) is Dictionary:
+		orig_units = original.get("units", {})
+	if work.get("units", {}) is Dictionary:
+		work_units = work.get("units", {})
+	for raw_id: Variant in touched_units.keys():
+		var id := str(raw_id)
+		if work_units.has(id) and work_units[id] is Dictionary:
+			(patch.unitUpserts as Dictionary)[id] = (work_units[id] as Dictionary).duplicate(true)
+		elif orig_units.has(id):
+			(patch.unitRemoves as Array).append(id)
+	var orig_dumps: Dictionary = {}
+	var work_dumps: Dictionary = {}
+	if original.get("dumps", {}) is Dictionary:
+		orig_dumps = original.get("dumps", {})
+	if work.get("dumps", {}) is Dictionary:
+		work_dumps = work.get("dumps", {})
+	for raw_id: Variant in work_dumps.keys():
+		var id := str(raw_id)
+		if not orig_dumps.has(id) or JSON.stringify(work_dumps[id]) != JSON.stringify(orig_dumps[id]):
+			if work_dumps[id] is Dictionary:
+				(patch.dumpUpserts as Dictionary)[id] = (work_dumps[id] as Dictionary).duplicate(true)
+	for raw_id: Variant in orig_dumps.keys():
+		var id := str(raw_id)
+		if not work_dumps.has(id):
+			(patch.dumpRemoves as Array).append(id)
+	var sets := {}
+	for raw_key: Variant in state_keys:
+		var key := str(raw_key)
+		var before_value: Variant = original.get(key, null)
+		var after_value: Variant = work.get(key, null)
+		if JSON.stringify(before_value) != JSON.stringify(after_value):
+			sets[key] = after_value
+	patch.stateSets = sets
+	return patch

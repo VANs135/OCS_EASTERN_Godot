@@ -1562,6 +1562,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"modeState": Callable(self, "mode_state"),
 		"paymentSources": Callable(self, "payment_sources"),
 		"combatArRefusal": func(details: Dictionary) -> Variant: return SovietRules.nkvd_ar_refusal(details),
+		"combatOptionOverride": func(defenders: Array, chosen_id: String, original_points: int) -> Variant:
+			return SovietRules.nkvd_option_override(defenders, chosen_id, original_points),
 		"fortLevel": func(hex: String) -> int: return int(board.forts.get(hex, {}).get("level", 0)),
 		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
 			if not supply_cache.has(side):
