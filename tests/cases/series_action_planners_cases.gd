@@ -14,6 +14,7 @@ const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
+const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -44,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_supply_network(expect, compare)
 	_movement(expect, compare)
 	_supply(expect, compare)
+	_air_mission(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -484,3 +486,42 @@ static func _supply(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 有补给线单位不标记断补")
 	compare.call(JSON.stringify(close_state) == JSON.stringify(close_before), true,
 		"通规动作 · 补给收口规划不直接修改对局状态")
+
+
+static func _air_mission(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "movement"
+	state["phasing"] = "axis"
+	state["weather"] = {"air": "clear"}
+	state["airBases"] = [{"side": "axis", "hex": "A", "level": 1}]
+	state.units["p1"] = {"id": "p1", "definitionId": "fighter", "name": "Fighter", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}
+	state.units["p2"] = {"id": "p2", "definitionId": "fighter", "name": "Fighter Box", "kind": "aircraft",
+		"side": "axis", "hex": "", "box": "air-axis", "active": true, "steps": 2, "combat": false}
+	state.units["enemy_ground"] = {"id": "enemy_ground", "side": "soviet", "hex": "B",
+		"combat": true, "attackCapable": true}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["actor"] = "axis"
+	context["aircraftDefinitions"] = {"fighter": {"id": "fighter", "rangeHexes": 5,
+		"airAbilities": {"canBarrage": true, "canInitiateAirCombat": true}}}
+	context["airBoxDistance"] = func(_unit: Dictionary, _target: String) -> int: return 3
+	context["board"]["distance"] = func(a: String, b: String) -> int:
+		return 0 if a == b else (1 if (a == "A" and b == "B") or (a == "B" and b == "C") else 2)
+	var planned := AirMissionActions.plan(context, "barrage", ["p1"], "B")
+	expect.call(planned.ok, "通规动作 · 夹具飞机可规划轰炸任务")
+	if planned.ok:
+		compare.call(int(planned.value.aircraft.p1.distance), 1, "通规动作 · 轰炸任务航程按盘面距离计算")
+		compare.call(int(planned.value.aircraft.p1.maximum), 5, "通规动作 · 轰炸任务航程上限取印刷航程")
+		compare.call(str(planned.value.segment), "barrage", "通规动作 · 轰炸任务归属轰炸结算环节")
+	var transfer := AirMissionActions.plan(context, "base-transfer", ["p1"], "A")
+	expect.call(transfer.ok and int(transfer.value.aircraft.p1.maximum) == 10,
+		"通规动作 · 转场航程上限按通规取印刷航程两倍")
+	var box_plan := AirMissionActions.plan(context, "barrage", ["p2"], "B")
+	expect.call(box_plan.ok and int(box_plan.value.aircraft.p2.distance) == 3,
+		"通规动作 · 地图外空军盒出发航程由作品回调提供")
+	var sweep := AirMissionActions.plan(context, "fighter-sweep", ["p1"], "B")
+	expect.call(not sweep.ok and str(sweep.get("errorCode", "")) == "series:air-target",
+		"通规动作 · 制空扫荡须以敌基地与激活敌机为对象")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 空军任务规划不直接修改对局状态")
