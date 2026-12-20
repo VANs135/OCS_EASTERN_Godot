@@ -22,6 +22,9 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((view.commands as Array).has("hedgehog-work"), "会话适配 · 首批命令含环形工事施工")
 	expect.call((view.commands as Array).has("airbase-work"), "会话适配 · 首批命令含空军基地施工")
 	expect.call((view.commands as Array).has("dump-blow"), "会话适配 · 首批命令含销毁补给站")
+	expect.call((view.commands as Array).has("supply-recover"), "会话适配 · 命令清单含补给恢复结算")
+	expect.call((view.commands as Array).has("supply-eat"), "会话适配 · 命令清单含逐单位吃地图")
+	expect.call((view.commands as Array).has("extender-collapse"), "会话适配 · 命令清单含延补队崩溃")
 	expect.call((view.commands as Array).has("consolidate"), "会话适配 · 首批命令含整编")
 	expect.call((view.commands as Array).has("reserve-release"), "会话适配 · 首批命令含释放预备")
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
@@ -30,6 +33,12 @@ static func run(ctx: Dictionary) -> void:
 	var malformed: Dictionary = session.dispatch({"kind": "command", "action": {"type": "combat-roll",
 		"attackers": [123], "hex": "19.28"}})
 	expect.call(malformed.get("errorCode") == "invalid_command_action", "会话适配 · 拒绝格式错误的参战名单")
+	expect.call(session.dispatch({"kind": "command", "action": {"type": "supply-eat",
+		"unitIds": [123], "source": "d1"}}).get("errorCode") == "invalid_command_action",
+		"会话适配 · 拒绝格式错误的吃地图单位名单")
+	expect.call(session.dispatch({"kind": "command", "action": {"type": "extender-collapse",
+		"unitId": "e1", "target": 5}}).get("errorCode") == "invalid_command_action",
+		"会话适配 · 延补队崩溃落点格式错误被拒绝")
 	compare.call(session.revision(), 0, "会话适配 · 拒绝不改修订")
 
 	var advanced: Dictionary = session.dispatch({"kind": "command", "action": {"type": "advance"}})

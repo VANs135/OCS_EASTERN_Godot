@@ -22,12 +22,14 @@ const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_a
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
+const Capture := preload("res://scripts/rules/series/capture.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
 class FakeNetwork:
 	var traced: Dictionary = {}
 	var throws: Dictionary = {}
+	var connect_ok: Dictionary = {}
 
 	func has_trace(hex: String) -> bool:
 		return bool(traced.get(hex, false))
@@ -38,6 +40,9 @@ class FakeNetwork:
 
 	func trace(hex: String) -> Array:
 		return ["SRC", hex] if traced.get(hex, false) else []
+
+	func can_connect_extender(link: Dictionary) -> bool:
+		return bool(connect_ok.get(str(link.get("hex", "")), true))
 
 
 static func run(ctx: Dictionary) -> void:
@@ -55,6 +60,8 @@ static func run(ctx: Dictionary) -> void:
 	_supply_network(expect, compare)
 	_movement(expect, compare)
 	_supply(expect, compare)
+	_supply_stage(expect, compare)
+	_extender_stage(expect, compare)
 	_air_mission(expect, compare)
 	_combat_plan(expect, compare)
 	_combat_roll(expect, compare)
@@ -865,6 +872,431 @@ static func _supply(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 有补给线单位不标记断补")
 	compare.call(JSON.stringify(close_state) == JSON.stringify(close_before), true,
 		"通规动作 · 补给收口规划不直接修改对局状态")
+
+
+static func _supply_phase_state() -> Dictionary:
+	var state := _base_state()
+	state["phase"] = "supply"
+	state["phasing"] = "axis"
+	state["turn"] = 3
+	state["supplyCaches"] = {"axis": 2, "soviet": 2}
+	state["supplyDecisions"] = {}
+	state["forageUnits"] = {}
+	state["foragedHqs"] = {}
+	state["supplyRecoveryDone"] = false
+	state["supplyFedUnits"] = {}
+	state["supplyFedReBySource"] = {}
+	state["deadPile"] = []
+	state["rng"] = Rng.create_rng_state(12345)
+	return state
+
+
+static func _supply_stage(expect: Callable, compare: Callable) -> void:
+	## §12.10 内部储备恢复：门禁、优先全额、不足降档/耗尽与浪费。
+	var state := _supply_phase_state()
+	state.dumps.d1["tokens"] = 5
+	state.units["hq1"] = {"id": "hq1", "definitionId": "hq", "name": "HQ 1", "side": "axis",
+		"hex": "A", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	state.units["inf2"] = {"id": "inf2", "definitionId": "inf", "name": "Inf 2", "side": "axis",
+		"hex": "A", "combat": true, "steps": 2, "stepsLost": 0, "printedRe": 3.0,
+		"printedSteps": 2, "internalStocks": "exhausted"}
+	state.units["inf3"] = {"id": "inf3", "definitionId": "inf", "name": "Inf 3", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0,
+		"printedSteps": 1, "internalStocks": "low"}
+	var network := FakeNetwork.new()
+	network.traced = {"A": true}
+	network.throws = {"hq1": {"A": true, "B": true}}
+	var context := _supply_context(state, network)
+	var before := state.duplicate(true)
+	var opened := SupplyActions.plan_open(context)
+	expect.call(opened.ok, "通规动作 · 补给阶段开启（含恢复门禁）可生成补丁")
+	if opened.ok:
+		compare.call(opened.value.patch.stateSets.supplyRecoveryDone, false,
+			"通规动作 · 有 Low/Exhausted 单位时开启不强标恢复已完成")
+	var duties := SupplyActions.recovery_duties(context)
+	expect.call(duties.size() == 2, "通规动作 · 恢复清单只列 Low/Exhausted 战斗单位")
+	if duties.size() == 2:
+		compare.call([str(duties[0].unitId), int(duties[0].lowCost), int(duties[0].fullCost),
+			str(duties[1].unitId), int(duties[1].fullCost)],
+			["inf2", 3, 6, "inf3", 2],
+			"通规动作 · 多步 Exhausted 3RE 成本 6/降 Low 3、单步 Low 成本 2")
+		compare.call(bool(duties[0].canDraw), true, "通规动作 · 可支付来源时 canDraw 为真")
+	var blocked := SupplyActions.plan_choose(context, "B", "d1")
+	expect.call(not blocked.ok and str(blocked.errorCode).ends_with("supply-recovery"),
+		"通规动作 · 未结算恢复前处理断补堆叠被拒")
+	var close_blocked := SupplyActions.plan_close(context)
+	expect.call(not close_blocked.ok and str(close_blocked.errorCode).ends_with("supply-recovery"),
+		"通规动作 · 未结算恢复前补给收口被拒")
+	var eat_blocked := SupplyActions.plan_eat(context, ["inf3"], "d1")
+	expect.call(not eat_blocked.ok and str(eat_blocked.errorCode).ends_with("supply-recovery"),
+		"通规动作 · 未结算恢复前吃地图供养被拒")
+	expect.call(SupplyActions.forage_options(context).is_empty(),
+		"通规动作 · 未结算恢复前不提供吃缓存选项")
+	var planned := SupplyActions.plan_recovery(context)
+	expect.call(planned.ok, "通规动作 · 储备恢复可生成补丁")
+	if planned.ok:
+		compare.call([planned.value.spentT, planned.value.wastedT, planned.value.recoveries.size(),
+			planned.value.unmet.size()], [5, 0, 2, 0],
+			"通规动作 · 5T 池：先按序降 inf2 到 Low 花 3T，再全额恢复 inf3 花 2T")
+		var patch: Dictionary = planned.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 0, "通规动作 · 恢复扣 T 落 dumpUpserts")
+		compare.call(str(patch.unitUpserts.inf2.internalStocks), "low", "通规动作 · 降档写 low")
+		expect.call(not (patch.unitUpserts.inf3 as Dictionary).has("internalStocks"),
+			"通规动作 · 全额恢复到 ready 清除储备标记")
+		compare.call(patch.stateSets.supplyRecoveryDone, true, "通规动作 · 恢复结算后标记已完成")
+		compare.call(int(patch.stateSets.supplyRecovery.wastedT), 0, "通规动作 · 足额规划无浪费")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 储备恢复规划不直接修改对局状态")
+	var settled := state.duplicate(true)
+	settled.units.inf2["internalStocks"] = "low"
+	settled.units.inf3.erase("internalStocks")
+	settled["supplyRecoveryDone"] = true
+	var settled_context := _supply_context(settled, network)
+	var settled_duties := SupplyActions.recovery_duties(settled_context)
+	expect.call(settled_duties.size() == 1 and str(settled_duties[0].unitId) == "inf2" \
+			and str(settled_duties[0].level) == "low",
+		"通规动作 · 降档后的 inf2 仍为 Low 待恢复、全额恢复的 inf3 退出清单")
+	var again := SupplyActions.plan_recovery(settled_context)
+	expect.call(not again.ok and str(again.errorCode).ends_with("supply-recovery-done"),
+		"通规动作 · 已结算恢复本阶段拒绝重复结算")
+	## 不足全额：耗尽现有全部 T，余下记浪费。
+	var waste_state := _supply_phase_state()
+	waste_state.dumps.d1["tokens"] = 3
+	waste_state.units["ex"] = {"id": "ex", "definitionId": "inf", "name": "Ex", "side": "axis",
+		"hex": "A", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0,
+		"printedSteps": 1, "internalStocks": "exhausted"}
+	var waste_context := _supply_context(waste_state, FakeNetwork.new())
+	var waste := SupplyActions.plan_recovery(waste_context)
+	expect.call(waste.ok, "通规动作 · 不足全额时可降档恢复")
+	if waste.ok:
+		compare.call([waste.value.spentT, waste.value.wastedT], [2, 1],
+			"通规动作 · Exhausted 单步 3T 池降 Low 花 2T、余 1T 记浪费")
+		compare.call(str(waste.value.recoveries[0].to), "low", "通规动作 · Exhausted 够 Low 先降 Low")
+		compare.call(int(waste.value.patch.dumpUpserts.d1.tokens), 0,
+			"通规动作 · 浪费的 T 也从补给来源扣除")
+		compare.call(int(waste.value.patch.stateSets.supplyRecovery.wastedT), 1,
+			"通规动作 · 浪费写入 supplyRecovery.wastedT")
+	## §12.6c 吃地图：逐单位供养、跨批 RE 累计向上取整、全堆已喂标记 fed。
+	var eat_state := _supply_phase_state()
+	eat_state["turn"] = 2
+	eat_state["supplyRecoveryDone"] = true
+	eat_state.dumps.d1 = {"side": "axis", "location": "hex", "hex": "B", "tokens": 6}
+	eat_state.units["ua"] = {"id": "ua", "definitionId": "inf", "name": "UA", "side": "axis",
+		"hex": "A", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	eat_state.units["u1"] = {"id": "u1", "definitionId": "inf", "name": "U1", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	eat_state.units["u2"] = {"id": "u2", "definitionId": "inf", "name": "U2", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	eat_state.units["u3"] = {"id": "u3", "definitionId": "inf", "name": "U3", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 2.0,
+		"internalStocks": "low"}
+	var eat_net := FakeNetwork.new()
+	eat_net.traced = {"A": true}
+	var eat_context := _supply_context(eat_state, eat_net)
+	var eat_before := eat_state.duplicate(true)
+	var rows := SupplyActions.groups(eat_context)
+	var b_row: Dictionary = {}
+	for row: Dictionary in rows:
+		if str(row.get("hex", "")) == "B":
+			b_row = row
+	expect.call(not b_row.is_empty() and is_equal_approx(float(b_row.get("equivalents", 0.0)), 4.0) \
+			and int(b_row.get("cost", 0)) == 2 and int(b_row.get("steps", 0)) == 3 \
+			and (b_row.get("unitIds", []) as Array).size() == 3,
+		"通规动作 · 断补堆叠按 4 RE 折 2T 列出 3 个待供养单位")
+	if not b_row.is_empty():
+		compare.call(int((b_row.payments[0] as Dictionary).get("cost", 0)), 2,
+			"通规动作 · 付款来源按 feeding_cost_t 写入本批成本")
+	var first_eat := SupplyActions.plan_eat(eat_context, ["u1"], "d1")
+	expect.call(first_eat.ok, "通规动作 · 逐单位吃地图供养可生成补丁")
+	if first_eat.ok:
+		compare.call(first_eat.value.costT, 1, "通规动作 · 1 RE 首次供养付 1T")
+		var patch: Dictionary = first_eat.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 5, "通规动作 · 吃地图扣补给源 T")
+		compare.call(str(patch.stateSets.supplyFedUnits.u1), "d1", "通规动作 · 记录单位已喂来源")
+		compare.call(float(patch.stateSets.supplyFedReBySource.d1), 1.0,
+			"通规动作 · 累计来源已喂 RE")
+		expect.call(not (patch.stateSets.supplyDecisions as Dictionary).has("B"),
+			"通规动作 · 堆叠未全喂时不标记 fed")
+	var traced_eat := SupplyActions.plan_eat(eat_context, ["ua"], "d1")
+	expect.call(not traced_eat.ok and str(traced_eat.errorCode).ends_with("supply-eat-trace"),
+		"通规动作 · 已有补给线的单位不能吃地图")
+	var second_state := eat_state.duplicate(true)
+	second_state.dumps.d1["tokens"] = 5
+	second_state["supplyFedUnits"] = {"u1": "d1"}
+	second_state["supplyFedReBySource"] = {"d1": 1.0}
+	var second_context := _supply_context(second_state, eat_net)
+	var second_before := second_state.duplicate(true)
+	var second_eat := SupplyActions.plan_eat(second_context, ["u2", "u3"], "d1")
+	expect.call(second_eat.ok, "通规动作 · 同来源组批量供养剩余单位可生成补丁")
+	if second_eat.ok:
+		compare.call(second_eat.value.costT, 1,
+			"通规动作 · 已喂 1 RE 再喂 3 RE 只付增量 1T（合计 2T 喂 4 RE）")
+		var patch: Dictionary = second_eat.value.patch
+		compare.call(int(patch.dumpUpserts.d1.tokens), 4, "通规动作 · 增量扣 T 写入补给源")
+		compare.call(float(patch.stateSets.supplyFedReBySource.d1), 4.0,
+			"通规动作 · 跨批累计已喂 RE 为 4")
+		compare.call(str(patch.stateSets.supplyDecisions.B), "fed",
+			"通规动作 · 整堆均已喂时标记 fed")
+		expect.call((patch.stateSets.supplyFedUnits as Dictionary).has("u1") \
+				and (patch.stateSets.supplyFedUnits as Dictionary).has("u3"),
+			"通规动作 · supplyFedUnits 保留既喂并追加新喂单位")
+	compare.call(JSON.stringify(second_state) == JSON.stringify(second_before), true,
+		"通规动作 · 吃地图供养规划不直接修改对局状态")
+	var broken_state := eat_state.duplicate(true)
+	broken_state.dumps.d1["tokens"] = 0
+	var broken_eat := SupplyActions.plan_eat(_supply_context(broken_state, eat_net), ["u1"], "d1")
+	expect.call(not broken_eat.ok and str(broken_eat.errorCode).ends_with("supply-source"),
+		"通规动作 · 补给源 T 不足时吃地图失败")
+	compare.call(JSON.stringify(eat_state) == JSON.stringify(eat_before), true,
+		"通规动作 · 补给阶段查询/评估不修改对局状态")
+	var assessed := SupplyActions.assess(eat_context)
+	var by_id: Dictionary = {}
+	for row: Dictionary in assessed:
+		by_id[str(row.unitId)] = row
+	compare.call([str(by_id.ua.status), str(by_id.ua.trace), str(by_id.u1.status),
+		str(by_id.u3.status), str(by_id.u3.level), by_id.u3.sources],
+		["inSupply", "true", "canEatOffTheMap", "canEatOffTheMap", "low", ["d1"]],
+		"通规动作 · assess 区分有补给线/可吃地图并带储备档与可用来源")
+	var cut_state := eat_state.duplicate(true)
+	cut_state["supplyDecisions"] = {"B": "cut"}
+	var cut_by_id: Dictionary = {}
+	for row: Dictionary in SupplyActions.assess(_supply_context(cut_state, eat_net)):
+		cut_by_id[str(row.unitId)] = row
+	compare.call(str(cut_by_id.u1.status), "outOfSupply", "通规动作 · 断补裁定后 assess 标 outOfSupply")
+	## 未结算恢复前 plan_eat 即便无待恢复也按门禁拒绝（supplyRecoveryDone=false 且无 Low 时放行）。
+	var gate_state := _supply_phase_state()
+	gate_state["supplyRecoveryDone"] = false
+	gate_state.units["u1"] = {"id": "u1", "definitionId": "inf", "name": "U1", "side": "axis",
+		"hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	var gate_context := _supply_context(gate_state, eat_net)
+	expect.call(SupplyActions.plan_open(gate_context).ok \
+			&& bool(SupplyActions.plan_open(gate_context).value.patch.stateSets.supplyRecoveryDone),
+		"通规动作 · 没有待恢复单位时开启补给阶段直接标恢复已完成")
+
+
+static func _extender_stage(expect: Callable, compare: Callable) -> void:
+	## 12.7d 子集和：4,3,3,2 中取 3+2 精确 5 点，跳过贪心选 4 的死路。
+	var state := _base_state()
+	state.units["tp4"] = _tp("tp4", 4)
+	state.units["tp3"] = _tp("tp3", 3)
+	state.units["tp2"] = _tp("tp2", 2)
+	var grouped := ExtenderActions.plan_group(_context(state), "tp4")
+	expect.call(grouped.ok, "通规动作 · 子集和可精确凑出 5 点运输点数")
+	if grouped.ok:
+		compare.call((grouped.value.ids as Array).size(), 2,
+			"通规动作 · 组合跳过 4 点算子改取 3+2")
+		expect.call((grouped.value.ids as Array).has("tp3") and (grouped.value.ids as Array).has("tp2"),
+			"通规动作 · 选中的是 3 点与 2 点算子")
+	var lonely := _base_state()
+	lonely.units["tp4"] = _tp("tp4", 4)
+	var no_group := ExtenderActions.plan_group(_context(lonely), "tp4")
+	expect.call(not no_group.ok and no_group.errorCode == "action:extender-points",
+		"通规动作 · 不足 5 点时组合失败")
+	## 12.7d 连通性：该格须连到追溯补给来源才能组成延补队。
+	var convert_state := _base_state()
+	convert_state.units["tp3"] = _tp("tp3", 3)
+	convert_state.units["tp2"] = _tp("tp2", 2)
+	var blocked_net := FakeNetwork.new()
+	blocked_net.connect_ok = {"A": false}
+	var convert_before := convert_state.duplicate(true)
+	var blocked_ctx := _context(convert_state)
+	blocked_ctx["networkFor"] = func(_side: String) -> Variant: return blocked_net
+	var denied := ExtenderActions.plan_convert(blocked_ctx, ["tp3", "tp2"])
+	expect.call(not denied.ok and denied.errorCode == "action:extender-trace",
+		"通规动作 · 未连到追溯补给来源的格不能组成延补队")
+	compare.call(JSON.stringify(convert_state) == JSON.stringify(convert_before), true,
+		"通规动作 · 连通性拒绝不修改对局状态")
+	## 9.14d 崩溃：合法格、目标校验、位移翻面、无落点夺取。
+	var board_hexes := {"s1.01": {}, "s1.05": {}, "s1.09": {}}
+	var collapse_state := _base_state()
+	collapse_state["rng"] = Rng.create_rng_state(4242)
+	collapse_state.units["ext1"] = {"id": "ext1", "definitionId": "ext-truck", "name": "Extender",
+		"side": "axis", "hex": "s1.01", "kind": "transport", "combat": false,
+		"allowance": 20.0, "mobility": "wheel", "transportKind": "truck", "splitPoints": [3, 2]}
+	var collapse_ctx := _context(collapse_state)
+	collapse_ctx.board.cells = board_hexes
+	collapse_ctx.board.area = {"s1.01": true, "s1.05": true, "s1.09": true}
+	collapse_ctx.board.distance = func(a: String, b: String) -> int:
+		return 0 if a == b else 1
+	collapse_ctx["makeTransportPoint"] = func(side: String, kind: String, points: int, hex: String,
+			id: String) -> Dictionary:
+		return {"id": id, "definitionId": "tp", "name": "%d TP" % points,
+			"kind": "transport", "side": side, "hex": hex, "transportPoints": points,
+			"cargo": 0, "allowance": 40.0, "mobility": "leg" if kind == "wagon" else "wheel",
+			"transportKind": kind, "combat": false, "fueled": true, "mode": "combat"}
+	var trace_net := FakeNetwork.new()
+	trace_net.traced = {"s1.05": true}
+	collapse_ctx["networkFor"] = func(_side: String) -> Variant: return trace_net
+	var collapse_before := collapse_state.duplicate(true)
+	var out := ExtenderActions.collapse_outcome(collapse_ctx, collapse_state.units.ext1, "")
+	compare.call([out.ok, out.legalHexes, out.target, out.captureCheckRequired, out.flip],
+		[true, ["s1.05"], "s1.05", false, true],
+		"通规动作 · 崩溃合法落点只保留有追溯补给的候选格")
+	var bad_target := ExtenderActions.plan_collapse(collapse_ctx, "ext1", "s1.09")
+	expect.call(not bad_target.ok and bad_target.errorCode == "action:extender-collapse-target",
+		"通规动作 · 崩溃目标格无追溯补给时被拒")
+	var split_collapse := ExtenderActions.plan_collapse(collapse_ctx, "ext1", "")
+	expect.call(split_collapse.ok, "通规动作 · 有合法落点时可结算延补队崩溃")
+	if split_collapse.ok:
+		compare.call([split_collapse.value.hex, split_collapse.value.unitIds.size(),
+			split_collapse.value.captureCheckRequired, split_collapse.value.capturedPoints],
+			["s1.05", 2, false, 0], "通规动作 · 崩溃位移到 s1.05 并按 splitPoints 翻回 2 枚运输点")
+		var patch: Dictionary = split_collapse.value.patch
+		expect.call((patch.unitRemoves as Array).has("ext1"), "通规动作 · 崩溃移除原延补队")
+		var new_ids: Array = split_collapse.value.unitIds
+		if new_ids.size() == 2:
+			compare.call([str(patch.unitUpserts[str(new_ids[0])].hex),
+				int(patch.unitUpserts[str(new_ids[0])].transportPoints),
+				str(patch.unitUpserts[str(new_ids[0])].side),
+				int(patch.unitUpserts[str(new_ids[1])].transportPoints)],
+				["s1.05", 3, "axis", 2], "通规动作 · 位移落点为合法格、面额保留 3+2")
+		expect.call(not (patch.stateSets.spent as Dictionary).has("ext1") \
+				and (patch.stateSets.spent as Dictionary).is_empty(),
+			"通规动作 · 崩溃翻面零 MP 代价，清除原延补队已花 MP")
+	compare.call(JSON.stringify(collapse_state) == JSON.stringify(collapse_before), true,
+		"通规动作 · 崩溃位移规划不直接修改对局状态")
+	## 无合法落点：原地翻面 + 9.14c 掷骰夺取。
+	var capture_state := collapse_state.duplicate(true)
+	var capture_ctx := _context(capture_state)
+	capture_ctx.board.cells = board_hexes
+	capture_ctx.board.area = {"s1.01": true, "s1.05": true, "s1.09": true}
+	capture_ctx.board.distance = func(a: String, b: String) -> int: return 0 if a == b else 1
+	capture_ctx["makeTransportPoint"] = collapse_ctx["makeTransportPoint"]
+	var empty_net := FakeNetwork.new()
+	capture_ctx["networkFor"] = func(_side: String) -> Variant: return empty_net
+	var expected_draw := Rng.roll_die(Rng.create_rng_state(4242))
+	expect.call(expected_draw.ok, "通规动作 · 骰具可掷 1d6")
+	var expected_die := int(expected_draw.value.value)
+	var expected_kind := Capture.transport_class(20.0)
+	var expected_taken := Capture.transport_taken(5, expected_kind, expected_die)
+	var captured := ExtenderActions.plan_collapse(capture_ctx, "ext1", "")
+	expect.call(captured.ok, "通规动作 · 无合法落点可结算崩溃夺取")
+	if captured.ok:
+		compare.call([captured.value.hex, captured.value.captureCheckRequired,
+			captured.value.capturedPoints, captured.value.legalHexes],
+			["s1.01", true, expected_taken, []],
+			"通规动作 · 无合法落点时原地翻面并掷 9.14c 夺取表")
+		var patch: Dictionary = captured.value.patch
+		compare.call(patch.stateSets.rng, expected_draw.value.rng, "通规动作 · 崩溃掷骰推进随机状态")
+		compare.call(patch.stateSets.extenderCollapse, {"unitId": "ext1", "hex": "s1.01",
+			"dice": expected_die, "capturedPoints": expected_taken, "capturingSide": "soviet"},
+			"通规动作 · 崩溃记录骰面、夺取点与夺取方")
+		var total_after := 0
+		var stopped_count := 0
+		var sides := {}
+		for raw_id: Variant in captured.value.unitIds:
+			var made: Dictionary = patch.unitUpserts[str(raw_id)]
+			total_after += int(made.transportPoints)
+			sides[str(made.side)] = int(sides.get(str(made.side), 0)) + int(made.transportPoints)
+			if (patch.stateSets.stopped as Dictionary).has(str(raw_id)):
+				stopped_count += 1
+			compare.call(str(made.hex), "s1.01", "通规动作 · 原地翻面落点为原格")
+		compare.call(total_after, 5, "通规动作 · 翻面后运输点合计仍为 5")
+		compare.call([int(sides.get("soviet", 0)), stopped_count],
+			[expected_taken, expected_taken],
+			"通规动作 · 夺取点归进入方并标 stopped")
+		if expected_taken < 5:
+			compare.call(int(sides.get("axis", 0)), 5 - expected_taken,
+				"通规动作 · 剩余运输点留原方")
+	## 9.14d 进格自动崩溃：攻击单位进敌延补队格。
+	var move_state := _base_state()
+	move_state["rng"] = Rng.create_rng_state(4242)
+	move_state["spent"] = {}
+	move_state["control"] = {}
+	move_state["stopped"] = {}
+	move_state.units["arm"] = {"id": "arm", "definitionId": "inf", "name": "Armor", "side": "axis",
+		"hex": "s1.01", "combat": true, "mode": "combat", "mobility": "leg", "steps": 3,
+		"stepsLost": 0, "allowance": 6.0, "printedRe": 3.0, "attackCapable": true}
+	move_state.units["ext1"] = {"id": "ext1", "definitionId": "ext-truck", "name": "Extender",
+		"side": "soviet", "hex": "s1.02", "kind": "transport", "combat": false,
+		"allowance": 20.0, "mobility": "wheel", "transportKind": "truck", "splitPoints": [5]}
+	var map_hexes := {"s1.01": {}, "s1.02": {}, "s1.03": {}}
+	var move_ctx := _context(move_state)
+	move_ctx.board.cells = map_hexes
+	move_ctx.board.area = {"s1.01": true, "s1.02": true, "s1.03": true}
+	move_ctx.board.neighbors = {"s1.01": ["s1.02"], "s1.02": ["s1.01", "s1.03"], "s1.03": ["s1.02"]}
+	move_ctx.board.distance = func(a: String, b: String) -> int: return 0 if a == b else 1
+	move_ctx.board.cost = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	move_ctx.board.isSource = func(_hex: String, _side: String) -> bool: return false
+	move_ctx["canAct"] = func(_unit: Dictionary) -> bool: return true
+	move_ctx["moveBudget"] = func(unit: Dictionary) -> float: return float(unit.get("allowance", 0.0))
+	move_ctx["makeTransportPoint"] = collapse_ctx["makeTransportPoint"]
+	var soviet_net := FakeNetwork.new()
+	soviet_net.traced = {"s1.03": true}
+	move_ctx["networkFor"] = func(side: String) -> Variant:
+		return soviet_net if side == "soviet" else FakeNetwork.new()
+	var move_before := move_state.duplicate(true)
+	var moved := MovementActions.plan_move_unit(move_ctx, "arm", "s1.02")
+	expect.call(moved.ok, "通规动作 · 攻击单位可进入敌延补队所在的格")
+	if moved.ok:
+		var patch: Dictionary = moved.value.patch
+		expect.call((patch.unitRemoves as Array).has("ext1"),
+			"通规动作 · 进格触发 9.14d 崩溃并移除敌延补队")
+		compare.call(str(patch.unitUpserts.arm.hex), "s1.02", "通规动作 · 进入方落在敌延补队格")
+		compare.call(str(patch.stateSets.control["s1.02"]), "axis", "通规动作 · 进格控制权写入 patch")
+		var placed: Array = []
+		for raw_id: Variant in patch.unitUpserts:
+			var made: Dictionary = patch.unitUpserts[raw_id]
+			if str(raw_id) != "arm":
+				placed.append(made)
+		expect.call(placed.size() == 1 and str(placed[0].hex) == "s1.03" \
+				and int(placed[0].transportPoints) == 5 and str(placed[0].side) == "soviet",
+			"通规动作 · 崩溃后有合法落点时翻回运输点并位移到 s1.03")
+		if placed.size() == 1:
+			expect.call(not (patch.stateSets.get("stopped", {}) as Dictionary).has(str(placed[0].id)),
+				"通规动作 · 位移落点不标 stopped")
+	compare.call(JSON.stringify(move_state) == JSON.stringify(move_before), true,
+		"通规动作 · 进格崩溃自动结算不修改原状态")
+	## 9.14d 进格自动崩溃无落点：原地翻面掷骰夺取，夺取点标 stopped。
+	var capture_move_state := move_state.duplicate(true)
+	var capture_move_ctx := _context(capture_move_state)
+	capture_move_ctx.board.cells = map_hexes
+	capture_move_ctx.board.area = {"s1.01": true, "s1.02": true, "s1.03": true}
+	capture_move_ctx.board.neighbors = {"s1.01": ["s1.02"], "s1.02": ["s1.01", "s1.03"], "s1.03": ["s1.02"]}
+	capture_move_ctx.board.distance = func(a: String, b: String) -> int: return 0 if a == b else 1
+	capture_move_ctx.board.cost = move_ctx.board.cost
+	capture_move_ctx.board.isSource = move_ctx.board.isSource
+	capture_move_ctx["canAct"] = move_ctx["canAct"]
+	capture_move_ctx["moveBudget"] = move_ctx["moveBudget"]
+	capture_move_ctx["makeTransportPoint"] = collapse_ctx["makeTransportPoint"]
+	capture_move_ctx["networkFor"] = func(_side: String) -> Variant: return FakeNetwork.new()
+	var capture_move_before := capture_move_state.duplicate(true)
+	var capture_draw := Rng.roll_die(Rng.create_rng_state(4242))
+	var capture_die := int(capture_draw.value.value)
+	var capture_expected := Capture.transport_taken(5, Capture.transport_class(20.0), capture_die)
+	var auto_capture := MovementActions.plan_move_unit(capture_move_ctx, "arm", "s1.02")
+	expect.call(auto_capture.ok, "通规动作 · 无合法落点时进格仍可结算崩溃夺取")
+	if auto_capture.ok:
+		var patch: Dictionary = auto_capture.value.patch
+		expect.call((patch.unitRemoves as Array).has("ext1"),
+			"通规动作 · 无落点崩溃移除敌延补队")
+		compare.call(patch.stateSets.get("rng", {}), capture_draw.value.rng,
+			"通规动作 · 进格无落点崩溃推进随机状态（1d6）")
+		expect.call(not (patch.stateSets as Dictionary).has("extenderCollapse"),
+			"通规动作 · 进格自动崩溃只写 rng/stopped，不写主动崩溃记录")
+		var stopped_map: Dictionary = patch.stateSets.get("stopped", {})
+		var sides := {}
+		var taken_ids: Array = []
+		for raw_id: Variant in patch.unitUpserts:
+			var made: Dictionary = patch.unitUpserts[raw_id]
+			if str(raw_id) == "arm":
+				continue
+			sides[str(made.side)] = int(sides.get(str(made.side), 0)) + int(made.transportPoints)
+			compare.call(str(made.hex), "s1.02", "通规动作 · 进格无落点崩溃运输点留在原格")
+			if str(made.side) == "axis":
+				taken_ids.append(str(made.id))
+		compare.call(int(sides.get("axis", 0)), capture_expected,
+			"通规动作 · 进格无落点崩溃夺取点归进入方")
+		if capture_expected < 5:
+			compare.call(int(sides.get("soviet", 0)), 5 - capture_expected,
+				"通规动作 · 进格无落点崩溃剩余点留原方")
+		var stopped_ok := stopped_map.size() == taken_ids.size()
+		for tid: Variant in taken_ids:
+			if not bool(stopped_map.get(str(tid), false)):
+				stopped_ok = false
+		expect.call(stopped_ok, "通规动作 · 被夺取的运输点只标这些 stopped（进入方不算停下）")
+	compare.call(JSON.stringify(capture_move_state) == JSON.stringify(capture_move_before), true,
+		"通规动作 · 进格无落点崩溃规划不修改原状态")
 
 
 static func _air_mission(expect: Callable, compare: Callable) -> void:

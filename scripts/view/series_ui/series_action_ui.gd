@@ -197,3 +197,45 @@ static func consolidation_choice(row: Dictionary, units: Dictionary) -> Dictiona
 		label = "换 %s · %s" % [replacement_name, formation]
 	return {"label": label, "command": {"type": "consolidate", "unitId": keep_id,
 		"deadIndex": int(row.get("deadIndex", -1))}}
+
+
+## §12.10e 部队储备恢复：把 L1 recovery_duties 行转成按钮/列表文案。
+static func supply_recovery_label(row: Dictionary) -> String:
+	var name := str(row.get("name", row.get("id", "")))
+	var target := "恢复就绪" if str(row.get("to", "")) == "ready" else "降到不足"
+	return "%s · %s · %dT" % [name, target, int(row.get("costT", 0))]
+
+
+## §12 补给阶段状态：评估行（supply_actions.assess）→ 文案；tone 供作品层着色。
+static func supply_status(row: Dictionary) -> Dictionary:
+	var status := str(row.get("status", ""))
+	var label := "断补"
+	var tone := "out"
+	match status:
+		"inSupply":
+			label = "有补给"
+			tone = "in"
+		"canEatOffTheMap":
+			label = "可吃地图"
+			tone = "eat"
+	match str(row.get("level", "ready")):
+		"exhausted":
+			label += " · 储备耗尽"
+		"low":
+			label += " · 储备不足"
+	var sources: Variant = row.get("sources", [])
+	var source := str((sources as Array)[0]) if sources is Array and not (sources as Array).is_empty() else ""
+	return {"label": label, "tone": tone,
+		"command": supply_eat_command([str(row.get("unitId", ""))], source)}
+
+
+## §12 补给阶段通用命令：其它作品会话层按同形命令接线即可复用补给窗口。
+##   恢复结算 → {type:"supply-recover"}
+##   逐单位吃地图 → {type:"supply-eat", unitIds:[...], source}
+##   整堆付补 / 掷断补损耗 → {type:"supply-choose", hex, source}
+static func supply_recovery_command() -> Dictionary:
+	return {"type": "supply-recover"}
+
+
+static func supply_eat_command(unit_ids: Array, source: String) -> Dictionary:
+	return {"type": "supply-eat", "unitIds": unit_ids.duplicate(), "source": source}

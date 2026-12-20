@@ -19,6 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	_shell_tray(expect, compare)
 	_shell_menu(expect, compare)
 	_action_ui(expect, compare)
+	_supply_ui(expect, compare)
 	_context(expect, compare)
 	_shared_boundary(expect, compare)
 
@@ -306,6 +307,31 @@ static func _action_ui(expect: Callable, compare: Callable) -> void:
 		"deadIndex": 0, "replacementName": "Ru 48 Tk", "replacementFormation": "48 Tk Div"}, {})
 	compare.call(absorb_row.label, "并入编队 48 Tk Div · Ru 48 Tk", "整编行 · 独立并入文案")
 	shell.free()
+
+
+static func _supply_ui(expect: Callable, compare: Callable) -> void:
+	compare.call(ActionUI.supply_recovery_label({"name": "第 1 团", "to": "ready", "costT": 2}),
+		"第 1 团 · 恢复就绪 · 2T", "补给 UI · 恢复就绪文案")
+	compare.call(ActionUI.supply_recovery_label({"id": "u2", "to": "low", "costT": 3}),
+		"u2 · 降到不足 · 3T", "补给 UI · 降档文案")
+	var traced := ActionUI.supply_status({"unitId": "u1", "status": "inSupply", "level": "ready",
+		"sources": ["d1"]})
+	compare.call(traced, {"label": "有补给", "tone": "in",
+		"command": {"type": "supply-eat", "unitIds": ["u1"], "source": "d1"}}, "补给 UI · 有补给状态行")
+	var eat := ActionUI.supply_status({"unitId": "u2", "status": "canEatOffTheMap", "level": "low"})
+	compare.call(eat, {"label": "可吃地图 · 储备不足", "tone": "eat",
+		"command": {"type": "supply-eat", "unitIds": ["u2"], "source": ""}}, "补给 UI · 可吃地图状态行")
+	var out := ActionUI.supply_status({"unitId": "u3", "status": "outOfSupply", "level": "exhausted",
+		"sources": []})
+	compare.call(out, {"label": "断补 · 储备耗尽", "tone": "out",
+		"command": {"type": "supply-eat", "unitIds": ["u3"], "source": ""}}, "补给 UI · 断补状态行")
+	compare.call(ActionUI.supply_recovery_command(), {"type": "supply-recover"}, "补给 UI · 恢复命令形状")
+	var ids := ["u1", "u2"]
+	var eat_cmd := ActionUI.supply_eat_command(ids, "d1")
+	compare.call(eat_cmd, {"type": "supply-eat", "unitIds": ["u1", "u2"], "source": "d1"},
+		"补给 UI · 吃地图命令形状")
+	(eat_cmd.unitIds as Array).append("u9")
+	compare.call(ids.size(), 2, "补给 UI · 命令不共享调用方数组")
 
 
 static func _context(expect: Callable, compare: Callable) -> void:

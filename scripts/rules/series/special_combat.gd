@@ -88,11 +88,13 @@ static func hedgehog_level_after_capture(level: int, permanent: bool) -> int:
 ## 9.14d：从一批格中筛出崩溃位移候选（格距 ≤ 该延补队特殊拖取距离），按列 → 行排序。
 ## 原格不入候选：崩溃是"位移到别的格"，且进入格已被敌方可攻击单位占据，不能同格共存；
 ## 只有"不存在合法格"时才按末段留在原格。同理"原格无追溯补给"也正是末段存在的理由。
-static func extender_displacement_candidates(from_hex: String, range_mp: int, hexes: Array) -> Array:
+static func extender_displacement_candidates(from_hex: String, range_mp: int, hexes: Array,
+		distance_fn := Callable()) -> Array:
 	var candidates: Array = []
 	for hex: Variant in hexes:
 		var text := str(hex)
-		var distance := SeriesHex.distance(from_hex, text)
+		var distance := int(distance_fn.call(from_hex, text)) if distance_fn.is_valid() \
+			else SeriesHex.distance(from_hex, text)
 		if distance <= 0:
 			continue
 		if distance <= range_mp:
@@ -108,11 +110,15 @@ static func resolve_extender_collapse(input: Dictionary) -> Dictionary:
 	var side := str(extender.get("side", ""))
 	var from_hex := str(extender.get("hex", ""))
 	var has_trace: Variant = input.get("hasTraceSupplyAt")
+	var distance_fn: Variant = input.get("distanceFn", Callable())
+	var distance_cb: Callable = distance_fn if distance_fn is Callable and (distance_fn as Callable).is_valid() else Callable()
 	var legal: Array = []
 	if has_trace is Callable:
 		for hex: Variant in input.get("candidates", []):
 			var text := str(hex)
-			if not from_hex.is_empty() and SeriesHex.distance(from_hex, text) <= 0:
+			var apart := int(distance_cb.call(from_hex, text)) if distance_cb.is_valid() \
+				else SeriesHex.distance(from_hex, text)
+			if not from_hex.is_empty() and (text == from_hex or apart <= 0):
 				continue
 			if has_trace.call(text, side) == true:
 				legal.append(text)
@@ -175,14 +181,16 @@ static func resolve_special_combat(input: Dictionary) -> Dictionary:
 			"extender":
 				if collapse_input.is_empty():
 					return Result.failure("9.14d", "missingCollapseContext:%s" % str(item.get("id", "")))
+				var collapse_distance: Variant = collapse_input.get("distanceFn", Callable())
 				var candidates: Array = extender_displacement_candidates(
 					str(item.get("hex", "")), int(item.get("rangeMp", 0)),
-					collapse_input.get("candidates", []))
+					collapse_input.get("candidates", []), collapse_distance if collapse_distance is Callable else Callable())
 				var collapse := resolve_extender_collapse({
 					"extender": {"id": str(item.get("id", "")), "hex": str(item.get("hex", "")),
 						"side": str(item.get("owner", "")), "rangeMp": int(item.get("rangeMp", 0))},
 					"candidates": candidates,
 					"hasTraceSupplyAt": collapse_input.get("hasTraceSupplyAt"),
+					"distanceFn": collapse_input.get("distanceFn", Callable()),
 				})
 				var chosen: Variant = collapse_input.get("chosenHex")
 				var legal_hexes: Array = collapse.get("legalHexes", [])

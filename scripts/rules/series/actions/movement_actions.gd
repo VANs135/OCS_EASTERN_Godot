@@ -14,6 +14,7 @@ const BoardContract := preload("res://scripts/rules/series/contracts/board.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
+const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
 
 
 static func plan_move(context: Dictionary, unit_id: String) -> Dictionary:
@@ -93,7 +94,7 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 	var work_unit: Dictionary = unit.duplicate(true)
 	var work := _work(state)
 	for raw_hex: Variant in path.slice(1):
-		_arrive_in_work(work, work_unit, str(raw_hex))
+		_arrive_in_work(context, work, work_unit, str(raw_hex))
 	var patch := _arrival_patch(work, work_unit, unit_id)
 	var sets: Dictionary = patch.stateSets
 	var spent: Dictionary = _dict(state.get("spent", {})).duplicate(true)
@@ -101,11 +102,15 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 	spent[unit_id] = float(spent.get(unit_id, 0.0)) + cost
 	sets["spent"] = spent
 	var stops: Array = _array(plan.value.get("stops", []))
+	var stopped: Dictionary = _dict(work.get("stopped", state.get("stopped", {}))).duplicate(true)
+	var stopped_changed: bool = bool(work.get("stoppedDirty", false))
 	if stops.has(target):
-		var stopped: Dictionary = _dict(state.get("stopped", {})).duplicate(true)
 		stopped[unit_id] = true
+		stopped_changed = true
+	if stopped_changed:
 		sets["stopped"] = stopped
-	var logs: Array = ["%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost]]
+	var logs: Array = _array(patch.logs)
+	logs.append("%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost])
 	## 13.3f-B / 13.3g：铁路修理单位普通移动“走过即换轨”，每进入一个铁路格免费转换该格轨距。
 	if RailActions.is_repair_unit(unit) and path.size() > 1:
 		var converted := RailActions.plan_entered_conversions(context, unit, path.slice(1))
@@ -127,17 +132,21 @@ static func plan_arrive(context: Dictionary, unit_id: String, hex: String) -> Di
 		return Result.failure(_code(context, "move-phase"), "该单位当前不可移动")
 	var work_unit: Dictionary = unit.duplicate(true)
 	var work := _work(state)
-	_arrive_in_work(work, work_unit, hex)
+	_arrive_in_work(context, work, work_unit, hex)
 	return Result.success({"patch": _arrival_patch(work, work_unit, unit_id), "hex": hex})
 
 
 static func _arrival_patch(work: Dictionary, work_unit: Dictionary, unit_id: String) -> Dictionary:
 	var patch := Support.base_patch()
-	patch.unitUpserts = {unit_id: work_unit}
-	var dirty: Dictionary = work.dirty
-	var removes: Array = dirty.removed
+	patch.unitUpserts = _dict(work.get("unitUpserts", {})).duplicate(true)
+	patch.unitUpserts[unit_id] = work_unit
+	var removes: Array = _array(work.get("unitRemoves", [])).duplicate()
 	if not removes.is_empty():
-		patch.dumpRemoves = removes.duplicate()
+		patch.unitRemoves = removes
+	var dirty: Dictionary = work.dirty
+	var dump_removes: Array = dirty.removed
+	if not dump_removes.is_empty():
+		patch.dumpRemoves = dump_removes.duplicate()
 	var upserts: Dictionary = dirty.upserts
 	if not upserts.is_empty():
 		patch.dumpUpserts = upserts.duplicate(true)
@@ -149,6 +158,7 @@ static func _arrival_patch(work: Dictionary, work_unit: Dictionary, unit_id: Str
 	if dirty.airBases:
 		sets["airBases"] = (work.airBases as Array).duplicate(true)
 	patch.stateSets = sets
+	patch.logs = _array(work.get("logs", [])).duplicate()
 	return patch
 
 
@@ -156,6 +166,13 @@ static func _work(state: Dictionary) -> Dictionary:
 	return {
 		"control": _dict(state.get("control", {})).duplicate(true),
 		"dumps": _dict(state.get("dumps", {})).duplicate(true),
+		"units": _dict(state.get("units", {})).duplicate(true),
+		"stopped": _dict(state.get("stopped", {})).duplicate(true),
+		"stoppedDirty": false,
+		"unitUpserts": {},
+		"unitRemoves": [],
+		"reserved": {},
+		"logs": [],
 		"rng": _dict(state.get("rng", {})).duplicate(true),
 		"airBases": _array(state.get("airBases", [])).duplicate(true),
 		"dirty": {"control": false, "rng": false, "airBases": false,
@@ -163,7 +180,7 @@ static func _work(state: Dictionary) -> Dictionary:
 	}
 
 
-static func _arrive_in_work(work: Dictionary, unit: Dictionary, hex: String) -> void:
+static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Dictionary, hex: String) -> void:
 	unit["hex"] = hex
 	if not unit.get("attackCapable", false):
 		return
@@ -209,6 +226,106 @@ static func _arrive_in_work(work: Dictionary, unit: Dictionary, hex: String) -> 
 			base_changed = true
 	if base_changed:
 		dirty.airBases = true
+	## 9.14d：进格遇敌延补队——能位移到有追溯补给的合法格则零代价翻面移走，否则原地翻面按 9.14c 掷夺取表。
+	for raw_id: Variant in (work.units as Dictionary).keys():
+		var other_id := str(raw_id)
+		if _array(work.unitRemoves).has(other_id):
+			continue
+		var raw_other: Variant = work.units[other_id]
+		if not (raw_other is Dictionary):
+			continue
+		var other: Dictionary = raw_other
+		if str(other.get("hex", "")) != hex or str(other.get("side", "")) == side:
+			continue
+		if not Support.is_extender(context, other):
+			continue
+		_collapse_extender_in_work(context, work, side, other)
+
+
+static func _collapse_extender_in_work(context: Dictionary, work: Dictionary, mover_side: String,
+		extender: Dictionary) -> void:
+	var ext_id := str(extender.get("id", ""))
+	var from_hex := str(extender.get("hex", ""))
+	var ext_side := str(extender.get("side", ""))
+	var kind := _extender_kind(extender)
+	var allowance := float(extender.get("allowance", 0.0))
+	var units: Dictionary = work.units
+	var outcome := ExtenderActions.collapse_outcome(context, extender)
+	var dest: Variant = null
+	if not bool(outcome.get("captureCheckRequired", false)) \
+			and str(outcome.get("target", "")) != "":
+		dest = str(outcome.get("target", ""))
+	var dirty: Dictionary = work.dirty
+	_remove_unit_from_work(work, ext_id, units)
+	if dest != null:
+		var target := str(dest)
+		for size: Variant in _extender_split_sizes(context, ext_side, kind, from_hex, extender):
+			var id := _new_transport(work, context, ext_side, kind, int(size), target)
+			if id != "":
+				work.logs.append("%s 延补队崩溃 → %s 翻回运输点数" % [from_hex, target])
+		return
+	var rolled := Rng.roll_die(work.rng)
+	if not rolled.ok:
+		return
+	work.rng = rolled.value.rng
+	dirty.rng = true
+	var die := int(rolled.value.value)
+	var captured := Capture.transport_taken(5, Capture.transport_class(allowance), die)
+	var remain := 5 - captured
+	if remain > 0:
+		_new_transport(work, context, ext_side, kind, remain, from_hex)
+	if captured > 0:
+		var taken_id := _new_transport(work, context, mover_side, kind, captured, from_hex)
+		if taken_id != "":
+			(work.stopped as Dictionary)[taken_id] = true
+			work.stoppedDirty = true
+	work.logs.append("%s 延补队崩溃 · 原地翻面 · 9.14c 骰 %d → 夺取 %d 点" % [from_hex, die, captured])
+
+
+static func _remove_unit_from_work(work: Dictionary, unit_id: String, units: Dictionary) -> void:
+	units.erase(unit_id)
+	(work.unitUpserts as Dictionary).erase(unit_id)
+	if not (work.unitRemoves as Array).has(unit_id):
+		(work.unitRemoves as Array).append(unit_id)
+
+
+static func _new_transport(work: Dictionary, context: Dictionary, side: String, kind: String,
+		points: int, hex: String) -> String:
+	if points <= 0:
+		return ""
+	var reserved: Dictionary = work.reserved
+	var id := Support.next_id(context, "transport", reserved)
+	reserved[id] = true
+	var made := Support.make_transport_point(context, side, kind, points, hex, id)
+	if made.is_empty():
+		return ""
+	made["cargo"] = 0
+	if str(made.get("hex", "")) == "":
+		made["hex"] = hex
+	(work.units as Dictionary)[id] = made
+	(work.unitUpserts as Dictionary)[id] = made
+	return id
+
+
+static func _extender_kind(unit: Dictionary) -> String:
+	var kind := str(unit.get("transportKind", "truck"))
+	if kind != "wagon" and kind != "truck":
+		kind = "truck" if str(unit.get("mobility", "wheel")) == "wheel" else "wagon"
+	return kind
+
+
+static func _extender_split_sizes(context: Dictionary, side: String, kind: String, hex: String,
+		extender: Dictionary) -> Array:
+	var raw_sizes: Variant = extender.get("splitPoints", [5])
+	var sizes: Array = raw_sizes if raw_sizes is Array else [5]
+	var total := 0
+	for raw_size: Variant in sizes:
+		var size := maxi(1, int(raw_size))
+		if not Support.make_transport_point(context, side, kind, size, hex, "probe").is_empty():
+			total += size
+	if total != 5:
+		return [5]
+	return sizes
 
 
 static func _code(context: Dictionary, key: String) -> String:

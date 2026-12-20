@@ -5,6 +5,8 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
+const Rng := preload("res://scripts/core/rng.gd")
+const Capture := preload("res://scripts/rules/series/capture.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -78,6 +80,8 @@ static func run(ctx: Dictionary) -> void:
 	_dump_blow_work(expect, compare)
 	_reserve_release_work(expect, compare)
 	_consolidation_work(expect, compare)
+	_supply_recovery_work(expect, compare)
+	_extender_collapse_work(expect, compare)
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -708,3 +712,220 @@ static func _combat(game: RefCounted, motor: Dictionary, expect: Callable, compa
 	if game.state.pending.has("advance"):
 		expect.call(LandCombat.advance_after_combat(game, [game.state.pending.advance[0]]).ok,
 			"斯摩棱斯克运行 · 可在敌军腾空后推进")
+
+
+static func _supply_unit(id: String, hex: String) -> Dictionary:
+	return {"id": id, "definitionId": "ax-motorized-ge-900-mot-inf-bde", "name": id,
+		"kind": "ground", "side": "axis", "hex": hex, "combat": true, "attackCapable": true,
+		"mode": "combat", "moveMode": false, "fueled": true, "disorganized": false,
+		"allowance": 3.0, "mobility": "leg", "printedRe": 1.0, "printedSteps": 1, "steps": 1,
+		"stepsLost": 0, "ability": [], "abilities": [], "formation": ""}
+
+
+static func _supply_recovery_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(2)
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 补给恢复验证可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.SUPPLY
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state["supplyCaches"] = {"axis": 0, "soviet": 0}
+	game.state["supplyDecisions"] = {}
+	game.state["forageUnits"] = {}
+	game.state["foragedHqs"] = {}
+	game.state["supplyFedUnits"] = {}
+	game.state["supplyFedReBySource"] = {}
+	game.state["supplyRecovery"] = {}
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 8}
+	var r1 := _supply_unit("test-r1", "05.27")
+	r1["internalStocks"] = "exhausted"
+	game.state.units["test-r1"] = r1
+	game.state.units["test-u1"] = _supply_unit("test-u1", "02.27")
+	game.state.units["test-u2"] = _supply_unit("test-u2", "02.27")
+	Supply.open(game)
+	compare.call(game.state.get("supplyRecoveryDone", true), false,
+		"斯摩棱斯克运行 · 补给阶段开启检测到待恢复储备单位")
+	var duties := Supply.recovery_duties(game)
+	compare.call(duties.size(), 1, "斯摩棱斯克运行 · 待恢复单位清单")
+	if not duties.is_empty():
+		compare.call(str(duties[0].unitId), "test-r1", "斯摩棱斯克运行 · 待恢复单位为耗尽储备单位")
+		compare.call(int(duties[0].fullCost), 4, "斯摩棱斯克运行 · Exhausted 1RE 恢复成本 4T")
+		expect.call(bool(duties[0].canDraw), "斯摩棱斯克运行 · 同格补给站可作为恢复来源")
+	var recovered := Supply.recover(game)
+	expect.call(recovered.ok, "斯摩棱斯克运行 · 结算部队储备恢复 %s" % recovered.get("errorMessage", ""))
+	if recovered.ok:
+		compare.call(int(game.state.supplyRecovery.spentT), 4, "斯摩棱斯克运行 · 恢复实耗 4T")
+		compare.call(int(game.state.supplyRecovery.wastedT), 0, "斯摩棱斯克运行 · 足额恢复无浪费")
+		compare.call((game.state.supplyRecovery.recoveries as Array).size(), 1, "斯摩棱斯克运行 · 恢复行数")
+		compare.call(game.state.units["test-r1"].has("internalStocks"), false,
+			"斯摩棱斯克运行 · 恢复就绪后清除储备不足档位")
+		compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 4, "斯摩棱斯克运行 · 恢复从补给站扣 T")
+		compare.call(game.state.get("supplyRecoveryDone", false), true, "斯摩棱斯克运行 · 恢复结算落盘")
+	expect.call(Supply.recover(game).get("errorCode", "") == "smolensk:supply-recovery-done",
+		"斯摩棱斯克运行 · 本阶段不可重复结算储备恢复")
+	var assessed := Supply.assess(game)
+	var by_id := {}
+	for row: Dictionary in assessed:
+		by_id[str(row.unitId)] = row
+	expect.call(by_id.has("test-r1") and str(by_id["test-r1"].status) == "inSupply"
+		and str(by_id["test-r1"].level) == "ready", "斯摩棱斯克运行 · 评估：追溯内单位有补给")
+	expect.call(by_id.has("test-u1") and str(by_id["test-u1"].status) == "canEatOffTheMap"
+		and bool(by_id["test-u1"].trace) == false,
+		"斯摩棱斯克运行 · 评估：断线但可吃地图单位单列")
+	expect.call((by_id.get("test-u1", {}).get("sources", []) as Array).has("axis:hex:05.27"),
+		"斯摩棱斯克运行 · 评估：带可用补给来源")
+	var groups := Supply.groups(game)
+	var b_row := {}
+	for row: Dictionary in groups:
+		if str(row.get("hex", "")) == "02.27":
+			b_row = row
+	expect.call(not b_row.is_empty() and (b_row.get("unitIds", []) as Array).has("test-u1")
+		and (b_row.get("unitIds", []) as Array).has("test-u2"),
+		"斯摩棱斯克运行 · 断线堆叠列入待处置组")
+	expect.call(not b_row.is_empty() and float(b_row.get("equivalents", 0.0)) == 2.0
+		and int(b_row.get("cost", 0)) == 1,
+		"斯摩棱斯克运行 · 整堆吃地图 2RE 记 1T 成本")
+	expect.call(not b_row.is_empty() and not Supply.eat(game, ["test-r1"], "axis:hex:05.27").ok,
+		"斯摩棱斯克运行 · 有补给线的单位不能吃地图")
+	var eaten := Supply.eat(game, ["test-u1"], "axis:hex:05.27")
+	expect.call(eaten.ok, "斯摩棱斯克运行 · 逐单位吃地图供养 %s" % eaten.get("errorMessage", ""))
+	if eaten.ok:
+		compare.call(int(eaten.value.costT), 1, "斯摩棱斯克运行 · 首个 1RE 单位吃地图耗 1T")
+		compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 3, "斯摩棱斯克运行 · 吃地图从补给站扣 T")
+		compare.call(str(game.state.supplyFedUnits.get("test-u1", "")), "axis:hex:05.27",
+			"斯摩棱斯克运行 · 记录被供养单位与其来源")
+		compare.call(game.state.supplyDecisions.has("02.27"), false,
+			"斯摩棱斯克运行 · 堆叠未全喂时不改写格裁定")
+	var second := Supply.eat(game, ["test-u2"], "axis:hex:05.27")
+	expect.call(second.ok, "斯摩棱斯克运行 · 同来源补喂第二名单位 %s" % second.get("errorMessage", ""))
+	if second.ok:
+		compare.call(int(second.value.costT), 0, "斯摩棱斯克运行 · 同来源 2RE 合并只收 1T 无零头再扣")
+		compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 3, "斯摩棱斯克运行 · 零头合并后不再扣 T")
+		compare.call(float(game.state.supplyFedReBySource.get("axis:hex:05.27", 0.0)), 2.0,
+			"斯摩棱斯克运行 · 同来源累计已供养 RE=2")
+		compare.call(str(game.state.supplyDecisions.get("02.27", "")), "fed",
+			"斯摩棱斯克运行 · 整堆喂完标返回补给")
+	expect.call(Supply.eat(game, ["test-u1"], "axis:hex:05.27").get("errorCode", "") == "smolensk:supply-eat-unit",
+		"斯摩棱斯克运行 · 已供养单位不可重复吃地图")
+	game.state.units["test-u3"] = _supply_unit("test-u3", "03.28")
+	game.state.dumps["axis:hex:05.27"]["tokens"] = 0
+	expect.call(Supply.eat(game, ["test-u3"], "axis:hex:05.27").get("errorCode", "") == "smolensk:supply-source",
+		"斯摩棱斯克运行 · 来源 T 不足拒绝吃地图")
+	game.state.units.erase("test-u3")
+	var assessed_after := Supply.assess(game)
+	for row: Dictionary in assessed_after:
+		if str(row.unitId) == "test-u1":
+			compare.call(str(row.status), "inSupply", "斯摩棱斯克运行 · 吃地图后评估返回补给")
+			compare.call(str(row.fedBy), "axis:hex:05.27", "斯摩棱斯克运行 · 评估带供养来源")
+	var left: Dictionary = game.advance()
+	expect.call(left.ok and game.state.phase != Phase.SUPPLY, "斯摩棱斯克运行 · 处理后离开补给阶段 %s" % left.get("errorMessage", ""))
+
+
+static func _extender_collapse_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(2)
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 延补队崩溃验证可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 10}
+	_test_tp(game, "test-e-3", "ax-transport-truck-3", "05.27", "axis")
+	_test_tp(game, "test-e-2", "ax-transport-truck-2", "05.27", "axis")
+	var formed: Dictionary = game.convert_extenders(["test-e-3", "test-e-2"])
+	expect.call(formed.ok, "斯摩棱斯克运行 · 5 点运输点组成延补队 %s" % formed.get("errorMessage", ""))
+	if not formed.ok:
+		return
+	var ext_id := str(formed.value.unitId)
+	var extender: Dictionary = game.state.units[ext_id]
+	expect.call(game.is_extender(extender), "斯摩棱斯克运行 · 新算子识别为延补队")
+	var bad_target: Dictionary = game.collapse_extender(ext_id, "99.99")
+	compare.call(str(bad_target.get("errorCode", "")), "action:extender-collapse-target",
+		"斯摩棱斯克运行 · 非法崩溃落点被拒绝")
+	expect.call(game.state.units.has(ext_id), "斯摩棱斯克运行 · 非法落点不改盘面")
+	var rng_before: Dictionary = game.state.rng.duplicate(true)
+	var displaced: Dictionary = game.collapse_extender(ext_id, "")
+	expect.call(displaced.ok, "斯摩棱斯克运行 · 延补队崩溃有落点位移 %s" % displaced.get("errorMessage", ""))
+	if displaced.ok:
+		compare.call(bool(displaced.value.captureCheckRequired), false, "斯摩棱斯克运行 · 有合法落点无须 9.14c 夺取")
+		var dest := str(displaced.value.hex)
+		expect.call(dest != "" and dest != "05.27", "斯摩棱斯克运行 · 崩溃位移到其他有补给格")
+		expect.call(not game.state.units.has(ext_id), "斯摩棱斯克运行 · 崩溃后移除延补队算子")
+		var total_points := 0
+		var all_at_dest := true
+		for unit: Dictionary in game.state.units.values():
+			if str(unit.get("side", "")) == "axis" and str(unit.get("transportKind", "")) == "truck":
+				total_points += int(unit.get("transportPoints", 0))
+				all_at_dest = all_at_dest and str(unit.get("hex", "")) == dest
+		compare.call(total_points, 5, "斯摩棱斯克运行 · 崩溃翻回 5 点运输点数")
+		expect.call(all_at_dest, "斯摩棱斯克运行 · 翻回运输点数落在合法落点")
+		compare.call(game.state.rng, rng_before, "斯摩棱斯克运行 · 有落点崩溃不掷夺取骰")
+		compare.call(game.state.has("extenderCollapse"), false, "斯摩棱斯克运行 · 有落点不写原地崩溃记录")
+		compare.call((game.state.spent as Dictionary).is_empty(), true, "斯摩棱斯克运行 · 崩溃翻面零 MP 代价")
+	# 无合法落点：清空补给源，重造第二支延补队。
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state["stopped"] = {}
+	game.state.spent = {}
+	_test_tp(game, "test-e-5", "ax-transport-truck-3", "05.27", "axis")
+	_test_tp(game, "test-e-4", "ax-transport-truck-2", "05.27", "axis")
+	var second: Dictionary = game.convert_extenders(["test-e-5", "test-e-4"])
+	expect.call(second.ok, "斯摩棱斯克运行 · 无补给源前仍可组成第二支延补队")
+	if not second.ok:
+		return
+	var ext2 := str(second.value.unitId)
+	# 将该延补队置于远离轴心追溯网的格，模拟补给线被切断后 9.14d 无合法落点。
+	game.state.units[ext2]["hex"] = "62.35"
+	game.state.rng = {"seed": 7, "state": 7, "drawCount": 0}
+	var expected_draw := Rng.roll_die(game.state.rng.duplicate(true))
+	var expected_die := int(expected_draw.value.value)
+	var expected_rng: Dictionary = expected_draw.value.rng
+	var expected_captured := Capture.transport_taken(5, Capture.transport_class(20.0), expected_die)
+	var fallback: Dictionary = game.collapse_extender(ext2, "")
+	expect.call(fallback.ok, "斯摩棱斯克运行 · 无合法落点走 9.14c 原地崩溃 %s" % fallback.get("errorMessage", ""))
+	if fallback.ok:
+		compare.call(bool(fallback.value.captureCheckRequired), true, "斯摩棱斯克运行 · 无落点要求夺取判定")
+		compare.call(game.state.rng, expected_rng, "斯摩棱斯克运行 · 原地崩溃按骰流推进 rng")
+		var record: Dictionary = game.state.get("extenderCollapse", {})
+		compare.call(record, {"unitId": ext2, "hex": "62.35", "dice": expected_die,
+			"capturedPoints": expected_captured, "capturingSide": "soviet"},
+			"斯摩棱斯克运行 · 原地崩溃记录写盘")
+		expect.call(not game.state.units.has(ext2), "斯摩棱斯克运行 · 原地崩溃移除延补队")
+		var axis_points := 0
+		var soviet_points := 0
+		var stopped_ids: Array = []
+		var axis_stopped := false
+		for raw_id: Variant in game.state.units:
+			var unit: Dictionary = game.state.units[raw_id]
+			var is_stopped := (game.state.get("stopped", {}) as Dictionary).has(str(raw_id))
+			if str(unit.get("side", "")) == "soviet":
+				soviet_points += int(unit.get("transportPoints", 0))
+				if is_stopped:
+					stopped_ids.append(str(raw_id))
+			else:
+				axis_points += int(unit.get("transportPoints", 0))
+				axis_stopped = axis_stopped or is_stopped
+		compare.call(soviet_points, expected_captured, "斯摩棱斯克运行 · 苏军获得夺取点数")
+		compare.call(axis_points, 5 - expected_captured, "斯摩棱斯克运行 · 轴心保留剩余点数")
+		compare.call(stopped_ids.size(), 1 if expected_captured > 0 else 0,
+			"斯摩棱斯克运行 · 被夺运输点标记已停")
+		compare.call(axis_stopped, false, "斯摩棱斯克运行 · 未被夺取的轴心点数不标停")

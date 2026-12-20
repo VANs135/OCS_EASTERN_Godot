@@ -8,8 +8,8 @@ const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
-const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate"]
+const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -131,6 +131,11 @@ func _run(action: Dictionary) -> Dictionary:
 			return Supply.choose(_game, str(action.get("hex", "")), str(action.get("source", "")))
 		"supply-forage":
 			return Supply.forage(_game, unit_id)
+		"supply-recover":
+			return Supply.recover(_game)
+		"supply-eat":
+			if _is_string_list(action.get("unitIds", [])) and action.get("source", "") is String:
+				return Supply.eat(_game, action.get("unitIds", []), str(action.get("source", "")))
 		"supply-assign-losses":
 			var losses: Variant = action.get("losses")
 			if losses is Dictionary and _is_string_list(losses.keys()) and losses.values().all(_is_step_count):
@@ -221,6 +226,9 @@ func _run(action: Dictionary) -> Dictionary:
 		"extender-split":
 			if action.get("unitId", "") is String:
 				return _game.split_extender(str(action.get("unitId", "")))
+		"extender-collapse":
+			if action.get("unitId", "") is String and action.get("target", "") is String:
+				return _game.collapse_extender(str(action.get("unitId", "")), str(action.get("target", "")))
 		"rail-transport":
 			if action.get("unitId", "") is String and action.get("hex", "") is String:
 				return _game.rail_transport(str(action.get("unitId", "")), str(action.get("hex", "")))

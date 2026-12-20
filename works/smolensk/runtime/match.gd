@@ -1314,6 +1314,10 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 			if not supply_cache.has(side):
 				supply_cache[side] = board.supply_network(state, side)
 			return supply_cache[side].can_use_dump(unit_hex, source_hex),
+		"networkFor": func(side: String) -> Variant:
+			if not supply_cache.has(side):
+				supply_cache[side] = board.supply_network(state, side)
+			return supply_cache[side],
 		"definitions": catalog.groundUnits,
 		"aircraftDefinitions": catalog.aircraft,
 		"consolidationVeto": Callable(self, "_consolidation_veto"),
@@ -1546,6 +1550,11 @@ func convert_extenders(unit_ids: Array) -> Dictionary:
 ## 12.7f：延补队翻回 5 点运输点数（本阶段已花半额 MA 的延补队付半额翻面）。
 func split_extender(unit_id: String) -> Dictionary:
 	return _run_action(ExtenderActions.plan_split(_action_context(), unit_id))
+
+
+## 9.14d：延补队崩溃翻回运输点数；有合法落点则移去，无则原地翻面按 9.14c 掷夺取表。
+func collapse_extender(unit_id: String, target := "") -> Dictionary:
+	return _run_action(ExtenderActions.plan_collapse(_action_context(), unit_id, target))
 
 
 ## 13.3e：可用铁路线；边须为本方可用轨距。

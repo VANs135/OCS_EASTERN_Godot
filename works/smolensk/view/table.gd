@@ -56,6 +56,7 @@ var _retreat_unit := ""
 var _retreat_index := 0
 var _inspect_id := ""
 var _supply_hex := ""
+var _supply_pick: Array = []
 var _dump_blow_hex := ""
 var _consolidate_keep := ""
 var _result_step := 0
@@ -562,7 +563,15 @@ func _close_context() -> void:
 func _show_context(items: Array) -> void:
 	_close_context()
 	_context_hex = _selected_hex
-	_context_panel = _ui.show_context(items, _context_hex)
+	var panel: PanelContainer = _ui.show_context(items, _context_hex)
+	panel.connect("picked", _on_context_picked)
+	_context_panel = panel
+
+
+func _on_context_picked(_label: String, item: Dictionary) -> void:
+	var action: Variant = item.get("action", null)
+	if action is Callable and (action as Callable).is_valid():
+		(action as Callable).call()
 
 
 func _hover_hex(hex: String) -> void:
@@ -574,6 +583,7 @@ func _show(action: String) -> void:
 	if action == "":
 		_refit_ids = []
 	_action = action
+	_supply_pick = []
 	_notice = ""
 	_hud.close_menu()
 	_render()
@@ -587,6 +597,7 @@ func _dismiss() -> void:
 		return
 	_target = ""
 	_payment_selected = ""
+	_supply_pick = []
 	_refit_hex = ""
 	_refit_ids = []
 	_barrage_units = []
@@ -635,6 +646,8 @@ func _apply(result: Dictionary, action: String) -> void:
 			_selected_hex = _game.state.units[_unit_id].hex
 		_target = ""
 		_payment_selected = ""
+		if action != "supply-pay":
+			_supply_pick = []
 		_action = action
 	_render()
 
@@ -2446,21 +2459,34 @@ func _confirm_consolidate(command: Dictionary) -> void:
 func _supply_drawer() -> void:
 	var rows: Array = Supply.groups(_game)
 	var paying := _action == "supply-pay"
-	_heading("补给阶段", "12.6c  ·  %s/2" % (2 if paying else 1))
-	_hud.set_steps(["选堆叠", "付补给"], 1 if paying else 0)
+	var duties: Array = Supply.recovery_duties(_game)
+	var recovered: bool = bool(_game.state.get("supplyRecoveryDone", false)) or duties.is_empty()
+	if not recovered and not paying:
+		_heading("补给阶段", "12.10e  ·  1/3")
+		_hud.set_steps(["恢复", "选堆叠", "付补给"], 0)
+		for duty: Dictionary in duties:
+			_row(ActionUI.supply_recovery_label(duty))
+		_hud.note.text = "待恢复 %s 单位" % duties.size()
+		_add_action("结算恢复", func(): _submit(ActionUI.supply_recovery_command(), "supply"), true)
+		return
+	_heading("补给阶段", "12.6c  ·  %s/3" % (3 if paying else 2))
+	_hud.set_steps(["恢复", "选堆叠", "付补给"], 2 if paying else 1)
 	if paying:
 		for row: Dictionary in rows:
 			if row.hex == _supply_hex and row.has("unitIds"):
-				_kv("堆叠", "%s  ·  %s 单位" % [row.hex, row.unitIds.size()])
-				var grid := _grid()
-				for id: String in row.unitIds:
-					_tile(grid, _game.state.units[id], true)
-				_payment_lines(row.payments, row.cost)
+				_k_plain(row)
+				_payment_lines(row.payments, int(row.cost))
 				_hud.note.text = "待处理 %s 堆" % _pending_supply_count(rows)
 				_add_action("返回", _show.bind("supply"))
-				var confirm := _add_action("支付完成", func(): _submit({"type": "supply-choose",
-					"hex": _supply_hex, "source": _payment_selected}, "supply"), true)
-				confirm.disabled = _payment_selected == ""
+				if _supply_pick.is_empty():
+					var confirm := _add_action("支付完成", func(): _submit({"type": "supply-choose",
+						"hex": _supply_hex, "source": _payment_selected}, "supply"), true)
+					confirm.disabled = _payment_selected == ""
+				else:
+					_kv("供养选中", "%d 单位 · %.1f RE" % [_supply_pick.size(), _supply_pick_re()])
+					var eat := _add_action("供养选中", func(): _submit({"type": "supply-eat",
+						"unitIds": _supply_pick.duplicate(), "source": _payment_selected}, "supply"), true)
+					eat.disabled = _payment_selected == ""
 				return
 		_kv("状态", "已处理")
 		_add_action("返回", _show.bind("supply"))
@@ -2491,6 +2517,44 @@ func _supply_drawer() -> void:
 		_add_action("结束补给阶段", _next_phase, true)
 
 
+## 付款抽屉的堆叠区：算子塔可点选/取消，选中子集后改走逐单位吃地图（12.6c）。
+func _k_plain(row: Dictionary) -> void:
+	_kv("堆叠", "%s  ·  %s 单位" % [row.hex, row.unitIds.size()])
+	var grid := _grid()
+	for id: String in row.unitIds:
+		_tile(grid, _game.state.units[id], _supply_pick.has(id), _toggle_supply_pick.bind(id))
+	var eq := 0.0
+	for id: String in _supply_pick:
+		eq += _unit_re(_game.state.units.get(id, {}))
+	if not _supply_pick.is_empty():
+		_kv("选中", "%d 单位 · %.1f RE" % [_supply_pick.size(), eq])
+		var fed_map: Dictionary = _game.state.get("supplyFedReBySource", {})
+		var cost := Supply.feeding_cost(float(fed_map.get(_payment_selected, 0.0)), eq)
+		if int(cost) != int(row.cost):
+			_kv("本批需付", "%d T（整堆 %d T）" % [cost, int(row.cost)])
+
+
+func _supply_pick_re() -> float:
+	var eq := 0.0
+	for id: Variant in _supply_pick:
+		eq += _unit_re(_game.state.units.get(str(id), {}))
+	return eq
+
+
+func _unit_re(unit: Dictionary) -> float:
+	if unit.is_empty():
+		return 0.0
+	return maxf(0.0, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0)))
+
+
+func _toggle_supply_pick(id: String) -> void:
+	if _supply_pick.has(id):
+		_supply_pick.erase(id)
+	else:
+		_supply_pick.append(id)
+	_render()
+
+
 func _forage(id: String) -> void:
 	_submit({"type": "supply-forage", "unitId": id}, "supply")
 
@@ -2502,6 +2566,7 @@ func _pending_supply_count(rows: Array) -> int:
 func _select_supply(hex: String) -> void:
 	_supply_hex = hex
 	_payment_selected = ""
+	_supply_pick = []
 	_show("supply-pay")
 
 

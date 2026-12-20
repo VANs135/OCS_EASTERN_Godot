@@ -22,7 +22,7 @@ static func _apply(game: RefCounted, planned: Dictionary) -> Dictionary:
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
-	return Result.success(true)
+	return Result.success(planned.value)
 
 
 static func open(game: RefCounted) -> void:
@@ -49,6 +49,27 @@ static func choose(game: RefCounted, hex: String, source: String) -> Dictionary:
 
 static func assign(game: RefCounted, losses: Dictionary) -> Dictionary:
 	return _apply(game, SupplyActions.plan_assign(_context(game), losses))
+
+
+static func recovery_duties(game: RefCounted) -> Array:
+	return SupplyActions.recovery_duties(_context(game))
+
+
+## 吃地图累计等价物后的本批实付 T（与 L1 12.6c 一致）。
+static func feeding_cost(fed_re: float, equivalents: float) -> int:
+	return SupplyActions.feeding_cost_t(fed_re, equivalents)
+
+
+static func recover(game: RefCounted) -> Dictionary:
+	return _apply(game, SupplyActions.plan_recovery(_context(game)))
+
+
+static func assess(game: RefCounted) -> Array:
+	return SupplyActions.assess(_context(game))
+
+
+static func eat(game: RefCounted, unit_ids: Array, source: String) -> Dictionary:
+	return _apply(game, SupplyActions.plan_eat(_context(game), unit_ids, source))
 
 
 static func close(game: RefCounted) -> Dictionary:

@@ -11,7 +11,7 @@
 | `series_theme.gd` | v32 冷灰令牌（`BACK/BAR/PANEL/RAISED/SELECTED/GLASS/HAIR/EDGE/ACCENT/TITLE/TEXT/DIM/MUTED/RED/ALERT/AXIS/SOVIET`）、尺寸阶梯（`TOP_HEIGHT=44`、`FOOT_HEIGHT=22`、`HEAD_HEIGHT=30`、`BODY_SIZE=12`、`CONTROL_HEIGHT=30`、`SHEET_WIDTH=320`、`SUPPLY_WIDTH=364`、`FLOAT_WIDTH=430`、`TRAY_SIZE=52`）、`box/create_theme/label/margin/divider/button/icon` | 直接 `preload`，令牌与构造器跨作品一致 |
 | `series_icon.gd` | 顶栏 24 格矢量线图标（`advance/back/dead/air/offmap/track/table/status/log/undo/settings/close/plus/minus/fit`） | 由 `series_theme.gd::icon()` 创建；新增图标只加 `PATHS` 路径，不写作品语义 |
 | `series_shell.gd` | 对局壳：44px 顶栏图标带 / 地图视口 / 左上格信息盒 / 底部堆叠条 / 缩放方钮 / 右侧抽屉（sheet 320、supply 364、move/unit 左上浮窗 430×212）/ 22px 底行 / 设置与战况菜单 | `Shell.new().build(map, config)`，作品只注入配置与回调 |
-| `series_action_ui.gd` | 动作窗零件：`heading/row/kv/rule/grid/action/tile/chips`、`show_context()` 与静态 `context_size/context_position/context_menu/short_name/consolidation_choice`（§13.9 整编选项行→按钮文案与通用命令形状 `{type:"consolidate", unitId, removeId|deadIndex}`） | `ActionUI.new(shell, font, tile_factory, menu_root, anchor_provider)`，作品注入棋子贴图与落点；整编窗口直接复用 `consolidation_choice` |
+| `series_action_ui.gd` | 动作窗零件：`heading/row/kv/rule/grid/action/tile/chips`、`show_context()` 与静态 `context_size/context_position/context_menu/short_name/consolidation_choice`（§13.9 整编选项行→按钮文案与通用命令形状 `{type:"consolidate", unitId, removeId|deadIndex}`）、补给阶段 helper：`supply_recovery_label(row)`（恢复就绪/降到不足 · 耗 T）、`supply_status(row)`（`{label, tone, command}`：`inSupply`→「有补给」/`in`；`canEatOffTheMap`→「可吃地图」/`eat`；其它→「断补」/`out`；`level` 为 `low`/`exhausted` 追加「· 储备不足/· 储备耗尽」）、`supply_recovery_command()`（`{type:"supply-recover"}`）、`supply_eat_command(unit_ids, source)`（`{type:"supply-eat", unitIds:[...], source}`，列表复制） | `ActionUI.new(shell, font, tile_factory, menu_root, anchor_provider)`，作品注入棋子贴图与落点；整编窗口直接复用 `consolidation_choice`，补给窗口复用四个 helper，作品会话层按同形命令接线 |
 
 `series_shell.gd` 的 `config`：
 
@@ -28,6 +28,8 @@
 - `tile_factory(piece, definition, selected) -> Control`：同 `tileFactory`，用于抽屉里的棋子阵列、堆叠条以外的棋盘算子格；回退为普通按钮。
 - `anchor_provider(hex) -> Vector2`：右键菜单落点的屏幕坐标（斯摩棱斯克传 `map_canvas.screen_center`）；为空或无格时落左上安全区。
 - `menu_root: Control`：右键菜单挂载根（斯摩棱斯克传 `table` 自身，使菜单能覆盖顶栏/抽屉）；`null` 时挂到壳上。
+
+右键菜单信号契约（`ActionUI.context_menu(items, anchor, view, width)`）：返回的 `PanelContainer` 挂用户信号 `picked(action: String, item: Dictionary)`，点按钮时发出；`item` 保留调用方传入的字典（含 `action` Callable、label、disabled 等）。**作品层挂到场景树后必须 `panel.connect("picked", ...)` 并调用 `item.action`**，否则菜单可见但点击无效（斯摩棱斯克 `table.gd::_show_context` 接 `_on_context_picked`；2026-12-21 修复）。`series_action_ui.gd` 本身不知道作品动作语义，不要在此层调用 `item.action`。
 
 `series_shell.gd` 对外信号与方法保持不变（`requested(action)`、`stack_picked(id)`、`stack_context_requested(id)`；`set_band_side / set_undo_available / update_footer / update_hex / update_tray / reset_drawer / set_drawer_locked / finish_drawer / set_steps / show_band_selection / close_menu / menu_open / show_gear_menu / show_status_menu / show_menu / set_advance_visible`）。
 
@@ -77,5 +79,5 @@ _hud.stack_context_requested.connect(_stack_context)
 ## 4. 门禁与夹具
 
 - 门禁：`pwsh -NoProfile -File tools/check-series-ui.ps1` —— 扫描 `scripts/view/series_ui/*.gd`，拦 `res://works/`、`works/(smolensk|third-winter|tfb|crimea)`、`scripts/session` 及作品名/专规词；通过输出文件数。
-- 夹具：`tests/cases/series_ui_cases.gd`（144 checks，不加载 `works/`）：令牌与样式、默认与自定义 `sides`/`band`、盒组显隐、顶栏回传、抽屉三种宽度与步骤条、堆叠条自定义/默认工厂与右键、设置/战况/自定义菜单、`ActionUI` 零件（含整编行文案与命令形状）、右键菜单几何限幅与点击回传、`show_context` 落点换算、共享层源码不含作品引用。
+- 夹具：`tests/cases/series_ui_cases.gd`（152 checks，不加载 `works/`）：令牌与样式、默认与自定义 `sides`/`band`、盒组显隐、顶栏回传、抽屉三种宽度与步骤条、堆叠条自定义/默认工厂与右键、设置/战况/自定义菜单、`ActionUI` 零件（含整编行文案与命令形状；补给 helper 的恢复文案、三态状态文案与 level 后缀、恢复/吃地图命令形状及列表不共享引用）、右键菜单几何限幅与点击回传、`show_context` 落点换算、共享层源码不含作品引用。
 - 冒烟：`E:\OCS\工作文件\smoke_smol_ui.gd` 走真实斯摩棱斯克盘面，要求 `SMOKE OK` 且无脚本错误。
