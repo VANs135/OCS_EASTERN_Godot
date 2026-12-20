@@ -17,6 +17,7 @@ const SupplyActions := preload("res://scripts/rules/series/actions/supply_action
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
+const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
 
@@ -52,6 +53,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_roll(expect, compare)
 	_combat_resolution(expect, compare)
 	_air_refit(expect, compare)
+	_barrage(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -779,3 +781,76 @@ static func _air_refit(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 盒整备不扣补给")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 飞机整备规划不直接修改对局状态")
+
+
+static func _barrage(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["rng"] = Rng.create_rng_state(7)
+	state["barraged"] = {}
+	state["spent"] = {}
+	state["deadPile"] = []
+	state["units"] = {
+		"art": {"id": "art", "side": "axis", "kind": "ground", "hex": "A",
+			"combat": true, "steps": 2, "name": "Artillery"},
+		"enemy": {"id": "enemy", "side": "soviet", "kind": "ground", "hex": "B",
+			"combat": true, "steps": 2, "stepsLost": 0, "printedRe": 2.0,
+			"formation": "A", "name": "Rifle"},
+	}
+	var grid: Array = []
+	for index in range(11):
+		grid.append(["1", "1"])
+	var table := {"columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	var context := _context(state)
+	context["unitStats"] = func(_unit: Dictionary) -> Dictionary:
+		return {"range": 2, "barrage": 4.0}
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	context["barrageTable"] = func(_id: String) -> Dictionary: return table
+	context["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	context["paymentSources"] = func(_unit: Dictionary, amount: int, _purpose: String) -> Array:
+		var dumps: Dictionary = state.get("dumps", {})
+		if dumps.has("d1") and int(dumps.d1.get("tokens", 0)) >= amount:
+			return [{"id": "d1", "side": "axis", "tokens": int(dumps.d1.tokens)}]
+		return []
+	var before := state.duplicate(true)
+	var preview := BarrageActions.preview(context, ["art"], "B")
+	expect.call(preview.ok, "通规动作 · 炮兵炮击预览成功")
+	if preview.ok:
+		compare.call(int(preview.value.column), 1, "通规动作 · 炮击按轰炸值取列")
+		compare.call(int(preview.value.cost), 1, "通规动作 · 炮击按初始列计费")
+		compare.call((preview.value.sources as Array).size(), 1, "通规动作 · 炮击列出可用补给来源")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 炮击预览不直接修改对局状态")
+	var fired := BarrageActions.fire(context, ["art"], "B", "d1")
+	expect.call(fired.ok, "通规动作 · 炮兵炮击执行成功")
+	if fired.ok:
+		var patch: Dictionary = fired.value.patch
+		compare.call(str(fired.value.report.get("source", "")), "d1", "通规动作 · 炮击记录付款来源")
+		if (patch.get("dumpUpserts", {}) as Dictionary).has("d1"):
+			compare.call(int(patch.dumpUpserts.d1.get("tokens", -1)), 5, "通规动作 · 炮击从补给站扣费")
+		if (patch.get("unitUpserts", {}) as Dictionary).has("enemy"):
+			compare.call(int(patch.unitUpserts.enemy.get("steps", -1)), 1, "通规动作 · 炮击结果码损 1 步")
+			compare.call(int(patch.unitUpserts.enemy.get("stepsLost", -1)), 1, "通规动作 · 炮击减步写入 stepsLost")
+		compare.call(bool((patch.get("stateSets", {}) as Dictionary).get("barraged", {}).get("2:axis:combat:B", false)),
+			true, "通规动作 · 炮击占据本阶段该格额度")
+		compare.call(bool((patch.get("stateSets", {}) as Dictionary).get("spent", {}).get("art", false)),
+			true, "通规动作 · 炮击后炮兵计入已行动")
+		compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+			"通规动作 · 炮击执行不直接修改对局状态")
+		var after_state: Dictionary = state.duplicate(true)
+		ActionSupport.apply_patch_to_work(after_state, patch)
+		context["state"] = after_state
+	var again := BarrageActions.preview(context, ["art"], "B")
+	expect.call(not again.ok and str(again.errorCode) == "series:barrage-hex",
+		"通规动作 · 同阶段同一目标格仅可轰炸一次")
+	var snapshot: Dictionary = (context.state as Dictionary).duplicate(true)
+	var applied := BarrageActions.apply_code(context, "DG", "B", "soviet", "artillery", 0, true)
+	expect.call(applied.ok, "通规动作 · 轰炸结果码可直接落盘")
+	if applied.ok:
+		var dg_patch: Dictionary = applied.value.patch
+		if (dg_patch.get("unitUpserts", {}) as Dictionary).has("enemy"):
+			compare.call(bool(dg_patch.unitUpserts.enemy.get("disorganized", false)), true,
+				"通规动作 · DG 落到目标格战斗单位")
+		compare.call(JSON.stringify(context.state) == JSON.stringify(snapshot), true,
+			"通规动作 · 轰炸结果码规划不直接修改对局状态")

@@ -33,6 +33,7 @@ const ExtenderActions := preload("res://scripts/rules/series/actions/extender_ac
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
+const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
@@ -571,51 +572,12 @@ func _pay_barrage(cost: int, target_hex: String, firing_unit_id := "", source_id
 
 func _apply_barrage_code(code: String, target: String, enemy: String, kind := "artillery",
 		hedgehog_level := 0, has_spotter := true) -> Dictionary:
-	var facts := {"kind": kind, "hedgehogLevel": hedgehog_level, "hasSpotter": has_spotter}
-	var parsed := BarrageResolution.outcome_code(code, facts)
-	if parsed.ok and bool(parsed.value.needsHalfDie):
-		var die := _roll_dice(1)
-		facts["halfDie"] = int(die[0]) if not die.is_empty() else 1
-		parsed = BarrageResolution.outcome_code(code, facts)
-	if not parsed.ok:
-		return parsed
-	var outcome: Dictionary = parsed.value
-	var report: Dictionary = {"code": code, "stepLosses": 0, "dg": false, "destroyed": [], "outcome": outcome}
-	var remaining := int(outcome.stepLosses)
-	if remaining > 0:
-		var ids: Array = units_at(target).filter(func(unit: Dictionary):
-			return unit.side == enemy and unit.get("combat", false)).map(func(unit: Dictionary):
-			return str(unit.id))
-		while remaining > 0:
-			var took := false
-			for id: String in ids:
-				if remaining <= 0:
-					break
-				if not state.units.has(id):
-					continue
-				var victim: Dictionary = state.units[id]
-				var current := int(victim.get("steps", 0))
-				if current <= 0:
-					continue
-				victim["steps"] = current - 1
-				victim["stepsLost"] = int(victim.get("stepsLost", 0)) + 1
-				remaining -= 1
-				report.stepLosses += 1
-				took = true
-				if int(victim.steps) <= 0:
-					victim["destroyedByEnemy"] = true
-					state.units.erase(id)
-					state.deadPile.append(victim.duplicate(true))
-					report.destroyed.append(id)
-				else:
-					victim["reduced"] = true
-			if not took:
-				break
-	# 通规 5.10a：DG 落到该格全部敌方战斗单位，而不是只记一个格级标记。
-	if bool(outcome.dg):
-		Modes.disorganize_hex(state.units, target, enemy)
-		report.dg = true
-	return Result.success(report)
+	var applied := BarrageActions.apply_code(_action_context(), code, target, enemy, kind,
+		hedgehog_level, has_spotter)
+	if not applied.ok:
+		return applied
+	_apply_action_patch(applied.value.patch)
+	return Result.success(applied.value.report)
 
 
 func execute_air_mission(kind: String, plane_ids: Array, target: String) -> Dictionary:
@@ -684,124 +646,20 @@ func artillery_candidates() -> Array:
 
 
 func _barrage_hex_key(target: String) -> String:
-	return "%d:%s:%s:%s" % [int(state.get("turn", 1)), str(state.get("phasing", "")), str(state.phase), target]
-
-
-## §10.0b：与目标格相邻的友方战斗单位可作为合法观察员。
-func _has_barrage_spotter(side: String, target: String) -> bool:
-	for neighbor: String in board.neighbors_of(target):
-		for unit: Dictionary in units_at(neighbor):
-			if unit.get("side") == side and unit.get("combat", false) == true and unit.get("hex", "") != "":
-				return true
-	return false
-
-
-func _barrage_enemy_units(side: String, target: String) -> Array:
-	return units_at(target).filter(func(unit: Dictionary): return unit.get("side") != side and unit.get("combat", false) == true)
+	return BarrageActions.hex_key(state, target)
 
 
 ## §10.0–10.1b：炮兵炮击宣告前的完整校验与预览；付款按移位前初始列计费。
 func artillery_barrage_preview(unit_ids: Array, target: String) -> Dictionary:
-	if not state.pending.is_empty() or state.outcome != "":
-		return Result.failure("smolensk:barrage-window", "先完成当前结算")
-	if not (state.phase in [Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]):
-		return Result.failure("smolensk:barrage-window", "当前阶段不可炮击")
-	if unit_ids.is_empty() or not board.area.has(target):
-		return Result.failure("smolensk:barrage-target", "请选择本方炮兵与目标格")
-	if state.get("barraged", {}).has(_barrage_hex_key(target)):
-		return Result.failure("smolensk:barrage-hex", "本阶段该格已轰炸")
-	var side: String = actor()
-	var strength := 0.0
-	var artillery_hexes: Array = []
-	for id: String in unit_ids:
-		var unit: Dictionary = state.units.get(id, {})
-		if unit.is_empty() or unit.get("side") != side or unit.get("combat", false) != true or unit.get("hex", "") == "":
-			return Result.failure("smolensk:barrage-battery", "只能选择本方战斗单位炮兵")
-		if state.spent.has(id):
-			return Result.failure("smolensk:barrage-spent", "该炮兵本阶段已行动")
-		artillery_hexes.append(str(unit.hex))
-		var stats := unit_stats(unit)
-		var distance: int = board.distance(unit.hex, target)
-		if distance < 0 or distance > int(stats.get("range", 0)):
-			return Result.failure("smolensk:barrage-range", "%s 超出射程" % unit.name)
-		strength += float(stats.get("barrage", 0))
-	if _barrage_enemy_units(side, target).is_empty():
-		return Result.failure("smolensk:barrage-target", "目标格没有敌方战斗单位")
-	# 专规 2.3d：苏军合并地面轰炸时所有炮兵必须同格。
-	var stack_refusal: Variant = SovietRules.barrage_stack_refusal({"side": side, "artilleryHexes": artillery_hexes})
-	if stack_refusal != null:
-		return Result.failure(stack_refusal.code, stack_refusal.message)
-	if strength < 1.0:
-		return Result.failure("smolensk:barrage-strength", "轰炸值不足 1")
-	var table := barrage_table("barrage")
-	var initial_column := _barrage_column(table, strength)
-	if table.is_empty() or initial_column < 0:
-		return Result.failure("smolensk:barrage-table", "轰炸表缺少对应列")
-	var enemies := _barrage_enemy_units(side, target)
-	var density_entries: Array = []
-	for unit: Dictionary in enemies:
-		density_entries.append({
-			"re": maxf(0.0, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0))),
-			"formation": str(unit.get("formation", "")),
-			"multiStep": int(unit.get("printedSteps", 1)) > 1,
-		})
-	var density := BarrageResolution.density(density_entries)
-	var has_spotter := _has_barrage_spotter(side, target)
-	var strategic_target := enemies.any(func(unit: Dictionary): return Modes.is_strategic(unit))
-	var cell: Dictionary = board.cells.get(target, {})
-	var shifts := BarrageResolution.shifts({
-		"density": density, "terrain": str(cell.get("terrain", "Open")),
-		"hedgehog": int(board.forts.get(target, {}).get("level", 0)),
-		"spotter": has_spotter, "strategicTarget": strategic_target})
-	var column := clampi(initial_column + BarrageResolution.shift_sum(shifts), 0, table.columns.size() - 1)
-	var costs: Array = table.get("cost", [])
-	var cost := int(costs[initial_column]) if initial_column < costs.size() else 0
-	var firing: Dictionary = state.units.get(str(unit_ids[0]), {})
-	var sources: Array = payment_sources(firing, cost, "barrage").filter(
-		func(entry: Dictionary): return entry.get("side", side) == side)
-	return Result.success({
-		"target": target, "batteries": unit_ids.duplicate(), "strength": strength,
-		"initialColumn": initial_column, "column": column, "density": density,
-		"shifts": shifts, "shiftSum": BarrageResolution.shift_sum(shifts),
-		"cost": cost, "sources": sources, "hasSpotter": has_spotter,
-		"strategicTarget": strategic_target})
+	return BarrageActions.preview(_action_context(), unit_ids, target)
 
 
 func artillery_barrage(unit_ids: Array, target: String, source_id := "") -> Dictionary:
-	var preview := artillery_barrage_preview(unit_ids, target)
-	if not preview.ok:
-		return preview
-	var plan: Dictionary = preview.value
-	var side: String = actor()
-	var paid := _pay_barrage(int(plan.cost), target, str(unit_ids[0]), source_id)
-	if not paid.ok:
-		return paid
-	var table := barrage_table("barrage")
-	var dice := _roll_dice(2)
-	if dice.is_empty():
-		return Result.failure("smolensk:barrage-dice", "无法掷骰")
-	var column := int(plan.column)
-	var outcome := str(table.grid[int(dice[0]) + int(dice[1]) - 2][column])
-	var applied := _apply_barrage_code(outcome, target, Phase.other_side(side), "artillery",
-		int(board.forts.get(target, {}).get("level", 0)), bool(plan.hasSpotter))
-	if not applied.ok:
-		return applied
-	var report: Dictionary = applied.value
-	report["strength"] = plan.strength
-	report["initialColumn"] = plan.initialColumn
-	report["column"] = column
-	report["shifts"] = plan.shifts
-	report["hasSpotter"] = plan.hasSpotter
-	report["dice"] = dice
-	report["cost"] = plan.cost
-	report["source"] = paid.value
-	if not state.has("barraged"):
-		state["barraged"] = {}
-	state["barraged"][_barrage_hex_key(target)] = true
-	for id: String in unit_ids:
-		state.spent[id] = true
-	_log("炮击 %s：%s（%s）" % [target, outcome, str(dice)])
-	return Result.success(report)
+	var fired := BarrageActions.fire(_action_context(), unit_ids, target, source_id)
+	if not fired.ok:
+		return fired
+	_apply_action_patch(fired.value.patch)
+	return Result.success(fired.value.report)
 
 
 ## ── 专规 3.3b 治安需求 / 通规 14.8 运输破坏标记 ──
@@ -1487,6 +1345,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"combatOptionOverride": func(defenders: Array, chosen_id: String, original_points: int) -> Variant:
 			return SovietRules.nkvd_option_override(defenders, chosen_id, original_points),
 		"fortLevel": func(hex: String) -> int: return int(board.forts.get(hex, {}).get("level", 0)),
+		"barrageTable": Callable(self, "barrage_table"),
+		"barrageStackRefusal": func(details: Dictionary) -> Variant: return SovietRules.barrage_stack_refusal(details),
 		"canUseSource": func(side: String, unit_hex: String, source_hex: String) -> bool:
 			if not supply_cache.has(side):
 				supply_cache[side] = board.supply_network(state, side)

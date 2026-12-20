@@ -6,8 +6,8 @@
 
 ## 架构收口（2026-12-20，进行中）
 
-- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布规划、飞机整备与盒整备、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
-- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（156 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
+- [x] 通规动作规划器层落地：`scripts/rules/series/actions/`（运输点装卸/合并/拆分、延补队转/翻、铁路运输/换轨、空军基地施工、翻面与初设调整、燃料付款与加油、补给网络快照装配、地面移动规划与进格结算、补给阶段断补追溯/吃缓存/损耗分配/收口、空军任务宣布规划、飞机整备与盒整备、地面炮击预览/执行/结果码落盘、地面战斗宣布/候选/预览与战力、掷骰与战斗补给付款、战果结算/撤退/战后推进），只读 `context.state` 返回 `patch`（纯查询型规划器返回只读计划）；`match.gd`、`supply.gd`、`air_planning.gd` 与 `land_combat.gd` 保留同名薄封装与命令接口。
+- [x] 通用夹具：`tests/cases/series_action_planners_cases.gd`（173 checks，不加载 `works/`，含规划前后状态不变断言）；静态门禁 `tools/check-actions.ps1`；斯摩棱斯克基线仍 `381 checks / 0 fail`，UI 冒烟 `SMOKE OK`。
 - [x] 边界文档：`docs/通规动作层边界.md`，并同步 `docs/东线架构路线.md`。
 - [ ] 阶段 3 余项：继续抽移动/燃料、补给、战斗、空军、增援等通用执行链，并拆 `board.gd` 通用盘面契约与作品适配。
 - [ ] 阶段 4：第二作品试点接一组动作规划器，验证跨作品复用。
