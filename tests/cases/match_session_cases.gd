@@ -21,6 +21,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call((view.commands as Array).has("advance"), "会话适配 · 首批命令含推进")
 	expect.call((view.commands as Array).has("hedgehog-work"), "会话适配 · 首批命令含环形工事施工")
 	expect.call((view.commands as Array).has("airbase-work"), "会话适配 · 首批命令含空军基地施工")
+	expect.call((view.commands as Array).has("dump-blow"), "会话适配 · 首批命令含销毁补给站")
 	expect.call(session.dispatch({"kind": "nope"}).ok == false, "会话适配 · 未知请求被拒绝")
 	expect.call(not session.dispatch({"kind": "command", "revision": 9,
 		"action": {"type": "advance"}}).ok, "会话适配 · 过期修订被拒绝")
@@ -32,6 +33,14 @@ static func run(ctx: Dictionary) -> void:
 	var advanced: Dictionary = session.dispatch({"kind": "command", "action": {"type": "advance"}})
 	expect.call(advanced.ok and str(advanced.value.phase) == Phase.MOVEMENT, "会话适配 · 经同一命令推进阶段")
 	compare.call(session.revision(), 1, "会话适配 · 成功命令递增修订")
+
+	var actor := str(advanced.value.actor)
+	var dump_id := "%s:hex:05.27" % actor
+	session._game.state.dumps[dump_id] = {"side": actor, "location": "hex", "hex": "05.27", "tokens": 8}
+	var blew: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "dump-blow", "dumpId": dump_id, "die": 6}})
+	expect.call(blew.ok and int(blew.value.dumps[dump_id].tokens) == 0,
+		"会话适配 · 经命令销毁补给站并落盘 %s" % blew.get("errorMessage", ""))
 
 	var motor := {}
 	for unit: Dictionary in advanced.value.units:

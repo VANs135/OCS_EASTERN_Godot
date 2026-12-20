@@ -31,6 +31,7 @@ const ExtenderActions := preload("res://scripts/rules/series/actions/extender_ac
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_actions.gd")
+const DumpBlowActions := preload("res://scripts/rules/series/actions/dump_blow_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
@@ -1579,6 +1580,19 @@ func airbase_options(hex: String, side: String) -> Array:
 
 func airbase_work(hex: String, operation: String) -> Dictionary:
 	return _run_action(AirbaseActions.plan_work(_action_context(), hex, operation))
+
+
+## 12.11a：本阶段可尝试销毁的己方补给站；hex 非空时只取该格。
+func dump_blow_options(hex := "") -> Array:
+	var rows: Array = DumpBlowActions.options(_action_context())
+	if hex != "":
+		rows = rows.filter(func(row: Dictionary) -> bool: return str(row.get("hex", "")) == hex)
+	return rows
+
+
+## 12.11a：销毁补给站；requested_tokens < 0 表示全部 SP，fixed_die = 0 时自动掷 1d6。
+func dump_blow(dump_id: String, requested_tokens := -1, fixed_die := 0) -> Dictionary:
+	return _run_action(DumpBlowActions.plan_blow(_action_context(), dump_id, requested_tokens, fixed_die))
 
 
 ## 13.3g：铁路修理单位移动进入铁路格时自动换轨（每阶段 min(4, MA) 格）。

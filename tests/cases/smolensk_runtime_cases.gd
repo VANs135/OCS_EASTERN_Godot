@@ -73,6 +73,7 @@ static func run(ctx: Dictionary) -> void:
 	_logistics_rail(expect, compare)
 	_airbase_work(expect, compare)
 	_hedgehog_work(expect, compare)
+	_dump_blow_work(expect, compare)
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -197,6 +198,63 @@ static func _hedgehog_work(expect: Callable, compare: Callable) -> void:
 	var hq_built: Dictionary = game.hedgehog_work(target, "build")
 	expect.call(hq_built.ok and game.fort_level(target) == 1,
 		"斯摩棱斯克运行 · HQ 按 13.8d 在 2 格内修建环形工事 %s" % hq_built.get("errorMessage", ""))
+
+
+static func _dump_blow_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "斯摩棱斯克运行 · 销毁补给站需剧本1开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.turn = 1
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.dumpBlowAttempts = {}
+	game.state.dumps.clear()
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 10}
+	game.state.dumps["soviet:hex:05.28"] = {"side": "soviet", "location": "hex", "hex": "05.28", "tokens": 8}
+	var options: Array = game.dump_blow_options("05.27")
+	compare.call(options.size(), 1, "斯摩棱斯克运行 · 移动阶段列出己方可销毁补给站")
+	if not options.is_empty():
+		compare.call(int(options[0].sp), 2, "斯摩棱斯克运行 · 10T 补给站折算 2 SP")
+		compare.call(int(options[0].spT), 8, "斯摩棱斯克运行 · 全部 SP 为 8T")
+	compare.call(game.dump_blow_options("05.28").size(), 0,
+		"斯摩棱斯克运行 · 不能销毁敌方补给站")
+	var blew: Dictionary = game.dump_blow("axis:hex:05.27", -1, 4)
+	expect.call(blew.ok, "斯摩棱斯克运行 · 移动阶段销毁补给站 %s" % blew.get("errorMessage", ""))
+	if blew.ok:
+		compare.call(int(blew.value.destroyedT), 6, "斯摩棱斯克运行 · 1d6=4 销毁 75%（6T）")
+		compare.call(int(game.state.dumps["axis:hex:05.27"].tokens), 4,
+			"斯摩棱斯克运行 · 销毁结果落盘余 4T")
+		var history: Array = game.state.history
+		expect.call(not history.is_empty() and str(history[-1]).contains("销毁补给站"),
+			"斯摩棱斯克运行 · 销毁结果写入战报")
+	var repeated: Dictionary = game.dump_blow("axis:hex:05.27", -1, 6)
+	expect.call(not repeated.ok and str(repeated.get("errorCode", "")) == "smolensk:dump-blow-attempted",
+		"斯摩棱斯克运行 · 同一阶段不能再次尝试")
+	compare.call(game.dump_blow_options("05.27").size(), 0,
+		"斯摩棱斯克运行 · 已尝试的补给站移出可用列表")
+	game.state.phase = Phase.EXPLOITATION
+	compare.call(game.dump_blow_options("05.27").size(), 1,
+		"斯摩棱斯克运行 · 进击阶段可再次尝试销毁同一补给站")
+	# 反应阶段由非阶段玩家行动：轴心为阶段方时苏军可销毁苏军补给站。
+	game.state.phase = Phase.REACTION
+	game.state.phasing = "axis"
+	compare.call(game.dump_blow_options("05.27").size(), 0,
+		"斯摩棱斯克运行 · 反应阶段轴心未行动时不能销毁其补给站")
+	compare.call(game.dump_blow_options("05.28").size(), 1,
+		"斯摩棱斯克运行 · 反应阶段苏军可销毁己方补给站")
+	var soviet_blew: Dictionary = game.dump_blow("soviet:hex:05.28", -1, 6)
+	expect.call(soviet_blew.ok and int(game.state.dumps["soviet:hex:05.28"].tokens) == 0,
+		"斯摩棱斯克运行 · 反应阶段 6 点销毁全部 SP")
+	game.state.phase = Phase.SUPPLY
+	var denied: Dictionary = game.dump_blow("axis:hex:05.27", -1, 6)
+	expect.call(not denied.ok and str(denied.get("errorCode", "")) == "smolensk:dump-blow-phase",
+		"斯摩棱斯克运行 · 补给阶段不可销毁补给站")
 
 
 static func _test_tp(game: RefCounted, id: String, definition_id: String, hex: String, side: String) -> Dictionary:

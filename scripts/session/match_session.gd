@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "fuel", "move", "supply-choose", "supply-forage",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work"]
+	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -234,6 +234,15 @@ func _run(action: Dictionary) -> Dictionary:
 		"hedgehog-work":
 			if action.get("hex", "") is String and action.get("operation", "") is String:
 				return _game.hedgehog_work(str(action.get("hex", "")), str(action.get("operation", "")))
+		"dump-blow":
+			if action.get("dumpId", "") is String:
+				var requested := -1
+				if action.has("requestedTokens") and _is_step_count(action.get("requestedTokens")):
+					requested = int(action.get("requestedTokens"))
+				var fixed_die := 0
+				if action.has("die") and _is_step_count(action.get("die")):
+					fixed_die = int(action.get("die"))
+				return _game.dump_blow(str(action.get("dumpId", "")), requested, fixed_die)
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 

@@ -54,6 +54,7 @@ var _retreat_unit := ""
 var _retreat_index := 0
 var _inspect_id := ""
 var _supply_hex := ""
+var _dump_blow_hex := ""
 var _result_step := 0
 var _advance_ids: Array = []
 var _briefing := true
@@ -452,6 +453,8 @@ func _context_requested(hex: String) -> void:
 			items.append({"label": "修建环形工事", "action": _play_command.bind({"type": "hedgehog-work", "hex": hex, "operation": "build"})})
 		if hedgehog_ops.has("reduce"):
 			items.append({"label": "降低环形工事", "action": _play_command.bind({"type": "hedgehog-work", "hex": hex, "operation": "reduce"})})
+		if not _game.dump_blow_options(hex).is_empty():
+			items.append({"label": "销毁补给站", "action": _open_dump_blow.bind(hex)})
 		var has_active_air := false
 		for air_unit: Dictionary in _game.state.units.values():
 			if air_unit.kind == "aircraft" and air_unit.side == _game.actor() and air_unit.get("active", false) == true:
@@ -722,6 +725,7 @@ func _render() -> void:
 			"unit": _unit_drawer()
 			"combat": _combat_drawer()
 			"supply", "supply-pay": _supply_drawer()
+			"dump-blow": _dump_blow_drawer()
 			"barrage": _barrage_drawer()
 			"air": _air_drawer()
 			"arrival": _arrival_drawer()
@@ -1706,6 +1710,7 @@ func _confirm_air() -> void:
 			_notice = "空军任务 %s → %s" % [_air_label(_air_kind), _air_target]
 		_air_planes = []
 		_air_target = ""
+		_dump_blow_hex = ""
 		_show("")
 	else:
 		_notice = str(result.errorMessage)
@@ -2362,6 +2367,49 @@ func _payment_lines(sources: Array, cost: int) -> void:
 func _choose_source(id: String) -> void:
 	_payment_selected = id
 	_notice = ""
+	_render()
+
+
+func _open_dump_blow(hex: String) -> void:
+	_close_context()
+	_dump_blow_hex = hex
+	_selected_hex = hex
+	_show("dump-blow")
+
+
+func _dump_blow_drawer() -> void:
+	var options: Array = _game.dump_blow_options(_dump_blow_hex)
+	_heading("销毁补给站", "12.11a")
+	if options.is_empty():
+		_row("—", Style32.MUTED)
+		_add_action("返回", _dismiss)
+		return
+	if options.size() == 1:
+		var option: Dictionary = options[0]
+		_kv("补给站", str(option.hex))
+		_kv("持有", "%d SP + %d T" % [int(option.sp), int(option.t)])
+		_kv("目标", "全部 SP")
+	else:
+		for index: int in range(options.size()):
+			var row: Dictionary = options[index]
+			_kv("补给站 %d" % (index + 1), "%s · %d SP + %d T" % [
+				str(row.hex), int(row.sp), int(row.t)])
+	for index: int in range(options.size()):
+		var row: Dictionary = options[index]
+		var label := "销毁" if options.size() == 1 else "销毁 %d" % (index + 1)
+		_add_action(label, _confirm_dump_blow.bind(str(row.id)), index == 0)
+	_add_action("取消", _dismiss)
+
+
+func _confirm_dump_blow(dump_id: String) -> void:
+	var result := _dispatch({"type": "dump-blow", "dumpId": dump_id})
+	if result.ok:
+		var history: Array = _game.state.get("history", [])
+		_notice = str(history[-1]) if not history.is_empty() else ""
+		_action = ""
+		_dump_blow_hex = ""
+	else:
+		_notice = str(result.get("errorMessage", ""))
 	_render()
 
 

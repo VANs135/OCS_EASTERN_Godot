@@ -10,6 +10,7 @@ const ExtenderActions := preload("res://scripts/rules/series/actions/extender_ac
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_actions.gd")
+const DumpBlowActions := preload("res://scripts/rules/series/actions/dump_blow_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
@@ -46,6 +47,7 @@ static func run(ctx: Dictionary) -> void:
 	_rail(expect, compare)
 	_airbase(expect, compare)
 	_hedgehog(expect, compare)
+	_dump_blow(expect, compare)
 	_modes(expect, compare)
 	_fuel(expect, compare)
 	_supply_network(expect, compare)
@@ -352,6 +354,106 @@ static func _hedgehog(expect: Callable, compare: Callable) -> void:
 	var denied := HedgehogActions.plan_work(veto_ctx, "A", "build")
 	expect.call(not denied.ok and denied.errorCode == "test:hedgehog-level",
 		"通规动作 · 环形工事修建调用专规否决")
+
+
+static func _dump_blow(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state.rng = Rng.create_rng_state(4242)
+	state.dumps = {
+		"d1": {"side": "axis", "location": "hex", "hex": "A", "tokens": 10},
+		"d2": {"side": "soviet", "location": "hex", "hex": "B", "tokens": 8},
+		"d3": {"side": "axis", "location": "hex", "hex": "C", "tokens": 3},
+		"d4": {"side": "axis", "location": "hex", "hex": "B", "tokens": 16},
+	}
+	state.units["truck"] = {"id": "truck", "definitionId": "tp", "kind": "transport",
+		"side": "axis", "hex": "A", "transportPoints": 2, "cargo": 4}
+	var before := state.duplicate(true)
+	var context := _context(state)
+	context["errorNamespace"] = "test"
+	compare.call(DumpBlowActions.percent_for_die(1), 25, "通规动作 · 销毁表 1 点 25%")
+	compare.call(DumpBlowActions.percent_for_die(3), 50, "通规动作 · 销毁表 2-3 点 50%")
+	compare.call(DumpBlowActions.percent_for_die(5), 75, "通规动作 · 销毁表 4-5 点 75%")
+	compare.call(DumpBlowActions.percent_for_die(6), 100, "通规动作 · 销毁表 6 点 100%")
+	var options := DumpBlowActions.options(context)
+	compare.call(options.size(), 2, "通规动作 · 只列己方有整 SP 的补给站")
+	compare.call(str(options[0].id), "d1", "通规动作 · 可选补给站按 id 排序")
+	compare.call(int(options[0].sp), 2, "通规动作 · 持有 10T 折算 2 SP")
+	compare.call(int(options[0].t), 2, "通规动作 · 持有 10T 余 2 T")
+	compare.call(int(options[0].spT), 8, "通规动作 · 可销毁目标为全部 SP 的 8T")
+	var planned := DumpBlowActions.plan_blow(context, "d1", -1, 4)
+	expect.call(planned.ok, "通规动作 · 夹具可销毁补给站 %s" % planned.get("errorMessage", ""))
+	if planned.ok:
+		var value: Dictionary = planned.value
+		var patch: Dictionary = value.patch
+		compare.call(int(value.die), 4, "通规动作 · 固定骰面沿用传入值")
+		compare.call(int(value.percent), 75, "通规动作 · 1d6=4 查表 75%")
+		compare.call(int(value.destroyedT), 6, "通规动作 · 8T × 75% 取整销毁 6T")
+		compare.call(int(patch.dumpUpserts.d1.tokens), 4, "通规动作 · 销毁后余额 4T 写入 patch")
+		compare.call(int(patch.stateSets.dumpBlowAttempts.d1.count), 1,
+			"通规动作 · 本阶段该站销毁尝试记账")
+		expect.call(not patch.stateSets.has("rng"), "通规动作 · 固定骰面不推进 rng")
+		expect.call(not (patch.unitUpserts as Dictionary).has("truck"),
+			"通规动作 · 运输点数及其装载不以此方式摧毁")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 销毁补给站规划不直接修改对局状态")
+	var second := state.duplicate(true)
+	second.dumps.d1.tokens = 4
+	second.dumpBlowAttempts = {"d1": {"turn": 2, "phase": "movement", "actor": "axis", "count": 1}}
+	var repeated := DumpBlowActions.plan_blow(_dump_context(second), "d1", -1, 6)
+	expect.call(not repeated.ok and repeated.errorCode == "test:dump-blow-attempted",
+		"通规动作 · 每阶段每补给站只能尝试一次")
+	compare.call(DumpBlowActions.options(_dump_context(second)).size(), 1,
+		"通规动作 · 已尝试的补给站不再列入可选")
+	var partial := state.duplicate(true)
+	partial.dumps = {"d4": {"side": "axis", "location": "hex", "hex": "B", "tokens": 16}}
+	var partial_plan := DumpBlowActions.plan_blow(_dump_context(partial), "d4", 4, 1)
+	expect.call(partial_plan.ok and int(partial_plan.value.destroyedT) == 1
+		and int(partial_plan.value.tokensAfter) == 15,
+		"通规动作 · 只销毁部分 SP：4T × 25% 取整销毁 1T")
+	var wrong := state.duplicate(true)
+	wrong.phase = "combat"
+	var wrong_context := _dump_context(wrong)
+	compare.call(DumpBlowActions.options(wrong_context).size(), 0,
+		"通规动作 · 战斗阶段不可销毁补给站")
+	var wrong_plan := DumpBlowActions.plan_blow(wrong_context, "d1", -1, 6)
+	expect.call(not wrong_plan.ok and wrong_plan.errorCode == "test:dump-blow-phase",
+		"通规动作 · 非移动环节销毁补给站被拒")
+	# 反应阶段由非阶段玩家行动（7.0a）：苏军可销毁己方补给站。
+	var reaction := _base_state()
+	reaction.phase = "reaction"
+	reaction.phasing = "axis"
+	reaction.rng = Rng.create_rng_state(99)
+	reaction.dumps = {
+		"d2": {"side": "soviet", "location": "hex", "hex": "B", "tokens": 8},
+		"d1": {"side": "axis", "location": "hex", "hex": "A", "tokens": 8},
+	}
+	var reaction_context := _context(reaction)
+	reaction_context["actor"] = "soviet"
+	reaction_context["errorNamespace"] = "test"
+	compare.call(DumpBlowActions.options(reaction_context).size(), 1,
+		"通规动作 · 反应阶段行动方只列己方补给站")
+	var reaction_plan := DumpBlowActions.plan_blow(reaction_context, "d2", -1, 6)
+	expect.call(reaction_plan.ok and int(reaction_plan.value.tokensAfter) == 0,
+		"通规动作 · 反应阶段可销毁己方全部 SP")
+	var enemy_plan := DumpBlowActions.plan_blow(reaction_context, "d1", -1, 6)
+	expect.call(not enemy_plan.ok and enemy_plan.errorCode == "test:dump-blow-owner",
+		"通规动作 · 不能销毁敌方补给站")
+	var no_sp_plan := DumpBlowActions.plan_blow(context, "d3", -1, 6)
+	expect.call(not no_sp_plan.ok and no_sp_plan.errorCode == "test:dump-blow-no-sp",
+		"通规动作 · 不足 1 SP 的余数 T 不能作为销毁目标")
+	var rolled_context := _dump_context(state)
+	rolled_context["rngBefore"] = state.rng.duplicate(true)
+	var rolled := DumpBlowActions.plan_blow(rolled_context, "d1", -1, 0)
+	expect.call(rolled.ok and rolled.value.patch.stateSets.has("rng"),
+		"通规动作 · 未指定骰面时从 rng 掷 1d6 并写回 patch")
+	expect.call(JSON.stringify(rolled_context.state.rng) == JSON.stringify(rolled_context.rngBefore),
+		"通规动作 · 随机规划不直接推进对局 rng")
+
+
+static func _dump_context(state: Dictionary) -> Dictionary:
+	var context := _context(state)
+	context["errorNamespace"] = "test"
+	return context
 
 
 static func _modes(expect: Callable, compare: Callable) -> void:
