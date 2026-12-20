@@ -105,7 +105,7 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 	var side := str(context.get("actor", state.get("phasing", "")))
 	var work: Dictionary = state.duplicate(true)
 	var touched := {}
-	var paid := _pay_work(context, work, int(plan.get("cost", 0)), target, str(unit_ids[0]), source_id, touched)
+	var paid := pay_work(context, work, int(plan.get("cost", 0)), target, str(unit_ids[0]), source_id, touched)
 	if not paid.ok:
 		return paid
 	var table := _barrage_table(context)
@@ -126,7 +126,7 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 	var fort_cb := _callable(context, "fortLevel")
 	if fort_cb.is_valid():
 		hedgehog = int(fort_cb.call(target))
-	var applied := _apply_work(context, work, outcome, target, Phase.other_side(side), "artillery",
+	var applied := apply_code_to_work(work, outcome, target, Phase.other_side(side), "artillery",
 		hedgehog, bool(plan.get("hasSpotter", true)), touched)
 	if not applied.ok:
 		return applied
@@ -157,7 +157,7 @@ static func apply_code(context: Dictionary, code: String, target: String, enemy:
 	var state := Support.state_of(context)
 	var work: Dictionary = state.duplicate(true)
 	var touched := {}
-	var applied := _apply_work(context, work, code, target, enemy, kind, hedgehog_level,
+	var applied := apply_code_to_work(work, code, target, enemy, kind, hedgehog_level,
 		has_spotter, touched)
 	if not applied.ok:
 		return applied
@@ -165,7 +165,9 @@ static func apply_code(context: Dictionary, code: String, target: String, enemy:
 	return Result.success({"patch": patch, "report": applied.value})
 
 
-static func _apply_work(context: Dictionary, work: Dictionary, code: String, target: String,
+## 把轰炸表结果码落到工作副本：半骰取整、逐战斗单位减步、消灭入 deadPile、DG 覆盖全格。
+## 供炮击与空军轰炸共用；touched 收集被改动的单位 id。
+static func apply_code_to_work(work: Dictionary, code: String, target: String,
 		enemy: String, kind: String, hedgehog_level: int, has_spotter: bool,
 		touched: Dictionary) -> Dictionary:
 	var facts := {"kind": kind, "hedgehogLevel": hedgehog_level, "hasSpotter": has_spotter}
@@ -227,7 +229,7 @@ static func _apply_work(context: Dictionary, work: Dictionary, code: String, tar
 	return Result.success(report)
 
 
-static func _pay_work(context: Dictionary, work: Dictionary, cost: int, target_hex: String,
+static func pay_work(context: Dictionary, work: Dictionary, cost: int, target_hex: String,
 		firing_unit_id: String, source_id: String, touched: Dictionary) -> Dictionary:
 	if cost <= 0:
 		return Result.success("")

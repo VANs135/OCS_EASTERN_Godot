@@ -6,7 +6,7 @@ const MapRules := preload("res://works/smolensk/rules/map_rules.gd")
 const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
 
 
-static func _context(game: RefCounted) -> Dictionary:
+static func context(game: RefCounted) -> Dictionary:
 	return {
 		"state": game.state,
 		"actor": game.actor(),
@@ -31,4 +31,4 @@ static func _context(game: RefCounted) -> Dictionary:
 
 
 static func plan(game: RefCounted, kind: String, plane_ids: Array, target: String) -> Dictionary:
-	return AirMissionActions.plan(_context(game), kind, plane_ids, target)
+	return AirMissionActions.plan(context(game), kind, plane_ids, target)

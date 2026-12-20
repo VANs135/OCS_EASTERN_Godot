@@ -17,8 +17,6 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Stacking := preload("res://scripts/rules/series/stacking.gd")
 const AirPlanning := preload("res://works/smolensk/runtime/air_planning.gd")
-const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
-const AirMission := preload("res://scripts/rules/series/air_mission.gd")
 const Arrivals := preload("res://works/smolensk/runtime/arrivals.gd")
 const VariableReinforcement := preload("res://works/smolensk/runtime/variable_reinforcement.gd")
 const SpecialRepl := preload("res://works/smolensk/runtime/special_repl.gd")
@@ -34,6 +32,7 @@ const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
+const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
@@ -542,34 +541,6 @@ func _roll_dice(count: int) -> Array:
 	return result.value.value.faces
 
 
-func _barrage_column(table: Dictionary, strength: float) -> int:
-	return BarrageResolution.match_row_index(table.get("columns", []), int(roundi(strength)))
-
-
-func _pay_barrage(cost: int, target_hex: String, firing_unit_id := "", source_id := "") -> Dictionary:
-	if cost <= 0:
-		return Result.success("")
-	var actor_side: String = actor()
-	var payer := {"id": "", "hex": target_hex, "side": actor_side, "formation": ""}
-	if firing_unit_id != "" and state.units.has(firing_unit_id):
-		payer = state.units[firing_unit_id]
-	var sources: Array = payment_sources(payer, cost, "barrage").filter(func(entry: Dictionary): return entry.get("side", actor_side) == actor_side)
-	if sources.is_empty():
-		return Result.failure("smolensk:barrage-supply", "没有可支付轰炸费用的补给来源")
-	var chosen := ""
-	if source_id != "":
-		for entry: Dictionary in sources:
-			if str(entry.get("id", "")) == source_id:
-				chosen = source_id
-				break
-		if chosen == "":
-			return Result.failure("smolensk:barrage-supply", "所选来源无法支付本次轰炸")
-	else:
-		chosen = str(sources[0].get("id", ""))
-	spend(chosen, cost)
-	return Result.success(chosen)
-
-
 func _apply_barrage_code(code: String, target: String, enemy: String, kind := "artillery",
 		hedgehog_level := 0, has_spotter := true) -> Dictionary:
 	var applied := BarrageActions.apply_code(_action_context(), code, target, enemy, kind,
@@ -581,56 +552,13 @@ func _apply_barrage_code(code: String, target: String, enemy: String, kind := "a
 
 
 func execute_air_mission(kind: String, plane_ids: Array, target: String) -> Dictionary:
-	var planned := AirPlanning.plan(self, kind, plane_ids, target)
-	if not planned.ok:
-		return planned
-	var side: String = actor()
-	if kind == "barrage":
-		var strength := 0.0
-		for id: String in plane_ids:
-			var unit: Dictionary = state.units.get(id, {})
-			var definition: Dictionary = catalog.aircraft.get(unit.definitionId, {})
-			strength += float(definition.get("barrageStrengthBack", 0) if unit.get("reduced", false) else definition.get("barrageStrength", 0))
-		var table := barrage_table("barrage")
-		var column := _barrage_column(table, strength)
-		if table.is_empty() or column < 0:
-			return Result.failure("smolensk:barrage-table", "轰炸表缺少对应列")
-		var cost := int(table.get("cost", [])[column]) + AirMission.bombing_supply_cost()
-		var payer_hex := str(state.units.get(plane_ids[0], {}).get("hex", target))
-		var paid := _pay_barrage(cost, payer_hex)
-		if not paid.ok:
-			return paid
-		var dice := _roll_dice(2)
-		if dice.is_empty():
-			return Result.failure("smolensk:barrage-dice", "无法掷骰")
-		var outcome: String = str(table.grid[int(dice[0]) + int(dice[1]) - 2][column])
-		var applied := _apply_barrage_code(outcome, target, Phase.other_side(side), "air",
-			int(board.forts.get(target, {}).get("level", 0)), true)
-		if not applied.ok:
-			return applied
-		var report: Dictionary = applied.value
-		report["strength"] = strength
-		report["column"] = column
-		report["dice"] = dice
-		report["cost"] = cost
-		state.airMissions[side] = {"kind": kind, "planes": plane_ids.duplicate(), "target": target, "outcome": report}
-		for id: String in plane_ids:
-			if state.units.has(id):
-				state.units[id]["active"] = false
-		_log("空军轰炸 %s：%s（%s）" % [target, outcome, str(dice)])
-		return Result.success(report)
-	var outcome := {}
-	if kind == "trainbusting":
-		var placed := place_air_trainbusting(target, side)
-		if not placed.ok:
-			return placed
-		outcome = placed.value
-	state.airMissions[side] = {"kind": kind, "planes": plane_ids.duplicate(), "target": target, "outcome": outcome}
-	for id: String in plane_ids:
-		if state.units.has(id):
-			state.units[id]["active"] = false
-	_log("空军任务 %s → %s" % [kind, target])
-	return Result.success({"kind": kind, "target": target, "planes": plane_ids.duplicate(), "outcome": outcome})
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var executed := AirMissionActions.execute(context, kind, plane_ids, target)
+	if not executed.ok:
+		return executed
+	_apply_action_patch(executed.value.patch)
+	return Result.success(executed.value.result)
 
 
 func artillery_candidates() -> Array:

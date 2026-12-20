@@ -4,10 +4,13 @@ extends RefCounted
 ## 只读 context.state；作品专规拒绝、地图外空军盒航程与飞机定义由 context 提供。
 
 const Result := preload("res://scripts/core/result.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const Aircraft := preload("res://scripts/rules/series/aircraft.gd")
 const Missions := preload("res://scripts/rules/series/air_mission.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
+const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 
 const CAPABILITY := {"barrage": "canBarrage", "hip-shoot": "canHipShoot", "fighter-sweep": "canInitiateAirCombat",
@@ -69,6 +72,122 @@ static func plan(context: Dictionary, kind: String, plane_ids: Array, target: St
 				"%s 超出航程（%d / %d）" % [str(unit.get("name", id)), used, maximum])
 		legs[id] = {"distance": used, "maximum": maximum}
 	return Result.success({"aircraft": legs, "target": target, "kind": kind, "segment": segment})
+
+
+## 执行一次已通过宣布校验的空军任务：轰炸走轰炸表/付款/结果码落盘，其余任务记录任务并置飞机非激活；
+## 运输破坏额外在目标格放置本方标记。全部写入都在 state.duplicate(true) 工作副本上完成，以 patch 返回。
+static func execute(context: Dictionary, kind: String, plane_ids: Array, target: String,
+		source_id := "") -> Dictionary:
+	var planned := plan(context, kind, plane_ids, target)
+	if not planned.ok:
+		return planned
+	var state := Support.state_of(context)
+	var side := str(context.get("actor", state.get("phasing", "")))
+	var work: Dictionary = state.duplicate(true)
+	var touched := {}
+	if kind == "barrage":
+		var strength := 0.0
+		var definitions := _dict(context.get("aircraftDefinitions", {}))
+		for raw_id: Variant in plane_ids:
+			var id := str(raw_id)
+			var unit: Dictionary = Support.unit_by_id(state, id)
+			var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", "")), {}))
+			strength += float(definition.get("barrageStrengthBack", 0) if unit.get("reduced", false) \
+				else definition.get("barrageStrength", 0))
+		var table := _barrage_table(context)
+		var columns: Array = _array(table.get("columns", []))
+		var column := BarrageResolution.match_row_index(columns, int(roundi(strength)))
+		if table.is_empty() or column < 0 or column >= columns.size():
+			return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应列")
+		var costs: Array = _array(table.get("cost", []))
+		if column >= costs.size():
+			return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应列")
+		var cost := int(costs[column]) + Missions.bombing_supply_cost()
+		var payer_hex := str(Support.unit_by_id(state, str(plane_ids[0])).get("hex", target))
+		var paid := BarrageActions.pay_work(context, work, cost, payer_hex, "", source_id, touched)
+		if not paid.ok:
+			return paid
+		var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 2)
+		if not rolled.ok:
+			return Result.failure(_code(context, "barrage-dice"), "无法掷骰")
+		var dice: Array = _array(_dict(rolled.value.get("value", {})).get("faces", []))
+		if dice.size() < 2:
+			return Result.failure(_code(context, "barrage-dice"), "无法掷骰")
+		work["rng"] = rolled.value.get("rng", work.get("rng", {}))
+		var grid: Array = _array(table.get("grid", []))
+		var row_index := int(dice[0]) + int(dice[1]) - 2
+		if row_index < 0 or row_index >= grid.size() or column >= _array(grid[row_index]).size():
+			return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应结果")
+		var outcome := str(_array(grid[row_index])[column])
+		var hedgehog := 0
+		var fort_cb := _callable(context, "fortLevel")
+		if fort_cb.is_valid():
+			hedgehog = int(fort_cb.call(target))
+		var applied := BarrageActions.apply_code_to_work(work, outcome, target,
+			Phase.other_side(side), "air", hedgehog, true, touched)
+		if not applied.ok:
+			return applied
+		var report: Dictionary = applied.value
+		report["strength"] = strength
+		report["column"] = column
+		report["dice"] = dice
+		report["cost"] = cost
+		_set_mission(work, side, kind, plane_ids, target, report)
+		_deactivate_planes(work, plane_ids, touched)
+		var patch := Support.patch_from_work(state, work, touched, ["rng", "deadPile", "airMissions"])
+		patch.logs = ["空军轰炸 %s：%s（%s）" % [target, outcome, str(dice)]]
+		return Result.success({"patch": patch, "result": report})
+	var outcome_obj: Variant = {}
+	var state_keys := ["airMissions"]
+	if kind == "trainbusting":
+		if not Support.area_has(context, target):
+			return Result.failure(_code(context, "trainbusting-hex"), "无效目标格")
+		var existing: Dictionary = {}
+		for raw_marker: Variant in _array(work.get("markers", [])):
+			if raw_marker is Dictionary and str(raw_marker.get("kind", "")) == "trainbusting" \
+					and str(raw_marker.get("hex", "")) == target:
+				existing = raw_marker
+				break
+		if existing.is_empty():
+			var marker := {"id": "trainbusting:%s:air" % target, "kind": "trainbusting",
+				"hex": target, "side": side, "cause": "airMission"}
+			var markers: Array = _array(work.get("markers", [])).duplicate(true)
+			markers.append(marker)
+			work["markers"] = markers
+			outcome_obj = marker
+			state_keys.append("markers")
+		else:
+			outcome_obj = existing.duplicate(true)
+	_set_mission(work, side, kind, plane_ids, target, outcome_obj)
+	_deactivate_planes(work, plane_ids, touched)
+	var other_patch := Support.patch_from_work(state, work, touched, state_keys)
+	other_patch.logs = ["空军任务 %s → %s" % [kind, target]]
+	return Result.success({"patch": other_patch, "result": {
+		"kind": kind, "target": target, "planes": plane_ids.duplicate(), "outcome": outcome_obj}})
+
+
+static func _set_mission(work: Dictionary, side: String, kind: String, plane_ids: Array,
+		target: String, outcome: Variant) -> void:
+	var missions: Dictionary = _dict(work.get("airMissions", {})).duplicate(true)
+	missions[side] = {"kind": kind, "planes": plane_ids.duplicate(), "target": target, "outcome": outcome}
+	work["airMissions"] = missions
+
+
+static func _deactivate_planes(work: Dictionary, plane_ids: Array, touched: Dictionary) -> void:
+	for raw_id: Variant in plane_ids:
+		var id := str(raw_id)
+		var unit: Dictionary = Support.unit_by_id(work, id)
+		if not unit.is_empty():
+			unit["active"] = false
+			touched[id] = true
+
+
+static func _barrage_table(context: Dictionary) -> Dictionary:
+	var cb := _callable(context, "barrageTable")
+	if not cb.is_valid():
+		return {}
+	var table: Variant = cb.call("barrage")
+	return table if table is Dictionary else {}
 
 
 static func _distance(context: Dictionary, unit: Dictionary, target: String) -> int:

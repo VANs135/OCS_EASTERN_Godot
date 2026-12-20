@@ -54,6 +54,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_resolution(expect, compare)
 	_air_refit(expect, compare)
 	_barrage(expect, compare)
+	_air_mission_execute(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -854,3 +855,79 @@ static func _barrage(expect: Callable, compare: Callable) -> void:
 				"通规动作 · DG 落到目标格战斗单位")
 		compare.call(JSON.stringify(context.state) == JSON.stringify(snapshot), true,
 			"通规动作 · 轰炸结果码规划不直接修改对局状态")
+
+
+static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "movement"
+	state["phasing"] = "axis"
+	state["weather"] = {"air": "clear"}
+	state["airBases"] = [{"side": "axis", "hex": "A", "level": 1}]
+	state["airMissions"] = {}
+	state["markers"] = []
+	state["rng"] = Rng.create_rng_state(11)
+	state["deadPile"] = []
+	state.units["p1"] = {"id": "p1", "definitionId": "bomber", "name": "Bomber", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}
+	state.units["p2"] = {"id": "p2", "definitionId": "bomber", "name": "Bomber 2", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}
+	state.units["enemy_ground"] = {"id": "enemy_ground", "side": "soviet", "kind": "ground",
+		"hex": "B", "combat": true, "attackCapable": true, "steps": 2, "stepsLost": 0,
+		"printedRe": 2.0, "formation": "A", "name": "Rifle"}
+	var edges := {ActionSupport.edge_key("B", "C"): {"rail": true}}
+	var grid: Array = []
+	for index in range(11):
+		grid.append(["1", "1"])
+	var table := {"columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	var context := _context(state, edges)
+	context["aircraftDefinitions"] = {"bomber": {"id": "bomber", "rangeHexes": 5,
+		"airAbilities": {"canBarrage": true}, "barrageStrength": 4, "barrageStrengthBack": 2}}
+	context["airBoxDistance"] = func(_unit: Dictionary, _target: String) -> int: return 1
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	context["barrageTable"] = func(_id: String) -> Dictionary: return table
+	context["paymentSources"] = func(_unit: Dictionary, amount: int, _purpose: String) -> Array:
+		var dumps: Dictionary = state.get("dumps", {})
+		if dumps.has("d1") and int(dumps.d1.get("tokens", 0)) >= amount:
+			return [{"id": "d1", "side": "axis", "tokens": int(dumps.d1.tokens)}]
+		return []
+	var before := state.duplicate(true)
+	var executed := AirMissionActions.execute(context, "barrage", ["p1"], "B")
+	expect.call(executed.ok, "通规动作 · 空军轰炸任务执行成功")
+	if executed.ok:
+		var report: Dictionary = executed.value.result
+		compare.call(int(report.get("strength", 0)), 4, "通规动作 · 空军轰炸强度取机型轰炸值")
+		compare.call((report.get("dice", []) as Array).size(), 2, "通规动作 · 空军轰炸掷两骰")
+		compare.call(int(report.get("cost", -1)), 1, "通规动作 · 空军轰炸按表列计费")
+		var patch: Dictionary = executed.value.patch
+		if (patch.get("dumpUpserts", {}) as Dictionary).has("d1"):
+			compare.call(int(patch.dumpUpserts.d1.get("tokens", -1)), 5, "通规动作 · 空军轰炸从补给站扣费")
+		if (patch.get("unitUpserts", {}) as Dictionary).has("p1"):
+			compare.call(bool(patch.unitUpserts.p1.get("active", true)), false, "通规动作 · 空军任务后飞机转为未激活")
+		if (patch.get("unitUpserts", {}) as Dictionary).has("enemy_ground"):
+			compare.call(int(patch.unitUpserts.enemy_ground.get("steps", -1)), 1, "通规动作 · 空军轰炸结果码损 1 步")
+		var missions: Dictionary = (patch.get("stateSets", {}) as Dictionary).get("airMissions", {})
+		compare.call(str(missions.get("axis", {}).get("kind", "")), "barrage",
+			"通规动作 · 空军任务记录到 airMissions")
+		compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+			"通规动作 · 空军任务执行不直接修改对局状态")
+		var after_state: Dictionary = state.duplicate(true)
+		ActionSupport.apply_patch_to_work(after_state, patch)
+		context["state"] = after_state
+	var after_barrage: Dictionary = (context.state as Dictionary).duplicate(true)
+	var train := AirMissionActions.execute(context, "trainbusting", ["p2"], "C")
+	expect.call(train.ok, "通规动作 · 空军运输破坏任务执行成功")
+	if train.ok:
+		var train_patch: Dictionary = train.value.patch
+		var markers: Array = (train_patch.get("stateSets", {}) as Dictionary).get("markers", [])
+		var placed := false
+		for marker: Variant in markers:
+			if marker is Dictionary and str(marker.get("kind", "")) == "trainbusting" \
+					and str(marker.get("hex", "")) == "C" and str(marker.get("side", "")) == "axis" \
+					and str(marker.get("cause", "")) == "airMission":
+				placed = true
+		expect.call(placed, "通规动作 · 运输破坏任务放置本方运输破坏标记")
+		if (train_patch.get("unitUpserts", {}) as Dictionary).has("p2"):
+			compare.call(bool(train_patch.unitUpserts.p2.get("active", true)), false,
+				"通规动作 · 运输破坏任务后飞机转为未激活")
+		compare.call(JSON.stringify(context.state) == JSON.stringify(after_barrage), true,
+			"通规动作 · 运输破坏任务执行不直接修改对局状态")
