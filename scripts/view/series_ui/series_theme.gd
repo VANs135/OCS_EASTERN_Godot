@@ -1,6 +1,8 @@
 extends RefCounted
 
-## 令牌与窗口尺寸对应用户的 mockup-v32 及样式表。
+## 通规集 UI 令牌（v32 冷灰壳）：颜色、尺寸阶梯与最小组件构造。
+## 作品层可直接复用；不得写入作品名、剧本号、日期或专规规则。
+
 const BACK := Color("#0b0c0b")
 const BAR := Color("#101210")
 const PANEL := Color("#151815")
@@ -31,7 +33,7 @@ const FLOAT_WIDTH := 430
 const TRAY_SIZE := 52
 const TRAY_HEIGHT := 59
 
-const BandButton := preload("res://works/smolensk/view/v32_icon.gd")
+const BandButton := preload("res://scripts/view/series_ui/series_icon.gd")
 
 
 static func box(fill: Color, edge: Color = HAIR, horizontal := 0, vertical := 0) -> StyleBoxFlat:
@@ -102,7 +104,8 @@ static func divider(tall := 0) -> ColorRect:
 static func button(value: String, action: Callable, primary := false) -> Button:
 	var control := Button.new()
 	control.text = value
-	control.pressed.connect(action)
+	if action.is_valid():
+		control.pressed.connect(action)
 	control.custom_minimum_size.y = CONTROL_HEIGHT
 	if primary:
 		control.add_theme_stylebox_override("normal", box(Color("#262b27"), ACCENT, 8, 2))
@@ -119,7 +122,8 @@ static func icon(glyph: String, hint: String, action: Callable, color: Color = T
 	control.tooltip_text = hint
 	control.custom_minimum_size = Vector2(46, TOP_HEIGHT) if advance else (Vector2(26, 26) if small else Vector2(40, 40))
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	control.pressed.connect(action)
+	if action.is_valid():
+		control.pressed.connect(action)
 	control.add_theme_stylebox_override("normal", box(RED if advance else BAR, EDGE))
 	control.add_theme_stylebox_override("hover", box(Color("#93271a") if advance else RAISED, ACCENT))
 	control.add_theme_stylebox_override("pressed", box(SELECTED, TITLE))

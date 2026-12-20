@@ -3,8 +3,9 @@ extends Control
 const Match := preload("res://works/smolensk/runtime/match.gd")
 const MatchSession := preload("res://scripts/session/match_session.gd")
 const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
-const Hud := preload("res://works/smolensk/view/v32_hud.gd")
-const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
+const Hud := preload("res://scripts/view/series_ui/series_shell.gd")
+const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
+const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
@@ -31,6 +32,7 @@ var _game: RefCounted
 var _session: RefCounted
 var _map: Control
 var _hud: VBoxContainer
+var _ui: RefCounted
 var _starting_units: Dictionary
 var _unit_id := ""
 var _selected_hex := ""
@@ -123,7 +125,14 @@ func _ready() -> void:
 	_hud = Hud.new()
 	add_child(_hud)
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hud.build(_map)
+	_hud.build(_map, {
+		"sides": [
+			{"id": "axis", "label": "轴心", "color": Style32.AXIS},
+			{"id": "soviet", "label": "苏军", "color": Style32.SOVIET},
+		],
+		"tileFactory": Callable(self, "_tray_tile"),
+	})
+	_ui = ActionUI.new(_hud, _font, Callable(self, "_tile_factory"), self, Callable(_map, "screen_center"))
 	_hud.requested.connect(_command)
 	_hud.stack_picked.connect(_select_unit)
 	_hud.stack_context_requested.connect(_stack_context)
@@ -491,8 +500,7 @@ func _context_requested(hex: String) -> void:
 
 
 func _short_name(unit: Dictionary) -> String:
-	var value := str(unit.get("name", "单位"))
-	return value if value.length() <= 10 else value.left(9) + "…"
+	return ActionUI.short_name(unit)
 
 
 func _setup_select(id: String) -> void:
@@ -550,26 +558,7 @@ func _close_context() -> void:
 func _show_context(items: Array) -> void:
 	_close_context()
 	_context_hex = _selected_hex
-	_context_panel = PanelContainer.new()
-	_context_panel.add_theme_stylebox_override("panel", Style32.box(Style32.GLASS, Style32.EDGE, 6, 4))
-	_context_panel.custom_minimum_size.x = 168
-	add_child(_context_panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 2)
-	_context_panel.add_child(box)
-	for item: Dictionary in items:
-		var button := Style32.button(str(item.label), item.action)
-		button.custom_minimum_size.y = 27
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		box.add_child(button)
-	var anchor: Vector2 = _map.screen_center(_context_hex)
-	anchor = get_global_transform().affine_inverse() * anchor
-	var size_guess := Vector2(172, 18 + items.size() * 29)
-	var view := get_viewport_rect().size
-	var pos := Vector2(minf(anchor.x + 12, view.x - size_guess.x - 6), minf(anchor.y + 10, view.y - size_guess.y - 30))
-	_context_panel.position = pos.max(Vector2(4, 48))
-	_context_panel.size = size_guess
-	move_child(_context_panel, get_child_count() - 1)
+	_context_panel = _ui.show_context(items, _context_hex)
 
 
 func _hover_hex(hex: String) -> void:
@@ -1473,14 +1462,11 @@ func _barrage_pay_drawer() -> void:
 		if sources.is_empty():
 			_kv("补给", "不可用")
 		else:
-			var flow := HFlowContainer.new()
-			flow.add_theme_constant_override("h_separation", 3)
-			flow.add_theme_constant_override("v_separation", 3)
-			_hud.content.add_child(flow)
+			var entries: Array = []
 			for entry: Dictionary in sources:
-				var id := str(entry.get("id", ""))
-				var label := "%s · %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]
-				flow.add_child(Style32.button(label, _choose_barrage_source.bind(id), id == _barrage_source))
+				entries.append({"id": str(entry.get("id", "")),
+					"label": "%s · %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]})
+			_ui.chips(_hud.content, entries, _choose_barrage_source, _barrage_source)
 	_add_action("返回", _barrage_back)
 	var fire := _add_action("开火", _barrage_fire, true)
 	fire.disabled = int(_barrage_preview.get("cost", 0)) > 0 and _barrage_source == ""
@@ -1588,13 +1574,10 @@ func _set_air_kind(kind: String) -> void:
 
 func _air_drawer() -> void:
 	_heading("空军任务", _air_target)
-	var kinds := HFlowContainer.new()
-	kinds.add_theme_constant_override("h_separation", 3)
-	kinds.add_theme_constant_override("v_separation", 3)
-	_hud.content.add_child(kinds)
+	var entries: Array = []
 	for entry: Array in AIR_KINDS:
-		var kind := str(entry[0])
-		kinds.add_child(Style32.button(str(entry[1]), _set_air_kind.bind(kind), kind == _air_kind))
+		entries.append({"id": str(entry[0]), "label": str(entry[1])})
+	_ui.chips(_hud.content, entries, _set_air_kind, _air_kind)
 	_rule()
 	var planes: Array = _active_planes()
 	var grid := _grid()
@@ -2768,71 +2751,54 @@ func _mark_advance(id: String) -> void:
 
 
 func _heading(value: String, rule: String = "") -> void:
-	_hud.title.text = value
 	_hud.title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hud.title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, Style32.HEAD_SIZE).x
-	_hud.title.custom_minimum_size.x = minf(width + 5.0, 243.0)
 	_hud.tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud.tag.text = "  " + rule if rule != "" else ""
+	_ui.heading(value, "  " + rule if rule != "" else "")
 
 
 func _row(value: String, color: Color = Style32.TEXT) -> void:
-	var label := Style32.label(value, color)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hud.content.add_child(label)
+	_ui.row(value, color)
 
 
 func _kv(label: String, value: String) -> void:
-	var row := HBoxContainer.new()
-	row.custom_minimum_size.y = 18
-	_hud.content.add_child(row)
-	var left := Style32.label(label, Style32.TEXT)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(left)
-	var right := Style32.label(value, Style32.DIM)
-	right.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	right.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var width := _font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, Style32.BODY_SIZE).x
-	right.custom_minimum_size.x = minf(width + 3.0, maxf(72, _hud.drawer.size.x - 95.0))
-	row.add_child(right)
+	_ui.kv(label, value)
 
 
 func _rule() -> void:
-	_hud.content.add_child(Style32.divider())
+	_ui.rule()
 
 
 func _grid() -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = 7
-	grid.add_theme_constant_override("h_separation", 3)
-	grid.add_theme_constant_override("v_separation", 4)
-	_hud.content.add_child(grid)
-	return grid
+	return _ui.grid()
 
 
-func _tile(parent: Control, piece: Dictionary, selected: bool, action := Callable()) -> void:
+## 通规壳堆叠条棋子格：斯摩棱斯克算子贴图由作品层注入。
+func _tray_tile(unit: Dictionary, definition: Dictionary, selected: bool) -> Control:
+	var library: Dictionary = _game.catalog.aircraft if unit.get("kind", "") == "aircraft" else _game.catalog.groundUnits
+	return _make_tile(unit, definition if not definition.is_empty() else library.get(unit.get("definitionId", ""), {}), selected)
+
+
+func _tile_factory(piece: Dictionary, definition: Dictionary, selected: bool) -> Control:
+	return _make_tile(piece, definition, selected)
+
+
+func _make_tile(piece: Dictionary, definition: Dictionary, selected: bool) -> Control:
 	var tile := Face.new()
 	tile.flat = true
 	tile.piece = piece
+	tile.definition = definition
 	tile.selected = selected
-	tile.custom_minimum_size = Vector2.ONE * 40
+	return tile
+
+
+func _tile(parent: Control, piece: Dictionary, selected: bool, action := Callable()) -> void:
 	var library: Dictionary = _game.catalog.aircraft if piece.kind == "aircraft" else _game.catalog.groundUnits
-	tile.definition = library.get(piece.get("definitionId", ""), {})
-	tile.tooltip_text = piece.name
-	tile.accessibility_name = piece.name
-	if action.is_valid():
-		tile.pressed.connect(action)
-	else:
-		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(tile)
+	_ui.tile(parent, piece, library.get(piece.get("definitionId", ""), {}), selected, action)
 
 
 func _add_action(value: String, action: Callable, primary := false) -> Button:
-	var control := Style32.button(value, action, primary)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud.actions.add_child(control)
-	return control
+	return _ui.action(value, action, primary)
 
 
 func _side(side: String) -> String:

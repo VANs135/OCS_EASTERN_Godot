@@ -1,11 +1,13 @@
 extends VBoxContainer
 
+## 通规集对局壳（v32 冷灰）：顶栏图标带 / 地图视口 / 格信息盒 / 底部堆叠条 / 右侧抽屉 / 底行 / 菜单。
+## 作品层只注入配置与棋子贴图工厂（sides / tileFactory / gearItems / band），壳内不写作品名、剧本号、日期或专规规则。
+
 signal requested(action: String)
 signal stack_picked(id: String)
 signal stack_context_requested(id: String)
 
-const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
-const Face := preload("res://works/smolensk/view/counter_face.gd")
+const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
 
 var workspace: Control
 var advance: Button
@@ -31,13 +33,75 @@ var _flow: Label
 var _notice: Label
 var _score: Label
 var _inspector_buttons: Dictionary = {}
-var _side_buttons: Dictionary = {"axis": [], "soviet": []}
+var _side_buttons: Dictionary = {}
 var _menu_layer: Control
 var _menu_panel: PanelContainer
 var _menu_box: VBoxContainer
+var _sides: Array = []
+var _band: Array = []
+var _gear_items: Array = []
+var _tile_factory: Callable = Callable()
 
 
-func build(map: Control) -> void:
+static func default_sides() -> Array:
+	return [
+		{"id": "axis", "label": "轴心", "color": Style32.AXIS},
+		{"id": "soviet", "label": "苏军", "color": Style32.SOVIET},
+	]
+
+
+static func default_gear_items() -> Array:
+	return [
+		{"label": "设置", "action": "view-settings"},
+		{"label": "表", "action": "tables"},
+		{"label": "退出对局", "action": "exit"},
+	]
+
+
+static func _default_side_buttons(side: Dictionary) -> Array:
+	var id := str(side.get("id", ""))
+	var label := str(side.get("label", id))
+	return [
+		{"glyph": "dead", "label": label + "死亡堆", "action": "dead-" + id},
+		{"glyph": "air", "label": label + "空军盒", "action": "air-" + id},
+		{"glyph": "offmap", "label": label + "地图外盒", "action": "offmap-" + id},
+	]
+
+
+func _default_band(back_label: String) -> Array:
+	var rows: Array = [{"kind": "advance"}, {"kind": "back", "label": back_label}, {"kind": "divider"}]
+	for side: Dictionary in _sides:
+		var spec: Dictionary = side.duplicate()
+		if not spec.has("buttons"):
+			spec["buttons"] = _default_side_buttons(side)
+		rows.append({"kind": "side", "id": str(spec.get("id", "")), "color": spec.get("color", Style32.TEXT),
+			"buttons": spec.get("buttons", [])})
+		rows.append({"kind": "divider"})
+	rows.append_array([
+		{"kind": "icon", "glyph": "track", "label": "容量轨", "action": "track"},
+		{"kind": "divider"},
+		{"kind": "icon", "glyph": "status", "label": "战况", "action": "status"},
+		{"kind": "icon", "glyph": "log", "label": "战报", "action": "log"},
+		{"kind": "divider"},
+		{"kind": "undo"},
+		{"kind": "spacer"},
+		{"kind": "settings"},
+	])
+	return rows
+
+
+## config 可选项：
+##   sides: [{id, label, color, buttons?}]（默认 axis/soviet，盒组按钮随 label 生成）
+##   tileFactory: func(piece: Dictionary, definition: Dictionary, selected: bool) -> Control（堆叠条棋子格）
+##   gearItems: [{label, action}]（设置菜单）
+##   band: [{kind: advance|back|side|icon|undo|spacer|divider|settings, ...}]（整条顶栏自定义）
+##   backLabel: String（默认「开始台」）
+func build(map: Control, config: Dictionary = {}) -> void:
+	_sides = config.get("sides", default_sides())
+	_tile_factory = config.get("tileFactory", Callable())
+	_gear_items = config.get("gearItems", default_gear_items())
+	var band: Array = config.get("band", [])
+	_band = band if not band.is_empty() else _default_band(str(config.get("backLabel", "开始台")))
 	add_theme_constant_override("separation", 0)
 	_build_band()
 	workspace = Control.new()
@@ -62,27 +126,44 @@ func _build_band() -> void:
 	var strip := HBoxContainer.new()
 	strip.add_theme_constant_override("separation", 4)
 	bar.add_child(strip)
-	advance = Style32.icon("advance", "推进", _request.bind("advance"), Style32.TITLE, true)
-	strip.add_child(advance)
-	_band_icon(strip, "back", "开始台", "menu")
-	strip.add_child(Style32.divider(22))
-	for side: String in ["axis", "soviet"]:
-		var label := "轴心" if side == "axis" else "苏军"
-		var ink := Style32.AXIS if side == "axis" else Style32.SOVIET
-		_band_icon(strip, "dead", label + "死亡堆", "dead-" + side, ink)
-		_band_icon(strip, "air", label + "空军盒", "air-" + side, ink)
-		_band_icon(strip, "offmap", label + "地图外盒", "offmap-" + side, ink)
-		strip.add_child(Style32.divider(22))
-	_band_icon(strip, "track", "容量轨", "track")
-	strip.add_child(Style32.divider(22))
-	_band_icon(strip, "status", "战况", "status")
-	_band_icon(strip, "log", "战报", "log")
-	strip.add_child(Style32.divider(22))
-	_band_icon(strip, "undo", "撤回 · 当前无可撤操作", "undo").disabled = true
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strip.add_child(spacer)
-	_band_icon(strip, "settings", "设置与菜单", "settings")
+	for entry: Dictionary in _band:
+		_build_band_entry(strip, entry)
+
+
+func _build_band_entry(strip: HBoxContainer, entry: Dictionary) -> void:
+	match str(entry.get("kind", "")):
+		"advance":
+			advance = Style32.icon("advance", str(entry.get("label", "推进")), _request.bind("advance"),
+				Style32.TITLE, true)
+			strip.add_child(advance)
+		"back":
+			_band_icon(strip, "back", str(entry.get("label", "开始台")), str(entry.get("action", "menu")))
+		"divider":
+			strip.add_child(Style32.divider(22))
+		"side":
+			var side_id := str(entry.get("id", ""))
+			if not _side_buttons.has(side_id):
+				_side_buttons[side_id] = []
+			var ink: Color = entry.get("color", Style32.TEXT)
+			for spec: Dictionary in entry.get("buttons", []):
+				var action := str(spec.get("action", ""))
+				var button := Style32.icon(str(spec.get("glyph", "")), str(spec.get("label", "")),
+					_request.bind(action), ink)
+				_inspector_buttons[action] = button
+				_side_buttons[side_id].append(button)
+				strip.add_child(button)
+		"icon":
+			_band_icon(strip, str(entry.get("glyph", "")), str(entry.get("label", "")),
+				str(entry.get("action", "")))
+		"undo":
+			var button := _band_icon(strip, "undo", str(entry.get("label", "撤回 · 当前无可撤操作")), "undo")
+			button.disabled = true
+		"spacer":
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			strip.add_child(spacer)
+		"settings":
+			_band_icon(strip, "settings", str(entry.get("label", "设置与菜单")), "settings")
 
 
 func _band_icon(row: HBoxContainer, icon: String, label: String, action: String,
@@ -90,10 +171,6 @@ func _band_icon(row: HBoxContainer, icon: String, label: String, action: String,
 	var button := Style32.icon(icon, label, _request.bind(action), color)
 	_inspector_buttons[action] = button
 	row.add_child(button)
-	if action.ends_with("-axis"):
-		_side_buttons["axis"].append(button)
-	elif action.ends_with("-soviet"):
-		_side_buttons["soviet"].append(button)
 	return button
 
 
@@ -264,23 +341,36 @@ func update_hex(heading: String, side: String, pile: int, fort: int) -> void:
 	_hex_fort.text = str(fort)
 
 
+static func _default_tray_tile(unit: Dictionary, _definition: Dictionary, selected: bool) -> Control:
+	var tile := Button.new()
+	tile.text = str(unit.get("name", "?")).left(4)
+	tile.flat = not selected
+	tile.clip_text = true
+	if selected:
+		tile.add_theme_stylebox_override("normal", Style32.box(Style32.SELECTED, Style32.ACCENT, 3, 2))
+	return tile
+
+
 func update_tray(units: Array, definitions: Dictionary, chosen: String, sheet: bool) -> void:
 	_clear(_tray_row)
 	_tray.visible = not units.is_empty()
 	_tray.offset_right = -drawer.size.x if sheet else 0
 	for unit: Dictionary in units:
-		var tile := Face.new()
-		tile.flat = true
+		var unit_id := str(unit.get("id", ""))
+		var definition: Dictionary = definitions.get(unit.get("definitionId", ""), {})
+		var selected := chosen == unit_id
+		var tile: Control = _tile_factory.call(unit, definition, selected) if _tile_factory.is_valid() \
+			else _default_tray_tile(unit, definition, selected)
+		if tile == null:
+			tile = _default_tray_tile(unit, definition, selected)
 		tile.custom_minimum_size = Vector2.ONE * Style32.TRAY_SIZE
-		tile.piece = unit
-		tile.definition = definitions.get(unit.get("definitionId", ""), {})
-		tile.selected = chosen == unit.id
-		tile.tooltip_text = unit.name
-		tile.accessibility_name = unit.name
-		tile.pressed.connect(_pick_stack.bind(unit.id))
+		tile.tooltip_text = str(unit.get("name", ""))
+		tile.accessibility_name = str(unit.get("name", ""))
+		if tile is BaseButton:
+			(tile as BaseButton).pressed.connect(_pick_stack.bind(unit_id))
 		tile.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-				stack_context_requested.emit(str(unit.id))
+				stack_context_requested.emit(unit_id)
 				tile.accept_event())
 		_tray_row.add_child(tile)
 
@@ -295,7 +385,7 @@ func reset_drawer(show: bool, mode: String) -> void:
 	var width := Style32.SHEET_WIDTH
 	if mode == "supply":
 		width = Style32.SUPPLY_WIDTH
-	elif mode == "move" or mode == "unit":
+	if mode == "move" or mode == "unit":
 		drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		drawer.offset_left = 12
 		drawer.offset_top = 10
@@ -377,11 +467,7 @@ func menu_open() -> bool:
 
 
 func show_gear_menu() -> void:
-	show_menu("", [
-		{"label": "设置", "action": "view-settings"},
-		{"label": "表", "action": "tables"},
-		{"label": "退出对局", "action": "exit"},
-	], 180, 0, 0)
+	show_menu("", _gear_items, 180, 0, 0)
 
 
 func show_status_menu(items: Array) -> void:
@@ -395,8 +481,8 @@ func show_menu(heading: String, items: Array, width: int, right_margin: int, top
 		head.custom_minimum_size.y = 30
 		var left := Style32.margin(10, 0, 0)
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var title := Style32.label(heading, Style32.TITLE, Style32.HEAD_SIZE)
-		left.add_child(title)
+		var title_label := Style32.label(heading, Style32.TITLE, Style32.HEAD_SIZE)
+		left.add_child(title_label)
 		head.add_child(left)
 		head.add_child(Style32.icon("close", "收起", close_menu, Style32.MUTED, false, true))
 		_menu_box.add_child(head)

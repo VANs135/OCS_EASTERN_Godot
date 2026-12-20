@@ -1,7 +1,7 @@
 extends Button
 
 const Assets := preload("res://works/smolensk/view/assets.gd")
-const Style32 := preload("res://works/smolensk/view/v32_theme.gd")
+const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
 
 var piece: Dictionary
 var definition: Dictionary

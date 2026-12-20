@@ -3,7 +3,7 @@ extends Control
 ## 通过剧本选择页进入的开局布设窗口；所有变动通过 SeriesSession 确认。
 const Session := preload("res://scripts/session/series_session.gd")
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
-const Style := preload("res://works/smolensk/view/v32_theme.gd")
+const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 
 const SIDE := {"axis": "轴心", "soviet": "苏军"}
