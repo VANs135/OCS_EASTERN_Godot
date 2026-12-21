@@ -7,6 +7,7 @@
       "title": "第三冬",
       "subtitle": "THIRD WINTER",
       "registry": "res://works/third-winter/scenarios/registry.json",
+      "pregameData": "res://works/third-winter/data/pregame.json",
       "scenarios": [
         {
           "scenarioId": "01-dnepr-battles",
@@ -168,6 +169,7 @@
       "title": "斯摩棱斯克",
       "subtitle": "SMOLENSK",
       "registry": "res://works/smolensk/scenarios/registry.json",
+      "pregameData": "res://works/smolensk/data/pregame.json",
       "scenarios": [
         {
           "scenarioId": "00-vitebsk",

@@ -6,6 +6,7 @@ const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const Hud := preload("res://scripts/view/series_ui/series_shell.gd")
 const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
+const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
@@ -106,7 +107,7 @@ var _slow_picks := {}
 var _slow_notice := ""
 var _start_seed := 0
 var _start_scenario := ""
-var _agreed_checked := {}
+var _option_labels: Dictionary = {}
 var _chart_screen := "crt"
 var _layers := {"image": true, "grid": false, "labels": true, "edges": true, "control": true, "zoc": false}
 
@@ -130,7 +131,9 @@ func _ready() -> void:
 		seed = int(Time.get_unix_time_from_system())
 	_start_seed = seed
 	_start_scenario = scenario_id
-	var opened := Match.start(seed, scenario_id)
+	var selected_options: Variant = request.get("optionalRules", [])
+	var opened := Match.start(seed, scenario_id,
+		{"optionalRules": selected_options if selected_options is Array else []})
 	if not opened.ok:
 		var error := Style32.label(opened.errorMessage, Style32.ALERT)
 		add_child(error)
@@ -139,6 +142,10 @@ func _ready() -> void:
 	_game = opened.value
 	_session = MatchSession.from_match(_game)
 	_starting_units = _game.state.units.duplicate(true)
+	if bool(request.get("skipBriefing", false)):
+		_briefing = false
+	if request.get("optionalRuleLabels", {}) is Dictionary:
+		_option_labels = (request.get("optionalRuleLabels", {}) as Dictionary).duplicate(true)
 	_map = Canvas.new()
 	_map.mouse_filter = Control.MOUSE_FILTER_STOP
 	_hud = Hud.new()
@@ -157,6 +164,7 @@ func _ready() -> void:
 	_hud.stack_context_requested.connect(_stack_context)
 	_map.configure(_game, _font)
 	_map.hex_selected.connect(_pick_hex)
+	_map.hex_double_clicked.connect(_double_click_hex)
 	_map.inspect_requested.connect(_context_requested)
 	_map.hovered.connect(_hover_hex)
 	for arg: String in OS.get_cmdline_user_args():
@@ -168,11 +176,34 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey):
+	var command := Hotkeys.command_for(event)
+	if command == "":
 		return
-	var key := event as InputEventKey
-	if not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+	if command == "cancel":
+		_handle_cancel()
+		get_viewport().set_input_as_handled()
 		return
+	if _hud.menu_open() or _context_panel != null:
+		return
+	match command:
+		"advance":
+			_command("advance")
+			get_viewport().set_input_as_handled()
+		"undo":
+			_command("undo")
+			get_viewport().set_input_as_handled()
+		"zoom-in":
+			_command("plus")
+			get_viewport().set_input_as_handled()
+		"zoom-out":
+			_command("minus")
+			get_viewport().set_input_as_handled()
+		"fit":
+			_command("fit")
+			get_viewport().set_input_as_handled()
+
+
+func _handle_cancel() -> void:
 	if _hud.menu_open():
 		_hud.close_menu()
 	elif _context_panel != null:
@@ -190,7 +221,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			_selected_hex = ""
 			_target = ""
 			_render()
-	get_viewport().set_input_as_handled()
+
+
+func _double_click_hex(hex: String) -> void:
+	if _briefing or _game.state.outcome != "" or not _game.state.pending.is_empty():
+		return
+	if _game.is_setup_open():
+		return
+	_close_context()
+	_hud.close_menu()
+	var own: Dictionary = {}
+	for unit: Dictionary in _game.units_at(hex):
+		if unit.side == _game.actor():
+			own = unit
+			break
+	if own.is_empty():
+		return
+	var own_id := str(own.get("id", ""))
+	if _unit_id == own_id and _action != "" and _action != "unit" and _action not in INSPECT_ACTIONS:
+		_dismiss()
+		return
+	_unit_id = own_id
+	_selected_hex = hex
+	_inspect_id = own_id
+	_target = ""
+	_show("unit")
 
 
 func _command(action: String) -> void:
@@ -792,8 +847,7 @@ func _dismiss() -> void:
 
 func _next_phase() -> void:
 	if _briefing:
-		_briefing = false
-		_show("")
+		_finish_briefing()
 		return
 	if not _game.state.pending.is_empty() or _game.state.outcome != "":
 		return
@@ -1045,39 +1099,23 @@ func _brief_drawer() -> void:
 			_row("大胜  ·  轴 %s  /  苏 %s" % [victory.decisive.axis, victory.decisive.soviet], Style32.TITLE)
 			_row("终局  ·  轴 %s  /  苏 %s" % [victory.final.axis, victory.final.soviet])
 	var options: Array = _game.catalog.documents.scenarios.get("agreedOptions", {}).get("items", [])
-	if not options.is_empty():
+	if not options.is_empty() and not bool(_game.state.get("options", {}).get("agreedOptions", []).is_empty()):
 		_rule()
 		_row("开局共识", Style32.TITLE)
-		for raw: Variant in options:
-			var item := str(raw)
-			var check := CheckBox.new()
-			check.text = item
-			check.button_pressed = _agreed_checked.has(item)
-			check.add_theme_font_size_override("font_size", 11)
-			check.toggled.connect(_toggle_agreed.bind(item))
-			_hud.content.add_child(check)
-	_add_action("进入初设" if _game.is_setup_open() else "开局", _start_with_agreed, true)
+		var labels: Dictionary = _option_labels
+		for raw: Variant in _game.state.options.agreedOptions:
+			var token := str(raw)
+			var label := str(labels.get(token, token))
+			if label == token:
+				for option: Variant in options:
+					if str(option).contains(token) or token.contains(str(option)):
+						label = str(option)
+						break
+			_row("·  " + label)
+	_add_action("进入初设" if _game.is_setup_open() else "开局", _finish_briefing, true)
 
 
-func _toggle_agreed(pressed: bool, item: String) -> void:
-	if pressed:
-		_agreed_checked[item] = true
-	else:
-		_agreed_checked.erase(item)
-
-
-func _start_with_agreed() -> void:
-	if not _agreed_checked.is_empty():
-		var options := {"agreedOptions": _agreed_checked.keys()}
-		var opened := Match.start(_start_seed, _start_scenario, options)
-		if not opened.ok:
-			_notice = opened.errorMessage
-			_render()
-			return
-		_game = opened.value
-		_session = MatchSession.from_match(_game)
-		_starting_units = _game.state.units.duplicate(true)
-		_map.configure(_game, _font)
+func _finish_briefing() -> void:
 	_briefing = false
 	_show("")
 

@@ -17,8 +17,8 @@ var _shown: Dictionary = {}
 var _undo_states: Array = []
 
 
-static func open(seed: int, scenario_id := "") -> Dictionary:
-	var opened := Match.start(seed, scenario_id)
+static func open(seed: int, scenario_id := "", options := {}) -> Dictionary:
+	var opened := Match.start(seed, scenario_id, options)
 	if not opened.ok:
 		return opened
 	return Result.success(from_match(opened.value))

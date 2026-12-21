@@ -4,6 +4,7 @@ const Catalog := preload("res://works/smolensk/data/catalog.gd")
 const Opening := preload("res://works/smolensk/runtime/opening.gd")
 const Board := preload("res://works/smolensk/runtime/board.gd")
 const Rules := preload("res://works/smolensk/rules/ruleset.gd")
+const Options := preload("res://works/smolensk/rules/options.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Victory := preload("res://works/smolensk/rules/victory.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
@@ -65,7 +66,10 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	var intro := Catalog.scenario_data(data.value, intro_id)
 	if not intro.ok:
 		return intro
-	var judges := Rules.compile({"panzerDividingLine": false})
+	var setup: Dictionary = intro.value.get("effectiveSetup", intro.value.scenario.get("setup", {}))
+	var forbidden := bool(setup.get("optionalRulesForbidden", false))
+	var resolved := Options.resolve({} if forbidden else options)
+	var judges := Rules.compile(Options.compile_options(resolved))
 	if not judges.ok:
 		return judges
 	var opening := Opening.create(data.value, intro.value, seed)
@@ -77,7 +81,6 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.compiled = judges.value
 	game.board = Board.new(data.value, intro.value, game.rule_data())
 	game.state = opening.value
-	var setup: Dictionary = intro.value.get("effectiveSetup", intro.value.scenario.get("setup", {}))
 	var initial_caches := int(setup.get("supplyCache", game.rule_data().map.initialSupplyCaches))
 	game.state["supplyCaches"] = {"axis": initial_caches, "soviet": initial_caches}
 	var campaign: bool = not bool(intro.value.scenario.get("singlePlayerTurn", false))
@@ -101,7 +104,7 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.state["specialReplResult"] = {}
 	game.state["specialReplChoice"] = {}
 	game.state["specialReplPending"] = {"axis": [], "soviet": []}
-	game.state["options"] = options.duplicate(true) if options is Dictionary else {}
+	game.state["options"] = resolved.duplicate(true)
 	game.state["panzerDgResolved"] = {}
 	game.state["mobilizationUnlocked"] = {}
 	game.state["breakdownPool"] = {}
@@ -1119,9 +1122,11 @@ func _orsha_hex() -> String:
 
 func _panzer_option_ignored() -> bool:
 	var options: Dictionary = state.get("options", {})
+	if options.has("panzerDividingLine"):
+		return not bool(options.panzerDividingLine)
 	for item: Variant in options.get("agreedOptions", []):
 		var text := str(item)
-		if text.contains("4.1a") and text.contains("3.4"):
+		if text.contains("4.1a") and text.contains("3.4") and not text.contains("3.4b"):
 			return true
 	return false
 
@@ -1194,14 +1199,17 @@ func apply_panzer_dg(unit_id: String) -> Dictionary:
 
 
 func _panzer_option_enabled(token: String) -> bool:
-	for item: Variant in state.get("options", {}).get("agreedOptions", []):
+	var options: Dictionary = state.get("options", {})
+	if token == "3.4b" and options.has("panzerSupply"):
+		return bool(options.panzerSupply)
+	for item: Variant in options.get("agreedOptions", []):
 		if str(item).contains(token):
 			return true
 	return false
 
 
 func _panzer_rules_active() -> bool:
-	if not _panzer_option_enabled("3.4b"):
+	if _panzer_option_ignored() or not _panzer_option_enabled("3.4b"):
 		return false
 	var end := str(catalog.documents.rulesConstants.get("smolensk", {}).get("panzerGroupConstraintEnd", ""))
 	return end == "" or str(state.get("date", "")) < end

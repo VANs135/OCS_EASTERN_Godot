@@ -209,6 +209,23 @@
 - [x] 回归（2026-12-21 Review 收口）：`TOTAL ok=688 fail=0`（data 77 / rules 176 / runtime 382 / revised 53）；通规动作夹具 `ACTIONS ok=590 fail=0`；`SERIES_RUNTIME ok=104 fail=0`；`MATCH_SESSION ok=54 fail=0`；通规 UI 夹具 `series_ui_cases` 218 / 0；`check-layers.ps1`、`tools/check-actions.ps1`（22 规划器）、`tools/check-series-ui.ps1`（5 共享文件）、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（296 条零引用白名单）、`tools/clause-coverage.ps1`、`tools/duplicate-scan.ps1` 全部通过；UI 冒烟 `SMOKE OK scenario=01-smolensk-campaign actor=axis`。
 - 口径说明：对局 UI 按极简设计不设独立特殊战斗折叠窗口与规则查询入口，格内特殊目标按进格自动结算并以抽屉/提示摘要呈现；`check-master-discipline.ps1` 已清零并通过。
 
+## 开局前剧本选择与交互对齐（2026-12-22，对照 Web ScenarioSetupView.vue）
+
+- [x] **【通规 UI】开局前剧本选择组件（`scripts/view/pregame/`）**
+  - 新增 `pregame_setup_model.gd` 纯视图模型与 `pregame_scenario_view.gd` 896×414 画板：左列「选择剧本」分组（教学模式单列 + 常规剧本列全部，顶部计数按唯一剧本 id，同 id 教学/常规卡分别维护选中态），右列决策列（事实行、备注、模式 chips、开局共识折叠/12 条复选行、底部唯一主按钮）；信号 `scenario_picked(id, teaching)/option_toggled/options_toggled/mode_picked/primary_pressed/list_scrolled`。先手方文案由作品数据 `firstPlayerLabel` 提供，预游戏共享层不写死阵营标签（门禁 `check-series-ui.ps1` 对 `pregame` 目录拦截阵营词）。
+  - 新增 `scripts/session/pregame_data.gd` 读取 `works.json.pregameData` 归一数据；`tools/check-series-ui.ps1` 扫描目录扩到 `series_ui` + `pregame`（9 个共享文件无作品引用/作品名/专规词）。
+- [x] **【数据】两作预游戏数据包**
+  - `works/smolensk/data/pregame.json`（8 剧本：先手/初设/回合/天气/单回合/禁用选项/玩家备注/任务简报；12 条共识稳定 id+中文标签）；`works/third-winter/data/pregame.json`（6 条可选规则）；`data/catalog/works.json` 两作增加 `pregameData`。第三冬直接复用同一组件，无共享代码改动。
+- [x] **【专规】斯摩棱斯克选项接线与简报**
+  - `works/smolensk/rules/options.gd`：`TOKEN_KEYS` 稳定 id→布尔键、`resolve()` 兼容新旧存档、`compile_options()` 只输出 9 个规则键；`Match.start` 以 `optionalRulesForbidden` 决定是否忽略选项（Intro 强制不采用），`state.options` 保存归一结果；4.1a-3.4 与 3.4b 的 `panzerDividingLine/panzerSupply` 互斥关系在 `_panzer_rules_active` 收口。
+  - `scripts/menu.gd` 删除硬编码 `OPTIONAL_RULES`，剧本页接共享组件、共识选项内联展开、主按钮先弹 `briefing` 模态（目标/胜利条件/特殊限制）再进对局；请求带 `optionalRules`、`skipBriefing`、`optionalRuleLabels`。`works/smolensk/view/table.gd` 简报抽屉改为只读显示已选共识（不再局内勾选），`_ready` 读取开局请求选项。
+  - 口径：`4.1a-2.3e`、`4.1a-3.4`、`4.1c-rail-repair`、`3.4b-sp-panzer` 已进入规则/匹配层；其余 8 条（地图外盒隐藏、秘密掷骰、同步回合、4.1b、4.2a、4.2b、4.2c、4.3）当前只持久化/展示，未宣称生效。
+- [x] **【通规交互】对局热键与地图双击**
+  - 新增 `scripts/view/series_ui/series_hotkeys.gd`（Enter 推进 / U 撤销 / Esc 取消 / +- 缩放 / 0 适配）；`works/smolensk/view/table.gd` 用热键分发并保留 Esc 分层关闭；`map_canvas.gd` 增加 `hex_double_clicked`，`table.gd` 双击己方单位选中/切回/收起。
+- [x] **回归与门禁（2026-12-22）**
+  - 新增 `tests/cases/smolensk_pregame_cases.gd`（Options/PregameData/Model/Match/Hotkeys 专项 57 断言通过）；菜单/桌面试装通过；截图验收见 `E:\OCS\工作文件\pregame_shots\smolensk_pregame_options.png` 与 `smolensk_briefing.png`（左列计数 8 与顶栏一致、标题不再被主菜单按钮遮挡）。
+  - 门禁：`tools/check-series-ui.ps1`（9 文件）、`check-layers.ps1`、`tools/check-actions.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1`、`tools/check-judgements.ps1`（296 条白名单）。
+
 ## 验收与门禁
 
 - 回归入口（斯摩棱斯克运行时）：`Godot_v4.7.2-stable_win64_console.exe --headless --path E:\godot\OCS_EASTERN --script E:\OCS\工作文件\check_smol_tests.gd`

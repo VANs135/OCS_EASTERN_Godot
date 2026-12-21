@@ -6,7 +6,10 @@ extends Control
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
+const PregameData := preload("res://scripts/session/pregame_data.gd")
 const Kit := preload("res://scripts/view/pregame/pregame_kit.gd")
+const PregameModel := preload("res://scripts/view/pregame/pregame_setup_model.gd")
+const PregameView := preload("res://scripts/view/pregame/pregame_scenario_view.gd")
 
 const DESIGN_SIZE := Vector2(896, 414)
 const SETTINGS_PATH := "user://pregame_settings.cfg"
@@ -46,16 +49,6 @@ const WORK_ROWS := [
 	},
 ]
 
-## 开局前的可选规则：勾选随开局请求进入对局，进入后不再提供启用入口。
-const OPTIONAL_RULES := [
-	{"id": "21.2", "title": "21.2 比例损失"},
-	{"id": "HR-7", "title": "HR-7 炮兵因子"},
-	{"id": "4.1", "title": "4.1 玛格丽特行动"},
-	{"id": "4.2", "title": "4.2 Jansen 整编队加油"},
-	{"id": "4.3", "title": "4.3 第聂伯河桥头堡"},
-	{"id": "4.4", "title": "4.4 山地单位 AR+1"},
-]
-
 const MODE_SOLO_TITLE := "单机 SOLO"
 
 var _works: Array = []
@@ -86,6 +79,9 @@ var _faction := ""
 var _faction_work := ""
 var _faction_scenario := ""
 var _optional_rules: Dictionary = {}
+var _options_expanded := false
+var _pregame_teaching := false
+var _pregame_view: Control
 
 var _settings_scale := 100
 var _settings_hex := true
@@ -272,7 +268,7 @@ func _apply_cmdline() -> void:
 			want_page = "scenarios"
 			_selected_work = "third-winter"
 			_selected_scenario = _pick_default_scenario("third-winter")
-			want_modal = "optional"
+			_options_expanded = true
 		elif arg == "--saves":
 			want_page = "saves"
 		elif arg.begins_with("--page="):
@@ -408,6 +404,8 @@ func _build_modal() -> void:
 			_build_faction_modal()
 		"preview":
 			_build_preview_modal()
+		"briefing":
+			_build_briefing_modal()
 		"optional":
 			_build_optional_modal()
 		"create":
@@ -454,7 +452,7 @@ func _page_header(title: String, breadcrumb: String) -> Control:
 	Kit.label(layer, "OCS", Vector2(24, 15), 22, Kit.TEXT_2, true)
 	Kit.vline(layer, Vector2(80, 19), 20)
 	Kit.label(layer, title, Vector2(93, 17), 17, Kit.TEXT)
-	var back := Kit.button(layer, "主菜单", Vector2(151, 7), 107, 44, "solid", 15)
+	var back := Kit.button(layer, "主菜单", Vector2(172, 7), 96, 44, "solid", 15)
 	back.pressed.connect(_go_home)
 	Kit.label(layer, breadcrumb, Vector2(278, 20), 13, Kit.TEXT_MUTED)
 	var settings := Kit.button(layer, "设置", Vector2(781, 7), 91, 44, "solid", 14)
@@ -688,114 +686,134 @@ func _center_label(panel: Control) -> void:
 
 
 func _build_scenarios() -> void:
-	var work_title := str(_work_row(_selected_work).get("title", _selected_work))
-	_page_header("东线", "剧本选择 / %s" % work_title)
+	var work := _work_row(_selected_work)
 	var rows := _work_scenarios(_selected_work)
+	var work_title := str(work.get("title", _selected_work))
+	_page_header("战役部署", "%s · %d 个剧本" % [work_title, rows.size()])
+	var back_works := Kit.button(_page_root, "返回作品", Vector2(686, 7), 88, 44, "solid", 13)
+	back_works.pressed.connect(_go_works)
 	if rows.is_empty():
 		_selected_scenario = ""
-	var left := Kit.panel(_page_root, Vector2(24, 72), Vector2(255, 326), Kit.PANEL_DEEP, Kit.BORDER, 3)
-	Kit.label(left, "选择剧本", Vector2(14, 14), 19, Kit.TEXT)
-	Kit.label_box(left, "原型预览", Rect2(150, 20, 91, 18), 11, Kit.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(13, 52)
-	scroll.size = Vector2(231, 208)
-	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
-	left.add_child(scroll)
-	Kit.style_scroll(scroll)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 4)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
-	for entry: Dictionary in rows:
-		_add_scenario_row(list, entry)
-	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _scenario_scroll = int(value))
-	if _scenario_scroll > 0:
-		call_deferred("_restore_scenario_scroll", scroll)
-	var back := Kit.button(left, "返回作品", Vector2(13, 272), 114, 44, "solid", 14)
-	back.pressed.connect(_go_works)
+	elif not _scenario_belongs(_selected_scenario, _selected_work):
+		_selected_scenario = _pick_default_scenario(_selected_work)
+	_pregame_view = PregameView.new()
+	_pregame_view.initial_scroll = _scenario_scroll
+	_page_root.add_child(_pregame_view)
+	var pregame := _pregame_for_work(_selected_work)
+	var model := PregameModel.build(work, rows, pregame, _selected_scenario, _optional_rules, _options_expanded, _pregame_teaching)
+	_pregame_view.build(_page_root, model)
+	_pregame_view.scenario_picked.connect(_select_scenario)
+	_pregame_view.option_toggled.connect(_toggle_pregame_option)
+	_pregame_view.options_toggled.connect(_set_pregame_options_expanded)
+	_pregame_view.primary_pressed.connect(_open_briefing_for_selected)
+	_pregame_view.list_scrolled.connect(func(value: float) -> void: _scenario_scroll = int(value))
 
-	var card := Kit.panel(_page_root, Vector2(291, 72), Vector2(581, 326), Kit.PANEL_DEEP, Kit.BORDER, 3)
-	card.clip_contents = true
-	if _selected_work == "smolensk":
-		_add_map_backdrop(card, 70.0, 0.0, 511.0, 196.0)
-	if rows.is_empty():
-		Kit.label(card, _catalog_error if not _catalog_error.is_empty() else "作品目录没有可列出的剧本。", Vector2(24, 40), 14, Kit.WARN)
+
+func _pregame_for_work(work_id: String) -> Dictionary:
+	var loaded := WorksCatalog.entries()
+	if loaded.ok:
+		for entry: Dictionary in loaded.value.works:
+			if str(entry.get("workId", "")) == work_id:
+				return PregameData.for_work(entry)
+	return PregameData.for_work(_work_row(work_id))
+
+
+func _pregame_scenario_meta(scenario_id: String) -> Dictionary:
+	var row := _scenario_by_id(scenario_id)
+	if row.is_empty():
+		return {}
+	return PregameData.scenario_meta(_pregame_for_work(str(row.get("workId", _selected_work))), scenario_id)
+
+
+func _pregame_option_items() -> Array:
+	return PregameData.option_items(_pregame_for_work(_selected_work))
+
+
+func _toggle_pregame_option(id: String) -> void:
+	if bool(_pregame_scenario_meta(_selected_scenario).get("optionalRulesForbidden", false)):
 		return
-	var scenario := _scenario_by_id(_selected_scenario)
-	if scenario.is_empty():
-		scenario = rows[0]
-		_selected_scenario = str(scenario.get("scenarioId", ""))
-	_render_scenario_detail(card, scenario)
-
-
-func _restore_scenario_scroll(scroll: ScrollContainer) -> void:
-	if is_instance_valid(scroll):
-		scroll.scroll_vertical = _scenario_scroll
-
-
-func _add_scenario_row(list: VBoxContainer, scenario: Dictionary) -> void:
-	var id := str(scenario.get("scenarioId", ""))
-	var selected := id == _selected_scenario
-	var locked := str(scenario.get("status", "")) == "locked"
-	var row := Panel.new()
-	row.custom_minimum_size = Vector2(225, 48)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_stylebox_override("panel", Kit.box(
-		Color("202621") if selected else Kit.PANEL_DEEP,
-		Kit.BORDER_LIGHT if selected else Kit.BORDER, 1, 2))
-	list.add_child(row)
-	if selected:
-		var indicator := ColorRect.new()
-		indicator.color = Kit.TEXT_2
-		indicator.position = Vector2(0, 0)
-		indicator.size = Vector2(3, 48)
-		indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(indicator)
-	var number := int(scenario.get("number", 0))
-	Kit.label(row, "%02d" % number, Vector2(12, 16), 11, Kit.TEXT_MUTED, true)
-	Kit.label(row, str(scenario.get("title", "")), Vector2(49, 14), 14,
-		Color("8e998f") if locked and not selected else (Kit.TEXT if selected else Kit.TEXT_MAIN))
-	if locked:
-		Kit.label_box(row, "未开放", Rect2(148, 16, 63, 16), 10, Kit.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
-	elif not selected:
-		Kit.label(row, "›", Vector2(207, 12), 18, Kit.TEXT_MUTED)
-	Kit.hit(row, Vector2.ZERO, Vector2(225, 48), _select_scenario.bind(id))
-
-
-func _render_scenario_detail(card: Control, scenario: Dictionary) -> void:
-	var number := int(scenario.get("number", 0))
-	var work_title := str(_work_row(_selected_work).get("title", _selected_work))
-	Kit.label(card, "%s / %02d" % [work_title, number], Vector2(22, 18), 12, Kit.TEXT_2)
-	Kit.label(card, str(scenario.get("title", "")), Vector2(20, 40), 35, Kit.TEXT)
-	Kit.label(card, str(scenario.get("titleEn", "")), Vector2(23, 99), 12, Kit.TEXT_2, true)
-	var stats := Kit.panel(card, Vector2(22, 133), Vector2(537, 39), Color("1b211c"), Color("38433a"), 2)
-	Kit.vline(stats, Vector2(179, 0), 39, Color("38433a"))
-	Kit.vline(stats, Vector2(358, 0), 39, Color("38433a"))
-	Kit.label(stats, "开局", Vector2(10, 11), 11, Kit.TEXT_MUTED)
-	Kit.label(stats, _dotted_date(str(scenario.get("date", ""))), Vector2(45, 10), 13, Kit.TEXT_MAIN, true)
-	Kit.label(stats, "长度", Vector2(189, 11), 11, Kit.TEXT_MUTED)
-	Kit.label(stats, _turns_text(str(scenario.get("turns", ""))), Vector2(224, 10), 13, Kit.TEXT_MAIN)
-	var third_key := "先手" if _selected_work == "smolensk" else "地图"
-	var third_val := "轴方先手" if _selected_work == "smolensk" else str(scenario.get("maps", ""))
-	Kit.label(stats, third_key, Vector2(368, 11), 11, Kit.TEXT_MUTED)
-	Kit.label(stats, third_val, Vector2(403, 10), 13, Kit.TEXT_MAIN)
-	var briefs := _scenario_brief_lines(scenario)
-	for index in briefs.size():
-		Kit.label(card, str(briefs[index]), Vector2(22, 189 + index * 26), 14, Kit.TEXT_2)
-	Kit.line(card, Vector2(22, 258), 537, Color("38433a"))
-	var locked := str(scenario.get("status", "")) == "locked"
-	if locked:
-		var blocked := Kit.button(card, "未开放", Vector2(22, 272), 146, 44, "muted", 14)
-		blocked.disabled = true
-		blocked.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	if _optional_rules.has(id):
+		_optional_rules.erase(id)
 	else:
-		var confirm := Kit.button(card, "确认剧本", Vector2(22, 272), 146, 44, "primary", 14, true, false)
-		confirm.pressed.connect(_open_faction_for_selected)
-		if _selected_work == "third-winter":
-			var picked_count := _selected_optional_rules().size()
-			var link_text := "可选规则" if picked_count == 0 else "可选规则 · %d" % picked_count
-			var options := Kit.link(card, link_text, Vector2(391, 272), 168, 44, 13)
-			options.pressed.connect(func() -> void: _set_modal("optional"))
+		_optional_rules[id] = true
+	_render()
+
+
+func _set_pregame_options_expanded(expanded: bool) -> void:
+	_options_expanded = expanded
+	_render()
+
+
+func _open_briefing_for_selected() -> void:
+	var scenario := _scenario_by_id(_selected_scenario)
+	if scenario.is_empty() or str(scenario.get("status", "")) == "locked":
+		return
+	var briefing: Variant = _pregame_scenario_meta(_selected_scenario).get("briefing", {})
+	if briefing is Dictionary and _briefing_has_content(briefing as Dictionary):
+		_modal = "briefing"
+		_build_modal()
+		return
+	_launch_selected_solo()
+
+
+func _briefing_has_content(briefing: Dictionary) -> bool:
+	for section: String in ["objectives", "victory", "restrictions"]:
+		if briefing.get(section, []) is Array and not (briefing.get(section, []) as Array).is_empty():
+			return true
+	return false
+
+
+func _confirm_briefing() -> void:
+	_modal = ""
+	_launch_selected_solo()
+
+
+func _build_briefing_modal() -> void:
+	var scenario := _scenario_by_id(_selected_scenario)
+	var meta := _pregame_scenario_meta(_selected_scenario)
+	var panel := _modal_centered(Vector2(620, 372), "任务目标")
+	Kit.label(panel, str(scenario.get("title", "")), Vector2(20, 66), 15, Kit.TEXT_2)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(20, 90)
+	scroll.size = Vector2(580, 202)
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_child(scroll)
+	Kit.style_scroll(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 3)
+	scroll.add_child(body)
+	var briefing: Dictionary = meta.get("briefing", {}) if meta.get("briefing", {}) is Dictionary else {}
+	for section: Array in [["objectives", "任务目标"], ["victory", "胜利条件"], ["restrictions", "特殊限制"]]:
+		var entries: Array = briefing.get(str(section[0]), []) if briefing.get(str(section[0]), []) is Array else []
+		if entries.is_empty():
+			continue
+		var heading := Label.new()
+		heading.text = str(section[1])
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		heading.add_theme_font_override("font", Kit.font_cn_heavy())
+		heading.add_theme_font_size_override("font_size", 12)
+		heading.add_theme_color_override("font_color", Kit.TEXT_2)
+		body.add_child(heading)
+		for raw: Variant in entries:
+			if not raw is Dictionary:
+				continue
+			var item: Dictionary = raw
+			var line := Label.new()
+			var text := str(item.get("text", ""))
+			var rule := str(item.get("rule", ""))
+			line.text = ("·  " + text + ("（%s）" % rule if not rule.is_empty() else ""))
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_theme_font_override("font", Kit.font_cn())
+			line.add_theme_font_size_override("font_size", 12)
+			line.add_theme_color_override("font_color", Kit.TEXT_MAIN)
+			body.add_child(line)
+	Kit.line(panel, Vector2(20, 300), 580, Color("334037"))
+	var back := Kit.button(panel, "返回", Vector2(20, 312), 126, 44, "solid", 14)
+	back.pressed.connect(_close_modal)
+	var enter := Kit.button(panel, "进入初设 →", Vector2(450, 312), 150, 44, "primary", 14)
+	enter.pressed.connect(_confirm_briefing)
 
 
 # ── 存档页 ────────────────────────────────────────────────────────────────
@@ -1071,13 +1089,15 @@ func _build_optional_modal() -> void:
 	var panel := _modal_centered(Vector2(520, 384), "可选规则")
 	var scenario := _scenario_by_id(_selected_scenario)
 	var picked := _selected_optional_rules()
+	var items := _pregame_option_items()
+	var forbidden := bool(_pregame_scenario_meta(_selected_scenario).get("optionalRulesForbidden", false))
 	Kit.label(panel, str(scenario.get("title", "")), Vector2(20, 68), 15, Kit.TEXT)
-	Kit.label_box(panel, "已选 %d / %d" % [picked.size(), OPTIONAL_RULES.size()], Rect2(360, 70, 140, 18), 12,
-		Color("a0af9f"), HORIZONTAL_ALIGNMENT_RIGHT)
+	Kit.label_box(panel, "本剧本不采用可选规则" if forbidden else "已选 %d / %d" % [picked.size(), items.size()],
+		Rect2(340, 70, 160, 18), 12, Color("a0af9f"), HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := 96.0
-	for entry: Dictionary in OPTIONAL_RULES:
+	for entry: Dictionary in items:
 		var id := str(entry.id)
-		var on := _optional_rules.has(id)
+		var on := _optional_rules.has(id) and not forbidden
 		var row := Kit.panel(panel, Vector2(20, y), Vector2(480, 32),
 			Color("1b211c") if on else Kit.PANEL_DEEP,
 			Color("4d5c50") if on else Kit.BORDER, 2)
@@ -1088,9 +1108,10 @@ func _build_optional_modal() -> void:
 			indicator.size = Vector2(2, 32)
 			indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(indicator)
-		Kit.label(row, str(entry.title), Vector2(14, 6), 13, Kit.TEXT_MAIN if on else Kit.TEXT_2)
+		Kit.label(row, str(entry.label), Vector2(14, 6), 13, Kit.TEXT_MAIN if on else Kit.TEXT_2)
 		Kit.switch_view(row, Vector2(422, 5), on)
-		Kit.hit(row, Vector2.ZERO, Vector2(480, 32), _toggle_optional.bind(id))
+		if not forbidden:
+			Kit.hit(row, Vector2.ZERO, Vector2(480, 32), _toggle_optional.bind(id))
 		y += 36.0
 	Kit.line(panel, Vector2(20, 316), 480, Color("334037"))
 	if not picked.is_empty():
@@ -1101,6 +1122,8 @@ func _build_optional_modal() -> void:
 
 
 func _toggle_optional(id: String) -> void:
+	if bool(_pregame_scenario_meta(_selected_scenario).get("optionalRulesForbidden", false)):
+		return
 	if _optional_rules.has(id):
 		_optional_rules.erase(id)
 	else:
@@ -1114,8 +1137,10 @@ func _clear_optional_rules() -> void:
 
 
 func _selected_optional_rules() -> Array:
+	if bool(_pregame_scenario_meta(_selected_scenario).get("optionalRulesForbidden", false)):
+		return []
 	var picked := []
-	for entry: Dictionary in OPTIONAL_RULES:
+	for entry: Dictionary in _pregame_option_items():
 		if _optional_rules.has(str(entry.id)):
 			picked.append(str(entry.id))
 	return picked
@@ -1406,7 +1431,7 @@ func _build_room_members(room: Dictionary, host: bool, mode_2v2: bool) -> Panel:
 		var y := 48.0 + index * 51.0 if not mode_2v2 else 43.0 + index * 46.0
 		var row := Kit.panel(members, Vector2(11, y), Vector2(384, 42), Kit.PANEL_DEEP, Kit.BORDER_SOFT, 2)
 		var is_soviet := str(slot.get("side", "axis")) == "soviet"
-		var tint := Kit.SOVIET if is_soviet else Kit.AXIS
+		var tint := Kit.SIDE_WARM if is_soviet else Kit.SIDE_COOL
 		var indicator := ColorRect.new()
 		indicator.color = tint
 		indicator.position = Vector2.ZERO
@@ -1706,12 +1731,14 @@ func _go_home() -> void:
 func _go_works() -> void:
 	_page = "works"
 	_modal = ""
+	_pregame_teaching = false
 	_render()
 
 
 func _select_work(work_id: String) -> void:
 	_selected_work = work_id
 	_selected_scenario = _pick_default_scenario(work_id)
+	_pregame_teaching = false
 	_render()
 
 
@@ -1720,13 +1747,16 @@ func _go_scenarios_for(work_id: String) -> void:
 	if not _scenario_belongs(_selected_scenario, work_id):
 		_selected_scenario = _pick_default_scenario(work_id)
 	_scenario_scroll = 0
+	_options_expanded = false
+	_pregame_teaching = false
 	_page = "scenarios"
 	_modal = ""
 	_render()
 
 
-func _select_scenario(id: String) -> void:
+func _select_scenario(id: String, teaching: bool = false) -> void:
 	_selected_scenario = id
+	_pregame_teaching = teaching
 	_render()
 
 
@@ -1747,9 +1777,14 @@ func _launch_selected_solo() -> void:
 	var scenario := _scenario_by_id(_selected_scenario)
 	if scenario.is_empty() or str(scenario.get("status", "")) == "locked":
 		return
-	var seat := _faction if _faction != "" else ""
+	var seat := _faction if _faction != "" else str(_pregame_scenario_meta(_selected_scenario).get("firstPlayer", ""))
 	var request := OpeningRequest.make(scenario, "solo", seat,
 		int(Time.get_unix_time_from_system()), "", _selected_optional_rules())
+	request["skipBriefing"] = true
+	var labels := {}
+	for entry: Dictionary in _pregame_option_items():
+		labels[str(entry.id)] = str(entry.label)
+	request["optionalRuleLabels"] = labels
 	var checked := OpeningRequest.validate(request)
 	if not checked.ok:
 		_notice_text = str(checked.get("errorMessage", "开局请求无效"))
@@ -1889,22 +1924,6 @@ func _turns_text(value: String) -> String:
 				return "%s 回合" % digit
 		return value
 	return "%s 回合" % value
-
-
-func _scenario_brief_lines(scenario: Dictionary) -> Array:
-	var work_id := str(scenario.get("workId", ""))
-	var number := int(scenario.get("number", 0))
-	if work_id == "smolensk" and number == 0:
-		return ["夺取维捷布斯克的两个城市格。", "用一回合练习补给、突击与城市争夺。"]
-	var date := str(scenario.get("date", ""))
-	var parts := date.split("-")
-	var line1 := "以 %s 年 %s 月的部署开始。" % [parts[0] if parts.size() > 0 else "", str(int(parts[1])) if parts.size() > 1 else ""]
-	var maps := str(scenario.get("maps", ""))
-	var line2 := "在迷你地图上展开战役。" if maps == "迷你地图" else "在 %s展开战役。" % maps
-	if work_id == "smolensk" and number == 1:
-		line1 = "从 7 月 8 日打到 9 月 8 日。"
-		line2 = "争夺斯摩棱斯克与周边枢纽，守住己方补给线。"
-	return [line1, line2]
 
 
 func _track_info() -> Dictionary:

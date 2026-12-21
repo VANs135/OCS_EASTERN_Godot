@@ -1,6 +1,7 @@
 extends Control
 
 signal hex_selected(hex: String)
+signal hex_double_clicked(hex: String)
 signal inspect_requested(hex: String)
 signal hovered(hex: String)
 
@@ -325,6 +326,12 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			if event.pressed:
+				if event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+					var double_hex := _pick(event.position)
+					if double_hex != "":
+						hex_double_clicked.emit(double_hex)
+					accept_event()
+					return
 				_mouse_down = true
 				_drag = false
 				_press = event.position

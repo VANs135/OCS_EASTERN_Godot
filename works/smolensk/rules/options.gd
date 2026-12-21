@@ -15,6 +15,84 @@ const DEFAULTS := {
 	"setupWiggle": false,
 }
 
+## 稳定选项 id → DEFAULTS 字段。只映射有规则消费的条目；其余条目保留在 agreedOptions 里。
+const TOKEN_KEYS := {
+	"4.1a-2.3e": ["ignoreSovietOperationalLimits", true],
+	"4.1a-3.4": ["panzerDividingLine", false],
+	"4.1b-more-axis-supply": ["moreAxisSupply", true],
+	"4.1c-rail-repair": ["earlyRailRepairRoutes", true],
+	"4.2a-initiative-tie": ["initiativeTieToPreviousFirst", true],
+	"4.2b-loss-effects": ["axisLastStepInfantry", true],
+	"4.2c-minimal-fuel": ["minimalFuel", true],
+	"4.3-setup-wiggle": ["setupWiggle", true],
+	"3.4b-sp-panzer": ["panzerSupply", true],
+}
+
+
+## 把开局页或旧存档传入的选项归一为完整布尔表 + agreedOptions 原文列表。
+## 接受 Array（稳定 id 或旧中文标签）或 Dictionary（optionalRules/selected/agreedOptions + 显式布尔键）。
+static func resolve(selection: Variant) -> Dictionary:
+	var resolved: Dictionary = DEFAULTS.duplicate(true)
+	var chosen: Array[String] = []
+	var list: Variant = selection
+	if selection is Dictionary:
+		var dictionary: Dictionary = selection
+		list = dictionary.get("optionalRules", dictionary.get("selected", dictionary.get("agreedOptions", [])))
+		if dictionary.has("resolved") and dictionary.get("resolved") is Dictionary:
+			var stored: Dictionary = dictionary.resolved
+			for key: String in DEFAULTS:
+				if stored.has(key):
+					resolved[key] = bool(stored[key])
+			if stored.get("agreedOptions", []) is Array:
+				for raw: Variant in stored.agreedOptions:
+					if not str(raw).is_empty() and not chosen.has(str(raw)):
+						chosen.append(str(raw))
+	for raw: Variant in (list if list is Array else []):
+		_apply_token(resolved, chosen, str(raw))
+	if selection is Dictionary:
+		for key: String in DEFAULTS:
+			if selection.has(key):
+				resolved[key] = bool(selection[key])
+	resolved["agreedOptions"] = chosen
+	return resolved
+
+
+## 只把 DEFAULTS 内的布尔键交给 Rules.compile，兼容既有规则编译器。
+static func compile_options(resolved: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in DEFAULTS:
+		out[key] = bool(resolved.get(key, DEFAULTS[key]))
+	return out
+
+
+static func _apply_token(resolved: Dictionary, chosen: Array[String], token: String) -> void:
+	if token.is_empty():
+		return
+	if not chosen.has(token):
+		chosen.append(token)
+	if TOKEN_KEYS.has(token):
+		var pair: Array = TOKEN_KEYS[token]
+		resolved[str(pair[0])] = pair[1]
+		return
+	if token.contains("4.1a") and token.contains("2.3e"):
+		resolved["ignoreSovietOperationalLimits"] = true
+	if token.contains("4.1a") and token.contains("3.4") and not token.contains("3.4b"):
+		resolved["panzerDividingLine"] = false
+	if token.contains("4.1b"):
+		resolved["moreAxisSupply"] = true
+	if token.contains("4.1c"):
+		resolved["earlyRailRepairRoutes"] = true
+	if token.contains("4.2a"):
+		resolved["initiativeTieToPreviousFirst"] = true
+	if token.contains("4.2b"):
+		resolved["axisLastStepInfantry"] = true
+	if token.contains("4.2c"):
+		resolved["minimalFuel"] = true
+	if token.contains("4.3") and not token.contains("4.3b"):
+		resolved["setupWiggle"] = true
+	if token.contains("3.4b"):
+		resolved["panzerSupply"] = true
+
 
 ## §4.1c：换轨路线由地图层解析，轨距及换轨次序仍由通规核验。
 static func early_repair_assignment(entry: String) -> String:
