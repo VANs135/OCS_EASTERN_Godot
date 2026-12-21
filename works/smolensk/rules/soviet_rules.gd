@@ -12,7 +12,7 @@ static func air_mission_refusal(facts: Dictionary) -> Variant:
 		if facts.phase in [Phase.REACTION, Phase.EXPLOITATION]:
 			return {"code": "smolensk:soviet-air-phase", "message": "苏军不能在反应或进击阶段执行空军任务"}
 		if facts.kind == "hip_shoot":
-			return {"code": "smolensk:soviet-hip-shoot", "message": "苏军不能进行低空突袭"}
+			return {"code": "smolensk:soviet-hip-shoot", "message": "苏军不能进行低空扫射"}
 		if facts.kind == "air_drop" and facts.get("requiresPlan", false):
 			return {"code": "smolensk:soviet-airborne", "message": "苏军不能执行需要预先计划的空降"}
 	if facts.airWeather == "limited":

@@ -245,7 +245,7 @@ static func resolve_special_combat(input: Dictionary) -> Dictionary:
 			var escape: Dictionary = input.get("aircraftEscape", {})
 			if escape.is_empty():
 				return Result.failure("9.14f", "missingAircraftEscapeContext")
-			var owner_side := enemy_of(entering_side)
+			var owner_side := _opponent_side(input, entering_side)
 			var drm := AIR_BASE_CAPTURE_AFTER_COMBAT_SHIFT \
 				if input.get("capturedByAdvanceAfterCombat", false) == true else 0
 			for plane: Dictionary in aircraft_input:
@@ -283,8 +283,22 @@ static func same_hex(a: String, b: String) -> bool:
 	return a == b
 
 
-static func enemy_of(side: String) -> String:
-	return "soviet" if side == "axis" else "axis"
+static func enemy_of(side: String, input: Dictionary = {}) -> String:
+	return _opponent_side(input, side)
+
+
+## 敌对方由调用方经 context/input 注入（enemySide、opponentSide 或 opponentOf(side)）；L1 不写死作品阵营名。
+static func _opponent_side(input: Dictionary, side: String) -> String:
+	for key: String in ["enemySide", "opponentSide"]:
+		var explicit := str(input.get(key, ""))
+		if explicit != "" and explicit != side:
+			return explicit
+	var cb: Variant = input.get("opponentOf", null)
+	if cb is Callable and (cb as Callable).is_valid():
+		var value: Variant = (cb as Callable).call(side)
+		if value is String and str(value) != "" and str(value) != side:
+			return str(value)
+	return ""
 
 
 static func _first_friendly_base(escape: Dictionary, side: String, aircraft_id: String) -> Variant:

@@ -120,6 +120,15 @@ static func preview(context: Dictionary, unit_ids: Array, target: String, option
 		"strategicTarget": strategic_target, "facility": false})
 
 
+## 目标格内敌方战斗单位当前可承受的总步数（§10.0a：可用步数用尽即止，不要求超出总步数）。
+static func available_target_steps(state: Dictionary, target: String, enemy: String) -> int:
+	var total := 0
+	for unit: Dictionary in Support.units_at(state, target):
+		if str(unit.get("side", "")) == enemy and unit.get("combat", false) == true:
+			total += maxi(0, int(unit.get("steps", 0)))
+	return total
+
+
 ## 目标方分配损失（§10.0a）校验：合计须等于所需步损，单位须为目标格敌方战斗单位且不超出可用步数。
 static func validate_losses(state: Dictionary, target: String, enemy: String, required: int,
 		allocations: Array) -> Dictionary:
@@ -159,8 +168,8 @@ static func allocate_losses(context: Dictionary, allocations: Array, acting_side
 	if actor != owner:
 		return Result.failure(_code(context, "barrage-loss"), "只有目标方可以分配损失")
 	var target := str(pending.get("target", ""))
-	var required := int(pending.get("required", 0))
 	var enemy := str(pending.get("enemy", owner))
+	var required := mini(int(pending.get("required", 0)), available_target_steps(state, target, enemy))
 	var checked := validate_losses(state, target, enemy, required, allocations)
 	if not checked.ok:
 		return Result.failure(_code(context, "barrage-loss"), str(checked.errorMessage))
@@ -286,12 +295,13 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 			for unit: Dictionary in Support.units_at(work, target):
 				if str(unit.get("side", "")) == Phase.other_side(side) and unit.get("combat", false) == true:
 					touched[str(unit.get("id", ""))] = true
-	var required := int(outcome_value.get("stepLosses", 0))
+	var outcome_losses := int(outcome_value.get("stepLosses", 0))
+	var required := mini(outcome_losses, available_target_steps(work, target, Phase.other_side(side)))
 	var allocations: Array = _array(options.get("losses", []))
 	var defer := bool(options.get("deferLosses", false)) and allocations.is_empty() and required > 0
 	var report := {"code": outcome, "dg": dg, "stepLosses": 0, "allocations": [],
 		"destroyed": [], "halfDie": facts.get("halfDie", null), "outcome": outcome_value,
-		"awaitingAllocation": defer, "lossRequired": required}
+		"awaitingAllocation": defer, "lossRequired": required, "outcomeStepLosses": outcome_losses}
 	if required > 0 and not defer:
 		if not allocations.is_empty():
 			var checked := validate_losses(state, target, Phase.other_side(side), required, allocations)

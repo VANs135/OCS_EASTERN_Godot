@@ -205,9 +205,14 @@ static func _series_command_chain(expect: Callable, compare: Callable) -> void:
 			compare.call(session.revision(), before + 1, "会话适配 · panzer-dg 成功后修订递增")
 			compare.call(bool(game.state.units["sess-panzer"].get("disorganized", false)), true,
 				"会话适配 · panzer-dg 落盘到单位")
-	# 通规 14.10b 空投计划
+	# 通规 14.10b 空投计划（整备阶段登记，绑定具体单位）
+	var prior_phase := str(game.state.get("phase", ""))
+	game.state["phase"] = "aircraft-refit"
+	game.state.units["sess-drop"] = {"id": "sess-drop", "definitionId": "probe", "name": "Drop Unit",
+		"kind": "ground", "side": "axis", "hex": hex, "combat": true, "attackCapable": true,
+		"mode": "combat", "steps": 2, "printedSteps": 2, "printedRe": 1.0}
 	var drop: Dictionary = session.dispatch({"kind": "command",
-		"action": {"type": "airdrop-plan", "hex": hex}})
+		"action": {"type": "airdrop-plan", "hex": hex, "unitId": "sess-drop"}})
 	expect.call(drop.ok, "会话适配 · 经命令登记空投计划 %s" % drop.get("errorMessage", ""))
 	if drop.ok:
 		var plan_row: Dictionary = {}
@@ -219,7 +224,8 @@ static func _series_command_chain(expect: Callable, compare: Callable) -> void:
 					break
 		compare.call(int(plan_row.get("readyTurn", 0)), int(game.state.get("turn", 1)) + 2,
 			"会话适配 · 空投计划登记两回合后可执行")
-		compare.call(game.airdrop_ready(hex), false, "会话适配 · 刚登记的空投尚未就绪")
+		compare.call(game.airdrop_ready(hex, "sess-drop"), false, "会话适配 · 刚登记的空投尚未就绪")
+	game.state["phase"] = prior_phase
 	# 通规 14.5 拦截
 	var fighter_id := ""
 	var other_id := ""

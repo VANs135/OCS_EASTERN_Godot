@@ -126,14 +126,15 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 	return Result.success({"patch": patch, "target": target, "cost": cost, "path": path})
 
 
-static func plan_arrive(context: Dictionary, unit_id: String, hex: String) -> Dictionary:
+## arrival_kind：move=普通移动、advance=战后推进、retreat=战斗撤退（§9.12f/§9.14f）。
+static func plan_arrive(context: Dictionary, unit_id: String, hex: String, arrival_kind := "move") -> Dictionary:
 	var state := Support.state_of(context)
 	var unit := Support.unit_by_id(state, unit_id)
 	if unit.is_empty():
 		return Result.failure(_code(context, "move-phase"), "该单位当前不可移动")
 	var work_unit: Dictionary = unit.duplicate(true)
 	var work := _work(state)
-	_arrive_in_work(context, work, work_unit, hex)
+	_arrive_in_work(context, work, work_unit, hex, arrival_kind)
 	return Result.success({"patch": _arrival_patch(work, work_unit, unit_id), "hex": hex})
 
 
@@ -187,7 +188,8 @@ static func _work(state: Dictionary) -> Dictionary:
 	}
 
 
-static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Dictionary, hex: String) -> void:
+static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Dictionary, hex: String,
+		arrival_kind := "move") -> void:
 	unit["hex"] = hex
 	if not unit.get("attackCapable", false):
 		return
@@ -224,7 +226,7 @@ static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Diction
 			dirty.upserts[owned] = dumps[owned]
 	## 9.14e/f：敌方环形工事夺降、被夺空军基地内飞机掷表与转移。
 	## 必须在基地归属翻面之前执行，才能识别被夺的是敌方基地并枚举格内敌机。
-	_resolve_entry_special_in_work(context, work, side, hex)
+	_resolve_entry_special_in_work(context, work, side, hex, arrival_kind)
 	var air_bases: Array = work.airBases
 	var base_changed := false
 	for raw_base: Variant in air_bases:
@@ -253,7 +255,7 @@ static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Diction
 
 
 static func _resolve_entry_special_in_work(context: Dictionary, work: Dictionary, entering_side: String,
-		hex: String) -> void:
+		hex: String, arrival_kind := "move") -> void:
 	var objects: Array = []
 	var enemy_base := false
 	for raw_base: Variant in work.airBases:
@@ -330,6 +332,9 @@ static func _resolve_entry_special_in_work(context: Dictionary, work: Dictionary
 	var resolved := SpecialCombat.resolve_special_combat({
 		"hex": hex, "enteringSide": entering_side, "attackCapableUnitEnters": true,
 		"objects": objects, "dice": {}, "aircraft": aircraft_input, "aircraftEscape": escape,
+		"arrivalKind": arrival_kind,
+		"capturedByAdvanceAfterCombat": arrival_kind == "advance",
+		"enemySide": SpecialCombat.enemy_of(entering_side, context),
 	})
 	if not resolved.ok:
 		(work.logs as Array).append("9.14 特殊战斗未结算：%s" % str(resolved.errorMessage))

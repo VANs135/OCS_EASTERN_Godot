@@ -65,9 +65,9 @@ static func plan(context: Dictionary, kind: String, plane_ids: Array, target: St
 		var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", "")), {}))
 		var capability := str(CAPABILITY.get(kind, ""))
 		var heavy_cargo := kind in ["air-drop", "transport"]
-		var capacity: Variant = definition.get("transportCapacity", null)
+		var capacity := _plane_capacity(unit, definition)
 		if (not capability.is_empty() and _dict(definition.get("airAbilities", {})).get(capability, false) != true) \
-				or (heavy_cargo and (capacity == null or float(capacity) <= 0)) \
+				or (heavy_cargo and capacity <= 0) \
 				or (kind == "fighter-sweep" and phase != Phase.MOVEMENT) \
 				or not _phase_ability_ok(definition, phase):
 			return Result.failure(_code(context, "air-capability"), "所选机型或阶段不支持本任务")
@@ -90,14 +90,18 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 		return planned
 	var state := Support.state_of(context)
 	var side := str(context.get("actor", state.get("phasing", "")))
-	var cargo := _array(options.get("cargo", []))
+	var cargo := _array(options.get("cargo", [])).duplicate(true)
 	if not cargo.is_empty() and not (kind in ["transport", "air-drop"]):
 		return Result.failure(_code(context, "air-cargo"), "只有空运或空投任务可携带货物")
-	var cargo_check := _validate_cargo(context, kind, plane_ids, target, cargo)
+	var cargo_check := _inspect_cargo(context, kind, plane_ids, target, cargo, options)
 	if not cargo_check.ok:
 		return cargo_check
+	cargo = _array(cargo_check.value.get("cargo", cargo))
+	var cargo_losses := _array(cargo_check.value.get("destroyed", []))
 	var work: Dictionary = state.duplicate(true)
 	var touched := {}
+	if not cargo_losses.is_empty():
+		_destroy_cargo_in_work(work, cargo_losses, side, touched)
 	if kind in ["barrage", "hip-shoot"]:
 		var strength := 0.0
 		var definitions := _dict(context.get("aircraftDefinitions", {}))
@@ -222,11 +226,18 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 				var fighter: bool = str(definition.get("aircraftType", "")).contains("F")
 				unit["active"] = Aircraft.transfer_keeps_active(fighter, distance <= normal)
 			outcome_obj = {"movedTo": target, "distance": distance}
-		if kind == "transport" and not cargo.is_empty():
-			var carried := _deploy_cargo(work, cargo, target, side, touched, options, true)
-			carried["movedTo"] = target
-			outcome_obj = carried
-			state_keys.append("dumps")
+		if kind == "transport":
+			if not cargo.is_empty():
+				var carried := _deploy_cargo(context, work, cargo, target, side, touched, options, true)
+				carried["movedTo"] = target
+				if not cargo_losses.is_empty():
+					carried["cargoLosses"] = cargo_losses.duplicate(true)
+				outcome_obj = carried
+				state_keys.append("dumps")
+			elif not cargo_losses.is_empty():
+				outcome_obj["cargoLosses"] = cargo_losses.duplicate(true)
+			if not cargo.is_empty() or not cargo_losses.is_empty():
+				state_keys.append("deadPile")
 	elif kind == "air-drop":
 		var dropped: Array = []
 		for raw_id: Variant in plane_ids:
@@ -234,14 +245,19 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 			var unit: Dictionary = Support.unit_by_id(work, id)
 			var definition: Dictionary = _dict(_dict(context.get("aircraftDefinitions", {})).get(
 				str(unit.get("definitionId", "")), {}))
-			var capacity := float(definition.get("transportCapacity", 0))
+			var capacity := _plane_capacity(unit, definition)
 			if capacity > 0:
 				dropped.append({"plane": id, "capacity": capacity})
 		outcome_obj = {"target": target, "dropped": dropped}
+		if not cargo_losses.is_empty():
+			outcome_obj["cargoLosses"] = cargo_losses.duplicate(true)
 		if not cargo.is_empty():
-			outcome_obj["cargo"] = _deploy_cargo(work, cargo, target, side, touched, options, false)
-			state_keys.append("deadPile")
+			outcome_obj["cargo"] = _deploy_cargo(context, work, cargo, target, side, touched, options, false)
 			state_keys.append("dumps")
+		if not cargo.is_empty() or not cargo_losses.is_empty():
+			state_keys.append("deadPile")
+		_consume_drop_plans(work, side, cargo, cargo_losses)
+		state_keys.append("airDropPlans")
 	if not (kind in ["barrage", "hip-shoot", "base-transfer"]):
 		_deactivate_planes(work, plane_ids, touched)
 	_set_mission(work, side, kind, plane_ids, target, outcome_obj)
@@ -251,7 +267,7 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 		"kind": kind, "target": target, "planes": plane_ids.duplicate(), "outcome": outcome_obj}})
 
 
-## §14.4 — 防空结算（任务执行后掷 2d6，修正后 ≥11 命中；再掷 1 骰查任务损失表）。
+## §14.4 — 防空结算（任务执行前掷 2d6，修正后 ≥11 命中；再掷 1 骰查任务损失表）。
 ## 上下文可注入 flakContext(kind, plane_ids, target) 返回：
 ##   inEnemyPatrolZone / targetHasHQ / airBaseLevel / baseIsAirstrip / printedFlakValue / missionHasFighter
 ## 或直接在 options 中给出同名字段；未受影响的任务原样返回（不掷骰、不改状态）。
@@ -335,34 +351,79 @@ static func resolve_flak(context: Dictionary, kind: String, plane_ids: Array, ta
 	return Result.success({"patch": patch, "report": report})
 
 
-## §14.10b：空投战斗单位须提前两回合登记投放计划；只读 state，返回新 airDropPlans 表。
-static func plan_airdrop(state: Dictionary, side: String, target: String, turn: int,
+## §14.10b：空投战斗单位须在 Air Aircraft Refit Phase 登记，绑定具体单位、目标格和指定回合；
+## 须提前至少两回合，且同一单位同一时间只能属于一个 Drop Plan。
+static func plan_airdrop(state: Dictionary, side: String, unit_id: String, target: String, turn: int,
 		turns_advance := 2) -> Dictionary:
-	if side == "" or target == "":
-		return Result.failure("series:airdrop-plan", "空投计划须指定方与目标格")
-	var plans: Dictionary = {}
-	var raw_plans: Variant = state.get("airDropPlans", {})
-	if raw_plans is Dictionary:
-		plans = (raw_plans as Dictionary).duplicate(true)
+	if str(state.get("phase", "")) != Phase.AIRCRAFT_REFIT:
+		return Result.failure("series:airdrop-phase", "空投计划只能在飞机整备阶段登记（14.10b）")
+	if side == "" or unit_id == "" or target == "":
+		return Result.failure("series:airdrop-plan", "空投计划须指定方、空投单位与目标格")
+	var unit := Support.unit_by_id(state, unit_id)
+	if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("kind", "")) != "ground" \
+			or not bool(unit.get("combat", true)):
+		return Result.failure("series:airdrop-plan", "只能为本方地面战斗单位登记空投计划")
+	var plans := _plans_copy(state)
+	for raw_side: Variant in plans.keys():
+		var raw_rows: Variant = plans[raw_side]
+		if not (raw_rows is Array):
+			continue
+		for row: Variant in (raw_rows as Array):
+			if row is Dictionary and str((row as Dictionary).get("unitId", "")) == unit_id:
+				return Result.failure("series:airdrop-plan-exists",
+					"14.10b：同一单位同一时间只能属于一个空投计划")
 	var rows: Array = []
-	var raw_rows: Variant = plans.get(side, [])
-	if raw_rows is Array:
-		rows = (raw_rows as Array).duplicate(true)
-	var ready_turn := turn + maxi(1, turns_advance)
-	var replaced := false
-	for row: Variant in rows:
-		if row is Dictionary and str((row as Dictionary).get("target", "")) == target \
-				and int((row as Dictionary).get("readyTurn", 0)) >= turn:
-			(row as Dictionary)["readyTurn"] = mini(int((row as Dictionary).get("readyTurn", ready_turn)), ready_turn)
-			replaced = true
-			break
-	if not replaced:
-		rows.append({"target": target, "readyTurn": ready_turn})
+	if plans.get(side, []) is Array:
+		rows = (plans.get(side, []) as Array).duplicate(true)
+	var ready_turn := turn + maxi(2, turns_advance)
+	var row := {"unitId": unit_id, "target": target, "readyTurn": ready_turn}
+	rows.append(row)
 	plans[side] = rows
-	return Result.success({"airDropPlans": plans, "readyTurn": ready_turn})
+	return Result.success({"airDropPlans": plans, "readyTurn": ready_turn, "row": row.duplicate(true)})
 
 
-static func airdrop_ready(state: Dictionary, side: String, target: String, turn: int) -> bool:
+## §14.10c：整备阶段可取消本回合全部或部分空投计划；取消后计划消失，重画须从零起算。
+static func cancel_airdrop(state: Dictionary, side: String, unit_id: String) -> Dictionary:
+	if str(state.get("phase", "")) != Phase.AIRCRAFT_REFIT:
+		return Result.failure("series:airdrop-phase", "空投计划只能在飞机整备阶段取消（14.10c）")
+	var plans := _plans_copy(state)
+	var rows: Array = (plans.get(side, []) as Array).duplicate(true) if plans.get(side, []) is Array else []
+	var kept: Array = []
+	var removed: Array = []
+	for row: Variant in rows:
+		if row is Dictionary and (unit_id == "" or str((row as Dictionary).get("unitId", "")) == unit_id):
+			removed.append(row)
+		else:
+			kept.append(row)
+	if removed.is_empty():
+		return Result.failure("series:airdrop-plan", "没有可取消的空投计划")
+	if kept.is_empty():
+		plans.erase(side)
+	else:
+		plans[side] = kept
+	return Result.success({"airDropPlans": plans, "removed": removed})
+
+
+## §14.10c：整备阶段可将全部或部分空投计划推迟到下一回合，仍保持同一单位与同一目标格。
+static func delay_airdrop(state: Dictionary, side: String, unit_id: String, turn: int) -> Dictionary:
+	if str(state.get("phase", "")) != Phase.AIRCRAFT_REFIT:
+		return Result.failure("series:airdrop-phase", "空投计划只能在飞机整备阶段推迟（14.10c）")
+	var plans := _plans_copy(state)
+	if not (plans.get(side, []) is Array):
+		return Result.failure("series:airdrop-plan", "没有可推迟的空投计划")
+	var rows: Array = (plans.get(side, []) as Array).duplicate(true)
+	var changed := false
+	for row: Variant in rows:
+		if row is Dictionary and (unit_id == "" or str((row as Dictionary).get("unitId", "")) == unit_id):
+			(row as Dictionary)["readyTurn"] = maxi(int((row as Dictionary).get("readyTurn", 0)), turn) + 1
+			changed = true
+	if not changed:
+		return Result.failure("series:airdrop-plan", "没有可推迟的空投计划")
+	plans[side] = rows
+	return Result.success({"airDropPlans": plans, "rows": rows})
+
+
+static func airdrop_ready(state: Dictionary, side: String, target: String, unit_id: String, turn: int) -> bool:
 	var raw_plans: Variant = state.get("airDropPlans", {})
 	if not (raw_plans is Dictionary):
 		return false
@@ -370,32 +431,67 @@ static func airdrop_ready(state: Dictionary, side: String, target: String, turn:
 	if not (raw_rows is Array):
 		return false
 	for row: Variant in raw_rows:
-		if row is Dictionary and str((row as Dictionary).get("target", "")) == target \
+		if row is Dictionary and str((row as Dictionary).get("unitId", "")) == unit_id \
+				and str((row as Dictionary).get("target", "")) == target \
 				and int((row as Dictionary).get("readyTurn", 0)) <= turn:
 			return true
 	return false
 
 
-static func _validate_cargo(context: Dictionary, kind: String, plane_ids: Array, target: String,
-		cargo: Array) -> Dictionary:
+static func _plans_copy(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("airDropPlans", {})
+	return (raw as Dictionary).duplicate(true) if raw is Dictionary else {}
+
+
+static func _plane_capacity(unit: Dictionary, definition: Dictionary) -> float:
+	if bool(unit.get("reduced", false)):
+		var back: Variant = definition.get("transportCapacityBack", null)
+		if back == null:
+			back = definition.get("transportCapacity", null)
+		return maxf(0.0, _to_float(back))
+	return maxf(0.0, _to_float(definition.get("transportCapacity", null)))
+
+
+static func _to_float(value: Variant) -> float:
+	if value == null:
+		return 0.0
+	if value is float or value is int:
+		return float(value)
+	if value is String and (value as String).is_valid_float():
+		return float(value)
+	return 0.0
+
+
+static func _cargo_item_load(state: Dictionary, item: Dictionary) -> float:
+	if item.has("tokens"):
+		return maxf(0.0, float(int(item.get("tokens", 0))))
+	var unit := Support.unit_by_id(state, str(item.get("unitId", "")))
+	if unit.is_empty():
+		return 0.0
+	return maxf(1.0, _to_float(unit.get("printedRe", 1.0)))
+
+
+## 校验并整理货物：按当前（可能已受防空减员）飞机容量重算；§14.4g 容量下降时
+## 优先按玩家选择销毁超量部分（options.cargoLosses），未给选择则仅销毁最小必要量。
+static func _inspect_cargo(context: Dictionary, kind: String, plane_ids: Array, target: String,
+		cargo: Array, options: Dictionary = {}) -> Dictionary:
 	var state := Support.state_of(context)
 	var side := str(context.get("actor", state.get("phasing", "")))
 	if cargo.is_empty():
-		return Result.success({"capacity": 0.0, "load": 0.0})
+		return Result.success({"capacity": 0.0, "load": 0.0, "cargo": [], "destroyed": []})
 	var definitions := _dict(context.get("aircraftDefinitions", {}))
 	var capacity := 0.0
 	var origins: Array = []
 	for raw_id: Variant in plane_ids:
 		var plane := Support.unit_by_id(state, str(raw_id))
 		var definition: Dictionary = _dict(definitions.get(str(plane.get("definitionId", "")), {}))
-		var cap := float(definition.get("transportCapacity", 0))
+		var cap := _plane_capacity(plane, definition)
 		if cap > 0:
 			capacity += cap
 			var origin := str(plane.get("hex", ""))
 			if origin != "" and not origins.has(origin):
 				origins.append(origin)
 	var load := 0.0
-	var has_combat_cargo := false
 	for raw_item: Variant in cargo:
 		if not (raw_item is Dictionary):
 			return Result.failure(_code(context, "air-cargo"), "货物格式无效")
@@ -413,18 +509,155 @@ static func _validate_cargo(context: Dictionary, kind: String, plane_ids: Array,
 			return Result.failure(_code(context, "air-cargo"), "只能装载本方地面战斗单位或补给")
 		if not origins.has(str(unit.get("hex", ""))):
 			return Result.failure(_code(context, "air-cargo"), "货物须与运输机位于同一出发格")
-		has_combat_cargo = true
-		load += maxf(1.0, float(unit.get("printedRe", 1.0)))
-	if capacity <= 0 or load > capacity + 0.001:
-		return Result.failure(_code(context, "air-cargo"), "货物超过运输机容量（%.2f / %.2f）" % [load, capacity])
+		load += maxf(1.0, _to_float(unit.get("printedRe", 1.0)))
+	var after_flak := bool(options.get("afterFlak", false))
+	var limit := capacity
+	if after_flak:
+		# §14.4g：取整有利于货物存活（1T 降到 1/2T 时 1T 仍可存活）。
+		limit = float(int(ceil(capacity - 0.000001)))
+	var destroyed: Array = []
+	var kept: Array = cargo.duplicate(true)
+	if capacity <= 0 or load > limit + 0.001:
+		if not after_flak:
+			return Result.failure(_code(context, "air-cargo"), "货物超过运输机容量（%.2f / %.2f）" % [load, capacity])
+		var reduced := _apply_flak_cargo_losses(state, kept, load, limit, options)
+		if not reduced.ok:
+			return reduced
+		kept = _array(reduced.value.get("cargo", []))
+		destroyed = _array(reduced.value.get("destroyed", []))
+		load = float(reduced.value.get("load", 0.0))
+	var has_combat_cargo := false
+	for raw_item: Variant in kept:
+		if raw_item is Dictionary and (raw_item as Dictionary).has("unitId"):
+			has_combat_cargo = true
 	if kind == "air-drop" and has_combat_cargo:
+		if str(state.get("phase", "")) != Phase.MOVEMENT:
+			return Result.failure(_code(context, "air-phase"), "14.10b：战斗单位空投只能在移动阶段执行")
 		var turn := int(context.get("turn", state.get("turn", 1)))
-		if not airdrop_ready(state, side, target, turn):
-			return Result.failure(_code(context, "airdrop-plan"), "空投战斗单位须提前两回合登记投放计划（14.10b）")
-	return Result.success({"capacity": capacity, "load": load})
+		for raw_item: Variant in kept:
+			if not (raw_item is Dictionary) or not (raw_item as Dictionary).has("unitId"):
+				continue
+			var uid := str((raw_item as Dictionary).get("unitId", ""))
+			if not airdrop_ready(state, side, target, uid, turn):
+				return Result.failure(_code(context, "airdrop-plan"),
+					"空投战斗单位须提前两回合在整备阶段登记对应单位与目标格的投放计划（14.10b）")
+	return Result.success({"capacity": capacity, "limit": limit, "load": load,
+		"cargo": kept, "destroyed": destroyed})
 
 
-static func _deploy_cargo(work: Dictionary, cargo: Array, target: String, side: String,
+static func _apply_flak_cargo_losses(state: Dictionary, cargo: Array, load: float, limit: float,
+		options: Dictionary) -> Dictionary:
+	var kept: Array = cargo.duplicate(true)
+	var destroyed: Array = []
+	var requested := _array(options.get("cargoLosses", []))
+	if not requested.is_empty():
+		for raw_req: Variant in requested:
+			var req: Dictionary = raw_req if raw_req is Dictionary else {}
+			var uid := str(req.get("unitId", raw_req if raw_req is String else ""))
+			if uid != "":
+				for index in range(kept.size() - 1, -1, -1):
+					var row: Dictionary = kept[index]
+					if str(row.get("unitId", "")) == uid:
+						destroyed.append(row.duplicate(true))
+						kept.remove_at(index)
+			elif req.has("tokens"):
+				var want := int(req.get("tokens", 0))
+				var left := maxi(0, want)
+				for index in range(kept.size() - 1, -1, -1):
+					if left <= 0:
+						break
+					var row: Dictionary = kept[index]
+					if not row.has("tokens"):
+						continue
+					var have := int(row.get("tokens", 0))
+					var take := mini(have, left)
+					if take <= 0:
+						continue
+					destroyed.append({"tokens": take})
+					left -= take
+					if have - take > 0:
+						row["tokens"] = have - take
+					else:
+						kept.remove_at(index)
+		var remaining := 0.0
+		for row: Dictionary in kept:
+			remaining += _cargo_item_load(state, row)
+		if remaining > limit + 0.001:
+			return Result.failure("series:air-cargo",
+				"14.4g：防空后货载仍超过容量（%.2f / %.2f），须选择销毁超量货物" % [remaining, limit])
+		return Result.success({"cargo": kept, "destroyed": destroyed, "load": remaining})
+	var excess := load - limit
+	for index in range(kept.size() - 1, -1, -1):
+		if excess <= 0.001:
+			break
+		var row: Dictionary = kept[index]
+		if row.has("tokens"):
+			var have := int(row.get("tokens", 0))
+			var take := mini(have, int(ceil(excess - 0.000001)))
+			if take <= 0:
+				continue
+			destroyed.append({"tokens": take})
+			excess -= float(take)
+			if have - take > 0:
+				row["tokens"] = have - take
+			else:
+				kept.remove_at(index)
+		else:
+			destroyed.append(row.duplicate(true))
+			excess -= _cargo_item_load(state, row)
+			kept.remove_at(index)
+	if excess > 0.001:
+		return Result.failure("series:air-cargo", "14.4g：防空后货载超过容量且无法销毁")
+	var remaining := 0.0
+	for row: Dictionary in kept:
+		remaining += _cargo_item_load(state, row)
+	return Result.success({"cargo": kept, "destroyed": destroyed, "load": remaining})
+
+
+static func _destroy_cargo_in_work(work: Dictionary, losses: Array, side: String, touched: Dictionary) -> void:
+	var units: Dictionary = _dict(work.get("units", {}))
+	var pile: Array = _array(work.get("deadPile", [])).duplicate(true)
+	for raw: Variant in losses:
+		if not (raw is Dictionary):
+			continue
+		var item: Dictionary = raw
+		var uid := str(item.get("unitId", ""))
+		if uid == "" or not units.has(uid) or not (units.get(uid) is Dictionary):
+			continue
+		var unit: Dictionary = units[uid]
+		pile.append(unit.duplicate(true))
+		units.erase(uid)
+		touched[uid] = true
+	work["units"] = units
+	work["deadPile"] = pile
+
+
+static func _consume_drop_plans(work: Dictionary, side: String, cargo: Array, cargo_losses: Array) -> void:
+	var units_used: Array = []
+	for raw: Variant in cargo:
+		if raw is Dictionary and str((raw as Dictionary).get("unitId", "")) != "":
+			units_used.append(str((raw as Dictionary).get("unitId", "")))
+	for raw: Variant in cargo_losses:
+		if raw is Dictionary and str((raw as Dictionary).get("unitId", "")) != "":
+			units_used.append(str((raw as Dictionary).get("unitId", "")))
+	if units_used.is_empty():
+		return
+	var plans := _plans_copy(work)
+	if not (plans.get(side, []) is Array):
+		return
+	var kept: Array = []
+	for row: Variant in (plans.get(side, []) as Array):
+		if row is Dictionary and units_used.has(str((row as Dictionary).get("unitId", ""))):
+			continue
+		kept.append(row)
+	if kept.is_empty():
+		plans.erase(side)
+	else:
+		plans[side] = kept
+	work["airDropPlans"] = plans
+
+
+static func _deploy_cargo(context: Dictionary, work: Dictionary, cargo: Array, target: String, side: String,
 		touched: Dictionary, options: Dictionary, unconditional: bool) -> Dictionary:
 	var deployed: Array = []
 	var destroyed: Array = []
@@ -434,6 +667,10 @@ static func _deploy_cargo(work: Dictionary, cargo: Array, target: String, side: 
 	var closed := bool(options.get("closed", false))
 	var glider := bool(options.get("glider", false))
 	var terrain_drm := int(options.get("optionalTerrainDrm", 0))
+	var side_drm := 0
+	var side_cb := _callable(context, "airdropSideDrm")
+	if side_cb.is_valid():
+		side_drm = int(side_cb.call(side))
 	for raw_item: Variant in cargo:
 		if not (raw_item is Dictionary):
 			continue
@@ -442,21 +679,25 @@ static func _deploy_cargo(work: Dictionary, cargo: Array, target: String, side: 
 		var row := {"item": item.duplicate(true)}
 		if not unconditional:
 			var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 2)
-			var faces: Array = _array(_dict(_dict(rolled.value).get("value", {})).get("faces", []))
-			if not rolled.ok or faces.size() < 2:
+			if not rolled.ok:
 				success = false
 				row["success"] = false
 			else:
-				work["rng"] = rolled.value.get("rng", work.get("rng", {}))
-				var total := int(faces[0]) + int(faces[1])
-				var threshold := Missions.air_transport_threshold(friendly, closed)
-				var checked := Missions.air_transport_success(total, friendly, closed,
-					side == "soviet", glider, terrain_drm)
-				success = bool(checked.success)
-				row["dice"] = faces
-				row["threshold"] = threshold
-				row["modified"] = checked.modified
-				row["success"] = success
+				var faces: Array = _array(_dict(rolled.value.get("value", {})).get("faces", []))
+				if faces.size() < 2:
+					success = false
+					row["success"] = false
+				else:
+					work["rng"] = rolled.value.get("rng", work.get("rng", {}))
+					var total := int(faces[0]) + int(faces[1])
+					var threshold := Missions.air_transport_threshold(friendly, closed)
+					var checked := Missions.air_transport_success(total, friendly, closed,
+						side_drm, glider, terrain_drm)
+					success = bool(checked.success)
+					row["dice"] = faces
+					row["threshold"] = threshold
+					row["modified"] = checked.modified
+					row["success"] = success
 		if item.has("tokens"):
 			var tokens := int(item.get("tokens", 0))
 			if success:

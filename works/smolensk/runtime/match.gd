@@ -542,7 +542,6 @@ func advance() -> Dictionary:
 	var single_turn := bool(scenario.scenario.get("singlePlayerTurn", false))
 	var leaving_phase: String = state.phase
 	var leaving_actor: String = actor()
-	state["axisUnitMoved"] = false
 	if state.phase == Phase.REINFORCEMENT:
 		var b_side: String = actor()
 		if int(state.get("replSupplyPending", {}).get(b_side, 0)) > 0:
@@ -585,6 +584,8 @@ func advance() -> Dictionary:
 	var transition := TurnMachine.advance(cursor, actor(), single, single)
 	if not transition.ok:
 		return transition
+	# 专规 3.5：只有在全部阶段校验通过并真正离开后才清“本阶段已移动”，失败时保留原值。
+	state["axisUnitMoved"] = false
 	if transition.value.kind == "turn-end":
 		state.turn = int(state.get("turn", 1)) + 1
 		var total_turns := int(scenario.manifest.data.get("turns", scenario.turnDates.size()))
@@ -730,38 +731,93 @@ func _apply_barrage_code(code: String, target: String, enemy: String, kind := "a
 	return Result.success(applied.value.report)
 
 
-## §14.10b：空投战斗单位须提前两回合登记目标格；补给空投无需计划。
-func plan_airdrop(target: String) -> Dictionary:
+## §14.10b：空投战斗单位须在飞机整备阶段登记，绑定具体单位、目标格与指定回合；补给空投无需计划。
+func plan_airdrop(target: String, unit_id := "") -> Dictionary:
 	if state.outcome != "":
 		return Result.failure("smolensk:outcome", "对局已结束")
-	if target == "":
-		return Result.failure("smolensk:airdrop-plan", "须先选择目标格")
+	if target == "" or unit_id == "":
+		return Result.failure("smolensk:airdrop-plan", "须先选择目标格与空投战斗单位")
 	var side: String = actor()
 	var turn := int(state.get("turn", 1))
-	var planned := AirMissionActions.plan_airdrop(state, side, target, turn)
+	var planned := AirMissionActions.plan_airdrop(state, side, unit_id, target, turn)
 	if not planned.ok:
 		return planned
 	_apply_action_patch({"stateSets": {"airDropPlans": planned.value.airDropPlans}})
-	_log("%s 空投计划：%s（第 %d 回合可执行，14.10b）" % [side, target, int(planned.value.readyTurn)])
+	var unit: Dictionary = state.units.get(unit_id, {})
+	_log("%s 空投计划：%s → %s（第 %d 回合可执行，14.10b）" % [
+		side, str(unit.get("name", unit_id)), target, int(planned.value.readyTurn)])
 	return Result.success(planned.value)
 
 
-func airdrop_ready(target: String) -> bool:
-	return AirMissionActions.airdrop_ready(state, actor(), target, int(state.get("turn", 1)))
+func cancel_airdrop(unit_id := "") -> Dictionary:
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	var cancelled := AirMissionActions.cancel_airdrop(state, actor(), unit_id)
+	if not cancelled.ok:
+		return cancelled
+	_apply_action_patch({"stateSets": {"airDropPlans": cancelled.value.airDropPlans}})
+	_log("%s 取消空投计划（%s，14.10c）" % [actor(), unit_id if unit_id != "" else "全部"])
+	return Result.success(cancelled.value)
+
+
+func delay_airdrop(unit_id := "") -> Dictionary:
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	var delayed := AirMissionActions.delay_airdrop(state, actor(), unit_id, int(state.get("turn", 1)))
+	if not delayed.ok:
+		return delayed
+	_apply_action_patch({"stateSets": {"airDropPlans": delayed.value.airDropPlans}})
+	_log("%s 推迟空投计划至下一回合（%s，14.10c）" % [actor(), unit_id if unit_id != "" else "全部"])
+	return Result.success(delayed.value)
+
+
+func airdrop_ready(target: String, unit_id: String = "") -> bool:
+	return AirMissionActions.airdrop_ready(state, actor(), target, unit_id, int(state.get("turn", 1)))
 
 
 func execute_air_mission(kind: String, plane_ids: Array, target: String, options := {}) -> Dictionary:
 	var context := AirPlanning.context(self)
 	context.merge(_action_context(), true)
-	var executed := AirMissionActions.execute(context, kind, plane_ids, target, "", options)
+	var declared := AirMissionActions.plan(context, kind, plane_ids, target)
+	if not declared.ok:
+		return declared
+	# §14.2f：先 E 防空，再 F 执行任务；防空造成的步损/消灭立即影响后续任务。
+	var flak := AirMissionActions.resolve_flak(context, kind, plane_ids, target, options)
+	if not flak.ok:
+		return flak
+	var flak_report: Dictionary = flak.value.get("report", {})
+	var flak_applied := bool(flak_report.get("applies", false))
+	var before_flak: Dictionary = state.duplicate(true) if flak_applied else {}
+	if flak_applied:
+		_apply_action_patch(flak.value.get("patch", {}))
+	context = AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var surviving: Array = []
+	for raw_id: Variant in plane_ids:
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {})
+		if not unit.is_empty() and str(unit.get("kind", "")) == "aircraft" and int(unit.get("steps", 1)) > 0:
+			surviving.append(id)
+	if surviving.is_empty():
+		var aborted := {"kind": kind, "target": target, "planes": [], "code": "flak",
+			"outcome": {"abortedByFlak": true}}
+		if flak_applied:
+			aborted["flak"] = flak_report
+		return Result.success(aborted)
+	var adjusted := options.duplicate(true)
+	if flak_applied and bool(flak_report.get("hit", false)):
+		adjusted["afterFlak"] = true
+	var executed := AirMissionActions.execute(context, kind, surviving, target, "", adjusted)
 	if not executed.ok:
+		# 防空只是任务链中的中间步骤；任务自身校验失败时，连防空步损/骰子/日志一并回滚。
+		if flak_applied:
+			state = before_flak
+			clear_caches()
 		return executed
 	_apply_action_patch(executed.value.patch)
 	var result: Dictionary = executed.value.result
-	var flak := AirMissionActions.resolve_flak(context, kind, plane_ids, target, options)
-	if flak.ok and flak.value.get("report", {}).get("applies", false):
-		_apply_action_patch(flak.value.get("patch", {}))
-		result["flak"] = flak.value.report
+	if flak_applied:
+		result["flak"] = flak_report
 	return Result.success(result)
 
 
@@ -1682,6 +1738,15 @@ func _unit_definition(unit: Dictionary) -> Dictionary:
 	return catalog.groundUnits.get(unit.get("definitionId", ""), {})
 
 
+func _action_opponent_of(side: String) -> String:
+	return Phase.other_side(side)
+
+
+## §14.10d：斯摩棱斯克/OCS 通用空投表对苏军空投 −1；具体阵营规则由作品层注入。
+func _action_airdrop_side_drm(side: String) -> int:
+	return -1 if side == "soviet" else 0
+
+
 func _action_context(extra: Dictionary = {}) -> Dictionary:
 	var supply_cache := {}
 	var ctx := {
@@ -1718,6 +1783,8 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"definitions": catalog.groundUnits,
 		"aircraftDefinitions": catalog.aircraft,
 		"flakContext": Callable(self, "_air_flak_context"),
+		"opponentOf": Callable(self, "_action_opponent_of"),
+		"airdropSideDrm": Callable(self, "_action_airdrop_side_drm"),
 		"consolidationVeto": Callable(self, "_consolidation_veto"),
 		"breakdownPool": Callable(self, "_breakdown_pool_count"),
 		"breakdownTemplate": Callable(self, "_breakdown_template"),
@@ -2120,8 +2187,16 @@ func rail_targets(unit_id: String) -> Array:
 
 func rail_transport(unit_id: String, dest: String) -> Dictionary:
 	var done := _run_action(RailActions.plan_transport(_action_context(), unit_id, dest))
-	if done.ok and state.phase == Phase.MOVEMENT and actor() == "axis":
-		state["axisUnitMoved"] = true
+	if done.ok:
+		if state.phase == Phase.MOVEMENT and actor() == "axis":
+			state["axisUnitMoved"] = true
+		var unit: Dictionary = state.units.get(unit_id, {})
+		if not unit.is_empty():
+			var path: Array = done.value.get("path", [])
+			var entered: Array = path.slice(1) if path.size() > 1 else [dest]
+			for hex: Variant in entered:
+				destroy_construction_on_entry(unit, str(hex))
+		clear_caches()
 	return done
 
 

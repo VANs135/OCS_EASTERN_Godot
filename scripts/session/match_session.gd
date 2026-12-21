@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -202,7 +202,18 @@ func _run(action: Dictionary) -> Dictionary:
 					str(action.get("target", "")))
 		"airdrop-plan":
 			if action.get("hex", "") is String:
-				return _game.plan_airdrop(str(action.get("hex", "")))
+				var plan_unit := str(action.get("unitId", ""))
+				if plan_unit == "" and action.get("unitIds", []) is Array \
+						and (action.get("unitIds", []) as Array).size() == 1:
+					plan_unit = str((action.get("unitIds", []) as Array)[0])
+				if plan_unit != "":
+					return _game.plan_airdrop(str(action.get("hex", "")), plan_unit)
+		"airdrop-cancel":
+			if action.get("unitId", "") is String:
+				return _game.cancel_airdrop(str(action.get("unitId", "")))
+		"airdrop-delay":
+			if action.get("unitId", "") is String:
+				return _game.delay_airdrop(str(action.get("unitId", "")))
 		"artillery-barrage":
 			if _is_string_list(action.get("units", [])):
 				var barrage_options: Dictionary = action.get("options", {}) if action.get("options", {}) is Dictionary else {}

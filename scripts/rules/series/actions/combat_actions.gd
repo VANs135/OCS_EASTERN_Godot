@@ -19,7 +19,7 @@ const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
 const Overrun := preload("res://scripts/rules/series/overrun.gd")
 
 const COMBAT_LINE_ORDER := ["Open", "Close", "Very Close", "Extr Close"]
-const RESOLUTION_STATE_KEYS := ["pending", "attacked", "deadPile", "control", "dumps", "rng", "airBases"]
+const RESOLUTION_STATE_KEYS := ["pending", "attacked", "deadPile", "control", "dumps", "rng", "airBases", "hedgehogs"]
 
 
 static func can_attack(context: Dictionary, unit: Dictionary, target: String) -> bool:
@@ -176,13 +176,14 @@ static func choose_terrain(context: Dictionary, ids: Array, hex: String, defense
 	var terrains: Array = _array(cell.get("terrainsPresent", []))
 	if not terrains.has(defender_terrain):
 		return Result.failure(_code(context, "combat-terrain"), "守方地形须为防御格内地形")
-	for raw_origin: Variant in attacker_terrains:
-		var origin := str(raw_origin)
-		var choice := str(attacker_terrains[raw_origin])
-		if not terrains.has(choice) and _river_key(context, origin, hex, choice) == "":
-			return Result.failure(_code(context, "combat-terrain"), "进攻地形须为防御格地形或所跨格边地形")
+	var attacker_choices := _dict(attacker_terrains)
+	var origins := _attacker_origins(setup)
+	for origin: String in origins:
+		var choice := str(attacker_choices.get(origin, ""))
+		if choice == "" or (not terrains.has(choice) and _river_key(context, origin, hex, choice) == ""):
+			return Result.failure(_code(context, "combat-terrain"), "每支攻方来向都须在格内地形与所跨格边河流中二选一（9.4b）")
 	var computed := strengths(context, setup, defense_supplied,
-		{"defender": defender_terrain, "attackers": attacker_terrains})
+		{"defender": defender_terrain, "attackers": attacker_choices})
 	if computed.has("error"):
 		return Result.failure(_code(context, "combat-terrain"), "无效的战斗地形选择")
 	return Result.success({"attack": computed.attack, "defense": computed.defense,
@@ -223,6 +224,14 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 		return table
 	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty()
 	var choices := {"defender": defender_terrain, "attackers": attacker_terrains}
+	if not attacker_terrains.is_empty():
+		var board := Support.board_of(context)
+		var cell := _dict(_dict(board.get("cells", {})).get(hex, {}))
+		var terrains: Array = _array(cell.get("terrainsPresent", []))
+		for origin: String in _attacker_origins(setup):
+			var choice := str(attacker_terrains.get(origin, ""))
+			if choice == "" or (not terrains.has(choice) and _river_key(context, origin, hex, choice) == ""):
+				return Result.failure(_code(context, "combat-terrain"), "每支攻方来向都须在格内地形与所跨格边河流中二选一（9.4b）")
 	var computed := strengths(context, setup, defense_paid, choices)
 	if computed.has("error"):
 		return Result.failure(_code(context, "combat-terrain"), "无效的战斗地形选择")
@@ -363,12 +372,13 @@ static func settle(context: Dictionary, attacking_losses: int, defending_losses:
 	var resolution := {"battle": battle, "attackerRetreated": has_attacker_retreat,
 		"unmetOptions": _dict(atk.value).get("unmetOptions", 0), "queue": queues}
 	var logs: Array = []
-	var applied := _next_retreat_work(context, work, resolution, choose_retreat, touched, logs)
+	var entry_events: Array = []
+	var applied := _next_retreat_work(context, work, resolution, choose_retreat, touched, logs, entry_events)
 	if not applied.ok:
 		return applied
 	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
 	patch.logs = logs
-	return Result.success({"patch": patch})
+	return Result.success({"patch": patch, "entryEvents": entry_events})
 
 
 static func choose_retreat_path(context: Dictionary, path: Array) -> Dictionary:
@@ -381,7 +391,8 @@ static func choose_retreat_path(context: Dictionary, path: Array) -> Dictionary:
 	var work_pending: Dictionary = _dict(work.get("pending", {}))
 	var resolution: Dictionary = _dict(work_pending.get("resolution", {})).duplicate(true)
 	var unit_id := str(work_pending.get("unitId", ""))
-	var applied := _apply_retreat_work(context, work, unit_id, path, touched)
+	var entry_events: Array = []
+	var applied := _apply_retreat_work(context, work, unit_id, path, touched, entry_events)
 	if not applied.ok:
 		return applied
 	var queue: Array = _array(resolution.get("queue", [])).duplicate(true)
@@ -389,12 +400,12 @@ static func choose_retreat_path(context: Dictionary, path: Array) -> Dictionary:
 		queue.pop_front()
 	resolution["queue"] = queue
 	var logs: Array = []
-	var next := _next_retreat_work(context, work, resolution, true, touched, logs)
+	var next := _next_retreat_work(context, work, resolution, true, touched, logs, entry_events)
 	if not next.ok:
 		return next
 	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
 	patch.logs = logs
-	return Result.success({"patch": patch})
+	return Result.success({"patch": patch, "entryEvents": entry_events})
 
 
 static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
@@ -414,7 +425,7 @@ static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
 	for id: String in normalized:
 		if Support.unit_by_id(work, id).is_empty():
 			return Result.failure(_code(context, "combat-advance"), "所选单位无推进资格")
-		var arrived := _arrive_work(context, work, id, str(pending.get("hex", "")), touched)
+		var arrived := _arrive_work(context, work, id, str(pending.get("hex", "")), touched, "advance")
 		if not arrived.ok:
 			return arrived
 	work["pending"] = {}
@@ -424,7 +435,7 @@ static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
 
 
 static func _next_retreat_work(context: Dictionary, work: Dictionary, resolution: Dictionary,
-		interactive: bool, touched: Dictionary, logs: Array) -> Dictionary:
+		interactive: bool, touched: Dictionary, logs: Array, entry_events: Array = []) -> Dictionary:
 	var queue: Array = _array(resolution.get("queue", []))
 	while not queue.is_empty():
 		var task: Dictionary = _dict(queue[0])
@@ -449,7 +460,7 @@ static func _next_retreat_work(context: Dictionary, work: Dictionary, resolution
 				"routes": routes, "resolution": resolution}
 			return Result.success({})
 		else:
-			var applied := _apply_retreat_work(context, work, unit_id, routes[0], touched)
+			var applied := _apply_retreat_work(context, work, unit_id, routes[0], touched, entry_events)
 			if not applied.ok:
 				return applied
 			queue.pop_front()
@@ -551,10 +562,10 @@ static func _disorganize_work(work: Dictionary, hex: String, side: String, touch
 
 
 static func _arrive_work(context: Dictionary, work: Dictionary, unit_id: String, hex: String,
-		touched: Dictionary) -> Dictionary:
+		touched: Dictionary, arrival_kind := "move") -> Dictionary:
 	var work_context: Dictionary = context.duplicate()
 	work_context["state"] = work
-	var planned := MovementActions.plan_arrive(work_context, unit_id, hex)
+	var planned := MovementActions.plan_arrive(work_context, unit_id, hex, arrival_kind)
 	if planned.ok:
 		Support.apply_patch_to_work(work, planned.value.patch)
 		touched[unit_id] = true
@@ -567,17 +578,20 @@ static func _arrive_work(context: Dictionary, work: Dictionary, unit_id: String,
 
 
 static func _apply_retreat_work(context: Dictionary, work: Dictionary, unit_id: String, route: Array,
-		touched: Dictionary) -> Dictionary:
+		touched: Dictionary, entry_events: Array = []) -> Dictionary:
 	var neighbors: Dictionary = _dict(Support.board_of(context).get("neighbors", {}))
 	for index: int in range(1, route.size()):
 		var to := str(route[index])
 		var unit := Support.unit_by_id(work, unit_id)
 		if unit.is_empty():
 			break
-		var enemy_zoc := Zoc.enemy_zoc(_dict(work.get("units", {})), str(unit.get("side", "")), neighbors)
-		var arrived := _arrive_work(context, work, unit_id, to, touched)
+		var entered_side := str(unit.get("side", ""))
+		var entered_combat := bool(unit.get("combat", false))
+		var enemy_zoc := Zoc.enemy_zoc(_dict(work.get("units", {})), entered_side, neighbors)
+		var arrived := _arrive_work(context, work, unit_id, to, touched, "retreat")
 		if not arrived.ok:
 			return arrived
+		entry_events.append({"unitId": unit_id, "hex": to, "side": entered_side, "combat": entered_combat})
 		unit = Support.unit_by_id(work, unit_id)
 		if unit.is_empty():
 			break
@@ -686,14 +700,11 @@ static func _strength(context: Dictionary, unit: Dictionary, feature: String, he
 			terrain_mult = _multiplier(_dict(_dict(_dict(
 				_dict(features.get(terrain_choice, {})).get("attack", {})).get(combat_class, {}))), true)
 	else:
+		# §9.4b：未提供来向选择时只取防御格格内地形，绝不与格边河流倍率累计。
 		var feature_row: Dictionary = _dict(features.get(feature, {}))
 		var attack_table: Dictionary = _dict(feature_row.get("attack", {}))
 		var row: Dictionary = _dict(attack_table.get(combat_class, {}))
 		terrain_mult = _multiplier(row, attacking)
-		if attacking:
-			var river_key := _river_key(context, str(unit.get("hex", "")), hex, "")
-			if river_key != "":
-				terrain_mult *= _river_multiplier(context, combat_class, river_key)
 	if attacking:
 		terrain_mult = CombatTerrain.anti_tank_factor(terrain_mult, _anti_tank(context, unit), defender_at)
 	var printed := 0.0 if unit.get("bracketed", false) else float(face.get("attack", 0))
@@ -721,6 +732,15 @@ static func _river_multiplier(context: Dictionary, combat_class: String, river: 
 	var name := str({"minor": "Minor River", "major": "Major River", "lake": "Lake/Blocked"}.get(river, ""))
 	var attack := _dict(_dict(_dict(board.get("features", {})).get(name, {})).get("attack", {}))
 	return _multiplier(_dict(attack.get(combat_class, {})), true)
+
+
+static func _attacker_origins(setup: Dictionary) -> Array:
+	var origins: Array = []
+	for unit: Dictionary in _array(setup.get("attackers", [])):
+		var origin := str(unit.get("hex", ""))
+		if origin != "" and not origins.has(origin):
+			origins.append(origin)
+	return origins
 
 
 ## §9.4e：单位反坦克等级 0/1/2（none/light/heavy）；作品可经 context.antiTankLevel 回调注入。

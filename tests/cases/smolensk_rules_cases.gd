@@ -109,7 +109,7 @@ static func _map(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 
 static func _soviet(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 	var mission := {"side": "soviet", "kind": "hip_shoot", "phase": "movement", "airWeather": "normal"}
-	cmp.call(_veto_code(work, "airMission", mission), "smolensk:soviet-hip-shoot", "斯摩棱斯克 §2.2a · 苏军低空突袭")
+	cmp.call(_veto_code(work, "airMission", mission), "smolensk:soviet-hip-shoot", "斯摩棱斯克 §2.2a · 苏军低空扫射")
 	mission.kind = "air_drop"
 	mission["requiresPlan"] = true
 	cmp.call(_veto_code(work, "airMission", mission), "smolensk:soviet-airborne", "斯摩棱斯克 §2.2b · 苏军计划空降")
@@ -124,7 +124,7 @@ static func _soviet(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 	mission.kind = "hip_shoot"
 	cmp.call(_veto_code(work, "airMission", mission), "smolensk:limited-flight", "斯摩棱斯克 §3.2a · 轴军天气限制")
 	mission.airWeather = "normal"
-	cmp.call(_veto_code(work, "airMission", mission), "", "斯摩棱斯克 §3.2a · 轴军晴天可低空突袭")
+	cmp.call(_veto_code(work, "airMission", mission), "", "斯摩棱斯克 §3.2a · 轴军晴天可低空扫射")
 	cmp.call(Soviet.aircraft_steps("soviet", ["early_sturmovik_one_step"], 2), 1, "斯摩棱斯克 §2.2c · IL.2 上限")
 	var stack := [{"id": "inf"}, {"id": "border", "abilities": ["nkvd_border_forced_roll"]}]
 	cmp.call(_veto_code(work, "defenderArChoice", {"defenders": stack, "chosenId": "inf"}),

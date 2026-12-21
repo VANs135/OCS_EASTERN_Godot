@@ -198,6 +198,8 @@ static func is_source(context: Dictionary, hex: String, side: String) -> bool:
 	return false
 
 
+
+
 static func distance_between(context: Dictionary, a: String, b: String) -> int:
 	var callable: Variant = board_of(context).get("distance", null)
 	if callable is Callable and (callable as Callable).is_valid():

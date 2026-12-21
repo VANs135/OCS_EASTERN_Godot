@@ -97,6 +97,428 @@ static func run(ctx: Dictionary) -> void:
 	_formation_draw_work(expect, compare)
 	_early_victory_work(expect, compare)
 	_special_entry_work(expect, compare)
+	_review_fixes_work(expect, compare)
+	_review_atomic_and_retreat_work(expect, compare)
+
+
+## 本轮 8 条 review finding 中作品层/实盘链路回归：3.5 建造标记入格销毁、3.5 axisUnitMoved 校验失败保留、14.2f 防空先于任务。
+static func _review_fixes_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "回归 #111 需剧本1开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.board.construction_bridges.clear()
+	game.state["constructionMarkers"] = 3
+	game.state["constructionPlacements"] = []
+	game.state["axisUnitMoved"] = false
+	var src := "05.27"
+	var dest := "19.28"
+	# 撤退进入：苏方战斗单位沿合法撤退路径进入含建造标记的格即销毁。
+	var retreat_src := dest
+	var retreat_dest := ""
+	for raw_next: Variant in game.board.neighbors_of(retreat_src):
+		var next := str(raw_next)
+		if game.board.area.has(next):
+			retreat_dest = next
+			break
+	expect.call(retreat_dest != "", "回归 #111 目标格存在邻格供撤退测试")
+	if retreat_dest != "":
+		game.state.units["build-retreat"] = {"id": "build-retreat", "definitionId": "", "name": "Pionier",
+			"kind": "ground", "side": "axis", "hex": retreat_dest, "combat": true, "attackCapable": true,
+			"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true, "allowance": 4.0,
+			"mobility": "leg", "printedRe": 1.0, "printedSteps": 2, "steps": 2,
+			"ability": ["engineer"], "abilities": []}
+		var placed: Dictionary = game.place_construction_marker(retreat_dest, "bridge")
+		expect.call(placed.ok, "回归 #111 可放置待测桥梁标记 %s" % placed.get("errorMessage", ""))
+		game.state.units.clear()
+		game.state.units["retreat-sov"] = {"id": "retreat-sov", "definitionId": "", "name": "Rifle",
+			"kind": "ground", "side": "soviet", "hex": retreat_src, "combat": true, "attackCapable": true,
+			"mode": "combat", "moveMode": false, "disorganized": false, "steps": 2, "stepsLost": 0,
+			"printedRe": 1.0, "printedSteps": 2, "printedStepsTotal": 2, "allowance": 4.0, "mobility": "leg"}
+		game.state.phase = Phase.COMBAT
+		game.state.phasing = "soviet"
+		var route := [retreat_src, retreat_dest]
+		game.state.pending = {"kind": "retreat", "hex": retreat_dest, "unitId": "retreat-sov",
+			"routes": [route], "resolution": {"queue": []}}
+		if _has_construction(game, retreat_dest):
+			var routed: Dictionary = LandCombat.choose_retreat_path(game, route)
+			expect.call(routed.ok, "回归 #111 撤退选路成功 %s" % routed.get("errorMessage", ""))
+			if routed.ok:
+				expect.call(not _has_construction(game, retreat_dest),
+					"回归 #111 撤退进入格内轴方建造标记被苏军摧毁")
+	game.state.pending = {}
+	game.state.units.clear()
+	# 铁路运输进入：苏军战斗单位铁路运抵含建造标记格即销毁。
+	game.board.construction_bridges.clear()
+	game.state["constructionPlacements"] = []
+	game.state["constructionMarkers"] = 3
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state["axisUnitMoved"] = false
+	game.state.units["build-rail"] = {"id": "build-rail", "definitionId": "", "name": "Pionier",
+		"kind": "ground", "side": "axis", "hex": dest, "combat": true, "attackCapable": true,
+		"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true, "allowance": 4.0,
+		"mobility": "leg", "printedRe": 1.0, "printedSteps": 2, "steps": 2,
+		"ability": ["engineer"], "abilities": []}
+	var placed_rail: Dictionary = game.place_construction_marker(dest, "bridge")
+	expect.call(placed_rail.ok, "回归 #111 铁路测试放置桥梁标记 %s" % placed_rail.get("errorMessage", ""))
+	game.state.units.clear()
+	game.state.convertedRailEdges.clear()
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "soviet"
+	game.state.railCapRemaining["soviet"] = 20.0
+	game.state.units["rail-sov"] = {"id": "rail-sov", "definitionId": "", "name": "Rifle",
+		"kind": "ground", "side": "soviet", "hex": src, "combat": true, "attackCapable": true,
+		"mode": "move", "moveMode": true, "disorganized": false, "fueled": true, "steps": 2,
+		"stepsLost": 0, "printedRe": 1.0, "printedSteps": 2, "allowance": 10.0, "mobility": "leg"}
+	if _has_construction(game, dest):
+		var railed: Dictionary = game.rail_transport("rail-sov", dest)
+		expect.call(railed.ok, "回归 #111 苏军铁路运输可运抵目标格 %s" % railed.get("errorMessage", ""))
+		if railed.ok:
+			expect.call(not _has_construction(game, dest),
+				"回归 #111 铁路运输入格同样按专规 3.5 摧毁建造标记")
+
+	# #113 专规 3.5：阶段校验失败时不得提前清 axisUnitMoved，成功离开阶段才清。
+	game.state.units.clear()
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state["replSupplyPending"] = {"axis": 1, "soviet": 0}
+	game.state["axisUnitMoved"] = true
+	var blocked: Dictionary = game.advance()
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "smolensk:supply-pending",
+		"回归 #113 未放置可变增援 SP 时离开增援阶段失败")
+	compare.call(bool(game.state.get("axisUnitMoved", false)), true,
+		"回归 #113 校验失败保留 axisUnitMoved=true，仍禁止放建造标记")
+	game.state["replSupplyPending"] = {"axis": 0, "soviet": 0}
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state["axisUnitMoved"] = true
+	var moved_on: Dictionary = game.advance()
+	expect.call(moved_on.ok, "回归 #113 清空单位后移动阶段可正常离开 %s" % moved_on.get("errorMessage", ""))
+	if moved_on.ok:
+		compare.call(bool(game.state.get("axisUnitMoved", false)), false,
+			"回归 #113 成功离开阶段后才清 axisUnitMoved")
+
+	# #109 14.2f/14.4f：防空先结算；击毁唯一飞机后任务中止，不放置运输破坏标记。
+	var air_game: RefCounted = Match.start(1977, "01-smolensk-campaign").value
+	air_game.state.setupFinished = true
+	air_game.state.setupSide = ""
+	air_game.state.phase = Phase.MOVEMENT
+	air_game.state.phasing = "axis"
+	air_game.state.pending = {}
+	air_game.state.outcome = ""
+	air_game.state.spent = {}
+	air_game.state.units.clear()
+	air_game.state.airBases.clear()
+	air_game.state.dumps.clear()
+	air_game.state.markers.clear()
+	var target_hex := ""
+	for raw_hex: Variant in air_game.board.area.keys():
+		var hex := str(raw_hex)
+		for raw_next: Variant in air_game.board.neighbors_of(hex):
+			if air_game.board.edge_of(hex, str(raw_next)).get("rail", false):
+				target_hex = hex
+				break
+		if target_hex != "":
+			break
+	expect.call(target_hex != "", "回归 #109 地图上存在铁路邻接格可作运输破坏目标")
+	if target_hex != "":
+		air_game.catalog.aircraft["test-tb"] = {"id": "test-tb", "name": "Test Bomber",
+			"aircraftType": "B", "rangeHexes": 60, "barrageStrength": 1.0, "airCombatRating": 0,
+			"transportCapacity": 0, "airAbilities": {"canBarrage": true}}
+		air_game.state.units["tb1"] = {"id": "tb1", "definitionId": "test-tb", "name": "Test Bomber",
+			"kind": "aircraft", "side": "axis", "hex": "05.27", "active": true, "steps": 1,
+			"stepsLost": 0, "reduced": false}
+		air_game.state.units["enemy-hq"] = {"id": "enemy-hq", "definitionId": "", "name": "HQ",
+			"kind": "hq", "side": "soviet", "hex": target_hex, "combat": false, "steps": 1}
+		air_game.state.airBases.append({"side": "soviet", "hex": target_hex, "level": 2, "kind": "hex"})
+		var hit_seed := -1
+		for seed: int in range(1, 200):
+			var probe := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+			if not probe.ok:
+				continue
+			var faces: Array = probe.value.value.faces
+			if int(faces[0]) + int(faces[1]) >= 10:
+				hit_seed = seed
+				break
+		expect.call(hit_seed > 0, "回归 #109 可取得必中防空骰种")
+		if hit_seed > 0:
+			air_game.state.rng = Rng.create_rng_state(hit_seed)
+			var executed: Dictionary = air_game.execute_air_mission("trainbusting", ["tb1"], target_hex,
+				{"inEnemyPatrolZone": true})
+			expect.call(executed.ok, "回归 #109 防空命中后任务链可返回防空中止 %s" % executed.get("errorMessage", ""))
+			if executed.ok:
+				compare.call(bool(executed.value.get("outcome", {}).get("abortedByFlak", false)), true,
+					"回归 #109 唯一飞机被防空击毁后任务中止")
+				expect.call(not air_game.state.units.has("tb1"), "回归 #109 防空击毁飞机立即落盘")
+				var marker_found := false
+				for marker: Variant in air_game.state.markers:
+					if marker is Dictionary and str((marker as Dictionary).get("hex", "")) == target_hex:
+						marker_found = true
+				expect.call(not marker_found, "回归 #109 防空击毁后不再执行任务、不放置运输破坏标记")
+
+
+static func _review_atomic_and_retreat_work(expect: Callable, compare: Callable) -> void:
+	# 14.2f：防空只是任务链中间步；任务校验失败时须整体回滚防空步损、骰子与日志。
+	var air_loaded := Match.start(1977, "01-smolensk-campaign")
+	if not air_loaded.ok:
+		expect.call(false, "回归防空回滚需剧本1开局")
+		return
+	var air_game: RefCounted = air_loaded.value
+	air_game.state.setupFinished = true
+	air_game.state.setupSide = ""
+	air_game.state.phase = Phase.MOVEMENT
+	air_game.state.phasing = "axis"
+	air_game.state.pending = {}
+	air_game.state.outcome = ""
+	air_game.state.spent = {}
+	air_game.state.units.clear()
+	air_game.state.airBases.clear()
+	air_game.state.dumps.clear()
+	air_game.state.markers.clear()
+	air_game.catalog.aircraft["probe-tr"] = {"id": "probe-tr", "name": "Probe Transport",
+		"aircraftType": "T", "rangeHexes": 60, "barrageStrength": 0, "airCombatRating": 0,
+		"transportCapacity": 1, "steps": 2, "airAbilities": {"canAirDrop": true, "canBarrage": false}}
+	air_game.state.units["tp1"] = {"id": "tp1", "definitionId": "probe-tr", "name": "Probe Transport",
+		"kind": "aircraft", "side": "axis", "hex": "05.27", "active": true, "steps": 2,
+		"stepsLost": 0, "reduced": false}
+	air_game.state.units["drop-inf"] = {"id": "drop-inf", "definitionId": "", "name": "Rifle",
+		"kind": "ground", "side": "axis", "hex": "05.27", "combat": true, "steps": 2,
+		"stepsLost": 0, "printedRe": 1.0}
+	var drop_target := ""
+	for raw_next: Variant in air_game.board.neighbors_of("05.27"):
+		if air_game.board.area.has(str(raw_next)):
+			drop_target = str(raw_next)
+			break
+	var hit_seed := -1
+	for seed: int in range(1, 200):
+		var probe := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		if not probe.ok:
+			continue
+		var faces: Array = probe.value.value.faces
+		if int(faces[0]) + int(faces[1]) >= 10:
+			hit_seed = seed
+			break
+	expect.call(drop_target != "" and hit_seed > 0, "回归防空回滚可构造必中巡逻区空投场景")
+	if drop_target != "" and hit_seed > 0:
+		air_game.state.rng = Rng.create_rng_state(hit_seed)
+		var before_atomic := JSON.stringify(air_game.state)
+		var denied: Dictionary = air_game.execute_air_mission("air-drop", ["tp1"], drop_target,
+			{"inEnemyPatrolZone": true, "cargo": [{"unitId": "drop-inf"}]})
+		expect.call(not denied.ok and str(denied.get("errorCode", "")) == "smolensk:airdrop-plan",
+			"回归防空回滚空投未登记计划仍按 14.10b 拒绝")
+		compare.call(JSON.stringify(air_game.state), before_atomic,
+			"回归防空回滚失败后状态（步数/缩编/rng/日志）与调用前完全一致")
+		compare.call(int(air_game.state.units.get("tp1", {}).get("steps", -1)), 2,
+			"回归防空回滚失败后飞机步数保持 2")
+		compare.call(bool(air_game.state.units.get("tp1", {}).get("reduced", true)), false,
+			"回归防空回滚失败后飞机未缩编")
+
+	# 五轮 review：拦截缩编后 Flak 命中使 2RE 货载整件全毁，运输结果仍须落 deadPile 与 cargoLosses。
+	if drop_target != "" and hit_seed > 0:
+		air_game.state.units.clear()
+		air_game.state.airBases.clear()
+		air_game.state.airBases.append({"side": "axis", "hex": drop_target, "level": 1, "kind": "hex"})
+		air_game.catalog.aircraft["probe-tr2"] = {"id": "probe-tr2", "name": "Probe Transport",
+			"aircraftType": "T", "rangeHexes": 60, "barrageStrength": 0, "airCombatRating": 0,
+			"transportCapacity": 1, "transportCapacityBack": 0.5, "steps": 2,
+			"airAbilities": {"canAirDrop": true, "canBarrage": false}}
+		air_game.state.units["tp-hit"] = {"id": "tp-hit", "definitionId": "probe-tr2", "name": "Probe Transport",
+			"kind": "aircraft", "side": "axis", "hex": "05.27", "active": true, "steps": 1,
+			"stepsLost": 1, "reduced": true}
+		air_game.state.units["tp-full"] = {"id": "tp-full", "definitionId": "probe-tr2", "name": "Probe Transport",
+			"kind": "aircraft", "side": "axis", "hex": "05.27", "active": true, "steps": 2,
+			"stepsLost": 0, "reduced": false}
+		air_game.state.units["big-inf"] = {"id": "big-inf", "definitionId": "", "name": "Tk Div",
+			"kind": "ground", "side": "axis", "hex": "05.27", "combat": true, "steps": 2,
+			"stepsLost": 0, "printedRe": 2.0}
+		air_game.state.rng = Rng.create_rng_state(hit_seed)
+		var lost_cargo: Dictionary = air_game.execute_air_mission("transport", ["tp-hit", "tp-full"],
+			drop_target, {"inEnemyPatrolZone": true, "lossIndex": 0, "cargo": [{"unitId": "big-inf"}]})
+		expect.call(lost_cargo.ok, "回归五轮 全货损空运任务成功返回 %s" % lost_cargo.get("errorMessage", ""))
+		if lost_cargo.ok:
+			compare.call(air_game.state.units.has("big-inf"), false,
+				"回归五轮 全货损空运货载单位从盘面移除")
+			var big_dead := false
+			for pile_row: Variant in air_game.state.get("deadPile", []):
+				if pile_row is Dictionary and str((pile_row as Dictionary).get("id", "")) == "big-inf":
+					big_dead = true
+					break
+			expect.call(big_dead, "回归五轮 全货损空运被毁 2RE 单位进入 deadPile")
+			var big_losses: Array = lost_cargo.value.get("outcome", {}).get("cargoLosses", [])
+			compare.call(big_losses.size() == 1 \
+				and str((big_losses[0] as Dictionary).get("unitId", "")) == "big-inf", true,
+				"回归五轮 全货损空运结果回报 cargoLosses")
+
+	# 合法任务仍须先结算防空并保留命中效果（14.2f/14.4f）。
+	var valid_loaded := Match.start(1977, "01-smolensk-campaign")
+	if not valid_loaded.ok:
+		expect.call(false, "回归防空成功路径需剧本1开局")
+		return
+	var valid_game: RefCounted = valid_loaded.value
+	valid_game.state.setupFinished = true
+	valid_game.state.setupSide = ""
+	valid_game.state.phase = Phase.MOVEMENT
+	valid_game.state.phasing = "axis"
+	valid_game.state.pending = {}
+	valid_game.state.outcome = ""
+	valid_game.state.spent = {}
+	valid_game.state.units.clear()
+	valid_game.state.airBases.clear()
+	valid_game.state.dumps.clear()
+	valid_game.state.markers.clear()
+	var rail_target := ""
+	for raw_hex: Variant in valid_game.board.area.keys():
+		var hex := str(raw_hex)
+		for raw_next: Variant in valid_game.board.neighbors_of(hex):
+			if valid_game.board.edge_of(hex, str(raw_next)).get("rail", false):
+				rail_target = hex
+				break
+		if rail_target != "":
+			break
+	expect.call(rail_target != "", "回归防空成功路径存在铁路邻接目标格")
+	if rail_target != "":
+		valid_game.catalog.aircraft["probe-tb"] = {"id": "probe-tb", "name": "Probe Bomber",
+			"aircraftType": "B", "rangeHexes": 60, "barrageStrength": 1.0, "airCombatRating": 0,
+			"transportCapacity": 0, "airAbilities": {"canBarrage": true}}
+		valid_game.state.units["tb2"] = {"id": "tb2", "definitionId": "probe-tb", "name": "Probe Bomber",
+			"kind": "aircraft", "side": "axis", "hex": "05.27", "active": true, "steps": 2,
+			"stepsLost": 0, "reduced": false}
+		valid_game.state.units["probe-hq"] = {"id": "probe-hq", "definitionId": "", "name": "HQ",
+			"kind": "hq", "side": "soviet", "hex": rail_target, "combat": false, "steps": 1}
+		valid_game.state.airBases.append({"side": "soviet", "hex": rail_target, "level": 2, "kind": "hex"})
+		valid_game.state.rng = Rng.create_rng_state(hit_seed if hit_seed > 0 else 1)
+		var valid_result: Dictionary = valid_game.execute_air_mission("trainbusting", ["tb2"], rail_target,
+			{"inEnemyPatrolZone": true})
+		expect.call(valid_result.ok, "回归防空成功路径任务可继续执行 %s" % valid_result.get("errorMessage", ""))
+		if valid_result.ok:
+			compare.call(int(valid_game.state.units.get("tb2", {}).get("steps", -1)), 1,
+				"回归防空成功路径保留防空命中造成的步损")
+			compare.call(bool(valid_game.state.units.get("tb2", {}).get("reduced", false)), true,
+				"回归防空成功路径保留防空命中造成的缩编")
+			expect.call(bool(valid_result.value.get("flak", {}).get("hit", false)),
+				"回归防空成功路径结果回报防空命中")
+			var busted := false
+			for marker: Variant in valid_game.state.markers:
+				if marker is Dictionary and str((marker as Dictionary).get("hex", "")) == rail_target:
+					busted = true
+			expect.call(busted, "回归防空成功路径任务照常落盘运输破坏标记")
+
+	# 专规 3.5：自动结算多格撤退须逐格核对，中途格内的建造标记同样被苏军战斗单位摧毁。
+	var retreat_loaded := Match.start(1977, "01-smolensk-campaign")
+	if not retreat_loaded.ok:
+		expect.call(false, "回归自动多格撤退需剧本1开局")
+		return
+	var rgame: RefCounted = retreat_loaded.value
+	rgame.state.setupFinished = true
+	rgame.state.setupSide = ""
+	rgame.state.phase = Phase.MOVEMENT
+	rgame.state.phasing = "axis"
+	rgame.state.pending = {}
+	rgame.state.outcome = ""
+	rgame.state.spent = {}
+	rgame.state.units.clear()
+	rgame.state.airBases.clear()
+	rgame.state.dumps.clear()
+	rgame.state.markers.clear()
+	rgame.board.construction_bridges.clear()
+	rgame.state["constructionMarkers"] = 10
+	rgame.state["constructionPlacements"] = []
+	rgame.state["axisUnitMoved"] = false
+	var rctx: Dictionary = rgame._action_context()
+	var chain: Array = []
+	for raw_b: Variant in rgame.board.area.keys():
+		var b := str(raw_b)
+		var b_neighbors: Array = rgame.board.neighbors_of(b)
+		for raw_c: Variant in b_neighbors:
+			var c := str(raw_c)
+			if not rgame.board.area.has(c) or ActionSupport.is_source(rctx, c, "axis") \
+					or ActionSupport.move_cost(rctx, b, c, "leg") == null:
+				continue
+			for raw_d: Variant in rgame.board.neighbors_of(c):
+				var d := str(raw_d)
+				if d == b or d == c or not rgame.board.area.has(d) or b_neighbors.has(d) \
+						or ActionSupport.is_source(rctx, d, "axis") \
+						or ActionSupport.move_cost(rctx, c, d, "leg") == null:
+					continue
+				for raw_a: Variant in b_neighbors:
+					var a := str(raw_a)
+					if a != c and a != d:
+						chain = [a, b, c, d]
+						break
+				if not chain.is_empty():
+					break
+			if not chain.is_empty():
+				break
+		if not chain.is_empty():
+			break
+	expect.call(not chain.is_empty(), "回归自动多格撤退可找到合法 2 格撤退链")
+	if not chain.is_empty():
+		var atk_hex := str(chain[0])
+		var def_hex := str(chain[1])
+		for raw_mark: Variant in rgame.board.neighbors_of(def_hex):
+			var mark_hex := str(raw_mark)
+			if not rgame.board.area.has(mark_hex):
+				continue
+			rgame.state.units["mark-dummy"] = {"id": "mark-dummy", "definitionId": "", "name": "Pionier",
+				"kind": "ground", "side": "axis", "hex": mark_hex, "combat": true, "attackCapable": true,
+				"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true,
+				"allowance": 4.0, "mobility": "leg", "printedRe": 1.0, "printedSteps": 2, "steps": 2}
+			var placed: Dictionary = rgame.place_construction_marker(mark_hex, "bridge")
+			expect.call(placed.ok, "回归自动多格撤退在邻格 %s 放置建造标记" % mark_hex)
+			rgame.state.units.erase("mark-dummy")
+		var markers_before: int = (rgame.state.constructionPlacements as Array).size()
+		compare.call(markers_before >= 2, true, "回归自动多格撤退至少放置两枚中途候选标记")
+		rgame.state.phase = Phase.COMBAT
+		rgame.state.phasing = "axis"
+		rgame.state.units["atk-auto"] = {"id": "atk-auto", "definitionId": "", "name": "Motor",
+			"kind": "ground", "side": "axis", "hex": atk_hex, "combat": true, "attackCapable": true,
+			"mode": "combat", "moveMode": false, "disorganized": false, "fueled": true,
+			"allowance": 4.0, "mobility": "leg", "printedRe": 4.0, "printedSteps": 4, "steps": 4,
+			"stepsLost": 0}
+		rgame.state.units["def-auto"] = {"id": "def-auto", "definitionId": "", "name": "Rifle",
+			"kind": "ground", "side": "soviet", "hex": def_hex, "combat": true, "attackCapable": true,
+			"mode": "combat", "moveMode": false, "disorganized": false,
+			"allowance": 4.0, "mobility": "leg", "printedRe": 4.0, "printedSteps": 4, "steps": 4,
+			"stepsLost": 0}
+		rgame.state.pending = {
+			"attacker": {"loss": 0, "option": 0, "exploit": null},
+			"defender": {"loss": 0, "option": 2},
+			"code": "Do2", "hex": def_hex,
+			"attackers": ["atk-auto"], "defenders": ["def-auto"],
+			"attackerLead": "atk-auto", "defenderLead": "def-auto",
+			"disorganize": false, "exploit": null}
+		var auto_settled: Dictionary = LandCombat.settle(rgame, 0, 0, false)
+		expect.call(auto_settled.ok, "回归自动多格撤退结算成功 %s" % auto_settled.get("errorMessage", ""))
+		if auto_settled.ok:
+			compare.call(str(rgame.state.units.get("def-auto", {}).get("hex", "")), str(chain[3]),
+				"回归自动多格撤退按两格路线撤到终点")
+			var markers_after: int = (rgame.state.constructionPlacements as Array).size()
+			compare.call(markers_after < markers_before, true,
+				"回归自动多格撤退中途格建造标记被苏军进入摧毁（而非只查终点）")
+			compare.call(_has_construction(rgame, str(chain[3])), false,
+				"回归自动多格撤退终点无标记残留")
+
+
+static func _has_construction(game: RefCounted, hex: String) -> bool:
+	for row: Variant in game.state.get("constructionPlacements", []):
+		if row is Dictionary and str((row as Dictionary).get("hex", "")) == hex:
+			return true
+	return false
 
 
 static func _special_rules_work(expect: Callable, compare: Callable) -> void:

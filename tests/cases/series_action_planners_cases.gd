@@ -26,6 +26,7 @@ const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_a
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
+const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
 const Capture := preload("res://scripts/rules/series/capture.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 
@@ -81,6 +82,7 @@ static func run(ctx: Dictionary) -> void:
 	_consolidation(expect, compare)
 	_breakdown(expect, compare)
 	_air_defense(expect, compare)
+	_review_fixes(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -2567,8 +2569,8 @@ static func _air_defense(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 14.4e 简易机场不提供防空值；巡逻区无战斗机 +2")
 	compare.call(AirMissions.air_transport_threshold(true, false), 5, "通规动作 · 14.10d 友方开阔地门槛 5")
 	compare.call(AirMissions.air_transport_threshold(false, true), 7, "通规动作 · 14.10d 敌方关闭地门槛 7")
-	var ok_soviet := AirMissions.air_transport_success(6, false, false, true, false)
-	var ok_glider := AirMissions.air_transport_success(5, true, false, false, true)
+	var ok_soviet := AirMissions.air_transport_success(6, false, false, -1, false)
+	var ok_glider := AirMissions.air_transport_success(5, true, false, 0, true)
 	compare.call(bool(ok_soviet.success) == false and int(ok_soviet.drm) == -1 and int(ok_soviet.threshold) == 6,
 		true, "通规动作 · 14.10d 苏军空投 −1 使 6 点落败")
 	compare.call(bool(ok_glider.success) == true and int(ok_glider.drm) == 1 and int(ok_glider.threshold) == 5,
@@ -2674,15 +2676,18 @@ static func _air_defense(expect: Callable, compare: Callable) -> void:
 		compare.call(str(moved.value.patch.unitUpserts.cargo1.unitId if moved.value.patch.unitUpserts.cargo1.has("unitId") else "cargo1"), "cargo1", "通规动作 · 14.9 空运部署保留货物单位")
 	# 空投：战斗单位须提前两回合登记计划（14.10b），逐件掷 2d6 查表，失败入死亡堆
 	state["turn"] = 1
+	state["phase"] = "movement"
 	var drop_ctx := _context(state)
 	drop_ctx["actor"] = "axis"
 	drop_ctx["aircraftDefinitions"] = definitions
 	drop_ctx["board"] = board
 	var no_plan := AirMissionActions.execute(drop_ctx, "air-drop", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}], "friendly": true, "closed": false})
 	compare.call(no_plan.ok, false, "通规动作 · 14.10b 未登记空投计划拒绝战斗单位空投")
-	var planned := AirMissionActions.plan_airdrop(state, "axis", "B", 1)
-	expect.call(planned.ok, "通规动作 · 14.10b 空投计划登记成功")
+	state["phase"] = "aircraft-refit"
+	var planned := AirMissionActions.plan_airdrop(state, "axis", "cargo1", "B", 1)
+	expect.call(planned.ok, "通规动作 · 14.10b 空投计划登记成功 %s" % planned.get("errorMessage", ""))
 	state["airDropPlans"] = planned.value.get("airDropPlans", {}) if planned.ok else {}
+	state["phase"] = "movement"
 	var early := AirMissionActions.execute(drop_ctx, "air-drop", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}], "friendly": true, "closed": false})
 	compare.call(early.ok, false, "通规动作 · 14.10b 提前不足两回合拒绝执行")
 	state["turn"] = 3
@@ -2692,3 +2697,302 @@ static func _air_defense(expect: Callable, compare: Callable) -> void:
 		var cargo_report: Dictionary = dropped.value.result.outcome.cargo
 		compare.call(cargo_report.has("deployed") and cargo_report.has("destroyed"), true, "通规动作 · 14.10d 空投逐件掷骰并记录存毁")
 		compare.call(cargo_report.results.size(), 1, "通规动作 · 14.10d 每个战斗单位单独掷一次 2d6")
+
+
+static func _review_fixes(expect: Callable, compare: Callable) -> void:
+	# #107 §10.0a：炮击表步损高于目标格可用总步数时，挂起需求截断为可用步数。
+	var clamp_state := _base_state()
+	clamp_state["turn"] = 2
+	clamp_state["phase"] = "combat"
+	clamp_state["phasing"] = "axis"
+	clamp_state["rng"] = Rng.create_rng_state(21)
+	clamp_state["barraged"] = {}
+	clamp_state["spent"] = {}
+	clamp_state["deadPile"] = []
+	clamp_state["pending"] = {}
+	clamp_state["supplyCaches"] = {"axis": 1, "soviet": 0}
+	clamp_state["airBases"] = []
+	clamp_state["markers"] = []
+	clamp_state["units"] = {
+		"hq": {"id": "hq", "side": "axis", "kind": "hq", "hex": "A", "combat": false, "steps": 1},
+		"art": {"id": "art", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"steps": 3, "printedRe": 3, "independentRe": true, "name": "Army Art"},
+		"e1": {"id": "e1", "side": "soviet", "kind": "ground", "hex": "B", "combat": true,
+			"steps": 1, "stepsLost": 0, "printedRe": 1.0, "formation": "A"},
+	}
+	var clamp_grid: Array = []
+	for _row in range(11):
+		clamp_grid.append(["5"])
+	var clamp_table := {"id": "barrage", "columns": ["1-3"], "cost": [0], "grid": clamp_grid}
+	var clamp_ctx := _context(clamp_state)
+	clamp_ctx["unitStats"] = func(_unit: Dictionary) -> Dictionary:
+		return {"range": 2, "barrage": 9.0, "printedRe": 3, "independentRe": true}
+	clamp_ctx["fortLevel"] = func(_hex: String) -> int: return 0
+	clamp_ctx["barrageTable"] = func(id: String) -> Dictionary:
+		return clamp_table if id == "barrage" else {}
+	clamp_ctx["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	clamp_ctx["paymentSources"] = func(_unit: Dictionary, _amount: int, _purpose: String) -> Array: return []
+	var clamped := BarrageActions.fire(clamp_ctx, ["art"], "B", "", {"deferLosses": true,
+		"batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(clamped.ok, "回归 #107 炮击挂起成功 %s" % clamped.get("errorMessage", ""))
+	if clamped.ok:
+		var creport: Dictionary = clamped.value.report
+		compare.call(int(creport.get("outcomeStepLosses", 0)), 5, "回归 #107 保留表结果原始步损")
+		compare.call(int(creport.get("lossRequired", 0)), 1, "回归 #107 所需步损按可用总步数截断")
+		var cpending: Dictionary = (clamped.value.patch.stateSets as Dictionary).get("pending", {})
+		compare.call(int(cpending.get("required", 0)), 1, "回归 #107 窗口 required 不超出可用步数")
+		var after_clamp: Dictionary = clamp_state.duplicate(true)
+		ActionSupport.apply_patch_to_work(after_clamp, clamped.value.patch)
+		clamp_ctx["state"] = after_clamp
+		var allocated := BarrageActions.allocate_losses(clamp_ctx, [{"unitId": "e1", "steps": 1}], "soviet")
+		expect.call(allocated.ok, "回归 #107 窗口可按截断值确认，不再死锁")
+
+	# #110 §9.4b：每支攻方来向二选一，格内地形与格边河流不累计。
+	var terrain_state := _base_state()
+	terrain_state["phase"] = "combat"
+	terrain_state["phasing"] = "axis"
+	terrain_state["attacked"] = {}
+	terrain_state["pending"] = {}
+	terrain_state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "lastAttack": "", "bracketed": false}
+	terrain_state.units["att2"] = terrain_state.units["att"].duplicate(true)
+	terrain_state.units["att2"]["id"] = "att2"
+	terrain_state.units["att2"]["hex"] = "C"
+	terrain_state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "bracketed": false}
+	terrain_state["phaseStartOrigins"] = {"att": "A", "att2": "C", "def": "B"}
+	var terrain_ctx := _combat_context(terrain_state)
+	terrain_ctx.board.cells["B"] = {"terrainsPresent": ["Clear", "Woods"]}
+	terrain_ctx.board.features["Woods"] = {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 2]}}}
+	terrain_ctx.board.features["Minor River"] = {"attack": {"other": {"kind": "multiplier",
+		"attackerOnly": false, "mult": [1, 4]}}}
+	terrain_ctx.board.edgeOf = func(a: String, b: String) -> Dictionary:
+		return {"river": "minor"} if ActionSupport.edge_key(a, b) == "A|B" else {}
+	var partial := CombatActions.choose_terrain(terrain_ctx, ["att", "att2"], "B", true, "Woods", {"A": "Woods"})
+	expect.call(not partial.ok, "回归 #110 缺少任一攻方来向地形选择时拒绝")
+	var woods_choice := CombatActions.choose_terrain(terrain_ctx, ["att"], "B", true, "Woods", {"A": "Woods"})
+	expect.call(woods_choice.ok, "回归 #110 守方逐攻方选择地形成功")
+	if woods_choice.ok:
+		compare.call(is_equal_approx(float(woods_choice.value.attack), 1.5), true,
+			"回归 #110 选树林只计地形倍率 ½，不再叠乘格边河流")
+	var river_choice := CombatActions.choose_terrain(terrain_ctx, ["att"], "B", true, "Clear",
+		{"A": "minor-river"})
+	expect.call(river_choice.ok, "回归 #110 可选所跨格边河流")
+	if river_choice.ok:
+		compare.call(is_equal_approx(float(river_choice.value.attack), 0.75), true,
+			"回归 #110 选河流只计河流倍率 ¼")
+
+	# #108 §9.14f：战后推进夺取空军基地 +2 DRM；撤退进入没有该 +2。
+	var special_context := _context(_base_state())
+	special_context["opponentOf"] = func(side: String) -> String:
+		return "soviet" if side == "axis" else "axis"
+	compare.call(SpecialCombat.enemy_of("axis"), "", "回归 #114 L1 敌对方不再硬编码阵营")
+	compare.call(SpecialCombat.enemy_of("axis", {"enemySide": "red"}), "red",
+		"回归 #114 敌对方可由输入注入")
+	compare.call(SpecialCombat.enemy_of("blue", {"opponentOf": func(side: String) -> String:
+		return "red" if side == "blue" else "blue"}), "red", "回归 #114 敌对方可由回调注入")
+	var arrive_roll := {}
+	var arrive_seed := 1
+	for seed: int in range(1, 80):
+		var probe := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		if not probe.ok:
+			continue
+		var faces: Array = probe.value.value.faces
+		if int(faces[0]) + int(faces[1]) == 5:
+			arrive_seed = seed
+			arrive_roll = Rng.create_rng_state(seed)
+			break
+	expect.call(not arrive_roll.is_empty(), "回归 #108 可取得 2d6=5 的确定性种子")
+	var arrival_defs := {"transport": {"rangeHexes": 30}}
+	for kind: String in ["advance", "retreat"]:
+		var a_state := _base_state()
+		a_state["phase"] = "movement"
+		a_state["phasing"] = "axis"
+		a_state["rng"] = arrive_roll.duplicate(true)
+		a_state["airBases"] = [{"side": "soviet", "hex": "B", "level": 1, "kind": "hex"},
+			{"side": "soviet", "hex": "C", "level": 1, "kind": "hex"}]
+		a_state["units"] = {
+			"az": {"id": "az", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+				"attackCapable": true, "steps": 2, "printedRe": 1.0},
+			"p1": {"id": "p1", "side": "soviet", "kind": "aircraft", "hex": "B", "active": false,
+				"steps": 2, "definitionId": "transport"},
+		}
+		var a_ctx := _context(a_state)
+		a_ctx["opponentOf"] = func(side: String) -> String:
+			return "soviet" if side == "axis" else "axis"
+		a_ctx["aircraftDefinitions"] = arrival_defs
+		a_ctx["board"] = {"area": {"A": true, "B": true, "C": true},
+			"cells": {"A": {}, "B": {}, "C": {}},
+			"neighbors": {"A": ["B"], "B": ["A", "C"], "C": ["B"]},
+			"edgeOf": func(_a: String, _b: String) -> Dictionary: return {},
+			"distance": func(a: String, b: String) -> int: return 0 if a == b else 2}
+		var arrived := MovementActions.plan_arrive(a_ctx, "az", "B", kind)
+		expect.call(arrived.ok, "回归 #108 到达链（%s）规划成功 %s" % [kind, arrived.get("errorMessage", "")])
+		if arrived.ok:
+			var plane_after: Dictionary = (arrived.value.patch.unitUpserts as Dictionary).get("p1", {})
+			if bool((arrived.value.patch.unitRemoves as Array).has("p1")):
+				plane_after = {}
+			if kind == "advance":
+				compare.call(int(plane_after.get("steps", -1)), 2,
+					"回归 #108 战后推进夺取基地对飞机掷表 +2 DRM，2d6=5 不损步")
+			else:
+				compare.call(int(plane_after.get("steps", -1)), 1,
+					"回归 #108 撤退进入按 9.14 处理但不享战后推进 +2，2d6=5 损 1 步")
+
+	# #109 §14.4g：防空后按减步面容量重算，容量 1→½ 时 1T 仍存活；2T 只销毁超出部分。
+	var flak_state := _base_state()
+	flak_state["phase"] = "movement"
+	flak_state["phasing"] = "axis"
+	flak_state["turn"] = 3
+	flak_state["airMissions"] = {}
+	flak_state["deadPile"] = []
+	flak_state["dumps"] = {}
+	flak_state["airBases"] = [{"side": "axis", "hex": "B", "kind": "hex", "level": 1}]
+	flak_state["units"] = {
+		"tpt": {"id": "tpt", "side": "axis", "kind": "aircraft", "hex": "A", "active": true,
+			"steps": 1, "reduced": true, "definitionId": "transport"},
+		"c1": {"id": "c1", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"attackCapable": true, "printedRe": 1.0, "steps": 2},
+	}
+	var flak_defs := {"transport": {"aircraftType": "Tpt", "transportCapacity": 1,
+		"transportCapacityBack": 0.5, "rangeHexes": 30, "airCombatRating": 0,
+		"airAbilities": {"canAirDrop": true}}}
+	var flak_ctx := _context(flak_state)
+	flak_ctx["actor"] = "axis"
+	flak_ctx["aircraftDefinitions"] = flak_defs
+	flak_ctx["board"] = {"area": {"A": true, "B": true, "C": true},
+		"cells": {"A": {}, "B": {}, "C": {}},
+		"neighbors": {"A": ["B"], "B": ["A", "C"], "C": ["B"]},
+		"edgeOf": func(_a: String, _b: String) -> Dictionary: return {},
+		"distance": func(a: String, b: String) -> int: return 0 if a == b else 1}
+	var carried_unit := AirMissionActions.execute(flak_ctx, "transport", ["tpt"], "B", "",
+		{"cargo": [{"unitId": "c1"}], "afterFlak": true})
+	expect.call(carried_unit.ok, "回归 #109 减步后 1T 货物按取整存活 %s" % carried_unit.get("errorMessage", ""))
+	if carried_unit.ok:
+		compare.call(str((carried_unit.value.patch.unitUpserts as Dictionary).get("c1", {}).get("hex", "")), "B",
+			"回归 #109 容量 ½ 时 1T 战斗单位成功部署")
+	var token_state := flak_state.duplicate(true)
+	token_state["units"].erase("c1")
+	token_state["airBases"] = [{"side": "axis", "hex": "B", "kind": "hex", "level": 1}]
+	token_state["dumps"] = {}
+	var token_ctx := flak_ctx.duplicate(true)
+	token_ctx["state"] = token_state
+	var carried_tokens := AirMissionActions.execute(token_ctx, "transport", ["tpt"], "B", "",
+		{"cargo": [{"tokens": 2}], "afterFlak": true})
+	expect.call(carried_tokens.ok, "回归 #109 减步后 2T 货物重算并销毁超出部分 %s" % carried_tokens.get("errorMessage", ""))
+	if carried_tokens.ok:
+		var losses: Array = carried_tokens.value.result.outcome.get("cargoLosses", [])
+		compare.call(losses.size() == 1 and int((losses[0] as Dictionary).get("tokens", 0)) == 1, true,
+			"回归 #109 2T 超过 ½→取整 1T 时仅销毁 1T")
+	# 五轮 review：空防后整件货物全毁（剩余容量 ½→取整 1T，2RE 单位被全毁）仍须把 deadPile 与 cargoLosses 落盘。
+	var lost_state := flak_state.duplicate(true)
+	lost_state["units"] = {
+		"tpt": flak_state.units.tpt.duplicate(true),
+		"big1": {"id": "big1", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"attackCapable": true, "printedRe": 2.0, "steps": 2},
+	}
+	lost_state["deadPile"] = []
+	var lost_transport_ctx := flak_ctx.duplicate(true)
+	lost_transport_ctx["state"] = lost_state
+	var lost_transport := AirMissionActions.execute(lost_transport_ctx, "transport", ["tpt"], "B", "",
+		{"cargo": [{"unitId": "big1"}], "afterFlak": true})
+	expect.call(lost_transport.ok, "回归五轮 全货损空运仍成功返回 %s" % lost_transport.get("errorMessage", ""))
+	if lost_transport.ok:
+		var lt_patch: Dictionary = lost_transport.value.patch
+		compare.call((lt_patch.unitRemoves as Array).has("big1"), true, "回归五轮 全货损空运移除货载单位")
+		var lt_sets: Dictionary = lt_patch.stateSets
+		var lt_pile: Array = lt_sets.get("deadPile", [])
+		compare.call(lt_sets.has("deadPile") and lt_pile.size() == 1 \
+			and str((lt_pile[0] as Dictionary).get("id", "")) == "big1", true,
+			"回归五轮 全货损空运把被毁单位写入 deadPile")
+		var lt_outcome: Dictionary = lost_transport.value.result.outcome
+		var lt_losses: Array = lt_outcome.get("cargoLosses", [])
+		compare.call(str(lt_outcome.get("movedTo", "")) == "B" and lt_losses.size() == 1 \
+			and str((lt_losses[0] as Dictionary).get("unitId", "")) == "big1", true,
+			"回归五轮 全货损空运结果保留 cargoLosses 与飞机去向")
+	var lost_drop_state := lost_state.duplicate(true)
+	lost_drop_state["airBases"] = []
+	lost_drop_state["airDropPlans"] = {}
+	lost_drop_state["phase"] = "movement"
+	lost_drop_state["turn"] = 3
+	var lost_drop_ctx := flak_ctx.duplicate(true)
+	lost_drop_ctx["state"] = lost_drop_state
+	var lost_drop := AirMissionActions.execute(lost_drop_ctx, "air-drop", ["tpt"], "B", "",
+		{"cargo": [{"unitId": "big1"}], "afterFlak": true, "friendly": true, "closed": false})
+	expect.call(lost_drop.ok, "回归五轮 全货损空投仍成功返回 %s" % lost_drop.get("errorMessage", ""))
+	if lost_drop.ok:
+		var ld_patch: Dictionary = lost_drop.value.patch
+		compare.call((ld_patch.unitRemoves as Array).has("big1"), true, "回归五轮 全货损空投移除货载单位")
+		var ld_pile: Array = (ld_patch.stateSets as Dictionary).get("deadPile", [])
+		compare.call(ld_pile.size() == 1 and str((ld_pile[0] as Dictionary).get("id", "")) == "big1", true,
+			"回归五轮 全货损空投把被毁单位写入 deadPile")
+		var ld_losses: Array = lost_drop.value.result.outcome.get("cargoLosses", [])
+		compare.call(ld_losses.size() == 1 and str((ld_losses[0] as Dictionary).get("unitId", "")) == "big1", true,
+			"回归五轮 全货损空投结果保留 cargoLosses")
+	# #114 空投方修正从 context 回调注入，不在 L1 判断阵营名。
+	var drm_state := flak_state.duplicate(true)
+	drm_state["units"] = {"tpt": flak_state.units.tpt.duplicate(true)}
+	drm_state.units.tpt["reduced"] = false
+	drm_state.units.tpt["steps"] = 2
+	drm_state["airBases"] = []
+	drm_state["dumps"] = {}
+	drm_state["rng"] = Rng.create_rng_state(3)
+	var drm_seen := {"side": ""}
+	var drm_ctx := flak_ctx.duplicate(true)
+	drm_ctx["state"] = drm_state
+	drm_ctx["airdropSideDrm"] = func(side: String) -> int:
+		drm_seen["side"] = side
+		return 0
+	var dropped_tokens := AirMissionActions.execute(drm_ctx, "air-drop", ["tpt"], "B", "",
+		{"cargo": [{"tokens": 1}], "friendly": false, "closed": false})
+	expect.call(dropped_tokens.ok, "回归 #114 空投掷表走 context 注入修正 %s" % dropped_tokens.get("errorMessage", ""))
+	compare.call(str(drm_seen.side), "axis", "回归 #114 L1 不硬编码阵营，回调接收当前方 id")
+
+	# #112 §14.10b/c：空投计划绑定单位/目标/指定回合，仅整备阶段登记，可取消或推迟。
+	var plan_state := _base_state()
+	plan_state["phase"] = "aircraft-refit"
+	plan_state["turn"] = 2
+	plan_state["airDropPlans"] = {}
+	plan_state["units"] = {
+		"u1": {"id": "u1", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"printedRe": 1.0, "steps": 2},
+		"u2": {"id": "u2", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"printedRe": 1.0, "steps": 2},
+	}
+	var first_plan := AirMissionActions.plan_airdrop(plan_state, "axis", "u1", "B", 2)
+	expect.call(first_plan.ok, "回归 #112 整备阶段可登记空投计划")
+	if first_plan.ok:
+		plan_state["airDropPlans"] = first_plan.value.airDropPlans
+	var dup := AirMissionActions.plan_airdrop(plan_state, "axis", "u1", "C", 2)
+	expect.call(not dup.ok, "回归 #112 同一单位同时只能属于一个空投计划")
+	var plan2 := AirMissionActions.plan_airdrop(plan_state, "axis", "u2", "B", 2)
+	expect.call(plan2.ok, "回归 #112 可为另一战斗单位登记计划")
+	if plan2.ok:
+		plan_state["airDropPlans"] = plan2.value.airDropPlans
+	compare.call(AirMissionActions.airdrop_ready(plan_state, "axis", "B", "u1", 3), false,
+		"回归 #112 提前不足两回合不就绪")
+	compare.call(AirMissionActions.airdrop_ready(plan_state, "axis", "B", "u1", 4), true,
+		"回归 #112 到指定回合仅对应单位就绪")
+	compare.call(AirMissionActions.airdrop_ready(plan_state, "axis", "C", "u1", 4), false,
+		"回归 #112 计划绑定目标格，不会同格任意单位永久可空投")
+	compare.call(AirMissionActions.airdrop_ready(plan_state, "axis", "B", "u2", 4), true,
+		"回归 #112 同格另一有计划的单位也可就绪")
+	var non_refit := plan_state.duplicate(true)
+	non_refit["phase"] = "movement"
+	expect.call(not AirMissionActions.plan_airdrop(non_refit, "axis", "u1", "B", 2).ok,
+		"回归 #112 非整备阶段拒绝登记空投计划")
+	var delayed := AirMissionActions.delay_airdrop(plan_state, "axis", "u1", 2)
+	expect.call(delayed.ok and int(delayed.value.rows[0].readyTurn) == 5,
+		"回归 #112 整备阶段可推迟该单位计划到下一回合")
+	var cancelled := AirMissionActions.cancel_airdrop(plan_state, "axis", "u2")
+	expect.call(cancelled.ok and not AirMissionActions.airdrop_ready(cancelled.value.airDropPlans, "axis", "B", "u2", 9),
+		"回归 #112 整备阶段可取消部分计划")
+	var replan_state := plan_state.duplicate(true)
+	replan_state["airDropPlans"] = {}
+	replan_state["turn"] = 4
+	var replanned := AirMissionActions.plan_airdrop(replan_state, "axis", "u2", "B", 4)
+	expect.call(replanned.ok and int(replanned.value.readyTurn) == 6,
+		"回归 #112 取消后重新登记从零起算两回合")

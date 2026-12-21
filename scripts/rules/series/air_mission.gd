@@ -178,14 +178,12 @@ static func air_transport_threshold(friendly: bool, closed: bool) -> int:
 	return 7 if closed else 6
 
 
-## §14.10d — 单个战斗单位或 1T 补给分别掷 2d6；苏军空投 −1、滑翔机 +1、
-## 可选地形修正 optionalTerrainDrm；修正后 ≥ 门槛即成功。
+## §14.10d — 单个战斗单位或 1T 补给分别掷 2d6；空投方修正由 context.airdropSideDrm(side) 注入
+## （OCS 表：部分阵营空投 −1）、滑翔机 +1、可选地形修正 optionalTerrainDrm；修正后 ≥ 门槛即成功。
 static func air_transport_success(dice_total: int, friendly: bool, closed: bool,
-		soviet_airdrop := false, glider := false, optional_terrain_drm := 0) -> Dictionary:
+		airdrop_side_drm := 0, glider := false, optional_terrain_drm := 0) -> Dictionary:
 	var threshold := air_transport_threshold(friendly, closed)
-	var drm := 0
-	if soviet_airdrop:
-		drm -= 1
+	var drm := int(airdrop_side_drm)
 	if glider:
 		drm += 1
 	drm += int(optional_terrain_drm)

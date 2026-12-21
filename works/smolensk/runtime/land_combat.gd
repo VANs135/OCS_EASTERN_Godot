@@ -81,11 +81,17 @@ static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, d
 ## 结果窗提供吃损或按余下选项撤退。连队的第一步由行动值单位承担。
 static func settle(game: RefCounted, attacking_losses: int, defending_losses: int,
 		choose_retreat := false) -> Dictionary:
+	var before_hexes := {}
+	for id: String in game.state.units:
+		var unit: Dictionary = game.state.units[id]
+		before_hexes[id] = str(unit.get("hex", ""))
 	var planned := CombatActions.settle(game._action_context(), attacking_losses, defending_losses,
 		choose_retreat)
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	_destroy_construction_entries(game, planned.value)
+	_destroy_construction_changed(game, before_hexes)
 	game._sync_breakdown_window()
 	return Result.success(true)
 
@@ -95,8 +101,31 @@ static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	_destroy_construction_entries(game, planned.value)
 	game._sync_breakdown_window()
 	return Result.success(true)
+
+
+static func _destroy_construction_entries(game: RefCounted, planned: Dictionary) -> void:
+	var events: Variant = planned.get("entryEvents", [])
+	if not events is Array:
+		return
+	for raw_event: Variant in events:
+		if not raw_event is Dictionary:
+			continue
+		var event: Dictionary = raw_event
+		var hex := str(event.get("hex", ""))
+		if hex == "":
+			continue
+		game.destroy_construction_on_entry(event, hex)
+
+
+static func _destroy_construction_changed(game: RefCounted, before_hexes: Dictionary) -> void:
+	for id: String in game.state.units:
+		var unit: Dictionary = game.state.units[id]
+		var now := str(unit.get("hex", ""))
+		if now != "" and now != str(before_hexes.get(id, "")):
+			game.destroy_construction_on_entry(unit, now)
 
 
 static func advance_after_combat(game: RefCounted, ids: Array) -> Dictionary:
