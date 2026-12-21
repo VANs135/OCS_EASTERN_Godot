@@ -15,10 +15,14 @@ static func key(game: RefCounted, side: String) -> String:
 	return "%d|%s" % [int(game.state.get("turn", 1)), side]
 
 
-static func stopped(game: RefCounted, side: String) -> bool:
+static func stop_date(game: RefCounted) -> String:
 	var constants: Dictionary = game.catalog.documents.rulesConstants.get("smolensk", {})
-	var end_date := str(constants.get("specialReplEndDate", "1941-08-19"))
-	return str(game.board.date) >= end_date
+	return str(constants.get("specialReplEndDate", ""))
+
+
+static func stopped(game: RefCounted, side: String) -> bool:
+	var end_date := stop_date(game)
+	return end_date != "" and str(game.board.date) >= end_date
 
 
 static func done(game: RefCounted, side: String) -> bool:
@@ -189,7 +193,8 @@ static func roll(game: RefCounted, fixed_die := 0) -> Dictionary:
 		if str(game.state.phase) != Phase.REINFORCEMENT:
 			return Result.failure("1.6c", "只能在增援阶段掷特殊补员表（1.6c）")
 		if stopped(game, str(game.actor())):
-			return Result.failure("1.6c", "1941-08-19 起停止特殊补员（1.6c）")
+			var end_date := stop_date(game)
+			return Result.failure("1.6c", ("%s 起停止特殊补员（1.6c）" % end_date) if end_date != "" else "已过特殊补员截止日期（1.6c）")
 		if done(game, str(game.actor())):
 			return Result.failure("1.6c", "本回合该方已掷过特殊补员表（1.6c）")
 		return Result.failure("1.6c", "当前不能掷特殊补员表（1.6c）")

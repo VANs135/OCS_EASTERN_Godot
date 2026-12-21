@@ -3,6 +3,7 @@
   "scenarioId": "06-second-counteroffensive",
   "workId": "smolensk",
   "name": "2nd Counteroffensive",
+  "title": "第二次反攻",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

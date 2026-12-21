@@ -3,6 +3,7 @@
   "scenarioId": "03-late-july-start",
   "workId": "smolensk",
   "name": "Late July Start",
+  "title": "七月下旬开局",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

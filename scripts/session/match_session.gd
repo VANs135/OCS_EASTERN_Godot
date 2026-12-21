@@ -9,7 +9,7 @@ const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-settle", "combat-retreat", "combat-advance", "refit-base", "refit-air-box", "air-mission", "artillery-barrage", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -142,9 +142,40 @@ func _run(action: Dictionary) -> Dictionary:
 				return Supply.assign(_game, losses)
 		"combat-roll":
 			if _is_string_list(action.get("attackers")):
+				var lists: Array = []
+				for key: String in ["attackPayments", "attackInternal", "defensePayments", "defenseInternal"]:
+					var value: Variant = action.get(key, [])
+					lists.append(value if value is Array else [])
+				var terrains: Variant = action.get("attackerTerrains", {})
 				return LandCombat.roll(_game, action.attackers, str(action.get("hex", "")),
 					str(action.get("attackSource", "")), str(action.get("defenseSource", "")),
-					str(action.get("attackerLead", "")), str(action.get("defenderLead", "")))
+					str(action.get("attackerLead", "")), str(action.get("defenderLead", "")),
+					lists[0], lists[1], lists[2], lists[3],
+					str(action.get("defenderTerrain", "")), terrains if terrains is Dictionary else {})
+		"combat-terrain":
+			if _is_string_list(action.get("attackers")) and action.get("defenderTerrain", "") is String:
+				var terrains: Variant = action.get("attackerTerrains", {})
+				return LandCombat.choose_terrain(_game, action.attackers, str(action.get("hex", "")),
+					bool(action.get("defenseSupplied", true)), str(action.get("defenderTerrain", "")),
+					terrains if terrains is Dictionary else {})
+		"overrun-roll":
+			if _is_string_list(action.get("attackers")):
+				var overrun_lists: Array = []
+				for key: String in ["attackPayments", "attackInternal", "defensePayments", "defenseInternal"]:
+					var value: Variant = action.get(key, [])
+					overrun_lists.append(value if value is Array else [])
+				return LandCombat.overrun_roll(_game, action.attackers, str(action.get("hex", "")),
+					str(action.get("attackSource", "")), str(action.get("defenseSource", "")),
+					str(action.get("attackerLead", "")), str(action.get("defenderLead", "")),
+					overrun_lists[0], overrun_lists[1], overrun_lists[2], overrun_lists[3],
+					str(action.get("defenderTerrain", "")),
+					action.get("attackerTerrains", {}) if action.get("attackerTerrains", {}) is Dictionary else {})
+		"breakout":
+			if action.get("unitId", "") is String:
+				return LandCombat.breakout(_game, str(action.get("unitId", "")))
+		"breakout-return":
+			if action.get("unitId", "") is String and action.get("hex", "") is String:
+				return _game.place_breakout_return(str(action.get("unitId", "")), str(action.get("hex", "")))
 		"combat-settle":
 			if _is_step_count(action.get("attackingLosses")) and _is_step_count(action.get("defendingLosses")):
 				return LandCombat.settle(_game, int(action.attackingLosses), int(action.defendingLosses), true)
@@ -162,10 +193,24 @@ func _run(action: Dictionary) -> Dictionary:
 				return _game.refit_air_box(action.get("aircraftIds", []))
 		"air-mission":
 			if _is_string_list(action.get("planeIds", [])):
-				return _game.execute_air_mission(str(action.get("kind", "barrage")), action.get("planeIds", []), str(action.get("target", "")))
+				var air_options: Dictionary = action.get("options", {}) if action.get("options", {}) is Dictionary else {}
+				return _game.execute_air_mission(str(action.get("kind", "barrage")), action.get("planeIds", []), str(action.get("target", "")), air_options)
+		"air-interception":
+			if _is_string_list(action.get("planeIds", [])):
+				return _game.execute_air_interception(str(action.get("interceptorId", "")), str(action.get("defenderId", "")),
+					str(action.get("missionSide", "")), str(action.get("kind", "barrage")), action.get("planeIds", []),
+					str(action.get("target", "")))
+		"airdrop-plan":
+			if action.get("hex", "") is String:
+				return _game.plan_airdrop(str(action.get("hex", "")))
 		"artillery-barrage":
 			if _is_string_list(action.get("units", [])):
-				return _game.artillery_barrage(action.get("units", []), str(action.get("target", "")), str(action.get("source", "")))
+				var barrage_options: Dictionary = action.get("options", {}) if action.get("options", {}) is Dictionary else {}
+				return _game.artillery_barrage(action.get("units", []), str(action.get("target", "")),
+					str(action.get("source", "")), barrage_options)
+		"barrage-allocate":
+			if _is_loss_list(action.get("losses", [])):
+				return _game.barrage_allocate_losses(action.get("losses", []), str(action.get("side", "")))
 		"arrival-place":
 			if _is_step_count(action.get("index", -1)) and int(action.get("index", -1)) >= 0 and action.get("hex", "") is String and action.get("recordId", "") is String:
 				return _game.arrival_place(int(action.index), str(action.get("hex", "")), str(action.get("recordId", "")), bool(action.get("airBox", false)))
@@ -260,6 +305,22 @@ func _run(action: Dictionary) -> Dictionary:
 				if action.has("die") and _is_step_count(action.get("die")):
 					fixed_die = int(action.get("die"))
 				return _game.dump_blow(str(action.get("dumpId", "")), requested, fixed_die)
+		"breakdown-create":
+			if action.get("unitId", "") is String:
+				var timing := str(action.get("timing", "startMove")) if action.get("timing", "") is String else "startMove"
+				return _game.breakdown_create(str(action.get("unitId", "")), timing)
+		"breakdown-absorb":
+			if action.get("unitId", "") is String and action.get("removeId", "") is String:
+				var absorb_timing := str(action.get("timing", "segmentEnd")) if action.get("timing", "") is String else "segmentEnd"
+				return _game.breakdown_absorb(str(action.get("unitId", "")), str(action.get("removeId", "")), absorb_timing)
+		"construction-marker":
+			if action.get("hex", "") is String and action.get("kind", "") is String:
+				return _game.place_construction_marker(str(action.get("hex", "")), str(action.get("kind", "")))
+		"frontal-reserve":
+			if action.get("hex", "") is String:
+				var rebuild_hex := str(action.get("rebuildHex", "")) if action.get("rebuildHex", "") is String else ""
+				var rebuild_kind := str(action.get("rebuildChoice", "")) if action.get("rebuildChoice", "") is String else ""
+				return _game.claim_frontal_reserve(str(action.get("hex", "")), rebuild_kind, rebuild_hex)
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 
@@ -270,6 +331,14 @@ static func _is_string_list(value: Variant) -> bool:
 static func _is_step_count(value: Variant) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= 9007199254740991 \
 		and value == floor(value)
+
+
+static func _is_loss_list(value: Variant) -> bool:
+	if not (value is Array):
+		return false
+	return (value as Array).all(func(item: Variant) -> bool:
+		return item is Dictionary and item.get("unitId", "") is String \
+			and _is_step_count(item.get("steps", 0)) and int(item.get("steps", 0)) > 0)
 
 
 func project() -> Dictionary:

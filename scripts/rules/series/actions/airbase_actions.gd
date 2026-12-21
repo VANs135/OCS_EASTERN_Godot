@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 15.2–15.4 通规动作规划器：空军基地修建 / 降低。
+## §15.2–§15.4 通规动作规划器：空军基地修建 / 降低。
 ## 只读 context.state，不改任何状态；返回摘要 + patch。
 
 const Result := preload("res://scripts/core/result.gd")

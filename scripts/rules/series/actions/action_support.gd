@@ -1,6 +1,6 @@
 extends RefCounted
 
-## L1 通规动作支持：只读上下文访问与通用单位分类，不引用任何作品层文件。
+## 条款：无（L1 通规动作支持：只读上下文访问与通用单位分类，不引用任何作品层文件）。
 ## 动作规划器统一返回 Result + patch；作品运行时负责把 patch 写入自己的对局状态。
 
 const TransportPoints := preload("res://scripts/rules/series/transport_points.gd")

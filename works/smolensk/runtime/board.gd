@@ -17,6 +17,7 @@ var supply_sources: Dictionary
 var date: String
 var rules: Dictionary
 var definitions: Dictionary
+var construction_bridges := {}
 
 
 func _init(catalog: Dictionary, scenario: Dictionary, rules_data: Dictionary) -> void:
@@ -40,20 +41,25 @@ func edge_of(a: String, b: String) -> Dictionary:
 
 func cost(a: String, b: String, mobility: String) -> Variant:
 	var crossing := edge_of(a, b)
+	var marker_bridge: bool = crossing.has("river") \
+		and (construction_bridges.has(a) or construction_bridges.has(b))
+	var bridged: bool = crossing.get("bridge", false) == true or marker_bridge
 	var candidates: Array = []
-	if crossing.get("river") == null or crossing.get("bridge", false):
+	if crossing.get("river") == null or bridged:
 		match crossing.get("road", ""):
 			"secondary": candidates.append(_mp("Secondary Road", mobility))
 			"track": candidates.append(_mp("Track", mobility))
 		if crossing.get("rail", false):
 			candidates.append(_mp("Railroad", mobility))
+	if marker_bridge and candidates.is_empty():
+		candidates.append(_mp("Track", mobility))
 	var ground: Array = []
 	var terrain: Dictionary = cells[b]
 	for name: String in terrain.terrainsPresent:
 		if features[name].mp[mobility].kind != "otherTerrain":
 			ground.append(_mp(name, mobility))
 	var side_cost: Variant = 0
-	if not crossing.get("bridge", false) and crossing.has("river"):
+	if not bridged and crossing.has("river"):
 		var names := {"minor": "Minor River", "major": "Major River", "lake": "Lake/Blocked"}
 		side_cost = _mp(names[crossing.river], mobility)
 	return GroundTerrain.select_cost(GroundTerrain.most_expensive(ground), side_cost, candidates)

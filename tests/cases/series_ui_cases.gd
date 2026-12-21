@@ -6,7 +6,8 @@ extends RefCounted
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
-const SERIES_FILES := ["series_theme.gd", "series_icon.gd", "series_shell.gd", "series_action_ui.gd"]
+const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
+const SERIES_FILES := ["series_theme.gd", "series_icon.gd", "series_shell.gd", "series_action_ui.gd", "series_barrage_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -19,7 +20,9 @@ static func run(ctx: Dictionary) -> void:
 	_shell_tray(expect, compare)
 	_shell_menu(expect, compare)
 	_action_ui(expect, compare)
+	_shared_parts(expect, compare)
 	_supply_ui(expect, compare)
+	_barrage_ui(expect, compare)
 	_context(expect, compare)
 	_shared_boundary(expect, compare)
 
@@ -292,6 +295,22 @@ static func _action_ui(expect: Callable, compare: Callable) -> void:
 	compare.call(chips_picked, ["c"], "标签条点选")
 	compare.call(ActionUI.short_name({"name": "第 22 装甲师"}), "第 22 装甲师", "短名保留 ≤10 字")
 	compare.call(ActionUI.short_name({"name": "第 22 装甲师第 1 团"}), "第 22 装甲师第…", "短名截断 10 字含省略")
+	var strip: HBoxContainer = ui.step_strip(["a", "b", "c"], "b", ["甲", "乙", "丙"])
+	compare.call(strip.get_child_count(), 3, "步骤条按步骤数生成")
+	expect.call(((strip.get_child(1) as Label).get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Theme32.GLASS, "当前步骤带选中样式")
+	expect.call(not (((strip.get_child(0) as Label).get_theme_stylebox("normal")) is StyleBoxFlat)
+		or ((strip.get_child(0) as Label).get_theme_stylebox("normal") as StyleBoxFlat).bg_color != Theme32.GLASS, "非当前步骤无选中样式")
+	var die_label: Label = ui.dice_value(5, "战果骰")
+	compare.call(die_label.text, "5", "骰值大数显示点数")
+	compare.call(die_label.tooltip_text, "战果骰", "骰值保留说明")
+	var lost_pick: Array = []
+	var blocks: HBoxContainer = ui.loss_blocks(4, 1, func(index: int) -> void: lost_pick.append(index))
+	compare.call(blocks.get_child_count(), 4, "损失行按总步数画格")
+	expect.call((blocks.get_child(0) as Button).disabled, "已损失格不可点")
+	(blocks.get_child(2) as Button).pressed.emit()
+	compare.call(lost_pick, [2], "点击存活格回传序号")
+	var hint: Label = ui.target_hint("选目标格")
+	compare.call(hint.text, "选目标格", "目标提示一行")
 	var merged_row := ActionUI.consolidation_choice({"kind": "multi-step", "keepId": "k", "removeId": "r",
 		"stepsAfter": 3, "overflowLost": 1}, {"r": {"name": "第 14 装甲师"}})
 	compare.call(merged_row.label, "并入 第 14 装甲师 → 3 步（溢出 1）", "整编行 · 多步并入文案")
@@ -332,6 +351,175 @@ static func _supply_ui(expect: Callable, compare: Callable) -> void:
 		"补给 UI · 吃地图命令形状")
 	(eat_cmd.unitIds as Array).append("u9")
 	compare.call(ids.size(), 2, "补给 UI · 命令不共享调用方数组")
+	var names := {"u1": {"name": "第 1 团"}, "u2": {"name": "第 2 团"}}
+	var unpaid := ActionUI.combat_defense_option({"payments": [], "internalUnitIds": []}, names)
+	compare.call(unpaid.label, "不付补给", "战斗补给 UI · 不付方案")
+	compare.call(unpaid.supplied, false, "战斗补给 UI · 不付无补给")
+	var paid := ActionUI.combat_defense_option({"payments": [{"dumpId": "d1", "tokens": 2}],
+		"internalUnitIds": []}, names)
+	compare.call(paid.label, "盘上补给 · 2T", "战斗补给 UI · 盘上付款方案")
+	var internal := ActionUI.combat_defense_option({"payments": [], "internalUnitIds": ["u1"]}, names)
+	compare.call(internal.label, "内部库存 · 第 1 团", "战斗补给 UI · 内部库存方案")
+	compare.call(internal.supplied, true, "战斗补给 UI · 内部库存算有补给")
+	var mixed := ActionUI.combat_defense_option({"payments": [{"dumpId": "d1", "tokens": 1}],
+		"internalUnitIds": ["u2"]}, names)
+	compare.call(mixed.label, "盘上 1T + 内部 第 2 团", "战斗补给 UI · 混合方案")
+	(mixed.payments as Array)[0]["tokens"] = 9
+	compare.call(int(((ActionUI.combat_defense_option({"payments": [{"dumpId": "d1", "tokens": 1}],
+		"internalUnitIds": ["u2"]}, names)).payments as Array)[0].tokens), 1, "战斗补给 UI · 付款方案深拷贝")
+
+
+static func _barrage_ui(expect: Callable, compare: Callable) -> void:
+	var kinds: Array = BarrageUI.kind_entries()
+	compare.call(kinds.size(), 4, "炮击窗口 · 目标类别四项")
+	compare.call(BarrageUI.kind_entries(["combat-units", "airbase"]).size(), 2,
+		"炮击窗口 · 按作品允许列表裁剪目标类别")
+	compare.call(ActionUI.flak_report_suffix({"dice": [3, 4], "drm": 0, "hit": false}),
+		" · 防空 骰3+4 DRM+0 未中", "炮击窗口 · 防空骰值摘要按数组逐面格式化")
+	compare.call(ActionUI.flak_report_suffix({}), "", "炮击窗口 · 无防空结果不追加摘要")
+	compare.call(BarrageUI.kind_label("port"), "港口", "炮击窗口 · 类别译名")
+	var alloc := [{"unitId": "u1", "steps": 1}]
+	var loss_cmd := BarrageUI.loss_command(alloc, "soviet")
+	compare.call(loss_cmd, {"type": "barrage-allocate", "losses": [{"unitId": "u1", "steps": 1}],
+		"side": "soviet"}, "炮击窗口 · 损失命令形状")
+	(alloc[0] as Dictionary)["steps"] = 3
+	compare.call((loss_cmd.losses as Array)[0].steps, 1, "炮击窗口 · 损失命令不共享调用方字典")
+	var raw_options := {"targetKind": "combat-units", "batteries": [{"id": "a", "firingRe": 2}]}
+	var fire_cmd := BarrageUI.fire_command(["a"], "12.31", "d1", raw_options)
+	(raw_options.batteries as Array).clear()
+	compare.call((fire_cmd.options.batteries as Array).size(), 1, "炮击窗口 · 开火命令深拷贝选项")
+	var shell := Shell.new()
+	shell.build(Control.new())
+	var picked: Array = []
+	var toggled: Array = []
+	var kinds_picked: Array = []
+	var res_picked: Array = []
+	var shells_picked: Array = []
+	var sources_picked: Array = []
+	var fired_actions: Array = []
+	var loss_picked: Array = []
+	var tile_fn := func(parent: Control, piece: Dictionary, selected: bool, handler: Callable) -> void:
+		if handler.is_valid():
+			handler.call()
+		toggled.append([str(piece.get("id", "")), selected])
+	var ui := ActionUI.new(shell, null, Callable(), null, Callable())
+	var window := BarrageUI.new(ui, tile_fn, {
+		"toggle": func(id: String) -> void: picked.append(["toggle", id]),
+		"kind": func(id: String) -> void: kinds_picked.append(id),
+		"cancel": func() -> void: fired_actions.append(["cancel", ""]),
+		"re": func(value: String, unit_id: String) -> void: res_picked.append([unit_id, value]),
+		"shells": func(value: String) -> void: shells_picked.append(value),
+		"source": func(id: String) -> void: sources_picked.append(id),
+		"back": func() -> void: fired_actions.append(["back", ""]),
+		"fire": func() -> void: fired_actions.append(["fire", ""]),
+		"loss-pick": func(id: String) -> void: loss_picked.append(id),
+		"loss-clear": func() -> void: fired_actions.append(["clear", ""]),
+		"loss-confirm": func() -> void: fired_actions.append(["confirm", ""]),
+	})
+	window.draw({"stage": "select", "title": "炮兵炮击", "rule": "10.0",
+		"batteries": [{"id": "a", "name": "甲"}, {"id": "b", "name": "乙"}],
+		"selected": ["a"], "kind": "combat-units", "selectedCount": 1})
+	compare.call(shell.title.text, "炮兵炮击", "炮击窗口 · 选择步标题")
+	compare.call(shell.tag.text, "10.0", "炮击窗口 · 规则徽标")
+	compare.call(toggled, [["a", true], ["b", false]], "炮击窗口 · 选择步画炮兵格并标选中")
+	expect.call(picked.has(["toggle", "a"]), "炮击窗口 · 炮兵格回调带单位号")
+	var port_button: Button = _find_button(shell.content, "港口")
+	expect.call(port_button != null, "炮击窗口 · 类别 chips 渲染四项")
+	if port_button != null:
+		port_button.pressed.emit()
+	compare.call(kinds_picked, ["port"], "炮击窗口 · 切换目标类别回传")
+	var cancel_button: Button = _find_button(shell.actions, "取消")
+	if cancel_button != null:
+		cancel_button.pressed.emit()
+	compare.call(fired_actions, [["cancel", ""]], "炮击窗口 · 取消回调")
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw({"stage": "select", "title": "炮兵炮击", "rule": "10.0",
+		"batteries": [{"id": "a", "name": "甲"}], "selected": ["a"], "kind": "combat-units",
+		"selectedCount": 1, "kinds": ["combat-units", "airbase"]})
+	compare.call(_find_button(shell.content, "港口") == null and _find_button(shell.content, "机场") != null,
+		true, "炮击窗口 · 模型带 kinds 时仅渲染允许类别")
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	var pay := {"stage": "pay", "title": "炮兵炮击", "rule": "10.0",
+		"batteries": [{"id": "a", "name": "甲"}, {"id": "b", "name": "乙"}], "target": "12.31",
+		"kind": "combat-units", "strength": "20", "columns": ["1", "2", "3"], "initialColumn": 0,
+		"column": 1, "cost": "3T", "facility": false, "spotter": false,
+		"shifts": [{"label": "密度", "value": "-1"}],
+		"reChoices": [{"unitId": "a", "chosen": "2", "entries": [{"id": "1", "label": "1"}, {"id": "2", "label": "2"}]}],
+		"shellChoices": {"visible": true, "chosen": "1", "entries": [{"id": "0", "label": "缓存×0"}, {"id": "1", "label": "缓存×1"}]},
+		"remaining": 1, "sources": [{"id": "d1", "label": "05.27 · 20T"}, {"id": "d2", "label": "10.29 · 4T"}],
+		"sourceChosen": "", "canFire": false}
+	window.draw(pay)
+	var texts := _all_text(shell.content)
+	expect.call(texts.contains("12.31") and texts.contains("20") and texts.contains("1 → 2") and texts.contains("-1"), "炮击窗口 · 付款步投影目标/强度/列位/修正")
+	var re_button: Button = _find_button(shell.content, "2")
+	expect.call(re_button != null, "炮击窗口 · 独立 RE 选项渲染")
+	if re_button != null:
+		re_button.pressed.emit()
+	compare.call(res_picked, [["a", "2"]], "炮击窗口 · RE 选择回传单位与档位")
+	var shell_button: Button = _find_button(shell.content, "缓存×1")
+	if shell_button != null:
+		shell_button.pressed.emit()
+	compare.call(shells_picked, ["1"], "炮击窗口 · 缓存枚数回传")
+	var payload_button: Button = _find_button(shell.content, "10.29 · 4T")
+	if payload_button != null:
+		payload_button.pressed.emit()
+	compare.call(sources_picked, ["d2"], "炮击窗口 · 补给来源回传")
+	var fire_button: Button = _find_button(shell.actions, "开火")
+	expect.call(fire_button != null and fire_button.disabled, "炮击窗口 · 多来源未选时不高亮不错开火")
+	pay["sourceChosen"] = "d2"
+	pay["canFire"] = true
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw(pay)
+	payload_button = _find_button(shell.content, "10.29 · 4T")
+	expect.call(payload_button != null and ((payload_button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("#262b27")), "炮击窗口 · 已选来源高亮一致")
+	fire_button = _find_button(shell.actions, "开火")
+	expect.call(fire_button != null and not fire_button.disabled, "炮击窗口 · 已选来源可开火")
+	if fire_button != null:
+		fire_button.pressed.emit()
+	expect.call(fired_actions.has(["fire", ""]), "炮击窗口 · 开火回调")
+	pay["facility"] = true
+	pay["baseText"] = "2 级"
+	pay["portDamageText"] = "3"
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw(pay)
+	texts = _all_text(shell.content)
+	expect.call(texts.contains("基地") and texts.contains("2 级") and texts.contains("港口伤害") and not texts.contains("观察员"), "炮击窗口 · 设施分支只显示基地与港口伤害")
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw({"stage": "loss", "title": "炮击损失", "rule": "10.0a",
+		"loss": {"target": "12.31", "required": 2, "waiting": true, "waitingText": "等待目标方分配损失"}})
+	texts = _all_text(shell.content)
+	expect.call(texts.contains("等待目标方分配损失") and _find_button(shell.actions, "确认损失") == null, "炮击窗口 · 非目标方只看等待")
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw({"stage": "loss", "title": "炮击损失", "rule": "10.0a",
+		"loss": {"target": "12.31", "required": 2, "waiting": false, "used": 1, "alloc": {"u1": 1},
+			"units": [{"id": "u1", "name": "甲"}, {"id": "u2", "name": "乙"}],
+			"summary": "甲 −1", "clearable": true, "canConfirm": false, "side": "soviet"}})
+	compare.call(loss_picked, ["u1", "u2"], "炮击窗口 · 损失格回传单位号")
+	texts = _all_text(shell.content)
+	expect.call(texts.contains("1 / 2") and texts.contains("甲 −1"), "炮击窗口 · 损失进度与摘要")
+	var confirm_button: Button = _find_button(shell.actions, "确认损失")
+	expect.call(confirm_button != null and confirm_button.disabled, "炮击窗口 · 未分满禁用确认")
+	var clear_button: Button = _find_button(shell.actions, "清空")
+	if clear_button != null:
+		clear_button.pressed.emit()
+	if confirm_button != null:
+		confirm_button.pressed.emit()
+	compare.call(fired_actions, [["cancel", ""], ["fire", ""], ["clear", ""], ["confirm", ""]], "炮击窗口 · 清空与确认回调")
+	pay["facility"] = false
+	_clear_content(shell.content)
+	_clear_content(shell.actions)
+	window.draw(pay)
+	var back_button: Button = _find_button(shell.actions, "返回")
+	if back_button != null:
+		back_button.pressed.emit()
+	expect.call(fired_actions.has(["back", ""]), "炮击窗口 · 返回回调")
+	shell.free()
 
 
 static func _context(expect: Callable, compare: Callable) -> void:
@@ -389,7 +577,65 @@ static func _shared_boundary(expect: Callable, compare: Callable) -> void:
 		expect.call(not text.contains("scripts/session"), "通规 UI 不引用会话外壳 · " + name)
 	var shell_text := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
 	expect.call(shell_text.contains("default_sides") and shell_text.contains("tileFactory"), "壳暴露双方与棋子工厂注入点")
-	compare.call(SERIES_FILES.size(), 4, "共享层文件数")
+	compare.call(SERIES_FILES.size(), 5, "共享层文件数")
+
+
+static func _shared_parts(expect: Callable, compare: Callable) -> void:
+	compare.call(ActionUI.combat_steps(), ["宣布", "补给", "行动值", "地形", "奇袭", "掷骰", "损失", "选项", "推进"], "战斗九步步骤条")
+	compare.call(ActionUI.air_steps(), ["任务", "拦截/防空", "结算"], "空军三步步骤条")
+	compare.call(ActionUI.combat_steps().size(), 9, "战斗步骤九段")
+	var shell := Shell.new()
+	shell.build(Control.new())
+	var ui := ActionUI.new(shell, null, Callable(), null, Callable())
+	var badge: Label = ui.dice_badge(null, 6, "战斗骰")
+	expect.call(badge.name == "DiceBadge" and badge.text == "6", "骰值大数标签")
+	compare.call(badge.get_theme_font_size("font_size"), 28, "骰值字号 28")
+	compare.call(badge.tooltip_text, "战斗骰", "骰值说明仅作提示")
+	var holder := VBoxContainer.new()
+	shell.content.add_child(holder)
+	var strip: HBoxContainer = ui.loss_strip(holder, 1, 3)
+	expect.call(strip.name == "LossStrip" and int(strip.get_meta("redCells")) == 1 and int(strip.get_meta("totalCells")) == 3, "损失分配行元数据")
+	expect.call(strip.get_child_count() == 3, "损失格数量")
+	var cell0: ColorRect = strip.get_child(0)
+	var cell1: ColorRect = strip.get_child(1)
+	expect.call(cell0.color == Theme32.ALERT and cell1.color == Theme32.EDGE, "损失格红/灰着色")
+	var hint: Label = ui.target_hint("选目标格")
+	expect.call(hint.name == "TargetHint" and hint.text == "选目标格", "选目标提示行")
+	compare.call(ActionUI.combat_steps()[8], "推进", "步骤条末段")
+	compare.call(BarrageUI.pay_steps(false, false, false), ["炮兵", "目标", "开火"], "炮击基础付款步骤")
+	compare.call(BarrageUI.pay_steps(true, true, true), ["炮兵", "目标", "合打", "发射", "弹药", "开火"],
+		"炮击多炮兵/独立RE/弹药缓存付款步骤")
+	compare.call(BarrageUI.kind_entries().size(), 4, "炮击目标四类（含机场/港口）")
+	compare.call(BarrageUI.kind_label("airbase"), "机场", "设施类别标签")
+
+
+static func _clear_content(parent: Node) -> void:
+	for child: Node in parent.get_children():
+		parent.remove_child(child)
+		child.free()
+
+
+static func _find_button(parent: Node, text: String) -> Button:
+	if parent is Button and (parent as Button).text == text:
+		return parent as Button
+	for child: Node in parent.get_children():
+		var found := _find_button(child, text)
+		if found != null:
+			return found
+	return null
+
+
+static func _all_text(parent: Node) -> String:
+	var parts: Array = []
+	if parent is Label and (parent as Label).text != "":
+		parts.append((parent as Label).text)
+	if parent is Button and (parent as Button).text != "":
+		parts.append((parent as Button).text)
+	for child: Node in parent.get_children():
+		var nested := _all_text(child)
+		if nested != "":
+			parts.append(nested)
+	return "\n".join(parts)
 
 
 static func _buttons(parent: Node) -> Array:

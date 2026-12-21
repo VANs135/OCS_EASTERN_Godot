@@ -2,10 +2,56 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
+const OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
+const BreakoutActions := preload("res://scripts/rules/series/actions/breakout_actions.gd")
 
 
 static func declare(game: RefCounted, ids: Array, hex: String) -> Dictionary:
 	return CombatActions.declare(game._action_context(), ids, hex)
+
+
+static func choose_terrain(game: RefCounted, ids: Array, hex: String, defense_supplied: bool,
+		defender_terrain: String, attacker_terrains: Dictionary = {}) -> Dictionary:
+	return CombatActions.choose_terrain(game._action_context(), ids, hex, defense_supplied,
+		defender_terrain, attacker_terrains)
+
+
+static func overrun_options(game: RefCounted, target: String) -> Dictionary:
+	return OverrunActions.options(game._action_context(), target)
+
+
+static func overrun_declare(game: RefCounted, ids: Array, target: String) -> Dictionary:
+	return OverrunActions.declare(game._action_context(), ids, target)
+
+
+static func overrun_roll(game: RefCounted, ids: Array, target: String, attack_sp: String, defense_sp: String,
+		attacker_lead: String, defender_lead: String,
+		attack_payments: Array = [], attack_internal: Array = [],
+		defense_payments: Array = [], defense_internal: Array = [],
+		defender_terrain: String = "", attacker_terrains: Dictionary = {}) -> Dictionary:
+	var planned := OverrunActions.roll(game._action_context(), ids, target, attack_sp, defense_sp,
+		attacker_lead, defender_lead, attack_payments, attack_internal, defense_payments, defense_internal,
+		defender_terrain, attacker_terrains)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
+	if game.state.phase == "movement":
+		game.state["axisUnitMoved"] = true
+	game._sync_breakdown_window()
+	return Result.success(game.state.pending)
+
+
+static func breakout_eligibility(game: RefCounted, unit_id: String) -> Dictionary:
+	return BreakoutActions.eligibility(game._action_context(), unit_id)
+
+
+static func breakout(game: RefCounted, unit_id: String) -> Dictionary:
+	var planned := BreakoutActions.plan(game._action_context(), unit_id)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
+	return Result.success({"success": planned.value.success, "roll": planned.value.roll,
+		"returnTurn": planned.value.returnTurn})
 
 
 static func candidate(game: RefCounted, id: String, target: String) -> bool:
@@ -20,12 +66,15 @@ static func preview(game: RefCounted, ids: Array, hex: String, defense_supplied:
 static func roll(game: RefCounted, ids: Array, hex: String, attack_sp: String, defense_sp: String,
 		attacker_lead: String, defender_lead: String,
 		attack_payments: Array = [], attack_internal: Array = [],
-		defense_payments: Array = [], defense_internal: Array = []) -> Dictionary:
+		defense_payments: Array = [], defense_internal: Array = [],
+		defender_terrain := "", attacker_terrains: Dictionary = {}) -> Dictionary:
 	var planned := CombatActions.roll(game._action_context(), ids, hex, attack_sp, defense_sp,
-		attacker_lead, defender_lead, attack_payments, attack_internal, defense_payments, defense_internal)
+		attacker_lead, defender_lead, attack_payments, attack_internal, defense_payments, defense_internal,
+		false, defender_terrain, attacker_terrains)
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	game._sync_breakdown_window()
 	return Result.success(game.state.pending)
 
 
@@ -37,6 +86,7 @@ static func settle(game: RefCounted, attacking_losses: int, defending_losses: in
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	game._sync_breakdown_window()
 	return Result.success(true)
 
 
@@ -45,6 +95,7 @@ static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	game._sync_breakdown_window()
 	return Result.success(true)
 
 
@@ -53,4 +104,9 @@ static func advance_after_combat(game: RefCounted, ids: Array) -> Dictionary:
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)
+	for id: String in ids:
+		var unit: Dictionary = game.state.units.get(id, {})
+		if not unit.is_empty():
+			game.destroy_construction_on_entry(unit, str(unit.get("hex", "")))
+	game._sync_breakdown_window()
 	return Result.success(true)

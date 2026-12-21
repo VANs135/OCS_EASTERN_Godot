@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 4.x / 初设段通规动作规划器：单位翻面（移动面/战斗面）与初设格内调整/翻面/预备标记。
+## §4.x / 初设段通规动作规划器：单位翻面（移动面/战斗面）与初设格内调整/翻面/预备标记。
 ## 只读 context.state，不改任何状态；返回摘要 + patch。
 
 const Result := preload("res://scripts/core/result.gd")

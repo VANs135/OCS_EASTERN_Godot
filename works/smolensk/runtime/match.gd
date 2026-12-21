@@ -35,10 +35,13 @@ const DumpBlowActions := preload("res://scripts/rules/series/actions/dump_blow_a
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
+const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
 const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
+const BreakoutActions := preload("res://scripts/rules/series/actions/breakout_actions.gd")
+const BreakdownActions := preload("res://scripts/rules/series/actions/breakdown_actions.gd")
 
 var catalog: Dictionary
 var scenario: Dictionary
@@ -92,6 +95,7 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.state["variableRepl"] = {}
 	game.state["variableExitResolved"] = false
 	game.state["replSupplyPending"] = {"axis": 0, "soviet": 0}
+	game.state["supplyTrainPending"] = {"axis": 0, "soviet": 0}
 	game.state["supplyGroupPending"] = {"guderian": 0, "hoth": 0}
 	game.state["specialReplDone"] = {}
 	game.state["specialReplResult"] = {}
@@ -100,6 +104,18 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.state["options"] = options.duplicate(true) if options is Dictionary else {}
 	game.state["panzerDgResolved"] = {}
 	game.state["mobilizationUnlocked"] = {}
+	game.state["breakdownPool"] = {}
+	(game.state["breakdownPool"] as Dictionary).clear()
+	var pools: Dictionary = game.rule_data().map.get("breakdownPools", {})
+	for side: String in ["axis", "soviet"]:
+		var side_pool: Dictionary = {}
+		for row: Dictionary in pools.get(side, []):
+			side_pool[str(int(row.get("ar", 0)))] = int(row.get("count", 0))
+		game.state["breakdownPool"][side] = side_pool
+	game.state["breakdownSerial"] = {}
+	game.state["breakdownWindow"] = {}
+	game.state["phaseStartOrigins"] = {}
+	game._snapshot_phase_origins()
 	## 通规 13.3c：剧本初设的端头作为交叉口钉点保留；运行时按已换轨网络持续推导当前端头。
 	game.state["_railHeadPins"] = (game.state.get("railHeads", []) as Array).duplicate()
 	game.state["railHeads"] = RailActions.derive_rail_heads(game._action_context(), "axis")
@@ -176,6 +192,13 @@ func move_unit(id: String, target: String) -> Dictionary:
 	if not planned.ok:
 		return planned
 	_run_action(planned)
+	if str(_breakdown_window().get("timing", "")) == "startMove":
+		_close_breakdown_window()
+	if state.phase == Phase.MOVEMENT and actor() == "axis":
+		state["axisUnitMoved"] = true
+	var moved: Dictionary = state.units.get(id, {})
+	if not moved.is_empty():
+		destroy_construction_on_entry(moved, target)
 	clear_caches()
 	return Result.success(true)
 
@@ -311,6 +334,7 @@ func confirm_setup() -> Dictionary:
 	state["stopped"] = {}
 	state["refittedBases"] = {}
 	state["airMissions"] = {}
+	_snapshot_phase_origins()
 	_log("初设完成，进入 %s" % first)
 	return Result.success(true)
 
@@ -326,9 +350,13 @@ func _apply_setup_effects() -> void:
 		var pool: Array = effect.get("poolFormations", []).duplicate()
 		var rng: Dictionary = state.rng
 		var selected: Array = []
+		var reduced_count := int(effect.get("reducedCount", 2)) if _panzer_option_enabled("no_counterattack") else -1
 		for group: Dictionary in effect.get("groups", []):
+			var group_count := int(group.get("count", 0))
+			if reduced_count >= 0 and group_count > reduced_count:
+				group_count = reduced_count
 			var names: Array = []
-			for index in mini(int(group.get("count", 0)), pool.size()):
+			for index in mini(group_count, pool.size()):
 				var draw := Rng.pick_index(rng, pool.size())
 				if not draw.ok:
 					break
@@ -341,9 +369,15 @@ func _apply_setup_effects() -> void:
 		state.rng = rng
 		for item: Dictionary in selected:
 			var group: Dictionary = item.group
+			var group_kind := str(group.get("kind", ""))
 			for formation: String in item.formations:
-				var group_kind := str(group.get("kind", ""))
-				if int(group.get("shiftHexes", 0)) > 0 or group_kind == "shiftWest":
+				if group_kind == "moveMode":
+					_set_formation_move_mode(formation)
+				elif group_kind == "deadPileKrd":
+					_formation_subunit_to_dead_pile(formation, "Krd")
+				elif group_kind == "deadPileAufk":
+					_formation_subunit_to_dead_pile(formation, "Aufk")
+				elif int(group.get("shiftHexes", 0)) > 0 or group_kind == "shiftWest":
 					var count := int(group.get("shiftHexes", 0))
 					if count < 1:
 						count = 3
@@ -440,6 +474,66 @@ func _swap_formation_aufk(formation: String) -> void:
 		"moveOnly": false}
 
 
+func _formation_code(formation: String) -> String:
+	var entry: Dictionary = catalog.formations.get(formation, {})
+	return str(entry.get("formationCode", formation))
+
+
+func _set_formation_move_mode(formation: String) -> void:
+	var code := _formation_code(formation)
+	for unit: Dictionary in state.units.values():
+		if unit.get("side", "") != "axis" or not unit.get("combat", false):
+			continue
+		if str(unit.get("hex", "")) == "":
+			continue
+		var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+		if str(unit.get("formation", "")) == formation or str(definition.get("formation", "")) == code:
+			unit["mode"] = "move"
+			unit["moveMode"] = true
+
+
+func _recon_subunit(def_id: String, definition: Dictionary, token: String) -> bool:
+	var name := str(definition.get("vassalName", definition.get("name", ""))).to_lower()
+	var id := def_id.to_lower()
+	if token == "Krd":
+		return name.contains("krd") or id.contains("krd") or id.ends_with("-mc") \
+			or name.ends_with(" mc")
+	if token == "Aufk":
+		return name.contains("aufk") or id.contains("aufk") or id.contains("arm-rec") \
+			or name.contains("arm rec")
+	return false
+
+
+func _formation_subunit_to_dead_pile(formation: String, token: String) -> void:
+	var code := _formation_code(formation)
+	var wanted: Array = []
+	for def_id: String in catalog.groundUnits:
+		var definition: Dictionary = catalog.groundUnits[def_id]
+		if str(definition.get("formation", "")) != code:
+			continue
+		if _recon_subunit(def_id, definition, token):
+			wanted.append(def_id)
+	if wanted.is_empty():
+		return
+	for unit_id: String in state.units.keys():
+		var unit: Dictionary = state.units[unit_id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		if not wanted.has(str(unit.get("definitionId", ""))):
+			continue
+		var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+		state.units.erase(unit_id)
+		var exists := false
+		for entry: Variant in state.deadPile:
+			if entry is Dictionary and str((entry as Dictionary).get("unitId", "")) == str(unit.get("definitionId", "")):
+				exists = true
+				break
+		if not exists:
+			state.deadPile.append({"name": str(unit.get("name", definition.get("vassalName", ""))),
+				"unitId": str(unit.get("definitionId", "")), "side": "axis"})
+		return
+
+
 func advance() -> Dictionary:
 	if is_setup_open():
 		return confirm_setup()
@@ -448,12 +542,15 @@ func advance() -> Dictionary:
 	var single_turn := bool(scenario.scenario.get("singlePlayerTurn", false))
 	var leaving_phase: String = state.phase
 	var leaving_actor: String = actor()
+	state["axisUnitMoved"] = false
 	if state.phase == Phase.REINFORCEMENT:
 		var b_side: String = actor()
 		if int(state.get("replSupplyPending", {}).get(b_side, 0)) > 0:
 			return Result.failure("smolensk:supply-pending", "先放置可变增援所得的 SP")
 		if not SpecialRepl.pending_returns(self, b_side).is_empty():
 			return Result.failure("smolensk:special-repl-place", "先放置 1.6c 返场单位")
+		if not breakout_return_pending(b_side).is_empty() and not breakout_return_candidates(b_side).is_empty():
+			return Result.failure("smolensk:breakout-return-place", "先放置 12.8e 突围返场单位")
 		if not single_turn and not state.get("variableRepl", {}).has("%d|%s" % [int(state.turn), b_side]):
 			return Result.failure("smolensk:variable-repl", "先掷可变增援表（1.6b）")
 		if not single_turn:
@@ -474,6 +571,14 @@ func advance() -> Dictionary:
 		var supply := Supply.close(self)
 		if not supply.ok:
 			return supply
+	if str(_breakdown_window().get("timing", "")) == "segmentEnd":
+		if not breakdown_due().is_empty():
+			return Result.failure("smolensk:breakdown-absorb", "20.0d：阶段结束前须吸收同格合规拆分单位")
+		_close_breakdown_window()
+	else:
+		if not breakdown_due().is_empty():
+			_open_breakdown_window("segmentEnd", "")
+			return Result.failure("smolensk:breakdown-absorb", "20.0d：阶段结束前须吸收同格合规拆分单位")
 	var single := bool(scenario.scenario.get("singlePlayerTurn", false))
 	var first := str(scenario.manifest.setup.get("first", "axis"))
 	var cursor := {"phase": state.phase, "phasing": state.phasing, "first": first}
@@ -496,6 +601,20 @@ func advance() -> Dictionary:
 			if state.turn - 1 < dates.size():
 				board.date = str(dates[state.turn - 1])
 				state.date = board.date
+			_raise_rail_cap_for_date()
+			var capped: Dictionary = RailActions.plan_turn_reset(state, state.railCap)
+			if capped.ok:
+				_apply_action_patch(capped.value.patch)
+			state["freeRailSpCities"] = {}
+			var returned := BreakoutActions.collect_returns(_action_context())
+			if returned.ok:
+				_apply_action_patch(returned.value.patch)
+				var due: Array = returned.value.get("returning", [])
+				if not due.is_empty():
+					var pool: Array = state.get("breakoutDue", [])
+					pool.append_array(due)
+					state["breakoutDue"] = pool
+					_log("突围返场待落位 %d 枚（12.8e）" % due.size())
 			var next_first := first
 			state.phase = Phase.AIRCRAFT_REFIT
 			state.phasing = next_first
@@ -511,6 +630,15 @@ func advance() -> Dictionary:
 				"die": weather_die}
 			_log("第 %d 回合开始（%s）" % [state.turn, board.date])
 			_log("天气：空中 %s（1 骰 %d）" % ["受限飞行" if limited else "正常飞行", weather_die])
+			# 专规 5.0b：任何回合开始（8 月 19 日或之后）若达成决胜条件立即结束。
+			var early_profile := str(scenario.manifest.data.get("victoryProfile", "intro"))
+			if early_profile == "standard":
+				var early := Victory.assess(rule_data().victory, early_profile, "turn-start", board.date,
+					false, state.control)
+				if early.ok and str(early.value.get("outcome", "ongoing")) != "ongoing":
+					state.outcome = str(early.value.outcome)
+					state["victoryDetail"] = early.value
+					_log("提前决胜：%s（5.0b）" % str(early.value.outcome))
 	else:
 		state.phase = transition.value.cursor.phase
 		state.phasing = transition.value.cursor.phasing
@@ -546,8 +674,25 @@ func advance() -> Dictionary:
 		state["markers"] = kept
 	if state.phase == Phase.SUPPLY:
 		Supply.open(self)
+	_close_breakdown_window()
+	if state.phase == Phase.MOVEMENT:
+		_open_breakdown_window("startMove", actor())
+	_snapshot_phase_origins()
 	_log("进入 %s" % state.phase)
 	return Result.success(true)
+
+
+## 专规 1.2/7.19：铁路容量在提升日上调（数值表来自数据包，不写日期字面量）。
+func _raise_rail_cap_for_date() -> void:
+	var constants: Dictionary = catalog.documents.rulesConstants.get("smolensk", {})
+	var boost: String = str(constants.get("railCapBoostDate", ""))
+	if boost == "" or str(board.date) < boost:
+		return
+	var after: Dictionary = constants.get("railCapAfter", {})
+	for side: String in ["axis", "soviet"]:
+		var raised := int(after.get(side, int(state.railCap.get(side, 0))))
+		if raised > int(state.railCap.get(side, 0)):
+			state.railCap[side] = raised
 
 
 func _log(message: String) -> void:
@@ -585,14 +730,107 @@ func _apply_barrage_code(code: String, target: String, enemy: String, kind := "a
 	return Result.success(applied.value.report)
 
 
-func execute_air_mission(kind: String, plane_ids: Array, target: String) -> Dictionary:
+## §14.10b：空投战斗单位须提前两回合登记目标格；补给空投无需计划。
+func plan_airdrop(target: String) -> Dictionary:
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	if target == "":
+		return Result.failure("smolensk:airdrop-plan", "须先选择目标格")
+	var side: String = actor()
+	var turn := int(state.get("turn", 1))
+	var planned := AirMissionActions.plan_airdrop(state, side, target, turn)
+	if not planned.ok:
+		return planned
+	_apply_action_patch({"stateSets": {"airDropPlans": planned.value.airDropPlans}})
+	_log("%s 空投计划：%s（第 %d 回合可执行，14.10b）" % [side, target, int(planned.value.readyTurn)])
+	return Result.success(planned.value)
+
+
+func airdrop_ready(target: String) -> bool:
+	return AirMissionActions.airdrop_ready(state, actor(), target, int(state.get("turn", 1)))
+
+
+func execute_air_mission(kind: String, plane_ids: Array, target: String, options := {}) -> Dictionary:
 	var context := AirPlanning.context(self)
 	context.merge(_action_context(), true)
-	var executed := AirMissionActions.execute(context, kind, plane_ids, target)
+	var executed := AirMissionActions.execute(context, kind, plane_ids, target, "", options)
 	if not executed.ok:
 		return executed
 	_apply_action_patch(executed.value.patch)
-	return Result.success(executed.value.result)
+	var result: Dictionary = executed.value.result
+	var flak := AirMissionActions.resolve_flak(context, kind, plane_ids, target, options)
+	if flak.ok and flak.value.get("report", {}).get("applies", false):
+		_apply_action_patch(flak.value.get("patch", {}))
+		result["flak"] = flak.value.report
+	return Result.success(result)
+
+
+func _air_flak_context(kind: String, plane_ids: Array, target: String) -> Dictionary:
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var side := actor()
+	var enemy := Phase.other_side(side)
+	var patrol: Array = AirInterception.patrol_zone_hexes(context, enemy)
+	var target_hq := false
+	for unit: Dictionary in units_at(target):
+		if unit.get("side") == enemy:
+			var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+			target_hq = target_hq or unit.get("kind") == "hq" or unit.get("symbol") == "hq" \
+				or unit.get("hq") == true or definition.get("kind") == "hq" or definition.get("symbol") == "hq"
+	var level := 0
+	var airstrip := false
+	for base: Dictionary in state.airBases:
+		if base.get("hex") == target and base.get("side") != side:
+			level = maxi(level, int(base.get("level", 0)))
+			airstrip = airstrip or base.get("airstrip", false) or base.get("type", "") == "airstrip"
+	var fighter := false
+	for plane_id: Variant in plane_ids:
+		var plane: Dictionary = state.units.get(str(plane_id), {})
+		var definition: Dictionary = catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+		fighter = fighter or definition.get("aircraftType", "") == "F"
+	return {
+		"inEnemyPatrolZone": target in patrol,
+		"targetHasHQ": target_hq,
+		"airBaseLevel": level,
+		"baseIsAirstrip": airstrip,
+		"printedFlakValue": 0,
+		"missionHasFighter": fighter,
+		"trainbustingInPatrolZone": kind == "trainbusting" and target in patrol,
+	}
+
+
+func air_interception_options(kind: String, plane_ids: Array, target: String) -> Dictionary:
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var enemy := Phase.other_side(actor())
+	var interceptors: Array = AirInterception.interceptor_options(context, enemy, kind, target)
+	var defenders: Array = []
+	for plane_id: Variant in plane_ids:
+		var plane: Dictionary = state.units.get(str(plane_id), {})
+		var definition: Dictionary = catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+		defenders.append({"id": str(plane_id), "name": str(plane.get("name", plane.get("definitionId", ""))),
+			"rating": int(definition.get("airCombatRating", 0)),
+			"reducedRating": int(definition.get("airCombatRatingBack", definition.get("airCombatRating", 0)))})
+	var options: Array = []
+	for plane: Dictionary in interceptors:
+		var definition: Dictionary = catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+		options.append({"id": str(plane.get("id", "")), "name": str(plane.get("name", plane.get("definitionId", ""))),
+			"hex": str(plane.get("hex", "")),
+			"rating": int(definition.get("airCombatRatingBack", definition.get("airCombatRating", 0)) if plane.get("reduced", false) else definition.get("airCombatRating", 0))})
+	return {"interceptors": options, "defenders": defenders, "missionSide": actor(), "interceptSide": enemy,
+		"inPatrolZone": target in AirInterception.patrol_zone_hexes(context, enemy)}
+
+
+func execute_air_interception(interceptor_id: String, defender_id: String, mission_side: String,
+		kind: String, plane_ids: Array, target: String) -> Dictionary:
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	context["actor"] = Phase.other_side(mission_side)
+	var planned := AirInterception.plan_interception(context, interceptor_id, defender_id, mission_side, kind, plane_ids, target)
+	if not planned.ok:
+		return planned
+	_apply_action_patch(planned.value.patch)
+	return Result.success(planned.value.report)
 
 
 func artillery_candidates() -> Array:
@@ -612,16 +850,28 @@ func _barrage_hex_key(target: String) -> String:
 
 
 ## §10.0–10.1b：炮兵炮击宣告前的完整校验与预览；付款按移位前初始列计费。
-func artillery_barrage_preview(unit_ids: Array, target: String) -> Dictionary:
-	return BarrageActions.preview(_action_context(), unit_ids, target)
+## options 可带 targetKind（combat-units/airbase/port/trainbusting）、batteries（逐炮发射计划）。
+func artillery_barrage_preview(unit_ids: Array, target: String, options: Dictionary = {}) -> Dictionary:
+	return BarrageActions.preview(_action_context(), unit_ids, target, options)
 
 
-func artillery_barrage(unit_ids: Array, target: String, source_id := "") -> Dictionary:
-	var fired := BarrageActions.fire(_action_context(), unit_ids, target, source_id)
+## §10.0a/§10.0c：开火；options 可带 losses/deferLosses/shells 与 preview 的选项。
+func artillery_barrage(unit_ids: Array, target: String, source_id := "",
+		options: Dictionary = {}) -> Dictionary:
+	var fired := BarrageActions.fire(_action_context(), unit_ids, target, source_id, options)
 	if not fired.ok:
 		return fired
 	_apply_action_patch(fired.value.patch)
 	return Result.success(fired.value.report)
+
+
+## §10.0a：目标方在挂起窗口里分配炮击步损。
+func barrage_allocate_losses(allocations: Array, acting_side := "") -> Dictionary:
+	var allocated := BarrageActions.allocate_losses(_action_context(), allocations, acting_side)
+	if not allocated.ok:
+		return allocated
+	_apply_action_patch(allocated.value.patch)
+	return Result.success(allocated.value.report)
 
 
 ## ── 专规 3.3b 治安需求 / 通规 14.8 运输破坏标记 ──
@@ -822,9 +1072,9 @@ func _panzer_option_ignored() -> bool:
 
 func _panzer_raw_obligations() -> Array:
 	var rules: Dictionary = catalog.documents.rulesConstants.get("smolensk", {})
-	var end_date := str(rules.get("panzerGroupConstraintEnd", "1941-08-19"))
+	var end_date := str(rules.get("panzerGroupConstraintEnd", ""))
 	var date := str(state.get("date", board.date))
-	if date >= end_date or _panzer_option_ignored():
+	if _panzer_option_ignored() or (end_date != "" and date >= end_date):
 		return []
 	var groups := {"guderian": [], "hoth": []}
 	for unit: Dictionary in state.units.values():
@@ -897,8 +1147,8 @@ func _panzer_option_enabled(token: String) -> bool:
 func _panzer_rules_active() -> bool:
 	if not _panzer_option_enabled("3.4b"):
 		return false
-	var end := str(catalog.documents.rulesConstants.get("smolensk", {}).get("panzerGroupConstraintEnd", "1941-08-19"))
-	return str(state.get("date", "")) < end
+	var end := str(catalog.documents.rulesConstants.get("smolensk", {}).get("panzerGroupConstraintEnd", ""))
+	return end == "" or str(state.get("date", "")) < end
 
 
 func _panzer_dump_allowed(dump: Dictionary, unit: Dictionary, purpose: String) -> bool:
@@ -1123,11 +1373,14 @@ func roll_variable_reinforcement() -> Dictionary:
 	rolls["supply"] = int(supply_faces[0]) + int(supply_faces[1])
 	rolls["repl"] = int(repl_faces[0]) + int(repl_faces[1])
 	var constants: Dictionary = catalog.documents.rulesConstants.get("smolensk", {})
-	if side == "axis" and date >= str(constants.get("variableExitStart", "1941-08-19")) and not bool(state.get("variableExitResolved", false)):
+	var exit_from := str(constants.get("variableExitStart", ""))
+	if side == "axis" and exit_from != "" and date >= exit_from and not bool(state.get("variableExitResolved", false)):
 		var exit_faces := _roll_dice(1)
 		if exit_faces.size() == 1:
 			rolls["exit"] = int(exit_faces[0])
-	if side == "axis" and date >= str(constants.get("randomEventFrom", "1941-07-19")) and date <= str(constants.get("randomEventTo", "1941-08-15")):
+	var event_from := str(constants.get("randomEventFrom", ""))
+	var event_to := str(constants.get("randomEventTo", ""))
+	if side == "axis" and event_from != "" and event_to != "" and date >= event_from and date <= event_to:
 		var event_faces := _roll_dice(2)
 		if event_faces.size() == 2:
 			rolls["random"] = int(event_faces[0]) + int(event_faces[1])
@@ -1145,7 +1398,11 @@ func roll_variable_reinforcement() -> Dictionary:
 	var event: Variant = value.get("randomEvent")
 	if event is Dictionary and not event.is_empty():
 		if str(event.get("kind", "")) == "supply_train":
-			_add_repl_supply(side, int(event.get("sp", 2)))
+			var train_sp := int(event.get("sp", 2))
+			_add_repl_supply(side, train_sp)
+			if not state.has("supplyTrainPending"):
+				state["supplyTrainPending"] = {"axis": 0, "soviet": 0}
+			state.supplyTrainPending[side] = int(state.supplyTrainPending.get(side, 0)) + train_sp
 		elif str(event.get("kind", "")) == "aircraft":
 			_deactivate_event_aircraft(side, str(event.get("aircraft", "")))
 	var exit: Variant = value.get("variableExit")
@@ -1156,13 +1413,49 @@ func roll_variable_reinforcement() -> Dictionary:
 	return Result.success(value)
 
 
+func detrainable_supply_candidates(side := "") -> Array:
+	var use_side: String = side if side != "" else actor()
+	if state.phase != Phase.REINFORCEMENT or is_setup_open():
+		return []
+	var net: RefCounted = board.supply_network(state, use_side)
+	var out: Array = []
+	for hex: String in board.area:
+		if net.has_connected_unload_site(hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+func free_rail_supply_candidates(side := "") -> Array:
+	var use_side: String = side if side != "" else actor()
+	var out: Array = []
+	for hex: String in detrainable_supply_candidates(use_side):
+		if board.cells.get(hex, {}).has("city"):
+			out.append(hex)
+	return out
+
+
 func variable_supply_candidates() -> Array:
 	if state.phase != Phase.REINFORCEMENT or is_setup_open():
 		return []
 	var side: String = actor()
-	if int(state.get("replSupplyPending", {}).get(side, 0)) <= 0:
+	var pending_total := int(state.get("replSupplyPending", {}).get(side, 0))
+	var train_pending := int(state.get("supplyTrainPending", {}).get(side, 0))
+	if pending_total <= 0:
 		return []
-	return Arrivals.edge_source_candidates(self, side, str(board.date))
+	var regular_pending := maxi(0, pending_total - train_pending)
+	var out: Array = []
+	if regular_pending > 0:
+		out = Arrivals.edge_source_candidates(self, side, str(board.date))
+		var used: Dictionary = (state.get("freeRailSpCities", {}) as Dictionary).get(side, {})
+		for hex: String in free_rail_supply_candidates(side):
+			if not used.has(hex) and not out.has(hex):
+				out.append(hex)
+	if train_pending > 0:
+		for hex: String in detrainable_supply_candidates(side):
+			if not out.has(hex):
+				out.append(hex)
+	return out
 
 
 func place_variable_supply(hex: String) -> Dictionary:
@@ -1171,8 +1464,41 @@ func place_variable_supply(hex: String) -> Dictionary:
 	var side: String = actor()
 	if int(state.get("replSupplyPending", {}).get(side, 0)) <= 0:
 		return Result.failure("smolensk:variable-supply-empty", "没有待放置的 SP")
+	var free_candidates := free_rail_supply_candidates(side)
+	var detrainable := detrainable_supply_candidates(side)
+	var edge_sources: Array = Arrivals.edge_source_candidates(self, side, str(board.date))
+	var train_pending := int(state.get("supplyTrainPending", {}).get(side, 0))
+	var regular_pending := maxi(0, int(state.get("replSupplyPending", {}).get(side, 0)) - train_pending)
 	if not variable_supply_candidates().has(hex):
-		return Result.failure("smolensk:variable-supply-hex", "SP 只能落到本国开放的边缘补给源")
+		return Result.failure("smolensk:variable-supply-hex", "SP 只能落到本国边缘补给源或可用宽轨/标准轨连通的可卸货城市格（2.1/3.1、13.3c）")
+	var used_city: Dictionary = state.get("freeRailSpCities", {})
+	var free_city: bool = free_candidates.has(hex) and not \
+		(used_city.has(side) and (used_city[side] as Dictionary).has(hex))
+	var edge_source: bool = edge_sources.has(hex)
+	var supply_train := false
+	if regular_pending > 0 and (free_city or edge_source):
+		# 2.1/3.1：普通到货 SP 先走免费铁路城市，再走图边补给源。
+		if not free_city:
+			free_city = false
+	else:
+		free_city = false
+		if train_pending > 0 and detrainable.has(hex):
+			supply_train = true
+		else:
+			return Result.failure("smolensk:free-rail-city-used", "每个可卸货城市格每回合只能用免费铁路放 1 SP")
+	# 通规 13.3c 的免费铁路与图边余量走系列规划器；3.6 补给列车是专规落点，留在作品层。
+	var picked: Array = [hex] if free_city else []
+	var edge_rows: Array = [{"hex": hex, "sp": 1}] if (not free_city and not supply_train) else []
+	var planned: Dictionary
+	if supply_train:
+		planned = Result.success({"placements": [{"hex": hex, "sp": 1, "reason": "supplyTrain"}], "railCapUsed": 0})
+	else:
+		planned = RailActions.plan_free_rail_arrivals(1, picked, edge_rows, free_candidates, edge_sources, detrainable)
+	if not planned.ok:
+		return planned
+	var reason := str(((planned.value.placements as Array)[0] as Dictionary).get("reason", ""))
+	free_city = reason == "freeRail"
+	supply_train = reason == "supplyTrain"
 	var dump_id: String = "%s:hex:%s" % [side, hex]
 	var existing: Dictionary = state.dumps.get(dump_id, {})
 	var group := ""
@@ -1193,11 +1519,19 @@ func place_variable_supply(hex: String) -> Dictionary:
 	elif str(existing.get("panzerGroup", "")) != "" and group != "" and str(existing.get("panzerGroup", "")) != group:
 		return Result.failure("smolensk:panzer-supply-group", "该格补给堆已属另一装甲集群")
 	state.dumps[dump_id].tokens = int(state.dumps[dump_id].tokens) + 4
+	if free_city:
+		var used: Dictionary = state.get("freeRailSpCities", {})
+		if not used.has(side):
+			used[side] = {}
+		used[side][hex] = true
+		state["freeRailSpCities"] = used
+	if supply_train:
+		state.supplyTrainPending[side] = maxi(0, int(state.supplyTrainPending.get(side, 0)) - 1)
 	if group != "":
 		state.supplyGroupPending[group] = int(state.supplyGroupPending.get(group, 0)) - 1
 	state.replSupplyPending[side] = int(state.replSupplyPending[side]) - 1
-	_log("可变增援 SP 落到 %s" % hex)
-	return Result.success({"hex": hex, "remaining": int(state.replSupplyPending[side])})
+	_log("可变增援 SP 落到 %s（%s）" % [hex, "补给列车" if supply_train else "免费铁路" if free_city else "图边补给源"])
+	return Result.success({"hex": hex, "remaining": int(state.replSupplyPending[side]), "reason": reason})
 
 
 func _deactivate_event_aircraft(side: String, model: String) -> void:
@@ -1229,6 +1563,7 @@ func special_replacement_due(side := "") -> bool:
 func special_replacement_status(side := "") -> Dictionary:
 	var who := side if side != "" else actor()
 	return {"due": SpecialRepl.due(self, who), "stopped": SpecialRepl.stopped(self, who),
+		"stopDate": SpecialRepl.stop_date(self),
 		"done": SpecialRepl.done(self, who), "choice": SpecialRepl.pending_choice(self, who),
 		"returns": SpecialRepl.pending_returns(self, who),
 		"result": state.get("specialReplResult", {}).get(SpecialRepl.key(self, who), {})}
@@ -1258,6 +1593,67 @@ func special_return_candidates(side := "") -> Array:
 
 func place_special_return(unit_id: String, hex: String) -> Dictionary:
 	return SpecialRepl.place_return(self, actor(), unit_id, hex)
+
+
+## 通规 12.8e：突围成功的单位按增援返场，落点为己方图边入场格（13.6b），
+## 回合未到（returnTurn）不返场，返场清除 DG 等标记、保留军力损失（steps）。
+func breakout_return_pending(side := "") -> Array:
+	var want := side if side != "" else actor()
+	var out: Array = []
+	for entry: Variant in state.get("breakoutDue", []):
+		if entry is Dictionary and str((entry as Dictionary).get("side", "")) == want:
+			out.append(entry)
+	return out
+
+
+func breakout_return_candidates(side := "") -> Array:
+	var who := side if side != "" else actor()
+	if state.phase != Phase.REINFORCEMENT or is_setup_open() or state.outcome != "" \
+			or not state.pending.is_empty() or who != actor():
+		return []
+	if breakout_return_pending(who).is_empty():
+		return []
+	return Arrivals.edge_source_candidates(self, who, str(board.date))
+
+
+func place_breakout_return(unit_id: String, hex: String) -> Dictionary:
+	if state.phase != Phase.REINFORCEMENT or is_setup_open():
+		return Result.failure("smolensk:breakout-return-phase", "突击返场只能在增援阶段落位（12.8e）")
+	if state.outcome != "" or not state.pending.is_empty():
+		return Result.failure("smolensk:breakout-return-phase", "先完成当前结算")
+	var side: String = actor()
+	if is_setup_open():
+		return Result.failure("smolensk:breakout-return-phase", "初设未完成")
+	var pool: Array = state.get("breakoutDue", [])
+	var at := -1
+	for index in pool.size():
+		if str((pool[index] as Dictionary).get("id", "")) == unit_id \
+				and str((pool[index] as Dictionary).get("side", "")) == side:
+			at = index
+			break
+	if at < 0:
+		return Result.failure("smolensk:breakout-return-unit", "待返场清单中没有该单位（12.8e）")
+	if int((pool[at] as Dictionary).get("returnTurn", 0)) > int(state.get("turn", 1)):
+		return Result.failure("smolensk:breakout-return-turn", "尚未到返场回合（12.8e）")
+	var allowed := Arrivals.edge_source_candidates(self, side, str(board.date))
+	if not allowed.has(hex) or Arrivals.is_blocked(self, side, hex):
+		return Result.failure("smolensk:breakout-return-hex", "返场落点须为己方图边入场格且未被阻挡（12.8e / 13.6b）")
+	var unit: Dictionary = (pool[at] as Dictionary).duplicate(true)
+	pool.remove_at(at)
+	state["breakoutDue"] = pool
+	unit["hex"] = hex
+	unit["side"] = side
+	unit["disorganized"] = false
+	unit["reserve"] = false
+	unit["released"] = false
+	unit["moveMode"] = false
+	unit["mode"] = "combat"
+	unit.erase("returnTurn")
+	state.units[unit_id] = unit
+	if state.has("stopped") and state["stopped"] is Dictionary:
+		(state["stopped"] as Dictionary).erase(unit_id)
+	_log("12.8e 突围返场：%s 落到 %s" % [str(unit.get("name", unit_id)), hex])
+	return Result.success({"unitId": unit_id, "hex": hex, "remaining": pool.size()})
 
 
 func rebuild_candidates(side := "") -> Array:
@@ -1293,6 +1689,7 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 		"actor": actor(),
 		"setupOpen": is_setup_open(),
 		"date": str(board.date),
+		"turn": int(state.get("turn", 1)),
 		"errorNamespace": "smolensk",
 		"compiled": compiled,
 		"canAct": Callable(self, "_can_move"),
@@ -1320,7 +1717,18 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 			return supply_cache[side],
 		"definitions": catalog.groundUnits,
 		"aircraftDefinitions": catalog.aircraft,
+		"flakContext": Callable(self, "_air_flak_context"),
 		"consolidationVeto": Callable(self, "_consolidation_veto"),
+		"breakdownPool": Callable(self, "_breakdown_pool_count"),
+		"breakdownTemplate": Callable(self, "_breakdown_template"),
+		"breakoutFacts": Callable(self, "_action_breakout_facts"),
+		"breakdownVeto": func(unit_id: String, _timing: String) -> Variant:
+			var unit: Dictionary = state.units.get(unit_id, {})
+			return SovietRules.mobilization_refusal({"locked": bool(unit.get("locked", false)),
+				"operation": "breakdown"}),
+		"phaseStartOrigins": state.get("phaseStartOrigins", {}),
+		"offMapBox": Callable(self, "_aircraft_offmap_box_escape"),
+		"facilityTargetError": Callable(self, "_facility_target_error"),
 		"board": {
 			"area": board.area,
 			"cells": board.cells,
@@ -1340,6 +1748,138 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 	}
 	ctx.merge(extra, true)
 	return ctx
+
+
+## §12.8e 突围事实：补给求 trace，断补首回合、到补给友军的可走路径与 15 格直线距离。
+func _action_breakout_facts(unit_id: String, unit: Dictionary) -> Dictionary:
+	var row: Dictionary = unit if not unit.is_empty() else state.units.get(unit_id, {})
+	var side := str(row.get("side", ""))
+	var hex := str(row.get("hex", ""))
+	var is_transport: bool = ActionSupport.is_transport_point({"definitions": catalog.groundUnits}, row)
+	var is_combat := bool(row.get("combat", false))
+	var mobility := str(row.get("mobility", "leg"))
+	var network: RefCounted = board.supply_network(state, side)
+	var has_trace: bool = hex != "" and network.has_trace(hex)
+	var previous_special := false
+	var decisions: Variant = state.get("supplyDecisions", {})
+	if decisions is Dictionary and str((decisions as Dictionary).get(hex, "")) == "fed":
+		previous_special = true
+	if (state.get("forageUnits", {}) as Dictionary).has(unit_id) \
+			or (state.get("supplyFedUnits", {}) as Dictionary).has(unit_id):
+		previous_special = true
+	var first_turn := not has_trace and not bool(row.get("outOfSupply", false)) and not previous_special
+	var supplied_targets: Array = []
+	var within15 := false
+	if not has_trace and is_combat and hex != "":
+		for raw_other: Variant in state.units.values():
+			if not (raw_other is Dictionary):
+				continue
+			var other: Dictionary = raw_other
+			if str(other.get("side", "")) != side or not bool(other.get("combat", false)):
+				continue
+			var other_hex := str(other.get("hex", ""))
+			if other_hex == "" or not network.has_trace(other_hex):
+				continue
+			supplied_targets.append(other_hex)
+			if board.distance(hex, other_hex) <= 15:
+				within15 = true
+	var has_path := false
+	var path_has_ezoc := false
+	if not supplied_targets.is_empty() and float(row.get("allowance", 0)) >= 1.0:
+		var blocked := {}
+		var friendly_combat := {}
+		for raw_other: Variant in state.units.values():
+			if not (raw_other is Dictionary):
+				continue
+			var other: Dictionary = raw_other
+			if not bool(other.get("combat", false)):
+				continue
+			var other_hex := str(other.get("hex", ""))
+			if other_hex == "":
+				continue
+			if str(other.get("side", "")) == side:
+				friendly_combat[other_hex] = true
+			else:
+				blocked[other_hex] = true
+		has_path = _breakout_path_reaches(hex, mobility, blocked, supplied_targets, {})
+		if has_path and mobility == "wheel":
+			var forbidden := {}
+			for zoc_hex: Variant in Zoc.unnegated(Zoc.enemy_zoc(state.units, side, board.neighbors), friendly_combat):
+				forbidden[str(zoc_hex)] = true
+			path_has_ezoc = not forbidden.is_empty() \
+				and not _breakout_path_reaches(hex, mobility, blocked, supplied_targets, forbidden)
+	return {
+		"hasTraceSupply": has_trace,
+		"isFirstTurnOutOfSupply": first_turn,
+		"isCombatUnit": is_combat,
+		"isTransportPoint": is_transport,
+		"baseMA": float(row.get("allowance", 0)),
+		"hasPathToSuppliedUnit": has_path,
+		"within15HexesOfSuppliedUnit": within15,
+		"moveClass": mobility,
+		"pathHasUnnegatedEZOC": path_has_ezoc,
+	}
+
+
+func _breakout_path_reaches(start: String, mobility: String, blocked: Dictionary, targets: Array, forbidden: Dictionary) -> bool:
+	var target_set := {}
+	for target: Variant in targets:
+		target_set[str(target)] = true
+	var seen := {start: true}
+	var queue: Array = [start]
+	var head := 0
+	while head < queue.size():
+		var cur := str(queue[head])
+		head += 1
+		for raw_next: Variant in board.neighbors.get(cur, []):
+			var nxt := str(raw_next)
+			if seen.has(nxt) or blocked.has(nxt) or forbidden.has(nxt):
+				continue
+			if not board.area.has(nxt):
+				continue
+			var step_cost: Variant = board.cost(cur, nxt, mobility)
+			if not (step_cost is int or step_cost is float):
+				continue
+			seen[nxt] = true
+			if target_set.has(nxt):
+				return true
+			queue.append(nxt)
+	return false
+
+
+func _aircraft_offmap_box_escape(aircraft_id: String, from_hex: String) -> Variant:
+	var plane_raw: Variant = state.units.get(aircraft_id, {})
+	if not (plane_raw is Dictionary) or from_hex == "" or not board.cells.has(from_hex):
+		return null
+	var plane: Dictionary = plane_raw
+	var definition: Dictionary = catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+	var printed := int(definition.get("rangeHexes", 0))
+	if printed <= 0:
+		return null
+	var policy := MapRules.air_box_policy(rule_data().map, str(plane.get("side", "")))
+	var bounds: Dictionary = catalog.documents.mapConfig.bounds
+	var col := int(bounds.colStart if str(policy.get("edge", "")) == "west" else bounds.colEnd)
+	var row := int((board.cells[from_hex] as Dictionary).get("row", 0))
+	var boundary := "%02d.%02d" % [col, row]
+	var distance: int = int(policy.get("rangeCost", 0)) + int(board.distance(boundary, from_hex))
+	if distance <= printed * 2:
+		return "air"
+	return null
+
+
+func _facility_target_error(kind: String, target: String, side: String) -> Variant:
+	if kind != "port":
+		return null
+	var cell_raw: Variant = board.cells.get(target, {})
+	if not (cell_raw is Dictionary):
+		return "目标格没有敌方港口"
+	var cell: Dictionary = cell_raw
+	if not bool(cell.get("port", false)):
+		return "目标格没有敌方港口"
+	var owner := str(cell.get("portOwner", cell.get("side", "")))
+	if owner == "" or owner == side:
+		return "目标格须为敌方港口"
+	return null
 
 
 func _action_rail_gauge(side: String) -> String:
@@ -1579,7 +2119,10 @@ func rail_targets(unit_id: String) -> Array:
 
 
 func rail_transport(unit_id: String, dest: String) -> Dictionary:
-	return _run_action(RailActions.plan_transport(_action_context(), unit_id, dest))
+	var done := _run_action(RailActions.plan_transport(_action_context(), unit_id, dest))
+	if done.ok and state.phase == Phase.MOVEMENT and actor() == "axis":
+		state["axisUnitMoved"] = true
+	return done
 
 
 func _base_at_state(hex: String) -> Dictionary:
@@ -1627,6 +2170,91 @@ func airbase_work(hex: String, operation: String) -> Dictionary:
 	return _run_action(AirbaseActions.plan_work(_action_context(), hex, operation))
 
 
+## 专规 3.5：建造标记（桥/简易机场）。仅轴方移动阶段、任何单位移动前、格内有轴方战斗单位。
+func construction_options(hex: String) -> Array:
+	var side: String = actor()
+	var combat_unit := false
+	for raw: Variant in state.units.values():
+		var unit: Dictionary = raw
+		if unit.side == "axis" and str(unit.get("hex", "")) == hex and unit.get("combat", false):
+			combat_unit = true
+			break
+	var placement_exists := false
+	for row: Variant in state.get("constructionPlacements", []):
+		if row is Dictionary and str((row as Dictionary).get("hex", "")) == hex:
+			placement_exists = true
+			break
+	var available: bool = int(state.get("constructionMarkers", 0)) > 0 and not placement_exists
+	var out: Array = []
+	for kind: String in ["bridge", "airstrip"]:
+		var facts := {"side": side, "phase": state.phase, "beforeMovement": not bool(state.get("axisUnitMoved", false)),
+			"available": available, "axisCombatUnit": combat_unit, "kind": kind,
+			"airFacilityPresent": not _base_at_state(hex).is_empty()}
+		if AxisRules.construction_plan(facts).ok:
+			out.append(kind)
+	return out
+
+
+func place_construction_marker(hex: String, kind: String) -> Dictionary:
+	if not construction_options(hex).has(kind):
+		var facts := {"side": actor(), "phase": state.phase, "beforeMovement": not bool(state.get("axisUnitMoved", false)),
+			"available": int(state.get("constructionMarkers", 0)) > 0, "kind": kind,
+			"axisCombatUnit": true, "airFacilityPresent": false}
+		var denial := AxisRules.construction_plan(facts)
+		return Result.failure(str(denial.errorCode) if not denial.ok else "smolensk:construction-unavailable",
+			str(denial.errorMessage) if not denial.ok else "该格当前不能放置建造标记")
+	var placements: Array = state.get("constructionPlacements", [])
+	var index := placements.size() + 1
+	var row := {"id": "construction-%d" % index, "hex": hex, "kind": kind, "side": "axis"}
+	placements.append(row)
+	state["constructionPlacements"] = placements
+	state["constructionMarkers"] = int(state.get("constructionMarkers", 0)) - 1
+	_apply_construction_effects()
+	_log("建造标记：%s %s" % ["桥梁" if kind == "bridge" else "简易机场", hex])
+	return Result.success(row)
+
+
+func _apply_construction_effects() -> void:
+	if board == null:
+		return
+	board.construction_bridges = {}
+	var bases: Array = state.get("airBases", [])
+	bases = bases.filter(func(raw: Variant) -> bool:
+		return not (raw is Dictionary and bool((raw as Dictionary).get("construction", false))))
+	for raw: Variant in state.get("constructionPlacements", []):
+		if raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "bridge":
+			board.construction_bridges[str((raw as Dictionary).get("hex", ""))] = true
+		elif raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "airstrip":
+			bases.append({"hex": str((raw as Dictionary).get("hex", "")), "level": 1,
+				"side": "axis", "construction": true, "airstrip": true})
+	state["airBases"] = bases
+
+
+## 专规 3.5：苏方战斗单位进入桥/简易机场格即摧毁，标记不可再用亦不可重建。
+func destroy_construction_on_entry(unit: Dictionary, hex: String) -> void:
+	if not AxisRules.construction_destroyed(str(unit.get("side", "")), bool(unit.get("combat", false))):
+		return
+	var placements: Array = state.get("constructionPlacements", [])
+	var kept: Array = []
+	var destroyed: Array = []
+	for raw: Variant in placements:
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex:
+			destroyed.append(raw)
+		else:
+			kept.append(raw)
+	if destroyed.is_empty():
+		return
+	state["constructionPlacements"] = kept
+	_apply_construction_effects()
+	for raw: Variant in destroyed:
+		for base: Variant in state.get("airBases", []):
+			if base is Dictionary and str((base as Dictionary).get("hex", "")) == hex \
+					and bool((base as Dictionary).get("construction", false)):
+				state.airBases.erase(base)
+				break
+		_log("苏军进入 %s：建造标记被摧毁" % hex)
+
+
 ## 12.11a：本阶段可尝试销毁的己方补给站；hex 非空时只取该格。
 func dump_blow_options(hex := "") -> Array:
 	var rows: Array = DumpBlowActions.options(_action_context())
@@ -1654,11 +2282,343 @@ func consolidation_candidates() -> Array:
 	return ConsolidationActions.legal_options(_action_context())
 
 
+func frontal_reserve_batch() -> Dictionary:
+	if is_setup_open() or actor() != "soviet" or state.phase != Phase.REINFORCEMENT:
+		return {}
+	var batch := SovietRules.frontal_reserve(rule_data().get("soviet", {}), str(board.date))
+	if batch.is_empty() or (state.get("frontalReserveDone", []) as Array).has(str(board.date)):
+		return {}
+	return batch
+
+
+func frontal_reserve_candidates() -> Array:
+	if frontal_reserve_batch().is_empty():
+		return []
+	var out: Array = Arrivals.direct_draw_hq_hexes(self, "soviet")
+	for hex: String in Arrivals.edge_source_candidates(self, "soviet", str(board.date)):
+		if not out.has(hex):
+			out.append(hex)
+	return out
+
+
+## 专规 2.3c：一次性领取 2 SP、指定编制转化与两次免费重建（IL.2 + HQ/炮兵二选一）。
+func claim_frontal_reserve(hex: String, rebuild_choice := "", rebuild_hex := "") -> Dictionary:
+	var batch := frontal_reserve_batch()
+	if batch.is_empty():
+		return Result.failure("smolensk:frontal-reserve", "当前不在苏方增援阶段的方面军预备队批次")
+	if not frontal_reserve_candidates().has(hex):
+		return Result.failure("smolensk:frontal-reserve-hex", "转化单位只能放在可直接拖取补给的 HQ 或地图边缘补给源格")
+	var converted_def := _definition_for_label(str(batch.get("convertTo", "")), "ground")
+	if converted_def.is_empty():
+		return Result.failure("smolensk:frontal-reserve-def", "找不到转化目标单位的定义：%s" % str(batch.get("convertTo", "")))
+	var old_def := _definition_for_label(str(batch.get("convertFrom", "")), "ground")
+	if old_def.is_empty():
+		return Result.failure("smolensk:frontal-reserve-old", "找不到待转化编制的定义：%s" % str(batch.get("convertFrom", "")))
+	var old_id := ""
+	for id: String in state.units.keys():
+		var unit: Dictionary = state.units[id]
+		if str(unit.get("definitionId", "")) == str(old_def.id):
+			old_id = id
+			break
+	if old_id == "":
+		return Result.failure("smolensk:frontal-reserve-old", "盘面找不到待转化的编制：%s" % str(batch.get("convertFrom", "")))
+	var il2_index := _find_frontal_dead_index("il2", batch)
+	var air_target := ""
+	if il2_index >= 0:
+		var airbases := frontal_reserve_airbases()
+		if airbases.is_empty():
+			return Result.failure("smolensk:frontal-reserve-airbase", "没有处于补给的友方空军基地可重建 IL.2")
+		if rebuild_hex == "":
+			if airbases.size() > 1:
+				return Result.failure("smolensk:frontal-reserve-airbase", "请指定 IL.2 重建的空军基地")
+			air_target = str(airbases[0])
+		else:
+			if not airbases.has(rebuild_hex):
+				return Result.failure("smolensk:frontal-reserve-airbase", "IL.2 只能重建在处于补给的友方空军基地")
+			air_target = rebuild_hex
+	var hq_index := _find_frontal_dead_index("hq", batch)
+	var artillery_index := _find_frontal_dead_index("artillery", batch)
+	var second_choice := ""
+	if rebuild_choice == "":
+		if hq_index >= 0 and artillery_index >= 0:
+			return Result.failure("smolensk:frontal-reserve-choice", "请选择免费重建 HQ 或炮兵")
+		if hq_index >= 0:
+			second_choice = "hq"
+		elif artillery_index >= 0:
+			second_choice = "artillery"
+	elif rebuild_choice in ["hq", "artillery"]:
+		if rebuild_choice == "hq" and hq_index < 0:
+			return Result.failure("smolensk:frontal-reserve-choice", "死亡堆没有可重建的 HQ")
+		if rebuild_choice == "artillery" and artillery_index < 0:
+			return Result.failure("smolensk:frontal-reserve-choice", "死亡堆没有可重建的炮兵")
+		second_choice = rebuild_choice
+	else:
+		return Result.failure("smolensk:frontal-reserve-choice", "免费重建类型只能是 HQ 或炮兵")
+	var removed: Array = []
+	state.units.erase(old_id)
+	removed.append(old_id)
+	var placed := Arrivals._build_unit(self, "soviet", converted_def, hex, {})
+	placed["id"] = "fr-%d" % (int(state.get("frontalReserveSerial", 0)) + 1)
+	state["frontalReserveSerial"] = int(state.get("frontalReserveSerial", 0)) + 1
+	state.units[placed.id] = placed
+	_add_repl_supply("soviet", int(batch.get("sp", 0)))
+	var done: Array = state.get("frontalReserveDone", [])
+	done.append(str(board.date))
+	state["frontalReserveDone"] = done
+	var free_details: Array = []
+	if il2_index >= 0:
+		var il2_def_id := str((state.deadPile[il2_index] as Dictionary).get("definitionId", (state.deadPile[il2_index] as Dictionary).get("unitId", "")))
+		var aircraft_def: Dictionary = catalog.aircraft.get(il2_def_id, {})
+		var air_id := "fra-%d" % (int(state.get("frontalReserveSerial", 0)) + 1)
+		state["frontalReserveSerial"] = int(state.get("frontalReserveSerial", 0)) + 1
+		state.units[air_id] = {"id": air_id, "definitionId": il2_def_id,
+			"name": str(aircraft_def.get("name", il2_def_id)), "kind": "aircraft", "side": "soviet",
+			"hex": air_target, "box": "", "active": true,
+			"steps": int(aircraft_def.get("steps", 1)), "printedSteps": int(aircraft_def.get("steps", 1)),
+			"mode": "combat"}
+		state.deadPile.remove_at(il2_index)
+		free_details.append(str(aircraft_def.get("name", il2_def_id)))
+	if second_choice != "":
+		var second_index := _find_frontal_dead_index(second_choice, batch)
+		if second_index >= 0:
+			var second_def_id := str((state.deadPile[second_index] as Dictionary).get("definitionId",
+				(state.deadPile[second_index] as Dictionary).get("unitId", "")))
+			var gdef: Dictionary = catalog.groundUnits.get(second_def_id, {})
+			if not gdef.is_empty():
+				var rebuilt := Arrivals._build_unit(self, "soviet", gdef, hex, {})
+				rebuilt["id"] = "fr-%d" % (int(state.get("frontalReserveSerial", 0)) + 1)
+				state["frontalReserveSerial"] = int(state.get("frontalReserveSerial", 0)) + 1
+				state.units[rebuilt.id] = rebuilt
+				state.deadPile.remove_at(second_index)
+				free_details.append(str(gdef.get("vassalName", second_def_id)))
+	_log("方面军预备队：+%d SP，%s，免费重建 %s" % [int(batch.get("sp", 0)),
+		str(batch.get("convertTo", "")), "、".join(free_details) if not free_details.is_empty() else "无"])
+	return Result.success({"batch": batch, "removed": removed, "placed": placed.id,
+		"sp": int(batch.get("sp", 0)), "rebuilds": free_details})
+
+
+## 方面军预备队当前可选项：死亡堆中可免费重建的二选一与处于 trace supply 的友方空军基地。
+func frontal_reserve_options() -> Dictionary:
+	var batch := frontal_reserve_batch()
+	if batch.is_empty():
+		return {}
+	var choices: Array = []
+	if _find_frontal_dead_index("hq", batch) >= 0:
+		choices.append("hq")
+	if _find_frontal_dead_index("artillery", batch) >= 0:
+		choices.append("artillery")
+	return {"choices": choices, "airbases": frontal_reserve_airbases(),
+		"needsIl2": _find_frontal_dead_index("il2", batch) >= 0}
+
+
+func frontal_reserve_airbases() -> Array:
+	if frontal_reserve_batch().is_empty():
+		return []
+	var network: RefCounted = board.supply_network(state, "soviet")
+	var out: Array = []
+	for raw_base: Variant in state.get("airBases", []):
+		if not (raw_base is Dictionary):
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("side", "")) != "soviet" or str(base.get("kind", "hex")) != "hex":
+			continue
+		var base_hex := str(base.get("hex", ""))
+		if base_hex == "" or not board.area.has(base_hex):
+			continue
+		if network.has_trace(base_hex) and not out.has(base_hex):
+			out.append(base_hex)
+	out.sort()
+	return out
+
+
+func _definition_for_label(label: String, kind := "ground") -> Dictionary:
+	var match_num := RegEx.new()
+	match_num.compile("\\((\\d+)\\)")
+	var hit := match_num.search(label)
+	if hit == null:
+		return {}
+	var number := hit.get_string(1)
+	var lower := label.to_lower()
+	var type_hint := ""
+	if lower.contains("mtr") or lower.contains("mot"):
+		type_hint = "mot"
+	elif lower.contains("tk") or lower.contains("tank"):
+		type_hint = "tk"
+	elif lower.contains("inf") or lower.contains("rifle"):
+		type_hint = "rifle"
+	var pool: Dictionary = catalog.aircraft if kind == "air" else catalog.groundUnits
+	for id: String in pool:
+		var key := id.to_lower()
+		if key.contains("-ru-%s-" % number) and (type_hint == "" or key.contains(type_hint)):
+			return pool[id]
+	return {}
+
+
+func _find_frontal_dead_index(choice: String, _batch: Dictionary) -> int:
+	var pile: Array = state.get("deadPile", [])
+	for index in pile.size():
+		var entry: Variant = pile[index]
+		if not entry is Dictionary:
+			continue
+		var e: Dictionary = entry
+		var def_id := str(e.get("definitionId", e.get("unitId", "")))
+		var air_def: Dictionary = catalog.aircraft.get(def_id, {})
+		if choice == "il2":
+			if not air_def.is_empty() and str(air_def.get("name", "")).to_upper().contains("IL.2"):
+				return index
+			if str(e.get("name", "")).to_upper().contains("IL.2"):
+				return index
+			continue
+		var def: Dictionary = catalog.groundUnits.get(def_id, {})
+		if def.is_empty():
+			continue
+		var branch := str(def.get("branch", ""))
+		var specialized: Array = def.get("specialized", [])
+		if choice == "hq" and (branch == "hq" or "hq" in specialized):
+			return index
+		if choice == "artillery" and (branch == "artillery" or "artillery" in specialized):
+			return index
+	return -1
+
+
 func consolidate(keep_id: String, remove_id := "", dead_index := -1) -> Dictionary:
 	return _run_action(ConsolidationActions.plan(_action_context(), keep_id, remove_id, dead_index))
 
 
 ## 专规 3.3d：轴心国多单位编队不得整编（独立师/独立单位与飞机不受限）。
+func _breakdown_pool_count(side: String, ar: int) -> int:
+	var pools: Dictionary = state.get("breakdownPool", {})
+	return int((pools.get(side, {}) as Dictionary).get(str(ar), 0))
+
+
+func _breakdown_template(parent: Dictionary, ar: int) -> Dictionary:
+	var hex := str(parent.get("hex", ""))
+	var ma := float(parent.get("allowance", 4.0))
+	return {"definitionId": "Breakdown Rgt", "name": "%s 拆分单位" % str(parent.get("name", "")),
+		"classKind": "other", "ar": ar, "printedRe": 1.0,
+		"allowance": ma, "mobility": str(parent.get("mobility", "leg")),
+		"combatFactor": 0, "hex": hex, "dg": bool(parent.get("dg", false)) or bool(parent.get("disorganized", false)),
+		"internalStocks": parent.get("internalStocks", null), "mode": str(parent.get("mode", "combat")),
+		"reserve": bool(parent.get("reserve", false))}
+
+
+func _breakdown_window() -> Dictionary:
+	var raw: Variant = state.get("breakdownWindow", {})
+	return raw if raw is Dictionary else {}
+
+
+func _open_breakdown_window(timing: String, side := "", eligible: Array = []) -> void:
+	state["breakdownWindow"] = {"timing": timing, "side": side, "eligible": eligible.duplicate()}
+
+
+func _close_breakdown_window() -> void:
+	state["breakdownWindow"] = {}
+
+
+func _snapshot_phase_origins() -> void:
+	var snapshot := {}
+	for raw_id: Variant in state.get("units", {}).keys():
+		var unit: Dictionary = state.units[raw_id]
+		var hex := str(unit.get("hex", ""))
+		if hex != "":
+			snapshot[str(raw_id)] = hex
+	state["phaseStartOrigins"] = snapshot
+
+
+func _sync_breakdown_window() -> void:
+	var pending: Dictionary = state.get("pending", {}) if state.get("pending", {}) is Dictionary else {}
+	if pending.has("advance"):
+		var eligible: Array = []
+		for raw_id: Variant in pending.get("advance", []):
+			eligible.append(str(raw_id))
+		_open_breakdown_window("advanceAfterCombat", actor(), eligible)
+		return
+	if str(pending.get("kind", "")) == "retreat":
+		var unit_id := str(pending.get("unitId", ""))
+		var unit: Dictionary = state.units.get(unit_id, {}) if state.units.get(unit_id, {}) is Dictionary else {}
+		_open_breakdown_window("retreatAfterCombat", str(unit.get("side", "")), [unit_id])
+		return
+	var timing := str(_breakdown_window().get("timing", ""))
+	if timing in ["startMove", "advanceAfterCombat", "retreatAfterCombat"]:
+		_close_breakdown_window()
+
+
+func breakdown_options() -> Array:
+	var out: Array = []
+	if is_setup_open():
+		return out
+	var window := _breakdown_window()
+	var timing := str(window.get("timing", ""))
+	if timing not in BreakdownActions.CREATE_TIMINGS:
+		return out
+	if timing == "startMove" and state.phase != Phase.MOVEMENT:
+		return out
+	var side := str(window.get("side", ""))
+	if side == "":
+		side = actor()
+	var eligible_raw: Variant = window.get("eligible", [])
+	var eligible: Array = eligible_raw if eligible_raw is Array else []
+	for raw_id: Variant in state.units.keys():
+		var id := str(raw_id)
+		var unit: Dictionary = state.units[id]
+		if str(unit.get("side", "")) != side or str(unit.get("kind", "")) != "ground" \
+				or not bool(unit.get("combat", true)) or int(unit.get("steps", 0)) < 2 \
+				or bool(unit.get("locked", false)):
+			continue
+		if timing == "startMove":
+			if state.spent.has(id):
+				continue
+		elif not eligible.is_empty() and not eligible.has(id):
+			continue
+		var definition: Dictionary = catalog.groundUnits.get(str(unit.get("definitionId", "")), {})
+		var classes: Dictionary = definition.get("classes", {})
+		var class_kind := str(unit.get("classKind", definition.get("classKind",
+			definition.get("combatClass", classes.get("combatClass", "other")))))
+		if class_kind != "other":
+			continue
+		var stats: Dictionary = unit_stats(unit)
+		var ar := int(unit.get("ar", definition.get("ar", stats.get("ar", 0))))
+		var pool := _breakdown_pool_count(side, ar)
+		if pool > 0:
+			out.append({"id": id, "ar": ar, "pool": pool, "timing": timing})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.id) < str(b.id))
+	return out
+
+
+func breakdown_create(unit_id: String, timing := "startMove") -> Dictionary:
+	var window := _breakdown_window()
+	if window.is_empty() or str(window.get("timing", "")) != timing:
+		return Result.failure("smolensk:breakdown-window", "20.0a：当前不在可拆分时机")
+	var side := str(window.get("side", ""))
+	var eligible_raw: Variant = window.get("eligible", [])
+	var eligible: Array = eligible_raw if eligible_raw is Array else []
+	if not eligible.is_empty() and not eligible.has(unit_id):
+		return Result.failure("smolensk:breakdown-window", "20.0a：该单位不在当前拆分窗口")
+	var unit: Dictionary = state.units.get(unit_id, {}) if state.units.get(unit_id, {}) is Dictionary else {}
+	if side != "" and str(unit.get("side", "")) != side:
+		return Result.failure("smolensk:breakdown-side", "只能拆出当前窗口本方单位")
+	var context := _action_context()
+	if side != "":
+		context["breakdownActor"] = side
+	return _run_action(BreakdownActions.plan_create(context, unit_id, timing))
+
+
+func breakdown_absorb(parent_id: String, breakdown_id: String, timing := "segmentEnd") -> Dictionary:
+	if timing != "segmentEnd" or str(_breakdown_window().get("timing", "")) != "segmentEnd":
+		return Result.failure("smolensk:breakdown-timing", "20.0d：只有阶段结束时可以吸收拆分单位")
+	return _run_action(BreakdownActions.plan_absorb(_action_context(), parent_id, breakdown_id, timing))
+
+
+func breakdown_absorb_options(parent_id: String) -> Array:
+	if str(_breakdown_window().get("timing", "")) != "segmentEnd":
+		return []
+	return BreakdownActions.absorb_options(_action_context(), parent_id)
+
+
+func breakdown_due() -> Array:
+	return BreakdownActions.absorb_due(_action_context(), "")
+
+
 func _consolidation_veto(kind: String, keep: Dictionary, remove: Dictionary) -> String:
 	if kind == ConsolidationActions.KIND_AIRCRAFT or actor() != "axis":
 		return ""

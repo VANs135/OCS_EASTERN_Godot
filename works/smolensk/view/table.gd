@@ -6,21 +6,20 @@ const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const Hud := preload("res://scripts/view/series_ui/series_shell.gd")
 const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
+const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
+const CombatOptionsActions := preload("res://scripts/rules/series/actions/combat_options_actions.gd")
 
 const TITLES := {"aircraft-refit": "整备", "reinforcement": "增援", "movement": "移动", "supply": "补给",
 	"reaction": "反应", "combat": "战斗", "exploitation": "进击", "cleanup": "清理"}
 const TERRAIN_NAMES := {"Open": "开阔地", "Woods": "树林", "Forest": "森林", "Swamp": "沼泽",
 	"Village": "村镇", "Minor City": "城市", "Major City": "大城市"}
-const SCENARIO_TITLES := {"00-vitebsk": "维捷布斯克", "01-smolensk-campaign": "斯摩棱斯克战役",
-	"02-short-campaign": "短战役", "03-late-july-start": "七月下旬开局",
-	"04-first-counteroffensive": "第一次反攻", "05-early-august-start": "八月上旬开局",
-	"06-second-counteroffensive": "第二次反攻", "07-third-counteroffensive": "第三次反攻"}
 const SETUP_TABS := [["units", "战斗单位"], ["sp", "SP 与运输点"], ["air", "飞机"]]
 const INSPECT_ACTIONS := ["view-settings", "exit", "log", "tables", "feedback", "record", "reinfostatus", "supplyledger", "victory", "track"]
 const CHART_SCREENS := [["crt", "CRT"], ["supply", "补给与补员"], ["tec", "TEC"], ["vars", "变量与事件"]]
@@ -43,13 +42,18 @@ var _notice := ""
 var _payment: Array = []
 var _payment_selected := ""
 var _attackers: Array = []
-var _combat_pay := {"attacker": "", "defender": ""}
+var _combat_pay := {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
+var _attack_internal: Array = []
+var _combat_defense_option := -1
 var _combat_step := 0
+var _combat_overrun := false
+var _combat_terrain := ""
 var _attack_lead := ""
 var _declaring_defender := false
 var _defend_lead := ""
 var _combat_loss_key := ""
 var _combat_loss := {"attacker": 0, "defender": 0}
+var _combat_loss_touched := {}
 var _attrition_hex := ""
 var _attrition_alloc := {}
 var _retreat_unit := ""
@@ -74,14 +78,25 @@ var _box_units: Array = []
 var _air_planes: Array = []
 var _air_target := ""
 var _air_kind := "barrage"
+var _air_cargo: Array = []
+var _air_interceptor := ""
+var _air_defender := ""
+var _air_stage := 0
 var _barrage_units: Array = []
 var _barrage_target := ""
 var _barrage_preview: Dictionary = {}
 var _barrage_source := ""
+var _barrage_kind := "combat-units"
+var _barrage_re: Dictionary = {}
+var _barrage_shells := 0
+var _barrage_alloc: Dictionary = {}
+var _barrage_alloc_key := ""
 var _arrival_index := -1
 var _arrival_record := ""
 var _arrival_pick := false
 var _special_return := ""
+var _frontal_hex := ""
+var _frontal_choice := ""
 var _rebuild_key := ""
 var _rebuild_type := ""
 var _rebuild_mode := "combat"
@@ -191,16 +206,25 @@ func _command(action: String) -> void:
 				_action = ""
 				_attackers = []
 				_combat_step = 0
+				_combat_overrun = false
 				_declaring_defender = false
 				_attack_lead = ""
 				_defend_lead = ""
 				_payment_selected = ""
+				_attack_internal = []
+				_combat_defense_option = -1
+				_combat_terrain = ""
 				_result_step = 0
 				_advance_ids = []
 				_inspect_id = ""
+				_frontal_hex = ""
+				_frontal_choice = ""
 				_barrage_units = []
 				_barrage_target = ""
 				_barrage_preview = {}
+				_barrage_kind = "combat-units"
+				_barrage_re = {}
+				_barrage_shells = 0
 				_air_planes = []
 				_air_target = ""
 				_notice = "已撤回上一步"
@@ -245,6 +269,9 @@ func _pick_hex(hex: String) -> void:
 		return
 	if _action == "air":
 		_air_target = hex
+		_air_interceptor = ""
+		_air_defender = ""
+		_air_stage = 0
 		_notice = ""
 		_render()
 		return
@@ -282,12 +309,13 @@ func _pick_hex(hex: String) -> void:
 	if _action == "barrage":
 		if _barrage_units.is_empty():
 			return
-		var preview: Dictionary = _game.artillery_barrage_preview(_barrage_units, hex)
+		var preview: Dictionary = _game.artillery_barrage_preview(_barrage_units, hex, _barrage_options())
 		if preview.ok:
 			_barrage_target = hex
 			_barrage_preview = preview.value
 			var sources: Array = _barrage_preview.get("sources", [])
 			_barrage_source = str(sources[0].get("id", "")) if sources.size() == 1 else ""
+			_barrage_shells = 0
 			_notice = ""
 			_render()
 		else:
@@ -299,7 +327,35 @@ func _pick_hex(hex: String) -> void:
 		_submit({"type": "combat-advance", "units": _advance_ids}, "")
 	if not pending.is_empty():
 		return
-	if _action == "fuel" or _action == "supply-pay" or (_action == "combat" and _combat_step < 2):
+	if _action == "frontal-reserve" and _frontal_hex != "":
+		var option: Dictionary = _game.frontal_reserve_options()
+		if not (option.get("airbases", []) as Array).has(hex):
+			_notice = "选择处于补给的友方空军基地（2.3c）"
+			_render()
+			return
+		var claim := {"type": "frontal-reserve", "hex": _frontal_hex, "rebuildHex": hex}
+		if _frontal_choice != "":
+			claim["rebuildChoice"] = _frontal_choice
+		_frontal_hex = ""
+		_frontal_choice = ""
+		_action = ""
+		_submit(claim, "unit")
+		return
+	if _action == "breakout-place":
+		if _special_return == "":
+			return
+		var placed := _dispatch({"type": "breakout-return", "unitId": _special_return, "hex": hex})
+		if placed.ok:
+			_notice = "突围返场：%s" % hex
+			_special_return = ""
+			if _game.breakout_return_pending().is_empty():
+				_show("")
+				return
+		else:
+			_notice = placed.errorMessage
+		_render()
+		return
+	if _action == "fuel" or _action == "supply-pay" or (_action == "combat" and _combat_step == 1):
 		var sources := _payment.filter(func(entry: Dictionary): return entry.hex == hex)
 		if not sources.is_empty():
 			if sources.size() == 1:
@@ -311,25 +367,52 @@ func _pick_hex(hex: String) -> void:
 			_notice = "请选择地图上高亮的补给来源"
 			_render()
 		return
-	if _unit_id != "" and _game.state.phase in [Phase.COMBAT, Phase.EXPLOITATION]:
+	if _unit_id != "" and _action != "combat" and _game.state.phase in [Phase.COMBAT, Phase.EXPLOITATION]:
 		var combat := LandCombat.declare(_game, [_unit_id], hex)
 		if combat.ok:
 			_attackers = [_unit_id]
 			_target = hex
-			_combat_step = 0
-			_declaring_defender = false
-			_combat_pay = {"attacker": "", "defender": ""}
-			_attack_lead = ""
-			_defend_lead = ""
-			_payment_selected = ""
+			_clear_combat_state()
 			_show("combat")
 			return
+	if _open_overrun(hex):
+		return
 	if _unit_id != "":
 		var plan: Dictionary = _game.move_plan(_unit_id)
 		if plan.ok and plan.value.paths.has(hex):
 			_submit({"type": "move", "unitId": _unit_id, "target": hex}, "")
 			return
 	_inspect_hex(hex, false)
+
+
+## OCS §8.0/§8.1：移动/反应阶段选中单位与目标格相邻、且同出发格整堆可过 3 MP 门槛时打开突袭窗。
+func _open_overrun(hex: String) -> bool:
+	if _unit_id == "" or _game.state.phase not in [Phase.MOVEMENT, Phase.REACTION] \
+			or not _game.state.units.has(_unit_id):
+		return false
+	var origin := str(_game.state.units[_unit_id].get("hex", ""))
+	var overrun := LandCombat.overrun_options(_game, hex)
+	if not overrun.ok:
+		return false
+	var group: Array = (overrun.value.byOrigin as Dictionary).get(origin, [])
+	var ids: Array = []
+	for unit: Dictionary in group:
+		ids.append(str(unit.id))
+	if not ids.has(_unit_id) or not LandCombat.overrun_declare(_game, ids, hex).ok:
+		return false
+	_attackers = ids
+	_target = hex
+	_clear_combat_state()
+	_combat_overrun = true
+	_show("combat")
+	return true
+
+
+func _start_overrun(hex: String) -> void:
+	_close_context()
+	if not _open_overrun(hex):
+		_notice = "当前单位不能对该格突袭"
+		_render()
 
 
 func _inspect_hex(hex: String, open_panel: bool) -> void:
@@ -424,6 +507,15 @@ func _context_requested(hex: String) -> void:
 			var consolidation: Dictionary = _game.consolidation_options(own.id)
 			if consolidation.ok and not (consolidation.value.options as Array).is_empty():
 				items.append({"label": "%s · 整编" % short, "action": _open_consolidate.bind(own.id)})
+			for brk: Dictionary in _game.breakdown_options():
+				if str(brk.get("id", "")) == str(own.id):
+					items.append({"label": "%s · 拆分" % short, "action": _play_command.bind({
+						"type": "breakdown-create", "unitId": own.id, "timing": str(brk.get("timing", "startMove"))})})
+					break
+			for child_id: String in _game.breakdown_absorb_options(str(own.id)):
+				var child: Dictionary = _game.state.units.get(child_id, {})
+				items.append({"label": "%s · 吸收 %s" % [short, _short_name(child)], "action": _play_command.bind({
+					"type": "breakdown-absorb", "unitId": own.id, "removeId": child_id, "timing": "segmentEnd"})})
 			if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] and not _game.state.spent.has(own.id) and _game.move_plan(own.id).ok:
 				items.append({"label": "%s · 移动" % short, "action": _select_from_context.bind(own.id, hex)})
 			var own_stats: Dictionary = _game.unit_stats(own) if own.get("combat", false) else {}
@@ -437,6 +529,11 @@ func _context_requested(hex: String) -> void:
 				var release_unit: Dictionary = _game.state.units.get(str(release_row.unitId), own)
 				items.append({"label": "%s · 释放预备" % _short_name(release_unit),
 					"action": _play_command.bind({"type": "reserve-release", "unitId": str(release_row.unitId)})})
+			if _game.state.phase == Phase.MOVEMENT and own.side == _game.actor():
+				var breakout := LandCombat.breakout_eligibility(_game, own.id)
+				if breakout.ok and bool(breakout.value.eligible):
+					items.append({"label": "%s · 突围（12.8e）" % short,
+						"action": _attempt_breakout.bind(own.id)})
 			if _game.state.phase == Phase.MOVEMENT and own.side == _game.actor():
 				if _game.is_cargo_carrier(own):
 					if int(own.get("cargo", 0)) > 0:
@@ -455,6 +552,29 @@ func _context_requested(hex: String) -> void:
 					items.append({"label": "%s · 翻回运输点" % short, "action": _play_command.bind({"type": "extender-split", "unitId": own.id})})
 				if not _game.rail_targets(own.id).is_empty():
 					items.append({"label": "%s · 铁路运输" % short, "action": _start_rail.bind(own.id)})
+			if own.side == "axis" and _game.state.phase == Phase.MOVEMENT:
+				for kind: String in _game.construction_options(hex):
+					items.append({"label": "建造标记 · %s（3.5）" % ("桥梁" if kind == "bridge" else "简易机场"),
+						"action": _play_command.bind({"type": "construction-marker", "hex": hex, "kind": kind})})
+		if _game.state.phase == Phase.REINFORCEMENT and _game.actor() == "soviet" \
+				and not _game.frontal_reserve_batch().is_empty() and _game.frontal_reserve_candidates().has(hex):
+			var front_options: Dictionary = _game.frontal_reserve_options()
+			var front_choices: Array = front_options.get("choices", [])
+			if front_choices.is_empty():
+				items.append({"label": "方面军预备队 · 领取（2.3c）",
+					"action": _start_frontal_reserve.bind(hex, "")})
+			else:
+				for choice: String in front_choices:
+					items.append({"label": "方面军预备队 · 重建 %s（2.3c）" % ("HQ" if choice == "hq" else "炮兵"),
+						"action": _start_frontal_reserve.bind(hex, choice)})
+		if _unit_id != "" and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] \
+				and _game.state.units.has(_unit_id):
+			var moving: Dictionary = _game.state.units[_unit_id]
+			var moving_origin := str(moving.get("hex", ""))
+			if moving_origin != "":
+				var overrun := LandCombat.overrun_options(_game, hex)
+				if overrun.ok and (overrun.value.byOrigin as Dictionary).has(moving_origin):
+					items.append({"label": "突袭（3 MP）", "action": _start_overrun.bind(hex)})
 		var base := _base_at(hex)
 		if not base.is_empty() and base.get("side") == _game.actor() and _game.state.phase == Phase.AIRCRAFT_REFIT:
 			items.append({"label": "整备基地", "action": _open_refit.bind(hex)})
@@ -486,6 +606,7 @@ func _context_requested(hex: String) -> void:
 			items.append({"label": "重建", "action": _show.bind("rebuild")})
 			items.append({"label": "增援到达", "action": _open_arrival})
 		if _game._panzer_rules_active():
+			items.append({"label": "装甲义务（3.4）", "action": _show.bind("panzer")})
 			var dump: Dictionary = _game.state.dumps.get("axis:hex:%s" % hex, {})
 			if not dump.is_empty() and int(dump.get("tokens", 0)) > 0:
 				for group: String in ["guderian", "hoth"]:
@@ -539,6 +660,45 @@ func _play_command(action: Dictionary) -> void:
 	_submit(action, "unit")
 
 
+func _attempt_breakout(id: String) -> void:
+	_close_context()
+	var result := _dispatch({"type": "breakout", "unitId": id})
+	if result.ok and bool(result.value.get("success", false)):
+		_notice = "突围成功 · 第 %d 回合返回" % int(result.value.get("returnTurn", 0))
+	else:
+		_notice = result.errorMessage if not result.ok else "突围失败"
+	_render()
+
+
+func _start_frontal_reserve(hex: String, choice: String) -> void:
+	_close_context()
+	var options: Dictionary = _game.frontal_reserve_options()
+	if options.is_empty():
+		_notice = "当前无方面军预备队批次"
+		_render()
+		return
+	var airbases: Array = options.get("airbases", [])
+	if bool(options.get("needsIl2", false)):
+		if airbases.is_empty():
+			_notice = "没有处于补给的友方空军基地可重建 IL.2"
+			_render()
+			return
+		if airbases.size() > 1:
+			_frontal_hex = hex
+			_frontal_choice = choice
+			_action = "frontal-reserve"
+			_selected_hex = hex
+			_notice = "选择空军基地（2.3c）"
+			_render()
+			return
+	var command := {"type": "frontal-reserve", "hex": hex}
+	if choice != "":
+		command["rebuildChoice"] = choice
+	if bool(options.get("needsIl2", false)) and not airbases.is_empty():
+		command["rebuildHex"] = str(airbases[0])
+	_submit(command, "unit")
+
+
 func _start_rail(id: String) -> void:
 	_close_context()
 	_unit_id = id
@@ -582,6 +742,11 @@ func _hover_hex(hex: String) -> void:
 func _show(action: String) -> void:
 	if action == "":
 		_refit_ids = []
+	if action != "combat":
+		_clear_combat_state()
+	if action != "frontal-reserve":
+		_frontal_hex = ""
+		_frontal_choice = ""
 	_action = action
 	_supply_pick = []
 	_notice = ""
@@ -604,8 +769,19 @@ func _dismiss() -> void:
 	_barrage_target = ""
 	_barrage_preview = {}
 	_barrage_source = ""
+	_barrage_kind = "combat-units"
+	_barrage_re = {}
+	_barrage_shells = 0
 	_air_planes = []
 	_air_target = ""
+	_air_interceptor = ""
+	_air_defender = ""
+	_air_stage = 0
+	_special_return = ""
+	_frontal_hex = ""
+	_frontal_choice = ""
+	_attackers = []
+	_clear_combat_state()
 	_consolidate_keep = ""
 	_show("")
 
@@ -649,6 +825,11 @@ func _apply(result: Dictionary, action: String) -> void:
 		if action != "supply-pay":
 			_supply_pick = []
 		_action = action
+		var pending_now: Dictionary = _game.state.pending
+		if pending_now.has("advance"):
+			_combat_step = 8
+		elif str(pending_now.get("kind", "")) == "retreat":
+			_combat_step = 7
 	_render()
 
 
@@ -704,6 +885,9 @@ func _render() -> void:
 	if _action == "special-place" and _special_return != "":
 		for candidate: String in _game.special_return_candidates():
 			_map.reach[candidate] = true
+	if _action == "breakout-place" and _special_return != "":
+		for candidate: String in _game.breakout_return_candidates():
+			_map.reach[candidate] = true
 	if _action == "rebuild-place" and _rebuild_key != "":
 		for candidate: String in _game.rebuild_hexes(_rebuild_key):
 			_map.reach[candidate] = true
@@ -723,6 +907,12 @@ func _render() -> void:
 		_attrition_drawer(pending)
 	elif pending.get("kind") == "retreat":
 		_retreat_drawer(pending)
+	elif pending.get("kind") == "barrage-losses":
+		_barrage_loss_drawer(pending)
+	elif _action == "combat" and _combat_step == 4 and pending.has("attacker") and pending.has("defender"):
+		_combat_surprise_drawer(pending)
+	elif _action == "combat" and _combat_step == 5 and pending.has("attacker") and pending.has("defender"):
+		_combat_dice_drawer(pending)
 	elif not pending.is_empty():
 		_combat_result(pending)
 	else:
@@ -738,8 +928,10 @@ func _render() -> void:
 			"barrage": _barrage_drawer()
 			"air": _air_drawer()
 			"arrival": _arrival_drawer()
+			"panzer": _panzer_drawer()
 			"repl", "variable-supply": _variable_drawer()
 			"special", "special-place": _special_drawer()
+			"breakout-place": _breakout_drawer()
 			"slow": _slow_drawer()
 			"rebuild", "rebuild-place": _rebuild_drawer()
 			"": _plot_reach()
@@ -777,7 +969,7 @@ func _update_status() -> void:
 	var state: Dictionary = _game.state
 	var phase: String = state.phase
 	var decision := _side(_game.actor())
-	if _action == "combat" and (_combat_step == 1 or (_combat_step == 2 and _declaring_defender)):
+	if _action == "combat" and (_combat_step == 1 or _combat_step == 3 or (_combat_step == 2 and _declaring_defender)):
 		decision = _side(Phase.other_side(_game.actor()))
 	if state.pending.has("defender") and state.pending.has("attacker"):
 		var pending: Dictionary = state.pending
@@ -825,8 +1017,8 @@ func _status_menu_items() -> Array:
 
 
 func _scenario_title() -> String:
-	var sid := str(_game.scenario.manifest.get("scenarioId", ""))
-	return SCENARIO_TITLES.get(sid, str(_game.scenario.scenario.get("name", "斯摩棱斯克")))
+	var manifest: Dictionary = _game.scenario.manifest
+	return str(manifest.get("title", manifest.get("name", "对局")))
 
 
 func _brief_drawer() -> void:
@@ -1421,74 +1613,228 @@ func _start_barrage(id: String) -> void:
 	_barrage_target = ""
 	_barrage_preview = {}
 	_barrage_source = ""
+	_barrage_kind = "combat-units"
+	_barrage_re = {}
+	_barrage_shells = 0
 	_air_target = ""
 	_show("barrage")
+
+
+## 通规 §10.0d：开火前宣布目标类别；batteries 逐炮给实射 RE，shells 为补给缓存枚数（专规 1.7/21.10）。
+func _barrage_options(defer := false) -> Dictionary:
+	var options := {"targetKind": _barrage_kind}
+	var batteries: Array = []
+	for raw_id: Variant in _barrage_units:
+		var id := str(raw_id)
+		if _barrage_re.has(id):
+			batteries.append({"id": id, "firingRe": int(_barrage_re[id])})
+	if not batteries.is_empty():
+		options["batteries"] = batteries
+	if _barrage_shells > 0:
+		options["shells"] = _barrage_shells
+	if defer and _barrage_kind == "combat-units":
+		options["deferLosses"] = true
+	return options
 
 
 func _barrage_target_hexes() -> Array:
 	var seen := {}
 	var rows: Array = []
-	for unit: Dictionary in _game.state.units.values():
-		if unit.get("side") == _game.actor() or unit.get("combat", false) != true:
-			continue
-		var hex := str(unit.get("hex", ""))
+	var candidates: Array = []
+	match _barrage_kind:
+		"airbase":
+			for base: Dictionary in _game.state.get("airBases", []):
+				if str(base.get("side", "")) != _game.actor() and int(base.get("level", 0)) > 0:
+					candidates.append(str(base.get("hex", "")))
+		"port":
+			for hex: String in _game.board.cells:
+				var cell: Dictionary = _game.board.cells[hex]
+				if cell.get("port", false) == true or str(cell.get("port", "")) != "":
+					candidates.append(hex)
+		"trainbusting":
+			for hex: String in _game.board.cells:
+				var cell: Dictionary = _game.board.cells[hex]
+				if cell.get("rail", false) == true or cell.get("railroad", false) == true \
+						or str(cell.get("rail", "")) != "" or _has_rail_edge(hex):
+					candidates.append(hex)
+		_:
+			for unit: Dictionary in _game.state.units.values():
+				if unit.get("side") == _game.actor() or unit.get("combat", false) != true:
+					continue
+				candidates.append(str(unit.get("hex", "")))
+	for raw: Variant in candidates:
+		var hex := str(raw)
 		if hex == "" or seen.has(hex):
 			continue
 		seen[hex] = true
-		if _game.artillery_barrage_preview(_barrage_units, hex).ok:
+		if _game.artillery_barrage_preview(_barrage_units, hex, _barrage_options()).ok:
 			rows.append(hex)
 	return rows
 
 
+func _has_rail_edge(hex: String) -> bool:
+	for neighbor: String in _game.board.neighbors_of(hex):
+		if _game.board.edge_of(hex, neighbor).get("rail") == true:
+			return true
+	return false
+
+
+## 通规炮击窗口零件在 series_ui；这里只注入作品算子贴图与状态投影。
+func _barrage_window() -> BarrageUI:
+	return BarrageUI.new(_ui, Callable(self, "_barrage_tile"), {
+		"toggle": Callable(self, "_toggle_barrage"),
+		"kind": Callable(self, "_choose_barrage_kind"),
+		"cancel": Callable(self, "_dismiss"),
+		"re": Callable(self, "_choose_barrage_re"),
+		"shells": Callable(self, "_choose_barrage_shells"),
+		"source": Callable(self, "_choose_barrage_source"),
+		"back": Callable(self, "_barrage_back"),
+		"fire": Callable(self, "_barrage_fire"),
+		"loss-pick": Callable(self, "_add_barrage_loss"),
+		"loss-clear": Callable(self, "_clear_barrage_loss"),
+		"loss-confirm": Callable(self, "_confirm_barrage_loss"),
+	})
+
+
+func _barrage_tile(parent: Control, piece: Dictionary, selected: bool, handler: Callable) -> void:
+	_tile(parent, piece, selected, handler)
+
+
+func _barrage_kind_ids() -> Array:
+	var kinds: Array = ["combat-units"]
+	if not _game.state.airBases.is_empty():
+		kinds.append("airbase")
+	for hex: String in _game.board.cells:
+		if bool(_game.board.cells[hex].get("port", false)) \
+				or _game.state.get("portDamage", {}).has(hex):
+			kinds.append("port")
+			break
+	for hex: String in _game.board.cells:
+		var has_rail := false
+		for neighbor: String in _game.board.neighbors_of(hex):
+			if _game.board.edge_of(hex, neighbor).get("rail") == true:
+				has_rail = true
+				break
+		if has_rail:
+			kinds.append("trainbusting")
+			break
+	return kinds
+
+
 func _barrage_drawer() -> void:
-	_heading("炮兵炮击", "10.0")
+	var model := {"stage": "select", "title": "炮兵炮击", "rule": "10.0",
+		"batteries": _game.artillery_candidates(), "selected": _barrage_units,
+		"kind": _barrage_kind, "kinds": _barrage_kind_ids(), "selectedCount": _barrage_units.size()}
 	if not _barrage_preview.is_empty():
-		_barrage_pay_drawer()
-		return
-	_hud.set_steps(["炮兵", "目标"], 0)
-	var grid := _grid()
-	for unit: Dictionary in _game.artillery_candidates():
-		var chosen: bool = unit.id in _barrage_units
-		_tile(grid, unit, chosen, _toggle_barrage.bind(unit.id))
-	_rule()
-	_kv("已选", "%d 门" % _barrage_units.size())
-	_add_action("取消", _dismiss)
+		model = _barrage_pay_model()
+	_barrage_window().draw(model)
 
 
-func _barrage_pay_drawer() -> void:
-	_hud.set_steps(["炮兵", "目标", "补给"], 2)
-	var grid := _grid()
+func _choose_barrage_kind(value: String) -> void:
+	_barrage_kind = value
+	_barrage_target = ""
+	_barrage_preview = {}
+	_barrage_source = ""
+	_barrage_shells = 0
+	_render()
+
+
+func _is_independent_artillery(unit: Dictionary) -> bool:
+	var stats: Dictionary = _game.unit_stats(unit)
+	return unit.get("independentRe", false) == true or stats.get("independentRe", false) == true
+
+
+func _barrage_max_re(unit: Dictionary) -> int:
+	var stats: Dictionary = _game.unit_stats(unit)
+	var printed := int(unit.get("printedRe", stats.get("printedRe", 1)))
+	return maxi(1, mini(printed, int(unit.get("steps", 1))))
+
+
+func _barrage_pay_model() -> Dictionary:
+	var kind := _barrage_kind
+	var batteries: Array = []
 	for id: String in _barrage_units:
 		if _game.state.units.has(id):
-			_tile(grid, _game.state.units[id], true)
-	_kv("目标", _barrage_target)
-	_kv("强度", _number_text(float(_barrage_preview.get("strength", 0))))
-	var columns: Array = _game.barrage_table("barrage").get("columns", [])
-	var initial := int(_barrage_preview.get("initialColumn", 0))
-	var final := int(_barrage_preview.get("column", 0))
-	if initial < columns.size() and final < columns.size():
-		_kv("列位", "%s → %s" % [str(columns[initial]), str(columns[final])])
-	_kv("费用", "%dT" % int(_barrage_preview.get("cost", 0)))
-	_kv("观察员", "有" if _barrage_preview.get("hasSpotter", false) else "无")
-	var shifts: Dictionary = _barrage_preview.get("shifts", {})
-	for key: String in ["density", "terrain", "hedgehog", "spotter", "strategicTarget", "shortRange"]:
-		var amount := float(shifts.get(key, 0))
-		if not is_zero_approx(amount):
-			_kv(_shift_label(key), "%+d" % int(roundi(amount)))
-	_rule()
-	var sources: Array = _barrage_preview.get("sources", [])
-	if int(_barrage_preview.get("cost", 0)) > 0:
-		if sources.is_empty():
-			_kv("补给", "不可用")
-		else:
-			var entries: Array = []
-			for entry: Dictionary in sources:
-				entries.append({"id": str(entry.get("id", "")),
-					"label": "%s · %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]})
-			_ui.chips(_hud.content, entries, _choose_barrage_source, _barrage_source)
-	_add_action("返回", _barrage_back)
-	var fire := _add_action("开火", _barrage_fire, true)
-	fire.disabled = int(_barrage_preview.get("cost", 0)) > 0 and _barrage_source == ""
+			batteries.append(_game.state.units[id])
+	var columns: Array = _game.barrage_table("barrage-vs-facility" if _barrage_preview.get("facility", false) == true else "barrage").get("columns", [])
+	var facility: bool = _barrage_preview.get("facility", false) == true
+	var shifts: Array = []
+	if not facility:
+		var raw_shifts: Dictionary = _barrage_preview.get("shifts", {})
+		for key: String in ["density", "terrain", "hedgehog", "spotter", "strategicTarget", "shortRange"]:
+			var amount := float(raw_shifts.get(key, 0))
+			if not is_zero_approx(amount):
+				shifts.append({"label": _shift_label(key), "value": "%+d" % int(roundi(amount))})
+	var re_choices: Array = []
+	for unit: Dictionary in batteries:
+		if not _is_independent_artillery(unit):
+			continue
+		var id := str(unit.id)
+		var max_re := _barrage_max_re(unit)
+		var entries: Array = []
+		for re_value: int in range(1, max_re + 1):
+			entries.append({"id": str(re_value), "label": str(re_value)})
+		var chosen := int(_barrage_re.get(id, max_re))
+		re_choices.append({"unitId": id, "entries": entries, "chosen": str(chosen)})
+	var cost := int(_barrage_preview.get("cost", 0))
+	var held := int(_game.state.get("supplyCaches", {}).get(_game.actor(), 0))
+	var shell_choices := {"visible": false, "entries": [], "chosen": str(_barrage_shells)}
+	if cost > 0 and held > 0:
+		var max_shells := mini(held, (cost + 1) / 2)
+		var shell_entries: Array = []
+		for count: int in range(0, max_shells + 1):
+			shell_entries.append({"id": str(count), "label": "缓存×%d" % count})
+		shell_choices = {"visible": true, "entries": shell_entries, "chosen": str(_barrage_shells)}
+	var sources: Array = []
+	for entry: Dictionary in _barrage_preview.get("sources", []):
+		sources.append({"id": str(entry.get("id", "")),
+			"label": "%s · %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]})
+	var base: Dictionary = _barrage_preview.get("airbase", {})
+	var remaining := _barrage_remaining_cost()
+	var base_text := ""
+	if not base.is_empty():
+		base_text = "%s 级" % str(base.get("level", 1))
+	var port_text := ""
+	if kind == "port":
+		port_text = str(int(_game.state.get("portDamage", {}).get(_barrage_target, 0)))
+	return {"stage": "pay", "title": "炮兵炮击", "rule": "10.0", "batteries": batteries,
+		"target": _barrage_target, "kind": kind, "kindLabel": BarrageUI.kind_label(kind),
+		"strength": _number_text(float(_barrage_preview.get("strength", 0))), "columns": columns,
+		"initialColumn": int(_barrage_preview.get("initialColumn", 0)),
+		"column": int(_barrage_preview.get("column", 0)), "cost": "%dT" % cost,
+		"facility": facility, "baseText": base_text, "portDamageText": port_text,
+		"spotter": _barrage_preview.get("hasSpotter", false) == true, "shifts": shifts,
+		"reChoices": re_choices, "shellChoices": shell_choices, "remaining": remaining,
+		"sources": sources, "sourceChosen": _barrage_source,
+		"canFire": not (remaining > 0 and _barrage_source == "")}
+
+
+func _barrage_remaining_cost() -> int:
+	var cost := int(_barrage_preview.get("cost", 0))
+	return maxi(0, cost - _barrage_shells * 2)
+
+
+func _choose_barrage_re(value: String, unit_id: String) -> void:
+	_barrage_re[unit_id] = int(value)
+	_rerun_barrage_preview()
+
+
+func _choose_barrage_shells(value: String) -> void:
+	_barrage_shells = int(value)
+	_render()
+
+
+func _rerun_barrage_preview() -> void:
+	if _barrage_target == "":
+		_render()
+		return
+	var preview: Dictionary = _game.artillery_barrage_preview(_barrage_units, _barrage_target, _barrage_options())
+	if preview.ok:
+		_barrage_preview = preview.value
+		_notice = ""
+	else:
+		_notice = preview.errorMessage
+	_render()
 
 
 func _shift_label(key: String) -> String:
@@ -1515,32 +1861,116 @@ func _barrage_back() -> void:
 	_barrage_target = ""
 	_barrage_preview = {}
 	_barrage_source = ""
+	_barrage_shells = 0
 	_render()
 
 
 func _barrage_fire() -> void:
-	var result: Dictionary = _dispatch({"type": "artillery-barrage", "units": _barrage_units,
-		"target": _barrage_target, "source": _barrage_source})
+	var source := _barrage_source
+	if _barrage_remaining_cost() <= 0:
+		source = ""
+	var result: Dictionary = _dispatch(BarrageUI.fire_command(_barrage_units, _barrage_target, source, _barrage_options(true)))
 	if not result.ok:
 		_notice = result.errorMessage
 		_render()
 		return
-	_notice = "炮击 %s：%s" % [_barrage_target, str(result.value.get("code", ""))]
+	var report: Dictionary = result.value if result.value is Dictionary else {}
+	var code := str(report.get("code", ""))
+	if code == "":
+		var damage := int(report.get("damage", 0))
+		code = "设施 %d" % damage if damage > 0 else "设施"
+	if bool(report.get("awaitingAllocation", false)):
+		code = "等待分配 %d 步" % int(report.get("lossRequired", 0))
+	_notice = "炮击 %s：%s" % [_barrage_target, code]
 	_barrage_units = []
 	_barrage_target = ""
 	_barrage_preview = {}
 	_barrage_source = ""
-	_dismiss()
+	_barrage_re = {}
+	_barrage_shells = 0
+	if _game.state.pending.is_empty():
+		_dismiss()
+	else:
+		_action = ""
+		_render()
 
 
 func _toggle_barrage(id: String) -> void:
 	if id in _barrage_units:
 		_barrage_units.erase(id)
+		_barrage_re.erase(id)
 	else:
 		_barrage_units.append(id)
 	_barrage_target = ""
 	_barrage_preview = {}
 	_barrage_source = ""
+	_barrage_shells = 0
+	_render()
+
+
+## 通规 §10.0a：目标方分配炮击步损；非目标方只看等待状态，不显示单位与提交按钮。
+func _barrage_loss_drawer(pending: Dictionary) -> void:
+	var side := str(pending.get("side", ""))
+	var target := str(pending.get("target", ""))
+	var required := int(pending.get("required", 0))
+	var waiting: bool = _game.actor() != side
+	var loss := {"target": target, "required": required, "waiting": waiting,
+		"waitingText": "等待目标方分配损失"}
+	if not waiting:
+		var key := "%s:%s:%d" % [target, side, required]
+		if _barrage_alloc_key != key:
+			_barrage_alloc_key = key
+			_barrage_alloc = {}
+		var used := 0
+		for id: String in _barrage_alloc:
+			used += int(_barrage_alloc[id])
+		var units: Array = []
+		var parts: Array = []
+		for unit: Dictionary in _game.units_at(target):
+			if str(unit.get("side", "")) != side or unit.get("combat", false) != true:
+				continue
+			units.append(unit)
+			var amount := int(_barrage_alloc.get(unit.id, 0))
+			if amount > 0:
+				parts.append("%s −%d" % [str(unit.name), amount])
+		loss["used"] = used
+		loss["units"] = units
+		loss["alloc"] = _barrage_alloc
+		loss["summary"] = " · ".join(parts)
+		loss["clearable"] = used > 0
+		loss["canConfirm"] = used == required
+		loss["side"] = side
+	_barrage_window().draw({"stage": "loss", "title": "炮击损失", "rule": "10.0a", "loss": loss})
+
+
+func _confirm_barrage_loss() -> void:
+	var pending: Dictionary = _game.state.pending
+	var side := str(pending.get("side", ""))
+	var losses: Array = []
+	for id: String in _barrage_alloc:
+		if int(_barrage_alloc[id]) > 0:
+			losses.append({"unitId": id, "steps": int(_barrage_alloc[id])})
+	_barrage_alloc_key = ""
+	_barrage_alloc = {}
+	_submit(BarrageUI.loss_command(losses, side), "")
+
+
+func _add_barrage_loss(id: String) -> void:
+	var pending: Dictionary = _game.state.pending
+	var unit: Dictionary = _game.state.units.get(id, {})
+	if unit.is_empty():
+		return
+	var used := 0
+	for key: String in _barrage_alloc:
+		used += int(_barrage_alloc[key])
+	if used >= int(pending.get("required", 0)) or int(_barrage_alloc.get(id, 0)) >= int(unit.get("steps", 0)):
+		return
+	_barrage_alloc[id] = int(_barrage_alloc.get(id, 0)) + 1
+	_render()
+
+
+func _clear_barrage_loss() -> void:
+	_barrage_alloc = {}
 	_render()
 
 
@@ -1587,12 +2017,14 @@ func _set_air_kind(kind: String) -> void:
 		return
 	_air_kind = kind
 	_air_planes = []
+	_air_cargo = []
 	_notice = ""
 	_render()
 
 
 func _air_drawer() -> void:
 	_heading("空军任务", _air_target)
+	_hud.set_steps(ActionUI.air_steps(), clampi(_air_stage, 0, 2))
 	var entries: Array = []
 	for entry: Array in AIR_KINDS:
 		entries.append({"id": str(entry[0]), "label": str(entry[1])})
@@ -1607,6 +2039,37 @@ func _air_drawer() -> void:
 	_rule()
 	_kv("目标", _air_target)
 	_kv("已选", "%d 架" % _air_planes.size())
+	if _air_kind in ["transport", "air-drop"]:
+		var cargo_choices := _air_cargo_choices()
+		if not cargo_choices.is_empty():
+			_kv("载货", "%d 件" % _air_cargo.size())
+			_ui.chips(_hud.content, cargo_choices, func(id: String) -> void:
+				var picked: Dictionary = {}
+				for choice: Dictionary in cargo_choices:
+					if str(choice.get("id", "")) == id:
+						picked = (choice.get("cargo", {}) as Dictionary).duplicate(true)
+						break
+				if picked.is_empty():
+					return
+				var existing := -1
+				for index in _air_cargo.size():
+					var row: Dictionary = _air_cargo[index]
+					if picked.has("tokens") and row.has("tokens"):
+						existing = index
+						break
+					if picked.has("unitId") and str(row.get("unitId", "")) == str(picked.get("unitId", "")):
+						existing = index
+						break
+				if existing >= 0:
+					var same: bool = JSON.stringify(_air_cargo[existing]) == JSON.stringify(picked)
+					_air_cargo.remove_at(existing)
+					if not same:
+						_air_cargo.append(picked)
+				else:
+					_air_cargo.append(picked)
+				_render(), "")
+	var intercept_choices: Array = []
+	var defender_choices: Array = []
 	var plan_ok := false
 	if not _air_planes.is_empty() and _air_target != "":
 		var plan: Dictionary = _game.air_mission_plan(_air_kind, _air_planes, _air_target)
@@ -1629,9 +2092,130 @@ func _air_drawer() -> void:
 					var definition: Dictionary = _game.catalog.aircraft.get(plane.definitionId, {})
 					strength += float(definition.get("barrageStrengthBack", 0) if plane.get("reduced", false) else definition.get("barrageStrength", 0))
 				_kv("强度", _number_text(strength))
+			var intercept: Dictionary = _game.air_interception_options(_air_kind, _air_planes, _air_target)
+			var interceptors: Array = intercept.get("interceptors", [])
+			for row: Dictionary in interceptors:
+				intercept_choices.append({"id": str(row.get("id", "")),
+					"label": "%s(%s)" % [str(row.get("name", "")), str(row.get("hex", ""))]})
+			if not intercept_choices.is_empty():
+				_kv("可拦截", "%d 架" % intercept_choices.size())
+				_ui.chips(_hud.content, intercept_choices, func(id: String) -> void:
+					_air_interceptor = id
+					_air_stage = 1
+					_render(), _air_interceptor)
+				for row: Dictionary in intercept.get("defenders", []):
+					defender_choices.append({"id": str(row.get("id", "")),
+						"label": "%s · 空战 %s" % [str(row.get("name", "")), str(row.get("rating", 0))]})
+				if not defender_choices.is_empty():
+					_kv("护航指派", "被拦截机")
+					_ui.chips(_hud.content, defender_choices, func(id: String) -> void:
+						_air_defender = id
+						_render(), _air_defender)
+	if _air_interceptor != "":
+		var kept := false
+		for row: Dictionary in intercept_choices:
+			if str(row.get("id", "")) == _air_interceptor:
+				kept = true
+				break
+		if not kept:
+			_air_interceptor = ""
+			_air_stage = 0
+	if _air_defender != "":
+		var kept_defender := false
+		for row: Dictionary in defender_choices:
+			if str(row.get("id", "")) == _air_defender:
+				kept_defender = true
+				break
+		if not kept_defender:
+			_air_defender = ""
+	if defender_choices.size() == 1 and _air_defender == "":
+		_air_defender = str(defender_choices[0].get("id", ""))
 	_add_action("取消", _dismiss)
+	if _air_kind == "air-drop" and _air_target != "":
+		if _game.airdrop_ready(_air_target):
+			_kv("空投计划", "已就绪")
+		else:
+			_add_action("登记空投计划（+2 回合）", _plan_airdrop, false)
+	if plan_ok and not intercept_choices.is_empty():
+		var intercept_button := _add_action("拦截", _air_intercept, false)
+		intercept_button.disabled = _air_interceptor == "" or _air_defender == ""
 	var fire := _add_action("轰炸" if _air_kind == "barrage" else "出击", _confirm_air, true)
 	fire.disabled = not plan_ok
+
+
+func _plan_airdrop() -> void:
+	var result := _dispatch({"type": "airdrop-plan", "hex": _air_target})
+	_notice = "空投计划已登记" if result.ok else str(result.errorMessage)
+	_render()
+
+
+func _air_intercept() -> void:
+	var intercept: Dictionary = _game.air_interception_options(_air_kind, _air_planes, _air_target)
+	var interceptors: Array = intercept.get("interceptors", [])
+	var defenders: Array = intercept.get("defenders", [])
+	var chosen_id := _air_interceptor
+	if chosen_id == "" and interceptors.size() == 1:
+		chosen_id = str(interceptors[0].get("id", ""))
+	var defender_id := _air_defender
+	if defender_id == "" and defenders.size() == 1:
+		defender_id = str(defenders[0].get("id", ""))
+	if chosen_id == "" or defender_id == "" or defenders.is_empty():
+		_notice = "须选定拦截机与被拦截机"
+		_render()
+		return
+	var result := _dispatch({"type": "air-interception", "interceptorId": chosen_id,
+		"defenderId": defender_id, "missionSide": str(intercept.get("missionSide", _game.actor())),
+		"kind": _air_kind, "planeIds": _air_planes.duplicate(), "target": _air_target})
+	if result.ok:
+		var report: Dictionary = result.value if result.value is Dictionary else {}
+		_notice = "拦截：%s" % ("拦截机胜" if bool(report.get("interceptorWon", false)) else "拦截机返航")
+		_air_stage = 2
+	else:
+		_notice = str(result.errorMessage)
+	_render()
+
+
+func _air_cargo_choices() -> Array:
+	var origins: Array = []
+	var capacity := 0.0
+	for plane_id: String in _air_planes:
+		var plane: Dictionary = _game.state.units.get(plane_id, {})
+		var hex := str(plane.get("hex", ""))
+		if hex != "" and not origins.has(hex):
+			origins.append(hex)
+		var definition: Dictionary = _game.catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+		capacity += maxf(0.0, float(definition.get("transportCapacity", 0)))
+	var used := 0.0
+	for item: Variant in _air_cargo:
+		if not (item is Dictionary):
+			continue
+		var row: Dictionary = item
+		if row.has("tokens"):
+			used += maxf(0.0, float(int(row.get("tokens", 0))))
+		else:
+			var loaded: Dictionary = _game.state.units.get(str(row.get("unitId", "")), {})
+			used += maxf(1.0, float(loaded.get("printedRe", 1.0)))
+	var remaining := maxf(0.0, capacity - used)
+	var entries: Array = []
+	var side: String = _game.actor()
+	for hex: String in origins:
+		for unit: Dictionary in _game.units_at(hex):
+			if unit.get("side") != side or unit.get("kind") != "ground" or not bool(unit.get("combat", true)):
+				continue
+			if maxf(1.0, float(unit.get("printedRe", 1.0))) > remaining + 0.001:
+				continue
+			var id := str(unit.get("id", ""))
+			entries.append({"id": "unit:" + id, "label": ActionUI.short_name(unit, 6),
+				"cargo": {"unitId": id}})
+	var available_tokens := 0
+	for hex: String in origins:
+		for dump: Dictionary in _game._dumps_at(hex, side):
+			available_tokens += maxi(0, int(dump.get("tokens", 0)))
+	var max_tokens := mini(int(floor(remaining + 0.001)), available_tokens)
+	for tokens in range(1, max_tokens + 1):
+		entries.append({"id": "tokens:%d" % tokens, "label": "SP %d" % tokens,
+			"cargo": {"tokens": tokens}})
+	return entries
 
 
 func _air_target_type_ok(hex: String, side: String) -> bool:
@@ -1705,13 +2289,23 @@ func _toggle_air(id: String) -> void:
 
 
 func _confirm_air() -> void:
-	var result := _dispatch({"type": "air-mission", "kind": _air_kind, "planeIds": _air_planes, "target": _air_target})
+	var payload: Dictionary = {"type": "air-mission", "kind": _air_kind, "planeIds": _air_planes, "target": _air_target}
+	if _air_kind in ["transport", "air-drop"] and not _air_cargo.is_empty():
+		payload["options"] = {"cargo": _air_cargo.duplicate(true)}
+	var result := _dispatch(payload)
 	if result.ok:
 		if _air_kind == "barrage":
 			_notice = "轰炸 %s：%s" % [_air_target, str(result.value.get("code", ""))]
 		else:
 			_notice = "空军任务 %s → %s" % [_air_label(_air_kind), _air_target]
+		var flak: Dictionary = result.value.get("flak", {}) if result.value is Dictionary else {}
+		if not flak.is_empty():
+			_notice += ActionUI.flak_report_suffix(flak)
 		_air_planes = []
+		_air_cargo = []
+		_air_interceptor = ""
+		_air_defender = ""
+		_air_stage = 0
 		_air_target = ""
 		_dump_blow_hex = ""
 		_show("")
@@ -1749,6 +2343,23 @@ func _reinforcement_tabs(active: String) -> void:
 		button.custom_minimum_size.y = 26
 		button.add_theme_font_size_override("font_size", 10)
 		_hud.tabs.add_child(button)
+
+
+func _panzer_drawer() -> void:
+	_heading("装甲义务", "3.4a")
+	var obligations: Array = _game.panzer_dg_obligations()
+	if obligations.is_empty():
+		_row("无未完成义务", Style32.MUTED)
+	else:
+		for obligation: Dictionary in obligations:
+			var group := str(obligation.get("group", ""))
+			_kv("Guderian" if group == "guderian" else "Hoth", str(obligation.get("reason", "")))
+			for raw_id: Variant in obligation.get("unitIds", []):
+				var unit: Dictionary = _game.state.units.get(str(raw_id), {})
+				if unit.is_empty():
+					continue
+				_add_action("%s 投 DG" % _short_name(unit), _play_command.bind({"type": "panzer-dg", "unitId": str(raw_id)}))
+	_add_action("本阶段", _show.bind(""), false)
 
 
 func _variable_drawer() -> void:
@@ -1810,7 +2421,8 @@ func _special_drawer() -> void:
 	elif bool(status.done) and not status.result.is_empty():
 		_row(str(status.result.get("detail", "")))
 	elif bool(status.stopped):
-		_row("1941-08-19 起停止", Style32.DIM)
+		var stop_date := str(status.get("stopDate", ""))
+		_row(("%s 起停止" % stop_date) if stop_date != "" else "已停止", Style32.DIM)
 	var returns: Array = status.returns
 	if not returns.is_empty():
 		_rule()
@@ -2125,6 +2737,17 @@ func _arrival_drawer() -> void:
 	var data: Dictionary = _game.arrival_plan()
 	_heading("增援与编制", "到达投放  ·  " + str(data.date))
 	_reinforcement_tabs("arrival")
+	if not _game.breakout_return_pending().is_empty():
+		_kv("突围返场", "%d 枚待落位（12.8e）" % _game.breakout_return_pending().size())
+		_add_action("放置突围返场", _open_breakout_place)
+	var draws: Array = _game.state.get("formationDraw", [])
+	if not draws.is_empty():
+		_row("编队抽移（ch10）", Style32.TITLE)
+		for item: Dictionary in draws:
+			var group: Dictionary = item.get("group", {})
+			var names: Array = item.get("formations", [])
+			_row("%s：%s" % [str(group.get("label", "")), "、".join(PackedStringArray(names))])
+		_rule()
 	var undone: Array = []
 	for index in data.removals.size():
 		if not data.removals[index].done:
@@ -2173,6 +2796,40 @@ func _arrival_drawer() -> void:
 		_add_action("空军盒", _arrival_place_box)
 	_add_action("取消", _dismiss)
 	_add_action("选择落点", _arrival_map, true)
+
+
+func _open_breakout_place() -> void:
+	_special_return = ""
+	_show("breakout-place")
+
+
+func _breakout_drawer() -> void:
+	var pool: Array = _game.breakout_return_pending()
+	_heading("突围返场", "12.8e  ·  %d 枚" % pool.size())
+	if pool.is_empty():
+		_row("没有待落位的突围返场单位。")
+		_add_action("返回", _show.bind("arrival"))
+		return
+	var candidates: Array = _game.breakout_return_candidates()
+	_kv("可用落点", "%d 个图边入场格" % candidates.size())
+	var grid := _grid()
+	for entry: Dictionary in pool:
+		var unit: Dictionary = entry
+		var selected := str(unit.get("id", "")) == _special_return
+		var button := Style32.button(str(unit.get("name", unit.get("id", ""))),
+			_arm_breakout.bind(str(unit.get("id", ""))), selected)
+		grid.add_child(button)
+	if _special_return != "":
+		_kv("已选", _special_return)
+	else:
+		_kv("已选", "—")
+	_add_action("返回", _show.bind("arrival"))
+
+
+func _arm_breakout(unit_id: String) -> void:
+	_special_return = unit_id
+	_notice = "选择高亮图边格落位"
+	_render()
 
 
 func _arrival_map() -> void:
@@ -2628,39 +3285,301 @@ func _clear_attrition() -> void:
 
 
 func _combat_drawer() -> void:
-	var setup := LandCombat.declare(_game, _attackers, _target)
-	_heading("战斗", ["9.5 / 12.4 · 1/4", "12.5c · 2/4", "9.6 · 3/4"][clampi(_combat_step, 0, 2)])
-	_hud.set_steps(["攻方补给", "守方补给", "宣布", "结算"], clampi(_combat_step, 0, 2))
+	var setup := LandCombat.overrun_declare(_game, _attackers, _target) if _combat_overrun \
+		else LandCombat.declare(_game, _attackers, _target)
+	var step := clampi(_combat_step, 0, 8)
+	var stage_name: String = CombatSteps.nine_stage(str(CombatSteps.NINE_STEPS[step]))
+	_heading("突袭" if _combat_overrun else "战斗", "%s · %d/9" % [CombatSteps.nine_rule(stage_name), step + 1])
+	_hud.set_steps(ActionUI.combat_steps(), step)
 	if not setup.ok:
 		_row(setup.errorMessage, Style32.ALERT)
 		_add_action("取消", _dismiss)
 		return
 	var battle: Dictionary = setup.value
-	if _combat_step == 2:
-		_combat_declare(battle)
-	elif _combat_step == 1:
-		_kv("决策", "守方补给")
-		_kv("目标格", battle.hex)
-		var grid := _grid()
-		for unit: Dictionary in battle.defenders:
-			_tile(grid, unit, false)
-		_payment_lines(battle.defenseSources, battle.defenseCost)
-		_add_action("不付补给", _confirm_defense.bind(""))
-		var confirm := _add_action("支付完成", func(): _confirm_defense(_payment_selected), true)
-		confirm.disabled = _payment_selected.is_empty()
+	match step:
+		0:
+			_combat_declare_step(battle)
+		1:
+			_combat_supply_step(battle)
+		2:
+			_combat_ar_step(battle)
+		3:
+			_combat_terrain_step(battle)
+		_:
+			_combat_surprise_step(battle)
+
+
+func _combat_declare_step(battle: Dictionary) -> void:
+	_kv("目标", battle.hex)
+	_kv("攻方参战", "%s 单位" % battle.attackers.size())
+	var grid := _grid()
+	for ring: String in _game.board.neighbors_of(_target):
+		for unit: Dictionary in _game.units_at(ring):
+			if LandCombat.candidate(_game, unit.id, _target):
+				_tile(grid, unit, _attackers.has(unit.id), _toggle_attacker.bind(unit.id))
+	_add_action("取消", _dismiss)
+	var confirm := _add_action("宣布战斗", _confirm_combat_declare, true)
+	confirm.disabled = _attackers.is_empty()
+
+
+func _combat_flow_advance(step: int) -> int:
+	var index := clampi(step, 0, 8)
+	var stage := str(CombatSteps.NINE_STEPS[index])
+	if CombatSteps.nine_next(stage) == "":
+		return index
+	var flow := {"step": stage, "index": index, "done": false}
+	var moved := CombatSteps.flow_advance(flow, stage)
+	if not bool(moved.get("ok", false)):
+		return index
+	var value: Dictionary = moved.get("value", {})
+	return clampi(int(value.get("index", index + 1)), 0, 8)
+
+
+func _confirm_combat_declare() -> void:
+	if _attackers.is_empty():
+		return
+	_combat_step = _combat_flow_advance(_combat_step)
+	_notice = ""
+	_render()
+
+
+func _combat_supply_step(battle: Dictionary) -> void:
+	_kv("决策", "战斗补给")
+	_kv("目标格", battle.hex)
+	var grid := _grid()
+	var defender_names := {}
+	for unit: Dictionary in battle.defenders:
+		_tile(grid, unit, false)
+		defender_names[str(unit.id)] = unit
+	_kv("需付", "%d T" % int(battle.defenseCost))
+	var options: Array = battle.get("defenseOptions", [])
+	var entries: Array = []
+	for index: int in options.size():
+		var option := ActionUI.combat_defense_option(options[index], defender_names)
+		entries.append({"id": str(index), "label": str(option.label)})
+	_ui.chips(_hud.content, entries, _choose_defense_option,
+		str(_combat_defense_option) if _combat_defense_option >= 0 else "")
+	var chosen := ""
+	if _combat_defense_option >= 0 and _combat_defense_option < options.size():
+		chosen = str(ActionUI.combat_defense_option(options[_combat_defense_option], defender_names).label)
+	_kv("守方已选", chosen if chosen != "" else "—")
+	_rule()
+	_payment_lines(battle.attackSources, battle.attackCost)
+	var internal_entries: Array = []
+	for unit: Dictionary in battle.attackers:
+		internal_entries.append({"id": str(unit.id), "label": "%s · 内部库存" % ActionUI.short_name(unit, 6)})
+	_ui.chips(_hud.content, internal_entries, _toggle_attack_internal, _attack_internal)
+	_kv("攻方计划", "%d 枚 · %dT" % [battle.attackPlan.size(), int(battle.attackCost)])
+	_hud.note.text = "%d T" % int(battle.attackCost)
+	_add_action("不付补给", _choose_defense_option.bind("0"))
+	_add_action("返回宣布", _back_to_declare)
+	var all_internal := _attackers.size() > 0 and _attackers.all(func(id: Variant) -> bool: return _attack_internal.has(str(id)))
+	var confirm := _add_action("补给完成", _confirm_combat_supply, true)
+	confirm.disabled = (_payment_selected == "" and not all_internal) \
+		or _combat_defense_option < 0 or _combat_defense_option >= options.size()
+
+
+func _back_to_declare() -> void:
+	_combat_step = 0
+	_payment_selected = ""
+	_attack_internal = []
+	_combat_defense_option = -1
+	_combat_pay = {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
+	_render()
+
+
+func _confirm_combat_supply() -> void:
+	var setup := LandCombat.overrun_declare(_game, _attackers, _target) if _combat_overrun \
+		else LandCombat.declare(_game, _attackers, _target)
+	if not setup.ok:
+		_notice = setup.errorMessage
+		_render()
+		return
+	var options: Array = setup.value.get("defenseOptions", [])
+	if _combat_defense_option < 0 or _combat_defense_option >= options.size():
+		return
+	var names := {}
+	for unit: Dictionary in setup.value.defenders:
+		names[str(unit.id)] = unit
+	var chosen := ActionUI.combat_defense_option(options[_combat_defense_option], names)
+	_combat_pay.attacker = _payment_selected
+	_combat_pay.defender = ""
+	_combat_pay.defensePayments = chosen.payments
+	_combat_pay.defenseInternal = chosen.internalUnitIds
+	_payment_selected = ""
+	_combat_step = _combat_flow_advance(_combat_step)
+	_declaring_defender = false
+	_attack_lead = ""
+	_defend_lead = ""
+	_render()
+
+
+func _combat_ar_step(battle: Dictionary) -> void:
+	_kv("目标", battle.hex)
+	_kv("行动值", "守方点名" if _declaring_defender else "攻方点名")
+	var attack_side := not _declaring_defender
+	var candidates: Array = battle.attackers if attack_side else battle.defenders
+	var grid := _grid()
+	for unit: Dictionary in candidates:
+		_tile(grid, unit, unit.id == (_attack_lead if attack_side else _defend_lead), _choose_lead.bind(unit.id))
+	_hud.note.text = "攻方点名中" if attack_side else "守方点名中"
+	if attack_side:
+		_add_action("返回补给", _back_to_supply)
+		var confirm := _add_action("攻方确认", _confirm_combat_ar, true)
+		confirm.disabled = _attack_lead == ""
 	else:
-		_kv("攻方参战", "%s 单位" % battle.attackers.size())
-		var grid := _grid()
-		for ring: String in _game.board.neighbors_of(_target):
-			for unit: Dictionary in _game.units_at(ring):
-				if LandCombat.candidate(_game, unit.id, _target):
-					_tile(grid, unit, _attackers.has(unit.id), _toggle_attacker.bind(unit.id))
-		_rule()
-		_payment_lines(battle.attackSources, battle.attackCost)
-		_hud.note.text = "%d T" % int(battle.attackCost)
-		_add_action("取消", _dismiss)
-		var confirm := _add_action("支付完成", _confirm_attack, true)
-		confirm.disabled = _payment_selected.is_empty()
+		_add_action("重选攻方", _back_to_attacker)
+		var confirm := _add_action("守方确认", _confirm_combat_ar, true)
+		confirm.disabled = _defend_lead == ""
+
+
+func _confirm_combat_ar() -> void:
+	if not _declaring_defender:
+		if _attack_lead == "":
+			return
+		_declaring_defender = true
+		_render()
+		return
+	if _defend_lead == "":
+		return
+	_combat_step = _combat_flow_advance(_combat_step)
+	_declaring_defender = false
+	_render()
+
+
+func _back_to_supply() -> void:
+	_combat_step = 1
+	_declaring_defender = false
+	_attack_lead = ""
+	_defend_lead = ""
+	_render()
+
+
+func _combat_terrain_step(battle: Dictionary) -> void:
+	_kv("目标", battle.hex)
+	var cell: Dictionary = _game.board.cells.get(_target, {})
+	var terrains: Array = cell.get("terrainsPresent", [])
+	if terrains.size() > 1:
+		var entries: Array = []
+		for name: Variant in terrains:
+			entries.append({"id": str(name), "label": str(TERRAIN_NAMES.get(str(name), str(name)))})
+		_ui.chips(_hud.content, entries, _choose_combat_terrain, _combat_terrain)
+		_kv("地形", str(TERRAIN_NAMES.get(_combat_terrain, _combat_terrain)) if _combat_terrain != "" else "自动")
+	else:
+		var only := str(terrains[0]) if not terrains.is_empty() else str(cell.get("terrain", ""))
+		_kv("地形", str(TERRAIN_NAMES.get(only, only)))
+	_add_action("返回行动值", _back_to_ar)
+	_add_action("确认地形", _confirm_combat_terrain, true)
+
+
+func _back_to_ar() -> void:
+	_combat_step = 2
+	_declaring_defender = false
+	_render()
+
+
+func _confirm_combat_terrain() -> void:
+	_combat_step = _combat_flow_advance(_combat_step)
+	_render()
+
+
+func _combat_surprise_step(battle: Dictionary) -> void:
+	_kv("目标", battle.hex)
+	var attack_stats: Dictionary = _game.unit_stats(_game.state.units.get(_attack_lead, {}))
+	var defend_stats: Dictionary = _game.unit_stats(_game.state.units.get(_defend_lead, {}))
+	_kv("行动值差", "%+d" % (int(attack_stats.get("ar", 0)) - int(defend_stats.get("ar", 0))))
+	_kv("环形工事", "等级 %d" % _game.fort_level(battle.hex))
+	_add_action("返回地形", _back_to_terrain)
+	var all_internal := _attackers.size() > 0 and _attackers.all(func(id: Variant) -> bool: return _attack_internal.has(str(id)))
+	var roll := _add_action("掷奇袭骰", _roll_combat, true)
+	roll.disabled = _attack_lead == "" or _defend_lead == "" or (_combat_pay.attacker == "" and not all_internal)
+
+
+func _back_to_terrain() -> void:
+	_combat_step = 3
+	_render()
+
+
+func _roll_combat() -> void:
+	var setup := LandCombat.overrun_declare(_game, _attackers, _target) if _combat_overrun \
+		else LandCombat.declare(_game, _attackers, _target)
+	if not setup.ok:
+		_notice = setup.errorMessage
+		_render()
+		return
+	_result_step = 0
+	_advance_ids = []
+	_combat_loss_key = ""
+	_combat_loss = {"attacker": 0, "defender": 0}
+	_combat_loss_touched = {}
+	_combat_step = 4
+	var command := {"type": "overrun-roll" if _combat_overrun else "combat-roll",
+		"attackers": _attackers, "hex": str(setup.value.hex),
+		"attackSource": _combat_pay.attacker, "defenseSource": "",
+		"attackPayments": [], "attackInternal": _attack_internal.duplicate(),
+		"defensePayments": (_combat_pay.defensePayments as Array).duplicate(true),
+		"defenseInternal": (_combat_pay.defenseInternal as Array).duplicate(),
+		"attackerLead": _attack_lead, "defenderLead": _defend_lead,
+		"defenderTerrain": _combat_terrain}
+	_submit(command, "combat")
+
+
+func _combat_surprise_drawer(pending: Dictionary) -> void:
+	_heading("战斗", "%s · 5/9" % CombatSteps.nine_rule("surprise"))
+	_hud.set_steps(ActionUI.combat_steps(), 4)
+	_kv("目标", str(pending.get("hex", _target)))
+	var surprise: Array = pending.get("surpriseDice", [])
+	if surprise.size() >= 2:
+		_kv("奇袭骰", "%d + %d = %d" % [int(surprise[0]), int(surprise[1]), int(surprise[0]) + int(surprise[1])])
+	else:
+		_kv("奇袭骰", "—")
+	var shift := int(pending.get("shift", 0))
+	if shift != 0:
+		_kv("列移位", "%+d" % shift)
+	else:
+		_kv("列移位", "0")
+	_add_action("确认奇袭", _confirm_surprise, true)
+
+
+func _confirm_surprise() -> void:
+	_combat_step = _combat_flow_advance(_combat_step)
+	_render()
+
+
+func _combat_dice_drawer(pending: Dictionary) -> void:
+	_heading("战斗", "%s · 6/9" % CombatSteps.nine_rule("battle-dice"))
+	_hud.set_steps(ActionUI.combat_steps(), 5)
+	_kv("目标", str(pending.get("hex", _target)))
+	_ui.dice_badge(_hud.content, _combat_dice_total(pending.get("combatDice", [])), "战斗骰")
+	var initial_column := str(pending.get("initialColumn", ""))
+	var column := str(pending.get("column", initial_column))
+	if initial_column != "" and column != "" and initial_column != column:
+		_kv("列", "%s → %s" % [initial_column, column])
+	else:
+		_kv("列", column if column != "" else "—")
+	_kv("行", str(pending.get("row", "—")))
+	_kv("攻 / 守", "%s / %s" % [_number_text(float(pending.get("attack", 0))),
+		_number_text(float(pending.get("defense", 0)))])
+	_kv("战果", str(pending.get("code", "")))
+	_add_action("查看战果", _confirm_battle_dice, true)
+
+
+func _confirm_battle_dice() -> void:
+	_combat_step = _combat_flow_advance(_combat_step)
+	_render()
+
+
+## 通规战斗骰以两枚骰面的数组保存在 pending，展示层只汇总总点，不能对 Array 直接 int()。
+static func _combat_dice_total(raw: Variant) -> int:
+	if raw is Array:
+		var total := 0
+		for face: Variant in raw:
+			if face is int or face is float:
+				total += int(face)
+		return total
+	if raw is int or raw is float:
+		return int(raw)
+	return 0
 
 
 func _toggle_attacker(id: String) -> void:
@@ -2668,48 +3587,29 @@ func _toggle_attacker(id: String) -> void:
 		return
 	if _attackers.has(id):
 		_attackers.erase(id)
+		_attack_internal.erase(id)
 	else:
 		_attackers.append(id)
 	_payment_selected = ""
 	_render()
 
 
-func _confirm_attack() -> void:
-	_combat_pay.attacker = _payment_selected
-	_payment_selected = ""
-	_combat_step = 1
-	_render()
-
-
-func _confirm_defense(source: String) -> void:
-	_combat_pay.defender = source
-	_payment_selected = ""
-	_combat_step = 2
-	_render()
-
-
-func _combat_declare(battle: Dictionary) -> void:
-	_kv("目标", battle.hex)
-	var attack_side := not _declaring_defender
-	var candidates: Array = battle.attackers if attack_side else battle.defenders
-	_kv("行动值", "攻方点名" if attack_side else "守方点名")
-	var grid := _grid()
-	for unit: Dictionary in candidates:
-		_tile(grid, unit, unit.id == (_attack_lead if attack_side else _defend_lead), _choose_lead.bind(unit.id))
-	_hud.note.text = "攻方点名中" if attack_side else "守方点名中"
-	if attack_side:
-		_add_action("返回补给", _reset_combat_payment)
-		var confirm := _add_action("攻方宣布", _announce_attacker, true)
-		confirm.disabled = _attack_lead == ""
+func _toggle_attack_internal(id: String) -> void:
+	if _attack_internal.has(id):
+		_attack_internal.erase(id)
 	else:
-		_add_action("重选攻方", _back_to_attacker)
-		var roll := _add_action("守方宣布", func():
-			_result_step = 0
-			_advance_ids = []
-			_submit({"type": "combat-roll", "attackers": _attackers, "hex": battle.hex,
-				"attackSource": _combat_pay.attacker, "defenseSource": _combat_pay.defender,
-				"attackerLead": _attack_lead, "defenderLead": _defend_lead}, "combat"), true)
-		roll.disabled = _defend_lead == ""
+		_attack_internal.append(id)
+	_render()
+
+
+func _choose_defense_option(index: String) -> void:
+	_combat_defense_option = int(index)
+	_render()
+
+
+func _choose_combat_terrain(id: String) -> void:
+	_combat_terrain = id
+	_render()
 
 
 func _choose_lead(id: String) -> void:
@@ -2717,11 +3617,6 @@ func _choose_lead(id: String) -> void:
 		_attack_lead = id
 	else:
 		_defend_lead = id
-	_render()
-
-
-func _announce_attacker() -> void:
-	_declaring_defender = true
 	_render()
 
 
@@ -2737,7 +3632,28 @@ func _reset_combat_payment() -> void:
 	_attack_lead = ""
 	_defend_lead = ""
 	_payment_selected = ""
+	_attack_internal = []
+	_combat_defense_option = -1
+	_combat_terrain = ""
+	_combat_pay = {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
 	_render()
+
+
+func _clear_combat_state() -> void:
+	_combat_step = 0
+	_combat_overrun = false
+	_combat_terrain = ""
+	_attack_lead = ""
+	_declaring_defender = false
+	_defend_lead = ""
+	_combat_defense_option = -1
+	_attack_internal = []
+	_combat_pay = {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
+	_combat_loss_key = ""
+	_combat_loss = {"attacker": 0, "defender": 0}
+	_combat_loss_touched = {}
+	_result_step = 0
+	_advance_ids = []
 
 
 func _combat_result(report: Dictionary) -> void:
@@ -2745,20 +3661,24 @@ func _combat_result(report: Dictionary) -> void:
 	if _combat_loss_key != key:
 		_combat_loss_key = key
 		_combat_loss = {"attacker": 0, "defender": 0}
+		_combat_loss_touched = {}
 	var amax := _loss_max(report.attacker, report.attackers)
 	var dmax := _loss_max(report.defender, report.defenders)
 	_combat_loss.attacker = clampi(int(_combat_loss.attacker), 0, amax)
 	_combat_loss.defender = clampi(int(_combat_loss.defender), 0, dmax)
 	var mandatory: bool = int(report.attacker.loss) + int(report.defender.loss) > 0
 	var optional: bool = amax + dmax > 0
-	_heading("战斗结算", "9.11 · 4/4")
-	_hud.set_steps(["攻方补给", "守方补给", "宣布", "结算"], 3)
+	var forced_phase := mandatory and _result_step == 0
+	_combat_step = 6 if forced_phase else 7
+	var stage_id := CombatSteps.nine_stage("losses" if forced_phase else "options")
+	_heading("战斗结算", "%s · %d/9" % [CombatSteps.nine_rule(stage_id), 7 if forced_phase else 8])
+	_hud.set_steps(ActionUI.combat_steps(), 6 if forced_phase else 7)
 	_kv("目标", report.hex)
 	_kv("攻 / 守", "%s / %s" % [_number_text(float(report.get("attack", 0))), _number_text(float(report.get("defense", 0)))])
 	_kv("战果", report.code)
-	_kv("战斗骰", str(report.combatDice))
+	_ui.dice_badge(_hud.content, _combat_dice_total(report.combatDice), "战斗骰")
 	_rule()
-	if mandatory and _result_step == 0:
+	if forced_phase:
 		_row("强制战果", Style32.TITLE)
 		_kv("攻方必损", "%s 步" % report.attacker.loss)
 		_kv("守方必损", "%s 步" % report.defender.loss)
@@ -2768,6 +3688,7 @@ func _combat_result(report: Dictionary) -> void:
 				if _game.state.units.has(id):
 					_tile(side, _game.state.units[id], false)
 		_add_action("确认强制战果", func():
+			_combat_step = _combat_flow_advance(_combat_step)
 			if optional:
 				_result_step = 1
 				_render()
@@ -2791,8 +3712,23 @@ func _loss_max(result: Dictionary, ids: Array) -> int:
 
 func _loss_choice(result: Dictionary, ids: Array, side: String, label: String) -> void:
 	var maximum := _loss_max(result, ids)
+	var available := 0
+	for id: String in ids:
+		if _game.state.units.has(id):
+			available += int(_game.state.units[id].get("steps", 0))
+	var ladder: Array = []
+	var option_count := int(result.option)
+	for retreat_hexes in range(1, option_count + 1):
+		var after_loss_steps := available - int(result.loss) - (option_count - retreat_hexes)
+		ladder.append({"distance": retreat_hexes, "allSafe": after_loss_steps > 0, "allHaveLanding": true})
+	var splits := CombatOptionsActions.plan_splits(option_count, maximum, ladder)
+	var recommended := CombatOptionsActions.choose_split(option_count, maximum, ladder)
 	var current := int(_combat_loss.get(side, 0))
+	if not _combat_loss_touched.has(side):
+		current = clampi(int(recommended.get("lossPoints", current)), 0, maximum)
+		_combat_loss[side] = current
 	_row("%s吃损  %d" % [label, current], Style32.DIM)
+	_ui.loss_strip(_hud.content, current, maximum)
 	var grid := _grid()
 	for id: String in ids:
 		if _game.state.units.has(id):
@@ -2802,17 +3738,35 @@ func _loss_choice(result: Dictionary, ids: Array, side: String, label: String) -
 		flow.add_theme_constant_override("h_separation", 3)
 		flow.add_theme_constant_override("v_separation", 3)
 		_hud.content.add_child(flow)
-		for amount in range(maximum + 1):
-			flow.add_child(Style32.button(str(amount), _pick_loss.bind(side, amount), amount == current))
+		var amounts: Array = []
+		if splits.is_empty():
+			for amount: int in range(maximum + 1):
+				amounts.append(amount)
+		else:
+			for split: Dictionary in splits:
+				amounts.append(int(split.get("lossPoints", 0)))
+		for amount: int in amounts:
+			var choice_text := str(amount)
+			var retreat := option_count - amount
+			var safe_retreat := false
+			for split: Dictionary in splits:
+				if int(split.get("lossPoints", -1)) == amount and int(split.get("retreatHexes", 0)) > 0:
+					safe_retreat = true
+					break
+			if safe_retreat and retreat > 0:
+				choice_text = "%d·退%d" % [amount, retreat]
+			flow.add_child(Style32.button(choice_text, _pick_loss.bind(side, amount), amount == current))
 
 
 func _pick_loss(side: String, amount: int) -> void:
 	_combat_loss[side] = amount
+	_combat_loss_touched[side] = true
 	_render()
 
 
 func _retreat_drawer(pending: Dictionary) -> void:
-	_heading("撤退", "9.12")
+	_heading("撤退", "%s · 8/9" % CombatSteps.nine_rule("options"))
+	_hud.set_steps(ActionUI.combat_steps(), 7)
 	if _retreat_unit != pending.unitId:
 		_retreat_unit = pending.unitId
 		_retreat_index = 0
@@ -2840,8 +3794,8 @@ func _choose_retreat(index: int) -> void:
 
 
 func _advance_drawer(pending: Dictionary) -> void:
-	_heading("战斗结算", "9.12g · 4/4")
-	_hud.set_steps(["攻方补给", "守方补给", "宣布", "结算"], 3)
+	_heading("战斗结算", "%s · 9/9" % CombatSteps.nine_rule("advance"))
+	_hud.set_steps(ActionUI.combat_steps(), 8)
 	_kv("推进", pending.hex)
 	var grid := _grid()
 	for id: String in pending.advance:

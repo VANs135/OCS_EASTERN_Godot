@@ -3,6 +3,7 @@
   "scenarioId": "04-first-counteroffensive",
   "workId": "smolensk",
   "name": "1st Counteroffensive",
+  "title": "第一次反攻",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

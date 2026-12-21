@@ -15,6 +15,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const ExtenderActions := preload("res://scripts/rules/series/actions/extender_actions.gd")
+const SpecialCombat := preload("res://scripts/rules/series/special_combat.gd")
 
 
 static func plan_move(context: Dictionary, unit_id: String) -> Dictionary:
@@ -157,6 +158,10 @@ static func _arrival_patch(work: Dictionary, work_unit: Dictionary, unit_id: Str
 		sets["rng"] = (work.rng as Dictionary).duplicate(true)
 	if dirty.airBases:
 		sets["airBases"] = (work.airBases as Array).duplicate(true)
+	if dirty.get("hedgehogs", false):
+		sets["hedgehogs"] = (work.hedgehogs as Dictionary).duplicate(true)
+	if dirty.get("deadPile", false):
+		sets["deadPile"] = (work.deadPile as Array).duplicate(true)
 	patch.stateSets = sets
 	patch.logs = _array(work.get("logs", [])).duplicate()
 	return patch
@@ -175,8 +180,10 @@ static func _work(state: Dictionary) -> Dictionary:
 		"logs": [],
 		"rng": _dict(state.get("rng", {})).duplicate(true),
 		"airBases": _array(state.get("airBases", [])).duplicate(true),
-		"dirty": {"control": false, "rng": false, "airBases": false,
-			"removed": [], "upserts": {}},
+		"hedgehogs": _dict(state.get("hedgehogs", {})).duplicate(true),
+		"deadPile": _array(state.get("deadPile", [])).duplicate(true),
+		"dirty": {"control": false, "rng": false, "airBases": false, "hedgehogs": false,
+			"deadPile": false, "removed": [], "upserts": {}},
 	}
 
 
@@ -215,6 +222,9 @@ static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Diction
 				dumps[owned] = {"side": side, "location": "hex", "hex": hex, "tokens": 0}
 			dumps[owned]["tokens"] = int(dumps[owned].get("tokens", 0)) + captured
 			dirty.upserts[owned] = dumps[owned]
+	## 9.14e/f：敌方环形工事夺降、被夺空军基地内飞机掷表与转移。
+	## 必须在基地归属翻面之前执行，才能识别被夺的是敌方基地并枚举格内敌机。
+	_resolve_entry_special_in_work(context, work, side, hex)
 	var air_bases: Array = work.airBases
 	var base_changed := false
 	for raw_base: Variant in air_bases:
@@ -240,6 +250,159 @@ static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Diction
 		if not Support.is_extender(context, other):
 			continue
 		_collapse_extender_in_work(context, work, side, other)
+
+
+static func _resolve_entry_special_in_work(context: Dictionary, work: Dictionary, entering_side: String,
+		hex: String) -> void:
+	var objects: Array = []
+	var enemy_base := false
+	for raw_base: Variant in work.airBases:
+		if not (raw_base is Dictionary):
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("hex", "")) != hex:
+			continue
+		var owner := str(base.get("side", ""))
+		if owner == entering_side:
+			continue
+		enemy_base = true
+		objects.append({"kind": "airBase", "id": "airbase:%s:%s" % [hex, owner], "hex": hex, "owner": owner})
+	var fort: Dictionary = _fort_fact(context, hex)
+	var fort_level := int(fort.get("level", 0))
+	var original_control := str(_dict(Support.state_of(context).get("control", {})).get(hex, ""))
+	var fort_owner := str(fort.get("side", original_control))
+	if fort_level > 0 and fort_owner != entering_side:
+		objects.append({"kind": "hedgehog", "id": "hedgehog:%s" % hex, "hex": hex, "owner": fort_owner,
+			"hedgehogLevel": fort_level, "permanent": bool(fort.get("permanent", false))})
+	var aircraft_input: Array = []
+	var planes_on_hex: Array = []
+	if enemy_base:
+		for raw_id: Variant in (work.units as Dictionary).keys():
+			var plane: Variant = (work.units as Dictionary).get(raw_id, null)
+			if not (plane is Dictionary):
+				continue
+			var row: Dictionary = plane
+			if str(row.get("kind", "")) != "aircraft" or str(row.get("hex", "")) != hex \
+					or str(row.get("side", "")) == entering_side:
+				continue
+			if (work.unitRemoves as Array).has(str(row.get("id", ""))):
+				continue
+			var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 2)
+			if not rolled.ok:
+				continue
+			var faces: Array = _array(_dict(_dict(rolled.value).get("value", {})).get("faces", []))
+			if faces.size() < 2:
+				continue
+			work["rng"] = rolled.value.get("rng", work.get("rng", {}))
+			(work.dirty as Dictionary)["rng"] = true
+			planes_on_hex.append(row)
+			aircraft_input.append({"id": str(row.get("id", "")), "hex": hex,
+				"active": bool(row.get("active", false)), "roll2d6": int(faces[0]) + int(faces[1])})
+	if objects.is_empty() and aircraft_input.is_empty():
+		return
+	var escape := {
+		"friendlyBases": func(side: String) -> Array:
+			var out: Array = []
+			for raw_base: Variant in (work.airBases as Array):
+				if raw_base is Dictionary and str((raw_base as Dictionary).get("side", "")) == side \
+						and str((raw_base as Dictionary).get("kind", "hex")) == "hex" \
+						and str((raw_base as Dictionary).get("hex", "")) != "":
+					out.append(str((raw_base as Dictionary).get("hex", "")))
+			return out,
+		"canTransferTo": func(aircraft_id: String, target_hex: String) -> bool:
+			var plane: Dictionary = _dict((work.units as Dictionary).get(aircraft_id, {}))
+			var definitions: Dictionary = _dict(context.get("aircraftDefinitions", {}))
+			var definition: Dictionary = _dict(definitions.get(str(plane.get("definitionId", "")), {}))
+			var distance := 0.0
+			var board := Support.board_of(context)
+			var distance_cb: Variant = board.get("distance", null)
+			if distance_cb is Callable and (distance_cb as Callable).is_valid():
+				distance = float((distance_cb as Callable).call(hex, target_hex))
+			return SpecialCombat.aircraft_can_displace_to({
+				"sameHex": target_hex == hex, "friendlyBase": true,
+				"distance": distance, "printedRange": float(definition.get("rangeHexes", 0))}),
+		"offMapBox": func(aircraft_id: String) -> Variant:
+			var box_cb := _callable(context, "offMapBox")
+			if not box_cb.is_valid():
+				return null
+			return box_cb.call(aircraft_id, hex),
+	}
+	var resolved := SpecialCombat.resolve_special_combat({
+		"hex": hex, "enteringSide": entering_side, "attackCapableUnitEnters": true,
+		"objects": objects, "dice": {}, "aircraft": aircraft_input, "aircraftEscape": escape,
+	})
+	if not resolved.ok:
+		(work.logs as Array).append("9.14 特殊战斗未结算：%s" % str(resolved.errorMessage))
+		return
+	var outcome: Dictionary = resolved.value
+	for raw_row: Variant in outcome.get("objects", []):
+		if not (raw_row is Dictionary):
+			continue
+		var row: Dictionary = raw_row
+		if str(row.get("kind", "")) != "hedgehog" or str(row.get("result", "")) != "captured":
+			continue
+		var after := int(row.get("hedgehogLevelAfter", 0))
+		if after <= 0:
+			(work.hedgehogs as Dictionary).erase(hex)
+		else:
+			(work.hedgehogs as Dictionary)[hex] = {"level": after, "side": entering_side}
+		(work.dirty as Dictionary)["hedgehogs"] = true
+		(work.logs as Array).append("9.14e 环形工事被夺取：%s 等级 → %d" % [hex, after])
+	for raw_row: Variant in outcome.get("aircraft", []):
+		if not (raw_row is Dictionary):
+			continue
+		var row: Dictionary = raw_row
+		var plane_id := str(row.get("id", ""))
+		var plane: Dictionary = _dict((work.units as Dictionary).get(plane_id, {}))
+		if plane.is_empty():
+			continue
+		if bool(row.get("stepLoss", false)):
+			plane["steps"] = maxi(0, int(plane.get("steps", 1)) - 1)
+			plane["stepsLost"] = int(plane.get("stepsLost", 0)) + 1
+			if int(plane.get("steps", 0)) > 0:
+				plane["reduced"] = true
+		if str(row.get("fate", "")) == "destroyed" or int(plane.get("steps", 0)) <= 0:
+			_remove_unit_from_work(work, plane_id, work.units)
+			var def_id := str(plane.get("definitionId", ""))
+			var dead: bool = false
+			for entry: Variant in (work.deadPile as Array):
+				if not (entry is Dictionary):
+					continue
+				var pile_row: Dictionary = entry
+				if str(pile_row.get("unitId", "")) == def_id or str(pile_row.get("definitionId", "")) == def_id:
+					dead = true
+					break
+			if not dead:
+				(work.deadPile as Array).append({"side": str(plane.get("side", "")),
+					"unitId": def_id, "definitionId": def_id, "name": str(plane.get("name", ""))})
+			(work.dirty as Dictionary)["deadPile"] = true
+			(work.logs as Array).append("9.14f 基地被夺：%s 被摧毁" % str(plane.get("name", plane_id)))
+			continue
+		plane["active"] = false
+		if bool(row.get("toOffMapBox", false)):
+			plane["hex"] = ""
+			plane["box"] = str(row.get("hex", ""))
+		else:
+			plane["hex"] = str(row.get("hex", ""))
+			plane["box"] = ""
+		(work.units as Dictionary)[plane_id] = plane
+		(work.unitUpserts as Dictionary)[plane_id] = plane
+		(work.logs as Array).append("9.14f 基地被夺：%s 转移到 %s 并转为非激活" % [
+			str(plane.get("name", plane_id)), str(row.get("hex", ""))])
+
+
+static func _fort_fact(context: Dictionary, hex: String) -> Dictionary:
+	var cb := _callable(context, "fortAt")
+	if cb.is_valid():
+		var value: Variant = cb.call(hex)
+		if value is Dictionary:
+			return value
+	var forts: Variant = context.get("forts", {})
+	if forts is Dictionary:
+		var row: Variant = (forts as Dictionary).get(hex, {})
+		if row is Dictionary:
+			return row
+	return {}
 
 
 static func _collapse_extender_in_work(context: Dictionary, work: Dictionary, mover_side: String,

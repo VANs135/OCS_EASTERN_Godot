@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 12.7d / 12.7f 通规动作规划器：运输点数组成延补队、延补队翻回运输点数。
+## §12.7d / §12.7f 通规动作规划器：运输点数组成延补队、延补队翻回运输点数。
 ## 只读 context.state，不改任何状态；返回摘要 + patch。
 
 const Result := preload("res://scripts/core/result.gd")

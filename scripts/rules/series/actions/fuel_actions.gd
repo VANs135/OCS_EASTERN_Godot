@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 12.5 / 12.6 通规动作规划器：单枚单位加油的付款来源枚举与落盘 patch。
+## §12.5 / §12.6 通规动作规划器：单枚单位加油的付款来源枚举与落盘 patch。
 ## 补给网络可达性与作品/剧本付款限制通过 context 回调注入。
 
 const Result := preload("res://scripts/core/result.gd")

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 12.3 / 12.6 / 12.7 通规动作支持：把只读盘面事实装配成 SupplyNetwork 快照。
+## §12.3 / §12.6 / §12.7 通规动作支持：把只读盘面事实装配成 SupplyNetwork 快照。
 ## 作品只负责收集补给源、控制格、HQ 与延补队事实，并注入盘面/可达性回调。
 
 const SupplyNetwork := preload("res://scripts/rules/series/supply_network.gd")

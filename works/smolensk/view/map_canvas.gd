@@ -186,6 +186,20 @@ func _draw() -> void:
 		draw_circle(marker_pos, radius, Color("#8f2b2b"))
 		draw_string(_font, marker_pos + Vector2(-radius * 0.6, radius * 0.45), "破",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(9, 11 * _zoom)), Color("#fff1df"))
+	for raw_build: Variant in game.state.get("constructionPlacements", []):
+		if not (raw_build is Dictionary):
+			continue
+		var build_hex := str((raw_build as Dictionary).get("hex", ""))
+		if not drawn.has(build_hex):
+			continue
+		var build_is_bridge := str((raw_build as Dictionary).get("kind", "")) == "bridge"
+		var build_pos := _center(build_hex) + Vector2(RADIUS * _zoom * 0.44, -RADIUS * _zoom * 0.46)
+		var build_radius := maxf(4.5, 5.5 * _zoom)
+		draw_circle(build_pos, build_radius + 1.0, Color("#141512", 0.9))
+		draw_circle(build_pos, build_radius, Color("#c9b27c") if build_is_bridge else Color("#9ab6c9"))
+		draw_string(_font, build_pos + Vector2(-build_radius * 0.62, build_radius * 0.45),
+			"桥" if build_is_bridge else "场", HORIZONTAL_ALIGNMENT_LEFT, -1,
+			int(maxf(8, 10 * _zoom)), Color("#141512"))
 	var hedgehogs: Variant = game.state.get("hedgehogs", {})
 	if hedgehogs is Dictionary:
 		for raw_hex: Variant in hedgehogs:

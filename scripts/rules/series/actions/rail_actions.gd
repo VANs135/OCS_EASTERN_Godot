@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 13.3e / 13.3g 通规动作规划器：铁路线路、运输与工兵换轨。
+## §13.3e / §13.3g 通规动作规划器：铁路线路、运输与工兵换轨。
 ## 只读 context.state，不改任何状态；返回摘要 + patch。
 
 const Result := preload("res://scripts/core/result.gd")
@@ -438,3 +438,73 @@ static func plan_repair_auto_convert(context: Dictionary, unit: Dictionary, hex:
 	patch["stateSets"] = (converted.value.sets as Dictionary).duplicate(true)
 	patch["logs"] = (converted.value.logs as Array).duplicate()
 	return Result.success({"hex": hex, "converted": converted.value.convertedHexes, "patch": patch})
+
+## 13.3b：每回合开始时铁路运力回满（不可跨回合储存）。
+## cap_by_side 由作品层按日期/剧本给定；本函数只产出回满 patch。
+static func plan_turn_reset(state: Dictionary, cap_by_side: Dictionary) -> Dictionary:
+	var existing: Variant = state.get("railCap", {})
+	var existing_map: Dictionary = existing if existing is Dictionary else {}
+	var sides := {}
+	for raw_side: Variant in cap_by_side.keys():
+		sides[str(raw_side)] = true
+	for raw_side: Variant in existing_map.keys():
+		sides[str(raw_side)] = true
+	var full: Dictionary = {}
+	for side: String in sides:
+		full[side] = float(cap_by_side.get(side, existing_map.get(side, 0)))
+	var patch := Support.base_patch()
+	(patch.stateSets as Dictionary)["railCap"] = full.duplicate(true)
+	(patch.stateSets as Dictionary)["railCapRemaining"] = full.duplicate(true)
+	return Result.success({"railCap": full, "patch": patch})
+
+
+## 13.3b / 13.3e：增援补给到达的免费铁路落点（机制通用；候选由作品层按 13.3c 注入）。
+## 每个可卸货城市格最多 1 SP、不扣 railCapRemaining；余额只能落图边补给源格（可同格累加）。
+## detrainable 为 13.3c 可卸货格全集（用于候选守卫）；无候选为空时纯图边落点，返回 railCapUsed = 0。
+static func plan_free_rail_arrivals(sp: int, picked: Array, edge_placements: Array,
+		candidates: Array, edge_sources: Array, detrainable: Array = []) -> Dictionary:
+	if sp < 0:
+		return Result.failure("action:free-rail-sp", "到达 SP 不能为负")
+	var placements: Array = []
+	var seen := {}
+	if not detrainable.is_empty():
+		for raw: Variant in candidates:
+			if not detrainable.has(str(raw)):
+				return Result.failure("action:free-rail-candidate", "免费铁运候选格必须是可卸货格（%s）" % str(raw))
+	for raw: Variant in picked:
+		var hex := str(raw)
+		if seen.has(hex):
+			return Result.failure("action:free-rail-dup", "同一可卸货城市格每回合只能免费放 1 SP（%s）" % hex)
+		seen[hex] = true
+		if not candidates.has(hex):
+			return Result.failure("action:free-rail-city", "免费铁路落点必须是本方可用的可卸货城市格（%s）" % hex)
+		placements.append({"hex": hex, "sp": 1, "reason": "freeRail"})
+	if placements.size() > sp:
+		return Result.failure("action:free-rail-exceed", "免费铁运 SP 不能超过到达 SP")
+	var free_sp := placements.size()
+	var edge_sp := sp - free_sp
+	var merged := {}
+	var order: Array = []
+	var total := 0
+	for raw: Variant in edge_placements:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		var amount := int(row.get("sp", 0))
+		if hex == "" or amount <= 0:
+			return Result.failure("action:free-rail-edge-amount", "图边落点 SP 须为正整数")
+		if not edge_sources.has(hex):
+			return Result.failure("action:free-rail-edge", "余量只能落图边补给源格（%s）" % hex)
+		if not merged.has(hex):
+			merged[hex] = amount
+			order.append(hex)
+		else:
+			merged[hex] = int(merged[hex]) + amount
+		total += amount
+	if total != edge_sp:
+		return Result.failure("action:free-rail-remainder", "图边落点合计 %d SP 与余量 %d SP 不符" % [total, edge_sp])
+	for hex: String in order:
+		placements.append({"hex": hex, "sp": int(merged[hex]), "reason": "edgeSource"})
+	return Result.success({"placements": placements, "freeSp": free_sp, "edgeSp": edge_sp,
+		"railCapUsed": 0})

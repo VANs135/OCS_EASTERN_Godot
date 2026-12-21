@@ -18,6 +18,10 @@ const MovementActions := preload("res://scripts/rules/series/actions/movement_ac
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
+const OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
+const BreakoutActions := preload("res://scripts/rules/series/actions/breakout_actions.gd")
+const CombatOptionsActions := preload("res://scripts/rules/series/actions/combat_options_actions.gd")
+const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const GroundMoveActions := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
@@ -64,13 +68,19 @@ static func run(ctx: Dictionary) -> void:
 	_extender_stage(expect, compare)
 	_air_mission(expect, compare)
 	_combat_plan(expect, compare)
+	_combat_terrain(expect, compare)
+	_overrun_breakout(expect, compare)
+	_combat_rules(expect, compare)
 	_combat_roll(expect, compare)
 	_combat_resolution(expect, compare)
 	_air_refit(expect, compare)
 	_barrage(expect, compare)
+	_barrage_advanced(expect, compare)
 	_air_mission_execute(expect, compare)
 	_ground_move(expect, compare)
 	_consolidation(expect, compare)
+	_breakdown(expect, compare)
+	_air_defense(expect, compare)
 
 
 static func _base_state() -> Dictionary:
@@ -328,6 +338,32 @@ static func _rail(expect: Callable, compare: Callable) -> void:
 		rail_repair_state["convertedRailEdges"] = {}
 		var leap_denied := RailActions.plan_repair_auto_convert(leap_context, rail_repair_state.units.rr, "B")
 		expect.call(not leap_denied.ok, "通规动作 · 13.3g-A 已铁路移动经过新换轨格的工兵不能再换轨（不能接力）")
+
+
+	compare.call(RailActions.plan_turn_reset({"railCap": {"axis": 0, "soviet": 2}, "railCapRemaining": {"axis": 0, "soviet": 0}},
+		{"axis": 1, "soviet": 3}).value.railCap, {"axis": 1.0, "soviet": 3.0}, "通规动作 · 铁路运力每回合按给定容量回满")
+	compare.call(RailActions.plan_turn_reset({"railCap": {"red": 1, "blue": 2}},
+		{"red": 5, "blue": 4}).value.railCap, {"red": 5.0, "blue": 4.0},
+		"通规动作 · 铁路运力重置不写死作品双方名称")
+	compare.call(RailActions.plan_turn_reset({"railCap": {"red": 1, "green": 2}},
+		{"red": 5}).value.railCap, {"red": 5.0, "green": 2.0},
+		"通规动作 · 未在容量表列出的既有阵营保留原容量")
+	var free := RailActions.plan_free_rail_arrivals(3, ["C1"], [{"hex": "E1", "sp": 2}], ["C1", "C2"], ["E1", "E2"])
+	expect.call(free.ok, "通规动作 · 免费铁运到达计划可生成")
+	if free.ok:
+		compare.call(int(free.value.railCapUsed), 0, "通规动作 · 免费铁运不扣铁路运力")
+		compare.call(free.value.placements, [{"hex": "C1", "sp": 1, "reason": "freeRail"},
+			{"hex": "E1", "sp": 2, "reason": "edgeSource"}], "通规动作 · 免费铁运每城市格 1 SP，余量落图边源")
+	expect.call(not RailActions.plan_free_rail_arrivals(1, ["C1", "C1"], [], ["C1"], ["E1"]).ok,
+		"通规动作 · 同一城市格不能重复免费放 SP")
+	expect.call(not RailActions.plan_free_rail_arrivals(1, ["C1"], [{"hex": "E1", "sp": 1}], ["C1"], ["E1"]).ok,
+		"通规动作 · 没有余量时不能给图边落点")
+	expect.call(not RailActions.plan_free_rail_arrivals(2, ["C1"], [{"hex": "E1", "sp": 0}], ["C1"], ["E1"]).ok,
+		"通规动作 · 图边落点 SP 必须为正且合计等于余量")
+	expect.call(not RailActions.plan_free_rail_arrivals(2, ["C1"], [{"hex": "X", "sp": 1}], ["C1"], ["E1"]).ok,
+		"通规动作 · 余量不能落非图边补给源格")
+	expect.call(not RailActions.plan_free_rail_arrivals(1, ["C2"], [], ["C2"], ["E1"], ["C1"]).ok,
+		"通规动作 · 免费铁运候选格必须属于可卸货格")
 
 
 static func _airbase(expect: Callable, compare: Callable) -> void:
@@ -1382,8 +1418,215 @@ static func _combat_plan(expect: Callable, compare: Callable) -> void:
 		compare.call(float(preview.value.attack), 3.0, "通规动作 · 攻方战力按印刷攻击值与地形倍率")
 		compare.call(float(preview.value.defense), 3.0, "通规动作 · 守方战力按印刷值与守方倍率")
 		compare.call(str(preview.value.category), "Open", "通规动作 · 战斗地形列取目标格地形")
+	var unpaid := CombatActions.preview(context, ["att"], "B", false)
+	expect.call(unpaid.ok, "通规动作 · 守方不给补给仍可预览")
+	if unpaid.ok:
+		compare.call(float(unpaid.value.defense), 1.5, "通规动作 · 守方不给战斗补给防御战力 ×½")
+	var options_decl := CombatActions.declare(context, ["att"], "B")
+	if options_decl.ok:
+		var defense_options: Array = options_decl.value.defenseOptions
+		expect.call(defense_options.size() >= 2, "通规动作 · 守方付款方案含不付与盘上付款")
+		var paid_row: Dictionary = {}
+		for row: Variant in defense_options:
+			if row is Dictionary and not (row as Dictionary).get("payments", []).is_empty():
+				paid_row = row
+		expect.call(not paid_row.is_empty(), "通规动作 · 守方付款方案给出实际扣款行")
+		if not paid_row.is_empty():
+			compare.call(int((paid_row.payments as Array)[0].tokens), 2, "通规动作 · 守方盘上方案扣 2T")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 地面战斗宣布与预览不直接修改对局状态")
+
+
+static func _combat_terrain(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["attacked"] = {}
+	state["pending"] = {}
+	state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "lastAttack": "", "bracketed": false}
+	state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "bracketed": false}
+	state["phaseStartOrigins"] = {"att": "A", "def": "B"}
+	var context := _combat_context(state)
+	context.board.cells["B"] = {"terrainsPresent": ["Clear", "Woods"]}
+	context.board.features["Woods"] = {"combatLine": "Woods",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 1]}}}
+	var before := state.duplicate(true)
+	var invalid := CombatActions.choose_terrain(context, ["att"], "B", true, "Swamp")
+	expect.call(not invalid.ok and str(invalid.get("errorCode", "")) == "series:combat-terrain",
+		"通规动作 · 守方地形须为防御格格内地形")
+	var chosen := CombatActions.choose_terrain(context, ["att"], "B", true, "Woods", {"A": "Clear"})
+	expect.call(chosen.ok, "通规动作 · 守方选定格内地形后返回战力预览")
+	if chosen.ok:
+		compare.call(str(chosen.value.category), "Woods", "通规动作 · 战斗列取守方选定地形")
+		compare.call(str(chosen.value.terrain), "Woods", "通规动作 · 回显守方地形")
+		compare.call(float(chosen.value.attack), 3.0, "通规动作 · 攻方按来向地形 Clear 计算战力")
+	var river_edges := {"A|B": {"river": "minor"}}
+	var river_context := _combat_context(state)
+	river_context.board.edgeOf = func(a: String, b: String) -> Dictionary:
+		return river_edges.get(ActionSupport.edge_key(a, b), river_edges.get("%s|%s" % [a, b], {}))
+	river_context.board.features["Minor River"] = {"attack": {"other": {"kind": "multiplier",
+		"attackerOnly": false, "mult": [1, 2]}}}
+	var river := CombatActions.choose_terrain(river_context, ["att"], "B", true, "Clear", {"A": "minor-river"})
+	expect.call(river.ok, "通规动作 · 攻方来向可选格边河岸地形")
+	if river.ok:
+		compare.call(float(river.value.attack), 1.5, "通规动作 · 跨小河进攻按河流倍率折减战力")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 战斗地形选择不直接修改对局状态")
+
+
+static func _overrun_breakout(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "movement"
+	state["phasing"] = "axis"
+	state["actor"] = "axis"
+	state["attacked"] = {}
+	state["pending"] = {}
+	state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "allowance": 4.0, "bracketed": false}
+	state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0, "bracketed": false}
+	state["phaseStartOrigins"] = {"att": "A", "def": "B"}
+	var context := _combat_context(state)
+	var before := state.duplicate(true)
+	var options := OverrunActions.options(context, "B")
+	expect.call(options.ok, "通规动作 · 移动阶段可查询突袭候选")
+	if options.ok:
+		compare.call((options.value.defenders as Array).size(), 1, "通规动作 · 突袭目标须列敌方战斗单位")
+		expect.call((options.value.byOrigin as Dictionary).has("A"), "通规动作 · 突袭攻方按出发格聚合")
+	var overrun_plan := OverrunActions.declare(context, ["att"], "B")
+	expect.call(overrun_plan.ok, "通规动作 · 移动阶段同格可宣布突袭")
+	if overrun_plan.ok:
+		compare.call(overrun_plan.value.overrun, true, "通规动作 · 突袭宣布带 overrun 标记")
+		compare.call(int(overrun_plan.value.overrunCost), 3, "通规动作 · 突袭每枚攻方 3 MP")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 突袭资格查询不直接修改对局状态")
+	state["weather"] = {"ground": "thaw"}
+	var thawed := OverrunActions.options(context, "B")
+	expect.call(not thawed.ok and str(thawed.errorCode) == "series:overrun-weather",
+		"通规动作 · 解冻天气拒绝突袭候选")
+	var thawed_declare := OverrunActions.declare(context, ["att"], "B")
+	expect.call(not thawed_declare.ok and str(thawed_declare.errorCode) == "series:combat-overrun-weather",
+		"通规动作 · 解冻天气拒绝宣布突袭")
+	state.erase("weather")
+	state.units["att"]["mobility"] = "wheel"
+	state.units["att"]["fueled"] = false
+	var unfueled := OverrunActions.options(context, "B")
+	expect.call(unfueled.ok and not (unfueled.value.byOrigin as Dictionary).has("A"),
+		"通规动作 · 未加油机械化单位不可突袭")
+	state.units["att"]["fueled"] = true
+	state.units["att"]["mobility"] = "leg"
+	state.units["att"].erase("fueled")
+	state["phaseStartOrigins"]["att"] = "C"
+	var wrong_start := OverrunActions.options(context, "B")
+	expect.call(wrong_start.ok and not (wrong_start.value.byOrigin as Dictionary).has("A"),
+		"通规动作 · 阶段起始不在当前出发格不可突袭")
+	var wrong_declare := OverrunActions.declare(context, ["att"], "B")
+	expect.call(not wrong_declare.ok and str(wrong_declare.errorCode) == "series:combat-overrun-stack",
+		"通规动作 · 宣布突袭须验证阶段起始堆")
+	state["phaseStartOrigins"]["att"] = "A"
+	state.units["att2"] = state.units["att"].duplicate(true)
+	state.units["att2"]["id"] = "att2"
+	state["phaseStartOrigins"]["att2"] = "C"
+	var split_stack := OverrunActions.options(context, "B")
+	var stack_rows: Array = (split_stack.value.byOrigin as Dictionary).get("A", [])
+	expect.call(split_stack.ok and stack_rows.size() == 1, "通规动作 · 突袭候选只保留阶段起始同堆单位")
+	var stack_declare := CombatActions.declare(context, ["att", "att2"], "B", true)
+	expect.call(not stack_declare.ok and str(stack_declare.errorCode) == "series:combat-overrun-stack",
+		"通规动作 · 混合阶段起始堆拒绝宣布突袭")
+	state.units.erase("att2")
+	state["phaseStartOrigins"].erase("att2")
+	state["phase"] = "combat"
+	expect.call(not OverrunActions.options(context, "B").ok, "通规动作 · 非移动或反应阶段不得突袭")
+	state["phase"] = "reaction"
+	var reaction_hidden := OverrunActions.options(context, "B")
+	expect.call(reaction_hidden.ok and not (reaction_hidden.value.byOrigin as Dictionary).has("A"),
+		"通规动作 · 反应阶段未释放预备不列突袭候选")
+	state.units["att"]["released"] = true
+	var reaction_plan := OverrunActions.declare(context, ["att"], "B")
+	expect.call(reaction_plan.ok, "通规动作 · 反应阶段已释放预备可突袭")
+	state["phase"] = "movement"
+	state.units["att"].erase("released")
+	state["rng"] = Rng.create_rng_state(5)
+	state["phase"] = "movement"
+	var overrun_roll := OverrunActions.roll(context, ["att"], "B", "d1", "d1", "att", "def")
+	expect.call(overrun_roll.ok, "通规动作 · 突袭可掷骰并写回 patch")
+	if overrun_roll.ok:
+		var opatch: Dictionary = overrun_roll.value.patch
+		compare.call(opatch.stateSets.pending.get("overrun", false), true, "通规动作 · 突袭待结算带 overrun 标记")
+		compare.call(float(opatch.stateSets.spent.get("att", 0)), 3.0, "通规动作 · 突袭扣攻方 3 MP")
+	var ineligible := BreakoutActions.eligibility(context, "att")
+	expect.call(ineligible.ok and not ineligible.value.eligible,
+		"通规动作 · 有追溯补给的部对不可突围")
+	state.units["att"]["hasTraceSupply"] = false
+	state.units["att"]["isCombatUnit"] = true
+	state.units["att"]["baseMA"] = 4
+	state.units["att"]["firstTurnOutOfSupply"] = true
+	var eligible := BreakoutActions.eligibility(context, "att")
+	expect.call(eligible.ok and eligible.value.eligible, "通规动作 · 断补首回合战斗单位可突围")
+	compare.call(int(eligible.value.drm), 1, "通规动作 · 断补首回合突围 DRM +1")
+	state.units["att"]["side"] = "soviet"
+	var wrong_side := BreakoutActions.eligibility(context, "att")
+	expect.call(not wrong_side.ok and str(wrong_side.errorCode) == "series:breakout-side",
+		"通规动作 · 不得用会话命令让敌方单位突围")
+	state.units["att"]["side"] = "axis"
+	var terrain_state := state.duplicate(true)
+	terrain_state["phase"] = "movement"
+	terrain_state["rng"] = Rng.create_rng_state(5)
+	var terrain_context := _combat_context(terrain_state)
+	terrain_context.board.cells["B"] = {"terrainsPresent": ["Clear", "Woods"]}
+	terrain_context.board.features["Woods"] = {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 2]}}}
+	var terrain_roll := OverrunActions.roll(terrain_context, ["att"], "B", "d1", "d1", "att", "def",
+		[], [], [], [], "Woods", {})
+	expect.call(terrain_roll.ok, "通规动作 · 突袭掷骰可带守方地形声明 %s" % terrain_roll.get("errorMessage", ""))
+	if terrain_roll.ok:
+		var terrain_pending: Dictionary = terrain_roll.value.patch.stateSets.pending
+		compare.call(str(terrain_pending.get("defenderTerrain", "")), "Woods",
+			"通规动作 · 突袭待结算保存守方地形选择")
+		compare.call(float(terrain_pending.get("defense", 0)), 1.5,
+			"通规动作 · 突袭守方选定地形实际参与战力计算")
+
+
+static func _combat_rules(expect: Callable, compare: Callable) -> void:
+	compare.call(CombatSteps.NINE_STEPS.size(), 9, "通规动作 · §9.2 正规战斗为九步")
+	compare.call(CombatSteps.nine_labels().size(), 9, "通规动作 · 九步步骤条标签等长")
+	var flow := CombatSteps.flow_initial()
+	compare.call(str(flow.step), "declare", "通规动作 · 九步从宣布开始")
+	compare.call(str(flow.owner), "attacker", "通规动作 · 宣布步归攻方")
+	var guard := 0
+	while not bool(flow.get("done", false)) and guard < 12:
+		if str(flow.step) != "advance":
+			var wrong := CombatSteps.flow_advance(flow, "advance")
+			expect.call(not bool(wrong.get("ok", true)), "通规动作 · 九步不可跳步（当前 %s）" % str(flow.step))
+		var stepped := CombatSteps.flow_advance(flow, str(flow.step))
+		expect.call(bool(stepped.get("ok", false)), "通规动作 · 九步可按序推进 %s" % str(flow.step))
+		flow = stepped.get("value", {})
+		guard += 1
+	expect.call(bool(flow.get("done", false)) and int(flow.get("index", -1)) == 9, "通规动作 · 九步走完标记 done")
+	compare.call(CombatSteps.nine_next("declare"), "combat-supply", "通规动作 · 宣布后进入战斗补给")
+	var ladder := [
+		{"distance": 1, "allSafe": true, "allHaveLanding": true},
+		{"distance": 2, "allSafe": true, "allHaveLanding": true},
+	]
+	var splits := CombatOptionsActions.plan_splits(3, 4, ladder)
+	compare.call(splits, [{"retreatHexes": 2, "lossPoints": 1}, {"retreatHexes": 1, "lossPoints": 2},
+		{"retreatHexes": 0, "lossPoints": 3}], "通规动作 · 选项切分优先全员安全退得最多，再全吃损失")
+	var tight := CombatOptionsActions.plan_splits(3, 2, ladder)
+	compare.call(tight, [{"retreatHexes": 2, "lossPoints": 1}, {"retreatHexes": 1, "lossPoints": 2}],
+		"通规动作 · 选项切分受可用军力上限约束")
+	var risky := CombatOptionsActions.plan_splits(3, 1, [
+		{"distance": 2, "allSafe": false, "allHaveLanding": true}])
+	compare.call(risky, [{"retreatHexes": 2, "lossPoints": 1}], "通规动作 · 必死撤退排在吃损失之后")
+	compare.call(CombatOptionsActions.choose_split(0, 0, ladder), {"retreatHexes": 0, "lossPoints": 0},
+		"通规动作 · 零选项直接返回零切分")
+	compare.call(CombatOptionsActions.choose_split(2, 0, []), {"retreatHexes": 0, "lossPoints": 2},
+		"通规动作 · 无可用撤退落点时退回全吃损失")
 
 
 static func _combat_context(state: Dictionary) -> Dictionary:
@@ -1439,6 +1682,72 @@ static func _combat_roll(expect: Callable, compare: Callable) -> void:
 		expect.call((patch.get("logs", []) as Array).size() > 0, "通规动作 · 战斗规划带战果日志")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 掷骰与补给付款规划不直接修改对局状态")
+	var terrain_state := state.duplicate(true)
+	var terrain_context := _combat_context(terrain_state)
+	terrain_context.board.cells["B"] = {"terrainsPresent": ["Clear", "Woods"]}
+	terrain_context.board.features["Woods"] = {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 2]}}}
+	var terrain_roll := CombatActions.roll(terrain_context, ["att"], "B", "d1", "d1", "att", "def",
+		[], [], [], [], false, "Woods", {})
+	expect.call(terrain_roll.ok, "通规动作 · 战斗掷骰可带守方地形声明 %s" % terrain_roll.get("errorMessage", ""))
+	if terrain_roll.ok:
+		var tpending: Dictionary = terrain_roll.value.patch.stateSets.pending
+		compare.call(str(tpending.get("defenderTerrain", "")), "Woods",
+			"通规动作 · 战斗待结算保存守方地形选择")
+		compare.call(float(tpending.get("defense", 0)), 1.5, "通规动作 · 守方选定地形实际参与战力计算")
+		compare.call(str(tpending.get("category", "")), "Open", "通规动作 · 战斗列由选定地形的战斗线决定")
+	var bad_terrain := CombatActions.roll(terrain_context, ["att"], "B", "d1", "d1", "att", "def",
+		[], [], [], [], false, "Swamp", {})
+	expect.call(not bad_terrain.ok and str(bad_terrain.get("errorCode", "")) == "series:combat-terrain",
+		"通规动作 · 非防御格地形声明被战斗掷骰拒绝")
+	var unpaid_context := _combat_context(state)
+	var unpaid := CombatActions.roll(unpaid_context, ["att"], "B", "d1", "", "att", "def")
+	expect.call(unpaid.ok, "通规动作 · 守方选择不付补给仍可掷骰")
+	if unpaid.ok:
+		var unpaid_pending: Dictionary = unpaid.value.patch.stateSets.pending
+		compare.call(float(unpaid_pending.get("defense", 0)), 1.5,
+			"通规动作 · 守方不付补给实际防御战力 ×½")
+	var stock_state := state.duplicate(true)
+	stock_state.units.att["internalStocks"] = "low"
+	stock_state.units.def["internalStocks"] = "low"
+	var stock_context := _combat_context(stock_state)
+	stock_context["paymentSources"] = func(_unit: Dictionary, _tokens: int, _purpose: String) -> Array:
+		return []
+	var stock_options := CombatActions.declare(stock_context, ["att"], "B")
+	expect.call(stock_options.ok, "通规动作 · 无外部补给时仍可宣布战斗")
+	if stock_options.ok:
+		var internal_rows: Array = (stock_options.value.defenseOptions as Array).filter(
+			func(row: Variant) -> bool:
+				return row is Dictionary and (row as Dictionary).get("internalUnitIds", []) == ["def"])
+		compare.call(internal_rows.size(), 1, "通规动作 · 守方付款方案枚举自身内部库存")
+		var stock_roll := CombatActions.roll(stock_context, ["att"], "B", "", "", "att", "def",
+			[], ["att"], [], ["def"])
+		expect.call(stock_roll.ok, "通规动作 · 攻守均可动用自身内部库存支付战斗补给")
+		if stock_roll.ok:
+			var upserts: Dictionary = stock_roll.value.patch.unitUpserts
+			compare.call(str((upserts.get("att", {}) as Dictionary).get("internalStocks", "")), "exhausted",
+				"通规动作 · 攻方动用内部库存 low → exhausted")
+			compare.call(str((upserts.get("def", {}) as Dictionary).get("internalStocks", "")), "exhausted",
+				"通规动作 · 守方动用内部库存 low → exhausted")
+			compare.call(stock_roll.value.patch.get("dumpUpserts", {}), {},
+				"通规动作 · 全部用内部库存时不扣盘上补给")
+	var override_state := state.duplicate(true)
+	var override_context := _combat_context(override_state)
+	override_context["combatOptionOverride"] = func(_defenders: Array, _chosen: String, _points: int) -> Variant:
+		return {"losses": 2, "retreat": 0}
+	var override_roll := CombatActions.roll(override_context, ["att"], "B", "d1", "d1", "att", "def")
+	expect.call(override_roll.ok, "通规动作 · 守方选项覆盖回调可参与战斗掷骰")
+	if override_roll.ok:
+		var override_pending: Dictionary = override_roll.value.patch.stateSets.pending
+		compare.call(int((override_pending.get("defender", {}) as Dictionary).get("option", -1)), 2,
+			"通规动作 · 掷骰步直接消费守方强制选项（全部选项吃损）")
+		compare.call(int(override_pending.get("defender", {}).get("retreat", -1)), 0,
+			"通规动作 · 强制选项禁止以撤退抵消")
+		compare.call(int(override_pending.get("defenderOptionForced", 0)), 2,
+			"通规动作 · 强制选项读数留在待结算记录")
+		var no_override := CombatActions.roll(context, ["att"], "B", "d1", "d1", "att", "def")
+		expect.call(no_override.ok and not (no_override.value.patch.stateSets.pending as Dictionary).has("defenderOptionForced"),
+			"通规动作 · 无覆盖回调时不注入强制选项字段")
 
 
 static func _combat_resolution(expect: Callable, compare: Callable) -> void:
@@ -1659,6 +1968,185 @@ static func _barrage(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 轰炸结果码规划不直接修改对局状态")
 
 
+static func _barrage_advanced(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["turn"] = 2
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["rng"] = Rng.create_rng_state(21)
+	state["barraged"] = {}
+	state["spent"] = {}
+	state["deadPile"] = []
+	state["pending"] = {}
+	state["supplyCaches"] = {"axis": 1, "soviet": 0}
+	state["airBases"] = [{"side": "soviet", "hex": "B", "kind": "hex", "level": 3}]
+	state["markers"] = []
+	state["units"] = {
+		"hq": {"id": "hq", "side": "axis", "kind": "hq", "hex": "A", "combat": false, "steps": 1},
+		"art": {"id": "art", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"steps": 3, "printedRe": 3, "independentRe": true, "name": "Army Art"},
+		"e1": {"id": "e1", "side": "soviet", "kind": "ground", "hex": "B", "combat": true,
+			"steps": 2, "stepsLost": 0, "printedRe": 2.0, "formation": "A"},
+		"e2": {"id": "e2", "side": "soviet", "kind": "ground", "hex": "B", "combat": true,
+			"steps": 2, "stepsLost": 0, "printedRe": 2.0, "formation": "B"},
+		"plane": {"id": "plane", "side": "soviet", "kind": "aircraft", "hex": "B", "steps": 2,
+			"combat": false, "active": true},
+	}
+	var grid: Array = []
+	for _row in range(11):
+		grid.append(["1", "1"])
+	var table := {"id": "barrage", "columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	var facility_grid: Array = []
+	for _row in range(6):
+		facility_grid.append(["1 (6)"])
+	var facility_table := {"id": "barrage-vs-facility", "columns": ["1-3"], "cost": [2],
+		"grid": facility_grid}
+	var context := _context(state)
+	context["unitStats"] = func(unit: Dictionary) -> Dictionary:
+		return {"range": 2, "barrage": 9.0, "printedRe": 3, "independentRe": unit.get("id") == "art"}
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	context["barrageTable"] = func(id: String) -> Dictionary:
+		return facility_table if id == "barrage-vs-facility" else table
+	context["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	context["paymentSources"] = func(_unit: Dictionary, _amount: int, _purpose: String) -> Array: return []
+	# 独立 RE 炮兵：按实射 RE 折算，不可超出可用 RE。
+	var reduced := BarrageActions.preview(context, ["art"], "B", {"batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(reduced.ok, "通规动作 · 独立 RE 炮兵按实射 RE 预览")
+	if reduced.ok:
+		compare.call(float(reduced.value.strength), 3.0, "通规动作 · 独立 RE 炮兵 9×(1/3)=3")
+	var over := BarrageActions.preview(context, ["art"], "B", {"batteries": [{"id": "art", "firingRe": 4}]})
+	expect.call(not over.ok, "通规动作 · 独立 RE 炮兵不可超出可用 RE")
+	# 目标方分配窗口：挂起步损，改由目标方提交。
+	var fired := BarrageActions.fire(context, ["art"], "B", "", {"deferLosses": true,
+		"batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(fired.ok, "通规动作 · 炮击可挂起目标方损失分配")
+	if fired.ok:
+		var report: Dictionary = fired.value.report
+		compare.call(bool(report.get("awaitingAllocation", false)), true, "通规动作 · 报告等待目标方分配")
+		compare.call(int(report.get("lossRequired", 0)), 1, "通规动作 · 挂起所需步损为 1")
+		var pending: Dictionary = (fired.value.patch.stateSets as Dictionary).get("pending", {})
+		compare.call(str(pending.get("kind", "")), "barrage-losses", "通规动作 · patch 写入 barrage-losses 窗口")
+		var pending_upserts: Dictionary = fired.value.patch.unitUpserts
+		compare.call(int((pending_upserts.get("e1", {}) as Dictionary).get("steps", 2)), 2,
+			"通规动作 · 挂起时不直接扣步")
+		var after_state: Dictionary = state.duplicate(true)
+		ActionSupport.apply_patch_to_work(after_state, fired.value.patch)
+		context["state"] = after_state
+		var wrong_side := BarrageActions.allocate_losses(context, [{"unitId": "e2", "steps": 1}], "axis")
+		expect.call(not wrong_side.ok, "通规动作 · 非目标方不能分配炮击损失")
+		var bad_sum := BarrageActions.allocate_losses(context, [{"unitId": "e2", "steps": 2}], "soviet")
+		expect.call(not bad_sum.ok, "通规动作 · 损失分配必须等于所需步损")
+		var allocated := BarrageActions.allocate_losses(context, [{"unitId": "e2", "steps": 1}], "soviet")
+		expect.call(allocated.ok, "通规动作 · 目标方按所选单位分配炮击损失")
+		if allocated.ok:
+			compare.call(int(allocated.value.patch.unitUpserts.e2.get("steps", -1)), 1,
+				"通规动作 · 目标方选择的单位受损 1 步")
+			compare.call((allocated.value.patch.unitUpserts as Dictionary).has("e1"), false,
+				"通规动作 · 未被选中的单位不扣步")
+			compare.call((allocated.value.patch.stateSets as Dictionary).get("pending", {}),
+				{}, "通规动作 · 分配完成后清空挂起窗口")
+			after_state = context.state.duplicate(true)
+			ActionSupport.apply_patch_to_work(after_state, allocated.value.patch)
+			after_state["barraged"] = {}
+			after_state["spent"] = {}
+			context["state"] = after_state
+	# 设施轰炸：补给缓存支付 + 机场降级 + 设施表无移位。
+	var facility := BarrageActions.fire(context, ["art"], "B", "", {
+		"targetKind": "airbase", "shells": 1, "batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(facility.ok, "通规动作 · 机场设施轰炸执行成功")
+	if facility.ok:
+		var freport: Dictionary = facility.value.report
+		compare.call(int(freport.get("damage", 0)), 1, "通规动作 · 设施表解析 1 点伤害")
+		compare.call(int(freport.get("baseLevelAfter", 0)), 2, "通规动作 · 机场等级降低 1 级")
+		compare.call(int((freport.get("payment", {}) as Dictionary).get("shells", 0)), 1,
+			"通规动作 · 轰炸可用补给缓存抵付")
+		compare.call(str(freport.get("source", "")), "",
+			"通规动作 · 补给缓存付清后不再从补给站扣费")
+		var sets: Dictionary = facility.value.patch.stateSets
+		compare.call(int((sets.get("supplyCaches", {}) as Dictionary).get("axis", -1)), 0,
+			"通规动作 · 花用补给缓存扣 1 枚")
+		var bases: Array = sets.get("airBases", [])
+		compare.call(int(bases[0].get("level", 0)) if not bases.is_empty() else -1, 2,
+			"通规动作 · patch 写入机场降级")
+	var no_hq: Dictionary = context.state.duplicate(true)
+	no_hq["units"].erase("hq")
+	no_hq["units"]["art2"] = {"id": "art2", "side": "axis", "kind": "ground", "hex": "A",
+		"combat": true, "steps": 1}
+	no_hq["barraged"] = {}
+	no_hq["airBases"] = [{"side": "soviet", "hex": "B", "kind": "hex", "level": 3}]
+	no_hq["supplyCaches"] = {"axis": 1}
+	var no_hq_ctx := context.duplicate()
+	no_hq_ctx["state"] = no_hq
+	no_hq_ctx["unitStats"] = func(_unit: Dictionary) -> Dictionary: return {"range": 2, "barrage": 3.0}
+	var refused := BarrageActions.fire(no_hq_ctx, ["art2"], "B", "", {"targetKind": "airbase", "shells": 1})
+	expect.call(not refused.ok and str(refused.errorCode) == "series:barrage-supply",
+		"通规动作 · 没有友方 HQ 时不能用补给缓存抵付")
+	var facility_state: Dictionary = (context.state as Dictionary).duplicate(true)
+	facility_state["barraged"] = {}
+	facility_state["spent"] = {}
+	facility_state["markers"] = []
+	facility_state["supplyCaches"] = {"axis": 10, "soviet": 0}
+	facility_state["units"] = {
+		"hq": {"id": "hq", "side": "axis", "kind": "hq", "hex": "A", "combat": false, "steps": 1},
+		"art": {"id": "art", "side": "axis", "kind": "ground", "hex": "A", "combat": true,
+			"steps": 3, "printedRe": 3, "independentRe": true, "name": "Army Art"},
+	}
+	var facility_ctx := context.duplicate()
+	facility_ctx["state"] = facility_state
+	facility_ctx["paymentSources"] = func(_unit: Dictionary, _amount: int, _purpose: String) -> Array: return []
+	facility_ctx["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	var facility_board: Dictionary = (context.board as Dictionary).duplicate(true)
+	facility_board["neighbors"] = {"A": ["B"], "B": ["A", "C"], "C": ["B"]}
+	facility_board["edgeOf"] = func(a: String, b: String) -> Dictionary:
+		return {"rail": true} if ActionSupport.edge_key(a, b) == "B|C" else {}
+	facility_ctx["board"] = facility_board
+	var no_port_ctx := facility_ctx.duplicate()
+	no_port_ctx.erase("facilityTargetError")
+	var no_port := BarrageActions.fire(no_port_ctx, ["art"], "B", "", {"targetKind": "port",
+		"shells": 1, "batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(not no_port.ok and str(no_port.errorCode) == "series:barrage-target",
+		"通规动作 · 缺少港口判定回调时拒绝港口目标")
+	var port_ctx := facility_ctx.duplicate()
+	port_ctx["facilityTargetError"] = func(_kind: String, _target: String, _side: String) -> Variant: return null
+	var port_fire := BarrageActions.fire(port_ctx, ["art"], "B", "", {"targetKind": "port",
+		"shells": 1, "batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(port_fire.ok, "通规动作 · 作品注入港口判定后允许炮击港口（%s）" % port_fire.get("errorMessage", ""))
+	var low_grid: Array = []
+	for _row in range(11):
+		low_grid.append(["1 (5)"])
+	facility_ctx["barrageTable"] = func(id: String) -> Dictionary:
+		if id != "barrage-vs-facility":
+			return {}
+		return {"id": "barrage-vs-facility", "columns": ["1-3"], "cost": [1], "grid": low_grid}
+	var low_state: Dictionary = facility_state.duplicate(true)
+	facility_ctx["state"] = low_state
+	var low_fire := BarrageActions.fire(facility_ctx, ["art"], "B", "", {"targetKind": "trainbusting",
+		"shells": 1, "batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(low_fire.ok, "通规动作 · 有铁路的格可炮击运输破坏目标")
+	if low_fire.ok:
+		var low_markers: Array = (low_fire.value.patch.get("stateSets", {}) as Dictionary).get("markers", [])
+		var placed_low := low_markers.any(func(marker: Variant) -> bool:
+			return marker is Dictionary and str((marker as Dictionary).get("kind", "")) == "trainbusting")
+		compare.call(placed_low, false, "通规动作 · 设施表结果无 * 时不放运输破坏标记")
+	var star_grid: Array = []
+	for _row in range(11):
+		star_grid.append(["* (5)"])
+	facility_ctx["barrageTable"] = func(id: String) -> Dictionary:
+		if id != "barrage-vs-facility":
+			return {}
+		return {"id": "barrage-vs-facility", "columns": ["1-3"], "cost": [1], "grid": star_grid}
+	facility_ctx["state"] = facility_state.duplicate(true)
+	var star_fire := BarrageActions.fire(facility_ctx, ["art"], "B", "", {"targetKind": "trainbusting",
+		"shells": 1, "batteries": [{"id": "art", "firingRe": 1}]})
+	expect.call(star_fire.ok, "通规动作 · 设施表结果带 * 时执行运输破坏")
+	if star_fire.ok:
+		var star_markers: Array = (star_fire.value.patch.get("stateSets", {}) as Dictionary).get("markers", [])
+		var placed_star := star_markers.any(func(marker: Variant) -> bool:
+			return marker is Dictionary and str((marker as Dictionary).get("kind", "")) == "trainbusting" \
+				and str((marker as Dictionary).get("hex", "")) == "B")
+		expect.call(placed_star, "通规动作 · 设施表结果带 * 时放置运输破坏标记")
+
+
 static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
 	var state := _base_state()
 	state["phase"] = "movement"
@@ -1733,6 +2221,87 @@ static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
 				"通规动作 · 运输破坏任务后飞机转为未激活")
 		compare.call(JSON.stringify(context.state) == JSON.stringify(after_barrage), true,
 			"通规动作 · 运输破坏任务执行不直接修改对局状态")
+	# 14.7d 低空扫射、14.11 转场、14.6 扫场、14.9/14.10 空运与空投。
+	var more: Dictionary = after_barrage.duplicate(true)
+	more["units"]["p2"]["active"] = true
+	more["units"]["p3"] = {"id": "p3", "definitionId": "fighter", "name": "Fighter", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}
+	more["units"]["observer"] = {"id": "observer", "side": "axis", "kind": "ground", "hex": "C",
+		"combat": true, "steps": 2, "name": "Observer"}
+	more["units"]["enemy_fighter"] = {"id": "enemy_fighter", "definitionId": "enemy_fighter",
+		"name": "Enemy Fighter", "kind": "aircraft", "side": "soviet", "hex": "C", "active": true,
+		"steps": 2, "combat": false}
+	more["airBases"] = [{"side": "axis", "hex": "A", "level": 1}, {"side": "axis", "hex": "B", "level": 1},
+		{"side": "soviet", "hex": "C", "level": 1}]
+	context["state"] = more
+	var defs: Dictionary = context["aircraftDefinitions"]
+	defs["bomber"]["aircraftType"] = "T"
+	defs["bomber"]["airAbilities"]["canHipShoot"] = true
+	defs["bomber"]["transportCapacity"] = 2
+	defs["bomber"]["airAbilities"]["canAirDrop"] = true
+	defs["fighter"] = {"id": "fighter", "name": "Fighter", "aircraftType": "F", "rangeHexes": 10,
+		"airCombatRating": 3, "airCombatRatingBack": 1, "airAbilities": {"canInitiateAirCombat": true}}
+	defs["enemy_fighter"] = {"id": "enemy_fighter", "aircraftType": "F", "rangeHexes": 10,
+		"airCombatRating": 2, "airCombatRatingBack": 1, "airAbilities": {"canInitiateAirCombat": true}}
+	var hip := AirMissionActions.execute(context, "hip-shoot", ["p2"], "B")
+	expect.call(hip.ok, "通规动作 · 低空扫射（hip shoot）执行成功 %s" % hip.get("errorMessage", ""))
+	if hip.ok:
+		var hip_ups: Dictionary = hip.value.patch.get("unitUpserts", {})
+		compare.call(bool(hip_ups.get("p2", {}).get("active", true)), false, "通规动作 · 低空扫射后飞机转未激活")
+		compare.call(str(hip.value.result.get("kind", "")), "hip-shoot", "通规动作 · 低空扫射任务类型落账")
+	var no_observer := more.duplicate(true)
+	no_observer["units"].erase("observer")
+	context["state"] = no_observer
+	var no_spotter := AirMissionActions.execute(context, "hip-shoot", ["p2"], "B")
+	expect.call(not no_spotter.ok and str(no_spotter.errorCode) == "series:air-spotter",
+		"通规动作 · 低空扫射须有相邻友方战斗单位观察员")
+	var combat_hip := more.duplicate(true)
+	combat_hip["phase"] = "combat"
+	context["state"] = combat_hip
+	var wrong_phase := AirMissionActions.execute(context, "hip-shoot", ["p2"], "B")
+	expect.call(not wrong_phase.ok and str(wrong_phase.errorCode) == "series:air-phase",
+		"通规动作 · 低空扫射只在移动阶段执行")
+	var reaction_state := more.duplicate(true)
+	reaction_state["phase"] = "reaction"
+	context["state"] = reaction_state
+	defs["bomber"]["airAbilities"]["missionInReactionPhase"] = false
+	var reaction_banned := AirMissionActions.execute(context, "barrage", ["p2"], "B")
+	expect.call(not reaction_banned.ok and str(reaction_banned.errorCode) == "series:air-capability",
+		"通规动作 · 机型能力可禁止反应阶段出击")
+	defs["bomber"]["airAbilities"].erase("missionInReactionPhase")
+	context["state"] = more.duplicate(true)
+	var transfer := AirMissionActions.execute(context, "base-transfer", ["p2"], "B")
+	expect.call(transfer.ok, "通规动作 · 轰炸机转场执行成功 %s" % transfer.get("errorMessage", ""))
+	if transfer.ok:
+		var tu: Dictionary = transfer.value.patch.get("unitUpserts", {})
+		compare.call(str(tu.get("p2", {}).get("hex", "")), "B", "通规动作 · 转场落位目标基地")
+		compare.call(bool(tu.get("p2", {}).get("active", true)), false, "通规动作 · 非战斗机转场后未激活")
+	context["state"] = more.duplicate(true)
+	var fighter_transfer := AirMissionActions.execute(context, "base-transfer", ["p3"], "B")
+	expect.call(fighter_transfer.ok, "通规动作 · 战斗机正常航程内转场执行成功")
+	if fighter_transfer.ok:
+		var fu: Dictionary = fighter_transfer.value.patch.get("unitUpserts", {})
+		compare.call(bool(fu.get("p3", {}).get("active", false)), true, "通规动作 · 战斗机正常航程内转场保持激活")
+	context["state"] = more.duplicate(true)
+	var sweep_exec := AirMissionActions.execute(context, "fighter-sweep", ["p3"], "C")
+	expect.call(sweep_exec.ok, "通规动作 · 战斗机扫场执行成功 %s" % sweep_exec.get("errorMessage", ""))
+	if sweep_exec.ok:
+		var su: Dictionary = sweep_exec.value.patch.get("unitUpserts", {})
+		compare.call(bool(su.get("p3", {}).get("active", true)), false, "通规动作 · 扫场后攻击机返场未激活")
+		expect.call(sweep_exec.value.result.get("outcome", {}).has("total"), "通规动作 · 扫场写入空战结算结果")
+	context["state"] = more.duplicate(true)
+	var airdrop := AirMissionActions.execute(context, "air-drop", ["p2"], "C")
+	expect.call(airdrop.ok, "通规动作 · 空投任务执行成功 %s" % airdrop.get("errorMessage", ""))
+	if airdrop.ok:
+		compare.call(bool(airdrop.value.patch.get("unitUpserts", {}).get("p2", {}).get("active", true)), false,
+			"通规动作 · 空投后飞机未激活")
+	context["state"] = more.duplicate(true)
+	var airlift := AirMissionActions.execute(context, "transport", ["p2"], "B")
+	expect.call(airlift.ok, "通规动作 · 空运任务执行成功 %s" % airlift.get("errorMessage", ""))
+	if airlift.ok:
+		var au: Dictionary = airlift.value.patch.get("unitUpserts", {})
+		compare.call(str(au.get("p2", {}).get("hex", "")), "B", "通规动作 · 空运抵达目标基地")
+		compare.call(bool(au.get("p2", {}).get("active", true)), false, "通规动作 · 空运后飞机未激活")
 
 
 static func _ground_move(expect: Callable, compare: Callable) -> void:
@@ -1926,3 +2495,200 @@ static func _consolidation(expect: Callable, compare: Callable) -> void:
 		"通规动作 · 13.9 legal_options 列出本方全部可执行整编")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 13.9 整编规划不直接修改对局状态")
+const BreakdownActions := preload("res://scripts/rules/series/actions/breakdown_actions.gd")
+
+
+static func _breakdown(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["units"] = {"p1": {"id": "p1", "definitionId": "div", "side": "axis", "kind": "ground",
+		"hex": "A", "steps": 3, "printedSteps": 4, "printedRe": 12.0, "ar": 4, "combat": true,
+		"mode": "combat", "dg": false, "active": true}}
+	state["breakdownPool"] = {"axis": {"4": 2}}
+	var context := _context(state)
+	context["definitions"] = {"div": {"classKind": "other"}}
+	context["breakdownTemplate"] = func(_parent: Dictionary, ar: int) -> Dictionary:
+		return {"ar": ar, "classKind": "other", "mode": "combat", "dg": false, "name": "Brk"}
+	var before := state.duplicate(true)
+	var made := BreakdownActions.plan_create(context, "p1", "startMove")
+	expect.call(made.ok, "通规动作 · 20.0 拆分创建成功")
+	if made.ok:
+		var patch: Dictionary = made.value.patch
+		compare.call(int(patch.unitUpserts.p1.steps), 2, "通规动作 · 20.0 母单位损失 1 点军力")
+		compare.call(patch.unitUpserts.size(), 2, "通规动作 · 20.0 同格新增拆分单位")
+		var child_id := str(made.value.created[0])
+		var child: Dictionary = patch.unitUpserts[child_id]
+		compare.call(str(child.branch), "breakdown", "通规动作 · 20.0f 拆分单位标记 breakdown")
+		compare.call(int(child.steps), 1, "通规动作 · 20.0f 拆分单位 1 步")
+		compare.call(int(patch.stateSets.breakdownPool.axis["4"]), 1, "通规动作 · 20.0g 池数量扣减")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true, "通规动作 · 20.0 拆分规划不修改状态")
+	var armor := context.duplicate()
+	armor["definitions"] = {"div": {"classKind": "armor"}}
+	var refused := BreakdownActions.plan_create(armor, "p1", "startMove")
+	compare.call(refused.ok == false and refused.errorCode == "action:breakdown-armor", true,
+		"通规动作 · 20.0 装甲单位不可拆分")
+	var late := BreakdownActions.plan_create(context, "p1", "reaction")
+	compare.call(late.ok == false and late.errorCode == "action:breakdown-timing", true,
+		"通规动作 · 20.0a 非允许时机拒绝拆分")
+	var mismatch := context.duplicate()
+	mismatch["breakdownTemplate"] = func(_parent: Dictionary, ar: int) -> Dictionary:
+		return {"ar": ar, "classKind": "other", "mode": "combat", "dg": true}
+	var bad_state := BreakdownActions.plan_create(mismatch, "p1", "startMove")
+	compare.call(bad_state.ok == false and bad_state.errorCode == "action:breakdown-state", true,
+		"通规动作 · 20.0c 标记不一致拒绝")
+	# 吸收
+	state["units"]["b1"] = {"id": "b1", "definitionId": "Breakdown Rgt", "side": "axis", "kind": "ground",
+		"hex": "A", "steps": 1, "printedSteps": 1, "ar": 4, "combat": true, "mode": "combat",
+		"dg": false, "branch": "breakdown"}
+	state["units"]["p1"]["steps"] = 2
+	var absorb_ctx := _context(state)
+	absorb_ctx["definitions"] = {"div": {"classKind": "other"}}
+	compare.call(BreakdownActions.absorb_options(absorb_ctx, "p1"), ["b1"], "通规动作 · 20.0d 同格合规拆分单位可吸收")
+	var absorbed := BreakdownActions.plan_absorb(absorb_ctx, "p1", "b1")
+	expect.call(absorbed.ok, "通规动作 · 20.0d 阶段结束吸收成功")
+	if absorbed.ok:
+		compare.call(int(absorbed.value.patch.unitUpserts.p1.steps), 3, "通规动作 · 20.0d 母单位恢复 1 点军力")
+		compare.call(absorbed.value.patch.unitRemoves, ["b1"], "通规动作 · 20.0d 移除拆分单位")
+	var early := BreakdownActions.plan_absorb(absorb_ctx, "p1", "b1", "startMove")
+	compare.call(early.ok == false and early.errorCode == "action:breakdown-timing", true,
+		"通规动作 · 20.0d 仅阶段结束可吸收")
+
+
+const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
+const AirMissions := preload("res://scripts/rules/series/air_mission.gd")
+
+
+static func _air_defense(expect: Callable, compare: Callable) -> void:
+	compare.call(AirMissions.flak_drm({"aircraftCount": 3, "targetHasHQ": true,
+		"airBaseLevel": 2, "baseIsAirstrip": false, "printedFlakValue": 1,
+		"inEnemyPatrolZone": true, "missionHasFighter": true, "trainbustingInPatrolZone": true}), 7,
+		"通规动作 · 14.4e 防空修正合计（≥3机+1、HQ+1、基地2、印刷1、巡逻区有战斗机+1、运输破坏+1）")
+	compare.call(AirMissions.flak_drm({"aircraftCount": 1, "baseIsAirstrip": true, "airBaseLevel": 3,
+		"inEnemyPatrolZone": true, "missionHasFighter": false}), 2,
+		"通规动作 · 14.4e 简易机场不提供防空值；巡逻区无战斗机 +2")
+	compare.call(AirMissions.air_transport_threshold(true, false), 5, "通规动作 · 14.10d 友方开阔地门槛 5")
+	compare.call(AirMissions.air_transport_threshold(false, true), 7, "通规动作 · 14.10d 敌方关闭地门槛 7")
+	var ok_soviet := AirMissions.air_transport_success(6, false, false, true, false)
+	var ok_glider := AirMissions.air_transport_success(5, true, false, false, true)
+	compare.call(bool(ok_soviet.success) == false and int(ok_soviet.drm) == -1 and int(ok_soviet.threshold) == 6,
+		true, "通规动作 · 14.10d 苏军空投 −1 使 6 点落败")
+	compare.call(bool(ok_glider.success) == true and int(ok_glider.drm) == 1 and int(ok_glider.threshold) == 5,
+		true, "通规动作 · 14.10d 滑翔机 +1 使 5 点成功")
+	var rng := Rng.create_rng_state(3)
+	var hit_seed_state := {}
+	var hit_seed := 1
+	for seed: int in range(1, 120):
+		var probe := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		var probe_faces: Array = probe.value.value.faces
+		if int(probe_faces[0]) + int(probe_faces[1]) >= 11:
+			hit_seed = seed
+		var live := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		if int(live.value.value.faces[0]) + int(live.value.value.faces[1]) >= 11:
+			hit_seed_state = Rng.create_rng_state(seed)
+			break
+	expect.call(not hit_seed_state.is_empty(), "通规动作 · 14.4e 可取得确定性防空命中种子")
+	var state := _base_state()
+	state["airBases"] = [{"side": "soviet", "hex": "A", "level": 2}, {"side": "axis", "hex": "B", "level": 1}]
+	state["units"] = {
+		"f1": {"id": "f1", "side": "soviet", "kind": "aircraft", "hex": "A", "active": true,
+			"steps": 2, "definitionId": "fighter", "mode": "combat"},
+		"m1": {"id": "m1", "side": "axis", "kind": "aircraft", "hex": "C", "active": true,
+			"steps": 2, "definitionId": "bomber", "mode": "combat"},
+		"m2": {"id": "m2", "side": "axis", "kind": "aircraft", "hex": "C", "active": true,
+			"steps": 1, "definitionId": "bomber", "mode": "combat"},
+		"cargo1": {"id": "cargo1", "side": "axis", "kind": "ground", "hex": "C", "combat": true,
+			"printedRe": 1.0, "mode": "combat"},
+		"tpt": {"id": "tpt", "side": "axis", "kind": "aircraft", "hex": "C", "active": true,
+			"steps": 1, "definitionId": "transport", "mode": "combat"},
+	}
+	state["airBases"].append({"side": "soviet", "hex": "B", "level": 1})
+	state["rng"] = hit_seed_state if not hit_seed_state.is_empty() else rng
+	state["airMissions"] = {}
+	var definitions := {
+		"fighter": {"aircraftType": "F", "airCombatRating": 4, "airCombatRatingBack": 2,
+			"barrageStrength": 2, "rangeHexes": 30, "airAbilities": {"canPatrolZone": true, "canInitiateAirCombat": true}},
+		"bomber": {"aircraftType": "T", "airCombatRating": 1, "airCombatRatingBack": 0,
+			"barrageStrength": 2, "rangeHexes": 30, "airAbilities": {"canBarrage": true}},
+		"transport": {"aircraftType": "Tpt", "transportCapacity": 1, "rangeHexes": 30,
+			"airCombatRating": 0, "airAbilities": {"canAirDrop": true}},
+	}
+	var board := {"area": ["A", "B", "C"], "distance": func(a: String, b: String) -> int:
+		if a == b:
+			return 0
+		if (a == "A" and b in ["B", "C"]) or (b == "A" and a in ["B", "C"]):
+			return 5
+		return 3}
+	var context := _context(state)
+	context["board"] = board
+	context["aircraftDefinitions"] = definitions
+	context["actor"] = "soviet"
+	var zone := AirInterception.patrol_zone_hexes(context, "soviet")
+	expect.call(zone.has("A") and zone.has("B") and zone.has("C"), "通规动作 · 14.4c 激活战斗机基地建立 10 格巡逻区")
+	var interceptors := AirInterception.interceptor_options(context, "soviet", "barrage", "B")
+	compare.call(interceptors.size(), 1, "通规动作 · 14.5 巡逻区内任务可被一架激活战斗机拦截")
+	compare.call(str(interceptors[0].id) if not interceptors.is_empty() else "", "f1", "通规动作 · 14.5 拦截候选为本方战斗机")
+	var intercepted := AirInterception.plan_interception(context, "f1", "m1", "axis", "barrage", ["m1", "m2"], "B")
+	expect.call(intercepted.ok, "通规动作 · 14.5 拦截空战规划成功 %s" % intercepted.get("errorMessage", ""))
+	if intercepted.ok:
+		var report: Dictionary = intercepted.value.report
+		expect.call(report.has("interceptorWon") and report.has("missionAborted"), "通规动作 · 14.5 拦截输出胜负与任务中止结果")
+		compare.call(bool(report.get("interceptorCountsAsMission", true)), false, "通规动作 · 14.5 拦截不计为执行任务")
+	var same_side := AirInterception.plan_interception(context, "f1", "m1", "soviet", "barrage", ["m1", "m2"], "B")
+	expect.call(not same_side.ok and str(same_side.errorCode) == "action:intercept-mission",
+		"通规动作 · 14.5 拦截方与任务方不能相同")
+	state["airInterceptions"] = {"2:movement:B:axis:barrage:m1|m2": true}
+	var repeated := AirInterception.plan_interception(context, "f1", "m1", "axis", "barrage", ["m1", "m2"], "B")
+	expect.call(not repeated.ok and str(repeated.errorCode) == "action:intercept-once",
+		"通规动作 · 14.5 同一任务身份只能拦截一次")
+	var other_mission := AirInterception.plan_interception(context, "f1", "m1", "axis", "barrage", ["m1"], "B")
+	expect.call(other_mission.ok, "通规动作 · 14.5 任务身份包含任务机清单（%s）" % other_mission.get("errorMessage", ""))
+	state["airInterceptions"] = {}
+	var invalid_mission := AirInterception.plan_interception(context, "f1", "m1", "axis", "barrage", ["m1", "ghost"], "B")
+	expect.call(not invalid_mission.ok and str(invalid_mission.errorCode) == "action:intercept-mission",
+		"通规动作 · 14.5 拒绝拦截非法或不存在的空军任务")
+	# Flak 命中并选一架任务机损 1 步
+	var flak_ctx := _context(state)
+	flak_ctx["actor"] = "axis"
+	flak_ctx["aircraftDefinitions"] = definitions
+	flak_ctx["flakContext"] = func(_kind: String, _planes: Array, _target: String) -> Dictionary:
+		return {"inEnemyPatrolZone": true, "targetHasHQ": true, "airBaseLevel": 2,
+			"missionHasFighter": true}
+	var flak := AirMissionActions.resolve_flak(flak_ctx, "barrage", ["m1", "m2"], "B")
+	expect.call(flak.ok, "通规动作 · 14.4e 防空结算成功 %s" % flak.get("errorMessage", ""))
+	if flak.ok:
+		var report: Dictionary = flak.value.report
+		compare.call(bool(report.get("applies", false)), true, "通规动作 · 14.4a 轰炸始终受防空影响")
+		compare.call(bool(report.get("hit", false)), true, "通规动作 · 14.4e 修正后 ≥11 命中")
+		expect.call(str(report.get("lossAircraftId", "")) in ["m1", "m2"], "通规动作 · 14.4f 命中后由任务损失表指定一架损 1 步")
+		compare.call(flak.value.patch.unitUpserts.size() > 0, true, "通规动作 · 14.4f 步损写入 patch")
+	var no_flak := AirMissionActions.resolve_flak(flak_ctx, "fighter-sweep", ["m1"], "B")
+	compare.call(no_flak.ok and no_flak.value.report.applies == false, true, "通规动作 · 14.4a 战机扫荡不受防空影响")
+	# 空运：货物从出发格部署到目标基地
+	var transport_ctx := _context(state)
+	transport_ctx["actor"] = "axis"
+	transport_ctx["aircraftDefinitions"] = definitions
+	transport_ctx["board"] = board
+	var moved := AirMissionActions.execute(transport_ctx, "transport", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}]})
+	expect.call(moved.ok, "通规动作 · 14.9 空运装载货物飞抵目标基地 %s" % moved.get("errorMessage", ""))
+	if moved.ok:
+		compare.call(str(moved.value.patch.unitUpserts.cargo1.hex), "B", "通规动作 · 14.9 空运货物实际部署到目标格")
+		compare.call(str(moved.value.patch.unitUpserts.cargo1.unitId if moved.value.patch.unitUpserts.cargo1.has("unitId") else "cargo1"), "cargo1", "通规动作 · 14.9 空运部署保留货物单位")
+	# 空投：战斗单位须提前两回合登记计划（14.10b），逐件掷 2d6 查表，失败入死亡堆
+	state["turn"] = 1
+	var drop_ctx := _context(state)
+	drop_ctx["actor"] = "axis"
+	drop_ctx["aircraftDefinitions"] = definitions
+	drop_ctx["board"] = board
+	var no_plan := AirMissionActions.execute(drop_ctx, "air-drop", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}], "friendly": true, "closed": false})
+	compare.call(no_plan.ok, false, "通规动作 · 14.10b 未登记空投计划拒绝战斗单位空投")
+	var planned := AirMissionActions.plan_airdrop(state, "axis", "B", 1)
+	expect.call(planned.ok, "通规动作 · 14.10b 空投计划登记成功")
+	state["airDropPlans"] = planned.value.get("airDropPlans", {}) if planned.ok else {}
+	var early := AirMissionActions.execute(drop_ctx, "air-drop", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}], "friendly": true, "closed": false})
+	compare.call(early.ok, false, "通规动作 · 14.10b 提前不足两回合拒绝执行")
+	state["turn"] = 3
+	var dropped := AirMissionActions.execute(drop_ctx, "air-drop", ["tpt"], "B", "", {"cargo": [{"unitId": "cargo1"}], "friendly": true, "closed": false})
+	expect.call(dropped.ok, "通规动作 · 14.10 空投任务执行成功 %s" % dropped.get("errorMessage", ""))
+	if dropped.ok:
+		var cargo_report: Dictionary = dropped.value.result.outcome.cargo
+		compare.call(cargo_report.has("deployed") and cargo_report.has("destroyed"), true, "通规动作 · 14.10d 空投逐件掷骰并记录存毁")
+		compare.call(cargo_report.results.size(), 1, "通规动作 · 14.10d 每个战斗单位单独掷一次 2d6")

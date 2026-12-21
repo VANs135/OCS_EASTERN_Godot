@@ -149,3 +149,46 @@ static func air_barrage_deactivates_after() -> bool:
 ## §10.2a — 执行轰炸的飞机先吃拦截（§14.5）与防空（§14.4）。
 static func air_barrage_preceded_by_interception_and_flak() -> bool:
 	return true
+
+
+## §14.4e 表 17-3 — 防空修正合计。输入：aircraftCount / targetHasHQ / airBaseLevel /
+## baseIsAirstrip / printedFlakValue / inEnemyPatrolZone / missionHasFighter /
+## trainbustingInPatrolZone。
+static func flak_drm(input: Dictionary) -> int:
+	var drm := 0
+	if int(input.get("aircraftCount", 0)) >= 3:
+		drm += 1
+	if bool(input.get("targetHasHQ", false)):
+		drm += 1
+	if not bool(input.get("baseIsAirstrip", false)):
+		drm += maxi(0, int(input.get("airBaseLevel", 0)))
+	drm += int(input.get("printedFlakValue", 0))
+	if bool(input.get("inEnemyPatrolZone", false)):
+		drm += 1 if bool(input.get("missionHasFighter", false)) else 2
+	if bool(input.get("trainbustingInPatrolZone", false)):
+		drm += 1
+	return drm
+
+
+## §14.10d 表 17-4 — 空运/空投成功率门槛：Friendly+Clear 5 / Friendly+Closed 6 /
+## Enemy+Clear 6 / Enemy+Closed 7。
+static func air_transport_threshold(friendly: bool, closed: bool) -> int:
+	if friendly:
+		return 6 if closed else 5
+	return 7 if closed else 6
+
+
+## §14.10d — 单个战斗单位或 1T 补给分别掷 2d6；苏军空投 −1、滑翔机 +1、
+## 可选地形修正 optionalTerrainDrm；修正后 ≥ 门槛即成功。
+static func air_transport_success(dice_total: int, friendly: bool, closed: bool,
+		soviet_airdrop := false, glider := false, optional_terrain_drm := 0) -> Dictionary:
+	var threshold := air_transport_threshold(friendly, closed)
+	var drm := 0
+	if soviet_airdrop:
+		drm -= 1
+	if glider:
+		drm += 1
+	drm += int(optional_terrain_drm)
+	var modified := int(dice_total) + drm
+	return {"success": modified >= threshold, "threshold": threshold,
+		"modified": modified, "drm": drm}

@@ -7,6 +7,8 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Capture := preload("res://scripts/rules/series/capture.gd")
+const Arrivals := preload("res://works/smolensk/runtime/arrivals.gd")
+const SmolTable := preload("res://works/smolensk/view/table.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -18,6 +20,9 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var game: RefCounted = loaded.value
 	compare.call(Phase.index_of(game.state.phase), 0, "斯摩棱斯克运行 · 开局在通规阶段表首段")
+	compare.call(SmolTable._combat_dice_total([3, 4]), 7, "斯摩棱斯克 UI · 战斗骰数组汇总为总点而非对 Array 做 int()")
+	compare.call(SmolTable._combat_dice_total(9), 9, "斯摩棱斯克 UI · 战斗骰单值兼容")
+	compare.call(SmolTable._combat_dice_total([]), 0, "斯摩棱斯克 UI · 战斗骰缺失时回退 0")
 	var campaign := Match.start(1977, "01-smolensk-campaign")
 	expect.call(campaign.ok, "斯摩棱斯克运行 · 战役剧本原生开局 %s" % campaign.get("errorMessage", ""))
 	if campaign.ok:
@@ -74,14 +79,159 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not game.advance().ok, "斯摩棱斯克运行 · 终局吸收")
 	_forced_supply(expect, compare)
 	_logistics_rail(expect, compare)
+	_rail_turn_reset_work(expect, compare)
 	_rail_heads(expect, compare)
 	_airbase_work(expect, compare)
 	_hedgehog_work(expect, compare)
 	_dump_blow_work(expect, compare)
 	_reserve_release_work(expect, compare)
 	_consolidation_work(expect, compare)
+	_breakdown_work(expect, compare)
 	_supply_recovery_work(expect, compare)
 	_extender_collapse_work(expect, compare)
+	_special_rules_work(expect, compare)
+	_panzer_dg_work(expect, compare)
+	_breakout_attempt_work(expect, compare)
+	_breakout_return_work(expect, compare)
+	_supply_train_boundary_work(expect, compare)
+	_formation_draw_work(expect, compare)
+	_early_victory_work(expect, compare)
+	_special_entry_work(expect, compare)
+
+
+static func _special_rules_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "斯摩棱斯克运行 · 专规特殊流程需剧本1开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.board.construction_bridges.clear()
+	game.state["constructionMarkers"] = 3
+	game.state["constructionPlacements"] = []
+	# 专规 3.5：建造标记。
+	var hexes: Array = game.board.area.keys()
+	hexes.sort()
+	var hex: String = str(hexes[0])
+	var other: String = str(hexes[1])
+	for index: int in [0, 1]:
+		var at: String = hex if index == 0 else other
+		game.state.units["build-%d" % index] = {"id": "build-%d" % index, "definitionId": "",
+			"name": "Pionier", "kind": "ground", "side": "axis", "hex": at, "combat": true,
+			"attackCapable": true, "mode": "combat", "moveMode": false, "disorganized": false,
+			"fueled": true, "allowance": 4.0, "mobility": "leg", "printedRe": 1.0,
+			"printedSteps": 2, "steps": 2, "ability": ["engineer"], "abilities": []}
+	expect.call(game.construction_options(hex).has("bridge") and game.construction_options(hex).has("airstrip"),
+		"专规 3.5 · 轴方战斗兵格移动前可建桥或简易机场")
+	var bridge: Dictionary = game.place_construction_marker(hex, "bridge")
+	expect.call(bridge.ok, "专规 3.5 · 放置桥梁标记 %s" % bridge.get("errorMessage", ""))
+	compare.call(int(game.state["constructionMarkers"]), 2, "专规 3.5 · 用掉一枚建造标记")
+	compare.call(game.board.construction_bridges.has(hex), true, "专规 3.5 · 桥梁标记按 HQ 桥接入移动作战")
+	expect.call(game.construction_options(hex).is_empty(), "专规 3.5 · 一格不可叠放两枚建造标记")
+	game.state["axisUnitMoved"] = true
+	expect.call(not game.construction_options(other).has("bridge"), "专规 3.5 · 单位移动后不得再放标记")
+	game.state["axisUnitMoved"] = false
+	var strip: Dictionary = game.place_construction_marker(other, "airstrip")
+	expect.call(strip.ok, "专规 3.5 · 放置简易机场标记 %s" % strip.get("errorMessage", ""))
+	compare.call(int(game._base_at_state(other).get("level", 0)), 1, "专规 3.5 · 简易机场等同 1 级标准机场")
+	game.destroy_construction_on_entry({"side": "soviet", "combat": false}, other)
+	compare.call((game.state["constructionPlacements"] as Array).size(), 2, "专规 3.5 · 苏方非战斗单位进入不摧毁")
+	game.destroy_construction_on_entry({"side": "soviet", "combat": true}, other)
+	expect.call(not (game.state["constructionPlacements"] as Array).any(
+		func(row: Dictionary) -> bool: return str(row.get("hex", "")) == other),
+		"专规 3.5 · 苏方战斗单位进入即摧毁建造标记")
+	expect.call(game._base_at_state(other).is_empty(), "专规 3.5 · 被摧毁的简易机场不再提供机场")
+	compare.call(int(game.state["constructionMarkers"]), 1, "专规 3.5 · 被摧毁的标记也不回到库存")
+	# 专规 2.3c：方面军预备队必须当即领取。
+	game.state.units.clear()
+	game.state.deadPile = []
+	game.board.date = "1941-07-22"
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "soviet"
+	game.state.pending = {}
+	game.state["replSupplyPending"] = {"soviet": 0, "axis": 0}
+	game.state["frontalReserveDone"] = []
+	game.state.units["fr-old"] = {"id": "fr-old", "definitionId": "su-motorized-ru-69-mot-div",
+		"name": "Ru 69 Mot Div", "kind": "ground", "side": "soviet", "hex": hex, "combat": true,
+		"attackCapable": true, "mode": "combat", "moveMode": false, "steps": 4, "stepsLost": 0}
+	var il2_id := ""
+	for id: String in game.catalog.aircraft:
+		if str(game.catalog.aircraft[id].get("name", "")).contains("IL.2"):
+			il2_id = id
+			break
+	var art_id := ""
+	for id: String in game.catalog.groundUnits:
+		var def: Dictionary = game.catalog.groundUnits[id]
+		if str(def.get("branch", "")) == "artillery":
+			art_id = id
+			break
+	var hq_id := ""
+	for id: String in game.catalog.groundUnits:
+		var hq_def: Dictionary = game.catalog.groundUnits[id]
+		if str(hq_def.get("branch", "")) == "hq":
+			hq_id = id
+			break
+	expect.call(il2_id != "" and art_id != "" and hq_id != "", "专规 2.3c · 夹具具备 IL.2、branch=artillery 炮兵与 HQ 定义")
+	if il2_id != "":
+		game.state.deadPile.append({"side": "soviet", "definitionId": il2_id, "name": "IL.2"})
+	if art_id != "":
+		game.state.deadPile.append({"side": "soviet", "definitionId": art_id, "name": "Arty"})
+	if hq_id != "":
+		game.state.deadPile.append({"side": "soviet", "definitionId": hq_id, "name": "HQ"})
+	expect.call(not game.frontal_reserve_batch().is_empty(), "专规 2.3c · 22 Jul 苏方增援阶段触发批次")
+	var candidates: Array = game.frontal_reserve_candidates()
+	expect.call(not candidates.is_empty(), "专规 2.3c · 存在可放置的 HQ 或边缘补给源格")
+	if not candidates.is_empty():
+		var ground_hex := str(candidates[0])
+		game.state.airBases.clear()
+		var network: RefCounted = game.board.supply_network(game.state, "soviet")
+		var airbase_hex := ""
+		for raw_hex: Variant in game.board.area.keys():
+			var probe_hex := str(raw_hex)
+			if probe_hex != ground_hex and str(game.state.control.get(probe_hex, "")) == "soviet" \
+					and network.has_trace(probe_hex):
+				airbase_hex = probe_hex
+				break
+		expect.call(airbase_hex != "", "专规 2.3c · 存在与地面落点不同且处于补给的友方空军基地")
+		if airbase_hex != "":
+			game.state.airBases.append({"hex": airbase_hex, "side": "soviet", "level": 1, "kind": "hex"})
+			compare.call(game.frontal_reserve_airbases(), [airbase_hex], "专规 2.3c · 空军基地候选只含 trace supply 友方基地")
+			var bad_airbase: Dictionary = game.claim_frontal_reserve(ground_hex, "artillery", ground_hex)
+			expect.call(not bad_airbase.ok and str(bad_airbase.errorCode) == "smolensk:frontal-reserve-airbase",
+				"专规 2.3c · IL.2 不得重建在 HQ/边缘补给源等非空军基地格")
+			compare.call(game.state.units.has("fr-old"), true, "专规 2.3c · 校验失败不提前改动盘面")
+			var ambiguous: Dictionary = game.claim_frontal_reserve(ground_hex, "", airbase_hex)
+			expect.call(not ambiguous.ok and str(ambiguous.errorCode) == "smolensk:frontal-reserve-choice",
+				"专规 2.3c · 同时存在 HQ 与炮兵时须由玩家选择二选一")
+			var claim: Dictionary = game.claim_frontal_reserve(ground_hex, "artillery", airbase_hex)
+			expect.call(claim.ok, "专规 2.3c · 领取 2 SP + 转化 + 免费重建 %s" % claim.get("errorMessage", ""))
+			if claim.ok:
+				compare.call(int(game.state["replSupplyPending"]["soviet"]), 2, "专规 2.3c · 到账 2 SP")
+				expect.call(not game.state.units.has("fr-old"), "专规 2.3c · 旧 69 摩步师按 Removal 处理")
+				var placed_ok := false
+				var aircraft_ok := false
+				var rebuilt_arty_ok := false
+				for unit: Dictionary in game.state.units.values():
+					if str(unit.get("definitionId", "")) == "su-motorized-ru-107-mot-div" and str(unit.get("hex", "")) == ground_hex:
+						placed_ok = true
+					if str(unit.get("kind", "")) == "aircraft" and str(unit.get("definitionId", "")) == il2_id:
+						aircraft_ok = bool(unit.get("active", false)) and str(unit.get("hex", "")) == airbase_hex
+					if str(unit.get("definitionId", "")) == art_id and str(unit.get("hex", "")) == ground_hex:
+						rebuilt_arty_ok = true
+				expect.call(placed_ok, "专规 2.3c · 新 107 摩步师落在所选格")
+				expect.call(aircraft_ok, "专规 2.3c · 免费 IL.2 以 Active 落在 trace supply 空军基地")
+				expect.call(rebuilt_arty_ok, "专规 2.3c · branch=artillery 的炮兵可按玩家选择免费重建")
+				compare.call(game.state.deadPile.size(), 1, "专规 2.3c · 取走 IL.2 与所选炮兵，保留未选 HQ")
+				expect.call(game.frontal_reserve_batch().is_empty(), "专规 2.3c · 同批次不可重复领取")
 
 
 static func _airbase_work(expect: Callable, compare: Callable) -> void:
@@ -929,3 +1079,686 @@ static func _extender_collapse_work(expect: Callable, compare: Callable) -> void
 		compare.call(stopped_ids.size(), 1 if expected_captured > 0 else 0,
 			"斯摩棱斯克运行 · 被夺运输点标记已停")
 		compare.call(axis_stopped, false, "斯摩棱斯克运行 · 未被夺取的轴心点数不标停")
+
+
+static func _rail_turn_reset_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 剧本1可开局供铁路运力回满验证")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.phase = Phase.CLEANUP
+	game.state.phasing = "soviet"
+	game.state.first = "axis"
+	var dates: Array = game.scenario.turnDates
+	var boost := "1941-07-19"
+	var idx := -1
+	for i: int in range(dates.size()):
+		if str(dates[i]) >= boost:
+			idx = i
+			break
+	expect.call(idx > 0, "斯摩棱斯克运行 · 剧本1含 1941-07-19 铁路升档回合")
+	if idx <= 0:
+		return
+	game.state.turn = idx
+	game.board.date = str(dates[idx - 1])
+	game.state.date = game.board.date
+	game.state.railCap = {"axis": 0, "soviet": 2}
+	game.state.railCapRemaining = {"axis": 0, "soviet": 0}
+	game.state["freeRailSpCities"] = {"axis": {"19.28": 1}}
+	var advanced: Dictionary = game.advance()
+	expect.call(advanced.ok, "斯摩棱斯克运行 · 清理阶段结束推进到次回合 %s" % advanced.get("errorMessage", ""))
+	if not advanced.ok:
+		return
+	compare.call(int(game.state.turn), idx + 1, "斯摩棱斯克运行 · 新回合编号递增")
+	compare.call(str(game.board.date), str(dates[idx]), "斯摩棱斯克运行 · 新回合日期取自剧本日期表")
+	var cap: Dictionary = game.state.railCap
+	compare.call(int(cap.get("axis", 0)), 1, "斯摩棱斯克运行 · 1941-07-19 起轴心铁路容量升至 1")
+	compare.call(int(cap.get("soviet", 0)), 3, "斯摩棱斯克运行 · 1941-07-19 起苏军铁路容量升至 3")
+	compare.call(float(game.state.railCapRemaining.get("axis", 0.0)), 1.0, "斯摩棱斯克运行 · 回合结束轴心铁路运力按新容量回满")
+	compare.call(float(game.state.railCapRemaining.get("soviet", 0.0)), 3.0, "斯摩棱斯克运行 · 回合结束苏军铁路运力按新容量回满")
+	expect.call((game.state.get("freeRailSpCities", {}) as Dictionary).is_empty(),
+		"斯摩棱斯克运行 · 新回合清空免费铁路城市格使用记录")
+	# 只上调不降：剧本高初设（如轴 1）在升档后不被压低；高于升档值也保持。
+	game.board.date = "1941-07-19"
+	game.state.railCap = {"axis": 2, "soviet": 2}
+	game._raise_rail_cap_for_date()
+	compare.call(int(game.state.railCap.get("axis", 0)), 2, "斯摩棱斯克运行 · 铁路容量升档不降低已有更高轴心容量")
+	compare.call(int(game.state.railCap.get("soviet", 0)), 3, "斯摩棱斯克运行 · 铁路容量升档仍将苏军容量提至 3")
+
+
+static func _breakdown_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "斯摩棱斯克运行 · 剧本1可开局供拆分验证")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	compare.call(int((game.state.breakdownPool.get("axis", {}) as Dictionary).get("4", 0)), 28,
+		"斯摩棱斯克运行 · 20.0g 轴心 AR4 拆分池初始数量取剧本数据")
+	compare.call(int((game.state.breakdownPool.get("soviet", {}) as Dictionary).get("2", 0)), 6,
+		"斯摩棱斯克运行 · 20.0g 苏军 AR2 拆分池初始数量取剧本数据")
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.setupConfirmed = ["axis", "soviet"]
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.deadPile = []
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	for id: String in game.state.units.keys().duplicate():
+		game.state.units.erase(id)
+	var def_id := ""
+	for raw_id: Variant in game.catalog.groundUnits.keys():
+		var definition: Dictionary = game.catalog.groundUnits[raw_id]
+		var factors: Dictionary = definition.get("factors", {}).get("combat", {})
+		if str(definition.get("side", "")) == "axis" and bool(definition.get("isCombat", true)) \
+				and str(definition.get("classes", {}).get("combatClass", "other")) == "other" \
+				and int(definition.get("steps", {}).get("total", 1)) >= 2 and int(factors.get("ar", 0)) == 4:
+			def_id = str(raw_id)
+			break
+	expect.call(def_id != "", "斯摩棱斯克运行 · 数据中存在 AR4 轴心非装甲多军力师供拆分")
+	if def_id == "":
+		return
+	var unit := _consolidation_unit(game, "test-bd1", def_id, "19.27", "axis", 3, "")
+	expect.call(game.breakdown_options().is_empty(), "斯摩棱斯克运行 · 20.0 无窗口时不列可拆分单位")
+	game._open_breakdown_window("startMove", "axis")
+	var options: Array = game.breakdown_options()
+	expect.call(options.any(func(row: Dictionary) -> bool: return str(row.id) == unit.id),
+		"斯摩棱斯克运行 · 20.0 移动阶段开始列出可拆分单位")
+	var made: Dictionary = game.breakdown_create(unit.id)
+	expect.call(made.ok, "斯摩棱斯克运行 · 20.0 拆分创建成功 %s" % made.get("errorMessage", ""))
+	if made.ok:
+		var child_id := str(made.value.created[0]) if made.value.has("created") and not made.value.created.is_empty() else ""
+		if child_id == "":
+			var meta: Dictionary = made.value.get("result", {})
+			if meta.has("created") and not meta.created.is_empty():
+				child_id = str(meta.created[0])
+		if child_id == "":
+			for raw_id: Variant in game.state.units.keys():
+				if str(raw_id).begins_with("breakdown:axis:"):
+					child_id = str(raw_id)
+		compare.call(game.state.units.has(child_id), true, "斯摩棱斯克运行 · 20.0 拆分单位落盘")
+		compare.call(int(game.state.breakdownPool.axis["4"]), 27, "斯摩棱斯克运行 · 20.0g 拆分池扣减 1")
+		compare.call(int(game.state.units[unit.id].steps), 2, "斯摩棱斯克运行 · 20.0 母单位减 1 点军力")
+		expect.call(not game.breakdown_absorb(unit.id, child_id).ok,
+			"斯摩棱斯克运行 · 20.0d 非阶段结束窗口不吸收拆分单位")
+		game._close_breakdown_window()
+		game._open_breakdown_window("segmentEnd", "")
+		var absorb_options: Array = game.breakdown_absorb_options(unit.id)
+		expect.call(absorb_options.has(child_id), "斯摩棱斯克运行 · 20.0d 同格减损母单位可吸收拆分单位")
+		var absorbed: Dictionary = game.breakdown_absorb(unit.id, child_id)
+		expect.call(absorbed.ok, "斯摩棱斯克运行 · 20.0d 阶段结束吸收成功 %s" % absorbed.get("errorMessage", ""))
+		compare.call(int(game.state.units[unit.id].steps), 3, "斯摩棱斯克运行 · 20.0d 母单位恢复军力")
+		compare.call(game.state.units.has(child_id), false, "斯摩棱斯克运行 · 20.0d 拆分单位移除")
+		compare.call(int(game.state.breakdownPool.axis["4"]), 28, "斯摩棱斯克运行 · 20.0d 吸收归还池数量")
+		compare.call(game.breakdown_absorb(unit.id, child_id).ok, false, "斯摩棱斯克运行 · 20.0d 重复吸收被拒绝")
+		game.state["pending"] = {"advance": [unit.id], "hex": "19.27"}
+		game._sync_breakdown_window()
+		compare.call(str(game._breakdown_window().get("timing", "")), "advanceAfterCombat",
+			"斯摩棱斯克运行 · 20.0a 战后推进开启 advanceAfterCombat 窗口")
+		compare.call((game._breakdown_window().get("eligible", []) as Array).has(unit.id), true,
+			"斯摩棱斯克运行 · 20.0a 战后推进窗口限定推进单位")
+		game.state["pending"] = {"kind": "retreat", "unitId": "test-retreat", "hex": "19.27",
+			"routes": [], "resolution": {}}
+		game.state.units["test-retreat"] = _consolidation_unit(game, "test-retreat", def_id, "19.27", "soviet", 2, "")
+		game._sync_breakdown_window()
+		compare.call(str(game._breakdown_window().get("timing", "")), "retreatAfterCombat",
+			"斯摩棱斯克运行 · 20.0a 战后撤退开启 retreatAfterCombat 窗口")
+		compare.call(str(game._breakdown_window().get("side", "")), "soviet",
+			"斯摩棱斯克运行 · 20.0a 撤退窗口归撤退方")
+		game.state.units.erase("test-retreat")
+		game.state["pending"] = {}
+		game._sync_breakdown_window()
+		compare.call(game._breakdown_window().is_empty(), true,
+			"斯摩棱斯克运行 · 20.0a 战斗挂起清空后关闭拆分窗口")
+		game._open_breakdown_window("startMove", "axis")
+		var made2: Dictionary = game.breakdown_create(unit.id)
+		expect.call(made2.ok, "斯摩棱斯克运行 · 20.0a 移动起手再次拆分成功 %s" % made2.get("errorMessage", ""))
+		if made2.ok:
+			var child2 := str(made2.value.created[0]) if made2.value.has("created") and not made2.value.created.is_empty() else ""
+			if child2 == "":
+				var meta2: Dictionary = made2.value.get("result", {})
+				if meta2.has("created") and not meta2.created.is_empty():
+					child2 = str(meta2.created[0])
+			if child2 == "":
+				for raw_id: Variant in game.state.units.keys():
+					if str(raw_id).begins_with("breakdown:axis:"):
+						child2 = str(raw_id)
+			expect.call(child2 != "", "斯摩棱斯克运行 · 20.0a 起手拆出单位落盘")
+			game._close_breakdown_window()
+			expect.call(game.breakdown_options().is_empty(), "斯摩棱斯克运行 · 20.0a 移动开始窗口关闭后不再允许拆分")
+			game.state.phase = Phase.MOVEMENT
+			game.state.phasing = "axis"
+			game.state.pending = {}
+			game.state.outcome = ""
+			game.state.spent = {}
+
+			var blocked_end: Dictionary = game.advance()
+			expect.call(not blocked_end.ok and str(blocked_end.get("errorCode", "")) == "smolensk:breakdown-absorb",
+				"斯摩棱斯克运行 · 20.0d 阶段末有待吸收拆分时阻止结束阶段")
+			compare.call(str(game._breakdown_window().get("timing", "")), "segmentEnd",
+				"斯摩棱斯克运行 · 20.0d 吸收阻塞时自动打开阶段末窗口")
+			expect.call(game.breakdown_absorb_options(unit.id).has(child2),
+				"斯摩棱斯克运行 · 20.0d 阶段末窗口列出同格可吸收拆分单位")
+			var absorbed2: Dictionary = game.breakdown_absorb(unit.id, child2)
+			expect.call(absorbed2.ok, "斯摩棱斯克运行 · 20.0d 阶段末窗口内吸收成功 %s" % absorbed2.get("errorMessage", ""))
+			if absorbed2.ok:
+				var after_absorb: Dictionary = game.advance()
+				expect.call(str(after_absorb.get("errorCode", "")) != "smolensk:breakdown-absorb",
+					"斯摩棱斯克运行 · 20.0d 吸收完成后可离开阶段")
+
+
+static func _panzer_dg_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "专规 3.4a · 剧本1可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state["panzerDgResolved"] = {}
+	game.board.date = "1941-07-15"
+	game.state.date = "1941-07-15"
+	var picks: Dictionary = {"guderian": "", "hoth": ""}
+	for raw_id: Variant in game.catalog.groundUnits.keys():
+		var def: Dictionary = game.catalog.groundUnits[raw_id]
+		var group := str(def.get("panzerGroup", ""))
+		if picks.has(group) and str(picks[group]) == "" and str(def.get("side", "axis")) == "axis":
+			picks[group] = str(raw_id)
+	expect.call(str(picks["guderian"]) != "" and str(picks["hoth"]) != "",
+		"专规 3.4a · 数据含古德里安与霍特装甲集群师级单位")
+	if str(picks["guderian"]) == "" or str(picks["hoth"]) == "":
+		return
+	var area_keys: Array = game.board.area.keys()
+	area_keys.sort()
+	var hex_a := ""
+	var hex_b := ""
+	for raw_hex: Variant in area_keys:
+		var nbs: Array = game.board.neighbors_of(str(raw_hex))
+		if not nbs.is_empty():
+			hex_a = str(raw_hex)
+			hex_b = str(nbs[0])
+			break
+	expect.call(hex_b != "", "专规 3.4a · 棋盘存在相邻格")
+	if hex_b == "":
+		return
+	for pair: Array in [["dg-g", "guderian", hex_a], ["dg-h", "hoth", hex_b]]:
+		var def_id := str(picks[str(pair[1])])
+		game.state.units[str(pair[0])] = {"id": str(pair[0]), "definitionId": def_id,
+			"name": str(game.catalog.groundUnits[def_id].get("vassalName", pair[0])), "kind": "ground",
+			"side": "axis", "hex": str(pair[2]), "combat": true, "attackCapable": true,
+			"mode": "combat", "moveMode": false, "disorganized": false, "steps": 2,
+			"printedSteps": 2, "stepsLost": 0, "panzerGroup": str(pair[1])}
+	var obligations: Array = game.panzer_dg_obligations()
+	compare.call(obligations.size(), 2, "专规 3.4a · 两同集群相邻单位产生两枚 DG 义务")
+	for row: Variant in obligations:
+		expect.call(row is Dictionary and ((row as Dictionary).get("unitIds", []) as Array).has("dg-g")
+			or row is Dictionary and ((row as Dictionary).get("unitIds", []) as Array).has("dg-h"),
+			"专规 3.4a · 义务列出命中单位")
+	for row: Variant in obligations:
+		expect.call(row is Dictionary and str((row as Dictionary).get("group", "")) in ["guderian", "hoth"],
+			"专规 3.4a · 义务带装甲集群键")
+	var first: Dictionary = game.apply_panzer_dg("dg-g")
+	expect.call(first.ok, "专规 3.4a · 对古德里安单位施加 DG %s" % first.get("errorMessage", ""))
+	compare.call(bool(game.state.units["dg-g"].get("disorganized", false)), true,
+		"专规 3.4a · 目标单位标记 DG")
+	compare.call(game.panzer_dg_obligations().size(), 1, "专规 3.4a · 已处理义务不再重复出现")
+	var second: Dictionary = game.apply_panzer_dg("dg-h")
+	expect.call(second.ok, "专规 3.4a · 对霍特单位施加 DG %s" % second.get("errorMessage", ""))
+	compare.call(bool(game.state.units["dg-h"].get("disorganized", false)), true,
+		"专规 3.4a · 第二单位同样标记 DG")
+	compare.call(game.panzer_dg_obligations().size(), 0, "专规 3.4a · 全部处理完毕无剩余义务")
+	game.board.date = "1941-08-19"
+	game.state.date = "1941-08-19"
+	game.state["panzerDgResolved"] = {}
+	compare.call(game.panzer_dg_obligations().size(), 0, "专规 3.4a · 到期后不再产生 DG 义务")
+
+
+static func _breakout_attempt_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "通规 12.8e · 突围资格需剧本1开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "soviet"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state.control.clear()
+	game.state["supplyDecisions"] = {}
+	game.state["forageUnits"] = {}
+	game.state["supplyFedUnits"] = {}
+	for raw_hex: Variant in game.board.area.keys():
+		game.state.control[str(raw_hex)] = "axis"
+	var isolated := ""
+	for raw_hex: Variant in game.board.area.keys():
+		var probe := str(raw_hex)
+		if not game.board.is_source(probe, "soviet"):
+			isolated = probe
+			game.state.control[isolated] = "soviet"
+			break
+	expect.call(isolated != "", "通规 12.8e · 可构造无 trace supply 的苏军单位格")
+	if isolated == "":
+		return
+	game.state.units["bo-oos"] = {"id": "bo-oos", "definitionId": "", "name": "OOS Rifle",
+		"kind": "ground", "side": "soviet", "hex": isolated, "combat": true, "attackCapable": true,
+		"mode": "combat", "mobility": "leg", "allowance": 4.0, "steps": 4, "printedSteps": 4,
+		"stepsLost": 0, "outOfSupply": false}
+	game.state.units["bo-enemy"] = {"id": "bo-enemy", "definitionId": "", "name": "Enemy",
+		"kind": "ground", "side": "axis", "hex": "01.01", "combat": true, "attackCapable": true,
+		"mode": "combat", "mobility": "leg", "allowance": 4.0, "steps": 4, "printedSteps": 4,
+		"stepsLost": 0, "outOfSupply": false}
+	var eligibility: Dictionary = LandCombat.breakout_eligibility(game, "bo-oos")
+	expect.call(eligibility.ok, "通规 12.8e · 斯摩棱斯克运行层可查询突围资格 %s" % eligibility.get("errorMessage", ""))
+	if eligibility.ok:
+		expect.call(bool(eligibility.value.eligible), "通规 12.8e · 断补首回合苏军战斗单位在实盘可突围")
+		compare.call(int(eligibility.value.drm), 1, "通规 12.8e · 实盘断补首回合 DRM +1")
+	var wrong_side: Dictionary = LandCombat.breakout_eligibility(game, "bo-enemy")
+	expect.call(not wrong_side.ok and str(wrong_side.errorCode) == "series:breakout-side",
+		"通规 12.8e · 苏方行动时不能选择轴心单位突围")
+	var attempted: Dictionary = LandCombat.breakout(game, "bo-oos")
+	expect.call(attempted.ok, "通规 12.8e · 突围命令经会话运行层可结算 %s" % attempted.get("errorMessage", ""))
+	if attempted.ok:
+		expect.call(not game.state.units.has("bo-oos"), "通规 12.8e · 突围后单位离开盘面（返场池或死亡堆）")
+
+
+static func _breakout_return_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "通规 12.8e · 剧本1可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state.spent = {}
+	game.state["panzerDgResolved"] = {}
+	game.state.phase = Phase.CLEANUP
+	game.state.phasing = "soviet"
+	game.state.first = "axis"
+	game.state.turn = 2
+	game.board.date = str(game.scenario.turnDates[1])
+	game.state.date = str(game.scenario.turnDates[1])
+	game.state["breakoutDue"] = []
+	game.state["breakoutReturns"] = [{"id": "bo-1", "side": "axis", "name": "Breakout Unit",
+		"returnTurn": 3, "hex": "", "steps": 3, "printedSteps": 4, "stepsLost": 1,
+		"definitionId": "", "kind": "ground", "disorganized": true, "reserve": true,
+		"released": false, "mode": "move", "moveMode": true}]
+	var advanced: Dictionary = game.advance()
+	expect.call(advanced.ok, "通规 12.8e · 清理阶段推进到返场回合 %s" % advanced.get("errorMessage", ""))
+	if not advanced.ok:
+		return
+	compare.call(int(game.state.turn), 3, "通规 12.8e · 回合推进到返场回合")
+	compare.call((game.state["breakoutDue"] as Array).size(), 1, "通规 12.8e · 到期突围单位进入待返场池")
+	compare.call((game.state["breakoutReturns"] as Array).size(), 0, "通规 12.8e · 已到期条目移出未来池")
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	var candidates: Array = game.breakout_return_candidates("axis")
+	expect.call(not candidates.is_empty(), "通规 12.8e · 己方图边提供返场落点候选")
+	if candidates.is_empty():
+		return
+	var blocked: Dictionary = game.advance()
+	compare.call(str(blocked.get("errorCode", "")), "smolensk:breakout-return-place",
+		"通规 12.8e · 有待返场且候选非空时阻止跳过增援阶段")
+	var bad: Dictionary = game.place_breakout_return("bo-1", "00.00")
+	expect.call(not bad.ok, "通规 12.8e · 非法/非图边格落位被拒绝")
+	var placed: Dictionary = game.place_breakout_return("bo-1", str(candidates[0]))
+	expect.call(placed.ok, "通规 12.8e · 落到首个图边候选格 %s" % placed.get("errorMessage", ""))
+	if not placed.ok:
+		return
+	var unit: Dictionary = game.state.units.get("bo-1", {})
+	expect.call(not unit.is_empty(), "通规 12.8e · 返场单位回到盘面")
+	compare.call(str(unit.get("hex", "")), str(candidates[0]), "通规 12.8e · 落在选定的图边格")
+	compare.call(bool(unit.get("disorganized", true)), false, "通规 12.8e · 返场清除 DG")
+	compare.call(bool(unit.get("reserve", true)), false, "通规 12.8e · 返场清除预备状态")
+	compare.call(int(unit.get("stepsLost", 0)), 1, "通规 12.8e · 保留此前步损")
+	compare.call((game.state["breakoutDue"] as Array).size(), 0, "通规 12.8e · 落位后待返场清空")
+
+
+static func _supply_train_boundary_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "专规补给列车 · 剧本1可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state.control.clear()
+	game.board.date = "1941-07-08"
+	game.state.date = "1941-07-08"
+	for raw_hex: Variant in game.board.area.keys():
+		game.state.control[str(raw_hex)] = "axis"
+	var detrainable: Array = game.detrainable_supply_candidates("axis")
+	expect.call(not detrainable.is_empty(), "专规补给列车 · 轴心存在可卸货城市格")
+	if detrainable.is_empty():
+		return
+	game.state["replSupplyPending"] = {"axis": 1, "soviet": 0}
+	game.state["supplyTrainPending"] = {"axis": 1, "soviet": 0}
+	game.state["freeRailSpCities"] = {}
+	var train_only: Array = game.variable_supply_candidates()
+	compare.call(train_only, detrainable, "专规补给列车 · 仅列车待落时只暴露可卸货格")
+	var edges: Array = Arrivals.edge_source_candidates(game, "axis", "1941-07-08")
+	expect.call(not edges.is_empty(), "专规补给列车 · 轴心存在图边补给源")
+	var rejected_hex := ""
+	for raw_hex: Variant in edges:
+		if not detrainable.has(str(raw_hex)):
+			rejected_hex = str(raw_hex)
+			break
+	expect.call(rejected_hex != "", "专规补给列车 · 存在不属于可卸货格的图边补给源")
+	if rejected_hex != "":
+		expect.call(not train_only.has(rejected_hex), "专规补给列车 · 仅列车待落时不暴露图边补给源")
+		var edge_pick: Dictionary = game.place_variable_supply(rejected_hex)
+		expect.call(not edge_pick.ok, "专规补给列车 · 仅列车待落时拒绝图边补给源落盘")
+	var train_hex := str(detrainable[0])
+	var train_pick: Dictionary = game.place_variable_supply(train_hex)
+	expect.call(train_pick.ok, "专规补给列车 · 可落到合法卸货格 %s" % train_pick.get("errorMessage", ""))
+	if train_pick.ok:
+		compare.call(str((train_pick.value as Dictionary).get("reason", "")), "supplyTrain",
+			"专规补给列车 · 落盘走列车路径")
+		compare.call(int((game.state["supplyTrainPending"] as Dictionary).get("axis", 0)), 0,
+			"专规补给列车 · 落盘扣减列车 pending")
+		compare.call(int((game.state["replSupplyPending"] as Dictionary).get("axis", 0)), 0,
+			"专规补给列车 · 同步扣减可变增援总 pending")
+		compare.call(int((game.state.dumps.get("axis:hex:%s" % train_hex, {}) as Dictionary).get("tokens", 0)), 4,
+			"专规补给列车 · 列车 SP 落到格内补给堆")
+	# 普通余量存在时，恢复图边/免费铁路候选，不再只限可卸货格。
+	game.state["replSupplyPending"] = {"axis": 1, "soviet": 0}
+	game.state["supplyTrainPending"] = {"axis": 0, "soviet": 0}
+	game.state["freeRailSpCities"] = {}
+	var regular: Array = game.variable_supply_candidates()
+	expect.call(rejected_hex != "" and regular.has(rejected_hex),
+		"专规补给列车 · 普通余量存在时恢复图边候选")
+
+
+static func _formation_draw_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "03-late-july-start")
+	expect.call(loaded.ok, "专规剧本3 · 可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game._apply_setup_effects()
+	var draws3: Array = game.state.get("formationDraw", [])
+	compare.call(draws3.size(), 2, "专规剧本3 · formationDraw 处理两个组")
+	var move_group: Dictionary = {}
+	var swap_group: Dictionary = {}
+	for raw_row: Variant in draws3:
+		if not (raw_row is Dictionary):
+			continue
+		var row: Dictionary = raw_row
+		var kind := str((row.get("group", {}) as Dictionary).get("kind", "")) if row.get("group", {}) is Dictionary else ""
+		if kind == "moveMode":
+			move_group = row
+		elif kind == "mtrAufkSwap":
+			swap_group = row
+	expect.call(not move_group.is_empty(), "专规剧本3 · 含 moveMode 组")
+	compare.call((move_group.get("formations", []) as Array).size(), 5, "专规剧本3 · moveMode 组抽 5 个编队")
+	expect.call(not swap_group.is_empty(), "专规剧本3 · 含 mtrAufkSwap 组")
+	compare.call((swap_group.get("formations", []) as Array).size(), 5, "专规剧本3 · mtrAufkSwap 组抽 5 个编队")
+	var moved_count := 0
+	for raw_id: Variant in game.state.units.keys():
+		var unit: Dictionary = game.state.units[raw_id]
+		if str(unit.get("side", "")) == "axis" and bool(unit.get("combat", false)) \
+				and bool(unit.get("moveMode", false)) and str(unit.get("mode", "")) == "move":
+			moved_count += 1
+	expect.call(moved_count > 0, "专规剧本3 · moveMode 编队战斗单位翻到移动面")
+	var loaded5 := Match.start(1977, "05-early-august-start")
+	expect.call(loaded5.ok, "专规剧本5 · 可开局")
+	if loaded5.ok:
+		var game5: RefCounted = loaded5.value
+		game5.state.setupFinished = true
+		game5.state.setupSide = ""
+		game5._apply_setup_effects()
+		var draws5: Array = game5.state.get("formationDraw", [])
+		compare.call(draws5.size(), 2, "专规剧本5 · formationDraw 处理两个 deadPile 组")
+		for raw_row: Variant in draws5:
+			if raw_row is Dictionary:
+				var kind5 := str(((raw_row as Dictionary).get("group", {}) as Dictionary).get("kind", "")) \
+					if (raw_row as Dictionary).get("group", {}) is Dictionary else ""
+				var expected := 5 if kind5 == "deadPileKrd" else 7
+				if kind5 == "deadPileKrd" or kind5 == "deadPileAufk":
+					compare.call(((raw_row as Dictionary).get("formations", []) as Array).size(), expected,
+						"专规剧本5 · %s 组抽 %d 个编队" % [kind5, expected])
+		expect.call(draws5.any(func(row: Variant) -> bool:
+			return row is Dictionary and (row as Dictionary).get("group", {}) is Dictionary \
+				and str(((row as Dictionary).get("group", {}) as Dictionary).get("kind", "")) == "deadPileKrd"),
+			"专规剧本5 · 含 deadPileKrd 组")
+		expect.call(draws5.any(func(row: Variant) -> bool:
+			return row is Dictionary and (row as Dictionary).get("group", {}) is Dictionary \
+				and str(((row as Dictionary).get("group", {}) as Dictionary).get("kind", "")) == "deadPileAufk"),
+			"专规剧本5 · 含 deadPileAufk 组")
+	var scratch := Match.start(1977, "01-smolensk-campaign")
+	if scratch.ok:
+		var game_s: RefCounted = scratch.value
+		game_s.state.setupFinished = true
+		game_s.state.setupSide = ""
+		game_s.state.units.clear()
+		game_s.state.airBases.clear()
+		game_s.state.dumps.clear()
+		game_s.state.deadPile = []
+		var hex := str(game_s.board.area.keys()[0])
+		var krd_id := ""
+		var aufk_id := ""
+		for raw_id: Variant in game_s.catalog.groundUnits.keys():
+			var def: Dictionary = game_s.catalog.groundUnits[raw_id]
+			if str(def.get("formation", "")) != "10PZ":
+				continue
+			if game_s._recon_subunit(str(raw_id), def, "Krd"):
+				krd_id = str(raw_id)
+			if game_s._recon_subunit(str(raw_id), def, "Aufk"):
+				aufk_id = str(raw_id)
+		expect.call(krd_id != "" and aufk_id != "", "专规剧本3/5 · 10PZ 侦察 Krd/Aufk 定义可定位")
+		if krd_id != "":
+			game_s.state.units["krd-1"] = {"id": "krd-1", "definitionId": krd_id, "name": "10 Krd",
+				"kind": "ground", "side": "axis", "hex": hex, "formation": "10 Pz Div", "combat": true}
+			game_s._formation_subunit_to_dead_pile("10 Pz Div", "Krd")
+			compare.call(game_s.state.units.has("krd-1"), false, "专规剧本3/5 · Krd 子单位从盘面移除")
+			expect.call((game_s.state.deadPile as Array).any(
+				func(row: Variant) -> bool: return row is Dictionary and str((row as Dictionary).get("unitId", "")) == krd_id),
+				"专规剧本3/5 · Krd 子单位进入死堆")
+			game_s._formation_subunit_to_dead_pile("10 Pz Div", "Krd")
+			compare.call((game_s.state.deadPile as Array).filter(
+				func(row: Variant) -> bool: return row is Dictionary and str((row as Dictionary).get("unitId", "")) == krd_id).size(), 1,
+				"专规剧本3/5 · 同一子单位不重复入死堆")
+
+
+static func _early_victory_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "专规 5.0b · 剧本1可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state["victoryDetail"] = {}
+	game.state["victoryFinal"] = false
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state.spent = {}
+	game.state["panzerDgResolved"] = {}
+	game.state["breakoutReturns"] = []
+	game.state["breakoutDue"] = []
+	game.state.phase = Phase.CLEANUP
+	game.state.phasing = "soviet"
+	game.state.first = "axis"
+	var dates: Array = game.scenario.turnDates
+	var target_turn := -1
+	for i: int in range(dates.size()):
+		if str(dates[i]) >= "1941-08-19":
+			target_turn = i + 1
+			break
+	expect.call(target_turn > 1, "专规 5.0b · 剧本日期表存在 1941-08-19 之后的回合")
+	if target_turn <= 1:
+		return
+	game.state.turn = target_turn - 1
+	game.board.date = str(dates[target_turn - 2])
+	game.state.date = str(dates[target_turn - 2])
+	for raw_hex: Variant in game.board.area.keys():
+		game.state.control[str(raw_hex)] = "axis"
+	var advanced: Dictionary = game.advance()
+	expect.call(advanced.ok, "专规 5.0b · 清理阶段推进到决胜回合 %s" % advanced.get("errorMessage", ""))
+	if not advanced.ok:
+		return
+	var detail: Dictionary = game.state.get("victoryDetail", {})
+	compare.call(str(game.state.outcome), "axis", "专规 5.0b · 决胜时点占全城与阈值即轴心提前胜利")
+	compare.call(str(detail.get("clause", "")), "5.0b", "专规 5.0b · 记录提前胜利条款")
+
+
+static func _special_entry_work(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "通规 9.14e/f · 剧本1可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state["hedgehogs"] = {}
+	game.state.control.clear()
+	game.board.date = "1941-07-08"
+	game.state.date = "1941-07-08"
+	var uid := "entry-unit"
+	var unit := _supply_unit(uid, "")
+	unit["mode"] = "move"
+	unit["moveMode"] = true
+	unit["attackCapable"] = true
+	unit["combat"] = true
+	unit["steps"] = 2
+	unit["printedSteps"] = 2
+	unit["disorganized"] = false
+	unit["allowance"] = 4.0
+	unit["mobility"] = "leg"
+	unit["hex"] = ""
+	game.state.units[uid] = unit
+	var source_hex := ""
+	var target_hex := ""
+	for raw_hex: Variant in game.board.area.keys():
+		var h := str(raw_hex)
+		var nbs: Array = game.board.neighbors_of(h)
+		if nbs.is_empty():
+			continue
+		var t := str(nbs[0])
+		unit["hex"] = h
+		var plan: Dictionary = game.move_plan(uid)
+		if plan.ok and (plan.value as Dictionary).get("paths", {}).has(t):
+			source_hex = h
+			target_hex = t
+			break
+	expect.call(target_hex != "", "通规 9.14e/f · 找到可进格邻接对")
+	if target_hex == "":
+		return
+	unit["hex"] = source_hex
+	game.state.units[uid] = unit
+	for raw_hex: Variant in game.board.area.keys():
+		game.state.control[str(raw_hex)] = "axis"
+	game.state.control[target_hex] = "soviet"
+	game.state["hedgehogs"] = {target_hex: {"level": 1, "side": "soviet"}}
+	game.state.airBases = [{"hex": target_hex, "side": "soviet", "level": 1, "kind": "hex"}]
+	var pid := ""
+	for raw_id: Variant in game.catalog.aircraft.keys():
+		pid = str(raw_id)
+		break
+	expect.call(pid != "", "通规 9.14f · 数据含可被夺基地俘获的飞机定义")
+	if pid == "":
+		return
+	var plane := {"id": "entry-plane", "definitionId": pid, "name": "Aircraft",
+		"kind": "aircraft", "side": "soviet", "hex": target_hex, "steps": 2,
+		"reduced": false, "active": true}
+	game.state.units[plane.id] = plane
+	var long_pid := "test-long-range-aircraft"
+	var long_def: Dictionary = (game.catalog.aircraft[pid] as Dictionary).duplicate(true)
+	long_def["rangeHexes"] = 999
+	game.catalog.aircraft[long_pid] = long_def
+	var long_plane := {"id": "entry-plane-long", "definitionId": long_pid, "name": "Long Range",
+		"kind": "aircraft", "side": "soviet", "hex": target_hex, "steps": 2,
+		"reduced": false, "active": true}
+	game.state.units[long_plane.id] = long_plane
+	var both_low_seed := 0
+	for seed: int in range(1, 600):
+		var roll_a := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		var faces_a: Array = (roll_a.value.get("value", {}) as Dictionary).get("faces", [])
+		var roll_b := Rng.roll_dice(roll_a.value.get("rng", Rng.create_rng_state(seed)), 2)
+		var faces_b: Array = (roll_b.value.get("value", {}) as Dictionary).get("faces", [])
+		if faces_a.size() >= 2 and faces_b.size() >= 2 \
+				and int(faces_a[0]) + int(faces_a[1]) <= 4 and int(faces_b[0]) + int(faces_b[1]) <= 4:
+			both_low_seed = seed
+			break
+	expect.call(both_low_seed > 0, "通规 9.14f · 可取得两机均步损的确定性种子")
+	game.state["rng"] = Rng.create_rng_state(both_low_seed if both_low_seed > 0 else 1)
+	var moved: Dictionary = game.move_unit(uid, target_hex)
+	expect.call(moved.ok, "通规 9.14e/f · 战斗兵进格移动成功 %s" % moved.get("errorMessage", ""))
+	if not moved.ok:
+		return
+	compare.call(str(game.state.units[uid].get("hex", "")), target_hex, "通规 9.14e/f · 单位落入目标格")
+	compare.call(str(game.state.control.get(target_hex, "")), "axis", "通规 9.14e/f · 进格易手控制权")
+	expect.call(not (game.state["hedgehogs"] as Dictionary).has(target_hex),
+		"通规 9.14e · 被夺的 1 级环形工事降为 0 并移除")
+	compare.call(str((game.state.airBases as Array)[0].get("side", "")), "axis",
+		"通规 9.14f · 被夺空军基地归属翻转为进入方")
+	expect.call(not game.state.units.has("entry-plane"),
+		"通规 9.14f · 无友方基地时格内敌机被摧毁移除")
+	expect.call((game.state.deadPile as Array).any(func(row: Variant) -> bool:
+		return row is Dictionary and (str((row as Dictionary).get("unitId", "")) == pid or str((row as Dictionary).get("definitionId", "")) == pid)),
+		"通规 9.14f · 被摧毁飞机记入死堆")
+	var long_after: Dictionary = game.state.units.get("entry-plane-long", {})
+	compare.call(int(long_after.get("steps", 0)), 1, "通规 9.14f · 图外盒逃逸飞机先结算步损")
+	compare.call(bool(long_after.get("reduced", false)), true, "通规 9.14f · 步损后存活飞机标记 reduced")
+	compare.call(bool(long_after.get("active", true)), false, "通规 9.14f · 逃逸飞机转为非激活")
+	compare.call(str(long_after.get("box", "")), "air", "通规 9.14f · 2 倍航程可达时逃入图外空军盒")
+	compare.call(str(long_after.get("hex", "x")), "", "通规 9.14f · 逃入图外盒后清空格位")
+	expect.call((game.state.deadPile as Array).any(func(row: Variant) -> bool:
+		return row is Dictionary and str((row as Dictionary).get("unitId", "")) == pid \
+			and str((row as Dictionary).get("definitionId", "")) == pid),
+		"通规 9.14f · 死堆条目同时保留 unitId 与 definitionId")

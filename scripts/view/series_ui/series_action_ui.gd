@@ -4,6 +4,7 @@ extends RefCounted
 ## 作品层注入棋子贴图工厂与落点回调；本文件不得出现作品名、剧本号、日期或专规规则。
 
 const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
+const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
 const CONTEXT_WIDTH := 168.0
 const TILE_SIZE := 40.0
 
@@ -199,6 +200,69 @@ static func consolidation_choice(row: Dictionary, units: Dictionary) -> Dictiona
 		"deadIndex": int(row.get("deadIndex", -1))}}
 
 
+## 通用步骤条：steps 为步骤 id 序列，current 为当前 id，labels 为可选文案（缺省显示 id）。
+## 作品层只传自己的步骤序列与当前步，不复制几何/配色。
+func step_strip(steps: Array, current: String, labels: Array = []) -> HBoxContainer:
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 2)
+	hud.content.add_child(strip)
+	for index: int in steps.size():
+		var step_id := str(steps[index])
+		var text := str(labels[index]) if index < labels.size() else step_id
+		var active := step_id == current
+		var chip := Style32.label(text, Style32.TITLE if active else Style32.DIM, Style32.BODY_SIZE)
+		chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.custom_minimum_size = Vector2(0, 20)
+		if active:
+			var box := Style32.box(Style32.GLASS, Style32.EDGE, 4, 2)
+			chip.add_theme_stylebox_override("normal", box)
+		strip.add_child(chip)
+	return strip
+
+
+## 通用骰值大数：caption 可选，返回数值标签。
+func dice_value(die: int, caption := "") -> Label:
+	var value := str(die)
+	var label := Style32.label(value, Style32.TITLE, Style32.HEAD_SIZE + 8)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.tooltip_text = caption
+	label.accessibility_name = caption if caption != "" else value
+	hud.content.add_child(label)
+	return label
+
+
+## 通用损失分配行（血条红格）：按存活步数画格，点击某一枚返回其序号（供作品层映射到单位/步骤）。
+## lost > 0 时左侧已损失格置灰且不可点。
+func loss_blocks(total_steps: int, lost_steps: int, on_pick := Callable()) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	hud.content.add_child(row)
+	for index: int in maxi(0, total_steps):
+		var lost := index < lost_steps
+		var block := Button.new()
+		block.custom_minimum_size = Vector2(12, 12)
+		block.focus_mode = Control.FOCUS_NONE
+		block.disabled = lost or not on_pick.is_valid()
+		var color := Style32.DIM if lost else Style32.ALERT
+		block.add_theme_stylebox_override("normal", Style32.box(color, color, 2, 0))
+		block.add_theme_stylebox_override("hover", Style32.box(color.lightened(0.2), color, 2, 0))
+		block.add_theme_stylebox_override("pressed", Style32.box(color.lightened(0.35), color, 2, 0))
+		if on_pick.is_valid() and not lost:
+			block.pressed.connect(on_pick.bind(index))
+		row.add_child(block)
+	return row
+
+
+## 通用选目标提示（一行，无说明段落）。
+func target_hint(text: String, color: Color = Style32.DIM) -> Label:
+	var label := Style32.label(text, color, Style32.BODY_SIZE)
+	label.name = "TargetHint"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud.content.add_child(label)
+	return label
+
+
 ## §12.10e 部队储备恢复：把 L1 recovery_duties 行转成按钮/列表文案。
 static func supply_recovery_label(row: Dictionary) -> String:
 	var name := str(row.get("name", row.get("id", "")))
@@ -239,3 +303,99 @@ static func supply_recovery_command() -> Dictionary:
 
 static func supply_eat_command(unit_ids: Array, source: String) -> Dictionary:
 	return {"type": "supply-eat", "unitIds": unit_ids.duplicate(), "source": source}
+
+
+## 通规 §9 战斗窗口四段步骤条 / 通规 §14–§15 空军任务三步步骤条。
+## 其它作品直接 `hud.set_steps(ActionUI.combat_steps(), current)` 即可复用同一节奏。
+static func combat_steps() -> Array:
+	return CombatSteps.nine_labels()
+
+
+static func air_steps() -> Array:
+	return ["任务", "拦截/防空", "结算"]
+
+
+## 通规 §14.4e / §10.0a 结果窗骰值大数：数字为唯一视觉焦点，caption 可空。
+func dice_badge(parent: Control, total: int, caption := "") -> Label:
+	var target: Control = parent if parent != null else hud.content
+	var badge := Style32.label(str(total), Style32.TITLE, 28)
+	badge.name = "DiceBadge"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.tooltip_text = caption
+	badge.set_meta("caption", caption)
+	badge.custom_minimum_size = Vector2(46, 34)
+	target.add_child(badge)
+	return badge
+
+
+## 通规 §10.0a / §9.11 损失分配行：total 个损失格，前 lost 格填警示红。
+## 返回的 HBox 携带 redCells / totalCells 元数据，作品只投影 lost/total 与回调。
+func loss_strip(parent: Control, lost: int, total: int, on_pick := Callable()) -> HBoxContainer:
+	var target: Control = parent if parent != null else hud.content
+	var strip := HBoxContainer.new()
+	strip.name = "LossStrip"
+	strip.add_theme_constant_override("separation", 3)
+	strip.set_meta("redCells", clampi(lost, 0, maxi(0, total)))
+	strip.set_meta("totalCells", maxi(0, total))
+	strip.custom_minimum_size.y = 12
+	target.add_child(strip)
+	for index in maxi(0, total):
+		var cell := ColorRect.new()
+		cell.name = "LossCell%d" % index
+		cell.custom_minimum_size = Vector2(12, 8)
+		cell.color = Style32.ALERT if index < lost else Style32.EDGE
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(cell)
+	if on_pick.is_valid():
+		var picker := Style32.button("配损", on_pick, false)
+		picker.custom_minimum_size.y = 22
+		strip.add_child(picker)
+	return strip
+
+
+## 通规 §9.5a / §12.10g 守方战斗补给方案（L1 defenseOptions 行 → 按钮文案与付款计划）。
+## 行内 payments 为盘上补给扣款 [{dumpId,tokens}]，internalUnitIds 为动用内部库存的单位。
+static func combat_defense_option(row: Dictionary, units: Dictionary) -> Dictionary:
+	var raw_payments: Variant = row.get("payments", [])
+	var payments: Array = []
+	if raw_payments is Array:
+		for raw: Variant in raw_payments:
+			if raw is Dictionary:
+				payments.append((raw as Dictionary).duplicate(true))
+	var raw_internal: Variant = row.get("internalUnitIds", [])
+	var internal: Array = []
+	if raw_internal is Array:
+		for raw: Variant in raw_internal:
+			internal.append(str(raw))
+	var tokens := 0
+	for payment: Dictionary in payments:
+		tokens += int(payment.get("tokens", 0))
+	var names: Array = []
+	for unit_id: String in internal:
+		var unit: Dictionary = units.get(unit_id, {})
+		names.append(short_name(unit) if not unit.is_empty() else unit_id)
+	var joined := "、".join(names)
+	var label := "不付补给"
+	if not payments.is_empty() and not internal.is_empty():
+		label = "盘上 %dT + 内部 %s" % [tokens, joined]
+	elif not payments.is_empty():
+		label = "盘上补给 · %dT" % tokens
+	elif not internal.is_empty():
+		label = "内部库存 · %s" % joined
+	return {"label": label, "payments": payments, "internalUnitIds": internal,
+		"supplied": not payments.is_empty() or not internal.is_empty()}
+## 通规 §14.4e — 防空掷骰摘要，供各作品任务结果提示复用。
+static func flak_report_suffix(flak: Dictionary) -> String:
+	if flak.is_empty():
+		return ""
+	var dice_raw: Variant = flak.get("dice", "")
+	var dice_text := ""
+	if dice_raw is Array:
+		var parts: Array = []
+		for face: Variant in dice_raw:
+			parts.append(str(int(face)))
+		dice_text = "+".join(parts)
+	else:
+		dice_text = str(dice_raw)
+	return " · 防空 骰%s DRM%+d %s" % [dice_text, int(flak.get("drm", 0)),
+		"命中" if bool(flak.get("hit", false)) else "未中"]

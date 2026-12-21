@@ -3,6 +3,7 @@
   "scenarioId": "02-short-campaign",
   "workId": "smolensk",
   "name": "Short Campaign",
+  "title": "短战役",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

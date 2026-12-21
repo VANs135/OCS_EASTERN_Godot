@@ -3,6 +3,7 @@
   "scenarioId": "07-third-counteroffensive",
   "workId": "smolensk",
   "name": "3rd Counteroffensive",
+  "title": "第三次反攻",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

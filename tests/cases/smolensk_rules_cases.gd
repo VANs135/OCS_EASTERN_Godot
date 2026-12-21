@@ -70,7 +70,7 @@ static func _map(cmp: Callable, data: Dictionary, work: Dictionary) -> void:
 			"斯摩棱斯克 §2.1a · 关闭时 " + source.hex)
 	cmp.call(MapRules.source_open(data.map, "axis", AUG_19, entry_l), true, "斯摩棱斯克 §2.1a · 轴军不关闭")
 	var edge := {"sourceSide": "soviet", "side": "axis", "openEdgeSource": true, "operation": "overrun"}
-	cmp.call(_veto_code(work, "supplySourceEntry", edge), "smolensk:safe-edge", "斯摩棱斯克 §1.1b · 禁止超越")
+	cmp.call(_veto_code(work, "supplySourceEntry", edge), "smolensk:safe-edge", "斯摩棱斯克 §1.1b · 禁止突袭")
 	edge.operation = "combat"
 	cmp.call(_veto_code(work, "supplySourceEntry", edge), "", "斯摩棱斯克 §1.1b · 允许普通战斗")
 	cmp.call(_veto_code(work, "hedgehogReduce", {"printedPermanent": true}), "smolensk:permanent-hedgehog",

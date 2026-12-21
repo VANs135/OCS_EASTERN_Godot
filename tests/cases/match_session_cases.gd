@@ -140,3 +140,125 @@ static func run(ctx: Dictionary) -> void:
 				projected_steps = int(unit.get("steps", -1))
 		compare.call(projected_steps, 3, "会话适配 · 整编结果经投影透出")
 		game.state.units.erase(keep_id)
+	_series_command_chain(expect, compare)
+
+
+static func _series_command_chain(expect: Callable, compare: Callable) -> void:
+	var opened := MatchSession.open(1977, "01-smolensk-campaign")
+	expect.call(opened.ok, "会话适配 · 剧本1可经会话开局")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var game: Object = session._game
+	var view: Dictionary = session.view()
+	expect.call((view.commands as Array).has("breakout-return"), "会话适配 · 命令表含突围返场落位")
+	expect.call((view.commands as Array).has("airdrop-plan"), "会话适配 · 命令表含空投计划")
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.deadPile = []
+	game.state.control.clear()
+	game.state["panzerDgResolved"] = {}
+	game.state["airDropPlans"] = {}
+	game.state["airInterceptions"] = {}
+	game.state["breakoutDue"] = []
+	game.state["breakoutReturns"] = []
+	game.board.date = "1941-07-15"
+	game.state.date = "1941-07-15"
+	var hex := str(game.board.area.keys()[0])
+	var hex_other := hex
+	for raw_hex: Variant in game.board.neighbors_of(hex):
+		hex_other = str(raw_hex)
+		break
+	# 专规 3.4a 会话命令
+	var panzer_id := ""
+	var hoth_id := ""
+	for raw_id: Variant in game.catalog.groundUnits.keys():
+		var def: Dictionary = game.catalog.groundUnits[raw_id]
+		var group := str(def.get("panzerGroup", ""))
+		if group == "guderian" and panzer_id == "" and str(def.get("side", "axis")) == "axis":
+			panzer_id = str(raw_id)
+		elif group == "hoth" and hoth_id == "" and str(def.get("side", "axis")) == "axis":
+			hoth_id = str(raw_id)
+	expect.call(panzer_id != "" and hoth_id != "", "会话适配 · 数据中找到古德里安与霍特装甲集群单位")
+	if panzer_id != "" and hoth_id != "":
+		game.state.units["sess-panzer"] = {"id": "sess-panzer", "definitionId": panzer_id,
+			"name": "Panzer", "kind": "ground", "side": "axis", "hex": hex, "combat": true,
+			"attackCapable": true, "mode": "combat", "moveMode": false, "disorganized": false,
+			"steps": 2, "printedSteps": 2, "panzerGroup": "guderian"}
+		game.state.units["sess-hoth"] = {"id": "sess-hoth", "definitionId": hoth_id,
+			"name": "Hoth Panzer", "kind": "ground", "side": "axis", "hex": hex_other, "combat": true,
+			"attackCapable": true, "mode": "combat", "moveMode": false, "disorganized": false,
+			"steps": 2, "printedSteps": 2, "panzerGroup": "hoth"}
+		var before: int = int(session.revision())
+		var dg: Dictionary = session.dispatch({"kind": "command",
+			"action": {"type": "panzer-dg", "unitId": "sess-panzer"}})
+		expect.call(dg.ok, "会话适配 · 经命令施加装甲集群 DG %s" % dg.get("errorMessage", ""))
+		if dg.ok:
+			compare.call(session.revision(), before + 1, "会话适配 · panzer-dg 成功后修订递增")
+			compare.call(bool(game.state.units["sess-panzer"].get("disorganized", false)), true,
+				"会话适配 · panzer-dg 落盘到单位")
+	# 通规 14.10b 空投计划
+	var drop: Dictionary = session.dispatch({"kind": "command",
+		"action": {"type": "airdrop-plan", "hex": hex}})
+	expect.call(drop.ok, "会话适配 · 经命令登记空投计划 %s" % drop.get("errorMessage", ""))
+	if drop.ok:
+		var plan_row: Dictionary = {}
+		var raw_rows: Variant = game.state["airDropPlans"].get("axis", [])
+		if raw_rows is Array:
+			for raw_entry: Variant in raw_rows:
+				if raw_entry is Dictionary and str((raw_entry as Dictionary).get("target", "")) == hex:
+					plan_row = raw_entry
+					break
+		compare.call(int(plan_row.get("readyTurn", 0)), int(game.state.get("turn", 1)) + 2,
+			"会话适配 · 空投计划登记两回合后可执行")
+		compare.call(game.airdrop_ready(hex), false, "会话适配 · 刚登记的空投尚未就绪")
+	# 通规 14.5 拦截
+	var fighter_id := ""
+	var other_id := ""
+	for raw_id: Variant in game.catalog.aircraft.keys():
+		var def: Dictionary = game.catalog.aircraft[raw_id]
+		if str(def.get("aircraftType", "")) == "F" and int(def.get("airCombatRating", 0)) > 0 and fighter_id == "":
+			fighter_id = str(raw_id)
+		if int(def.get("airCombatRating", 0)) > 0 and other_id == "":
+			other_id = str(raw_id)
+	expect.call(fighter_id != "" and other_id != "", "会话适配 · 数据含可拦截战斗机与可应战任务机")
+	if fighter_id != "" and other_id != "":
+		game.state.airBases = [{"hex": hex, "side": "soviet", "level": 1, "kind": "hex"}]
+		game.state.units["sess-int"] = {"id": "sess-int", "definitionId": fighter_id,
+			"name": "Interceptor", "kind": "aircraft", "side": "soviet", "hex": hex,
+			"steps": 2, "reduced": false, "active": true}
+		game.state.units["sess-task"] = {"id": "sess-task", "definitionId": other_id,
+			"name": "Task Plane", "kind": "aircraft", "side": "axis", "hex": hex,
+			"steps": 2, "reduced": false, "active": true}
+		var intercepted: Dictionary = session.dispatch({"kind": "command",
+			"action": {"type": "air-interception", "interceptorId": "sess-int",
+				"defenderId": "sess-task", "missionSide": "axis", "kind": "barrage",
+				"planeIds": ["sess-task"], "target": hex}})
+		expect.call(intercepted.ok, "会话适配 · 经命令执行空军拦截 %s" % intercepted.get("errorMessage", ""))
+		if intercepted.ok:
+			compare.call((game.state["airInterceptions"] as Dictionary).size(), 1,
+				"会话适配 · 拦截记录写入军盘面")
+	# 通规 12.8e 突围返场会话命令
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state["breakoutDue"] = [{"id": "sess-bo", "side": "axis", "name": "Breakout",
+		"steps": 3, "printedSteps": 4, "stepsLost": 1, "definitionId": "", "kind": "ground"}]
+	var ret_candidates: Array = game.breakout_return_candidates("axis")
+	expect.call(not ret_candidates.is_empty(), "会话适配 · 增援阶段有突围返场候选格")
+	if not ret_candidates.is_empty():
+		var returned: Dictionary = session.dispatch({"kind": "command",
+			"action": {"type": "breakout-return", "unitId": "sess-bo", "hex": str(ret_candidates[0])}})
+		expect.call(returned.ok, "会话适配 · 经命令完成突围返场落位 %s" % returned.get("errorMessage", ""))
+		if returned.ok:
+			compare.call(game.state.units.has("sess-bo"), true, "会话适配 · 突围返场单位落盘")
+			compare.call((game.state["breakoutDue"] as Array).size(), 0, "会话适配 · 会话派发后清空待返场池")

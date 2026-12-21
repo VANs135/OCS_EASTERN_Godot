@@ -15,6 +15,8 @@ const Retreat := preload("res://scripts/rules/series/retreat.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
+const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
+const Overrun := preload("res://scripts/rules/series/overrun.gd")
 
 const COMBAT_LINE_ORDER := ["Open", "Close", "Very Close", "Extr Close"]
 const RESOLUTION_STATE_KEYS := ["pending", "attacked", "deadPile", "control", "dumps", "rng", "airBases"]
@@ -44,12 +46,13 @@ static func candidate(context: Dictionary, id: String, target: String) -> bool:
 	return not unit.is_empty() and can_attack(context, unit, target)
 
 
-static func declare(context: Dictionary, ids: Array, hex: String) -> Dictionary:
+static func declare(context: Dictionary, ids: Array, hex: String, overrun := false) -> Dictionary:
 	var state := Support.state_of(context)
 	var phase := str(state.get("phase", ""))
 	var pending: Variant = state.get("pending", {})
 	var pending_empty: bool = pending is Dictionary and (pending as Dictionary).is_empty()
-	if phase not in [PhaseOrder.COMBAT, PhaseOrder.EXPLOITATION] or not pending_empty:
+	var allowed: Array = [PhaseOrder.MOVEMENT, PhaseOrder.REACTION] if overrun else [PhaseOrder.COMBAT, PhaseOrder.EXPLOITATION]
+	if phase not in allowed or not pending_empty:
 		return Result.failure(_code(context, "combat-window"), "当前不可宣布地面战斗")
 	var attacked: Dictionary = _dict(state.get("attacked", {}))
 	if not Support.area_has(context, hex) or attacked.has(phase + ":" + hex):
@@ -58,10 +61,43 @@ static func declare(context: Dictionary, ids: Array, hex: String) -> Dictionary:
 	var units: Dictionary = _dict(state.get("units", {}))
 	var attackers: Array = []
 	var seen := {}
+	var overrun_cost := Overrun.cost_mp()
+	var overrun_origin := ""
+	var overrun_first_id := ""
+	var origins_raw: Variant = context.get("phaseStartOrigins", state.get("phaseStartOrigins", {}))
+	var origins: Dictionary = origins_raw if origins_raw is Dictionary else {}
+	if overrun:
+		var weather: Dictionary = _dict(state.get("weather", {}))
+		if Overrun.weather_refusal(str(weather.get("ground", ""))) != "":
+			return Result.failure(_code(context, "combat-overrun-weather"), "解冻天气禁止突袭")
 	for raw_id: Variant in ids:
 		var id := str(raw_id)
 		var unit: Dictionary = _dict(units.get(id, {}))
-		if unit.is_empty() or seen.has(id) or not can_attack(context, unit, hex):
+		if overrun:
+			if unit.is_empty() or seen.has(id) or Overrun.attacker_refusal(unit, actor) != "" \
+					or Overrun.on_map_refusal(unit) != "" or Overrun.disorganized_refusal(unit) != "" \
+					or Overrun.mode_refusal(unit) != "" or Overrun.reserve_refusal(unit) != "" \
+					or Overrun.fuel_refusal(unit) != "" \
+					or (phase == PhaseOrder.REACTION and Overrun.reaction_refusal(unit) != ""):
+				return Result.failure(_code(context, "combat-attacker"), "名单中含不可突袭的单位")
+			var origin := str(unit.get("hex", ""))
+			if overrun_first_id == "":
+				overrun_first_id = id
+			if Overrun.origins_missing(origins, id) or str(origins.get(id, "")) != origin \
+					or Overrun.stack_start_refusal(origins, id, overrun_first_id) != "":
+				return Result.failure(_code(context, "combat-overrun-stack"),
+					"8.1：一起突袭的攻方须本阶段开始时就同堆")
+			if overrun_origin != "" and origin != overrun_origin:
+				return Result.failure(_code(context, "combat-attacker"), "突袭单位须从同一格出发")
+			if not Support.neighbors_of(context, hex).has(origin):
+				return Result.failure(_code(context, "combat-attacker"), "突袭单位须与目标格相邻")
+			var step: Variant = _move_cost(context, origin, hex, str(unit.get("mobility", "")))
+			if Overrun.entry_refusal(step) != "":
+				return Result.failure(_code(context, "combat-attacker"), "突袭进格成本须为数值且不超过 3 MP")
+			if Overrun.remaining_refusal(Support.remaining_mp(state, unit), overrun_cost):
+				return Result.failure(_code(context, "combat-attacker"), "突袭须有足够余量支付 3 MP")
+			overrun_origin = origin
+		elif unit.is_empty() or seen.has(id) or not can_attack(context, unit, hex):
 			return Result.failure(_code(context, "combat-attacker"), "名单中含不可参战或重复单位")
 		seen[id] = true
 		attackers.append(unit)
@@ -72,11 +108,23 @@ static func declare(context: Dictionary, ids: Array, hex: String) -> Dictionary:
 	if attackers.is_empty() or defenders.is_empty():
 		return Result.failure(_code(context, "combat-participants"), "须选择邻接攻方和有守军的目标")
 	var attack_cost := 0
+	var attack_plan: Array = []
 	for unit: Dictionary in attackers:
-		attack_cost += CombatSupply.attack_supply_cost(unit)
+		var cost := CombatSupply.attack_supply_cost(unit)
+		attack_cost += cost
+		attack_plan.append({"unitId": str(unit.get("id", "")), "cost": cost})
 	var defense_cost := CombatSupply.defensive_supply_cost(defenders)
+	var defender_ids: Array = []
+	for unit: Dictionary in defenders:
+		defender_ids.append(str(unit.get("id", "")))
+	# §9.5a / §12.10g：守方付款方案由 L1 账本枚举（不付补给 / 盘上整堆付款 / 逐单位内部库存 / 混合）。
+	var ledger := CombatLedger.new(context)
+	var defense_options := CombatSupply.defense_options(state, ledger, defender_ids)
 	return Result.success({"hex": hex, "attackers": attackers, "defenders": defenders,
-		"attackCost": attack_cost, "defenseCost": defense_cost,
+		"overrun": overrun, "overrunCost": overrun_cost if overrun else 0,
+		"overrunOrigin": overrun_origin, "attackCost": attack_cost, "defenseCost": defense_cost,
+		"attackPlan": attack_plan, "defenseOptions": defense_options,
+		"flow": CombatSteps.flow_initial(), "steps": CombatSteps.NINE_STEPS.duplicate(),
 		"attackSources": common_sources(context, attackers, attack_cost),
 		"defenseSources": common_sources(context, defenders, defense_cost)})
 
@@ -107,16 +155,51 @@ static func preview(context: Dictionary, ids: Array, hex: String, defense_suppli
 	if not plan.ok:
 		return plan
 	var computed := strengths(context, plan.value, defense_supplied)
-	return Result.success({"attack": computed.attack, "defense": computed.defense, "category": computed.category})
+	return Result.success({"attack": computed.attack, "defense": computed.defense, "category": computed.category,
+		"attackCost": int(plan.value.attackCost), "defenseCost": int(plan.value.defenseCost),
+		"attackPlan": plan.value.attackPlan, "defenseOptions": plan.value.defenseOptions,
+		"defenseSupplied": defense_supplied,
+		"defenseSupplyFactor": 0.5 if not defense_supplied else 1.0,
+		"flow": plan.value.flow})
+
+
+## §9.4b/§9.4c：守方为整场战斗选一种格内地形（决定 CRT 地形线），并为每条攻方来向选格内地形或格边地形。
+## defense_terrain 为空时保留旧行为（按守方最优地形自动求最小 odds）。只读，返回选定后的战力预览。
+static func choose_terrain(context: Dictionary, ids: Array, hex: String, defense_supplied: bool,
+		defender_terrain: String, attacker_terrains: Dictionary = {}) -> Dictionary:
+	var plan := declare(context, ids, hex)
+	if not plan.ok:
+		return plan
+	var setup: Dictionary = plan.value
+	var board := Support.board_of(context)
+	var cell := _dict(_dict(board.get("cells", {})).get(hex, {}))
+	var terrains: Array = _array(cell.get("terrainsPresent", []))
+	if not terrains.has(defender_terrain):
+		return Result.failure(_code(context, "combat-terrain"), "守方地形须为防御格内地形")
+	for raw_origin: Variant in attacker_terrains:
+		var origin := str(raw_origin)
+		var choice := str(attacker_terrains[raw_origin])
+		if not terrains.has(choice) and _river_key(context, origin, hex, choice) == "":
+			return Result.failure(_code(context, "combat-terrain"), "进攻地形须为防御格地形或所跨格边地形")
+	var computed := strengths(context, setup, defense_supplied,
+		{"defender": defender_terrain, "attackers": attacker_terrains})
+	if computed.has("error"):
+		return Result.failure(_code(context, "combat-terrain"), "无效的战斗地形选择")
+	return Result.success({"attack": computed.attack, "defense": computed.defense,
+		"category": computed.category, "terrain": defender_terrain,
+		"attackerTerrains": attacker_terrains.duplicate(true),
+		"attackCost": int(setup.attackCost), "defenseCost": int(setup.defenseCost),
+		"defenseOptions": setup.defenseOptions})
 
 
 ## 掷骰与战斗补给付款：只读 context.state，结果以 patch 返回（rng/pending/dump/unit）。
 static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String, defense_sp: String,
 		attacker_lead: String, defender_lead: String,
 		attack_payments: Array = [], attack_internal: Array = [],
-		defense_payments: Array = [], defense_internal: Array = []) -> Dictionary:
+		defense_payments: Array = [], defense_internal: Array = [],
+		overrun := false, defender_terrain := "", attacker_terrains: Dictionary = {}) -> Dictionary:
 	var state := Support.state_of(context)
-	var plan := declare(context, ids, hex)
+	var plan := declare(context, ids, hex, overrun)
 	if not plan.ok:
 		return plan
 	var setup: Dictionary = plan.value
@@ -139,7 +222,10 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	if not table.ok:
 		return table
 	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty()
-	var computed := strengths(context, setup, defense_paid)
+	var choices := {"defender": defender_terrain, "attackers": attacker_terrains}
+	var computed := strengths(context, setup, defense_paid, choices)
+	if computed.has("error"):
+		return Result.failure(_code(context, "combat-terrain"), "无效的战斗地形选择")
 	var units: Dictionary = _dict(state.get("units", {}))
 	var modifier := int(_unit_stats(context, _dict(units.get(attacker_lead, {}))).get("ar", 0)) \
 		- int(_unit_stats(context, _dict(units.get(defender_lead, {}))).get("ar", 0))
@@ -149,7 +235,7 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 		hedge = int(fort_cb.call(hex))
 	var rolls := Rolls.new(_dict(state.get("rng", {})))
 	var report := Outcome.roll_combat(table.value, computed.category, computed.attack, computed.defense,
-		modifier, hedge, rolls)
+		modifier, hedge, rolls, bool(setup.get("overrun", overrun)))
 	if not report.ok:
 		return report
 	# 通规 §9.5 / §12.4 / §12.10g：攻守补给统一走 combat_supply.gd 的账本与逐单位付款。
@@ -195,10 +281,32 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	for id: Variant in unit_rows:
 		patch.unitUpserts[str(id)] = unit_rows[id]
 	var pending: Dictionary = (report.value as Dictionary).merged(computed)
+	# 专规注入的守方选项覆盖（§9.10）：在掷骰结果上直接消费，不把非法选项留给结算步。
+	var option_override_cb := _callable(context, "combatOptionOverride")
+	if option_override_cb.is_valid():
+		var base_defender: Dictionary = _dict(pending.get("defender", {})).duplicate(true)
+		var option_override: Variant = option_override_cb.call(setup.defenders, defender_lead,
+			int(base_defender.get("option", 0)))
+		if option_override != null:
+			var override_row: Dictionary = _dict(option_override)
+			var forced := maxi(0, int(override_row.get("losses", 0)))
+			base_defender["option"] = forced
+			base_defender["retreat"] = 0
+			pending["defender"] = base_defender
+			pending["defenderOptionForced"] = forced
 	pending.merge({"hex": hex, "attackers": ids.duplicate(),
-		"defenders": defender_ids, "attackerLead": attacker_lead, "defenderLead": defender_lead})
+		"defenders": defender_ids, "attackerLead": attacker_lead, "defenderLead": defender_lead,
+		"defenderTerrain": defender_terrain, "attackerTerrains": attacker_terrains.duplicate(true)})
 	patch.stateSets = {"rng": rolls.rng, "pending": pending}
-	patch.logs = ["%s · 战果 %s" % [hex, report.value.code]]
+	if bool(setup.get("overrun", false)):
+		var spent: Dictionary = _dict(state.get("spent", {})).duplicate(true)
+		var cost_mp := int(setup.get("overrunCost", Overrun.cost_mp()))
+		for unit: Dictionary in _array(setup.get("attackers", [])):
+			var uid := str(unit.get("id", ""))
+			spent[uid] = float(spent.get(uid, 0.0)) + float(cost_mp)
+		(patch.stateSets as Dictionary)["spent"] = spent
+	pending["overrun"] = bool(setup.get("overrun", overrun))
+	patch.logs = ["%s · %s %s" % [hex, "突袭战果" if pending["overrun"] else "战果", report.value.code]]
 	return Result.success({"patch": patch, "pending": pending})
 
 
@@ -383,8 +491,9 @@ static func _finish_work(context: Dictionary, work: Dictionary, battle: Dictiona
 	attacked[phase + ":" + battle_hex] = true
 	work["attacked"] = attacked
 	var advance_ids: Array = []
-	if Retreat.may_advance({"spentCombatSupply": true, "attackerChoseRetreat": has_attacker_retreat}) \
-			and not Support.combat_hexes(work, defender_side).has(battle_hex) \
+	var overrun_battle := bool(battle.get("overrun", false))
+	var can_advance := overrun_battle or Retreat.may_advance({"spentCombatSupply": true, "attackerChoseRetreat": has_attacker_retreat})
+	if can_advance and not Support.combat_hexes(work, defender_side).has(battle_hex) \
 			and not Support.is_source(context, battle_hex, defender_side):
 		for unit: Dictionary in _survivors(work, battle.get("attackers", [])):
 			var from := str(unit.get("hex", ""))
@@ -516,20 +625,35 @@ static func _steps(units: Array) -> int:
 	return number
 
 
-static func strengths(context: Dictionary, setup: Dictionary, defense_supplied: bool) -> Dictionary:
+static func strengths(context: Dictionary, setup: Dictionary, defense_supplied: bool,
+		choices: Dictionary = {}) -> Dictionary:
 	var board := Support.board_of(context)
 	var cells: Dictionary = _dict(board.get("cells", {}))
 	var hex := str(setup.get("hex", ""))
 	var cell: Dictionary = _dict(cells.get(hex, {}))
+	var terrains: Array = _array(cell.get("terrainsPresent", []))
+	var fixed_defender := str(choices.get("defender", ""))
+	if fixed_defender != "" and not terrains.has(fixed_defender):
+		return {"error": "terrain-choice", "attack": 0.0, "defense": 0.0, "category": ""}
+	var defender_at := 0
+	for unit: Dictionary in _array(setup.get("defenders", [])):
+		defender_at = maxi(defender_at, _anti_tank(context, unit))
+	var attacker_choices: Dictionary = _dict(choices.get("attackers", {}))
 	var min_odds := INF
 	var selected := {}
-	for raw_feature: Variant in _array(cell.get("terrainsPresent", [])):
-		var feature := str(raw_feature)
+	var candidates: Array = [fixed_defender] if fixed_defender != "" \
+		else (terrains if not terrains.is_empty() else [""])
+	for feature: String in candidates:
 		var category := str(_dict(_dict(board.get("features", {})).get(feature, {})).get("combatLine", ""))
 		var attack := 0.0
 		var defense := 0.0
 		for unit: Dictionary in _array(setup.get("attackers", [])):
-			attack += _strength(context, unit, feature, hex, true, true)
+			var origin := str(unit.get("hex", ""))
+			var chosen := str(attacker_choices.get(origin, ""))
+			if chosen != "" and not terrains.has(chosen) and chosen != feature \
+					and _river_key(context, origin, hex, chosen) == "":
+				return {"error": "terrain-choice", "attack": 0.0, "defense": 0.0, "category": ""}
+			attack += _strength(context, unit, feature, hex, true, true, defender_at, chosen)
 		for unit: Dictionary in _array(setup.get("defenders", [])):
 			defense += _strength(context, unit, feature, hex, false, defense_supplied)
 		var odds: float = attack / defense if defense > 0 else INF
@@ -543,33 +667,72 @@ static func strengths(context: Dictionary, setup: Dictionary, defense_supplied: 
 
 
 static func _strength(context: Dictionary, unit: Dictionary, feature: String, hex: String,
-		attacking: bool, supplied: bool) -> float:
+		attacking: bool, supplied: bool, defender_at := 0, terrain_choice := "") -> float:
 	var definitions: Dictionary = _dict(context.get("definitions", {}))
-	var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", "")), {}))
+	var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", ""))))
 	var factors: Dictionary = _dict(definition.get("factors", {}))
 	var face: Dictionary = _dict(factors.get(str(unit.get("mode", "combat")), {}))
 	var effect := Modes.ground_mode_effect(_mode_state(context, unit))
 	var classes: Dictionary = _dict(definition.get("classes", {}))
 	var combat_class := str(classes.get("combatClass", "other"))
-	var feature_row: Dictionary = _dict(_dict(Support.board_of(context).get("features", {})).get(feature, {}))
-	var attack_table: Dictionary = _dict(feature_row.get("attack", {}))
-	var row: Dictionary = _dict(attack_table.get(combat_class, {}))
-	var terrain_mult := _multiplier(row, attacking)
-	if attacking:
-		var crossing := Support.edge_between(context, str(unit.get("hex", "")), hex)
-		var river := str(crossing.get("river", ""))
+	var board := Support.board_of(context)
+	var features: Dictionary = _dict(board.get("features", {}))
+	var terrain_mult := 1.0
+	if attacking and terrain_choice != "":
+		var river := _river_key(context, str(unit.get("hex", "")), hex, terrain_choice)
 		if river != "":
-			var river_name := str({"minor": "Minor River", "major": "Major River",
-				"lake": "Lake/Blocked"}.get(river, ""))
-			var river_row: Dictionary = _dict(_dict(_dict(
-				Support.board_of(context).get("features", {})).get(river_name, {})).get("attack", {}))
-			terrain_mult *= _multiplier(_dict(river_row.get(combat_class, {})), true)
+			terrain_mult = _river_multiplier(context, combat_class, river)
+		else:
+			terrain_mult = _multiplier(_dict(_dict(_dict(
+				_dict(features.get(terrain_choice, {})).get("attack", {})).get(combat_class, {}))), true)
+	else:
+		var feature_row: Dictionary = _dict(features.get(feature, {}))
+		var attack_table: Dictionary = _dict(feature_row.get("attack", {}))
+		var row: Dictionary = _dict(attack_table.get(combat_class, {}))
+		terrain_mult = _multiplier(row, attacking)
+		if attacking:
+			var river_key := _river_key(context, str(unit.get("hex", "")), hex, "")
+			if river_key != "":
+				terrain_mult *= _river_multiplier(context, combat_class, river_key)
+	if attacking:
+		terrain_mult = CombatTerrain.anti_tank_factor(terrain_mult, _anti_tank(context, unit), defender_at)
 	var printed := 0.0 if unit.get("bracketed", false) else float(face.get("attack", 0))
 	return CombatTerrain.strength({"attacking": attacking, "printedRe": unit.get("printedRe", 0),
 		"stepsLost": unit.get("stepsLost", 0), "strength": printed,
 		"attackFactor": effect.attackFactor, "defenseFactor": effect.defenseFactor,
 		"supplied": supplied, "outOfSupply": unit.get("outOfSupply", false),
 		"combatClass": combat_class}, {}) * terrain_mult
+
+
+## 攻方来向格边地形键（minor / major / lake）；没有或 choice 不是对应河岸键时返回空串。
+static func _river_key(context: Dictionary, origin: String, hex: String, choice: String) -> String:
+	var crossing := Support.edge_between(context, origin, hex)
+	var river := str(crossing.get("river", "")) if crossing is Dictionary else ""
+	if river == "":
+		return ""
+	var key := "%s-river" % river
+	if choice == "":
+		return river
+	return river if choice == key or choice == river else ""
+
+
+static func _river_multiplier(context: Dictionary, combat_class: String, river: String) -> float:
+	var board := Support.board_of(context)
+	var name := str({"minor": "Minor River", "major": "Major River", "lake": "Lake/Blocked"}.get(river, ""))
+	var attack := _dict(_dict(_dict(board.get("features", {})).get(name, {})).get("attack", {}))
+	return _multiplier(_dict(attack.get(combat_class, {})), true)
+
+
+## §9.4e：单位反坦克等级 0/1/2（none/light/heavy）；作品可经 context.antiTankLevel 回调注入。
+static func _anti_tank(context: Dictionary, unit: Dictionary) -> int:
+	var raw: Variant = unit.get("antiTank", unit.get("antiTankLevel", null))
+	if raw == null:
+		var definitions: Dictionary = _dict(context.get("definitions", {}))
+		var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", ""))))
+		raw = definition.get("antiTank", definition.get("antiTankLevel", 0))
+	if raw is String:
+		return int({"none": 0, "light": 1, "heavy": 2}.get(raw, 0))
+	return int(raw) if raw is int or raw is float else 0
 
 
 static func _multiplier(row: Dictionary, attacking: bool) -> float:

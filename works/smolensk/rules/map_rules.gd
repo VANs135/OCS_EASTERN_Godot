@@ -5,12 +5,12 @@ const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Phase := preload("res://scripts/rules/series/phase_names.gd")
 
 
-## §1.1b：安全边缘格允许普通战斗，但拒绝敌方地面进入和超越。
+## §1.1b：安全边缘格允许普通战斗，但拒绝敌方地面进入和突袭。
 static func safe_edge_refusal(facts: Dictionary) -> Variant:
 	if facts.sourceSide == facts.side or not facts.openEdgeSource:
 		return null
 	if facts.operation in ["ground-entry", "overrun"]:
-		return {"code": "smolensk:safe-edge", "message": "敌方地面单位不得进入或超越仍开放的边缘补给源"}
+		return {"code": "smolensk:safe-edge", "message": "敌方地面单位不得进入或突袭仍开放的边缘补给源"}
 	return null
 
 

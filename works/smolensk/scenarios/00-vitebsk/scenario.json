@@ -3,6 +3,7 @@
   "scenarioId": "00-vitebsk",
   "workId": "smolensk",
   "name": "Vitebsk",
+  "title": "维捷布斯克",
   "status": "declared",
   "seriesVersion": "4.3",
   "implementationVersion": 1,

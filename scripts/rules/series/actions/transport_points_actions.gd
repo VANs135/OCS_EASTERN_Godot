@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 13.2c / 13.2f 通规动作规划器：运输点数装载、卸载、合并、拆分。
+## §13.2c / §13.2f 通规动作规划器：运输点数装载、卸载、合并、拆分。
 ## 只读 context.state，不改任何状态；返回 Result.value = 摘要 + patch，由作品运行时落盘。
 
 const Result := preload("res://scripts/core/result.gd")

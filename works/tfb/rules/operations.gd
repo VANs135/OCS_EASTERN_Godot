@@ -48,7 +48,7 @@ static func movement_refusal(facts: Dictionary) -> Variant:
 		return {"code": "tfb:hungarian-area", "message": "匈牙利地面单位不得进入限制区"}
 	if facts.get("rearArea") == true and ((facts.get("voluntary") == true \
 			and facts.get("endsAdjacentAttackCapableSoviet") == true) or facts.get("overrun") == true):
-		return {"code": "tfb:rear-unit", "message": "后方单位不得主动邻接苏攻击单位或执行超越"}
+		return {"code": "tfb:rear-unit", "message": "后方单位不得主动邻接苏攻击单位或执行突袭"}
 	if facts.get("lithuanianBorder") == true and facts.get("activated") != true:
 		return {"code": "tfb:lithuanian-border", "message": "立陶宛边境单位尚未激活"}
 	return null

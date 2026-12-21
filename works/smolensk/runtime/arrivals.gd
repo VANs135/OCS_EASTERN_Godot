@@ -229,7 +229,7 @@ static func candidates(game: RefCounted, side: String, demand: Dictionary) -> Ar
 	match kind:
 		"entryHex":
 			for letter: String in placement.get("letters", []):
-				if entry_closed(letter, date):
+				if entry_closed(game, letter, date):
 					continue
 				for hex: String in entry_hexes(game, letter):
 					if not is_blocked(game, side, hex):
@@ -258,7 +258,7 @@ static func candidates(game: RefCounted, side: String, demand: Dictionary) -> Ar
 	# 13.6b：入口全被敌挡 ⇒ 最近未阻挡边缘格
 	if kind == "entryHex":
 		for letter: String in placement.get("letters", []):
-			if entry_closed(letter, date):
+			if entry_closed(game, letter, date):
 				continue
 			for hex: String in entry_hexes(game, letter):
 				var fallback := nearest_open_edge(game, side, hex, date)
@@ -293,12 +293,15 @@ static func west_edge_hexes(game: RefCounted) -> Array:
 	return _unique(out)
 
 
-static func entry_closed(letter: String, date: String) -> bool:
-	if letter == "L" and date >= "1941-07-19":
-		return true
-	if letter == "E" and date >= "1941-08-19":
-		return true
-	return false
+static func entry_closed(game: RefCounted, letter: String, date: String) -> bool:
+	var constants: Dictionary = game.catalog.documents.rulesConstants.get("smolensk", {})
+	var shutdown: Dictionary = constants.get("supplyShutdown", {})
+	var limit := ""
+	if letter == "L":
+		limit = str(shutdown.get("entryL", ""))
+	elif letter == "E":
+		limit = str(shutdown.get("southSources", ""))
+	return limit != "" and date >= limit
 
 
 static func is_blocked(game: RefCounted, side: String, hex: String) -> bool:
@@ -400,7 +403,7 @@ static func _fill_resolution(game: RefCounted, side: String, demand: Dictionary)
 		demand["candidates"] = []
 	demand["airBox"] = air_box_available(game, side, demand)
 	demand["entryClosed"] = kind == "entryHex" and not placement.get("letters", []).filter(
-		func(letter: Variant) -> bool: return not entry_closed(str(letter), str(game.board.date))).size() > 0
+		func(letter: Variant) -> bool: return not entry_closed(game, str(letter), str(game.board.date))).size() > 0
 	# 记录匹配
 	var record_id := ""
 	var records: Array = []
