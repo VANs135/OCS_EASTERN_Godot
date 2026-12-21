@@ -63,7 +63,7 @@ static func _card(entry: Dictionary, meta: Dictionary, selected_id: String) -> D
 		turns_text = str(entry.get("turns", ""))
 		if not turns_text.is_empty() and not turns_text.contains("回合"):
 			turns_text += " 回合"
-	var tag := "教学 · 单回合" if bool(meta.get("singlePlayerTurn", false)) else ""
+	var tag := "单回合" if bool(meta.get("singlePlayerTurn", false)) else ""
 	return {
 		"id": id,
 		"numberText": "%02d" % int(entry.get("number", 0)),

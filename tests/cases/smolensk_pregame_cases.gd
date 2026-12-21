@@ -76,7 +76,8 @@ static func _test_pregame_model(expect: Callable, compare: Callable) -> void:
 			intro_card = card
 	expect.call(not any_teaching and bool(intro_card.get("selected", false)),
 		"Intro 只在常规组出现且选中")
-	expect.call(str(intro_card.get("tag", "")) == "教学 · 单回合", "Intro 卡保留单回合教学事实标签")
+	expect.call(str(intro_card.get("tag", "")) == "单回合" and not str(intro_card.get("tag", "")).contains("教学"),
+		"未接教学运行时：Intro 卡只标单回合，不宣称教学")
 	var blocked: Dictionary = forbidden_model.detail
 	expect.call(bool(blocked.options.forbidden), "Intro 右列显示可选规则禁用")
 	expect.call(str(blocked.options.notice) == "本剧本不采用可选规则" and str(blocked.options.countText) == "已采用 0 项",
