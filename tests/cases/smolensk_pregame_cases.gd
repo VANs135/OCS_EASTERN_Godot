@@ -64,16 +64,19 @@ static func _test_pregame_model(expect: Callable, compare: Callable) -> void:
 		"Intro 开局前事实字段齐全")
 	var forbidden_model := Model.build(work, rows, pregame, "00-vitebsk", {"4.1a-2.3e": true}, true)
 	var groups: Array = forbidden_model.groups
-	expect.call(groups.size() == 2 and str(groups[0].id) == "teaching" and str(groups[1].id) == "normal",
-		"教学/常规分组同时出现，常规组保留同一剧本")
-	expect.call((groups[0].cards as Array).size() == 1 and str(groups[0].cards[0].tag) == "教学 · 单回合",
-		"教学组只列单回合试跑剧本")
-	expect.call(str(groups[0].cards[0].title) == str(groups[1].cards[0].title), "教学与常规指向同一剧本标题")
-	expect.call(bool(groups[0].cards[0].selected) == false and bool(groups[1].cards[0].selected),
-		"同一剧本选中状态只在常规卡上")
-	var teaching_model := Model.build(work, rows, pregame, "00-vitebsk", {}, false, true)
-	expect.call(bool(teaching_model.groups[0].cards[0].selected) and not bool(teaching_model.groups[1].cards[0].selected),
-		"从教学组进入时选中状态只落在教学卡")
+	expect.call(groups.size() == 1 and str(groups[0].id) == "normal"
+		and (groups[0].cards as Array).size() == rows.size(),
+		"未接教学运行时：只列常规组，不重复摆教学卡")
+	var intro_card: Dictionary = {}
+	var any_teaching := false
+	for card: Dictionary in groups[0].cards:
+		if bool(card.get("teaching", false)):
+			any_teaching = true
+		if str(card.get("id", "")) == "00-vitebsk":
+			intro_card = card
+	expect.call(not any_teaching and bool(intro_card.get("selected", false)),
+		"Intro 只在常规组出现且选中")
+	expect.call(str(intro_card.get("tag", "")) == "教学 · 单回合", "Intro 卡保留单回合教学事实标签")
 	var blocked: Dictionary = forbidden_model.detail
 	expect.call(bool(blocked.options.forbidden), "Intro 右列显示可选规则禁用")
 	expect.call(str(blocked.options.notice) == "本剧本不采用可选规则" and str(blocked.options.countText) == "已采用 0 项",

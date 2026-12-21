@@ -13,7 +13,7 @@
 | `series_shell.gd` | 对局壳：44px 顶栏图标带 / 地图视口 / 左上格信息盒 / 底部堆叠条 / 缩放方钮 / 右侧抽屉（sheet 320、supply 364、move/unit 左上浮窗 430×212）/ 22px 底行 / 设置与战况菜单 | `Shell.new().build(map, config)`，作品只注入配置与回调 |
 | `series_action_ui.gd` | 动作窗零件：`heading/row/kv/rule/grid/action/tile/chips`、`show_context()` 与静态 `context_size/context_position/context_menu/short_name/consolidation_choice`（§13.9 整编选项行→按钮文案与通用命令形状 `{type:"consolidate", unitId, removeId|deadIndex}`）、补给阶段 helper：`supply_recovery_label(row)`（恢复就绪/降到不足 · 耗 T）、`supply_status(row)`（`{label, tone, command}`：`inSupply`→「有补给」/`in`；`canEatOffTheMap`→「可吃地图」/`eat`；其它→「断补」/`out`；`level` 为 `low`/`exhausted` 追加「· 储备不足/· 储备耗尽」）、`supply_recovery_command()`（`{type:"supply-recover"}`）、`supply_eat_command(unit_ids, source)`（`{type:"supply-eat", unitIds:[...], source}`，列表复制） | `ActionUI.new(shell, font, tile_factory, menu_root, anchor_provider)`，作品注入棋子贴图与落点；整编窗口直接复用 `consolidation_choice`，补给窗口复用四个 helper，作品会话层按同形命令接线 |
 | `series_hotkeys.gd` | 通规对局热键映射：`command_for(event)` 把 Enter/KP_Enter 归一为 `advance`、U→`undo`、Esc→`cancel`、+/=/KP_ADD→`zoom-in`、-/KP_SUBTRACT→`zoom-out`、0/KP_0→`fit`；忽略未按下、echo、ctrl/meta/alt 与非键盘事件 | 作品 `_unhandled_input` 直接读 `command` 并映射到本作壳命令；Esc 的关闭顺序（菜单/右键菜单/抽屉/选中）仍由作品壳决定 |
-| `scripts/view/pregame/*` | 开局前剧本选择页（896×414）：`pregame_kit.gd` 控件零件、`pregame_setup_model.gd` 纯视图模型（分组/右列事实/共识复选/主按钮态）、`pregame_scenario_view.gd` 左列分组剧本卡+右列决策列画板（信号 `scenario_picked(id, teaching)/option_toggled/options_toggled/mode_picked/primary_pressed/list_scrolled`，同 id 教学/常规卡各自维护选中态） | 作品在 `data/catalog/works.json` 指定 `pregameData` 数据包（`options.title/code/items:[{id,label}]`、`scenarios[id].{firstPlayer,firstPlayerLabel,firstTurn,lastTurn,turnsLabel,setupLabel,weatherLabel,singlePlayerTurn,optionalRulesForbidden,playerNote,briefing}`），外层菜单用 `PregameData.for_work(work)` 读数据、用模型投影后挂 `PregameView`，把用户选择写回开局请求 |
+| `scripts/view/pregame/*` | 开局前剧本选择页（896×414）：`pregame_kit.gd` 控件零件、`pregame_setup_model.gd` 纯视图模型（常规剧本分组/右列事实/共识复选/主按钮态）、`pregame_scenario_view.gd` 左列剧本卡+右列决策列画板（信号 `scenario_picked(id, teaching)/option_toggled/options_toggled/mode_picked/primary_pressed/list_scrolled`） | 作品在 `data/catalog/works.json` 指定 `pregameData` 数据包（`options.title/code/items:[{id,label}]`、`scenarios[id].{firstPlayer,firstPlayerLabel,firstTurn,lastTurn,turnsLabel,setupLabel,weatherLabel,singlePlayerTurn,optionalRulesForbidden,playerNote,briefing}`），外层菜单用 `PregameData.for_work(work)` 读数据、用模型投影后挂 `PregameView`，把用户选择写回开局请求 |
 
 `series_shell.gd` 的 `config`：
 
@@ -86,10 +86,10 @@ _hud.stack_context_requested.connect(_stack_context)
 
 ## 5. 开局前剧本选择与共识选项（2026-12-22）
 
-对照 Web `src/views/ScenarioSetupView.vue`：左列「选择剧本」分组（教学模式单列 + 常规剧本列全部），右列一条决策列（事实行 → 对局模式 → 开局共识复选/折叠 → 唯一主按钮），主按钮先弹简报再进初设。Godot 侧全部做成通规 L1：
+对照 Web `src/views/ScenarioSetupView.vue`：左列「选择剧本」列出全部常规剧本，右列一条决策列（事实行 → 对局模式 → 开局共识复选/折叠 → 唯一主按钮），主按钮先弹简报再进初设。Godot 侧全部做成通规 L1：
 
 - 数据：`scripts/session/pregame_data.gd` 从 `data/catalog/works.json` 的 `pregameData` 读取作品 JSON 并归一为 `{options:{title,code,items}, scenarios:{}}`；没有该字段的作品回退为空选项/默认元数据。第三冬已接入同一组件（6 条规则），不需要改共享代码。
-- 模型：`scripts/view/pregame/pregame_setup_model.gd::build()` 只投影传入数据，不写死阵营标签（先手方显示文案由作品数据的 `firstPlayerLabel` 提供）；教学组只收 `singlePlayerTurn:true`，常规组列全部；`optionalRulesForbidden:true` 的剧本把选项置灰并显示「本剧本不采用可选规则」，提交时外层返回空列表。
+- 模型：`scripts/view/pregame/pregame_setup_model.gd::build()` 只投影传入数据，不写死阵营标签（先手方显示文案由作品数据的 `firstPlayerLabel` 提供）；全部剧本单组列出，不暴露尚未接运行时的独立教学入口（教学卡选中态须等教学运行时与 `teachingMode` 请求接线后再启用）；`optionalRulesForbidden:true` 的剧本把选项置灰并显示「本剧本不采用可选规则」，提交时外层返回空列表。
 - 视图：`scripts/view/pregame/pregame_scenario_view.gd` 只发信号，不读文件、不判断规则；顶部计数按唯一剧本 id 统计，与「常规剧本」卡片数一致。
 - 选项消费边界：斯摩棱斯克 `works/smolensk/rules/options.gd` 负责把稳定 id（如 `4.1a-3.4`、`3.4b-sp-panzer`）归一为布尔规则键并记住 `agreedOptions` 原文；共识中尚未被运行时消费的条目（地图外盒隐藏、秘密掷骰、同步回合、4.1b/4.2a/4.2b/4.2c/4.3）只持久化并在简报中展示，不冒充生效。`Match.start` 按剧本 `optionalRulesForbidden` 决定是否忽略传入选项。
 - 简报：`works/smolensk/view/table.gd` 的简报抽屉只读显示已选共识与任务目标/胜利条件/特殊限制，不再提供局内勾选；选项统一在剧本选择页决定。

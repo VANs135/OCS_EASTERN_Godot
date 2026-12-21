@@ -212,7 +212,7 @@
 ## 开局前剧本选择与交互对齐（2026-12-22，对照 Web ScenarioSetupView.vue）
 
 - [x] **【通规 UI】开局前剧本选择组件（`scripts/view/pregame/`）**
-  - 新增 `pregame_setup_model.gd` 纯视图模型与 `pregame_scenario_view.gd` 896×414 画板：左列「选择剧本」分组（教学模式单列 + 常规剧本列全部，顶部计数按唯一剧本 id，同 id 教学/常规卡分别维护选中态），右列决策列（事实行、备注、模式 chips、开局共识折叠/12 条复选行、底部唯一主按钮）；信号 `scenario_picked(id, teaching)/option_toggled/options_toggled/mode_picked/primary_pressed/list_scrolled`。先手方文案由作品数据 `firstPlayerLabel` 提供，预游戏共享层不写死阵营标签（门禁 `check-series-ui.ps1` 对 `pregame` 目录拦截阵营词）。
+  - 新增 `pregame_setup_model.gd` 纯视图模型与 `pregame_scenario_view.gd` 896×414 画板：左列「选择剧本」单组列出全部剧本（顶部计数按唯一剧本 id），右列决策列（事实行、备注、模式 chips、开局共识折叠/12 条复选行、底部唯一主按钮）；信号 `scenario_picked(id, teaching)/option_toggled/options_toggled/mode_picked/primary_pressed/list_scrolled`。先手方文案由作品数据 `firstPlayerLabel` 提供，预游戏共享层不写死阵营标签（门禁 `check-series-ui.ps1` 对 `pregame` 目录拦截阵营词）。教学模式引导与专用初设尚未接入运行时，因此不摆独立教学入口（避免选中后与常规局无差别），Intro 仍在常规组可开。
   - 新增 `scripts/session/pregame_data.gd` 读取 `works.json.pregameData` 归一数据；`tools/check-series-ui.ps1` 扫描目录扩到 `series_ui` + `pregame`（9 个共享文件无作品引用/作品名/专规词）。
 - [x] **【数据】两作预游戏数据包**
   - `works/smolensk/data/pregame.json`（8 剧本：先手/初设/回合/天气/单回合/禁用选项/玩家备注/任务简报；12 条共识稳定 id+中文标签）；`works/third-winter/data/pregame.json`（6 条可选规则）；`data/catalog/works.json` 两作增加 `pregameData`。第三冬直接复用同一组件，无共享代码改动。

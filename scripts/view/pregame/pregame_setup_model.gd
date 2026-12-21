@@ -20,34 +20,20 @@ const MODE_NOTES := {
 
 
 static func build(work: Dictionary, scenarios: Array, pregame: Dictionary,
-		selected_id: String, selected_options: Dictionary, options_expanded: bool,
-		selected_teaching: bool = false) -> Dictionary:
+		selected_id: String, selected_options: Dictionary, options_expanded: bool) -> Dictionary:
 	var cards: Array = []
-	var teaching: Array = []
 	for entry: Dictionary in scenarios:
 		var meta: Dictionary = _meta(pregame, str(entry.get("scenarioId", "")))
-		cards.append(_card(entry, meta, selected_id, false, selected_teaching))
-		if bool(meta.get("singlePlayerTurn", false)):
-			teaching.append(_card(entry, meta, selected_id, true, selected_teaching))
+		cards.append(_card(entry, meta, selected_id))
 	var selected: Dictionary = {}
 	for entry: Dictionary in scenarios:
 		if str(entry.get("scenarioId", "")) == selected_id:
 			selected = entry
 			break
-	var groups: Array = []
-	if teaching.is_empty():
-		groups.append({
-			"id": "normal", "title": "常规剧本",
-			"note": "%d 个" % cards.size(), "cards": cards,
-		})
-	else:
-		var teach_note := _first_non_empty(teaching, pregame, "teachingNote", "单回合试跑")
-		groups.append({"id": "teaching", "title": "教学模式", "note": teach_note,
-			"cards": teaching})
-		groups.append({
-			"id": "normal", "title": "常规剧本",
-			"note": "%d 个 · 可与教学模式选同一剧本" % cards.size(), "cards": cards,
-		})
+	var groups: Array = [{
+		"id": "normal", "title": "常规剧本",
+		"note": "%d 个" % cards.size(), "cards": cards,
+	}]
 	return {
 		"countText": "%d 个剧本" % cards.size(),
 		"groups": groups,
@@ -64,21 +50,9 @@ static func _meta(pregame: Dictionary, scenario_id: String) -> Dictionary:
 	return {}
 
 
-static func _first_non_empty(cards: Array, pregame: Dictionary, key: String, fallback: String) -> String:
-	for card: Dictionary in cards:
-		var meta: Dictionary = _meta(pregame, str(card.get("id", "")))
-		var text := str(meta.get(key, ""))
-		if not text.is_empty():
-			return text
-	return fallback
-
-
-
-
-static func _card(entry: Dictionary, meta: Dictionary, selected_id: String,
-		teaching_card: bool, selected_teaching: bool) -> Dictionary:
+static func _card(entry: Dictionary, meta: Dictionary, selected_id: String) -> Dictionary:
 	var id := str(entry.get("scenarioId", ""))
-	var selected := id == selected_id and teaching_card == selected_teaching
+	var selected := id == selected_id
 	var first_turn := str(meta.get("firstTurn", ""))
 	var last_turn := str(meta.get("lastTurn", ""))
 	var date_text := first_turn if last_turn.is_empty() or first_turn == last_turn else "%s–%s" % [first_turn, last_turn]
@@ -97,7 +71,7 @@ static func _card(entry: Dictionary, meta: Dictionary, selected_id: String,
 		"dateText": date_text,
 		"turnsText": turns_text,
 		"tag": tag,
-		"teaching": teaching_card,
+		"teaching": false,
 		"selected": selected,
 		"locked": str(entry.get("status", "")) == "locked",
 	}

@@ -80,7 +80,6 @@ var _faction_work := ""
 var _faction_scenario := ""
 var _optional_rules: Dictionary = {}
 var _options_expanded := false
-var _pregame_teaching := false
 var _pregame_view: Control
 
 var _settings_scale := 100
@@ -700,7 +699,7 @@ func _build_scenarios() -> void:
 	_pregame_view.initial_scroll = _scenario_scroll
 	_page_root.add_child(_pregame_view)
 	var pregame := _pregame_for_work(_selected_work)
-	var model := PregameModel.build(work, rows, pregame, _selected_scenario, _optional_rules, _options_expanded, _pregame_teaching)
+	var model := PregameModel.build(work, rows, pregame, _selected_scenario, _optional_rules, _options_expanded)
 	_pregame_view.build(_page_root, model)
 	_pregame_view.scenario_picked.connect(_select_scenario)
 	_pregame_view.option_toggled.connect(_toggle_pregame_option)
@@ -1731,14 +1730,12 @@ func _go_home() -> void:
 func _go_works() -> void:
 	_page = "works"
 	_modal = ""
-	_pregame_teaching = false
 	_render()
 
 
 func _select_work(work_id: String) -> void:
 	_selected_work = work_id
 	_selected_scenario = _pick_default_scenario(work_id)
-	_pregame_teaching = false
 	_render()
 
 
@@ -1748,15 +1745,13 @@ func _go_scenarios_for(work_id: String) -> void:
 		_selected_scenario = _pick_default_scenario(work_id)
 	_scenario_scroll = 0
 	_options_expanded = false
-	_pregame_teaching = false
 	_page = "scenarios"
 	_modal = ""
 	_render()
 
 
-func _select_scenario(id: String, teaching: bool = false) -> void:
+func _select_scenario(id: String, _teaching: bool = false) -> void:
 	_selected_scenario = id
-	_pregame_teaching = teaching
 	_render()
 
 
