@@ -308,3 +308,9 @@ UiView.modules.<module_id>:
   - 用例：`tfb_rules_cases.gd` 新增 6 条计分断言（无战损轴心胜、±半档平局、游击队 2 个一档、苏军 2 分胜）；`series_runtime_cases.gd` 更新 TFB 第 3 回合终局断言并新增 `_tfb_partisan_victory`（基线数量、苏军 2 分胜夹具、投影终局文案/比分/分项、轴心 2 分胜、Gorodok 断补判平）。同时修正 `works_catalog_cases.gd` 既有过时断言（TFB 05 目录备注已改为“全阶段”）。
   - 验证：`check_series_runtime.gd` 192/192、`run_current_regression.gd` 478/478（含 TFB 规则 40/40）、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-layers` 全部通过。
   - 仍未接（P4）：TFB Alert 单位被消灭后回池、TFB 01 空军 HQ 标记落盘、TFB/Crimea 运输点拆分与铁路换轨、Crimea 03 §20.0 拆分池接入、TFB 05/Crimea 03 仍为 trial、第三冬九剧本实盘验收。
+
+- 2026-12-22：按 review 修正通规补给阶段断补消灭单位未入主死亡堆（TFB 05 终局漏计）：
+  - 根因：`SupplyActions.plan_assign` 把断补消灭单位写入工作副本 `deadPile` 并经 `patch.stateSets["deadPile"]` 提交，但共享 `SupplyPhase._merge_state_set` 将其改写到 `state["supplyDeadPile"]`，且 `_working_copy` 只从该字段初始化工作死亡堆，主 `state.deadPile` 永不包含断补消灭单位；TFB 05 `_victory_facts` 只统计 `deadPile`，导致游击队/骑兵师漏计。
+  - 修复：`scripts/rules/series/supply_phase_state.gd` 统一读写 `state.deadPile`——`_working_copy` 读取主死亡堆，`_merge_state_set` 的 `deadPile` 写回 `state["deadPile"]` 并清除遗留 `supplyDeadPile`；新增 `_dead_pile_with_legacy` 兼容旧状态并在 `open` 时迁移。一次修改同时覆盖 TFB 与克里米亚，不新增作品层补丁。
+  - 用例：`series_runtime_cases.gd` 新增 TFB 05 真实 `supply-assign` 断补消灭 2 个骑兵师回归：断言既有阵亡条目保留、两个骑兵师并入 `deadPile`、`supplyDeadPile` 不再存在，且终局 `cavalryDivisionsDestroyed=2`、轴心 2 分对苏军 1 分判德军胜（修复前该局面为 1:1 平局）。
+  - 验证：`check_series_runtime.gd` 194/194、`run_current_regression.gd` 478/478、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-layers` 全部通过。

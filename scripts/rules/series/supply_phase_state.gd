@@ -17,6 +17,9 @@ const PHASE_KEYS := ["supplyDecisions", "supplyFedUnits", "supplyFedReBySource",
 static func open(state: Dictionary, side: String, options: Dictionary) -> Dictionary:
 	if not _valid(state, side):
 		return _refuse(options, "supply-phase", "当前不在本方补给阶段")
+	if state.has("supplyDeadPile"):
+		state["deadPile"] = _dead_pile_with_legacy(state)
+		state.erase("supplyDeadPile")
 	state["supplyPhase"] = {}
 	var ctx := context(state, side, options)
 	var planned := SupplyActions.plan_open(ctx)
@@ -201,7 +204,7 @@ static func _working_copy(state: Dictionary, options: Dictionary) -> Dictionary:
 		"units": units,
 		"dumps": dumps,
 		"rng": _duplicate_value(state.get("rng", {})),
-		"deadPile": _duplicate_array(state.get("supplyDeadPile", [])),
+		"deadPile": _dead_pile_with_legacy(state),
 		"supplyCaches": _duplicate_value(state.get("supplyCaches", {})),
 		"supplyDecisions": {},
 		"supplyFedUnits": {},
@@ -275,7 +278,8 @@ static func _apply(state: Dictionary, ctx: Dictionary, patch: Dictionary, option
 static func _merge_state_set(state: Dictionary, overlay: Dictionary, key: String, value: Variant) -> void:
 	match key:
 		"deadPile":
-			state["supplyDeadPile"] = value
+			state["deadPile"] = value
+			state.erase("supplyDeadPile")
 		"supplyCaches":
 			state["supplyCaches"] = value
 		"rng":
@@ -321,3 +325,21 @@ static func _duplicate_value(value: Variant) -> Variant:
 
 static func _duplicate_array(value: Variant) -> Array:
 	return (value as Array).duplicate(true) if value is Array else []
+
+
+## 通规补给断补消灭与战斗消灭共用同一死亡堆；兼容旧状态里遗留的 supplyDeadPile。
+static func _dead_pile_with_legacy(state: Dictionary) -> Array:
+	var pile: Array = _duplicate_array(state.get("deadPile", []))
+	var legacy: Array = _duplicate_array(state.get("supplyDeadPile", []))
+	if legacy.is_empty():
+		return pile
+	var seen := {}
+	for entry: Variant in pile:
+		if entry is Dictionary and (entry as Dictionary).has("id"):
+			seen[str((entry as Dictionary)["id"])] = true
+	for entry: Variant in legacy:
+		var id := str((entry as Dictionary).get("id", "")) if entry is Dictionary else ""
+		if not id.is_empty() and seen.has(id):
+			continue
+		pile.append(entry)
+	return pile

@@ -602,6 +602,48 @@ static func _tfb_partisan_victory(expect: Callable) -> void:
 		and cut_facts.get("gorodokAxisTrace") == false,
 		"剧本 5 终局 · 轴心 Gorodok 断补时苏军得 1 分且净分 1 为平局")
 
+	var supplied: Dictionary = base.duplicate(true)
+	var cav_ids: Array = []
+	for raw_id: Variant in supplied.units:
+		var unit: Dictionary = supplied.units[raw_id]
+		var profile: Dictionary = game.data.counters.get(str(unit.get("ref", "")), {}).get("definition", {})
+		if str(profile.get("type", "")) == "Cav Div" and str(unit.get("hex", "")) == "C39.17":
+			cav_ids.append(str(raw_id))
+			if cav_ids.size() == 2:
+				break
+	var existing_dead: Array = supplied.get("deadPile", []) if supplied.get("deadPile") is Array else []
+	existing_dead.append({"id": "existing-dead", "ref": "sentinel"})
+	supplied["deadPile"] = existing_dead
+	var regiment_rows: Array = baseline.get("germanRegiments", []) if baseline.get("germanRegiments") is Array else []
+	var regiment_id := str((regiment_rows[0] as Dictionary).get("id", "")) if not regiment_rows.is_empty() else ""
+	var regiment_unit: Dictionary = supplied.units.get(regiment_id, {}) if supplied.units.get(regiment_id) is Dictionary else {}
+	regiment_unit["stepsLost"] = 2
+	regiment_unit.erase("steps")
+	supplied["kind"] = "playing"
+	supplied["cursor"] = Phase.player_turn_start("soviet")
+	supplied["cursor"]["phase"] = Phase.SUPPLY
+	supplied["supplyPhase"] = {"pending": {"kind": "attrition", "hex": "C39.17", "units": cav_ids, "losses": 8}}
+	var losses := {}
+	for cid: Variant in cav_ids:
+		losses[str(cid)] = 4
+	var assigned: Dictionary = TfbMatch.apply(supplied, "soviet", {"type": "supply-assign", "losses": losses}, game)
+	var dead_ids: Array = []
+	for entry: Variant in supplied.get("deadPile", []):
+		if entry is Dictionary:
+			dead_ids.append(str((entry as Dictionary).get("id", "")))
+	expect.call(assigned.ok and cav_ids.size() == 2 and dead_ids.has("existing-dead")
+		and dead_ids.has(cav_ids[0]) and dead_ids.has(cav_ids[1])
+		and not supplied.has("supplyDeadPile"),
+		"剧本 5 终局 · 断补消灭骑兵师并入通规 deadPile 且保留既有阵亡单位")
+	TfbMatch._settle_terminal(supplied, game)
+	var supplied_scored: Dictionary = supplied.get("victory", {}) if supplied.get("victory") is Dictionary else {}
+	var supplied_facts: Dictionary = supplied_scored.get("facts", {}) if supplied_scored.get("facts") is Dictionary else {}
+	expect.call(str(supplied.get("outcome", "")) == "axis"
+		and float(supplied_scored.get("sovietVP", -1.0)) == 1.0
+		and float(supplied_scored.get("axisVP", -1.0)) == 2.0
+		and int(supplied_facts.get("cavalryDivisionsDestroyed", 0)) == 2,
+		"剧本 5 终局 · 断补消灭两个骑兵师计入轴心 1 分并判德军胜")
+
 
 static func _move_printed(session: RefCounted, ref: String, mobility: String, outside: String,
 		expect: Callable) -> void:
