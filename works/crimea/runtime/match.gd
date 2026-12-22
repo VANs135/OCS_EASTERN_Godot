@@ -50,6 +50,11 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	return Result.success(game)
 
 
+static func standard_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var ctx := _standard_context(state, side, game)
+	return StandardPhaseActions.options(ctx.state, side, ctx)
+
+
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
@@ -241,10 +246,15 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"unitStats": unit_stats,
 		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),
 		"paymentSources": payment_sources,
+		"canUseSource": func(who: String, unit_hex: String, source_hex: String) -> bool:
+			if not network_cache.has(who):
+				network_cache[who] = _supply_network(state_for_actions, who, game)
+			return network_cache[who].can_use_dump(unit_hex, source_hex, "wheel", ""),
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(_hex: String) -> int:
 			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
-			return int(hh.get(_hex, 0)),
+			var row: Variant = hh.get(_hex, 0)
+			return int((row as Dictionary).get("level", 0)) if row is Dictionary else int(row),
 		"normalizeHex": func(raw: String) -> String: return MapData.normalize_hex(raw),
 		"canAct": func(unit: Dictionary) -> bool:
 			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(

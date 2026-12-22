@@ -12,6 +12,8 @@ const Movement := preload("res://scripts/rules/series/ground_movement.gd")
 var _record: Dictionary
 var _apply: Callable
 var _plan: Callable
+var _adapter: GDScript
+var _game: Dictionary = {}
 
 
 static func open(work_id: String, scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
@@ -29,6 +31,8 @@ static func open(work_id: String, scenario_id: String, seed: int, series_options
 	session._record = opening.value.record
 	session._apply = Callable(adapter, "apply").bind(opening.value)
 	session._plan = Callable(adapter, "plan_movement").bind(opening.value)
+	session._adapter = adapter
+	session._game = opening.value
 	return Result.success(session)
 
 
@@ -79,7 +83,8 @@ func view() -> Dictionary:
 		"movementUnits": state.units.values().filter(
 			func(unit: Dictionary) -> bool: return Movement.available(state, side, unit,
 				str(state.cursor.phase))).duplicate(true),
-		"turn": state.turn, "date": state.date, "state": state.duplicate(true)}
+		"turn": state.turn, "date": state.date, "state": state.duplicate(true),
+		"standardOptions": _adapter.standard_options(state, side, _game) if _adapter != null else {}}
 
 
 func dispatch(request: Dictionary) -> Dictionary:

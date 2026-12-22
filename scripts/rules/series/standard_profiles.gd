@@ -56,6 +56,19 @@ static func definition(profile: Dictionary, extra: Dictionary = {}) -> Dictionar
 	result["antiTank"] = anti_tank_level
 	result["bracketed"] = bool(profile.get("bracketed", false))
 	result["mobilityByFace"] = {"combat": mobility, "move": mobility}
+	var ability: Array = []
+	for raw: Variant in profile.get("abilities", []):
+		if not ability.has(str(raw)):
+			ability.append(str(raw))
+	var idx: Variant = profile.get("indep_category", {})
+	var idx_code := str((idx as Dictionary).get("code", "")) if idx is Dictionary else ""
+	for code: String in [str(profile.get("combat_category", "")), idx_code, str(extra.get("category", ""))]:
+		if code in ["eng", "engineer", "pioneer"] and not ability.has("engineer"):
+			ability.append("engineer")
+	if ability.has("engineer") and not ability.has("engineering"):
+		ability.append("engineering")
+	result["abilities"] = ability
+	result["ability"] = ability.duplicate()
 	return result
 
 
@@ -77,6 +90,16 @@ static func unit(piece: Dictionary, def: Dictionary) -> Dictionary:
 	unit["steps"] = maxi(0, printed_steps - int(unit.get("stepsLost", 0)))
 	unit["bracketed"] = bool(def.get("bracketed", false))
 	unit["combat"] = bool(unit.get("combat", false))
+	unit["kind"] = str(unit.get("kind", "ground"))
+	var abilities: Array = []
+	for source: Variant in [def.get("ability", []), def.get("abilities", []),
+			unit.get("ability", []), unit.get("abilities", [])]:
+		if source is Array:
+			for raw: Variant in (source as Array):
+				if not abilities.has(str(raw)):
+					abilities.append(str(raw))
+	unit["ability"] = abilities.duplicate()
+	unit["abilities"] = abilities.duplicate()
 	unit["attackCapable"] = bool(unit.get("attackCapable", unit.combat))
 	unit["mode"] = mode
 	unit["moveMode"] = mode == "move"

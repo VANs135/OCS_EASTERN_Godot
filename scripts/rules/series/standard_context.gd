@@ -36,7 +36,62 @@ static func combat_state(state: Dictionary, normalize_unit: Callable) -> Diction
 		var row: Variant = units[raw_id]
 		if row is Dictionary:
 			units[raw_id] = normalize_unit.call(str(raw_id), row)
+	## 空军算子按通规统一放进 units（kind=aircraft），供整备/空投/铁路等通规规划器共用。
+	var aircraft: Dictionary = work.get("aircraft", {}) if work.get("aircraft") is Dictionary else {}
+	for raw_id: Variant in aircraft.keys():
+		var piece: Variant = aircraft[raw_id]
+		if piece is Dictionary:
+			var plane: Dictionary = normalize_unit.call(str(raw_id), piece)
+			plane["kind"] = "aircraft"
+			plane["combat"] = false
+			plane["hex"] = str(plane.get("hex", plane.get("base", "")))
+			units[str(raw_id)] = plane
+	var off_map: Variant = work.get("airOffMap", [])
+	if off_map is Array:
+		for piece: Variant in off_map:
+			if not (piece is Dictionary):
+				continue
+			var plane_id := str((piece as Dictionary).get("id", ""))
+			if plane_id == "":
+				continue
+			var plane: Dictionary = normalize_unit.call(plane_id, piece)
+			plane["kind"] = "aircraft"
+			plane["combat"] = false
+			plane["hex"] = ""
+			if not units.has(plane_id):
+				units[plane_id] = plane
+	elif off_map is Dictionary:
+		for raw_id: Variant in off_map.keys():
+			var piece: Variant = off_map[raw_id]
+			if piece is Dictionary:
+				var plane: Dictionary = normalize_unit.call(str(raw_id), piece)
+				plane["kind"] = "aircraft"
+				plane["combat"] = false
+				plane["hex"] = ""
+				if not units.has(str(raw_id)):
+					units[str(raw_id)] = plane
 	work["units"] = units
+	## 开局印值基地转为通规 airBases 表（每格一条），已有运行期基地优先。
+	if not (work.get("airBases") is Array) or (work.get("airBases", []) as Array).is_empty():
+		var bases: Array = []
+		var opening: Variant = work.get("openingAirbases", {})
+		if opening is Dictionary:
+			for raw_hex: Variant in (opening as Dictionary).keys():
+				var row: Variant = (opening as Dictionary)[raw_hex]
+				if row is Dictionary:
+					bases.append({"hex": str(raw_hex), "side": str((row as Dictionary).get("side", "")),
+						"level": maxi(1, int((row as Dictionary).get("level", 1)))})
+		work["airBases"] = bases
+	if not (work.get("refittedBases") is Dictionary):
+		work["refittedBases"] = {}
+	if not (work.get("airBaseLedger") is Dictionary):
+		work["airBaseLedger"] = {}
+	if not (work.get("hedgehogs") is Dictionary):
+		work["hedgehogs"] = {}
+	if not (work.get("hedgehogLedger") is Dictionary):
+		work["hedgehogLedger"] = {}
+	if not (work.get("dumpBlowAttempts") is Dictionary):
+		work["dumpBlowAttempts"] = {}
 	return work
 
 

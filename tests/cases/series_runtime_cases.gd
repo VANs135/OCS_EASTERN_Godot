@@ -362,6 +362,134 @@ static func _standard_actions(expect: Callable) -> void:
 		expect.call(preview.ok and state.get("combatPreview", {}).get("attack", 0) > 0,
 			"%s · 战斗预览走通规战斗规划器并写入窗口摘要 %s" % [str(item[3]),
 			preview.get("errorMessage", "")])
+		# §15.1 空军基地整备（有图上飞机时）
+		var planes: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+		if not planes.is_empty():
+			var plane_id := str(planes.keys()[0])
+			var plane: Dictionary = planes[plane_id]
+			plane["active"] = false
+			state.cursor["phase"] = Phase.AIRCRAFT_REFIT
+			state.cursor["phasing"] = str(plane.get("side", "axis"))
+			var refit: Dictionary = adapter.apply(state, str(plane.get("side", "axis")),
+				{"type": "air-refit", "baseHex": str(plane.get("hex", "")),
+					"aircraftIds": [plane_id]}, game)
+			expect.call(refit.ok and bool(state.aircraft[plane_id].get("active", false)),
+				"%s · 空军整备走通规规划器并回写飞机激活 %s" % [str(item[3]),
+				refit.get("errorMessage", "")])
+		# §6.x 补给站销毁（移动阶段）
+		state.cursor["phase"] = Phase.MOVEMENT
+		state.cursor["phasing"] = "axis"
+		var first_axis_hex := ""
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("side", "")) == "axis" and str(unit.get("hex", "")) != "" \
+					and unit.get("combat", false):
+				first_axis_hex = str(unit.hex)
+				break
+		state["dumps"] = {"probe_dump": {"side": "axis", "location": "hex",
+			"hex": first_axis_hex, "tokens": 8}}
+		var blow: Dictionary = adapter.apply(state, "axis",
+			{"type": "dump-blow", "dumpId": "probe_dump", "die": 6}, game)
+		expect.call(blow.ok and int(state.dumps.probe_dump.tokens) == 0,
+			"%s · 补给站销毁走通规规划器并扣减等价物 %s" % [str(item[3]),
+			blow.get("errorMessage", "")])
+		# §12.5c 单枚供油（移动阶段）
+		var fuel_id := ""
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("side", "")) == "axis" and unit.get("combat", false) \
+					and str(unit.get("hex", "")) != "":
+				fuel_id = str(raw_id)
+				break
+		if fuel_id != "":
+			state.spent = {}
+			state.dumps.probe_dump.tokens = 8
+			var fuel_unit: Dictionary = state.units[fuel_id]
+			fuel_unit["mobility"] = "tracked"
+			fuel_unit["fueled"] = false
+			state.dumps.probe_dump.hex = str(fuel_unit.hex)
+			var fuel: Dictionary = adapter.apply(state, "axis",
+				{"type": "fuel-unit", "unitId": fuel_id, "source": "probe_dump"}, game)
+			expect.call(fuel.ok and bool(state.units[fuel_id].get("fueled", false)),
+				"%s · 单枚供油走通规规划器并记油 %s" % [str(item[3]),
+				fuel.get("errorMessage", "")])
+		# §13.8 环形工事 / 机场施工（用工程兵定义验证）
+		var defs: Dictionary = adapter._standard_definitions(game)
+		var eng_def := ""
+		for raw_def: Variant in defs:
+			if (defs[raw_def].get("abilities", []) as Array).has("engineer"):
+				eng_def = str(raw_def)
+				break
+		var eng_id := ""
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("side", "")) == "axis" and unit.get("combat", false) \
+					and str(unit.get("hex", "")) != "":
+				eng_id = str(raw_id)
+				if str(item[0]) == "tfb":
+					unit["ref"] = eng_def
+				else:
+					unit["definitionId"] = eng_def
+				unit["mode"] = "combat"
+				unit["moveMode"] = false
+				break
+		if eng_id != "" and eng_def != "":
+			var eng_hex := str(state.units[eng_id].hex)
+			state["spent"] = {}
+			state["hedgehogs"] = {}
+			state["hedgehogLedger"] = {}
+			state.dumps = {"probe_dump": {"side": "axis", "location": "hex",
+				"hex": eng_hex, "tokens": 16}}
+			var hedgehog: Dictionary = adapter.apply(state, "axis",
+				{"type": "hedgehog-work", "hex": eng_hex, "operation": "build"}, game)
+			expect.call(hedgehog.ok \
+				and state.get("hedgehogs", {}).get(eng_hex, {}).get("level", 0) >= 1,
+				"%s · 环形工事施工走通规规划器 %s" % [str(item[3]),
+				hedgehog.get("errorMessage", "")])
+			state["spent"] = {}
+			state["airBases"] = []
+			state["openingAirbases"] = {}
+			state["airBaseLedger"] = {}
+			state.dumps.probe_dump.tokens = 16
+			var airbase: Dictionary = adapter.apply(state, "axis",
+				{"type": "airbase-work", "hex": eng_hex, "operation": "build"}, game)
+			var built_base := false
+			for raw_base: Variant in state.get("airBases", []):
+				if raw_base is Dictionary and str((raw_base as Dictionary).get("hex", "")) == eng_hex \
+						and int((raw_base as Dictionary).get("level", 0)) >= 1:
+					built_base = true
+					break
+			expect.call(airbase.ok and built_base,
+				"%s · 空军基地施工走通规规划器 %s" % [str(item[3]),
+				airbase.get("errorMessage", "")])
+		# §14.10 空投计划登记 / 取消
+		state.cursor["phase"] = Phase.AIRCRAFT_REFIT
+		state.cursor["phasing"] = "axis"
+		var drop_unit := ""
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("side", "")) == "axis" and unit.get("combat", false) \
+					and str(unit.get("hex", "")) != "":
+				drop_unit = str(raw_id)
+				break
+		var drop_target := ""
+		if drop_unit != "":
+			for raw_neighbor: Variant in board.neighbors.get(str(state.units[drop_unit].hex), []):
+				if board.inPlay.call(str(raw_neighbor)):
+					drop_target = str(raw_neighbor)
+					break
+		if drop_unit != "" and drop_target != "":
+			state.erase("airDropPlans")
+			var plan: Dictionary = adapter.apply(state, "axis",
+				{"type": "airdrop-plan", "unitId": drop_unit, "target": drop_target}, game)
+			expect.call(plan.ok, "%s · 空投计划登记走通规动作 %s" % [str(item[3]),
+				plan.get("errorMessage", "")])
+			var cancel: Dictionary = adapter.apply(state, "axis",
+				{"type": "airdrop-cancel", "unitId": drop_unit}, game)
+			var left := (state.get("airDropPlans", {}).get("axis", []) as Array).size() \
+				if state.get("airDropPlans", {}) is Dictionary else 0
+			expect.call(cancel.ok and left == 0,
+				"%s · 空投计划取消走通规动作 %s" % [str(item[3]), cancel.get("errorMessage", "")])
 
 
 static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:

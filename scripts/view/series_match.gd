@@ -286,24 +286,32 @@ func standard_controls(view: Dictionary) -> void:
 				send_action({"type": "choose-opening-first", "choice": "first"}))
 			add_button(row, "%s先行动" % str(SIDE_LABELS.get(other, "")), func() -> void:
 				send_action({"type": "choose-opening-first", "choice": "second"}))
-		PhaseNames.AIRCRAFT_REFIT, PhaseNames.REINFORCEMENT:
+		PhaseNames.AIRCRAFT_REFIT:
+			_air_refit_controls(view)
+			var row := add_row("阶段操作")
+			add_button(row, "完成%s" % _stage_label(str(view.get("phase", ""))), func() -> void:
+				send_action({"type": "complete-phase"}))
+		PhaseNames.REINFORCEMENT:
 			var row := add_row("阶段操作")
 			add_button(row, "完成%s" % _stage_label(str(view.get("phase", ""))), func() -> void:
 				send_action({"type": "complete-phase"}))
 		PhaseNames.MOVEMENT:
 			_movement_controls(view, "结束移动，进入补给")
 			_mode_controls(view)
+			_common_controls(view, true)
 		PhaseNames.SUPPLY:
 			_supply_controls(view)
 		PhaseNames.REACTION:
 			_standard_pending_controls(view)
 			_movement_controls(view, "结束反应，进入战斗")
+			_common_controls(view, false)
 			_combat_controls(view, true)
 			_barrage_controls(view)
 		PhaseNames.COMBAT, PhaseNames.EXPLOITATION:
 			_standard_pending_controls(view)
 			if str(view.get("phase", "")) == PhaseNames.EXPLOITATION:
 				_movement_controls(view, "结束进击，进入清理")
+				_common_controls(view, false)
 			_combat_controls(view, false)
 			_barrage_controls(view)
 		PhaseNames.CLEANUP:
@@ -311,6 +319,87 @@ func standard_controls(view: Dictionary) -> void:
 			var end_row := add_row("清理阶段")
 			add_button(end_row, "结束清理，交接回合", func() -> void:
 				send_action({"type": "complete-phase"}))
+
+
+func _air_refit_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var refit: Array = options.get("airRefit", []) if options.get("airRefit") is Array else []
+	if not refit.is_empty():
+		var row := add_row("空军整备")
+		var pick := add_options(row, refit.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
+		add_button(row, "整备所选", func() -> void:
+			if pick.selected < 0 or pick.selected >= refit.size():
+				return
+			var entry: Dictionary = refit[pick.selected]
+			var action := {"type": "air-refit", "aircraftIds": entry.get("aircraftIds", [])}
+			if bool(entry.get("box", false)):
+				action["box"] = true
+			else:
+				action["baseHex"] = str(entry.get("baseHex", ""))
+			send_action(action))
+	var plans: Array = options.get("airdropPlans", []) if options.get("airdropPlans") is Array else []
+	for raw: Variant in plans:
+		if not (raw is Dictionary):
+			continue
+		var plan: Dictionary = raw
+		var plan_row := add_row("空投计划 %s → %s" % [
+			str(plan.get("unitId", "")), str(plan.get("target", ""))])
+		add_button(plan_row, "取消", func() -> void:
+			send_action({"type": "airdrop-cancel", "unitId": str(plan.get("unitId", ""))}))
+		add_button(plan_row, "推迟", func() -> void:
+			send_action({"type": "airdrop-delay", "unitId": str(plan.get("unitId", ""))}))
+
+
+## 通规外围动作（补给站销毁 / 工程兵筑垒与机场施工）；选项由 L1 规划器给出。
+func _common_controls(view: Dictionary, include_work: bool) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var blows: Array = options.get("dumpBlows", []) if options.get("dumpBlows") is Array else []
+	if not blows.is_empty():
+		var blow_row := add_row("补给站销毁")
+		var pick := add_options(blow_row, blows.map(func(entry: Dictionary) -> String:
+			return "%s  %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]))
+		add_button(blow_row, "销毁所选", func() -> void:
+			if pick.selected < 0 or pick.selected >= blows.size():
+				return
+			send_action({"type": "dump-blow", "dumpId": str(blows[pick.selected].get("id", ""))}))
+	if not include_work:
+		return
+	var fuels: Array = options.get("fuelUnits", []) if options.get("fuelUnits") is Array else []
+	var fuel_choices: Array = []
+	for raw_fuel: Variant in fuels:
+		if not (raw_fuel is Dictionary):
+			continue
+		var fuel_unit: Dictionary = raw_fuel
+		for raw_source: Variant in fuel_unit.get("sources", []):
+			if raw_source is Dictionary:
+				fuel_choices.append({"unitId": str(fuel_unit.get("unitId", "")),
+					"source": str((raw_source as Dictionary).get("id", "")),
+					"label": "%s ← %s %s" % [str(fuel_unit.get("label", "")),
+						str((raw_source as Dictionary).get("hex", "")),
+						str((raw_source as Dictionary).get("id", ""))]})
+	if not fuel_choices.is_empty():
+		var fuel_row := add_row("单枚供油")
+		var pick_fuel := add_options(fuel_row, fuel_choices.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
+		add_button(fuel_row, "供油", func() -> void:
+			if pick_fuel.selected < 0 or pick_fuel.selected >= fuel_choices.size():
+				return
+			var entry: Dictionary = fuel_choices[pick_fuel.selected]
+			send_action({"type": "fuel-unit", "unitId": str(entry.get("unitId", "")),
+				"source": str(entry.get("source", ""))}))
+	var work: Array = options.get("work", []) if options.get("work") is Array else []
+	if work.is_empty():
+		return
+	var work_row := add_row("工程作业")
+	var pick_work := add_options(work_row, work.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
+	add_button(work_row, "执行施工", func() -> void:
+		if pick_work.selected < 0 or pick_work.selected >= work.size():
+			return
+		var entry: Dictionary = work[pick_work.selected]
+		send_action({"type": str(entry.get("type", "")), "hex": str(entry.get("hex", "")),
+			"operation": str(entry.get("operation", ""))}))
 
 
 func _supply_controls(view: Dictionary) -> void:

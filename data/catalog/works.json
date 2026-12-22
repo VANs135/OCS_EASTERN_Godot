@@ -404,7 +404,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
-          "note": "可试跑初设、苏军首批补给和补员，以及普通地面移动，直到首个补给阶段。"
+          "note": "可试跑初设、全阶段推进、翻面/预备释放、移动/补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事与机场施工等通规动作。"
         },
         {
           "scenarioId": "06-gomel-kiev-offensive",
@@ -496,7 +496,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
-          "note": "可试跑飞机与补给布设、选择先手及普通地面移动，直到首个补给阶段。"
+          "note": "可试跑初设、选择先手、全阶段推进、补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事与机场施工等通规动作。"
         },
         {
           "scenarioId": "04-sturgeon-catch",

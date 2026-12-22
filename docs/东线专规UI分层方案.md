@@ -258,3 +258,12 @@ UiView.modules.<module_id>:
   - 共享 UI `scripts/view/series_match.gd` 补齐通规阶段控件：移动阶段开拔前翻面/预备释放；反应/战斗/进击阶段战斗预览、攻方补给源选择、掷骰、战果选项损结算、撤退路线选择、战后推进/放弃、炮击预览/开火、炮击延迟损失分配；清理阶段收口；各阶段结束按钮按阶段文案显示。共享 UI 仍不认作品名、不判专规。
   - 用例：`series_runtime_cases.gd` 增加 TFB 与克里米亚全阶段推进断言，以及翻面/战斗预览走通规 L1 的断言（`check_series_runtime.gd` 128/128）。
   - 验证：`check_series_runtime.gd` 128/128、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28、`check-layers.ps1` 通过。
+
+- 2026-12-22：补齐通规外围动作与共享菜单（空军整备、空投计划、单枚供油、补给站销毁、环形工事、空军基地施工）：
+  - `standard_context.gd`：把作品层 `state.aircraft / airOffMap` 归一进通规 `units(kind=aircraft)`，并把 `openingAirbases` 转成通规 `airBases`；补齐 `refittedBases / airBaseLedger / hedgehogLedger / dumpBlowAttempts` 缺省字段。
+  - `standard_profiles.gd`：工程能力从 `combat_category / indep_category` 归一到 `ability / abilities`，且单位已有空数组时也会按定义刷新，避免归一过的旧单位丢工兵能力。
+  - `standard_phase_actions.gd`：新增 `air-refit / airdrop-plan / airdrop-cancel / airdrop-delay / airbase-work / hedgehog-work / dump-blow / fuel-unit` 调度；飞机 patch 写回 `state.aircraft / airOffMap`，其它仍经 `ActionSupport`；新增 `options()` 由 L1 规划器产出共享 UI 菜单（空军整备/空投计划/补给站销毁/单枚供油/工程作业），共享 UI 不判规则。
+  - `series_session.gd` 的 `view()` 透出 `standardOptions`；TFB/克里米亚仅各加一个 `standard_options()` 薄适配，并在通规上下文补 `canUseSource` 网络可达回调（燃料/工事取款共用）。
+  - 共享 UI `series_match.gd` 在空军整备、移动、反应、进击阶段渲染上述通规菜单；无合法选项时不渲染空按钮。
+  - 用例：`series_runtime_cases.gd` 增加两作空军整备、空投计划/取消、补给站销毁、单枚供油、环形工事、空军基地施工断言（`check_series_runtime.gd` 141/141）。
+  - 验证：`check_series_runtime.gd` 141/141、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28、`check-layers.ps1`、`tools/check-series-ui.ps1`、`tools/check-work-ui.ps1`、`tools/check-entry-gate.ps1` 通过。
