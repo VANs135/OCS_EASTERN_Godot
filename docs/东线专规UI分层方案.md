@@ -246,3 +246,8 @@ UiView.modules.<module_id>:
   - `scripts/view/series_match_board.gd` 删除内置地形色表，只消费作品层投影的 `hexOrientation` 与每格 `fill`；按声明朝向绘制六角格（flat-top 首顶点 0° 起、pointy-top -90° 起），修复与 TFB/克里米亚 flat-top 中心点阵错位。
   - `works/tfb/view/match_ui.gd`、`works/crimea/view/match_ui.gd` 各自维护本地图地形色表并投影 `hexOrientation: "flat-top"` 与逐格 `fill`：TFB 补 `Heavy Woods`，克里米亚补 `Sivash`、`Spit`（含 `Kerch Strait` 等全量本地地形）；具体地图几何/配色不再进入共享盘面。
   - `tools/check-entry-gate.ps1` 增加作品层对局插件必须投影 `hexOrientation` 与 `fill`、共享盘面不得写死作品名或内置 `TERRAIN_FILL` 的检查；`tests/cases/series_match_cases.gd` 补充 flat-top/pointy-top 顶点角、盘面消费朝向与填色、Sivash/Heavy Woods 色表覆盖及共享盘面边界断言。
+- 2026-12-22：TFB/克里米亚接通补给阶段与共享补给 UI：
+  - 新增通规共享状态桥 `scripts/rules/series/supply_phase_state.gd`（从规划器目录拆出，只做扁平作品状态与 L1 `SupplyActions` 的适配写入，不认作品名、不判专规）；提供 open/choose/assign/recover/forage/finish/context，`_refresh` 在有待处理步损时清空断补组，`canClose` 仅在 pending/groups/recovery 全空时为真，并清理临时字段。
+  - TFB `works/tfb/runtime/match.gd` 与克里米亚 `works/crimea/runtime/match.gd` 接入补给阶段：移动结束进入首个补给阶段、处理断补组/付款/步损/储备恢复/就地取给并收口进入 reaction；TFB 按 3.3a 区分普通 HQ 投送范围（正面印值）与方面军 HQ 10 格指挥半径（方面军 HQ 不入普通投送、不参与断补评估），克里米亚按 34 列轨距、道路/铁路桥与补给源/图上锚点构建追溯网络。后续阶段仍返回 `phase-unwired`。
+  - 共享 UI `scripts/view/series_match.gd` 新增 `_supply_controls(view)` 并接入 `PhaseNames.SUPPLY`，只消费 `view.state.supplySummary`，不判规则、不含作品名；摘要为空时不生成控件。
+  - 验证：`check_series_runtime.gd` 112/112、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`run_current_regression.gd` 472/472；`check-series-ui`（12 文件）、`check-work-ui`（35 文件）、`check-entry-gate`、`check-scenarios`、`check-actions`（22 个规划器）、`check-master-discipline`、`check-judgements`（296 条零引用全在白名单）全部通过。全量 `tests/runner.gd` 未在本轮重跑。

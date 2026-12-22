@@ -292,6 +292,104 @@ func standard_controls(view: Dictionary) -> void:
 				send_action({"type": "complete-phase"}))
 		PhaseNames.MOVEMENT:
 			_movement_controls(view)
+		PhaseNames.SUPPLY:
+			_supply_controls(view)
+
+
+func _supply_controls(view: Dictionary) -> void:
+	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
+	var summary: Dictionary = state.get("supplySummary", {}) if state.get("supplySummary") is Dictionary else {}
+	if summary.is_empty():
+		return
+	var assess: Dictionary = summary.get("assess", {}) if summary.get("assess") is Dictionary else {}
+	add_text("补给：在补给 %d · 可由补给源供养 %d · 断补 %d" % [
+		int(assess.get("inSupply", 0)), int(assess.get("canEat", 0)),
+		int(assess.get("outOfSupply", 0))], Style32.DIM, 13)
+	var recovery: Array = summary.get("recovery", []) if summary.get("recovery") is Array else []
+	if not recovery.is_empty():
+		var level_labels := {"low": "Low", "exhausted": "Exhausted"}
+		for raw_duty: Variant in recovery:
+			if raw_duty is Dictionary:
+				var duty: Dictionary = raw_duty
+				add_text("%s @ %s · %s · 需 %dT" % [str(duty.get("name", duty.get("unitId", ""))),
+					str(duty.get("hex", "")), str(level_labels.get(str(duty.get("level", "")),
+					str(duty.get("level", "")))), int(duty.get("fullCost", 0))], Style32.TEXT, 13)
+		var recover_row := add_row("储备恢复")
+		add_button(recover_row, "结算储备恢复", func() -> void:
+			send_action({"type": "supply-recover"}))
+	var groups: Array = summary.get("groups", []) if summary.get("groups") is Array else []
+	for raw_group: Variant in groups:
+		if not raw_group is Dictionary:
+			continue
+		var group: Dictionary = raw_group
+		var hex := str(group.get("hex", ""))
+		var unit_ids: Array = group.get("unitIds", []) if group.get("unitIds") is Array else []
+		var row := add_row("%s · %d 单位 · 需 %dT" % [hex, unit_ids.size(), int(group.get("cost", 0))])
+		var payments: Array = group.get("payments", []) if group.get("payments") is Array else []
+		if payments.is_empty():
+			add_button(row, "掷断补骰", func() -> void:
+				send_action({"type": "supply-choose", "hex": hex, "source": ""}))
+		else:
+			var display: Array = ["按断补表掷骰"]
+			var source_ids: Array = [""]
+			for raw_payment: Variant in payments:
+				if not raw_payment is Dictionary:
+					continue
+				var payment: Dictionary = raw_payment
+				display.append("%s · 余 %dT · 需 %dT" % [str(payment.get("hex", "")),
+					int(payment.get("tokens", 0)), int(payment.get("cost", 0))])
+				source_ids.append(str(payment.get("id", "")))
+			var options := add_options(row, display)
+			add_button(row, "处理该堆", func() -> void:
+				var index := options.selected
+				var source := str(source_ids[index]) if index >= 0 and index < source_ids.size() else ""
+				send_action({"type": "supply-choose", "hex": hex, "source": source}))
+	var pending: Dictionary = summary.get("pending", {}) if summary.get("pending") is Dictionary else {}
+	if not pending.is_empty():
+		var dice_text := ""
+		var dice: Array = pending.get("dice", []) if pending.get("dice") is Array else []
+		for raw_die: Variant in dice:
+			if not dice_text.is_empty():
+				dice_text += "·"
+			dice_text += str(raw_die)
+		add_text("断补损耗 %s · 骰 %s · 需 %d 步" % [str(pending.get("hex", "")), dice_text,
+			int(pending.get("losses", 0))], Style32.TEXT, 14)
+		var unit_rows: Array = pending.get("units", []) if pending.get("units") is Array else []
+		var spins := {}
+		for raw_unit: Variant in unit_rows:
+			if not raw_unit is Dictionary:
+				continue
+			var piece: Dictionary = raw_unit
+			var unit_id := str(piece.get("id", ""))
+			var spin_row := add_row("%s（%d 步）" % [str(piece.get("name", unit_id)), int(piece.get("steps", 0))])
+			var spin := SpinBox.new()
+			spin.min_value = 0
+			spin.max_value = maxi(0, int(piece.get("steps", 0)))
+			spin.step = 1
+			spin.value = 0
+			spin.custom_minimum_size.x = 84
+			spin_row.add_child(spin)
+			spins[unit_id] = spin
+		var assign_row := add_row("步损分配")
+		add_button(assign_row, "确认分配", func() -> void:
+			var losses := {}
+			for unit_id: Variant in spins:
+				losses[str(unit_id)] = int((spins[unit_id] as SpinBox).value)
+			send_action({"type": "supply-assign", "losses": losses}))
+	var forage: Array = summary.get("forage", []) if summary.get("forage") is Array else []
+	for raw_choice: Variant in forage:
+		if not raw_choice is Dictionary:
+			continue
+		var choice: Dictionary = raw_choice
+		var hq_id := str(choice.get("hqId", ""))
+		var unit_ids: Array = choice.get("unitIds", []) if choice.get("unitIds") is Array else []
+		var forage_row := add_row("%s · %s" % [str(choice.get("name", hq_id)), str(choice.get("hex", ""))])
+		add_button(forage_row, "花 1 缓存供 %d 单位" % unit_ids.size(), func() -> void:
+			send_action({"type": "supply-forage", "hqId": hq_id}))
+	if bool(summary.get("canClose", false)):
+		var end_row := add_row("补给阶段")
+		add_button(end_row, "结束补给，进入反应", func() -> void:
+			send_action({"type": "complete-phase"}))
 
 
 func _movement_controls(view: Dictionary) -> void:

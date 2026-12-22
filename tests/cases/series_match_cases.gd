@@ -23,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	_open_scene(expect, compare, "03-eviction-notice", "soviet")
 	_optional_rules_lock(expect)
 	_l2_skips_empty_sections(expect)
+	_supply_controls_contract(expect)
 
 
 static func _shared_scene_boundary(expect: Callable) -> void:
@@ -171,6 +172,91 @@ static func _optional_rules_lock(expect: Callable) -> void:
 			expect.call(not label.contains(banned),
 				"进入对局后不提供可选规则开关：%s" % label)
 	scene.queue_free()
+
+
+static func _supply_controls_contract(expect: Callable) -> void:
+	var source := FileAccess.get_file_as_string("res://scripts/view/series_match.gd")
+	expect.call(source.contains("supplySummary") and not source.contains("supplyPhase"),
+		"共享补给 UI 只消费运行时摘要，不直接判断补给规则")
+	var entry := WorksCatalog.scenario("05-partisan-army")
+	var scene: Control = MatchScene.new()
+	scene.request_override = OpeningRequest.make(entry, "solo", "axis", 1977)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(scene)
+	scene._ready()
+	if scene.session() == null:
+		expect.call(false, "共享补给 UI 契约需先打开 TFB 会话")
+		scene.queue_free()
+		return
+	var group_view := {"phase": "supply", "state": {"supplySummary": {
+		"assess": {"inSupply": 3, "canEat": 4, "outOfSupply": 2},
+		"groups": [
+			{"hex": "C38.16", "unitIds": ["u1", "u2"], "cost": 3,
+				"payments": [{"id": "soviet:hex:C38.16", "hex": "C38.16", "tokens": 12, "cost": 3}]},
+			{"hex": "C39.17", "unitIds": ["u3"], "cost": 1, "payments": []},
+		],
+		"recovery": [], "pending": {}, "forage": [], "canClose": false,
+	}}}
+	_clear_scene_content(scene)
+	scene._supply_controls(group_view)
+	var labels: Array = []
+	_collect_labels(scene.content(), labels)
+	expect.call(labels.has("补给：在补给 3 · 可由补给源供养 4 · 断补 2"), "共享补给 UI 显示三类补给计数")
+	expect.call(labels.has("C38.16 · 2 单位 · 需 3T") and labels.has("C39.17 · 1 单位 · 需 1T"),
+		"共享补给 UI 逐堆显示断补堆叠")
+	var buttons: Array = []
+	_collect_buttons(scene.content(), buttons)
+	expect.call(buttons.has("处理该堆") and buttons.has("掷断补骰"), "共享补给 UI 区分有付款来源与需掷骰的堆叠")
+	expect.call(not buttons.has("结束补给，进入反应"), "共享补给 UI 未结算完不显示结束补给")
+	var option_count := _option_item_count(scene.content())
+	expect.call(option_count == 2, "共享补给 UI 的付款来源列表含掷骰与补给堆选项")
+	_clear_scene_content(scene)
+	scene._supply_controls({"phase": "supply", "state": {"supplySummary": {
+		"assess": {"inSupply": 3, "canEat": 4, "outOfSupply": 2},
+		"groups": [], "recovery": [], "forage": [], "canClose": false,
+		"pending": {"hex": "C39.17", "dice": [5, 2], "losses": 2,
+			"units": [{"id": "u1", "name": "第1团", "steps": 4}, {"id": "u2", "name": "第2团", "steps": 1}]},
+	}}})
+	labels.clear()
+	_collect_labels(scene.content(), labels)
+	buttons.clear()
+	_collect_buttons(scene.content(), buttons)
+	expect.call(labels.has("断补损耗 C39.17 · 骰 5·2 · 需 2 步"), "共享补给 UI 显示断补骰与所需步损")
+	expect.call(buttons.has("确认分配") and not buttons.has("处理该堆"),
+		"共享补给 UI 在步损分配期间只显示分配操作")
+	var spins := 0
+	for child: Node in scene.content().get_children():
+		for grandchild: Node in child.get_children():
+			if grandchild is SpinBox:
+				spins += 1
+	expect.call(spins == 2, "共享补给 UI 为待分配步损的单位提供步数输入")
+	_clear_scene_content(scene)
+	scene._supply_controls({"phase": "supply", "state": {}})
+	expect.call(scene.content().get_child_count() == 0, "未接通补给的作品不显示空补给控件")
+	_clear_scene_content(scene)
+	scene._supply_controls({"phase": "supply", "state": {"supplySummary": {
+		"assess": {"inSupply": 1, "canEat": 0, "outOfSupply": 0},
+		"groups": [], "recovery": [], "pending": {}, "forage": [], "canClose": true,
+	}}})
+	buttons.clear()
+	_collect_buttons(scene.content(), buttons)
+	expect.call(buttons.has("结束补给，进入反应"), "共享补给 UI 结算完成后提供结束补给")
+	scene.queue_free()
+
+
+static func _clear_scene_content(scene: Control) -> void:
+	for child: Node in scene.content().get_children():
+		child.free()
+
+
+static func _option_item_count(node: Node) -> int:
+	if node is OptionButton:
+		return (node as OptionButton).item_count
+	for child: Node in node.get_children():
+		var count := _option_item_count(child)
+		if count > 0:
+			return count
+	return 0
 
 
 static func _collect_buttons(node: Node, labels: Array) -> void:

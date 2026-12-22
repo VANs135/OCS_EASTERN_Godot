@@ -79,7 +79,93 @@ static func _tfb(expect: Callable) -> void:
 	_move_printed(session, "Sov 6.Gd Cav 13 Gd Cav Div", "leg", "C49.17", expect)
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.SUPPLY,
 		"TFB · 疏解后经通规进入补给")
-	expect.call(not _send(session, "complete-phase").ok, "TFB · 待接的补给不会被跳过")
+	var summary: Dictionary = session.view().state.get("supplySummary", {})
+	expect.call(not summary.is_empty() and not (summary.get("groups", []) as Array).is_empty()
+		and not bool(summary.get("canClose", true)),
+		"TFB · 补给阶段生成断补堆叠摘要且不能直接跳过")
+	var initial_assess: Dictionary = summary.get("assess", {}) if summary.get("assess") is Dictionary else {}
+	expect.call(int(initial_assess.get("inSupply", 0)) > 0 and int(initial_assess.get("outOfSupply", 0)) >= 3,
+		"TFB · 方面军指挥半径使正规部队在补给中，敌后游击队断补")
+	_tfb_supply_payment_bridge(expect, session.view().state)
+	var paid := false
+	var guard := 0
+	while not bool((session.view().state.get("supplySummary", {}) as Dictionary).get("canClose", false)) \
+			and guard < 120:
+		guard += 1
+		summary = session.view().state.get("supplySummary", {})
+		var pending: Dictionary = summary.get("pending", {}) if summary.get("pending") is Dictionary else {}
+		if not pending.is_empty():
+			var losses := {}
+			var need := int(pending.get("losses", 0))
+			for raw_row: Variant in pending.get("units", []):
+				if need <= 0:
+					break
+				var piece: Dictionary = raw_row
+				var take: int = mini(need, int(piece.get("steps", 0)))
+				if take > 0:
+					losses[str(piece.get("id", ""))] = take
+					need -= take
+			if not _send(session, "supply-assign", {"losses": losses}).ok:
+				break
+			continue
+		var groups: Array = summary.get("groups", []) if summary.get("groups") is Array else []
+		if groups.is_empty():
+			break
+		var group: Dictionary = groups[0]
+		var payments: Array = group.get("payments", []) if group.get("payments") is Array else []
+		var source := str((payments[0] as Dictionary).get("id", "")) if not payments.is_empty() else ""
+		if not _send(session, "supply-choose", {"hex": str(group.get("hex", "")), "source": source}).ok:
+			break
+		if not source.is_empty():
+			paid = true
+	var decisions: Dictionary = session.view().state.get("supplyPhase", {}).get("supplyDecisions", {})
+	expect.call(not paid and decisions.values().has("cut"),
+		"TFB · 断补游击队按断补骰结算并分配步损")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REACTION
+		and session.view().actor == "axis", "TFB · 处理完断补堆叠后补给结束进入反应")
+	expect.call(_send(session, "complete-phase").get("errorCode") == "tfb:phase-unwired",
+		"TFB · 反应及后续阶段仍未装配")
+
+
+static func _tfb_supply_payment_bridge(expect: Callable, live_state: Dictionary) -> void:
+	var Tfb := preload("res://works/tfb/runtime/match.gd")
+	var SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
+	var opened: Dictionary = Tfb.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · 补给桥接测试可独立装配剧本数据")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = live_state.duplicate(true)
+	for raw_unit: Variant in state.units.values():
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) == "soviet" and str(unit.get("ref", "")) in [
+				"Sov HQ 65th Army", "Sov HQ 70th Army"]:
+			unit["disorganized"] = true
+	var options: Dictionary = Tfb._supply_options(state, "soviet", game)
+	SupplyPhase._refresh(state, "soviet", options)
+	var summary: Dictionary = state.get("supplySummary", {})
+	var groups: Array = summary.get("groups", []) if summary.get("groups") is Array else []
+	var chosen: Dictionary = {}
+	for raw_group: Variant in groups:
+		var group: Dictionary = raw_group
+		var payments: Array = group.get("payments", []) if group.get("payments") is Array else []
+		if not payments.is_empty():
+			chosen = group
+			break
+	expect.call(not chosen.is_empty(), "TFB · 断补堆可由圈内补给堆付款")
+	if chosen.is_empty():
+		return
+	var payment: Dictionary = (chosen.payments as Array)[0]
+	var dump_id := str(payment.get("id", ""))
+	var before := int((state.get("dumps", {}) as Dictionary).get(dump_id, {}).get("tokens", 0))
+	var result: Dictionary = Tfb.apply(state, "soviet",
+		{"type": "supply-choose", "hex": str(chosen.get("hex", "")), "source": dump_id}, game)
+	expect.call(result.ok, "TFB · 补给付款命令经桥接落盘 %s" % result.get("errorMessage", ""))
+	var after := int((state.get("dumps", {}) as Dictionary).get(dump_id, {}).get("tokens", 0))
+	var decisions: Dictionary = state.get("supplyPhase", {}).get("supplyDecisions", {})
+	expect.call(result.ok and after < before and str(decisions.get(str(chosen.get("hex", "")), "")) == "fed",
+		"TFB · 圈内补给堆按累计等价物扣 T 并记为已供养")
+	expect.call(not state.dumps[dump_id].has("id"), "TFB · 补给桥接不向原补给堆写入临时 id")
 
 
 static func _crimea(expect: Callable) -> void:
@@ -140,7 +226,14 @@ static func _crimea(expect: Callable) -> void:
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.SUPPLY
 		and not session.view().state.has("movementFreeFuel"),
 		"克里米亚 · 轴心机动单位免供油移动，随后接入补给阶段")
-	expect.call(not _send(session, "complete-phase").ok, "克里米亚 · 待接的补给不会被跳过")
+	var summary: Dictionary = session.view().state.get("supplySummary", {})
+	expect.call(not summary.is_empty() and int((summary.get("assess", {}) as Dictionary).get("inSupply", 0)) > 0
+		and bool(summary.get("canClose", false)),
+		"克里米亚 · 补给阶段由通规网络评估轴心部队并允许结算")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REACTION
+		and session.view().actor == "soviet", "克里米亚 · 结束补给进入反应")
+	expect.call(_send(session, "complete-phase").get("errorCode") == "crimea:phase-unwired",
+		"克里米亚 · 反应及后续阶段仍未装配")
 
 
 static func _move_printed(session: RefCounted, ref: String, mobility: String, outside: String,

@@ -14,6 +14,8 @@ const Counter := preload("res://scripts/data/counter_movement.gd")
 const Movement := preload("res://scripts/rules/series/ground_movement.gd")
 const GroundMove := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
+const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
+const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
 
 
@@ -53,6 +55,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 			if action.type == "choose-opening-first":
 				return Turn.choose_opening_first(state, side, str(action.get("choice", "")))
 		"playing":
+			if state.cursor.phase == Phase.SUPPLY:
+				return _apply_supply(state, side, action, game)
 			if state.cursor.phase == Phase.MOVEMENT:
 				if action.type == "move-ground":
 					var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
@@ -62,7 +66,12 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 					ActionSupport.apply_patch_to_work(state, planned.value.patch)
 					return Result.success(state)
 				if action.type == "complete-phase":
-					return Movement.finish(state, side)
+					var finished := Movement.finish(state, side)
+					if not finished.ok:
+						return finished
+					if state.cursor.phase == Phase.SUPPLY:
+						return SupplyPhase.open(state, side, _supply_options(state, side, game))
+					return Result.success(state)
 			if action.type == "complete-phase":
 				return _complete_phase(state, side, game)
 	return Result.failure("crimea:command", "当前窗口不能执行该命令")
@@ -149,3 +158,248 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		state.cursor["turn"] = state.turn
 		state["movementFreeFuel"] = state.turn == 1 and side == "axis" and game.runtime.axisFreeMovementFuel
 	return Result.success(state)
+
+
+static func _apply_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var options := _supply_options(state, side, game)
+	match str(action.type):
+		"supply-choose":
+			return SupplyPhase.choose(state, side, MapData.normalize_hex(str(action.get("hex", ""))),
+				str(action.get("source", "")), options)
+		"supply-assign":
+			var raw_losses: Variant = action.get("losses", {})
+			if not raw_losses is Dictionary:
+				return Result.failure("crimea:supply-assign", "步损分配格式无效")
+			var losses := {}
+			for raw_id: Variant in raw_losses:
+				losses[str(raw_id)] = int((raw_losses as Dictionary)[raw_id])
+			return SupplyPhase.assign(state, side, losses, options)
+		"supply-recover":
+			return SupplyPhase.recover(state, side, options)
+		"supply-forage":
+			return SupplyPhase.forage(state, side, str(action.get("hqId", "")), options)
+		"complete-phase":
+			return SupplyPhase.finish(state, side, options)
+	return Result.failure("crimea:supply-command", "当前补给窗口不能执行该命令")
+
+
+static func _supply_options(state: Dictionary, _side: String, game: Dictionary) -> Dictionary:
+	var cache := {}
+	var definitions := _supply_definitions(game)
+	return {
+		"errorNamespace": "crimea",
+		"definitions": definitions,
+		"cache": cache,
+		"normalizeUnit": func(id: String, piece: Dictionary) -> Dictionary:
+			return _supply_unit(game, id, piece),
+		"networkFor": func(who: String) -> Variant:
+			if not cache.has(who):
+				cache[who] = _supply_network(state, who, game)
+			return cache[who],
+		"paymentSources": func(unit: Dictionary, _amount: int = 0) -> Array:
+			var who := str(unit.get("side", ""))
+			if not cache.has(who):
+				cache[who] = _supply_network(state, who, game)
+			return _payment_sources(state, unit, cache[who]),
+		"unitStats": func(unit: Dictionary) -> Dictionary:
+			return {"ar": int(unit.get("actionRating", 0))},
+	}
+
+
+static func _supply_definitions(game: Dictionary) -> Dictionary:
+	var definitions := {}
+	for raw_id: Variant in game.unitDefinitions:
+		var wrapper: Dictionary = game.unitDefinitions[raw_id]
+		if not wrapper.get("profile") is Dictionary:
+			continue
+		var profile: Dictionary = (wrapper["profile"] as Dictionary).duplicate(true)
+		var range := _hq_throw_range(profile, "combat")
+		if range > 0:
+			profile["throwRange"] = range
+		definitions[str(raw_id)] = profile
+	return definitions
+
+
+static func _supply_unit(game: Dictionary, id: String, piece: Dictionary) -> Dictionary:
+	var unit: Dictionary = piece.duplicate(true)
+	unit["id"] = id
+	var def_id := str(unit.get("definitionId", unit.get("unitId", "")))
+	unit["definitionId"] = def_id
+	var profile := _unit_profile(game, unit)
+	var printed_re := float(unit.get("printedRe", 0.0))
+	if printed_re <= 0.0:
+		var raw_re := str(profile.get("RE", ""))
+		printed_re = float(raw_re) if raw_re.is_valid_float() else 1.0
+	var printed_steps := maxi(1, int(ceili(printed_re)))
+	unit["printedRe"] = printed_re
+	unit["printedSteps"] = printed_steps
+	unit["steps"] = maxi(0, printed_steps - int(unit.get("stepsLost", 0)))
+	var reduced := bool(unit.get("reduced", false))
+	var mode := "move" if str(unit.get("mode", "combat")) == "move" or reduced else "combat"
+	if not unit.has("name"):
+		unit["name"] = str(profile.get("name", def_id))
+	unit["actionRating"] = 0 if _is_hq_profile(profile) else _action_rating(profile, mode)
+	return unit
+
+
+static func _is_hq_profile(profile: Dictionary) -> bool:
+	if str(profile.get("type", "")) in ["HQ", "Army", "Corps", "Front", "Pz Corps", "Reserve Corps",
+			"Corps HQ", "Pz Army", "Army Group HQ"]:
+		return true
+	var radius: Variant = profile.get("command_radius", null)
+	return (radius is int or radius is float) and int(radius) > 0
+
+
+static func _action_rating(profile: Dictionary, mode: String) -> int:
+	var front: Dictionary = profile.get("front", {}) if profile.get("front") is Dictionary else {}
+	var back: Dictionary = profile.get("back", {}) if profile.get("back") is Dictionary else {}
+	var face := back if mode == "move" else front
+	var raw := str(face.get("AR", ""))
+	return int(raw) if raw.is_valid_int() else 0
+
+
+static func _hq_throw_range(profile: Dictionary, mode: String) -> int:
+	var kind := str(profile.get("type", ""))
+	if kind == "Front":
+		return 0
+	var front: Dictionary = profile.get("front", {}) if profile.get("front") is Dictionary else {}
+	var back: Dictionary = profile.get("back", {}) if profile.get("back") is Dictionary else {}
+	var face := back if mode == "move" else front
+	var raw := str(face.get("hq_range", ""))
+	if raw.is_valid_int():
+		return int(raw)
+	if raw.contains("-") and raw.get_slice("-", 0).is_valid_int():
+		return int(raw.get_slice("-", 0))
+	var radius: Variant = profile.get("command_radius", 0)
+	if _is_hq_profile(profile) and (radius is int or radius is float):
+		return int(radius)
+	return 0
+
+
+static func _supply_sources(game: Dictionary, side: String) -> Array:
+	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	var sources: Array = []
+	if side == "axis":
+		var printed := str(meta.get("supply_source", ""))
+		if not printed.is_empty():
+			sources.append(MapData.normalize_hex(printed))
+		else:
+			sources.append_array(["36.35", "7.34"])
+	else:
+		sources.append_array(["59.01", "62.02"])
+		## 03：图上苏方以刻赤港 F45.10 为追溯锚点（海运容量与港口修复归 P4）。
+		if int(meta.get("scenario", 0)) == 3:
+			sources.append(MapData.normalize_hex("F45.10"))
+	var result: Array = []
+	for raw_hex: Variant in sources:
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if not hex.is_empty() and not result.has(hex):
+			result.append(hex)
+	return result
+
+
+static func _supply_network(state: Dictionary, side: String, game: Dictionary) -> RefCounted:
+	var map: Dictionary = game.map
+	var sources := _supply_sources(game, side)
+	var hqs: Array = []
+	for raw_piece: Variant in state.units.values():
+		if not raw_piece is Dictionary:
+			continue
+		var unit: Dictionary = raw_piece
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if str(unit.get("side", "")) != side or hex.is_empty() \
+				or not MapData.hex_at(map, hex).get("on_map", false) or unit.get("disorganized", false):
+			continue
+		var profile := _unit_profile(game, unit)
+		var range := _hq_throw_range(profile, str(unit.get("mode", "combat")))
+		if range > 0:
+			hqs.append({"id": str(unit.get("id", "")), "hex": hex,
+				"throwRange": range, "mobility": "wheel"})
+	## 尚未建立控制权模型：全部在盘格作为本方控制，先保证卸车节点判定可用（P4 补控制权）。
+	var controlled: Array = []
+	for hex: String in map.hexes:
+		if map.hexes[hex].get("on_map", false):
+			controlled.append(hex)
+	var context := {
+		"state": state,
+		"side": side,
+		"board": {"neighbors": map.neighbors},
+		"hasHex": func(hex: String) -> bool:
+			return MapData.hex_at(map, hex).get("on_map", false),
+		"neighborsOf": func(hex: String) -> Array:
+			return MapData.neighbors_at(map, hex),
+		"traceCost": func(from: String, to: String, mobility: String) -> Variant:
+			return Terrain.dry_movement_cost(map, from, to, mobility),
+		"detrainable": func(hex: String) -> bool:
+			var cell := MapData.hex_at(map, hex)
+			return str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"] \
+				or Terrain.kherson_detrainable(hex),
+		"roadCanTrace": func(from: String, to: String) -> bool:
+			return _edge_line_open(map, side, from, to, false),
+		"railCanTrace": func(from: String, to: String) -> bool:
+			return _edge_line_open(map, side, from, to, true),
+		"sources": sources,
+		"controlled": controlled,
+		"headquarters": hqs,
+		"extenders": [],
+	}
+	return SupplyNetworkActions.build(context)
+
+
+static func _edge_line_open(map: Dictionary, side: String, from: String, to: String, rail: bool) -> bool:
+	var edge := MapData.edge_at(map, from, to)
+	if edge.is_empty() or Terrain.edge_blocks_movement(edge, false):
+		return false
+	if str(edge.get("edge_terrain", "none")) in ["blocked", "lake"]:
+		return false
+	if str(edge.get("edge_terrain", "none")) == "river" and not edge.get("bridge", false):
+		return false
+	if not rail:
+		return bool(edge.get("road_present", false))
+	if not bool(edge.get("rail_present", false)):
+		return false
+	var col_a := int(MapData.normalize_hex(from).get_slice(".", 0))
+	var col_b := int(MapData.normalize_hex(to).get_slice(".", 0))
+	var axis_gauge := col_a < 34 and col_b < 34
+	var soviet_gauge := col_a >= 34 and col_b >= 34
+	return axis_gauge if side == "axis" else soviet_gauge
+
+
+static func _unit_profile(game: Dictionary, unit: Dictionary) -> Dictionary:
+	var def_id := str(unit.get("definitionId", unit.get("unitId", "")))
+	var wrapper: Variant = game.unitDefinitions.get(def_id, {})
+	if wrapper is Dictionary and (wrapper as Dictionary).get("profile") is Dictionary:
+		return (wrapper as Dictionary)["profile"]
+	return {}
+
+
+static func _payment_sources(state: Dictionary, unit: Dictionary, network: Variant) -> Array:
+	var rows: Array = []
+	if network == null or str(unit.get("hex", "")) == "":
+		return rows
+	var side := str(unit.get("side", ""))
+	var unit_id := str(unit.get("id", ""))
+	var hex := str(unit.get("hex", ""))
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	for raw_id: Variant in dumps:
+		if not dumps[raw_id] is Dictionary:
+			continue
+		var dump: Dictionary = dumps[raw_id]
+		if str(dump.get("side", "")) != side or int(dump.get("tokens", 0)) <= 0:
+			continue
+		if network.can_use_dump(hex, str(dump.get("hex", "")), "wheel", unit_id):
+			rows.append({"id": str(raw_id), "hex": str(dump.get("hex", "")),
+				"tokens": int(dump.get("tokens", 0))})
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in units:
+		if not units[raw_id] is Dictionary:
+			continue
+		var carrier: Dictionary = units[raw_id]
+		if str(carrier.get("side", "")) != side or str(raw_id) == unit_id \
+				or int(carrier.get("cargo", 0)) <= 0:
+			continue
+		if network.can_use_dump(hex, str(carrier.get("hex", "")), "wheel", unit_id):
+			rows.append({"id": str(raw_id), "hex": str(carrier.get("hex", "")),
+				"tokens": int(carrier.get("cargo", 0))})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.id) < str(b.id))
+	return rows
