@@ -267,3 +267,11 @@ UiView.modules.<module_id>:
   - 共享 UI `series_match.gd` 在空军整备、移动、反应、进击阶段渲染上述通规菜单；无合法选项时不渲染空按钮。
   - 用例：`series_runtime_cases.gd` 增加两作空军整备、空投计划/取消、补给站销毁、单枚供油、环形工事、空军基地施工断言（`check_series_runtime.gd` 141/141）。
   - 验证：`check_series_runtime.gd` 141/141、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28、`check-layers.ps1`、`tools/check-series-ui.ps1`、`tools/check-work-ui.ps1`、`tools/check-entry-gate.ps1` 通过。
+
+- 2026-12-22：通规空军任务、整编与运输点接入共享层：
+  - `standard_profiles.gd`：补齐飞机字段归一（航程、轰炸/空战、运输量、2 步与减损）与 `airAbilities` 推导；`transportPoints>0` 的算子归一为 `kind=transport`，`supply_extender` 定义/能力补 `noncombatKind`；修复括号值布尔构造告警。
+  - `standard_phase_actions.gd`：新增 `air-mission / consolidate / transport-load / transport-unload / transport-merge / transport-split` 调度；`air-mission` 先 Flak 再执行，失败不落防空改动；飞机 patch 同时路由 `state.aircraft / airOffMap`；`options()` 产出 `airMissions / consolidations / transports`，全部只由 L1 规划器判定，空菜单不渲染。
+  - `standard_context.gd`：`combat_state` 以 `cursor.phase / phasing` 为权威同步；`_cost_alias` 补 `matrix → grid`，兼容共享 `ocs-v43-barrage.json` 的 `costs/matrix`。
+  - `air_mission_actions.gd`：`plan` 详情透出 `aircraftIds / target`；TFB `runtime/match.gd` 注入 `missionRefusal`（`Operations.air_refusal`）落实 §1.8 天气与 §3.2c-d 低空扫射专规否决，以及 `aircraftDefinitions`、铁路边 `rail` 标记；TFB `operations.gd` 的 `commandDistance` 仅在 facts 提供距离时生效。
+  - 共享 UI `series_match.gd` 接入空军任务、整编、运输点控件，只消费 `standardOptions`，不写作品名、不判专规。
+  - 用例：`series_runtime_cases.gd` 增加 TFB 无飞行不出空军菜单、正常天气菜单非空且 Bf.109 无低空扫射、空军任务回写非激活、运输点菜单与装卸断言（`check_series_runtime.gd` 151/151）。

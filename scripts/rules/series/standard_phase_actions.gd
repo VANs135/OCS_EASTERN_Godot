@@ -18,6 +18,8 @@ const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_ac
 const DumpBlowActions := preload("res://scripts/rules/series/actions/dump_blow_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
+const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
+const TransportPointsActions := preload("res://scripts/rules/series/actions/transport_points_actions.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 
@@ -28,6 +30,8 @@ static func handles(action_type: String) -> bool:
 		"barrage-preview", "barrage-fire", "barrage-allocate", "barrage-losses",
 		"air-refit", "airdrop-plan", "airdrop-cancel", "airdrop-delay",
 		"airbase-work", "hedgehog-work", "dump-blow", "fuel-unit",
+		"air-mission", "consolidate",
+		"transport-load", "transport-unload", "transport-merge", "transport-split",
 	]
 
 
@@ -36,6 +40,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, context: 
 	var refusal := _phase_refusal(state, side, action)
 	if not refusal.is_empty():
 		return Result.failure("series:phase-action", refusal)
+	if cmd == "air-mission":
+		return _apply_air_mission(state, side, action, context)
 	var planned := _plan(state, side, cmd, action, context)
 	if not planned.ok:
 		return planned
@@ -59,36 +65,116 @@ static func apply(state: Dictionary, side: String, action: Dictionary, context: 
 
 ## 通规 patch 写回：飞机在作品层单独存放（state.aircraft / airOffMap），其余经 ActionSupport。
 static func _apply_patch_to_work(state: Dictionary, patch: Dictionary) -> void:
-	var upserts: Dictionary = patch.get("unitUpserts", {}) if patch.get("unitUpserts") is Dictionary else {}
-	if not upserts.is_empty():
-		var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
-		var off_map: Variant = state.get("airOffMap", null)
-		var moved := {}
-		for raw_id: Variant in upserts.keys():
+	var copy: Dictionary = patch.duplicate(true)
+	var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+	var off_map: Variant = state.get("airOffMap", null)
+	var upserts: Variant = copy.get("unitUpserts", {})
+	if upserts is Dictionary and not (upserts as Dictionary).is_empty():
+		var rest := {}
+		for raw_id: Variant in (upserts as Dictionary).keys():
 			var id := str(raw_id)
-			var row: Dictionary = upserts[raw_id]
+			var row: Dictionary = (upserts as Dictionary)[raw_id]
 			if aircraft.has(id) and aircraft[id] is Dictionary:
 				(aircraft[id] as Dictionary).merge(row, true)
-				moved[raw_id] = true
 			elif off_map is Dictionary and (off_map as Dictionary).has(id) \
 					and (off_map as Dictionary)[id] is Dictionary:
 				((off_map as Dictionary)[id] as Dictionary).merge(row, true)
-				moved[raw_id] = true
-			elif off_map is Array:
-				for piece: Variant in off_map:
-					if piece is Dictionary and str((piece as Dictionary).get("id", "")) == id:
-						(piece as Dictionary).merge(row, true)
-						moved[raw_id] = true
-						break
-		if not moved.is_empty():
-			var rest := upserts.duplicate(true)
-			for raw_id: Variant in moved.keys():
-				rest.erase(raw_id)
-			var copy: Dictionary = patch.duplicate(true)
-			copy["unitUpserts"] = rest
-			Support.apply_patch_to_work(state, copy)
-			return
-	Support.apply_patch_to_work(state, patch)
+			elif off_map is Array and _off_map_piece(off_map as Array, id).get("id", "") == id:
+				_off_map_piece(off_map as Array, id).merge(row, true)
+			else:
+				rest[raw_id] = row
+		copy["unitUpserts"] = rest
+	var removes: Variant = copy.get("unitRemoves", [])
+	if removes is Array and not (removes as Array).is_empty():
+		var left: Array = []
+		for raw_id: Variant in (removes as Array):
+			var id := str(raw_id)
+			if aircraft.has(id):
+				aircraft.erase(id)
+			elif off_map is Dictionary and (off_map as Dictionary).has(id):
+				(off_map as Dictionary).erase(id)
+			elif off_map is Array and _off_map_piece(off_map as Array, id).get("id", "") == id:
+				_off_map_remove(off_map as Array, id)
+			else:
+				left.append(raw_id)
+		copy["unitRemoves"] = left
+	Support.apply_patch_to_work(state, copy)
+
+
+static func _off_map_piece(rows: Array, id: String) -> Dictionary:
+	for piece: Variant in rows:
+		if piece is Dictionary and str((piece as Dictionary).get("id", "")) == id:
+			return piece
+	return {}
+
+
+static func _off_map_remove(rows: Array, id: String) -> void:
+	for index in range(rows.size() - 1, -1, -1):
+		var piece: Variant = rows[index]
+		if piece is Dictionary and str((piece as Dictionary).get("id", "")) == id:
+			rows.remove_at(index)
+
+
+## 空军任务：先按 §14.4 结算防空，再执行任务；两次 patch 合并写回作品状态。
+static func _apply_air_mission(state: Dictionary, side: String, action: Dictionary,
+		context: Dictionary) -> Dictionary:
+	var ctx := _action_context(state, side, context)
+	var kind := str(action.get("kind", action.get("mission", "")))
+	var ids: Array = action.get("aircraftIds", action.get("ids", []))
+	var target := _hex({"hex": str(action.get("target", action.get("hex", "")))}, context)
+	var options: Dictionary = action.get("options", {}) if action.get("options") is Dictionary else {}
+	for key: String in ["lossIndex", "cargo"]:
+		if action.has(key) and not options.has(key):
+			options[key] = action[key]
+	var source_id := str(action.get("sourceId", action.get("source", "")))
+	var flak := AirMissionActions.resolve_flak(ctx, kind, ids, target, options)
+	if not flak.ok:
+		return flak
+	var flak_patch: Dictionary = flak.value.get("patch", {}) if flak.value.get("patch") is Dictionary else {}
+	if not flak_patch.is_empty():
+		Support.apply_patch_to_work(ctx.state, flak_patch)
+	var executed := AirMissionActions.execute(ctx, kind, ids, target, source_id, options)
+	if not executed.ok:
+		## 任务未执行时防空结果也不落盘（调用方看到失败即原状态不变）。
+		return executed
+	var mission_patch: Dictionary = executed.value.get("patch", {})
+	var combined := _merge_patches(flak_patch, mission_patch)
+	_apply_patch_to_work(state, combined)
+	return Result.success(state)
+
+
+static func _action_context(state: Dictionary, side: String, context: Dictionary) -> Dictionary:
+	var ctx := context.duplicate()
+	ctx["actor"] = side
+	if not (ctx.get("state") is Dictionary):
+		ctx["state"] = state
+	_ensure_common_context(ctx)
+	return ctx
+
+
+static func _merge_patches(first: Dictionary, second: Dictionary) -> Dictionary:
+	var out: Dictionary = first.duplicate(true)
+	for key: String in ["unitUpserts", "dumpUpserts"]:
+		if second.get(key) is Dictionary and not (second.get(key) as Dictionary).is_empty():
+			if not out.get(key) is Dictionary:
+				out[key] = {}
+			(out[key] as Dictionary).merge((second.get(key) as Dictionary).duplicate(true), true)
+	for key: String in ["unitRemoves", "dumpRemoves"]:
+		if second.get(key) is Array and not (second.get(key) as Array).is_empty():
+			if not out.get(key) is Array:
+				out[key] = []
+			for entry: Variant in (second.get(key) as Array):
+				if not (out[key] as Array).has(entry):
+					(out[key] as Array).append(entry)
+	if second.get("stateSets") is Dictionary and not (second.get("stateSets") as Dictionary).is_empty():
+		if not out.get("stateSets") is Dictionary:
+			out["stateSets"] = {}
+		(out["stateSets"] as Dictionary).merge((second.get("stateSets") as Dictionary).duplicate(true), true)
+	if second.get("logs") is Array:
+		var logs: Array = out.get("logs", []) if out.get("logs") is Array else []
+		logs.append_array((second.get("logs") as Array).duplicate(true))
+		out["logs"] = logs
+	return out
 
 
 static func _combat_preview_snapshot(cmd: String, action: Dictionary, value: Dictionary,
@@ -225,6 +311,20 @@ static func _plan(state: Dictionary, side: String, cmd: String, action: Dictiona
 		"fuel-unit":
 			return FuelActions.plan_fuel_unit(ctx, str(action.get("unitId", "")),
 				str(action.get("source", "")))
+		"consolidate":
+			return ConsolidationActions.plan(ctx, str(action.get("keepId", action.get("unitId", ""))),
+				str(action.get("removeId", "")), int(action.get("deadIndex", -1)))
+		"transport-load":
+			return TransportPointsActions.plan_load(ctx, str(action.get("unitId", "")))
+		"transport-unload":
+			return TransportPointsActions.plan_unload(ctx, str(action.get("unitId", "")))
+		"transport-merge":
+			return TransportPointsActions.plan_merge(ctx, str(action.get("unitId", "")))
+		"transport-split":
+			return TransportPointsActions.plan_split(ctx, str(action.get("unitId", "")))
+		"air-mission":
+			return AirMissionActions.plan(ctx, str(action.get("kind", "")),
+				action.get("aircraftIds", action.get("ids", [])), _hex(action, context))
 	return Result.failure("series:action", "未识别的通规动作：%s" % cmd)
 
 
@@ -236,7 +336,8 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 		ctx["state"] = state
 	_ensure_common_context(ctx)
 	var current: Dictionary = ctx.state
-	var out := {"airRefit": [], "airdropPlans": [], "dumpBlows": [], "work": [], "fuelUnits": []}
+	var out := {"airRefit": [], "airdropPlans": [], "dumpBlows": [], "work": [], "fuelUnits": [],
+		"airMissions": [], "consolidations": [], "transports": []}
 	if str(current.get("phase", "")) == "aircraft-refit":
 		var bases: Variant = current.get("airBases", [])
 		if bases is Array:
@@ -326,7 +427,206 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 			for operation: String in AirbaseActions.options(ctx, hex, side):
 				out.work.append({"type": "airbase-work", "hex": hex, "operation": operation,
 					"label": "%s %s" % [hex, "建空军基地" if operation == "build" else "降空军基地"]})
+	if str(current.get("phase", "")) in ["movement", "reaction", "exploitation"]:
+		out.airMissions = _air_mission_options(ctx, side)
+	var consolidations: Array = ConsolidationActions.legal_options(ctx)
+	for raw_row: Variant in consolidations:
+		if raw_row is Dictionary:
+			var row: Dictionary = (raw_row as Dictionary).duplicate(true)
+			if str(row.get("label", "")) == "":
+				row["label"] = _consolidation_label(row, ctx)
+			out.consolidations.append(row)
+	if str(current.get("phase", "")) == "movement" and str(current.get("phasing", "")) == side:
+		out.transports = _transport_options(ctx, side)
 	return out
+
+
+## 共享 UI 的运输点菜单（§13.2c/f）：只列 L1 规划器判定可执行的装载/卸载/合并/拆分。
+static func _transport_options(ctx: Dictionary, side: String) -> Array:
+	var current: Dictionary = ctx.state
+	var out: Array = []
+	var units: Dictionary = current.get("units", {}) if current.get("units", {}) is Dictionary else {}
+	var ids: Array = units.keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
+			continue
+		if str(unit.get("kind", "")) != "transport" or int(unit.get("transportPoints", 0)) <= 0:
+			continue
+		var name_text := str(unit.get("name", raw_id))
+		var hex := str(unit.get("hex", ""))
+		var rows := [
+			["transport-load", TransportPointsActions.plan_load(ctx, str(raw_id))],
+			["transport-unload", TransportPointsActions.plan_unload(ctx, str(raw_id))],
+			["transport-merge", TransportPointsActions.plan_merge(ctx, str(raw_id))],
+			["transport-split", TransportPointsActions.plan_split(ctx, str(raw_id))],
+		]
+		for entry: Array in rows:
+			var action_type := str(entry[0])
+			var planned: Dictionary = entry[1]
+			if not planned.ok:
+				continue
+			var detail := str(planned.value.get("loaded", planned.value.get("unloaded",
+				planned.value.get("points", ""))))
+			var title_map := {"transport-load": "装载", "transport-unload": "卸载",
+				"transport-merge": "合并", "transport-split": "拆分"}
+			var title: String = str(title_map.get(action_type, action_type))
+			out.append({"action": action_type, "unitId": str(raw_id),
+				"label": "%s · %s @ %s  %s" % [str(title), name_text, hex, detail]})
+	return out
+
+
+const AIR_MISSION_LABELS := {"barrage": "轰炸", "hip-shoot": "低空扫射", "fighter-sweep": "战斗扫荡",
+	"trainbusting": "破坏铁路", "transport": "空运", "air-drop": "空投", "base-transfer": "转场"}
+
+
+## 共享 UI 的空军任务菜单：只列通规规划器判定合法的（机型 × 航程内候选目标）；不判专规、不写作品名。
+static func _air_mission_options(ctx: Dictionary, side: String) -> Array:
+	var current: Dictionary = ctx.state
+	var planes: Array = []
+	var names := {}
+	var enemy_ground := {}
+	var enemy_planes := {}
+	var friendly_hexes := {}
+	var friendly_bases := {}
+	var enemy_bases := {}
+	for raw_unit: Variant in (current.get("units", {}) as Dictionary).values():
+		if not (raw_unit is Dictionary):
+			continue
+		var unit: Dictionary = raw_unit
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		if str(unit.get("side", "")) == side:
+			if str(unit.get("kind", "")) == "aircraft":
+				if bool(unit.get("active", false)):
+					planes.append(unit)
+				names[str(unit.get("id", ""))] = str(unit.get("name", unit.get("id", "")))
+			else:
+				friendly_hexes[hex] = true
+		else:
+			if str(unit.get("kind", "")) == "aircraft":
+				if bool(unit.get("active", false)):
+					enemy_planes[hex] = true
+			elif bool(unit.get("combat", false)):
+				enemy_ground[hex] = true
+	for raw_base: Variant in (current.get("airBases", []) if current.get("airBases", []) is Array else []):
+		if not (raw_base is Dictionary):
+			continue
+		var base: Dictionary = raw_base
+		var hex := str(base.get("hex", ""))
+		if hex == "":
+			continue
+		if str(base.get("side", "")) == side:
+			friendly_bases[hex] = true
+		else:
+			enemy_bases[hex] = true
+	if planes.is_empty():
+		return []
+	var board: Dictionary = Support.board_of(ctx)
+	var area: Dictionary = board.get("area", {}) if board.get("area") is Dictionary else {}
+	var rail_hexes := {}
+	for raw_hex: Variant in area.keys():
+		var hex := str(raw_hex)
+		for raw_nb: Variant in Support.neighbors_of(ctx, hex):
+			if bool(Support.edge_between(ctx, hex, str(raw_nb)).get("rail", false)):
+				rail_hexes[hex] = true
+				break
+	var out: Array = []
+	var definitions: Dictionary = ctx.get("aircraftDefinitions", {}) if ctx.get("aircraftDefinitions") is Dictionary else {}
+	var phase := str(current.get("phase", ""))
+	var candidate_targets := {
+		"barrage": _merge_keys(enemy_ground, enemy_bases),
+		"hip-shoot": enemy_ground.keys(),
+		"fighter-sweep": _merge_keys(enemy_planes, enemy_bases),
+		"trainbusting": rail_hexes.keys(),
+		"air-drop": _merge_keys(friendly_bases, friendly_hexes),
+		"transport": friendly_bases.keys(),
+		"base-transfer": friendly_bases.keys(),
+	}
+	var kinds := ["barrage", "hip-shoot", "fighter-sweep", "trainbusting", "air-drop", "transport", "base-transfer"]
+	for kind: String in kinds:
+		if kind == "hip-shoot" and phase != "movement":
+			continue
+		if kind == "fighter-sweep" and phase != "movement":
+			continue
+		var targets: Array = candidate_targets[kind]
+		targets.sort()
+		if targets.is_empty():
+			continue
+		var capable: Array = []
+		for unit: Dictionary in planes:
+			var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
+			var abilities: Dictionary = def.get("airAbilities", {}) if def.get("airAbilities") is Dictionary else {}
+			var need: String = str({"barrage": "canBarrage", "hip-shoot": "canHipShoot",
+				"fighter-sweep": "canInitiateAirCombat", "trainbusting": "canBarrage",
+				"air-drop": "canAirDrop"}.get(kind, ""))
+			if need != "" and not bool(abilities.get(need, false)):
+				continue
+			if kind in ["air-drop", "transport"] and float(_plane_capacity(unit, def)) <= 0.0:
+				continue
+			if int(def.get("rangeHexes", 0)) <= 0:
+				continue
+			capable.append(unit)
+		if capable.is_empty():
+			continue
+		for target: String in targets:
+			for unit: Dictionary in capable:
+				var ids: Array = [str(unit.get("id", ""))]
+				if AirMissionActions.plan(ctx, kind, ids, target).ok:
+					out.append(_air_mission_row(kind, ids, target, names))
+			if kind in ["fighter-sweep", "hip-shoot"] or capable.size() < 2:
+				continue
+			for i in range(capable.size()):
+				for j in range(i + 1, capable.size()):
+					var pair: Array = [str(capable[i].get("id", "")), str(capable[j].get("id", ""))]
+					if AirMissionActions.plan(ctx, kind, pair, target).ok:
+						out.append(_air_mission_row(kind, pair, target, names))
+	return out
+
+
+static func _plane_capacity(unit: Dictionary, definition: Dictionary) -> float:
+	var raw: Variant = unit.get("transportCapacity", definition.get("transportCapacity", 0))
+	if raw is int or raw is float:
+		return float(raw)
+	var text := str(raw)
+	return text.to_float() if text.is_valid_float() else 0.0
+
+
+static func _merge_keys(first: Dictionary, second: Variant) -> Array:
+	var out := {}
+	for key: Variant in first.keys():
+		out[str(key)] = true
+	if second is Dictionary:
+		for key: Variant in (second as Dictionary).keys():
+			out[str(key)] = true
+	elif second is Array:
+		for key: Variant in (second as Array):
+			out[str(key)] = true
+	return out.keys()
+
+
+static func _air_mission_row(kind: String, ids: Array, target: String, names: Dictionary) -> Dictionary:
+	var titles: Array = []
+	for id: String in ids:
+		titles.append(str(names.get(id, id)))
+	return {"kind": kind, "aircraftIds": ids, "target": target,
+		"label": "%s · %s → %s" % [str(AIR_MISSION_LABELS.get(kind, kind)), "/".join(titles), target]}
+
+
+static func _consolidation_label(row: Dictionary, ctx: Dictionary) -> String:
+	var keep := Support.unit_by_id(ctx.state, str(row.get("keepId", "")))
+	var keep_name := str(keep.get("name", row.get("keepId", "")))
+	var kind := str(row.get("kind", ""))
+	if kind == "multi-step":
+		var remove := Support.unit_by_id(ctx.state, str(row.get("removeId", "")))
+		return "合并 · %s + %s" % [keep_name, str(remove.get("name", row.get("removeId", "")))]
+	if kind == "aircraft":
+		return "整编 · %s → %s" % [keep_name, str(row.get("replacementName", "同型整编"))]
+	if kind in ["formation-exchange", "independent-into-formation"]:
+		return "整编 · %s" % keep_name
+	return "整编 · %s" % keep_name
 
 
 ## 通规上下文补齐：动态工事事实、规则表回调等通用缺省，不写作品名。

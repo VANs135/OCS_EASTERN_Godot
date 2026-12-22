@@ -319,6 +319,59 @@ func standard_controls(view: Dictionary) -> void:
 			var end_row := add_row("清理阶段")
 			add_button(end_row, "结束清理，交接回合", func() -> void:
 				send_action({"type": "complete-phase"}))
+	_air_mission_controls(view)
+	_consolidation_controls(view)
+	_transport_controls(view)
+
+
+## 通规空军任务（菜单由 AirMissionActions.plan 给出，空菜单不渲染）。
+func _air_mission_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var missions: Array = options.get("airMissions", []) if options.get("airMissions") is Array else []
+	if missions.is_empty():
+		return
+	var row := add_row("空军任务")
+	var pick := add_options(row, missions.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
+	add_button(row, "执行任务", func() -> void:
+		if pick.selected < 0 or pick.selected >= missions.size():
+			return
+		var entry: Dictionary = missions[pick.selected]
+		send_action({"type": "air-mission", "kind": str(entry.get("kind", "")),
+			"aircraftIds": entry.get("aircraftIds", []), "target": str(entry.get("target", ""))}))
+
+
+## 通规运输点装载/卸载/合并/拆分（菜单由 TransportPointsActions 给出，空菜单不渲染）。
+func _transport_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var rows: Array = options.get("transports", []) if options.get("transports") is Array else []
+	if rows.is_empty():
+		return
+	var row := add_row("运输点")
+	var pick := add_options(row, rows.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
+	add_button(row, "执行", func() -> void:
+		if pick.selected < 0 or pick.selected >= rows.size():
+			return
+		var entry: Dictionary = rows[pick.selected]
+		send_action({"type": str(entry.get("action", "")), "unitId": str(entry.get("unitId", ""))}))
+
+
+## 通规 §13.9 整编（菜单由 ConsolidationActions 给出，空菜单不渲染）。
+func _consolidation_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var rows: Array = options.get("consolidations", []) if options.get("consolidations") is Array else []
+	if rows.is_empty():
+		return
+	var row := add_row("整编")
+	var pick := add_options(row, rows.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
+	add_button(row, "执行整编", func() -> void:
+		if pick.selected < 0 or pick.selected >= rows.size():
+			return
+		var entry: Dictionary = rows[pick.selected]
+		send_action({"type": "consolidate", "keepId": str(entry.get("keepId", "")),
+			"removeId": str(entry.get("removeId", "")), "deadIndex": int(entry.get("deadIndex", -1))}))
 
 
 func _air_refit_controls(view: Dictionary) -> void:

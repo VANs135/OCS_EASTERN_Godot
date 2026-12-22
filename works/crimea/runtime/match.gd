@@ -213,14 +213,17 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			var edge := MapData.edge_at(game.map, from, to)
 			if edge.is_empty():
 				return {}
+			var out := {}
 			if edge.get("lake_edge", false):
-				return {"river": "lake"}
-			if str(edge.get("edge_terrain", "none")) in ["river", "blocked"]:
+				out = {"river": "lake"}
+			elif str(edge.get("edge_terrain", "none")) in ["river", "blocked"]:
 				if edge.get("blocked_kind", "") == "lake" or edge.get("lake_edge", false):
-					return {"river": "lake"}
-				if edge.get("edge_terrain", "none") == "river":
-					return {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
-			return {},
+					out = {"river": "lake"}
+				elif edge.get("edge_terrain", "none") == "river":
+					out = {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
+			if bool(edge.get("rail_present", false)):
+				out["rail"] = true
+			return out,
 		func(from: String, to: String, mobility: String) -> Variant:
 			var value: Variant = Terrain.dry_movement_cost(game.map, from, to, mobility)
 			if value == null or str(value) == "P":
@@ -242,6 +245,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"state": state_for_actions,
 		"actor": side,
 		"definitions": definitions,
+		"aircraftDefinitions": definitions,
 		"board": board_ctx,
 		"unitStats": unit_stats,
 		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),

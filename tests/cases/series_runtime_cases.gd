@@ -490,6 +490,82 @@ static func _standard_actions(expect: Callable) -> void:
 				if state.get("airDropPlans", {}) is Dictionary else 0
 			expect.call(cancel.ok and left == 0,
 				"%s · 空投计划取消走通规动作 %s" % [str(item[3]), cancel.get("errorMessage", "")])
+		# §14 空军任务（仅测试有图上飞机的作品）
+		state.cursor["phase"] = Phase.MOVEMENT
+		state.cursor["phasing"] = "axis"
+		if not (state.get("weather", null) is Dictionary):
+			state["weather"] = {}
+		var saved_flight := str((state.weather as Dictionary).get("flight", "none"))
+		state.weather["flight"] = "none"
+		var none_opts: Dictionary = adapter.standard_options(state, "axis", game)
+		if str(item[0]) == "tfb":
+			expect.call((none_opts.get("airMissions", []) as Array).is_empty(),
+				"TFB · 无飞行天气不产出空军任务")
+		state.weather["flight"] = "normal"
+		var mission_opts: Dictionary = adapter.standard_options(state, "axis", game)
+		var missions: Array = mission_opts.get("airMissions", []) \
+			if mission_opts.get("airMissions", []) is Array else []
+		if str(item[0]) == "tfb":
+			expect.call(not missions.is_empty(), "TFB · 通规空军任务菜单按当前阶段产出")
+			var bad_hip := false
+			for raw_mission: Variant in missions:
+				if raw_mission is Dictionary and str(raw_mission.get("kind", "")) == "hip-shoot" \
+						and str(raw_mission.get("label", "")).contains("Bf.109"):
+					bad_hip = true
+			expect.call(not bad_hip, "TFB · 低空扫射仅轴方 Ju.87D/Hs.129")
+		if not missions.is_empty():
+			var pick: Dictionary = missions[0]
+			var plane_id := str((pick.get("aircraftIds", []) as Array)[0])
+			if not (state.get("dumps", null) is Dictionary):
+				state["dumps"] = {}
+			state.dumps["air_probe"] = {"side": "axis", "location": "hex",
+				"hex": str(state.aircraft.get(plane_id, {}).get("hex", "")), "tokens": 8}
+			var mission: Dictionary = adapter.apply(state, "axis",
+				{"type": "air-mission", "kind": str(pick.get("kind", "")),
+				"aircraftIds": pick.get("aircraftIds", []), "target": str(pick.get("target", ""))}, game)
+			expect.call(mission.ok \
+				and not bool(state.aircraft.get(plane_id, {}).get("active", true)),
+				"%s · 空军任务走通规规划器并回写飞机非激活 %s" % [str(item[3]),
+				mission.get("errorMessage", "")])
+		state.weather["flight"] = saved_flight
+		# §13.2c 运输点装卸/合并/拆分
+		var tp_unit := ""
+		for raw_id: Variant in state.units:
+			var row: Dictionary = state.units[raw_id]
+			if str(row.get("side", "")) == "axis" and row.get("combat", false) \
+					and str(row.get("hex", "")) != "":
+				tp_unit = str(raw_id)
+				break
+		if tp_unit != "":
+			var unit_row: Dictionary = state.units[tp_unit]
+			unit_row["kind"] = "transport"
+			unit_row["transportPoints"] = 1
+			unit_row["transportKind"] = "truck"
+			unit_row["cargo"] = 0
+			unit_row["allowance"] = 10.0
+			unit_row["moveMode"] = true
+			state.units[tp_unit] = unit_row
+			if state.get("spent", null) is Dictionary:
+				(state.spent as Dictionary).erase(tp_unit)
+			state.cursor["phase"] = Phase.MOVEMENT
+			state.cursor["phasing"] = "axis"
+			if not (state.get("dumps", null) is Dictionary):
+				state["dumps"] = {}
+			state.dumps["tp_probe"] = {"side": "axis", "location": "hex",
+				"hex": str(unit_row.hex), "tokens": 12}
+			var tp_opts: Dictionary = adapter.standard_options(state, "axis", game)
+			var transports: Array = tp_opts.get("transports", []) if tp_opts.get("transports", []) is Array else []
+			expect.call(not transports.is_empty(),
+				"%s · 运输点菜单按规划器产出" % str(item[3]))
+			var load: Dictionary = adapter.apply(state, "axis",
+				{"type": "transport-load", "unitId": tp_unit}, game)
+			expect.call(load.ok and int(state.units[tp_unit].get("cargo", 0)) > 0,
+				"%s · 运输点装载走通规动作 %s" % [str(item[3]), load.get("errorMessage", "")])
+			if load.ok:
+				var unload: Dictionary = adapter.apply(state, "axis",
+					{"type": "transport-unload", "unitId": tp_unit}, game)
+				expect.call(unload.ok and int(state.units[tp_unit].get("cargo", 0)) == 0,
+					"%s · 运输点卸载走通规动作 %s" % [str(item[3]), unload.get("errorMessage", "")])
 
 
 static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:

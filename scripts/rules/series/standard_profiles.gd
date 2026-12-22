@@ -69,7 +69,70 @@ static func definition(profile: Dictionary, extra: Dictionary = {}) -> Dictionar
 		ability.append("engineering")
 	result["abilities"] = ability
 	result["ability"] = ability.duplicate()
+	_merge_aircraft_fields(result, profile)
 	return result
+
+
+## 作品算子档案里的空军印值归一成 §14 任务规划器字段（航程/轰炸/空战/运力/能力）。
+## 只映射已有印值，不补造作品未提供的数据。
+static func _merge_aircraft_fields(result: Dictionary, profile: Dictionary) -> void:
+	var front: Dictionary = profile.get("front", {}) if profile.get("front") is Dictionary else {}
+	var back: Dictionary = profile.get("back", {}) if profile.get("back") is Dictionary else {}
+	var air_type := str(profile.get("aircraftType", profile.get("air_type", "")))
+	if air_type != "":
+		result["aircraftType"] = air_type
+	if not result.has("rangeHexes"):
+		if profile.has("rangeHexes") and profile.rangeHexes != null:
+			result["rangeHexes"] = int(_number(profile.rangeHexes))
+		elif front.has("range") and front.range != null:
+			result["rangeHexes"] = int(_number(front.range))
+	if not result.has("airCombatRating"):
+		if profile.has("airCombatRating") and profile.airCombatRating != null:
+			result["airCombatRating"] = int(_number(profile.airCombatRating))
+		elif front.has("air_combat") and front.air_combat != null:
+			result["airCombatRating"] = int(_number(front.air_combat))
+	if not result.has("airCombatRatingBack"):
+		if profile.has("airCombatRatingBack") and profile.airCombatRatingBack != null:
+			result["airCombatRatingBack"] = int(_number(profile.airCombatRatingBack))
+		elif back.has("air_combat") and back.air_combat != null:
+			result["airCombatRatingBack"] = int(_number(back.air_combat))
+	if not result.has("barrageStrength"):
+		if profile.has("barrageStrength") and profile.barrageStrength != null:
+			result["barrageStrength"] = int(_number(profile.barrageStrength))
+		elif front.has("bombing") and front.bombing != null:
+			result["barrageStrength"] = int(_number(front.bombing))
+	if not result.has("barrageStrengthBack"):
+		if profile.has("barrageStrengthBack") and profile.barrageStrengthBack != null:
+			result["barrageStrengthBack"] = int(_number(profile.barrageStrengthBack))
+		elif back.has("bombing") and back.bombing != null:
+			result["barrageStrengthBack"] = int(_number(back.bombing))
+	var raw_capacity: Variant = profile.get("transportCapacity", profile.get("capacity", profile.get("carry_sp", null)))
+	if raw_capacity == null and front.has("transport"):
+		raw_capacity = front.transport
+	if raw_capacity != null and _number(raw_capacity) > 0.0:
+		result["transportCapacity"] = _number(raw_capacity)
+	elif not result.has("transportCapacity") and str(profile.get("aircraftType", air_type)).to_lower().contains("tpt"):
+		## 运输机印值由作品档案提供；缺失时不补造，留 0/缺省由规划器拒绝重货任务。
+		pass
+	if not result.has("steps"):
+		result["steps"] = 2
+	if not result.has("airAbilities"):
+		var bombing := int(_number(result.get("barrageStrength", 0)))
+		var air_combat := int(_number(result.get("airCombatRating", 0)))
+		var bracketed_raw: Variant = front.get("air_combat_paren", profile.get("bracketed", false))
+		var bracketed: bool = bracketed_raw == true or str(bracketed_raw).to_lower() == "true"
+		var special: Array = profile.get("specialAbilities", []) if profile.get("specialAbilities") is Array else []
+		var tpt := air_type.to_lower().contains("tpt") or str(profile.get("abilities", [])).contains("transport")
+		result["airAbilities"] = {
+			"canBarrage": bombing > 0,
+			"canHipShoot": bombing > 0 and not special.has("no_hip_shoots"),
+			"canInitiateAirCombat": air_combat > 0 and not bracketed,
+			"canAirDrop": tpt,
+			"missionInReactionPhase": not special.has("no_reaction_exploit_mission"),
+			"missionInExploitationPhase": not special.has("no_reaction_exploit_mission"),
+		}
+	if not result.has("specialAbilities"):
+		result["specialAbilities"] = profile.get("specialAbilities", []) if profile.get("specialAbilities") is Array else []
 
 
 ## 单位行补齐动作层字段（不改作品私有字段）。
@@ -80,14 +143,20 @@ static func unit(piece: Dictionary, def: Dictionary) -> Dictionary:
 	var mode := str(unit.get("mode", "combat"))
 	var face: Dictionary = (def.get("factors", {}) as Dictionary).get(mode, {})
 	var printed_re := float(unit.get("printedRe", 0.0))
+	var is_aircraft := str(def.get("combat_category", "")) == "air" or str(def.get("aircraftType", "")) != ""
 	if printed_re <= 0.0:
 		printed_re = _number(def.get("RE", 1.0))
+	if is_aircraft:
+		printed_re = maxf(printed_re, 2.0)
 	if printed_re <= 0.0:
 		printed_re = 1.0
 	var printed_steps := maxi(1, int(ceili(printed_re)))
 	unit["printedRe"] = printed_re
 	unit["printedSteps"] = printed_steps
-	unit["steps"] = maxi(0, printed_steps - int(unit.get("stepsLost", 0)))
+	var steps_lost := int(unit.get("stepsLost", 0))
+	if is_aircraft and not unit.has("stepsLost") and bool(unit.get("reduced", false)):
+		steps_lost = 1
+	unit["steps"] = maxi(0, printed_steps - steps_lost)
 	unit["bracketed"] = bool(def.get("bracketed", false))
 	unit["combat"] = bool(unit.get("combat", false))
 	unit["kind"] = str(unit.get("kind", "ground"))
@@ -100,6 +169,11 @@ static func unit(piece: Dictionary, def: Dictionary) -> Dictionary:
 					abilities.append(str(raw))
 	unit["ability"] = abilities.duplicate()
 	unit["abilities"] = abilities.duplicate()
+	if str(unit.get("kind", "ground")) == "ground" and int(unit.get("transportPoints", 0)) > 0:
+		unit["kind"] = "transport"
+	if str(unit.get("noncombatKind", "")) == "" and (str(def.get("mobility", "")) == "supply_extender"
+			or abilities.has("supply_extender")):
+		unit["noncombatKind"] = "supply_extender"
 	unit["attackCapable"] = bool(unit.get("attackCapable", unit.combat))
 	unit["mode"] = mode
 	unit["moveMode"] = mode == "move"

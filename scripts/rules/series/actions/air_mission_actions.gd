@@ -35,7 +35,8 @@ static func plan(context: Dictionary, kind: String, plane_ids: Array, target: St
 		return Result.failure(_code(context, "air-roster"), "请选择符合任务数量限制的飞机")
 	var weather: Dictionary = _dict(state.get("weather", {}))
 	var details := {"side": side, "phase": phase, "kind": kind.replace("-", "_"),
-		"airWeather": str(weather.get("air", ""))}
+		"airWeather": str(weather.get("air", "")), "aircraftIds": plane_ids.duplicate(),
+		"target": target}
 	var veto := _veto(context, details)
 	if not veto.ok:
 		return veto

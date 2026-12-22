@@ -31,6 +31,15 @@ static func combat_state(state: Dictionary, normalize_unit: Callable) -> Diction
 		work["attacked"] = {}
 	if not work.get("dumps") is Dictionary:
 		work["dumps"] = {}
+	var cursor: Dictionary = work.get("cursor", {}) if work.get("cursor") is Dictionary else {}
+	if cursor.has("phase"):
+		work["phase"] = str(cursor.get("phase", ""))
+	elif not work.has("phase"):
+		work["phase"] = ""
+	if cursor.has("phasing"):
+		work["phasing"] = str(cursor.get("phasing", ""))
+	elif not work.has("phasing"):
+		work["phasing"] = ""
 	var units: Dictionary = work.get("units", {}) if work.get("units") is Dictionary else {}
 	for raw_id: Variant in units.keys():
 		var row: Variant = units[raw_id]
@@ -114,6 +123,8 @@ static func _cost_alias(table: Dictionary) -> Dictionary:
 	var result: Dictionary = table.duplicate(true)
 	if not result.has("cost") and result.get("costs") is Array:
 		result["cost"] = result["costs"]
+	if not result.has("grid") and result.get("matrix") is Array:
+		result["grid"] = result["matrix"]
 	return result
 
 

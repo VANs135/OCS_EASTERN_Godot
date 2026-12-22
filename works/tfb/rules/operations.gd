@@ -28,7 +28,8 @@ static func mission_refusal(facts: Dictionary, linked_axis_command := false) -> 
 			and (facts.get("baseInAllowedArea") != true or facts.get("targetInAllowedArea") != true):
 		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的空军基地与任务格均须在许可区"}
 	if kind in COMMAND_MISSIONS:
-		if not (axis and linked_axis_command) and float(facts.get("commandDistance", INF)) > (60 if axis else 15):
+		if facts.has("commandDistance") and not (axis and linked_axis_command) \
+				and float(facts.get("commandDistance", INF)) > (60 if axis else 15):
 			return {"code": "tfb:air-range", "message": "任务格超出合格指挥 HQ 的作战半径"}
 		if not axis and facts.get("mixedAirArmies") == true:
 			return {"code": "tfb:air-mixed", "message": "不同航空集团军不可执行同一空军任务"}

@@ -3,6 +3,7 @@ extends RefCounted
 ## TFB 剧本提供初设、天气和专用到达。布设与阶段交接走通规。
 const Opening := preload("res://works/tfb/runtime/opening.gd")
 const Weather := preload("res://works/tfb/rules/weather.gd")
+const Operations := preload("res://works/tfb/rules/operations.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Topology := preload("res://scripts/data/board_topology.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -289,11 +290,14 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		func(from: String, to: String) -> Dictionary:
 			var edge := Topology.edge(board, from, to)
 			var terrain := str(edge.get("edge_terrain", "none"))
+			var out := {}
 			if terrain == "lake":
-				return {"river": "lake"}
-			if terrain == "river":
-				return {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
-			return {},
+				out = {"river": "lake"}
+			elif terrain == "river":
+				out = {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
+			if bool(edge.get("rail_present", false)):
+				out["rail"] = true
+			return out,
 		func(from: String, to: String, mobility: String) -> Variant:
 			var value: Variant = Terrain.movement_cost(game.movementTec, board.hexes.get(to, {}),
 				Topology.edge(board, from, to), state.get("weather", {}), mobility, false)
@@ -316,6 +320,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"state": state_for_actions,
 		"actor": side,
 		"definitions": definitions,
+		"aircraftDefinitions": definitions,
 		"board": board_ctx,
 		"unitStats": unit_stats,
 		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),
@@ -324,6 +329,20 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			if not network_cache.has(who):
 				network_cache[who] = _supply_network(state_for_actions, who, game)
 			return network_cache[who].can_use_dump(unit_hex, source_hex, "wheel", ""),
+		"missionRefusal": func(details: Dictionary) -> Variant:
+			var facts: Dictionary = details.duplicate(true)
+			var weather_now: Dictionary = state.get("weather", {}) if state.get("weather") is Dictionary else {}
+			facts["airWeather"] = str(weather_now.get("flight", facts.get("airWeather", "")))
+			facts["phasing"] = str(state_for_actions.get("phasing", ""))
+			var types: Array = []
+			for raw_id: Variant in details.get("aircraftIds", []):
+				var plane: Dictionary = (state_for_actions.get("units", {}) as Dictionary).get(
+					str(raw_id), {})
+				var def: Dictionary = definitions.get(str(plane.get("definitionId", "")), {})
+				types.append(str(def.get("aircraftType", "")))
+			facts["aircraftType"] = types[0] if types.size() == 1 else (""
+				if types.is_empty() else "__mixed__")
+			return Operations.air_refusal(facts),
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(_hex: String) -> int:
 			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
