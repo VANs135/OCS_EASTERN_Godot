@@ -342,7 +342,6 @@ static func resolve_flak(context: Dictionary, kind: String, plane_ids: Array, ta
 		report["lossAircraftId"] = victim_id
 		_step_loss_plane(work, victim_id, side, touched)
 		keys.append("deadPile")
-		keys.append("units")
 	var flak_log: Dictionary = _dict(work.get("airFlak", {})).duplicate(true)
 	flak_log[side] = report.duplicate(true)
 	work["airFlak"] = flak_log

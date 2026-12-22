@@ -508,11 +508,16 @@ static func _standard_actions(expect: Callable) -> void:
 		if str(item[0]) == "tfb":
 			expect.call(not missions.is_empty(), "TFB · 通规空军任务菜单按当前阶段产出")
 			var bad_hip := false
+			var good_hip := false
 			for raw_mission: Variant in missions:
-				if raw_mission is Dictionary and str(raw_mission.get("kind", "")) == "hip-shoot" \
-						and str(raw_mission.get("label", "")).contains("Bf.109"):
-					bad_hip = true
+				if raw_mission is Dictionary and str(raw_mission.get("kind", "")) == "hip-shoot":
+					var hip_label := str(raw_mission.get("label", ""))
+					if hip_label.contains("Bf.109"):
+						bad_hip = true
+					if hip_label.contains("Ju.87D"):
+						good_hip = true
 			expect.call(not bad_hip, "TFB · 低空扫射仅轴方 Ju.87D/Hs.129")
+			expect.call(good_hip, "TFB · 正常天气移动阶段 Ju.87D 可低空扫射")
 		if not missions.is_empty():
 			var pick: Dictionary = missions[0]
 			var plane_id := str((pick.get("aircraftIds", []) as Array)[0])

@@ -275,3 +275,8 @@ UiView.modules.<module_id>:
   - `air_mission_actions.gd`：`plan` 详情透出 `aircraftIds / target`；TFB `runtime/match.gd` 注入 `missionRefusal`（`Operations.air_refusal`）落实 §1.8 天气与 §3.2c-d 低空扫射专规否决，以及 `aircraftDefinitions`、铁路边 `rail` 标记；TFB `operations.gd` 的 `commandDistance` 仅在 facts 提供距离时生效。
   - 共享 UI `series_match.gd` 接入空军任务、整编、运输点控件，只消费 `standardOptions`，不写作品名、不判专规。
   - 用例：`series_runtime_cases.gd` 增加 TFB 无飞行不出空军菜单、正常天气菜单非空且 Bf.109 无低空扫射、空军任务回写非激活、运输点菜单与装卸断言（`check_series_runtime.gd` 151/151）。
+
+- 2026-12-22：按 review 修正通规空军任务两处缺陷：
+  - TFB 低空扫射机型判定：`works/tfb/runtime/match.gd` 新增 `_aircraft_model()`，从档案 `number` 提取型号（`Ju.87D (Lf6)` → `Ju.87D`），不再把通规 `air_type`（`F`/`T`/`Tpt`）当型号传给 `Operations.mission_refusal`；正常天气移动阶段 Ju.87D/Hs.129 可进入低空扫射菜单，Bf.109 仍被拒绝。
+  - 防空补丁边界：`scripts/rules/series/actions/air_mission_actions.gd` 的 `resolve_flak` 不再把 `"units"` 写入 `stateSets`（受影响飞机已由 `touched` 的 upsert/remove 覆盖），避免 TFB/克里米亚防空命中时把归一化 `units` 整表写回作品原始 `state.units`、与 `state.aircraft` 重复冲突。
+  - 回归：`check_series_runtime.gd` 152/152（新增 TFB Ju.87D 低空扫射菜单断言）、`check_series_actions.gd` 634/634（新增防空 patch 不含 `stateSets.units` 断言）、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28；门禁通过。`run_current_regression.gd` 471/472，唯一失败为既有 `works_catalog_cases.gd:55` 对 TFB 05 目录备注仍要求含旧词“补给阶段”，与本轮改动无关。

@@ -2662,6 +2662,8 @@ static func _air_defense(expect: Callable, compare: Callable) -> void:
 		compare.call(bool(report.get("hit", false)), true, "通规动作 · 14.4e 修正后 ≥11 命中")
 		expect.call(str(report.get("lossAircraftId", "")) in ["m1", "m2"], "通规动作 · 14.4f 命中后由任务损失表指定一架损 1 步")
 		compare.call(flak.value.patch.unitUpserts.size() > 0, true, "通规动作 · 14.4f 步损写入 patch")
+		compare.call(not (flak.value.patch.get("stateSets", {}) as Dictionary).has("units"), true,
+			"通规动作 · 14.4f 防空 patch 不整表写回 units")
 	var no_flak := AirMissionActions.resolve_flak(flak_ctx, "fighter-sweep", ["m1"], "B")
 	compare.call(no_flak.ok and no_flak.value.report.applies == false, true, "通规动作 · 14.4a 战机扫荡不受防空影响")
 	# 空运：货物从出发格部署到目标基地

@@ -339,7 +339,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				var plane: Dictionary = (state_for_actions.get("units", {}) as Dictionary).get(
 					str(raw_id), {})
 				var def: Dictionary = definitions.get(str(plane.get("definitionId", "")), {})
-				types.append(str(def.get("aircraftType", "")))
+				types.append(_aircraft_model(def))
 			facts["aircraftType"] = types[0] if types.size() == 1 else (""
 				if types.is_empty() else "__mixed__")
 			return Operations.air_refusal(facts),
@@ -354,6 +354,18 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(
 				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
 	}
+
+
+## TFB 专规按型号（Ju.87D / Hs.129）判低空扫射；档案 number 形如 "Ju.87D (Lf6)"，
+## 与通规内部 air_type（F/T/Tpt）分开取用，避免把 F/T 误当型号。
+static func _aircraft_model(definition: Dictionary) -> String:
+	var raw := str(definition.get("number", "")).strip_edges()
+	if raw == "":
+		raw = str(definition.get("name", definition.get("aircraftType", ""))).strip_edges()
+	var cut := raw.find(" (")
+	if cut > 0:
+		raw = raw.substr(0, cut).strip_edges()
+	return raw
 
 
 static func _standard_definitions(game: Dictionary) -> Dictionary:
