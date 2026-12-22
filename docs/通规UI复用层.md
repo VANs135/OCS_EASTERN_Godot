@@ -80,7 +80,7 @@ _hud.stack_context_requested.connect(_stack_context)
 
 ## 4. 门禁与夹具
 
-- 门禁：`pwsh -NoProfile -File tools/check-series-ui.ps1` —— 扫描 `scripts/view/series_ui/*.gd` 与 `scripts/view/pregame/*.gd`，拦 `res://works/`、`works/(smolensk|third-winter|tfb|crimea)`、`scripts/session` 及作品名/专规词；`pregame` 目录额外拦截阵营词（`axis/soviet`、轴心/苏联等）。通过输出文件数（当前 9 个）。
+- 门禁：`pwsh -NoProfile -File tools/check-series-ui.ps1` —— 扫描 `scripts/view/series_ui/*.gd`、`scripts/view/pregame/*.gd` 与 `scripts/view/series_l2_ui/*.gd`，拦 `res://works/`、`works/(smolensk|third-winter|tfb|crimea)`、`scripts/session` 及作品名/专规词；`pregame` 目录额外拦截阵营词（`axis/soviet`、轴心/苏联等）。`tools/check-work-ui.ps1` 另扫作品视图与旧壳，拦复制通规主题色/壳尺寸常量。
 - 夹具：`tests/cases/series_ui_cases.gd`（152 checks，不加载 `works/`）：令牌与样式、默认与自定义 `sides`/`band`、盒组显隐、顶栏回传、抽屉三种宽度与步骤条、堆叠条自定义/默认工厂与右键、设置/战况/自定义菜单、`ActionUI` 零件（含整编行文案与命令形状；补给 helper 的恢复文案、三态状态文案与 level 后缀、恢复/吃地图命令形状及列表不共享引用）、右键菜单几何限幅与点击回传、`show_context` 落点换算、共享层源码不含作品引用。
 - 冒烟：`E:\OCS\工作文件\smoke_smol_ui.gd` 走真实斯摩棱斯克盘面，要求 `SMOKE OK` 且无脚本错误。
 
@@ -93,3 +93,7 @@ _hud.stack_context_requested.connect(_stack_context)
 - 视图：`scripts/view/pregame/pregame_scenario_view.gd` 只发信号，不读文件、不判断规则；顶部计数按唯一剧本 id 统计，与「常规剧本」卡片数一致。
 - 选项消费边界：斯摩棱斯克 `works/smolensk/rules/options.gd` 负责把稳定 id（如 `4.1a-3.4`、`3.4b-sp-panzer`）归一为布尔规则键并记住 `agreedOptions` 原文；共识中尚未被运行时消费的条目（地图外盒隐藏、秘密掷骰、同步回合、4.1b/4.2a/4.2b/4.2c/4.3）只持久化并在简报中展示，不冒充生效。`Match.start` 按剧本 `optionalRulesForbidden` 决定是否忽略传入选项。
 - 简报：`works/smolensk/view/table.gd` 的简报抽屉只读显示已选共识与任务目标/胜利条件/特殊限制，不再提供局内勾选；选项统一在剧本选择页决定。
+
+## 6. L2 东线家族专规 UI（2026-12-22）
+
+三作共有的专规交互不进入本层，另设 `scripts/view/series_l2_ui/`：模块注册表、启停、投影校验和结构化动作契约见 `series_l2_contract.gd`，完整分层、模块清单、迁移切片与验收见 `docs/东线专规UI分层方案.md`。本层文件同样受 `tools/check-series-ui.ps1` 约束，不得引用作品层、作品名或会话外壳。

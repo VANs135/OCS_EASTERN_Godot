@@ -61,12 +61,12 @@ static func load_pack(scenario_id: String, linked_board := {}) -> Dictionary:
 	return Result.success(data)
 
 
-static func create(scenario_id: String, seed: float, linked_board := {}) -> Dictionary:
+static func create(scenario_id: String, seed: float, linked_board := {}, series_options := {}) -> Dictionary:
 	var loaded := load_pack(scenario_id, linked_board)
 	if not loaded.ok:
 		return loaded
 	var data: Dictionary = loaded.value
-	var series := Series.resolve(data.scenario.seriesVersion, {}, data.scenario.requiredSeriesRules)
+	var series := Series.resolve(data.scenario.seriesVersion, series_options, data.scenario.requiredSeriesRules)
 	if not series.ok:
 		return series
 	var compiled := WorkRules.compile({
@@ -117,7 +117,8 @@ static func create(scenario_id: String, seed: float, linked_board := {}) -> Dict
 		"partisanDraws": partisans.value.draws, "partisanPool": partisans.value.remaining,
 		"unresolved": unresolved, "aircraft": air.value.onMap, "airOffMap": air.value.offMap,
 		"airPending": air.value.pending,
-		"airUnresolved": data.setup.get("air_unresolved", [])}
+		"airUnresolved": data.setup.get("air_unresolved", []),
+		"seriesRules": series.value}
 	return Result.success({"record": CommandLog.create_record(opening), "data": data,
 		"series": series.value, "compiled": compiled.value})
 

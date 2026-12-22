@@ -4,6 +4,7 @@ extends Control
 const Session := preload("res://scripts/session/series_session.gd")
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
+const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 
 const SIDE := {"axis": "轴心", "soviet": "苏军"}
@@ -14,6 +15,8 @@ var _session: RefCounted
 var _details: VBoxContainer
 var _top: Label
 var _message: Label
+var _l2_panel: Control
+var _l2_profile: Dictionary = {}
 
 
 func _ready() -> void:
@@ -48,12 +51,47 @@ func _ready() -> void:
 	_message = Style.label("", Style.ALERT, 15)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(_message)
+	var rules: Array = request.get("optionalRules", []) if request.get("optionalRules") is Array else []
 	var opened := Session.open(str(request.get("workId", "")), str(request.get("scenarioId", "")),
-		int(request.get("seed", 0)))
+		int(request.get("seed", 0)), Session.series_options_from_rules(rules))
 	if not opened.ok:
 		_message.text = opened.errorMessage
 		return
 	_session = opened.value
+	_mount_l2(header)
+	_render()
+
+
+## 东线共用专规集（L2）面板：会话具备作品投影时挂载，否则整段不显示。
+func _mount_l2(header: HBoxContainer) -> void:
+	if _session == null or not _session.has_method("l2_view"):
+		return
+	var projected: Dictionary = _session.l2_view()
+	if projected.is_empty():
+		return
+	_l2_profile = _session.l2_profile()
+	_l2_panel = L2Panel.new()
+	_l2_panel.name = "SeriesL2"
+	add_child(_l2_panel)
+	_l2_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_l2_panel.offset_left = -L2Panel.PANEL_WIDTH
+	_l2_panel.offset_right = 0
+	_l2_panel.set_l2(_l2_profile, projected)
+	_l2_panel.action_requested.connect(_on_l2_action)
+	_l2_panel.place_below(56.0)
+	var toggle := _button(header, "专规", func() -> void: _l2_panel.visible = not _l2_panel.visible)
+	toggle.focus_mode = Control.FOCUS_NONE
+
+
+func _on_l2_action(action: Dictionary) -> void:
+	if action.is_empty() or _session == null:
+		return
+	var request := {"kind": "command", "action": action, "revision": _session.revision()}
+	var outcome: Dictionary = _session.dispatch(request)
+	if not outcome.ok:
+		_message.text = str(outcome.get("errorMessage", "操作被拒绝"))
+		return
+	_message.text = ""
 	_render()
 
 
@@ -81,6 +119,7 @@ func _render() -> void:
 			_movement(view)
 		Phase.SUPPLY:
 			_details.add_child(Style.label("已完成首个移动阶段，到达补给阶段。", Style.TITLE, 18))
+	_refresh_l2()
 
 
 func _movement(view: Dictionary) -> void:
@@ -186,13 +225,14 @@ func _options(row: Container, values: Array, initial := "") -> OptionButton:
 	return options
 
 
-func _button(row: Container, title: String, apply: Callable) -> void:
+func _button(row: Container, title: String, apply: Callable) -> Button:
 	var button := Button.new()
 	button.text = title
 	button.custom_minimum_size.y = 42
 	button.add_theme_font_size_override("font_size", 16)
 	button.pressed.connect(apply)
 	row.add_child(button)
+	return button
 
 
 func _send(action: Dictionary) -> void:
@@ -200,3 +240,11 @@ func _send(action: Dictionary) -> void:
 	_message.text = "" if result.ok else result.errorMessage
 	if result.ok:
 		_render()
+
+
+func _refresh_l2() -> void:
+	if _l2_panel == null or _session == null or not _session.has_method("l2_view"):
+		return
+	var projected: Dictionary = _session.l2_view()
+	if not projected.is_empty():
+		_l2_panel.set_l2(_l2_profile, projected)

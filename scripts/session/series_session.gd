@@ -14,7 +14,7 @@ var _apply: Callable
 var _plan: Callable
 
 
-static func open(work_id: String, scenario_id: String, seed: int) -> Dictionary:
+static func open(work_id: String, scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
 	if work_id == "smolensk":
 		return Smolensk.open(seed, scenario_id)
 	var adapter: GDScript
@@ -22,7 +22,7 @@ static func open(work_id: String, scenario_id: String, seed: int) -> Dictionary:
 		"tfb": adapter = Tfb
 		"crimea": adapter = Crimea
 		_: return Result.failure("series:work", "该作品未登记此会话入口")
-	var opening: Dictionary = adapter.open(scenario_id, seed)
+	var opening: Dictionary = adapter.open(scenario_id, seed, series_options)
 	if not opening.ok:
 		return opening
 	var session: RefCounted = (load("res://scripts/session/series_session.gd") as GDScript).new()
@@ -34,6 +34,37 @@ static func open(work_id: String, scenario_id: String, seed: int) -> Dictionary:
 
 func revision() -> int:
 	return _record.revision
+
+
+## 把选剧本页勾选的规则号转成通规系列可选规则字典；仅登记共享 v4.3 选项，本作专有规则号不在此转换。
+static func series_options_from_rules(rules: Array) -> Dictionary:
+	var options := {}
+	for raw: Variant in rules:
+		match str(raw):
+			"21.2":
+				options["proportionalLoss"] = true
+			"HR-7":
+				options["artilleryFactors"] = true
+	return options
+
+
+## 作品层 L3 的 L2 投影：按作品目录动态读取，不在共享层写作品分支。
+func l2_profile() -> Dictionary:
+	var path := "res://works/%s/view/series_projection.gd" % str(_record.state.get("workId", ""))
+	if not ResourceLoader.exists(path):
+		return {}
+	var script: Script = load(path)
+	return script.build_profile() if script.has_method("build_profile") else {}
+
+
+func l2_view() -> Dictionary:
+	var path := "res://works/%s/view/series_projection.gd" % str(_record.state.get("workId", ""))
+	if not ResourceLoader.exists(path):
+		return {}
+	var script: Script = load(path)
+	if not script.has_method("project"):
+		return {}
+	return script.project(view(), _record.state)
 
 
 func record() -> Dictionary:

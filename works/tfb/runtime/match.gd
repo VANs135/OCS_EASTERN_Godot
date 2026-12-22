@@ -18,11 +18,11 @@ const ActionSupport := preload("res://scripts/rules/series/actions/action_suppor
 const Terrain := preload("res://works/tfb/rules/terrain.gd")
 
 
-static func open(scenario_id: String, seed: int) -> Dictionary:
+static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
 	var config := JsonFile.read(Opening.ROOT + "scenarios/%s/runtime.json" % scenario_id)
 	if not config.ok:
 		return Result.failure("tfb:runtime-scenario", "该剧本的回合入口尚未装配")
-	var opened := Opening.create(scenario_id, seed)
+	var opened := Opening.create(scenario_id, seed, {}, series_options)
 	if not opened.ok:
 		return opened
 	var game: Dictionary = opened.value

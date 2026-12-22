@@ -8,6 +8,7 @@ signal hovered(hex: String)
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
+const UI := preload("res://scripts/view/series_ui/series_theme.gd")
 const RADIUS := 34.0
 const TERRAIN := {"Open": Color("#59582e"), "Woods": Color("#4f542f"),
 	"Forest": Color("#3e492e"), "Swamp": Color("#405448")}
@@ -153,7 +154,7 @@ func _draw() -> void:
 				var dot := p + Vector2(RADIUS * _zoom * 0.42, -RADIUS * _zoom * 0.48)
 				var dot_radius: float = clampf(4.2 * _zoom, 3.0, 7.0)
 				draw_circle(dot, dot_radius + 1.0, Color("#141512", 0.85))
-				var side_color: Color = Color("#9dc0e2") if owner == "axis" else Color("#e0a79d")
+				var side_color: Color = UI.AXIS if owner == "axis" else UI.SOVIET
 				draw_circle(dot, dot_radius, side_color)
 	if not raster and show_edges:
 		_draw_schematic_features(drawn)
@@ -211,8 +212,8 @@ func _draw() -> void:
 				continue
 			var fort_pos := _center(fort_hex) + Vector2(RADIUS * _zoom * 0.42, RADIUS * _zoom * 0.50)
 			var fort_radius := maxf(4.5, 5.5 * _zoom)
-			var fort_color := Color("#9dc0e2") if str((raw_fort as Dictionary).get("side", "")) == "axis" \
-				else Color("#e0a79d")
+			var fort_color := UI.AXIS if str((raw_fort as Dictionary).get("side", "")) == "axis" \
+				else UI.SOVIET
 			draw_circle(fort_pos, fort_radius + 1.2, Color("#141512", 0.9))
 			draw_circle(fort_pos, fort_radius, fort_color)
 			draw_string(_font, fort_pos + Vector2(-fort_radius * 0.62, fort_radius * 0.45), "环",
@@ -272,7 +273,7 @@ func _draw_stock(dump: Dictionary) -> void:
 	var p := _center(dump.hex) + Vector2(-15, 12)
 	var rect := Rect2(p, Vector2(29, 17))
 	draw_rect(rect, Color("#c8c5b0"))
-	draw_rect(rect, Color("#f2f6f3") if payment_hexes.has(dump.hex) else Color("#29281d"), false)
+	draw_rect(rect, UI.TITLE if payment_hexes.has(dump.hex) else Color("#29281d"), false)
 	draw_string(_font, p + Vector2(2, 12), "%dT" % dump.tokens, HORIZONTAL_ALIGNMENT_CENTER, 25,
 		10, Color("#25251e"))
 
@@ -294,7 +295,7 @@ func _draw_pile(at: Vector2, pile: Array) -> void:
 		unit.id == focused_unit or unit.hex == selected)
 	if pile.size() > 1:
 		var chip := Rect2(rect.end - Vector2(10, 10), Vector2(15, 14))
-		draw_rect(chip, Color("#151815"))
+		draw_rect(chip, UI.PANEL)
 		draw_rect(chip, GLOW, false)
 		draw_string(_font, chip.position + Vector2(2, 11), str(pile.size()),
 			HORIZONTAL_ALIGNMENT_CENTER, 11, 10, GLOW)

@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "note": "开局前数据：共用可选规则条目与各剧本事实/简报；可选规则由共享通规规则层 seriesRules 解析，本作尚未消费规则行为时只登记不生效。",
+  "options": {
+    "title": "可选规则",
+    "code": "OCS 4.3",
+    "items": [
+      {
+        "id": "21.2",
+        "label": "比例损失（OCS v4.3 §21.2）"
+      },
+      {
+        "id": "HR-7",
+        "label": "炮兵因子（House Rule HR-7 · 10.1）"
+      }
+    ]
+  },
+  "scenarios": {
+    "01-red-army-resurgent": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-09-26",
+      "lastTurn": "1944-04-26",
+      "turns": 63,
+      "turnsLabel": "63 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "TFB 规则 5.0 Campaign Game Victory Conditions",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "终局判定见 TFB 规则书 5.0（本剧本手册未复述分档）",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "02-liberation-offensive": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1944-01-26",
+      "lastTurn": "1944-04-26",
+      "turns": 27,
+      "turnsLabel": "27 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "Gomel（开局即计 1 VP）",
+            "rule": ""
+          },
+          {
+            "text": "TFB 规则 5.0 / 5.0b",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "终局判定见 TFB 规则书 5.0",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "03-vitebsk-winter-siege": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-12-15",
+      "lastTurn": "1944-01-01",
+      "turns": 6,
+      "turnsLabel": "6 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [],
+        "victory": [
+          {
+            "text": "苏军 decisive：Occupy both hexes of Vitebsk",
+            "rule": ""
+          },
+          {
+            "text": "苏军 minor：Axis occupies Vitebsk hex(es) but cannot trace supply (or using Kessel HQ)",
+            "rule": ""
+          },
+          {
+            "text": "轴心 victory：Axis occupies Vitebsk hex(es) in trace supply not requiring Kessel HQ",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "04-festung-kovel": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1944-03-29",
+      "lastTurn": "1944-04-19",
+      "turns": 7,
+      "turnsLabel": "7 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "占领或最后通过 Kovel (C14.12)、Lutsk (C17.05)、Chelm (C2.14) 各 1 VP",
+            "rule": ""
+          },
+          {
+            "text": "C1.15–C17.06 双线铁路被轴心控制（无苏军单位或无未被抵消的苏军 ZOC）",
+            "rule": ""
+          },
+          {
+            "text": "剧本结束时无俄军单位位于 Bug 河以西",
+            "rule": ""
+          },
+          {
+            "text": "剧本结束时有俄军单位位于 Bug 河以西",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "苏军 major：4 VPs",
+            "rule": ""
+          },
+          {
+            "text": "苏军 minor：3 VPs",
+            "rule": ""
+          },
+          {
+            "text": "draw：2 VPs",
+            "rule": ""
+          },
+          {
+            "text": "轴心 victory：Less than 2 VPs",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "05-partisan-army": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1944-02-19",
+      "lastTurn": "1944-02-26",
+      "turns": 3,
+      "turnsLabel": "3 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "冻结 · 无飞行",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "试跑：初设、首批补给与补员、地面移动到首个补给阶段。",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "每损失 1 个德军空军单位 step",
+            "rule": ""
+          },
+          {
+            "text": "第3回合结束时占领 Gorodok 或其无法 trace supply",
+            "rule": ""
+          },
+          {
+            "text": "每消灭 1 个德军团级 step",
+            "rule": ""
+          },
+          {
+            "text": "第3回合结束时 Gorodok 处于 trace supply",
+            "rule": ""
+          },
+          {
+            "text": "每消灭 2 个游击队单位",
+            "rule": ""
+          },
+          {
+            "text": "每消灭 1 个苏联骑兵师",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "轴心 victory：-1 or less",
+            "rule": ""
+          },
+          {
+            "text": "draw：0 to 1",
+            "rule": ""
+          },
+          {
+            "text": "苏军 victory：2+",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "06-gomel-kiev-offensive": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-09-26",
+      "lastTurn": "1943-11-05",
+      "turns": 13,
+      "turnsLabel": "13 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "占领或最后通过基辅全部 5 个城市格",
+            "rule": ""
+          },
+          {
+            "text": "占领或最后通过 Gomel",
+            "rule": ""
+          },
+          {
+            "text": "每 2 个装甲师单位进入 Dead Pile（不含炮兵与 Organic Truck）",
+            "rule": ""
+          },
+          {
+            "text": "每 8 个战斗单位 step 从西缘离场",
+            "rule": ""
+          },
+          {
+            "text": "无俄军单位位于 Prypat 河（TTW B6.33 至 TFB C58.14）以西且 Bxx.33 行以北（含）",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "苏军 decisive：6+",
+            "rule": ""
+          },
+          {
+            "text": "苏军 tactical：4-5",
+            "rule": ""
+          },
+          {
+            "text": "draw：3",
+            "rule": ""
+          },
+          {
+            "text": "轴心 victory：2 or less",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "07-fighting-retreat": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-11-08",
+      "lastTurn": "1943-11-29",
+      "turns": 7,
+      "turnsLabel": "7 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "最后占领 Gomel (D16.15)",
+            "rule": ""
+          },
+          {
+            "text": "最后占领 Rechitsa (D10.15)",
+            "rule": ""
+          },
+          {
+            "text": "最后占领 Zlobhin (D8.23)",
+            "rule": ""
+          },
+          {
+            "text": "最后占领 Mozyr (D60.12)",
+            "rule": ""
+          },
+          {
+            "text": "每个被消灭的德军 HQ 使苏军 -0.5 VP",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "苏军 major：4 VPs+ Russian Major Victory",
+            "rule": ""
+          },
+          {
+            "text": "苏军 minor：3-4 VPs Russian Minor Victory",
+            "rule": ""
+          },
+          {
+            "text": "draw：3 VPs a draw",
+            "rule": ""
+          },
+          {
+            "text": "轴心 victory：2 or less VPs German victory",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    }
+  }
+}

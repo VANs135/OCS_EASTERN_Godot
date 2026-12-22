@@ -11,6 +11,7 @@ const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const ScorpionMatch := preload("res://works/third-winter/scenarios/08-korsun-pocket/scorpion_match.gd")
 const ScorpionOpening := preload("res://works/third-winter/scenarios/08-korsun-pocket/opening.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
+const SeriesL2Projection := preload("res://works/third-winter/view/series_projection.gd")
 const DnieperMenu := preload("res://scripts/view/dnieper_menu.gd")
 const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
@@ -338,6 +339,23 @@ func project(viewer: String) -> Dictionary:
 	if not projected.is_empty():
 		projected["canUndo"] = not _undo.is_empty()
 	return projected
+
+
+## 东线共用专规集（L2）投影：第三冬九个剧本统一走作品层投影，按会话视图可用字段自动裁剪。
+func l2_profile() -> Dictionary:
+	if not _is_third_winter_session():
+		return {}
+	return SeriesL2Projection.build_profile()
+
+
+func l2_view() -> Dictionary:
+	if not _is_third_winter_session():
+		return {}
+	return SeriesL2Projection.project(project(_actor()), _record.state, _data)
+
+
+func _is_third_winter_session() -> bool:
+	return str(_data.get("workId", "third-winter")) == "third-winter"
 
 
 func _undo_last() -> Dictionary:

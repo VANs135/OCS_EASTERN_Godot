@@ -5,7 +5,7 @@ extends RefCounted
 
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
-const TtwShell := preload("res://scripts/view/ttw_shell.gd")
+const TtwShell := preload("res://works/third-winter/view/ttw_shell.gd")
 const TtwRecordTrack := preload("res://scripts/view/ttw_record_track.gd")
 
 

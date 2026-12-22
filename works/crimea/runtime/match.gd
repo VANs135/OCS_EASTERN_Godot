@@ -17,8 +17,8 @@ const ActionSupport := preload("res://scripts/rules/series/actions/action_suppor
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
 
 
-static func open(scenario_id: String, seed: int) -> Dictionary:
-	var opened := Opening.prepare(scenario_id, seed)
+static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
+	var opened := Opening.prepare(scenario_id, seed, series_options)
 	if not opened.ok:
 		return opened
 	var config := JsonFile.read(Catalog.ROOT + "scenarios/%s/runtime.json" % scenario_id)

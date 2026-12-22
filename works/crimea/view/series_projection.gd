@@ -1,0 +1,239 @@
+extends RefCounted
+
+## 克里米亚作品层（L3）：把本作会话状态投影为东线共用专规集（L2）的 UiView。
+## 只做字段适配与能力声明，不渲染控件；未接入运行时的能力不显示空按钮。
+
+const Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd")
+const JsonFile := preload("res://scripts/data/json_file.gd")
+const Profile := preload("res://works/crimea/view/ui_profile.gd")
+
+const ROOT := "res://works/crimea/scenarios/"
+const SIDE_LABELS := {"axis": "轴心", "soviet": "苏军"}
+const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
+	"normal": "正常飞行", "limited": "有限飞行"}
+const RAIL_LABELS := {"soviet_crimea_sp": "苏军 克里米亚（SP）",
+	"soviet_taman_sp": "苏军 塔曼（SP）", "axis_t": "轴心（T）"}
+
+
+static func build_profile() -> Dictionary:
+	return Profile.build()
+
+
+static func project(view: Dictionary, state: Dictionary) -> Dictionary:
+	var profile := build_profile()
+	var scenario_id := str(state.get("scenarioId", view.get("scenarioId", "")))
+	var data := _doc(scenario_id, "data.json")
+	var meta: Dictionary = data.get("meta", {}) if data.get("meta") is Dictionary else {}
+	var phase := str(view.get("phase", state.get("kind", "")))
+	var actor := str(view.get("actor", ""))
+	var modules := {
+		"front_posture": _module(Contract.profile_enabled(profile, "front_posture"), {"fronts": []}),
+		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
+			_fortification(state)),
+		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
+			_replacement(state, meta)),
+		"rail": _module(Contract.profile_enabled(profile, "rail"), _rail(meta)),
+		"logistics": _module(Contract.profile_enabled(profile, "logistics"),
+			_logistics(state)),
+		"offmap_air": _module(Contract.profile_enabled(profile, "offmap_air"),
+			_offmap_air(state)),
+		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
+			_weather_victory(state, data)),
+		"crossing": _module(Contract.profile_enabled(profile, "crossing"),
+			_crossing(meta)),
+		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
+			_reserve_box(meta)),
+		"airdrop": _module(Contract.profile_enabled(profile, "airdrop"), {"plans": []}),
+	}
+	return {
+		"workId": str(profile.get("workId", "")),
+		"scenarioId": scenario_id,
+		"common": {
+			"date": str(view.get("date", state.get("date", ""))),
+			"turn": int(view.get("turn", state.get("turn", 1))),
+			"phase": phase,
+			"actor": actor,
+			"footer": {"start": str(meta.get("start", "")), "end": str(meta.get("end", "")),
+				"turns": int(meta.get("turns", 0)), "maps": str(meta.get("maps", ""))},
+			"hex": {"id": ""},
+			"stacks": [],
+		},
+		"modules": modules,
+	}
+
+
+static func _module(enabled: bool, fields: Dictionary) -> Dictionary:
+	var model := fields.duplicate(true)
+	model["enabled"] = enabled
+	return model
+
+
+static func _doc(scenario_id: String, file: String) -> Dictionary:
+	if scenario_id.is_empty():
+		return {}
+	var parsed := JsonFile.read(ROOT + scenario_id + "/" + file)
+	if not parsed.ok:
+		return {}
+	var doc: Variant = parsed.value.document
+	return doc if doc is Dictionary else {}
+
+
+static func _fortification(state: Dictionary) -> Dictionary:
+	var levels := {}
+	var raw: Variant = state.get("markers", [])
+	if raw is Array:
+		for item: Variant in (raw as Array):
+			if not item is Dictionary:
+				continue
+			var ref := str((item as Dictionary).get("ref", ""))
+			var lower := ref.to_lower()
+			if lower.contains("hedgehog") or lower.contains("ring"):
+				levels[ref] = int(levels.get(ref, 0)) + 1
+	return {"levels": levels, "summary": "", "entries": []}
+
+
+static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
+	var rows := []
+	var lines := []
+	if meta.get("no_replacements", false) == true:
+		lines.append("本剧本禁止补员")
+	if meta.get("no_rebuilds", false) == true:
+		lines.append("本剧本禁止重建")
+	var raw: Variant = state.get("replacements", {})
+	if raw is Dictionary:
+		for side: Variant in (raw as Dictionary).keys():
+			var entry: Variant = (raw as Dictionary)[side]
+			if entry is Dictionary:
+				var parts: Array = []
+				for key: Variant in (entry as Dictionary).keys():
+					parts.append("%s %s" % [str(key), str((entry as Dictionary)[key])])
+				rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
+	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": []}}
+
+
+static func _rail(meta: Dictionary) -> Dictionary:
+	var values: Variant = meta.get("rail_cap_values", {})
+	if values is Dictionary and not (values as Dictionary).is_empty():
+		var rows := []
+		for key: Variant in (values as Dictionary).keys():
+			rows.append({"label": str(RAIL_LABELS.get(str(key), str(key))),
+				"value": str((values as Dictionary)[key])})
+		return {"capacity": {"title": "铁路运力", "rows": rows, "options": []}}
+	var raw: Variant = meta.get("rail_cap", "")
+	if raw != null and str(raw) != "":
+		return {"capacity": {"title": "铁路运力", "lines": [str(raw)], "options": []}}
+	return {"capacity": {"title": "铁路运力", "options": []}}
+
+
+static func _logistics(state: Dictionary) -> Dictionary:
+	var counters := []
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var axis_sp := 0.0
+	var soviet_sp := 0.0
+	for raw: Variant in dumps.values():
+		if raw is Dictionary:
+			var entry: Dictionary = raw
+			var sp := float(entry.get("tokens", 0)) / 4.0
+			if str(entry.get("side", "")) == "axis":
+				axis_sp += sp
+			else:
+				soviet_sp += sp
+	var opening: Dictionary = state.get("openingSupply", {}) if state.get("openingSupply") is Dictionary else {}
+	for side: Variant in opening.keys():
+		if str(side) == "axis":
+			axis_sp += float(opening[side])
+		else:
+			soviet_sp += float(opening[side])
+	counters.append({"id": "axis-supply", "label": "轴心补给（SP）", "value": _number(axis_sp)})
+	counters.append({"id": "soviet-supply", "label": "苏军补给（SP）", "value": _number(soviet_sp)})
+	var dead: Variant = state.get("deadPile", [])
+	counters.append({"id": "dead", "label": "阵亡堆", "value": str((dead as Array).size()) if dead is Array else "0"})
+	return {"counters": counters}
+
+
+static func _number(value: float) -> String:
+	if is_equal_approx(value, round(value)):
+		return str(int(round(value)))
+	return "%.1f" % value
+
+
+static func _offmap_air(state: Dictionary) -> Dictionary:
+	var boxes := []
+	var offmap: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	for box: Variant in offmap.keys():
+		var raw: Variant = offmap[box]
+		if not raw is Array:
+			continue
+		var items := []
+		for plane: Variant in (raw as Array):
+			if plane is Dictionary:
+				var entry: Dictionary = plane
+				items.append({"id": str(entry.get("id", "")),
+					"label": str(entry.get("ref", entry.get("unitId", entry.get("id", "")))),
+					"detail": str(SIDE_LABELS.get(str(entry.get("side", "")), ""))})
+		boxes.append({"id": str(box), "title": str(box), "countText": str(items.size()),
+			"counters": items, "options": []})
+	return {"boxes": boxes, "options": []}
+
+
+static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
+	var rows := []
+	var weather: Variant = state.get("weather", {})
+	if weather is Dictionary:
+		var w: Dictionary = weather
+		for pair: Array in [["ground", "地面"], ["flight", "飞行"], ["iceTrack", "冰情轨"]]:
+			var value := str(w.get(pair[0], ""))
+			if value != "":
+				rows.append({"label": pair[1], "value": str(WEATHER_LABELS.get(value, value))})
+	var ice: Variant = state.get("ice", "")
+	if ice != null and str(ice) != "":
+		rows.append({"label": "刻赤冰情", "value": str(ice)})
+	var victory := {}
+	var objectives: Dictionary = data.get("objectives", {}) if data.get("objectives") is Dictionary else {}
+	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
+	if not terminal.is_empty():
+		var bands := []
+		var raw_bands: Variant = terminal.get("bands", [])
+		if raw_bands is Array:
+			for raw: Variant in (raw_bands as Array):
+				if raw is Dictionary:
+					var band: Dictionary = raw
+					var winner := str(SIDE_LABELS.get(str(band.get("winner", "")), str(band.get("winner", ""))))
+					var level := str(band.get("level", ""))
+					bands.append({"range": "", "label": "%s %s：%s" % [winner, level, str(band.get("label", ""))]})
+		victory = {"scoreText": "", "bands": bands, "rows": [], "options": []}
+	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
+
+
+static func _crossing(meta: Dictionary) -> Dictionary:
+	var entries := []
+	var sea: Variant = meta.get("sea_cap_values", {})
+	if sea is Dictionary:
+		var parts: Array = []
+		for key: Variant in (sea as Dictionary).keys():
+			parts.append("%s：%s" % [str(SIDE_LABELS.get(str(key).get_slice("_", 0), str(key))),
+				str((sea as Dictionary)[key])])
+		if not parts.is_empty():
+			entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "上限",
+				"detail": " · ".join(parts), "options": []})
+	elif meta.has("sea_cap"):
+		entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "上限",
+			"detail": str(meta.get("sea_cap", "")), "options": []})
+	var strait := str(meta.get("kerch_strait", ""))
+	if strait != "":
+		entries.append({"id": "kerch-strait", "title": "刻赤海峡", "state": strait, "options": []})
+	return {"entries": entries}
+
+
+static func _reserve_box(meta: Dictionary) -> Dictionary:
+	var boxes := []
+	var pair: Array = [["soviet", "soviet", "苏军预备标记"], ["axis", "axis", "轴心预备标记"]]
+	for row: Array in pair:
+		var raw: Variant = meta.get("reserve_markers_" + str(row[0]), null)
+		if raw != null:
+			boxes.append({"id": row[0], "title": row[2], "countText": str(raw), "items": []})
+	if boxes.is_empty():
+		var total: Variant = meta.get("reserve_markers", null)
+		if total != null:
+			boxes.append({"id": "all", "title": "预备标记", "countText": str(total), "items": []})
+	return {"boxes": boxes}

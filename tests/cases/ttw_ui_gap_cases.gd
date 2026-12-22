@@ -10,7 +10,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignTurn := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_turn.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
-const TtwShell := preload("res://scripts/view/ttw_shell.gd")
+const TtwShell := preload("res://works/third-winter/view/ttw_shell.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_01 := "works/third-winter/data/packs/01-opening-data.json"

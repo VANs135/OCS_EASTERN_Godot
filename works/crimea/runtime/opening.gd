@@ -2,6 +2,7 @@ extends RefCounted
 
 ## 装配独立剧本的初设、规则和首回合预设天气。自由部署与抽取留给初设操作。
 const Catalog := preload("res://works/crimea/data/catalog.gd")
+const Series := preload("res://scripts/rules/series/ruleset.gd")
 const Ruleset := preload("res://works/crimea/rules/ruleset.gd")
 const Weather := preload("res://works/crimea/rules/weather.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
@@ -10,7 +11,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 
-static func prepare(scenario_id: String, seed: int) -> Dictionary:
+static func prepare(scenario_id: String, seed: int, series_options := {}) -> Dictionary:
 	var catalog := Catalog.load_catalog()
 	if not catalog.ok:
 		return catalog
@@ -20,6 +21,9 @@ static func prepare(scenario_id: String, seed: int) -> Dictionary:
 	var data: Dictionary = scenario.value
 	if data.linkedOnly:
 		return Result.failure("crimea:linked-scenario", "达摩克利斯之剑须使用第三冬—克里米亚 1 月设置")
+	var series := Series.resolve(data.manifest.seriesVersion, series_options, data.manifest.requiredSeriesRules)
+	if not series.ok:
+		return series
 	var rules := Ruleset.compile()
 	if not rules.ok:
 		return rules
@@ -38,7 +42,7 @@ static func prepare(scenario_id: String, seed: int) -> Dictionary:
 		"weather": weather.value, "ice": ice.value, "rng": rng, "units": {}, "aircraft": {},
 		"markers": [], "offMap": {}, "pendingPlacements": {}, "deadPile": data.setup.dead_pile,
 		"pools": data.setup.pools, "randomDraws": data.setup.random_draws,
-		"unresolved": data.setup.unresolved}
+		"unresolved": data.setup.unresolved, "seriesRules": series.value}
 	for group: String in ["units", "markers", "air"]:
 		var collected := _collect_pieces(state, data.setup[group], catalog.value.units, group)
 		if not collected.ok:

@@ -148,6 +148,19 @@ func _pump() -> void:
 		view_ready.emit(view)
 
 
+## 宿主只读取东线共用专规集（L2）投影；会话未具备投影时返回空，由视图决定是否挂面板。
+func l2_profile() -> Dictionary:
+	if session == null or not session.has_method("l2_profile"):
+		return {}
+	return session.l2_profile()
+
+
+func l2_view() -> Dictionary:
+	if session == null or not session.has_method("l2_view"):
+		return {}
+	return session.l2_view()
+
+
 ## 开局前勾选的可选规则：4.x 落 `opening.optionalRules`，21.2 / HR-7 落 `seriesOptions`。
 ## 只有第三冬实现了这些条目，别的作品勾了也不注入，避免把未知选项塞给别作。
 func _apply_start_options(parsed: Dictionary, request: Dictionary) -> void:

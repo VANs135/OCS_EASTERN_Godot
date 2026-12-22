@@ -3,10 +3,12 @@ extends Node2D
 ## EASTERN 地图显示层。规则全部由 Node 引擎结算，Godot 只负责显示与转发输入。
 ## 对局壳走 v32 极简布局：顶栏 44、底行 22、图片堆叠条、图片阵列会话窗与右键菜单。
 
-const Shell := preload("res://scripts/view/ttw_shell.gd")
+const Shell := preload("res://works/third-winter/view/ttw_shell.gd")
 const AssetPaths := preload("res://scripts/view/asset_paths.gd")
-const TOP := 44.0
-const FOOT := 22.0
+const SeriesTheme := preload("res://scripts/view/series_ui/series_theme.gd")
+const SeriesL2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
+const TOP := float(SeriesTheme.TOP_HEIGHT)
+const FOOT := float(SeriesTheme.FOOT_HEIGHT)
 const MIN_FIT_ZOOM := 0.32
 const MIN_ZOOM := 0.12
 const MAX_ZOOM := 3.5
@@ -23,6 +25,8 @@ var _textures: Dictionary = {}
 var _asset_dirs: Array = []
 var _ui_layer: CanvasLayer
 var _shell: Control
+var _l2_panel: Control
+var _l2_toggle: Button
 var _panning := false
 var _drag_button := 0
 var _drag_press := Vector2.ZERO
@@ -76,6 +80,53 @@ func _build_ui() -> void:
 	_shell.zoom_out_requested.connect(func() -> void: _zoom_at(1.0 / 1.16, get_viewport_rect().size * 0.5))
 	_shell.return_requested.connect(_return_to_menu)
 	_shell.unit_context_requested.connect(_on_unit_context_requested)
+	_l2_toggle = SeriesTheme.button("专规", func() -> void: _toggle_l2())
+	_l2_toggle.focus_mode = Control.FOCUS_NONE
+	_l2_toggle.visible = false
+	_l2_toggle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_l2_toggle.offset_left = -78.0
+	_l2_toggle.offset_right = -8.0
+	_l2_toggle.offset_top = TOP + 6.0
+	_l2_toggle.offset_bottom = TOP + 6.0 + float(SeriesTheme.CONTROL_HEIGHT)
+	_ui_layer.add_child(_l2_toggle)
+	_l2_panel = SeriesL2Panel.new()
+	_l2_panel.name = "SeriesL2"
+	_l2_panel.visible = false
+	_l2_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_l2_panel.offset_left = -SeriesL2Panel.PANEL_WIDTH
+	_l2_panel.offset_right = 0.0
+	_l2_panel.action_requested.connect(_on_l2_action)
+	_ui_layer.add_child(_l2_panel)
+	_l2_panel.place_below(TOP + 8.0 + float(SeriesTheme.CONTROL_HEIGHT), float(FOOT) + 4.0)
+
+
+func _toggle_l2() -> void:
+	if _l2_panel == null:
+		return
+	_l2_panel.visible = not _l2_panel.visible
+
+
+func _refresh_l2() -> void:
+	if _l2_panel == null or _l2_toggle == null or bridge == null:
+		return
+	if not bridge.has_method("l2_view"):
+		_l2_toggle.visible = false
+		_l2_panel.visible = false
+		return
+	var profile: Dictionary = bridge.l2_profile() if bridge.has_method("l2_profile") else {}
+	var projected: Dictionary = bridge.l2_view()
+	if projected.is_empty():
+		_l2_toggle.visible = false
+		_l2_panel.visible = false
+		return
+	_l2_toggle.visible = true
+	_l2_panel.set_l2(profile, projected)
+
+
+func _on_l2_action(action: Dictionary) -> void:
+	if action.is_empty() or bridge == null:
+		return
+	_send({"kind": "command", "action": action})
 
 
 func _on_bootstrap(next_model: Dictionary, next_view: Dictionary) -> void:
@@ -89,6 +140,7 @@ func _on_bootstrap(next_model: Dictionary, next_view: Dictionary) -> void:
 	_shell.set_model(model)
 	_shell.set_view(view)
 	_fit_camera()
+	_refresh_l2()
 	queue_redraw()
 
 
@@ -97,6 +149,7 @@ func _on_view(next_view: Dictionary) -> void:
 	view = next_view
 	if _shell != null:
 		_shell.set_view(view)
+	_refresh_l2()
 	queue_redraw()
 
 

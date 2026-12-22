@@ -1,0 +1,365 @@
+{
+  "version": 1,
+  "note": "开局前数据：共用可选规则条目与各剧本事实/简报；可选规则由共享通规规则层 seriesRules 解析，本作尚未消费规则行为时只登记不生效。",
+  "options": {
+    "title": "可选规则",
+    "code": "OCS 4.3",
+    "items": [
+      {
+        "id": "21.2",
+        "label": "比例损失（OCS v4.3 §21.2）"
+      },
+      {
+        "id": "HR-7",
+        "label": "炮兵因子（House Rule HR-7 · 10.1）"
+      }
+    ]
+  },
+  "scenarios": {
+    "01-rite-of-passage": {
+      "firstPlayer": "",
+      "firstPlayerLabel": "",
+      "firstTurn": "1941-09-26",
+      "lastTurn": "1941-12-26",
+      "turns": 28,
+      "turnsLabel": "28 回合",
+      "setupLabel": "—",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "Yevpatoriya (F10.13)",
+            "rule": ""
+          },
+          {
+            "text": "Sevastopol (F10.04)",
+            "rule": ""
+          },
+          {
+            "text": "Yalta (F17.02)",
+            "rule": ""
+          },
+          {
+            "text": "Alushta (F21.05)",
+            "rule": ""
+          },
+          {
+            "text": "Sudak (F28.06)",
+            "rule": ""
+          },
+          {
+            "text": "Feodosiya (F33.08)",
+            "rule": ""
+          },
+          {
+            "text": "Kamys Burun (F44.09)",
+            "rule": ""
+          },
+          {
+            "text": "Kerch (F45.10)",
+            "rule": ""
+          },
+          {
+            "text": "Kolonka (F46.10)",
+            "rule": ""
+          },
+          {
+            "text": "每个 Sevastopol Hog（开局即在场，2 格内）",
+            "rule": ""
+          },
+          {
+            "text": "苏联战列舰 Sevastopol 受损 1 VP；击沉 2 VP",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "substantial：+3 或以上净差为决定性胜利",
+            "rule": ""
+          },
+          {
+            "text": "victory：分数高者胜",
+            "rule": ""
+          },
+          {
+            "text": "draw：A tie is a tie",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "02-tiger-by-the-tail": {
+      "firstPlayer": "axis",
+      "firstPlayerLabel": "轴心",
+      "firstTurn": "1941-12-26",
+      "lastTurn": "1942-03-01",
+      "turns": 20,
+      "turnsLabel": "20 回合",
+      "setupLabel": "苏军先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "Yevpatoriya (F10.13)",
+            "rule": ""
+          },
+          {
+            "text": "Sevastopol (F10.04)",
+            "rule": ""
+          },
+          {
+            "text": "Yalta (F17.02)",
+            "rule": ""
+          },
+          {
+            "text": "Alushta (F21.05)",
+            "rule": ""
+          },
+          {
+            "text": "Sudak (F28.06)",
+            "rule": ""
+          },
+          {
+            "text": "Feodosiya (F33.08)",
+            "rule": ""
+          },
+          {
+            "text": "Kamys Burun (F44.09)",
+            "rule": ""
+          },
+          {
+            "text": "Kerch (F45.10)",
+            "rule": ""
+          },
+          {
+            "text": "Kolonka (F46.10)",
+            "rule": ""
+          },
+          {
+            "text": "Taman (F48.08)",
+            "rule": ""
+          },
+          {
+            "text": "Temryuk (F55.09)",
+            "rule": ""
+          },
+          {
+            "text": "Anapa (F55.03)",
+            "rule": ""
+          },
+          {
+            "text": "每个 Sevastopol Hog（开局即在场，2 格内）",
+            "rule": ""
+          },
+          {
+            "text": "苏联战列舰 Sevastopol 受损 1 VP；击沉 2 VP",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "substantial：+3 或以上净差为决定性胜利",
+            "rule": ""
+          },
+          {
+            "text": "victory：分数高者胜",
+            "rule": ""
+          },
+          {
+            "text": "draw：A tie is a tie",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "03-eviction-notice": {
+      "firstPlayer": "axis",
+      "firstPlayerLabel": "轴心",
+      "firstTurn": "1942-05-08",
+      "lastTurn": "1942-05-19",
+      "turns": 4,
+      "turnsLabel": "4 回合",
+      "setupLabel": "苏军先部署",
+      "weatherLabel": "干燥 · 正常飞行",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "试跑：飞机与补给布设、先手选择、地面移动到首个补给阶段。",
+      "briefing": {
+        "objectives": [],
+        "victory": [
+          {
+            "text": "轴心 decisive：No Soviet units remain on the Kerch Peninsula (east of 34.xx)",
+            "rule": ""
+          },
+          {
+            "text": "轴心 substantial：No Soviet units can trace supply to Kerch except units in F45.10",
+            "rule": ""
+          },
+          {
+            "text": "苏军 victory：Any other result",
+            "rule": ""
+          }
+        ],
+        "restrictions": [
+          {
+            "text": "本剧本禁止补员",
+            "rule": ""
+          },
+          {
+            "text": "本剧本禁止重建",
+            "rule": ""
+          },
+          {
+            "text": "无额外补给点",
+            "rule": ""
+          }
+        ]
+      }
+    },
+    "04-sturgeon-catch": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1942-06-05",
+      "lastTurn": "1942-07-05",
+      "turns": 10,
+      "turnsLabel": "10 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [],
+        "victory": [
+          {
+            "text": "轴心 decisive：占领两城市格在 22 Jun 42 或之前",
+            "rule": ""
+          },
+          {
+            "text": "轴心 marginal：26–29 Jun 42 占领",
+            "rule": ""
+          },
+          {
+            "text": "draw：1–5 Jul 42 占领（历史结果）",
+            "rule": ""
+          },
+          {
+            "text": "苏军 victory：苏军在 5 Jul 回合结束时仍控制任一塞瓦斯托波尔城市格",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "05-cross-of-iron": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-09-26",
+      "lastTurn": "1944-01-22",
+      "turns": 36,
+      "turnsLabel": "36 回合",
+      "setupLabel": "轴心先部署",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [],
+        "victory": [
+          {
+            "text": "苏军 strategic：control both City hexes of Sevastopol",
+            "rule": ""
+          },
+          {
+            "text": "苏军 operational：at least one Attack-Capable Soviet unit in trace supply within 10 hexes of Sevastopol (F10.04)",
+            "rule": ""
+          },
+          {
+            "text": "轴心 operational：control Feodosiya (F33.08), the historical result",
+            "rule": ""
+          },
+          {
+            "text": "轴心 strategic：control Kerch (F45.10)",
+            "rule": ""
+          },
+          {
+            "text": "draw：Any other result",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "06-sword-of-damocles": {
+      "firstPlayer": "",
+      "firstPlayerLabel": "",
+      "firstTurn": "1944-01-26",
+      "lastTurn": "",
+      "turns": 27,
+      "turnsLabel": "27 回合",
+      "setupLabel": "—",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [
+          {
+            "text": "苏军控制塞瓦斯托波尔两个城市格",
+            "rule": ""
+          }
+        ],
+        "victory": [
+          {
+            "text": "终局档位见 TTW 规则",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    },
+    "07-liberation-offensive": {
+      "firstPlayer": "",
+      "firstPlayerLabel": "",
+      "firstTurn": "1944-04-08",
+      "lastTurn": "1944-05-12",
+      "turns": 11,
+      "turnsLabel": "11 回合",
+      "setupLabel": "—",
+      "weatherLabel": "按剧本",
+      "singlePlayerTurn": false,
+      "optionalRulesForbidden": false,
+      "playerNote": "",
+      "briefing": {
+        "objectives": [],
+        "victory": [
+          {
+            "text": "轴心 victory：Axis ground unit remains in Crimea at end of 12 May 44 turn",
+            "rule": ""
+          },
+          {
+            "text": "苏军 major：Fewer than 4 RE evacuated to Constanta",
+            "rule": ""
+          },
+          {
+            "text": "苏军 minor：4–8 RE evacuated to Constanta",
+            "rule": ""
+          },
+          {
+            "text": "draw：More than 8 RE evacuated to Constanta",
+            "rule": ""
+          }
+        ],
+        "restrictions": []
+      }
+    }
+  }
+}

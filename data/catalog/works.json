@@ -321,6 +321,7 @@
       "title": "被遗忘的战役",
       "subtitle": "THE FORGOTTEN BATTLES",
       "registry": "res://works/tfb/scenarios/registry.json",
+      "pregameData": "res://works/tfb/data/pregame.json",
       "scenarios": [
         {
           "scenarioId": "01-red-army-resurgent",
@@ -443,6 +444,7 @@
       "title": "克里米亚",
       "subtitle": "CRIMEA: CONQUEST & LIBERATION",
       "registry": "res://works/crimea/scenarios/registry.json",
+      "pregameData": "res://works/crimea/data/pregame.json",
       "scenarios": [
         {
           "scenarioId": "01-rite-of-passage",

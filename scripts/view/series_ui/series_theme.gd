@@ -20,6 +20,7 @@ const RED := Color("#7a1f12")
 const ALERT := Color("#e39482")
 const AXIS := Color("#9dc0e2")
 const SOVIET := Color("#e0a79d")
+const GOLD := Color("#f3c85a")
 
 const TOP_HEIGHT := 44
 const FOOT_HEIGHT := 22

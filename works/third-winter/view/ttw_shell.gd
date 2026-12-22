@@ -10,36 +10,37 @@ signal zoom_out_requested
 signal return_requested
 signal unit_context_requested(unit_id: String)
 
-const Icon := preload("res://scripts/view/ttw_icon.gd")
+const Icon := preload("res://scripts/view/series_ui/series_icon.gd")
 const AssetPaths := preload("res://scripts/view/asset_paths.gd")
+const SeriesTheme := preload("res://scripts/view/series_ui/series_theme.gd")
 
-const TOP := 44.0
-const FOOT := 22.0
-const SHEET_W := 320.0
-const DOCK_W := 430.0
+const TOP := float(SeriesTheme.TOP_HEIGHT)
+const FOOT := float(SeriesTheme.FOOT_HEIGHT)
+const SHEET_W := float(SeriesTheme.SHEET_WIDTH)
+const DOCK_W := float(SeriesTheme.FLOAT_WIDTH)
 const DOCK_MAX_H := 0.72
-const TRAY_H := 59.0
-const HEAD_H := 30.0
-const CARD := 52.0
-const GLASS := Color(0.0627, 0.0745, 0.0627, 0.86)
+const TRAY_H := float(SeriesTheme.TRAY_HEIGHT)
+const HEAD_H := float(SeriesTheme.HEAD_HEIGHT)
+const CARD := float(SeriesTheme.TRAY_SIZE)
+const GLASS := SeriesTheme.GLASS
 
-const BACK := Color("#0b0c0b")
-const BAR := Color("#101210")
-const PANEL := Color("#151815")
-const RAISED := Color("#1b1f1b")
-const SELECTED := Color("#23281f")
-const HAIR := Color("#2a2f2a")
-const EDGE := Color("#6f776f")
-const ACCENT := Color("#c6d0cb")
-const TITLE := Color("#f2f6f3")
-const TEXT := Color("#e7ece7")
-const DIM := Color("#b3bab4")
-const MUTED := Color("#7f8880")
-const RED := Color("#7a1f12")
-const ALERT := Color("#e39482")
-const AXIS := Color("#9dc0e2")
-const SOVIET := Color("#e0a79d")
-const GOLD := Color("#f3c85a")
+const BACK := SeriesTheme.BACK
+const BAR := SeriesTheme.BAR
+const PANEL := SeriesTheme.PANEL
+const RAISED := SeriesTheme.RAISED
+const SELECTED := SeriesTheme.SELECTED
+const HAIR := SeriesTheme.HAIR
+const EDGE := SeriesTheme.EDGE
+const ACCENT := SeriesTheme.ACCENT
+const TITLE := SeriesTheme.TITLE
+const TEXT := SeriesTheme.TEXT
+const DIM := SeriesTheme.DIM
+const MUTED := SeriesTheme.MUTED
+const RED := SeriesTheme.RED
+const ALERT := SeriesTheme.ALERT
+const AXIS := SeriesTheme.AXIS
+const SOVIET := SeriesTheme.SOVIET
+const GOLD := SeriesTheme.GOLD
 
 const SIDE_NAMES := {"axis": "轴心", "soviet": "苏联"}
 const GROUND_NAMES := {"dry": "晴朗", "mud": "泥泞", "freeze": "冻结"}

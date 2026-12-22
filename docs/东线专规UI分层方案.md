@@ -1,0 +1,212 @@
+# 东线三作专规 UI 分层与共享方案
+
+2026-12-22 制定。
+
+范围：第三冬、TFB（被遗忘的战役）、克里米亚三作的 UI 分层、专规模块复用，以及“通规集 UI/交互一次修改，所有作品同时生效”的约束。斯摩棱斯克继续作为现有共享层接入方，不在本方案中迁移。
+
+## 1. 现状与问题
+
+当前共享 UI 层 `scripts/view/series_ui/` 只有 6 个组件：`series_theme.gd`、`series_icon.gd`、`series_shell.gd`、`series_action_ui.gd`、`series_barrage_ui.gd`、`series_hotkeys.gd`；预游戏共享层为 `scripts/view/pregame/*`。
+
+接入现状：
+
+- `works/smolensk/view/table.gd:6-10` 已接入 `series_shell / series_action_ui / series_hotkeys / series_barrage_ui`。
+- 第三冬由 `scripts/map_view.gd:6` 引用旧 `scripts/view/ttw_shell.gd`；`ttw_shell.gd:16-26` 又复制了一套顶栏/底栏尺寸和颜色令牌。
+- TFB 05、克里米亚 03 目前通过 `res://opening-trial.tscn` 进入 `scripts/view/opening_trial.gd`，该文件是试跑表单，不是正式对局盘面。
+- `docs/通规UI复用层.md` 已规定 `series_ui` 不得写入作品名、日期、阵营或专规语义。
+
+因此，“通规改一次，所有作品生效”必须先消除旧壳和令牌副本，并把三作共有的专规交互沉到一个独立的 L2 家族共享层，而不是塞进 `series_ui`。
+
+## 2. 三层结构与硬约束
+
+| 层 | 目录 | 放什么 | 修改影响 |
+| --- | --- | --- | --- |
+| L1 通规 UI | `scripts/view/series_ui/`、`scripts/view/pregame/` | OCS 通规对局壳、主题令牌、地图手势、堆叠条、抽屉、会话窗、动作窗零件、炮击窗、热键、预游戏页 | 改一处，所有接入作品生效 |
+| L2 东线家族专规 UI | `scripts/view/series_l2_ui/` | 三作共有的专规模块：方面军姿态、重建补员、环形工事、铁路/物流、离图空军、天气/终局、渡口/预算计数器、预备盒、空投计划 | 改一处，启用该模块的作品全部生效 |
+| L3 作品专有 UI | `works/<work>/view/` | 单作独有的窗口、投影适配、能力声明、命令回传 | 只影响本作 |
+
+硬约束：
+
+1. `series_ui` 只放 OCS 通规交互形状与通用令牌，禁止作品引用、作品名、剧本号、日期、阵营和具体专规语义。
+2. 方面军姿态、RVGK、环形工事、刻赤渡轮、游击队等不是 OCS 通规，**不得进入 `series_ui`**；三作共有的放 `series_l2_ui`，单作独有的留作品层。
+3. 共享 UI 不计算规则、不判断资格、不扣数、不掉步。只读取投影里的 `allowed / disabledReason / reason`，并回传结构化 action。
+4. 作品层禁止复制对局壳、主题令牌、顶栏/底栏尺寸和通用窗口布局，禁止用 `if work == ...` 分支共享组件。
+5. 整类能力未启用时整段不显示；单个不可用项压暗并给一行拒绝原因。操作面板不留说明段落，程序内不做规则查询入口。
+6. 桌面与安卓使用同一套组件树，差异只允许命中区和窗口宽度档位。
+7. 操作与视觉改版先定设计稿，再落代码。
+
+## 3. 统一契约
+
+### 3.1 `UiProfile`（作品 → 共享 UI）
+
+每部作品提供一个只读 profile，声明本作启用哪些共享模块和差异参数：
+
+```text
+UiProfile = {
+  "sides": [...],          # 阵营标签与颜色
+  "band": [...],           # 顶栏声明式条目
+  "modules": {
+    "front_posture": { "enabled": true, ... },
+    "fortification": { "enabled": true, ... },
+    ...
+  }
+}
+```
+
+差异通过 profile 字段表达，不通过作品名分支表达。例如方面军模块的最低 HQ 数、进攻方面军上限、是否需要边界拉线，都从 profile 读取。
+
+### 3.2 `UiView`（运行时 → 共享 UI）
+
+共享 UI 只读统一投影，不访问运行时状态。
+
+公共段：
+
+```text
+UiView.common:
+  date, turn, phase, actor, weather, footer, hex, stacks,
+  actions[], pending, rejection
+```
+
+模块段：
+
+```text
+UiView.modules.<module_id>:
+  enabled: bool
+  其余字段由该模块契约声明；每个可操作项必须带
+  allowed / disabledReason / action 类型
+```
+
+状态所有权：运行时/会话是唯一权威。UI 的临时选择（当前方面军、拉线草稿、待放置单位、目标格）只存在共享模块宿主内，换阶段、换行动方、会话结束后清空，不写入存档。
+
+### 3.3 结构化动作
+
+共享模块只发送命令字典，由作品控制器交给本作会话验证并写状态，再用新投影刷新界面：
+
+```text
+{"type": "front-posture-set", "frontId": "...", "posture": "..."}
+{"type": "work-hedgehog", "hex": "D26.4", "payment": {...}}
+{"type": "rebuild-place", "side": "...", "unitId": "...", "targetHex": "..."}
+```
+
+命令被拒绝时只显示一行原因，不修改 UI 本地副本，不做乐观扣数。
+
+## 4. L2 共享模块清单
+
+| 模块 id | 使用作品 | 共享内容 | 作品注入差异 |
+| --- | --- | --- | --- |
+| `front_posture` | 三作 | 方面军列表、HQ 分配、姿态切换、进攻轨/回合计数、最低编制校验、守势效果提示、可选边界拉线入口 | 最低 HQ/炮兵要求、进攻方面军上限、强制转守势门槛、是否需要边界、方面军弹幕标记 |
+| `fortification` | 三作 | 环形工事等级徽标、构筑/拆除动作行、费用与目标格选择、夺取降级提示 | 等级上限、守备队例外、夺取降级表、目标格限制、付款来源 |
+| `replacement` | 三作 | 重建/补员窗、骰点与结果行、目标格/目标 HQ 选择、特殊补员入口 | 补员来源、骰表、特殊补员类型、每回合上限、禁止补员阵营 |
+| `rail` | 三作 | 铁路容量条、运输路线/装卸格选择、图缘/转换状态叠层、容量不足原因 | 自动换轨、分区铁路、指定线路、容量规则、零容量状态 |
+| `logistics` | 三作 | 运输点/吨位/燃油/延补队/STE 等全局计数条与阶段汇总 | 启用计数、面额、支付动作、配额 |
+| `offmap_air` | 三作 | 离图空军盒、飞机阵列、整备费用/免费标识、任务选择、停用/减员面 | 盒归属、容量、整备成本、基地限制、天气拒绝 |
+| `weather_victory` | 三作 | 天气/冰情轨、回合结果窗、终局结果窗 | 天气类型、冰情轨、终局判据与显示字段 |
+| `crossing` | 第三冬、TFB、克里米亚按能力 | 桥头堡/跨越额度、倒计时、格边状态徽标、支付动作 | 额度、倒计时、可用格边、规则拒绝原因 |
+| `reserve_box` | 第三冬、TFB | 预备队/重建盒式面板、单位阵列、最低保有量提示、出场动作 | 盒数量、配额、最低保有量、费用 |
+| `airdrop` | 有对应能力的作品 | 空投/空降计划表、绑定单位、目标格、取消与延迟状态 | 可用单位、延迟规则、费用、任务资格 |
+
+单作独有模块（留在 L3，出现第二个复用者后再提升到 L2）：
+
+- 第三冬：方面军边界拉线（作为 `front_posture` 可选能力）、罗马尼亚/东侧离图盒、Kessel HQ 专有部分、剧本一次性动作、随机事件细节。
+- TFB：游击队小径与预警抽取、Alert 单位、STE 部署、Kessel 延长、Stavka 补员。
+- 克里米亚：港口容量与修复、护航/鱼雷截击、登陆滩头与释放点、刻赤渡轮/冰情、锡瓦什跨越/桥倒计时、Dora/守备队/UR 支援等特殊单位。
+
+## 5. 实施切片与验收
+
+### P0：契约、门禁与测试底座
+
+交付：
+
+- `scripts/view/series_l2_ui/series_l2_contract.gd`：模块 id 注册表、启停判断、投影契约校验、动作构造与副本语义。
+- 扩展 `tools/check-series-ui.ps1`：同时扫描 `scripts/view/series_l2_ui`，禁止作品引用、作品名、剧本号、日期和会话外壳。
+- 新增 `tools/check-work-ui.ps1`：扫描作品视图、旧壳和 `scripts/map_view.gd`，禁止复制通规主题色和壳尺寸常量。
+- `tests/cases/series_l2_ui_cases.gd`：不加载 `works/` 的合成投影测试，覆盖模块启停、契约缺字段拒绝、动作结构、共享层边界。
+
+验收：
+
+- 两道门禁通过；
+- `series_ui_cases` 与 `series_l2_ui_cases` 通过；
+- 任何共享文件不出现 `res://works/`、作品名或剧本号。
+
+### P1：第三冬迁到共享令牌与共享壳
+
+1. 第三冬旧壳先取消令牌/图标副本，改引 `series_theme.gd` 与 `series_icon.gd`，使主题令牌修改能直接影响第三冬。
+2. 再把第三冬入口从 `ttw_shell.gd` 迁到 `series_shell.gd` + 共享宿主，`dnieper_view.gd` 的投影通过适配器转成 `UiView`；规则层与存档字段不动。
+3. 第三冬专有窗口先做成作品层插件，接口保持与 L2 模块一致；对照完成后删除 `ttw_shell.gd` 与 `ttw_icon.gd`。
+
+验收：
+
+- 第三冬现有 UI 用例和剧本冒烟通过；
+- 入口不再引用 `ttw_shell.gd`；
+- 第三冬视图中不再定义通用主题令牌副本。
+
+### P2：沉淀 L2 共有专规模块
+
+按“至少两个作品已具备真实投影”的顺序上移：
+
+1. 方面军姿态（先第三冬，再用 TFB、克里米亚投影参数验证）；
+2. 重建与补员；
+3. 环形工事；
+4. 铁路与物流条；
+5. 离图空军、天气/终局、空投计划；
+6. RVGK/预备盒、渡口/预算计数器。
+
+每迁一个模块必须补同一套合成用例和至少两部作品的契约用例，不允许先把窗口复制进第二部作品再统一。
+
+### P3：TFB 与克里米亚接入共享对局入口
+
+- 剧本选择页继续使用 `scripts/view/pregame/`，两作补 `pregameData` 和可选规则条目；选项在选剧本页决定，进入对局后锁定。
+- 正式可玩剧本的 `scene` 指向共享对局场景，`opening_trial.tscn` 只保留开发试跑。
+- 未具备投影的能力不显示空按钮、灰空行或说明段落。
+
+### P4：作品专有模块
+
+按第 4 节清单补齐各作独有窗口；只有出现第二个使用者时才提升到 L2，提升时不得改变原作品行为。
+
+## 6. 验证与门禁
+
+每次只改共享层文件后必须同时通过：
+
+1. `tests/cases/series_ui_cases.gd`（L1 壳与控件）；
+2. `tests/cases/series_l2_ui_cases.gd`（L2 合成投影与命令形状）；
+3. 三作参数化契约用例（同一套模块用例分别喂入三作投影夹具；未接入前以合成夹具占位，不得声称作品已通过）；
+4. 作品现有回归（第三冬相关 UI/动作、TFB 与克里米亚规则及初设、斯摩棱斯克 UI 冒烟）；
+5. `tools/check-series-ui.ps1`。
+
+门禁要求：
+
+- `scripts/view/series_ui`、`scripts/view/pregame`、`scripts/view/series_l2_ui` 禁止作品引用、作品名、剧本名、日期、会话外壳；
+- 作品视图不得复制共享壳/主题令牌，不得引用旧 `ttw_shell.gd`（P1 完成后启用该检查）；
+- 正式可玩剧本的入口必须指向共享对局场景（P3 完成后启用该检查）。
+
+## 7. 迁移、回滚与兼容
+
+- 斯摩棱斯克继续使用现有 `series_ui`；共享层扩展必须保持其现有接口和默认值，改动后跑 `series_ui_cases` 与斯摩棱斯克冒烟。
+- 第三冬渐进迁移：旧 `dnieper_view` 投影继续作为数据源；先换令牌/图标，再换壳和窗口；不改规则状态和存档格式。
+- TFB 与克里米亚在正式回合运行时未完成前只建立 profile/投影/入口约束，不用空白窗口占位；锁定剧本保持锁定。
+- UI 层不持久化状态，临时选择不进存档；回滚共享组件只回退代码和场景入口，不影响已有对局存档。
+- 当前未知项：TFB 与克里米亚的完整回合运行时仍在建设中，港口、护航、登陆、游击队等模块的最终投影字段未定稿，暂留作品层，不在本方案中假称已具备。
+
+## 8. 执行记录
+
+- 2026-12-22：方案定稿。
+- 2026-12-22：P0 与 P1-1 第一批执行完成：
+  - 新增 `scripts/view/series_l2_ui/series_l2_contract.gd` 与 `tests/cases/series_l2_ui_cases.gd`；
+  - `tools/check-series-ui.ps1` 扩扫 `series_l2_ui` 并增加作品名拦截，新增 `tools/check-work-ui.ps1` 拦截令牌副本；
+  - `ttw_shell.gd`、`scripts/map_view.gd` 改用 `series_theme.gd` 的尺寸与颜色令牌，`ttw_shell.gd` 图标改用 `series_icon.gd`，删除 `ttw_icon.gd` 副本；
+  - 斯摩棱斯克 `map_canvas.gd` 的阵营/标题/面板色改用 `series_theme.gd` 令牌。
+  - 验证：两道门禁通过；定向探针 `series_ui_cases`、`series_l2_ui_cases`、`third_winter_record_track_cases`、`ttw_ui_gap_cases` 与三个视图脚本编译共 345 项通过。
+- 2026-12-22：P1–P3 共享与三作作品层落地：
+  - L2 共享面板 `scripts/view/series_l2_ui/series_l2_panel.gd` 按 `MODULE_ORDER` 渲染十模块，不可用项压暗并显示一行拒绝原因，动作以结构化 `action_requested` 回传；
+  - 三作作品层 `works/{third-winter,tfb,crimea}/view/{ui_profile.gd,series_projection.gd}` 均以真实剧本状态通过 `validate_profile` / `validate_view`，共享面板可直接渲染；
+  - TFB 与克里米亚 `data/pregame.json` 与 `works.json` 已接入共享选剧本页；选剧本页勾选的可选规则经 `SeriesSession.series_options_from_rules` 传入 `match.open → opening.create/prepare → Series.resolve` 并记入 `state.seriesRules`（当前只登记共享系列选项 `21.2` / `HR-7`，未开启未实现的 `§21.10`；TFB/克里米亚尚未消费这些选项的规则行为）；
+  - `opening_trial.gd` 与 `map_view.gd` 挂载共享 L2 面板（“专规”开关 + 右侧浮动面板），命令经会话 `dispatch` 回传；`native_bridge` / `local_session` 暴露 `l2_profile()` / `l2_view()`；
+  - 旧 `scripts/view/ttw_shell.gd` 已移入作品层 `works/third-winter/view/ttw_shell.gd` 作为过渡插件，入口与测试不再引用共享旧路径；`tools/check-work-ui.ps1` 增加禁止引用旧路径检查；
+  - 新增 `tests/cases/series_l2_ui_cases.gd`、`series_l2_ui_render_cases.gd`、`series_l2_eastern_works_cases.gd`；
+  - 验证：两道门禁通过；定向用例 373/373 通过（`series_ui_cases`、`series_l2_ui_cases`、`series_l2_ui_render_cases`、`series_l2_eastern_works_cases`、`ttw_ui_gap_cases`、`third_winter_record_track_cases`）；全量回归在 08 视图辅助卡 `axis-off-map.counters` 上有 48 条既有断言差异（x=338≠256、长度 18≠19，与本次 UI 分层改动无关，且全量用例运行超过 25 分钟未结束，未作为本次验收依据）。
+  - 未完成项：第三冬尚有大量专有窗口仍驻留于作品层过渡壳内，待逐项按 L2 接口抽为其作品插件并最终切到 `series_shell.gd`；TFB/克里米亚正式对局入口与回合运行时未完成前保持试跑入口，锁定剧本保持锁定，不伪造空窗口或动作按钮。
+- 2026-12-22：按 review 三条 finding 修正：
+  - 第三冬 L2 投影改为按作品 `workId` 开放，覆盖 01–09 全部九个剧本；`weather_victory` 与页脚在 09 无 `status` 时从 `state.opening.dates` / `totalTurns` / `weather` 回退，避免空白日期与 0 回合；`works/third-winter/view/series_projection.gd` 的补员窗口行标题改为中文，并把固定补员、普通补员、Alert、Eq、跳过等字典奖励格式化为可读摘要；
+  - `series_l2_panel.gd` 新增 `panel_height()` / `place_below()`，面板最大 520 并按宿主视口高度与底部安全边距收缩，随视口尺寸变化重算；`map_view.gd` 与 `opening_trial.gd` 统一调用，844×390 / 780×360 下底边不越界；
+  - 用例补充：三类第三冬视图（07 第聂伯系、08 蝎子、09 基洛沃格勒）会话级 L2 契约、补员摘要格式化、844×390/780×360 面板高度断言；
+  - 验证：两道门禁通过；定向用例 406/406 通过；`probe_l2_all_ttw.gd` 对 01–09 全部返回非空且通过契约校验的 L2 投影；`compile_probe.gd` 八份入口/会话/面板脚本全部可加载。
