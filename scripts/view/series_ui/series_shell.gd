@@ -390,10 +390,11 @@ func update_footer(date: String, flow: String, message: String, score: String, h
 	_notice.text = message
 	_notice.tooltip_text = message
 	_score.text = score
-	advance.tooltip_text = hint
-	advance.accessibility_name = hint
-	advance.disabled = locked
-	advance.queue_redraw()
+	if advance != null:
+		advance.tooltip_text = hint
+		advance.accessibility_name = hint
+		advance.disabled = locked
+		advance.queue_redraw()
 
 
 func update_hex(heading: String, side: String, pile: int, fort: int) -> void:
@@ -592,7 +593,8 @@ func _menu_pick(action: String) -> void:
 
 
 func set_advance_visible(visible_now: bool) -> void:
-	advance.visible = visible_now
+	if advance != null:
+		advance.visible = visible_now
 
 
 func _request(action: String) -> void:

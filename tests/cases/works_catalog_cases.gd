@@ -39,10 +39,21 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
 	expect.call(str(vitebsk.get("scene", "")).ends_with("table.tscn")
 		and ResourceLoader.exists(str(vitebsk.get("scene", ""))), "试跑条目指向真实对局场景")
+	var entry_modes := {}
+	for work_entry: Dictionary in works:
+		entry_modes[str(work_entry.workId)] = str(work_entry.get("entryMode", ""))
+	for work_id: String in ["tfb", "crimea"]:
+		expect.call(entry_modes.get(work_id, "") == "series-match",
+			"%s 作品层登记共享对局入口" % work_id)
 	for scenario_id: String in ["05-partisan-army", "03-eviction-notice"]:
 		var trial := WorksCatalog.scenario(scenario_id)
-		expect.call(trial.get("status") == "trial" and trial.get("scene") == "res://opening-trial.tscn"
-			and OpeningRequest.validate(OpeningRequest.make(trial)).ok, "%s 可从目录进入开局试跑" % scenario_id)
+		expect.call(trial.get("status") == "trial"
+			and trial.get("scene") == "res://scripts/view/series_match.tscn"
+			and ResourceLoader.exists(str(trial.get("scene", "")))
+			and OpeningRequest.validate(OpeningRequest.make(trial)).ok,
+			"%s 从目录进入共享对局场景试跑" % scenario_id)
+	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("补给阶段"),
+		"TFB 05 仍按试跑标注现有阶段上限")
 
 	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
 	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")

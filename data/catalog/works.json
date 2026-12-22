@@ -322,6 +322,7 @@
       "subtitle": "THE FORGOTTEN BATTLES",
       "registry": "res://works/tfb/scenarios/registry.json",
       "pregameData": "res://works/tfb/data/pregame.json",
+      "entryMode": "series-match",
       "scenarios": [
         {
           "scenarioId": "01-red-army-resurgent",
@@ -401,7 +402,7 @@
             "solo"
           ],
           "entry": "scene",
-          "scene": "res://opening-trial.tscn",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
           "note": "可试跑初设、苏军首批补给和补员，以及普通地面移动，直到首个补给阶段。"
         },
@@ -445,6 +446,7 @@
       "subtitle": "CRIMEA: CONQUEST & LIBERATION",
       "registry": "res://works/crimea/scenarios/registry.json",
       "pregameData": "res://works/crimea/data/pregame.json",
+      "entryMode": "series-match",
       "scenarios": [
         {
           "scenarioId": "01-rite-of-passage",
@@ -492,7 +494,7 @@
             "solo"
           ],
           "entry": "scene",
-          "scene": "res://opening-trial.tscn",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
           "note": "可试跑飞机与补给布设、选择先手及普通地面移动，直到首个补给阶段。"
         },

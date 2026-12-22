@@ -177,7 +177,7 @@ UiView.modules.<module_id>:
 
 - `scripts/view/series_ui`、`scripts/view/pregame`、`scripts/view/series_l2_ui` 禁止作品引用、作品名、剧本名、日期、会话外壳；
 - 作品视图不得复制共享壳/主题令牌，不得引用旧 `ttw_shell.gd`（P1 完成后启用该检查）；
-- 正式可玩剧本的入口必须指向共享对局场景（P3 完成后启用该检查）；`tools/check-entry-gate.ps1` 已先启用入口一致性检查：锁定剧本不得配置入口，试跑表单只允许试跑剧本且必须存在作品层 `view/trial_setup.gd`，可玩剧本不得回退试跑表单，共享试跑壳不得写死作品名或按会话名分支。
+- 正式可玩剧本的入口必须指向共享对局场景（P3 完成后启用该检查）；`tools/check-entry-gate.ps1` 已启用入口一致性检查：锁定剧本不得配置入口，试跑表单只允许试跑剧本且必须存在作品层 `view/trial_setup.gd`，可玩剧本不得回退试跑表单，共享试跑壳不得写死作品名或按会话名分支；`entryMode=series-match` 的作品非锁定剧本必须指向 `res://scripts/view/series_match.tscn`，且作品层必须提供带 `board_model(view)` / `fill(host, view)` 的 `works/<work>/view/match_ui.gd`；共享对局场景与共享层不得写死作品名或按会话分支。
 
 ## 7. 迁移、回滚与兼容
 
@@ -228,3 +228,21 @@ UiView.modules.<module_id>:
   - P4 现状：TFB 初设预警/游击队小径与克里米亚初设飞机/补给已落作品层插件；其余清单模块（TFB Alert 单位/STE 部署/Kessel 延长/Stavka 补员，克里米亚港口容量与修复/护航与鱼雷/登陆滩头/刻赤渡轮/锡瓦什跨越/Dora 守备队 UR 支援）仍缺完整回合运行时与投影字段，按第 7 节约束不在 UI 放空按钮或灰空行，待运行时接通后逐项补齐。
   - 验证：`tools/check-series-ui.ps1`（12 个共享文件）、`tools/check-work-ui.ps1`（31 个作品视图文件）、`tools/check-entry-gate.ps1`、`check-scenarios.ps1`、`check-actions.ps1`、`check-master-discipline.ps1`、`check-judgements.ps1` 全部通过；定向回归 467/467（含 L2 三作契约、试跑插件、TFB 规则/初设、克里米亚规则/数据/操作、可选规则、目录）；共享/L2 UI 用例 166/166；无头真实 `opening-trial.tscn` 探针分别以 TFB 05（轴心初设）与克里米亚 03（苏军初设）打开，控件、L2 面板和消息区无脚本错误，克里米亚冰情已无原始字典文本。全量回归未在本轮重跑。
 - 2026-12-22：TFB L2 天气投影中文化：`_weather_victory` 只渲染 `ground/flight/ice` 三行，地况/飞行/冰面标题与取值经 `WEATHER_LABELS` 译为中文；TFB 用例新增天气行标题与拒绝原始键值断言。复验：`run_ui_slice.gd` 168/168、`run_current_regression.gd` 469/469，`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-scenarios`、`check-actions`、`check-master-discipline`、`check-judgements` 全部通过。
+- 2026-12-22：初设固定地点警告/要塞口径落地：
+  - 口径：剧本点名固定地点的警戒单位/要塞由系统自动抽取并放置；只有剧本明确要求“抽取后放到任意指定位置”才由玩家手动放。
+  - TFB：`match.open()` 开局即按 `setup.random_alerts` 的固定格自动抽取 `pg_ag` 预警算子并落位（消费一次骰序、扣减 PG/AG 池、记入 `openingAlertDraws`）；撤销 `draw-opening-alert` 手动命令与试跑初设“抽取初设预警单位”按钮，`works/tfb/view/trial_setup.gd` 只展示自动落位结果。05 剧本仍覆盖两处游击队小径朝向与双方交接。
+  - 第三冬：01 固定要塞已在 `opening.units` / 固定初设自动落位；02 的 `Ge Fortress 1–8` + `Rum Fortress` 属 2.4b 宣布时才取用的 available 池，不是固定格初设也非抽取后自由指定位置，保持不进 `setupChoices`（`docs/ttw-遗留TODO.md` 对应项已结清）。
+  - 验证：`check_series_runtime.gd` 101/101；`run_ui_slice.gd` 168/168；`run_current_regression.gd` 469/469；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-scenarios`、`check-actions`、`check-master-discipline`、`check-judgements`（296 条零引用全在白名单）全部通过。
+- 2026-12-22：P3 共享对局入口与投影空段收敛落地：
+  - 新增通规集共享正式对局场景 `scripts/view/series_match.gd/.tscn`（复引 `series_shell.gd`、`series_match_board.gd` 与 L2 `series_l2_panel.gd`）：读开局请求、经 `SeriesSession.open` 打开会话、按 `works/<work>/view/match_ui.gd` 动态挂作品盘面模型与初设控件，阶段区提供通用 `opening-first` / `aircraft-refit` / `reinforcement` / `movement` 控件；共享场景不写作品名、不判规则、不设可选规则开关。
+  - 新增通规盘面控件 `scripts/view/series_match_board.gd`：只消费 `{hexes, units, dumps}` 展示模型，六角格地形、城市标记、单位堆叠与补给堆标记，支持拖拽平移、滚轮/按钮缩放与 fit；不引用作品或规则。
+  - 新增作品层插件 `works/tfb/view/match_ui.gd`、`works/crimea/view/match_ui.gd`：分别从 TFB `map.json` / 克里米亚 `MapData.load_map()` 按运行时 bounds 投影盘面与算子/补给堆；初设填充调用 `fill_setup + add_setup_confirm()`，现有 `view/trial_setup.gd` 改为委托其 `fill_setup` 保持开发试跑入口兼容。
+  - `data/catalog/works.json`：TFB / 克里米亚登记 `entryMode: "series-match"`，唯一可进入的试跑剧本 `05-partisan-army` / `03-eviction-notice` 的 `scene` 改指 `res://scripts/view/series_match.tscn`；状态仍为 `trial`（完整回合运行时未接通前不标 playable），锁定剧本保持锁定。
+  - 投影空态：`series_l2_panel.gd` 新增 `module_has_content()` / `_window_has_content()`，启用但无真实内容的模块整段跳过，删除“本回合无阵线记录 / 无后勤记录 / 图外空军盒为空 / 当前无渡口跨越条目 / 预备队盒为空 / 当前无空投计划”等空说明段落；共享壳 `series_shell.gd` 补 `advance == null` 保护；无操作的共享对局抽屉自动隐藏。
+  - 门禁：`tools/check-entry-gate.ps1` 增加 `entryMode=series-match` 入口指向、作品层 `match_ui.gd` 必备接口与共享对局场景作品名/复用边界检查。
+  - 用例：新增 `tests/cases/series_match_cases.gd`（46 项），覆盖共享场景边界、TFB 05 / 克里米亚 03 盘面投影与初设确认、选剧本页可选规则装配后进入对局无开关、L2 空模块整段不显示；`works_catalog_cases.gd` 改断 05/03 指向共享对局场景并校验 `entryMode`。
+  - 验证：`check_series_runtime.gd` 101/101；`run_ui_slice.gd` 168/168；`run_current_regression.gd` 472/472；`run_series_match.gd` 46/46；`check-series-ui`（12 文件）、`check-work-ui`（35 文件）、`check-entry-gate`、`check-scenarios`、`check-actions`、`check-master-discipline`、`check-judgements`（296 条零引用全在白名单）全部通过。全量 `tests/runner.gd` 未在本轮运行。
+- 2026-12-22：按 review 修正共享盘面地图归属（共享 UI/交互，作品地图归作品层）：
+  - `scripts/view/series_match_board.gd` 删除内置地形色表，只消费作品层投影的 `hexOrientation` 与每格 `fill`；按声明朝向绘制六角格（flat-top 首顶点 0° 起、pointy-top -90° 起），修复与 TFB/克里米亚 flat-top 中心点阵错位。
+  - `works/tfb/view/match_ui.gd`、`works/crimea/view/match_ui.gd` 各自维护本地图地形色表并投影 `hexOrientation: "flat-top"` 与逐格 `fill`：TFB 补 `Heavy Woods`，克里米亚补 `Sivash`、`Spit`（含 `Kerch Strait` 等全量本地地形）；具体地图几何/配色不再进入共享盘面。
+  - `tools/check-entry-gate.ps1` 增加作品层对局插件必须投影 `hexOrientation` 与 `fill`、共享盘面不得写死作品名或内置 `TERRAIN_FILL` 的检查；`tests/cases/series_match_cases.gd` 补充 flat-top/pointy-top 顶点角、盘面消费朝向与填色、Sivash/Heavy Woods 色表覆盖及共享盘面边界断言。

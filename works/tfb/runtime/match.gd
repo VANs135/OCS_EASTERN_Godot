@@ -50,6 +50,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	if not alerts.ok:
 		return alerts
 	state["alertCandidates"] = alerts.value
+	var fixed_alerts := _draw_fixed_alerts(state, game)
+	if not fixed_alerts.ok:
+		return fixed_alerts
 	state["partisanTracks"] = {}
 	state["trackTargets"] = {}
 	state["dumps"] = {}
@@ -138,8 +141,6 @@ static func _board(game: Dictionary) -> Dictionary:
 
 static func _setup(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	match str(action.type):
-		"draw-opening-alert":
-			return _draw_alert(state, side, game)
 		"orient-partisan-track":
 			return _set_track(state, side, action, game)
 		"confirm-setup":
@@ -152,32 +153,39 @@ static func _setup(state: Dictionary, side: String, action: Dictionary, game: Di
 	return Result.failure("tfb:setup-action", "当前初设不支持该操作")
 
 
-## TFB §2.4c；剧本要求在指定图上格放置 PG/AG 算子，排除其他预警单位类型。
-static func _draw_alert(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+## TFB §2.4c；剧本点名固定格的初设预警在开局自动抽取并落位，不交给玩家手动放置。
+static func _draw_fixed_alerts(state: Dictionary, game: Dictionary) -> Dictionary:
 	var pending: Array = state.openingAlerts
-	var index := pending.find_custom(func(row: Dictionary) -> bool: return row.side == side)
-	if index < 0 or pending[index].kind != "pg_ag" or state.alertCandidates.is_empty():
-		return Result.failure("tfb:opening-alert", "本方没有可抽取的初设预警单位")
-	var site := _hex(game, pending[index].hex)
-	if not _in_play(game, site):
-		return Result.failure("tfb:opening-alert-hex", "初设预警单位位置不在剧本范围内")
-	var drawn := PoolDraw.draw_without_replacement(state.rng, state.alertCandidates, 1)
-	if not drawn.ok:
-		return drawn
-	var entry: Dictionary = drawn.value.draws[0]
-	var ref: String = entry.item
-	var counter: Dictionary = game.data.counters[ref]
-	var id := "%s:opening-alert:%d" % [state.scenarioId, state.openingAlertDraws.size() + 1]
-	state.units[id] = Counter.ground({"id": id, "ref": ref, "definition": counter.definition.id,
-		"sourceWork": counter.sourceWork, "side": side, "hex": site, "mapGroup": "tfb",
-		"reduced": false, "organic": false}, counter.definition)
-	entry["hex"] = site
-	entry["unitId"] = id
-	state.rng = drawn.value.rng
-	state.alertCandidates = drawn.value.remaining
-	state.openingAlertDraws.append(entry)
-	pending.remove_at(index)
-	return Result.success(state)
+	var index := 0
+	while index < pending.size():
+		var row: Dictionary = pending[index]
+		var printed := str(row.get("hex", ""))
+		if printed.is_empty() or str(row.get("kind", "")) != "pg_ag":
+			index += 1
+			continue
+		var side := str(row.get("side", "axis"))
+		var site := _hex(game, printed)
+		if not _in_play(game, site):
+			return Result.failure("tfb:opening-alert-hex", "初设预警单位位置不在剧本范围内")
+		if state.alertCandidates.is_empty():
+			return Result.failure("tfb:opening-alert", "本方没有可抽取的初设预警单位")
+		var drawn := PoolDraw.draw_without_replacement(state.rng, state.alertCandidates, 1)
+		if not drawn.ok:
+			return drawn
+		var entry: Dictionary = drawn.value.draws[0]
+		var ref: String = entry.item
+		var counter: Dictionary = game.data.counters[ref]
+		var id := "%s:opening-alert:%d" % [state.scenarioId, state.openingAlertDraws.size() + 1]
+		state.units[id] = Counter.ground({"id": id, "ref": ref, "definition": counter.definition.id,
+			"sourceWork": counter.sourceWork, "side": side, "hex": site, "mapGroup": "tfb",
+			"reduced": false, "organic": false}, counter.definition)
+		entry["hex"] = site
+		entry["unitId"] = id
+		state.rng = drawn.value.rng
+		state.alertCandidates = drawn.value.remaining
+		state.openingAlertDraws.append(entry)
+		pending.remove_at(index)
+	return Result.success(null)
 
 
 ## TFB §3.7c；该剧本只印了标记格，朝向由苏军指定实际可用的格边。

@@ -77,13 +77,8 @@ static func _tfb_axis(expect: Callable, compare: Callable) -> void:
 	TfbSetup.fill(host, state, "axis")
 	var texts := _texts(host.content_root)
 	expect.call(texts.has("E05.11   PG"), "TFB 插件渲染已抽取的初设预警")
-	var alert_button := _button(host.content_root, "抽取初设预警单位")
-	expect.call(alert_button != null, "TFB 轴心初设显示预警抽取按钮")
-	if alert_button != null:
-		alert_button.pressed.emit()
-	compare.call(host.sent.size(), 1, "TFB 抽取预警按钮回传一次动作")
-	compare.call(host.sent[0] if host.sent.size() > 0 else {},
-		{"type": "draw-opening-alert"}, "TFB 抽取预警返回结构化命令")
+	expect.call(_button(host.content_root, "抽取初设预警单位") == null, "TFB 固定格初设预警不显示手动抽取按钮")
+	compare.call(host.sent.size(), 0, "TFB 固定格预警展示不产生手动命令")
 	expect.call(_button(host.content_root, "设置朝向") == null, "TFB 轴心不显示游击队小径方向控件")
 	host.content_root.free()
 
@@ -91,13 +86,14 @@ static func _tfb_axis(expect: Callable, compare: Callable) -> void:
 static func _tfb_soviet(expect: Callable, compare: Callable) -> void:
 	var host := FakeHost.new()
 	var state := {
-		"openingAlertDraws": [],
+		"openingAlertDraws": [{"hex": "E05.11", "item": "PG"}],
 		"openingAlerts": [{"side": "axis", "kind": "pg_ag", "hex": "E05.11"}],
 		"partisanTracks": {"P01.01": "P01.02"},
 		"trackTargets": {"P01.01": ["P01.02", "P01.03"]},
 	}
 	TfbSetup.fill(host, state, "soviet")
 	expect.call(_button(host.content_root, "抽取初设预警单位") == null, "TFB 苏军不显示预警抽取按钮")
+	expect.call(_texts(host.content_root).has("E05.11   PG"), "TFB 初设预警仅作为已落位结果展示")
 	var button := _button(host.content_root, "设置朝向")
 	expect.call(button != null, "TFB 苏军初设显示游击队小径方向按钮")
 	if button != null:

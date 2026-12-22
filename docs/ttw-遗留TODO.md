@@ -27,7 +27,7 @@
 
 - **全量回归未最终收尾**：`44648d7` 已推送（01–03 初设右侧改为只列自由初设项 + `setupChoices`）。受影响 9 个用例模块共 538 项断言全绿；全量 runner 因耗时较长未完整跑完，下一次按 `run-tests.ps1`（设 `OCS_SAVE_TEST_DIR`）补跑后更新基线。直接无参跑 `tests/runner.gd` 时 `opening_data_cases` 会因缺 08 数据包参数变红，属调用方式问题。
 - **02/03 自由初设 UI 待实盘验收**：01 的苏 5 SP、轴心 2 SP / 5 Hedgehog / 12 Truck / 14 Wagon 已通过探针验证选格与落位；02（10 SP / 10 Truck / 10 Wagon）与 03（`Sov 76 AA Div`）只跑了数据与规则落位探针，尚未做真实界面点击验收。
-- **01/02 要塞池是否进自由初设待确认**：01 `Rum Fortress`、02 `Ge Fortress 1–8` + `Rum Fortress` 仍未放入 `setupChoices`，2.4a 的 available 池是否应自由初设待定。
+- ~~**01/02 要塞池是否进自由初设待确认**~~（2026-12-22 **已结清（口径确认）**）：按“剧本指定固定地点的警戒单位和要塞由系统自动抽取放置，只有剧本明确要求抽取后放到任意指定位置才由玩家手动放”的口径，01 的 `Rum Fortress` 与固定要塞已在 `opening.units` / 固定初设中自动落位；02 的 `Ge Fortress 1–8` + `Rum Fortress` 属 2.4b 宣布时才从 available 池取用的要塞池，不是剧本点名固定格初设，也不是抽取后自由指定位置，保持不放入 `setupChoices`。
 - **03 `Sov 76 AA Div`（`land:id:2456`）数据卫生**：已补入 03 catalog 与 `setupChoices`，`read_for` 通过；catalog/fingerprint 一致性尚未单独补测。
 - **3.4b 回收**：用户后续自行实机测试，暂不记为缺陷。
 

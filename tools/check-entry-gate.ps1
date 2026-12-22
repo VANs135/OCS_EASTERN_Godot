@@ -4,11 +4,40 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $catalogPath = Join-Path $root 'data/catalog/works.json'
 $trialScene = 'res://opening-trial.tscn'
+$sharedMatchScene = 'res://scripts/view/series_match.tscn'
 $violations = New-Object System.Collections.Generic.List[string]
+$seriesWorkIds = New-Object System.Collections.Generic.List[string]
 
 $catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$sharedSceneFile = Join-Path $root 'scripts/view/series_match.tscn'
+if (-not (Test-Path -LiteralPath $sharedSceneFile -PathType Leaf)) {
+    $violations.Add("共享对局场景不存在：$sharedMatchScene")
+}
 foreach ($work in $catalog.works) {
     $workId = [string]$work.workId
+    $entryMode = [string]$work.entryMode
+    if ($entryMode -eq 'series-match') {
+        $seriesWorkIds.Add($workId)
+        $matchPluginRel = "works/$workId/view/match_ui.gd"
+        $matchPlugin = Join-Path $root $matchPluginRel
+        if (-not (Test-Path -LiteralPath $matchPlugin -PathType Leaf)) {
+            $violations.Add("$workId 声明 series-match 但缺少作品层对局插件 $matchPluginRel")
+        } else {
+            $pluginText = Get-Content -LiteralPath $matchPlugin -Raw -Encoding UTF8
+            if ($pluginText -notmatch '(?ms)^\s*static\s+func\s+board_model\s*\(') {
+                $violations.Add("$matchPluginRel 必须提供 static func board_model(view)")
+            }
+            if ($pluginText -notmatch '(?ms)^\s*static\s+func\s+fill\s*\(') {
+                $violations.Add("$matchPluginRel 必须提供 static func fill(host, view)")
+            }
+            if ($pluginText -notmatch 'hexOrientation') {
+                $violations.Add("$matchPluginRel 必须投影本作地图朝向 hexOrientation")
+            }
+            if ($pluginText -notmatch '"fill"\s*:') {
+                $violations.Add("$matchPluginRel 必须投影本作地图逐格填色 fill")
+            }
+        }
+    }
     $trialPluginRel = "works/$workId/view/trial_setup.gd"
     $trialPlugin = Join-Path $root $trialPluginRel
     $hasTrialScene = $false
@@ -18,6 +47,9 @@ foreach ($work in $catalog.works) {
         $entry = [string]$scenario.entry
         $scene = [string]$scenario.scene
         $label = "$workId/$sid"
+        if ($entryMode -eq 'series-match' -and $status -ne 'locked' -and $scene -ne $sharedMatchScene) {
+            $violations.Add("$label 属 series-match 作品，非锁定入口必须指向共享对局场景 $sharedMatchScene")
+        }
         if ($status -eq 'locked') {
             if ($entry -ne '' -or $scene -ne '') {
                 $violations.Add("$label 保持锁定，不得配置 entry/scene")
@@ -73,6 +105,45 @@ foreach ($rule in $forbidden) {
     }
 }
 
+$sharedMatchHost = Join-Path $root 'scripts/view/series_match.gd'
+if (Test-Path -LiteralPath $sharedMatchHost -PathType Leaf) {
+    $matchText = Get-Content -LiteralPath $sharedMatchHost -Raw -Encoding UTF8
+    foreach ($workId in $seriesWorkIds) {
+        if ($matchText.Contains('"' + $workId + '"')) {
+            $violations.Add("scripts/view/series_match.gd 写死作品名 $workId")
+        }
+    }
+    if ($matchText -notmatch 'series_shell\.gd') {
+        $violations.Add('scripts/view/series_match.gd 必须复用通规共享壳 series_shell.gd')
+    }
+    if ($matchText -notmatch 'series_l2_ui/series_l2_panel\.gd') {
+        $violations.Add('scripts/view/series_match.gd 必须按投影挂载 L2 共享面板')
+    }
+}
+
+# 共享对局盘面只做通用绘制：地图朝向与地形填色由作品层插件投影，不得内置作品地形色表。
+$sharedBoard = Join-Path $root 'scripts/view/series_match_board.gd'
+if (-not (Test-Path -LiteralPath $sharedBoard -PathType Leaf)) {
+    $violations.Add('缺少共享对局盘面控件 scripts/view/series_match_board.gd')
+} else {
+    $boardText = Get-Content -LiteralPath $sharedBoard -Raw -Encoding UTF8
+    foreach ($work in $catalog.works) {
+        $workId = [string]$work.workId
+        if ($boardText.Contains('"' + $workId + '"')) {
+            $violations.Add("scripts/view/series_match_board.gd 写死作品名 $workId")
+        }
+    }
+    if ($boardText -notmatch 'hexOrientation') {
+        $violations.Add('scripts/view/series_match_board.gd 必须读取作品层模型 hexOrientation')
+    }
+    if ($boardText -notmatch '"fill"') {
+        $violations.Add('scripts/view/series_match_board.gd 必须读取作品层模型逐格 fill')
+    }
+    if ($boardText -match 'const\s+TERRAIN_FILL') {
+        $violations.Add('scripts/view/series_match_board.gd 不得内置地形色表，具体地图色表留在作品层')
+    }
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "入口门禁失败 ($($violations.Count))："
     foreach ($item in $violations) {
@@ -80,5 +151,5 @@ if ($violations.Count -gt 0) {
     }
     exit 1
 }
-Write-Host '入口门禁通过：目录状态/入口/场景与作品层试跑插件边界一致。'
+Write-Host '入口门禁通过：目录状态/入口/场景与作品层试跑/共享对局插件边界一致。'
 exit 0

@@ -128,6 +128,58 @@ func current_view() -> Dictionary:
 	return _view
 
 
+## 模块必须具备真实可渲染内容才占一段；未具备投影的能力整段不显示。
+static func module_has_content(module_id: String, model: Dictionary) -> bool:
+	if not model is Dictionary or model.is_empty():
+		return false
+	match module_id:
+		"front_posture":
+			return model.get("fronts") is Array and not (model.get("fronts") as Array).is_empty()
+		"fortification":
+			var levels: Variant = model.get("levels")
+			return (levels is Dictionary and not (levels as Dictionary).is_empty()) \
+				or (model.get("entries") is Array and not (model.get("entries") as Array).is_empty()) \
+				or str(model.get("summary", "")) != ""
+		"replacement":
+			return _window_has_content(model.get("window"))
+		"rail":
+			return _window_has_content(model.get("capacity"))
+		"logistics":
+			return model.get("counters") is Array and not (model.get("counters") as Array).is_empty()
+		"offmap_air":
+			return model.get("boxes") is Array and not (model.get("boxes") as Array).is_empty()
+		"weather_victory":
+			if _window_has_content(model.get("weather")):
+				return true
+			var victory: Variant = model.get("victory")
+			if not victory is Dictionary:
+				return false
+			var v: Dictionary = victory
+			return str(v.get("scoreText", v.get("score", ""))) != "" \
+				or str(v.get("status", "")) != "" \
+				or (v.get("rows") is Array and not (v.get("rows") as Array).is_empty()) \
+				or (v.get("bands") is Array and not (v.get("bands") as Array).is_empty()) \
+				or (v.get("options") is Array and not (v.get("options") as Array).is_empty())
+		"crossing":
+			return model.get("entries") is Array and not (model.get("entries") as Array).is_empty()
+		"reserve_box":
+			return model.get("boxes") is Array and not (model.get("boxes") as Array).is_empty()
+		"airdrop":
+			return model.get("plans") is Array and not (model.get("plans") as Array).is_empty()
+	return false
+
+
+static func _window_has_content(raw: Variant) -> bool:
+	if not raw is Dictionary:
+		return false
+	var window: Dictionary = raw
+	for key: String in ["rows", "lines", "options"]:
+		var list: Variant = window.get(key)
+		if list is Array and not (list as Array).is_empty():
+			return true
+	return str(window.get("note", "")) != ""
+
+
 func _rebuild() -> void:
 	if _body == null:
 		return
@@ -141,7 +193,7 @@ func _rebuild() -> void:
 		if not Contract.module_enabled(_view, module_id):
 			continue
 		var model: Dictionary = Contract.module_model(_view, module_id)
-		if model.is_empty():
+		if model.is_empty() or not module_has_content(module_id, model):
 			continue
 		var section := VBoxContainer.new()
 		section.add_theme_constant_override("separation", 3)
@@ -197,7 +249,6 @@ func _render_module(parent: Control, module_id: String, model: Dictionary) -> vo
 func _render_fronts(parent: Control, model: Dictionary) -> void:
 	var fronts: Array = model.get("fronts", [])
 	if fronts.is_empty():
-		_text(parent, "本回合无阵线记录", Style32.MUTED)
 		return
 	for raw: Variant in fronts:
 		if not raw is Dictionary:
@@ -286,7 +337,6 @@ func _render_window(parent: Control, window: Dictionary) -> void:
 func _render_logistics(parent: Control, model: Dictionary) -> void:
 	var counters: Array = model.get("counters", [])
 	if counters.is_empty():
-		_text(parent, "无后勤记录", Style32.MUTED)
 		return
 	for raw: Variant in counters:
 		if not raw is Dictionary:
@@ -310,7 +360,6 @@ func _render_logistics(parent: Control, model: Dictionary) -> void:
 func _render_offmap_air(parent: Control, model: Dictionary) -> void:
 	var boxes: Array = model.get("boxes", [])
 	if boxes.is_empty():
-		_text(parent, "图外空军盒为空", Style32.MUTED)
 		return
 	for raw: Variant in boxes:
 		if not raw is Dictionary:
@@ -371,7 +420,6 @@ func _render_weather(parent: Control, model: Dictionary) -> void:
 func _render_crossing(parent: Control, model: Dictionary) -> void:
 	var entries: Array = model.get("entries", [])
 	if entries.is_empty():
-		_text(parent, "当前无渡口/跨越条目", Style32.MUTED)
 		return
 	for raw: Variant in entries:
 		if not raw is Dictionary:
@@ -396,7 +444,6 @@ func _render_crossing(parent: Control, model: Dictionary) -> void:
 func _render_reserve_boxes(parent: Control, model: Dictionary) -> void:
 	var boxes: Array = model.get("boxes", [])
 	if boxes.is_empty():
-		_text(parent, "预备队盒为空", Style32.MUTED)
 		return
 	for raw: Variant in boxes:
 		if not raw is Dictionary:
@@ -435,7 +482,6 @@ func _render_reserve_boxes(parent: Control, model: Dictionary) -> void:
 func _render_airdrop(parent: Control, model: Dictionary) -> void:
 	var plans: Array = model.get("plans", [])
 	if plans.is_empty():
-		_text(parent, "当前无空投计划", Style32.MUTED)
 		return
 	for raw: Variant in plans:
 		if not raw is Dictionary:

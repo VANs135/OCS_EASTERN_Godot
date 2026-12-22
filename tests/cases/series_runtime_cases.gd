@@ -38,27 +38,21 @@ static func _tfb(expect: Callable) -> void:
 		return
 	var session: RefCounted = opened.value
 	var start: Dictionary = session.view()
-	expect.call(start.actor == "axis" and start.state.openingAlerts.size() == 1
+	expect.call(start.actor == "axis" and start.state.openingAlerts.is_empty()
+		and start.state.openingAlertDraws.size() == 1
 		and start.state.partisanDraws.size() == 6 and start.state.aircraft.size() == 3,
-		"TFB · 轴心布设且已导入六枚游击队与三架图上飞机")
-	expect.call(start.state.alertCandidates.size() == 16 and start.state.alertCandidates.count("Ge 2-4-7 AG Alert Co") == 3,
-		"TFB · 按专规印刷数量组装十种共十六枚 PG/AG 算子")
-	expect.call(not _send(session, "confirm-setup").ok, "TFB · 缺随机预警算子不能确认")
-	expect.call(not _send(session, "draw-opening-alert", {}, "soviet").ok, "TFB · 苏军不能替轴心抽取")
-	var draw := _send(session, "draw-opening-alert", {}, "axis", "alert")
-	expect.call(draw.ok, "TFB · 抽取图上预警算子 %s" % draw.get("errorMessage", ""))
-	if not draw.ok:
-		return
-	var after: Dictionary = draw.value.state
-	var pick: Dictionary = after.openingAlertDraws[0]
-	expect.call(pick.hex == "C31.21" and after.units.has(pick.unitId) and after.alertCandidates.size() == 15
-		and after.alertCandidates.count(pick.item) == start.state.alertCandidates.count(pick.item) - 1
-		and int(after.rng.drawCount) == int(start.state.rng.drawCount) + 1, "TFB · 落位并消费一次骰序")
+		"TFB · 轴心固定格预警自动抽取落位，且已导入六枚游击队与三架图上飞机")
+	var pick: Dictionary = start.state.openingAlertDraws[0]
+	expect.call(pick.hex == "C31.21" and start.state.units.has(pick.unitId)
+		and start.state.alertCandidates.size() == 15,
+		"TFB · 按专规印刷十六枚 PG/AG 池抽一枚落指定格并扣减池")
+	var baseline_rng: Dictionary = start.state.rng
+	var manual := _send(session, "draw-opening-alert")
+	expect.call(not manual.ok and session.view().state.rng == baseline_rng,
+		"TFB · 固定格预警不再由玩家手动抽取")
 	expect.call(_send(session, "confirm-setup").ok and session.view().actor == "soviet", "TFB · 轴心交接给苏军")
-	var repeat: Dictionary = session.dispatch({"kind": "command", "seat": "axis", "id": "alert", "revision": 0,
-		"action": {"type": "draw-opening-alert"}})
-	expect.call(repeat.ok and session.revision() == 2 and session.view().state.rng == after.rng,
-		"TFB · 换方后重复回执也不重复掷骰")
+	expect.call(session.view().state.rng == baseline_rng and session.view().state.openingAlertDraws.size() == 1,
+		"TFB · 交接不重复掷骰或重复落位")
 	expect.call(not _send(session, "confirm-setup").ok, "TFB · 未定游击队小径朝向不能确认")
 	expect.call(not _send(session, "orient-partisan-track", {"hex": "C38.17", "target": "C48.18"}).ok,
 		"TFB · 拒绝朝向非邻格")
@@ -71,7 +65,7 @@ static func _tfb(expect: Callable) -> void:
 	expect.call(_send(session, "complete-phase").ok, "TFB · 结算印刷剧本的补给和补员")
 	var move: Dictionary = session.view()
 	expect.call(move.phase == Phase.MOVEMENT and move.state.dumps.get("soviet:hex:C48.18", {}).get("tokens") == 8
-		and move.state.replacements.soviet == {"pax": 1, "hex": "C48.18"} and move.state.rng == after.rng
+		and move.state.replacements.soviet == {"pax": 1, "hex": "C48.18"} and move.state.rng == baseline_rng
 		and move.state.weather == {"ground": "freeze", "flight": "none", "ice": true},
 		"TFB · 冻结、禁飞、冰河，司令部收到 2 SP、1 Pax 且免掷表")
 	expect.call(_send(session, "complete-phase").get("errorCode") == "stacking_limit",
