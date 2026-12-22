@@ -310,21 +310,31 @@ func standard_controls(view: Dictionary) -> void:
 		PhaseNames.MOVEMENT:
 			_movement_controls(view, "结束移动，进入补给")
 			_mode_controls(view)
+			_combat_controls(view)
 			_common_controls(view, true)
 		PhaseNames.SUPPLY:
 			_supply_controls(view)
 		PhaseNames.REACTION:
 			_standard_pending_controls(view)
 			_movement_controls(view, "结束反应，进入战斗")
+			_mode_controls(view)
 			_common_controls(view, false)
-			_combat_controls(view, true)
+			_combat_controls(view)
 			_barrage_controls(view)
-		PhaseNames.COMBAT, PhaseNames.EXPLOITATION:
+		PhaseNames.COMBAT:
 			_standard_pending_controls(view)
-			if str(view.get("phase", "")) == PhaseNames.EXPLOITATION:
-				_movement_controls(view, "结束进击，进入清理")
-				_common_controls(view, false)
-			_combat_controls(view, false)
+			if _pending_empty(view):
+				var combat_end := add_row("阶段操作")
+				add_button(combat_end, "结束战斗，进入进击", func() -> void:
+					send_action({"type": "complete-phase"}))
+			_combat_controls(view)
+			_barrage_controls(view)
+		PhaseNames.EXPLOITATION:
+			_standard_pending_controls(view)
+			_movement_controls(view, "结束进击，进入清理")
+			_mode_controls(view)
+			_common_controls(view, false)
+			_combat_controls(view)
 			_barrage_controls(view)
 		PhaseNames.CLEANUP:
 			_standard_pending_controls(view)
@@ -376,10 +386,10 @@ func _breakdown_controls(view: Dictionary) -> void:
 	var rows: Array = options.get("breakdowns", []) if options.get("breakdowns") is Array else []
 	if rows.is_empty():
 		return
-	var row := add_row("拆分单位")
+	var row := add_row("拆分/吸收")
 	var pick := add_options(row, rows.map(func(entry: Dictionary) -> String:
 		return str(entry.get("label", ""))))
-	add_button(row, "执行拆分", func() -> void:
+	add_button(row, "执行所选", func() -> void:
 		if pick.selected < 0 or pick.selected >= rows.size():
 			return
 		var entry: Dictionary = rows[pick.selected]
@@ -629,46 +639,28 @@ func _movement_controls(view: Dictionary, end_label := "结束移动，进入补
 			add_text("上一步   %s" % "  →  ".join(last.path), Style32.TEXT, 13)
 
 
-## 开拔前翻面 / 预备释放（通规 §4.x；移动阶段开拔前）。
+## 翻面 / 预备释放：候选由通规 L1 standardOptions 给出，共享 UI 只渲染。
 func _mode_controls(view: Dictionary) -> void:
-	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
-	var side := str(view.get("actor", ""))
-	var spent: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
-	var units: Array = []
-	for raw_id: Variant in state.get("units", {}):
-		var value: Variant = state.units[raw_id]
-		if not value is Dictionary:
-			continue
-		var unit: Dictionary = value
-		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
-			continue
-		if unit.get("combat", false) and not unit.get("reserve", false) \
-				and not spent.has(str(raw_id)):
-			units.append(unit)
-	if not units.is_empty():
-		units.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return str(a.get("hex", "")) < str(b.get("hex", "")))
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var flips: Array = options.get("flips", []) if options.get("flips") is Array else []
+	if not flips.is_empty():
 		var row := add_row("翻面（开拔前）")
-		var options := add_options(row, units.map(func(unit: Dictionary) -> String:
-			return "%s · %s · %s面" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", ""))),
-				"移动" if bool(unit.get("moveMode", false)) else "战斗"]))
+		var pick := add_options(row, flips.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
 		add_button(row, "翻面", func() -> void:
-			if options.selected >= 0 and options.selected < units.size():
-				send_action({"type": "flip-mode", "unitId": str(units[options.selected].get("id", ""))}))
-	var reserve_units: Array = []
-	for raw_id: Variant in state.get("units", {}):
-		var value: Variant = state.units[raw_id]
-		if value is Dictionary and str(value.get("side", "")) == side \
-				and str(value.get("hex", "")) != "" and bool(value.get("reserve", false)):
-			reserve_units.append(value)
-	if not reserve_units.is_empty():
+			if pick.selected < 0 or pick.selected >= flips.size():
+				return
+			send_action({"type": "flip-mode", "unitId": str(flips[pick.selected].get("unitId", ""))}))
+	var releases: Array = options.get("reserveReleases", []) if options.get("reserveReleases") is Array else []
+	if not releases.is_empty():
 		var row2 := add_row("预备释放")
-		var options2 := add_options(row2, reserve_units.map(func(unit: Dictionary) -> String:
-			return "%s · %s" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", "")))]))
+		var pick2 := add_options(row2, releases.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
 		add_button(row2, "解除预备", func() -> void:
-			if options2.selected >= 0 and options2.selected < reserve_units.size():
-				send_action({"type": "reserve-release",
-					"unitId": str(reserve_units[options2.selected].get("id", ""))}))
+			if pick2.selected < 0 or pick2.selected >= releases.size():
+				return
+			send_action({"type": "reserve-release",
+				"unitId": str(releases[pick2.selected].get("unitId", ""))}))
 
 
 ## 通规窗口：战斗/突袭预览、掷骰、战果结算、撤退路线、推进、炮击损失分配。
@@ -776,120 +768,71 @@ func _standard_pending_controls(view: Dictionary) -> void:
 				"defendingLosses": int(defender_choice.value), "chooseRetreat": true}))
 
 
-func _combat_controls(view: Dictionary, allow_overrun: bool) -> void:
-	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
-	var pending: Variant = state.get("pending", {})
-	if pending is Dictionary and not (pending as Dictionary).is_empty():
-		return
-	var side := str(view.get("actor", ""))
-	var phase := str(view.get("phase", ""))
-	var attackers: Array = []
-	for raw_id: Variant in state.get("units", {}):
-		var value: Variant = state.units[raw_id]
-		if not value is Dictionary:
-			continue
-		var unit: Dictionary = value
-		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
-			continue
-		if unit.get("attackCapable", false) and unit.get("combat", false) \
-				and not unit.get("reserve", false) and not unit.get("disorganized", false):
-			attackers.append(unit)
-	if attackers.is_empty():
-		return
-	attackers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return str(a.get("hex", "")) < str(b.get("hex", "")))
-	var targets: Array = []
-	var seen := {}
-	for raw_id: Variant in state.get("units", {}):
-		var value: Variant = state.units[raw_id]
-		if not value is Dictionary:
-			continue
-		var unit: Dictionary = value
-		var hex := str(unit.get("hex", ""))
-		if str(unit.get("side", "")) == side or hex == "":
-			continue
-		if unit.get("combat", false) and not seen.has(hex):
-			seen[hex] = true
-			targets.append(unit)
-	if targets.is_empty():
-		return
-	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return str(a.get("hex", "")) < str(b.get("hex", "")))
-	var row := add_row("地面战斗")
-	var unit_options := add_options(row, attackers.map(func(unit: Dictionary) -> String:
-		return "%s · %s" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", "")))]))
-	var target_options := add_options(row, targets.map(func(unit: Dictionary) -> String:
-		return "%s · %s" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", "")))]))
-	add_button(row, "战斗预览", func() -> void:
-		if unit_options.selected < 0 or target_options.selected < 0:
-			return
-		send_action({"type": "combat-preview",
-			"ids": [str(attackers[unit_options.selected].get("id", ""))],
-			"hex": str(targets[target_options.selected].get("hex", "")),
-			"defenseSupplied": false}))
-	if allow_overrun or phase == PhaseNames.EXPLOITATION:
-		add_button(row, "突袭", func() -> void:
-			if unit_options.selected < 0 or target_options.selected < 0:
+## 地面战斗/突袭：候选对由通规 L1 standardOptions 给出，共享 UI 不判规则。
+func _combat_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var combats: Array = options.get("combats", []) if options.get("combats") is Array else []
+	if not combats.is_empty():
+		var combat_row := add_row("地面战斗")
+		var pick_combat := add_options(combat_row, combats.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
+		add_button(combat_row, "战斗预览", func() -> void:
+			if pick_combat.selected < 0 or pick_combat.selected >= combats.size():
 				return
-			send_action({"type": "overrun-roll",
-				"ids": [str(attackers[unit_options.selected].get("id", ""))],
-				"hex": str(targets[target_options.selected].get("hex", "")),
-				"attackerLead": str(attackers[unit_options.selected].get("id", "")),
+			var entry: Dictionary = combats[pick_combat.selected]
+			send_action({"type": "combat-preview", "ids": entry.get("ids", []),
+				"hex": str(entry.get("target", "")), "defenseSupplied": false}))
+	var overruns: Array = options.get("overruns", []) if options.get("overruns") is Array else []
+	if not overruns.is_empty():
+		var overrun_row := add_row("突袭")
+		var pick_overrun := add_options(overrun_row, overruns.map(func(entry: Dictionary) -> String:
+			return str(entry.get("label", ""))))
+		add_button(overrun_row, "突袭", func() -> void:
+			if pick_overrun.selected < 0 or pick_overrun.selected >= overruns.size():
+				return
+			var entry: Dictionary = overruns[pick_overrun.selected]
+			var ids: Array = entry.get("ids", [])
+			send_action({"type": "overrun-roll", "ids": ids,
+				"hex": str(entry.get("target", "")),
+				"attackerLead": str(entry.get("attackerLead", ids[0] if not ids.is_empty() else "")),
 				"defenderLead": ""}))
 
 
-## 炮击：预览 + 开火（延迟损失分配，目标方在窗口内分步损）。
+## 炮击：候选由 L1 preview 给出，共享 UI 只渲染并回传预览/开火。
 func _barrage_controls(view: Dictionary) -> void:
 	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
-	var pending: Variant = state.get("pending", {})
-	if pending is Dictionary and not (pending as Dictionary).is_empty():
-		return
 	if state.get("barragePreview") is Dictionary and not (state.barragePreview as Dictionary).is_empty():
 		var bp: Dictionary = state.barragePreview
 		add_text("炮击预览 %s · 强度 %s · 需 %dT" % [str(bp.get("target", "")),
 			_show_number(bp.get("strength", 0)), int(bp.get("cost", 0))], Style32.TEXT, 14)
-	var side := str(view.get("actor", ""))
-	var pieces: Array = []
-	var targets: Array = []
-	var seen := {}
-	for raw_id: Variant in state.get("units", {}):
-		var value: Variant = state.units[raw_id]
-		if not value is Dictionary:
-			continue
-		var unit: Dictionary = value
-		var hex := str(unit.get("hex", ""))
-		if hex == "" or not unit.get("combat", false):
-			continue
-		if str(unit.get("side", "")) == side:
-			if not unit.get("reserve", false) and not unit.get("disorganized", false):
-				pieces.append(unit)
-		elif not seen.has(hex):
-			seen[hex] = true
-			targets.append(unit)
-	if pieces.is_empty() or targets.is_empty():
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var barrages: Array = options.get("barrages", []) if options.get("barrages") is Array else []
+	if barrages.is_empty():
 		return
-	pieces.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return str(a.get("hex", "")) < str(b.get("hex", "")))
-	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return str(a.get("hex", "")) < str(b.get("hex", "")))
 	var row := add_row("炮击")
-	var unit_options := add_options(row, pieces.map(func(unit: Dictionary) -> String:
-		return "%s · %s" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", "")))]))
-	var target_options := add_options(row, targets.map(func(unit: Dictionary) -> String:
-		return "%s · %s" % [str(unit.get("hex", "")), str(unit.get("ref", unit.get("name", "")))]))
+	var pick := add_options(row, barrages.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
 	add_button(row, "炮击预览", func() -> void:
-		if unit_options.selected < 0 or target_options.selected < 0:
+		if pick.selected < 0 or pick.selected >= barrages.size():
 			return
+		var entry: Dictionary = barrages[pick.selected]
 		send_action({"type": "barrage-preview",
-			"unitIds": [str(pieces[unit_options.selected].get("id", ""))],
-			"hex": str(targets[target_options.selected].get("hex", ""))}))
+			"unitIds": [str(entry.get("unitId", ""))],
+			"hex": str(entry.get("target", ""))}))
 	add_button(row, "炮击开火", func() -> void:
-		if unit_options.selected < 0 or target_options.selected < 0:
+		if pick.selected < 0 or pick.selected >= barrages.size():
 			return
+		var entry: Dictionary = barrages[pick.selected]
 		send_action({"type": "barrage-fire",
-			"unitIds": [str(pieces[unit_options.selected].get("id", ""))],
-			"hex": str(targets[target_options.selected].get("hex", "")),
+			"unitIds": [str(entry.get("unitId", ""))],
+			"hex": str(entry.get("target", "")),
 			"deferLosses": true}))
+
+
+func _pending_empty(view: Dictionary) -> bool:
+	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
+	var pending: Variant = state.get("pending", {})
+	return not (pending is Dictionary) or (pending as Dictionary).is_empty()
 
 
 func _units_at(state: Dictionary, hex: String, side: String) -> Array:

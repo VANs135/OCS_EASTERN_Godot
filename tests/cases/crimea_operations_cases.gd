@@ -38,6 +38,24 @@ static func run(ctx: Dictionary) -> void:
 		"护航受截击时 SP 向上取整，每地面步单独掷骰")
 	expect.call(Convoy.interdiction_target("soviet", true, "F4.01", true) == "convoy"
 		and Convoy.interdiction_target("axis", true, "F47.01", true) == "soviet-sea-cap", "鱼雷机阵营与目标格限制")
+	var sail := {"turn": 2, "side": "axis", "phase": "movement", "era": "1943-44",
+		"operation": "transport", "fromTerminusAtPhaseStart": true, "sevastopolControl": "axis",
+		"kind": "supply", "tokens": 4, "direction": "into-crimea"}
+	var sailed := Convoy.sail(sail, {})
+	expect.call(sailed.ok and sailed.value.stopMovement, "护航运输可运 1 RE 补给进入克里米亚")
+	if sailed.ok:
+		var over_cap := Convoy.sail(sail.merged({"tokens": 8, "direction": "into-crimea"}, true),
+			sailed.value.ledger)
+		expect.call(sailed.value.ledger.usage["into-crimea"] == 1.0 and not over_cap.ok
+			and str(over_cap.errorCode) == "crimea:convoy-cap", "护航运输每向合计不超过 2 RE")
+	var blocked_zoc := Convoy.sail(sail.merged({"sevastopolEnemyZoc": true}), {})
+	expect.call(not blocked_zoc.ok and str(blocked_zoc.errorCode) == "crimea:convoy-zoc",
+		"塞瓦斯托波尔处于未抵消敌 ZOC 时护航路线停运")
+	expect.call(Convoy.sail(sail.merged({"sevastopolEnemyZoc": true, "sevastopolZocNegated": true}), {}).ok,
+		"塞瓦斯托波尔敌 ZOC 被抵消时护航路线照常运作")
+	expect.call(Convoy.sail(sail.merged({"kind": "transportPoint", "re": 1.0, "tokens": 0,
+		"direction": "out-of-crimea", "mode": ""}, true), {}).ok,
+		"运输点可按 RE 经护航路线渡运，不要求移动模式")
 	expect.call(not Naval.landing({"onlyNavalInfantry": false, "unitsAndSufficientTransportsInBox": true,
 		"completedInBox": 4}).value.ready, "含非海军步兵的登陆准备需五回合")
 	expect.call(Naval.landing({"onlyNavalInfantry": true, "unitsAndSufficientTransportsInBox": true,
@@ -47,6 +65,14 @@ static func run(ctx: Dictionary) -> void:
 	var hq := Command.axis_army_hq_rebuild({"side": "axis", "phase": "reinforcement",
 		"dueThisPhase": true, "candidateHexes": [{"hex": "X", "friendly": true, "detrainable": true, "enemyZoc": true}]})
 	expect.call(hq.ok and hq.value.permanentlyWithdraw and hq.value.axisArmyArDrm == -1, "轴心集团军 HQ 无合法重建格时扣 AR")
+	var front := {"posture": "regrouping", "byRail": true, "connectedSovietRail": true,
+		"regionalRailRE": 5.0, "crossesStraitByIceOrFerry": false,
+		"nearestFront": 20.5, "nearestTracedAxis": 5.5}
+	expect.call(Command.front_hq_move(front).ok, "克里米亚守势方面军 HQ 可移到二十格/五格边界外")
+	expect.call(not Command.front_hq_move(front.merged({"nearestFront": 20.0}, true)).ok,
+		"克里米亚守势方面军 HQ 不可进入距另一方军 HQ 20 格内（含 20）")
+	expect.call(not Command.front_hq_move(front.merged({"nearestTracedAxis": 5.0}, true)).ok,
+		"克里米亚守势方面军 HQ 不可距追溯轴军 5 格内（含 5）")
 
 
 static func _air_operations(compiled: Dictionary, expect: Callable) -> void:

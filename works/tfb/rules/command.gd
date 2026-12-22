@@ -8,8 +8,8 @@ const RVGK_MINIMUM := {"mobileCorps": 1, "cavalryCorps": 1, "artilleryDivisions"
 
 static func front_move(facts: Dictionary) -> Dictionary:
 	if facts.get("posture") != "regrouping" or facts.get("byRail") != true \
-			or facts.get("connectedSovietRail") != true or float(facts.get("nearestFront", INF)) < 15 \
-			or float(facts.get("nearestTracedAxis", INF)) < 5:
+			or facts.get("connectedSovietRail") != true or float(facts.get("nearestFront", INF)) <= 15 \
+			or float(facts.get("nearestTracedAxis", INF)) <= 5:
 		return Result.failure("tfb:front-move", "守势方面军只能按间距要求在苏轨上移动")
 	return Result.success({"railRE": 5, "takeCoLocatedSupply": true})
 

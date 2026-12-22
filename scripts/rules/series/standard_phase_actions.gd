@@ -12,6 +12,7 @@ const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
+const OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const AirbaseActions := preload("res://scripts/rules/series/actions/airbase_actions.gd")
 const HedgehogActions := preload("res://scripts/rules/series/actions/hedgehog_actions.gd")
@@ -369,7 +370,15 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 	_ensure_common_context(ctx)
 	var current: Dictionary = ctx.state
 	var out := {"airRefit": [], "airdropPlans": [], "dumpBlows": [], "work": [], "fuelUnits": [],
-		"airMissions": [], "consolidations": [], "transports": [], "breakdowns": []}
+		"airMissions": [], "consolidations": [], "transports": [], "breakdowns": [],
+		"flips": [], "reserveReleases": [], "combats": [], "overruns": [], "barrages": []}
+	var pending_now: Variant = current.get("pending", {})
+	if pending_now is Dictionary and (pending_now as Dictionary).is_empty():
+		out.flips = _flip_options(ctx, side)
+		out.reserveReleases = _reserve_release_options(ctx, side)
+		out.combats = _combat_options(ctx, side)
+		out.overruns = _overrun_options(ctx, side)
+		out.barrages = _barrage_options(ctx, side)
 	if str(current.get("phase", "")) == "aircraft-refit":
 		var bases: Variant = current.get("airBases", [])
 		if bases is Array:
@@ -472,6 +481,214 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 		out.transports = _transport_options(ctx, side)
 	out.breakdowns = _breakdown_options(ctx, side)
 	return out
+
+
+## 通规翻面/预备释放候选：全部经规划器资格判定，共享 UI 只渲染。
+static func _flip_options(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.state
+	var phase := str(state.get("phase", ""))
+	if phase != "movement" or str(state.get("phasing", "")) != side:
+		return []
+	var out: Array = []
+	var ids: Array = (state.get("units", {}) as Dictionary).keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var unit_id := str(raw_id)
+		var unit := Support.unit_by_id(state, unit_id)
+		if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("combat", false)):
+			continue
+		if not ModeActions.plan_flip(ctx, unit_id).ok:
+			continue
+		out.append({"unitId": unit_id,
+			"label": "%s · %s · %s面" % [str(unit.get("hex", "")), _unit_label(unit),
+				"移动" if bool(unit.get("moveMode", false)) else "战斗"]})
+	return out
+
+
+static func _reserve_release_options(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.state
+	var phase := str(state.get("phase", ""))
+	if phase not in ["reaction", "exploitation"]:
+		return []
+	var out: Array = []
+	var ids: Array = (state.get("units", {}) as Dictionary).keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var unit_id := str(raw_id)
+		var unit := Support.unit_by_id(state, unit_id)
+		if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("reserve", false)):
+			continue
+		if not ModeActions.plan_release_reserve(ctx, unit_id).ok:
+			continue
+		out.append({"unitId": unit_id,
+			"label": "%s · %s" % [str(unit.get("hex", "")), _unit_label(unit)]})
+	return out
+
+
+## 地面战斗候选对：规划器 can_attack 判邻接/地形/补给/阶段，本阶段已攻击格剔除。
+static func _combat_options(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.state
+	var phase := str(state.get("phase", ""))
+	if phase not in ["combat", "exploitation"]:
+		return []
+	var targets: Dictionary = _enemy_combat_hexes(state, side)
+	var attacked: Dictionary = state.get("attacked", {}) if state.get("attacked", {}) is Dictionary else {}
+	var out: Array = []
+	var ids: Array = (state.get("units", {}) as Dictionary).keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var unit_id := str(raw_id)
+		var unit := Support.unit_by_id(state, unit_id)
+		if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("attackCapable", false)):
+			continue
+		var around: Array = Support.neighbors_of(ctx, str(unit.get("hex", "")))
+		var adjacent: Array = []
+		for cell: Variant in around:
+			if targets.has(str(cell)):
+				adjacent.append(str(cell))
+		adjacent.sort()
+		for target: String in adjacent:
+			if attacked.has(phase + ":" + target):
+				continue
+			if not CombatActions.can_attack(ctx, unit, target):
+				continue
+			out.append({"ids": [unit_id], "target": target,
+				"label": "%s @ %s → %s" % [_unit_label(unit), str(unit.get("hex", "")),
+					_target_label(targets, target)]})
+	return out
+
+
+## 突袭候选：逐格调用 OverrunActions.options，列出每个可发起突袭的单位。
+static func _overrun_options(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.state
+	var phase := str(state.get("phase", ""))
+	if phase not in ["movement", "reaction", "exploitation"]:
+		return []
+	var targets: Dictionary = _enemy_combat_hexes(state, side)
+	var near := {}
+	for raw_id2: Variant in (state.get("units", {}) as Dictionary).keys():
+		var own: Dictionary = Support.unit_by_id(state, str(raw_id2))
+		if own.is_empty() or str(own.get("side", "")) != side or str(own.get("hex", "")) == "":
+			continue
+		for cell: Variant in Support.neighbors_of(ctx, str(own.get("hex", ""))):
+			if targets.has(str(cell)):
+				near[str(cell)] = true
+	var hexes: Array = near.keys()
+	hexes.sort()
+	var out: Array = []
+	for target: String in hexes:
+		var probe := OverrunActions.options(ctx, target)
+		if not probe.ok:
+			continue
+		var by_origin: Variant = (probe.value as Dictionary).get("byOrigin", {})
+		if not (by_origin is Dictionary):
+			continue
+		var origins: Array = (by_origin as Dictionary).keys()
+		origins.sort()
+		for origin: String in origins:
+			var group: Variant = (by_origin as Dictionary).get(origin, [])
+			if not (group is Array):
+				continue
+			for raw_unit: Variant in (group as Array):
+				if not (raw_unit is Dictionary):
+					continue
+				var unit: Dictionary = raw_unit
+				var unit_id := str(unit.get("id", ""))
+				if unit_id == "":
+					continue
+				out.append({"ids": [unit_id], "attackerLead": unit_id, "target": target,
+					"costMp": int((probe.value as Dictionary).get("costMp", 0)),
+					"label": "%s @ %s → %s · 突袭" % [_unit_label(unit), origin,
+						_target_label(targets, target)]})
+	return out
+
+
+## 炮击候选：规划器 preview 判射程、炮兵堆叠、轰炸值与补给来源，合法的 (炮兵, 目标格) 才列出。
+static func _barrage_options(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.state
+	var phase := str(state.get("phase", ""))
+	if phase not in BarrageActions.BARRAGE_PHASES:
+		return []
+	var targets: Dictionary = _enemy_combat_hexes(state, side)
+	var hexes: Array = targets.keys()
+	hexes.sort()
+	var spent: Dictionary = state.get("spent", {}) if state.get("spent", {}) is Dictionary else {}
+	var stats_cb: Variant = ctx.get("unitStats", null)
+	var ids: Array = (state.get("units", {}) as Dictionary).keys()
+	ids.sort()
+	var out: Array = []
+	for raw_id: Variant in ids:
+		var unit_id := str(raw_id)
+		var unit := Support.unit_by_id(state, unit_id)
+		if unit.is_empty() or str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("combat", false)) or spent.has(unit_id):
+			continue
+		var stats: Dictionary = {}
+		if stats_cb is Callable and (stats_cb as Callable).is_valid():
+			var raw_stats: Variant = (stats_cb as Callable).call(unit)
+			if raw_stats is Dictionary:
+				stats = raw_stats
+		if float(stats.get("barrage", 0.0)) <= 0.0:
+			continue
+		if stats.has("canBarrage") and stats.get("canBarrage", true) != true:
+			continue
+		var unit_range := int(stats.get("range", 0))
+		if unit_range <= 0:
+			continue
+		for target: String in hexes:
+			var distance := Support.distance_between(ctx, str(unit.get("hex", "")), target)
+			if distance < 0 or distance > unit_range:
+				continue
+			var planned := BarrageActions.preview(ctx, [unit_id], target)
+			if not planned.ok:
+				continue
+			var value: Dictionary = planned.value
+			out.append({"unitId": unit_id, "target": target,
+				"label": "%s @ %s → %s · 强度 %s · %dT" % [_unit_label(unit),
+					str(unit.get("hex", "")), _target_label(targets, target),
+					_show_amount(value.get("strength", 0)), int(value.get("cost", 0))]})
+	return out
+
+
+static func _enemy_combat_hexes(state: Dictionary, side: String) -> Dictionary:
+	var out := {}
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not (raw_unit is Dictionary):
+			continue
+		var unit: Dictionary = raw_unit
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or str(unit.get("side", "")) == side or not bool(unit.get("combat", false)):
+			continue
+		if not out.has(hex):
+			out[hex] = []
+		(out[hex] as Array).append(unit)
+	return out
+
+
+static func _target_label(targets: Dictionary, hex: String) -> String:
+	var names: Array = []
+	for raw_unit: Variant in targets.get(hex, []):
+		if raw_unit is Dictionary:
+			names.append(_unit_label(raw_unit))
+	return "%s（%s）" % [hex, "、".join(names)] if not names.is_empty() else hex
+
+
+static func _unit_label(unit: Dictionary) -> String:
+	var fallback := str(unit.get("id", ""))
+	var raw_ref := str(unit.get("ref", ""))
+	return str(unit.get("name", raw_ref if raw_ref != "" else fallback))
+
+
+static func _show_amount(value: Variant) -> String:
+	if value is int or value is float:
+		var number := float(value)
+		if is_equal_approx(number, roundf(number)):
+			return str(int(roundf(number)))
+		return "%.1f" % number
+	return str(value)
 
 
 ## 共享 UI 的拆分/吸收菜单（§20.0）：创建与吸收分开列出，只由 L1 规划器判定合法性。

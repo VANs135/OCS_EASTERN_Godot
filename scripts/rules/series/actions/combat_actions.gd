@@ -51,7 +51,7 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 	var phase := str(state.get("phase", ""))
 	var pending: Variant = state.get("pending", {})
 	var pending_empty: bool = pending is Dictionary and (pending as Dictionary).is_empty()
-	var allowed: Array = [PhaseOrder.MOVEMENT, PhaseOrder.REACTION] if overrun else [PhaseOrder.COMBAT, PhaseOrder.EXPLOITATION]
+	var allowed: Array = [PhaseOrder.MOVEMENT, PhaseOrder.REACTION, PhaseOrder.EXPLOITATION] if overrun else [PhaseOrder.COMBAT, PhaseOrder.EXPLOITATION]
 	if phase not in allowed or not pending_empty:
 		return Result.failure(_code(context, "combat-window"), "当前不可宣布地面战斗")
 	var attacked: Dictionary = _dict(state.get("attacked", {}))
@@ -78,7 +78,8 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 					or Overrun.on_map_refusal(unit) != "" or Overrun.disorganized_refusal(unit) != "" \
 					or Overrun.mode_refusal(unit) != "" or Overrun.reserve_refusal(unit) != "" \
 					or Overrun.fuel_refusal(unit) != "" \
-					or (phase == PhaseOrder.REACTION and Overrun.reaction_refusal(unit) != ""):
+					or (phase == PhaseOrder.REACTION and Overrun.reaction_refusal(unit) != "") \
+					or (phase == PhaseOrder.EXPLOITATION and Overrun.exploitation_refusal(unit) != ""):
 				return Result.failure(_code(context, "combat-attacker"), "名单中含不可突袭的单位")
 			var origin := str(unit.get("hex", ""))
 			if overrun_first_id == "":

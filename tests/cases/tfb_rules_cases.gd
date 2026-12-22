@@ -84,6 +84,13 @@ static func _command(expect: Callable, data: Dictionary) -> void:
 		"hexDistance": 15, "truckMp": 22.5}
 	expect.call(Logistics.ste_deployment(ste) and not Logistics.ste_deployment(ste.merged({"viaSte": true})),
 		"STE 双限同时检查，不可串联")
+	var front := {"posture": "regrouping", "byRail": true, "connectedSovietRail": true,
+		"nearestFront": 15.5, "nearestTracedAxis": 5.5}
+	expect.call(Command.front_move(front).ok, "TFB 守势方面军可移出十五格/五格边界")
+	expect.call(not Command.front_move(front.merged({"nearestFront": 15.0}, true)).ok,
+		"TFB 守势方面军不可进入距其他方面军 15 格内（含 15）")
+	expect.call(not Command.front_move(front.merged({"nearestTracedAxis": 5.0}, true)).ok,
+		"TFB 守势方面军不可距追溯轴军 5 格内（含 5）")
 
 
 static func _operations(expect: Callable, compiled: Dictionary) -> void:

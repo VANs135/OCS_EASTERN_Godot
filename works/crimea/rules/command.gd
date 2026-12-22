@@ -62,8 +62,8 @@ static func front_hq_move(facts: Dictionary) -> Dictionary:
 	var available_re := float(facts.get("regionalRailRE", 0))
 	if facts.get("posture") != "regrouping" or facts.get("byRail") != true \
 			or facts.get("connectedSovietRail") != true or available_re <= 0 \
-			or facts.get("crossesStraitByIceOrFerry") == true or float(facts.get("nearestFront", INF)) < 20 \
-			or float(facts.get("nearestTracedAxis", INF)) < 5:
+			or facts.get("crossesStraitByIceOrFerry") == true or float(facts.get("nearestFront", INF)) <= 20 \
+			or float(facts.get("nearestTracedAxis", INF)) <= 5:
 		return Result.failure("crimea:front-hq-move", "守势方面军只能沿苏轨移动到满足间距的合法格")
 	return Result.success({"baseRailRE": 5, "mayUseAllAvailableRailRE": available_re < 5,
 		"takeCoLocatedSupply": true})

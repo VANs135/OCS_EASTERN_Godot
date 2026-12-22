@@ -10,15 +10,18 @@ static func sail(facts: Dictionary, ledger: Dictionary) -> Dictionary:
 	var direction := str(facts.get("direction", ""))
 	var turn := int(facts.get("turn", 0))
 	var tokens := int(facts.get("tokens", 0))
-	var ground: bool = facts.get("kind") == "unit"
-	var re := float(facts.get("re", 0)) if ground else tokens / 4.0
+	var kind := str(facts.get("kind", ""))
+	var ground: bool = kind == "unit"
+	var re := float(facts.get("re", 0)) if kind in ["unit", "transportPoint"] else tokens / 4.0
 	if turn < 1 or int(ledger.get("turn", 0)) > turn or direction not in ["into-crimea", "out-of-crimea"] \
 			or facts.get("side") != "axis" or facts.get("phase") != Phase.MOVEMENT \
 			or facts.get("era") != "1943-44" or facts.get("operation", "transport") != "transport" \
 			or facts.get("fromTerminusAtPhaseStart") != true or facts.get("sevastopolControl") != "axis" \
-			or facts.get("kind") not in ["unit", "supply"] or not is_finite(re) or re <= 0 \
+			or kind not in ["unit", "supply", "transportPoint"] or not is_finite(re) or re <= 0 \
 			or (ground and facts.get("mode") != "move"):
 		return Result.failure("crimea:convoy-context", "护航运输须在轴方移动阶段从航线端点发运")
+	if facts.get("sevastopolEnemyZoc") == true and facts.get("sevastopolZocNegated") != true:
+		return Result.failure("crimea:convoy-zoc", "塞瓦斯托波尔处于未抵消的敌方 ZOC，护航路线不可运作")
 	if ground and direction == "out-of-crimea" and facts.get("sovietAdjacentSevastopol") != true:
 		return Result.failure("crimea:convoy-evacuation", "苏方单位邻接港口前不可用护航航线撤出地面单位")
 	var usage: Dictionary = ledger.get("usage", {}).duplicate() if int(ledger.get("turn", 0)) == turn else {}

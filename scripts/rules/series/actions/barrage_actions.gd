@@ -581,6 +581,8 @@ static func _battery_plan(context: Dictionary, unit_ids: Array, target: String, 
 		var printed := float(stats.get("barrage", 0))
 		if printed <= 0:
 			return Result.failure(_code(context, "barrage-strength"), "所选单位没有轰炸值")
+		if stats.has("canBarrage") and stats.get("canBarrage", true) != true:
+			return Result.failure(_code(context, "barrage-battery"), "该单位当前模式不可炮击")
 		var independent: bool = unit.get("independentRe", false) == true \
 			or stats.get("independentRe", false) == true
 		var printed_re := int(unit.get("printedRe", stats.get("printedRe", 1)))

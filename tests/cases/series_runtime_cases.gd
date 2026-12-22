@@ -15,6 +15,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb_air_army_markers(ctx.expect)
 	_tfb_air_flak(ctx.expect)
 	_tfb_reinforce_dg_hq(ctx.expect)
+	_eastern_artillery_stats(ctx.expect)
 	_crimea(ctx.expect)
 	_crimea_breakdown(ctx.expect)
 	_crimea_breakdown_window(ctx.expect)
@@ -208,6 +209,56 @@ static func _tfb_reinforce_dg_hq(expect: Callable) -> void:
 
 
 ## §14.2f/§14.4f：防空击毁减损任务机后保留防空损失；唯一任务机被击毁则任务中止，不再因编成失效把防空回滚。
+static func _eastern_artillery_stats(expect: Callable) -> void:
+	var tfb: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var tfb_opened: Dictionary = tfb.open("05-partisan-army", 1977)
+	expect.call(tfb_opened.ok, "东线炮兵统计 · TFB 场景可装配")
+	if tfb_opened.ok:
+		var tfb_game: Dictionary = tfb_opened.value
+		var tfb_state: Dictionary = tfb_game.record.state
+		var tfb_ctx: Dictionary = tfb._standard_context(tfb_state, "axis", tfb_game)
+		var stats_cb: Callable = tfb_ctx.get("unitStats")
+		var found: Dictionary = {}
+		for raw_unit: Variant in (tfb_ctx.state.units as Dictionary).values():
+			if raw_unit is Dictionary:
+				var stats: Dictionary = stats_cb.call(raw_unit)
+				if float(stats.get("barrage", 0.0)) > 0.0:
+					found = stats
+					break
+		expect.call(float(found.get("barrage", 0.0)) > 0.0 and int(found.get("range", 0)) > 0
+			and found.has("canBarrage") and found.has("canAttack") and found.has("printedRe")
+			and found.has("remainingSteps") and found.has("barrageFactor"),
+			"TFB runtime 炮击 unitStats 含轰炸值、射程与模式资格")
+		tfb_state["kind"] = "playing"
+		tfb_state["cursor"] = Phase.player_turn_start("axis")
+		tfb_state.cursor["phase"] = Phase.MOVEMENT
+		tfb_state.cursor["phasing"] = "axis"
+		if not (tfb_state.get("weather", null) is Dictionary):
+			tfb_state["weather"] = {}
+		var tfb_options: Dictionary = tfb.standard_options(tfb_state, "axis", tfb_game)
+		expect.call(tfb_options.has("flips") and tfb_options.has("reserveReleases")
+			and tfb_options.has("combats") and tfb_options.has("overruns")
+			and tfb_options.has("barrages"), "TFB 共享阶段选项向 UI 输出战斗/突袭/炮击/翻面/预备候选")
+	var crimea: GDScript = preload("res://works/crimea/runtime/match.gd")
+	var crimea_opened: Dictionary = crimea.open("03-eviction-notice", 1977)
+	expect.call(crimea_opened.ok, "东线炮兵统计 · 克里米亚场景可装配")
+	if crimea_opened.ok:
+		var crimea_game: Dictionary = crimea_opened.value
+		var crimea_state: Dictionary = crimea_game.record.state
+		var crimea_ctx: Dictionary = crimea._standard_context(crimea_state, "axis", crimea_game)
+		var crimea_cb: Callable = crimea_ctx.get("unitStats")
+		var crimea_found: Dictionary = {}
+		for raw_unit: Variant in (crimea_ctx.state.units as Dictionary).values():
+			if raw_unit is Dictionary:
+				var stats: Dictionary = crimea_cb.call(raw_unit)
+				if float(stats.get("barrage", 0.0)) > 0.0:
+					crimea_found = stats
+					break
+		expect.call(float(crimea_found.get("barrage", 0.0)) > 0.0 and int(crimea_found.get("range", 0)) > 0
+			and crimea_found.has("canBarrage") and crimea_found.has("canAttack"),
+			"克里米亚 runtime 炮击 unitStats 含轰炸值、射程与模式资格")
+
+
 static func _tfb_air_flak(expect: Callable) -> void:
 	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
 	var opened: Dictionary = adapter.open("05-partisan-army", 1977)

@@ -22,16 +22,19 @@ static func _code(context: Dictionary, key: String) -> String:
 ## 只读资格查询：目标格中的敌方战斗单位与可发起突袭的同格攻方堆叠。
 static func options(context: Dictionary, target: String) -> Dictionary:
 	var state := Support.state_of(context)
-	var actor := str(state.get("actor", ""))
+	var actor := ""
+	var raw_actor: Variant = context.get("actor", null)
+	if raw_actor is Callable and (raw_actor as Callable).is_valid():
+		actor = str((raw_actor as Callable).call())
+	elif raw_actor != null:
+		actor = str(raw_actor)
+	if actor == "":
+		actor = str(state.get("actor", state.get("phasing", "")))
 	var phase := str(state.get("phase", ""))
 	if actor == "":
 		actor = str(state.get("phasing", ""))
-	if actor == "":
-		var actor_cb: Variant = context.get("actor", null)
-		if actor_cb is Callable and (actor_cb as Callable).is_valid():
-			actor = str((actor_cb as Callable).call())
-	if phase not in [PhaseOrder.MOVEMENT, PhaseOrder.REACTION]:
-		return Result.failure(_code(context, "overrun-phase"), "突袭只在移动或反应阶段进行")
+	if phase not in [PhaseOrder.MOVEMENT, PhaseOrder.REACTION, PhaseOrder.EXPLOITATION]:
+		return Result.failure(_code(context, "overrun-phase"), "突袭只在移动、反应或进击阶段进行")
 	var weather: Dictionary = state.get("weather", {}) if state.get("weather", {}) is Dictionary else {}
 	if Overrun.weather_refusal(str(weather.get("ground", ""))) != "":
 		return Result.failure(_code(context, "overrun-weather"), "解冻天气禁止突袭")
@@ -61,6 +64,8 @@ static func options(context: Dictionary, target: String) -> Dictionary:
 				or Overrun.fuel_refusal(row) != "":
 			continue
 		if phase == PhaseOrder.REACTION and Overrun.reaction_refusal(row) != "":
+			continue
+		if phase == PhaseOrder.EXPLOITATION and Overrun.exploitation_refusal(row) != "":
 			continue
 		if Overrun.origins_missing(origins, id):
 			continue

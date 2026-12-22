@@ -320,9 +320,17 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		var face: Dictionary = (def.get("factors", {}) as Dictionary).get(
 			str(unit.get("mode", "combat")), {})
 		var effect := Modes.ground_mode_effect(StandardContext.mode_state(unit))
-		var can_attack := bool(unit.get("attackCapable", false)) and float(face.get("attack", 0.0)) > 0.0
+		var can_attack := bool(unit.get("attackCapable", false)) and float(face.get("attack", 0.0)) > 0.0 \
+			and bool(effect.get("canAttack", true))
 		return {"ar": int(round(float(face.get("ar", 0.0)) * float(effect.get("actionRatingFactor", 1.0))
-			+ float(effect.get("actionRatingModifier", 0.0)))), "canAttack": can_attack}
+			+ float(effect.get("actionRatingModifier", 0.0)))), "canAttack": can_attack,
+			"canBarrage": bool(effect.get("canBarrage", true)),
+			"barrage": float(face.get("barrage", 0.0)), "range": int(face.get("range", 0.0)),
+			"printedRe": float(unit.get("printedRe", 1.0)),
+			"remainingSteps": int(unit.get("steps", maxi(1, int(unit.get("printedSteps", 1))))),
+			"usedRe": int(unit.get("usedRe", 0)),
+			"independentRe": unit.get("independentRe", def.get("independentRe", false)) == true,
+			"barrageFactor": float(effect.get("barrageFactor", 1.0))}
 	return {
 		"state": state_for_actions,
 		"actor": side,

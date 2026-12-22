@@ -77,6 +77,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_resolution(expect, compare)
 	_air_refit(expect, compare)
 	_barrage(expect, compare)
+	_standard_phase_options(expect, compare)
 	_barrage_advanced(expect, compare)
 	_air_mission_execute(expect, compare)
 	_air_mission_flak_aftermath(expect, compare)
@@ -1897,6 +1898,136 @@ static func _air_refit(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 盒整备不扣补给")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 飞机整备规划不直接修改对局状态")
+
+
+static func _standard_row_exists(rows: Variant, key: String, value: String, target := "") -> bool:
+	if not (rows is Array):
+		return false
+	for raw: Variant in (rows as Array):
+		if not (raw is Dictionary):
+			continue
+		var row: Dictionary = raw
+		if target != "" and str(row.get("target", "")) != target:
+			continue
+		var field: Variant = row.get(key, null)
+		if field is Array and (field as Array).has(value):
+			return true
+		if not (field is Array) and str(field) == value:
+			return true
+	return false
+
+
+static func _standard_phase_options(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "movement"
+	state["phasing"] = "axis"
+	state["attacked"] = {}
+	state["barraged"] = {}
+	state["spent"] = {}
+	state["pending"] = {}
+	state["units"] = {
+		"att": {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+			"hex": "A", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+			"printedRe": 4.0, "steps": 4, "stepsLost": 0, "allowance": 4.0, "lastAttack": "",
+			"bracketed": false},
+		"art": {"id": "art", "definitionId": "inf", "name": "Artillery", "side": "axis",
+			"hex": "A", "combat": true, "attackCapable": false, "mode": "move", "moveMode": true,
+			"mobility": "leg", "steps": 1, "stepsLost": 0, "allowance": 4.0, "bracketed": false},
+		"res": {"id": "res", "definitionId": "inf", "name": "Reserve", "side": "axis",
+			"hex": "C", "combat": true, "attackCapable": true, "mode": "combat", "reserve": true,
+			"mobility": "leg", "steps": 2, "stepsLost": 0, "allowance": 4.0, "bracketed": false},
+		"def": {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+			"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+			"printedRe": 2.0, "printedSteps": 2, "steps": 2, "stepsLost": 0, "formation": "A",
+			"bracketed": false},
+	}
+	state["phaseStartOrigins"] = {"att": "A", "art": "A", "res": "C", "def": "B"}
+	var context := _context(state)
+	context["definitions"] = {
+		"inf": {"id": "inf", "factors": {"combat": {"attack": 3, "defense": 4},
+			"move": {"ma": 4}}, "mobilityByFace": {"combat": "leg", "move": "leg"},
+			"classes": {"combatClass": "other"}},
+	}
+	context["board"]["cells"] = {"A": {"terrainsPresent": ["Clear"], "terrain": "Open"},
+		"B": {"terrainsPresent": ["Clear"], "terrain": "Open"},
+		"C": {"terrainsPresent": ["Clear"], "terrain": "Open"}}
+	context["board"]["features"] = {"Clear": {"combatLine": "Open",
+		"attack": {"other": {"kind": "multiplier", "attackerOnly": false, "mult": [1, 1]}}}}
+	context["board"]["cost"] = func(_a: String, _b: String, _mobility: String) -> Variant: return 1
+	context["modeState"] = func(unit: Dictionary) -> Dictionary:
+		var marker: Variant = null
+		if bool(unit.get("disorganized", false)):
+			marker = "dg"
+		elif bool(unit.get("reserve", false)):
+			marker = "reserve"
+		elif bool(unit.get("exploit", false)):
+			marker = "exploit"
+		return {"face": str(unit.get("mode", "combat")), "marker": marker,
+			"released": bool(unit.get("released", false))}
+	context["unitStats"] = func(unit: Dictionary) -> Dictionary:
+		if str(unit.get("id", "")) == "art":
+			return {"ar": 1, "canAttack": false, "canBarrage": true, "barrage": 4.0, "range": 2}
+		if str(unit.get("id", "")) == "att":
+			return {"ar": 2, "canAttack": true, "canBarrage": false, "barrage": 0.0, "range": 0}
+		return {"ar": 2, "canAttack": false, "canBarrage": false, "barrage": 0.0, "range": 0}
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	var grid: Array = []
+	for index in range(11):
+		grid.append(["1", "1"])
+	context["barrageTable"] = func(_id: String) -> Dictionary:
+		return {"columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	context["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	context["paymentSources"] = func(_unit: Dictionary, _tokens: int, _purpose: String) -> Array:
+		return [{"id": "d1", "side": "axis", "tokens": 6}]
+	var move_options := StandardPhaseActions.options(state, "axis", context)
+	expect.call(move_options.has("flips") and move_options.has("overruns")
+		and move_options.has("combats") and move_options.has("barrages")
+		and move_options.has("reserveReleases"), "通规动作 · 标准阶段选项输出五类候选")
+	expect.call(_standard_row_exists(move_options.flips, "unitId", "att"),
+		"通规动作 · 移动阶段翻面候选由规划器给出")
+	expect.call(_standard_row_exists(move_options.overruns, "ids", "att", "B"),
+		"通规动作 · 移动阶段突袭候选由规划器给出")
+	compare.call((move_options.combats as Array).size(), 0, "通规动作 · 移动阶段不出常规战斗候选")
+	compare.call((move_options.barrages as Array).size(), 0, "通规动作 · 移动阶段不出炮击候选")
+	compare.call((move_options.reserveReleases as Array).size(), 0, "通规动作 · 移动阶段不出预备释放候选")
+	state["phase"] = "combat"
+	var combat_options := StandardPhaseActions.options(state, "axis", context)
+	expect.call(_standard_row_exists(combat_options.combats, "ids", "att", "B"),
+		"通规动作 · 战斗阶段常规战斗候选由规划器给出")
+	expect.call(_standard_row_exists(combat_options.barrages, "unitId", "art", "B"),
+		"通规动作 · 战斗阶段炮击候选由规划器给出")
+	compare.call((combat_options.overruns as Array).size(), 0, "通规动作 · 战斗阶段不出突袭候选")
+	compare.call((combat_options.flips as Array).size(), 0, "通规动作 · 战斗阶段不出翻面候选")
+	state["phase"] = "exploitation"
+	state.units["att"]["exploit"] = true
+	var exploit_options := StandardPhaseActions.options(state, "axis", context)
+	expect.call(_standard_row_exists(exploit_options.overruns, "ids", "att", "B"),
+		"通规动作 · 进击阶段带进击标记单位可突袭")
+	expect.call(_standard_row_exists(exploit_options.reserveReleases, "unitId", "res"),
+		"通规动作 · 进击阶段预备释放候选由规划器给出")
+	state.units["att"].erase("exploit")
+	var no_exploit := StandardPhaseActions.options(state, "axis", context)
+	compare.call((no_exploit.overruns as Array).size(), 0, "通规动作 · 进击阶段无进击标记不可突袭")
+	state["pending"] = {"overrun": true}
+	for phase_name: String in ["movement", "combat", "exploitation"]:
+		state["phase"] = phase_name
+		var gated := StandardPhaseActions.options(state, "axis", context)
+		compare.call((gated.flips as Array).size() + (gated.reserveReleases as Array).size()
+			+ (gated.combats as Array).size() + (gated.overruns as Array).size()
+			+ (gated.barrages as Array).size(), 0,
+			"通规动作 · 结算窗口未完成时不列阶段候选 %s" % phase_name)
+	state["pending"] = {}
+	state["phase"] = "combat"
+	var deny_context := context.duplicate()
+	deny_context["unitStats"] = func(_unit: Dictionary) -> Dictionary:
+		return {"ar": 1, "canAttack": false, "canBarrage": false, "barrage": 4.0, "range": 2}
+	context["state"] = state
+	deny_context["state"] = state
+	var denied := BarrageActions.preview(deny_context, ["art"], "B")
+	expect.call(not denied.ok and str(denied.get("errorCode", "")) == "series:barrage-battery",
+		"通规动作 · canBarrage 为假时炮击被拒")
+	var options_denied := StandardPhaseActions.options(state, "axis", deny_context)
+	compare.call((options_denied.barrages as Array).size(), 0, "通规动作 · 不可炮击模式不列炮击候选")
 
 
 static func _barrage(expect: Callable, compare: Callable) -> void:
