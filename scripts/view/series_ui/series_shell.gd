@@ -37,6 +37,8 @@ var _side_buttons: Dictionary = {}
 var _menu_layer: Control
 var _menu_panel: PanelContainer
 var _menu_box: VBoxContainer
+var _band_bar: PanelContainer
+var _band_strip: HBoxContainer
 var _sides: Array = []
 var _band: Array = []
 var _gear_items: Array = []
@@ -119,15 +121,28 @@ func build(map: Control, config: Dictionary = {}) -> void:
 
 
 func _build_band() -> void:
-	var bar := PanelContainer.new()
-	bar.custom_minimum_size.y = Style32.TOP_HEIGHT
-	bar.add_theme_stylebox_override("panel", Style32.box(Style32.BAR, Style32.EDGE))
-	add_child(bar)
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 4)
-	bar.add_child(strip)
+	_band_bar = PanelContainer.new()
+	_band_bar.custom_minimum_size.y = Style32.TOP_HEIGHT
+	_band_bar.add_theme_stylebox_override("panel", Style32.box(Style32.BAR, Style32.EDGE))
+	add_child(_band_bar)
+	_band_strip = HBoxContainer.new()
+	_band_strip.add_theme_constant_override("separation", 4)
+	_band_bar.add_child(_band_strip)
 	for entry: Dictionary in _band:
-		_build_band_entry(strip, entry)
+		_build_band_entry(_band_strip, entry)
+
+
+## 重建整条顶栏（作品层只在状态/数据变化时传声明式条目，不复制壳骨架）。
+func rebuild_band(entries: Array) -> void:
+	if _band_strip == null:
+		return
+	_band = entries.duplicate(true)
+	_clear(_band_strip)
+	_inspector_buttons.clear()
+	_side_buttons.clear()
+	advance = null
+	for entry: Dictionary in _band:
+		_build_band_entry(_band_strip, entry)
 
 
 func _build_band_entry(strip: HBoxContainer, entry: Dictionary) -> void:
@@ -155,6 +170,8 @@ func _build_band_entry(strip: HBoxContainer, entry: Dictionary) -> void:
 		"icon":
 			_band_icon(strip, str(entry.get("glyph", "")), str(entry.get("label", "")),
 				str(entry.get("action", "")))
+		"tab":
+			_build_band_tab(strip, entry)
 		"undo":
 			var button := _band_icon(strip, "undo", str(entry.get("label", "撤回 · 当前无可撤操作")), "undo")
 			button.disabled = true
@@ -171,6 +188,52 @@ func _band_icon(row: HBoxContainer, icon: String, label: String, action: String,
 	var button := Style32.icon(icon, label, _request.bind(action), color)
 	_inspector_buttons[action] = button
 	row.add_child(button)
+	return button
+
+
+## 顶栏两行文字页签（辅助卡/工具栏等通用形状）：只读取声明式标题、色调、选中态并回传 action。
+func _build_band_tab(strip: HBoxContainer, entry: Dictionary) -> Button:
+	var action := str(entry.get("action", ""))
+	var active := bool(entry.get("selected", false))
+	var button := Button.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.clip_contents = true
+	button.custom_minimum_size = Vector2(float(entry.get("width", 38.0)), 36.0)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.tooltip_text = str(entry.get("tooltip", entry.get("title", action)))
+	button.pressed.connect(_request.bind(action))
+	var side := str(entry.get("side", "shared"))
+	var bg := Style32.SELECTED if active else (Style32.RAISED if side != "shared" else Style32.PANEL)
+	var border := Style32.TITLE if active else Style32.HAIR
+	var border_width := 2 if active else 1
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var style := Style32.box(bg, border, 0, 0, 2)
+		style.border_width_left = border_width
+		style.border_width_right = border_width
+		style.border_width_top = border_width
+		style.border_width_bottom = border_width
+		if state == "hover" and not active:
+			style.bg_color = Style32.SELECTED
+			style.border_color = Style32.EDGE
+		elif state == "pressed":
+			style.bg_color = Style32.SELECTED
+		button.add_theme_stylebox_override(state, style)
+	var column := VBoxContainer.new()
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", -2)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top := Style32.label(str(entry.get("title", "")), entry.get("color", Style32.MUTED) if not active else Style32.DIM, 8)
+	top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(top)
+	var bottom := Style32.label(str(entry.get("subtitle", "")), Style32.TITLE if active else Style32.DIM, 10)
+	bottom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(bottom)
+	button.add_child(column)
+	strip.add_child(button)
+	_inspector_buttons[action] = button
 	return button
 
 
@@ -382,18 +445,36 @@ func reset_drawer(show: bool, mode: String) -> void:
 	note.text = ""
 	drawer_note.hide()
 	drawer.visible = show
-	var width := Style32.SHEET_WIDTH
-	if mode == "supply":
-		width = Style32.SUPPLY_WIDTH
+	position_drawer(mode)
+
+
+func position_drawer(mode: String) -> void:
+	var view_w := maxf(workspace.size.x, 320.0)
+	var view_h := maxf(workspace.size.y, 120.0)
 	if mode == "move" or mode == "unit":
 		drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		drawer.offset_left = 12
 		drawer.offset_top = 10
-		drawer.offset_right = minf(Style32.FLOAT_WIDTH + 12, workspace.size.x - 12)
-		drawer.offset_bottom = minf(212, workspace.size.y - 8)
+		drawer.offset_right = minf(Style32.FLOAT_WIDTH + 12, view_w - 12)
+		drawer.offset_bottom = minf(212, view_h - 8)
+	elif mode == "dock" or mode == "dock-right":
+		var width := minf(Style32.FLOAT_WIDTH, maxf(view_w - 16.0, 260.0))
+		if mode == "dock":
+			drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			drawer.offset_left = 8
+			drawer.offset_right = 8 + width
+		else:
+			drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			drawer.offset_left = -8 - width
+			drawer.offset_right = -8
+		drawer.offset_top = 8
+		drawer.offset_bottom = minf(view_h * 0.72, view_h - 8)
 	else:
+		var width := Style32.SHEET_WIDTH
+		if mode == "supply":
+			width = Style32.SUPPLY_WIDTH
 		drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-		drawer.offset_left = -minf(width, maxf(220, workspace.size.x * 0.88))
+		drawer.offset_left = -minf(width, maxf(220, view_w * 0.88))
 		drawer.offset_right = 0
 		drawer.offset_top = 0
 		drawer.offset_bottom = 0

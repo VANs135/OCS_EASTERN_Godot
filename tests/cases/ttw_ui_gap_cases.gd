@@ -10,7 +10,7 @@ const CampaignMovement := preload("res://works/third-winter/rules/campaign_movem
 const CampaignTurn := preload("res://works/third-winter/scenarios/09-kirovograd-armor-defense/kirovograd_turn.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
-const TtwShell := preload("res://works/third-winter/view/ttw_shell.gd")
+const TtwUi := preload("res://works/third-winter/view/ttw_ui.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_01 := "works/third-winter/data/packs/01-opening-data.json"
@@ -19,7 +19,7 @@ const BUNDLE_08 := "works/third-winter/data/packs/08-opening-data.json"
 
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
-	expect.call(TtwShell != null, "UI 壳脚本可编译（方面军边界入口/终局窗/桥头堡底行）")
+	expect.call(TtwUi != null, "UI 宿主脚本可编译（方面军边界入口/终局窗/桥头堡底行）")
 	_campaign_hedgehog(expect)
 	_scenario09_discard(expect)
 	_scenario08_overstack_menu(expect)
@@ -204,17 +204,16 @@ static func _bridgehead_status(expect: Callable) -> void:
 
 
 static func _shell_result_sheet(expect: Callable) -> void:
-	var shell: Control = TtwShell.new()
-	var sheet := PanelContainer.new()
-	shell.add_child(sheet)
-	shell.set("_sheet", sheet)
+	var shell: Control = TtwUi.new()
+	shell.call("_ensure_built")
 	shell.set("view", {"ended": true,
 		"victory": {"winner": "soviet", "level": "major", "vp": 12, "turn": 4}})
 	shell.call("_rebuild_sheet")
-	expect.call(str(shell.get("_sheet_kind")) == "result" and bool(sheet.visible),
+	var drawer: Control = shell.get("drawer")
+	expect.call(str(shell.get("_sheet_kind")) == "result" and drawer.visible,
 		"5.0 · 终局态固定打开结果窗")
 	var texts: Array = []
-	_collect_label_texts(sheet, texts)
+	_collect_label_texts(drawer, texts)
 	expect.call(texts.has("终局") and texts.has("5.0") and texts.has("苏联胜") and texts.has("大胜") and texts.has("苏联 +12"),
 		"5.0 · 结果窗列出胜方、等级与 VP")
 	shell.free()

@@ -37,11 +37,15 @@ const TRAY_HEIGHT := 59
 const BandButton := preload("res://scripts/view/series_ui/series_icon.gd")
 
 
-static func box(fill: Color, edge: Color = HAIR, horizontal := 0, vertical := 0) -> StyleBoxFlat:
+static func box(fill: Color, edge: Color = HAIR, horizontal := 0, vertical := 0, radius := 0) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
 	style.border_color = edge
 	style.set_border_width_all(1)
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
 	style.content_margin_left = horizontal
 	style.content_margin_right = horizontal
 	style.content_margin_top = vertical

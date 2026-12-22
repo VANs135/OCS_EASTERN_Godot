@@ -5,7 +5,7 @@ extends RefCounted
 
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
-const TtwShell := preload("res://works/third-winter/view/ttw_shell.gd")
+const TtwUi := preload("res://works/third-winter/view/ttw_ui.gd")
 const TtwRecordTrack := preload("res://scripts/view/ttw_record_track.gd")
 
 
@@ -60,7 +60,7 @@ static func run(ctx: Dictionary) -> void:
 		_digit_x("soviet", 1)), "苏军预备上限十位落 1 号格")
 	expect.call(not sov_by.has("reserve-count:soviet:ones"), "10 的个位 0 不落标记")
 	expect.call(str(axis_limit.get("link", "")) == "reserve:axis"
-		and str(TtwShell.link_of_id("reserve-count:axis:ones")) == "reserve:axis", "预备上限沿用预备 link")
+		and str(TtwUi.link_of_id("reserve-count:axis:ones")) == "reserve:axis", "预备上限沿用预备 link")
 
 	# 补员点：德国 Pax 17 = +10 落 1 号格 + x1 落 7 号格；盟军 Pax 4；虎式 Eq 12。
 	var pax_tens: Dictionary = axis_by.get("pax:axis:german:tens", {})
@@ -85,8 +85,8 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not sov_pax.is_empty() and str(sov_pax.get("asset", "")) == "TTW S7 R02 C10.png"
 		and is_equal_approx(float(sov_pax.get("x", 0.0)) + float(sov_pax.get("size", 0.0)) * 0.5, _digit_x("soviet", 9)),
 		"苏军 Pax 9 落 9 号格")
-	expect.call(TtwShell.link_of_id("pax:axis:german:tens") == "pax:axis:german"
-		and TtwShell.link_of_id("pax:axis:german:ones") == "pax:axis:german", "十位/个位共用一个补员点 link")
+	expect.call(TtwUi.link_of_id("pax:axis:german:tens") == "pax:axis:german"
+		and TtwUi.link_of_id("pax:axis:german:ones") == "pax:axis:german", "十位/个位共用一个补员点 link")
 
 	# 铁路运力：10 SP = 9 SP + 4 T；8.5 SP = 8 SP + 2 T。
 	var axis_sp: Dictionary = axis_by.get("railcap:axis:sp", {})
@@ -105,8 +105,8 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not sov_t.is_empty() and str(sov_t.get("asset", "")) == "TTW S7 R13 C15.png"
 		and is_equal_approx(float(sov_t.get("x", 0.0)) + float(sov_t.get("size", 0.0)) * 0.5, _digit_x("soviet", 2)),
 		"苏军 8.5 SP 余 2 T 落 2 号格")
-	expect.call(TtwShell.link_of_id("railcap:axis:sp") == "railcap:axis"
-		and TtwShell.link_of_id("railcap:axis:t") == "railcap:axis", "SP/T 共用一个运力 link")
+	expect.call(TtwUi.link_of_id("railcap:axis:sp") == "railcap:axis"
+		and TtwUi.link_of_id("railcap:axis:t") == "railcap:axis", "SP/T 共用一个运力 link")
 
 	# 同格叠放：轴心 1 号格有 Pax 十位 + 虎式十位；4 号格有盟军 Pax + 4T。
 	expect.call(_stacked_ok(axis, "axis", 1, 2), "1 号格两枚十位标记竖排不重叠")

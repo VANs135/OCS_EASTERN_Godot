@@ -3,12 +3,10 @@ extends Node2D
 ## EASTERN 地图显示层。规则全部由 Node 引擎结算，Godot 只负责显示与转发输入。
 ## 对局壳走 v32 极简布局：顶栏 44、底行 22、图片堆叠条、图片阵列会话窗与右键菜单。
 
-const Shell := preload("res://works/third-winter/view/ttw_shell.gd")
+const Shell := preload("res://works/third-winter/view/ttw_ui.gd")
 const AssetPaths := preload("res://scripts/view/asset_paths.gd")
 const SeriesTheme := preload("res://scripts/view/series_ui/series_theme.gd")
 const SeriesL2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
-const TOP := float(SeriesTheme.TOP_HEIGHT)
-const FOOT := float(SeriesTheme.FOOT_HEIGHT)
 const MIN_FIT_ZOOM := 0.32
 const MIN_ZOOM := 0.12
 const MAX_ZOOM := 3.5
@@ -74,7 +72,7 @@ func _build_ui() -> void:
 	_shell = Shell.new()
 	_shell.name = "Shell"
 	_ui_layer.add_child(_shell)
-	_shell.requested.connect(_on_shell_requested)
+	_shell.command_requested.connect(_on_shell_requested)
 	_shell.fit_requested.connect(_fit_camera)
 	_shell.zoom_in_requested.connect(func() -> void: _zoom_at(1.16, get_viewport_rect().size * 0.5))
 	_shell.zoom_out_requested.connect(func() -> void: _zoom_at(1.0 / 1.16, get_viewport_rect().size * 0.5))
@@ -86,8 +84,8 @@ func _build_ui() -> void:
 	_l2_toggle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_l2_toggle.offset_left = -78.0
 	_l2_toggle.offset_right = -8.0
-	_l2_toggle.offset_top = TOP + 6.0
-	_l2_toggle.offset_bottom = TOP + 6.0 + float(SeriesTheme.CONTROL_HEIGHT)
+	_l2_toggle.offset_top = float(SeriesTheme.TOP_HEIGHT) + 6.0
+	_l2_toggle.offset_bottom = float(SeriesTheme.TOP_HEIGHT) + 6.0 + float(SeriesTheme.CONTROL_HEIGHT)
 	_ui_layer.add_child(_l2_toggle)
 	_l2_panel = SeriesL2Panel.new()
 	_l2_panel.name = "SeriesL2"
@@ -97,7 +95,7 @@ func _build_ui() -> void:
 	_l2_panel.offset_right = 0.0
 	_l2_panel.action_requested.connect(_on_l2_action)
 	_ui_layer.add_child(_l2_panel)
-	_l2_panel.place_below(TOP + 8.0 + float(SeriesTheme.CONTROL_HEIGHT), float(FOOT) + 4.0)
+	_l2_panel.place_below(float(SeriesTheme.TOP_HEIGHT) + 8.0 + float(SeriesTheme.CONTROL_HEIGHT), float(SeriesTheme.FOOT_HEIGHT) + 4.0)
 
 
 func _toggle_l2() -> void:
@@ -189,7 +187,7 @@ func _fit_camera() -> void:
 	var height := maxf(float(model.get("height", 1)), 1.0)
 	var viewport := get_viewport_rect().size
 	var usable_width := maxf(viewport.x, 200.0) * 0.94
-	var usable_height := maxf(viewport.y - TOP - FOOT, 120.0) * 0.94
+	var usable_height := maxf(viewport.y - float(SeriesTheme.TOP_HEIGHT) - float(SeriesTheme.FOOT_HEIGHT), 120.0) * 0.94
 	var zoom := minf(usable_width / width, usable_height / height)
 	# 01 的 A–D 合版图拉到全图只有 7px 算子；初始至少给到能辨认印刷初设的倍率。
 	zoom = maxf(zoom, MIN_FIT_ZOOM)

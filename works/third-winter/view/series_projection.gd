@@ -1,7 +1,7 @@
 extends RefCounted
 
-## 第三冬作品层（L3）：把本作对局投影适配为 L2 共享面板视图。
-## 只做字段映射、能力裁剪与命令回传（结构化 action），不复制共享控件或主题令牌。
+## 第三冬作品层（L3）：dnieper_view.gd → UiView 适配器。
+## 把本作对局投影适配为 L2 共享面板视图；只做字段映射、能力裁剪与命令回传（结构化 action），不复制共享控件或主题令牌。
 
 const Profile := preload("res://works/third-winter/view/ui_profile.gd")
 const Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd")
