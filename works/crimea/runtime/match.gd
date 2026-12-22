@@ -5,6 +5,7 @@ const Opening := preload("res://works/crimea/runtime/opening.gd")
 const Catalog := preload("res://works/crimea/data/catalog.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
@@ -17,6 +18,7 @@ const ActionSupport := preload("res://scripts/rules/series/actions/action_suppor
 const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
+const Weather := preload("res://works/crimea/rules/weather.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 const StandardPhaseActions := preload("res://scripts/rules/series/standard_phase_actions.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
@@ -51,6 +53,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 
 
 static func standard_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	if str(state.get("outcome", "")) != "":
+		return {}
 	var ctx := _standard_context(state, side, game)
 	return StandardPhaseActions.options(ctx.state, side, ctx)
 
@@ -58,6 +62,8 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
+	if str(state.get("outcome", "")) != "":
+		return Result.failure("crimea:finished", "对局已结束")
 	if str(state.kind) == "setup":
 		return _setup(state, side, action, game)
 	if str(state.kind) == "opening-first":
@@ -93,6 +99,72 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 
 static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
 	return Movement.plan(state, side, id, _board(game))
+
+
+static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
+	var total := int(game.scenario.manifest.setup.turns)
+	var turn := int(state.get("turn", 1))
+	if turn > total:
+		state["turn"] = total
+		return _settle_terminal(state, game)
+	var dates: Array = game.scenario.turnDates
+	if turn - 1 < 0 or turn - 1 >= dates.size():
+		return Result.failure("crimea:turn-date", "缺少第 %d 回合的剧本日期" % turn)
+	var date := str(dates[turn - 1])
+	var ground_die := Rng.roll_die(state.rng)
+	if not ground_die.ok:
+		return ground_die
+	var flight_die := Rng.roll_die(ground_die.value.rng)
+	if not flight_die.ok:
+		return flight_die
+	var rolled := Weather.weather_for_turn(date, {}, int(ground_die.value.value), int(flight_die.value.value))
+	if not rolled.ok:
+		return rolled
+	var ice := Weather.advance_ice(state.get("ice", {}), turn, rolled.value)
+	if not ice.ok:
+		return ice
+	state.rng = flight_die.value.rng
+	state["date"] = date
+	state["weather"] = rolled.value
+	state["ice"] = ice.value
+	return Result.success(null)
+
+
+## 剧本 03 终局（Playbook p5）：半岛＝34.xx 以东且 xx.15 以南的图上格。
+static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
+	var kerch := MapData.normalize_hex("F45.10")
+	var peninsula: Array = []
+	for raw_id: Variant in state.units:
+		var piece: Variant = state.units[raw_id]
+		if not piece is Dictionary or str((piece as Dictionary).get("side", "")) != "soviet":
+			continue
+		var unit: Dictionary = piece
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex.is_empty():
+			continue
+		var cell := MapData.hex_at(game.map, hex)
+		if not cell.get("on_map", false) or int(cell.get("col", 0)) <= 34 \
+				or int(cell.get("print_row", 0)) > 15:
+			continue
+		peninsula.append({"id": str(raw_id), "hex": hex})
+	if peninsula.is_empty():
+		return _finish(state, "axis", "decisive", "克里米亚 34.xx 以东的刻赤半岛上已无苏军单位")
+	var network: Variant = null
+	for row: Dictionary in peninsula:
+		var hex := str(row.hex)
+		if hex == kerch:
+			continue
+		if network == null:
+			network = _supply_network(state, "soviet", game, [kerch])
+		if network.can_use_dump(hex, kerch, "wheel", str(row.id)):
+			return _finish(state, "soviet", "victory", "半岛上仍有苏军能向刻赤追溯补给")
+	return _finish(state, "axis", "substantial", "除 F45.10 内单位外，半岛上无苏军能向刻赤追溯补给")
+
+
+static func _finish(state: Dictionary, winner: String, level: String, reason: String) -> Dictionary:
+	state["outcome"] = winner
+	state["victory"] = {"winner": winner, "level": level, "reason": reason}
+	return Result.success(null)
 
 
 static func _board(game: Dictionary) -> Dictionary:
@@ -166,7 +238,7 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("crimea:phase", "当前阶段不能收口")
 	var finished := StandardPhaseState.finish_phase(state, side, {
-		"onTurnEnd": func(_s: Dictionary) -> Dictionary: return Result.success(null),
+		"onTurnEnd": func(s: Dictionary) -> Dictionary: return _on_turn_end(s, game),
 		"onPhase": func(s: Dictionary, _previous: String) -> Dictionary:
 			if str(s.cursor.get("phase", "")) == Phase.MOVEMENT:
 				s["movementFreeFuel"] = int(s.get("turn", 1)) == 1 \
@@ -433,9 +505,10 @@ static func _supply_sources(game: Dictionary, side: String) -> Array:
 	return result
 
 
-static func _supply_network(state: Dictionary, side: String, game: Dictionary) -> RefCounted:
+static func _supply_network(state: Dictionary, side: String, game: Dictionary,
+		sources_override: Array = []) -> RefCounted:
 	var map: Dictionary = game.map
-	var sources := _supply_sources(game, side)
+	var sources: Array = sources_override if not sources_override.is_empty() else _supply_sources(game, side)
 	var hqs: Array = []
 	for raw_piece: Variant in state.units.values():
 		if not raw_piece is Dictionary:

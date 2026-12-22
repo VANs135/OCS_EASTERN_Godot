@@ -128,3 +128,30 @@ static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> v
 	control.erase("B18.19")
 	var partial := Victory.standard(data.cities, control, board, 0, 0, 0, 0, resolve)
 	expect.call(partial.ok and partial.value.vp == 4 and partial.value.result == "draw", "少一格就失去整座维捷布斯克的 VP")
+	var objectives := {"terminal": {"bands": [
+		{"net": [-99, -1], "winner": "axis", "level": "victory", "label": "-1 or less"},
+		{"net": [0, 1], "winner": "draw", "level": "draw", "label": "0 to 1"},
+		{"net": [2, 99], "winner": "soviet", "level": "victory", "label": "2+"}]}}
+	var quiet := Victory.partisan_army(objectives, {"gorodokAxisTrace": true})
+	expect.call(quiet.ok and quiet.value.winner == "axis" and quiet.value.axisVP == 1.0
+		and quiet.value.sovietVP == 0.0, "剧本 5 计分：Gorodok 在 trace supply 且无战损时德军胜")
+	var half_gap := Victory.partisan_army(objectives, {"germanAirStepsLost": 1, "gorodokAxisTrace": true})
+	expect.call(half_gap.ok and half_gap.value.netVP == -0.5 and half_gap.value.winner == "draw",
+		"剧本 5 计分：-0.5 净分落在两胜负门槛间按平局")
+	var upper_gap := Victory.partisan_army(objectives, {"germanAirStepsLost": 1,
+		"gorodokSovietControlled": true, "gorodokAxisTrace": false})
+	expect.call(upper_gap.ok and upper_gap.value.netVP == 1.5 and upper_gap.value.winner == "draw",
+		"剧本 5 计分：1.5 净分按平局")
+	var pairs := Victory.partisan_army(objectives, {"partisansDestroyed": 2,
+		"cavalryDivisionsDestroyed": 1, "gorodokAxisTrace": true})
+	expect.call(pairs.ok and pairs.value.axisVP == 2.0 and pairs.value.winner == "axis",
+		"剧本 5 计分：每 2 个游击队 0.5、每骑兵师 0.5、Gorodok 1")
+	var single_partisan := Victory.partisan_army(objectives, {"partisansDestroyed": 1,
+		"gorodokAxisTrace": true})
+	expect.call(single_partisan.ok and single_partisan.value.axisVP == 1.0,
+		"剧本 5 计分：单个游击队不构成 2 个一档")
+	var soviet_points := Victory.partisan_army(objectives, {"germanAirStepsLost": 1,
+		"germanRegimentStepsLost": 1, "gorodokSovietControlled": true, "gorodokAxisTrace": false})
+	expect.call(soviet_points.ok and soviet_points.value.sovietVP == 2.0
+		and soviet_points.value.winner == "soviet",
+		"剧本 5 计分：Gorodok 被占 + 空军步损 + 团级步损达 2 VP 苏军胜")

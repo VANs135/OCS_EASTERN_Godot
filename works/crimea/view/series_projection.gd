@@ -204,6 +204,14 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 					var level := str(band.get("level", ""))
 					bands.append({"range": "", "label": "%s %s：%s" % [winner, level, str(band.get("label", ""))]})
 		victory = {"scoreText": "", "bands": bands, "rows": [], "options": []}
+		var outcome := str(state.get("outcome", ""))
+		if outcome != "":
+			var settled: Dictionary = state.get("victory", {}) if state.get("victory") is Dictionary else {}
+			var level_labels := {"decisive": "决定性胜利", "substantial": "重大胜利",
+				"victory": "胜利", "draw": "平局"}
+			var level := str(settled.get("level", ""))
+			victory["status"] = "对局结束：%s %s" % [
+				str(SIDE_LABELS.get(outcome, outcome)), str(level_labels.get(level, level))]
 	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
 
 

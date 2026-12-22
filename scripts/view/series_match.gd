@@ -148,9 +148,18 @@ func _render() -> void:
 
 
 func _update_footer(view: Dictionary) -> void:
+	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
 	var flow := "第 %d 回合 · %s · %s" % [int(view.get("turn", 1)),
 		_stage_label(str(view.get("phase", ""))), str(SIDE_LABELS.get(str(view.get("actor", "")), ""))]
+	if str(state.get("outcome", "")) != "":
+		flow = "第 %d 回合 · 对局结束" % int(view.get("turn", 1))
+	elif bool(state.get("ended", false)):
+		flow = "第 %d 回合 · 剧本结束" % int(view.get("turn", 1))
 	_shell.update_footer(str(view.get("date", "")), flow, _message, "", "", true)
+
+
+static func _match_finished(state: Dictionary) -> bool:
+	return str(state.get("outcome", "")) != "" or bool(state.get("ended", false))
 
 
 func _render_panel(view: Dictionary) -> void:
@@ -277,6 +286,9 @@ func add_setup_confirm() -> void:
 
 
 func standard_controls(view: Dictionary) -> void:
+	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
+	if _match_finished(state):
+		return
 	match str(view.get("phase", "")):
 		"opening-first":
 			var row := add_row("开局先后")

@@ -13,6 +13,8 @@ static func run(ctx: Dictionary) -> void:
 	_tfb_air_flak(ctx.expect)
 	_tfb_reinforce_dg_hq(ctx.expect)
 	_crimea(ctx.expect)
+	_turn_end_advance(ctx.expect)
+	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
 	_standard_actions(ctx.expect)
 
@@ -403,6 +405,202 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 进击阶段结束进入清理")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
 		"克里米亚 · 清理阶段结束交接下一玩家回合")
+
+
+static func _turn_end_advance(expect: Callable) -> void:
+	var TfbMatch := preload("res://works/tfb/runtime/match.gd")
+	var CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
+	var tfb := TfbMatch.open("05-partisan-army", 1977)
+	expect.call(tfb.ok, "回合收尾 · TFB 可装配")
+	if tfb.ok:
+		var game: Dictionary = tfb.value
+		var state: Dictionary = game.record.state
+		state["turn"] = 2
+		var advanced: Dictionary = TfbMatch._on_turn_end(state, game)
+		expect.call(advanced.ok and state.date == "1944-02-22" and state.weather.ground == "freeze"
+			and state.weather.flight == "none" and state.weather.ice == true,
+			"回合收尾 · TFB 05 第 2 回合按固定天气表推进到 2 月 22 日")
+		state["kind"] = "playing"
+		state["turn"] = 3
+		state["date"] = "1944-02-26"
+		state["cursor"] = Phase.player_turn_start("soviet")
+		state["cursor"]["phasing"] = "axis"
+		state["cursor"]["phase"] = Phase.CLEANUP
+		var ended: Dictionary = TfbMatch.apply(state, "axis", {"type": "complete-phase"}, game)
+		expect.call(ended.ok and state.turn == 3 and bool(state.get("ended", false))
+			and str(state.get("outcome", "")) == "axis"
+			and float((state.get("victory", {}) as Dictionary).get("axisVP", -1.0)) == 1.0
+			and float((state.get("victory", {}) as Dictionary).get("sovietVP", -1.0)) == 0.0,
+			"回合收尾 · TFB 05 第 3 回合结束标记剧本终了、不越过回合上限并按目标计分")
+		var rejected: Dictionary = TfbMatch.apply(state, "soviet", {"type": "complete-phase"}, game)
+		expect.call(not rejected.ok and rejected.get("errorCode") == "tfb:finished"
+			and TfbMatch.standard_options(state, "soviet", game).is_empty(),
+			"回合收尾 · TFB 05 终了后拒绝后续命令且不再给动作")
+	var crimea := CrimeaMatch.open("03-eviction-notice", 1977)
+	expect.call(crimea.ok, "回合收尾 · 克里米亚可装配")
+	if crimea.ok:
+		var game: Dictionary = crimea.value
+		var state: Dictionary = game.record.state
+		var draws := int(state.rng.drawCount)
+		state["kind"] = "playing"
+		state["turn"] = 2
+		var advanced: Dictionary = CrimeaMatch._on_turn_end(state, game)
+		expect.call(advanced.ok and state.date == "1942-05-12" and bool(state.weather.rolled)
+			and state.ice.turn == 2 and int(state.ice.streak) == 0 and int(state.rng.drawCount) == draws + 2,
+			"回合收尾 · 克里米亚 03 第 2 回合掷地面/飞行各 1D6 并推进日期与冰情")
+		var base: Dictionary = state.duplicate(true)
+		CrimeaMatch._settle_terminal(base, game)
+		expect.call(str(base.get("outcome", "")) == "soviet",
+			"终局 · 克里米亚 03 半岛仍有能追溯补给的苏军时判苏军胜")
+		var cleared: Dictionary = state.duplicate(true)
+		for raw_id: Variant in cleared.units:
+			var unit: Dictionary = cleared.units[raw_id]
+			if str(unit.get("side", "")) != "soviet":
+				continue
+			var hex := str(unit.get("hex", ""))
+			var col := int(hex.get_slice(".", 0).replace("F", "")) if not hex.is_empty() else 0
+			var row := int(hex.get_slice(".", 1)) if not hex.is_empty() else 0
+			if col > 34 and row <= 15:
+				unit["hex"] = "F28.10"
+		CrimeaMatch._settle_terminal(cleared, game)
+		expect.call(str(cleared.get("outcome", "")) == "axis"
+			and str((cleared.get("victory", {}) as Dictionary).get("level", "")) == "decisive",
+			"终局 · 克里米亚 03 半岛清空苏军判轴心决定性胜利")
+		var kerch_only: Dictionary = state.duplicate(true)
+		var kept := false
+		for raw_id: Variant in kerch_only.units:
+			var unit: Dictionary = kerch_only.units[raw_id]
+			if str(unit.get("side", "")) != "soviet":
+				continue
+			var hex := str(unit.get("hex", ""))
+			var col := int(hex.get_slice(".", 0).replace("F", "")) if not hex.is_empty() else 0
+			var row := int(hex.get_slice(".", 1)) if not hex.is_empty() else 0
+			if col > 34 and row <= 15:
+				if kept:
+					unit["hex"] = "F28.10"
+				else:
+					unit["hex"] = "F45.10"
+					kept = true
+		CrimeaMatch._settle_terminal(kerch_only, game)
+		expect.call(str(kerch_only.get("outcome", "")) == "axis"
+			and str((kerch_only.get("victory", {}) as Dictionary).get("level", "")) == "substantial",
+			"终局 · 克里米亚 03 仅余 F45.10 内苏军判轴心重大胜利")
+		state["turn"] = 4
+		state["cursor"] = Phase.player_turn_start("axis")
+		state["cursor"]["phasing"] = "soviet"
+		state["cursor"]["phase"] = Phase.CLEANUP
+		var finished: Dictionary = CrimeaMatch.apply(state, "soviet", {"type": "complete-phase"}, game)
+		expect.call(finished.ok and state.turn == 4 and str(state.get("outcome", "")) != ""
+			and state.has("victory"), "终局 · 克里米亚 03 第 4 回合收尾触发终局判定并保留回合号")
+		var locked: Dictionary = CrimeaMatch.apply(state, "axis", {"type": "complete-phase"}, game)
+		expect.call(not locked.ok and locked.get("errorCode") == "crimea:finished"
+			and CrimeaMatch.standard_options(state, "axis", game).is_empty(),
+			"终局 · 克里米亚 03 终局后拒绝后续命令且不再给动作")
+
+
+static func _tfb_partisan_victory(expect: Callable) -> void:
+	var TfbMatch := preload("res://works/tfb/runtime/match.gd")
+	var TfbProj := preload("res://works/tfb/view/series_projection.gd")
+	var opened: Dictionary = TfbMatch.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "剧本 5 终局 · TFB 可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var base: Dictionary = game.record.state.duplicate(true)
+	var baseline: Dictionary = base.get("vpBaseline", {}) if base.get("vpBaseline") is Dictionary else {}
+	expect.call((baseline.get("germanRegiments", []) as Array).size() == 6
+		and (baseline.get("germanAircraft", []) as Array).size() == 3
+		and (baseline.get("partisans", []) as Array).size() == 6
+		and (baseline.get("cavalryDivisions", []) as Array).size() == 5,
+		"剧本 5 终局 · 开局记录德军团级/空军、游击队与苏联骑兵师基线")
+
+	var soviet_state: Dictionary = base.duplicate(true)
+	var gorodok: String = TfbMatch._hex(game, "C41.17")
+	var air_hit := false
+	for raw_id: Variant in soviet_state.aircraft:
+		var plane: Dictionary = soviet_state.aircraft[raw_id]
+		if str(plane.get("ref", "")).contains("Ju.87D"):
+			plane["steps"] = 1
+			plane["reduced"] = true
+			air_hit = true
+			break
+	var regiment_hit := false
+	for raw_id: Variant in soviet_state.units:
+		var unit: Dictionary = soviet_state.units[raw_id]
+		if str(unit.get("ref", "")) == "Ge 3.SS Polizei Rgt":
+			unit["steps"] = 1
+			unit["stepsLost"] = 1
+			regiment_hit = true
+			break
+	for raw_id: Variant in soviet_state.units:
+		var unit: Dictionary = soviet_state.units[raw_id]
+		if str(unit.get("hex", "")) == gorodok and str(unit.get("side", "")) == "axis":
+			unit["hex"] = "C41.16"
+	var entered := false
+	for raw_id: Variant in soviet_state.units:
+		var unit: Dictionary = soviet_state.units[raw_id]
+		if str(unit.get("side", "")) == "soviet":
+			unit["hex"] = gorodok
+			entered = true
+			break
+	expect.call(air_hit and regiment_hit and entered, "剧本 5 终局 · 苏军胜夹具可构造")
+	var settled: Dictionary = TfbMatch._settle_terminal(soviet_state, game)
+	var scored: Dictionary = soviet_state.get("victory", {}) if soviet_state.get("victory") is Dictionary else {}
+	expect.call(settled.ok and str(soviet_state.get("outcome", "")) == "soviet"
+		and float(scored.get("sovietVP", -1.0)) == 2.0 and float(scored.get("axisVP", -1.0)) == 0.0
+		and float(scored.get("netVP", 0.0)) == 2.0,
+		"剧本 5 终局 · 占领 Gorodok(1) + 德军空军步损(0.5) + 团级步损(0.5) 判苏军胜")
+	var projected: Dictionary = TfbProj.project({"phase": "cleanup", "actor": "soviet"}, soviet_state)
+	var pv: Dictionary = projected.modules.weather_victory.victory
+	expect.call(str(pv.get("status", "")) == "对局结束：苏军胜利"
+		and str(pv.get("scoreText", "")).contains("苏军 2 : 德军 0")
+		and (pv.get("rows", []) as Array).size() == 6,
+		"剧本 5 终局 · 共享胜负面板显示终局状态、比分与分项")
+
+	var axis_state: Dictionary = base.duplicate(true)
+	var dead: Array = axis_state.get("deadPile", []) if axis_state.get("deadPile") is Array else []
+	var removed_partisans := 0
+	var removed_cavalry := 0
+	for raw_id: Variant in axis_state.units.keys():
+		var unit: Dictionary = axis_state.units[raw_id]
+		var ref := str(unit.get("ref", ""))
+		var profile: Dictionary = game.data.counters.get(ref, {}).get("definition", {})
+		var is_partisan := ref.to_lower().contains("partisan") \
+			or str(profile.get("type", "")).to_lower().contains("partisan")
+		var is_cavalry := str(profile.get("type", "")) == "Cav Div"
+		if removed_partisans < 2 and is_partisan:
+			var fallen: Dictionary = unit.duplicate(true)
+			fallen["id"] = str(raw_id)
+			dead.append(fallen)
+			axis_state.units.erase(raw_id)
+			removed_partisans += 1
+		elif removed_cavalry == 0 and is_cavalry:
+			var fallen: Dictionary = unit.duplicate(true)
+			fallen["id"] = str(raw_id)
+			dead.append(fallen)
+			axis_state.units.erase(raw_id)
+			removed_cavalry += 1
+	axis_state["deadPile"] = dead
+	TfbMatch._settle_terminal(axis_state, game)
+	var axis_scored: Dictionary = axis_state.get("victory", {}) if axis_state.get("victory") is Dictionary else {}
+	expect.call(removed_partisans == 2 and removed_cavalry == 1
+		and str(axis_state.get("outcome", "")) == "axis"
+		and float(axis_scored.get("axisVP", -1.0)) == 2.0
+		and float(axis_scored.get("sovietVP", -1.0)) == 0.0,
+		"剧本 5 终局 · 轴心 Gorodok(1) + 2 游击队(0.5) + 1 骑兵师(0.5) 判德军胜")
+
+	var cut: Dictionary = TfbMatch.open("05-partisan-army", 1977).value
+	var supply: Dictionary = cut.data.setup.get("supply", {}) if cut.data.setup.get("supply") is Dictionary else {}
+	supply["axis_supply_sources"] = []
+	var cut_state: Dictionary = cut.record.state
+	TfbMatch._settle_terminal(cut_state, cut)
+	var cut_scored: Dictionary = cut_state.get("victory", {}) if cut_state.get("victory") is Dictionary else {}
+	var cut_facts: Dictionary = cut_scored.get("facts", {}) if cut_scored.get("facts") is Dictionary else {}
+	expect.call(str(cut_state.get("outcome", "")) == "draw"
+		and float(cut_scored.get("sovietVP", -1.0)) == 1.0
+		and cut_facts.get("gorodokSovietControlled") == false
+		and cut_facts.get("gorodokAxisTrace") == false,
+		"剧本 5 终局 · 轴心 Gorodok 断补时苏军得 1 分且净分 1 为平局")
 
 
 static func _move_printed(session: RefCounted, ref: String, mobility: String, outside: String,

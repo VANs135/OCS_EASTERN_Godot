@@ -52,8 +52,8 @@ static func run(ctx: Dictionary) -> void:
 			and ResourceLoader.exists(str(trial.get("scene", "")))
 			and OpeningRequest.validate(OpeningRequest.make(trial)).ok,
 			"%s 从目录进入共享对局场景试跑" % scenario_id)
-	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("补给阶段"),
-		"TFB 05 仍按试跑标注现有阶段上限")
+	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("全阶段"),
+		"TFB 05 目录备注标注全阶段试跑")
 
 	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
 	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")

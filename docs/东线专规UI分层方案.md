@@ -291,3 +291,20 @@ UiView.modules.<module_id>:
   - `works/tfb/view/series_projection.gd`：补员窗展示轴心增援 `SP x/2 · Alert x/1` 与已抽 Alert 记录，并在轴心增援阶段通过共享 L2 `window.options` 输出 `1 SP·hex` / `2 SP·hex` / `抽 Alert·hex`，由共享 `series_l2_panel` 渲染与回传，不新增共享 UI 分支、不写作品判断。
   - 用例：`series_runtime_cases.gd` 的 TFB 主流程继续推进轴心整备→轴心增援，断言合法 HQ 为补给中的 C38.20、L2 给出三个增援动作、未结算不能收口、拒绝超额 SP、Alert 按 1D6 对应池抽取落位且不能重复抽、2 SP 放入 HQ 格（8T）后收口进入轴心移动阶段；另断言处于 DG 的 20 军司令部仍可作为增援落点。
   - 验证：`check_series_runtime.gd` 174/174、`check_series_actions.gd` 650/650、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168。未接项（仍按 P4 跟踪）：Alert 单位被消灭后回池、Kessel HQ 机制（剧本 5 本作无 Kessel HQ）、轴心其他专规追加规则。
+
+- 2026-12-22：TFB/克里米亚回合结束推进日期/天气并接入终局状态：
+  - 克里米亚 `works/crimea/runtime/match.gd`：`_complete_phase` 的 `onTurnEnd` 改为 `_on_turn_end`，按 `turnDates` 推进下一回合日期，掷地面/飞行各 1D6 调 `weather_for_turn` 并 `advance_ice`，同步保存 rng/weather/ice；第 4 回合结束后按 Playbook p5 判定终局（半岛＝34.xx 以东且 xx.15 以南图上格；无苏军＝轴心决定性胜利；仅余 F45.10 内苏军或无其他半岛苏军能向刻赤追溯补给＝轴心重大胜利；否则苏军胜），同时把回合号夹回 4，写入 `outcome` 与 `victory`。
+  - TFB 05 `works/tfb/runtime/match.gd` 与 `works/tfb/scenarios/05-partisan-army/runtime.json`：登记 `turnDates`（1944-02-19/22/26），回合结束按固定天气表推进日期与天气历史，第 3 回合结束后标记 `ended` 并锁定对局；剧本 05 的终局胜负计分（需战损账本）仍留 P4，不在本轮伪造胜方。
+  - 两作终局后 `apply` 拒绝后续命令、`standard_options` 返回空；共享 UI `scripts/view/series_match.gd` 在 `state.outcome` / `state.ended` 时隐藏阶段操作并在页脚显示“对局结束/剧本结束”，通规 UI 不识别作品名。
+  - 投影：克里米亚 L3 `_weather_victory` 显示终局胜负状态；TFB L3 在 `ended` 时显示“剧本结束（共 N 回合）”。
+  - 用例：`series_runtime_cases.gd` 新增 `_turn_end_advance`（TFB 日期/固定天气/终局锁定；克里米亚天气骰与冰情推进、三种终局分支、终局后命令锁定），`check_series_runtime.gd` 185/185；`check_series_actions.gd` 650/650、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-layers` 全部通过。
+
+- 2026-12-22：TFB 05 终局胜负计分（TFB Scenario Book p.25《The Partisan Army》）：
+  - 原文核对：苏军分减轴心分；苏军每个德军空军步损 0.5、每个德军团级步损 0.5、第 3 回合结束时 Gorodok 被占领或无法 trace supply 1；轴心 Gorodok 处于 trace supply 1、每消灭 2 个游击队单位 0.5、每消灭 1 个苏联骑兵师 0.5；净分 ≤-1 德军胜、0~1 平、≥2 苏军胜。原文允许 0.5 分，落在两胜负门槛之间的半档按平局。
+  - `works/tfb/rules/victory.gd`：新增 `partisan_army(objectives, facts)`，以整数半分汇总六项计分并按 `objectives.terminal.bands` 判胜；新增 `_scenario_band` 处理半档平局。
+  - `works/tfb/runtime/match.gd`：开局记录 `vpBaseline`（德军 nation=Ge 团级单位含 Brkdwn Rgt 与步数、德军空军步数、游击队单位、苏联骑兵师）；终局按基线对比当前 `units / aircraft / airOffMap / deadPile` 算步损与整单位消灭；Gorodok 以 `runtime.json` 的 `objectiveHexes.gorodok` 定位，控制权取 `state.control`/格内单位（缺省按初设轴心控制），轴心 trace 复用 `_supply_network(...).has_trace(..., "wheel")`；`onTurnEnd` 第 3 回合结束写 `ended`、`outcome`、`victory`，终局后仍由共享守卫拒绝命令。
+  - `works/tfb/scenarios/05-partisan-army/runtime.json`：登记 `objectiveHexes: {"gorodok": "C41.17"}`。
+  - `works/tfb/view/series_projection.gd`：L3 投影终局 `scoreText`、六项分项 `rows`、胜负 `status` 与当前分数段高亮；共享 L2 面板原有渲染直接消费，未改通规 UI、未引入作品判断。
+  - 用例：`tfb_rules_cases.gd` 新增 6 条计分断言（无战损轴心胜、±半档平局、游击队 2 个一档、苏军 2 分胜）；`series_runtime_cases.gd` 更新 TFB 第 3 回合终局断言并新增 `_tfb_partisan_victory`（基线数量、苏军 2 分胜夹具、投影终局文案/比分/分项、轴心 2 分胜、Gorodok 断补判平）。同时修正 `works_catalog_cases.gd` 既有过时断言（TFB 05 目录备注已改为“全阶段”）。
+  - 验证：`check_series_runtime.gd` 192/192、`run_current_regression.gd` 478/478（含 TFB 规则 40/40）、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-layers` 全部通过。
+  - 仍未接（P4）：TFB Alert 单位被消灭后回池、TFB 01 空军 HQ 标记落盘、TFB/Crimea 运输点拆分与铁路换轨、Crimea 03 §20.0 拆分池接入、TFB 05/Crimea 03 仍为 trial、第三冬九剧本实盘验收。

@@ -1,5 +1,7 @@
 {
   "weather": {"ground": "freeze", "flight": "none", "ice": true},
+  "turnDates": ["1944-02-19", "1944-02-22", "1944-02-26"],
+  "objectiveHexes": {"gorodok": "C41.17"},
   "bounds": {"panel": "C", "minCol": 31, "maxCol": 48, "minRow": 13, "maxRow": 24},
   "frontHq": "Sov HQ 2nd Belo Front",
   "frontPosture": "offensive",

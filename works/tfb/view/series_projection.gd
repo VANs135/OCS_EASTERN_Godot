@@ -43,7 +43,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"offmap_air": _module(Contract.profile_enabled(profile, "offmap_air"),
 			_offmap_air(state)),
 		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
-			_weather_victory(state, objectives)),
+			_weather_victory(state, objectives, meta)),
 		"crossing": _module(Contract.profile_enabled(profile, "crossing"), {"entries": []}),
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
 			_reserve_box(meta)),
@@ -236,7 +236,7 @@ static func _offmap_air(state: Dictionary) -> Dictionary:
 	return {"boxes": boxes, "options": []}
 
 
-static func _weather_victory(state: Dictionary, objectives: Dictionary) -> Dictionary:
+static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Dictionary) -> Dictionary:
 	var weather: Variant = state.get("weather", {})
 	var rows := []
 	if weather is Dictionary:
@@ -251,6 +251,9 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary) -> Dicti
 			else:
 				rows.append({"label": pair[1], "value": str(WEATHER_LABELS.get(str(value), str(value)))})
 	var victory := {}
+	var outcome := str(state.get("outcome", ""))
+	var saved: Dictionary = state.get("victory", {}) if state.get("victory") is Dictionary else {}
+	var active_winner := outcome if outcome != "" else str(saved.get("winner", ""))
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
 	if not terminal.is_empty():
 		var bands := []
@@ -260,10 +263,59 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary) -> Dicti
 				if raw is Dictionary:
 					var band: Dictionary = raw
 					bands.append({"range": "", "label": "%s：%s" % [
-						str(SIDE_LABELS.get(str(band.get("winner", "")), str(band.get("winner", "")))),
-						str(band.get("label", ""))]})
-		victory = {"scoreText": "", "bands": bands, "rows": [], "options": []}
+						str(SIDE_LABELS.get(str(band.get("winner", "")), str(band.get("winner", "平局")))),
+						str(band.get("label", ""))],
+						"active": str(band.get("winner", "")) == active_winner})
+		victory = {"scoreText": _score_text(saved), "bands": bands, "rows": _score_rows(saved), "options": []}
+	if outcome != "":
+		victory["status"] = "对局结束：" + _outcome_label(outcome)
+	elif bool(state.get("ended", false)):
+		victory["status"] = "剧本结束（共 %d 回合）" % int(meta.get("turns", 0))
 	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
+
+
+static func _vp_text(value: float) -> String:
+	if absf(value - roundf(value)) < 0.001:
+		return str(int(roundf(value)))
+	return "%.1f" % value
+
+
+static func _outcome_label(winner: String) -> String:
+	if winner == "" or winner == "draw":
+		return "平局"
+	return "%s胜利" % str(SIDE_LABELS.get(winner, winner))
+
+
+static func _score_text(saved: Dictionary) -> String:
+	if not saved.has("sovietVP") or not saved.has("axisVP"):
+		return ""
+	var soviet_vp := float(saved.sovietVP)
+	var axis_vp := float(saved.axisVP)
+	var net := float(saved.get("netVP", soviet_vp - axis_vp))
+	var sign := "+" if net > 0.0 else ""
+	return "苏军 %s : 德军 %s（净 %s%s）" % [_vp_text(soviet_vp), _vp_text(axis_vp), sign, _vp_text(net)]
+
+
+static func _score_rows(saved: Dictionary) -> Array:
+	var facts: Dictionary = saved.get("facts", {}) if saved.get("facts") is Dictionary else {}
+	if facts.is_empty():
+		return []
+	var air := int(facts.get("germanAirStepsLost", 0))
+	var regiment := int(facts.get("germanRegimentStepsLost", 0))
+	var partisans := int(facts.get("partisansDestroyed", 0))
+	var cavalry := int(facts.get("cavalryDivisionsDestroyed", 0))
+	var captured := bool(facts.get("gorodokSovietControlled", false))
+	var trace := bool(facts.get("gorodokAxisTrace", false))
+	var axis_city := not captured and trace
+	var partisan_vp := float(int(floor(float(partisans) / 2.0))) * 0.5
+	return [
+		{"label": "苏军·德军空军步损", "value": "%d 步 / %s VP" % [air, _vp_text(float(air) * 0.5)]},
+		{"label": "苏军·德军团级步损", "value": "%d 步 / %s VP" % [regiment, _vp_text(float(regiment) * 0.5)]},
+		{"label": "苏军·Gorodok", "value": "未达成 / 0 VP" if axis_city else "占领或断补 / 1 VP"},
+		{"label": "德军·Gorodok", "value": "处于 trace supply / 1 VP" if axis_city else "未满足 / 0 VP"},
+		{"label": "德军·游击队每 2 个", "value": "%d 个 / %s VP" % [partisans, _vp_text(partisan_vp)]},
+		{"label": "德军·苏联骑兵师", "value": "%d 个 / %s VP" % [cavalry, _vp_text(float(cavalry) * 0.5)]},
+	]
 
 
 static func _reserve_box(meta: Dictionary) -> Dictionary:

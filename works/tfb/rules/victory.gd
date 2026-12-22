@@ -31,6 +31,62 @@ static func result_for(vp: int, alternate := false) -> String:
 	return "soviet" if vp >= soviet else ("axis" if vp <= axis else "draw")
 
 
+## TFB Scenario Book p.25《The Partisan Army》终局计分：
+## 苏军分 - 轴心分；苏军：每个德军空军步损、每个德军团级步损各 0.5，
+## Gorodok 被占领或断补 1；轴心：Gorodok 处于 trace supply 1，
+## 每消灭 2 个游击队 0.5，每消灭 1 个苏联骑兵师 0.5。
+static func partisan_army(objectives: Dictionary, facts: Dictionary) -> Dictionary:
+	var air_steps := maxi(0, int(facts.get("germanAirStepsLost", 0)))
+	var regiment_steps := maxi(0, int(facts.get("germanRegimentStepsLost", 0)))
+	var partisans := maxi(0, int(facts.get("partisansDestroyed", 0)))
+	var cavalry := maxi(0, int(facts.get("cavalryDivisionsDestroyed", 0)))
+	var gorodok_soviet := bool(facts.get("gorodokSovietControlled", false))
+	var gorodok_trace := bool(facts.get("gorodokAxisTrace", false))
+	var axis_holds_gorodok := not gorodok_soviet and gorodok_trace
+	var soviet_half := air_steps + regiment_steps + (0 if axis_holds_gorodok else 2)
+	var axis_half := (2 if axis_holds_gorodok else 0) + int(floor(float(partisans) / 2.0)) + cavalry
+	var net_vp := float(soviet_half - axis_half) / 2.0
+	var band := _scenario_band(objectives, net_vp)
+	if band.is_empty():
+		return Result.failure("tfb:victory-band", "剧本目标缺少终局分数段")
+	return Result.success({
+		"winner": str(band.get("winner", "draw")),
+		"level": str(band.get("level", "draw")),
+		"label": str(band.get("label", "")),
+		"sovietVP": float(soviet_half) / 2.0,
+		"axisVP": float(axis_half) / 2.0,
+		"netVP": net_vp,
+		"facts": {
+			"germanAirStepsLost": air_steps,
+			"germanRegimentStepsLost": regiment_steps,
+			"partisansDestroyed": partisans,
+			"cavalryDivisionsDestroyed": cavalry,
+			"gorodokSovietControlled": gorodok_soviet,
+			"gorodokAxisTrace": gorodok_trace,
+		},
+	})
+
+
+static func _scenario_band(objectives: Dictionary, net: float) -> Dictionary:
+	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
+	var raw_bands: Variant = terminal.get("bands", [])
+	if not raw_bands is Array:
+		return {}
+	var draw_band := {}
+	for raw: Variant in (raw_bands as Array):
+		if not raw is Dictionary:
+			continue
+		var band: Dictionary = raw
+		var span: Variant = band.get("net", null)
+		if span is Array and (span as Array).size() == 2 \
+				and net >= float((span as Array)[0]) and net <= float((span as Array)[1]):
+			return band
+		if str(band.get("winner", "")) == "draw":
+			draw_band = band
+	## 原文允许 0.5 VP；落在 -1 与 2 两个胜负门槛之间的半档按平局。
+	return draw_band
+
+
 static func emergency(facts: Dictionary) -> Dictionary:
 	if facts.get("alreadyTaken") == true:
 		return Result.failure("tfb:emergency-repeat", "本到达池已经动用")

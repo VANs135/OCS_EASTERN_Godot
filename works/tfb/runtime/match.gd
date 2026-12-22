@@ -4,6 +4,7 @@ extends RefCounted
 const Opening := preload("res://works/tfb/runtime/opening.gd")
 const Weather := preload("res://works/tfb/rules/weather.gd")
 const Operations := preload("res://works/tfb/rules/operations.gd")
+const Victory := preload("res://works/tfb/rules/victory.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Topology := preload("res://scripts/data/board_topology.gd")
@@ -98,6 +99,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 			unit["posture"] = game.runtime.frontPosture
 		state.units[id] = unit
 	state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
+	state["vpBaseline"] = _vp_baseline(game, state)
 	return Result.success(game)
 
 
@@ -121,6 +123,8 @@ static func _base_fixed_aircraft(game: Dictionary, state: Dictionary) -> Diction
 
 
 static func standard_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
+		return {}
 	var ctx := _standard_context(state, side, game)
 	return StandardPhaseActions.options(ctx.state, side, ctx)
 
@@ -128,6 +132,8 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
+	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
+		return Result.failure("tfb:finished", "剧本已结束")
 	if state.kind == "setup":
 		return _setup(state, side, action, game)
 	if state.kind != "playing":
@@ -270,14 +276,225 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("tfb:phase", "当前阶段不能收口")
-	var finished := StandardPhaseState.finish_phase(state, side, {"onTurnEnd": func(_s: Dictionary) -> Dictionary:
-		return Result.success(null)})
+	var finished := StandardPhaseState.finish_phase(state, side, {"onTurnEnd": func(s: Dictionary) -> Dictionary:
+		return _on_turn_end(s, game)})
 	if not finished.ok:
 		return finished
 	if state.kind == "playing" and str(state.cursor.get("phase", "")) == Phase.REINFORCEMENT \
 			and Turn.actor(state) == "axis":
 		state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
 	return Result.success(state)
+
+
+## TFB §1.8 / 剧本 5：回合结束推进固定天气下的回合日期；最后一回合结束后按剧本目标计分。
+static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
+	var total := int(game.data.meta.turns)
+	var turn := int(state.get("turn", 1))
+	if turn > total:
+		state["turn"] = total
+		state["ended"] = true
+		return _settle_terminal(state, game)
+	var dates: Array = game.runtime.get("turnDates", []) if game.runtime.get("turnDates") is Array else []
+	if turn - 1 < 0 or turn - 1 >= dates.size():
+		return Result.failure("tfb:turn-date", "缺少第 %d 回合的剧本日期" % turn)
+	var date := str(dates[turn - 1])
+	var preset: Dictionary = game.runtime.weather
+	var resolved := Weather.resolve({"month": int(date.get_slice("-", 1)), "day": int(date.get_slice("-", 2))},
+		state.get("weatherHistory", {}), Callable(), preset)
+	if not resolved.ok:
+		return resolved
+	state["date"] = date
+	state["weather"] = resolved.value.weather
+	state["weatherHistory"] = resolved.value.state
+	return Result.success(null)
+
+
+## 剧本 5 终局：损失按开局基线对比当前盘面/飞机/死亡堆，Gorodok 控制与 trace supply 走本作补给网络。
+static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
+	if not state.get("vpBaseline") is Dictionary:
+		return Result.failure("tfb:victory-baseline", "缺少剧本计分基线")
+	var facts := _victory_facts(state, game)
+	var scored := Victory.partisan_army(game.data.objectives, facts)
+	if not scored.ok:
+		return scored
+	state["outcome"] = str(scored.value.winner)
+	state["victory"] = scored.value.duplicate(true)
+	return Result.success(null)
+
+
+static func _vp_baseline(game: Dictionary, state: Dictionary) -> Dictionary:
+	var baseline := {"germanRegiments": [], "partisans": [], "cavalryDivisions": [], "germanAircraft": []}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in units:
+		if not units[raw_id] is Dictionary:
+			continue
+		var id := str(raw_id)
+		var unit: Dictionary = units[raw_id]
+		var profile := _unit_profile(game, unit)
+		if _is_german_regiment(unit, profile):
+			var counts := _ground_step_counts(unit, profile)
+			baseline.germanRegiments.append({"id": id, "printedSteps": int(counts.printedSteps),
+				"initialSteps": int(counts.steps)})
+		if _is_partisan(unit, profile):
+			baseline.partisans.append(id)
+		if str(unit.get("side", "")) == "soviet" and str(profile.get("type", "")) == "Cav Div":
+			baseline.cavalryDivisions.append(id)
+	var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+	for raw_id: Variant in aircraft:
+		if not aircraft[raw_id] is Dictionary:
+			continue
+		var plane: Dictionary = aircraft[raw_id]
+		if str(plane.get("side", "")) != "axis":
+			continue
+		var profile := _unit_profile(game, plane)
+		if str(profile.get("nation", "")) != "Ge":
+			continue
+		baseline.germanAircraft.append({"id": str(raw_id), "initialSteps": _air_steps(plane)})
+	return baseline
+
+
+static func _victory_facts(state: Dictionary, game: Dictionary) -> Dictionary:
+	var baseline: Dictionary = state.get("vpBaseline", {}) if state.get("vpBaseline") is Dictionary else {}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var dead_ids := {}
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		for raw: Variant in (dead as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("id", "")) != "":
+				dead_ids[str((raw as Dictionary).id)] = true
+
+	var air_initial := 0
+	var air_live := 0
+	var raw_aircraft: Variant = baseline.get("germanAircraft", [])
+	if raw_aircraft is Array:
+		for raw: Variant in (raw_aircraft as Array):
+			if not raw is Dictionary:
+				continue
+			var entry: Dictionary = raw
+			air_initial += int(entry.get("initialSteps", 0))
+			var plane: Variant = _live_aircraft(state, str(entry.get("id", "")))
+			if plane is Dictionary:
+				air_live += _air_steps(plane)
+	var air_lost := maxi(0, air_initial - air_live)
+
+	var regiment_initial := 0
+	var regiment_live := 0
+	var raw_regiments: Variant = baseline.get("germanRegiments", [])
+	if raw_regiments is Array:
+		for raw: Variant in (raw_regiments as Array):
+			if not raw is Dictionary:
+				continue
+			var entry: Dictionary = raw
+			regiment_initial += int(entry.get("initialSteps", 0))
+			var id := str(entry.get("id", ""))
+			if units.has(id) and units[id] is Dictionary:
+				regiment_live += _live_ground_steps(units[id], entry)
+	var regiment_lost := maxi(0, regiment_initial - regiment_live)
+
+	var partisans_destroyed := 0
+	var raw_partisans: Variant = baseline.get("partisans", [])
+	if raw_partisans is Array:
+		for raw: Variant in (raw_partisans as Array):
+			if dead_ids.has(str(raw)):
+				partisans_destroyed += 1
+	var cavalry_destroyed := 0
+	var raw_cavalry: Variant = baseline.get("cavalryDivisions", [])
+	if raw_cavalry is Array:
+		for raw: Variant in (raw_cavalry as Array):
+			if dead_ids.has(str(raw)):
+				cavalry_destroyed += 1
+
+	var config: Dictionary = game.runtime.get("objectiveHexes", {}) \
+		if game.runtime.get("objectiveHexes") is Dictionary else {}
+	var gorodok := _hex(game, str(config.get("gorodok", "C41.17")))
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	var holder := str(control.get(gorodok, "axis"))
+	var axis_at := false
+	var soviet_at := false
+	for raw_unit: Variant in units.values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("hex", "")) != gorodok:
+			continue
+		if str(unit.get("side", "")) == "axis":
+			axis_at = true
+		elif str(unit.get("side", "")) == "soviet":
+			soviet_at = true
+	if soviet_at and not axis_at:
+		holder = "soviet"
+	elif axis_at and not soviet_at:
+		holder = "axis"
+	var soviet_controls_gorodok := holder == "soviet"
+	var gorodok_trace := false
+	if not soviet_controls_gorodok:
+		gorodok_trace = _supply_network(state, "axis", game).has_trace(gorodok, "wheel")
+	return {
+		"germanAirStepsLost": air_lost,
+		"germanRegimentStepsLost": regiment_lost,
+		"partisansDestroyed": partisans_destroyed,
+		"cavalryDivisionsDestroyed": cavalry_destroyed,
+		"gorodokSovietControlled": soviet_controls_gorodok,
+		"gorodokAxisTrace": gorodok_trace,
+	}
+
+
+static func _is_german_regiment(unit: Dictionary, profile: Dictionary) -> bool:
+	if str(unit.get("side", "")) != "axis" or str(profile.get("nation", "")) != "Ge":
+		return false
+	var text := "%s %s %s" % [str(profile.get("type", "")), str(unit.get("ref", "")),
+		str(unit.get("src", ""))]
+	text = text.to_lower()
+	return text.contains("rgt") or text.contains("regiment")
+
+
+static func _is_partisan(unit: Dictionary, profile: Dictionary) -> bool:
+	var text := ("%s %s" % [str(unit.get("ref", "")), str(profile.get("type", ""))]).to_lower()
+	return text.contains("partisan")
+
+
+static func _ground_step_counts(unit: Dictionary, profile: Dictionary) -> Dictionary:
+	var printed_re := float(unit.get("printedRe", 0.0))
+	if printed_re <= 0.0:
+		var raw_re := str(profile.get("RE", ""))
+		printed_re = float(raw_re) if raw_re.is_valid_float() else 1.0
+	if printed_re <= 0.0:
+		printed_re = 1.0
+	var printed_steps := maxi(1, int(ceili(printed_re)))
+	return {"printedSteps": printed_steps,
+		"steps": maxi(0, printed_steps - int(unit.get("stepsLost", 0)))}
+
+
+static func _live_ground_steps(unit: Dictionary, entry: Dictionary) -> int:
+	if unit.has("steps") and str(unit.get("steps", "")) != "":
+		return maxi(0, int(unit.steps))
+	var printed := int(entry.get("printedSteps", 0))
+	if printed <= 0:
+		return int(entry.get("initialSteps", 0))
+	return maxi(0, printed - int(unit.get("stepsLost", 0)))
+
+
+static func _air_steps(plane: Dictionary) -> int:
+	if plane.has("steps") and str(plane.get("steps", "")) != "":
+		return maxi(0, int(plane.steps))
+	var lost := int(plane.get("stepsLost", 0))
+	if not plane.has("stepsLost") and bool(plane.get("reduced", false)):
+		lost = 1
+	return maxi(0, 2 - lost)
+
+
+static func _live_aircraft(state: Dictionary, id: String) -> Variant:
+	var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+	if aircraft.has(id) and aircraft[id] is Dictionary:
+		return aircraft[id]
+	var off_map: Variant = state.get("airOffMap", [])
+	if off_map is Array:
+		for raw: Variant in (off_map as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("id", "")) == id:
+				return raw
+	elif off_map is Dictionary and (off_map as Dictionary).has(id):
+		return (off_map as Dictionary)[id]
+	return null
 
 
 ## TFB §2.4c + 剧本 5：轴心每回合 2 SP 放到任意处于追溯补给的 HQ，并掷 1D6 抽 1 个 Alert 单位。
