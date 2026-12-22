@@ -384,6 +384,25 @@ static func options(data: Dictionary) -> Dictionary:
 	return defaults
 
 
+## 从对局状态里已装配的 seriesRules.options 取通规选项；缺项回退默认值。
+## 作品层规则把该字典转交 L1 判定时使用，避免各作重复解析状态形状。
+static func options_from_state(state: Dictionary) -> Dictionary:
+	var resolved := {}
+	for key: String in OPTIONS:
+		resolved[key] = OPTIONS[key].default
+	var selection_value: Variant = state.get("seriesRules", {})
+	if not selection_value is Dictionary:
+		return resolved
+	var selected: Variant = (selection_value as Dictionary).get("options", {})
+	if not selected is Dictionary:
+		return resolved
+	for key: String in OPTIONS:
+		var value: Variant = (selected as Dictionary).get(key, OPTIONS[key].default)
+		if value is bool:
+			resolved[key] = value
+	return resolved
+
+
 static func selection(active: Dictionary) -> Dictionary:
 	return {"version": active.version, "implementationVersion": active.implementationVersion,
 		"options": active.options.duplicate()}

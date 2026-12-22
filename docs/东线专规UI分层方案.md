@@ -177,7 +177,7 @@ UiView.modules.<module_id>:
 
 - `scripts/view/series_ui`、`scripts/view/pregame`、`scripts/view/series_l2_ui` 禁止作品引用、作品名、剧本名、日期、会话外壳；
 - 作品视图不得复制共享壳/主题令牌，不得引用旧 `ttw_shell.gd`（P1 完成后启用该检查）；
-- 正式可玩剧本的入口必须指向共享对局场景（P3 完成后启用该检查）。
+- 正式可玩剧本的入口必须指向共享对局场景（P3 完成后启用该检查）；`tools/check-entry-gate.ps1` 已先启用入口一致性检查：锁定剧本不得配置入口，试跑表单只允许试跑剧本且必须存在作品层 `view/trial_setup.gd`，可玩剧本不得回退试跑表单，共享试跑壳不得写死作品名或按会话名分支。
 
 ## 7. 迁移、回滚与兼容
 
@@ -218,3 +218,13 @@ UiView.modules.<module_id>:
   - 门禁修复：`tools/check-work-ui.ps1` 原先 `works/*/view` 通配路径未命中，实际只扫到 12 个文件；改为逐作品遍历 `works/<work>/view`（含子目录）后扫描 29 个文件，并拦本地 `TOP/FOOT/...` 尺寸令牌定义、`ttw_shell.gd` 引用、旧过渡壳文件、非 `series_shell.gd` 派生宿主、窗口构建回迁 `ttw_ui.gd` 以及缺失插件文件；`scripts/map_view.gd` 本地 TOP/FOOT 别名已删，直接引用 `SeriesTheme`。
   - 验证：`tools/check-series-ui.ps1`（12 个共享文件）与 `tools/check-work-ui.ps1`（29 个作品/视图文件）均通过；定向用例 406/406（`series_ui_cases`、`series_l2_ui_cases`、`series_l2_ui_render_cases`、`series_l2_eastern_works_cases`、`ttw_ui_gap_cases`、`third_winter_record_track_cases`）；无头编译探针 `series_shell.gd`/`series_window.gd`/`ttw_ui.gd`/`map_view.gd` 全可加载；无头运行探针（真实 01 数据包）覆盖初设抽屉 `tabs=3/content=3/actions=2`、空军页签、辅助卡叠层、行动抽屉、底行拒绝、初设摘要、右键菜单、离图空军浮窗与 780×360 缩放后 `workspace=(780,294)`，无脚本错误。
   - 仍未完成（后续切片，不在本次 P1 收口范围）：P3 的 TFB/克里米亚正式对局入口与完整回合运行时；P4 的作品专有模块补齐；两作可选规则 `21.2` / `HR-7` 的规则层消费与 `§21.10 supplyCaches`。全量回归未在本轮重跑，沿用既有 08 视图辅助卡 48 条差异记录。
+- 2026-12-22：P3/P4 边界收口与两作可选规则消费入口：
+  - 共享试跑壳 `scripts/view/opening_trial.gd` 删除按 `view.session` 写死 TFB/克里米亚分支的逻辑，改为按会话作品 id 动态加载 `works/<work>/view/trial_setup.gd`（作品 id 做路径分隔符与 `..` 校验），并通过 `content / add_row / add_options / add_button / send_action` 窄接口向作品层插件暴露宿主能力；TFB 预言抽取与游击队小径朝向、克里米亚初设飞机上基地与初设补给放置控件全部迁入各自作品层插件，插件不复制壳尺寸与主题令牌。
+  - 新增 `tools/check-entry-gate.ps1` 作为入口约束门禁：锁定剧本不得配置 `entry/scene`；`entry=scene` 必须有存在且位于 `res://` 的 `scene`；`opening-trial.tscn` 只允许 `trial` 剧本使用，且对应作品必须有带 `static func fill(host, state, side)` 的 `works/<work>/view/trial_setup.gd`；`playable` 剧本不得回退 `opening-trial.tscn`；共享试跑壳不得出现作品名或 `view.session ==` 分支。斯摩棱斯克 `00-vitebsk` 使用本作 `table.tscn` 的试跑入口保持兼容，不纳入试跑表单替换。
+  - 通规规则选择新增 `SeriesRules.options_from_state(state)`，从 `state.seriesRules.options` 读回当前已装配选项（缺项回退默认值）；TFB / 克里米亚作品层新增 `rules/options.gd`，把 `21.2`（比例损失）交给 `CombatTerrain.strength`、把 `HR-7`（炮兵因子）交给 `BarrageResolution.volley_strength`。真实 05 / 03 会话用例验证：默认关闭时战斗强度按步损减半、炮兵因子请求被拒；勾选后分别得到比例损失结果与因子折算强度。`§21.10 supplyCaches` 继续不开放：TFB 专规按原设定 `supplyCacheEnabled=false`，克里米亚无缓存来源与初始标记规则，未实现前仍由 `SeriesRules.resolve` 拒绝开启，不伪造缓存。
+  - 说明：TFB/克里米亚正式战斗与炮击命令尚未接通，当前 21.2/HR-7 只改变规则层判定入口的结果，不改变初设、移动与补给窗口的可执行动作；`pregame.json` 说明已同步。
+  - 克里米亚 L2 天气投影修正：`state.ice` 原样转字符串会显示原始字典，现格式化为「未封冻/已封冻 · 连续 N 次 · 下回合翻转」；`iceTrack` 的 `fall/spring/inactive` 补中文标签（冻结轨/解冻轨/未启用），并加用例禁止天气行出现字典字面量。
+  - 修正 `works_catalog_cases.gd` 中过期的锁定数断言（19 → 12），与当前目录 12 个锁定剧本一致。
+  - P4 现状：TFB 初设预警/游击队小径与克里米亚初设飞机/补给已落作品层插件；其余清单模块（TFB Alert 单位/STE 部署/Kessel 延长/Stavka 补员，克里米亚港口容量与修复/护航与鱼雷/登陆滩头/刻赤渡轮/锡瓦什跨越/Dora 守备队 UR 支援）仍缺完整回合运行时与投影字段，按第 7 节约束不在 UI 放空按钮或灰空行，待运行时接通后逐项补齐。
+  - 验证：`tools/check-series-ui.ps1`（12 个共享文件）、`tools/check-work-ui.ps1`（31 个作品视图文件）、`tools/check-entry-gate.ps1`、`check-scenarios.ps1`、`check-actions.ps1`、`check-master-discipline.ps1`、`check-judgements.ps1` 全部通过；定向回归 467/467（含 L2 三作契约、试跑插件、TFB 规则/初设、克里米亚规则/数据/操作、可选规则、目录）；共享/L2 UI 用例 166/166；无头真实 `opening-trial.tscn` 探针分别以 TFB 05（轴心初设）与克里米亚 03（苏军初设）打开，控件、L2 面板和消息区无脚本错误，克里米亚冰情已无原始字典文本。全量回归未在本轮重跑。
+- 2026-12-22：TFB L2 天气投影中文化：`_weather_victory` 只渲染 `ground/flight/ice` 三行，地况/飞行/冰面标题与取值经 `WEATHER_LABELS` 译为中文；TFB 用例新增天气行标题与拒绝原始键值断言。复验：`run_ui_slice.gd` 168/168、`run_current_regression.gd` 469/469，`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-scenarios`、`check-actions`、`check-master-discipline`、`check-judgements` 全部通过。

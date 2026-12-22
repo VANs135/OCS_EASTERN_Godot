@@ -13,8 +13,11 @@ const DnieperView := preload("res://scripts/view/dnieper_view.gd")
 const TTWProj := preload("res://works/third-winter/view/series_projection.gd")
 const TfbMatch := preload("res://works/tfb/runtime/match.gd")
 const TfbProj := preload("res://works/tfb/view/series_projection.gd")
+const TfbOptions := preload("res://works/tfb/rules/options.gd")
 const CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
 const CrimeaProj := preload("res://works/crimea/view/series_projection.gd")
+const CrimeaOptions := preload("res://works/crimea/rules/options.gd")
+const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -111,6 +114,13 @@ static func _tfb(expect: Callable, compare: Callable) -> void:
 	_expect_project(expect, compare, "tfb", TfbProj.build_profile(), projected,
 		["front_posture", "fortification", "replacement", "rail", "logistics", "offmap_air",
 			"weather_victory", "reserve_box"])
+	var weather_rows: Array = projected.modules.weather_victory.weather.rows
+	compare.call(weather_rows.map(func(row: Dictionary) -> String: return str(row.get("label", ""))),
+		["地面", "飞行", "冰面"], "TFB 天气行标题译为中文")
+	expect.call(weather_rows.all(func(row: Dictionary) -> bool:
+		var value := str(row.get("value", ""))
+		return not ["true", "false", "ground", "flight", "ice", "freeze", "none"].has(value)),
+		"TFB 天气行不显示原始键值")
 
 
 static func _crimea(expect: Callable, compare: Callable) -> void:
@@ -122,6 +132,17 @@ static func _crimea(expect: Callable, compare: Callable) -> void:
 	_expect_project(expect, compare, "crimea", CrimeaProj.build_profile(), projected,
 		["fortification", "replacement", "rail", "logistics", "offmap_air", "weather_victory",
 			"crossing", "reserve_box"])
+	var weather_rows: Array = projected.modules.weather_victory.weather.rows
+	for row: Dictionary in weather_rows:
+		var value := str(row.get("value", ""))
+		expect.call(not value.contains("{") and not value.contains("\""),
+			"克里米亚天气行不显示字典字面量：%s" % str(row.get("label", "")))
+	var ice_rows: Array = weather_rows.filter(
+		func(row: Dictionary) -> bool: return str(row.get("label", "")) == "刻赤冰情")
+	expect.call(not ice_rows.is_empty(), "克里米亚投影包含刻赤冰情行")
+	if not ice_rows.is_empty():
+		compare.call(str((ice_rows.back() as Dictionary).get("value", "")).begins_with("未封冻"), true,
+			"刻赤冰情投影为可读状态")
 
 
 static func _expect_project(expect: Callable, compare: Callable, work: String, profile: Dictionary,
@@ -160,6 +181,54 @@ static func _options(expect: Callable, compare: Callable) -> void:
 		var state: Dictionary = crimea.value.record.state
 		expect.call(state.get("seriesRules", {}).get("options", {}).get("artilleryFactors", false) == true,
 			"克里米亚记录系列选项")
+	_options_rule_consumption(expect, compare)
+
+
+static func _options_rule_consumption(expect: Callable, compare: Callable) -> void:
+	var defaults := SeriesRules.options_from_state({})
+	compare.call(defaults.get("proportionalLoss", true), false, "无系列规则状态回退 21.2 默认关")
+	compare.call(defaults.get("artilleryFactors", true), false, "无系列规则状态回退 HR-7 默认关")
+	compare.call(defaults.get("supplyCaches", true), false, "§21.10 缓存选项保持未启用默认关")
+	var facts := {"attacking": true, "strength": 6.0, "printedRe": 3.0, "printedSteps": 3,
+		"stepsLost": 1, "supplied": true, "terrain": "Open", "combatClass": "other"}
+	var batteries := [{"id": "b1", "strength": 10, "remainingSteps": 1, "usedRe": 0,
+		"firingFactors": 4, "barrageFactor": 1}]
+	var proportional: Dictionary = Session.series_options_from_rules(["21.2"])
+	var artillery: Dictionary = Session.series_options_from_rules(["HR-7"])
+	for work: String in ["tfb", "crimea"]:
+		var is_tfb := work == "tfb"
+		var base_open: Dictionary = _open_work_options(work, {})
+		var loss_open: Dictionary = _open_work_options(work, proportional)
+		var fire_open: Dictionary = _open_work_options(work, artillery)
+		expect.call(base_open.ok and loss_open.ok and fire_open.ok, "%s 可按默认/21.2/HR-7 打开会话" % work)
+		if not (base_open.ok and loss_open.ok and fire_open.ok):
+			continue
+		var base_state: Dictionary = base_open.value.record.state
+		var loss_state: Dictionary = loss_open.value.record.state
+		var fire_state: Dictionary = fire_open.value.record.state
+		var base_strength: float = TfbOptions.combat_strength(facts, {}, base_state) if is_tfb \
+			else CrimeaOptions.combat_strength(facts, {}, base_state)
+		var loss_strength: float = TfbOptions.combat_strength(facts, {}, loss_state) if is_tfb \
+			else CrimeaOptions.combat_strength(facts, {}, loss_state)
+		compare.call(is_equal_approx(base_strength, 3.0), true,
+			"%s 未开 21.2 时按步损减半计战斗强度" % work)
+		compare.call(is_equal_approx(loss_strength, 4.0), true,
+			"%s 开启 21.2 后按比例损失计战斗强度" % work)
+		var denied: Dictionary = TfbOptions.barrage_volley(batteries, base_state) if is_tfb \
+			else CrimeaOptions.barrage_volley(batteries, base_state)
+		expect.call(not denied.ok and denied.get("errorCode", "") == "barrage_battery",
+			"%s 未开 HR-7 时拒绝炮兵只打部分轰炸值" % work)
+		var fired: Dictionary = TfbOptions.barrage_volley(batteries, fire_state) if is_tfb \
+			else CrimeaOptions.barrage_volley(batteries, fire_state)
+		expect.call(fired.ok, "%s 开启 HR-7 后接受炮兵发射因子" % work)
+		if fired.ok:
+			compare.call(float(fired.value.get("strength", 0)), 4.0, "%s HR-7 按所选因子折算轰炸强度" % work)
+
+
+static func _open_work_options(work: String, options: Dictionary) -> Dictionary:
+	if work == "tfb":
+		return TfbMatch.open("05-partisan-army", 11, options)
+	return CrimeaMatch.open("03-eviction-notice", 11, options)
 
 
 static func _collect_labels(node: Node, texts: Array) -> void:

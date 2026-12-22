@@ -10,7 +10,8 @@ const Profile := preload("res://works/crimea/view/ui_profile.gd")
 const ROOT := "res://works/crimea/scenarios/"
 const SIDE_LABELS := {"axis": "轴心", "soviet": "苏军"}
 const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
-	"normal": "正常飞行", "limited": "有限飞行"}
+	"normal": "正常飞行", "limited": "有限飞行",
+	"fall": "冻结轨", "spring": "解冻轨", "inactive": "未启用"}
 const RAIL_LABELS := {"soviet_crimea_sp": "苏军 克里米亚（SP）",
 	"soviet_taman_sp": "苏军 塔曼（SP）", "axis_t": "轴心（T）"}
 
@@ -186,8 +187,9 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 			if value != "":
 				rows.append({"label": pair[1], "value": str(WEATHER_LABELS.get(value, value))})
 	var ice: Variant = state.get("ice", "")
-	if ice != null and str(ice) != "":
-		rows.append({"label": "刻赤冰情", "value": str(ice)})
+	var ice_text := _ice_text(ice)
+	if not ice_text.is_empty():
+		rows.append({"label": "刻赤冰情", "value": ice_text})
 	var victory := {}
 	var objectives: Dictionary = data.get("objectives", {}) if data.get("objectives") is Dictionary else {}
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
@@ -203,6 +205,21 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 					bands.append({"range": "", "label": "%s %s：%s" % [winner, level, str(band.get("label", ""))]})
 		victory = {"scoreText": "", "bands": bands, "rows": [], "options": []}
 	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
+
+
+static func _ice_text(ice: Variant) -> String:
+	if ice is Dictionary:
+		var state: Dictionary = ice
+		var parts := ["已封冻" if state.get("frozen", false) == true else "未封冻"]
+		var streak := int(state.get("streak", 0))
+		if streak > 0:
+			parts.append("连续 %d 次" % streak)
+		if state.get("changeNextTurn", false) == true:
+			parts.append("下回合翻转")
+		return " · ".join(parts)
+	if ice == null:
+		return ""
+	return str(ice)
 
 
 static func _crossing(meta: Dictionary) -> Dictionary:

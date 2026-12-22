@@ -81,7 +81,7 @@ _hud.stack_context_requested.connect(_stack_context)
 
 ## 4. 门禁与夹具
 
-- 门禁：`pwsh -NoProfile -File tools/check-series-ui.ps1` —— 扫描 `scripts/view/series_ui/*.gd`、`scripts/view/pregame/*.gd` 与 `scripts/view/series_l2_ui/*.gd`，拦 `res://works/`、`works/(smolensk|third-winter|tfb|crimea)`、`scripts/session` 及作品名/专规词；`pregame` 目录额外拦截阵营词（`axis/soviet`、轴心/苏联等）。`tools/check-work-ui.ps1` 递归扫描每个 `works/<work>/view`（含 `windows/` 插件目录）、`scripts/view/*.gd` 与 `scripts/map_view.gd`，拦复制通规主题色/尺寸令牌、本地 `TOP/FOOT/...` 尺寸令牌别名、`ttw_shell.gd` 引用/旧壳文件、非 `series_shell.gd` 派生宿主、专有窗口构建回迁宿主以及缺失作品层窗口插件。
+- 门禁：`pwsh -NoProfile -File tools/check-series-ui.ps1` —— 扫描 `scripts/view/series_ui/*.gd`、`scripts/view/pregame/*.gd` 与 `scripts/view/series_l2_ui/*.gd`，拦 `res://works/`、`works/(smolensk|third-winter|tfb|crimea)`、`scripts/session` 及作品名/专规词；`pregame` 目录额外拦截阵营词（`axis/soviet`、轴心/苏联等）。`tools/check-work-ui.ps1` 递归扫描每个 `works/<work>/view`（含 `windows/` 插件目录）、`scripts/view/*.gd` 与 `scripts/map_view.gd`，拦复制通规主题色/尺寸令牌、本地 `TOP/FOOT/...` 尺寸令牌别名、`ttw_shell.gd` 引用/旧壳文件、非 `series_shell.gd` 派生宿主、专有窗口构建回迁宿主以及缺失作品层窗口插件；`tools/check-entry-gate.ps1` 检查目录状态/入口/场景一致，试跑表单 `opening-trial.tscn` 必须配套作品层 `works/<work>/view/trial_setup.gd`，且共享试跑壳不得写死作品名或按 `view.session` 分支。
 - 夹具：`tests/cases/series_ui_cases.gd`（152 checks，不加载 `works/`）：令牌与样式、默认与自定义 `sides`/`band`、盒组显隐、顶栏回传、抽屉三种宽度与步骤条、堆叠条自定义/默认工厂与右键、设置/战况/自定义菜单、`ActionUI` 零件（含整编行文案与命令形状；补给 helper 的恢复文案、三态状态文案与 level 后缀、恢复/吃地图命令形状及列表不共享引用）、右键菜单几何限幅与点击回传、`show_context` 落点换算、共享层源码不含作品引用。
 - 冒烟：`E:\OCS\工作文件\smoke_smol_ui.gd` 走真实斯摩棱斯克盘面，要求 `SMOKE OK` 且无脚本错误。
 

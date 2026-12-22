@@ -10,6 +10,8 @@ const Profile := preload("res://works/tfb/view/ui_profile.gd")
 const ROOT := "res://works/tfb/scenarios/"
 const SIDE_LABELS := {"axis": "德军", "soviet": "苏军"}
 const POSTURE_LABELS := {"offensive": "进攻", "defensive": "守势"}
+const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结", "deep-freeze": "深冻",
+	"normal": "正常飞行", "limited": "有限飞行", "none": "禁飞"}
 const NO_COMMAND := "本作会话暂未接入该专规命令"
 
 
@@ -202,10 +204,15 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary) -> Dicti
 	var rows := []
 	if weather is Dictionary:
 		var w: Dictionary = weather
-		for key: Variant in w.keys():
+		for pair: Array in [["ground", "地面"], ["flight", "飞行"], ["ice", "冰面"]]:
+			var key: String = pair[0]
+			if not w.has(key):
+				continue
 			var value: Variant = w[key]
-			if value is String or value is int or value is float or value is bool:
-				rows.append({"label": str(key), "value": str(value)})
+			if key == "ice":
+				rows.append({"label": pair[1], "value": "已冻结" if value == true else "未冻结"})
+			else:
+				rows.append({"label": pair[1], "value": str(WEATHER_LABELS.get(str(value), str(value)))})
 	var victory := {}
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
 	if not terminal.is_empty():

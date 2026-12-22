@@ -10,6 +10,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const SIDE := {"axis": "轴心", "soviet": "苏军"}
 const STAGE := {"setup": "初设", "opening-first": "选择先手", "aircraft-refit": "空军整备",
 	"reinforcement": "增援与补员", "movement": "移动", "supply": "补给"}
+const TRIAL_PLUGIN_PATH := "res://works/%s/view/trial_setup.gd"
 
 var _session: RefCounted
 var _details: VBoxContainer
@@ -105,10 +106,7 @@ func _render() -> void:
 	_top.text = "%s   第 %d 回合   %s   %s" % [view.date, view.turn, SIDE.get(side, ""), STAGE.get(view.phase, "")]
 	match str(view.phase):
 		"setup":
-			if view.session == "tfb":
-				_tfb(state, side)
-			else:
-				_crimea(state, side)
+			_fill_work_setup(str(view.get("session", "")), state, side)
 			_button(_details, "确认本方布设", _send.bind({"type": "confirm-setup"}))
 		"opening-first":
 			_button(_details, "轴心先行动", _send.bind({"type": "choose-opening-first", "choice": "first"}))
@@ -164,45 +162,37 @@ func _movement(view: Dictionary) -> void:
 		_details.add_child(Style.label("上一步   %s" % "  →  ".join(last.path), Style.TEXT, 14))
 
 
-func _tfb(state: Dictionary, side: String) -> void:
-	for draw: Dictionary in state.openingAlertDraws:
-		_details.add_child(Style.label("%s   %s" % [draw.hex, draw.item], Style.TEXT, 16))
-	if side == "axis" and not state.openingAlerts.is_empty():
-		_button(_details, "抽取初设预警单位", _send.bind({"type": "draw-opening-alert"}))
-	if side == "soviet":
-		for hex: String in state.partisanTracks:
-			var row := _row("游击队小径  " + hex)
-			var target := _options(row, state.trackTargets[hex], state.partisanTracks[hex])
-			_button(row, "设置朝向", func() -> void:
-				_send({"type": "orient-partisan-track", "hex": hex, "target": target.get_item_text(target.selected)}))
+## 作品层（L3）初设插件：按会话作品 id 动态加载，共享试跑壳不认作品名与专规语义。
+func _fill_work_setup(work_id: String, state: Dictionary, side: String) -> void:
+	if work_id.is_empty() or work_id.contains("/") or work_id.contains("\\") or work_id.contains(".."):
+		return
+	var path := TRIAL_PLUGIN_PATH % work_id
+	if not ResourceLoader.exists(path):
+		return
+	var plugin: Script = load(path)
+	if plugin == null or not plugin.has_method("fill"):
+		return
+	plugin.call("fill", self, state, side)
 
 
-func _crimea(state: Dictionary, side: String) -> void:
-	var pending: Array = state.pendingPlacements.values().filter(func(piece: Dictionary) -> bool: return piece.side == side)
-	if not pending.is_empty():
-		var bases: Array = state.openingAirbases.keys().filter(
-			func(hex: String) -> bool: return state.openingAirbases[hex].side == side)
-		var row := _row("待部署飞机  %d 架" % pending.size())
-		var plane := _options(row, pending.map(func(piece: Dictionary) -> String: return piece.ref))
-		var base := _options(row, bases)
-		_button(row, "部署至空军基地", func() -> void:
-			_send({"type": "base-opening-aircraft", "unitId": pending[plane.selected].id,
-				"hex": base.get_item_text(base.selected)}))
-	var remaining := int(state.openingSupply.get(side, 0))
-	if remaining > 0:
-		var row := _row("待布设补给  %d SP" % remaining)
-		var site := LineEdit.new()
-		site.placeholder_text = "Map F 格号"
-		site.custom_minimum_size.x = 120
-		row.add_child(site)
-		var amount := SpinBox.new()
-		amount.min_value = 1
-		amount.max_value = remaining
-		amount.value = remaining
-		amount.suffix = " SP"
-		row.add_child(amount)
-		_button(row, "放置补给", func() -> void:
-			_send({"type": "place-opening-supply", "hex": site.text, "sp": int(amount.value)}))
+func content() -> VBoxContainer:
+	return _details
+
+
+func add_row(title: String) -> HBoxContainer:
+	return _row(title)
+
+
+func add_options(row: Container, values: Array, initial := "") -> OptionButton:
+	return _options(row, values, initial)
+
+
+func add_button(row: Container, title: String, apply: Callable) -> Button:
+	return _button(row, title, apply)
+
+
+func send_action(action: Dictionary) -> void:
+	_send(action)
 
 
 func _row(title: String) -> HBoxContainer:
