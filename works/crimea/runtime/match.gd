@@ -17,6 +17,11 @@ const ActionSupport := preload("res://scripts/rules/series/actions/action_suppor
 const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
+const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
+const StandardPhaseActions := preload("res://scripts/rules/series/standard_phase_actions.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
+const StandardProfiles := preload("res://scripts/rules/series/standard_profiles.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
@@ -48,32 +53,36 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
-	match str(state.kind):
-		"setup":
-			return _setup(state, side, action, game)
-		"opening-first":
-			if action.type == "choose-opening-first":
-				return Turn.choose_opening_first(state, side, str(action.get("choice", "")))
-		"playing":
+	if str(state.kind) == "setup":
+		return _setup(state, side, action, game)
+	if str(state.kind) == "opening-first":
+		if action.type == "choose-opening-first":
+			return Turn.choose_opening_first(state, side, str(action.get("choice", "")))
+		return Result.failure("crimea:command", "当前窗口不能执行该命令")
+	if str(state.kind) != "playing":
+		return Result.failure("crimea:command", "当前窗口不能执行该命令")
+	StandardPhaseState.sync_cursor(state)
+	var phase: String = state.cursor.phase
+	if phase == Phase.SUPPLY:
+		return _apply_supply(state, side, action, game)
+	if action.type == "move-ground":
+		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
+			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase)
+		if not planned.ok:
+			return planned
+		ActionSupport.apply_patch_to_work(state, planned.value.patch)
+		return Result.success(state)
+	if StandardPhaseActions.handles(str(action.type)):
+		return StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
+	if action.type == "complete-phase":
+		if phase == Phase.MOVEMENT:
+			var finished := Movement.finish(state, side)
+			if not finished.ok:
+				return finished
 			if state.cursor.phase == Phase.SUPPLY:
-				return _apply_supply(state, side, action, game)
-			if state.cursor.phase == Phase.MOVEMENT:
-				if action.type == "move-ground":
-					var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
-						MapData.normalize_hex(str(action.get("target", ""))), _board(game))
-					if not planned.ok:
-						return planned
-					ActionSupport.apply_patch_to_work(state, planned.value.patch)
-					return Result.success(state)
-				if action.type == "complete-phase":
-					var finished := Movement.finish(state, side)
-					if not finished.ok:
-						return finished
-					if state.cursor.phase == Phase.SUPPLY:
-						return SupplyPhase.open(state, side, _supply_options(state, side, game))
-					return Result.success(state)
-			if action.type == "complete-phase":
-				return _complete_phase(state, side, game)
+				return SupplyPhase.open(state, side, _supply_options(state, side, game))
+			return Result.success(state)
+		return _complete_phase(state, side, game)
 	return Result.failure("crimea:command", "当前窗口不能执行该命令")
 
 
@@ -144,20 +153,132 @@ static func _friendly_setup(state: Dictionary, side: String, hex: String) -> boo
 
 static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var phase: String = state.cursor.phase
-	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT]:
-		return Result.failure("crimea:phase-unwired", "该阶段的命令尚未装配")
 	if phase == Phase.REINFORCEMENT and (not Catalog.arrivals_for(game.scenario, state.date, side).is_empty()
 			or not game.scenario.setup.meta.get("no_additional_sp", false)
 			or not game.scenario.setup.meta.get("no_replacements", false)):
 		return Result.failure("crimea:arrivals-open", "须结算本方到达与补员")
-	var next := Turn.advance(state.cursor, side)
-	if not next.ok:
-		return next
-	state.cursor = next.value.cursor
-	if state.cursor.phase == Phase.MOVEMENT:
-		state.cursor["turn"] = state.turn
-		state["movementFreeFuel"] = state.turn == 1 and side == "axis" and game.runtime.axisFreeMovementFuel
+	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
+			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
+		return Result.failure("crimea:phase", "当前阶段不能收口")
+	var finished := StandardPhaseState.finish_phase(state, side, {
+		"onTurnEnd": func(_s: Dictionary) -> Dictionary: return Result.success(null),
+		"onPhase": func(s: Dictionary, _previous: String) -> Dictionary:
+			if str(s.cursor.get("phase", "")) == Phase.MOVEMENT:
+				s["movementFreeFuel"] = int(s.get("turn", 1)) == 1 \
+					and str(s.cursor.get("phasing", "")) == "axis" and game.runtime.axisFreeMovementFuel
+			return Result.success(null),
+	})
+	if not finished.ok:
+		return finished
 	return Result.success(state)
+
+
+## 通规动作上下文：只注入作品盘面/单位定义/补给来源；动作判定全部走 L1。
+static func _standard_context(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var definitions := _standard_definitions(game)
+	var bounds: Dictionary = game.runtime.groundBounds
+	var area: Array = []
+	var cells := {}
+	for raw_hex: Variant in game.map.hexes:
+		var hex := str(raw_hex)
+		var cell: Dictionary = game.map.hexes[raw_hex]
+		if not cell.get("on_map", false) or int(cell.get("col", 0)) < int(bounds.minCol) \
+				or int(cell.get("print_row", 0)) > int(bounds.maxRow) \
+				or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+			continue
+		area.append(hex)
+		var terrains: Array = cell.get("terrains_present", [])
+		if terrains.is_empty():
+			terrains = [str(cell.get("terrain", "Open"))]
+		cells[hex] = {"terrainsPresent": terrains, "terrain": str(cell.get("terrain", "Open"))}
+	var normalize := func(id: String, piece: Dictionary) -> Dictionary:
+		var unit := _supply_unit(game, id, piece)
+		var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
+		return StandardProfiles.unit(unit, def)
+	var state_for_actions := StandardContext.combat_state(state, normalize)
+	var network_cache := {}
+	var payment_sources := func(unit: Dictionary, _amount: int = 1, _purpose: String = "combat") -> Array:
+		var who := str(unit.get("side", ""))
+		if not network_cache.has(who):
+			network_cache[who] = _supply_network(state_for_actions, who, game)
+		return _payment_sources(state_for_actions, unit, network_cache[who])
+	var board_ctx := StandardContext.build_board(area, cells, game.map.neighbors,
+		StandardProfiles.features(),
+		func(from: String, to: String) -> Dictionary:
+			var edge := MapData.edge_at(game.map, from, to)
+			if edge.is_empty():
+				return {}
+			if edge.get("lake_edge", false):
+				return {"river": "lake"}
+			if str(edge.get("edge_terrain", "none")) in ["river", "blocked"]:
+				if edge.get("blocked_kind", "") == "lake" or edge.get("lake_edge", false):
+					return {"river": "lake"}
+				if edge.get("edge_terrain", "none") == "river":
+					return {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
+			return {},
+		func(from: String, to: String, mobility: String) -> Variant:
+			var value: Variant = Terrain.dry_movement_cost(game.map, from, to, mobility)
+			if value == null or str(value) == "P":
+				return null
+			if str(value) == "all":
+				return 999.0
+			return float(value) if value is int or value is float or str(value).is_valid_float() else 1.0,
+		func(a: String, b: String) -> int: return _hex_distance(game.map, a, b),
+		func(hex: String, owner: String) -> bool: return _supply_sources(game, owner).has(hex))
+	var unit_stats := func(unit: Dictionary) -> Dictionary:
+		var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
+		var face: Dictionary = (def.get("factors", {}) as Dictionary).get(
+			str(unit.get("mode", "combat")), {})
+		var effect := Modes.ground_mode_effect(StandardContext.mode_state(unit))
+		var can_attack := bool(unit.get("attackCapable", false)) and float(face.get("attack", 0.0)) > 0.0
+		return {"ar": int(round(float(face.get("ar", 0.0)) * float(effect.get("actionRatingFactor", 1.0))
+			+ float(effect.get("actionRatingModifier", 0.0)))), "canAttack": can_attack}
+	return {
+		"state": state_for_actions,
+		"actor": side,
+		"definitions": definitions,
+		"board": board_ctx,
+		"unitStats": unit_stats,
+		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),
+		"paymentSources": payment_sources,
+		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
+		"fortLevel": func(_hex: String) -> int:
+			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
+			return int(hh.get(_hex, 0)),
+		"normalizeHex": func(raw: String) -> String: return MapData.normalize_hex(raw),
+		"canAct": func(unit: Dictionary) -> bool:
+			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(
+				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
+	}
+
+
+static func _standard_definitions(game: Dictionary) -> Dictionary:
+	if game.has("_standardDefinitions"):
+		return game["_standardDefinitions"]
+	var definitions := {}
+	for raw_id: Variant in game.unitDefinitions:
+		var wrapper: Dictionary = game.unitDefinitions[raw_id]
+		var profile: Dictionary = wrapper.get("profile", {}) if wrapper.get("profile") is Dictionary else {}
+		if profile.is_empty():
+			continue
+		definitions[str(raw_id)] = StandardProfiles.definition(profile, {"id": str(raw_id),
+			"category": str(profile.get("combat_category", wrapper.get("category", "")))})
+	game["_standardDefinitions"] = definitions
+	return definitions
+
+
+static func _hex_distance(map: Dictionary, a: String, b: String) -> int:
+	var first := MapData.hex_at(map, a)
+	var second := MapData.hex_at(map, b)
+	if first.is_empty() or second.is_empty():
+		return 999
+	var aq := int(first.get("col", 0))
+	var ar := int(first.get("print_row", first.get("row", 0))) - int(floor(float(aq - 1) / 2.0))
+	var bq := int(second.get("col", 0))
+	var br := int(second.get("print_row", second.get("row", 0))) - int(floor(float(bq - 1) / 2.0))
+	var q := aq - bq
+	var r := ar - br
+	return maxi(maxi(absi(q), absi(r)), absi(q + r))
 
 
 static func _apply_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:

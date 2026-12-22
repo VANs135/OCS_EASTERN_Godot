@@ -11,6 +11,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb(ctx.expect)
 	_crimea(ctx.expect)
 	_smolensk(ctx.expect)
+	_standard_actions(ctx.expect)
 
 
 static func _turn(expect: Callable) -> void:
@@ -123,8 +124,17 @@ static func _tfb(expect: Callable) -> void:
 		"TFB · 断补游击队按断补骰结算并分配步损")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REACTION
 		and session.view().actor == "axis", "TFB · 处理完断补堆叠后补给结束进入反应")
-	expect.call(_send(session, "complete-phase").get("errorCode") == "tfb:phase-unwired",
-		"TFB · 反应及后续阶段仍未装配")
+	var reaction_actor := str(session.view().actor)
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.COMBAT
+		and session.view().actor == Phase.other_side(reaction_actor),
+		"TFB · 反应阶段结束进入战斗，阶段玩家接手")
+	var combat_actor := str(session.view().actor)
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.EXPLOITATION
+		and session.view().actor == combat_actor, "TFB · 战斗阶段结束进入进击")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.CLEANUP,
+		"TFB · 进击阶段结束进入清理")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
+		"TFB · 清理阶段结束交接下一玩家回合")
 
 
 static func _tfb_supply_payment_bridge(expect: Callable, live_state: Dictionary) -> void:
@@ -232,8 +242,16 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 补给阶段由通规网络评估轴心部队并允许结算")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.REACTION
 		and session.view().actor == "soviet", "克里米亚 · 结束补给进入反应")
-	expect.call(_send(session, "complete-phase").get("errorCode") == "crimea:phase-unwired",
-		"克里米亚 · 反应及后续阶段仍未装配")
+	var reaction_actor := str(session.view().actor)
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.COMBAT
+		and session.view().actor == Phase.other_side(reaction_actor),
+		"克里米亚 · 反应阶段结束进入战斗，阶段玩家接手")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.EXPLOITATION,
+		"克里米亚 · 战斗阶段结束进入进击")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.CLEANUP,
+		"克里米亚 · 进击阶段结束进入清理")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
+		"克里米亚 · 清理阶段结束交接下一玩家回合")
 
 
 static func _move_printed(session: RefCounted, ref: String, mobility: String, outside: String,
@@ -289,6 +307,61 @@ static func _smolensk(expect: Callable) -> void:
 		"斯摩棱斯克 · 教学回合依剧本跳过空增援段")
 	expect.call(session.dispatch(request).ok and session.revision() == 1 and session.record().receipts.size() == 1,
 		"斯摩棱斯克 · 重复命令不会推进下一阶段")
+
+
+## 通规标准动作在 TFB 与克里米亚走同一套 L1 规划器（翻面 / 战斗预览）。
+static func _standard_actions(expect: Callable) -> void:
+	for item: Array in [
+		["tfb", preload("res://works/tfb/runtime/match.gd"), "05-partisan-army", "TFB"],
+		["crimea", preload("res://works/crimea/runtime/match.gd"), "03-eviction-notice", "克里米亚"],
+	]:
+		var adapter: GDScript = item[1]
+		var opened: Dictionary = adapter.open(item[2], 1977)
+		expect.call(opened.ok, "%s · 通规动作测试可装配剧本" % str(item[3]))
+		if not opened.ok:
+			continue
+		var game: Dictionary = opened.value
+		var state: Dictionary = game.record.state
+		state["kind"] = "playing"
+		state["cursor"] = Phase.player_turn_start("axis")
+		state["cursor"]["phase"] = Phase.MOVEMENT
+		var board: Dictionary = adapter._board(game)
+		var by_side := {"axis": [], "soviet": []}
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("hex", "")) != "" and unit.get("combat", false) \
+					and unit.get("attackCapable", false):
+				(by_side[str(unit.get("side", ""))] as Array).append(str(raw_id))
+		expect.call(not by_side.axis.is_empty() and not by_side.soviet.is_empty(),
+			"%s · 盘上有可参战单位" % str(item[3]))
+		if by_side.axis.is_empty() or by_side.soviet.is_empty():
+			continue
+		var attacker: Dictionary = state.units[by_side.axis[0]]
+		var defender: Dictionary = state.units[by_side.soviet[0]]
+		var target := ""
+		for raw_neighbor: Variant in board.neighbors.get(str(attacker.hex), []):
+			var neighbor := str(raw_neighbor)
+			if board.inPlay.call(neighbor):
+				target = neighbor
+				break
+		expect.call(target != "", "%s · 可找到攻方相邻格" % str(item[3]))
+		if target == "":
+			continue
+		defender["hex"] = target
+		if defender.has("location"):
+			defender["location"] = {"kind": "hex", "hex": target}
+		var flip: Dictionary = adapter.apply(state, "axis",
+			{"type": "flip-mode", "unitId": str(attacker.id)}, game)
+		expect.call(flip.ok, "%s · 移动阶段翻面走通规翻面动作 %s" % [str(item[3]),
+			flip.get("errorMessage", "")])
+		attacker["mode"] = "combat"
+		attacker["moveMode"] = false
+		state.cursor["phase"] = Phase.COMBAT
+		var preview: Dictionary = adapter.apply(state, "axis",
+			{"type": "combat-preview", "ids": [str(attacker.id)], "hex": target}, game)
+		expect.call(preview.ok and state.get("combatPreview", {}).get("attack", 0) > 0,
+			"%s · 战斗预览走通规战斗规划器并写入窗口摘要 %s" % [str(item[3]),
+			preview.get("errorMessage", "")])
 
 
 static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:

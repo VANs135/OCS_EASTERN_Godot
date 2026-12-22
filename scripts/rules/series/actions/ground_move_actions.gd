@@ -11,8 +11,10 @@ const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
-static func plan_move(state: Dictionary, side: String, unit_id: String, target: String, board: Dictionary) -> Dictionary:
-	var reach := Movement.plan(state, side, unit_id, board)
+static func plan_move(state: Dictionary, side: String, unit_id: String, target: String, board: Dictionary,
+		phase: String = "") -> Dictionary:
+	var reach := Movement.plan(state, side, unit_id, board,
+		phase if phase != "" else str(state.get("cursor", {}).get("phase", "movement")))
 	if not reach.ok:
 		return reach
 	var paths: Dictionary = reach.value.get("paths", {})

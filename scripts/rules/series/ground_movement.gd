@@ -14,13 +14,14 @@ const Stacking := preload("res://scripts/rules/series/stacking.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
-static func available(state: Dictionary, side: String, unit: Dictionary) -> bool:
-	return state.get("kind") == "playing" and Turn.actor(state) == side and state.cursor.phase == Phase.MOVEMENT \
+static func available(state: Dictionary, side: String, unit: Dictionary,
+		phase: String = Phase.MOVEMENT) -> bool:
+	return state.get("kind") == "playing" and Turn.actor(state) == side and state.cursor.phase == phase \
 		and unit.get("side") == side and unit.get("movementSupported", true) and unit.get("combat", false) \
 		and UnitModel.MOBILITIES.has(UnitModel.normalize_mobility(unit.get("mobility", ""))) \
-		and Activity.can_move(unit, Phase.MOVEMENT) \
+		and Activity.can_move(unit, phase) \
 		and (not Modes.has_reserve_marker(unit) or unit.get("released", false)) \
-		and Activity.allowance(unit, Phase.MOVEMENT) > 0.0 and not Activity.activity(state).spent.has(unit.id)
+		and Activity.allowance(unit, phase) > 0.0 and not Activity.activity(state).spent.has(unit.id)
 
 
 ## 4.5b：账内格仍在敌方 ZOC 内时，最后一名友方战斗单位不能再消耗 MP（抵消要靠它顶着，
@@ -32,9 +33,10 @@ static func negation_error(state: Dictionary, side: String, id: String, board: D
 	return ""
 
 
-static func plan(state: Dictionary, side: String, id: String, board: Dictionary) -> Dictionary:
+static func plan(state: Dictionary, side: String, id: String, board: Dictionary,
+		phase: String = Phase.MOVEMENT) -> Dictionary:
 	var unit: Dictionary = state.units.get(id, {})
-	if not available(state, side, unit):
+	if not available(state, side, unit, phase):
 		return Result.failure("move:unit", "该算子当前无法执行普通地面移动")
 	var negation := negation_error(state, side, id, board)
 	if negation != "":
@@ -75,7 +77,7 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary)
 		for hex: String in Zoc.enemy_zoc(state.units, side, board.neighbors):
 			raw_zoc[str(hex)] = true
 	var trace_supply: Variant = board.get("traceSupply")
-	var limit := Activity.allowance(unit, Phase.MOVEMENT)
+	var limit := Activity.allowance(unit, phase)
 	var paths := {from: [from]}
 	var best := {from: 0.0}
 	var allowed := func(hex: String) -> bool:

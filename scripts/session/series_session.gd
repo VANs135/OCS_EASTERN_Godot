@@ -77,7 +77,8 @@ func view() -> Dictionary:
 	return {"session": state.workId, "scenarioId": state.scenarioId, "revision": revision(),
 		"actor": side, "phase": state.cursor.phase if state.kind == "playing" else state.kind,
 		"movementUnits": state.units.values().filter(
-			func(unit: Dictionary) -> bool: return Movement.available(state, side, unit)).duplicate(true),
+			func(unit: Dictionary) -> bool: return Movement.available(state, side, unit,
+				str(state.cursor.phase))).duplicate(true),
 		"turn": state.turn, "date": state.date, "state": state.duplicate(true)}
 
 

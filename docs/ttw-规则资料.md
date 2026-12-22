@@ -130,7 +130,7 @@
 
 通规维护布设顺序、首手选择、阶段推进、反应行动方以及玩家回合交接。作品负责判定布设及本阶段义务是否结清，并执行天气、到达、补员和判胜。剧本的固定参数留在对应目录的 JSON 数据中。命令校验修订并留下回执，重发已确认的命令会返回当前局面。 [状态机](../scripts/rules/series/turn_machine.gd) · [会话入口](../scripts/session/series_session.gd) · [会话用例](../tests/cases/series_runtime_cases.gd)
 
-TFB 05 与克里米亚 03 共用菜单中的共享对局入口。玩家可预览目的格、路线和移动力，确认后实盘落位并留下回执；补给阶段由通规 `supply_phase_state.gd` 桥接 L1 补给动作，共享操作面板只消费运行时汇总，完成结算后停在反应阶段。通规核对行动方、敌占、卡车进入未抵消敌控区后的停步、最小移动及阶段末堆叠。作品提供地形代价、边界和专属许可。 [普通地面移动](../scripts/rules/series/ground_movement.gd) · [共享对局入口](../scripts/view/series_match.tscn) · [补给状态桥](../scripts/rules/series/supply_phase_state.gd) · [OCS 移动规则](https://mmpgamers.com/support/gamersarchive/ocs/OCS_Rulesv4.3.pdf#page=12) · [TFB 发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Scenarios.pdf#page=25) · [克里米亚发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Playbook.pdf#page=5)
+TFB 05 与克里米亚 03 共用菜单中的共享对局入口。玩家可预览目的格、路线和移动力，确认后实盘落位并留下回执；补给阶段由通规 `supply_phase_state.gd` 桥接 L1 补给动作，共享操作面板只消费运行时汇总；反应/战斗/进击/清理与翻面、预备释放、战斗预览/掷骰/结算/撤退/推进、炮击、突袭均由 `standard_phase_actions.gd` 调度 L1 规划器完成并交接下一玩家。通规核对行动方、敌占、卡车进入未抵消敌控区后的停步、最小移动及阶段末堆叠。作品提供地形代价、边界和专属许可。 [普通地面移动](../scripts/rules/series/ground_movement.gd) · [共享对局入口](../scripts/view/series_match.tscn) · [补给状态桥](../scripts/rules/series/supply_phase_state.gd) · [通规阶段动作](../scripts/rules/series/standard_phase_actions.gd) · [OCS 移动规则](https://mmpgamers.com/support/gamersarchive/ocs/OCS_Rulesv4.3.pdf#page=12) · [TFB 发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/TFB_Scenarios.pdf#page=25) · [克里米亚发行方剧本册](https://mmpgamers.com/support/gamersarchive/ocs/CRM_Playbook.pdf#page=5)
 
 ### 联动剧本
 

@@ -1,5 +1,6 @@
 extends RefCounted
 
+## 条款：§12.0 补给阶段。
 ## 通规补给阶段状态桥：把 L1 `SupplyActions` 接到扁平作品状态。
 ## 作品只经 options 提供网络、付款来源、单位归一化与定义；本文件不认作品名、不判专规。
 ## 文件放在通规运行层而非 actions/ 规划器目录：规划器只产 patch，这里负责把 patch 落盘。

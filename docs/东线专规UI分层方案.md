@@ -251,3 +251,10 @@ UiView.modules.<module_id>:
   - TFB `works/tfb/runtime/match.gd` 与克里米亚 `works/crimea/runtime/match.gd` 接入补给阶段：移动结束进入首个补给阶段、处理断补组/付款/步损/储备恢复/就地取给并收口进入 reaction；TFB 按 3.3a 区分普通 HQ 投送范围（正面印值）与方面军 HQ 10 格指挥半径（方面军 HQ 不入普通投送、不参与断补评估），克里米亚按 34 列轨距、道路/铁路桥与补给源/图上锚点构建追溯网络。后续阶段仍返回 `phase-unwired`。
   - 共享 UI `scripts/view/series_match.gd` 新增 `_supply_controls(view)` 并接入 `PhaseNames.SUPPLY`，只消费 `view.state.supplySummary`，不判规则、不含作品名；摘要为空时不生成控件。
   - 验证：`check_series_runtime.gd` 112/112、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`run_current_regression.gd` 472/472；`check-series-ui`（12 文件）、`check-work-ui`（35 文件）、`check-entry-gate`、`check-scenarios`、`check-actions`（22 个规划器）、`check-master-discipline`、`check-judgements`（296 条零引用全在白名单）全部通过。全量 `tests/runner.gd` 未在本轮重跑。
+- 2026-12-22：把 TFB/克里米亚剩余通规阶段全部接入共享 L1：
+  - 新增通规 L1 模块：`standard_profiles.gd`（作品算子档案归一为标准 factors/classes/antiTank/bracketed/mobilityByFace 与标准 OCS v4.3 地形战斗列）、`standard_phase_state.gd`（cursor 与 phase/phasing 同步、阶段收口与回合交接、统一清阶段字段）、`standard_context.gd`（构造通规动作上下文、盘面/地形表/轰炸表适配）、`standard_phase_actions.gd`（调度 flip-mode / reserve-release / combat-preview/choose-terrain/roll/overrun-roll/settle/retreat/advance / barrage-preview/fire/allocate）。
+  - `ground_movement.gd` 与 `ground_move_actions.gd` 支持传入 phase；反应/进击阶段移动走同一通规移动判定，不复制规则。
+  - TFB 与克里米亚 `runtime/match.gd` 接入 `REACTION / COMBAT / EXPLOITATION / CLEANUP` 阶段收口与阶段玩家交接，标准动作全部经 `StandardPhaseActions` 走 L1，不新增作品专属规则实现；`series_session.view()` 的 `movementUnits` 按当前阶段过滤。
+  - 共享 UI `scripts/view/series_match.gd` 补齐通规阶段控件：移动阶段开拔前翻面/预备释放；反应/战斗/进击阶段战斗预览、攻方补给源选择、掷骰、战果选项损结算、撤退路线选择、战后推进/放弃、炮击预览/开火、炮击延迟损失分配；清理阶段收口；各阶段结束按钮按阶段文案显示。共享 UI 仍不认作品名、不判专规。
+  - 用例：`series_runtime_cases.gd` 增加 TFB 与克里米亚全阶段推进断言，以及翻面/战斗预览走通规 L1 的断言（`check_series_runtime.gd` 128/128）。
+  - 验证：`check_series_runtime.gd` 128/128、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28、`check-layers.ps1` 通过。
