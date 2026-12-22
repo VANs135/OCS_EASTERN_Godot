@@ -20,6 +20,7 @@ const AirMissionActions := preload("res://scripts/rules/series/actions/air_missi
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
 const TransportPointsActions := preload("res://scripts/rules/series/actions/transport_points_actions.gd")
+const BreakdownActions := preload("res://scripts/rules/series/actions/breakdown_actions.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 
@@ -32,6 +33,7 @@ static func handles(action_type: String) -> bool:
 		"airbase-work", "hedgehog-work", "dump-blow", "fuel-unit",
 		"air-mission", "consolidate",
 		"transport-load", "transport-unload", "transport-merge", "transport-split",
+		"breakdown-create", "breakdown-absorb",
 	]
 
 
@@ -42,6 +44,9 @@ static func apply(state: Dictionary, side: String, action: Dictionary, context: 
 		return Result.failure("series:phase-action", refusal)
 	if cmd == "air-mission":
 		return _apply_air_mission(state, side, action, context)
+	var retreat_unit_id := ""
+	if cmd == "combat-retreat" and state.get("pending") is Dictionary:
+		retreat_unit_id = str((state["pending"] as Dictionary).get("unitId", ""))
 	var planned := _plan(state, side, cmd, action, context)
 	if not planned.ok:
 		return planned
@@ -49,7 +54,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, context: 
 	if value is Dictionary and (value as Dictionary).get("patch") is Dictionary:
 		var patch: Dictionary = (value as Dictionary)["patch"]
 		_apply_patch_to_work(state, patch)
-		_after_apply(state, cmd, value, patch)
+		_after_apply(state, cmd, value, patch, side, action, retreat_unit_id)
 		return Result.success(state)
 	if planned.ok and value is Dictionary:
 		if cmd in ["combat-preview", "combat-choose-terrain"]:
@@ -342,6 +347,13 @@ static func _plan(state: Dictionary, side: String, cmd: String, action: Dictiona
 			return TransportPointsActions.plan_merge(ctx, str(action.get("unitId", "")))
 		"transport-split":
 			return TransportPointsActions.plan_split(ctx, str(action.get("unitId", "")))
+		"breakdown-create":
+			return _plan_breakdown_create(ctx, side, action)
+		"breakdown-absorb":
+			if not _breakdown_phase_end_open(ctx.state):
+				return Result.failure("action:breakdown-timing", "20.0d：只有阶段结束时才能吸收拆分单位")
+			return BreakdownActions.plan_absorb(ctx, str(action.get("parentId", action.get("unitId", ""))),
+				str(action.get("breakdownId", "")), "segmentEnd")
 		"air-mission":
 			return AirMissionActions.plan(ctx, str(action.get("kind", "")),
 				action.get("aircraftIds", action.get("ids", [])), _hex(action, context))
@@ -357,7 +369,7 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 	_ensure_common_context(ctx)
 	var current: Dictionary = ctx.state
 	var out := {"airRefit": [], "airdropPlans": [], "dumpBlows": [], "work": [], "fuelUnits": [],
-		"airMissions": [], "consolidations": [], "transports": []}
+		"airMissions": [], "consolidations": [], "transports": [], "breakdowns": []}
 	if str(current.get("phase", "")) == "aircraft-refit":
 		var bases: Variant = current.get("airBases", [])
 		if bases is Array:
@@ -458,7 +470,143 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 			out.consolidations.append(row)
 	if str(current.get("phase", "")) == "movement" and str(current.get("phasing", "")) == side:
 		out.transports = _transport_options(ctx, side)
+	out.breakdowns = _breakdown_options(ctx, side)
 	return out
+
+
+## 共享 UI 的拆分/吸收菜单（§20.0）：创建与吸收分开列出，只由 L1 规划器判定合法性。
+static func _breakdown_options(ctx: Dictionary, side: String) -> Array:
+	var current: Dictionary = ctx.state
+	var out: Array = []
+	var phase := str(current.get("phase", ""))
+	var window: Dictionary = current.get("breakdownWindow", {}) \
+		if current.get("breakdownWindow") is Dictionary else {}
+	var window_phase := str(window.get("phase", phase))
+	var phase_end := str(window.get("timing", "")) == "segmentEnd" and window_phase == phase
+	var timing := ""
+	var owner_side := side
+	if not phase_end:
+		if phase == "movement" and str(current.get("phasing", "")) == side:
+			timing = "startMove"
+		elif str(window.get("timing", "")) in ["advanceAfterCombat", "retreatAfterCombat"] \
+				and window_phase == phase:
+			timing = str(window.get("timing", ""))
+			owner_side = str(window.get("side", side))
+	if timing != "":
+		var eligible: Array = window.get("eligible", []) if window.get("eligible") is Array else []
+		var ids: Array = (current.get("units", {}) as Dictionary).keys()
+		ids.sort()
+		var spent: Dictionary = current.get("spent", {}) if current.get("spent") is Dictionary else {}
+		for raw_id: Variant in ids:
+			var unit_id := str(raw_id)
+			var unit: Dictionary = (current.get("units", {}) as Dictionary)[raw_id]
+			if str(unit.get("side", "")) != owner_side or str(unit.get("kind", "")) != "ground" \
+					or not bool(unit.get("combat", true)) or str(unit.get("hex", "")) == "" \
+					or int(unit.get("steps", 0)) < 2:
+				continue
+			if timing == "startMove" and (spent.has(unit_id) or float(spent.get(unit_id, 0.0)) > 0.0):
+				continue
+			if timing != "startMove" and not eligible.is_empty() and not eligible.has(unit_id):
+				continue
+			var probe := ctx.duplicate()
+			probe["breakdownActor"] = owner_side
+			var planned := BreakdownActions.plan_create(probe, unit_id, timing)
+			if not planned.ok:
+				continue
+			var title := "开始移动拆分" if timing == "startMove" else (
+				"战后推进拆分" if timing == "advanceAfterCombat" else "战后撤退拆分")
+			out.append({"label": "%s · %s @ %s" % [title, str(unit.get("name", unit_id)),
+				str(unit.get("hex", ""))], "action": {"type": "breakdown-create", "unitId": unit_id,
+				"timing": timing}})
+	if not phase_end:
+		return out
+	var due := BreakdownActions.absorb_due(ctx, "")
+	var names := {}
+	for raw_unit: Variant in (current.get("units", {}) as Dictionary).values():
+		if raw_unit is Dictionary:
+			names[str((raw_unit as Dictionary).get("id", ""))] = str(
+				(raw_unit as Dictionary).get("name", (raw_unit as Dictionary).get("id", "")))
+	for raw_due: Variant in due:
+		if not raw_due is Dictionary:
+			continue
+		var row: Dictionary = raw_due
+		var parent_id := str(row.get("parent", ""))
+		var parent_hex := str((current.get("units", {}) as Dictionary).get(parent_id, {}).get("hex", ""))
+		for raw_child: Variant in row.get("breakdowns", []):
+			var child_id := str(raw_child)
+			out.append({"label": "阶段末吸收 · %s @ %s ← %s" % [
+				str(names.get(parent_id, parent_id)), parent_hex, str(names.get(child_id, child_id))],
+				"action": {"type": "breakdown-absorb", "parentId": parent_id,
+				"breakdownId": child_id, "timing": "segmentEnd"}})
+	return out
+
+
+## 阶段收口前必须处理的 20.0d 吸收清单（双方）；作品层在 complete-phase 前调用。
+static func breakdown_absorb_due(state: Dictionary, side: String, context: Dictionary) -> Array:
+	var ctx := _action_context(state, side, context)
+	return BreakdownActions.absorb_due(ctx, "")
+
+
+## 20.0d：尝试收口时若存在待吸收拆分单位，打开阶段末吸收窗口并返回清单。
+## 未吸收前作品层拒绝 complete-phase；吸收完毕后再次收口会关闭窗口。
+static func begin_breakdown_phase_end(state: Dictionary, side: String, context: Dictionary) -> Array:
+	var due := breakdown_absorb_due(state, side, context)
+	var phase := str(state.get("phase", state.get("cursor", {}).get("phase", "")))
+	if due.is_empty():
+		var raw: Variant = state.get("breakdownWindow", {})
+		if raw is Dictionary and str((raw as Dictionary).get("timing", "")) == "segmentEnd":
+			state.erase("breakdownWindow")
+		return []
+	state["breakdownWindow"] = {"timing": "segmentEnd", "side": side, "eligible": [], "phase": phase}
+	return due
+
+
+static func _breakdown_phase_end_open(state: Dictionary) -> bool:
+	var raw: Variant = state.get("breakdownWindow", {})
+	if not raw is Dictionary:
+		return false
+	var window: Dictionary = raw
+	var phase := str(state.get("phase", state.get("cursor", {}).get("phase", "")))
+	return str(window.get("timing", "")) == "segmentEnd" and str(window.get("phase", phase)) == phase
+
+
+static func _plan_breakdown_create(ctx: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	var current: Dictionary = ctx.state
+	var timing := str(action.get("timing", "startMove"))
+	var unit_id := str(action.get("unitId", action.get("parentId", "")))
+	var phase := str(current.get("phase", ""))
+	if _breakdown_phase_end_open(current):
+		return Result.failure("action:breakdown-phase-end", "20.0d：阶段收尾中只能吸收拆分单位")
+	if timing == "startMove":
+		if phase != "movement" or str(current.get("phasing", "")) != side:
+			return Result.failure("action:breakdown-timing", "20.0a：开始移动时的拆分只能在移动阶段、本方开始移动前")
+		var spent: Dictionary = current.get("spent", {}) if current.get("spent") is Dictionary else {}
+		if spent.has(unit_id) or float(spent.get(unit_id, 0.0)) > 0.0:
+			return Result.failure("action:breakdown-spent", "20.0a：单位已开始移动，不能再拆分")
+	else:
+		var window: Dictionary = current.get("breakdownWindow", {}) \
+			if current.get("breakdownWindow") is Dictionary else {}
+		if str(window.get("timing", "")) != timing:
+			return Result.failure("action:breakdown-window", "20.0a：当前不在战后推进/撤退拆分窗口")
+		if str(window.get("phase", phase)) != phase:
+			return Result.failure("action:breakdown-window", "20.0a：战后拆分窗口不属于当前阶段")
+		var eligible: Array = window.get("eligible", []) if window.get("eligible") is Array else []
+		if not eligible.is_empty() and not eligible.has(unit_id):
+			return Result.failure("action:breakdown-window", "20.0a：该单位不在当前拆分窗口")
+		if phase not in ["combat", "exploitation"]:
+			return Result.failure("action:breakdown-timing", "20.0a：战后拆分只能在战斗/进击阶段进行")
+		var window_unit: Dictionary = (current.get("units", {}) as Dictionary).get(unit_id, {}) \
+			if current.get("units", {}) is Dictionary else {}
+		if str(window_unit.get("side", "")) != str(window.get("side", "")):
+			return Result.failure("action:breakdown-window", "20.0a：该单位不属于当前拆分窗口")
+	var probe := ctx.duplicate()
+	var probe_actor := side
+	if timing != "startMove":
+		var window_raw: Variant = current.get("breakdownWindow", {})
+		if window_raw is Dictionary:
+			probe_actor = str((window_raw as Dictionary).get("side", side))
+	probe["breakdownActor"] = probe_actor
+	return BreakdownActions.plan_create(probe, unit_id, timing)
 
 
 ## 共享 UI 的运输点菜单（§13.2c/f）：只列 L1 规划器判定可执行的装载/卸载/合并/拆分。
@@ -704,7 +852,8 @@ static func _roll(ctx: Dictionary, cmd: String, action: Dictionary, context: Dic
 	return planned
 
 
-static func _after_apply(state: Dictionary, cmd: String, value: Dictionary, _patch: Dictionary) -> void:
+static func _after_apply(state: Dictionary, cmd: String, value: Dictionary, _patch: Dictionary,
+		side: String = "", action: Dictionary = {}, retreat_unit_id: String = "") -> void:
 	if cmd in ["flip-mode", "reserve-release"]:
 		var unit_id := str(value.get("unitId", ""))
 		if unit_id != "" and state.get("units", {}).has(unit_id):
@@ -713,6 +862,33 @@ static func _after_apply(state: Dictionary, cmd: String, value: Dictionary, _pat
 		state.erase("combatPreview")
 	elif cmd == "barrage-allocate" or cmd == "barrage-losses":
 		pass
+	if cmd in ["breakdown-create", "breakdown-absorb"]:
+		return
+	if cmd == "combat-advance":
+		var ids: Array = action.get("ids", []) if action.get("ids") is Array else []
+		if not ids.is_empty():
+			var current_phase := str(state.get("phase", state.get("cursor", {}).get("phase", "")))
+			state["breakdownWindow"] = {"timing": "advanceAfterCombat", "side": side,
+				"eligible": ids.duplicate(), "phase": current_phase}
+		else:
+			state.erase("breakdownWindow")
+		return
+	if cmd == "combat-retreat" and retreat_unit_id != "" \
+			and (state.get("units", {}) as Dictionary).has(retreat_unit_id):
+		var unit: Dictionary = state.units[retreat_unit_id]
+		var owner := str(unit.get("side", side))
+		var eligible: Array = []
+		var previous: Variant = state.get("breakdownWindow", {})
+		if previous is Dictionary and str((previous as Dictionary).get("timing", "")) == "retreatAfterCombat" \
+				and str((previous as Dictionary).get("side", "")) == owner:
+			eligible = ((previous as Dictionary).get("eligible", []) as Array).duplicate()
+		if not eligible.has(retreat_unit_id):
+			eligible.append(retreat_unit_id)
+		var current_phase2 := str(state.get("phase", state.get("cursor", {}).get("phase", "")))
+		state["breakdownWindow"] = {"timing": "retreatAfterCombat", "side": owner,
+			"eligible": eligible, "phase": current_phase2}
+		return
+	state.erase("breakdownWindow")
 
 
 static func _hex(action: Dictionary, context: Dictionary) -> String:

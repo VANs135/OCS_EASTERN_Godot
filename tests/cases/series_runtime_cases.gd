@@ -5,14 +5,20 @@ const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	_turn(ctx.expect)
 	_tfb(ctx.expect)
+	_tfb_alert_return(ctx.expect)
+	_tfb_air_army_markers(ctx.expect)
 	_tfb_air_flak(ctx.expect)
 	_tfb_reinforce_dg_hq(ctx.expect)
 	_crimea(ctx.expect)
+	_crimea_breakdown(ctx.expect)
+	_crimea_breakdown_window(ctx.expect)
+	_crimea_transport_rail(ctx.expect)
 	_turn_end_advance(ctx.expect)
 	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
@@ -405,6 +411,320 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 进击阶段结束进入清理")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
 		"克里米亚 · 清理阶段结束交接下一玩家回合")
+
+
+static func _tfb_alert_return(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var opened: Dictionary = adapter.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · Alert 回池场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state["cursor"] = Phase.player_turn_start("axis")
+	state["cursor"]["phase"] = Phase.REINFORCEMENT
+	var draws: Array = state.get("openingAlertDraws", [])
+	expect.call(draws.size() == 1, "TFB · 初设固定格 Alert 已抽取一枚")
+	if draws.is_empty():
+		return
+	var unit_id := str((draws[0] as Dictionary).get("unitId", ""))
+	expect.call(state.units.has(unit_id), "TFB · 初设 Alert 单位在盘")
+	if not state.units.has(unit_id):
+		return
+	var unit: Dictionary = state.units[unit_id]
+	var ref := str(unit.get("ref", ""))
+	var pool_name := ""
+	var pools: Dictionary = state.get("alertPools", {}) if state.get("alertPools") is Dictionary else {}
+	for raw_pool: Variant in pools.keys():
+		var counts: Variant = pools[raw_pool]
+		if counts is Dictionary and (counts as Dictionary).has(ref):
+			pool_name = str(raw_pool)
+			break
+	expect.call(pool_name != "", "TFB · 可定位该 Alert 单位所属算子池")
+	if pool_name == "":
+		return
+	var before := int((pools[pool_name] as Dictionary)[ref])
+	if not state.get("deadPile") is Array:
+		state["deadPile"] = []
+	(state.deadPile as Array).append(unit.duplicate(true))
+	state.units.erase(unit_id)
+	var hqs: Array = state.get("axisReinforcementHqs", [])
+	var hq := str(hqs[0]) if not hqs.is_empty() else ""
+	expect.call(hq != "", "TFB · 轴心增援存在合法 HQ 落点")
+	if hq == "":
+		return
+	var first: Dictionary = adapter.apply(state, "axis", {"type": "tfb-reinforce-sp", "hex": hq, "sp": 1}, game)
+	expect.call(first.ok and int(state.alertPools[pool_name][ref]) == before + 1
+		and int(state.get("alertReturned", 0)) == 1,
+		"TFB · 2.4c 被消灭的 Alert 单位回到原算子池")
+	var second: Dictionary = adapter.apply(state, "axis", {"type": "tfb-reinforce-sp", "hex": hq, "sp": 1}, game)
+	expect.call(second.ok and int(state.alertPools[pool_name][ref]) == before + 1
+		and int(state.get("alertReturned", 0)) == 1,
+		"TFB · 同一条死亡记录不会重复回池")
+
+
+static func _crimea_breakdown(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/crimea/runtime/match.gd")
+	var opened: Dictionary = adapter.open("03-eviction-notice", 1977)
+	expect.call(opened.ok, "克里米亚 · 03 拆分池场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state.cursor = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.MOVEMENT
+	var pools: Dictionary = state.get("breakdownPool", {})
+	expect.call(int((pools.get("axis", {}) as Dictionary).get("crm_0385", 0)) == 6
+		and int((pools.get("axis", {}) as Dictionary).get("crm_0407", 0)) == 2
+		and int((pools.get("axis", {}) as Dictionary).get("crm_0397", 0)) == 2
+		and int((pools.get("soviet", {}) as Dictionary).get("crm_0183", 0)) == 2
+		and int((pools.get("soviet", {}) as Dictionary).get("crm_0184", 0)) == 4,
+		"克里米亚 · 03 初设拆分池按剧本数量落盘")
+	var parent_id := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		if str(adapter._unit_profile(game, unit).get("name", "")) == "Ge 46 Inf Div":
+			parent_id = str(raw_id)
+			break
+	expect.call(parent_id != "", "克里米亚 · 03 可找到德军普通步兵师")
+	if parent_id == "":
+		return
+	var parent: Dictionary = state.units[parent_id]
+	var parent_tpl: Dictionary = adapter._breakdown_template_for(state, game, parent, 4)
+	expect.call(str(parent_tpl.get("definitionId", "")) == "crm_0385"
+		and str(parent_tpl.get("breakdownFamily", "")) == "Ge:regular",
+		"克里米亚 · 德军普通师取德军普通拆分模板")
+	var jager_tpl: Dictionary = adapter._breakdown_template_for(state, game,
+		{"side": "axis", "definitionId": "crm_0254"}, 4)
+	expect.call(str(jager_tpl.get("definitionId", "")) == "crm_0407"
+		and str(jager_tpl.get("breakdownFamily", "")) == "Ge:jager",
+		"克里米亚 · 1.9f 猎兵师只能取猎兵拆分模板")
+	var rum_tpl: Dictionary = adapter._breakdown_template_for(state, game,
+		{"side": "axis", "definitionId": "crm_0367"}, 2)
+	expect.call(str(rum_tpl.get("definitionId", "")) == "crm_0397"
+		and str(rum_tpl.get("breakdownFamily", "")) == "Rum:regular",
+		"克里米亚 · 1.9f 罗军师取罗军拆分模板")
+	var mtn_tpl: Dictionary = adapter._breakdown_template_for(state, game,
+		{"side": "soviet", "definitionId": "crm_0049"}, 3)
+	expect.call(str(mtn_tpl.get("definitionId", "")) == "crm_0183",
+		"克里米亚 · 1.9f 普通山地师取普通同 AR 拆分模板")
+	expect.call(adapter._breakdown_family(adapter._unit_profile_by_id(game, "crm_0171")) == "Sov:guards",
+		"克里米亚 · 1.9f 识别苏近卫算子族")
+	var guard_tpl: Dictionary = adapter._breakdown_template_for(state, game,
+		{"side": "soviet", "definitionId": "crm_0171"}, 3)
+	expect.call(guard_tpl.is_empty(),
+		"克里米亚 · 1.9f 苏近卫拆分算子不与普通拆分池互换")
+	var options: Dictionary = adapter.standard_options(state, "axis", game)
+	var create_action := {}
+	for raw_row: Variant in options.get("breakdowns", []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")).contains("Ge 46 Inf Div"):
+			create_action = ((raw_row as Dictionary).get("action", {}) as Dictionary).duplicate()
+			break
+	expect.call(str(create_action.get("type", "")) == "breakdown-create",
+		"克里米亚 · 移动阶段共享菜单列出开始移动拆分")
+	if create_action.is_empty():
+		return
+	var parent_steps_before := int((adapter._standard_context(state, "axis", game).state.units[parent_id] as Dictionary).get("steps", 0))
+	var created: Dictionary = adapter.apply(state, "axis", create_action, game)
+	expect.call(created.ok
+		and int((state.get("breakdownPool", {}).get("axis", {}) as Dictionary).get("crm_0385", 0)) == 5
+		and int(state.units[parent_id].get("steps", 0)) == parent_steps_before - 1
+		and int(state.units[parent_id].get("stepsLost", 0)) == 1,
+		"克里米亚 · 20.0 拆分扣 1 步并扣减普通拆分池")
+	var child_id := ""
+	for raw_id: Variant in state.units:
+		if str(raw_id).begins_with("breakdown:axis:"):
+			child_id = str(raw_id)
+			break
+	expect.call(child_id != "" and bool(state.units[child_id].get("breakdown", false))
+		and str(state.units[child_id].get("definitionId", "")) == "crm_0385"
+		and int(state.units[child_id].get("steps", 0)) == 1,
+		"克里米亚 · 20.0f 拆分单位落为 1 步独立算子")
+	if child_id == "":
+		return
+	var options2: Dictionary = adapter.standard_options(state, "axis", game)
+	var absorb_action := {}
+	for raw_row: Variant in options2.get("breakdowns", []):
+		if raw_row is Dictionary and str(((raw_row as Dictionary).get("action", {}) as Dictionary).get("type", "")) == "breakdown-absorb":
+			absorb_action = ((raw_row as Dictionary).get("action", {}) as Dictionary).duplicate()
+			break
+	expect.call(absorb_action.is_empty(), "克里米亚 · 20.0d 阶段中途不列吸收行")
+	var early: Dictionary = adapter.apply(state, "axis", {"type": "breakdown-absorb", "parentId": parent_id,
+		"breakdownId": child_id, "timing": "segmentEnd"}, game)
+	expect.call(not early.ok and str(early.get("errorCode", "")) == "action:breakdown-timing",
+		"克里米亚 · 20.0d 阶段中途直接吸收被拒绝")
+	var blocked: Dictionary = adapter.apply(state, "axis", {"type": "complete-phase"}, game)
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "crimea:breakdown-absorb",
+		"克里米亚 · 20.0d 未吸收同格拆分单位前不能结束阶段")
+	var options3: Dictionary = adapter.standard_options(state, "axis", game)
+	for raw_row: Variant in options3.get("breakdowns", []):
+		if raw_row is Dictionary and str(((raw_row as Dictionary).get("action", {}) as Dictionary).get("type", "")) == "breakdown-absorb":
+			absorb_action = ((raw_row as Dictionary).get("action", {}) as Dictionary).duplicate()
+			break
+	expect.call(not absorb_action.is_empty(), "克里米亚 · 20.0d 收口被拒后才打开阶段末吸收窗口并列出吸收行")
+	if absorb_action.is_empty():
+		return
+	var absorbed: Dictionary = adapter.apply(state, "axis", absorb_action, game)
+	expect.call(absorbed.ok
+		and int((state.get("breakdownPool", {}).get("axis", {}) as Dictionary).get("crm_0385", 0)) == 6
+		and int(state.units[parent_id].get("steps", 0)) == parent_steps_before
+		and int(state.units[parent_id].get("stepsLost", 0)) == 0
+		and not state.units.has(child_id),
+		"克里米亚 · 20.0d 吸收拆分单位恢复军力并归还池")
+	var finished: Dictionary = adapter.apply(state, "axis", {"type": "complete-phase"}, game)
+	expect.call(finished.ok and not state.has("breakdownWindow"),
+		"克里米亚 · 吸收完成后阶段可正常收口并关闭吸收窗口")
+
+
+static func _crimea_breakdown_window(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/crimea/runtime/match.gd")
+	var opened: Dictionary = adapter.open("03-eviction-notice", 1977)
+	expect.call(opened.ok, "克里米亚 · 03 场景可装配以核对战后拆分窗口")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state.cursor = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.COMBAT
+	StandardPhaseState.sync_cursor(state)
+	var parent_id := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "axis" \
+				and str(adapter._unit_profile(game, unit).get("name", "")) == "Ge 46 Inf Div":
+			parent_id = str(raw_id)
+			break
+	expect.call(parent_id != "", "克里米亚 · 03 战斗阶段可找到德军普通步兵师")
+	if parent_id == "":
+		return
+	state["breakdownWindow"] = {"timing": "advanceAfterCombat", "side": "axis",
+		"eligible": [parent_id], "phase": Phase.COMBAT}
+	var in_combat: Dictionary = adapter.standard_options(state, "axis", game)
+	var listed := false
+	for raw_row: Variant in in_combat.get("breakdowns", []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")).contains("战后推进拆分") \
+				and str((raw_row as Dictionary).get("label", "")).contains("Ge 46 Inf Div"):
+			listed = true
+			break
+	expect.call(listed, "克里米亚 · 20.0a 战斗阶段战后推进窗口列出拆分")
+	var finished: Dictionary = adapter.apply(state, "axis", {"type": "complete-phase"}, game)
+	expect.call(finished.ok and str(state.cursor.phase) == Phase.EXPLOITATION
+		and not state.has("breakdownWindow"),
+		"克里米亚 · 进入进击阶段时清除战后拆分窗口")
+	var in_exploitation: Dictionary = adapter.standard_options(state, "axis", game)
+	var stale := false
+	for raw_row: Variant in in_exploitation.get("breakdowns", []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")).contains("战后推进拆分"):
+			stale = true
+			break
+	expect.call(not stale, "克里米亚 · 进击阶段不再残留上一阶段战后推进拆分")
+	var late: Dictionary = adapter.apply(state, "axis", {"type": "breakdown-create", "unitId": parent_id,
+		"timing": "advanceAfterCombat"}, game)
+	expect.call(not late.ok and str(late.get("errorCode", "")) == "action:breakdown-window",
+		"克里米亚 · 进击阶段直接提交旧战后推进拆分被拒绝")
+
+
+static func _tfb_air_army_markers(expect: Callable) -> void:
+	var opening: GDScript = preload("res://works/tfb/runtime/opening.gd")
+	var opened: Dictionary = opening.create("01-red-army-resurgent", 1977)
+	expect.call(opened.ok, "TFB · 01 初设可装配以核对空军 HQ 标记")
+	if not opened.ok:
+		return
+	var state: Dictionary = opened.value.record.state
+	var markers: Dictionary = state.get("markers", {}) if state.get("markers") is Dictionary else {}
+	var pending: Array = state.get("pendingMarkerPlacements", []) if state.get("pendingMarkerPlacements") is Array else []
+	expect.call(markers.size() == 3
+		and str((markers.get("01-red-army-resurgent:air-army-hq:18th", {}) as Dictionary).get("hex", "")) == "B34.3"
+		and str((markers.get("01-red-army-resurgent:air-army-hq:16th", {}) as Dictionary).get("hex", "")) == "D19.9"
+		and str((markers.get("01-red-army-resurgent:air-army-hq:1st", {}) as Dictionary).get("hex", "")) == "D29.16",
+		"TFB · 01 印刷格的三枚空军集团军 HQ 标记自动落盘")
+	expect.call(pending.size() == 1
+		and str((pending[0] as Dictionary).get("army", "")) == "3rd"
+		and str((pending[0] as Dictionary).get("placement", "")).contains("任选"),
+		"TFB · 01 第 3 空军集团军 HQ 仅写任选，留给玩家摆放")
+
+
+static func _crimea_transport_rail(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/crimea/runtime/match.gd")
+	var opened: Dictionary = adapter.open("03-eviction-notice", 1977)
+	expect.call(opened.ok, "克里米亚 · 03 可装配以核对运输点与轨距")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state.cursor = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.MOVEMENT
+	var wagons: Array = []
+	var transport_count := 0
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("kind", "")) == "transport":
+			transport_count += 1
+		if str(unit.get("kind", "")) == "transport" and str(unit.get("transportKind", "")) == "wagon":
+			wagons.append(str(raw_id))
+	expect.call(transport_count == 3, "克里米亚 · 03 初设三枚运输点算子全部识别为通规 transport")
+	expect.call(wagons.size() == 2, "克里米亚 · 03 初设两枚 Axis Wagon 识别为 1 点运输点")
+	var options: Dictionary = adapter.standard_options(state, "axis", game)
+	var merged_option := ""
+	for raw_row: Variant in options.get("transports", []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("action", "")) == "transport-merge" \
+				and str((raw_row as Dictionary).get("unitId", "")) == str(wagons[0] if not wagons.is_empty() else ""):
+			merged_option = str((raw_row as Dictionary).get("unitId", ""))
+			break
+	expect.call(merged_option != "", "克里米亚 · 通规移动菜单列出同格运输点合并")
+	if not wagons.is_empty() and merged_option != "":
+		var before_count: int = int(state.units.size())
+		var merged: Dictionary = adapter.apply(state, "axis",
+			{"type": "transport-merge", "unitId": str(wagons[0])}, game)
+		expect.call(merged.ok and state.units.size() == before_count - 1
+			and int(state.units[wagons[0]].get("transportPoints", 0)) == 2,
+			"克里米亚 · 两枚 1 点 Wagon 合并为 2 点")
+		var split: Dictionary = adapter.apply(state, "axis",
+			{"type": "transport-split", "unitId": str(wagons[0])}, game)
+		var new_id := ""
+		for raw_id: Variant in state.units:
+			if str(raw_id) != str(wagons[0]) and str(raw_id) != str(wagons[1]) \
+					and str((state.units[raw_id] as Dictionary).get("transportKind", "")) == "wagon":
+				new_id = str(raw_id)
+				break
+		expect.call(split.ok and new_id != "" and state.units.size() == before_count
+			and int(state.units[wagons[0]].get("transportPoints", 0)) == 1
+			and int(state.units[new_id].get("transportPoints", 0)) == 1
+			and str(state.units[new_id].get("transportKind", "")) == "wagon",
+			"克里米亚 · 2 点 Wagon 拆出 1 点新算子（共享回退无需作品回调）")
+	var defs: Dictionary = adapter._standard_definitions(game)
+	var rr: Dictionary = defs.get("crm_0357", {}) if defs.get("crm_0357") is Dictionary else {}
+	expect.call((rr.get("abilities", []) as Array).has("rail_repair"),
+		"克里米亚 · 铁路修理单位档案映射 13.3f rail_repair 能力")
+	expect.call(adapter._initial_rail_gauge("30.10", "31.10") == "standard"
+		and adapter._initial_rail_gauge("34.10", "35.10") == "broad",
+		"克里米亚 · 03 专规 F34.09 以西标准轨、以东苏军宽轨")
+	var ctx: Dictionary = adapter._standard_context(state, "axis", game)
+	expect.call((ctx.get("railGaugeBySide", {}) as Dictionary).get("axis", "") == "standard"
+		and (ctx.get("railGaugeBySide", {}) as Dictionary).get("soviet", "") == "broad",
+		"克里米亚 · 通规换轨上下文注入双方轨距")
+	# 端到端：轴方铁路修理单位进入苏方宽轨格，经 move-ground 自动写回换轨边与阶段账。
+	for raw_id: Variant in state.units.keys():
+		if str((state.units[raw_id] as Dictionary).get("side", "")) == "soviet":
+			state.units.erase(raw_id)
+	state["movementFreeFuel"] = true
+	state.units["test:rr"] = {"id": "test:rr", "side": "axis", "unitId": "crm_0357",
+		"definitionId": "crm_0357", "ref": "Ge Krim RR Rgt", "hex": "40.11", "mode": "combat",
+		"kind": "ground", "mobility": "wheel", "allowance": 999.0, "combat": true,
+		"attackCapable": true, "reduced": false, "printedRe": 1.0, "stepsLost": 0, "steps": 1}
+	var rail_move: Dictionary = adapter.apply(state, "axis",
+		{"type": "move-ground", "unitId": "test:rr", "target": "41.11"}, game)
+	var converted: Dictionary = state.get("convertedRailEdges", {}) if state.get("convertedRailEdges") is Dictionary else {}
+	expect.call(rail_move.ok and str(state.units["test:rr"].get("hex", "")) == "41.11"
+		and converted.has("40.11|41.11") and converted.has("41.11|42.11")
+		and int((state.get("railConvertedThisPhase", {}) as Dictionary).get("axis", 0)) == 1,
+		"克里米亚 · move-ground 进入苏轨自动换轨并写回阶段账")
 
 
 static func _turn_end_advance(expect: Callable) -> void:

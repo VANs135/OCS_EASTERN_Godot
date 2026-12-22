@@ -48,18 +48,21 @@ static func plan_create(context: Dictionary, parent_id: String, timing: String,
 			var made: Variant = template_cb.call(parent, template_ar)
 			if made is Dictionary:
 				template = made
+	if template.is_empty():
+		return Result.failure("action:breakdown-template", "没有可用的拆分单位模板")
 	var b_child := _facts(context, template, parent)
 	if int(b_child.get("ar", 0)) > int(b_parent.get("ar", 0)):
 		return Result.failure("action:breakdown-ar", "20.0b：只能创建 AR 小于等于母单位的拆分单位")
 	if not _same_state(b_parent, b_child):
 		return Result.failure("action:breakdown-state", "20.0c：拆分单位的标记与模式必须与母单位相同")
-	var pool := _pool_count(context, side, int(b_child.get("ar", 0)))
+	var pool := _pool_count(context, side, int(b_child.get("ar", 0)), template)
 	if pool < amount:
 		return Result.failure("action:breakdown-pool", "20.0g：同国籍拆分单位池不足（%d < %d）" % [pool, amount])
 	var work: Dictionary = state.duplicate(true)
 	var touched := {}
 	var target: Dictionary = Support.unit_by_id(work, parent_id)
 	target["steps"] = int(target.get("steps", 0)) - amount
+	target["stepsLost"] = int(target.get("stepsLost", 0)) + amount
 	if bool(target.get("reduced", false)) and int(target["steps"]) >= int(target.get("printedSteps", target["steps"])):
 		target["reduced"] = false
 	touched[parent_id] = true
@@ -77,7 +80,7 @@ static func plan_create(context: Dictionary, parent_id: String, timing: String,
 	if not work.has("breakdownSerial") or not (work["breakdownSerial"] is Dictionary):
 		work["breakdownSerial"] = {}
 	work["breakdownSerial"][side] = serial
-	_pool_set(work, context, side, int(b_child.get("ar", 0)), pool - amount)
+	_pool_set(work, context, side, int(b_child.get("ar", 0)), pool - amount, template)
 	var patch := Support.patch_from_work(state, work, touched, ["units", "breakdownPool", "breakdownSerial"])
 	patch.logs = ["%s 拆出 %d 个拆分单位（军力 %d → %d）" % [
 		str(parent.get("name", parent_id)), amount, int(parent.get("steps", 0)), int(target["steps"])]]
@@ -132,18 +135,15 @@ static func plan_absorb(context: Dictionary, parent_id: String, breakdown_id: St
 	var child: Dictionary = Support.unit_by_id(work, breakdown_id)
 	var printed := int(parent.get("printedSteps", parent.get("steps", 1)))
 	parent["steps"] = mini(printed, int(parent.get("steps", 0)) + int(child.get("steps", 1)))
+	parent["stepsLost"] = maxi(0, printed - int(parent["steps"]))
 	if int(parent["steps"]) >= printed:
 		parent["reduced"] = false
 	touched[parent_id] = true
 	(work.get("units", {}) as Dictionary).erase(breakdown_id)
 	touched[breakdown_id] = true
-	if not work.has("breakdownPool") or not (work["breakdownPool"] is Dictionary):
-		work["breakdownPool"] = {}
 	var side := str(parent.get("side", ""))
 	var ar := int(_facts(context, child).get("ar", 0))
-	if not (work["breakdownPool"] as Dictionary).has(side):
-		work["breakdownPool"][side] = {}
-	work["breakdownPool"][side][str(ar)] = int(((work["breakdownPool"][side] as Dictionary).get(str(ar), 0))) + 1
+	_pool_set(work, context, side, ar, _pool_count(context, side, ar, child) + 1, child)
 	var patch := Support.patch_from_work(state, work, touched, ["units", "breakdownPool"])
 	patch.logs = ["%s 吸收拆分单位（军力 → %d）" % [str(parent.get("name", parent_id)), int(parent["steps"])]]
 	return Result.success({"patch": patch, "parentSteps": int(parent["steps"])})
@@ -225,15 +225,33 @@ static func _same_state(a: Dictionary, b: Dictionary) -> bool:
 		and str(a.get("mode", "combat")) == str(b.get("mode", "combat"))
 
 
-static func _pool_count(context: Dictionary, side: String, ar: int) -> int:
-	var cb := _callable(context, "breakdownPool")
+static func _pool_key(context: Dictionary, side: String, ar: int, template := {}) -> String:
+	var key_cb := _callable(context, "breakdownPoolKey")
+	if key_cb.is_valid():
+		var picked: Variant = key_cb.call(side, ar, template)
+		if picked != null and str(picked) != "":
+			return str(picked)
+	var explicit := str(template.get("poolKey", ""))
+	if explicit != "":
+		return explicit
+	return str(ar)
+
+
+static func _pool_count(context: Dictionary, side: String, ar: int, template := {}) -> int:
+	var cb := _callable(context, "breakdownPoolFor")
 	if cb.is_valid():
-		return int(cb.call(side, ar))
+		return int(cb.call(side, ar, template))
+	var legacy := _callable(context, "breakdownPool")
+	if legacy.is_valid():
+		return int(legacy.call(side, ar))
 	var state := Support.state_of(context)
 	var pools: Variant = state.get("breakdownPool", {})
 	if pools is Dictionary:
 		var side_pool: Variant = pools.get(side, {})
 		if side_pool is Dictionary:
+			var key := _pool_key(context, side, ar, template)
+			if side_pool.has(key):
+				return int(side_pool[key])
 			if side_pool.has(str(ar)):
 				return int(side_pool[str(ar)])
 			if side_pool.has(ar):
@@ -241,13 +259,14 @@ static func _pool_count(context: Dictionary, side: String, ar: int) -> int:
 	return 0
 
 
-static func _pool_set(work: Dictionary, context: Dictionary, side: String, ar: int, left: int) -> void:
+static func _pool_set(work: Dictionary, context: Dictionary, side: String, ar: int, left: int,
+		template := {}) -> void:
 	if not work.has("breakdownPool") or not (work["breakdownPool"] is Dictionary):
 		work["breakdownPool"] = {}
 	var pools: Dictionary = work["breakdownPool"]
 	if not pools.has(side) or not (pools[side] is Dictionary):
 		pools[side] = {}
-	pools[side][str(ar)] = left
+	pools[side][_pool_key(context, side, ar, template)] = left
 
 
 static func _make_child(template: Dictionary, parent: Dictionary, child_id: String) -> Dictionary:
@@ -265,6 +284,10 @@ static func _make_child(template: Dictionary, parent: Dictionary, child_id: Stri
 	child["combat"] = true
 	child["active"] = true
 	child["dg"] = bool(parent.get("dg", false)) or bool(parent.get("disorganized", false))
+	child["mode"] = str(parent.get("mode", child.get("mode", "combat")))
+	child["reserve"] = bool(parent.get("reserve", false))
+	if parent.has("internalStocks"):
+		child["internalStocks"] = parent["internalStocks"]
 	if not child.has("name"):
 		child["name"] = "拆分单位"
 	child["definitionId"] = str(child.get("definitionId", "Breakdown Rgt"))

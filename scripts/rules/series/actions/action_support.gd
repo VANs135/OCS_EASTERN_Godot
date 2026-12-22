@@ -266,8 +266,28 @@ static func make_transport_point(context: Dictionary, side: String, kind: String
 	var callable: Variant = context.get("makeTransportPoint", null)
 	if callable is Callable and (callable as Callable).is_valid():
 		var value: Variant = (callable as Callable).call(side, kind, points, hex, id)
-		if value is Dictionary:
+		if value is Dictionary and not (value as Dictionary).is_empty():
 			return (value as Dictionary).duplicate(true)
+	## 通用回退：同方同型运输点数算子尚在盘上时，按它复制一份目标点数的算子；
+	## 作品层只提供有独立印面库存时再覆写 makeTransportPoint。
+	var state := state_of(context)
+	var units: Variant = state.get("units", {})
+	if units is Dictionary:
+		for raw: Variant in (units as Dictionary).values():
+			if not raw is Dictionary:
+				continue
+			var template: Dictionary = raw
+			if str(template.get("side", "")) != side or str(template.get("kind", "")) != "transport" \
+					or int(template.get("transportPoints", 0)) <= 0:
+				continue
+			if kind != "" and str(template.get("transportKind", "")) != kind:
+				continue
+			var made: Dictionary = template.duplicate(true)
+			made["id"] = id
+			made["hex"] = hex
+			made["transportPoints"] = points
+			made["cargo"] = 0
+			return made
 	return {}
 
 

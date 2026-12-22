@@ -46,14 +46,14 @@ static func run(ctx: Dictionary) -> void:
 		expect.call(entry_modes.get(work_id, "") == "series-match",
 			"%s 作品层登记共享对局入口" % work_id)
 	for scenario_id: String in ["05-partisan-army", "03-eviction-notice"]:
-		var trial := WorksCatalog.scenario(scenario_id)
-		expect.call(trial.get("status") == "trial"
-			and trial.get("scene") == "res://scripts/view/series_match.tscn"
-			and ResourceLoader.exists(str(trial.get("scene", "")))
-			and OpeningRequest.validate(OpeningRequest.make(trial)).ok,
-			"%s 从目录进入共享对局场景试跑" % scenario_id)
-	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("全阶段"),
-		"TFB 05 目录备注标注全阶段试跑")
+		var playable := WorksCatalog.scenario(scenario_id)
+		expect.call(playable.get("status") == "playable"
+			and playable.get("scene") == "res://scripts/view/series_match.tscn"
+			and ResourceLoader.exists(str(playable.get("scene", "")))
+			and OpeningRequest.validate(OpeningRequest.make(playable)).ok,
+			"%s 从目录进入共享对局场景可玩" % scenario_id)
+	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("终局"),
+		"TFB 05 目录备注标注全阶段与终局")
 
 	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
 	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")

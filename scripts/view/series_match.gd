@@ -334,6 +334,7 @@ func standard_controls(view: Dictionary) -> void:
 	_air_mission_controls(view)
 	_consolidation_controls(view)
 	_transport_controls(view)
+	_breakdown_controls(view)
 
 
 ## 通规空军任务（菜单由 AirMissionActions.plan 给出，空菜单不渲染）。
@@ -367,6 +368,24 @@ func _transport_controls(view: Dictionary) -> void:
 			return
 		var entry: Dictionary = rows[pick.selected]
 		send_action({"type": str(entry.get("action", "")), "unitId": str(entry.get("unitId", ""))}))
+
+
+## 通规 §20.0 拆分创建/阶段末吸收（菜单由 StandardPhaseActions 给出，空菜单不渲染）。
+func _breakdown_controls(view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var rows: Array = options.get("breakdowns", []) if options.get("breakdowns") is Array else []
+	if rows.is_empty():
+		return
+	var row := add_row("拆分单位")
+	var pick := add_options(row, rows.map(func(entry: Dictionary) -> String:
+		return str(entry.get("label", ""))))
+	add_button(row, "执行拆分", func() -> void:
+		if pick.selected < 0 or pick.selected >= rows.size():
+			return
+		var entry: Dictionary = rows[pick.selected]
+		var action: Variant = entry.get("action", {})
+		if action is Dictionary and not (action as Dictionary).is_empty():
+			send_action((action as Dictionary).duplicate(true)))
 
 
 ## 通规 §13.9 整编（菜单由 ConsolidationActions 给出，空菜单不渲染）。

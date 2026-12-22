@@ -9,10 +9,12 @@ const Movement := preload("res://scripts/rules/series/ground_movement.gd")
 const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
+const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 
 
 static func plan_move(state: Dictionary, side: String, unit_id: String, target: String, board: Dictionary,
-		phase: String = "") -> Dictionary:
+		phase: String = "", context: Dictionary = {}) -> Dictionary:
 	var reach := Movement.plan(state, side, unit_id, board,
 		phase if phase != "" else str(state.get("cursor", {}).get("phase", "movement")))
 	if not reach.ok:
@@ -52,12 +54,29 @@ static func plan_move(state: Dictionary, side: String, unit_id: String, target: 
 	var history: Array = (state.get("groundMoves", []) as Array).duplicate(true)
 	history.append({"unitId": unit_id, "path": path.duplicate(), "cost": cost, "side": side, "turn": state.turn})
 	sets["groundMoves"] = history
+	var logs: Array = ["%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost]]
+	## 通规 13.3f-B：铁路修理单位普通移动走过即换轨；作品注入上下文时同一判据自动生效。
+	if not context.is_empty() and path.size() > 1:
+		var ctx_unit: Dictionary = Support.unit_by_id(context.get("state", state), unit_id)
+		if ctx_unit.is_empty():
+			ctx_unit = unit
+		if RailActions.is_repair_unit(ctx_unit):
+			var converted := RailActions.plan_entered_conversions(context, ctx_unit, path.slice(1))
+			if converted.ok:
+				var conv_sets: Variant = converted.value.get("sets", {})
+				if conv_sets is Dictionary:
+					for key: Variant in (conv_sets as Dictionary):
+						sets[str(key)] = (conv_sets as Dictionary)[key]
+				var conv_logs: Variant = converted.value.get("logs", [])
+				if conv_logs is Array:
+					for entry: Variant in (conv_logs as Array):
+						logs.append(str(entry))
 	var patch := {
 		"unitUpserts": {unit_id: work_unit},
 		"unitRemoves": [],
 		"dumpUpserts": {},
 		"dumpRemoves": [],
 		"stateSets": sets,
-		"logs": ["%s → %s · %s MP" % [str(work_unit.get("name", unit_id)), target, cost]],
+		"logs": logs,
 	}
 	return Result.success({"unitId": unit_id, "target": target, "cost": cost, "path": path, "patch": patch})

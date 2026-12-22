@@ -65,6 +65,8 @@ static func definition(profile: Dictionary, extra: Dictionary = {}) -> Dictionar
 	for code: String in [str(profile.get("combat_category", "")), idx_code, str(extra.get("category", ""))]:
 		if code in ["eng", "engineer", "pioneer"] and not ability.has("engineer"):
 			ability.append("engineer")
+		if code in ["rail_repair", "railroad_repair", "rr"] and not ability.has("rail_repair"):
+			ability.append("rail_repair")
 	if ability.has("engineer") and not ability.has("engineering"):
 		ability.append("engineering")
 	result["abilities"] = ability
@@ -78,7 +80,8 @@ static func definition(profile: Dictionary, extra: Dictionary = {}) -> Dictionar
 static func _merge_aircraft_fields(result: Dictionary, profile: Dictionary) -> void:
 	var front: Dictionary = profile.get("front", {}) if profile.get("front") is Dictionary else {}
 	var back: Dictionary = profile.get("back", {}) if profile.get("back") is Dictionary else {}
-	var air_type := str(profile.get("aircraftType", profile.get("air_type", "")))
+	var raw_air_type: Variant = profile.get("aircraftType", profile.get("air_type", ""))
+	var air_type := "" if raw_air_type == null else str(raw_air_type).strip_edges()
 	if air_type != "":
 		result["aircraftType"] = air_type
 	if not result.has("rangeHexes"):
@@ -111,7 +114,7 @@ static func _merge_aircraft_fields(result: Dictionary, profile: Dictionary) -> v
 		raw_capacity = front.transport
 	if raw_capacity != null and _number(raw_capacity) > 0.0:
 		result["transportCapacity"] = _number(raw_capacity)
-	elif not result.has("transportCapacity") and str(profile.get("aircraftType", air_type)).to_lower().contains("tpt"):
+	elif not result.has("transportCapacity") and air_type.to_lower().contains("tpt"):
 		## 运输机印值由作品档案提供；缺失时不补造，留 0/缺省由规划器拒绝重货任务。
 		pass
 	if not result.has("steps"):
@@ -156,6 +159,10 @@ static func unit(piece: Dictionary, def: Dictionary) -> Dictionary:
 	var steps_lost := int(unit.get("stepsLost", 0))
 	if is_aircraft and not unit.has("stepsLost") and bool(unit.get("reduced", false)):
 		steps_lost = 1
+	elif not unit.has("stepsLost") and unit.has("steps"):
+		steps_lost = clampi(printed_steps - int(unit.get("steps", printed_steps)), 0, printed_steps)
+	steps_lost = clampi(steps_lost, 0, printed_steps)
+	unit["stepsLost"] = steps_lost
 	unit["steps"] = maxi(0, printed_steps - steps_lost)
 	unit["bracketed"] = bool(def.get("bracketed", false))
 	unit["combat"] = bool(unit.get("combat", false))

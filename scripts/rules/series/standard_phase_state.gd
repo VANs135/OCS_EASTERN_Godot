@@ -68,6 +68,12 @@ static func _clear_phase_flags(state: Dictionary, turn_end: bool) -> void:
 	state["barraged"] = {}
 	state["phaseStartOrigins"] = {}
 	state["combatPreview"] = {}
+	state["railConvertedThisPhase"] = {}
+	state["railConvertedByUnitThisPhase"] = {}
+	state["convertedRailHexesThisPhase"] = []
+	state["railRepairLeapfrog"] = {}
+	## 20.0a/20.0d：拆分/吸收窗口只属于当前阶段，阶段交接必须关闭，不能残留到下一阶段。
+	state.erase("breakdownWindow")
 	state.erase("supplySummary")
 	if not turn_end:
 		return

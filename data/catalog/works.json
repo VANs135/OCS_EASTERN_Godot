@@ -397,14 +397,14 @@
           "turns": "3",
           "maps": "C 图东段",
           "kind": "短剧本",
-          "status": "trial",
+          "status": "playable",
           "modes": [
             "solo"
           ],
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
-          "note": "可试跑初设、全阶段推进、翻面/预备释放、移动/补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事与机场施工等通规动作。"
+          "note": "可从目录进入共享对局场景：初设、全阶段推进、翻面/预备释放、移动/补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事、机场施工、游击队小径、Alert 回池与终局胜负计分。"
         },
         {
           "scenarioId": "06-gomel-kiev-offensive",
@@ -489,14 +489,14 @@
           "turns": "4",
           "maps": "F 图",
           "kind": "短剧本",
-          "status": "trial",
+          "status": "playable",
           "modes": [
             "solo"
           ],
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/03-eviction-notice/scenario.json",
-          "note": "可试跑初设、选择先手、全阶段推进、补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事与机场施工等通规动作。"
+          "note": "可从目录进入共享对局场景：初设、选择先手、全阶段推进、补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事、机场施工、运输点拆分/合并、铁路修理换轨与 20.0 拆分池。"
         },
         {
           "scenarioId": "04-sturgeon-catch",

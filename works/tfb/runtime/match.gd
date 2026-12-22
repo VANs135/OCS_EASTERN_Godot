@@ -64,6 +64,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["alertDiePools"] = alerts.value.diePools
 	state["alertCandidates"] = _pool_candidates(alerts.value.pools.get("pg_ag", {}))
 	state["alertDraws"] = []
+	state["alertDeadSeen"] = _dead_alert_ids(state)
+	state["alertReturned"] = 0
 	state["axisReinforcementConfig"] = game.runtime.get("axisReinforcement", {})
 	state["axisReinforcement"] = {"turn": -1, "sp": 0, "alerts": 0, "draws": []}
 	var fixed_alerts := _draw_fixed_alerts(state, game)
@@ -130,6 +132,60 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 
 
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	if not state.has("alertDeadSeen"):
+		state["alertDeadSeen"] = _dead_alert_ids(state)
+	var result := _apply_command(state, side, action, game)
+	if result.ok:
+		_return_destroyed_alert_units(state, game, str(action.get("type", "")))
+	return result
+
+
+## TFB §2.4c：Alert 单位被消灭后回到原算子池，可供后续抽取。
+static func _dead_alert_ids(state: Dictionary) -> Dictionary:
+	var ids := {}
+	var raw_pile: Variant = state.get("deadPile", [])
+	if raw_pile is Array:
+		for raw: Variant in (raw_pile as Array):
+			if raw is Dictionary:
+				var id := str((raw as Dictionary).get("id", ""))
+				if id != "":
+					ids[id] = true
+	return ids
+
+
+static func _return_destroyed_alert_units(state: Dictionary, _game: Dictionary, action_type: String) -> void:
+	var raw_pile: Variant = state.get("deadPile", [])
+	if not raw_pile is Array:
+		return
+	var seen: Dictionary = state.get("alertDeadSeen", {}) if state.get("alertDeadSeen") is Dictionary else {}
+	var pools: Dictionary = state.get("alertPools", {}) if state.get("alertPools") is Dictionary else {}
+	for raw: Variant in (raw_pile as Array):
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = raw
+		var id := str(entry.get("id", ""))
+		if id != "" and seen.has(id):
+			continue
+		if id != "":
+			seen[id] = true
+		if action_type == "consolidate":
+			continue
+		var ref := str(entry.get("ref", ""))
+		if ref == "":
+			continue
+		for raw_pool: Variant in pools.keys():
+			var pool_name := str(raw_pool)
+			var counts: Variant = pools[raw_pool]
+			if counts is Dictionary and (counts as Dictionary).has(ref):
+				(counts as Dictionary)[ref] = int((counts as Dictionary)[ref]) + 1
+				if pool_name == "pg_ag":
+					state["alertCandidates"] = _pool_candidates(counts)
+				state["alertReturned"] = int(state.get("alertReturned", 0)) + 1
+				break
+	state["alertDeadSeen"] = seen
+
+
+static func _apply_command(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
@@ -144,7 +200,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _apply_supply(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
-			_hex(game, str(action.get("target", ""))), _board(game), phase)
+			_hex(game, str(action.get("target", ""))), _board(game), phase,
+			_standard_context(state, side, game))
 		if not planned.ok:
 			return planned
 		ActionSupport.apply_patch_to_work(state, planned.value.patch)
@@ -154,6 +211,10 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 	if StandardPhaseActions.handles(str(action.type)):
 		return StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
 	if action.type == "complete-phase":
+		var breakdown_due := StandardPhaseActions.begin_breakdown_phase_end(state, side,
+			_standard_context(state, side, game))
+		if not breakdown_due.is_empty():
+			return Result.failure("tfb:breakdown-absorb", "20.0d：阶段结束前须先吸收同格拆分单位")
 		if phase == Phase.MOVEMENT:
 			var finished := Movement.finish(state, side)
 			if not finished.ok:
@@ -649,6 +710,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				out = {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
 			if bool(edge.get("rail_present", false)):
 				out["rail"] = true
+				out["gauge"] = "broad"
 			return out,
 		func(from: String, to: String, mobility: String) -> Variant:
 			var value: Variant = Terrain.movement_cost(game.movementTec, board.hexes.get(to, {}),
@@ -695,6 +757,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			facts["aircraftType"] = types[0] if types.size() == 1 else (""
 				if types.is_empty() else "__mixed__")
 			return Operations.air_refusal(facts),
+		"railGaugeBySide": {"axis": "standard", "soviet": "broad"},
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(_hex: String) -> int:
 			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
@@ -730,8 +793,15 @@ static func _standard_definitions(game: Dictionary) -> Dictionary:
 		var profile: Dictionary = wrapper.get("definition", {}) if wrapper.get("definition") is Dictionary else {}
 		if profile.is_empty():
 			continue
-		definitions[ref] = StandardProfiles.definition(profile, {"id": ref,
+		var standardized := StandardProfiles.definition(profile, {"id": ref,
 			"category": str(profile.get("combat_category", ""))})
+		if ref.to_lower().contains("rail repair"):
+			for key: String in ["abilities", "ability"]:
+				var list: Array = standardized.get(key, []) if standardized.get(key) is Array else []
+				if not list.has("rail_repair"):
+					list.append("rail_repair")
+				standardized[key] = list
+		definitions[ref] = standardized
 	game["_standardDefinitions"] = definitions
 	return definitions
 

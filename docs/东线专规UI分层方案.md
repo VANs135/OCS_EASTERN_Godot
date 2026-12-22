@@ -314,3 +314,13 @@ UiView.modules.<module_id>:
   - 修复：`scripts/rules/series/supply_phase_state.gd` 统一读写 `state.deadPile`——`_working_copy` 读取主死亡堆，`_merge_state_set` 的 `deadPile` 写回 `state["deadPile"]` 并清除遗留 `supplyDeadPile`；新增 `_dead_pile_with_legacy` 兼容旧状态并在 `open` 时迁移。一次修改同时覆盖 TFB 与克里米亚，不新增作品层补丁。
   - 用例：`series_runtime_cases.gd` 新增 TFB 05 真实 `supply-assign` 断补消灭 2 个骑兵师回归：断言既有阵亡条目保留、两个骑兵师并入 `deadPile`、`supplyDeadPile` 不再存在，且终局 `cavalryDivisionsDestroyed=2`、轴心 2 分对苏军 1 分判德军胜（修复前该局面为 1:1 平局）。
   - 验证：`check_series_runtime.gd` 194/194、`run_current_regression.gd` 478/478、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168；`check-series-ui`、`check-work-ui`、`check-entry-gate`、`check-layers` 全部通过。
+
+- 2026-12-22：收口 P4 余项并核对两作试跑剧本专规接线：
+  - TFB 05 §2.4c：`works/tfb/runtime/match.gd::_return_destroyed_alert_units` 在动作成功后扫描 `state.deadPile` 回填 `state.alertPools`，只对新增阵亡 Alert 计数回池；投影在 L2 面板补 Alert 池行；用例 `_tfb_alert_return` 覆盖。
+  - TFB 01 空军 HQ 标记：`works/tfb/runtime/opening.gd` 从 `setup.json.markers.air_army_markers` 读取，固定格 18th→B34.3、16th→D19.9、1st→D29.16 开局自动落盘（先把印刷格 `B34.03/D19.09` 规范化为地图格键），3rd“1st Baltic Front 范围内任选”留在 `pendingMarkerPlacements` 等玩家摆放；`_tfb_air_army_markers` 覆盖 3 固定 + 1 pending。
+  - 运输点：`scripts/data/counter_movement.gd::ground` 把 Truck/Wagon/Transport 类算子归一为 `kind="transport"`、`transportPoints/transportKind`；`scripts/rules/series/actions/action_support.gd::make_transport_point` 在作品未提供回调时从盘上同侧同型运输点克隆回退，TFB/Crimea 无需作品回调即可拆分合并。
+  - 铁路换轨：`standard_profiles.gd` 把 `rail_repair` 类目归一为 `rail_repair` 能力，TFB 以 `ref` 含 Rail Repair 补能力；`ground_move_actions.gd::plan_move` 路径逐格调用 `RailActions.plan_entered_conversions` 并写回换轨边与阶段账；克里米亚按专规 F34.09 以西 standard、以东 broad 构造地图边 `gauge`，TFB 边按 broad；`standard_phase_state.gd` 每阶段清换轨账。`series_runtime_cases.gd` 新增真实 `move-ground` 进 41.11 自动换轨并写回 `convertedRailEdges`/`railConvertedThisPhase` 的端到端断言。
+  - 克里米亚 03 §20.0 拆分池：`breakdownPool/Templates/Serial` 接入 opening，`StandardPhaseActions.breakdown_absorb_due` 阶段收口阻塞，共享 `breakdown_actions.gd` 修复、共享 UI `series_match.gd::_breakdown_controls` 与两作投影拆分池行；`_crimea_breakdown` 覆盖。
+  - 目录：TFB `05-partisan-army`、克里米亚 `03-eviction-notice` 状态由 `trial` 改 `playable`（完整回合运行时、共享对局入口、`match_ui.gd` 与上述专规已接通）；`works_catalog_cases.gd` 改断 playable + 共享对局场景 + 备注；入口门禁通过。
+  - 验证：`check_series_runtime.gd` 230/230、`run_current_regression.gd` 478/478；`check_series_actions.gd` 650/650、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28 复跑；`check-entry-gate` 通过。
+  - 说明：TFB 01 初始德轨段（D38.32–B35.04）与 3rd 空军 HQ 摆放 UI 仍属锁定剧本后续；第三冬九剧本实盘链路验收未运行（按用户约束不跑内置 AI 自对打）。

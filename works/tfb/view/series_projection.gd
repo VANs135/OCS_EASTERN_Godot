@@ -134,6 +134,22 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 			rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
 	var options := []
 	var lines := []
+	var alert_pools: Variant = state.get("alertPools", {})
+	if alert_pools is Dictionary and not (alert_pools as Dictionary).is_empty():
+		var parts: Array = []
+		var pool_labels := {"pg_ag": "AG/PG", "flak": "Flak", "infantry": "步兵骑兵"}
+		for key: String in ["pg_ag", "flak", "infantry"]:
+			if not (alert_pools as Dictionary).has(key):
+				continue
+			var counts: Variant = (alert_pools as Dictionary)[key]
+			if not counts is Dictionary:
+				continue
+			var total_left := 0
+			for raw_ref: Variant in (counts as Dictionary).keys():
+				total_left += int((counts as Dictionary)[raw_ref])
+			parts.append("%s %d" % [str(pool_labels.get(key, key)), total_left])
+		if not parts.is_empty():
+			rows.append({"label": "Alert 池剩余", "value": " · ".join(parts)})
 	var config: Dictionary = state.get("axisReinforcementConfig", {}) \
 		if state.get("axisReinforcementConfig") is Dictionary else {}
 	if not config.is_empty():

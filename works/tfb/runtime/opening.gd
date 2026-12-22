@@ -110,10 +110,13 @@ static func create(scenario_id: String, seed: float, linked_board := {}, series_
 	var partisans := _draw_partisans(data, units, Rng.create_rng_state(seed))
 	if not partisans.ok:
 		return partisans
+	## TFB 专规（Air Army HQ Marker）：固定印刷格自动落盘；写“任选/范围内”的留给玩家摆放。
+	var air_markers := _air_army_markers(data, scenario_id)
 	var opening := {"kind": "setup", "workId": "tfb", "scenarioId": scenario_id,
 		"turn": 1, "date": data.meta.start, "cursor": cursor,
 		"setupSide": data.meta.setup_order, "firstActor": Phase.conducted_by(cursor.phase, cursor.phasing),
 		"rng": partisans.value.rng, "units": units, "offMap": off_map,
+		"markers": air_markers.markers, "pendingMarkerPlacements": air_markers.pending,
 		"partisanDraws": partisans.value.draws, "partisanPool": partisans.value.remaining,
 		"unresolved": unresolved, "aircraft": air.value.onMap, "airOffMap": air.value.offMap,
 		"airPending": air.value.pending,
@@ -121,6 +124,45 @@ static func create(scenario_id: String, seed: float, linked_board := {}, series_
 		"seriesRules": series.value}
 	return Result.success({"record": CommandLog.create_record(opening), "data": data,
 		"series": series.value, "compiled": compiled.value})
+
+
+static func _air_army_markers(data: Dictionary, scenario_id: String) -> Dictionary:
+	var markers := {}
+	var pending: Array = []
+	var setup_markers: Variant = data.setup.get("markers", {})
+	if not setup_markers is Dictionary:
+		return {"markers": markers, "pending": pending}
+	var raw: Variant = (setup_markers as Dictionary).get("air_army_markers", {})
+	if not raw is Dictionary:
+		return {"markers": markers, "pending": pending}
+	for army: Variant in raw:
+		var id := "%s:air-army-hq:%s" % [scenario_id, str(army)]
+		var marker := {"id": id, "side": "soviet", "kind": "air_army_hq",
+			"army": str(army), "label": "%s Air Army HQ" % str(army)}
+		var spec := _canonical_printed(str(raw[army]))
+		if not spec.is_empty():
+			var hex := _world_hex(data, spec)
+			if data.board.hexes.get(hex, {}).get("on_map", false):
+				marker["hex"] = hex
+				marker["mapGroup"] = _map_group(data, spec)
+				markers[id] = marker
+				continue
+		marker["placement"] = str(raw[army]).strip_edges()
+		pending.append(marker)
+	return {"markers": markers, "pending": pending}
+
+
+## 初设印刷格常写前导零（B34.03），地图格键为 B34.3。
+static func _canonical_printed(text: String) -> String:
+	var parts := text.strip_edges().split(".")
+	if parts.size() != 2 or parts[0].length() < 2 or parts[1].is_empty():
+		return ""
+	var head := parts[0]
+	var map := head.substr(0, 1).to_upper()
+	if map < "A" or map > "Z" or not head.substr(1).is_valid_int() \
+			or not parts[1].is_valid_int():
+		return ""
+	return "%s%d.%d" % [map, int(head.substr(1)), int(parts[1])]
 
 
 ## TFB 剧本册 pp.25–26。联动局 A/B 的印刷格属于第三冬，C/D 属于 TFB。

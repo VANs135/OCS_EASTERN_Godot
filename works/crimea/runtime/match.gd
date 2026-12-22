@@ -49,6 +49,10 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
+	var breakdown := _initial_breakdown(game)
+	state["breakdownPool"] = breakdown.pool
+	state["breakdownTemplates"] = breakdown.templates
+	state["breakdownSerial"] = {}
 	return Result.success(game)
 
 
@@ -74,11 +78,16 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	StandardPhaseState.sync_cursor(state)
 	var phase: String = state.cursor.phase
+	if action.type == "complete-phase":
+		var due := StandardPhaseActions.begin_breakdown_phase_end(state, side, _standard_context(state, side, game))
+		if not due.is_empty():
+			return Result.failure("crimea:breakdown-absorb", "20.0d：阶段结束前须先吸收同格拆分单位")
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
-			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase)
+			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase,
+			_standard_context(state, side, game))
 		if not planned.ok:
 			return planned
 		ActionSupport.apply_patch_to_work(state, planned.value.patch)
@@ -295,6 +304,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 					out = {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
 			if bool(edge.get("rail_present", false)):
 				out["rail"] = true
+				out["gauge"] = _initial_rail_gauge(from, to)
 			return out,
 		func(from: String, to: String, mobility: String) -> Variant:
 			var value: Variant = Terrain.dry_movement_cost(game.map, from, to, mobility)
@@ -326,6 +336,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			if not network_cache.has(who):
 				network_cache[who] = _supply_network(state_for_actions, who, game)
 			return network_cache[who].can_use_dump(unit_hex, source_hex, "wheel", ""),
+		"railGaugeBySide": {"axis": "standard", "soviet": "broad"},
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(_hex: String) -> int:
 			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
@@ -335,6 +346,8 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"canAct": func(unit: Dictionary) -> bool:
 			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(
 				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
+		"breakdownTemplate": func(parent: Dictionary, ar: int) -> Dictionary:
+			return _breakdown_template_for(state_for_actions, game, parent, ar),
 	}
 
 
@@ -554,6 +567,13 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 	return SupplyNetworkActions.build(context)
 
 
+## 剧本 03 专规：F34.09 及其以东（含 Taman）为苏军轨距，以西为轴心标准轨。
+static func _initial_rail_gauge(from: String, to: String) -> String:
+	var col_a := int(MapData.normalize_hex(from).get_slice(".", 0))
+	var col_b := int(MapData.normalize_hex(to).get_slice(".", 0))
+	return "standard" if col_a < 34 and col_b < 34 else "broad"
+
+
 static func _edge_line_open(map: Dictionary, side: String, from: String, to: String, rail: bool) -> bool:
 	var edge := MapData.edge_at(map, from, to)
 	if edge.is_empty() or Terrain.edge_blocks_movement(edge, false):
@@ -571,6 +591,131 @@ static func _edge_line_open(map: Dictionary, side: String, from: String, to: Str
 	var axis_gauge := col_a < 34 and col_b < 34
 	var soviet_gauge := col_a >= 34 and col_b >= 34
 	return axis_gauge if side == "axis" else soviet_gauge
+
+
+## Crimea 1.9f / OCS §20.0：拆分池按 1.9f 的类型族（苏近卫/苏普通/德猎兵/德军/罗军）取用与归还。
+static func _initial_breakdown(game: Dictionary) -> Dictionary:
+	var pools := {}
+	var templates := {}
+	var setup_pools: Variant = game.scenario.setup.get("pools", {})
+	var breakdown: Variant = setup_pools.get("breakdown", {}) if setup_pools is Dictionary else {}
+	for side: String in ["axis", "soviet"]:
+		var counts := {}
+		var rows: Variant = breakdown.get(side, []) if breakdown is Dictionary else []
+		if rows is Array:
+			for raw: Variant in (rows as Array):
+				if not raw is Dictionary:
+					continue
+				var row: Dictionary = raw
+				var def_id := str(row.get("unitId", ""))
+				if def_id.is_empty():
+					var ref_name := str(row.get("ref", ""))
+					def_id = _unit_id_by_name(game, ref_name)
+				if def_id.is_empty():
+					continue
+				var profile := _unit_profile_by_id(game, def_id)
+				if profile.is_empty():
+					continue
+				var amount := int(row.get("count", row.get("qty", 0)))
+				if amount <= 0:
+					continue
+				counts[def_id] = int(counts.get(def_id, 0)) + amount
+				templates[def_id] = {
+					"definitionId": def_id,
+					"poolKey": def_id,
+					"name": str(profile.get("name", def_id)),
+					"ar": int((profile.get("front", {}) as Dictionary).get("AR", 0)),
+					"classKind": "other",
+					"printedRe": 1.0,
+					"breakdownFamily": _breakdown_family(profile),
+				}
+		pools[side] = counts
+	return {"pool": pools, "templates": templates}
+
+
+static func _unit_id_by_name(game: Dictionary, printed: String) -> String:
+	for raw_id: Variant in game.unitDefinitions.keys():
+		var wrapper: Variant = game.unitDefinitions[raw_id]
+		if not wrapper is Dictionary or not (wrapper as Dictionary).get("profile") is Dictionary:
+			continue
+		var profile: Dictionary = (wrapper as Dictionary)["profile"]
+		if str(profile.get("name", "")) == printed:
+			return str(raw_id)
+	return ""
+
+
+static func _unit_profile_by_id(game: Dictionary, def_id: String) -> Dictionary:
+	var wrapper: Variant = game.unitDefinitions.get(def_id, {})
+	if wrapper is Dictionary and (wrapper as Dictionary).get("profile") is Dictionary:
+		return (wrapper as Dictionary)["profile"]
+	return {}
+
+
+static func _breakdown_family(profile: Dictionary) -> String:
+	var nation := str(profile.get("nation", ""))
+	var name_text := str(profile.get("name", ""))
+	var group := str(profile.get("army_group", ""))
+	var color := str(profile.get("base_color", ""))
+	var category: Variant = profile.get("indep_category", {})
+	var code := str((category as Dictionary).get("code", "")) if category is Dictionary else ""
+	if nation == "Sov" or group == "soviet":
+		var guards := color == "guards" or code.contains("guard") \
+			or name_text.contains(" Gd ") or name_text.begins_with("Sov Gd")
+		return "Sov:guards" if guards else "Sov:regular"
+	if nation == "Rum" or color == "rum" or group == "rum":
+		return "Rum:regular"
+	if nation == "Ge" or color == "heer" or group == "heer":
+		if code == "jaeger_inf" or str(profile.get("type", "")).contains("Jager") \
+				or name_text.contains("Jager"):
+			return "Ge:jager"
+		return "Ge:regular"
+	return "%s:regular" % (nation if nation != "" else "axis")
+
+
+static func _breakdown_template_for(state: Dictionary, game: Dictionary, parent: Dictionary, ar: int) -> Dictionary:
+	var parent_profile := _unit_profile(game, parent)
+	if parent_profile.is_empty():
+		return {}
+	var family := _breakdown_family(parent_profile)
+	var pools: Variant = state.get("breakdownPool", {})
+	var templates: Variant = state.get("breakdownTemplates", {})
+	if not pools is Dictionary or not templates is Dictionary:
+		return {}
+	var side := str(parent.get("side", ""))
+	var side_pool: Variant = (pools as Dictionary).get(side, {})
+	if not side_pool is Dictionary:
+		return {}
+	var best: Dictionary = {}
+	var best_ar := -1
+	var best_key := ""
+	var keys: Array = (side_pool as Dictionary).keys()
+	keys.sort()
+	for raw_key: Variant in keys:
+		var key := str(raw_key)
+		if int((side_pool as Dictionary)[raw_key]) <= 0:
+			continue
+		var raw_template: Variant = (templates as Dictionary).get(key, {})
+		if not raw_template is Dictionary:
+			continue
+		var template: Dictionary = raw_template
+		if str(template.get("breakdownFamily", "")) != family:
+			continue
+		var template_ar := int(template.get("ar", 0))
+		if template_ar > ar:
+			continue
+		if template_ar > best_ar or (template_ar == best_ar and key < best_key):
+			best = template.duplicate(true)
+			best_ar = template_ar
+			best_key = key
+	if best.is_empty():
+		return {}
+	best["poolKey"] = best_key
+	best["mobility"] = str(parent.get("mobility", "leg"))
+	best["mode"] = str(parent.get("mode", "combat"))
+	best["reserve"] = bool(parent.get("reserve", false))
+	best["dg"] = bool(parent.get("dg", false)) or bool(parent.get("disorganized", false))
+	best["internalStocks"] = parent.get("internalStocks", null)
+	return best
 
 
 static func _unit_profile(game: Dictionary, unit: Dictionary) -> Dictionary:

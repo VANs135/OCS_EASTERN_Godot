@@ -109,6 +109,28 @@ static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
 				for key: Variant in (entry as Dictionary).keys():
 					parts.append("%s %s" % [str(key), str((entry as Dictionary)[key])])
 				rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
+	var raw_pools: Variant = state.get("breakdownPool", {})
+	var templates: Variant = state.get("breakdownTemplates", {})
+	if raw_pools is Dictionary and not (raw_pools as Dictionary).is_empty():
+		for side: String in ["axis", "soviet"]:
+			var side_pool: Variant = (raw_pools as Dictionary).get(side, {})
+			if not side_pool is Dictionary or (side_pool as Dictionary).is_empty():
+				continue
+			var keys: Array = (side_pool as Dictionary).keys()
+			keys.sort()
+			var parts: Array = []
+			for raw_key: Variant in keys:
+				var key := str(raw_key)
+				var left := int((side_pool as Dictionary)[raw_key])
+				if left <= 0:
+					continue
+				var label := key
+				if templates is Dictionary and (templates as Dictionary).get(key) is Dictionary:
+					label = str(((templates as Dictionary)[key] as Dictionary).get("name", key))
+				parts.append("%s×%d" % [label, left])
+			if not parts.is_empty():
+				rows.append({"label": "%s拆分池" % str(SIDE_LABELS.get(side, side)),
+					"value": " · ".join(parts)})
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": []}}
 
 
