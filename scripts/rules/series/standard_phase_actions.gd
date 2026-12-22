@@ -115,7 +115,8 @@ static func _off_map_remove(rows: Array, id: String) -> void:
 			rows.remove_at(index)
 
 
-## 空军任务：先按 §14.4 结算防空，再执行任务；两次 patch 合并写回作品状态。
+## 空军任务：先按 §14.2f 宣布校验，再按 §14.4 结算防空，最后以防空后幸存任务机执行任务；
+## 防空击毁的飞机会立即改变任务编成，全部任务机被击毁时任务中止但保留防空结果。
 static func _apply_air_mission(state: Dictionary, side: String, action: Dictionary,
 		context: Dictionary) -> Dictionary:
 	var ctx := _action_context(state, side, context)
@@ -127,13 +128,32 @@ static func _apply_air_mission(state: Dictionary, side: String, action: Dictiona
 		if action.has(key) and not options.has(key):
 			options[key] = action[key]
 	var source_id := str(action.get("sourceId", action.get("source", "")))
+	var declared := AirMissionActions.plan(ctx, kind, ids, target)
+	if not declared.ok:
+		return declared
 	var flak := AirMissionActions.resolve_flak(ctx, kind, ids, target, options)
 	if not flak.ok:
 		return flak
+	var flak_report: Dictionary = flak.value.get("report", {}) if flak.value.get("report") is Dictionary else {}
 	var flak_patch: Dictionary = flak.value.get("patch", {}) if flak.value.get("patch") is Dictionary else {}
 	if not flak_patch.is_empty():
 		Support.apply_patch_to_work(ctx.state, flak_patch)
-	var executed := AirMissionActions.execute(ctx, kind, ids, target, source_id, options)
+	var units: Dictionary = ctx.state.get("units", {}) if ctx.state.get("units") is Dictionary else {}
+	var surviving: Array = []
+	for raw_id: Variant in ids:
+		var id := str(raw_id)
+		var row: Variant = units.get(id, {})
+		if row is Dictionary and str((row as Dictionary).get("kind", "")) == "aircraft" \
+				and int((row as Dictionary).get("steps", 1)) > 0:
+			surviving.append(id)
+	if surviving.is_empty():
+		if not flak_patch.is_empty():
+			_apply_patch_to_work(state, flak_patch)
+		return Result.success(state)
+	var adjusted := options.duplicate(true)
+	if bool(flak_report.get("applies", false)) and bool(flak_report.get("hit", false)):
+		adjusted["afterFlak"] = true
+	var executed := AirMissionActions.execute(ctx, kind, surviving, target, source_id, adjusted)
 	if not executed.ok:
 		## 任务未执行时防空结果也不落盘（调用方看到失败即原状态不变）。
 		return executed

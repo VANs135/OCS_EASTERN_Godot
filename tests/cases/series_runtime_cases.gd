@@ -4,11 +4,14 @@ const Session := preload("res://scripts/session/series_session.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	_turn(ctx.expect)
 	_tfb(ctx.expect)
+	_tfb_air_flak(ctx.expect)
+	_tfb_reinforce_dg_hq(ctx.expect)
 	_crimea(ctx.expect)
 	_smolensk(ctx.expect)
 	_standard_actions(ctx.expect)
@@ -135,6 +138,154 @@ static func _tfb(expect: Callable) -> void:
 		"TFB · 进击阶段结束进入清理")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
 		"TFB · 清理阶段结束交接下一玩家回合")
+	expect.call(session.view().actor == "axis"
+		and _send(session, "complete-phase").ok and session.view().phase == Phase.REINFORCEMENT,
+		"TFB · 轴心整备结束进入增援")
+	var axis_reinforce: Dictionary = session.view()
+	var axis_hqs: Array = axis_reinforce.state.get("axisReinforcementHqs", [])
+	var axis_hq := str(axis_hqs[0]) if not axis_hqs.is_empty() else ""
+	expect.call(axis_hq == "C38.20", "TFB · 轴心增援合法 HQ 为补给中的 20 军司令部")
+	var l2_reinforce: Dictionary = session.l2_view()
+	var replacement_module: Dictionary = l2_reinforce.get("modules", {}).get("replacement", {})
+	var replacement_window: Dictionary = replacement_module.get("window", {})
+	var reinforce_options: Array = replacement_window.get("options", [])
+	expect.call(reinforce_options.size() == 3,
+		"TFB · 共享 L2 补员窗给出 1 SP / 2 SP / 抽 Alert 三个动作")
+	expect.call(_send(session, "complete-phase").get("errorCode") == "tfb:reinforcements-open",
+		"TFB · 未放置 2 SP 与抽取 Alert 前不能结束轴心增援")
+	expect.call(not _send(session, "tfb-reinforce-sp", {"hex": axis_hq, "sp": 3}).ok,
+		"TFB · 拒绝超过每回合配额的 3 SP")
+	var alert_send := _send(session, "tfb-reinforce-alert", {"hex": axis_hq})
+	var after_alert: Dictionary = session.view().state
+	var alert_draw: Dictionary = (after_alert.get("alertDraws", []) as Array)[0] \
+		if not (after_alert.get("alertDraws", []) as Array).is_empty() else {}
+	var expected_pool := "pg_ag" if int(alert_draw.get("die", 0)) in [1, 2] \
+		else ("flak" if int(alert_draw.get("die", 0)) == 3 else "infantry")
+	expect.call(alert_send.ok and after_alert.alertDraws.size() == 1
+		and str(alert_draw.get("pool", "")) == expected_pool
+		and after_alert.units.has(str(alert_draw.get("unitId", "")))
+		and int(after_alert.axisReinforcement.alerts) == 1,
+		"TFB · 轴心 Alert 按 1D6 对应池抽取并落到 HQ 格")
+	expect.call(not _send(session, "tfb-reinforce-alert", {"hex": axis_hq}).ok,
+		"TFB · 每回合只能抽取一次 Alert 单位")
+	var sp_send := _send(session, "tfb-reinforce-sp", {"hex": axis_hq, "sp": 2})
+	var after_sp: Dictionary = session.view().state
+	expect.call(sp_send.ok and int(after_sp.dumps.get("axis:hex:C38.20", {}).get("tokens", 0)) == 8
+		and int(after_sp.axisReinforcement.sp) == 2,
+		"TFB · 轴心 2 SP 放入补给中的 HQ 格（8T）")
+	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.MOVEMENT
+		and session.view().actor == "axis", "TFB · 轴心增援结算后进入轴心移动阶段")
+
+
+## 13.1a：DG 不影响 HQ 特殊功能，处于 DG 的轴心 HQ 仍可作为增援落点。
+static func _tfb_reinforce_dg_hq(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var opened: Dictionary = adapter.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · DG HQ 增援落点场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	var hq_id := ""
+	for raw_id: Variant in state.units:
+		if str((state.units[raw_id] as Dictionary).get("ref", "")) == "Ge HQ 20 Corps":
+			hq_id = str(raw_id)
+			break
+	expect.call(hq_id != "", "TFB · 可找到 20 军司令部")
+	if hq_id == "":
+		return
+	state.units[hq_id]["disorganized"] = true
+	var hqs: Array = adapter._legal_reinforcement_hqs(state, "axis", game)
+	expect.call(hqs.has("C38.20"), "TFB · DG 的 HQ 仍在追溯补给中并可接收增援")
+
+
+## §14.2f/§14.4f：防空击毁减损任务机后保留防空损失；唯一任务机被击毁则任务中止，不再因编成失效把防空回滚。
+static func _tfb_air_flak(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var opened: Dictionary = adapter.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · 防空击毁飞机复现场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state["cursor"] = Phase.player_turn_start("axis")
+	state["cursor"]["phase"] = Phase.MOVEMENT
+	state["cursor"]["phasing"] = "axis"
+	if not (state.get("weather", null) is Dictionary):
+		state["weather"] = {}
+	state.weather["flight"] = "normal"
+	var board: Dictionary = adapter._board(game)
+	var axis_id := ""
+	var sov_id := ""
+	var target := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "axis" and unit.get("combat", false) \
+				and str(unit.get("hex", "")) != "":
+			axis_id = str(raw_id)
+			break
+	if axis_id != "":
+		for raw_neighbor: Variant in board.neighbors.get(str(state.units[axis_id].hex), []):
+			if board.inPlay.call(str(raw_neighbor)):
+				target = str(raw_neighbor)
+				break
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "soviet" and unit.get("combat", false):
+			sov_id = str(raw_id)
+			break
+	expect.call(target != "" and sov_id != "", "TFB · 防空复现场景可找到相邻目标格与苏军守军")
+	if target == "" or sov_id == "":
+		return
+	var defender: Dictionary = state.units[sov_id]
+	defender["hex"] = target
+	if defender.has("location"):
+		defender["location"] = {"kind": "hex", "hex": target}
+	var bf := ""
+	for raw_id: Variant in state.aircraft:
+		var plane: Dictionary = state.aircraft[raw_id]
+		if str(raw_id).ends_with(":air:2") or str(plane.get("ref", "")).contains("Bf.109"):
+			bf = str(raw_id)
+			break
+	expect.call(bf != "", "TFB · 防空复现场景存在缩减 Bf.109G")
+	if bf == "":
+		return
+	state.aircraft[bf]["active"] = true
+	state.aircraft[bf]["reduced"] = true
+	state.aircraft[bf]["stepsLost"] = 1
+	if not (state.get("dumps", null) is Dictionary):
+		state["dumps"] = {}
+	state.dumps["air_flak_probe"] = {"side": "axis", "location": "hex",
+		"hex": str(state.aircraft[bf].get("hex", "")), "tokens": 8}
+	state["rng"] = Rng.create_rng_state(33)
+	var options: Dictionary = adapter.standard_options(state, "axis", game)
+	var pick: Dictionary = {}
+	for raw_mission: Variant in options.get("airMissions", []):
+		if raw_mission is Dictionary and str((raw_mission as Dictionary).get("kind", "")) == "barrage" \
+				and (raw_mission as Dictionary).get("aircraftIds", []) == [bf]:
+			pick = raw_mission
+			break
+	expect.call(not pick.is_empty(), "TFB · 缩减 Bf.109G 可单独规划轰炸任务")
+	if pick.is_empty():
+		return
+	var result: Dictionary = adapter.apply(state, "axis",
+		{"type": "air-mission", "kind": "barrage", "aircraftIds": [bf], "target": str(pick.target)}, game)
+	expect.call(result.ok, "TFB · 防空击毁唯一任务机后任务中止而非动作失败 %s" % result.get("errorMessage", ""))
+	expect.call(result.ok and not state.aircraft.has(bf),
+		"TFB · 防空击毁的任务机从 aircraft 移除")
+	var in_pile := false
+	for raw_row: Variant in state.get("deadPile", []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("id", "")) == bf:
+			in_pile = true
+	expect.call(in_pile, "TFB · 防空击毁的任务机进入 deadPile")
+	var flak_report: Dictionary = state.get("airFlak", {}).get("axis", {}) \
+		if state.get("airFlak", {}) is Dictionary else {}
+	expect.call(bool(flak_report.get("hit", false)) and str(flak_report.get("lossAircraftId", "")) == bf,
+		"TFB · 防空命中与损失机记录保留")
+	expect.call(int(state.rng.get("drawCount", 0)) >= 3, "TFB · 防空掷骰结果落盘")
+	expect.call((state.get("airMissions", {}) as Dictionary).get("axis", {}).is_empty(),
+		"TFB · 全机被击毁时不登记已执行任务")
 
 
 static func _tfb_supply_payment_bridge(expect: Callable, live_state: Dictionary) -> void:

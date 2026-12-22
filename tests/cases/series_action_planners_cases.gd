@@ -17,6 +17,7 @@ const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply
 const MovementActions := preload("res://scripts/rules/series/actions/movement_actions.gd")
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
+const StandardPhaseActions := preload("res://scripts/rules/series/standard_phase_actions.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
 const BreakoutActions := preload("res://scripts/rules/series/actions/breakout_actions.gd")
@@ -78,6 +79,7 @@ static func run(ctx: Dictionary) -> void:
 	_barrage(expect, compare)
 	_barrage_advanced(expect, compare)
 	_air_mission_execute(expect, compare)
+	_air_mission_flak_aftermath(expect, compare)
 	_ground_move(expect, compare)
 	_consolidation(expect, compare)
 	_breakdown(expect, compare)
@@ -2304,6 +2306,148 @@ static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
 		var au: Dictionary = airlift.value.patch.get("unitUpserts", {})
 		compare.call(str(au.get("p2", {}).get("hex", "")), "B", "通规动作 · 空运抵达目标基地")
 		compare.call(bool(au.get("p2", {}).get("active", true)), false, "通规动作 · 空运后飞机未激活")
+
+
+static func _air_mission_flak_aftermath(expect: Callable, compare: Callable) -> void:
+	# §14.2f/§14.4f：防空损失立即生效；幸存任务机继续执行，全灭时中止任务并保留防空结果。
+	var grid: Array = []
+	for index in range(11):
+		grid.append(["1", "1"])
+	var table := {"columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	var defs := {"bomber": {"id": "bomber", "aircraftType": "T", "rangeHexes": 5,
+		"airAbilities": {"canBarrage": true}, "barrageStrength": 4, "barrageStrengthBack": 2}}
+	var raw := _base_state()
+	raw["phase"] = "movement"
+	raw["phasing"] = "axis"
+	raw["weather"] = {"air": "clear"}
+	raw["rng"] = Rng.create_rng_state(33)
+	raw["airMissions"] = {}
+	raw["deadPile"] = []
+	raw["airBases"] = [{"side": "axis", "hex": "A", "level": 1}]
+	raw["units"] = {"enemy_ground": {"id": "enemy_ground", "side": "soviet", "kind": "ground",
+		"hex": "B", "combat": true, "attackCapable": true, "steps": 2, "stepsLost": 0,
+		"printedRe": 2.0, "formation": "A", "name": "Rifle"}}
+	raw["aircraft"] = {"p1": {"id": "p1", "definitionId": "bomber", "name": "Bomber", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "reduced": true, "steps": 1, "combat": false}}
+	var normalized: Dictionary = raw.duplicate(true)
+	normalized["units"]["p1"] = (raw.aircraft["p1"] as Dictionary).duplicate(true)
+	var context := _context(raw)
+	context["state"] = normalized
+	context["aircraftDefinitions"] = defs
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	context["barrageTable"] = func(_id: String) -> Dictionary: return table
+	context["paymentSources"] = func(_unit: Dictionary, amount: int, _purpose: String) -> Array:
+		var dumps: Dictionary = normalized.get("dumps", {})
+		if dumps.has("d1") and int(dumps.d1.get("tokens", 0)) >= amount:
+			return [{"id": "d1", "side": "axis", "tokens": int(dumps.d1.tokens)}]
+		return []
+	var first := StandardPhaseActions.apply(raw, "axis",
+		{"type": "air-mission", "kind": "barrage", "aircraftIds": ["p1"], "target": "B"}, context)
+	expect.call(first.ok, "通规动作 · 防空击毁唯一任务机后动作成功且任务中止 %s" % first.get("errorMessage", ""))
+	compare.call(raw.aircraft.has("p1"), false, "通规动作 · 防空击毁的任务机从 aircraft 移除")
+	compare.call((raw.deadPile as Array).size() == 1 \
+		and str((raw.deadPile[0] as Dictionary).get("id", "")) == "p1", true,
+		"通规动作 · 防空击毁的任务机进入 deadPile")
+	var flak_log: Dictionary = raw.get("airFlak", {}) if raw.get("airFlak", {}) is Dictionary else {}
+	var flak_row: Dictionary = flak_log.get("axis", {}) if flak_log.get("axis", {}) is Dictionary else {}
+	compare.call(bool(flak_row.get("hit", false)) and str(flak_row.get("lossAircraftId", "")) == "p1", true,
+		"通规动作 · 防空命中与损失机记录保留")
+	compare.call(int((raw.rng as Dictionary).get("drawCount", 0)) >= 3, true,
+		"通规动作 · 防空掷骰落盘")
+	compare.call((raw.airMissions as Dictionary).is_empty(), true,
+		"通规动作 · 全机被击毁时不登记已执行任务")
+	# 双机编队：防空击毁第 2 架（减损机）后，第 1 架继续任务且轰炸强度按幸存机计算。
+	var hit_seed := 0
+	for seed: int in range(1, 500):
+		var probe := Rng.roll_dice(Rng.create_rng_state(seed), 2)
+		var faces: Array = probe.value.value.faces
+		if int(faces[0]) + int(faces[1]) + 5 < 11:
+			continue
+		var loss := Rng.roll_dice(probe.value.rng, 1)
+		if int(loss.value.value.faces[0]) >= 4:
+			hit_seed = seed
+			break
+	expect.call(hit_seed > 0, "通规动作 · 可取得双机防空命中并损失第 2 机的确定性种子")
+	var raw2 := raw.duplicate(true)
+	raw2["rng"] = Rng.create_rng_state(hit_seed)
+	raw2["airMissions"] = {}
+	raw2["deadPile"] = []
+	raw2["airFlak"] = {}
+	raw2["aircraft"] = {
+		"p1": {"id": "p1", "definitionId": "bomber", "name": "Bomber", "kind": "aircraft",
+			"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false},
+		"p2": {"id": "p2", "definitionId": "bomber", "name": "Bomber 2", "kind": "aircraft",
+			"side": "axis", "hex": "A", "active": true, "reduced": true, "steps": 1, "combat": false},
+	}
+	var normalized2: Dictionary = raw2.duplicate(true)
+	normalized2["units"]["p1"] = (raw2.aircraft["p1"] as Dictionary).duplicate(true)
+	normalized2["units"]["p2"] = (raw2.aircraft["p2"] as Dictionary).duplicate(true)
+	var context2 := _context(raw2)
+	context2["state"] = normalized2
+	context2["aircraftDefinitions"] = defs
+	context2["fortLevel"] = func(_hex: String) -> int: return 0
+	context2["barrageTable"] = func(_id: String) -> Dictionary: return table
+	context2["paymentSources"] = func(_unit: Dictionary, amount: int, _purpose: String) -> Array:
+		var dumps: Dictionary = normalized2.get("dumps", {})
+		if dumps.has("d1") and int(dumps.d1.get("tokens", 0)) >= amount:
+			return [{"id": "d1", "side": "axis", "tokens": int(dumps.d1.tokens)}]
+		return []
+	context2["flakContext"] = func(_kind: String, _planes: Array, _target: String) -> Dictionary:
+		return {"inEnemyPatrolZone": true, "targetHasHQ": true, "airBaseLevel": 3, "missionHasFighter": true}
+	var second := StandardPhaseActions.apply(raw2, "axis",
+		{"type": "air-mission", "kind": "barrage", "aircraftIds": ["p1", "p2"], "target": "B"}, context2)
+	expect.call(second.ok, "通规动作 · 编队减损机被防空击毁后幸存机继续任务 %s" % second.get("errorMessage", ""))
+	compare.call(raw2.aircraft.has("p1") and not raw2.aircraft.has("p2"), true,
+		"通规动作 · 仅被防空击毁的飞机从 aircraft 移除")
+	compare.call(bool(raw2.aircraft.p1.get("active", true)) == false, true,
+		"通规动作 · 幸存任务机执行后转未激活")
+	var mission2: Dictionary = raw2.airMissions.get("axis", {}) \
+		if raw2.airMissions.get("axis", {}) is Dictionary else {}
+	compare.call(mission2.get("planes", []) == ["p1"], true,
+		"通规动作 · 任务记录只保留幸存任务机")
+	var outcome2: Dictionary = mission2.get("outcome", {}) if mission2.get("outcome", {}) is Dictionary else {}
+	compare.call(int(round(float(outcome2.get("strength", 0)))) == 4, true,
+		"通规动作 · 轰炸强度按防空后幸存机计算")
+	# §14.4g：防空减损运输机后容量下降，超量货物按规则处理而不是把整次任务判失败。
+	var raw3 := _base_state()
+	raw3["phase"] = "movement"
+	raw3["phasing"] = "axis"
+	raw3["weather"] = {"air": "clear"}
+	raw3["rng"] = Rng.create_rng_state(hit_seed)
+	raw3["airMissions"] = {}
+	raw3["deadPile"] = []
+	raw3["airBases"] = [{"side": "axis", "hex": "B", "level": 1}]
+	raw3["units"] = {}
+	raw3["aircraft"] = {"t1": {"id": "t1", "definitionId": "transport", "name": "Transport",
+		"kind": "aircraft", "side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}}
+	var normalized3: Dictionary = raw3.duplicate(true)
+	normalized3["units"]["t1"] = (raw3.aircraft["t1"] as Dictionary).duplicate(true)
+	var defs3 := {"transport": {"id": "transport", "aircraftType": "Tpt", "rangeHexes": 50,
+		"transportCapacity": 2, "transportCapacityBack": 1, "airAbilities": {"canAirDrop": true}}}
+	var context3 := _context(raw3)
+	context3["state"] = normalized3
+	context3["aircraftDefinitions"] = defs3
+	context3["flakContext"] = func(_kind: String, _planes: Array, _target: String) -> Dictionary:
+		return {"inEnemyPatrolZone": true, "targetHasHQ": true, "airBaseLevel": 3, "missionHasFighter": false}
+	var third := StandardPhaseActions.apply(raw3, "axis",
+		{"type": "air-mission", "kind": "transport", "aircraftIds": ["t1"], "target": "B",
+			"cargo": [{"tokens": 2}]}, context3)
+	expect.call(third.ok, "通规动作 · 防空减损运输机后按 14.4g 处理货损 %s" % third.get("errorMessage", ""))
+	if third.ok:
+		compare.call(bool(raw3.aircraft.t1.get("reduced", false)) \
+			and int(raw3.aircraft.t1.get("steps", 0)) == 1, true,
+			"通规动作 · 防空步损写入运输机")
+		var air_dump: Dictionary = raw3.dumps.get("air:axis:B", {}) \
+			if raw3.dumps.get("air:axis:B", {}) is Dictionary else {}
+		compare.call(int(air_dump.get("tokens", 0)), 1, "通规动作 · 防空后超量 1T 货物被销毁并运送剩余 1T")
+		var mission3: Dictionary = raw3.airMissions.get("axis", {}) \
+			if raw3.airMissions.get("axis", {}) is Dictionary else {}
+		var outcome3: Dictionary = mission3.get("outcome", {}) \
+			if mission3.get("outcome", {}) is Dictionary else {}
+		var losses: Array = outcome3.get("cargoLosses", []) \
+			if outcome3.get("cargoLosses", []) is Array else []
+		compare.call(losses.size() == 1 and int((losses[0] as Dictionary).get("tokens", 0)) == 1, true,
+			"通规动作 · 任务结果记录防空造成的货损")
 
 
 static func _ground_move(expect: Callable, compare: Callable) -> void:

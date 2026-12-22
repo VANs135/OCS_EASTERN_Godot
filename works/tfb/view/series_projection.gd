@@ -35,7 +35,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
 			_fortification(setup)),
 		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
-			_replacement(state, meta)),
+			_replacement(state, meta, view)),
 		"rail": _module(Contract.profile_enabled(profile, "rail"),
 			_rail(setup)),
 		"logistics": _module(Contract.profile_enabled(profile, "logistics"),
@@ -122,7 +122,7 @@ static func _fortification(setup: Dictionary) -> Dictionary:
 		"entries": []}
 
 
-static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
+static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) -> Dictionary:
 	var rows := []
 	var replacements: Dictionary = state.get("replacements", {}) if state.get("replacements") is Dictionary else {}
 	for side: Variant in replacements.keys():
@@ -132,7 +132,45 @@ static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
 			for key: Variant in (entry as Dictionary).keys():
 				parts.append("%s %s" % [str(key), str((entry as Dictionary)[key])])
 			rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
+	var options := []
 	var lines := []
+	var config: Dictionary = state.get("axisReinforcementConfig", {}) \
+		if state.get("axisReinforcementConfig") is Dictionary else {}
+	if not config.is_empty():
+		var turn := int(state.get("turn", 1))
+		var raw_status: Variant = state.get("axisReinforcement", {})
+		var status: Dictionary = raw_status if raw_status is Dictionary \
+			and int((raw_status as Dictionary).get("turn", -1)) == turn else {"sp": 0, "alerts": 0, "draws": []}
+		var need_sp := int(config.get("sp", 0))
+		var need_alert := int(config.get("alertDraws", 0))
+		var placed_sp := int(status.get("sp", 0))
+		var drawn_alerts := int(status.get("alerts", 0))
+		rows.append({"label": "轴心增援",
+			"value": "SP %d/%d · Alert %d/%d" % [placed_sp, need_sp, drawn_alerts, need_alert]})
+		var draws: Array = status.get("draws", []) if status.get("draws") is Array else []
+		for raw_draw: Variant in draws:
+			if raw_draw is Dictionary:
+				var draw: Dictionary = raw_draw
+				rows.append({"label": "Alert 抽取",
+					"value": "%s → %s" % [str(draw.get("item", "")), str(draw.get("hex", ""))]})
+		if str(view.get("phase", "")) == "reinforcement" and str(view.get("actor", "")) == "axis":
+			var hqs: Array = state.get("axisReinforcementHqs", []) \
+				if state.get("axisReinforcementHqs") is Array else []
+			var left_sp := maxi(0, need_sp - placed_sp)
+			var left_alert := maxi(0, need_alert - drawn_alerts)
+			if (left_sp > 0 or left_alert > 0) and hqs.is_empty():
+				lines.append("轴心增援：没有处于追溯补给中的 HQ，无法放置")
+			for raw_hex: Variant in hqs:
+				var hex := str(raw_hex)
+				if left_sp >= 1:
+					options.append({"label": "1 SP·%s" % hex, "action": {
+						"type": "tfb-reinforce-sp", "hex": hex, "sp": 1}})
+				if left_sp >= 2:
+					options.append({"label": "2 SP·%s" % hex, "action": {
+						"type": "tfb-reinforce-sp", "hex": hex, "sp": 2}})
+				if left_alert > 0:
+					options.append({"label": "抽 Alert·%s" % hex, "action": {
+						"type": "tfb-reinforce-alert", "hex": hex}})
 	if meta.get("no_replacements", false) == true:
 		lines.append("本剧本禁止补员")
 	elif meta.has("variable_repls"):
@@ -142,8 +180,7 @@ static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
 				lines.append("%s：%s" % [str(SIDE_LABELS.get(str(side), str(side))), str((raw as Dictionary)[side])])
 		elif raw is String or raw is Array:
 			lines.append(str(raw))
-	return {"window": {"title": "补员与增援", "rows": rows, "lines": lines,
-		"options": []}}
+	return {"window": {"title": "补员与增援", "rows": rows, "lines": lines, "options": options}}
 
 
 static func _rail(setup: Dictionary) -> Dictionary:

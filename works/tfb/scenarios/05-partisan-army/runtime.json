@@ -8,5 +8,6 @@
     {"side": "soviet", "hex": "C43.17", "tokens": 1},
     {"side": "axis", "hex": "C31.21", "tokens": 1}
   ],
-  "source": "TFB Scenario Book, The Partisan Army, pp. 25–26"
+  "source": "TFB Scenario Book, The Partisan Army, pp. 25–26",
+  "axisReinforcement": {"sp": 2, "alertDraws": 1}
 }

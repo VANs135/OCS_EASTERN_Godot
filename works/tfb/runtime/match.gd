@@ -5,6 +5,7 @@ const Opening := preload("res://works/tfb/runtime/opening.gd")
 const Weather := preload("res://works/tfb/rules/weather.gd")
 const Operations := preload("res://works/tfb/rules/operations.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Topology := preload("res://scripts/data/board_topology.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
@@ -55,10 +56,15 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["weatherHistory"] = weather.value.state
 	state["openingAlerts"] = game.data.setup.get("random_alerts", []).duplicate(true)
 	state["openingAlertDraws"] = []
-	var alerts := _pg_ag_candidates(game.data.counters, state.units.values())
+	var alerts := _alert_pool_counts(game.data.counters, state.units.values())
 	if not alerts.ok:
 		return alerts
-	state["alertCandidates"] = alerts.value
+	state["alertPools"] = alerts.value.pools
+	state["alertDiePools"] = alerts.value.diePools
+	state["alertCandidates"] = _pool_candidates(alerts.value.pools.get("pg_ag", {}))
+	state["alertDraws"] = []
+	state["axisReinforcementConfig"] = game.runtime.get("axisReinforcement", {})
+	state["axisReinforcement"] = {"turn": -1, "sp": 0, "alerts": 0, "draws": []}
 	var fixed_alerts := _draw_fixed_alerts(state, game)
 	if not fixed_alerts.ok:
 		return fixed_alerts
@@ -91,6 +97,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		if unit.ref == game.runtime.frontHq:
 			unit["posture"] = game.runtime.frontPosture
 		state.units[id] = unit
+	state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
 	return Result.success(game)
 
 
@@ -136,6 +143,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 			return planned
 		ActionSupport.apply_patch_to_work(state, planned.value.patch)
 		return Result.success(state)
+	if str(action.type) in ["tfb-reinforce-sp", "tfb-reinforce-alert"]:
+		return _apply_axis_reinforcement(state, side, action, game)
 	if StandardPhaseActions.handles(str(action.type)):
 		return StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
 	if action.type == "complete-phase":
@@ -208,7 +217,8 @@ static func _draw_fixed_alerts(state: Dictionary, game: Dictionary) -> Dictionar
 		entry["hex"] = site
 		entry["unitId"] = id
 		state.rng = drawn.value.rng
-		state.alertCandidates = drawn.value.remaining
+		state.alertPools["pg_ag"][ref] = int(state.alertPools["pg_ag"][ref]) - 1
+		state.alertCandidates = _pool_candidates(state.alertPools["pg_ag"])
 		state.openingAlertDraws.append(entry)
 		pending.remove_at(index)
 	return Result.success(null)
@@ -235,19 +245,28 @@ static func _valid_track_edge(game: Dictionary, from: String, to: String) -> boo
 static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var phase: String = state.cursor.phase
 	if phase == Phase.REINFORCEMENT:
-		if side != "soviet" or not Opening.arrivals_on(game.data, state.date, side).is_empty():
+		if side == "soviet":
+			if not Opening.arrivals_on(game.data, state.date, side).is_empty():
+				return Result.failure("tfb:arrivals-open", "须结算本方到达与补员")
+			var hex := ""
+			for unit: Dictionary in state.units.values():
+				if unit.side == side and unit.ref == game.runtime.frontHq:
+					hex = unit.hex
+					break
+			if not _in_play(game, hex):
+				return Result.failure("tfb:front-hq", "无法确定剧本规定的方面军司令部位置")
+			var arrival: Dictionary = game.runtime.sovietArrival
+			_deposit(state, side, hex, int(arrival.sp) * 4)
+			state.replacements.soviet.pax += int(arrival.pax)
+			state.replacements.soviet["hex"] = hex
+		elif side == "axis" and not (state.get("axisReinforcementConfig", {}) as Dictionary).is_empty():
+			var config: Dictionary = state.axisReinforcementConfig
+			var status := _axis_reinforcement_status(state)
+			if int(status.sp) < int(config.get("sp", 0)) \
+					or int(status.alerts) < int(config.get("alertDraws", 0)):
+				return Result.failure("tfb:reinforcements-open", "须放置本回合增援 SP 并抽取 Alert 单位")
+		else:
 			return Result.failure("tfb:arrivals-open", "须结算本方到达与补员")
-		var hex := ""
-		for unit: Dictionary in state.units.values():
-			if unit.side == side and unit.ref == game.runtime.frontHq:
-				hex = unit.hex
-				break
-		if not _in_play(game, hex):
-			return Result.failure("tfb:front-hq", "无法确定剧本规定的方面军司令部位置")
-		var arrival: Dictionary = game.runtime.sovietArrival
-		_deposit(state, side, hex, int(arrival.sp) * 4)
-		state.replacements.soviet.pax += int(arrival.pax)
-		state.replacements.soviet["hex"] = hex
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("tfb:phase", "当前阶段不能收口")
@@ -255,7 +274,123 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		return Result.success(null)})
 	if not finished.ok:
 		return finished
+	if state.kind == "playing" and str(state.cursor.get("phase", "")) == Phase.REINFORCEMENT \
+			and Turn.actor(state) == "axis":
+		state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
 	return Result.success(state)
+
+
+## TFB §2.4c + 剧本 5：轴心每回合 2 SP 放到任意处于追溯补给的 HQ，并掷 1D6 抽 1 个 Alert 单位。
+static func _apply_axis_reinforcement(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if side != "axis" or str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("tfb:reinforcement-window", "只能在轴心增援阶段执行")
+	var config: Dictionary = state.get("axisReinforcementConfig", {}) if state.get("axisReinforcementConfig") is Dictionary else {}
+	if config.is_empty():
+		return Result.failure("tfb:reinforcement-config", "本剧本没有轴心增援配额")
+	var status := _axis_reinforcement_status(state)
+	var raw_hex := str(action.get("hex", ""))
+	var hex := raw_hex if _in_play(game, raw_hex) else _hex(game, raw_hex)
+	var legal: Array = state.get("axisReinforcementHqs", []) if state.get("axisReinforcementHqs") is Array else []
+	if not legal.has(hex):
+		return Result.failure("tfb:reinforcement-hq", "只能放在处于追溯补给中的 HQ")
+	match str(action.type):
+		"tfb-reinforce-sp":
+			var total := int(config.get("sp", 0))
+			var amount := int(action.get("sp", 1))
+			var remaining := maxi(0, total - int(status.sp))
+			if amount < 1 or amount > remaining:
+				return Result.failure("tfb:reinforcement-sp", "本回合可放置的 SP 不足")
+			_deposit(state, "axis", hex, amount * 4)
+			status.sp = int(status.sp) + amount
+			return Result.success(state)
+		"tfb-reinforce-alert":
+			if int(status.alerts) >= int(config.get("alertDraws", 0)):
+				return Result.failure("tfb:reinforcement-alert", "本回合 Alert 单位已抽取")
+			var rolled := Rng.roll_die(state.rng)
+			if not rolled.ok:
+				return rolled
+			var die := int(rolled.value.value)
+			var die_pools: Dictionary = state.get("alertDiePools", {}) if state.get("alertDiePools") is Dictionary else {}
+			var pool_name := str(die_pools.get(str(die), ""))
+			var active_pools: Dictionary = state.get("alertPools", {}) if state.get("alertPools") is Dictionary else {}
+			if pool_name.is_empty() or not active_pools.get(pool_name) is Dictionary:
+				return Result.failure("tfb:reinforcement-alert-pool", "Alert 掷骰结果没有对应算子池")
+			var counts: Dictionary = active_pools[pool_name]
+			var candidates := _pool_candidates(counts)
+			if candidates.is_empty():
+				return Result.failure("tfb:reinforcement-alert-pool", "对应 Alert 算子池已空")
+			var drawn := PoolDraw.draw_without_replacement(rolled.value.rng, candidates, 1)
+			if not drawn.ok:
+				return drawn
+			var entry: Dictionary = drawn.value.draws[0]
+			var ref: String = str(entry.item)
+			if not game.data.counters.has(ref) or not (game.data.counters[ref] as Dictionary).get("definition") is Dictionary:
+				return Result.failure("tfb:reinforcement-alert-pool", "Alert 算子池引用了不存在的算子：%s" % ref)
+			var counter: Dictionary = game.data.counters[ref]
+			var id := "%s:alert:%d" % [str(state.scenarioId), (state.alertDraws as Array).size() + 1]
+			state.units[id] = Counter.ground({"id": id, "ref": ref, "definition": counter.definition.id,
+				"sourceWork": counter.sourceWork, "side": "axis", "hex": hex, "mapGroup": "tfb",
+				"reduced": false, "organic": false}, counter.definition)
+			counts[ref] = int(counts[ref]) - 1
+			active_pools[pool_name] = counts
+			state.alertPools = active_pools
+			if pool_name == "pg_ag":
+				state.alertCandidates = _pool_candidates(counts)
+			state.rng = drawn.value.rng
+			var record := {"die": die, "pool": pool_name, "item": ref, "hex": hex, "unitId": id}
+			state.alertDraws.append(record)
+			status.alerts = int(status.alerts) + 1
+			status.draws.append(record.duplicate(true))
+			return Result.success(state)
+	return Result.failure("tfb:reinforcement", "无法识别轴心增援动作")
+
+
+static func _axis_reinforcement_status(state: Dictionary) -> Dictionary:
+	var config: Dictionary = state.get("axisReinforcementConfig", {}) if state.get("axisReinforcementConfig") is Dictionary else {}
+	if config.is_empty():
+		return {}
+	var turn := int(state.get("turn", 1))
+	var current: Variant = state.get("axisReinforcement", {})
+	if not current is Dictionary or int((current as Dictionary).get("turn", -1)) != turn:
+		current = {"turn": turn, "sp": 0, "alerts": 0, "draws": []}
+		state["axisReinforcement"] = current
+	return current
+
+
+## 处于追溯补给中的轴心 HQ 格；剧本 5 作为 SP 与 Alert 单位的合法放置格。
+static func _legal_reinforcement_hqs(state: Dictionary, side: String, game: Dictionary) -> Array:
+	## 13.1a：DG 不影响 HQ 特殊功能，处于 DG 的 HQ 仍可在追溯补给中接收增援。
+	## 补给网络现行实现对 DG 单位统一跳过，这里只对 HQ 做去 DG 的临时口径。
+	var probe := state
+	var has_dg_hq := false
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if raw_unit is Dictionary and str((raw_unit as Dictionary).get("side", "")) == side \
+				and bool((raw_unit as Dictionary).get("disorganized", false)) \
+				and _is_hq_profile(_unit_profile(game, raw_unit)):
+			has_dg_hq = true
+			break
+	if has_dg_hq:
+		probe = state.duplicate(true)
+		for raw_unit: Variant in (probe.get("units", {}) as Dictionary).values():
+			if raw_unit is Dictionary and _is_hq_profile(_unit_profile(game, raw_unit)):
+				(raw_unit as Dictionary)["disorganized"] = false
+	var network := _supply_network(probe, side, game)
+	var seen := {}
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var hex := str(unit.get("hex", ""))
+		if str(unit.get("side", "")) != side or hex.is_empty():
+			continue
+		if not _is_hq_profile(_unit_profile(game, unit)) or not _in_play(game, hex):
+			continue
+		if network.has_trace(hex, "wheel"):
+			seen[hex] = true
+	var out := seen.keys()
+	out.sort()
+	return out
 
 
 ## 通规动作上下文：只注入作品盘面/单位定义/补给来源；动作判定全部走 L1。
@@ -695,24 +830,61 @@ static func _payment_sources(state: Dictionary, unit: Dictionary, network: Varia
 	return rows
 
 
-static func _pg_ag_candidates(counters: Dictionary, placed: Array) -> Dictionary:
-	var pool := JsonFile.read(Opening.ROOT + "data/pg-ag-alert-pool.json")
-	if not pool.ok:
-		return pool
-	var counts: Dictionary = pool.value.document.counts.duplicate()
-	for unit: Dictionary in placed:
-		if counts.has(unit.ref):
-			counts[unit.ref] -= 1
+static func _alert_pool_counts(counters: Dictionary, placed: Array) -> Dictionary:
+	var parsed := JsonFile.read(Opening.ROOT + "data/alert-pools.json")
+	if not parsed.ok:
+		return parsed
+	var doc: Dictionary = parsed.value.document
+	var raw_pools: Variant = doc.get("pools", {})
+	if not raw_pools is Dictionary:
+		return Result.failure("tfb:alert-pool", "预警算子池数据无效")
+	var pools := {}
+	for raw_name: Variant in (raw_pools as Dictionary).keys():
+		var name := str(raw_name)
+		var raw_counts: Variant = (raw_pools as Dictionary)[raw_name].get("counts", {}) \
+			if (raw_pools as Dictionary)[raw_name] is Dictionary else {}
+		if not raw_counts is Dictionary:
+			return Result.failure("tfb:alert-pool", "预警算子池缺少 counts：%s" % name)
+		var checked := {}
+		for raw_ref: Variant in (raw_counts as Dictionary).keys():
+			var ref := str(raw_ref)
+			var count: Variant = (raw_counts as Dictionary)[raw_ref]
+			var definition: Dictionary = counters.get(ref, {}).get("definition", {})
+			if not definition.get("alert_pool", false) or int(count) < 0 or count != int(count):
+				return Result.failure("tfb:alert-pool", "预警算子池与算子库或初设不符：%s" % ref)
+			checked[ref] = int(count)
+		pools[name] = checked
+	for raw_unit: Variant in placed:
+		if not raw_unit is Dictionary:
+			continue
+		var ref := str((raw_unit as Dictionary).get("ref", ""))
+		for pool_name: Variant in pools.keys():
+			var counts: Dictionary = pools[pool_name]
+			if counts.has(ref):
+				counts[ref] = int(counts[ref]) - 1
+				if int(counts[ref]) < 0:
+					return Result.failure("tfb:alert-pool", "初设预警算子超出算子池：%s" % ref)
+	var die_pools := {}
+	var raw_die: Variant = doc.get("diePools", {})
+	if not raw_die is Dictionary:
+		return Result.failure("tfb:alert-pool", "预警算子池缺少 diePools")
+	for raw_face: Variant in (raw_die as Dictionary).keys():
+		var pool_name := str((raw_die as Dictionary)[raw_face])
+		if not pools.has(pool_name):
+			return Result.failure("tfb:alert-pool", "预警掷骰表引用未知算子池：%s" % pool_name)
+		die_pools[str(raw_face)] = pool_name
+	return Result.success({"pools": pools, "diePools": die_pools})
+
+
+static func _pool_candidates(counts: Dictionary) -> Array:
 	var candidates := []
 	var refs := counts.keys()
 	refs.sort()
-	for ref: String in refs:
-		var definition: Dictionary = counters.get(ref, {}).get("definition", {})
-		if not definition.get("alert_pool", false) or counts[ref] < 0 or counts[ref] != int(counts[ref]):
-			return Result.failure("tfb:alert-pool", "预警算子池与算子库或初设不符：%s" % ref)
-		for _copy in int(counts[ref]):
+	for raw_ref: Variant in refs:
+		var ref := str(raw_ref)
+		for _copy in int(counts[raw_ref]):
 			candidates.append(ref)
-	return Result.success(candidates)
+	return candidates
 
 
 static func _hex(game: Dictionary, printed: String) -> String:

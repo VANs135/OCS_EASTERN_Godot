@@ -280,3 +280,14 @@ UiView.modules.<module_id>:
   - TFB 低空扫射机型判定：`works/tfb/runtime/match.gd` 新增 `_aircraft_model()`，从档案 `number` 提取型号（`Ju.87D (Lf6)` → `Ju.87D`），不再把通规 `air_type`（`F`/`T`/`Tpt`）当型号传给 `Operations.mission_refusal`；正常天气移动阶段 Ju.87D/Hs.129 可进入低空扫射菜单，Bf.109 仍被拒绝。
   - 防空补丁边界：`scripts/rules/series/actions/air_mission_actions.gd` 的 `resolve_flak` 不再把 `"units"` 写入 `stateSets`（受影响飞机已由 `touched` 的 upsert/remove 覆盖），避免 TFB/克里米亚防空命中时把归一化 `units` 整表写回作品原始 `state.units`、与 `state.aircraft` 重复冲突。
   - 回归：`check_series_runtime.gd` 152/152（新增 TFB Ju.87D 低空扫射菜单断言）、`check_series_actions.gd` 634/634（新增防空 patch 不含 `stateSets.units` 断言）、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28；门禁通过。`run_current_regression.gd` 471/472，唯一失败为既有 `works_catalog_cases.gd:55` 对 TFB 05 目录备注仍要求含旧词“补给阶段”，与本轮改动无关。
+
+- 2026-12-22：修复通规空军任务防空后幸存机处理（§14.2f / §14.4f / §14.4g）：
+  - `standard_phase_actions.gd::_apply_air_mission`：防空前先调用 `plan` 做任务声明校验；防空补丁应用到通规状态副本后，按防空后的 `units` 筛出仍存在且 `steps > 0` 的幸存任务机，只以幸存名单执行 F 步；防空命中时透传 `afterFlak` 让 `AirMissionActions` 按 §14.4g 处理运输能力下降导致的货损；全部任务机被防空击毁时返回成功并把防空补丁写回真实状态（保留掷骰、`airFlak`、`deadPile`，不登记已执行 `airMissions`），修复原先仍用原始 `aircraftIds` 触发 `air-roster` 导致整次任务失败、防空结果回滚的问题。
+  - 回归：`series_action_planners_cases.gd` 增加单机击毁中止保留防空、双机编队减损机被击毁后幸存机继续、防空减损运输机按 14.4g 处理货损三类断言；`series_runtime_cases.gd` 增加 TFB 05 缩减 Bf.109G 单机轰炸被防空击毁的真实入口断言（`check_series_runtime.gd` 162/162、`check_series_actions.gd` 650/650）；`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168、`check_series_ground_move.gd` 28/28、四项门禁通过；`run_current_regression.gd` 471/472（既有 `works_catalog_cases.gd:55` 备注字面失败，与本轮无关）。
+
+- 2026-12-22：TFB 05 轴心增援收口与 Alert 池（TFB §2.4c / 剧本 5）：
+  - 数据：新增 `works/tfb/data/alert-pools.json`（AG/PG、Flak、Infantry/Cavalry 三池计数与 1D6→池映射，取代旧 `pg-ag-alert-pool.json`）；`works/tfb/scenarios/05-partisan-army/runtime.json` 登记 `axisReinforcement: {"sp": 2, "alertDraws": 1}`，对应剧本 5 原文“每回合 2 SP 放任意在补给中 HQ，可任意拆分；掷 1D6，1–2 池 A / 3 池 B / 4–6 池 C，抽 1 个 Alert 单位；Kessel HQs: none”。
+  - `works/tfb/runtime/match.gd`：开局装载三池并按初设单位扣减，固定格初设预警继续只消费 AG/PG 池；新增 `tfb-reinforce-sp` / `tfb-reinforce-alert` 命令，校验轴心增援阶段、合法 HQ 格处于追溯补给、SP 本回合剩余配额，Alert 先掷 1D6 选池再无放回抽 1 枚落到 HQ 格并扣池、写回 `units` 与 `alertDraws`；`_complete_phase` 在轴心增援未放满 2 SP / 抽完 1 个 Alert 前拒绝收口，完成后进入轴心移动阶段。按 13.1a 在合法 HQ 判定中保留处于 DG 的 HQ（仅对 HQ 去掉 DG 的临时补给探针，不改动现有补给网络对 DG 单位的统一口径）。
+  - `works/tfb/view/series_projection.gd`：补员窗展示轴心增援 `SP x/2 · Alert x/1` 与已抽 Alert 记录，并在轴心增援阶段通过共享 L2 `window.options` 输出 `1 SP·hex` / `2 SP·hex` / `抽 Alert·hex`，由共享 `series_l2_panel` 渲染与回传，不新增共享 UI 分支、不写作品判断。
+  - 用例：`series_runtime_cases.gd` 的 TFB 主流程继续推进轴心整备→轴心增援，断言合法 HQ 为补给中的 C38.20、L2 给出三个增援动作、未结算不能收口、拒绝超额 SP、Alert 按 1D6 对应池抽取落位且不能重复抽、2 SP 放入 HQ 格（8T）后收口进入轴心移动阶段；另断言处于 DG 的 20 军司令部仍可作为增援落点。
+  - 验证：`check_series_runtime.gd` 174/174、`check_series_actions.gd` 650/650、`run_series_match.gd` 1355/1355、`run_ui_slice.gd` 168/168。未接项（仍按 P4 跟踪）：Alert 单位被消灭后回池、Kessel HQ 机制（剧本 5 本作无 Kessel HQ）、轴心其他专规追加规则。
