@@ -1933,6 +1933,9 @@ static func _standard_phase_options(expect: Callable, compare: Callable) -> void
 		"art": {"id": "art", "definitionId": "inf", "name": "Artillery", "side": "axis",
 			"hex": "A", "combat": true, "attackCapable": false, "mode": "move", "moveMode": true,
 			"mobility": "leg", "steps": 1, "stepsLost": 0, "allowance": 4.0, "bracketed": false},
+		"art2": {"id": "art2", "definitionId": "inf", "name": "Artillery II", "side": "axis",
+			"hex": "C", "combat": true, "attackCapable": false, "mode": "move", "moveMode": true,
+			"mobility": "leg", "steps": 1, "stepsLost": 0, "allowance": 4.0, "bracketed": false},
 		"res": {"id": "res", "definitionId": "inf", "name": "Reserve", "side": "axis",
 			"hex": "C", "combat": true, "attackCapable": true, "mode": "combat", "reserve": true,
 			"mobility": "leg", "steps": 2, "stepsLost": 0, "allowance": 4.0, "bracketed": false},
@@ -1941,7 +1944,7 @@ static func _standard_phase_options(expect: Callable, compare: Callable) -> void
 			"printedRe": 2.0, "printedSteps": 2, "steps": 2, "stepsLost": 0, "formation": "A",
 			"bracketed": false},
 	}
-	state["phaseStartOrigins"] = {"att": "A", "art": "A", "res": "C", "def": "B"}
+	state["phaseStartOrigins"] = {"att": "A", "art": "A", "art2": "C", "res": "C", "def": "B"}
 	var context := _context(state)
 	context["definitions"] = {
 		"inf": {"id": "inf", "factors": {"combat": {"attack": 3, "defense": 4},
@@ -1965,7 +1968,7 @@ static func _standard_phase_options(expect: Callable, compare: Callable) -> void
 		return {"face": str(unit.get("mode", "combat")), "marker": marker,
 			"released": bool(unit.get("released", false))}
 	context["unitStats"] = func(unit: Dictionary) -> Dictionary:
-		if str(unit.get("id", "")) == "art":
+		if str(unit.get("id", "")) in ["art", "art2"]:
 			return {"ar": 1, "canAttack": false, "canBarrage": true, "barrage": 4.0, "range": 2}
 		if str(unit.get("id", "")) == "att":
 			return {"ar": 2, "canAttack": true, "canBarrage": false, "barrage": 0.0, "range": 0}
@@ -1996,6 +1999,13 @@ static func _standard_phase_options(expect: Callable, compare: Callable) -> void
 		"通规动作 · 战斗阶段常规战斗候选由规划器给出")
 	expect.call(_standard_row_exists(combat_options.barrages, "unitId", "art", "B"),
 		"通规动作 · 战斗阶段炮击候选由规划器给出")
+	var combined := false
+	for raw_entry: Variant in combat_options.barrages:
+		if raw_entry is Dictionary and (raw_entry.get("unitIds", []) as Array).size() == 2 \
+				and (raw_entry.unitIds as Array).has("art") and (raw_entry.unitIds as Array).has("art2") \
+				and str(raw_entry.get("target", "")) == "B":
+			combined = true
+	expect.call(combined, "通规动作 · 同目标格多门可用炮兵合并为合击候选")
 	compare.call((combat_options.overruns as Array).size(), 0, "通规动作 · 战斗阶段不出突袭候选")
 	compare.call((combat_options.flips as Array).size(), 0, "通规动作 · 战斗阶段不出翻面候选")
 	state["phase"] = "exploitation"

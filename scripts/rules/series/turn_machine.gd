@@ -18,6 +18,18 @@ static func actor(state: Dictionary) -> String:
 	return ""
 
 
+## OCS §8.1：记录阶段开始时各在场单位的所在格，突袭判定据此要求同堆。
+static func snapshot_origins(state: Dictionary) -> void:
+	var origins := {}
+	var units: Variant = state.get("units", {})
+	if units is Dictionary:
+		for raw_id: Variant in (units as Dictionary):
+			var unit: Variant = (units as Dictionary)[raw_id]
+			if unit is Dictionary and str((unit as Dictionary).get("hex", "")) != "":
+				origins[str(raw_id)] = str((unit as Dictionary).get("hex", ""))
+	state["phaseStartOrigins"] = origins
+
+
 static func confirm_setup(state: Dictionary, side: String, obligations_open: bool) -> Dictionary:
 	if state.get("kind") != "setup" or actor(state) != side or Phase.other_side(side).is_empty():
 		return Result.failure("setup:actor", "当前由另一方布设")
@@ -28,7 +40,10 @@ static func confirm_setup(state: Dictionary, side: String, obligations_open: boo
 	if confirmed.size() == 1:
 		return Result.success(state.merged({"setupSide": Phase.other_side(side), "setupConfirmed": confirmed}, true))
 	var kind := "opening-first" if not str(state.get("firstChooser", "")).is_empty() else "playing"
-	return Result.success(state.merged({"kind": kind, "setupSide": "", "setupConfirmed": confirmed}, true))
+	var next_state: Dictionary = state.merged({"kind": kind, "setupSide": "", "setupConfirmed": confirmed}, true)
+	if kind == "playing":
+		snapshot_origins(next_state)
+	return Result.success(next_state)
 
 
 static func choose_opening_first(state: Dictionary, side: String, choice: String) -> Dictionary:
@@ -37,7 +52,9 @@ static func choose_opening_first(state: Dictionary, side: String, choice: String
 	var first := Initiative.first_player(side, choice)
 	if first.is_empty():
 		return Result.failure("turn:first-choice", "请选择本方先手或后手")
-	return Result.success(state.merged({"kind": "playing", "cursor": Phase.player_turn_start(first)}, true))
+	var next_state: Dictionary = state.merged({"kind": "playing", "cursor": Phase.player_turn_start(first)}, true)
+	snapshot_origins(next_state)
+	return Result.success(next_state)
 
 
 ## 返回下一阶段、玩家交接或回合终点。预回合与判胜由作品接手。

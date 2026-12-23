@@ -817,16 +817,26 @@ func _barrage_controls(view: Dictionary) -> void:
 			return
 		var entry: Dictionary = barrages[pick.selected]
 		send_action({"type": "barrage-preview",
-			"unitIds": [str(entry.get("unitId", ""))],
+			"unitIds": _barrage_entry_ids(entry),
 			"hex": str(entry.get("target", ""))}))
 	add_button(row, "炮击开火", func() -> void:
 		if pick.selected < 0 or pick.selected >= barrages.size():
 			return
 		var entry: Dictionary = barrages[pick.selected]
 		send_action({"type": "barrage-fire",
-			"unitIds": [str(entry.get("unitId", ""))],
+			"unitIds": _barrage_entry_ids(entry),
 			"hex": str(entry.get("target", "")),
 			"deferLosses": true}))
+
+
+func _barrage_entry_ids(entry: Dictionary) -> Array:
+	var raw: Variant = entry.get("unitIds", null)
+	if raw is Array and not (raw as Array).is_empty():
+		return (raw as Array).duplicate()
+	var unit_id := str(entry.get("unitId", ""))
+	if unit_id == "":
+		return []
+	return [unit_id]
 
 
 func _pending_empty(view: Dictionary) -> bool:

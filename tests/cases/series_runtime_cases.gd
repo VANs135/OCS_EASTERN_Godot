@@ -6,10 +6,12 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
+const Overrun := preload("res://scripts/rules/series/overrun.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	_turn(ctx.expect)
+	_phase_origins(ctx.expect)
 	_tfb(ctx.expect)
 	_tfb_alert_return(ctx.expect)
 	_tfb_air_army_markers(ctx.expect)
@@ -42,6 +44,33 @@ static func _turn(expect: Callable) -> void:
 	cursor.phase = Phase.CLEANUP
 	var end := Turn.advance(cursor, "axis")
 	expect.call(end.ok and end.value.kind == "turn-end", "通规状态机 · 后手清理后返回回合结束")
+
+
+static func _phase_origins(expect: Callable) -> void:
+	var setup := {"kind": "setup", "setupSide": "axis", "setupConfirmed": [],
+		"units": {"u": {"id": "u", "hex": "A", "side": "axis"}}}
+	var first := Turn.confirm_setup(setup, "axis", false)
+	var second := Turn.confirm_setup(first.value, "soviet", false) if first.ok else {}
+	expect.call(second.get("ok", false) and second.value.kind == "playing"
+		and second.value.phaseStartOrigins == {"u": "A"},
+		"通规状态机 · 初设结束进入对局时记录阶段开始位置")
+	var state := {"kind": "playing", "turn": 1,
+		"units": {"u": {"id": "u", "hex": "A", "side": "axis"},
+			"v": {"id": "v", "hex": "C", "side": "axis"}},
+		"cursor": Phase.player_turn_start("axis"), "pending": {}}
+	state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(state)
+	Turn.snapshot_origins(state)
+	state.units.u.hex = "B"
+	state.units.v.hex = "B"
+	var origins: Dictionary = state.phaseStartOrigins
+	expect.call(origins.get("u", "") == "A" and origins.get("v", "") == "C"
+		and Overrun.stack_start_refusal(origins, "u", "v") == "stack_start",
+		"通规状态机 · 本阶段错开出发的堆叠合流后仍按阶段开始位置拒绝同堆突袭")
+	var moved := StandardPhaseState.finish_phase(state, "axis")
+	expect.call(moved.ok and state.phaseStartOrigins.get("u", "") == "B"
+		and state.phaseStartOrigins.get("v", "") == "B",
+		"通规状态机 · 阶段交接后按新阶段初始位置重拍快照")
 
 
 static func _tfb(expect: Callable) -> void:

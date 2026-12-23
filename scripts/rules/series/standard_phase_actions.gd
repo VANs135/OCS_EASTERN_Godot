@@ -620,6 +620,7 @@ static func _barrage_options(ctx: Dictionary, side: String) -> Array:
 	var ids: Array = (state.get("units", {}) as Dictionary).keys()
 	ids.sort()
 	var out: Array = []
+	var by_target := {}
 	for raw_id: Variant in ids:
 		var unit_id := str(raw_id)
 		var unit := Support.unit_by_id(state, unit_id)
@@ -646,10 +647,25 @@ static func _barrage_options(ctx: Dictionary, side: String) -> Array:
 			if not planned.ok:
 				continue
 			var value: Dictionary = planned.value
-			out.append({"unitId": unit_id, "target": target,
+			out.append({"unitId": unit_id, "unitIds": [unit_id], "target": target,
 				"label": "%s @ %s → %s · 强度 %s · %dT" % [_unit_label(unit),
 					str(unit.get("hex", "")), _target_label(targets, target),
 					_show_amount(value.get("strength", 0)), int(value.get("cost", 0))]})
+			if not by_target.has(target):
+				by_target[target] = []
+			(by_target[target] as Array).append(unit_id)
+	for target: String in hexes:
+		var battery_ids: Array = by_target.get(target, [])
+		if battery_ids.size() < 2:
+			continue
+		var combined := BarrageActions.preview(ctx, battery_ids, target)
+		if not combined.ok:
+			continue
+		var value: Dictionary = combined.value
+		out.append({"unitId": str(battery_ids[0]), "unitIds": battery_ids, "target": target,
+			"label": "%d 门炮兵合击 → %s · 强度 %s · %dT" % [battery_ids.size(),
+				_target_label(targets, target), _show_amount(value.get("strength", 0)),
+				int(value.get("cost", 0))]})
 	return out
 
 

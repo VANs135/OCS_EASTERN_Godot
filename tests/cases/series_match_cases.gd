@@ -24,6 +24,7 @@ static func run(ctx: Dictionary) -> void:
 	_optional_rules_lock(expect)
 	_l2_skips_empty_sections(expect)
 	_supply_controls_contract(expect)
+	_standard_controls_contract(expect)
 
 
 static func _shared_scene_boundary(expect: Callable) -> void:
@@ -244,6 +245,51 @@ static func _supply_controls_contract(expect: Callable) -> void:
 	scene.queue_free()
 
 
+static func _standard_controls_contract(expect: Callable) -> void:
+	var entry := WorksCatalog.scenario("05-partisan-army")
+	var scene: Control = MatchScene.new()
+	scene.request_override = OpeningRequest.make(entry, "solo", "axis", 1977)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(scene)
+	scene._ready()
+	if scene.session() == null:
+		expect.call(false, "共享通规控件契约需先打开 TFB 会话")
+		scene.queue_free()
+		return
+	expect.call(scene._barrage_entry_ids({"unitIds": ["art1", "art2"], "unitId": "art1"})
+		== ["art1", "art2"], "通规炮击 UI 优先取完整 unitIds 列表")
+	expect.call(scene._barrage_entry_ids({"unitId": "art1"}) == ["art1"],
+		"通规炮击 UI 对单炮兵候选回退 unitId")
+	var options := {
+		"combats": [{"ids": ["u1"], "target": "C38.16", "label": "u1 → C38.16"}],
+		"overruns": [{"ids": ["u2"], "target": "C38.17", "label": "u2 → C38.17", "attackerLead": "u2"}],
+		"barrages": [{"unitId": "art1", "unitIds": ["art1", "art2"], "target": "C38.16",
+			"label": "2 门炮兵合击 → C38.16"}],
+	}
+	_clear_scene_content(scene)
+	scene.standard_controls({"phase": "combat", "actor": "axis", "state": {"pending": {}},
+		"standardOptions": options})
+	var labels: Array = []
+	var buttons: Array = []
+	_collect_labels(scene.content(), labels)
+	_collect_buttons(scene.content(), buttons)
+	var option_labels: Array = []
+	_collect_option_labels(scene.content(), option_labels)
+	expect.call(buttons.has("结束战斗，进入进击"), "通规 UI 在战斗阶段无待结算窗口时提供阶段收口")
+	expect.call(buttons.has("战斗预览") and buttons.has("突袭"), "通规 UI 消费地面战斗与突袭候选")
+	expect.call(option_labels.has("2 门炮兵合击 → C38.16")
+		and buttons.has("炮击预览") and buttons.has("炮击开火"),
+		"通规 UI 渲染多炮兵合击候选并回传完整 unitIds")
+	_clear_scene_content(scene)
+	scene.standard_controls({"phase": "combat", "actor": "axis",
+		"state": {"pending": {"kind": "combat"}}, "standardOptions": options})
+	buttons.clear()
+	_collect_buttons(scene.content(), buttons)
+	expect.call(not buttons.has("结束战斗，进入进击"),
+		"通规 UI 在待结算窗口期间不提供结束战斗")
+	scene.queue_free()
+
+
 static func _clear_scene_content(scene: Control) -> void:
 	for child: Node in scene.content().get_children():
 		child.free()
@@ -284,6 +330,15 @@ static func _l2_skips_empty_sections(expect: Callable) -> void:
 	expect.call(not texts.has("后勤盘点"), "无投影的后勤盘点整段不显示")
 	expect.call(texts.has("铁路运力"), "有投影的模块照常显示")
 	panel.free()
+
+
+static func _collect_option_labels(node: Node, texts: Array) -> void:
+	if node is OptionButton:
+		var options := node as OptionButton
+		for index in options.item_count:
+			texts.append(options.get_item_text(index))
+	for child: Node in node.get_children():
+		_collect_option_labels(child, texts)
 
 
 static func _collect_labels(node: Node, texts: Array) -> void:

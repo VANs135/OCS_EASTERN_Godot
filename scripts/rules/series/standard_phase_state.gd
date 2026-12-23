@@ -57,6 +57,7 @@ static func finish_phase(state: Dictionary, side: String, hooks: Dictionary = {}
 		var changed: Variant = (on_phase as Callable).call(state, previous)
 		if changed is Dictionary and not (changed as Dictionary).get("ok", true):
 			return changed
+	Turn.snapshot_origins(state)
 	return Result.success({"state": state, "kind": kind, "phase": str(state.cursor.get("phase", "")),
 		"actor": Turn.actor(state), "turn": int(state.get("turn", 1))})
 
