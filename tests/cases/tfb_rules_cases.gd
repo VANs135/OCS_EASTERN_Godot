@@ -10,6 +10,8 @@ const Operations := preload("res://works/tfb/rules/operations.gd")
 const Reinforcements := preload("res://works/tfb/rules/reinforcements.gd")
 const Victory := preload("res://works/tfb/rules/victory.gd")
 const RearArea := preload("res://works/tfb/rules/rear_area.gd")
+const Partisans := preload("res://works/tfb/rules/partisans.gd")
+const Topology := preload("res://scripts/data/board_topology.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -27,6 +29,56 @@ static func run(ctx: Dictionary) -> void:
 	_operations(expect, rules.value)
 	_victory(expect, data, loaded.value)
 	_rear_area(expect)
+	_partisan_deployment(expect, loaded.value)
+
+
+static func _partisan_deployment(expect: Callable, board: Dictionary) -> void:
+	var legal := ""
+	var open := ""
+	var road_woods := ""
+	var track_woods := ""
+	for raw_hex: Variant in board.hexes:
+		var hex := str(raw_hex)
+		var cell: Dictionary = board.hexes[hex]
+		if not cell.get("on_map", false):
+			continue
+		var terrain := str(cell.get("terrain", ""))
+		if legal == "" and terrain in ["Light Woods", "Heavy Woods", "Swamp"] \
+				and not Partisans.hex_has_road_or_rail(board, hex):
+			legal = hex
+		if open == "" and terrain == "Open":
+			open = hex
+		if road_woods == "" and terrain in ["Light Woods", "Heavy Woods", "Swamp"] \
+				and Partisans.hex_has_road_or_rail(board, hex):
+			road_woods = hex
+		if track_woods == "" and terrain in ["Light Woods", "Heavy Woods", "Swamp"]:
+			var has_track := false
+			var has_road_or_rail := false
+			for raw_neighbor: Variant in board.neighbors.get(hex, []):
+				var edge: Dictionary = Topology.edge(board, hex, str(raw_neighbor))
+				if bool(edge.get("rail_present", false)):
+					has_road_or_rail = true
+				elif bool(edge.get("road_present", false)):
+					if str(edge.get("road_subclass", "")) == "Track":
+						has_track = true
+					else:
+						has_road_or_rail = true
+			if has_track and not has_road_or_rail:
+				track_woods = hex
+		if legal != "" and open != "" and road_woods != "" and track_woods != "":
+			break
+	expect.call(legal != "" and Partisans.displacement_legal(board, legal, {}, {}),
+		"TFB §3.7a · 无道路/铁路的 Light/Heavy Woods 或 Swamp 可作为游击队位移落点")
+	expect.call(open != "" and not Partisans.displacement_legal(board, open, {}, {}),
+		"TFB §3.7a · Open 地形不可作为游击队位移落点")
+	expect.call(road_woods != "" and not Partisans.displacement_legal(board, road_woods, {}, {}),
+		"TFB §3.7a · 含道路/铁路线的林地或沼泽不可作为游击队位移落点")
+	expect.call(track_woods != "" and not Partisans.hex_has_road_or_rail(board, track_woods) \
+		and Partisans.displacement_legal(board, track_woods, {}, {}),
+		"TFB §3.7a · 仅含 Track/Trail 的林地或沼泽仍是合法位移落点")
+	expect.call(not Partisans.displacement_legal(board, legal, {legal: true}, {})
+		and not Partisans.displacement_legal(board, legal, {}, {legal: true}),
+		"TFB §3.7a · 轴军占据或 EZOC 目标格不可作为游击队位移落点")
 
 
 static func _rear_area(expect: Callable) -> void:

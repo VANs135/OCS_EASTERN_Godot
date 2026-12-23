@@ -28,6 +28,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea_breakdown(ctx.expect)
 	_crimea_breakdown_window(ctx.expect)
 	_crimea_transport_rail(ctx.expect)
+	_crimea_control(ctx.expect)
 	_turn_end_advance(ctx.expect)
 	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
@@ -497,6 +498,74 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 进击阶段结束进入清理")
 	expect.call(_send(session, "complete-phase").ok and session.view().phase == Phase.AIRCRAFT_REFIT,
 		"克里米亚 · 清理阶段结束交接下一玩家回合")
+
+
+static func _crimea_control(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/crimea/runtime/match.gd")
+	var opened: Dictionary = adapter.open("03-eviction-notice", 1977)
+	expect.call(opened.ok, "克里米亚控制权 · 03 场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	var detrainable: Array = adapter._detrainable_hexes(game.map)
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	expect.call(detrainable.size() == 68 and control.size() == detrainable.size(),
+		"克里米亚控制权 · 03 开局全部 68 个可卸车节点均有归属")
+	var missing: Array = []
+	for raw_hex: Variant in detrainable:
+		if str(control.get(str(raw_hex), "")) not in ["axis", "soviet"]:
+			missing.append(raw_hex)
+	expect.call(missing.is_empty() and str(control.get("33.10", "")) == "axis"
+		and str(control.get("45.10", "")) == "soviet",
+		"克里米亚控制权 · 初始归属按剧本初设单位最近距离推导且无缺格")
+	var axis_net: RefCounted = adapter._supply_network(state, "axis", game)
+	var soviet_net: RefCounted = adapter._supply_network(state, "soviet", game)
+	expect.call((axis_net.get("_controlled") as Dictionary).has("33.10")
+		and not (axis_net.get("_controlled") as Dictionary).has("45.10")
+		and (soviet_net.get("_controlled") as Dictionary).has("45.10")
+		and not (soviet_net.get("_controlled") as Dictionary).has("33.10"),
+		"克里米亚控制权 · 补给网络只认本方控制的可卸车节点")
+	var picks: Array = []
+	for raw_unit: Variant in state.units.values():
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) == "axis" and bool(unit.get("attackCapable", false)):
+			picks.append(str(unit.id))
+			if picks.size() == 2:
+				break
+	expect.call(picks.size() == 2, "克里米亚控制权 · 可取两个轴心可攻击地面单位")
+	if picks.size() < 2:
+		return
+	state["kind"] = "playing"
+	state["turn"] = 1
+	state["spent"] = {}
+	state.cursor = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(state)
+	var mover: String = picks[1]
+	state.units[mover]["hex"] = "44.10"
+	state.units[mover]["mode"] = "move"
+	var moved: Dictionary = adapter.apply(state, "axis",
+		{"type": "move-ground", "unitId": mover, "target": "F45.10"}, game)
+	expect.call(moved.ok and str(state.units[mover].hex) == "45.10"
+		and str(state.control.get("45.10", "")) == "axis",
+		"克里米亚控制权 · 可攻击地面单位进入可卸车城市格即换控制")
+	var axis_after: RefCounted = adapter._supply_network(state, "axis", game)
+	var soviet_after: RefCounted = adapter._supply_network(state, "soviet", game)
+	expect.call((axis_after.get("_controlled") as Dictionary).has("45.10")
+		and not (soviet_after.get("_controlled") as Dictionary).has("45.10"),
+		"克里米亚控制权 · 换手后旧控制方补给网络不再使用该卸车节点")
+	var ferry_unit: String = picks[0]
+	state.units[ferry_unit]["hex"] = "48.08"
+	state.units[ferry_unit]["mode"] = "move"
+	var ferried: Dictionary = adapter.apply(state, "axis",
+		{"type": "ferry-move", "unitId": ferry_unit, "to": "F44.09"}, game)
+	expect.call(ferried.ok and str(state.units[ferry_unit].hex) == "44.09"
+		and str(state.control.get("44.09", "")) == "axis",
+		"克里米亚控制权 · 渡轮进入敌控可卸车城市格同样换控制")
+	var soviet_after_ferry: RefCounted = adapter._supply_network(state, "soviet", game)
+	expect.call(not (soviet_after_ferry.get("_controlled") as Dictionary).has("44.09"),
+		"克里米亚控制权 · 渡运换手后苏方补给网络排除该卸车节点")
 
 
 static func _tfb_alert_return(expect: Callable) -> void:
@@ -1366,6 +1435,7 @@ static func _tfb_partisan_rules_ext(expect: Callable) -> void:
 	var CombatSupply := preload("res://scripts/rules/series/combat_supply.gd")
 	var HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 	var OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
+	var Zoc := preload("res://scripts/rules/series/zoc.gd")
 	var opened: Dictionary = TfbMatch.open("05-partisan-army", 1977)
 	expect.call(opened.ok, "TFB §3.7 扩展 · 剧本 5 可装配")
 	if not opened.ok:
@@ -1588,10 +1658,56 @@ static func _tfb_partisan_rules_ext(expect: Callable) -> void:
 	if axis_id != "":
 		var old_hex := str(disp_state.units[other_id].get("hex", ""))
 		disp_state.units[axis_id]["hex"] = old_hex
+		var axis_hexes := {}
+		for raw_axis: Variant in disp_state.units.values():
+			if raw_axis is Dictionary and str((raw_axis as Dictionary).get("side", "")) == "axis" \
+					and str((raw_axis as Dictionary).get("hex", "")) != "":
+				axis_hexes[str((raw_axis as Dictionary).get("hex", ""))] = true
+		var axis_zoc := {}
+		for raw_zoc: Variant in Zoc.enemy_zoc(disp_state.units, "soviet", game.data.board.neighbors):
+			axis_zoc[str(raw_zoc)] = true
 		TfbMatch._displace_inactive_partisans(disp_state, game)
 		var moved_hex := str(disp_state.units[other_id].get("hex", ""))
 		expect.call(moved_hex != old_hex and HexGrid.distance(old_hex, moved_hex) == 2,
 			"TFB §3.7a · 轴军进入未激活游击队格时游击队立即位移 2 格")
+		expect.call(Partisans.displacement_legal(game.data.board, moved_hex, axis_hexes, axis_zoc),
+			"TFB §3.7a · 位移落点须为无道路/铁路的 Light/Heavy Woods 或 Swamp，且无轴军/EZOC")
+		var strict_old := ""
+		var strict_game := {}
+		for panel: String in ["A", "B", "C", "D"]:
+			strict_game = {"data": game.data, "runtime": {"bounds": {"panel": panel,
+				"minCol": 0, "maxCol": 999, "minRow": 0, "maxRow": 999}}}
+			for raw_candidate: Variant in game.data.board.hexes.keys():
+				var candidate := str(raw_candidate)
+				if not TfbMatch._in_play(strict_game, candidate):
+					continue
+				var first_bad := ""
+				var has_legal := false
+				for raw_to: Variant in TfbMatch._hexes_at_distance(strict_game, candidate, 2):
+					var to := str(raw_to)
+					if Partisans.displacement_legal(game.data.board, to, {candidate: true}, {}):
+						has_legal = true
+					elif first_bad == "":
+						first_bad = to
+				if first_bad != "" and has_legal:
+					strict_old = candidate
+					break
+			if strict_old != "":
+				break
+		expect.call(strict_old != "", "TFB §3.7a · 可构造最近候选格不合法的位移夹具")
+		if strict_old != "":
+			var probe: Dictionary = disp_state.duplicate(true)
+			probe["kind"] = "playing"
+			probe["units"] = {
+				"probe_partisan": {"id": "probe_partisan", "side": "soviet",
+					"ref": "Soviet Partisan", "hex": strict_old, "active": false},
+				"probe_axis": {"id": "probe_axis", "side": "axis",
+					"ref": "Ge Korpsabteilung E Div", "hex": strict_old}}
+			TfbMatch._displace_inactive_partisans(probe, strict_game)
+			var probe_to := str(probe.units["probe_partisan"].get("hex", ""))
+			expect.call(probe_to != strict_old
+				and Partisans.displacement_legal(game.data.board, probe_to, {strict_old: true}, {}),
+				"TFB §3.7a · 最近候选格不合法时继续寻找合法的林/沼落点")
 
 
 static func _tfb_rear_area_rules(expect: Callable) -> void:

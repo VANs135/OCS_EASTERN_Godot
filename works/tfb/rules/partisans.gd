@@ -27,6 +27,41 @@ static func is_open_terrain(cell: Dictionary) -> bool:
 	return str(cell.get("terrain", cell.get("movement_terrain", ""))) == "Open"
 
 
+## §3.7a：游击队只能放在 Light/Heavy Woods 或 Swamp 主地形格。
+static func is_deployable_terrain(cell: Dictionary) -> bool:
+	if cell.is_empty():
+		return false
+	var terrain := str(cell.get("terrain", cell.get("movement_terrain", "")))
+	return terrain in ["Light Woods", "Heavy Woods", "Swamp"]
+
+
+## §3.7a/3.7c：含道路（Track/Trail 除外）或铁路线的格不得作为游击队放置/位移落点。
+static func hex_has_road_or_rail(board: Dictionary, hex: String) -> bool:
+	var neighbors: Array = board.get("neighbors", {}).get(hex, []) \
+		if board.get("neighbors", {}) is Dictionary else []
+	for raw_neighbor: Variant in neighbors:
+		var edge := _edge(board, hex, str(raw_neighbor))
+		if bool(edge.get("rail_present", false)):
+			return true
+		if bool(edge.get("road_present", false)) \
+				and str(edge.get("road_subclass", "")) != "Track":
+			return true
+	return false
+
+
+## §3.7a：未激活游击队被轴军进入时的位移落点须为无道路/铁路的 Light/Heavy Woods 或
+## Swamp，且不含轴军单位、不处于 EZOC。
+static func displacement_legal(board: Dictionary, hex: String, axis_hexes: Dictionary,
+		axis_zoc: Dictionary) -> bool:
+	if hex == "" or axis_hexes.has(hex) or axis_zoc.has(hex):
+		return false
+	var cell: Variant = board.get("hexes", {}).get(hex, {}) \
+		if board.get("hexes", {}) is Dictionary else {}
+	if not cell is Dictionary:
+		return false
+	return is_deployable_terrain(cell) and not hex_has_road_or_rail(board, hex)
+
+
 ## §3.7d：Axis Security / Police 识别（按算子 ref 与类型、名称文字，不依赖 abilities）。
 static func is_security_police(unit: Dictionary, profile: Dictionary = {}) -> bool:
 	var text := (str(unit.get("ref", "")) + " " + str(profile.get("name", "")) + " "

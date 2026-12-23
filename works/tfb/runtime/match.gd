@@ -1957,15 +1957,9 @@ static func _displace_inactive_partisans(state: Dictionary, game: Dictionary) ->
 		var chosen := ""
 		for raw_to: Variant in candidates:
 			var to := str(raw_to)
-			if axis_hexes.has(to) or axis_zoc.has(to):
-				continue
-			chosen = to
-			break
-		if chosen == "":
-			for raw_to: Variant in candidates:
-				if not axis_hexes.has(str(raw_to)):
-					chosen = str(raw_to)
-					break
+			if Partisans.displacement_legal(game.data.board, to, axis_hexes, axis_zoc):
+				chosen = to
+				break
 		if chosen == "":
 			continue
 		partisan["hex"] = chosen

@@ -17,6 +17,7 @@ const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const GroundMove := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
+const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
 const SupplyNetworkActions := preload("res://scripts/rules/series/actions/supply_network_actions.gd")
 const Terrain := preload("res://works/crimea/rules/terrain.gd")
@@ -53,6 +54,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
+	## §13.3h：开局控制权按印刷初设的双方地面战斗单位前沿推导（可被 runtime 显式控制覆盖）。
+	state["control"] = HexControl.seed(game.map, _controlling_units(state.units),
+		_detrainable_hexes(game.map), _initial_control(game))
 	var breakdown := _initial_breakdown(game)
 	state["breakdownPool"] = breakdown.pool
 	state["breakdownTemplates"] = breakdown.templates
@@ -191,6 +195,71 @@ static func _finish(state: Dictionary, winner: String, level: String, reason: St
 	return Result.success(null)
 
 
+## §13.3c：城市等级格与 F7.34 可按 §1.7 作为铁路装卸节点。
+static func _detrainable_hex(map: Dictionary, hex: String) -> bool:
+	var key := MapData.normalize_hex(hex)
+	var cell := MapData.hex_at(map, key)
+	if not cell.get("on_map", false):
+		return false
+	return str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"] \
+		or Terrain.kherson_detrainable(key)
+
+
+static func _detrainable_hexes(map: Dictionary) -> Array:
+	var out: Array = []
+	for raw_hex: Variant in map.hexes:
+		var hex := str(raw_hex)
+		if _detrainable_hex(map, hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+## §13.3h：控制权只随可攻击地面战斗单位易手；补给/渡运/铁路节点判定只看控制格。
+static func _controlling_units(units: Dictionary) -> Dictionary:
+	var out := {}
+	for raw_id: Variant in units:
+		var piece: Variant = units[raw_id]
+		if piece is Dictionary and bool((piece as Dictionary).get("attackCapable", false)) \
+				and str((piece as Dictionary).get("hex", "")) != "":
+			out[str(raw_id)] = piece
+	return out
+
+
+## 剧本 runtime 可选的显式开局控制（axis / soviet 格号数组），优先于单位距离推导。
+static func _initial_control(game: Dictionary) -> Dictionary:
+	var explicit := {}
+	var raw: Variant = game.runtime.get("initialControl", {})
+	if not raw is Dictionary:
+		return explicit
+	for side: String in ["axis", "soviet"]:
+		var rows: Variant = (raw as Dictionary).get(side, [])
+		if not rows is Array:
+			continue
+		for raw_hex: Variant in (rows as Array):
+			var hex := MapData.normalize_hex(str(raw_hex))
+			if hex != "":
+				explicit[hex] = side
+	return explicit
+
+
+static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictionary, hex: String) -> void:
+	if not bool(unit.get("attackCapable", false)):
+		return
+	var side := str(unit.get("side", ""))
+	if side not in ["axis", "soviet"]:
+		return
+	var key := MapData.normalize_hex(hex)
+	if not _detrainable_hex(game.map, key):
+		return
+	var control: Variant = state.get("control", {})
+	if not control is Dictionary:
+		control = {}
+	if str((control as Dictionary).get(key, "")) != side:
+		(control as Dictionary)[key] = side
+	state["control"] = control
+
+
 static func _board(game: Dictionary) -> Dictionary:
 	var bounds: Dictionary = game.runtime.groundBounds
 	return {"neighbors": game.map.neighbors,
@@ -199,7 +268,7 @@ static func _board(game: Dictionary) -> Dictionary:
 			return cell.get("on_map", false) and cell.col >= bounds.minCol and cell.print_row <= bounds.maxRow \
 				and cell.terrain not in ["Blocked", "Kerch Strait"],
 		"settlement": func(hex: String) -> bool:
-			return MapData.hex_at(game.map, hex).get("city_level") in ["Village", "Minor City", "Major City"],
+			return _detrainable_hex(game.map, hex),
 		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
 			return Terrain.dry_movement_cost(game.map, from, to, unit.mobility)}
 
@@ -565,11 +634,15 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		if range > 0:
 			hqs.append({"id": str(unit.get("id", "")), "hex": hex,
 				"throwRange": range, "mobility": "wheel"})
-	## 尚未建立控制权模型：全部在盘格作为本方控制，先保证卸车节点判定可用（P4 补控制权）。
+	## §13.3c/13.3h + 克里米亚 §1.2a：卸车节点仅认本方控制格；敌方控制格不能作为铁路节点。
 	var controlled: Array = []
-	for hex: String in map.hexes:
-		if map.hexes[hex].get("on_map", false):
-			controlled.append(hex)
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		for raw_hex: Variant in (control as Dictionary).keys():
+			var hex := MapData.normalize_hex(str(raw_hex))
+			if str((control as Dictionary)[raw_hex]) == side \
+					and MapData.hex_at(map, hex).get("on_map", false):
+				controlled.append(hex)
 	var context := {
 		"state": state,
 		"side": side,
@@ -581,9 +654,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		"traceCost": func(from: String, to: String, mobility: String) -> Variant:
 			return Terrain.dry_movement_cost(map, from, to, mobility),
 		"detrainable": func(hex: String) -> bool:
-			var cell := MapData.hex_at(map, hex)
-			return str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"] \
-				or Terrain.kherson_detrainable(hex),
+			return _detrainable_hex(map, hex),
 		"roadCanTrace": func(from: String, to: String) -> bool:
 			return _edge_line_open(map, side, from, to, false),
 		"railCanTrace": func(from: String, to: String) -> bool:
@@ -833,6 +904,7 @@ static func _ferry_move(state: Dictionary, side: String, action: Dictionary, gam
 		state.rng = rolled.value.rng
 	state["kerchLedger"] = planned.value.ledger
 	piece["hex"] = to
+	_claim_detrainable(state, game, piece, to)
 	var lost_step := 0
 	var destroyed := false
 	if risk_roll >= 4:
