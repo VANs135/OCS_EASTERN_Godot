@@ -300,6 +300,7 @@ static func assess(context: Dictionary) -> Array:
 	var forage_units: Dictionary = _dict(state.get("forageUnits", {}))
 	var fed_units: Dictionary = _dict(state.get("supplyFedUnits", {}))
 	var sources_cb := _callable(context, "paymentSources")
+	var always_cb := _callable(context, "alwaysInTrace")
 	for raw_unit: Variant in _dict(state.get("units", {})).values():
 		if not (raw_unit is Dictionary):
 			continue
@@ -318,14 +319,15 @@ static func assess(context: Dictionary) -> Array:
 					if item is Dictionary:
 						source_ids.append(str((item as Dictionary).get("id", "")))
 		var fed := forage_units.has(id) or fed_units.has(id) or str(decisions.get(hex, "")) == "fed"
+		var always := always_cb.is_valid() and bool(always_cb.call(unit))
 		var status := "outOfSupply"
-		if not trace.is_empty() or fed:
+		if not trace.is_empty() or fed or always:
 			status = "inSupply"
 		elif str(decisions.get(hex, "")) != "cut" and not source_ids.is_empty():
 			status = "canEatOffTheMap"
 		rows.append({"unitId": id, "name": str(unit.get("name", id)), "hex": hex,
 			"re": _unit_current_re(unit), "steps": int(unit.get("steps", 0)),
-			"trace": not trace.is_empty(), "foraged": forage_units.has(id),
+			"trace": not trace.is_empty() or always, "foraged": forage_units.has(id),
 			"fedBy": str(fed_units.get(id, "")), "level": _marker_of(unit.get("internalStocks", "")),
 			"sources": source_ids, "status": status})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -456,6 +458,7 @@ static func groups(context: Dictionary) -> Array:
 	var fed_map: Dictionary = _dict(state.get("supplyFedReBySource", {}))
 	var stats_cb := _callable(context, "unitStats")
 	var sources_cb := _callable(context, "paymentSources")
+	var always_cb := _callable(context, "alwaysInTrace")
 	for raw_row: Variant in rows:
 		if not (raw_row is Dictionary):
 			continue
@@ -465,12 +468,20 @@ static func groups(context: Dictionary) -> Array:
 		var trace: Array = _array(row.get("trace", []))
 		if not trace.is_empty() or str(row.decision) != "":
 			continue
-		var stack: Array = _stack(state, actor, hex).filter(
+		var full_stack: Array = _stack(state, actor, hex).filter(
 			func(unit: Dictionary) -> bool:
 				var uid := str(unit.get("id", ""))
 				return not covered.has(uid) and not fed_units.has(uid))
-		if stack.is_empty():
+		if full_stack.is_empty():
 			row["decision"] = "forage"
+			continue
+		var stack: Array = full_stack
+		if always_cb.is_valid():
+			stack = full_stack.filter(func(unit: Dictionary) -> bool: return not bool(always_cb.call(unit)))
+		if stack.is_empty():
+			row["trace"] = ["always"]
+			row["alwaysInTrace"] = true
+			row["needsSupply"] = false
 			continue
 		var equivalents := 0.0
 		var steps := 0

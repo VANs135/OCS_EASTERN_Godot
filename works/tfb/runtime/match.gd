@@ -27,6 +27,11 @@ const StandardContext := preload("res://scripts/rules/series/standard_context.gd
 const StandardProfiles := preload("res://scripts/rules/series/standard_profiles.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
+const Partisans := preload("res://works/tfb/rules/partisans.gd")
+const RearArea := preload("res://works/tfb/rules/rear_area.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
+const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
@@ -73,6 +78,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		return fixed_alerts
 	state["partisanTracks"] = {}
 	state["trackTargets"] = {}
+	state["partisanMarkers"] = []
+	state["partisanActivity"] = {}
 	state["dumps"] = {}
 	state["replacements"] = {"soviet": {"pax": 0}}
 	for track: Dictionary in game.data.setup.features.get("partisan_tracks", []):
@@ -95,11 +102,16 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		unit = Counter.ground(unit, profile)
 		if unit.mode == "combat" and not unit.reduced and front_mobility.has(unit.ref):
 			unit.mobility = front_mobility[unit.ref]
-		if unit.ref.contains(" Partisan ") or profile.type == "Garrison":
+		if Partisans.is_unit(unit, profile):
+			unit["movementSupported"] = Partisans.active(unit, profile)
+		elif profile.type == "Garrison":
 			unit["movementSupported"] = false
+		unit["combatSupplyFree"] = Partisans.is_unit(unit, profile)
 		if unit.ref == game.runtime.frontHq:
 			unit["posture"] = game.runtime.frontPosture
 		state.units[id] = unit
+	state["partisanRebuild"] = {"turn": -1, "phase": "", "side": "", "locked": {}}
+	Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
 	state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
 	state["vpBaseline"] = _vp_baseline(game, state)
 	return Result.success(game)
@@ -128,7 +140,21 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
 		return {}
 	var ctx := _standard_context(state, side, game)
-	return StandardPhaseActions.options(ctx.state, side, ctx)
+	var options: Dictionary = StandardPhaseActions.options(ctx.state, side, ctx)
+	## §3.7c：游击队只能处于 Combat 或 DG Mode，不能翻到移动面或走预备释放。
+	for key: String in ["flips", "reserveReleases"]:
+		var rows: Variant = options.get(key, [])
+		if rows is Array:
+			options[key] = (rows as Array).filter(func(row: Variant) -> bool:
+				if not row is Dictionary:
+					return true
+				var uid := str((row as Dictionary).get("unitId", ""))
+				var piece: Dictionary = (state.get("units", {}) as Dictionary).get(uid, {})
+				return not Partisans.is_unit(piece, _unit_profile(game, piece)))
+	var partisan := partisan_options(state, side, game)
+	if not partisan.is_empty():
+		options["partisanActions"] = partisan
+	return options
 
 
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -137,6 +163,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 	var result := _apply_command(state, side, action, game)
 	if result.ok:
 		_return_destroyed_alert_units(state, game, str(action.get("type", "")))
+		Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
+		_displace_inactive_partisans(state, game)
 	return result
 
 
@@ -198,8 +226,20 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 	var phase: String = state.cursor.phase
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
+	if str(action.type) in ["partisan-activity", "partisan-track", "remove-partisan-track"]:
+		return _apply_partisan(state, side, action, game)
+	if str(action.type) == "partisan-rebuild":
+		return _apply_partisan_rebuild(state, side, action, game)
+	if str(action.type) in ["flip-mode", "reserve-release"]:
+		var flip_unit: Dictionary = (state.get("units", {}) as Dictionary).get(
+			str(action.get("unitId", "")), {})
+		if Partisans.is_unit(flip_unit, _unit_profile(game, flip_unit)):
+			return Result.failure("tfb:partisan-mode", "游击队只能处于 Combat 或 DG Mode")
 	if action.type == "move-ground":
-		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
+		var move_id := str(action.get("unitId", ""))
+		if _partisan_rebuild_locked(state, move_id):
+			return Result.failure("tfb:partisan-rebuild-lock", "刚吸收游击队补员的步兵师本移动阶段不能移动")
+		var planned := GroundMove.plan_move(state, side, move_id,
 			_hex(game, str(action.get("target", ""))), _board(game), phase,
 			_standard_context(state, side, game))
 		if not planned.ok:
@@ -219,6 +259,7 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 			var finished := Movement.finish(state, side)
 			if not finished.ok:
 				return finished
+			_clear_partisan_rebuild_locks(state)
 			if state.cursor.phase == Phase.SUPPLY:
 				return SupplyPhase.open(state, side, _supply_options(state, side, game))
 			return Result.success(state)
@@ -231,14 +272,52 @@ static func plan_movement(state: Dictionary, side: String, id: String, game: Dic
 
 
 static func _board(game: Dictionary) -> Dictionary:
+	var zoc_cache := {}
+	var rear_cache := {}
+	var definitions := _standard_definitions(game)
+	var profile_of := func(piece: Dictionary) -> Dictionary:
+		return definitions.get(str(piece.get("ref", piece.get("definitionId", ""))), _unit_profile(game, piece))
 	return {"neighbors": game.data.board.neighbors, "inPlay": func(hex: String) -> bool: return _in_play(game, hex),
+		"entryRefusal": func(state: Dictionary, unit: Dictionary, hex: String) -> bool:
+			var profile: Dictionary = profile_of.call(unit)
+			if not RearArea.is_rear_area(unit, profile):
+				return false
+			if not rear_cache.has("hostile"):
+				rear_cache["hostile"] = RearArea.hostile_attack_hexes(state, profile_of)
+			return RearArea.entry_refusal(unit, hex, game.data.board.neighbors, rear_cache["hostile"], profile),
 		"settlement": func(hex: String) -> bool:
 			return game.data.board.hexes[hex].get("city_level") in ["Village", "Minor City", "Major City"],
 		"cost": func(state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
 			var tracks: Dictionary = state.partisanTracks
 			var has_track: bool = unit.side == "soviet" and (tracks.get(from) == to or tracks.get(to) == from)
-			return Terrain.movement_cost(game.movementTec, game.data.board.hexes[to],
-				Topology.edge(game.data.board, from, to), state.weather, unit.mobility, has_track)}
+			var partisan := Partisans.is_unit(unit, _unit_profile(game, unit))
+			if partisan:
+				# TFB §3.7c：游击队不得进入 Open 地形或敌 ZOC（起始格已受 ZOC 时可离开）。
+				if Partisans.is_open_terrain(game.data.board.hexes.get(to, {})):
+					return null
+				if not zoc_cache.has("hexes"):
+					var seen := {}
+					for hex: Variant in Zoc.enemy_zoc(state.units, "soviet", game.data.board.neighbors):
+						seen[str(hex)] = true
+					zoc_cache["hexes"] = seen
+				var enemy_zoc: Dictionary = zoc_cache["hexes"]
+				if to != str(unit.get("hex", "")) and enemy_zoc.has(to):
+					return null
+			var value: Variant = Terrain.movement_cost(game.movementTec, game.data.board.hexes[to],
+				Topology.edge(game.data.board, from, to), state.weather, unit.mobility, has_track, partisan)
+			if value is int or value is float:
+				# TFB 勘误：Interdiction 等同 OCS 14.8c Trainbusting，进入其区域加 1 MP。
+				if Trainbusting.in_zone(state.get("partisanMarkers", []), str(unit.get("side", "")), to,
+						game.data.board.neighbors, str(unit.get("mobility", ""))):
+					value = float(value) + 1.0
+				# §3.7c：Axis 单位进入游击队扰乱 ZOC 格 +1 MP。
+				if str(unit.get("side", "")) == "axis":
+					if not zoc_cache.has("disruptive"):
+						zoc_cache["disruptive"] = _disruptive_zoc(state, game)
+					if (zoc_cache["disruptive"] as Dictionary).has(to):
+						value = float(value) + 1.0
+				return value
+			return value}
 
 
 static func _setup(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -337,6 +416,9 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("tfb:phase", "当前阶段不能收口")
+	if phase == Phase.CLEANUP:
+		# OCS 14.8d：清理阶段由阶段方移除对手放置的 Trainbusting/Interdiction 标记。
+		state["partisanMarkers"] = Trainbusting.keep_after_cleanup(state.get("partisanMarkers", []), side)
 	var finished := StandardPhaseState.finish_phase(state, side, {"onTurnEnd": func(s: Dictionary) -> Dictionary:
 		return _on_turn_end(s, game)})
 	if not finished.ok:
@@ -344,6 +426,7 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if state.kind == "playing" and str(state.cursor.get("phase", "")) == Phase.REINFORCEMENT \
 			and Turn.actor(state) == "axis":
 		state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
+	_clear_partisan_rebuild_locks(state)
 	return Result.success(state)
 
 
@@ -535,13 +618,18 @@ static func _live_ground_steps(unit: Dictionary, entry: Dictionary) -> int:
 	return maxi(0, printed - int(unit.get("stepsLost", 0)))
 
 
+static func _air_steps_lost(plane: Dictionary) -> int:
+	if plane.has("stepsLost") and str(plane.get("stepsLost", "")) != "":
+		return maxi(0, int(plane.stepsLost))
+	if bool(plane.get("reduced", false)):
+		return 1
+	return 0
+
+
 static func _air_steps(plane: Dictionary) -> int:
 	if plane.has("steps") and str(plane.get("steps", "")) != "":
 		return maxi(0, int(plane.steps))
-	var lost := int(plane.get("stepsLost", 0))
-	if not plane.has("stepsLost") and bool(plane.get("reduced", false)):
-		lost = 1
-	return maxi(0, 2 - lost)
+	return maxi(0, 2 - _air_steps_lost(plane))
 
 
 static func _live_aircraft(state: Dictionary, id: String) -> Variant:
@@ -747,6 +835,17 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"unitStats": unit_stats,
 		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),
 		"paymentSources": payment_sources,
+		"alwaysInTrace": func(unit: Dictionary) -> bool:
+			return _always_in_trace(state_for_actions, game, unit),
+		"combatModifier": func(setup: Dictionary) -> int:
+			return _partisan_combat_modifier(setup, game),
+		"attackSupplyFree": func(unit: Dictionary, defenders: Array) -> bool:
+			return _partisan_attack_supply_free(unit, defenders, game),
+		"overrunRefusal": func(unit: Dictionary, _target: String) -> bool:
+			if _partisan_rebuild_locked(state_for_actions, str(unit.get("id", ""))):
+				return true
+			var profile: Dictionary = definitions.get(str(unit.get("definitionId", unit.get("ref", ""))), {})
+			return RearArea.overrun_refusal(unit, profile),
 		"canUseSource": func(who: String, unit_hex: String, source_hex: String) -> bool:
 			if not network_cache.has(who):
 				network_cache[who] = _supply_network(state_for_actions, who, game)
@@ -865,6 +964,8 @@ static func _supply_options(state: Dictionary, _side: String, game: Dictionary) 
 			if not cache.has(who):
 				cache[who] = _supply_network(state, who, game)
 			return _payment_sources(state, unit, cache[who]),
+		"alwaysInTrace": func(unit: Dictionary) -> bool:
+			return _always_in_trace(state, game, unit),
 		"unitStats": func(unit: Dictionary) -> Dictionary:
 			return {"ar": int(unit.get("actionRating", 0))},
 	}
@@ -902,6 +1003,8 @@ static func _supply_unit(game: Dictionary, id: String, piece: Dictionary) -> Dic
 	## 3.3a：方面军 HQ 是不可消灭的轨道标记，不按普通战斗单位参加补给评估与断补损耗。
 	if str(profile.get("type", "")) == "Front":
 		unit["combat"] = false
+	if Partisans.is_unit(unit, profile):
+		unit["combatSupplyFree"] = true
 	unit["actionRating"] = 0 if _is_hq_profile(profile) else _action_rating(profile, str(unit.get("mode", "combat")))
 	return unit
 
@@ -1009,6 +1112,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary) -
 
 static func _supply_context(state: Dictionary, side: String, game: Dictionary, board: Dictionary,
 		sources: Array, controlled: Array, hqs: Array) -> Dictionary:
+	var disruptive: Dictionary = _disruptive_zoc(state, game) if side == "axis" else {}
 	return {
 		"state": state,
 		"side": side,
@@ -1016,6 +1120,9 @@ static func _supply_context(state: Dictionary, side: String, game: Dictionary, b
 		"hasHex": func(hex: String) -> bool: return _in_play(game, hex),
 		"neighborsOf": func(hex: String) -> Array: return board.neighbors.get(hex, []),
 		"traceCost": func(from: String, to: String, mobility: String) -> Variant:
+			# §3.7c：游击队扰乱 ZOC 阻断 Axis 补给 Trace（进入或离开该格均不可）。
+			if disruptive.has(to) or disruptive.has(from):
+				return null
 			return Terrain.movement_cost(game.movementTec, board.hexes.get(to, {}),
 				Topology.edge(board, from, to), state.get("weather", {}), mobility, false),
 		"detrainable": func(hex: String) -> bool:
@@ -1180,6 +1287,692 @@ static func _pool_candidates(counts: Dictionary) -> Array:
 		for _copy in int(counts[raw_ref]):
 			candidates.append(ref)
 	return candidates
+
+
+## TFB §3.7b–c：活跃游击队的破坏活动、小径铺设/移除与作品层投影。
+static func _partisan_ledger_empty(state: Dictionary, side: String) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	return {"turn": int(state.get("turn", 1)), "phase": str(cursor.get("phase", "")), "side": side,
+		"targets": {}, "units": {}, "trackUnits": {}, "log": []}
+
+
+static func _partisan_ledger_read(state: Dictionary, side: String) -> Dictionary:
+	var ledger: Variant = state.get("partisanActivity", null)
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	if ledger is Dictionary and int(ledger.get("turn", -1)) == int(state.get("turn", 1)) \
+			and str(ledger.get("phase", "")) == str(cursor.get("phase", "")) \
+			and str(ledger.get("side", "")) == side:
+		return ledger
+	return _partisan_ledger_empty(state, side)
+
+
+static func _partisan_ledger(state: Dictionary, side: String) -> Dictionary:
+	var ledger: Variant = state.get("partisanActivity", null)
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	if ledger is Dictionary and int(ledger.get("turn", -1)) == int(state.get("turn", 1)) \
+			and str(ledger.get("phase", "")) == str(cursor.get("phase", "")) \
+			and str(ledger.get("side", "")) == side:
+		if not ledger.get("targets") is Dictionary:
+			ledger["targets"] = {}
+		if not ledger.get("units") is Dictionary:
+			ledger["units"] = {}
+		if not ledger.get("trackUnits") is Dictionary:
+			ledger["trackUnits"] = {}
+		if not ledger.get("log") is Array:
+			ledger["log"] = []
+		return ledger
+	var fresh := _partisan_ledger_empty(state, side)
+	state["partisanActivity"] = fresh
+	return fresh
+
+
+static func _normalize_hex(game: Dictionary, raw: String) -> String:
+	return raw if game.data.board.hexes.has(raw) else _hex(game, raw)
+
+
+static func _hex_has_rail(board: Dictionary, hex: String) -> bool:
+	var neighbors: Array = board.neighbors.get(hex, []) if board.neighbors.get(hex) is Array else []
+	for raw_to: Variant in neighbors:
+		var edge := Topology.edge(board, hex, str(raw_to))
+		if bool(edge.get("rail_present", false)):
+			return true
+	return false
+
+
+static func _partisan_neighbors(board: Dictionary, hex: String) -> Array:
+	var raw: Variant = board.neighbors.get(hex, [])
+	return raw if raw is Array else []
+
+
+static func _partisan_target_legal(state: Dictionary, unit: Dictionary, kind: String, target: String,
+		game: Dictionary) -> bool:
+	var board: Dictionary = game.data.board
+	var here := str(unit.get("hex", ""))
+	# §3.7c：“The presence of an Axis unit does not prevent these Partisan activities,
+	# unless it projects an EZOC (which the Partisan cannot enter).” 这里的 EZOC 限制
+	# 与 §3.7b 一致，落在游击队进格（`_board.cost` 禁入敌 ZOC）上；已位于 EZOC 内的
+	# 游击队（含起始格在 EZOC 内）执行破坏不属于“进入 EZOC”，不因此被禁止。
+	if kind == "rail":
+		return target == here and _hex_has_rail(board, target)
+	if not _partisan_neighbors(board, here).has(target):
+		return false
+	if kind == "airbase":
+		var bases: Variant = state.get("openingAirbases", {})
+		if not bases is Dictionary or not bases.get(target) is Dictionary:
+			return false
+		return str((bases[target] as Dictionary).get("side", "")) == "axis"
+	if kind == "supply":
+		var dumps: Variant = state.get("dumps", {})
+		if not dumps is Dictionary:
+			return false
+		var dump: Variant = dumps.get(Board.dump_id("axis", target), {})
+		return dump is Dictionary and int((dump as Dictionary).get("tokens", 0)) > 0
+	return false
+
+
+static func _partisan_targets_for(state: Dictionary, unit: Dictionary, game: Dictionary,
+		ledger: Dictionary) -> Array:
+	var rows: Array = []
+	if ledger.get("units", {}).has(str(unit.get("id", ""))):
+		return rows
+	var board: Dictionary = game.data.board
+	var here := str(unit.get("hex", ""))
+	var targets_used: Dictionary = ledger.get("targets", {})
+	if _hex_has_rail(board, here) and not targets_used.has("rail:%s" % here):
+		rows.append({"kind": "rail", "hex": here, "label": "铁路 %s" % here})
+	for raw_to: Variant in _partisan_neighbors(board, here):
+		var near := str(raw_to)
+		if _partisan_target_legal(state, unit, "airbase", near, game) \
+				and not targets_used.has("airbase:%s" % near):
+			rows.append({"kind": "airbase", "hex": near, "label": "机场 %s" % near})
+		if _partisan_target_legal(state, unit, "supply", near, game) \
+				and not targets_used.has("supply:%s" % near):
+			var tokens := int((state.dumps as Dictionary)[Board.dump_id("axis", near)].get("tokens", 0))
+			rows.append({"kind": "supply", "hex": near, "label": "补给 %s" % near, "tokens": tokens})
+	return rows
+
+
+static func _partisan_path_hexes(state: Dictionary, side: String, unit: Dictionary) -> Array:
+	var path: Array = []
+	var raw_moves: Variant = state.get("groundMoves", [])
+	if raw_moves is Array:
+		for raw_row: Variant in (raw_moves as Array):
+			if not raw_row is Dictionary:
+				continue
+			var row: Dictionary = raw_row
+			if str(row.get("unitId", "")) != str(unit.get("id", "")) \
+					or str(row.get("side", "")) != side \
+					or int(row.get("turn", 0)) != int(state.get("turn", 1)):
+				continue
+			var raw_path: Variant = row.get("path", [])
+			if raw_path is Array:
+				for raw_hex: Variant in (raw_path as Array):
+					var hx := str(raw_hex)
+					if hx != "" and not path.has(hx):
+						path.append(hx)
+	var here := str(unit.get("hex", ""))
+	if here != "" and not path.has(here):
+		path.append(here)
+	return path
+
+
+static func _partisan_track_options(state: Dictionary, side: String, unit: Dictionary,
+		game: Dictionary) -> Array:
+	var options: Array = []
+	if _partisan_ledger_read(state, side).get("trackUnits", {}).has(str(unit.get("id", ""))):
+		return options
+	var board: Dictionary = game.data.board
+	var tracks: Dictionary = state.get("partisanTracks", {}) if state.get("partisanTracks") is Dictionary else {}
+	var limit := _partisan_track_limit(game)
+	if limit > 0 and tracks.size() >= limit:
+		return options
+	for raw_hex: Variant in _partisan_path_hexes(state, side, unit):
+		var hx := str(raw_hex)
+		if tracks.has(hx) or not _in_play(game, hx):
+			continue
+		for raw_to: Variant in _partisan_neighbors(board, hx):
+			var to := str(raw_to)
+			if not _valid_track_edge(game, hx, to):
+				continue
+			options.append({"hex": hx, "target": to, "label": "%s→%s" % [hx, to]})
+	return options
+
+
+static func partisan_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	if side != "soviet" or str(state.get("kind", "")) != "playing" \
+			or str(cursor.get("phase", "")) != Phase.MOVEMENT:
+		return {}
+	var ledger := _partisan_ledger_read(state, side)
+	var rows: Array = []
+	for raw_id: Variant in state.get("units", {}):
+		var id := str(raw_id)
+		var unit: Dictionary = state.units[raw_id]
+		var profile := _unit_profile(game, unit)
+		if not Partisans.active(unit, profile):
+			continue
+		var path_tracks := _partisan_track_options(state, side, unit, game)
+		rows.append({"id": id, "ref": str(unit.get("ref", "")), "hex": str(unit.get("hex", "")),
+			"acted": ledger.get("units", {}).has(id),
+			"tracksPlaced": ledger.get("trackUnits", {}).has(id),
+			"targets": _partisan_targets_for(state, unit, game, ledger), "tracks": path_tracks})
+	var marker_rows: Array = []
+	var tracks: Dictionary = state.get("partisanTracks", {}) if state.get("partisanTracks") is Dictionary else {}
+	for raw_hex: Variant in tracks:
+		marker_rows.append({"hex": str(raw_hex), "target": str(tracks[raw_hex])})
+	var rebuilds := _partisan_rebuild_options(state, side, game)
+	if rows.is_empty() and marker_rows.is_empty() and rebuilds.is_empty():
+		return {}
+	return {"units": rows, "markers": marker_rows, "rebuilds": rebuilds,
+		"log": (ledger.get("log", []) as Array).duplicate(true),
+		"limitReached": _partisan_track_limit(game) > 0 and tracks.size() >= _partisan_track_limit(game)}
+
+
+static func _apply_partisan(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	if side != "soviet":
+		return Result.failure("tfb:partisan-side", "只有苏方可以执行游击队行动")
+	if str(cursor.get("phase", "")) != Phase.MOVEMENT:
+		return Result.failure("tfb:partisan-phase", "游击队行动只能在移动阶段执行")
+	match str(action.get("type", "")):
+		"partisan-activity":
+			return _apply_partisan_activity(state, side, action, game)
+		"partisan-track":
+			return _apply_partisan_track(state, side, action, game)
+		"remove-partisan-track":
+			return _apply_partisan_marker_removal(state, side, action, game)
+	return Result.failure("tfb:partisan-action", "未知的游击队行动")
+
+
+static func _apply_partisan_activity(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	var ledger := _partisan_ledger(state, side)
+	var id := str(action.get("unitId", ""))
+	var unit: Variant = state.get("units", {}).get(id, null)
+	if not unit is Dictionary:
+		return Result.failure("tfb:partisan-unit", "请选择游击队单位")
+	var profile := _unit_profile(game, unit)
+	if not Partisans.active(unit, profile):
+		return Result.failure("tfb:partisan-inactive", "未激活的游击队不能行动")
+	if ledger.units.has(id):
+		return Result.failure("tfb:partisan-acted", "该游击队本移动阶段已影响过一处目标")
+	var kind := str(action.get("kind", ""))
+	var target := _normalize_hex(game, str(action.get("hex", "")))
+	if kind not in ["rail", "airbase", "supply"]:
+		return Result.failure("tfb:partisan-target", "请选择铁路、机场或补给站")
+	if not _partisan_target_legal(state, unit, kind, target, game):
+		return Result.failure("tfb:partisan-target", "该游击队不在可破坏的目标格或相邻格")
+	var key := "%s:%s" % [kind, target]
+	if ledger.targets.has(key):
+		return Result.failure("tfb:partisan-target-used", "该目标本移动阶段已被游击队影响")
+	var tokens_t := 0
+	if kind == "supply":
+		var dump_row: Variant = state.dumps.get(Board.dump_id("axis", target), null)
+		if not dump_row is Dictionary:
+			return Result.failure("tfb:partisan-target", "目标补给站不存在")
+		tokens_t = int((dump_row as Dictionary).get("tokens", 0))
+	var rolled := Rng.roll_die(state.rng)
+	if not rolled.ok:
+		return rolled
+	state.rng = rolled.value.rng
+	var die := int(rolled.value.value)
+	var disrupted := Operations.partisan_disruption(kind, die, tokens_t)
+	if not disrupted.ok:
+		return disrupted
+	var effect: Dictionary = disrupted.value
+	var entry := {"unitId": id, "kind": kind, "hex": target, "die": die, "text": ""}
+	match kind:
+		"rail":
+			if bool(effect.blockRail):
+				_add_interdiction_marker(state, target)
+				entry["text"] = "铁路 %s 掷 %d：放置阻绝标记" % [target, die]
+			else:
+				entry["text"] = "铁路 %s 掷 %d：无效果" % [target, die]
+		"airbase":
+			if int(effect.airStepsLost) > 0:
+				var hit := _destroy_air_step(state, target)
+				if hit.ok:
+					entry["text"] = "机场 %s 掷 %d：%s 损失 1 步" % [target, die, str(hit.value)]
+				else:
+					entry["text"] = "机场 %s 掷 %d：无可损飞机" % [target, die]
+			else:
+				entry["text"] = "机场 %s 掷 %d：无效果" % [target, die]
+		"supply":
+			var lost := int(effect.tokensLost)
+			if lost > 0:
+				var dump_row: Dictionary = state.dumps[Board.dump_id("axis", target)]
+				dump_row["tokens"] = maxi(0, int(dump_row.get("tokens", 0)) - lost)
+				state.dumps[Board.dump_id("axis", target)] = dump_row
+				entry["text"] = "补给站 %s 掷 %d：损失 %d SP" % [target, die, int(effect.spLost)]
+			else:
+				entry["text"] = "补给站 %s 掷 %d：无效果" % [target, die]
+	ledger.units[id] = true
+	ledger.targets[key] = true
+	(ledger.log as Array).append(entry)
+	return Result.success(state)
+
+
+static func _partisan_actor_for_path(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var id := str(action.get("unitId", ""))
+	var unit: Variant = state.get("units", {}).get(id, null)
+	if not unit is Dictionary:
+		return Result.failure("tfb:partisan-unit", "请选择游击队单位")
+	if not Partisans.active(unit, _unit_profile(game, unit)):
+		return Result.failure("tfb:partisan-inactive", "未激活的游击队不能行动")
+	return Result.success(unit)
+
+
+static func _apply_partisan_track(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	var ledger := _partisan_ledger(state, side)
+	var picked := _partisan_actor_for_path(state, side, action, game)
+	if not picked.ok:
+		return picked
+	var unit: Dictionary = picked.value
+	var id := str(unit.get("id", ""))
+	if ledger.trackUnits.has(id):
+		return Result.failure("tfb:partisan-track-used", "该游击队本移动阶段已铺设过小径")
+	var from := _normalize_hex(game, str(action.get("hex", "")))
+	var to := _normalize_hex(game, str(action.get("target", "")))
+	var path := _partisan_path_hexes(state, side, unit)
+	if not path.has(from):
+		return Result.failure("tfb:partisan-track-route", "小径只能铺在该游击队起始格或本阶段经过的格")
+	var tracks: Dictionary = state.partisanTracks
+	if tracks.has(from):
+		return Result.failure("tfb:partisan-track-exists", "该格已有游击队小径")
+	var limit := _partisan_track_limit(game)
+	if limit > 0 and tracks.size() >= limit:
+		return Result.failure("tfb:partisan-track-limit", "Partisan Track 标记数量已达算子存量上限")
+	if not _partisan_neighbors(game.data.board, from).has(to) or not _valid_track_edge(game, from, to):
+		return Result.failure("tfb:track-edge", "请选择相邻且可架设小径的格边")
+	tracks[from] = to
+	var targets: Array = []
+	for raw_to: Variant in _partisan_neighbors(game.data.board, from):
+		if _valid_track_edge(game, from, str(raw_to)):
+			targets.append(str(raw_to))
+	state.trackTargets[from] = targets
+	ledger.trackUnits[id] = true
+	(ledger.log as Array).append({"unitId": id, "kind": "track", "hex": from, "target": to,
+		"text": "游击队铺设小径 %s→%s" % [from, to]})
+	return Result.success(state)
+
+
+static func _apply_partisan_marker_removal(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	var ledger := _partisan_ledger(state, side)
+	var from := _normalize_hex(game, str(action.get("hex", "")))
+	var tracks: Dictionary = state.partisanTracks
+	if not tracks.has(from):
+		return Result.failure("tfb:partisan-track-missing", "该格没有游击队小径")
+	tracks.erase(from)
+	if state.get("trackTargets") is Dictionary:
+		(state.trackTargets as Dictionary).erase(from)
+	(ledger.log as Array).append({"kind": "track-removed", "hex": from,
+		"text": "游击队移除小径 %s" % from})
+	return Result.success(state)
+
+
+static func _add_interdiction_marker(state: Dictionary, hex: String) -> void:
+	var markers: Variant = state.get("partisanMarkers", [])
+	if not markers is Array:
+		markers = []
+		state["partisanMarkers"] = markers
+	for raw: Variant in (markers as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex \
+				and str((raw as Dictionary).get("kind", "")) == "interdiction":
+			return
+	(markers as Array).append({"id": "interdiction:%s" % hex, "kind": "interdiction", "hex": hex,
+		"side": "soviet"})
+
+
+## TFB §3.7c：从 Air Base 上随机选 1 个步（不是选单位）消灭。
+static func _destroy_air_step(state: Dictionary, base_hex: String) -> Dictionary:
+	if not state.get("aircraft") is Dictionary:
+		return Result.failure("tfb:air-step", "没有飞机")
+	var aircraft: Dictionary = state.aircraft
+	var steps: Array = []
+	for raw_id: Variant in aircraft:
+		if not aircraft[raw_id] is Dictionary:
+			continue
+		var plane: Dictionary = aircraft[raw_id]
+		if str(plane.get("side", "")) != "axis" or str(plane.get("hex", "")) != base_hex:
+			continue
+		for _step in _air_steps(plane):
+			steps.append(str(raw_id))
+	if steps.is_empty():
+		return Result.failure("tfb:air-step", "该空军基地没有可损失的飞机步")
+	var picked := Rng.pick_index(state.rng, steps.size())
+	if not picked.ok:
+		return picked
+	state.rng = picked.value.rng
+	var id: String = steps[int(picked.value.value)]
+	var plane: Dictionary = aircraft[id]
+	var has_steps := plane.has("steps") and str(plane.get("steps", "")) != ""
+	if has_steps:
+		plane["steps"] = maxi(0, int(plane.steps) - 1)
+	else:
+		plane["stepsLost"] = _air_steps_lost(plane) + 1
+		plane["reduced"] = true
+	var label := str(plane.get("ref", id))
+	if _air_steps(plane) <= 0:
+		aircraft.erase(id)
+		var dead: Variant = state.get("deadPile", [])
+		if not dead is Array:
+			dead = []
+			state["deadPile"] = dead
+		(dead as Array).append(plane.duplicate(true))
+		label += "（消灭）"
+	return Result.success(label)
+
+
+static func _disruptive_zoc(state: Dictionary, game: Dictionary) -> Dictionary:
+	var board: Dictionary = game.data.board
+	var out := {}
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	var axis_hexes := {}
+	for raw: Variant in units.values():
+		if raw is Dictionary and str((raw as Dictionary).get("side", "")) == "axis" \
+				and str((raw as Dictionary).get("hex", "")) != "":
+			axis_hexes[str((raw as Dictionary).get("hex", ""))] = true
+	var axis_zoc := {}
+	for raw_hex: Variant in Zoc.enemy_zoc(units, "soviet", board.neighbors):
+		axis_zoc[str(raw_hex)] = true
+	for raw: Variant in units.values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if not Partisans.active(unit, _unit_profile(game, unit)):
+			continue
+		var here := str(unit.get("hex", ""))
+		for raw_near: Variant in board.neighbors.get(here, []):
+			var near := str(raw_near)
+			if out.has(near) or not _in_play(game, near):
+				continue
+			var cell: Dictionary = board.hexes.get(near, {})
+			if not Partisans.is_disruptive_terrain(cell):
+				continue
+			if Partisans.has_negating_terrain(cell, board, near):
+				continue
+			if axis_hexes.has(near) or axis_zoc.has(near):
+				continue
+			out[near] = true
+	return out
+
+
+static func _always_in_trace(state: Dictionary, game: Dictionary, unit: Dictionary) -> bool:
+	var profile := _unit_profile(game, unit)
+	if Partisans.is_unit(unit, profile):
+		return true
+	if str(unit.get("side", "")) != "axis" or not Partisans.is_security_police(unit, profile):
+		return false
+	var here := str(unit.get("hex", ""))
+	if here == "" or not _in_play(game, here):
+		return false
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	for raw: Variant in units.values():
+		if not raw is Dictionary:
+			continue
+		var other: Dictionary = raw
+		if str(other.get("id", "")) == str(unit.get("id", "")):
+			continue
+		if str(other.get("side", "")) != "soviet" or str(other.get("hex", "")) == "":
+			continue
+		var other_profile := _unit_profile(game, other)
+		if Partisans.is_unit(other, other_profile):
+			continue
+		if str(other_profile.get("combat_category", "")) in ["marker", "air", "hq", "transport"]:
+			continue
+		if int(other.get("steps", 1)) <= 0:
+			continue
+		if HexGrid.distance(here, str(other.hex)) <= 5:
+			return false
+	return true
+
+
+static func _partisan_combat_modifier(setup: Dictionary, game: Dictionary) -> int:
+	var security := false
+	for raw: Variant in setup.get("attackers", []):
+		if raw is Dictionary and Partisans.is_security_police(raw as Dictionary,
+				_unit_profile(game, raw as Dictionary)):
+			security = true
+			break
+	if not security:
+		return 0
+	for raw: Variant in setup.get("defenders", []):
+		if raw is Dictionary and Partisans.is_unit(raw as Dictionary,
+				_unit_profile(game, raw as Dictionary)):
+			return 3
+	return 0
+
+
+static func _partisan_attack_supply_free(unit: Dictionary, defenders: Array, game: Dictionary) -> bool:
+	if not Partisans.is_security_police(unit, _unit_profile(game, unit)):
+		return false
+	for raw: Variant in defenders:
+		if raw is Dictionary and Partisans.is_unit(raw as Dictionary,
+				_unit_profile(game, raw as Dictionary)):
+			return true
+	return false
+
+
+static func _partisan_division_moved(state: Dictionary, unit_id: String) -> bool:
+	var spent: Variant = GroundActivity.activity(state).get("spent", {})
+	if spent is Dictionary and (spent as Dictionary).has(unit_id):
+		return true
+	# 同一移动阶段先突袭/炮击而耗用的单位同样不能再吸收补员。
+	var phase_spent: Variant = state.get("spent", {})
+	return phase_spent is Dictionary and (phase_spent as Dictionary).has(unit_id)
+
+
+static func _partisan_rebuild_options(state: Dictionary, side: String, game: Dictionary) -> Array:
+	var rows: Array = []
+	if side != "soviet":
+		return rows
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	for raw: Variant in units.values():
+		if not raw is Dictionary:
+			continue
+		var partisan: Dictionary = raw
+		var profile := _unit_profile(game, partisan)
+		if not Partisans.is_unit(partisan, profile):
+			continue
+		var here := str(partisan.get("hex", ""))
+		for raw_near: Variant in game.data.board.neighbors.get(here, []):
+			var near := str(raw_near)
+			for raw_div: Variant in units.values():
+				if not raw_div is Dictionary:
+					continue
+				var division: Dictionary = raw_div
+				if str(division.get("hex", "")) != near or str(division.get("side", "")) != "soviet":
+					continue
+				var div_profile := _unit_profile(game, division)
+				if not Partisans.is_soviet_infantry_division(division, div_profile):
+					continue
+				if _partisan_division_moved(state, str(division.id)):
+					continue
+				if int(division.get("stepsLost", 0)) <= 0 and not bool(division.get("reduced", false)):
+					continue
+				rows.append({"partisanId": str(partisan.get("id", "")),
+					"partisanRef": str(partisan.get("ref", "")), "partisanHex": here,
+					"divisionId": str(division.id), "divisionRef": str(division.get("ref", "")),
+					"divisionHex": near, "label": "%s → %s" % [str(partisan.get("ref", "")), str(division.get("ref", ""))]})
+	return rows
+
+
+static func _partisan_track_limit(game: Dictionary) -> int:
+	var runtime_limit: Variant = game.runtime.get("partisanTrackLimit", null)
+	if runtime_limit is int or runtime_limit is float:
+		return maxi(0, int(runtime_limit))
+	var markers: Dictionary = game.data.setup.get("markers", {}) if game.data.setup.get("markers", {}) is Dictionary else {}
+	var setup_limit: Variant = markers.get("partisan_track_limit", null)
+	if setup_limit is int or setup_limit is float:
+		return maxi(0, int(setup_limit))
+	## 场景 05 初始放置两枚 Partisan Track；数据未单列算子存量，按剧本初始数作存量上限。
+	return 2
+
+
+static func _partisan_rebuild_locked(state: Dictionary, unit_id: String) -> bool:
+	if unit_id == "" or not state.get("partisanRebuild") is Dictionary:
+		return false
+	var lock: Dictionary = state.partisanRebuild
+	if int(lock.get("turn", -1)) != int(state.get("turn", 0)) \
+			or str(lock.get("phase", "")) != str(state.get("cursor", {}).get("phase", "")) \
+			or str(lock.get("side", "")) != Turn.actor(state):
+		return false
+	var locked: Variant = lock.get("locked", {})
+	return locked is Dictionary and (locked as Dictionary).has(unit_id)
+
+
+static func _clear_partisan_rebuild_locks(state: Dictionary) -> void:
+	if not state.get("partisanRebuild") is Dictionary:
+		return
+	var lock: Dictionary = state.partisanRebuild
+	var locked: Variant = lock.get("locked", {})
+	if locked is Dictionary:
+		var units: Variant = state.get("units", {})
+		if units is Dictionary:
+			for raw_id: Variant in (locked as Dictionary).keys():
+				var id := str(raw_id)
+				if (units as Dictionary).has(id) and (units as Dictionary)[id] is Dictionary:
+					var piece: Dictionary = (units as Dictionary)[id]
+					piece["movementSupported"] = bool((locked as Dictionary)[raw_id])
+	lock["locked"] = {}
+	lock["turn"] = -1
+	lock["phase"] = ""
+	lock["side"] = ""
+
+
+static func _apply_partisan_rebuild(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if side != "soviet" or str(state.get("cursor", {}).get("phase", "")) != Phase.MOVEMENT:
+		return Result.failure("tfb:partisan-rebuild-phase", "只能在苏方移动阶段吸收游击队补员")
+	var pid := str(action.get("unitId", ""))
+	var did := str(action.get("divisionId", ""))
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	if not units.has(pid) or not units.has(did):
+		return Result.failure("tfb:partisan-rebuild-unit", "请选择游击队与相邻的苏联步兵师")
+	var partisan: Dictionary = units[pid]
+	var division: Dictionary = units[did]
+	var p_profile := _unit_profile(game, partisan)
+	if not Partisans.is_unit(partisan, p_profile) or str(partisan.get("hex", "")) == "":
+		return Result.failure("tfb:partisan-rebuild-unit", "请选择在盘游击队")
+	var d_profile := _unit_profile(game, division)
+	if str(division.get("side", "")) != "soviet" \
+			or not Partisans.is_soviet_infantry_division(division, d_profile):
+		return Result.failure("tfb:partisan-rebuild-target", "只能补员相邻的苏联步兵师")
+	if _partisan_division_moved(state, did):
+		return Result.failure("tfb:partisan-rebuild-moved", "本移动阶段已移动的步兵师不能吸收游击队补员")
+	if not game.data.board.neighbors.get(str(partisan.get("hex", "")), []).has(str(division.get("hex", ""))):
+		return Result.failure("tfb:partisan-rebuild-adjacent", "目标步兵师须与游击队相邻")
+	if int(division.get("stepsLost", 0)) <= 0 and not bool(division.get("reduced", false)):
+		return Result.failure("tfb:partisan-rebuild-full", "目标步兵师没有可重建的步损")
+	var picked_ref := str(partisan.get("ref", ""))
+	units.erase(pid)
+	var pool: Variant = state.get("partisanPool", [])
+	if not pool is Array:
+		pool = []
+		state["partisanPool"] = pool
+	if picked_ref != "":
+		(pool as Array).append(picked_ref)
+	if int(division.get("stepsLost", 0)) > 0:
+		division["stepsLost"] = int(division.stepsLost) - 1
+	if int(division.get("stepsLost", 0)) <= 0 and bool(division.get("reduced", false)):
+		division["reduced"] = false
+	if division.has("steps"):
+		division["steps"] = int(division.get("steps", 0)) + 1
+	var lock: Variant = state.get("partisanRebuild", {})
+	if not lock is Dictionary:
+		lock = {}
+	var lock_row: Dictionary = lock
+	if int(lock_row.get("turn", -1)) != int(state.get("turn", 0)) \
+			or str(lock_row.get("phase", "")) != str(state.get("cursor", {}).get("phase", "")) \
+			or str(lock_row.get("side", "")) != side:
+		lock_row = {"turn": int(state.get("turn", 0)),
+			"phase": str(state.get("cursor", {}).get("phase", "")), "side": side, "locked": {}}
+	var locked: Variant = lock_row.get("locked", {})
+	if not locked is Dictionary:
+		locked = {}
+		lock_row["locked"] = locked
+	if not (locked as Dictionary).has(did):
+		(locked as Dictionary)[did] = bool(division.get("movementSupported", true))
+	division["movementSupported"] = false
+	state["partisanRebuild"] = lock_row
+	var ledger := _partisan_ledger(state, side)
+	(ledger.get("log", []) as Array).append({"kind": "rebuild", "unitId": pid,
+		"divisionId": did, "text": "游击队 %s 回池，重建 %s 1 步（本移动阶段该师不能移动）" % [
+			picked_ref, str(division.get("ref", did))]})
+	return Result.success(state)
+
+
+static func _hexes_at_distance(game: Dictionary, start: String, distance: int) -> Array:
+	var seen := {start: 0}
+	var queue: Array = [start]
+	var out: Array = []
+	var index := 0
+	while index < queue.size():
+		var current := str(queue[index])
+		index += 1
+		var depth := int(seen[current])
+		if depth >= distance:
+			continue
+		for raw_next: Variant in game.data.board.neighbors.get(current, []):
+			var next := str(raw_next)
+			if seen.has(next) or not _in_play(game, next):
+				continue
+			seen[next] = depth + 1
+			if depth + 1 == distance:
+				out.append(next)
+			else:
+				queue.append(next)
+	out.sort()
+	return out
+
+
+static func _displace_inactive_partisans(state: Dictionary, game: Dictionary) -> void:
+	if str(state.get("kind", "")) != "playing":
+		return
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	var axis_hexes := {}
+	for raw: Variant in units.values():
+		if raw is Dictionary and str((raw as Dictionary).get("side", "")) == "axis" \
+				and str((raw as Dictionary).get("hex", "")) != "":
+			axis_hexes[str((raw as Dictionary).get("hex", ""))] = true
+	var axis_zoc := {}
+	for raw_hex: Variant in Zoc.enemy_zoc(units, "soviet", game.data.board.neighbors):
+		axis_zoc[str(raw_hex)] = true
+	var ids: Array = units.keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var pid := str(raw_id)
+		if not units.has(pid) or not units[pid] is Dictionary:
+			continue
+		var partisan: Dictionary = units[pid]
+		var profile := _unit_profile(game, partisan)
+		if not Partisans.is_unit(partisan, profile) or Partisans.active(partisan, profile):
+			continue
+		var here := str(partisan.get("hex", ""))
+		if here == "" or not axis_hexes.has(here):
+			continue
+		var candidates := _hexes_at_distance(game, here, 2)
+		var chosen := ""
+		for raw_to: Variant in candidates:
+			var to := str(raw_to)
+			if axis_hexes.has(to) or axis_zoc.has(to):
+				continue
+			chosen = to
+			break
+		if chosen == "":
+			for raw_to: Variant in candidates:
+				if not axis_hexes.has(str(raw_to)):
+					chosen = str(raw_to)
+					break
+		if chosen == "":
+			continue
+		partisan["hex"] = chosen
+		var ledger := _partisan_ledger(state, "soviet")
+		(ledger.get("log", []) as Array).append({"kind": "displaced", "unitId": pid,
+			"text": "未激活游击队 %s 被轴军进入 %s，立即位移 2 格至 %s" % [
+				str(partisan.get("ref", pid)), here, chosen]})
 
 
 static func _hex(game: Dictionary, printed: String) -> String:

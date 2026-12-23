@@ -80,8 +80,16 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary,
 	var limit := Activity.allowance(unit, phase)
 	var paths := {from: [from]}
 	var best := {from: 0.0}
+	var entry_refusal: Variant = board.get("entryRefusal")
 	var allowed := func(hex: String) -> bool:
-		return hex == from or (not blocked.has(hex) and board.inPlay.call(hex))
+		if hex == from:
+			return true
+		if not blocked.has(hex) and board.inPlay.call(hex):
+			if entry_refusal is Callable and (entry_refusal as Callable).is_valid() \
+					and bool((entry_refusal as Callable).call(state, unit, hex)):
+				return false
+			return true
+		return false
 	var neighbors := func(hex: String) -> Array: return board.neighbors.get(hex, [])
 	var costs := Trace.bounded_reach([from], limit, allowed, neighbors,
 		func(a: String, b: String, spent: float) -> Variant:

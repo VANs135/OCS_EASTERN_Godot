@@ -1428,6 +1428,21 @@ static func _combat_plan(expect: Callable, compare: Callable) -> void:
 	expect.call(unpaid.ok, "通规动作 · 守方不给补给仍可预览")
 	if unpaid.ok:
 		compare.call(float(unpaid.value.defense), 1.5, "通规动作 · 守方不给战斗补给防御战力 ×½")
+		compare.call(float(unpaid.value.defenseSupplyFactor), 0.5, "通规动作 · 未补给守方倍率为 0.5")
+	state.units.def["combatSupplyFree"] = true
+	var free_preview := CombatActions.preview(context, ["att"], "B", false)
+	expect.call(free_preview.ok, "通规动作 · 免战斗补给守方不给补给仍可预览")
+	if free_preview.ok:
+		compare.call(float(free_preview.value.defense), 3.0, "通规动作 · 免战斗补给守方不等同未补给折半")
+		compare.call(bool(free_preview.value.defenseSupplied), true, "通规动作 · 守方补给成本为 0 时视为已补给")
+		compare.call(float(free_preview.value.defenseSupplyFactor), 1.0, "通规动作 · 免补给守方倍率为 1.0")
+	var free_terrain := CombatActions.choose_terrain(context, ["att"], "B", false, "Clear", {"A": "Clear"})
+	expect.call(free_terrain.ok, "通规动作 · 免战斗补给守方可选择地形")
+	if free_terrain.ok:
+		compare.call(float(free_terrain.value.defense), 3.0, "通规动作 · 地形选择预览与战斗预览同口径")
+		compare.call(bool(free_terrain.value.defenseSupplied), true, "通规动作 · 地形选择预览守方已补给")
+		compare.call(float(free_terrain.value.defenseSupplyFactor), 1.0, "通规动作 · 地形选择预览倍率为 1.0")
+	state.units.def.erase("combatSupplyFree")
 	var options_decl := CombatActions.declare(context, ["att"], "B")
 	if options_decl.ok:
 		var defense_options: Array = options_decl.value.defenseOptions
@@ -1441,6 +1456,42 @@ static func _combat_plan(expect: Callable, compare: Callable) -> void:
 			compare.call(int((paid_row.payments as Array)[0].tokens), 2, "通规动作 · 守方盘上方案扣 2T")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 地面战斗宣布与预览不直接修改对局状态")
+	## 专规钩子：攻击游击队免攻方补给、战斗修正注入（共享层只消费回调，不写作品名）。
+	context["attackSupplyFree"] = func(_unit: Dictionary, defenders: Array) -> bool:
+		return defenders.any(func(d: Variant) -> bool: return d is Dictionary and bool((d as Dictionary).get("partisanHunt", false)))
+	context["combatModifier"] = func(_setup: Dictionary) -> int: return 3
+	state.units.def["partisanHunt"] = true
+	var hooked := CombatActions.declare(context, ["att"], "B")
+	expect.call(hooked.ok and int(hooked.value.attackCost) == 0 \
+			and int((hooked.value.attackPlan as Array)[0].get("cost", -1)) == 0,
+		"通规动作 · attackSupplyFree 回调将指定攻方战斗补给成本降为 0（且守方仍计费）")
+	if hooked.ok:
+		compare.call(int(hooked.value.defenseCost), 2, "通规动作 · attackSupplyFree 只免攻方，不影响守方补给成本")
+	state.units.def.erase("partisanHunt")
+	## 专规钩子：突袭资格拒绝（后方区域单位不得参与突袭），L1 不写作品名。
+	var ov_state := _base_state()
+	ov_state["phase"] = "movement"
+	ov_state["phasing"] = "axis"
+	ov_state["pending"] = {}
+	ov_state["attacked"] = {}
+	ov_state["phaseStartOrigins"] = {"att": "A"}
+	ov_state.units["att"] = {"id": "att", "definitionId": "inf", "name": "Attacker", "side": "axis",
+		"hex": "A", "combat": true, "attackCapable": true, "mode": "move", "mobility": "leg",
+		"allowance": 5.0, "printedRe": 4.0, "steps": 4, "stepsLost": 0}
+	ov_state.units["def"] = {"id": "def", "definitionId": "inf", "name": "Defender", "side": "soviet",
+		"hex": "B", "combat": true, "attackCapable": true, "mode": "combat", "mobility": "leg",
+		"printedRe": 4.0, "steps": 4, "stepsLost": 0}
+	var ov_ctx := _combat_context(ov_state)
+	var ov_opts := OverrunActions.options(ov_ctx, "B")
+	expect.call(ov_opts.ok and ((ov_opts.value.byOrigin as Dictionary).get("A", []) as Array).size() == 1,
+		"通规动作 · 无 overrunRefusal 回调时突袭候选正常给出")
+	ov_ctx["overrunRefusal"] = func(unit: Dictionary, _target: String) -> bool:
+		return str(unit.get("id", "")) == "att"
+	var denied_opts := OverrunActions.options(ov_ctx, "B")
+	expect.call(denied_opts.ok and ((denied_opts.value.byOrigin as Dictionary).get("A", []) as Array).is_empty(),
+		"通规动作 · overrunRefusal 回调可过滤突袭候选")
+	var denied_decl := CombatActions.declare(ov_ctx, ["att"], "B", true)
+	expect.call(not denied_decl.ok, "通规动作 · overrunRefusal 回调拒绝突袭宣布")
 
 
 static func _combat_terrain(expect: Callable, compare: Callable) -> void:
@@ -1566,6 +1617,14 @@ static func _overrun_breakout(expect: Callable, compare: Callable) -> void:
 		var opatch: Dictionary = overrun_roll.value.patch
 		compare.call(opatch.stateSets.pending.get("overrun", false), true, "通规动作 · 突袭待结算带 overrun 标记")
 		compare.call(float(opatch.stateSets.spent.get("att", 0)), 3.0, "通规动作 · 突袭扣攻方 3 MP")
+	var free_overrun_context := _combat_context(state)
+	free_overrun_context["attackSupplyFree"] = func(_unit: Dictionary, _defenders: Array) -> bool: return true
+	var free_overrun := OverrunActions.roll(free_overrun_context, ["att"], "B", "", "d1", "att", "def")
+	expect.call(free_overrun.ok, "通规动作 · 攻方免补给的突袭默认空补给源可掷骰 %s" % free_overrun.get("errorMessage", ""))
+	if free_overrun.ok:
+		var free_overrun_dumps: Dictionary = free_overrun.value.patch.get("dumpUpserts", {})
+		compare.call(int((free_overrun_dumps.get("d1", {}) as Dictionary).get("tokens", -1)), 4,
+			"通规动作 · 攻方免补给突袭仅扣守方 2T")
 	var ineligible := BreakoutActions.eligibility(context, "att")
 	expect.call(ineligible.ok and not ineligible.value.eligible,
 		"通规动作 · 有追溯补给的部对不可突围")
@@ -1688,6 +1747,28 @@ static func _combat_roll(expect: Callable, compare: Callable) -> void:
 		expect.call((patch.get("logs", []) as Array).size() > 0, "通规动作 · 战斗规划带战果日志")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 掷骰与补给付款规划不直接修改对局状态")
+	var hook_state := state.duplicate(true)
+	var hook_context := _combat_context(hook_state)
+	var hook_calls := {"free": 0, "mod": 0}
+	hook_context["attackSupplyFree"] = func(_unit: Dictionary, _defenders: Array) -> bool:
+		hook_calls["free"] += 1
+		return true
+	hook_context["combatModifier"] = func(_setup: Dictionary) -> int:
+		hook_calls["mod"] += 1
+		return 3
+	var hooked_roll := CombatActions.roll(hook_context, ["att"], "B", "d1", "d1", "att", "def")
+	expect.call(hooked_roll.ok and int(hook_calls.free) >= 1 and int(hook_calls.mod) >= 1,
+		"通规动作 · 战斗掷骰调用 attackSupplyFree 与 combatModifier 专规钩子")
+	if hooked_roll.ok:
+		var hook_dumps: Dictionary = hooked_roll.value.patch.get("dumpUpserts", {})
+		compare.call(int((hook_dumps.get("d1", {}) as Dictionary).get("tokens", -1)), 4,
+			"通规动作 · 免攻方补给后仅扣守方 2T")
+	var free_default := CombatActions.roll(hook_context, ["att"], "B", "", "d1", "att", "def")
+	expect.call(free_default.ok, "通规动作 · 攻方免补给且未选补给源时仍可掷骰 %s" % free_default.get("errorMessage", ""))
+	if free_default.ok:
+		var free_dumps: Dictionary = free_default.value.patch.get("dumpUpserts", {})
+		compare.call(int((free_dumps.get("d1", {}) as Dictionary).get("tokens", -1)), 4,
+			"通规动作 · 攻方免补给默认空补给源仅扣守方 2T")
 	var terrain_state := state.duplicate(true)
 	var terrain_context := _combat_context(terrain_state)
 	terrain_context.board.cells["B"] = {"terrainsPresent": ["Clear", "Woods"]}

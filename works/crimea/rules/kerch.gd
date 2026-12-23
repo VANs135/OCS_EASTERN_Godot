@@ -8,6 +8,12 @@ const TAMAN := "48.08"
 const WEST_BANKS := ["45.10", "44.09"]
 const UNIT_LIMIT := 2
 const CARGO_KINDS := ["unit", "supply", "transportPoint"]
+## 地图印刷渡轮虚线经过的中间格（按格心读图核对，不含两端 terminus）。
+## 键为西岸端点格；两条航线都经 47.09，塔曼—卡梅什布伦另经 46.08、45.09。
+const ROUTE_HEXES := {
+	"45.10": ["47.09", "46.09"],
+	"44.09": ["47.09", "46.08", "45.09"],
+}
 
 
 static func empty_ledger(turn: int) -> Dictionary:
@@ -76,6 +82,13 @@ static func line_loss(kind: String, tokens: int, roll: int) -> Dictionary:
 ## §1.4b 只接塔曼—刻赤铁路。海峡线上的 EZOC 不切断这条追溯边。
 static func rail_trace_open(frozen: bool, rail_connected: bool) -> bool:
 	return not frozen and rail_connected
+
+
+static func route_hexes(from: String, to: String) -> Array:
+	var bank := _west_bank(MapData.normalize_hex(from), MapData.normalize_hex(to))
+	if bank.is_empty():
+		return []
+	return (ROUTE_HEXES.get(bank, []) as Array).duplicate()
 
 
 static func _west_bank(from: String, to: String) -> String:

@@ -33,7 +33,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 			_fortification(state)),
 		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
 			_replacement(state, meta)),
-		"rail": _module(Contract.profile_enabled(profile, "rail"), _rail(meta)),
+		"rail": _module(Contract.profile_enabled(profile, "rail"), _rail(meta, state)),
 		"logistics": _module(Contract.profile_enabled(profile, "logistics"),
 			_logistics(state)),
 		"offmap_air": _module(Contract.profile_enabled(profile, "offmap_air"),
@@ -41,7 +41,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
 			_weather_victory(state, data)),
 		"crossing": _module(Contract.profile_enabled(profile, "crossing"),
-			_crossing(meta)),
+			_crossing(meta, state)),
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
 			_reserve_box(meta)),
 		"airdrop": _module(Contract.profile_enabled(profile, "airdrop"), {"plans": []}),
@@ -134,17 +134,29 @@ static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": []}}
 
 
-static func _rail(meta: Dictionary) -> Dictionary:
+static func _rail(meta: Dictionary, state: Dictionary) -> Dictionary:
 	var values: Variant = meta.get("rail_cap_values", {})
+	var head: Variant = state.get("railhead", null)
+	var head_text := ""
+	if head is Dictionary and not str((head as Dictionary).get("hex", "")).is_empty():
+		head_text = "%s · %s" % [str(SIDE_LABELS.get(str((head as Dictionary).get("side", "")), "")),
+			str((head as Dictionary).get("hex", ""))]
+		if int((head as Dictionary).get("turn", 0)) == int(state.get("turn", 1)):
+			head_text += "（本回合已推进）"
 	if values is Dictionary and not (values as Dictionary).is_empty():
 		var rows := []
 		for key: Variant in (values as Dictionary).keys():
 			rows.append({"label": str(RAIL_LABELS.get(str(key), str(key))),
 				"value": str((values as Dictionary)[key])})
+		if head_text != "":
+			rows.append({"label": "铁路端点", "value": head_text})
 		return {"capacity": {"title": "铁路运力", "rows": rows, "options": []}}
 	var raw: Variant = meta.get("rail_cap", "")
 	if raw != null and str(raw) != "":
-		return {"capacity": {"title": "铁路运力", "lines": [str(raw)], "options": []}}
+		var lines: Array = [str(raw)]
+		if head_text != "":
+			lines.append("铁路端点：%s" % head_text)
+		return {"capacity": {"title": "铁路运力", "lines": lines, "options": []}}
 	return {"capacity": {"title": "铁路运力", "options": []}}
 
 
@@ -252,7 +264,7 @@ static func _ice_text(ice: Variant) -> String:
 	return str(ice)
 
 
-static func _crossing(meta: Dictionary) -> Dictionary:
+static func _crossing(meta: Dictionary, state: Dictionary) -> Dictionary:
 	var entries := []
 	var sea: Variant = meta.get("sea_cap_values", {})
 	if sea is Dictionary:
@@ -266,9 +278,23 @@ static func _crossing(meta: Dictionary) -> Dictionary:
 	elif meta.has("sea_cap"):
 		entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "上限",
 			"detail": str(meta.get("sea_cap", "")), "options": []})
+	var ledger: Variant = state.get("kerchLedger", null)
+	if ledger is Dictionary:
+		var routes: Variant = (ledger as Dictionary).get("routes", {})
+		if routes is Dictionary:
+			var used_kerch := int((((routes as Dictionary).get("45.10", {})) as Dictionary).get("units", 0))
+			var used_kamysh := int((((routes as Dictionary).get("44.09", {})) as Dictionary).get("units", 0))
+			entries.append({"id": "kerch-ferry", "title": "刻赤渡轮",
+				"state": "%d/2 · %d/2" % [used_kerch, used_kamysh],
+				"detail": "45.10 · 44.09（每航线每回合 2 单位）", "options": []})
 	var strait := str(meta.get("kerch_strait", ""))
 	if strait != "":
 		entries.append({"id": "kerch-strait", "title": "刻赤海峡", "state": strait, "options": []})
+	if meta.has("axis_coastal_drm"):
+		var used := bool(state.get("axisCoastalDrmUsed", false))
+		entries.append({"id": "axis-coastal-drm", "title": "海岸炮击支援",
+			"state": "已使用" if used else ("+2 DRM" if int(state.get("turn", 1)) == 1 else "+1 DRM"),
+			"options": []})
 	return {"entries": entries}
 
 

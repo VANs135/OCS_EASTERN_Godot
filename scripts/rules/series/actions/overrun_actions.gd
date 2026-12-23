@@ -49,6 +49,8 @@ static func options(context: Dictionary, target: String) -> Dictionary:
 	var groups := {}
 	var stack_starts := {}
 	var units: Dictionary = state.get("units", {})
+	var raw_forbid: Variant = context.get("overrunRefusal", null)
+	var forbid_cb: Callable = raw_forbid if raw_forbid is Callable else Callable()
 	for raw_id: Variant in units:
 		var unit: Variant = units[raw_id]
 		if not (unit is Dictionary):
@@ -62,6 +64,8 @@ static func options(context: Dictionary, target: String) -> Dictionary:
 		if Overrun.attacker_refusal(row, actor) != "" or Overrun.disorganized_refusal(row) != "" \
 				or Overrun.mode_refusal(row) != "" or Overrun.reserve_refusal(row) != "" \
 				or Overrun.fuel_refusal(row) != "":
+			continue
+		if forbid_cb.is_valid() and bool(forbid_cb.call(row, target)):
 			continue
 		if phase == PhaseOrder.REACTION and Overrun.reaction_refusal(row) != "":
 			continue

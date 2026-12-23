@@ -13,6 +13,8 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Setup := preload("res://scripts/rules/series/setup_placement.gd")
 const Counter := preload("res://scripts/data/counter_movement.gd")
 const Movement := preload("res://scripts/rules/series/ground_movement.gd")
+const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const GroundMove := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
 const ActionSupport := preload("res://scripts/rules/series/actions/action_support.gd")
 const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
@@ -24,6 +26,8 @@ const StandardPhaseActions := preload("res://scripts/rules/series/standard_phase
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 const StandardProfiles := preload("res://scripts/rules/series/standard_profiles.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const Command := preload("res://works/crimea/rules/command.gd")
+const Kerch := preload("res://works/crimea/rules/kerch.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
@@ -53,6 +57,12 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["breakdownPool"] = breakdown.pool
 	state["breakdownTemplates"] = breakdown.templates
 	state["breakdownSerial"] = {}
+	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	var railhead: Variant = meta.get("railhead", null)
+	if railhead is Dictionary:
+		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
+			"side": str((railhead as Dictionary).get("side", ""))}
+	state["kerchLedger"] = Kerch.empty_ledger(int(state.get("turn", 1)))
 	return Result.success(game)
 
 
@@ -82,6 +92,10 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		var due := StandardPhaseActions.begin_breakdown_phase_end(state, side, _standard_context(state, side, game))
 		if not due.is_empty():
 			return Result.failure("crimea:breakdown-absorb", "20.0d：阶段结束前须先吸收同格拆分单位")
+	if action.type == "advance-railhead":
+		return _advance_railhead(state, side, game)
+	if action.type == "ferry-move":
+		return _ferry_move(state, side, action, game)
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
 	if action.type == "move-ground":
@@ -136,6 +150,7 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	state["date"] = date
 	state["weather"] = rolled.value
 	state["ice"] = ice.value
+	state["kerchLedger"] = Kerch.empty_ledger(turn)
 	return Result.success(null)
 
 
@@ -356,6 +371,12 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
 		"breakdownTemplate": func(parent: Dictionary, ar: int) -> Dictionary:
 			return _breakdown_template_for(state_for_actions, game, parent, ar),
+		"airRefitFree": func(base_hex: String) -> bool:
+			return _air_refit_free(game, base_hex),
+		"missionRefusal": func(details: Dictionary) -> Variant:
+			return _air_mission_refusal(state, state_for_actions, game, details),
+		"combatModifier": func(setup: Dictionary) -> Variant:
+			return _combat_modifier(state, side, game, setup),
 	}
 
 
@@ -573,6 +594,336 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		"extenders": [],
 	}
 	return SupplyNetworkActions.build(context)
+
+
+static func _scenario_meta(game: Dictionary) -> Dictionary:
+	return game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+
+
+## 剧本 03：场景边界外的空军基地整备免费（air_refit_outside_boundary=free）。
+static func _air_refit_free(game: Dictionary, base_hex: String) -> bool:
+	var meta := _scenario_meta(game)
+	if str(meta.get("air_refit_outside_boundary", "")) != "free":
+		return false
+	return _outside_ground_bounds(game, base_hex)
+
+
+static func _outside_ground_bounds(game: Dictionary, hex: String) -> bool:
+	var normalized := MapData.normalize_hex(hex)
+	var cell := MapData.hex_at(game.map, normalized)
+	if not cell.get("on_map", false):
+		return true
+	var bounds: Dictionary = game.runtime.groundBounds
+	return int(cell.get("col", 0)) < int(bounds.minCol) \
+		or int(cell.get("print_row", 0)) > int(bounds.maxRow) \
+		or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]
+
+
+static func _era_for_date(date: String) -> String:
+	var year := int(date.substr(0, 4)) if date.length() >= 4 and date.substr(0, 4).is_valid_int() else 0
+	return "1941-42" if year <= 1942 else "1943-44"
+
+
+static func _aircraft_model(profile: Dictionary) -> String:
+	var raw := str(profile.get("name", "")).strip_edges()
+	for prefix: String in ["Ge ", "Rum ", "Sov "]:
+		if raw.begins_with(prefix):
+			raw = raw.substr(prefix.length()).strip_edges()
+			break
+	return raw
+
+
+static func _operations_calendar(game: Dictionary) -> Dictionary:
+	if game.has("_operationsCalendar"):
+		return game["_operationsCalendar"]
+	var rules := JsonFile.read(Catalog.ROOT + "data/rules.json")
+	var calendar: Dictionary = {}
+	if rules.ok:
+		var doc: Variant = rules.value.document
+		if doc is Dictionary and (doc as Dictionary).get("operationsCalendar") is Dictionary:
+			calendar = (doc["operationsCalendar"] as Dictionary).duplicate(true)
+	game["_operationsCalendar"] = calendar
+	return calendar
+
+
+## 克里米亚 v1.1 §2.2：把 L1 细节补成规则层需要的事实，再交 Command.air_refusal。
+static func _air_mission_refusal(state: Dictionary, state_for_actions: Dictionary, game: Dictionary,
+		details: Dictionary) -> Variant:
+	var facts: Dictionary = details.duplicate(true)
+	var weather_now: Dictionary = state.get("weather", {}) if state.get("weather") is Dictionary else {}
+	facts["airWeather"] = str(weather_now.get("flight", facts.get("airWeather", "")))
+	facts["phasing"] = str(state_for_actions.get("phasing", state.get("phasing", "")))
+	var date := str(state.get("date", ""))
+	facts["date"] = date
+	facts["era"] = _era_for_date(date)
+	var units: Dictionary = state_for_actions.get("units", {}) if state_for_actions.get("units") is Dictionary else {}
+	var target := MapData.normalize_hex(str(details.get("target", "")))
+	var models: Array = []
+	var nations: Array = []
+	var min_distance := INF
+	var regrouping := false
+	for raw_id: Variant in details.get("aircraftIds", []):
+		var plane: Dictionary = units.get(str(raw_id), {}) if units.get(str(raw_id)) is Dictionary else {}
+		var profile: Dictionary = _unit_profile(game, plane)
+		models.append(_aircraft_model(profile))
+		nations.append(str(profile.get("nation", "")))
+		if bool(plane.get("regrouping", false)):
+			regrouping = true
+		var base_hex := str(plane.get("hex", ""))
+		if not base_hex.is_empty() and not target.is_empty():
+			min_distance = minf(min_distance, float(_hex_distance(game.map, base_hex, target)))
+	facts["aircraftType"] = models[0] if models.size() == 1 else ("__mixed__" if not models.is_empty() else "")
+	facts["isGerman"] = not nations.is_empty() and nations.all(func(n: Variant) -> bool: return str(n) == "Ge")
+	facts["distanceFromBase"] = 0.0 if min_distance == INF else min_distance
+	facts["commandDistance"] = 0.0
+	facts["mixedAirArmies"] = false
+	facts["regroupingAircraft"] = regrouping
+	facts["targetKind"] = "air-base" if state.get("openingAirbases", {}).has(target) else ""
+	facts["groundCargo"] = str(details.get("kind", "")) == "air_drop"
+	return Command.air_refusal(facts, _operations_calendar(game))
+
+
+## 剧本 03：轴心海岸炮击支援（每局一次；第 1 回合 +2 DRM，第 2 回合起 +1 DRM；守方须在海岸格，
+## 不得用于 Kerch 半岛北岸；须在战斗掷骰声明时显式选择 useCoastalDrm）。
+static func _combat_modifier(state: Dictionary, side: String, game: Dictionary,
+		setup: Dictionary) -> Variant:
+	var meta := _scenario_meta(game)
+	if not meta.has("axis_coastal_drm"):
+		return 0
+	var options: Dictionary = setup.get("options", {}) if setup.get("options") is Dictionary else {}
+	if not bool(options.get("useCoastalDrm", false)):
+		return 0
+	if side != "axis":
+		return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援仅限轴心方在战斗声明时使用"}}
+	if setup.has("defenders"):
+		var defending: Array = setup.get("defenders", []) if setup.get("defenders") is Array else []
+		if defending.is_empty() or not defending.any(func(row: Variant) -> bool:
+				return row is Dictionary and str((row as Dictionary).get("side", "")) != side):
+			return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援须用于对敌方守方的战斗"}}
+	if bool(state.get("axisCoastalDrmUsed", false)):
+		return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援每局只能使用一次"}}
+	var hex := MapData.normalize_hex(str(setup.get("hex", "")))
+	if not _coastal_drm_hex(game, hex):
+		return {"error": {"code": "crimea:coastal-drm",
+			"message": "海岸炮击支援仅限守方位于海岸格（不含 Kerch 半岛北岸）"}}
+	var drm := 2 if int(state.get("turn", 1)) == 1 else 1
+	return {"drm": drm, "stateSets": {"axisCoastalDrmUsed": true,
+		"axisCoastalDrmTurn": int(state.get("turn", 1))}}
+
+
+static func _is_sea_cell(game: Dictionary, cell: Dictionary) -> bool:
+	if cell.get("on_map", false) and str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return true
+	return str(cell.get("blocked_kind", "")) in ["sea", "kerch_strait", "sea_box"]
+
+
+static func _coastal_drm_hex(game: Dictionary, hex: String) -> bool:
+	var cell := MapData.hex_at(game.map, hex)
+	if not cell.get("on_map", false) or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return false
+	var row := int(cell.get("print_row", cell.get("row", 0)))
+	var col := int(cell.get("col", 0))
+	var coastal := false
+	var north_shore := false
+	for raw_neighbor: Variant in MapData.neighbors_at(game.map, hex):
+		var neighbor := MapData.normalize_hex(str(raw_neighbor))
+		var other := MapData.hex_at(game.map, neighbor)
+		var sea := _is_sea_cell(game, other) or str(MapData.edge_at(game.map, hex, neighbor).get("edge_terrain", "")) == "blocked" \
+			and str(MapData.edge_at(game.map, hex, neighbor).get("blocked_kind", "")) in ["sea", "kerch_strait", "sea_box"]
+		if not sea:
+			continue
+		coastal = true
+		if col <= 45 and int(other.get("print_row", other.get("row", 0))) > row:
+			north_shore = true  # 更高 print_row 一侧为北（Azov）；col>45 属 Taman 不计
+	return coastal and not north_shore
+
+
+## 剧本 03：轴心铁路端点每回合可向 Kerch 推进一步，新格不得邻近苏军战斗单位。
+static func _advance_railhead(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var head: Variant = state.get("railhead", null)
+	if not head is Dictionary:
+		return Result.failure("crimea:railhead", "本剧本没有可推进的铁路端点")
+	var head_row: Dictionary = head
+	if str(head_row.get("side", "")) != side:
+		return Result.failure("crimea:railhead", "铁路端点只能由其所属一方推进")
+	if str(state.cursor.phase) != Phase.MOVEMENT:
+		return Result.failure("crimea:railhead", "铁路端点只能在移动阶段推进")
+	if int(head_row.get("turn", 0)) == int(state.get("turn", 1)):
+		return Result.failure("crimea:railhead", "铁路端点本回合已推进")
+	var current := MapData.normalize_hex(str(head_row.get("hex", "")))
+	var kerch := MapData.normalize_hex("F45.10")
+	var current_distance := _hex_distance(game.map, current, kerch)
+	var next_hex := ""
+	var best_distance := current_distance
+	var best_rail := false
+	for raw_neighbor: Variant in MapData.neighbors_at(game.map, current):
+		var neighbor := MapData.normalize_hex(str(raw_neighbor))
+		if neighbor.is_empty() or _outside_ground_bounds(game, neighbor):
+			continue
+		var distance := _hex_distance(game.map, neighbor, kerch)
+		if distance >= current_distance:
+			continue
+		var near_soviet := false
+		for raw_piece: Variant in state.units.values():
+			if not raw_piece is Dictionary:
+				continue
+			var unit: Dictionary = raw_piece
+			if str(unit.get("side", "")) != "soviet" or not bool(unit.get("combat", false)):
+				continue
+			var unit_hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if not unit_hex.is_empty() and _hex_distance(game.map, neighbor, unit_hex) <= 1:
+				near_soviet = true
+				break
+		if near_soviet:
+			continue
+		var rail := bool(MapData.edge_at(game.map, current, neighbor).get("rail_present", false))
+		if distance < best_distance or (distance == best_distance and rail and not best_rail):
+			best_distance = distance
+			best_rail = rail
+			next_hex = neighbor
+	if next_hex.is_empty():
+		return Result.failure("crimea:railhead", "铁路端点无可向 Kerch 推进且不邻接苏军战斗单位的下一格")
+	head_row["hex"] = next_hex
+	head_row["turn"] = int(state.get("turn", 1))
+	state["railhead"] = head_row
+	return Result.success(state)
+
+
+## 克里米亚 §1.4a–b：塔曼（48.08）与刻赤（45.10）/卡梅什布伦（44.09）间永久渡轮。
+## 每回合每条航线 2 个单位名额；货载须在移动模式、从端点开始且未移动，渡运后停止移动。
+static func _ferry_move(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	if str(state.cursor.phase) != Phase.MOVEMENT:
+		return Result.failure("crimea:kerch-phase", "刻赤渡轮仅用于移动阶段")
+	var unit_id := str(action.get("unitId", ""))
+	var unit: Variant = state.get("units", {}).get(unit_id, null)
+	if not unit is Dictionary:
+		return Result.failure("crimea:kerch-unit", "请选择要渡运的单位")
+	var piece: Dictionary = unit
+	if str(piece.get("side", "")) != side:
+		return Result.failure("crimea:kerch-unit", "只能渡运本方单位")
+	var from := MapData.normalize_hex(str(piece.get("hex", "")))
+	var to := MapData.normalize_hex(str(action.get("to", "")))
+	var profile := _unit_profile(game, piece)
+	var turn := int(state.get("turn", 1))
+	var ledger: Variant = state.get("kerchLedger", {})
+	if not ledger is Dictionary:
+		return Result.failure("crimea:kerch-ledger", "渡轮台账尚未初始化")
+	var ice: Variant = state.get("ice", {})
+	var frozen: bool = ice is Dictionary and bool((ice as Dictionary).get("frozen", false))
+	var spent: Dictionary = state.get("spent", {}) if state.get("spent", {}) is Dictionary else {}
+	var line_enemy_zoc := _ferry_route_in_enemy_zoc(state, game, side, from, to)
+	var planned := Kerch.ferry({
+		"from": from, "to": to, "phase": str(state.cursor.phase), "operation": "transport",
+		"frozen": frozen, "blockedTerminus": _ferry_blocked(state, game, side, from)
+			or _ferry_blocked(state, game, side, to),
+		"startsAtTerminus": from == Kerch.TAMAN or Kerch.WEST_BANKS.has(from),
+		"movedBefore": spent.has(unit_id), "turn": turn,
+		"kind": "unit", "mode": str(piece.get("mode", "combat")),
+		"frontHq": str(profile.get("type", "")) == "Front",
+		"receivingCapacityT": 0, "lineEnemyZoc": line_enemy_zoc,
+	}, ledger)
+	if not planned.ok:
+		return planned
+	var risk_roll := 0
+	if bool(planned.value.get("riskRoll", false)):
+		var rolled := Rng.roll_die(state.rng)
+		if not rolled.ok:
+			return rolled
+		risk_roll = int(rolled.value.value)
+		state.rng = rolled.value.rng
+	state["kerchLedger"] = planned.value.ledger
+	piece["hex"] = to
+	var lost_step := 0
+	var destroyed := false
+	if risk_roll >= 4:
+		var loss := Kerch.line_loss("unit", 0, risk_roll)
+		if loss.ok and int(loss.value.get("steps", 0)) > 0:
+			lost_step = 1
+			destroyed = _apply_ferry_step_loss(state, game, unit_id, piece)
+	if not (state.cursor as Dictionary).has("turn"):
+		state.cursor["turn"] = int(state.get("turn", 1))
+	var ground := GroundActivity.activity_snapshot(state)
+	ground.spent[unit_id] = 1.0
+	state["groundActivity"] = ground
+	if destroyed:
+		return Result.success({"stopMovement": true, "from": from, "to": to, "riskRoll": risk_roll,
+			"lostStep": lost_step, "destroyed": true})
+	var spent_next: Dictionary = spent.duplicate()
+	spent_next[unit_id] = true
+	state["spent"] = spent_next
+	return Result.success({"stopMovement": true, "from": from, "to": to, "riskRoll": risk_roll,
+		"lostStep": lost_step, "destroyed": false})
+
+
+## §1.4a：印刷渡轮虚线经过的中间格处于未抵消 EZOC 时，本次渡运须掷 1D6；端点格风险另由 _ferry_blocked 处理。
+static func _ferry_route_in_enemy_zoc(state: Dictionary, game: Dictionary, side: String,
+		from: String, to: String) -> bool:
+	var route: Array = Kerch.route_hexes(from, to)
+	if route.is_empty():
+		return false
+	var raw_zoc: Array = Zoc.enemy_zoc(state.get("units", {}), side, game.map.neighbors)
+	var friendly_hexes := {}
+	for raw: Variant in state.get("units", {}).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != side or not bool(unit.get("combat", false)):
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if not hex.is_empty():
+			friendly_hexes[hex] = true
+	for raw_hex: Variant in Zoc.unnegated(raw_zoc, friendly_hexes):
+		if route.has(str(raw_hex)):
+			return true
+	return false
+
+
+## 渡轮航线风险损失一步：保留减法同共享战斗步损口径；最后一步落在 deadPile 并从盘面移除。
+static func _apply_ferry_step_loss(state: Dictionary, game: Dictionary, unit_id: String,
+		piece: Dictionary) -> bool:
+	var normalized := _supply_unit(game, unit_id, piece)
+	var remaining := int(normalized.get("steps", 1))
+	if remaining <= 1:
+		var dead: Variant = state.get("deadPile", [])
+		if not dead is Array:
+			dead = []
+		var dead_piece: Dictionary = piece.duplicate(true)
+		dead_piece["destroyedByEnemy"] = true
+		(dead as Array).append(dead_piece)
+		state["deadPile"] = dead
+		(state.units as Dictionary).erase(unit_id)
+		return true
+	piece["stepsLost"] = int(normalized.get("stepsLost", 0)) + 1
+	piece["steps"] = remaining - 1
+	return false
+
+
+## 端点不得为敌战斗单位占据，也不得处于未抵消的敌方 ZOC。
+static func _ferry_blocked(state: Dictionary, game: Dictionary, side: String, hex: String) -> bool:
+	var friendly_negates := false
+	var enemy_adjacent := false
+	var neighbors: Array = []
+	for raw_neighbor: Variant in MapData.neighbors_at(game.map, hex):
+		neighbors.append(MapData.normalize_hex(str(raw_neighbor)))
+	for raw: Variant in state.get("units", {}).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		var unit_hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if unit_hex.is_empty():
+			continue
+		var who := str(unit.get("side", ""))
+		if not bool(unit.get("combat", false)):
+			continue
+		if who == side:
+			if unit_hex == hex:
+				friendly_negates = true
+			continue
+		if unit_hex == hex:
+			return true
+		if neighbors.has(unit_hex):
+			enemy_adjacent = true
+	return enemy_adjacent and not friendly_negates
 
 
 ## 剧本 03 专规：F34.09 及其以东（含 Taman）为苏军轨距，以西为轴心标准轨。

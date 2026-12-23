@@ -1072,9 +1072,11 @@ static func _roll(ctx: Dictionary, cmd: String, action: Dictionary, context: Dic
 	var defense_payments: Array = action.get("defensePayments", [])
 	var attack_internal: Array = action.get("attackInternal", [])
 	var defense_internal: Array = action.get("defenseInternal", [])
+	var combat_options: Variant = action.get("options", {})
 	var planned := CombatActions.roll(ctx, ids, hex, attack_sp, defense_sp, attacker_lead,
 		defender_lead, attack_payments, attack_internal, defense_payments, defense_internal,
-		overrun, defender_terrain, attacker_terrains if attacker_terrains is Dictionary else {})
+		overrun, defender_terrain, attacker_terrains if attacker_terrains is Dictionary else {},
+		combat_options if combat_options is Dictionary else {})
 	if planned.ok:
 		var value: Dictionary = planned.value
 		if value.get("patch") is Dictionary:

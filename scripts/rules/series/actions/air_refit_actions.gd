@@ -106,21 +106,28 @@ static func plan_base(context: Dictionary, base_hex: String, aircraft_ids: Array
 				return Result.failure(_code(context, "refit-roster"), "所选飞机不在此基地待整备名单内")
 	if picked.size() > capacity(context, base_hex):
 		return Result.failure(_code(context, "refit-limit"), "超出本阶段整备容量或激活堆叠上限（15.1B）")
-	var sources := payment_sources(context, base_hex)
-	var pay_id := source
-	if pay_id == "" and not sources.is_empty():
-		pay_id = str(_dict(sources[0]).get("id", ""))
-	var valid := false
-	for entry: Variant in sources:
-		if entry is Dictionary and str((entry as Dictionary).get("id", "")) == pay_id:
-			valid = true
-			break
-	if pay_id == "" or not valid:
-		return Result.failure(_code(context, "refit-supply"), "基地可拖取的补给中须有 1T 支付整备（15.1B）")
+	## 专规可经上下文声明某基地整备免付 1T（不在此写作品名/专规词）。
+	var free_cb := _callable(context, "airRefitFree")
+	var free_refit: bool = free_cb.is_valid() and bool(free_cb.call(base_hex))
+	var pay_id := ""
+	if not free_refit:
+		var sources := payment_sources(context, base_hex)
+		pay_id = source
+		if pay_id == "" and not sources.is_empty():
+			pay_id = str(_dict(sources[0]).get("id", ""))
+		var valid := false
+		for entry: Variant in sources:
+			if entry is Dictionary and str((entry as Dictionary).get("id", "")) == pay_id:
+				valid = true
+				break
+		if pay_id == "" or not valid:
+			return Result.failure(_code(context, "refit-supply"), "基地可拖取的补给中须有 1T 支付整备（15.1B）")
 	var state := Support.state_of(context)
 	var patch := Support.base_patch()
 	var dumps: Dictionary = _dict(state.get("dumps", {}))
-	if dumps.has(pay_id) and dumps[pay_id] is Dictionary:
+	if free_refit:
+		pass
+	elif dumps.has(pay_id) and dumps[pay_id] is Dictionary:
 		var dump: Dictionary = (dumps[pay_id] as Dictionary).duplicate(true)
 		dump["tokens"] = int(dump.get("tokens", 0)) - 1
 		(patch.dumpUpserts as Dictionary)[pay_id] = dump
@@ -142,7 +149,7 @@ static func plan_base(context: Dictionary, base_hex: String, aircraft_ids: Array
 	var refitted: Dictionary = _dict(state.get("refittedBases", {})).duplicate(true)
 	refitted[base_hex] = true
 	patch.stateSets = {"refittedBases": refitted}
-	patch.logs = ["%s 整备 %d 架（1T）" % [base_hex, picked.size()]]
+	patch.logs = ["%s 整备 %d 架%s" % [base_hex, picked.size(), "（免费）" if free_refit else "（1T）"]]
 	return Result.success({"patch": patch, "baseHex": base_hex, "refitIds": refit_ids})
 
 

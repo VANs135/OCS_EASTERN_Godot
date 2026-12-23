@@ -9,6 +9,7 @@ const Command := preload("res://works/tfb/rules/command.gd")
 const Operations := preload("res://works/tfb/rules/operations.gd")
 const Reinforcements := preload("res://works/tfb/rules/reinforcements.gd")
 const Victory := preload("res://works/tfb/rules/victory.gd")
+const RearArea := preload("res://works/tfb/rules/rear_area.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -25,6 +26,55 @@ static func run(ctx: Dictionary) -> void:
 	_command(expect, data)
 	_operations(expect, rules.value)
 	_victory(expect, data, loaded.value)
+	_rear_area(expect)
+
+
+static func _rear_area(expect: Callable) -> void:
+	var police := {"side": "axis", "hex": "C38.20", "combat": true, "attackCapable": true,
+		"mode": "combat", "ref": "Hun 58 Police Rgt"}
+	var police_profile := {"name": "Hun 58 Police Rgt", "type": "Rgt", "nation": "Hun",
+		"factors": {"combat": {"attack": 2, "defense": 2}}}
+	expect.call(RearArea.is_rear_area(police, police_profile),
+		"TFB §2.4h · 匈牙利警察团属于后方区域单位")
+	var reserve := {"side": "axis", "hex": "C38.20", "combat": true, "attackCapable": true,
+		"mode": "combat", "ref": "Ge 141 Reserve Div"}
+	var reserve_profile := {"name": "Ge 141 Reserve Div", "type": "Reserve Div", "nation": "Ge",
+		"factors": {"combat": {"attack": 5, "defense": 5}}}
+	expect.call(RearArea.is_rear_area(reserve, reserve_profile),
+		"TFB §2.4h · Reserve 师属于后方区域单位")
+	var corps := {"side": "axis", "hex": "C38.20", "combat": true, "attackCapable": true,
+		"mode": "combat", "ref": "Ge HQ 61 Reserve Corps"}
+	var corps_profile := {"name": "Ge HQ 61 Reserve Corps", "type": "Reserve Corps", "nation": "Ge",
+		"factors": {"combat": {"attack": 1, "defense": 1}}}
+	expect.call(not RearArea.is_rear_area(corps, corps_profile),
+		"TFB §2.4h · Reserve Corps 军部不属于后方区域单位")
+	var normal := {"side": "axis", "hex": "C36.15", "combat": true, "attackCapable": true,
+		"mode": "combat", "ref": "Ge Korpsabteilung E Div"}
+	var normal_profile := {"name": "Ge Korpsabteilung E Div", "type": "Div", "nation": "Ge",
+		"factors": {"combat": {"attack": 5, "defense": 5}}}
+	expect.call(not RearArea.is_rear_area(normal, normal_profile),
+		"TFB §2.4h · 普通步兵师不属于后方区域单位")
+	var sec := {"side": "axis", "hex": "C38.20", "combat": true, "attackCapable": true,
+		"mode": "combat", "ref": "Ge 454 Sec Div"}
+	var sec_profile := {"name": "Ge 454 Sec Div", "type": "Sec Div", "nation": "Ge",
+		"factors": {"combat": {"attack": 2, "defense": 2}}}
+	expect.call(RearArea.is_rear_area(sec, sec_profile),
+		"TFB §2.4h · Sec Div 缩写属于后方区域单位")
+	var sov := {"side": "soviet", "hex": "C37.15", "combat": true, "attackCapable": true, "mode": "combat"}
+	var sov_profile := {"name": "Sov 106 Rifle Div", "type": "Div", "nation": "Sov",
+		"factors": {"combat": {"attack": 12, "defense": 12}}}
+	expect.call(RearArea.attack_capable(sov, sov_profile),
+		"TFB §2.4h · 苏军步兵师是可攻击战斗单位")
+	var hostile := RearArea.hostile_attack_hexes({"units": {"s": sov}},
+		func(_unit: Dictionary) -> Dictionary: return sov_profile)
+	expect.call(RearArea.entry_refusal(police, "C37.14", {"C37.14": ["C37.15"]}, hostile, police_profile),
+		"TFB §2.4h · 后方区域单位不得主动移至苏军战斗单位相邻格")
+	expect.call(not RearArea.entry_refusal(police, "C37.13", {"C37.13": ["C37.14"]}, hostile, police_profile),
+		"TFB §2.4h · 非相邻格不受限")
+	expect.call(not RearArea.entry_refusal(normal, "C37.14", {"C37.14": ["C37.15"]}, hostile, normal_profile),
+		"TFB §2.4h · 普通单位可主动移至相邻格")
+	expect.call(RearArea.overrun_refusal(police, police_profile) and not RearArea.overrun_refusal(normal, normal_profile),
+		"TFB §2.4h · 后方区域单位不得参与突袭，普通单位不受限")
 
 
 static func _weather(expect: Callable) -> void:
@@ -122,6 +172,22 @@ static func _operations(expect: Callable, compiled: Dictionary) -> void:
 		"守备队两格触发后按步数计 RE")
 	expect.call(not Reinforcements.special({"side": "axis", "kind": "hog", "inTrace": true,
 		"garrisonHedgehog": true}).ok, "环形工事特别补员不能升级守备队自带的环形工事")
+	# TFB §3.7c：rail 4-6 放阻绝；airbase 5-6 毁 1 步；supply 5-6 毁整 SP 的 25%（向下取整）。
+	var rail_ok := Operations.partisan_disruption("rail", 4, 0)
+	var rail_no := Operations.partisan_disruption("rail", 3, 0)
+	expect.call(rail_ok.ok and rail_ok.value.blockRail and not rail_no.value.blockRail,
+		"TFB 游击队破坏铁路 4-6 生效、1-3 无效")
+	var air_ok := Operations.partisan_disruption("airbase", 5, 0)
+	var air_no := Operations.partisan_disruption("airbase", 4, 0)
+	expect.call(air_ok.value.airStepsLost == 1 and air_no.value.airStepsLost == 0,
+		"TFB 游击队破坏机场 5-6 毁 1 步、1-4 无效")
+	var dump_7sp := Operations.partisan_disruption("supply", 6, 28)
+	var dump_3sp := Operations.partisan_disruption("supply", 6, 12)
+	var dump_miss := Operations.partisan_disruption("supply", 4, 28)
+	expect.call(dump_7sp.value.spLost == 1 and dump_7sp.value.tokensLost == 4
+		and dump_3sp.value.spLost == 0 and dump_3sp.value.tokensLost == 0
+		and dump_miss.value.tokensLost == 0,
+		"TFB 游击队破坏补给站按整 SP 的 25% 向下取整（7SP→1SP、3SP→0）")
 
 
 static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> void:

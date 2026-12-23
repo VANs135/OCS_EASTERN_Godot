@@ -66,6 +66,7 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 	var overrun_first_id := ""
 	var origins_raw: Variant = context.get("phaseStartOrigins", state.get("phaseStartOrigins", {}))
 	var origins: Dictionary = origins_raw if origins_raw is Dictionary else {}
+	var overrun_forbid := _callable(context, "overrunRefusal")
 	if overrun:
 		var weather: Dictionary = _dict(state.get("weather", {}))
 		if Overrun.weather_refusal(str(weather.get("ground", ""))) != "":
@@ -80,6 +81,8 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 					or Overrun.fuel_refusal(unit) != "" \
 					or (phase == PhaseOrder.REACTION and Overrun.reaction_refusal(unit) != "") \
 					or (phase == PhaseOrder.EXPLOITATION and Overrun.exploitation_refusal(unit) != ""):
+				return Result.failure(_code(context, "combat-attacker"), "名单中含不可突袭的单位")
+			if overrun_forbid.is_valid() and bool(overrun_forbid.call(unit, hex)):
 				return Result.failure(_code(context, "combat-attacker"), "名单中含不可突袭的单位")
 			var origin := str(unit.get("hex", ""))
 			if overrun_first_id == "":
@@ -110,8 +113,11 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 		return Result.failure(_code(context, "combat-participants"), "须选择邻接攻方和有守军的目标")
 	var attack_cost := 0
 	var attack_plan: Array = []
+	var cost_cb := _callable(context, "attackSupplyFree")
 	for unit: Dictionary in attackers:
 		var cost := CombatSupply.attack_supply_cost(unit)
+		if cost_cb.is_valid() and bool(cost_cb.call(unit, defenders)):
+			cost = 0
 		attack_cost += cost
 		attack_plan.append({"unitId": str(unit.get("id", "")), "cost": cost})
 	var defense_cost := CombatSupply.defensive_supply_cost(defenders)
@@ -155,12 +161,13 @@ static func preview(context: Dictionary, ids: Array, hex: String, defense_suppli
 	var plan := declare(context, ids, hex)
 	if not plan.ok:
 		return plan
-	var computed := strengths(context, plan.value, defense_supplied)
+	var supplied := defense_supplied or int(plan.value.defenseCost) == 0
+	var computed := strengths(context, plan.value, supplied)
 	return Result.success({"attack": computed.attack, "defense": computed.defense, "category": computed.category,
 		"attackCost": int(plan.value.attackCost), "defenseCost": int(plan.value.defenseCost),
 		"attackPlan": plan.value.attackPlan, "defenseOptions": plan.value.defenseOptions,
-		"defenseSupplied": defense_supplied,
-		"defenseSupplyFactor": 0.5 if not defense_supplied else 1.0,
+		"defenseSupplied": supplied,
+		"defenseSupplyFactor": 1.0 if supplied else 0.5,
 		"flow": plan.value.flow})
 
 
@@ -183,7 +190,8 @@ static func choose_terrain(context: Dictionary, ids: Array, hex: String, defense
 		var choice := str(attacker_choices.get(origin, ""))
 		if choice == "" or (not terrains.has(choice) and _river_key(context, origin, hex, choice) == ""):
 			return Result.failure(_code(context, "combat-terrain"), "每支攻方来向都须在格内地形与所跨格边河流中二选一（9.4b）")
-	var computed := strengths(context, setup, defense_supplied,
+	var supplied := defense_supplied or int(setup.get("defenseCost", 0)) == 0
+	var computed := strengths(context, setup, supplied,
 		{"defender": defender_terrain, "attackers": attacker_choices})
 	if computed.has("error"):
 		return Result.failure(_code(context, "combat-terrain"), "无效的战斗地形选择")
@@ -191,6 +199,7 @@ static func choose_terrain(context: Dictionary, ids: Array, hex: String, defense
 		"category": computed.category, "terrain": defender_terrain,
 		"attackerTerrains": attacker_terrains.duplicate(true),
 		"attackCost": int(setup.attackCost), "defenseCost": int(setup.defenseCost),
+		"defenseSupplied": supplied, "defenseSupplyFactor": 1.0 if supplied else 0.5,
 		"defenseOptions": setup.defenseOptions})
 
 
@@ -199,13 +208,16 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 		attacker_lead: String, defender_lead: String,
 		attack_payments: Array = [], attack_internal: Array = [],
 		defense_payments: Array = [], defense_internal: Array = [],
-		overrun := false, defender_terrain := "", attacker_terrains: Dictionary = {}) -> Dictionary:
+		overrun := false, defender_terrain := "", attacker_terrains: Dictionary = {},
+		options: Dictionary = {}) -> Dictionary:
 	var state := Support.state_of(context)
 	var plan := declare(context, ids, hex, overrun)
 	if not plan.ok:
 		return plan
 	var setup: Dictionary = plan.value
-	if attack_payments.is_empty() and attack_internal.is_empty():
+	## 专规可选声明（如一次性 DRM）：原样附在 setup.options，由作品层上下文回调决定是否采纳。
+	setup["options"] = options.duplicate(true)
+	if int(setup.get("attackCost", 0)) > 0 and attack_payments.is_empty() and attack_internal.is_empty():
 		if not _has_id(setup.attackSources, attack_sp):
 			return Result.failure(_code(context, "combat-supply"), "该战斗补给源不适用于所有参战单位")
 	if defense_payments.is_empty() and defense_internal.is_empty() and defense_sp != "" \
@@ -223,7 +235,8 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	var table := Crt.load_table()
 	if not table.ok:
 		return table
-	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty()
+	var defense_paid: bool = defense_sp != "" or not defense_payments.is_empty() or not defense_internal.is_empty() \
+		or int(setup.get("defenseCost", 0)) == 0
 	var choices := {"defender": defender_terrain, "attackers": attacker_terrains}
 	if not attacker_terrains.is_empty():
 		var board := Support.board_of(context)
@@ -239,6 +252,21 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	var units: Dictionary = _dict(state.get("units", {}))
 	var modifier := int(_unit_stats(context, _dict(units.get(attacker_lead, {}))).get("ar", 0)) \
 		- int(_unit_stats(context, _dict(units.get(defender_lead, {}))).get("ar", 0))
+	var modifier_state := {}
+	var extra_cb := _callable(context, "combatModifier")
+	if extra_cb.is_valid():
+		var extra: Variant = extra_cb.call(setup)
+		if extra is Dictionary:
+			var extra_row: Dictionary = extra
+			if extra_row.has("error"):
+				var err: Dictionary = _dict(extra_row.get("error", {}))
+				return Result.failure(str(err.get("code", _code(context, "combat-modifier"))),
+					str(err.get("message", "专规战斗修正不可用")))
+			modifier += int(extra_row.get("drm", 0))
+			if extra_row.get("stateSets") is Dictionary:
+				modifier_state = (extra_row["stateSets"] as Dictionary).duplicate(true)
+		else:
+			modifier += int(extra)
 	var hedge := 0
 	var fort_cb := _callable(context, "fortLevel")
 	if fort_cb.is_valid():
@@ -254,19 +282,28 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	for row: Variant in attack_rows:
 		if row is Dictionary:
 			paid_attack[str((row as Dictionary).get("unitId", ""))] = true
+	var plan_costs := {}
+	var free_attack := {}
+	for row: Variant in _array(setup.get("attackPlan", [])):
+		if row is Dictionary:
+			var row_id := str((row as Dictionary).get("unitId", ""))
+			plan_costs[row_id] = int((row as Dictionary).get("cost", 0))
+			if int((row as Dictionary).get("cost", 0)) <= 0:
+				free_attack[row_id] = true
 	if attack_sp != "":
 		for unit: Dictionary in _array(setup.get("attackers", [])):
 			var unit_id := str(unit.get("id", ""))
-			if attack_internal.has(unit_id) or paid_attack.has(unit_id):
+			if attack_internal.has(unit_id) or paid_attack.has(unit_id) or free_attack.has(unit_id):
 				continue
-			var cost := CombatSupply.attack_supply_cost(unit)
+			var cost := int(plan_costs.get(unit_id, CombatSupply.attack_supply_cost(unit)))
 			if cost > 0:
 				attack_rows.append({"unitId": unit_id, "dumpId": attack_sp, "tokens": cost})
 	var defense_rows: Array = defense_payments.duplicate(true)
-	if defense_rows.is_empty() and defense_internal.is_empty() and defense_sp != "":
+	if defense_rows.is_empty() and defense_internal.is_empty() and defense_sp != "" \
+			and int(setup.get("defenseCost", 0)) > 0:
 		defense_rows.append({"dumpId": defense_sp, "tokens": int(setup.get("defenseCost", 0))})
 	var ledger := CombatLedger.new(context)
-	var attack_result := CombatSupply.attack_with_supply(state, ledger, ids, attack_rows, attack_internal)
+	var attack_result := CombatSupply.attack_with_supply(state, ledger, ids, attack_rows, attack_internal, free_attack)
 	if not attack_result.ok:
 		return attack_result
 	var defender_ids: Array = []
@@ -308,6 +345,8 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 		"defenders": defender_ids, "attackerLead": attacker_lead, "defenderLead": defender_lead,
 		"defenderTerrain": defender_terrain, "attackerTerrains": attacker_terrains.duplicate(true)})
 	patch.stateSets = {"rng": rolls.rng, "pending": pending}
+	if not modifier_state.is_empty():
+		(patch.stateSets as Dictionary).merge(modifier_state, true)
 	if bool(setup.get("overrun", false)):
 		var spent: Dictionary = _dict(state.get("spent", {})).duplicate(true)
 		var cost_mp := int(setup.get("overrunCost", Overrun.cost_mp()))

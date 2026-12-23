@@ -181,6 +181,11 @@ static func _ferry_cases(expect: Callable) -> void:
 	expect.call(not Kerch.ferry(facts, sp.value.ledger).ok, "克里米亚每条渡轮补给只准单向")
 	expect.call(Kerch.line_loss("supply", 5, 4).value.tokens == 2 and Kerch.line_loss("unit", 0, 6).value.steps == 1
 		and Kerch.line_loss("supply", 5, 3).value.tokens == 0, "克里米亚渡轮风险步损与 SP 取整")
+	expect.call(Kerch.route_hexes("F48.08", "F45.10") == ["47.09", "46.09"]
+		and Kerch.route_hexes("45.10", "48.08") == ["47.09", "46.09"]
+		and Kerch.route_hexes("48.08", "44.09") == ["47.09", "46.08", "45.09"]
+		and Kerch.route_hexes("F44.09", "F48.08") == ["47.09", "46.08", "45.09"],
+		"克里米亚渡轮航线按印刷虚线经过 47.09/46.09 与 47.09/46.08/45.09 且双向一致")
 	var transport := {"from": "F48.08", "to": "F44.09", "kind": "transportPoint",
 		"startsAtTerminus": true, "phase": "movement", "turn": 2, "lineEnemyZoc": true}
 	var carried := Kerch.ferry(transport, ledger)

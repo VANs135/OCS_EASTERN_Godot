@@ -61,6 +61,82 @@ static func fill(host: Variant, view: Dictionary) -> void:
 			host.add_setup_confirm()
 		return
 	host.standard_controls(view)
+	if str(view.get("phase", "")) == "movement" and str(view.get("actor", "")) == "soviet":
+		fill_partisan_controls(host, view)
+
+
+## TFB §3.7b–c：苏军移动阶段的作品层控件（读取 runtime 的 partisanActions 投影）。
+static func fill_partisan_controls(host: Variant, view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var partisan: Variant = options.get("partisanActions", {})
+	if not partisan is Dictionary or (partisan as Dictionary).is_empty():
+		return
+	var content: VBoxContainer = host.content()
+	for raw_unit: Variant in partisan.get("units", []):
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var title := "%s  %s" % [str(unit.get("ref", "")), str(unit.get("hex", ""))]
+		if bool(unit.get("acted", false)):
+			title += "  · 已破坏"
+		var row: HBoxContainer = host.add_row(title)
+		var targets: Array = unit.get("targets", []) if unit.get("targets") is Array else []
+		if not targets.is_empty():
+			var target_labels: Array = []
+			for raw_target: Variant in targets:
+				if raw_target is Dictionary:
+					target_labels.append(str((raw_target as Dictionary).get("label", "")))
+			var pick: OptionButton = host.add_options(row, target_labels)
+			host.add_button(row, "破坏", func() -> void:
+				_send_partisan_activity(host, str(unit.get("id", "")), targets, pick))
+		var tracks: Array = unit.get("tracks", []) if unit.get("tracks") is Array else []
+		if not tracks.is_empty():
+			var track_labels: Array = []
+			for raw_track: Variant in tracks:
+				if raw_track is Dictionary:
+					track_labels.append(str((raw_track as Dictionary).get("label", "")))
+			var track_row: HBoxContainer = host.add_row("小径  " + str(unit.get("hex", "")))
+			var track_pick: OptionButton = host.add_options(track_row, track_labels)
+			host.add_button(track_row, "铺设", func() -> void:
+				_send_partisan_track(host, str(unit.get("id", "")), tracks, track_pick))
+	for raw_marker: Variant in partisan.get("markers", []):
+		if not raw_marker is Dictionary:
+			continue
+		var marker: Dictionary = raw_marker
+		var marker_hex := str(marker.get("hex", ""))
+		var marker_row: HBoxContainer = host.add_row("小径  %s→%s" % [marker_hex, str(marker.get("target", ""))])
+		host.add_button(marker_row, "移除", func() -> void:
+			host.send_action({"type": "remove-partisan-track", "hex": marker_hex}))
+	for raw_rebuild: Variant in partisan.get("rebuilds", []):
+		if not raw_rebuild is Dictionary:
+			continue
+		var rebuild: Dictionary = raw_rebuild
+		var rebuild_row: HBoxContainer = host.add_row("补员  " + str(rebuild.get("label", "")))
+		host.add_button(rebuild_row, "吸收", func() -> void:
+			host.send_action({"type": "partisan-rebuild",
+				"unitId": str(rebuild.get("partisanId", "")),
+				"divisionId": str(rebuild.get("divisionId", ""))}))
+	var log_rows: Array = partisan.get("log", []) if partisan.get("log") is Array else []
+	for index in range(maxi(0, log_rows.size() - 3), log_rows.size()):
+		if log_rows[index] is Dictionary:
+			content.add_child(Style32.label(str((log_rows[index] as Dictionary).get("text", "")),
+				Style32.TEXT, 14))
+
+
+static func _send_partisan_activity(host: Variant, unit_id: String, targets: Array, pick: OptionButton) -> void:
+	if pick.selected < 0 or pick.selected >= targets.size() or not targets[pick.selected] is Dictionary:
+		return
+	var target: Dictionary = targets[pick.selected]
+	host.send_action({"type": "partisan-activity", "unitId": unit_id,
+		"kind": str(target.get("kind", "")), "hex": str(target.get("hex", ""))})
+
+
+static func _send_partisan_track(host: Variant, unit_id: String, tracks: Array, pick: OptionButton) -> void:
+	if pick.selected < 0 or pick.selected >= tracks.size() or not tracks[pick.selected] is Dictionary:
+		return
+	var track: Dictionary = tracks[pick.selected]
+	host.send_action({"type": "partisan-track", "unitId": unit_id,
+		"hex": str(track.get("hex", "")), "target": str(track.get("target", ""))})
 
 
 static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:

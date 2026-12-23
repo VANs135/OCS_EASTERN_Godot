@@ -6,7 +6,7 @@ const Weather := preload("res://works/tfb/rules/weather.gd")
 
 
 static func movement_cost(rows: Dictionary, cell: Dictionary, edge: Dictionary, weather: Dictionary,
-		mobility: String, soviet_track: bool) -> Variant:
+		mobility: String, soviet_track: bool, partisan := false) -> Variant:
 	if edge.is_empty() or edge.edge_terrain == "blocked":
 		return null
 	var frozen := bool(weather.get("ice", false))
@@ -19,9 +19,10 @@ static func movement_cost(rows: Dictionary, cell: Dictionary, edge: Dictionary, 
 		routes.append(Ground.chart_cost(rows.Track, ground_weather, mobility))
 	if edge.edge_terrain != "river" or edge.get("bridge", false):
 		var road := str(edge.get("road_subclass", ""))
-		if edge.get("road_present", false) and rows.has(road):
+		# TFB §3.7b：游击队不得从道路获得移动收益（Trails 即数据中的 Track 可用）。
+		if edge.get("road_present", false) and rows.has(road) and (not partisan or road == "Track"):
 			routes.append(Ground.chart_cost(rows[road], ground_weather, mobility))
-		if edge.get("rail_present", false):
+		if edge.get("rail_present", false) and not partisan:
 			routes.append(Ground.chart_cost(rows.Track, ground_weather, mobility))
 	var terrain := []
 	for name: String in cell.get("terrains_present", [cell.movement_terrain]):

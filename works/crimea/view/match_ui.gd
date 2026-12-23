@@ -17,6 +17,8 @@ const TERRAIN_FILL := {
 
 static var _hex_cache: Array = []
 static var _bounds_cache: Dictionary = {}
+static var _coastal_choice := false
+static var _meta_flags_cache: Dictionary = {}
 
 
 static func terrain_fill(terrain: String) -> Color:
@@ -64,6 +66,164 @@ static func fill(host: Variant, view: Dictionary) -> void:
 			host.add_setup_confirm()
 		return
 	host.standard_controls(view)
+	_fill_coastal_drm(host, view, state)
+	_fill_railhead(host, view, state)
+	_fill_ferry(host, view, state)
+
+
+## 克里米亚 §1.4a–b：移动阶段在渡轮端点提供单单位渡运（每航线每回合 2 个名额）。
+static func _fill_ferry(host: Variant, view: Dictionary, state: Dictionary) -> void:
+	if str(view.get("phase", "")) != "movement":
+		return
+	var side := str(view.get("actor", ""))
+	var ledger: Variant = state.get("kerchLedger", null)
+	if side.is_empty() or not ledger is Dictionary:
+		return
+	var spent: Dictionary = state.get("spent", {}) if state.get("spent", {}) is Dictionary else {}
+	var routes: Dictionary = (ledger as Dictionary).get("routes", {}) if (ledger as Dictionary).get("routes", {}) is Dictionary else {}
+	var entries: Array = []
+	var units: Dictionary = state.get("units", {}) if state.get("units", {}) is Dictionary else {}
+	for raw_id: Variant in units:
+		var piece: Variant = units[raw_id]
+		if not piece is Dictionary:
+			continue
+		var unit: Dictionary = piece
+		if str(unit.get("side", "")) != side or str(unit.get("mode", "combat")) != "move" \
+				or bool(unit.get("disorganized", false)) or spent.has(str(raw_id)):
+			continue
+		var from := MapData.normalize_hex(str(unit.get("hex", "")))
+		var destinations: Array = []
+		if from == "48.08":
+			destinations = ["45.10", "44.09"]
+		elif from in ["45.10", "44.09"]:
+			destinations = ["48.08"]
+		for to: String in destinations:
+			entries.append({"id": str(raw_id), "to": to,
+				"label": "%s → %s" % [str(unit.get("ref", unit.get("name", raw_id))), to]})
+	if entries.is_empty():
+		return
+	var used_kerch := int(((routes.get("45.10", {}) as Dictionary)).get("units", 0))
+	var used_kamysh := int(((routes.get("44.09", {}) as Dictionary)).get("units", 0))
+	var row: HBoxContainer = host.add_row("刻赤渡轮  %d/2 · %d/2" % [used_kerch, used_kamysh])
+	var pick: OptionButton = host.add_options(row, entries.map(
+		func(entry: Dictionary) -> String: return str(entry.label)))
+	host.add_button(row, "渡运", func() -> void:
+		if pick.selected >= 0 and pick.selected < entries.size():
+			host.send_action({"type": "ferry-move", "unitId": str(entries[pick.selected].id),
+				"to": str(entries[pick.selected].to)}))
+
+
+## 剧本 03 战斗/突袭掷骰的可选海岸炮击支援；共享场景只透传 roll_action_extras(kind, context)。
+static func _fill_coastal_drm(host: Variant, view: Dictionary, state: Dictionary) -> void:
+	var preview: Dictionary = state.get("combatPreview", {}) if state.get("combatPreview") is Dictionary else {}
+	var phase := str(view.get("phase", ""))
+	var preview_ready := not preview.is_empty() and phase in ["reaction", "combat", "exploitation"] \
+		and _coastal_drm_hex(MapData.normalize_hex(str(preview.get("hex", ""))))
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var overruns: Array = options.get("overruns", []) if options.get("overruns") is Array else []
+	var overrun_ready := phase == "movement" and _has_coastal_overrun(overruns)
+	if bool(state.get("axisCoastalDrmUsed", false)) or str(view.get("actor", "")) != "axis" \
+			or not _has_coastal_drm(str(state.get("scenarioId", ""))) \
+			or not (preview_ready or overrun_ready):
+		_coastal_choice = false
+		return
+	var drm := 2 if int(state.get("turn", 1)) == 1 else 1
+	var row: HBoxContainer = host.add_row("战斗选项")
+	var check := CheckBox.new()
+	check.text = "海岸炮击支援 +%d DRM" % drm
+	check.button_pressed = _coastal_choice
+	check.focus_mode = Control.FOCUS_NONE
+	check.toggled.connect(func(on: bool) -> void: _coastal_choice = on)
+	row.add_child(check)
+
+
+static func _has_coastal_overrun(overruns: Array) -> bool:
+	for raw: Variant in overruns:
+		if not raw is Dictionary:
+			continue
+		var hex := MapData.normalize_hex(str((raw as Dictionary).get("target", "")))
+		if not hex.is_empty() and _coastal_drm_hex(hex):
+			return true
+	return false
+
+
+static func _has_coastal_drm(scenario_id: String) -> bool:
+	if scenario_id.is_empty():
+		return false
+	if _meta_flags_cache.has(scenario_id):
+		return bool(_meta_flags_cache[scenario_id])
+	var parsed := JsonFile.read(ROOT + "scenarios/%s/data.json" % scenario_id)
+	var flag := false
+	if parsed.ok:
+		var doc: Variant = parsed.value.document
+		if doc is Dictionary and (doc as Dictionary).get("meta") is Dictionary:
+			flag = ((doc as Dictionary)["meta"] as Dictionary).has("axis_coastal_drm")
+	_meta_flags_cache[scenario_id] = flag
+	return flag
+
+
+static func roll_action_extras(kind: String, context: Dictionary) -> Dictionary:
+	if not _coastal_choice or kind not in ["combat", "overrun"]:
+		return {}
+	var actor := str(context.get("actor", ""))
+	if actor != "" and actor != "axis":
+		return {}
+	var scenario := str(context.get("scenarioId", ""))
+	if not scenario.is_empty() and not _has_coastal_drm(scenario):
+		return {}
+	var phase := str(context.get("phase", ""))
+	if kind == "overrun" and phase != "" and phase != "movement":
+		return {}
+	if kind == "combat" and phase != "" and phase not in ["reaction", "combat", "exploitation"]:
+		return {}
+	var hex := MapData.normalize_hex(str(context.get("hex", "")))
+	if hex.is_empty() or not _coastal_drm_hex(hex):
+		return {}
+	return {"options": {"useCoastalDrm": true}}
+
+
+static func _fill_railhead(host: Variant, view: Dictionary, state: Dictionary) -> void:
+	var head: Variant = state.get("railhead", null)
+	if not head is Dictionary:
+		return
+	var row_dict: Dictionary = head
+	var hex := str(row_dict.get("hex", ""))
+	var side := str(row_dict.get("side", ""))
+	if hex.is_empty():
+		return
+	var row: HBoxContainer = host.add_row("铁路端点  %s" % hex)
+	if str(view.get("actor", "")) == side and str(view.get("phase", "")) == "movement" \
+			and int(row_dict.get("turn", 0)) != int(state.get("turn", 1)):
+		host.add_button(row, "推进一格", func() -> void:
+			host.send_action({"type": "advance-railhead"}))
+
+
+static func _coastal_drm_hex(hex: String) -> bool:
+	var loaded := MapData.load_map()
+	if not loaded.ok:
+		return false
+	var map: Dictionary = loaded.value
+	var cell := MapData.hex_at(map, hex)
+	if not cell.get("on_map", false) or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return false
+	var row := int(cell.get("print_row", cell.get("row", 0)))
+	var col := int(cell.get("col", 0))
+	var coastal := false
+	var north_shore := false
+	for raw_neighbor: Variant in MapData.neighbors_at(map, hex):
+		var neighbor := MapData.normalize_hex(str(raw_neighbor))
+		var other := MapData.hex_at(map, neighbor)
+		var edge := MapData.edge_at(map, hex, neighbor)
+		var sea: bool = (other.get("on_map", false) and str(other.get("terrain", "")) in ["Blocked", "Kerch Strait"]) \
+			or str(other.get("blocked_kind", "")) in ["sea", "kerch_strait", "sea_box"] \
+			or (str(edge.get("edge_terrain", "")) == "blocked" \
+				and str(edge.get("blocked_kind", "")) in ["sea", "kerch_strait", "sea_box"])
+		if not sea:
+			continue
+		coastal = true
+		if col <= 45 and int(other.get("print_row", other.get("row", 0))) > row:
+			north_shore = true
+	return coastal and not north_shore
 
 
 static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:

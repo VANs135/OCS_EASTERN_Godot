@@ -259,6 +259,35 @@ func send_action(action: Dictionary) -> void:
 	_send(action)
 
 
+## 作品层可在掷骰声明前附带可选声明字段（如剧本一次性 DRM）；共享层只透传 kind 与上下文，不解释字段含义。
+func roll_action_extras(kind: String, context: Dictionary = {}) -> Dictionary:
+	if _plugin != null and _plugin.has_method("roll_action_extras"):
+		var raw: Variant = _plugin.call("roll_action_extras", kind, context)
+		if raw is Dictionary:
+			return (raw as Dictionary).duplicate(true)
+	return {}
+
+
+func combat_roll_extras(context: Dictionary = {}) -> Dictionary:
+	return roll_action_extras("combat", context)
+
+
+func _roll_context(view: Dictionary, kind: String, hex: String, ids: Array) -> Dictionary:
+	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
+	return {"kind": kind, "type": kind, "hex": hex, "ids": ids.duplicate(),
+		"phase": str(view.get("phase", "")), "actor": str(view.get("actor", "")),
+		"scenarioId": str(state.get("scenarioId", "")), "turn": int(state.get("turn", 0))}
+
+
+func overrun_roll_action(entry: Dictionary, view: Dictionary) -> Dictionary:
+	var ids: Array = entry.get("ids", []) if entry.get("ids") is Array else []
+	var target := str(entry.get("target", ""))
+	var action := {"type": "overrun-roll", "ids": ids, "hex": target,
+		"attackerLead": str(entry.get("attackerLead", ids[0] if not ids.is_empty() else "")),
+		"defenderLead": ""}
+	return action.merged(roll_action_extras("overrun", _roll_context(view, "overrun", target, ids)), true)
+
+
 func plan_movement(unit_id: String) -> Dictionary:
 	if _session == null:
 		return {"ok": false, "errorMessage": "对局尚未打开"}
@@ -688,7 +717,8 @@ func _standard_pending_controls(view: Dictionary) -> void:
 			var source := str(source_ids[index]) if index >= 0 and index < source_ids.size() else ""
 			send_action({"type": "combat-roll", "ids": ids, "hex": hex, "attackSp": source,
 				"defenseSp": "", "attackerLead": str(ids[0]) if not ids.is_empty() else "",
-				"defenderLead": ""}))
+				"defenderLead": ""}.merged(combat_roll_extras(
+					_roll_context(view, "combat", hex, ids)), true)))
 	var pending: Dictionary = state.get("pending", {}) if state.get("pending") is Dictionary else {}
 	if pending.is_empty():
 		return
@@ -791,11 +821,7 @@ func _combat_controls(view: Dictionary) -> void:
 			if pick_overrun.selected < 0 or pick_overrun.selected >= overruns.size():
 				return
 			var entry: Dictionary = overruns[pick_overrun.selected]
-			var ids: Array = entry.get("ids", [])
-			send_action({"type": "overrun-roll", "ids": ids,
-				"hex": str(entry.get("target", "")),
-				"attackerLead": str(entry.get("attackerLead", ids[0] if not ids.is_empty() else "")),
-				"defenderLead": ""}))
+			send_action(overrun_roll_action(entry, view)))
 
 
 ## 炮击：候选由 L1 preview 给出，共享 UI 只渲染并回传预览/开火。

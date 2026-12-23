@@ -84,12 +84,14 @@ static func garrison(facts: Dictionary) -> Dictionary:
 		"forceOptionLosses": active, "lastLoss": active, "eliminateOnEnemyEntry": not active}
 
 
+## TFB §3.7c：tokens 为补给站 T 数（1 SP = 4T）；补给损失按整 SP 的 25% 向下取整。
 static func partisan_disruption(target: String, die: int, tokens: int) -> Dictionary:
 	if die < 1 or die > 6 or tokens < 0 or target not in ["rail", "airbase", "supply"]:
 		return Result.failure("tfb:partisan-target", "破坏对象或掷骰无效")
+	var lost_sp := floori(tokens / 16.0) if target == "supply" and die >= 5 else 0
 	return Result.success({"blockRail": target == "rail" and die >= 4,
 		"airStepsLost": 1 if target == "airbase" and die >= 5 else 0,
-		"tokensLost": floori(tokens / 4.0) if target == "supply" and die >= 5 else 0})
+		"tokensLost": lost_sp * 4, "spLost": lost_sp})
 
 
 static func cavalry_group(facts: Dictionary) -> Dictionary:

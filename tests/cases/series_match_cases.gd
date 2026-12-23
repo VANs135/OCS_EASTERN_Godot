@@ -12,12 +12,51 @@ const TfbUi := preload("res://works/tfb/view/match_ui.gd")
 const CrimeaUi := preload("res://works/crimea/view/match_ui.gd")
 
 
+class PartisanHost:
+	var content_root := VBoxContainer.new()
+	var sent: Array = []
+
+	func content() -> VBoxContainer:
+		return content_root
+
+	func standard_controls(_view: Dictionary) -> void:
+		pass
+
+	func add_row(title: String) -> HBoxContainer:
+		var row := HBoxContainer.new()
+		content_root.add_child(row)
+		var label := Label.new()
+		label.text = title
+		row.add_child(label)
+		return row
+
+	func add_options(row: Container, values: Array, _initial := "") -> OptionButton:
+		var option := OptionButton.new()
+		row.add_child(option)
+		for value: Variant in values:
+			option.add_item(str(value))
+		if option.item_count > 0:
+			option.select(0)
+		return option
+
+	func add_button(row: Container, title: String, apply: Callable) -> Button:
+		var button := Button.new()
+		button.text = title
+		button.pressed.connect(apply)
+		row.add_child(button)
+		return button
+
+	func send_action(action: Dictionary) -> void:
+		sent.append(action)
+
+
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	var compare: Callable = ctx.compare
 	_shared_scene_boundary(expect)
 	_board_geometry(expect)
 	_tfb_board(expect, compare)
+	_tfb_partisan_ui(expect)
 	_crimea_board(expect, compare)
 	_open_scene(expect, compare, "05-partisan-army", "axis")
 	_open_scene(expect, compare, "03-eviction-notice", "soviet")
@@ -25,6 +64,7 @@ static func run(ctx: Dictionary) -> void:
 	_l2_skips_empty_sections(expect)
 	_supply_controls_contract(expect)
 	_standard_controls_contract(expect)
+	_crimea_coastal_overrun_ui(expect)
 
 
 static func _shared_scene_boundary(expect: Callable) -> void:
@@ -55,6 +95,56 @@ static func _board_geometry(expect: Callable) -> void:
 		"pointy-top 六角格首顶点从 -90 度起")
 	expect.call(is_equal_approx(Board.vertex_angle("pointy-top", 1), -PI / 6.0),
 		"pointy-top 六角格按 60 度递增")
+
+
+static func _tfb_partisan_ui(expect: Callable) -> void:
+	var view := {"phase": "movement", "actor": "soviet", "standardOptions": {"partisanActions": {
+		"units": [{"id": "p1", "ref": "Sov 2-0-1 Partisan Bde", "hex": "C36.22", "acted": false,
+			"targets": [{"kind": "airbase", "hex": "C36.21", "label": "机场 C36.21"}],
+			"tracks": [{"hex": "C36.22", "target": "C35.21", "label": "C36.22→C35.21"}]}],
+		"markers": [{"hex": "C38.17", "target": "C38.18"}],
+		"rebuilds": [{"partisanId": "p1", "divisionId": "d1",
+			"label": "Sov 2-0-1 Partisan Bde → Sov 106 Rifle Div"}],
+		"log": [{"text": "机场 C36.21 掷 5：Ju.87D 损失 1 步"}]}}}
+	var host := PartisanHost.new()
+	TfbUi.fill(host, view)
+	var labels: Array = []
+	_collect_labels(host.content_root, labels)
+	expect.call(labels.has("Sov 2-0-1 Partisan Bde  C36.22")
+		and labels.has("机场 C36.21 掷 5：Ju.87D 损失 1 步"),
+		"TFB L3 UI · 移动阶段渲染游击队行与掷骰结果")
+	var attack := _button(host.content_root, "破坏")
+	expect.call(attack != null, "TFB L3 UI · 提供破坏按钮")
+	if attack != null:
+		attack.pressed.emit()
+	expect.call(host.sent.size() >= 1 and host.sent[0] == {"type": "partisan-activity",
+		"unitId": "p1", "kind": "airbase", "hex": "C36.21"}, "TFB L3 UI · 破坏按钮回传结构化目标")
+	var lay := _button(host.content_root, "铺设")
+	expect.call(lay != null, "TFB L3 UI · 提供铺设小径按钮")
+	if lay != null:
+		lay.pressed.emit()
+	expect.call(host.sent.size() >= 2 and host.sent[1] == {"type": "partisan-track",
+		"unitId": "p1", "hex": "C36.22", "target": "C35.21"}, "TFB L3 UI · 铺设按钮回传小径与朝向")
+	var remove := _button(host.content_root, "移除")
+	expect.call(remove != null, "TFB L3 UI · 提供移除现有小径按钮")
+	if remove != null:
+		remove.pressed.emit()
+	expect.call(host.sent.size() >= 3 and host.sent[2] == {"type": "remove-partisan-track",
+		"hex": "C38.17"}, "TFB L3 UI · 移除按钮回传小径格")
+	var absorb := _button(host.content_root, "吸收")
+	expect.call(absorb != null and labels.has("补员  Sov 2-0-1 Partisan Bde → Sov 106 Rifle Div"),
+		"TFB L3 UI · 提供游击队回池补员行与吸收按钮")
+	if absorb != null:
+		absorb.pressed.emit()
+	expect.call(host.sent.size() >= 4 and host.sent[3] == {"type": "partisan-rebuild",
+		"unitId": "p1", "divisionId": "d1"}, "TFB L3 UI · 吸收按钮回传游击队与步兵师")
+	var axis_host := PartisanHost.new()
+	TfbUi.fill(axis_host, view.merged({"actor": "axis"}, true))
+	expect.call(_button(axis_host.content_root, "破坏") == null
+		and _button(axis_host.content_root, "铺设") == null,
+		"TFB L3 UI · 轴方不显示游击队控件")
+	host.content_root.free()
+	axis_host.content_root.free()
 
 
 static func _tfb_board(expect: Callable, compare: Callable) -> void:
@@ -287,7 +377,66 @@ static func _standard_controls_contract(expect: Callable) -> void:
 	_collect_buttons(scene.content(), buttons)
 	expect.call(not buttons.has("结束战斗，进入进击"),
 		"通规 UI 在待结算窗口期间不提供结束战斗")
+	scene._plugin = CrimeaUi
+	CrimeaUi._coastal_choice = true
+	var overrun_extras: Dictionary = scene.overrun_roll_action(
+		{"ids": ["u2"], "target": "F45.10", "attackerLead": "u2"},
+		{"phase": "movement", "actor": "axis",
+			"state": {"scenarioId": "03-eviction-notice", "turn": 1}})
+	expect.call(bool((overrun_extras.get("options", {}) as Dictionary).get("useCoastalDrm", false)),
+		"通规 UI · 移动阶段突袭掷骰声明合并作品层 roll_action_extras 上下文选项")
+	var overrun_inland: Dictionary = scene.overrun_roll_action(
+		{"ids": ["u2"], "target": "36.11", "attackerLead": "u2"},
+		{"phase": "movement", "actor": "axis",
+			"state": {"scenarioId": "03-eviction-notice", "turn": 1}})
+	expect.call(not overrun_inland.has("options"),
+		"通规 UI · 突袭非海岸目标不并入海岸炮击选项")
+	CrimeaUi._coastal_choice = false
 	scene.queue_free()
+
+
+static func _crimea_coastal_overrun_ui(expect: Callable) -> void:
+	CrimeaUi._coastal_choice = false
+	var host := PartisanHost.new()
+	var view := {"phase": "movement", "actor": "axis",
+		"state": {"scenarioId": "03-eviction-notice", "turn": 1, "units": {}, "spent": {},
+			"kerchLedger": {"turn": 1, "routes": {}, "supplyReceivedT": {}}},
+		"standardOptions": {"overruns": [{"ids": ["u2"], "target": "F45.10",
+			"label": "u2 → 45.10", "attackerLead": "u2"}]}}
+	CrimeaUi.fill(host, view)
+	var check := _first_checkbox(host.content_root)
+	expect.call(check != null and check.text == "海岸炮击支援 +2 DRM",
+		"克里米亚03专规 UI · 移动阶段海岸突袭候选显示海岸炮击支援复选框")
+	if check != null:
+		check.button_pressed = true
+		check.toggled.emit(true)
+	var extras: Dictionary = CrimeaUi.roll_action_extras("overrun",
+		{"kind": "overrun", "hex": "45.10", "phase": "movement", "actor": "axis",
+			"scenarioId": "03-eviction-notice"})
+	expect.call(extras == {"options": {"useCoastalDrm": true}},
+		"克里米亚03专规 UI · 海岸突袭掷骰附带 useCoastalDrm 选项")
+	var inland: Dictionary = CrimeaUi.roll_action_extras("overrun",
+		{"kind": "overrun", "hex": "36.11", "phase": "movement", "actor": "axis",
+			"scenarioId": "03-eviction-notice"})
+	expect.call(inland.is_empty(), "克里米亚03专规 UI · 非海岸目标不附带海岸炮击支援")
+	var wrong_phase: Dictionary = CrimeaUi.roll_action_extras("overrun",
+		{"kind": "overrun", "hex": "45.10", "phase": "combat", "actor": "axis",
+			"scenarioId": "03-eviction-notice"})
+	expect.call(wrong_phase.is_empty(), "克里米亚03专规 UI · 突袭海岸炮击选项仅限移动阶段")
+	if check != null:
+		check.button_pressed = false
+		check.toggled.emit(false)
+	CrimeaUi._coastal_choice = false
+
+
+static func _first_checkbox(node: Node) -> CheckBox:
+	if node is CheckBox:
+		return node
+	for child: Node in node.get_children():
+		var found := _first_checkbox(child)
+		if found != null:
+			return found
+	return null
 
 
 static func _clear_scene_content(scene: Control) -> void:

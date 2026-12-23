@@ -14,7 +14,7 @@ const InternalStocks := preload("res://scripts/rules/series/internal_stocks.gd")
 ## 攻方支付：每枚攻方单位要么付足存活步数的 token，要么走自身内部库存。
 ## ledger 为 sp_payment.gd 的账面实例；返回 Result.success({ units }) 或失败回执。
 static func attack_with_supply(state: Dictionary, ledger: RefCounted, attackers: Array,
-		payments: Array, internal: Array) -> Dictionary:
+		payments: Array, internal: Array, free_ids: Dictionary = {}) -> Dictionary:
 	var participants_check := _require_participants(attackers, internal)
 	if not participants_check.ok:
 		return participants_check
@@ -36,6 +36,8 @@ static func attack_with_supply(state: Dictionary, ledger: RefCounted, attackers:
 		var unit: Dictionary = units.get(id, {})
 		if unit.is_empty():
 			return Result.failure("supply_attacker_unit", "攻方算子不在盘面：%s" % id)
+		if free_ids.has(id) or bool(unit.get("combatSupplyFree", false)):
+			continue
 		var cost := attack_supply_cost(unit)
 		if internal.has(id):
 			var drawn := _draw_internal(unit, cost, ledger, waste)
@@ -54,6 +56,8 @@ static func attack_with_supply(state: Dictionary, ledger: RefCounted, attackers:
 
 ## §12.4/§9.5a：每步 1T。盘面提供印刷步数时，步数与 RE 分别计算。
 static func attack_supply_cost(unit: Dictionary) -> int:
+	if bool(unit.get("combatSupplyFree", false)):
+		return 0
 	if unit.has("printedSteps"):
 		return maxi(0, int(unit.printedSteps) - int(unit.get("stepsLost", 0)))
 	return StepLoss.remaining(unit)
@@ -127,9 +131,15 @@ static func defend_with_supply(state: Dictionary, ledger: RefCounted, defenders:
 ## OCS v4.3 §12.4 防御战斗补给：整堆 ≤1 RE 付 1T，否则 2T；每堆只付一次。
 static func defensive_supply_cost(units: Array) -> int:
 	var total_re := 0.0
+	var any := false
 	for unit: Dictionary in units:
+		if bool(unit.get("combatSupplyFree", false)):
+			continue
+		any = true
 		total_re += maxf(0.0, float(unit.get("currentRe", float(unit.get("printedRe", 0))
 			- float(unit.get("stepsLost", 0)))))
+	if not any:
+		return 0
 	return 1 if total_re <= 1 else 2
 
 
@@ -140,6 +150,9 @@ static func defense_options(state: Dictionary, ledger: RefCounted, defenders: Ar
 	var regular := []
 	var internal := []
 	var options := [{"payments": [], "internalUnitIds": []}]
+	if defenders.all(func(id: String) -> bool:
+			return bool(all_units.get(id, {}).get("combatSupplyFree", false))):
+		return options
 	for id: String in defenders:
 		var unit: Dictionary = all_units.get(id, {})
 		if unit.is_empty():
