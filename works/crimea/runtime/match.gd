@@ -215,12 +215,12 @@ static func _detrainable_hexes(map: Dictionary) -> Array:
 	return out
 
 
-## §13.3h：控制权只随可攻击地面战斗单位易手；补给/渡运/铁路节点判定只看控制格。
+## §13.3h：控制权随地面战斗单位（§3.2，含 HQ 与炮兵）易手；补给/渡运/铁路节点判定只看控制格。
 static func _controlling_units(units: Dictionary) -> Dictionary:
 	var out := {}
 	for raw_id: Variant in units:
 		var piece: Variant = units[raw_id]
-		if piece is Dictionary and bool((piece as Dictionary).get("attackCapable", false)) \
+		if piece is Dictionary and bool((piece as Dictionary).get("combat", false)) \
 				and str((piece as Dictionary).get("hex", "")) != "":
 			out[str(raw_id)] = piece
 	return out
@@ -244,7 +244,7 @@ static func _initial_control(game: Dictionary) -> Dictionary:
 
 
 static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictionary, hex: String) -> void:
-	if not bool(unit.get("attackCapable", false)):
+	if not bool(unit.get("combat", false)):
 		return
 	var side := str(unit.get("side", ""))
 	if side not in ["axis", "soviet"]:
@@ -620,6 +620,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		sources_override: Array = []) -> RefCounted:
 	var map: Dictionary = game.map
 	var sources: Array = sources_override if not sources_override.is_empty() else _supply_sources(game, side)
+	## 通规 §13.1a：DG 不影响 HQ 特殊功能，DG HQ 仍按正常范围投送补给。
 	var hqs: Array = []
 	for raw_piece: Variant in state.units.values():
 		if not raw_piece is Dictionary:
@@ -627,7 +628,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		var unit: Dictionary = raw_piece
 		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
 		if str(unit.get("side", "")) != side or hex.is_empty() \
-				or not MapData.hex_at(map, hex).get("on_map", false) or unit.get("disorganized", false):
+				or not MapData.hex_at(map, hex).get("on_map", false):
 			continue
 		var profile := _unit_profile(game, unit)
 		var range := _hq_throw_range(profile, str(unit.get("mode", "combat")))

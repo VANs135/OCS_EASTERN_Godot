@@ -32,6 +32,7 @@ const RearArea := preload("res://works/tfb/rules/rear_area.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const GroundActivity := preload("res://scripts/rules/series/ground_activity.gd")
+const HexControl := preload("res://scripts/rules/series/hex_control.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
@@ -112,6 +113,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		state.units[id] = unit
 	state["partisanRebuild"] = {"turn": -1, "phase": "", "side": "", "locked": {}}
 	Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
+	## 通规 §13.3h：开局可卸车节点控制权按印刷初设地面战斗单位前沿推导，可被 runtime 显式覆盖。
+	state["control"] = HexControl.seed(game.data.board, _controlling_units(state.units),
+		_detrainable_hexes(state, game), _initial_control(game))
 	state["axisReinforcementHqs"] = _legal_reinforcement_hqs(state, "axis", game)
 	state["vpBaseline"] = _vp_baseline(game, state)
 	return Result.success(game)
@@ -162,6 +166,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		state["alertDeadSeen"] = _dead_alert_ids(state)
 	var result := _apply_command(state, side, action, game)
 	if result.ok:
+		_claim_occupied_detrainable(state, game)
 		_return_destroyed_alert_units(state, game, str(action.get("type", "")))
 		Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
 		_displace_inactive_partisans(state, game)
@@ -240,7 +245,7 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 		if _partisan_rebuild_locked(state, move_id):
 			return Result.failure("tfb:partisan-rebuild-lock", "刚吸收游击队补员的步兵师本移动阶段不能移动")
 		var planned := GroundMove.plan_move(state, side, move_id,
-			_hex(game, str(action.get("target", ""))), _board(game), phase,
+			_hex(game, str(action.get("target", ""))), _board(game, state), phase,
 			_standard_context(state, side, game))
 		if not planned.ok:
 			return planned
@@ -268,10 +273,10 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 
 
 static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
-	return Movement.plan(state, side, id, _board(game))
+	return Movement.plan(state, side, id, _board(game, state))
 
 
-static func _board(game: Dictionary) -> Dictionary:
+static func _board(game: Dictionary, state: Dictionary = {}) -> Dictionary:
 	var zoc_cache := {}
 	var rear_cache := {}
 	var definitions := _standard_definitions(game)
@@ -286,7 +291,9 @@ static func _board(game: Dictionary) -> Dictionary:
 				rear_cache["hostile"] = RearArea.hostile_attack_hexes(state, profile_of)
 			return RearArea.entry_refusal(unit, hex, game.data.board.neighbors, rear_cache["hostile"], profile),
 		"settlement": func(hex: String) -> bool:
-			return game.data.board.hexes[hex].get("city_level") in ["Village", "Minor City", "Major City"],
+			if state.is_empty():
+				return _in_play(game, hex) and _detrainable_terrain(game, hex)
+			return _detrainable_hex(state, game, hex),
 		"cost": func(state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
 			var tracks: Dictionary = state.partisanTracks
 			var has_track: bool = unit.side == "soviet" and (tracks.get(from) == to or tracks.get(to) == from)
@@ -725,23 +732,9 @@ static func _axis_reinforcement_status(state: Dictionary) -> Dictionary:
 
 
 ## 处于追溯补给中的轴心 HQ 格；剧本 5 作为 SP 与 Alert 单位的合法放置格。
+## 通规 §13.1a：DG 不影响 HQ 特殊功能，处于 DG 的 HQ 仍按正常补给网络判定。
 static func _legal_reinforcement_hqs(state: Dictionary, side: String, game: Dictionary) -> Array:
-	## 13.1a：DG 不影响 HQ 特殊功能，处于 DG 的 HQ 仍可在追溯补给中接收增援。
-	## 补给网络现行实现对 DG 单位统一跳过，这里只对 HQ 做去 DG 的临时口径。
-	var probe := state
-	var has_dg_hq := false
-	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
-		if raw_unit is Dictionary and str((raw_unit as Dictionary).get("side", "")) == side \
-				and bool((raw_unit as Dictionary).get("disorganized", false)) \
-				and _is_hq_profile(_unit_profile(game, raw_unit)):
-			has_dg_hq = true
-			break
-	if has_dg_hq:
-		probe = state.duplicate(true)
-		for raw_unit: Variant in (probe.get("units", {}) as Dictionary).values():
-			if raw_unit is Dictionary and _is_hq_profile(_unit_profile(game, raw_unit)):
-				(raw_unit as Dictionary)["disorganized"] = false
-	var network := _supply_network(probe, side, game)
+	var network := _supply_network(state, side, game)
 	var seen := {}
 	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
 		if not raw_unit is Dictionary:
@@ -1065,12 +1058,13 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary) -
 			sources.append(hex)
 	var hqs: Array = []
 	var fronts: Array = []
+	## 通规 §13.1a：DG 不影响 HQ 特殊功能（含投送、方面军指挥半径与接收增援），补给网络不按 DG 过滤 HQ。
 	for raw_piece: Variant in state.units.values():
 		if not raw_piece is Dictionary:
 			continue
 		var unit: Dictionary = raw_piece
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "" \
-				or not _in_play(game, str(unit.get("hex", ""))) or unit.get("disorganized", false):
+				or not _in_play(game, str(unit.get("hex", ""))):
 			continue
 		var profile: Dictionary = _unit_profile(game, unit)
 		var kind := str(profile.get("type", ""))
@@ -1084,11 +1078,14 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary) -
 		if range > 0:
 			hqs.append({"id": str(unit.get("id", "")), "hex": str(unit.get("hex", "")),
 				"throwRange": range, "mobility": "wheel", "army": kind == "Army"})
-	## 尚未建立控制权模型：全部在盘格作为本方控制，先保证 3.3a 外无敌人格的卸车判定可用（P4 补控制权）。
+	## 通规 §13.3h：只有本方控制的可卸车节点可作铁路节点；不控制或敌方控制的节点阻断铁路追溯。
 	var controlled: Array = []
-	for hex: String in board.hexes:
-		if _in_play(game, hex):
-			controlled.append(hex)
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		for raw_hex: Variant in (control as Dictionary).keys():
+			var hex := _hex(game, str(raw_hex))
+			if str((control as Dictionary)[raw_hex]) == side and _in_play(game, hex):
+				controlled.append(hex)
 	## 3.3a-E：在连通苏轨的方面军 HQ 10 格指挥半径内的集团军 HQ，可从方面军 HQ 格取补给。
 	if not fronts.is_empty():
 		var rail_hexes := _rail_reachable(game, board, sources)
@@ -1126,7 +1123,7 @@ static func _supply_context(state: Dictionary, side: String, game: Dictionary, b
 			return Terrain.movement_cost(game.movementTec, board.hexes.get(to, {}),
 				Topology.edge(board, from, to), state.get("weather", {}), mobility, false),
 		"detrainable": func(hex: String) -> bool:
-			return str(board.hexes.get(hex, {}).get("city_level", "")) in ["Village", "Minor City", "Major City"],
+			return _detrainable_hex(state, game, hex),
 		"roadCanTrace": func(from: String, to: String) -> bool: return _edge_line_open(board, from, to, "road_present"),
 		"railCanTrace": func(from: String, to: String) -> bool: return _edge_line_open(board, from, to, "rail_present"),
 		"sources": sources,
@@ -1979,6 +1976,85 @@ static func _in_play(game: Dictionary, hex: String) -> bool:
 	return cell.get("on_map", false) and cell.panel == bounds.panel \
 		and cell.col >= bounds.minCol and cell.col <= bounds.maxCol \
 		and cell.row >= bounds.minRow and cell.row <= bounds.maxRow
+
+
+## 通规 §13.3h：可卸车格为本作城市格（Village/Minor City/Major City）与方面军 HQ 所在格（TFB 3.3a-B）。
+static func _detrainable_terrain(game: Dictionary, hex: String) -> bool:
+	var cell: Dictionary = game.data.board.hexes.get(hex, {})
+	return str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"]
+
+
+static func _front_hq_at(state: Dictionary, game: Dictionary, hex: String) -> bool:
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("hex", "")) == hex and str(_unit_profile(game, unit).get("type", "")) == "Front":
+			return true
+	return false
+
+
+static func _detrainable_hex(state: Dictionary, game: Dictionary, hex: String) -> bool:
+	return _in_play(game, hex) and (_detrainable_terrain(game, hex) or _front_hq_at(state, game, hex))
+
+
+static func _detrainable_hexes(state: Dictionary, game: Dictionary) -> Array:
+	var out: Array = []
+	for raw_hex: Variant in game.data.board.hexes.keys():
+		var hex := str(raw_hex)
+		if _detrainable_hex(state, game, hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+## 通规 §13.3h：控制权随地面战斗单位（§3.2，含 HQ 与炮兵）易手，非战斗单位不触发。
+static func _controlling_units(units: Dictionary) -> Dictionary:
+	var out := {}
+	for raw_id: Variant in units:
+		var piece: Variant = units[raw_id]
+		if piece is Dictionary and bool((piece as Dictionary).get("combat", false)) \
+				and str((piece as Dictionary).get("hex", "")) != "" \
+				and str((piece as Dictionary).get("side", "")) in ["axis", "soviet"]:
+			out[str(raw_id)] = piece
+	return out
+
+
+## 剧本 runtime 可选显式开局控制（axis / soviet 格号数组），优先于单位距离推导。
+static func _initial_control(game: Dictionary) -> Dictionary:
+	var explicit := {}
+	var raw: Variant = game.runtime.get("initialControl", {})
+	if not raw is Dictionary:
+		return explicit
+	for side: String in ["axis", "soviet"]:
+		var rows: Variant = (raw as Dictionary).get(side, [])
+		if not rows is Array:
+			continue
+		for raw_hex: Variant in (rows as Array):
+			var hex := _hex(game, str(raw_hex))
+			if hex != "" and _in_play(game, hex):
+				explicit[hex] = side
+	return explicit
+
+
+## 任意动作成功后，盘上地面战斗单位所在的可卸车格归其控制（覆盖移动/推进/撤退/渡运/增援等共用路径）。
+static func _claim_occupied_detrainable(state: Dictionary, game: Dictionary) -> void:
+	var control: Variant = state.get("control", {})
+	if not control is Dictionary:
+		control = {}
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var side := str(unit.get("side", ""))
+		var hex := str(unit.get("hex", ""))
+		if side not in ["axis", "soviet"] or not bool(unit.get("combat", false)):
+			continue
+		if not _detrainable_hex(state, game, hex):
+			continue
+		if str((control as Dictionary).get(hex, "")) != side:
+			(control as Dictionary)[hex] = side
+	state["control"] = control
 
 
 static func _deposit(state: Dictionary, side: String, hex: String, tokens: int) -> void:

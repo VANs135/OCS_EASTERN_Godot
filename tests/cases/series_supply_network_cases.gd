@@ -18,6 +18,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_blocked_origin_trace(expect)
 	_test_plain_direct_draw(expect)
 	_test_hq_adjacency_once(expect)
+	_test_rail_control(expect)
 
 
 ## 12.3c 只放宽单位本格那一条格边。HQ 投送只盖到 M 的相邻格 N 时，M 有补给；
@@ -115,3 +116,58 @@ static func _line_board(neighbors: Dictionary) -> Dictionary:
 	return {"neighbors": func(hex: String) -> Array: return (neighbors.get(hex, []) as Array).duplicate(),
 		"hasHex": has_hex, "traceCost": trace_cost, "detrainable": detrainable,
 		"railCanTrace": rail}
+
+
+## 13.3h：铁路路径只能进入或穿过本方控制的可卸车格；配置补给源若本身是可卸车格也须受控。
+static func _test_rail_control(expect: Callable) -> void:
+	var board := _control_board(true, false)
+	var blocked := SupplyNetwork.new(board, _control_state(["A"], []))
+	expect.call(not blocked.has_trace("D", "wheel"),
+		"13.3h 铁路路径不得穿过未控制的可卸车格继续延伸")
+	var open := SupplyNetwork.new(board, _control_state(["A"], ["B"]))
+	expect.call(open.has_trace("D", "wheel"),
+		"13.3h 铁路路径通过本方控制的可卸车格时继续延伸")
+	var source_blocked := SupplyNetwork.new(board, _control_state(["B"], []))
+	expect.call(not source_blocked.has_trace("B", "wheel"),
+		"13.3h 未控制的可卸车格不能作为配置补给源")
+	var source_open := SupplyNetwork.new(board, _control_state(["B"], ["B"]))
+	expect.call(source_open.has_trace("B", "wheel"),
+		"13.3h 本方控制的可卸车格可恢复为配置补给源")
+	var road := SupplyNetwork.new(_control_board(false, true), _control_state(["A"], []))
+	expect.call(road.has_trace("D", "wheel"),
+		"13.3h 公路路径不因未控制的可卸车格被阻断")
+	var direct_blocked := SupplyNetwork.new(_control_board(true, false, 2.0), _control_state(["A"], []))
+	expect.call(not direct_blocked.has_trace("C", "wheel"),
+		"13.3h 5 MP 铁路追溯路径不得穿过未控制的可卸车格")
+	var direct_open := SupplyNetwork.new(_control_board(true, false, 2.0), _control_state(["A"], ["B"]))
+	expect.call(direct_open.has_trace("C", "wheel"),
+		"13.3h 5 MP 铁路追溯路径通过本方控制的可卸车格可行")
+
+
+static func _pair(a: String, b: String) -> String:
+	return a + "|" + b
+
+
+static func _control_board(rail_enabled: bool, road_enabled: bool, step_cost := 5.0) -> Dictionary:
+	var neighbors := {"A": ["B"], "B": ["A", "C"], "C": ["B", "D"], "D": ["C", "E"], "E": ["D"]}
+	var edges := {}
+	for pair: Array in [["A", "B"], ["B", "C"], ["C", "D"], ["D", "E"]]:
+		edges[_pair(str(pair[0]), str(pair[1]))] = true
+		edges[_pair(str(pair[1]), str(pair[0]))] = true
+	var trace_cost := func(from: String, to: String, _mobility: String) -> Variant:
+		return step_cost if edges.has(_pair(from, to)) else null
+	return {
+		"neighbors": func(hex: String) -> Array: return (neighbors.get(hex, []) as Array).duplicate(),
+		"hasHex": func(hex: String) -> bool: return neighbors.has(hex),
+		"traceCost": trace_cost,
+		"detrainable": func(hex: String) -> bool: return hex == "B",
+		"railCanTrace": func(from: String, to: String) -> bool:
+			return rail_enabled and edges.has(_pair(from, to)),
+		"roadCanTrace": func(from: String, to: String) -> bool:
+			return road_enabled and edges.has(_pair(from, to)),
+	}
+
+
+static func _control_state(sources: Array, controlled: Array) -> Dictionary:
+	return {"controlled": controlled, "enemyCombat": [], "unnegatedEnemyZoc": [],
+		"headquarters": [], "sources": sources, "extenders": []}

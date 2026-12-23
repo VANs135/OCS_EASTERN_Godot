@@ -38,7 +38,8 @@ static func plan_move(state: Dictionary, side: String, unit_id: String, target: 
 	if UnitModel.normalize_mobility(str(work_unit.get("mobility", ""))) == "wheel":
 		negated_now = Zoc.negated_hexes(path, Zoc.enemy_zoc(state.units, side, neighbors),
 			state.units, side, unit_id)
-	if work_unit.get("attackCapable", false):
+	## §13.3h：进入可卸车/聚落格换手的是地面战斗单位（§3.2，含 HQ 与炮兵），非战斗单位不触发。
+	if work_unit.get("combat", work_unit.get("attackCapable", false)):
 		var settlement: Variant = board.get("settlement")
 		if settlement is Callable:
 			var control: Dictionary = (state.get("control", {}) as Dictionary).duplicate(true)

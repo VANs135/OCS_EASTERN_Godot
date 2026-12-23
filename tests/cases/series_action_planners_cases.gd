@@ -795,6 +795,9 @@ static func _movement(expect: Callable, compare: Callable) -> void:
 	var arrived := MovementActions.plan_arrive(context, "arm", "B")
 	expect.call(arrived.ok and str(arrived.value.patch.unitUpserts.arm.hex) == "B",
 		"通规动作 · 单步进格只返回 patch")
+	var truck_arrived := MovementActions.plan_arrive(context, "truck", "B")
+	expect.call(truck_arrived.ok and not (truck_arrived.value.patch.stateSets as Dictionary).has("control"),
+		"通规动作 · 非战斗单位进格不写控制权")
 	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
 		"通规动作 · 单步进格规划不直接修改对局状态")
 
@@ -1920,6 +1923,8 @@ static func _combat_resolution(expect: Callable, compare: Callable) -> void:
 		return
 	var chosen_state := retreat_state.duplicate(true)
 	chosen_state["pending"] = retreat_pending
+	chosen_state["control"] = {"B": "axis", "C": "axis"}
+	chosen_state.units.def["attackCapable"] = false
 	var chosen_before := chosen_state.duplicate(true)
 	var chosen_context := _combat_context(chosen_state)
 	var chosen := CombatActions.choose_retreat_path(chosen_context, ["B", "C"])
@@ -1929,6 +1934,8 @@ static func _combat_resolution(expect: Callable, compare: Callable) -> void:
 		if (cpatch.get("unitUpserts", {}) as Dictionary).has("def"):
 			compare.call(str(cpatch.unitUpserts.def.get("hex", "")), "C",
 				"通规动作 · 守方按所选路线撤到终点")
+		compare.call(str((cpatch.get("stateSets", {}) as Dictionary).get("control", {}).get("C", "")), "soviet",
+			"通规动作 · 无攻击力地面战斗单位撤退进入可卸车格也换控制")
 		compare.call((cpatch.get("stateSets", {}) as Dictionary).get("pending", {}).get("advance", []).has("att"),
 			true, "通规动作 · 撤退完成后开放攻方推进")
 	compare.call(JSON.stringify(chosen_state) == JSON.stringify(chosen_before), true,
@@ -2793,6 +2800,12 @@ static func _ground_move(expect: Callable, compare: Callable) -> void:
 	compare.call(blocked.ok, false, "通规动作 · 不可达目标返回失败")
 	if not blocked.ok:
 		compare.call(blocked.errorCode, "move:destination", "通规动作 · 不可达目标错误码")
+	var hq_state := state.duplicate(true)
+	hq_state.units.u1["attackCapable"] = false
+	hq_state.units.u1["combat"] = true
+	var hq_plan := GroundMoveActions.plan_move(hq_state, "axis", "u1", "C", board)
+	compare.call(hq_plan.ok and str(hq_plan.value.patch.stateSets.get("control", {}).get("C", "")) == "axis", true,
+		"通规动作 · 地面战斗单位（无攻击力 HQ/炮兵）经过居民点也换控制")
 
 
 static func _consolidation_context(state: Dictionary) -> Dictionary:

@@ -392,3 +392,19 @@ UiView.modules.<module_id>:
 - 2026-12-23：TFB §3.7a 位移落点 Track/Trail 口径修正（review）：
   - `works/tfb/rules/partisans.gd::hex_has_road_or_rail` 不再把 `road_subclass == "Track"` 当作 §3.7a 的 road line：`rail_present` 仍非法，`road_present` 仅非 Track 道路非法；与 §3.7c “Roads（Track/Trail 可用）”及 `terrain.gd` 的 Trails 口径一致。
   - `tests/cases/tfb_rules_cases.gd::_partisan_deployment` 增加仅含 Track/Trail 的林地/沼泽合法断言；同步 `works/tfb/README.md` 与方案记录。定向验证 `tfb_rules_cases`、`series_runtime_cases` 通过。
+
+- 2026-12-23：TFB §13.3h 控制权模型收口（含通规 §3.2 战斗单位口径修正）：
+  - `works/tfb/runtime/match.gd`：预载共享 `hex_control.gd` 与 `ground_move_actions.gd` 的换手路径接通；`open()` 按初设地面战斗单位（§3.2：含 HQ 与炮兵，`combat=true`，非战斗单位不算）最近距离写入 `state.control`（可卸车格=本作 Village/Minor City/Major City 与方面军 HQ 所在格，支持 `runtime.initialControl` 显式覆盖）；`_supply_network` 只收集本方控制的在盘可卸车格作为 `controlled`，铁路追溯不再无条件放行全部 on-map 格；共享 `GroundMove` 的 `settlement` 路径与作品层 `_claim_occupied_detrainable` 在普通移动/推进/撤退/增援等动作后为占据可卸车格的地面战斗单位换控制。
+  - `scripts/rules/series/actions/ground_move_actions.gd`：普通移动经过居民点/可卸车格写控制由 `attackCapable` 改为 `combat`（缺失时兼容旧字段），使无攻击力的 HQ/炮兵等地面战斗单位也按 §13.3h 触发换手；`works/crimea/runtime/match.gd` 的 `_controlling_units` 与 `_claim_detrainable` 同步改为 `combat`。
+  - `works/tfb/scenarios/05-partisan-army/runtime.json`：`initialControl.axis` 显式补 `C37.18`（初设前沿相邻轴心 37.17，避免自动推导平局留空），05 开局 10 个可卸车节点全部有归属。
+  - 用例：`series_runtime_cases.gd` 新增 `_tfb_control`（10 个可卸车节点全有归属、C31.21/C41.17/C37.18 轴心与 C48.18 苏方、双方补给网络只认本方控制节点、苏方地面战斗单位由 C37.19 进入 C37.18 后换手且轴方网络排除该节点）；`series_action_planners_cases.gd` 新增 HQ/炮兵类战斗单位经过居民点换控制断言；同步 `works/tfb/README.md`。定向验证 `series_runtime_cases`、`tfb_rules_cases`、`tfb_opening_cases`、`series_l2_eastern_works_cases`、`series_match_cases`、`series_action_planners_cases` 通过。
+
+- 2026-12-23：TFB/克里米亚 DG HQ 补给口径修正（通规 §13.1a）：
+  - `works/tfb/runtime/match.gd`：`_supply_context` 不再按 `disorganized` 过滤普通 HQ 与方面军 HQ；删除 `_legal_reinforcement_hqs` 中“临时复制状态去 DG”补丁，DG 的 HQ 直接按正常补给网络判定投送、指挥半径与增援/SP 落点。
+  - `works/crimea/runtime/match.gd`：`_supply_network` 的 HQ 列表不再按 `disorganized` 过滤，DG HQ 照常按模式射程投送。
+  - 用例：`series_runtime_cases.gd` 的 `_tfb_control`/`_crimea_control` 补“DG 后 HQ 仍在补给网络 `_headquarters` 中且 TFB 增援落点仍合法”断言；调整原断补堆付款夹具为把两个集团军 HQ 移出地图（而非置 DG）以制造断补；同步两作 README。定向验证 `series_runtime_cases` 359/359、`tfb_opening_cases` 49/49，其余东线模块回归通过。
+
+- 2026-12-23：TFB §13.3h 控制权 review 修补（共享补给线网与共享进格路径）：
+  - `scripts/rules/series/supply_network.gd`：`connect_sources()` 对配置补给源改用 `_rail_node()`，配置源若本身是可卸车格须处于本方控制；`_grow_line_network()` 沿铁路边扩张时要求起讫节点均通过 `_rail_node()`，不再沿铁路绕过敌方控制的可卸车格，公路边保持原逻辑；`trace_cost()` 同步拦截经铁路边进入/穿过未控可卸车格的 5 MP 追溯路径（同格边可走公路则保留）。
+  - `scripts/rules/series/actions/movement_actions.gd`：`_arrive_in_work()` 在 `attackCapable` 早退前按 §3.2 `combat` 口径（缺失时回退 `attackCapable`）写入控制权，覆盖无攻击力的 HQ/炮兵经撤退或推进进入可卸车格的换手；非战斗单位仍不写控制，攻击单位专属的夺取与基地逻辑不变。
+  - 用例：`series_supply_network_cases.gd` 新增 §13.3h 铁路扩张受阻/本方控制恢复/5 MP 铁路追溯路径受阻/未控可卸车格不可作配置源/公路保留断言；`series_action_planners_cases.gd` 的交互撤退改用 `attackCapable=false` 守方并断言 C 格换控制，另补非战斗单位进格不写控制断言。定向验证 `series_supply_network_cases` 23/23、`series_action_planners_cases` 705/705、`series_runtime_cases`、`tfb_*`、`crimea_*` 与仓库门禁通过。

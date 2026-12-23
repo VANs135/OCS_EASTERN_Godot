@@ -20,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb_air_army_markers(ctx.expect)
 	_tfb_air_flak(ctx.expect)
 	_tfb_reinforce_dg_hq(ctx.expect)
+	_tfb_control(ctx.expect)
 	_eastern_artillery_stats(ctx.expect)
 	_crimea(ctx.expect)
 	_crimea_03_special_rules(ctx.expect)
@@ -392,11 +393,14 @@ static func _tfb_supply_payment_bridge(expect: Callable, live_state: Dictionary)
 		return
 	var game: Dictionary = opened.value
 	var state: Dictionary = live_state.duplicate(true)
+	## 通规 §13.1a：DG 不阻断 HQ 投送，测试断补堆时把两个集团军 HQ 移出地图而非置 DG。
 	for raw_unit: Variant in state.units.values():
 		var unit: Dictionary = raw_unit
 		if str(unit.get("side", "")) == "soviet" and str(unit.get("ref", "")) in [
 				"Sov HQ 65th Army", "Sov HQ 70th Army"]:
-			unit["disorganized"] = true
+			unit["hex"] = ""
+			if unit.get("location") is Dictionary:
+				unit["location"] = {"kind": "off-map"}
 	var options: Dictionary = Tfb._supply_options(state, "soviet", game)
 	SupplyPhase._refresh(state, "soviet", options)
 	var summary: Dictionary = state.get("supplySummary", {})
@@ -500,6 +504,83 @@ static func _crimea(expect: Callable) -> void:
 		"克里米亚 · 清理阶段结束交接下一玩家回合")
 
 
+static func _tfb_control(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var opened: Dictionary = adapter.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB 控制权 · 05 场景可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	var detrainable: Array = adapter._detrainable_hexes(state, game)
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	expect.call(detrainable.size() == 10 and control.size() == detrainable.size(),
+		"TFB 控制权 · 05 开局全部 10 个可卸车节点均有归属")
+	var missing: Array = []
+	for raw_hex: Variant in detrainable:
+		if str(control.get(str(raw_hex), "")) not in ["axis", "soviet"]:
+			missing.append(raw_hex)
+	expect.call(missing.is_empty() and str(control.get("C31.21", "")) == "axis"
+		and str(control.get("C41.17", "")) == "axis"
+		and str(control.get("C37.18", "")) == "axis"
+		and str(control.get("C48.18", "")) == "soviet",
+		"TFB 控制权 · 初始归属按初设前沿推导并按 runtime 显式控制补齐 C37.18")
+	var axis_net: RefCounted = adapter._supply_network(state, "axis", game)
+	var soviet_net: RefCounted = adapter._supply_network(state, "soviet", game)
+	expect.call((axis_net.get("_controlled") as Dictionary).has("C31.21")
+		and (axis_net.get("_controlled") as Dictionary).has("C41.17")
+		and not (axis_net.get("_controlled") as Dictionary).has("C48.18")
+		and (soviet_net.get("_controlled") as Dictionary).has("C48.18")
+		and not (soviet_net.get("_controlled") as Dictionary).has("C41.17"),
+		"TFB 控制权 · 补给网络只认本方控制的可卸车节点")
+	var hq_id := ""
+	var hq_hex := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "axis" \
+				and adapter._hq_throw_range(adapter._unit_profile(game, unit), str(unit.get("mode", "combat"))) > 0:
+			hq_id = str(raw_id)
+			hq_hex = str(unit.get("hex", ""))
+			break
+	expect.call(hq_id != "", "TFB 补给 · 可取轴心 HQ")
+	if hq_id != "":
+		state.units[hq_id]["disorganized"] = true
+		var dg_net: RefCounted = adapter._supply_network(state, "axis", game)
+		var dg_kept: bool = (dg_net.get("_headquarters") as Array).any(
+			func(row: Variant) -> bool: return row is Dictionary and str(row.get("id", "")) == hq_id)
+		var legal: Array = adapter._legal_reinforcement_hqs(state, "axis", game)
+		expect.call(dg_kept and legal.has(hq_hex),
+			"TFB 补给 · DG 不影响 HQ 投送与增援落点（§13.1a）")
+		state.units[hq_id]["disorganized"] = false
+	var mover := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "soviet" and bool(unit.get("attackCapable", false)):
+			mover = str(raw_id)
+			break
+	expect.call(mover != "", "TFB 控制权 · 可取苏方地面战斗单位")
+	if mover == "":
+		return
+	state["kind"] = "playing"
+	state["turn"] = 1
+	state["spent"] = {}
+	state.cursor = Phase.player_turn_start("soviet")
+	state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(state)
+	state.units[mover]["hex"] = "C37.19"
+	state.units[mover]["mode"] = "move"
+	var moved: Dictionary = adapter.apply(state, "soviet",
+		{"type": "move-ground", "unitId": mover, "target": "C37.18"}, game)
+	expect.call(moved.ok and str(state.units[mover].hex) == "C37.18"
+		and str(state.control.get("C37.18", "")) == "soviet",
+		"TFB 控制权 · 地面战斗单位进入可卸车格即换控制")
+	var axis_after: RefCounted = adapter._supply_network(state, "axis", game)
+	var soviet_after: RefCounted = adapter._supply_network(state, "soviet", game)
+	expect.call((soviet_after.get("_controlled") as Dictionary).has("C37.18")
+		and not (axis_after.get("_controlled") as Dictionary).has("C37.18"),
+		"TFB 控制权 · 换手后旧控制方补给网络不再使用该卸车节点")
+
+
 static func _crimea_control(expect: Callable) -> void:
 	var adapter: GDScript = preload("res://works/crimea/runtime/match.gd")
 	var opened: Dictionary = adapter.open("03-eviction-notice", 1977)
@@ -526,6 +607,21 @@ static func _crimea_control(expect: Callable) -> void:
 		and (soviet_net.get("_controlled") as Dictionary).has("45.10")
 		and not (soviet_net.get("_controlled") as Dictionary).has("33.10"),
 		"克里米亚控制权 · 补给网络只认本方控制的可卸车节点")
+	var crimea_hq := ""
+	for raw_id: Variant in state.units:
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) == "axis" \
+				and adapter._hq_throw_range(adapter._unit_profile(game, unit), str(unit.get("mode", "combat"))) > 0:
+			crimea_hq = str(raw_id)
+			break
+	expect.call(crimea_hq != "", "克里米亚补给 · 可取轴心 HQ")
+	if crimea_hq != "":
+		state.units[crimea_hq]["disorganized"] = true
+		var dg_net: RefCounted = adapter._supply_network(state, "axis", game)
+		var dg_kept: bool = (dg_net.get("_headquarters") as Array).any(
+			func(row: Variant) -> bool: return row is Dictionary and str(row.get("id", "")) == crimea_hq)
+		expect.call(dg_kept, "克里米亚补给 · DG 不影响 HQ 投送（§13.1a）")
+		state.units[crimea_hq]["disorganized"] = false
 	var picks: Array = []
 	for raw_unit: Variant in state.units.values():
 		var unit: Dictionary = raw_unit
@@ -533,7 +629,7 @@ static func _crimea_control(expect: Callable) -> void:
 			picks.append(str(unit.id))
 			if picks.size() == 2:
 				break
-	expect.call(picks.size() == 2, "克里米亚控制权 · 可取两个轴心可攻击地面单位")
+	expect.call(picks.size() == 2, "克里米亚控制权 · 可取两个轴心地面战斗单位")
 	if picks.size() < 2:
 		return
 	state["kind"] = "playing"
@@ -549,7 +645,7 @@ static func _crimea_control(expect: Callable) -> void:
 		{"type": "move-ground", "unitId": mover, "target": "F45.10"}, game)
 	expect.call(moved.ok and str(state.units[mover].hex) == "45.10"
 		and str(state.control.get("45.10", "")) == "axis",
-		"克里米亚控制权 · 可攻击地面单位进入可卸车城市格即换控制")
+		"克里米亚控制权 · 地面战斗单位进入可卸车城市格即换控制")
 	var axis_after: RefCounted = adapter._supply_network(state, "axis", game)
 	var soviet_after: RefCounted = adapter._supply_network(state, "soviet", game)
 	expect.call((axis_after.get("_controlled") as Dictionary).has("45.10")

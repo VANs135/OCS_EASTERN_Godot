@@ -32,6 +32,7 @@ var _connected := false
 var _source_matches: Dictionary = {}
 var _line_seen: Dictionary = {}
 var _line_can: Callable = Callable()
+var _rail_can: Callable = Callable()
 var _throwing_by_hex: Variant = null
 var _coverage: Dictionary = {}
 var _hq_coverage: Variant = null
@@ -49,6 +50,7 @@ func _init(board: Dictionary, state: Dictionary) -> void:
 	_extenders = state.get("extenders", [])
 	_source_targets = TraceTargets.new(Callable(self, "_neighbors_of"))
 	_line_can = _board.get("roadCanTrace", Callable())
+	_rail_can = _board.get("railCanTrace", Callable())
 
 
 static func _set_of(values: Array) -> Dictionary:
@@ -122,6 +124,17 @@ func _rail_neighbors_of(hex: String) -> Array:
 	return rail.call(hex)
 
 
+## §13.3h：铁路路径只能进入或穿过本方控制的可卸车格；同一格边若可走公路则不受限。
+func _rail_path_blocked(from: String, to: String) -> bool:
+	if not _rail_can.is_valid() or not bool(_rail_can.call(from, to)):
+		return false
+	if _line_can.is_valid() and bool(_line_can.call(from, to)):
+		return false
+	if _board.detrainable.call(from) and not _controlled.has(from):
+		return true
+	return _board.detrainable.call(to) and not _controlled.has(to)
+
+
 func trace_cost(from: String, to: String, mobility: String) -> Variant:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not _costs.has(mobility):
@@ -131,6 +144,8 @@ func trace_cost(from: String, to: String, mobility: String) -> Variant:
 	if _costs[mobility][from].has(to):
 		return _costs[mobility][from][to]
 	var cost: Variant = _board.traceCost.call(from, to, mobility)
+	if cost != null and _rail_path_blocked(from, to):
+		cost = null
 	_costs[mobility][from][to] = cost
 	return cost
 
@@ -239,7 +254,8 @@ func connect_sources() -> void:
 	if _connected:
 		return
 	for source: String in _state.get("sources", []):
-		if rail_accessible(source):
+		## §13.3c/13.3h：配置补给源若本身是可卸车格，也必须处于本方控制下才能作为补给源。
+		if _rail_node(source):
 			_add_source(source)
 	# Snapshot the growing set: newly found sources still reach the rail queue through add_rail.
 	for source: String in _sources.keys():
@@ -289,7 +305,11 @@ func _grow_line_network() -> void:
 		for to: String in _neighbors_of(from):
 			if _line_seen.has(to) or not eligible(to) or _unnegated.has(to):
 				continue
-			if _board.railCanTrace.call(from, to) or _line_can.call(from, to):
+			## §13.3h：铁路路径只能进入或穿过本方控制的可卸车格；公路路径不受此限。
+			var rail_ok: bool = _rail_node(from) and _rail_node(to) \
+				and bool(_board.railCanTrace.call(from, to))
+			var road_ok: bool = bool(_line_can.call(from, to))
+			if rail_ok or road_ok:
 				_line_seen[to] = true
 				_add_source_target(to)
 				queue.append(to)

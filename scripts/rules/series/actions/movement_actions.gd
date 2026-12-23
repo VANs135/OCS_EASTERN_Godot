@@ -191,14 +191,16 @@ static func _work(state: Dictionary) -> Dictionary:
 static func _arrive_in_work(context: Dictionary, work: Dictionary, unit: Dictionary, hex: String,
 		arrival_kind := "move") -> void:
 	unit["hex"] = hex
-	if not unit.get("attackCapable", false):
-		return
 	var side := str(unit.get("side", ""))
 	var dirty: Dictionary = work.dirty
 	var control: Dictionary = work.control
-	if side != "" and str(control.get(hex, "")) != side:
+	## §13.3h：进入可卸车格换手的是地面战斗单位（§3.2，含 HQ 与炮兵），非战斗单位不触发。
+	if bool(unit.get("combat", unit.get("attackCapable", false))) and side != "" \
+			and str(control.get(hex, "")) != side:
 		control[hex] = side
 		dirty.control = true
+	if not unit.get("attackCapable", false):
+		return
 	var dumps: Dictionary = work.dumps
 	var keys: Array = dumps.keys()
 	for raw_id: Variant in keys:
