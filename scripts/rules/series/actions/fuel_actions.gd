@@ -8,7 +8,11 @@ const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 
 
-static func _can_use_source(context: Dictionary, side: String, unit_hex: String, source_hex: String) -> bool:
+static func _can_use_source(context: Dictionary, side: String, unit_hex: String, source_hex: String,
+		unit: Dictionary = {}) -> bool:
+	var scoped: Variant = context.get("canUseSourceForUnit", null)
+	if scoped is Callable and (scoped as Callable).is_valid():
+		return bool((scoped as Callable).call(side, unit_hex, source_hex, unit))
 	var callable: Variant = context.get("canUseSource", null)
 	if callable is Callable and (callable as Callable).is_valid():
 		return bool((callable as Callable).call(side, unit_hex, source_hex))
@@ -31,7 +35,7 @@ static func payment_sources(context: Dictionary, unit: Dictionary, amount: int,
 		var dump: Dictionary = raw
 		if str(dump.get("side", "")) != side or int(dump.get("tokens", 0)) < amount:
 			continue
-		if not _can_use_source(context, side, unit_hex, str(dump.get("hex", ""))):
+		if not _can_use_source(context, side, unit_hex, str(dump.get("hex", "")), unit):
 			continue
 		if allow is Callable and (allow as Callable).is_valid() \
 				and not bool((allow as Callable).call(dump, unit, purpose)):
@@ -46,7 +50,7 @@ static func payment_sources(context: Dictionary, unit: Dictionary, amount: int,
 		var wagon: Dictionary = raw
 		if str(wagon.get("side", "")) != side or int(wagon.get("cargo", 0)) < amount:
 			continue
-		if not _can_use_source(context, side, unit_hex, str(wagon.get("hex", ""))):
+		if not _can_use_source(context, side, unit_hex, str(wagon.get("hex", "")), unit):
 			continue
 		var formation := str(wagon.get("formation", ""))
 		if formation == "" or formation == str(unit.get("formation", "")):
@@ -63,7 +67,7 @@ static func plan_fuel_unit(context: Dictionary, unit_id: String, source: String)
 	if eligible is Callable and (eligible as Callable).is_valid() \
 			and not bool((eligible as Callable).call(unit)):
 		return Result.failure("action:fuel-window", "当前没有该单位单枚供油动作")
-	if not Fuel.needs_fuel(unit, str(context.get("actor", ""))):
+	if not Fuel.needs_fuel(unit, str(context.get("actor", "")), state):
 		return Result.failure("action:fuel-window", "当前没有该单位单枚供油动作")
 	var amount := Fuel.single_unit_tokens()
 	var found := false
@@ -91,6 +95,7 @@ static func plan_fuel_unit(context: Dictionary, unit_id: String, source: String)
 			carrier_update["cargo"] = int(carrier_update.get("cargo", 0)) - amount
 			(patch.unitUpserts as Dictionary)[source] = carrier_update
 	unit_update["fueled"] = true
+	unit_update["fueledPhase"] = Fuel.phase_key(state)
 	(patch.unitUpserts as Dictionary)[unit_id] = unit_update
 	(patch.logs as Array).append("%s 已加油（%dT）" % [str(unit.get("name", "")), amount])
 	return Result.success({"unitId": unit_id, "source": source, "tokens": amount, "patch": patch})

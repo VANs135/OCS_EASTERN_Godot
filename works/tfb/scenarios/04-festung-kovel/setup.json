@@ -1705,6 +1705,12 @@
    "C35.20"
   ],
   "off_map_air_base": "苏军地图外 Air Base：东边界以东 40 格，免费整备，容量无限，不进行空战",
+  "garrisons": {
+   "Pinsk": "C31.21"
+  },
+  "active_garrisons": [
+   "C31.21"
+  ],
   "partisan_tracks": [
    {
     "hex": "C13.13",
@@ -1930,6 +1936,18 @@
    "C9.20",
    "C21.22"
   ],
+  "partisan_pool": [
+   "Sov 3-1-1 Partisan Bde",
+   "Sov 2-1-2 Partisan Bde",
+   "Sov 2-1-1 Partisan Bde",
+   "Sov 2-0-2 Partisan Bde",
+   "Sov 2-0-1 Partisan Bde",
+   "Sov 1-1-1 Partisan Bde",
+   "Sov 1-0-1 Partisan Bde",
+   "Sov 1-1-4 Partisan Cav Bde"
+  ],
+  "partisans_face_down": true,
+  "partisans_activate_on": [4, 5, 6],
   "partisans_raw": "Partisans: (place face down, then roll 1 die for each and activate (turn face up) on a result of 4-6): C7.11, C7.12, C8.16, C9.17, C9.20, C21.22",
   "truck_extender": "C13.10"
  },

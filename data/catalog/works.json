@@ -381,12 +381,14 @@
           "turns": "7",
           "maps": "C 图",
           "kind": "短剧本",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/04-festung-kovel/scenario.json",
-          "note": "初设和增援已入库，等待原生回合接入。"
+          "note": "可从目录进入共享对局场景：按日期 Freeze/Limited Flight 与泥泞天气、游击队面朝下掷骰激活、按池抽取轴心 Alert、Pinsk 激活守备队与守备队 2 格动态激活、图外空军基地 40 格起飞与免费整备、Kovel/Lutsk/Chelm 与双线铁路/Bug 河终局计分；KG 标记链与逐回合特殊事件仍待补。"
         },
         {
           "scenarioId": "05-partisan-army",

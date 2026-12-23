@@ -63,6 +63,187 @@ static func fill(host: Variant, view: Dictionary) -> void:
 	host.standard_controls(view)
 	if str(view.get("phase", "")) == "movement" and str(view.get("actor", "")) == "soviet":
 		fill_partisan_controls(host, view)
+		fill_front_barrage_controls(host, view)
+		fill_front_rail_controls(host, view)
+	fill_kampfgruppe_controls(host, view)
+
+
+## TFB §3.4：方面军炮兵弹幕标记放置、无补给弹幕与回收。
+static func fill_front_barrage_controls(host: Variant, view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var raw: Variant = options.get("frontBarrage", {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return
+	var data: Dictionary = raw
+	if not bool(data.get("available", false)):
+		return
+	var placed := str(data.get("placedHex", ""))
+	var status := "已放置 %s" % placed if placed != "" else (
+		"就绪" if bool(data.get("ready", false)) else "第 %d 回合就绪" % int(data.get("readyTurn", 1)))
+	var status_row: HBoxContainer = host.add_row("方面军炮兵弹幕 · " + status)
+	if placed == "" and bool(data.get("ready", false)):
+		var spots: Array = data.get("placementHexes", []) if data.get("placementHexes") is Array else []
+		if not spots.is_empty():
+			var labels: Array = []
+			for raw_hex: Variant in spots:
+				labels.append(str(raw_hex))
+			var pick: OptionButton = host.add_options(status_row, labels)
+			host.add_button(status_row, "放置", func() -> void:
+				if pick.selected < 0 or pick.selected >= spots.size():
+					return
+				host.send_action({"type": "front-barrage-place", "hex": str(spots[pick.selected])}))
+	elif placed != "":
+		var batteries: Array = data.get("batteries", []) if data.get("batteries") is Array else []
+		var targets: Array = data.get("targets", []) if data.get("targets") is Array else []
+		if not batteries.is_empty() and not targets.is_empty():
+			var batter_row: HBoxContainer = host.add_row("弹幕炮兵 / 目标")
+			var battery_labels: Array = []
+			for raw_battery: Variant in batteries:
+				if raw_battery is Dictionary:
+					battery_labels.append(str((raw_battery as Dictionary).get("label", "")))
+			var battery_pick: OptionButton = host.add_options(batter_row, battery_labels)
+			var target_labels: Array = []
+			for raw_target: Variant in targets:
+				target_labels.append(str(raw_target))
+			var target_pick: OptionButton = host.add_options(batter_row, target_labels)
+			var chosen: Array = []
+			var add_button: Button = host.add_button(batter_row, "加入炮兵", func() -> void:
+				if battery_pick.selected < 0 or battery_pick.selected >= batteries.size():
+					return
+				var picked: Variant = batteries[battery_pick.selected]
+				if not picked is Dictionary:
+					return
+				var picked_id := str((picked as Dictionary).get("id", ""))
+				if picked_id != "" and not (picked_id in chosen):
+					chosen.append(picked_id)
+					add_button.text = "加入炮兵 (%d)" % chosen.size())
+			host.add_button(batter_row, "弹幕", func() -> void:
+				if target_pick.selected < 0 or target_pick.selected >= targets.size():
+					return
+				var ids: Array = chosen.duplicate()
+				if ids.is_empty():
+					if battery_pick.selected < 0 or battery_pick.selected >= batteries.size():
+						return
+					var chosen_one: Variant = batteries[battery_pick.selected]
+					if not chosen_one is Dictionary:
+						return
+					ids.append(str((chosen_one as Dictionary).get("id", "")))
+				host.send_action({"type": "front-barrage-volley",
+					"unitIds": ids,
+					"hex": str(targets[target_pick.selected])}))
+		host.add_button(status_row, "结束弹幕", func() -> void:
+			host.send_action({"type": "front-barrage-end"}))
+
+
+## TFB §3.3d-A：整编方面军 HQ 铁路移动（5 RE 经复线/运输破坏调整，可带同格补给）。
+static func fill_front_rail_controls(host: Variant, view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var raw: Variant = options.get("frontRail", {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return
+	var data: Dictionary = raw
+	var destinations: Array = data.get("destinations", []) if data.get("destinations") is Array else []
+	if destinations.is_empty():
+		return
+	var cap := float(data.get("railCapRemaining", -1.0))
+	var status := "方面军铁路移动" if cap < 0.0 else "方面军铁路移动 · 余 %.1f RE" % cap
+	var row: HBoxContainer = host.add_row(status)
+	var labels: Array = []
+	for raw_dest: Variant in destinations:
+		if raw_dest is Dictionary:
+			var dest: Dictionary = raw_dest
+			labels.append("%s · %.1f RE" % [str(dest.get("hex", "")), float(dest.get("cost", 5.0))])
+	if labels.is_empty():
+		return
+	var pick: OptionButton = host.add_options(row, labels)
+	host.add_button(row, "铁运", func() -> void:
+		if pick.selected < 0 or pick.selected >= destinations.size() or not destinations[pick.selected] is Dictionary:
+			return
+		host.send_action({"type": "front-hq-rail-move",
+			"unitId": str(data.get("unitId", "")),
+			"hex": str((destinations[pick.selected] as Dictionary).get("hex", "")),
+			"takeSupply": false}))
+	if bool(data.get("takeSupply", false)):
+		host.add_button(row, "带补给铁运", func() -> void:
+			if pick.selected < 0 or pick.selected >= destinations.size() or not destinations[pick.selected] is Dictionary:
+				return
+			host.send_action({"type": "front-hq-rail-move",
+				"unitId": str(data.get("unitId", "")),
+				"hex": str((destinations[pick.selected] as Dictionary).get("hex", "")),
+				"takeSupply": true}))
+
+
+## TFB §2.4e：轴心 Kampfgruppe 标记放置/回池与反应阶段掷骰、认领、2T。
+static func fill_kampfgruppe_controls(host: Variant, view: Dictionary) -> void:
+	if str(view.get("actor", "")) != "axis":
+		return
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var kg: Variant = options.get("kampfgruppe", {})
+	if not kg is Dictionary or (kg as Dictionary).is_empty():
+		return
+	var data: Dictionary = kg
+	var entries: Array = data.get("entries", []) if data.get("entries") is Array else []
+	for raw_entry: Variant in entries:
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var name := str(entry.get("name", ""))
+		var state_text := str(entry.get("text", ""))
+		if str(entry.get("state", "")) == "pool":
+			var candidates: Array = entry.get("candidates", []) if entry.get("candidates") is Array else []
+			var row: HBoxContainer = host.add_row("战斗群 %s · %s" % [name, state_text])
+			if candidates.is_empty():
+				continue
+			var labels: Array = []
+			for raw_candidate: Variant in candidates:
+				if raw_candidate is Dictionary:
+					labels.append(str((raw_candidate as Dictionary).get("label", "")))
+			var pick: OptionButton = host.add_options(row, labels)
+			host.add_button(row, "放置", func() -> void:
+				if pick.selected < 0 or pick.selected >= candidates.size() or not candidates[pick.selected] is Dictionary:
+					return
+				host.send_action({"type": "place-kampfgruppe", "marker": name,
+					"hex": str((candidates[pick.selected] as Dictionary).get("hex", ""))}))
+			continue
+		var placed_title := "战斗群 %s · %s" % [name, state_text]
+		if bool(entry.get("claimed", false)):
+			placed_title += " · 已认领"
+		var placed_row: HBoxContainer = host.add_row(placed_title)
+		if bool(entry.get("canClaim", false)):
+			host.add_button(placed_row, "认领", func() -> void:
+				host.send_action({"type": "claim-kampfgruppe", "marker": name}))
+		if bool(entry.get("canRecall", false)):
+			host.add_button(placed_row, "回池", func() -> void:
+				host.send_action({"type": "recall-kampfgruppe", "marker": name}))
+	if bool(data.get("canRoll", false)):
+		var roll_row: HBoxContainer = host.add_row("战斗群反应")
+		host.add_button(roll_row, "掷 KG 骰", func() -> void:
+			host.send_action({"type": "roll-kampfgruppe"}))
+	var reaction: Dictionary = data.get("reaction", {}) if data.get("reaction") is Dictionary else {}
+	if not bool(reaction.get("rolled", false)):
+		return
+	var used: Array = reaction.get("used", []) if reaction.get("used") is Array else []
+	var info: HBoxContainer = host.add_row("Kg 反应 骰 %d · 可用 %d · 已用 %d" % [int(reaction.get("die", 0)),
+		int(reaction.get("quota", 0)), used.size()])
+	if not bool(data.get("canSupply", false)):
+		return
+	var choices: Array = data.get("supplyChoices", []) if data.get("supplyChoices") is Array else []
+	var labels: Array = []
+	for raw_choice: Variant in choices:
+		if raw_choice is Dictionary:
+			labels.append(str((raw_choice as Dictionary).get("label", "")))
+	if labels.is_empty():
+		return
+	var pick_supply: OptionButton = host.add_options(info, labels)
+	host.add_button(info, "2T", func() -> void:
+		_send_kg_supply(host, choices, pick_supply))
+
+
+static func _send_kg_supply(host: Variant, choices: Array, pick: OptionButton) -> void:
+	if pick.selected < 0 or pick.selected >= choices.size() or not choices[pick.selected] is Dictionary:
+		return
+	host.send_action({"type": "place-kampfgruppe-supply",
+		"marker": str((choices[pick.selected] as Dictionary).get("name", ""))})
 
 
 ## TFB §3.7b–c：苏军移动阶段的作品层控件（读取 runtime 的 partisanActions 投影）。
@@ -147,6 +328,29 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 		var draw: Dictionary = draw_value
 		content.add_child(Style32.label("%s   %s" % [str(draw.get("hex", "")), str(draw.get("item", ""))],
 			Style32.TEXT, 15))
+	var scenario_id := str(state.get("scenarioId", ""))
+	var bases := _friendly_airbases(scenario_id, side)
+	var pending: Array = state.get("airPending", []) if state.get("airPending") is Array else []
+	if not bases.is_empty():
+		for raw_plane: Variant in pending:
+			if not raw_plane is Dictionary:
+				continue
+			var plane: Dictionary = raw_plane
+			if str(plane.get("side", "")) != side:
+				continue
+			var title := "空军  %s%s" % [str(plane.get("ref", plane.get("id", ""))),
+				"（减员）" if plane.get("reduced", false) == true else ""]
+			var plane_row: HBoxContainer = host.add_row(title)
+			var base_pick: OptionButton = host.add_options(plane_row, bases)
+			host.add_button(plane_row, "部署", func() -> void:
+				_send_place_aircraft(host, str(plane.get("id", "")), bases, base_pick))
+			if not _offmap_airbase(scenario_id, side).is_empty():
+				host.add_button(plane_row, "图外基地", func() -> void:
+					for raw: Variant in state.get("airPending", []):
+						if raw is Dictionary and str((raw as Dictionary).get("id", "")) == str(plane.get("id", "")):
+							host.send_action({"type": "place-aircraft",
+								"aircraftId": str(plane.get("id", "")), "hex": "@offmap"})
+							return)
 	if side != "soviet":
 		return
 	var tracks: Dictionary = state.get("partisanTracks", {})
@@ -158,6 +362,57 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 		var target: OptionButton = host.add_options(row, choices, str(tracks.get(hex, "")))
 		host.add_button(row, "设置朝向", func() -> void:
 			_send_track(host, hex, target))
+
+
+## 剧本是否给该方图外空军基地盒（只读取 runtime 布尔/标识，不写作品名）。
+static func _offmap_airbase(scenario_id: String, side: String) -> Dictionary:
+	if scenario_id.is_empty():
+		return {}
+	var parsed := JsonFile.read(ROOT + "scenarios/%s/runtime.json" % scenario_id)
+	if not parsed.ok:
+		return {}
+	var runtime: Variant = parsed.value.document
+	if not runtime is Dictionary:
+		return {}
+	var cfg: Variant = (runtime as Dictionary).get("offMapAirBase", {})
+	if cfg is Dictionary and str((cfg as Dictionary).get("side", "")) == side \
+			and str((cfg as Dictionary).get("box", "")) != "":
+		return cfg
+	return {}
+
+
+static func _send_place_aircraft(host: Variant, aircraft_id: String, bases: Array,
+		pick: OptionButton) -> void:
+	if pick.selected < 0 or pick.selected >= bases.size():
+		return
+	host.send_action({"type": "place-aircraft", "aircraftId": aircraft_id,
+		"hex": str(bases[pick.selected])})
+
+
+## 剧本初设里“任意空军基地”飞机的可选基地：只列本方印刷空军基地，不判规则。
+static func _friendly_airbases(scenario_id: String, side: String) -> Array:
+	if scenario_id.is_empty() or side not in ["axis", "soviet"]:
+		return []
+	var parsed := JsonFile.read(ROOT + "scenarios/%s/setup.json" % scenario_id)
+	if not parsed.ok:
+		return []
+	var document: Variant = parsed.value.document
+	if not document is Dictionary:
+		return []
+	var features: Dictionary = (document as Dictionary).get("features", {}) \
+		if (document as Dictionary).get("features") is Dictionary else {}
+	var keys: Array = ["%s_level2_air_bases" % side, "%s_level1_air_bases" % side] \
+		if side == "axis" else ["level2_air_bases", "level1_air_bases"]
+	var out: Array = []
+	for key: String in keys:
+		var rows: Variant = features.get(key, [])
+		if not rows is Array:
+			continue
+		for raw_hex: Variant in (rows as Array):
+			var hex := str(raw_hex)
+			if hex != "" and not out.has(hex):
+				out.append(hex)
+	return out
 
 
 static func _send_track(host: Variant, hex: String, target: OptionButton) -> void:

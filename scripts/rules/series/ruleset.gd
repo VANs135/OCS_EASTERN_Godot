@@ -291,6 +291,7 @@ const RULES := {
 const OPTIONS := {
 	"proportionalLoss": {"source": "OCS v4.3 §21.2", "default": false, "implemented": true},
 	"artilleryFactors": {"source": "OCS House Rule HR-7（10.1）", "default": false, "implemented": true},
+	"jansenFuel": {"source": "通规可选 4.2（Jansen Fueling）", "default": false, "implemented": true},
 	"supplyCaches": {"source": "OCS v4.3 §21.10", "default": false},
 }
 

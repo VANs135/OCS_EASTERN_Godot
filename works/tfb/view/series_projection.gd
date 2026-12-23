@@ -9,7 +9,7 @@ const Profile := preload("res://works/tfb/view/ui_profile.gd")
 
 const ROOT := "res://works/tfb/scenarios/"
 const SIDE_LABELS := {"axis": "德军", "soviet": "苏军"}
-const POSTURE_LABELS := {"offensive": "进攻", "defensive": "守势"}
+const POSTURE_LABELS := {"offensive": "进攻", "regrouping": "整编"}
 const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结", "deep-freeze": "深冻",
 	"normal": "正常飞行", "limited": "有限飞行", "none": "禁飞"}
 const NO_COMMAND := "本作会话暂未接入该专规命令"
@@ -33,7 +33,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"front_posture": _module(Contract.profile_enabled(profile, "front_posture"),
 			_front_posture(state, runtime)),
 		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
-			_fortification(setup)),
+			_fortification(setup, state)),
 		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
 			_replacement(state, meta, view)),
 		"rail": _module(Contract.profile_enabled(profile, "rail"),
@@ -86,6 +86,10 @@ static func _front_posture(state: Dictionary, runtime: Dictionary) -> Dictionary
 	var fronts := []
 	var hq := str(runtime.get("frontHq", ""))
 	var posture := str(runtime.get("frontPosture", ""))
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	var soviet_reinforcement := str(cursor.get("phase", "")) == "reinforcement" \
+		and str(cursor.get("phasing", "")) == "soviet"
+	var barrage := _front_barrage_projection(state, runtime)
 	for raw: Variant in (state.get("units", {}) as Dictionary).values():
 		if not raw is Dictionary:
 			continue
@@ -93,23 +97,60 @@ static func _front_posture(state: Dictionary, runtime: Dictionary) -> Dictionary
 		if hq == "" or str(unit.get("ref", "")) != hq:
 			continue
 		posture = str(unit.get("posture", posture))
-		fronts.append({
-			"id": str(unit.get("id", "front-hq")),
-			"title": hq,
-			"posture": posture,
-			"postureLabel": str(POSTURE_LABELS.get(posture, posture)),
-			"subtitle": str(SIDE_LABELS.get(str(unit.get("side", "")), "")),
-			"options": [],
-			"locked": true,
-		})
+		var turns := int(unit.get("turnsInPosture", runtime.get("frontPostureTurns", 0)))
+		fronts.append(_front_card(str(unit.get("id", "front-hq")), hq,
+			str(SIDE_LABELS.get(str(unit.get("side", "")), "")), posture, turns, soviet_reinforcement))
 	if fronts.is_empty() and posture != "":
-		fronts.append({"id": "front", "title": hq if hq != "" else "方面军",
-			"posture": posture, "postureLabel": str(POSTURE_LABELS.get(posture, posture)),
-			"options": [], "locked": true})
-	return {"fronts": fronts}
+		var turns := int(runtime.get("frontPostureTurns", 0))
+		fronts.append(_front_card("front", hq if hq != "" else "方面军", "", posture, turns,
+			soviet_reinforcement))
+	if bool(barrage.get("available", false)) and not fronts.is_empty() and fronts[0] is Dictionary:
+		var badge := str(barrage.get("badge", ""))
+		if badge != "":
+			((fronts[0] as Dictionary).get("badges", []) as Array).append(badge)
+	return {"fronts": fronts, "barrage": barrage}
 
 
-static func _fortification(setup: Dictionary) -> Dictionary:
+static func _front_barrage_projection(state: Dictionary, runtime: Dictionary) -> Dictionary:
+	var cfg: Variant = runtime.get("barrageMarker", {})
+	if not (cfg is Dictionary) or not bool((cfg as Dictionary).get("available", false)):
+		return {"available": false}
+	var ledger: Variant = state.get("frontBarrage", {})
+	if not (ledger is Dictionary):
+		return {"available": false}
+	var ready := bool((ledger as Dictionary).get("ready", false))
+	var placed := str((ledger as Dictionary).get("placedHex", ""))
+	var ready_turn := int((ledger as Dictionary).get("readyTurn", 1))
+	var badge := "弹幕 %s" % placed if placed != "" else (
+		"弹幕就绪" if ready else "弹幕第 %d 回合就绪" % ready_turn)
+	return {"available": true, "ready": ready, "placedHex": placed, "readyTurn": ready_turn,
+		"firedTargets": (ledger as Dictionary).get("firedTargets", []),
+		"usedUnits": (ledger as Dictionary).get("usedUnits", []), "badge": badge}
+
+
+static func _front_card(id: String, title: String, subtitle: String, posture: String,
+		turns: int, soviet_reinforcement: bool) -> Dictionary:
+	var label := str(POSTURE_LABELS.get(posture, posture))
+	var target := "regrouping" if posture == "offensive" else "offensive"
+	var can_switch := soviet_reinforcement and turns >= 3
+	var badges := []
+	if posture == "offensive" and turns >= 9:
+		badges.append("须转整编")
+	var option := {
+		"label": "转" + str(POSTURE_LABELS.get(target, target)),
+		"action": {"type": "front-posture", "posture": target},
+		"enabled": can_switch,
+		"tooltip": "切换为%s姿态" % str(POSTURE_LABELS.get(target, target)) if can_switch \
+			else "须在苏方增援阶段且当前姿态满 3 回合",
+		"disabledReason": "" if can_switch else "须在苏方增援阶段且当前姿态满 3 回合",
+	}
+	return {"id": id, "title": title, "posture": posture, "postureLabel": label,
+		"subtitle": subtitle, "turnsInPosture": turns,
+		"limitText": "%s第 %d 回合" % [label, turns], "badges": badges,
+		"options": [option], "locked": false}
+
+
+static func _fortification(setup: Dictionary, state: Dictionary) -> Dictionary:
 	var features: Dictionary = setup.get("features", {}) if setup.get("features") is Dictionary else {}
 	var levels := {}
 	var total := 0
@@ -118,8 +159,27 @@ static func _fortification(setup: Dictionary) -> Dictionary:
 		if count > 0:
 			levels[key] = count
 			total += count
+	var entries := []
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var ready: Dictionary = state.get("garrisonReady", {}) if state.get("garrisonReady") is Dictionary else {}
+	var playing := str(state.get("kind", "")) == "playing"
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		if unit.get("garrison", false) != true:
+			continue
+		var name := str(unit.get("ref", raw_id)).replace("Ge ", "").replace(" Garrison", "")
+		if unit.get("garrisonActive", false) == true:
+			entries.append({"label": "%s 守备队 · 已激活" % name, "options": []})
+			continue
+		var can: bool = playing and bool(ready.get(str(raw_id), false))
+		entries.append({"label": "%s 守备队 · 未激活" % name, "options": [{
+			"label": "激活",
+			"action": {"type": "activate-garrison", "unitId": str(raw_id)},
+			"enabled": can,
+			"tooltip": "激活守备队",
+			"disabledReason": "" if can else "苏军战斗单位距城市 2 格内时可激活"}]})
 	return {"levels": levels, "summary": ("环形工事 %d 处" % total) if total > 0 else "",
-		"entries": []}
+		"entries": entries}
 
 
 static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) -> Dictionary:
@@ -316,6 +376,19 @@ static func _score_rows(saved: Dictionary) -> Array:
 	var facts: Dictionary = saved.get("facts", {}) if saved.get("facts") is Dictionary else {}
 	if facts.is_empty():
 		return []
+	if facts.has("cityVP"):
+		var cities: Dictionary = facts.get("cities", {}) if facts.get("cities") is Dictionary else {}
+		var rows := []
+		for pair: Array in [["kovel", "苏军·Kovel"], ["lutsk", "苏军·Lutsk"], ["chelm", "苏军·Chelm"]]:
+			var held: bool = cities.get(pair[0], false) == true
+			rows.append({"label": pair[1], "value": "已占领 / 1 VP" if held else "未占领 / 0 VP"})
+		var rail_axis: bool = facts.get("railAxisControl", true) == true
+		rows.append({"label": "轴心·双线铁路控制",
+			"value": "轴心控制 / -1 VP" if rail_axis else "未控制 / 0 VP"})
+		var west: bool = facts.get("sovietWestOfBug", false) == true
+		rows.append({"label": "苏军·Bug 河以西",
+			"value": "有苏军 / +1 VP" if west else "无苏军 / -1 VP"})
+		return rows
 	var air := int(facts.get("germanAirStepsLost", 0))
 	var regiment := int(facts.get("germanRegimentStepsLost", 0))
 	var partisans := int(facts.get("partisansDestroyed", 0))

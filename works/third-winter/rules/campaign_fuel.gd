@@ -11,7 +11,7 @@ const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
-const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
+const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 
 const TYPE_FUEL := "fuel-campaign-unit"
 ## TTW 4.2（可选规则）：整编队 1T 加油。

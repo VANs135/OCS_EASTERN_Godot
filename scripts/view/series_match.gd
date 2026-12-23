@@ -75,7 +75,7 @@ func _open_session() -> void:
 		_plugin = load(plugin_path)
 	var optional: Array = _request.get("optionalRules", []) if _request.get("optionalRules") is Array else []
 	var opened: Dictionary = Session.open(work_id, scenario_id,
-		int(_request.get("seed", 0)), Session.series_options_from_rules(optional))
+		int(_request.get("seed", 0)), Session.series_options_from_rules(optional), optional)
 	if not opened.ok:
 		_message = str(opened.get("errorMessage", "无法打开对局"))
 		return
@@ -374,6 +374,7 @@ func standard_controls(view: Dictionary) -> void:
 	_consolidation_controls(view)
 	_transport_controls(view)
 	_breakdown_controls(view)
+	_jansen_controls(view)
 
 
 ## 通规空军任务（菜单由 AirMissionActions.plan 给出，空菜单不渲染）。
@@ -391,6 +392,35 @@ func _air_mission_controls(view: Dictionary) -> void:
 		var entry: Dictionary = missions[pick.selected]
 		send_action({"type": "air-mission", "kind": str(entry.get("kind", "")),
 			"aircraftIds": entry.get("aircraftIds", []), "target": str(entry.get("target", ""))}))
+
+
+## 通规可选 4.2：编队供油选项由 L1 规划器给出，所有使用共享对局壳的作品共用。
+func _jansen_controls(view: Dictionary) -> void:
+	if str(view.get("phase", "")) != "movement":
+		return
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var rows: Array = options.get("jansenFuel", []) if options.get("jansenFuel") is Array else []
+	for raw_row: Variant in rows:
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = raw_row
+		var sources: Array = row.get("sources", []) if row.get("sources") is Array else []
+		if sources.is_empty():
+			continue
+		var labels: Array = []
+		for raw_source: Variant in sources:
+			if raw_source is Dictionary:
+				var source: Dictionary = raw_source
+				labels.append("%s · %dT" % [str(source.get("hex", "")), int(source.get("tokens", 0))])
+		if labels.is_empty():
+			continue
+		var ui_row := add_row("4.2 编队加油 " + str(row.get("formation", "")))
+		var pick := add_options(ui_row, labels)
+		add_button(ui_row, "加油", func() -> void:
+			if pick.selected < 0 or pick.selected >= sources.size() or not sources[pick.selected] is Dictionary:
+				return
+			send_action({"type": "fuel-formation-jansen", "formation": str(row.get("formation", "")),
+				"source": str((sources[pick.selected] as Dictionary).get("id", ""))}))
 
 
 ## 通规运输点装载/卸载/合并/拆分（菜单由 TransportPointsActions 给出，空菜单不渲染）。

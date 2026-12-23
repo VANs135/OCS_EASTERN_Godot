@@ -41,7 +41,7 @@ static func plan_open(context: Dictionary) -> Dictionary:
 		var unit: Dictionary = raw_unit
 		if not _is_hq(context, unit, actor):
 			continue
-		if network.has_trace(str(unit.get("hex", ""))):
+		if network.has_trace(str(unit.get("hex", "")), "wheel", unit):
 			if unit.has("hqCutSince"):
 				var cleared: Dictionary = unit.duplicate(true)
 				cleared.erase("hqCutSince")
@@ -82,7 +82,7 @@ static func forage_options(context: Dictionary) -> Array:
 		if hq.get("hqCutSince") != turn or hq.get("spearhead", false) or foraged_hqs.has(hq_id) \
 				or hq.get("disorganized", false):
 			continue
-		if not network.in_throw_range(hq_id, str(hq.get("hex", ""))):
+		if not network.in_throw_range(hq_id, str(hq.get("hex", "")), hq):
 			continue
 		var covered := [hq_id]
 		for raw_unit: Variant in units.values():
@@ -93,7 +93,7 @@ static func forage_options(context: Dictionary) -> Array:
 			if unit_id != hq_id and str(unit.get("side", "")) == actor and unit.get("combat", false) \
 					and str(unit.get("hex", "")) != "" and not unit.get("spearhead", false) \
 					and not decisions.has(str(unit.get("hex", ""))) and not forage_units.has(unit_id) \
-					and network.in_throw_range(hq_id, str(unit.get("hex", ""))):
+					and network.in_throw_range(hq_id, str(unit.get("hex", "")), unit):
 				covered.append(unit_id)
 		choices.append({"hqId": hq_id, "name": str(hq.get("name", hq_id)),
 			"hex": str(hq.get("hex", "")), "unitIds": covered})
@@ -310,7 +310,7 @@ static func assess(context: Dictionary) -> Array:
 				or hex == "" or int(unit.get("steps", 0)) <= 0:
 			continue
 		var id := str(unit.get("id", ""))
-		var trace: Array = network.trace(hex)
+		var trace: Array = network.trace(hex, "wheel", unit)
 		var source_ids: Array = []
 		if sources_cb.is_valid():
 			var found: Variant = sources_cb.call(unit, 1)
@@ -382,6 +382,7 @@ static func plan_eat(context: Dictionary, unit_ids: Array, source: String) -> Di
 	if unit_ids.is_empty():
 		return Result.failure(_code(context, "supply-eat-unit"), "请选择要供养的单位")
 	var network: Variant = _network(context, actor)
+	var always_cb := _callable(context, "alwaysInTrace")
 	var decisions: Dictionary = _dict(state.get("supplyDecisions", {}))
 	var forage_units: Dictionary = _dict(state.get("forageUnits", {}))
 	var fed_units: Dictionary = _dict(state.get("supplyFedUnits", {})).duplicate(true)
@@ -398,7 +399,9 @@ static func plan_eat(context: Dictionary, unit_ids: Array, source: String) -> Di
 		if str(decisions.get(hex, "")) == "cut" or str(decisions.get(hex, "")) == "fed" \
 				or forage_units.has(id) or fed_units.has(id):
 			return Result.failure(_code(context, "supply-eat-unit"), "该单位已处理过补给")
-		if network != null and not (network.trace(hex) as Array).is_empty():
+		if network != null and not (network.trace(hex, "wheel", unit) as Array).is_empty():
+			return Result.failure(_code(context, "supply-eat-trace"), "该单位已有补给线，无须吃地图")
+		if always_cb.is_valid() and bool(always_cb.call(unit)):
 			return Result.failure(_code(context, "supply-eat-trace"), "该单位已有补给线，无须吃地图")
 		batch_re += _unit_current_re(unit)
 		hexes[hex] = true
@@ -435,11 +438,17 @@ static func plan_eat(context: Dictionary, unit_ids: Array, source: String) -> Di
 		var hex := str(raw_hex)
 		var all_fed := true
 		for raw_unit: Variant in _stack(state, actor, hex):
-			var unit_id := str((raw_unit as Dictionary).get("id", ""))
-			if not fed_units.has(unit_id) and not forage_units.has(unit_id):
-				all_fed = false
-				break
-		if all_fed and (network == null or (network.trace(hex) as Array).is_empty()):
+			var other: Dictionary = raw_unit
+			var unit_id := str(other.get("id", ""))
+			if fed_units.has(unit_id) or forage_units.has(unit_id):
+				continue
+			if always_cb.is_valid() and bool(always_cb.call(other)):
+				continue
+			if network != null and not (network.trace(hex, "wheel", other) as Array).is_empty():
+				continue
+			all_fed = false
+			break
+		if all_fed:
 			next_decisions[hex] = "fed"
 	patch.stateSets = {"supplyFedUnits": fed_units, "supplyFedReBySource": fed_map,
 		"supplyDecisions": next_decisions}
@@ -459,14 +468,14 @@ static func groups(context: Dictionary) -> Array:
 	var stats_cb := _callable(context, "unitStats")
 	var sources_cb := _callable(context, "paymentSources")
 	var always_cb := _callable(context, "alwaysInTrace")
+	var network: Variant = _network(context, actor)
 	for raw_row: Variant in rows:
 		if not (raw_row is Dictionary):
 			continue
 		var row: Dictionary = raw_row
 		var hex := str(row.get("hex", ""))
 		row["decision"] = str(handled.get(hex, ""))
-		var trace: Array = _array(row.get("trace", []))
-		if not trace.is_empty() or str(row.decision) != "":
+		if str(row.decision) != "":
 			continue
 		var full_stack: Array = _stack(state, actor, hex).filter(
 			func(unit: Dictionary) -> bool:
@@ -475,18 +484,32 @@ static func groups(context: Dictionary) -> Array:
 		if full_stack.is_empty():
 			row["decision"] = "forage"
 			continue
-		var stack: Array = full_stack
-		if always_cb.is_valid():
-			stack = full_stack.filter(func(unit: Dictionary) -> bool: return not bool(always_cb.call(unit)))
+		var stack: Array = []
+		var traced_units := 0
+		var always_units := 0
+		for raw_unit: Variant in full_stack:
+			var unit: Dictionary = raw_unit
+			var traced := false
+			if network != null:
+				traced = not (network.trace(hex, "wheel", unit) as Array).is_empty()
+			if traced:
+				traced_units += 1
+				continue
+			if always_cb.is_valid() and bool(always_cb.call(unit)):
+				always_units += 1
+				continue
+			stack.append(unit)
 		if stack.is_empty():
-			row["trace"] = ["always"]
-			row["alwaysInTrace"] = true
+			if traced_units == 0 and always_units > 0:
+				row["trace"] = ["always"]
+				row["alwaysInTrace"] = true
 			row["needsSupply"] = false
 			continue
 		var equivalents := 0.0
 		var steps := 0
 		var rating := 0
-		for unit: Dictionary in stack:
+		for raw_unit: Variant in stack:
+			var unit: Dictionary = raw_unit
 			equivalents += _unit_current_re(unit)
 			steps += int(unit.get("steps", 0))
 			if stats_cb.is_valid():
@@ -626,15 +649,26 @@ static func plan_close(context: Dictionary) -> Dictionary:
 			return Result.failure(_code(context, "supply-pending"),
 				"请先处理 %s 的断补堆叠" % str((raw_row as Dictionary).get("hex", "")))
 	var patch := Support.base_patch()
+	var network: Variant = _network(context, actor)
+	var always_cb := _callable(context, "alwaysInTrace")
 	var forage_units: Dictionary = _dict(state.get("forageUnits", {}))
 	var fed_units: Dictionary = _dict(state.get("supplyFedUnits", {}))
 	for raw_row: Variant in rows:
 		if not (raw_row is Dictionary):
 			continue
 		var row: Dictionary = raw_row
-		for unit: Dictionary in _stack(state, actor, str(row.get("hex", ""))):
+		var hex := str(row.get("hex", ""))
+		var decision := str(row.get("decision", ""))
+		var row_always := _array(row.get("trace", [])).has("always")
+		for raw_unit: Variant in _stack(state, actor, hex):
+			var unit: Dictionary = raw_unit
 			var unit_id := str(unit.get("id", ""))
-			var out := _array(row.get("trace", [])).is_empty() and str(row.get("decision", "")) != "fed" \
+			var traced := row_always or bool(row.get("alwaysInTrace", false))
+			if not traced and always_cb.is_valid() and bool(always_cb.call(unit)):
+				traced = true
+			if not traced and network != null:
+				traced = not (network.trace(hex, "wheel", unit) as Array).is_empty()
+			var out := not traced and decision != "fed" \
 				and not forage_units.has(unit_id) and not fed_units.has(unit_id)
 			var updated: Dictionary = unit.duplicate(true)
 			updated["outOfSupply"] = out

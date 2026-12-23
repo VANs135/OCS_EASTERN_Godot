@@ -68,7 +68,11 @@ static func pontoon_edges(facts: Dictionary) -> Array:
 
 
 static func hq_may_supply(hq_nation: String, unit_nation: String) -> bool:
-	return hq_nation == "german" or (hq_nation == "hungarian" and unit_nation == "hungarian")
+	var hq := hq_nation.strip_edges().to_lower()
+	var unit := unit_nation.strip_edges().to_lower()
+	if hq in ["hungarian", "hun"]:
+		return unit in ["hungarian", "hun"]
+	return true
 
 
 static func ste_deployment(facts: Dictionary) -> bool:

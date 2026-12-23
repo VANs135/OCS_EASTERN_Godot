@@ -61,7 +61,8 @@ static func load_pack(scenario_id: String, linked_board := {}) -> Dictionary:
 	return Result.success(data)
 
 
-static func create(scenario_id: String, seed: float, linked_board := {}, series_options := {}) -> Dictionary:
+static func create(scenario_id: String, seed: float, linked_board := {}, series_options := {},
+		optional_rules: Array = []) -> Dictionary:
 	var loaded := load_pack(scenario_id, linked_board)
 	if not loaded.ok:
 		return loaded
@@ -69,6 +70,13 @@ static func create(scenario_id: String, seed: float, linked_board := {}, series_
 	var series := Series.resolve(data.scenario.seriesVersion, series_options, data.scenario.requiredSeriesRules)
 	if not series.ok:
 		return series
+	var scenario_options: Array = []
+	if series_options.get("jansenFuel", false) == true and not scenario_options.has("4.2"):
+		scenario_options.append("4.2")
+	for raw_rule: Variant in optional_rules:
+		var code := str(raw_rule)
+		if code == "4.2" and not scenario_options.has(code):
+			scenario_options.append(code)
 	var compiled := WorkRules.compile({
 		"layer": "scenario", "id": scenario_id, "rulePrefix": "TFB S" + scenario_id.substr(0, 2),
 		"codePrefix": "s%s:" % scenario_id.substr(0, 2), "provides": {"tfb.scenarioId": scenario_id},
@@ -113,6 +121,7 @@ static func create(scenario_id: String, seed: float, linked_board := {}, series_
 	## TFB 专规（Air Army HQ Marker）：固定印刷格自动落盘；写“任选/范围内”的留给玩家摆放。
 	var air_markers := _air_army_markers(data, scenario_id)
 	var opening := {"kind": "setup", "workId": "tfb", "scenarioId": scenario_id,
+		"optionalRules": scenario_options,
 		"turn": 1, "date": data.meta.start, "cursor": cursor,
 		"setupSide": data.meta.setup_order, "firstActor": Phase.conducted_by(cursor.phase, cursor.phasing),
 		"rng": partisans.value.rng, "units": units, "offMap": off_map,
@@ -175,14 +184,31 @@ static func _map_group(data: Dictionary, printed: String) -> String:
 	return str(sources.get(printed.left(1), "tfb"))
 
 
-## 剧本册 p.26：从算子池等概率无放回抽取，并按印刷位置设为活跃状态。
+## 剧本册 p.25–26 / 剧本 4 p.23：从算子池等概率无放回抽取，并按印刷位置放置。
+## 05 直接活跃；04 先面朝下放置，再逐枚掷 1D6，按 partisans_activate_on（4–6）决定是否翻面激活。
 static func _draw_partisans(data: Dictionary, units: Dictionary, rng: Dictionary) -> Dictionary:
 	var markers: Dictionary = data.setup.get("markers", {})
 	var pool: Array = markers.get("partisan_pool", [])
-	var sites: Array = markers.get("partisans_hexes", []) if markers.get("partisans_active", false) else []
+	var raw_active: Variant = markers.get("partisans_active", false)
+	var face_down: bool = markers.get("partisans_face_down", false) == true
+	var active_now := false
+	var sites: Array = []
+	if raw_active is Array:
+		active_now = true
+		sites = raw_active
+	elif raw_active == true:
+		active_now = true
+		sites = markers.get("partisans_hexes", [])
+	elif face_down and not pool.is_empty():
+		sites = markers.get("partisans_hexes", [])
+	if pool.is_empty():
+		sites = []
 	var draws := PoolDraw.draw_without_replacement(rng, pool, sites.size())
 	if not draws.ok:
 		return draws
+	var current_rng: Dictionary = draws.value.rng
+	var raw_activate: Variant = markers.get("partisans_activate_on", null)
+	var activate_on: Array = raw_activate if raw_activate is Array else [4, 5, 6]
 	for index in sites.size():
 		var draw: Dictionary = draws.value.draws[index]
 		var ref: String = draw.item
@@ -191,13 +217,26 @@ static func _draw_partisans(data: Dictionary, units: Dictionary, rng: Dictionary
 		if counter.is_empty() or not data.board.hexes.get(hex, {}).get("on_map", false):
 			return Result.failure("tfb:partisan-setup", "初设游击队缺少算子或图上格：%s %s" % [ref, sites[index]])
 		var id := "%s:partisan:%d" % [data.scenario.scenarioId, index + 1]
-		units[id] = {"id": id, "ref": ref, "definition": counter.definition.id,
+		var active: bool = active_now
+		var unit_record := {"id": id, "ref": ref, "definition": counter.definition.id,
 			"sourceWork": counter.sourceWork, "side": "soviet", "hex": hex,
-			"mapGroup": _map_group(data, sites[index]), "active": true,
+			"mapGroup": _map_group(data, sites[index]), "active": active,
 			"reduced": false, "organic": false}
+		if face_down:
+			var rolled := Rng.roll_die(current_rng)
+			if not rolled.ok:
+				return rolled
+			current_rng = rolled.value.rng
+			var die: int = int(rolled.value.value)
+			active = die in activate_on
+			unit_record["active"] = active
+			unit_record["activationDie"] = die
+			draw["activationDie"] = die
+		units[id] = unit_record
 		draw["hex"] = hex
 		draw["unitId"] = id
-	return draws
+		draw["active"] = active
+	return Result.success({"draws": draws.value.draws, "rng": current_rng, "remaining": draws.value.remaining})
 
 
 static func _place_aircraft(data: Dictionary, scenario_id: String) -> Dictionary:

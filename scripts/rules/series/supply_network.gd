@@ -37,6 +37,7 @@ var _throwing_by_hex: Variant = null
 var _coverage: Dictionary = {}
 var _hq_coverage: Variant = null
 var _front_reaches: Dictionary = {}
+var _hq_unit_allowed: Callable = Callable()
 
 
 func _init(board: Dictionary, state: Dictionary) -> void:
@@ -48,9 +49,16 @@ func _init(board: Dictionary, state: Dictionary) -> void:
 	_headquarters = state.get("headquarters", [])
 	_boundary_headquarters = state.get("boundaryHeadquarters", [])
 	_extenders = state.get("extenders", [])
+	_hq_unit_allowed = state.get("hqUnitAllowed", Callable())
 	_source_targets = TraceTargets.new(Callable(self, "_neighbors_of"))
 	_line_can = _board.get("roadCanTrace", Callable())
 	_rail_can = _board.get("railCanTrace", Callable())
+
+
+func _hq_supplies_unit(hq: Dictionary, unit: Dictionary) -> bool:
+	if unit.is_empty() or not _hq_unit_allowed.is_valid():
+		return true
+	return bool(_hq_unit_allowed.call(hq, unit))
 
 
 static func _set_of(values: Array) -> Dictionary:
@@ -356,7 +364,7 @@ func headquarters_in_range(hex: String) -> Array:
 	return result
 
 
-func trace(hex: String, mobility := "wheel") -> Array:
+func trace(hex: String, mobility := "wheel", unit: Dictionary = {}) -> Array:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return []
@@ -382,6 +390,8 @@ func trace(hex: String, mobility := "wheel") -> Array:
 				seen[source] = true
 				options.append({"kind": "direct", "from": hex, "source": source, "adjacent": step})
 	for hq: Dictionary in headquarters_in_range(hex):
+		if not _hq_supplies_unit(hq, unit):
+			continue
 		var extra := {}
 		if str(hq.get("id", "")) != "":
 			extra["headquarters"] = hq.id
@@ -437,10 +447,12 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 	_coverage[mobility] = direct
 
 
-func has_trace(hex: String, mobility := "wheel") -> bool:
+func has_trace(hex: String, mobility := "wheel", unit: Dictionary = {}) -> bool:
 	mobility = UnitModel.normalize_mobility(mobility)
 	if not eligible(hex):
 		return false
+	if not unit.is_empty() and _hq_unit_allowed.is_valid():
+		return not trace(hex, mobility, unit).is_empty()
 	var prepared: Variant = _coverage.get(mobility)
 	if prepared != null:
 		return prepared.has(hex)
@@ -542,7 +554,8 @@ func draw_mobility(unit_id: String, mobility: String) -> String:
 	return UnitModel.normalize_mobility(str(own.get("mobility", "wheel")))
 
 
-func can_use_dump(location: String, source: String, mobility := "wheel", unit_id := "") -> bool:
+func can_use_dump(location: String, source: String, mobility := "wheel", unit_id := "",
+		unit: Dictionary = {}) -> bool:
 	if not eligible(location) or not eligible(source):
 		return false
 	# 12.3a：直接拖取那一段按轮式 MP（或指挥部自己的投递距离类型）计距。
@@ -554,6 +567,8 @@ func can_use_dump(location: String, source: String, mobility := "wheel", unit_id
 	if can_draw(location, source, mobility, direct_hq) and _direct_front_allows(unit_id, location, source):
 		return true
 	for candidate: Dictionary in headquarters_in_range(location):
+		if not _hq_supplies_unit(candidate, unit):
+			continue
 		if not _front_allows(candidate, source):
 			continue
 		# 投送路径也要逐格判边界；只看 source/location 两个端点会漏掉绕出再绕回。
@@ -585,9 +600,11 @@ func can_draw_dump(location: String, source: String, mobility := "wheel", unit_i
 		and can_draw(location, source, mobility, direct_hq) and _direct_front_allows(unit_id, location, source)
 
 
-func can_use_dump_via(hq_id: String, location: String, source: String) -> bool:
+func can_use_dump_via(hq_id: String, location: String, source: String, unit: Dictionary = {}) -> bool:
 	var hq: Variant = _find_headquarter(hq_id)
 	if hq == null or not eligible(hq.hex) or not eligible(location) or not eligible(source):
+		return false
+	if not _hq_supplies_unit(hq, unit):
 		return false
 	if not _front_allows(hq, source) or not _front_allows(hq, location):
 		return false
@@ -596,9 +613,9 @@ func can_use_dump_via(hq_id: String, location: String, source: String) -> bool:
 
 ## 这里是 3.4a / 3.3b-C 的“印刷投送距离”，不是具象补给投送语义；
 ## Assigned HQ 的跨边界限制只在 draw/throw 的 can_use_dump* 路径处理。
-func in_throw_range(hq_id: String, location: String) -> bool:
+func in_throw_range(hq_id: String, location: String, unit: Dictionary = {}) -> bool:
 	var hq: Variant = _find_headquarter(hq_id)
-	if hq == null:
+	if hq == null or not _hq_supplies_unit(hq, unit):
 		return false
 	return _can_throw(hq, location)
 

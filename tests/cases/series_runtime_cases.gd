@@ -7,6 +7,8 @@ const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 const Overrun := preload("res://scripts/rules/series/overrun.gd")
+const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
+const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -16,6 +18,9 @@ static func run(ctx: Dictionary) -> void:
 	_tfb_partisan_activities(ctx.expect)
 	_tfb_partisan_rules_ext(ctx.expect)
 	_tfb_rear_area_rules(ctx.expect)
+	_tfb_allied_restrictions(ctx.expect)
+	_tfb_hungarian_hq_supply(ctx.expect)
+	_tfb_jansen(ctx.expect)
 	_tfb_alert_return(ctx.expect)
 	_tfb_air_army_markers(ctx.expect)
 	_tfb_air_flak(ctx.expect)
@@ -426,6 +431,84 @@ static func _tfb_supply_payment_bridge(expect: Callable, live_state: Dictionary)
 	expect.call(result.ok and after < before and str(decisions.get(str(chosen.get("hex", "")), "")) == "fed",
 		"TFB · 圈内补给堆按累计等价物扣 T 并记为已供养")
 	expect.call(not state.dumps[dump_id].has("id"), "TFB · 补给桥接不向原补给堆写入临时 id")
+
+
+static func _tfb_hungarian_hq_supply(expect: Callable) -> void:
+	var Tfb := preload("res://works/tfb/runtime/match.gd")
+	var SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
+	var opened: Dictionary = Tfb.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB · 匈牙利 HQ 补给限制可独立装配场景数据")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = {
+		"weather": {"ground": "freeze", "flight": "none", "ice": true},
+		"units": {}, "dumps": {"d1": {"side": "axis", "hex": "C37.23", "tokens": 4}},
+		"phase": "Supply",
+	}
+	var options: Dictionary = Tfb._supply_options(state, "axis", game)
+	var normalize: Callable = options.normalizeUnit
+	var hq: Dictionary = normalize.call("hq", {"side": "axis", "hex": "C37.22", "ref": "Hun HQ Ost Korps"})
+	hq["combat"] = false
+	var hu: Dictionary = normalize.call("hu", {"side": "axis", "hex": "C36.20", "ref": "Hun 11 Inf Div"})
+	hu["combat"] = true
+	var ge: Dictionary = normalize.call("ge", {"side": "axis", "hex": "C36.20", "ref": "Ge 3-3-3 拆分单位"})
+	ge["combat"] = true
+	state.units = {"hq": hq, "hu": hu, "ge": ge}
+	var network: Variant = options.networkFor.call("axis")
+	expect.call(not (network.trace("C36.20", "wheel", hu) as Array).is_empty()
+		and (network.trace("C36.20", "wheel", ge) as Array).is_empty()
+		and network.has_trace("C36.20", "wheel", hu)
+		and not network.has_trace("C36.20", "wheel", ge),
+		"TFB §2.3e/§2.5b · 匈牙利 HQ 只给匈牙利单位提供补给追溯，德军单位不能借其补给")
+	expect.call(network.in_throw_range("hq", "C36.20", hu)
+		and not network.in_throw_range("hq", "C36.20", ge),
+		"TFB §2.5b · 投送范围同样按 HQ 可补给国籍过滤")
+	var hu_pay: Array = options.paymentSources.call(hu, 1)
+	var ge_pay: Array = options.paymentSources.call(ge, 1)
+	expect.call(hu_pay.any(func(item: Dictionary) -> bool: return str(item.get("id", "")) == "d1")
+		and not ge_pay.any(func(item: Dictionary) -> bool: return str(item.get("id", "")) == "d1"),
+		"TFB §2.3e · 补给堆经匈牙利 HQ 付款时同样按国籍过滤")
+	var ctx: Dictionary = {
+		"state": state, "actor": "axis", "errorNamespace": "tfb",
+		"definitions": options.definitions,
+		"networkFor": options.networkFor, "paymentSources": options.paymentSources,
+		"alwaysInTrace": options.alwaysInTrace, "unitStats": options.unitStats,
+		"normalizeUnit": options.normalizeUnit,
+	}
+	var rows: Array = SupplyActions.groups(ctx)
+	var mixed: Dictionary = {}
+	for raw_row: Variant in rows:
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("hex", "")) == "C36.20":
+			mixed = raw_row
+	expect.call((mixed.get("unitIds", []) as Array) == ["ge"],
+		"通规补给分组 · 混合堆中受匈牙利 HQ 追溯的匈牙利单位不列入待处理，德军单位单独成组")
+	state["supplyDecisions"] = {"C36.20": "cut"}
+	var closed: Dictionary = SupplyActions.plan_close(ctx)
+	var upserts: Dictionary = closed.get("value", {}).get("patch", {}).get("unitUpserts", {})
+	expect.call(closed.get("ok", false) and upserts.has("ge") and upserts.has("hu")
+		and bool(upserts["hu"].get("outOfSupply", true)) == false
+		and bool(upserts["ge"].get("outOfSupply", false)) == true,
+		"通规补给收尾 · 按单位国籍判定断补，匈牙利单位不断补而德军单位断补")
+	state.erase("supplyDecisions")
+	state.units.erase("ge")
+	rows = SupplyActions.groups(ctx)
+	var still_pending := false
+	for raw_row: Variant in rows:
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("hex", "")) == "C36.20" \
+				and (raw_row as Dictionary).has("unitIds"):
+			still_pending = true
+	expect.call(not still_pending, "通规补给分组 · 纯匈牙利单位经匈牙利 HQ 追溯后不再生成待处理组")
+	# 通规燃料付款路径也要带单位身份过滤：德军不能借匈牙利 HQ 与补给站付 fuel-unit。
+	var FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
+	var std_ctx: Dictionary = Tfb._standard_context(state, "axis", game)
+	var ge_fuel_sources: Array = FuelActions.payment_sources(std_ctx, ge, 1, "fuel")
+	var hu_fuel_sources: Array = FuelActions.payment_sources(std_ctx, hu, 1, "fuel")
+	expect.call(not ge_fuel_sources.any(func(item: Variant) -> bool:
+		return item is Dictionary and str((item as Dictionary).get("id", "")) == "d1")
+		and hu_fuel_sources.any(func(item: Variant) -> bool:
+		return item is Dictionary and str((item as Dictionary).get("id", "")) == "d1"),
+		"通规燃料付款 · 德军不能经匈牙利 HQ 从补给站付油，匈牙利单位可以")
 
 
 static func _crimea(expect: Callable) -> void:
@@ -1882,6 +1965,121 @@ static func _tfb_rear_area_rules(expect: Callable) -> void:
 		"TFB §2.4h · 禁止后方区域单位参与突袭（普通单位不受限）")
 
 
+static func _tfb_allied_restrictions(expect: Callable) -> void:
+	var TfbMatch := preload("res://works/tfb/runtime/match.gd")
+	var Allies := preload("res://works/tfb/rules/allies.gd")
+	var opened: Dictionary = TfbMatch.open("05-partisan-army", 1977)
+	expect.call(opened.ok, "TFB §2.5 · 剧本 05 可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var bounds: Variant = game.runtime.get("bounds", {})
+	if bounds is Dictionary:
+		(bounds as Dictionary)["maxRow"] = 28
+	var state: Dictionary = game.record.state.duplicate(true)
+	state["kind"] = "playing"
+	state["cursor"] = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.MOVEMENT
+	state.cursor.phasing = "axis"
+	state["spent"] = {}
+	if not state.get("weather", null) is Dictionary:
+		state["weather"] = {}
+	state.weather["flight"] = "normal"
+	Turn.snapshot_origins(state)
+	var police_id := ""
+	var normal_id := ""
+	var sov_hq_id := ""
+	var sov_hq_hex := ""
+	for raw_uid: Variant in state.units:
+		var uid := str(raw_uid)
+		var unit: Dictionary = state.units[uid]
+		match str(unit.get("ref", "")):
+			"Hun 58 Police Rgt":
+				police_id = uid
+			"Ge Korpsabteilung E Div":
+				normal_id = uid
+		if sov_hq_id == "" and str(unit.get("side", "")) == "soviet" \
+				and bool(unit.get("combat", false)) and not bool(unit.get("attackCapable", false)):
+			sov_hq_id = uid
+			sov_hq_hex = str(unit.get("hex", ""))
+	expect.call(police_id != "" and normal_id != "" and sov_hq_id != "",
+		"TFB §2.5b · 剧本 05 含匈牙利单位、普通德军与非攻击型苏军战斗单位")
+	if police_id == "" or normal_id == "" or sov_hq_id == "":
+		return
+	var police: Dictionary = state.units[police_id]
+	var normal: Dictionary = state.units[normal_id]
+	normal["hex"] = "C38.26"
+	police["hex"] = "C38.26"
+	# §2.5b 邻接：苏军 HQ 非攻击型，后方区域规则原本不拦；匈牙利限制仍应拦。
+	state.units[sov_hq_id]["hex"] = "C38.28"
+	var board: Dictionary = TfbMatch._board(game)
+	expect.call(bool(board.entryRefusal.call(state, police, "C38.27")),
+		"TFB §2.5b · 匈牙利地面单位不得移近任意苏军战斗单位（含不可攻击 HQ）")
+	expect.call(not bool(board.entryRefusal.call(state, normal, "C38.27")),
+		"TFB §2.5b · 普通德军不受苏军 HQ 邻接限制")
+	# §2.5b 限制区：C38.28 位于 C 图 27 行以北。
+	state.units[sov_hq_id]["hex"] = sov_hq_hex
+	police["hex"] = "C38.27"
+	expect.call(bool(board.entryRefusal.call(state, police, "C38.28")),
+		"TFB §2.5b · 匈牙利地面单位不得进入 C 图 27 行以北限制区")
+	expect.call(not bool(board.entryRefusal.call(state, normal, "C38.28")),
+		"TFB §2.5b · 非匈牙利地面单位可进入限制区")
+	var blocked := TfbMatch.apply(state, "axis",
+		{"type": "move-ground", "unitId": police_id, "target": "C38.28"}, game)
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "move:destination",
+		"TFB §2.5b · move-ground 进入限制区被拒")
+	# §2.5a 立陶宛边境：初始化与激活接线。
+	var lith: Dictionary = {"id": "lith:test", "side": "axis", "hex": "A35.28",
+		"ref": "Lith 1 Border Rgt", "combat": true, "attackCapable": true, "mode": "combat"}
+	state.units["lith:test"] = lith
+	state["lithuanianSetup"] = {"lith:test": "A35.28"}
+	state["lithuanianActivation"] = {"all": false, "units": {}}
+	expect.call(bool(board.entryRefusal.call(state, lith, "A35.27")),
+		"TFB §2.5a · 未激活立陶宛边境团普通移动被拒")
+	state.units[sov_hq_id]["hex"] = "A33.28"
+	Allies.refresh_lithuanian_activation(state, game.data.board)
+	expect.call(Allies.lithuanian_activated(state, lith)
+		and not bool(board.entryRefusal.call(state, lith, "A35.27")),
+		"TFB §2.5a · 苏军进入 5 格内后立陶宛边境团可移动")
+	# §2.5b 匈牙利空军：基地与任务格均须在限制区内（巡逻区可越出）。
+	state.units.erase("lith:test")
+	var template := ""
+	for raw_plane: Variant in state.aircraft:
+		if str(state.aircraft[raw_plane].get("side", "")) == "axis":
+			template = str(raw_plane)
+			break
+	expect.call(template != "", "TFB §2.5b · 剧本 05 含轴心飞机模板")
+	if template == "":
+		return
+	var plane: Dictionary = state.aircraft[template].duplicate(true)
+	plane["id"] = "test:hun:air"
+	plane["ref"] = "Hun Bf.109G"
+	plane["definitionId"] = "Hun Bf.109G"
+	plane["hex"] = "D9.20"
+	plane["box"] = ""
+	plane["active"] = true
+	plane["steps"] = 1
+	plane["reduced"] = false
+	state.aircraft["test:hun:air"] = plane
+	var ctx: Dictionary = TfbMatch._standard_context(state, "axis", game)
+	var ok_facts: Variant = ctx.missionRefusal.call({"side": "axis", "kind": "barrage",
+		"aircraftIds": ["test:hun:air"], "target": "D10.20"})
+	expect.call(ok_facts == null, "TFB §2.5b · 匈牙利飞机基地与任务格均在限制区内可执行任务")
+	var bad_target: Variant = ctx.missionRefusal.call({"side": "axis", "kind": "barrage",
+		"aircraftIds": ["test:hun:air"], "target": "C38.20"})
+	expect.call(bad_target is Dictionary and str((bad_target as Dictionary).get("code", "")) == "tfb:hungarian-air",
+		"TFB §2.5b · 匈牙利飞机任务格在限制区外被拒")
+	state.aircraft["test:hun:air"]["hex"] = "C38.20"
+	var ctx_bad_base: Dictionary = TfbMatch._standard_context(state, "axis", game)
+	var bad_base: Variant = ctx_bad_base.missionRefusal.call({"side": "axis", "kind": "barrage",
+		"aircraftIds": ["test:hun:air"], "target": "D10.20"})
+	expect.call(bad_base is Dictionary and str((bad_base as Dictionary).get("code", "")) == "tfb:hungarian-air",
+		"TFB §2.5b · 匈牙利飞机基地位于限制区外被拒")
+	var refit: Variant = ctx_bad_base.missionRefusal.call({"side": "axis", "kind": "refit",
+		"aircraftIds": ["test:hun:air"], "target": ""})
+	expect.call(refit == null, "TFB §2.5b · 整备/拦截不受空军限制区约束")
+
+
 static func _tfb_partisan_victory(expect: Callable) -> void:
 	var TfbMatch := preload("res://works/tfb/runtime/match.gd")
 	var TfbProj := preload("res://works/tfb/view/series_projection.gd")
@@ -2346,6 +2544,123 @@ static func _standard_actions(expect: Callable) -> void:
 					{"type": "transport-unload", "unitId": tp_unit}, game)
 				expect.call(unload.ok and int(state.units[tp_unit].get("cargo", 0)) == 0,
 					"%s · 运输点卸载走通规动作 %s" % [str(item[3]), unload.get("errorMessage", "")])
+
+
+## TFB 4.2（可选）：勾选 4.2 后整编队只付 1T；仅战斗面、离敌相邻格的成员被加油，
+## 邻敌成员留给 12.5c 单枚法；加油后的成员不得经过/停在敌相邻格且每格至少 1 MP。
+static func _tfb_jansen(expect: Callable) -> void:
+	var adapter: GDScript = preload("res://works/tfb/runtime/match.gd")
+	var disabled_opened: Dictionary = adapter.open("05-partisan-army", 1977)
+	expect.call(disabled_opened.ok and not JansenFuel.enabled(disabled_opened.value.record.state),
+		"TFB 4.2 · 未勾选 4.2 时规则不启用")
+	var opened := Session.open("tfb", "05-partisan-army", 1977, {}, ["4.2"])
+	expect.call(opened.ok, "TFB 4.2 · 会话接受剧本选择页传入的 4.2 选项 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	expect.call(session.view().state.get("optionalRules", []) == ["4.2"]
+		and session.view().state.get("seriesRules", {}).get("options", {}).get("jansenFuel", false) == true,
+		"TFB 4.2 · 勾选 4.2 写入通规系列选项并保留对局旧字段")
+	_send(session, "confirm-setup")
+	_send(session, "orient-partisan-track", {"hex": "C38.17", "target": "C38.18"})
+	_send(session, "orient-partisan-track", {"hex": "C39.18", "target": "C39.19"})
+	_send(session, "confirm-setup")
+	_send(session, "complete-phase")
+	_send(session, "complete-phase")
+	var state: Dictionary = session._record.state
+	expect.call(str(session.view().phase) == Phase.MOVEMENT and str(session.view().actor) == "soviet",
+		"TFB 4.2 · 苏军移动阶段测试窗口")
+	var members: Array = []
+	for raw_id: Variant in state.units:
+		var piece: Dictionary = state.units[raw_id]
+		if str(piece.get("side", "")) == "soviet" and str(piece.get("formation", "")) == "6.Gd Cav" \
+				and piece.get("combat", false):
+			members.append(str(raw_id))
+	members.sort()
+	expect.call(members.size() == 5, "TFB 4.2 · 6.Gd Cav 五个战斗单位")
+	if members.size() != 5:
+		return
+	# 留一枚在 C39.17（邻敌 C38.19），其余移到后方安全格。
+	for index in range(1, members.size()):
+		var piece: Dictionary = state.units[members[index]]
+		piece["hex"] = "C44.16" if index <= 3 else "C45.16"
+	state.units[members[0]]["hex"] = "C39.17"
+	state.dumps["soviet:probe:jansen"] = {"hex": "C44.16", "location": "hex",
+		"side": "soviet", "tokens": 4}
+	var tracked_id := ""
+	for raw_id: Variant in members:
+		if str((state.units[raw_id] as Dictionary).get("mobility", "")) == "track":
+			tracked_id = str(raw_id)
+			break
+	expect.call(tracked_id != "", "TFB 4.2 · 6.Gd Cav 编入履带突击炮")
+	var before: Dictionary = session.view().standardOptions
+	var options: Array = before.get("jansenFuel", []) if before.get("jansenFuel") is Array else []
+	var row: Dictionary = {}
+	for raw_row: Variant in options:
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("formation", "")) == "6.Gd Cav":
+			row = raw_row
+			break
+	var source_ids: Array = []
+	if not row.is_empty():
+		for raw_source: Variant in row.get("sources", []):
+			if raw_source is Dictionary:
+				source_ids.append(str((raw_source as Dictionary).get("id", "")))
+	expect.call(not row.is_empty() and source_ids.has("soviet:probe:jansen"),
+		"TFB 4.2 · 标准选项列出 6.Gd Cav 的 1T 编队加油与可达补给站")
+	var game: Dictionary = session._game
+	var disabled_state: Dictionary = state.duplicate(true)
+	disabled_state.erase("optionalRules")
+	if disabled_state.get("seriesRules", {}) is Dictionary \
+			and (disabled_state.seriesRules as Dictionary).get("options", {}) is Dictionary:
+		(disabled_state.seriesRules.options as Dictionary)["jansenFuel"] = false
+	var denied: Dictionary = adapter.apply(disabled_state, "soviet",
+		{"type": "fuel-formation-jansen", "formation": "6.Gd Cav", "source": "soviet:probe:jansen"}, game)
+	expect.call(not denied.ok and str(denied.get("errorCode", "")) == "tfb:jansen-disabled",
+		"TFB 4.2 · 规则关闭时命令被拒绝")
+	var fueled: Dictionary = _send(session, "fuel-formation-jansen",
+		{"formation": "6.Gd Cav", "source": "soviet:probe:jansen"})
+	expect.call(fueled.ok, "TFB 4.2 · 6.Gd Cav 编队 1T 加油成功 %s" % fueled.get("errorMessage", ""))
+	if not fueled.ok:
+		return
+	state = session._record.state
+	expect.call(int(state.dumps["soviet:probe:jansen"].tokens) == 3,
+		"TFB 4.2 · 编队加油只扣 1T 而不是逐枚 4T")
+	expect.call(bool(state.units[tracked_id].get("fueled", false))
+		and JansenFuel.fueled_for(state, tracked_id)
+		and not bool(state.units[members[0]].get("fueled", false)),
+		"TFB 4.2 · 安全格成员被加油，邻敌成员未被覆盖")
+	var after_options: Dictionary = session.view().standardOptions
+	var remaining: Array = after_options.get("jansenFuel", []) if after_options.get("jansenFuel") is Array else []
+	expect.call(not remaining.any(func(item: Variant) -> bool:
+		return item is Dictionary and str((item as Dictionary).get("formation", "")) == "6.Gd Cav"),
+		"TFB 4.2 · 本阶段已加油的编队不再重复列出")
+	var again: Dictionary = _send(session, "fuel-formation-jansen",
+		{"formation": "6.Gd Cav", "source": "soviet:probe:jansen"})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "tfb:jansen-active",
+		"TFB 4.2 · 同一编队本阶段不能二次加油")
+	var board: Dictionary = adapter._board(game, state)
+	var tracked: Dictionary = state.units[tracked_id]
+	expect.call(bool(board.entryRefusal.call(state, tracked, "C41.16")),
+		"TFB 4.2 · Jansen 加油单位不得进入敌相邻格 C41.16")
+	var plain_state: Dictionary = state.duplicate(true)
+	plain_state["jansenFuel"] = []
+	var raw_cost: Variant = board.cost.call(plain_state, plain_state.units[tracked_id], "C43.30", "C44.29")
+	var jansen_cost: Variant = board.cost.call(state, tracked, "C43.30", "C44.29")
+	expect.call((raw_cost is int or raw_cost is float) and float(raw_cost) < 1.0,
+		"TFB 4.2 · 对照道路半 MP 边 C43.30→C44.29")
+	expect.call((jansen_cost is int or jansen_cost is float) and float(jansen_cost) >= 1.0,
+		"TFB 4.2 · Jansen 加油单位道路移动每格至少 1 MP")
+	expect.call(not Fuel.needs_fuel(state.units[tracked_id], "soviet", state),
+		"TFB 4.2 · 本阶段已加油单位不再需要付油")
+	var phase_before := str(state.cursor.get("phase", ""))
+	var advanced: Dictionary = _send(session, "complete-phase")
+	var next_state: Dictionary = session._record.state
+	expect.call(advanced.ok and str(next_state.cursor.get("phase", "")) != phase_before,
+		"TFB 4.2 · 移动阶段可正常交接（%s）" % advanced.get("errorMessage", ""))
+	var next_unit: Dictionary = next_state.units[tracked_id]
+	expect.call(next_unit.get("fueled") != true and not next_unit.has("fueledPhase")
+		and Fuel.needs_fuel(next_unit, "soviet", next_state),
+		"TFB 4.2 · 阶段交接清掉过期油戳，下一阶段重新需要加油")
 
 
 static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:

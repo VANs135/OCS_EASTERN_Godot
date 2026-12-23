@@ -35,4 +35,5 @@ static func build(context: Dictionary) -> RefCounted:
 		"unnegatedEnemyZoc": Zoc.unnegated(raw_zoc, Support.combat_hexes(state, side)),
 		"headquarters": context.get("headquarters", []),
 		"extenders": context.get("extenders", []),
+		"hqUnitAllowed": context.get("hqUnitAllowed", Callable()),
 	})

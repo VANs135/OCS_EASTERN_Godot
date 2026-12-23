@@ -1,0 +1,49 @@
+{
+ "weather": {"ground": "freeze", "flight": "limited", "ice": true},
+ "weatherByDate": {
+  "1944-03-29": {"ground": "freeze", "flight": "limited"},
+  "1944-04-01": {"ground": "freeze", "flight": "limited"},
+  "1944-04-05": {"ground": "mud", "flight": "limited"},
+  "1944-04-08": {"ground": "mud", "flight": "limited"},
+  "1944-04-12": {"ground": "mud", "flight": "limited"},
+  "1944-04-15": {"ground": "mud", "flight": "limited"},
+  "1944-04-19": {"ground": "mud", "flight": "limited"}
+ },
+ "turnDates": ["1944-03-29", "1944-04-01", "1944-04-05", "1944-04-08", "1944-04-12", "1944-04-15", "1944-04-19"],
+ "victoryMode": "festung-kovel",
+ "objectiveHexes": {"kovel": "C14.12", "lutsk": "C17.05", "chelm": "C2.14"},
+ "railLineHexes": [
+  "C1.15", "C2.14", "C3.14", "C4.14", "C5.14", "C6.14", "C7.14", "C8.14", "C9.14",
+  "C10.13", "C11.13", "C12.12", "C13.13", "C14.12", "C14.11", "C15.11", "C16.10",
+  "C16.9", "C16.8", "C17.8", "C17.7", "C17.6"
+ ],
+ "bugWestHexes": [
+  "C1.5", "C2.5", "C3.5", "C4.5", "C5.5", "C6.5", "C1.6", "C2.6", "C3.6", "C4.6", "C5.6",
+  "C1.7", "C2.7", "C3.7", "C4.7", "C5.7", "C1.8", "C2.8", "C3.8", "C4.8",
+  "C1.9", "C2.9", "C3.9", "C4.9", "C6.9", "C1.10", "C2.10", "C3.10", "C4.10", "C5.10",
+  "C1.11", "C2.11", "C3.11", "C4.11", "C5.11", "C1.12", "C2.12", "C3.12", "C4.12", "C5.12",
+  "C1.13", "C2.13", "C3.13", "C4.13", "C5.13", "C1.14", "C2.14", "C3.14", "C4.14", "C5.14",
+  "C1.15", "C2.15", "C3.15", "C4.15", "C1.16", "C2.16", "C3.16", "C4.16",
+  "C1.17", "C2.17", "C3.17", "C4.17", "C1.18", "C2.18", "C3.18", "C4.18", "C5.18",
+  "C1.19", "C2.19", "C3.19", "C4.19", "C1.20", "C2.20", "C3.20", "C4.20",
+  "C1.21", "C2.21", "C3.21", "C4.21", "C1.22", "C2.22", "C3.22", "C4.22", "C5.22",
+  "C1.23", "C2.23", "C3.23", "C4.23", "C5.23", "C6.23", "C1.24", "C2.24", "C3.24", "C4.24", "C5.24", "C6.24",
+  "C1.25", "C2.25", "C3.25", "C4.25", "C5.25", "C6.25", "C7.25", "C8.25",
+  "C1.26", "C2.26", "C3.26", "C4.26", "C5.26", "C6.26", "C7.26",
+  "C1.27", "C2.27", "C3.27", "C4.27", "C5.27", "C6.27", "C7.27"
+ ],
+ "bounds": {"panel": "C", "minCol": 1, "maxCol": 35, "minRow": 5, "maxRow": 27},
+ "frontHq": "Sov HQ 2nd Belo Front",
+ "frontAirArmy": "1st Air Army",
+ "postureDateLimit": "1944-03-01",
+ "frontPosture": "offensive",
+ "frontPostureTurns": 8,
+ "sovietArrival": {"sp": 2, "pax": 1},
+ "initialTokens": [],
+ "axisReinforcement": {"sp": 2, "alertDraws": 1},
+ "offMapAirBase": {"side": "soviet", "box": "soviet-offmap-air", "label": "苏军图外空军基地",
+  "distance": 40, "map": "C", "eastCol": 35, "minRow": 5, "maxRow": 27,
+  "freeRefit": true, "unlimited": true, "noAirCombat": true},
+ "barrageMarker": {"available": false},
+ "source": "TFB Scenario Book, Festung Kovel, pp. 22–25; player booklets turn dates"
+}

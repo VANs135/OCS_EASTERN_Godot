@@ -422,7 +422,7 @@ static func options(state: Dictionary, side: String, context: Dictionary) -> Dic
 			if not (raw_unit is Dictionary):
 				continue
 			var unit: Dictionary = raw_unit
-			if not Fuel.needs_fuel(unit, side):
+			if not Fuel.needs_fuel(unit, side, current):
 				continue
 			if eligible is Callable and (eligible as Callable).is_valid() \
 					and not bool((eligible as Callable).call(unit)):

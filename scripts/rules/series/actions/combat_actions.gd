@@ -255,7 +255,11 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	var modifier_state := {}
 	var extra_cb := _callable(context, "combatModifier")
 	if extra_cb.is_valid():
-		var extra: Variant = extra_cb.call(setup)
+		## 通规通用：把双方主位传给专规修正回调，回调无需自行猜测主位。
+		var modifier_setup := setup.duplicate(false)
+		modifier_setup["attackerLead"] = attacker_lead
+		modifier_setup["defenderLead"] = defender_lead
+		var extra: Variant = extra_cb.call(modifier_setup)
 		if extra is Dictionary:
 			var extra_row: Dictionary = extra
 			if extra_row.has("error"):

@@ -352,7 +352,7 @@ static func apply_code(context: Dictionary, code: String, target: String, enemy:
 ## 供炮击与空军轰炸共用；touched 收集被改动的单位 id。
 static func apply_code_to_work(work: Dictionary, code: String, target: String,
 		enemy: String, kind: String, hedgehog_level: int, has_spotter: bool,
-		touched: Dictionary) -> Dictionary:
+		touched: Dictionary, defer_losses := false) -> Dictionary:
 	var facts := {"kind": kind, "hedgehogLevel": hedgehog_level, "hasSpotter": has_spotter}
 	var parsed := BarrageResolution.outcome_code(code, facts)
 	if parsed.ok and bool(parsed.value.needsHalfDie):
@@ -368,8 +368,13 @@ static func apply_code_to_work(work: Dictionary, code: String, target: String,
 	var report: Dictionary = {"code": code, "stepLosses": 0, "dg": false, "destroyed": [], "outcome": outcome}
 	var remaining := int(outcome.get("stepLosses", 0))
 	if remaining > 0:
-		var auto := _auto_allocate(work, target, enemy, remaining, touched)
-		report.merge(auto, true)
+		if defer_losses:
+			var required := mini(remaining, available_target_steps(work, target, enemy))
+			report["awaitingAllocation"] = required > 0
+			report["lossRequired"] = required
+		else:
+			var auto := _auto_allocate(work, target, enemy, remaining, touched)
+			report.merge(auto, true)
 	if bool(outcome.get("dg", false)):
 		var units_map: Variant = work.get("units", {})
 		if units_map is Dictionary:

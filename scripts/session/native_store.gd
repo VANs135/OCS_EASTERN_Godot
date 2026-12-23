@@ -13,7 +13,8 @@ const MAX_SAFE_INTEGER := 9007199254740991
 const LOCK_SUFFIX := ".lock"
 const LOCK_STALE_SECONDS := 120
 const LEGACY_SERIES_RULES := {"version": "4.3", "implementationVersion": 1,
-	"options": {"proportionalLoss": false, "artilleryFactors": false, "supplyCaches": false}}
+	"options": {"proportionalLoss": false, "artilleryFactors": false, "jansenFuel": false,
+		"supplyCaches": false}}
 
 
 static func envelope(record: Dictionary, fingerprint: String, series_rules: Dictionary = LEGACY_SERIES_RULES) -> Dictionary:

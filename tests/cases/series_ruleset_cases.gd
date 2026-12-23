@@ -18,10 +18,11 @@ static func run(ctx: Dictionary) -> void:
 		expect.call(active.is_read_only() and active.bindings.is_read_only() and active.options.is_read_only(),
 			"开局后通规装配固定")
 		expect.call(active.options == {"proportionalLoss": false, "artilleryFactors": false,
-			"supplyCaches": false}, "已有声明和缺省选项均解析为禁用")
-	var enabled := SeriesRules.resolve("4.3", {"proportionalLoss": true, "artilleryFactors": true}, REQUIRED)
-	expect.call(enabled.ok and enabled.value.options.proportionalLoss and enabled.value.options.artilleryFactors,
-		"已接通的 21.2 / HR-7 可在装配时打开")
+			"jansenFuel": false, "supplyCaches": false}, "已有声明和缺省选项均解析为禁用")
+	var enabled := SeriesRules.resolve("4.3", {"proportionalLoss": true, "artilleryFactors": true,
+		"jansenFuel": true}, REQUIRED)
+	expect.call(enabled.ok and enabled.value.options.proportionalLoss and enabled.value.options.artilleryFactors
+		and enabled.value.options.jansenFuel, "已接通的 21.2 / HR-7 / 通规 4.2 可在装配时打开")
 	for declaration: Array in [
 		["4.2", {}, [], "series_rules_version"],
 		["4.3", [], [], "series_rules_declaration"],

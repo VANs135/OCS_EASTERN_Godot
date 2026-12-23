@@ -12,9 +12,13 @@ const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 
 
 ## 12.5a：战斗面 + 轮式/履带 MP + 本阶段未加油，才需要为移动付油。
-static func needs_fuel(unit: Dictionary, side: String) -> bool:
+## 传入 state 时按 `fueledPhase` 判阶段有效性；未传时沿用旧的两参调用口径。
+static func needs_fuel(unit: Dictionary, side: String, state: Dictionary = {}) -> bool:
+	var fueled: bool = unit.get("fueled") == true
+	if fueled and not state.is_empty():
+		fueled = has_phase_fuel(state, unit)
 	return unit.get("combat") == true and str(unit.get("side", "")) == side \
-		and UnitModel.is_fuel_mobility(unit.get("mobility", "")) and unit.get("fueled") != true
+		and UnitModel.is_fuel_mobility(unit.get("mobility", "")) and not fueled
 
 
 ## 12.5c(C)：无编队且印值 RE ≤ 1 的算子算独立单位。
@@ -65,6 +69,30 @@ static func has_phase_fuel(state: Dictionary, unit: Dictionary) -> bool:
 	if stamp == "":
 		return true
 	return stamp == phase_key(state)
+
+
+## 阶段交接时清掉已过期的单阶段油戳；无 `fueledPhase` 的批量油（12.5c-A/B）保持有效。
+static func clear_expired_phase_fuel(state: Dictionary) -> void:
+	var containers: Array = []
+	var direct: Variant = state.get("units")
+	if direct is Dictionary:
+		containers.append(direct)
+	var opening: Variant = state.get("opening")
+	if opening is Dictionary and (opening as Dictionary).get("units") is Dictionary:
+		containers.append((opening as Dictionary).get("units"))
+	for raw_container: Variant in containers:
+		var units: Dictionary = raw_container
+		for raw_id: Variant in units:
+			if not units[raw_id] is Dictionary:
+				continue
+			var unit: Dictionary = units[raw_id]
+			if unit.get("fueled") != true:
+				continue
+			if str(unit.get("fueledPhase", "")) == "":
+				continue
+			if not has_phase_fuel(state, unit):
+				unit.erase("fueled")
+				unit.erase("fueledPhase")
 
 
 ## 12.5c(A–B)：批量油只能在现行动作序列的移动段买（非解冻、无在结算战斗/轰炸）。

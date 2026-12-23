@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
 	if not linked.ok:
 		return
-	var counts := [702, 670, 233, 123, 46, 281, 124]
+	var counts := [702, 670, 233, 129, 46, 281, 124]
 	for entry: Dictionary in registry.value.document.scenarios:
 		var board: Dictionary = linked.value if entry.number == 6 else {}
 		var ready := Opening.create(entry.scenarioId, 1977, board)
@@ -31,9 +31,11 @@ static func run(ctx: Dictionary) -> void:
 		expect.call(state.units.size() == counts[entry.number - 1], "TFB 绑定真实盘面格和算子数量")
 		expect.call(state.aircraft.size() + state.airOffMap.size() + state.airPending.size()
 			== data.setup.get("air_units", []).size(), "TFB 三类飞机初设无重复或遗失")
+		var activation_dice: int = state.partisanDraws.filter(
+			func(draw: Dictionary) -> bool: return draw.has("activationDie")).size()
 		expect.call(state.cursor.phase == Phase.AIRCRAFT_REFIT and state.cursor.first == data.meta.first_player
 			and state.setupSide == data.meta.setup_order and state.rng.seed == Rng.create_rng_state(1977).seed
-			and state.rng.drawCount == state.partisanDraws.size(),
+			and state.rng.drawCount == state.partisanDraws.size() + activation_dice,
 			"TFB 开局采用通规阶段、剧本规定的先手和确定性随机数")
 		expect.call(ready.value.compiled.workId == "tfb" and ready.value.compiled.scenarioId == entry.scenarioId,
 			"装配同时保留 TFB 作品层和当前剧本层身份")
@@ -44,6 +46,13 @@ static func run(ctx: Dictionary) -> void:
 				var dates := Opening.arrivals_on(data, "1943-09-26", "soviet")
 				expect.call(not dates.is_empty() and dates[0].entries[0].ref == "Sov 65 Tk Bn",
 					"按正式日期和阵营读取印刷增援")
+			4:
+				expect.call(state.partisanDraws.size() == 6 and state.partisanPool.size() == 2
+					and state.partisanDraws.all(func(draw: Dictionary) -> bool:
+						return draw.has("activationDie") and draw.has("active"))
+					and state.units.size() == 129, "04 六枚游击队面朝下放置并逐枚掷骰定激活，两枚留池")
+				expect.call(state.airPending.size() == 20 and state.aircraft.is_empty()
+					and state.airOffMap.is_empty(), "04 二十架飞机待玩家放至本方任一空军基地")
 			5:
 				expect.call(Opening.arrivals_on(data, data.meta.start, "axis").is_empty(),
 					"05 没有增援，不套用战役到达表")

@@ -5,6 +5,8 @@
   "bounds": {"panel": "C", "minCol": 31, "maxCol": 48, "minRow": 13, "maxRow": 24},
   "initialControl": {"axis": ["C37.18"], "soviet": []},
   "frontHq": "Sov HQ 2nd Belo Front",
+  "frontAirArmy": "1st Air Army",
+  "postureDateLimit": "1944-03-01",
   "frontPosture": "offensive",
   "sovietArrival": {"sp": 2, "pax": 1},
   "initialTokens": [
@@ -12,5 +14,6 @@
     {"side": "axis", "hex": "C31.21", "tokens": 1}
   ],
   "source": "TFB Scenario Book, The Partisan Army, pp. 25–26",
+  "barrageMarker": {"available": false},
   "axisReinforcement": {"sp": 2, "alertDraws": 1}
 }

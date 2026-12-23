@@ -31,7 +31,8 @@ const Command := preload("res://works/crimea/rules/command.gd")
 const Kerch := preload("res://works/crimea/rules/kerch.gd")
 
 
-static func open(scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
+static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
+		_optional_rules: Array = []) -> Dictionary:
 	var opened := Opening.prepare(scenario_id, seed, series_options)
 	if not opened.ok:
 		return opened

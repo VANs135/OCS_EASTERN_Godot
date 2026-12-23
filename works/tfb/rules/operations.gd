@@ -25,8 +25,8 @@ static func mission_refusal(facts: Dictionary, linked_axis_command := false) -> 
 	if facts.get("fighterNight") == true and kind == "fighter-sweep":
 		return {"code": "tfb:night-sweep", "message": "夜间战斗机不能扫荡"}
 	if facts.get("nation") == "hungarian" and kind not in ["refit", "interception"] \
-			and (facts.get("baseInAllowedArea") != true or facts.get("targetInAllowedArea") != true):
-		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的空军基地与任务格均须在许可区"}
+			and (facts.get("baseInRestrictionArea") != true or facts.get("targetInRestrictionArea") != true):
+		return {"code": "tfb:hungarian-air", "message": "匈牙利飞机的空军基地与任务格均须在限制区内"}
 	if kind in COMMAND_MISSIONS:
 		if facts.has("commandDistance") and not (axis and linked_axis_command) \
 				and float(facts.get("commandDistance", INF)) > (60 if axis else 15):
@@ -82,6 +82,19 @@ static func garrison(facts: Dictionary) -> Dictionary:
 	return {"active": active, "hedgehog": 1 if active else 0, "flakDrm": 2 if active else 0,
 		"re": int(facts.get("steps", 0)) if active else 0, "canAttack": false,
 		"forceOptionLosses": active, "lastLoss": active, "eliminateOnEnemyEntry": not active}
+
+
+## TFB §2.4a：守方格中有 activated Garrison 时，全部 option 结果必须按 step loss 处理。
+static func garrison_option_override(defenders: Array, _chosen_id: String,
+		original_points: int) -> Variant:
+	var has_active := false
+	for raw: Variant in defenders:
+		if raw is Dictionary and (raw as Dictionary).get("garrisonActive", false) == true:
+			has_active = true
+			break
+	if not has_active:
+		return null
+	return {"losses": maxi(0, original_points), "retreat": 0, "ignoreBecauseAttackerRetreated": false}
 
 
 ## TFB §3.7c：tokens 为补给站 T 数（1 SP = 4T）；补给损失按整 SP 的 25% 向下取整。

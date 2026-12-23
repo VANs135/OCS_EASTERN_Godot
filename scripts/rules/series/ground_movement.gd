@@ -43,7 +43,7 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary,
 		return Result.failure("move:zocNegation", negation)
 	if Activity.movement_segment_closed(state):
 		return Result.failure("move:closed", "移动环节已经结束")
-	if Fuel.needs_fuel(unit, side) and not state.get("movementFreeFuel", false):
+	if Fuel.needs_fuel(unit, side, state) and not state.get("movementFreeFuel", false):
 		return Result.failure("move:fuel", "该机动单位须先供油")
 	var from: String = unit.hex
 	if not board.inPlay.call(from):
@@ -136,5 +136,7 @@ static func finish(state: Dictionary, side: String) -> Dictionary:
 	if not next.ok:
 		return next
 	state.cursor = next.value.cursor
+	state.cursor["turn"] = int(state.get("turn", 1))
 	state.erase("movementFreeFuel")
+	Fuel.clear_expired_phase_fuel(state)
 	return Result.success(state)

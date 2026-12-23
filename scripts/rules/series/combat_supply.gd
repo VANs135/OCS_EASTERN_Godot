@@ -133,7 +133,7 @@ static func defensive_supply_cost(units: Array) -> int:
 	var total_re := 0.0
 	var any := false
 	for unit: Dictionary in units:
-		if bool(unit.get("combatSupplyFree", false)):
+		if bool(unit.get("combatSupplyFree", false)) or bool(unit.get("defenseSupplyFree", false)):
 			continue
 		any = true
 		total_re += maxf(0.0, float(unit.get("currentRe", float(unit.get("printedRe", 0))
@@ -159,6 +159,8 @@ static func defense_options(state: Dictionary, ledger: RefCounted, defenders: Ar
 			return options
 		stack.append(unit)
 	var cost := defensive_supply_cost(stack)
+	if cost == 0:
+		return options
 	for id: String in defenders:
 		var unit: Dictionary = all_units[id]
 		var unit_cost: int = _defensive_cost([unit])

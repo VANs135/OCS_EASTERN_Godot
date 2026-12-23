@@ -161,14 +161,13 @@ func l2_view() -> Dictionary:
 	return session.l2_view()
 
 
-## 开局前勾选的可选规则：4.x 落 `opening.optionalRules`，21.2 / HR-7 落 `seriesOptions`。
-## 只有第三冬实现了这些条目，别的作品勾了也不注入，避免把未知选项塞给别作。
+## 开局前勾选的可选规则：21.2 / HR-7 / 4.2 属通规选项，所有作品都落 `seriesOptions`；
+## 4.2 同时保留在 `opening.optionalRules` 兼容旧状态读取，4.1 / 4.3 / 4.4 只在第三冬落开局状态。
 func _apply_start_options(parsed: Dictionary, request: Dictionary) -> void:
-	if str(parsed.get("workId", "third-winter")) != "third-winter":
-		return
 	var selected: Variant = request.get("optionalRules", [])
 	if not selected is Array:
 		return
+	var work_id := str(parsed.get("workId", "third-winter"))
 	var series: Dictionary = (parsed.get("seriesOptions", {}) as Dictionary).duplicate()
 	var opening: Dictionary = (parsed.get("opening", {}) as Dictionary).duplicate(true)
 	var rules: Array = []
@@ -179,11 +178,17 @@ func _apply_start_options(parsed: Dictionary, request: Dictionary) -> void:
 				series["proportionalLoss"] = true
 			"HR-7":
 				series["artilleryFactors"] = true
-			"4.1", "4.2", "4.3", "4.4":
-				rules.append(rule)
+			"4.2":
+				series["jansenFuel"] = true
+				if work_id == "third-winter":
+					rules.append(rule)
+			"4.1", "4.3", "4.4":
+				if work_id == "third-winter":
+					rules.append(rule)
 	parsed["seriesOptions"] = series
-	opening["optionalRules"] = rules
-	parsed["opening"] = opening
+	if work_id == "third-winter":
+		opening["optionalRules"] = rules
+		parsed["opening"] = opening
 
 
 ## 续档：信封里的规则选项就是本局锁定的选项，先写回 data 再做装配与比对。

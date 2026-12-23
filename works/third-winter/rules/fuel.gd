@@ -10,7 +10,7 @@ const Result := preload("res://scripts/core/result.gd")
 const SeriesFuel := preload("res://scripts/rules/series/fuel.gd")
 const SeriesHq := preload("res://scripts/rules/series/hq.gd")
 const SpPayment := preload("res://works/third-winter/rules/sp_payment.gd")
-const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
+const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 
 ## TTW 4.2（可选规则）：整编队 1T 加油。
 const TYPE_FORMATION_JANSEN := "fuel-formation-jansen"

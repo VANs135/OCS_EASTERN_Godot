@@ -203,6 +203,10 @@ static func _evaluate(context: Dictionary, raw_hex: String, side: String, operat
 	var state := Support.state_of(context)
 	var fort := fort_at(context, hex)
 	var level := int(fort.get("level", 0))
+	var lock_cb: Variant = context.get("fortLocked", null)
+	if lock_cb is Callable and (lock_cb as Callable).is_valid() \
+			and bool((lock_cb as Callable).call(hex, fort)):
+		return _fail("action:hedgehog-locked", "该格环形工事不可修建或降低")
 	var permanent := bool(fort.get("permanent", false)) or bool(fort.get("cannotReduce", false))
 	var owner := str(fort.get("side", ""))
 	var date := str(context.get("date", ""))
@@ -292,7 +296,13 @@ static func plan_work(context: Dictionary, raw_hex: String, operation: String) -
 	if next <= 0:
 		hedgehogs.erase(hex)
 	else:
-		hedgehogs[hex] = {"level": next, "side": side}
+		var kept: Dictionary = {}
+		var current_row: Variant = hedgehogs.get(hex, {})
+		if current_row is Dictionary:
+			kept = (current_row as Dictionary).duplicate(true)
+		kept["level"] = next
+		kept["side"] = side
+		hedgehogs[hex] = kept
 	(patch.stateSets as Dictionary)["hedgehogs"] = hedgehogs
 	var ledger: Dictionary = {}
 	var raw_ledger: Variant = state.get("hedgehogLedger", {})

@@ -16,7 +16,8 @@ var _adapter: GDScript
 var _game: Dictionary = {}
 
 
-static func open(work_id: String, scenario_id: String, seed: int, series_options: Dictionary = {}) -> Dictionary:
+static func open(work_id: String, scenario_id: String, seed: int, series_options: Dictionary = {},
+		optional_rules: Array = []) -> Dictionary:
 	if work_id == "smolensk":
 		return Smolensk.open(seed, scenario_id)
 	var adapter: GDScript
@@ -24,7 +25,10 @@ static func open(work_id: String, scenario_id: String, seed: int, series_options
 		"tfb": adapter = Tfb
 		"crimea": adapter = Crimea
 		_: return Result.failure("series:work", "该作品未登记此会话入口")
-	var opening: Dictionary = adapter.open(scenario_id, seed, series_options)
+	var merged: Dictionary = series_options.duplicate(true)
+	for key: Variant in series_options_from_rules(optional_rules):
+		merged[key] = true
+	var opening: Dictionary = adapter.open(scenario_id, seed, merged, optional_rules)
 	if not opening.ok:
 		return opening
 	var session: RefCounted = (load("res://scripts/session/series_session.gd") as GDScript).new()
@@ -40,7 +44,7 @@ func revision() -> int:
 	return _record.revision
 
 
-## 把选剧本页勾选的规则号转成通规系列可选规则字典；仅登记共享 v4.3 选项，本作专有规则号不在此转换。
+## 把选剧本页勾选的规则号转成通规系列可选规则字典；仅登记共享通规选项，本作专有规则号不在此转换。
 static func series_options_from_rules(rules: Array) -> Dictionary:
 	var options := {}
 	for raw: Variant in rules:
@@ -49,6 +53,8 @@ static func series_options_from_rules(rules: Array) -> Dictionary:
 				options["proportionalLoss"] = true
 			"HR-7":
 				options["artilleryFactors"] = true
+			"4.2":
+				options["jansenFuel"] = true
 	return options
 
 

@@ -67,6 +67,41 @@ static func partisan_army(objectives: Dictionary, facts: Dictionary) -> Dictiona
 	})
 
 
+## TFB Scenario Book p.22《Festung Kovel》终局计分：
+## 苏军占/最后通过 Kovel、Lutsk、Chelm 各 1 VP；双线铁路轴心控制 −1；
+## 剧本结束时 Bug 河以西有苏军 +1、无苏军 −1。
+static func festung_kovel(objectives: Dictionary, facts: Dictionary) -> Dictionary:
+	var raw_cities: Variant = facts.get("cities", {})
+	var cities: Dictionary = raw_cities if raw_cities is Dictionary else {}
+	var captured := {}
+	var city_vp := 0
+	for key: String in ["kovel", "lutsk", "chelm"]:
+		var held: bool = cities.get(key, false) == true
+		captured[key] = held
+		if held:
+			city_vp += 1
+	var rail_axis: bool = facts.get("railAxisControl", true) == true
+	var west: bool = facts.get("sovietWestOfBug", false) == true
+	var score := city_vp - (1 if rail_axis else 0) + (1 if west else -1)
+	var band := _scenario_band(objectives, float(score))
+	if band.is_empty():
+		return Result.failure("tfb:victory-band", "剧本目标缺少终局分数段")
+	return Result.success({
+		"winner": str(band.get("winner", "draw")),
+		"level": str(band.get("level", "draw")),
+		"label": str(band.get("label", "")),
+		"sovietVP": float(score),
+		"axisVP": 0.0,
+		"netVP": float(score),
+		"facts": {
+			"cities": captured,
+			"cityVP": city_vp,
+			"railAxisControl": rail_axis,
+			"sovietWestOfBug": west,
+		},
+	})
+
+
 static func _scenario_band(objectives: Dictionary, net: float) -> Dictionary:
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
 	var raw_bands: Variant = terminal.get("bands", [])

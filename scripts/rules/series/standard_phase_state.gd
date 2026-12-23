@@ -6,6 +6,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
+const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 
 ## 把扁平状态同步成动作规划器读取的 phase/phasing/actor 镜像字段。
@@ -76,6 +77,8 @@ static func _clear_phase_flags(state: Dictionary, turn_end: bool) -> void:
 	## 20.0a/20.0d：拆分/吸收窗口只属于当前阶段，阶段交接必须关闭，不能残留到下一阶段。
 	state.erase("breakdownWindow")
 	state.erase("supplySummary")
+	## §12.5c-C：单枚/编队油只在本阶段有效，交接后清掉过期阶段戳（保留无戳批量油）。
+	Fuel.clear_expired_phase_fuel(state)
 	if not turn_end:
 		return
 	state["turnStartOrigins"] = {}

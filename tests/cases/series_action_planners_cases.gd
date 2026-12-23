@@ -34,17 +34,24 @@ const Rng := preload("res://scripts/core/rng.gd")
 
 class FakeNetwork:
 	var traced: Dictionary = {}
+	var unit_traced: Dictionary = {}
 	var throws: Dictionary = {}
 	var connect_ok: Dictionary = {}
 
-	func has_trace(hex: String) -> bool:
+	func has_trace(hex: String, _mobility: String = "wheel", unit: Dictionary = {}) -> bool:
+		var unit_id := str(unit.get("id", ""))
+		if unit_id != "" and unit_traced.has(unit_id):
+			return bool(unit_traced[unit_id])
 		return bool(traced.get(hex, false))
 
-	func in_throw_range(hq_id: String, hex: String) -> bool:
+	func in_throw_range(hq_id: String, hex: String, _unit: Dictionary = {}) -> bool:
 		var row: Dictionary = throws.get(hq_id, {})
 		return bool(row.get(hex, false))
 
-	func trace(hex: String) -> Array:
+	func trace(hex: String, _mobility: String = "wheel", unit: Dictionary = {}) -> Array:
+		var unit_id := str(unit.get("id", ""))
+		if unit_id != "" and unit_traced.has(unit_id):
+			return ["SRC", hex] if bool(unit_traced[unit_id]) else []
 		return ["SRC", hex] if traced.get(hex, false) else []
 
 	func can_connect_extender(link: Dictionary) -> bool:
@@ -917,6 +924,32 @@ static func _supply(expect: Callable, compare: Callable) -> void:
 			"通规动作 · 有补给线单位不标记断补")
 	compare.call(JSON.stringify(close_state) == JSON.stringify(close_before), true,
 		"通规动作 · 补给收口规划不直接修改对局状态")
+	var always_state := state.duplicate(true)
+	always_state.units["always1"] = {"id": "always1", "definitionId": "inf", "name": "Always",
+		"side": "axis", "hex": "B", "combat": true, "steps": 1, "stepsLost": 0, "printedRe": 1.0}
+	always_state["supplyDecisions"] = {"B": "cut"}
+	var always_net := FakeNetwork.new()
+	always_net.traced = {"A": true, "B": true}
+	always_net.unit_traced = {"inf1": false, "always1": false}
+	var always_context := _supply_context(always_state, always_net)
+	always_context["alwaysInTrace"] = func(unit: Dictionary) -> bool:
+		return str(unit.get("id", "")) == "always1"
+	var always_closed := SupplyActions.plan_close(always_context)
+	expect.call(always_closed.ok, "通规动作 · 含恒追溯单位的堆叠可收口")
+	if always_closed.ok:
+		var upserts: Dictionary = always_closed.value.patch.unitUpserts
+		compare.call(bool(upserts.always1.outOfSupply), false,
+			"通规动作 · 混合堆中恒追溯单位收口不得标记断补")
+		compare.call(bool(upserts.inf1.outOfSupply), true,
+			"通规动作 · 混合堆中普通断补单位收口仍标记断补")
+	var always_eat_state := state.duplicate(true)
+	always_eat_state.units["always1"] = always_state.units.always1.duplicate(true)
+	var always_eat_context := _supply_context(always_eat_state, always_net)
+	always_eat_context["alwaysInTrace"] = always_context["alwaysInTrace"]
+	var always_eaten := SupplyActions.plan_eat(always_eat_context, ["always1"], "d1")
+	expect.call(not always_eaten.ok \
+			and str(always_eaten.get("errorCode", "")).ends_with("supply-eat-trace"),
+		"通规动作 · 恒追溯单位不得吃地图供养")
 
 
 static func _supply_phase_state() -> Dictionary:

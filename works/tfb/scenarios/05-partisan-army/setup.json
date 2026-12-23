@@ -624,6 +624,9 @@
    "Gorodok": "C41.17",
    "Pinsk": "C31.21"
   },
+  "active_garrisons": [
+   "C41.17"
+  ],
   "partisan_tracks": [
    {
     "hex": "C38.17",

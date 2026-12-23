@@ -13,7 +13,7 @@ const Campaign := preload("res://works/third-winter/rules/campaign.gd")
 const CampaignFuel := preload("res://works/third-winter/rules/campaign_fuel.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
-const JansenFuel := preload("res://works/third-winter/rules/jansen_fuel.gd")
+const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 const TerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const Fuel := preload("res://works/third-winter/rules/fuel.gd")
 const DnieperView := preload("res://scripts/view/dnieper_view.gd")
@@ -75,7 +75,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not JansenFuel.recipients_of(mixed, "soviet", plan.formation).has(str(plan.members[0])),
 		"移动面成员不参与 4.2 整编队油")
 
-	# 第一条：任一成员与敌方任何单位相邻时整笔被拒（这里用一支后方编队人为制造相邻）。
+	# 第一条：整编队同格且该格与敌方单位相邻时，编队无安全成员，整笔被拒。
 	var adjacent_plan := _adjacency_case(data, record.state, plan)
 	expect.call(adjacent_plan.get("ok", false), "能构造出邻敌的编队场景")
 	if adjacent_plan.get("ok", false):
@@ -87,7 +87,7 @@ static func run(ctx: Dictionary) -> void:
 				"action": {"type": "fuel-campaign-formation", "formation": str(adjacent_plan.formation),
 					"sourceKey": str(adjacent_plan.source)}}, data)
 		expect.call(not blocked.ok and blocked.errorCode == "jansen_enemy_adjacent",
-			"与敌方单位相邻时整编队油被拒（实 %s）" % str(blocked.get("errorCode", "")))
+			"整编队全部成员邻敌时拒绝（实 %s）" % str(blocked.get("errorCode", "")))
 
 	# 第一条在移动层：敌相邻格即使不是敌方战斗单位，Jansen 单位也不能进。
 	var leap := _step_into_enemy_side(record.state, plan, data)

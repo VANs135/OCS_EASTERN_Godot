@@ -9,6 +9,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Result := preload("res://scripts/core/result.gd")
 const SupplyActions := preload("res://scripts/rules/series/actions/supply_actions.gd")
+const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 const PHASE_KEYS := ["supplyDecisions", "supplyFedUnits", "supplyFedReBySource",
 	"supplyRecoveryDone", "supplyRecovery", "forageUnits", "foragedHqs", "pending"]
@@ -92,6 +93,7 @@ static func finish(state: Dictionary, side: String, options: Dictionary) -> Dict
 	state.cursor = next.value.cursor
 	state.cursor["turn"] = state.turn
 	state.erase("supplySummary")
+	Fuel.clear_expired_phase_fuel(state)
 	return Result.success(state)
 
 

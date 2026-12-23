@@ -121,6 +121,36 @@ static func _tfb(expect: Callable, compare: Callable) -> void:
 		var value := str(row.get("value", ""))
 		return not ["true", "false", "ground", "flight", "ice", "freeze", "none"].has(value)),
 		"TFB 天气行不显示原始键值")
+	var tfb_forts: Array = projected.modules.fortification.get("entries", [])
+	var found_inactive := false
+	for row: Dictionary in tfb_forts:
+		if not str(row.get("label", "")).contains("Pinsk") or not str(row.get("label", "")).contains("未激活"):
+			continue
+		var opts: Array = row.get("options", [])
+		if opts.is_empty():
+			continue
+		var opt: Dictionary = opts[0]
+		var act: Dictionary = opt.get("action", {})
+		if str(act.get("type", "")) == "activate-garrison":
+			found_inactive = true
+	expect.call(found_inactive, "TFB 05 未激活 Pinsk 守备队投影激活按钮")
+	var opened4: Dictionary = TfbMatch.open("04-festung-kovel", 11)
+	expect.call(opened4.ok, "TFB 04 会话可打开")
+	if opened4.ok:
+		var projected4: Dictionary = TfbProj.project({}, opened4.value.record.state)
+		_expect_project(expect, compare, "tfb", TfbProj.build_profile(), projected4,
+			["front_posture", "fortification", "replacement", "rail", "logistics", "offmap_air",
+				"weather_victory", "reserve_box"])
+		var forts4: Array = projected4.modules.fortification.get("entries", [])
+		var found_active := false
+		for row: Dictionary in forts4:
+			if str(row.get("label", "")).contains("Pinsk") and str(row.get("label", "")).contains("已激活"):
+				found_active = true
+		expect.call(found_active, "TFB 04 Pinsk 守备队投影为已激活")
+		var fronts4: Array = projected4.modules.front_posture.get("fronts", [])
+		expect.call(not fronts4.is_empty() and str((fronts4[0] as Dictionary).get("postureLabel", "")) == "进攻"
+			and int((fronts4[0] as Dictionary).get("turnsInPosture", -1)) == 8,
+			"TFB 04 方面军投影为进攻姿态第 8 回合")
 
 
 static func _crimea(expect: Callable, compare: Callable) -> void:
@@ -169,6 +199,21 @@ static func _options(expect: Callable, compare: Callable) -> void:
 	compare.call(options.get("proportionalLoss", false), true, "21.2 映射比例损失")
 	compare.call(options.get("artilleryFactors", false), true, "HR-7 映射炮兵因子")
 	expect.call(not options.has("4.1"), "作品专有规则号不注入共享系列选项")
+	var jansen: Dictionary = Session.series_options_from_rules(["4.2"])
+	compare.call(jansen.get("jansenFuel", false), true, "4.2 映射通规 Jansen 选项")
+	var Bridge := preload("res://scripts/session/native_bridge.gd")
+	var bridge: Variant = Bridge.new()
+	var tfb_parsed := {"workId": "tfb", "seriesOptions": {}, "opening": {}}
+	bridge._apply_start_options(tfb_parsed, {"optionalRules": ["4.2", "4.1"]})
+	expect.call(tfb_parsed.seriesOptions.get("jansenFuel", false) == true
+		and not tfb_parsed.opening.has("optionalRules"),
+		"通规 Jansen 选项经原生桥写入 seriesOptions，非第三冬不落作品专有 opening 规则")
+	var ttw_parsed := {"workId": "third-winter", "seriesOptions": {}, "opening": {}}
+	bridge._apply_start_options(ttw_parsed, {"optionalRules": ["4.2", "4.1"]})
+	expect.call(ttw_parsed.seriesOptions.get("jansenFuel", false) == true
+		and (ttw_parsed.opening.get("optionalRules", []) as Array).has("4.2")
+		and (ttw_parsed.opening.get("optionalRules", []) as Array).has("4.1"),
+		"第三冬同时保留 seriesOptions 与旧 opening.optionalRules")
 	var opened: Dictionary = TfbMatch.open("05-partisan-army", 11, options)
 	expect.call(opened.ok, "TFB 带系列可选规则可打开")
 	if opened.ok:
