@@ -77,6 +77,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_resolution(expect, compare)
 	_air_refit(expect, compare)
 	_barrage(expect, compare)
+	_barrage_common_sources(expect, compare)
 	_standard_phase_options(expect, compare)
 	_barrage_advanced(expect, compare)
 	_air_mission_execute(expect, compare)
@@ -2006,6 +2007,19 @@ static func _standard_phase_options(expect: Callable, compare: Callable) -> void
 				and str(raw_entry.get("target", "")) == "B":
 			combined = true
 	expect.call(combined, "通规动作 · 同目标格多门可用炮兵合并为合击候选")
+	var split_context := context.duplicate()
+	split_context["paymentSources"] = func(unit: Dictionary, _tokens: int, _purpose: String) -> Array:
+		return [{"id": "src-%s" % str(unit.get("id", "")), "side": "axis", "tokens": 6}]
+	var split_options := StandardPhaseActions.options(state, "axis", split_context)
+	var split_combined := false
+	for raw_entry: Variant in split_options.barrages:
+		if raw_entry is Dictionary and (raw_entry.get("unitIds", []) as Array).size() == 2 \
+				and (raw_entry.unitIds as Array).has("art") and (raw_entry.unitIds as Array).has("art2") \
+				and str(raw_entry.get("target", "")) == "B":
+			split_combined = true
+	expect.call(not split_combined, "通规动作 · 各炮兵无共同补给源时不列合击候选")
+	expect.call(_standard_row_exists(split_options.barrages, "unitId", "art2", "B"),
+		"通规动作 · 无共同补给源时单门炮击候选仍保留")
 	compare.call((combat_options.overruns as Array).size(), 0, "通规动作 · 战斗阶段不出突袭候选")
 	compare.call((combat_options.flips as Array).size(), 0, "通规动作 · 战斗阶段不出翻面候选")
 	state["phase"] = "exploitation"
@@ -2111,6 +2125,78 @@ static func _barrage(expect: Callable, compare: Callable) -> void:
 				"通规动作 · DG 落到目标格战斗单位")
 		compare.call(JSON.stringify(context.state) == JSON.stringify(snapshot), true,
 			"通规动作 · 轰炸结果码规划不直接修改对局状态")
+
+
+static func _barrage_common_sources(expect: Callable, compare: Callable) -> void:
+	var state := _base_state()
+	state["phase"] = "combat"
+	state["phasing"] = "axis"
+	state["rng"] = Rng.create_rng_state(7)
+	state["barraged"] = {}
+	state["spent"] = {}
+	state["deadPile"] = []
+	state["units"] = {
+		"artA": {"id": "artA", "side": "axis", "kind": "ground", "hex": "A",
+			"combat": true, "steps": 2, "name": "Artillery A"},
+		"artB": {"id": "artB", "side": "axis", "kind": "ground", "hex": "C",
+			"combat": true, "steps": 2, "name": "Artillery B"},
+		"enemy": {"id": "enemy", "side": "soviet", "kind": "ground", "hex": "B",
+			"combat": true, "steps": 2, "stepsLost": 0, "printedRe": 2.0,
+			"formation": "A", "name": "Rifle"},
+	}
+	var grid: Array = []
+	for _row in range(11):
+		grid.append(["1", "1"])
+	var table := {"columns": ["1-3", "4+"], "cost": [0, 1], "grid": grid}
+	var context := _context(state)
+	context["unitStats"] = func(_unit: Dictionary) -> Dictionary:
+		return {"range": 2, "barrage": 4.0}
+	context["fortLevel"] = func(_hex: String) -> int: return 0
+	context["barrageTable"] = func(_id: String) -> Dictionary: return table
+	context["barrageStackRefusal"] = func(_details: Dictionary) -> Variant: return null
+	context["paymentSources"] = func(unit: Dictionary, _amount: int, _purpose: String) -> Array:
+		if str(unit.get("id", "")) == "artA":
+			return [{"id": "d1", "side": "axis", "tokens": 6}]
+		if str(unit.get("id", "")) == "artB":
+			return [{"id": "d2", "side": "axis", "tokens": 6}]
+		return []
+	var disjoint := BarrageActions.preview(context, ["artA", "artB"], "B")
+	expect.call(disjoint.ok, "通规动作 · 无共同补给源时合击预览仍可计算强度")
+	if disjoint.ok:
+		compare.call((disjoint.value.sources as Array).size(), 0,
+			"通规动作 · 合击预览的可用来源须取各炮兵交集")
+	var refused := BarrageActions.fire(context, ["artA", "artB"], "B", "d1")
+	expect.call(not refused.ok and str(refused.errorCode) == "series:barrage-supply",
+		"通规动作 · 无共同补给源时不得用任一单门炮兵来源开火")
+	context["paymentSources"] = func(unit: Dictionary, _amount: int, _purpose: String) -> Array:
+		if str(unit.get("id", "")) == "artA":
+			return [{"id": "d1", "side": "axis", "tokens": 6}]
+		if str(unit.get("id", "")) == "artB":
+			return [{"id": "d1", "side": "axis", "tokens": 6},
+				{"id": "d2", "side": "axis", "tokens": 6}]
+		return []
+	var shared := BarrageActions.preview(context, ["artA", "artB"], "B")
+	expect.call(shared.ok, "通规动作 · 存在共同补给源时合击预览成功")
+	if shared.ok:
+		var sources: Array = shared.value.sources
+		compare.call(sources.size(), 1, "通规动作 · 合击只列出各炮兵共同可用的来源")
+		compare.call(str((sources[0] as Dictionary).get("id", "")), "d1",
+			"通规动作 · 合击来源取交集后的唯一来源")
+	var wrong := BarrageActions.fire(context, ["artA", "artB"], "B", "d2")
+	expect.call(not wrong.ok and str(wrong.errorCode) == "series:barrage-supply",
+		"通规动作 · 合击不得使用仅第二门炮兵可用的来源")
+	var before := state.duplicate(true)
+	var fired := BarrageActions.fire(context, ["artA", "artB"], "B", "d1")
+	expect.call(fired.ok, "通规动作 · 多门炮兵可共用同一补给源开火")
+	if fired.ok:
+		compare.call(str(fired.value.report.get("source", "")), "d1", "通规动作 · 合击记录共同来源")
+		var patch: Dictionary = fired.value.patch
+		var dump_upserts: Dictionary = patch.get("dumpUpserts", {}) \
+			if patch.get("dumpUpserts", {}) is Dictionary else {}
+		compare.call(int((dump_upserts.get("d1", {}) as Dictionary).get("tokens", -1)), 5,
+			"通规动作 · 合击从共同来源扣费")
+	compare.call(JSON.stringify(state) == JSON.stringify(before), true,
+		"通规动作 · 合击执行不直接修改对局状态")
 
 
 static func _barrage_advanced(expect: Callable, compare: Callable) -> void:

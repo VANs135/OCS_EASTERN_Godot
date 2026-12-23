@@ -662,6 +662,10 @@ static func _barrage_options(ctx: Dictionary, side: String) -> Array:
 		if not combined.ok:
 			continue
 		var value: Dictionary = combined.value
+		var combined_sources: Variant = value.get("sources", [])
+		if int(value.get("cost", 0)) > 0 \
+				and (not (combined_sources is Array) or (combined_sources as Array).is_empty()):
+			continue
 		out.append({"unitId": str(battery_ids[0]), "unitIds": battery_ids, "target": target,
 			"label": "%d 门炮兵合击 → %s · 强度 %s · %dT" % [battery_ids.size(),
 				_target_label(targets, target), _show_amount(value.get("strength", 0)),

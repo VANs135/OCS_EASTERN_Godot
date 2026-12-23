@@ -60,9 +60,7 @@ static func preview(context: Dictionary, unit_ids: Array, target: String, option
 			return Result.failure(_code(context, "barrage-table"), "设施轰炸表缺少对应列")
 		var fcosts: Array = _array(ftable.get("cost", []))
 		var fcost := int(fcosts[fcol]) if fcol < fcosts.size() else 0
-		var firing: Dictionary = Support.unit_by_id(state, str(unit_ids[0]))
-		var sources := _payment_sources(context, firing, fcost).filter(
-			func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("side", side)) == side)
+		var sources := _common_sources(context, state, unit_ids, fcost, side)
 		return Result.success({
 			"target": target, "targetKind": target_kind, "batteries": unit_ids.duplicate(),
 			"batteryPlan": battery_plan.value.get("batteries", []), "strength": strength,
@@ -108,9 +106,7 @@ static func preview(context: Dictionary, unit_ids: Array, target: String, option
 		_array(table.get("columns", [])).size() - 1)
 	var costs: Array = _array(table.get("cost", []))
 	var cost := int(costs[initial_column]) if initial_column < costs.size() else 0
-	var firing: Dictionary = Support.unit_by_id(state, str(unit_ids[0]))
-	var sources := _payment_sources(context, firing, cost).filter(
-		func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("side", side)) == side)
+	var sources := _common_sources(context, state, unit_ids, cost, side)
 	return Result.success({
 		"target": target, "targetKind": target_kind, "batteries": unit_ids.duplicate(),
 		"batteryPlan": battery_plan.value.get("batteries", []), "strength": strength,
@@ -216,7 +212,8 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 		work["supplyCaches"] = caches
 	var paid: Variant = Result.success("")
 	if remaining_cost > 0:
-		paid = pay_work(context, work, remaining_cost, target, str(unit_ids[0]), source_id, touched)
+		paid = pay_work(context, work, remaining_cost, target, str(unit_ids[0]), source_id,
+			touched, unit_ids)
 		if not paid.ok:
 			return paid
 	var paid_summary := {
@@ -669,16 +666,21 @@ static func _has_friendly_hq(state: Dictionary, side: String) -> bool:
 
 
 static func pay_work(context: Dictionary, work: Dictionary, cost: int, target_hex: String,
-		firing_unit_id: String, source_id: String, touched: Dictionary) -> Dictionary:
+		firing_unit_id: String, source_id: String, touched: Dictionary,
+		unit_ids: Array = []) -> Dictionary:
 	if cost <= 0:
 		return Result.success("")
 	var actor_side := str(context.get("actor", work.get("phasing", "")))
-	var payer := {"id": "", "hex": target_hex, "side": actor_side, "formation": ""}
 	var units: Dictionary = _dict(work.get("units", {}))
-	if firing_unit_id != "" and units.has(firing_unit_id) and units[firing_unit_id] is Dictionary:
-		payer = units[firing_unit_id]
-	var sources := _payment_sources(context, payer, cost).filter(
-		func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("side", actor_side)) == actor_side)
+	var sources: Array = []
+	if not unit_ids.is_empty():
+		sources = _common_sources(context, work, unit_ids, cost, actor_side)
+	else:
+		var payer := {"id": "", "hex": target_hex, "side": actor_side, "formation": ""}
+		if firing_unit_id != "" and units.has(firing_unit_id) and units[firing_unit_id] is Dictionary:
+			payer = units[firing_unit_id]
+		sources = _payment_sources(context, payer, cost).filter(
+			func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("side", actor_side)) == actor_side)
 	if sources.is_empty():
 		return Result.failure(_code(context, "barrage-supply"), "没有可支付轰炸费用的补给来源")
 	var chosen := ""
@@ -753,6 +755,30 @@ static func _payment_sources(context: Dictionary, unit: Dictionary, amount: int)
 		return []
 	var rows: Variant = cb.call(unit, amount, "barrage")
 	return rows if rows is Array else []
+
+
+## §10.1b A：多门炮兵合击的补给须来自同一 HQ，或无 HQ 时同一补给站；取所有参战炮兵可用来源的交集。
+static func _common_sources(context: Dictionary, state: Dictionary, unit_ids: Array, cost: int,
+		side: String) -> Array:
+	var common: Array = []
+	for index: int in range(unit_ids.size()):
+		var unit := Support.unit_by_id(state, str(unit_ids[index]))
+		if unit.is_empty():
+			return []
+		var rows: Array = _payment_sources(context, unit, cost).filter(
+			func(entry: Variant) -> bool:
+				return entry is Dictionary and str((entry as Dictionary).get("side", side)) == side)
+		if index == 0:
+			common = rows
+		else:
+			var allowed := {}
+			for entry: Dictionary in rows:
+				allowed[str(entry.get("id", ""))] = true
+			common = common.filter(func(entry: Variant) -> bool:
+				return entry is Dictionary and allowed.has(str((entry as Dictionary).get("id", ""))))
+		if common.is_empty():
+			return []
+	return common
 
 
 static func _callable(context: Dictionary, key: String) -> Callable:
