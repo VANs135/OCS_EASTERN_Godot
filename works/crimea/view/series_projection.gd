@@ -7,6 +7,8 @@ const Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Profile := preload("res://works/crimea/view/ui_profile.gd")
 const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
+const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
+const MapData := preload("res://works/crimea/data/map_data.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 
@@ -164,6 +166,18 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 					options.append({"label": "掷补给表",
 						"action": {"type": "roll-supply"},
 						"tooltip": "2D6 查辅助卡当前时期补给表"})
+					if actor == "axis":
+						var period := Tables.period_for_date(str(state.get("date", "")))
+						var limit := Tables.constanta_limit("axis", period)
+						for amount in range(1, limit + 1):
+							options.append({"label": "掷补给表（Constanta %dT）" % amount,
+								"action": {"type": "roll-supply", "constantaTokens": amount},
+								"tooltip": "将 %dT 放入 Constanta Box，其余按补给表落点" % amount})
+					elif actor == "soviet":
+						for hex: String in _soviet_front_hq_hexes(state):
+							options.append({"label": "掷补给表（→%s）" % hex,
+								"action": {"type": "roll-supply", "hex": hex},
+								"tooltip": "将补给表所得放入方面军 HQ 格 %s" % hex})
 				if not repl_rec is Dictionary:
 					options.append({"label": "掷补员表",
 						"action": {"type": "roll-replacements"},
@@ -338,6 +352,29 @@ static func _rebuild_destination_text(state: Dictionary, side: String) -> String
 					return str(unit.get("hex", ""))
 		return "Novorossiysk Box"
 	return "处于追溯补给的 HQ 格"
+
+
+static func _soviet_front_hq_hexes(state: Dictionary) -> Array:
+	var seen := {}
+	var raw_units: Variant = state.get("units", {})
+	if raw_units is Dictionary:
+		for raw: Variant in (raw_units as Dictionary).values():
+			if not raw is Dictionary:
+				continue
+			var unit: Dictionary = raw
+			if str(unit.get("side", "")) != "soviet":
+				continue
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if hex.is_empty():
+				continue
+			if unit.has("steps") and int(unit.get("steps", 0)) <= 0:
+				continue
+			if not Rebuild.is_front_hq(_unit_profile(unit)):
+				continue
+			seen[hex] = true
+	var out: Array = seen.keys()
+	out.sort()
+	return out
 
 
 static func _dead_profile(entry: Dictionary) -> Dictionary:

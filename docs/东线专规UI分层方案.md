@@ -531,3 +531,12 @@ UiView.modules.<module_id>:
   - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步 Eq/Special 重建口径与剩余缺口。
   - 用例与验证：`tests/cases/series_runtime_cases.gd` 的 `_crimea_04_rebuild` 追加 Eq/Special 规则与运行回归（AR 读取、装备营需 Eq、无 Eq/低 AR 拒绝且不改状态、L3 投影按钮与 tooltip、Eq(4) 重建并消耗不扣 Pax、Special 目标识别、缺 Special 拒绝、Special 重建炮兵营落 Novorossiysk Box、结束增援阶段清掉未用 Eq/Special 而 Pax 留存）；`series_runtime_cases` 485/485 通过，其余受影响回归与八项门禁随后复核。
   - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 未接入（当前仅 04 June–July 1942 列启用，Eq 为合成/后续剧本路径）；补给表的 Constanta Box 2T 与苏军方面军 HQ 选择仍仅动作参数支持（L2 按钮未单独给选项）；盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态。
+
+- 2026-12-24：克里米亚 04 补给表 Constanta Box 与苏军方面军 HQ 落点 L3 选项（作品层专规 + 克里米亚 L3 投影）：
+  - 规则依据：克里米亚专规 2.1b（1941-42 轴心补给/增援所得 SP 至多 2T 可置 Constanta Box；苏军补给按辅助卡与 04 Playbook 入 Novorossiysk Box 或在场方面军 HQ 格）与辅助卡 Supply 表。
+  - 规则模块：`works/crimea/rules/reinforcement_tables.gd` 新增 `constanta_limit(side, period)`：轴心 1941-42 两个时期列上限 2T，苏军与 1943-44 列当前返回 0（All SP→Constanta 尚未接入）。
+  - 运行层：`works/crimea/runtime/match.gd::_roll_supply` 使用 `Tables.constanta_limit` 校验 `constantaTokens`（含整数校验），拒绝苏军或越界选择且不消耗随机数，不再允许非轴心阵营把补给误放入 Constanta Box。
+  - L3 投影：`works/crimea/view/series_projection.gd` 在补员窗掷补给表处为轴心输出 `掷补给表` 与 `掷补给表（Constanta 1T/2T）` 三个选项（按 `constanta_limit` 生成）；为苏军按 `state.units` 中在场方面军 HQ 格输出 `掷补给表（→格号）` 选项（`MapData.normalize_hex`、去重排序、跳过 steps<=0），动作携带 `constantaTokens` 或 `hex`；共享通规/L2 UI 未改。
+  - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步补给表落点选项口径。
+  - 用例与验证：`tests/cases/series_runtime_cases.gd` 的 `_crimea_04_tables` 追加 `constanta_limit` 断言、轴心 L3 三个补给表选项（0/1/2T）断言、苏军在场方面军 HQ 落点按钮与真实掷骰落入该 HQ 格而不进 Novorossiysk Box 断言、苏军请求 Constanta Box 被拒且不耗随机数断言；`series_runtime_cases` 489/489，连同 `series_l2_eastern_works_cases`(84)、`series_l2_ui_cases`(59)、`crimea_data_cases`(61)、`crimea_rules_cases`(83) 共 776/776 通过，八项门禁与 `git diff --check` 复核通过。
+  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 未接入；盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态。

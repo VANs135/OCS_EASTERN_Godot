@@ -26,6 +26,13 @@ static func period_for_date(date: String) -> String:
 	return ""
 
 
+## 2.1b：1941-42 轴心补给表所得 SP 至多 2T 可放 Constanta Box；1943-44 的 All SP→Constanta 尚未接入。
+static func constanta_limit(side: String, period: String) -> int:
+	if side == "axis" and period in [PERIOD_SEP_4142, PERIOD_JUN_JUL_42]:
+		return 2
+	return 0
+
+
 ## 1.10a：返回本次 2D6 补员结果。special 按未修正骰值 11-12 追加（Replacement 表脚注）。
 static func replacement(side: String, period: String, total: int, unmodified_total: int) -> Dictionary:
 	var out := {"pax": 0, "eq": [], "air": 0, "alert": 0, "special": 0}

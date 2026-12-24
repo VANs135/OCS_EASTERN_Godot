@@ -1814,9 +1814,13 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 	var period := Tables.period_for_date(str(state.get("date", "")))
 	if period.is_empty():
 		return Result.failure("crimea:supply-period", "当前日期没有可用补给表列")
+	var constanta_limit := Tables.constanta_limit(side, period)
 	var raw_constanta: Variant = action.get("constantaTokens", 0)
-	if not raw_constanta is int or int(raw_constanta) < 0 or int(raw_constanta) > 2:
-		return Result.failure("crimea:supply-constanta", "Constanta Box 最多可放 2T")
+	if not (raw_constanta is int or raw_constanta is float) \
+			or float(raw_constanta) != float(int(raw_constanta)) \
+			or int(raw_constanta) < 0 or int(raw_constanta) > constanta_limit:
+		return Result.failure("crimea:supply-constanta",
+			"Constanta Box 最多可放 %dT" % constanta_limit)
 	var constanta := int(raw_constanta)
 	var dest := _supply_table_destination(state, game, side, action)
 	if not dest.ok:
