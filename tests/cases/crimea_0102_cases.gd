@@ -10,6 +10,8 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -19,6 +21,8 @@ static func run(ctx: Dictionary) -> void:
 	_victory_02_cases(expect)
 	_flow_01_cases(expect)
 	_flow_02_cases(expect)
+	_fort_control_cases(expect)
+	_flow_07_setup_cases(expect)
 	_0507_runtime_cases(expect)
 
 
@@ -258,3 +262,80 @@ static func _0507_runtime_cases(expect: Callable) -> void:
 		"sp": int(state.openingSupply.get(actor, 0))}, game)
 	expect.call(placed.ok and int(state.openingSupply.get(actor, 0)) == 0,
 		"07 %s 可按合并后的开局补给池一次性落位（不需 initialSupplyPlacement 键也不报错）" % actor)
+
+
+## §13.3h + 01/02 剧本 VP：地面战斗单位普通移动进入非聚落海防工事格（11.04）同样换手并计入 VP 台账。
+static func _fort_control_cases(expect: Callable) -> void:
+	for row: Array in [["01-rite-of-passage", 0, 4], ["02-tiger-by-the-tail", 13, 14]]:
+		var scenario := str(row[0])
+		var opened := Match.open(scenario, 7)
+		expect.call(opened.ok, "%s 可装配（非聚落海防工事格换手）" % scenario)
+		if not opened.ok:
+			continue
+		var game: Dictionary = opened.value
+		var state: Dictionary = game.record.state
+		var mover := ""
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("side", "")) == "axis" and bool(unit.get("attackCapable", false)):
+				mover = str(raw_id)
+				break
+		expect.call(mover != "", "%s 可取轴心地面战斗单位" % scenario)
+		if mover == "":
+			continue
+		var board := Match._board(game, state)
+		expect.call(board.settlement.call("11.04") and not board.settlement.call("12.03"),
+			"%s settlement 记账格含非聚落工事格 11.04、不含普通地形 12.03" % scenario)
+		state["kind"] = "playing"
+		state["turn"] = 1
+		state["spent"] = {}
+		state.cursor = Phase.player_turn_start("axis")
+		state.cursor.phase = Phase.MOVEMENT
+		StandardPhaseState.sync_cursor(state)
+		state.units[mover]["hex"] = "12.03"
+		state.units[mover]["location"] = {"kind": "hex", "hex": "12.03"}
+		state.units[mover]["mode"] = "move"
+		expect.call(int(Victory.vp_ledger(state, game).axis) == int(row[1]),
+			"%s 移动前轴心 VP 台账 %d" % [scenario, int(row[1])])
+		var moved := Match.apply(state, "axis",
+			{"type": "move-ground", "unitId": mover, "target": "F11.04"}, game)
+		expect.call(moved.ok and str(state.units[mover].get("hex", "")) == "11.04",
+			"%s 轴心战斗单位可普通移动进入 F11.04 %s" % [scenario, moved.get("errorMessage", "")])
+		expect.call(str((state.get("control", {}) as Dictionary).get("11.04", "")) == "axis",
+			"%s 进入非聚落海防工事格 11.04 即换手为轴心（§13.3h）" % scenario)
+		expect.call(int(Victory.vp_ledger(state, game).axis) == int(row[2]),
+			"%s 工事格换手后轴心 VP 台账计入该格（%d）" % [scenario, int(row[2])])
+
+
+## 07「解放攻势」：In any hex 的待布设地面单位（location.kind=choice）由本方任选图上可占据格落位。
+static func _flow_07_setup_cases(expect: Callable) -> void:
+	var opened := Session.open("crimea", "07-liberation-offensive", 7)
+	expect.call(opened.ok, "07 会话可进入初设")
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var start: Dictionary = session.view().state
+	var side := str(session.view().actor)
+	var choices: Array = []
+	for raw_id: Variant in start.pendingPlacements:
+		var piece: Dictionary = start.pendingPlacements[raw_id]
+		var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+		if str(piece.get("side", "")) == side and str(piece.get("group", "")) == "units" \
+				and str(loc.get("kind", "")) == "choice":
+			choices.append(str(raw_id))
+	expect.call(choices.size() >= 2, "07 %s 待布设含 choice 任意格地面单位 %d 个" % [side, choices.size()])
+	if choices.size() < 2:
+		return
+	var blocked := _send(session, {"type": "place-opening-unit", "unitId": choices[0], "hex": "10.05"})
+	expect.call(str(blocked.get("errorCode", "")) == "setup:unit-hex",
+		"07 choice 落位拒绝海面（Blocked）格 F10.05")
+	var occupied := str(start.units[choices[0]].get("hex", "")) if start.units.has(choices[0]) else ""
+	expect.call(occupied == "" and bool((session.view().state.pendingPlacements as Dictionary).has(choices[0])),
+		"07 被拒的 choice 落位不消耗待布设条目")
+	var placed := _send(session, {"type": "place-opening-unit", "unitId": choices[0], "hex": "12.03"})
+	var now: Dictionary = session.view().state
+	var placed_unit: Dictionary = now.units.get(choices[0], {})
+	expect.call(placed.ok and str(placed_unit.get("hex", "")) == "12.03"
+		and str(placed_unit.get("location", {}).get("kind", "")) == "hex"
+		and not (now.pendingPlacements as Dictionary).has(choices[0]),
+		"07 choice 单位可落任意图上格 F12.03 并转入在场单位")

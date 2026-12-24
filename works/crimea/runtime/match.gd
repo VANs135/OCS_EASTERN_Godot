@@ -70,17 +70,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
 	## §13.3h：开局控制权按印刷初设的双方地面战斗单位前沿推导（可被 runtime 显式控制覆盖）。
-	## 除聚落格（可卸车节点）外，剧本 VP 来源的港口格与海防工事格同样记账（终局 VP 台账要查）。
-	var tracked := _detrainable_hexes(game.map)
-	for raw_hex: Variant in state.hedgehogs:
-		var hedge_hex := MapData.normalize_hex(str(raw_hex))
-		if hedge_hex != "" and not tracked.has(hedge_hex):
-			tracked.append(hedge_hex)
-	for vp_hex: Variant in Victory.vp_hexes(game):
-		if not tracked.has(str(vp_hex)):
-			tracked.append(str(vp_hex))
+	## 记账格＝可卸车聚落格 + 开局环形工事格 + 剧本 VP 来源格（港口 / 海防工事）；终局 VP 台账要查。
 	state["control"] = HexControl.seed(game.map, _controlling_units(state.units),
-		tracked, _initial_control(game))
+		_tracked_control_hexes(game, state), _initial_control(game))
 	var breakdown := _initial_breakdown(game)
 	state["breakdownPool"] = breakdown.pool
 	state["breakdownTemplates"] = breakdown.templates
@@ -140,7 +132,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _rebuild_dead_unit(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
-			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase,
+			MapData.normalize_hex(str(action.get("target", ""))), _board(game, state), phase,
 			_standard_context(state, side, game))
 		if not planned.ok:
 			return planned
@@ -161,7 +153,7 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 
 
 static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
-	return Movement.plan(state, side, id, _board(game))
+	return Movement.plan(state, side, id, _board(game, state))
 
 
 static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
@@ -363,6 +355,25 @@ static func _initial_control(game: Dictionary) -> Dictionary:
 	return explicit
 
 
+## §13.3h：本剧本记账控制权的格——可卸车聚落格、开局在场环形工事格、剧本 VP 来源格（港口 / 海防工事候选）。
+## 开局推导（open）、普通移动易手（board.settlement）与进入换手（_claim_detrainable）共用这一份判据。
+static func _tracked_control_hexes(game: Dictionary, state: Dictionary) -> Array:
+	var tracked: Array = []
+	for raw_hex: Variant in _detrainable_hexes(game.map):
+		if not tracked.has(str(raw_hex)):
+			tracked.append(str(raw_hex))
+	for vp_hex: Variant in Victory.vp_hexes(game):
+		if not tracked.has(str(vp_hex)):
+			tracked.append(str(vp_hex))
+	var hedgehogs: Variant = state.get("hedgehogs", {})
+	if hedgehogs is Dictionary:
+		for raw_hex: Variant in (hedgehogs as Dictionary):
+			var hedge_hex := MapData.normalize_hex(str(raw_hex))
+			if hedge_hex != "" and not tracked.has(hedge_hex):
+				tracked.append(hedge_hex)
+	return tracked
+
+
 static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictionary, hex: String) -> void:
 	if not bool(unit.get("combat", false)):
 		return
@@ -373,8 +384,8 @@ static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictio
 	var control: Variant = state.get("control", {})
 	if not control is Dictionary:
 		control = {}
-	## §13.3h：敌方战斗单位进入某格即易手——结算格＝可卸车聚落格与本剧本 VP 记账格（港口 / 海防工事）。
-	if not _detrainable_hex(game.map, key) and not (control as Dictionary).has(key):
+	## §13.3h：敌方战斗单位进入某格即易手——记账格与开局 seed / 普通移动 settlement 同源。
+	if not _tracked_control_hexes(game, state).has(key) and not (control as Dictionary).has(key):
 		return
 	if str((control as Dictionary).get(key, "")) != side:
 		(control as Dictionary)[key] = side
@@ -395,12 +406,15 @@ static func _in_ground_bounds(game: Dictionary, cell: Dictionary) -> bool:
 	return true
 
 
-static func _board(game: Dictionary) -> Dictionary:
+## 盘面契约：`settlement` 是 L1 普通移动（ground_move_actions）判断换手的回调；
+## §13.3h 记账格（_tracked_control_hexes）与开局 seed / _claim_detrainable 同源，不限于可卸车聚落格。
+static func _board(game: Dictionary, state: Dictionary = {}) -> Dictionary:
+	var tracked := _tracked_control_hexes(game, state)
 	return {"neighbors": game.map.neighbors,
 		"inPlay": func(hex: String) -> bool:
 			return _in_ground_bounds(game, MapData.hex_at(game.map, hex)),
 		"settlement": func(hex: String) -> bool:
-			return _detrainable_hex(game.map, hex),
+			return tracked.has(MapData.normalize_hex(hex)),
 		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
 			return Terrain.dry_movement_cost(game.map, from, to, unit.mobility)}
 
@@ -431,7 +445,7 @@ static func _setup(state: Dictionary, side: String, action: Dictionary, game: Di
 	return Result.failure("crimea:setup-action", "当前初设不支持该操作")
 
 
-## 剧本初设的「在指定格 N 格内」（`location.kind == "within"`）：由本方玩家在范围内选格落位。
+## 剧本初设的自由落位：`location.kind == "within"`（在锚点 N 格内选格）与 `"choice"`（任意格，如 In any hex）。
 static func _place_pending_unit(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	var id := str(action.get("unitId", ""))
 	var piece: Dictionary = state.pendingPlacements.get(id, {})
@@ -439,17 +453,21 @@ static func _place_pending_unit(state: Dictionary, side: String, action: Diction
 		return Result.failure("setup:unit", "请选择本方待布设的地面单位")
 	var location: Variant = piece.get("location", {})
 	var loc: Dictionary = location if location is Dictionary else {}
-	if str(loc.get("kind", "")) != "within":
-		return Result.failure("setup:unit-range", "该单位不是范围布设单位")
+	var kind := str(loc.get("kind", ""))
+	if kind != "within" and kind != "choice":
+		return Result.failure("setup:unit-placement", "该单位不是自由或范围布设单位")
 	var anchor := MapData.normalize_hex(str(loc.get("anchor", "")))
 	var radius := int(loc.get("radius", 0))
+	if kind == "within" and (anchor == "" or radius <= 0):
+		return Result.failure("setup:unit-range", "该单位缺少范围布设锚点")
 	var target := MapData.normalize_hex(str(action.get("hex", "")))
-	if anchor == "" or radius <= 0 or target == "" or not _in_ground_bounds(game, MapData.hex_at(game.map, target)):
+	if target == "" or not _in_ground_bounds(game, MapData.hex_at(game.map, target)):
 		return Result.failure("setup:unit-hex", "请选择可占据的图上格")
-	if _hex_distance(game.map, anchor, target) > radius:
+	if kind == "within" and _hex_distance(game.map, anchor, target) > radius:
 		return Result.failure("setup:unit-range", "布设格须在 %s %d 格内" % [anchor, radius])
 	state.pendingPlacements.erase(id)
 	piece["hex"] = target
+	piece["location"] = {"kind": "hex", "hex": target}
 	state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
 	return Result.success(state)
 

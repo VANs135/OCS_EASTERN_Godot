@@ -232,7 +232,11 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 	var aircraft: Array = pending.filter(
 		func(piece: Dictionary) -> bool: return str(piece.get("group", "")) == "air")
 	var ground: Array = pending.filter(
-		func(piece: Dictionary) -> bool: return str(piece.get("group", "")) == "units")
+		func(piece: Dictionary) -> bool:
+			if str(piece.get("group", "")) != "units":
+				return false
+			var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+			return str(loc.get("kind", "")) in ["within", "choice"])
 	if not aircraft.is_empty():
 		var airbases: Dictionary = state.get("openingAirbases", {})
 		var bases: Array = airbases.keys().filter(
@@ -247,6 +251,8 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 		var ids: Array = ground.map(func(piece: Dictionary) -> String: return str(piece.get("id", "")))
 		var labels: Array = ground.map(func(piece: Dictionary) -> String:
 			var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+			if str(loc.get("kind", "")) == "choice":
+				return "%s（任意格）" % str(piece.get("ref", ""))
 			return "%s（%s 起 %d 格内）" % [str(piece.get("ref", "")),
 				str(loc.get("anchor", "")), int(loc.get("radius", 0))])
 		var unit_row: HBoxContainer = host.add_row("待布设地面单位  %d 个" % ground.size())

@@ -176,6 +176,33 @@ static func _crimea_ground(expect: Callable, compare: Callable) -> void:
 		{"type": "place-opening-unit", "unitId": "unit1", "hex": "F12.29"},
 		"克里米亚范围单位布设返回单位 id 与格号")
 	host.content_root.free()
+	var choice_host := FakeHost.new()
+	var choice_state := {
+		"pendingPlacements": {
+			"unit2": {"id": "unit2", "ref": "Axis Truck", "side": "axis", "group": "units",
+				"location": {"kind": "choice"}},
+		},
+		"openingAirbases": {},
+		"openingSupply": {},
+	}
+	CrimeaSetup.fill(choice_host, choice_state, "axis")
+	expect.call(_texts(choice_host.content_root).has("待布设地面单位  1 个"),
+		"克里米亚 choice 任意格地面单位单独成行")
+	var choice_pick := _first_option(choice_host.content_root)
+	expect.call(choice_pick != null and choice_pick.item_count == 1
+		and choice_pick.get_item_text(0) == "Axis Truck（任意格）",
+		"克里米亚 choice 单位标签显示任意格而非空锚点")
+	var choice_button := _button(choice_host.content_root, "布设至格")
+	expect.call(choice_button != null, "克里米亚 choice 自由落位地面单位显示布设至格按钮")
+	if choice_button != null:
+		var choice_site := _last_line_edit(choice_host.content_root)
+		choice_site.text = "F12.03"
+		choice_button.pressed.emit()
+	compare.call(choice_host.sent.size(), 1, "克里米亚 choice 单位按钮回传一次动作")
+	compare.call(choice_host.sent[0] if choice_host.sent.size() > 0 else {},
+		{"type": "place-opening-unit", "unitId": "unit2", "hex": "F12.03"},
+		"克里米亚 choice 单位布设返回单位 id 与格号")
+	choice_host.content_root.free()
 
 
 static func _last_line_edit(node: Node) -> LineEdit:
