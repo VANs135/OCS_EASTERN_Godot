@@ -1371,8 +1371,13 @@ static func _turn_end_advance(expect: Callable) -> void:
 		state["turn"] = 2
 		var advanced: Dictionary = CrimeaMatch._on_turn_end(state, game)
 		expect.call(advanced.ok and state.date == "1942-05-12" and bool(state.weather.rolled)
-			and state.ice.turn == 2 and int(state.ice.streak) == 0 and int(state.rng.drawCount) == draws + 2,
+			and state.ice.turn == 2 and int(state.ice.streak) == 0 and int(state.rng.drawCount) >= draws + 2,
 			"回合收尾 · 克里米亚 03 第 2 回合掷地面/飞行各 1D6 并推进日期与冰情")
+		expect.call(advanced.ok and str(state.get("kind", "")) == "opening-first"
+			and str(state.get("firstChooser", "")) in ["axis", "soviet"],
+			"回合收尾 · 克里米亚 03 新回合先按 §2.3 打开先手选择窗口")
+		state["kind"] = "playing"
+		state["firstChooser"] = ""
 		var base: Dictionary = state.duplicate(true)
 		CrimeaMatch._settle_terminal(base, game)
 		expect.call(str(base.get("outcome", "")) == "soviet",

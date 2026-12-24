@@ -32,6 +32,8 @@ const Command := preload("res://works/crimea/rules/command.gd")
 const Kerch := preload("res://works/crimea/rules/kerch.gd")
 const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
+const Victory := preload("res://works/crimea/rules/victory.gd")
+const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
@@ -192,10 +194,15 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	state["weather"] = rolled.value
 	state["ice"] = ice.value
 	state["kerchLedger"] = Kerch.empty_ledger(turn)
+	## §2.3：新回合开始前双方掷先手，胜方在共享「先手选择」窗口里选先后（剧本可固定先手）。
+	var window := InitiativeWindow.open(state, turn, InitiativeWindow.policy_of(game.runtime))
+	if not window.ok:
+		return window
 	return Result.success(null)
 
 
-## 剧本终局：配置了 captureVictory 的剧本按目标城市格占领时点分档；其余按刻赤半岛补给追溯。
+## 剧本终局：配置了 captureVictory 的剧本按目标城市格占领时点分档；声明了结构化胜负条件的
+## 剧本（`objectives.terminal.bands[].conditions`）按剧本数据判定；其余按刻赤半岛补给追溯。
 static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
 	var capture_rule := _capture_victory_rule(game)
 	if not capture_rule.is_empty():
@@ -203,6 +210,9 @@ static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
 			return _finish_capture_victory(state, int(state.get("turn", 10)), capture_rule)
 		return _finish(state, str(capture_rule.get("defender", "soviet")), "victory",
 			"终局时仍未占领全部目标城市格")
+	var banded := Victory.evaluate(state, game, _victory_context(state, game))
+	if not banded.is_empty():
+		return _finish(state, str(banded.winner), str(banded.level), str(banded.reason))
 	var kerch := MapData.normalize_hex("F45.10")
 	var peninsula: Array = []
 	for raw_id: Variant in state.units:
@@ -230,6 +240,17 @@ static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
 		if network.can_use_dump(hex, kerch, "wheel", str(row.id)):
 			return _finish(state, "soviet", "victory", "半岛上仍有苏军能向刻赤追溯补给")
 	return _finish(state, "axis", "substantial", "除 F45.10 内单位外，半岛上无苏军能向刻赤追溯补给")
+
+
+## 剧本数据的结构化胜负条件需要盘面事实：是否在图、格距、本方补给追溯网络。
+static func _victory_context(state: Dictionary, game: Dictionary) -> Dictionary:
+	return {
+		"on_map": func(hex: String) -> bool:
+			return bool(MapData.hex_at(game.map, hex).get("on_map", false)),
+		"distance": func(a: String, b: String) -> int: return _hex_distance(game.map, a, b),
+		"network_for": func(side: String) -> RefCounted:
+			return _supply_network(state, side, game, []),
+	}
 
 
 ## 剧本层配置：目标城市格占领分档（不写死剧本号，由 runtime.json 的 captureVictory 提供）。
@@ -499,7 +520,10 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("crimea:phase", "当前阶段不能收口")
+	var single_player := InitiativeWindow.is_single_player_turn(
+		InitiativeWindow.policy_of(game.runtime), int(state.get("turn", 1)))
 	var finished := StandardPhaseState.finish_phase(state, side, {
+		"singlePlayerTurn": single_player,
 		"onTurnEnd": func(s: Dictionary) -> Dictionary: return _on_turn_end(s, game),
 		"onPhase": func(s: Dictionary, _previous: String) -> Dictionary:
 			if str(s.cursor.get("phase", "")) == Phase.MOVEMENT:

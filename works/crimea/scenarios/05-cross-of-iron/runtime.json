@@ -1,0 +1,10 @@
+{
+  "firstChooser": "",
+  "axisFreeMovementFuel": false,
+  "initiative": {},
+  "reinforcementTables": {
+    "enabled": true,
+    "skipFirstTurn": true
+  },
+  "source": "Crimea Playbook p08–p10（5.5 Scenario 3）：26 Sep 1943 起 36 回合、苏军首回合先手、轴心先布设；双方第一回合不掷补给/补员表；终局按塞瓦斯托波尔两城市格控制、F10.04 十格内追溯补给、Feodosiya/Kerch 控制分五档（见 data.json objectives.terminal.bands[].conditions）。"
+}

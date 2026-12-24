@@ -3251,22 +3251,58 @@
         {
           "winner": "axis",
           "level": "victory",
-          "label": "Axis ground unit remains in Crimea at end of 12 May 44 turn"
+          "label": "Axis ground unit remains in Crimea at end of 12 May 44 turn",
+          "conditions": [
+            {
+              "type": "presence",
+              "side": "axis",
+              "combat": true
+            }
+          ]
         },
         {
           "winner": "soviet",
           "level": "major",
-          "label": "Fewer than 4 RE evacuated to Constanta"
+          "label": "Fewer than 4 RE evacuated to Constanta",
+          "conditions": [
+            {
+              "type": "absence",
+              "side": "axis",
+              "combat": true
+            },
+            {
+              "type": "evacuated_re",
+              "side": "axis",
+              "max": 3.5
+            }
+          ]
         },
         {
           "winner": "soviet",
           "level": "minor",
-          "label": "4–8 RE evacuated to Constanta"
+          "label": "4–8 RE evacuated to Constanta",
+          "conditions": [
+            {
+              "type": "absence",
+              "side": "axis",
+              "combat": true
+            },
+            {
+              "type": "evacuated_re",
+              "side": "axis",
+              "max": 8.0
+            }
+          ]
         },
         {
           "winner": "draw",
           "level": "draw",
-          "label": "More than 8 RE evacuated to Constanta"
+          "label": "More than 8 RE evacuated to Constanta",
+          "conditions": [
+            {
+              "type": "always"
+            }
+          ]
         }
       ]
     },

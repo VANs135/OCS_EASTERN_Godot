@@ -1,0 +1,13 @@
+{
+  "firstChooser": "",
+  "axisFreeMovementFuel": false,
+  "initiative": {
+    "autoFirst": {"2": "soviet"},
+    "singlePlayerTurns": [1]
+  },
+  "reinforcementTables": {
+    "enabled": true,
+    "skipFirstTurn": true
+  },
+  "source": "Crimea Playbook p13–p15（5.7 Scenario 5）：首回合无 Axis Player Turn、只有苏军玩家回合；第 2 回合苏军自动获得先手；苏军首回合不掷补给/补员表；12 May 1944 结束按克里米亚境内轴心地面单位与撤离 Constanta 的 RE 分档（见 data.json objectives.terminal.bands[].conditions）。"
+}

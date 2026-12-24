@@ -28,12 +28,13 @@ static func can_close(state: Dictionary) -> Dictionary:
 
 ## 收口当前阶段：阶段内交接、玩家交接或回合终点。
 ## hooks.onTurnEnd(state) 由作品处理回合日期/天气/到达；hooks.onPhase(state, phase) 在切换后调用。
+## hooks.singlePlayerTurn（bool）为真时按剧本规定本回合只有先手方行动：先手方清理阶段后直接回合结束。
 static func finish_phase(state: Dictionary, side: String, hooks: Dictionary = {}) -> Dictionary:
 	var open := can_close(state)
 	if not open.ok:
 		return open
 	var previous := str(state.get("cursor", {}).get("phase", ""))
-	var next := Turn.advance(state.cursor, side)
+	var next := Turn.advance(state.cursor, side, bool(hooks.get("singlePlayerTurn", false)))
 	if not next.ok:
 		return next
 	var kind := str(next.value.get("kind", ""))

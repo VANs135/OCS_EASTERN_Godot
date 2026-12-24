@@ -2436,27 +2436,69 @@
         {
           "winner": "soviet",
           "level": "strategic",
-          "label": "control both City hexes of Sevastopol"
+          "label": "control both City hexes of Sevastopol",
+          "conditions": [
+            {
+              "type": "control",
+              "side": "soviet",
+              "hexes": [
+                "F10.04",
+                "F11.05"
+              ]
+            }
+          ]
         },
         {
           "winner": "soviet",
           "level": "operational",
-          "label": "at least one Attack-Capable Soviet unit in trace supply within 10 hexes of Sevastopol (F10.04)"
+          "label": "at least one Attack-Capable Soviet unit in trace supply within 10 hexes of Sevastopol (F10.04)",
+          "conditions": [
+            {
+              "type": "trace_within",
+              "side": "soviet",
+              "from": "F10.04",
+              "radius": 10,
+              "attackCapable": true
+            }
+          ]
         },
         {
           "winner": "axis",
           "level": "operational",
-          "label": "control Feodosiya (F33.08), the historical result"
+          "label": "control Feodosiya (F33.08), the historical result",
+          "conditions": [
+            {
+              "type": "control",
+              "side": "axis",
+              "hexes": [
+                "F33.08"
+              ]
+            }
+          ]
         },
         {
           "winner": "axis",
           "level": "strategic",
-          "label": "control Kerch (F45.10)"
+          "label": "control Kerch (F45.10)",
+          "conditions": [
+            {
+              "type": "control",
+              "side": "axis",
+              "hexes": [
+                "F45.10"
+              ]
+            }
+          ]
         },
         {
           "winner": "draw",
           "level": "draw",
-          "label": "Any other result"
+          "label": "Any other result",
+          "conditions": [
+            {
+              "type": "always"
+            }
+          ]
         }
       ]
     },
