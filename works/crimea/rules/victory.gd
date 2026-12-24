@@ -110,7 +110,7 @@ static func _trace_within_holds(condition: Dictionary, state: Dictionary, game: 
 			continue
 		if _distance(context, hex, anchor) > radius:
 			continue
-		candidate.append({"id": str(raw_id), "hex": hex})
+		candidate.append(hex)
 	if candidate.is_empty():
 		return false
 	var provider: Variant = context.get("network_for", null)
@@ -119,8 +119,10 @@ static func _trace_within_holds(condition: Dictionary, state: Dictionary, game: 
 	var network: Variant = (provider as Callable).call(side)
 	if network == null:
 		return false
-	for row: Dictionary in candidate:
-		if network.can_use_dump(str(row.hex), anchor, "wheel", str(row.id)):
+	## 「处于追溯补给」指对**本方**补给源/HQ 的追溯（§12.6）；锚点格只规定 N 格半径，
+	## 不当作补给源，也不因锚点格被敌方占领而失效。
+	for hex: String in candidate:
+		if network.has_trace(hex, "wheel"):
 			return true
 	return false
 

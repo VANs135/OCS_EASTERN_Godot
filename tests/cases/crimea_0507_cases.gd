@@ -7,6 +7,18 @@ const Victory := preload("res://works/crimea/rules/victory.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Rng := preload("res://scripts/core/rng.gd")
+const MapData := preload("res://works/crimea/data/map_data.gd")
+
+
+## 补给网桩：只认白名单格「处于追溯补给」，用来验证 trace_within 判的是单位自身追溯状态，
+## 而不是能否向锚点格拖取补给。
+class TraceStubNetwork:
+	extends RefCounted
+
+	var traced: Dictionary = {}
+
+	func has_trace(hex: String, _mobility: String = "wheel") -> bool:
+		return traced.has(hex)
 
 
 static func run(ctx: Dictionary) -> void:
@@ -123,6 +135,35 @@ static func _victory_05_cases(expect: Callable) -> void:
 	var operational := Victory.evaluate(half, game, context)
 	expect.call(operational.get("winner") == "axis" and operational.get("level") == "operational",
 		"05 仅控一城时按费奥多西亚判轴心战役胜利")
+	## trace_within：看候选单位自身是否对本方补给源处于追溯补给；锚点格只定 10 格半径。
+	var stub := TraceStubNetwork.new()
+	var trace_context := {
+		"on_map": func(_hex: String) -> bool: return true,
+		"distance": func(a: String, b: String) -> int: return 1 if a == "9.04" and b == "10.04" else 99,
+		"network_for": func(_side: String) -> RefCounted: return stub,
+	}
+	var near_force := {"units": {"s1": _unit("soviet", "F9.04", true, true), "a1": _unit("axis", "F11.05")},
+		"control": {"10.04": "soviet", "11.05": "axis", "33.08": "axis"}}
+	stub.traced = {"9.04": true}
+	var traced := Victory.evaluate(near_force, game, trace_context)
+	expect.call(traced.get("winner") == "soviet" and traced.get("level") == "operational",
+		"05 十格内有攻击力苏军处于追溯补给即苏军战役胜利")
+	stub.traced = {}
+	var untraced := Victory.evaluate(near_force, game, trace_context)
+	expect.call(untraced.get("winner") == "axis" and untraced.get("level") == "operational",
+		"05 十格内苏军不在追溯补给不算苏军战役胜利（不按向锚点格拖取判定）")
+	stub.traced = {"9.04": true}
+	var anchor_held := {"units": {"s1": _unit("soviet", "F9.04", true, true), "a1": _unit("axis", "F10.04")},
+		"control": {"10.04": "soviet", "11.05": "axis", "33.08": "axis"}}
+	var under_siege := Victory.evaluate(anchor_held, game, trace_context)
+	expect.call(under_siege.get("winner") == "soviet" and under_siege.get("level") == "operational",
+		"05 锚点格 F10.04 仍有轴心战斗单位时不阻断苏军战役胜利认定")
+	var unarmed := {"units": {"s1": _unit("soviet", "F9.04", true, false), "a1": _unit("axis", "F11.05")},
+		"control": {"10.04": "soviet", "11.05": "axis", "33.08": "axis"}}
+	var no_attack := Victory.evaluate(unarmed, game, trace_context)
+	expect.call(no_attack.get("winner") == "axis" and no_attack.get("level") == "operational",
+		"05 十格内处于追溯补给但无攻击力的单位不算苏军战役胜利")
+	stub.traced = {}
 	var kerch := {"units": {"s1": _unit("soviet", "F10.04")},
 		"control": {"10.04": "axis", "11.05": "axis", "33.08": "soviet", "45.10": "axis"}}
 	var axis_strategic := Victory.evaluate(kerch, game, context)
@@ -172,3 +213,30 @@ static func _chain_cases(expect: Callable) -> void:
 			"07 终局有轴心地面单位时判轴心胜")
 		expect.call(str(state.victory.get("reason", "")).begins_with("Axis ground unit"),
 			"07 终局理由取自剧本数据档位")
+	## 05 终局第二档：真实补给网上，苏军攻击力单位停在 10.04 邻格但断补，不得误判苏军战役胜利。
+	var five := Match.open("05-cross-of-iron", 7)
+	if five.ok:
+		var fgame: Dictionary = five.value
+		var fstate: Dictionary = fgame.record.state
+		var mover := ""
+		for raw_id: Variant in fstate.units:
+			var u: Dictionary = fstate.units[raw_id]
+			if str(u.get("side", "")) == "soviet" and bool(u.get("attackCapable", false)):
+				mover = str(raw_id)
+				break
+		var removed := 0
+		for raw_id: Variant in fstate.units.keys():
+			var u: Dictionary = fstate.units[raw_id]
+			if str(u.get("side", "")) == "axis" and bool(u.get("combat", false)) \
+					and MapData.normalize_hex(str(u.get("hex", ""))) == "10.04":
+				fstate.units.erase(raw_id)
+				removed += 1
+		expect.call(five.ok and removed > 0 and not mover.is_empty(),
+			"05 终局链路用例：清空 F10.04 轴心守军、置一支攻击力苏军于邻格 9.04")
+		if not mover.is_empty():
+			fstate.units[mover]["hex"] = "9.04"
+			fstate["control"] = {"10.04": "soviet", "11.05": "axis", "33.08": "axis"}
+			var settled_five := Match._settle_terminal(fstate, fgame)
+			expect.call(settled_five.ok and fstate.get("victory", {}).get("winner") == "axis"
+				and fstate.get("victory", {}).get("level") == "operational",
+				"05 十格内苏军断补时终局落轴心战役胜利（不按向锚点格拖取误判）")
