@@ -20,7 +20,7 @@
   ],
   "data": {
     "version": "crimea-verified-v1",
-    "fingerprint": "sha256:55bae5911bae54b6a77394144814cc74d18522df56be1c1259a59a4e85d45727"
+    "fingerprint": "sha256:b0c3ca67d7b1dc17c1636eb5129ac1b01460838943a9518e0e3d9739e04bb2f0"
   },
   "setup": {
     "first": "axis",

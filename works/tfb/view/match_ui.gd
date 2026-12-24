@@ -107,7 +107,8 @@ static func fill_front_barrage_controls(host: Variant, view: Dictionary) -> void
 				target_labels.append(str(raw_target))
 			var target_pick: OptionButton = host.add_options(batter_row, target_labels)
 			var chosen: Array = []
-			var add_button: Button = host.add_button(batter_row, "加入炮兵", func() -> void:
+			var add_button: Button = null
+			add_button = host.add_button(batter_row, "加入炮兵", func() -> void:
 				if battery_pick.selected < 0 or battery_pick.selected >= batteries.size():
 					return
 				var picked: Variant = batteries[battery_pick.selected]

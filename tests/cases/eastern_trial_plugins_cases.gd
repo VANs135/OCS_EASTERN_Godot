@@ -50,6 +50,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb_axis(expect, compare)
 	_tfb_soviet(expect, compare)
 	_crimea_axis(expect, compare)
+	_crimea_ground(expect, compare)
 	_crimea_empty(expect)
 
 
@@ -147,6 +148,46 @@ static func _crimea_empty(expect: Callable) -> void:
 	CrimeaSetup.fill(host, {"pendingPlacements": {}, "openingAirbases": {}, "openingSupply": {}}, "axis")
 	compare_zero(expect, host.content_root.get_child_count(), "克里米亚无待部署项时不渲染空行与空按钮")
 	host.content_root.free()
+
+
+static func _crimea_ground(expect: Callable, compare: Callable) -> void:
+	var host := FakeHost.new()
+	var state := {
+		"pendingPlacements": {
+			"unit1": {"id": "unit1", "ref": "Ge 767 Arty Rgt", "side": "axis", "group": "units",
+				"location": {"kind": "within", "anchor": "12.29", "radius": 5}},
+			"air1": {"id": "air1", "ref": "Bf 109", "side": "axis", "group": "air",
+				"location": {"kind": "airbase-choice"}},
+		},
+		"openingAirbases": {"6.34": {"side": "axis"}, "10.04": {"side": "soviet"}},
+		"openingSupply": {},
+	}
+	CrimeaSetup.fill(host, state, "axis")
+	expect.call(_button(host.content_root, "部署至空军基地") != null, "克里米亚待部署飞机仍走空军基地行")
+	var row_place := _button(host.content_root, "布设至格")
+	expect.call(row_place != null, "克里米亚范围布设地面单位显示布设至格按钮")
+	expect.call(_texts(host.content_root).has("待布设地面单位  1 个"), "克里米亚范围单位单独成行不计入飞机数")
+	if row_place != null:
+		var site := _last_line_edit(host.content_root)
+		site.text = "F12.29"
+		row_place.pressed.emit()
+	compare.call(host.sent.size(), 1, "克里米亚范围单位按钮回传一次动作")
+	compare.call(host.sent[0] if host.sent.size() > 0 else {},
+		{"type": "place-opening-unit", "unitId": "unit1", "hex": "F12.29"},
+		"克里米亚范围单位布设返回单位 id 与格号")
+	host.content_root.free()
+
+
+static func _last_line_edit(node: Node) -> LineEdit:
+	var found: LineEdit = null
+	for child: Node in node.get_children():
+		if child is LineEdit:
+			found = child as LineEdit
+		else:
+			var deeper := _last_line_edit(child)
+			if deeper != null:
+				found = deeper
+	return found
 
 
 static func compare_zero(expect: Callable, actual: int, label: String) -> void:

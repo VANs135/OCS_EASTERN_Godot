@@ -22,6 +22,8 @@
 - 05「铁十字」与 07「解放攻势」已装配回合入口（`scenarios/<id>/runtime.json`）：`Match.open` 可开局、初设上盘、`_on_turn_end` 逐回合推进。§2.3 先手由 L1 `scripts/rules/series/initiative_window.gd` 统一处理——每回合双方各掷 2D6、平局重掷（上限 8 次），胜方在共享「先手选择」窗口选先后；`initiative.autoFirst` 固定某回合先手（07 第 2 回合苏军），`initiative.singlePlayerTurns` 让该回合只有先手方行动（07 第 1 回合无 Axis Player Turn，回合在苏军清理阶段后结束），策略全部来自剧本数据，L1 不写作品名与剧本号。两剧本的逐回合补给/补员印表按 `reinforcementTables` 启用并在首回合跳过掷骰（05/07 均为 Sep 1943–May 1944 列）。终局胜负改由剧本数据结构化判定：`objectives.terminal.bands[].conditions` 由 `rules/victory.gd` 逐档求值（`control` 控制指定格、`trace_within` 指定格 N 格内处于追溯补给、`presence`/`absence` 地图上有无地面战斗单位、`evacuated_re` 撤到 Romania/Constanta 的 RE 上限、`always` 兜底），05 五档（塞瓦斯托波尔两城 → F10.04 十格内追溯补给 → Feodosiya → Kerch → 平局）与 07 四档（轴心仍有地面单位 → 撤离 <4 RE → 4–8 RE → >8 RE）都读剧本数据，运行层不写死剧本号；未声明结构化条件的剧本仍按 `captureVictory` 或刻赤半岛追溯口径结算。两剧本在 `registry.json` 中已置 `playable`，对应回归集中在 `tests/cases/crimea_0507_cases.gd`。`trace_within` 按原文「in trace supply within N hexes of 锚点格」判：单位须对本方补给源处于追溯补给（通规 §12.6，`network.has_trace(hex, "wheel")`），锚点格只规定 N 格半径，不当作补给源，也不因锚点格被敌方战斗单位占领而失效。
 - 05/07 仍待补齐：05 的七个第 4 乌克兰方面军条件增援块（`conditional` 段的到达掷骰与到场后 Regrouping→Offensive Posture 激活）尚未接线；07 的「撤离到 Constanta 的 RE」分档因 `BOX_IDS` 尚无 Romania/Constanta 盒而暂时恒为 0（撤离动作不可达，档位判定只能落在轴心留守与「<4 RE」两档）；1943–44 时期列的 Eq/Air/Alert 落账与 04 共用同一开放项。
 
+- 01「通往克里米亚之门」与 02「虎尾」已装配回合入口（`scenarios/<id>/runtime.json`）：`Match.open` 可开局进初设——固定先手由轴心选（`firstChooser=axis` → `opening-first`），双方逐项布设后进入普通回合。范围初设（`location.kind=within`）：`_setup` 新增 `place-opening-unit` 动作（校验锚点、半径、`groundBounds` 与格距，落位后从 `pendingPlacements` 移出并写入在场单位），苏军 01 的四个 Batov 群单位（锚 F19.21 起 2/3 格）与 02 轴心的七个战斗群单位（锚 F15.06 起 5 格）由克里米亚 L3 投影「待布设地面单位」逐个选格布设；飞机仍走 `base-opening-aircraft`。胜负改由 VP 台账判定（`rules/victory.gd::vp_ledger`）：港口格按 `state.control` 计分（01 共 17 VP、02 共 20 VP），海防工事格仅计「开局在场且受轴心控制」的 Hedgehog（01 每格 4 VP、02 每格 1 VP），苏联战列舰 Sevastopol 受损 1 VP / 击沉 2 VP，净差 ≥3 为决定性胜利、≥1 为普通胜利、平分平局（`vp_net` 条件，领先方写 `leader`）。开局 `HexControl.seed` 的跟踪格扩到港口与海防工事格，地面战斗单位进入这类可卸车格即换手；`openingSupply` 支持同方多行累加，`groundBounds` 与 `initialSupplyPlacement` 缺省不再报错。05/07 的 `runtime.json` 补 `groundBounds: {}`，07 补 `initialSupplyPlacement: {axis: any, soviet: any}`（苏军 15+6 合并 21 SP 落任意格；区域限制因地图无 region 字段未校验，已在 `source` 注明）。01/02 的增援到达块（`arrivals_for`）尚未结算，`_complete_phase` 在增援阶段仍以 `crimea:arrivals-open` 阻断，两剧本因此保持 `locked`；苏军未激活、02 Massive Assault / Seaborne Assault / Sea Cap / rail_cap、Odessa/Constanta 盒与 06 联动入口仍待接。
+
 从本机数据库重建时，给下列命令去掉 --check。1 月合并包从同级第三冬母库、联动标记库和克里米亚单位库补齐增援、死堆及标记的定义。
 
 ~~~powershell
@@ -51,8 +53,8 @@ python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS�
 
 ## 待核对和接入
 
-- 04 补给/补员印表已按辅助卡 June–July 1942 列接入并支持其余时期列查表，死亡堆的 Pax/Eq/Special 重建均已接入（含 Eq 的 AR 限制、Special 装备类目标、本阶段用不完作废与轴心追溯补给 HQ / 苏军方面军 HQ / Novorossiysk Box 落点），可选增援飞机已支持 L3 逐基地选择；后续补齐 1943–44 时期列的 Eq/Air/Alert 落账与 All SP→Constanta 规则；独立剧本 01/02 的玩家布设、到达结算与回合驱动、逐回合随机事件、Odessa、图外航空里程和特殊算子的细项仍待补齐（05/07 入口与印表已接入，细项见上）。
-- 扩展其余独立剧本（01/02）的玩家布设、到达结算与回合驱动；联调独立作与 1 月联动，9 月联动仍待合并初设；盒内 dump 支付已按克里米亚专规 §1.3a 接入 `_payment_sources`（盒内单位只可支取同一盒内的 dump，图上单位不得支取盒内 dump），待盒内单位出入图与盒内进攻动作接入后由该判据统一付款。
-- 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd、tests/cases/crimea_operations_cases.gd 与 tests/cases/crimea_0507_cases.gd。
+- 04 补给/补员印表已按辅助卡 June–July 1942 列接入并支持其余时期列查表，死亡堆的 Pax/Eq/Special 重建均已接入（含 Eq 的 AR 限制、Special 装备类目标、本阶段用不完作废与轴心追溯补给 HQ / 苏军方面军 HQ / Novorossiysk Box 落点），可选增援飞机已支持 L3 逐基地选择；后续补齐 1943–44 时期列的 Eq/Air/Alert 落账与 All SP→Constanta 规则；独立剧本 01/02 的玩家布设、先手与 VP 台账终局已接入（见上），到达结算、逐回合随机事件、苏军未激活 / 02 Massive Assault 与海运容量、Odessa、图外航空里程和特殊算子的细项仍待补齐（05/07 入口与印表已接入，细项见上）。
+- 扩展其余独立剧本（01/02）的到达结算与回合驱动（增援块含 `entries=[]` 的 `release_from_box` / `naval_transport_roll_secret` 事件块）；联调独立作与 1 月联动（06 联动入口），9 月联动仍待合并初设；盒内 dump 支付已按克里米亚专规 §1.3a 接入 `_payment_sources`（盒内单位只可支取同一盒内的 dump，图上单位不得支取盒内 dump），待盒内单位出入图与盒内进攻动作接入后由该判据统一付款。
+- 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd、tests/cases/crimea_operations_cases.gd、tests/cases/crimea_0507_cases.gd 与 tests/cases/crimea_0102_cases.gd。
 
 术语及规则差异见 [三作专规对照](../../docs/ttw-规则资料.md)。

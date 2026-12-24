@@ -6,6 +6,9 @@ extends RefCounted
 ##   trace_within  本方有攻击能力单位在指定格 N 格内处于追溯补给
 ##   presence      指定方在地图上有地面战斗单位（`absence` 为同一判据取反）
 ##   evacuated_re  指定方已撤到地图外（Romania / Constanta）的 RE 总数不超过 max
+##   vp_net        按剧本 objectives.vpSources 结算的 VP 台账（港口 / 海防工事 / 战列舰）：
+##                 side 为 axis/soviet 时该方净领先不少于 min；为 both 时任意一方净领先不少于 min，
+##                 胜方取台账领先方（分档 winner 写 both/leader）
 
 const Result := preload("res://scripts/core/result.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
@@ -33,17 +36,81 @@ static func bands_for(game: Dictionary) -> Array:
 	return structured
 
 
+## 剧本 VP 来源涉及的格（港口格与海防工事候选格）：开局控制结算需为这些格记账，终局 VP 台账才可查。
+static func vp_hexes(game: Dictionary) -> Array:
+	var out: Array = []
+	var scenario: Variant = game.get("scenario", {})
+	if not scenario is Dictionary:
+		return out
+	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
+	if not objectives is Dictionary:
+		return out
+	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
+	if not sources is Array:
+		return out
+	for raw: Variant in (sources as Array):
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = raw
+		match str(source.get("type", "")):
+			"port":
+				var hex := _port_hex(source)
+				if hex != "" and not out.has(hex):
+					out.append(hex)
+			"fort":
+				for raw_hex: Variant in (source.get("eligible_hexes", []) as Array):
+					var cell := MapData.normalize_hex(str(raw_hex))
+					if cell != "" and not out.has(cell):
+						out.append(cell)
+	return out
+
+
 static func evaluate(state: Dictionary, game: Dictionary, context: Dictionary) -> Dictionary:
 	var bands := bands_for(game)
 	if bands.is_empty():
 		return {}
+	var facts := context
+	var ledger := {}
+	if _uses_vp_ledger(bands):
+		ledger = vp_ledger(state, game)
+		facts = context.duplicate()
+		facts["vpLedger"] = ledger
 	for raw: Variant in bands:
 		var band: Dictionary = raw
 		var conditions: Array = band.conditions
-		if _all_hold(conditions, state, game, context):
-			return {"winner": str(band.get("winner", "draw")), "level": str(band.get("level", "draw")),
-				"reason": str(band.get("label", ""))}
+		if not _all_hold(conditions, state, game, facts):
+			continue
+		var winner := str(band.get("winner", "draw"))
+		if winner in ["both", "leader"]:
+			winner = _vp_leader(ledger)
+			if winner == "":
+				continue
+		return {"winner": winner, "level": str(band.get("level", "draw")),
+			"reason": str(band.get("label", ""))}
 	return {}
+
+
+static func _uses_vp_ledger(bands: Array) -> bool:
+	for raw: Variant in bands:
+		if not raw is Dictionary:
+			continue
+		var conditions: Variant = (raw as Dictionary).get("conditions", [])
+		if not conditions is Array:
+			continue
+		for raw_cond: Variant in conditions:
+			if raw_cond is Dictionary and str((raw_cond as Dictionary).get("type", "")) == "vp_net":
+				return true
+	return false
+
+
+static func _vp_leader(ledger: Dictionary) -> String:
+	var axis := int(ledger.get("axis", 0))
+	var soviet := int(ledger.get("soviet", 0))
+	if axis > soviet:
+		return "axis"
+	if soviet > axis:
+		return "soviet"
+	return ""
 
 
 static func _all_hold(conditions: Array, state: Dictionary, game: Dictionary, context: Dictionary) -> bool:
@@ -70,7 +137,26 @@ static func _holds(condition: Dictionary, state: Dictionary, game: Dictionary, c
 		"evacuated_re":
 			return _evacuated_re(state, context, str(condition.get("side", "axis"))) \
 				<= float(condition.get("max", 0.0))
+		"vp_net":
+			return _vp_net_holds(condition, context)
 	return false
+
+
+static func _vp_net_holds(condition: Dictionary, context: Dictionary) -> bool:
+	var ledger: Variant = context.get("vpLedger", {})
+	if not ledger is Dictionary:
+		return false
+	var axis := int((ledger as Dictionary).get("axis", 0))
+	var soviet := int((ledger as Dictionary).get("soviet", 0))
+	var min_lead := float(condition.get("min", 1))
+	var side := str(condition.get("side", "both"))
+	if side in ["both", "any", "leader"]:
+		return absf(float(axis - soviet)) >= min_lead
+	if side != "axis" and side != "soviet":
+		return false
+	var own := axis if side == "axis" else soviet
+	var other := soviet if side == "axis" else axis
+	return float(own - other) >= min_lead
 
 
 static func _control_holds(condition: Dictionary, state: Dictionary) -> bool:
@@ -178,3 +264,94 @@ static func _distance(context: Dictionary, a: String, b: String) -> int:
 	if measure is Callable and (measure as Callable).is_valid():
 		return int((measure as Callable).call(a, b))
 	return 0
+
+
+## 克里米亚剧本胜负的 VP 台账（数据来自 data.json `objectives.vpSources`，不写死剧本号）：
+##   port   双方按“此时控制该港口格的所属方”各得 points（剧本 points 即港口未受损等级）
+##   fort   指定方每控制一个位于 eligible_hexes 内、开局即在场的 Hedgehog 格得 points
+##   naval  指定方战列舰受损得 points、击沉（已不在图、在死人堆/被消灭）得 sunk_points
+static func vp_ledger(state: Dictionary, game: Dictionary) -> Dictionary:
+	var ledger := {"axis": 0, "soviet": 0}
+	var scenario: Variant = game.get("scenario", {})
+	if not scenario is Dictionary:
+		return ledger
+	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
+	if not objectives is Dictionary:
+		return ledger
+	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
+	if not sources is Array:
+		return ledger
+	var control: Variant = state.get("control", {})
+	if not control is Dictionary:
+		control = {}
+	var hedgehogs: Variant = state.get("hedgehogs", {})
+	if not hedgehogs is Dictionary:
+		hedgehogs = {}
+	var units: Variant = state.get("units", {})
+	if not units is Dictionary:
+		units = {}
+	for raw: Variant in (sources as Array):
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = raw
+		match str(source.get("type", "")):
+			"port":
+				var hex := _port_hex(source)
+				var holder := str((control as Dictionary).get(hex, ""))
+				if ledger.has(holder):
+					ledger[holder] += int(source.get("points", 0))
+			"fort":
+				var side := str(source.get("side", ""))
+				if not ledger.has(side):
+					continue
+				for raw_hex: Variant in (source.get("eligible_hexes", []) as Array):
+					var cell := MapData.normalize_hex(str(raw_hex))
+					if cell != "" and (hedgehogs as Dictionary).has(cell) \
+							and str((control as Dictionary).get(cell, "")) == side:
+						ledger[side] += int(source.get("points", 0))
+			"naval":
+				var side := str(source.get("side", ""))
+				var target := str(source.get("target", ""))
+				if not ledger.has(side) or target == "":
+					continue
+				var found := false
+				for raw_id: Variant in (units as Dictionary):
+					var piece: Variant = (units as Dictionary)[raw_id]
+					if not piece is Dictionary or str((piece as Dictionary).get("ref", "")) != target:
+						continue
+					found = true
+					if _unit_damaged(piece as Dictionary):
+						ledger[side] += int(source.get("points", 0))
+				if not found and _in_dead_pile(state, target):
+					ledger[side] += int(source.get("sunk_points", source.get("points", 0)))
+	return ledger
+
+
+static func _port_hex(source: Dictionary) -> String:
+	var desc := str(source.get("desc", ""))
+	var open := desc.find("(")
+	var close := desc.find(")", open + 1)
+	if open < 0 or close <= open:
+		return ""
+	return MapData.normalize_hex(desc.substr(open + 1, close - open - 1))
+
+
+static func _unit_damaged(unit: Dictionary) -> bool:
+	if bool(unit.get("reduced", false)) or int(unit.get("stepsLost", 0)) > 0:
+		return true
+	var max_steps := int(unit.get("maxSteps", unit.get("printedSteps", 0)))
+	return max_steps > 0 and unit.has("steps") and int(unit.get("steps", max_steps)) < max_steps
+
+
+static func _in_dead_pile(state: Dictionary, target: String) -> bool:
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		for raw: Variant in (dead as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("ref", "")) == target:
+				return true
+	if dead is Dictionary:
+		for raw_key: Variant in (dead as Dictionary):
+			var entry: Variant = (dead as Dictionary)[raw_key]
+			if entry is Dictionary and str((entry as Dictionary).get("ref", "")) == target:
+				return true
+	return false

@@ -1,6 +1,7 @@
 {
   "firstChooser": "",
   "axisFreeMovementFuel": false,
+  "groundBounds": {},
   "initiative": {},
   "reinforcementTables": {
     "enabled": true,

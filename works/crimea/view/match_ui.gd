@@ -229,16 +229,35 @@ static func _coastal_drm_hex(hex: String) -> bool:
 static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 	var pending: Array = (state.get("pendingPlacements", {}) as Dictionary).values().filter(
 		func(piece: Variant) -> bool: return piece is Dictionary and str(piece.get("side", "")) == side)
-	if not pending.is_empty():
+	var aircraft: Array = pending.filter(
+		func(piece: Dictionary) -> bool: return str(piece.get("group", "")) == "air")
+	var ground: Array = pending.filter(
+		func(piece: Dictionary) -> bool: return str(piece.get("group", "")) == "units")
+	if not aircraft.is_empty():
 		var airbases: Dictionary = state.get("openingAirbases", {})
 		var bases: Array = airbases.keys().filter(
 			func(hex: Variant) -> bool: return airbases[hex].get("side", "") == side)
-		var row: HBoxContainer = host.add_row("待部署飞机  %d 架" % pending.size())
-		var plane: OptionButton = host.add_options(row, pending.map(
+		var row: HBoxContainer = host.add_row("待部署飞机  %d 架" % aircraft.size())
+		var plane: OptionButton = host.add_options(row, aircraft.map(
 			func(piece: Dictionary) -> String: return str(piece.get("ref", ""))))
 		var base: OptionButton = host.add_options(row, bases)
 		host.add_button(row, "部署至空军基地", func() -> void:
-			_send_aircraft(host, pending, plane, base))
+			_send_aircraft(host, aircraft, plane, base))
+	if not ground.is_empty():
+		var ids: Array = ground.map(func(piece: Dictionary) -> String: return str(piece.get("id", "")))
+		var labels: Array = ground.map(func(piece: Dictionary) -> String:
+			var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+			return "%s（%s 起 %d 格内）" % [str(piece.get("ref", "")),
+				str(loc.get("anchor", "")), int(loc.get("radius", 0))])
+		var unit_row: HBoxContainer = host.add_row("待布设地面单位  %d 个" % ground.size())
+		var unit: OptionButton = host.add_options(unit_row, labels)
+		var site := LineEdit.new()
+		site.placeholder_text = "Map F 格号"
+		site.custom_minimum_size.x = 120
+		unit_row.add_child(site)
+		host.add_button(unit_row, "布设至格", func() -> void:
+			if unit.selected >= 0:
+				host.send_action({"type": "place-opening-unit", "unitId": ids[unit.selected], "hex": site.text}))
 	var opening_supply: Dictionary = state.get("openingSupply", {})
 	var remaining := int(opening_supply.get(side, 0))
 	if remaining > 0:

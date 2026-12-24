@@ -1,0 +1,12 @@
+{
+  "firstChooser": "axis",
+  "axisFreeMovementFuel": false,
+  "groundBounds": {},
+  "initiative": {},
+  "reinforcementTables": {
+    "enabled": true,
+    "skipFirstTurn": true,
+    "savedPax": {"soviet": 2, "axis": 1}
+  },
+  "source": "Crimea Playbook p01–p03（5.1 Scenario 1）：26 Sep 1941 起 28 回合、苏军先布设、Axis has initiative and chooses（首回合先手由轴心选）；双方首回合不掷补给/补员表；Saved Pax 苏军 2 / 轴心 1；终局按 data.json objectives.vpSources 的港口 / 塞瓦斯托波尔海防工事 / 战列舰 VP 台账净差分档（objectives.terminal.bands[].conditions）。"
+}

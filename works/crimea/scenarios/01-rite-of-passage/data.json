@@ -1173,17 +1173,36 @@
         {
           "winner": "both",
           "level": "substantial",
-          "label": "+3 或以上净差为决定性胜利"
+          "label": "+3 或以上净差为决定性胜利",
+          "conditions": [
+            {
+              "type": "vp_net",
+              "side": "both",
+              "min": 3
+            }
+          ]
         },
         {
           "winner": "both",
           "level": "victory",
-          "label": "分数高者胜"
+          "label": "分数高者胜",
+          "conditions": [
+            {
+              "type": "vp_net",
+              "side": "both",
+              "min": 1
+            }
+          ]
         },
         {
           "winner": "draw",
           "level": "draw",
-          "label": "A tie is a tie"
+          "label": "A tie is a tie",
+          "conditions": [
+            {
+              "type": "always"
+            }
+          ]
         }
       ]
     },
