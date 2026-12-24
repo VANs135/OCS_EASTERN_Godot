@@ -109,7 +109,7 @@ UiView.modules.<module_id>:
 
 - 第三冬：方面军边界拉线（作为 `front_posture` 可选能力）、罗马尼亚/东侧离图盒、Kessel HQ 专有部分、剧本一次性动作、随机事件细节。
 - TFB：游击队小径与预警抽取、Alert 单位、STE 部署、Kessel 延长、Stavka 补员。
-- 克里米亚：港口容量与修复、护航/鱼雷截击、登陆滩头与释放点、刻赤渡轮/冰情、锡瓦什跨越/桥倒计时、Dora/守备队/UR 支援等特殊单位。
+- 克里米亚：港口容量与修复、护航/鱼雷截击、登陆滩头与释放点、刻赤渡轮/冰情、锡瓦什跨越/桥倒计时、盒内 dump 支付、Dora/守备队/UR 支援等特殊单位。
 
 ## 5. 实施切片与验收
 
@@ -553,4 +553,15 @@ UiView.modules.<module_id>:
   - L3 投影：`works/crimea/view/series_projection.gd` 的 `_append_optional_options` 在传入运行态时对含飞机套件逐基地输出 `选X套件N（→格号）` 按钮并带 `action.hex` 与「空军基地 格号（活跃 used/limit）」提示，只列出单基地可容纳整批飞机的基地；单基地均不足但合计容量足够时保留「（自动分配）」按钮，无合法容量时不显示必然失败的按钮；未传 `game` 的纯投影调用回退原单按钮行为。
   - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步 04 可选增援飞机逐基地口径。
   - 用例与验证：`tests/cases/series_runtime_cases.gd` 新增 2 条断言（轴心 L3 逐基地按钮标签/提示/落点均为本方基地且含 18.08/10.13；苏军按指定 F48.08 按钮落机并保持活跃）；`series_runtime_cases` 496/496，连同 `series_l2_eastern_works_cases`、`series_l2_ui_cases`、`series_l2_ui_render_cases`、`match_session_cases`、`crimea_data_cases`、`crimea_rules_cases`、`crimea_operations_cases`、`works_catalog_cases`、`mode_commands_cases`、`series_action_planners_cases`、`series_ui_cases` 共 1959/1959 通过；八项门禁与 `duplicate-scan`、`clause-coverage` 全部通过；探针 `probe_optional_air.gd` 复核双方可选套件按钮清单与容量提示。
-  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 仍未接入；盒内 dump 支付、01/02/05/07 独立入口与联动、03 港口/海运/护航/登陆保持此前状态。
+  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 仍未接入；盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态；后续 1943–44 剧本（04–07）的港口/海运/护航/登陆/特殊单位保持此前状态（不在 03 接入范围）。
+
+### 2026-12-24 待完成任务分层复核（口径修正）
+
+- 03 适用专规已全部接入；港口容量与修复、海运/护航、登陆滩头与释放点、特殊单位属于后续 1943–44 剧本（04–07）的作品层模块，不是 03 待办。`works/crimea/README.md` 与方案 §4 单作 L3 清单同口径。
+- 盒内 dump 支付按克里米亚专规 1.3a/c 属作品层 L3（复用 `Board.dump_id_off_map` 只作 ID 契约）；L1 不新增盒内支付规划器，出现第二个同款复用作品后再考虑提升到 L2。
+- L1 通规只接通用判据的生产动作与必要共享交互：当前白名单相关的 `sealift`（19.0f）、`amphibious`（18.5）、`beach_assault`（18.6）、`landing_craft`（18.7）、`ships`/`can_naval_bombard`（18.x）等；`NavalPorts.port_capacity_t` 已由 `works/crimea/rules/ports.gd` 消费，不重复列。`scripts/view/series_ui/` 只放不写作品名、专规词、剧本号的通规共享交互形状。
+- L2 东线共用专规集暂无新增模块：现有补员重建、铁路/物流、方面军姿态、环形工事、离图空军、天气/终局、渡口、预备盒、空投模块继续复用；单作独有模块留 L3，等第二个真实复用者再抽共享模块。
+- L3 克里米亚：04–07 的港口/海运/护航/登陆/特殊单位；1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta；01/02/05/07 独立入口、印表、逐回合随机事件、玩家布设、到达结算与回合驱动；06 与 1 月联动、9 月联动合并初设；Odessa、图外航空里程与特殊算子细项；盒内 dump 支付。
+- L3 TFB：01/02/03/06/07 锁定剧本入口/初设/到达/回合驱动（04/05 当前 `playable`）；AGN/AGS OOA 推进、出入图回合闭锁、严寒冰面 TEC 移动；轴方 HQ 损失/免费重建台账、要塞宣告/离城、坦克猎手机型、补给/补员/到达印表；游击队接收/激活（01/06 或战役层）与 Partisan Track 正式算子绑定；General 逐回合事件、星号回合与逐项事件、秘密目标/供给结算；§3.4 目标方选损接入既有 L1 共享选损窗口；最短路径/HQ 配属/可见性及 9 月、1 月、戈梅利–基辅正式初设与完整回放。
+- L3 第三冬：01–09 九个剧本实盘验收（移动/战斗/增援/随机事件/中途存读档）；02/03 自由初设 UI 点击验收；03 `Sov 76 AA Div` catalog/fingerprint 一致性测试；全量回归基线收尾（`run-tests.ps1` / `OCS_SAVE_TEST_DIR`，未经授权不跑 `ai-selfplay`）。
+- 工程与数据：剧本数据包、初设/印表数值和全量回归基线分别归 D 数据包与工程验收，不归 L1/L2/L3 功能层。

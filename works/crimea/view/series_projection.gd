@@ -575,7 +575,7 @@ static func _append_optional_options(options: Array, state: Dictionary, side: St
 	if shown == 0 and int(choices.get("combinedAvailable", 0)) >= air_count:
 		options.append({"label": "%s（自动分配）" % label,
 			"action": {"type": "choose-optional-reinforcement", "set": index + 1},
-			"tooltip": block_tip + " · 自动分配至容量最高的空军基地"})
+			"tooltip": block_tip + " · 自动分配至本方空军基地（按容量依次填充）"})
 
 
 static func _optional_block_tooltip(block: Dictionary) -> String:
