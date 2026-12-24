@@ -19,5 +19,14 @@
     "shiftPerSet": 1,
     "maxSets": 4
   },
-  "source": "Crimea Playbook p6–p8 捕鲟行动：战斗单位限于 F22.xx 及其以西（含）、xx.10 及其以南（含），另有 Novorossiysk Box；双方第一回合不进行 supply/replacement rolls；首玩家苏军；初始补给固定（苏军 F10.04 5 SP、Novorossiysk Box 3 SP，轴心 F18.08 5 SP），由初设 Supply Point 标记转为 dump，不自由放置；可选增援每套使全部胜利档位与截止回合提前 1 回合，双方各最多两套。"
+  "optionalReinforcements": {
+    "axis": {
+      "groundHex": "F18.08",
+      "supplyHex": "F18.08"
+    },
+    "soviet": {
+      "groundBox": "novorossiysk"
+    }
+  },
+  "source": "Crimea Playbook p6–p8 捕鲟行动：战斗单位限于 F22.xx 及其以西（含）、xx.10 及其以南（含），另有 Novorossiysk Box；双方第一回合不进行 supply/replacement rolls；首玩家苏军；初始补给固定（苏军 F10.04 5 SP、Novorossiysk Box 3 SP，轴心 F18.08 5 SP），由初设 Supply Point 标记转为 dump，不自由放置；可选增援每套使全部胜利档位与截止回合提前 1 回合，双方各最多两套；轴心可选地面与 SP 按专规 2.1b 在 11 集团军 HQ（Ge HQ 11 Army）格 F18.08 到达，苏军可选地面/舰船按 3.1b 与 04 战区限制放入 Novorossiysk Box，双方可选飞机按 13.6 在处于追溯补给的本方空军基地 Activate。"
 }

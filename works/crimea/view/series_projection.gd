@@ -32,7 +32,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
 			_fortification(state)),
 		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
-			_replacement(state, meta)),
+			_replacement(state, data, meta, phase, actor)),
 		"rail": _module(Contract.profile_enabled(profile, "rail"), _rail(meta, state)),
 		"logistics": _module(Contract.profile_enabled(profile, "logistics"),
 			_logistics(state)),
@@ -93,9 +93,11 @@ static func _fortification(state: Dictionary) -> Dictionary:
 	return {"levels": levels, "summary": "", "entries": []}
 
 
-static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
+static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
+		phase: String, actor: String) -> Dictionary:
 	var rows := []
 	var lines := []
+	var options := []
 	if meta.get("no_replacements", false) == true:
 		lines.append("本剧本禁止补员")
 	if meta.get("no_rebuilds", false) == true:
@@ -131,7 +133,62 @@ static func _replacement(state: Dictionary, meta: Dictionary) -> Dictionary:
 			if not parts.is_empty():
 				rows.append({"label": "%s拆分池" % str(SIDE_LABELS.get(side, side)),
 					"value": " · ".join(parts)})
-	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": []}}
+	var optional_raw: Variant = data.get("optional", [])
+	if optional_raw is Array and not (optional_raw as Array).is_empty():
+		var chosen_raw: Variant = state.get("optionalChosen", {})
+		var chosen: Dictionary = chosen_raw if chosen_raw is Dictionary else {}
+		var finished := str(state.get("outcome", "")) != ""
+		for side: String in ["axis", "soviet"]:
+			var blocks: Array = []
+			for raw_block: Variant in (optional_raw as Array):
+				if raw_block is Dictionary and str((raw_block as Dictionary).get("side", "")) == side:
+					blocks.append(raw_block)
+			if blocks.is_empty():
+				continue
+			var raw_picked: Variant = chosen.get(side, [])
+			var picked: Array = raw_picked if raw_picked is Array else []
+			var picked_parts: Array = []
+			for index in blocks.size():
+				if picked.has(index + 1):
+					picked_parts.append("套件%d" % (index + 1))
+			var status := "%d/%d" % [picked.size(), blocks.size()]
+			if not picked_parts.is_empty():
+				status += "（%s）" % "、".join(picked_parts)
+			rows.append({"label": "%s可选增援" % str(SIDE_LABELS.get(side, side)), "value": status})
+			if finished or phase != "reinforcement" or actor != side:
+				continue
+			for index in blocks.size():
+				if picked.has(index + 1):
+					continue
+				var block: Dictionary = blocks[index]
+				options.append({"label": "选%s套件%d" % [str(SIDE_LABELS.get(side, side)), index + 1],
+					"action": {"type": "choose-optional-reinforcement", "set": index + 1},
+					"tooltip": _optional_block_tooltip(block)})
+	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
+
+
+static func _optional_block_tooltip(block: Dictionary) -> String:
+	var parts: Array = []
+	var raw_entries: Variant = block.get("entries", [])
+	if raw_entries is Array:
+		for raw_entry: Variant in (raw_entries as Array):
+			if not raw_entry is Dictionary:
+				continue
+			var entry: Dictionary = raw_entry
+			var ref := str(entry.get("ref", ""))
+			var quantity := 1
+			var raw_qty := str(entry.get("qty", "1"))
+			if raw_qty.is_valid_int() and int(raw_qty) > 1:
+				quantity = int(raw_qty)
+			parts.append(ref if quantity == 1 else "%s×%d" % [ref, quantity])
+	var supply := int(block.get("supply", 0))
+	if supply > 0:
+		parts.append("%d SP" % supply)
+	var raw_markers: Variant = block.get("markers", [])
+	if raw_markers is Array:
+		for raw_marker: Variant in (raw_markers as Array):
+			parts.append(str(raw_marker))
+	return "、".join(parts)
 
 
 static func _rail(meta: Dictionary, state: Dictionary) -> Dictionary:

@@ -8,6 +8,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
+const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Setup := preload("res://scripts/rules/series/setup_placement.gd")
@@ -69,6 +70,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
 			"side": str((railhead as Dictionary).get("side", ""))}
 	state["kerchLedger"] = Kerch.empty_ledger(int(state.get("turn", 1)))
+	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0))
+	state["optionalChosen"] = {"axis": [], "soviet": []}
+	state["optionalSerial"] = int(state.get("optionalSerial", 0))
 	return Result.success(game)
 
 
@@ -104,6 +108,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _ferry_move(state, side, action, game)
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
+	if action.type == "choose-optional-reinforcement":
+		return _choose_optional_reinforcement(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase,
@@ -483,6 +489,285 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	if not finished.ok:
 		return finished
 	return Result.success(state)
+
+
+## 剧本可选增援（Playbook p7）：本方增援阶段可选一套或两套；每套使胜利档位提前 1 回合。
+static func _choose_optional_reinforcement(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.phase) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:optional-reinforcement-phase", "可选增援只能在本方增援阶段选择")
+	var raw_set: Variant = action.get("set", null)
+	if not (raw_set is int or raw_set is float):
+		return Result.failure("crimea:optional-set", "请选择可选增援套件 1 或 2")
+	var set_no := int(raw_set)
+	if float(raw_set) != float(set_no):
+		return Result.failure("crimea:optional-set", "请选择可选增援套件 1 或 2")
+	var blocks := _optional_blocks_for_side(game, side)
+	if set_no < 1 or set_no > blocks.size():
+		return Result.failure("crimea:optional-set", "该可选增援套件不存在")
+	var block: Dictionary = blocks[set_no - 1]
+	var chosen: Variant = state.get("optionalChosen", {})
+	if not chosen is Dictionary:
+		chosen = {}
+	if not (chosen as Dictionary).get(side) is Array:
+		(chosen as Dictionary)[side] = []
+	if ((chosen as Dictionary)[side] as Array).has(set_no):
+		return Result.failure("crimea:optional-chosen", "该可选增援套件已选择")
+	var runtime := _optional_runtime(game)
+	var raw_config: Variant = runtime.get(side, {})
+	var config: Dictionary = raw_config if raw_config is Dictionary else {}
+	var markers_result := _plan_optional_markers(game, block)
+	if not markers_result.ok:
+		return markers_result
+	var entries_plan := _plan_optional_entries(state, side, action, block, config, game)
+	if not entries_plan.ok:
+		return entries_plan
+	var supply_plan := _plan_optional_supply(state, side, block, config, game)
+	if not supply_plan.ok:
+		return supply_plan
+
+	var scenario_id := str(state.get("scenarioId", ""))
+	var serial := int(state.get("optionalSerial", 0))
+	for raw_marker: Variant in (markers_result.value as Array):
+		var marker: Dictionary = raw_marker
+		serial += 1
+		var hex := str(marker.hex)
+		var ref := str(marker.ref)
+		state.markers.append({"id": "%s:optional:%d" % [scenario_id, serial],
+			"group": "markers", "side": "neutral", "ref": ref, "hex": hex,
+			"location": {"kind": "hex", "hex": hex}, "count": 1})
+	var supply_sp := int(block.get("supply", 0))
+	var supply_hex := str(supply_plan.value)
+	if supply_sp > 0 and not supply_hex.is_empty():
+		var dump_key := Board.dump_id(side, supply_hex)
+		var existing: Variant = state.dumps.get(dump_key, null)
+		var dump: Dictionary = (existing as Dictionary).duplicate(true) if existing is Dictionary \
+			else {"side": side, "location": "hex", "hex": supply_hex, "tokens": 0}
+		dump["tokens"] = int(dump.get("tokens", 0)) + supply_sp * 4
+		state.dumps[dump_key] = dump
+	for raw_plan: Variant in (entries_plan.value as Array):
+		var plan: Dictionary = raw_plan
+		var entry: Dictionary = plan.entry
+		var profile: Dictionary = plan.profile
+		serial += 1
+		var unit_id := str(plan.unitId)
+		var id := "%s:optional:%d" % [scenario_id, serial]
+		var piece := {"id": id, "definitionId": unit_id, "unitId": unit_id,
+			"group": "optional", "side": side,
+			"ref": str(entry.get("ref", profile.get("name", unit_id))),
+			"scenarioId": scenario_id}
+		if entry.has("steps_lost"):
+			piece["steps_lost"] = int(entry.get("steps_lost", 0))
+		if str(entry.get("face", "")) == "reduced" or bool(entry.get("reduced", false)):
+			piece["reduced"] = true
+		var placement := str(plan.placement)
+		if placement == "air":
+			var base_hex := str(plan.hex)
+			piece["hex"] = base_hex
+			piece["active"] = true
+			piece["location"] = {"kind": "hex", "hex": base_hex}
+			state.aircraft[id] = piece
+		elif placement == "box":
+			var box := str(plan.box)
+			piece["location"] = {"kind": "box", "id": box}
+			if not state.offMap.has(box):
+				state.offMap[box] = []
+			(state.offMap[box] as Array).append(piece)
+		else:
+			var hex := str(plan.hex)
+			piece["hex"] = hex
+			piece["location"] = {"kind": "hex", "hex": hex}
+			var normalized := Counter.ground(piece, profile)
+			state.units[id] = normalized
+			_claim_detrainable(state, game, normalized, hex)
+	state["optionalSerial"] = serial
+	((chosen as Dictionary)[side] as Array).append(set_no)
+	state["optionalChosen"] = chosen
+	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0)) + 1
+	return Result.success(state)
+
+
+static func _optional_runtime(game: Dictionary) -> Dictionary:
+	var runtime: Variant = game.get("runtime", {})
+	if not runtime is Dictionary:
+		return {}
+	var raw: Variant = (runtime as Dictionary).get("optionalReinforcements", {})
+	return raw if raw is Dictionary else {}
+
+
+static func _optional_blocks_for_side(game: Dictionary, side: String) -> Array:
+	var raw: Variant = game.scenario.get("optional", [])
+	var blocks: Array = []
+	if raw is Array:
+		for item: Variant in (raw as Array):
+			if item is Dictionary and str((item as Dictionary).get("side", "")) == side:
+				blocks.append(item)
+	return blocks
+
+
+static func _plan_optional_markers(game: Dictionary, block: Dictionary) -> Dictionary:
+	var plan: Array = []
+	var raw: Variant = block.get("markers", [])
+	if not raw is Array:
+		return Result.failure("crimea:optional-marker", "可选增援标记格式错误")
+	for item: Variant in (raw as Array):
+		var spec := str(item).strip_edges()
+		var split := spec.rfind(" at ")
+		if split <= 0:
+			return Result.failure("crimea:optional-marker", "可选增援标记缺少落点：%s" % spec)
+		var label := spec.substr(0, split).strip_edges()
+		var hex := MapData.normalize_hex(spec.substr(split + 4))
+		if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+			return Result.failure("crimea:optional-marker", "可选增援标记落点不在图上：%s" % spec)
+		var ref := label
+		var token := label.get_slice(" ", 0)
+		if token.to_lower().begins_with("level-") and label.to_lower().ends_with("hog"):
+			ref = "Hedgehog %s" % token.get_slice("-", 1)
+		plan.append({"ref": ref, "hex": hex})
+	return Result.success(plan)
+
+
+static func _optional_ground_hex_ok(state: Dictionary, game: Dictionary, side: String, hex: String) -> bool:
+	if hex.is_empty():
+		return false
+	var cell := MapData.hex_at(game.map, hex)
+	if not cell.get("on_map", false) or not _in_ground_bounds(game, cell):
+		return false
+	return _friendly_setup(state, side, hex)
+
+
+static func _plan_optional_entries(state: Dictionary, side: String, action: Dictionary, block: Dictionary,
+		config: Dictionary, game: Dictionary) -> Dictionary:
+	var raw_entries: Variant = block.get("entries", [])
+	if not raw_entries is Array:
+		return Result.failure("crimea:optional-entries", "可选增援单位格式错误")
+	var plan: Array = []
+	for raw_entry: Variant in (raw_entries as Array):
+		if not raw_entry is Dictionary:
+			return Result.failure("crimea:optional-entries", "可选增援单位格式错误")
+		var entry: Dictionary = raw_entry
+		var unit_id := str(entry.get("unitId", ""))
+		var definition: Variant = game.unitDefinitions.get(unit_id, null)
+		if not definition is Dictionary:
+			return Result.failure("crimea:optional-unit", "可选增援缺少单位定义：%s" % unit_id)
+		var profile: Variant = (definition as Dictionary).get("profile", {})
+		if not profile is Dictionary:
+			return Result.failure("crimea:optional-unit", "可选增援单位缺少档案：%s" % unit_id)
+		var category := str((profile as Dictionary).get("combat_category", "")).to_lower()
+		var quantity := int(entry.get("quantity", 1))
+		if quantity < 1:
+			return Result.failure("crimea:optional-quantity", "可选增援数量无效：%s" % unit_id)
+		var placement := "air"
+		var hex := ""
+		var box := ""
+		if category != "air":
+			var raw_box := str(config.get("groundBox", "")).strip_edges()
+			hex = MapData.normalize_hex(str(config.get("groundHex", "")))
+			if not raw_box.is_empty():
+				placement = "box"
+				box = raw_box
+			elif not hex.is_empty():
+				placement = "hex"
+				if not _optional_ground_hex_ok(state, game, side, hex):
+					return Result.failure("crimea:optional-placement",
+						"可选增援进场格不合法：%s" % hex)
+			else:
+				return Result.failure("crimea:optional-placement", "缺少可选增援进场配置")
+		for _copy in quantity:
+			plan.append({"unitId": unit_id, "entry": entry, "profile": profile,
+				"category": category, "placement": placement, "hex": hex, "box": box})
+	var air_count := 0
+	for raw_piece: Variant in plan:
+		if str((raw_piece as Dictionary).placement) == "air":
+			air_count += 1
+	if air_count > 0:
+		var bases := _plan_optional_air_bases(state, side, action, air_count, game)
+		if not bases.ok:
+			return bases
+		var assignments: Array = bases.value
+		var index := 0
+		for raw_piece: Variant in plan:
+			var piece_plan: Dictionary = raw_piece
+			if str(piece_plan.placement) == "air":
+				piece_plan["hex"] = str(assignments[index])
+				index += 1
+	return Result.success(plan)
+
+
+static func _plan_optional_air_bases(state: Dictionary, side: String, action: Dictionary, count: int,
+		game: Dictionary) -> Dictionary:
+	var network: Variant = _supply_network(state, side, game)
+	var bases: Array = []
+	for raw_hex: Variant in state.openingAirbases:
+		var raw_base: Variant = state.openingAirbases[raw_hex]
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("side", "")) != side:
+			continue
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if hex.is_empty() or not network.has_trace(hex, "wheel"):
+			continue
+		var level := int(base.get("level", 1))
+		bases.append({"hex": hex,
+			"limit": Airbase.active_stack_limit(level, bool(base.get("airstrip", false)))})
+	if bases.is_empty():
+		return Result.failure("crimea:optional-airbase", "没有处于追溯补给中的本方空军基地")
+	var used := {}
+	for raw_plane: Variant in state.aircraft.values():
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if str(plane.get("side", "")) != side or not bool(plane.get("active", true)):
+			continue
+		var hex := MapData.normalize_hex(str(plane.get("hex", "")))
+		if not hex.is_empty():
+			used[hex] = int(used.get(hex, 0)) + 1
+	var requested := MapData.normalize_hex(str(action.get("hex", "")).strip_edges())
+	if not requested.is_empty():
+		var target: Dictionary = {}
+		for raw_base: Variant in bases:
+			if str((raw_base as Dictionary).hex) == requested:
+				target = raw_base
+				break
+		if target.is_empty():
+			return Result.failure("crimea:optional-airbase", "增援飞机须前往处于追溯补给中的本方空军基地")
+		if int(used.get(requested, 0)) + count > int(target.limit):
+			return Result.failure("crimea:optional-air-stack", "该空军基地的活跃飞机容量不足")
+		var explicit: Array = []
+		for _index in count:
+			explicit.append(requested)
+		return Result.success(explicit)
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.limit) != int(b.limit):
+			return int(a.limit) > int(b.limit)
+		return str(a.hex) < str(b.hex))
+	var assignments: Array = []
+	for _index in count:
+		var picked := ""
+		for raw_base: Variant in bases:
+			var base: Dictionary = raw_base
+			var hex := str(base.hex)
+			if int(used.get(hex, 0)) < int(base.limit):
+				picked = hex
+				break
+		if picked.is_empty():
+			return Result.failure("crimea:optional-air-stack", "本方处于追溯补给中的空军基地没有足够活跃容量")
+		used[picked] = int(used.get(picked, 0)) + 1
+		assignments.append(picked)
+	return Result.success(assignments)
+
+
+static func _plan_optional_supply(state: Dictionary, side: String, block: Dictionary,
+		config: Dictionary, game: Dictionary) -> Dictionary:
+	var amount := int(block.get("supply", 0))
+	if amount <= 0:
+		return Result.success("")
+	var raw_hex := str(config.get("supplyHex", config.get("groundHex", ""))).strip_edges()
+	var hex := MapData.normalize_hex(raw_hex)
+	if not _optional_ground_hex_ok(state, game, side, hex):
+		return Result.failure("crimea:optional-supply-hex", "可选增援补给须落在合法进场格")
+	return Result.success(hex)
 
 
 ## 通规动作上下文：只注入作品盘面/单位定义/补给来源；动作判定全部走 L1。
