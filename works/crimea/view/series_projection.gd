@@ -6,8 +6,11 @@ extends RefCounted
 const Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Profile := preload("res://works/crimea/view/ui_profile.gd")
+const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
+static var _unit_profiles: Dictionary = {}
+static var _unit_profiles_loaded := false
 const SIDE_LABELS := {"axis": "轴心", "soviet": "苏军", "draw": "平局"}
 const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
 	"normal": "正常飞行", "limited": "有限飞行",
@@ -200,7 +203,153 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 				options.append({"label": "选%s套件%d" % [str(SIDE_LABELS.get(side, side)), index + 1],
 					"action": {"type": "choose-optional-reinforcement", "set": index + 1},
 					"tooltip": _optional_block_tooltip(block)})
+	var game_over := str(state.get("outcome", "")) != ""
+	if tables_raw is Dictionary and (tables_raw as Dictionary).get("enabled", false) == true:
+		rows.append_array(_rebuild_rows(state, actor))
+		if not game_over and phase == "reinforcement" and actor in ["axis", "soviet"] \
+				and meta.get("no_rebuilds", false) != true:
+			_append_rebuild_options(options, state, actor)
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
+
+
+static func _append_rebuild_options(options: Array, state: Dictionary, side: String) -> void:
+	var dead: Variant = state.get("deadPile", [])
+	if not dead is Array:
+		return
+	var replacements: Variant = state.get("replacements", {})
+	var row: Dictionary = {}
+	if replacements is Dictionary and (replacements as Dictionary).get(side) is Dictionary:
+		row = (replacements as Dictionary)[side]
+	var pax := int(row.get("pax", 0))
+	if pax <= 0:
+		return
+	var dest := _rebuild_destination_text(state, side)
+	for index in (dead as Array).size():
+		var raw: Variant = (dead as Array)[index]
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = raw
+		var profile := _dead_profile(entry)
+		if profile.is_empty() or _profile_owner(profile) != side:
+			continue
+		var base := Rebuild.cost(profile)
+		if base.get("ok", false) != true:
+			continue
+		if int(base.get("eq", 0)) > 0 or int(base.get("special", 0)) > 0:
+			continue
+		var name := str(entry.get("ref", profile.get("name", "")))
+		var max_steps := int(base.get("maxSteps", 1))
+		var per_step := bool(base.get("perStep", false))
+		var step_cost := int(base.get("pax", 0))
+		if step_cost <= 0:
+			continue
+		if max_steps > 1:
+			if pax >= step_cost * (1 if per_step else max_steps):
+				options.append({"label": "重建 %s（1步）" % name,
+					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
+					"tooltip": "消耗 %d Pax · %s" % [step_cost, dest]})
+			var full_cost := step_cost * (max_steps if per_step else 1)
+			if per_step and pax >= full_cost:
+				options.append({"label": "重建 %s（满编）" % name,
+					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": max_steps},
+					"tooltip": "消耗 %d Pax · %s" % [full_cost, dest]})
+		elif pax >= step_cost:
+			options.append({"label": "重建 %s" % name,
+				"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
+				"tooltip": "消耗 %d Pax · %s" % [step_cost, dest]})
+
+
+static func _rebuild_rows(state: Dictionary, actor: String) -> Array:
+	var rows: Array = []
+	var raw_log: Variant = state.get("rebuilds", [])
+	if not raw_log is Array:
+		return rows
+	var turn := int(state.get("turn", 1))
+	for raw: Variant in (raw_log as Array):
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = raw
+		if str(entry.get("side", "")) != actor or int(entry.get("turn", 0)) != turn:
+			continue
+		rows.append({"label": "重建 %s" % str(entry.get("ref", "")),
+			"value": "%d步 · %d Pax · %s" % [int(entry.get("steps", 1)),
+				int(entry.get("pax", 0)), _location_text(entry.get("location"))]})
+	return rows
+
+
+static func _location_text(raw: Variant) -> String:
+	if not raw is Dictionary:
+		return ""
+	var location: Dictionary = raw
+	if str(location.get("kind", "")) == "box":
+		var box := str(location.get("id", location.get("box", "")))
+		return str(BOX_LABELS.get(box, box))
+	return str(location.get("hex", ""))
+
+
+static func _rebuild_destination_text(state: Dictionary, side: String) -> String:
+	if side == "soviet":
+		var units: Variant = state.get("units", {})
+		if units is Dictionary:
+			for raw: Variant in (units as Dictionary).values():
+				if not raw is Dictionary:
+					continue
+				var unit: Dictionary = raw
+				if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")).is_empty():
+					continue
+				if Rebuild.is_front_hq(_unit_profile(unit)):
+					return str(unit.get("hex", ""))
+		return "Novorossiysk Box"
+	return "处于追溯补给的 HQ 格"
+
+
+static func _dead_profile(entry: Dictionary) -> Dictionary:
+	var def_id := str(entry.get("definitionId", entry.get("unitId", "")))
+	var profiles := _profiles()
+	if profiles.has(def_id) and profiles[def_id] is Dictionary:
+		return profiles[def_id]
+	var printed := str(entry.get("ref", ""))
+	for raw: Variant in profiles.values():
+		if raw is Dictionary and str((raw as Dictionary).get("name", "")) == printed:
+			return raw
+	return {}
+
+
+static func _profiles() -> Dictionary:
+	if _unit_profiles_loaded:
+		return _unit_profiles
+	_unit_profiles_loaded = true
+	var parsed := JsonFile.read("res://works/crimea/data/source/units.json")
+	if not parsed.ok:
+		return _unit_profiles
+	var doc: Variant = parsed.value.document
+	if not doc is Dictionary or not (doc as Dictionary).get("pieces") is Array:
+		return _unit_profiles
+	for raw: Variant in ((doc as Dictionary)["pieces"] as Array):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var profile: Variant = row.get("profile")
+		if profile is Dictionary and not str(row.get("id", "")).is_empty():
+			_unit_profiles[str(row.get("id", ""))] = profile
+	return _unit_profiles
+
+
+static func _unit_profile(unit: Dictionary) -> Dictionary:
+	var def_id := str(unit.get("definitionId", unit.get("unitId", "")))
+	var profiles := _profiles()
+	if profiles.has(def_id) and profiles[def_id] is Dictionary:
+		return profiles[def_id]
+	return {}
+
+
+static func _profile_owner(profile: Dictionary) -> String:
+	var faction := str(profile.get("faction", ""))
+	if faction == "SOV":
+		return "soviet"
+	if faction == "AXIS":
+		return "axis"
+	return ""
 
 
 static func _sp_text(tokens: int) -> String:

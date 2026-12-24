@@ -10,6 +10,7 @@ const Overrun := preload("res://scripts/rules/series/overrun.gd")
 const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const CrimeaTables := preload("res://works/crimea/rules/reinforcement_tables.gd")
+const CrimeaRebuild := preload("res://works/crimea/rules/rebuild.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -38,6 +39,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea_control(ctx.expect)
 	_turn_end_advance(ctx.expect)
 	_crimea_04_tables(ctx.expect)
+	_crimea_04_rebuild(ctx.expect)
 	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
 	_standard_actions(ctx.expect)
@@ -1571,13 +1573,18 @@ static func _turn_end_advance(expect: Callable) -> void:
 		var sov_proj_before: Dictionary = CrimeaProj.project(
 			{"phase": "reinforcement", "actor": "soviet"}, sov_reinf)
 		var sov_opts: Array = sov_proj_before.modules.replacement.window.options
-		expect.call(sov_opts.size() == 2
+		var sov_optional_btns: Array = sov_opts.filter(
+			func(opt: Dictionary) -> bool: return str(opt.get("action", {}).get("type", "")) == "choose-optional-reinforcement")
+		var sov_rebuild_btns: Array = sov_opts.filter(
+			func(opt: Dictionary) -> bool: return str(opt.get("action", {}).get("type", "")) == "rebuild-dead-unit")
+		expect.call(sov_opts.size() == 12 and sov_optional_btns.size() == 2
+			and sov_rebuild_btns.size() == 10
 			and str(sov_opts[0].action.get("type", "")) == "choose-optional-reinforcement"
 			and int(sov_opts[0].action.get("set", 0)) == 1
 			and str(sov_opts[0].label) == "选苏军套件1"
 			and str(sov_opts[0].tooltip).contains("Sov I.16×2")
 			and str(sov_opts[1].label) == "选苏军套件2",
-			"克里米亚 04 苏军增援阶段 L2 投影给出两套可选增援按钮与内容提示")
+			"克里米亚 04 苏军增援阶段 L2 投影给出两套可选增援按钮与内容提示，并列出死亡堆 Pax 重建按钮")
 		var bogus: Dictionary = CrimeaMatch.apply(sov_reinf, "soviet",
 			{"type": "choose-optional-reinforcement", "set": 3}, sgame)
 		expect.call(not bogus.ok and bogus.get("errorCode") == "crimea:optional-set",
@@ -1625,10 +1632,13 @@ static func _turn_end_advance(expect: Callable) -> void:
 			func(row: Dictionary) -> bool: return str(row.get("label", "")) == "苏军可选增援")
 		expect.call(sov_set2.ok and int(sov_reinf.optionalReinforcementSets) == 2
 			and (sov_reinf.optionalChosen.soviet as Array) == [1, 2]
-			and (sov_proj_after.modules.replacement.window.options as Array).is_empty()
+			and not (sov_proj_after.modules.replacement.window.options as Array).any(
+				func(opt: Dictionary) -> bool: return str(opt.get("action", {}).get("type", "")) == "choose-optional-reinforcement")
+			and (sov_proj_after.modules.replacement.window.options as Array).filter(
+				func(opt: Dictionary) -> bool: return str(opt.get("action", {}).get("type", "")) == "rebuild-dead-unit").size() == 10
 			and not sov_opt_rows.is_empty()
 			and str(sov_opt_rows[0].get("value", "")) == "2/2（套件1、套件2）",
-			"克里米亚 04 苏军可同回合选两套可选增援，投影显示 2/2 且不再给按钮")
+			"克里米亚 04 苏军可同回合选两套可选增援，投影显示 2/2 且不再给可选增援按钮（保留重建按钮）")
 		var axis_reinf: Dictionary = base04.duplicate(true)
 		axis_reinf["kind"] = "playing"
 		axis_reinf["cursor"] = Phase.player_turn_start("axis")
@@ -1822,10 +1832,12 @@ static func _crimea_04_tables(expect: Callable) -> void:
 		func(row: Dictionary) -> bool: return str(row.get("label", "")) == "苏军")
 	expect.call(first_rows.size() == 1 and str(first_rows[0].get("value", "")) == "Pax 10"
 		and (first_window.lines as Array).has("首回合不掷补给表与补员表")
-		and (first_window.options as Array).size() == 2
+		and (first_window.options as Array).size() == 12
+		and (first_window.options as Array).filter(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit").size() == 10
 		and not (first_window.options as Array).any(
 			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")).begins_with("roll-")),
-		"克里米亚 04 印表 · 首回合只显示 Saved Pax 10 与两套可选增援，不给掷骰按钮")
+		"克里米亚 04 印表 · 首回合只显示 Saved Pax 10、两套可选增援与死亡堆重建按钮，不给掷骰按钮")
 	var t1: Dictionary = base.duplicate(true)
 	t1["kind"] = "playing"
 	t1["cursor"] = Phase.player_turn_start("soviet")
@@ -1849,11 +1861,13 @@ static func _crimea_04_tables(expect: Callable) -> void:
 	var before_box := int((sov2.dumps.get(box_key, {}) as Dictionary).get("tokens", 0))
 	var proj2: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, sov2)
 	var opts2: Array = proj2.modules.replacement.window.options
-	expect.call(opts2.size() == 4
+	expect.call(opts2.size() == 14
 		and str(opts2[0].label) == "掷补给表" and str(opts2[0].action.type) == "roll-supply"
 		and str(opts2[1].label) == "掷补员表" and str(opts2[1].action.type) == "roll-replacements"
-		and str(opts2[2].label) == "选苏军套件1" and str(opts2[3].label) == "选苏军套件2",
-		"克里米亚 04 印表 · 第 2 回合苏军增援阶段给出掷补给表/掷补员表与可选增援按钮")
+		and str(opts2[2].label) == "选苏军套件1" and str(opts2[3].label) == "选苏军套件2"
+		and (opts2 as Array).filter(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit").size() == 10,
+		"克里米亚 04 印表 · 第 2 回合苏军增援阶段给出掷补给表/掷补员表、可选增援与重建按钮")
 	var blocked: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "complete-phase"}, game)
 	expect.call(not blocked.ok and blocked.get("errorCode") == "crimea:rolls-required"
 		and str(sov2.cursor.get("phase", "")) == Phase.REINFORCEMENT,
@@ -1900,11 +1914,13 @@ static func _crimea_04_tables(expect: Callable) -> void:
 			sup_row = row
 		elif str(row.get("label", "")) == "补员表（本回合）":
 			rep_row = row
-	expect.call(after_labels == ["选苏军套件1", "选苏军套件2"]
+	expect.call(after_labels.size() == 12 and after_labels.slice(0, 2) == ["选苏军套件1", "选苏军套件2"]
+		and (after_window.options as Array).filter(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit").size() == 10
 		and str(sup_row.get("value", "")) == "2D6 %d+%d=%d → 3 SP · Novorossiysk Box" % [
 			int(srec.dice[0]), int(srec.dice[1]), int(srec.total)]
 		and not rep_row.is_empty() and str(rep_row.get("value", "")).contains("→ "),
-		"克里米亚 04 印表 · 掷完后投影显示两张表结果，并只余可选增援按钮")
+		"克里米亚 04 印表 · 掷完后投影显示两张表结果、可选增援与重建按钮")
 	var complete_ok: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "complete-phase"}, game)
 	expect.call(complete_ok.ok and str(sov2.cursor.get("phase", "")) != Phase.REINFORCEMENT,
 		"克里米亚 04 印表 · 两张表都掷完才可结束增援阶段")
@@ -3248,6 +3264,217 @@ static func _tfb_jansen(expect: Callable) -> void:
 	expect.call(next_unit.get("fueled") != true and not next_unit.has("fueledPhase")
 		and Fuel.needs_fuel(next_unit, "soviet", next_state),
 		"TFB 4.2 · 阶段交接清掉过期油戳，下一阶段重新需要加油")
+
+
+static func _crimea_04_rebuild(expect: Callable) -> void:
+	var CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
+	var CrimeaProj := preload("res://works/crimea/view/series_projection.gd")
+	var opened := CrimeaMatch.open("04-sturgeon-catch", 1977)
+	expect.call(opened.ok, "克里米亚 04 重建 · 可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var base: Dictionary = game.record.state.duplicate(true)
+	var div_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0024")
+	var bde_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0064")
+	var naval_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0086")
+	var div_cost_1: Dictionary = CrimeaRebuild.total_cost(div_profile, 1)
+	var div_cost_2: Dictionary = CrimeaRebuild.total_cost(div_profile, 2)
+	var div_cost_3: Dictionary = CrimeaRebuild.total_cost(div_profile, 3)
+	var bde_cost: Dictionary = CrimeaRebuild.total_cost(bde_profile, 1)
+	var naval_cost: Dictionary = CrimeaRebuild.total_cost(naval_profile, 1)
+	expect.call(div_cost_1.get("ok", false) == true and int(div_cost_1.get("pax", 0)) == 2
+		and div_cost_2.get("ok", false) == true and int(div_cost_2.get("pax", 0)) == 4
+		and div_cost_3.get("ok", false) != true
+		and bde_cost.get("ok", false) == true and int(bde_cost.get("pax", 0)) == 2
+		and int(bde_cost.get("maxSteps", 0)) == 1
+		and naval_cost.get("ok", false) == true and int(naval_cost.get("pax", 0)) == 2,
+		"克里米亚重建表 · 04 步兵师每步 2 Pax 最多 2 步，步兵旅与海军步兵旅整单位 2 Pax")
+	var arty_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0296")
+	var arty_cost: Dictionary = CrimeaRebuild.cost(arty_profile)
+	var flak_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0320")
+	var flak_cost: Dictionary = CrimeaRebuild.cost(flak_profile)
+	var siege_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0294")
+	var ski_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0378")
+	var assault_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0177")
+	expect.call(arty_cost.get("ok", false) == true and int(arty_cost.get("special", 0)) == 1
+		and int(arty_cost.get("pax", 0)) == 0
+		and flak_cost.get("ok", false) == true and int(flak_cost.get("eq", 0)) == 1
+		and CrimeaRebuild.cost(siege_profile).get("ok", false) != true
+		and CrimeaRebuild.cost(ski_profile).get("ok", false) != true
+		and CrimeaRebuild.cost(assault_profile).get("ok", false) != true,
+		"克里米亚重建表 · 炮兵营 1 Eq、炮兵团需 Special，围城炮/滑雪/突击工兵带黄圈不可重建")
+	var state: Dictionary = base.duplicate(true)
+	state["kind"] = "playing"
+	state["cursor"] = Phase.player_turn_start("soviet")
+	state.cursor["phase"] = Phase.REINFORCEMENT
+	var wrong_phase: Dictionary = state.duplicate(true)
+	wrong_phase.cursor["phase"] = Phase.MOVEMENT
+	var wrong_phase_res: Dictionary = CrimeaMatch.apply(wrong_phase, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1}, game)
+	expect.call(not wrong_phase_res.ok and str(wrong_phase_res.get("errorCode", "")) == "crimea:rebuild-phase"
+		and int(wrong_phase.replacements.soviet.pax) == 10 and (wrong_phase.deadPile as Array).size() == 6,
+		"克里米亚 04 重建 · 非增援阶段拒绝重建且不改状态")
+	var bad_index: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 6, "steps": 1}, game)
+	expect.call(not bad_index.ok and str(bad_index.get("errorCode", "")) == "crimea:rebuild-unit",
+		"克里米亚 04 重建 · 死亡堆索引越界被拒绝")
+	var bad_steps: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 3}, game)
+	var bde_steps: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 2, "steps": 2}, game)
+	var bad_mode: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1, "mode": "flying"}, game)
+	expect.call(not bad_steps.ok and str(bad_steps.get("errorCode", "")) == "crimea:rebuild-steps"
+		and not bde_steps.ok and str(bde_steps.get("errorCode", "")) == "crimea:rebuild-steps"
+		and not bad_mode.ok and str(bad_mode.get("errorCode", "")) == "crimea:rebuild-mode"
+		and int(state.replacements.soviet.pax) == 10 and (state.deadPile as Array).size() == 6,
+		"克里米亚 04 重建 · 非法步数、超出单步旅步数或非法模式均拒绝")
+	var ok_one: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1, "mode": "reserve"}, game)
+	var one_piece: Dictionary = _rebuilt_in_box(state, "novorossiysk", "crm_0024")
+	expect.call(ok_one.ok and int(state.replacements.soviet.pax) == 8
+		and (state.deadPile as Array).size() == 5 and int(state.rebuildSerial) == 1
+		and (state.rebuilds as Array).size() == 1
+		and not one_piece.is_empty() and str(one_piece.get("ref", "")) == "Sov 271 Rifle Div"
+		and str(one_piece.get("id", "")) == "04-sturgeon-catch:rebuilt:1"
+		and str(one_piece.get("location", {}).get("kind", "")) == "box"
+		and str(one_piece.get("location", {}).get("id", "")) == "novorossiysk"
+		and int(one_piece.get("steps_lost", -1)) == 1 and bool(one_piece.get("reduced", false))
+		and str(one_piece.get("mode", "")) == "reserve",
+		"克里米亚 04 重建 · 1 步重建扣 2 Pax、移出死亡堆并按苏军无方面军 HQ 落 Novorossiysk Box，保留减少步与模式")
+	var proj1: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, state)
+	var win1: Dictionary = proj1.modules.replacement.window
+	var row1: Dictionary = {}
+	for raw_row: Variant in (win1.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "重建 Sov 271 Rifle Div":
+			row1 = raw_row
+			break
+	var opts1: Array = win1.options
+	expect.call(str(row1.get("value", "")) == "1步 · 2 Pax · Novorossiysk Box"
+		and (opts1 as Array).filter(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit").size() == 8
+		and not (opts1 as Array).any(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("label", "")).contains("Sov 271 Rifle Div")),
+		"克里米亚 04 重建 · L3 投影显示本回合重建日志，移除该单位的重建按钮")
+	var ok_full: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 2}, game)
+	var full_piece: Dictionary = _rebuilt_in_box(state, "novorossiysk", "crm_0021")
+	expect.call(ok_full.ok and int(state.replacements.soviet.pax) == 4
+		and (state.deadPile as Array).size() == 4
+		and not full_piece.is_empty() and str(full_piece.get("ref", "")) == "Sov 184 Rifle Div"
+		and int(full_piece.get("steps_lost", -1)) == 0
+		and not bool(full_piece.get("reduced", false))
+		and str(full_piece.get("mode", "")) == "combat",
+		"克里米亚 04 重建 · 满编 2 步重建扣 4 Pax 且不带减少步")
+	var bde_bad: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 2}, game)
+	expect.call(not bde_bad.ok and str(bde_bad.get("errorCode", "")) == "crimea:rebuild-steps"
+		and int(state.replacements.soviet.pax) == 4,
+		"克里米亚 04 重建 · 单步旅不能按 2 步重建")
+	var ok_bde: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1}, game)
+	var bde_piece: Dictionary = _rebuilt_in_box(state, "novorossiysk", "crm_0064")
+	expect.call(ok_bde.ok and int(state.replacements.soviet.pax) == 2
+		and (state.deadPile as Array).size() == 3
+		and not bde_piece.is_empty() and str(bde_piece.get("ref", "")) == "Sov 143 Rifle Bde"
+		and int(bde_piece.get("steps_lost", -1)) == 0,
+		"克里米亚 04 重建 · 步兵旅整单位 2 Pax 重建落 Novorossiysk Box")
+	var ok_naval: Dictionary = CrimeaMatch.apply(state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 2, "steps": 1}, game)
+	var naval_piece: Dictionary = _rebuilt_in_box(state, "novorossiysk", "crm_0086")
+	expect.call(ok_naval.ok and int(state.replacements.soviet.pax) == 0
+		and (state.deadPile as Array).size() == 2
+		and not naval_piece.is_empty() and str(naval_piece.get("ref", "")) == "Sov 138 Naval Bde",
+		"克里米亚 04 重建 · 海军步兵旅整单位 2 Pax 重建")
+	var poor: Dictionary = state.duplicate(true)
+	var poor_res: Dictionary = CrimeaMatch.apply(poor, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1}, game)
+	expect.call(not poor_res.ok and str(poor_res.get("errorCode", "")) == "crimea:rebuild-pax"
+		and int(poor.replacements.soviet.pax) == 0 and (poor.deadPile as Array).size() == 2,
+		"克里米亚 04 重建 · Pax 不足拒绝且不改状态")
+	var axis_state: Dictionary = base.duplicate(true)
+	axis_state["kind"] = "playing"
+	axis_state["turn"] = 2
+	axis_state["date"] = "1942-06-08"
+	axis_state["cursor"] = Phase.player_turn_start("axis")
+	axis_state.cursor["phase"] = Phase.REINFORCEMENT
+	axis_state["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	axis_state["replacements"] = {"axis": {"pax": 4}}
+	(axis_state.deadPile as Array).append({"ref": "Ge 24 Inf Div", "unitId": "crm_0253"})
+	var ax_index := (axis_state.deadPile as Array).size() - 1
+	var ax_side_res: Dictionary = CrimeaMatch.apply(axis_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 1}, game)
+	expect.call(not ax_side_res.ok and str(ax_side_res.get("errorCode", "")) == "crimea:rebuild-side"
+		and int(axis_state.replacements.axis.pax) == 4,
+		"克里米亚 04 重建 · 不能重建对方死亡堆单位")
+	var ax_bad_hq: Dictionary = CrimeaMatch.apply(axis_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": ax_index, "steps": 1, "hqHex": "F10.04"}, game)
+	expect.call(not ax_bad_hq.ok and str(ax_bad_hq.get("errorCode", "")) == "crimea:rebuild-hq"
+		and int(axis_state.replacements.axis.pax) == 4,
+		"克里米亚 04 重建 · 轴心指定非本方追溯补给 HQ 格作落点被拒绝")
+	var ax_ok: Dictionary = CrimeaMatch.apply(axis_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": ax_index, "steps": 1}, game)
+	var ax_piece: Dictionary = _rebuilt_on_map(axis_state, "axis", "crm_0253")
+	expect.call(ax_ok.ok and int(axis_state.replacements.axis.pax) == 2
+		and not ax_piece.is_empty() and str(ax_piece.get("hex", "")) == "14.03"
+		and int(ax_piece.get("steps_lost", -1)) == 3 and bool(ax_piece.get("reduced", false))
+		and str(ax_piece.get("mode", "")) == "combat",
+		"克里米亚 04 重建 · 轴心灵活重建默认落追溯补给 HQ 格（14.03），4 步师 1 步扣 2 Pax 并少 3 步")
+	var ax_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, axis_state)
+	var ax_row: Dictionary = {}
+	for raw_row: Variant in (ax_proj.modules.replacement.window.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "重建 Ge 24 Inf Div":
+			ax_row = raw_row
+			break
+	expect.call(str(ax_row.get("value", "")) == "1步 · 2 Pax · 14.03",
+		"克里米亚 04 重建 · 轴心 L3 投影显示落在 HQ 格的日志行")
+	(axis_state.deadPile as Array).append({"ref": "Ge 24 Inf Div", "unitId": "crm_0253"})
+	var ax_explicit: Dictionary = CrimeaMatch.apply(axis_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": ax_index, "steps": 1, "hqHex": "14.05"}, game)
+	var explicit_piece: Dictionary = axis_state.units.get("04-sturgeon-catch:rebuilt:2", {})
+	expect.call(ax_explicit.ok and int(axis_state.replacements.axis.pax) == 0
+		and not explicit_piece.is_empty() and str(explicit_piece.get("hex", "")) == "14.05",
+		"克里米亚 04 重建 · 轴心可指定另一个处于追溯补给的 HQ 格（14.05）落位")
+	var no_hq: Dictionary = axis_state.duplicate(true)
+	var hq_ids: Array = []
+	for raw_id: Variant in (no_hq.units as Dictionary).keys():
+		var unit: Dictionary = (no_hq.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) == "axis" \
+				and str(CrimeaMatch._unit_profile(game, unit).get("type", "")).begins_with("HQ"):
+			hq_ids.append(raw_id)
+	for raw_id: Variant in hq_ids:
+		(no_hq.units as Dictionary).erase(raw_id)
+	(no_hq.deadPile as Array).append({"ref": "Ge 24 Inf Div", "unitId": "crm_0253"})
+	no_hq["replacements"] = {"axis": {"pax": 4}}
+	var no_hq_res: Dictionary = CrimeaMatch.apply(no_hq, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": (no_hq.deadPile as Array).size() - 1, "steps": 1}, game)
+	expect.call(not no_hq_res.ok and str(no_hq_res.get("errorCode", "")) == "crimea:rebuild-hq"
+		and int(no_hq.replacements.axis.pax) == 4,
+		"克里米亚 04 重建 · 轴心场上暂无至少一个处于追溯补给的 HQ 时拒绝重建")
+
+
+static func _rebuilt_in_box(state: Dictionary, box: String, def_id: String) -> Dictionary:
+	var offmap: Variant = state.get("offMap", {})
+	if not offmap is Dictionary:
+		return {}
+	var entries: Variant = (offmap as Dictionary).get(box, [])
+	if not entries is Array:
+		return {}
+	for raw: Variant in (entries as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("group", "")) == "rebuilt" \
+				and str((raw as Dictionary).get("unitId", "")) == def_id:
+			return raw
+	return {}
+
+
+static func _rebuilt_on_map(state: Dictionary, side: String, def_id: String) -> Dictionary:
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if raw is Dictionary and str((raw as Dictionary).get("group", "")) == "rebuilt" \
+				and str((raw as Dictionary).get("side", "")) == side \
+				and str((raw as Dictionary).get("unitId", "")) == def_id:
+			return raw
+	return {}
 
 
 static func _send(session: RefCounted, type: String, fields := {}, seat := "", id := "") -> Dictionary:

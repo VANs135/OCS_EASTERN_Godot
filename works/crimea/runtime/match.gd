@@ -31,6 +31,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const Command := preload("res://works/crimea/rules/command.gd")
 const Kerch := preload("res://works/crimea/rules/kerch.gd")
 const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
+const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
@@ -124,6 +125,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _roll_supply(state, side, action, game)
 	if action.type == "roll-replacements":
 		return _roll_replacements(state, side, action, game)
+	if action.type == "rebuild-dead-unit":
+		return _rebuild_dead_unit(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase,
@@ -1721,6 +1724,8 @@ static func _init_reinforcement_tables(state: Dictionary, game: Dictionary) -> v
 		"skipFirstTurn": bool(cfg.get("skipFirstTurn", false))}
 	state["supplyRolls"] = {}
 	state["replacementRolls"] = {}
+	state["rebuildSerial"] = int(state.get("rebuildSerial", 0))
+	state["rebuilds"] = state.get("rebuilds", []) if state.get("rebuilds") is Array else []
 	var saved: Variant = cfg.get("savedPax", {})
 	if not saved is Dictionary:
 		return
@@ -1875,6 +1880,174 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 	next["rng"] = draw.value.rng
 	_commit_state(state, next)
 	return Result.success(state)
+
+
+## 1.10a + 13.5 + 第 12 页 Common Rebuild Table：从死亡堆重建地面单位。
+## 消耗可保存 Pax；轴心落任意处于追溯补给的 HQ 格，苏军落在场方面军 HQ 格或 Novorossiysk Box。
+static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:rebuild-phase", "重建只能在本方增援阶段进行")
+	if not _reinforcement_tables_enabled(state):
+		return Result.failure("crimea:rebuild-disabled", "本剧本未启用补给/补员印表")
+	if _scenario_meta(game).get("no_rebuilds", false) == true:
+		return Result.failure("crimea:rebuild-disabled", "本剧本禁止重建")
+	var raw_dead: Variant = state.get("deadPile", [])
+	if not raw_dead is Array:
+		return Result.failure("crimea:rebuild-unit", "死亡堆记录不可用")
+	var raw_index: Variant = action.get("deadIndex", null)
+	if not (raw_index is int or raw_index is float) \
+			or float(raw_index) != float(int(raw_index)):
+		return Result.failure("crimea:rebuild-unit", "请选择死亡堆中的单位")
+	var index := int(raw_index)
+	if index < 0 or index >= (raw_dead as Array).size():
+		return Result.failure("crimea:rebuild-unit", "死亡堆中没有该单位")
+	var entry: Dictionary = (raw_dead as Array)[index]
+	var def_id := str(entry.get("definitionId", entry.get("unitId", "")))
+	if def_id.is_empty():
+		def_id = _unit_id_by_name(game, str(entry.get("ref", "")))
+	var profile := _unit_profile_by_id(game, def_id)
+	if profile.is_empty():
+		return Result.failure("crimea:rebuild-unit", "死亡堆单位缺少定义")
+	var faction := str(profile.get("faction", ""))
+	var owner := "soviet" if faction == "SOV" else ("axis" if faction == "AXIS" else "")
+	if owner != side:
+		return Result.failure("crimea:rebuild-side", "只能重建本方的死亡堆单位")
+	var raw_steps: Variant = action.get("steps", 1)
+	if not (raw_steps is int or raw_steps is float) \
+			or float(raw_steps) != float(int(raw_steps)):
+		return Result.failure("crimea:rebuild-steps", "重建步数无效")
+	var steps := int(raw_steps)
+	var cost := Rebuild.total_cost(profile, steps)
+	if cost.get("ok", false) != true:
+		return Result.failure("crimea:rebuild-steps", str(cost.get("reason", "该单位不能重建")))
+	if int(cost.get("eq", 0)) > 0 or int(cost.get("special", 0)) > 0:
+		return Result.failure("crimea:rebuild-resource", "该单位需要 Eq 或特殊重建，尚未接入")
+	var pax_cost := int(cost.get("pax", 0))
+	if pax_cost <= 0:
+		return Result.failure("crimea:rebuild-resource", "该单位没有可用 Pax 重建费用")
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+	if int(row.get("pax", 0)) < pax_cost:
+		return Result.failure("crimea:rebuild-pax", "Pax 不足，需要 %d，现有 %d" % [
+			pax_cost, int(row.get("pax", 0))])
+	var mode := str(action.get("mode", "combat"))
+	if mode not in ["combat", "move", "reserve", "strategic"]:
+		return Result.failure("crimea:rebuild-mode", "重建后的模式无效")
+	var placement := _rebuild_destination(state, side, action, game)
+	if not placement.ok:
+		return placement
+	var next: Dictionary = state.duplicate(true)
+	var next_dead: Array = next.deadPile
+	next_dead.remove_at(index)
+	next["deadPile"] = next_dead
+	var next_replacements: Dictionary = next.replacements
+	var next_row: Dictionary = next_replacements[side]
+	next_row["pax"] = int(next_row.get("pax", 0)) - pax_cost
+	next_replacements[side] = next_row
+	next["replacements"] = next_replacements
+	var scenario_id := str(next.get("scenarioId", ""))
+	var serial := int(next.get("rebuildSerial", 0)) + 1
+	next["rebuildSerial"] = serial
+	var new_id := "%s:rebuilt:%d" % [scenario_id, serial]
+	var max_steps := int(cost.get("maxSteps", 1))
+	var profile_name := str(profile.get("name", entry.get("ref", def_id)))
+	var piece: Dictionary = entry.duplicate(true)
+	for key: String in ["hex", "location", "destroyedByEnemy", "steps", "printedSteps",
+			"printedRe", "stepsLost", "steps_lost", "reduced", "mode", "setupMode", "face"]:
+		piece.erase(key)
+	piece["id"] = new_id
+	piece["definitionId"] = def_id
+	piece["unitId"] = def_id
+	piece["group"] = "rebuilt"
+	piece["side"] = side
+	piece["ref"] = profile_name
+	piece["scenarioId"] = scenario_id
+	piece["steps_lost"] = max_steps - steps
+	piece["stepsLost"] = max_steps - steps
+	piece["mode"] = mode
+	if steps < max_steps:
+		piece["reduced"] = true
+	var placed: Dictionary = placement.value
+	if str(placed.get("kind", "")) == "hex":
+		var hex := str(placed.get("hex", ""))
+		piece["hex"] = hex
+		piece["location"] = {"kind": "hex", "hex": hex}
+		var normalized := Counter.ground(piece, profile)
+		normalized = _supply_unit(game, new_id, normalized)
+		normalized["mode"] = mode
+		normalized["moveMode"] = mode == "move"
+		next.units[new_id] = normalized
+		_claim_detrainable(next, game, normalized, hex)
+	else:
+		var box := str(placed.get("box", ""))
+		piece["location"] = {"kind": "box", "id": box}
+		var offmap: Dictionary = next.get("offMap", {}) if next.get("offMap") is Dictionary else {}
+		if not offmap.has(box) or not offmap[box] is Array:
+			offmap[box] = []
+		(offmap[box] as Array).append(piece)
+		next["offMap"] = offmap
+	var log: Array = next.get("rebuilds", []) if next.get("rebuilds") is Array else []
+	log.append({"turn": int(next.get("turn", 1)), "side": side, "id": new_id,
+		"unitId": def_id, "ref": profile_name, "steps": steps, "maxSteps": max_steps,
+		"pax": pax_cost, "location": piece.location})
+	next["rebuilds"] = log
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+static func _rebuild_destination(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	var requested := MapData.normalize_hex(str(action.get("hqHex", "")))
+	if side == "axis":
+		var network := _supply_network(state, "axis", game)
+		var candidates: Array = []
+		for raw_unit: Variant in state.get("units", {}).values():
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			if str(unit.get("side", "")) != "axis":
+				continue
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+				continue
+			if not _is_hq_profile(_unit_profile(game, unit)):
+				continue
+			if network.has_trace(hex, "wheel"):
+				candidates.append({"hex": hex, "id": str(unit.get("id", ""))})
+		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return str(a.hex) < str(b.hex))
+		if candidates.is_empty():
+			return Result.failure("crimea:rebuild-hq", "没有处于追溯补给的轴心 HQ 可作重建落点")
+		if not requested.is_empty():
+			for raw_candidate: Variant in candidates:
+				if str((raw_candidate as Dictionary).hex) == requested:
+					return Result.success({"kind": "hex", "hex": requested})
+			return Result.failure("crimea:rebuild-hq", "该 HQ 格不在追溯补给中或不是轴心 HQ")
+		return Result.success({"kind": "hex", "hex": str(candidates[0].hex)})
+	if side == "soviet":
+		var fronts: Array = []
+		for raw_unit: Variant in state.get("units", {}).values():
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			if str(unit.get("side", "")) != "soviet":
+				continue
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+				continue
+			if Rebuild.is_front_hq(_unit_profile(game, unit)):
+				fronts.append(hex)
+		fronts.sort()
+		if not requested.is_empty():
+			if fronts.has(requested):
+				return Result.success({"kind": "hex", "hex": requested})
+			return Result.failure("crimea:rebuild-hq", "苏军重建须落在场方面军 HQ 格或 Novorossiysk Box")
+		if not fronts.is_empty():
+			return Result.success({"kind": "hex", "hex": str(fronts[0])})
+		return Result.success({"kind": "box", "box": "novorossiysk"})
+	return Result.failure("crimea:rebuild-hq", "未知阵营：%s" % side)
 
 
 static func _supply_table_destination(state: Dictionary, game: Dictionary, side: String,
