@@ -60,8 +60,11 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary,
 		elif piece.get("combat", false):
 			friends[piece.hex] = true
 	for site: Dictionary in state.dumps.values():
+		var site_hex := str(site.get("hex", ""))
+		if site_hex == "" or str(site.get("location", "hex")) != "hex":
+			continue
 		if site.side != side and site.tokens > 0 and not can_enter_enemy_noncombat:
-			blocked[site.hex] = true
+			blocked[site_hex] = true
 	for hex: String in state.get("openingAirbases", {}):
 		if state.openingAirbases[hex].side != side and not can_enter_enemy_noncombat:
 			blocked[hex] = true

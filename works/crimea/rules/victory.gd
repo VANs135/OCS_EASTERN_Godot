@@ -65,6 +65,30 @@ static func vp_hexes(game: Dictionary) -> Array:
 	return out
 
 
+## 3.1a：任何本方控制的港口格是苏方补给源（1.1d）；港口清单来自剧本 vpSources 的 port 项。
+static func port_hexes(game: Dictionary) -> Array:
+	var out: Array = []
+	var scenario: Variant = game.get("scenario", {})
+	if not scenario is Dictionary:
+		return out
+	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
+	if not objectives is Dictionary:
+		return out
+	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
+	if not sources is Array:
+		return out
+	for raw: Variant in (sources as Array):
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = raw
+		if str(source.get("type", "")) != "port":
+			continue
+		var hex := _port_hex(source)
+		if hex != "" and not out.has(hex):
+			out.append(hex)
+	return out
+
+
 static func evaluate(state: Dictionary, game: Dictionary, context: Dictionary) -> Dictionary:
 	var bands := bands_for(game)
 	if bands.is_empty():

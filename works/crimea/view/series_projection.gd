@@ -23,7 +23,8 @@ const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
 const RAIL_LABELS := {"soviet_crimea_sp": "苏军 克里米亚（SP）",
 	"soviet_taman_sp": "苏军 塔曼（SP）", "axis_t": "轴心（T）"}
 const REPLACEMENT_LABELS := {"pax": "Pax", "eq": "Eq", "air": "Air"}
-const BOX_LABELS := {"novorossiysk": "Novorossiysk Box", "constanta": "Constanta Box"}
+const BOX_LABELS := {"novorossiysk": "Novorossiysk Box", "constanta": "Constanta Box",
+	"odessa": "Odessa Holding Box"}
 
 
 static func build_profile() -> Dictionary:
@@ -240,7 +241,111 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 		if not game_over and phase == "reinforcement" and actor in ["axis", "soviet"] \
 				and meta.get("no_rebuilds", false) != true:
 			_append_rebuild_options(options, state, actor, game)
+	_append_arrival_window(rows, options, state, meta, phase, actor, game)
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
+
+
+## 1.10b / 2.1b / 3.1b：本回合到达与撤编的结算行与落点按钮（到达模块由作品层投影）。
+static func _append_arrival_window(rows: Array, options: Array, state: Dictionary, meta: Dictionary,
+		phase: String, actor: String, game: Dictionary = {}) -> void:
+	if game.is_empty() or actor not in ["axis", "soviet"]:
+		return
+	var choices := Match.arrival_choices(state, actor, game)
+	if not bool(choices.get("exists", false)):
+		return
+	var settled := bool(choices.get("settled", false))
+	if settled:
+		for raw_row: Variant in (choices.get("rows", []) if choices.get("rows", []) is Array else []):
+			if raw_row is Dictionary:
+				rows.append(raw_row)
+		return
+	if phase != "reinforcement" or str(state.get("outcome", "")) != "":
+		return
+	for raw_row: Variant in (choices.get("rows", []) if choices.get("rows", []) is Array else []):
+		if raw_row is Dictionary:
+			rows.append(raw_row)
+	var error := str(choices.get("error", ""))
+	if not error.is_empty():
+		rows.append({"label": "到达受阻", "value": error})
+		return
+	var has_ground := bool(choices.get("hasGround", false)) or bool(choices.get("hasMarker", false))
+	var has_air := bool(choices.get("hasAir", false))
+	var air_count := int(choices.get("airCount", 0))
+	var ground_choices: Array = choices.get("groundChoices", []) \
+		if choices.get("groundChoices", []) is Array else []
+	var air_bases: Array = choices.get("airBases", []) \
+		if choices.get("airBases", []) is Array else []
+	var ground_tip := "地面与标记按所选落点结算"
+	if has_ground and not has_air:
+		for raw_choice: Variant in ground_choices:
+			if not raw_choice is Dictionary:
+				continue
+			var choice: Dictionary = raw_choice
+			var action: Dictionary = {"type": "resolve-arrivals"}
+			var params: Variant = choice.get("params", {})
+			if params is Dictionary:
+				for key: Variant in (params as Dictionary).keys():
+					action[str(key)] = (params as Dictionary)[key]
+			options.append({"label": "结算到达（→%s）" % str(choice.get("label", "")),
+				"action": action, "tooltip": ground_tip})
+		return
+	if not has_ground and has_air:
+		var combined := 0
+		for raw_base: Variant in air_bases:
+			if raw_base is Dictionary:
+				combined += int((raw_base as Dictionary).get("available", 0))
+				var hex := str((raw_base as Dictionary).get("hex", ""))
+				if int((raw_base as Dictionary).get("available", 0)) >= air_count:
+					options.append({"label": "结算到达（飞机→F%s）" % hex,
+						"action": {"type": "resolve-arrivals", "airHex": hex},
+						"tooltip": "新到飞机 Active 落处于追溯补给中的空军基地 F%s" % hex})
+		if combined >= air_count:
+			options.append({"label": "结算到达（自动分配基地）",
+				"action": {"type": "resolve-arrivals"},
+				"tooltip": "按空军基地容量自动分配新到飞机"})
+		elif air_bases.is_empty() or combined < air_count:
+			if options.is_empty():
+				rows.append({"label": "到达受阻", "value": "没有可容纳新到飞机的追溯补给空军基地"})
+		return
+	if has_ground and has_air:
+		var auto_ok := false
+		var combined := 0
+		for raw_base: Variant in air_bases:
+			if raw_base is Dictionary:
+				combined += int((raw_base as Dictionary).get("available", 0))
+		auto_ok = combined >= air_count
+		if auto_ok:
+			for raw_choice: Variant in ground_choices:
+				if not raw_choice is Dictionary:
+					continue
+				var choice: Dictionary = raw_choice
+				var action: Dictionary = {"type": "resolve-arrivals"}
+				var params: Variant = choice.get("params", {})
+				if params is Dictionary:
+					for key: Variant in (params as Dictionary).keys():
+						action[str(key)] = (params as Dictionary)[key]
+				options.append({"label": "结算到达（→%s）" % str(choice.get("label", "")),
+					"action": action, "tooltip": ground_tip + "；飞机自动分配至追溯补给空军基地"})
+		for raw_base: Variant in air_bases:
+			if not raw_base is Dictionary:
+				continue
+			var base: Dictionary = raw_base
+			var hex := str(base.get("hex", ""))
+			if int(base.get("available", 0)) < air_count:
+				continue
+			var action: Dictionary = {"type": "resolve-arrivals", "airHex": hex}
+			if not ground_choices.is_empty() and ground_choices[0] is Dictionary \
+					and (ground_choices[0] as Dictionary).get("params") is Dictionary:
+				for key: Variant in ((ground_choices[0] as Dictionary).params as Dictionary).keys():
+					action[str(key)] = (ground_choices[0] as Dictionary).params[key]
+			options.append({"label": "结算到达（飞机→F%s）" % hex,
+				"action": action,
+				"tooltip": "地面与标记按默认落点，飞机 Active 落空军基地 F%s" % hex})
+		if options.is_empty():
+			rows.append({"label": "到达受阻", "value": "没有可容纳新到飞机的追溯补给空军基地"})
+		return
+	options.append({"label": "结算到达与撤编", "action": {"type": "resolve-arrivals"},
+		"tooltip": "按规则结算本回合到达、撤编、替换与事件"})
 
 
 static func _append_rebuild_options(options: Array, state: Dictionary, side: String,
@@ -674,8 +779,8 @@ static func _offmap_air(state: Dictionary) -> Dictionary:
 				items.append({"id": str(entry.get("id", "")),
 					"label": str(entry.get("ref", entry.get("unitId", entry.get("id", "")))),
 					"detail": str(SIDE_LABELS.get(str(entry.get("side", "")), ""))})
-		boxes.append({"id": str(box), "title": str(box), "countText": str(items.size()),
-			"counters": items, "options": []})
+		boxes.append({"id": str(box), "title": str(BOX_LABELS.get(str(box), str(box))),
+			"countText": str(items.size()), "counters": items, "options": []})
 	return {"boxes": boxes, "options": []}
 
 

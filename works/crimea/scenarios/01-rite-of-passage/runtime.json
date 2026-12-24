@@ -8,5 +8,21 @@
     "skipFirstTurn": true,
     "savedPax": {"soviet": 2, "axis": 1}
   },
+  "arrivals": {
+    "axisGround": {"hqRef": "Ge HQ 11 Army"},
+    "sovietGround": {
+      "boxes": ["novorossiysk"],
+      "defaultBox": "novorossiysk",
+      "hexes": {"F55.09": "Temryuk", "F48.08": "Taman"}
+    },
+    "events": {
+      "release_from_box": {"box": "odessa", "refs": ["Sov 157 Rifle Div"]}
+    },
+    "replacements": [
+      {"date": "1941-11-22", "side": "soviet", "oldRef": "Sov Odessa Rifle Bde", "newRef": "Sov 109 Rifle Div"},
+      {"date": "1941-12-19", "side": "axis", "oldRef": "Ge 73 Inf Div #2", "newRef": "Ge KG Hitzfeld"}
+    ],
+    "source": "克里米亚专规 1.10b / 2.1b / 3.1b 与 Playbook p16–p17：轴心 1941–42 新地面到达落 11 集团军 HQ 的德国轨距卸车格（否则落地图边缘补给源）；苏军 1941–42 新地面到达落 Temryuk（F55.09）、Taman（F48.08）或 Novorossiysk Box；新到/重建飞机 Active 落任意处于追溯补给的空军基地；22 Nov 以 109 Rifle Div 替换 Odessa Rifle Bde、19 Dec 以 KG Hitzfeld 替换 73 Inf Div（保留状态标记）；5 Oct 157 Rifle Div 可自 Odessa Holding Box 运出。"
+  },
   "source": "Crimea Playbook p01–p03（5.1 Scenario 1）：26 Sep 1941 起 28 回合、苏军先布设、Axis has initiative and chooses（首回合先手由轴心选）；双方首回合不掷补给/补员表；Saved Pax 苏军 2 / 轴心 1；终局按 data.json objectives.vpSources 的港口 / 塞瓦斯托波尔海防工事 / 战列舰 VP 台账净差分档（objectives.terminal.bands[].conditions）。"
 }

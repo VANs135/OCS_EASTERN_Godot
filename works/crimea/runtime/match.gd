@@ -66,6 +66,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(state.openingSupply.get(row.side, 0)) + int(row.sp)
 	_materialize_fixed_supply(state)
+	_apply_setup_placement_overrides(state, game)
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
@@ -86,6 +87,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0))
 	state["optionalChosen"] = {"axis": [], "soviet": []}
 	state["optionalSerial"] = int(state.get("optionalSerial", 0))
+	state["arrivalLog"] = {}
+	state["arrivalSerial"] = int(state.get("arrivalSerial", 0))
 	_init_reinforcement_tables(state, game)
 	return Result.success(game)
 
@@ -106,7 +109,12 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _setup(state, side, action, game)
 	if str(state.kind) == "opening-first":
 		if action.type == "choose-opening-first":
-			return Turn.choose_opening_first(state, side, str(action.get("choice", "")))
+			var chosen := Turn.choose_opening_first(state, side, str(action.get("choice", "")))
+			if chosen.ok:
+				var chosen_state: Dictionary = chosen.value
+				chosen_state["control"] = HexControl.seed(game.map, _controlling_units(chosen_state.units),
+					_tracked_control_hexes(game, chosen_state), _initial_control(game))
+			return chosen
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	if str(state.kind) != "playing":
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
@@ -128,6 +136,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _roll_supply(state, side, action, game)
 	if action.type == "roll-replacements":
 		return _roll_replacements(state, side, action, game)
+	if action.type == "resolve-arrivals":
+		return _resolve_arrivals(state, side, action, game)
 	if action.type == "rebuild-dead-unit":
 		return _rebuild_dead_unit(state, side, action, game)
 	if action.type == "move-ground":
@@ -465,11 +475,50 @@ static func _place_pending_unit(state: Dictionary, side: String, action: Diction
 		return Result.failure("setup:unit-hex", "请选择可占据的图上格")
 	if kind == "within" and _hex_distance(game.map, anchor, target) > radius:
 		return Result.failure("setup:unit-range", "布设格须在 %s %d 格内" % [anchor, radius])
+	var excluded: Variant = loc.get("exclude", [])
+	if excluded is Array and (excluded as Array).has(target):
+		return Result.failure("setup:unit-range", "该格禁止布设：%s" % target)
 	state.pendingPlacements.erase(id)
 	piece["hex"] = target
 	piece["location"] = {"kind": "hex", "hex": target}
 	state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
 	return Result.success(state)
+
+
+## 剧本初设范围覆盖：data.json 的固定锚点在规则原文允许「锚点 N 格内」时，改回待布设条目（runtime.setupPlacementOverrides）。
+static func _apply_setup_placement_overrides(state: Dictionary, game: Dictionary) -> void:
+	var raw: Variant = game.runtime.get("setupPlacementOverrides", [])
+	if not raw is Array:
+		return
+	var pending: Dictionary = state.pendingPlacements
+	for row: Variant in (raw as Array):
+		if not row is Dictionary:
+			continue
+		var side := str((row as Dictionary).get("side", ""))
+		var kind := str((row as Dictionary).get("kind", ""))
+		if kind != "within" and kind != "choice":
+			continue
+		var refs: Array = (row as Dictionary).get("refs", [])
+		var location: Dictionary = {"kind": kind}
+		if kind == "within":
+			location["anchor"] = MapData.normalize_hex(str((row as Dictionary).get("anchor", "")))
+			location["radius"] = int((row as Dictionary).get("radius", 0))
+			var exclude: Array = (row as Dictionary).get("exclude", [])
+			if not exclude.is_empty():
+				location["exclude"] = exclude.map(func(hex: Variant) -> String: return MapData.normalize_hex(str(hex)))
+		var moved: Array = []
+		for id: Variant in state.units:
+			var piece: Dictionary = state.units[id]
+			if str(piece.get("side", "")) != side or str(piece.get("group", "")) != "units":
+				continue
+			if not refs.has(str(piece.get("ref", ""))):
+				continue
+			moved.append(id)
+		for id: Variant in moved:
+			var piece: Dictionary = state.units[id]
+			state.units.erase(id)
+			piece["location"] = location.duplicate(true)
+			pending[id] = piece
 
 
 static func _materialize_fixed_supply(state: Dictionary) -> void:
@@ -565,9 +614,18 @@ static func _friendly_setup(state: Dictionary, side: String, hex: String) -> boo
 		func(piece: Dictionary) -> bool: return piece.side == side and piece.hex == hex)
 
 
+static func _arrivals_settled(state: Dictionary, date: String, side: String) -> bool:
+	var logbook: Variant = state.get("arrivalLog", {})
+	if not logbook is Dictionary:
+		return false
+	return (logbook as Dictionary).has("%s:%s" % [date, side])
+
+
 static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var phase: String = state.cursor.phase
-	if phase == Phase.REINFORCEMENT and not Catalog.arrivals_for(game.scenario, state.date, side).is_empty():
+	var date := str(state.get("date", ""))
+	if phase == Phase.REINFORCEMENT and not Catalog.arrivals_for(game.scenario, date, side).is_empty() \
+			and not _arrivals_settled(state, date, side):
 		return Result.failure("crimea:arrivals-open", "须结算本方到达与补员")
 	if phase == Phase.REINFORCEMENT:
 		var missing := _missing_reinforcement_rolls(state, side)
@@ -1293,7 +1351,21 @@ static func _supply_sources(game: Dictionary, side: String) -> Array:
 static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		sources_override: Array = []) -> RefCounted:
 	var map: Dictionary = game.map
-	var sources: Array = sources_override if not sources_override.is_empty() else _supply_sources(game, side)
+	var sources: Array = []
+	if not sources_override.is_empty():
+		sources = sources_override
+	else:
+		sources = _supply_sources(game, side).duplicate()
+		## 克里米亚 3.1a（1.1d）：苏方任何本方控制的港口格也是补给源。
+		if side == "soviet":
+			var control_now: Variant = state.get("control", {})
+			if control_now is Dictionary:
+				for raw_port: Variant in Victory.port_hexes(game):
+					var port_hex := MapData.normalize_hex(str(raw_port))
+					if port_hex != "" \
+							and str((control_now as Dictionary).get(port_hex, "")) == "soviet" \
+							and not sources.has(port_hex):
+						sources.append(port_hex)
 	## 通规 §13.1a：DG 不影响 HQ 特殊功能，DG HQ 仍按正常范围投送补给。
 	var hqs: Array = []
 	for raw_piece: Variant in state.units.values():
@@ -1880,6 +1952,792 @@ static func _payment_sources(state: Dictionary, unit: Dictionary, network: Varia
 				"tokens": int(carrier.get("cargo", 0))})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.id) < str(b.id))
 	return rows
+
+
+## 1.10b / 2.1b / 3.1b：结算本方增援阶段的到达、撤编、替换与事件；任何失败不落盘。
+static func _resolve_arrivals(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:arrivals-phase", "到达与撤编只能在本方增援阶段结算")
+	var date := str(state.get("date", ""))
+	var blocks := Catalog.arrivals_for(game.scenario, date, side)
+	if blocks.is_empty():
+		return Result.failure("crimea:arrivals-none", "本回合没有到达或撤编")
+	var key := "%s:%s" % [date, side]
+	var logbook: Dictionary = state.get("arrivalLog", {}) \
+		if state.get("arrivalLog") is Dictionary else {}
+	if logbook.has(key):
+		return Result.failure("crimea:arrivals-done", "本回合到达与撤编已结算")
+	var runtime: Variant = game.get("runtime", {})
+	var raw_cfg: Variant = (runtime as Dictionary).get("arrivals", {}) if runtime is Dictionary else {}
+	if not raw_cfg is Dictionary:
+		return Result.failure("crimea:arrivals-config", "该剧本尚未配置到达结算规则")
+	var cfg: Dictionary = raw_cfg
+	var next: Dictionary = state.duplicate(true)
+	var rows: Array = []
+	var captured := {}
+	var raw_replacements: Variant = cfg.get("replacements", [])
+	if raw_replacements is Array:
+		for raw_rep: Variant in (raw_replacements as Array):
+			if not raw_rep is Dictionary:
+				continue
+			var rep: Dictionary = raw_rep
+			if str(rep.get("date", "")) != date or str(rep.get("side", "")) != side:
+				continue
+			var old_ref := str(rep.get("oldRef", ""))
+			var new_ref := str(rep.get("newRef", ""))
+			if old_ref.is_empty() or new_ref.is_empty():
+				return Result.failure("crimea:arrivals-config", "替换配置缺少 oldRef/newRef")
+			var removed := _remove_one_arrival_unit(next, side, old_ref)
+			captured[new_ref] = {"oldRef": old_ref, "removed": removed, "consumed": false}
+	for raw_block: Variant in blocks:
+		if not raw_block is Dictionary:
+			continue
+		var block: Dictionary = raw_block
+		if str(block.get("phase", "")) != "withdraw":
+			continue
+		var raw_entries: Variant = block.get("entries", [])
+		if not raw_entries is Array:
+			return Result.failure("crimea:arrivals-entries", "撤编条目格式错误")
+		for raw_entry: Variant in (raw_entries as Array):
+			if not raw_entry is Dictionary:
+				continue
+			var entry: Dictionary = raw_entry
+			var ref := str(entry.get("ref", entry.get("unitId", "")))
+			var qty := maxi(1, int(entry.get("quantity", 1)))
+			var skip := false
+			for raw_cap: Variant in captured.values():
+				if raw_cap is Dictionary \
+						and str((raw_cap as Dictionary).get("oldRef", "")) == ref \
+						and not bool((raw_cap as Dictionary).get("consumed", false)):
+					(raw_cap as Dictionary)["consumed"] = true
+					skip = true
+					break
+			if skip:
+				continue
+			_remove_arrival_units(next, side, ref, qty)
+			rows.append({"label": "撤编", "value": ref if qty <= 1 else "%s×%d" % [ref, qty]})
+	for raw_block: Variant in blocks:
+		if not raw_block is Dictionary:
+			continue
+		var block: Dictionary = raw_block
+		if str(block.get("phase", "")) == "withdraw":
+			continue
+		var raw_entries: Variant = block.get("entries", [])
+		if not raw_entries is Array:
+			return Result.failure("crimea:arrivals-entries", "到达条目格式错误")
+		var pending: Array = []
+		for raw_entry: Variant in (raw_entries as Array):
+			if not raw_entry is Dictionary:
+				continue
+			var entry: Dictionary = raw_entry
+			var ref := str(entry.get("ref", ""))
+			if captured.has(ref):
+				var info: Dictionary = captured[ref]
+				captured.erase(ref)
+				var replaced := _place_arrival_replacement(next, game, side, action, cfg,
+					str(info.get("oldRef", "")), entry, info.get("removed", {}))
+				if not replaced.ok:
+					return replaced
+				rows.append({"label": "替换", "value": str(replaced.value)})
+			else:
+				pending.append(entry)
+		if not pending.is_empty():
+			var placed := _place_arrival_entries(next, game, side, action, cfg, pending, rows)
+			if not placed.ok:
+				return placed
+		var event_name := str(block.get("event", ""))
+		if not event_name.is_empty():
+			var event_result := _apply_arrival_event(next, game, side, event_name, cfg, rows)
+			if not event_result.ok:
+				return event_result
+		var pax := int(block.get("pax", 0))
+		if pax > 0:
+			_add_arrival_pax(next, side, pax)
+			rows.append({"label": "补员", "value": "Pax +%d" % pax})
+	logbook[key] = {"turn": int(next.get("turn", 1)), "date": date, "side": side, "rows": rows}
+	next["arrivalLog"] = logbook
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+static func _add_arrival_pax(state: Dictionary, side: String, amount: int) -> void:
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) \
+		if replacements.get(side) is Dictionary else {}
+	row["pax"] = int(row.get("pax", 0)) + amount
+	replacements[side] = row
+	state["replacements"] = replacements
+
+
+static func _arrival_side_matches(piece: Dictionary, side: String) -> bool:
+	var owner := str(piece.get("side", ""))
+	return owner.is_empty() or owner == side
+
+
+static func _arrival_unit_matches(piece: Dictionary, side: String, ref: String) -> bool:
+	if not _arrival_side_matches(piece, side):
+		return false
+	if str(piece.get("ref", "")) == ref:
+		return true
+	return str(piece.get("definitionId", piece.get("unitId", ""))) == ref
+
+
+static func _capture_arrival_status(piece: Dictionary) -> Dictionary:
+	var status := {}
+	for key: String in ["disorganized", "dg", "reserve", "exploit", "exploitRating",
+			"released", "strat", "mode"]:
+		if piece.has(key):
+			status[key] = piece[key]
+	return status
+
+
+static func _apply_arrival_status(piece: Dictionary, status: Dictionary) -> void:
+	for key: Variant in status.keys():
+		piece[str(key)] = status[key]
+	if bool(status.get("strat", false)) or str(status.get("mode", "")) == "move":
+		piece["mode"] = "move"
+		piece["moveMode"] = true
+
+
+## 1.10b：从在场单位、飞机、地图外盒或死亡堆移出一枚指定单位；返回位置与状态标记供替换继承。
+static func _remove_one_arrival_unit(state: Dictionary, side: String, ref: String) -> Dictionary:
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var unit_ids: Array = units.keys()
+	unit_ids.sort()
+	for raw_id: Variant in unit_ids:
+		var raw_unit: Variant = units[raw_id]
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if not _arrival_unit_matches(unit, side, ref):
+			continue
+		units.erase(raw_id)
+		state["units"] = units
+		return {"found": true, "location": "hex",
+			"hex": MapData.normalize_hex(str(unit.get("hex", ""))),
+			"status": _capture_arrival_status(unit)}
+	var aircraft: Dictionary = state.get("aircraft", {}) \
+		if state.get("aircraft") is Dictionary else {}
+	var plane_ids: Array = aircraft.keys()
+	plane_ids.sort()
+	for raw_id: Variant in plane_ids:
+		var raw_plane: Variant = aircraft[raw_id]
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if not _arrival_unit_matches(plane, side, ref):
+			continue
+		aircraft.erase(raw_id)
+		state["aircraft"] = aircraft
+		return {"found": true, "location": "air",
+			"hex": MapData.normalize_hex(str(plane.get("hex", ""))),
+			"status": _capture_arrival_status(plane)}
+	var offmap: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	var boxes: Array = offmap.keys()
+	boxes.sort()
+	for raw_box: Variant in boxes:
+		var raw_list: Variant = offmap[raw_box]
+		if not raw_list is Array:
+			continue
+		var list: Array = raw_list
+		for index in list.size():
+			var raw_piece: Variant = list[index]
+			if raw_piece is Dictionary and _arrival_unit_matches(raw_piece, side, ref):
+				var piece: Dictionary = raw_piece
+				list.remove_at(index)
+				offmap[raw_box] = list
+				state["offMap"] = offmap
+				return {"found": true, "location": "box", "box": str(raw_box),
+					"status": _capture_arrival_status(piece)}
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		var dead_list: Array = dead
+		for index in dead_list.size():
+			var raw_dead: Variant = dead_list[index]
+			if raw_dead is Dictionary and _arrival_unit_matches(raw_dead, side, ref):
+				var removed: Dictionary = raw_dead
+				dead_list.remove_at(index)
+				state["deadPile"] = dead_list
+				return {"found": true, "location": "dead",
+					"status": _capture_arrival_status(removed)}
+	return {"found": false, "location": ""}
+
+
+static func _remove_arrival_units(state: Dictionary, side: String, ref: String, qty: int) -> Array:
+	var removed: Array = []
+	for _index in maxi(1, qty):
+		var one := _remove_one_arrival_unit(state, side, ref)
+		if not bool(one.get("found", false)):
+			break
+		removed.append(one)
+	return removed
+
+
+static func _next_arrival_id(state: Dictionary) -> String:
+	var serial := int(state.get("arrivalSerial", 0)) + 1
+	state["arrivalSerial"] = serial
+	return "%s:arrival:%d" % [str(state.get("scenarioId", "")), serial]
+
+
+static func _arrival_piece(state: Dictionary, side: String, entry: Dictionary, unit_id: String,
+		ref: String, status: Dictionary) -> Dictionary:
+	var piece := {"id": _next_arrival_id(state), "definitionId": unit_id, "unitId": unit_id,
+		"group": "arrival", "side": side, "ref": ref,
+		"scenarioId": str(state.get("scenarioId", ""))}
+	if entry.has("steps_lost"):
+		piece["steps_lost"] = int(entry.get("steps_lost", 0))
+	if str(entry.get("face", "")) == "reduced" or bool(entry.get("reduced", false)):
+		piece["reduced"] = true
+	_apply_arrival_status(piece, status)
+	return piece
+
+
+static func _append_offmap_piece(state: Dictionary, box: String, piece: Dictionary) -> void:
+	var offmap: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	if not offmap.has(box) or not offmap[box] is Array:
+		offmap[box] = []
+	(offmap[box] as Array).append(piece)
+	state["offMap"] = offmap
+
+
+static func _arrival_box_label(box: String) -> String:
+	match box:
+		"novorossiysk":
+			return "Novorossiysk Box"
+		"odessa":
+			return "Odessa Holding Box"
+		"constanta":
+			return "Constanta Box"
+	return box
+
+
+static func _arrival_config_section(cfg: Dictionary, key: String) -> Dictionary:
+	var raw: Variant = cfg.get(key, {})
+	return raw if raw is Dictionary else {}
+
+
+static func _arrival_soviet_hex_config(soviet: Dictionary) -> Dictionary:
+	var out := {}
+	var raw: Variant = soviet.get("hexes", {})
+	if raw is Dictionary:
+		for raw_key: Variant in (raw as Dictionary).keys():
+			var hex := MapData.normalize_hex(str(raw_key))
+			if not hex.is_empty():
+				out[hex] = str((raw as Dictionary)[raw_key])
+	return out
+
+
+static func _arrival_soviet_choices_text(boxes: Array, hexes: Dictionary) -> String:
+	var parts: Array = []
+	for box: Variant in boxes:
+		parts.append(_arrival_box_label(str(box)))
+	var hex_keys: Array = hexes.keys()
+	hex_keys.sort()
+	for hex: Variant in hex_keys:
+		parts.append("F%s（%s）" % [str(hex), str(hexes[hex])])
+	return "、".join(parts)
+
+
+## 2.1b：轴心 1941–42 新地面到达落 11 集团军 HQ 的德国轨距卸车格，否则落地图边缘补给源。
+static func _arrival_axis_ground_destination(state: Dictionary, game: Dictionary,
+		cfg: Dictionary) -> Dictionary:
+	var axis: Dictionary = _arrival_config_section(cfg, "axisGround")
+	var box := str(axis.get("box", "")).strip_edges()
+	if not box.is_empty():
+		return Result.success({"kind": "box", "box": box, "label": _arrival_box_label(box)})
+	var hq_ref := str(axis.get("hqRef", "Ge HQ 11 Army")).strip_edges()
+	var found := _optional_hq_hex(state, "axis", hq_ref)
+	if found.ok:
+		var candidate := str(found.value)
+		if _optional_ground_hex_ok(state, game, "axis", candidate) \
+				and _detrainable_hex(game.map, candidate) \
+				and int(candidate.get_slice(".", 0)) < 34:
+			return Result.success({"kind": "hex", "hex": candidate,
+				"label": "F%s（%s）" % [candidate, hq_ref]})
+	var edge := _map_edge_supply_source(state, game, "axis")
+	if not edge.is_empty():
+		return Result.success({"kind": "hex", "hex": edge, "label": "地图边缘补给源 F%s" % edge})
+	return Result.failure("crimea:arrival-ground",
+		"%s 不在合法德国轨距卸车格，且无可用地图边缘补给源" % hq_ref)
+
+
+static func _arrival_soviet_hex_ok(state: Dictionary, game: Dictionary, hex: String) -> bool:
+	var cell := MapData.hex_at(game.map, hex)
+	if not cell.get("on_map", false) \
+			or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return false
+	if not _in_ground_bounds(game, cell):
+		return false
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		var owner := str((control as Dictionary).get(hex, ""))
+		if not owner.is_empty() and owner != "soviet":
+			return false
+	for raw_piece: Variant in state.get("units", {}).values():
+		if raw_piece is Dictionary \
+				and str((raw_piece as Dictionary).get("hex", "")) == hex \
+				and str((raw_piece as Dictionary).get("side", "")) != "soviet":
+			return false
+	return true
+
+
+## 3.1b：苏军 1941–42 新地面到达落 Temryuk / Taman 或 Novorossiysk Box（除非条目指定 Entry Hex）。
+static func _arrival_soviet_ground_destination(state: Dictionary, game: Dictionary,
+		cfg: Dictionary, action: Dictionary) -> Dictionary:
+	var soviet: Dictionary = _arrival_config_section(cfg, "sovietGround")
+	var boxes: Array = []
+	var raw_boxes: Variant = soviet.get("boxes", ["novorossiysk"])
+	if raw_boxes is Array:
+		for raw_box: Variant in (raw_boxes as Array):
+			var box := str(raw_box)
+			if not box.is_empty() and not boxes.has(box):
+				boxes.append(box)
+	var hexes := _arrival_soviet_hex_config(soviet)
+	var requested_hex := str(action.get("groundHex", "")).strip_edges()
+	var requested_box := str(action.get("groundBox", "")).strip_edges()
+	if not requested_hex.is_empty() and not requested_box.is_empty():
+		return Result.failure("crimea:arrival-destination", "地面到达落点只能指定六角格或地图外盒之一")
+	if not requested_hex.is_empty():
+		var hex := MapData.normalize_hex(requested_hex)
+		if not hexes.has(hex):
+			return Result.failure("crimea:arrival-hex",
+				"苏军地面到达只可落在 %s" % _arrival_soviet_choices_text(boxes, hexes))
+		if not _arrival_soviet_hex_ok(state, game, hex):
+			return Result.failure("crimea:arrival-hex", "所选苏军到达格当前不可用：F%s" % hex)
+		return Result.success({"kind": "hex", "hex": hex,
+			"label": "F%s（%s）" % [hex, str(hexes[hex])]})
+	if not requested_box.is_empty():
+		if not boxes.has(requested_box):
+			return Result.failure("crimea:arrival-box",
+				"苏军地面到达只可落在 %s" % _arrival_soviet_choices_text(boxes, hexes))
+		return Result.success({"kind": "box", "box": requested_box,
+			"label": _arrival_box_label(requested_box)})
+	var default_box := str(soviet.get("defaultBox", "")).strip_edges()
+	if default_box.is_empty() and not boxes.is_empty():
+		default_box = str(boxes[0])
+	if default_box.is_empty():
+		return Result.failure("crimea:arrival-box", "苏军地面到达缺少 Novorossiysk Box 配置")
+	return Result.success({"kind": "box", "box": default_box,
+		"label": _arrival_box_label(default_box)})
+
+
+static func _arrival_ground_destination(state: Dictionary, game: Dictionary, side: String,
+		cfg: Dictionary, action: Dictionary) -> Dictionary:
+	if side == "axis":
+		return _arrival_axis_ground_destination(state, game, cfg)
+	if side == "soviet":
+		return _arrival_soviet_ground_destination(state, game, cfg, action)
+	return Result.failure("crimea:arrival-ground", "未知阵营：%s" % side)
+
+
+static func _arrival_entry_destination(state: Dictionary, game: Dictionary, side: String,
+		cfg: Dictionary, action: Dictionary, entry: Dictionary, default_dest: Dictionary) -> Dictionary:
+	var raw_loc: Variant = entry.get("location", {})
+	if raw_loc is Dictionary:
+		var loc: Dictionary = raw_loc
+		var kind := str(loc.get("kind", ""))
+		if kind == "box":
+			var box := str(loc.get("id", ""))
+			if not box.is_empty():
+				return Result.success({"kind": "box", "box": box,
+					"label": _arrival_box_label(box)})
+		elif kind == "hex":
+			var hex := MapData.normalize_hex(str(loc.get("hex", "")))
+			if not hex.is_empty() and MapData.hex_at(game.map, hex).get("on_map", false):
+				return Result.success({"kind": "hex", "hex": hex, "label": "F%s" % hex})
+	if default_dest.is_empty():
+		return _arrival_ground_destination(state, game, side, cfg, action)
+	return Result.success(default_dest)
+
+
+static func _spawn_arrival_ground(state: Dictionary, game: Dictionary, side: String, entry: Dictionary,
+		unit_id: String, ref: String, profile: Dictionary, dest: Dictionary,
+		status: Dictionary) -> Dictionary:
+	var piece := _arrival_piece(state, side, entry, unit_id, ref, status)
+	if str(dest.get("kind", "")) == "box":
+		var box := str(dest.get("box", ""))
+		piece["location"] = {"kind": "box", "id": box}
+		_append_offmap_piece(state, box, piece)
+		return piece
+	var hex := str(dest.get("hex", ""))
+	piece["hex"] = hex
+	piece["location"] = {"kind": "hex", "hex": hex}
+	var normalized := Counter.ground(piece, profile)
+	normalized = _supply_unit(game, str(piece.id), normalized)
+	state.units[piece.id] = normalized
+	_claim_detrainable(state, game, normalized, hex)
+	return normalized
+
+
+## 2.1b / 3.1b：新到飞机 Active 落任意处于追溯补给的空军基地；可按 action.airHex 指定基地。
+static func _arrival_air_assignments(state: Dictionary, side: String, action: Dictionary, count: int,
+		game: Dictionary) -> Dictionary:
+	var pool := _optional_airbase_pool(state, side, game)
+	if pool.is_empty():
+		return Result.failure("crimea:arrival-airbase", "没有处于追溯补给中的本方空军基地")
+	var bases: Array = pool.bases
+	var used: Dictionary = (pool.used as Dictionary).duplicate()
+	var requested := MapData.normalize_hex(str(action.get("airHex", "")).strip_edges())
+	if not requested.is_empty():
+		var target: Dictionary = {}
+		for raw_base: Variant in bases:
+			if str((raw_base as Dictionary).hex) == requested:
+				target = raw_base
+				break
+		if target.is_empty():
+			return Result.failure("crimea:arrival-airbase", "到达飞机须前往处于追溯补给中的本方空军基地")
+		if int(used.get(requested, 0)) + count > int(target.limit):
+			return Result.failure("crimea:arrival-air-stack", "该空军基地的活跃飞机容量不足")
+		var explicit: Array = []
+		for _index in count:
+			explicit.append(requested)
+		return Result.success(explicit)
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.limit) != int(b.limit):
+			return int(a.limit) > int(b.limit)
+		return str(a.hex) < str(b.hex))
+	var assignments: Array = []
+	for _index in count:
+		var picked := ""
+		for raw_base: Variant in bases:
+			var base: Dictionary = raw_base
+			var hex := str(base.hex)
+			if int(used.get(hex, 0)) < int(base.limit):
+				picked = hex
+				break
+		if picked.is_empty():
+			return Result.failure("crimea:arrival-air-stack", "本方处于追溯补给中的空军基地没有足够活跃容量")
+		used[picked] = int(used.get(picked, 0)) + 1
+		assignments.append(picked)
+	return Result.success(assignments)
+
+
+static func _place_arrival_replacement(state: Dictionary, game: Dictionary, side: String,
+		action: Dictionary, cfg: Dictionary, old_ref: String, entry: Dictionary,
+		removed: Dictionary) -> Dictionary:
+	var unit_id := str(entry.get("unitId", ""))
+	var definition: Variant = game.unitDefinitions.get(unit_id, null)
+	if not definition is Dictionary:
+		return Result.failure("crimea:arrival-unit", "替换单位缺少定义：%s" % unit_id)
+	var profile: Variant = (definition as Dictionary).get("profile", {})
+	if not profile is Dictionary:
+		return Result.failure("crimea:arrival-unit", "替换单位缺少档案：%s" % unit_id)
+	if str((profile as Dictionary).get("combat_category", "")).to_lower() == "air":
+		return Result.failure("crimea:arrival-replace", "替换仅支持地面单位：%s" % unit_id)
+	var ref := str(entry.get("ref", (profile as Dictionary).get("name", unit_id)))
+	var status: Dictionary = removed.get("status", {}) if removed is Dictionary \
+		and removed.get("status") is Dictionary else {}
+	var location := str(removed.get("location", "")) if removed is Dictionary else ""
+	if location == "hex":
+		var hex := MapData.normalize_hex(str(removed.get("hex", "")))
+		if not hex.is_empty():
+			var piece := _arrival_piece(state, side, entry, unit_id, ref, status)
+			piece["hex"] = hex
+			piece["location"] = {"kind": "hex", "hex": hex}
+			var normalized := Counter.ground(piece, profile)
+			normalized = _supply_unit(game, str(piece.id), normalized)
+			state.units[piece.id] = normalized
+			_claim_detrainable(state, game, normalized, hex)
+			return Result.success("%s → %s（原位 F%s，保留状态标记）" % [old_ref, ref, hex])
+	if location == "box":
+		var box := str(removed.get("box", ""))
+		var piece := _arrival_piece(state, side, entry, unit_id, ref, status)
+		piece["location"] = {"kind": "box", "id": box}
+		_append_offmap_piece(state, box, piece)
+		return Result.success("%s → %s（%s 盒内替换）" % [old_ref, ref, _arrival_box_label(box)])
+	var dest := _arrival_ground_destination(state, game, side, cfg, action)
+	if not dest.ok:
+		return dest
+	_spawn_arrival_ground(state, game, side, entry, unit_id, ref, profile, dest.value, status)
+	return Result.success("%s → %s（%s）" % [old_ref, ref,
+		str((dest.value as Dictionary).get("label", ""))])
+
+
+static func _place_arrival_entries(state: Dictionary, game: Dictionary, side: String,
+		action: Dictionary, cfg: Dictionary, entries: Array, rows: Array) -> Dictionary:
+	var ground_items: Array = []
+	var marker_items: Array = []
+	var air_items: Array = []
+	for raw_entry: Variant in entries:
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var unit_id := str(entry.get("unitId", ""))
+		var definition: Variant = game.unitDefinitions.get(unit_id, null)
+		if not definition is Dictionary:
+			return Result.failure("crimea:arrival-unit", "到达单位缺少定义：%s" % unit_id)
+		var profile: Variant = (definition as Dictionary).get("profile", {})
+		if not profile is Dictionary:
+			return Result.failure("crimea:arrival-unit", "到达单位缺少档案：%s" % unit_id)
+		var category := str((profile as Dictionary).get("combat_category", "")).to_lower()
+		var unit_type := str((profile as Dictionary).get("type", ""))
+		var qty := maxi(1, int(entry.get("quantity", 1)))
+		var item := {"entry": entry, "unitId": unit_id, "profile": profile,
+			"ref": str(entry.get("ref", (profile as Dictionary).get("name", unit_id))),
+			"quantity": qty}
+		if unit_type == "Marker":
+			marker_items.append(item)
+		elif category == "air":
+			air_items.append(item)
+		else:
+			ground_items.append(item)
+	var default_dest := {}
+	if not ground_items.is_empty() or not marker_items.is_empty():
+		var dest := _arrival_ground_destination(state, game, side, cfg, action)
+		if not dest.ok:
+			return dest
+		default_dest = dest.value
+	for item: Dictionary in ground_items:
+		var entry: Dictionary = item.entry
+		var profile: Dictionary = item.profile
+		var dest := _arrival_entry_destination(state, game, side, cfg, action, entry, default_dest)
+		if not dest.ok:
+			return dest
+		var qty := int(item.quantity)
+		for _copy in qty:
+			_spawn_arrival_ground(state, game, side, entry, str(item.unitId), str(item.ref),
+				profile, dest.value, {})
+		rows.append({"label": "到达", "value": "%s%s → %s" % [str(item.ref),
+			"" if qty <= 1 else "×%d" % qty, str((dest.value as Dictionary).get("label", ""))]})
+	for item: Dictionary in marker_items:
+		var entry: Dictionary = item.entry
+		var dest := _arrival_entry_destination(state, game, side, cfg, action, entry, default_dest)
+		if not dest.ok:
+			return dest
+		if str((dest.value as Dictionary).get("kind", "")) != "hex":
+			return Result.failure("crimea:arrival-marker", "到达标记须落在图上格：%s" % str(item.ref))
+		var hex := str((dest.value as Dictionary).get("hex", ""))
+		var qty := int(item.quantity)
+		for _copy in qty:
+			state.markers.append({"id": _next_arrival_id(state), "definitionId": str(item.unitId),
+				"unitId": str(item.unitId), "group": "arrival", "side": side, "ref": str(item.ref),
+				"hex": hex, "location": {"kind": "hex", "hex": hex}, "count": 1})
+		rows.append({"label": "到达", "value": "%s%s → %s" % [str(item.ref),
+			"" if qty <= 1 else "×%d" % qty, str((dest.value as Dictionary).get("label", ""))]})
+	if not air_items.is_empty():
+		var air_count := 0
+		for item: Dictionary in air_items:
+			air_count += int(item.quantity)
+		var assignments_result := _arrival_air_assignments(state, side, action, air_count, game)
+		if not assignments_result.ok:
+			return assignments_result
+		var assignments: Array = assignments_result.value
+		var cursor := 0
+		for item: Dictionary in air_items:
+			var entry: Dictionary = item.entry
+			var qty := int(item.quantity)
+			var used_hexes: Array = []
+			for _copy in qty:
+				var base_hex := str(assignments[cursor])
+				cursor += 1
+				if not used_hexes.has(base_hex):
+					used_hexes.append(base_hex)
+				var piece := _arrival_piece(state, side, entry, str(item.unitId), str(item.ref), {})
+				piece["hex"] = base_hex
+				piece["active"] = true
+				piece["location"] = {"kind": "hex", "hex": base_hex}
+				state.aircraft[str(piece.id)] = piece
+			rows.append({"label": "到达", "value": "%s%s → 空军基地 %s" % [str(item.ref),
+				"" if qty <= 1 else "×%d" % qty, " / ".join(used_hexes)]})
+	return Result.success(null)
+
+
+static func _apply_arrival_event(state: Dictionary, game: Dictionary, side: String, event: String,
+		cfg: Dictionary, rows: Array) -> Dictionary:
+	var events: Variant = cfg.get("events", {})
+	var event_cfg: Dictionary = {}
+	if events is Dictionary and (events as Dictionary).get(event) is Dictionary:
+		event_cfg = (events as Dictionary)[event]
+	match event:
+		"release_from_box":
+			var box := str(event_cfg.get("box", ""))
+			if box.is_empty():
+				return Result.failure("crimea:arrivals-config", "release_from_box 缺少 box 配置")
+			var refs: Array = []
+			var raw_refs: Variant = event_cfg.get("refs", [])
+			if raw_refs is Array:
+				for raw_ref: Variant in (raw_refs as Array):
+					refs.append(str(raw_ref))
+			var names: Array = []
+			var offmap: Dictionary = state.get("offMap", {}) \
+				if state.get("offMap") is Dictionary else {}
+			var box_list: Array = offmap.get(box, []) if offmap.get(box, []) is Array else []
+			for raw_ref: Variant in refs:
+				var ref := str(raw_ref)
+				var found := false
+				for raw_piece: Variant in box_list:
+					if raw_piece is Dictionary and _arrival_unit_matches(raw_piece, side, ref):
+						(raw_piece as Dictionary)["boxRelease"] = true
+						found = true
+						break
+				names.append(ref if found else "%s（不在盒内）" % ref)
+			if names.is_empty():
+				names.append(_arrival_box_label(box))
+			rows.append({"label": "可运出", "value": "%s（%s）" % [
+				"、".join(names), _arrival_box_label(box)]})
+			return Result.success(null)
+		"naval_transport_roll", "naval_transport_roll_secret":
+			if event_cfg.is_empty():
+				return Result.failure("crimea:arrivals-config", "缺少事件配置：%s" % event)
+			var threshold := int(event_cfg.get("min", 5))
+			var box := str(event_cfg.get("box", "novorossiysk"))
+			var ref := str(event_cfg.get("ref", "Sov Naval Transport"))
+			var quantity := maxi(1, int(event_cfg.get("quantity", 1)))
+			var secret := event == "naval_transport_roll_secret" \
+				or bool(event_cfg.get("secret", false))
+			var draw := Rng.roll_1d6(state.get("rng", {}))
+			if not draw.ok:
+				return draw
+			state["rng"] = draw.value.rng
+			var die := int(draw.value.value.total)
+			var success := die >= threshold
+			if success:
+				var unit_id := _unit_id_by_name(game, ref)
+				if unit_id.is_empty():
+					return Result.failure("crimea:arrival-event", "事件单位未登记：%s" % ref)
+				for _index in quantity:
+					var piece := {"id": _next_arrival_id(state), "definitionId": unit_id,
+						"unitId": unit_id, "group": "arrival", "side": side, "ref": ref,
+						"scenarioId": str(state.get("scenarioId", "")),
+						"location": {"kind": "box", "id": box}}
+					_append_offmap_piece(state, box, piece)
+			var outcome_text := ("%s +%d（%s）" % [ref, quantity, _arrival_box_label(box)]) \
+				if success else "未获得"
+			rows.append({"label": "海军运输（秘密）" if secret else "海军运输",
+				"value": "掷骰 %d（%d–6 成功）→ %s" % [die, threshold, outcome_text]})
+			return Result.success(null)
+	return Result.failure("crimea:arrivals-event", "未接入的到达事件：%s" % event)
+
+
+## L3 投影只读入口：本日期本方到达块、是否已结算、可用地面落点与空军基地。
+static func arrival_choices(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var date := str(state.get("date", ""))
+	var blocks := Catalog.arrivals_for(game.scenario, date, side)
+	var out := {"exists": not blocks.is_empty(), "settled": false, "rows": [],
+		"groundChoices": [], "airBases": [], "airCount": 0,
+		"hasGround": false, "hasMarker": false, "hasAir": false, "error": ""}
+	if blocks.is_empty():
+		return out
+	var key := "%s:%s" % [date, side]
+	var logbook: Dictionary = state.get("arrivalLog", {}) \
+		if state.get("arrivalLog") is Dictionary else {}
+	if logbook.has(key):
+		out["settled"] = true
+		var rec: Variant = logbook[key]
+		if rec is Dictionary and (rec as Dictionary).get("rows") is Array:
+			out["rows"] = (rec as Dictionary)["rows"]
+		return out
+	var has_ground := false
+	var has_marker := false
+	var has_air := false
+	var air_count := 0
+	var pending_rows: Array = []
+	var runtime: Variant = game.get("runtime", {})
+	var raw_cfg: Variant = (runtime as Dictionary).get("arrivals", {}) if runtime is Dictionary else {}
+	var cfg: Dictionary = raw_cfg if raw_cfg is Dictionary else {}
+	var events_cfg: Variant = cfg.get("events", {})
+	var config_events: Dictionary = events_cfg if events_cfg is Dictionary else {}
+	for raw_block: Variant in blocks:
+		if not raw_block is Dictionary:
+			continue
+		var block: Dictionary = raw_block
+		var is_withdraw := str(block.get("phase", "")) == "withdraw"
+		var raw_entries: Variant = block.get("entries", [])
+		if raw_entries is Array:
+			for raw_entry: Variant in (raw_entries as Array):
+				if not raw_entry is Dictionary:
+					continue
+				var entry: Dictionary = raw_entry
+				var ref := str(entry.get("ref", ""))
+				var qty := maxi(1, int(entry.get("quantity", 1)))
+				var text := ref if qty <= 1 else "%s×%d" % [ref, qty]
+				if is_withdraw:
+					pending_rows.append({"label": "撤编（待结算）", "value": text})
+					continue
+				var unit_id := str(entry.get("unitId", ""))
+				var definition: Variant = game.unitDefinitions.get(unit_id, null)
+				var profile: Dictionary = {}
+				if definition is Dictionary and (definition as Dictionary).get("profile") is Dictionary:
+					profile = (definition as Dictionary).get("profile", {})
+				var unit_type := str(profile.get("type", ""))
+				var category := str(profile.get("combat_category", "")).to_lower()
+				pending_rows.append({"label": "到达（待结算）", "value": text})
+				if unit_type == "Marker":
+					has_marker = true
+				elif category == "air":
+					has_air = true
+					air_count += qty
+				else:
+					has_ground = true
+		var event_name := str(block.get("event", ""))
+		if not event_name.is_empty():
+			var ev_cfg: Dictionary = config_events.get(event_name, {}) \
+				if config_events.get(event_name, {}) is Dictionary else {}
+			var ev_text := event_name
+			if event_name == "release_from_box":
+				ev_text = "盒内单位可运出"
+			elif event_name.begins_with("naval_transport_roll"):
+				ev_text = "海军运输掷骰（%d–6 得 %s）" % [int(ev_cfg.get("min", 5)),
+					_arrival_box_label(str(ev_cfg.get("box", "novorossiysk")))]
+			pending_rows.append({"label": "事件（待结算）", "value": ev_text})
+		var pax := int(block.get("pax", 0))
+		if pax > 0:
+			pending_rows.append({"label": "补员（待结算）", "value": "Pax +%d" % pax})
+	out["rows"] = pending_rows
+	out["hasGround"] = has_ground
+	out["hasMarker"] = has_marker
+	out["hasAir"] = has_air
+	out["airCount"] = air_count
+	if cfg.is_empty():
+		out["error"] = "该剧本尚未配置到达结算规则"
+		return out
+	if has_ground or has_marker:
+		if side == "soviet":
+			var soviet: Dictionary = _arrival_config_section(cfg, "sovietGround")
+			var boxes: Array = []
+			var raw_boxes: Variant = soviet.get("boxes", ["novorossiysk"])
+			if raw_boxes is Array:
+				for raw_box: Variant in (raw_boxes as Array):
+					var box := str(raw_box)
+					if not box.is_empty() and not boxes.has(box):
+						boxes.append(box)
+			var hexes := _arrival_soviet_hex_config(soviet)
+			for box: Variant in boxes:
+				(out["groundChoices"] as Array).append({"label": _arrival_box_label(str(box)),
+					"params": {"groundBox": str(box)}})
+			var hex_keys: Array = hexes.keys()
+			hex_keys.sort()
+			for hex: Variant in hex_keys:
+				if _arrival_soviet_hex_ok(state, game, str(hex)):
+					(out["groundChoices"] as Array).append({
+						"label": "F%s（%s）" % [str(hex), str(hexes[hex])],
+						"params": {"groundHex": str(hex)}})
+			if (out["groundChoices"] as Array).is_empty():
+				out["error"] = "苏军地面到达无可用落点"
+		else:
+			var dest := _arrival_axis_ground_destination(state, game, cfg)
+			if dest.ok:
+				(out["groundChoices"] as Array).append({
+					"label": str((dest.value as Dictionary).get("label", "")), "params": {}})
+			else:
+				out["error"] = str(dest.get("errorMessage", "轴心地面到达无可用落点"))
+	if has_air:
+		var pool := _optional_airbase_pool(state, side, game)
+		if pool.is_empty():
+			if str(out["error"]).is_empty():
+				out["error"] = "没有处于追溯补给中的本方空军基地"
+		else:
+			var used: Dictionary = pool.used as Dictionary
+			for raw_base: Variant in (pool.bases as Array):
+				var base: Dictionary = raw_base
+				var hex := str(base.hex)
+				(out["airBases"] as Array).append({"hex": hex,
+					"available": maxi(0, int(base.limit) - int(used.get(hex, 0)))})
+			(out["airBases"] as Array).sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return str(a.hex) < str(b.hex))
+	return out
 
 
 ## 克里米亚 1.10a / 2.1b：配置启用后，把初始 Saved Pax 写入补员池并准备好印表记录。

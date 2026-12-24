@@ -21,6 +21,7 @@ static func run(ctx: Dictionary) -> void:
 	_victory_02_cases(expect)
 	_flow_01_cases(expect)
 	_flow_02_cases(expect)
+	_arrival_cases(expect)
 	_fort_control_cases(expect)
 	_flow_07_setup_cases(expect)
 	_0507_runtime_cases(expect)
@@ -28,6 +29,51 @@ static func run(ctx: Dictionary) -> void:
 
 static func _send(session: RefCounted, action: Dictionary) -> Dictionary:
 	return session.dispatch({"kind": "command", "revision": session.revision(), "action": action})
+
+
+## 测试辅助：按锚点落位全部待布设单位/飞机，确认双方初设并选轴心先手，进入 playing。
+static func _finish_setup(session: RefCounted) -> bool:
+	var guard := 0
+	while guard < 4 and str(session.view().state.kind) == "setup":
+		guard += 1
+		var state: Dictionary = session.view().state
+		var side := str(state.setupSide)
+		var own: Array = state.pendingPlacements.values().filter(
+			func(piece: Dictionary) -> bool: return str(piece.get("side", "")) == side)
+		var bases: Array = (state.openingAirbases as Dictionary).keys().filter(
+			func(raw: Variant) -> bool: return str(state.openingAirbases[raw].side) == side)
+		bases.sort()
+		var used := {}
+		for raw_piece: Variant in own:
+			var piece: Dictionary = raw_piece
+			if str(piece.get("group", "")) == "units":
+				var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+				var chosen := str(loc.get("anchor", ""))
+				if chosen == "":
+					return false
+				if not _send(session, {"type": "place-opening-unit", "unitId": piece.id,
+						"hex": "F" + chosen}).ok:
+					return false
+				continue
+			var placed := false
+			for raw_base: Variant in bases:
+				var base_hex := str(raw_base)
+				var capacity := Airbase.active_stack_limit(
+					int(state.openingAirbases[base_hex].level))
+				if int(used.get(base_hex, 0)) >= capacity:
+					continue
+				if _send(session, {"type": "base-opening-aircraft", "unitId": piece.id,
+						"hex": "F" + base_hex}).ok:
+					used[base_hex] = int(used.get(base_hex, 0)) + 1
+					placed = true
+					break
+			if not placed:
+				return false
+		if not _send(session, {"type": "confirm-setup"}).ok:
+			return false
+	if str(session.view().state.kind) != "opening-first":
+		return false
+	return _send(session, {"type": "choose-opening-first", "choice": "first"}).ok
 
 
 static func _runtime_cases(expect: Callable) -> void:
@@ -214,17 +260,30 @@ static func _flow_02_cases(expect: Callable) -> void:
 		return
 	var session: RefCounted = opened.value
 	var state: Dictionary = session.view().state
-	expect.call(state.setupSide == "soviet" and state.pendingPlacements.size() == 28,
-		"02 苏军先布设；待布设 28 项（7 个范围单位 + 21 架飞机）")
+	expect.call(state.setupSide == "soviet" and state.pendingPlacements.size() == 50,
+		"02 苏军先布设；待布设 50 项（7 个 F15.06 范围单位 + 22 个 F10.04 两格内单位 + 21 架飞机）")
 	expect.call(int(state.get("replacements", {}).get("axis", {}).get("pax", 0)) == 2,
 		"02 初始 Saved Pax 轴心 2")
-	var ground_hexes: Array = []
+	var f1506 := 0
+	var f1004 := 0
+	var sevastopol_id := ""
 	for raw_id: Variant in state.pendingPlacements:
 		var piece: Dictionary = state.pendingPlacements[raw_id]
-		if str(piece.get("group", "")) == "units":
-			ground_hexes.append(str((piece.get("location", {}) as Dictionary).get("anchor", "")))
-	expect.call(ground_hexes.all(func(hex: String) -> bool: return hex == "15.06")
-		and ground_hexes.size() == 7, "02 范围地面单位以 F15.06 为锚点")
+		if str(piece.get("group", "")) != "units":
+			continue
+		var anchor := str((piece.get("location", {}) as Dictionary).get("anchor", ""))
+		if anchor == "15.06":
+			f1506 += 1
+		elif anchor == "10.04":
+			f1004 += 1
+			if sevastopol_id == "":
+				sevastopol_id = str(raw_id)
+	expect.call(f1506 == 7 and f1004 == 22,
+		"02 范围地面单位锚点：F15.06 7 个、F10.04 两格内 22 个")
+	if sevastopol_id != "":
+		var banned := _send(session, {"type": "place-opening-unit", "unitId": sevastopol_id, "hex": "12.03"})
+		expect.call(str(banned.get("errorCode", "")) == "setup:unit-range",
+			"02 塞瓦斯托波尔两格内布设排除 F12.03")
 	var terminal_state: Dictionary = session.view().state
 	terminal_state["turn"] = int(session._game.scenario.manifest.setup.turns) + 1
 	terminal_state["kind"] = "playing"
@@ -234,6 +293,167 @@ static func _flow_02_cases(expect: Callable) -> void:
 	expect.call(ended.ok and terminal_state.get("victory", {}).get("winner") == "soviet"
 		and str(terminal_state.victory.get("reason", "")) != "",
 		"02 终局按 VP 台账判苏军胜（占塞瓦斯托波尔 8 分）")
+
+
+static func _reinforcement_state(scenario: String, date: String, side: String) -> Dictionary:
+	var opened := Match.open(scenario, 7)
+	if not opened.ok:
+		return {}
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state["cursor"] = {"phase": Phase.REINFORCEMENT, "phasing": side}
+	state["date"] = date
+	state["arrivalLog"] = {}
+	state["arrivalSerial"] = 0
+	return {"game": game, "state": state}
+
+
+static func _arrival_cases(expect: Callable) -> void:
+	## 01 苏军 10-05：release_from_box 只把 Odessa Holding Box 内 157 Rifle Div 标记为可运出。
+	var release := _reinforcement_state("01-rite-of-passage", "1941-10-05", "soviet")
+	if not release.is_empty():
+		var game: Dictionary = release.game
+		var state: Dictionary = release.state
+		var before := Match.arrival_choices(state, "soviet", game)
+		expect.call(before.exists and before.rows.any(func(row: Dictionary) -> bool: return str(row.get("label", "")) == "事件（待结算）" and str(row.get("value", "")) == "盒内单位可运出"),
+			"01 10-05 苏军到达窗显示盒内可运出事件")
+		var resolved := Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game)
+		expect.call(resolved.ok and (state.arrivalLog as Dictionary).has("1941-10-05:soviet"),
+			"01 10-05 苏军到达事件可结算")
+		var released := false
+		for piece: Variant in ((state.get("offMap", {}) as Dictionary).get("odessa", []) as Array):
+			if piece is Dictionary and str(piece.get("ref", "")) == "Sov 157 Rifle Div" \
+					and bool(piece.get("boxRelease", false)):
+				released = true
+		expect.call(released, "01 10-05 release_from_box 标记 157 Rifle Div 可运出")
+		expect.call(str(Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game).get("errorCode", ""))
+			== "crimea:arrivals-done", "01 同日期到达事件不可重复结算")
+
+	## 01 轴心 10-12：地面落 11 集团军 HQ 卸车格 7.34（步损 1），两架飞机落追溯补给基地并遵守激活容量。
+	var west := _reinforcement_state("01-rite-of-passage", "1941-10-12", "axis")
+	if not west.is_empty():
+		var game: Dictionary = west.game
+		var state: Dictionary = west.state
+		var choices := Match.arrival_choices(state, "axis", game)
+		expect.call(choices.exists and choices.hasGround and choices.hasAir
+			and not (choices.groundChoices as Array).is_empty()
+			and not (choices.airBases as Array).is_empty(),
+			"01 10-12 轴心到达窗给出地面落点与可用空军基地")
+		var before_planes: Dictionary = state.aircraft.duplicate()
+		var resolved := Match.apply(state, "axis", {"type": "resolve-arrivals"}, game)
+		expect.call(resolved.ok, "01 10-12 轴心到达可结算 %s" % resolved.get("errorMessage", ""))
+		if resolved.ok:
+			var ground_found := false
+			for unit: Dictionary in state.units.values():
+				if str(unit.get("ref", "")) == "Ge 50 Inf Div #2":
+					ground_found = str(unit.get("hex", "")) == "7.34" \
+						and int(unit.get("stepsLost", 0)) == 1
+			expect.call(ground_found, "01 10-12 Ge 50 Inf Div #2 落 F7.34 且带 1 步损")
+			var added_planes := 0
+			var active_by_base := {}
+			var new_planes_active := true
+			for raw_id: Variant in state.aircraft:
+				var plane: Dictionary = state.aircraft[raw_id]
+				if bool(plane.get("active", false)):
+					var h := str(plane.get("hex", ""))
+					active_by_base[h] = int(active_by_base.get(h, 0)) + 1
+				if not before_planes.has(raw_id):
+					added_planes += 1
+					new_planes_active = new_planes_active and bool(plane.get("active", false))
+			var capacity_ok := true
+			for raw_hex: Variant in active_by_base:
+				var h := str(raw_hex)
+				var base: Dictionary = state.openingAirbases.get(h, {})
+				if not base.is_empty() and int(active_by_base[h]) > Airbase.active_stack_limit(int(base.level)):
+					capacity_ok = false
+			expect.call(added_planes == 2 and new_planes_active and capacity_ok,
+				"01 10-12 两架到达飞机 Active 入基地且不超激活堆叠")
+			expect.call(int((state.arrivalLog as Dictionary).size()) == 1,
+				"01 10-12 到达结算写入 arrivalLog")
+
+	## 01 苏军 10-19：Pax +2 入补员池。
+	var pax := _reinforcement_state("01-rite-of-passage", "1941-10-19", "soviet")
+	if not pax.is_empty():
+		var game: Dictionary = pax.game
+		var state: Dictionary = pax.state
+		var before := int((state.replacements as Dictionary).get("soviet", {}).get("pax", 0))
+		var resolved := Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game)
+		var after := int((state.replacements as Dictionary).get("soviet", {}).get("pax", 0))
+		expect.call(resolved.ok and after == before + 2,
+			"01 10-19 苏军到达块 Pax +2 入补员池")
+
+	## 01 苏军 11-22：Odessa Rifle Bde（盒内）替换为 109 Rifle Div，保留盒内位置与状态标记。
+	var swap := _reinforcement_state("01-rite-of-passage", "1941-11-22", "soviet")
+	if not swap.is_empty():
+		var game: Dictionary = swap.game
+		var state: Dictionary = swap.state
+		for piece: Variant in ((state.get("offMap", {}) as Dictionary).get("odessa", []) as Array):
+			if piece is Dictionary and str(piece.get("ref", "")) == "Sov Odessa Rifle Bde":
+				(piece as Dictionary)["reserve"] = true
+		var resolved := Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game)
+		var old_left := false
+		var new_ok := false
+		for piece: Variant in ((state.get("offMap", {}) as Dictionary).get("odessa", []) as Array):
+			if not piece is Dictionary:
+				continue
+			if str(piece.get("ref", "")) == "Sov Odessa Rifle Bde":
+				old_left = true
+			if str(piece.get("ref", "")) == "Sov 109 Rifle Div" \
+					and bool(piece.get("reserve", false)):
+				new_ok = true
+		expect.call(resolved.ok and not old_left and new_ok,
+			"01 11-22 Odessa Rifle Bde 盒内原位换 109 Rifle Div 并保留状态")
+
+	## 01 轴心 12-19：73 Inf Div #2 原位换 KG Hitzfeld，继承状态标记。
+	var kg := _reinforcement_state("01-rite-of-passage", "1941-12-19", "axis")
+	if not kg.is_empty():
+		var game: Dictionary = kg.game
+		var state: Dictionary = kg.state
+		for raw_id: Variant in state.units:
+			var unit: Dictionary = state.units[raw_id]
+			if str(unit.get("ref", "")) == "Ge 73 Inf Div #2":
+				unit["reserve"] = true
+		var old_hex := ""
+		for raw_id: Variant in state.units:
+			if str((state.units[raw_id] as Dictionary).get("ref", "")) == "Ge 73 Inf Div #2":
+				old_hex = str((state.units[raw_id] as Dictionary).get("hex", ""))
+		var resolved := Match.apply(state, "axis", {"type": "resolve-arrivals"}, game)
+		var hitzfeld := false
+		var old_left := false
+		for unit: Dictionary in state.units.values():
+			if str(unit.get("ref", "")) == "Ge 73 Inf Div #2":
+				old_left = true
+			if str(unit.get("ref", "")) == "Ge KG Hitzfeld":
+				hitzfeld = str(unit.get("hex", "")) == old_hex and bool(unit.get("reserve", false))
+		expect.call(resolved.ok and old_hex != "" and not old_left and hitzfeld,
+			"01 12-19 73 Inf Div #2 原位换 KG Hitzfeld 并保留状态")
+
+	## 02 苏军 12-26：秘密掷骰 5–6 得 1 枚 Naval Transport Point 入 Novorossiysk Box。
+	var secret := _reinforcement_state("02-tiger-by-the-tail", "1941-12-26", "soviet")
+	if not secret.is_empty():
+		var game: Dictionary = secret.game
+		var state: Dictionary = secret.state
+		var choices := Match.arrival_choices(state, "soviet", game)
+		expect.call(choices.exists and choices.rows.any(func(row: Dictionary) -> bool: return str(row.get("label", "")) == "事件（待结算）" and str(row.get("value", "")).contains("海军运输掷骰")),
+			"02 12-26 苏军到达窗显示秘密海军运输掷骰")
+		var transports_before := 0
+		for piece: Variant in ((state.get("offMap", {}) as Dictionary).get("novorossiysk", []) as Array):
+			if piece is Dictionary and str(piece.get("ref", "")) == "Sov Naval Transport":
+				transports_before += 1
+		var resolved := Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game)
+		expect.call(resolved.ok and (state.arrivalLog as Dictionary).has("1941-12-26:soviet"),
+			"02 12-26 秘密海军运输掷骰可结算")
+		var transports_after := 0
+		for piece: Variant in ((state.get("offMap", {}) as Dictionary).get("novorossiysk", []) as Array):
+			if piece is Dictionary and str(piece.get("ref", "")) == "Sov Naval Transport":
+				transports_after += 1
+		var entry: Dictionary = (state.arrivalLog as Dictionary).get("1941-12-26:soviet", {})
+		var rows: Array = entry.get("rows", []) if entry.get("rows", []) is Array else []
+		var logged := str((rows[0] as Dictionary).get("value", "")) if not rows.is_empty() else ""
+		expect.call((logged.contains("未获得") and transports_after == transports_before)
+			or (logged.contains("Sov Naval Transport +1") and transports_after == transports_before + 1),
+			"02 12-26 掷骰结果与 Novorossiysk Box 内 Naval Transport 增量一致")
 
 
 static func _0507_runtime_cases(expect: Callable) -> void:
@@ -268,12 +488,26 @@ static func _0507_runtime_cases(expect: Callable) -> void:
 static func _fort_control_cases(expect: Callable) -> void:
 	for row: Array in [["01-rite-of-passage", 0, 4], ["02-tiger-by-the-tail", 13, 14]]:
 		var scenario := str(row[0])
-		var opened := Match.open(scenario, 7)
-		expect.call(opened.ok, "%s 可装配（非聚落海防工事格换手）" % scenario)
-		if not opened.ok:
-			continue
-		var game: Dictionary = opened.value
-		var state: Dictionary = game.record.state
+		var game: Dictionary
+		var state: Dictionary
+		if scenario == "02-tiger-by-the-tail":
+			var session_result := Session.open("crimea", scenario, 7)
+			expect.call(session_result.ok, "%s 可装配（非聚落海防工事格换手）" % scenario)
+			if not session_result.ok:
+				continue
+			var session: RefCounted = session_result.value
+			expect.call(_finish_setup(session), "%s 初设可完成并按落位重算开局控制权" % scenario)
+			if str(session.view().state.kind) != "playing":
+				continue
+			game = session._game
+			state = session._record.state
+		else:
+			var opened := Match.open(scenario, 7)
+			expect.call(opened.ok, "%s 可装配（非聚落海防工事格换手）" % scenario)
+			if not opened.ok:
+				continue
+			game = opened.value
+			state = game.record.state
 		var mover := ""
 		for raw_id: Variant in state.units:
 			var unit: Dictionary = state.units[raw_id]
