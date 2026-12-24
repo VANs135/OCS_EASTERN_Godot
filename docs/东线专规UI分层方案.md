@@ -522,3 +522,12 @@ UiView.modules.<module_id>:
   - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步 04 Pax 重建能力与剩余缺口。
   - 用例与验证：`tests/cases/series_runtime_cases.gd` 更新既有增援按钮计数断言（保留前两项可选增援、追加重建按钮）并新增 `_crimea_04_rebuild` 18 条断言（表费用、黄圈/Special/Eq 判定、非增援阶段/越界/非法步数/非法模式/非本方拒绝、苏军 1 步与满编重建落 Novorossiysk Box、Pax 不足不改状态、轴心默认与指定 HQ 落点、无追溯补给 HQ 拒绝、L3 日志行与按钮移除）；`series_runtime_cases` 473/473，连同 `series_l2_eastern_works_cases`(84)、`series_l2_ui_cases`(59)、`series_l2_ui_render_cases`(16)、`crimea_data_cases`(61)、`crimea_rules_cases`(83)、`crimea_operations_cases`(34)、`works_catalog_cases`(31) 合计 841/841；八项门禁全部通过。
   - 诚实遗留：仅纯 Pax 费用重建已接入运行期与按钮，04 死亡堆全部为步兵师/旅故当前不阻塞；Eq/Special 重建消费（装备类/特殊重建目标）仍留后续切片；补给表的 Constanta Box 2T 与苏军方面军 HQ 选择仍仅动作参数支持（L2 按钮未单独给选项）；1943–44 时期列的 Eq/Air/Alert 落账与 All SP→Constanta、盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态。
+
+- 2026-12-24：克里米亚 04「捕鲟行动」Death Pile Eq/Special 重建接线（作品层专规 + 克里米亚 L3 投影，共享通规/L2 UI 未改）：
+  - 规则依据：克里米亚专规 1.10a（Eq (#) 获得带 AR 值的 Eq，只可从死亡堆重建 AR <= 该值的单位，不可重建飞机、不可留存；Special 未修正 11–12 可为装备类团/旅或多步师一步提供重建）、OCS v4.3 §13.5/§13.5a–c 与专规第 12 页 Common Rebuild Table。
+  - 规则模块：`works/crimea/rules/rebuild.gd` 新增 `ar(profile)` 读取印面 AR 与 `payment(profile, steps, resources)` 统一评估 Pax/Eq/Special 支付；Eq 按 AR 过滤、优先消耗最低可用 Eq，Eq 不足/AR 不足/Special 不足分别返回资源类别，供运行层与投影共用同一判据。
+  - 运行层：`works/crimea/runtime/match.gd` 的 `_roll_replacements` 把补员表掷出的 Eq AR 列表与 Special 数量写入本方 `replacements` 本阶段可用结果（仍保留 Pax 可留存）；`_rebuild_dead_unit` 改为先经 `Rebuild.payment` 校验并扣减 Pax/Eq/Special，移除“Eq/Special 尚未接入”拒绝；`_complete_phase` 在成功结束增援阶段时清除未用的 Eq/Special（1.10a 不可留存）；`_special_rebuild_targets` 改用 `Rebuild.cost` 判定 Special 目标，覆盖装备类团/旅与多步师。
+  - L3 投影：`works/crimea/view/series_projection.gd` 的补员池行显示 `Eq(n)` / `特殊重建×N`；`_append_rebuild_options` 不再以 Pax>0 提前返回，按 `Rebuild.payment` 为可支付的死亡堆单位生成按钮，tooltip 列出 Pax/Eq（含 AR 上限）/Special 消耗；重建日志行输出 `Eq(n)` / `特殊重建×N`，Pax-only 行格式保持不变。
+  - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步 Eq/Special 重建口径与剩余缺口。
+  - 用例与验证：`tests/cases/series_runtime_cases.gd` 的 `_crimea_04_rebuild` 追加 Eq/Special 规则与运行回归（AR 读取、装备营需 Eq、无 Eq/低 AR 拒绝且不改状态、L3 投影按钮与 tooltip、Eq(4) 重建并消耗不扣 Pax、Special 目标识别、缺 Special 拒绝、Special 重建炮兵营落 Novorossiysk Box、结束增援阶段清掉未用 Eq/Special 而 Pax 留存）；`series_runtime_cases` 485/485 通过，其余受影响回归与八项门禁随后复核。
+  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 未接入（当前仅 04 June–July 1942 列启用，Eq 为合成/后续剧本路径）；补给表的 Constanta Box 2T 与苏军方面军 HQ 选择仍仅动作参数支持（L2 按钮未单独给选项）；盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态。

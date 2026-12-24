@@ -30,6 +30,76 @@ static func is_front_hq(profile: Dictionary) -> bool:
 	return type.contains("Front") or str(profile.get("name", "")).contains("Front")
 
 
+## 单位印面 AR（含括号时取数字）；缺失时按 0 处理，任意 Eq 结果均可支付。
+static func ar(profile: Dictionary) -> int:
+	for face_key: String in ["front", "back"]:
+		var face: Variant = profile.get(face_key, {})
+		if not face is Dictionary:
+			continue
+		var raw := str((face as Dictionary).get("AR", ""))
+		var digits := ""
+		for ch: String in raw:
+			if ch >= "0" and ch <= "9":
+				digits += ch
+		if not digits.is_empty():
+			return int(digits)
+	return 0
+
+
+## 评估一次重建能否用当前补员资源支付；资源形如 {pax, eq:[Eq 的 AR 值...], special}。
+## 返回 {ok, resource, reason, pax, eq, eqValues, ar, special, steps, maxSteps}。
+## Eq 按 1.10a：每份 Eq 带 AR 值，只可重建 AR <= 该值的单位；优先消耗最小可用 Eq。
+static func payment(profile: Dictionary, steps: int, resources: Dictionary) -> Dictionary:
+	var cost := total_cost(profile, steps)
+	if cost.get("ok", false) != true:
+		return {"ok": false, "resource": "steps", "reason": str(cost.get("reason", "该单位不能重建")),
+			"pax": 0, "eq": 0, "eqValues": [], "ar": 0, "special": 0,
+			"steps": steps, "maxSteps": int(cost.get("maxSteps", 1))}
+	var pax := int(cost.get("pax", 0))
+	var eq_need := int(cost.get("eq", 0))
+	var special := int(cost.get("special", 0))
+	var available_pax := int(resources.get("pax", 0))
+	if available_pax < pax:
+		return {"ok": false, "resource": "pax",
+			"reason": "Pax 不足，需要 %d，现有 %d" % [pax, available_pax],
+			"pax": pax, "eq": eq_need, "eqValues": [], "ar": ar(profile), "special": special,
+			"steps": steps, "maxSteps": int(cost.get("maxSteps", 1))}
+	var raw_eq: Variant = resources.get("eq", [])
+	var eq_pool: Array = []
+	if raw_eq is Array:
+		for raw_value: Variant in (raw_eq as Array):
+			if raw_value is int or raw_value is float:
+				eq_pool.append(int(raw_value))
+	elif raw_eq is int or raw_eq is float:
+		eq_pool.append(int(raw_eq))
+	var ar_value := ar(profile)
+	var eq_values: Array = []
+	if eq_need > 0:
+		var eligible: Array = []
+		for pool_value: Variant in eq_pool:
+			if int(pool_value) >= ar_value:
+				eligible.append(int(pool_value))
+		eligible.sort()
+		if eligible.size() < eq_need:
+			var available_text := "无" if eq_pool.is_empty() else ",".join(
+				eq_pool.map(func(value: Variant) -> String: return str(int(value))))
+			return {"ok": false, "resource": "eq",
+				"reason": "Eq 不足：需要 %d 个 AR≥%d 的 Eq，现有 Eq(%s)" % [
+					ar_value, eq_need, available_text],
+				"pax": pax, "eq": eq_need, "eqValues": [], "ar": ar_value, "special": special,
+				"steps": steps, "maxSteps": int(cost.get("maxSteps", 1))}
+		eq_values = eligible.slice(0, eq_need)
+	var available_special := int(resources.get("special", 0))
+	if available_special < special:
+		return {"ok": false, "resource": "special",
+			"reason": "特殊重建结果不足，需要 %d，现有 %d" % [special, available_special],
+			"pax": pax, "eq": eq_need, "eqValues": eq_values, "ar": ar_value, "special": special,
+			"steps": steps, "maxSteps": int(cost.get("maxSteps", 1))}
+	return {"ok": true, "resource": "", "reason": "", "pax": pax, "eq": eq_need,
+		"eqValues": eq_values, "ar": ar_value, "special": special,
+		"steps": steps, "maxSteps": int(cost.get("maxSteps", 1))}
+
+
 ## 返回 {ok, pax, eq, special, maxSteps, perStep, reason}。
 ## 04 的步兵师每一步 2 Pax；步兵旅/海军步兵旅整单位 2 Pax。
 static func cost(profile: Dictionary) -> Dictionary:

@@ -3538,6 +3538,135 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 		expect.call(dg_hq_res.ok and int(hq_mode_state.replacements.axis.pax) == 2
 			and not dg_hq_piece.is_empty() and str(dg_hq_piece.get("hex", "")) == "14.03",
 			"克里米亚 04 重建 · DG 但朝战斗面的 HQ 仍可作重建落点（5.10e）")
+	var eq_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0320")
+	var special_profile: Dictionary = CrimeaMatch._unit_profile_by_id(game, "crm_0296")
+	expect.call(CrimeaRebuild.ar(eq_profile) == 4
+		and CrimeaRebuild.ar(special_profile) == 2
+		and int(CrimeaRebuild.cost(eq_profile).get("eq", 0)) == 1
+		and int(CrimeaRebuild.cost(eq_profile).get("special", 0)) == 0
+		and int(CrimeaRebuild.cost(special_profile).get("special", 0)) == 1
+		and int(CrimeaRebuild.cost(special_profile).get("eq", 0)) == 0,
+		"克里米亚重建表 · 装备营需 Eq 且记录单位 AR，炮兵营需 Special")
+	var eq_state: Dictionary = base.duplicate(true)
+	eq_state["kind"] = "playing"
+	eq_state["turn"] = 2
+	eq_state["date"] = "1942-06-08"
+	eq_state["cursor"] = Phase.player_turn_start("axis")
+	eq_state.cursor["phase"] = Phase.REINFORCEMENT
+	eq_state["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	eq_state["replacements"] = {"axis": {"pax": 0}}
+	(eq_state.deadPile as Array).append({"ref": "Ge 22 Flak Bn", "unitId": "crm_0320"})
+	var eq_index := (eq_state.deadPile as Array).size() - 1
+	var no_eq_res: Dictionary = CrimeaMatch.apply(eq_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": eq_index, "steps": 1}, game)
+	eq_state.replacements.axis["eq"] = [3]
+	var low_eq_res: Dictionary = CrimeaMatch.apply(eq_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": eq_index, "steps": 1}, game)
+	expect.call(not no_eq_res.ok and str(no_eq_res.get("errorCode", "")) == "crimea:rebuild-eq"
+		and not low_eq_res.ok and str(low_eq_res.get("errorCode", "")) == "crimea:rebuild-eq"
+		and (eq_state.deadPile as Array).size() == 7 and int(eq_state.rebuildSerial) == 0,
+		"克里米亚 04 重建 · 无 Eq 或 Eq 的 AR 值低于单位 AR 时拒绝重建且不改状态")
+	eq_state.replacements.axis["eq"] = [4]
+	var eq_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, eq_state)
+	var eq_opt: Dictionary = {}
+	var eq_pool_row: Dictionary = {}
+	for raw_row: Variant in (eq_proj.modules.replacement.window.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "轴心":
+			eq_pool_row = raw_row
+			break
+	for raw_opt: Variant in (eq_proj.modules.replacement.window.options as Array):
+		if raw_opt is Dictionary and str((raw_opt as Dictionary).get("label", "")) == "重建 Ge 22 Flak Bn":
+			eq_opt = raw_opt
+			break
+	expect.call(str(eq_pool_row.get("value", "")) == "Eq(4)"
+		and not eq_opt.is_empty()
+		and str(eq_opt.get("tooltip", "")).contains("消耗 Eq×1（需 Eq AR≥4）")
+		and str(eq_opt.get("tooltip", "")).contains("处于追溯补给的 HQ 格"),
+		"克里米亚 04 重建 · L3 投影显示本阶段 Eq(4) 与装备营重建按钮（AR 限制与落点提示）")
+	var eq_res: Dictionary = CrimeaMatch.apply(eq_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": eq_index, "steps": 1}, game)
+	var eq_piece: Dictionary = _rebuilt_on_map(eq_state, "axis", "crm_0320")
+	var eq_log: Array = eq_state.get("rebuilds", [])
+	var eq_row: Dictionary = {}
+	var eq_after_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, eq_state)
+	for raw_row: Variant in (eq_after_proj.modules.replacement.window.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "重建 Ge 22 Flak Bn":
+			eq_row = raw_row
+			break
+	expect.call(eq_res.ok and int(eq_state.replacements.axis.pax) == 0
+		and (eq_state.replacements.axis.get("eq", []) as Array).is_empty()
+		and (eq_state.deadPile as Array).size() == 6
+		and not eq_piece.is_empty() and str(eq_piece.get("hex", "")) == "14.03"
+		and str(eq_piece.get("group", "")) == "rebuilt"
+		and eq_log.size() == 1 and int(eq_log[0].get("pax", -1)) == 0
+		and int(eq_log[0].get("eqUsed", [])[0]) == 4
+		and str(eq_row.get("value", "")) == "1步 · Eq(4) · 14.03",
+		"克里米亚 04 重建 · 1 个 AR4 的 Eq 可重建 AR4 装备营并消耗该 Eq，不扣 Pax，日志与投影显示 Eq(4)")
+	var sp_state: Dictionary = base.duplicate(true)
+	sp_state["kind"] = "playing"
+	sp_state["cursor"] = Phase.player_turn_start("soviet")
+	sp_state.cursor["phase"] = Phase.REINFORCEMENT
+	sp_state["replacements"] = {"soviet": {"pax": 10, "special": 1}}
+	(sp_state.deadPile as Array).append({"ref": "Sov 25 Arty Rgt", "unitId": "crm_0123"})
+	var sp_index := (sp_state.deadPile as Array).size() - 1
+	var sp_targets: int = CrimeaMatch._special_rebuild_targets(sp_state, game, "soviet")
+	var sp_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, sp_state)
+	var sp_opt: Dictionary = {}
+	var sp_pool_row: Dictionary = {}
+	for raw_row: Variant in (sp_proj.modules.replacement.window.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "苏军":
+			sp_pool_row = raw_row
+			break
+	for raw_opt: Variant in (sp_proj.modules.replacement.window.options as Array):
+		if raw_opt is Dictionary and str((raw_opt as Dictionary).get("label", "")) == "重建 Sov 25 Arty Rgt":
+			sp_opt = raw_opt
+			break
+	expect.call(sp_targets == 1
+		and str(sp_pool_row.get("value", "")) == "Pax 10 · 特殊重建×1"
+		and not sp_opt.is_empty()
+		and str(sp_opt.get("tooltip", "")).contains("消耗 特殊重建×1")
+		and str(sp_opt.get("tooltip", "")).contains("Novorossiysk Box"),
+		"克里米亚 04 重建 · Special 结果识别炮兵营目标并在 L3 投影显示特殊重建按钮（不耗 Pax）")
+	var sp_no_special: Dictionary = sp_state.duplicate(true)
+	sp_no_special.replacements.soviet.erase("special")
+	var sp_missing_res: Dictionary = CrimeaMatch.apply(sp_no_special, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": sp_index, "steps": 1}, game)
+	expect.call(not sp_missing_res.ok and str(sp_missing_res.get("errorCode", "")) == "crimea:rebuild-special"
+		and (sp_no_special.deadPile as Array).size() == 7 and int(sp_no_special.replacements.soviet.pax) == 10,
+		"克里米亚 04 重建 · 无 Special 结果时拒绝特殊重建且不改状态")
+	var sp_res: Dictionary = CrimeaMatch.apply(sp_state, "soviet",
+		{"type": "rebuild-dead-unit", "deadIndex": sp_index, "steps": 1}, game)
+	var sp_piece: Dictionary = _rebuilt_in_box(sp_state, "novorossiysk", "crm_0123")
+	var sp_log: Array = sp_state.get("rebuilds", [])
+	var sp_after_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, sp_state)
+	var sp_row: Dictionary = {}
+	for raw_row: Variant in (sp_after_proj.modules.replacement.window.rows as Array):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "重建 Sov 25 Arty Rgt":
+			sp_row = raw_row
+			break
+	expect.call(sp_res.ok and int(sp_state.replacements.soviet.pax) == 10
+		and int(sp_state.replacements.soviet.get("special", 0)) == 0
+		and (sp_state.deadPile as Array).size() == 6
+		and not sp_piece.is_empty() and str(sp_piece.get("location", {}).get("id", "")) == "novorossiysk"
+		and sp_log.size() == 1 and int(sp_log[0].get("special", 0)) == 1
+		and int(sp_log[0].get("pax", -1)) == 0
+		and str(sp_row.get("value", "")) == "1步 · 特殊重建×1 · Novorossiysk Box",
+		"克里米亚 04 重建 · Special 重建炮兵营扣 1 个 Special、不扣 Pax，落 Novorossiysk Box 并记录投影行")
+	var expiry_state: Dictionary = base.duplicate(true)
+	expiry_state["kind"] = "playing"
+	expiry_state["turn"] = 2
+	expiry_state["date"] = "1942-06-08"
+	expiry_state["cursor"] = Phase.player_turn_start("soviet")
+	expiry_state.cursor["phase"] = Phase.REINFORCEMENT
+	expiry_state["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	expiry_state["replacements"] = {"soviet": {"pax": 10, "eq": [4], "special": 1}}
+	expiry_state["supplyRolls"] = {"2:soviet": {"turn": 2, "side": "soviet", "tokens": 0}}
+	expiry_state["replacementRolls"] = {"2:soviet": {"turn": 2, "side": "soviet", "result": {}}}
+	var expiry_res: Dictionary = CrimeaMatch.apply(expiry_state, "soviet", {"type": "complete-phase"}, game)
+	expect.call(expiry_res.ok and int(expiry_state.replacements.soviet.pax) == 10
+		and not expiry_state.replacements.soviet.has("eq")
+		and not expiry_state.replacements.soviet.has("special"),
+		"克里米亚 04 重建 · 结束增援阶段时未用 Eq/Special 结果作废，Pax 继续留存（1.10a）")
 
 
 static func _rebuilt_in_box(state: Dictionary, box: String, def_id: String) -> Dictionary:

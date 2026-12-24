@@ -509,7 +509,21 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	})
 	if not finished.ok:
 		return finished
+	if phase == Phase.REINFORCEMENT:
+		_clear_immediate_replacements(state, side)
 	return Result.success(state)
+
+
+## 1.10a：Eq 与 Special 重建结果不可留存，只在本方增援阶段内有效。
+static func _clear_immediate_replacements(state: Dictionary, side: String) -> void:
+	var replacements: Variant = state.get("replacements", {})
+	if not replacements is Dictionary:
+		return
+	var row: Variant = (replacements as Dictionary).get(side, {})
+	if not row is Dictionary:
+		return
+	(row as Dictionary).erase("eq")
+	(row as Dictionary).erase("special")
 
 
 ## 剧本可选增援（Playbook p7）：本方增援阶段可选一套或两套；每套使胜利档位提前 1 回合。
@@ -1863,12 +1877,31 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 	if outcome.is_empty():
 		return Result.failure("crimea:replacement-table", "当前日期没有可用补员表列")
 	var pax := int(outcome.get("pax", 0))
+	var eq_gain: Array = []
+	var raw_eq_gain: Variant = outcome.get("eq", [])
+	if raw_eq_gain is Array:
+		for raw_value: Variant in (raw_eq_gain as Array):
+			if raw_value is int or raw_value is float:
+				eq_gain.append(int(raw_value))
+	var special_gain := int(outcome.get("special", 0))
+	var replacements: Dictionary = next.get("replacements", {}) \
+		if next.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) \
+		if replacements.get(side) is Dictionary else {}
+	var changed := false
 	if pax > 0:
-		var replacements: Dictionary = next.get("replacements", {}) \
-			if next.get("replacements") is Dictionary else {}
-		var row: Dictionary = replacements.get(side, {}) \
-			if replacements.get(side) is Dictionary else {}
 		row["pax"] = int(row.get("pax", 0)) + pax
+		changed = true
+	if not eq_gain.is_empty():
+		var pool: Array = row.get("eq", []) if row.get("eq") is Array else []
+		pool = pool.duplicate()
+		pool.append_array(eq_gain)
+		row["eq"] = pool
+		changed = true
+	if special_gain > 0:
+		row["special"] = int(row.get("special", 0)) + special_gain
+		changed = true
+	if changed:
 		replacements[side] = row
 		next["replacements"] = replacements
 	var next_rolls: Dictionary = next.get("replacementRolls", {}) \
@@ -1921,17 +1954,24 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var cost := Rebuild.total_cost(profile, steps)
 	if cost.get("ok", false) != true:
 		return Result.failure("crimea:rebuild-steps", str(cost.get("reason", "该单位不能重建")))
-	if int(cost.get("eq", 0)) > 0 or int(cost.get("special", 0)) > 0:
-		return Result.failure("crimea:rebuild-resource", "该单位需要 Eq 或特殊重建，尚未接入")
-	var pax_cost := int(cost.get("pax", 0))
-	if pax_cost <= 0:
-		return Result.failure("crimea:rebuild-resource", "该单位没有可用 Pax 重建费用")
-	var replacements: Dictionary = state.get("replacements", {}) \
+	var resources: Dictionary = state.get("replacements", {}) \
 		if state.get("replacements") is Dictionary else {}
-	var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
-	if int(row.get("pax", 0)) < pax_cost:
-		return Result.failure("crimea:rebuild-pax", "Pax 不足，需要 %d，现有 %d" % [
-			pax_cost, int(row.get("pax", 0))])
+	var row: Dictionary = resources.get(side, {}) if resources.get(side) is Dictionary else {}
+	var payment := Rebuild.payment(profile, steps, row)
+	if payment.get("ok", false) != true:
+		match str(payment.get("resource", "")):
+			"pax":
+				return Result.failure("crimea:rebuild-pax", str(payment.get("reason", "Pax 不足")))
+			"eq":
+				return Result.failure("crimea:rebuild-eq", str(payment.get("reason", "Eq 不足")))
+			"special":
+				return Result.failure("crimea:rebuild-special", str(payment.get("reason", "特殊重建结果不足")))
+			_:
+				return Result.failure("crimea:rebuild-steps", str(payment.get("reason", "该单位不能重建")))
+	var pax_cost := int(payment.get("pax", 0))
+	var eq_cost := int(payment.get("eq", 0))
+	var eq_values: Array = payment.get("eqValues", []) if payment.get("eqValues") is Array else []
+	var special_cost := int(payment.get("special", 0))
 	var requested_mode := str(action.get("mode", "combat"))
 	var active_mode := "strat" if requested_mode == "strategic" else requested_mode
 	if Modes.active_mode_fields(active_mode).get("ok", false) != true:
@@ -1946,6 +1986,18 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var next_replacements: Dictionary = next.replacements
 	var next_row: Dictionary = next_replacements[side]
 	next_row["pax"] = int(next_row.get("pax", 0)) - pax_cost
+	if eq_cost > 0:
+		var remaining_eq: Array = next_row.get("eq", []) \
+			if next_row.get("eq") is Array else []
+		remaining_eq = remaining_eq.duplicate()
+		for raw_used: Variant in eq_values:
+			for i in range(remaining_eq.size()):
+				if int(remaining_eq[i]) == int(raw_used):
+					remaining_eq.remove_at(i)
+					break
+		next_row["eq"] = remaining_eq
+	if special_cost > 0:
+		next_row["special"] = int(next_row.get("special", 0)) - special_cost
 	next_replacements[side] = next_row
 	next["replacements"] = next_replacements
 	var scenario_id := str(next.get("scenarioId", ""))
@@ -1990,7 +2042,8 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var log: Array = next.get("rebuilds", []) if next.get("rebuilds") is Array else []
 	log.append({"turn": int(next.get("turn", 1)), "side": side, "id": new_id,
 		"unitId": def_id, "ref": profile_name, "steps": steps, "maxSteps": max_steps,
-		"pax": pax_cost, "location": piece.location})
+		"pax": pax_cost, "eqUsed": eq_values, "special": special_cost,
+		"location": piece.location})
 	next["rebuilds"] = log
 	_commit_state(state, next)
 	return Result.success(state)
@@ -2149,7 +2202,7 @@ static func _place_supply_tokens(state: Dictionary, side: String, dest: Dictiona
 	state["dumps"] = dumps
 
 
-## 04 的 Dead Pile 只有步兵师/旅，Special Result（仅装备类团/旅或师一步）无适用目标。
+## 1.10a：Special 仅适用于需要特殊重建的装备类团/旅或多步师的一步（炮兵/迫击炮/火箭炮/高射炮/防空）。
 static func _special_rebuild_targets(state: Dictionary, game: Dictionary, side: String) -> int:
 	var count := 0
 	var raw_dead: Variant = state.get("deadPile", [])
@@ -2168,19 +2221,7 @@ static func _special_rebuild_targets(state: Dictionary, game: Dictionary, side: 
 		var faction := str(profile.get("faction", ""))
 		if (side == "soviet" and faction != "SOV") or (side == "axis" and faction != "AXIS"):
 			continue
-		if profile.get("no_rebuild", false) == true:
-			continue
-		var type := str(profile.get("type", ""))
-		var equipment := false
-		for token: String in ["Artillery", "Mortar", "Rocket", "Werfer", "Flak", "AA"]:
-			if type.contains(token):
-				equipment = true
-				break
-		if not equipment:
-			continue
-		var raw_re: Variant = profile.get("RE", 1)
-		var multi_step := (raw_re is int or raw_re is float) and float(raw_re) > 1.0
-		if type.contains("Rgt") or type.contains("Regiment") or type.contains("Bde") \
-				or type.contains("Brigade") or multi_step:
+		var cost := Rebuild.cost(profile)
+		if cost.get("ok", false) == true and int(cost.get("special", 0)) > 0:
 			count += 1
 	return count

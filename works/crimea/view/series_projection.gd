@@ -116,8 +116,24 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 			if entry is Dictionary:
 				var parts: Array = []
 				for key: Variant in (entry as Dictionary).keys():
-					var amount := int((entry as Dictionary)[key]) \
-						if (entry as Dictionary)[key] is int or (entry as Dictionary)[key] is float else 0
+					var raw_value: Variant = (entry as Dictionary)[key]
+					if str(key) == "eq":
+						var eq_values: Array = []
+						if raw_value is Array:
+							for raw_eq: Variant in (raw_value as Array):
+								if raw_eq is int or raw_eq is float:
+									eq_values.append(int(raw_eq))
+						for eq_value: int in eq_values:
+							parts.append("Eq(%d)" % eq_value)
+						continue
+					if str(key) == "special":
+						var special_amount := int(raw_value) \
+							if raw_value is int or raw_value is float else 0
+						if special_amount > 0:
+							parts.append("特殊重建×%d" % special_amount)
+						continue
+					var amount := int(raw_value) \
+						if raw_value is int or raw_value is float else 0
 					if amount <= 0:
 						continue
 					parts.append("%s %d" % [str(REPLACEMENT_LABELS.get(str(key), str(key))), amount])
@@ -222,9 +238,6 @@ static func _append_rebuild_options(options: Array, state: Dictionary, side: Str
 	var row: Dictionary = {}
 	if replacements is Dictionary and (replacements as Dictionary).get(side) is Dictionary:
 		row = (replacements as Dictionary)[side]
-	var pax := int(row.get("pax", 0))
-	if pax <= 0:
-		return
 	var dest := _rebuild_destination_text(state, side)
 	for index in (dead as Array).size():
 		var raw: Variant = (dead as Array)[index]
@@ -237,28 +250,36 @@ static func _append_rebuild_options(options: Array, state: Dictionary, side: Str
 		var base := Rebuild.cost(profile)
 		if base.get("ok", false) != true:
 			continue
-		if int(base.get("eq", 0)) > 0 or int(base.get("special", 0)) > 0:
-			continue
 		var name := str(entry.get("ref", profile.get("name", "")))
 		var max_steps := int(base.get("maxSteps", 1))
-		var per_step := bool(base.get("perStep", false))
-		var step_cost := int(base.get("pax", 0))
-		if step_cost <= 0:
-			continue
 		if max_steps > 1:
-			if pax >= step_cost * (1 if per_step else max_steps):
+			if Rebuild.payment(profile, 1, row).get("ok", false) == true:
 				options.append({"label": "重建 %s（1步）" % name,
 					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
-					"tooltip": "消耗 %d Pax · %s" % [step_cost, dest]})
-			var full_cost := step_cost * (max_steps if per_step else 1)
-			if per_step and pax >= full_cost:
+					"tooltip": _rebuild_tooltip(profile, 1, dest)})
+			if Rebuild.payment(profile, max_steps, row).get("ok", false) == true:
 				options.append({"label": "重建 %s（满编）" % name,
 					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": max_steps},
-					"tooltip": "消耗 %d Pax · %s" % [full_cost, dest]})
-		elif pax >= step_cost:
+					"tooltip": _rebuild_tooltip(profile, max_steps, dest)})
+		elif Rebuild.payment(profile, 1, row).get("ok", false) == true:
 			options.append({"label": "重建 %s" % name,
 				"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
-				"tooltip": "消耗 %d Pax · %s" % [step_cost, dest]})
+				"tooltip": _rebuild_tooltip(profile, 1, dest)})
+
+
+static func _rebuild_tooltip(profile: Dictionary, steps: int, dest: String) -> String:
+	var cost := Rebuild.total_cost(profile, steps)
+	var parts: Array = []
+	var pax := int(cost.get("pax", 0))
+	if pax > 0:
+		parts.append("%d Pax" % pax)
+	var eq := int(cost.get("eq", 0))
+	if eq > 0:
+		parts.append("Eq×%d（需 Eq AR≥%d）" % [eq, Rebuild.ar(profile)])
+	var special := int(cost.get("special", 0))
+	if special > 0:
+		parts.append("特殊重建×%d" % special)
+	return "消耗 %s · %s" % [" + ".join(parts), dest]
 
 
 static func _rebuild_rows(state: Dictionary, actor: String) -> Array:
@@ -273,9 +294,21 @@ static func _rebuild_rows(state: Dictionary, actor: String) -> Array:
 		var entry: Dictionary = raw
 		if str(entry.get("side", "")) != actor or int(entry.get("turn", 0)) != turn:
 			continue
+		var parts: Array = ["%d步" % int(entry.get("steps", 1))]
+		var pax := int(entry.get("pax", 0))
+		if pax > 0:
+			parts.append("%d Pax" % pax)
+		var raw_eq: Variant = entry.get("eqUsed", [])
+		if raw_eq is Array:
+			for raw_value: Variant in (raw_eq as Array):
+				if raw_value is int or raw_value is float:
+					parts.append("Eq(%d)" % int(raw_value))
+		var special := int(entry.get("special", 0))
+		if special > 0:
+			parts.append("特殊重建×%d" % special)
+		parts.append(_location_text(entry.get("location")))
 		rows.append({"label": "重建 %s" % str(entry.get("ref", "")),
-			"value": "%d步 · %d Pax · %s" % [int(entry.get("steps", 1)),
-				int(entry.get("pax", 0)), _location_text(entry.get("location"))]})
+			"value": " · ".join(parts)})
 	return rows
 
 
