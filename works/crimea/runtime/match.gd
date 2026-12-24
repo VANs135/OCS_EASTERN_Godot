@@ -52,6 +52,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 			state.openingAirbases[piece.hex] = {"side": piece.side, "level": int(ref.get_slice(" ", 2))}
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(row.sp)
+	_materialize_fixed_supply(state)
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
@@ -132,6 +133,18 @@ static func plan_movement(state: Dictionary, side: String, id: String, game: Dic
 static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	var total := int(game.scenario.manifest.setup.turns)
 	var turn := int(state.get("turn", 1))
+	var capture_rule := _capture_victory_rule(game)
+	if not capture_rule.is_empty():
+		var ended_turn := mini(turn - 1, total)
+		var shift := int(capture_rule.get("shiftPerSet", 1))
+		var sets := _optional_reinforcement_sets(state, capture_rule)
+		var deadline := maxi(1, total - sets * shift)
+		if _capture_victory_achieved(state, capture_rule):
+			return _finish_capture_victory(state, ended_turn, capture_rule)
+		if ended_turn >= deadline:
+			state["turn"] = total
+			return _finish(state, str(capture_rule.get("defender", "soviet")), "victory",
+				"第 %d 回合结束时仍未占领全部目标城市格" % ended_turn)
 	if turn > total:
 		state["turn"] = total
 		return _settle_terminal(state, game)
@@ -159,8 +172,14 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	return Result.success(null)
 
 
-## 剧本 03 终局（Playbook p5）：半岛＝34.xx 以东且 xx.15 以南的图上格。
+## 剧本终局：配置了 captureVictory 的剧本按目标城市格占领时点分档；其余按刻赤半岛补给追溯。
 static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
+	var capture_rule := _capture_victory_rule(game)
+	if not capture_rule.is_empty():
+		if _capture_victory_achieved(state, capture_rule):
+			return _finish_capture_victory(state, int(state.get("turn", 10)), capture_rule)
+		return _finish(state, str(capture_rule.get("defender", "soviet")), "victory",
+			"终局时仍未占领全部目标城市格")
 	var kerch := MapData.normalize_hex("F45.10")
 	var peninsula: Array = []
 	for raw_id: Variant in state.units:
@@ -188,6 +207,53 @@ static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
 		if network.can_use_dump(hex, kerch, "wheel", str(row.id)):
 			return _finish(state, "soviet", "victory", "半岛上仍有苏军能向刻赤追溯补给")
 	return _finish(state, "axis", "substantial", "除 F45.10 内单位外，半岛上无苏军能向刻赤追溯补给")
+
+
+## 剧本层配置：目标城市格占领分档（不写死剧本号，由 runtime.json 的 captureVictory 提供）。
+static func _capture_victory_rule(game: Dictionary) -> Dictionary:
+	var runtime: Variant = game.get("runtime", {})
+	if not runtime is Dictionary:
+		return {}
+	var raw: Variant = (runtime as Dictionary).get("captureVictory", {})
+	return raw if raw is Dictionary else {}
+
+
+static func _capture_victory_achieved(state: Dictionary, rule: Dictionary) -> bool:
+	var raw_cities: Variant = rule.get("cities", [])
+	if not raw_cities is Array or (raw_cities as Array).is_empty():
+		return false
+	var control: Variant = state.get("control", {})
+	if not control is Dictionary:
+		return false
+	var attacker := str(rule.get("attacker", "axis"))
+	for raw_hex: Variant in (raw_cities as Array):
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if hex.is_empty() or str((control as Dictionary).get(hex, "")) != attacker:
+			return false
+	return true
+
+
+## 每选一套可选增援，攻方须提前一回合达成胜利档位（双方各最多两套）。
+static func _optional_reinforcement_sets(state: Dictionary, rule: Dictionary) -> int:
+	return clampi(int(state.get("optionalReinforcementSets", 0)), 0,
+		maxi(0, int(rule.get("maxSets", 4))))
+
+
+## 按配置档位按占领时点分档；每选一套可选增援，全部档位提前 shiftPerSet 回合。
+static func _finish_capture_victory(state: Dictionary, captured_turn: int, rule: Dictionary) -> Dictionary:
+	var sets := _optional_reinforcement_sets(state, rule)
+	var shift := int(rule.get("shiftPerSet", 1))
+	var level := "draw"
+	if captured_turn <= int(rule.get("decisiveByTurn", 6)) - sets * shift:
+		level = "decisive"
+	elif captured_turn <= int(rule.get("marginalByTurn", 8)) - sets * shift:
+		level = "marginal"
+	var detail := "第 %d 回合占领全部目标城市格" % captured_turn
+	if sets > 0:
+		detail += "（可选增援 %d 套，胜利档位提前 %d 回合）" % [sets, sets * shift]
+	if level == "draw":
+		return _finish(state, "draw", "draw", detail)
+	return _finish(state, str(rule.get("attacker", "axis")), level, detail)
 
 
 static func _finish(state: Dictionary, winner: String, level: String, reason: String) -> Dictionary:
@@ -261,13 +327,23 @@ static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictio
 	state["control"] = control
 
 
-static func _board(game: Dictionary) -> Dictionary:
+static func _in_ground_bounds(game: Dictionary, cell: Dictionary) -> bool:
+	if not cell.get("on_map", false) or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return false
 	var bounds: Dictionary = game.runtime.groundBounds
+	var col := int(cell.get("col", 0))
+	var row := int(cell.get("print_row", 0))
+	if col < int(bounds.get("minCol", 0)) or col > int(bounds.get("maxCol", 999)):
+		return false
+	if row < int(bounds.get("minRow", 0)) or row > int(bounds.get("maxRow", 999)):
+		return false
+	return true
+
+
+static func _board(game: Dictionary) -> Dictionary:
 	return {"neighbors": game.map.neighbors,
 		"inPlay": func(hex: String) -> bool:
-			var cell := MapData.hex_at(game.map, hex)
-			return cell.get("on_map", false) and cell.col >= bounds.minCol and cell.print_row <= bounds.maxRow \
-				and cell.terrain not in ["Blocked", "Kerch Strait"],
+			return _in_ground_bounds(game, MapData.hex_at(game.map, hex)),
 		"settlement": func(hex: String) -> bool:
 			return _detrainable_hex(game.map, hex),
 		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
@@ -298,6 +374,73 @@ static func _setup(state: Dictionary, side: String, action: Dictionary, game: Di
 	return Result.failure("crimea:setup-action", "当前初设不支持该操作")
 
 
+static func _materialize_fixed_supply(state: Dictionary) -> void:
+	var pools: Variant = state.get("pools", {})
+	if pools is Dictionary and (pools as Dictionary).get("supply") is Array \
+			and not ((pools as Dictionary)["supply"] as Array).is_empty():
+		return
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var kept_markers: Array = []
+	var raw_markers: Variant = state.get("markers", [])
+	if raw_markers is Array:
+		for raw: Variant in (raw_markers as Array):
+			if raw is Dictionary and _is_supply_marker(raw):
+				_put_fixed_dump(dumps, raw)
+			else:
+				kept_markers.append(raw)
+	state["markers"] = kept_markers
+	var offmap: Variant = state.get("offMap", {})
+	if offmap is Dictionary:
+		for box: Variant in (offmap as Dictionary).keys():
+			var rows: Variant = (offmap as Dictionary)[box]
+			if not rows is Array:
+				continue
+			var kept: Array = []
+			for raw: Variant in (rows as Array):
+				if raw is Dictionary and _is_supply_marker(raw):
+					_put_fixed_dump(dumps, raw)
+				else:
+					kept.append(raw)
+			(offmap as Dictionary)[box] = kept
+	state["dumps"] = dumps
+
+
+static func _is_supply_marker(piece: Dictionary) -> bool:
+	return str(piece.get("group", "")) == "markers" \
+		and str(piece.get("ref", "")).begins_with("Supply Point ")
+
+
+static func _put_fixed_dump(dumps: Dictionary, piece: Dictionary) -> void:
+	var side := str(piece.get("side", ""))
+	var count := int(piece.get("count", 0))
+	if side.is_empty() or count <= 0:
+		return
+	var location: Variant = piece.get("location", {})
+	var loc: Dictionary = location if location is Dictionary else {}
+	var kind := str(loc.get("kind", ""))
+	var key := ""
+	var row: Dictionary = {"side": side, "tokens": count * 4}
+	if kind == "box":
+		var box := str(loc.get("id", ""))
+		if box.is_empty():
+			return
+		key = Board.dump_id_off_map(side, box)
+		row["location"] = "off-map"
+		row["box"] = box
+	else:
+		var hex := MapData.normalize_hex(str(piece.get("hex", loc.get("hex", ""))))
+		if hex.is_empty():
+			return
+		key = Board.dump_id(side, hex)
+		row["location"] = "hex"
+		row["hex"] = hex
+	var prior: Variant = dumps.get(key, null)
+	if prior is Dictionary:
+		row = (prior as Dictionary).duplicate(true)
+		row["tokens"] = int(row.get("tokens", 0)) + count * 4
+	dumps[key] = row
+
+
 static func _place_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	var amount: Variant = action.get("sp")
 	var left := int(state.openingSupply.get(side, 0))
@@ -324,9 +467,7 @@ static func _friendly_setup(state: Dictionary, side: String, hex: String) -> boo
 
 static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var phase: String = state.cursor.phase
-	if phase == Phase.REINFORCEMENT and (not Catalog.arrivals_for(game.scenario, state.date, side).is_empty()
-			or not game.scenario.setup.meta.get("no_additional_sp", false)
-			or not game.scenario.setup.meta.get("no_replacements", false)):
+	if phase == Phase.REINFORCEMENT and not Catalog.arrivals_for(game.scenario, state.date, side).is_empty():
 		return Result.failure("crimea:arrivals-open", "须结算本方到达与补员")
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
@@ -347,15 +488,12 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 ## 通规动作上下文：只注入作品盘面/单位定义/补给来源；动作判定全部走 L1。
 static func _standard_context(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var definitions := _standard_definitions(game)
-	var bounds: Dictionary = game.runtime.groundBounds
 	var area: Array = []
 	var cells := {}
 	for raw_hex: Variant in game.map.hexes:
 		var hex := str(raw_hex)
 		var cell: Dictionary = game.map.hexes[raw_hex]
-		if not cell.get("on_map", false) or int(cell.get("col", 0)) < int(bounds.minCol) \
-				or int(cell.get("print_row", 0)) > int(bounds.maxRow) \
-				or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		if not _in_ground_bounds(game, cell):
 			continue
 		area.append(hex)
 		var terrains: Array = cell.get("terrains_present", [])
@@ -609,6 +747,10 @@ static func _supply_sources(game: Dictionary, side: String) -> Array:
 		## 03：图上苏方以刻赤港 F45.10 为追溯锚点（海运容量与港口修复归 P4）。
 		if int(meta.get("scenario", 0)) == 3:
 			sources.append(MapData.normalize_hex("F45.10"))
+	var extra: Variant = game.runtime.get("extraSupplySources", {})
+	if extra is Dictionary and (extra as Dictionary).get(side) is Array:
+		for raw_extra: Variant in (extra as Dictionary)[side]:
+			sources.append(str(raw_extra))
 	var result: Array = []
 	for raw_hex: Variant in sources:
 		var hex := MapData.normalize_hex(str(raw_hex))
@@ -686,10 +828,7 @@ static func _outside_ground_bounds(game: Dictionary, hex: String) -> bool:
 	var cell := MapData.hex_at(game.map, normalized)
 	if not cell.get("on_map", false):
 		return true
-	var bounds: Dictionary = game.runtime.groundBounds
-	return int(cell.get("col", 0)) < int(bounds.minCol) \
-		or int(cell.get("print_row", 0)) > int(bounds.maxRow) \
-		or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]
+	return not _in_ground_bounds(game, cell)
 
 
 static func _era_for_date(date: String) -> String:

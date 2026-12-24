@@ -28,7 +28,7 @@
       "number": 4,
       "name": "捕鲟行动 Operation Störfang (Sturgeon Catch)",
       "linkedOnly": false,
-      "playable": false
+      "playable": true
     },
     {
       "scenarioId": "05-cross-of-iron",

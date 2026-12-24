@@ -509,12 +509,14 @@
           "turns": "10",
           "maps": "F 图",
           "kind": "短剧本",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/04-sturgeon-catch/scenario.json",
-          "note": "固定初设已生成盘面记录，玩家布设和回合流程待接。"
+          "note": "可从目录进入共享对局场景：轴心先布设空军基地、苏军先手，战斗范围限制 F22.xx 以西且 xx.10 以南，苏军可向塞瓦斯托波尔港追溯，塞瓦斯托波尔双城占领时点按胜利档位终局。可选增援套件与逐回合补给/补员印表仍待接入。"
         },
         {
           "scenarioId": "05-cross-of-iron",

@@ -8,7 +8,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Profile := preload("res://works/crimea/view/ui_profile.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
-const SIDE_LABELS := {"axis": "轴心", "soviet": "苏军"}
+const SIDE_LABELS := {"axis": "轴心", "soviet": "苏军", "draw": "平局"}
 const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
 	"normal": "正常飞行", "limited": "有限飞行",
 	"fall": "冻结轨", "spring": "解冻轨", "inactive": "未启用"}
@@ -227,6 +227,8 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 	var victory := {}
 	var objectives: Dictionary = data.get("objectives", {}) if data.get("objectives") is Dictionary else {}
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
+	var level_labels := {"decisive": "决定性胜利", "substantial": "重大胜利",
+		"marginal": "边际胜利", "victory": "胜利", "draw": "平局"}
 	if not terminal.is_empty():
 		var bands := []
 		var raw_bands: Variant = terminal.get("bands", [])
@@ -236,16 +238,18 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 					var band: Dictionary = raw
 					var winner := str(SIDE_LABELS.get(str(band.get("winner", "")), str(band.get("winner", ""))))
 					var level := str(band.get("level", ""))
-					bands.append({"range": "", "label": "%s %s：%s" % [winner, level, str(band.get("label", ""))]})
+					bands.append({"range": "", "label": "%s %s：%s" % [
+						winner, str(level_labels.get(level, level)), str(band.get("label", ""))]})
 		victory = {"scoreText": "", "bands": bands, "rows": [], "options": []}
 		var outcome := str(state.get("outcome", ""))
 		if outcome != "":
 			var settled: Dictionary = state.get("victory", {}) if state.get("victory") is Dictionary else {}
-			var level_labels := {"decisive": "决定性胜利", "substantial": "重大胜利",
-				"victory": "胜利", "draw": "平局"}
 			var level := str(settled.get("level", ""))
-			victory["status"] = "对局结束：%s %s" % [
-				str(SIDE_LABELS.get(outcome, outcome)), str(level_labels.get(level, level))]
+			if outcome == "draw":
+				victory["status"] = "对局结束：平局"
+			else:
+				victory["status"] = "对局结束：%s %s" % [
+					str(SIDE_LABELS.get(outcome, outcome)), str(level_labels.get(level, level))]
 	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
 
 

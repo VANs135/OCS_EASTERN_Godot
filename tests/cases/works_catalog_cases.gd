@@ -33,7 +33,7 @@ static func run(ctx: Dictionary) -> void:
 				"%s 可查，未接会话时拒绝启动" % entry.scenarioId)
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7
-		and by_work.get("crimea", 0) == 7 and locked == 11, "其余三作登记全部数据包，11 项锁定只可查看")
+		and by_work.get("crimea", 0) == 7 and locked == 10, "其余三作登记全部数据包，10 项锁定只可查看")
 
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")

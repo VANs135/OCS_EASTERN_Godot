@@ -1414,6 +1414,135 @@ static func _turn_end_advance(expect: Callable) -> void:
 		expect.call(not locked.ok and locked.get("errorCode") == "crimea:finished"
 			and CrimeaMatch.standard_options(state, "axis", game).is_empty(),
 			"终局 · 克里米亚 03 终局后拒绝后续命令且不再给动作")
+	var sturgeon := CrimeaMatch.open("04-sturgeon-catch", 1977)
+	expect.call(sturgeon.ok and sturgeon.value.record.state.setupSide == "axis"
+		and str(sturgeon.value.record.state.get("firstChooser", "")) == ""
+		and not Turn.actor(sturgeon.value.record.state).is_empty(),
+		"克里米亚 04 可装配：固定苏军先手、轴心先布设，进入设局阶段")
+	if sturgeon.ok:
+		var sgame: Dictionary = sturgeon.value
+		var base04: Dictionary = sgame.record.state.duplicate(true)
+		expect.call(CrimeaMatch._outside_ground_bounds(sgame, "F23.05")
+			and CrimeaMatch._outside_ground_bounds(sgame, "F12.11")
+			and not CrimeaMatch._outside_ground_bounds(sgame, "F22.10")
+			and not CrimeaMatch._outside_ground_bounds(sgame, "F12.04"),
+			"克里米亚 04 战斗范围限制在 F22.xx 以西且 xx.10 以南")
+		expect.call(CrimeaMatch._supply_sources(sgame, "soviet").has("10.04")
+			and CrimeaMatch._supply_sources(sgame, "axis").has("36.35"),
+			"克里米亚 04 苏军可向塞瓦斯托波尔港追溯、轴心保留北线补给源")
+		var BoardC := preload("res://scripts/rules/series/contracts/board.gd")
+		var CrimeaProj := preload("res://works/crimea/view/series_projection.gd")
+		var dumps04: Dictionary = sgame.record.state.get("dumps", {})
+		var on_map_marker_left := false
+		for raw_marker: Variant in sgame.record.state.get("markers", []):
+			if raw_marker is Dictionary and str(raw_marker.get("ref", "")).begins_with("Supply Point "):
+				on_map_marker_left = true
+		var box_marker_left := false
+		for raw_box_piece: Variant in sgame.record.state.offMap.get("novorossiysk", []):
+			if raw_box_piece is Dictionary and str(raw_box_piece.get("ref", "")).begins_with("Supply Point "):
+				box_marker_left = true
+		expect.call(int(dumps04.get(BoardC.dump_id("axis", "18.08"), {}).get("tokens", 0)) == 20
+			and int(dumps04.get(BoardC.dump_id("soviet", "10.04"), {}).get("tokens", 0)) == 20
+			and int(dumps04.get(BoardC.dump_id_off_map("soviet", "novorossiysk"), {}).get("tokens", 0)) == 12
+			and not on_map_marker_left and not box_marker_left,
+			"克里米亚 04 固定初设补给落地：轴心 F18.08 5SP、苏军 F10.04 5SP 与 Novorossiysk Box 3SP")
+		var axis_at_dump := {}
+		var soviet_at_dump := {}
+		for raw_uid: Variant in sgame.record.state.units:
+			var unit_row: Dictionary = sgame.record.state.units[raw_uid]
+			var unit_hex := str(unit_row.get("hex", ""))
+			if unit_hex == "18.08" and str(unit_row.get("side", "")) == "axis" and axis_at_dump.is_empty():
+				axis_at_dump = unit_row
+			if unit_hex == "10.04" and str(unit_row.get("side", "")) == "soviet" and soviet_at_dump.is_empty():
+				soviet_at_dump = unit_row
+		var axis_net: RefCounted = CrimeaMatch._supply_network(sgame.record.state, "axis", sgame)
+		var soviet_net: RefCounted = CrimeaMatch._supply_network(sgame.record.state, "soviet", sgame)
+		expect.call(not axis_at_dump.is_empty() and not soviet_at_dump.is_empty()
+			and not CrimeaMatch._payment_sources(sgame.record.state, axis_at_dump, axis_net).is_empty()
+			and not CrimeaMatch._payment_sources(sgame.record.state, soviet_at_dump, soviet_net).is_empty(),
+			"克里米亚 04 固定初始 dump 可为 F18.08 / F10.04 单位支付补给")
+		var captured: Dictionary = base04.duplicate(true)
+		captured["control"]["10.04"] = "axis"
+		captured["control"]["11.05"] = "axis"
+		captured["turn"] = 6
+		CrimeaMatch._settle_terminal(captured, sgame)
+		expect.call(str(captured.get("outcome", "")) == "axis"
+			and str((captured.get("victory", {}) as Dictionary).get("level", "")) == "decisive",
+			"终局 · 克里米亚 04 第 6 回合（22 Jun）占领两城判轴心决定性胜利")
+		captured["turn"] = 7
+		captured["victory"] = {}
+		CrimeaMatch._settle_terminal(captured, sgame)
+		var marginal_status := str(CrimeaProj.project({"phase": "cleanup", "actor": "soviet"},
+			captured).modules.weather_victory.victory.get("status", ""))
+		expect.call(str(captured.get("outcome", "")) == "axis"
+			and str((captured.get("victory", {}) as Dictionary).get("level", "")) == "marginal"
+			and marginal_status == "对局结束：轴心 边际胜利",
+			"终局 · 克里米亚 04 第 7 回合（26 Jun）占领两城判轴心边际胜利并显示中文档位")
+		captured["turn"] = 9
+		captured["victory"] = {}
+		CrimeaMatch._settle_terminal(captured, sgame)
+		var draw_status := str(CrimeaProj.project({"phase": "cleanup", "actor": "soviet"},
+			captured).modules.weather_victory.victory.get("status", ""))
+		expect.call(str(captured.get("outcome", "")) == "draw"
+			and str((captured.get("victory", {}) as Dictionary).get("winner", "")) == "draw"
+			and str((captured.get("victory", {}) as Dictionary).get("level", "")) == "draw"
+			and draw_status == "对局结束：平局",
+			"终局 · 克里米亚 04 第 9 回合（1 Jul）占领两城判平局：outcome/winner=draw 且状态栏显示平局")
+		captured["turn"] = 4
+		captured["optionalReinforcementSets"] = 2
+		captured["victory"] = {}
+		CrimeaMatch._settle_terminal(captured, sgame)
+		expect.call(str(captured.get("outcome", "")) == "axis"
+			and str((captured.get("victory", {}) as Dictionary).get("level", "")) == "decisive",
+			"终局 · 克里米亚 04 选两套可选增援时第 4 回合占领判决定性胜利（档位提前两回合）")
+		captured["turn"] = 6
+		captured["victory"] = {}
+		CrimeaMatch._settle_terminal(captured, sgame)
+		expect.call(str((captured.get("victory", {}) as Dictionary).get("level", "")) == "marginal",
+			"终局 · 克里米亚 04 选两套可选增援时第 6 回合占领判边际胜利")
+		captured["turn"] = 8
+		captured["victory"] = {}
+		CrimeaMatch._settle_terminal(captured, sgame)
+		expect.call(str(captured.get("outcome", "")) == "draw"
+			and str((captured.get("victory", {}) as Dictionary).get("level", "")) == "draw",
+			"终局 · 克里米亚 04 选两套可选增援时第 8 回合占领判平局")
+		var held: Dictionary = base04.duplicate(true)
+		held["control"]["10.04"] = "axis"
+		held["turn"] = 10
+		CrimeaMatch._settle_terminal(held, sgame)
+		expect.call(str(held.get("outcome", "")) == "soviet"
+			and str((held.get("victory", {}) as Dictionary).get("level", "")) == "victory",
+			"终局 · 克里米亚 04 第 10 回合结束仍控制任一塞瓦斯托波尔城市格判苏军胜利")
+		var mid: Dictionary = base04.duplicate(true)
+		mid["kind"] = "playing"
+		mid["cursor"] = Phase.player_turn_start("soviet")
+		mid["cursor"]["turn"] = 7
+		mid["turn"] = 7
+		mid["control"]["10.04"] = "axis"
+		mid["control"]["11.05"] = "axis"
+		var ended_mid: Dictionary = CrimeaMatch._on_turn_end(mid, sgame)
+		expect.call(ended_mid.ok and str(mid.get("outcome", "")) == "axis"
+			and str((mid.get("victory", {}) as Dictionary).get("level", "")) == "decisive",
+			"回合收尾 · 克里米亚 04 第 6 回合结束即按占领时点终局（结束回合 6）")
+		var early: Dictionary = base04.duplicate(true)
+		early["kind"] = "playing"
+		early["cursor"] = Phase.player_turn_start("soviet")
+		early["cursor"]["turn"] = 9
+		early["turn"] = 9
+		early["optionalReinforcementSets"] = 2
+		var ended_early: Dictionary = CrimeaMatch._on_turn_end(early, sgame)
+		expect.call(ended_early.ok and str(early.get("outcome", "")) == "soviet"
+			and int(early.get("turn", 0)) == 10,
+			"回合收尾 · 克里米亚 04 选两套可选增援时截止提前到第 8 回合末未占领即判苏军胜")
+		var late: Dictionary = base04.duplicate(true)
+		late["kind"] = "playing"
+		late["cursor"] = Phase.player_turn_start("soviet")
+		late["cursor"]["turn"] = 11
+		late["turn"] = 11
+		var ended_late: Dictionary = CrimeaMatch._on_turn_end(late, sgame)
+		expect.call(ended_late.ok and str(late.get("outcome", "")) == "soviet"
+			and int(late.get("turn", 0)) == 10,
+			"回合收尾 · 克里米亚 04 第 10 回合结束未占领两城判苏军胜利并保留回合号")
 
 
 static func _tfb_partisan_state(base: Dictionary) -> Dictionary:
