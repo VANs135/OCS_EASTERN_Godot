@@ -147,6 +147,14 @@ func _uses_kirovograd_campaign_controls() -> bool:
 	return _is_kirovograd_session() and KirovogradView.uses_campaign_controls(_record.state)
 
 
+## 战役剧本（01–07 与 09 的战役化初设）共用初设自由项与初设飞机的点击链路，
+## 不按剧本号分叉：谁的初设面板有 chip，点击就落给同一条链路。
+func _uses_campaign_setup_controls() -> bool:
+	return _is_dnieper_session() or _is_gotterdammerung_session() or _is_red_thunder_session() \
+		or _is_fire_brigade_session() or _is_ii_ss_session() or _is_rumanian_session() \
+		or _is_hube_session() or _uses_kirovograd_campaign_controls()
+
+
 ## 战役初设（01–07）看 cursor.phase，09 的脚本化初设看 state.kind。
 func _in_setup() -> bool:
 	if str(_record.state.get("kind", "")) == "setup":
@@ -507,6 +515,18 @@ func _board_left(request: Dictionary) -> Dictionary:
 		return Result.success(_shown)
 	if not _front_boundary.is_empty():
 		return _front_boundary_click(str(hit.get("hex", "")))
+	# 初设自由项（SP / 运输点 / 工事 / 任意 HQ 单位）与初设飞机：01–07 共用一条点击链路。
+	if _in_setup() and _uses_campaign_setup_controls():
+		var setup_pick := str(_selection.get("setupChoice", ""))
+		if setup_pick != "":
+			if str(hit.get("hex", "")) == "":
+				return Result.success(_shown)
+			return _setup_place_choice(setup_pick, str(hit.get("hex", "")))
+		var setup_piece := str(_selection.get("setupAir", ""))
+		if setup_piece != "":
+			if str(hit.get("hex", "")) == "":
+				return Result.success(_shown)
+			return _setup_place_air(setup_piece, {"kind": "hex", "hex": str(hit.get("hex", ""))})
 	if _is_kirovograd_session() and not _uses_kirovograd_campaign_controls():
 		var step := KirovogradView.active_step(_record.state)
 		var hex := str(hit.get("hex", ""))
@@ -531,19 +551,6 @@ func _board_left(request: Dictionary) -> Dictionary:
 	if _is_dnieper_session() or _uses_kirovograd_campaign_controls():
 		if _selection.has("reinforcementOrder"):
 			return _place_reinforcement(str(hit.get("hex", "")))
-		var setup_phase := str(_record.state.get("cursor", {}).get("phase", "")) == "setup"
-		var setup_choice := str(_selection.get("setupChoice", ""))
-		if setup_phase and setup_choice != "":
-			var choice_hex := str(hit.get("hex", ""))
-			if choice_hex == "":
-				return Result.success(_shown)
-			return _setup_place_choice(setup_choice, choice_hex)
-		var setup_air := str(_selection.get("setupAir", ""))
-		if setup_phase and setup_air != "":
-			var target_hex := str(hit.get("hex", ""))
-			if target_hex == "":
-				return Result.success(_shown)
-			return _setup_place_air(setup_air, {"kind": "hex", "hex": target_hex})
 		var unit_id := str(_selection.get("unitId", ""))
 		var clicked := str(hit.unitId)
 		if not hit.ownIds.has(clicked):

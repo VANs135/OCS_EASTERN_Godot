@@ -49,7 +49,7 @@ python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS�
 ## 待核对和接入
 
 - 04 补给/补员印表已按辅助卡 June–July 1942 列接入并支持其余时期列查表，死亡堆的 Pax/Eq/Special 重建均已接入（含 Eq 的 AR 限制、Special 装备类目标、本阶段用不完作废与轴心追溯补给 HQ / 苏军方面军 HQ / Novorossiysk Box 落点），可选增援飞机已支持 L3 逐基地选择；后续补齐 1943–44 时期列的 Eq/Air/Alert 落账与 All SP→Constanta 规则；其余独立剧本（01/02/05/07）的印表与逐回合随机事件、Odessa、图外航空里程和特殊算子的细项仍待补齐。
-- 扩展其余独立剧本（01/02/05/07）的玩家布设、到达结算与回合驱动；联调独立作与 1 月联动，9 月联动仍待合并初设；盒内 dump 支付（克里米亚专规 1.3a/c，作品层）尚未接入盒内单位支付路径。
+- 扩展其余独立剧本（01/02/05/07）的玩家布设、到达结算与回合驱动；联调独立作与 1 月联动，9 月联动仍待合并初设；盒内 dump 支付已按克里米亚专规 §1.3a 接入 `_payment_sources`（盒内单位只可支取同一盒内的 dump，图上单位不得支取盒内 dump），待盒内单位出入图与盒内进攻动作接入后由该判据统一付款。
 - 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd 和 tests/cases/crimea_operations_cases.gd。
 
 术语及规则差异见 [三作专规对照](../../docs/ttw-规则资料.md)。

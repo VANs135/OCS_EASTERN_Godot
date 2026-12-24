@@ -1749,9 +1749,19 @@ static func _unit_profile(game: Dictionary, unit: Dictionary) -> Dictionary:
 	return {}
 
 
+## §1.3a：单位在地图外盒时的盒名；图上单位返回空串。
+static func _unit_box(unit: Dictionary) -> String:
+	var location: Variant = unit.get("location", {})
+	if location is Dictionary and str((location as Dictionary).get("kind", "")) == "box":
+		return str((location as Dictionary).get("id", ""))
+	return str(unit.get("box", ""))
+
+
+## §1.3a：图上单位不得自盒取 SP 或 trace；盒内单位只能支取同一盒内的 dump。
 static func _payment_sources(state: Dictionary, unit: Dictionary, network: Variant) -> Array:
 	var rows: Array = []
-	if network == null or str(unit.get("hex", "")) == "":
+	var box := _unit_box(unit)
+	if box == "" and (network == null or str(unit.get("hex", "")) == ""):
 		return rows
 	var side := str(unit.get("side", ""))
 	var unit_id := str(unit.get("id", ""))
@@ -1763,9 +1773,20 @@ static func _payment_sources(state: Dictionary, unit: Dictionary, network: Varia
 		var dump: Dictionary = dumps[raw_id]
 		if str(dump.get("side", "")) != side or int(dump.get("tokens", 0)) <= 0:
 			continue
+		if box != "":
+			if str(dump.get("location", "")) != "off-map" or str(dump.get("box", "")) != box:
+				continue
+			rows.append({"id": str(raw_id), "hex": "", "box": box,
+				"tokens": int(dump.get("tokens", 0))})
+			continue
+		if str(dump.get("location", "")) == "off-map":
+			continue
 		if network.can_use_dump(hex, str(dump.get("hex", "")), "wheel", unit_id):
 			rows.append({"id": str(raw_id), "hex": str(dump.get("hex", "")),
 				"tokens": int(dump.get("tokens", 0))})
+	if box != "":
+		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.id) < str(b.id))
+		return rows
 	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
 	for raw_id: Variant in units:
 		if not units[raw_id] is Dictionary:

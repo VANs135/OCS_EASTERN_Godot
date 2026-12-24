@@ -33,6 +33,49 @@ static func run(ctx: Dictionary) -> void:
 	_test_supply_edges(data, expect)
 	_test_markers(state, data, expect)
 	_test_mud_end(state, data, expect)
+	_test_setup_choice_catalog(data, expect)
+
+
+## 03 的自由初设条目 `Sov 76 AA Div`（`land:id:2456`）须与剧本 catalog 同源：
+## 定义在 catalog 中登记且与条目标签/阵营一致、候选格都在剧本格网内、不重复登记固定初设。
+## 初设包指纹形态与剧本数据清单的同源可用性一并核对。
+static func _test_setup_choice_catalog(data: Dictionary, expect: Callable) -> void:
+	var definition_id := "land:id:2456"
+	var view: Dictionary = data.get("view", {}) if data.get("view") is Dictionary else {}
+	var catalog: Dictionary = view.get("catalog", {}) if view.get("catalog") is Dictionary else {}
+	var definitions: Dictionary = catalog.get("definitions", {}) if catalog.get("definitions") is Dictionary else {}
+	var definition: Dictionary = definitions.get(definition_id, {}) if definitions.get(definition_id) is Dictionary else {}
+	expect.call(not definition.is_empty() and str(definition.get("name", "")) == "Sov 76 AA Div"
+		and str(definition.get("side", "")) == "soviet" and str(definition.get("sourceId", "")) == "2456",
+		"03 catalog 登记 Sov 76 AA Div（land:id:2456）且名称/阵营/源号一致")
+	var opening: Dictionary = data.get("opening", {})
+	var matched: Array = []
+	for raw: Variant in (opening.get("setupChoices", []) as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("definition", "")) == definition_id:
+			matched.append(raw)
+	expect.call(matched.size() == 1, "03 初设选条只登记一次 Sov 76 AA Div")
+	if matched.is_empty():
+		return
+	var choice: Dictionary = matched[0]
+	var hexes: Dictionary = {}
+	for raw_hex: Variant in (data.get("hexIds", []) as Array):
+		hexes[str(raw_hex)] = true
+	var outside := []
+	for raw_hex: Variant in (choice.get("candidates", []) as Array):
+		if not hexes.has(str(raw_hex)):
+			outside.append(str(raw_hex))
+	expect.call(int(choice.get("count", 0)) == 1 and str(choice.get("side", "")) == "soviet"
+		and str(choice.get("label", "")) == str(definition.get("name", "")) and outside.is_empty(),
+		"03 初设选条与 catalog 同名同方、候选格在剧本格网内")
+	var duplicated := 0
+	for raw_unit: Variant in (opening.get("units", {}) as Dictionary).values():
+		if raw_unit is Dictionary:
+			var unit: Dictionary = raw_unit
+			if str(unit.get("definition", unit.get("definitionId", ""))) == definition_id:
+				duplicated += 1
+	expect.call(duplicated == 0, "03 初设选条不与固定初设重复登记")
+	expect.call(str(data.get("fingerprint", "")).length() == 64,
+		"03 初设包指纹与剧本数据清单同源可用")
 
 
 ## p.22 的 Wrong Gauge 六格与 RVGK-1 记在 C 图 34–35 行（接缝重复行），

@@ -485,7 +485,7 @@ UiView.modules.<module_id>:
   - 诚实遗留：04 可选增援套件仅为胜利档位计数预留 `optionalReinforcementSets`，尚未接入套件实体与进场；逐回合补给/补员印表、随机事件、Odessa/图外航空里程/特殊算子细项仍未接；01/02/05/07 独立对局入口与 06 联动入口仍待接入。
 
 - 2026-12-24：克里米亚 04「捕鲟行动」review 四条 finding 修正（按 Playbook p7–p8 原文）：
-  - P1 初始补给落地：`works/crimea/runtime/match.gd` 在 `open()` 末调用 `_materialize_fixed_supply`；仅当 `pools.supply` 为空时，把初设 `Supply Point` 标记（含地图外盒）按印刷数量转为固定 dump（1 SP=4 tokens）：轴心 F18.08 5 SP、苏军 F10.04 5 SP、苏军 Novorossiysk Box 3 SP；对应标记从 `state.markers`/`state.offMap` 移除，不再自由放置。`works/crimea/scenarios/04-sturgeon-catch/runtime.json` 移除无用且会误导的 `initialSupplyPlacement`。`match_ui.board_model` 仍只画带 `hex` 的 dump（盒内 dump 仅用于 SP 统计与盒内显示），`_payment_sources` 不会把无 `hex` 的盒内 dump 用于地图支付。
+  - P1 初始补给落地：`works/crimea/runtime/match.gd` 在 `open()` 末调用 `_materialize_fixed_supply`；仅当 `pools.supply` 为空时，把初设 `Supply Point` 标记（含地图外盒）按印刷数量转为固定 dump（1 SP=4 tokens）：轴心 F18.08 5 SP、苏军 F10.04 5 SP、苏军 Novorossiysk Box 3 SP；对应标记从 `state.markers`/`state.offMap` 移除，不再自由放置。`works/crimea/scenarios/04-sturgeon-catch/runtime.json` 移除无用且会误导的 `initialSupplyPlacement`。`match_ui.board_model` 仍只画带 `hex` 的 dump（盒内 dump 仅用于 SP 统计与盒内显示），`_payment_sources` 不会把无 `hex` 的盒内 dump 用于地图支付（盒内单位支取同盒 dump 已按 §1.3a 于 2026-12-24 接入，见本节末）。
   - P2 可选增援档位方向：目标城市格与分档参数由 `works/crimea/scenarios/04-sturgeon-catch/runtime.json` 的 `captureVictory`（`cities`/`attacker`/`defender`/`decisiveByTurn`/`marginalByTurn`/`shiftPerSet`/`maxSets`）提供，运行层不写死剧本号（通过 `check-master-discipline` R7b）；`_optional_reinforcement_sets` 统一按 0–`maxSets` 夹取，`_on_turn_end` 截止回合 `total - sets * shiftPerSet` 与 `_finish_capture_victory` 的 `<= decisiveByTurn - sets * shiftPerSet`（决定性）/`<= marginalByTurn - sets * shiftPerSet`（边际）同向提前；每套可选增援使全部档位与截止回合提前 1 回合，不再出现“档位向后推、截止向前推”的自相矛盾。
   - P2 平局结果：`_finish_capture_victory` 在 `level == "draw"` 时调用 `_finish(state, "draw", "draw", detail)`，使 `outcome` 与 `victory.winner` 均为 `draw`；`works/crimea/view/series_projection.gd` 的 `SIDE_LABELS` 增加 `draw: 平局`，平局状态栏显示「对局结束：平局」，不再把平局写成轴心。
   - P3 档位/平局 UI 标签：`series_projection._weather_victory` 的 `level_labels` 增加 `marginal: 边际胜利` 与 `draw: 平局`，并用于胜利档位条与状态栏文本；后续作品若沿用该投影也无需再补。
@@ -553,15 +553,25 @@ UiView.modules.<module_id>:
   - L3 投影：`works/crimea/view/series_projection.gd` 的 `_append_optional_options` 在传入运行态时对含飞机套件逐基地输出 `选X套件N（→格号）` 按钮并带 `action.hex` 与「空军基地 格号（活跃 used/limit）」提示，只列出单基地可容纳整批飞机的基地；单基地均不足但合计容量足够时保留「（自动分配）」按钮，无合法容量时不显示必然失败的按钮；未传 `game` 的纯投影调用回退原单按钮行为。
   - 文档：`works/crimea/README.md`、`data/catalog/works.json` 同步 04 可选增援飞机逐基地口径。
   - 用例与验证：`tests/cases/series_runtime_cases.gd` 新增 2 条断言（轴心 L3 逐基地按钮标签/提示/落点均为本方基地且含 18.08/10.13；苏军按指定 F48.08 按钮落机并保持活跃）；`series_runtime_cases` 496/496，连同 `series_l2_eastern_works_cases`、`series_l2_ui_cases`、`series_l2_ui_render_cases`、`match_session_cases`、`crimea_data_cases`、`crimea_rules_cases`、`crimea_operations_cases`、`works_catalog_cases`、`mode_commands_cases`、`series_action_planners_cases`、`series_ui_cases` 共 1959/1959 通过；八项门禁与 `duplicate-scan`、`clause-coverage` 全部通过；探针 `probe_optional_air.gd` 复核双方可选套件按钮清单与容量提示。
-  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 仍未接入；盒内 dump 支付、01/02/05/07 独立入口与联动保持此前状态；后续 1943–44 剧本（04–07）的港口/海运/护航/登陆/特殊单位保持此前状态（不在 03 接入范围）。
+  - 诚实遗留：04 的 1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta 仍未接入；01/02/05/07 独立入口与联动保持此前状态；后续 1943–44 剧本（04–07）的港口/海运/护航/登陆/特殊单位保持此前状态（不在 03 接入范围）；盒内 dump 支付已于同日按 §1.3a 接入（见下条）。
+
+- 2026-12-24：克里米亚 §1.3a 盒内 dump 支付接入（作品层 L3，不改 L1/L2）：
+  - 规则依据：克里米亚专规 §1.3a 原文「箱内永无战斗/弹幕；箱内飞机免费整备；箱提供 trace，但图上单位不得自箱取 SP 或 trace」、§1.3c 新罗西斯克箱进出条文。
+  - 运行层：`works/crimea/runtime/match.gd` 新增 `_unit_box()`（读 `location.kind == "box"` 或 `box` 字段），`_payment_sources()` 对盒内单位只返回同一盒内、同方、有 token 的 dump（行带 `box`、`hex` 留空）；图上单位显式跳过 `location == "off-map"` 的盒内 dump，支付判据与《通规》无关，仍由克里米亚 L3 承担。
+  - 用例与验证：`tests/cases/series_runtime_cases.gd` 新增 `_crimea_off_map_payment` 3 条断言（盒内单位只取同盒 dump、跨盒不可取、图上单位不得取盒内 dump）；`series_runtime_cases` 499/499 通过。
+  - 诚实遗留：盒内单位出入图（§1.3c 1 MP/铁路进出）与盒内进攻的运行时动作尚未接入；判据已就位，动作接入后由同一 `_payment_sources` 统一付款。
+- 2026-12-24：初设自由项/初设飞机点击链路提到会话通用分支（L1 会话接线，不做作品专属判据）：
+  - 问题：`scripts/session/local_session.gd::_board_left` 原先把 `setupChoice`/`setupAir` 落位放在 `_is_dnieper_session() or _uses_kirovograd_campaign_controls()` 里，02/03 及 04–07 的真实点击落进通用 `_selection = {"hex": hex}` 分支，条目账本不写、盘面不落。
+  - 修法：新增 `_uses_campaign_setup_controls()`（01–07 七个战役剧本 + 09 的战役化初设），并把落位分支提到 `_front_boundary` 之后、09 脚本化初设分支之前，按 `_in_setup()` 门控；原有的重复分支一并删掉，只留一条链路。判据只依赖"是否有初设 chip"，不写作品名/专规词/剧本编号分支。
+  - 用例与验证：新建 `tests/cases/third_winter_setup_choice_click_cases.gd`（02 补给/运输、03 高射炮营，各含"点非候选格不落位/不推进修订"与账本+盘面同源断言，补给按目标格既有 dump 做增量核对）；该模块 25/25、`scenario_03_special_cases` 42/42、`series_runtime_cases` 499/499，扩展回归 852/852 通过。
 
 ### 2026-12-24 待完成任务分层复核（口径修正）
 
 - 03 适用专规已全部接入；港口容量与修复、海运/护航、登陆滩头与释放点、特殊单位属于后续 1943–44 剧本（04–07）的作品层模块，不是 03 待办。`works/crimea/README.md` 与方案 §4 单作 L3 清单同口径。
-- 盒内 dump 支付按克里米亚专规 1.3a/c 属作品层 L3（复用 `Board.dump_id_off_map` 只作 ID 契约）；L1 不新增盒内支付规划器，出现第二个同款复用作品后再考虑提升到 L2。
+- 盒内 dump 支付按克里米亚专规 1.3a/c 属作品层 L3（复用 `Board.dump_id_off_map` 只作 ID 契约）；已于 2026-12-24 在 `works/crimea/runtime/match.gd::_payment_sources` 接入（盒内单位只取同盒 dump，图上单位不得取盒内 dump），L1 不新增盒内支付规划器，出现第二个同款复用作品后再考虑提升到 L2。
 - L1 通规只接通用判据的生产动作与必要共享交互：当前白名单相关的 `sealift`（19.0f）、`amphibious`（18.5）、`beach_assault`（18.6）、`landing_craft`（18.7）、`ships`/`can_naval_bombard`（18.x）等；`NavalPorts.port_capacity_t` 已由 `works/crimea/rules/ports.gd` 消费，不重复列。`scripts/view/series_ui/` 只放不写作品名、专规词、剧本号的通规共享交互形状。
 - L2 东线共用专规集暂无新增模块：现有补员重建、铁路/物流、方面军姿态、环形工事、离图空军、天气/终局、渡口、预备盒、空投模块继续复用；单作独有模块留 L3，等第二个真实复用者再抽共享模块。
-- L3 克里米亚：04–07 的港口/海运/护航/登陆/特殊单位；1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta；01/02/05/07 独立入口、印表、逐回合随机事件、玩家布设、到达结算与回合驱动；06 与 1 月联动、9 月联动合并初设；Odessa、图外航空里程与特殊算子细项；盒内 dump 支付。
+- L3 克里米亚：04–07 的港口/海运/护航/登陆/特殊单位；1943–44 时期列 Eq/Air/Alert 落账与 All SP→Constanta；01/02/05/07 独立入口、印表、逐回合随机事件、玩家布设、到达结算与回合驱动；06 与 1 月联动、9 月联动合并初设；Odessa、图外航空里程与特殊算子细项；盒内单位出入图与盒内进攻动作（盒内 dump 支付判据已接入）。
 - L3 TFB：01/02/03/06/07 锁定剧本入口/初设/到达/回合驱动（04/05 当前 `playable`）；AGN/AGS OOA 推进、出入图回合闭锁、严寒冰面 TEC 移动；轴方 HQ 损失/免费重建台账、要塞宣告/离城、坦克猎手机型、补给/补员/到达印表；游击队接收/激活（01/06 或战役层）与 Partisan Track 正式算子绑定；General 逐回合事件、星号回合与逐项事件、秘密目标/供给结算；§3.4 目标方选损接入既有 L1 共享选损窗口；最短路径/HQ 配属/可见性及 9 月、1 月、戈梅利–基辅正式初设与完整回放。
-- L3 第三冬：01–09 九个剧本实盘验收（移动/战斗/增援/随机事件/中途存读档）；02/03 自由初设 UI 点击验收；03 `Sov 76 AA Div` catalog/fingerprint 一致性测试；全量回归基线收尾（`run-tests.ps1` / `OCS_SAVE_TEST_DIR`，未经授权不跑 `ai-selfplay`）。
+- L3 第三冬：01–09 九个剧本实盘验收（移动/战斗/增援/随机事件/中途存读档）；02/03 初设自由项点击验收（已完成，见上条）；03 `Sov 76 AA Div` catalog/fingerprint 一致性测试（已完成）；全量回归基线收尾（`run-tests.ps1` / `OCS_SAVE_TEST_DIR`，未经授权不跑 `ai-selfplay`）。
 - 工程与数据：剧本数据包、初设/印表数值和全量回归基线分别归 D 数据包与工程验收，不归 L1/L2/L3 功能层。

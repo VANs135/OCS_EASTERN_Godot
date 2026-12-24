@@ -42,6 +42,7 @@ static func run(ctx: Dictionary) -> void:
 	_turn_end_advance(ctx.expect)
 	_crimea_04_tables(ctx.expect)
 	_crimea_04_rebuild(ctx.expect)
+	_crimea_off_map_payment(ctx.expect)
 	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
 	_standard_actions(ctx.expect)
@@ -3368,6 +3369,38 @@ static func _tfb_jansen(expect: Callable) -> void:
 	expect.call(next_unit.get("fueled") != true and not next_unit.has("fueledPhase")
 		and Fuel.needs_fuel(next_unit, "soviet", next_state),
 		"TFB 4.2 · 阶段交接清掉过期油戳，下一阶段重新需要加油")
+
+
+static func _crimea_off_map_payment(expect: Callable) -> void:
+	var CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
+	var Board := preload("res://scripts/rules/series/contracts/board.gd")
+	var box_key := str(Board.dump_id_off_map("soviet", "novorossiysk"))
+	var map_key := str(Board.dump_id("soviet", "F59.01"))
+	var state := {"units": {}, "dumps": {
+		box_key: {"side": "soviet", "location": "off-map", "box": "novorossiysk", "tokens": 12},
+		map_key: {"side": "soviet", "location": "hex", "hex": "F59.01", "tokens": 8},
+	}}
+	var in_box := {"id": "box-unit", "side": "soviet",
+		"location": {"kind": "box", "id": "novorossiysk"}}
+	var box_sources: Array = CrimeaMatch._payment_sources(state, in_box, null)
+	expect.call(box_sources.size() == 1 and str(box_sources[0].id) == box_key
+		and int(box_sources[0].tokens) == 12,
+		"克里米亚 §1.3a · 盒内单位只可支取同一盒内的 dump")
+	var other_box := {"id": "box-unit-2", "side": "soviet",
+		"location": {"kind": "box", "id": "constanta"}}
+	expect.call((CrimeaMatch._payment_sources(state, other_box, null) as Array).is_empty(),
+		"克里米亚 §1.3a · 盒内单位不得支取他盒 dump")
+	var on_map := {"id": "map-unit", "side": "soviet", "hex": "F59.01"}
+	var map_sources: Array = CrimeaMatch._payment_sources(state, on_map, _AllowAllNetwork.new())
+	expect.call(map_sources.size() == 1 and str(map_sources[0].id) == map_key,
+		"克里米亚 §1.3a · 图上单位不得支取盒内 dump")
+
+
+class _AllowAllNetwork:
+	extends RefCounted
+
+	func can_use_dump(_from: String, _to: String, _mobility: String, _unit_id: String) -> bool:
+		return true
 
 
 static func _crimea_04_rebuild(expect: Callable) -> void:
