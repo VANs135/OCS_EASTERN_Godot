@@ -806,8 +806,56 @@ static func _plan_optional_entries(state: Dictionary, side: String, action: Dict
 	return Result.success(plan)
 
 
-static func _plan_optional_air_bases(state: Dictionary, side: String, action: Dictionary, count: int,
+## 可选增援套件内的飞机数量与可落空军基地（供 L3 投影逐基地选择；最终判定仍走 apply）。
+static func optional_airbase_choices(state: Dictionary, side: String, block: Dictionary,
 		game: Dictionary) -> Dictionary:
+	var count := _optional_air_count(block, game)
+	if count <= 0:
+		return {}
+	var pool := _optional_airbase_pool(state, side, game)
+	if pool.is_empty():
+		return {"airCount": count, "bases": [], "combinedAvailable": 0}
+	var bases: Array = []
+	var used: Dictionary = pool.used
+	var combined := 0
+	for raw_base: Variant in (pool.bases as Array):
+		var base: Dictionary = raw_base
+		var hex := str(base.hex)
+		var occupied := int(used.get(hex, 0))
+		var available := maxi(0, int(base.limit) - occupied)
+		combined += available
+		bases.append({"hex": hex, "limit": int(base.limit),
+			"used": occupied, "available": available})
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.hex) < str(b.hex))
+	return {"airCount": count, "bases": bases, "combinedAvailable": combined}
+
+
+static func _optional_air_count(block: Dictionary, game: Dictionary) -> int:
+	var raw_entries: Variant = block.get("entries", [])
+	if not raw_entries is Array:
+		return 0
+	var definitions: Variant = game.get("unitDefinitions", {})
+	if not definitions is Dictionary:
+		return 0
+	var count := 0
+	for raw_entry: Variant in (raw_entries as Array):
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var definition: Variant = (definitions as Dictionary).get(str(entry.get("unitId", "")), null)
+		if not definition is Dictionary:
+			continue
+		var profile: Variant = (definition as Dictionary).get("profile", {})
+		if not profile is Dictionary:
+			continue
+		if str((profile as Dictionary).get("combat_category", "")).to_lower() != "air":
+			continue
+		count += maxi(0, int(entry.get("quantity", 1)))
+	return count
+
+
+static func _optional_airbase_pool(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var network: Variant = _supply_network(state, side, game)
 	var bases: Array = []
 	for raw_hex: Variant in state.openingAirbases:
@@ -824,7 +872,7 @@ static func _plan_optional_air_bases(state: Dictionary, side: String, action: Di
 		bases.append({"hex": hex,
 			"limit": Airbase.active_stack_limit(level, bool(base.get("airstrip", false)))})
 	if bases.is_empty():
-		return Result.failure("crimea:optional-airbase", "没有处于追溯补给中的本方空军基地")
+		return {}
 	var used := {}
 	for raw_plane: Variant in state.aircraft.values():
 		if not raw_plane is Dictionary:
@@ -835,6 +883,16 @@ static func _plan_optional_air_bases(state: Dictionary, side: String, action: Di
 		var hex := MapData.normalize_hex(str(plane.get("hex", "")))
 		if not hex.is_empty():
 			used[hex] = int(used.get(hex, 0)) + 1
+	return {"bases": bases, "used": used}
+
+
+static func _plan_optional_air_bases(state: Dictionary, side: String, action: Dictionary, count: int,
+		game: Dictionary) -> Dictionary:
+	var pool := _optional_airbase_pool(state, side, game)
+	if pool.is_empty():
+		return Result.failure("crimea:optional-airbase", "没有处于追溯补给中的本方空军基地")
+	var bases: Array = pool.bases
+	var used: Dictionary = (pool.used as Dictionary).duplicate()
 	var requested := MapData.normalize_hex(str(action.get("hex", "")).strip_edges())
 	if not requested.is_empty():
 		var target: Dictionary = {}

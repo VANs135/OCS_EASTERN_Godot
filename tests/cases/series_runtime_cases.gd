@@ -1653,6 +1653,52 @@ static func _turn_end_advance(expect: Callable) -> void:
 			and str(axis_opts[0].tooltip).contains("2 SP")
 			and str(axis_opts[1].label) == "选轴心套件2",
 			"克里米亚 04 轴心增援阶段 L2 投影给出两套可选增援按钮与 2 SP 提示")
+		var axis_ui_proj: Dictionary = CrimeaProj.project(
+			{"phase": "reinforcement", "actor": "axis"}, axis_reinf.duplicate(true), sgame)
+		var axis_ui_set1_hexes: Array = []
+		var axis_ui_ok := true
+		for raw_opt: Variant in (axis_ui_proj.modules.replacement.window.options as Array):
+			var opt: Dictionary = raw_opt
+			var act: Variant = opt.get("action", {})
+			if not act is Dictionary or str((act as Dictionary).get("type", "")) != "choose-optional-reinforcement" \
+					or int((act as Dictionary).get("set", 0)) != 1:
+				continue
+			var hex := str((act as Dictionary).get("hex", ""))
+			axis_ui_set1_hexes.append(hex)
+			if str(opt.get("label", "")) != "选轴心套件1（→%s）" % hex \
+					or not str(opt.get("tooltip", "")).contains("空军基地 %s" % hex) \
+					or str(axis_reinf.openingAirbases.get(hex, {}).get("side", "")) != "axis":
+				axis_ui_ok = false
+		expect.call(axis_ui_set1_hexes.size() >= 2 and axis_ui_ok
+			and axis_ui_set1_hexes.has("18.08") and axis_ui_set1_hexes.has("10.13"),
+			"克里米亚 04 轴心可选增援飞机在传入运行态时逐本方空军基地给出按钮与容量提示")
+		var sov_ui_state: Dictionary = base04.duplicate(true)
+		sov_ui_state["kind"] = "playing"
+		sov_ui_state["cursor"] = Phase.player_turn_start("soviet")
+		sov_ui_state.cursor["phase"] = Phase.REINFORCEMENT
+		var sov_ui_proj: Dictionary = CrimeaProj.project(
+			{"phase": "reinforcement", "actor": "soviet"}, sov_ui_state.duplicate(true), sgame)
+		var sov_ui_set2_opt: Dictionary = {}
+		for raw_opt: Variant in (sov_ui_proj.modules.replacement.window.options as Array):
+			var opt: Dictionary = raw_opt
+			var act: Variant = opt.get("action", {})
+			if act is Dictionary and str((act as Dictionary).get("type", "")) == "choose-optional-reinforcement" \
+					and int((act as Dictionary).get("set", 0)) == 2 \
+					and str((act as Dictionary).get("hex", "")) == "48.08":
+				sov_ui_set2_opt = opt
+		var sov_ui_res: Dictionary = CrimeaMatch.apply(sov_ui_state, "soviet",
+			sov_ui_set2_opt.get("action", {}), sgame)
+		var sov_ui_planes: Array = (sov_ui_state.aircraft as Dictionary).values().filter(
+			func(piece: Dictionary) -> bool: return str(piece.get("group", "")) == "optional")
+		var sov_ui_base_ok := sov_ui_planes.size() == 2
+		for raw_plane: Variant in sov_ui_planes:
+			if str((raw_plane as Dictionary).get("hex", "")) != "48.08" \
+					or (raw_plane as Dictionary).get("active", false) != true:
+				sov_ui_base_ok = false
+		expect.call(not sov_ui_set2_opt.is_empty()
+			and str(sov_ui_set2_opt.label) == "选苏军套件2（→48.08）"
+			and sov_ui_res.ok and sov_ui_base_ok,
+			"克里米亚 04 苏军可选增援按 L3 逐基地按钮指定的 F48.08 落机并保持活跃")
 		var axis_bad_base: Dictionary = axis_reinf.duplicate(true)
 		var bad_base_res: Dictionary = CrimeaMatch.apply(axis_bad_base, "axis",
 			{"type": "choose-optional-reinforcement", "set": 2, "hex": "F10.04"}, sgame)

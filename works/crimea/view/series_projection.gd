@@ -233,9 +233,7 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 				if picked.has(index + 1):
 					continue
 				var block: Dictionary = blocks[index]
-				options.append({"label": "选%s套件%d" % [str(SIDE_LABELS.get(side, side)), index + 1],
-					"action": {"type": "choose-optional-reinforcement", "set": index + 1},
-					"tooltip": _optional_block_tooltip(block)})
+				_append_optional_options(options, state, side, index, block, game)
 	var game_over := str(state.get("outcome", "")) != ""
 	if tables_raw is Dictionary and (tables_raw as Dictionary).get("enabled", false) == true:
 		rows.append_array(_rebuild_rows(state, actor))
@@ -530,6 +528,54 @@ static func _replacement_roll_text(rec: Dictionary) -> String:
 	if parts.is_empty():
 		parts.append("无结果")
 	return _dice_text(rec) + " → " + "、".join(parts)
+
+
+## 含飞机的可选增援套件：逐基地给出按钮（13.6/3.1b），单基地容量不足时保留自动分配。
+static func _append_optional_options(options: Array, state: Dictionary, side: String, index: int,
+		block: Dictionary, game: Dictionary) -> void:
+	var label := "选%s套件%d" % [str(SIDE_LABELS.get(side, side)), index + 1]
+	var block_tip := _optional_block_tooltip(block)
+	if game.is_empty():
+		options.append({"label": label,
+			"action": {"type": "choose-optional-reinforcement", "set": index + 1},
+			"tooltip": block_tip})
+		return
+	var runtime_block := block
+	var raw_optional: Variant = game.scenario.get("optional", [])
+	if raw_optional is Array:
+		var side_blocks: Array = []
+		for raw_block: Variant in (raw_optional as Array):
+			if raw_block is Dictionary and str((raw_block as Dictionary).get("side", "")) == side:
+				side_blocks.append(raw_block)
+		if index < side_blocks.size() and side_blocks[index] is Dictionary:
+			runtime_block = side_blocks[index]
+	var choices := Match.optional_airbase_choices(state, side, runtime_block, game)
+	var air_count := int(choices.get("airCount", 0))
+	if air_count <= 0:
+		options.append({"label": label,
+			"action": {"type": "choose-optional-reinforcement", "set": index + 1},
+			"tooltip": block_tip})
+		return
+	var raw_bases: Variant = choices.get("bases", [])
+	if not raw_bases is Array:
+		raw_bases = []
+	var shown := 0
+	for raw_base: Variant in (raw_bases as Array):
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if int(base.get("available", 0)) < air_count:
+			continue
+		var hex := str(base.get("hex", ""))
+		options.append({"label": "%s（→%s）" % [label, hex],
+			"action": {"type": "choose-optional-reinforcement", "set": index + 1, "hex": hex},
+			"tooltip": "%s · 空军基地 %s（活跃 %d/%d）" % [block_tip, hex,
+				int(base.get("used", 0)), int(base.get("limit", 0))]})
+		shown += 1
+	if shown == 0 and int(choices.get("combinedAvailable", 0)) >= air_count:
+		options.append({"label": "%s（自动分配）" % label,
+			"action": {"type": "choose-optional-reinforcement", "set": index + 1},
+			"tooltip": block_tip + " · 自动分配至容量最高的空军基地"})
 
 
 static func _optional_block_tooltip(block: Dictionary) -> String:

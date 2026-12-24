@@ -516,7 +516,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/04-sturgeon-catch/scenario.json",
-          "note": "可从目录进入共享对局场景：轴心先布设空军基地、苏军先手，战斗范围限制 F22.xx 以西且 xx.10 以南，苏军可向塞瓦斯托波尔港追溯，塞瓦斯托波尔双城占领时点按胜利档位终局；初设 Saved Pax 10 入苏军补员池，首回合跳过补给/补员掷骰，第 2 回合起本方增援阶段须掷 2D6 补给表与补员表（June–July 1942 列；轴心补给表可选 0/1/2T 入 Constanta Box，苏军补给表可选 Novorossiysk Box 或在场方面军 HQ 格）；死亡堆可按 Common Rebuild Table 消耗 Pax/Eq/Special 重建（Eq 受 AR 限制、Special 适用于装备类目标，未用结果在增援阶段结束作废；轴心落点需处于追溯补给且朝战斗面的 HQ 格（无合格落点时不显示重建按钮；有落点时提示实际 HQ 格），苏军落方面军 HQ 格或 Novorossiysk Box）；04 为 Mini-Scenario，不适用随机事件。"
+          "note": "可从目录进入共享对局场景：轴心先布设空军基地、苏军先手，战斗范围限制 F22.xx 以西且 xx.10 以南，苏军可向塞瓦斯托波尔港追溯，塞瓦斯托波尔双城占领时点按胜利档位终局；初设 Saved Pax 10 入苏军补员池，首回合跳过补给/补员掷骰，第 2 回合起本方增援阶段须掷 2D6 补给表与补员表（June–July 1942 列；轴心补给表可选 0/1/2T 入 Constanta Box，苏军补给表可选 Novorossiysk Box 或在场方面军 HQ 格）；死亡堆可按 Common Rebuild Table 消耗 Pax/Eq/Special 重建（Eq 受 AR 限制、Special 适用于装备类目标，未用结果在增援阶段结束作废；轴心落点需处于追溯补给且朝战斗面的 HQ 格（无合格落点时不显示重建按钮；有落点时提示实际 HQ 格），苏军落方面军 HQ 格或 Novorossiysk Box）；可选增援飞机按通规 13.6 与基地活跃容量逐基地选择落点，单基地容量不足但合计足够时自动分配；04 为 Mini-Scenario，不适用随机事件。"
         },
         {
           "scenarioId": "05-cross-of-iron",
