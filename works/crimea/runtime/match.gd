@@ -1932,8 +1932,9 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	if int(row.get("pax", 0)) < pax_cost:
 		return Result.failure("crimea:rebuild-pax", "Pax 不足，需要 %d，现有 %d" % [
 			pax_cost, int(row.get("pax", 0))])
-	var mode := str(action.get("mode", "combat"))
-	if mode not in ["combat", "move", "reserve", "strategic"]:
+	var requested_mode := str(action.get("mode", "combat"))
+	var active_mode := "strat" if requested_mode == "strategic" else requested_mode
+	if Modes.active_mode_fields(active_mode).get("ok", false) != true:
 		return Result.failure("crimea:rebuild-mode", "重建后的模式无效")
 	var placement := _rebuild_destination(state, side, action, game)
 	if not placement.ok:
@@ -1953,22 +1954,21 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var new_id := "%s:rebuilt:%d" % [scenario_id, serial]
 	var max_steps := int(cost.get("maxSteps", 1))
 	var profile_name := str(profile.get("name", entry.get("ref", def_id)))
-	var piece: Dictionary = entry.duplicate(true)
-	for key: String in ["hex", "location", "destroyedByEnemy", "steps", "printedSteps",
-			"printedRe", "stepsLost", "steps_lost", "reduced", "mode", "setupMode", "face"]:
-		piece.erase(key)
-	piece["id"] = new_id
-	piece["definitionId"] = def_id
-	piece["unitId"] = def_id
-	piece["group"] = "rebuilt"
-	piece["side"] = side
-	piece["ref"] = profile_name
-	piece["scenarioId"] = scenario_id
-	piece["steps_lost"] = max_steps - steps
-	piece["stepsLost"] = max_steps - steps
-	piece["mode"] = mode
+	## 通规 13.5b：原单位的补给状态与模式不带入重建单位；只从定义生成干净的新算子。
+	var piece := {
+		"id": new_id,
+		"definitionId": def_id,
+		"unitId": def_id,
+		"group": "rebuilt",
+		"side": side,
+		"ref": profile_name,
+		"scenarioId": scenario_id,
+		"steps_lost": max_steps - steps,
+		"stepsLost": max_steps - steps,
+	}
 	if steps < max_steps:
 		piece["reduced"] = true
+	Modes.set_active_mode(piece, active_mode)
 	var placed: Dictionary = placement.value
 	if str(placed.get("kind", "")) == "hex":
 		var hex := str(placed.get("hex", ""))
@@ -1976,8 +1976,7 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 		piece["location"] = {"kind": "hex", "hex": hex}
 		var normalized := Counter.ground(piece, profile)
 		normalized = _supply_unit(game, new_id, normalized)
-		normalized["mode"] = mode
-		normalized["moveMode"] = mode == "move"
+		Modes.set_active_mode(normalized, active_mode)
 		next.units[new_id] = normalized
 		_claim_detrainable(next, game, normalized, hex)
 	else:
@@ -2012,7 +2011,7 @@ static func _rebuild_destination(state: Dictionary, side: String, action: Dictio
 			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
 			if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
 				continue
-			if not _is_hq_profile(_unit_profile(game, unit)):
+			if not _is_hq_profile(_unit_profile(game, unit)) or not _hq_can_host_rebuild(unit):
 				continue
 			if network.has_trace(hex, "wheel"):
 				candidates.append({"hex": hex, "id": str(unit.get("id", ""))})
@@ -2037,7 +2036,7 @@ static func _rebuild_destination(state: Dictionary, side: String, action: Dictio
 			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
 			if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
 				continue
-			if Rebuild.is_front_hq(_unit_profile(game, unit)):
+			if Rebuild.is_front_hq(_unit_profile(game, unit)) and _hq_can_host_rebuild(unit):
 				fronts.append(hex)
 		fronts.sort()
 		if not requested.is_empty():
@@ -2048,6 +2047,13 @@ static func _rebuild_destination(state: Dictionary, side: String, action: Dictio
 			return Result.success({"kind": "hex", "hex": str(fronts[0])})
 		return Result.success({"kind": "box", "box": "novorossiysk"})
 	return Result.failure("crimea:rebuild-hq", "未知阵营：%s" % side)
+
+
+## 通规 13.5a / 5.10e：可承接重建的 HQ 须处于战斗模式；DG 朝战斗面仍可重建。
+static func _hq_can_host_rebuild(unit: Dictionary) -> bool:
+	if Modes.is_strategic(unit):
+		return false
+	return Modes.hq_can_rebuild(StandardContext.mode_state(unit))
 
 
 static func _supply_table_destination(state: Dictionary, game: Dictionary, side: String,

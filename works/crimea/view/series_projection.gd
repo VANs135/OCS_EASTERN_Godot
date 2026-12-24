@@ -7,6 +7,8 @@ const Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Profile := preload("res://works/crimea/view/ui_profile.gd")
 const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
 static var _unit_profiles: Dictionary = {}
@@ -297,7 +299,9 @@ static func _rebuild_destination_text(state: Dictionary, side: String) -> String
 				var unit: Dictionary = raw
 				if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")).is_empty():
 					continue
-				if Rebuild.is_front_hq(_unit_profile(unit)):
+				if Rebuild.is_front_hq(_unit_profile(unit)) \
+						and not Modes.is_strategic(unit) \
+						and Modes.hq_can_rebuild(StandardContext.mode_state(unit)):
 					return str(unit.get("hex", ""))
 		return "Novorossiysk Box"
 	return "处于追溯补给的 HQ 格"

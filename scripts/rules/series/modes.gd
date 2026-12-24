@@ -48,6 +48,40 @@ static func has_reserve_marker(unit: Dictionary) -> bool:
 	return (marker is bool and marker) or (marker is String and not marker.is_empty())
 
 
+## 通规 13.5b：重建单位可设为任一主动模式。返回单位字段的规范表示：
+## mode 只表示朝向面（combat/move），reserve/strat 是独立被动标记；战略模式必须朝移动面（5.8）。
+static func active_mode_fields(active: String) -> Dictionary:
+	match active:
+		"combat":
+			return {"ok": true, "mode": "combat", "moveMode": false, "reserve": false, "strat": false}
+		"move":
+			return {"ok": true, "mode": "move", "moveMode": true, "reserve": false, "strat": false}
+		"reserve":
+			return {"ok": true, "mode": "combat", "moveMode": false, "reserve": true, "strat": false}
+		"strat":
+			return {"ok": true, "mode": "move", "moveMode": true, "reserve": false, "strat": true}
+	return {"ok": false}
+
+
+## 把单位字段写成指定的主动模式；未知模式返回 false 且不修改单位。
+static func set_active_mode(unit: Dictionary, active: String) -> bool:
+	var fields: Dictionary = active_mode_fields(active)
+	if fields.get("ok", false) != true:
+		return false
+	unit["mode"] = str(fields.get("mode", "combat"))
+	unit["moveMode"] = bool(fields.get("moveMode", false))
+	unit["released"] = false
+	if bool(fields.get("reserve", false)):
+		unit["reserve"] = true
+	else:
+		unit.erase("reserve")
+	if bool(fields.get("strat", false)):
+		unit["strat"] = true
+	else:
+		unit.erase("strat")
+	return true
+
+
 ## 通规 5.7b：已释放的预备视同无标记，效果折回朝向那一面。
 static func active_marker(state: Dictionary) -> Variant:
 	var marker: Variant = state.get("marker", null)
@@ -209,6 +243,14 @@ static func can_rebuild(state: Dictionary) -> bool:
 	if active_marker(state) == "dg":
 		return str(state.get("face", "")) == "combat"
 	return true
+
+
+## 通规 13.5a / 5.10e：可作为重建落点的 HQ 须处于战斗模式；DG 时仅当朝向战斗面仍可重建。
+static func hq_can_rebuild(state: Dictionary) -> bool:
+	if str(state.get("face", "")) != "combat":
+		return false
+	var marker: Variant = active_marker(state)
+	return marker == null or marker == "dg"
 
 
 ## 通规 5.10e：DG 下各特殊功能是否可执行。
