@@ -22,6 +22,15 @@ static func printed_steps(profile: Dictionary) -> int:
 	return 1
 
 
+## HQ 单位定义资格：HQ 类型或带投送距离（与运行时落点判定同口径）。
+static func is_hq(profile: Dictionary) -> bool:
+	if str(profile.get("type", "")) in ["HQ", "Army", "Corps", "Front", "Pz Corps", "Reserve Corps",
+			"Corps HQ", "Pz Army", "Army Group HQ"]:
+		return true
+	var radius: Variant = profile.get("command_radius", null)
+	return (radius is int or radius is float) and int(radius) > 0
+
+
 ## 苏军刚性重建落点：只有方面军 HQ 才算；普通集团军 HQ 不算。
 static func is_front_hq(profile: Dictionary) -> bool:
 	var type := str(profile.get("type", ""))

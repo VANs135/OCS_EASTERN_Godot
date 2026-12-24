@@ -11,6 +11,7 @@ const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
+const Match := preload("res://works/crimea/runtime/match.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
 static var _unit_profiles: Dictionary = {}
@@ -29,7 +30,7 @@ static func build_profile() -> Dictionary:
 	return Profile.build()
 
 
-static func project(view: Dictionary, state: Dictionary) -> Dictionary:
+static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) -> Dictionary:
 	var profile := build_profile()
 	var scenario_id := str(state.get("scenarioId", view.get("scenarioId", "")))
 	var data := _doc(scenario_id, "data.json")
@@ -41,7 +42,7 @@ static func project(view: Dictionary, state: Dictionary) -> Dictionary:
 		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
 			_fortification(state)),
 		"replacement": _module(Contract.profile_enabled(profile, "replacement"),
-			_replacement(state, data, meta, phase, actor)),
+			_replacement(state, data, meta, phase, actor, game)),
 		"rail": _module(Contract.profile_enabled(profile, "rail"), _rail(meta, state)),
 		"logistics": _module(Contract.profile_enabled(profile, "logistics"),
 			_logistics(state)),
@@ -103,7 +104,7 @@ static func _fortification(state: Dictionary) -> Dictionary:
 
 
 static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
-		phase: String, actor: String) -> Dictionary:
+		phase: String, actor: String, game: Dictionary = {}) -> Dictionary:
 	var rows := []
 	var lines := []
 	var options := []
@@ -240,11 +241,12 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 		rows.append_array(_rebuild_rows(state, actor))
 		if not game_over and phase == "reinforcement" and actor in ["axis", "soviet"] \
 				and meta.get("no_rebuilds", false) != true:
-			_append_rebuild_options(options, state, actor)
+			_append_rebuild_options(options, state, actor, game)
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
 
 
-static func _append_rebuild_options(options: Array, state: Dictionary, side: String) -> void:
+static func _append_rebuild_options(options: Array, state: Dictionary, side: String,
+		game: Dictionary = {}) -> void:
 	var dead: Variant = state.get("deadPile", [])
 	if not dead is Array:
 		return
@@ -252,7 +254,9 @@ static func _append_rebuild_options(options: Array, state: Dictionary, side: Str
 	var row: Dictionary = {}
 	if replacements is Dictionary and (replacements as Dictionary).get(side) is Dictionary:
 		row = (replacements as Dictionary)[side]
-	var dest := _rebuild_destination_text(state, side)
+	var dest := _rebuild_destination_text(state, side, game)
+	if dest.is_empty():
+		return
 	for index in (dead as Array).size():
 		var raw: Variant = (dead as Array)[index]
 		if not raw is Dictionary:
@@ -336,7 +340,8 @@ static func _location_text(raw: Variant) -> String:
 	return str(location.get("hex", ""))
 
 
-static func _rebuild_destination_text(state: Dictionary, side: String) -> String:
+static func _rebuild_destination_text(state: Dictionary, side: String,
+		game: Dictionary = {}) -> String:
 	if side == "soviet":
 		var units: Variant = state.get("units", {})
 		if units is Dictionary:
@@ -351,7 +356,37 @@ static func _rebuild_destination_text(state: Dictionary, side: String) -> String
 						and Modes.hq_can_rebuild(StandardContext.mode_state(unit)):
 					return str(unit.get("hex", ""))
 		return "Novorossiysk Box"
-	return "处于追溯补给的 HQ 格"
+	if side != "axis":
+		return ""
+	if not game.is_empty():
+		var placed: Dictionary = Match.rebuild_placement(state, side, {}, game)
+		if placed.get("ok", false) != true:
+			return ""
+		var value: Variant = placed.get("value", {})
+		if not value is Dictionary:
+			return ""
+		if str(value.get("kind", "")) == "hex":
+			return str(value.get("hex", ""))
+		if str(value.get("kind", "")) == "box":
+			var box := str(value.get("box", ""))
+			return str(BOX_LABELS.get(box, box))
+		return ""
+	var hexes: Array = []
+	var raw_units: Variant = state.get("units", {})
+	if raw_units is Dictionary:
+		for raw: Variant in (raw_units as Dictionary).values():
+			if not raw is Dictionary:
+				continue
+			var unit: Dictionary = raw
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if str(unit.get("side", "")) != "axis" or hex.is_empty() \
+					or not Rebuild.is_hq(_unit_profile(unit)) \
+					or Modes.is_strategic(unit) \
+					or not Modes.hq_can_rebuild(StandardContext.mode_state(unit)):
+				continue
+			hexes.append(hex)
+	hexes.sort()
+	return str(hexes[0]) if not hexes.is_empty() else ""
 
 
 static func _soviet_front_hq_hexes(state: Dictionary) -> Array:

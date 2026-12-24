@@ -12,6 +12,7 @@ const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const CrimeaTables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const CrimeaRebuild := preload("res://works/crimea/rules/rebuild.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -3437,6 +3438,14 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 		and str(alias_piece.get("mode", "")) == "move" and bool(alias_piece.get("strat", false))
 		and Modes.is_strategic(alias_piece),
 		"克里米亚 04 重建 · strategic/strat 按通规写成移动面+战略标记并识别为战略模式")
+	var strat_shared := StandardContext.mode_state(strat_piece)
+	var legacy_shared := StandardContext.mode_state({"mode": "strat"})
+	var dg_priority := StandardContext.mode_state({"mode": "move", "strat": true, "disorganized": true})
+	expect.call(str(strat_shared.get("face", "")) == "move"
+		and str(strat_shared.get("marker", "")) == "strat"
+		and str(legacy_shared.get("marker", "")) == "strat"
+		and str(dg_priority.get("marker", "")) == "dg",
+		"通规模式状态 · StandardContext 识别 strat 布尔标记与旧 mode=strat，DG 仍优先")
 	var ok_full: Dictionary = CrimeaMatch.apply(state, "soviet",
 		{"type": "rebuild-dead-unit", "deadIndex": 0, "steps": 2}, game)
 	var full_piece: Dictionary = _rebuilt_in_box(state, "novorossiysk", "crm_0021")
@@ -3507,6 +3516,14 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 	expect.call(not ax_bad_hq.ok and str(ax_bad_hq.get("errorCode", "")) == "crimea:rebuild-hq"
 		and int(axis_state.replacements.axis.pax) == 4,
 		"克里米亚 04 重建 · 轴心指定非本方追溯补给 HQ 格作落点被拒绝")
+	var ax_ui: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, axis_state, game)
+	var ax_ui_opt: Dictionary = {}
+	for raw_opt: Variant in (ax_ui.modules.replacement.window.options as Array):
+		if raw_opt is Dictionary and str((raw_opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit":
+			ax_ui_opt = raw_opt
+			break
+	expect.call(not ax_ui_opt.is_empty() and str(ax_ui_opt.get("tooltip", "")).contains("14.03"),
+		"克里米亚 04 重建 · 轴心 L3 重建按钮在运行时落点可用时显示实际 HQ 格 14.03")
 	var ax_ok: Dictionary = CrimeaMatch.apply(axis_state, "axis",
 		{"type": "rebuild-dead-unit", "deadIndex": ax_index, "steps": 1}, game)
 	var ax_piece: Dictionary = _rebuilt_on_map(axis_state, "axis", "crm_0253")
@@ -3536,6 +3553,26 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 	expect.call(ax_explicit.ok and int(axis_state.replacements.axis.pax) == 0
 		and not explicit_piece.is_empty() and str(explicit_piece.get("hex", "")) == "14.05",
 		"克里米亚 04 重建 · 轴心可指定另一个处于追溯补给的 HQ 格（14.05）落位")
+	var strat_axis: Dictionary = axis_state.duplicate(true)
+	strat_axis["replacements"] = {"axis": {"pax": 4}}
+	(strat_axis.deadPile as Array).append({"ref": "Ge 24 Inf Div", "unitId": "crm_0253"})
+	var strat_axis_index := (strat_axis.deadPile as Array).size() - 1
+	var strat_axis_res: Dictionary = CrimeaMatch.apply(strat_axis, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": strat_axis_index, "steps": 1, "mode": "strat"}, game)
+	var strat_axis_log: Array = strat_axis.get("rebuilds", []) if strat_axis.get("rebuilds") is Array else []
+	var strat_axis_piece: Dictionary = {}
+	if not strat_axis_log.is_empty():
+		var last_log: Variant = strat_axis_log[strat_axis_log.size() - 1]
+		if last_log is Dictionary:
+			strat_axis_piece = (strat_axis.units as Dictionary).get(str((last_log as Dictionary).get("id", "")), {})
+	var strat_ctx: Dictionary = CrimeaMatch._standard_context(strat_axis, "axis", game)
+	var strat_stats: Dictionary = (strat_ctx.unitStats as Callable).call(strat_axis_piece)
+	expect.call(strat_axis_res.ok and not strat_axis_piece.is_empty()
+		and str(strat_axis_piece.get("mode", "")) == "move" and bool(strat_axis_piece.get("strat", false))
+		and not bool(strat_stats.get("canAttack", true)) and not bool(strat_stats.get("canBarrage", true))
+		and float(strat_stats.get("barrageFactor", -1.0)) == 0.0
+		and int(strat_stats.get("ar", -1)) == 0,
+		"通规模式状态 · 战略模式重建单位在克里米亚运行时上下文中攻防/轰炸/AR 归零")
 	var no_hq: Dictionary = axis_state.duplicate(true)
 	var hq_ids: Array = []
 	for raw_id: Variant in (no_hq.units as Dictionary).keys():
@@ -3576,6 +3613,11 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 	expect.call(not move_hq_res.ok and str(move_hq_res.get("errorCode", "")) == "crimea:rebuild-hq"
 		and int(hq_mode_state.replacements.axis.pax) == 4,
 		"克里米亚 04 重建 · 处于移动模式的 HQ 不可作重建落点（13.5a）")
+	var move_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, hq_mode_state, game)
+	var move_rebuild_options := (move_proj.modules.replacement.window.options as Array).filter(
+		func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit")
+	expect.call(move_rebuild_options.is_empty(),
+		"克里米亚 04 重建 · 轴心 HQ 均非战斗模式时 L3 不显示必然失败的重建按钮")
 	if not hq_14_03_id.is_empty():
 		var reserve_hq: Dictionary = (hq_mode_state.units as Dictionary)[hq_14_03_id]
 		reserve_hq["mode"] = "combat"
@@ -3588,6 +3630,12 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 			"克里米亚 04 重建 · 处于预备模式的 HQ 不可作重建落点")
 		reserve_hq["reserve"] = false
 		reserve_hq["disorganized"] = true
+		var dg_proj: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "axis"}, hq_mode_state, game)
+		var dg_rebuild_options := (dg_proj.modules.replacement.window.options as Array).filter(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")) == "rebuild-dead-unit" \
+				and str((opt as Dictionary).get("tooltip", "")).contains("14.03"))
+		expect.call(not dg_rebuild_options.is_empty(),
+			"克里米亚 04 重建 · DG 朝战斗面的 HQ 可作落点时 L3 恢复重建按钮并显示 14.03")
 		var dg_hq_res: Dictionary = CrimeaMatch.apply(hq_mode_state, "axis",
 			{"type": "rebuild-dead-unit", "deadIndex": hq_dead_index, "steps": 1}, game)
 		var dg_hq_piece: Dictionary = _rebuilt_on_map(hq_mode_state, "axis", "crm_0253")
@@ -3637,7 +3685,7 @@ static func _crimea_04_rebuild(expect: Callable) -> void:
 	expect.call(str(eq_pool_row.get("value", "")) == "Eq(4)"
 		and not eq_opt.is_empty()
 		and str(eq_opt.get("tooltip", "")).contains("消耗 Eq×1（需 Eq AR≥4）")
-		and str(eq_opt.get("tooltip", "")).contains("处于追溯补给的 HQ 格"),
+		and str(eq_opt.get("tooltip", "")).contains("14.03"),
 		"克里米亚 04 重建 · L3 投影显示本阶段 Eq(4) 与装备营重建按钮（AR 限制与落点提示）")
 	var eq_res: Dictionary = CrimeaMatch.apply(eq_state, "axis",
 		{"type": "rebuild-dead-unit", "deadIndex": eq_index, "steps": 1}, game)

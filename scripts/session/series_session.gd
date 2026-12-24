@@ -74,7 +74,7 @@ func l2_view() -> Dictionary:
 	var script: Script = load(path)
 	if not script.has_method("project"):
 		return {}
-	return script.project(view(), _record.state)
+	return script.project(view(), _record.state, _game)
 
 
 func record() -> Dictionary:

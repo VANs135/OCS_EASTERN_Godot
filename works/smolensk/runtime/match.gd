@@ -13,6 +13,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const TurnMachine := preload("res://scripts/rules/series/turn_machine.gd")
 const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
@@ -158,14 +159,7 @@ func unit_stats(unit: Dictionary) -> Dictionary:
 
 
 func mode_state(unit: Dictionary) -> Dictionary:
-	var marker: Variant = null
-	if unit.get("disorganized", false):
-		marker = "dg"
-	elif unit.get("reserve", false):
-		marker = "reserve"
-	elif unit.get("exploit", false):
-		marker = "exploit"
-	return {"face": unit.get("mode", "combat"), "marker": marker, "released": unit.get("released", false)}
+	return StandardContext.mode_state(unit)
 
 
 func clear_caches() -> void:

@@ -19,7 +19,7 @@ static func build_profile() -> Dictionary:
 	return Profile.build()
 
 
-static func project(view: Dictionary, state: Dictionary) -> Dictionary:
+static func project(view: Dictionary, state: Dictionary, _game: Dictionary = {}) -> Dictionary:
 	var profile := build_profile()
 	var scenario_id := str(state.get("scenarioId", view.get("scenarioId", "")))
 	var meta := _doc(scenario_id, "meta.json")

@@ -5,6 +5,7 @@ extends RefCounted
 ## 不识别任何作品名，也不写对局状态。
 
 const TableLoader := preload("res://scripts/rules/series/table_loader.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
 const SERIES_TABLE_DIR_REL := "scripts/rules/series/data/tables"
 
 
@@ -145,5 +146,7 @@ static func mode_state(unit: Dictionary) -> Dictionary:
 		marker = "exploit"
 	elif unit.get("reserve", false):
 		marker = "reserve"
+	elif Modes.is_strategic(unit):
+		marker = "strat"
 	return {"face": str(unit.get("mode", "combat")), "marker": marker,
 		"released": bool(unit.get("released", false))}

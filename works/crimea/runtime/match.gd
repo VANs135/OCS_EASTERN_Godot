@@ -1097,11 +1097,7 @@ static func _supply_unit(game: Dictionary, id: String, piece: Dictionary) -> Dic
 
 
 static func _is_hq_profile(profile: Dictionary) -> bool:
-	if str(profile.get("type", "")) in ["HQ", "Army", "Corps", "Front", "Pz Corps", "Reserve Corps",
-			"Corps HQ", "Pz Army", "Army Group HQ"]:
-		return true
-	var radius: Variant = profile.get("command_radius", null)
-	return (radius is int or radius is float) and int(radius) > 0
+	return Rebuild.is_hq(profile)
 
 
 static func _action_rating(profile: Dictionary, mode: String) -> int:
@@ -2051,6 +2047,12 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	next["rebuilds"] = log
 	_commit_state(state, next)
 	return Result.success(state)
+
+
+## 供 L3 投影读取与运行时同口径的重建落点资格；只读，不修改状态。
+static func rebuild_placement(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	return _rebuild_destination(state, side, action, game)
 
 
 static func _rebuild_destination(state: Dictionary, side: String, action: Dictionary,
