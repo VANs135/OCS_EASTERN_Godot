@@ -30,6 +30,7 @@ const StandardProfiles := preload("res://scripts/rules/series/standard_profiles.
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const Command := preload("res://works/crimea/rules/command.gd")
 const Kerch := preload("res://works/crimea/rules/kerch.gd")
+const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
@@ -81,6 +82,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0))
 	state["optionalChosen"] = {"axis": [], "soviet": []}
 	state["optionalSerial"] = int(state.get("optionalSerial", 0))
+	_init_reinforcement_tables(state, game)
 	return Result.success(game)
 
 
@@ -118,6 +120,10 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _apply_supply(state, side, action, game)
 	if action.type == "choose-optional-reinforcement":
 		return _choose_optional_reinforcement(state, side, action, game)
+	if action.type == "roll-supply":
+		return _roll_supply(state, side, action, game)
+	if action.type == "roll-replacements":
+		return _roll_replacements(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 			MapData.normalize_hex(str(action.get("target", ""))), _board(game), phase,
@@ -483,6 +489,10 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 	var phase: String = state.cursor.phase
 	if phase == Phase.REINFORCEMENT and not Catalog.arrivals_for(game.scenario, state.date, side).is_empty():
 		return Result.failure("crimea:arrivals-open", "须结算本方到达与补员")
+	if phase == Phase.REINFORCEMENT:
+		var missing := _missing_reinforcement_rolls(state, side)
+		if not missing.is_empty():
+			return Result.failure("crimea:rolls-required", "须先进行本方%s掷骰" % "、".join(missing))
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("crimea:phase", "当前阶段不能收口")
@@ -1698,3 +1708,300 @@ static func _payment_sources(state: Dictionary, unit: Dictionary, network: Varia
 				"tokens": int(carrier.get("cargo", 0))})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.id) < str(b.id))
 	return rows
+
+
+## 克里米亚 1.10a / 2.1b：配置启用后，把初始 Saved Pax 写入补员池并准备好印表记录。
+static func _init_reinforcement_tables(state: Dictionary, game: Dictionary) -> void:
+	var runtime: Variant = game.get("runtime", {})
+	var raw: Variant = (runtime as Dictionary).get("reinforcementTables", {}) if runtime is Dictionary else {}
+	if not raw is Dictionary or (raw as Dictionary).get("enabled", false) != true:
+		return
+	var cfg: Dictionary = raw
+	state["reinforcementTables"] = {"enabled": true,
+		"skipFirstTurn": bool(cfg.get("skipFirstTurn", false))}
+	state["supplyRolls"] = {}
+	state["replacementRolls"] = {}
+	var saved: Variant = cfg.get("savedPax", {})
+	if not saved is Dictionary:
+		return
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	for raw_side: Variant in (saved as Dictionary).keys():
+		var side := str(raw_side)
+		var amount := int((saved as Dictionary)[raw_side])
+		if amount <= 0 or side not in ["axis", "soviet"]:
+			continue
+		var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+		row["pax"] = int(row.get("pax", 0)) + amount
+		replacements[side] = row
+	state["replacements"] = replacements
+
+
+static func _reinforcement_tables_enabled(state: Dictionary) -> bool:
+	var raw: Variant = state.get("reinforcementTables", {})
+	return raw is Dictionary and (raw as Dictionary).get("enabled", false) == true
+
+
+static func _skip_reinforcement_rolls(state: Dictionary) -> bool:
+	if not _reinforcement_tables_enabled(state):
+		return false
+	var raw: Dictionary = state.reinforcementTables
+	return bool(raw.get("skipFirstTurn", false)) and int(state.get("turn", 1)) <= 1
+
+
+static func _roll_key(state: Dictionary, side: String) -> String:
+	return "%d:%s" % [int(state.get("turn", 1)), side]
+
+
+static func _missing_reinforcement_rolls(state: Dictionary, side: String) -> Array:
+	if not _reinforcement_tables_enabled(state) or _skip_reinforcement_rolls(state):
+		return []
+	var key := _roll_key(state, side)
+	var missing: Array = []
+	var supply: Variant = state.get("supplyRolls", {})
+	if not supply is Dictionary or not (supply as Dictionary).has(key):
+		missing.append("补给表")
+	var replacements: Variant = state.get("replacementRolls", {})
+	if not replacements is Dictionary or not (replacements as Dictionary).has(key):
+		missing.append("补员表")
+	return missing
+
+
+static func _table_roll_phase_check(state: Dictionary, label: String) -> Variant:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:table-phase", "%s只能在本方增援阶段掷骰" % label)
+	if not _reinforcement_tables_enabled(state):
+		return Result.failure("crimea:tables-disabled", "本剧本未启用补给/补员印表")
+	if _skip_reinforcement_rolls(state):
+		return Result.failure("crimea:tables-first-turn", "首回合不进行补给或补员掷骰")
+	return null
+
+
+static func _commit_state(state: Dictionary, next: Dictionary) -> void:
+	for key: Variant in next.keys():
+		state[key] = next[key]
+
+
+## 辅助卡 Supply 表掷骰：Axis 放 11 集团军 HQ 的德国轨距卸车格，否则放地图边缘补给源；
+## 苏军放 Novorossiysk Box（或 action.hex 指定的在场方面军 HQ 格）。
+static func _roll_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var blocked: Variant = _table_roll_phase_check(state, "补给表")
+	if blocked != null:
+		return blocked
+	var key := _roll_key(state, side)
+	var rolls: Variant = state.get("supplyRolls", {})
+	if rolls is Dictionary and (rolls as Dictionary).has(key):
+		return Result.failure("crimea:supply-rolled", "本回合补给表已掷过")
+	var period := Tables.period_for_date(str(state.get("date", "")))
+	if period.is_empty():
+		return Result.failure("crimea:supply-period", "当前日期没有可用补给表列")
+	var raw_constanta: Variant = action.get("constantaTokens", 0)
+	if not raw_constanta is int or int(raw_constanta) < 0 or int(raw_constanta) > 2:
+		return Result.failure("crimea:supply-constanta", "Constanta Box 最多可放 2T")
+	var constanta := int(raw_constanta)
+	var dest := _supply_table_destination(state, game, side, action)
+	if not dest.ok:
+		return dest
+	var next: Dictionary = state.duplicate(true)
+	var draw := Rng.roll_dice(next.get("rng", {}), 2)
+	if not draw.ok:
+		return draw
+	var value: Dictionary = draw.value.value
+	var faces: Array = value.faces
+	var total := int(value.total)
+	var drm := -1 if side == "axis" and str(next.get("weather", {}).get("ground", "")) == "mud" else 0
+	var modified := clampi(total + drm, 2, 12)
+	var result := Tables.supply_tokens(side, period, modified)
+	if not result.ok:
+		return result
+	var tokens := int(result.value)
+	if constanta > tokens:
+		return Result.failure("crimea:supply-constanta", "Constanta Box 的 T 数超过本次补给")
+	var main_tokens := tokens - constanta
+	if main_tokens > 0:
+		_place_supply_tokens(next, side, dest.value, main_tokens)
+	if constanta > 0:
+		_place_supply_tokens(next, "axis", {"kind": "box", "box": "constanta"}, constanta)
+	var next_rolls: Dictionary = next.get("supplyRolls", {}) \
+		if next.get("supplyRolls") is Dictionary else {}
+	next_rolls[key] = {"turn": int(state.get("turn", 1)), "side": side, "dice": faces,
+		"total": total, "drm": drm, "modified": modified, "tokens": tokens,
+		"destination": dest.value, "constantaTokens": constanta}
+	next["supplyRolls"] = next_rolls
+	next["rng"] = draw.value.rng
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## 辅助卡 Replacement 表掷骰：Pax 入可保存补员池；11-12 未修正骰另给 Special Result。
+static func _roll_replacements(state: Dictionary, side: String, _action: Dictionary, game: Dictionary) -> Dictionary:
+	var blocked: Variant = _table_roll_phase_check(state, "补员表")
+	if blocked != null:
+		return blocked
+	var key := _roll_key(state, side)
+	var rolls: Variant = state.get("replacementRolls", {})
+	if rolls is Dictionary and (rolls as Dictionary).has(key):
+		return Result.failure("crimea:replacement-rolled", "本回合补员表已掷过")
+	var period := Tables.period_for_date(str(state.get("date", "")))
+	if period.is_empty():
+		return Result.failure("crimea:replacement-period", "当前日期没有可用补员表列")
+	var next: Dictionary = state.duplicate(true)
+	var draw := Rng.roll_dice(next.get("rng", {}), 2)
+	if not draw.ok:
+		return draw
+	var value: Dictionary = draw.value.value
+	var faces: Array = value.faces
+	var total := int(value.total)
+	var drm := -1 if side == "axis" and str(next.get("weather", {}).get("ground", "")) == "mud" else 0
+	var modified := clampi(total + drm, 2, 12)
+	var outcome := Tables.replacement(side, period, modified, total)
+	if outcome.is_empty():
+		return Result.failure("crimea:replacement-table", "当前日期没有可用补员表列")
+	var pax := int(outcome.get("pax", 0))
+	if pax > 0:
+		var replacements: Dictionary = next.get("replacements", {}) \
+			if next.get("replacements") is Dictionary else {}
+		var row: Dictionary = replacements.get(side, {}) \
+			if replacements.get(side) is Dictionary else {}
+		row["pax"] = int(row.get("pax", 0)) + pax
+		replacements[side] = row
+		next["replacements"] = replacements
+	var next_rolls: Dictionary = next.get("replacementRolls", {}) \
+		if next.get("replacementRolls") is Dictionary else {}
+	next_rolls[key] = {"turn": int(state.get("turn", 1)), "side": side, "dice": faces,
+		"total": total, "drm": drm, "modified": modified, "result": outcome,
+		"specialTargets": _special_rebuild_targets(next, game, side)}
+	next["replacementRolls"] = next_rolls
+	next["rng"] = draw.value.rng
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+static func _supply_table_destination(state: Dictionary, game: Dictionary, side: String,
+		action: Dictionary) -> Dictionary:
+	if side == "axis":
+		var hq_hex := ""
+		var found := _optional_hq_hex(state, "axis", "Ge HQ 11 Army")
+		if found.ok:
+			var candidate := str(found.value)
+			if _optional_ground_hex_ok(state, game, "axis", candidate) \
+					and _detrainable_hex(game.map, candidate) \
+					and int(candidate.get_slice(".", 0)) < 34:
+				hq_hex = candidate
+		if not hq_hex.is_empty():
+			return Result.success({"kind": "hex", "hex": hq_hex})
+		var edge := _map_edge_supply_source(state, game, "axis")
+		if edge.is_empty():
+			return Result.failure("crimea:supply-destination",
+				"11 集团军 HQ 不在合法德国轨距卸车格，且无可用地图边缘补给源")
+		return Result.success({"kind": "hex", "hex": edge})
+	if side == "soviet":
+		var raw_hex := str(action.get("hex", "")).strip_edges()
+		if not raw_hex.is_empty():
+			var hex := MapData.normalize_hex(raw_hex)
+			if not _front_hq_hex_in_play(state, game, "soviet", hex):
+				return Result.failure("crimea:supply-front-hq",
+					"苏军补给只可放 Novorossiysk Box 或在场方面军 HQ 格")
+			return Result.success({"kind": "hex", "hex": hex})
+		return Result.success({"kind": "box", "box": "novorossiysk"})
+	return Result.failure("crimea:supply-destination", "未知阵营：%s" % side)
+
+
+static func _map_edge_supply_source(state: Dictionary, game: Dictionary, side: String) -> String:
+	for raw: Variant in _supply_sources(game, side):
+		var hex := MapData.normalize_hex(str(raw))
+		if hex.is_empty():
+			continue
+		var cell := MapData.hex_at(game.map, hex)
+		if not cell.get("on_map", false) or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+			continue
+		var control: Variant = state.get("control", {})
+		if control is Dictionary:
+			var owner := str((control as Dictionary).get(hex, ""))
+			if not owner.is_empty() and owner != side:
+				continue
+		var enemy := false
+		for raw_unit: Variant in state.get("units", {}).values():
+			if raw_unit is Dictionary and str((raw_unit as Dictionary).get("hex", "")) == hex \
+					and str((raw_unit as Dictionary).get("side", "")) != side:
+				enemy = true
+				break
+		if not enemy:
+			return hex
+	return ""
+
+
+static func _front_hq_hex_in_play(state: Dictionary, game: Dictionary, side: String, hex: String) -> bool:
+	for raw_unit: Variant in state.get("units", {}).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != side or MapData.normalize_hex(str(unit.get("hex", ""))) != hex:
+			continue
+		if unit.has("steps") and int(unit.get("steps", 0)) <= 0:
+			continue
+		var profile := _unit_profile(game, unit)
+		var type := str(profile.get("type", ""))
+		if type.begins_with("HQ") and type.contains("Front"):
+			return true
+	return false
+
+
+static func _place_supply_tokens(state: Dictionary, side: String, dest: Dictionary, tokens: int) -> void:
+	if tokens <= 0:
+		return
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var key := ""
+	var row: Dictionary = {}
+	if str(dest.get("kind", "")) == "box":
+		var box := str(dest.get("box", ""))
+		if box.is_empty():
+			return
+		key = Board.dump_id_off_map(side, box)
+		row = dumps.get(key, {"side": side, "location": "off-map", "box": box, "tokens": 0})
+	else:
+		var hex := MapData.normalize_hex(str(dest.get("hex", "")))
+		if hex.is_empty():
+			return
+		key = Board.dump_id(side, hex)
+		row = dumps.get(key, {"side": side, "location": "hex", "hex": hex, "tokens": 0})
+	row["tokens"] = int(row.get("tokens", 0)) + tokens
+	dumps[key] = row
+	state["dumps"] = dumps
+
+
+## 04 的 Dead Pile 只有步兵师/旅，Special Result（仅装备类团/旅或师一步）无适用目标。
+static func _special_rebuild_targets(state: Dictionary, game: Dictionary, side: String) -> int:
+	var count := 0
+	var raw_dead: Variant = state.get("deadPile", [])
+	if not raw_dead is Array:
+		return 0
+	for raw: Variant in (raw_dead as Array):
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = raw
+		var def_id := str(entry.get("definitionId", entry.get("unitId", "")))
+		if def_id.is_empty():
+			def_id = _unit_id_by_name(game, str(entry.get("ref", "")))
+		var profile := _unit_profile_by_id(game, def_id)
+		if profile.is_empty():
+			continue
+		var faction := str(profile.get("faction", ""))
+		if (side == "soviet" and faction != "SOV") or (side == "axis" and faction != "AXIS"):
+			continue
+		if profile.get("no_rebuild", false) == true:
+			continue
+		var type := str(profile.get("type", ""))
+		var equipment := false
+		for token: String in ["Artillery", "Mortar", "Rocket", "Werfer", "Flak", "AA"]:
+			if type.contains(token):
+				equipment = true
+				break
+		if not equipment:
+			continue
+		var raw_re: Variant = profile.get("RE", 1)
+		var multi_step := (raw_re is int or raw_re is float) and float(raw_re) > 1.0
+		if type.contains("Rgt") or type.contains("Regiment") or type.contains("Bde") \
+				or type.contains("Brigade") or multi_step:
+			count += 1
+	return count

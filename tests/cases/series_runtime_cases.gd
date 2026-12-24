@@ -9,6 +9,7 @@ const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_s
 const Overrun := preload("res://scripts/rules/series/overrun.gd")
 const JansenFuel := preload("res://scripts/rules/series/jansen_fuel.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
+const CrimeaTables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -36,6 +37,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea_transport_rail(ctx.expect)
 	_crimea_control(ctx.expect)
 	_turn_end_advance(ctx.expect)
+	_crimea_04_tables(ctx.expect)
 	_tfb_partisan_victory(ctx.expect)
 	_smolensk(ctx.expect)
 	_standard_actions(ctx.expect)
@@ -1767,6 +1769,238 @@ static func _turn_end_advance(expect: Callable) -> void:
 		expect.call(not held_hq_res.ok and held_hq_res.get("errorCode") == "crimea:optional-hq"
 			and int(axis_hq_held.optionalReinforcementSets) == 0,
 			"克里米亚 04 HQ 所在格被敌方控制时拒绝轴心可选增援")
+
+
+static func _crimea_04_tables(expect: Callable) -> void:
+	var CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
+	var CrimeaProj := preload("res://works/crimea/view/series_projection.gd")
+	var BoardC := preload("res://scripts/rules/series/contracts/board.gd")
+	expect.call(CrimeaTables.period_for_date("1942-06-05") == "jun-jul-1942"
+		and CrimeaTables.period_for_date("1941-10-01") == "sep-1941-mar-1942"
+		and CrimeaTables.period_for_date("1944-04-08") == "sep-1943-may-1944"
+		and CrimeaTables.period_for_date("1942-05-05") == "",
+		"克里米亚印表 · 按剧本日期匹配辅助卡三个时期列")
+	expect.call(int(CrimeaTables.supply_tokens("axis", "jun-jul-1942", 3).value) == 16
+		and int(CrimeaTables.supply_tokens("axis", "jun-jul-1942", 4).value) == 20
+		and int(CrimeaTables.supply_tokens("axis", "jun-jul-1942", 9).value) == 20
+		and int(CrimeaTables.supply_tokens("axis", "jun-jul-1942", 10).value) == 24
+		and int(CrimeaTables.supply_tokens("soviet", "jun-jul-1942", 2).value) == 12
+		and int(CrimeaTables.supply_tokens("soviet", "jun-jul-1942", 12).value) == 12
+		and int(CrimeaTables.supply_tokens("axis", "sep-1941-mar-1942", 2).value) == 2
+		and int(CrimeaTables.supply_tokens("axis", "sep-1941-mar-1942", 8).value) == 6
+		and int(CrimeaTables.supply_tokens("soviet", "sep-1941-mar-1942", 3).value) == 2
+		and int(CrimeaTables.supply_tokens("soviet", "sep-1943-may-1944", 2).value) == 4
+		and int(CrimeaTables.supply_tokens("soviet", "sep-1943-may-1944", 10).value) == 12,
+		"克里米亚补给表 · June–July 1942 轴心 4/5/5/6 SP、苏军恒 3 SP，其余时期列值一致")
+	var rep0: Dictionary = CrimeaTables.replacement("soviet", "jun-jul-1942", 10, 10)
+	var rep1: Dictionary = CrimeaTables.replacement("axis", "jun-jul-1942", 11, 11)
+	expect.call(int(rep0.get("pax", -1)) == 0 and (rep0.get("eq", []) as Array).is_empty()
+		and int(rep0.get("air", -1)) == 0 and int(rep0.get("special", -1)) == 0
+		and int(rep1.get("pax", -1)) == 0 and int(rep1.get("special", 0)) == 1,
+		"克里米亚补员表 · June–July 1942 无 Pax/Eq/Air，仅未修正 11-12 给特殊重建")
+	var rep_sep1: Dictionary = CrimeaTables.replacement("soviet", "sep-1941-mar-1942", 8, 8)
+	var rep_sep2: Dictionary = CrimeaTables.replacement("soviet", "sep-1941-mar-1942", 11, 11)
+	var rep_axis: Dictionary = CrimeaTables.replacement("axis", "sep-1943-may-1944", 8, 8)
+	expect.call(int(rep_sep1.get("pax", 0)) == 1 and int(rep_sep2.get("pax", 0)) == 1
+		and (rep_sep2.get("eq", []) as Array) == [3] and int(rep_sep2.get("air", 0)) == 1
+		and int(rep_sep2.get("special", 0)) == 1
+		and int(rep_axis.get("pax", 0)) == 1 and int(rep_axis.get("alert", 0)) == 1,
+		"克里米亚补员表 · 其余时期列 Pax/Eq/Air/Alert 与未修正 11-12 特殊重建均按卡面")
+	var opened := CrimeaMatch.open("04-sturgeon-catch", 1977)
+	expect.call(opened.ok, "克里米亚 04 印表 · 可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var base: Dictionary = game.record.state.duplicate(true)
+	expect.call(int(base.get("replacements", {}).get("soviet", {}).get("pax", 0)) == 10
+		and base.get("reinforcementTables", {}).get("enabled", false) == true
+		and base.get("reinforcementTables", {}).get("skipFirstTurn", false) == true,
+		"克里米亚 04 印表 · Saved Pax 10 入苏军补员池，启用首回合跳过的补给/补员印表")
+	var proj_first: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, base)
+	var first_window: Dictionary = proj_first.modules.replacement.window
+	var first_rows: Array = (first_window.rows as Array).filter(
+		func(row: Dictionary) -> bool: return str(row.get("label", "")) == "苏军")
+	expect.call(first_rows.size() == 1 and str(first_rows[0].get("value", "")) == "Pax 10"
+		and (first_window.lines as Array).has("首回合不掷补给表与补员表")
+		and (first_window.options as Array).size() == 2
+		and not (first_window.options as Array).any(
+			func(opt: Dictionary) -> bool: return str((opt as Dictionary).get("action", {}).get("type", "")).begins_with("roll-")),
+		"克里米亚 04 印表 · 首回合只显示 Saved Pax 10 与两套可选增援，不给掷骰按钮")
+	var t1: Dictionary = base.duplicate(true)
+	t1["kind"] = "playing"
+	t1["cursor"] = Phase.player_turn_start("soviet")
+	t1.cursor["phase"] = Phase.REINFORCEMENT
+	var rng_before: Dictionary = t1.rng.duplicate(true)
+	var skip_sup: Dictionary = CrimeaMatch.apply(t1, "soviet", {"type": "roll-supply"}, game)
+	var skip_rep: Dictionary = CrimeaMatch.apply(t1, "soviet", {"type": "roll-replacements"}, game)
+	expect.call(not skip_sup.ok and skip_sup.get("errorCode") == "crimea:tables-first-turn"
+		and not skip_rep.ok and skip_rep.get("errorCode") == "crimea:tables-first-turn"
+		and t1.rng == rng_before and not t1.get("supplyRolls", {}).has("1:soviet")
+		and not t1.get("replacementRolls", {}).has("1:soviet"),
+		"克里米亚 04 印表 · 首回合拒绝补给/补员掷骰且不消耗随机数")
+	var sov2: Dictionary = base.duplicate(true)
+	sov2["kind"] = "playing"
+	sov2["turn"] = 2
+	sov2["date"] = "1942-06-08"
+	sov2["cursor"] = Phase.player_turn_start("soviet")
+	sov2.cursor["phase"] = Phase.REINFORCEMENT
+	sov2["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	var box_key := BoardC.dump_id_off_map("soviet", "novorossiysk")
+	var before_box := int((sov2.dumps.get(box_key, {}) as Dictionary).get("tokens", 0))
+	var proj2: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, sov2)
+	var opts2: Array = proj2.modules.replacement.window.options
+	expect.call(opts2.size() == 4
+		and str(opts2[0].label) == "掷补给表" and str(opts2[0].action.type) == "roll-supply"
+		and str(opts2[1].label) == "掷补员表" and str(opts2[1].action.type) == "roll-replacements"
+		and str(opts2[2].label) == "选苏军套件1" and str(opts2[3].label) == "选苏军套件2",
+		"克里米亚 04 印表 · 第 2 回合苏军增援阶段给出掷补给表/掷补员表与可选增援按钮")
+	var blocked: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "complete-phase"}, game)
+	expect.call(not blocked.ok and blocked.get("errorCode") == "crimea:rolls-required"
+		and str(sov2.cursor.get("phase", "")) == Phase.REINFORCEMENT,
+		"克里米亚 04 印表 · 第 2 回合未掷两张表不能结束增援阶段")
+	var draw_before := int(sov2.rng.drawCount)
+	var sup_res: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "roll-supply"}, game)
+	var srec: Dictionary = sov2.get("supplyRolls", {}).get("2:soviet", {})
+	var after_box := int((sov2.dumps.get(box_key, {}) as Dictionary).get("tokens", 0))
+	expect.call(sup_res.ok and int(srec.get("tokens", 0)) == 12
+		and int(srec.get("total", 0)) == int(srec.dice[0]) + int(srec.dice[1])
+		and str(srec.get("destination", {}).get("kind", "")) == "box"
+		and str(srec.get("destination", {}).get("box", "")) == "novorossiysk"
+		and after_box == before_box + 12 and int(sov2.rng.drawCount) == draw_before + 2,
+		"克里米亚 04 印表 · 苏军补给表恒 3 SP 入 Novorossiysk Box，消耗 2 枚骰子")
+	var dup_sup: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "roll-supply"}, game)
+	expect.call(not dup_sup.ok and dup_sup.get("errorCode") == "crimea:supply-rolled"
+		and int((sov2.get("supplyRolls", {}).get("2:soviet", {}) as Dictionary).get("tokens", 0)) == 12
+		and int(sov2.rng.drawCount) == draw_before + 2,
+		"克里米亚 04 印表 · 同回合补给表不可重掷且失败不改状态")
+	var mid_block: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "complete-phase"}, game)
+	expect.call(not mid_block.ok and mid_block.get("errorCode") == "crimea:rolls-required",
+		"克里米亚 04 印表 · 只掷补给表仍不能结束增援阶段")
+	var rep_res: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "roll-replacements"}, game)
+	var rrec: Dictionary = sov2.get("replacementRolls", {}).get("2:soviet", {})
+	var rres: Dictionary = rrec.get("result", {}) if rrec.get("result") is Dictionary else {}
+	var raw_total := int(rrec.get("total", 0))
+	expect.call(rep_res.ok and int(sov2.replacements.soviet.pax) == 10
+		and int(rres.get("pax", 0)) == 0 and int(rres.get("air", 0)) == 0
+		and int(rres.get("special", 0)) == (1 if raw_total in [11, 12] else 0)
+		and (raw_total < 11 or int(rrec.get("specialTargets", -1)) == 0)
+		and int(sov2.rng.drawCount) == draw_before + 4,
+		"克里米亚 04 印表 · 苏军补员表 June–July 1942 不加 Pax，仅未修正 11-12 记特殊重建且无可重建目标")
+	var proj_after: Dictionary = CrimeaProj.project({"phase": "reinforcement", "actor": "soviet"}, sov2)
+	var after_window: Dictionary = proj_after.modules.replacement.window
+	var after_labels: Array = (after_window.options as Array).map(
+		func(opt: Dictionary) -> String: return str(opt.label))
+	var sup_row: Dictionary = {}
+	var rep_row: Dictionary = {}
+	for raw_row: Variant in after_window.rows:
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = raw_row
+		if str(row.get("label", "")) == "补给表（本回合）":
+			sup_row = row
+		elif str(row.get("label", "")) == "补员表（本回合）":
+			rep_row = row
+	expect.call(after_labels == ["选苏军套件1", "选苏军套件2"]
+		and str(sup_row.get("value", "")) == "2D6 %d+%d=%d → 3 SP · Novorossiysk Box" % [
+			int(srec.dice[0]), int(srec.dice[1]), int(srec.total)]
+		and not rep_row.is_empty() and str(rep_row.get("value", "")).contains("→ "),
+		"克里米亚 04 印表 · 掷完后投影显示两张表结果，并只余可选增援按钮")
+	var complete_ok: Dictionary = CrimeaMatch.apply(sov2, "soviet", {"type": "complete-phase"}, game)
+	expect.call(complete_ok.ok and str(sov2.cursor.get("phase", "")) != Phase.REINFORCEMENT,
+		"克里米亚 04 印表 · 两张表都掷完才可结束增援阶段")
+	var sov_bad_hex: Dictionary = base.duplicate(true)
+	sov_bad_hex["kind"] = "playing"
+	sov_bad_hex["turn"] = 2
+	sov_bad_hex["date"] = "1942-06-08"
+	sov_bad_hex["cursor"] = Phase.player_turn_start("soviet")
+	sov_bad_hex.cursor["phase"] = Phase.REINFORCEMENT
+	sov_bad_hex["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	var bad_hex_draw := int(sov_bad_hex.rng.drawCount)
+	var bad_hex_res: Dictionary = CrimeaMatch.apply(sov_bad_hex, "soviet",
+		{"type": "roll-supply", "hex": "F18.08"}, game)
+	expect.call(not bad_hex_res.ok and bad_hex_res.get("errorCode") == "crimea:supply-front-hq"
+		and int(sov_bad_hex.rng.drawCount) == bad_hex_draw
+		and not sov_bad_hex.get("supplyRolls", {}).has("2:soviet"),
+		"克里米亚 04 印表 · 苏军补给只能入盒或在场方面军 HQ 格，指定非方面军格拒绝且不耗随机数")
+	var special_base: Dictionary = base.duplicate(true)
+	special_base["kind"] = "playing"
+	special_base["turn"] = 2
+	special_base["date"] = "1942-06-08"
+	special_base["cursor"] = Phase.player_turn_start("soviet")
+	special_base.cursor["phase"] = Phase.REINFORCEMENT
+	special_base["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	var special_found := false
+	for seed: int in range(1, 400):
+		var candidate: Dictionary = special_base.duplicate(true)
+		candidate["rng"] = Rng.create_rng_state(seed)
+		var candidate_res: Dictionary = CrimeaMatch.apply(candidate, "soviet",
+			{"type": "roll-replacements"}, game)
+		var crec: Dictionary = candidate.get("replacementRolls", {}).get("2:soviet", {})
+		var cres: Dictionary = crec.get("result", {}) if crec.get("result") is Dictionary else {}
+		if candidate_res.ok and int(cres.get("special", 0)) == 1:
+			special_found = true
+			var special_proj: Dictionary = CrimeaProj.project(
+				{"phase": "reinforcement", "actor": "soviet"}, candidate)
+			var special_row_text := ""
+			for raw_row: Variant in special_proj.modules.replacement.window.rows:
+				if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "补员表（本回合）":
+					special_row_text = str((raw_row as Dictionary).get("value", ""))
+			expect.call(int(crec.get("total", 0)) in [11, 12]
+				and int(crec.get("specialTargets", -1)) == 0
+				and int(candidate.replacements.soviet.pax) == 10
+				and special_row_text.contains("特殊重建（无适用目标）"),
+				"克里米亚 04 印表 · 未修正 11-12 记录特殊重建但无适用阵亡单位，不增加可保存 Pax")
+			break
+	expect.call(special_found, "克里米亚 04 印表 · 补员表未修正 11-12 可触发特殊重建")
+	var axis2: Dictionary = base.duplicate(true)
+	axis2["kind"] = "playing"
+	axis2["turn"] = 2
+	axis2["date"] = "1942-06-08"
+	axis2["cursor"] = Phase.player_turn_start("axis")
+	axis2.cursor["phase"] = Phase.REINFORCEMENT
+	axis2["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	var axis_key := BoardC.dump_id("axis", "18.08")
+	var before_axis := int((axis2.dumps.get(axis_key, {}) as Dictionary).get("tokens", 0))
+	var axis_before_roll: Dictionary = axis2.duplicate(true)
+	var axis_sup: Dictionary = CrimeaMatch.apply(axis2, "axis", {"type": "roll-supply"}, game)
+	var arec: Dictionary = axis2.get("supplyRolls", {}).get("2:axis", {})
+	var axis_total := int(arec.get("total", 0))
+	var axis_tokens := 16 if axis_total <= 3 else (20 if axis_total <= 9 else 24)
+	expect.call(axis_sup.ok and int(arec.get("tokens", 0)) == axis_tokens
+		and str(arec.get("destination", {}).get("kind", "")) == "hex"
+		and str(arec.get("destination", {}).get("hex", "")) == "18.08"
+		and int((axis2.dumps.get(axis_key, {}) as Dictionary).get("tokens", 0)) == before_axis + axis_tokens,
+		"克里米亚 04 印表 · 轴心第 2 回合补给表 4/5/6 SP 落 11 集团军 HQ 的 F18.08")
+	var axis_c: Dictionary = axis_before_roll.duplicate(true)
+	var c_res: Dictionary = CrimeaMatch.apply(axis_c, "axis",
+		{"type": "roll-supply", "constantaTokens": 2}, game)
+	var crec2: Dictionary = axis_c.get("supplyRolls", {}).get("2:axis", {})
+	var c_tokens := int(crec2.get("tokens", 0))
+	var const_key := BoardC.dump_id_off_map("axis", "constanta")
+	expect.call(c_res.ok and int(crec2.get("constantaTokens", 0)) == 2
+		and int((axis_c.dumps.get(axis_key, {}) as Dictionary).get("tokens", 0)) == before_axis + c_tokens - 2
+		and int((axis_c.dumps.get(const_key, {}) as Dictionary).get("tokens", 0)) == 2,
+		"克里米亚 04 印表 · 轴心补给表可选最多 2T 放 Constanta Box，其余仍落 11 集团军 HQ")
+	var axis_bad_c: Dictionary = axis_before_roll.duplicate(true)
+	var axis_bad_draw := int(axis_bad_c.rng.drawCount)
+	var bad_c_res: Dictionary = CrimeaMatch.apply(axis_bad_c, "axis",
+		{"type": "roll-supply", "constantaTokens": 3}, game)
+	expect.call(not bad_c_res.ok and bad_c_res.get("errorCode") == "crimea:supply-constanta"
+		and int(axis_bad_c.rng.drawCount) == axis_bad_draw
+		and not axis_bad_c.get("supplyRolls", {}).has("2:axis"),
+		"克里米亚 04 印表 · Constanta Box 超过 2T 拒绝且不消耗随机数")
+	var axis_edge: Dictionary = axis_before_roll.duplicate(true)
+	for raw_uid: Variant in axis_edge.units.keys():
+		if str((axis_edge.units[raw_uid] as Dictionary).get("ref", "")) == "Ge HQ 11 Army":
+			axis_edge.units.erase(raw_uid)
+	var edge_res: Dictionary = CrimeaMatch.apply(axis_edge, "axis", {"type": "roll-supply"}, game)
+	var erec: Dictionary = axis_edge.get("supplyRolls", {}).get("2:axis", {})
+	var edge_tokens := int(erec.get("tokens", 0))
+	var edge_key := BoardC.dump_id("axis", "36.35")
+	expect.call(edge_res.ok and str(erec.get("destination", {}).get("hex", "")) == "36.35"
+		and int((axis_edge.dumps.get(edge_key, {}) as Dictionary).get("tokens", 0)) == edge_tokens
+		and int((axis_edge.dumps.get(axis_key, {}) as Dictionary).get("tokens", 0)) == before_axis,
+		"克里米亚 04 印表 · 11 集团军 HQ 不在合法卸车格时轴心补给改落地图边缘补给源 F36.35")
 
 
 static func _tfb_partisan_state(base: Dictionary) -> Dictionary:

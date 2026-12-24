@@ -14,6 +14,8 @@ const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结",
 	"fall": "冻结轨", "spring": "解冻轨", "inactive": "未启用"}
 const RAIL_LABELS := {"soviet_crimea_sp": "苏军 克里米亚（SP）",
 	"soviet_taman_sp": "苏军 塔曼（SP）", "axis_t": "轴心（T）"}
+const REPLACEMENT_LABELS := {"pax": "Pax", "eq": "Eq", "air": "Air"}
+const BOX_LABELS := {"novorossiysk": "Novorossiysk Box", "constanta": "Constanta Box"}
 
 
 static func build_profile() -> Dictionary:
@@ -109,8 +111,42 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 			if entry is Dictionary:
 				var parts: Array = []
 				for key: Variant in (entry as Dictionary).keys():
-					parts.append("%s %s" % [str(key), str((entry as Dictionary)[key])])
-				rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
+					var amount := int((entry as Dictionary)[key]) \
+						if (entry as Dictionary)[key] is int or (entry as Dictionary)[key] is float else 0
+					if amount <= 0:
+						continue
+					parts.append("%s %d" % [str(REPLACEMENT_LABELS.get(str(key), str(key))), amount])
+				if not parts.is_empty():
+					rows.append({"label": str(SIDE_LABELS.get(str(side), str(side))), "value": " · ".join(parts)})
+	var tables_raw: Variant = state.get("reinforcementTables", {})
+	if tables_raw is Dictionary and (tables_raw as Dictionary).get("enabled", false) == true:
+		var tables: Dictionary = tables_raw
+		var turn := int(state.get("turn", 1))
+		var window_open := str(state.get("outcome", "")) == ""
+		var skip_first := bool(tables.get("skipFirstTurn", false)) and turn <= 1
+		if skip_first:
+			lines.append("首回合不掷补给表与补员表")
+		elif actor in ["axis", "soviet"]:
+			var key := "%d:%s" % [turn, actor]
+			var supply_rolls: Dictionary = state.get("supplyRolls", {}) \
+				if state.get("supplyRolls") is Dictionary else {}
+			var repl_rolls: Dictionary = state.get("replacementRolls", {}) \
+				if state.get("replacementRolls") is Dictionary else {}
+			var supply_rec: Variant = supply_rolls.get(key, null)
+			var repl_rec: Variant = repl_rolls.get(key, null)
+			if supply_rec is Dictionary:
+				rows.append({"label": "补给表（本回合）", "value": _supply_roll_text(supply_rec)})
+			if repl_rec is Dictionary:
+				rows.append({"label": "补员表（本回合）", "value": _replacement_roll_text(repl_rec)})
+			if window_open and phase == "reinforcement":
+				if not supply_rec is Dictionary:
+					options.append({"label": "掷补给表",
+						"action": {"type": "roll-supply"},
+						"tooltip": "2D6 查辅助卡当前时期补给表"})
+				if not repl_rec is Dictionary:
+					options.append({"label": "掷补员表",
+						"action": {"type": "roll-replacements"},
+						"tooltip": "2D6 查辅助卡当前时期补员表"})
 	var raw_pools: Variant = state.get("breakdownPool", {})
 	var templates: Variant = state.get("breakdownTemplates", {})
 	if raw_pools is Dictionary and not (raw_pools as Dictionary).is_empty():
@@ -165,6 +201,77 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 					"action": {"type": "choose-optional-reinforcement", "set": index + 1},
 					"tooltip": _optional_block_tooltip(block)})
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
+
+
+static func _sp_text(tokens: int) -> String:
+	if tokens <= 0:
+		return "0"
+	if tokens % 4 == 0:
+		return "%d SP" % (tokens / 4)
+	if tokens % 2 == 0:
+		return "%s SP" % str(float(tokens) / 4.0)
+	return "%dT" % tokens
+
+
+static func _dice_text(rec: Dictionary) -> String:
+	var parts: Array = []
+	var faces: Variant = rec.get("dice", [])
+	if faces is Array:
+		for face: Variant in (faces as Array):
+			parts.append(str(int(face)))
+	var text := "2D6 %s=%d" % ["+".join(parts), int(rec.get("total", 0))]
+	var drm := int(rec.get("drm", 0))
+	if drm != 0:
+		text += "（DRM %d）→ %d" % [drm, int(rec.get("modified", rec.get("total", 0)))]
+	return text
+
+
+static func _supply_roll_text(rec: Dictionary) -> String:
+	var tokens := int(rec.get("tokens", 0))
+	var constanta := int(rec.get("constantaTokens", 0))
+	var main_tokens := maxi(0, tokens - constanta)
+	var text := _dice_text(rec) + " → " + _sp_text(main_tokens)
+	var dest: Variant = rec.get("destination", {})
+	if dest is Dictionary and main_tokens > 0:
+		var kind := str((dest as Dictionary).get("kind", ""))
+		if kind == "box":
+			var box := str((dest as Dictionary).get("box", ""))
+			text += " · " + str(BOX_LABELS.get(box, box))
+		elif kind == "hex":
+			text += " · " + str((dest as Dictionary).get("hex", ""))
+	if constanta > 0:
+		text += " + Constanta Box %dT" % constanta
+	return text
+
+
+static func _replacement_roll_text(rec: Dictionary) -> String:
+	var result: Dictionary = rec.get("result", {}) if rec.get("result") is Dictionary else {}
+	var parts: Array = []
+	var pax := int(result.get("pax", 0))
+	if pax > 0:
+		parts.append("Pax×%d" % pax)
+	var eq: Variant = result.get("eq", [])
+	if eq is Array and not (eq as Array).is_empty():
+		var eq_parts: Array = []
+		for value: Variant in (eq as Array):
+			eq_parts.append(str(int(value)))
+		parts.append("Eq(%s)" % ",".join(eq_parts))
+	var air := int(result.get("air", 0))
+	if air > 0:
+		parts.append("Air×%d" % air)
+	var alert := int(result.get("alert", 0))
+	if alert > 0:
+		parts.append("Alert×%d" % alert)
+	var special := int(result.get("special", 0))
+	if special > 0:
+		var targets := int(rec.get("specialTargets", 0))
+		if targets <= 0:
+			parts.append("特殊重建（无适用目标）")
+		else:
+			parts.append("特殊重建×%d" % special)
+	if parts.is_empty():
+		parts.append("无结果")
+	return _dice_text(rec) + " → " + "、".join(parts)
 
 
 static func _optional_block_tooltip(block: Dictionary) -> String:
