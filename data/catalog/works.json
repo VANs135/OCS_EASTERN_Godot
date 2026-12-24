@@ -459,14 +459,12 @@
           "turns": "28",
           "maps": "F 图",
           "kind": "战役",
-          "status": "playable",
+          "status": "locked",
           "modes": [
             "solo"
           ],
-          "entry": "scene",
-          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/01-rite-of-passage/scenario.json",
-          "note": "可从目录进入共享对局场景：固定先手由轴心选、苏军范围初设与轴心/苏军逐项布设、全阶段推进与 VP 台账终局；补给/补员印表首回合跳过、Saved Pax 入池；增援到达按 Playbook 01 增援表结算（轴心陆军到达落 11 集团军 HQ 卸车格或地图边缘补给源，苏军地面落 Novorossiysk Box/Temryuk/Taman，到达飞机 Active 落处于追溯补给的本方基地，撤编/替换、Odessa Holding Box 的 157 Rifle Div 释放标记与 Pax 入池；苏军控制港口可作为补给源）。22 Inf Div 五档掷骰释放、14 Oct 被攻击/炮击即释放与 Odessa 盒 3.6c 完整激活/撤离流程仍待接。"
+          "note": "核心流程已装配（固定先手、范围/逐项初设、全阶段推进、终局 VP、增援到达结算与 Odessa 盒释放标记），但 01 苏军未激活、22 Inf Div 五档掷骰释放与受击/炮击即释放、Odessa Holding Box 3.6c 完整激活/撤离尚未接入，暂不开放入口。"
         },
         {
           "scenarioId": "02-tiger-by-the-tail",
@@ -477,14 +475,12 @@
           "turns": "20",
           "maps": "F 图",
           "kind": "战役",
-          "status": "playable",
+          "status": "locked",
           "modes": [
             "solo"
           ],
-          "entry": "scene",
-          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/02-tiger-by-the-tail/scenario.json",
-          "note": "可从目录进入共享对局场景：轴心战斗群范围初设、苏军 F10.04 两格内布设（排除 F12.03）、任意苏军空军基地与前后手选择、全阶段推进与 VP 台账终局；补给/补员印表首回合跳过、Saved Pax 入池；增援到达按 Playbook 02 增援表结算（轴心/苏军到达落点、到达飞机 Active 落点、Novorossiysk Box 的常规/秘密海军运输掷骰、盒内释放标记与 Pax 入池；苏军控制港口可作为补给源）。02 Massive Assault / Seaborne Assault Marker / Sea Cap / rail_cap 与 Odessa/Constanta 盒仍待接。"
+          "note": "核心流程已装配（轴心战斗群范围初设、苏军 F10.04 两格内布设排除 F12.03、任意苏军空军基地、全阶段推进、终局 VP 与增援到达结算），但 02 Massive Assault、Seaborne Assault Marker、Sea Cap 与 rail_cap、Odessa/Constanta 盒尚未接入，暂不开放入口。"
         },
         {
           "scenarioId": "03-eviction-notice",
