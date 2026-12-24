@@ -1446,6 +1446,11 @@ static func _turn_end_advance(expect: Callable) -> void:
 			and int(dumps04.get(BoardC.dump_id_off_map("soviet", "novorossiysk"), {}).get("tokens", 0)) == 12
 			and not on_map_marker_left and not box_marker_left,
 			"克里米亚 04 固定初设补给落地：轴心 F18.08 5SP、苏军 F10.04 5SP 与 Novorossiysk Box 3SP")
+		var init_hogs: Dictionary = sgame.record.state.get("hedgehogs", {})
+		expect.call(int(init_hogs.get("10.03", {}).get("level", 0)) == 4
+			and int(init_hogs.get("11.05", {}).get("level", 0)) == 4
+			and str(init_hogs.get("10.03", {}).get("side", "")) == "neutral",
+			"克里米亚 04 初设 Hedgehog 标记同步进入通规 hedgehogs 工事状态")
 		var axis_at_dump := {}
 		var soviet_at_dump := {}
 		for raw_uid: Variant in sgame.record.state.units:
@@ -1544,9 +1549,11 @@ static func _turn_end_advance(expect: Callable) -> void:
 			and int(late.get("turn", 0)) == 10,
 			"回合收尾 · 克里米亚 04 第 10 回合结束未占领两城判苏军胜利并保留回合号")
 		var opt_cfg: Dictionary = sgame.runtime.get("optionalReinforcements", {})
-		expect.call(str(opt_cfg.get("axis", {}).get("groundHex", "")) == "F18.08"
+		expect.call(str(opt_cfg.get("axis", {}).get("groundHqRef", "")) == "Ge HQ 11 Army"
+			and str(opt_cfg.get("axis", {}).get("supplyHqRef", "")) == "Ge HQ 11 Army"
+			and not opt_cfg.get("axis", {}).has("groundHex")
 			and str(opt_cfg.get("soviet", {}).get("groundBox", "")) == "novorossiysk",
-			"克里米亚 04 可选增援进场配置来自 runtime.json")
+			"克里米亚 04 可选增援进场配置来自 runtime.json（按 11 集团军 HQ 动态定位）")
 		var sov_reinf: Dictionary = base04.duplicate(true)
 		sov_reinf["kind"] = "playing"
 		sov_reinf["cursor"] = Phase.player_turn_start("soviet")
@@ -1593,12 +1600,16 @@ static func _turn_end_advance(expect: Callable) -> void:
 			if raw_marker is Dictionary and str(raw_marker.get("ref", "")) == "Hedgehog 1" \
 					and str(raw_marker.get("hex", "")) == "10.04":
 				hog_added = true
+		var sov_ctx: Dictionary = CrimeaMatch._standard_context(sov_reinf, "soviet", sgame)
+		var sov_fort_at_1004: int = int(sov_ctx.fortLevel.call("10.04"))
 		expect.call(sov_set1.ok and int(sov_reinf.optionalReinforcementSets) == 1
 			and (sov_reinf.optionalChosen.soviet as Array) == [1]
 			and sov_box_opt.size() == 6 and sov_box_refs.has("Sov Light Cruiser")
 			and sov_box_refs.has("Sov 156 Rifle Div")
-			and sov_air_opt.size() == 3 and sov_air_bases_ok and hog_added,
-			"克里米亚 04 苏军套件1：地面/舰船进 Novorossiysk Box、3 架飞机活跃入本方基地、F10.04 加 Level-1 Hog")
+			and sov_air_opt.size() == 3 and sov_air_bases_ok and hog_added
+			and int(sov_reinf.hedgehogs.get("10.04", {}).get("level", 0)) == 1
+			and sov_fort_at_1004 == 1,
+			"克里米亚 04 苏军套件1：地面/舰船进 Novorossiysk Box、3 架飞机活跃入本方基地、F10.04 Level-1 Hog 接入工事状态")
 		var sov_dup: Dictionary = CrimeaMatch.apply(sov_reinf, "soviet",
 			{"type": "choose-optional-reinforcement", "set": 1}, sgame)
 		expect.call(not sov_dup.ok and sov_dup.get("errorCode") == "crimea:optional-chosen"
@@ -1697,6 +1708,65 @@ static func _turn_end_advance(expect: Callable) -> void:
 			and axis_at_1808 == 3
 			and int(axis_reinf.dumps.get(BoardC.dump_id("axis", "18.08"), {}).get("tokens", 0)) == 36,
 			"克里米亚 04 轴心套件2：指定 F18.08 基地进场、Ge 46 减 1 步、+2 SP、累计 2 套")
+		var axis_hq_moved: Dictionary = base04.duplicate(true)
+		axis_hq_moved["kind"] = "playing"
+		axis_hq_moved["cursor"] = Phase.player_turn_start("axis")
+		axis_hq_moved.cursor["phase"] = Phase.REINFORCEMENT
+		var moved_hq := false
+		for raw_uid: Variant in axis_hq_moved.units:
+			var hq_row: Dictionary = axis_hq_moved.units[raw_uid]
+			if str(hq_row.get("ref", "")) == "Ge HQ 11 Army":
+				hq_row["hex"] = "15.06"
+				hq_row["location"] = {"kind": "hex", "hex": "15.06"}
+				moved_hq = true
+		if axis_hq_moved.control is Dictionary:
+			axis_hq_moved.control["15.06"] = "axis"
+		var moved_hq_res: Dictionary = CrimeaMatch.apply(axis_hq_moved, "axis",
+			{"type": "choose-optional-reinforcement", "set": 1}, sgame)
+		var moved_optional := 0
+		var moved_all_ok := true
+		for raw_uid: Variant in axis_hq_moved.units:
+			var unit_row: Dictionary = axis_hq_moved.units[raw_uid]
+			if str(unit_row.get("group", "")) != "optional":
+				continue
+			moved_optional += 1
+			if str(unit_row.get("hex", "")) != "15.06":
+				moved_all_ok = false
+		expect.call(moved_hq and moved_hq_res.ok and moved_optional == 8 and moved_all_ok
+			and int(axis_hq_moved.dumps.get(BoardC.dump_id("axis", "15.06"), {}).get("tokens", 0)) == 8
+			and int(axis_hq_moved.dumps.get(BoardC.dump_id("axis", "18.08"), {}).get("tokens", 0)) == 20,
+			"克里米亚 04 轴心可选地面与 SP 跟随 11 集团军 HQ 当前所在格，不固定落原初设格")
+		var axis_no_hq: Dictionary = base04.duplicate(true)
+		axis_no_hq["kind"] = "playing"
+		axis_no_hq["cursor"] = Phase.player_turn_start("axis")
+		axis_no_hq.cursor["phase"] = Phase.REINFORCEMENT
+		var removed_hq := false
+		for raw_uid: Variant in axis_no_hq.units.keys():
+			if str(axis_no_hq.units[raw_uid].get("ref", "")) == "Ge HQ 11 Army":
+				axis_no_hq.units.erase(raw_uid)
+				removed_hq = true
+		var no_hq_res: Dictionary = CrimeaMatch.apply(axis_no_hq, "axis",
+			{"type": "choose-optional-reinforcement", "set": 1}, sgame)
+		var no_hq_optional := 0
+		for raw_uid: Variant in axis_no_hq.units:
+			if str(axis_no_hq.units[raw_uid].get("group", "")) == "optional":
+				no_hq_optional += 1
+		expect.call(removed_hq and not no_hq_res.ok
+			and no_hq_res.get("errorCode") == "crimea:optional-hq"
+			and no_hq_optional == 0 and int(axis_no_hq.optionalReinforcementSets) == 0
+			and int(axis_no_hq.dumps.get(BoardC.dump_id("axis", "18.08"), {}).get("tokens", 0)) == 20,
+			"克里米亚 04 11 集团军 HQ 不在场时拒绝可选增援，不静默退回 F18.08")
+		var axis_hq_held: Dictionary = base04.duplicate(true)
+		axis_hq_held["kind"] = "playing"
+		axis_hq_held["cursor"] = Phase.player_turn_start("axis")
+		axis_hq_held.cursor["phase"] = Phase.REINFORCEMENT
+		if axis_hq_held.control is Dictionary:
+			axis_hq_held.control["18.08"] = "soviet"
+		var held_hq_res: Dictionary = CrimeaMatch.apply(axis_hq_held, "axis",
+			{"type": "choose-optional-reinforcement", "set": 1}, sgame)
+		expect.call(not held_hq_res.ok and held_hq_res.get("errorCode") == "crimea:optional-hq"
+			and int(axis_hq_held.optionalReinforcementSets) == 0,
+			"克里米亚 04 HQ 所在格被敌方控制时拒绝轴心可选增援")
 
 
 static func _tfb_partisan_state(base: Dictionary) -> Dictionary:

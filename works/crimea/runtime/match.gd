@@ -47,10 +47,18 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["openingAirbases"] = {}
 	state["dumps"] = {}
 	state["openingSupply"] = {}
+	state["hedgehogs"] = {}
+	state["hedgehogLedger"] = {}
 	for piece: Dictionary in state.markers:
 		var ref := str(piece.ref)
 		if ref.begins_with("Airbase Strength "):
 			state.openingAirbases[piece.hex] = {"side": piece.side, "level": int(ref.get_slice(" ", 2))}
+		elif ref.begins_with("Hedgehog "):
+			var level := int(ref.get_slice(" ", 1))
+			var hex := MapData.normalize_hex(str(piece.hex))
+			if level > 0 and not hex.is_empty() \
+					and MapData.hex_at(game.map, hex).get("on_map", false):
+				_record_hedgehog(state, hex, level, str(piece.get("side", "neutral")))
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(row.sp)
 	_materialize_fixed_supply(state)
@@ -536,6 +544,10 @@ static func _choose_optional_reinforcement(state: Dictionary, side: String, acti
 		state.markers.append({"id": "%s:optional:%d" % [scenario_id, serial],
 			"group": "markers", "side": "neutral", "ref": ref, "hex": hex,
 			"location": {"kind": "hex", "hex": hex}, "count": 1})
+		if ref.begins_with("Hedgehog "):
+			var hog_level := int(ref.get_slice(" ", 1))
+			if hog_level > 0:
+				_record_hedgehog(state, hex, hog_level, "neutral")
 	var supply_sp := int(block.get("supply", 0))
 	var supply_hex := str(supply_plan.value)
 	if supply_sp > 0 and not supply_hex.is_empty():
@@ -587,6 +599,20 @@ static func _choose_optional_reinforcement(state: Dictionary, side: String, acti
 	return Result.success(state)
 
 
+## 初设与可选增援的 Hedgehog 标记同步为通规工事状态；同级或更低不覆盖已有更高等级。
+static func _record_hedgehog(state: Dictionary, hex: String, level: int, side: String) -> void:
+	if level <= 0:
+		return
+	var hedgehogs: Variant = state.get("hedgehogs", {})
+	if not hedgehogs is Dictionary:
+		hedgehogs = {}
+	var prev: Variant = (hedgehogs as Dictionary).get(hex, {})
+	var prev_level := int((prev as Dictionary).get("level", 0)) if prev is Dictionary else int(prev)
+	if level > prev_level:
+		(hedgehogs as Dictionary)[hex] = {"level": level, "side": side}
+	state["hedgehogs"] = hedgehogs
+
+
 static func _optional_runtime(game: Dictionary) -> Dictionary:
 	var runtime: Variant = game.get("runtime", {})
 	if not runtime is Dictionary:
@@ -633,7 +659,67 @@ static func _optional_ground_hex_ok(state: Dictionary, game: Dictionary, side: S
 	var cell := MapData.hex_at(game.map, hex)
 	if not cell.get("on_map", false) or not _in_ground_bounds(game, cell):
 		return false
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		var owner := str((control as Dictionary).get(hex, ""))
+		if not owner.is_empty() and owner != side:
+			return false
+	for raw_piece: Variant in state.get("units", {}).values():
+		if raw_piece is Dictionary:
+			var other: Dictionary = raw_piece
+			if str(other.get("side", "")) != side and str(other.get("hex", "")) == hex:
+				return false
 	return _friendly_setup(state, side, hex)
+
+
+## 专规 2.1b：轴心可选地面/SP 随第 11 集团军 HQ 当前所在格进场，不固定原初设格。
+static func _optional_hq_hex(state: Dictionary, side: String, hq_ref: String) -> Dictionary:
+	var wanted := hq_ref.strip_edges()
+	if wanted.is_empty():
+		return Result.failure("crimea:optional-hq", "缺少可选增援集团军 HQ 配置")
+	var hits: Array = []
+	for raw_id: Variant in state.get("units", {}):
+		var raw_piece: Variant = state.units[raw_id]
+		if not raw_piece is Dictionary:
+			continue
+		var unit: Dictionary = raw_piece
+		if str(unit.get("side", "")) != side or str(unit.get("ref", "")) != wanted:
+			continue
+		if unit.has("steps") and int(unit.get("steps", 0)) <= 0:
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if not hex.is_empty() and not hits.has(hex):
+			hits.append(hex)
+	if hits.is_empty():
+		return Result.failure("crimea:optional-hq", "可选增援须由在场的 %s 所在格进场" % wanted)
+	hits.sort()
+	return Result.success(str(hits[0]))
+
+
+static func _optional_destination_hex(state: Dictionary, side: String, config: Dictionary,
+		hq_key: String, hex_key: String, game: Dictionary) -> Dictionary:
+	var raw_hq := str(config.get(hq_key, "")).strip_edges()
+	if raw_hq.is_empty() and hq_key != "groundHqRef":
+		raw_hq = str(config.get("groundHqRef", "")).strip_edges()
+	if not raw_hq.is_empty():
+		var found := _optional_hq_hex(state, side, raw_hq)
+		if not found.ok:
+			return found
+		var hq_hex := str(found.value)
+		if not _optional_ground_hex_ok(state, game, side, hq_hex):
+			return Result.failure("crimea:optional-hq", "可选增援集团军 HQ 所在格不合法：%s" % hq_hex)
+		if not _detrainable_hex(game.map, hq_hex):
+			return Result.failure("crimea:optional-hq", "可选增援集团军 HQ 须位于卸车格：%s" % hq_hex)
+		if side == "axis" and int(hq_hex.get_slice(".", 0)) >= 34:
+			return Result.failure("crimea:optional-hq", "可选增援集团军 HQ 须位于德国轨距卸车格：%s" % hq_hex)
+		return Result.success(hq_hex)
+	var raw_hex := str(config.get(hex_key, "")).strip_edges()
+	if raw_hex.is_empty() and hex_key != "groundHex":
+		raw_hex = str(config.get("groundHex", "")).strip_edges()
+	var hex := MapData.normalize_hex(raw_hex)
+	if not _optional_ground_hex_ok(state, game, side, hex):
+		return Result.failure("crimea:optional-placement", "可选增援进场格不合法：%s" % hex)
+	return Result.success(hex)
 
 
 static func _plan_optional_entries(state: Dictionary, side: String, action: Dictionary, block: Dictionary,
@@ -662,17 +748,16 @@ static func _plan_optional_entries(state: Dictionary, side: String, action: Dict
 		var box := ""
 		if category != "air":
 			var raw_box := str(config.get("groundBox", "")).strip_edges()
-			hex = MapData.normalize_hex(str(config.get("groundHex", "")))
 			if not raw_box.is_empty():
 				placement = "box"
 				box = raw_box
-			elif not hex.is_empty():
-				placement = "hex"
-				if not _optional_ground_hex_ok(state, game, side, hex):
-					return Result.failure("crimea:optional-placement",
-						"可选增援进场格不合法：%s" % hex)
 			else:
-				return Result.failure("crimea:optional-placement", "缺少可选增援进场配置")
+				var destination := _optional_destination_hex(state, side, config,
+					"groundHqRef", "groundHex", game)
+				if not destination.ok:
+					return destination
+				placement = "hex"
+				hex = str(destination.value)
 		for _copy in quantity:
 			plan.append({"unitId": unit_id, "entry": entry, "profile": profile,
 				"category": category, "placement": placement, "hex": hex, "box": box})
@@ -763,11 +848,11 @@ static func _plan_optional_supply(state: Dictionary, side: String, block: Dictio
 	var amount := int(block.get("supply", 0))
 	if amount <= 0:
 		return Result.success("")
-	var raw_hex := str(config.get("supplyHex", config.get("groundHex", ""))).strip_edges()
-	var hex := MapData.normalize_hex(raw_hex)
-	if not _optional_ground_hex_ok(state, game, side, hex):
-		return Result.failure("crimea:optional-supply-hex", "可选增援补给须落在合法进场格")
-	return Result.success(hex)
+	var destination := _optional_destination_hex(state, side, config,
+		"supplyHqRef", "supplyHex", game)
+	if not destination.ok:
+		return destination
+	return Result.success(str(destination.value))
 
 
 ## 通规动作上下文：只注入作品盘面/单位定义/补给来源；动作判定全部走 L1。
