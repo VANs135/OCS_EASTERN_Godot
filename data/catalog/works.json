@@ -548,7 +548,7 @@
             "solo"
           ],
           "dataPack": "works/crimea/scenarios/06-sword-of-damocles/scenario.json",
-          "note": "归属第三冬＋克里米亚 1 月联动。合并初设已装配，等待联动对局入口。"
+          "note": "归属第三冬＋克里米亚 1 月联动（ttw-crimea / january）：合并初设 1,068 单位、120 架飞机、146 个增援块、27 回合与分图首回合天气已装配，独立入口按 linkedOnly 拒绝并指向联动设置；联动回合机与 06 专属事件待接。"
         },
         {
           "scenarioId": "07-liberation-offensive",

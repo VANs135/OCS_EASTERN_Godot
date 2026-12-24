@@ -22,7 +22,7 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 - TFB＋第三冬以 TFB §4.1 为依据。验证编队留域、补员与 SP 归属、跨组铁路扣目的地图的铁路容量、战略铁路 10 RE 及城市损失折减、RVGK Ready 转运、独立天气和各自判胜。戈梅利–基辅依据 TFB 剧本册第 26–27 页，已录入首回合、编队跨组上限、航空队任务和炮兵轰炸留域、RVGK 停用及专项计分。该开局的其他限制与时间表仍需接入盘面。
 - `prepare("tfb-ttw", "gomel-kiev", seed)` 装配 281 条地面初设、38 架图上飞机、5 架图外飞机，以及剧本专属增援和目标。印刷 A/B 格号指第三冬，C/D 格号指 TFB。图上算子随初设记录保留地图组。
 - 第三冬＋克里米亚以 Crimea v1.1 §4.1 为依据。验证 1 月开局 A–D 与 F 的独立天气、第 17 集团军留域、三师转隶、赫尔松断补、敖德萨盒停用、塞港撤运配额与额外 VP。1 月 26 日装载合并稿的 1,068 条初设单位、120 条飞机初设及 146 个增援块。9 月 26 日仍待合并初设。
-- 调用 `prepare("ttw-crimea", "january", seed)` 可读 `openingData`，内含初设、按日期索引的增援、胜负配置和转入 F 图的单位。固定格按当前封版拓扑投影。刻赤以已冻结状态开始，首回合使用预设天气。
+- 调用 `prepare("ttw-crimea", "january", seed)` 可读 `openingData`，内含初设、按日期索引的增援、胜负配置和转入 F 图的单位。`openings.json` 的 `ttw-crimea/january` 与 `tfb-ttw/gomel-kiev` 同口径登记 `scenarioId=06-sword-of-damocles`、`end=1944-04-26`、`turns=27`、`firstSide=soviet`；06 的独立剧本入口按 `linkedOnly` 返回 `crimea:linked-scenario`，不另配独立入口。固定格按当前封版拓扑投影。刻赤以已冻结状态开始，首回合使用预设天气。
 - 项目回归自动加载 `tests/cases/linked_campaign_cases.gd` 与 `tests/cases/crimea_data_cases.gd`，验证格边、分区天气及 1 月开局数据的装配。`data-loaded` 表示数据装配成功，联动回合机还有待接入。
 
 ## 正式开局验收

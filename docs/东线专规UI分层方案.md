@@ -591,3 +591,10 @@ UiView.modules.<module_id>:
   - 顺带修正：`works/tfb/view/match_ui.gd` 战前炮击「加入炮兵」按钮的 lambda 自引用 `add_button`（GDScript 自初始化不可见）导致该脚本编译失败，已拆成先声明再赋值。
   - 用例与验证：新增 `tests/cases/crimea_0102_cases.gd`（54 项：runtime 参数、01/02 VP 台账与三档、BB 受损/击沉、范围布设拒绝超距与落位、01/02 初设→先手→终局链路、05/07 runtime 与 07 开局补给）；`tests/cases/eastern_trial_plugins_cases.gd` 增 `_crimea_ground` 3 项覆盖地面布设行；定向回归 12 个模块 1125/1125 通过；七道门禁全部通过。
   - 诚实遗留：01/02 增援到达块（`Catalog.arrivals_for`，含 `entries=[]` 的 `release_from_box` / `naval_transport_roll_secret` 事件块）尚未结算，`_complete_phase` 在增援阶段仍以 `crimea:arrivals-open` 阻断（02 第 1 回合苏军增援阶段即阻断，01 自第 4 回合起阻断），故 01/02 仍保持 `locked`；01 苏军未激活规则、02 Massive Assault / Seaborne Assault Marker / Sea Cap / rail_cap、Odessa/Constanta 盒、06 联动入口与 1 月联动实盘仍待接；02 开局 33.08/45.10/46.10 等格归属来自 `HexControl.seed` 最近单位推导，是否需 `runtime.initialControl` 显式指定待复核。
+
+- 2026-12-25：克里米亚 06「达摩克利斯之剑」联动入口契约核对（作品层 L3 + 联动数据；L1/L2 未改）：
+  - 原文依据（Playbook p10–p11，`ocr.txt` 第 1400–1560 行）：26 Jan 44 布置，用于与《第三个冬天 The Third Winter》合并（§4.1）；首回合双方不掷补给/补员表；四个 UR 旅随方面军姿态；胜负沿第三冬并加「苏军控制塞瓦斯托波尔两格 +2 VP」。`january-link.json` meta：`first_player=soviet`、`setup_order=axis`、1944-01-26→1944-04-26、27 回合。
+  - 契约核对结果：独立入口按 `linkedOnly` 拒绝（`crimea:linked-scenario`）；联动入口 `prepare("ttw-crimea", "january", seed)` 可装配 1,068 地面单位（全部投影到封版 `worldHex`）、120 架飞机、257 标记、121 死堆、146 个增援块（26 个日期）、7 条转隶、27 回合、三档终局（净分 -99..6 轴心 / 7..11 平 / 12..99 苏军，突死 -2/16）；首回合分图天气 A–D 封冻禁飞、F 封冻正常飞行且刻赤冰面冻结；`crimea_victory(ttwVP, 塞港两格控制数)` 仅在双格同时控制时 +2 VP。
+  - 数据包与目录：`works/linked-campaigns/data/openings.json` 的 `ttw-crimea/january` 与 `tfb-ttw/gomel-kiev` 对齐，补 `scenarioId=06-sword-of-damocles`、`end=1944-04-26`、`turns=27`、`firstSide=soviet`；`data/catalog/works.json` 06 备注更新为「数据已装配、独立入口按 linkedOnly 拒绝、联动回合机与 06 专属事件待接」，06 仍 `locked` 且不配 `entry/scene`。
+  - 用例与验证：`tests/cases/linked_campaign_cases.gd` 新增 `_crimea_06_contract` 7 项；`linked_campaign_cases` 49/49、`works_catalog_cases` 31/31、`scenario_registry_cases` 73/73、`crimea_data_cases` 61/61 共 214/214 通过。
+  - 诚实遗留：联动回合驱动（跨图组动作/阶段推进、区域运力台账、06 专属事件：首回合不掷印表、UR 旅姿态、海岸方面军、塞港撤运配额、第 17 集团军留域实际拦截）尚未接入，06 保持 `locked`；9 月 26 日联动开局仍 `awaiting-verified-setup`。

@@ -7,6 +7,8 @@ const Crimea := preload("res://works/linked-campaigns/rules/third_winter_crimea.
 const OpeningRules := preload("res://works/linked-campaigns/rules/opening_rules.gd")
 const Setup := preload("res://scripts/session/linked_campaigns.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
+const JsonFile := preload("res://scripts/data/json_file.gd")
+const CrimeaOpening := preload("res://works/crimea/runtime/opening.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -18,6 +20,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
+	_crimea_06_contract(crimea.value, expect)
 	_air_missions(tfb.value.compiled, "tfb", expect)
 	_air_missions(crimea.value.compiled, "crimea", expect)
 	expect.call(not Setup.prepare("tfb-crimea", "january", 0).ok, "未经规则支持的联动拒绝装配")
@@ -126,6 +129,48 @@ static func _crimea(state: Dictionary, expect: Callable) -> void:
 	if result.ok:
 		expect.call(not Crimea.evacuate(evacuation.merged({"unitId": "sample-two"}, true),
 			result.value.ledger, func(_reason): return 1).ok, "轴撤运上限按回合累计")
+
+
+static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:
+	var opening: Dictionary = state.opening
+	expect.call(str(opening.get("scenarioId", "")) == "06-sword-of-damocles"
+		and int(opening.get("turns", 0)) == 27 and str(opening.get("end", "")) == "1944-04-26"
+		and str(opening.get("firstSide", "")) == "soviet",
+		"1 月联动设置索引登记 06 达摩克利斯之剑的回合跨度、终局日期与先手")
+	var od: Dictionary = state.openingData
+	var blocks := 0
+	for raw_date: Variant in od.arrivalsByDate:
+		blocks += (od.arrivalsByDate[raw_date] as Array).size()
+	var setup: Dictionary = od.setup
+	expect.call(setup.units.size() == 1068 and setup.air.size() == 120 and setup.markers.size() == 257
+		and od.transfers.size() == 7 and blocks == 146 and od.turnDates.size() == 27,
+		"1 月合并初设 1,068 地面 / 120 飞机 / 146 增援块 / 7 转隶 / 27 回合齐备")
+	var placed := 0
+	for raw_unit: Variant in setup.units:
+		var unit: Dictionary = raw_unit
+		if str(unit.get("worldHex", "")) != "" or str(unit.get("worldAnchor", "")) != "":
+			placed += 1
+	expect.call(placed == setup.units.size(), "1 月合并初设地面单位均投影到封版格号")
+	expect.call(int(od.objectives.terminal.get("turn", 0)) == 27
+		and od.objectives.terminal.bands.size() == 3 and od.objectives.vpSources.size() == 14,
+		"06 终局按 27 回合三档与 14 条 VP 来源结算")
+	var standalone := CrimeaOpening.prepare("06-sword-of-damocles", 7)
+	expect.call(not standalone.ok and str(standalone.get("errorCode", "")) == "crimea:linked-scenario",
+		"06 独立入口按 linkedOnly 拒绝并提示使用 1 月联动设置")
+	var catalog_read := JsonFile.read("res://data/catalog/works.json")
+	expect.call(catalog_read.ok, "作品目录可读")
+	if catalog_read.ok:
+		var crimea_entry: Dictionary = {}
+		for raw_work: Variant in (catalog_read.value.document.works as Array):
+			if str((raw_work as Dictionary).get("workId", "")) == "crimea":
+				crimea_entry = raw_work
+		var entry: Dictionary = {}
+		for raw_scenario: Variant in (crimea_entry.get("scenarios", []) as Array):
+			if str((raw_scenario as Dictionary).get("scenarioId", "")) == "06-sword-of-damocles":
+				entry = raw_scenario
+		expect.call(str(entry.get("status", "")) == "locked" and str(entry.get("entry", "")) == ""
+			and str(entry.get("scene", "")) == "",
+			"06 在作品目录保持锁定且不配置独立入口")
 
 
 static func _air_missions(compiled: Dictionary, group: String, expect: Callable) -> void:

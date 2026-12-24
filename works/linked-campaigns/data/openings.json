@@ -55,8 +55,12 @@
       "id": "january",
       "start": "1944-01-26",
       "status": "data-loaded",
+      "scenarioId": "06-sword-of-damocles",
       "source": "Crimea v1.1 §4.1; CRM 06 Playbook p10–p12 and link_ttw",
       "dataPack": "crimea-january",
+      "end": "1944-04-26",
+      "turns": 27,
+      "firstSide": "soviet",
       "crimeaStartsFrozen": true,
       "firstWeather": {
         "third-winter": {
