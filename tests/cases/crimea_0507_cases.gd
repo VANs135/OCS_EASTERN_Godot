@@ -15,6 +15,7 @@ const SeriesProjection := preload("res://works/crimea/view/series_projection.gd"
 const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
+const Airbase := preload("res://scripts/rules/series/airbase.gd")
 
 
 ## 补给网桩：只认白名单格「处于追溯补给」，用来验证 trace_within 判的是单位自身追溯状态，
@@ -37,6 +38,7 @@ static func run(ctx: Dictionary) -> void:
 	_victory_07_cases(expect)
 	_victory_05_cases(expect)
 	_open_cases(expect)
+	_air_setup_cases(expect)
 	_chain_cases(expect)
 	_naval_l3_cases(expect)
 
@@ -195,6 +197,138 @@ static func _open_cases(expect: Callable) -> void:
 		expect.call(game.runtime.has("reinforcementTables"), "%s 运行时携带印表参数" % scenario)
 		expect.call((game.record.state.get("units", {}) as Dictionary).size() > 100,
 			"%s 初设算子已上盘" % scenario)
+
+
+## 初设空军落基地：07 的 35 架、05 的 13 架 any_airbase 飞机按 §14.2a 落本方基地，双方确认后进入对局。
+static func _air_setup_cases(expect: Callable) -> void:
+	## 印刷初设架数（数据回归时钉住，避免用例跟着数据一起漂）。
+	var printed := {"07-liberation-offensive": {"soviet": 27, "axis": 8},
+		"05-cross-of-iron": {"soviet": 7, "axis": 6}}
+	for scenario: String in ["07-liberation-offensive", "05-cross-of-iron"]:
+		var opened := Match.open(scenario, 29)
+		expect.call(opened.ok, "%s 初设空军用例可开局" % scenario)
+		if not opened.ok:
+			continue
+		var game: Dictionary = opened.value
+		var total := (game.record.state.get("pendingPlacements", {}) as Dictionary).values().filter(
+			func(piece: Variant) -> bool:
+				return piece is Dictionary and str((piece as Dictionary).get("group", "")) == "air").size()
+		var expected: Dictionary = printed[scenario]
+		expect.call(total == int(expected.soviet) + int(expected.axis),
+			"%s 初设待部署飞机共 %d 架" % [scenario, int(expected.soviet) + int(expected.axis)])
+		var completed := _complete_setup(game)
+		var state: Dictionary = game.record.state
+		var aircraft: Dictionary = state.get("aircraft", {})
+		expect.call(completed and aircraft.size() == total,
+			"%s 初设 %d 架飞机全部落基地" % [scenario, total])
+		expect.call((state.get("pendingPlacements", {}) as Dictionary).is_empty(),
+			"%s 双方初设确认后无遗留待布设条目" % scenario)
+		expect.call(str(state.get("kind", "")) == "playing", "%s 双方初设确认后进入对局" % scenario)
+		var per_base := {}
+		var per_side := {}
+		var overflow := 0
+		var bases: Dictionary = state.get("openingAirbases", {})
+		for raw_id: Variant in aircraft:
+			var plane: Dictionary = aircraft[raw_id]
+			expect.call(str(plane.get("side", "")) != "" and str(plane.get("hex", "")) != "",
+				"%s 落基地的飞机带本方阵营与基地格 %s" % [scenario, str(raw_id)])
+			var side := str(plane.get("side", ""))
+			per_side[side] = int(per_side.get(side, 0)) + 1
+			var key := "%s@%s" % [side, str(plane.get("hex", ""))]
+			per_base[key] = int(per_base.get(key, 0)) + 1
+		for side: Variant in expected.keys():
+			expect.call(int(per_side.get(side, 0)) == int(expected[side]),
+				"%s %s 方落基地 %d 架" % [scenario, str(side), int(expected[side])])
+		for raw_key: Variant in per_base.keys():
+			var parts := str(raw_key).split("@")
+			var base: Dictionary = bases.get(parts[1], {})
+			var limit := Airbase.active_stack_limit(int(base.get("level", 0)), bool(base.get("airstrip", false)))
+			if int(per_base[raw_key]) > limit:
+				overflow += 1
+		expect.call(overflow == 0, "%s 各基地活跃飞机不超过 4+等级" % scenario)
+	## 真实落位飞机可走 §15.1 Air 补员恢复：受损飞机在本方增援阶段消耗 Air 结果复原。
+	var refit := Match.open("07-liberation-offensive", 31)
+	if refit.ok:
+		var rgame: Dictionary = refit.value
+		_complete_setup(rgame)
+		var rstate: Dictionary = rgame.record.state
+		var damaged := ""
+		for raw_id: Variant in (rstate.get("aircraft", {}) as Dictionary).keys():
+			if str((rstate.aircraft[raw_id] as Dictionary).get("side", "")) == "soviet":
+				damaged = str(raw_id)
+				break
+		expect.call(not damaged.is_empty(), "07 初设落位后存在苏军飞机可测 Air 补员")
+		if not damaged.is_empty():
+			rstate.aircraft[damaged]["reduced"] = true
+			rstate["replacements"] = {"soviet": {"air": 1}}
+			rstate["cursor"] = {"phase": Phase.REINFORCEMENT, "phasing": "soviet", "first": "soviet"}
+			var recovered := Match.apply(rstate, "soviet", {"type": "recover-air-unit",
+				"aircraftId": damaged}, rgame)
+			expect.call(recovered.ok, "07 初设飞机可按 §15.1 恢复受损空军单位")
+			expect.call(not bool(rstate.aircraft[damaged].get("reduced", true)),
+				"07 Air 补员把初设飞机恢复为完整状态")
+			expect.call(int(rstate.get("replacements", {}).get("soviet", {}).get("air", 1)) == 0,
+				"07 Air 补员消耗一格 Air 结果")
+
+
+## 初设全流程桩：按本方基地顺序落飞机、按候选格顺序落地面单位与初设补给，供初设用例走完双方确认。
+static func _complete_setup(game: Dictionary) -> bool:
+	var guard := 0
+	while str(game.record.state.get("kind", "")) == "setup" and guard < 3:
+		guard += 1
+		var side := str(game.record.state.get("setupSide", ""))
+		var cands := _setup_candidates(game, side)
+		for raw_id: Variant in (game.record.state.get("pendingPlacements", {}) as Dictionary).keys():
+			var piece: Dictionary = game.record.state.pendingPlacements[raw_id]
+			if str(piece.get("side", "")) != side or str(piece.get("group", "")) != "air":
+				continue
+			for hex: String in cands:
+				_setup_action(game, side, {"type": "base-opening-aircraft",
+					"unitId": str(raw_id), "hex": hex})
+				if not (game.record.state.get("pendingPlacements", {}) as Dictionary).has(raw_id):
+					break
+		for raw_id: Variant in (game.record.state.get("pendingPlacements", {}) as Dictionary).keys():
+			var piece: Dictionary = game.record.state.pendingPlacements[raw_id]
+			if str(piece.get("side", "")) != side or str(piece.get("group", "")) == "air":
+				continue
+			for hex: String in cands:
+				_setup_action(game, side, {"type": "place-opening-unit",
+					"unitId": str(raw_id), "hex": hex})
+				if not (game.record.state.get("pendingPlacements", {}) as Dictionary).has(raw_id):
+					break
+		var spends := 0
+		while int(game.record.state.get("openingSupply", {}).get(side, 0)) > 0 and spends < 8:
+			spends += 1
+			var left := int(game.record.state.openingSupply.get(side, 0))
+			for hex: String in cands:
+				_setup_action(game, side, {"type": "place-opening-supply", "hex": hex, "sp": left})
+				if int(game.record.state.openingSupply.get(side, 0)) < left:
+					break
+		_setup_action(game, side, {"type": "confirm-setup"})
+	return str(game.record.state.get("kind", "")) != "setup"
+
+
+static func _setup_action(game: Dictionary, side: String, action: Dictionary) -> void:
+	var res := Match.apply(game.record.state, side, action, game)
+	if res.ok:
+		game.record.state = res.value
+
+
+## 初设候选格：先本方空军基地，再按地图顺序补其余可占据格（含范围布设锚点附近）。
+static func _setup_candidates(game: Dictionary, side: String) -> Array:
+	var out: Array = []
+	var bases: Dictionary = game.record.state.get("openingAirbases", {})
+	for raw_hex: Variant in bases.keys():
+		if str((bases[raw_hex] as Dictionary).get("side", "")) == side:
+			out.append(str(raw_hex))
+	for raw_hex: Variant in (game.map.get("hexes", {}) as Dictionary).keys():
+		var site: Dictionary = game.map.hexes[raw_hex]
+		if not site.get("on_map", false) or str(site.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+			continue
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if not out.has(hex):
+			out.append(hex)
+	return out
 
 
 ## 回合推进链路：07 第 2 回合固定先手窗口、终局按剧本数据分档结算。
