@@ -5,6 +5,8 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const Result := preload("res://scripts/core/result.gd")
 const Map := preload("res://works/linked-campaigns/data/board.gd")
 const PATH := "res://works/crimea/data/source/january-link.json"
+const VALUES_PATH := "res://works/linked-campaigns/data/january_unit_values.json"
+const CONTROL_PATH := "res://works/linked-campaigns/data/january_initial_control.json"
 
 
 static func load_january(board: Dictionary, date: String) -> Dictionary:
@@ -16,6 +18,19 @@ static func load_january(board: Dictionary, date: String) -> Dictionary:
 			or not data.get("arrivals") is Array or not data.get("turnDates") is Array \
 			or data.turnDates.is_empty() or data.turnDates[0] != date:
 		return Result.failure("link:crimea-opening-data", "1 月联动数据库的日期或结构无效")
+	var values_read := JsonFile.read(VALUES_PATH)
+	if not values_read.ok:
+		return values_read
+	var values: Variant = values_read.value.document
+	if not values is Dictionary or not values.get("units") is Dictionary:
+		return Result.failure("link:crimea-unit-values", "1 月联动算子战斗/RE 数据表无效")
+	var control_read := JsonFile.read(CONTROL_PATH)
+	if not control_read.ok:
+		return control_read
+	var control_data: Variant = control_read.value.document
+	if not control_data is Dictionary or not control_data.get("control") is Dictionary \
+			or not ("work" in control_data) or str(control_data.work) == "":
+		return Result.failure("link:crimea-initial-control", "1 月联动初始控制表无效")
 	var names := {}
 	var units := {}
 	for piece: Dictionary in data.pieces:
@@ -23,8 +38,31 @@ static func load_january(board: Dictionary, date: String) -> Dictionary:
 		var name := str(piece.get("name", ""))
 		if id.is_empty() or name.is_empty() or units.has(id) or names.has(name):
 			return Result.failure("link:crimea-unit", "无效或重复的 1 月联动算子：%s" % name)
-		units[id] = piece
+		var row: Variant = (values.units as Dictionary).get(name)
+		if not row is Dictionary or not (row as Dictionary).has("combat") or not (row as Dictionary).has("re"):
+			return Result.failure("link:crimea-unit-values", "1 月联动缺少算子战斗/RE：%s" % name)
+		var combat_value: Variant = (row as Dictionary).combat
+		var re_value: Variant = (row as Dictionary).re
+		if typeof(combat_value) != TYPE_BOOL \
+				or not (typeof(re_value) in [TYPE_INT, TYPE_FLOAT]) or float(re_value) < 0.0:
+			return Result.failure("link:crimea-unit-values", "1 月联动算子战斗/RE 取值无效：%s" % name)
+		var normalized: Dictionary = piece.duplicate(true)
+		normalized["combat"] = bool(combat_value)
+		normalized["re"] = float(re_value)
+		units[id] = normalized
 		names[name] = id
+	var control := {}
+	for raw_hex: Variant in (control_data.control as Dictionary):
+		var printed := str(raw_hex)
+		var side := str(control_data.control[raw_hex])
+		if side not in ["axis", "soviet"]:
+			return Result.failure("link:crimea-initial-control", "1 月联动初始控制方无效：%s" % printed)
+		var world := Map.to_world(board, str(control_data.work), printed)
+		if world.is_empty() or not board.hexes.has(world) or not bool(board.hexes[world].on_map):
+			return Result.failure("link:crimea-initial-control", "联动初始控制格不在封版地图：%s" % printed)
+		control[world] = side
+	if control.is_empty():
+		return Result.failure("link:crimea-initial-control", "1 月联动初始控制表为空")
 	var setup := {}
 	for field: String in data.setup:
 		var response := _resolve(data.setup[field], names, board)
@@ -41,8 +79,8 @@ static func load_january(board: Dictionary, date: String) -> Dictionary:
 			by_date[arrival_date] = []
 		by_date[arrival_date].append(response.value)
 	return Result.success({"meta": data.meta, "setup": setup, "unitDefinitions": units,
-		"turnDates": data.turnDates, "arrivalsByDate": by_date, "objectives": data.objectives,
-		"transfers": data.transfers})
+		"initialHexControl": control, "turnDates": data.turnDates,
+		"arrivalsByDate": by_date, "objectives": data.objectives, "transfers": data.transfers})
 
 
 static func _resolve(value: Variant, names: Dictionary, board: Dictionary) -> Dictionary:

@@ -10,6 +10,7 @@ const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const CrimeaOpening := preload("res://works/crimea/runtime/opening.gd")
 const JanuaryCampaign := preload("res://works/linked-campaigns/runtime/january_campaign.gd")
+const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 
 
@@ -447,6 +448,320 @@ static func _crimea_06_runtime(state: Dictionary, expect: Callable) -> void:
 			and str(g.outcome.winner) == "soviet" and int(g.outcome.vp) == 16
 			and str(g.victory.winner) == "soviet" and int(g.victory.vp) == 16,
 			"06 终局后 finalize_victory 被拒绝且不改写 victory/outcome")
+	_crimea_06_vp_ledger(state, expect)
+
+
+static func _crimea_06_vp_ledger(state: Dictionary, expect: Callable) -> void:
+	var started := JanuaryCampaign.build(state)
+	expect.call(started.ok, "06 VP 台账可随联动状态初始化")
+	if not started.ok:
+		return
+	var base: Dictionary = started.value
+	expect.call(base.vpLedger.sources.size() == 14 and int(base.vpLedger.start) == 2
+		and int(base.vpLedger.score) == 2 and base.ttwScoring.endCities.precredited == ["Kiev"]
+		and base.vpLedger.entries.size() == 1 and str(base.vpLedger.entries[0].source) == "start_tally",
+		"06 VP 台账载入 14 条来源、5.0 起始 2 VP 且预记基辅")
+	var board: Dictionary = base.board
+	var kiev_world := JanuaryVictory.city_world_hexes(board, "Kiev")
+	var odessa_world := JanuaryVictory.city_world_hexes(board, "Odessa")
+	var kiev_soviet := kiev_world.size() == 5
+	for raw_hex: Variant in kiev_world:
+		if str(base.hexControl.get(str(raw_hex), "")) != "soviet":
+			kiev_soviet = false
+	var odessa_axis := odessa_world.size() == 3
+	for raw_hex: Variant in odessa_world:
+		if str(base.hexControl.get(str(raw_hex), "")) != "axis":
+			odessa_axis = false
+	expect.call(base.hexControl.size() == 211 and kiev_soviet and odessa_axis,
+		"06 初始控制继承第三冬 02 的 211 格（基辅五格苏军、敖德萨三格轴心）")
+	var inferred_formation := ""
+	var noted_formation := ""
+	var built_su_re := -1.0
+	var built_mortar_combat := false
+	var built_truck_combat := true
+	var built_hq_combat := true
+	var built_fleet_combat := true
+	var built_naval_rgt_combat := false
+	var built_crm_re := -1.0
+	for raw_unit: Variant in base.units.values():
+		var unit_row: Dictionary = raw_unit
+		match str(unit_row.get("ref", "")):
+			"Sov 5.Gd Tk 20 Gd Tk Bde":
+				inferred_formation = str(unit_row.get("formation", ""))
+			"Sov 23.Tk 3 Tk Bde":
+				noted_formation = str(unit_row.get("formation", ""))
+			"Sov 23.Tk 1443 SU Bn":
+				built_su_re = float(unit_row.get("currentRe", -1.0))
+			"Sov 23.Tk 457 Mort Rgt":
+				built_mortar_combat = bool(unit_row.get("combat", false))
+			"Sov 23.Tk Truck":
+				built_truck_combat = bool(unit_row.get("combat", true))
+			"Ge HQ 4 Luftflotte":
+				built_hq_combat = bool(unit_row.get("combat", true))
+			"Sov Black Sea Naval Unit":
+				built_fleet_combat = bool(unit_row.get("combat", true))
+			"Ge KM Sevastopol Naval Rgt":
+				built_naval_rgt_combat = bool(unit_row.get("combat", false))
+			"Sov 267 Rifle Div":
+				built_crm_re = float(unit_row.get("currentRe", -1.0))
+	expect.call(inferred_formation == "5.Gd Tk" and noted_formation == "23 Tank Corps",
+		"06 初设编队同时支持注记与 ref 前缀补全（无编队注记的坦克/机械化军仍可计边缘 RE）")
+	expect.call(built_su_re == 0.5 and built_mortar_combat and not built_truck_combat
+		and not built_hq_combat and not built_fleet_combat and built_naval_rgt_combat and built_crm_re == 2.0,
+		"06 初设战斗分类与 RE 按开场包/源 profile 落地（卡车非战斗、迫击炮/HQ/海军团为战斗单位、SU 营 0.5 RE）")
+	var line_rule: Dictionary = base.ttwScoring.dnieprLine
+	var span := JanuaryVictory.dnieper_span(board, str(line_rule.from), str(line_rule.to))
+	var span_hex := ""
+	for raw: Variant in span:
+		span_hex = str(raw)
+		break
+	var near_span := ""
+	for raw: Variant in (board.neighbors.get(span_hex, []) as Array):
+		if not span.has(str(raw)):
+			near_span = str(raw)
+			break
+	var d34_world := Map.to_world(board, "third-winter", "D34.29")
+	expect.call(span.size() == 55 and d34_world != "" and span.has(d34_world) and near_span != "",
+		"06 第聂伯河基辅—第聂伯罗彼得罗夫斯克段 55 格与第三冬原生 span 一致")
+	var on_span: Dictionary = JanuaryCampaign.build(state).value
+	on_span["units"] = {"t:on_span": {"side": "axis", "combat": true, "hex": d34_world}}
+	on_span["date"] = "1944-02-01"
+	var on_span_settled := JanuaryCampaign.settle_soviet_cleanup(on_span)
+	var on_span_keys: Array = []
+	for raw: Variant in on_span.vpLedger.entries:
+		on_span_keys.append(str((raw as Dictionary).get("key", "")))
+	expect.call(on_span_settled.ok and int(on_span.vpLedger.score) == 2
+		and not ("dniepr-line-1944-02-01" in on_span_keys),
+		"06 位于河段格内的轴心战斗单位不触发第聂伯河邻格 −1 VP")
+	var timed: Dictionary = JanuaryCampaign.build(state).value
+	timed["units"] = {"t:dniepr": {"id": "t:dniepr", "side": "axis", "combat": true, "hex": near_span}}
+	timed["date"] = "1944-01-29"
+	JanuaryVictory.settle_cleanup(timed)
+	expect.call(int(timed.vpLedger.score) == 2, "06 非 2 月 1 日清整不结算时点 VP")
+	timed["date"] = "1944-02-01"
+	var ended := JanuaryCampaign.end_player_turn(timed)
+	expect.call(ended.ok and str(timed.activeSide) == "axis" and int(timed.vpLedger.score) == 1
+		and int(timed.victoryInputs.thirdWinterVp) == 1,
+		"06 苏方回合末自动结算第聂伯河邻格 −1 VP 并推进到轴心方")
+	var entries: Array = []
+	for raw: Variant in timed.vpLedger.entries:
+		entries.append(str((raw as Dictionary).get("key", "")))
+	var twice := JanuaryCampaign.settle_soviet_cleanup(timed)
+	expect.call(twice.ok and int(timed.vpLedger.score) == 1
+		and entries.count("dniepr-line-1944-02-01") == 1,
+		"06 第聂伯河时点来源只记一次")
+	var nik_rule: Dictionary = base.ttwScoring.nikopol
+	var nikopol := Map.to_world(board, "third-winter", str(nik_rule.hex))
+	var reach := JanuaryVictory.dnieper_reach(board)
+	var south: Array = []
+	for raw_hex: Variant in (board.hexes as Dictionary):
+		var hex := str(raw_hex)
+		if hex != nikopol and JanuaryVictory.south_of(board, reach, hex) \
+				and JanuaryVictory.distance(board, hex, nikopol, int(nik_rule.radius)) >= 0:
+			south.append(hex)
+	expect.call(nikopol != "" and south.size() >= 10,
+		"06 尼科波尔以南 5 格内至少有 10 个可占格")
+	if south.size() >= 10:
+		var nine := {"t:nik": {"side": "axis", "combat": true, "hex": nikopol}}
+		for index in 9:
+			nine["t:s:%d" % index] = {"side": "axis", "combat": true, "hex": str(south[index])}
+		var ten := nine.duplicate(true)
+		ten["t:s:9"] = {"side": "axis", "combat": true, "hex": str(south[9])}
+		expect.call(not JanuaryVictory.nikopol_held(board, nine, nik_rule)
+			and JanuaryVictory.nikopol_held(board, ten, nik_rule),
+			"06 尼科波尔须另占 10 个第聂伯河以南、5 格内格才 −1 VP")
+		var combined: Dictionary = JanuaryCampaign.build(state).value
+		combined["date"] = "1944-02-01"
+		var units: Dictionary = ten.duplicate(true)
+		units["t:dniepr"] = {"side": "axis", "combat": true, "hex": near_span}
+		combined["units"] = units
+		var settled := JanuaryCampaign.settle_soviet_cleanup(combined)
+		expect.call(settled.ok and int(combined.vpLedger.score) == 0
+			and not bool(combined.over) and int(combined.victory.vp) == 0,
+			"06 2 月 1 日苏军清整同时结算第聂伯河与尼科波尔两条 −1 VP")
+	var edges: Dictionary = JanuaryCampaign.build(state).value
+	edges["units"] = {}
+	edges["date"] = "1944-02-01"
+	var rule_a: Dictionary = edges.ttwScoring.mapEdge[0]
+	var a_hexes: Array = []
+	for raw_hex: Variant in (rule_a.hexes as Array).slice(0, 4):
+		a_hexes.append(Map.to_world(board, "third-winter", str(raw_hex)))
+	var bad_army := {"t:army": {"side": "soviet", "combat": true, "formation": "1st Tank Army HQ",
+		"currentRe": 4.0, "hex": str(a_hexes[0])}}
+	expect.call(a_hexes.size() == 4 and not a_hexes.has("")
+		and JanuaryVictory.corps_re_on_edge(board, bad_army, rule_a) == 0.0,
+		"06 地图边缘 RE 只认同一个坦克/机械化军，不含坦克集团军级单位")
+	var mixed_format := {
+		"t:mix1": {"side": "soviet", "combat": true, "formation": "5.Gd Tk", "currentRe": 2.0, "hex": str(a_hexes[0])},
+		"t:mix2": {"side": "soviet", "combat": true, "formation": "5 Gd Tank Corps", "currentRe": 2.0, "hex": str(a_hexes[1])}}
+	expect.call(JanuaryVictory.corps_re_on_edge(board, mixed_format, rule_a) == 4.0,
+		"06 同一军的注记写法与 ref 缩写归一后合并 RE")
+	for index in 3:
+		edges.units["t:a:%d" % index] = {"side": "soviet", "combat": true,
+			"formation": "23 Tank Corps", "currentRe": 1.0, "hex": str(a_hexes[index])}
+	JanuaryCampaign.settle_soviet_cleanup(edges)
+	expect.call(int(edges.vpLedger.score) == 2, "06 地图边缘军级 RE 不足 4 不计分")
+	edges.units["t:a:3"] = {"side": "soviet", "combat": true,
+		"formation": "23 Tank Corps", "currentRe": 1.0, "hex": str(a_hexes[3])}
+	JanuaryCampaign.settle_soviet_cleanup(edges)
+	expect.call(int(edges.vpLedger.score) == 4, "06 同军边缘合计 4 RE 记 A1.18–A1.35 +2 VP")
+	var rule_c: Dictionary = edges.ttwScoring.mapEdge[1]
+	var c_hexes: Array = []
+	for raw_hex: Variant in (rule_c.hexes as Array).slice(0, 4):
+		c_hexes.append(Map.to_world(board, "third-winter", str(raw_hex)))
+	for index in 4:
+		edges.units["t:c:%d" % index] = {"side": "soviet", "combat": true,
+			"formation": "4 Gd Mech Corps", "currentRe": 1.0, "hex": str(c_hexes[index])}
+	JanuaryCampaign.settle_soviet_cleanup(edges)
+	expect.call(c_hexes.size() == 4 and not c_hexes.has("")
+		and int(edges.vpLedger.score) == 6,
+		"06 机械化军占 C13.01–C19.01 边缘 4 RE 记 +2 VP")
+	var edge_keys: Array = []
+	for raw: Variant in edges.vpLedger.entries:
+		edge_keys.append(str((raw as Dictionary).get("key", "")))
+	JanuaryCampaign.settle_soviet_cleanup(edges)
+	expect.call(int(edges.vpLedger.score) == 6 and edge_keys.count("map-edge-a") == 1
+		and edge_keys.count("map-edge-c") == 1,
+		"06 两条地图边缘来源各只记一次")
+
+	var actual_edges: Dictionary = JanuaryCampaign.build(state).value
+	actual_edges["units"] = {}
+	actual_edges["date"] = "1944-02-01"
+	var edge_refs := ["Sov 23.Tk 3 Tk Bde", "Sov 23.Tk 135 Tk Bde",
+		"Sov 23.Tk 56 Mot Inf Bde", "Sov 23.Tk 1443 SU Bn"]
+	var actual_placed := true
+	for index in edge_refs.size():
+		var ids: Array = base.unitsByRef.get(str(edge_refs[index]), [])
+		var unit_id := str(ids[0]) if ids.size() == 1 else ""
+		if unit_id == "" or not base.units.has(unit_id):
+			actual_placed = false
+			continue
+		var copy: Dictionary = (base.units[unit_id] as Dictionary).duplicate(true)
+		copy["hex"] = str(a_hexes[index])
+		actual_edges.units["t:real:%d" % index] = copy
+	var truck_ids: Array = base.unitsByRef.get("Sov 23.Tk Truck", [])
+	var truck_placed := false
+	if truck_ids.size() == 1 and base.units.has(str(truck_ids[0])):
+		var truck_copy: Dictionary = (base.units[str(truck_ids[0])] as Dictionary).duplicate(true)
+		truck_copy["hex"] = str(a_hexes[0])
+		actual_edges.units["t:real:truck"] = truck_copy
+		truck_placed = true
+	JanuaryCampaign.settle_soviet_cleanup(actual_edges)
+	expect.call(actual_placed and truck_placed and int(actual_edges.vpLedger.score) == 2,
+		"06 初设 23 坦克军三旅+SU 营 3.5 RE（含卡车不计）不足 4 RE，地图边缘不计分")
+	var mortar_ids: Array = base.unitsByRef.get("Sov 23.Tk 457 Mort Rgt", [])
+	var mortar_placed := false
+	if mortar_ids.size() == 1 and base.units.has(str(mortar_ids[0])):
+		var mortar_copy: Dictionary = (base.units[str(mortar_ids[0])] as Dictionary).duplicate(true)
+		mortar_copy["hex"] = str(a_hexes[3])
+		actual_edges.units["t:real:mortar"] = mortar_copy
+		mortar_placed = true
+	JanuaryCampaign.settle_soviet_cleanup(actual_edges)
+	expect.call(mortar_placed and int(actual_edges.vpLedger.score) == 4,
+		"06 23 坦克军增补 457 迫击炮团后战斗 RE 4.5 达 4 阈值，地图边缘记 +2 VP")
+
+	var cities_game: Dictionary = JanuaryCampaign.build(state).value
+	cities_game["turn"] = 27
+	var city_names := ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]
+	for city: String in city_names:
+		for raw_hex: Variant in JanuaryVictory.city_world_hexes(board, city):
+			JanuaryCampaign.set_hex_control(cities_game, str(raw_hex), "soviet")
+	for printed: String in Sword.SEVASTOPOL_HEXES:
+		JanuaryCampaign.set_hex_control_printed(cities_game, "crimea", printed, "soviet")
+	var final := JanuaryCampaign.finalize_victory(cities_game)
+	expect.call(int(cities_game.vpLedger.score) == 10 and int(cities_game.victoryInputs.thirdWinterVp) == 10
+		and int(cities_game.victoryInputs.sevastopolHexes) == 2
+		and int(final.vp) == 12 and str(final.winner) == "soviet" and int(final.sevastopolVP) == 2
+		and bool(cities_game.over),
+		"06 终局五城含预记基辅合计 10 VP，塞瓦斯托波尔双格 +2 达 12 VP 苏军胜")
+	var city_keys: Array = []
+	for raw: Variant in cities_game.vpLedger.entries:
+		city_keys.append(str((raw as Dictionary).get("key", "")))
+	expect.call("city-Odessa" in city_keys and "city-Uman" in city_keys and "city-Vinnitsa" in city_keys
+		and "city-Tarnopol" in city_keys and "city-Sevastopol" in city_keys
+		and not ("city-Kiev" in city_keys) and not ("city-adjustment-Kiev" in city_keys),
+		"06 五城与塞瓦斯托波尔逐项入账，预记基辅守住不重复记")
+
+	var held_default: Dictionary = JanuaryCampaign.build(state).value
+	held_default["turn"] = 27
+	var held_final := JanuaryCampaign.finalize_victory(held_default)
+	var held_keys: Array = []
+	for raw: Variant in held_default.vpLedger.entries:
+		held_keys.append(str((raw as Dictionary).get("key", "")))
+	expect.call(int(held_default.vpLedger.score) == 2 and int(held_final.vp) == 2
+		and not ("city-adjustment-Kiev" in held_keys) and not ("city-Kiev" in held_keys),
+		"06 初始控制下基辅始终由苏军控制，终局保留预记 2 VP 不扣回不重复记")
+
+	var lost: Dictionary = JanuaryCampaign.build(state).value
+	lost["turn"] = 27
+	for raw_hex: Variant in JanuaryVictory.city_world_hexes(board, "Kiev"):
+		JanuaryCampaign.set_hex_control(lost, str(raw_hex), "axis")
+	var lost_final := JanuaryCampaign.finalize_victory(lost)
+	var lost_entries: Array = []
+	for raw: Variant in lost.vpLedger.entries:
+		lost_entries.append(str((raw as Dictionary).get("source", "")))
+	expect.call(int(lost.vpLedger.score) == 0 and int(lost.victoryInputs.thirdWinterVp) == 0
+		and int(lost_final.vp) == 0 and str(lost_final.winner) == "axis"
+		and str(lost_final.reason) == "final" and "control_city_adjustment" in lost_entries,
+		"06 预记基辅终局失守扣回 2 VP，净分 0 判轴心胜")
+
+	var partial: Dictionary = JanuaryCampaign.build(state).value
+	partial["turn"] = 27
+	for raw_hex: Variant in JanuaryVictory.city_world_hexes(board, "Kiev"):
+		JanuaryCampaign.set_hex_control(partial, str(raw_hex), "soviet")
+	var odessa_hexes := JanuaryVictory.city_world_hexes(board, "Odessa")
+	JanuaryCampaign.set_hex_control(partial, str(odessa_hexes[0]), "soviet")
+	JanuaryCampaign.set_hex_control(partial, str(odessa_hexes[1]), "soviet")
+	for raw_hex: Variant in JanuaryVictory.city_world_hexes(board, "Uman"):
+		JanuaryCampaign.set_hex_control(partial, str(raw_hex), "soviet")
+	var partial_final := JanuaryCampaign.finalize_victory(partial)
+	var partial_keys: Array = []
+	for raw: Variant in partial.vpLedger.entries:
+		partial_keys.append(str((raw as Dictionary).get("key", "")))
+	expect.call(int(partial.vpLedger.score) == 4 and "city-Uman" in partial_keys
+		and not ("city-Odessa" in partial_keys) and int(partial_final.vp) == 4,
+		"06 多格城市须全部控制才记分，单格乌曼完整控制 +2 VP")
+
+	var events: Dictionary = JanuaryCampaign.build(state).value
+	var hq1 := JanuaryCampaign.record_hq_loss(events, "hq_eliminated", "axis-hq-1")
+	var hq2 := JanuaryCampaign.record_hq_loss(events, "hq_eliminated", "axis-hq-2")
+	var ag1 := JanuaryCampaign.record_hq_loss(events, "ag_south_hq_destroyed", "ag-hq-1")
+	var ag2 := JanuaryCampaign.record_hq_loss(events, "ag_south_hq_destroyed", "ag-hq-2")
+	var rumania := JanuaryCampaign.record_rumania_surrender(events)
+	var repeat_ru := JanuaryCampaign.record_rumania_surrender(events)
+	var optional := JanuaryCampaign.record_optional_deployment(events, "optional_58_pz_corps")
+	var repeat_opt := JanuaryCampaign.record_optional_deployment(events, "optional_58_pz_corps")
+	expect.call(hq1.ok and hq1.value.credited and int(hq1.value.points) == 1
+		and hq2.ok and ag1.ok and int(ag1.value.points) == 2 and ag2.ok
+		and rumania.ok and rumania.value.credited and not bool(repeat_ru.value.credited)
+		and optional.ok and optional.value.credited and not bool(repeat_opt.value.credited)
+		and int(events.vpLedger.score) == 12 and int(events.victoryInputs.thirdWinterVp) == 12,
+		"06 HQ 歼灭/AG South 摧毁逐次计分，罗马尼亚投降与 58 装甲军各一次共 12 VP")
+	var invalid_opt := JanuaryCampaign.record_optional_deployment(events, "unknown-option")
+	var invalid_hq := JanuaryCampaign.record_hq_loss(events, "bad-kind", "x")
+	var invalid_control := JanuaryCampaign.set_hex_control(events, "not-a-hex", "soviet")
+	expect.call(not invalid_opt.ok and str(invalid_opt.get("errorCode", "")) == "link:06-vp-source"
+		and not invalid_hq.ok and not invalid_control.ok
+		and int(events.vpLedger.score) == 12,
+		"06 未知 VP 来源或非法控制格拒绝且不改写台账")
+
+	var sudden: Dictionary = JanuaryCampaign.build(state).value
+	JanuaryCampaign.record_optional_deployment(sudden, "optional_58_pz_corps")
+	JanuaryCampaign.record_rumania_surrender(sudden)
+	JanuaryCampaign.record_hq_loss(sudden, "ag_south_hq_destroyed", "ag-1")
+	JanuaryCampaign.record_hq_loss(sudden, "ag_south_hq_destroyed", "ag-2")
+	for index in 5:
+		JanuaryCampaign.record_hq_loss(sudden, "hq_eliminated", "hq-%d" % index)
+	var before_auto := bool(sudden.over)
+	var final_hq := JanuaryCampaign.record_hq_loss(sudden, "hq_eliminated", "hq-auto")
+	expect.call(not before_auto and int(sudden.outcome.get("vp", 0)) == 16
+		and str(sudden.outcome.winner) == "soviet" and str(sudden.outcome.reason) == "auto"
+		and final_hq.ok,
+		"06 台账累计到 16 VP 触发 5.0b 苏军突然死亡")
+	var post_over := JanuaryCampaign.record_hq_loss(sudden, "hq_eliminated", "hq-late")
+	expect.call(not post_over.ok and str(post_over.get("errorCode", "")) == "link:06-over"
+		and int(sudden.vpLedger.score) == 16 and int(sudden.victory.vp) == 16,
+		"06 终局后台账入口拒绝继续记分")
 
 
 static func _air_missions(compiled: Dictionary, group: String, expect: Callable) -> void:

@@ -552,7 +552,7 @@
             "solo"
           ],
           "dataPack": "works/crimea/scenarios/06-sword-of-damocles/scenario.json",
-          "note": "归属第三冬＋克里米亚 1 月联动（ttw-crimea / january）：合并初设 1,068 单位、120 架飞机、146 个增援块、27 回合与分图首回合天气已装配，独立入口按 linkedOnly 拒绝并指向联动设置；联动回合机后端（january_campaign.gd）与 06 专属事件（sword_of_damocles.gd：UR 三旅随行旅、首回合禁补员/补给骰、突围返回回合轨、塞港 +2 VP/5.0b 终局）已接入并通过 27 回合确定性用例；实盘动作/UI 接线与独立入口仍待接。"
+          "note": "归属第三冬＋克里米亚 1 月联动（ttw-crimea / january）：合并初设 1,068 单位、120 架飞机、146 个增援块、27 回合与分图首回合天气已装配，独立入口按 linkedOnly 拒绝并指向联动设置；联动回合机后端（january_campaign.gd）、06 专属事件（sword_of_damocles.gd：UR 三旅随行旅、首回合禁补员/补给骰、突围返回回合轨、塞港 +2 VP/5.0b 终局）与第三冬 5.0a 14 条 VP 来源台账（january_victory.gd：起始 2 VP/预记基辅、第聂伯河/尼科波尔定时、边缘军级 RE、终局五城与塞港、投降/HQ/可选 58 装甲军）已接入并通过 27 回合确定性用例；实盘动作/UI 接线与可玩入口仍待接。"
         },
         {
           "scenarioId": "07-liberation-offensive",

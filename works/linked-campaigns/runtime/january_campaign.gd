@@ -5,6 +5,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Map := preload("res://works/linked-campaigns/data/board.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
+const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 
 const CAMPAIGN_ID := "ttw-crimea/january"
 
@@ -85,7 +86,16 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["dueReturns"] = []
 	game["pendingReturns"] = []
 	game["turnArrivals"] = {}
-	var start_vp := int(od.objectives.get("vp", {}).get("start", 0))
+	var scoring: Dictionary = od.get("ttwScoring", {}) if od.get("ttwScoring") is Dictionary else {}
+	if scoring.is_empty():
+		return Result.failure("link:06-scoring", "06 缺少第三冬 5.0a 计分配置")
+	game["ttwScoring"] = scoring.duplicate(true)
+	if not od.get("initialHexControl") is Dictionary or (od.initialHexControl as Dictionary).is_empty():
+		return Result.failure("link:06-control", "06 缺少第三冬初始控制格")
+	game["hexControl"] = (od.initialHexControl as Dictionary).duplicate(true)
+	var ledger := JanuaryVictory.initial(od.objectives, game["ttwScoring"])
+	game["vpLedger"] = ledger
+	var start_vp := int(ledger.get("score", 0))
 	game["victoryInputs"] = {"thirdWinterVp": start_vp, "sevastopolHexes": 0}
 	game["victory"] = {"vp": start_vp, "sevastopolVP": 0, "winner": "", "reason": "pending"}
 	_begin_game_turn(game)
@@ -132,6 +142,64 @@ static func _printed_at(row: Dictionary) -> String:
 	return str(row.get("hex", ""))
 
 
+static func _formation_from_note(row: Dictionary) -> String:
+	var note := str(row.get("note", ""))
+	var marker := "编队:"
+	var at := note.find(marker)
+	if at < 0:
+		return ""
+	var value := note.substr(at + marker.length()).strip_edges()
+	var stop := value.find("；")
+	if stop >= 0:
+		value = value.substr(0, stop).strip_edges()
+	return value
+
+
+## 初设行没有「编队:」时，从 `Sov <军号>.Tk 3 Tk Bde` / `Sov 5 Gd Tk 20 Gd Tk Bde`
+## 这类带下属分队号的 ref 前缀补出军级编队；独立旅/团（Tk Bde、Tk Bn 后无分队号）不算军。
+static func _formation_from_ref(ref: String) -> String:
+	var parts := ref.split(" ", false)
+	if parts.size() < 3 or parts[0] != "Sov":
+		return ""
+	var number := ""
+	var guards := false
+	var kind := ""
+	var index := 1
+	var first := parts[1]
+	var dot := first.find(".")
+	if dot > 0:
+		number = first.substr(0, dot)
+		var tail := first.substr(dot + 1).to_lower()
+		if tail == "gd":
+			guards = true
+			if index + 1 >= parts.size():
+				return ""
+			index += 1
+			kind = parts[index].to_lower()
+		else:
+			kind = tail
+	else:
+		if not first.is_valid_int():
+			return ""
+		number = first
+		index += 1
+		if index < parts.size() and parts[index].to_lower() == "gd":
+			guards = true
+			index += 1
+		if index >= parts.size():
+			return ""
+		kind = parts[index].to_lower()
+	if number == "" or kind not in ["tk", "tank", "mech"]:
+		return ""
+	if index + 1 >= parts.size():
+		return ""
+	var next := parts[index + 1]
+	if not next.is_valid_int() and next.to_lower() != "corps":
+		return ""
+	var label := "Tk" if kind in ["tk", "tank"] else "Mech"
+	return "%s.Gd %s" % [number, label] if guards else "%s.%s" % [number, label]
+
+
 static func _build_units(rows: Array, definitions: Dictionary) -> Dictionary:
 	var units := {}
 	var by_ref := {}
@@ -142,9 +210,16 @@ static func _build_units(rows: Array, definitions: Dictionary) -> Dictionary:
 		var unit_id := str(row.get("unitId", ""))
 		var definition: Dictionary = definitions.get(unit_id, {}) if definitions.get(unit_id) is Dictionary else {}
 		var piece := row.duplicate(true)
+		var current_re := float(definition.get("re", 0.0))
+		var formation := _formation_from_note(row)
+		if formation == "":
+			formation = _formation_from_ref(str(row.get("ref", "")))
 		piece.merge({"id": id, "unitId": unit_id, "definitionId": unit_id, "ref": ref,
 			"side": _side_of(row), "hex": str(row.get("worldHex", row.get("worldAnchor", ""))),
-			"group": "units", "hasProfile": definition.get("profile") is Dictionary}, true)
+			"group": "units", "hasProfile": definition.get("profile") is Dictionary,
+			"combat": bool(definition.get("combat", false)),
+			"formation": formation,
+			"currentRe": current_re, "printedRe": float(row.get("printedRe", current_re))}, true)
 		units[id] = piece
 		if not by_ref.has(ref):
 			by_ref[ref] = []
@@ -447,13 +522,93 @@ static func destroy_ur_stack(game: Dictionary, ur_ref: String, rolls: Array) -> 
 	return Result.success({"returns": returned.value.returns, "scheduled": scheduled})
 
 
-## 设置胜负输入：third_winter_vp 为第三冬战役净分（含 5.0 start），sevastopolHexes 为苏军控制的塞瓦斯托波尔城市格数。
+## 更新一格控制权（最后经过/占据该格的战斗单位方）；终局五城判定读取 game.hexControl。
+static func set_hex_control(game: Dictionary, world_hex: String, side: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:06-over", "对局已结束")
+	if side not in ["soviet", "axis"]:
+		return Result.failure("link:06-control", "控制方只能是 soviet 或 axis")
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	if world_hex == "" or not hexes.has(world_hex):
+		return Result.failure("link:06-control", "控制格不在 06 合并地图上：%s" % world_hex)
+	var control: Dictionary = game.get("hexControl", {}) if game.get("hexControl") is Dictionary else {}
+	if str(control.get(world_hex, "")) == side:
+		return Result.success({"hex": world_hex, "side": side, "changed": false})
+	control[world_hex] = side
+	game["hexControl"] = control
+	_log(game, "hex-control", {"hex": world_hex, "side": side})
+	return Result.success({"hex": world_hex, "side": side, "changed": true})
+
+
+static func set_hex_control_printed(game: Dictionary, work: String, printed_hex: String, side: String) -> Dictionary:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var world := Map.to_world(board, work, printed_hex)
+	if world == "":
+		return Result.failure("link:06-control", "印刷格号不在 06 合并地图上：%s %s" % [work, printed_hex])
+	return set_hex_control(game, world, side)
+
+
+## 苏军玩家回合末的清整阶段记账；由 end_player_turn 在苏方回合结束时自动调用。
+static func settle_soviet_cleanup(game: Dictionary) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:06-over", "对局已结束")
+	JanuaryVictory.settle_cleanup(game)
+	_after_ledger(game)
+	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
+	return Result.success({"score": int(ledger.get("score", 0)),
+		"sevastopolHexes": int(ledger.get("sevastopolHexes", 0)),
+		"entries": (ledger.get("entries", []) as Array).size()})
+
+
+## 5.0a 可多次计分的 HQ 歼灭：kind 为 hq_eliminated（每个轴心集团军 HQ +1）或 ag_south_hq_destroyed（每个 +2）。
+static func record_hq_loss(game: Dictionary, kind: String, reference: String = "") -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:06-over", "对局已结束")
+	if kind not in ["hq_eliminated", "ag_south_hq_destroyed"]:
+		return Result.failure("link:06-vp-source", "不支持的 HQ 计分来源：%s" % kind)
+	var result := JanuaryVictory.credit(game, kind, reference)
+	_after_ledger(game)
+	return Result.success(result)
+
+
+static func record_rumania_surrender(game: Dictionary, reference: String = "") -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:06-over", "对局已结束")
+	var result := JanuaryVictory.credit(game, "rumania_surrender", reference)
+	_after_ledger(game)
+	return Result.success(result)
+
+
+## 5.0a 可选第 58 装甲军平衡补偿：部署可选军时苏军 +2（单次）。
+static func record_optional_deployment(game: Dictionary, source_type: String = "") -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:06-over", "对局已结束")
+	if not JanuaryVictory.has_source(game, source_type):
+		return Result.failure("link:06-vp-source", "06 剧本没有该可选部署 VP 来源：%s" % source_type)
+	var result := JanuaryVictory.credit(game, source_type, "")
+	_after_ledger(game)
+	return Result.success(result)
+
+
+static func _after_ledger(game: Dictionary) -> void:
+	var inputs: Dictionary = game.get("victoryInputs", {}) if game.get("victoryInputs") is Dictionary else {}
+	if bool(inputs.get("manual", false)):
+		return
+	var auto := _score(game, true)
+	game["victory"] = auto
+	if str(auto.get("winner", "")) != "":
+		_apply_outcome(game, auto)
+
+
+## 设置胜负输入（旧接口/人工覆盖）：third_winter_vp 为第三冬战役净分（含 5.0 start），
+## sevastopolHexes 为苏军控制的塞瓦斯托波尔城市格数。设置后进入 manual 模式，不再被台账自动覆盖。
 static func set_victory_inputs(game: Dictionary, third_winter_vp: int, sevastopol_hexes: int) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:06-over", "对局已结束")
 	if sevastopol_hexes < 0 or sevastopol_hexes > 2:
 		return Result.failure("link:06-victory-input", "塞瓦斯托波尔控制格数须为 0 至 2")
-	game["victoryInputs"] = {"thirdWinterVp": third_winter_vp, "sevastopolHexes": sevastopol_hexes}
+	game["victoryInputs"] = {"thirdWinterVp": third_winter_vp, "sevastopolHexes": sevastopol_hexes, "manual": true}
 	var outcome := _score(game, true)
 	game["victory"] = outcome
 	if str(outcome.get("winner", "")) != "":
@@ -464,6 +619,15 @@ static func set_victory_inputs(game: Dictionary, third_winter_vp: int, sevastopo
 static func finalize_victory(game: Dictionary) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:06-over", "对局已结束")
+	var inputs: Dictionary = game.get("victoryInputs", {}) if game.get("victoryInputs") is Dictionary else {}
+	if not bool(inputs.get("manual", false)):
+		var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+		var sevastopol_world: Array = []
+		for printed: String in Sword.SEVASTOPOL_HEXES:
+			var world := Map.to_world(board, "crimea", printed)
+			if world != "":
+				sevastopol_world.append(world)
+		JanuaryVictory.settle_end(game, sevastopol_world)
 	var outcome := _score(game, false)
 	game["victory"] = outcome
 	if str(outcome.get("winner", "")) != "":
@@ -505,6 +669,12 @@ static func end_player_turn(game: Dictionary, next_weather: Callable = Callable(
 	var second := str(game.get("secondSide", "axis"))
 	var active := str(game.get("activeSide", first))
 	if active == first:
+		if first == "soviet":
+			var settled := settle_soviet_cleanup(game)
+			if not settled.ok:
+				return settled
+			if bool(game.get("over", false)):
+				return Result.success(game)
 		game["activeSide"] = second
 		_log(game, "side-end", {"side": first, "next": second})
 		return Result.success(game)

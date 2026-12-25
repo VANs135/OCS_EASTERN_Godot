@@ -56,7 +56,7 @@ python works/crimea/data/import_database.py 'D:/war game/OCS各作数据库/OCS�
 ## 待核对和接入
 
 - 04 补给/补员印表已按辅助卡 June–July 1942 列接入并支持其余时期列查表，死亡堆的 Pax/Eq/Special 重建均已接入（含 Eq 的 AR 限制、Special 装备类目标、本阶段用不完作废与轴心追溯补给 HQ / 苏军方面军 HQ / Novorossiysk Box 落点），可选增援飞机已支持 L3 逐基地选择；1943–44 时期列的 Eq/Air/Alert 落账、补给/补员 DRM、Constraint Box 强制补给与重建限制已接入（见 05/07 条）；独立剧本 01/02 的玩家布设、先手、VP 台账终局、增援到达结算、逐回合随机事件、02 Odessa/Constanta 盒与 rail_cap 运行消耗已接入（两作已 playable 并开放目录入口，见上），图外航空里程、盒内单位出入图/盒内进攻动作与特殊算子的细项仍待补齐（02 Sea Cap 1941/1942、Massive Assault、Seaborne Assault Marker 与 01 两栖禁用已接入，见上；Odessa 3.6c 与 01 Optional Play Continuation 已接入，见上；05/07 入口与印表已接入，细项见上）。
-- 1 月联动（06）合并初设、联动回合机后端与 06 专属事件已接入（见上，`works/linked-campaigns/{rules/sword_of_damocles.gd,runtime/january_campaign.gd}`）；9 月联动仍待合并初设，06 的实盘动作/UI 与独立入口仍未开放。盒内 dump 支付已按克里米亚专规 §1.3a 接入 `_payment_sources`（盒内单位只可支取同一盒内的 dump，图上单位不得支取盒内 dump），待盒内单位出入图与盒内进攻动作接入后由该判据统一付款。
+- 1 月联动（06）合并初设、联动回合机后端、06 专属事件与第三冬 5.0a 14 条 VP 来源台账已接入（见上，`works/linked-campaigns/{rules/sword_of_damocles.gd,rules/january_victory.gd,runtime/january_campaign.gd}`）；9 月联动仍待合并初设，06 的实盘动作/UI 与独立入口仍未开放。盒内 dump 支付已按克里米亚专规 §1.3a 接入 `_payment_sources`（盒内单位只可支取同一盒内的 dump，图上单位不得支取盒内 dump），待盒内单位出入图与盒内进攻动作接入后由该判据统一付款。
 - 项目回归自动加载 tests/cases/crimea_data_cases.gd、tests/cases/crimea_rules_cases.gd、tests/cases/crimea_operations_cases.gd、tests/cases/crimea_0507_cases.gd 与 tests/cases/crimea_0102_cases.gd。
 
 术语及规则差异见 [三作专规对照](../../docs/ttw-规则资料.md)。

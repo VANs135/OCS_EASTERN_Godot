@@ -162,6 +162,11 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 			var setup := CrimeaOpening.load_january(board.value, opening.start)
 			if not setup.ok:
 				return setup
+			if opening.has("ttwScenarioId"):
+				var scoring := TtwVictory.scoring({"scenarioId": str(opening.ttwScenarioId)})
+				if scoring.is_empty():
+					return Result.failure("link:scoring", "找不到第三冬战役计分配置：%s" % str(opening.ttwScenarioId))
+				setup.value["ttwScoring"] = scoring.duplicate(true)
 			state["openingData"] = setup.value
 			state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
 		if map_id == "tfb-ttw" and opening.has("scenarioId"):

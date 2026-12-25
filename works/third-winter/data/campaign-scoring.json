@@ -42,7 +42,8 @@
           "onceKey": "map-edge-c", "hexes": ["C13.1", "C14.1", "C15.1", "C16.1", "C17.1", "C18.1", "C19.1"]}
       ],
       "endCities": {"source": "control_city_end",
-        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"]}
+        "cities": ["Kiev", "Odessa", "Uman", "Vinnitsa", "Tarnopol"],
+        "precredited": ["Kiev"]}
     },
     "03-red-thunder": {
       "mapEdge": [
