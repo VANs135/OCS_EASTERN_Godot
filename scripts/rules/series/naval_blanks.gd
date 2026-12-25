@@ -9,7 +9,6 @@ const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 const NAVAL_BLANKS := {
 	"sea-hex-definitions": "18.1c：全海域格／沿海格无定义，只有河口有说明",
 	"ship-zoc": "18/4.5a：舰船是否受敌方 ZOC 影响，OCS 18 未提",
-	"naval-facility-turn-limit": "18.3a-B：舰炮对设施是否同样受每回合一次限制未明说",
 	"naval-ground-spotter": "18.3b：舰炮对地是否豁免 OCS 10.0b 的观察员 -3 列未提",
 	"coastal-artillery-print": "18.3g：岸防火炮的印值与「岸防」类别未在通规定义",
 	"ship-aa-stacking": "18.3f：同格多舰 AA 如何叠加未说明",

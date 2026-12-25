@@ -36,8 +36,8 @@ static func _test_bombard_limits(expect: Callable) -> void:
 		"target": "groundUnit", "usedGroundBarrageThisTurn": true}).ok, "每回合对地一次")
 	var facility := Combat.can_naval_bombard({"phase": "movement", "source": "ship",
 		"target": "facility", "usedGroundBarrageThisTurn": true})
-	expect.call(facility.ok and facility.blank == "naval-facility-turn-limit",
-		"设施目标暂不套用回合限制并登记留白")
+	expect.call(not facility.ok and str(facility.get("rule", "")) == "18.3a-B",
+		"设施目标同样受每回合对地一次限制")
 
 
 ## 18.3g 岸防火炮：对舰不耗补且不得同时对地；对地按正常火炮规则。

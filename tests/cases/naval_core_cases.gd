@@ -79,8 +79,8 @@ static func _test_verdict(expect: Callable) -> void:
 		"拒绝判定保留条款与原因")
 	var blank := Verdict.reject("18.1c", "未定义", "sea-hex-definitions")
 	expect.call(blank.blank == "sea-hex-definitions", "拒绝判定保留留白 id")
-	var ok_with_blank := Verdict.accept("18.3b", "naval-facility-turn-limit")
-	expect.call(ok_with_blank.ok and ok_with_blank.blank == "naval-facility-turn-limit",
+	var ok_with_blank := Verdict.accept("18.3b", "port-ratio-ocr")
+	expect.call(ok_with_blank.ok and ok_with_blank.blank == "port-ratio-ocr",
 		"通过判定也可登记留白")
 	var converted := Verdict.to_result(blank)
 	expect.call(not converted.ok and converted.errorCode == "naval:18.1c"
@@ -92,7 +92,7 @@ static func _test_verdict(expect: Callable) -> void:
 
 ## NAVAL_BLANKS 全量保留，判定以同一 id 返回。
 static func _test_blanks(expect: Callable) -> void:
-	expect.call(Blanks.NAVAL_BLANKS.size() == 22, "留白清单保留 22 条")
+	expect.call(Blanks.NAVAL_BLANKS.size() == 21, "留白清单保留 21 条（设施回合限制已按 18.3a-B 收口）")
 	for blank_id: String in ["sea-hex-definitions", "ship-zoc", "alt-table", "blockade",
 			"port-capture-reset", "sealift-interception"]:
 		expect.call(Blanks.NAVAL_BLANKS.has(blank_id), "留白清单含 %s" % blank_id)

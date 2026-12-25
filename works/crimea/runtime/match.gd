@@ -34,6 +34,8 @@ const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
 const Victory := preload("res://works/crimea/rules/victory.gd")
 const Ports := preload("res://works/crimea/rules/ports.gd")
+const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
+const Naval := preload("res://works/crimea/rules/naval.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 
 
@@ -73,7 +75,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	_apply_setup_supply_overrides(state, game)
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
-		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
+		var normalized_unit := Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
+		state.units[id] = _with_naval_fields(normalized_unit, game.unitDefinitions[piece.unitId].profile)
 	## §13.3h：开局控制权按印刷初设的双方地面战斗单位前沿推导（可被 runtime 显式控制覆盖）。
 	## 记账格＝可卸车聚落格 + 全套港口格 + 空军基地格 + 开局环形工事格 + 剧本 VP 来源格（海防工事）；终局 VP 台账要查。
 	state["control"] = HexControl.seed(game.map, _controlling_units(state.units),
@@ -83,6 +86,11 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["breakdownTemplates"] = breakdown.templates
 	state["breakdownSerial"] = {}
 	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	state["sovietInterdictionHex"] = _first_hex_in_text(str(meta.get("soviet_interdiction_hex", "")))
+	state["axisSeaCapHalving"] = not str(meta.get("soviet_interdiction_hex", "")).is_empty()
+	state["ports"] = Ports.initial_ports(state.control, str(state.get("date", "")), meta)
+	state["beachhead"] = _initial_beachhead(meta)
+	state["seaCap"] = _sea_cap_values(state, game)
 	var railhead: Variant = meta.get("railhead", null)
 	if railhead is Dictionary:
 		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
@@ -118,6 +126,8 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 				var chosen_state: Dictionary = chosen.value
 				chosen_state["control"] = HexControl.seed(game.map, _controlling_units(chosen_state.units),
 					_tracked_control_hexes(game, chosen_state), _initial_control(game))
+				_sync_ports(chosen_state, game)
+				chosen_state["seaCap"] = _sea_cap_values(chosen_state, game)
 			return chosen
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	if str(state.kind) != "playing":
@@ -150,10 +160,49 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 			_standard_context(state, side, game))
 		if not planned.ok:
 			return planned
+		var move_path: Variant = planned.value.get("path", []) if planned.value is Dictionary else []
 		ActionSupport.apply_patch_to_work(state, planned.value.patch)
+		var mover: Variant = (state.get("units", {}) as Dictionary).get(str(action.get("unitId", "")), {})
+		_check_beachhead_capture(state, move_path if move_path is Array else [], mover if mover is Dictionary else {})
 		return Result.success(state)
+	if action.type == "place-beachhead" or action.type == "remove-beachhead" or action.type == "relocate-beachhead":
+		return _apply_beachhead(state, side, action, game)
+	if action.type == "naval-move":
+		var naval_refusal := _naval_move_refusal(state, side, action, game)
+		if naval_refusal != "":
+			return Result.failure("crimea:naval-move", naval_refusal)
+	if action.type == "port-work":
+		var port_hex := MapData.normalize_hex(str(action.get("hex", action.get("target", ""))))
+		var operation := str(action.get("operation", ""))
+		if operation == "reduce":
+			var reduce_refusal := Ports.reduce_refusal({})
+			return Result.failure("crimea:port-reduction", str(reduce_refusal.get("message", "禁止自愿降低港口容量")))
+		if operation == "repair":
+			var repair_refusal: Variant = Ports.repair_refusal({
+				"era": Ports.era_of(str(state.get("date", ""))), "hex": port_hex,
+			})
+			if repair_refusal is Dictionary:
+				return Result.failure("crimea:sevastopol-repair",
+					str((repair_refusal as Dictionary).get("message", "该港不可修理")))
+	if action.type == "port-capture":
+		var captured := StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
+		if captured.ok:
+			var capture_hex := MapData.normalize_hex(str(action.get("hex", action.get("target", ""))))
+			var new_control := str(action.get("control", action.get("side", side)))
+			if capture_hex != "" and new_control != "":
+				var control_now: Variant = state.get("control", {})
+				if not control_now is Dictionary:
+					control_now = {}
+				(control_now as Dictionary)[capture_hex] = new_control
+				state["control"] = control_now
+				_sync_ports(state, game)
+				_check_beachhead_capture(state)
+		return captured
 	if StandardPhaseActions.handles(str(action.type)):
-		return StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
+		var handled := StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
+		if handled.ok:
+			_check_beachhead_capture(state)
+		return handled
 	if action.type == "complete-phase":
 		if phase == Phase.MOVEMENT:
 			var finished := Movement.finish(state, side)
@@ -404,7 +453,9 @@ static func _claim_detrainable(state: Dictionary, game: Dictionary, unit: Dictio
 	var side := str(unit.get("side", ""))
 	if side not in ["axis", "soviet"]:
 		return
+	## §3.5b：滩头格被敌方地面战斗单位进入即被占，须由苏军选择移位或移除（与追踪格控制权分开）。
 	var key := MapData.normalize_hex(hex)
+	_check_beachhead_capture(state, [key], unit)
 	var control: Variant = state.get("control", {})
 	if not control is Dictionary:
 		control = {}
@@ -1225,6 +1276,8 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		var unit := _supply_unit(game, id, piece)
 		var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
 		return StandardProfiles.unit(unit, def)
+	_sync_ports(state, game)
+	state["seaCap"] = _sea_cap_values(state, game)
 	var state_for_actions := StandardContext.combat_state(state, normalize)
 	var network_cache := {}
 	var payment_sources := func(unit: Dictionary, _amount: int = 1, _purpose: String = "combat") -> Array:
@@ -1295,6 +1348,12 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			var row: Variant = hh.get(_hex, 0)
 			return int((row as Dictionary).get("level", 0)) if row is Dictionary else int(row),
 		"normalizeHex": func(raw: String) -> String: return MapData.normalize_hex(raw),
+		"portAt": func(hex: String) -> Dictionary: return _beachhead_port(state, hex),
+		"enemyZocAt": func(hex: String, who: String) -> bool: return _port_enemy_zoc(state, game, hex, who),
+		"zocNegatedAt": func(hex: String, who: String) -> bool: return _port_zoc_negated(state, game, hex, who),
+		"seaCap": state.get("seaCap", {}),
+		"seaFactsAt": func(hex: String) -> Dictionary: return _sea_facts_at(game, state, side, hex),
+		"coastalHexAt": func(hex: String) -> bool: return _is_coastal_hex(game, hex),
 		"canAct": func(unit: Dictionary) -> bool:
 			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(
 				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
@@ -1307,6 +1366,457 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"combatModifier": func(setup: Dictionary) -> Variant:
 			return _combat_modifier(state, side, game, setup),
 	}
+
+
+## §3.5c/e：苏军舰船与海军运输归一为通规海军单位（保留作品层专有字段）。
+static func _with_naval_fields(unit: Dictionary, profile: Dictionary) -> Dictionary:
+	var out: Dictionary = unit.duplicate(true)
+	var ptype := str(profile.get("type", ""))
+	if ptype in ["BB", "CL", "Fleet"]:
+		out["kind"] = "naval"
+		out["navalKind"] = "ship"
+		out["shipType"] = ptype
+		out["speedClass"] = "fast"
+		out["combat"] = false
+		out["attackCapable"] = false
+		if ptype == "Fleet" or str(profile.get("name", "")).to_lower().contains("black sea"):
+			out["blackSeaShip"] = true
+	elif ptype == "Transport" and str(profile.get("name", "")).to_lower().contains("naval"):
+		var front: Dictionary = profile.get("front", {}) if profile.get("front") is Dictionary else {}
+		var cap := str(front.get("transport", "2")).strip_edges()
+		out["kind"] = "landingCraft"
+		out["navalKind"] = "landingCraft"
+		out["transportForm"] = "landingCraft"
+		out["points"] = float(cap) if cap.is_valid_float() else 2.0
+		out["navalSpeed"] = 20.0
+		out["navalTransport"] = true
+		out["shipType"] = "Naval Transport"
+		out["combat"] = false
+		out["attackCapable"] = false
+	return out
+
+
+static func _initial_beachhead(meta: Dictionary) -> Dictionary:
+	var marker := str(meta.get("beachhead_marker", ""))
+	if marker == "":
+		return {}
+	var hex := _first_hex_in_text(marker)
+	if hex != "" and marker.to_lower().contains("deployed"):
+		return {"side": "soviet", "status": "deployed", "hex": hex,
+			"placedTurn": 0, "removedTurn": 0}
+	return {"side": "soviet", "status": "ready", "hex": "",
+		"placedTurn": 0, "removedTurn": 0}
+
+
+static func _first_hex_in_text(text: String) -> String:
+	var regex := RegEx.new()
+	if regex.compile("F?(\\d{1,2}\\.\\d{2})") != OK:
+		return ""
+	var found := regex.search(text)
+	if found == null:
+		return ""
+	return MapData.normalize_hex(found.get_string(1))
+
+
+static func _sync_ports(state: Dictionary, game: Dictionary) -> void:
+	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	var control: Variant = state.get("control", {})
+	var control_map: Dictionary = control if control is Dictionary else {}
+	var ports: Variant = state.get("ports", {})
+	if not ports is Dictionary or (ports as Dictionary).is_empty():
+		state["ports"] = Ports.initial_ports(control_map, str(state.get("date", "")), meta)
+	else:
+		state["ports"] = Ports.synced_ports(ports as Dictionary, control_map)
+
+
+## Playbook 07：三项苏军条件逐项减半轴心 Sea Cap（只在该剧本数据给出封锁格时启用）。
+static func _sea_cap_halving_facts(state: Dictionary, game: Dictionary) -> Dictionary:
+	var facts := {"artilleryInRange": false, "hqCoastal": false, "interdiction": false}
+	if MapData.normalize_hex(str(state.get("sovietInterdictionHex", ""))) == "9.06":
+		facts["interdiction"] = true
+	var hq_hex := _hq56_hex(state)
+	if hq_hex != "" and _is_coastal_hex(game, hq_hex) \
+			and _hex_distance(game.map, hq_hex, "10.04") <= 7:
+		facts["hqCoastal"] = true
+	var definitions := _standard_definitions(game)
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("mode", "combat")) != "combat":
+			continue
+		if str(unit.get("navalKind", "")) != "" or str(unit.get("carriedBy", "")) != "" \
+				or str(unit.get("kind", "")) in ["naval", "landingCraft", "dukw", "lst", "aircraft", "plane"]:
+			continue
+		var def: Dictionary = definitions.get(str(unit.get("definitionId", unit.get("unitId", ""))), {})
+		var type_text := str(def.get("type", "")).to_lower()
+		var label_text := (type_text + " " + str(def.get("name", "")).to_lower() + " "
+			+ str(unit.get("ref", "")).to_lower() + " " + str(unit.get("name", "")).to_lower())
+		if label_text.contains("katy") or label_text.contains("mortar") or label_text.contains("mtr"):
+			continue
+		var factors: Dictionary = def.get("factors", {}) if def.get("factors") is Dictionary else {}
+		var face: Dictionary = factors.get("combat", {}) if factors.get("combat") is Dictionary else {}
+		if float(face.get("barrage", 0.0)) <= 0.0:
+			continue
+		var range_hexes := int(face.get("range", 0))
+		if range_hexes <= 0:
+			continue
+		var unit_hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if unit_hex != "" and _hex_distance(game.map, unit_hex, "10.04") <= range_hexes:
+			facts["artilleryInRange"] = true
+			break
+	return facts
+
+
+static func _hq56_hex(state: Dictionary) -> String:
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "soviet":
+			continue
+		var label := (str(unit.get("ref", "")) + " " + str(unit.get("name", ""))).to_lower()
+		if label.contains("56") and label.contains("coastal"):
+			return MapData.normalize_hex(str(unit.get("hex", "")))
+	return ""
+
+
+static func _sea_cap_values(state: Dictionary, game: Dictionary) -> Dictionary:
+	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	var halve_axis := bool(state.get("axisSeaCapHalving", false))
+	return SeaCap.values(meta, str(state.get("date", "")),
+		_sea_cap_halving_facts(state, game), halve_axis)
+
+
+## §3.5b：滩头视为 1 SP LST 港（18.4f）；仅作为港口回调，不写入 state.ports。
+static func _beachhead_port(state: Dictionary, hex: String) -> Dictionary:
+	var beach: Variant = state.get("beachhead", null)
+	if not beach is Dictionary:
+		return {}
+	var row: Dictionary = beach
+	if str(row.get("status", "")) != "deployed":
+		return {}
+	if MapData.normalize_hex(str(row.get("hex", ""))) != MapData.normalize_hex(hex):
+		return {}
+	return {"hex": MapData.normalize_hex(hex), "lstPort": true, "control": str(row.get("side", "soviet")),
+		"active": true, "region": "black-sea", "printedCapacitySp": 1.0, "hits": 0,
+		"bombardable": false, "isBeachhead": true}
+
+
+static func _is_water_cell(cell: Dictionary) -> bool:
+	if cell.is_empty() or cell.get("on_map", false) != true:
+		return false
+	var terrain := str(cell.get("terrain", ""))
+	var blocked := str(cell.get("blocked_kind", ""))
+	if terrain in ["Blocked", "Kerch Strait"]:
+		return blocked in ["sea", "kerch_strait", "sea_box"]
+	return blocked == "sea"
+
+
+static func _is_coastal_hex(game: Dictionary, hex: String) -> bool:
+	var normalized := MapData.normalize_hex(hex)
+	var cell := MapData.hex_at(game.map, normalized)
+	if not cell.get("on_map", false) or _is_water_cell(cell):
+		return false
+	if str(cell.get("terrain", "")) in ["Sivash", "Spit"]:
+		return false
+	for raw: Variant in MapData.neighbors_at(game.map, normalized):
+		if _is_water_cell(MapData.hex_at(game.map, str(raw))):
+			return true
+	return false
+
+
+## §1.1a：亚速海＝刻赤海峡以北、不含锡瓦什湖的水域（专规 1.1a）；从捷姆留克港外水域
+## 沿水格连通扩展并以刻赤海峡为屏障，避免将黑海（如安纳帕 F55.03 外海 F54.03）误判为亚速海。
+static func _azov_water_hexes(game: Dictionary) -> Dictionary:
+	if game.has("_azovWaterHexes") and game["_azovWaterHexes"] is Dictionary:
+		return game["_azovWaterHexes"]
+	var out := {}
+	var map: Dictionary = game.get("map", {}) if game.get("map") is Dictionary else {}
+	var neighbors: Dictionary = map.get("neighbors", {}) if map.get("neighbors") is Dictionary else {}
+	var queue: Array = []
+	var seed_hexes: Array = neighbors.get("55.09", []) if neighbors.get("55.09", []) is Array else []
+	for raw: Variant in seed_hexes:
+		var nxt := MapData.normalize_hex(str(raw))
+		var cell := MapData.hex_at(map, nxt)
+		if _is_water_cell(cell) and not _is_kerch_strait_cell(cell) and not out.has(nxt):
+			out[nxt] = true
+			queue.append(nxt)
+	while not queue.is_empty():
+		var cur := str(queue.pop_back())
+		var around: Array = neighbors.get(cur, []) if neighbors.get(cur, []) is Array else []
+		for raw: Variant in around:
+			var nxt := MapData.normalize_hex(str(raw))
+			if out.has(nxt):
+				continue
+			var cell := MapData.hex_at(map, nxt)
+			if _is_water_cell(cell) and not _is_kerch_strait_cell(cell):
+				out[nxt] = true
+				queue.append(nxt)
+	game["_azovWaterHexes"] = out
+	return out
+
+
+static func _is_kerch_strait_cell(cell: Dictionary) -> bool:
+	if cell.is_empty():
+		return false
+	return str(cell.get("blocked_kind", "")) == "kerch_strait" \
+		or str(cell.get("terrain", "")) == "Kerch Strait"
+
+
+static func _is_azov_hex(game: Dictionary, hex: String) -> bool:
+	return _azov_water_hexes(game).has(MapData.normalize_hex(hex))
+
+
+## §3.5b/3.5c：滩头合法落点——苏军控制、海岸格、56 沿海集团军 HQ 十格内、非亚速海、
+## 海峡未结冰且无敌方地面战斗单位占据；部署与捕获移位共用同一判据。
+static func _beachhead_hex_legal(state: Dictionary, game: Dictionary, side: String, hex: String) -> bool:
+	var normalized := MapData.normalize_hex(hex)
+	if normalized == "" or side != "soviet":
+		return false
+	if Ports.era_of(str(state.get("date", ""))) != "1943-44":
+		return false
+	var control: Variant = state.get("control", {})
+	if not control is Dictionary or str((control as Dictionary).get(normalized, "")) != side:
+		return false
+	if not _is_coastal_hex(game, normalized):
+		return false
+	var hq_hex := _hq56_hex(state)
+	if hq_hex == "" or _hex_distance(game.map, normalized, hq_hex) > 10:
+		return false
+	if Ports.AZOV_PORTS.has(normalized) or _is_azov_hex(game, normalized):
+		return false
+	if _strait_frozen(game):
+		return false
+	if _enemy_ground_combat_at(state, side, normalized):
+		return false
+	return true
+
+
+static func _is_ground_combat(unit: Dictionary) -> bool:
+	if str(unit.get("carriedBy", "")) != "":
+		return false
+	if str(unit.get("navalKind", "")) != "" or str(unit.get("kind", "")) in ["naval", "landingCraft", "dukw", "lst", "aircraft", "plane"]:
+		return false
+	return bool(unit.get("combat", false))
+
+
+static func _enemy_ground_combat_at(state: Dictionary, side: String, hex: String) -> bool:
+	var target := MapData.normalize_hex(hex)
+	var enemy := "axis" if side == "soviet" else "soviet"
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != enemy or not _is_ground_combat(unit):
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) == target:
+			return true
+	return false
+
+
+## §3.5b：滩头部署格被敌方地面战斗单位进入（或经过）即被占，进入被占待选状态。
+## 由苏军选择 relocate-beachhead（移至另一合法格）或 remove-beachhead（移除并计 9 回合）。
+static func _check_beachhead_capture(state: Dictionary, path: Array = [], mover: Dictionary = {}) -> void:
+	var beach: Variant = state.get("beachhead", null)
+	if not beach is Dictionary:
+		return
+	var row: Dictionary = beach
+	if str(row.get("status", "")) != "deployed":
+		return
+	var hex := MapData.normalize_hex(str(row.get("hex", "")))
+	if hex == "":
+		return
+	var side := str(row.get("side", "soviet"))
+	var captured := _enemy_ground_combat_at(state, side, hex)
+	if not captured and not path.is_empty() and not mover.is_empty() \
+			and _is_ground_combat(mover) and str(mover.get("side", "")) != side:
+		for raw_hex: Variant in path:
+			if MapData.normalize_hex(str(raw_hex)) == hex:
+				captured = true
+				break
+	if not captured:
+		return
+	row["status"] = "displaced"
+	row["displacedFrom"] = hex
+	row["displacedTurn"] = int(state.get("turn", 1))
+	state["beachhead"] = row
+
+
+## §4.5a：港口是否处于敌方 ZOC（敌地面战斗单位在港口格或相邻格）。
+static func _port_enemy_zoc(state: Dictionary, game: Dictionary, hex: String, side: String) -> bool:
+	if side not in ["axis", "soviet"]:
+		return false
+	var enemy := "soviet" if side == "axis" else "axis"
+	var zone: Array = [MapData.normalize_hex(hex)]
+	for raw: Variant in MapData.neighbors_at(game.map, hex):
+		zone.append(MapData.normalize_hex(str(raw)))
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != enemy or not _is_ground_combat(unit):
+			continue
+		if zone.has(MapData.normalize_hex(str(unit.get("hex", "")))):
+			return true
+	return false
+
+
+## §4.5a：同格友军地面战斗单位抵消敌方 ZOC。
+static func _port_zoc_negated(state: Dictionary, game: Dictionary, hex: String, side: String) -> bool:
+	var target := MapData.normalize_hex(hex)
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != side or not _is_ground_combat(unit):
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) == target:
+			return true
+	return false
+
+
+## §3.5f + 18.1c：海域/沿海事实。舰船可在友方港口、滩头与三处通道进入沿海格。
+static func _sea_facts_at(game: Dictionary, state: Dictionary, side: String, hex: String) -> Dictionary:
+	var normalized := MapData.normalize_hex(hex)
+	var cell := MapData.hex_at(game.map, normalized)
+	if cell.is_empty() or not cell.get("on_map", false):
+		return {}
+	var water := _is_water_cell(cell)
+	var coastal := _is_coastal_hex(game, normalized)
+	var all_sea := water
+	if coastal:
+		var beach: Variant = state.get("beachhead", null)
+		if beach is Dictionary and str((beach as Dictionary).get("status", "")) == "deployed" \
+				and MapData.normalize_hex(str((beach as Dictionary).get("hex", ""))) == normalized \
+				and str((beach as Dictionary).get("side", "")) == side:
+			all_sea = true
+		var ports: Variant = state.get("ports", {})
+		if ports is Dictionary and (ports as Dictionary).get(normalized) is Dictionary:
+			var port: Dictionary = (ports as Dictionary)[normalized]
+			if str(port.get("control", "")) == side and port.get("active", false) == true:
+				all_sea = true
+		if Naval.COASTAL_PASSAGES.has(normalized):
+			all_sea = true
+	var terrains: Array = cell.get("terrains_present", []) if cell.get("terrains_present") is Array else []
+	if terrains.is_empty():
+		terrains = [str(cell.get("terrain", "Open"))]
+	return {"terrain": "Sea" if water else str(cell.get("terrain", "Open")),
+		"isAllSeaHex": all_sea, "isCoastalHex": coastal, "riverMouth": false,
+		"terrainsPresent": terrains}
+
+
+## §3.5c：战列舰、轻巡洋舰与黑海舰船不得进入亚速海。
+static func _naval_move_refusal(state: Dictionary, _side: String, action: Dictionary, game: Dictionary) -> String:
+	var unit: Variant = (state.get("units", {}) as Dictionary).get(str(action.get("unitId", "")), {})
+	if not unit is Dictionary or str((unit as Dictionary).get("navalKind", "")) != "ship":
+		return ""
+	var ship: Dictionary = unit
+	var forbidden: bool = str(ship.get("shipType", "")) in ["BB", "CL"] \
+		or ship.get("blackSeaShip", false) == true \
+		or str(ship.get("ref", "")).contains("Black Sea") or str(ship.get("name", "")).contains("Black Sea")
+	if not forbidden:
+		return ""
+	var raw_path: Variant = action.get("path", action.get("hexes", []))
+	var path: Array = raw_path if raw_path is Array else []
+	if path.is_empty():
+		var one := str(action.get("hex", action.get("target", action.get("location", ""))))
+		if one != "":
+			path = [one]
+	for raw: Variant in path:
+		var dest := MapData.normalize_hex(str(raw))
+		if dest == "":
+			continue
+		if Ports.AZOV_PORTS.has(dest) or _is_azov_hex(game, dest):
+			return "战列舰、轻巡洋舰与黑海舰船不得进入亚速海"
+	return ""
+
+
+static func _strait_frozen(game: Dictionary) -> bool:
+	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	var text := str(meta.get("kerch_strait", "")).to_lower()
+	return text.contains("frozen") or text.contains("ice")
+
+
+static func _beachhead_facts(state: Dictionary, game: Dictionary, side: String, hex: String) -> Dictionary:
+	var beach: Variant = state.get("beachhead", {})
+	var row: Dictionary = beach if beach is Dictionary else {}
+	var hq_hex := _hq56_hex(state)
+	var distance := 9999
+	if hq_hex != "":
+		distance = _hex_distance(game.map, hex, hq_hex)
+	var control: Variant = state.get("control", {})
+	var owner := str((control as Dictionary).get(hex, "")) if control is Dictionary else ""
+	var phase_value := ""
+	var cursor: Variant = state.get("cursor", {})
+	if cursor is Dictionary:
+		phase_value = str((cursor as Dictionary).get("phase", ""))
+	if phase_value == "":
+		phase_value = str(state.get("phase", ""))
+	return {
+		"side": side, "phase": phase_value, "era": Ports.era_of(str(state.get("date", ""))),
+		"turn": int(state.get("turn", 1)), "readyTurn": int(row.get("readyTurn", 0)),
+		"friendlyCoast": owner == side and _is_coastal_hex(game, hex),
+		"distanceToCoastalFront": distance,
+		"inAzov": Ports.AZOV_PORTS.has(hex) or _is_azov_hex(game, hex),
+		"inFrozenStrait": _strait_frozen(game),
+	}
+
+
+## §3.5b：苏军在增援阶段于沿海方面军十格内友方海岸格部署滩头标记；被占时可选择移至另一合法格或移除。
+static func _apply_beachhead(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var raw_beach: Variant = state.get("beachhead", {})
+	if not raw_beach is Dictionary or (raw_beach as Dictionary).is_empty():
+		return Result.failure("crimea:beachhead", "本剧本没有滩头标记")
+	var beach: Dictionary = raw_beach
+	var kind := str(action.type)
+	if side != str(beach.get("side", "soviet")):
+		return Result.failure("crimea:beachhead", "只有苏军可操作滩头标记")
+	var status := str(beach.get("status", ""))
+	if kind == "remove-beachhead":
+		if status not in ["deployed", "displaced"]:
+			return Result.failure("crimea:beachhead", "滩头标记当前未部署")
+		beach.erase("displacedFrom")
+		beach.erase("displacedTurn")
+		beach["status"] = "ready"
+		beach["hex"] = ""
+		beach["removedTurn"] = int(state.get("turn", 1))
+		beach["readyTurn"] = int(state.get("turn", 1)) + 9
+		state["beachhead"] = beach
+		return Result.success(state)
+	if kind == "relocate-beachhead":
+		if status != "displaced":
+			return Result.failure("crimea:beachhead", "滩头标记未被敌军占据，无需移位")
+		var relocate_hex := MapData.normalize_hex(str(action.get("hex", action.get("target", ""))))
+		if relocate_hex.is_empty():
+			return Result.failure("crimea:beachhead", "请选择沿海海岸格")
+		if not _beachhead_hex_legal(state, game, side, relocate_hex):
+			return Result.failure("crimea:beachhead", "仅可移至沿海方面军十格内苏军控制的非亚速海海岸格")
+		beach.erase("displacedFrom")
+		beach.erase("displacedTurn")
+		beach["status"] = "deployed"
+		beach["hex"] = relocate_hex
+		beach["placedTurn"] = int(state.get("turn", 1))
+		state["beachhead"] = beach
+		return Result.success(state)
+	if status == "deployed":
+		return Result.failure("crimea:beachhead", "滩头标记已在 %s 部署" % str(beach.get("hex", "")))
+	if status == "displaced":
+		return Result.failure("crimea:beachhead", "滩头标记被占，须先选择移至另一合法格或移除")
+	var hex := MapData.normalize_hex(str(action.get("hex", action.get("target", ""))))
+	if hex.is_empty():
+		return Result.failure("crimea:beachhead", "请选择沿海海岸格")
+	var verdict := Naval.beachhead(_beachhead_facts(state, game, side, hex))
+	if not bool(verdict.get("ok", false)):
+		return Result.failure(str(verdict.get("code", "crimea:beachhead")),
+			str(verdict.get("message", "无法在此部署滩头")))
+	if not _beachhead_hex_legal(state, game, side, hex):
+		return Result.failure("crimea:beachhead", "仅可部署在沿海方面军十格内苏军控制的非亚速海无敌军海岸格")
+	beach["status"] = "deployed"
+	beach["hex"] = hex
+	beach["placedTurn"] = int(state.get("turn", 1))
+	state["beachhead"] = beach
+	return Result.success(state)
 
 
 static func _standard_definitions(game: Dictionary) -> Dictionary:

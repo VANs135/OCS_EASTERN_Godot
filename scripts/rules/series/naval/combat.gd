@@ -21,13 +21,14 @@ static func can_naval_bombard(input: Dictionary) -> Dictionary:
 	if source == "ship":
 		if not FireTiming.allows_barrage_source(phase, "naval"):
 			return Verdict.reject("10.0e", "海军轰炸只允许在移动／反应／进击阶段")
-		if target == "groundUnit":
+		## 18.3a-B 原文举例设施（敌方空军基地）计入每回合一次对地面目标限制。
+		if target == "groundUnit" or target == "facility":
 			if input.get("usedGroundBarrageThisTurn") == true:
-				return Verdict.reject("18.3a-B", "该舰本回合已对地面单位轰炸过")
+				return Verdict.reject("18.3a-B", "该舰本回合已对地面目标轰炸过")
+		if target == "groundUnit":
 			return Verdict.accept("18.3a")
-		# 设施是否属于「地面目标」原文未明说，暂不套用 18.3a-B，登记留白。
 		if target == "facility":
-			return Verdict.accept("18.3b", "naval-facility-turn-limit")
+			return Verdict.accept("18.3b")
 		return Verdict.accept("18.3a")
 	if target == "ship":
 		if not FireTiming.allows_barrage_source(phase, "naval"):

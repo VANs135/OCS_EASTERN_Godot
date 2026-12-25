@@ -71,7 +71,7 @@ static func plan_sealift(context: Dictionary, action: Dictionary) -> Dictionary:
 			mode = unit_mode
 		elif mode != unit_mode:
 			return Result.failure("naval:sealift", "同一批海运单位模式必须一致")
-		if _is_spent(state, unit) or unit.get("moved", false) == true:
+		if _is_moved(state, unit):
 			return Result.failure("naval:sealift", "海运前后均不能移动（19.0f-C）")
 		cargo.append(_cargo_item(context, unit))
 		cargo_units.append(unit_id)
@@ -116,7 +116,7 @@ static func plan_sealift(context: Dictionary, action: Dictionary) -> Dictionary:
 		if unit.is_empty():
 			continue
 		unit["hex"] = destination
-		unit["moved"] = true
+		unit["navalMovedPhase"] = key
 		unit["sealifted"] = true
 		var spent: Dictionary = _dict(work.get("spent", {})).duplicate(true)
 		spent[unit_id] = maxf(_spent_value(state, unit_id, unit), float(unit.get("allowance", 0.0)))
@@ -233,7 +233,7 @@ static func plan_amphibious_landing(context: Dictionary, action: Dictionary) -> 
 			port_unit["altPerformed"] = false
 			port_unit["postLandingMovement"] = 0.0
 			port_unit["postLandingFreeFuel"] = false
-			port_unit["moved"] = true
+			port_unit["navalMovedPhase"] = _phase_key(state, side)
 			port_remaining_cargo.erase(port_unit_id)
 			port_units[port_unit_id] = port_unit
 			port_touched[port_unit_id] = true
@@ -257,7 +257,7 @@ static func plan_amphibious_landing(context: Dictionary, action: Dictionary) -> 
 			var dump_row: Dictionary = _dict(port_dumps.get(dump_key, {
 				"side": side, "hex": target, "tokens": 0,
 			})).duplicate(true)
-			dump_row["tokens"] = float(dump_row.get("tokens", 0.0)) + sp_unload
+			dump_row["tokens"] = float(dump_row.get("tokens", 0.0)) + sp_unload * 4.0
 			port_dumps[dump_key] = dump_row
 			port_work["dumps"] = port_dumps
 			port_patch_keys.append("dumps")
@@ -277,7 +277,11 @@ static func plan_amphibious_landing(context: Dictionary, action: Dictionary) -> 
 		}})
 	var defended := _has_enemy_combat_unit(state, target, side, context)
 	var ended: bool = _is_spent(state, craft) \
-		or float(_remaining_ma(state, craft)) <= 0.0 or craft.get("endedMovement", false) == true
+		or float(_remaining_ma(state, craft)) <= 0.0 \
+		or str(craft.get("navalEndedMovementPhase", "")) == _phase_key(state, side) \
+		or action.get("endMovement", true) != false \
+		or action.get("stop", false) == true \
+		or action.get("craftEndedMovement", false) == true
 	var verdict := Amphibious.can_amphibious_land({
 		"phase": phase, "coastalHex": bool(facts.get("coastal", false)), "defended": defended,
 		"cargoKind": "unit", "craftEndedMovement": ended,
@@ -358,7 +362,7 @@ static func plan_amphibious_landing(context: Dictionary, action: Dictionary) -> 
 		unit["altPerformed"] = true
 		unit["postLandingMovement"] = factor
 		unit["postLandingFreeFuel"] = free_fuel
-		unit["moved"] = true
+		unit["navalMovedPhase"] = _phase_key(state, side)
 		remaining_cargo.erase(unit_id)
 		units[unit_id] = unit
 		touched[unit_id] = true
@@ -367,6 +371,7 @@ static func plan_amphibious_landing(context: Dictionary, action: Dictionary) -> 
 		spent[unit_id] = maxf(_spent_value(state, unit_id, unit), allowance * (1.0 - factor))
 		work["spent"] = spent
 	craft_row["cargoIds"] = remaining_cargo
+	craft_row["navalEndedMovementPhase"] = _phase_key(state, side)
 	units[craft_id] = craft_row
 	work["units"] = units
 	report["units"] = cargo_units
@@ -440,7 +445,7 @@ static func plan_beach_assault(context: Dictionary, action: Dictionary) -> Dicti
 				def_units.erase(raw_id)
 				def_touched[defender_id] = true
 		_land_attackers(def_units, attacker_ids, target, def_touched,
-			float(action.get("remainingMa", 0.0)))
+			float(action.get("remainingMa", 0.0)), _phase_key(state, side))
 		def_work["units"] = def_units
 		def_work["deadPile"] = def_dead
 		var def_patch := Support.patch_from_work(state, def_work, def_touched, ["deadPile"])
@@ -502,7 +507,8 @@ static func plan_beach_assault(context: Dictionary, action: Dictionary) -> Dicti
 		var fail_patch := Support.patch_from_work(state, work, touched, ["deadPile"])
 		fail_patch.logs = ["滩头突击失败 %s：攻方与登陆艇全灭" % target]
 		return Result.success({"patch": fail_patch, "report": report})
-	_land_attackers(units, attacker_ids, target, touched, float(action.get("remainingMa", 0.0)))
+	_land_attackers(units, attacker_ids, target, touched,
+		float(action.get("remainingMa", 0.0)), _phase_key(state, side))
 	for raw_id: Variant in attacker_ids:
 		var landed_id := str(raw_id)
 		if units.has(landed_id) and units[landed_id] is Dictionary:
@@ -522,7 +528,7 @@ static func plan_landing_craft_load(context: Dictionary, action: Dictionary) -> 
 	var craft := Support.unit_by_id(state, craft_id)
 	if craft.is_empty() or str(craft.get("side", "")) != side:
 		return Result.failure("naval:landing-load", "登陆艇不存在或不属于本方")
-	if _kind_of(craft) not in LANDING_KINDS:
+	if _kind_of(craft) not in LANDING_KINDS and not _dukw_transport_point(craft):
 		return Result.failure("naval:landing-load", "该单位不是登陆艇")
 	var hex := str(craft.get("hex", ""))
 	var port := _port_at(context, hex)
@@ -547,7 +553,7 @@ static func plan_landing_craft_load(context: Dictionary, action: Dictionary) -> 
 			return Result.failure("naval:landing-load", "该单位已装载")
 		if str(cargo.get("hex", "")) != hex:
 			return Result.failure("naval:landing-load", "装载单位必须在登陆艇所在港口格")
-		if _is_spent(state, cargo) or cargo.get("moved", false) == true:
+		if _is_moved(state, cargo):
 			return Result.failure("naval:landing-load", "货物装载前不能移动过（18.4c）")
 		if Support.is_transport_point(context, cargo):
 			cargo_kind = "transportPoint"
@@ -584,7 +590,25 @@ static func plan_landing_craft_load(context: Dictionary, action: Dictionary) -> 
 	var craft_row: Dictionary = units[craft_id]
 	var touched := {craft_id: true}
 	var remaining := remaining_capacity - cargo_t
+	var patch_keys: Array = ["portLedgers"]
+	var sp_dump_id := ""
+	var sp_tokens_spent := 0
 	if cargo_kind == "sp":
+		var tokens_exact := amount * 4.0
+		if absf(tokens_exact - roundf(tokens_exact)) > 0.0001:
+			return Result.failure("naval:landing-load", "SP 装载须按 1/4 SP（1T）整数倍")
+		var needed_tokens := int(roundf(tokens_exact))
+		var dumps: Dictionary = _dict(work.get("dumps", {})).duplicate(true)
+		sp_dump_id = _pick_sp_dump(dumps, side, hex,
+			str(action.get("dumpId", action.get("sourceDumpId", ""))), needed_tokens)
+		if sp_dump_id == "":
+			return Result.failure("naval:landing-load", "登陆艇装载 SP 需要同格可用补给堆（4T=1SP）")
+		var dump_row: Dictionary = (dumps[sp_dump_id] as Dictionary).duplicate(true)
+		dump_row["tokens"] = float(dump_row.get("tokens", 0.0)) - float(needed_tokens)
+		dumps[sp_dump_id] = dump_row
+		work["dumps"] = dumps
+		sp_tokens_spent = needed_tokens
+		patch_keys.append("dumps")
 		craft_row["sp"] = float(craft_row.get("sp", 0.0)) + amount
 	else:
 		var cargo_ids: Array = _array(craft_row.get("cargoIds", [])).duplicate()
@@ -598,12 +622,13 @@ static func plan_landing_craft_load(context: Dictionary, action: Dictionary) -> 
 		touched[cargo_id] = true
 	units[craft_id] = craft_row
 	work["units"] = units
-	var patch := Support.patch_from_work(state, work, touched, ["portLedgers"])
+	var patch := Support.patch_from_work(state, work, touched, patch_keys)
 	patch.logs = ["登陆艇 %s 装载 %s（%s）" % [craft_id,
 		cargo_id if cargo_kind != "sp" else str(amount), str(cargo_t)]]
 	return Result.success({"patch": patch, "report": {
 		"craftId": craft_id, "cargoId": cargo_id, "cargoKind": cargo_kind,
 		"cargoT": cargo_t, "remainingCapacity": maxf(0.0, remaining),
+		"dumpId": sp_dump_id, "tokensSpent": sp_tokens_spent,
 	}})
 
 
@@ -615,9 +640,14 @@ static func plan_landing_craft_form(context: Dictionary, action: Dictionary) -> 
 	var craft := Support.unit_by_id(state, craft_id)
 	if craft.is_empty() or str(craft.get("side", "")) != side:
 		return Result.failure("naval:landing-form", "登陆艇不存在或不属于本方")
-	if _kind_of(craft) != "dukw":
+	if _ship_kind(craft) != "dukw":
 		return Result.failure("naval:landing-form", "只有 DUKW 可以切换形态")
 	var to := str(action.get("to", "transportPoint"))
+	if not to in ["transportPoint", "landingCraft"]:
+		return Result.failure("naval:landing-form", "未知 DUKW 形态：%s" % to)
+	var current_form := "transportPoint" if _dukw_transport_point(craft) else "landingCraft"
+	if to == current_form:
+		return Result.failure("naval:landing-form", "DUKW 已处于该形态")
 	var remaining := maxf(0.0, _remaining_ma(state, craft))
 	var switched := LandingCraft.dukw_form_switch({"remainingMa": remaining, "to": to})
 	if switched.has("blank"):
@@ -628,12 +658,14 @@ static func plan_landing_craft_form(context: Dictionary, action: Dictionary) -> 
 	var work := _work_of(state)
 	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
 	var craft_row: Dictionary = units[craft_id]
-	var old_spent := _spent_value(state, craft_id, craft)
 	var ends: bool = switched.get("endsMovement", false) == true
-	var spent_after := next_ma if ends else old_spent / 3.0
+	var printed_ma := float(LandingCraft.dukw_form_printed_ma(to))
+	var spent_after := clampf(printed_ma - next_ma, 0.0, printed_ma)
 	craft_row["transportForm"] = to
-	craft_row["allowance"] = next_ma + (0.0 if ends else spent_after)
+	craft_row["allowance"] = printed_ma
 	craft_row["formSwitchedFrom"] = str(craft.get("transportForm", "landingCraft"))
+	if ends:
+		craft_row["navalEndedMovementPhase"] = _phase_key(state, side)
 	units[craft_id] = craft_row
 	work["units"] = units
 	var spent: Dictionary = _dict(work.get("spent", {})).duplicate(true)
@@ -644,6 +676,7 @@ static func plan_landing_craft_form(context: Dictionary, action: Dictionary) -> 
 	return Result.success({"patch": patch, "report": {
 		"craftId": craft_id, "to": to, "requiresAlt": bool(switched.get("requiresAlt", false)),
 		"endsMovement": ends, "remainingMa": next_ma, "spent": spent_after,
+		"allowance": printed_ma,
 	}})
 
 
@@ -729,13 +762,18 @@ static func plan_landing_craft_split(context: Dictionary, action: Dictionary) ->
 	if take <= 0 or take >= points:
 		return Result.failure("naval:landing-split", "拆出点数必须在 1 与原点数-1 之间")
 	var split := LandingCraft.split_points(points, take)
+	var kept_points := int(split.get("kept", 0))
+	var loaded_points := float(craft.get("points", 0)) - _landing_craft_capacity_left(state, context, craft)
+	if float(kept_points) + 0.0001 < loaded_points:
+		return Result.failure("naval:landing-split", "拆分后保留艇容量 %d 不足以承载现有货物 %s" % [
+			kept_points, str(loaded_points)])
 	var new_id := str(action.get("newId", Support.next_id(context, "craft")))
 	if new_id == "" or Support.unit_by_id(state, new_id) != {}:
 		return Result.failure("naval:landing-split", "拆出单位编号无效或已存在")
 	var work := _work_of(state)
 	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
 	var craft_row: Dictionary = units[craft_id]
-	craft_row["points"] = int(split.get("kept", 0))
+	craft_row["points"] = kept_points
 	var new_craft: Dictionary = craft_row.duplicate(true)
 	new_craft["id"] = new_id
 	new_craft["points"] = int(split.get("taken", 0))
@@ -744,7 +782,11 @@ static func plan_landing_craft_split(context: Dictionary, action: Dictionary) ->
 	units[craft_id] = craft_row
 	units[new_id] = new_craft
 	work["units"] = units
-	var patch := Support.patch_from_work(state, work, {craft_id: true, new_id: true}, [])
+	var spent: Dictionary = _dict(work.get("spent", {})).duplicate(true)
+	if spent.has(craft_id):
+		spent[new_id] = spent[craft_id]
+		work["spent"] = spent
+	var patch := Support.patch_from_work(state, work, {craft_id: true, new_id: true}, ["spent"])
 	patch.logs = ["登陆艇 %s 拆出 %s（%d 点）" % [craft_id, new_id, take]]
 	return Result.success({"patch": patch, "report": {
 		"craftId": craft_id, "newId": new_id, "kept": int(split.get("kept", 0)),
@@ -774,10 +816,14 @@ static func plan_landing_craft_merge(context: Dictionary, action: Dictionary) ->
 	var cargo_ids: Array = _array(craft.get("cargoIds", [])).duplicate()
 	var sp := float(craft.get("sp", 0.0))
 	var touched := {craft_id: true}
+	var seen_merge: Dictionary = {}
 	for raw_id: Variant in merge_ids:
 		var other_id := str(raw_id)
 		if other_id == "" or other_id == craft_id:
 			return Result.failure("naval:landing-merge", "不能与自身合并")
+		if seen_merge.has(other_id):
+			return Result.failure("naval:landing-merge", "不能重复合并同一登陆艇")
+		seen_merge[other_id] = true
 		var other := Support.unit_by_id(state, other_id)
 		if other.is_empty() or str(other.get("side", "")) != side:
 			return Result.failure("naval:landing-merge", "被合并登陆艇不存在或不属于本方")
@@ -785,7 +831,15 @@ static func plan_landing_craft_merge(context: Dictionary, action: Dictionary) ->
 				or str(other.get("hex", "")) != str(craft.get("hex", "")):
 			return Result.failure("naval:landing-merge", "只能合并同格同型登陆艇")
 		parts.append(int(other.get("points", 0)))
-		cargo_ids.append_array(_array(other.get("cargoIds", [])))
+		for raw_cargo: Variant in _array(other.get("cargoIds", [])):
+			var cargo_id := str(raw_cargo)
+			if not cargo_ids.has(cargo_id):
+				cargo_ids.append(cargo_id)
+			var cargo_row: Dictionary = _unit_ref(units, cargo_id)
+			if not cargo_row.is_empty() and str(cargo_row.get("carriedBy", "")) == other_id:
+				cargo_row["carriedBy"] = craft_id
+				units[cargo_id] = cargo_row
+				touched[cargo_id] = true
 		sp += float(other.get("sp", 0.0))
 		units.erase(other_id)
 		touched[other_id] = true
@@ -815,39 +869,20 @@ static func plan_landing_craft_loss(context: Dictionary, action: Dictionary) -> 
 	var hits := int(action.get("hits", 1))
 	if hits <= 0:
 		return Result.failure("naval:landing-loss", "命中次数必须大于 0")
-	var settled := LandingCraft.after_loss(craft, hits) if hits > 1 \
-		else _single_landing_hit(craft)
 	var work := _work_of(state)
 	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
-	var touched := {craft_id: true}
-	var hex := str(craft.get("hex", ""))
-	var dg_ids := _apply_dg_to_other_craft(units, state, craft_id, hex, touched)
-	var destroyed := bool(settled.get("destroyed", false))
-	var report := {
-		"craftId": craft_id, "hits": hits,
-		"convertedFromLst": bool(settled.get("convertedFromLst", false)),
-		"destroyed": destroyed, "dgAppliedTo": dg_ids,
-	}
-	if destroyed:
-		units.erase(craft_id)
-		for raw_id: Variant in _array(craft.get("cargoIds", [])):
-			var cargo_id := str(raw_id)
-			if units.has(cargo_id) and units[cargo_id] is Dictionary:
-				var cargo_row: Dictionary = units[cargo_id]
-				cargo_row["pendingCargoLoss"] = true
-				cargo_row.erase("carriedBy")
-				units[cargo_id] = cargo_row
-				touched[cargo_id] = true
-		report["cargoPendingLoss"] = _array(craft.get("cargoIds", []))
-	else:
-		var next_craft: Dictionary = settled.get("craft", craft)
-		report["points"] = int(next_craft.get("points", 0))
-		next_craft["dg"] = true
-		units[craft_id] = next_craft
+	var dead: Array = _array(work.get("deadPile", [])).duplicate(true)
+	var touched := {}
+	var converted := {}
+	var report := _apply_landing_craft_hit_in_units(units, craft_id, hits,
+		converted, touched, dead)
+	report["craftId"] = craft_id
+	report["hits"] = hits
 	work["units"] = units
-	var patch := Support.patch_from_work(state, work, touched, [])
+	work["deadPile"] = dead
+	var patch := Support.patch_from_work(state, work, touched, ["deadPile"])
 	patch.logs = ["登陆艇 %s 损失 %d 点%s" % [craft_id, hits,
-		"（摧毁）" if destroyed else ""]]
+		"（摧毁）" if bool(report.get("destroyed", false)) else ""]]
 	return Result.success({"patch": patch, "report": report})
 
 
@@ -863,6 +898,8 @@ static func plan_naval_move(context: Dictionary, action: Dictionary) -> Dictiona
 	var kind := _kind_of(unit)
 	if kind == "":
 		return Result.failure("naval:move", "该单位不是舰船或登陆艇")
+	if str(unit.get("navalEndedMovementPhase", "")) == _phase_key(state, side):
+		return Result.failure("naval:move", "该单位本阶段已结束移动")
 	if kind in LANDING_KINDS \
 			and not LandingCraft.landing_craft_move_phases().has(phase):
 		return Result.failure("naval:move", "登陆艇只在移动／反应／进击阶段移动（18.4b）")
@@ -877,6 +914,9 @@ static func plan_naval_move(context: Dictionary, action: Dictionary) -> Dictiona
 			"damage": str(unit.get("damage", "none")),
 			"multiShip": unit.get("multiShip", false) == true,
 		})
+	## 专规可对特型单位给出印刷航速（如海军运输视同登陆艇但航速 20 格）。
+	if float(unit.get("navalSpeed", 0.0)) > 0.0:
+		budget = int(round(float(unit.get("navalSpeed", 0.0))))
 	if budget <= 0:
 		return Result.failure("naval:move", "该舰船已沉没或没有移动力")
 	var raw_path: Variant = action.get("path", action.get("hexes", []))
@@ -921,8 +961,11 @@ static func plan_naval_move(context: Dictionary, action: Dictionary) -> Dictiona
 	var work := _work_of(state)
 	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
 	var row: Dictionary = units[unit_id]
+	var end_move: bool = action.get("endMovement", false) == true or action.get("stop", false) == true
 	row["hex"] = current
-	row["moved"] = true
+	row["navalMovedPhase"] = _phase_key(state, side)
+	if end_move:
+		row["navalEndedMovementPhase"] = _phase_key(state, side)
 	units[unit_id] = row
 	work["units"] = units
 	var spent: Dictionary = _dict(work.get("spent", {})).duplicate(true)
@@ -933,6 +976,7 @@ static func plan_naval_move(context: Dictionary, action: Dictionary) -> Dictiona
 	return Result.success({"patch": patch, "report": {
 		"unitId": unit_id, "from": start, "hex": current,
 		"cost": total_cost, "budget": budget, "spent": spent_before + total_cost,
+		"endedMovement": end_move,
 	}})
 
 
@@ -1062,8 +1106,11 @@ static func plan_naval_bombard(context: Dictionary, action: Dictionary) -> Dicti
 			and side != str(state.get("phasing", "")):
 		return Result.failure("naval:bombard", "进击阶段只能由阶段方轰炸")
 	var source := "ship"
-	if str(unit.get("kind", "")) == "coastalArtillery" or unit.get("coastalArtillery", false) == true:
+	if _is_coastal_artillery(unit):
 		source = "coastalArtillery"
+	elif _ship_kind(unit) not in ["ship", "carrier"]:
+		return Result.failure("naval:bombard", "只有舰船、航母、飞机或岸防火炮可以执行海军轰炸（18.3c/18.3g）")
+	var facility_kind := str(action.get("facilityKind", "port"))
 	var key := _phase_key(state, side)
 	var turn := str(state.get("turn", ""))
 	var used_phase: bool = str(unit.get("navalBarragedPhase", "")) == key
@@ -1082,6 +1129,23 @@ static func plan_naval_bombard(context: Dictionary, action: Dictionary) -> Dicti
 		"unitId": unit_id, "target": target, "targetKind": target_kind,
 		"source": source, "phase": phase, "blank": str(verdict.get("blank", "")),
 	}
+	if source == "coastalArtillery" and target_kind != "ship":
+		var preview_kind := "combat-units"
+		if target_kind == "facility":
+			preview_kind = "airbase" if facility_kind == "airbase" else \
+				("trainbusting" if facility_kind in ["train", "trainbusting"] else "port")
+		var preview := BarrageActions.preview(context, [unit_id], target, {
+			"targetKind": preview_kind,
+		})
+		if not preview.ok:
+			return preview
+		var supply_cost := int(preview.value.get("cost", 0))
+		var source_choice := str(action.get("supplySourceId", ""))
+		var paid := BarrageActions.pay_work(context, work, supply_cost, target, unit_id,
+			source_choice, touched, [unit_id])
+		if not paid.ok:
+			return paid
+		report["payment"] = {"source": str(paid.value), "cost": supply_cost}
 	if target_kind == "ship":
 		var target_ship_id := str(action.get("targetUnitId", ""))
 		var target_ship := _find_enemy_ship(state, target, PhaseOrder.other_side(side), target_ship_id)
@@ -1133,6 +1197,8 @@ static func plan_naval_bombard(context: Dictionary, action: Dictionary) -> Dicti
 			touched[target_id] = true
 		var source_row: Dictionary = units[unit_id]
 		source_row["navalBarragedPhase"] = key
+		if source == "coastalArtillery":
+			source_row["navalAntiShipPhase"] = key
 		units[unit_id] = source_row
 		work["units"] = units
 		var patch_ship := Support.patch_from_work(state, work, touched, ["deadPile"])
@@ -1182,7 +1248,6 @@ static func plan_naval_bombard(context: Dictionary, action: Dictionary) -> Dicti
 		var converted_facility := NavalCombat.naval_ground_barrage_result(code, target_kind)
 		var facility_code := str(converted_facility.get("code", code))
 		report["code"] = facility_code
-		var facility_kind := str(action.get("facilityKind", "port"))
 		var applied_facility := _apply_naval_facility_to_work(work, state, context, facility_code,
 			target, facility_kind, side, touched)
 		report["applied"] = applied_facility
@@ -1192,13 +1257,14 @@ static func plan_naval_bombard(context: Dictionary, action: Dictionary) -> Dicti
 		touched[unit_id] = true
 	var source_unit: Dictionary = _unit_ref(units, unit_id)
 	source_unit["navalBarragedPhase"] = key
-	if source == "ship" and target_kind == "groundUnit":
-		source_unit["navalGroundBarrageTurn"] = turn
-	if source == "coastalArtillery":
-		if target_kind == "groundUnit":
+	if source == "ship":
+		if target_kind in ["groundUnit", "facility"]:
 			source_unit["navalGroundBarrageTurn"] = turn
-		else:
+	else:
+		if target_kind == "ship":
 			source_unit["navalAntiShipPhase"] = key
+		else:
+			source_unit["navalGroundBarrageTurn"] = turn
 	touched[unit_id] = true
 	units[unit_id] = source_unit
 	work["units"] = units
@@ -1269,31 +1335,36 @@ static func plan_port_work(context: Dictionary, hex_input: String, operation: St
 	var dump_id := str(action.get("dumpId", ""))
 	var dumps: Dictionary = _dict(work.get("dumps", {})).duplicate(true)
 	var dump: Variant = dumps.get(dump_id, {})
+	var cost_t := float(port.get("repairCostT", 4.0))
+	if cost_t <= 0.0:
+		cost_t = 4.0
+	var tokens_available := float((dump as Dictionary).get("tokens", 0.0)) if dump is Dictionary else 0.0
 	if dump_id == "" or not (dump is Dictionary) \
 			or str((dump as Dictionary).get("side", "")) != side \
-			or int((dump as Dictionary).get("tokens", 0)) < 1:
-		return Result.failure("naval:port-work", "修理港口需要 1SP（指定可用补给堆）")
-	var sp_available := int((dump as Dictionary).get("tokens", 0))
+			or tokens_available < cost_t:
+		return Result.failure("naval:port-work", "修理港口需要 %sT 可用补给堆（指定可用补给堆）" % Ports._trim_number(cost_t))
+	var sp_available := int(floor(tokens_available / 4.0))
 	var repair_verdict := Ports.can_repair_port({
 		"phase": phase, "engineer": engineer, "repairedThisTurn": repaired,
-		"spAvailable": sp_available,
+		"spAvailable": sp_available, "costT": cost_t, "tokensAvailable": tokens_available,
 	})
 	if not bool(repair_verdict.get("ok", false)):
 		return Verdict.to_result(repair_verdict)
-	var repaired_port := Ports.port_after_repair(port, {"spCost": 1})
+	var repaired_port := Ports.port_after_repair(port, {"spCost": 1, "costT": cost_t})
 	next_port = repaired_port.get("port", port)
 	next_port["repairedTurn"] = turn
 	ports[hex] = next_port
 	work["ports"] = ports
 	var dump_row: Dictionary = dump
-	dump_row["tokens"] = sp_available - 1
+	dump_row["tokens"] = maxf(0.0, tokens_available - cost_t)
 	dumps[dump_id] = dump_row
 	work["dumps"] = dumps
 	var patch := Support.patch_from_work(state, work, {}, ["ports", "dumps"])
-	patch.logs = ["工兵 %s 修理港口 %s：耗 1SP" % [unit_id, hex]]
+	patch.logs = ["工兵 %s 修理港口 %s：耗 %sT" % [unit_id, hex, Ports._trim_number(cost_t)]]
 	return Result.success({"patch": patch, "report": {
 		"hex": hex, "operation": "repair", "hits": int(next_port.get("hits", 0)),
 		"spSpent": int(repaired_port.get("spSpent", 1)),
+		"tokensSpent": float(repaired_port.get("tokensSpent", cost_t)),
 		"capacityT": Ports.port_capacity_t(next_port, ratios),
 		"capacitySp": Ports.port_capacity_sp(next_port, ratios),
 	}})
@@ -1441,7 +1512,20 @@ static func _ship_kind(unit: Dictionary) -> String:
 	return ""
 
 
+static func _dukw_transport_point(unit: Dictionary) -> bool:
+	return str(unit.get("kind", "")) == "dukw" \
+		and str(unit.get("transportForm", "")) == "transportPoint"
+
+
+static func _is_coastal_artillery(unit: Dictionary) -> bool:
+	return str(unit.get("navalKind", "")) == "coastalArtillery" \
+		or str(unit.get("kind", "")) == "coastalArtillery" \
+		or unit.get("coastalArtillery", false) == true
+
+
 static func _kind_of(unit: Dictionary) -> String:
+	if _dukw_transport_point(unit):
+		return ""
 	var kind := _ship_kind(unit)
 	if kind != "":
 		return kind
@@ -1499,7 +1583,32 @@ static func _is_spent(state: Dictionary, unit: Dictionary) -> bool:
 static func _is_moved(state: Dictionary, unit: Dictionary) -> bool:
 	if unit.is_empty():
 		return false
-	return unit.get("moved", false) == true or _is_spent(state, unit)
+	var side := str(unit.get("side", state.get("phasing", "")))
+	return str(unit.get("navalMovedPhase", "")) == _phase_key(state, side) or _is_spent(state, unit)
+
+
+static func _pick_sp_dump(dumps: Dictionary, side: String, hex: String,
+		requested_id: String, needed_tokens: int) -> String:
+	var candidates: Array = []
+	if requested_id != "":
+		candidates = [requested_id]
+	else:
+		for raw_key: Variant in dumps.keys():
+			candidates.append(str(raw_key))
+	for raw_id: Variant in candidates:
+		var dump_id := str(raw_id)
+		var raw: Variant = dumps.get(dump_id, null)
+		if not (raw is Dictionary):
+			continue
+		var row: Dictionary = raw
+		if side != "" and str(row.get("side", "")) != side:
+			continue
+		if hex != "" and str(row.get("hex", "")) != hex:
+			continue
+		if float(row.get("tokens", 0.0)) < float(needed_tokens):
+			continue
+		return dump_id
+	return ""
 
 
 static func _remaining_ma(state: Dictionary, unit: Dictionary) -> float:
@@ -1751,7 +1860,7 @@ static func _craft_supply_context(context: Dictionary, state: Dictionary, target
 
 
 static func _land_attackers(units: Dictionary, attacker_ids: Array, target: String,
-		touched: Dictionary, remaining_ma: float) -> void:
+		touched: Dictionary, remaining_ma: float, moved_key: String) -> void:
 	for raw_id: Variant in attacker_ids:
 		var unit_id := str(raw_id)
 		if not units.has(unit_id) or not (units[unit_id] is Dictionary):
@@ -1768,7 +1877,8 @@ static func _land_attackers(units: Dictionary, attacker_ids: Array, target: Stri
 			row.erase("carriedBy")
 		row["hex"] = target
 		row["location"] = "hex"
-		row["moved"] = true
+		if moved_key != "":
+			row["navalMovedPhase"] = moved_key
 		row["postLandingMovement"] = 0.0
 		if remaining_ma > 0.0:
 			row["remainingMa"] = remaining_ma
@@ -1810,40 +1920,46 @@ static func _landing_craft_capacity_left(state: Dictionary, context: Dictionary,
 	return maxf(0.0, total - loaded)
 
 
-static func _apply_dg_to_other_craft(units: Dictionary, state: Dictionary, craft_id: String,
-		hex: String, touched: Dictionary) -> Array:
+static func _landing_craft_ids_in_hex(units: Dictionary, hex: String, side: String) -> Array:
 	var ids: Array = []
 	for raw_id: Variant in units.keys():
-		var other_id := str(raw_id)
-		if other_id == craft_id or not (units[raw_id] is Dictionary):
+		if not (units[raw_id] is Dictionary):
 			continue
-		var other: Dictionary = units[raw_id]
-		if str(other.get("hex", "")) != hex or _kind_of(other) not in LANDING_KINDS:
+		var row: Dictionary = units[raw_id]
+		if str(row.get("hex", "")) != hex or str(row.get("side", "")) != side:
 			continue
-		if str(other.get("side", "")) != str(Support.unit_by_id(state, craft_id).get("side", "")):
+		if _kind_of(row) not in LANDING_KINDS:
 			continue
-		other["dg"] = true
-		units[other_id] = other
-		touched[other_id] = true
-		ids.append(other_id)
+		ids.append(str(raw_id))
 	return ids
 
 
-static func _single_landing_hit(craft: Dictionary) -> Dictionary:
-	return LandingCraft.landing_craft_after_hit(craft)
-
-
-static func _landing_craft_hit_single(state: Dictionary, unit_id: String,
-		craft: Dictionary) -> Dictionary:
-	var settled := LandingCraft.landing_craft_after_hit(craft)
-	var work := _work_of(state)
-	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
-	var touched := {unit_id: true}
-	var dg_ids := _apply_dg_to_other_craft(units, state, unit_id, str(craft.get("hex", "")), touched)
+## 18.3d-B/C：命中减点并让同格登陆艇承受 DG；已有 DG 的登陆艇再受 DG 清标记并转一次命中。
+static func _apply_landing_craft_hit_in_units(units: Dictionary, unit_id: String, hits: int,
+		converted: Dictionary, touched: Dictionary, dead: Array) -> Dictionary:
+	if not units.has(unit_id) or not (units[unit_id] is Dictionary):
+		return {"craftId": unit_id, "mode": "hit", "hits": hits, "destroyed": false,
+			"points": 0, "convertedFromLst": false, "dgAppliedTo": []}
+	var craft: Dictionary = units[unit_id]
+	var settled := LandingCraft.after_loss(craft, hits) if hits > 1 \
+		else LandingCraft.landing_craft_after_hit(craft)
 	var destroyed := bool(settled.get("destroyed", false))
+	var next_craft: Dictionary = settled.get("craft", craft)
+	var hex := str(craft.get("hex", ""))
+	var side := str(craft.get("side", ""))
+	var cargo_ids: Array = _array(craft.get("cargoIds", []))
+	var report := {
+		"craftId": unit_id, "mode": "hit", "hits": hits,
+		"convertedFromLst": bool(settled.get("convertedFromLst", false)),
+		"destroyed": destroyed, "points": int(next_craft.get("points", 0)),
+	}
 	if destroyed:
+		var dead_row: Dictionary = next_craft.duplicate(true)
+		dead_row["cargoIds"] = cargo_ids.duplicate()
+		dead.append(dead_row)
 		units.erase(unit_id)
-		for raw_id: Variant in _array(craft.get("cargoIds", [])):
+		touched[unit_id] = true
+		for raw_id: Variant in cargo_ids:
 			var cargo_id := str(raw_id)
 			if units.has(cargo_id) and units[cargo_id] is Dictionary:
 				var cargo_row: Dictionary = units[cargo_id]
@@ -1851,20 +1967,60 @@ static func _landing_craft_hit_single(state: Dictionary, unit_id: String,
 				cargo_row.erase("carriedBy")
 				units[cargo_id] = cargo_row
 				touched[cargo_id] = true
+		report["cargoPendingLoss"] = cargo_ids
 	else:
-		var next_craft: Dictionary = settled.get("craft", craft)
-		next_craft["dg"] = true
 		units[unit_id] = next_craft
+		touched[unit_id] = true
+	report["dgAppliedTo"] = _apply_dg_wave_to_landing_crafts(units, hex, side, converted,
+		touched, dead)
+	return report
+
+
+static func _apply_dg_wave_to_landing_crafts(units: Dictionary, hex: String, side: String,
+		converted: Dictionary, touched: Dictionary, dead: Array) -> Array:
+	var ids: Array = []
+	var candidates := _landing_craft_ids_in_hex(units, hex, side)
+	for raw_id: Variant in candidates:
+		var craft_id := str(raw_id)
+		if not units.has(craft_id) or not (units[craft_id] is Dictionary):
+			continue
+		var row: Dictionary = units[craft_id]
+		if converted.has(craft_id):
+			## 同一次 DG 链中已处理过：只确保最终有 DG 标记，不再次触发“二 DG 转命中”。
+			if row.get("dg", false) != true:
+				row["dg"] = true
+				units[craft_id] = row
+				touched[craft_id] = true
+		elif row.get("dg", false) == true:
+			converted[craft_id] = true
+			row["dg"] = false
+			units[craft_id] = row
+			touched[craft_id] = true
+			_apply_landing_craft_hit_in_units(units, craft_id, 1, converted, touched, dead)
+		else:
+			converted[craft_id] = true
+			row["dg"] = true
+			units[craft_id] = row
+			touched[craft_id] = true
+		ids.append(craft_id)
+	return ids
+
+
+static func _landing_craft_hit_single(state: Dictionary, unit_id: String,
+		_craft: Dictionary) -> Dictionary:
+	var work := _work_of(state)
+	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
+	var dead: Array = _array(work.get("deadPile", [])).duplicate(true)
+	var touched := {}
+	var converted := {}
+	var report := _apply_landing_craft_hit_in_units(units, unit_id, 1, converted, touched, dead)
+	report["mode"] = "hit"
 	work["units"] = units
-	var patch := Support.patch_from_work(state, work, touched, [])
-	patch.logs = ["登陆艇 %s 命中：%s" % [unit_id, "摧毁" if destroyed else
-		str(int((settled.get("craft", craft) as Dictionary).get("points", 0))) + " 点"]]
-	return Result.success({"patch": patch, "report": {
-		"craftId": unit_id, "mode": "hit", "hits": 1,
-		"convertedFromLst": bool(settled.get("convertedFromLst", false)),
-		"destroyed": destroyed, "dgAppliedTo": dg_ids,
-		"points": int((settled.get("craft", craft) as Dictionary).get("points", 0)),
-	}})
+	work["deadPile"] = dead
+	var patch := Support.patch_from_work(state, work, touched, ["deadPile"])
+	patch.logs = ["登陆艇 %s 命中：%s" % [unit_id,
+		"摧毁" if bool(report.get("destroyed", false)) else str(int(report.get("points", 0))) + " 点"]]
+	return Result.success({"patch": patch, "report": report})
 
 
 static func _landing_craft_dg(state: Dictionary, unit_id: String, craft: Dictionary) -> Dictionary:
@@ -1881,20 +2037,22 @@ static func _landing_craft_dg(state: Dictionary, unit_id: String, craft: Diction
 		return Result.success({"patch": patch, "report": {
 			"unitId": unit_id, "mode": "dg", "convertedToHit": false, "destroyed": false,
 		}})
-	## 已有 DG：清除 DG 并转一次命中。
-	var cleared_state: Dictionary = state.duplicate(true)
-	var cleared_units: Dictionary = _dict(cleared_state.get("units", {})).duplicate(true)
-	var cleared_row: Dictionary = cleared_units.get(unit_id, {})
-	cleared_row["dg"] = false
-	cleared_units[unit_id] = cleared_row
-	cleared_state["units"] = cleared_units
-	var hit_result := _landing_craft_hit_single(cleared_state, unit_id, cleared_row)
-	if not hit_result.ok:
-		return hit_result
-	var patch: Dictionary = hit_result.value.get("patch", Support.base_patch())
-	var report: Dictionary = hit_result.value.get("report", {})
+	## 已有 DG：清除 DG 并转一次命中（该命中仍按 18.3d-B 对同格登陆艇施加 DG）。
+	var work := _work_of(state)
+	var units: Dictionary = _dict(work.get("units", {})).duplicate(true)
+	var dead: Array = _array(work.get("deadPile", [])).duplicate(true)
+	var row: Dictionary = units[unit_id]
+	row["dg"] = false
+	units[unit_id] = row
+	var touched := {unit_id: true}
+	var converted := {unit_id: true}
+	var report := _apply_landing_craft_hit_in_units(units, unit_id, 1, converted, touched, dead)
+	report["unitId"] = unit_id
 	report["mode"] = "dg"
 	report["convertedToHit"] = true
+	work["units"] = units
+	work["deadPile"] = dead
+	var patch := Support.patch_from_work(state, work, touched, ["deadPile"])
 	patch.logs = ["登陆艇 %s DG 转命中" % unit_id]
 	return Result.success({"patch": patch, "report": report})
 
@@ -2001,19 +2159,11 @@ static func _apply_naval_hit_in_work(work: Dictionary, unit_id: String, hits: in
 	var unit: Dictionary = row
 	touched[unit_id] = true
 	if _kind_of(unit) in LANDING_KINDS:
-		var craft_id := unit_id
-		var settled_craft := LandingCraft.after_loss(unit, hits) if hits > 1 \
-			else LandingCraft.landing_craft_after_hit(unit)
-		var _dg := _apply_dg_to_other_craft(units, work, craft_id, str(unit.get("hex", "")), touched)
-		if bool(settled_craft.get("destroyed", false)):
-			units.erase(craft_id)
-			_mark_cargo_pending_loss(units, unit, touched)
-		else:
-			var next_craft: Dictionary = settled_craft.get("craft", unit)
-			next_craft["dg"] = true
-			units[craft_id] = next_craft
-		work["dgAppliedTo"] = _dg
+		var dead: Array = _array(work.get("deadPile", [])).duplicate(true)
+		var hit_report := _apply_landing_craft_hit_in_units(units, unit_id, hits, {}, touched, dead)
 		work["units"] = units
+		work["deadPile"] = dead
+		work["dgAppliedTo"] = _array(hit_report.get("dgAppliedTo", []))
 		return
 	var current: Dictionary = unit.duplicate(true)
 	var sunk := false

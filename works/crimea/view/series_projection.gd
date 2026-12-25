@@ -12,6 +12,9 @@ const MapData := preload("res://works/crimea/data/map_data.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 const Match := preload("res://works/crimea/runtime/match.gd")
+const Ports := preload("res://works/crimea/rules/ports.gd")
+const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
+const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
 static var _unit_profiles: Dictionary = {}
@@ -52,7 +55,7 @@ static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) 
 		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
 			_weather_victory(state, data)),
 		"crossing": _module(Contract.profile_enabled(profile, "crossing"),
-			_crossing(meta, state)),
+			_crossing(meta, state, game, phase, actor)),
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
 			_reserve_box(meta)),
 		"airdrop": _module(Contract.profile_enabled(profile, "airdrop"), {"plans": []}),
@@ -564,7 +567,7 @@ static func _profile_owner(profile: Dictionary) -> String:
 	return ""
 
 
-static func _sp_text(tokens: int) -> String:
+static func _tokens_text(tokens: int) -> String:
 	if tokens <= 0:
 		return "0"
 	if tokens % 4 == 0:
@@ -591,7 +594,7 @@ static func _supply_roll_text(rec: Dictionary) -> String:
 	var tokens := int(rec.get("tokens", 0))
 	var constanta := int(rec.get("constantaTokens", 0))
 	var main_tokens := maxi(0, tokens - constanta)
-	var text := _dice_text(rec) + " → " + _sp_text(main_tokens)
+	var text := _dice_text(rec) + " → " + _tokens_text(main_tokens)
 	var dest: Variant = rec.get("destination", {})
 	if dest is Dictionary and main_tokens > 0:
 		var kind := str((dest as Dictionary).get("kind", ""))
@@ -841,17 +844,25 @@ static func _ice_text(ice: Variant) -> String:
 	return str(ice)
 
 
-static func _crossing(meta: Dictionary, state: Dictionary) -> Dictionary:
+static func _crossing(meta: Dictionary, state: Dictionary, game: Dictionary = {},
+		phase: String = "", actor: String = "") -> Dictionary:
 	var entries := []
-	var sea: Variant = meta.get("sea_cap_values", {})
-	if sea is Dictionary:
-		var parts: Array = []
-		for key: Variant in (sea as Dictionary).keys():
-			parts.append("%s：%s" % [str(SIDE_LABELS.get(str(key).get_slice("_", 0), str(key))),
-				str((sea as Dictionary)[key])])
-		if not parts.is_empty():
-			entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "上限",
-				"detail": " · ".join(parts), "options": []})
+	var has_game: bool = not game.is_empty() and game.get("map") is Dictionary \
+		and game.get("scenario") is Dictionary
+	var date := str(state.get("date", ""))
+	var sea_values: Dictionary = Match._sea_cap_values(state, game) if has_game \
+		else SeaCap.base_values(meta, date)
+	if not sea_values.is_empty() and (float(sea_values.get("soviet", 0.0)) + float(sea_values.get("axis", 0.0))) > 0.0:
+		var detail := "轴心 %s SP · 苏军 %s SP" % [
+			_sp_text(float(sea_values.get("axis", 0.0))),
+			_sp_text(float(sea_values.get("soviet", 0.0)))]
+		if bool(state.get("axisSeaCapHalving", false)) and has_game:
+			var facts := Match._sea_cap_halving_facts(state, game)
+			var count := SeaCap.axis_halvings(facts)
+			if count > 0:
+				detail += "（轴心受 %d 项苏军条件减半）" % count
+		entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "当前",
+			"detail": detail, "options": []})
 	elif meta.has("sea_cap"):
 		entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "上限",
 			"detail": str(meta.get("sea_cap", "")), "options": []})
@@ -867,12 +878,118 @@ static func _crossing(meta: Dictionary, state: Dictionary) -> Dictionary:
 	var strait := str(meta.get("kerch_strait", ""))
 	if strait != "":
 		entries.append({"id": "kerch-strait", "title": "刻赤海峡", "state": strait, "options": []})
+	var interdiction := MapData.normalize_hex(str(state.get("sovietInterdictionHex", "")))
+	if interdiction != "":
+		entries.append({"id": "soviet-interdiction", "title": "苏军封锁标记",
+			"state": _hex_label(interdiction),
+			"detail": "苏军封锁标记位于 %s 时使轴心海上运力减半" % _hex_label(interdiction),
+			"options": []})
+	var beach: Variant = state.get("beachhead", null)
+	if beach is Dictionary and not (beach as Dictionary).is_empty():
+		var row: Dictionary = beach
+		var status := str(row.get("status", ""))
+		var deployed := status == "deployed" and str(row.get("hex", "")) != ""
+		var displaced := status == "displaced"
+		var beach_hex := MapData.normalize_hex(str(row.get("hex", "")))
+		var from_hex := MapData.normalize_hex(str(row.get("displacedFrom", "")))
+		var beach_detail := "视为 1SP LST 港；滩头 2 格内友方海岸卸载需 ALT；从滩头取 SP 视同方面军 HQ 但耗 SP 翻倍"
+		var beach_state := "待部署"
+		if displaced:
+			beach_state = "被占 " + _hex_label(from_hex)
+			beach_detail = "被敌军占据（原 %s）；苏军选择移至另一合法格或移除（移除后记录轨 9 回合）；被占期间不作为 1SP LST 港" % _hex_label(from_hex)
+		elif deployed:
+			beach_state = "已部署 " + _hex_label(beach_hex)
+			beach_detail = "已部署于 %s；%s" % [_hex_label(beach_hex), beach_detail]
+		elif int(row.get("removedTurn", 0)) > 0:
+			beach_state = "记录轨 第%d回合" % int(row.get("readyTurn", 0))
+			beach_detail = "记录轨可用：第 %d 回合；%s" % [int(row.get("readyTurn", 0)), beach_detail]
+		else:
+			beach_detail = "待部署（苏军增援阶段，沿海方面军十格内友方海岸格）；%s" % beach_detail
+		var beach_options: Array = []
+		if displaced and has_game and actor == str(row.get("side", "soviet")):
+			for candidate: String in _beachhead_candidates(state, game, str(row.get("side", "soviet"))):
+				beach_options.append({"label": "滩头移至 %s" % _hex_label(candidate),
+					"action": {"type": "relocate-beachhead", "hex": candidate},
+					"tooltip": "苏军选择：移至另一合法格（不移入记录轨）"})
+			beach_options.append({"label": "移除滩头标记", "action": {"type": "remove-beachhead"},
+				"tooltip": "苏军选择：移除后回到记录轨，9 回合后可再次使用"})
+		elif deployed and str(row.get("side", "")) == actor:
+			beach_options.append({"label": "移除滩头标记", "action": {"type": "remove-beachhead"},
+				"tooltip": "随时可移除；移除后回到记录轨，9 回合后可再次使用"})
+		elif not deployed and not displaced and actor == "soviet" and phase == "reinforcement" and has_game \
+				and int(state.get("turn", 1)) >= int(row.get("readyTurn", 0)):
+			for candidate: String in _beachhead_candidates(state, game, str(row.get("side", "soviet"))):
+				beach_options.append({"label": "在 %s 部署滩头" % _hex_label(candidate),
+					"action": {"type": "place-beachhead", "hex": candidate},
+					"tooltip": "沿海方面军十格内友方海岸"})
+		entries.append({"id": "beachhead", "title": "滩头标记",
+			"state": beach_state, "detail": beach_detail, "options": beach_options})
+	var ports: Variant = state.get("ports", null)
+	if ports is Dictionary and not (ports as Dictionary).is_empty():
+		var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+		var synced: Dictionary = Ports.synced_ports(ports as Dictionary, control)
+		var chunks: Array = []
+		for hex: String in Ports.PORT_HEXES:
+			var port: Variant = synced.get(hex, null)
+			if not port is Dictionary:
+				continue
+			var port_row: Dictionary = port
+			var cell := MapData.hex_at(game.map, hex) if has_game else {}
+			var title := str(cell.get("city_name", "")) if cell.get("city_name", "") != null else ""
+			if title == "" or title == "<null>":
+				title = hex
+			var cap_t := NavalPorts.port_capacity_t(port_row)
+			var text := "%s %s：%sSP" % [_hex_label(hex), title, _sp_text(cap_t / 4.0)]
+			if str(port_row.get("control", "")) == "":
+				text += " 无控制"
+			else:
+				text += " %s" % str(SIDE_LABELS.get(str(port_row.get("control", "")), str(port_row.get("control", ""))))
+			var hits := int(port_row.get("hits", 0))
+			if port_row.get("fixedLate", false) == true:
+				text += " 命中%d/4 不可修" % hits
+			elif hits > 0:
+				var repair_t := minf(4.0, cap_t)
+				text += " 命中%d/4 修%sT" % [hits, _sp_text(repair_t)]
+			if has_game and str(port_row.get("control", "")) != "":
+				var owner_side := str(port_row.get("control", ""))
+				if Match._port_enemy_zoc(state, game, hex, owner_side) \
+						and not Match._port_zoc_negated(state, game, hex, owner_side):
+					text += " 敌ZOC"
+			chunks.append(text)
+		if not chunks.is_empty():
+			entries.append({"id": "ports", "title": "港口容量",
+				"state": "%d 港" % chunks.size(), "detail": "；".join(chunks), "options": []})
 	if meta.has("axis_coastal_drm"):
 		var used := bool(state.get("axisCoastalDrmUsed", false))
 		entries.append({"id": "axis-coastal-drm", "title": "海岸炮击支援",
 			"state": "已使用" if used else ("+2 DRM" if int(state.get("turn", 1)) == 1 else "+1 DRM"),
 			"options": []})
 	return {"entries": entries}
+
+
+static func _sp_text(value: float) -> String:
+	if absf(value - roundf(value)) < 0.001:
+		return str(int(roundf(value)))
+	return str(snappedf(value, 0.01))
+
+
+static func _hex_label(hex: String) -> String:
+	return "F" + MapData.normalize_hex(hex)
+
+
+static func _beachhead_candidates(state: Dictionary, game: Dictionary, side: String) -> Array:
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	if Match._hq56_hex(state) == "":
+		return []
+	var out: Array = []
+	for raw: Variant in control.keys():
+		var hex := MapData.normalize_hex(str(raw))
+		if hex == "" or str(control.get(raw, "")) != side:
+			continue
+		if Match._beachhead_hex_legal(state, game, side, hex):
+			out.append(hex)
+	out.sort()
+	return out
 
 
 static func _reserve_box(meta: Dictionary) -> Dictionary:

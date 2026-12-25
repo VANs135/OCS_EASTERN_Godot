@@ -16,10 +16,70 @@ const PORT_HEXES: Array[String] = [
 ]
 ## §1.1d：亚速海港口（塔曼、捷姆留克）；安纳帕属黑海港口。
 const AZOV_PORTS: Array[String] = ["48.08", "55.09"]
+## §1.1d 地图印刷容量（SP）。普通港取自地图 Port Cap；Alushta/Sudak/Anapa 与塞瓦斯托波尔分年代。
+const PORT_BASE_CAPACITY_SP := {
+	"10.04": {"early": 8.0, "late": 2.0},
+	"10.13": {"early": 1.0, "late": 1.0},
+	"17.02": {"early": 1.0, "late": 1.0},
+	"21.05": {"early": 0.25, "late": 1.0},
+	"28.06": {"early": 0.25, "late": 1.0},
+	"33.08": {"early": 1.0, "late": 1.0},
+	"44.09": {"early": 0.5, "late": 0.5},
+	"45.10": {"early": 2.0, "late": 2.0},
+	"46.10": {"early": 0.25, "late": 0.25},
+	"48.08": {"early": 1.0, "late": 1.0},
+	"55.03": {"early": 0.5, "late": 2.0},
+	"55.09": {"early": 1.0, "late": 1.0},
+}
 
 
 static func port_hexes() -> Array:
 	return PORT_HEXES.duplicate()
+
+
+static func era_of(date: String) -> String:
+	return "1943-44" if _late_era(date) else "1941-42"
+
+
+## §1.1d：开局港口状态（12 个地图港口）。塞瓦斯托波尔 1943–44 年起固定 8T（2SP）且不可修。
+static func initial_ports(control: Dictionary, date: String, meta: Dictionary = {}) -> Dictionary:
+	var late := _late_era(date)
+	var hits := clampi(int(meta.get("sevastopol_port_hits", 0)), 0, 4)
+	var ports := {}
+	for hex: String in PORT_HEXES:
+		var caps: Dictionary = PORT_BASE_CAPACITY_SP[hex]
+		var row := {
+			"hex": hex,
+			"region": "azov" if AZOV_PORTS.has(hex) else "black-sea",
+			"control": str(control.get(hex, "")),
+			"active": true,
+			"printedCapacitySp": float(caps["late" if late else "early"]),
+			"hits": hits if hex == "10.04" else 0,
+			"lstPort": false,
+			"kerchStriped": hex == "46.10",
+		}
+		if hex == "10.04" and late:
+			row["damageTrack"] = [8.0, 8.0, 8.0, 8.0, 8.0]
+			row["fixedLate"] = true
+		ports[hex] = row
+	return ports
+
+
+## 控制权以 state.control 为唯一来源：地面移动/战斗易手后把港口控制方同步过来。
+static func synced_ports(ports: Dictionary, control: Dictionary) -> Dictionary:
+	var out: Dictionary = ports.duplicate(true)
+	for raw_hex: Variant in out.keys():
+		var hex := MapData.normalize_hex(str(raw_hex))
+		var row: Variant = out[raw_hex]
+		if not row is Dictionary:
+			continue
+		var owner_now := str(control.get(hex, ""))
+		if owner_now != "":
+			(row as Dictionary)["control"] = owner_now
+		## 1.1d：小港修理成本为当前受损容量（不足 1SP 按当前容量），通用层按 repairCostT 扣 T。
+		var cap_t := NavalPorts.port_capacity_t(row)
+		(row as Dictionary)["repairCostT"] = minf(4.0, cap_t) if cap_t > 0.0 else 4.0
+	return out
 
 
 ## §2.1a + §1.1d：轴方港口补给源。须控制塞瓦斯托波尔（F10.04）才启用；

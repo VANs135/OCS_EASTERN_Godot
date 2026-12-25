@@ -142,16 +142,30 @@ static func can_repair_port(input: Dictionary) -> Dictionary:
 		return Verdict.reject("19.0d", "只有工兵可以修理港口")
 	if input.get("repairedThisTurn") == true:
 		return Verdict.reject("19.0d", "该港口本回合已修理")
+	if input.has("costT"):
+		var cost_t := float(input.get("costT", 0.0))
+		if cost_t <= 0.0:
+			return Verdict.reject("19.0d", "修理成本必须为正")
+		if float(input.get("tokensAvailable", 0.0)) < cost_t:
+			return Verdict.reject("19.0d", "修理港口需要 %sT 可用补给堆" % _trim_number(cost_t))
+		return Verdict.accept("19.0d")
 	if int(input.get("spAvailable", 0)) < 1:
 		return Verdict.reject("19.0d", "需要 1SP")
 	return Verdict.accept("19.0d")
 
 
-## 19.0d：修理后命中减 1，默认消耗 1SP。
+## 19.0d：修理后命中减 1，默认消耗 1SP；costT 为港口给出的当前受损容量成本。
 static func port_after_repair(port: Dictionary, input: Dictionary = {}) -> Dictionary:
 	var next: Dictionary = port.duplicate(true)
 	next["hits"] = maxi(0, int(next.get("hits", 0)) - 1)
-	return {"port": next, "spSpent": int(input.get("spCost", 1))}
+	if input.has("costT"):
+		return {"port": next, "spSpent": float(input.get("costT", 0.0)) / 4.0,
+			"tokensSpent": float(input.get("costT", 0.0))}
+	return {"port": next, "spSpent": int(input.get("spCost", 1)), "tokensSpent": 4.0}
+
+
+static func _trim_number(value: float) -> String:
+	return str(int(value)) if is_equal_approx(value, roundf(value)) else "%.2f" % value
 
 
 ## 19.0e / 9.14h：夺取只改变控制方；命中／容量是否重置原文未说明，保留原值并登记留白。

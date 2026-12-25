@@ -52,6 +52,13 @@ static func can_load_landing_craft(input: Dictionary) -> Dictionary:
 ## OCS 18.4e：登陆艇 → 运输点必须 ALT 掷骰并结束移动，剩余 MA ×3（满 MA 8 → 24）；
 ## 运输点 → 登陆艇不需要 ALT，MA ÷3。
 ## 原文未规定不能整除时的取整，登记留白 dukw-ma-rounding。
+static func dukw_form_printed_ma(form: String) -> float:
+	var landing_ma := float(landing_craft_movement_budget("dukw"))
+	if form == "transportPoint":
+		return landing_ma * float(Constants.value_of("naval.dukw.formMultiplier"))
+	return landing_ma
+
+
 static func dukw_form_switch(input: Dictionary) -> Dictionary:
 	var remaining := float(input.get("remainingMa", 0))
 	var multiplier := float(Constants.value_of("naval.dukw.formMultiplier"))
