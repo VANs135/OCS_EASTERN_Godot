@@ -22,6 +22,7 @@ const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd
 const ConsolidationActions := preload("res://scripts/rules/series/actions/consolidation_actions.gd")
 const TransportPointsActions := preload("res://scripts/rules/series/actions/transport_points_actions.gd")
 const BreakdownActions := preload("res://scripts/rules/series/actions/breakdown_actions.gd")
+const NavalActions := preload("res://scripts/rules/series/actions/naval_actions.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 
 
@@ -35,6 +36,11 @@ static func handles(action_type: String) -> bool:
 		"air-mission", "consolidate",
 		"transport-load", "transport-unload", "transport-merge", "transport-split",
 		"breakdown-create", "breakdown-absorb",
+		"naval-sealift", "naval-amphibious", "naval-beach-assault",
+		"naval-move", "naval-damage", "naval-cleanup", "naval-bombard",
+		"landing-craft-load", "landing-craft-form", "landing-craft-lst-port",
+		"landing-craft-split", "landing-craft-merge", "landing-craft-loss",
+		"port-work", "port-hit", "port-capture",
 	]
 
 
@@ -355,6 +361,40 @@ static func _plan(state: Dictionary, side: String, cmd: String, action: Dictiona
 				return Result.failure("action:breakdown-timing", "20.0d：只有阶段结束时才能吸收拆分单位")
 			return BreakdownActions.plan_absorb(ctx, str(action.get("parentId", action.get("unitId", ""))),
 				str(action.get("breakdownId", "")), "segmentEnd")
+		"naval-sealift":
+			return NavalActions.plan_sealift(ctx, action)
+		"naval-amphibious":
+			return NavalActions.plan_amphibious_landing(ctx, action)
+		"naval-beach-assault":
+			return NavalActions.plan_beach_assault(ctx, action)
+		"naval-move":
+			return NavalActions.plan_naval_move(ctx, action)
+		"naval-damage":
+			return NavalActions.plan_naval_damage(ctx, action)
+		"naval-cleanup":
+			return NavalActions.plan_naval_cleanup(ctx, side)
+		"naval-bombard":
+			return NavalActions.plan_naval_bombard(ctx, action)
+		"landing-craft-load":
+			return NavalActions.plan_landing_craft_load(ctx, action)
+		"landing-craft-form":
+			return NavalActions.plan_landing_craft_form(ctx, action)
+		"landing-craft-lst-port":
+			return NavalActions.plan_lst_to_port(ctx, action)
+		"landing-craft-split":
+			return NavalActions.plan_landing_craft_split(ctx, action)
+		"landing-craft-merge":
+			return NavalActions.plan_landing_craft_merge(ctx, action)
+		"landing-craft-loss":
+			return NavalActions.plan_landing_craft_loss(ctx, action)
+		"port-work":
+			return NavalActions.plan_port_work(ctx, _hex(action, context),
+				str(action.get("operation", "")), action)
+		"port-hit":
+			return NavalActions.plan_port_hit(ctx, _hex(action, context), int(action.get("hits", 1)))
+		"port-capture":
+			return NavalActions.plan_port_capture(ctx, _hex(action, context),
+				str(action.get("control", action.get("side", ""))))
 		"air-mission":
 			return AirMissionActions.plan(ctx, str(action.get("kind", "")),
 				action.get("aircraftIds", action.get("ids", [])), _hex(action, context))
