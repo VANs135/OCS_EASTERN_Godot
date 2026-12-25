@@ -168,11 +168,17 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 				rows.append({"label": "补员表（本回合）", "value": _replacement_roll_text(repl_rec)})
 			if window_open and phase == "reinforcement":
 				if not supply_rec is Dictionary:
+					var date := str(state.get("date", ""))
+					var period := Tables.period_for_date(date)
+					var supply_tip := "2D6 查辅助卡当前时期补给表"
+					if actor == "axis" and Tables.constanta_forced("axis", period):
+						supply_tip = "2D6 查辅助卡当前时期补给表（1943-44：全部 SP 入 Constanta Box）"
+					elif actor == "soviet" and Tables.supply_period_for_date("soviet", date) == Tables.PERIOD_APR_MAY_44:
+						supply_tip = "2D6 查辅助卡 Apr 8–May 12, 1944 列（4th Ukr 5 SP + Coastal 2/3 SP）"
 					options.append({"label": "掷补给表",
 						"action": {"type": "roll-supply"},
-						"tooltip": "2D6 查辅助卡当前时期补给表"})
+						"tooltip": supply_tip})
 					if actor == "axis":
-						var period := Tables.period_for_date(str(state.get("date", "")))
 						var limit := Tables.constanta_limit("axis", period)
 						for amount in range(1, limit + 1):
 							options.append({"label": "掷补给表（Constanta %dT）" % amount,
@@ -187,6 +193,17 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 					options.append({"label": "掷补员表",
 						"action": {"type": "roll-replacements"},
 						"tooltip": "2D6 查辅助卡当前时期补员表"})
+				var pending_alert: Variant = state.get("pendingAlert", null)
+				if pending_alert is Dictionary and not (pending_alert as Dictionary).is_empty():
+					var alert_side := str((pending_alert as Dictionary).get("side", ""))
+					var alert_ref := str((pending_alert as Dictionary).get("ref", ""))
+					rows.append({"label": "Alert 待放置",
+						"value": "%s（%s）" % [alert_ref, str(SIDE_LABELS.get(alert_side, alert_side))]})
+					if actor == alert_side and not game.is_empty():
+						for hq_hex: String in Match.alert_hq_hexes(state, alert_side, game):
+							options.append({"label": "放置 %s → F%s" % [alert_ref, hq_hex],
+								"action": {"type": "place-alert-unit", "hex": hq_hex},
+								"tooltip": "2.1b：Alert 警戒单位可放到任一本方 HQ 格（即使被包围）"})
 	var raw_pools: Variant = state.get("breakdownPool", {})
 	var templates: Variant = state.get("breakdownTemplates", {})
 	if raw_pools is Dictionary and not (raw_pools as Dictionary).is_empty():
@@ -241,9 +258,12 @@ static func _replacement(state: Dictionary, data: Dictionary, meta: Dictionary,
 	var game_over := str(state.get("outcome", "")) != ""
 	if tables_raw is Dictionary and (tables_raw as Dictionary).get("enabled", false) == true:
 		rows.append_array(_rebuild_rows(state, actor))
+		rows.append_array(_replacement_log_rows(state, actor))
 		if not game_over and phase == "reinforcement" and actor in ["axis", "soviet"] \
 				and meta.get("no_rebuilds", false) != true:
 			_append_rebuild_options(options, state, actor, game)
+		if not game_over and phase == "reinforcement" and actor in ["axis", "soviet"]:
+			_append_air_options(lines, options, state, actor, game)
 	_append_arrival_window(rows, options, state, meta, phase, actor, game)
 	return {"window": {"title": "补员与重建", "rows": rows, "lines": lines, "options": options}}
 
@@ -371,24 +391,102 @@ static func _append_rebuild_options(options: Array, state: Dictionary, side: Str
 		var profile := _dead_profile(entry)
 		if profile.is_empty() or _profile_owner(profile) != side:
 			continue
+		if str(profile.get("combat_category", "")) == "air":
+			continue
 		var base := Rebuild.cost(profile)
 		if base.get("ok", false) != true:
 			continue
 		var name := str(entry.get("ref", profile.get("name", "")))
 		var max_steps := int(base.get("maxSteps", 1))
 		if max_steps > 1:
-			if Rebuild.payment(profile, 1, row).get("ok", false) == true:
+			if _rebuild_payment_allowed(profile, 1, row, state, side):
 				options.append({"label": "重建 %s（1步）" % name,
 					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
 					"tooltip": _rebuild_tooltip(profile, 1, dest)})
-			if Rebuild.payment(profile, max_steps, row).get("ok", false) == true:
+			if _rebuild_payment_allowed(profile, max_steps, row, state, side):
 				options.append({"label": "重建 %s（满编）" % name,
 					"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": max_steps},
 					"tooltip": _rebuild_tooltip(profile, max_steps, dest)})
-		elif Rebuild.payment(profile, 1, row).get("ok", false) == true:
+		elif _rebuild_payment_allowed(profile, 1, row, state, side):
 			options.append({"label": "重建 %s" % name,
 				"action": {"type": "rebuild-dead-unit", "deadIndex": index, "steps": 1},
 				"tooltip": _rebuild_tooltip(profile, 1, dest)})
+
+
+static func _rebuild_payment_allowed(profile: Dictionary, steps: int, row: Dictionary,
+		state: Dictionary, side: String) -> bool:
+	var payment := Rebuild.payment(profile, steps, row)
+	if payment.get("ok", false) != true:
+		return false
+	if side == "axis" and str(profile.get("nation", "")) != "Ge":
+		if int(payment.get("eq", 0)) > 0:
+			return false
+		if Tables.period_for_date(str(state.get("date", ""))) == Tables.PERIOD_SEP_43_MAY_44 \
+				and int(payment.get("pax", 0)) > 0:
+			return false
+	return true
+
+
+static func _append_air_options(lines: Array, options: Array, state: Dictionary, side: String,
+		game: Dictionary) -> void:
+	if game.is_empty():
+		return
+	var replacements: Variant = state.get("replacements", {})
+	var row: Dictionary = (replacements as Dictionary).get(side, {}) \
+		if replacements is Dictionary and (replacements as Dictionary).get(side) is Dictionary else {}
+	var air := int(row.get("air", 0))
+	if air <= 0:
+		return
+	var choices: Dictionary = Match.air_replacement_choices(state, side, game)
+	var recover: Array = choices.get("recover", []) if choices.get("recover") is Array else []
+	var rebuild: Array = choices.get("rebuild", []) if choices.get("rebuild") is Array else []
+	if recover.is_empty() and rebuild.is_empty():
+		lines.append("Air：无可恢复的图上受损飞机，也无本方死亡堆空军单位")
+		return
+	for raw_plane: Variant in recover:
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		options.append({"label": "Air 恢复 %s（F%s）" % [str(plane.get("ref", "")), str(plane.get("hex", ""))],
+			"action": {"type": "recover-air-unit", "aircraftId": str(plane.get("id", ""))},
+			"tooltip": "1.10a：消耗 1 次 Air 结果，把图上受损空军单位恢复完整"})
+	for raw_wing: Variant in rebuild:
+		if not raw_wing is Dictionary:
+			continue
+		var wing: Dictionary = raw_wing
+		var bases: Array = wing.get("bases", []) if wing.get("bases") is Array else []
+		if bases.is_empty():
+			lines.append("Air：%s 无可用追溯补给空军基地" % str(wing.get("ref", "")))
+			continue
+		for raw_base: Variant in bases:
+			var base_hex := str(raw_base)
+			options.append({"label": "Air 重建 %s（→F%s）" % [str(wing.get("ref", "")), base_hex],
+				"action": {"type": "rebuild-air-unit", "deadIndex": int(wing.get("deadIndex", 0)),
+					"airHex": base_hex},
+				"tooltip": "1.10a：消耗 1 次 Air 结果，从死亡堆重建满编空军单位并落到追溯补给空军基地"})
+
+
+static func _replacement_log_rows(state: Dictionary, actor: String) -> Array:
+	var rows: Array = []
+	var turn := int(state.get("turn", 1))
+	var alerts: Variant = state.get("alertPlacements", [])
+	if alerts is Array:
+		for raw: Variant in (alerts as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("side", "")) == actor \
+					and int((raw as Dictionary).get("turn", 0)) == turn:
+				var entry: Dictionary = raw
+				rows.append({"label": "Alert 放置",
+					"value": "%s · %s" % [str(entry.get("ref", "")), str(entry.get("hex", ""))]})
+	var airs: Variant = state.get("airReplacements", [])
+	if airs is Array:
+		for raw: Variant in (airs as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("side", "")) == actor \
+					and int((raw as Dictionary).get("turn", 0)) == turn:
+				var entry: Dictionary = raw
+				var verb := "恢复" if str(entry.get("kind", "")) == "recover" else "重建"
+				rows.append({"label": "Air %s" % verb,
+					"value": "%s · %s" % [str(entry.get("ref", "")), str(entry.get("hex", ""))]})
+	return rows
 
 
 static func _rebuild_tooltip(profile: Dictionary, steps: int, dest: String) -> String:
@@ -605,6 +703,15 @@ static func _supply_roll_text(rec: Dictionary) -> String:
 			text += " · " + str((dest as Dictionary).get("hex", ""))
 	if constanta > 0:
 		text += " + Constanta Box %dT" % constanta
+	var raw_breakdown: Variant = rec.get("frontBreakdown", [])
+	if raw_breakdown is Array and not (raw_breakdown as Array).is_empty():
+		var parts: Array = []
+		for raw_line: Variant in (raw_breakdown as Array):
+			if raw_line is Dictionary:
+				parts.append("%s %d SP" % [str((raw_line as Dictionary).get("front", "")),
+					int((raw_line as Dictionary).get("sp", 0))])
+		if not parts.is_empty():
+			text += "（%s）" % "，".join(parts)
 	return text
 
 
@@ -625,7 +732,15 @@ static func _replacement_roll_text(rec: Dictionary) -> String:
 		parts.append("Air×%d" % air)
 	var alert := int(result.get("alert", 0))
 	if alert > 0:
-		parts.append("Alert×%d" % alert)
+		var drawn: Variant = rec.get("alertDrawn", {})
+		if drawn is Dictionary and not (drawn as Dictionary).is_empty():
+			parts.append("Alert×1（%s 待放置）" % str((drawn as Dictionary).get("ref", "")))
+		elif str(rec.get("alertDiscarded", "")) == "no-hq":
+			parts.append("Alert×1（无 HQ 可放）")
+		elif str(rec.get("alertDiscarded", "")) == "empty-pool":
+			parts.append("Alert×1（池空）")
+		else:
+			parts.append("Alert×%d" % alert)
 	var special := int(result.get("special", 0))
 	if special > 0:
 		var targets := int(rec.get("specialTargets", 0))

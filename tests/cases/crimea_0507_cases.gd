@@ -12,6 +12,9 @@ const Ports := preload("res://works/crimea/rules/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
 const SeriesProjection := preload("res://works/crimea/view/series_projection.gd")
+const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Board := preload("res://scripts/rules/series/contracts/board.gd")
 
 
 ## 补给网桩：只认白名单格「处于追溯补给」，用来验证 trace_within 判的是单位自身追溯状态，
@@ -28,6 +31,7 @@ class TraceStubNetwork:
 static func run(ctx: Dictionary) -> void:
 	var expect: Callable = ctx.expect
 	_runtime_cases(expect)
+	_table_1943_cases(expect)
 	_initiative_policy_cases(expect)
 	_initiative_open_cases(expect)
 	_victory_07_cases(expect)
@@ -490,3 +494,337 @@ static func _naval_l3_cases(expect: Callable) -> void:
 			"unitId": "none"}, fgame)
 		expect.call(not reduce_denied.ok and str(reduce_denied.get("errorCode", "")) == "crimea:port-reduction",
 			"05 禁止自愿降低港口容量")
+
+
+## 克里米亚 1943-44 切片：Apr 8–May 12 苏军补给列、轴心全 SP 入 Constanta、
+## 补员/补给 DRM、Alert 池与落地回池、Air 恢复/重建、轴心重建限德军/限 Constanta。
+static func _table_1943_cases(expect: Callable) -> void:
+	expect.call(Tables.supply_period_for_date("soviet", "1944-04-08") == Tables.PERIOD_APR_MAY_44
+		and Tables.period_for_date("1944-04-08") == Tables.PERIOD_SEP_43_MAY_44
+		and int(Tables.supply_tokens("soviet", Tables.PERIOD_APR_MAY_44, 7).value) == 28
+		and int(Tables.supply_tokens("soviet", Tables.PERIOD_APR_MAY_44, 8).value) == 32
+		and Tables.constanta_forced("axis", Tables.PERIOD_SEP_43_MAY_44)
+		and not Tables.constanta_forced("axis", Tables.PERIOD_SEP_4142),
+		"印表 · 苏军 Apr 8–May 12 1944 单列 28/32 tokens，轴心 1943-44 强制全部入 Constanta Box")
+	var opened7 := Match.open("07-liberation-offensive", 1977)
+	var opened5 := Match.open("05-cross-of-iron", 1977)
+	expect.call(opened7.ok and opened5.ok, "克里米亚 1943-44 印表用例可装配 05/07")
+	if not opened7.ok or not opened5.ok:
+		return
+	var game7: Dictionary = opened7.value
+	var game5: Dictionary = opened5.value
+	var env7: Dictionary = game7.record.state.duplicate(true)
+	var env5: Dictionary = game5.record.state.duplicate(true)
+
+	## 轴心 Supply 1943-44：4th Ukr 已到场 -2、Mud -1，且全部 tokens 强制进 Constanta Box。
+	var ax_supply := _table_state(env7, "axis", "1944-04-12", 1977)
+	var const_before := _dump_tokens(ax_supply, Board.dump_id_off_map("axis", "constanta"))
+	var ax_supply_res := Match.apply(ax_supply, "axis", {"type": "roll-supply"}, game7)
+	var ax_rec: Dictionary = ax_supply.supplyRolls.get("2:axis", {})
+	var const_after := _dump_tokens(ax_supply, Board.dump_id_off_map("axis", "constanta"))
+	expect.call(ax_supply_res.ok and int(ax_rec.get("drm", 0)) == -2
+		and bool(ax_rec.get("constantaForced", false))
+		and str(ax_rec.get("destination", {}).get("box", "")) == "constanta"
+		and int(ax_rec.get("tokens", 0)) in [6, 8]
+		and const_after - const_before == int(ax_rec.get("tokens", -1)),
+		"轴心 1944-04-12 补给表：4th Ukr -2 DRM，全部 SP 落入 Constanta Box")
+	var ax_mud := _table_state(env7, "axis", "1944-04-12", 1977)
+	ax_mud.weather["ground"] = "mud"
+	var mud_res := Match.apply(ax_mud, "axis", {"type": "roll-supply"}, game7)
+	expect.call(mud_res.ok and int(ax_mud.supplyRolls.get("2:axis", {}).get("drm", 0)) == -3,
+		"轴心 1944-04-12 补给表：Mud 再 -1（与 4th Ukr 叠加）")
+	var ax5_supply := _table_state(env5, "axis", "1943-09-26", 1977)
+	var ax5_res := Match.apply(ax5_supply, "axis", {"type": "roll-supply"}, game5)
+	var ax5_rec: Dictionary = ax5_supply.supplyRolls.get("2:axis", {})
+	expect.call(ax5_res.ok and int(ax5_rec.get("drm", 0)) == 0
+		and bool(ax5_rec.get("constantaForced", false))
+		and str(ax5_rec.get("destination", {}).get("box", "")) == "constanta",
+		"05 1943-09-26 轴心补给同样强制入 Constanta，无 4th Ukr 时无 -2 DRM")
+
+	## 苏军 Supply：Apr 8–May 12 单独列 4th Ukr 5SP + Coastal 2/3SP；此前用 Sep 1943–Apr 1 列。
+	var sv_supply := _table_state(env7, "soviet", "1944-04-12", 1977)
+	var sv_before := _dump_tokens(sv_supply, Board.dump_id_off_map("soviet", "novorossiysk"))
+	var sv_res := Match.apply(sv_supply, "soviet", {"type": "roll-supply"}, game7)
+	var sv_rec: Dictionary = sv_supply.supplyRolls.get("2:soviet", {})
+	var sv_after := _dump_tokens(sv_supply, Board.dump_id_off_map("soviet", "novorossiysk"))
+	var front: Array = sv_rec.get("frontBreakdown", []) if sv_rec.get("frontBreakdown") is Array else []
+	var coastal_sp := int((front[1] as Dictionary).get("sp", 0)) if front.size() == 2 else 0
+	expect.call(sv_res.ok and str(sv_rec.get("supplyPeriod", "")) == Tables.PERIOD_APR_MAY_44
+		and int(sv_rec.get("tokens", 0)) in [28, 32]
+		and front.size() == 2 and int((front[0] as Dictionary).get("sp", 0)) == 5
+		and coastal_sp in [2, 3] and int(sv_rec.get("tokens", 0)) == 20 + coastal_sp * 4
+		and sv_after - sv_before == int(sv_rec.get("tokens", -1)),
+		"苏军 1944-04-12 补给表：走 Apr 8–May 12 列（28/32 tokens，4th Ukr 5SP + Coastal 2/3SP）")
+	var sv_old := _table_state(env5, "soviet", "1943-09-26", 1977)
+	var sv_old_res := Match.apply(sv_old, "soviet", {"type": "roll-supply"}, game5)
+	var sv_old_rec: Dictionary = sv_old.supplyRolls.get("2:soviet", {})
+	expect.call(sv_old_res.ok and str(sv_old_rec.get("supplyPeriod", "")) == Tables.PERIOD_SEP_43_MAY_44
+		and (sv_old_rec.get("frontBreakdown", []) as Array).is_empty()
+		and int(sv_old_rec.get("drm", 0)) == 0,
+		"苏军 1943-09-26 仍走 Sep 1943–Apr 1 列，Taman 有轴心地面单位时无 -5 DRM")
+	## 1.1a 的边界不是列号：F46.10（Kolonka）/F46.11/F47.11 在海峡西侧、属克里米亚
+	## （1.1a「克里米亚…延伸至 F47.11」），只有含 F48.08 的陆地块才算塔曼半岛。
+	var taman_false: Array = []
+	for hex_value: String in ["45.10", "46.10", "46.11", "47.11", "44.09"]:
+		if Match._is_taman_hex(game5, hex_value):
+			taman_false.append(hex_value)
+	expect.call(taman_false.is_empty()
+		and Match._is_taman_hex(game5, "48.08") and Match._is_taman_hex(game5, "50.10")
+		and Match._is_taman_hex(game5, "55.09"),
+		"地图 1.1a · Taman 按陆地块判定：F46.10/F46.11/F47.11 属克里米亚，F48.08/F50.10/F55.09 属塔曼")
+	# 只清掉塔曼半岛内的轴心单位（按格号点名，不用被测函数挑单位），F46.10 的轴心单位留着。
+	# 点名格来自 05 初设：塔曼侧 48.08/52.08/53.05/53.06/53.10/54.07/55.06–55.09/56.06–56.09。
+	const TAMAN_AXIS_HEXES := ["48.08", "52.08", "53.05", "53.06", "53.10", "54.07",
+		"55.06", "55.07", "55.08", "55.09", "56.06", "56.07", "56.08", "56.09"]
+	var sv_no_taman := _table_state(env5, "soviet", "1943-09-26", 1977)
+	for raw_id: Variant in (sv_no_taman.units as Dictionary).keys():
+		var unit: Dictionary = sv_no_taman.units[raw_id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) in TAMAN_AXIS_HEXES:
+			sv_no_taman.units.erase(raw_id)
+	var kerch_kept := 0
+	for raw_id: Variant in (sv_no_taman.units as Dictionary).keys():
+		var unit: Dictionary = sv_no_taman.units[raw_id]
+		if str(unit.get("side", "")) == "axis" \
+				and MapData.normalize_hex(str(unit.get("hex", ""))) == "46.10":
+			kerch_kept += 1
+	var sv_no_taman_res := Match.apply(sv_no_taman, "soviet", {"type": "roll-supply"}, game5)
+	var sv_no_taman_rec: Dictionary = sv_no_taman.supplyRolls.get("2:soviet", {})
+	expect.call(sv_no_taman_res.ok and kerch_kept > 0
+		and not Match._axis_taman_ground(sv_no_taman, game5)
+		and int(sv_no_taman_rec.get("drm", 0)) == -5
+		and int(sv_no_taman_rec.get("tokens", 0)) == 4,
+		"苏军 1943 年塔曼无轴心地面单位时 -5 DRM（克里米亚侧 F46.10 有轴心单位也不抵消）")
+	# 反向：轴心单位只在塔曼 F48.08，克里米亚侧清空，-5 DRM 不触发。
+	var sv_taman_only := _table_state(env5, "soviet", "1943-09-26", 1977)
+	for raw_id: Variant in (sv_taman_only.units as Dictionary).keys():
+		var unit: Dictionary = sv_taman_only.units[raw_id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) != "48.08":
+			sv_taman_only.units.erase(raw_id)
+	var sv_taman_only_res := Match.apply(sv_taman_only, "soviet", {"type": "roll-supply"}, game5)
+	var sv_taman_only_rec: Dictionary = sv_taman_only.supplyRolls.get("2:soviet", {})
+	expect.call(sv_taman_only_res.ok and int(sv_taman_only_rec.get("drm", 0)) == 0,
+		"苏军 1943 年轴心单位只在塔曼 F48.08 时无 -5 DRM")
+
+	## 轴心 Replacement：Taman 苏控 -2；Alert 抽池 → 待放置 → HQ 落子 → 阵亡回池。
+	var ax_rep5 := _table_state(env5, "axis", "1943-09-26", 1977)
+	var rep5_res := Match.apply(ax_rep5, "axis", {"type": "roll-replacements"}, game5)
+	expect.call(rep5_res.ok and int(ax_rep5.replacementRolls.get("2:axis", {}).get("drm", 0)) == 0,
+		"05 轴心补员表 Taman 轴心控制时无 -2 DRM")
+	var alert_state: Dictionary = {}
+	var alert_seed := -1
+	for seed_value: int in range(1, 80):
+		var cand := _table_state(env7, "axis", "1944-04-12", seed_value)
+		var cand_res := Match.apply(cand, "axis", {"type": "roll-replacements"}, game7)
+		var cand_rec: Dictionary = cand.replacementRolls.get("2:axis", {})
+		var cand_out: Dictionary = cand_rec.get("result", {}) if cand_rec.get("result") is Dictionary else {}
+		if cand_res.ok and int(cand_out.get("alert", 0)) == 1:
+			alert_state = cand
+			alert_seed = seed_value
+			break
+	expect.call(alert_seed > 0, "07 轴心 1944-04-12 补员表可抽到 Alert 结果")
+	if alert_seed <= 0:
+		return
+	var alert_rec: Dictionary = alert_state.replacementRolls.get("2:axis", {})
+	var alert_result: Dictionary = alert_rec.get("result", {})
+	var drawn: Dictionary = alert_rec.get("alertDrawn", {}) if alert_rec.get("alertDrawn") is Dictionary else {}
+	var pending: Dictionary = alert_state.get("pendingAlert", {}) if alert_state.get("pendingAlert") is Dictionary else {}
+	var pool_before := _alert_pool_total(env7)
+	var pool_after_draw := _alert_pool_total(alert_state)
+	expect.call(int(alert_rec.get("drm", 0)) == -2 and int(alert_result.get("alert", 0)) == 1
+		and not drawn.is_empty() and pending.get("side") == "axis"
+		and str(pending.get("definitionId", "")) == str(drawn.get("definitionId", ""))
+		and pool_before - pool_after_draw == 1,
+		"07 轴心补员表 Taman 苏控 -2 DRM；Alert 结果从场外池随机抽取并生成待放置回执")
+	var hq_hexes: Array = Match.alert_hq_hexes(alert_state, "axis", game7)
+	var alert_proj := SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, alert_state, game7)
+	var alert_opts := _option_actions(alert_proj.modules.replacement.window, "place-alert-unit")
+	expect.call(not hq_hexes.is_empty() and alert_opts.size() == hq_hexes.size()
+		and (alert_proj.modules.replacement.window.rows as Array).any(
+			func(row: Dictionary) -> bool: return str(row.get("label", "")) == "Alert 待放置"),
+		"L3 投影为每个轴心 HQ 格给出 Alert 放置按钮并显示待放置行")
+	var blocked_alert := alert_state.duplicate(true)
+	blocked_alert.supplyRolls["2:axis"] = {}
+	blocked_alert.replacementRolls["2:axis"] = {}
+	var blocked_res := Match._complete_phase(blocked_alert, "axis", game7)
+	expect.call(not blocked_res.ok and str(blocked_res.get("errorCode", "")) == "crimea:alert-open",
+		"Alert 待放置未落地前增援阶段不能收口")
+	var place_action: Dictionary = (alert_opts[0] as Dictionary).get("action", {})
+	var placed_res := Match.apply(alert_state, "axis", place_action, game7)
+	var placements: Array = alert_state.get("alertPlacements", []) if alert_state.get("alertPlacements") is Array else []
+	var alert_unit_id := str((placements[0] as Dictionary).get("id", "")) if placements.size() == 1 else ""
+	var alert_unit: Dictionary = alert_state.units.get(alert_unit_id, {}) \
+		if alert_unit_id != "" and alert_state.units.get(alert_unit_id) is Dictionary else {}
+	expect.call(placed_res.ok and str(place_action.get("hex", "")) == str(hq_hexes[0])
+		and not alert_state.has("pendingAlert") and not alert_unit.is_empty()
+		and bool(alert_unit.get("isAlert", false)) and str(alert_unit.get("group", "")) == "alert"
+		and str(alert_unit.get("alertPoolRef", "")) == str(pending.get("ref", "")),
+		"Alert 单位按所选 HQ 格落盘、带 Alert 标记并清除待放置回执")
+	var after_place_proj := SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, alert_state, game7)
+	expect.call((after_place_proj.modules.replacement.window.rows as Array).any(
+		func(row: Dictionary) -> bool: return str(row.get("label", "")) == "Alert 放置"),
+		"L3 投影记录本回合 Alert 落点日志")
+	if alert_unit_id != "" and alert_state.units.has(alert_unit_id):
+		alert_state.deadPile.append(alert_state.units[alert_unit_id].duplicate(true))
+		var recycle_res := Match.apply(alert_state, "axis", {"type": "roll-supply"}, game7)
+		expect.call(recycle_res.ok and _alert_pool_total(alert_state) == pool_before
+			and alert_state.units.has(alert_unit_id)
+			and not (alert_state.deadPile as Array).any(
+				func(entry: Variant) -> bool:
+					return entry is Dictionary and bool((entry as Dictionary).get("isAlert", false))),
+			"阵亡清单中的 Alert 单位在下一次成功动作后回场外池、不留在死亡堆")
+	var no_hq := _table_state(env7, "axis", "1944-04-12", alert_seed)
+	for raw_id: Variant in (no_hq.units as Dictionary).keys():
+		if str((no_hq.units[raw_id] as Dictionary).get("side", "")) == "axis":
+			no_hq.units.erase(raw_id)
+	var no_hq_res := Match.apply(no_hq, "axis", {"type": "roll-replacements"}, game7)
+	var no_hq_rec: Dictionary = no_hq.replacementRolls.get("2:axis", {})
+	expect.call(no_hq_res.ok and int((no_hq_rec.get("result", {}) as Dictionary).get("alert", 0)) == 1
+		and str(no_hq_rec.get("alertDiscarded", "")) == "no-hq"
+		and not no_hq.has("pendingAlert") and Match.alert_hq_hexes(no_hq, "axis", game7).is_empty(),
+		"轴心无 HQ 时 Alert 结果作废并记录 no-hq，不生成待放置回执")
+
+	## 轴心重建 1943-10-26 起仅在 Constanta Box；1943-44 Pax 仅能重建德军。
+	var rebuild_state := _table_state(env7, "axis", "1944-04-12", 1977)
+	rebuild_state.replacements.axis = {"pax": 10, "eq": [4], "air": 0, "special": 1}
+	rebuild_state.deadPile.append({"ref": "Rum 31 Engr Bn"})
+	var placement := Match.rebuild_placement(rebuild_state, "axis", {}, game7)
+	expect.call(placement.ok and str(placement.value.get("kind", "")) == "box"
+		and str(placement.value.get("box", "")) == "constanta",
+		"07 1944-04-12 轴心重建落点强制 Constanta Box")
+	var german_index := _dead_index(rebuild_state, "Ge Turkmen Ost Bn")
+	var german_rebuild := Match.apply(rebuild_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": german_index, "steps": 1}, game7)
+	var rebuilt_box := _offmap_unit(rebuild_state, "constanta", "Ge Turkmen Ost Bn")
+	expect.call(german_rebuild.ok and int(rebuild_state.replacements.axis.pax) == 9
+		and not rebuilt_box.is_empty() and str(rebuilt_box.get("id", "")) == "07-liberation-offensive:rebuilt:1"
+		and str(rebuilt_box.get("location", {}).get("kind", "")) == "box"
+		and str(rebuilt_box.get("location", {}).get("id", "")) == "constanta",
+		"轴心德军单位 1 Pax 重建后进入 Constanta Box")
+	var rum_index := _dead_index(rebuild_state, "Rum 31 Engr Bn")
+	var rum_rebuild := Match.apply(rebuild_state, "axis",
+		{"type": "rebuild-dead-unit", "deadIndex": rum_index, "steps": 1}, game7)
+	var rebuild_proj := SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, rebuild_state, game7)
+	var rebuild_opts := _option_actions(rebuild_proj.modules.replacement.window, "rebuild-dead-unit")
+	expect.call(not rum_rebuild.ok and str(rum_rebuild.get("errorCode", "")) == "crimea:rebuild-axis-nation"
+		and int(rebuild_state.replacements.axis.pax) == 9
+		and not rebuild_opts.any(func(opt: Dictionary) -> bool:
+			return str((opt as Dictionary).get("label", "")).contains("Rum 31 Engr Bn")),
+		"1943-44 轴心 Pax 拒绝重建罗马尼亚单位，L3 投影不生成其重建按钮")
+
+	## Air 结果接线：恢复受损机上单位或从死亡堆重建完整机，阶段末清空不可留存。
+	var air_state := _table_state(env7, "soviet", "1944-04-12", 1977)
+	air_state.replacements.soviet = {"pax": 0, "eq": [], "air": 2, "special": 0}
+	var plane_id := "crm_0214"
+	air_state.aircraft["probe-plane"] = {"id": "probe-plane", "definitionId": plane_id,
+		"unitId": plane_id, "ref": "Sov P.40", "side": "soviet", "hex": "54.07",
+		"group": "air", "reduced": true, "active": true}
+	air_state.deadPile.append({"id": "dead-plane", "definitionId": plane_id, "unitId": plane_id,
+		"ref": "Sov P.40", "group": "air", "side": "soviet", "reduced": false})
+	var air_index := (air_state.deadPile as Array).size() - 1
+	var air_choices := Match.air_replacement_choices(air_state, "soviet", game7)
+	var air_proj := SeriesProjection.project({"phase": "reinforcement", "actor": "soviet"}, air_state, game7)
+	var recover_opts := _option_actions(air_proj.modules.replacement.window, "recover-air-unit")
+	var rebuild_air_opts := _option_actions(air_proj.modules.replacement.window, "rebuild-air-unit")
+	expect.call((air_choices.get("recover", []) as Array).size() == 1
+		and (air_choices.get("rebuild", []) as Array).size() == 1
+		and recover_opts.size() == 1 and rebuild_air_opts.size() > 0
+		and rebuild_air_opts.size() == (((air_choices.rebuild[0] as Dictionary).get("bases", []) as Array).size()),
+		"Air 结果投影同时给出受损恢复与死亡堆重建候选，并按可用空军基地逐格给按钮")
+	var recover_res := Match.apply(air_state, "soviet", (recover_opts[0] as Dictionary).action, game7)
+	expect.call(recover_res.ok
+		and bool(air_state.aircraft["probe-plane"].get("reduced", true)) == false
+		and int(air_state.replacements.soviet.air) == 1,
+		"Air 结果恢复图上受损空军单位并扣 1 次 Air")
+	var rebuild_air_res := Match.apply(air_state, "soviet", (rebuild_air_opts[0] as Dictionary).action, game7)
+	var new_plane: Dictionary = air_state.aircraft.get("07-liberation-offensive:air_rebuilt:1", {})
+	expect.call(rebuild_air_res.ok and int(air_state.replacements.soviet.air) == 0
+		and str(new_plane.get("group", "")) == "air" and bool(new_plane.get("active", false))
+		and not bool(new_plane.get("reduced", true))
+		and not (air_state.deadPile as Array).any(
+			func(entry: Variant) -> bool:
+				return entry is Dictionary and str((entry as Dictionary).get("id", "")) == "dead-plane"),
+		"Air 结果从死亡堆重建完整空军单位并按空军基地容量落点")
+	var clear_state := _table_state(env7, "soviet", "1944-04-12", 1977)
+	clear_state.replacements.soviet = {"pax": 3, "eq": [4], "air": 1, "special": 1}
+	Match._clear_immediate_replacements(clear_state, "soviet")
+	expect.call(not clear_state.replacements.soviet.has("air")
+		and not clear_state.replacements.soviet.has("eq")
+		and not clear_state.replacements.soviet.has("special")
+		and int(clear_state.replacements.soviet.pax) == 3,
+		"增援阶段结束时立即重建结果（Eq/Special/Air）清空，可留存 Pax 保留")
+
+
+static func _table_state(base: Dictionary, side: String, date: String,
+		seed_value: int = 1977) -> Dictionary:
+	var state: Dictionary = base.duplicate(true)
+	state["kind"] = "playing"
+	state["turn"] = 2
+	state["date"] = date
+	state["weather"] = {"ground": "dry", "flight": "normal", "rolled": true, "iceTrack": "inactive"}
+	var cursor: Dictionary = Phase.player_turn_start(side)
+	cursor["phase"] = Phase.REINFORCEMENT
+	state["cursor"] = cursor
+	state["supplyRolls"] = {}
+	state["replacementRolls"] = {}
+	state["replacements"] = {"axis": {"pax": 0, "eq": [], "air": 0, "special": 0},
+		"soviet": {"pax": 0, "eq": [], "air": 0, "special": 0}}
+	state["rng"] = Rng.create_rng_state(seed_value)
+	state.erase("pendingAlert")
+	state.erase("alertPlacements")
+	state.erase("airReplacements")
+	state.erase("airRebuildSerial")
+	state.erase("alertSerial")
+	return state
+
+
+static func _dump_tokens(state: Dictionary, dump_id: String) -> int:
+	var dumps: Variant = state.get("dumps", {})
+	if not dumps is Dictionary:
+		return 0
+	var dump: Variant = (dumps as Dictionary).get(dump_id, {})
+	return int((dump as Dictionary).get("tokens", 0)) if dump is Dictionary else 0
+
+
+static func _alert_pool_total(state: Dictionary) -> int:
+	var total := 0
+	var pool: Variant = state.get("alertPool", {})
+	if pool is Dictionary:
+		for raw: Variant in (pool as Dictionary).values():
+			if raw is Dictionary:
+				total += int((raw as Dictionary).get("count", 0))
+	return total
+
+
+static func _dead_index(state: Dictionary, ref_name: String) -> int:
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		for i in (dead as Array).size():
+			var entry: Variant = (dead as Array)[i]
+			if entry is Dictionary and str((entry as Dictionary).get("ref", "")) == ref_name:
+				return i
+	return -1
+
+
+static func _offmap_unit(state: Dictionary, box: String, ref_name: String) -> Dictionary:
+	var offmap: Variant = state.get("offMap", {})
+	if offmap is Dictionary and (offmap as Dictionary).get(box) is Array:
+		for raw: Variant in (offmap as Dictionary)[box]:
+			if raw is Dictionary and str((raw as Dictionary).get("ref", "")) == ref_name:
+				return raw
+	return {}
+
+
+static func _option_actions(window: Dictionary, type_value: String) -> Array:
+	var out: Array = []
+	var options: Variant = window.get("options", [])
+	if options is Array:
+		for raw: Variant in options:
+			if raw is Dictionary:
+				var action: Variant = (raw as Dictionary).get("action", {})
+				if action is Dictionary and str((action as Dictionary).get("type", "")) == type_value:
+					out.append(raw)
+	return out

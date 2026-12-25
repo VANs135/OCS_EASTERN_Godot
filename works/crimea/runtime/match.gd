@@ -112,7 +112,15 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 	return StandardPhaseActions.options(ctx.state, side, ctx)
 
 
+## 所有对局动作的统一外层：执行成功后回收阵亡清单中的 Alert 单位回场外池（2.4b）。
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var result := _apply_action(state, side, action, game)
+	if result.ok and str(state.get("kind", "")) == "playing":
+		_recycle_destroyed_alerts(state)
+	return result
+
+
+static func _apply_action(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if str(state.get("outcome", "")) != "":
@@ -154,6 +162,12 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		return _resolve_arrivals(state, side, action, game)
 	if action.type == "rebuild-dead-unit":
 		return _rebuild_dead_unit(state, side, action, game)
+	if action.type == "recover-air-unit":
+		return _recover_air_unit(state, side, action, game)
+	if action.type == "rebuild-air-unit":
+		return _rebuild_air_unit(state, side, action, game)
+	if action.type == "place-alert-unit":
+		return _place_alert_unit(state, side, action, game)
 	if action.type == "move-ground":
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 			MapData.normalize_hex(str(action.get("target", ""))), _board(game, state), phase,
@@ -784,6 +798,13 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		var missing := _missing_reinforcement_rolls(state, side)
 		if not missing.is_empty():
 			return Result.failure("crimea:rolls-required", "须先进行本方%s掷骰" % "、".join(missing))
+		var pending_alert: Variant = state.get("pendingAlert", null)
+		if pending_alert is Dictionary and not (pending_alert as Dictionary).is_empty() \
+				and str((pending_alert as Dictionary).get("side", "")) == side:
+			if alert_hq_hexes(state, side, game).is_empty():
+				state.erase("pendingAlert")
+			else:
+				return Result.failure("crimea:alert-open", "须先把 Alert 抽到的警戒单位放到任意轴心国 HQ")
 	if phase not in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT, Phase.REACTION,
 			Phase.COMBAT, Phase.EXPLOITATION, Phase.CLEANUP]:
 		return Result.failure("crimea:phase", "当前阶段不能收口")
@@ -815,6 +836,7 @@ static func _clear_immediate_replacements(state: Dictionary, side: String) -> vo
 		return
 	(row as Dictionary).erase("eq")
 	(row as Dictionary).erase("special")
+	(row as Dictionary).erase("air")
 
 
 ## 剧本可选增援（Playbook p7）：本方增援阶段可选一套或两套；每套使胜利档位提前 1 回合。
@@ -3410,6 +3432,7 @@ static func _init_reinforcement_tables(state: Dictionary, game: Dictionary) -> v
 	state["replacementRolls"] = {}
 	state["rebuildSerial"] = int(state.get("rebuildSerial", 0))
 	state["rebuilds"] = state.get("rebuilds", []) if state.get("rebuilds") is Array else []
+	_init_alert_pool(state, game)
 	var saved: Variant = cfg.get("savedPax", {})
 	if not saved is Dictionary:
 		return
@@ -3424,6 +3447,212 @@ static func _init_reinforcement_tables(state: Dictionary, game: Dictionary) -> v
 		row["pax"] = int(row.get("pax", 0)) + amount
 		replacements[side] = row
 	state["replacements"] = replacements
+
+
+## 2.4b：1943-44 未上板的警戒单位保存在场外池；补员表掷出 Alert 时随机抽取 1 个。
+static func _init_alert_pool(state: Dictionary, game: Dictionary) -> void:
+	var pool: Dictionary = {}
+	var pools: Variant = state.get("pools", {})
+	var rows: Variant = (pools as Dictionary).get("alert", []) if pools is Dictionary else []
+	if rows is Array:
+		for raw_row: Variant in (rows as Array):
+			if not raw_row is Dictionary:
+				continue
+			var row: Dictionary = raw_row
+			var ref := str(row.get("ref", ""))
+			var count := int(row.get("count", 0))
+			if ref.is_empty() or count <= 0:
+				continue
+			var def_id := str(row.get("definitionId", row.get("unitId", "")))
+			if def_id.is_empty():
+				def_id = _unit_id_by_name(game, ref)
+			if pool.has(ref) and pool[ref] is Dictionary:
+				pool[ref]["count"] = int(pool[ref].get("count", 0)) + count
+			else:
+				pool[ref] = {"ref": ref, "definitionId": def_id, "count": count}
+	state["alertPool"] = pool
+
+
+## 2.1b：Alert 可落在任意轴心国 HQ 格（即使被包围），不要求追溯补给或战斗模式。
+static func alert_hq_hexes(state: Dictionary, side: String, game: Dictionary) -> Array:
+	var out: Array = []
+	for raw_unit: Variant in state.get("units", {}).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != side:
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+			continue
+		if not Rebuild.is_hq(_unit_profile(game, unit)):
+			continue
+		if not out.has(hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+static func _draw_alert_unit(next: Dictionary) -> Dictionary:
+	var pool: Dictionary = next.get("alertPool", {}) if next.get("alertPool") is Dictionary else {}
+	var refs: Array = []
+	var total := 0
+	for raw_ref: Variant in pool.keys():
+		var ref := str(raw_ref)
+		var entry: Dictionary = pool[raw_ref] if pool[raw_ref] is Dictionary else {}
+		var count := int(entry.get("count", 0))
+		if count <= 0:
+			continue
+		refs.append(ref)
+		total += count
+	if total <= 0:
+		return {}
+	var picked := Rng.pick_index(next.get("rng", {}), total)
+	if not picked.ok:
+		return {}
+	next["rng"] = picked.value.rng
+	var index := int(picked.value.value)
+	var chosen := ""
+	for raw_ref: Variant in refs:
+		var ref := str(raw_ref)
+		var count := int((pool[ref] as Dictionary).get("count", 0))
+		if index < count:
+			chosen = ref
+			break
+		index -= count
+	if chosen.is_empty():
+		return {}
+	var entry: Dictionary = pool[chosen]
+	entry["count"] = int(entry.get("count", 0)) - 1
+	if int(entry.get("count", 0)) <= 0:
+		pool.erase(chosen)
+	else:
+		pool[chosen] = entry
+	next["alertPool"] = pool
+	return {"ref": chosen, "definitionId": str(entry.get("definitionId", ""))}
+
+
+## 所有动作成功后的统一回收：带 isAlert 标记的阵亡警戒单位放回场外池（2.4b）。
+static func _recycle_destroyed_alerts(state: Dictionary) -> void:
+	var raw_dead: Variant = state.get("deadPile", [])
+	if not raw_dead is Array:
+		return
+	var pool: Dictionary = state.get("alertPool", {}) if state.get("alertPool") is Dictionary else {}
+	var keep: Array = []
+	var changed := false
+	for raw_entry: Variant in (raw_dead as Array):
+		if not raw_entry is Dictionary or bool((raw_entry as Dictionary).get("isAlert", false)) != true:
+			keep.append(raw_entry)
+			continue
+		var entry: Dictionary = raw_entry
+		var ref := str(entry.get("alertPoolRef", entry.get("ref", "")))
+		if ref.is_empty():
+			keep.append(raw_entry)
+			continue
+		if pool.has(ref) and pool[ref] is Dictionary:
+			pool[ref]["count"] = int((pool[ref] as Dictionary).get("count", 0)) + 1
+		else:
+			pool[ref] = {"ref": ref,
+				"definitionId": str(entry.get("definitionId", entry.get("unitId", ""))), "count": 1}
+		changed = true
+	if changed:
+		state["deadPile"] = keep
+		state["alertPool"] = pool
+
+
+## 1.10a 轴心 -2 DRM：1943-44 且 Taman（F48.08）由苏军控制。
+static func _taman_soviet_controlled(state: Dictionary) -> bool:
+	var hex := "48.08"
+	var control: Variant = state.get("control", {})
+	if control is Dictionary and (control as Dictionary).has(hex):
+		return str((control as Dictionary).get(hex, "")) == "soviet"
+	for raw_unit: Variant in state.get("units", {}).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if MapData.normalize_hex(str(unit.get("hex", ""))) == hex:
+			return str(unit.get("side", "")) == "soviet"
+	return false
+
+
+## 地图区域 1.1a：Taman 半岛 = 刻赤海峡以东、F62.17 以南的陆地。
+## 海峡斜穿地图，北端又接亚速海，不能按列号切：F46.10（Kolonka）/F46.11/F47.11
+## 都在海峡西侧、属 1.1a 的克里米亚（「延伸至 F47.11」）。因此按陆地块判定：
+## 半岛是含 Taman 城 F48.08 的那块连续陆地，海峡与锡瓦什湖把它同克里米亚隔开。
+const TAMAN_ANCHOR := "48.08"
+## 1.1a 的南界 F62.17（行号向南减小，故以南为 print_row <= 17）。
+const TAMAN_SOUTH_ROW := 17
+
+
+static func _is_taman_hex(game: Dictionary, hex: String) -> bool:
+	return _taman_hex_set(game).has(MapData.normalize_hex(hex))
+
+
+## 陆地块按需求一次求出并挂在本次对局的地图字典上，避免逐单位重算。
+static func _taman_hex_set(game: Dictionary) -> Dictionary:
+	var map: Dictionary = game.get("map", {})
+	var cached: Variant = map.get("_taman_hexes", null)
+	if cached is Dictionary:
+		return cached
+	var block := {}
+	if not MapData.hex_at(map, TAMAN_ANCHOR).get("on_map", false):
+		return block
+	block[TAMAN_ANCHOR] = true
+	var queue: Array = [TAMAN_ANCHOR]
+	while not queue.is_empty():
+		var hex: String = queue.pop_back()
+		for raw_next: Variant in MapData.neighbors_at(map, hex):
+			var next := str(raw_next)
+			if block.has(next) or not _is_plain_land_hex(map, next):
+				continue
+			block[next] = true
+			queue.append(next)
+	map["_taman_hexes"] = block
+	return block
+
+
+static func _is_plain_land_hex(map: Dictionary, hex: String) -> bool:
+	var cell: Dictionary = MapData.hex_at(map, hex)
+	if not cell.get("on_map", false):
+		return false
+	if int(cell.get("print_row", 0)) > TAMAN_SOUTH_ROW:
+		return false
+	if str(cell.get("terrain_status", "")) == "blocked_water":
+		return false
+	return str(cell.get("terrain", "")) not in ["Blocked", "Kerch Strait"]
+
+
+static func _axis_taman_ground(state: Dictionary, game: Dictionary) -> bool:
+	for raw_unit: Variant in state.get("units", {}).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != "axis":
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if not hex.is_empty() and _is_taman_hex(game, hex):
+			return true
+	return false
+
+
+## 2.1b 轴心 -2 DRM：4th Ukrainian Front 已抵达，或与第三冬合用时克里米亚自乌克兰孤立。
+static func _axis_fourth_ukr_arrived(state: Dictionary, game: Dictionary) -> bool:
+	if bool(state.get("fourthUkrainianFrontArrived", false)) \
+			or bool(state.get("crimeaIsolatedFromUkraine", false)):
+		return true
+	for raw_unit: Variant in state.get("units", {}).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != "soviet":
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+			continue
+		var profile := _unit_profile(game, unit)
+		if Rebuild.is_front_hq(profile) and str(profile.get("name", "")).contains("4th Ukr"):
+			return true
+	return false
 
 
 static func _reinforcement_tables_enabled(state: Dictionary) -> bool:
@@ -3471,8 +3700,8 @@ static func _commit_state(state: Dictionary, next: Dictionary) -> void:
 		state[key] = next[key]
 
 
-## 辅助卡 Supply 表掷骰：Axis 放 11 集团军 HQ 的德国轨距卸车格，否则放地图边缘补给源；
-## 苏军放 Novorossiysk Box（或 action.hex 指定的在场方面军 HQ 格）。
+## 辅助卡 Supply 表掷骰：Axis 1941-42 放 11 集团军 HQ 的德国轨距卸车格，否则放地图边缘补给源，
+## 1943-44 全部 SP 入 Constanta Box；苏军放 Novorossiysk Box（或 action.hex 指定的在场方面军 HQ 格）。
 static func _roll_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	var blocked: Variant = _table_roll_phase_check(state, "补给表")
 	if blocked != null:
@@ -3481,10 +3710,13 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 	var rolls: Variant = state.get("supplyRolls", {})
 	if rolls is Dictionary and (rolls as Dictionary).has(key):
 		return Result.failure("crimea:supply-rolled", "本回合补给表已掷过")
-	var period := Tables.period_for_date(str(state.get("date", "")))
+	var date := str(state.get("date", ""))
+	var period := Tables.period_for_date(date)
 	if period.is_empty():
 		return Result.failure("crimea:supply-period", "当前日期没有可用补给表列")
+	var supply_period := Tables.supply_period_for_date(side, date)
 	var constanta_limit := Tables.constanta_limit(side, period)
+	var constanta_forced := Tables.constanta_forced(side, period)
 	var raw_constanta: Variant = action.get("constantaTokens", 0)
 	if not (raw_constanta is int or raw_constanta is float) \
 			or float(raw_constanta) != float(int(raw_constanta)) \
@@ -3492,7 +3724,11 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 		return Result.failure("crimea:supply-constanta",
 			"Constanta Box 最多可放 %dT" % constanta_limit)
 	var constanta := int(raw_constanta)
-	var dest := _supply_table_destination(state, game, side, action)
+	var dest: Dictionary
+	if constanta_forced:
+		dest = Result.success({"kind": "box", "box": "constanta"})
+	else:
+		dest = _supply_table_destination(state, game, side, action)
 	if not dest.ok:
 		return dest
 	var next: Dictionary = state.duplicate(true)
@@ -3502,9 +3738,17 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 	var value: Dictionary = draw.value.value
 	var faces: Array = value.faces
 	var total := int(value.total)
-	var drm := -1 if side == "axis" and str(next.get("weather", {}).get("ground", "")) == "mud" else 0
+	var drm := 0
+	if side == "axis":
+		if str(next.get("weather", {}).get("ground", "")) == "mud":
+			drm -= 1
+		if _axis_fourth_ukr_arrived(next, game):
+			drm -= 2
+	elif side == "soviet":
+		if Tables.soviet_taman_supply_drm_window(date) and not _axis_taman_ground(next, game):
+			drm -= 5
 	var modified := clampi(total + drm, 2, 12)
-	var result := Tables.supply_tokens(side, period, modified)
+	var result := Tables.supply_tokens(side, supply_period, modified)
 	if not result.ok:
 		return result
 	var tokens := int(result.value)
@@ -3515,11 +3759,20 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 		_place_supply_tokens(next, side, dest.value, main_tokens)
 	if constanta > 0:
 		_place_supply_tokens(next, "axis", {"kind": "box", "box": "constanta"}, constanta)
+	var front_breakdown: Array = []
+	if supply_period == Tables.PERIOD_APR_MAY_44:
+		var coastal_sp := 3 if modified >= 8 else 2
+		front_breakdown = [
+			{"front": "4th Ukrainian Front", "sp": 5, "tokens": 20},
+			{"front": "Coastal Front", "sp": coastal_sp, "tokens": coastal_sp * 4},
+		]
 	var next_rolls: Dictionary = next.get("supplyRolls", {}) \
 		if next.get("supplyRolls") is Dictionary else {}
 	next_rolls[key] = {"turn": int(state.get("turn", 1)), "side": side, "dice": faces,
 		"total": total, "drm": drm, "modified": modified, "tokens": tokens,
-		"destination": dest.value, "constantaTokens": constanta}
+		"supplyPeriod": supply_period, "destination": dest.value,
+		"constantaTokens": constanta, "constantaForced": constanta_forced,
+		"frontBreakdown": front_breakdown}
 	next["supplyRolls"] = next_rolls
 	next["rng"] = draw.value.rng
 	_commit_state(state, next)
@@ -3545,7 +3798,12 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 	var value: Dictionary = draw.value.value
 	var faces: Array = value.faces
 	var total := int(value.total)
-	var drm := -1 if side == "axis" and str(next.get("weather", {}).get("ground", "")) == "mud" else 0
+	var drm := 0
+	if side == "axis":
+		if str(next.get("weather", {}).get("ground", "")) == "mud":
+			drm -= 1
+		if period == Tables.PERIOD_SEP_43_MAY_44 and _taman_soviet_controlled(next):
+			drm -= 2
 	var modified := clampi(total + drm, 2, 12)
 	var outcome := Tables.replacement(side, period, modified, total)
 	if outcome.is_empty():
@@ -3557,6 +3815,8 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 		for raw_value: Variant in (raw_eq_gain as Array):
 			if raw_value is int or raw_value is float:
 				eq_gain.append(int(raw_value))
+	var air_gain := int(outcome.get("air", 0))
+	var alert_gain := int(outcome.get("alert", 0))
 	var special_gain := int(outcome.get("special", 0))
 	var replacements: Dictionary = next.get("replacements", {}) \
 		if next.get("replacements") is Dictionary else {}
@@ -3572,19 +3832,36 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 		pool.append_array(eq_gain)
 		row["eq"] = pool
 		changed = true
+	if air_gain > 0:
+		row["air"] = int(row.get("air", 0)) + air_gain
+		changed = true
 	if special_gain > 0:
 		row["special"] = int(row.get("special", 0)) + special_gain
 		changed = true
 	if changed:
 		replacements[side] = row
 		next["replacements"] = replacements
+	next["rng"] = draw.value.rng
+	var alert_drawn: Dictionary = {}
+	var alert_discarded := ""
+	if alert_gain > 0 and side == "axis":
+		if alert_hq_hexes(next, side, game).is_empty():
+			alert_discarded = "no-hq"
+		else:
+			var drawn := _draw_alert_unit(next)
+			if drawn.is_empty():
+				alert_discarded = "empty-pool"
+			else:
+				alert_drawn = drawn
+				next["pendingAlert"] = {"side": side, "definitionId": str(drawn.definitionId),
+					"ref": str(drawn.ref), "turn": int(next.get("turn", 1))}
 	var next_rolls: Dictionary = next.get("replacementRolls", {}) \
 		if next.get("replacementRolls") is Dictionary else {}
 	next_rolls[key] = {"turn": int(state.get("turn", 1)), "side": side, "dice": faces,
 		"total": total, "drm": drm, "modified": modified, "result": outcome,
+		"alertDrawn": alert_drawn, "alertDiscarded": alert_discarded,
 		"specialTargets": _special_rebuild_targets(next, game, side)}
 	next["replacementRolls"] = next_rolls
-	next["rng"] = draw.value.rng
 	_commit_state(state, next)
 	return Result.success(state)
 
@@ -3616,6 +3893,8 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var profile := _unit_profile_by_id(game, def_id)
 	if profile.is_empty():
 		return Result.failure("crimea:rebuild-unit", "死亡堆单位缺少定义")
+	if str(profile.get("combat_category", "")) == "air":
+		return Result.failure("crimea:rebuild-air", "空军单位须用 Air 补员结果恢复或重建")
 	var faction := str(profile.get("faction", ""))
 	var owner := "soviet" if faction == "SOV" else ("axis" if faction == "AXIS" else "")
 	if owner != side:
@@ -3646,6 +3925,12 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	var eq_cost := int(payment.get("eq", 0))
 	var eq_values: Array = payment.get("eqValues", []) if payment.get("eqValues") is Array else []
 	var special_cost := int(payment.get("special", 0))
+	var period := Tables.period_for_date(str(state.get("date", "")))
+	if side == "axis" and str(profile.get("nation", "")) != "Ge":
+		if eq_cost > 0:
+			return Result.failure("crimea:rebuild-axis-nation", "Eq 只能用于重建德军单位")
+		if period == Tables.PERIOD_SEP_43_MAY_44 and pax_cost > 0:
+			return Result.failure("crimea:rebuild-axis-nation", "1943-44 轴心 Pax 只能用于重建德军单位")
 	var requested_mode := str(action.get("mode", "combat"))
 	var active_mode := "strat" if requested_mode == "strategic" else requested_mode
 	if Modes.active_mode_fields(active_mode).get("ok", false) != true:
@@ -3723,6 +4008,222 @@ static func _rebuild_dead_unit(state: Dictionary, side: String, action: Dictiona
 	return Result.success(state)
 
 
+## 1.10a Alert：把抽到的警戒单位放到轴心任一出场 HQ 格（即使被包围），随后清除待放置回执。
+static func _place_alert_unit(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:alert-phase", "放置 Alert 单位只能在本方增援阶段进行")
+	var raw_pending: Variant = state.get("pendingAlert", null)
+	if not raw_pending is Dictionary or (raw_pending as Dictionary).is_empty():
+		return Result.failure("crimea:alert-none", "没有待放置的 Alert 警戒单位")
+	var pending: Dictionary = raw_pending
+	if str(pending.get("side", "")) != side:
+		return Result.failure("crimea:alert-none", "没有本方待放置的 Alert 警戒单位")
+	var hex := MapData.normalize_hex(str(action.get("hex", "")))
+	if hex.is_empty() or not alert_hq_hexes(state, side, game).has(hex):
+		return Result.failure("crimea:alert-hq", "Alert 警戒单位须放到任一本方 HQ 格")
+	var def_id := str(pending.get("definitionId", ""))
+	if def_id.is_empty():
+		def_id = _unit_id_by_name(game, str(pending.get("ref", "")))
+	var profile := _unit_profile_by_id(game, def_id)
+	if profile.is_empty():
+		return Result.failure("crimea:alert-unit", "警戒单位缺少定义")
+	var next: Dictionary = state.duplicate(true)
+	var serial := int(next.get("alertSerial", 0)) + 1
+	next["alertSerial"] = serial
+	var new_id := "%s:alert:%d" % [str(next.get("scenarioId", "")), serial]
+	var ref := str(pending.get("ref", profile.get("name", def_id)))
+	var piece := {"id": new_id, "definitionId": def_id, "unitId": def_id,
+		"group": "alert", "side": side, "ref": ref, "hex": hex,
+		"location": {"kind": "hex", "hex": hex}, "mode": "combat",
+		"isAlert": true, "alertPoolRef": ref, "alertPlacedTurn": int(next.get("turn", 1))}
+	var normalized := Counter.ground(piece, profile)
+	next.units[new_id] = normalized
+	var log: Array = next.get("alertPlacements", []) if next.get("alertPlacements") is Array else []
+	log.append({"turn": int(next.get("turn", 1)), "side": side, "id": new_id,
+		"unitId": def_id, "ref": ref, "hex": hex})
+	next["alertPlacements"] = log
+	_commit_state(state, next)
+	state.erase("pendingAlert")
+	return Result.success(state)
+
+
+## 1.10a Air：把图上受损空军单位恢复完整，消耗 1 次 Air 结果。
+static func _recover_air_unit(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:air-replacement-phase", "Air 补员只能在本方增援阶段进行")
+	if not _reinforcement_tables_enabled(state):
+		return Result.failure("crimea:air-replacement-disabled", "本剧本未启用补给/补员印表")
+	var id := str(action.get("aircraftId", ""))
+	var raw_plane: Variant = (state.get("aircraft", {}) as Dictionary).get(id, null)
+	if not raw_plane is Dictionary:
+		return Result.failure("crimea:air-replacement-unit", "未找到该空军单位")
+	var plane: Dictionary = raw_plane
+	if str(plane.get("side", "")) != side:
+		return Result.failure("crimea:air-replacement-side", "只能恢复本方的受损空军单位")
+	var hex := MapData.normalize_hex(str(plane.get("hex", "")))
+	if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+		return Result.failure("crimea:air-replacement-unit", "只能恢复图上的受损空军单位")
+	if bool(plane.get("reduced", false)) != true:
+		return Result.failure("crimea:air-replacement-unit", "该空军单位未受损，无需恢复")
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+	if int(row.get("air", 0)) <= 0:
+		return Result.failure("crimea:air-replacement-resource", "当前没有可用的 Air 补员结果")
+	var next: Dictionary = state.duplicate(true)
+	var next_row: Dictionary = next.replacements[side]
+	next_row["air"] = int(next_row.get("air", 0)) - 1
+	next.replacements[side] = next_row
+	var next_plane: Dictionary = next.aircraft[id]
+	next_plane["reduced"] = false
+	if next_plane.has("steps_lost"):
+		next_plane["steps_lost"] = 0
+	next.aircraft[id] = next_plane
+	var log: Array = next.get("airReplacements", []) if next.get("airReplacements") is Array else []
+	log.append({"turn": int(next.get("turn", 1)), "side": side, "kind": "recover",
+		"aircraftId": id, "unitId": str(next_plane.get("unitId", next_plane.get("definitionId", ""))),
+		"ref": str(next_plane.get("ref", "")), "hex": hex})
+	next["airReplacements"] = log
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+static func _available_airbase_hexes(state: Dictionary, side: String, game: Dictionary) -> Array:
+	var pool := _optional_airbase_pool(state, side, game)
+	if pool.is_empty():
+		return []
+	var used: Dictionary = pool.used if pool.get("used") is Dictionary else {}
+	var bases: Array = []
+	for raw_base: Variant in (pool.get("bases", []) as Array):
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		var hex := str(base.get("hex", ""))
+		if int(used.get(hex, 0)) < int(base.get("limit", 0)):
+			bases.append(base)
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.limit) != int(b.limit):
+			return int(a.limit) > int(b.limit)
+		return str(a.hex) < str(b.hex))
+	var out: Array = []
+	for raw_base: Variant in bases:
+		out.append(str((raw_base as Dictionary).hex))
+	return out
+
+
+## 1.10a Air：从死亡堆重建 1 个完整空军单位，落在处于追溯补给且有空余活跃容量的本方空军基地。
+static func _rebuild_air_unit(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:air-replacement-phase", "Air 补员只能在本方增援阶段进行")
+	if not _reinforcement_tables_enabled(state):
+		return Result.failure("crimea:air-replacement-disabled", "本剧本未启用补给/补员印表")
+	var raw_dead: Variant = state.get("deadPile", [])
+	if not raw_dead is Array:
+		return Result.failure("crimea:air-replacement-unit", "死亡堆记录不可用")
+	var raw_index: Variant = action.get("deadIndex", null)
+	if not (raw_index is int or raw_index is float) \
+			or float(raw_index) != float(int(raw_index)):
+		return Result.failure("crimea:air-replacement-unit", "请选择死亡堆中的空军单位")
+	var index := int(raw_index)
+	if index < 0 or index >= (raw_dead as Array).size():
+		return Result.failure("crimea:air-replacement-unit", "死亡堆中没有该空军单位")
+	var entry: Dictionary = (raw_dead as Array)[index]
+	var def_id := str(entry.get("definitionId", entry.get("unitId", "")))
+	if def_id.is_empty():
+		def_id = _unit_id_by_name(game, str(entry.get("ref", "")))
+	var profile := _unit_profile_by_id(game, def_id)
+	if profile.is_empty() or str(profile.get("combat_category", "")) != "air":
+		return Result.failure("crimea:air-replacement-unit", "死亡堆中的该条目不是空军单位")
+	var faction := str(profile.get("faction", ""))
+	var owner := "soviet" if faction == "SOV" else ("axis" if faction == "AXIS" else "")
+	if owner != side:
+		return Result.failure("crimea:air-replacement-side", "只能重建本方的死亡堆空军单位")
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+	if int(row.get("air", 0)) <= 0:
+		return Result.failure("crimea:air-replacement-resource", "当前没有可用的 Air 补员结果")
+	var bases := _available_airbase_hexes(state, side, game)
+	if bases.is_empty():
+		return Result.failure("crimea:air-replacement-base", "没有处于追溯补给且有空余容量的本方空军基地")
+	var requested := MapData.normalize_hex(str(action.get("airHex", action.get("hex", ""))))
+	var base_hex := str(bases[0])
+	if not requested.is_empty():
+		if not bases.has(requested):
+			return Result.failure("crimea:air-replacement-base", "该空军基地不在追溯补给中或无空余活跃容量")
+		base_hex = requested
+	var next: Dictionary = state.duplicate(true)
+	var next_dead: Array = next.deadPile
+	next_dead.remove_at(index)
+	next["deadPile"] = next_dead
+	var next_row: Dictionary = next.replacements[side]
+	next_row["air"] = int(next_row.get("air", 0)) - 1
+	next.replacements[side] = next_row
+	var serial := int(next.get("airRebuildSerial", 0)) + 1
+	next["airRebuildSerial"] = serial
+	var scenario_id := str(next.get("scenarioId", ""))
+	var new_id := "%s:air_rebuilt:%d" % [scenario_id, serial]
+	var profile_name := str(profile.get("name", entry.get("ref", def_id)))
+	var piece := {"id": new_id, "definitionId": def_id, "unitId": def_id,
+		"group": "air", "side": side, "ref": profile_name, "scenarioId": scenario_id,
+		"hex": base_hex, "location": {"kind": "hex", "hex": base_hex},
+		"active": true, "reduced": false}
+	next.aircraft[new_id] = piece
+	var log: Array = next.get("airReplacements", []) if next.get("airReplacements") is Array else []
+	log.append({"turn": int(next.get("turn", 1)), "side": side, "kind": "rebuild",
+		"aircraftId": new_id, "unitId": def_id, "ref": profile_name, "hex": base_hex})
+	next["airReplacements"] = log
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## 供 L3 投影读取与运行时同口径的 Air 恢复/重建候选；只读，不修改状态。
+static func air_replacement_choices(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var out := {"recover": [], "rebuild": [], "noBase": false}
+	if not _reinforcement_tables_enabled(state):
+		return out
+	for raw_id: Variant in (state.get("aircraft", {}) as Dictionary).keys():
+		var plane: Variant = state.aircraft[raw_id]
+		if not plane is Dictionary:
+			continue
+		var row: Dictionary = plane
+		if str(row.get("side", "")) != side or bool(row.get("reduced", false)) != true:
+			continue
+		var hex := MapData.normalize_hex(str(row.get("hex", "")))
+		if hex.is_empty() or not MapData.hex_at(game.map, hex).get("on_map", false):
+			continue
+		out["recover"].append({"id": str(raw_id), "ref": str(row.get("ref", "")), "hex": hex})
+	(out["recover"] as Array).sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if str(a.hex) != str(b.hex):
+			return str(a.hex) < str(b.hex)
+		return str(a.id) < str(b.id))
+	var bases := _available_airbase_hexes(state, side, game)
+	for index in (state.get("deadPile", []) as Array).size():
+		var raw_entry: Variant = state.deadPile[index]
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var def_id := str(entry.get("definitionId", entry.get("unitId", "")))
+		if def_id.is_empty():
+			def_id = _unit_id_by_name(game, str(entry.get("ref", "")))
+		var profile := _unit_profile_by_id(game, def_id)
+		if profile.is_empty() or str(profile.get("combat_category", "")) != "air":
+			continue
+		var faction := str(profile.get("faction", ""))
+		var owner := "soviet" if faction == "SOV" else ("axis" if faction == "AXIS" else "")
+		if owner != side:
+			continue
+		var wing := {"deadIndex": index, "ref": str(profile.get("name", entry.get("ref", def_id))),
+			"unitId": def_id, "bases": bases.duplicate()}
+		out["rebuild"].append(wing)
+		if bases.is_empty():
+			out["noBase"] = true
+	return out
+
+
 ## 供 L3 投影读取与运行时同口径的重建落点资格；只读，不修改状态。
 static func rebuild_placement(state: Dictionary, side: String, action: Dictionary,
 		game: Dictionary) -> Dictionary:
@@ -3733,6 +4234,10 @@ static func _rebuild_destination(state: Dictionary, side: String, action: Dictio
 		game: Dictionary) -> Dictionary:
 	var requested := MapData.normalize_hex(str(action.get("hqHex", "")))
 	if side == "axis":
+		var date := str(state.get("date", ""))
+		## 2.1b：1943-10-26 起轴心重建只在 Constanta Box 进行。
+		if Tables.axis_constanta_rebuild_only(date):
+			return Result.success({"kind": "box", "box": "constanta"})
 		var network := _supply_network(state, "axis", game)
 		var candidates: Array = []
 		for raw_unit: Variant in state.get("units", {}).values():
