@@ -9,7 +9,9 @@ const Session := preload("res://scripts/session/series_session.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
+const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
+const Ports := preload("res://works/crimea/rules/ports.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 
@@ -25,6 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	_fort_control_cases(expect)
 	_flow_07_setup_cases(expect)
 	_0507_runtime_cases(expect)
+	_port_and_airbase_cases(expect)
 
 
 static func _send(session: RefCounted, action: Dictionary) -> Dictionary:
@@ -43,31 +46,65 @@ static func _finish_setup(session: RefCounted) -> bool:
 		var bases: Array = (state.openingAirbases as Dictionary).keys().filter(
 			func(raw: Variant) -> bool: return str(state.openingAirbases[raw].side) == side)
 		bases.sort()
-		var used := {}
-		for raw_piece: Variant in own:
-			var piece: Dictionary = raw_piece
-			if str(piece.get("group", "")) == "units":
+		var groups: Array = [
+			own.filter(func(piece: Dictionary) -> bool:
 				var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
-				var chosen := str(loc.get("anchor", ""))
-				if chosen == "":
-					return false
-				if not _send(session, {"type": "place-opening-unit", "unitId": piece.id,
-						"hex": "F" + chosen}).ok:
-					return false
-				continue
-			var placed := false
-			for raw_base: Variant in bases:
-				var base_hex := str(raw_base)
-				var capacity := Airbase.active_stack_limit(
-					int(state.openingAirbases[base_hex].level))
-				if int(used.get(base_hex, 0)) >= capacity:
+				return str(piece.get("group", "")) == "units" and str(loc.get("kind", "")) == "within"),
+			own.filter(func(piece: Dictionary) -> bool:
+				var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+				return str(piece.get("group", "")) == "units" and str(loc.get("kind", "")) == "choice"),
+			own.filter(func(piece: Dictionary) -> bool: return str(piece.get("group", "")) != "units"),
+		]
+		var used := {}
+		for group: Array in groups:
+			for raw_piece: Variant in group:
+				var piece: Dictionary = raw_piece
+				if str(piece.get("group", "")) == "units":
+					var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+					var hex := ""
+					if str(loc.get("kind", "")) == "within":
+						var anchor := str(loc.get("anchor", ""))
+						if anchor == "":
+							return false
+						hex = "F" + anchor
+					elif bool(loc.get("withFriendly", false)):
+						for raw_id: Variant in session.view().state.units:
+							var placed_unit: Dictionary = session.view().state.units[raw_id]
+							if str(placed_unit.get("side", "")) == side and str(placed_unit.get("hex", "")) != "":
+								hex = "F" + str(placed_unit.hex)
+								break
+						if hex == "":
+							return false
+					else:
+						hex = "F12.03"
+					if not _send(session, {"type": "place-opening-unit", "unitId": piece.id, "hex": hex}).ok:
+						return false
 					continue
-				if _send(session, {"type": "base-opening-aircraft", "unitId": piece.id,
-						"hex": "F" + base_hex}).ok:
-					used[base_hex] = int(used.get(base_hex, 0)) + 1
-					placed = true
-					break
-			if not placed:
+				var placed := false
+				for raw_base: Variant in bases:
+					var base_hex := str(raw_base)
+					var capacity := Airbase.active_stack_limit(
+						int(state.openingAirbases[base_hex].level))
+					if int(used.get(base_hex, 0)) >= capacity:
+						continue
+					if _send(session, {"type": "base-opening-aircraft", "unitId": piece.id,
+							"hex": "F" + base_hex}).ok:
+						used[base_hex] = int(used.get(base_hex, 0)) + 1
+						placed = true
+						break
+				if not placed:
+					return false
+		var supply_left := int(session.view().state.openingSupply.get(side, 0))
+		if supply_left > 0:
+			var supply_hex := "F10.04"
+			var raw_rules: Variant = session.view().state.get("openingSupplyRules", [])
+			if raw_rules is Array:
+				for raw_rule: Variant in (raw_rules as Array):
+					if raw_rule is Dictionary and str((raw_rule as Dictionary).get("side", "")) == side \
+							and str((raw_rule as Dictionary).get("kind", "choice")) == "within":
+						supply_hex = "F" + str((raw_rule as Dictionary).get("anchor", ""))
+						break
+			if not _send(session, {"type": "place-opening-supply", "hex": supply_hex, "sp": supply_left}).ok:
 				return false
 		if not _send(session, {"type": "confirm-setup"}).ok:
 			return false
@@ -261,29 +298,76 @@ static func _flow_02_cases(expect: Callable) -> void:
 	var session: RefCounted = opened.value
 	var state: Dictionary = session.view().state
 	expect.call(state.setupSide == "soviet" and state.pendingPlacements.size() == 50,
-		"02 苏军先布设；待布设 50 项（7 个 F15.06 范围单位 + 22 个 F10.04 两格内单位 + 21 架飞机）")
+		"02 苏军先布设；待布设 50 项（7 个 F15.06 范围单位 + 18 个 F10.04 两格内单位 + 4 个 Sov Wagon + 21 架飞机）")
 	expect.call(int(state.get("replacements", {}).get("axis", {}).get("pax", 0)) == 2,
 		"02 初始 Saved Pax 轴心 2")
 	var f1506 := 0
 	var f1004 := 0
+	var wagons := 0
+	var aircraft := 0
 	var sevastopol_id := ""
+	var wagon_id := ""
 	for raw_id: Variant in state.pendingPlacements:
 		var piece: Dictionary = state.pendingPlacements[raw_id]
+		if str(piece.get("group", "")) == "air":
+			aircraft += 1
+			continue
 		if str(piece.get("group", "")) != "units":
 			continue
-		var anchor := str((piece.get("location", {}) as Dictionary).get("anchor", ""))
+		var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
+		if str(loc.get("kind", "")) == "choice" and bool(loc.get("withFriendly", false)) \
+				and str(piece.get("ref", "")) == "Sov Wagon":
+			wagons += 1
+			if wagon_id == "":
+				wagon_id = str(raw_id)
+			continue
+		var anchor := str(loc.get("anchor", ""))
 		if anchor == "15.06":
 			f1506 += 1
 		elif anchor == "10.04":
 			f1004 += 1
 			if sevastopol_id == "":
 				sevastopol_id = str(raw_id)
-	expect.call(f1506 == 7 and f1004 == 22,
-		"02 范围地面单位锚点：F15.06 7 个、F10.04 两格内 22 个")
+	expect.call(f1506 == 7 and f1004 == 18 and wagons == 4 and aircraft == 21,
+		"02 范围地面单位锚点：F15.06 7 个、F10.04 两格内 18 个、Sov Wagon 4 个任意友军格、飞机 21 架")
+	var rules: Array = state.get("openingSupplyRules", [])
+	expect.call(int(state.openingSupply.get("soviet", 0)) == 5 and rules.size() == 1 \
+		and str(rules[0].get("kind", "")) == "within" and str(rules[0].get("anchor", "")) == "10.04" \
+		and int(rules[0].get("radius", 0)) == 2 and (rules[0].get("exclude", []) as Array).has("12.03"),
+		"02 F10.04 块的 5 SP 按 Playbook p4 转为两格内（排除 F12.03）待布设")
+	var dumps: Dictionary = state.get("dumps", {})
+	expect.call(not dumps.has(Board.dump_id("soviet", "10.04")) \
+		and int(dumps.get(Board.dump_id("soviet", "55.09"), {}).get("tokens", 0)) == 24 \
+		and int(dumps.get(Board.dump_id_off_map("soviet", "novorossiysk"), {}).get("tokens", 0)) == 8 \
+		and int(dumps.get(Board.dump_id("axis", "14.03"), {}).get("tokens", 0)) == 4 \
+		and int(dumps.get(Board.dump_id("axis", "15.06"), {}).get("tokens", 0)) == 28,
+		"02 仅 F10.04 的 5 SP 转为待布设，其余固定 dump 保持原位")
 	if sevastopol_id != "":
 		var banned := _send(session, {"type": "place-opening-unit", "unitId": sevastopol_id, "hex": "12.03"})
 		expect.call(str(banned.get("errorCode", "")) == "setup:unit-range",
 			"02 塞瓦斯托波尔两格内布设排除 F12.03")
+	if wagon_id != "" and sevastopol_id != "":
+		var wagon_bad := _send(session, {"type": "place-opening-unit", "unitId": wagon_id, "hex": "12.03"})
+		expect.call(str(wagon_bad.get("errorCode", "")) == "setup:unit-friendly",
+			"02 Sov Wagon「With any friendly units」须落有本方地面单位的格")
+		var ground_ok := _send(session, {"type": "place-opening-unit", "unitId": sevastopol_id, "hex": "10.04"})
+		expect.call(ground_ok.ok, "02 F10.04 范围单位可在 F10.04 落位")
+		var wagon_ok := _send(session, {"type": "place-opening-unit", "unitId": wagon_id, "hex": "10.04"})
+		expect.call(wagon_ok.ok and str(session.view().state.units.get(wagon_id, {}).get("hex", "")) == "10.04",
+			"02 Sov Wagon 可随 F10.04 友军落位")
+	else:
+		expect.call(false, "02 待布设项含 Sov Wagon 与 F10.04 单位")
+	var supply_bad := _send(session, {"type": "place-opening-supply", "hex": "F12.03", "sp": 1})
+	expect.call(str(supply_bad.get("errorCode", "")) == "crimea:opening-sp-range",
+		"02 待布设 5 SP 排除 F12.03")
+	var supply_far := _send(session, {"type": "place-opening-supply", "hex": "F13.04", "sp": 1})
+	expect.call(str(supply_far.get("errorCode", "")) == "crimea:opening-sp-range",
+		"02 待布设 5 SP 须在 F10.04 两格内")
+	var supply_ok := _send(session, {"type": "place-opening-supply", "hex": "F10.04", "sp": 5})
+	var after_supply: Dictionary = session.view().state
+	expect.call(supply_ok.ok and int(after_supply.openingSupply.get("soviet", 0)) == 0 \
+		and int(after_supply.dumps.get(Board.dump_id("soviet", "10.04"), {}).get("tokens", 0)) == 20,
+		"02 F10.04 5 SP 可在两格内落位并转回 dump")
 	var terminal_state: Dictionary = session.view().state
 	terminal_state["turn"] = int(session._game.scenario.manifest.setup.turns) + 1
 	terminal_state["kind"] = "playing"
@@ -573,3 +657,85 @@ static func _flow_07_setup_cases(expect: Callable) -> void:
 		and str(placed_unit.get("location", {}).get("kind", "")) == "hex"
 		and not (now.pendingPlacements as Dictionary).has(choices[0]),
 		"07 choice 单位可落任意图上格 F12.03 并转入在场单位")
+
+
+## 复查修正：轴心港口补给源（2.1a/1.1d）、全套港口清单（3.1a）、空军基地控制权随占领更新（2.1b/3.1b）。
+static func _port_and_airbase_cases(expect: Callable) -> void:
+	var ports := Ports.port_hexes()
+	expect.call(ports.size() == 12 and ports.has("48.08") and ports.has("55.09") and ports.has("55.03"),
+		"克里米亚地图港口全集 12 个（含 Taman/Temryuk/Anapa）")
+	var control := {"10.04": "axis", "10.13": "axis", "17.02": "axis", "21.05": "axis",
+		"28.06": "axis", "55.03": "axis", "48.08": "axis", "55.09": "axis", "45.10": "axis"}
+	var early := Ports.axis_supply_sources(control, "1941-12-26", {"straitFrozen": false, "controlsBothShores": true})
+	expect.call(early.has("10.04") and early.has("10.13") and early.has("48.08") and early.has("55.09") \
+		and early.has("45.10") and not early.has("21.05") and not early.has("28.06") and not early.has("55.03"),
+		"轴心 1941–42 港口源：控制塞瓦斯托波尔后启用，1T/2T 小港（Alushta/Sudak/Anapa）容量不足 1 SP 排除")
+	var late := Ports.axis_supply_sources(control, "1943-10-01", {"straitFrozen": false, "controlsBothShores": true})
+	expect.call(late.has("21.05") and late.has("28.06") and late.has("55.03"),
+		"轴心 1943–44 港口源：Alushta/Sudak/Anapa 升容后达 1 SP 以上")
+	var azov_blocked := Ports.axis_supply_sources(control, "1941-12-26", {"straitFrozen": false, "controlsBothShores": false})
+	var azov_frozen := Ports.axis_supply_sources(control, "1941-12-26", {"straitFrozen": true, "controlsBothShores": true})
+	expect.call(not azov_blocked.has("48.08") and not azov_blocked.has("55.09") and azov_blocked.has("10.13") \
+		and not azov_frozen.has("48.08") and not azov_frozen.has("55.09"),
+		"轴心亚速海港口源须同时控制刻赤海峡两岸且未结冰")
+	var no_sevastopol := control.duplicate()
+	no_sevastopol.erase("10.04")
+	expect.call(Ports.axis_supply_sources(no_sevastopol, "1943-10-01",
+		{"straitFrozen": false, "controlsBothShores": true}).is_empty(),
+		"轴心未控制塞瓦斯托波尔时任何港口均不作补给源")
+	var o01 := Match.open("01-rite-of-passage", 7)
+	expect.call(o01.ok, "01 可装配（港口源与空军基地复查）")
+	if not o01.ok:
+		return
+	var g01: Dictionary = o01.value
+	var s01: Dictionary = g01.record.state
+	expect.call(str(s01.control.get("16.28", "")) == "axis" and str(s01.control.get("23.18", "")) == "soviet",
+		"01 开局控制权记账纳入空军基地格（16.28 轴心 / 23.18 苏军）")
+	var sov_ports := Match._port_supply_sources(s01, "soviet", g01)
+	expect.call(sov_ports.size() == 12 and sov_ports.has("48.08") and sov_ports.has("55.09") and sov_ports.has("55.03"),
+		"01 苏方补给源按全套 12 港口取本方控制格（补齐 Taman/Temryuk/Anapa）")
+	expect.call(Match._port_supply_sources(s01, "axis", g01).is_empty(),
+		"01 轴心未控制塞瓦斯托波尔时无港口补给源")
+	s01["kind"] = "playing"
+	s01["date"] = "1941-10-05"
+	s01.control["10.04"] = "axis"
+	s01.control["10.13"] = "axis"
+	var axis_ports := Match._port_supply_sources(s01, "axis", g01)
+	expect.call(axis_ports.has("10.04") and axis_ports.has("10.13"),
+		"01 轴心控制塞瓦斯托波尔后其控制港口成为补给源")
+	var o02 := Match.open("02-tiger-by-the-tail", 7)
+	expect.call(o02.ok, "02 可装配（空军基地复查）")
+	if o02.ok:
+		var s02: Dictionary = (o02.value as Dictionary).record.state
+		expect.call(str(s02.control.get("60.06", "")) == "soviet" and str(s02.control.get("16.28", "")) == "axis",
+			"02 开局控制权记账纳入未计分空军基地格（60.06 苏军 / 16.28 轴心）")
+	s01["turn"] = 1
+	s01["spent"] = {}
+	s01.cursor = Phase.player_turn_start("axis")
+	s01.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(s01)
+	var mover := ""
+	for raw_id: Variant in s01.units:
+		var unit: Dictionary = s01.units[raw_id]
+		if str(unit.get("side", "")) == "axis" and bool(unit.get("attackCapable", false)):
+			mover = str(raw_id)
+			break
+	expect.call(mover != "", "01 可取轴心攻击能力单位验证基地攻占")
+	if mover != "":
+		s01.units[mover]["hex"] = "17.08"
+		s01.units[mover]["location"] = {"kind": "hex", "hex": "17.08"}
+		s01.units[mover]["mode"] = "move"
+		var moved := Match.apply(s01, "axis", {"type": "move-ground", "unitId": mover, "target": "F18.08"}, g01)
+		var captured_side := ""
+		for raw_base: Variant in Match._airbase_records(s01):
+			if str((raw_base as Dictionary).get("hex", "")) == "18.08":
+				captured_side = str((raw_base as Dictionary).get("side", ""))
+		expect.call(moved.ok and captured_side == "axis" and str(s01.control.get("18.08", "")) == "axis",
+			"01 普通移动进入苏军基地 F18.08 后控制权与 airBases 归属翻为轴心")
+		g01.runtime["extraSupplySources"] = {"axis": ["18.08"]}
+		var pool := Match._optional_airbase_pool(s01, "axis", g01)
+		var in_pool := false
+		for raw_base: Variant in (pool.get("bases", []) as Array):
+			if str((raw_base as Dictionary).get("hex", "")) == "18.08":
+				in_pool = true
+		expect.call(in_pool, "01 攻占且处于追溯补给的 F18.08 进入轴心可用基地池（不再按开局归属过滤）")

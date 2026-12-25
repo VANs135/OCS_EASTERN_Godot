@@ -10,8 +10,18 @@
         "Sov 52 Arty Rgt", "Sov 51 Arty Rgt", "Sov 79 Naval Bde", "Sov 8 Naval Bde",
         "Sov 1 Perekop Rgt", "Sov 82 UR Bde", "Sov 388 Rifle Div", "Sov 345 Rifle Div",
         "Sov 421 Rifle Div", "Sov 95 Rifle Div", "Sov 172 Rifle Div", "Sov 109 Rifle Div",
-        "Sov 40 Cav Div", "Sov 7 Naval Bde", "Sov Wagon"
+        "Sov 40 Cav Div", "Sov 7 Naval Bde"
       ]
+    },
+    {
+      "side": "soviet", "kind": "choice", "withFriendly": true,
+      "refs": ["Sov Wagon"]
+    }
+  ],
+  "setupSupplyOverrides": [
+    {
+      "side": "soviet", "from": "10.04", "sp": 5,
+      "kind": "within", "anchor": "10.04", "radius": 2, "exclude": ["12.03"]
     }
   ],
   "initiative": {},
@@ -40,5 +50,5 @@
     "replacements": [],
     "source": "克里米亚专规 1.10b / 2.1b / 3.1b 与 Playbook p17（5.2 Scenario 2 苏军 OOA）：轴心 1941–42 新地面到达落 11 集团军 HQ 的德国轨距卸车格（否则落地图边缘补给源）；苏军 1941–42 新地面到达落 Temryuk（F55.09）、Taman（F48.08）或 Novorossiysk Box；新到/重建飞机 Active 落任意处于追溯补给的空军基地；26 Dec 1941 苏军秘密掷一骰 5–6 得 1 枚 Naval Transport Point 入 Novorossiysk Box，后续日期同样掷一骰 5–6 得 1 枚（Playbook 仅在 26 Dec 标注 5–6，后续条目沿用同一门槛）。"
   },
-  "source": "Crimea Playbook p03–p05（5.2 Scenario 2）：26 Dec 1941 起 20 回合、苏军先布设、First Player Axis has initiative and chooses（首回合先手由轴心选）；苏军印刷在 F10.04 的 22 项初设（18 个不同 ref + Sov Wagon ×4）按 Playbook p04 改为 F10.04 两格内布设、排除 F12.03（setupPlacementOverrides）；双方首回合不掷补给/补员表；Saved Pax 苏军 0 / 轴心 2；终局按 data.json objectives.vpSources 的港口 / 塞瓦斯托波尔海防工事 / 战列舰 VP 台账净差分档（objectives.terminal.bands[].conditions）。"
+  "source": "Crimea Playbook p03–p05（5.2 Scenario 2）：26 Dec 1941 起 20 回合、苏军先布设、First Player Axis has initiative and chooses（首回合先手由轴心选）；苏军印刷在 F10.04 的 F10.04 块（18 个单位与 5 SP）按 Playbook p04 改为 F10.04 两格内布设、排除 F12.03（setupPlacementOverrides / setupSupplyOverrides）；4x Wagon Pts 按独立一行「With any friendly units」落任意友军所在格（choice + withFriendly）；双方首回合不掷补给/补员表；Saved Pax 苏军 0 / 轴心 2；终局按 data.json objectives.vpSources 的港口 / 塞瓦斯托波尔海防工事 / 战列舰 VP 台账净差分档（objectives.terminal.bands[].conditions）。"
 }

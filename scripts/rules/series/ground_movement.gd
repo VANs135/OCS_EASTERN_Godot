@@ -65,8 +65,21 @@ static func plan(state: Dictionary, side: String, id: String, board: Dictionary,
 			continue
 		if site.side != side and site.tokens > 0 and not can_enter_enemy_noncombat:
 			blocked[site_hex] = true
-	for hex: String in state.get("openingAirbases", {}):
-		if state.openingAirbases[hex].side != side and not can_enter_enemy_noncombat:
+	var airbase_sides := {}
+	var opening_bases: Variant = state.get("openingAirbases", {})
+	if opening_bases is Dictionary:
+		for hex: Variant in (opening_bases as Dictionary):
+			var raw_base: Variant = (opening_bases as Dictionary)[hex]
+			if raw_base is Dictionary:
+				airbase_sides[str(hex)] = str((raw_base as Dictionary).get("side", ""))
+	var current_bases: Variant = state.get("airBases", [])
+	if current_bases is Array:
+		for raw_base: Variant in (current_bases as Array):
+			if raw_base is Dictionary and airbase_sides.has(str((raw_base as Dictionary).get("hex", ""))):
+				var base_hex := str((raw_base as Dictionary).get("hex", ""))
+				airbase_sides[base_hex] = str((raw_base as Dictionary).get("side", airbase_sides[base_hex]))
+	for hex: String in airbase_sides:
+		if airbase_sides[hex] != side and not can_enter_enemy_noncombat:
 			blocked[hex] = true
 	var stops := {}
 	if UnitModel.normalize_mobility(unit.get("mobility", "")) == "wheel":

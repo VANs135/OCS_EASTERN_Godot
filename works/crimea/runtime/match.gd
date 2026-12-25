@@ -33,6 +33,7 @@ const Kerch := preload("res://works/crimea/rules/kerch.gd")
 const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const Rebuild := preload("res://works/crimea/rules/rebuild.gd")
 const Victory := preload("res://works/crimea/rules/victory.gd")
+const Ports := preload("res://works/crimea/rules/ports.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 
 
@@ -51,6 +52,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["openingAirbases"] = {}
 	state["dumps"] = {}
 	state["openingSupply"] = {}
+	state["openingSupplyRules"] = []
 	state["hedgehogs"] = {}
 	state["hedgehogLedger"] = {}
 	for piece: Dictionary in state.markers:
@@ -63,15 +65,17 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 			if level > 0 and not hex.is_empty() \
 					and MapData.hex_at(game.map, hex).get("on_map", false):
 				_record_hedgehog(state, hex, level, str(piece.get("side", "neutral")))
+	state["airBases"] = _opening_airbase_records(state)
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(state.openingSupply.get(row.side, 0)) + int(row.sp)
 	_materialize_fixed_supply(state)
 	_apply_setup_placement_overrides(state, game)
+	_apply_setup_supply_overrides(state, game)
 	for id: String in state.units:
 		var piece: Dictionary = state.units[id]
 		state.units[id] = Counter.ground(piece, game.unitDefinitions[piece.unitId].profile)
 	## §13.3h：开局控制权按印刷初设的双方地面战斗单位前沿推导（可被 runtime 显式控制覆盖）。
-	## 记账格＝可卸车聚落格 + 开局环形工事格 + 剧本 VP 来源格（港口 / 海防工事）；终局 VP 台账要查。
+	## 记账格＝可卸车聚落格 + 全套港口格 + 空军基地格 + 开局环形工事格 + 剧本 VP 来源格（海防工事）；终局 VP 台账要查。
 	state["control"] = HexControl.seed(game.map, _controlling_units(state.units),
 		_tracked_control_hexes(game, state), _initial_control(game))
 	var breakdown := _initial_breakdown(game)
@@ -365,16 +369,26 @@ static func _initial_control(game: Dictionary) -> Dictionary:
 	return explicit
 
 
-## §13.3h：本剧本记账控制权的格——可卸车聚落格、开局在场环形工事格、剧本 VP 来源格（港口 / 海防工事候选）。
+## §13.3h：本剧本记账控制权的格——可卸车聚落格、全套港口格、空军基地格、开局在场环形工事格、剧本 VP 来源格。
 ## 开局推导（open）、普通移动易手（board.settlement）与进入换手（_claim_detrainable）共用这一份判据。
 static func _tracked_control_hexes(game: Dictionary, state: Dictionary) -> Array:
 	var tracked: Array = []
 	for raw_hex: Variant in _detrainable_hexes(game.map):
 		if not tracked.has(str(raw_hex)):
 			tracked.append(str(raw_hex))
+	for raw_port: Variant in Ports.port_hexes():
+		var port_hex := MapData.normalize_hex(str(raw_port))
+		if port_hex != "" and not tracked.has(port_hex):
+			tracked.append(port_hex)
 	for vp_hex: Variant in Victory.vp_hexes(game):
 		if not tracked.has(str(vp_hex)):
 			tracked.append(str(vp_hex))
+	var opening_bases: Variant = state.get("openingAirbases", {})
+	if opening_bases is Dictionary:
+		for raw_hex: Variant in (opening_bases as Dictionary):
+			var base_hex := MapData.normalize_hex(str(raw_hex))
+			if base_hex != "" and not tracked.has(base_hex):
+				tracked.append(base_hex)
 	var hedgehogs: Variant = state.get("hedgehogs", {})
 	if hedgehogs is Dictionary:
 		for raw_hex: Variant in (hedgehogs as Dictionary):
@@ -478,6 +492,8 @@ static func _place_pending_unit(state: Dictionary, side: String, action: Diction
 	var excluded: Variant = loc.get("exclude", [])
 	if excluded is Array and (excluded as Array).has(target):
 		return Result.failure("setup:unit-range", "该格禁止布设：%s" % target)
+	if bool(loc.get("withFriendly", false)) and not _friendly_unit_at(state, side, target):
+		return Result.failure("setup:unit-friendly", "须布设在有本方地面单位的格内")
 	state.pendingPlacements.erase(id)
 	piece["hex"] = target
 	piece["location"] = {"kind": "hex", "hex": target}
@@ -506,6 +522,8 @@ static func _apply_setup_placement_overrides(state: Dictionary, game: Dictionary
 			var exclude: Array = (row as Dictionary).get("exclude", [])
 			if not exclude.is_empty():
 				location["exclude"] = exclude.map(func(hex: Variant) -> String: return MapData.normalize_hex(str(hex)))
+		if bool((row as Dictionary).get("withFriendly", false)):
+			location["withFriendly"] = true
 		var moved: Array = []
 		for id: Variant in state.units:
 			var piece: Dictionary = state.units[id]
@@ -519,6 +537,66 @@ static func _apply_setup_placement_overrides(state: Dictionary, game: Dictionary
 			state.units.erase(id)
 			piece["location"] = location.duplicate(true)
 			pending[id] = piece
+
+
+## 剧本初设补给范围覆盖：data.json 的固定 Supply Point 锚点在规则原文允许「锚点 N 格内」时，
+## 转为待布设 `openingSupply`（runtime.setupSupplyOverrides），并从同格固定 dump 扣除对应 token。
+static func _apply_setup_supply_overrides(state: Dictionary, game: Dictionary) -> void:
+	var raw: Variant = game.runtime.get("setupSupplyOverrides", [])
+	if not raw is Array:
+		return
+	var rules: Array = []
+	for row: Variant in (raw as Array):
+		if not row is Dictionary:
+			continue
+		var side := str((row as Dictionary).get("side", ""))
+		var sp := int((row as Dictionary).get("sp", 0))
+		var from_hex := MapData.normalize_hex(str((row as Dictionary).get("from", "")))
+		if side.is_empty() or sp <= 0 or from_hex.is_empty():
+			continue
+		var dumps: Dictionary = state.dumps
+		var key := Board.dump_id(side, from_hex)
+		var dump: Variant = dumps.get(key, null)
+		if not dump is Dictionary or int((dump as Dictionary).get("tokens", 0)) < sp * 4:
+			continue
+		var left_tokens := int((dump as Dictionary).get("tokens", 0)) - sp * 4
+		if left_tokens <= 0:
+			dumps.erase(key)
+		else:
+			(dump as Dictionary)["tokens"] = left_tokens
+		state.openingSupply[side] = int(state.openingSupply.get(side, 0)) + sp
+		var kind := str((row as Dictionary).get("kind", ""))
+		var rule: Dictionary = {"side": side, "remaining": sp,
+			"kind": kind if kind in ["within", "choice"] else "choice"}
+		if kind == "within":
+			rule["anchor"] = MapData.normalize_hex(str((row as Dictionary).get("anchor", "")))
+			rule["radius"] = int((row as Dictionary).get("radius", 0))
+			var exclude: Array = (row as Dictionary).get("exclude", [])
+			if not exclude.is_empty():
+				rule["exclude"] = exclude.map(func(hex: Variant) -> String: return MapData.normalize_hex(str(hex)))
+		rules.append(rule)
+	state["openingSupplyRules"] = rules
+
+
+static func _supply_rule_accepts(rule: Dictionary, target: String, game: Dictionary) -> bool:
+	if str(rule.get("kind", "choice")) != "within":
+		return true
+	var anchor := MapData.normalize_hex(str(rule.get("anchor", "")))
+	var radius := int(rule.get("radius", 0))
+	if anchor == "" or radius <= 0 or _hex_distance(game.map, anchor, target) > radius:
+		return false
+	var excluded: Variant = rule.get("exclude", [])
+	return not (excluded is Array and (excluded as Array).has(target))
+
+
+static func _supply_rule_text(rule: Dictionary) -> String:
+	if str(rule.get("kind", "choice")) != "within":
+		return "任意格"
+	var text := "%s 起 %d 格内" % [str(rule.get("anchor", "")), int(rule.get("radius", 0))]
+	var excluded: Variant = rule.get("exclude", [])
+	if excluded is Array and not (excluded as Array).is_empty():
+		text += "（不含 %s）" % "、".join((excluded as Array).map(func(hex: Variant) -> String: return str(hex)))
+	return text
 
 
 static func _materialize_fixed_supply(state: Dictionary) -> void:
@@ -601,12 +679,36 @@ static func _place_supply(state: Dictionary, side: String, action: Dictionary, g
 	var placement: Dictionary = raw_placement if raw_placement is Dictionary else {}
 	if str(placement.get(side, "any")) == "friendly" and not _friendly_setup(state, side, target):
 		return Result.failure("crimea:opening-sp-control", "请选择有本方已核对初设的友方格")
+	var matched_rule: Dictionary = {}
+	var raw_rules: Variant = state.get("openingSupplyRules", [])
+	if raw_rules is Array and not (raw_rules as Array).is_empty():
+		var active_rules: Array = (raw_rules as Array).filter(
+			func(raw_rule: Variant) -> bool:
+				return raw_rule is Dictionary and str((raw_rule as Dictionary).get("side", "")) == side \
+					and int((raw_rule as Dictionary).get("remaining", 0)) > 0)
+		if active_rules.is_empty():
+			return Result.failure("crimea:opening-sp-rule", "本方初设补给已全部布设")
+		for raw_rule: Variant in active_rules:
+			var rule: Dictionary = raw_rule
+			if int(rule.get("remaining", 0)) >= int(amount) and _supply_rule_accepts(rule, target, game):
+				matched_rule = rule
+				break
+		if matched_rule.is_empty():
+			var hints: Array = active_rules.map(func(raw_rule: Variant) -> String: return _supply_rule_text(raw_rule as Dictionary))
+			return Result.failure("crimea:opening-sp-range", "初设补给须放在 %s" % "；".join(hints))
 	var key := Board.dump_id(side, target)
 	var dump: Dictionary = state.dumps.get(key, {"side": side, "location": "hex", "hex": target, "tokens": 0})
 	dump.tokens += int(amount) * 4
 	state.dumps[key] = dump
 	state.openingSupply[side] = left - int(amount)
+	if not matched_rule.is_empty():
+		matched_rule["remaining"] = int(matched_rule.get("remaining", 0)) - int(amount)
 	return Result.success(state)
+
+
+static func _friendly_unit_at(state: Dictionary, side: String, hex: String) -> bool:
+	return state.units.values().any(
+		func(piece: Dictionary) -> bool: return str(piece.get("side", "")) == side and str(piece.get("hex", "")) == hex)
 
 
 static func _friendly_setup(state: Dictionary, side: String, hex: String) -> bool:
@@ -993,17 +1095,43 @@ static func _optional_air_count(block: Dictionary, game: Dictionary) -> int:
 	return count
 
 
+static func _opening_airbase_records(state: Dictionary) -> Array:
+	var bases: Array = []
+	var opening: Variant = state.get("openingAirbases", {})
+	if not opening is Dictionary:
+		return bases
+	for raw_hex: Variant in (opening as Dictionary):
+		var raw_base: Variant = (opening as Dictionary)[raw_hex]
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if hex.is_empty():
+			continue
+		bases.append({"hex": hex, "side": str(base.get("side", "")),
+			"level": maxi(1, int(base.get("level", 1)))})
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.hex) < str(b.hex))
+	return bases
+
+
+## 开局印值基地与运行期换手表同源：`state.airBases` 存在即用，否则从 `openingAirbases` 投影。
+static func _airbase_records(state: Dictionary) -> Array:
+	var current: Variant = state.get("airBases", [])
+	if current is Array and not (current as Array).is_empty():
+		return current
+	return _opening_airbase_records(state)
+
+
 static func _optional_airbase_pool(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var network: Variant = _supply_network(state, side, game)
 	var bases: Array = []
-	for raw_hex: Variant in state.openingAirbases:
-		var raw_base: Variant = state.openingAirbases[raw_hex]
+	for raw_base: Variant in _airbase_records(state):
 		if not raw_base is Dictionary:
 			continue
 		var base: Dictionary = raw_base
 		if str(base.get("side", "")) != side:
 			continue
-		var hex := MapData.normalize_hex(str(raw_hex))
+		var hex := MapData.normalize_hex(str(base.get("hex", "")))
 		if hex.is_empty() or not network.has_trace(hex, "wheel"):
 			continue
 		var level := int(base.get("level", 1))
@@ -1348,6 +1476,31 @@ static func _supply_sources(game: Dictionary, side: String) -> Array:
 	return result
 
 
+## 专规 §3.1a / §2.1a + §1.1d：按当前控制图与盘面事实列出可作为补给源的本方控制港口格。
+static func _port_supply_sources(state: Dictionary, side: String, game: Dictionary) -> Array:
+	var out: Array = []
+	var control_now: Variant = state.get("control", {})
+	if not control_now is Dictionary:
+		return out
+	var candidates: Array = []
+	if side == "soviet":
+		candidates = Victory.port_hexes(game)
+	elif side == "axis":
+		var ice: Variant = state.get("ice", {})
+		var frozen: bool = ice is Dictionary and bool((ice as Dictionary).get("frozen", false))
+		var both_shores: bool = str((control_now as Dictionary).get("48.08", "")) == "axis" \
+			and (str((control_now as Dictionary).get("45.10", "")) == "axis" \
+				or str((control_now as Dictionary).get("44.09", "")) == "axis")
+		candidates = Ports.axis_supply_sources(control_now, str(state.get("date", "")),
+			{"straitFrozen": frozen, "controlsBothShores": both_shores})
+	for raw_port: Variant in candidates:
+		var port_hex := MapData.normalize_hex(str(raw_port))
+		if port_hex != "" and str((control_now as Dictionary).get(port_hex, "")) == side \
+				and not out.has(port_hex):
+			out.append(port_hex)
+	return out
+
+
 static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		sources_override: Array = []) -> RefCounted:
 	var map: Dictionary = game.map
@@ -1356,16 +1509,10 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		sources = sources_override
 	else:
 		sources = _supply_sources(game, side).duplicate()
-		## 克里米亚 3.1a（1.1d）：苏方任何本方控制的港口格也是补给源。
-		if side == "soviet":
-			var control_now: Variant = state.get("control", {})
-			if control_now is Dictionary:
-				for raw_port: Variant in Victory.port_hexes(game):
-					var port_hex := MapData.normalize_hex(str(raw_port))
-					if port_hex != "" \
-							and str((control_now as Dictionary).get(port_hex, "")) == "soviet" \
-							and not sources.has(port_hex):
-						sources.append(port_hex)
+		## 克里米亚 3.1a / 2.1a（1.1d）：本方控制且符合专规门槛的港口格也是补给源。
+		for port_hex: String in _port_supply_sources(state, side, game):
+			if not sources.has(port_hex):
+				sources.append(port_hex)
 	## 通规 §13.1a：DG 不影响 HQ 特殊功能，DG HQ 仍按正常范围投送补给。
 	var hqs: Array = []
 	for raw_piece: Variant in state.units.values():

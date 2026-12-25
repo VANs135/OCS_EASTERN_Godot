@@ -252,6 +252,8 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 		var labels: Array = ground.map(func(piece: Dictionary) -> String:
 			var loc: Dictionary = piece.get("location", {}) if piece.get("location", {}) is Dictionary else {}
 			if str(loc.get("kind", "")) == "choice":
+				if bool(loc.get("withFriendly", false)):
+					return "%s（任意友军所在格）" % str(piece.get("ref", ""))
 				return "%s（任意格）" % str(piece.get("ref", ""))
 			return "%s（%s 起 %d 格内）" % [str(piece.get("ref", "")),
 				str(loc.get("anchor", "")), int(loc.get("radius", 0))])
@@ -267,15 +269,36 @@ static func fill_setup(host: Variant, state: Dictionary, side: String) -> void:
 	var opening_supply: Dictionary = state.get("openingSupply", {})
 	var remaining := int(opening_supply.get(side, 0))
 	if remaining > 0:
-		var supply_row: HBoxContainer = host.add_row("待布设补给  %d SP" % remaining)
+		var rule_notes: Array = []
+		var rule_max := 0
+		var raw_rules: Variant = state.get("openingSupplyRules", [])
+		if raw_rules is Array:
+			for raw_rule: Variant in (raw_rules as Array):
+				if not raw_rule is Dictionary or str((raw_rule as Dictionary).get("side", "")) != side \
+						or int((raw_rule as Dictionary).get("remaining", 0)) <= 0:
+					continue
+				var rule: Dictionary = raw_rule
+				rule_max = maxi(rule_max, int(rule.get("remaining", 0)))
+				if str(rule.get("kind", "choice")) == "within":
+					var note := "%s 起 %d 格内" % [str(rule.get("anchor", "")), int(rule.get("radius", 0))]
+					var excluded: Variant = rule.get("exclude", [])
+					if excluded is Array and not (excluded as Array).is_empty():
+						note += "，不含 %s" % "、".join((excluded as Array).map(func(hex: Variant) -> String: return str(hex)))
+					rule_notes.append(note)
+				else:
+					rule_notes.append("任意格")
+		var title := "待布设补给  %d SP" % remaining
+		if not rule_notes.is_empty():
+			title += "（%s）" % "；".join(rule_notes)
+		var supply_row: HBoxContainer = host.add_row(title)
 		var site := LineEdit.new()
 		site.placeholder_text = "Map F 格号"
 		site.custom_minimum_size.x = 120
 		supply_row.add_child(site)
 		var amount := SpinBox.new()
 		amount.min_value = 1
-		amount.max_value = remaining
-		amount.value = remaining
+		amount.max_value = rule_max if rule_max > 0 else remaining
+		amount.value = rule_max if rule_max > 0 else remaining
 		amount.suffix = " SP"
 		supply_row.add_child(amount)
 		host.add_button(supply_row, "放置补给", func() -> void:

@@ -9,6 +9,50 @@ const SP_T := NavalPorts.SP_T
 const PORT_CAPACITY_T := {
 	"21.05": [1, 4], "55.03": [2, 8], "10.04": [32, 8], "28.06": [1, 4],
 }
+## §1.1d：全套地图港口（Black Sea + Sea of Azov），与剧本 VP 计分港口表分开。
+const PORT_HEXES: Array[String] = [
+	"10.04", "10.13", "17.02", "21.05", "28.06", "33.08",
+	"44.09", "45.10", "46.10", "48.08", "55.03", "55.09",
+]
+## §1.1d：亚速海港口（塔曼、捷姆留克）；安纳帕属黑海港口。
+const AZOV_PORTS: Array[String] = ["48.08", "55.09"]
+
+
+static func port_hexes() -> Array:
+	return PORT_HEXES.duplicate()
+
+
+## §2.1a + §1.1d：轴方港口补给源。须控制塞瓦斯托波尔（F10.04）才启用；
+## 有效容量不足 1 SP 的港口（1941–42 的 Alushta/Sudak 1T、Anapa 2T）不算；
+## 亚速海港口另须同时控制刻赤海峡两岸且海峡未结冰。
+static func axis_supply_sources(control: Dictionary, date: String, facts: Dictionary = {}) -> Array:
+	if str(control.get("10.04", "")) != "axis":
+		return []
+	var late := _late_era(date)
+	var frozen: bool = facts.get("straitFrozen") == true
+	var both_shores: bool = facts.get("controlsBothShores") == true
+	var out: Array = []
+	for raw_hex: String in PORT_HEXES:
+		if str(control.get(raw_hex, "")) != "axis":
+			continue
+		if AZOV_PORTS.has(raw_hex) and (frozen or not both_shores):
+			continue
+		if not _capacity_at_least_1sp(raw_hex, late):
+			continue
+		out.append(raw_hex)
+	return out
+
+
+static func _late_era(date: String) -> bool:
+	var year := int(date.substr(0, 4)) if date.length() >= 4 and date.substr(0, 4).is_valid_int() else 0
+	return year >= 1943
+
+
+static func _capacity_at_least_1sp(hex: String, late: bool) -> bool:
+	if not PORT_CAPACITY_T.has(hex):
+		return true
+	var capacity_t: int = PORT_CAPACITY_T[hex][1 if late else 0]
+	return capacity_t >= SP_T
 
 
 ## port 使用通规 printedCapacitySp/hits/damageTrack 形状，外加 hex/region/control/active。

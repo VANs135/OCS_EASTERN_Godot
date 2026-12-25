@@ -47,6 +47,19 @@ static func plan_move(state: Dictionary, side: String, unit_id: String, target: 
 				if (settlement as Callable).call(hex):
 					control[hex] = side
 			sets["control"] = control
+	## §13.3h / §9.14e：地面战斗单位普通移动进入敌方空军基地格同样换手（与推进/撤退同口径）。
+	if work_unit.get("attackCapable", false) and state.get("airBases") is Array:
+		var air_bases: Array = (state.airBases as Array).duplicate(true)
+		var base_changed := false
+		for raw_base: Variant in air_bases:
+			if not raw_base is Dictionary:
+				continue
+			var base: Dictionary = raw_base
+			if path.slice(1).has(str(base.get("hex", ""))) and str(base.get("side", "")) != side:
+				base["side"] = side
+				base_changed = true
+		if base_changed:
+			sets["airBases"] = air_bases
 	var activity := Activity.activity_snapshot(state)
 	activity.spent[unit_id] = cost
 	if not negated_now.is_empty():

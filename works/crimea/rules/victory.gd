@@ -12,6 +12,7 @@ extends RefCounted
 
 const Result := preload("res://scripts/core/result.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
+const Ports := preload("res://works/crimea/rules/ports.gd")
 const EVACUATION_BOX_KEYS := ["romania", "constantza", "constanta"]
 
 
@@ -65,28 +66,10 @@ static func vp_hexes(game: Dictionary) -> Array:
 	return out
 
 
-## 3.1a：任何本方控制的港口格是苏方补给源（1.1d）；港口清单来自剧本 vpSources 的 port 项。
-static func port_hexes(game: Dictionary) -> Array:
-	var out: Array = []
-	var scenario: Variant = game.get("scenario", {})
-	if not scenario is Dictionary:
-		return out
-	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
-	if not objectives is Dictionary:
-		return out
-	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
-	if not sources is Array:
-		return out
-	for raw: Variant in (sources as Array):
-		if not raw is Dictionary:
-			continue
-		var source: Dictionary = raw
-		if str(source.get("type", "")) != "port":
-			continue
-		var hex := _port_hex(source)
-		if hex != "" and not out.has(hex):
-			out.append(hex)
-	return out
+## 3.1a（1.1d）：任何本方控制的港口格是苏方补给源；港口清单取全套地图港口（12 个），
+## 不随剧本 VP 计分港口表增删。`game` 参数保留供调用方兼容。
+static func port_hexes(_game: Dictionary = {}) -> Array:
+	return Ports.port_hexes()
 
 
 static func evaluate(state: Dictionary, game: Dictionary, context: Dictionary) -> Dictionary:

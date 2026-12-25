@@ -681,8 +681,10 @@ static func _crimea_control(expect: Callable) -> void:
 	var state: Dictionary = game.record.state
 	var detrainable: Array = adapter._detrainable_hexes(game.map)
 	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
-	expect.call(detrainable.size() == 68 and control.size() == detrainable.size(),
-		"克里米亚控制权 · 03 开局全部 68 个可卸车节点均有归属")
+	var tracked: Array = adapter._tracked_control_hexes(game, state)
+	var tracked_ok := control.keys().all(func(hex: Variant) -> bool: return tracked.has(str(hex)))
+	expect.call(detrainable.size() == 68 and control.size() >= 68 and tracked_ok,
+		"克里米亚控制权 · 03 开局全部 68 个可卸车节点均有归属（记账格另含港口与空军基地）")
 	var missing: Array = []
 	for raw_hex: Variant in detrainable:
 		if str(control.get(str(raw_hex), "")) not in ["axis", "soviet"]:
