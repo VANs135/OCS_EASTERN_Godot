@@ -17,8 +17,16 @@
     },
     "soviet_amphibious_landings": false,
     "odessa_evacuation": {
+      "box": "odessa",
       "turn": 10,
       "date": "1941-10-26",
+      "row": 21,
+      "withdraw_player_turns": 4,
+      "hq_ref": "Sov HQ Maritime Op Grp",
+      "marker_ref": "Sov Reserve",
+      "port_active_until": "1941-10-22",
+      "axis_airbase_from": "1941-10-26",
+      "axis_airbase_until": "1944-04-01",
       "note": "The Odessa evacuation starts this turn if not triggered sooner (see 3.6c)."
     },
     "phantom_threat": {
@@ -1957,5 +1965,316 @@
       {"date": "1941-10-19", "dice": "1d6", "releases_on": [1, 2, 3, 4, 5]},
       {"date": "1941-10-22", "automatic": true}
     ]
+  }
+,
+  "continuation": {
+    "_doc": "Playbook p1–p2 Optional Play Continuation + p3–p4 Scenario 5.2：双方开局同意后，22 Dec（第 27 回合）任一玩家可在该回合苏军增援阶段前宣布续玩；苏军秘密掷 1D6 决定塔曼兵力到达回合（1–2 → 第 27 回合，3–4 → 第 28 回合，5–6 → 第 29 回合）。到达回合的苏军增援阶段放置塔曼兵力（5.2 初设中 F48.08 及其以东与 Novorossiysk Box 的全部苏军单位；BB Sevastopol 与 CL 已在场原地不动；已在场同ref单位不重复生成），并放 I.16/Yak.1/MiG.3/TB.3/Li.2/Po.2 各 1 架、2 Wagon points、+1 苏军 Reserve Marker、F48.08 Level-2 Air Base，Soviet Amphibious Landing marker 入 Ready box。续玩至 1942-03-01 回合（第 47 回合），改用 5.2 Victory Conditions；天气与先手如常；塔曼兵力放置回合或之后苏军可宣布 Massive Assault（本回合无轴心反应阶段，下回合苏军先手）。",
+    "announce_turn": 27,
+    "announce_date": "1941-12-22",
+    "end_date": "1942-03-01",
+    "total_turns": 47,
+    "roll_schedule": {
+      "1": 27,
+      "2": 27,
+      "3": 28,
+      "4": 28,
+      "5": 29,
+      "6": 29
+    },
+    "turnDates": [
+      "1941-12-29",
+      "1942-01-01",
+      "1942-01-05",
+      "1942-01-08",
+      "1942-01-12",
+      "1942-01-15",
+      "1942-01-19",
+      "1942-01-22",
+      "1942-01-26",
+      "1942-01-29",
+      "1942-02-01",
+      "1942-02-05",
+      "1942-02-08",
+      "1942-02-12",
+      "1942-02-15",
+      "1942-02-19",
+      "1942-02-22",
+      "1942-02-26",
+      "1942-03-01"
+    ],
+    "force": {
+      "ground": [
+        {
+          "ref": "Sov 302 Mtn Div",
+          "hex": "48.08"
+        },
+        {
+          "ref": "Sov 457 Arty Rgt",
+          "hex": "48.08"
+        },
+        {
+          "ref": "Sov Gd 1/7 Katy Bn",
+          "hex": "48.08"
+        },
+        {
+          "ref": "Sov 396 Rifle Div",
+          "hex": "49.11"
+        },
+        {
+          "ref": "Sov 12 Rifle Bde",
+          "hex": "49.11"
+        },
+        {
+          "ref": "Sov 265 Arty Rgt",
+          "hex": "49.11"
+        },
+        {
+          "ref": "Sov 236 Rifle Div",
+          "hex": "55.03"
+        },
+        {
+          "ref": "Sov 25 Arty Rgt",
+          "hex": "55.03"
+        },
+        {
+          "ref": "Sov HQ 51st Army",
+          "hex": "55.09"
+        },
+        {
+          "ref": "Sov 224 Rifle Div",
+          "hex": "55.09"
+        },
+        {
+          "ref": "Sov 83 Naval Bde",
+          "hex": "55.09"
+        },
+        {
+          "ref": "Sov 456 Arty Rgt",
+          "hex": "55.09"
+        },
+        {
+          "ref": "Sov 157 Rifle Div",
+          "hex": "57.05"
+        },
+        {
+          "ref": "Sov 398 Rifle Div",
+          "hex": "59.06"
+        },
+        {
+          "ref": "Sov 156 Rifle Div",
+          "hex": "59.10"
+        },
+        {
+          "ref": "Sov HQ 44th Army",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 63 Mtn Div",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 72 Cav Div",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 105 Mtn Rgt",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 251 Mtn Rgt",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 124 Tk Bn",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 125 Tk Bn",
+          "box": "novorossiysk"
+        },
+        {
+          "ref": "Sov 547 Arty Rgt",
+          "box": "novorossiysk"
+        }
+      ],
+      "aircraft": [
+        "Sov I.16",
+        "Sov Yak.1",
+        "Sov MiG.3",
+        "Sov TB.3",
+        "Sov Li.2",
+        "Sov Po.2"
+      ],
+      "wagons": {
+        "ref": "Sov Wagon",
+        "count": 2,
+        "defaultHex": "48.08"
+      },
+      "reserve_markers": 1,
+      "airbase": {
+        "hex": "48.08",
+        "level": 2,
+        "side": "soviet"
+      },
+      "amphibious_marker": {
+        "ref": "Amphib Assault Planning",
+        "status": "ready",
+        "box": "ready"
+      }
+    },
+    "objectives": {
+      "_doc": "剧本 5.1 续玩改用剧本 5.2 胜负条件（Playbook p3 原文）：港口计分：双方按剧本结束时控制的克里米亚或塔曼半岛港口「未受损等级」各得 VP（Sevastopol 8、Kerch 2，Taman F48.08 / Temryuk F55.09 / Anapa F55.03 各 1，其余各 1；不足 1 SP 容量的港口按 1 VP 计）。轴心另按塞瓦斯托波尔港 2 格内的 Hedgehog（开局即在场）各得 1 VP；苏联战列舰 Sevastopol 受损轴心得 1 VP，击沉得 2 VP。分数高者胜，净差 +3 及以上为决定性胜利，平分为平局。",
+      "vp": {
+        "net": "both",
+        "note": "双方各自累计，比较净差"
+      },
+      "terminal": {
+        "turn": 47,
+        "autoVictory": null,
+        "bands": [
+          {
+            "winner": "both",
+            "level": "substantial",
+            "label": "+3 或以上净差为决定性胜利",
+            "conditions": [
+              {
+                "type": "vp_net",
+                "side": "both",
+                "min": 3
+              }
+            ]
+          },
+          {
+            "winner": "both",
+            "level": "victory",
+            "label": "分数高者胜",
+            "conditions": [
+              {
+                "type": "vp_net",
+                "side": "both",
+                "min": 1
+              }
+            ]
+          },
+          {
+            "winner": "draw",
+            "level": "draw",
+            "label": "A tie is a tie",
+            "conditions": [
+              {
+                "type": "always"
+              }
+            ]
+          }
+        ]
+      },
+      "vpSources": [
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Yevpatoriya (F10.13)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 8,
+          "desc": "Sevastopol (F10.04)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Yalta (F17.02)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Alushta (F21.05)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Sudak (F28.06)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Feodosiya (F33.08)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Kamys Burun (F44.09)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 2,
+          "desc": "Kerch (F45.10)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Kolonka (F46.10)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Taman (F48.08)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Temryuk (F55.09)"
+        },
+        {
+          "type": "port",
+          "side": "both",
+          "points": 1,
+          "desc": "Anapa (F55.03)"
+        },
+        {
+          "type": "fort",
+          "side": "axis",
+          "points": 1,
+          "desc": "每个 Sevastopol Hog（开局即在场，2 格内）",
+          "at": {
+            "map": "F",
+            "col": 10,
+            "row": 4
+          },
+          "radius": 2,
+          "eligible_hexes": [
+            "F11.03",
+            "F11.04",
+            "F11.06",
+            "F12.04",
+            "F12.05"
+          ]
+        },
+        {
+          "type": "naval",
+          "side": "axis",
+          "points": 1,
+          "desc": "苏联战列舰 Sevastopol 受损 1 VP；击沉 2 VP",
+          "sunk_points": 2,
+          "target": "Sov BB Sevastopol"
+        }
+      ]
+    },
+    "massive_assault": {
+      "side": "soviet",
+      "phase": "movement",
+      "skips_reaction": true,
+      "initiative_first": "soviet"
+    }
   }
 }

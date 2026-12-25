@@ -16,6 +16,8 @@ const Ports := preload("res://works/crimea/rules/ports.gd")
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
+const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
+const Restricted := preload("res://works/crimea/rules/restricted.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
 static var _unit_profiles: Dictionary = {}
@@ -40,8 +42,23 @@ static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) 
 	var scenario_id := str(state.get("scenarioId", view.get("scenarioId", "")))
 	var data := _doc(scenario_id, "data.json")
 	var meta: Dictionary = data.get("meta", {}) if data.get("meta") is Dictionary else {}
+	## 01/06/07 的预备标记与铁路运力只在 setup.meta 中；顶层同名键优先。
+	var setup_meta: Dictionary = _setup_meta(data)
+	if not setup_meta.is_empty():
+		var merged: Dictionary = setup_meta.duplicate(true)
+		for key: Variant in meta.keys():
+			merged[key] = meta[key]
+		meta = merged
 	var phase := str(view.get("phase", state.get("kind", "")))
 	var actor := str(view.get("actor", ""))
+	var continuation: Variant = state.get("continuation", {})
+	var cont_data: Variant = data.get("continuation", {})
+	var footer_end := str(meta.get("end", ""))
+	var footer_turns := int(meta.get("turns", 0))
+	if continuation is Dictionary and bool((continuation as Dictionary).get("announced", false)) \
+			and cont_data is Dictionary and not (cont_data as Dictionary).is_empty():
+		footer_end = str((cont_data as Dictionary).get("end_date", footer_end))
+		footer_turns = int((cont_data as Dictionary).get("total_turns", footer_turns))
 	var modules := {
 		"front_posture": _module(Contract.profile_enabled(profile, "front_posture"), {"fronts": []}),
 		"fortification": _module(Contract.profile_enabled(profile, "fortification"),
@@ -54,11 +71,11 @@ static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) 
 		"offmap_air": _module(Contract.profile_enabled(profile, "offmap_air"),
 			_offmap_air(state)),
 		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
-			_weather_victory(state, data)),
+			_weather_victory(state, data, game, phase, actor)),
 		"crossing": _module(Contract.profile_enabled(profile, "crossing"),
 			_crossing(meta, state, game, phase, actor)),
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
-			_reserve_box(meta)),
+			_reserve_box(meta, state)),
 		"airdrop": _module(Contract.profile_enabled(profile, "airdrop"), {"plans": []}),
 		"conditional_arrivals": _module(
 			Contract.profile_enabled(profile, "conditional_arrivals") and FourthUkrainian.has_flow(data),
@@ -72,8 +89,8 @@ static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) 
 			"turn": int(view.get("turn", state.get("turn", 1))),
 			"phase": phase,
 			"actor": actor,
-			"footer": {"start": str(meta.get("start", "")), "end": str(meta.get("end", "")),
-				"turns": int(meta.get("turns", 0)), "maps": str(meta.get("maps", ""))},
+			"footer": {"start": str(meta.get("start", "")), "end": footer_end,
+				"turns": footer_turns, "maps": str(meta.get("maps", ""))},
 			"hex": {"id": ""},
 			"stacks": [],
 		},
@@ -95,6 +112,13 @@ static func _doc(scenario_id: String, file: String) -> Dictionary:
 		return {}
 	var doc: Variant = parsed.value.document
 	return doc if doc is Dictionary else {}
+
+
+static func _setup_meta(data: Dictionary) -> Dictionary:
+	var setup: Variant = data.get("setup", null)
+	if setup is Dictionary and (setup as Dictionary).get("meta") is Dictionary:
+		return (setup as Dictionary)["meta"]
+	return {}
 
 
 static func _fortification(state: Dictionary) -> Dictionary:
@@ -901,13 +925,18 @@ static func _offmap_air(state: Dictionary) -> Dictionary:
 				items.append({"id": str(entry.get("id", "")),
 					"label": str(entry.get("ref", entry.get("unitId", entry.get("id", "")))),
 					"detail": str(SIDE_LABELS.get(str(entry.get("side", "")), ""))})
-		boxes.append({"id": str(box), "title": str(BOX_LABELS.get(str(box), str(box))),
-			"countText": str(items.size()), "counters": items, "options": []})
+		var entry_box := {"id": str(box), "title": str(BOX_LABELS.get(str(box), str(box))),
+			"countText": str(items.size()), "counters": items, "options": []}
+		if str(box) == "odessa" and state.get("odessaBox") is Dictionary:
+			entry_box["subtitle"] = _odessa_box_subtitle(state)
+		boxes.append(entry_box)
 	return {"boxes": boxes, "options": []}
 
 
-static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
+static func _weather_victory(state: Dictionary, data: Dictionary, game: Dictionary = {},
+		phase: String = "", actor: String = "") -> Dictionary:
 	var rows := []
+	var options: Array = []
 	var weather: Variant = state.get("weather", {})
 	if weather is Dictionary:
 		var w: Dictionary = weather
@@ -919,8 +948,10 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 	var ice_text := _ice_text(ice)
 	if not ice_text.is_empty():
 		rows.append({"label": "刻赤冰情", "value": ice_text})
+	_append_restricted(rows, options, state, data, game, phase, actor)
+	_append_continuation(rows, options, state, data, game, phase, actor)
 	var victory := {}
-	var objectives: Dictionary = data.get("objectives", {}) if data.get("objectives") is Dictionary else {}
+	var objectives: Dictionary = _effective_objectives(data, state)
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
 	var level_labels := {"decisive": "决定性胜利", "substantial": "重大胜利",
 		"marginal": "边际胜利", "victory": "胜利", "draw": "平局"}
@@ -945,7 +976,174 @@ static func _weather_victory(state: Dictionary, data: Dictionary) -> Dictionary:
 			else:
 				victory["status"] = "对局结束：%s %s" % [
 					str(SIDE_LABELS.get(outcome, outcome)), str(level_labels.get(level, level))]
-	return {"weather": {"title": "天气与状态", "rows": rows, "options": []}, "victory": victory}
+	return {"weather": {"title": "天气与状态", "rows": rows, "options": options}, "victory": victory}
+
+
+## 01 §5.1 Phantom Threat & Group Batov / 22 Inf Div Order of Arrival：只投影受限账本状态与掷骰入口。
+static func _append_restricted(rows: Array, options: Array, state: Dictionary, data: Dictionary,
+		game: Dictionary, phase: String, actor: String) -> void:
+	var ledger_raw: Variant = state.get("restricted", null)
+	if not ledger_raw is Dictionary:
+		return
+	var scenario: Dictionary = data
+	if game.get("scenario") is Dictionary:
+		scenario = game["scenario"]
+	var has_phantom := Restricted.has_phantom(scenario)
+	var ooa := not Restricted.ooa_flow(scenario).is_empty()
+	if not has_phantom and not ooa:
+		return
+	var ledger: Dictionary = ledger_raw
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var half_raw: Variant = ledger.get("halfMa", {})
+	var turn := int(state.get("turn", 1))
+	var date := str(state.get("date", ""))
+	var game_over := str(state.get("outcome", "")) != ""
+	if has_phantom:
+		var total := 0
+		var active := 0
+		for raw_id: Variant in units:
+			var raw_unit: Variant = units[raw_id]
+			if not (raw_unit is Dictionary) or not Restricted.phantom_unit(raw_unit):
+				continue
+			total += 1
+			if Restricted.is_phantom_active(state, raw_unit):
+				active += 1
+		var all_active := bool(ledger.get("allActive", false))
+		var status := ""
+		if all_active:
+			status = "已全部解除（%d/%d）" % [active, total]
+		else:
+			status = "已激活 %d/%d · 未激活 %d" % [active, total, total - active]
+		if half_raw is Dictionary and not (half_raw as Dictionary).is_empty():
+			status += " · 半 MA %d" % (half_raw as Dictionary).size()
+		rows.append({"label": "苏军受限", "value": status})
+		if not game_over and actor == "soviet" and phase == "movement" \
+				and turn == Restricted.activation_roll_turn(scenario) and not all_active \
+				and int(ledger.get("rollTurn", 0)) != turn:
+			options.append({"label": "掷苏军激活骰",
+				"action": {"type": "roll-restricted-activation"},
+				"tooltip": "第 %d 回合苏军移动阶段：每个含未激活苏军地面单位的格各掷 1D6，1 点格满 MA、2–6 点格半 MA" % turn})
+	if ooa:
+		var ooa_total := 0
+		for raw_id: Variant in units:
+			var raw_unit2: Variant = units[raw_id]
+			if raw_unit2 is Dictionary and Restricted.ooa_unit(raw_unit2):
+				ooa_total += 1
+		var released := Restricted.is_ooa_released(state)
+		var row := Restricted.ooa_row(scenario, date)
+		var faces := _dice_faces_text(row.get("releases_on", []))
+		var status_text := "已释放"
+		if not released:
+			if row.is_empty():
+				status_text = "未释放（%d 枚）" % ooa_total
+			elif Restricted.row_automatic(row):
+				status_text = "未释放（%d 枚）· 本回合无条件释放" % ooa_total
+			else:
+				status_text = "未释放（%d 枚）· 本回合 1D6 命中 %s" % [ooa_total, faces]
+		rows.append({"label": "22 Inf Div 释放", "value": status_text})
+		if not game_over and actor == "axis" and phase == "reinforcement" and not released \
+				and not row.is_empty():
+			var rolls: Variant = ledger.get("releaseRolls", {})
+			if not (rolls is Dictionary and (rolls as Dictionary).has(date)):
+				if Restricted.row_automatic(row):
+					options.append({"label": "22 Inf Div 无条件释放",
+						"action": {"type": "roll-restricted-release"},
+						"tooltip": "Order of Arrival %s：22 Inf Div 全部释放" % date})
+				else:
+					options.append({"label": "掷 22 Inf Div 释放骰",
+						"action": {"type": "roll-restricted-release"},
+						"tooltip": "Order of Arrival %s：1D6 命中 %s 即全部释放" % [date, faces]})
+
+
+static func _effective_objectives(data: Dictionary, state: Dictionary) -> Dictionary:
+	var cont: Variant = state.get("continuation", {})
+	if cont is Dictionary and bool((cont as Dictionary).get("announced", false)) \
+			and data.get("continuation") is Dictionary:
+		var cont_data: Dictionary = data["continuation"]
+		if cont_data.get("objectives") is Dictionary:
+			return cont_data["objectives"]
+	var objectives: Variant = data.get("objectives", {})
+	return objectives if objectives is Dictionary else {}
+
+
+## 01 §5.1 Optional Play Continuation：开局约定开关、22 Dec 宣布入口、塔曼兵力与 Massive Assault 状态。
+static func _append_continuation(rows: Array, options: Array, state: Dictionary, data: Dictionary,
+		game: Dictionary, phase: String, actor: String) -> void:
+	var cfg: Variant = data.get("continuation", {})
+	if not cfg is Dictionary or (cfg as Dictionary).is_empty():
+		return
+	var cont_raw: Variant = state.get("continuation", null)
+	if not cont_raw is Dictionary:
+		return
+	var cont: Dictionary = cont_raw
+	var config: Dictionary = cfg
+	var kind := str(state.get("kind", ""))
+	var turn := int(state.get("turn", 1))
+	var game_over := str(state.get("outcome", "")) != ""
+	var enabled := bool(cont.get("enabled", false))
+	var announced := bool(cont.get("announced", false))
+	var force_placed := bool(cont.get("forcePlaced", false))
+	var announce_turn := int(config.get("announce_turn", 0))
+	var taman_turn := int(cont.get("tamanTurn", 0))
+	var massive_turn := int(cont.get("massiveAssaultTurn", 0))
+	if not announced:
+		var at_start := kind in ["setup", "opening-first"] or (kind == "playing" and turn <= 1)
+		var text := "已同意（22 Dec 宣布）" if enabled else "未同意"
+		rows.append({"label": "续玩", "value": text})
+		if at_start and not game_over:
+			if enabled:
+				options.append({"label": "取消续玩", "action": {"type": "continuation-agree", "enabled": false},
+					"tooltip": "取消开局续玩约定"})
+			else:
+				options.append({"label": "同意续玩", "action": {"type": "continuation-agree", "enabled": true},
+					"tooltip": "双方同意：22 Dec 任一玩家可宣布续玩至剧本结束日"})
+		elif enabled and not game_over and turn == announce_turn:
+			if Match.continuation_announce_window(state):
+				options.append({"label": "宣布续玩", "action": {"type": "announce-continuation"},
+					"tooltip": "22 Dec：苏军秘密掷 1D6 决定塔曼兵力到达回合"})
+		return
+	var end_text := "已宣布 · 至 %s（第 %d 回合）" % [str(config.get("end_date", "")),
+		int(config.get("total_turns", 0))]
+	rows.append({"label": "续玩", "value": end_text})
+	var force_text := "待到达（苏军增援阶段）"
+	if force_placed:
+		force_text = "已放置（第 %d 回合）" % int(cont.get("forcePlacedTurn", 0))
+	rows.append({"label": "塔曼兵力", "value": force_text})
+	if force_placed:
+		var assault_text := "可用（苏军移动阶段）"
+		if massive_turn > 0:
+			assault_text = "第 %d 回合（无反应阶段，下回合苏军先手）" % massive_turn
+		rows.append({"label": "大规模突击", "value": assault_text})
+	if not game_over and actor == "soviet":
+		if not force_placed and phase == "reinforcement" and turn >= taman_turn:
+			options.append({"label": "放置塔曼兵力", "action": {"type": "place-continuation-force"},
+				"tooltip": "苏军增援阶段：在 5.2 落点放置塔曼兵力与配属单位"})
+		elif force_placed and massive_turn == 0 and phase == "movement":
+			options.append({"label": "宣布大规模突击", "action": {"type": "declare-massive-assault"},
+				"tooltip": "本回合无德军反应阶段；下一回合苏军先手"})
+
+
+static func _dice_faces_text(raw: Variant) -> String:
+	if not raw is Array:
+		return ""
+	var values: Array = []
+	for face: Variant in (raw as Array):
+		if face is int or face is float:
+			values.append(int(face))
+	values.sort()
+	if values.is_empty():
+		return ""
+	var contiguous := true
+	for i in range(values.size()):
+		if int(values[i]) != i + 1:
+			contiguous = false
+			break
+	if contiguous and values.size() > 1:
+		return "1–%d" % int(values.back())
+	var parts: Array = []
+	for value: int in values:
+		parts.append(str(value))
+	return "、".join(parts)
 
 
 static func _ice_text(ice: Variant) -> String:
@@ -1078,6 +1276,11 @@ static func _crossing(meta: Dictionary, state: Dictionary, game: Dictionary = {}
 		if not chunks.is_empty():
 			entries.append({"id": "ports", "title": "港口容量",
 				"state": "%d 港" % chunks.size(), "detail": "；".join(chunks), "options": []})
+	if OdessaBox.has_box({"meta": meta}) and state.get("odessaBox") is Dictionary:
+		var box_info: Dictionary = state["odessaBox"]
+		entries.append({"id": "odessa-box", "title": "Odessa Holding Box",
+			"state": _odessa_status_text(state, box_info, meta),
+			"detail": _odessa_detail_text(state, box_info, meta), "options": []})
 	if meta.has("axis_coastal_drm"):
 		var used := bool(state.get("axisCoastalDrmUsed", false))
 		entries.append({"id": "axis-coastal-drm", "title": "海岸炮击支援",
@@ -1111,18 +1314,79 @@ static func _beachhead_candidates(state: Dictionary, game: Dictionary, side: Str
 	return out
 
 
-static func _reserve_box(meta: Dictionary) -> Dictionary:
+static func _reserve_box(meta: Dictionary, state: Dictionary = {}) -> Dictionary:
 	var boxes := []
 	var pair: Array = [["soviet", "soviet", "苏军预备标记"], ["axis", "axis", "轴心预备标记"]]
+	var odessa_on: bool = state.get("odessaBox") is Dictionary and OdessaBox.has_box({"meta": meta})
+	var cont_raw: Variant = state.get("continuation", {})
+	var reserve_extra := 0
+	if cont_raw is Dictionary and bool((cont_raw as Dictionary).get("reserveAdded", false)):
+		reserve_extra = 1
 	for row: Array in pair:
 		var raw: Variant = meta.get("reserve_markers_" + str(row[0]), null)
 		if raw != null:
-			boxes.append({"id": row[0], "title": row[2], "countText": str(raw), "items": []})
+			var base_count := int(raw)
+			var pool_extra := reserve_extra if str(row[0]) == "soviet" else 0
+			var count := base_count + pool_extra
+			var entry := {"id": row[0], "title": row[2], "countText": str(count), "items": []}
+			if odessa_on and str(row[0]) == "soviet":
+				var info: Dictionary = state["odessaBox"]
+				var total := count
+				var reserve_unlocked := OdessaBox.reserve_available(info)
+				var available := pool_extra + (base_count if reserve_unlocked else 0)
+				entry["countText"] = "%d/%d" % [available, total]
+				if reserve_unlocked:
+					entry["subtitle"] = "敖德萨盒 · 可用"
+				elif int(info.get("hqLeftTurn", 0)) > 0:
+					entry["subtitle"] = "敖德萨盒 · 第%d回合起可用" % int(info.get("reserveTurn", 0))
+				else:
+					entry["subtitle"] = "敖德萨盒 · 未可用"
+			boxes.append(entry)
 	if boxes.is_empty():
 		var total: Variant = meta.get("reserve_markers", null)
 		if total != null:
-			boxes.append({"id": "all", "title": "预备标记", "countText": str(total), "items": []})
+			boxes.append({"id": "all", "title": "预备标记", "countText": str(int(total) + reserve_extra),
+				"items": []})
 	return {"boxes": boxes}
+
+
+## 3.6c 敖德萨盒：状态短语 + 账本事实（只投影账本，不写规则说明）。
+static func _odessa_status_text(state: Dictionary, info: Dictionary, meta: Dictionary) -> String:
+	if bool(info.get("purged", false)) == true:
+		return "已封盒"
+	if not bool(info.get("active", false)):
+		return "未激活"
+	var total := OdessaBox.withdraw_turns({"meta": meta})
+	var turn := int(state.get("turn", 1))
+	var remaining := OdessaBox.remaining_turns(turn, int(info.get("deadlineTurn", 0)))
+	var round_index := clampi(total - remaining + 1, 1, total)
+	return "撤离 第%d/%d回合" % [round_index, total]
+
+
+static func _odessa_detail_text(state: Dictionary, info: Dictionary, meta: Dictionary) -> String:
+	var box := OdessaBox.box_id({"meta": meta})
+	var parts: Array = []
+	var inside := OdessaBox.box_units(state, box).size()
+	var evacuated: Variant = info.get("evacuated", [])
+	var out_count := (evacuated as Array).size() if evacuated is Array else 0
+	parts.append("盒内 %d · 已运出 %d" % [inside, out_count])
+	if bool(info.get("purged", false)) == true:
+		parts.append("第%d回合入死亡堆" % int(info.get("purgedTurn", 0)))
+	parts.append("控制 %s" % ("轴心" if OdessaBox.control_side(info) == "axis" else "苏军"))
+	if OdessaBox.reserve_available(info):
+		parts.append("预备标志 可用")
+	elif int(info.get("hqLeftTurn", 0)) > 0:
+		parts.append("预备标志 第%d回合起可用" % int(info.get("reserveTurn", 0)))
+	else:
+		parts.append("预备标志 未可用")
+	return " · ".join(parts)
+
+
+static func _odessa_box_subtitle(state: Dictionary) -> String:
+	var info: Dictionary = state["odessaBox"]
+	var doc := _doc(str(state.get("scenarioId", "")), "data.json")
+	var meta: Dictionary = doc.get("meta", {}) if doc.get("meta") is Dictionary else {}
+	return "%s · %s" % [_odessa_status_text(state, info, meta), _odessa_detail_text(state, info, meta)]
 ## 05 专规：第 4 乌克兰方面军到达骰 / 姿态激活骰的投影（行与按钮）。
 static func _fourth_ukrainian(state: Dictionary, data: Dictionary, phase: String,
 		actor: String) -> Dictionary:

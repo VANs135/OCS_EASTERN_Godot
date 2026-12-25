@@ -5,6 +5,7 @@ extends RefCounted
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
+const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
 const ROOT := "res://works/crimea/"
 const HEX_ORIENTATION := "flat-top"
 const FALLBACK_TERRAIN_FILL := Color("#2d332d")
@@ -69,6 +70,90 @@ static func fill(host: Variant, view: Dictionary) -> void:
 	_fill_coastal_drm(host, view, state)
 	_fill_railhead(host, view, state)
 	_fill_ferry(host, view, state)
+	_fill_odessa(host, view, state)
+
+
+## 01 §3.6c：敖德萨盒撤运（苏军移动阶段）——盒内可运出单位经 Sea Cap 运至苏军可用港或 Novorossiysk Box。
+static func _fill_odessa(host: Variant, view: Dictionary, state: Dictionary) -> void:
+	if str(view.get("phase", "")) != "movement" or str(view.get("actor", "")) != "soviet":
+		return
+	var raw_info: Variant = state.get("odessaBox", null)
+	if not raw_info is Dictionary:
+		return
+	var info: Dictionary = raw_info
+	var meta := _odessa_meta(str(state.get("scenarioId", "")))
+	if not OdessaBox.has_box({"meta": meta}):
+		return
+	var row: HBoxContainer = host.add_row(_odessa_title(state, info, meta))
+	if bool(info.get("purged", false)) or str(info.get("control", "soviet")) == "axis":
+		return
+	var box := OdessaBox.box_id({"meta": meta})
+	var pieces: Array = []
+	for piece: Variant in OdessaBox.box_units(state, box):
+		if piece is Dictionary and OdessaBox.unit_evacuable(info, piece):
+			pieces.append(piece)
+	var destinations := _odessa_destinations(state)
+	if pieces.is_empty() or destinations.is_empty():
+		return
+	var units: OptionButton = host.add_options(row, pieces.map(
+		func(piece: Dictionary) -> String: return str(piece.get("ref", piece.get("id", "")))))
+	var dest: OptionButton = host.add_options(row, destinations.map(
+		func(entry: Dictionary) -> String: return str(entry.label)))
+	host.add_button(row, "运出", func() -> void:
+		if units.selected < 0 or units.selected >= pieces.size() or dest.selected < 0 \
+				or dest.selected >= destinations.size():
+			return
+		host.send_action({"type": "odessa-sealift",
+			"unitId": str((pieces[units.selected] as Dictionary).get("id", "")),
+			"destination": str(destinations[dest.selected].value)}))
+
+
+static func _odessa_title(state: Dictionary, info: Dictionary, meta: Dictionary) -> String:
+	if bool(info.get("purged", false)):
+		return "敖德萨盒  已封盒"
+	if not bool(info.get("active", false)):
+		return "敖德萨盒  未激活"
+	var total := OdessaBox.withdraw_turns({"meta": meta})
+	var remaining := OdessaBox.remaining_turns(int(state.get("turn", 1)), int(info.get("deadlineTurn", 0)))
+	var round_index := clampi(total - remaining + 1, 1, total)
+	return "敖德萨盒  撤离 第%d/%d回合" % [round_index, total]
+
+
+static func _odessa_destinations(state: Dictionary) -> Array:
+	var out: Array = []
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	var ports: Dictionary = state.get("ports", {}) if state.get("ports") is Dictionary else {}
+	var hexes: Array = []
+	for raw_hex: Variant in ports:
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if hex == "":
+			continue
+		var port: Variant = ports[raw_hex]
+		var owner_now := str(control.get(hex, ""))
+		if owner_now == "" and port is Dictionary:
+			owner_now = str((port as Dictionary).get("control", ""))
+		if owner_now == "soviet":
+			hexes.append(hex)
+	hexes.sort()
+	for hex: String in hexes:
+		out.append({"label": "F" + hex, "value": hex})
+	out.append({"label": "Novorossiysk Box", "value": "Novorossiysk Box"})
+	return out
+
+
+static func _odessa_meta(scenario_id: String) -> Dictionary:
+	if scenario_id.is_empty():
+		return {}
+	if _meta_flags_cache.has("odessa:" + scenario_id):
+		return _meta_flags_cache["odessa:" + scenario_id]
+	var meta := {}
+	var parsed := JsonFile.read(ROOT + "scenarios/%s/data.json" % scenario_id)
+	if parsed.ok:
+		var doc: Variant = parsed.value.document
+		if doc is Dictionary and (doc as Dictionary).get("meta") is Dictionary:
+			meta = (doc as Dictionary)["meta"]
+	_meta_flags_cache["odessa:" + scenario_id] = meta
+	return meta
 
 
 ## 克里米亚 §1.4a–b：移动阶段在渡轮端点提供单单位渡运（每航线每回合 2 个名额）。

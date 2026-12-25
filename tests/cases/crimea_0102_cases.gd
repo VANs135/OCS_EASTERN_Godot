@@ -16,6 +16,72 @@ const Restricted := preload("res://works/crimea/rules/restricted.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
+const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
+const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
+const SeriesProjection := preload("res://works/crimea/view/series_projection.gd")
+const CrimeaUi := preload("res://works/crimea/view/match_ui.gd")
+const SupplyPhase := preload("res://scripts/rules/series/supply_phase_state.gd")
+
+
+## 敖德萨盒面板的最小宿主：只记录行、标题、控件与发出的动作。
+class OdessaBoxHost:
+	var content_root := VBoxContainer.new()
+	var sent: Array = []
+
+	func standard_controls(_view: Dictionary) -> void:
+		pass
+
+	func add_row(title: String) -> HBoxContainer:
+		var row := HBoxContainer.new()
+		content_root.add_child(row)
+		var label := Label.new()
+		label.text = title
+		row.add_child(label)
+		return row
+
+	func add_options(row: Container, values: Array, _initial := "") -> OptionButton:
+		var option := OptionButton.new()
+		row.add_child(option)
+		for value: Variant in values:
+			option.add_item(str(value))
+		if option.item_count > 0:
+			option.select(0)
+		return option
+
+	func add_button(row: Container, title: String, apply: Callable) -> Button:
+		var button := Button.new()
+		button.text = title
+		button.pressed.connect(apply)
+		row.add_child(button)
+		return button
+
+	func send_action(action: Dictionary) -> void:
+		sent.append(action)
+
+	func row_by_title_prefix(prefix: String) -> HBoxContainer:
+		for child: Node in content_root.get_children():
+			if child is HBoxContainer and child.get_child_count() > 0:
+				var first := child.get_child(0)
+				if first is Label and (first as Label).text.begins_with(prefix):
+					return child as HBoxContainer
+		return null
+
+	func row_title(row: HBoxContainer) -> String:
+		var first := row.get_child(0)
+		return (first as Label).text if first is Label else ""
+
+	func options_in(row: Container) -> Array:
+		var out: Array = []
+		for child: Node in row.get_children():
+			if child is OptionButton:
+				out.append(child)
+		return out
+
+	func button_in(row: Container, title: String) -> Button:
+		for child: Node in row.get_children():
+			if child is Button and (child as Button).text == title:
+				return child as Button
+		return null
 
 
 static func run(ctx: Dictionary) -> void:
@@ -31,6 +97,9 @@ static func run(ctx: Dictionary) -> void:
 	_0507_runtime_cases(expect)
 	_port_and_airbase_cases(expect)
 	_restricted_cases(expect)
+	_restricted_projection_cases(expect)
+	_odessa_cases(expect)
+	_continuation_cases(expect)
 
 
 static func _send(session: RefCounted, action: Dictionary) -> Dictionary:
@@ -1212,3 +1281,971 @@ static func _restricted_cases(expect: Callable) -> void:
 		expect.call(not ooa_ferry.ok and str(ooa_ferry.get("errorCode", "")) == "crimea:restricted-ooa" \
 			and str(ooa_ferry_state.units[ooa_hold].get("hex", "")) == ferry_from,
 			"01 22 Inf Div 未释放单位同样不得渡轮（crimea:restricted-ooa）")
+
+
+static func _row_by_label(rows: Array, label: String) -> Dictionary:
+	for raw: Variant in rows:
+		if raw is Dictionary and str((raw as Dictionary).get("label", "")) == label:
+			return raw
+	return {}
+
+
+static func _has_action(options: Array, type: String) -> bool:
+	for raw: Variant in options:
+		if raw is Dictionary and (raw as Dictionary).get("action") is Dictionary \
+				and str(((raw as Dictionary)["action"] as Dictionary).get("type", "")) == type:
+			return true
+	return false
+
+
+static func _restricted_projection_cases(expect: Callable) -> void:
+	## 01 §5.1 Phantom Threat / 22 Inf Div 释放：L2 投影（weather_victory 行 + 掷骰按钮）。
+	var opened := Match.open("01-rite-of-passage", 7)
+	expect.call(opened.ok, "01 投影（受限）：会话可打开")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var base: Dictionary = game.record.state
+	var phantom_total := 0
+	var phantom_active := 0
+	for raw_id: Variant in (base.units as Dictionary):
+		var unit: Dictionary = base.units[raw_id]
+		if Restricted.phantom_unit(unit):
+			phantom_total += 1
+			if Restricted.is_phantom_active(base, unit):
+				phantom_active += 1
+	var proj: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"}, base, game)
+	var model: Dictionary = proj.modules.weather_victory
+	expect.call(bool(model.get("enabled", false)) and model.get("weather") is Dictionary,
+		"01 投影 weather_victory 模块启用并带天气/状态窗口")
+	var rows: Array = model.weather.rows
+	var options: Array = model.weather.options
+	var restricted_row := _row_by_label(rows, "苏军受限")
+	var ooa_row := _row_by_label(rows, "22 Inf Div 释放")
+	expect.call(phantom_total > 0 and phantom_active >= 1 and not restricted_row.is_empty() \
+		and str(restricted_row.get("value", "")) == "已激活 %d/%d · 未激活 %d" % [phantom_active, phantom_total, phantom_total - phantom_active],
+		"01 投影苏军受限行：已激活 %d/%d · 未激活 %d" % [phantom_active, phantom_total, phantom_total - phantom_active])
+	expect.call(not ooa_row.is_empty() and str(ooa_row.get("value", "")) == "未释放（3 枚）",
+		"01 投影 22 Inf Div 释放行：开局未释放（3 枚）")
+	expect.call(not _has_action(options, "roll-restricted-activation") \
+		and not _has_action(options, "roll-restricted-release"),
+		"01 投影第 1 回合苏军移动阶段不出现激活/释放骰按钮")
+
+	## 第 3 回合苏军移动阶段出现激活骰按钮；掷后显示半 MA 且按钮消失。
+	var s3: Dictionary = base.duplicate(true)
+	s3["kind"] = "playing"
+	s3["turn"] = 3
+	s3["date"] = "1941-10-01"
+	s3["spent"] = {}
+	s3["restricted"] = Match._restricted_initial()
+	s3["attacked"] = {}
+	s3["barraged"] = {}
+	s3["pending"] = {}
+	s3.cursor = Phase.player_turn_start("soviet")
+	s3.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(s3)
+	s3["rng"] = Rng.create_rng_state(20261001)
+	var proj3: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"}, s3, game)
+	var options3: Array = proj3.modules.weather_victory.weather.options
+	expect.call(_has_action(options3, "roll-restricted-activation") \
+		and not _has_action(options3, "roll-restricted-release"),
+		"01 投影第 3 回合苏军移动阶段给出激活骰按钮")
+	var axis_moment: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "axis"}, s3, game)
+	expect.call(not _has_action(axis_moment.modules.weather_victory.weather.options, "roll-restricted-activation"),
+		"01 投影第 3 回合轴心阶段不给出激活骰按钮")
+	var rolled := Match.apply(s3, "soviet", {"type": "roll-restricted-activation"}, game)
+	expect.call(rolled.ok, "01 投影：激活骰可掷")
+	var proj3b: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"}, s3, game)
+	var row3b := _row_by_label(proj3b.modules.weather_victory.weather.rows, "苏军受限")
+	var half_count := (s3.restricted.halfMa as Dictionary).size()
+	expect.call(str(row3b.get("value", "")).contains("已激活 %d/%d" % [phantom_total, phantom_total]) \
+		and half_count > 0 and str(row3b.get("value", "")).contains("半 MA %d" % half_count) \
+		and not _has_action(proj3b.modules.weather_victory.weather.options, "roll-restricted-activation"),
+		"01 投影激活骰后：全部激活并显示半 MA %d，激活骰按钮消失" % half_count)
+	var after_move: Dictionary = s3.duplicate(true)
+	Match._restricted_after_movement(after_move, "soviet", game)
+	var proj_after: Dictionary = SeriesProjection.project({"phase": "combat", "actor": "soviet"}, after_move, game)
+	var row_after := _row_by_label(proj_after.modules.weather_victory.weather.rows, "苏军受限")
+	expect.call(str(row_after.get("value", "")).begins_with("已全部解除（%d/%d）" % [phantom_total, phantom_total]) \
+		and not _has_action(proj_after.modules.weather_victory.weather.options, "roll-restricted-activation"),
+		"01 投影苏军移动阶段结束后：受限行显示已全部解除且无激活骰按钮")
+
+	## 22 Inf Div 释放：5 Oct 轴心增援阶段给出释放骰按钮；命中释放后消失；非档期/非轴心不出现。
+	var rel := _reinforcement_state("01-rite-of-passage", "1941-10-05", "axis")
+	if not rel.is_empty():
+		rel.state["turn"] = 4
+		rel.state["restricted"] = Match._restricted_initial()
+		var proj_rel: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, rel.state, rel.game)
+		var rel_row := _row_by_label(proj_rel.modules.weather_victory.weather.rows, "22 Inf Div 释放")
+		var rel_options: Array = proj_rel.modules.weather_victory.weather.options
+		expect.call(str(rel_row.get("value", "")) == "未释放（3 枚）· 本回合 1D6 命中 1" \
+			and _has_action(rel_options, "roll-restricted-release") \
+			and not _has_action(rel_options, "roll-restricted-activation"),
+			"01 投影 5 Oct 轴心增援阶段：释放行显示本回合 1D6 命中 1，并给出 22 Inf Div 释放骰按钮")
+		var wrong_actor: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "soviet"}, rel.state, rel.game)
+		expect.call(not _has_action(wrong_actor.modules.weather_victory.weather.options, "roll-restricted-release"),
+			"01 投影苏军增援阶段不给出 22 Inf Div 释放骰按钮")
+		var hit_state: Dictionary = {}
+		for seed_value in range(1, 25):
+			var candidate: Dictionary = rel.state.duplicate(true)
+			candidate["rng"] = Rng.create_rng_state(seed_value)
+			var draw := Rng.roll_die(candidate.rng)
+			if int(draw.value.value) != 1:
+				continue
+			var rr := Match.apply(candidate, "axis", {"type": "roll-restricted-release"}, rel.game)
+			if rr.ok:
+				hit_state = candidate
+				break
+		if not hit_state.is_empty():
+			var proj_hit: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, hit_state, rel.game)
+			var hit_row := _row_by_label(proj_hit.modules.weather_victory.weather.rows, "22 Inf Div 释放")
+			expect.call(str(hit_row.get("value", "")) == "已释放" \
+				and not _has_action(proj_hit.modules.weather_victory.weather.options, "roll-restricted-release"),
+				"01 投影 22 Inf Div 命中释放后：释放行已释放、释放骰按钮消失")
+		else:
+			expect.call(false, "01 投影：24 个种子内找不到 1 点释放骰")
+		var out_window := _reinforcement_state("01-rite-of-passage", "1941-09-26", "axis")
+		if not out_window.is_empty():
+			var proj_out: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "axis"}, out_window.state, out_window.game)
+			var out_row := _row_by_label(proj_out.modules.weather_victory.weather.rows, "22 Inf Div 释放")
+			expect.call(str(out_row.get("value", "")) == "未释放（3 枚）" \
+				and not _has_action(proj_out.modules.weather_victory.weather.options, "roll-restricted-release"),
+				"01 投影非释放档日期（9-26）不给出释放骰按钮，释放行仅显示未释放（3 枚）")
+	else:
+		expect.call(false, "01 投影：可构造 5 Oct 轴心增援状态")
+
+	## 02 没有 Phantom Threat / 22 Inf Div 专规：不出现受限行与按钮。
+	var opened2 := Match.open("02-tiger-by-the-tail", 7)
+	if opened2.ok:
+		var proj02: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"},
+			opened2.value.record.state, opened2.value)
+		var rows02: Array = proj02.modules.weather_victory.get("weather", {}).get("rows", [])
+		var opts02: Array = proj02.modules.weather_victory.get("weather", {}).get("options", [])
+		expect.call(_row_by_label(rows02, "苏军受限").is_empty() \
+			and _row_by_label(rows02, "22 Inf Div 释放").is_empty() \
+			and not _has_action(opts02, "roll-restricted-activation") \
+			and not _has_action(opts02, "roll-restricted-release"),
+			"02 投影不出现 01 专属受限行与掷骰按钮")
+
+
+static func _odessa_piece_id(state: Dictionary, needle: String) -> String:
+	for piece: Variant in _odessa_pieces(state):
+		if piece is Dictionary and str((piece as Dictionary).get("ref", "")).contains(needle):
+			return str((piece as Dictionary).get("id", ""))
+	return ""
+
+
+static func _odessa_pieces(state: Dictionary) -> Array:
+	var offmap: Variant = state.get("offMap", {})
+	if not offmap is Dictionary:
+		return []
+	var pieces: Variant = (offmap as Dictionary).get("odessa", [])
+	return pieces if pieces is Array else []
+
+
+static func _odessa_box_count(state: Dictionary) -> int:
+	return _odessa_pieces(state).size()
+
+
+static func _odessa_playing(state: Dictionary, side: String, turn: int, date: String) -> Dictionary:
+	var out: Dictionary = state.duplicate(true)
+	out["kind"] = "playing"
+	out["turn"] = turn
+	out["date"] = date
+	out["spent"] = {}
+	out.cursor = Phase.player_turn_start(side)
+	out.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(out)
+	return out
+
+
+## 逐个尝试把盒内件运去 Novorossiysk Box；本回合 Sea Cap 用尽就推进到下一回合。
+static func _odessa_ship_all(state: Dictionary, game: Dictionary) -> int:
+	var shipped := 0
+	var guard := 0
+	while _odessa_box_count(state) > 0 and guard < 64:
+		guard += 1
+		var moved := false
+		for piece: Variant in _odessa_pieces(state):
+			if not (piece is Dictionary):
+				continue
+			var res := Match.apply(state, "soviet", {"type": "odessa-sealift",
+				"unitId": str((piece as Dictionary).get("id", "")),
+				"destination": "Novorossiysk Box"}, game)
+			if res.ok:
+				shipped += 1
+				moved = true
+				break
+		if not moved:
+			state["turn"] = int(state.turn) + 1
+			state.cursor = Phase.player_turn_start("soviet")
+			state.cursor.phase = Phase.MOVEMENT
+			StandardPhaseState.sync_cursor(state)
+			Match._odessa_turn_start(state, game)
+	return shipped
+
+
+static func _odessa_cases(expect: Callable) -> void:
+	## 01 §3.6c Odessa Holding Box：账本、激活、撤运、清盒、控制权与预备标志。
+	var opened := Match.open("01-rite-of-passage", 7)
+	expect.call(opened.ok, "01 会话可打开（Odessa 盒用例）")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var base_state: Dictionary = game.record.state
+	var scenario: Dictionary = game.scenario
+	expect.call(OdessaBox.has_box(scenario) and OdessaBox.box_id(scenario) == "odessa"
+		and OdessaBox.trigger_row(scenario) == 21 and OdessaBox.start_turn(scenario) == 10
+		and OdessaBox.start_date(scenario) == "1941-10-26" and OdessaBox.withdraw_turns(scenario) == 4
+		and OdessaBox.hq_ref(scenario) == "Sov HQ Maritime Op Grp",
+		"01 data.json 3.6c 参数：盒 odessa / xx21 行 / 第 10 回合 1941-10-26 / 4 个玩家回合 / 海上作战群 HQ")
+	var info0: Dictionary = base_state.get("odessaBox", {})
+	expect.call(not info0.is_empty() and not bool(info0.get("active", true))
+		and int(info0.get("deadlineTurn", -1)) == 0 and str(info0.get("control", "")) == "soviet"
+		and not bool(info0.get("reserveAvailable", true)),
+		"01 开局 odessaBox 账本：未激活、控制苏军、预备标志未可用")
+	var opened2 := Match.open("02-tiger-by-the-tail", 7)
+	expect.call(opened2.ok and not OdessaBox.has_box(opened2.value.scenario)
+		and not opened2.value.record.state.has("odessaBox"),
+		"02 没有 Odessa Holding Box 专规，不建账本")
+
+	## 1.1d 海上运力：03/04 标量、01 sea_cap_sp、05 分年代字典。
+	var sc3 := SeaCap.base_values({"sea_cap_values": 1}, "1941-10-01")
+	expect.call(is_equal_approx(float(sc3.soviet), 1.0) and is_equal_approx(float(sc3.axis), 0.0),
+		"Sea Cap：03 标量 sea_cap_values=1 → 苏军 1 SP")
+	var sc4 := SeaCap.base_values({"sea_cap_values": 2}, "1944-05-01")
+	expect.call(is_equal_approx(float(sc4.soviet), 2.0) and is_equal_approx(float(sc4.axis), 0.0),
+		"Sea Cap：04 标量 sea_cap_values=2 → 苏军 2 SP")
+	var sc1 := SeaCap.base_values({"sea_cap_sp": 3}, "1941-09-26")
+	expect.call(is_equal_approx(float(sc1.soviet), 3.0) and is_equal_approx(float(sc1.axis), 0.0),
+		"Sea Cap：01 sea_cap_sp=3 → 苏军 3 SP")
+	var sc5 := SeaCap.base_values({"sea_cap_values": {"soviet_1943": 2, "soviet_1944": 3, "axis": 2}}, "1944-06-01")
+	expect.call(is_equal_approx(float(sc5.soviet), 3.0) and is_equal_approx(float(sc5.axis), 2.0),
+		"Sea Cap：05 分年代字典（1944 苏军 3 SP / 轴心 2 SP）仍按年份取值")
+	var open_cap: Dictionary = base_state.get("seaCap", {})
+	expect.call(is_equal_approx(float(open_cap.get("soviet", 0.0)), 3.0)
+		and is_equal_approx(float(open_cap.get("axis", 0.0)), 0.0),
+		"01 开局 state.seaCap：苏军 3 SP、轴心 0 SP")
+
+	var id157 := _odessa_piece_id(base_state, "157 Rifle")
+	var id95 := _odessa_piece_id(base_state, "95 Rifle")
+	var id81 := _odessa_piece_id(base_state, "81 Tk")
+	var id265 := _odessa_piece_id(base_state, "265 Arty")
+	var id421 := _odessa_piece_id(base_state, "421 Rifle")
+	var idBde := _odessa_piece_id(base_state, "Odessa Rifle Bde")
+	var idHq := _odessa_piece_id(base_state, "HQ Maritime Op Grp")
+	var id25 := _odessa_piece_id(base_state, "25 Rifle")
+	expect.call(_odessa_box_count(base_state) == 8 and not id157.is_empty() and not id95.is_empty()
+		and not id81.is_empty() and not id265.is_empty() and not id421.is_empty() and not idBde.is_empty()
+		and not idHq.is_empty() and not id25.is_empty(),
+		"01 Odessa 盒内 8 件可定位（157/95/81 Tk/265 Arty/421/Odessa Bde/HQ/25）")
+
+	## 未激活：普通件被拒；带 boxRelease 的 157 步兵师 10-05 起仍可运出（OOA）。
+	var s1 := _odessa_playing(base_state, "soviet", 1, "1941-09-26")
+	var refused_inactive := Match.apply(s1, "soviet",
+		{"type": "odessa-sealift", "unitId": id95, "destination": "10.04"}, game)
+	expect.call(not refused_inactive.ok and str(refused_inactive.get("errorCode", "")) == "crimea:odessa-inactive" \
+		and _odessa_box_count(s1) == 8 and not s1.has("sealiftUsed"),
+		"01 未激活时普通件在盒内被拒（crimea:odessa-inactive），盒与 Sea Cap 账本不变")
+	for piece: Variant in _odessa_pieces(s1):
+		if piece is Dictionary and str((piece as Dictionary).get("id", "")) == id157:
+			(piece as Dictionary)["boxRelease"] = true
+	var rel := Match.apply(s1, "soviet",
+		{"type": "odessa-sealift", "unitId": id157, "destination": "10.04"}, game)
+	expect.call(rel.ok and is_equal_approx(float(rel.value.get("cost", 0.0)), 1.0) \
+		and _odessa_box_count(s1) == 7 and s1.units.has(id157) \
+		and str(s1.units[id157].get("hex", "")) == "10.04" and str(s1.units[id157].get("mode", "")) == "move" \
+		and s1.units[id157].has("navalMovedPhase") and (s1.get("spent", {}) as Dictionary).has(id157) \
+		and is_equal_approx(float((s1.get("sealiftUsed", {}) as Dictionary).get("1|movement|soviet", 0.0)), 1.0) \
+		and (s1.get("portLedgers", {}) as Dictionary).has("1|movement|10.04"),
+		"01 未激活时带 boxRelease 的 157 步兵师仍可运出至 F10.04（1 SP，落盘 hex/模式/已动/港台账）")
+
+	## 阶段与阵营限制。
+	var combat := s1.duplicate(true)
+	combat.cursor.phase = Phase.COMBAT
+	StandardPhaseState.sync_cursor(combat)
+	var refused_phase := Match.apply(combat, "soviet",
+		{"type": "odessa-sealift", "unitId": id25, "destination": "10.04"}, game)
+	expect.call(not refused_phase.ok and str(refused_phase.get("errorCode", "")) == "crimea:odessa-phase",
+		"01 非移动阶段不能撤运（crimea:odessa-phase）")
+	var axis_turn := _odessa_playing(base_state, "axis", 2, "1941-09-29")
+	var refused_axis := Match.apply(axis_turn, "axis",
+		{"type": "odessa-sealift", "unitId": id25, "destination": "10.04"}, game)
+	expect.call(not refused_axis.ok and str(refused_axis.get("errorCode", "")) == "crimea:odessa-phase",
+		"01 轴心方不能执行敖德萨撤运（crimea:odessa-phase）")
+
+	## 第 10 回合（1941-10-26）印刷撤运起点自动激活。
+	var s10 := _odessa_playing(base_state, "soviet", 10, "1941-10-26")
+	Match._odessa_turn_start(s10, game)
+	var info10: Dictionary = s10.odessaBox
+	expect.call(bool(info10.active) and int(info10.activatedTurn) == 10 and int(info10.deadlineTurn) == 13 \
+		and str(info10.activatedDate) == "1941-10-26" and str(info10.reason).contains("第 10 回合"),
+		"01 第 10 回合（1941-10-26）回合开始自动激活撤运，截止第 13 回合（4 个苏军玩家回合）")
+	expect.call(Match.apply(s10, "soviet", {"type": "odessa-sealift", "unitId": "no-such-unit",
+			"destination": "10.04"}, game).get("errorCode", "") == "crimea:odessa-unit" \
+		and Match.apply(s10, "soviet", {"type": "odessa-sealift", "unitId": id25,
+			"destination": "16.20"}, game).get("errorCode", "") == "crimea:odessa-port" \
+		and Match.apply(s10, "soviet", {"type": "odessa-sealift", "unitId": id25,
+			"destination": ""}, game).get("errorCode", "") == "crimea:odessa-destination",
+		"01 撤运拒绝码：盒内无此单位 odessa-unit、到达格非苏军港 odessa-port、无目的地 odessa-destination")
+
+	## 第 10 回合各件 Sea Cap 当量（4.6/4.7：RE × 步行 MA1–6 减半）：157=1、95=1、81 Tk=0.5、Odessa Bde=0.5。
+	var ship157 := Match.apply(s10, "soviet",
+		{"type": "odessa-sealift", "unitId": id157, "destination": "Novorossiysk Box"}, game)
+	expect.call(ship157.ok and is_equal_approx(float(ship157.value.get("cost", 0.0)), 1.0) \
+		and str(ship157.value.get("destination", "")) == "box:novorossiysk" \
+		and _odessa_box_count(s10) == 7 and not (s10.get("portLedgers", {}) as Dictionary).has("10|movement|10.04"),
+		"01 第 10 回合 157 步兵师运至 Novorossiysk Box：1 SP、不写到达港台账")
+	var boxed157 := false
+	for piece: Variant in ((s10.get("offMap", {}) as Dictionary).get("novorossiysk", []) as Array):
+		if piece is Dictionary and str((piece as Dictionary).get("id", "")) == id157 \
+				and bool((piece as Dictionary).get("sealifted", false)) == true:
+			boxed157 = true
+	expect.call(boxed157, "01 运至 Novorossiysk Box 的单位带 sealifted 入新罗西斯克盒")
+	var ship95 := Match.apply(s10, "soviet",
+		{"type": "odessa-sealift", "unitId": id95, "destination": "10.04"}, game)
+	var ship81 := Match.apply(s10, "soviet",
+		{"type": "odessa-sealift", "unitId": id81, "destination": "10.04"}, game)
+	var shipBde := Match.apply(s10, "soviet",
+		{"type": "odessa-sealift", "unitId": idBde, "destination": "Novorossiysk Box"}, game)
+	expect.call(ship95.ok and is_equal_approx(float(ship95.value.get("cost", 0.0)), 1.0) \
+		and ship81.ok and is_equal_approx(float(ship81.value.get("cost", 0.0)), 0.5) \
+		and shipBde.ok and is_equal_approx(float(shipBde.value.get("cost", 0.0)), 0.5),
+		"01 第 10 回合海运当量：95=1 SP、81 战车营=0.5 RE、敖德萨步兵旅=0.5（步行 MA4 减半）")
+	expect.call(is_equal_approx(float((s10.get("sealiftUsed", {}) as Dictionary).get("10|movement|soviet", 0.0)), 3.0),
+		"01 第 10 回合 Sea Cap 已用满 3 SP")
+	var over_cap := Match.apply(s10, "soviet",
+		{"type": "odessa-sealift", "unitId": id421, "destination": "10.04"}, game)
+	expect.call(not over_cap.ok and str(over_cap.get("errorCode", "")) == "naval:19.0f-E" \
+		and _odessa_box_count(s10) == 4 and not s10.units.has(id421) \
+		and is_equal_approx(float((s10.get("sealiftUsed", {}) as Dictionary).get("10|movement|soviet", 0.0)), 3.0),
+		"01 本阶段 Sea Cap 用尽后再运被拒（naval:19.0f-E），单位留盒、账本不变")
+
+	## HQ 移出盒：下回合起预备标志可用。
+	var s_hq := _odessa_playing(base_state, "soviet", 10, "1941-10-26")
+	Match._odessa_turn_start(s_hq, game)
+	var hq_ship := Match.apply(s_hq, "soviet",
+		{"type": "odessa-sealift", "unitId": idHq, "destination": "10.04"}, game)
+	expect.call(hq_ship.ok and int(s_hq.odessaBox.hqLeftTurn) == 10 and int(s_hq.odessaBox.reserveTurn) == 11 \
+		and not bool(s_hq.odessaBox.reserveAvailable),
+		"01 海上作战群 HQ 移出盒：当回合记录、下回合（第 11 回合）才解锁预备标志")
+	s_hq["turn"] = 11
+	s_hq["date"] = "1941-10-29"
+	s_hq["cursor"] = Phase.player_turn_start("soviet")
+	s_hq.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(s_hq)
+	Match._odessa_turn_start(s_hq, game)
+	expect.call(bool(s_hq.odessaBox.reserveAvailable), "01 第 11 回合回合开始：盒内预备标志对苏军可用")
+
+	## 第 4 个苏军玩家回合后（第 14 回合开始）余部入死亡堆；盒清空下回合控制权转轴心。
+	var s_purge := _odessa_playing(base_state, "soviet", 10, "1941-10-26")
+	Match._odessa_turn_start(s_purge, game)
+	var dead_before := (s_purge.get("deadPile", []) as Array).size()
+	s_purge["turn"] = 13
+	s_purge["date"] = "1941-11-19"
+	Match._odessa_turn_start(s_purge, game)
+	expect.call(not bool(s_purge.odessaBox.purged) and _odessa_box_count(s_purge) == 8,
+		"01 第 4 个苏军玩家回合内（第 13 回合）盒仍开放")
+	s_purge["turn"] = 14
+	s_purge["date"] = "1941-11-22"
+	Match._odessa_turn_start(s_purge, game)
+	var dead_after: Array = s_purge.get("deadPile", [])
+	var purged_dead := 0
+	for item: Variant in dead_after:
+		if item is Dictionary and bool((item as Dictionary).get("destroyedByOdessaDeadline", false)):
+			purged_dead += 1
+	expect.call(bool(s_purge.odessaBox.purged) and int(s_purge.odessaBox.purgedTurn) == 14 \
+		and int(s_purge.odessaBox.emptyTurn) == 14 and str(s_purge.odessaBox.control) == "soviet" \
+		and _odessa_box_count(s_purge) == 0 and dead_after.size() == dead_before + 8 and purged_dead == 8,
+		"01 第 14 回合开始：盒内余部 8 枚入死亡堆（destroyedByOdessaDeadline），控制权当回合仍属苏军")
+	s_purge["turn"] = 15
+	s_purge["date"] = "1941-11-26"
+	Match._odessa_turn_start(s_purge, game)
+	expect.call(str(s_purge.odessaBox.control) == "axis" and int(s_purge.odessaBox.controlTurn) == 15,
+		"01 盒清空的下个回合（第 15 回合）控制权转交轴心国")
+
+	## 分批运完全部 8 枚：盒清空记账、下回合控制权转轴心。
+	var s_empty := _odessa_playing(base_state, "soviet", 10, "1941-10-26")
+	Match._odessa_turn_start(s_empty, game)
+	var shipped := _odessa_ship_all(s_empty, game)
+	var empty_turn := int(s_empty.odessaBox.emptyTurn)
+	expect.call(shipped == 8 and _odessa_box_count(s_empty) == 0 and empty_turn >= 10 \
+		and str(s_empty.odessaBox.control) == "soviet" and not bool(s_empty.odessaBox.purged),
+		"01 逐回合经 Sea Cap 运完全部 8 枚：盒清空记账，控制权当回合仍归苏军")
+	s_empty["turn"] = empty_turn + 1
+	s_empty["cursor"] = Phase.player_turn_start("soviet")
+	s_empty.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(s_empty)
+	Match._odessa_turn_start(s_empty, game)
+	expect.call(str(s_empty.odessaBox.control) == "axis" and int(s_empty.odessaBox.controlTurn) == empty_turn + 1,
+		"01 盒清空的下个回合控制权转交轴心国（撤运清盒路径）")
+
+	## xx21 行以南的轴心地面单位当回合激活；行北或苏军单位不触发。
+	var trace := _odessa_playing(base_state, "axis", 2, "1941-09-29")
+	var axis_unit := ""
+	var trace_ids: Array = (trace.units as Dictionary).keys()
+	trace_ids.sort()
+	for raw_id: Variant in trace_ids:
+		var row: Dictionary = trace.units[raw_id]
+		if str(row.get("side", "")) == "axis" and bool(row.get("combat", false)) \
+				and str(row.get("navalKind", "")) == "" and str(row.get("kind", "")) != "naval":
+			axis_unit = str(raw_id)
+			break
+	var clear_unit := ""
+	for raw_id: Variant in (trace.units as Dictionary).keys():
+		var rowc: Dictionary = trace.units[raw_id]
+		if str(rowc.get("side", "")) == "soviet" and bool(rowc.get("combat", false)):
+			clear_unit = str(raw_id)
+			break
+	expect.call(axis_unit != "" and clear_unit != "", "01 测试辅助：盘面可取轴心/苏军地面单位")
+	if axis_unit != "" and clear_unit != "":
+		trace.units[axis_unit]["hex"] = "16.25"
+		trace.units[axis_unit]["location"] = {"kind": "hex", "hex": "16.25"}
+		trace.units[clear_unit]["hex"] = "16.20"
+		trace.units[clear_unit]["location"] = {"kind": "hex", "hex": "16.20"}
+		Match._odessa_refresh(trace, game)
+		expect.call(not bool(trace.odessaBox.active),
+			"01 轴心单位在 xx21 行以北（F16.25）且苏军单位在行南：不激活敖德萨盒")
+		trace.units[axis_unit]["hex"] = "16.20"
+		trace.units[axis_unit]["location"] = {"kind": "hex", "hex": "16.20"}
+		Match._odessa_refresh(trace, game)
+		expect.call(bool(trace.odessaBox.active) and int(trace.odessaBox.activatedTurn) == 2 \
+			and int(trace.odessaBox.deadlineTurn) == 5 and str(trace.odessaBox.reason).contains("16.20"),
+			"01 轴心地面单位进入 F16.20（xx21 行以南）当回合激活，截止第 5 回合（4 个苏军玩家回合）")
+
+	## 投影：开局未激活 / HQ 移出后第 11 回合。
+	var proj0: Dictionary = SeriesProjection.project({}, base_state, game)
+	var odessa0 := {}
+	for raw_entry: Variant in (proj0.modules.crossing.entries as Array):
+		if raw_entry is Dictionary and str((raw_entry as Dictionary).get("id", "")) == "odessa-box":
+			odessa0 = raw_entry
+	var air_subtitle := ""
+	for raw_box: Variant in (proj0.modules.offmap_air.boxes as Array):
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "odessa":
+			air_subtitle = str((raw_box as Dictionary).get("subtitle", ""))
+	var soviet_rb0 := {}
+	for raw_box: Variant in (proj0.modules.reserve_box.boxes as Array):
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "soviet":
+			soviet_rb0 = raw_box
+	expect.call(str(odessa0.get("state", "")) == "未激活" and str(odessa0.get("detail", "")).contains("盒内 8") \
+		and air_subtitle.contains("未激活") and str(soviet_rb0.get("countText", "")) == "0/1" \
+		and str(soviet_rb0.get("subtitle", "")) == "敖德萨盒 · 未可用",
+		"01 开局投影：crossing odessa-box 未激活、offmap_air 副标题未激活、苏军预备标记 0/1 未可用")
+	var proj1: Dictionary = SeriesProjection.project({}, s_hq, game)
+	var odessa1 := {}
+	for raw_entry: Variant in (proj1.modules.crossing.entries as Array):
+		if raw_entry is Dictionary and str((raw_entry as Dictionary).get("id", "")) == "odessa-box":
+			odessa1 = raw_entry
+	var soviet_rb1 := {}
+	for raw_box: Variant in (proj1.modules.reserve_box.boxes as Array):
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "soviet":
+			soviet_rb1 = raw_box
+	expect.call(str(odessa1.get("state", "")) == "撤离 第2/4回合" \
+		and str(odessa1.get("detail", "")).contains("盒内 7") \
+		and str(odessa1.get("detail", "")).contains("已运出 1") \
+		and str(odessa1.get("detail", "")).contains("预备标志 可用") \
+		and str(soviet_rb1.get("countText", "")) == "1/1" \
+		and str(soviet_rb1.get("subtitle", "")) == "敖德萨盒 · 可用",
+		"01 第 11 回合投影：odessa-box 撤离第 2/4 回合、盒内 7、已运出 1、预备标志可用、苏军预备标记 1/1")
+
+	## 对局面板（苏军移动阶段）：状态行 + 可运出单位/目的地 + 运出按钮；轴心阶段不出现。
+	var ui_state: Dictionary = s_hq.duplicate(true)
+	var host := OdessaBoxHost.new()
+	CrimeaUi.fill(host, {"phase": "movement", "actor": "soviet", "state": ui_state, "standardOptions": {}})
+	var odessa_row := host.row_by_title_prefix("敖德萨盒")
+	expect.call(odessa_row != null, "01 对局面板：苏军移动阶段出现敖德萨盒行")
+	if odessa_row != null:
+		var options: Array = host.options_in(odessa_row)
+		var evac_button := host.button_in(odessa_row, "运出")
+		expect.call(host.row_title(odessa_row).contains("撤离 第2/4回合") and options.size() == 2 \
+			and evac_button != null,
+			"01 对局面板：敖德萨盒行显示撤离第 2/4 回合、单位与目的地下拉 + 运出按钮")
+		if options.size() == 2 and evac_button != null:
+			var unit_pick: OptionButton = options[0]
+			var dest_pick: OptionButton = options[1]
+			expect.call(unit_pick.item_count == 7 and dest_pick.item_count == 13 \
+				and dest_pick.get_item_text(dest_pick.item_count - 1) == "Novorossiysk Box",
+				"01 敖德萨盒下拉：7 枚可运出单位、12 个苏军港 + Novorossiysk Box")
+			dest_pick.select(dest_pick.item_count - 1)
+			evac_button.pressed.emit()
+			expect.call(host.sent.size() == 1 and str(host.sent[0].get("type", "")) == "odessa-sealift" \
+				and str(host.sent[0].get("destination", "")) == "Novorossiysk Box" \
+				and str(host.sent[0].get("unitId", "")) != "",
+				"01 敖德萨盒运出按钮发送 odessa-sealift（unitId + destination）")
+	var axis_host := OdessaBoxHost.new()
+	CrimeaUi.fill(axis_host, {"phase": "movement", "actor": "axis", "state": ui_state, "standardOptions": {}})
+	expect.call(axis_host.row_by_title_prefix("敖德萨盒") == null,
+		"01 轴心移动阶段不显示敖德萨盒撤运行")
+
+
+static func _continuation_at(state: Dictionary, turn: int, date: String,
+		phasing: String, phase: String) -> Dictionary:
+	var out: Dictionary = state.duplicate(true)
+	out["kind"] = "playing"
+	out["turn"] = turn
+	out["date"] = date
+	out["outcome"] = ""
+	out["spent"] = {}
+	out["pending"] = {}
+	out.cursor = Phase.player_turn_start(phasing)
+	out.cursor.phase = phase
+	out.cursor["turn"] = turn
+	StandardPhaseState.sync_cursor(out)
+	return out
+
+
+static func _continuation_cases(expect: Callable) -> void:
+	## 01 §5.1 Optional Play Continuation：开局约定、22 Dec 宣布与秘密骰、塔曼兵力、5.2 胜负、Massive Assault。
+	var session_result := Session.open("crimea", "01-rite-of-passage", 7)
+	expect.call(session_result.ok, "01 续玩：会话可打开")
+	if not session_result.ok:
+		return
+	var session: RefCounted = session_result.value
+	var setup_state: Dictionary = session.view().state
+	expect.call(setup_state.has("continuation") and not bool(setup_state.continuation.enabled) \
+		and not bool(setup_state.continuation.announced) \
+		and not bool(setup_state.continuation.forcePlaced),
+		"01 开局 state.continuation 初始账本：未同意、未宣布、未放置")
+	var proj_setup: Dictionary = SeriesProjection.project({"phase": "setup", "actor": "soviet"},
+		setup_state, session._game)
+	var setup_wv: Dictionary = proj_setup.modules.weather_victory
+	var setup_rows: Array = setup_wv.weather.rows
+	var setup_opts: Array = setup_wv.weather.options
+	expect.call(str(_row_by_label(setup_rows, "续玩").get("value", "")) == "未同意" \
+		and _has_action(setup_opts, "continuation-agree") \
+		and int(proj_setup.common.footer.turns) == 28 \
+		and str(proj_setup.common.footer.end) == "1941-12-26",
+		"01 开局投影：续玩行未同意 + 同意续玩按钮，页脚 28 回合 / 1941-12-26")
+
+	## 开局双方同意开关由会话直接收发。
+	var sent_agree := _send(session, {"type": "continuation-agree", "enabled": true})
+	expect.call(sent_agree.ok and bool(session.view().state.continuation.enabled),
+		"01 开局会话动作 continuation-agree：同意续玩写入账本")
+	var proj_agreed_setup: Dictionary = SeriesProjection.project({"phase": "setup", "actor": "soviet"},
+		session.view().state, session._game)
+	expect.call(str(_row_by_label(proj_agreed_setup.modules.weather_victory.weather.rows, "续玩").get("value", ""))
+		== "已同意（22 Dec 宣布）",
+		"01 开局投影：同意后显示「已同意（22 Dec 宣布）」")
+	expect.call(_finish_setup(session) and str(session.view().state.kind) == "playing",
+		"01 续玩：初设完成进入 playing")
+	if str(session.view().state.kind) != "playing":
+		return
+	var game: Dictionary = session._game
+	var playing: Dictionary = session._record.state
+	expect.call(bool(playing.continuation.enabled) and not bool(playing.continuation.announced),
+		"01 续玩约定跨初设保留到 playing 回合")
+	var cfg: Dictionary = game.scenario.get("continuation", {})
+	var data: Dictionary = game.scenario
+	var force: Dictionary = cfg.get("force", {}) if cfg.get("force") is Dictionary else {}
+	var schedule: Dictionary = cfg.get("roll_schedule", {}) if cfg.get("roll_schedule") is Dictionary else {}
+	var ok_cfg := int(cfg.get("announce_turn", 0)) == 27 \
+		and str(cfg.get("announce_date", "")) == "1941-12-22" \
+		and str(cfg.get("end_date", "")) == "1942-03-01" \
+		and int(cfg.get("total_turns", 0)) == 47 \
+		and int(schedule.get("1", 0)) == 27 and int(schedule.get("2", 0)) == 27 \
+		and int(schedule.get("3", 0)) == 28 and int(schedule.get("4", 0)) == 28 \
+		and int(schedule.get("5", 0)) == 29 and int(schedule.get("6", 0)) == 29 \
+		and (cfg.get("turnDates", []) as Array).size() == 19 \
+		and str((cfg.get("turnDates", []) as Array)[0]) == "1941-12-29" \
+		and str((cfg.get("turnDates", []) as Array)[18]) == "1942-03-01" \
+		and (force.get("ground", []) as Array).size() == 23 \
+		and (force.get("aircraft", []) as Array).size() == 6 \
+		and int((force.get("wagons", {}) as Dictionary).get("count", 0)) == 2 \
+		and int(force.get("reserve_markers", 0)) == 1 \
+		and int((force.get("airbase", {}) as Dictionary).get("level", 0)) == 2 \
+		and str((force.get("airbase", {}) as Dictionary).get("hex", "")) == "48.08"
+	expect.call(ok_cfg, "01 data.json continuation 配置：22 Dec 宣布 / 骰表 27-27-28-28-29-29 / 19 个续玩日期 / 23 地面 + 6 飞机 + 2 Wagon + 1 Reserve + F48.08 Level-2 基地")
+	var cont_obj: Dictionary = cfg.get("objectives", {})
+	var cont_ports: Array = (cont_obj.get("vpSources", []) as Array).filter(
+		func(s: Variant) -> bool: return s is Dictionary and str((s as Dictionary).get("type", "")) == "port")
+	var cont_fort: Array = (cont_obj.get("vpSources", []) as Array).filter(
+		func(s: Variant) -> bool: return s is Dictionary and str((s as Dictionary).get("type", "")) == "fort")
+	var fort_entry: Dictionary = cont_fort[0] if cont_fort.size() == 1 else {}
+	expect.call(cont_ports.size() == 12 and int((cont_obj.get("terminal", {}) as Dictionary).get("turn", 0)) == 47 \
+		and int(fort_entry.get("points", 0)) == 1 \
+		and (fort_entry.get("eligible_hexes", []) as Array).size() == 5 \
+		and not (fort_entry.get("eligible_hexes", []) as Array).has("F11.05") \
+		and not (fort_entry.get("eligible_hexes", []) as Array).has("F10.03"),
+		"01 continuation 5.2 胜负：12 港 / 第 47 回合终局 / Hedgehog 1 分且只计 01 的 5 个工事格")
+
+	## 开局后续（第 1 回合）仍可改约定；第 2 回合起与宣布后拒绝。
+	var early := _continuation_at(playing, 1, "1941-09-26", "soviet", Phase.REINFORCEMENT)
+	var toggle_ok := Match.apply(early, "axis", {"type": "continuation-agree", "enabled": false}, game)
+	var late := _continuation_at(playing, 2, "1941-10-05", "soviet", Phase.MOVEMENT)
+	var late_res := Match.apply(late, "soviet", {"type": "continuation-agree", "enabled": true}, game)
+	expect.call(toggle_ok.ok and not bool(early.continuation.enabled) \
+		and not late_res.ok and str(late_res.get("errorCode", "")) == "crimea:continuation-agree-window",
+		"01 续玩约定：第 1 回合内可取消，第 2 回合起拒绝（crimea:continuation-agree-window）")
+
+	## 宣布窗口：未同意 / 错误回合 / 苏军移动阶段拒绝；轴心阶段与苏军整备/增援阶段可宣布。
+	var not_agreed := _continuation_at(playing, 27, "1941-12-22", "axis", Phase.MOVEMENT)
+	not_agreed.continuation["enabled"] = false
+	var r_not_agreed := Match.apply(not_agreed, "axis", {"type": "announce-continuation"}, game)
+	var wrong_turn := _continuation_at(playing, 26, "1941-12-19", "axis", Phase.MOVEMENT)
+	var r_wrong_turn := Match.apply(wrong_turn, "axis", {"type": "announce-continuation"}, game)
+	var sov_mov := _continuation_at(playing, 27, "1941-12-22", "soviet", Phase.MOVEMENT)
+	var r_sov_mov := Match.apply(sov_mov, "soviet", {"type": "announce-continuation"}, game)
+	expect.call(not r_not_agreed.ok and str(r_not_agreed.get("errorCode", "")) == "crimea:continuation-not-agreed" \
+		and not r_wrong_turn.ok and str(r_wrong_turn.get("errorCode", "")) == "crimea:continuation-turn" \
+		and not r_sov_mov.ok and str(r_sov_mov.get("errorCode", "")) == "crimea:continuation-window",
+		"01 宣布续玩拒绝口径：未同意 / 非 22 Dec / 苏军增援阶段之后（continuation-not-agreed / -turn / -window）")
+	var proj_announce_axis: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "axis"},
+		_continuation_at(playing, 27, "1941-12-22", "axis", Phase.MOVEMENT), game)
+	var proj_announce_sov_mov: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"},
+		sov_mov, game)
+	var proj_announce_sov_refit: Dictionary = SeriesProjection.project({"phase": "aircraft-refit", "actor": "soviet"},
+		_continuation_at(playing, 27, "1941-12-22", "soviet", Phase.AIRCRAFT_REFIT), game)
+	expect.call(_has_action(proj_announce_axis.modules.weather_victory.weather.options, "announce-continuation") \
+		and not _has_action(proj_announce_sov_mov.modules.weather_victory.weather.options, "announce-continuation") \
+		and _has_action(proj_announce_sov_refit.modules.weather_victory.weather.options, "announce-continuation"),
+		"01 第 27 回合投影：轴心任意阶段与苏军整备阶段出现宣布续玩，苏军移动阶段不出现")
+	var proj_announce_axis_react: Dictionary = SeriesProjection.project({"phase": "reaction", "actor": "soviet"},
+		_continuation_at(playing, 27, "1941-12-22", "axis", Phase.REACTION), game)
+	var proj_announce_sov_react: Dictionary = SeriesProjection.project({"phase": "reaction", "actor": "axis"},
+		_continuation_at(playing, 27, "1941-12-22", "soviet", Phase.REACTION), game)
+	expect.call(_has_action(proj_announce_axis_react.modules.weather_victory.weather.options, "announce-continuation") \
+		and not _has_action(proj_announce_sov_react.modules.weather_victory.weather.options, "announce-continuation"),
+		"01 第 27 回合 Reaction 投影与运行层同按阶段方判定：轴心阶段方出现宣布续玩，苏军阶段方不出现")
+	var sov_rf := _continuation_at(playing, 27, "1941-12-22", "soviet", Phase.REINFORCEMENT)
+	var announced_res := Match.apply(sov_rf, "soviet", {"type": "announce-continuation"}, game)
+	var die := int(sov_rf.continuation.get("tamanRoll", 0))
+	expect.call(announced_res.ok and bool(sov_rf.continuation.announced) \
+		and int(sov_rf.continuation.announcedTurn) == 27 \
+		and str(sov_rf.continuation.announcedDate) == "1941-12-22" \
+		and die >= 1 and die <= 6 and int(sov_rf.continuation.tamanTurn) == int(schedule.get(str(die), 0)) \
+		and not bool(sov_rf.continuation.forcePlaced),
+		"01 宣布续玩（苏军增援阶段）：秘密 1D6 入库并按骰表得塔曼到达回合")
+	var axis_ann := _continuation_at(playing, 27, "1941-12-22", "axis", Phase.CLEANUP)
+	var axis_ann_res := Match.apply(axis_ann, "soviet", {"type": "announce-continuation"}, game)
+	expect.call(axis_ann_res.ok and bool(axis_ann.continuation.announced),
+		"01 宣布续玩：轴心第 27 回合任意阶段可由任一玩家宣布")
+	var again := Match.apply(sov_rf, "soviet", {"type": "announce-continuation"}, game)
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "crimea:continuation-announced",
+		"01 续玩不可重复宣布（crimea:continuation-announced）")
+
+	## 续玩回合与日期切换 + 5.2 胜负切换。
+	expect.call(int(Match._scenario_total_turns(playing, game)) == 28 \
+		and (Match._scenario_turn_dates(playing, game) as Array).size() == 28 \
+		and int(Match._scenario_total_turns(sov_rf, game)) == 47 \
+		and (Match._scenario_turn_dates(sov_rf, game) as Array).size() == 47 \
+		and str((Match._scenario_turn_dates(sov_rf, game) as Array)[46]) == "1942-03-01",
+		"01 续玩宣布后回合总数 28→47、日期表 28→47（第 47 回合 1942-03-01）")
+	var s_vp: Dictionary = _continuation_at(playing, 30, "1942-01-05", "soviet", Phase.MOVEMENT)
+	s_vp.continuation["announced"] = true
+	var control: Dictionary = s_vp.control
+	for raw_port: Variant in cont_ports:
+		var desc := str((raw_port as Dictionary).get("desc", ""))
+		var open := desc.find("(")
+		var close := desc.find(")", open + 1)
+		if open >= 0 and close > open:
+			control[MapData.normalize_hex(desc.substr(open + 1, close - open - 1))] = "soviet"
+	for raw_hex: Variant in ["11.03", "11.04", "11.06", "12.04"]:
+		control[str(raw_hex)] = "axis"
+	s_vp["control"] = control
+	var ledger52: Dictionary = Victory.vp_ledger(s_vp, game)
+	var ledger51_state: Dictionary = s_vp.duplicate(true)
+	ledger51_state.continuation["announced"] = false
+	var ledger51: Dictionary = Victory.vp_ledger(ledger51_state, game)
+	expect.call(int(ledger52.soviet) == 20 and int(ledger52.axis) == 4 \
+		and int(ledger51.soviet) == 17 and int(ledger51.axis) == 16,
+		"01 5.2 胜负台账（续玩）：12 港苏军 20 VP（含 Taman/Temryuk/Anapa）+ 轴心 4 个 Hedgehog 4 VP；未续玩仍按 5.1 为 9 港 17 / 每个 4 分即 16")
+	var verdict52 := Victory.evaluate(s_vp, game, Match._victory_context(s_vp, game))
+	expect.call(str(verdict52.get("winner", "")) == "soviet" and not verdict52.is_empty(),
+		"01 5.2 Victory.evaluate：苏军 20 对轴心 4 判苏军胜")
+
+	## 塔曼兵力放置：阶段/到达回合/落点校验，未放置时增援阶段不能收口。
+	var s_place: Dictionary = sov_rf.duplicate(true)
+	s_place.continuation["tamanTurn"] = 27
+	s_place.continuation["tamanRoll"] = 1
+	var early_state: Dictionary = s_place.duplicate(true)
+	early_state.continuation["tamanTurn"] = 28
+	var r_early := Match.apply(early_state, "soviet", {"type": "place-continuation-force"}, game)
+	var mov_state: Dictionary = s_place.duplicate(true)
+	mov_state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(mov_state)
+	var r_phase := Match.apply(mov_state, "soviet", {"type": "place-continuation-force"}, game)
+	var r_gate := Match.apply(s_place, "soviet", {"type": "complete-phase"}, game)
+	expect.call(not r_early.ok and str(r_early.get("errorCode", "")) == "crimea:continuation-force-early" \
+		and not r_phase.ok and str(r_phase.get("errorCode", "")) == "crimea:continuation-force-phase" \
+		and not r_gate.ok and str(r_gate.get("errorCode", "")) == "crimea:continuation-force-open",
+		"01 塔曼兵力：未到到达回合 / 非苏军增援阶段 / 未放置即收口均被拒（continuation-force-early/-phase/-open）")
+	## 轴心先手到达回合：苏军未放置塔曼兵力时，轴心增援阶段仍可正常收口，不得锁死回合。
+	var axis_rf: Dictionary = _continuation_at(s_place, 28, "1941-12-26", "axis", Phase.REINFORCEMENT)
+	if not (axis_rf.get("supplyRolls") is Dictionary):
+		axis_rf["supplyRolls"] = {}
+	axis_rf["supplyRolls"]["28:axis"] = 6
+	if not (axis_rf.get("replacementRolls") is Dictionary):
+		axis_rf["replacementRolls"] = {}
+	axis_rf["replacementRolls"]["28:axis"] = 6
+	var r_axis_gate := Match.apply(axis_rf, "axis", {"type": "complete-phase"}, game)
+	expect.call(r_axis_gate.ok and str(axis_rf.cursor.phase) == Phase.MOVEMENT \
+		and not bool(axis_rf.continuation.forcePlaced),
+		"01 轴心先手到达回合：苏军未放置塔曼兵力时轴心增援阶段可收口，移至轴心移动阶段")
+	var s_bad: Dictionary = s_place.duplicate(true)
+	var r_bad_wagon := Match.apply(s_bad, "soviet",
+		{"type": "place-continuation-force", "wagonHex": "10.04"}, game)
+	expect.call(not r_bad_wagon.ok and str(r_bad_wagon.get("errorCode", "")) == "crimea:continuation-wagon" \
+		and not bool(s_bad.continuation.forcePlaced) and int(s_bad.continuation.placedGroundCount) == 0,
+		"01 塔曼 Wagon 落点非法（F10.04 不在塔曼半岛）即拒且不留半截状态")
+	var s_bad_air: Dictionary = s_place.duplicate(true)
+	var r_bad_air := Match.apply(s_bad_air, "soviet",
+		{"type": "place-continuation-force", "airHex": "12.03"}, game)
+	expect.call(not r_bad_air.ok and str(r_bad_air.get("errorCode", "")) == "crimea:continuation-airbase" \
+		and not bool(s_bad_air.continuation.forcePlaced) and int(s_bad_air.continuation.placedGroundCount) == 0,
+		"01 塔曼飞机指定格非苏军空军基地即拒且不回滚前不落盘")
+	var placed := Match.apply(s_place, "soviet", {"type": "place-continuation-force", "airHex": "48.08"}, game)
+	expect.call(placed.ok, "01 第 27 回合苏军增援阶段可放置塔曼兵力：%s" % str(placed.get("errorMessage", "")))
+	if not placed.ok:
+		return
+	var log: Array = s_place.continuation.placementLog
+	var placed_count := 0
+	var alive_skip := 0
+	var skipped_refs: Array = []
+	var ground_entries := 0
+	var air_entries := 0
+	var wagon_entries := 0
+	var wagon_log_count := 0
+	for raw_log: Variant in log:
+		if not raw_log is Dictionary:
+			continue
+		var entry: Dictionary = raw_log
+		var status := str(entry.get("status", ""))
+		var dest := str(entry.get("destination", ""))
+		if dest.begins_with("airbase:"):
+			air_entries += 1
+			continue
+		if entry.has("count"):
+			wagon_entries += 1
+			if status == "placed":
+				wagon_log_count = int(entry.get("count", 0))
+			continue
+		ground_entries += 1
+		match status:
+			"placed":
+				placed_count += 1
+			"already-in-play":
+				alive_skip += 1
+				skipped_refs.append(str(entry.get("ref", "")))
+	expect.call(ground_entries == 23 and placed_count == 19 and alive_skip == 4 \
+		and skipped_refs.has("Sov 157 Rifle Div") and skipped_refs.has("Sov 265 Arty Rgt") \
+		and skipped_refs.has("Sov HQ 51st Army") and skipped_refs.has("Sov 156 Rifle Div") \
+		and air_entries == 6 and wagon_entries == 1 and wagon_log_count == 2 \
+		and int(s_place.continuation.placedGroundCount) == 19 \
+		and int(s_place.continuation.placedAircraftCount) == 6 \
+		and int(s_place.continuation.placedWagons) == 2,
+		"01 塔曼兵力账本：23 项地面中 4 个已在场跳过（157/265/HQ 51st/156），实际放 19 地面 + 6 飞机 + 2 Wagon")
+	var at_hex := {}
+	for raw_id: Variant in s_place.units:
+		var piece: Dictionary = s_place.units[raw_id]
+		if bool(piece.get("continuationForce", false)):
+			var hex := str(piece.get("hex", ""))
+			at_hex[hex] = int(at_hex.get(hex, 0)) + 1
+	expect.call(int(at_hex.get("48.08", 0)) == 5 and int(at_hex.get("49.11", 0)) == 2 \
+		and int(at_hex.get("55.03", 0)) == 2 and int(at_hex.get("55.09", 0)) == 3 \
+		and int(at_hex.get("59.06", 0)) == 1 and at_hex.size() == 5,
+		"01 塔曼地面落点：F48.08=5（3 单位+2 Wagon）、F49.11=2、F55.03=2、F55.09=3、F59.06=1；F57.05/F59.10 因 157/156 已在场而空")
+	var box_added := 0
+	var box_list: Array = (s_place.offMap.get("novorossiysk", []) as Array)
+	for raw_piece: Variant in box_list:
+		if raw_piece is Dictionary and bool((raw_piece as Dictionary).get("continuationForce", false)):
+			box_added += 1
+	expect.call(box_added == 8, "01 塔曼兵力：Novorossiysk Box 新增 8 枚")
+	var plane_ok := true
+	var plane_count := 0
+	for raw_id: Variant in s_place.aircraft:
+		var plane: Dictionary = s_place.aircraft[raw_id]
+		if bool(plane.get("continuationForce", false)):
+			plane_count += 1
+			if str(plane.get("hex", "")) != "48.08" or not bool(plane.get("active", false)) \
+					or str(plane.get("location", {}).get("kind", "")) != "hex":
+				plane_ok = false
+	expect.call(plane_count == 6 and plane_ok,
+		"01 塔曼 6 架飞机（I.16/Yak.1/MiG.3/TB.3/Li.2/Po.2）Active 落 F48.08 基地")
+	var base_records: Array = s_place.airBases
+	var found_base := false
+	for raw_base: Variant in base_records:
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("hex", "")) == "48.08":
+			found_base = str((raw_base as Dictionary).get("side", "")) == "soviet" \
+				and int((raw_base as Dictionary).get("level", 0)) == 2
+	var base_marker := false
+	for raw_marker: Variant in s_place.markers:
+		if raw_marker is Dictionary and str((raw_marker as Dictionary).get("id", "")) \
+				== "01-rite-of-passage:continuation-base:48.08" \
+				and str((raw_marker as Dictionary).get("ref", "")) == "Airbase Strength 2" \
+				and str((raw_marker as Dictionary).get("hex", "")) == "48.08":
+			base_marker = true
+	expect.call(found_base and base_marker \
+		and int(s_place.openingAirbases.get("48.08", {}).get("level", 0)) == 2 \
+		and str(s_place.openingAirbases.get("48.08", {}).get("side", "")) == "soviet",
+		"01 塔曼：F48.08 升为苏军 Level-2 Air Base（airBases + openingAirbases + Airbase Strength 2 标记）")
+	expect.call(str(s_place.beachhead.get("status", "")) == "ready" \
+		and str(s_place.beachhead.get("side", "")) == "soviet" \
+		and str(s_place.beachhead.get("ref", "")) == "Amphib Assault Planning" \
+		and bool(s_place.continuation.reserveAdded) and bool(s_place.continuation.forcePlaced) \
+		and int(s_place.continuation.forcePlacedTurn) == 27,
+		"01 塔曼：两栖登陆标记入 Ready box、+1 苏军 Reserve Marker 入账、forcePlaced 第 27 回合")
+	var odessa_meta: Dictionary = {}
+	if data.setup.get("meta") is Dictionary:
+		odessa_meta = (data.setup.meta as Dictionary).duplicate(true)
+	if data.get("meta") is Dictionary:
+		for key: Variant in (data.meta as Dictionary).keys():
+			odessa_meta[key] = data.meta[key]
+	var box_before_text := ""
+	var box_after_text := ""
+	for raw_box: Variant in SeriesProjection._reserve_box(odessa_meta, playing).boxes:
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "soviet":
+			box_before_text = str((raw_box as Dictionary).get("countText", "0"))
+	for raw_box: Variant in SeriesProjection._reserve_box(odessa_meta, s_place).boxes:
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "soviet":
+			box_after_text = str((raw_box as Dictionary).get("countText", "0"))
+	var unlocked_state: Dictionary = s_place.duplicate(true)
+	unlocked_state.odessaBox["reserveAvailable"] = true
+	var box_unlocked_text := ""
+	for raw_box: Variant in SeriesProjection._reserve_box(odessa_meta, unlocked_state).boxes:
+		if raw_box is Dictionary and str((raw_box as Dictionary).get("id", "")) == "soviet":
+			box_unlocked_text = str((raw_box as Dictionary).get("countText", "0"))
+	expect.call(box_before_text == "0/1" and box_after_text == "1/2" and box_unlocked_text == "2/2",
+		"01 续玩 Reserve Marker 投影：敖德萨盒未解锁时池内 +1 立即计入（0/1→1/2），解锁后 2/2")
+	var again_place := Match.apply(s_place, "soviet", {"type": "place-continuation-force"}, game)
+	expect.call(not again_place.ok and str(again_place.get("errorCode", "")) == "crimea:continuation-force-placed",
+		"01 塔曼兵力不可重复放置（crimea:continuation-force-placed）")
+	## 备选落点：Wagon 可改放 Novorossiysk Box。
+	var s_box_alt: Dictionary = sov_rf.duplicate(true)
+	s_box_alt.continuation["tamanTurn"] = 27
+	s_box_alt.continuation["tamanRoll"] = 1
+	var box_place := Match.apply(s_box_alt, "soviet",
+		{"type": "place-continuation-force", "airHex": "48.08", "wagonBox": "novorossiysk"}, game)
+	var box_wagons := 0
+	for raw_piece: Variant in (s_box_alt.offMap.get("novorossiysk", []) as Array):
+		if raw_piece is Dictionary and bool((raw_piece as Dictionary).get("continuationForce", false)) \
+				and str((raw_piece as Dictionary).get("ref", "")) == "Sov Wagon":
+			box_wagons += 1
+	expect.call(box_place.ok and box_wagons == 2,
+		"01 塔曼 Wagon 备选落点：2 Wagon points 可放入 Novorossiysk Box")
+
+	## 投影：宣布后行/按钮/页脚与胜负档位切换；放置后大规模突击按钮。
+	var s_proj: Dictionary = s_place.duplicate(true)
+	s_proj.cursor = Phase.player_turn_start("soviet")
+	s_proj.cursor.phase = Phase.MOVEMENT
+	s_proj.cursor["turn"] = 27
+	StandardPhaseState.sync_cursor(s_proj)
+	var proj_placed: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"}, s_proj, game)
+	var wv_placed: Dictionary = proj_placed.modules.weather_victory
+	var rows_placed: Array = wv_placed.weather.rows
+	var opts_placed: Array = wv_placed.weather.options
+	expect.call(str(_row_by_label(rows_placed, "续玩").get("value", "")).contains("1942-03-01") \
+		and str(_row_by_label(rows_placed, "塔曼兵力").get("value", "")) == "已放置（第 27 回合）" \
+		and str(_row_by_label(rows_placed, "大规模突击").get("value", "")) == "可用（苏军移动阶段）" \
+		and _has_action(opts_placed, "declare-massive-assault") \
+		and int(proj_placed.common.footer.turns) == 47 \
+		and str(proj_placed.common.footer.end) == "1942-03-01",
+		"01 放置后投影：续玩至 1942-03-01（第 47 回合）、塔曼已放置、大规模突击可用+按钮、页脚切换")
+	var s_reinf: Dictionary = s_place.duplicate(true)
+	s_reinf.cursor = Phase.player_turn_start("soviet")
+	s_reinf.cursor.phase = Phase.REINFORCEMENT
+	s_reinf.cursor["turn"] = 27
+	StandardPhaseState.sync_cursor(s_reinf)
+	var proj_reinf: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "soviet"}, s_reinf, game)
+	expect.call(not _has_action(proj_reinf.modules.weather_victory.weather.options, "declare-massive-assault"),
+		"01 大规模突击按钮只在苏军移动阶段投影")
+	var s_wait: Dictionary = s_place.duplicate(true)
+	s_wait.continuation["forcePlaced"] = false
+	s_wait.continuation["forcePlacedTurn"] = 0
+	s_wait.continuation["placedGroundCount"] = 0
+	var proj_wait: Dictionary = SeriesProjection.project({"phase": "reinforcement", "actor": "soviet"},
+		_continuation_at(s_wait, 27, "1941-12-22", "soviet", Phase.REINFORCEMENT), game)
+	expect.call(str(_row_by_label(proj_wait.modules.weather_victory.weather.rows, "塔曼兵力").get("value", ""))
+		== "待到达（苏军增援阶段）" \
+		and _has_action(proj_wait.modules.weather_victory.weather.options, "place-continuation-force"),
+		"01 宣布未放置投影：塔曼兵力待到达 + 放置塔曼兵力按钮")
+
+	## Massive Assault：仅苏军移动阶段、放置后一次；宣布后跳过 Reaction 并在下回合固定苏军先手。
+	var not_ready_mov: Dictionary = s_proj.duplicate(true)
+	not_ready_mov.continuation["forcePlaced"] = false
+	var r_not_ready := Match.apply(not_ready_mov, "soviet", {"type": "declare-massive-assault"}, game)
+	var r_ms_phase := Match.apply(s_reinf, "soviet", {"type": "declare-massive-assault"}, game)
+	var r_ms_axis := Match.apply(s_proj, "axis", {"type": "declare-massive-assault"}, game)
+	expect.call(not r_not_ready.ok and str(r_not_ready.get("errorCode", "")) == "crimea:massive-assault-not-ready" \
+		and not r_ms_phase.ok and str(r_ms_phase.get("errorCode", "")) == "crimea:massive-assault-window" \
+		and not r_ms_axis.ok and str(r_ms_axis.get("errorCode", "")) == "turn:actor",
+		"01 Massive Assault 拒绝口径：未放置 / 非苏军移动阶段 / 非苏军行动")
+	var ms_res := Match.apply(s_proj, "soviet", {"type": "declare-massive-assault"}, game)
+	expect.call(ms_res.ok and int(s_proj.continuation.massiveAssaultTurn) == 27,
+		"01 Massive Assault：苏军移动阶段宣布成功，记入第 27 回合")
+	var ms_again := Match.apply(s_proj, "soviet", {"type": "declare-massive-assault"}, game)
+	expect.call(not ms_again.ok and str(ms_again.get("errorCode", "")) == "crimea:massive-assault-used",
+		"01 Massive Assault 每剧本限一次（crimea:massive-assault-used）")
+	## Reaction 跳过：L1 Turn.advance skip_reaction 直接验证 + SupplyPhase.finish 参数接线。
+	var normal_cursor: Dictionary = {"first": "soviet", "phasing": "soviet", "phase": Phase.SUPPLY}
+	var skipped := Turn.advance(normal_cursor, "soviet", false, false, true)
+	var plain := Turn.advance(normal_cursor, "soviet")
+	expect.call(plain.ok and str(plain.value.cursor.get("phase", "")) == Phase.REACTION \
+		and skipped.ok and str(skipped.value.cursor.get("phase", "")) == Phase.COMBAT,
+		"通规 Turn.advance skip_reaction：补给后常规进 Reaction，skip_reaction 直接进 Combat")
+	var tiny := {"kind": "playing", "scenarioId": "01-rite-of-passage", "turn": 27, "units": {},
+		"dumps": {}, "offMap": {}, "deadPile": [], "markers": [], "aircraft": {}, "control": {},
+		"supplyPhase": {"supplyRecoveryDone": true},
+		"cursor": {"first": "soviet", "phasing": "soviet", "phase": Phase.SUPPLY}}
+	var tiny_plain_state := tiny.duplicate(true)
+	var tiny_plain := SupplyPhase.finish(tiny_plain_state, "soviet", {})
+	var tiny_skip := SupplyPhase.finish(tiny, "soviet", {}, true)
+	expect.call(tiny_plain.ok and str(tiny_plain_state.cursor.get("phase", "")) == Phase.REACTION \
+		and tiny_skip.ok and str(tiny.cursor.get("phase", "")) == Phase.COMBAT,
+		"通规 SupplyPhase.finish skip_reaction：默认进 Reaction，显式跳过进 Combat")
+	var s_supply: Dictionary = s_proj.duplicate(true)
+	s_supply.cursor.phase = Phase.SUPPLY
+	StandardPhaseState.sync_cursor(s_supply)
+	expect.call(Match._continuation_skips_reaction(s_supply, "soviet") \
+		and not Match._continuation_skips_reaction(s_supply, "axis"),
+		"01 Massive Assault 接线：苏军补给收口时判定跳过 Reaction")
+	## 下回合先手固定苏军（double-move）。
+	var next_turn_state: Dictionary = s_proj.duplicate(true)
+	next_turn_state["turn"] = 28
+	next_turn_state["kind"] = "playing"
+	next_turn_state["outcome"] = ""
+	next_turn_state["ice"] = {"turn": 27, "frozen": false, "streak": 0, "changeNextTurn": false}
+	var turned := Match._on_turn_end(next_turn_state, game)
+	expect.call(turned.ok and str(next_turn_state.kind) == "opening-first" \
+		and str(next_turn_state.firstChooser) == "soviet" \
+		and int(next_turn_state.initiative.get("turn", 0)) == 28 \
+		and str(next_turn_state.initiative.get("auto", "")) == "soviet",
+		"01 Massive Assault：下一回合（第 28 回合）先手固定苏军")
+	var proj_ms: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "soviet"}, s_proj, game)
+	expect.call(str(_row_by_label(proj_ms.modules.weather_victory.weather.rows, "大规模突击").get("value", ""))
+		== "第 27 回合（无反应阶段，下回合苏军先手）" \
+		and not _has_action(proj_ms.modules.weather_victory.weather.options, "declare-massive-assault"),
+		"01 宣布 Massive Assault 后投影：显示第 27 回合效果且按钮消失")
+
+	## 终局：续玩第 47 回合结束才结算（第 48 回合触发终局，turn 回落 47）。
+	var s_end: Dictionary = s_proj.duplicate(true)
+	s_end["turn"] = 48
+	s_end["kind"] = "playing"
+	s_end["outcome"] = ""
+	s_end["ice"] = {"turn": 47, "frozen": false, "streak": 0, "changeNextTurn": false}
+	var ended := Match._on_turn_end(s_end, game)
+	expect.call(ended.ok and str(s_end.get("outcome", "")) != "" and int(s_end.get("turn", 0)) == 47,
+		"01 续玩终局：第 47 回合结束后（turn 48 触发）按 5.2 条件结算并回落 turn=47")
+	## 未续玩仍按 5.1 第 28 回合终局。
+	var s_end51: Dictionary = s_proj.duplicate(true)
+	s_end51.continuation["announced"] = false
+	s_end51.continuation["massiveAssaultTurn"] = 0
+	s_end51["turn"] = 29
+	s_end51["kind"] = "playing"
+	s_end51["outcome"] = ""
+	s_end51["ice"] = {"turn": 28, "frozen": false, "streak": 0, "changeNextTurn": false}
+	var ended51 := Match._on_turn_end(s_end51, game)
+	expect.call(ended51.ok and str(s_end51.get("outcome", "")) != "" and int(s_end51.get("turn", 0)) == 28,
+		"01 未续玩终局仍为第 28 回合：turn 29 触发终局并回落 turn=28")
+
+	## 02 不出现续玩行/按钮，状态无续玩配置。
+	var game02: Dictionary = Match.open("02-tiger-by-the-tail", 7).value
+	var state02: Dictionary = game02.record.state.duplicate(true)
+	var r02 := Match.apply(state02, "axis", {"type": "continuation-agree", "enabled": true}, game02)
+	var proj02: Dictionary = SeriesProjection.project({"phase": "setup", "actor": "soviet"}, state02, game02)
+	expect.call(not r02.ok and str(r02.get("errorCode", "")) == "crimea:continuation-unavailable" \
+		and _row_by_label(proj02.modules.weather_victory.weather.rows, "续玩").is_empty() \
+		and not _has_action(proj02.modules.weather_victory.weather.options, "continuation-agree") \
+		and not _has_action(proj02.modules.weather_victory.weather.options, "announce-continuation") \
+		and int(proj02.common.footer.turns) == 20 \
+		and str(proj02.common.footer.end) == "1942-03-01",
+		"02 没有续玩专规：continuation-agree 拒绝，投影无续玩行/按钮，页脚保持 20 回合")

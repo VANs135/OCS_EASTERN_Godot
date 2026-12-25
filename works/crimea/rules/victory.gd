@@ -16,15 +16,30 @@ const Ports := preload("res://works/crimea/rules/ports.gd")
 const EVACUATION_BOX_KEYS := ["romania", "constantza", "constanta"]
 
 
-## 剧本没有声明结构化条件时返回空字典，由调用方回落到既有终局口径。
-static func bands_for(game: Dictionary) -> Array:
+## 当前生效的胜负条件：剧本续玩已宣布且续玩段声明了 objectives 时改用续玩胜负条件，
+## 否则读剧本基本 objectives（续玩开关只在剧本数据带 continuation 时存在）。
+static func objectives_for(game: Dictionary, state: Dictionary = {}) -> Dictionary:
 	var scenario: Variant = game.get("scenario", {})
 	if not scenario is Dictionary:
+		return {}
+	var raw_scenario: Dictionary = scenario
+	var continuation: Variant = state.get("continuation", {}) \
+		if state.get("continuation") is Dictionary else {}
+	if bool((continuation as Dictionary).get("announced", false)) \
+			and raw_scenario.get("continuation") is Dictionary:
+		var cont: Dictionary = raw_scenario["continuation"]
+		if cont.get("objectives") is Dictionary:
+			return cont["objectives"]
+	var objectives: Variant = raw_scenario.get("objectives", {})
+	return objectives if objectives is Dictionary else {}
+
+
+## 剧本没有声明结构化条件时返回空字典，由调用方回落到既有终局口径。
+static func bands_for(game: Dictionary, state: Dictionary = {}) -> Array:
+	var objectives: Dictionary = objectives_for(game, state)
+	if objectives.is_empty():
 		return []
-	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
-	if not objectives is Dictionary:
-		return []
-	var terminal: Variant = (objectives as Dictionary).get("terminal", {})
+	var terminal: Variant = objectives.get("terminal", {})
 	if not terminal is Dictionary:
 		return []
 	var bands: Variant = (terminal as Dictionary).get("bands", [])
@@ -38,15 +53,12 @@ static func bands_for(game: Dictionary) -> Array:
 
 
 ## 剧本 VP 来源涉及的格（港口格与海防工事候选格）：开局控制结算需为这些格记账，终局 VP 台账才可查。
-static func vp_hexes(game: Dictionary) -> Array:
+static func vp_hexes(game: Dictionary, state: Dictionary = {}) -> Array:
 	var out: Array = []
-	var scenario: Variant = game.get("scenario", {})
-	if not scenario is Dictionary:
+	var objectives: Dictionary = objectives_for(game, state)
+	if objectives.is_empty():
 		return out
-	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
-	if not objectives is Dictionary:
-		return out
-	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
+	var sources: Variant = objectives.get("vpSources", [])
 	if not sources is Array:
 		return out
 	for raw: Variant in (sources as Array):
@@ -73,7 +85,7 @@ static func port_hexes(_game: Dictionary = {}) -> Array:
 
 
 static func evaluate(state: Dictionary, game: Dictionary, context: Dictionary) -> Dictionary:
-	var bands := bands_for(game)
+	var bands := bands_for(game, state)
 	if bands.is_empty():
 		return {}
 	var facts := context
@@ -279,13 +291,10 @@ static func _distance(context: Dictionary, a: String, b: String) -> int:
 ##   naval  指定方战列舰受损得 points、击沉（已不在图、在死人堆/被消灭）得 sunk_points
 static func vp_ledger(state: Dictionary, game: Dictionary) -> Dictionary:
 	var ledger := {"axis": 0, "soviet": 0}
-	var scenario: Variant = game.get("scenario", {})
-	if not scenario is Dictionary:
+	var objectives: Dictionary = objectives_for(game, state)
+	if objectives.is_empty():
 		return ledger
-	var objectives: Variant = (scenario as Dictionary).get("objectives", {})
-	if not objectives is Dictionary:
-		return ledger
-	var sources: Variant = (objectives as Dictionary).get("vpSources", [])
+	var sources: Variant = objectives.get("vpSources", [])
 	if not sources is Array:
 		return ledger
 	var control: Variant = state.get("control", {})

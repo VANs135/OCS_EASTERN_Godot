@@ -59,7 +59,7 @@ static func choose_opening_first(state: Dictionary, side: String, choice: String
 
 ## 返回下一阶段、玩家交接或回合终点。预回合与判胜由作品接手。
 static func advance(cursor: Dictionary, side: String, single_player_turn := false,
-		skip_empty_reinforcement := false) -> Dictionary:
+		skip_empty_reinforcement := false, skip_reaction := false) -> Dictionary:
 	var phase := str(cursor.get("phase", ""))
 	var phasing := str(cursor.get("phasing", ""))
 	var first := str(cursor.get("first", ""))
@@ -71,4 +71,6 @@ static func advance(cursor: Dictionary, side: String, single_player_turn := fals
 	var next := Phase.advance_cursor(cursor, side)
 	if skip_empty_reinforcement and next.phase == Phase.REINFORCEMENT:
 		next.phase = Phase.next_phase(Phase.REINFORCEMENT)
+	if skip_reaction and next.phase == Phase.REACTION:
+		next.phase = Phase.next_phase(Phase.REACTION)
 	return Result.success({"kind": "handoff" if next.phasing != phasing else "phase", "cursor": next})

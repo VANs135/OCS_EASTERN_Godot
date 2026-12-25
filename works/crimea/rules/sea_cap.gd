@@ -7,10 +7,17 @@ const SIDES := ["axis", "soviet"]
 
 
 ## §1.1d：年代基础值。meta 可直接给 soviet / axis，或给 soviet_1943 / soviet_1944。
+## 剧本只给一个苏军总值时用标量 sea_cap_values（03/04）或 sea_cap_sp（01），均记作苏军 Sea Cap。
 static func base_values(meta: Dictionary, date: String) -> Dictionary:
 	var base := {"axis": 0.0, "soviet": 0.0}
-	var raw: Variant = meta.get("sea_cap_values", {})
+	var raw: Variant = meta.get("sea_cap_values", null)
+	if raw is int or raw is float:
+		base["soviet"] = float(raw)
+		return base
 	if not raw is Dictionary:
+		var scalar: Variant = meta.get("sea_cap_sp", null)
+		if scalar is int or scalar is float:
+			base["soviet"] = float(scalar)
 		return base
 	var table: Dictionary = raw
 	if table.has("soviet"):

@@ -38,7 +38,13 @@ const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const Naval := preload("res://works/crimea/rules/naval.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
 const Restricted := preload("res://works/crimea/rules/restricted.gd")
+const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
+## 01 专规 3.6c 敖德萨撤运：Sea Cap 与港口容量直接复用通规 L1 规划器（19.0f / 19.0a）。
+const NavalActions := preload("res://scripts/rules/series/actions/naval_actions.gd")
+const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
+const Sealift := preload("res://scripts/rules/series/naval/sealift.gd")
+const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
@@ -70,6 +76,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 					and MapData.hex_at(game.map, hex).get("on_map", false):
 				_record_hedgehog(state, hex, level, str(piece.get("side", "neutral")))
 	state["airBases"] = _opening_airbase_records(state)
+	state["continuation"] = _continuation_initial(game)
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(state.openingSupply.get(row.side, 0)) + int(row.sp)
 	_materialize_fixed_supply(state)
@@ -108,6 +115,9 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	_init_reinforcement_tables(state, game)
 	## 01 专规：开局初设落盘后立刻按账本判一遍（已在轴心 ZOC 内的苏军单位、带预备标记的单位即激活）。
 	_restricted_refresh(state, game)
+	if OdessaBox.has_box(game.scenario):
+		state["odessaBox"] = _odessa_initial()
+		_odessa_refresh(state, game)
 	return Result.success(game)
 
 
@@ -126,10 +136,15 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		if str(state.get("kind", "")) == "playing":
 			_recycle_destroyed_alerts(state)
 		_restricted_refresh(state, game)
+		_odessa_refresh(state, game)
 	return result
 
 
 static func _apply_action(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	if action.type == "continuation-agree":
+		return _set_continuation_agreement(state, action, game)
+	if action.type == "announce-continuation":
+		return _announce_continuation(state, side, game)
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if str(state.get("outcome", "")) != "":
@@ -151,6 +166,10 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	StandardPhaseState.sync_cursor(state)
 	var phase: String = state.cursor.phase
+	if action.type == "place-continuation-force":
+		return _place_continuation_force(state, side, action, game)
+	if action.type == "declare-massive-assault":
+		return _declare_massive_assault(state, side, game)
 	if action.type == "complete-phase":
 		var due := StandardPhaseActions.begin_breakdown_phase_end(state, side, _standard_context(state, side, game))
 		if not due.is_empty():
@@ -162,6 +181,8 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		if not ferry_refusal.is_empty():
 			return ferry_refusal
 		return _ferry_move(state, side, action, game)
+	if action.type == "odessa-sealift":
+		return _odessa_sealift(state, side, action, game)
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
 	if action.type == "choose-optional-reinforcement":
@@ -268,7 +289,7 @@ static func plan_movement(state: Dictionary, side: String, id: String, game: Dic
 
 
 static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
-	var total := int(game.scenario.manifest.setup.turns)
+	var total := _scenario_total_turns(state, game)
 	var turn := int(state.get("turn", 1))
 	var capture_rule := _capture_victory_rule(game)
 	if not capture_rule.is_empty():
@@ -285,7 +306,7 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	if turn > total:
 		state["turn"] = total
 		return _settle_terminal(state, game)
-	var dates: Array = game.scenario.turnDates
+	var dates: Array = _scenario_turn_dates(state, game)
 	if turn - 1 < 0 or turn - 1 >= dates.size():
 		return Result.failure("crimea:turn-date", "缺少第 %d 回合的剧本日期" % turn)
 	var date := str(dates[turn - 1])
@@ -308,10 +329,21 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	state["kerchLedger"] = Kerch.empty_ledger(turn)
 	## 01 专规：换回合先撤掉上回合激活骰的半 MA，并按印刷日程推进（22 Inf Div 22 Oct 无条件释放）。
 	_restricted_turn_start(state, game)
+	## 01 专规 3.6c：敖德萨盒新回合起算（10-26 撤运起点、第 4 苏军回合后清盒、盒清空下回合转轴心、预备标志解锁）。
+	_odessa_turn_start(state, game)
 	## 05 专规：第 4 乌克兰方面军的到达/到场后两回合/姿态按印刷日程在新回合开始推进。
 	_fourth_ukrainian_turn_start(state, game)
 	## §2.3：新回合开始前双方掷先手，胜方在共享「先手选择」窗口里选先后（剧本可固定先手）。
-	var window := InitiativeWindow.open(state, turn, InitiativeWindow.policy_of(game.runtime))
+	## 续玩 Massive Assault：宣布回合的下一回合苏军仍拥有先手（double-move）。
+	var policy: Dictionary = InitiativeWindow.policy_of(game.runtime).duplicate(true)
+	var massive_turn := int(_continuation_state(state).get("massiveAssaultTurn", 0))
+	if massive_turn > 0 and turn == massive_turn + 1:
+		var auto_first: Variant = policy.get("autoFirst", {})
+		if not auto_first is Dictionary:
+			auto_first = {}
+		(auto_first as Dictionary)[str(turn)] = "soviet"
+		policy["autoFirst"] = auto_first
+	var window := InitiativeWindow.open(state, turn, policy)
 	if not window.ok:
 		return window
 	return Result.success(null)
@@ -481,7 +513,7 @@ static func _tracked_control_hexes(game: Dictionary, state: Dictionary) -> Array
 		var port_hex := MapData.normalize_hex(str(raw_port))
 		if port_hex != "" and not tracked.has(port_hex):
 			tracked.append(port_hex)
-	for vp_hex: Variant in Victory.vp_hexes(game):
+	for vp_hex: Variant in Victory.vp_hexes(game, state):
 		if not tracked.has(str(vp_hex)):
 			tracked.append(str(vp_hex))
 	var opening_bases: Variant = state.get("openingAirbases", {})
@@ -829,6 +861,8 @@ static func _arrivals_settled(state: Dictionary, date: String, side: String) -> 
 static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	var phase: String = state.cursor.phase
 	var date := str(state.get("date", ""))
+	if phase == Phase.REINFORCEMENT and side == "soviet" and _continuation_force_pending(state, game):
+		return Result.failure("crimea:continuation-force-open", "须先放置塔曼兵力")
 	if phase == Phase.REINFORCEMENT and not Catalog.arrivals_for(game.scenario, date, side).is_empty() \
 			and not _arrivals_settled(state, date, side):
 		return Result.failure("crimea:arrivals-open", "须结算本方到达与补员")
@@ -1546,7 +1580,12 @@ static func _hq56_hex(state: Dictionary) -> String:
 
 
 static func _sea_cap_values(state: Dictionary, game: Dictionary) -> Dictionary:
-	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+	## 剧本 Sea Cap 可写在顶层 meta（01 的 sea_cap_sp、03/04 的标量）或 setup.meta；setup 覆盖顶层同名键。
+	var meta: Dictionary = {}
+	if game.scenario.get("meta") is Dictionary:
+		meta = (game.scenario.meta as Dictionary).duplicate(true)
+	if game.scenario.setup.get("meta") is Dictionary:
+		meta.merge(game.scenario.setup.meta, true)
 	var halve_axis := bool(state.get("axisSeaCapHalving", false))
 	return SeaCap.values(meta, str(state.get("date", "")),
 		_sea_cap_halving_facts(state, game), halve_axis)
@@ -1931,7 +1970,7 @@ static func _apply_supply(state: Dictionary, side: String, action: Dictionary, g
 		"supply-forage":
 			return SupplyPhase.forage(state, side, str(action.get("hqId", "")), options)
 		"complete-phase":
-			return SupplyPhase.finish(state, side, options)
+			return SupplyPhase.finish(state, side, options, _continuation_skips_reaction(state, side))
 	return Result.failure("crimea:supply-command", "当前补给窗口不能执行该命令")
 
 
@@ -5222,5 +5261,797 @@ static func _roll_restricted_release(state: Dictionary, side: String, game: Dict
 		info["released"] = true
 	_restricted_log(info, {"turn": turn, "date": date, "roll": die, "released": hit,
 		"reason": "22 Inf Div 释放骰 %d：%s" % [die, "全部释放" if hit else "未命中"]})
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## ── 01「通往克里米亚之门」专规 3.6c：Odessa Holding Box 激活、撤运、清盒与预备标志 ──
+
+static func _odessa_initial() -> Dictionary:
+	return {"active": false, "activatedTurn": 0, "activatedDate": "", "reason": "",
+		"deadlineTurn": 0, "purged": false, "purgedTurn": 0, "evacuated": [],
+		"emptyTurn": 0, "control": "soviet", "controlTurn": 0,
+		"hqLeftTurn": 0, "reserveAvailable": false, "reserveTurn": 0, "log": []}
+
+
+static func _odessa_state(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("odessaBox", {})
+	var info: Dictionary = raw if raw is Dictionary else _odessa_initial()
+	var initial := _odessa_initial()
+	for key: Variant in initial.keys():
+		if not info.has(key):
+			info[key] = initial[key]
+	state["odessaBox"] = info
+	return info
+
+
+static func _odessa_log(info: Dictionary, row: Dictionary) -> void:
+	var log: Variant = info.get("log", [])
+	if not (log is Array):
+		log = []
+	(log as Array).append(row)
+	info["log"] = log
+
+
+static func _odessa_ground(unit: Dictionary) -> bool:
+	if str(unit.get("carriedBy", "")) != "" or str(unit.get("navalKind", "")) != "":
+		return false
+	if str(unit.get("kind", "")) in ["naval", "landingCraft", "dukw", "lst", "aircraft", "plane"]:
+		return false
+	return bool(unit.get("combat", false)) or str(unit.get("kind", "")) == "transport"
+
+
+static func _odessa_activate(info: Dictionary, scenario: Dictionary, turn: int, date: String,
+		reason: String) -> void:
+	if bool(info.get("active", false)):
+		return
+	info["active"] = true
+	info["activatedTurn"] = turn
+	info["activatedDate"] = date
+	## 3.6c：激活后 4 个苏军玩家回合，第 N 回合末清盒；激活当回合即第 1 个苏军玩家回合。
+	info["deadlineTurn"] = OdessaBox.deadline_turn(turn, OdessaBox.withdraw_turns(scenario))
+	info["reason"] = reason
+	_odessa_log(info, {"turn": turn, "date": date, "reason": reason})
+
+
+## HQ 移出盒的下个回合起预备标志可用（3.6c）。
+static func _odessa_sync_reserve(info: Dictionary, turn: int) -> void:
+	if bool(info.get("reserveAvailable", false)):
+		return
+	if not bool(info.get("active", false)) or int(info.get("hqLeftTurn", 0)) <= 0:
+		return
+	if turn < int(info.get("reserveTurn", 0)):
+		return
+	info["reserveAvailable"] = true
+	_odessa_log(info, {"turn": turn, "reason": "海上作战群 HQ 已移出敖德萨盒，盒内预备标志对苏军可用"})
+
+
+## 每次成功动作后的 3.6c 账本刷新：① 轴心地面单位进入 xx21 行以南即激活 ② 盒空记回合
+## ③ 海上作战群 HQ 移出盒 ④ 预备标志可用。
+static func _odessa_refresh(state: Dictionary, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	if not OdessaBox.has_box(scenario):
+		return
+	var info := _odessa_state(state)
+	var turn := int(state.get("turn", 1))
+	var date := str(state.get("date", ""))
+	var box := OdessaBox.box_id(scenario)
+	if not bool(info.get("active", false)) and str(state.get("kind", "")) == "playing":
+		var row := OdessaBox.trigger_row(scenario)
+		var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+		var unit_ids: Array = units.keys()
+		unit_ids.sort()
+		for raw_id: Variant in unit_ids:
+			var raw_unit: Variant = units[raw_id]
+			if not (raw_unit is Dictionary):
+				continue
+			var unit: Dictionary = raw_unit
+			if str(unit.get("side", "")) != "axis" or not _odessa_ground(unit):
+				continue
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if hex == "":
+				continue
+			var cell := MapData.hex_at(game.map, hex)
+			if not bool(cell.get("on_map", false)) \
+					or not OdessaBox.south_of_row(int(cell.get("print_row", 0)), row):
+				continue
+			_odessa_activate(info, scenario, turn, date,
+				"轴心地面单位进入 F%s（xx%d 行以南）" % [hex, row])
+			break
+	if bool(info.get("active", false)) and not bool(info.get("purged", false)) \
+			and int(info.get("emptyTurn", 0)) == 0 \
+			and OdessaBox.box_units(state, box).is_empty():
+		info["emptyTurn"] = turn
+		_odessa_log(info, {"turn": turn, "reason": "Odessa Holding Box 清空，下回合控制权转交轴心国"})
+	if bool(info.get("active", false)) and int(info.get("hqLeftTurn", 0)) == 0:
+		var hq := OdessaBox.hq_ref(scenario)
+		var evacuated: Variant = info.get("evacuated", [])
+		if hq != "" and evacuated is Array:
+			for raw_move: Variant in (evacuated as Array):
+				if raw_move is Dictionary and str((raw_move as Dictionary).get("ref", "")) == hq:
+					info["hqLeftTurn"] = turn
+					info["reserveTurn"] = turn + 1
+					_odessa_log(info, {"turn": turn,
+						"reason": "海上作战群 HQ 移出敖德萨盒，下回合起预备标志对苏军可用"})
+					break
+	_odessa_sync_reserve(info, turn)
+
+
+## 换回合（新回合号与日期已写入 state）后的 3.6c 推进：撤运起点自动激活、第 4 个苏军玩家回合后
+## 盒内余部入死亡堆、盒清空的下个回合控制权转轴心、预备标志解锁。
+static func _odessa_turn_start(state: Dictionary, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	if not OdessaBox.has_box(scenario):
+		return
+	var info := _odessa_state(state)
+	var turn := int(state.get("turn", 1))
+	var date := str(state.get("date", ""))
+	var box := OdessaBox.box_id(scenario)
+	var start_turn := OdessaBox.start_turn(scenario)
+	if not bool(info.get("active", false)) and start_turn > 0 and turn >= start_turn \
+			and str(state.get("kind", "")) == "playing":
+		_odessa_activate(info, scenario, turn, date,
+			"印刷撤运起点：第 %d 回合（%s）" % [start_turn, OdessaBox.start_date(scenario)])
+	if bool(info.get("active", false)) and not bool(info.get("purged", false)):
+		var deadline := int(info.get("deadlineTurn", 0))
+		if deadline > 0 and turn > deadline:
+			var box_list := OdessaBox.box_units(state, box)
+			if not box_list.is_empty():
+				var dead: Variant = state.get("deadPile", [])
+				var dead_list: Array = dead if dead is Array else []
+				for raw_piece: Variant in box_list:
+					if not (raw_piece is Dictionary):
+						continue
+					var dead_piece: Dictionary = (raw_piece as Dictionary).duplicate(true)
+					dead_piece["destroyedByOdessaDeadline"] = true
+					dead_list.append(dead_piece)
+				var offmap: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+				offmap = offmap.duplicate()
+				offmap[box] = []
+				state["offMap"] = offmap
+				state["deadPile"] = dead_list
+				info["purged"] = true
+				info["purgedTurn"] = turn
+				if int(info.get("emptyTurn", 0)) == 0:
+					info["emptyTurn"] = turn
+				_odessa_log(info, {"turn": turn, "count": box_list.size(),
+					"reason": "第 %d 个苏军玩家回合结束，盒内剩余 %d 枚单位入死亡堆" % [
+						OdessaBox.withdraw_turns(scenario), box_list.size()]})
+	if str(info.get("control", "soviet")) == "soviet" \
+			and int(info.get("emptyTurn", 0)) > 0 and turn > int(info.get("emptyTurn", 0)):
+		info["control"] = "axis"
+		info["controlTurn"] = turn
+		_odessa_log(info, {"turn": turn,
+			"reason": "Odessa Holding Box 清空的下个回合，控制权转交轴心国"})
+	_odessa_sync_reserve(info, turn)
+
+
+## 01 专规 3.6c：敖德萨盒内单位经 Sea Cap 运出——至任意苏军可用港（卸入图上）或 Novorossiysk Box。
+## 19.0f：盒内件无 mode 字段，装船即翻至 Move 面（Movement Phase 翻面免费）；Sea Cap 按方每阶段记账；
+## 到达港容量按 19.0a 扣港台账（盒出发不占出发港容量）；盒内件不受图上移动前后限制。
+static func _odessa_sealift(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	var scenario: Dictionary = game.scenario
+	if not OdessaBox.has_box(scenario):
+		return Result.failure("crimea:odessa-none", "本剧本没有 Odessa Holding Box 专规")
+	var phase := str(state.get("phase", ""))
+	if side != "soviet" or phase != Phase.MOVEMENT:
+		return Result.failure("crimea:odessa-phase", "敖德萨撤运只能在苏军移动阶段进行")
+	var box := OdessaBox.box_id(scenario)
+	var info := _odessa_state(state)
+	var turn := int(state.get("turn", 1))
+	var unit_id := str(action.get("unitId", ""))
+	var offmap: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	var pieces: Array = offmap.get(box, []) if offmap.get(box, []) is Array else []
+	var piece_index := -1
+	var piece: Dictionary = {}
+	for index in pieces.size():
+		var raw_piece: Variant = pieces[index]
+		if raw_piece is Dictionary and str((raw_piece as Dictionary).get("id", "")) == unit_id:
+			piece_index = index
+			piece = raw_piece
+			break
+	if piece.is_empty():
+		return Result.failure("crimea:odessa-unit", "Odessa Holding Box 内没有该单位")
+	var ref := str(piece.get("ref", unit_id))
+	if not OdessaBox.unit_evacuable(info, piece):
+		return Result.failure("crimea:odessa-inactive",
+			"敖德萨撤运尚未开始（须轴心地面单位到达 xx%d 行以南，或 %s 起）" % [
+				OdessaBox.trigger_row(scenario), OdessaBox.start_date(scenario)])
+	## 装船翻至 Move 面：盒内件无 mode 字段，19.0f-A 要求海运单位处于 Move Mode。
+	var shipping: Dictionary = piece.duplicate(true)
+	shipping["mode"] = "move"
+	var profile := _unit_profile(game, shipping)
+	var normalized := _supply_unit(game, unit_id, Counter.ground(shipping, profile))
+	var cargo := [{"kind": "unit", "id": unit_id, "re": NavalActions._unit_re(normalized),
+		"mobility": str(normalized.get("mobility", "leg")),
+		"moveMa": float(normalized.get("allowance", 0.0))}]
+	var cost := Sealift.sealift_cost(cargo)
+	if cost <= 0.0:
+		return Result.failure("crimea:odessa-cargo", "海运货载当量无效")
+	var raw_dest := str(action.get("destination", action.get("to", action.get("target", "")))).strip_edges()
+	var to_box := raw_dest.to_lower().contains("novorossiysk")
+	var dest_hex := "" if to_box else MapData.normalize_hex(raw_dest)
+	if not to_box and dest_hex == "":
+		return Result.failure("crimea:odessa-destination", "敖德萨撤运须指定苏军可用港或 Novorossiysk Box")
+	var phase_key := "%s|%s|%s" % [str(turn), phase, side]
+	var used_map: Dictionary = state.get("sealiftUsed", {}) if state.get("sealiftUsed") is Dictionary else {}
+	var used := float(used_map.get(phase_key, 0.0))
+	var sea_cap := float(_sea_cap_values(state, game).get("soviet", 0.0))
+	var dest_capacity_t := cost
+	var dest_ledger: Dictionary = {}
+	var ledger_key := "%s|%s|%s" % [str(turn), phase, dest_hex]
+	if not to_box:
+		var ctx := _standard_context(state, side, game)
+		var port := NavalActions._port_at(ctx, dest_hex)
+		if port.is_empty():
+			return Result.failure("crimea:odessa-port", "到达格必须是港口")
+		if not NavalActions._port_friendly(port, side):
+			return Result.failure("crimea:odessa-port", "到达港须为苏军可用港口")
+		var checked := NavalActions._port_capacity_check(ctx, side, dest_hex, port, "sealift", "unload",
+			cost, true, true, NavalPorts.PORT_CAPACITY_RATIO, action)
+		if not bool(checked.get("ok", false)):
+			return checked.get("result")
+		dest_capacity_t = float(checked.get("capacityT", 0.0))
+		dest_ledger = checked.get("ledger", {})
+	var verdict := Sealift.can_sealift({
+		"seaCap": sea_cap, "seaCapUsed": used, "phase": phase, "mode": "move",
+		"movedBefore": false, "movedAfter": false,
+		"origin": {"friendly": true, "enemyZoc": false, "capacityT": cost},
+		"destination": {"friendly": true, "enemyZoc": false, "capacityT": dest_capacity_t},
+		"cargo": cargo,
+	})
+	if not bool(verdict.get("ok", false)):
+		return Verdict.to_result(verdict)
+	## 校验全部通过后才落盘，失败不留半截状态。
+	var used_after := Sealift.sealift_used_after(used, cost)
+	var sealift_used: Dictionary = used_map.duplicate(true)
+	sealift_used[phase_key] = used_after
+	state["sealiftUsed"] = sealift_used
+	var destination_record := "box:" + OdessaBox.novorossiysk_box()
+	var offmap_out: Dictionary = offmap.duplicate(true)
+	var remaining: Array = pieces.duplicate()
+	remaining.remove_at(piece_index)
+	offmap_out[box] = remaining
+	state["offMap"] = offmap_out
+	if to_box:
+		var boxed: Dictionary = shipping.duplicate(true)
+		boxed["location"] = {"kind": "box", "id": OdessaBox.novorossiysk_box()}
+		boxed["sealifted"] = true
+		boxed["navalMovedPhase"] = phase_key
+		_append_offmap_piece(state, OdessaBox.novorossiysk_box(), boxed)
+	else:
+		destination_record = "hex:" + dest_hex
+		if not dest_ledger.is_empty():
+			var ledgers: Dictionary = state.get("portLedgers", {}) \
+				if state.get("portLedgers") is Dictionary else {}
+			var ledgers_out: Dictionary = ledgers.duplicate(true)
+			ledgers_out[ledger_key] = dest_ledger
+			state["portLedgers"] = ledgers_out
+		var landed: Dictionary = shipping.duplicate(true)
+		landed.erase("boxRelease")
+		landed["hex"] = dest_hex
+		landed["location"] = {"kind": "hex", "hex": dest_hex}
+		landed["navalMovedPhase"] = phase_key
+		landed["sealifted"] = true
+		var unit: Dictionary = _with_naval_fields(Counter.ground(landed, profile), profile)
+		unit = _supply_unit(game, unit_id, unit)
+		var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+		units[unit_id] = unit
+		state["units"] = units
+		_claim_detrainable(state, game, unit, dest_hex)
+		var spent_map: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+		var spent_out: Dictionary = spent_map.duplicate(true)
+		spent_out[unit_id] = maxf(NavalActions._spent_value(state, unit_id, unit),
+			float(unit.get("allowance", 0.0)))
+		state["spent"] = spent_out
+	var evacuated: Array = info.get("evacuated", []) if info.get("evacuated") is Array else []
+	evacuated.append({"turn": turn, "id": unit_id, "ref": ref,
+		"destination": destination_record, "cost": cost})
+	info["evacuated"] = evacuated
+	_odessa_log(info, {"turn": turn, "unitId": unit_id, "ref": ref,
+		"destination": destination_record, "cost": cost,
+		"reason": "Odessa Holding Box 撤运（Sea Cap）"})
+	return Result.success({"cost": cost, "used": used_after, "seaCap": sea_cap,
+		"destination": destination_record, "unitId": unit_id})
+
+
+## ── 01「通往克里米亚之门」专规：Playbook Optional Play Continuation（续玩）与 5.2 胜负 / Massive Assault ──
+
+static func _continuation_config(game: Dictionary) -> Dictionary:
+	var scenario: Variant = game.get("scenario", {})
+	if not scenario is Dictionary:
+		return {}
+	var raw: Variant = (scenario as Dictionary).get("continuation", {})
+	return raw if raw is Dictionary else {}
+
+
+static func _continuation_initial(game: Dictionary) -> Dictionary:
+	if _continuation_config(game).is_empty():
+		return {}
+	return {"enabled": false, "announced": false, "announcedTurn": 0, "announcedDate": "",
+		"tamanRoll": 0, "tamanTurn": 0, "forcePlaced": false, "forcePlacedTurn": 0,
+		"massiveAssaultTurn": 0, "reserveAdded": false, "placementLog": [],
+		"placedGroundCount": 0, "placedAircraftCount": 0, "placedWagons": 0}
+
+
+static func _continuation_state(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("continuation", {})
+	return raw if raw is Dictionary else {}
+
+
+static func _scenario_total_turns(state: Dictionary, game: Dictionary) -> int:
+	var total := int(game.scenario.manifest.setup.turns)
+	var cfg := _continuation_config(game)
+	if not cfg.is_empty() and bool(_continuation_state(state).get("announced", false)):
+		total = int(cfg.get("total_turns", total))
+	return total
+
+
+static func _scenario_turn_dates(state: Dictionary, game: Dictionary) -> Array:
+	var dates: Array = (game.scenario.get("turnDates", []) as Array).duplicate()
+	var cfg := _continuation_config(game)
+	if not cfg.is_empty() and bool(_continuation_state(state).get("announced", false)) \
+			and cfg.get("turnDates") is Array:
+		for raw_date: Variant in (cfg.get("turnDates") as Array):
+			dates.append(str(raw_date))
+	return dates
+
+
+static func _continuation_force_pending(state: Dictionary, game: Dictionary) -> bool:
+	var cfg := _continuation_config(game)
+	if cfg.is_empty():
+		return false
+	var cont := _continuation_state(state)
+	if not bool(cont.get("announced", false)) or bool(cont.get("forcePlaced", false)):
+		return false
+	var taman_turn := int(cont.get("tamanTurn", 0))
+	return taman_turn > 0 and int(state.get("turn", 1)) >= taman_turn
+
+
+static func _set_continuation_agreement(state: Dictionary, action: Dictionary, game: Dictionary) -> Dictionary:
+	if str(state.get("outcome", "")) != "":
+		return Result.failure("crimea:finished", "对局已结束")
+	var cfg := _continuation_config(game)
+	if cfg.is_empty():
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	var cont_raw: Variant = state.get("continuation", {})
+	if not cont_raw is Dictionary:
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	var cont: Dictionary = cont_raw
+	if bool(cont.get("announced", false)):
+		return Result.failure("crimea:continuation-locked", "续玩已宣布，不能更改开局约定")
+	var kind := str(state.get("kind", ""))
+	var at_start := kind in ["setup", "opening-first"] \
+		or (kind == "playing" and int(state.get("turn", 1)) <= 1)
+	if not at_start:
+		return Result.failure("crimea:continuation-agree-window", "续玩约定只能在开局时选择")
+	var enabled_raw: Variant = action.get("enabled", true)
+	var enabled := bool(enabled_raw) if enabled_raw is bool else true
+	cont["enabled"] = enabled
+	state["continuation"] = cont
+	return Result.success(state)
+
+
+## 宣布窗口按阶段方（cursor.phasing）判定，不看当前阶段行动者（Reaction 阶段行动者会换边）。
+static func continuation_announce_window(state: Dictionary) -> bool:
+	var cursor: Variant = state.get("cursor", {})
+	if not cursor is Dictionary:
+		return false
+	var phasing := str((cursor as Dictionary).get("phasing", ""))
+	var phase := str((cursor as Dictionary).get("phase", ""))
+	return phasing == "axis" \
+		or (phasing == "soviet" and phase in [Phase.AIRCRAFT_REFIT, Phase.REINFORCEMENT])
+
+
+static func _announce_continuation(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	if str(state.get("outcome", "")) != "":
+		return Result.failure("crimea:finished", "对局已结束")
+	var cfg := _continuation_config(game)
+	if cfg.is_empty():
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	if str(state.get("kind", "")) != "playing":
+		return Result.failure("crimea:continuation-phase", "只能在续玩宣布回合宣布")
+	var cont_raw: Variant = state.get("continuation", {})
+	if not cont_raw is Dictionary:
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	var cont: Dictionary = cont_raw
+	if not bool(cont.get("enabled", false)):
+		return Result.failure("crimea:continuation-not-agreed", "双方开局未同意续玩")
+	if bool(cont.get("announced", false)):
+		return Result.failure("crimea:continuation-announced", "续玩已宣布")
+	var turn := int(state.get("turn", 1))
+	if turn != int(cfg.get("announce_turn", 0)):
+		return Result.failure("crimea:continuation-turn", "只能在 22 Dec 回合宣布续玩")
+	StandardPhaseState.sync_cursor(state)
+	if not continuation_announce_window(state):
+		return Result.failure("crimea:continuation-window", "宣布续玩须在该回合苏军增援阶段之前")
+	var rolled := Rng.roll_die(state.rng)
+	if not rolled.ok:
+		return rolled
+	state["rng"] = rolled.value.rng
+	var die := int(rolled.value.value)
+	var schedule: Dictionary = cfg.get("roll_schedule", {}) if cfg.get("roll_schedule") is Dictionary else {}
+	cont["announced"] = true
+	cont["announcedTurn"] = turn
+	cont["announcedDate"] = str(state.get("date", ""))
+	cont["tamanRoll"] = die
+	cont["tamanTurn"] = int(schedule.get(str(die), turn))
+	state["continuation"] = cont
+	return Result.success(state)
+
+
+static func _declare_massive_assault(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var cfg := _continuation_config(game)
+	if cfg.is_empty():
+		return Result.failure("crimea:massive-assault-unavailable", "本剧本没有大规模突击")
+	var cont_raw: Variant = state.get("continuation", {})
+	if not cont_raw is Dictionary:
+		return Result.failure("crimea:massive-assault-unavailable", "本剧本没有大规模突击")
+	var cont: Dictionary = cont_raw
+	if not bool(cont.get("announced", false)) or not bool(cont.get("forcePlaced", false)):
+		return Result.failure("crimea:massive-assault-not-ready", "塔曼兵力尚未放置")
+	if int(cont.get("massiveAssaultTurn", 0)) > 0:
+		return Result.failure("crimea:massive-assault-used", "本剧本大规模突击已宣布")
+	StandardPhaseState.sync_cursor(state)
+	var cursor: Dictionary = state.cursor
+	var phase := str(cursor.get("phase", ""))
+	var phasing := str(cursor.get("phasing", ""))
+	var ms: Dictionary = cfg.get("massive_assault", {}) if cfg.get("massive_assault") is Dictionary else {}
+	var need_side := str(ms.get("side", "soviet"))
+	var need_phase := str(ms.get("phase", Phase.MOVEMENT))
+	if side != need_side or phasing != need_side or phase != need_phase:
+		return Result.failure("crimea:massive-assault-window", "大规模突击只能在苏军移动阶段宣布")
+	if int(state.get("turn", 1)) < int(cont.get("tamanTurn", 0)):
+		return Result.failure("crimea:massive-assault-not-ready", "塔曼兵力尚未到达")
+	cont["massiveAssaultTurn"] = int(state.get("turn", 1))
+	state["continuation"] = cont
+	return Result.success(state)
+
+
+static func _continuation_skips_reaction(state: Dictionary, side: String) -> bool:
+	if side != "soviet":
+		return false
+	var cont := _continuation_state(state)
+	var massive := int(cont.get("massiveAssaultTurn", 0))
+	if massive <= 0 or massive != int(state.get("turn", 0)):
+		return false
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	return str(cursor.get("phase", "")) == Phase.SUPPLY \
+		and str(cursor.get("phasing", "")) == "soviet"
+
+
+static func _continuation_ref_alive(state: Dictionary, ref: String) -> bool:
+	var units: Variant = state.get("units", {})
+	if units is Dictionary:
+		for raw_id: Variant in (units as Dictionary):
+			var raw_unit: Variant = (units as Dictionary)[raw_id]
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			if str(unit.get("side", "")) != "soviet" or str(unit.get("ref", "")) != ref:
+				continue
+			if not unit.has("steps") or int(unit.get("steps", 1)) > 0:
+				return true
+	var offmap: Variant = state.get("offMap", {})
+	if offmap is Dictionary:
+		for raw_box: Variant in (offmap as Dictionary):
+			var list: Variant = (offmap as Dictionary)[raw_box]
+			if not list is Array:
+				continue
+			for raw_item: Variant in (list as Array):
+				if raw_item is Dictionary and str((raw_item as Dictionary).get("ref", "")) == ref:
+					return true
+	var pending: Variant = state.get("pendingPlacements", {})
+	if pending is Dictionary:
+		for raw_id: Variant in (pending as Dictionary):
+			var raw_item: Variant = (pending as Dictionary)[raw_id]
+			if raw_item is Dictionary and str((raw_item as Dictionary).get("ref", "")) == ref:
+				return true
+	return false
+
+
+static func _continuation_ref_dead(state: Dictionary, ref: String) -> bool:
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		for raw_item: Variant in (dead as Array):
+			if raw_item is Dictionary and str((raw_item as Dictionary).get("ref", "")) == ref:
+				return true
+			if raw_item is String and str(raw_item) == ref:
+				return true
+	elif dead is Dictionary:
+		for raw_key: Variant in (dead as Dictionary):
+			var raw_item: Variant = (dead as Dictionary)[raw_key]
+			if raw_item is Dictionary and str((raw_item as Dictionary).get("ref", "")) == ref:
+				return true
+			if str(raw_key) == ref:
+				return true
+	return false
+
+
+static func _continuation_airbase(state: Dictionary, scenario_id: String, hex: String, level: int) -> void:
+	var opening: Dictionary = state.get("openingAirbases", {}) \
+		if state.get("openingAirbases") is Dictionary else {}
+	var previous: Variant = opening.get(hex, null)
+	var current_level := maxi(1, int((previous as Dictionary).get("level", 1))) \
+		if previous is Dictionary else 0
+	if current_level < level:
+		opening[hex] = {"side": "soviet", "level": level}
+		state["openingAirbases"] = opening
+	var bases: Array = state.get("airBases", []) if state.get("airBases") is Array else []
+	var found := false
+	for raw_base: Variant in bases:
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if MapData.normalize_hex(str(base.get("hex", ""))) != hex:
+			continue
+		found = true
+		base["side"] = "soviet"
+		if int(base.get("level", 1)) < level:
+			base["level"] = level
+		break
+	if not found:
+		bases.append({"hex": hex, "side": "soviet", "level": level})
+		bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.hex) < str(b.hex))
+	state["airBases"] = bases
+	var markers: Array = state.get("markers", []) if state.get("markers") is Array else []
+	var marker_id := "%s:continuation-base:%s" % [scenario_id, hex]
+	for raw_marker: Variant in markers:
+		if raw_marker is Dictionary and str((raw_marker as Dictionary).get("id", "")) == marker_id:
+			return
+	markers.append({"id": marker_id, "group": "markers", "side": "soviet",
+		"ref": "Airbase Strength %d" % level, "hex": hex,
+		"location": {"kind": "hex", "hex": hex}, "count": 1})
+	state["markers"] = markers
+
+
+## 续玩塔曼兵力到达时的苏军空军基地容量池：不要求当前补给追溯（F48.08 为新建基地），
+## 但必须是苏军控制（control 未记或记为 soviet）的苏军基地。
+static func _continuation_air_pool(state: Dictionary) -> Dictionary:
+	var control: Variant = state.get("control", {})
+	var bases: Array = []
+	for raw_base: Variant in _airbase_records(state):
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("side", "")) != "soviet":
+			continue
+		var hex := MapData.normalize_hex(str(base.get("hex", "")))
+		if hex.is_empty():
+			continue
+		if control is Dictionary:
+			var owner := str((control as Dictionary).get(hex, ""))
+			if not owner.is_empty() and owner != "soviet":
+				continue
+		bases.append({"hex": hex,
+			"limit": Airbase.active_stack_limit(int(base.get("level", 1)), bool(base.get("airstrip", false)))})
+	if bases.is_empty():
+		return {}
+	var used := {}
+	for raw_plane: Variant in (state.get("aircraft", {}) as Dictionary).values():
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if str(plane.get("side", "")) != "soviet" or not bool(plane.get("active", true)):
+			continue
+		var hex := MapData.normalize_hex(str(plane.get("hex", "")))
+		if not hex.is_empty():
+			used[hex] = int(used.get(hex, 0)) + 1
+	return {"bases": bases, "used": used}
+
+
+static func _continuation_air_assignments(state: Dictionary, action: Dictionary, count: int) -> Dictionary:
+	var pool := _continuation_air_pool(state)
+	if pool.is_empty():
+		return Result.failure("crimea:continuation-airbase", "没有可用苏军空军基地")
+	var bases: Array = pool.bases
+	var used: Dictionary = (pool.used as Dictionary).duplicate()
+	var requested := MapData.normalize_hex(str(action.get("airHex", "")).strip_edges())
+	if not requested.is_empty():
+		var target: Dictionary = {}
+		for raw_base: Variant in bases:
+			if str((raw_base as Dictionary).hex) == requested:
+				target = raw_base
+				break
+		if target.is_empty():
+			return Result.failure("crimea:continuation-airbase", "指定格不是可用苏军空军基地")
+		if int(used.get(requested, 0)) + count > int(target.limit):
+			return Result.failure("crimea:continuation-air-stack", "该空军基地的活跃飞机容量不足")
+		var explicit: Array = []
+		for _index in count:
+			explicit.append(requested)
+		return Result.success(explicit)
+	bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.limit) != int(b.limit):
+			return int(a.limit) > int(b.limit)
+		return str(a.hex) < str(b.hex))
+	var assignments: Array = []
+	for _index in count:
+		var picked := ""
+		for raw_base: Variant in bases:
+			var base: Dictionary = raw_base
+			var hex := str(base.hex)
+			if int(used.get(hex, 0)) < int(base.limit):
+				picked = hex
+				break
+		if picked.is_empty():
+			return Result.failure("crimea:continuation-air-stack", "苏军空军基地没有足够活跃容量")
+		used[picked] = int(used.get(picked, 0)) + 1
+		assignments.append(picked)
+	return Result.success(assignments)
+
+
+static func _continuation_wagon_hex_ok(state: Dictionary, game: Dictionary, hex: String) -> bool:
+	if hex.is_empty():
+		return false
+	var cell := MapData.hex_at(game.map, hex)
+	if not cell.get("on_map", false) or int(cell.get("col", 0)) < 48:
+		return false
+	if str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait"]:
+		return false
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		var owner := str((control as Dictionary).get(hex, ""))
+		if not owner.is_empty() and owner != "soviet":
+			return false
+	for raw_piece: Variant in (state.get("units", {}) as Dictionary).values():
+		if raw_piece is Dictionary \
+				and str((raw_piece as Dictionary).get("hex", "")) == hex \
+				and str((raw_piece as Dictionary).get("side", "")) != "soviet":
+			return false
+	return true
+
+
+static func _place_continuation_force(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	var cfg := _continuation_config(game)
+	if cfg.is_empty():
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	if side != "soviet":
+		return Result.failure("crimea:continuation-force-side", "塔曼兵力只能由苏军在增援阶段放置")
+	StandardPhaseState.sync_cursor(state)
+	var cursor: Dictionary = state.cursor
+	if str(cursor.get("phasing", "")) != "soviet" or str(cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:continuation-force-phase", "塔曼兵力只能在本方增援阶段放置")
+	var cont_raw: Variant = state.get("continuation", {})
+	if not cont_raw is Dictionary:
+		return Result.failure("crimea:continuation-unavailable", "本剧本没有可选续玩")
+	var cont: Dictionary = (cont_raw as Dictionary).duplicate(true)
+	if not bool(cont.get("announced", false)):
+		return Result.failure("crimea:continuation-not-announced", "续玩尚未宣布")
+	if bool(cont.get("forcePlaced", false)):
+		return Result.failure("crimea:continuation-force-placed", "塔曼兵力已放置")
+	var turn := int(state.get("turn", 1))
+	var taman_turn := int(cont.get("tamanTurn", 0))
+	if taman_turn <= 0 or turn < taman_turn:
+		return Result.failure("crimea:continuation-force-early", "塔曼兵力尚未到达")
+	var force: Dictionary = cfg.get("force", {}) if cfg.get("force") is Dictionary else {}
+	var ground_specs: Array = force.get("ground", []) if force.get("ground") is Array else []
+	if ground_specs.is_empty():
+		return Result.failure("crimea:continuation-data", "续玩兵力配置缺失")
+	var next := state.duplicate(true)
+	var scenario_id := str(state.get("scenarioId", ""))
+	var log: Array = []
+	var placed_ground := 0
+	var placed_aircraft := 0
+	var placed_wagons := 0
+	var airbase_spec: Dictionary = force.get("airbase", {}) if force.get("airbase") is Dictionary else {}
+	var base_hex := MapData.normalize_hex(str(airbase_spec.get("hex", "48.08")))
+	if base_hex.is_empty() or not MapData.hex_at(game.map, base_hex).get("on_map", false):
+		return Result.failure("crimea:continuation-data", "续玩空军基地格非法")
+	_continuation_airbase(next, scenario_id, base_hex, maxi(1, int(airbase_spec.get("level", 2))))
+	next["continuation"] = cont
+	## 地面：5.2 初设 F48.08 及其以东与 Novorossiysk Box 的苏军单位。已在场同 ref 跳过，阵亡不复活。
+	for raw_spec: Variant in ground_specs:
+		if not raw_spec is Dictionary:
+			return Result.failure("crimea:continuation-data", "续玩兵力条目非法")
+		var spec: Dictionary = raw_spec
+		var ref := str(spec.get("ref", ""))
+		if ref.is_empty():
+			return Result.failure("crimea:continuation-data", "续玩兵力缺少单位名")
+		var hex := MapData.normalize_hex(str(spec.get("hex", "")))
+		var box := str(spec.get("box", ""))
+		var dest := ""
+		if not hex.is_empty():
+			if not MapData.hex_at(game.map, hex).get("on_map", false):
+				return Result.failure("crimea:continuation-data", "续玩兵力落点非法：%s" % ref)
+			dest = "hex:" + hex
+		elif not box.is_empty():
+			if OdessaBox.novorossiysk_box() != box:
+				return Result.failure("crimea:continuation-data", "续玩兵力盒非法：%s" % ref)
+			dest = "box:" + box
+		else:
+			return Result.failure("crimea:continuation-data", "续玩兵力缺少落点：%s" % ref)
+		if _continuation_ref_alive(next, ref):
+			log.append({"ref": ref, "status": "already-in-play", "destination": dest})
+			continue
+		if _continuation_ref_dead(next, ref):
+			log.append({"ref": ref, "status": "not-in-play", "destination": dest})
+			continue
+		var unit_id := _unit_id_by_name(game, ref)
+		if unit_id.is_empty():
+			return Result.failure("crimea:continuation-data", "续玩兵力缺少单位定义：%s" % ref)
+		var profile := _unit_profile_by_id(game, unit_id)
+		if profile.is_empty():
+			return Result.failure("crimea:continuation-data", "续玩兵力缺少档案：%s" % ref)
+		var destination := {"kind": "hex", "hex": hex} if not hex.is_empty() \
+			else {"kind": "box", "box": box}
+		var spawned := _spawn_arrival_ground(next, game, "soviet", {"ref": ref}, unit_id, ref,
+			profile, destination, {})
+		spawned["continuationForce"] = true
+		placed_ground += 1
+		log.append({"ref": ref, "status": "placed", "destination": dest})
+	## 飞机：I.16/Yak.1/MiG.3/TB.3/Li.2/Po.2 各 1 架，Active 落任意苏军空军基地（容量内）。
+	var aircraft_refs: Array = force.get("aircraft", []) if force.get("aircraft") is Array else []
+	if not aircraft_refs.is_empty():
+		var assigned := _continuation_air_assignments(next, action, aircraft_refs.size())
+		if not assigned.ok:
+			return assigned
+		var aircraft: Dictionary = next.get("aircraft", {}) if next.get("aircraft") is Dictionary else {}
+		for index in aircraft_refs.size():
+			var ref := str(aircraft_refs[index])
+			var unit_id := _unit_id_by_name(game, ref)
+			if unit_id.is_empty() or _unit_profile_by_id(game, unit_id).is_empty():
+				return Result.failure("crimea:continuation-data", "续玩飞机缺少定义：%s" % ref)
+			var plane := _arrival_piece(next, "soviet", {"ref": ref}, unit_id, ref, {})
+			var at_hex := str(assigned.value[index])
+			plane["hex"] = at_hex
+			plane["active"] = true
+			plane["location"] = {"kind": "hex", "hex": at_hex}
+			plane["continuationForce"] = true
+			aircraft[str(plane.id)] = plane
+			placed_aircraft += 1
+			log.append({"ref": ref, "status": "placed", "destination": "airbase:" + at_hex})
+		next["aircraft"] = aircraft
+	## Wagon points：2 Wagon points 放 Taman Peninsula / Novorossiysk Box 任意处。
+	var wagons_spec: Dictionary = force.get("wagons", {}) if force.get("wagons") is Dictionary else {}
+	var wagon_ref := str(wagons_spec.get("ref", "Sov Wagon"))
+	var wagon_count := maxi(0, int(wagons_spec.get("count", 0)))
+	if wagon_count > 0:
+		var wagon_box := str(action.get("wagonBox", "")).strip_edges().to_lower()
+		var wagon_hex := MapData.normalize_hex(str(action.get("wagonHex", "")).strip_edges())
+		if wagon_box != "" and wagon_hex != "":
+			return Result.failure("crimea:continuation-wagon", "Wagon 落点只能二选一：塔曼半岛格或 Novorossiysk Box")
+		if wagon_box in ["novorossiysk", "novorossiysk box", "novorossiysk_box"]:
+			wagon_box = OdessaBox.novorossiysk_box()
+		elif wagon_box != "":
+			return Result.failure("crimea:continuation-wagon", "Wagon 只能放入 Novorossiysk Box 或塔曼半岛格")
+		if wagon_hex.is_empty() and wagon_box.is_empty():
+			wagon_hex = MapData.normalize_hex(str(wagons_spec.get("defaultHex", base_hex)))
+		var wagon_dest := {}
+		if not wagon_box.is_empty():
+			wagon_dest = {"kind": "box", "box": wagon_box}
+		else:
+			if not _continuation_wagon_hex_ok(next, game, wagon_hex):
+				return Result.failure("crimea:continuation-wagon", "Wagon 落点须为塔曼半岛苏控格（无敌军单位）或 Novorossiysk Box")
+			wagon_dest = {"kind": "hex", "hex": wagon_hex}
+		var wagon_id := _unit_id_by_name(game, wagon_ref)
+		if wagon_id.is_empty() or _unit_profile_by_id(game, wagon_id).is_empty():
+			return Result.failure("crimea:continuation-data", "续玩 Wagon 缺少定义：%s" % wagon_ref)
+		for _index in wagon_count:
+			var piece := _spawn_arrival_ground(next, game, "soviet", {"ref": wagon_ref}, wagon_id,
+				wagon_ref, _unit_profile_by_id(game, wagon_id), wagon_dest, {})
+			piece["continuationForce"] = true
+			placed_wagons += 1
+		log.append({"ref": wagon_ref, "status": "placed", "destination":
+			"box:" + wagon_box if not wagon_box.is_empty() else "hex:" + wagon_hex,
+			"count": wagon_count})
+	## Reserve Marker +1（账本：投影补给箱计数 +1）；Amphibious Landing marker 入 Ready box。
+	cont["reserveAdded"] = int(force.get("reserve_markers", 0)) > 0
+	var amphib: Dictionary = force.get("amphibious_marker", {}) if force.get("amphibious_marker") is Dictionary else {}
+	if not amphib.is_empty():
+		var beachhead: Variant = next.get("beachhead", {})
+		if not beachhead is Dictionary or (beachhead as Dictionary).is_empty() \
+				or str((beachhead as Dictionary).get("status", "")) == "":
+			next["beachhead"] = {"side": "soviet", "status": str(amphib.get("status", "ready")),
+				"hex": "", "placedTurn": 0, "removedTurn": 0,
+				"ref": str(amphib.get("ref", "Amphib Assault Planning"))}
+	cont["forcePlaced"] = true
+	cont["forcePlacedTurn"] = turn
+	cont["placementLog"] = log
+	cont["placedGroundCount"] = placed_ground
+	cont["placedAircraftCount"] = placed_aircraft
+	cont["placedWagons"] = placed_wagons
+	next["continuation"] = cont
 	_commit_state(state, next)
 	return Result.success(state)
