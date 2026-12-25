@@ -9,6 +9,8 @@ const Setup := preload("res://scripts/session/linked_campaigns.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const CrimeaOpening := preload("res://works/crimea/runtime/opening.gd")
+const JanuaryCampaign := preload("res://works/linked-campaigns/runtime/january_campaign.gd")
+const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -21,6 +23,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
 	_crimea_06_contract(crimea.value, expect)
+	_crimea_06_runtime(crimea.value, expect)
 	_air_missions(tfb.value.compiled, "tfb", expect)
 	_air_missions(crimea.value.compiled, "crimea", expect)
 	expect.call(not Setup.prepare("tfb-crimea", "january", 0).ok, "未经规则支持的联动拒绝装配")
@@ -171,6 +174,279 @@ static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:
 		expect.call(str(entry.get("status", "")) == "locked" and str(entry.get("entry", "")) == ""
 			and str(entry.get("scene", "")) == "",
 			"06 在作品目录保持锁定且不配置独立入口")
+
+
+static func _crimea_06_runtime(state: Dictionary, expect: Callable) -> void:
+	var weather_cb := func(s: Dictionary, d: String) -> Dictionary:
+		return Setup.next_weather(s, d)
+	var built := JanuaryCampaign.build(state)
+	expect.call(built.ok, "06 可由 1 月联动设置装配联动回合状态")
+	if not built.ok:
+		return
+	var game: Dictionary = built.value
+	expect.call(game.campaignId == "ttw-crimea/january" and game.scenarioId == "06-sword-of-damocles"
+		and game.turn == 1 and game.date == "1944-01-26" and game.activeSide == "soviet"
+		and game.firstSide == "soviet" and game.secondSide == "axis",
+		"06 首回合从 1944-01-26 开始且苏方先手")
+	expect.call(game.units.size() == 1068 and game.aircraft.size() + game.airPool.size() == 120
+		and game.markers.size() + game.markerPool.size() == 257,
+		"06 合并初设装配 1,068 地面 / 120 飞机 / 257 标记条目")
+	expect.call((game.airPool as Array).size() == 117 and game.aircraft.size() == 3
+		and game.airPool[0].placement == "any_airbase",
+		"06 空军 117 架进任意基地池、3 架落 D8.09")
+	expect.call(game.airBases.size() == 86 and game.hedgehogs.size() == 39 and game.railheads.size() == 13
+		and game.railheadMarkers.size() == 10 and game.supplyPoints.size() == 51,
+		"06 初设空军基地、环形工事、铁路端点与补给点按盘面标记归集")
+	expect.call(game.reserveMarkers.soviet == 15 and game.reserveMarkers.axis == 10
+		and game.markerHoldings.has("Amphib Assault Planning")
+		and game.markerHoldings.has("Coastal Arty Ready")
+		and game.holdings.beachhead == "deployed",
+		"06 预备队标记计数、两栖/炮击准备与滩头标记状态齐备")
+	var rail_printed: Array = []
+	for raw: Variant in game.railheads:
+		rail_printed.append(str((raw as Dictionary).printed))
+	expect.call("F13.29" in rail_printed and "F27.25" in rail_printed and "F48.08" in rail_printed,
+		"06 三个苏军铁路端点落在 F13.29 / F27.25 / F48.08")
+	expect.call(game.caps.crimeaRailCapT == 2.0 and game.caps.tamanRailCapSP == 2.0
+		and game.caps.sovietSeaCapSP == 3.0 and game.caps.axisRailCapSP == 2.0
+		and game.caps.axisSeaCapSP == 1.0 and game.caps.sevastopolPortDamage == 4,
+		"06 双方铁路/海运容量与塞瓦斯托波尔 4 点港口损伤按 Playbook 落账")
+	expect.call(game.fronts.fourthUkrainian.posture == "regrouping"
+		and game.fronts.coastal.posture == "offensive" and int(game.fronts.coastal.offensiveTurn) == 1,
+		"06 开局第四乌克兰方面军 Regrouping、滨海方面军首回合 Offensive")
+	expect.call(game.unitsByRef["Sov 116 UR Bde"].size() == 1
+		and game.unitsByRef["Sov 1 Gd UR Fld Engr Bde"].size() == 1
+		and game.unitsByRef["Sov 78 UR MG Bde"].size() == 1,
+		"06 三个 UR 旅及随行工兵/机枪旅均在合并初设中")
+	expect.call(game.turnArrivals.date == state.date
+		and (game.turnArrivals.blocks as Array).size() == (state.openingData.arrivalsByDate[state.date] as Array).size()
+		and int(game.turnArrivals.entries) == 15,
+		"06 首回合到达块按 1 月 26 日增援表挂入待办队列")
+	expect.call(game.victoryInputs.thirdWinterVp == 2 and int(game.victory.vp) == 2
+		and str(game.victory.winner) == "" and not game.over,
+		"06 开局沿用第三冬 5.0 起始净分 2 VP")
+	var sevastopol: Array = [Map.to_world(game.board, "crimea", "F10.03"),
+		Map.to_world(game.board, "crimea", "F10.04")]
+	expect.call(str(sevastopol[0]) != "" and str(sevastopol[1]) != "" and sevastopol[0] != sevastopol[1]
+		and JanuaryCampaign.sevastopol_control_count(game, {sevastopol[0]: "soviet", sevastopol[1]: "soviet"}) == 2
+		and JanuaryCampaign.sevastopol_control_count(game, {sevastopol[0]: "soviet"}) == 1,
+		"06 塞瓦斯托波尔两个城市格可由盘面控制制折算")
+	expect.call(not JanuaryCampaign.roll_allowed(game, "supply")
+		and not JanuaryCampaign.roll_allowed(game, "replacement")
+		and not Sword.first_turn_roll_allowed(1, "supply") and Sword.first_turn_roll_allowed(2, "supply"),
+		"06 双方首回合不得掷补给/补员表，第二回合放行")
+	expect.call(game.urStacks.size() == 3
+		and game.urStacks["Sov 116 UR Bde"].placed and game.urStacks["Sov 1 Gd UR Bde"].placed
+		and game.urStacks["Sov 78 UR Bde"].placed and not game.urStacks["Sov 78 UR Bde"].destroyed,
+		"06 三个 UR 堆叠初设即带随行两旅落盘")
+	var defend := JanuaryCampaign.ur_stack_defense(game, "Sov 116 UR Bde",
+		{"traceViaArmyHqInCommandRange": true, "localHedgehog": 0})
+	expect.call(defend.ok and int(defend.value.defenseArDrm) == 1
+		and int(defend.value.hedgehogLevel) == 1 and int(defend.value.combatRollDrm) == -1
+		and int(defend.value.surpriseDrm) == -1,
+		"06 轴心攻击 UR 堆叠同时吃 Regrouping +1 AR 与固有 Level-1 Hedgehog")
+	var stacked := JanuaryCampaign.ur_stack_defense(game, "Sov 116 UR Bde",
+		{"traceViaArmyHqInCommandRange": false, "localHedgehog": 2})
+	expect.call(stacked.ok and int(stacked.value.defenseArDrm) == 0
+		and int(stacked.value.hedgehogLevel) == 2 and int(stacked.value.combatRollDrm) == -2,
+		"06 无 Regrouping 指挥追溯只享环形工事且总级封顶 2")
+	var support := Sword.auxiliary_support({"frontPosture": "regrouping", "inFrontBoundary": true,
+		"stationaryTurns": 1, "alreadyPlaced": false, "movedThisTurn": false})
+	var support_remove := Sword.auxiliary_support({"frontPosture": "regrouping", "inFrontBoundary": true,
+		"stationaryTurns": 2, "alreadyPlaced": true, "movedThisTurn": true})
+	var support_off := Sword.auxiliary_support({"frontPosture": "offensive", "inFrontBoundary": true,
+		"stationaryTurns": 2, "alreadyPlaced": true, "movedThisTurn": false})
+	var support_out := Sword.auxiliary_support({"frontPosture": "regrouping", "inFrontBoundary": false,
+		"stationaryTurns": 2, "alreadyPlaced": false, "movedThisTurn": false})
+	expect.call(bool(support.place) and not bool(support.remove)
+		and bool(support_remove.remove) and bool(support_off.remove) and not bool(support_out.eligible),
+		"06 UR 随行旅按方面军姿态/边界/静止一回合放置，移动或转攻势即移除")
+	var order := Sword.loss_order(["Sov 116 UR Bde", "Sov 116 UR Fld Engr Bde", "Sov 116 UR MG Bde"])
+	expect.call(order == ["Sov 116 UR Fld Engr Bde", "Sov 116 UR MG Bde", "Sov 116 UR Bde"],
+		"06 UR 堆叠步损顺序先随行旅、UR 旅最后消灭")
+	var breakout := Sword.breakout_returns(3, ["Sov 116 UR Fld Engr Bde", "Sov 116 UR MG Bde"], [2, 6])
+	expect.call(breakout.ok and int(breakout.value.returns[0].turn) == 5
+		and int(breakout.value.returns[1].turn) == 9
+		and not Sword.breakout_returns(3, ["a", "b"], [0, 4]).ok
+		and not Sword.breakout_returns(3, ["a", "b"], [2]).ok,
+		"06 被消灭 UR 堆叠的两个随行旅各按 1d6 放到未来回合轨")
+	var moved := JanuaryCampaign.move_ur_brigade(game, "Sov 116 UR Bde", true)
+	expect.call(moved.ok and (moved.value.removed as Array).size() == 2
+		and not game.urStacks["Sov 116 UR Bde"].placed
+		and str(game.units[game.urStacks["Sov 116 UR Bde"].auxUnitIds[0]].hex) == "",
+		"06 UR 旅移动即移除同格工兵/机枪旅")
+	var offensive := JanuaryCampaign.set_fourth_ukrainian_posture(game, "offensive")
+	expect.call(offensive.ok and (offensive.value.removed as Array).size() == 4
+		and not game.urStacks["Sov 1 Gd UR Bde"].placed and not game.urStacks["Sov 78 UR Bde"].placed,
+		"06 第四乌克兰方面军转 Offensive 即移除其余 UR 随行旅")
+	var no_regroup := JanuaryCampaign.ur_stack_defense(game, "Sov 78 UR Bde",
+		{"traceViaArmyHqInCommandRange": true, "localHedgehog": 0})
+	expect.call(no_regroup.ok and int(no_regroup.value.defenseArDrm) == 0
+		and int(no_regroup.value.hedgehogLevel) == 0,
+		"06 转攻势并移除随行旅后 UR 堆叠不再享 Regrouping 或固有 Hedgehog")
+	var again_move := JanuaryCampaign.move_ur_brigade(game, "Sov 78 UR Bde", true)
+	expect.call(again_move.ok and (again_move.value.removed as Array).is_empty()
+		and not game.urStacks["Sov 78 UR Bde"].placed,
+		"06 随行旅已移除时再次移动不重复移除")
+	var regroup := JanuaryCampaign.set_fourth_ukrainian_posture(game, "regrouping")
+	expect.call(regroup.ok and not game.urStacks["Sov 1 Gd UR Bde"].placed
+		and int(game.urStacks["Sov 1 Gd UR Bde"].stationaryTurns) == 0,
+		"06 方面军转回 Regrouping 须重新静止一回合才放回随行旅")
+	if regroup.ok:
+		var refreshed := JanuaryCampaign.refresh_ur_support(game)
+		expect.call(not game.urStacks["Sov 116 UR Bde"].placed
+			and game.urStacks["Sov 1 Gd UR Bde"].placed and not game.urStacks["Sov 78 UR Bde"].placed
+			and (refreshed.placed as Array).size() == 1 and (refreshed.removed as Array).is_empty(),
+			"06 姿态转回后静止堆叠补回随行旅，本回合移动过的 UR 旅仍留空")
+
+	# 回合推进：先手→后手→下一回合天气/日期/到达；静止一回合后随行旅回位。
+	var loop := JanuaryCampaign.build(state)
+	if loop.ok:
+		var cur: Dictionary = loop.value
+		JanuaryCampaign.move_ur_brigade(cur, "Sov 78 UR Bde", true)
+		var first_end := JanuaryCampaign.end_player_turn(cur)
+		expect.call(first_end.ok and str(first_end.value.activeSide) == "axis"
+			and int(first_end.value.turn) == 1, "06 苏方回合结束后轮到轴心方且回合号不变")
+		var weather_out := JanuaryCampaign.end_player_turn(cur, weather_cb)
+		expect.call(weather_out.ok and int(weather_out.value.turn) == 2
+			and str(weather_out.value.date) == "1944-01-29"
+			and str(weather_out.value.activeSide) == "soviet"
+			and not (weather_out.value.weatherRolls as Array).is_empty()
+			and weather_out.value.weatherByGroup.has("third-winter")
+			and weather_out.value.weatherByGroup.has("crimea"),
+			"06 整回合结束调用天气推进并进入 1944-01-29")
+		if weather_out.ok:
+			cur = weather_out.value
+			expect.call((cur.turnArrivals.blocks as Array).size()
+				== (state.openingData.arrivalsByDate["1944-01-29"] as Array).size()
+				and int(cur.turnArrivals.entries) > 0,
+				"06 第二回合到达块按 1 月 29 日表进入待办队列")
+			expect.call(not cur.urStacks["Sov 78 UR Bde"].placed
+				and int(cur.urStacks["Sov 78 UR Bde"].stationaryTurns) == 0,
+				"06 移动过的 UR 旅在下一个整回合结束时仍不补回随行旅")
+			JanuaryCampaign.end_player_turn(cur)
+			var second_out := JanuaryCampaign.end_player_turn(cur, weather_cb)
+			expect.call(second_out.ok and int(second_out.value.turn) == 3
+				and second_out.value.urStacks["Sov 78 UR Bde"].placed
+				and int(second_out.value.urStacks["Sov 78 UR Bde"].stationaryTurns) == 1
+				and str(second_out.value.activeSide) == "soviet",
+				"06 UR 旅在 Regrouping 边界内静止一回合后随行两旅回到其所在格")
+			cur = second_out.value if second_out.ok else cur
+			expect.call(JanuaryCampaign.roll_allowed(cur, "supply")
+				and JanuaryCampaign.roll_allowed(cur, "replacement"),
+				"06 第二回合起补给/补员掷骰放行")
+			var aux_hex := str(cur.units[cur.urStacks["Sov 78 UR Bde"].auxUnitIds[1]].hex)
+			expect.call(aux_hex == str(cur.units[cur.urStacks["Sov 78 UR Bde"].urUnitId].hex),
+				"06 回位的随行旅落点与 UR 旅同格")
+		var no_cb := JanuaryCampaign.build(state)
+		if no_cb.ok:
+			var g: Dictionary = no_cb.value
+			JanuaryCampaign.end_player_turn(g)
+			var missing := JanuaryCampaign.end_player_turn(g)
+			expect.call(not missing.ok and str(missing.get("errorCode", "")) == "link:06-weather-callback",
+				"06 缺天气推进回调时拒绝无天气进入下一回合")
+
+	# UR 旅被消灭：随行旅按突围返回骰排入未来回合轨并在到期回合进入 dueReturns。
+	var dead := JanuaryCampaign.build(state)
+	if dead.ok:
+		var g: Dictionary = dead.value
+		var bad := JanuaryCampaign.destroy_ur_stack(g, "Sov 78 UR Bde", [0, 4])
+		expect.call(not bad.ok and not g.urStacks["Sov 78 UR Bde"].destroyed
+			and (g.scheduledReturns as Dictionary).is_empty(),
+			"06 UR 消灭返回骰越界拒绝且不改写回合轨")
+		var destroyed := JanuaryCampaign.destroy_ur_stack(g, "Sov 78 UR Bde", [2, 4])
+		expect.call(destroyed.ok and g.urStacks["Sov 78 UR Bde"].destroyed
+			and bool(g.units[g.urStacks["Sov 78 UR Bde"].urUnitId].eliminated)
+			and (destroyed.value.returns as Array).size() == 2
+			and int(destroyed.value.returns[0].turn) == 3
+			and int(destroyed.value.returns[1].turn) == 5,
+			"06 UR 旅被消灭后工兵/机枪旅按骰点 2、4 排到第 3、5 回合")
+		expect.call(not JanuaryCampaign.destroy_ur_stack(g, "Sov 78 UR Bde", [1, 1]).ok,
+			"06 已消灭的 UR 旅不可重复触发突围返回")
+		var step := 0
+		while step < 4 and not bool(g.over):
+			var adv := JanuaryCampaign.end_player_turn(g, weather_cb)
+			if not adv.ok:
+				break
+			g = adv.value
+			step += 1
+		expect.call(int(g.turn) == 3 and (g.dueReturns as Array).size() == 1
+			and str(g.dueReturns[0].ref) == "Sov 78 UR Fld Engr Bde"
+			and int(g.dueReturns[0].dueTurn) == 3,
+			"06 第 3 回合到期时工兵旅进入回场队列")
+		while step < 8 and not bool(g.over):
+			var adv2 := JanuaryCampaign.end_player_turn(g, weather_cb)
+			if not adv2.ok:
+				break
+			g = adv2.value
+			step += 1
+		expect.call(int(g.turn) == 5 and (g.dueReturns as Array).size() == 1
+			and str(g.dueReturns[0].ref) == "Sov 78 UR MG Bde"
+			and (g.pendingReturns as Array).size() == 2,
+			"06 第 5 回合到期时机枪旅进入回场队列且此前到期单位保留在待回场台账")
+
+	# 终局与突然死亡：全 27 回合确定性推进。
+	var terminal: Dictionary = state.openingData.objectives.terminal
+	var draw_score := Sword.victory_outcome(10, 0, terminal, 27, false)
+	var soviet_score := Sword.victory_outcome(10, 2, terminal, 27, false)
+	var pending := Sword.victory_outcome(10, 0, terminal, 10, false)
+	expect.call(str(draw_score.winner) == "draw" and str(soviet_score.winner) == "soviet"
+		and int(soviet_score.vp) == 12 and int(soviet_score.sevastopolVP) == 2
+		and str(pending.winner) == "" and str(pending.reason) == "pending",
+		"06 塞瓦斯托波尔双格 +2 VP 落到 27 回合终局三档")
+	var full := JanuaryCampaign.build(state)
+	if full.ok:
+		var g: Dictionary = full.value
+		var set_vi := JanuaryCampaign.set_victory_inputs(g, 10, 2)
+		expect.call(set_vi.ok and int(set_vi.value.vp) == 12 and not g.over,
+			"06 终局前只记 VP 输入，不提前锁死胜负")
+		var calls := 0
+		var failed := false
+		while not bool(g.over) and calls < 60:
+			var adv := JanuaryCampaign.end_player_turn(g, weather_cb)
+			if not adv.ok:
+				failed = true
+				break
+			g = adv.value
+			calls += 1
+		expect.call(not failed and calls == 54 and bool(g.over)
+			and int(g.turn) == 27 and str(g.date) == "1944-04-26"
+			and str(g.outcome.winner) == "soviet" and int(g.outcome.vp) == 12
+			and str(g.outcome.reason) == "final" and (g.weatherRolls as Array).size() >= 2,
+			"06 从 1944-01-26 完整推进 27 回合（54 个玩家回合）到 1944-04-26 苏军 12 VP 胜")
+		expect.call((g.turnArrivals.blocks as Array).size()
+			== (state.openingData.arrivalsByDate["1944-04-26"] as Array).size(),
+			"06 终局回合仍按 4 月 26 日到达表挂入待办队列")
+		var over := JanuaryCampaign.end_player_turn(g, weather_cb)
+		expect.call(not over.ok and str(over.get("errorCode", "")) == "link:06-over",
+			"06 终局后不可继续推进回合")
+	var axis_auto := JanuaryCampaign.build(state)
+	if axis_auto.ok:
+		var g: Dictionary = axis_auto.value
+		var auto := JanuaryCampaign.set_victory_inputs(g, -4, 0)
+		expect.call(auto.ok and bool(g.over) and str(g.outcome.winner) == "axis"
+			and str(g.outcome.reason) == "auto" and int(g.outcome.vp) == -4,
+			"06 净分 -4 触发第三冬 5.0b 轴心突然死亡")
+	var soviet_auto := JanuaryCampaign.build(state)
+	if soviet_auto.ok:
+		var g: Dictionary = soviet_auto.value
+		var auto := JanuaryCampaign.set_victory_inputs(g, 16, 0)
+		expect.call(auto.ok and bool(g.over) and str(g.outcome.winner) == "soviet"
+			and str(g.outcome.reason) == "auto" and int(g.outcome.vp) == 16,
+			"06 净分 16 触发第三冬 5.0b 苏军突然死亡")
+		var invalid := JanuaryCampaign.set_victory_inputs(g, 10, 3)
+		expect.call(not invalid.ok and int(g.victoryInputs.sevastopolHexes) == 0,
+			"06 塞瓦斯托波尔控制格非法输入不改写胜负状态")
+		var post_over := JanuaryCampaign.set_victory_inputs(g, 10, 0)
+		expect.call(not post_over.ok and str(post_over.get("errorCode", "")) == "link:06-over"
+			and bool(g.over) and str(g.outcome.winner) == "soviet" and int(g.outcome.vp) == 16
+			and str(g.victory.winner) == "soviet" and int(g.victory.vp) == 16,
+			"06 终局后合法胜负输入被拒绝且不改写 victory/outcome")
+		var post_final := JanuaryCampaign.finalize_victory(g)
+		expect.call(not post_final.ok and str(post_final.get("errorCode", "")) == "link:06-over"
+			and str(g.outcome.winner) == "soviet" and int(g.outcome.vp) == 16
+			and str(g.victory.winner) == "soviet" and int(g.victory.vp) == 16,
+			"06 终局后 finalize_victory 被拒绝且不改写 victory/outcome")
 
 
 static func _air_missions(compiled: Dictionary, group: String, expect: Callable) -> void:
