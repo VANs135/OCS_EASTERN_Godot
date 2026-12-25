@@ -19,10 +19,11 @@ static func run(ctx: Dictionary) -> void:
 
 static func _registry(expect: Callable, compare: Callable) -> void:
 	var ids: Array = Contract.module_ids()
-	compare.call(ids.size(), 10, "L2 模块数")
+	compare.call(ids.size(), 11, "L2 模块数")
 	compare.call(ids, [
 		"front_posture", "fortification", "replacement", "rail", "logistics",
 		"offmap_air", "weather_victory", "crossing", "reserve_box", "airdrop",
+		"conditional_arrivals",
 	], "L2 模块顺序")
 	for module_id: String in ids:
 		expect.call(Contract.has_module(module_id), "已注册模块 " + module_id)

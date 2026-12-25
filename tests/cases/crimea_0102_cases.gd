@@ -12,6 +12,8 @@ const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const Ports := preload("res://works/crimea/rules/ports.gd")
+const Restricted := preload("res://works/crimea/rules/restricted.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const StandardPhaseState := preload("res://scripts/rules/series/standard_phase_state.gd")
 
@@ -28,6 +30,7 @@ static func run(ctx: Dictionary) -> void:
 	_flow_07_setup_cases(expect)
 	_0507_runtime_cases(expect)
 	_port_and_airbase_cases(expect)
+	_restricted_cases(expect)
 
 
 static func _send(session: RefCounted, action: Dictionary) -> Dictionary:
@@ -739,3 +742,473 @@ static func _port_and_airbase_cases(expect: Callable) -> void:
 			if str((raw_base as Dictionary).get("hex", "")) == "18.08":
 				in_pool = true
 		expect.call(in_pool, "01 攻占且处于追溯补给的 F18.08 进入轴心可用基地池（不再按开局归属过滤）")
+
+
+## 01 5.1 专规（Playbook p1）：Phantom Threat & Group Batov；初设表脚注与 p15–p16 Axis Order of
+## Arrival：22 Inf Div 三枚带 * 单位的逐档释放骰与受击即全部释放。
+static func _restricted_cases(expect: Callable) -> void:
+	var opened := Match.open("01-rite-of-passage", 7)
+	expect.call(opened.ok, "01 可装配（受限单位 Phantom Threat / 22 Inf Div 释放）")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	expect.call(Restricted.has_phantom(game.scenario) and Restricted.batov_turn(game.scenario) == 2 \
+		and Restricted.activation_roll_turn(game.scenario) == 3 \
+		and Restricted.rebuild_active_before(game.scenario) == "1941-10-05",
+		"01 5.1 Phantom Threat 数据就位（Batov 第 2 回合、激活骰第 3 回合、1941-10-05 前重建即激活）")
+	var flow: Dictionary = Restricted.ooa_flow(game.scenario)
+	expect.call(str(flow.get("group", "")) == "22 Inf Div" \
+		and (flow.get("hexes", []) as Array) == ["20.26", "24.26", "27.24"] \
+		and Restricted.ooa_schedule(game.scenario).size() == 6,
+		"01 22 Inf Div 释放口径：F20.26 / F24.26 / F27.24，5–19 Oct 五档释放骰 + 22 Oct 无条件释放")
+	expect.call(Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-05"), 1) \
+		and not Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-05"), 2) \
+		and Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-08"), 2) \
+		and not Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-08"), 3) \
+		and Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-19"), 5) \
+		and not Restricted.row_releases(Restricted.ooa_row(game.scenario, "1941-10-19"), 6) \
+		and Restricted.row_automatic(Restricted.ooa_row(game.scenario, "1941-10-22")),
+		"01 22 Inf Div 释放档：5 Oct = 1；8 Oct = 1–2；19 Oct = 1–5；22 Oct 无条件")
+	expect.call(Restricted.activation_roll_full(1) and not Restricted.activation_roll_full(2) \
+		and not Restricted.activation_roll_full(6),
+		"01 第 3 回合激活骰口径：1 = 满 MA，2–6 = 半 MA")
+
+	## 开局账本：156 Rifle Div 在轴心 ZOC 内即激活；其余苏军地面单位未激活；Wagon 与舰船豁免。
+	var units: Dictionary = state.units
+	var div156 := ""
+	var perekop := ""
+	var wagon_id := ""
+	var ship_id := ""
+	var axis_unit := ""
+	var ooa_ids: Array = []
+	for raw_id: Variant in units:
+		var unit: Dictionary = units[raw_id]
+		var ref := str(unit.get("ref", ""))
+		if ref == "Sov 156 Rifle Div":
+			div156 = str(raw_id)
+		if ref == "Sov 1 Perekop Rgt":
+			perekop = str(raw_id)
+		if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "transport" and wagon_id == "":
+			wagon_id = str(raw_id)
+		if str(unit.get("side", "")) == "soviet" and str(unit.get("kind", "")) == "naval" and ship_id == "":
+			ship_id = str(raw_id)
+		if str(unit.get("side", "")) == "axis" and bool(unit.get("attackCapable", false)) \
+				and unit.get("combat", false) == true and unit.get("outOfSupply", false) != true \
+				and unit.get("disorganized", false) != true and str(unit.get("mode", "combat")) == "combat" \
+				and axis_unit == "":
+			axis_unit = str(raw_id)
+		if Restricted.ooa_unit(unit):
+			ooa_ids.append(str(raw_id))
+	var active_at_open: Dictionary = (state.get("restricted", {}) as Dictionary).get("active", {})
+	expect.call(div156 != "" and active_at_open.has(div156) \
+		and Restricted.is_phantom_active(state, units[div156]) \
+		and not Restricted.is_restricted(game.scenario, state, units[div156]),
+		"01 开局 156 Rifle Div 在轴心 ZOC 内即刻激活")
+	expect.call(perekop != "" and not Restricted.is_phantom_active(state, units[perekop]) \
+		and Restricted.is_restricted(game.scenario, state, units[perekop]),
+		"01 开局其余苏军地面单位未激活，受 Phantom Threat 约束")
+	expect.call(wagon_id != "" and not Restricted.phantom_unit(units[wagon_id]) \
+		and ship_id != "" and not Restricted.phantom_unit(units[ship_id]),
+		"01 Wagon 与舰船不受 Phantom Threat 约束")
+	expect.call(ooa_ids.size() == 3, "01 22 Inf Div 带 * 单位三枚受 Order of Arrival 约束")
+
+	## 未激活苏军地面单位：不得移动、不得攻击/炮击/突袭（Soviet MOVEMENT 第 1 回合）。
+	state["kind"] = "playing"
+	state["turn"] = 1
+	state["date"] = "1941-09-26"
+	state["spent"] = {}
+	state.cursor = Phase.player_turn_start("soviet")
+	state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(state)
+	var p_hex := MapData.normalize_hex(str(units[perekop].get("hex", "")))
+	var p_near: Array = game.map.neighbors.get(p_hex, [])
+	var blocked := Match.apply(state, "soviet",
+		{"type": "move-ground", "unitId": perekop, "target": str(p_near[0])}, game)
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "crimea:restricted-phantom" \
+		and str(state.units[perekop].get("hex", "")) == p_hex,
+		"01 未激活苏军地面单位不得普通移动（crimea:restricted-phantom）")
+	expect.call(str(Match.plan_movement(state, "soviet", perekop, game).get("errorCode", "")) \
+		== "crimea:restricted-phantom", "01 未激活苏军地面单位 plan_movement 同样拒绝")
+	var sov_ctx := Match._standard_context(state, "soviet", game)
+	var idle_stats: Dictionary = sov_ctx.unitStats.call(sov_ctx.state.units[perekop])
+	var active_stats: Dictionary = sov_ctx.unitStats.call(sov_ctx.state.units[div156])
+	expect.call(idle_stats.get("canAttack", true) == false and idle_stats.get("canBarrage", true) == false,
+		"01 未激活苏军地面单位 unitStats 不可攻击也不可炮击")
+	expect.call(bool(active_stats.get("canAttack", false)) == bool(units[div156].get("attackCapable", false)) \
+		and bool(units[div156].get("attackCapable", false)),
+		"01 已激活的 156 Rifle Div 恢复按印刷攻击能力")
+	expect.call(sov_ctx.overrunRefusal.call(sov_ctx.state.units[perekop], str(p_near[0])) == true \
+		and sov_ctx.overrunRefusal.call(sov_ctx.state.units[div156], str(p_near[0])) == false,
+		"01 未激活苏军单位不可参与突袭，已激活单位不受阻")
+
+	## 激活路径 ①：轴心战斗单位相邻投射 ZOC。
+	var zstate: Dictionary = state.duplicate(true)
+	var z_hex := str(p_near[0])
+	zstate.units[axis_unit]["hex"] = z_hex
+	zstate.units[axis_unit]["location"] = {"kind": "hex", "hex": z_hex}
+	expect.call(not Restricted.is_phantom_active(zstate, zstate.units[perekop]),
+		"01 轴心单位未邻接前苏军单位保持未激活")
+	Match._restricted_refresh(zstate, game)
+	expect.call(Restricted.is_phantom_active(zstate, zstate.units[perekop]) \
+		and not Restricted.is_restricted(game.scenario, zstate, zstate.units[perekop]),
+		"01 轴心 ZOC 内苏军地面单位即刻激活")
+
+	## 激活路径 ②：进入 Reserve Mode 本身即激活。
+	var rstate: Dictionary = state.duplicate(true)
+	rstate.units[perekop]["reserve"] = true
+	Match._restricted_refresh(rstate, game)
+	expect.call(Restricted.is_phantom_active(rstate, rstate.units[perekop]),
+		"01 苏军地面单位进预备模式即激活")
+
+	## 激活路径 ③：受攻击 / 炮击（attacked、barraged、pending 三种在案痕迹）。
+	var astate: Dictionary = state.duplicate(true)
+	astate["attacked"] = {"combat:" + p_hex: true}
+	Match._restricted_refresh(astate, game)
+	var bstate: Dictionary = state.duplicate(true)
+	bstate["barraged"] = {"1:soviet:combat:" + p_hex: true}
+	Match._restricted_refresh(bstate, game)
+	var qstate: Dictionary = state.duplicate(true)
+	qstate["pending"] = {"kind": "barrage-losses", "target": p_hex}
+	Match._restricted_refresh(qstate, game)
+	expect.call(Restricted.is_phantom_active(astate, astate.units[perekop]) \
+		and Restricted.is_phantom_active(bstate, bstate.units[perekop]) \
+		and Restricted.is_phantom_active(qstate, qstate.units[perekop]),
+		"01 苏军地面单位受攻击或炮击即激活（attacked / barraged / pending）")
+
+	## 激活路径 ④：Group Batov 于 29 Sep 41（第 2 回合）全部激活。
+	var tstate: Dictionary = state.duplicate(true)
+	tstate["turn"] = 2
+	tstate["date"] = "1941-09-29"
+	Match._restricted_refresh(tstate, game)
+	var batov_total := 0
+	var batov_active := 0
+	for raw_id: Variant in tstate.units:
+		var unit: Dictionary = tstate.units[raw_id]
+		if int(unit.get("activate_turn", 0)) == 2:
+			batov_total += 1
+			if Restricted.is_phantom_active(tstate, unit):
+				batov_active += 1
+	expect.call(batov_total == 4 and batov_active == 4,
+		"01 第 2 回合 Group Batov 在场四枚全部激活（含 156 Rifle Div）")
+	var batov_log := false
+	for row: Variant in ((tstate.get("restricted", {}) as Dictionary).get("log", []) as Array):
+		if row is Dictionary and str((row as Dictionary).get("reason", "")).contains("Group Batov"):
+			batov_log = true
+	expect.call(batov_log, "01 Group Batov 激活写入受限账本日志")
+
+	## 激活路径 ⑤：敌堆「even for a moment as an enemy stack moves past」——途经格相邻即激活。
+	var pass_hex := ""
+	var origin_hex := ""
+	for raw_n: Variant in p_near:
+		for raw_far: Variant in game.map.neighbors.get(str(raw_n), []):
+			if str(raw_far) != p_hex and not p_near.has(str(raw_far)):
+				pass_hex = str(raw_n)
+				origin_hex = str(raw_far)
+				break
+		if pass_hex != "":
+			break
+	var wstate: Dictionary = state.duplicate(true)
+	expect.call(pass_hex != "" and origin_hex != "", "01 可取一条经 Perekop 邻格的过路路径")
+	Match._restricted_watch_move(wstate, game, axis_unit, [origin_hex, pass_hex])
+	expect.call(Restricted.is_phantom_active(wstate, wstate.units[perekop]),
+		"01 轴心战斗单位途经邻格瞬间即激活苏军地面单位")
+	var wmove: Dictionary = state.duplicate(true)
+	wmove.units[axis_unit]["mode"] = "move"
+	Match._restricted_watch_move(wmove, game, axis_unit, [origin_hex, pass_hex])
+	expect.call(not Restricted.is_phantom_active(wmove, wmove.units[perekop]),
+		"01 移动面的轴心单位不投射 ZOC，途经不触发激活")
+
+	## 激活路径 ⑥：5 Oct 1941 前重建落场的单位放置即激活。
+	var rb_id := "01-rite-of-passage:rebuilt:1"
+	var rbst: Dictionary = state.duplicate(true)
+	var rebuilt: Dictionary = rbst.units[perekop].duplicate(true)
+	rebuilt["id"] = rb_id
+	rebuilt["group"] = "rebuilt"
+	rebuilt.erase("activate_turn")
+	rebuilt.erase("restricted")
+	rebuilt["hex"] = "10.04"
+	rbst.units[rb_id] = rebuilt
+	rbst["date"] = "1941-10-04"
+	Match._restricted_refresh(rbst, game)
+	var rbst_late: Dictionary = rbst.duplicate(true)
+	rbst_late["date"] = "1941-10-05"
+	rbst_late["restricted"]["active"].erase(rb_id)
+	Match._restricted_refresh(rbst_late, game)
+	expect.call(Restricted.is_phantom_active(rbst, rbst.units[rb_id]) \
+		and not Restricted.is_phantom_active(rbst_late, rbst_late.units[rb_id]),
+		"01 1941-10-05 前重建落场即激活，当日及以后重建仍受 Phantom Threat")
+
+	## 第 3 回合激活骰：逐格 1 骰（1 = 满 MA，2–6 = 半 MA），骰序与 rng 一致。
+	var s3: Dictionary = state.duplicate(true)
+	s3["turn"] = 3
+	s3["date"] = "1941-10-01"
+	s3["spent"] = {}
+	s3["restricted"] = Match._restricted_initial()
+	s3["attacked"] = {}
+	s3["barraged"] = {}
+	s3["pending"] = {}
+	s3.cursor = Phase.player_turn_start("soviet")
+	s3.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(s3)
+	s3["rng"] = Rng.create_rng_state(20261001)
+	var buckets := {}
+	var bases_before := {}
+	for raw_id: Variant in s3.units:
+		var unit: Dictionary = s3.units[raw_id]
+		if not Restricted.phantom_unit(unit) or Restricted.is_phantom_active(s3, unit):
+			continue
+		var h := MapData.normalize_hex(str(unit.get("hex", "")))
+		if h == "":
+			continue
+		if not buckets.has(h):
+			buckets[h] = []
+		(buckets[h] as Array).append(str(raw_id))
+		bases_before[str(raw_id)] = float(unit.get("allowance", 0.0))
+	var dice_hexes: Array = buckets.keys()
+	dice_hexes.sort()
+	var expected_dice: Array = []
+	var rng_cursor: Variant = s3.rng
+	for _i in dice_hexes.size():
+		var pre_draw := Rng.roll_die(rng_cursor)
+		expected_dice.append(int(pre_draw.value.value))
+		rng_cursor = pre_draw.value.rng
+	var rolled := Match.apply(s3, "soviet", {"type": "roll-restricted-activation"}, game)
+	expect.call(rolled.ok, "01 第 3 回合苏军移动阶段可掷 Phantom Threat 激活骰 %s" % rolled.get("errorMessage", ""))
+	if rolled.ok:
+		var info: Dictionary = s3.restricted
+		var roll_rows: Array = info.get("rolls", []) if info.get("rolls", []) is Array else []
+		var half: Dictionary = info.get("halfMa", {}) if info.get("halfMa", {}) is Dictionary else {}
+		var sequence_ok := roll_rows.size() == dice_hexes.size()
+		var full_ok := true
+		var half_ok := true
+		var all_activated := true
+		for i in range(roll_rows.size()):
+			var row: Dictionary = roll_rows[i]
+			var die := int(row.get("die", 0))
+			var h := str(row.get("hex", ""))
+			if sequence_ok and (h != str(dice_hexes[i]) or die != int(expected_dice[i])):
+				sequence_ok = false
+			for raw_mid: Variant in (row.get("unitIds", []) as Array):
+				var mid := str(raw_mid)
+				var member: Dictionary = s3.units[mid]
+				var base := float(bases_before.get(mid, 0.0))
+				if not Restricted.is_phantom_active(s3, member):
+					all_activated = false
+				if die == 1:
+					if absf(float(member.get("allowance", 0.0)) - base) > 0.0001 or half.has(mid):
+						full_ok = false
+				else:
+					if absf(float(member.get("allowance", 0.0)) - base * 0.5) > 0.0001 \
+							or not half.has(mid) \
+							or absf(float(half[mid].get("value", 0.0)) - base * 0.5) > 0.0001 \
+							or absf(float(half[mid].get("base", 0.0)) - base) > 0.0001:
+						half_ok = false
+		expect.call(int(info.get("rollTurn", 0)) == 3 and sequence_ok,
+			"01 激活骰逐格 1 骰并与 rng 骰序一致（共 %d 格）" % dice_hexes.size())
+		expect.call(all_activated and full_ok and half_ok,
+			"01 激活骰：1 点格保留满 MA，2–6 点格激活且本回合 allowance 折半入 halfMa")
+		expect.call(str(Match.apply(s3, "soviet", {"type": "roll-restricted-activation"}, game).get("errorCode", "")) \
+			== "crimea:restricted-rolled", "01 同回合不可重复掷 Phantom Threat 激活骰")
+
+	## 骰点回合外 / 非苏军移动阶段：拒绝。
+	var early: Dictionary = s3.duplicate(true)
+	early["turn"] = 1
+	early["date"] = "1941-09-26"
+	early["restricted"] = Match._restricted_initial()
+	early["spent"] = {}
+	early.cursor = Phase.player_turn_start("soviet")
+	early.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(early)
+	expect.call(str(Match.apply(early, "soviet", {"type": "roll-restricted-activation"}, game).get("errorCode", "")) \
+		== "crimea:restricted-turn", "01 非第 3 回合不掷 Phantom Threat 激活骰")
+	var wrong_phase: Dictionary = s3.duplicate(true)
+	wrong_phase.cursor = Phase.player_turn_start("axis")
+	wrong_phase.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(wrong_phase)
+	expect.call(str(Match.apply(wrong_phase, "axis", {"type": "roll-restricted-activation"}, game).get("errorCode", "")) \
+		== "crimea:restricted-phase", "01 Phantom Threat 激活骰只在苏军移动阶段")
+
+	## 第 3 回合苏军移动阶段结束：全部苏军单位正常移动与攻击；次回合半 MA 还原并清账。
+	var after_move: Dictionary = s3.duplicate(true)
+	Match._restricted_after_movement(after_move, "soviet", game)
+	expect.call(bool((after_move.get("restricted", {}) as Dictionary).get("allActive", false)) \
+		and not Restricted.is_restricted(game.scenario, after_move, after_move.units[perekop]),
+		"01 第 3 回合苏军移动阶段结束后全部苏军单位正常移动与攻击")
+	expect.call(not bool((state.get("restricted", {}) as Dictionary).get("allActive", false)),
+		"01 第 3 回合之前的苏军移动阶段结束不解除 Phantom Threat")
+	var next_turn: Dictionary = s3.duplicate(true)
+	next_turn["turn"] = 4
+	next_turn["date"] = "1941-10-05"
+	Match._restricted_turn_start(next_turn, game)
+	var halved: Dictionary = (s3.get("restricted", {}) as Dictionary).get("halfMa", {})
+	var restored := bool((next_turn.restricted as Dictionary).get("halfMa", {}).is_empty())
+	for raw_mid: Variant in halved:
+		var mid := str(raw_mid)
+		var row_b: Dictionary = halved[raw_mid]
+		if absf(float(next_turn.units[mid].get("allowance", 0.0)) \
+				- float(row_b.get("base", 0.0))) > 0.0001:
+			restored = false
+	expect.call(restored, "01 换回合撤掉激活骰半 MA，allowance 还原为骰前值")
+
+	## 22 Inf Div：释放前不得移动/攻击；轴心增援阶段逐档掷骰；任一枚受击全部立即释放。
+	var ooa_hold := str(ooa_ids[0])
+	for raw_oid: Variant in ooa_ids:
+		if str(state.units[raw_oid].get("attackCapable", false)):
+			ooa_hold = str(raw_oid)
+			break
+	var axis_ctx := Match._standard_context(state, "axis", game)
+	expect.call(axis_ctx.unitStats.call(axis_ctx.state.units[ooa_hold]).get("canAttack", true) == false \
+		and axis_ctx.overrunRefusal.call(axis_ctx.state.units[ooa_hold], "20.26") == true,
+		"01 22 Inf Div 带 * 单位释放前不可攻击、不可突袭")
+	state.cursor = Phase.player_turn_start("axis")
+	state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(state)
+	var ooa_hex := MapData.normalize_hex(str(state.units[ooa_hold].get("hex", "")))
+	var ooa_near: Array = game.map.neighbors.get(ooa_hex, [])
+	var ooa_blocked := Match.apply(state, "axis",
+		{"type": "move-ground", "unitId": ooa_hold, "target": str(ooa_near[0])}, game)
+	expect.call(not ooa_blocked.ok and str(ooa_blocked.get("errorCode", "")) == "crimea:restricted-ooa" \
+		and str(state.units[ooa_hold].get("hex", "")) == ooa_hex,
+		"01 22 Inf Div 带 * 单位释放前不得移动（crimea:restricted-ooa）")
+	expect.call(str(Match.apply(state, "axis", {"type": "roll-restricted-release"}, game).get("errorCode", "")) \
+		== "crimea:restricted-phase", "01 22 Inf Div 释放骰只在轴心增援阶段")
+	var out_window := _reinforcement_state("01-rite-of-passage", "1941-09-26", "axis")
+	expect.call(str(Match.apply(out_window.state, "axis", {"type": "roll-restricted-release"}, out_window.game).get("errorCode", "")) \
+		== "crimea:restricted-window", "01 非 22 Inf Div 释放档日期不掷释放骰")
+
+	var window_hits := 0
+	var window_misses := 0
+	var window_consistent := true
+	var hit_reject_ok := false
+	var miss_reject_ok := false
+	var hit_unrestricted := false
+	var rel := _reinforcement_state("01-rite-of-passage", "1941-10-05", "axis")
+	if not rel.is_empty():
+		var rel_seed_state: Dictionary = rel.state
+		rel_seed_state["turn"] = 4
+		for seed_value in range(1, 25):
+			var rstate2: Dictionary = rel_seed_state.duplicate(true)
+			rstate2["restricted"] = Match._restricted_initial()
+			rstate2["rng"] = Rng.create_rng_state(seed_value)
+			var die_draw := Rng.roll_die(rstate2.rng)
+			var want_die := int(die_draw.value.value)
+			var release_roll := Match.apply(rstate2, "axis", {"type": "roll-restricted-release"}, rel.game)
+			if not release_roll.ok:
+				window_consistent = false
+				continue
+			var rinfo: Dictionary = rstate2.restricted
+			var got_die := int((rinfo.get("releaseRolls", {}) as Dictionary).get("1941-10-05", 0))
+			var hit := bool(rinfo.get("released", false))
+			if got_die != want_die or hit != (want_die == 1):
+				window_consistent = false
+			if hit:
+				window_hits += 1
+			else:
+				window_misses += 1
+			var again := Match.apply(rstate2, "axis", {"type": "roll-restricted-release"}, rel.game)
+			if hit:
+				if str(again.get("errorCode", "")) == "crimea:restricted-released":
+					hit_reject_ok = true
+				if not Restricted.is_restricted(rel.game.scenario, rstate2, rstate2.units[ooa_hold]):
+					hit_unrestricted = true
+			elif str(again.get("errorCode", "")) == "crimea:restricted-rolled":
+				miss_reject_ok = true
+	expect.call(window_consistent and window_hits >= 1 and window_misses >= 1,
+		"01 5 Oct 档 22 Inf Div 释放骰：1 点命中全部释放、其余未命中（24 个种子覆盖两路）")
+	expect.call(hit_reject_ok and hit_unrestricted and miss_reject_ok,
+		"01 22 Inf Div 已释放后再掷被拒（released 后带 * 单位不再受限）；同一档释放骰不可重复掷")
+
+	var struck: Dictionary = state.duplicate(true)
+	var struck_hex := MapData.normalize_hex(str(struck.units[ooa_hold].get("hex", "")))
+	struck["attacked"] = {"combat:" + struck_hex: true}
+	Match._restricted_refresh(struck, game)
+	expect.call(bool((struck.get("restricted", {}) as Dictionary).get("released", false)) \
+		and not Restricted.is_restricted(game.scenario, struck, struck.units[ooa_hold]),
+		"01 22 Inf Div 带 * 单位任一受攻击即全部立即释放")
+	var struck_pending: Dictionary = state.duplicate(true)
+	struck_pending["pending"] = {"kind": "barrage-losses", "target": struck_hex}
+	Match._restricted_refresh(struck_pending, game)
+	expect.call(bool((struck_pending.get("restricted", {}) as Dictionary).get("released", false)),
+		"01 22 Inf Div 带 * 单位任一被炮击（pending 目标格）即全部立即释放")
+
+	var auto := _reinforcement_state("01-rite-of-passage", "1941-10-22", "axis")
+	if not auto.is_empty():
+		auto.state["turn"] = 9
+		var auto_roll := Match.apply(auto.state, "axis", {"type": "roll-restricted-release"}, auto.game)
+		expect.call(auto_roll.ok and bool((auto.state.get("restricted", {}) as Dictionary).get("released", false)) \
+			and not Restricted.is_restricted(auto.game.scenario, auto.state, auto.state.units[ooa_hold]),
+			"01 22 Oct 档 22 Inf Div 无条件释放（不掷骰）")
+	var auto_turn: Dictionary = state.duplicate(true)
+	auto_turn["turn"] = 9
+	auto_turn["date"] = "1941-10-22"
+	Match._restricted_turn_start(auto_turn, game)
+	expect.call(bool((auto_turn.get("restricted", {}) as Dictionary).get("released", false)),
+		"01 回合推进到 22 Oct 时 22 Inf Div 自动释放")
+
+	## 海运货物（19.0f）：未激活/未释放地面单位不得作为海运货物，舰船自身不受限。
+	expect.call(str(Match._restricted_sealift_refusal(state, game, {"unitIds": [perekop]}).get("errorCode", "")) \
+		== "crimea:restricted-phantom" \
+		and Match._restricted_sealift_refusal(state, game, {"unitIds": [ship_id]}).is_empty(),
+		"01 未激活苏军地面单位不得海运，舰船不受 Phantom Threat 限制")
+	## 登陆艇装载 / 两栖卸载 / 滩头突击：未激活地面单位同样不得乘艇或发起突击；SP 装载不受限。
+	expect.call(str(Match._restricted_sealift_refusal(state, game,
+			{"type": "landing-craft-load", "craftId": ship_id, "cargoId": perekop}).get("errorCode", "")) \
+		== "crimea:restricted-phantom" \
+		and Match._restricted_sealift_refusal(state, game,
+			{"type": "landing-craft-load", "craftId": ship_id, "cargoKind": "sp", "amount": 1.0}).is_empty(),
+		"01 未激活苏军地面单位不得装登陆艇，SP 装载不受限")
+	expect.call(str(Match._restricted_sealift_refusal(state, game,
+			{"type": "naval-amphibious", "craftId": ship_id, "cargoIds": [perekop]}).get("errorCode", "")) \
+		== "crimea:restricted-phantom" \
+		and str(Match._restricted_sealift_refusal(state, game,
+			{"type": "naval-beach-assault", "attackerIds": [perekop]}).get("errorCode", "")) \
+		== "crimea:restricted-phantom" \
+		and Match._restricted_sealift_refusal(state, game,
+			{"type": "naval-beach-assault", "attackerIds": [ship_id]}).is_empty(),
+		"01 未激活苏军地面单位不得两栖卸载或发起滩头突击")
+
+	## 渡轮（§1.4a，属移动）：未激活苏军地面单位即使翻到移动面也不得渡运；已激活单位同格可正常渡运。
+	var ferry_state: Dictionary = state.duplicate(true)
+	ferry_state["kind"] = "playing"
+	ferry_state["turn"] = 1
+	ferry_state["date"] = "1941-09-26"
+	ferry_state["spent"] = {}
+	ferry_state.cursor = Phase.player_turn_start("soviet")
+	ferry_state.cursor.phase = Phase.MOVEMENT
+	StandardPhaseState.sync_cursor(ferry_state)
+	var ferry_unit := ""
+	for raw_uid: Variant in ferry_state.units:
+		var ferry_row: Dictionary = ferry_state.units[raw_uid]
+		if str(ferry_row.get("hex", "")) in ["45.10", "44.09"] \
+				and Restricted.is_restricted(game.scenario, ferry_state, ferry_row):
+			ferry_unit = str(raw_uid)
+			break
+	expect.call(ferry_unit != "", "01 开局有未激活苏军地面单位在刻赤渡轮端点")
+	if ferry_unit != "":
+		var ferry_from := str(ferry_state.units[ferry_unit].get("hex", ""))
+		var ferry_flip := Match.apply(ferry_state, "soviet", {"type": "flip-mode", "unitId": ferry_unit}, game)
+		var ferry_blocked := Match.apply(ferry_state, "soviet",
+			{"type": "ferry-move", "unitId": ferry_unit, "to": "48.08"}, game)
+		expect.call(ferry_flip.ok and str(ferry_state.units[ferry_unit].get("mode", "")) == "move" \
+			and Restricted.is_restricted(game.scenario, ferry_state, ferry_state.units[ferry_unit]) \
+			and not ferry_blocked.ok and str(ferry_blocked.get("errorCode", "")) == "crimea:restricted-phantom" \
+			and str(ferry_state.units[ferry_unit].get("hex", "")) == ferry_from,
+			"01 未激活苏军地面单位翻到移动面后不得渡轮（crimea:restricted-phantom）")
+		var free_state: Dictionary = ferry_state.duplicate(true)
+		free_state.units[div156]["hex"] = ferry_from
+		free_state.units[div156]["location"] = {"kind": "hex", "hex": ferry_from}
+		free_state.units[div156]["mode"] = "move"
+		var free_ferry := Match.apply(free_state, "soviet",
+			{"type": "ferry-move", "unitId": div156, "to": "48.08"}, game)
+		expect.call(free_ferry.ok and str(free_state.units[div156].get("hex", "")) == "48.08",
+			"01 已激活苏军地面单位同格仍可渡轮（修复不拦合法渡运）")
+		var ooa_ferry_state: Dictionary = ferry_state.duplicate(true)
+		ooa_ferry_state.units[ooa_hold]["hex"] = ferry_from
+		ooa_ferry_state.units[ooa_hold]["location"] = {"kind": "hex", "hex": ferry_from}
+		ooa_ferry_state.units[ooa_hold]["mode"] = "move"
+		var ooa_ferry := Match.apply(ooa_ferry_state, "soviet",
+			{"type": "ferry-move", "unitId": ooa_hold, "to": "48.08"}, game)
+		expect.call(not ooa_ferry.ok and str(ooa_ferry.get("errorCode", "")) == "crimea:restricted-ooa" \
+			and str(ooa_ferry_state.units[ooa_hold].get("hex", "")) == ferry_from,
+			"01 22 Inf Div 未释放单位同样不得渡轮（crimea:restricted-ooa）")

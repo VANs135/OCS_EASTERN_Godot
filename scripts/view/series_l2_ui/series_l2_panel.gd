@@ -24,6 +24,7 @@ const MODULE_TITLES := {
 	"crossing": "渡口与跨越",
 	"reserve_box": "预备队盒",
 	"airdrop": "空投计划",
+	"conditional_arrivals": "条件增援",
 }
 
 var _title: Label
@@ -166,6 +167,8 @@ static func module_has_content(module_id: String, model: Dictionary) -> bool:
 			return model.get("boxes") is Array and not (model.get("boxes") as Array).is_empty()
 		"airdrop":
 			return model.get("plans") is Array and not (model.get("plans") as Array).is_empty()
+		"conditional_arrivals":
+			return model.get("rows") is Array and not (model.get("rows") as Array).is_empty()
 	return false
 
 
@@ -242,6 +245,8 @@ func _render_module(parent: Control, module_id: String, model: Dictionary) -> vo
 			_render_reserve_boxes(parent, model)
 		"airdrop":
 			_render_airdrop(parent, model)
+		"conditional_arrivals":
+			_render_conditional_arrivals(parent, model)
 		_:
 			_text(parent, str(model.get("summary", "")), Style32.DIM)
 
@@ -439,6 +444,16 @@ func _render_crossing(parent: Control, model: Dictionary) -> void:
 		if detail != "":
 			_text(card, detail, Style32.DIM, 11)
 		_options_row(card, entry.get("options", []), bool(entry.get("locked", false)))
+
+
+func _render_conditional_arrivals(parent: Control, model: Dictionary) -> void:
+	var rows: Array = model.get("rows", []) if model.get("rows") is Array else []
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		_kv(parent, str(row.get("label", "")), str(row.get("value", row.get("detail", ""))))
+	_options_row(parent, model.get("options", []), false)
 
 
 func _render_reserve_boxes(parent: Control, model: Dictionary) -> void:

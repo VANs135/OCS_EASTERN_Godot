@@ -23,6 +23,8 @@
     },
     "phantom_threat": {
       "group_batov_activation_turn": 2,
+      "activation_roll_turn": 3,
+      "rebuild_active_before": "1941-10-05",
       "note": "Soviet ground units restricted until activated; Group Batov activates 29 Sep 1941 (turn two)."
     },
     "first_turn_supply_and_replacement": false
@@ -1940,5 +1942,20 @@
       }
     ],
     "undated_section": []
+  },
+  "restricted_release": {
+    "_doc": "Playbook p3 初设表脚注 + p15–p16 Axis Order of Arrival：22 Inf Div 三枚带 * 单位（勘误格 F20.26 / F24.26 / F27.24）释放前不得移动或攻击；任一枚被攻击或炮击则全部立即释放。",
+    "title": "22 Inf Div Release",
+    "side": "axis",
+    "group": "22 Inf Div",
+    "hexes": ["20.26", "24.26", "27.24"],
+    "roll_schedule": [
+      {"date": "1941-10-05", "dice": "1d6", "releases_on": [1]},
+      {"date": "1941-10-08", "dice": "1d6", "releases_on": [1, 2]},
+      {"date": "1941-10-12", "dice": "1d6", "releases_on": [1, 2, 3]},
+      {"date": "1941-10-15", "dice": "1d6", "releases_on": [1, 2, 3, 4]},
+      {"date": "1941-10-19", "dice": "1d6", "releases_on": [1, 2, 3, 4, 5]},
+      {"date": "1941-10-22", "automatic": true}
+    ]
   }
 }

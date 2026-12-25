@@ -16,6 +16,8 @@ const Tables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
+const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
+const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
 
 
 ## 补给网桩：只认白名单格「处于追溯补给」，用来验证 trace_within 判的是单位自身追溯状态，
@@ -41,6 +43,7 @@ static func run(ctx: Dictionary) -> void:
 	_air_setup_cases(expect)
 	_chain_cases(expect)
 	_naval_l3_cases(expect)
+	_fourth_ukrainian_cases(expect)
 
 
 static func _runtime_cases(expect: Callable) -> void:
@@ -962,3 +965,265 @@ static func _option_actions(window: Dictionary, type_value: String) -> Array:
 				if action is Dictionary and str((action as Dictionary).get("type", "")) == type_value:
 					out.append(raw)
 	return out
+
+
+## 05 专规（L3）：第 4 乌克兰方面军——到达六档、到场整块落到印刷格、到场后两回合、
+## 「任何激活回合」块与 Regrouping/Offensive 姿态。全部按 Playbook p17–p18 原文。
+static func _fourth_ukrainian_cases(expect: Callable) -> void:
+	var read := JsonFile.read("res://works/crimea/scenarios/05-cross-of-iron/data.json")
+	expect.call(read.ok, "05 数据可读")
+	if not read.ok:
+		return
+	var data: Dictionary = read.value.document
+	var schedule := FourthUkrainian.schedule_rows(data)
+	expect.call(schedule.size() == 6, "4 Ukr 到达日程共六档")
+	expect.call(FourthUkrainian.roll_succeeds(schedule[0], 6)
+		and not FourthUkrainian.roll_succeeds(schedule[0], 5), "10-26 仅 1D6=6 到场")
+	expect.call(FourthUkrainian.roll_succeeds(schedule[4], 4)
+		and not FourthUkrainian.roll_succeeds(schedule[4], 3), "11-08 4-6 到场")
+	expect.call(FourthUkrainian.automatic(schedule[5])
+		and FourthUkrainian.roll_succeeds(schedule[5], 1), "11-12 自动到场")
+	var arrival_block := FourthUkrainian.block(data, FourthUkrainian.CH_OF_ARRIVAL)
+	expect.call(FourthUkrainian.note_hex(arrival_block.entries[0]) == "F15.29",
+		"到场块首条印刷落点 F15.29")
+	expect.call(FourthUkrainian.level_one_airbases(arrival_block) == ["F10.31", "F15.29", "F34.30"],
+		"到场块印刷三处 Level-I 基地")
+	var supplies := FourthUkrainian.supply_placements(arrival_block)
+	expect.call(supplies.size() == 2 and str(supplies[0].hex) == "15.29" and int(supplies[0].sp) == 3
+		and str(supplies[1].hex) == "31.28" and int(supplies[1].sp) == 2,
+		"到场块印刷补给 3 SP F15.29 / 2 SP F31.28")
+	var opened := Match.open("05-cross-of-iron", 20261225)
+	expect.call(opened.ok, "05 可开局（4 Ukr 用例）")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	expect.call(_complete_setup(game), "05 初设可完成（4 Ukr 用例）")
+	var state: Dictionary = game.record.state
+	var dates: Array = game.scenario.turnDates
+	state["kind"] = "playing"
+	state["fourthUkrainian"] = Match._fourth_ukrainian_initial()
+	if not state.get("cursor") is Dictionary:
+		state["cursor"] = {}
+	state.cursor["phase"] = Phase.REINFORCEMENT
+	state["turn"] = 10
+	state["date"] = "1943-10-26"
+	var first := Match._roll_fourth_ukrainian_arrival(state, "soviet", game)
+	expect.call(first.ok, "10-26 到达骰可掷")
+	var fu: Dictionary = state.fourthUkrainian
+	if bool(fu.get("arrived", false)):
+		expect.call(_fu_ground_total(state) == 16 and int(_fu_ground(state).get("15.29", 0)) == 6,
+			"到场块共 16 枚，其中 F15.29 六枚（HQ51/19Tk/79/202/10GdCav/1T）")
+		expect.call(int(_fu_ground(state).get("20.27", 0)) == 3, "到场块落 F20.27 三个步兵师")
+		expect.call(int(_fu_ground(state).get("31.28", 0)) == 5, "到场块落 F31.28 五枚（HQ28/87/347/2×Gd4-4-3）")
+		expect.call(int(_fu_ground(state).get("10.31", 0)) == 1
+			and int(_fu_ground(state).get("34.30", 0)) == 1, "两处 Level-I 基地各放 1T（wagon 背面）")
+		expect.call(_fu_planes(state) == 4, "到场块落 4 架飞机（2×La.5 + 2×Yak.7b）")
+		var plane_hexes: Array = _fu_plane_hexes(state)
+		var base_ok := true
+		for hex: String in plane_hexes:
+			if not ["10.31", "15.29", "34.30"].has(hex):
+				base_ok = false
+		expect.call(base_ok, "到场飞机落在新落成的乌克兰 Level-I 基地")
+		expect.call(int(_dump_tokens(state, Board.dump_id("soviet", "15.29"))) == 12
+			and int(_dump_tokens(state, Board.dump_id("soviet", "31.28"))) == 8,
+			"到场补给 3 SP→F15.29、2 SP→F31.28（dump 12/8 点）")
+		var base_levels := {}
+		for raw_base: Variant in (state.get("airBases", []) as Array):
+			if raw_base is Dictionary:
+				base_levels[str((raw_base as Dictionary).get("hex", ""))] = \
+					int((raw_base as Dictionary).get("level", 0))
+		expect.call(int(base_levels.get("10.31", 0)) == 1 and int(base_levels.get("15.29", 0)) == 1
+			and int(base_levels.get("34.30", 0)) == 1, "三处印刷 Level-I 基地登记为 1 级")
+		var marker_ok := false
+		for raw_marker: Variant in (state.get("markers", []) as Array):
+			if raw_marker is Dictionary \
+					and str((raw_marker as Dictionary).get("ref", "")) == "Sov 4 Ukr Front - 8th Air Army":
+				marker_ok = str((raw_marker as Dictionary).get("hex", "")) == "24.34"
+		expect.call(marker_ok, "8th Air Army 标记落 F24.34（不是飞机）")
+		expect.call((fu.get("hqs", []) as Array).size() == 2, "登记两个 4 Ukr HQ（51/28 集团军）")
+		var arrived_turn := int(fu.get("arrivedTurn", 0))
+		state["turn"] = arrived_turn + 1
+		state["date"] = str(dates[arrived_turn])
+		Match._fourth_ukrainian_turn_start(state, game)
+		expect.call(_fu_ground_total(state) == 25, "「Turn after Arrival」再落 9 枚（地面合计 25）")
+		Match._fourth_ukrainian_turn_start(state, game)
+		expect.call(_fu_ground_total(state) == 25, "同回合重复推进不重复落子")
+		state["turn"] = arrived_turn + 2
+		if arrived_turn + 1 < dates.size():
+			state["date"] = str(dates[arrived_turn + 1])
+		Match._fourth_ukrainian_turn_start(state, game)
+		expect.call(str(state.fourthUkrainian.get("posture", "")) == "regrouping",
+			"「Second Turn after Arrival」转为 Regrouping")
+		expect.call(_fu_regrouping_planes(state) == 4, "Regrouping 传给 4 Ukr 全部 4 架飞机")
+		# Regrouping 生效前（到场后第 1 回合）不得改姿态
+		state["turn"] = arrived_turn + 1
+		var early := {"scenarioId": "05-cross-of-iron", "phase": "reinforcement",
+			"actor": "soviet", "date": str(dates[arrived_turn]), "turn": arrived_turn + 1}
+		var early_module: Variant = (SeriesProjection.project(early, state, game).get("modules", {}) as Dictionary) \
+			.get("conditional_arrivals", {})
+		var early_options: Array = (early_module as Dictionary).get("options", []) if early_module is Dictionary else []
+		var early_activation := false
+		for raw_option: Variant in early_options:
+			if raw_option is Dictionary \
+					and str((((raw_option as Dictionary).get("action", {})) as Dictionary).get("type", "")) \
+						== "roll-fourth-ukrainian-activation":
+				early_activation = true
+		expect.call(not early_activation, "到场后第 1 回合（Regrouping 未生效）不给激活骰按钮")
+		var early_roll := Match._roll_fourth_ukrainian_activation(state, "soviet", {"hqHex": "15.29"}, game)
+		expect.call(not early_roll.ok and str(early_roll.get("errorCode", ""))
+			== "crimea:fourth-ukrainian-regrouping-pending", "Regrouping 未生效时掷激活骰被拒")
+		expect.call(str(state.fourthUkrainian.get("posture", "")) == "regrouping",
+			"被拒的激活骰不改姿态")
+		state["turn"] = arrived_turn + 2
+		var hq_hex := _fu_hq_hex(state)
+		expect.call(not hq_hex.is_empty(), "可取得 4 Ukr HQ 所在格")
+		var hq_before := int(_fu_ground(state).get(hq_hex, 0))
+		var sp_before := int(_dump_tokens(state, Board.dump_id("soviet", hq_hex)))
+		var view := {"scenarioId": "05-cross-of-iron", "phase": "reinforcement",
+			"actor": "soviet", "date": "1943-10-26", "turn": int(state.get("turn", 10))}
+		var projected := SeriesProjection.project(view, state, game)
+		var module: Variant = (projected.get("modules", {}) as Dictionary).get("conditional_arrivals", {})
+		expect.call(module is Dictionary and bool((module as Dictionary).get("enabled", false)),
+			"05 投影启用 4 Ukr 模块")
+		var fu_rows: Array = (module as Dictionary).get("rows", []) if module is Dictionary else []
+		expect.call(fu_rows.size() >= 2, "4 Ukr 投影给出到达与姿态行")
+		var has_activation_option := false
+		for raw_option: Variant in ((module as Dictionary).get("options", []) if module is Dictionary else []):
+			if raw_option is Dictionary \
+					and str((((raw_option as Dictionary).get("action", {})) as Dictionary).get("type", "")) \
+						== "roll-fourth-ukrainian-activation":
+				has_activation_option = true
+		expect.call(has_activation_option, "4 Ukr 投影给出激活骰按钮（按 HQ 格）")
+		# 投影必须真的进得了共享 L2 面板（否则实机不可达）
+		var panel = L2Panel.new()
+		panel.set_l2(SeriesProjection.build_profile(), projected)
+		var panel_texts: Array = []
+		_collect_texts(panel, panel_texts)
+		expect.call(panel_texts.has("条件增援"), "05 的 4 Ukr 段在共享 L2 面板里有标题")
+		expect.call(panel_texts.has("4 Ukr 到达") and panel_texts.has("4 Ukr 姿态"),
+			"共享 L2 面板渲染 4 Ukr 到达与姿态行")
+		var panel_button := false
+		for text: String in panel_texts:
+			if text.begins_with("掷 4 Ukr 激活骰（→F%s）" % hq_hex):
+				panel_button = true
+		expect.call(panel_button, "共享 L2 面板显示按 HQ 格的激活骰按钮")
+		panel.free()
+		var hit := false
+		for attempt in 40:
+			state["turn"] = arrived_turn + 3 + attempt
+			state.cursor["phase"] = Phase.REINFORCEMENT
+			var rolled := Match._roll_fourth_ukrainian_activation(state, "soviet",
+				{"hqHex": hq_hex}, game)
+			if not rolled.ok:
+				break
+			if str(state.fourthUkrainian.get("posture", "")) == "offensive":
+				hit = true
+				break
+		expect.call(hit, "2D6 命中 11-12 后进入 Offensive 姿态")
+		if hit:
+			expect.call(int(state.fourthUkrainian.get("activations", 0)) == 1, "激活计数为 1")
+			expect.call(_fu_regrouping_planes(state) == 0, "进攻姿态清掉 4 Ukr 飞机的 regroup 标记")
+			expect.call(int(_dump_tokens(state, Board.dump_id("soviet", hq_hex))) == sp_before + 12,
+				"「任何激活回合」把 3 SP 放到该 HQ 格")
+			var hq_units := int(_fu_ground(state).get(hq_hex, 0))
+			expect.call(hq_units == hq_before + 3,
+				"「任何激活回合」在 HQ 格再落 3 枚拆分单位（%d→%d）" % [hq_before, hq_before + 3])
+	# 自动档：11-12 未到场则自动到场
+	var auto := Match.open("05-cross-of-iron", 7)
+	if auto.ok:
+		var auto_game: Dictionary = auto.value
+		if _complete_setup(auto_game):
+			var auto_state: Dictionary = auto_game.record.state
+			auto_state["kind"] = "playing"
+			auto_state["fourthUkrainian"] = Match._fourth_ukrainian_initial()
+			auto_state["turn"] = 15
+			auto_state["date"] = "1943-11-12"
+			Match._fourth_ukrainian_turn_start(auto_state, auto_game)
+			expect.call(bool(auto_state.fourthUkrainian.get("arrived", false)),
+				"1943-11-12 未到场时自动到场")
+			expect.call(int(_fu_ground(auto_state).get("15.29", 0)) == 6,
+				"自动到场同样落 F15.29 六枚")
+	# 到达骰去重：同一回合第二次掷骰必须被拒
+	var dup := Match.open("05-cross-of-iron", 99)
+	if dup.ok:
+		var dup_game: Dictionary = dup.value
+		if _complete_setup(dup_game):
+			var dup_state: Dictionary = dup_game.record.state
+			dup_state["kind"] = "playing"
+			dup_state["fourthUkrainian"] = Match._fourth_ukrainian_initial()
+			if not dup_state.get("cursor") is Dictionary:
+				dup_state["cursor"] = {}
+			dup_state.cursor["phase"] = Phase.REINFORCEMENT
+			dup_state["turn"] = 10
+			dup_state["date"] = "1943-10-26"
+			dup_state.fourthUkrainian["rolled"] = {"1943-10-26": 3}
+			var again := Match._roll_fourth_ukrainian_arrival(dup_state, "soviet", dup_game)
+			expect.call(not again.ok and str(again.get("errorCode", "")) == "crimea:fourth-ukrainian-rolled",
+				"同一回合重复掷到达骰被拒")
+			dup_state["date"] = "1943-09-26"
+			var outside := Match._roll_fourth_ukrainian_arrival(dup_state, "soviet", dup_game)
+			expect.call(not outside.ok and str(outside.get("errorCode", "")) == "crimea:fourth-ukrainian-window",
+				"非到达窗口回合不可掷 4 Ukr 到达骰")
+
+
+static func _collect_texts(node: Node, out: Array) -> void:
+	if node is Label:
+		var text := (node as Label).text
+		if text != "":
+			out.append(text)
+	elif node is Button:
+		out.append((node as Button).text)
+	for child: Node in node.get_children():
+		_collect_texts(child, out)
+
+
+static func _fu_ground(state: Dictionary) -> Dictionary:
+	var tally := {}
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary or not bool((raw_unit as Dictionary).get("fourthUkrainian", false)):
+			continue
+		var hex := MapData.normalize_hex(str((raw_unit as Dictionary).get("hex", "")))
+		tally[hex] = int(tally.get(hex, 0)) + 1
+	return tally
+
+
+static func _fu_ground_total(state: Dictionary) -> int:
+	var total := 0
+	for value: Variant in _fu_ground(state).values():
+		total += int(value)
+	return total
+
+
+static func _fu_plane_hexes(state: Dictionary) -> Array:
+	var out: Array = []
+	for raw_plane: Variant in (state.get("aircraft", {}) as Dictionary).values():
+		if raw_plane is Dictionary and bool((raw_plane as Dictionary).get("fourthUkrainian", false)):
+			out.append(MapData.normalize_hex(str((raw_plane as Dictionary).get("hex", ""))))
+	return out
+
+
+static func _fu_planes(state: Dictionary) -> int:
+	return _fu_plane_hexes(state).size()
+
+
+static func _fu_regrouping_planes(state: Dictionary) -> int:
+	var count := 0
+	for raw_plane: Variant in (state.get("aircraft", {}) as Dictionary).values():
+		if raw_plane is Dictionary and bool((raw_plane as Dictionary).get("fourthUkrainian", false)) \
+				and bool((raw_plane as Dictionary).get("regrouping", false)):
+			count += 1
+	return count
+
+
+static func _fu_hq_hex(state: Dictionary) -> String:
+	var hqs: Array = state.fourthUkrainian.get("hqs", [])
+	var found := ""
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary or str((raw_unit as Dictionary).get("side", "")) != "soviet":
+			continue
+		if not hqs.has(str((raw_unit as Dictionary).get("ref", ""))):
+			continue
+		var hex := MapData.normalize_hex(str((raw_unit as Dictionary).get("hex", "")))
+		if not hex.is_empty() and (found.is_empty() or hex < found):
+			found = hex
+	return found

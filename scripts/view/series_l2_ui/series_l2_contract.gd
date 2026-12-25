@@ -6,6 +6,7 @@ extends RefCounted
 const MODULE_ORDER := [
 	"front_posture", "fortification", "replacement", "rail", "logistics",
 	"offmap_air", "weather_victory", "crossing", "reserve_box", "airdrop",
+	"conditional_arrivals",
 ]
 
 ## 每个模块在 enabled=true 时必须提供的投影字段及类型。
@@ -20,6 +21,7 @@ const MODULE_SPECS := {
 	"crossing": {"fields": {"entries": TYPE_ARRAY}},
 	"reserve_box": {"fields": {"boxes": TYPE_ARRAY}},
 	"airdrop": {"fields": {"plans": TYPE_ARRAY}},
+	"conditional_arrivals": {"fields": {"rows": TYPE_ARRAY}},
 }
 
 const COMMON_REQUIRED := {

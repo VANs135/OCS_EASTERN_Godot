@@ -15,6 +15,7 @@ const Match := preload("res://works/crimea/runtime/match.gd")
 const Ports := preload("res://works/crimea/rules/ports.gd")
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
+const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
 
 const ROOT := "res://works/crimea/scenarios/"
 static var _unit_profiles: Dictionary = {}
@@ -59,6 +60,9 @@ static func project(view: Dictionary, state: Dictionary, game: Dictionary = {}) 
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
 			_reserve_box(meta)),
 		"airdrop": _module(Contract.profile_enabled(profile, "airdrop"), {"plans": []}),
+		"conditional_arrivals": _module(
+			Contract.profile_enabled(profile, "conditional_arrivals") and FourthUkrainian.has_flow(data),
+			_fourth_ukrainian(state, data, phase, actor)),
 	}
 	return {
 		"workId": str(profile.get("workId", "")),
@@ -1119,3 +1123,76 @@ static func _reserve_box(meta: Dictionary) -> Dictionary:
 		if total != null:
 			boxes.append({"id": "all", "title": "预备标记", "countText": str(total), "items": []})
 	return {"boxes": boxes}
+## 05 专规：第 4 乌克兰方面军到达骰 / 姿态激活骰的投影（行与按钮）。
+static func _fourth_ukrainian(state: Dictionary, data: Dictionary, phase: String,
+		actor: String) -> Dictionary:
+	var rows: Array = []
+	var options: Array = []
+	if not FourthUkrainian.has_flow(data):
+		return {"rows": rows, "options": options}
+	var raw_fu: Variant = state.get("fourthUkrainian", {})
+	var fu: Dictionary = raw_fu if raw_fu is Dictionary else {}
+	var arrived := bool(fu.get("arrived", false))
+	var date := str(state.get("date", ""))
+	var row := FourthUkrainian.schedule_row(data, date)
+	var rolled: Dictionary = fu.get("rolled", {}) if fu.get("rolled") is Dictionary else {}
+	if arrived:
+		rows.append({"label": "4 Ukr 到达", "value": "第 %d 回合到场" % int(fu.get("arrivedTurn", 0))})
+	else:
+		var window := "本回合无到达窗口"
+		if not row.is_empty():
+			window = "自动到场" if FourthUkrainian.automatic(row) \
+				else "1D6 命中 %s" % str(row.get("arrives_on", []))
+		rows.append({"label": "4 Ukr 到达", "value": "未到场（%s）" % window})
+	var posture := str(fu.get("posture", ""))
+	if not posture.is_empty():
+		var posture_label := "Regrouping" if posture == "regrouping" else "Offensive"
+		if posture == "offensive":
+			posture_label += "（第 %d 回合）" % int(fu.get("activationTurn", 0))
+		rows.append({"label": "4 Ukr 姿态", "value": posture_label})
+	var roll_dates: Array = rolled.keys()
+	roll_dates.sort()
+	for raw_date: Variant in roll_dates:
+		var roll_value := int(rolled[raw_date])
+		rows.append({"label": "4 Ukr 到达骰 %s" % str(raw_date),
+			"value": "自动" if roll_value <= 0 else "1D6=%d" % roll_value})
+	if actor != "soviet" or phase != "reinforcement" or str(state.get("outcome", "")) != "":
+		return {"rows": rows, "options": options}
+	if not arrived:
+		if not row.is_empty() and not rolled.has(date):
+			if FourthUkrainian.automatic(row):
+				options.append({"label": "第 4 乌克兰方面军到场",
+					"action": {"type": "roll-fourth-ukrainian-arrival"},
+					"tooltip": "印刷最后一档（%s）若仍未到场即自动到场，并落 F15.29/F20.27/F31.28" % str(row.get("date", ""))})
+			else:
+				options.append({"label": "掷 4 Ukr 到达骰",
+					"action": {"type": "roll-fourth-ukrainian-arrival"},
+					"tooltip": "1D6 命中 %s 即到场，并把「Turn of Arrival」整块落到印刷格" % str(row.get("arrives_on", []))})
+		return {"rows": rows, "options": options}
+	var turn := int(state.get("turn", 1))
+	if turn < int(fu.get("arrivedTurn", 0)) + 2:
+		return {"rows": rows, "options": options}
+	if posture == "offensive" and int(fu.get("activationTurn", 0)) == turn:
+		return {"rows": rows, "options": options}
+	if FourthUkrainian.block(data, FourthUkrainian.CH_ACTIVATION_CHECK).is_empty():
+		return {"rows": rows, "options": options}
+	var hq_refs: Array = fu.get("hqs", []) if fu.get("hqs") is Array else []
+	var hq_hexes: Array = []
+	var raw_units: Variant = state.get("units", {})
+	if raw_units is Dictionary:
+		for raw_id: Variant in (raw_units as Dictionary).keys():
+			var raw_unit: Variant = (raw_units as Dictionary)[raw_id]
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			if str(unit.get("side", "")) != "soviet" or not hq_refs.has(str(unit.get("ref", ""))):
+				continue
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if not hex.is_empty() and not hq_hexes.has(hex):
+				hq_hexes.append(hex)
+	hq_hexes.sort()
+	for hex: Variant in hq_hexes:
+		options.append({"label": "掷 4 Ukr 激活骰（→F%s）" % str(hex),
+			"action": {"type": "roll-fourth-ukrainian-activation", "hqHex": str(hex)},
+			"tooltip": "2D6 命中 11-12 即本回合进攻姿态，并把拆分单位与 3 SP 放到该 HQ 格"})
+	return {"rows": rows, "options": options}

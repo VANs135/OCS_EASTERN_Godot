@@ -18,5 +18,6 @@ static func build() -> Dictionary:
 			"crossing": {"enabled": true},
 			"reserve_box": {"enabled": true},
 			"airdrop": {"enabled": false},
+			"conditional_arrivals": {"enabled": true},
 		},
 	}

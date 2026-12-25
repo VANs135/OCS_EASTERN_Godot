@@ -36,6 +36,8 @@ const Victory := preload("res://works/crimea/rules/victory.gd")
 const Ports := preload("res://works/crimea/rules/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const Naval := preload("res://works/crimea/rules/naval.gd")
+const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
+const Restricted := preload("res://works/crimea/rules/restricted.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 
 
@@ -101,7 +103,11 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["optionalSerial"] = int(state.get("optionalSerial", 0))
 	state["arrivalLog"] = {}
 	state["arrivalSerial"] = int(state.get("arrivalSerial", 0))
+	state["fourthUkrainian"] = _fourth_ukrainian_initial()
+	state["restricted"] = _restricted_initial()
 	_init_reinforcement_tables(state, game)
+	## 01 专规：开局初设落盘后立刻按账本判一遍（已在轴心 ZOC 内的苏军单位、带预备标记的单位即激活）。
+	_restricted_refresh(state, game)
 	return Result.success(game)
 
 
@@ -112,11 +118,14 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 	return StandardPhaseActions.options(ctx.state, side, ctx)
 
 
-## 所有对局动作的统一外层：执行成功后回收阵亡清单中的 Alert 单位回场外池（2.4b）。
+## 所有对局动作的统一外层：执行成功后回收阵亡清单中的 Alert 单位回场外池（2.4b），
+## 并按 01 专规刷新受限单位账本（ZOC/受击/预备/重建/激活回合/22 Inf Div 受击释放）。
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	var result := _apply_action(state, side, action, game)
-	if result.ok and str(state.get("kind", "")) == "playing":
-		_recycle_destroyed_alerts(state)
+	if result.ok:
+		if str(state.get("kind", "")) == "playing":
+			_recycle_destroyed_alerts(state)
+		_restricted_refresh(state, game)
 	return result
 
 
@@ -149,6 +158,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 	if action.type == "advance-railhead":
 		return _advance_railhead(state, side, game)
 	if action.type == "ferry-move":
+		var ferry_refusal := _restricted_move_refusal(state, game, str(action.get("unitId", "")))
+		if not ferry_refusal.is_empty():
+			return ferry_refusal
 		return _ferry_move(state, side, action, game)
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
@@ -160,6 +172,14 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return _roll_replacements(state, side, action, game)
 	if action.type == "resolve-arrivals":
 		return _resolve_arrivals(state, side, action, game)
+	if action.type == "roll-fourth-ukrainian-arrival":
+		return _roll_fourth_ukrainian_arrival(state, side, game)
+	if action.type == "roll-fourth-ukrainian-activation":
+		return _roll_fourth_ukrainian_activation(state, side, action, game)
+	if action.type == "roll-restricted-activation":
+		return _roll_restricted_activation(state, side, game)
+	if action.type == "roll-restricted-release":
+		return _roll_restricted_release(state, side, game)
 	if action.type == "rebuild-dead-unit":
 		return _rebuild_dead_unit(state, side, action, game)
 	if action.type == "recover-air-unit":
@@ -169,6 +189,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 	if action.type == "place-alert-unit":
 		return _place_alert_unit(state, side, action, game)
 	if action.type == "move-ground":
+		var move_refusal := _restricted_move_refusal(state, game, str(action.get("unitId", "")))
+		if not move_refusal.is_empty():
+			return move_refusal
 		var planned := GroundMove.plan_move(state, side, str(action.get("unitId", "")),
 			MapData.normalize_hex(str(action.get("target", ""))), _board(game, state), phase,
 			_standard_context(state, side, game))
@@ -178,6 +201,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		ActionSupport.apply_patch_to_work(state, planned.value.patch)
 		var mover: Variant = (state.get("units", {}) as Dictionary).get(str(action.get("unitId", "")), {})
 		_check_beachhead_capture(state, move_path if move_path is Array else [], mover if mover is Dictionary else {})
+		## 「even for a moment as an enemy stack moves past」：轴心战斗单位途经格的相邻苏军单位即激活。
+		_restricted_watch_move(state, game, str(action.get("unitId", "")),
+			move_path if move_path is Array else [])
 		return Result.success(state)
 	if action.type == "place-beachhead" or action.type == "remove-beachhead" or action.type == "relocate-beachhead":
 		return _apply_beachhead(state, side, action, game)
@@ -213,6 +239,10 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 				_check_beachhead_capture(state)
 		return captured
 	if StandardPhaseActions.handles(str(action.type)):
+		if action.type in ["naval-sealift", "landing-craft-load", "naval-amphibious", "naval-beach-assault"]:
+			var sealift_refusal := _restricted_sealift_refusal(state, game, action)
+			if not sealift_refusal.is_empty():
+				return sealift_refusal
 		var handled := StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
 		if handled.ok:
 			_check_beachhead_capture(state)
@@ -222,6 +252,7 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 			var finished := Movement.finish(state, side)
 			if not finished.ok:
 				return finished
+			_restricted_after_movement(state, side, game)
 			if state.cursor.phase == Phase.SUPPLY:
 				return SupplyPhase.open(state, side, _supply_options(state, side, game))
 			return Result.success(state)
@@ -230,6 +261,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 
 
 static func plan_movement(state: Dictionary, side: String, id: String, game: Dictionary) -> Dictionary:
+	var refusal := _restricted_move_refusal(state, game, id)
+	if not refusal.is_empty():
+		return refusal
 	return Movement.plan(state, side, id, _board(game, state))
 
 
@@ -272,6 +306,10 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	state["weather"] = rolled.value
 	state["ice"] = ice.value
 	state["kerchLedger"] = Kerch.empty_ledger(turn)
+	## 01 专规：换回合先撤掉上回合激活骰的半 MA，并按印刷日程推进（22 Inf Div 22 Oct 无条件释放）。
+	_restricted_turn_start(state, game)
+	## 05 专规：第 4 乌克兰方面军的到达/到场后两回合/姿态按印刷日程在新回合开始推进。
+	_fourth_ukrainian_turn_start(state, game)
 	## §2.3：新回合开始前双方掷先手，胜方在共享「先手选择」窗口里选先后（剧本可固定先手）。
 	var window := InitiativeWindow.open(state, turn, InitiativeWindow.policy_of(game.runtime))
 	if not window.ok:
@@ -1339,11 +1377,13 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		var face: Dictionary = (def.get("factors", {}) as Dictionary).get(
 			str(unit.get("mode", "combat")), {})
 		var effect := Modes.ground_mode_effect(StandardContext.mode_state(unit))
+		## 01 专规：未激活苏军地面单位 / 未释放的 22 Inf Div 单位不得攻击，也不得炮击。
+		var bound := Restricted.is_restricted(game.scenario, state, unit)
 		var can_attack := bool(unit.get("attackCapable", false)) and float(face.get("attack", 0.0)) > 0.0 \
-			and bool(effect.get("canAttack", true))
+			and bool(effect.get("canAttack", true)) and not bound
 		return {"ar": int(round(float(face.get("ar", 0.0)) * float(effect.get("actionRatingFactor", 1.0))
 			+ float(effect.get("actionRatingModifier", 0.0)))), "canAttack": can_attack,
-			"canBarrage": bool(effect.get("canBarrage", true)),
+			"canBarrage": bool(effect.get("canBarrage", true)) and not bound,
 			"barrage": float(face.get("barrage", 0.0)), "range": int(face.get("range", 0.0)),
 			"printedRe": float(unit.get("printedRe", 1.0)),
 			"remainingSteps": int(unit.get("steps", maxi(1, int(unit.get("printedSteps", 1))))),
@@ -1383,6 +1423,8 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			return _breakdown_template_for(state_for_actions, game, parent, ar),
 		"airRefitFree": func(base_hex: String) -> bool:
 			return _air_refit_free(game, base_hex),
+		"overrunRefusal": func(unit: Dictionary, _target: String) -> bool:
+			return Restricted.is_restricted(game.scenario, state, unit),
 		"missionRefusal": func(details: Dictionary) -> Variant:
 			return _air_mission_refusal(state, state_for_actions, game, details),
 		"combatModifier": func(setup: Dictionary) -> Variant:
@@ -4410,3 +4452,775 @@ static func _special_rebuild_targets(state: Dictionary, game: Dictionary, side: 
 		if cost.get("ok", false) == true and int(cost.get("special", 0)) > 0:
 			count += 1
 	return count
+
+## ── 05 专规（L3 作品层）：第 4 乌克兰方面军条件增援 ──────────────────────────────
+## 原文：Crimea Playbook p17–p18（Scenario 5.5「Cross of Iron」专用）。判定与落点解析见
+## `works/crimea/rules/fourth_ukrainian.gd`；本段只做盘面落子、记日志与姿态投影。
+
+static func _fourth_ukrainian_initial() -> Dictionary:
+	return {"rolled": {}, "arrived": false, "arrivedTurn": 0, "placed": [],
+		"posture": "", "activationTurn": 0, "activations": 0, "hqs": [], "log": []}
+
+
+static func _fourth_ukrainian_state(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("fourthUkrainian", {})
+	var fu: Dictionary = raw if raw is Dictionary else _fourth_ukrainian_initial()
+	for key: Variant in _fourth_ukrainian_initial().keys():
+		if not fu.has(key):
+			fu[key] = _fourth_ukrainian_initial()[key]
+	state["fourthUkrainian"] = fu
+	return fu
+
+
+## 增援阶段掷到达骰：当日档命中即到场，并把「Turn of Arrival」整块落到印刷格。
+static func _roll_fourth_ukrainian_arrival(state: Dictionary, side: String,
+		game: Dictionary) -> Dictionary:
+	if side != "soviet":
+		return Result.failure("crimea:fourth-ukrainian-side", "第 4 乌克兰方面军属苏军")
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario):
+		return Result.failure("crimea:fourth-ukrainian-none", "该剧本没有第 4 乌克兰方面军到达流程")
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:fourth-ukrainian-phase", "到达骰只能在本方增援阶段掷")
+	var date := str(state.get("date", ""))
+	var row := FourthUkrainian.schedule_row(scenario, date)
+	if row.is_empty():
+		return Result.failure("crimea:fourth-ukrainian-window", "本回合不在第 4 乌克兰方面军到达窗口")
+	var next: Dictionary = state.duplicate(true)
+	var fu := _fourth_ukrainian_state(next)
+	if bool(fu.get("arrived", false)):
+		return Result.failure("crimea:fourth-ukrainian-arrived", "第 4 乌克兰方面军已到场")
+	var rolled: Dictionary = fu.get("rolled", {}) if fu.get("rolled") is Dictionary else {}
+	if rolled.has(date):
+		return Result.failure("crimea:fourth-ukrainian-rolled", "本回合的到达骰已掷过")
+	var roll := 0
+	if not FourthUkrainian.automatic(row):
+		var draw := Rng.roll_1d6(next.get("rng", {}))
+		if not draw.ok:
+			return draw
+		next["rng"] = draw.value.rng
+		roll = int(draw.value.value.total)
+	rolled[date] = roll
+	fu["rolled"] = rolled
+	if not FourthUkrainian.roll_succeeds(row, roll):
+		_commit_state(state, next)
+		return Result.success(state)
+	fu["arrived"] = true
+	fu["arrivedTurn"] = int(next.get("turn", 1))
+	var block := FourthUkrainian.block(scenario, FourthUkrainian.CH_OF_ARRIVAL)
+	var placed := _fourth_ukrainian_place(next, game, block, fu, "")
+	if not placed.ok:
+		return placed
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## 增援阶段掷姿态激活骰（2d6 命中 target）→ 本回合进攻姿态，并放「任何激活回合」块。
+static func _roll_fourth_ukrainian_activation(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> Dictionary:
+	if side != "soviet":
+		return Result.failure("crimea:fourth-ukrainian-side", "第 4 乌克兰方面军属苏军")
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario):
+		return Result.failure("crimea:fourth-ukrainian-none", "该剧本没有第 4 乌克兰方面军到达流程")
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:fourth-ukrainian-phase", "姿态激活骰只能在本方增援阶段掷")
+	var next: Dictionary = state.duplicate(true)
+	var fu := _fourth_ukrainian_state(next)
+	if not bool(fu.get("arrived", false)):
+		return Result.failure("crimea:fourth-ukrainian-not-arrived", "第 4 乌克兰方面军尚未到场")
+	var turn := int(next.get("turn", 1))
+	if turn < int(fu.get("arrivedTurn", 0)) + 2:
+		return Result.failure("crimea:fourth-ukrainian-regrouping-pending",
+			"到场后第二回合起才处于 Regrouping，此时才能改姿态")
+	if str(fu.get("posture", "")) == "offensive" and int(fu.get("activationTurn", 0)) == turn:
+		return Result.failure("crimea:fourth-ukrainian-active", "本回合已按进攻姿态激活")
+	var check := FourthUkrainian.block(scenario, FourthUkrainian.CH_ACTIVATION_CHECK)
+	if check.is_empty():
+		return Result.failure("crimea:fourth-ukrainian-check", "本剧本未配置第 4 乌克兰方面军激活检查")
+	var draw := Rng.roll_2d6(next.get("rng", {}))
+	if not draw.ok:
+		return draw
+	next["rng"] = draw.value.rng
+	var total := int(draw.value.value.total)
+	((fu.get("log", []) as Array)).append({"turn": turn, "activationRoll": total})
+	if not FourthUkrainian.activation_succeeds(check, total):
+		_commit_state(state, next)
+		return Result.success(state)
+	var any_block := FourthUkrainian.block(scenario, FourthUkrainian.CH_ANY_TURN_ACTIVATED)
+	var hq_hex := MapData.normalize_hex(str(action.get("hqHex", action.get("hex", ""))))
+	if not any_block.is_empty():
+		if hq_hex.is_empty():
+			return Result.failure("crimea:fourth-ukrainian-hq", "请选择第 4 乌克兰方面军 HQ 所在格作为落点")
+		if not _fourth_ukrainian_hq_ok(next, fu, hq_hex):
+			return Result.failure("crimea:fourth-ukrainian-hq", "该格没有在场的第 4 乌克兰方面军 HQ")
+	var placed := _fourth_ukrainian_place(next, game, any_block, fu, hq_hex)
+	if not placed.ok:
+		return placed
+	fu["activationTurn"] = turn
+	fu["activations"] = int(fu.get("activations", 0)) + 1
+	_fourth_ukrainian_set_posture(next, fu, "offensive")
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## 新回合开始：自动到场档（1943-11-12）、「到场后」与「到场后第二回合」两块按印刷节奏推进。
+static func _fourth_ukrainian_turn_start(state: Dictionary, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario):
+		return
+	var fu := _fourth_ukrainian_state(state)
+	var turn := int(state.get("turn", 1))
+	if str(fu.get("posture", "")) == "offensive" and turn > int(fu.get("activationTurn", 0)):
+		_fourth_ukrainian_set_posture(state, fu, "regrouping")
+	if not bool(fu.get("arrived", false)):
+		var date := str(state.get("date", ""))
+		var row := FourthUkrainian.schedule_row(scenario, date)
+		var rolled: Dictionary = fu.get("rolled", {}) if fu.get("rolled") is Dictionary else {}
+		if row.is_empty() or not FourthUkrainian.automatic(row) or rolled.has(date):
+			return
+		rolled[date] = 0
+		fu["rolled"] = rolled
+		fu["arrived"] = true
+		fu["arrivedTurn"] = turn
+		var block := FourthUkrainian.block(scenario, FourthUkrainian.CH_OF_ARRIVAL)
+		_fourth_ukrainian_place(state, game, block, fu, "")
+		return
+	var arrived_turn := int(fu.get("arrivedTurn", 0))
+	if arrived_turn <= 0:
+		return
+	var placed: Array = fu.get("placed", []) if fu.get("placed") is Array else []
+	if turn == FourthUkrainian.due_turn(arrived_turn, 1):
+		var after := FourthUkrainian.block(scenario, FourthUkrainian.CH_AFTER_ARRIVAL)
+		if not after.is_empty() and not placed.has(str(after.get("channel", ""))):
+			_fourth_ukrainian_place(state, game, after, fu, "")
+	elif turn == FourthUkrainian.due_turn(arrived_turn, 2):
+		_fourth_ukrainian_set_posture(state, fu, "regrouping")
+
+
+## 姿态：`Regrouping` 时本方 4 Ukr 飞机带 regroup 标记（§14/15 已消费：不得扫荡/普通轰炸）。
+## 地面侧 Regrouping 影响属通规「方面军姿态」缺口，本批不改。
+static func _fourth_ukrainian_set_posture(state: Dictionary, fu: Dictionary, posture: String) -> void:
+	fu["posture"] = posture
+	((fu.get("log", []) as Array)).append({"turn": int(state.get("turn", 1)), "posture": posture})
+	for raw_plane: Variant in (state.get("aircraft", {}) as Dictionary).values():
+		if raw_plane is Dictionary and bool((raw_plane as Dictionary).get("fourthUkrainian", false)):
+			(raw_plane as Dictionary)["regrouping"] = posture == "regrouping"
+
+
+## 把条件块落到盘面：Level-I 基地 → 地面/空军条目 → 印刷补给。
+static func _fourth_ukrainian_place(state: Dictionary, game: Dictionary, block: Dictionary,
+		fu: Dictionary, override_hex: String) -> Dictionary:
+	if block.is_empty():
+		return Result.success(null)
+	var scenario_id := str(state.get("scenarioId", ""))
+	var serial := int(state.get("fourthUkrainianSerial", 0))
+	var bases: Array = []
+	for raw_hex: Variant in FourthUkrainian.level_one_airbases(block):
+		var base_hex := MapData.normalize_hex(str(raw_hex))
+		if base_hex.is_empty() or not MapData.hex_at(game.map, base_hex).get("on_map", false):
+			return Result.failure("crimea:fourth-ukrainian-base",
+				"第 4 乌克兰方面军的 Level-I 空军基地不在图上：%s" % str(raw_hex))
+		_fourth_ukrainian_airbase(state, scenario_id, base_hex)
+		bases.append(base_hex)
+	var air_pending: Array = []
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var raw_entries: Variant = block.get("entries", [])
+	if not raw_entries is Array:
+		return Result.failure("crimea:fourth-ukrainian-entries", "条件增援条目格式错误")
+	for raw_entry: Variant in (raw_entries as Array):
+		if not raw_entry is Dictionary:
+			return Result.failure("crimea:fourth-ukrainian-entries", "条件增援条目格式错误")
+		var entry: Dictionary = raw_entry
+		var unit_id := str(entry.get("unitId", ""))
+		var definition: Variant = game.unitDefinitions.get(unit_id, null)
+		if not definition is Dictionary:
+			return Result.failure("crimea:fourth-ukrainian-unit", "条件增援缺少单位定义：%s" % unit_id)
+		var profile: Variant = (definition as Dictionary).get("profile", {})
+		if not profile is Dictionary:
+			return Result.failure("crimea:fourth-ukrainian-unit", "条件增援单位缺少档案：%s" % unit_id)
+		var profile_data: Dictionary = profile
+		var quantity := maxi(1, int(entry.get("quantity", 1)))
+		## 印刷「Army 8th Air Marker（static until 8 Apr 44）」是一枚标记，不是飞机。
+		if str(entry.get("note", "")).to_lower().contains("marker"):
+			var marker_hex := MapData.normalize_hex(FourthUkrainian.note_hex(entry))
+			if marker_hex.is_empty() or not MapData.hex_at(game.map, marker_hex).get("on_map", false):
+				return Result.failure("crimea:fourth-ukrainian-marker",
+					"条件增援标记落点不在图上：%s" % str(entry.get("ref", unit_id)))
+			var markers: Array = state.get("markers", []) if state.get("markers") is Array else []
+			for _copy in quantity:
+				serial += 1
+				markers.append({"id": "%s:fourth-ukrainian:%d" % [scenario_id, serial],
+					"group": "markers", "side": "soviet", "ref": str(entry.get("ref", unit_id)),
+					"hex": marker_hex, "location": {"kind": "hex", "hex": marker_hex},
+					"count": 1, "fourthUkrainian": true})
+			state["markers"] = markers
+			continue
+		if str(profile_data.get("combat_category", "")).to_lower() == "air":
+			for _copy in quantity:
+				air_pending.append({"entry": entry, "unitId": unit_id, "profile": profile_data})
+			continue
+		var hex := ""
+		var location: Variant = entry.get("location", {})
+		if location is Dictionary and str((location as Dictionary).get("kind", "")) == "hex":
+			hex = MapData.normalize_hex(str((location as Dictionary).get("hex", "")))
+		if hex.is_empty():
+			hex = MapData.normalize_hex(FourthUkrainian.note_hex(entry))
+		if hex.is_empty():
+			hex = override_hex
+		if hex.is_empty():
+			return Result.failure("crimea:fourth-ukrainian-hex", "条目缺少印刷落点：%s" % str(entry.get("ref", unit_id)))
+		if not MapData.hex_at(game.map, hex).get("on_map", false):
+			return Result.failure("crimea:fourth-ukrainian-hex", "条目落点不在图上：%s" % hex)
+		for _copy in quantity:
+			serial += 1
+			var piece := {"id": "%s:fourth-ukrainian:%d" % [scenario_id, serial],
+				"definitionId": unit_id, "unitId": unit_id, "group": "arrival", "side": "soviet",
+				"ref": str(entry.get("ref", unit_id)), "scenarioId": scenario_id,
+				"fourthUkrainian": true, "hex": hex, "location": {"kind": "hex", "hex": hex}}
+			if entry.has("steps_lost"):
+				piece["steps_lost"] = int(entry.get("steps_lost", 0))
+			if str(entry.get("face", "")) == "reduced" or bool(entry.get("reduced", false)):
+				piece["reduced"] = true
+			var normalized := Counter.ground(piece, profile_data)
+			normalized["fourthUkrainian"] = true
+			units[str(piece.id)] = normalized
+		if str(entry.get("ref", "")).to_lower().contains("hq"):
+			var hqs: Array = fu.get("hqs", []) if fu.get("hqs") is Array else []
+			if not hqs.has(str(entry.get("ref", ""))):
+				hqs.append(str(entry.get("ref", "")))
+			fu["hqs"] = hqs
+	state["units"] = units
+	if not air_pending.is_empty():
+		var assigned := _fourth_ukrainian_airbases_for(state, bases)
+		if not assigned.ok:
+			return assigned
+		var hexes: Array = assigned.value
+		var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+		var index := 0
+		for raw_plan: Variant in air_pending:
+			var plan: Dictionary = raw_plan
+			if index >= hexes.size():
+				return Result.failure("crimea:fourth-ukrainian-air",
+					"乌克兰空军基地没有足够活跃容量接收方面军飞机")
+			var base_hex := str(hexes[index])
+			index += 1
+			serial += 1
+			var entry: Dictionary = plan.entry
+			var unit_id := str(plan.unitId)
+			var plane := {"id": "%s:fourth-ukrainian:%d" % [scenario_id, serial],
+				"definitionId": unit_id, "unitId": unit_id, "group": "arrival", "side": "soviet",
+				"ref": str(entry.get("ref", unit_id)), "scenarioId": scenario_id,
+				"fourthUkrainian": true, "hex": base_hex, "active": true,
+				"location": {"kind": "hex", "hex": base_hex}}
+			aircraft[str(plane.id)] = plane
+		state["aircraft"] = aircraft
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var supply_rows := FourthUkrainian.supply_placements(block)
+	## 「Any turn 4th Ukrainian activated」块用 `supply` 记量、落点由玩家选的 HQ 格给出。
+	if supply_rows.is_empty() and int(block.get("supply", 0)) > 0 and not override_hex.is_empty():
+		supply_rows = [{"hex": override_hex, "sp": int(block.get("supply", 0))}]
+	for raw_supply: Variant in supply_rows:
+		var supply: Dictionary = raw_supply
+		var supply_hex := MapData.normalize_hex(str(supply.get("hex", "")))
+		if supply_hex.is_empty():
+			return Result.failure("crimea:fourth-ukrainian-supply", "条件增援补给落点无效")
+		var key := Board.dump_id("soviet", supply_hex)
+		var dump: Dictionary = dumps.get(key, {"side": "soviet", "location": "hex",
+			"hex": supply_hex, "tokens": 0})
+		dump["tokens"] = int(dump.get("tokens", 0)) + int(supply.get("sp", 0)) * 4
+		dumps[key] = dump
+	state["dumps"] = dumps
+	state["fourthUkrainianSerial"] = serial
+	var placed: Array = fu.get("placed", []) if fu.get("placed") is Array else []
+	placed.append(str(block.get("channel", "")))
+	fu["placed"] = placed
+	return Result.success(null)
+
+
+## 印刷的 Level-I 基地：登记基地本体 + 落 Airbase Strength 1 标记（能力 4+1）。
+static func _fourth_ukrainian_airbase(state: Dictionary, scenario_id: String, hex: String) -> void:
+	var opening: Dictionary = state.get("openingAirbases", {}) \
+		if state.get("openingAirbases") is Dictionary else {}
+	if opening.has(hex):
+		return
+	opening[hex] = {"side": "soviet", "level": 1}
+	state["openingAirbases"] = opening
+	var bases: Array = state.get("airBases", []) if state.get("airBases") is Array else []
+	var exists := false
+	for raw_base: Variant in bases:
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("hex", "")) == hex:
+			exists = true
+			break
+	if not exists:
+		bases.append({"hex": hex, "side": "soviet", "level": 1})
+		bases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.hex) < str(b.hex))
+	state["airBases"] = bases
+	var markers: Array = state.get("markers", []) if state.get("markers") is Array else []
+	markers.append({"id": "%s:fourth-ukrainian-base:%s" % [scenario_id, hex],
+		"group": "markers", "side": "soviet", "ref": "Airbase Strength 1", "hex": hex,
+		"location": {"kind": "hex", "hex": hex}, "count": 1})
+	state["markers"] = markers
+
+
+## 「Any Airbase in Ukraine」：05 初设的乌克兰本方基地只有本块新建的 Level-I 基地，
+## 按容量依次填充（不另造乌克兰格几何判据）。
+static func _fourth_ukrainian_airbases_for(state: Dictionary, bases: Array) -> Dictionary:
+	var used := {}
+	for raw_plane: Variant in (state.get("aircraft", {}) as Dictionary).values():
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if str(plane.get("side", "")) != "soviet" or not bool(plane.get("active", true)):
+			continue
+		var hex := MapData.normalize_hex(str(plane.get("hex", "")))
+		if bases.has(hex):
+			used[hex] = int(used.get(hex, 0)) + 1
+	var levels := {}
+	for raw_base: Variant in (state.get("airBases", []) as Array):
+		if raw_base is Dictionary:
+			levels[str((raw_base as Dictionary).get("hex", ""))] = \
+				maxi(1, int((raw_base as Dictionary).get("level", 1)))
+	var sorted_bases: Array = bases.duplicate()
+	sorted_bases.sort()
+	var capacity := 0
+	for raw_hex: Variant in sorted_bases:
+		var hex := str(raw_hex)
+		capacity += maxi(0, Airbase.active_stack_limit(int(levels.get(hex, 1)), false) - int(used.get(hex, 0)))
+	return Result.success(_fourth_ukrainian_fill(sorted_bases, levels, used, capacity))
+
+
+static func _fourth_ukrainian_fill(bases: Array, levels: Dictionary, used: Dictionary,
+		capacity: int) -> Array:
+	var out: Array = []
+	var counts := used.duplicate()
+	for _index in capacity:
+		var picked := ""
+		for raw_hex: Variant in bases:
+			var hex := str(raw_hex)
+			if int(counts.get(hex, 0)) < Airbase.active_stack_limit(int(levels.get(hex, 1)), false):
+				picked = hex
+				break
+		if picked.is_empty():
+			break
+		counts[picked] = int(counts.get(picked, 0)) + 1
+		out.append(picked)
+	return out
+
+
+static func _fourth_ukrainian_hq_ok(state: Dictionary, fu: Dictionary, hex: String) -> bool:
+	var hqs: Array = fu.get("hqs", []) if fu.get("hqs") is Array else []
+	if hqs.is_empty():
+		return false
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != "soviet":
+			continue
+		if not hqs.has(str(unit.get("ref", ""))):
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) == hex:
+			return true
+	return false
+
+
+## ── 01「通往克里米亚之门」专规：5.1 Phantom Threat & Group Batov、22 Inf Div Order of Arrival 释放 ──
+
+static func _restricted_initial() -> Dictionary:
+	return {"active": {}, "allActive": false, "rolls": [], "rollTurn": 0, "halfMa": {},
+		"released": false, "releaseRolls": {}, "log": []}
+
+
+static func _restricted_state(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("restricted", {})
+	var info: Dictionary = raw if raw is Dictionary else _restricted_initial()
+	for key: Variant in _restricted_initial().keys():
+		if not info.has(key):
+			info[key] = _restricted_initial()[key]
+	state["restricted"] = info
+	return info
+
+
+static func _restricted_log(info: Dictionary, row: Dictionary) -> void:
+	var log: Variant = info.get("log", [])
+	if not (log is Array):
+		log = []
+	(log as Array).append(row)
+	info["log"] = log
+
+
+## 「Even for a moment as an enemy stack moves past」：投射 ZOC 的轴心战斗单位途经的每一格
+## （含起点）都算进入其 ZOC；走完后的常驻 ZOC 由 _restricted_refresh 再判。
+static func _restricted_watch_move(state: Dictionary, game: Dictionary, mover_id: String, path: Array) -> void:
+	var scenario: Dictionary = game.scenario
+	if not Restricted.has_phantom(scenario) or path.is_empty():
+		return
+	var info := _restricted_state(state)
+	if bool(info.get("allActive", false)):
+		return
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var mover: Variant = units.get(mover_id, null)
+	if not (mover is Dictionary) or str((mover as Dictionary).get("side", "")) != "axis":
+		return
+	if not Zoc.projects_zoc(mover):
+		return
+	var neighbors: Dictionary = game.map.neighbors
+	var zoc := {}
+	for raw_hex: Variant in path:
+		for raw_near: Variant in neighbors.get(str(raw_hex), []):
+			zoc[MapData.normalize_hex(str(raw_near))] = true
+	_restricted_activate(state, info, scenario, int(state.get("turn", 1)), zoc, {})
+
+
+## 把当前满足 Phantom Threat 激活条件的苏军地面单位写进账本：Group Batov 印刷回合、进预备、
+## 在轴心 ZOC 内（zoc_hexes）、受攻击/炮击（struck_hexes）、1941-10-05 前重建落场。
+static func _restricted_activate(state: Dictionary, info: Dictionary, scenario: Dictionary, turn: int,
+		zoc_hexes: Dictionary, struck_hexes: Dictionary) -> int:
+	if not Restricted.has_phantom(scenario):
+		return 0
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var active: Dictionary = info.get("active", {}) if info.get("active") is Dictionary else {}
+	var date := str(state.get("date", ""))
+	var rebuild_before := Restricted.rebuild_active_before(scenario)
+	var rebuilt_ok := date != "" and rebuild_before != "" and date < rebuild_before
+	var changed := 0
+	for raw_id: Variant in units:
+		var raw_unit: Variant = units[raw_id]
+		if not (raw_unit is Dictionary):
+			continue
+		var unit: Dictionary = raw_unit
+		if not Restricted.phantom_unit(unit):
+			continue
+		var id := str(unit.get("id", raw_id))
+		if bool(active.get(id, false)):
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		var reason := ""
+		var activate_turn := int(unit.get("activate_turn", 0))
+		if activate_turn > 0 and turn >= activate_turn:
+			reason = "Group Batov 印刷激活回合（第 %d 回合）" % activate_turn
+		elif Modes.has_reserve_marker(unit):
+			reason = "进入预备模式即激活"
+		elif zoc_hexes.has(hex):
+			reason = "在轴心 ZOC 内"
+		elif struck_hexes.has(hex):
+			reason = "遭到攻击或炮击"
+		elif str(unit.get("group", "")) == "rebuilt" and rebuilt_ok:
+			reason = "重建落场（早于 %s）即激活" % rebuild_before
+		if reason == "":
+			continue
+		active[id] = true
+		changed += 1
+		_restricted_log(info, {"turn": turn, "unitId": id, "ref": str(unit.get("ref", "")),
+			"hex": hex, "reason": reason})
+	info["active"] = active
+	return changed
+
+
+## 受击格：L1 写在状态上的 `attacked`（`phase:hex`）/ `barraged`（`turn:phasing:phase:target`）
+## 与待结算 `pending`（战斗格 `hex`、炮击 `target`、撤退起格 `hex`）。
+static func _restricted_struck_hexes(state: Dictionary) -> Dictionary:
+	var out := {}
+	var attacked: Variant = state.get("attacked", {})
+	if attacked is Dictionary:
+		for raw_key: Variant in (attacked as Dictionary).keys():
+			var key := str(raw_key)
+			var at := key.rfind(":")
+			if at >= 0 and at + 1 < key.length():
+				out[MapData.normalize_hex(key.substr(at + 1))] = true
+	var barraged: Variant = state.get("barraged", {})
+	if barraged is Dictionary:
+		for raw_key: Variant in (barraged as Dictionary).keys():
+			var parts := str(raw_key).split(":")
+			if parts.size() >= 4 and not str(parts[3]).is_empty():
+				out[MapData.normalize_hex(str(parts[3]))] = true
+	var pending: Variant = state.get("pending", {})
+	if pending is Dictionary:
+		for field: String in ["hex", "target"]:
+			var value := str((pending as Dictionary).get(field, ""))
+			if value != "":
+				out[MapData.normalize_hex(value)] = true
+	return out
+
+
+## 每次成功动作后的受限账本刷新：① 轴心 ZOC ② 受击/炮击 ③ 预备 ④ Batov 回合 ⑤ 重建
+## ⑥ 22 Inf Div 任一枚受击即全部释放 ⑦ 半 MA 随翻面/整编重算。
+static func _restricted_refresh(state: Dictionary, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	var phantom := Restricted.has_phantom(scenario)
+	var ooa := not Restricted.ooa_flow(scenario).is_empty()
+	if not phantom and not ooa:
+		return
+	var info := _restricted_state(state)
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	_restricted_sync_half_ma(info, units)
+	if phantom and not bool(info.get("allActive", false)):
+		var zoc := {}
+		for raw_hex: Variant in Zoc.enemy_zoc(units, "soviet", game.map.neighbors):
+			zoc[MapData.normalize_hex(str(raw_hex))] = true
+		_restricted_activate(state, info, scenario, int(state.get("turn", 1)), zoc,
+			_restricted_struck_hexes(state))
+	if ooa and not bool(info.get("released", false)):
+		var struck := _restricted_struck_hexes(state)
+		for raw_id: Variant in units:
+			var raw_unit: Variant = units[raw_id]
+			if not (raw_unit is Dictionary) or not Restricted.ooa_unit(raw_unit):
+				continue
+			var unit: Dictionary = raw_unit
+			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+			if not struck.has(hex):
+				continue
+			info["released"] = true
+			_restricted_log(info, {"turn": int(state.get("turn", 1)), "unitId": str(unit.get("id", raw_id)),
+				"hex": hex, "reason": "22 Inf Div 任一枚受攻击或炮击，全部立即释放"})
+			break
+
+
+## 半 MA 账本（`halfMa[id] = {base, value}`）：翻面/整编把 allowance 改回印刷值后重新折半。
+static func _restricted_sync_half_ma(info: Dictionary, units: Dictionary) -> void:
+	var half: Variant = info.get("halfMa", {})
+	if not (half is Dictionary):
+		return
+	for raw_id: Variant in (half as Dictionary).keys():
+		var row: Variant = (half as Dictionary)[raw_id]
+		var unit: Variant = units.get(str(raw_id), null)
+		if not (row is Dictionary) or not (unit is Dictionary):
+			continue
+		var current := float((unit as Dictionary).get("allowance", 0.0))
+		if absf(current - float((row as Dictionary).get("value", 0.0))) > 0.0001:
+			(row as Dictionary)["base"] = current
+			(row as Dictionary)["value"] = current * 0.5
+			(unit as Dictionary)["allowance"] = current * 0.5
+
+
+## 换回合撤掉半 MA：单位 allowance 恢复成本回合骰点前的值。
+static func _restricted_clear_half_ma(info: Dictionary, units: Dictionary) -> void:
+	var half: Variant = info.get("halfMa", {})
+	if half is Dictionary:
+		for raw_id: Variant in (half as Dictionary).keys():
+			var row: Variant = (half as Dictionary)[raw_id]
+			var unit: Variant = units.get(str(raw_id), null)
+			if not (row is Dictionary) or not (unit is Dictionary):
+				continue
+			(unit as Dictionary)["allowance"] = float((row as Dictionary).get("base",
+				(unit as Dictionary).get("allowance", 0.0)))
+	info["halfMa"] = {}
+
+
+## 新回合开始（state.date 已是新回合日期）：撤掉半 MA 惩罚；骰点回合过后兜底全部正常；
+## 22 Inf Div 到无条件释放档（22 Oct）直接释放。
+static func _restricted_turn_start(state: Dictionary, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	if not Restricted.has_phantom(scenario) and Restricted.ooa_flow(scenario).is_empty():
+		return
+	var info := _restricted_state(state)
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	_restricted_clear_half_ma(info, units)
+	var turn := int(state.get("turn", 1))
+	var roll_turn := Restricted.activation_roll_turn(scenario)
+	if Restricted.has_phantom(scenario) and not bool(info.get("allActive", false)) and turn > roll_turn:
+		info["allActive"] = true
+		_restricted_log(info, {"turn": turn,
+			"reason": "第 %d 回合苏军移动阶段已过，苏军单位全部正常移动与攻击" % roll_turn})
+	if not Restricted.ooa_flow(scenario).is_empty() and not bool(info.get("released", false)):
+		var date := str(state.get("date", ""))
+		var row := Restricted.ooa_row(scenario, date)
+		if Restricted.row_automatic(row):
+			info["released"] = true
+			_restricted_log(info, {"turn": turn, "date": date, "reason": "22 Inf Div Order of Arrival 无条件释放"})
+
+
+## 「After the Soviet Movement Phase this turn, all Soviet units move and attack normally」：
+## 第 3 回合苏军移动阶段结束时全部解除 Phantom Threat。
+static func _restricted_after_movement(state: Dictionary, side: String, game: Dictionary) -> void:
+	var scenario: Dictionary = game.scenario
+	if not Restricted.has_phantom(scenario) or side != "soviet":
+		return
+	if int(state.get("turn", 1)) < Restricted.activation_roll_turn(scenario):
+		return
+	var info := _restricted_state(state)
+	if bool(info.get("allActive", false)):
+		return
+	info["allActive"] = true
+	_restricted_log(info, {"turn": int(state.get("turn", 1)),
+		"reason": "苏军移动阶段结束，苏军单位全部正常移动与攻击"})
+
+
+## 5.1 / 初设表脚注：未激活苏军地面单位与未释放的 22 Inf Div 单位不得移动或攻击。
+static func _restricted_move_refusal(state: Dictionary, game: Dictionary, unit_id: String) -> Dictionary:
+	var units: Variant = state.get("units", {})
+	if not (units is Dictionary):
+		return {}
+	var raw: Variant = (units as Dictionary).get(unit_id, null)
+	if not (raw is Dictionary):
+		return {}
+	var unit: Dictionary = raw
+	if not Restricted.is_restricted(game.scenario, state, unit):
+		return {}
+	var label := str(unit.get("ref", unit.get("name", unit_id)))
+	if Restricted.ooa_unit(unit):
+		return Result.failure("crimea:restricted-ooa",
+			"%s 尚未按 Order of Arrival 释放，不得移动或攻击" % label)
+	return Result.failure("crimea:restricted-phantom",
+		"%s 尚未激活（Phantom Threat），不得移动或攻击" % label)
+
+
+## 「Activated units may use strategic, rail or sea transport movement」：未激活/未释放的地面
+## 单位不得作为海运货物（19.0f）也不得执行滩头突击；舰船与登陆艇自身不受限。
+static func _restricted_sealift_refusal(state: Dictionary, game: Dictionary, action: Dictionary) -> Dictionary:
+	var kind := str(action.get("type", ""))
+	var ids: Array = []
+	if kind == "landing-craft-load":
+		if str(action.get("cargoKind", "unit")) != "sp" and str(action.get("cargoId", "")) != "":
+			ids.append(str(action.get("cargoId", "")))
+	elif kind == "naval-amphibious":
+		var raw_cargo: Variant = action.get("cargoIds", null)
+		if raw_cargo is Array and not (raw_cargo as Array).is_empty():
+			ids = (raw_cargo as Array).duplicate()
+		elif str(action.get("cargoId", "")) != "":
+			ids.append(str(action.get("cargoId", "")))
+		else:
+			ids = _restricted_cargo_ids(state, str(action.get("craftId", action.get("unitId", ""))))
+	elif kind == "naval-beach-assault":
+		var raw_attackers: Variant = action.get("attackerIds", action.get("ids", []))
+		if raw_attackers is Array:
+			ids = (raw_attackers as Array).duplicate()
+	else:
+		var raw: Variant = action.get("unitIds", action.get("ids", []))
+		ids = (raw as Array).duplicate() if raw is Array else []
+		if ids.is_empty() and str(action.get("unitId", "")) != "":
+			ids.append(str(action.get("unitId", "")))
+	for raw_id: Variant in ids:
+		var refusal := _restricted_move_refusal(state, game, str(raw_id))
+		if not refusal.is_empty():
+			return refusal
+	return {}
+
+
+static func _restricted_cargo_ids(state: Dictionary, craft_id: String) -> Array:
+	if craft_id == "":
+		return []
+	var units: Variant = state.get("units", {})
+	if not (units is Dictionary):
+		return []
+	var craft: Variant = (units as Dictionary).get(craft_id, null)
+	if craft is Dictionary and (craft as Dictionary).get("cargoIds", null) is Array \
+			and not ((craft as Dictionary)["cargoIds"] as Array).is_empty():
+		return ((craft as Dictionary)["cargoIds"] as Array).duplicate()
+	var claimed: Array = []
+	for raw_id: Variant in units:
+		var unit: Variant = (units as Dictionary)[raw_id]
+		if unit is Dictionary and str((unit as Dictionary).get("carriedBy", "")) == craft_id:
+			claimed.append(str(raw_id))
+	return claimed
+
+
+## 5.1 第 ④ 条：1 Oct 1941（第 3 回合）苏军移动阶段，对每个含未激活苏军地面单位的格各掷 1 骰：
+## 1 → 该格全部激活且本回合可用满 MA；2–6 → 该格全部激活但本回合仅半 MA。
+static func _roll_restricted_activation(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var scenario: Dictionary = game.scenario
+	if not Restricted.has_phantom(scenario):
+		return Result.failure("crimea:restricted-rule", "本剧本没有 Phantom Threat 专规")
+	if side != "soviet" or str(state.cursor.get("phase", "")) != Phase.MOVEMENT:
+		return Result.failure("crimea:restricted-phase", "Phantom Threat 激活骰只能在苏军移动阶段掷")
+	var turn := int(state.get("turn", 1))
+	var roll_turn := Restricted.activation_roll_turn(scenario)
+	if turn != roll_turn:
+		return Result.failure("crimea:restricted-turn", "Phantom Threat 激活骰只在第 %d 回合掷" % roll_turn)
+	var next: Dictionary = state.duplicate(true)
+	var info := _restricted_state(next)
+	if bool(info.get("allActive", false)) or int(info.get("rollTurn", 0)) == turn:
+		return Result.failure("crimea:restricted-rolled", "本回合已掷过 Phantom Threat 激活骰")
+	var units: Dictionary = next.get("units", {}) if next.get("units") is Dictionary else {}
+	var active: Dictionary = info.get("active", {}) if info.get("active") is Dictionary else {}
+	var half: Dictionary = info.get("halfMa", {}) if info.get("halfMa") is Dictionary else {}
+	var by_hex := {}
+	for raw_id: Variant in units:
+		var raw_unit: Variant = units[raw_id]
+		if not (raw_unit is Dictionary) or not Restricted.phantom_unit(raw_unit):
+			continue
+		var id := str((raw_unit as Dictionary).get("id", raw_id))
+		if bool(active.get(id, false)):
+			continue
+		var hex := MapData.normalize_hex(str((raw_unit as Dictionary).get("hex", "")))
+		if hex == "":
+			continue
+		if not by_hex.has(hex):
+			by_hex[hex] = []
+		(by_hex[hex] as Array).append(id)
+	var hexes: Array = by_hex.keys()
+	hexes.sort()
+	var rolls: Array = []
+	for raw_hex: Variant in hexes:
+		var hex := str(raw_hex)
+		var draw := Rng.roll_die(next.get("rng", {}))
+		if not draw.ok:
+			return draw
+		next["rng"] = draw.value.rng
+		var die := int(draw.value.value)
+		var full := Restricted.activation_roll_full(die)
+		var ids: Array = by_hex[hex]
+		for raw_member: Variant in ids:
+			var member := str(raw_member)
+			active[member] = true
+			if full:
+				continue
+			var raw_member_unit: Variant = units.get(member, null)
+			if not (raw_member_unit is Dictionary):
+				continue
+			var member_unit: Dictionary = raw_member_unit
+			var base := float(member_unit.get("allowance", 0.0))
+			half[member] = {"base": base, "value": base * 0.5}
+			member_unit["allowance"] = base * 0.5
+		rolls.append({"hex": hex, "die": die, "full": full, "unitIds": ids.duplicate()})
+		_restricted_log(info, {"turn": turn, "hex": hex, "roll": die, "unitIds": ids.duplicate(),
+			"reason": "激活骰 1：该格全部激活，本回合可用满 MA" if full \
+				else "激活骰 2–6：该格全部激活，本回合仅半 MA"})
+	info["active"] = active
+	info["halfMa"] = half
+	info["rolls"] = rolls
+	info["rollTurn"] = turn
+	_commit_state(state, next)
+	return Result.success(state)
+
+
+## p15–p16 Axis Order of Arrival：22 Inf Div 逐档释放骰（5/8/12/15/19 Oct：1 / 1–2 / 1–3 / 1–4 /
+## 1–5）；22 Oct 档无条件释放。任一枚受攻击或炮击已在 _restricted_refresh 里直接释放。
+static func _roll_restricted_release(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var scenario: Dictionary = game.scenario
+	if Restricted.ooa_flow(scenario).is_empty():
+		return Result.failure("crimea:restricted-rule", "本剧本没有 22 Inf Div 释放日程")
+	if side != "axis" or str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("crimea:restricted-phase", "22 Inf Div 释放骰只能在轴心增援阶段掷")
+	var date := str(state.get("date", ""))
+	var row := Restricted.ooa_row(scenario, date)
+	if row.is_empty():
+		return Result.failure("crimea:restricted-window", "本回合不在 22 Inf Div 释放日程内")
+	var next: Dictionary = state.duplicate(true)
+	var info := _restricted_state(next)
+	if bool(info.get("released", false)):
+		return Result.failure("crimea:restricted-released", "22 Inf Div 已释放")
+	var turn := int(next.get("turn", 1))
+	if Restricted.row_automatic(row):
+		info["released"] = true
+		_restricted_log(info, {"turn": turn, "date": date, "reason": "22 Inf Div Order of Arrival 无条件释放"})
+		_commit_state(state, next)
+		return Result.success(state)
+	var rolls: Dictionary = info.get("releaseRolls", {}) if info.get("releaseRolls") is Dictionary else {}
+	if rolls.has(date):
+		return Result.failure("crimea:restricted-rolled", "本回合的 22 Inf Div 释放骰已掷过")
+	var draw := Rng.roll_die(next.get("rng", {}))
+	if not draw.ok:
+		return draw
+	next["rng"] = draw.value.rng
+	var die := int(draw.value.value)
+	rolls[date] = die
+	info["releaseRolls"] = rolls
+	var hit := Restricted.row_releases(row, die)
+	if hit:
+		info["released"] = true
+	_restricted_log(info, {"turn": turn, "date": date, "roll": die, "released": hit,
+		"reason": "22 Inf Div 释放骰 %d：%s" % [die, "全部释放" if hit else "未命中"]})
+	_commit_state(state, next)
+	return Result.success(state)

@@ -11,6 +11,7 @@ static func run(ctx: Dictionary) -> void:
 	var compare: Callable = ctx.compare
 	_render_options(expect, compare)
 	_hidden_modules(expect)
+	_conditional_arrivals(expect, compare)
 	_empty_view(expect)
 	_panel_fit(expect, compare)
 
@@ -86,6 +87,33 @@ static func _hidden_modules(expect: Callable) -> void:
 	_collect(panel, texts, func(_button: Button) -> void: pass)
 	expect.call(not texts.has("工事与障碍"), "profile 关闭的模块整段不显示")
 	expect.call(texts.has("阵线姿态"), "profile 开启的模块显示")
+	panel.free()
+
+
+static func _conditional_arrivals(expect: Callable, compare: Callable) -> void:
+	var view := {"common": {"date": "1943-10-26", "turn": 10, "phase": "reinforcement",
+		"actor": "soviet", "footer": {}, "hex": {}, "stacks": []},
+		"modules": {"conditional_arrivals": {"enabled": true,
+			"rows": [{"label": "4 Ukr 到达", "value": "未到场（1D6 命中 [6]）"},
+				{"label": "4 Ukr 姿态", "value": "Regrouping"}],
+			"options": [{"label": "掷 4 Ukr 到达骰",
+				"action": {"type": "roll-fourth-ukrainian-arrival"}}]}}}
+	var profile := {"modules": {"conditional_arrivals": {"enabled": true}}}
+	var panel = L2Panel.new()
+	var emitted: Array = []
+	panel.action_requested.connect(func(action: Dictionary) -> void: emitted.append(action))
+	panel.set_l2(profile, view)
+	var texts: Array = []
+	var pressed := {"count": 0}
+	_collect(panel, texts, func(button: Button) -> void:
+		if button.text == "掷 4 Ukr 到达骰":
+			pressed.count += 1
+			button.pressed.emit())
+	expect.call(texts.has("条件增援"), "条件增援模块有段标题")
+	expect.call(texts.has("4 Ukr 到达") and texts.has("未到场（1D6 命中 [6]）"), "条件增援行渲染标签与值")
+	compare.call(int(pressed.count), 1, "条件增援模块按钮可见")
+	compare.call(str(emitted[0].get("type", "")) if not emitted.is_empty() else "",
+		"roll-fourth-ukrainian-arrival", "条件增援按钮回传动作")
 	panel.free()
 
 
