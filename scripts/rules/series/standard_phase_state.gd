@@ -34,7 +34,10 @@ static func finish_phase(state: Dictionary, side: String, hooks: Dictionary = {}
 	if not open.ok:
 		return open
 	var previous := str(state.get("cursor", {}).get("phase", ""))
-	var next := Turn.advance(state.cursor, side, bool(hooks.get("singlePlayerTurn", false)))
+	var raw_skip: Variant = hooks.get("skipPhases", [])
+	var skip_phases: Array = raw_skip if raw_skip is Array else []
+	var next := Turn.advance_skipping(state.cursor, side,
+		bool(hooks.get("singlePlayerTurn", false)), skip_phases)
 	if not next.ok:
 		return next
 	var kind := str(next.value.get("kind", ""))

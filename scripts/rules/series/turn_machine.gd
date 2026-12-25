@@ -74,3 +74,28 @@ static func advance(cursor: Dictionary, side: String, single_player_turn := fals
 	if skip_reaction and next.phase == Phase.REACTION:
 		next.phase = Phase.next_phase(Phase.REACTION)
 	return Result.success({"kind": "handoff" if next.phasing != phasing else "phase", "cursor": next})
+
+
+## 跳过指定阶段序列（例如专规或事件声明的同步回合），仍按阶段执行者逐段交接。
+static func advance_skipping(cursor: Dictionary, side: String, single_player_turn: bool,
+		skip_phases: Array) -> Dictionary:
+	var next := advance(cursor, side, single_player_turn)
+	if not next.ok:
+		return next
+	var skipped := {}
+	for raw: Variant in skip_phases:
+		skipped[str(raw)] = true
+	if skipped.is_empty():
+		return next
+	while str(next.value.get("kind", "")) in ["handoff", "phase"]:
+		var row: Dictionary = next.value.cursor
+		var phase := str(row.get("phase", ""))
+		if not skipped.has(phase):
+			break
+		var phasing := str(row.get("phasing", ""))
+		var acting := Phase.conducted_by(phase, phasing)
+		var advanced := advance(row, acting, single_player_turn)
+		if not advanced.ok:
+			break
+		next = advanced
+	return next

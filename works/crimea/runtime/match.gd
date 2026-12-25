@@ -39,6 +39,10 @@ const Naval := preload("res://works/crimea/rules/naval.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
 const Restricted := preload("res://works/crimea/rules/restricted.gd")
 const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
+const RandomEvents := preload("res://works/crimea/rules/random_events.gd")
+const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
+const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
+const Trainbusting := preload("res://scripts/rules/series/trainbusting.gd")
 const InitiativeWindow := preload("res://scripts/rules/series/initiative_window.gd")
 ## 01 专规 3.6c 敖德萨撤运：Sea Cap 与港口容量直接复用通规 L1 规划器（19.0f / 19.0a）。
 const NavalActions := preload("res://scripts/rules/series/actions/naval_actions.gd")
@@ -77,6 +81,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 				_record_hedgehog(state, hex, level, str(piece.get("side", "neutral")))
 	state["airBases"] = _opening_airbase_records(state)
 	state["continuation"] = _continuation_initial(game)
+	state["massiveAssault"] = {"turn": 0}
+	state["seaborneAssault"] = _initial_seaborne_assault(_merged_scenario_meta(game))
 	for row: Dictionary in game.scenario.setup.pools.get("supply", []):
 		state.openingSupply[row.side] = int(state.openingSupply.get(row.side, 0)) + int(row.sp)
 	_materialize_fixed_supply(state)
@@ -100,6 +106,14 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["ports"] = Ports.initial_ports(state.control, str(state.get("date", "")), meta)
 	state["beachhead"] = _initial_beachhead(meta)
 	state["seaCap"] = _sea_cap_values(state, game)
+	_init_off_map_boxes(state, game)
+	state["railCap"] = _rail_cap_values(state, game)
+	state["railCapRemaining"] = (state["railCap"] as Dictionary).duplicate(true)
+	state["randomEvents"] = {"log": [], "last": {}, "counters": {}}
+	state["eventTimers"] = []
+	state["eventTurnMods"] = {"turn": int(state.get("turn", 1))}
+	state["eventMarkers"] = []
+	state["reserveMarkers"] = _initial_reserve_markers(game)
 	var railhead: Variant = meta.get("railhead", null)
 	if railhead is Dictionary:
 		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
@@ -145,6 +159,12 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return _set_continuation_agreement(state, action, game)
 	if action.type == "announce-continuation":
 		return _announce_continuation(state, side, game)
+	if action.type == "choose-partisan-airbase":
+		return _choose_partisan_airbase(state, action, game)
+	if action.type == "event-axis-reserve":
+		return _apply_event_axis_reserve(state, action, game)
+	if action.type == "event-return-reserve":
+		return _apply_event_return_reserve(state, action, game)
 	if Turn.actor(state) != side or side.is_empty():
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if str(state.get("outcome", "")) != "":
@@ -166,6 +186,8 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	StandardPhaseState.sync_cursor(state)
 	var phase: String = state.cursor.phase
+	if _simulcast_active(state) and _simulcast_forbidden(action):
+		return Result.failure("crimea:simulcast", "Simulcast 回合禁止攻击性行动（OCS 2.4）")
 	if action.type == "place-continuation-force":
 		return _place_continuation_force(state, side, action, game)
 	if action.type == "declare-massive-assault":
@@ -226,6 +248,37 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		_restricted_watch_move(state, game, str(action.get("unitId", "")),
 			move_path if move_path is Array else [])
 		return Result.success(state)
+	if action.type == "rail-transport":
+		var rail_refusal := _restricted_move_refusal(state, game, str(action.get("unitId", "")))
+		if not rail_refusal.is_empty():
+			return rail_refusal
+		var rail_dest := str(action.get("target", action.get("dest", action.get("hex", ""))))
+		var rail_planned := RailActions.plan_transport(_standard_context(state, side, game),
+			str(action.get("unitId", "")), rail_dest)
+		if not rail_planned.ok:
+			return rail_planned
+		ActionSupport.apply_patch_to_work(state, rail_planned.value.patch)
+		var rail_path_raw: Variant = rail_planned.value.get("path", [])
+		var rail_path: Array = rail_path_raw if rail_path_raw is Array else []
+		var rail_mover: Variant = (state.get("units", {}) as Dictionary).get(str(action.get("unitId", "")), {})
+		if rail_mover is Dictionary:
+			for raw_hex: Variant in rail_path:
+				_claim_detrainable(state, game, rail_mover, str(raw_hex))
+			_check_beachhead_capture(state, rail_path, rail_mover)
+			if bool((rail_mover as Dictionary).get("attackCapable", false)) and state.get("airBases") is Array:
+				var rail_bases: Array = (state.airBases as Array).duplicate(true)
+				var rail_base_changed := false
+				for raw_base: Variant in rail_bases:
+					if raw_base is Dictionary and rail_path.slice(1).has(
+							MapData.normalize_hex(str((raw_base as Dictionary).get("hex", "")))) \
+							and str((raw_base as Dictionary).get("side", "")) != side:
+						(raw_base as Dictionary)["side"] = side
+						rail_base_changed = true
+				if rail_base_changed:
+					state["airBases"] = rail_bases
+		_sync_ports(state, game)
+		_restricted_watch_move(state, game, str(action.get("unitId", "")), rail_path)
+		return Result.success(state)
 	if action.type == "place-beachhead" or action.type == "remove-beachhead" or action.type == "relocate-beachhead":
 		return _apply_beachhead(state, side, action, game)
 	if action.type == "naval-move":
@@ -261,6 +314,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return captured
 	if StandardPhaseActions.handles(str(action.type)):
 		if action.type in ["naval-sealift", "landing-craft-load", "naval-amphibious", "naval-beach-assault"]:
+			var amphibious_refusal := _amphibious_refusal(state, side, action)
+			if not amphibious_refusal.is_empty():
+				return amphibious_refusal
 			var sealift_refusal := _restricted_sealift_refusal(state, game, action)
 			if not sealift_refusal.is_empty():
 				return sealift_refusal
@@ -291,6 +347,7 @@ static func plan_movement(state: Dictionary, side: String, id: String, game: Dic
 static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	var total := _scenario_total_turns(state, game)
 	var turn := int(state.get("turn", 1))
+	var previous_first := str((state.get("cursor", {}) as Dictionary).get("first", ""))
 	var capture_rule := _capture_victory_rule(game)
 	if not capture_rule.is_empty():
 		var ended_turn := mini(turn - 1, total)
@@ -333,16 +390,32 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 	_odessa_turn_start(state, game)
 	## 05 专规：第 4 乌克兰方面军的到达/到场后两回合/姿态按印刷日程在新回合开始推进。
 	_fourth_ukrainian_turn_start(state, game)
+	## OCS 1.11：除迷你剧本外，每回合天气后、先手掷骰前结算随机事件；事件先清过期计时器。
+	_reset_event_turn(state, turn)
+	var event_result := _roll_random_event(state, game, turn, previous_first)
+	if not event_result.ok:
+		return event_result
+	## §13.3b：铁路运力每回合回满（按 01/02 克里米亚/塔曼分区，含随机事件折减）。
+	_reset_rail_cap(state, game)
 	## §2.3：新回合开始前双方掷先手，胜方在共享「先手选择」窗口里选先后（剧本可固定先手）。
-	## 续玩 Massive Assault：宣布回合的下一回合苏军仍拥有先手（double-move）。
+	## 续玩/02 剧本 Massive Assault：宣布回合的下一回合苏军仍拥有先手（double-move）。
 	var policy: Dictionary = InitiativeWindow.policy_of(game.runtime).duplicate(true)
-	var massive_turn := int(_continuation_state(state).get("massiveAssaultTurn", 0))
+	var massive_turn := _massive_assault_turn(state)
 	if massive_turn > 0 and turn == massive_turn + 1:
 		var auto_first: Variant = policy.get("autoFirst", {})
 		if not auto_first is Dictionary:
 			auto_first = {}
 		(auto_first as Dictionary)[str(turn)] = "soviet"
 		policy["autoFirst"] = auto_first
+	## Event 26 Inertia：上一回合先手本回合自动获先手（Massive Assault 的剧本专规优先）。
+	var event_first := str((state.get("eventTurnMods", {}) as Dictionary).get("forcedFirst", ""))
+	if event_first != "":
+		var event_auto: Variant = policy.get("autoFirst", {})
+		if not event_auto is Dictionary:
+			event_auto = {}
+		if not (event_auto as Dictionary).has(str(turn)):
+			(event_auto as Dictionary)[str(turn)] = event_first
+		policy["autoFirst"] = event_auto
 	var window := InitiativeWindow.open(state, turn, policy)
 	if not window.ok:
 		return window
@@ -575,7 +648,12 @@ static func _board(game: Dictionary, state: Dictionary = {}) -> Dictionary:
 		"settlement": func(hex: String) -> bool:
 			return tracked.has(MapData.normalize_hex(hex)),
 		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
-			return Terrain.dry_movement_cost(game.map, from, to, unit.mobility)}
+			var base: Variant = Terrain.dry_movement_cost(game.map, from, to, unit.mobility)
+			if (base is int or base is float) \
+					and Trainbusting.in_zone(_trainbusting_markers(state), str(unit.get("side", "")),
+						to, game.map.neighbors, str(unit.get("mobility", "leg"))):
+				return float(base) + 1.0
+			return base}
 
 
 static func _setup(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -884,6 +962,7 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		InitiativeWindow.policy_of(game.runtime), int(state.get("turn", 1)))
 	var finished := StandardPhaseState.finish_phase(state, side, {
 		"singlePlayerTurn": single_player,
+		"skipPhases": _simulcast_skip_phases(state),
 		"onTurnEnd": func(s: Dictionary) -> Dictionary: return _on_turn_end(s, game),
 		"onPhase": func(s: Dictionary, _previous: String) -> Dictionary:
 			if str(s.cursor.get("phase", "")) == Phase.MOVEMENT:
@@ -1015,6 +1094,7 @@ static func _choose_optional_reinforcement(state: Dictionary, side: String, acti
 static func _record_hedgehog(state: Dictionary, hex: String, level: int, side: String) -> void:
 	if level <= 0:
 		return
+	level = mini(4, level)
 	var hedgehogs: Variant = state.get("hedgehogs", {})
 	if not hedgehogs is Dictionary:
 		hedgehogs = {}
@@ -1403,7 +1483,10 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				return null
 			if str(value) == "all":
 				return 999.0
-			return float(value) if value is int or value is float or str(value).is_valid_float() else 1.0,
+			var base := float(value) if value is int or value is float or str(value).is_valid_float() else 1.0
+			if Trainbusting.in_zone(_trainbusting_markers(state), side, to, game.map.neighbors, mobility):
+				base += 1.0
+			return base,
 		func(a: String, b: String) -> int: return _hex_distance(game.map, a, b),
 		func(hex: String, owner: String) -> bool: return _supply_sources(game, owner).has(hex))
 	var unit_stats := func(unit: Dictionary) -> Dictionary:
@@ -1438,6 +1521,8 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				network_cache[who] = _supply_network(state_for_actions, who, game)
 			return network_cache[who].can_use_dump(unit_hex, source_hex, "wheel", ""),
 		"railGaugeBySide": {"axis": "standard", "soviet": "broad"},
+		"isDetrainable": func(hex: String) -> bool:
+			return _detrainable_hex(game.map, hex),
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(_hex: String) -> int:
 			var hh: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
@@ -1448,6 +1533,16 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"enemyZocAt": func(hex: String, who: String) -> bool: return _port_enemy_zoc(state, game, hex, who),
 		"zocNegatedAt": func(hex: String, who: String) -> bool: return _port_zoc_negated(state, game, hex, who),
 		"seaCap": state.get("seaCap", {}),
+		"railCapKey": func(unit: Dictionary, current: Dictionary) -> String:
+			return _rail_cap_key(current, game, unit),
+		"trainbustingInZone": func(who: String, hex: String, mobility: String) -> bool:
+			return Trainbusting.in_zone(_trainbusting_markers(state), who, hex, game.map.neighbors, mobility),
+		"refitBlockedAt": func(base_hex: String) -> String:
+			return _event_refit_block_reason(state, base_hex),
+		"barrageCostAdjust": func(setup: Dictionary) -> Variant:
+			return _event_barrage_cost_adjust(state, side, setup),
+		"barrageCostConsume": func(setup: Dictionary) -> Dictionary:
+			return _event_barrage_cost_consume(state, side, setup),
 		"seaFactsAt": func(hex: String) -> Dictionary: return _sea_facts_at(game, state, side, hex),
 		"coastalHexAt": func(hex: String) -> bool: return _is_coastal_hex(game, hex),
 		"canAct": func(unit: Dictionary) -> bool:
@@ -1492,6 +1587,54 @@ static func _with_naval_fields(unit: Dictionary, profile: Dictionary) -> Diction
 		out["combat"] = false
 		out["attackCapable"] = false
 	return out
+
+
+## setup.meta 为底、顶层 meta 覆盖，与 L3 投影合 meta 口径一致（仅作品层读剧本专规元数据）。
+static func _merged_scenario_meta(game: Dictionary) -> Dictionary:
+	var scenario: Variant = game.get("scenario", {})
+	if not scenario is Dictionary:
+		return {}
+	var out: Dictionary = {}
+	var setup: Variant = (scenario as Dictionary).get("setup", {})
+	if setup is Dictionary and (setup as Dictionary).get("meta") is Dictionary:
+		out = ((setup as Dictionary).meta as Dictionary).duplicate(true)
+	if (scenario as Dictionary).get("meta") is Dictionary:
+		var top: Dictionary = (scenario as Dictionary).meta
+		for key: Variant in top.keys():
+			out[key] = top[key]
+	return out
+
+
+## Playbook 5.1/5.2：Seaborne Assault Marker 起始 Ready box；01 明令苏军不得两栖登陆。
+static func _initial_seaborne_assault(meta: Dictionary) -> Dictionary:
+	var marker: Variant = meta.get("seaborne_assault_marker", null)
+	if marker is Dictionary:
+		var row: Dictionary = marker
+		var ready := str(row.get("placement", "")).to_lower().contains("ready")
+		return {"side": str(row.get("side", "soviet")),
+			"ref": str(row.get("ref", "Amphib Assault Planning")),
+			"status": "ready" if ready else "not-ready", "box": "ready" if ready else ""}
+	if meta.has("soviet_amphibious_landings") \
+			and meta.get("soviet_amphibious_landings") == false:
+		return {"side": "soviet", "ref": "Amphib Assault Planning", "status": "forbidden", "box": ""}
+	return {}
+
+
+static func _amphibious_refusal(state: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	if str(action.get("type", "")) not in ["naval-amphibious", "naval-beach-assault"]:
+		return {}
+	var raw: Variant = state.get("seaborneAssault", null)
+	if not raw is Dictionary or (raw as Dictionary).is_empty():
+		return {}
+	var row: Dictionary = raw
+	if str(row.get("side", "soviet")) != side:
+		return {}
+	var status := str(row.get("status", ""))
+	if status == "forbidden":
+		return Result.failure("crimea:amphibious-forbidden", "本剧本该方不得进行两栖登陆")
+	if status != "ready":
+		return Result.failure("crimea:amphibious-not-ready", "两栖突击计划尚未就绪")
+	return {}
 
 
 static func _initial_beachhead(meta: Dictionary) -> Dictionary:
@@ -1587,8 +1730,1105 @@ static func _sea_cap_values(state: Dictionary, game: Dictionary) -> Dictionary:
 	if game.scenario.setup.get("meta") is Dictionary:
 		meta.merge(game.scenario.setup.meta, true)
 	var halve_axis := bool(state.get("axisSeaCapHalving", false))
-	return SeaCap.values(meta, str(state.get("date", "")),
+	var values := SeaCap.values(meta, str(state.get("date", "")),
 		_sea_cap_halving_facts(state, game), halve_axis)
+	var turn := int(state.get("turn", 1))
+	if _event_timer_active(state, "sea_cap_halve", "soviet", turn):
+		values["soviet"] = float(values.get("soviet", 0.0)) * 0.5
+	if _event_timer_active(state, "sea_cap_halve", "axis", turn) \
+			or bool((state.get("eventTurnMods", {}) as Dictionary).get("axisSeaCapHalf", false)):
+		values["axis"] = float(values.get("axis", 0.0)) * 0.5
+	return values
+
+
+static func _init_off_map_boxes(state: Dictionary, game: Dictionary) -> void:
+	var meta := _merged_scenario_meta(game)
+	var off_map: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	var control: Dictionary = state.get("boxControl", {}) if state.get("boxControl") is Dictionary else {}
+	if not control.has("constanta"):
+		control["constanta"] = "axis"
+	var raw_boxes: Variant = meta.get("off_map_boxes", [])
+	if raw_boxes is Array:
+		for raw_name: Variant in (raw_boxes as Array):
+			var label := str(raw_name)
+			var box := str(Catalog.BOX_IDS.get(label, str(Catalog.BOX_IDS.get(label + " Box", label.to_lower()))))
+			if box.is_empty():
+				continue
+			if not off_map.has(box):
+				off_map[box] = []
+			if box == "odessa" and not OdessaBox.has_box(game.scenario) and not control.has(box):
+				control[box] = "axis"
+	state["offMap"] = off_map
+	state["boxControl"] = control
+
+
+static func _rail_cap_values(state: Dictionary, game: Dictionary) -> Dictionary:
+	var runtime: Variant = game.get("runtime", {})
+	var raw: Variant = (runtime as Dictionary).get("railCap", {}) if runtime is Dictionary else {}
+	var out := {}
+	if raw is Dictionary and not (raw as Dictionary).is_empty():
+		for raw_key: Variant in (raw as Dictionary).keys():
+			out[str(raw_key)] = float((raw as Dictionary)[raw_key])
+	else:
+		var meta := _merged_scenario_meta(game)
+		var values: Variant = meta.get("rail_cap_values", {})
+		if values is Dictionary:
+			var table: Dictionary = values
+			if table.has("axis_t"):
+				out["axis"] = float(table.get("axis_t", 0))
+			if table.has("soviet_crimea_sp"):
+				out["soviet_crimea"] = float(table.get("soviet_crimea_sp", 0))
+			if table.has("soviet_taman_sp"):
+				out["soviet_taman"] = float(table.get("soviet_taman_sp", 0))
+		for fallback: String in ["axis", "soviet"]:
+			if fallback == "axis" and not out.has("axis") and meta.has("rail_cap"):
+				out["axis"] = 2.0
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	var factors: Variant = mods.get("railFactor", {}) if mods.get("railFactor") is Dictionary else {}
+	if factors is Dictionary:
+		for key: Variant in (factors as Dictionary).keys():
+			if out.has(str(key)):
+				out[str(key)] = float(out[str(key)]) * float((factors as Dictionary)[key])
+	return out
+
+
+static func _rail_cap_key(state: Dictionary, game: Dictionary, unit: Dictionary) -> String:
+	var side := str(unit.get("side", ""))
+	if side != "soviet":
+		return side
+	var raw: Variant = game.get("runtime", {})
+	var cfg: Dictionary = (raw as Dictionary).get("railCap", {}) if raw is Dictionary and (raw as Dictionary).get("railCap") is Dictionary else {}
+	if not (cfg.has("soviet_crimea") or cfg.has("soviet_taman")):
+		return side
+	var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+	if _is_taman_hex(game, hex):
+		return "soviet_taman"
+	return "soviet_crimea"
+
+
+static func _reset_rail_cap(state: Dictionary, game: Dictionary) -> void:
+	var reset := RailActions.plan_turn_reset(state, _rail_cap_values(state, game))
+	if not reset.ok:
+		return
+	var sets: Dictionary = reset.value.patch.stateSets
+	for key: Variant in sets.keys():
+		state[key] = (sets[key] as Dictionary).duplicate(true)
+
+
+static func _random_events_enabled(game: Dictionary) -> bool:
+	var runtime: Variant = game.get("runtime", {})
+	var cfg: Variant = (runtime as Dictionary).get("randomEvents", {}) if runtime is Dictionary else {}
+	return cfg is Dictionary and bool((cfg as Dictionary).get("enabled", false))
+
+
+static func _random_events_state(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("randomEvents", {})
+	if not raw is Dictionary:
+		raw = {"log": [], "last": {}, "counters": {}}
+	var row: Dictionary = raw
+	if not row.get("log") is Array:
+		row["log"] = []
+	if not row.get("last") is Dictionary:
+		row["last"] = {}
+	if not row.get("counters") is Dictionary:
+		row["counters"] = {}
+	state["randomEvents"] = row
+	return row
+
+
+static func _restore_anti_partisan_returns(state: Dictionary, turn: int) -> void:
+	var rec := _random_events_state(state)
+	var counters: Dictionary = rec.counters
+	var raw_entries: Variant = counters.get("antiPartisanOffMap", [])
+	if not raw_entries is Array:
+		return
+	var keep: Array = []
+	var returned := 0
+	for raw: Variant in (raw_entries as Array):
+		if not raw is Dictionary:
+			continue
+		var entry: Dictionary = raw
+		if int(entry.get("returnTurn", 0)) > turn:
+			keep.append(entry)
+			continue
+		var unit_id := str(entry.get("unitId", ""))
+		var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+		if bool(entry.get("partial", false)):
+			if units.has(unit_id) and units[unit_id] is Dictionary:
+				var unit: Dictionary = units[unit_id]
+				unit["stepsLost"] = maxi(0, int(unit.get("stepsLost", 0)) - 1)
+				unit["steps"] = int(unit.get("steps", 0)) + 1
+				units[unit_id] = unit
+		else:
+			var piece: Variant = entry.get("piece", null)
+			if piece is Dictionary and not units.has(unit_id):
+				units[unit_id] = (piece as Dictionary).duplicate(true)
+		state["units"] = units
+		returned += 1
+	counters["antiPartisanOffMap"] = keep
+	rec["counters"] = counters
+	state["randomEvents"] = rec
+
+
+static func _anti_partisan_off_map(state: Dictionary, turn: int) -> bool:
+	var rec := _random_events_state(state)
+	var raw_entries: Variant = rec.counters.get("antiPartisanOffMap", [])
+	if not raw_entries is Array:
+		return false
+	for raw: Variant in (raw_entries as Array):
+		if raw is Dictionary and int((raw as Dictionary).get("returnTurn", 0)) > turn:
+			return true
+	return false
+
+
+static func _reset_event_turn(state: Dictionary, turn: int) -> void:
+	_restore_anti_partisan_returns(state, turn)
+	var timers: Array = []
+	for raw: Variant in (state.get("eventTimers", []) if state.get("eventTimers") is Array else []):
+		if raw is Dictionary and int((raw as Dictionary).get("untilTurn", 0)) >= turn:
+			timers.append((raw as Dictionary).duplicate(true))
+	state["eventTimers"] = timers
+	state["eventTurnMods"] = {"turn": turn}
+	var markers: Array = []
+	for raw_marker: Variant in (state.get("eventMarkers", []) if state.get("eventMarkers") is Array else []):
+		if not raw_marker is Dictionary:
+			continue
+		var marker: Dictionary = raw_marker
+		if marker.has("untilTurn") and int(marker.get("untilTurn", 0)) < turn:
+			continue
+		markers.append(marker.duplicate(true))
+	state["eventMarkers"] = markers
+
+
+static func _event_timer_active(state: Dictionary, kind: String, side: String, turn: int) -> bool:
+	for raw: Variant in (state.get("eventTimers", []) if state.get("eventTimers") is Array else []):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		if str(row.get("kind", "")) == kind and str(row.get("side", "")) == side \
+				and int(row.get("untilTurn", 0)) >= turn:
+			return true
+	return false
+
+
+static func _roll_random_event(state: Dictionary, game: Dictionary, turn: int,
+		previous_first: String) -> Dictionary:
+	if not _random_events_enabled(game):
+		return Result.success(null)
+	var rec := _random_events_state(state)
+	var first := Rng.roll_die(state.get("rng", {}))
+	if not first.ok:
+		return first
+	state["rng"] = first.value.rng
+	var first_face := int(first.value.value)
+	var entry_row := {"turn": turn, "date": str(state.get("date", "")), "firstDie": first_face,
+		"code": "", "title": "无事件", "detail": ""}
+	if not RandomEvents.triggers(first_face):
+		rec["last"] = entry_row
+		(rec["log"] as Array).append(entry_row.duplicate(true))
+		return Result.success(null)
+	var second := Rng.roll_dice(state.get("rng", {}), 2)
+	if not second.ok:
+		return second
+	state["rng"] = second.value.rng
+	var faces: Array = second.value.value.faces
+	var code := RandomEvents.code_from_dice(int(faces[0]), int(faces[1]))
+	entry_row["code"] = code
+	entry_row["dice"] = [int(faces[0]), int(faces[1])]
+	var table_row := RandomEvents.entry(code)
+	var era := RandomEvents.era_of_date(str(state.get("date", "")))
+	entry_row["title"] = str(table_row.get("title", "随机事件 " + code))
+	if not RandomEvents.available_for_era(code, era):
+		entry_row["title"] = "无事件（%s 不适用）" % str(table_row.get("title", code))
+		entry_row["detail"] = "年代不适用：" + era
+		rec["last"] = entry_row
+		(rec["log"] as Array).append(entry_row.duplicate(true))
+		return Result.success(null)
+	if code in ["32", "35", "36", "41", "46", "51"] and _anti_partisan_off_map(state, turn):
+		entry_row["title"] = "无事件（%s）" % str(table_row.get("title", code))
+		entry_row["detail"] = "反游击作战移除的轴心部队仍在场外，本事件按无事件处理"
+		rec["last"] = entry_row
+		(rec["log"] as Array).append(entry_row.duplicate(true))
+		return Result.success(null)
+	var outcome := _apply_random_event(state, game, code, turn, era, previous_first)
+	if not outcome.ok:
+		return outcome
+	entry_row["detail"] = str(outcome.value.get("detail", ""))
+	entry_row["noEvent"] = bool(outcome.value.get("noEvent", false))
+	if bool(outcome.value.get("noEvent", false)):
+		entry_row["title"] = "无事件（" + str(table_row.get("title", code)) + "）"
+	rec["last"] = entry_row
+	(rec["log"] as Array).append(entry_row.duplicate(true))
+	return Result.success(null)
+
+
+static func _event_result(detail: String, no_event: bool = false) -> Dictionary:
+	return Result.success({"detail": detail, "noEvent": no_event})
+
+
+static func _event_turn_mods(state: Dictionary) -> Dictionary:
+	if not state.get("eventTurnMods") is Dictionary:
+		state["eventTurnMods"] = {"turn": int(state.get("turn", 1))}
+	return state.eventTurnMods
+
+
+static func _event_add_air_replacement(state: Dictionary, side: String, count: int = 1) -> void:
+	var replacements: Dictionary = state.get("replacements", {}) \
+		if state.get("replacements") is Dictionary else {}
+	var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+	row["air"] = int(row.get("air", 0)) + count
+	replacements[side] = row
+	state["replacements"] = replacements
+
+
+static func _event_add_aircraft(state: Dictionary, game: Dictionary, side: String, ref: String) -> String:
+	var def_id := _unit_id_by_name(game, ref)
+	if def_id.is_empty():
+		return ""
+	var profile := _unit_profile_by_id(game, def_id)
+	var serial := int(state.get("eventAirSerial", 0)) + 1
+	state["eventAirSerial"] = serial
+	var scenario_id := str(state.get("scenarioId", ""))
+	var new_id := "%s:event_air:%d" % [scenario_id, serial]
+	var bases := _available_airbase_hexes(state, side, game)
+	var hex := str(bases[0]) if not bases.is_empty() else ""
+	var piece := {"id": new_id, "definitionId": def_id, "unitId": def_id,
+		"group": "event", "side": side, "ref": str(profile.get("name", ref)),
+		"scenarioId": scenario_id, "active": true, "reduced": false}
+	var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+	if hex != "":
+		piece["hex"] = hex
+		piece["location"] = {"kind": "hex", "hex": hex}
+	else:
+		piece["location"] = {"kind": "box", "id": "novorossiysk"}
+		_append_offmap_piece(state, "novorossiysk", piece.duplicate(true))
+	aircraft[new_id] = piece
+	state["aircraft"] = aircraft
+	return new_id
+
+
+static func _initial_reserve_markers(game: Dictionary) -> Dictionary:
+	var meta := _merged_scenario_meta(game)
+	var total := int(meta.get("reserve_markers", 0))
+	var axis := int(meta.get("reserve_markers_axis", total))
+	var soviet := int(meta.get("reserve_markers_soviet", total))
+	return {"axis": maxi(0, axis), "soviet": maxi(0, soviet)}
+
+
+static func _axis_reserve_base_cap(state: Dictionary, game: Dictionary) -> int:
+	var ledger: Variant = state.get("reserveMarkers", null)
+	if ledger is Dictionary and (ledger as Dictionary).has("axis"):
+		return maxi(0, int((ledger as Dictionary).get("axis", 0)))
+	return maxi(0, int(_initial_reserve_markers(game).get("axis", 0)))
+
+
+static func _axis_reserve_cap(state: Dictionary, game: Dictionary) -> int:
+	var cap := _axis_reserve_base_cap(state, game)
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	if int(mods.get("turn", 0)) == int(state.get("turn", 1)):
+		cap = maxi(0, cap - int(mods.get("axisReservePenalty", 0)))
+	return cap
+
+
+static func _axis_reserve_hexes(state: Dictionary) -> Array:
+	var out: Array = []
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "axis" or not bool(unit.get("reserve", false)):
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex != "" and not out.has(hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+static func _clear_reserve_hex(state: Dictionary, hex: String) -> int:
+	var cleared := 0
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in units.keys():
+		var raw: Variant = units[raw_id]
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "axis" or not bool(unit.get("reserve", false)):
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) != hex:
+			continue
+		unit["reserve"] = false
+		units[raw_id] = unit
+		cleared += 1
+	state["units"] = units
+	return cleared
+
+
+static func _axis_reserve_candidate_hexes(state: Dictionary, game: Dictionary) -> Array:
+	var occupied := _axis_reserve_hexes(state)
+	var out: Array = []
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "axis" or not _is_ground_combat(unit):
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex == "" or not MapData.hex_at(game.map, hex).get("on_map", false):
+			continue
+		if occupied.has(hex) or out.has(hex) or _port_enemy_zoc(state, game, hex, "axis"):
+			continue
+		out.append(hex)
+	out.sort()
+	return out
+
+
+static func _simulcast_active(state: Dictionary) -> bool:
+	var mods: Variant = state.get("eventTurnMods", {})
+	if not mods is Dictionary:
+		return false
+	if not bool((mods as Dictionary).get("simulcast", false)):
+		return false
+	return int((mods as Dictionary).get("turn", 0)) == int(state.get("turn", 1))
+
+
+static func _simulcast_skip_phases(state: Dictionary) -> Array:
+	if not _simulcast_active(state):
+		return []
+	return [Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]
+
+
+static func _simulcast_forbidden(action: Dictionary) -> bool:
+	var kind := str(action.get("type", ""))
+	if kind in ["combat-roll", "overrun-roll", "barrage-fire", "naval-bombard", "naval-beach-assault"]:
+		return true
+	if kind == "air-mission":
+		var mission := str(action.get("kind", action.get("mission", "")))
+		return mission in ["barrage", "trainbusting", "strafing", "hip-shoot", "fighter-sweep"]
+	return false
+
+
+static func _trainbusting_markers(state: Dictionary) -> Array:
+	var out: Array = []
+	var raw_markers: Variant = state.get("markers", [])
+	if raw_markers is Array:
+		for raw: Variant in raw_markers:
+			if raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "trainbusting" \
+					and str((raw as Dictionary).get("hex", "")) != "":
+				out.append((raw as Dictionary).duplicate(true))
+	var event_markers: Variant = state.get("eventMarkers", [])
+	if event_markers is Array:
+		for raw_event: Variant in event_markers:
+			if not raw_event is Dictionary:
+				continue
+			var marker: Dictionary = raw_event
+			if not str(marker.get("kind", "")) in ["interdiction", "trainbusting"]:
+				continue
+			if str(marker.get("hex", "")) == "":
+				continue
+			var row: Dictionary = marker.duplicate(true)
+			row["kind"] = "trainbusting"
+			out.append(row)
+	return out
+
+
+static func _event_refit_block_reason(state: Dictionary, base_hex: String) -> String:
+	var mods: Variant = state.get("eventTurnMods", {})
+	if not mods is Dictionary:
+		return ""
+	var turn := int(state.get("turn", 1))
+	if int((mods as Dictionary).get("turn", 0)) != turn:
+		return ""
+	var pending: Variant = (mods as Dictionary).get("pendingPartisanAirbase", null)
+	if pending is Dictionary and not bool((pending as Dictionary).get("resolved", false)):
+		return "苏军须先选择游击队袭击的轴心机场（事件 46）"
+	var blocked: Variant = (mods as Dictionary).get("noRefitHexes", [])
+	if blocked is Array and (blocked as Array).has(MapData.normalize_hex(base_hex)):
+		return "该机场本回合被游击队袭击，不可整备（事件 46）"
+	return ""
+
+
+static func _event_barrage_cost_adjust(state: Dictionary, side: String, setup: Dictionary) -> Dictionary:
+	if side != "axis":
+		return {}
+	var mods: Variant = state.get("eventTurnMods", {})
+	if not mods is Dictionary or int((mods as Dictionary).get("turn", 0)) != int(state.get("turn", 1)):
+		return {}
+	var discount: Variant = (mods as Dictionary).get("barrageDiscount", {})
+	if not discount is Dictionary or int((discount as Dictionary).get("axis", 0)) <= 0:
+		return {}
+	var base_cost := maxi(0, int(setup.get("baseCost", 0)))
+	var amount := mini(2, base_cost)
+	return {"cost": base_cost - amount, "discount": amount}
+
+
+static func _event_barrage_cost_consume(state: Dictionary, side: String, _setup: Dictionary) -> Dictionary:
+	if side != "axis":
+		return {}
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	if int(mods.get("turn", 0)) != int(state.get("turn", 1)):
+		return {}
+	var discount: Dictionary = mods.get("barrageDiscount", {}) if mods.get("barrageDiscount") is Dictionary else {}
+	var left := int(discount.get("axis", 0))
+	if left <= 0:
+		return {}
+	discount["axis"] = left - 1
+	mods["barrageDiscount"] = discount
+	return {"eventTurnMods": mods.duplicate(true)}
+
+
+static func _partisan_airbase_hexes(state: Dictionary) -> Array:
+	var out: Array = []
+	for raw: Variant in (state.get("airBases", []) if state.get("airBases") is Array else []):
+		if not raw is Dictionary:
+			continue
+		var base: Dictionary = raw
+		if str(base.get("side", "")) != "axis":
+			continue
+		var hex := MapData.normalize_hex(str(base.get("hex", "")))
+		if hex != "" and not out.has(hex):
+			out.append(hex)
+	for raw_plane: Variant in (state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}).values():
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if str(plane.get("side", "")) != "axis":
+			continue
+		var hex := MapData.normalize_hex(str(plane.get("hex", "")))
+		if hex != "" and not out.has(hex):
+			out.append(hex)
+	out.sort()
+	return out
+
+
+static func _choose_partisan_airbase(state: Dictionary, action: Dictionary, _game: Dictionary) -> Dictionary:
+	if str(state.get("kind", "")) != "playing":
+		return Result.failure("crimea:event-choice", "对局未开始")
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	var pending: Variant = mods.get("pendingPartisanAirbase", null)
+	if not pending is Dictionary or bool((pending as Dictionary).get("resolved", false)) \
+			or int((pending as Dictionary).get("turn", 0)) != int(state.get("turn", 1)):
+		return Result.failure("crimea:event-choice", "当前没有待选的游击队袭机场事件")
+	var hex := MapData.normalize_hex(str(action.get("hex", "")))
+	if hex == "" or not _partisan_airbase_hexes(state).has(hex):
+		return Result.failure("crimea:event-choice", "请选择一座轴心空军基地")
+	var disabled := 0
+	var aircraft: Dictionary = state.get("aircraft", {}) if state.get("aircraft") is Dictionary else {}
+	for raw_id: Variant in aircraft.keys():
+		var raw_plane: Variant = aircraft[raw_id]
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if MapData.normalize_hex(str(plane.get("hex", ""))) != hex:
+			continue
+		if plane.get("active", false) == true:
+			disabled += 1
+		plane["active"] = false
+		aircraft[raw_id] = plane
+	state["aircraft"] = aircraft
+	var blocked: Array = (mods.get("noRefitHexes", []) as Array).duplicate() \
+		if mods.get("noRefitHexes", []) is Array else []
+	if not blocked.has(hex):
+		blocked.append(hex)
+	mods["noRefitHexes"] = blocked
+	pending["resolved"] = true
+	pending["hex"] = hex
+	mods["pendingPartisanAirbase"] = pending
+	state["eventTurnMods"] = mods
+	return Result.success(state)
+
+
+static func _apply_event_axis_reserve(state: Dictionary, action: Dictionary, game: Dictionary) -> Dictionary:
+	if str(state.get("kind", "")) != "playing":
+		return Result.failure("crimea:event-choice", "对局未开始")
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	if int(mods.get("turn", 0)) != int(state.get("turn", 1)) or not bool(mods.get("axisFreeReserve", false)):
+		return Result.failure("crimea:event-reserve", "本回合没有事件 62 的预备标记机会")
+	if bool(mods.get("axisFreeReserveUsed", false)):
+		return Result.failure("crimea:event-reserve", "事件 62 本回合已使用")
+	StandardPhaseState.sync_cursor(state)
+	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT \
+			or str(state.cursor.get("phasing", "")) != "soviet":
+		return Result.failure("crimea:event-reserve", "事件 62 只能在苏军增援阶段放置")
+	var hex := MapData.normalize_hex(str(action.get("hex", "")))
+	if hex == "" or not _axis_reserve_candidate_hexes(state, game).has(hex):
+		return Result.failure("crimea:event-reserve", "只能选择不在敌方 ZOC 内且无预备标记的轴心堆叠")
+	var occupied := _axis_reserve_hexes(state)
+	var cap := _axis_reserve_cap(state, game)
+	var donor := ""
+	if occupied.size() >= cap:
+		for raw_hex: Variant in occupied:
+			if str(raw_hex) != hex:
+				donor = str(raw_hex)
+				break
+		if donor == "":
+			return Result.failure("crimea:event-reserve", "没有可移用预备标记的堆叠")
+		_clear_reserve_hex(state, donor)
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in units.keys():
+		var raw: Variant = units[raw_id]
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) in ["aircraft", "naval", "landingCraft"]:
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) != hex:
+			continue
+		unit["reserve"] = true
+		unit["released"] = false
+		units[raw_id] = unit
+	state["units"] = units
+	mods["axisFreeReserveUsed"] = true
+	state["eventTurnMods"] = mods
+	return Result.success(state)
+
+
+static func _apply_event_return_reserve(state: Dictionary, action: Dictionary, _game: Dictionary) -> Dictionary:
+	if str(state.get("kind", "")) != "playing":
+		return Result.failure("crimea:event-choice", "对局未开始")
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	var pending: Variant = mods.get("axisReserveReturnPending", null)
+	if not pending is Array or (pending as Array).is_empty():
+		return Result.failure("crimea:event-reserve", "当前没有待移除的轴心预备标记")
+	var hex := MapData.normalize_hex(str(action.get("hex", "")))
+	if hex == "" or not (pending as Array).has(hex):
+		return Result.failure("crimea:event-reserve", "请选择要移除预备标记的轴心堆叠")
+	if _clear_reserve_hex(state, hex) <= 0:
+		return Result.failure("crimea:event-reserve", "所选堆叠没有轴心预备标记")
+	mods.erase("axisReserveReturnPending")
+	state["eventTurnMods"] = mods
+	return Result.success(state)
+
+
+static func _event_remove_map_sp(state: Dictionary, side: String, sp: int) -> String:
+	if sp <= 0:
+		return ""
+	var needed := sp * 4
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var total := 0
+	for raw_key: Variant in dumps.keys():
+		var row: Variant = dumps[raw_key]
+		if row is Dictionary and str((row as Dictionary).get("side", "")) == side \
+				and str((row as Dictionary).get("location", "")) == "hex":
+			total += maxi(0, int((row as Dictionary).get("tokens", 0)))
+	if total < needed:
+		return ""
+	var first_hex := ""
+	for raw_key: Variant in dumps.keys():
+		if needed <= 0:
+			break
+		var row: Variant = dumps[raw_key]
+		if not row is Dictionary:
+			continue
+		var entry: Dictionary = row
+		if str(entry.get("side", "")) != side or str(entry.get("location", "")) != "hex":
+			continue
+		var have := int(entry.get("tokens", 0))
+		if have <= 0:
+			continue
+		var take := mini(have, needed)
+		entry["tokens"] = have - take
+		needed -= take
+		if first_hex == "":
+			first_hex = str(entry.get("hex", ""))
+		if int(entry["tokens"]) <= 0:
+			dumps.erase(raw_key)
+	if needed <= 0:
+		state["dumps"] = dumps
+		return first_hex
+	return ""
+
+
+static func _event_place_hedgehog(state: Dictionary, game: Dictionary, side: String,
+		level: int = 1) -> String:
+	var hedgehogs: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
+	for raw_hex: Variant in hedgehogs.keys():
+		var row: Variant = hedgehogs[raw_hex]
+		if row is Dictionary and int((row as Dictionary).get("level", 0)) == 1:
+			var owner := str((row as Dictionary).get("side", ""))
+			if owner == side or owner == "neutral":
+				var hx := str(raw_hex)
+				_record_hedgehog(state, hx, 2, owner)
+				return hx
+	var candidate := ""
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != side:
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if hex == "" or not MapData.hex_at(game.map, hex).get("on_map", false) or hedgehogs.has(hex):
+			continue
+		candidate = hex
+		break
+	if candidate == "":
+		for raw_hex: Variant in hedgehogs.keys():
+			if not hedgehogs.has(raw_hex) and MapData.hex_at(game.map, str(raw_hex)).get("on_map", false):
+				candidate = str(raw_hex)
+				break
+	if candidate == "":
+		return ""
+	_record_hedgehog(state, candidate, maxi(1, level), side)
+	return candidate
+
+
+static func _event_upgrade_werfer(state: Dictionary, game: Dictionary) -> bool:
+	var new_def := _unit_id_by_name(game, "Ge 4 Werfer Rgt")
+	if new_def.is_empty():
+		return false
+	var new_profile := _unit_profile_by_id(game, new_def)
+	for raw_id: Variant in (state.get("units", {}) as Dictionary).keys():
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) != "axis":
+			continue
+		var profile := _unit_profile(game, unit)
+		if str(profile.get("name", "")).contains("Werfer Bn") or str(unit.get("ref", "")).contains("Werfer Bn"):
+			unit["unitId"] = new_def
+			unit["definitionId"] = new_def
+			unit["ref"] = str(new_profile.get("name", "Ge 4 Werfer Rgt"))
+			state.units[raw_id] = Counter.ground(unit, new_profile)
+			return true
+	var dead: Array = state.get("deadPile", []) if state.get("deadPile") is Array else []
+	for index in dead.size():
+		var entry: Variant = dead[index]
+		if not entry is Dictionary:
+			continue
+		var row: Dictionary = entry
+		if str(row.get("ref", "")).contains("Werfer Bn"):
+			row["unitId"] = new_def
+			row["definitionId"] = new_def
+			row["ref"] = str(new_profile.get("name", "Ge 4 Werfer Rgt"))
+			dead[index] = row
+			state["deadPile"] = dead
+			return true
+	return false
+
+
+static func _event_marker_hexes(state: Dictionary, game: Dictionary, code: String, count: int) -> Array:
+	var rail_pool: Array = []
+	var land_pool: Array = []
+	var coastal_pool: Array = []
+	for raw_hex: Variant in game.map.hexes.keys():
+		var hex := MapData.normalize_hex(str(raw_hex))
+		var cell: Dictionary = MapData.hex_at(game.map, hex)
+		if hex == "" or not cell.get("on_map", false):
+			continue
+		var terrain := str(cell.get("terrain", ""))
+		if terrain in ["Blocked", "Kerch Strait"]:
+			continue
+		land_pool.append(hex)
+		if _is_coastal_hex(game, hex) and terrain != "Sivash":
+			coastal_pool.append(hex)
+		for raw_next: Variant in MapData.neighbors_at(game.map, hex):
+			if bool(MapData.edge_at(game.map, hex, str(raw_next)).get("rail_present", false)):
+				if not rail_pool.has(hex):
+					rail_pool.append(hex)
+				break
+	land_pool.sort()
+	coastal_pool.sort()
+	rail_pool.sort()
+	var source: Array = coastal_pool if code == "33" else (rail_pool if not rail_pool.is_empty() else land_pool)
+	var out: Array = []
+	for i in mini(count, source.size()):
+		out.append(str(source[i]))
+	return out
+
+
+static func _event_coastal_artillery(state: Dictionary, game: Dictionary, turn: int,
+		counters: Dictionary) -> Dictionary:
+	var all_ids: Array = []
+	for raw_id: Variant in game.unitDefinitions.keys():
+		var profile := _unit_profile_by_id(game, str(raw_id))
+		if str(profile.get("type", "")) == "Coastal Arty Bn" \
+				and str(profile.get("name", "")).begins_with("Ge KM "):
+			all_ids.append(str(raw_id))
+	all_ids.sort()
+	var used: Array = counters.get("coastalArtilleryUsed", []) if counters.get("coastalArtilleryUsed") is Array else []
+	var available: Array = []
+	for id: String in all_ids:
+		if not used.has(id):
+			available.append(id)
+	if available.is_empty():
+		return _event_result("海岸炮兵 7 枚均已部署，转为无事件", true)
+	var axis_ports: Array = []
+	for raw_hex: Variant in (state.get("ports", {}) as Dictionary).keys():
+		var port: Variant = state.ports[raw_hex]
+		if port is Dictionary and str((port as Dictionary).get("control", "")) == "axis":
+			axis_ports.append(MapData.normalize_hex(str(raw_hex)))
+	axis_ports.sort()
+	if axis_ports.is_empty():
+		return _event_result("海岸炮兵：无轴心控制的港口，无法放置", true)
+	var pick := Rng.pick_index(state.get("rng", {}), available.size())
+	if not pick.ok:
+		return pick
+	state["rng"] = pick.value.rng
+	var def_id := str(available[int(pick.value.value)])
+	var profile := _unit_profile_by_id(game, def_id)
+	var serial := int(counters.get("coastalArtillerySerial", 0)) + 1
+	counters["coastalArtillerySerial"] = serial
+	var scenario_id := str(state.get("scenarioId", ""))
+	var unit_id := "%s:event_coastal:%d" % [scenario_id, serial]
+	var port_hex := str(axis_ports[0])
+	var piece := {"id": unit_id, "definitionId": def_id, "unitId": def_id,
+		"group": "event", "side": "axis", "ref": str(profile.get("name", def_id)),
+		"scenarioId": scenario_id, "hex": port_hex, "location": {"kind": "hex", "hex": port_hex}}
+	var unit := Counter.ground(piece, profile)
+	unit["coastalArtillery"] = true
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	units[unit_id] = unit
+	state["units"] = units
+	used.append(def_id)
+	counters["coastalArtilleryUsed"] = used
+	counters["coastalArtillery"] = {"side": "axis", "port": port_hex,
+		"deployed": used.size(), "turn": turn}
+	return _event_result("随机海岸炮兵 %s 置于轴心港口 %s（已部署 %d/%d）" % [
+		str(profile.get("name", def_id)), port_hex, used.size(), all_ids.size()])
+
+
+static func _event_anti_partisan(state: Dictionary, game: Dictionary, turn: int,
+		counters: Dictionary) -> Dictionary:
+	var eligible: Array = []
+	for raw_id: Variant in (state.get("units", {}) as Dictionary).keys():
+		var id := str(raw_id)
+		var raw_unit: Variant = state.units[raw_id]
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != "axis" or not bool(unit.get("combat", false)) \
+				or not bool(unit.get("attackCapable", false)):
+			continue
+		if MapData.normalize_hex(str(unit.get("hex", ""))) == "":
+			continue
+		var profile := _unit_profile(game, unit)
+		var hint := (str(profile.get("type", "")) + " " + str(profile.get("name", ""))).to_lower()
+		if hint.contains("police") or hint.contains("security") or hint.contains("sicherung"):
+			continue
+		eligible.append(id)
+	eligible.sort()
+	if eligible.is_empty():
+		return _event_result("反游击作战：场上无合格轴心攻击单位可移除", true)
+	var removed := 0
+	var entries: Array = (counters.get("antiPartisanOffMap", []) as Array).duplicate() \
+		if counters.get("antiPartisanOffMap", []) is Array else []
+	var notes: Array = []
+	for id: String in eligible:
+		if removed >= 2:
+			break
+		if not (state.units as Dictionary).has(id):
+			continue
+		var piece: Dictionary = state.units[id]
+		var normalized := _supply_unit(game, id, piece)
+		var remaining := int(normalized.get("steps", 1))
+		if remaining <= 0:
+			continue
+		while removed < 2 and remaining > 0:
+			var die := Rng.roll_die(state.get("rng", {}))
+			if not die.ok:
+				return die
+			state["rng"] = die.value.rng
+			var turns_future := maxi(1, int(die.value.value))
+			if remaining <= 1:
+				var snapshot := piece.duplicate(true)
+				(state.units as Dictionary).erase(id)
+				entries.append({"unitId": id, "ref": str(piece.get("ref", id)), "partial": false,
+					"piece": snapshot, "returnTurn": turn + turns_future, "turn": turn})
+				notes.append("%s（第 %d 回合返场）" % [str(piece.get("ref", id)), turn + turns_future])
+				remaining = 0
+				removed += 1
+				break
+			piece["stepsLost"] = int(piece.get("stepsLost", 0)) + 1
+			piece["steps"] = remaining - 1
+			normalized["stepsLost"] = int(piece.get("stepsLost", 0))
+			state.units[id] = piece
+			entries.append({"unitId": id, "ref": str(piece.get("ref", id)), "partial": true,
+				"returnTurn": turn + turns_future, "turn": turn})
+			notes.append("%s 1 步（第 %d 回合返场）" % [str(piece.get("ref", id)), turn + turns_future])
+			remaining -= 1
+			removed += 1
+	var parts: Array = counters.get("partisans", []) if counters.get("partisans") is Array else []
+	var removed_partisan := false
+	if not parts.is_empty():
+		parts.remove_at(0)
+		counters["partisans"] = parts
+		removed_partisan = true
+	counters["antiPartisanOffMap"] = entries
+	counters["antiPartisan"] = {"steps": removed, "turn": turn}
+	return _event_result("反游击作战：移除 %d 步（%s）；%s" % [
+		removed, "；".join(notes),
+		"移除 1 个 Partisan" if removed_partisan else "场上无 Partisan 可移除"])
+
+
+static func _apply_random_event(state: Dictionary, game: Dictionary, code: String,
+		turn: int, era: String, previous_first: String) -> Dictionary:
+	var mods := _event_turn_mods(state)
+	var rec := _random_events_state(state)
+	var counters: Dictionary = rec.counters
+	match code:
+		"11":
+			(state["eventTimers"] as Array).append({"kind": "sea_cap_halve", "side": "soviet",
+				"untilTurn": turn + 2, "code": code})
+			state["seaCap"] = _sea_cap_values(state, game)
+			return _event_result("苏军 Sea Cap 本回合及后两回合减半")
+		"12":
+			var draw := Rng.roll_die(state.get("rng", {}))
+			if not draw.ok:
+				return draw
+			state["rng"] = draw.value.rng
+			var face := int(draw.value.value)
+			var side := "axis" if face % 2 == 1 else "soviet"
+			var box := "constanta" if side == "axis" else "novorossiysk"
+			_place_supply_tokens(state, side, {"kind": "box", "box": box}, 2)
+			return _event_result("掷 %d（%s）→ %s +2T（%s Box）" % [
+				face, "奇" if face % 2 == 1 else "偶", "轴心" if side == "axis" else "苏军",
+				"Constanta" if side == "axis" else "Novorossiysk"])
+		"13":
+			var ports: Array = []
+			for raw_key: Variant in (state.get("ports", {}) as Dictionary).keys():
+				ports.append(str(raw_key))
+			ports.sort()
+			if ports.is_empty():
+				return _event_result("图上无港口可受水雷", true)
+			var pick := Rng.pick_index(state.get("rng", {}), ports.size())
+			if not pick.ok:
+				return pick
+			state["rng"] = pick.value.rng
+			var port_hex := str(ports[int(pick.value.value)])
+			var port_map: Dictionary = (state.get("ports", {}) as Dictionary).duplicate(true)
+			var port_row: Dictionary = port_map.get(port_hex, {})
+			port_row["hits"] = mini(4, int(port_row.get("hits", 0)) + 2)
+			port_map[port_hex] = port_row
+			state["ports"] = port_map
+			return _event_result("随机港口 %s 受 2 点港口命中（现 %d）" % [
+				port_hex, int(port_row.get("hits", 0))])
+		"14":
+			var hedgehogs: Dictionary = state.get("hedgehogs", {}) if state.get("hedgehogs") is Dictionary else {}
+			var near_candidates: Array = []
+			for raw_hex: Variant in hedgehogs.keys():
+				var hx := str(raw_hex)
+				if _hex_distance(game.map, hx, "10.04") <= 3:
+					near_candidates.append(hx)
+			near_candidates.sort()
+			var hedge_note := ""
+			var raised := false
+			for raw_candidate: Variant in near_candidates:
+				var hx := str(raw_candidate)
+				var row: Variant = hedgehogs[hx]
+				var prev_level := int((row as Dictionary).get("level", 0)) if row is Dictionary else int(row)
+				if prev_level >= 4:
+					continue
+				var owner := str((row as Dictionary).get("side", "soviet")) if row is Dictionary else "soviet"
+				var next_level := mini(4, prev_level + 2)
+				_record_hedgehog(state, hx, next_level, owner)
+				hedge_note = "%s 的 Hedgehog 提升 2 级至 %d" % [hx, next_level]
+				raised = true
+				break
+			if not raised:
+				var target := ""
+				var pool: Array = []
+				for raw_map_hex: Variant in game.map.hexes.keys():
+					var hx := MapData.normalize_hex(str(raw_map_hex))
+					var cell: Dictionary = MapData.hex_at(game.map, hx)
+					if hx != "" and cell.get("on_map", false) and _hex_distance(game.map, hx, "10.04") <= 3 \
+							and not hedgehogs.has(hx):
+						pool.append(hx)
+				pool.sort()
+				if not pool.is_empty():
+					target = str(pool[0])
+				if target != "":
+					_record_hedgehog(state, target, 2, "soviet")
+					hedge_note = "%s 放置 Level-2 Hedgehog" % target
+				else:
+					hedge_note = "塞瓦斯托波尔周边无可放置格"
+			var flipped := false
+			for raw_id: Variant in (state.get("units", {}) as Dictionary).keys():
+				var unit: Dictionary = state.units[raw_id]
+				if str(unit.get("side", "")) != "soviet":
+					continue
+				if str(unit.get("ref", "")).contains("BB Sevastopol") \
+						or str(_unit_profile(game, unit).get("name", "")).contains("BB Sevastopol"):
+					unit["reduced"] = true
+					unit["damaged"] = true
+					unit["vpExempt"] = true
+					state.units[raw_id] = unit
+					flipped = true
+					break
+			return _event_result("%s；BB Sevastopol %s（不计 VP）" % [
+				hedge_note, "翻至受损面" if flipped else "未在图上/已受损"])
+		"15":
+			(state["eventMarkers"] as Array).append({"kind": "interdiction", "hex": "48.08",
+				"side": "both", "turn": turn, "untilTurn": turn, "code": code})
+			return _event_result("F48.08（Taman）放 Interdiction 标记，本回合第二玩家清理阶段移除")
+		"16":
+			counters["axisTamanSupply"] = int(counters.get("axisTamanSupply", 0)) + 2
+			return _event_result("轴心空中索道容量 +2T（累计 %dT）：后续 Axis 收到的 SP 至多 2T 可放 Taman（F48.08，永久）" % \
+				int(counters.get("axisTamanSupply", 0)))
+		"21", "55", "56":
+			var side := "axis" if code == "55" else "soviet"
+			var hex := _event_place_hedgehog(state, game, side, 1)
+			if hex == "":
+				return _event_result("%s 筑垒：无可放置友方格" % ("轴心" if side == "axis" else "苏军"), true)
+			return _event_result("%s 筑垒作业 → %s 放置/升级 Hedgehog" % [
+				"轴心" if side == "axis" else "苏军", hex])
+		"22":
+			if era == "1941-42" and not bool(counters.get("su2Received", false)):
+				counters["su2Received"] = true
+				var id := _event_add_aircraft(state, game, "soviet", "Sov Su.2")
+				return _event_result("苏军获得 Su.2%s" % ("（%s）" % id if id != "" else "（库内未找到，待核）"))
+			_event_add_air_replacement(state, "soviet", 1)
+			return _event_result("苏军本回合额外 +1 Air 补员")
+		"23":
+			var draw := Rng.roll_die(state.get("rng", {}))
+			if not draw.ok:
+				return draw
+			state["rng"] = draw.value.rng
+			var face := int(draw.value.value)
+			var side := "axis" if face % 2 == 1 else "soviet"
+			var replacements: Dictionary = state.get("replacements", {}) \
+				if state.get("replacements") is Dictionary else {}
+			var row: Dictionary = replacements.get(side, {}) if replacements.get(side) is Dictionary else {}
+			row["pax"] = int(row.get("pax", 0)) + 1
+			replacements[side] = row
+			state["replacements"] = replacements
+			return _event_result("掷 %d → %s +1 Pax" % [face, "轴心" if side == "axis" else "苏军"])
+		"24":
+			mods["simulcast"] = true
+			return _event_result("本回合执行 Simulcast（跳过反应/战斗/进击阶段，禁止攻击性行动）")
+		"25":
+			_event_add_air_replacement(state, "axis", 1)
+			return _event_result("轴心本回合额外 +1 Air 补员")
+		"26":
+			if previous_first in ["axis", "soviet"]:
+				mods["forcedFirst"] = previous_first
+				return _event_result("上一回合先手方（%s）本回合自动获先手" % previous_first)
+			return _event_result("上一回合先手方未知，转为无事件", true)
+		"31":
+			if bool(counters.get("assaultBoat", false)):
+				return _event_result("Assault Boat 已获得过，重复掷为无事件", true)
+			counters["assaultBoat"] = true
+			return _event_result("轴心获得 Assault Boat 标记（沿海格一次攻击主攻单位 +1 AR，不与 Hero 叠加）")
+		"32":
+			var marker_hexes := _event_marker_hexes(state, game, code, 2)
+			for index in marker_hexes.size():
+				(state["eventMarkers"] as Array).append({"kind": "interdiction",
+					"hex": str(marker_hexes[index]), "side": "soviet", "turn": turn,
+					"untilTurn": turn, "code": code, "index": index + 1})
+			var removed_hex := _event_remove_map_sp(state, "axis", 1)
+			mods["sovietCombatDrm"] = true
+			return _event_result("苏军放 %d 个 Trainbusting/Interdiction（%s）；轴心%s；本回合苏军一次战斗掷骰可 ±1 DRM" % [
+				marker_hexes.size(), "、".join(marker_hexes) if not marker_hexes.is_empty() else "无合法格",
+				"图上移除 1 SP（%s）" % removed_hex if removed_hex != "" else "图上无 1 SP 可移除"])
+		"33":
+			var coastal_hexes := _event_marker_hexes(state, game, code, 2)
+			for index in coastal_hexes.size():
+				(state["eventMarkers"] as Array).append({"kind": "interdiction",
+					"hex": str(coastal_hexes[index]), "side": "soviet", "turn": turn,
+					"untilTurn": turn, "code": code, "index": index + 1,
+					"restriction": "任意海岸格（不含 Sivash）"})
+			return _event_result("苏军放 %d 个 Trainbusting/Interdiction（沿海 %s；不含 Sivash）" % [
+				coastal_hexes.size(), "、".join(coastal_hexes) if not coastal_hexes.is_empty() else "无合法格"])
+		"34":
+			_event_add_air_replacement(state, "soviet", 1)
+			return _event_result("苏军本回合额外 +1 Air 补员")
+		"35", "36", "41":
+			var draw := Rng.roll_die(state.get("rng", {}))
+			if not draw.ok:
+				return draw
+			state["rng"] = draw.value.rng
+			var face := int(draw.value.value)
+			var count := 1 if face <= 3 else 2
+			var partisans: Array = counters.get("partisans", []) if counters.get("partisans") is Array else []
+			for index in count:
+				partisans.append({"turn": turn, "code": code, "index": index + 1})
+			counters["partisans"] = partisans
+			return _event_result("掷 %d → 苏军可放 %d 个 Partisan" % [face, count])
+		"42":
+			var upgraded := _event_upgrade_werfer(state, game)
+			if upgraded:
+				return _event_result("8-2-3 Mot Werfer Bn 替换为 30-2-3 Mot Werfer Rgt（保留 Mode/标记）")
+			return _event_result("场上/阵亡堆未找到 8-2-3 Werfer Bn，升级未执行", true)
+		"43":
+			if str(counters.get("reroll", "")) != "":
+				return _event_result("Re-Roll 标记已在场上，重复掷为无事件", true)
+			var draw := Rng.roll_die(state.get("rng", {}))
+			if not draw.ok:
+				return draw
+			state["rng"] = draw.value.rng
+			var face := int(draw.value.value)
+			var side := "soviet" if face % 2 == 1 else "axis"
+			counters["reroll"] = side
+			return _event_result("掷 %d → %s 获得 Re-Roll 标记（可用于非先手骰重掷，用后交对手）" % [
+				face, "苏军" if side == "soviet" else "轴心"])
+		"44":
+			var supply_drm: Dictionary = mods.get("supplyDrm", {}) if mods.get("supplyDrm") is Dictionary else {}
+			var repl_drm: Dictionary = mods.get("replacementDrm", {}) if mods.get("replacementDrm") is Dictionary else {}
+			supply_drm["soviet"] = int(supply_drm.get("soviet", 0)) - 1
+			repl_drm["soviet"] = int(repl_drm.get("soviet", 0)) - 1
+			mods["supplyDrm"] = supply_drm
+			mods["replacementDrm"] = repl_drm
+			return _event_result("本回合苏军补给表与变额增援掷骰 -1")
+		"45":
+			mods["axisSeaCapHalf"] = true
+			state["seaCap"] = _sea_cap_values(state, game)
+			return _event_result("本回合轴心 Sea Cap 减半（1943–44）")
+		"46":
+			mods["pendingPartisanAirbase"] = {"turn": turn, "resolved": false}
+			var bases := _partisan_airbase_hexes(state)
+			return _event_result("游击队袭击机场：苏军须选择一座轴心空军基地（可选 %s）；该基地飞机转 Inactive 且本回合不可 Refit" % (
+				"、".join(bases) if not bases.is_empty() else "无可用轴心基地"))
+		"51":
+			var factors: Dictionary = mods.get("railFactor", {}) if mods.get("railFactor") is Dictionary else {}
+			factors["axis"] = 0.5
+			mods["railFactor"] = factors
+			return _event_result("本回合仅轴心铁路运力减半（50%）")
+		"52":
+			var removed := _event_anti_partisan(state, game, turn, counters)
+			return removed
+		"53":
+			var discount: Dictionary = {"axis": 2}
+			mods["barrageDiscount"] = discount
+			return _event_result("本回合轴心前两次炮兵炮击各减 2T（不论 Barrage Strength）")
+		"54":
+			mods["heroAvailable"] = true
+			return _event_result("本回合赢得先手骰的玩家可选 1 个单位获得 +1 AR（第二玩家清理阶段移除）")
+		"61":
+			return _event_coastal_artillery(state, game, turn, counters)
+		"62":
+			mods["axisFreeReserve"] = true
+			return _event_result("本回合苏军增援阶段，轴心可在任一非敌方 ZOC 轴心堆叠放置 1 个 Reserve 标记（无空闲时移用另一堆叠）")
+		"63":
+			mods["axisReservePenalty"] = 1
+			var occupied := _axis_reserve_hexes(state)
+			var cap_after := maxi(0, _axis_reserve_base_cap(state, game) - 1)
+			if occupied.size() > cap_after:
+				mods["axisReserveReturnPending"] = occupied.duplicate()
+			state["eventTurnMods"] = mods
+			return _event_result("本回合轴心可用 Reserve 标记少 1（%d→%d）%s" % [
+				_axis_reserve_base_cap(state, game), cap_after,
+				"；须立即选择移除 1 个预备标记：%s" % "、".join(occupied) if occupied.size() > cap_after else ""])
+		"64":
+			var trucks := int(counters.get("lendLeaseTrucks", 0))
+			if trucks >= 2 or bool(counters.get("germansCapturedTruck", false)):
+				return _event_result("Lend Lease 次数已达上限（1T/2T Truck）", true)
+			counters["lendLeaseTrucks"] = trucks + 1
+			var def_id := _unit_id_by_name(game, "Sov Truck")
+			if def_id != "":
+				var serial := int(state.get("eventTruckSerial", 0)) + 1
+				state["eventTruckSerial"] = serial
+				var piece := {"id": "%s:event_truck:%d" % [str(state.get("scenarioId", "")), serial],
+					"definitionId": def_id, "unitId": def_id, "group": "event", "side": "soviet",
+					"ref": "Sov Truck", "scenarioId": str(state.get("scenarioId", "")),
+					"location": {"kind": "box", "id": "novorossiysk"},
+					"points": float(trucks + 1)}
+				_append_offmap_piece(state, "novorossiysk", piece)
+			return _event_result("苏军获 %dT Truck 增援（Novorossiysk Box）" % (trucks + 1))
+		"65":
+			return _event_result("苏军潜艇（1943–44）威胁 Sevastopol–Constanta 护航；1941–42 视为无事件", true)
+		"66":
+			_place_supply_tokens(state, "axis", {"kind": "box", "box": "constanta"}, 4)
+			counters["salvage"] = {"eq": 4, "sp": 1, "turn": turn}
+			return _event_result("轴心额外获得 1 Eq4 与 1 SP（Constanta Box，4T）")
+	return _event_result("未知随机事件 %s，按无事件处理" % code, true)
 
 
 ## §3.5b：滩头视为 1 SP LST 港（18.4f）；仅作为港口回调，不写入 state.ports。
@@ -1970,7 +3210,8 @@ static func _apply_supply(state: Dictionary, side: String, action: Dictionary, g
 		"supply-forage":
 			return SupplyPhase.forage(state, side, str(action.get("hqId", "")), options)
 		"complete-phase":
-			return SupplyPhase.finish(state, side, options, _continuation_skips_reaction(state, side))
+			return SupplyPhase.finish(state, side, options, _massive_assault_skips_reaction(state, side),
+				_simulcast_skip_phases(state))
 	return Result.failure("crimea:supply-command", "当前补给窗口不能执行该命令")
 
 
@@ -2263,27 +3504,75 @@ static func _air_mission_refusal(state: Dictionary, state_for_actions: Dictionar
 static func _combat_modifier(state: Dictionary, side: String, game: Dictionary,
 		setup: Dictionary) -> Variant:
 	var meta := _scenario_meta(game)
-	if not meta.has("axis_coastal_drm"):
-		return 0
 	var options: Dictionary = setup.get("options", {}) if setup.get("options") is Dictionary else {}
-	if not bool(options.get("useCoastalDrm", false)):
-		return 0
-	if side != "axis":
-		return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援仅限轴心方在战斗声明时使用"}}
-	if setup.has("defenders"):
-		var defending: Array = setup.get("defenders", []) if setup.get("defenders") is Array else []
-		if defending.is_empty() or not defending.any(func(row: Variant) -> bool:
-				return row is Dictionary and str((row as Dictionary).get("side", "")) != side):
-			return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援须用于对敌方守方的战斗"}}
-	if bool(state.get("axisCoastalDrmUsed", false)):
-		return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援每局只能使用一次"}}
-	var hex := MapData.normalize_hex(str(setup.get("hex", "")))
-	if not _coastal_drm_hex(game, hex):
-		return {"error": {"code": "crimea:coastal-drm",
-			"message": "海岸炮击支援仅限守方位于海岸格（不含 Kerch 半岛北岸）"}}
-	var drm := 2 if int(state.get("turn", 1)) == 1 else 1
-	return {"drm": drm, "stateSets": {"axisCoastalDrmUsed": true,
-		"axisCoastalDrmTurn": int(state.get("turn", 1))}}
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	var total := 0
+	var row_drm := 0
+	var state_sets := {}
+	var turn := int(state.get("turn", 1))
+	if options.has("eventCombatDrm"):
+		if side != "soviet" or not bool(mods.get("sovietCombatDrm", false)):
+			return {"error": {"code": "crimea:event-combat-drm",
+				"message": "本回合没有可用的游击队战斗 DRM（事件 32）"}}
+		if int(state.get("eventCombatDrmUsedTurn", 0)) == turn:
+			return {"error": {"code": "crimea:event-combat-drm",
+				"message": "本回合游击队战斗 DRM 已使用一次"}}
+		var value := int(options.eventCombatDrm)
+		if value != 1 and value != -1:
+			return {"error": {"code": "crimea:event-combat-drm",
+				"message": "游击队战斗 DRM 只能为 +1 或 -1"}}
+		row_drm += value
+		state_sets["eventCombatDrmUsedTurn"] = turn
+	if bool(options.get("useHero", false)):
+		if not bool(mods.get("heroAvailable", false)):
+			return {"error": {"code": "crimea:event-hero", "message": "本回合没有 Hero 标记可用"}}
+		var winner := str((state.get("initiative", {}) as Dictionary).get("winner", ""))
+		if winner != side:
+			return {"error": {"code": "crimea:event-hero",
+				"message": "Hero 仅限赢得本回合先手骰的玩家使用"}}
+		if int(state.get("heroUsedTurn", 0)) == turn:
+			return {"error": {"code": "crimea:event-hero", "message": "本回合 Hero 已使用"}}
+		total += 1
+		state_sets["heroUsedTurn"] = turn
+	if bool(options.get("useAssaultBoat", false)):
+		var rec := _random_events_state(state)
+		if side != "axis" or not bool((rec.counters as Dictionary).get("assaultBoat", false)):
+			return {"error": {"code": "crimea:event-assault-boat",
+				"message": "轴心没有可用的 Assault Boat 标记"}}
+		if bool(options.get("useHero", false)):
+			return {"error": {"code": "crimea:event-assault-boat",
+				"message": "Assault Boat（+1 AR）不可与 Hero（+1 AR）叠加"}}
+		var hex := MapData.normalize_hex(str(setup.get("hex", "")))
+		if not _is_coastal_hex(game, hex):
+			return {"error": {"code": "crimea:event-assault-boat",
+				"message": "Assault Boat 只能用于对沿海格的攻击"}}
+		total += 1
+		var next_rec: Dictionary = rec.duplicate(true)
+		(next_rec.counters as Dictionary)["assaultBoat"] = false
+		state_sets["randomEvents"] = next_rec
+	if meta.has("axis_coastal_drm") and bool(options.get("useCoastalDrm", false)):
+		if side != "axis":
+			return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援仅限轴心方在战斗声明时使用"}}
+		if setup.has("defenders"):
+			var defending: Array = setup.get("defenders", []) if setup.get("defenders") is Array else []
+			if defending.is_empty() or not defending.any(func(row: Variant) -> bool:
+					return row is Dictionary and str((row as Dictionary).get("side", "")) != side):
+				return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援须用于对敌方守方的战斗"}}
+		if bool(state.get("axisCoastalDrmUsed", false)):
+			return {"error": {"code": "crimea:coastal-drm", "message": "海岸炮击支援每局只能使用一次"}}
+		var hex := MapData.normalize_hex(str(setup.get("hex", "")))
+		if not _coastal_drm_hex(game, hex):
+			return {"error": {"code": "crimea:coastal-drm",
+				"message": "海岸炮击支援仅限守方位于海岸格（不含 Kerch 半岛北岸）"}}
+		total += 2 if turn == 1 else 1
+		state_sets["axisCoastalDrmUsed"] = true
+		state_sets["axisCoastalDrmTurn"] = turn
+	if not state_sets.is_empty() or row_drm != 0:
+		var out := {"drm": total, "stateSets": state_sets}
+		if row_drm != 0:
+			out["combatDrm"] = row_drm
+		return out
+	return total
 
 
 static func _is_sea_cell(game: Dictionary, cell: Dictionary) -> bool:
@@ -3656,6 +4945,25 @@ static func _taman_soviet_controlled(state: Dictionary) -> bool:
 	return false
 
 
+static func _axis_taman_friendly(state: Dictionary) -> bool:
+	var hex := "48.08"
+	var control: Variant = state.get("control", {})
+	if control is Dictionary:
+		var holder := str((control as Dictionary).get(hex, ""))
+		if holder == "axis":
+			return true
+		if holder == "soviet":
+			return false
+	var box: Variant = state.get("boxControl", {})
+	if box is Dictionary and str((box as Dictionary).get("taman", "")) == "axis":
+		return true
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if raw_unit is Dictionary and MapData.normalize_hex(str((raw_unit as Dictionary).get("hex", ""))) == hex \
+				and str((raw_unit as Dictionary).get("side", "")) == "axis":
+			return true
+	return false
+
+
 ## 地图区域 1.1a：Taman 半岛 = 刻赤海峡以东、F62.17 以南的陆地。
 ## 海峡斜穿地图，北端又接亚速海，不能按列号切：F46.10（Kolonka）/F46.11/F47.11
 ## 都在海峡西侧、属 1.1a 的克里米亚（「延伸至 F47.11」）。因此按陆地块判定：
@@ -3805,6 +5113,20 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 		return Result.failure("crimea:supply-constanta",
 			"Constanta Box 最多可放 %dT" % constanta_limit)
 	var constanta := int(raw_constanta)
+	var raw_taman: Variant = action.get("tamanTokens", 0)
+	if not (raw_taman is int or raw_taman is float) \
+			or float(raw_taman) != float(int(raw_taman)) or int(raw_taman) < 0:
+		return Result.failure("crimea:supply-taman", "Taman 放置 T 数无效")
+	var taman := int(raw_taman)
+	if taman > 0:
+		if side != "axis":
+			return Result.failure("crimea:supply-taman", "只有轴心可用事件 16 的 Taman 放置")
+		var counters0: Dictionary = _random_events_state(state).counters
+		var cap0 := int(counters0.get("axisTamanSupply", 0))
+		if taman > cap0:
+			return Result.failure("crimea:supply-taman", "Taman 空中索道容量不足（剩 %dT）" % cap0)
+		if not _axis_taman_friendly(state):
+			return Result.failure("crimea:supply-taman", "Taman（F48.08）须由轴心控制才能放置")
 	var dest: Dictionary
 	if constanta_forced:
 		dest = Result.success({"kind": "box", "box": "constanta"})
@@ -3828,6 +5150,10 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 	elif side == "soviet":
 		if Tables.soviet_taman_supply_drm_window(date) and not _axis_taman_ground(next, game):
 			drm -= 5
+	var event_supply_drm: Variant = (next.get("eventTurnMods", {}) as Dictionary).get("supplyDrm", {}) \
+		if next.get("eventTurnMods") is Dictionary else {}
+	if event_supply_drm is Dictionary:
+		drm += int((event_supply_drm as Dictionary).get(side, 0))
 	var modified := clampi(total + drm, 2, 12)
 	var result := Tables.supply_tokens(side, supply_period, modified)
 	if not result.ok:
@@ -3835,11 +5161,20 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 	var tokens := int(result.value)
 	if constanta > tokens:
 		return Result.failure("crimea:supply-constanta", "Constanta Box 的 T 数超过本次补给")
-	var main_tokens := tokens - constanta
+	if constanta + taman > tokens:
+		return Result.failure("crimea:supply-taman", "Constanta/Taman 放置总量超过本次补给所得")
+	var main_tokens := tokens - constanta - taman
 	if main_tokens > 0:
 		_place_supply_tokens(next, side, dest.value, main_tokens)
 	if constanta > 0:
 		_place_supply_tokens(next, "axis", {"kind": "box", "box": "constanta"}, constanta)
+	if taman > 0:
+		_place_supply_tokens(next, "axis", {"kind": "hex", "hex": "48.08"}, taman)
+		var rec_taman := _random_events_state(next)
+		var counters_taman: Dictionary = rec_taman.counters
+		counters_taman["axisTamanSupply"] = maxi(0, int(counters_taman.get("axisTamanSupply", 0)) - taman)
+		rec_taman["counters"] = counters_taman
+		next["randomEvents"] = rec_taman
 	var front_breakdown: Array = []
 	if supply_period == Tables.PERIOD_APR_MAY_44:
 		var coastal_sp := 3 if modified >= 8 else 2
@@ -3853,7 +5188,7 @@ static func _roll_supply(state: Dictionary, side: String, action: Dictionary, ga
 		"total": total, "drm": drm, "modified": modified, "tokens": tokens,
 		"supplyPeriod": supply_period, "destination": dest.value,
 		"constantaTokens": constanta, "constantaForced": constanta_forced,
-		"frontBreakdown": front_breakdown}
+		"tamanTokens": taman, "frontBreakdown": front_breakdown}
 	next["supplyRolls"] = next_rolls
 	next["rng"] = draw.value.rng
 	_commit_state(state, next)
@@ -3885,6 +5220,10 @@ static func _roll_replacements(state: Dictionary, side: String, _action: Diction
 			drm -= 1
 		if period == Tables.PERIOD_SEP_43_MAY_44 and _taman_soviet_controlled(next):
 			drm -= 2
+	var event_repl_drm: Variant = (next.get("eventTurnMods", {}) as Dictionary).get("replacementDrm", {}) \
+		if next.get("eventTurnMods") is Dictionary else {}
+	if event_repl_drm is Dictionary:
+		drm += int((event_repl_drm as Dictionary).get(side, 0))
 	var modified := clampi(total + drm, 2, 12)
 	var outcome := Tables.replacement(side, period, modified, total)
 	if outcome.is_empty():
@@ -5680,44 +7019,87 @@ static func _announce_continuation(state: Dictionary, side: String, game: Dictio
 	return Result.success(state)
 
 
-static func _declare_massive_assault(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+## 01 续玩后的 Massive Assault（需塔曼兵力已放置）与 02 剧本专规（开局即可用一次）共用配置。
+static func _massive_assault_config(state: Dictionary, game: Dictionary) -> Dictionary:
 	var cfg := _continuation_config(game)
+	if not cfg.is_empty():
+		var raw_ms: Variant = cfg.get("massive_assault", null)
+		if raw_ms is Dictionary and not (raw_ms as Dictionary).is_empty():
+			var cont := _continuation_state(state)
+			var ms: Dictionary = (raw_ms as Dictionary).duplicate(true)
+			ms["continuation"] = true
+			ms["side"] = str(ms.get("side", "soviet"))
+			ms["phase"] = str(ms.get("phase", Phase.MOVEMENT))
+			ms["tamanTurn"] = int(cont.get("tamanTurn", 0))
+			ms["usedTurn"] = int(cont.get("massiveAssaultTurn", 0))
+			return ms
+	var meta := _merged_scenario_meta(game)
+	var special: Variant = meta.get("special_rules", {})
+	if not special is Dictionary:
+		return {}
+	var raw_sc: Variant = (special as Dictionary).get("soviet_massive_assault", null)
+	if not raw_sc is Dictionary or not bool((raw_sc as Dictionary).get("available", false)):
+		return {}
+	var ledger: Variant = state.get("massiveAssault", {})
+	return {"continuation": false, "side": "soviet", "phase": Phase.MOVEMENT,
+		"skips_reaction": true, "initiative_first": "soviet",
+		"usedTurn": int((ledger as Dictionary).get("turn", 0)) if ledger is Dictionary else 0}
+
+
+static func _massive_assault_turn(state: Dictionary) -> int:
+	var turn := int(_continuation_state(state).get("massiveAssaultTurn", 0))
+	var ledger: Variant = state.get("massiveAssault", null)
+	if ledger is Dictionary:
+		turn = maxi(turn, int((ledger as Dictionary).get("turn", 0)))
+	return turn
+
+
+static func _declare_massive_assault(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
+	var cfg := _massive_assault_config(state, game)
 	if cfg.is_empty():
 		return Result.failure("crimea:massive-assault-unavailable", "本剧本没有大规模突击")
-	var cont_raw: Variant = state.get("continuation", {})
-	if not cont_raw is Dictionary:
-		return Result.failure("crimea:massive-assault-unavailable", "本剧本没有大规模突击")
-	var cont: Dictionary = cont_raw
-	if not bool(cont.get("announced", false)) or not bool(cont.get("forcePlaced", false)):
-		return Result.failure("crimea:massive-assault-not-ready", "塔曼兵力尚未放置")
-	if int(cont.get("massiveAssaultTurn", 0)) > 0:
+	var is_continuation := bool(cfg.get("continuation", false))
+	if is_continuation:
+		var cont_raw: Variant = state.get("continuation", {})
+		if not cont_raw is Dictionary:
+			return Result.failure("crimea:massive-assault-unavailable", "本剧本没有大规模突击")
+		var cont: Dictionary = cont_raw
+		if not bool(cont.get("announced", false)) or not bool(cont.get("forcePlaced", false)):
+			return Result.failure("crimea:massive-assault-not-ready", "塔曼兵力尚未放置")
+	if int(cfg.get("usedTurn", 0)) > 0:
 		return Result.failure("crimea:massive-assault-used", "本剧本大规模突击已宣布")
 	StandardPhaseState.sync_cursor(state)
 	var cursor: Dictionary = state.cursor
 	var phase := str(cursor.get("phase", ""))
 	var phasing := str(cursor.get("phasing", ""))
-	var ms: Dictionary = cfg.get("massive_assault", {}) if cfg.get("massive_assault") is Dictionary else {}
-	var need_side := str(ms.get("side", "soviet"))
-	var need_phase := str(ms.get("phase", Phase.MOVEMENT))
+	var need_side := str(cfg.get("side", "soviet"))
+	var need_phase := str(cfg.get("phase", Phase.MOVEMENT))
 	if side != need_side or phasing != need_side or phase != need_phase:
 		return Result.failure("crimea:massive-assault-window", "大规模突击只能在苏军移动阶段宣布")
-	if int(state.get("turn", 1)) < int(cont.get("tamanTurn", 0)):
+	if is_continuation and int(state.get("turn", 1)) < int(cfg.get("tamanTurn", 0)):
 		return Result.failure("crimea:massive-assault-not-ready", "塔曼兵力尚未到达")
-	cont["massiveAssaultTurn"] = int(state.get("turn", 1))
-	state["continuation"] = cont
+	if is_continuation:
+		var cont_state: Dictionary = state["continuation"]
+		cont_state["massiveAssaultTurn"] = int(state.get("turn", 1))
+		state["continuation"] = cont_state
+	else:
+		state["massiveAssault"] = {"turn": int(state.get("turn", 1)), "side": side}
 	return Result.success(state)
 
 
-static func _continuation_skips_reaction(state: Dictionary, side: String) -> bool:
+static func _massive_assault_skips_reaction(state: Dictionary, side: String) -> bool:
 	if side != "soviet":
 		return false
-	var cont := _continuation_state(state)
-	var massive := int(cont.get("massiveAssaultTurn", 0))
+	var massive := _massive_assault_turn(state)
 	if massive <= 0 or massive != int(state.get("turn", 0)):
 		return false
 	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
 	return str(cursor.get("phase", "")) == Phase.SUPPLY \
 		and str(cursor.get("phasing", "")) == "soviet"
+
+
+static func _continuation_skips_reaction(state: Dictionary, side: String) -> bool:
+	return _massive_assault_skips_reaction(state, side)
 
 
 static func _continuation_ref_alive(state: Dictionary, ref: String) -> bool:
@@ -6038,6 +7420,12 @@ static func _place_continuation_force(state: Dictionary, side: String, action: D
 			"count": wagon_count})
 	## Reserve Marker +1（账本：投影补给箱计数 +1）；Amphibious Landing marker 入 Ready box。
 	cont["reserveAdded"] = int(force.get("reserve_markers", 0)) > 0
+	var added_reserve := int(force.get("reserve_markers", 0))
+	if added_reserve > 0:
+		var reserve_ledger: Dictionary = (next.get("reserveMarkers", _initial_reserve_markers(game)) as Dictionary).duplicate(true) \
+			if next.get("reserveMarkers") is Dictionary else _initial_reserve_markers(game)
+		reserve_ledger["soviet"] = int(reserve_ledger.get("soviet", 0)) + added_reserve
+		next["reserveMarkers"] = reserve_ledger
 	var amphib: Dictionary = force.get("amphibious_marker", {}) if force.get("amphibious_marker") is Dictionary else {}
 	if not amphib.is_empty():
 		var beachhead: Variant = next.get("beachhead", {})

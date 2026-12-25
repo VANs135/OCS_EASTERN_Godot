@@ -253,6 +253,7 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 	var modifier := int(_unit_stats(context, _dict(units.get(attacker_lead, {}))).get("ar", 0)) \
 		- int(_unit_stats(context, _dict(units.get(defender_lead, {}))).get("ar", 0))
 	var modifier_state := {}
+	var combat_row_drm := 0
 	var extra_cb := _callable(context, "combatModifier")
 	if extra_cb.is_valid():
 		## 通规通用：把双方主位传给专规修正回调，回调无需自行猜测主位。
@@ -267,6 +268,7 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 				return Result.failure(str(err.get("code", _code(context, "combat-modifier"))),
 					str(err.get("message", "专规战斗修正不可用")))
 			modifier += int(extra_row.get("drm", 0))
+			combat_row_drm += int(extra_row.get("combatDrm", 0))
 			if extra_row.get("stateSets") is Dictionary:
 				modifier_state = (extra_row["stateSets"] as Dictionary).duplicate(true)
 		else:
@@ -277,7 +279,7 @@ static func roll(context: Dictionary, ids: Array, hex: String, attack_sp: String
 		hedge = int(fort_cb.call(hex))
 	var rolls := Rolls.new(_dict(state.get("rng", {})))
 	var report := Outcome.roll_combat(table.value, computed.category, computed.attack, computed.defense,
-		modifier, hedge, rolls, bool(setup.get("overrun", overrun)))
+		modifier, hedge, rolls, bool(setup.get("overrun", overrun)), combat_row_drm)
 	if not report.ok:
 		return report
 	# 通规 §9.5 / §12.4 / §12.10g：攻守补给统一走 combat_supply.gd 的账本与逐单位付款。

@@ -25,6 +25,8 @@
     }
   ],
   "initiative": {},
+  "railCap": {"axis": 2, "soviet_crimea": 0, "soviet_taman": 1},
+  "randomEvents": {"enabled": true, "source": "OCS 1.11 / Playbook p26–p29 Random Event Table"},
   "reinforcementTables": {
     "enabled": true,
     "skipFirstTurn": true,

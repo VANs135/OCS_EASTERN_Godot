@@ -41,6 +41,11 @@ static func block_reason(context: Dictionary, base_hex: String) -> String:
 			break
 	if base.is_empty() or str(base.get("side", "")) != side:
 		return "只能在本方空军基地整备（15.1）"
+	var blocked_cb := _callable(context, "refitBlockedAt")
+	if blocked_cb.is_valid():
+		var blocked_text := str(blocked_cb.call(base_hex))
+		if blocked_text != "":
+			return blocked_text
 	if _dict(state.get("refittedBases", {})).has(base_hex):
 		return "该基地本阶段已整备（15.1A）"
 	var neighbors: Dictionary = _dict(Support.board_of(context).get("neighbors", {}))

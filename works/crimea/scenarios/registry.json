@@ -7,14 +7,14 @@
       "number": 1,
       "name": "通往克里米亚之门 Rite of Passage",
       "linkedOnly": false,
-      "playable": false
+      "playable": true
     },
     {
       "scenarioId": "02-tiger-by-the-tail",
       "number": 2,
       "name": "虎尾 Tiger by the Tail",
       "linkedOnly": false,
-      "playable": false
+      "playable": true
     },
     {
       "scenarioId": "03-eviction-notice",

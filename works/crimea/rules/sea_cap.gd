@@ -20,14 +20,16 @@ static func base_values(meta: Dictionary, date: String) -> Dictionary:
 			base["soviet"] = float(scalar)
 		return base
 	var table: Dictionary = raw
-	if table.has("soviet"):
+	var year := int(date.substr(0, 4)) if date.length() >= 4 and date.substr(0, 4).is_valid_int() else 0
+	var year_key := str(year)
+	if year > 0 and table.has(year_key):
+		base["soviet"] = float(table.get(year_key, 0.0))
+	elif table.has("soviet"):
 		base["soviet"] = float(table.get("soviet", 0.0))
-	else:
-		var year := int(date.substr(0, 4)) if date.length() >= 4 and date.substr(0, 4).is_valid_int() else 0
-		if year >= 1944 and table.has("soviet_1944"):
-			base["soviet"] = float(table.get("soviet_1944", 0.0))
-		elif table.has("soviet_1943"):
-			base["soviet"] = float(table.get("soviet_1943", 0.0))
+	elif year >= 1944 and table.has("soviet_1944"):
+		base["soviet"] = float(table.get("soviet_1944", 0.0))
+	elif table.has("soviet_1943"):
+		base["soviet"] = float(table.get("soviet_1943", 0.0))
 	if table.has("axis"):
 		base["axis"] = float(table.get("axis", 0.0))
 	return base

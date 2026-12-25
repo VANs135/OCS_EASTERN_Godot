@@ -60,12 +60,15 @@ static func preview(context: Dictionary, unit_ids: Array, target: String, option
 			return Result.failure(_code(context, "barrage-table"), "设施轰炸表缺少对应列")
 		var fcosts: Array = _array(ftable.get("cost", []))
 		var fcost := int(fcosts[fcol]) if fcol < fcosts.size() else 0
-		var sources := _common_sources(context, state, unit_ids, fcost, side)
+		var fcost_adj := _adjust_cost(context, side, target_kind, fcost, target)
+		var fcost_final := int(fcost_adj.cost)
+		var sources := _common_sources(context, state, unit_ids, fcost_final, side)
 		return Result.success({
 			"target": target, "targetKind": target_kind, "batteries": unit_ids.duplicate(),
 			"batteryPlan": battery_plan.value.get("batteries", []), "strength": strength,
 			"initialColumn": fcol, "column": fcol, "density": 0.0, "shifts": {},
-			"shiftSum": 0, "cost": fcost, "sources": sources, "hasSpotter": false,
+			"shiftSum": 0, "cost": fcost_final, "baseCost": fcost,
+			"costDiscount": fcost - fcost_final, "sources": sources, "hasSpotter": false,
 			"strategicTarget": false, "facility": true,
 			"airbase": _enemy_airbase(state, side, target).duplicate(true) if target_kind == TARGET_AIRBASE else {}})
 	var enemies := _enemy_units(state, side, target)
@@ -105,14 +108,17 @@ static func preview(context: Dictionary, unit_ids: Array, target: String, option
 	var column := clampi(initial_column + BarrageResolution.shift_sum(shifts), 0,
 		_array(table.get("columns", [])).size() - 1)
 	var costs: Array = _array(table.get("cost", []))
-	var cost := int(costs[initial_column]) if initial_column < costs.size() else 0
+	var base_cost := int(costs[initial_column]) if initial_column < costs.size() else 0
+	var cost_adj := _adjust_cost(context, side, target_kind, base_cost, target)
+	var cost := int(cost_adj.cost)
 	var sources := _common_sources(context, state, unit_ids, cost, side)
 	return Result.success({
 		"target": target, "targetKind": target_kind, "batteries": unit_ids.duplicate(),
 		"batteryPlan": battery_plan.value.get("batteries", []), "strength": strength,
 		"initialColumn": initial_column, "column": column, "density": density,
 		"shifts": shifts, "shiftSum": BarrageResolution.shift_sum(shifts),
-		"cost": cost, "sources": sources, "hasSpotter": has_spotter,
+		"cost": cost, "baseCost": base_cost, "costDiscount": base_cost - cost,
+		"sources": sources, "hasSpotter": has_spotter,
 		"strategicTarget": strategic_target, "facility": false})
 
 
@@ -252,6 +258,7 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 			"portDamage", "supplyCaches"]
 		var fpatch := Support.patch_from_work(state, work, touched, fkeys)
 		fpatch.logs = ["设施轰炸 %s（%s）：%s" % [target, target_kind, fcode]]
+		_merge_cost_consume(context, fpatch, side, target_kind, plan, target)
 		return Result.success({"patch": fpatch, "report": freport})
 	var table := _barrage_table(context)
 	var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 2)
@@ -331,6 +338,7 @@ static func fire(context: Dictionary, unit_ids: Array, target: String, source_id
 	var patch := Support.patch_from_work(state, work, touched,
 		["rng", "barraged", "spent", "deadPile", "pending", "supplyCaches"])
 	patch.logs = ["炮击 %s：%s（%s）" % [target, outcome, str(dice)]]
+	_merge_cost_consume(context, patch, side, target_kind, plan, target)
 	return Result.success({"patch": patch, "report": report})
 
 
@@ -643,6 +651,38 @@ static func _facility_refusal(value: Variant) -> String:
 	if value is Dictionary:
 		return str((value as Dictionary).get("message", "")) if not bool((value as Dictionary).get("ok", false)) else ""
 	return str(value)
+
+
+## 专规可经上下文调整一次炮击的补给成本；只读 state，扣额由 _merge_cost_consume 落盘。
+static func _adjust_cost(context: Dictionary, side: String, target_kind: String,
+		base_cost: int, target: String) -> Dictionary:
+	var cb := _callable(context, "barrageCostAdjust")
+	if cb.is_valid():
+		var raw: Variant = cb.call({"side": side, "targetKind": target_kind,
+			"baseCost": base_cost, "target": target})
+		if raw is Dictionary:
+			var adjusted := int((raw as Dictionary).get("cost", base_cost))
+			return {"cost": clampi(adjusted, 0, base_cost), "discount": base_cost - clampi(adjusted, 0, base_cost)}
+	return {"cost": base_cost, "discount": 0}
+
+
+static func _merge_cost_consume(context: Dictionary, patch: Dictionary, side: String,
+		target_kind: String, plan: Dictionary, target: String) -> void:
+	if int(plan.get("costDiscount", 0)) <= 0:
+		return
+	var cb := _callable(context, "barrageCostConsume")
+	if not cb.is_valid():
+		return
+	var raw: Variant = cb.call({"side": side, "targetKind": target_kind, "target": target,
+		"baseCost": int(plan.get("baseCost", 0)), "cost": int(plan.get("cost", 0)),
+		"discount": int(plan.get("costDiscount", 0))})
+	if not raw is Dictionary or (raw as Dictionary).is_empty():
+		return
+	var sets: Variant = patch.get("stateSets", {})
+	if not sets is Dictionary:
+		sets = {}
+	(sets as Dictionary).merge((raw as Dictionary).duplicate(true), true)
+	patch["stateSets"] = sets
 
 
 static func _enemy_airbase(state: Dictionary, side: String, target: String) -> Dictionary:

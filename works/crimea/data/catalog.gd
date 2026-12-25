@@ -7,7 +7,8 @@ const Manifest := preload("res://scripts/rules/series/contracts/manifest.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const ROOT := "res://works/crimea/"
 const SIDES := ["axis", "soviet"]
-const BOX_IDS := {"Novorossiysk Box": "novorossiysk", "Odessa Holding Box": "odessa"}
+const BOX_IDS := {"Novorossiysk Box": "novorossiysk", "Odessa Holding Box": "odessa",
+	"Odessa Box": "odessa", "Constanta Box": "constanta"}
 
 
 static func load_catalog() -> Dictionary:

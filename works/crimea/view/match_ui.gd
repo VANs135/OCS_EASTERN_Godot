@@ -19,6 +19,9 @@ const TERRAIN_FILL := {
 static var _hex_cache: Array = []
 static var _bounds_cache: Dictionary = {}
 static var _coastal_choice := false
+static var _event_drm_choice := 0
+static var _hero_choice := false
+static var _assault_boat_choice := false
 static var _meta_flags_cache: Dictionary = {}
 
 
@@ -61,6 +64,9 @@ static func board_model(view: Dictionary) -> Dictionary:
 
 static func fill(host: Variant, view: Dictionary) -> void:
 	var state: Dictionary = view.get("state", {}) if view.get("state") is Dictionary else {}
+	_event_drm_choice = 0
+	_hero_choice = false
+	_assault_boat_choice = false
 	if str(view.get("phase", "")) == "setup":
 		fill_setup(host, state, str(view.get("actor", "")))
 		if host.has_method("add_setup_confirm"):
@@ -68,6 +74,7 @@ static func fill(host: Variant, view: Dictionary) -> void:
 		return
 	host.standard_controls(view)
 	_fill_coastal_drm(host, view, state)
+	_fill_event_combat_options(host, view, state)
 	_fill_railhead(host, view, state)
 	_fill_ferry(host, view, state)
 	_fill_odessa(host, view, state)
@@ -247,24 +254,99 @@ static func _has_coastal_drm(scenario_id: String) -> bool:
 	return flag
 
 
+static func _fill_event_combat_options(host: Variant, view: Dictionary, state: Dictionary) -> void:
+	_event_drm_choice = 0
+	_hero_choice = false
+	_assault_boat_choice = false
+	var phase := str(view.get("phase", ""))
+	if phase not in ["reaction", "combat", "exploitation"]:
+		return
+	var preview: Dictionary = state.get("combatPreview", {}) if state.get("combatPreview") is Dictionary else {}
+	if preview.is_empty():
+		return
+	var mods: Dictionary = state.get("eventTurnMods", {}) if state.get("eventTurnMods") is Dictionary else {}
+	if mods.is_empty():
+		return
+	var turn := int(state.get("turn", 1))
+	if int(mods.get("turn", 0)) != turn:
+		return
+	var actor := str(view.get("actor", ""))
+	if actor == "soviet" and bool(mods.get("sovietCombatDrm", false)) \
+			and int(state.get("eventCombatDrmUsedTurn", 0)) != turn:
+		var row: HBoxContainer = host.add_row("游击队战斗 DRM")
+		var pick: OptionButton = host.add_options(row, ["不使用", "战斗骰 +1", "战斗骰 -1"])
+		pick.item_selected.connect(func(index: int) -> void:
+			_event_drm_choice = [0, 1, -1][index] if index >= 0 and index < 3 else 0)
+	if bool(mods.get("heroAvailable", false)) and int(state.get("heroUsedTurn", 0)) != turn:
+		var initiative: Dictionary = state.get("initiative", {}) if state.get("initiative") is Dictionary else {}
+		if str(initiative.get("winner", "")) == actor:
+			var hero_row: HBoxContainer = host.add_row("战斗英雄")
+			var check := CheckBox.new()
+			check.text = "Hero +1 AR"
+			check.button_pressed = false
+			check.focus_mode = Control.FOCUS_NONE
+			check.toggled.connect(func(on: bool) -> void: _hero_choice = on)
+			hero_row.add_child(check)
+	var counters: Dictionary = ((state.get("randomEvents", {}) as Dictionary).get("counters", {}) \
+		if state.get("randomEvents") is Dictionary and (state.get("randomEvents", {}) as Dictionary).get("counters") is Dictionary else {}) as Dictionary
+	if actor == "axis" and bool(counters.get("assaultBoat", false)):
+		var hex := MapData.normalize_hex(str(preview.get("hex", "")))
+		if _assault_boat_coastal_hex(hex):
+			var boat_row: HBoxContainer = host.add_row("突击艇")
+			var check := CheckBox.new()
+			check.text = "Assault Boat +1 AR"
+			check.button_pressed = false
+			check.focus_mode = Control.FOCUS_NONE
+			check.toggled.connect(func(on: bool) -> void: _assault_boat_choice = on)
+			boat_row.add_child(check)
+
+
+static func _assault_boat_coastal_hex(hex: String) -> bool:
+	if hex.is_empty():
+		return false
+	var loaded := MapData.load_map()
+	if not loaded.ok:
+		return false
+	var map: Dictionary = loaded.value
+	var cell := MapData.hex_at(map, hex)
+	if not cell.get("on_map", false) or str(cell.get("terrain", "")) in ["Blocked", "Kerch Strait", "Sivash", "Spit"]:
+		return false
+	for raw_neighbor: Variant in MapData.neighbors_at(map, hex):
+		var other := MapData.hex_at(map, MapData.normalize_hex(str(raw_neighbor)))
+		if not other.get("on_map", false):
+			continue
+		if str(other.get("terrain", "")) in ["Blocked", "Kerch Strait"] \
+				or str(other.get("blocked_kind", "")) in ["sea", "kerch_strait", "sea_box"]:
+			return true
+	return false
+
+
 static func roll_action_extras(kind: String, context: Dictionary) -> Dictionary:
-	if not _coastal_choice or kind not in ["combat", "overrun"]:
+	var out_options := {}
+	var allowed_kind := kind in ["combat", "overrun"]
+	if _coastal_choice and allowed_kind:
+		var actor := str(context.get("actor", ""))
+		var scenario := str(context.get("scenarioId", ""))
+		var phase := str(context.get("phase", ""))
+		var hex := MapData.normalize_hex(str(context.get("hex", "")))
+		if (actor == "" or actor == "axis") \
+				and (scenario.is_empty() or _has_coastal_drm(scenario)) \
+				and not (kind == "overrun" and phase != "" and phase != "movement") \
+				and not (kind == "combat" and phase != "" and phase not in ["reaction", "combat", "exploitation"]) \
+				and hex != "" and _coastal_drm_hex(hex):
+			out_options["useCoastalDrm"] = true
+	if kind == "combat":
+		var phase := str(context.get("phase", ""))
+		if phase == "" or phase in ["reaction", "combat", "exploitation"]:
+			if _event_drm_choice != 0:
+				out_options["eventCombatDrm"] = _event_drm_choice
+			if _hero_choice:
+				out_options["useHero"] = true
+			if _assault_boat_choice:
+				out_options["useAssaultBoat"] = true
+	if out_options.is_empty():
 		return {}
-	var actor := str(context.get("actor", ""))
-	if actor != "" and actor != "axis":
-		return {}
-	var scenario := str(context.get("scenarioId", ""))
-	if not scenario.is_empty() and not _has_coastal_drm(scenario):
-		return {}
-	var phase := str(context.get("phase", ""))
-	if kind == "overrun" and phase != "" and phase != "movement":
-		return {}
-	if kind == "combat" and phase != "" and phase not in ["reaction", "combat", "exploitation"]:
-		return {}
-	var hex := MapData.normalize_hex(str(context.get("hex", "")))
-	if hex.is_empty() or not _coastal_drm_hex(hex):
-		return {}
-	return {"options": {"useCoastalDrm": true}}
+	return {"options": out_options}
 
 
 static func _fill_railhead(host: Variant, view: Dictionary, state: Dictionary) -> void:

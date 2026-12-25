@@ -115,7 +115,8 @@ static func column_index(table: Dictionary, terrain: String, attack: float, defe
 ## 再抽 surprise(2d6) → shift(1d6) → combat(2d6)，最后按 CRT 行列取结果码。
 ## overrun 只改 surprise 阈值（≥9 加移、≤6 减移）；hedgehog 在 surprise 与行值上各减 1。
 static func roll_combat(table: Dictionary, terrain: String, attack: float, defend: float,
-		modifier: int, hedgehog: int, rolls: RefCounted, overrun: bool = false) -> Dictionary:
+		modifier: int, hedgehog: int, rolls: RefCounted, overrun: bool = false,
+		combat_drm: int = 0) -> Dictionary:
 	var columns: Variant = table.get("terrainColumns", {}).get(terrain)
 	if not columns is Array or columns.is_empty() or attack < 0 or defend < 0 \
 			or not is_finite(attack + defend):
@@ -154,7 +155,7 @@ static func roll_combat(table: Dictionary, terrain: String, attack: float, defen
 	if combat.size() != 2:
 		return Result.failure("combat_dice", "战斗掷骰须含 2 枚 combat 骰")
 	var row_match := Crt.match_row_index(table.get("diceRows", []),
-		int(combat[0]) + int(combat[1]) + modifier - hedgehog, "crt")
+		int(combat[0]) + int(combat[1]) + modifier + combat_drm - hedgehog, "crt")
 	if not row_match.ok:
 		return row_match
 	var row: int = int(row_match.value)
@@ -169,7 +170,10 @@ static func roll_combat(table: Dictionary, terrain: String, attack: float, defen
 	if not parsed.ok:
 		return parsed
 	var value: Dictionary = parsed.value
-	return Result.success({"code": code, "initialColumn": initial_column, "column": column, "row": row,
+	var report := {"code": code, "initialColumn": initial_column, "column": column, "row": row,
 		"surpriseDice": surprise, "shift": shift, "combatDice": combat,
 		"attacker": value.attacker, "defender": value.defender,
-		"exploit": value.exploit, "disorganize": value.disorganize})
+		"exploit": value.exploit, "disorganize": value.disorganize}
+	if combat_drm != 0:
+		report["combatDrm"] = combat_drm
+	return Result.success(report)

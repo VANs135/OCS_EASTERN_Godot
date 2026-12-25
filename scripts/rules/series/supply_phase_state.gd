@@ -80,7 +80,7 @@ static func forage(state: Dictionary, side: String, hq_id: String, options: Dict
 
 
 static func finish(state: Dictionary, side: String, options: Dictionary,
-		skip_reaction := false) -> Dictionary:
+		skip_reaction := false, skip_phases: Array = []) -> Dictionary:
 	if not _valid(state, side):
 		return _refuse(options, "supply-phase", "当前不在本方补给阶段")
 	var ctx := context(state, side, options)
@@ -88,7 +88,11 @@ static func finish(state: Dictionary, side: String, options: Dictionary,
 	if not planned.ok:
 		return planned
 	_apply(state, ctx, planned.value.patch, options)
-	var next := Turn.advance(state.cursor, side, false, false, skip_reaction)
+	var next: Dictionary
+	if not skip_phases.is_empty():
+		next = Turn.advance_skipping(state.cursor, side, false, skip_phases)
+	else:
+		next = Turn.advance(state.cursor, side, false, false, skip_reaction)
 	if not next.ok:
 		return next
 	state.cursor = next.value.cursor

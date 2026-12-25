@@ -353,6 +353,8 @@ static func _port_hex(source: Dictionary) -> String:
 
 
 static func _unit_damaged(unit: Dictionary) -> bool:
+	if bool(unit.get("vpExempt", false)):
+		return false
 	if bool(unit.get("reduced", false)) or int(unit.get("stepsLost", 0)) > 0:
 		return true
 	var max_steps := int(unit.get("maxSteps", unit.get("printedSteps", 0)))

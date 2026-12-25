@@ -151,11 +151,15 @@ static func route_cost(context: Dictionary, unit: Dictionary, path: Array) -> Di
 	var multitrack := true
 	var tb := false
 	var markers: Variant = state.get("markers", [])
+	var zone_cb: Variant = context.get("trainbustingInZone", null)
+	var has_zone_cb: bool = zone_cb is Callable and (zone_cb as Callable).is_valid()
 	for i in range(1, path.size()):
 		var a := str(path[i - 1])
 		var b := str(path[i])
 		var edge := Support.edge_between(context, a, b)
 		multitrack = multitrack and bool(edge.get("multiTrack", false))
+		if not tb and has_zone_cb:
+			tb = bool((zone_cb as Callable).call(str(unit.get("side", "")), b, "rail"))
 		if markers is Array:
 			for raw_marker: Variant in markers:
 				if raw_marker is Dictionary:
@@ -214,6 +218,15 @@ static func targets(context: Dictionary, unit_id: String) -> Array:
 	return out
 
 
+static func cap_key(context: Dictionary, unit: Dictionary, state: Dictionary, side: String) -> String:
+	var callback: Variant = context.get("railCapKey", null)
+	if callback is Callable and (callback as Callable).is_valid():
+		var key := str((callback as Callable).call(unit, state))
+		if key != "":
+			return key
+	return side
+
+
 static func plan_transport(context: Dictionary, unit_id: String, dest_raw: String) -> Dictionary:
 	var state := Support.state_of(context)
 	var unit := Support.unit_by_id(state, unit_id)
@@ -240,12 +253,13 @@ static func plan_transport(context: Dictionary, unit_id: String, dest_raw: Strin
 	var path: Array = routed.value.path
 	var cost_info := route_cost(context, unit, path)
 	var cost := float(cost_info.cost)
+	var cap_key_name := cap_key(context, unit, state, side)
 	var cap: Dictionary = (state.get("railCapRemaining", {}) as Dictionary).duplicate(true)
-	var remaining := float(cap.get(side, 0.0))
+	var remaining := float(cap.get(cap_key_name, 0.0))
 	if cost > remaining + 0.0001:
 		return Result.failure("action:rail-cap", "铁路运力不足（需 %.1f，剩 %.1f）" % [cost, remaining])
 	var new_remaining := remaining - cost
-	cap[side] = new_remaining
+	cap[cap_key_name] = new_remaining
 	var start := str(unit.hex)
 	var dest := Support.normalize_hex(context, dest_raw)
 	var updated := unit.duplicate(true)

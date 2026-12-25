@@ -459,12 +459,14 @@
           "turns": "28",
           "maps": "F 图",
           "kind": "战役",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/01-rite-of-passage/scenario.json",
-          "note": "核心流程已装配（固定先手、范围/逐项初设、全阶段推进、终局 VP、增援到达结算与 Odessa 盒释放标记），但 01 苏军未激活、22 Inf Div 五档掷骰释放与受击/炮击即释放、Odessa Holding Box 3.6c 完整激活/撤离尚未接入，暂不开放入口。"
+          "note": "可从目录进入共享对局场景：固定先手、范围/逐项初设、全阶段推进、终局 VP 与增援到达结算、01 受限单位与 22 Inf Div 分级释放、Odessa Holding Box 3.6c 激活撤离、Optional Play Continuation/5.2 胜负、两栖登陆禁用、OCS 1.11 逐回合随机事件（1D6/2D6 全表）与 rail_cap 克里米亚/塔曼分区运行消耗。"
         },
         {
           "scenarioId": "02-tiger-by-the-tail",
@@ -475,12 +477,14 @@
           "turns": "20",
           "maps": "F 图",
           "kind": "战役",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/02-tiger-by-the-tail/scenario.json",
-          "note": "核心流程已装配（轴心战斗群范围初设、苏军 F10.04 两格内布设排除 F12.03、任意苏军空军基地、全阶段推进、终局 VP 与增援到达结算），但 02 Massive Assault、Seaborne Assault Marker、Sea Cap 与 rail_cap、Odessa/Constanta 盒尚未接入，暂不开放入口。"
+          "note": "可从目录进入共享对局场景：轴心战斗群范围初设、苏军 F10.04 两格内布设排除 F12.03、任意苏军空军基地、全阶段推进、终局 VP 与增援到达结算、Sea Cap 1941/1942、Massive Assault、Seaborne Assault Marker、Odessa/Constanta 盒、Constanta 2T 补给落点、rail_cap 克里米亚/塔曼分区运行消耗与 OCS 1.11 逐回合随机事件（1D6/2D6 全表）。"
         },
         {
           "scenarioId": "03-eviction-notice",
