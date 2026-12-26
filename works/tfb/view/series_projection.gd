@@ -12,6 +12,10 @@ const SIDE_LABELS := {"axis": "德军", "soviet": "苏军"}
 const POSTURE_LABELS := {"offensive": "进攻", "regrouping": "整编"}
 const WEATHER_LABELS := {"dry": "干燥", "mud": "泥泞", "freeze": "冻结", "deep-freeze": "深冻",
 	"normal": "正常飞行", "limited": "有限飞行", "none": "禁飞"}
+const CAMPAIGN_CITY_LABELS := {"Minsk": "明斯克", "Vilnius": "维尔纽斯", "Vitebsk": "维捷布斯克",
+	"Orsha": "奥尔沙", "Gomel": "戈梅尔", "Mogilev": "莫吉廖夫", "Pinsk": "平斯克", "Polotsk": "波洛茨克",
+	"Borisov": "鲍里索夫", "Gorodok": "戈罗多克", "Bobruisk": "博布鲁伊斯克"}
+const GRANT_KIND_LABELS := {"rp": "补员", "points": "点数", "marker": "标记"}
 const NO_COMMAND := "本作会话暂未接入该专规命令"
 
 
@@ -326,7 +330,8 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 
 
 ## 剧本到达表（OCS 13.6）：当日条目及落盘状态；放置控件走作品层对局控件，不占 L2 按钮行。
-## 撤离（withdraw）与补员记账（rp）条目不进落点流程，按台账显示已办/待办。
+## 撤离（withdraw）与补员记账（rp/points/marker）条目不进落点流程，按台账显示已办/待办；
+## 带 condition 的条件块不进常态到达流程，投影也不列为待放置。
 static func _arrival_rows(state: Dictionary, view: Dictionary) -> Array:
 	var out: Array = []
 	var scenario_id := str(state.get("scenarioId", ""))
@@ -365,6 +370,8 @@ static func _arrival_rows(state: Dictionary, view: Dictionary) -> Array:
 			continue
 		seq_by_side[side] = int(seq_by_side.get(side, -1)) + 1
 		var group_seq := int(seq_by_side[side])
+		if str(group.get("condition", "")) != "":
+			continue
 		var group_phase := str(group.get("phase", "reinforce"))
 		var entries: Array = group.get("entries", []) if group.get("entries") is Array else []
 		for entry_index in entries.size():
@@ -382,15 +389,16 @@ static func _arrival_rows(state: Dictionary, view: Dictionary) -> Array:
 				out.append({"label": "%s 撤离 · %s" % [side_label, label_ref],
 					"value": "已撤离" if withdrawn.has(wd_key) else "待撤离（%s）" % date})
 				continue
-			if entry_kind == "rp":
+			if entry_kind != "":
 				var grant_key := "%s|%s|%d|%d" % [date, side, group_seq, entry_index]
+				var kind_label := str(GRANT_KIND_LABELS.get(entry_kind, entry_kind))
 				out.append({"label": "%s 到达 · %s" % [side_label, label_ref],
-					"value": "已记账（补员）" if granted.has(grant_key) else "待记账（%s）" % date})
+					"value": ("已记账（%s）" % kind_label) if granted.has(grant_key) else "待记账（%s）" % date})
 				continue
 			var placed_hex := str(placed.get("%s|%s|%d|%d" % [date, side, group_seq, entry_index], ""))
 			var status := "已到达 %s" % placed_hex if placed_hex != "" \
 				else "待放置（%s）" % str(group.get("channel", ""))
-			out.append({"label": "%s 到达 · %s" % [side_label, ref], "value": status})
+			out.append({"label": "%s 到达 · %s" % [side_label, label_ref], "value": status})
 	return out
 
 
@@ -457,6 +465,9 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Di
 			if not w.has(key):
 				continue
 			var value: Variant = w[key]
+			## 1.8a 四月泥泞终局时 Weather.resolve 不裁定飞行天气（flight = null），投影跳过空值行。
+			if value == null:
+				continue
 			if key == "ice":
 				rows.append({"label": pair[1], "value": "已冻结" if value == true else "未冻结"})
 			else:
@@ -517,6 +528,28 @@ static func _score_rows(saved: Dictionary) -> Array:
 	var facts: Dictionary = saved.get("facts", {}) if saved.get("facts") is Dictionary else {}
 	if facts.is_empty():
 		return []
+	if str(facts.get("mode", "")) == "campaign":
+		var cities: Dictionary = facts.get("cities", {}) if facts.get("cities") is Dictionary else {}
+		var rows := []
+		for raw_name: Variant in cities:
+			var city: Dictionary = cities[raw_name] if cities[raw_name] is Dictionary else {}
+			var city_name := str(CAMPAIGN_CITY_LABELS.get(str(raw_name), str(raw_name)))
+			var held: bool = city.get("held", false) == true
+			var value := "未控制 / 0 VP"
+			if held:
+				value = "已控制 / %d VP" % int(city.get("points", 0))
+			rows.append({"label": "苏军·%s" % city_name, "value": value})
+		var army_hq := int(facts.get("armyHqLosses", 0))
+		var army_group_hq := int(facts.get("armyGroupHqLosses", 0))
+		rows.append({"label": "苏军·消灭集团军/坦克集团军 HQ",
+			"value": "%d 个 / %d VP" % [army_hq, army_hq]})
+		rows.append({"label": "苏军·消灭中央集团军群 HQ",
+			"value": "%d 个 / %d VP" % [army_group_hq, army_group_hq * 2]})
+		rows.append({"label": "苏军·≥4RE 军西缘退出（未接线）",
+			"value": "%d 个 / %d VP" % [int(facts.get("westExitCorps", 0)), int(facts.get("westExitCorps", 0))]})
+		rows.append({"label": "紧急增援 / STAVKA 呼吁（未接线）",
+			"value": "%d VP" % int(facts.get("eventVP", 0))})
+		return rows
 	if facts.has("sovietBothVitebsk"):
 		var soviet_both: bool = facts.get("sovietBothVitebsk", false) == true
 		var axis_any: bool = facts.get("axisOccupiesVitebsk", false) == true

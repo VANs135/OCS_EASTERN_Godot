@@ -153,6 +153,7 @@ static func _tfb(expect: Callable, compare: Callable) -> void:
 			and int((fronts4[0] as Dictionary).get("turnsInPosture", -1)) == 8,
 			"TFB 04 方面军投影为进攻姿态第 8 回合")
 	_tfb03(expect, compare)
+	_tfb02(expect, compare)
 
 
 ## TFB 03 维捷布斯克：两张方面军卡、苏军可变补员按钮、轴心 Pax/Alert 按钮、撤编/到达记账与三档胜负投影。
@@ -294,6 +295,147 @@ static func _tfb03(expect: Callable, compare: Callable) -> void:
 		"TFB 03 胜负事实行：苏军两格未达成 / 轴心占一格或两格 / 无需 Kessel HQ 追溯已满足")
 	expect.call(str(wv.victory.get("status", "")) == "对局结束：德军胜利",
 		"TFB 03 终局状态行显示对局结束与胜方")
+
+
+## TFB 02 解放攻势投影：A–D 四图 8711 格、四面方面军卡（姿态/回合/unitId 动作）、
+## 5.0a 战役计分 15 行与终局状态行、barrage 不可用。
+static func _tfb02(expect: Callable, compare: Callable) -> void:
+	var opened2: Dictionary = TfbMatch.open("02-liberation-offensive", 11)
+	expect.call(opened2.ok, "TFB 02 会话可打开")
+	if not opened2.ok:
+		return
+	var game2: Dictionary = opened2.value
+	var state2: Dictionary = game2.record.state
+	var hex_rows2: Array = TfbUi._scenario_hexes("02-liberation-offensive")
+	var panels2 := {}
+	for raw_hex_row: Variant in hex_rows2:
+		var first := str((raw_hex_row as Dictionary).get("id", "")).substr(0, 1)
+		panels2[first] = int(panels2.get(first, 0)) + 1
+	compare.call(hex_rows2.size(), 8711, "TFB 02 盘面范围 A–D 四图格数")
+	expect.call(panels2.has("A") and panels2.has("B") and panels2.has("C") and panels2.has("D")
+		and not panels2.has("E"),
+		"TFB 02 盘面范围覆盖 A/B/C/D 四图且不含 E 图（%s）" % str(panels2))
+	var model2: Dictionary = TfbUi.board_model({"state": state2, "scenarioId": "02-liberation-offensive"})
+	var panel_counts2 := {}
+	for raw_model_unit: Variant in model2.units:
+		var model_unit: Dictionary = raw_model_unit
+		var uhex := str(model_unit.get("hex", ""))
+		panel_counts2[uhex.substr(0, 1)] = int(panel_counts2.get(uhex.substr(0, 1), 0)) + 1
+	compare.call(model2.units.size(), 695, "TFB 02 board_model 初设+警报算子数")
+	expect.call(panel_counts2.has("A") and panel_counts2.has("B")
+		and panel_counts2.has("C") and panel_counts2.has("D"),
+		"TFB 02 board_model 容纳 A–D 四图全部初设与预置警报算子（%s）" % str(panel_counts2))
+	var projected2: Dictionary = TfbProj.project({}, state2)
+	_expect_project(expect, compare, "tfb", TfbProj.build_profile(), projected2,
+		["front_posture", "fortification", "replacement", "rail", "logistics", "offmap_air",
+			"weather_victory", "reserve_box"])
+	var fronts2: Array = projected2.modules.front_posture.get("fronts", [])
+	var card0: Dictionary = fronts2[0] if fronts2.size() > 0 else {}
+	var card1: Dictionary = fronts2[1] if fronts2.size() > 1 else {}
+	var card2: Dictionary = fronts2[2] if fronts2.size() > 2 else {}
+	var card3: Dictionary = fronts2[3] if fronts2.size() > 3 else {}
+	var card0_opts: Array = card0.get("options", [])
+	var card0_act: Dictionary = (card0_opts[0] as Dictionary).get("action", {}) if not card0_opts.is_empty() else {}
+	expect.call(fronts2.size() == 4
+		and str(card0.get("title", "")) == "Sov HQ 1st Baltic Front"
+		and str(card0.get("postureLabel", "")) == "进攻" and str(card0.get("limitText", "")) == "进攻第 4 回合"
+		and str(card0_act.get("unitId", "")) == str(card0.get("id", ""))
+		and str(card1.get("title", "")) == "Sov HQ Western Front"
+		and str(card1.get("postureLabel", "")) == "整编" and str(card1.get("limitText", "")) == "整编第 3 回合"
+		and str(card2.get("title", "")) == "Sov HQ 2nd Belo Front" and str(card2.get("postureLabel", "")) == "整编"
+		and str(card3.get("title", "")) == "Sov HQ 1st Belo Front"
+		and str(card3.get("postureLabel", "")) == "进攻" and str(card3.get("limitText", "")) == "进攻第 3 回合",
+		"TFB 02 投影给四面方面军卡（1st Baltic 进攻4 / Western 整编3 / 2nd Belo 整编3 / 1st Belo 进攻3），切换动作带 unitId")
+	expect.call(not bool(projected2.modules.front_posture.get("barrage", {}).get("available", true)),
+		"TFB 02 四面军单账本不支持 Front Barrage，投影 barrage 不可用")
+	var sov_state2: Dictionary = state2.duplicate(true)
+	sov_state2["kind"] = "playing"
+	sov_state2["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var sov_view2: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "soviet",
+		"date": "1944-01-26", "turn": 1}, sov_state2)
+	var enabled2 := 0
+	for raw_card: Variant in sov_view2.modules.front_posture.get("fronts", []):
+		var sov_opts2: Array = (raw_card as Dictionary).get("options", [])
+		if not sov_opts2.is_empty() and bool((sov_opts2[0] as Dictionary).get("enabled", false)):
+			enabled2 += 1
+	expect.call(enabled2 == 4, "TFB 02 苏军增援段四面方面军（均满 3 回合）全部开放姿态切换按钮")
+	_expect_tfb02_rows(expect, compare)
+
+
+## TFB 02 §5.0a 胜负投影：终局前 15 行记分事实（11 城 + 4 项），终局后 scoreText = 轴心胜利文案。
+static func _expect_tfb02_rows(expect: Callable, compare: Callable) -> void:
+	var opened_r: Dictionary = TfbMatch.open("02-liberation-offensive", 11)
+	if not opened_r.ok:
+		expect.call(false, "TFB 02 胜负投影用例可打开会话")
+		return
+	var game_r: Dictionary = opened_r.value
+	var state_r: Dictionary = game_r.record.state
+	# 补员与增援投影：02-19 运输点已记账（不显示空名待放置）；04-08 条件块不列为待放置。
+	var state_a: Dictionary = state_r.duplicate(true)
+	state_a["kind"] = "playing"
+	state_a["date"] = "1944-02-19"
+	state_a["turn"] = 8
+	state_a["cursor"] = {"turn": 8, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	TfbMatch._apply_arrival_grants(state_a, game_r, "1944-02-19")
+	var view_a: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "soviet",
+		"date": "1944-02-19", "turn": 8}, state_a)
+	var rows_a: Array = view_a.modules.replacement.window.get("rows", [])
+	var labels_a: Array = rows_a.map(func(row: Dictionary) -> String: return str(row.get("label", "")))
+	var values_a: Array = rows_a.map(func(row: Dictionary) -> String: return str(row.get("value", "")))
+	var blank_arrival := false
+	for row: Dictionary in rows_a:
+		if str(row.get("label", "")).ends_with("到达 · "):
+			blank_arrival = true
+	expect.call(not blank_arrival and labels_a.has("苏军 到达 · 3 Truck Points")
+		and labels_a.has("苏军 到达 · 1 Wagon Point")
+		and values_a.count("已记账（点数）") == 2
+		and not values_a.has("待放置（Any Front HQ）"),
+		"TFB 02 02-19 投影将运输点显示为已记账（点数）而非空名待放置")
+	var state_c: Dictionary = state_r.duplicate(true)
+	state_c["kind"] = "playing"
+	state_c["date"] = "1944-04-08"
+	state_c["turn"] = 22
+	state_c["cursor"] = {"turn": 22, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	TfbMatch._apply_arrival_grants(state_c, game_r, "1944-04-08")
+	var view_c: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "axis",
+		"date": "1944-04-08", "turn": 22}, state_c)
+	var rows_c: Array = view_c.modules.replacement.window.get("rows", [])
+	var labels_c: Array = rows_c.map(func(row: Dictionary) -> String: return str(row.get("label", "")))
+	var cond_rows := 0
+	for label_c: String in labels_c:
+		if label_c.contains("Ge He.177") or label_c.contains("Ge 21.Pz Div") \
+				or label_c.contains("Ge HG.Pz Div") or label_c.contains("Ge Heer Pz Bn") \
+				or label_c.contains("Ge 5.SS Pz KG Gille Pz") or label_c.contains("Ge 7.SS Prinz Eugen") \
+				or label_c.contains("Ge 114 Jager Div") or label_c.contains("Ge 22 Luftlanding Div") \
+				or label_c.contains("Ge 151 Arty Bn") or label_c.contains("Receive 2x Eq4"):
+			cond_rows += 1
+	expect.call(cond_rows == 0 and labels_c.has("德军 到达 · Ge 152 Repl Div"),
+		"TFB 02 04-08 投影只保留无条件到达 Ge 152 Repl Div，5.0a 条件块不出现在待放置行")
+	# 1.8a 四月泥泞终局：flight=null 的天气行不显示 <null>。
+	var state_w: Dictionary = state_r.duplicate(true)
+	state_w["weather"] = {"ground": "mud", "flight": null, "ice": false}
+	var view_w: Dictionary = TfbProj.project({}, state_w)
+	var w_rows: Array = view_w.modules.weather_victory.weather.get("rows", [])
+	var w_values: Array = w_rows.map(func(row: Dictionary) -> String: return str(row.get("value", "")))
+	expect.call(w_rows.size() == 2 and not w_values.has("<null>")
+		and w_values.has("泥泞") and w_values.has("未冻结"),
+		"TFB 02 april-mud 终局 flight=null 时天气投影跳过飞行行，不显示 <null>")
+	TfbMatch._settle_terminal(state_r, game_r)
+	var view_r: Dictionary = TfbProj.project({}, state_r)
+	var wv2: Dictionary = view_r.modules.weather_victory
+	var rows2: Array = wv2.victory.get("rows", [])
+	var last_row: Dictionary = rows2.back() if not rows2.is_empty() else {}
+	var first_row: Dictionary = rows2[0] if not rows2.is_empty() else {}
+	compare.call(rows2.size(), 15, "TFB 02 §5.0a 战役计分事实行数（11 城 + 4 项）")
+	expect.call(str(first_row.get("label", "")) == "苏军·明斯克"
+		and str(first_row.get("value", "")) == "未控制 / 0 VP"
+		and str(last_row.get("label", "")) == "紧急增援 / STAVKA 呼吁（未接线）"
+		and str(last_row.get("value", "")) == "0 VP",
+		"TFB 02 计分事实行：首行明斯克 未控制/0 VP，末行紧急增援/STAVKA 未接线 0 VP")
+	expect.call(str(wv2.victory.get("scoreText", "")) == str(state_r.get("victory", {}).get("label", ""))
+		and str(wv2.victory.get("scoreText", "")) == "轴心胜利：净 VP 1 ≤ 3"
+		and str(wv2.victory.get("status", "")) == "对局结束：德军胜利",
+		"TFB 02 终局投影 scoreText 与状态行：轴心胜利（净 VP 1 ≤ 3）")
 
 
 static func _crimea(expect: Callable, compare: Callable) -> void:

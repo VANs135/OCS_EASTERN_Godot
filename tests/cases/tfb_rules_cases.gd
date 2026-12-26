@@ -47,6 +47,7 @@ static func run(ctx: Dictionary) -> void:
 	_festung_kovel(expect)
 	_tfb04_arrivals_and_offmap_air(expect)
 	_tfb03_vitebsk(expect)
+	_tfb02_liberation_offensive(expect)
 	_kampfgruppe(expect)
 	_front_posture(expect)
 	_front_barrage_marker(expect)
@@ -1577,3 +1578,414 @@ static func _tfb03_vitebsk(expect: Callable) -> void:
 	expect.call(pending_hq.size() == 1 and str((pending_hq[0] as Dictionary).get("ref", "")) == "Ge HQ 3 Pz Army"
 		and str((pending_hq[0] as Dictionary).get("key", "")) == "1943-12-19|axis|0|1",
 		"03 19 Dec 轴心到达表只把 Ge HQ 3 Pz Army 留作落盘条目（rp 不进落点流程）")
+
+
+## 剧本 2「解放攻势」：5.0a 战役计分与阈值、首回合预定天气与之后掷骰、4 月连续泥泞提前终局、
+## 四面方面军姿态/限额（3 月 1 日起限一面）、撤编与非算子到达件记账、到达渠道（HQ 格 / 空军基地）与飞机落盘。
+static func _tfb02_liberation_offensive(expect: Callable) -> void:
+	# 5.0a 胜负：苏军 ≥6，轴心 ≤3，其余平局；集团军 HQ +1，中央集团军群 HQ 每个 +2。
+	var sov_win: Dictionary = Victory.campaign({"cityVP": 6})
+	var draw_mid: Dictionary = Victory.campaign({"cityVP": 5})
+	var axis_win: Dictionary = Victory.campaign({"cityVP": 3})
+	var draw_low: Dictionary = Victory.campaign({"cityVP": 4})
+	expect.call(sov_win.ok and str(sov_win.value.get("winner", "")) == "soviet" and int(sov_win.value.get("vp", 0)) == 6
+		and draw_mid.ok and str(draw_mid.value.get("winner", "")) == "draw"
+		and axis_win.ok and str(axis_win.value.get("winner", "")) == "axis"
+		and draw_low.ok and str(draw_low.value.get("winner", "")) == "draw",
+		"02 §5.0a：净 VP ≥6 苏联胜利、≤3 轴心胜利、4–5 平局")
+	var hq_vp: Dictionary = Victory.campaign({"cityVP": 1, "armyHqLosses": 1, "armyGroupHqLosses": 2,
+		"westExitCorps": 1})
+	expect.call(hq_vp.ok and int(hq_vp.value.get("vp", 0)) == 7 and str(hq_vp.value.get("winner", "")) == "soviet"
+		and str(hq_vp.value.get("facts", {}).get("mode", "")) == "campaign",
+		"02 §5.0a：消灭集团军/坦克集团军 HQ +1、中央集团军群 HQ 每次 +2、西缘退出 ≥4RE 军 +1 可累计（1+1+2×2+1=7）")
+
+	var opened: Dictionary = TfbMatch.open("02-liberation-offensive", 4242)
+	expect.call(opened.ok, "02 解放攻势用例可构建状态（%s）" % str(opened.get("errorMessage", "")))
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	expect.call(str(state.get("date", "")) == "1944-01-26" and int(state.get("turn", 0)) == 1
+		and int(game.data.meta.get("turns", 0)) == 27
+		and (state.get("units", {}) as Dictionary).size() == 695
+		and (state.get("openingAlertDraws", []) as Array).size() == 24
+		and (state.get("openingAlerts", []) as Array).is_empty(),
+		"02 开局 1944-01-26、27 回合：671 初设 + 24 预置警报全部落盘（共 695），待抽警报清空")
+	var weather0: Dictionary = state.get("weather", {})
+	expect.call(str(weather0.get("ground", "")) == "freeze" and str(weather0.get("flight", "")) == "none"
+		and weather0.get("ice", false) == true,
+		"02 首回合 1.8a 预定天气：Freeze / No Flight / River Ice")
+	expect.call(str((state.get("control", {}) as Dictionary).get("D16.15", "")) == "soviet"
+		and str((state.get("control", {}) as Dictionary).get("C41.17", "")) == "axis"
+		and TfbMatch._in_play(game, "A51.7") and TfbMatch._in_play(game, "D2.27")
+		and TfbMatch._in_play(game, "B18.18") and TfbMatch._in_play(game, "C58.3")
+		and not TfbMatch._in_play(game, "E1.1"),
+		"02 剧本范围为 A–D 四图（E 图格不在范围内）；戈梅尔开局属苏军、戈罗多克属轴心")
+	expect.call(str(TfbMatch._weather_preset(game, "1944-01-26").get("ground", "")) == "freeze"
+		and TfbMatch._weather_preset(game, "1944-01-29").is_empty(),
+		"02 只有首日 26 Jan 为预定天气，其后按天气表掷骰")
+
+	# 四面方面军初设姿态与回合数（1st Baltic 进攻第 4 回合、1st Belo 进攻第 3 回合、Western/2nd Belo 整编第 3 回合）。
+	var fronts := {}
+	var all_posture_present := true
+	for raw_front: Variant in TfbMatch._front_hq_units(state, game):
+		var front_row: Dictionary = raw_front
+		fronts[str(front_row.get("ref", ""))] = front_row
+		if str(front_row.get("posture", "")) == "" or not front_row.has("turnsInPosture") \
+				or str(front_row.get("hex", "")) == "":
+			all_posture_present = false
+	var f_baltic: Dictionary = fronts.get("Sov HQ 1st Baltic Front", {})
+	var f_western: Dictionary = fronts.get("Sov HQ Western Front", {})
+	var f_belo2: Dictionary = fronts.get("Sov HQ 2nd Belo Front", {})
+	var f_belo1: Dictionary = fronts.get("Sov HQ 1st Belo Front", {})
+	expect.call(fronts.size() == 4 and all_posture_present
+		and str(f_baltic.get("posture", "")) == "offensive" and int(f_baltic.get("turnsInPosture", -1)) == 4
+		and str(f_western.get("posture", "")) == "regrouping" and int(f_western.get("turnsInPosture", -1)) == 3
+		and str(f_belo2.get("posture", "")) == "regrouping" and int(f_belo2.get("turnsInPosture", -1)) == 3
+		and str(f_belo1.get("posture", "")) == "offensive" and int(f_belo1.get("turnsInPosture", -1)) == 3
+		and str(f_belo2.get("hex", "")) == "D16.15"
+		and str(f_belo1.get("hex", "")) == TfbMatch._hex(game, "C58.03"),
+		"02 四面方面军初设姿态：1st Baltic 进攻第 4 回合、1st Belo 进攻第 3 回合、Western/2nd Belo 整编第 3 回合")
+	var baltic_id := str(f_baltic.get("id", ""))
+	var western_id := str(f_western.get("id", ""))
+	var belo2_id := str(f_belo2.get("id", ""))
+	var belo1_id := str(f_belo1.get("id", ""))
+
+	# 姿态切换：多面军须带 unitId；同时最多两面进攻；整编后方军可转进攻且回合数清零；3 月 1 日起限一面。
+	var live: Dictionary = state.duplicate(true)
+	live["kind"] = "playing"
+	live["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var no_target: Dictionary = TfbMatch.apply(live, "soviet", {"type": "front-posture", "posture": "offensive"}, game)
+	expect.call(not no_target.ok and str(no_target.get("errorCode", "")) == "tfb:front-posture-unit",
+		"02 四面方面军同场时姿态切换必须指定 unitId")
+	var limit_two: Dictionary = TfbMatch.apply(live, "soviet",
+		{"type": "front-posture", "unitId": belo2_id, "posture": "offensive"}, game)
+	expect.call(not limit_two.ok and str(limit_two.get("errorCode", "")) == "tfb:front-posture-limit",
+		"02 已有两面进攻时 2nd Belo 不能转进攻（§3.3e 最多两面）")
+	var to_regroup: Dictionary = TfbMatch.apply(live, "soviet",
+		{"type": "front-posture", "unitId": baltic_id, "posture": "regrouping"}, game)
+	var now_two: Dictionary = TfbMatch.apply(live, "soviet",
+		{"type": "front-posture", "unitId": belo2_id, "posture": "offensive"}, game)
+	expect.call(to_regroup.ok and now_two.ok
+		and str(live.units[baltic_id].get("posture", "")) == "regrouping"
+		and int(live.units[baltic_id].get("turnsInPosture", -1)) == 0
+		and str(live.units[belo2_id].get("posture", "")) == "offensive"
+		and int(live.units[belo2_id].get("turnsInPosture", -1)) == 0,
+		"02 1st Baltic 转整编后 2nd Belo 可转进攻（仍保持两面），切换后姿态回合清零")
+	var closed: Dictionary = TfbMatch.apply(live, "soviet", {"type": "complete-phase"}, game)
+	expect.call(closed.ok and str(live.cursor.get("phase", "")) == "movement"
+		and str(live.cursor.get("phasing", "")) == "soviet",
+		"02 苏军增援段无到达条目与待补员时可直接收口进入移动阶段")
+	var feb: Dictionary = state.duplicate(true)
+	feb["kind"] = "playing"
+	feb["date"] = "1944-02-29"
+	feb["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var feb_regroup: Dictionary = TfbMatch.apply(feb, "soviet",
+		{"type": "front-posture", "unitId": baltic_id, "posture": "regrouping"}, game)
+	var feb_western: Dictionary = TfbMatch.apply(feb, "soviet",
+		{"type": "front-posture", "unitId": western_id, "posture": "offensive"}, game)
+	var feb_third: Dictionary = TfbMatch.apply(feb, "soviet",
+		{"type": "front-posture", "unitId": belo2_id, "posture": "offensive"}, game)
+	expect.call(feb_regroup.ok and feb_western.ok and not feb_third.ok
+		and str(feb_third.get("errorCode", "")) == "tfb:front-posture-limit",
+		"02 2 月 29 日仍允许两面进攻：1st Baltic 转整编后 Western 可转进攻，第三面被拒")
+	var mar: Dictionary = state.duplicate(true)
+	mar["kind"] = "playing"
+	mar["date"] = "1944-03-01"
+	mar["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var mar_regroup: Dictionary = TfbMatch.apply(mar, "soviet",
+		{"type": "front-posture", "unitId": baltic_id, "posture": "regrouping"}, game)
+	var mar_western: Dictionary = TfbMatch.apply(mar, "soviet",
+		{"type": "front-posture", "unitId": western_id, "posture": "offensive"}, game)
+	expect.call(mar_regroup.ok and not mar_western.ok
+		and str(mar_western.get("errorCode", "")) == "tfb:front-posture-limit",
+		"02 3 月 1 日起仅允许一面进攻：1st Baltic 转整编后 Western 仍不能转进攻（1st Belo 仍在进攻）")
+
+	# 回合末：日期推进、天气掷骰（Seed 4242）、姿态计时 +1、撤编结算。
+	var roll: Dictionary = state.duplicate(true)
+	roll["turn"] = 2
+	var end2: Dictionary = TfbMatch._on_turn_end(roll, game)
+	var w2: Dictionary = roll.get("weather", {})
+	expect.call(end2.ok and str(roll.get("date", "")) == "1944-01-29"
+		and str(w2.get("ground", "")) == "freeze" and str(w2.get("flight", "")) == "none"
+		and w2.get("ice", false) == true
+		and int(roll.units[belo1_id].get("turnsInPosture", -1)) == 4
+		and int(roll.units[baltic_id].get("turnsInPosture", -1)) == 5
+		and int(roll.units[belo2_id].get("turnsInPosture", -1)) == 4
+		and int(roll.units[western_id].get("turnsInPosture", -1)) == 4,
+		"02 第 2 回合（29 Jan）按天气表掷骰（Seed 4242：Freeze / No Flight / Ice）并推进四面方面军姿态回合")
+	var roll2: Dictionary = roll.duplicate(true)
+	roll2["turn"] = 3
+	var end3: Dictionary = TfbMatch._on_turn_end(roll2, game)
+	var w3: Dictionary = roll2.get("weather", {})
+	expect.call(end3.ok and str(roll2.get("date", "")) == "1944-02-01"
+		and str(w3.get("ground", "")) == "deep-freeze" and str(w3.get("flight", "")) == "none"
+		and (roll2.get("withdrawals", []) as Array).size() == 3
+		and (roll2.get("arrivalGrants", []) as Array).is_empty()
+		and (roll2.units as Dictionary).size() == 693,
+		"02 第 3 回合（1 Feb）Deep Freeze / No Flight：回合末结算 3 条撤编（在盘 2 条移出 → 693）")
+
+	# 1.8a：4 月连续掷出第 3 次 Mud 立即终局，不再推进姿态计时/撤编/到达记账。
+	var mud: Dictionary = state.duplicate(true)
+	mud["turn"] = 20
+	mud["date"] = "1944-04-01"
+	mud["weatherHistory"] = {"ice": false, "iceNextTurn": false, "freezeRun": 0, "thawRun": 0, "aprilMudRun": 2}
+	var end_mud: Dictionary = TfbMatch._on_turn_end(mud, game)
+	expect.call(end_mud.ok and mud.get("ended", false) == true and str(mud.get("endReason", "")) == "april-mud"
+		and str(mud.get("date", "")) == "1944-04-01"
+		and str((mud.get("weather", {}) as Dictionary).get("ground", "")) == "mud"
+		and str(mud.get("outcome", "")) == "axis"
+		and (mud.get("withdrawals", []) as Array).is_empty()
+		and int(mud.units[belo1_id].get("turnsInPosture", -1)) == 3,
+		"02 §1.8a 4 月连续第 3 次 Mud 立即终局（april-mud）：按开局 1 VP 判轴心胜利，且不再推进姿态计时/撤编")
+
+	# 5.0a 终局计分：开局仅戈梅尔属苏军 → 1 VP ≤ 3 轴心胜利；死堆 HQ 与城市占领可累计。
+	var scoring: Dictionary = state.duplicate(true)
+	var settled: Dictionary = TfbMatch._settle_terminal(scoring, game)
+	var victory_row: Dictionary = scoring.get("victory", {})
+	var settled_facts: Dictionary = victory_row.get("facts", {})
+	expect.call(settled.ok and str(scoring.get("outcome", "")) == "axis"
+		and str(victory_row.get("level", "")) == "axis" and int(victory_row.get("vp", -1)) == 1
+		and str(settled_facts.get("mode", "")) == "campaign"
+		and bool(settled_facts.get("cities", {}).get("Gomel", {}).get("held", false)) == true
+		and bool(settled_facts.get("cities", {}).get("Minsk", {}).get("held", true)) == false
+		and int(settled_facts.get("cityVP", -1)) == 1
+		and int(settled_facts.get("eventVP", -1)) == 0 and int(settled_facts.get("westExitCorps", -1)) == 0,
+		"02 开局终局计分：苏军仅控戈梅尔（1 VP ≤ 3）→ 轴心胜利，与剧本「开局记为 1 VP」一致；未接线项恒 0")
+	var dead_state: Dictionary = state.duplicate(true)
+	dead_state["deadPile"] = [
+		{"id": "d1", "ref": "Ge HQ 9 Army", "side": "axis"},
+		{"id": "d2", "ref": "Ge HQ 3 Pz Army", "side": "axis"},
+		{"id": "d3", "ref": "Ge HQ AGC", "side": "axis"},
+		{"id": "d4", "ref": "Ge HQ 9 Army", "side": "axis"},
+		{"id": "d5", "ref": "Sov HQ 5th Army", "side": "soviet"},
+		{"id": "d6", "ref": "Ge 12 Inf Div", "side": "axis"},
+	]
+	var dead_settled: Dictionary = TfbMatch._settle_terminal(dead_state, game)
+	var dead_facts: Dictionary = dead_state.get("victory", {}).get("facts", {})
+	expect.call(dead_settled.ok and int(dead_facts.get("armyHqLosses", -1)) == 3
+		and int(dead_facts.get("armyGroupHqLosses", -1)) == 1
+		and int(dead_state.get("victory", {}).get("vp", -1)) == 6
+		and str(dead_state.get("outcome", "")) == "soviet",
+		"02 死堆计分：轴心 3 个集团军/坦克集团军 HQ +3、中央集团军群 HQ +2（苏军 HQ 与普通师不计）→ 1+3+2=6 → 苏联胜利")
+	var cap_state: Dictionary = state.duplicate(true)
+	for printed_minsk: String in ["A51.7", "A52.6", "A52.7", "A53.7"]:
+		cap_state.control[TfbMatch._hex(game, printed_minsk)] = "soviet"
+	cap_state.control[TfbMatch._hex(game, "A35.22")] = "soviet"
+	var cap_settled: Dictionary = TfbMatch._settle_terminal(cap_state, game)
+	var cap_cities: Dictionary = cap_state.get("victory", {}).get("facts", {}).get("cities", {})
+	expect.call(cap_settled.ok and bool(cap_cities.get("Minsk", {}).get("held", false)) == true
+		and bool(cap_cities.get("Vilnius", {}).get("held", false)) == true
+		and int(cap_state.get("victory", {}).get("facts", {}).get("cityVP", -1)) == 6
+		and str(cap_state.get("outcome", "")) == "soviet",
+		"02 城市计分：苏军占明斯克全部 4 格（+3）与维尔纽斯（+2）并保住戈梅尔（+1）→ 6 VP → 苏联胜利")
+
+	# 撤编台账：1944-02-01 三条，在盘两条移出，不在盘的 Sov 2.Gd Tk Corps 仅记账。
+	var wd: Dictionary = state.duplicate(true)
+	var before_wd: int = (wd.units as Dictionary).size()
+	TfbMatch._apply_scheduled_withdrawals(wd, game, "1944-02-01")
+	var wd_ledger: Array = wd.get("withdrawals", [])
+	var wd_refs: Array = wd_ledger.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	var empty_ids := 0
+	for raw_wd: Variant in wd_ledger:
+		if ((raw_wd as Dictionary).get("unitIds", []) as Array).is_empty():
+			empty_ids += 1
+	expect.call(wd_ledger.size() == 3 and (wd.units as Dictionary).size() == before_wd - 2
+		and wd_refs.has("Sov 106 Rifle Div") and wd_refs.has("Ge 81 Inf Div")
+		and wd_refs.has("Sov 2.Gd Tk Corps") and empty_ids == 1
+		and str((wd_ledger[0] as Dictionary).get("date", "")) == "1944-02-01",
+		"02 1944-02-01 撤编 3 条：Sov 106 Rifle Div 与 Ge 81 Inf Div 移出盘面，不在盘的 Sov 2.Gd Tk Corps 仅记账")
+
+	# 到达表非算子件记账与条件块：02-01 不给件；02-19 两条运输点；03-12 Reserve marker；04-08 条件块跳过。
+	var grant_state: Dictionary = state.duplicate(true)
+	TfbMatch._apply_arrival_grants(grant_state, game, "1944-02-01")
+	expect.call((grant_state.get("arrivalGrants", []) as Array).is_empty(),
+		"02 1944-02-01 被撤编组不记入到达补员台账")
+	TfbMatch._apply_arrival_grants(grant_state, game, "1944-02-19")
+	TfbMatch._apply_arrival_grants(grant_state, game, "1944-02-19")
+	var grants_1: Array = (grant_state.get("arrivalGrants", []) as Array).duplicate(true)
+	TfbMatch._apply_arrival_grants(grant_state, game, "1944-03-12")
+	TfbMatch._apply_arrival_grants(grant_state, game, "1944-04-08")
+	var grants_2: Array = (grant_state.get("arrivalGrants", []) as Array).duplicate(true)
+	var grant_kinds: Array = grants_1.map(func(row: Dictionary) -> String: return str(row.get("kind", "")))
+	var grant_notes: Array = grants_1.map(func(row: Dictionary) -> String: return str(row.get("note", "")))
+	expect.call(grants_1.size() == 2 and grant_kinds == ["points", "points"]
+		and grant_notes.has("src: 3 Truck Points") and grant_notes.has("src: 1 Wagon Point")
+		and grants_2.size() == 3 and str((grants_2[2] as Dictionary).get("kind", "")) == "marker"
+		and str((grants_2[2] as Dictionary).get("note", "")).contains("Reserve marker"),
+		"02 1944-02-19 记 2 条运输点（3 Truck Points、1 Wagon Point）、1944-03-12 记 Reserve marker；重复记账幂等，04-08 条件块不进常态记账")
+	var cond_state: Dictionary = state.duplicate(true)
+	cond_state["kind"] = "playing"
+	cond_state["date"] = "1944-04-08"
+	cond_state["turn"] = 22
+	cond_state["cursor"] = {"turn": 22, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var cond_pending: Array = TfbMatch._pending_arrivals(cond_state, game, "axis")
+	var cond_refs: Array = cond_pending.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(cond_pending.size() == 1 and cond_refs.has("Ge 152 Repl Div")
+		and not cond_refs.has("Ge He.177") and not cond_refs.has("Ge 21.Pz Div")
+		and not cond_refs.has("Ge 5.SS Pz KG Gille Pz"),
+		"02 1944-04-08 轴心到达表只留无条件条目 Ge 152 Repl Div，5.0a 条件块（紧急增援/西缘铁路/科韦利）不进常态到达流程")
+	var axis_gate: Dictionary = TfbMatch.apply(cond_state, "axis", {"type": "complete-phase"}, game)
+	expect.call(not axis_gate.ok and str(axis_gate.get("errorCode", "")) == "tfb:arrivals-open",
+		"02 1944-04-08 无条件到达条目 Ge 152 Repl Div 未落盘前轴心增援阶段不得收口")
+	var placed_152: Dictionary = TfbMatch.apply(cond_state, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge 152 Repl Div", "hex": "A52.6"}, game)
+	var axis_done: Dictionary = TfbMatch.apply(cond_state, "axis", {"type": "complete-phase"}, game)
+	expect.call(placed_152.ok and axis_done.ok,
+		"02 1944-04-08 落盘 Ge 152 Repl Div 后轴心增援阶段可收口（%s）" % str(axis_done.get("errorMessage", "")))
+
+	# 到达渠道：02-01 轴心「Any Army or Army Group HQ」→ 5 个轴心 HQ 格；02-12 苏军「Any Front HQ」4 格 + 「At any Air Base」25 格。
+	var arrive: Dictionary = state.duplicate(true)
+	arrive["kind"] = "playing"
+	arrive["date"] = "1944-02-01"
+	arrive["turn"] = 3
+	arrive["cursor"] = {"turn": 3, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var pending_axis: Array = TfbMatch._pending_arrivals(arrive, game, "axis")
+	var pending_axis_refs: Array = pending_axis.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(pending_axis.size() == 2 and pending_axis_refs.has("Ge HQ Freiss Kessel")
+		and pending_axis_refs.has("Hun 9 Sec Div")
+		and str((pending_axis[0] as Dictionary).get("channel", "")) == "Any Army or Army Group HQ",
+		"02 1944-02-01 轴心到达表 2 条（Ge HQ Freiss Kessel、Hun 9 Sec Div），撤编组不进到达流程")
+	var arrival_opts: Dictionary = TfbMatch._arrival_options(arrive, "axis", game)
+	var ax_hexes: Array = []
+	for raw_opt: Variant in arrival_opts.get("entries", []):
+		if str((raw_opt as Dictionary).get("ref", "")) == "Hun 9 Sec Div":
+			ax_hexes = (raw_opt as Dictionary).get("hexes", [])
+	expect.call(ax_hexes.size() == 5 and ax_hexes.has("A52.6") and ax_hexes.has("B11.9")
+		and ax_hexes.has("B4.17") and ax_hexes.has("C52.17") and ax_hexes.has("D2.27"),
+		"02 「Any Army or Army Group HQ」渠道给出全图 5 个轴心集团军/集团军群 HQ 格（%s）" % str(ax_hexes))
+	var bad_hq: Dictionary = TfbMatch.apply(arrive, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge HQ Freiss Kessel", "hex": "D16.15"}, game)
+	expect.call(not bad_hq.ok and str(bad_hq.get("errorCode", "")) == "tfb:arrival-hex",
+		"02 轴心到达条目不能落到苏军方面军 HQ 格 D16.15（非本方集团军 HQ 格）")
+	var placed_hq: Dictionary = TfbMatch.apply(arrive, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge HQ Freiss Kessel", "hex": "A52.6"}, game)
+	var hq_row: Dictionary = arrive.units.get("02-liberation-offensive:arr:1", {})
+	expect.call(placed_hq.ok and str(hq_row.get("ref", "")) == "Ge HQ Freiss Kessel"
+		and str(hq_row.get("hex", "")) == "A52.6" and str(hq_row.get("side", "")) == "axis"
+		and (arrive.get("arrivalsPlaced", []) as Array).size() == 1
+		and TfbMatch._pending_arrivals(arrive, game, "axis").size() == 1,
+		"02 轴心到达 Ge HQ Freiss Kessel 落到 A52.6 集团军 HQ 格并建算子入盘，剩余 1 条待放置")
+	var arrive_s: Dictionary = state.duplicate(true)
+	arrive_s["kind"] = "playing"
+	arrive_s["date"] = "1944-02-12"
+	arrive_s["turn"] = 6
+	arrive_s["cursor"] = {"turn": 6, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var pending_sov: Array = TfbMatch._pending_arrivals(arrive_s, game, "soviet")
+	var sov_refs: Array = pending_sov.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(pending_sov.size() == 2 and sov_refs.has("Sov 38 Gd Rifle Div") and sov_refs.has("Sov IL.2"),
+		"02 1944-02-12 苏军到达表 2 条（Sov 38 Gd Rifle Div、Sov IL.2）")
+	var sov_arrive_opts: Dictionary = TfbMatch._arrival_options(arrive_s, "soviet", game)
+	var hq_opts: Array = []
+	var air_opts: Array = []
+	for raw_sopt: Variant in sov_arrive_opts.get("entries", []):
+		var sopt_row: Dictionary = raw_sopt
+		if str(sopt_row.get("ref", "")) == "Sov 38 Gd Rifle Div":
+			hq_opts = sopt_row.get("hexes", [])
+		elif str(sopt_row.get("ref", "")) == "Sov IL.2":
+			air_opts = sopt_row.get("hexes", [])
+	expect.call(hq_opts.size() == 4 and hq_opts.has("B18.30") and hq_opts.has("B33.11")
+		and hq_opts.has("C58.3") and hq_opts.has("D16.15")
+		and air_opts.size() == 25 and air_opts.has("B18.30"),
+		"02 苏军到达渠道：Any Front HQ 给出四面方面军 HQ 格（4 个）；At any Air Base 给出苏军地图空军基地 25 格")
+	var bad_air: Dictionary = TfbMatch.apply(arrive_s, "soviet", {"type": "tfb-arrival-place",
+		"ref": "Sov IL.2", "hex": "A51.7"}, game)
+	expect.call(not bad_air.ok and str(bad_air.get("errorCode", "")) == "tfb:arrival-hex",
+		"02 空军到达条目不能落到非苏军空军基地格 A51.7（明斯克）")
+	var placed_air: Dictionary = TfbMatch.apply(arrive_s, "soviet", {"type": "tfb-arrival-place",
+		"ref": "Sov IL.2", "hex": "B18.30"}, game)
+	var air_ids: Array = (arrive_s.get("aircraft", {}) as Dictionary).keys()
+	var air_row: Dictionary = {}
+	if not air_ids.is_empty():
+		air_row = arrive_s.aircraft[air_ids[0]]
+	expect.call(placed_air.ok and air_ids.size() == 1 and str(air_row.get("ref", "")) == "Sov IL.2"
+		and str(air_row.get("hex", "")) == "B18.30" and air_row.get("active", false) == true
+		and str(air_row.get("side", "")) == "soviet"
+		and TfbMatch._pending_arrivals(arrive_s, game, "soviet").size() == 1,
+		"02 苏军到达飞机 Sov IL.2 落 B18.30 空军基地后写入 state.aircraft 并激活，剩余 1 条待放置")
+
+	# §14.2a 基地活跃飞机上限 4+等级：Level 1 基地 C56.7 满 5 架后拒绝第 6 架，候选列表剔除满载基地。
+	var cap: Dictionary = state.duplicate(true)
+	cap["kind"] = "playing"
+	cap["turn"] = 6
+	cap["cursor"] = {"turn": 6, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var cap_placed := 0
+	var cap_rejected := 0
+	var cap_rejected_code := ""
+	var cap_options_filtered := false
+	var cap_reject_ref := ""
+	var cap_reject_date := ""
+	for raw_cap_date: Variant in game.runtime.get("turnDates", []):
+		var cap_date := str(raw_cap_date)
+		cap["date"] = cap_date
+		var cap_pending: Array = TfbMatch._pending_arrivals(cap, game, "soviet")
+		for raw_cap_p: Variant in cap_pending:
+			var cap_p: Dictionary = raw_cap_p
+			if str(cap_p.get("channel", "")) != "At any Air Base":
+				continue
+			var cap_res: Dictionary = TfbMatch.apply(cap, "soviet", {"type": "tfb-arrival-place",
+				"ref": str(cap_p.get("ref", "")), "hex": "C56.7"}, game)
+			if cap_res.ok:
+				cap_placed += 1
+				continue
+			cap_rejected += 1
+			cap_rejected_code = str(cap_res.get("errorCode", ""))
+			cap_reject_ref = str(cap_p.get("ref", ""))
+			cap_reject_date = cap_date
+			var cap_opts: Dictionary = TfbMatch._arrival_options(cap, "soviet", game)
+			for raw_cap_opt: Variant in cap_opts.get("entries", []):
+				var cap_opt: Dictionary = raw_cap_opt
+				if str(cap_opt.get("ref", "")) == cap_reject_ref:
+					var cap_hexes: Array = cap_opt.get("hexes", [])
+					cap_options_filtered = not cap_hexes.has("C56.7") and cap_hexes.has("B18.30")
+			break
+		if cap_rejected > 0:
+			break
+	var cap_fallback: Dictionary = {}
+	if cap_rejected > 0 and cap_reject_date != "":
+		cap["date"] = cap_reject_date
+		cap_fallback = TfbMatch.apply(cap, "soviet", {"type": "tfb-arrival-place",
+			"ref": cap_reject_ref, "hex": "B18.30"}, game)
+	expect.call(cap_placed == 5 and cap_rejected == 1 and cap_rejected_code == "tfb:airbase-capacity"
+		and cap_options_filtered and cap_fallback.ok
+		and TfbMatch._active_aircraft_at(cap, "soviet", "C56.7") == 5
+		and TfbMatch._active_aircraft_at(cap, "soviet", "B18.30") == 1,
+		"02 §14.2a：Level 1 基地 C56.7 满 5 架激活飞机后拒绝第 6 架到达机（tfb:airbase-capacity），候选列表剔除满载基地，改落 B18.30 成功")
+
+	# §3.3e：1944-03-01 前合法转入双进攻后，3 月 1 日苏方增援段须先转掉一面整编才能收口。
+	var post_limit: Dictionary = state.duplicate(true)
+	post_limit["kind"] = "playing"
+	post_limit["date"] = "1944-02-15"
+	post_limit["turn"] = 7
+	post_limit["cursor"] = {"turn": 7, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	post_limit.units[baltic_id]["turnsInPosture"] = 9
+	post_limit.units[belo1_id]["turnsInPosture"] = 9
+	var sl_baltic: Dictionary = TfbMatch.apply(post_limit, "soviet",
+		{"type": "front-posture", "unitId": baltic_id, "posture": "regrouping"}, game)
+	var sl_belo1: Dictionary = TfbMatch.apply(post_limit, "soviet",
+		{"type": "front-posture", "unitId": belo1_id, "posture": "regrouping"}, game)
+	var sl_belo2: Dictionary = TfbMatch.apply(post_limit, "soviet",
+		{"type": "front-posture", "unitId": belo2_id, "posture": "offensive"}, game)
+	var sl_western: Dictionary = TfbMatch.apply(post_limit, "soviet",
+		{"type": "front-posture", "unitId": western_id, "posture": "offensive"}, game)
+	var sl_pre_ok: bool = sl_baltic.ok and sl_belo1.ok and sl_belo2.ok and sl_western.ok
+	post_limit["date"] = "1944-03-01"
+	post_limit["turn"] = 11
+	post_limit["cursor"] = {"turn": 11, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	post_limit.units[belo2_id]["turnsInPosture"] = 4
+	post_limit.units[western_id]["turnsInPosture"] = 4
+	if not post_limit.get("arrivalsPlaced") is Array:
+		post_limit["arrivalsPlaced"] = []
+	for raw_pl: Variant in TfbMatch._pending_arrivals(post_limit, game, "soviet"):
+		(post_limit["arrivalsPlaced"] as Array).append({"key": str((raw_pl as Dictionary).get("key", ""))})
+	var sl_blocked: Dictionary = TfbMatch.apply(post_limit, "soviet", {"type": "complete-phase"}, game)
+	expect.call(sl_pre_ok
+		and str(post_limit.units[belo2_id].get("posture", "")) == "offensive"
+		and str(post_limit.units[western_id].get("posture", "")) == "offensive"
+		and not sl_blocked.ok and str(sl_blocked.get("errorCode", "")) == "tfb:front-posture-limit",
+		"02 §3.3e：2 月 15 日合法转入双进攻后，1944-03-01 苏方增援段收口被拒（须先转掉一面）")
+	var sl_off: Dictionary = TfbMatch.apply(post_limit, "soviet",
+		{"type": "front-posture", "unitId": belo2_id, "posture": "regrouping"}, game)
+	var sl_done: Dictionary = TfbMatch.apply(post_limit, "soviet", {"type": "complete-phase"}, game)
+	expect.call(sl_off.ok and sl_done.ok and str(post_limit.cursor.get("phase", "")) == "movement",
+		"02 §3.3e：1944-03-01 将 2nd Belo 转整编（仅 1 面进攻）后苏方增援段可收口进入移动阶段")

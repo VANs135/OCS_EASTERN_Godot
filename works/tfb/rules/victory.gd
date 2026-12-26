@@ -6,23 +6,72 @@ const Result := preload("res://scripts/core/result.gd")
 
 static func standard(city_rules: Array, control: Dictionary, map: Dictionary, event_vp: int,
 		army_hq_losses: int, army_group_hq_losses: int, qualifying_west_exit_corps: int, resolve_printed: Callable) -> Dictionary:
+	var breakdown := city_breakdown(city_rules, control, map, resolve_printed)
+	if not breakdown.ok:
+		return breakdown
+	var city_vp := int(breakdown.value.cityVP)
+	var vp := city_vp + event_vp + army_hq_losses + 2 * army_group_hq_losses + qualifying_west_exit_corps
+	return Result.success({"cityVP": city_vp, "vp": vp, "result": result_for(vp)})
+
+
+## 5.0a：城市格逐城判定控制方；明斯克按地图上全部印刷城市格（恰 4 格）。
+static func city_breakdown(city_rules: Array, control: Dictionary, map: Dictionary,
+		resolve_printed: Callable) -> Dictionary:
+	var cities := {}
 	var city_vp := 0
 	for rule: Dictionary in city_rules:
 		var hexes: Array = rule.get("hexes", []).duplicate()
+		var label := str(rule.get("name", ""))
 		if rule.get("allMappedCityHexes") == true:
 			for hex: String in map.hexes:
-				if "tfb" in map.regions[hex] and str(map.hexes[hex].get("city_name", "")).nocasecmp_to(rule.name) == 0:
+				if "tfb" in map.regions[hex] and str(map.hexes[hex].get("city_name", "")).nocasecmp_to(label) == 0:
 					hexes.append(hex)
 			if hexes.size() != 4:
 				return Result.failure("tfb:victory-city", "须核对明斯克全部四个城市格")
 		else:
 			hexes = hexes.map(resolve_printed)
 			if "" in hexes:
-				return Result.failure("tfb:victory-city", "地图缺少 %s 的印刷格号" % rule.name)
-		if not hexes.is_empty() and hexes.all(func(hex: String) -> bool: return control.get(hex) == "soviet"):
+				return Result.failure("tfb:victory-city", "地图缺少 %s 的印刷格号" % label)
+		var held := not hexes.is_empty() and hexes.all(func(hex: String) -> bool: return control.get(hex) == "soviet")
+		if held:
 			city_vp += int(rule.points)
-	var vp := city_vp + event_vp + army_hq_losses + 2 * army_group_hq_losses + qualifying_west_exit_corps
-	return Result.success({"cityVP": city_vp, "vp": vp, "result": result_for(vp)})
+		cities[label] = {"points": int(rule.points), "held": held, "hexes": hexes}
+	return Result.success({"cityVP": city_vp, "cities": cities})
+
+
+## TFB Scenario Book pp.10–18 / §5.0a《The Liberation Offensive》战役终局计分（净 VP）：
+## 控制明斯克 4 格 +3；控制维尔纽斯（A35.22）+2、维捷布斯克（B18.18/B18.19）+2、其余 8 城各 +1；
+## 每消灭轴心集团军/坦克集团军 HQ +1；每消灭中央集团军群 HQ 单位 +2；
+## ≥4RE 坦克/机械化/骑兵军退出地图西缘 +1（退出机制未接线，恒 0）；
+## 紧急增援/STAVKA 呼吁加减 VP（未接线，eventVP 恒 0）。苏联胜 VP ≥ 6、轴心胜 VP ≤ 3、其余平局。
+static func campaign(facts: Dictionary) -> Dictionary:
+	var city_vp := int(facts.get("cityVP", 0))
+	var event_vp := int(facts.get("eventVP", 0))
+	var army_hq := int(facts.get("armyHqLosses", 0))
+	var army_group_hq := int(facts.get("armyGroupHqLosses", 0))
+	var west_exit := int(facts.get("westExitCorps", 0))
+	var vp := city_vp + event_vp + army_hq + 2 * army_group_hq + west_exit
+	var result := result_for(vp)
+	var label := "平局：净 VP %d（4–5）" % vp
+	if result == "soviet":
+		label = "苏联胜利：净 VP %d ≥ 6" % vp
+	elif result == "axis":
+		label = "轴心胜利：净 VP %d ≤ 3" % vp
+	return Result.success({
+		"winner": result,
+		"level": result,
+		"label": label,
+		"vp": vp,
+		"facts": {
+			"mode": "campaign",
+			"cityVP": city_vp,
+			"cities": facts.get("cities", {}),
+			"eventVP": event_vp,
+			"armyHqLosses": army_hq,
+			"armyGroupHqLosses": army_group_hq,
+			"westExitCorps": west_exit,
+		},
+	})
 
 
 static func result_for(vp: int, alternate := false) -> String:

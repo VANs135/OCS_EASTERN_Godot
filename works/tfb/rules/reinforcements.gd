@@ -60,10 +60,46 @@ static func stavka(facts: Dictionary, calendar: Dictionary) -> Dictionary:
 	return Result.success({"sovietVP": -1, "withdraw": calendar.withdraw})
 
 
-## 剧本到达表渠道（如 04 的 “Any detrainable hex”）。OCS 13.6b：可在敌方 ZOC 到达，但不得落在敌方战斗单位所在格。
-## facts：inPlay（剧本范围内）、detrainable（城市格或方面军 HQ 所在格）、enemyCombat（该格有敌方战斗单位）。
+## 剧本到达表渠道。OCS 13.6b：可在敌方 ZOC 到达，但不得落在敌方战斗单位所在格。
+## 04“Any detrainable hex”：剧本范围内可卸车格（城市或方面军 HQ）；
+## 02“Any Front HQ”：方面军 HQ 所在格；“Any Army or Army Group HQ”：集团军/坦克集团军/集团军群 HQ 所在格；
+## “At any Air Base”：本方地图空军基地格；“A1.10 or A9.01”：点名印刷格（或关系）。
+## facts：inPlay（剧本范围内）、detrainable、enemyCombat、frontHq、armyHq、airBase、named（印刷格号规范形）。
 static func arrival_hex_allowed(channel: String, facts: Dictionary) -> bool:
-	if channel.strip_edges().to_lower() != "any detrainable hex":
+	var lowered := channel.strip_edges().to_lower()
+	if lowered == "any detrainable hex":
+		return facts.get("inPlay") == true and facts.get("detrainable") == true \
+			and facts.get("enemyCombat") != true
+	if facts.get("inPlay") != true or facts.get("enemyCombat") == true:
 		return false
-	return facts.get("inPlay") == true and facts.get("detrainable") == true \
-		and facts.get("enemyCombat") != true
+	if lowered == "any front hq":
+		return facts.get("frontHq") == true
+	if lowered == "any army or army group hq":
+		return facts.get("armyHq") == true
+	if lowered == "at any air base":
+		return facts.get("airBase") == true
+	var tokens := named_hex_tokens(channel)
+	if not tokens.is_empty():
+		return tokens.has(str(facts.get("named", "")))
+	return false
+
+
+## 点名印刷格渠道（如 “A1.10 or A9.01”）：拆出全部形如 字母+列.行 的格号并规范为“B18.18”形。
+static func named_hex_tokens(channel: String) -> Array:
+	var out: Array = []
+	for raw: Variant in channel.split(" or ", false):
+		var token := canonical_printed(str(raw))
+		if token != "" and not out.has(token):
+			out.append(token)
+	return out
+
+
+static func canonical_printed(text: String) -> String:
+	var parts := text.strip_edges().split(".")
+	if parts.size() != 2 or parts[0].length() < 2 or parts[1].is_empty():
+		return ""
+	var head := parts[0]
+	var map := head.substr(0, 1).to_upper()
+	if map < "A" or map > "Z" or not head.substr(1).is_valid_int() or not parts[1].is_valid_int():
+		return ""
+	return "%s%d.%d" % [map, int(head.substr(1)), int(parts[1])]

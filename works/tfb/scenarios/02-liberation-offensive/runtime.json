@@ -1,0 +1,27 @@
+{
+ "weather": {"ground": "freeze", "flight": "none", "ice": true},
+ "weatherByDate": {
+  "1944-01-26": {"ground": "freeze", "flight": "none"}
+ },
+ "turnDates": [
+  "1944-01-26", "1944-01-29", "1944-02-01", "1944-02-05", "1944-02-08", "1944-02-12", "1944-02-15",
+  "1944-02-19", "1944-02-22", "1944-02-26", "1944-03-01", "1944-03-05", "1944-03-08", "1944-03-12",
+  "1944-03-15", "1944-03-19", "1944-03-22", "1944-03-26", "1944-03-29", "1944-04-01", "1944-04-05",
+  "1944-04-08", "1944-04-12", "1944-04-15", "1944-04-19", "1944-04-22", "1944-04-26"
+ ],
+ "bounds": {"panels": ["A", "B", "C", "D"]},
+ "victoryMode": "campaign",
+ "frontHqs": ["Sov HQ 1st Belo Front", "Sov HQ 1st Baltic Front", "Sov HQ 2nd Belo Front", "Sov HQ Western Front"],
+ "frontPostures": {
+  "Sov HQ 1st Belo Front": {"posture": "offensive", "turns": 3},
+  "Sov HQ 1st Baltic Front": {"posture": "offensive", "turns": 4},
+  "Sov HQ 2nd Belo Front": {"posture": "regrouping", "turns": 3},
+  "Sov HQ Western Front": {"posture": "regrouping", "turns": 3}
+ },
+ "postureDateLimit": "1944-03-01",
+ "sovietArrival": {},
+ "axisReinforcement": {},
+ "initialTokens": [],
+ "barrageMarker": {"available": false},
+ "source": "TFB Scenario Book, The Liberation Offensive, pp. 10–18; TFB Exclusive Rules 1.8a, 2.1a–b, 3.1a–b, 3.3, 3.4, 5.0a"
+}

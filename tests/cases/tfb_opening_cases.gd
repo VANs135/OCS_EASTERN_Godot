@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
 	if not linked.ok:
 		return
-	var counts := [702, 670, 233, 129, 46, 281, 124]
+	var counts := [702, 671, 233, 129, 46, 281, 124]
 	for entry: Dictionary in registry.value.document.scenarios:
 		var board: Dictionary = linked.value if entry.number == 6 else {}
 		var ready := Opening.create(entry.scenarioId, 1977, board)

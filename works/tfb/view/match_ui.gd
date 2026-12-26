@@ -538,6 +538,8 @@ static func _scenario_hexes(scenario_id: String) -> Array:
 	if not config.ok:
 		return rows
 	var bounds: Dictionary = config.value.document.get("bounds", {})
+	## 02 起多图剧本：bounds.panels 列出全部用到地图，图上格全部入剧本范围。
+	var panels: Array = bounds.get("panels", []) if bounds.get("panels", []) is Array else []
 	## 03 勘误：边界外仍可玩的格（B8.15/B10.15/B20.15 等）与越界印刷补给源列入 runtime.extraPlayableHexes。
 	var extra := {}
 	var raw_extra: Variant = config.value.document.get("extraPlayableHexes", [])
@@ -551,12 +553,16 @@ static func _scenario_hexes(scenario_id: String) -> Array:
 		if not raw is Dictionary:
 			continue
 		var cell: Dictionary = raw
-		if cell.get("on_map", false) != true or str(cell.get("panel", "")) != str(bounds.get("panel", "")):
+		if cell.get("on_map", false) != true:
 			continue
-		var in_bounds := int(cell.get("col", 0)) >= int(bounds.get("minCol", 0)) \
-			and int(cell.get("col", 0)) <= int(bounds.get("maxCol", 0)) \
-			and int(cell.get("row", 0)) >= int(bounds.get("minRow", 0)) \
-			and int(cell.get("row", 0)) <= int(bounds.get("maxRow", 0))
+		var in_bounds := false
+		if not panels.is_empty():
+			in_bounds = panels.has(str(cell.get("panel", "")))
+		elif str(cell.get("panel", "")) == str(bounds.get("panel", "")):
+			in_bounds = int(cell.get("col", 0)) >= int(bounds.get("minCol", 0)) \
+				and int(cell.get("col", 0)) <= int(bounds.get("maxCol", 0)) \
+				and int(cell.get("row", 0)) >= int(bounds.get("minRow", 0)) \
+				and int(cell.get("row", 0)) <= int(bounds.get("maxRow", 0))
 		if not in_bounds and not extra.has(str(cell.get("hex_id", ""))):
 			continue
 		var center: Variant = cell.get("center_px", [0, 0])

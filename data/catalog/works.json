@@ -349,12 +349,14 @@
           "turns": "27",
           "maps": "A–D 图",
           "kind": "战役",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/02-liberation-offensive/scenario.json",
-          "note": "初设和增援已入库，等待原生回合接入。"
+          "note": "可从目录进入共享对局场景：A–D 四图 27 回合战役；初设 671 单位（含 1st Belo Front HQ@C58.03）、四面方面军各自姿态（1st Belo 攻势第 3 回合、1st Baltic 攻势第 4 回合、2nd Belo 与 Western 整编第 3 回合）、首回合 Freeze + No Flight 与 River Ice、次回合起按 1.8a 天气表掷骰（4 月连续 3 次 Mud 立即终局）、双方补给源（2.1a/3.1a 铁路边缘）、27 回合到达表（Any Front HQ / Any Army or Army Group HQ / At any Air Base / 点名印刷格四类渠道，飞机条目现场入 state.aircraft）、撤编移除与补员/点数/标记记账（arrivalGrants）、5.0a 战役计分（明斯克 3、维尔纽斯 2、维捷布斯克 2、8 城各 1、消灭集团军/坦克集团军 HQ +1、中央集团军群 HQ +2；≥6 苏胜、≤3 轴胜、其余平局）；未接线：27 回合补给/补员双骰表、四面军 Front Barrage 单账本（关闭）、5.0a 西缘退出与紧急增援/STAVKA 加减 VP（条件块 48/49/55 不触发）、5.0b 可选方案、整编覆盖与方面军边界按最近 HQ 近似、Trace 落点校验、17 个面朝下游击队格。"
         },
         {
           "scenarioId": "03-vitebsk-winter-siege",

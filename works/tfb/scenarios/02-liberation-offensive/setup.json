@@ -7701,11 +7701,22 @@
    },
    "note": null,
    "src": "7-4-8 Gd Tank Bde (42, 43)"
+  },
+  {
+   "ref": "Sov HQ 1st Belo Front",
+   "side": "soviet",
+   "at": {
+    "map": "C",
+    "col": 58,
+    "row": 3
+   },
+   "note": "原书 p11 C58.03 印「1st Belo Front marker (Offensive Posture)」；TFB 算子表里方面军只有 Sov HQ 1st Belo Front 一面（双面姿态），按其余三面方面军 HQ 同格口径补入方面军 HQ 算子",
+   "src": "1st Belo Front (Offensive Posture)"
   }
  ],
  "unresolved": [],
  "totals": {
-  "matched": 670,
+  "matched": 671,
   "unresolved": 0,
   "rule_text": 0
  },
@@ -7878,7 +7889,66 @@
    "D23.33",
    "D25.35"
   ],
-  "note": "C54.05 至 C58.10 为德国轨距。"
+  "note": "C54.05 至 C58.10 为德国轨距。",
+  "axis_supply_sources": [
+   "A1.5",
+   "A1.8",
+   "A1.17",
+   "A1.19",
+   "A1.20",
+   "A1.23",
+   "A1.25",
+   "A1.27",
+   "A1.28",
+   "A1.31",
+   "A1.34",
+   "C1.9",
+   "C1.15",
+   "C1.28",
+   "C1.31",
+   "C46.0",
+   "C50.0",
+   "A5.35",
+   "A7.35",
+   "A8.35",
+   "A9.35"
+  ],
+  "soviet_supply_sources": [
+   "B62.9",
+   "B62.10",
+   "B62.15",
+   "D62.14",
+   "D62.30",
+   "D13.0",
+   "D14.0",
+   "D19.0",
+   "D24.0",
+   "D25.0",
+   "D35.0",
+   "D36.0",
+   "D40.0",
+   "D41.0",
+   "D42.0",
+   "D43.0",
+   "D55.0",
+   "A26.35",
+   "A27.35",
+   "A36.35",
+   "A51.35",
+   "A52.35",
+   "A54.35",
+   "A55.35",
+   "B16.35",
+   "B17.35",
+   "B19.35",
+   "B21.35",
+   "B23.35",
+   "B37.35",
+   "B39.35",
+   "B41.35",
+   "B42.35"
+  ],
+  "sources_note": "TFB 2.1a/3.1a：轴心 = A/C 图西缘铁路格 + C/D 图南缘 AGS 标记以西 + A/B 图北缘 AGN 标记以西；苏军 = B/D 图东缘铁路格 + C/D 图南缘 AGS 以东 + A/B 图北缘 AGN 以东。"
  },
  "features": {
   "level3_air_bases": [
@@ -8087,7 +8157,17 @@
    "2nd Belo": "D16.15",
    "Western": "B33.11",
    "1st Baltic": "B18.30"
-  }
+  },
+  "heinrici_hexes": [
+   "B21.02",
+   "B22.02",
+   "B22.03",
+   "B22.04",
+   "D20.32",
+   "D21.34",
+   "D21.35"
+  ],
+  "heinrici_note": "原书 02 初设 7 格印「Draw random Heinrici Unit」（2.4g 海因里希防线基地，静态单位）：算子表仅 2 枚（4-4 / 3-4），2.4g 静态/固有 AR/不可升级工事规则未接线，留待后续批次"
  },
  "dead_pile": {
   "raw": "Soviet: 1 Gd Tank Corps (17 Gd Tk Bde); 2 Gd Tank Corps (26 Gd Tk Bde); 3 Gd Cav Corps (32 Cav Div); 5 Tank Corps (24 Tk Bde); 8-4-8 Gd Tank Bde (10); 4-4-8 Gd Tank Bn (2); 4-3-6 Tank Bn (158); 3-3-6 Tank Bn (121); (5)-1-1 UR Bde (5). Axis: Garrisons (Nevel, Gomel); 4 Pz Div (II-35 Pz Bn); 5 Pz Div (I-31 Pz Bn); 6-4-6 PG KG (Boer); 16-4-3 Inf Div (52,216,251); 9-4-3 Inf KG (137,268); 8-4-3 Inf KG (262,Eugen); 8-3-3 Inf KG (321,330); 4-3-3 Inf Rgt (I/385); 4-4-7 AG Bn (189); 1-2-3 Ost Bn (446,657).",
@@ -8328,157 +8408,146 @@
   {
    "side": "axis",
    "hex": "C22.11",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "C36.15",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "C43.30",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "C46.16",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "C52.16",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "C56.13",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "C57.14",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "C62.20",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B11.31",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B13.10",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B15.23",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B17.14",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B18.21",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B20.16",
-   "src": "Random PG/AG Alert Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "B21.02",
-   "src": "Draw random Heinrici Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "B22.02",
-   "src": "Draw random Heinrici Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "B22.03",
-   "src": "Draw random Heinrici Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "B22.04",
-   "src": "Draw random Heinrici Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D1.20",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D8.23",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D10.25",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D11.27",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D13.29",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D14.30",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D18.31",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D19.32",
-   "src": "Random Inf Alert Bn"
-  },
-  {
-   "side": "axis",
-   "hex": "D20.32",
-   "src": "Draw random Heinrici Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "D21.34",
-   "src": "Draw random Heinrici Unit"
-  },
-  {
-   "side": "axis",
-   "hex": "D21.35",
-   "src": "Draw random Heinrici Unit"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D6.22",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D6.22",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   }
  ],
  "air_units": [
