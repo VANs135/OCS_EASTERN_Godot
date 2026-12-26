@@ -1,0 +1,250 @@
+{
+ "scenarioId": "07-fighting-retreat",
+ "turnDates": [
+  "1943-11-08",
+  "1943-11-12",
+  "1943-11-15",
+  "1943-11-19",
+  "1943-11-22",
+  "1943-11-26",
+  "1943-11-29"
+ ],
+ "weather": {
+  "ground": "dry",
+  "flight": "normal",
+  "ice": false
+ },
+ "weatherByDate": {
+  "1943-11-08": {
+   "ground": "dry",
+   "flight": "normal"
+  },
+  "1943-11-12": {
+   "ground": "dry",
+   "flight": "normal"
+  },
+  "1943-11-15": {
+   "ground": "dry",
+   "flight": "normal"
+  },
+  "1943-11-19": {
+   "ground": "dry",
+   "flight": "normal"
+  },
+  "1943-11-22": {
+   "ground": "freeze",
+   "flight": "limited"
+  },
+  "1943-11-26": {
+   "ground": "freeze",
+   "flight": "limited"
+  },
+  "1943-11-29": {
+   "ground": "freeze",
+   "flight": "limited"
+  }
+ },
+ "weatherNote": "Dry + Normal Flight 8–19 Nov 43；Freeze + Limited Flight 22 Nov 43 起；River Condition 恒 Normal。",
+ "bounds": {
+  "kind": "rects",
+  "rects": [
+   {
+    "map": "C",
+    "minCol": 60,
+    "maxCol": 62,
+    "minRow": 5,
+    "maxRow": 23
+   },
+   {
+    "map": "D",
+    "minCol": 1,
+    "maxCol": 22,
+    "minRow": 5,
+    "maxRow": 23
+   }
+  ],
+  "note": "Only Maps C and D are used. 东界 D22.05–D22.23，南界 C60.05–D22.05，西界 C60.05–C60.23，北界 C60.23–D22.23；边界格可玩。按印刷边界 C 图含 C60–C62 列，与 D 图 D1–D22 列，行 5..23。"
+ },
+ "turns": 7,
+ "firstPlayer": "soviet",
+ "setupOrder": "axis",
+ "victoryMode": "fighting-retreat",
+ "victoryCities": [
+  {
+   "name": "Gomel",
+   "hex": "D16.15",
+   "points": 1
+  },
+  {
+   "name": "Rechitsa",
+   "hex": "D10.15",
+   "points": 1
+  },
+  {
+   "name": "Zlobhin",
+   "hex": "D8.23",
+   "points": 1
+  },
+  {
+   "name": "Mozyr",
+   "hex": "C60.12",
+   "points": 2
+  }
+ ],
+ "germanHqTypes": [
+  "Army",
+  "Army Group HQ",
+  "Corps",
+  "HQ",
+  "Pz Army",
+  "Pz Corps",
+  "Reserve Corps"
+ ],
+ "germanHqPoints": 0.5,
+ "frontHqs": [
+  "Sov HQ 1st Belo Front"
+ ],
+ "frontHqAnchors": [
+  {
+   "ref": "Sov HQ 1st Belo Front",
+   "hex": "D17.10",
+   "posture": "offensive",
+   "turns": 1,
+   "note": "8 Nov 43 is the 1st turn for 1st Belorussian Front in Offensive Posture；D17.10 印刷 16th Air Army Marker (1st Belo Front)，无方面军 HQ 算子，按虚拟锚点运行"
+  }
+ ],
+ "frontAirArmies": [
+  "16th Air Army"
+ ],
+ "barrageMarker": {
+  "available": true,
+  "front": "1st Belo Front"
+ },
+ "restrictions": {
+  "variant": "fighting-retreat",
+  "rowMin": 18,
+  "releaseDate": "1943-11-19",
+  "releaseTurn": 4
+ },
+ "offMapAirBases": [
+  {
+   "side": "soviet",
+   "box": "soviet-offmap-air",
+   "label": "Soviet Off-Map Air Base",
+   "distance": 10,
+   "edge": "east",
+   "map": "D",
+   "eastCol": 22,
+   "minRow": 5,
+   "maxRow": 23,
+   "freeRefit": true,
+   "unlimited": true,
+   "noAirCombat": true
+  },
+  {
+   "side": "axis",
+   "box": "axis-offmap-air",
+   "label": "Axis Off-Map Air Base",
+   "distance": 10,
+   "edge": "west",
+   "map": "C",
+   "westCol": 60,
+   "minRow": 5,
+   "maxRow": 23,
+   "freeRefit": true,
+   "unlimited": true,
+   "noAirCombat": true
+  }
+ ],
+ "airfields": {
+  "soviet_level3": [
+   "D20.07"
+  ],
+  "soviet_strips": [
+   "D16.10",
+   "D19.19"
+  ],
+  "axis_level1": [
+   "D10.14",
+   "D11.14",
+   "D11.18"
+  ],
+  "axis_hogs_level1": [
+   "D8.05",
+   "D8.06",
+   "D8.20",
+   "D8.21",
+   "D8.23",
+   "D9.07",
+   "D9.08",
+   "D9.18",
+   "D9.19",
+   "D10.14",
+   "D10.15",
+   "D11.11",
+   "D11.12",
+   "D11.13",
+   "D11.14",
+   "D12.13",
+   "D13.14",
+   "D14.14",
+   "D14.18",
+   "D16.16",
+   "D16.17",
+   "D16.18",
+   "D16.19",
+   "D16.20",
+   "D16.22",
+   "D16.23",
+   "D17.21",
+   "D17.22"
+  ],
+  "axis_hogs_level2": [
+   "D15.15",
+   "D17.16"
+  ]
+ },
+ "activeGarrisons": [
+  "D16.15"
+ ],
+ "noAirCombat": [
+  "offmap"
+ ],
+ "sovietArrival": {
+  "sp": 1,
+  "pax": 1,
+  "at": "perHq",
+  "hqScope": "sovietTrace",
+  "note": "每回合 1 Pax（可保存）；每个处于 Trace Supply 的苏军 HQ 各 1 SP；不做补给/补员掷骰"
+ },
+ "axisReinforcement": {
+  "sp": 5,
+  "pax": 1,
+  "paxSavable": true,
+  "alertDraws": 1,
+  "alertPool": "infantry",
+  "alertPerTurn": 1,
+  "alertMustTake": true,
+  "hexes": [
+   "C60.12",
+   "C61.14"
+  ],
+  "hexChoice": true,
+  "note": "每回合 5 SP、1 Pax、1 个随机 Infantry Alert 单位到达 C60.12 或 C61.14；Pax 可保存，Alert 单位须立即取用"
+ },
+ "partisansActive": [
+  "D3.12",
+  "D3.16",
+  "D6.18",
+  "D7.10",
+  "D8.10",
+  "D8.16"
+ ],
+ "notes": [
+  "仅 Maps C、D；东 D22.05–D22.23、南 C60.05–D22.05、西 C60.05–C60.23、北 C60.23–D22.23（边界可玩）。",
+  "双方不做 Supply/Repl 掷骰。",
+  "8 Nov 43 为 1st Belorussian Front 进攻姿态第 1 回合。",
+  "苏军 xx.18 及以上初设单位受限至 19 Nov 43；被轴心攻击/炮击立即解除。",
+  "图外空军基地：苏军距东界 10 格、轴心距西界 10 格；免费整备、不限容量、不可空战。"
+ ]
+}

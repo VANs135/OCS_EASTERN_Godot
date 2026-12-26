@@ -16,6 +16,9 @@ const CAMPAIGN_CITY_LABELS := {"Minsk": "明斯克", "Vilnius": "维尔纽斯", 
 	"Orsha": "奥尔沙", "Gomel": "戈梅尔", "Mogilev": "莫吉廖夫", "Pinsk": "平斯克", "Polotsk": "波洛茨克",
 	"Borisov": "鲍里索夫", "Gorodok": "戈罗多克", "Bobruisk": "博布鲁伊斯克"}
 const GRANT_KIND_LABELS := {"rp": "补员", "points": "点数", "marker": "标记"}
+const FIGHTING_RETREAT_CITIES := [["Gomel", "戈梅尔"], ["Rechitsa", "列奇察"],
+	["Zlobhin", "日洛宾"], ["Mozyr", "莫济里"]]
+const OCCUPIER_LABELS := {"soviet": "苏军", "axis": "德军"}
 const NO_COMMAND := "本作会话暂未接入该专规命令"
 
 
@@ -47,7 +50,7 @@ static func project(view: Dictionary, state: Dictionary, _game: Dictionary = {})
 		"offmap_air": _module(Contract.profile_enabled(profile, "offmap_air"),
 			_offmap_air(state)),
 		"weather_victory": _module(Contract.profile_enabled(profile, "weather_victory"),
-			_weather_victory(state, objectives, meta)),
+			_weather_victory(state, objectives, meta, runtime)),
 		"crossing": _module(Contract.profile_enabled(profile, "crossing"), {"entries": []}),
 		"reserve_box": _module(Contract.profile_enabled(profile, "reserve_box"),
 			_reserve_box(meta)),
@@ -102,16 +105,34 @@ static func _front_posture(state: Dictionary, runtime: Dictionary) -> Dictionary
 	var soviet_reinforcement := str(cursor.get("phase", "")) == "reinforcement" \
 		and str(cursor.get("phasing", "")) == "soviet"
 	var barrage := _front_barrage_projection(state, runtime)
+	var front_refs_done := {}
 	for raw: Variant in (state.get("units", {}) as Dictionary).values():
 		if not raw is Dictionary:
 			continue
 		var unit: Dictionary = raw
 		if not refs.has(str(unit.get("ref", ""))):
 			continue
+		front_refs_done[str(unit.get("ref", ""))] = true
 		var posture := str(unit.get("posture", posture_default))
 		var turns := int(unit.get("turnsInPosture", runtime.get("frontPostureTurns", 0)))
 		fronts.append(_front_card(str(unit.get("id", "front-hq")), str(unit.get("ref", "")),
 			str(SIDE_LABELS.get(str(unit.get("side", "")), "")), posture, turns, soviet_reinforcement, multi))
+	## 07 退却：方面军指挥部无实体算子，按 runtime.frontHqAnchors 虚拟锚点投影（不占 units）。
+	var raw_anchors: Variant = state.get("frontHqAnchors", [])
+	if raw_anchors is Array:
+		for raw_anchor: Variant in (raw_anchors as Array):
+			if not raw_anchor is Dictionary:
+				continue
+			var anchor: Dictionary = raw_anchor
+			var anchor_ref := str(anchor.get("ref", ""))
+			if anchor_ref == "" or front_refs_done.has(anchor_ref):
+				continue
+			if not refs.is_empty() and not refs.has(anchor_ref):
+				continue
+			fronts.append(_front_card(str(anchor.get("id", anchor_ref)), anchor_ref,
+				str(SIDE_LABELS.get(str(anchor.get("side", "")), "")),
+				str(anchor.get("posture", posture_default)), int(anchor.get("turnsInPosture", 0)),
+				soviet_reinforcement, true))
 	if fronts.is_empty() and posture_default != "":
 		var turns := int(runtime.get("frontPostureTurns", 0))
 		for ref: Variant in (refs if not refs.is_empty() else [""]):
@@ -277,7 +298,42 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 						"type": "tfb-reinforce-alert", "hex": hex}})
 	var soviet_config: Dictionary = state.get("sovietArrival", {}) \
 		if state.get("sovietArrival") is Dictionary else {}
-	if str(soviet_config.get("at", "")) == "armyHq" and int(soviet_config.get("sp", 0)) > 0:
+	var soviet_at := str(soviet_config.get("at", ""))
+	if soviet_at == "perHq" and int(soviet_config.get("sp", 0)) > 0:
+		var s_turn := int(state.get("turn", 1))
+		var raw_s: Variant = state.get("sovietReinforcement", {})
+		var s_status: Dictionary = raw_s if raw_s is Dictionary \
+			and int((raw_s as Dictionary).get("turn", -1)) == s_turn \
+			else {"turn": s_turn, "sp": 0, "places": [], "pax": 0, "hqs": []}
+		var legal_hqs: Array = state.get("sovietPerHqHqs", []) \
+			if state.get("sovietPerHqHqs") is Array else []
+		var done_hqs: Array = s_status.get("hqs", []) if s_status.get("hqs") is Array else []
+		var placed_hqs := done_hqs.size()
+		var expected_hqs := maxi(legal_hqs.size(), placed_hqs)
+		var s_pax := int(s_status.get("pax", 0))
+		var need_pax := int(soviet_config.get("pax", 0))
+		rows.append({"label": "苏军增援",
+			"value": "每个追补集团军 HQ 各 1 SP（已发 %d/%d）· Pax %d/%d" % [
+				placed_hqs, expected_hqs, s_pax, need_pax]})
+		if str(view.get("phase", "")) == "reinforcement" and str(view.get("actor", "")) == "soviet":
+			var left_hqs := 0
+			for raw_hq: Variant in legal_hqs:
+				if not raw_hq is Dictionary:
+					continue
+				var hq: Dictionary = raw_hq
+				var hq_id := str(hq.get("unitId", ""))
+				if done_hqs.has(hq_id):
+					continue
+				left_hqs += 1
+				options.append({"label": "1 SP·%s（%s）" % [str(hq.get("hex", "")), str(hq.get("ref", ""))],
+					"action": {"type": "tfb-reinforce-soviet-sp", "unitId": hq_id,
+						"hex": str(hq.get("hex", "")), "sp": 1}})
+			if s_pax < need_pax:
+				options.append({"label": "领取 Pax（%d/%d）" % [s_pax + 1, need_pax],
+					"action": {"type": "tfb-reinforce-soviet-pax"}})
+			if left_hqs == 0 and s_pax >= need_pax:
+				lines.append("苏军增援：本回合各追补集团军 HQ 的 1 SP 与 Pax 均已领取")
+	elif soviet_at == "armyHq" and int(soviet_config.get("sp", 0)) > 0:
 		var s_total := int(soviet_config.get("sp", 0))
 		var s_turn := int(state.get("turn", 1))
 		var raw_s: Variant = state.get("sovietReinforcement", {})
@@ -455,7 +511,8 @@ static func _offmap_air(state: Dictionary) -> Dictionary:
 	return {"boxes": boxes, "options": []}
 
 
-static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Dictionary) -> Dictionary:
+static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Dictionary,
+		runtime: Dictionary = {}) -> Dictionary:
 	var weather: Variant = state.get("weather", {})
 	var rows := []
 	if weather is Dictionary:
@@ -472,6 +529,21 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Di
 				rows.append({"label": pair[1], "value": "已冻结" if value == true else "未冻结"})
 			else:
 				rows.append({"label": pair[1], "value": str(WEATHER_LABELS.get(str(value), str(value)))})
+	## 剧本 7：受限苏军单位状态（轴心先攻击或 1943-11-19 到期解除）。
+	var restricted_units: Variant = state.get("restrictedUnits", [])
+	if restricted_units is Array and not (restricted_units as Array).is_empty():
+		var restrictions: Dictionary = runtime.get("restrictions", {}) \
+			if runtime.get("restrictions") is Dictionary else {}
+		var release_date := str(restrictions.get("releaseDate", ""))
+		if bool(state.get("restrictedReleased", false)):
+			var reason := str(state.get("restrictedRelease", ""))
+			var reason_label := "轴心攻击触发" if reason == "axis-attack" else (
+				"%s 到期" % release_date if reason == "date" and release_date != "" else reason)
+			rows.append({"label": "受限单位", "value": "已解除（%d 枚；%s）" % [
+				(restricted_units as Array).size(), reason_label]})
+		else:
+			rows.append({"label": "受限单位", "value": "%d 枚未解除（轴心攻击或 %s 自动解除）" % [
+				(restricted_units as Array).size(), release_date]})
 	var victory := {}
 	var outcome := str(state.get("outcome", ""))
 	var saved: Dictionary = state.get("victory", {}) if state.get("victory") is Dictionary else {}
@@ -549,6 +621,28 @@ static func _score_rows(saved: Dictionary) -> Array:
 			"value": "%d 个 / %d VP" % [int(facts.get("westExitCorps", 0)), int(facts.get("westExitCorps", 0))]})
 		rows.append({"label": "紧急增援 / STAVKA 呼吁（未接线）",
 			"value": "%d VP" % int(facts.get("eventVP", 0))})
+		return rows
+	if str(facts.get("mode", "")) == "fighting-retreat":
+		var cities: Dictionary = facts.get("cities", {}) if facts.get("cities") is Dictionary else {}
+		var rows := []
+		for pair: Array in FIGHTING_RETREAT_CITIES:
+			var city: Dictionary = cities.get(pair[0], {}) if cities.get(pair[0]) is Dictionary else {}
+			var points := int(city.get("points", 0))
+			var last := str(city.get("lastOccupier", ""))
+			var held: bool = city.get("held", false) == true
+			var value := "未被占领 / 0 VP"
+			if held:
+				value = "苏军最后占领 / %d VP" % points
+			elif last != "":
+				value = "%s最后占领 / 0 VP" % str(OCCUPIER_LABELS.get(last, last))
+			rows.append({"label": "苏军·%s（%s）" % [str(pair[1]), str(city.get("hex", ""))],
+				"value": value})
+		var hq_destroyed := int(facts.get("germanHqDestroyed", 0))
+		var hq_vp := float(facts.get("hqVP", 0.5 * float(hq_destroyed)))
+		rows.append({"label": "苏军·消灭德军 HQ",
+			"value": "%d 个 / %s VP" % [hq_destroyed, _vp_text(hq_vp)]})
+		rows.append({"label": "苏军·四城得分",
+			"value": "%d VP" % int(facts.get("cityVP", 0))})
 		return rows
 	if facts.has("sovietBothVitebsk"):
 		var soviet_both: bool = facts.get("sovietBothVitebsk", false) == true

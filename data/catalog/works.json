@@ -437,12 +437,14 @@
           "turns": "7",
           "maps": "C/D 图",
           "kind": "附赠剧本",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
           "dataPack": "works/tfb/scenarios/07-fighting-retreat/scenario.json",
-          "note": "两枚算子的原印刷格 E18.22 超出 C/D 图范围，待核对。"
+          "note": "可从目录进入共享对局场景：C/D 图 7 回合附赠剧本；初设 168 单位（苏军 97 / 德军 71，含 4 枚固定 Flak Alert、15 枚受限苏军单位）、21 架 any_airbase 飞机（双方各一图外盒，整备/转场按距边界 10 格+边界带格距）、随机 Alert（7 条初设 + 到达表各池随机）、每回合苏军各追补集团军 HQ 各 1 SP + 1 Pax、轴心每回合 5 SP/1 Pax/1 随机 Infantry Alert 落 C60.12 或 C61.14、方面军虚拟锚点 D17.10、受限单位轴心先攻击或 1943-11-19 自动解除、fighting-retreat 四城最后占领与德军 HQ 损失半档决胜。",
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn"
         }
       ]
     },

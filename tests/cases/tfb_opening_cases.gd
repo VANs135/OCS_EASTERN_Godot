@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
 	if not linked.ok:
 		return
-	var counts := [702, 671, 233, 129, 46, 281, 124]
+	var counts := [702, 671, 233, 129, 46, 281, 174]
 	for entry: Dictionary in registry.value.document.scenarios:
 		var board: Dictionary = linked.value if entry.number == 6 else {}
 		var ready := Opening.create(entry.scenarioId, 1977, board)
@@ -85,9 +85,13 @@ static func run(ctx: Dictionary) -> void:
 					and data.counters["Ge 2.Pz KG Schmidthuber"].sourceWork == "tfb",
 					"06 使用核对过的借用定义，同时优先采用 TFB 本库定义")
 			7:
-				expect.call(state.offMap.size() == 2 and state.unresolved.size() == 2
-					and state.unresolved[0].printedHex == "E18.22",
-					"07 不为缺少地图的部署编造坐标")
+				var normalized_hexes := {}
+				for raw: Variant in state.units.values():
+					normalized_hexes[str((raw as Dictionary).get("hex", ""))] = true
+				expect.call(state.offMap.is_empty() and state.unresolved.is_empty() \
+					and normalized_hexes.has("D18.22") and normalized_hexes.has("D11.13") \
+					and not normalized_hexes.has("E18.22") and not normalized_hexes.has("S11.13"),
+					"07 印刷笔误归一（E18.22→D18.22、S11.13→D11.13）后无离线或未解析部署")
 	var unknown := Opening.create("../registry", 1)
 	expect.call(not unknown.ok and unknown.errorCode == "tfb:scenario", "未登记剧本拒绝进入开局")
 	var isolated := Opening.create("06-gomel-kiev-offensive", 1977)

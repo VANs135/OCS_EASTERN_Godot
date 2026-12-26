@@ -1,15 +1,19 @@
 {
  "scenario": 7,
  "slug": "07-fighting-retreat",
- "title": "退却 Fighting Retreat (Bonus)",
+ "title": "退却 Fighting Retreat",
+ "subtitle": "白俄罗斯方面军自洛耶夫桥头堡突破",
  "start": "1943-11-08",
  "end": "1943-11-29",
  "turns": 7,
- "maps": "C,D",
+ "maps": 2,
  "first_player": "soviet",
  "setup_order": "axis",
- "weather": "8–19 Nov 43 干燥+正常飞行；22 Nov 43 起冰冻+有限飞行；河流条件 Normal",
- "note": "Bonus 剧本（预购赠品，后全员提供）",
+ "note": "8 Nov 43 首回合（1st Belorussian Front 进攻姿态第 1 回合）；仅 C、D 图；8–19 Nov Dry+Normal Flight，22–29 Nov Freeze+Limited Flight，River Normal；双方不做 Supply/Repl 掷骰。原书初设 90 组全量重建。",
+ "variable_repls": {
+  "soviet": "每回合 1 Pax；每回合在每个处于 Trace Supply 的苏军 HQ 各放 1 SP；Pax 可保存；按 1.7a 灵活重建",
+  "axis": "每回合 5 SP、1 Pax、1 个随机 Infantry Alert 单位到达 C60.12 或 C61.14；Pax 可保存，Alert 单位须立即取用"
+ },
  "setup": "setup.json",
  "reinforcements": "reinforcements.json",
  "objectives": "objectives.json"

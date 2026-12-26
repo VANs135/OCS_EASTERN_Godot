@@ -90,7 +90,8 @@ static func combat_state(state: Dictionary, normalize_unit: Callable) -> Diction
 				var row: Variant = (opening as Dictionary)[raw_hex]
 				if row is Dictionary:
 					bases.append({"hex": str(raw_hex), "side": str((row as Dictionary).get("side", "")),
-						"level": maxi(1, int((row as Dictionary).get("level", 1)))})
+						"level": maxi(1, int((row as Dictionary).get("level", 1))),
+						"airstrip": bool((row as Dictionary).get("airstrip", false))})
 		work["airBases"] = bases
 	if not (work.get("refittedBases") is Dictionary):
 		work["refittedBases"] = {}

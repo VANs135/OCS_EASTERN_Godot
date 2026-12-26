@@ -116,6 +116,47 @@ static func partisan_army(objectives: Dictionary, facts: Dictionary) -> Dictiona
 	})
 
 
+## TFB Scenario Book p.1《Fighting Retreat》终局计分（苏军单一 VP 口径）：
+## 苏军按“最后占领”四城得 1/1/1/2 VP（Gomel/Rechitsa/Zlobhin/Mozyr）；
+## 每消灭 1 个德军 HQ +0.5 VP。分段见 objectives.terminal.bands（半档归平局）。
+static func fighting_retreat(objectives: Dictionary, facts: Dictionary) -> Dictionary:
+	var raw_cities: Variant = facts.get("cities", {})
+	var cities: Dictionary = raw_cities if raw_cities is Dictionary else {}
+	var city_vp := 0
+	for raw_key: Variant in cities:
+		var row: Variant = cities[raw_key]
+		if row is Dictionary and bool((row as Dictionary).get("held", false)):
+			city_vp += int((row as Dictionary).get("points", 0))
+	var hq_destroyed := maxi(0, int(facts.get("germanHqDestroyed", 0)))
+	var hq_vp := 0.5 * float(hq_destroyed)
+	var vp := float(city_vp) + hq_vp
+	var band := _scenario_band(objectives, vp)
+	if band.is_empty():
+		return Result.failure("tfb:victory-band", "剧本目标缺少终局分数段")
+	return Result.success({
+		"winner": str(band.get("winner", "draw")),
+		"level": str(band.get("level", "draw")),
+		"label": "%s（%s VP）" % [str(band.get("label", "")), _vp_text(vp)],
+		"vp": vp,
+		"sovietVP": vp,
+		"axisVP": 0.0,
+		"netVP": vp,
+		"facts": {
+			"mode": "fighting-retreat",
+			"cities": cities,
+			"cityVP": city_vp,
+			"germanHqDestroyed": hq_destroyed,
+			"hqVP": hq_vp,
+		},
+	})
+
+
+static func _vp_text(value: float) -> String:
+	if absf(value - round(value)) < 0.001:
+		return str(int(round(value)))
+	return "%.1f" % value
+
+
 ## TFB Scenario Book p.22《Festung Kovel》终局计分：
 ## 苏军占/最后通过 Kovel、Lutsk、Chelm 各 1 VP；双线铁路轴心控制 −1；
 ## 剧本结束时 Bug 河以西有苏军 +1、无苏军 −1。

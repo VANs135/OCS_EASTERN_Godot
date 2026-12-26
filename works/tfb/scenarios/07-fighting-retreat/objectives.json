@@ -1,12 +1,92 @@
 {
- "_doc": "剧本7「Fighting Retreat」胜负条件（原文）：苏军按下列计分。",
+ "_doc": "TFB 剧本7「退却」胜负条件（TFB_Bonus_Scenario.pdf p.1）：苏军按「最后占领」以下城市得分：Gomel (D16.15) 1 VP、Rechitsa (D10.15) 1 VP、Zlobhin (D8.23) 1 VP、Mozyr (原印 D60.12，按 C60.12) 2 VP；每消灭一个德军 HQ +0.5 VP。",
+ "mode": "fighting-retreat",
  "vp": {
   "net": "soviet",
-  "note": "苏军单方得分"
+  "start": 0,
+  "note": "初始四城均由轴心初设占据，苏军起始 0 VP；城市按最后占领方归属（若苏军最后占领则得该城 VP），德军 HQ 被毁每个 +0.5 VP。"
  },
+ "vpSources": [
+  {
+   "type": "city",
+   "hex": "D16.15",
+   "name": "Gomel",
+   "orig": "D16.15",
+   "points": 1,
+   "side": "soviet",
+   "desc": "For being the last to occupy: Gomel (D16.15) – 1 VP"
+  },
+  {
+   "type": "city",
+   "hex": "D10.15",
+   "name": "Rechitsa",
+   "orig": "D10.15",
+   "points": 1,
+   "side": "soviet",
+   "desc": "For being the last to occupy: Rechitsa (D10.15) – 1 VP"
+  },
+  {
+   "type": "city",
+   "hex": "D8.23",
+   "name": "Zlobhin",
+   "orig": "D8.23",
+   "points": 1,
+   "side": "soviet",
+   "desc": "For being the last to occupy: Zlobhin (D8.23) – 1 VP"
+  },
+  {
+   "type": "city",
+   "hex": "C60.12",
+   "name": "Mozyr",
+   "orig": "D60.12",
+   "points": 2,
+   "side": "soviet",
+   "desc": "For being the last to occupy: Mozyr (原印 D60.12，C 图 C60.12) – 2 VP"
+  },
+  {
+   "type": "destroyed_hq",
+   "side": "soviet",
+   "points": 0.5,
+   "desc": "For any German HQ destroyed – 0.5 VP each"
+  }
+ ],
+ "bands": [
+  {
+   "min": 4.0,
+   "max": null,
+   "winner": "soviet",
+   "level": "major",
+   "label": "4 VPs 及以上：苏军大胜（Russian Major Victory）",
+   "raw": "4VPs + Russian Major Victory"
+  },
+  {
+   "min": 3.5,
+   "max": 4.0,
+   "winner": "soviet",
+   "level": "minor",
+   "label": "3.5 至 4 VPs 以下：苏军小胜（Russian Minor Victory）",
+   "raw": "3-4VPs Russian Minor victory"
+  },
+  {
+   "min": 2.0,
+   "max": 3.0,
+   "winner": "draw",
+   "level": "draw",
+   "label": "2 VPs 以上至 3 VPs：平局（Draw）",
+   "raw": "3VPs a draw"
+  },
+  {
+   "min": null,
+   "max": 2.0,
+   "winner": "axis",
+   "level": "victory",
+   "label": "2 VPs 及以下：轴心胜利（German Victory）",
+   "raw": "2 or less VPs German victory"
+  }
+ ],
+ "bands_note": "原文 3-4VPs minor / 3VPs draw 在 3 重叠，2–3 间未写 2.5；本实现按半档拆分并顺序首匹配：>=4 苏军大胜；>=3.5 且 <4 苏军小胜；>2 且 <=3 平局（3 归平局、2.5 归平局）；<=2 德军胜。VP 以 0.5 为步进。",
  "terminal": {
   "turn": 7,
-  "autoVictory": null,
   "bands": [
    {
     "net": [
@@ -15,25 +95,25 @@
     ],
     "winner": "soviet",
     "level": "major",
-    "label": "4 VPs+ Russian Major Victory"
+    "label": "4 VPs 及以上：苏军大胜（Russian Major Victory）"
    },
    {
     "net": [
-     3,
-     4
+     3.5,
+     3.99
     ],
     "winner": "soviet",
     "level": "minor",
-    "label": "3-4 VPs Russian Minor Victory"
+    "label": "3.5 至 4 VPs 以下：苏军小胜（Russian Minor Victory）"
    },
    {
     "net": [
-     3,
+     2.01,
      3
     ],
     "winner": "draw",
     "level": "draw",
-    "label": "3 VPs a draw"
+    "label": "2 VPs 以上至 3 VPs：平局（Draw）"
    },
    {
     "net": [
@@ -42,40 +122,10 @@
     ],
     "winner": "axis",
     "level": "victory",
-    "label": "2 or less VPs German victory"
+    "label": "2 VPs 及以下：轴心胜利（German Victory）"
    }
-  ]
- },
- "vpSources": [
-  {
-   "type": "city",
-   "side": "soviet",
-   "points": 1,
-   "desc": "最后占领 Gomel (D16.15)"
-  },
-  {
-   "type": "city",
-   "side": "soviet",
-   "points": 1,
-   "desc": "最后占领 Rechitsa (D10.15)"
-  },
-  {
-   "type": "city",
-   "side": "soviet",
-   "points": 1,
-   "desc": "最后占领 Zlobhin (D8.23)"
-  },
-  {
-   "type": "city",
-   "side": "soviet",
-   "points": 2,
-   "desc": "最后占领 Mozyr (D60.12)"
-  },
-  {
-   "type": "destroyed",
-   "side": "soviet",
-   "points": -0.5,
-   "desc": "每个被消灭的德军 HQ 使苏军 -0.5 VP"
-  }
- ]
+  ],
+  "autoVictory": null,
+  "note": "29 Nov 43 回合结束终局判定"
+ }
 }

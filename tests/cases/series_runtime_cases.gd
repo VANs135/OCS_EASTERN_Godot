@@ -3932,8 +3932,9 @@ static func _tfb03_vitebsk_flow(expect: Callable) -> void:
 					break
 			if target_id == "":
 				break
+			var placed_count: int = axis_placed if actor == "axis" else soviet_placed
 			var placed: Dictionary = _send(session, "place-aircraft", {"aircraftId": target_id,
-				"hex": str(bases[0]) if not bases.is_empty() else ""})
+				"hex": str(bases[placed_count % bases.size()]) if not bases.is_empty() else ""})
 			expect.call(placed.ok, "TFB 03 %s 飞机可落三级/二级/一级空军基地（%s）" % [actor, placed.get("errorMessage", "")])
 			if not placed.ok:
 				return

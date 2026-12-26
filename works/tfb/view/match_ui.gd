@@ -483,6 +483,12 @@ static func _offmap_airbase(scenario_id: String, side: String) -> Dictionary:
 	if cfg is Dictionary and str((cfg as Dictionary).get("side", "")) == side \
 			and str((cfg as Dictionary).get("box", "")) != "":
 		return cfg
+	var raw_list: Variant = (runtime as Dictionary).get("offMapAirBases", [])
+	if raw_list is Array:
+		for raw_cfg: Variant in (raw_list as Array):
+			if raw_cfg is Dictionary and str((raw_cfg as Dictionary).get("side", "")) == side \
+					and str((raw_cfg as Dictionary).get("box", "")) != "":
+				return raw_cfg
 	return {}
 
 
@@ -507,18 +513,25 @@ static func _friendly_airbases(scenario_id: String, side: String) -> Array:
 	var features: Dictionary = (document as Dictionary).get("features", {}) \
 		if (document as Dictionary).get("features") is Dictionary else {}
 	var keys: Array = ["%s_level3_air_bases" % side, "%s_level2_air_bases" % side,
-		"%s_level1_air_bases" % side] \
-		if side == "axis" else ["level3_air_bases", "level2_air_bases", "level1_air_bases"]
+		"%s_level1_air_bases" % side, "%s_air_strips" % side] \
+		if side == "axis" else ["level3_air_bases", "level2_air_bases", "level1_air_bases", "air_strips"]
 	var out: Array = []
 	for key: String in keys:
 		var rows: Variant = features.get(key, [])
 		if not rows is Array:
 			continue
 		for raw_hex: Variant in (rows as Array):
-			var hex := str(raw_hex)
+			var hex := _canonical_hex_id(str(raw_hex))
 			if hex != "" and not out.has(hex):
 				out.append(hex)
 	return out
+
+
+static func _canonical_hex_id(hex: String) -> String:
+	var parts := hex.split(".")
+	if parts.size() != 2:
+		return hex
+	return "%s.%d" % [parts[0], int(parts[1])]
 
 
 static func _send_track(host: Variant, hex: String, target: OptionButton) -> void:
@@ -558,6 +571,18 @@ static func _scenario_hexes(scenario_id: String) -> Array:
 		var in_bounds := false
 		if not panels.is_empty():
 			in_bounds = panels.has(str(cell.get("panel", "")))
+		elif bounds.get("rects") is Array:
+			for raw_rect: Variant in (bounds.get("rects") as Array):
+				if not raw_rect is Dictionary:
+					continue
+				var rect: Dictionary = raw_rect
+				if str(cell.get("panel", "")) == str(rect.get("map", "")) \
+						and int(cell.get("col", -999)) >= int(rect.get("minCol", 0)) \
+						and int(cell.get("col", 999)) <= int(rect.get("maxCol", 0)) \
+						and int(cell.get("row", -999)) >= int(rect.get("minRow", 0)) \
+						and int(cell.get("row", 999)) <= int(rect.get("maxRow", 0)):
+					in_bounds = true
+					break
 		elif str(cell.get("panel", "")) == str(bounds.get("panel", "")):
 			in_bounds = int(cell.get("col", 0)) >= int(bounds.get("minCol", 0)) \
 				and int(cell.get("col", 0)) <= int(bounds.get("maxCol", 0)) \

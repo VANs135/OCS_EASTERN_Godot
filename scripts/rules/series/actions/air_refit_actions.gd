@@ -64,9 +64,11 @@ static func block_reason(context: Dictionary, base_hex: String) -> String:
 static func capacity(context: Dictionary, base_hex: String) -> int:
 	var state := Support.state_of(context)
 	var level := 1
+	var airstrip := false
 	for raw: Variant in _array(state.get("airBases", [])):
 		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == base_hex:
 			level = maxi(1, int((raw as Dictionary).get("level", 1)))
+			airstrip = bool((raw as Dictionary).get("airstrip", false))
 			break
 	var active := 0
 	var units: Dictionary = _dict(state.get("units", {}))
@@ -77,7 +79,8 @@ static func capacity(context: Dictionary, base_hex: String) -> int:
 		if str(unit.get("kind", "")) == "aircraft" and str(unit.get("hex", "")) == base_hex \
 				and unit.get("active", false) == true:
 			active += 1
-	return maxi(0, mini(Airbase.refit_capacity(level), Airbase.active_capacity(level) - active))
+	return maxi(0, mini(Airbase.refit_capacity(level, airstrip),
+		Airbase.active_stack_limit(level, airstrip) - active))
 
 
 static func payment_sources(context: Dictionary, base_hex: String) -> Array:

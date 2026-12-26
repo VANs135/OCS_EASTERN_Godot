@@ -151,6 +151,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	_seed_hedgehogs(state, game)
 	_apply_garrisons(state, game)
 	_refresh_garrison_ready(state, game)
+	_init_scenario_runtime_state(state, game)
 	state["partisanRebuild"] = {"turn": -1, "phase": "", "side": "", "locked": {}}
 	Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
 	var definitions := _standard_definitions(game)
@@ -170,7 +171,64 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	return Result.success(game)
 
 
-## 剧本印刷工事（TFB §2.4a 等）：初设环形工事直接进入通规盘面状态。
+## 剧本 7：方面军 HQ 虚拟锚点、受限单位、最后占领记录与逐 HQ 补员候选。
+static func _init_scenario_runtime_state(state: Dictionary, game: Dictionary) -> void:
+	var anchors: Array = []
+	var raw_anchors: Variant = game.runtime.get("frontHqAnchors", [])
+	if raw_anchors is Array:
+		for raw: Variant in (raw_anchors as Array):
+			if not raw is Dictionary:
+				continue
+			var row: Dictionary = raw
+			var ref := str(row.get("ref", ""))
+			if ref == "":
+				continue
+			anchors.append({"id": "front:%s" % ref, "ref": ref, "side": "soviet",
+				"hex": _hex(game, str(row.get("hex", ""))),
+				"posture": str(row.get("posture", "regrouping")),
+				"turnsInPosture": int(row.get("turns", 0)), "anchor": true})
+	state["frontHqAnchors"] = anchors
+	var restricted: Array = []
+	for raw_id: Variant in (state.get("units", {}) as Dictionary).keys():
+		var unit: Variant = (state.get("units", {}) as Dictionary)[raw_id]
+		if unit is Dictionary and bool((unit as Dictionary).get("restricted", false)):
+			restricted.append(str(raw_id))
+	restricted.sort()
+	state["restrictedUnits"] = restricted
+	state["restrictedReleased"] = restricted.is_empty()
+	state["restrictedRelease"] = ""
+	if str(game.runtime.get("victoryMode", "")) == "fighting-retreat":
+		state["victoryLastOccupier"] = {}
+		_update_victory_occupiers(state, game)
+	if str((game.runtime.get("sovietArrival", {}) as Dictionary).get("at", "")) == "perHq":
+		state["sovietPerHqHqs"] = _legal_soviet_per_hq(state, game)
+
+
+## 剧本 7 城市「最后占领方」：只一方地面单位在格内时记为最后占领方；双方同在保持原记录。
+static func _update_victory_occupiers(state: Dictionary, game: Dictionary) -> void:
+	if str(game.runtime.get("victoryMode", "")) != "fighting-retreat":
+		return
+	var raw_cities: Variant = game.runtime.get("victoryCities", [])
+	if not raw_cities is Array:
+		return
+	var last: Dictionary = state.get("victoryLastOccupier", {}) if state.get("victoryLastOccupier") is Dictionary else {}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw: Variant in (raw_cities as Array):
+		if not raw is Dictionary:
+			continue
+		var hex := _hex(game, str((raw as Dictionary).get("hex", "")))
+		var sides := {}
+		for raw_unit: Variant in units.values():
+			if raw_unit is Dictionary and str((raw_unit as Dictionary).get("hex", "")) == hex:
+				var owner := str((raw_unit as Dictionary).get("side", ""))
+				if owner in ["axis", "soviet"]:
+					sides[owner] = true
+		if sides.size() == 1:
+			last[hex] = str(sides.keys()[0])
+	state["victoryLastOccupier"] = last
+
+
+## TFB §2.4a：初设环形工事直接进入通规盘面状态。
 static func _seed_hedgehogs(state: Dictionary, game: Dictionary) -> void:
 	var hedgehogs := {}
 	var features: Dictionary = game.data.setup.get("features", {}) \
@@ -451,11 +509,15 @@ static func _hungarian_restricted(game: Dictionary) -> Dictionary:
 static func _base_fixed_aircraft(game: Dictionary, state: Dictionary) -> Dictionary:
 	var facilities: Dictionary = game.data.setup.features
 	var bases := {}
-	for level: int in [1, 2]:
+	for level: int in [1, 2, 3]:
 		for side: String in ["axis", "soviet"]:
 			var key := ("axis_" if side == "axis" else "") + "level%d_air_bases" % level
 			for printed: String in facilities.get(key, []):
 				bases[_hex(game, printed)] = {"side": side, "level": level}
+	for side: String in ["axis", "soviet"]:
+		var strip_key := "axis_air_strips" if side == "axis" else "air_strips"
+		for printed: String in facilities.get(strip_key, []):
+			bases[_hex(game, printed)] = {"side": side, "level": 0, "airstrip": true}
 	var aircraft := {}
 	for plane: Dictionary in state.aircraft.values():
 		var based := Setup.base_aircraft(plane.side, plane, bases, aircraft, plane.hex)
@@ -592,8 +654,18 @@ static func _nearest_front_regrouping(unit_hex: String, fronts: Array) -> bool:
 static func _front_hq_units(state: Dictionary, game: Dictionary) -> Array:
 	var refs := _front_hq_refs(game)
 	var out: Array = []
+	var anchors: Array = state.get("frontHqAnchors", []) if state.get("frontHqAnchors") is Array else []
 	for ref: Variant in refs:
+		var found := false
 		for raw: Variant in (state.get("units", {}) as Dictionary).values():
+			if raw is Dictionary and str((raw as Dictionary).get("ref", "")) == str(ref) \
+					and str((raw as Dictionary).get("hex", "")) != "":
+				out.append(raw)
+				found = true
+				break
+		if found:
+			continue
+		for raw: Variant in anchors:
 			if raw is Dictionary and str((raw as Dictionary).get("ref", "")) == str(ref) \
 					and str((raw as Dictionary).get("hex", "")) != "":
 				out.append(raw)
@@ -744,7 +816,8 @@ static func _apply_front_posture(state: Dictionary, side: String, action: Dictio
 	var wanted_id := str(action.get("unitId", ""))
 	if wanted_id != "":
 		for raw: Variant in fronts:
-			if str((raw as Dictionary).get("id", "")) == wanted_id:
+			if str((raw as Dictionary).get("id", "")) == wanted_id \
+					or str((raw as Dictionary).get("ref", "")) == wanted_id:
 				unit = raw
 				break
 	elif fronts.size() == 1:
@@ -756,7 +829,7 @@ static func _apply_front_posture(state: Dictionary, side: String, action: Dictio
 	var target := str(action.get("posture", action.get("target", "")))
 	var current := str(unit.get("posture", ""))
 	var other_offensive := 0
-	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+	for raw: Variant in _front_hq_units(state, game):
 		if raw is Dictionary and str((raw as Dictionary).get("id", "")) != str(unit.get("id", "")) \
 				and str((raw as Dictionary).get("posture", "")) == "offensive":
 			other_offensive += 1
@@ -1286,8 +1359,11 @@ static func standard_options(state: Dictionary, side: String, game: Dictionary) 
 static func apply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
 	if not state.has("alertDeadSeen"):
 		state["alertDeadSeen"] = _dead_alert_ids(state)
+	var releases_restricted := _axis_action_hits_restricted(state, side, action, game)
 	var result := _apply_command(state, side, action, game)
 	if result.ok:
+		if releases_restricted:
+			_release_restricted(state, "axis-attack")
 		_claim_occupied_detrainable(state, game)
 		_return_destroyed_alert_units(state, game, str(action.get("type", "")))
 		Partisans.enforce_state(state, func(piece: Dictionary) -> Dictionary: return _unit_profile(game, piece))
@@ -1297,7 +1373,87 @@ static func apply(state: Dictionary, side: String, action: Dictionary, game: Dic
 		_refresh_garrison_ready(state, game)
 		_mark_kampfgruppe_acted(state, action)
 		Kampfgruppe.prune(state, _standard_definitions(game))
+		_update_victory_occupiers(state, game)
+		if str(state.get("cursor", {}).get("phase", "")) == Phase.REINFORCEMENT \
+				and Turn.actor(state) == "soviet" \
+				and str((game.runtime.get("sovietArrival", {}) as Dictionary).get("at", "")) == "perHq":
+			state["sovietPerHqHqs"] = _legal_soviet_per_hq(state, game)
 	return result
+
+
+## 剧本 7：受限苏军单位不得移动或攻击/炮击；轴心攻击或炮击含受限单位的格且结算成功即全体解除。
+static func _release_restricted(state: Dictionary, reason: String) -> void:
+	var ids: Array = state.get("restrictedUnits", []) if state.get("restrictedUnits") is Array else []
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in ids:
+		var unit: Variant = units.get(str(raw_id), null)
+		if unit is Dictionary:
+			(unit as Dictionary)["restricted"] = false
+	state["restrictedReleased"] = true
+	state["restrictedRelease"] = reason
+
+
+static func _action_unit_ids(action: Dictionary) -> Array:
+	var out: Array = []
+	for key: String in ["ids", "attackers", "unitIds"]:
+		var raw: Variant = action.get(key, [])
+		if raw is Array:
+			for item: Variant in (raw as Array):
+				if not out.has(str(item)):
+					out.append(str(item))
+	var single := str(action.get("unitId", ""))
+	if single != "" and not out.has(single):
+		out.append(single)
+	var raw_batteries: Variant = action.get("batteries", [])
+	if raw_batteries is Array:
+		for raw: Variant in (raw_batteries as Array):
+			if raw is Dictionary:
+				var bid := str((raw as Dictionary).get("unitId", (raw as Dictionary).get("id", "")))
+				if bid != "" and not out.has(bid):
+					out.append(bid)
+			elif str(raw) != "" and not out.has(str(raw)):
+				out.append(str(raw))
+	return out
+
+
+static func _unit_restricted(state: Dictionary, unit_id: String) -> bool:
+	if bool(state.get("restrictedReleased", false)):
+		return false
+	var raw: Variant = (state.get("units", {}) as Dictionary).get(unit_id, null)
+	return raw is Dictionary and bool((raw as Dictionary).get("restricted", false))
+
+
+static func _axis_action_hits_restricted(state: Dictionary, side: String, action: Dictionary,
+		game: Dictionary) -> bool:
+	if side != "axis" or str(state.get("kind", "")) != "playing" \
+			or bool(state.get("restrictedReleased", false)):
+		return false
+	var ids: Array = state.get("restrictedUnits", []) if state.get("restrictedUnits") is Array else []
+	if ids.is_empty():
+		return false
+	var kind := str(action.get("type", ""))
+	var raw_target := ""
+	match kind:
+		"combat-roll", "overrun-roll":
+			raw_target = str(action.get("hex", action.get("target", "")))
+		"declare-artillery-barrage":
+			raw_target = str(action.get("target", action.get("hex", "")))
+		"air-mission":
+			var mission := str(action.get("kind", action.get("mission", "")))
+			if mission not in ["barrage", "hip-shoot"]:
+				return false
+			raw_target = str(action.get("target", action.get("hex", "")))
+		_:
+			return false
+	if raw_target == "":
+		return false
+	var target := raw_target if _in_play(game, raw_target) else _hex(game, raw_target)
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in ids:
+		var unit: Variant = units.get(str(raw_id), null)
+		if unit is Dictionary and str((unit as Dictionary).get("hex", "")) == target:
+			return true
+	return false
 
 
 ## 反应阶段实际移动或突袭的 KG 记入本阶段窗口，供 2T 补给判断。
@@ -1376,6 +1532,16 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 		return Result.failure("tfb:command", "当前窗口不能执行该命令")
 	StandardPhaseState.sync_cursor(state)
 	var phase: String = state.cursor.phase
+	if side == "soviet" and not bool(state.get("restrictedReleased", false)):
+		if str(action.type) == "move-ground" \
+				and _unit_restricted(state, str(action.get("unitId", ""))):
+			return Result.failure("tfb:restricted-move", "剧本 7：受限苏军单位在 19 Nov 43 前不得移动")
+		if str(action.type) in ["combat-roll", "overrun-roll", "declare-artillery-barrage",
+				"front-barrage-volley"]:
+			for uid: Variant in _action_unit_ids(action):
+				if _unit_restricted(state, str(uid)):
+					return Result.failure("tfb:restricted-attack",
+						"剧本 7：受限苏军单位在 19 Nov 43 前不得攻击或炮击")
 	if str(action.type) in [Kampfgruppe.TYPE_PLACE, Kampfgruppe.TYPE_RECALL, Kampfgruppe.TYPE_ROLL,
 			Kampfgruppe.TYPE_CLAIM, Kampfgruppe.TYPE_SUPPLY]:
 		return _apply_kampfgruppe(state, side, action, game)
@@ -1418,7 +1584,7 @@ static func _apply_command(state: Dictionary, side: String, action: Dictionary, 
 		return _apply_jansen_fuel(state, side, action, game)
 	if str(action.type) in ["tfb-reinforce-sp", "tfb-reinforce-alert", "tfb-reinforce-pax"]:
 		return _apply_axis_reinforcement(state, side, action, game)
-	if str(action.type) == "tfb-reinforce-soviet-sp":
+	if str(action.type) in ["tfb-reinforce-soviet-sp", "tfb-reinforce-soviet-pax"]:
 		return _apply_soviet_reinforcement(state, side, action, game)
 	if str(action.type) == "tfb-arrival-place":
 		return _apply_tfb_arrival(state, side, action, game)
@@ -1583,8 +1749,7 @@ static func _place_pending_aircraft(state: Dictionary, side: String, action: Dic
 			break
 	if index < 0:
 		return Result.failure("tfb:air-setup", "待部署空军单位不存在或不属于当前方")
-	var off_map_cfg: Dictionary = game.runtime.get("offMapAirBase", {}) \
-		if game.runtime.get("offMapAirBase") is Dictionary else {}
+	var off_map_cfg: Dictionary = _offmap_air_config(game, side)
 	if wanted == "@offmap" or (not off_map_cfg.is_empty() \
 			and wanted == str(off_map_cfg.get("box", ""))):
 		if off_map_cfg.is_empty() or str(off_map_cfg.get("side", "")) != side:
@@ -1594,6 +1759,7 @@ static func _place_pending_aircraft(state: Dictionary, side: String, action: Dic
 		box_row["hex"] = ""
 		box_row["box"] = str(off_map_cfg.get("box", "offmap-air"))
 		box_row["mapGroup"] = ""
+		box_row["active"] = true
 		if not state.get("airOffMap") is Array:
 			state["airOffMap"] = []
 		(state.airOffMap as Array).append(box_row)
@@ -1606,6 +1772,7 @@ static func _place_pending_aircraft(state: Dictionary, side: String, action: Dic
 	var prefixes: Array = ["%s_level1_air_bases" % side, "%s_level2_air_bases" % side,
 		"%s_level3_air_bases" % side] \
 		if side == "axis" else ["level1_air_bases", "level2_air_bases", "level3_air_bases"]
+	prefixes.append("axis_air_strips" if side == "axis" else "air_strips")
 	for key: String in prefixes:
 		var rows: Variant = features.get(key, [])
 		if not rows is Array:
@@ -1620,13 +1787,21 @@ static func _place_pending_aircraft(state: Dictionary, side: String, action: Dic
 	if matched == "":
 		return Result.failure("tfb:air-setup", "目标格不是本方空军基地：%s" % wanted)
 	var row: Dictionary = (pending[index] as Dictionary).duplicate(true)
-	pending.remove_at(index)
 	var hex := _hex(game, matched)
-	row["hex"] = hex
-	row["mapGroup"] = Opening._map_group(game.data, matched)
+	var bases: Dictionary = state.get("openingAirbases", {}) \
+		if state.get("openingAirbases") is Dictionary else {}
 	if not state.get("aircraft") is Dictionary:
 		state["aircraft"] = {}
-	state.aircraft[aircraft_id] = row
+	var based := Setup.base_aircraft(side, row, bases, state.aircraft, hex)
+	if not based.ok:
+		if str(based.get("errorCode", "")) == "setup:air-stack":
+			return Result.failure("tfb:airbase-capacity",
+				"空军基地 %s 的活跃飞机将超过 §14.2a 上限（4+基地等级）" % hex)
+		return Result.failure("tfb:air-setup", str(based.get("errorMessage", "目标格不是本方空军基地")))
+	var placed: Dictionary = based.value
+	placed["mapGroup"] = Opening._map_group(game.data, matched)
+	pending.remove_at(index)
+	state.aircraft[aircraft_id] = placed
 	state["airPending"] = pending
 	return Result.success(state)
 
@@ -1642,6 +1817,20 @@ static func _alert_pool_for_kind(kind: String) -> String:
 		"flak":
 			return "flak"
 	return ""
+
+
+## 随机 Alert 的 until 筛选（如 “AG”/“PG”）：直接只保留池里对应类型算子，等价“抽到目标类型为止”。
+static func _alert_candidates_until(counts: Dictionary, until: String) -> Array:
+	var all := _pool_candidates(counts)
+	var token := until.strip_edges().to_upper()
+	if token == "":
+		return all
+	var marker := " %s Alert " % token
+	var out: Array = []
+	for raw: Variant in all:
+		if (" " + str(raw) + " ").find(marker) >= 0:
+			out.append(raw)
+	return out
 
 
 static func _draw_fixed_alerts(state: Dictionary, game: Dictionary) -> Dictionary:
@@ -1661,7 +1850,8 @@ static func _draw_fixed_alerts(state: Dictionary, game: Dictionary) -> Dictionar
 		if not _in_play(game, site):
 			return Result.failure("tfb:opening-alert-hex", "初设预警单位位置不在剧本范围内")
 		var counts: Dictionary = state.alertPools.get(pool_name, {})
-		var candidates := _pool_candidates(counts)
+		var until := str(row.get("until", ""))
+		var candidates := _alert_candidates_until(counts, until)
 		if candidates.is_empty():
 			return Result.failure("tfb:opening-alert", "本方没有可抽取的初设预警单位：%s" % pool_name)
 		var drawn := PoolDraw.draw_without_replacement(state.rng, candidates, 1)
@@ -1678,6 +1868,8 @@ static func _draw_fixed_alerts(state: Dictionary, game: Dictionary) -> Dictionar
 		entry["hex"] = site
 		entry["unitId"] = id
 		entry["pool"] = pool_name
+		if until != "":
+			entry["until"] = until
 		state.rng = drawn.value.rng
 		counts[ref] = int(counts[ref]) - 1
 		if pool_name == "pg_ag":
@@ -1738,6 +1930,17 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 				if int(status.sp) < int(arrival.get("sp", 0)):
 					return Result.failure("tfb:soviet-reinforcements-open",
 						"须先放置本回合苏军补员 SP（%d/%d）" % [int(status.sp), int(arrival.get("sp", 0))])
+			elif str(arrival.get("at", "")) == "perHq":
+				## 07：每个处于追溯补给的苏军集团军 HQ 各领 1 SP，并领本回合 Pax。
+				var status := _soviet_reinforcement_status(state)
+				var legal: Array = _legal_soviet_per_hq(state, game)
+				for raw_hq: Variant in legal:
+					var hq_id := str((raw_hq as Dictionary).get("unitId", ""))
+					if not (status.hqs as Array).has(hq_id):
+						return Result.failure("tfb:soviet-reinforcements-open",
+							"须为每个处于补给中的苏军集团军 HQ 各放 1 SP（尚缺 %s）" % str((raw_hq as Dictionary).get("hex", "")))
+				if int(status.get("pax", 0)) < int(arrival.get("pax", 0)):
+					return Result.failure("tfb:soviet-reinforcements-open", "须先领取本回合苏军 Pax")
 			elif not arrival.is_empty():
 				var hex := ""
 				var front := _front_hq_unit(state, game)
@@ -1774,6 +1977,8 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		FrontBarrage.refresh_ready(state)
 		## 03：进入苏军增援段时刷新处于追溯补给中的集团军 HQ 格，供投影给出补员落点按钮。
 		state["sovietReinforcementHqs"] = _legal_soviet_army_hqs(state, game)
+		if str((game.runtime.get("sovietArrival", {}) as Dictionary).get("at", "")) == "perHq":
+			state["sovietPerHqHqs"] = _legal_soviet_per_hq(state, game)
 	_clear_partisan_rebuild_locks(state)
 	return Result.success(state)
 
@@ -1829,6 +2034,19 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 		if raw is Dictionary and front_refs.has(str((raw as Dictionary).get("ref", ""))) \
 				and (raw as Dictionary).has("posture"):
 			(raw as Dictionary)["turnsInPosture"] = int((raw as Dictionary).get("turnsInPosture", 0)) + 1
+	var anchor_rows: Array = state.get("frontHqAnchors", []) \
+		if state.get("frontHqAnchors") is Array else []
+	for raw: Variant in anchor_rows:
+		if raw is Dictionary and front_refs.has(str((raw as Dictionary).get("ref", ""))) \
+				and (raw as Dictionary).has("posture"):
+			(raw as Dictionary)["turnsInPosture"] = int((raw as Dictionary).get("turnsInPosture", 0)) + 1
+	## 剧本 7：受限苏军单位在 19 Nov 43 回合到来时自动解除限制。
+	var restrictions: Dictionary = game.runtime.get("restrictions", {}) \
+		if game.runtime.get("restrictions") is Dictionary else {}
+	var release_date := str(restrictions.get("releaseDate", ""))
+	if release_date != "" and not bool(state.get("restrictedReleased", false)) \
+			and date >= release_date:
+		_release_restricted(state, "date")
 	## TFB 1.7c：点名撤编在撤编日期到来时立即移出；到达表补员类条目（kind=rp）同刻记账。
 	_apply_scheduled_withdrawals(state, game, date)
 	_apply_arrival_grants(state, game, date)
@@ -2036,6 +2254,8 @@ static func _settle_terminal(state: Dictionary, game: Dictionary) -> Dictionary:
 		scored = Victory.festung_kovel(game.data.objectives, _festung_kovel_facts(state, game))
 	elif mode == "vitebsk":
 		scored = Victory.vitebsk(_vitebsk_facts(state, game))
+	elif mode == "fighting-retreat":
+		scored = Victory.fighting_retreat(game.data.objectives, _fighting_retreat_facts(state, game))
 	elif mode == "campaign":
 		var city_rules := _campaign_city_rules()
 		if city_rules.is_empty():
@@ -2062,6 +2282,44 @@ static func _campaign_city_rules() -> Array:
 
 ## TFB 5.0a 战役计分事实：城市控制（rules.json cities）+ 死堆里的轴心集团军/坦克集团军 HQ（+1）与
 ## 中央集团军群 HQ 单位（+2）；西缘退出与紧急增援/STAVKA 未接线，恒 0。
+## 07 退却终局事实：四城按 state.victoryLastOccupier（最后占领方）判归苏军；死堆里的德国 HQ 逐个计入。
+static func _fighting_retreat_facts(state: Dictionary, game: Dictionary) -> Dictionary:
+	var last: Dictionary = state.get("victoryLastOccupier", {}) \
+		if state.get("victoryLastOccupier") is Dictionary else {}
+	var raw_specs: Variant = game.runtime.get("victoryCities", [])
+	var cities := {}
+	var city_vp := 0
+	if raw_specs is Array:
+		for raw_spec: Variant in (raw_specs as Array):
+			if not raw_spec is Dictionary:
+				continue
+			var spec: Dictionary = raw_spec
+			var name := str(spec.get("name", ""))
+			var hex := _hex(game, str(spec.get("hex", "")))
+			var points := int(spec.get("points", 0))
+			var occupier := str(last.get(hex, ""))
+			var held := occupier == "soviet"
+			cities[name] = {"hex": hex, "points": points, "lastOccupier": occupier, "held": held}
+			if held:
+				city_vp += points
+	var hq_types: Array = game.runtime.get("germanHqTypes", []) \
+		if game.runtime.get("germanHqTypes") is Array else []
+	var hq_destroyed := 0
+	var dead: Variant = state.get("deadPile", [])
+	if dead is Array:
+		for raw: Variant in (dead as Array):
+			if not raw is Dictionary:
+				continue
+			var entry: Dictionary = raw
+			if str(entry.get("side", "")) != "axis":
+				continue
+			var profile := _unit_profile(game, entry)
+			if str(profile.get("nation", "")) == "Ge" and hq_types.has(str(profile.get("type", ""))):
+				hq_destroyed += 1
+	return {"cities": cities, "cityVP": city_vp, "germanHqDestroyed": hq_destroyed,
+		"germanHqPoints": float(game.runtime.get("germanHqPoints", 0.5))}
+
+
 static func _campaign_facts(state: Dictionary, game: Dictionary, city_rules: Array) -> Dictionary:
 	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
 	var resolve_printed := func(printed: String) -> String: return _hex(game, printed)
@@ -2301,8 +2559,12 @@ static func _pending_arrivals(state: Dictionary, game: Dictionary, side: String)
 			var key := "%s|%s|%d|%d" % [date, side, group_index, entry_index]
 			if done.has(key):
 				continue
-			out.append({"key": key, "ref": str(entry.get("ref", "")), "count": int(entry.get("count", 1)),
-				"channel": str(group.get("channel", "")), "note": str(entry.get("note", ""))})
+			var row: Dictionary = {"key": key, "ref": str(entry.get("ref", "")), "count": int(entry.get("count", 1)),
+				"channel": str(group.get("channel", "")), "note": str(entry.get("note", ""))}
+			for extra_key: String in ["reward", "pool", "until"]:
+				if str(entry.get(extra_key, "")) != "":
+					row[extra_key] = str(entry.get(extra_key, ""))
+			out.append(row)
 	return out
 
 
@@ -2424,9 +2686,10 @@ static func _active_aircraft_at(state: Dictionary, side: String, hex: String) ->
 static func _airbase_capacity_ok(state: Dictionary, game: Dictionary, side: String, hex: String,
 		count: int) -> bool:
 	var level := _airbase_level(game, side, hex)
-	if level <= 0:
+	var airstrip := _is_airstrip_hex(game, side, hex)
+	if level <= 0 and not airstrip:
 		return false
-	return _active_aircraft_at(state, side, hex) + count <= Airbase.active_stack_limit(level, false)
+	return _active_aircraft_at(state, side, hex) + count <= Airbase.active_stack_limit(level, airstrip)
 
 
 ## 到达表落盘（如 04 的 5 Apr 轴心 “Any detrainable hex”、02 的 27 回合 OOA）：建算子并记台账，重复放置被拒。
@@ -2455,6 +2718,8 @@ static func _apply_tfb_arrival(state: Dictionary, side: String, action: Dictiona
 	if not Reinforcements.arrival_hex_allowed(str(entry.get("channel", "")),
 			_arrival_hex_facts(state, game, side, hex)):
 		return Result.failure("tfb:arrival-hex", "到达落点不符合该条目的到达渠道：%s" % str(entry.get("channel", "")))
+	if str(entry.get("reward", "")) == "alert":
+		return _apply_alert_arrival(state, side, entry, hex, game)
 	var ref := str(entry.get("ref", ""))
 	if not game.data.counters.has(ref) or not (game.data.counters[ref] as Dictionary).get("definition") is Dictionary:
 		return Result.failure("tfb:arrival-counter", "到达表单位缺少算子定义：%s" % ref)
@@ -2485,6 +2750,51 @@ static func _apply_tfb_arrival(state: Dictionary, side: String, action: Dictiona
 	return Result.success(state)
 
 
+## 07 退却：到达表的随机 Alert（如 12 Nov 2x Infantry Alert；19 Nov Random PG Alert）无放回抽取并立即落盘。
+static func _apply_alert_arrival(state: Dictionary, side: String, entry: Dictionary, hex: String,
+		game: Dictionary) -> Dictionary:
+	var pool_name := str(entry.get("pool", ""))
+	var active_pools: Dictionary = state.get("alertPools", {}) if state.get("alertPools") is Dictionary else {}
+	if pool_name == "" or not active_pools.get(pool_name) is Dictionary:
+		return Result.failure("tfb:arrival-alert-pool", "到达表随机 Alert 没有对应算子池：%s" % pool_name)
+	var counts: Dictionary = active_pools[pool_name]
+	var until := str(entry.get("until", ""))
+	var count := maxi(1, int(entry.get("count", 1)))
+	var candidates := _alert_candidates_until(counts, until)
+	if candidates.size() < count:
+		return Result.failure("tfb:arrival-alert-pool", "对应 Alert 算子池余量不足")
+	var drawn := PoolDraw.draw_without_replacement(state.rng, candidates, count)
+	if not drawn.ok:
+		return drawn
+	var key := str(entry.get("key", ""))
+	for raw_draw: Variant in (drawn.value.draws as Array):
+		var ref := str((raw_draw as Dictionary).get("item", ""))
+		if not game.data.counters.has(ref) or not (game.data.counters[ref] as Dictionary).get("definition") is Dictionary:
+			return Result.failure("tfb:arrival-alert-pool", "Alert 算子池引用了不存在的算子：%s" % ref)
+		var counter: Dictionary = game.data.counters[ref]
+		var id := "%s:alert-arr:%d" % [str(state.scenarioId),
+			(state.alertDraws as Array).size() + (state.arrivalsPlaced as Array).size() + 1]
+		state.units[id] = Counter.ground({"id": id, "ref": ref, "definition": counter.definition.id,
+			"sourceWork": counter.sourceWork, "side": side, "hex": hex, "mapGroup": "tfb",
+			"formation": "" if counter.definition.get("formation") == null else str(counter.definition.get("formation")),
+			"reduced": false, "organic": false}, counter.definition)
+		counts[ref] = int(counts[ref]) - 1
+		(state.arrivalsPlaced as Array).append({"key": key, "ref": ref, "hex": hex, "unitId": id,
+			"turn": int(state.get("turn", 1)), "date": str(state.get("date", "")), "arrival": true,
+			"pool": pool_name, "reward": "alert"})
+		var record := {"die": 0, "fixedPool": true, "pool": pool_name, "item": ref, "hex": hex,
+			"unitId": id, "arrival": true}
+		if until != "":
+			record["until"] = until
+		(state.alertDraws as Array).append(record)
+	active_pools[pool_name] = counts
+	state["alertPools"] = active_pools
+	if pool_name == "pg_ag":
+		state["alertCandidates"] = _pool_candidates(counts)
+	state.rng = drawn.value.rng
+	return Result.success(state)
+
+
 static func _arrival_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
 	if str(state.cursor.get("phase", "")) != Phase.REINFORCEMENT:
 		return {}
@@ -2496,42 +2806,104 @@ static func _arrival_options(state: Dictionary, side: String, game: Dictionary) 
 		if not raw is Dictionary:
 			continue
 		var entry: Dictionary = raw
-		entries.append({"key": str(entry.get("key", "")), "ref": str(entry.get("ref", "")),
+		var row: Dictionary = {"key": str(entry.get("key", "")), "ref": str(entry.get("ref", "")),
 			"count": int(entry.get("count", 1)), "channel": str(entry.get("channel", "")),
 			"note": str(entry.get("note", "")),
 			"hexes": _arrival_hexes(state, game, side, str(entry.get("channel", "")),
-				str(entry.get("ref", "")), int(entry.get("count", 1)))})
+				str(entry.get("ref", "")), int(entry.get("count", 1)))}
+		for extra_key: String in ["reward", "pool", "until"]:
+			if str(entry.get(extra_key, "")) != "":
+				row[extra_key] = str(entry.get(extra_key, ""))
+		entries.append(row)
 	return {"entries": entries}
 
 
-## 剧本 4 图外空军基地配置（距东界 40 格、免费整备、无限容量、无空战）；其它剧本没有。
-static func _offmap_air_config(game: Dictionary) -> Dictionary:
-	var cfg: Variant = game.runtime.get("offMapAirBase", {})
-	return cfg if cfg is Dictionary else {}
+## 图外空军基地配置：04 单盒（offMapAirBase）；07 双方各一盒（offMapAirBases 数组）。传 side 取该方盒子。
+static func _offmap_air_config(game: Dictionary, side: String = "") -> Dictionary:
+	var list: Array = []
+	var raw_list: Variant = game.runtime.get("offMapAirBases", [])
+	if raw_list is Array:
+		for raw: Variant in (raw_list as Array):
+			if raw is Dictionary:
+				list.append(raw)
+	if list.is_empty():
+		var single: Variant = game.runtime.get("offMapAirBase", {})
+		if single is Dictionary and not (single as Dictionary).is_empty():
+			list.append(single)
+	if list.is_empty():
+		return {}
+	if side == "":
+		return list[0]
+	for raw: Variant in list:
+		if str((raw as Dictionary).get("side", "")) == side:
+			return raw
+	return {}
 
 
-## 图外空军基地到地图格的格距：剧本给定“距东界 N 格”+ 东界带各格到目标格的六角距离最小值。
-static func _offmap_air_distance(game: Dictionary, hex: String) -> int:
-	var cfg := _offmap_air_config(game)
+## 图外空军基地到地图格的格距：剧本给定“距东界/西界 N 格”+ 边界带各格到目标格的六角距离最小值。
+static func _offmap_air_cfg_distance(game: Dictionary, hex: String, cfg: Dictionary) -> int:
 	if cfg.is_empty():
 		return -1
 	var board: Dictionary = game.data.board
+	var edge_col := int(cfg.get("eastCol", cfg.get("westCol", 35)))
 	var best := 999
 	for row in range(int(cfg.get("minRow", 5)), int(cfg.get("maxRow", 27)) + 1):
-		var edge_hex := _hex(game, "%s%02d.%02d" % [str(cfg.get("map", "C")),
-			int(cfg.get("eastCol", 35)), row])
+		var edge_hex := _hex(game, "%s%02d.%02d" % [str(cfg.get("map", "C")), edge_col, row])
 		if board.hexes.has(edge_hex):
-			best = mini(best, HexGrid.distance(edge_hex, hex))
+			best = mini(best, _offmap_grid_distance(game, edge_hex, hex))
 	return int(cfg.get("distance", 40)) + best if best < 999 else -1
 
 
-## 本方在剧本范围内的地图空军基地格（与初设“任意空军基地”放置同一张表）。
+## 跨图幅六角格距：TFB 四图幅 A/B 与 C/D 横向各 62 列，同排右侧图幅列偏移 +62；用统一列号算轴距。
+static func _offmap_grid_distance(game: Dictionary, from_hex: String, to_hex: String) -> int:
+	var board: Dictionary = game.data.board
+	var normalized_to := _hex(game, to_hex)
+	var a: Dictionary = board.hexes.get(from_hex, {})
+	var b: Dictionary = board.hexes.get(normalized_to, {})
+	if a.is_empty() or b.is_empty():
+		return 999
+	var right_panels: Array = ["B", "D"]
+	var a_col := int(a.get("col", 0)) + (62 if str(a.get("panel", "")) in right_panels else 0)
+	var b_col := int(b.get("col", 0)) + (62 if str(b.get("panel", "")) in right_panels else 0)
+	if a_col <= 0 or b_col <= 0:
+		return 999
+	var a_row := int(a.get("row", 0))
+	var b_row := int(b.get("row", 0))
+	var aq := a_col
+	var ar := a_row - int(floor(float(a_col - 1) / 2.0))
+	var bq := b_col
+	var br := b_row - int(floor(float(b_col - 1) / 2.0))
+	var q := aq - bq
+	var r := ar - br
+	return maxi(maxi(absi(q), absi(r)), absi(q + r))
+
+
+static func _offmap_air_distance(game: Dictionary, hex: String, side: String = "") -> int:
+	return _offmap_air_cfg_distance(game, hex, _offmap_air_config(game, side))
+
+
+## 剧本范围内的简易机场（§15.2：容量固定 4、整备 1 架、无防空值）。
+static func _is_airstrip_hex(game: Dictionary, side: String, hex: String) -> bool:
+	var features: Dictionary = game.data.setup.get("features", {}) \
+		if game.data.setup.get("features") is Dictionary else {}
+	var key := "axis_air_strips" if side == "axis" else "air_strips"
+	var rows: Variant = features.get(key, [])
+	if not rows is Array:
+		return false
+	for raw_printed: Variant in (rows as Array):
+		if _hex(game, str(raw_printed)) == hex:
+			return true
+	return false
+
+
+## 本方在剧本范围内的地图空军基地格（与初设“任意空军基地”放置同一张表，含简易机场）。
 static func _friendly_airbase_hexes(game: Dictionary, side: String) -> Array:
 	var features: Dictionary = game.data.setup.get("features", {}) \
 		if game.data.setup.get("features") is Dictionary else {}
 	var prefixes: Array = ["%s_level1_air_bases" % side, "%s_level2_air_bases" % side,
 		"%s_level3_air_bases" % side] \
 		if side == "axis" else ["level1_air_bases", "level2_air_bases", "level3_air_bases"]
+	prefixes.append("axis_air_strips" if side == "axis" else "air_strips")
 	var out: Array = []
 	for key: String in prefixes:
 		var rows: Variant = features.get(key, [])
@@ -2552,7 +2924,7 @@ static func _apply_air_refit_box(state: Dictionary, side: String, action: Dictio
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
 		return Result.failure("tfb:finished", "剧本已结束")
-	var cfg := _offmap_air_config(game)
+	var cfg := _offmap_air_config(game, side)
 	var box := Airfield.box_of(cfg, side)
 	if state.kind != "playing" or box == "":
 		return Result.failure("tfb:offmap-refit-box", "本方没有剧本配置的图外空军基地")
@@ -2598,7 +2970,7 @@ static func _apply_air_transfer(state: Dictionary, side: String, action: Diction
 		return Result.failure("turn:actor", "当前由另一方执行")
 	if bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
 		return Result.failure("tfb:finished", "剧本已结束")
-	var cfg := _offmap_air_config(game)
+	var cfg := _offmap_air_config(game, side)
 	var box := Airfield.box_of(cfg, side)
 	if state.kind != "playing" or box == "":
 		return Result.failure("tfb:air-transfer-box", "本方没有剧本配置的图外空军基地")
@@ -2627,7 +2999,7 @@ static func _apply_air_transfer(state: Dictionary, side: String, action: Diction
 		var hex := raw_hex if _in_play(game, raw_hex) else _hex(game, raw_hex)
 		if not _friendly_airbase_hexes(game, side).has(hex):
 			return Result.failure("tfb:air-transfer-target", "目标格不是本方在剧本范围内的空军基地")
-		var checked := _air_transfer_check(row, _offmap_air_distance(game, hex), definitions, side)
+		var checked := _air_transfer_check(row, _offmap_air_distance(game, hex, side), definitions, side)
 		if not checked.ok:
 			return checked
 		off_map.remove_at(index)
@@ -2648,7 +3020,7 @@ static func _apply_air_transfer(state: Dictionary, side: String, action: Diction
 		var hex := str(row.get("hex", ""))
 		if not _friendly_airbase_hexes(game, side).has(hex):
 			return Result.failure("tfb:air-transfer-roster", "该机不在本方地图空军基地，不能转移进图外基地")
-		var checked := _air_transfer_check(row, _offmap_air_distance(game, hex), definitions, side)
+		var checked := _air_transfer_check(row, _offmap_air_distance(game, hex, side), definitions, side)
 		if not checked.ok:
 			return checked
 		aircraft.erase(aircraft_id)
@@ -2677,7 +3049,7 @@ static func _air_transfer_check(row: Dictionary, distance: int, definitions: Dic
 
 ## 图外空军基地对局控件数据：整备阶段给盒内飞机清单，移动阶段给可转场的盒内/地图飞机与地图基地。
 static func _air_box_options(state: Dictionary, side: String, game: Dictionary) -> Dictionary:
-	var cfg := _offmap_air_config(game)
+	var cfg := _offmap_air_config(game, side)
 	var box := Airfield.box_of(cfg, side)
 	if box == "" or bool(state.get("ended", false)) or str(state.get("outcome", "")) != "":
 		return {}
@@ -2762,20 +3134,27 @@ static func _apply_axis_reinforcement(state: Dictionary, side: String, action: D
 		"tfb-reinforce-alert":
 			if int(status.alerts) >= int(config.get("alertDraws", 0)):
 				return Result.failure("tfb:reinforcement-alert", "本回合 Alert 单位已抽取")
-			var rolled := Rng.roll_die(state.rng)
-			if not rolled.ok:
-				return rolled
-			var die := int(rolled.value.value)
-			var die_pools: Dictionary = state.get("alertDiePools", {}) if state.get("alertDiePools") is Dictionary else {}
-			var pool_name := str(die_pools.get(str(die), ""))
+			var fixed_pool := str(config.get("alertPool", ""))
+			var fixed_until := str(config.get("alertUntil", ""))
+			var die := 0
+			var draw_rng: Variant = state.rng
+			var pool_name := fixed_pool
+			if fixed_pool == "":
+				var rolled := Rng.roll_die(state.rng)
+				if not rolled.ok:
+					return rolled
+				die = int(rolled.value.value)
+				draw_rng = rolled.value.rng
+				var die_pools: Dictionary = state.get("alertDiePools", {}) if state.get("alertDiePools") is Dictionary else {}
+				pool_name = str(die_pools.get(str(die), ""))
 			var active_pools: Dictionary = state.get("alertPools", {}) if state.get("alertPools") is Dictionary else {}
 			if pool_name.is_empty() or not active_pools.get(pool_name) is Dictionary:
 				return Result.failure("tfb:reinforcement-alert-pool", "Alert 掷骰结果没有对应算子池")
 			var counts: Dictionary = active_pools[pool_name]
-			var candidates := _pool_candidates(counts)
+			var candidates := _alert_candidates_until(counts, fixed_until)
 			if candidates.is_empty():
 				return Result.failure("tfb:reinforcement-alert-pool", "对应 Alert 算子池已空")
-			var drawn := PoolDraw.draw_without_replacement(rolled.value.rng, candidates, 1)
+			var drawn := PoolDraw.draw_without_replacement(draw_rng, candidates, 1)
 			if not drawn.ok:
 				return drawn
 			var entry: Dictionary = drawn.value.draws[0]
@@ -2795,6 +3174,10 @@ static func _apply_axis_reinforcement(state: Dictionary, side: String, action: D
 				state.alertCandidates = _pool_candidates(counts)
 			state.rng = drawn.value.rng
 			var record := {"die": die, "pool": pool_name, "item": ref, "hex": hex, "unitId": id}
+			if fixed_pool != "":
+				record["fixedPool"] = true
+			if fixed_until != "":
+				record["until"] = fixed_until
 			state.alertDraws.append(record)
 			status.alerts = int(status.alerts) + 1
 			status.draws.append(record.duplicate(true))
@@ -2817,6 +3200,22 @@ static func _axis_reinforcement_status(state: Dictionary) -> Dictionary:
 ## 处于追溯补给中的轴心 HQ 格；剧本 5 作为 SP 与 Alert 单位的合法放置格。
 ## 通规 §13.1a：DG 不影响 HQ 特殊功能，处于 DG 的 HQ 仍按正常补给网络判定。
 static func _legal_reinforcement_hqs(state: Dictionary, side: String, game: Dictionary) -> Array:
+	## 07 退却：轴心增援落点固定为剧本点名的印刷格（如 C60.12 / C61.14），不走 HQ 追溯。
+	if side == "axis":
+		var cfg_raw: Variant = game.runtime.get("axisReinforcement", {})
+		var cfg: Dictionary = cfg_raw if cfg_raw is Dictionary else {}
+		if cfg.get("hexes") is Array and not (cfg.get("hexes") as Array).is_empty():
+			var fixed: Array = []
+			for raw_printed: Variant in (cfg.get("hexes") as Array):
+				var fixed_hex := _hex(game, str(raw_printed))
+				if not _in_play(game, fixed_hex) or fixed.has(fixed_hex):
+					continue
+				## OCS 13.6b：增援不得落在含敌方战斗单位的格（可落敌方 ZOC）。
+				if bool(_arrival_hex_facts(state, game, side, fixed_hex).get("enemyCombat", false)):
+					continue
+				fixed.append(fixed_hex)
+			fixed.sort()
+			return fixed
 	var network := _supply_network(state, side, game)
 	var seen := {}
 	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
@@ -2840,9 +3239,37 @@ static func _soviet_reinforcement_status(state: Dictionary) -> Dictionary:
 	var turn := int(state.get("turn", 1))
 	var current: Variant = state.get("sovietReinforcement", {})
 	if not current is Dictionary or int((current as Dictionary).get("turn", -1)) != turn:
-		current = {"turn": turn, "sp": 0, "places": []}
+		current = {"turn": turn, "sp": 0, "places": [], "pax": 0, "hqs": []}
 		state["sovietReinforcement"] = current
+	if not current.has("pax"):
+		current["pax"] = 0
+	if not current.has("hqs") or not current["hqs"] is Array:
+		current["hqs"] = []
 	return current
+
+
+## 07 退却：处于追溯补给中的苏军集团军 HQ（每个 HQ 各领 1 SP，按 unitId 区分）。
+static func _legal_soviet_per_hq(state: Dictionary, game: Dictionary) -> Array:
+	var network := _supply_network(state, "soviet", game)
+	var out: Array = []
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var hex := str(unit.get("hex", ""))
+		if str(unit.get("side", "")) != "soviet" or hex.is_empty():
+			continue
+		var profile := _unit_profile(game, unit)
+		if str(profile.get("type", "")) != "Army" or not _in_play(game, hex):
+			continue
+		if not network.has_trace(hex, "wheel", unit):
+			continue
+		out.append({"unitId": str(unit.get("id", "")), "hex": hex, "ref": str(unit.get("ref", ""))})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if str(a.hex) != str(b.hex):
+			return str(a.hex) < str(b.hex)
+		return str(a.unitId) < str(b.unitId))
+	return out
 
 
 ## 处于追溯补给中的苏军集团军 HQ 格（不含方面军 HQ）：03 可变补员 SP 的合法落点。
@@ -2870,7 +3297,18 @@ static func _soviet_reinforcement_options(state: Dictionary, side: String, game:
 		return {}
 	var config: Dictionary = game.runtime.get("sovietArrival", {}) \
 		if game.runtime.get("sovietArrival") is Dictionary else {}
-	if str(config.get("at", "")) != "armyHq" or int(config.get("sp", 0)) <= 0:
+	var at := str(config.get("at", ""))
+	if at == "perHq":
+		var status := _soviet_reinforcement_status(state)
+		var legal: Array = _legal_soviet_per_hq(state, game)
+		var remaining: Array = []
+		for raw_row: Variant in legal:
+			if not (status.hqs as Array).has(str((raw_row as Dictionary).get("unitId", ""))):
+				remaining.append(raw_row)
+		return {"at": "perHq", "sp": int(config.get("sp", 1)), "placed": int(status.sp),
+			"hqs": remaining, "pax": int(config.get("pax", 0)),
+			"paxTaken": int(status.pax), "paxDone": int(status.pax) >= int(config.get("pax", 0))}
+	if at != "armyHq" or int(config.get("sp", 0)) <= 0:
 		return {}
 	var status := _soviet_reinforcement_status(state)
 	var total := int(config.get("sp", 0))
@@ -2887,9 +3325,46 @@ static func _apply_soviet_reinforcement(state: Dictionary, side: String, action:
 		return Result.failure("tfb:reinforcement-window", "只能在苏军增援阶段执行")
 	var config: Dictionary = game.runtime.get("sovietArrival", {}) \
 		if game.runtime.get("sovietArrival") is Dictionary else {}
-	if str(config.get("at", "")) != "armyHq":
-		return Result.failure("tfb:reinforcement-config", "本剧本没有苏军可变补员配额")
+	var at := str(config.get("at", ""))
 	var status := _soviet_reinforcement_status(state)
+	if at == "perHq":
+		if str(action.type) == "tfb-reinforce-soviet-pax":
+			var pax_total := int(config.get("pax", 0))
+			if pax_total <= 0:
+				return Result.failure("tfb:reinforcement-config", "本剧本没有苏军 Pax 配额")
+			if int(status.pax) >= pax_total:
+				return Result.failure("tfb:reinforcement-pax", "本回合苏军 Pax 已领取")
+			status.pax = int(status.pax) + 1
+			state.replacements.soviet.pax += 1
+			return Result.success(state)
+		var legal: Array = _legal_soviet_per_hq(state, game)
+		var target_id := str(action.get("unitId", ""))
+		var raw_hex := str(action.get("hex", ""))
+		var hex := raw_hex if _in_play(game, raw_hex) else _hex(game, raw_hex)
+		var picked: Dictionary = {}
+		for raw_row: Variant in legal:
+			var row: Dictionary = raw_row
+			if target_id != "" and str(row.get("unitId", "")) != target_id:
+				continue
+			if target_id == "" and str(row.get("hex", "")) != hex:
+				continue
+			picked = row
+			break
+		if picked.is_empty():
+			return Result.failure("tfb:reinforcement-hq", "只能放在处于追溯补给中的苏军集团军 HQ")
+		var picked_id := str(picked.get("unitId", ""))
+		if (status.hqs as Array).has(picked_id):
+			return Result.failure("tfb:reinforcement-sp", "该集团军 HQ 本回合已领取 1 SP")
+		var amount := int(action.get("sp", 1))
+		if amount != int(config.get("sp", 1)):
+			return Result.failure("tfb:reinforcement-sp", "每个苏军集团军 HQ 本回合各领 1 SP")
+		_deposit(state, "soviet", str(picked.hex), amount * 4)
+		status.sp = int(status.sp) + amount
+		(status.places as Array).append({"unitId": picked_id, "hex": str(picked.hex), "sp": amount})
+		(status.hqs as Array).append(picked_id)
+		return Result.success(state)
+	if at != "armyHq":
+		return Result.failure("tfb:reinforcement-config", "本剧本没有苏军可变补员配额")
 	var raw_hex := str(action.get("hex", ""))
 	var hex := raw_hex if _in_play(game, raw_hex) else _hex(game, raw_hex)
 	if not _legal_soviet_army_hqs(state, game).has(hex):
@@ -3080,10 +3555,23 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 		"combatOptionOverride": func(defenders: Array, chosen_id: String, original_points: int) -> Variant:
 			return Operations.garrison_option_override(defenders, chosen_id, original_points),
 		"airBoxDistance": func(unit: Dictionary, target: String) -> int:
-			var cfg := _offmap_air_config(game)
-			if cfg.is_empty() or str(unit.get("box", "")) != str(cfg.get("box", "")):
+			var unit_box := str(unit.get("box", ""))
+			if unit_box == "":
 				return -1
-			return _offmap_air_distance(game, target),
+			var matched := {}
+			var raw_cfgs: Variant = game.runtime.get("offMapAirBases", [])
+			if raw_cfgs is Array:
+				for raw_cfg: Variant in (raw_cfgs as Array):
+					if raw_cfg is Dictionary and str((raw_cfg as Dictionary).get("box", "")) == unit_box:
+						matched = raw_cfg
+						break
+			if matched.is_empty():
+				var single := _offmap_air_config(game)
+				if str(single.get("box", "")) == unit_box:
+					matched = single
+			if matched.is_empty():
+				return -1
+			return _offmap_air_cfg_distance(game, target, matched),
 		"canAct": func(unit: Dictionary) -> bool:
 			return state.cursor.phase == Phase.MOVEMENT and not state.get("spent", {}).has(
 				str(unit.get("id", ""))) and str(unit.get("hex", "")) != "",
@@ -4402,6 +4890,19 @@ static func _in_play(game: Dictionary, hex: String) -> bool:
 	if extra is Array and (extra as Array).has(hex):
 		return true
 	var bounds: Dictionary = game.runtime.bounds
+	## 07 退却：多图矩形范围（C60 列 + D1..22，行 5..23）。
+	if bounds.get("rects") is Array:
+		for raw_rect: Variant in (bounds.get("rects") as Array):
+			if not raw_rect is Dictionary:
+				continue
+			var rect: Dictionary = raw_rect
+			if str(cell.get("panel", "")) == str(rect.get("map", "")) \
+					and int(cell.get("col", -999)) >= int(rect.get("minCol", 0)) \
+					and int(cell.get("col", 999)) <= int(rect.get("maxCol", 0)) \
+					and int(cell.get("row", -999)) >= int(rect.get("minRow", 0)) \
+					and int(cell.get("row", 999)) <= int(rect.get("maxRow", 0)):
+				return true
+		return false
 	## 02 起支持多图剧本：bounds.panels 列出剧本用到的全部地图，图上格均属剧本范围（不再限制行列）。
 	if bounds.get("panels") is Array:
 		return (bounds.get("panels") as Array).has(str(cell.get("panel", "")))

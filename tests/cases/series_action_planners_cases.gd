@@ -1999,6 +1999,18 @@ static func _air_refit(expect: Callable, compare: Callable) -> void:
 		return []
 	compare.call(AirRefitActions.block_reason(context, "B"), "", "通规动作 · 满足条件时基地可整备")
 	compare.call(AirRefitActions.capacity(context, "B"), 4, "通规动作 · 整备容量取等级×2 与激活上限较小值")
+	var strip_state: Dictionary = state.duplicate(true)
+	strip_state.airBases[0] = {"hex": "B", "side": "axis", "level": 1, "airstrip": true}
+	compare.call(AirRefitActions.capacity(_context(strip_state), "B"), 1,
+		"通规动作 · 简易机场整备容量固定 1 架（§15.2B）")
+	var strip_full: Dictionary = state.duplicate(true)
+	strip_full.airBases[0] = {"hex": "B", "side": "axis", "level": 1, "airstrip": true}
+	strip_full.units["p1"]["active"] = true
+	strip_full.units["p2"]["active"] = true
+	strip_full.units["p4"]["hex"] = "B"
+	strip_full.units["p4"]["active"] = true
+	compare.call(AirRefitActions.capacity(_context(strip_full), "B"), 0,
+		"通规动作 · 简易机场活跃堆叠上限固定 4 架（§15.2D）")
 	var planned := AirRefitActions.plan_base(context, "B", ["p2"], "d1")
 	expect.call(planned.ok, "通规动作 · 基地整备规划成功")
 	if planned.ok:
