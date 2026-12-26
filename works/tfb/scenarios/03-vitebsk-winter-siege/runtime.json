@@ -1,0 +1,26 @@
+{
+ "weather": {"ground": "freeze", "flight": "limited", "ice": true},
+ "weatherByDate": {
+  "1943-12-15": {"ground": "freeze", "flight": "limited"},
+  "1943-12-19": {"ground": "freeze", "flight": "limited"},
+  "1943-12-22": {"ground": "freeze", "flight": "limited"},
+  "1943-12-26": {"ground": "freeze", "flight": "limited"},
+  "1943-12-29": {"ground": "deep-freeze", "flight": "none"},
+  "1944-01-01": {"ground": "deep-freeze", "flight": "none"}
+ },
+ "turnDates": ["1943-12-15", "1943-12-19", "1943-12-22", "1943-12-26", "1943-12-29", "1944-01-01"],
+ "bounds": {"panel": "B", "minCol": 7, "maxCol": 31, "minRow": 16, "maxRow": 35},
+ "extraPlayableHexes": ["B8.15", "B10.15", "B20.15", "B24.15"],
+ "victoryMode": "vitebsk",
+ "objectiveHexes": {"vitebsk1": "B18.18", "vitebsk2": "B18.19"},
+ "frontHqs": ["Sov HQ 1st Baltic Front", "Sov HQ Western Front"],
+ "frontAirArmies": ["18th Air Army", "3rd Air Army"],
+ "frontPosture": "offensive",
+ "frontPostureTurns": 4,
+ "postureDateLimit": "1944-03-01",
+ "sovietArrival": {"sp": 3, "pax": 0, "at": "armyHq"},
+ "axisReinforcement": {"sp": 4, "pax": 2, "alertDraws": 1},
+ "initialTokens": [],
+ "barrageMarker": {"available": false},
+ "source": "TFB Scenario Book, Vitebsk: The Winter Siege, pp. 19–22; TFB Errata (3/17/25)"
+}

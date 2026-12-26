@@ -2974,6 +2974,10 @@
    "B21.19",
    "B21.20",
    "B22.19"
+  ],
+  "active_garrisons": [
+   "B18.18",
+   "B18.19"
   ]
  },
  "air": {
@@ -3271,67 +3275,80 @@
   {
    "side": "axis",
    "hex": "B13.24",
-   "src": "Random Alert AG/PG Bn"
+   "src": "Random Alert AG/PG Bn",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B13.24",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B14.23",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B15.23",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B15.34",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B16.22",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B18.22",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B18.32",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B20.16",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B21.25",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B21.26",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B22.17",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B22.22",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   }
  ]
 }

@@ -50,7 +50,6 @@
 - `aircraft.return_inactive_after_mission` —— 只有测试
 - `aircraft.returns_to_same_hex_base` —— 只有测试
 - `aircraft.steps_per_aircraft` —— 只有测试
-- `aircraft.transfer_range_ok` —— 只有测试
 - `aircraft.weather_may_ban_flight` —— 只有测试
 - `aircraft.weather_never_blocks_active_or_refit` —— 只有测试
 - `artillery.defense_strength` —— 只有测试

@@ -8,6 +8,7 @@ const Logistics := preload("res://works/tfb/rules/logistics.gd")
 const Command := preload("res://works/tfb/rules/command.gd")
 const Operations := preload("res://works/tfb/rules/operations.gd")
 const Reinforcements := preload("res://works/tfb/rules/reinforcements.gd")
+const Airfield := preload("res://works/tfb/rules/airfield.gd")
 const Victory := preload("res://works/tfb/rules/victory.gd")
 const RearArea := preload("res://works/tfb/rules/rear_area.gd")
 const Partisans := preload("res://works/tfb/rules/partisans.gd")
@@ -44,6 +45,8 @@ static func run(ctx: Dictionary) -> void:
 	_partisan_deployment(expect, loaded.value)
 	_allied_restrictions(expect, loaded.value)
 	_festung_kovel(expect)
+	_tfb04_arrivals_and_offmap_air(expect)
+	_tfb03_vitebsk(expect)
 	_kampfgruppe(expect)
 	_front_posture(expect)
 	_front_barrage_marker(expect)
@@ -1176,3 +1179,401 @@ static func _victory(expect: Callable, data: Dictionary, board: Dictionary) -> v
 	expect.call(soviet_points.ok and soviet_points.value.sovietVP == 2.0
 		and soviet_points.value.winner == "soviet",
 		"剧本 5 计分：Gorodok 被占 + 空军步损 + 团级步损达 2 VP 苏军胜")
+
+
+## 剧本 4 遗留补齐：5 Apr 轴心到达表落盘（OCS 13.6）与苏军图外空军基地免费整备/转场（§14.11、15.1A）。
+static func _tfb04_arrivals_and_offmap_air(expect: Callable) -> void:
+	expect.call(Reinforcements.arrival_hex_allowed("Any detrainable hex",
+		{"inPlay": true, "detrainable": true, "enemyCombat": false}),
+		"到达表渠道 Any detrainable hex 允许剧本内无敌军战斗单位的可卸车格")
+	expect.call(not Reinforcements.arrival_hex_allowed("Any detrainable hex",
+		{"inPlay": true, "detrainable": true, "enemyCombat": true}),
+		"到达表落点不得是敌方战斗单位所在格")
+	expect.call(not Reinforcements.arrival_hex_allowed("Any detrainable hex",
+		{"inPlay": true, "detrainable": false, "enemyCombat": false})
+		and not Reinforcements.arrival_hex_allowed("Any detrainable hex",
+		{"inPlay": false, "detrainable": true, "enemyCombat": false}),
+		"到达表落点须在剧本范围内且可卸车")
+	expect.call(not Reinforcements.arrival_hex_allowed("Any Army or Army Group HQ",
+		{"inPlay": true, "detrainable": true, "enemyCombat": false}),
+		"其它到达渠道不按可卸车格渠道放行")
+	# 04 图外空军基地纯判定：仅苏军有；免费整备限整备阶段、盒内、非激活；转场按两倍航程与 Aircraft 激活规则。
+	var cfg := {"box": "soviet-offmap-air", "side": "soviet", "freeRefit": true, "unlimited": true}
+	expect.call(Airfield.box_of(cfg, "soviet") == "soviet-offmap-air" and Airfield.box_of(cfg, "axis") == ""
+		and Airfield.box_of({}, "soviet") == "", "图外空军基地按剧本配置归属一方")
+	expect.call(Airfield.refit_verdict({"inOffMapBox": true, "side": "soviet", "cfgSide": "soviet",
+		"phase": "aircraft-refit", "active": false, "freeRefit": true, "unlimited": true}).ok,
+		"图外空军基地整备阶段对盒内非激活飞机免费整备")
+	expect.call(not Airfield.refit_verdict({"inOffMapBox": true, "side": "soviet", "cfgSide": "soviet",
+		"phase": "movement", "active": false, "freeRefit": true, "unlimited": true}).ok,
+		"图外空军基地整备只在飞机整备阶段")
+	expect.call(not Airfield.refit_verdict({"inOffMapBox": true, "side": "soviet", "cfgSide": "soviet",
+		"phase": "aircraft-refit", "active": true, "freeRefit": true, "unlimited": true}).ok,
+		"已激活飞机不重复整备")
+	var short_range := Airfield.transfer_verdict({"distance": 100, "printedRange": 48, "airType": "T"})
+	expect.call(not short_range.ok and str(short_range.get("errorCode", "")) == "tfb:air-transfer-range",
+		"图外基地转场超出两倍航程被拒")
+	var fighter_range := Airfield.transfer_verdict({"distance": 57, "printedRange": 81, "airType": "F"})
+	var bomber_range := Airfield.transfer_verdict({"distance": 57, "printedRange": 48, "airType": "T"})
+	expect.call(fighter_range.ok and fighter_range.value.keepsActive == true
+		and bomber_range.ok and bomber_range.value.keepsActive == false,
+		"战斗机正常航程内转场保持激活，轰炸机 2 倍航程内转场转非激活")
+	expect.call(not Airfield.transfer_verdict({"distance": 5, "printedRange": 0, "airType": "F"}).ok,
+		"无印刷航程的飞机不能转场")
+
+	var opened: Dictionary = TfbMatch.open("04-festung-kovel", 1234)
+	expect.call(opened.ok, "04 到达与图外基地用例可构建状态")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state["cursor"] = {"turn": 3, "phasing": "axis", "phase": "reinforcement", "first": "axis"}
+	state["date"] = "1944-04-05"
+	state["turn"] = 3
+	var options: Dictionary = TfbMatch.standard_options(state, "axis", game)
+	var entry: Dictionary = {}
+	for raw: Variant in options.get("arrivals", {}).get("entries", []):
+		if str((raw as Dictionary).get("ref", "")) == "Ge 2/505 Tiger Co":
+			entry = raw
+			break
+	expect.call(not entry.is_empty() and (entry.get("hexes", []) as Array).has("C14.12"),
+		"04 5 Apr 轴心到达表 Ge 2/505 Tiger Co 出现在增援阶段选项")
+	var gate: Dictionary = TfbMatch.apply(state, "axis", {"type": "complete-phase"}, game)
+	expect.call(not gate.ok and str(gate.get("errorCode", "")) == "tfb:arrivals-open",
+		"04 到达表单位未落盘前轴心增援阶段不得收口")
+	var bad: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge 2/505 Tiger Co", "hex": "C1.01"}, game)
+	expect.call(not bad.ok and str(bad.get("errorCode", "")) == "tfb:arrival-hex",
+		"04 到达表单位不能放到剧本范围外的格")
+	var wrong_side: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-arrival-place",
+		"ref": "Ge 2/505 Tiger Co", "hex": "C14.12"}, game)
+	expect.call(not wrong_side.ok, "到达表放置动作只能由当前行动方执行")
+	var placed: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge 2/505 Tiger Co", "hex": "C14.12"}, game)
+	var new_row: Dictionary = state.units.get("04-festung-kovel:arr:1", {})
+	expect.call(placed.ok and str(new_row.get("ref", "")) == "Ge 2/505 Tiger Co"
+		and str(new_row.get("hex", "")) == "C14.12" and str(new_row.get("side", "")) == "axis"
+		and new_row.get("combat", false) == true,
+		"04 5 Apr 轴心到达表 Ge 2/505 Tiger Co 落到可卸车格并建算子入盘")
+	expect.call((state.get("arrivalsPlaced", []) as Array).size() == 1
+		and str((state.get("arrivalsPlaced", [])[0] as Dictionary).get("key", "")) == "1944-04-05|axis|0|0",
+		"04 到达落盘记入到达台账")
+	var again: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge 2/505 Tiger Co", "hex": "C14.12"}, game)
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "tfb:arrival-none",
+		"同一到达条目不得重复放置")
+	expect.call(not TfbMatch.standard_options(state, "axis", game).has("arrivals"),
+		"到达落盘后不再出现在增援阶段选项")
+	state["axisReinforcement"] = {"turn": 3, "sp": 2, "alerts": 1, "draws": []}
+	var closed: Dictionary = TfbMatch.apply(state, "axis", {"type": "complete-phase"}, game)
+	expect.call(closed.ok, "04 到达落盘且增援配额结清后轴心增援阶段可收口（%s）" % str(closed.get("errorMessage", "")))
+
+	# 苏军图外空军基地：路由、整备与转场。
+	var cfg2: Dictionary = TfbMatch._offmap_air_config(game)
+	expect.call(Airfield.box_of(cfg2, "soviet") == "soviet-offmap-air" and Airfield.box_of(cfg2, "axis") == "",
+		"04 图外空军基地只配置给苏军")
+	var definitions: Dictionary = TfbMatch._standard_definitions(game)
+	var fighter: Dictionary = {}
+	var bomber: Dictionary = {}
+	for raw_plane: Variant in state.airPending:
+		var row: Dictionary = (raw_plane as Dictionary)
+		if str(row.get("side", "")) != "soviet":
+			continue
+		var def: Dictionary = definitions.get(str(row.get("ref", "")), {})
+		var kind := str(def.get("aircraftType", ""))
+		if fighter.is_empty() and kind.contains("F") and int(def.get("rangeHexes", 0)) == 81:
+			fighter = row.duplicate(true)
+		if bomber.is_empty() and kind == "T" and int(def.get("rangeHexes", 0)) == 48:
+			bomber = row.duplicate(true)
+	expect.call(not fighter.is_empty() and not bomber.is_empty(), "04 待置机群含 Yak.9（F/81）与 IL.2（T/48）")
+	if fighter.is_empty() or bomber.is_empty():
+		return
+	for plane: Dictionary in [fighter, bomber]:
+		plane["hex"] = ""
+		plane["box"] = "soviet-offmap-air"
+		plane["mapGroup"] = ""
+	state["airOffMap"] = [fighter, bomber]
+	state["aircraft"] = {}
+	state["cursor"] = {"turn": 3, "phasing": "soviet", "phase": "aircraft-refit", "first": "axis"}
+	var axis_try: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-air-refit-box"}, game)
+	expect.call(not axis_try.ok, "轴心不能使用苏军图外空军基地整备")
+	var air_box_refit: Dictionary = TfbMatch.standard_options(state, "soviet", game).get("airBox", {})
+	expect.call(int(air_box_refit.get("refitReady", -1)) == 2 and str(air_box_refit.get("phase", "")) == "aircraft-refit",
+		"04 飞机整备阶段 airBox 选项报告盒内 2 架待整备飞机")
+	var refit: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-refit-box"}, game)
+	expect.call(refit.ok and fighter.get("active", false) == true and bomber.get("active", false) == true,
+		"04 苏军图外空军基地在飞机整备阶段免费整备盒内飞机（不限容量）")
+	var refit_again: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-refit-box"}, game)
+	expect.call(not refit_again.ok and str(refit_again.get("errorCode", "")) == "tfb:offmap-refit-roster",
+		"已激活飞机不再重复整备")
+	var early: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(fighter.id), "hex": "C18.12"}, game)
+	expect.call(not early.ok and str(early.get("errorCode", "")) == "tfb:air-transfer-phase",
+		"图外基地转场只在移动阶段进行（14.11）")
+	state["cursor"]["phase"] = "movement"
+	var air_box: Dictionary = TfbMatch.standard_options(state, "soviet", game).get("airBox", {})
+	expect.call((air_box.get("boxPlanes", []) as Array).size() == 2
+		and (air_box.get("mapBases", []) as Array) == ["C18.12", "C32.9", "C34.14"]
+		and int(air_box.get("refitReady", -1)) == 0,
+		"04 移动阶段 airBox 选项列出盒内两机与苏军三个地图基地")
+	var dist_c18: int = TfbMatch._offmap_air_distance(game, "C18.12")
+	expect.call(dist_c18 == 57, "04 图外基地到 C18.12 的距离 = 40 + 17 = 57 格")
+	var non_base: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(fighter.id), "hex": "C14.12"}, game)
+	expect.call(not non_base.ok and str(non_base.get("errorCode", "")) == "tfb:air-transfer-target",
+		"图外基地转场只能落到本方地图空军基地")
+	var moved_f: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(fighter.id), "hex": "C18.12"}, game)
+	expect.call(moved_f.ok and state.aircraft.has(str(fighter.id))
+		and str(fighter.get("hex", "")) == "C18.12" and str(fighter.get("box", "x")) == ""
+		and fighter.get("active", false) == true and state.airOffMap.size() == 1,
+		"04 战斗机 Yak.9 从图外基地转到 C18.12（57/81 正常航程内）保持激活")
+	var moved_b: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(bomber.id), "hex": "C18.12"}, game)
+	expect.call(moved_b.ok and bomber.get("active", true) == false and str(bomber.get("hex", "")) == "C18.12"
+		and state.airOffMap.is_empty(),
+		"04 IL.2 转场到 57 格外（2×48 内、超正常航程）转成非激活（14.11）")
+	var inactive_back: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(bomber.id), "direction": "to-box"}, game)
+	expect.call(not inactive_back.ok and str(inactive_back.get("errorCode", "")) == "tfb:air-transfer-active",
+		"非激活飞机不得转场回图外基地")
+	var back: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-air-transfer",
+		"aircraftId": str(fighter.id), "direction": "to-box"}, game)
+	expect.call(back.ok and state.airOffMap.size() == 1
+		and str(fighter.get("hex", "x")) == "" and str(fighter.get("box", "")) == "soviet-offmap-air"
+		and fighter.get("active", false) == true and not state.aircraft.has(str(fighter.id)),
+		"04 战斗机 Yak.9 从地图基地 C18.12 转场回图外基地仍保持激活")
+
+## 剧本 3「维捷布斯克：冬季围城」：双方面军姿态、苏军可变补员、轴心 Pax、撤离与到达记账、维捷布斯克三档胜负。
+static func _tfb03_vitebsk(expect: Callable) -> void:
+	var decisive: Dictionary = Victory.vitebsk({"sovietBothVitebsk": true})
+	expect.call(decisive.ok and decisive.value.winner == "soviet" and decisive.value.level == "decisive",
+		"03 胜负：苏军占维捷布斯克两格为苏军决定性胜利")
+	var axis_win: Dictionary = Victory.vitebsk({"axisOccupiesVitebsk": true, "axisTraceWithoutKessel": true})
+	expect.call(axis_win.ok and axis_win.value.winner == "axis" and axis_win.value.level == "victory",
+		"03 胜负：轴心占格且处于无需 Kessel HQ 的追溯补给为轴心胜利")
+	var cut_off: Dictionary = Victory.vitebsk({"axisOccupiesVitebsk": true, "axisTraceWithoutKessel": false})
+	expect.call(cut_off.ok and cut_off.value.winner == "soviet" and cut_off.value.level == "minor",
+		"03 胜负：轴心占格但断补为苏军小胜")
+	var kessel_only: Dictionary = Victory.vitebsk({"axisOccupiesVitebsk": true, "axisTraceWithoutKessel": false,
+		"axisTraceKesselOnly": true})
+	expect.call(kessel_only.ok and kessel_only.value.winner == "soviet" and kessel_only.value.level == "minor"
+		and kessel_only.value.facts.axisTraceKesselOnly == true,
+		"03 胜负：轴心占格仅靠 Kessel HQ 取得追溯补给仍为苏军小胜")
+	var none_held: Dictionary = Victory.vitebsk({})
+	expect.call(none_held.ok and none_held.value.winner == "soviet" and none_held.value.level == "minor",
+		"03 胜负：轴心未占维捷布斯克格按苏军小胜")
+	var opened: Dictionary = TfbMatch.open("03-vitebsk-winter-siege", 1234)
+	expect.call(opened.ok, "03 维捷布斯克用例可构建状态 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	expect.call(str(state.date) == "1943-12-15" and int(state.turn) == 1
+		and str(state.weather.get("ground", "")) == "freeze" and str(state.weather.get("flight", "")) == "limited"
+		and state.weather.get("ice", false) == true,
+		"03 开局 1943-12-15 天气 Freeze / Limited Flight / River Ice")
+	var garrisons := {}
+	for raw_id: Variant in (state.units as Dictionary):
+		var unit: Dictionary = state.units[raw_id]
+		if unit.get("garrison", false) == true:
+			garrisons[str(unit.get("hex", ""))] = bool(unit.get("garrisonActive", false))
+	expect.call(garrisons.get("B18.18", false) == true and garrisons.get("B18.19", false) == true
+		and garrisons.get("B7.26", true) == false and garrisons.size() == 3,
+		"03 初设守备队仅维捷布斯克两格已激活，Polotsk（B7.26）未激活")
+	var fronts: Array = TfbMatch._front_hq_units(state, game)
+	expect.call(fronts.size() == 2 and str((fronts[0] as Dictionary).get("posture", "")) == "offensive"
+		and int((fronts[0] as Dictionary).get("turnsInPosture", 0)) == 4
+		and int((fronts[1] as Dictionary).get("turnsInPosture", 0)) == 4,
+		"03 两方面军（1st Baltic / Western）开局均为进攻姿态第 4 回合")
+	expect.call(TfbMatch._in_play(game, "B8.15") and TfbMatch._in_play(game, "B10.15")
+		and TfbMatch._in_play(game, "B20.15") and TfbMatch._in_play(game, "B24.15")
+		and not TfbMatch._in_play(game, "B7.15"),
+		"03 勘误 row-15 可玩格（B8.15/B10.15/B20.15）与 B24.15 越界补给源纳入盘面，其余边界外格仍出局")
+	var div_256_id := ""
+	for raw_unit_id: Variant in (state.units as Dictionary).keys():
+		var row: Dictionary = state.units[raw_unit_id]
+		if str(row.get("ref", "")) == "Ge 256 Inf Div":
+			div_256_id = str(raw_unit_id)
+	expect.call(div_256_id != "" and str(state.units[div_256_id].get("hex", "")) == "B20.15"
+		and bool(state.units[div_256_id].get("combat", false)),
+		"03 初设 Ge 256 Inf Div（减损 1 步）落在勘误可玩格 B20.15")
+	var sov_bases: Array = TfbMatch._friendly_airbase_hexes(game, "soviet")
+	var axis_bases: Array = TfbMatch._friendly_airbase_hexes(game, "axis")
+	expect.call(sov_bases.has("B18.30") and sov_bases.has("B26.33") and axis_bases.has("B7.25")
+		and axis_bases.has("B17.20"),
+		"03 三级空军基地（B18.30/B26.33、B7.25/B17.20）可用于初设落机与整备")
+	var pending0: Array = TfbMatch._pending_arrivals(state, game, "axis")
+	expect.call(pending0.size() == 3 and str((pending0[0] as Dictionary).get("ref", "")) == "Ge 1/505 Tiger Co"
+		and str((pending0[2] as Dictionary).get("ref", "")) == "Ge 3/505 Tiger Co"
+		and str((pending0[0] as Dictionary).get("channel", "")) == "Any detrainable hex"
+		and (TfbMatch._pending_arrivals(state, game, "soviet") as Array).is_empty(),
+		"03 15 Dec 轴心到达表为三枚 Tiger Co（任意可卸车格），苏军无到达")
+	var hqs: Array = TfbMatch._legal_soviet_army_hqs(state, game)
+	expect.call(hqs == ["B15.26", "B15.29", "B19.30", "B22.28", "B24.15", "B25.21"],
+		"03 处于追溯补给中的苏军集团军 HQ 六处（不含方面军 HQ）")
+	expect.call((state.axisReinforcementHqs as Array) == ["B11.31", "B17.35", "B19.24", "B20.19", "B7.26"],
+		"03 处于追溯补给中的轴心 HQ 五处")
+
+	# 苏军每回合 3 SP 可变补员：只能拆放到在 Trace 的集团军 HQ。
+	state["kind"] = "playing"
+	state["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var sov_options: Dictionary = TfbMatch.standard_options(state, "soviet", game).get("sovietReinforcement", {})
+	expect.call(int(sov_options.get("sp", 0)) == 3 and int(sov_options.get("remaining", 0)) == 3
+		and (sov_options.get("hqs", []) as Array).size() == 6,
+		"03 苏军增援阶段选项报告每回合 3 SP 与六个合法集团军 HQ 落点")
+	var front_try: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-reinforce-soviet-sp",
+		"hex": "B26.33", "sp": 1}, game)
+	expect.call(not front_try.ok and str(front_try.get("errorCode", "")) == "tfb:reinforcement-hq",
+		"03 苏军补员 SP 不得放到方面军 HQ 格")
+	var sov_over: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-reinforce-soviet-sp",
+		"hex": "B15.26", "sp": 4}, game)
+	expect.call(not sov_over.ok and str(sov_over.get("errorCode", "")) == "tfb:reinforcement-sp",
+		"03 苏军补员每回合合计不得超过 3 SP")
+	var sov_two: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-reinforce-soviet-sp",
+		"hex": "B15.26", "sp": 2}, game)
+	var dump_a: Dictionary = state.dumps.get("soviet:hex:B15.26", {})
+	expect.call(sov_two.ok and int(dump_a.get("tokens", 0)) == 8,
+		"03 苏军补员 2 SP 放到 B15.26 集团军 HQ 生成 8T 补给堆")
+	var sov_one: Dictionary = TfbMatch.apply(state, "soviet", {"type": "tfb-reinforce-soviet-sp",
+		"hex": "B24.15", "sp": 1}, game)
+	var dump_b: Dictionary = state.dumps.get("soviet:hex:B24.15", {})
+	expect.call(sov_one.ok and int(dump_b.get("tokens", 0)) == 4
+		and ((TfbMatch._soviet_reinforcement_status(state).get("places", [])) as Array).size() == 2,
+		"03 苏军补员 3 SP 可拆分放到第二个集团军 HQ 并记入本回合台账")
+	expect.call(not TfbMatch.standard_options(state, "soviet", game).has("sovietReinforcement"),
+		"03 苏军 3 SP 放完后不再给出补员选项")
+	var front0_id := str((fronts[0] as Dictionary).get("id", ""))
+	var front1_id := str((fronts[1] as Dictionary).get("id", ""))
+	state.units[front0_id]["turnsInPosture"] = 9
+	var regroup_gate: Dictionary = TfbMatch.apply(state, "soviet", {"type": "complete-phase"}, game)
+	expect.call(not regroup_gate.ok and str(regroup_gate.get("errorCode", "")) == "tfb:front-regroup",
+		"03 方面军进攻姿态满 9 回合未转整编时苏军增援阶段不得收口")
+	state.units[front0_id]["turnsInPosture"] = 4
+
+	# 轴心每回合 2 Pax：只能放到在 Trace 的 HQ，每回合重置额度。
+	state["cursor"] = {"turn": 1, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var pax_bad: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-reinforce-pax",
+		"hex": "B18.18", "pax": 1}, game)
+	expect.call(not pax_bad.ok and str(pax_bad.get("errorCode", "")) == "tfb:reinforcement-hq",
+		"03 轴心 Pax 只能放到处于追溯补给中的 HQ")
+	var pax_two: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-reinforce-pax",
+		"hex": "B11.31", "pax": 2}, game)
+	var axis_rep: Dictionary = state.replacements.get("axis", {})
+	expect.call(pax_two.ok and int(axis_rep.get("pax", 0)) == 2 and str(axis_rep.get("hex", "")) == "B11.31",
+		"03 轴心 2 Pax 放到 B11.31 HQ 并记入轴心补员池")
+	var pax_over: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-reinforce-pax",
+		"hex": "B11.31", "pax": 1}, game)
+	expect.call(not pax_over.ok and str(pax_over.get("errorCode", "")) == "tfb:reinforcement-pax",
+		"03 轴心 Pax 每回合合计不得超过 2")
+	state["turn"] = 2
+	state["cursor"] = {"turn": 2, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var pax_next: Dictionary = TfbMatch.apply(state, "axis", {"type": "tfb-reinforce-pax",
+		"hex": "B11.31", "pax": 1}, game)
+	expect.call(pax_next.ok and int((state.replacements.axis as Dictionary).get("pax", 0)) == 3,
+		"03 下一回合轴心 Pax 额度刷新，可再放 1 Pax")
+
+	# B20.15 勘误可玩格：Ge 256 Inf Div 从 B20.15 出发不再被判 move:outside。
+	# （该减损面 mobility 为空是 TFB 全域旧账，这里临时给 leg 只为把出发点判定测到。）
+	var saved_256_mobility := str(state.units[div_256_id].get("mobility", "")) if div_256_id != "" else ""
+	state["cursor"] = {"turn": 2, "phasing": "axis", "phase": "movement", "first": "soviet"}
+	if div_256_id != "":
+		state.units[div_256_id]["mobility"] = "leg"
+	var plan_256: Dictionary = TfbMatch.plan_movement(state, "axis", div_256_id, game)
+	if div_256_id != "":
+		state.units[div_256_id]["mobility"] = saved_256_mobility
+	expect.call(div_256_id != "" and str(plan_256.get("errorCode", "")) != "move:outside"
+		and str(plan_256.get("errorCode", "")) != "move:unit",
+		"03 Ge 256 Inf Div 在 B20.15 的地面移动规划通过范围/可用性判定（不再 move:outside）")
+
+	# 方面军 HQ 移动与铁运：进攻姿态不能移动；整编姿态铁运须指定方面军。
+	state["cursor"] = {"turn": 2, "phasing": "soviet", "phase": "movement", "first": "soviet"}
+	var front_move: Dictionary = TfbMatch.apply(state, "soviet", {"type": "move-ground",
+		"unitId": front0_id, "target": "B26.34"}, game)
+	expect.call(not front_move.ok and str(front_move.get("errorCode", "")) == "tfb:front-hq-move",
+		"03 进攻姿态的方面军 HQ 不能地面移动（§3.3c）")
+	state.units[front0_id]["posture"] = "regrouping"
+	state.units[front1_id]["posture"] = "regrouping"
+	var rail_options: Dictionary = TfbMatch._front_rail_options(state, "soviet", game)
+	var rail_entries: Array = rail_options.get("entries", [])
+	expect.call(rail_entries.size() == 2
+		and str((rail_entries[0] as Dictionary).get("unitId", "")) == front0_id
+		and ((rail_entries[0] as Dictionary).get("destinations", []) as Array).size() == 6
+		and ((rail_entries[1] as Dictionary).get("destinations", []) as Array).size() == 0,
+		"03 整编后方面军铁运选项按方面军分行：1st Baltic 6 个可落格，Western 受另一面军 15 格间距限制为 0")
+	var rail_ambiguous: Dictionary = TfbMatch.apply(state, "soviet", {"type": "front-hq-rail-move",
+		"hex": "B31.32"}, game)
+	expect.call(not rail_ambiguous.ok and str(rail_ambiguous.get("errorCode", "")) == "tfb:front-rail-unit",
+		"03 多个整编方面军时铁运必须显式指定 unitId")
+	var rail_off: Dictionary = TfbMatch.apply(state, "soviet", {"type": "front-hq-rail-move",
+		"unitId": front0_id, "hex": "B31.32"}, game)
+	expect.call(not rail_off.ok and str(rail_off.get("errorCode", "")) == "tfb:front-rail-dest",
+		"03 方面军不得铁运到距另一面军 15 格内或离轴心追溯战斗单位过近的格")
+
+	# 胜负事实与终局：开局轴心两格 → 轴心胜利；苏军占两格 → 苏军决定性胜利。
+	var start_facts: Dictionary = TfbMatch._vitebsk_facts(state, game)
+	expect.call(start_facts.sovietBothVitebsk == false and start_facts.axisOccupiesVitebsk == true
+		and start_facts.axisTraceWithoutKessel == true and start_facts.axisTraceKesselOnly == false,
+		"03 开局维捷布斯克两格由轴心占领且处于无需 Kessel HQ 的追溯补给")
+	var axis_settle: Dictionary = TfbMatch._settle_terminal(state, game)
+	expect.call(axis_settle.ok and str(state.get("outcome", "")) == "axis"
+		and str((state.get("victory", {}) as Dictionary).get("level", "")) == "victory",
+		"03 终局模式 vitebsk：轴心占住维捷布斯克可追溯补给判轴心胜利")
+	var opened_soviet: Dictionary = TfbMatch.open("03-vitebsk-winter-siege", 1234)
+	if not opened_soviet.ok:
+		return
+	var game_s: Dictionary = opened_soviet.value
+	var state_s: Dictionary = game_s.record.state
+	var cleared := 0
+	for raw_id: Variant in (state_s.units as Dictionary).keys():
+		var row: Dictionary = state_s.units[raw_id]
+		if str(row.get("hex", "")) in ["B18.18", "B18.19"]:
+			(state_s.units as Dictionary).erase(raw_id)
+			cleared += 1
+	var movers: Array = []
+	for raw_id: Variant in (state_s.units as Dictionary).keys():
+		var row: Dictionary = state_s.units[raw_id]
+		if str(row.get("side", "")) == "soviet" and str(row.get("hex", "")) != "" and movers.size() < 2:
+			movers.append(str(raw_id))
+	expect.call(cleared >= 2 and movers.size() == 2, "03 维捷布斯克两格原有轴心守备队可清空并移入苏军单位")
+	if movers.size() == 2:
+		state_s.units[movers[0]]["hex"] = "B18.18"
+		state_s.units[movers[1]]["hex"] = "B18.19"
+	var sov_facts: Dictionary = TfbMatch._vitebsk_facts(state_s, game_s)
+	expect.call(sov_facts.sovietBothVitebsk == true and sov_facts.axisOccupiesVitebsk == false,
+		"03 苏军占维捷布斯克两格时判定事实为两格占领、轴心未占")
+	var sov_settle: Dictionary = TfbMatch._settle_terminal(state_s, game_s)
+	expect.call(sov_settle.ok and str(state_s.get("outcome", "")) == "soviet"
+		and str((state_s.get("victory", {}) as Dictionary).get("level", "")) == "decisive",
+		"03 苏军占两格终局判苏军决定性胜利")
+
+	# 撤离、到达记账与到达表进度。
+	var opened_late: Dictionary = TfbMatch.open("03-vitebsk-winter-siege", 1234)
+	if not opened_late.ok:
+		return
+	var game_l: Dictionary = opened_late.value
+	var state_l: Dictionary = game_l.record.state
+	var before_count: int = (state_l.units as Dictionary).size()
+	TfbMatch._apply_scheduled_withdrawals(state_l, game_l, "1943-12-29")
+	var ledger: Array = state_l.get("withdrawals", [])
+	var refs: Array = []
+	for raw_w: Variant in ledger:
+		refs.append(str((raw_w as Dictionary).get("ref", "")))
+	expect.call(ledger.size() == 10 and (state_l.units as Dictionary).size() == before_count - 10
+		and refs.has("Sov HQ 10th Gd Army") and refs.has("Sov 21 Gd Rifle Div") and refs.has("Sov 312 Rifle Div")
+		and str((ledger[0] as Dictionary).get("date", "")) == "1943-12-29"
+		and str((ledger[0] as Dictionary).get("side", "")) == "soviet",
+		"03 29 Dec 撤离名单 10 条苏军单位全部移出盘面并记入撤离台账")
+	TfbMatch._apply_arrival_grants(state_l, game_l, "1943-12-19")
+	TfbMatch._apply_arrival_grants(state_l, game_l, "1943-12-19")
+	var grants: Array = state_l.get("arrivalGrants", [])
+	expect.call(grants.size() == 1 and str((grants[0] as Dictionary).get("kind", "")) == "rp"
+		and str((grants[0] as Dictionary).get("note", "")).contains("Tiger Repl")
+		and str((grants[0] as Dictionary).get("key", "")) == "1943-12-19|axis|0|0",
+		"03 19 Dec 轴心到达表补员条目 1x Tiger Repl 记入到达补员台账且不重复记账")
+	state_l["date"] = "1943-12-19"
+	var pending_hq: Array = TfbMatch._pending_arrivals(state_l, game_l, "axis")
+	expect.call(pending_hq.size() == 1 and str((pending_hq[0] as Dictionary).get("ref", "")) == "Ge HQ 3 Pz Army"
+		and str((pending_hq[0] as Dictionary).get("key", "")) == "1943-12-19|axis|0|1",
+		"03 19 Dec 轴心到达表只把 Ge HQ 3 Pz Army 留作落盘条目（rp 不进落点流程）")

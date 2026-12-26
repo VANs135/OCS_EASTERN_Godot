@@ -84,8 +84,16 @@ static func _doc(scenario_id: String, file: String) -> Dictionary:
 
 static func _front_posture(state: Dictionary, runtime: Dictionary) -> Dictionary:
 	var fronts := []
-	var hq := str(runtime.get("frontHq", ""))
-	var posture := str(runtime.get("frontPosture", ""))
+	var refs: Array = []
+	var raw_refs: Variant = runtime.get("frontHqs", null)
+	if raw_refs is Array:
+		for item: Variant in (raw_refs as Array):
+			if str(item) != "" and not refs.has(str(item)):
+				refs.append(str(item))
+	if refs.is_empty() and str(runtime.get("frontHq", "")) != "":
+		refs.append(str(runtime.get("frontHq", "")))
+	var multi := refs.size() > 1
+	var posture_default := str(runtime.get("frontPosture", ""))
 	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
 	var soviet_reinforcement := str(cursor.get("phase", "")) == "reinforcement" \
 		and str(cursor.get("phasing", "")) == "soviet"
@@ -94,16 +102,18 @@ static func _front_posture(state: Dictionary, runtime: Dictionary) -> Dictionary
 		if not raw is Dictionary:
 			continue
 		var unit: Dictionary = raw
-		if hq == "" or str(unit.get("ref", "")) != hq:
+		if not refs.has(str(unit.get("ref", ""))):
 			continue
-		posture = str(unit.get("posture", posture))
+		var posture := str(unit.get("posture", posture_default))
 		var turns := int(unit.get("turnsInPosture", runtime.get("frontPostureTurns", 0)))
-		fronts.append(_front_card(str(unit.get("id", "front-hq")), hq,
-			str(SIDE_LABELS.get(str(unit.get("side", "")), "")), posture, turns, soviet_reinforcement))
-	if fronts.is_empty() and posture != "":
+		fronts.append(_front_card(str(unit.get("id", "front-hq")), str(unit.get("ref", "")),
+			str(SIDE_LABELS.get(str(unit.get("side", "")), "")), posture, turns, soviet_reinforcement, multi))
+	if fronts.is_empty() and posture_default != "":
 		var turns := int(runtime.get("frontPostureTurns", 0))
-		fronts.append(_front_card("front", hq if hq != "" else "方面军", "", posture, turns,
-			soviet_reinforcement))
+		for ref: Variant in (refs if not refs.is_empty() else [""]):
+			var title := str(ref) if str(ref) != "" else "方面军"
+			fronts.append(_front_card("front" if not multi else "front:%s" % str(ref), title, "",
+				posture_default, turns, soviet_reinforcement, multi))
 	if bool(barrage.get("available", false)) and not fronts.is_empty() and fronts[0] is Dictionary:
 		var badge := str(barrage.get("badge", ""))
 		if badge != "":
@@ -129,16 +139,19 @@ static func _front_barrage_projection(state: Dictionary, runtime: Dictionary) ->
 
 
 static func _front_card(id: String, title: String, subtitle: String, posture: String,
-		turns: int, soviet_reinforcement: bool) -> Dictionary:
+		turns: int, soviet_reinforcement: bool, with_unit: bool = false) -> Dictionary:
 	var label := str(POSTURE_LABELS.get(posture, posture))
 	var target := "regrouping" if posture == "offensive" else "offensive"
 	var can_switch := soviet_reinforcement and turns >= 3
 	var badges := []
 	if posture == "offensive" and turns >= 9:
 		badges.append("须转整编")
+	var action := {"type": "front-posture", "posture": target}
+	if with_unit:
+		action["unitId"] = id
 	var option := {
 		"label": "转" + str(POSTURE_LABELS.get(target, target)),
-		"action": {"type": "front-posture", "posture": target},
+		"action": action,
 		"enabled": can_switch,
 		"tooltip": "切换为%s姿态" % str(POSTURE_LABELS.get(target, target)) if can_switch \
 			else "须在苏方增援阶段且当前姿态满 3 回合",
@@ -216,13 +229,19 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 		var turn := int(state.get("turn", 1))
 		var raw_status: Variant = state.get("axisReinforcement", {})
 		var status: Dictionary = raw_status if raw_status is Dictionary \
-			and int((raw_status as Dictionary).get("turn", -1)) == turn else {"sp": 0, "alerts": 0, "draws": []}
+			and int((raw_status as Dictionary).get("turn", -1)) == turn \
+			else {"sp": 0, "alerts": 0, "pax": 0, "draws": []}
 		var need_sp := int(config.get("sp", 0))
 		var need_alert := int(config.get("alertDraws", 0))
+		var need_pax := int(config.get("pax", 0))
 		var placed_sp := int(status.get("sp", 0))
 		var drawn_alerts := int(status.get("alerts", 0))
-		rows.append({"label": "轴心增援",
-			"value": "SP %d/%d · Alert %d/%d" % [placed_sp, need_sp, drawn_alerts, need_alert]})
+		var placed_pax := int(status.get("pax", 0))
+		var summary_parts: Array = ["SP %d/%d" % [placed_sp, need_sp]]
+		if need_pax > 0:
+			summary_parts.append("Pax %d/%d" % [placed_pax, need_pax])
+		summary_parts.append("Alert %d/%d" % [drawn_alerts, need_alert])
+		rows.append({"label": "轴心增援", "value": " · ".join(summary_parts)})
 		var draws: Array = status.get("draws", []) if status.get("draws") is Array else []
 		for raw_draw: Variant in draws:
 			if raw_draw is Dictionary:
@@ -234,7 +253,8 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 				if state.get("axisReinforcementHqs") is Array else []
 			var left_sp := maxi(0, need_sp - placed_sp)
 			var left_alert := maxi(0, need_alert - drawn_alerts)
-			if (left_sp > 0 or left_alert > 0) and hqs.is_empty():
+			var left_pax := maxi(0, need_pax - placed_pax)
+			if (left_sp > 0 or left_alert > 0 or left_pax > 0) and hqs.is_empty():
 				lines.append("轴心增援：没有处于追溯补给中的 HQ，无法放置")
 			for raw_hex: Variant in hqs:
 				var hex := str(raw_hex)
@@ -244,9 +264,53 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 				if left_sp >= 2:
 					options.append({"label": "2 SP·%s" % hex, "action": {
 						"type": "tfb-reinforce-sp", "hex": hex, "sp": 2}})
+				if left_pax > 0:
+					for pax_amount in range(1, left_pax + 1):
+						options.append({"label": "%d Pax·%s" % [pax_amount, hex], "action": {
+							"type": "tfb-reinforce-pax", "hex": hex, "pax": pax_amount}})
 				if left_alert > 0:
 					options.append({"label": "抽 Alert·%s" % hex, "action": {
 						"type": "tfb-reinforce-alert", "hex": hex}})
+	var soviet_config: Dictionary = state.get("sovietArrival", {}) \
+		if state.get("sovietArrival") is Dictionary else {}
+	if str(soviet_config.get("at", "")) == "armyHq" and int(soviet_config.get("sp", 0)) > 0:
+		var s_total := int(soviet_config.get("sp", 0))
+		var s_turn := int(state.get("turn", 1))
+		var raw_s: Variant = state.get("sovietReinforcement", {})
+		var s_placed := 0
+		if raw_s is Dictionary and int((raw_s as Dictionary).get("turn", -1)) == s_turn:
+			s_placed = int((raw_s as Dictionary).get("sp", 0))
+		rows.append({"label": "苏军补员", "value": "SP %d/%d" % [s_placed, s_total]})
+		if str(view.get("phase", "")) == "reinforcement" and str(view.get("actor", "")) == "soviet" \
+				and s_placed < s_total:
+			var s_hqs: Array = state.get("sovietReinforcementHqs", []) \
+				if state.get("sovietReinforcementHqs") is Array else []
+			var s_left := s_total - s_placed
+			if s_hqs.is_empty():
+				lines.append("苏军补员：没有处于追溯补给中的集团军 HQ，无法放置")
+			for raw_hex: Variant in s_hqs:
+				var hex := str(raw_hex)
+				for sp_amount in range(1, mini(s_left, 3) + 1):
+					options.append({"label": "%d SP·%s" % [sp_amount, hex], "action": {
+						"type": "tfb-reinforce-soviet-sp", "hex": hex, "sp": sp_amount}})
+	var raw_withdrawals: Variant = state.get("withdrawals", [])
+	if raw_withdrawals is Array:
+		for raw_wd: Variant in (raw_withdrawals as Array):
+			if not raw_wd is Dictionary:
+				continue
+			var wd: Dictionary = raw_wd
+			var wd_side := str(SIDE_LABELS.get(str(wd.get("side", "")), str(wd.get("side", ""))))
+			var moved := (wd.get("unitIds", []) as Array).size() if wd.get("unitIds") is Array else 0
+			rows.append({"label": "%s 撤编 · %s" % [wd_side, str(wd.get("ref", ""))],
+				"value": ("已移出 %d 枚（%s）" % [moved, str(wd.get("date", ""))]) if moved > 0 \
+					else "已移出（死堆/减员，%s）" % str(wd.get("date", ""))})
+	var raw_grants: Variant = state.get("arrivalGrants", [])
+	if raw_grants is Array:
+		for raw_grant: Variant in (raw_grants as Array):
+			if raw_grant is Dictionary:
+				rows.append({"label": "到达补员记账",
+					"value": "%s（%s）" % [str((raw_grant as Dictionary).get("note", "")).trim_prefix("src: "),
+						str((raw_grant as Dictionary).get("date", ""))]})
 	if meta.get("no_replacements", false) == true:
 		lines.append("本剧本禁止补员")
 	elif meta.has("variable_repls"):
@@ -256,7 +320,78 @@ static func _replacement(state: Dictionary, meta: Dictionary, view: Dictionary) 
 				lines.append("%s：%s" % [str(SIDE_LABELS.get(str(side), str(side))), str((raw as Dictionary)[side])])
 		elif raw is String or raw is Array:
 			lines.append(str(raw))
+	for row: Variant in _arrival_rows(state, view):
+		rows.append(row)
 	return {"window": {"title": "补员与增援", "rows": rows, "lines": lines, "options": options}}
+
+
+## 剧本到达表（OCS 13.6）：当日条目及落盘状态；放置控件走作品层对局控件，不占 L2 按钮行。
+## 撤离（withdraw）与补员记账（rp）条目不进落点流程，按台账显示已办/待办。
+static func _arrival_rows(state: Dictionary, view: Dictionary) -> Array:
+	var out: Array = []
+	var scenario_id := str(state.get("scenarioId", ""))
+	if scenario_id.is_empty():
+		return out
+	var parsed := JsonFile.read(ROOT + scenario_id + "/reinforcements.json")
+	if not parsed.ok or not parsed.value.document is Array:
+		return out
+	var date := str(view.get("date", state.get("date", "")))
+	var placed := {}
+	var raw_placed: Variant = state.get("arrivalsPlaced", [])
+	if raw_placed is Array:
+		for raw: Variant in raw_placed:
+			if raw is Dictionary:
+				placed[str((raw as Dictionary).get("key", ""))] = str((raw as Dictionary).get("hex", ""))
+	var granted := {}
+	var raw_grants: Variant = state.get("arrivalGrants", [])
+	if raw_grants is Array:
+		for raw: Variant in raw_grants:
+			if raw is Dictionary:
+				granted[str((raw as Dictionary).get("key", ""))] = true
+	var withdrawn := {}
+	var raw_withdrawals: Variant = state.get("withdrawals", [])
+	if raw_withdrawals is Array:
+		for raw: Variant in raw_withdrawals:
+			if raw is Dictionary:
+				withdrawn["%s|%s|%s" % [str((raw as Dictionary).get("date", "")),
+					str((raw as Dictionary).get("side", "")), str((raw as Dictionary).get("ref", ""))]] = true
+	var seq_by_side := {}
+	for raw_group: Variant in (parsed.value.document as Array):
+		if not raw_group is Dictionary:
+			continue
+		var group: Dictionary = raw_group
+		var side := str(group.get("side", ""))
+		if str(group.get("date", "")) != date:
+			continue
+		seq_by_side[side] = int(seq_by_side.get(side, -1)) + 1
+		var group_seq := int(seq_by_side[side])
+		var group_phase := str(group.get("phase", "reinforce"))
+		var entries: Array = group.get("entries", []) if group.get("entries") is Array else []
+		for entry_index in entries.size():
+			if not entries[entry_index] is Dictionary:
+				continue
+			var entry: Dictionary = entries[entry_index]
+			var raw_ref: Variant = entry.get("ref", null)
+			var ref := str(raw_ref) if raw_ref != null else ""
+			var note := str(entry.get("note", "")) if entry.get("note", null) != null else ""
+			var entry_kind := str(entry.get("kind", ""))
+			var side_label := str(SIDE_LABELS.get(side, side))
+			var label_ref := ref if ref != "" else note.trim_prefix("src: ")
+			if group_phase == "withdraw" or entry_kind == "withdraw":
+				var wd_key := "%s|%s|%s" % [date, side, ref]
+				out.append({"label": "%s 撤离 · %s" % [side_label, label_ref],
+					"value": "已撤离" if withdrawn.has(wd_key) else "待撤离（%s）" % date})
+				continue
+			if entry_kind == "rp":
+				var grant_key := "%s|%s|%d|%d" % [date, side, group_seq, entry_index]
+				out.append({"label": "%s 到达 · %s" % [side_label, label_ref],
+					"value": "已记账（补员）" if granted.has(grant_key) else "待记账（%s）" % date})
+				continue
+			var placed_hex := str(placed.get("%s|%s|%d|%d" % [date, side, group_seq, entry_index], ""))
+			var status := "已到达 %s" % placed_hex if placed_hex != "" \
+				else "待放置（%s）" % str(group.get("channel", ""))
+			out.append({"label": "%s 到达 · %s" % [side_label, ref], "value": status})
+	return out
 
 
 static func _rail(setup: Dictionary) -> Dictionary:
@@ -334,14 +469,18 @@ static func _weather_victory(state: Dictionary, objectives: Dictionary, meta: Di
 	if not terminal.is_empty():
 		var bands := []
 		var raw_bands: Variant = terminal.get("bands", [])
+		var active_level := str(saved.get("level", ""))
 		if raw_bands is Array:
 			for raw: Variant in (raw_bands as Array):
 				if raw is Dictionary:
 					var band: Dictionary = raw
+					var band_level := str(band.get("level", ""))
+					var is_active := str(band.get("winner", "")) == active_winner \
+						and (band_level == "" or active_level == "" or band_level == active_level)
 					bands.append({"range": "", "label": "%s：%s" % [
 						str(SIDE_LABELS.get(str(band.get("winner", "")), str(band.get("winner", "平局")))),
 						str(band.get("label", ""))],
-						"active": str(band.get("winner", "")) == active_winner})
+						"active": is_active})
 		victory = {"scoreText": _score_text(saved), "bands": bands, "rows": _score_rows(saved), "options": []}
 	if outcome != "":
 		victory["status"] = "对局结束：" + _outcome_label(outcome)
@@ -363,6 +502,8 @@ static func _outcome_label(winner: String) -> String:
 
 
 static func _score_text(saved: Dictionary) -> String:
+	if not saved.has("sovietVP") and not saved.has("axisVP"):
+		return str(saved.get("label", ""))
 	if not saved.has("sovietVP") or not saved.has("axisVP"):
 		return ""
 	var soviet_vp := float(saved.sovietVP)
@@ -376,6 +517,17 @@ static func _score_rows(saved: Dictionary) -> Array:
 	var facts: Dictionary = saved.get("facts", {}) if saved.get("facts") is Dictionary else {}
 	if facts.is_empty():
 		return []
+	if facts.has("sovietBothVitebsk"):
+		var soviet_both: bool = facts.get("sovietBothVitebsk", false) == true
+		var axis_any: bool = facts.get("axisOccupiesVitebsk", false) == true
+		var axis_traced: bool = facts.get("axisTraceWithoutKessel", false) == true
+		var axis_kessel: bool = facts.get("axisTraceKesselOnly", false) == true
+		return [
+			{"label": "苏军·占维捷布斯克两格", "value": "已达成" if soviet_both else "未达成"},
+			{"label": "轴心·占维捷布斯克格", "value": "占一格或两格" if axis_any else "未占格"},
+			{"label": "轴心·无需 Kessel HQ 的追溯补给", "value": "已满足" if axis_traced \
+				else ("仅靠 Kessel HQ" if axis_kessel else "未满足")},
+		]
 	if facts.has("cityVP"):
 		var cities: Dictionary = facts.get("cities", {}) if facts.get("cities") is Dictionary else {}
 		var rows := []

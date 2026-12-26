@@ -365,12 +365,14 @@
           "turns": "6",
           "maps": "B 图",
           "kind": "短剧本",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/03-vitebsk-winter-siege/scenario.json",
-          "note": "初设和增援已入库，等待原生回合接入。"
+          "note": "可从目录进入共享对局场景：B 图 6 回合、按日期 Freeze/Limited Flight 与 Deep Freeze/No Flight、River Ice、两方面军（开局第 4 回合进攻姿态、满 9 回合强制整编）、苏军每回合 3 SP 可变补员、轴心 4 SP + 2 Pax + 1 随机 Alert、到达表（Tiger Co 三连、Tiger Repl 记账、3rd Pz Army HQ）、29 Dec 十条撤编、维捷布斯克三档终局判定；Kessel HQ 覆盖与要塞单位尚未接线。"
         },
         {
           "scenarioId": "04-festung-kovel",
@@ -388,7 +390,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/04-festung-kovel/scenario.json",
-          "note": "可从目录进入共享对局场景：按日期 Freeze/Limited Flight 与泥泞天气、游击队面朝下掷骰激活、按池抽取轴心 Alert、Pinsk 激活守备队与守备队 2 格动态激活、图外空军基地 40 格起飞与免费整备、Kovel/Lutsk/Chelm 与双线铁路/Bug 河终局计分；KG 标记链与逐回合特殊事件仍待补。"
+          "note": "可从目录进入共享对局场景：按日期 Freeze/Limited Flight 与泥泞天气、游击队面朝下掷骰激活、按池抽取轴心 Alert、Pinsk 激活守备队与守备队 2 格动态激活、KG 战斗群标记链、方面军进攻/整编姿态覆盖、图外空军基地 40 格整备与转场、5 Apr 轴心到达表 Ge 2/505 Tiger Co、Kovel/Lutsk/Chelm 与双线铁路/Bug 河终局计分；AGN/AGS 自动推进与逐回合特殊事件仍待补。"
         },
         {
           "scenarioId": "05-partisan-army",
@@ -406,7 +408,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/05-partisan-army/scenario.json",
-          "note": "可从目录进入共享对局场景：初设、全阶段推进、翻面/预备释放、移动/补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事、机场施工、游击队小径、Alert 回池与终局胜负计分。"
+          "note": "可从目录进入共享对局场景：初设、全阶段推进、翻面/预备释放、移动/补给/反应/战斗/进击/清理，以及空军整备、空投计划、单枚供油、补给站销毁、环形工事、机场施工、游击队小径、Alert 回池与终局胜负计分；到达表为空（Reinforcements: None），无图外空军基地配置。"
         },
         {
           "scenarioId": "06-gomel-kiev-offensive",

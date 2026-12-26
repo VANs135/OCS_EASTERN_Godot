@@ -19347,26 +19347,14 @@
       "turn": 20,
       "phase": "reinforce",
       "side": "soviet",
-      "channel": "any airbase",
+      "channel": "withdraw",
       "date": "1944-04-01",
       "raw_date": "Apr 1, 1944",
       "entries": [
         {
           "ref": "8th Air Army HQ Marker",
-          "note": "src: 8th Air Army HQ Marker；库内该机型为单条目，份数见 src"
-        }
-      ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
-      "source_db": "ttw"
-    },
-    {
-      "turn": 20,
-      "phase": "reinforce",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
+          "note": "src: 8th Air Army HQ Marker"
+        },
         {
           "ref": "Sov IL.2 8th Air Army",
           "note": "src: 6x IL.2；库内该机型为单条目，份数见 src"
@@ -19390,19 +19378,7 @@
         {
           "ref": "Sov IL.2 8th Air Army",
           "note": "src: 6x IL.2；库内该机型为单条目，份数见 src"
-        }
-      ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
-      "source_db": "ttw"
-    },
-    {
-      "turn": 20,
-      "phase": "reinforce",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
+        },
         {
           "ref": "Sov La.5 8th Air Army",
           "note": "src: 2x La.5；库内该机型为单条目，份数见 src"
@@ -19410,35 +19386,11 @@
         {
           "ref": "Sov La.5 8th Air Army",
           "note": "src: 2x La.5；库内该机型为单条目，份数见 src"
-        }
-      ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
-      "source_db": "ttw"
-    },
-    {
-      "turn": 20,
-      "phase": "reinforce",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
+        },
         {
           "ref": "Sov Gd La.5 8th Air Army",
           "note": "src: 1x La.5 Gd；库内该机型为单条目，份数见 src"
-        }
-      ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
-      "source_db": "ttw"
-    },
-    {
-      "turn": 20,
-      "phase": "reinforce",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
+        },
         {
           "ref": "Sov Yak.7b 8th Air Army",
           "note": "src: 3x Yak.7b；库内该机型为单条目，份数见 src"
@@ -19450,25 +19402,13 @@
         {
           "ref": "Sov Yak.7b 8th Air Army",
           "note": "src: 3x Yak.7b；库内该机型为单条目，份数见 src"
-        }
-      ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
-      "source_db": "ttw"
-    },
-    {
-      "turn": 20,
-      "phase": "reinforce",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
+        },
         {
           "ref": "Sov Yak.9 8th Air Army",
           "note": "src: 1x Yak.9；库内该机型为单条目，份数见 src"
         }
       ],
-      "note": "第 8 航空军空中增援；原文未单列到达渠道，按空中单位通用规则在任何己方 airbase 到达",
+      "note": "第三冬苏军 OOA 第 3–4 页 1 April 1944：Withdraw 8th Air Army (4th Ukr) Air Units（8th Air Army HQ Marker / 6x IL.2 / 2x La.5 / 1x La.5 Gd / 3x Yak.7b / 1x Yak.9）；原误按 any airbase 到达解析，现按 OOA 撤编落 withdraw",
       "source_db": "ttw"
     },
     {

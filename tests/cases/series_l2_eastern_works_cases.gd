@@ -14,6 +14,7 @@ const TTWProj := preload("res://works/third-winter/view/series_projection.gd")
 const TfbMatch := preload("res://works/tfb/runtime/match.gd")
 const TfbProj := preload("res://works/tfb/view/series_projection.gd")
 const TfbOptions := preload("res://works/tfb/rules/options.gd")
+const TfbUi := preload("res://works/tfb/view/match_ui.gd")
 const CrimeaMatch := preload("res://works/crimea/runtime/match.gd")
 const CrimeaProj := preload("res://works/crimea/view/series_projection.gd")
 const CrimeaOptions := preload("res://works/crimea/rules/options.gd")
@@ -151,6 +152,148 @@ static func _tfb(expect: Callable, compare: Callable) -> void:
 		expect.call(not fronts4.is_empty() and str((fronts4[0] as Dictionary).get("postureLabel", "")) == "进攻"
 			and int((fronts4[0] as Dictionary).get("turnsInPosture", -1)) == 8,
 			"TFB 04 方面军投影为进攻姿态第 8 回合")
+	_tfb03(expect, compare)
+
+
+## TFB 03 维捷布斯克：两张方面军卡、苏军可变补员按钮、轴心 Pax/Alert 按钮、撤编/到达记账与三档胜负投影。
+static func _tfb03(expect: Callable, compare: Callable) -> void:
+	var opened3: Dictionary = TfbMatch.open("03-vitebsk-winter-siege", 11)
+	expect.call(opened3.ok, "TFB 03 会话可打开")
+	if not opened3.ok:
+		return
+	var game3: Dictionary = opened3.value
+	var state3: Dictionary = game3.record.state
+	var hex_ids3: Array = TfbUi._scenario_hexes("03-vitebsk-winter-siege").map(
+		func(hex_row: Dictionary) -> String: return str(hex_row.get("id", "")))
+	var model3: Dictionary = TfbUi.board_model({"state": state3, "scenarioId": "03-vitebsk-winter-siege"})
+	var sees_256 := false
+	for raw_model_unit: Variant in model3.units:
+		var model_unit: Dictionary = raw_model_unit
+		if str(model_unit.get("hex", "")) == "B20.15" and str(model_unit.get("label", "")) == "Ge 256 Inf Div":
+			sees_256 = true
+	expect.call(hex_ids3.has("B20.15") and sees_256,
+		"TFB 03 盘面把勘误可玩格 B20.15 纳入，初设 Ge 256 Inf Div 在 B20.15 可见（不再被 board_model 剔除）")
+	var projected3: Dictionary = TfbProj.project({}, state3)
+	_expect_project(expect, compare, "tfb", TfbProj.build_profile(), projected3,
+		["front_posture", "fortification", "replacement", "rail", "logistics", "offmap_air",
+			"weather_victory", "reserve_box"])
+	var fronts3: Array = projected3.modules.front_posture.get("fronts", [])
+	expect.call(fronts3.size() == 2
+		and str((fronts3[0] as Dictionary).get("title", "")) == "Sov HQ 1st Baltic Front"
+		and str((fronts3[1] as Dictionary).get("title", "")) == "Sov HQ Western Front"
+		and str((fronts3[0] as Dictionary).get("postureLabel", "")) == "进攻"
+		and str((fronts3[0] as Dictionary).get("limitText", "")) == "进攻第 4 回合"
+		and str((((fronts3[0] as Dictionary).get("options", [])[0] as Dictionary).get("action", {}) as Dictionary).get("unitId", "")) \
+			== str((fronts3[0] as Dictionary).get("id", "")),
+		"TFB 03 投影给两张方面军卡（1st Baltic / Western，进攻第 4 回合），切换动作带 unitId")
+	expect.call(not bool(projected3.modules.front_posture.get("barrage", {}).get("available", true)),
+		"TFB 03 剧本无弹幕标记，投影 barrage 不可用")
+	var active_garrisons := 0
+	var inactive_garrisons := 0
+	for row: Dictionary in projected3.modules.fortification.get("entries", []):
+		if str(row.get("label", "")).contains("已激活"):
+			active_garrisons += 1
+		elif str(row.get("label", "")).contains("未激活"):
+			inactive_garrisons += 1
+	expect.call(active_garrisons == 2 and inactive_garrisons == 1,
+		"TFB 03 守备队投影：Vitebsk 两处已激活、Polotsk 未激活")
+	var rep_rows3: Array = projected3.modules.replacement.window.rows
+	var rep_labels3: Array = rep_rows3.map(func(row: Dictionary) -> String: return str(row.get("label", "")))
+	expect.call(rep_labels3.has("轴心增援") and rep_labels3.has("苏军补员")
+		and str(rep_rows3[rep_labels3.find("轴心增援")].get("value", "")) == "SP 0/4 · Pax 0/2 · Alert 0/1"
+		and str(rep_rows3[rep_labels3.find("苏军补员")].get("value", "")) == "SP 0/3",
+		"TFB 03 补员窗口行给出轴心增援 SP/Pax/Alert 与苏军每回合 3 SP")
+
+	# 苏军增援段：每个合法集团军 HQ 给出 1/2/3 SP 选项；方面军卡（满 3 回合）开放转整编。
+	var sov_state: Dictionary = state3.duplicate(true)
+	sov_state["kind"] = "playing"
+	sov_state["cursor"] = {"turn": 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	sov_state["sovietReinforcementHqs"] = ["B15.26", "B15.29", "B19.30", "B22.28", "B24.15", "B25.21"]
+	var sov_view: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "soviet",
+		"date": "1943-12-15", "turn": 1}, sov_state)
+	var sov_opts: Array = sov_view.modules.replacement.window.options
+	var sov_sp_opts := 0
+	var found_sov_max := false
+	for raw_sopt: Variant in sov_opts:
+		var sopt: Dictionary = raw_sopt
+		var sact: Dictionary = sopt.get("action", {}) if sopt.get("action") is Dictionary else {}
+		if str(sact.get("type", "")) == "tfb-reinforce-soviet-sp":
+			sov_sp_opts += 1
+			if str(sact.get("hex", "")) == "B25.21" and int(sact.get("sp", 0)) == 3:
+				found_sov_max = true
+	expect.call(sov_sp_opts == 18 and found_sov_max,
+		"TFB 03 苏军增援段投影 6 个集团军 HQ × 1/2/3 SP 共 18 个补员按钮")
+	var found_front_enabled := false
+	for raw_front: Variant in sov_view.modules.front_posture.get("fronts", []):
+		var front_options: Array = (raw_front as Dictionary).get("options", [])
+		if not front_options.is_empty() and bool((front_options[0] as Dictionary).get("enabled", false)):
+			found_front_enabled = true
+	expect.call(found_front_enabled, "TFB 03 苏军增援段方面军卡（满 3 回合）开放转整编按钮")
+
+	# 轴心增援段：5 个 HQ ×（1/2 SP · 1/2 Pax · 抽 Alert）共 25 个按钮。
+	var axis_state: Dictionary = state3.duplicate(true)
+	axis_state["kind"] = "playing"
+	axis_state["cursor"] = {"turn": 1, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var axis_view: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "axis",
+		"date": "1943-12-15", "turn": 1}, axis_state)
+	var axis_opts: Array = axis_view.modules.replacement.window.options
+	var found_pax := false
+	var found_alert := false
+	for raw_aopt: Variant in axis_opts:
+		var aopt: Dictionary = raw_aopt
+		var aact: Dictionary = aopt.get("action", {}) if aopt.get("action") is Dictionary else {}
+		if str(aact.get("type", "")) == "tfb-reinforce-pax" and str(aact.get("hex", "")) == "B11.31" \
+				and int(aact.get("pax", 0)) == 2:
+			found_pax = true
+		if str(aact.get("type", "")) == "tfb-reinforce-alert" and str(aact.get("hex", "")) == "B7.26":
+			found_alert = true
+	expect.call(axis_opts.size() == 25 and found_pax and found_alert,
+		"TFB 03 轴心增援段投影 5 个 HQ ×（1/2 SP · 1/2 Pax · 抽 Alert）共 25 个按钮")
+
+	# 撤离、到达补员记账与到达表待放置行。
+	var ledger_state: Dictionary = state3.duplicate(true)
+	TfbMatch._apply_scheduled_withdrawals(ledger_state, game3, "1943-12-29")
+	TfbMatch._apply_arrival_grants(ledger_state, game3, "1943-12-19")
+	var ledger_view: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "soviet",
+		"date": "1943-12-29", "turn": 5}, ledger_state)
+	var ledger_values := {}
+	for row: Dictionary in ledger_view.modules.replacement.window.rows:
+		ledger_values[str(row.get("label", ""))] = str(row.get("value", ""))
+	expect.call(ledger_values.get("苏军 撤编 · Sov HQ 10th Gd Army", "") == "已移出 1 枚（1943-12-29）"
+		and ledger_values.get("苏军 撤离 · Sov HQ 10th Gd Army", "") == "已撤离"
+		and ledger_values.get("到达补员记账", "") == "1x Tiger Repl（1943-12-19）",
+		"TFB 03 投影撤离十条与到达补员记账行（去掉 src: 前缀）")
+	var arrival_view: Dictionary = TfbProj.project({"phase": "reinforcement", "actor": "axis",
+		"date": "1943-12-19", "turn": 2}, ledger_state)
+	var arrival_values := {}
+	for row: Dictionary in arrival_view.modules.replacement.window.rows:
+		arrival_values[str(row.get("label", ""))] = str(row.get("value", ""))
+	expect.call(arrival_values.get("德军 到达 · 1x Tiger Repl", "") == "已记账（补员）"
+		and arrival_values.get("德军 到达 · Ge HQ 3 Pz Army", "") == "待放置（Any detrainable hex）",
+		"TFB 03 19 Dec 投影：Tiger Repl 已记账，Ge HQ 3 Pz Army 待放置")
+
+	# 维捷布斯克三档胜负投影：轴心两格可追溯补给 → 轴心胜利档激活 + 三行事实。
+	var ended_state: Dictionary = state3.duplicate(true)
+	var settled: Dictionary = TfbMatch._settle_terminal(ended_state, game3)
+	expect.call(settled.ok and str(ended_state.get("outcome", "")) == "axis",
+		"TFB 03 投影用例：开局轴心占格且可追溯补给判轴心胜利")
+	var ended_view: Dictionary = TfbProj.project({}, ended_state)
+	var wv: Dictionary = ended_view.modules.weather_victory
+	var bands: Array = wv.victory.get("bands", [])
+	expect.call(bands.size() == 3 and str((bands[2] as Dictionary).get("label", "")).begins_with("德军：")
+		and bool((bands[2] as Dictionary).get("active", false))
+		and not bool((bands[0] as Dictionary).get("active", true))
+		and not bool((bands[1] as Dictionary).get("active", true)),
+		"TFB 03 胜负档位三行：轴心胜利档按 winner+level 激活，苏军两档未激活")
+	var score_rows: Array = wv.victory.get("rows", [])
+	expect.call(score_rows.size() == 3
+		and str((score_rows[0] as Dictionary).get("value", "")) == "未达成"
+		and str((score_rows[1] as Dictionary).get("value", "")) == "占一格或两格"
+		and str((score_rows[2] as Dictionary).get("value", "")) == "已满足"
+		and str(wv.victory.get("scoreText", "")) == str((ended_state.victory as Dictionary).get("label", "")),
+		"TFB 03 胜负事实行：苏军两格未达成 / 轴心占一格或两格 / 无需 Kessel HQ 追溯已满足")
+	expect.call(str(wv.victory.get("status", "")) == "对局结束：德军胜利",
+		"TFB 03 终局状态行显示对局结束与胜方")
 
 
 static func _crimea(expect: Callable, compare: Callable) -> void:

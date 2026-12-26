@@ -61,11 +61,102 @@ static func fill(host: Variant, view: Dictionary) -> void:
 			host.add_setup_confirm()
 		return
 	host.standard_controls(view)
+	if str(view.get("phase", "")) == "reinforcement":
+		fill_arrival_controls(host, view)
+	fill_air_box_controls(host, view)
 	if str(view.get("phase", "")) == "movement" and str(view.get("actor", "")) == "soviet":
 		fill_partisan_controls(host, view)
 		fill_front_barrage_controls(host, view)
 		fill_front_rail_controls(host, view)
 	fill_kampfgruppe_controls(host, view)
+
+
+## OCS 13.6：剧本到达表单位在本方增援阶段落到剧本指定渠道的合法格（如 “Any detrainable hex”）。
+static func fill_arrival_controls(host: Variant, view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var raw: Variant = options.get("arrivals", {})
+	if not (raw is Dictionary):
+		return
+	var entries: Array = (raw as Dictionary).get("entries", []) if (raw as Dictionary).get("entries") is Array else []
+	for raw_entry: Variant in entries:
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var row: HBoxContainer = host.add_row("到达  %s · %s" % [str(entry.get("ref", "")),
+			str(entry.get("channel", ""))])
+		var spots: Array = entry.get("hexes", []) if entry.get("hexes") is Array else []
+		if spots.is_empty():
+			continue
+		var labels: Array = []
+		for raw_hex: Variant in spots:
+			labels.append(str(raw_hex))
+		var pick: OptionButton = host.add_options(row, labels)
+		host.add_button(row, "到达", func() -> void:
+			if pick.selected < 0 or pick.selected >= spots.size():
+				return
+			host.send_action({"type": "tfb-arrival-place", "ref": str(entry.get("ref", "")),
+				"hex": str(spots[pick.selected])}))
+
+
+## 剧本 4 图外空军基地：飞机整备阶段免费整备盒内非激活飞机；移动阶段在盒与地图本方基地间转场（§14.11）。
+static func fill_air_box_controls(host: Variant, view: Dictionary) -> void:
+	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
+	var raw: Variant = options.get("airBox", {})
+	if not (raw is Dictionary):
+		return
+	var info: Dictionary = raw
+	var phase := str(info.get("phase", ""))
+	if phase == "aircraft-refit":
+		var ready := int(info.get("refitReady", 0))
+		if ready <= 0:
+			return
+		var refit_row: HBoxContainer = host.add_row("图外空军基地（免费整备，不限容量）")
+		host.add_button(refit_row, "整备全部 %d 架" % ready, func() -> void:
+			host.send_action({"type": "tfb-air-refit-box"}))
+		return
+	if phase != "movement":
+		return
+	var bases: Array = info.get("mapBases", []) if info.get("mapBases") is Array else []
+	var active_box: Array = _active_planes(info.get("boxPlanes", []))
+	if not active_box.is_empty() and not bases.is_empty():
+		var out_row: HBoxContainer = host.add_row("图外空军基地 → 地图基地")
+		var out_pick: OptionButton = host.add_options(out_row, _plane_labels(active_box))
+		var base_pick: OptionButton = host.add_options(out_row, bases)
+		host.add_button(out_row, "转场", func() -> void:
+			if out_pick.selected < 0 or out_pick.selected >= active_box.size():
+				return
+			if base_pick.selected < 0 or base_pick.selected >= bases.size():
+				return
+			host.send_action({"type": "tfb-air-transfer",
+				"aircraftId": str((active_box[out_pick.selected] as Dictionary).get("id", "")),
+				"hex": str(bases[base_pick.selected])}))
+	var active_map: Array = _active_planes(info.get("mapPlanes", []))
+	if not active_map.is_empty():
+		var in_row: HBoxContainer = host.add_row("地图基地 → 图外空军基地")
+		var in_pick: OptionButton = host.add_options(in_row, _plane_labels(active_map))
+		host.add_button(in_row, "转场", func() -> void:
+			if in_pick.selected < 0 or in_pick.selected >= active_map.size():
+				return
+			host.send_action({"type": "tfb-air-transfer",
+				"aircraftId": str((active_map[in_pick.selected] as Dictionary).get("id", "")),
+				"direction": "to-box"}))
+
+
+static func _active_planes(raw: Variant) -> Array:
+	var out: Array = []
+	if raw is Array:
+		for item: Variant in (raw as Array):
+			if item is Dictionary and (item as Dictionary).get("active", false) == true:
+				out.append(item)
+	return out
+
+
+static func _plane_labels(planes: Array) -> Array:
+	var out: Array = []
+	for raw: Variant in planes:
+		if raw is Dictionary:
+			out.append(str((raw as Dictionary).get("label", "")))
+	return out
 
 
 ## TFB §3.4：方面军炮兵弹幕标记放置、无补给弹幕与回收。
@@ -137,17 +228,30 @@ static func fill_front_barrage_controls(host: Variant, view: Dictionary) -> void
 
 
 ## TFB §3.3d-A：整编方面军 HQ 铁路移动（5 RE 经复线/运输破坏调整，可带同格补给）。
+## 多面军剧本（03）的投影给出 entries，每个整编方面军各占一行。
 static func fill_front_rail_controls(host: Variant, view: Dictionary) -> void:
 	var options: Dictionary = view.get("standardOptions", {}) if view.get("standardOptions") is Dictionary else {}
 	var raw: Variant = options.get("frontRail", {})
 	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
 		return
 	var data: Dictionary = raw
+	var raw_entries: Variant = data.get("entries", [])
+	var entries: Array = raw_entries if raw_entries is Array and not (raw_entries as Array).is_empty() else [data]
+	var cap := float(data.get("railCapRemaining", -1.0))
+	for raw_entry: Variant in entries:
+		if not raw_entry is Dictionary:
+			continue
+		_front_rail_row(host, raw_entry, cap)
+
+
+static func _front_rail_row(host: Variant, data: Dictionary, cap: float) -> void:
 	var destinations: Array = data.get("destinations", []) if data.get("destinations") is Array else []
 	if destinations.is_empty():
 		return
-	var cap := float(data.get("railCapRemaining", -1.0))
+	var head := str(data.get("from", ""))
 	var status := "方面军铁路移动" if cap < 0.0 else "方面军铁路移动 · 余 %.1f RE" % cap
+	if head != "":
+		status += " · %s" % head
 	var row: HBoxContainer = host.add_row(status)
 	var labels: Array = []
 	for raw_dest: Variant in destinations:
@@ -402,8 +506,9 @@ static func _friendly_airbases(scenario_id: String, side: String) -> Array:
 		return []
 	var features: Dictionary = (document as Dictionary).get("features", {}) \
 		if (document as Dictionary).get("features") is Dictionary else {}
-	var keys: Array = ["%s_level2_air_bases" % side, "%s_level1_air_bases" % side] \
-		if side == "axis" else ["level2_air_bases", "level1_air_bases"]
+	var keys: Array = ["%s_level3_air_bases" % side, "%s_level2_air_bases" % side,
+		"%s_level1_air_bases" % side] \
+		if side == "axis" else ["level3_air_bases", "level2_air_bases", "level1_air_bases"]
 	var out: Array = []
 	for key: String in keys:
 		var rows: Variant = features.get(key, [])
@@ -433,6 +538,12 @@ static func _scenario_hexes(scenario_id: String) -> Array:
 	if not config.ok:
 		return rows
 	var bounds: Dictionary = config.value.document.get("bounds", {})
+	## 03 勘误：边界外仍可玩的格（B8.15/B10.15/B20.15 等）与越界印刷补给源列入 runtime.extraPlayableHexes。
+	var extra := {}
+	var raw_extra: Variant = config.value.document.get("extraPlayableHexes", [])
+	if raw_extra is Array:
+		for item: Variant in (raw_extra as Array):
+			extra[str(item)] = true
 	var map_loaded := JsonFile.read(ROOT + "data/map.json")
 	if not map_loaded.ok:
 		return rows
@@ -442,10 +553,11 @@ static func _scenario_hexes(scenario_id: String) -> Array:
 		var cell: Dictionary = raw
 		if cell.get("on_map", false) != true or str(cell.get("panel", "")) != str(bounds.get("panel", "")):
 			continue
-		if int(cell.get("col", 0)) < int(bounds.get("minCol", 0)) \
-				or int(cell.get("col", 0)) > int(bounds.get("maxCol", 0)) \
-				or int(cell.get("row", 0)) < int(bounds.get("minRow", 0)) \
-				or int(cell.get("row", 0)) > int(bounds.get("maxRow", 0)):
+		var in_bounds := int(cell.get("col", 0)) >= int(bounds.get("minCol", 0)) \
+			and int(cell.get("col", 0)) <= int(bounds.get("maxCol", 0)) \
+			and int(cell.get("row", 0)) >= int(bounds.get("minRow", 0)) \
+			and int(cell.get("row", 0)) <= int(bounds.get("maxRow", 0))
+		if not in_bounds and not extra.has(str(cell.get("hex_id", ""))):
 			continue
 		var center: Variant = cell.get("center_px", [0, 0])
 		if not center is Array or (center as Array).size() < 2:

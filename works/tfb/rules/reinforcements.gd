@@ -58,3 +58,12 @@ static func stavka(facts: Dictionary, calendar: Dictionary) -> Dictionary:
 			or date < str(calendar.from) or date >= str(calendar.withdraw) or facts.get("alreadyRequested") == true:
 		return Result.failure("tfb:stavka-window", "最高统帅部储备只能在指定日历窗口内每回合申请一次")
 	return Result.success({"sovietVP": -1, "withdraw": calendar.withdraw})
+
+
+## 剧本到达表渠道（如 04 的 “Any detrainable hex”）。OCS 13.6b：可在敌方 ZOC 到达，但不得落在敌方战斗单位所在格。
+## facts：inPlay（剧本范围内）、detrainable（城市格或方面军 HQ 所在格）、enemyCombat（该格有敌方战斗单位）。
+static func arrival_hex_allowed(channel: String, facts: Dictionary) -> bool:
+	if channel.strip_edges().to_lower() != "any detrainable hex":
+		return false
+	return facts.get("inPlay") == true and facts.get("detrainable") == true \
+		and facts.get("enemyCombat") != true

@@ -12,6 +12,7 @@ const CrimeaOpening := preload("res://works/crimea/runtime/opening.gd")
 const JanuaryCampaign := preload("res://works/linked-campaigns/runtime/january_campaign.gd")
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
+const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -25,6 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea(crimea.value, expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
+	_crimea_06_arrivals(crimea.value, expect)
 	_air_missions(tfb.value.compiled, "tfb", expect)
 	_air_missions(crimea.value.compiled, "crimea", expect)
 	expect.call(not Setup.prepare("tfb-crimea", "january", 0).ok, "未经规则支持的联动拒绝装配")
@@ -147,8 +149,8 @@ static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:
 		blocks += (od.arrivalsByDate[raw_date] as Array).size()
 	var setup: Dictionary = od.setup
 	expect.call(setup.units.size() == 1068 and setup.air.size() == 120 and setup.markers.size() == 257
-		and od.transfers.size() == 7 and blocks == 146 and od.turnDates.size() == 27,
-		"1 月合并初设 1,068 地面 / 120 飞机 / 146 增援块 / 7 转隶 / 27 回合齐备")
+		and od.transfers.size() == 7 and blocks == 141 and od.turnDates.size() == 27,
+		"1 月合并初设 1,068 地面 / 120 飞机 / 141 增援块 / 7 转隶 / 27 回合齐备")
 	var placed := 0
 	for raw_unit: Variant in setup.units:
 		var unit: Dictionary = raw_unit
@@ -796,3 +798,437 @@ static func _cross_rail(board: Dictionary, source: String, target: String) -> Ar
 		if Rules.is_crossing(board, b, a, source, target):
 			return [b, a]
 	return []
+
+
+## 06 增援到达：印刷 channel 只判落盘类别，格号由玩家给；撤离块按同 ref 在场单位撤除。
+static func _crimea_06_arrivals(state: Dictionary, expect: Callable) -> void:
+	var built := JanuaryCampaign.build(state)
+	expect.call(built.ok, "06 到达用例可由 1 月联动设置装配")
+	if not built.ok:
+		return
+	var game: Dictionary = built.value
+	var blocks := JanuaryCampaign.arrival_blocks(game)
+	var hq_blocks := 0
+	var withdraw_blocks := 0
+	for raw: Variant in blocks:
+		var block: Dictionary = raw
+		if str(block.get("placement", "")) == "hq":
+			hq_blocks += 1
+		elif str(block.get("placement", "")) == "withdraw":
+			withdraw_blocks += 1
+	expect.call(blocks.size() == 8 and hq_blocks == 3 and withdraw_blocks == 5,
+		"06 首回合苏方待办到达块为 8 块（3 个前线 HQ 到场 + 5 个撤离）")
+	expect.call(Arrivals.placement_of("Any Front HQ") == "hq"
+		and Arrivals.placement_of("add to dead pile") == "deadpile"
+		and Arrivals.placement_of("rvgk 1 or 2") == "rvgk"
+		and Arrivals.placement_of("any army or army group hq (Hungarian units on maps A/B)") == "hq"
+		and Arrivals.placement_of("Lviv or within 10 hexes of Lviv, western map edge (optional rule 4.1)") == "optional",
+		"06 印刷 channel 大小写无关地映射到落盘类别")
+	expect.call(Arrivals.refusal("variable") != null and Arrivals.refusal("optional") != null
+		and Arrivals.refusal(Arrivals.placement_of("unknown channel")) != null and Arrivals.refusal("hq") == null,
+		"06 未登记/需裁决/可选规则的 channel 明确拒绝，已登记 channel 放行")
+	expect.call(Arrivals.airbase_capacity(2) == 6 and Arrivals.airbase_capacity(0) == 4
+		and Arrivals.is_resource("Supply Point") and Arrivals.is_resource("Truck Points"),
+		"06 空军基地容量按 §14.2a 等级 +4，补给/运输点识别为资源条目")
+	expect.call(Arrivals.hq_level("Sov HQ 4th Ukr Front") == "front"
+		and Arrivals.hq_level("Ge HQ AGS") == "army-group"
+		and Arrivals.hq_level("Ge HQ 1 Pz Army") == "army"
+		and Arrivals.hq_level("Ge HQ 52 Corps") == ""
+		and Arrivals.hq_site_ok("soviet", "front") and not Arrivals.hq_site_ok("soviet", "army")
+		and Arrivals.hq_site_ok("axis", "army") and Arrivals.hq_site_ok("axis", "army-group")
+		and not Arrivals.hq_site_ok("axis", "")
+		and Arrivals.panels_of("any army or army group hq (Hungarian units on maps A/B)") == ["A", "B"]
+		and Arrivals.panels_of("any front hq").is_empty()
+		and Arrivals.entry_kind({"category": "air"}) == "air"
+		and Arrivals.entry_kind({"category": "special"}) == "marker"
+		and Arrivals.entry_kind({"category": "land"}) == "ground"
+		and Arrivals.quantity({"qty": "1"}) == 1 and Arrivals.quantity({"qty": "2"}) == 2,
+		"06 HQ 级别按算子名判（方面军/集团军/集团军群，军级 HQ 不合格），并登记 A/B 图限定、条目类别与数字字符串 qty")
+	# 按 hq_site_ok 分出「合格 HQ 格」与「有 HQ 但不合格格」（苏军集团军级 / 轴心军级），不再只找任意含 HQ 的格。
+	var hq_sites := {"soviet": {}, "axis": {}}
+	for raw: Variant in (game.units as Dictionary).values():
+		var unit: Dictionary = raw
+		var hex := str(unit.get("hex", ""))
+		var ref := str(unit.get("ref", ""))
+		var side := str(unit.get("side", ""))
+		if hex == "" or not ref.contains("HQ") or not (side in ["soviet", "axis"]):
+			continue
+		var table: Dictionary = hq_sites[side]
+		if not table.has(hex):
+			table[hex] = false
+		if Arrivals.hq_site_ok(side, Arrivals.hq_level(ref)):
+			table[hex] = true
+	var hq_hex := ""
+	var axis_hq_hex := ""
+	var bad_sov_hq_hex := ""
+	var bad_axis_hq_hex := ""
+	var axis_hq_ab_hex := ""
+	var axis_hq_non_ab_hex := ""
+	for hex: String in (hq_sites["soviet"] as Dictionary):
+		if bool(hq_sites["soviet"][hex]) and hq_hex == "":
+			hq_hex = hex
+		elif not bool(hq_sites["soviet"][hex]) and bad_sov_hq_hex == "":
+			bad_sov_hq_hex = hex
+	for hex: String in (hq_sites["axis"] as Dictionary):
+		var qualifies := bool(hq_sites["axis"][hex])
+		if qualifies and axis_hq_hex == "":
+			axis_hq_hex = hex
+		elif not qualifies and bad_axis_hq_hex == "":
+			bad_axis_hq_hex = hex
+		if qualifies and Arrivals.hex_in_panels(state.board, hex, ["A", "B"]) and axis_hq_ab_hex == "":
+			axis_hq_ab_hex = hex
+		if qualifies and not Arrivals.hex_in_panels(state.board, hex, ["A", "B"]) and axis_hq_non_ab_hex == "":
+			axis_hq_non_ab_hex = hex
+	expect.call(hq_hex != "" and axis_hq_hex != "" and hq_hex != axis_hq_hex
+		and bad_sov_hq_hex != "" and bad_axis_hq_hex != "" and axis_hq_ab_hex != "" and axis_hq_non_ab_hex != "",
+		"06 盘面上有苏军方面军级/轴心集团军级 HQ 格，也有不合格的集团军级/军级 HQ 格与 A/B 图内外的集团军级格")
+	var first_hq: Dictionary = {}
+	for raw: Variant in blocks:
+		if str((raw as Dictionary).get("placement", "")) == "hq":
+			first_hq = raw
+			break
+	if not first_hq.is_empty():
+		var hq_key := str(first_hq.key)
+		var wrong_side := JanuaryCampaign.settle_arrivals(game, hq_key, {"hex": axis_hq_hex})
+		expect.call(not wrong_side.ok and wrong_side.errorCode == "link:06-arrival-hq",
+			"06 苏方到达块落到轴心 HQ 格被拒（须本方方面军级 HQ）")
+		var army_attempt := JanuaryCampaign.settle_arrivals(game, hq_key, {"hex": bad_sov_hq_hex})
+		expect.call(not army_attempt.ok and army_attempt.errorCode == "link:06-arrival-hq",
+			"06 any front hq 只认苏军方面军级 HQ 格，集团军级 HQ 格被拒")
+		var no_hex := JanuaryCampaign.settle_arrivals(game, hq_key, {})
+		expect.call(not no_hex.ok and no_hex.errorCode == "link:06-arrival-hex",
+			"06 需要落点格的到达块不给格号被拒")
+		var settled := JanuaryCampaign.settle_arrivals(game, hq_key, {"hex": hq_hex})
+		expect.call(settled.ok, "06 前线 HQ 到达块可在本方方面军级 HQ 格结算")
+		if settled.ok:
+			var placed := 0
+			for raw: Variant in (settled.value.placed as Array):
+				var id := str((raw as Dictionary).get("id", ""))
+				var unit: Dictionary = (game.units as Dictionary).get(id, {})
+				if str(unit.get("hex", "")) == hq_hex and str(unit.get("source", "")) == "link:06-arrival":
+					placed += 1
+			var total := (settled.value.placed as Array).size() + (settled.value.skipped as Array).size()
+			expect.call(placed == (settled.value.placed as Array).size()
+				and total == (first_hq.entries as Array).size(),
+				"06 到场单位全部落在所给 HQ 格，已在场条目按合并初设吸收跳过")
+			var repeat := JanuaryCampaign.settle_arrivals(game, hq_key, {"hex": hq_hex})
+			expect.call(not repeat.ok and repeat.errorCode == "link:06-arrival-stale",
+				"06 同一到达块不可重复结算")
+	var withdraw_blocks_settled := 0
+	var withdraw_skipped := 0
+	for raw: Variant in blocks:
+		if str((raw as Dictionary).get("placement", "")) != "withdraw":
+			continue
+		var key := str((raw as Dictionary).get("key", ""))
+		var result := JanuaryCampaign.settle_arrivals(game, key)
+		if result.ok:
+			withdraw_blocks_settled += 1
+			withdraw_skipped += (result.value.skipped as Array).size()
+	expect.call(withdraw_blocks_settled == 5 and withdraw_skipped == 11,
+		"06 首回合 5 个撤离块所列 11 枚均不在合并初设盘面，结算为无操作并逐条留痕")
+	var live_ref := ""
+	for raw: Variant in (game.units as Dictionary).values():
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) == "soviet" and str(unit.get("hex", "")) != "":
+			live_ref = str(unit.get("ref", ""))
+			break
+	var injected: Array = (game.arrivalsByDate as Dictionary).get(str(game.date), [])
+	var injected_index := injected.size()
+	injected.append({"date": str(game.date), "side": "soviet", "channel": "withdraw", "phase": "reinforce",
+		"entries": [{"ref": live_ref, "note": "撤离机制用例注入"}]})
+	var injected_key := Arrivals.block_key(injected[injected_index], injected_index)
+	var injected_result := JanuaryCampaign.settle_arrivals(game, injected_key)
+	expect.call(live_ref != "" and injected_result.ok
+		and (injected_result.value.withdrawn as Array).size() == 1
+		and (game.withdrawn as Array).size() == 1,
+		"06 撤离块对在场单位执行撤除并记入撤离台账")
+	var still_on_map := 0
+	for raw: Variant in (game.withdrawn as Array):
+		var id := str((raw as Dictionary).get("id", ""))
+		if str((game.units as Dictionary).get(id, {}).get("hex", "")) != "":
+			still_on_map += 1
+	expect.call(still_on_map == 0, "06 撤离后的单位不再占据任何格")
+	game["date"] = "1944-02-12"
+	game["activeSide"] = "soviet"
+	var feb := JanuaryCampaign.arrival_blocks(game)
+	var has_rvgk := false
+	var has_dead := false
+	for raw: Variant in feb:
+		var placement := str((raw as Dictionary).get("placement", ""))
+		has_rvgk = has_rvgk or placement == "rvgk"
+		has_dead = has_dead or placement == "deadpile"
+	expect.call(has_rvgk and has_dead, "06 1944-02-12 苏方同日有 RVGK 到达块与进死亡堆块")
+	var pool_before := (game.arrivalPool as Array).size()
+	var dead_before := (game.deadPile as Array).size()
+	for raw: Variant in feb:
+		var block: Dictionary = raw
+		if str(block.placement) == "rvgk":
+			var missing_box := JanuaryCampaign.settle_arrivals(game, str(block.key), {})
+			expect.call(not missing_box.ok and missing_box.errorCode == "link:06-arrival-box",
+				"06 RVGK 到达块不给盒号被拒")
+			var box_result := JanuaryCampaign.settle_arrivals(game, str(block.key), {"box": "RVGK-1"})
+			expect.call(box_result.ok
+				and (game.arrivalPool as Array).size() == pool_before + (block.entries as Array).size()
+				and (box_result.value.pooled as Array).size() == (block.entries as Array).size(),
+				"06 RVGK 到达块按指定盒逐条登记为离图待入场单位（不重复、不落盘）")
+			var repeat_box := JanuaryCampaign.settle_arrivals(game, str(block.key), {"box": "RVGK-2"})
+			expect.call(not repeat_box.ok and repeat_box.errorCode == "link:06-arrival-stale",
+				"06 RVGK 到达块不得重复落盒")
+		elif str(block.placement) == "deadpile":
+			var dead_result := JanuaryCampaign.settle_arrivals(game, str(block.key))
+			expect.call(dead_result.ok and (game.deadPile as Array).size() > dead_before,
+				"06 进死亡堆块直接落入死亡堆而不上盘")
+	game["date"] = "1944-03-05"
+	game["activeSide"] = "axis"
+	var variable_blocks := JanuaryCampaign.arrival_blocks(game)
+	var variable_refused := false
+	for raw: Variant in variable_blocks:
+		var result := JanuaryCampaign.settle_arrivals(game, str((raw as Dictionary).get("key", "")))
+		if not result.ok and result.errorCode == "link:06-arrival-variable":
+			variable_refused = true
+	expect.call(variable_refused, "06 variable 到达块在剧本裁决前拒绝落盘")
+	game["date"] = "1944-04-12"
+	game["activeSide"] = "axis"
+	var optional_refused := false
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		var result := JanuaryCampaign.settle_arrivals(game, str((raw as Dictionary).get("key", "")), {"hex": axis_hq_hex})
+		if not result.ok and result.errorCode == "link:06-arrival-optional":
+			optional_refused = true
+	expect.call(optional_refused, "06 可选规则 4.1 的到达块在未启用选项时拒绝落盘")
+	game["date"] = "1944-03-29"
+	game["activeSide"] = "axis"
+	var axis_base := ""
+	var best_used := 99
+	for base_hex: Variant in (game.airBases as Dictionary).keys():
+		var base: Dictionary = (game.airBases as Dictionary)[base_hex]
+		if str(base.get("side", "")) != "axis":
+			continue
+		var used := 0
+		for raw: Variant in (game.aircraft as Dictionary).values():
+			if str((raw as Dictionary).get("hex", "")) == str(base_hex):
+				used += 1
+		if used < best_used and used < Arrivals.airbase_capacity(int(base.get("level", 0))):
+			best_used = used
+			axis_base = str(base_hex)
+	var air_before := (game.aircraft as Dictionary).size()
+	var air_settled := false
+	var air_ref := ""
+	var air_unit_id := ""
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		var block: Dictionary = raw
+		if str(block.placement) != "airbase":
+			continue
+		var air_result := JanuaryCampaign.settle_arrivals(game, str(block.key), {"hex": axis_base})
+		air_settled = air_result.ok and (game.aircraft as Dictionary).size() == air_before + 1
+		if not (block.entries as Array).is_empty():
+			air_ref = str((block.entries[0] as Dictionary).get("ref", ""))
+			air_unit_id = str((block.entries[0] as Dictionary).get("unitId", ""))
+	expect.call(axis_base != "" and air_settled and air_ref != "",
+		"06 任一空军基地到达块把飞机落到本方基地并计入活跃机数")
+	var air_blocks: Array = (game.arrivalsByDate as Dictionary).get(str(game.date), [])
+	var air_index := air_blocks.size()
+	air_blocks.append({"date": str(game.date), "side": "axis", "channel": "any airbase", "phase": "reinforce",
+		"entries": [{"ref": air_ref, "unitId": air_unit_id, "note": "异日同 ref 用例注入"}]})
+	var second_batch := JanuaryCampaign.settle_arrivals(game, Arrivals.block_key(air_blocks[air_index], air_index),
+		{"hex": axis_base})
+	expect.call(second_batch.ok and (second_batch.value.placed as Array).size() == 1
+		and (second_batch.value.skipped as Array).is_empty()
+		and (game.aircraft as Dictionary).size() == air_before + 2,
+		"06 异日同 ref 飞机再次到达按独立架次落盘（不再按已在场跳过）")
+	game["date"] = "1944-01-29"
+	game["activeSide"] = "axis"
+	var sevastopol_result: Dictionary = {}
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		if str((raw as Dictionary).get("placement", "")) == "sevastopol":
+			var target := Map.to_world(state.board, "crimea", str(Sword.SEVASTOPOL_HEXES[0]))
+			sevastopol_result = JanuaryCampaign.settle_arrivals(game, str((raw as Dictionary).get("key", "")), {"hex": target})
+	expect.call(sevastopol_result.get("errorCode", "") == "link:06-arrival-sevastopol-control",
+		"06 塞瓦斯托波尔到达须落在本方控制的 F10.03/F10.04，苏控时轴心到达被拒")
+	# ---- 1944-04-01 轴心 any army or army group hq：军级 HQ 格被拒，集团军级 HQ 格可结算 ----
+	game["date"] = "1944-04-01"
+	game["activeSide"] = "axis"
+	var axis_army_block: Dictionary = {}
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		if str((raw as Dictionary).get("placement", "")) == "hq":
+			axis_army_block = raw
+			break
+	var axis_corps_attempt := JanuaryCampaign.settle_arrivals(game, str(axis_army_block.get("key", "")),
+		{"hex": bad_axis_hq_hex})
+	expect.call(not axis_army_block.is_empty() and not axis_corps_attempt.ok
+		and axis_corps_attempt.errorCode == "link:06-arrival-hq",
+		"06 any army or army group hq 只认轴心集团军/集团军群级 HQ 格，军级 HQ 格被拒")
+	var axis_army_settled := JanuaryCampaign.settle_arrivals(game, str(axis_army_block.get("key", "")),
+		{"hex": axis_hq_hex})
+	expect.call(axis_army_settled.ok, "06 轴心到达块可在本方集团军级 HQ 格结算")
+	# ---- 1944-04-08 Hungarian maps A/B 变体：限 A/B 图上的集团军级 HQ 格 ----
+	game["date"] = "1944-04-08"
+	game["activeSide"] = "axis"
+	var hun_block: Dictionary = {}
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		if str((raw as Dictionary).get("placement", "")) == "hq":
+			hun_block = raw
+			break
+	expect.call(not hun_block.is_empty() and (hun_block.get("panels", []) as Array) == ["A", "B"],
+		"06 Hungarian maps A/B 变体的到达块带 A/B 图限定")
+	var hun_off_panel := JanuaryCampaign.settle_arrivals(game, str(hun_block.get("key", "")),
+		{"hex": axis_hq_non_ab_hex})
+	expect.call(not hun_off_panel.ok and hun_off_panel.errorCode == "link:06-arrival-panel",
+		"06 Hungarian maps A/B 变体落到非 A/B 图的集团军级 HQ 格被拒")
+	var hun_on_panel := JanuaryCampaign.settle_arrivals(game, str(hun_block.get("key", "")),
+		{"hex": axis_hq_ab_hex})
+	expect.call(hun_on_panel.ok, "06 Hungarian maps A/B 变体可在 A/B 图上的集团军级 HQ 格结算")
+	# ---- 空置苏军 2 级空军基地（供飞机/标记条目落盘）----
+	var sov_base := ""
+	for base_hex: Variant in (game.airBases as Dictionary).keys():
+		var base: Dictionary = (game.airBases as Dictionary)[base_hex]
+		if str(base.get("side", "")) != "soviet" or int(base.get("level", 0)) < 2:
+			continue
+		var used := 0
+		for raw: Variant in (game.aircraft as Dictionary).values():
+			if str((raw as Dictionary).get("hex", "")) == str(base_hex):
+				used += 1
+		if used == 0:
+			sov_base = str(base_hex)
+			break
+	expect.call(sov_base != "", "06 可找到空置的苏军 2 级空军基地作为飞机到达落点")
+	# ---- 1944-02-05：any front hq 通道里的飞机条目（Sov IL.4 Naval Torp）按 §3.1b 落空军基地 ----
+	game["date"] = "1944-02-05"
+	game["activeSide"] = "soviet"
+	var il4_block: Dictionary = {}
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		for e: Variant in (raw as Dictionary).entries:
+			if str((e as Dictionary).get("ref", "")) == "Sov IL.4 Naval Torp":
+				il4_block = raw
+	var il4_entry: Dictionary = (il4_block["entries"] as Array)[0] if not il4_block.is_empty() else {}
+	var il4_units_before := (game.units as Dictionary).size()
+	var il4_air_before := (game.aircraft as Dictionary).size()
+	var il4_at_hq := JanuaryCampaign.settle_arrivals(game, str(il4_block.get("key", "")), {"hex": hq_hex})
+	expect.call(str(il4_entry.get("kind", "")) == "air" and not il4_at_hq.ok
+		and il4_at_hq.errorCode == "link:06-arrival-airbase",
+		"06 2/5 的 IL.4 是 any front hq 通道里的飞机条目，给 HQ 格被拒（须落本方空军基地）")
+	var il4_settled := JanuaryCampaign.settle_arrivals(game, str(il4_block.get("key", "")), {"hex": sov_base})
+	var il4_in_air := 0
+	for raw: Variant in (game.aircraft as Dictionary).values():
+		var piece: Dictionary = raw
+		if str(piece.get("ref", "")) == "Sov IL.4 Naval Torp" and str(piece.get("hex", "")) == sov_base:
+			il4_in_air += 1
+	expect.call(il4_settled.ok and il4_in_air == 1
+		and (game.units as Dictionary).size() == il4_units_before
+		and (game.aircraft as Dictionary).size() == il4_air_before + 1,
+		"06 2/5 IL.4 给本方空军基地格后落 aircraft（不进地面 units）")
+	# ---- 2/8 与 3/5 的 Sov Li.2：同 ref 不同日期的两批飞机都必须到场 ----
+	var li2_batches := 0
+	for li_date: String in ["1944-02-08", "1944-03-05"]:
+		game["date"] = li_date
+		game["activeSide"] = "soviet"
+		var li_block: Dictionary = {}
+		for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+			for e: Variant in (raw as Dictionary).entries:
+				if str((e as Dictionary).get("ref", "")) == "Sov Li.2":
+					li_block = raw
+		var li_settled := JanuaryCampaign.settle_arrivals(game, str(li_block.get("key", "")), {"hex": sov_base})
+		if li_settled.ok and (li_settled.value.placed as Array).size() == 1 \
+				and (li_settled.value.skipped as Array).is_empty():
+			li2_batches += 1
+	var li2_in_air := 0
+	for raw: Variant in (game.aircraft as Dictionary).values():
+		if str((raw as Dictionary).get("ref", "")) == "Sov Li.2" and str((raw as Dictionary).get("hex", "")) == sov_base:
+			li2_in_air += 1
+	expect.call(li2_batches == 2 and li2_in_air == 2,
+		"06 2/8 与 3/5 两批 Sov Li.2 均按独立架次落 aircraft（同 ref 不跳过）")
+	# ---- 2/19 与 3/22 的 Sov Yak.9：any airbase 两批都要落盘 ----
+	var yak_batches := 0
+	for yak_date: String in ["1944-02-19", "1944-03-22"]:
+		game["date"] = yak_date
+		game["activeSide"] = "soviet"
+		var yak_block: Dictionary = {}
+		for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+			for e: Variant in (raw as Dictionary).entries:
+				if str((e as Dictionary).get("ref", "")) == "Sov Yak.9":
+					yak_block = raw
+		var yak_settled := JanuaryCampaign.settle_arrivals(game, str(yak_block.get("key", "")), {"hex": sov_base})
+		if yak_settled.ok and (yak_settled.value.placed as Array).size() == 1 \
+				and (yak_settled.value.skipped as Array).is_empty():
+			yak_batches += 1
+	var yak_in_air := 0
+	for raw: Variant in (game.aircraft as Dictionary).values():
+		if str((raw as Dictionary).get("ref", "")) == "Sov Yak.9" and str((raw as Dictionary).get("hex", "")) == sov_base:
+			yak_in_air += 1
+	expect.call(yak_batches == 2 and yak_in_air == 2,
+		"06 2/19 与 3/22 的 Sov Yak.9 两批 any airbase 各自落盘（同 ref 已在场不跳过）")
+	# ---- 1944-04-01：8th Air Army 是第三冬苏军 OOA 的撤编（withdraw），不是 any airbase 到达 ----
+	game["date"] = "1944-04-01"
+	game["activeSide"] = "soviet"
+	var marker_block: Dictionary = {}
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		for e: Variant in (raw as Dictionary).entries:
+			if str((e as Dictionary).get("ref", "")) == "8th Air Army HQ Marker":
+				marker_block = raw
+	var eight_kinds := {}
+	for raw: Variant in (marker_block.get("entries", []) as Array):
+		var eight_entry: Dictionary = raw
+		var eight_kind := str(eight_entry.get("kind", ""))
+		eight_kinds[eight_kind] = int(eight_kinds.get(eight_kind, 0)) + 1
+	var markers_before := (game.markers as Array).size()
+	var marker_air_before := (game.aircraft as Dictionary).size()
+	var marker_units_before := (game.units as Dictionary).size()
+	var pool_before_8aa := (game.airPool as Array).size()
+	var marker_on_map_before := 0
+	for raw: Variant in (game.markers as Array):
+		var eight_tile: Dictionary = raw
+		if str(eight_tile.get("ref", "")) == "8th Air Army HQ Marker" \
+				and str(eight_tile.get("hex", "")) != "":
+			marker_on_map_before += 1
+	var withdrawn_before := (game.withdrawn as Array).size()
+	var marker_settled := JanuaryCampaign.settle_arrivals(game, str(marker_block.get("key", "")))
+	var marker_on_map_after := 0
+	for raw: Variant in (game.markers as Array):
+		var kept_tile: Dictionary = raw
+		if str(kept_tile.get("ref", "")) == "8th Air Army HQ Marker" \
+				and str(kept_tile.get("hex", "")) != "":
+			marker_on_map_after += 1
+	var pool_8aa_after := 0
+	for raw: Variant in (game.airPool as Array):
+		if str((raw as Dictionary).get("ref", "")).ends_with("8th Air Army"):
+			pool_8aa_after += 1
+	var marker_withdrawn := (marker_settled.value.withdrawn as Array).size() if marker_settled.ok else -1
+	var marker_skipped := (marker_settled.value.skipped as Array).size() if marker_settled.ok else -1
+	expect.call(str(marker_block.get("channel", "")) == "withdraw"
+		and str(marker_block.get("placement", "")) == "withdraw"
+		and (marker_block.get("entries", []) as Array).size() == 14
+		and int(eight_kinds.get("marker", 0)) == 1 and int(eight_kinds.get("air", 0)) == 13,
+		"06 1944-04-01 的 8th Air Army 块为 withdraw（14 条：marker 1 + 飞机 13），不再是 any airbase 到达")
+	expect.call(marker_on_map_before == 1 and marker_settled.ok and marker_withdrawn == 12
+		and marker_skipped == 8 and marker_on_map_after == 0
+		and (game.markers as Array).size() == markers_before - 1 and pool_8aa_after == 0
+		and (game.airPool as Array).size() == pool_before_8aa - 11
+		and (game.aircraft as Dictionary).size() == marker_air_before
+		and (game.units as Dictionary).size() == marker_units_before
+		and (game.withdrawn as Array).size() == withdrawn_before + 12,
+		"06 1944-04-01 撤编撤掉盘面 8th Air Army HQ Marker 与 airPool 中 11 架 8th Air Army 飞机，不动 aircraft/units；同 ref 余下 8 条（含死堆 2 架 IL.2）记 not-in-play")
+	# ---- §14.2a 容量：sov_base 已驻 5 架（IL.4 + 2 Li.2 + 2 Yak.9），合成注入 6 架 IL.2 的 any airbase 块超容量被拒 ----
+	var il2_unit_id := ""
+	for raw_id: Variant in (game.openingUnitDefinitions as Dictionary).keys():
+		var il2_definition: Dictionary = game.openingUnitDefinitions[raw_id]
+		if str(il2_definition.get("name", "")) == "Sov IL.2 8th Air Army":
+			il2_unit_id = str(raw_id)
+			break
+	var il2_blocks: Array = (game.arrivalsByDate as Dictionary).get("1944-04-01", [])
+	var il2_index := il2_blocks.size()
+	var il2_entries: Array = []
+	for n in 6:
+		il2_entries.append({"ref": "Sov IL.2 8th Air Army", "unitId": il2_unit_id, "note": "容量用例合成注入"})
+	il2_blocks.append({"turn": 20, "phase": "reinforce", "side": "soviet", "channel": "any airbase",
+		"date": "1944-04-01", "raw_date": "Apr 1, 1944", "entries": il2_entries, "source_db": "ttw"})
+	var il2_key := Arrivals.block_key(il2_blocks[il2_index], il2_index)
+	var il2_count := 0
+	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
+		if str((raw as Dictionary).get("key", "")) != il2_key:
+			continue
+		for e: Variant in (raw as Dictionary).entries:
+			if str((e as Dictionary).get("kind", "")) == "air":
+				il2_count += int((e as Dictionary).get("qty", 1))
+	var il2_at_base := JanuaryCampaign.settle_arrivals(game, il2_key, {"hex": sov_base})
+	expect.call(il2_unit_id != "" and il2_count == 6
+		and il2_at_base.get("errorCode", "") == "link:06-arrival-airbase-capacity",
+		"06 合成注入 6 架 IL.2 的 any airbase 块在已驻 5 架的 2 级基地超 §14.2a 容量被拒")

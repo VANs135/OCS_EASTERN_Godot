@@ -102,6 +102,38 @@ static func festung_kovel(objectives: Dictionary, facts: Dictionary) -> Dictiona
 	})
 
 
+## TFB Scenario Book p.19《Vitebsk: The Winter Siege》终局判定（三档，不折算 VP）：
+## 苏军决定性胜利：占领维捷布斯克两格；轴心胜利：轴心占一格或两格且处于无需 Kessel HQ 的追溯补给；
+## 其余（轴心占格但断补或仅靠 Kessel HQ，或轴心未占维捷布斯克格）为苏军小胜。
+static func vitebsk(facts: Dictionary) -> Dictionary:
+	var soviet_both: bool = facts.get("sovietBothVitebsk", false) == true
+	var axis_any: bool = facts.get("axisOccupiesVitebsk", false) == true
+	var axis_traced: bool = facts.get("axisTraceWithoutKessel", false) == true
+	var axis_kessel: bool = facts.get("axisTraceKesselOnly", false) == true
+	var winner := "soviet"
+	var level := "minor"
+	var label := "苏军小胜：轴心未能以无需 Kessel HQ 的追溯补给占住维捷布斯克"
+	if soviet_both:
+		winner = "soviet"
+		level = "decisive"
+		label = "苏军决定性胜利：占领维捷布斯克两格"
+	elif axis_any and axis_traced:
+		winner = "axis"
+		level = "victory"
+		label = "轴心胜利：占住维捷布斯克且处于无需 Kessel HQ 的追溯补给"
+	return Result.success({
+		"winner": winner,
+		"level": level,
+		"label": label,
+		"facts": {
+			"sovietBothVitebsk": soviet_both,
+			"axisOccupiesVitebsk": axis_any,
+			"axisTraceWithoutKessel": axis_traced,
+			"axisTraceKesselOnly": axis_kessel,
+		},
+	})
+
+
 static func _scenario_band(objectives: Dictionary, net: float) -> Dictionary:
 	var terminal: Dictionary = objectives.get("terminal", {}) if objectives.get("terminal") is Dictionary else {}
 	var raw_bands: Variant = terminal.get("bands", [])

@@ -13,12 +13,15 @@ const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const CrimeaTables := preload("res://works/crimea/rules/reinforcement_tables.gd")
 const CrimeaRebuild := preload("res://works/crimea/rules/rebuild.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
+const Stacking := preload("res://scripts/rules/series/stacking.gd")
+const TfbMatch := preload("res://works/tfb/runtime/match.gd")
 
 
 static func run(ctx: Dictionary) -> void:
 	_turn(ctx.expect)
 	_phase_origins(ctx.expect)
 	_tfb(ctx.expect)
+	_tfb03_vitebsk_flow(ctx.expect)
 	_tfb_partisan_activities(ctx.expect)
 	_tfb_partisan_rules_ext(ctx.expect)
 	_tfb_rear_area_rules(ctx.expect)
@@ -3889,3 +3892,292 @@ static func _send(session: RefCounted, type: String, fields := {}, seat := "", i
 	if not id.is_empty():
 		request["id"] = id
 	return session.dispatch(request)
+
+
+## TFB 03「维捷布斯克：冬季围城」：初设（轴心先放机）→ 6 回合全流程 → 终局轴心胜利。
+## 覆盖每回合苏军 3 SP 可变补员、轴心 4 SP / 2 Pax / 1 Alert、到达表（Tiger Co、Tiger Repl 记账、3rd Pz Army HQ）、
+## 29 Dec 十条撤编、Turn 6 进攻姿态满 9 回合强制整编与维捷布斯克胜负判定。
+static func _tfb03_vitebsk_flow(expect: Callable) -> void:
+	var opened: Dictionary = Session.open("tfb", "03-vitebsk-winter-siege", 1234)
+	expect.call(opened.ok, "TFB 03 会话可打开 %s" % opened.get("errorMessage", ""))
+	if not opened.ok:
+		return
+	var session: RefCounted = opened.value
+	var view: Dictionary = session.view()
+	expect.call(str(view.state.get("kind", "")) == "setup" and str(view.actor) == "axis"
+		and (view.state.get("airPending", []) as Array).size() == 28
+		and (view.state.units as Dictionary).size() == 246,
+		"TFB 03 初设轴心先部署，28 架待置机与 246 枚盘面单位入库")
+	var fronts_start: Array = session.l2_view().modules.get("front_posture", {}).get("fronts", [])
+	expect.call(fronts_start.size() == 2
+		and str((fronts_start[0] as Dictionary).get("postureLabel", "")) == "进攻"
+		and int((fronts_start[0] as Dictionary).get("turnsInPosture", 0)) == 4
+		and int((fronts_start[1] as Dictionary).get("turnsInPosture", 0)) == 4,
+		"TFB 03 L2 投影给出两张方面军卡（进攻姿态第 4 回合）")
+	var setup_guard := 0
+	var axis_placed := 0
+	var soviet_placed := 0
+	while str(session.view().state.get("kind", "")) == "setup" and setup_guard < 6:
+		setup_guard += 1
+		var current: Dictionary = session.view()
+		var actor := str(current.actor)
+		var bases: Array = _tfb03_bases(session, actor)
+		var plane_guard := 0
+		while plane_guard < 60:
+			plane_guard += 1
+			var target_id := ""
+			for raw_plane: Variant in current.state.get("airPending", []):
+				if raw_plane is Dictionary and str((raw_plane as Dictionary).get("side", "")) == actor:
+					target_id = str((raw_plane as Dictionary).get("id", ""))
+					break
+			if target_id == "":
+				break
+			var placed: Dictionary = _send(session, "place-aircraft", {"aircraftId": target_id,
+				"hex": str(bases[0]) if not bases.is_empty() else ""})
+			expect.call(placed.ok, "TFB 03 %s 飞机可落三级/二级/一级空军基地（%s）" % [actor, placed.get("errorMessage", "")])
+			if not placed.ok:
+				return
+			if actor == "axis":
+				axis_placed += 1
+			else:
+				soviet_placed += 1
+			current = session.view()
+		var confirmed: Dictionary = _send(session, "confirm-setup")
+		expect.call(confirmed.ok, "TFB 03 %s 确认初设（%s）" % [actor, confirmed.get("errorMessage", "")])
+		if not confirmed.ok:
+			return
+	var playing: Dictionary = session.view()
+	expect.call(axis_placed == 7 and soviet_placed == 21 and str(playing.state.get("kind", "")) == "playing"
+		and str(playing.actor) == "soviet" and str(playing.date) == "1943-12-15",
+		"TFB 03 初设轴心 7 架先落机、苏军 21 架后落机，进入 1943-12-15 苏军回合")
+	var saw_soviet_gate := false
+	var saw_regroup_gate := false
+	var steps := 0
+	while not bool(session.view().state.get("ended", false)) and steps < 400:
+		steps += 1
+		var vw: Dictionary = session.view()
+		var actor := str(vw.actor)
+		var phase := str(vw.phase)
+		var turn := int(vw.get("turn", 1))
+		if phase == "reinforcement" and actor == "soviet":
+			var regroup_due := false
+			for raw_front: Variant in TfbMatch._front_hq_units(vw.state, session._game):
+				var fhq: Dictionary = raw_front
+				if str(fhq.get("posture", "")) == "offensive" \
+						and TfbMatch.Command.must_regroup(int(fhq.get("turnsInPosture", 0))):
+					regroup_due = true
+			if regroup_due:
+				var blocked: Dictionary = _send(session, "complete-phase")
+				expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "tfb:front-regroup"
+					and not saw_regroup_gate,
+					"TFB 03 第 6 回合方面军进攻姿态满 9 回合，未转整编前苏军增援阶段不得收口")
+				saw_regroup_gate = true
+				for raw_front: Variant in TfbMatch._front_hq_units(session.view().state, session._game):
+					var fhq2: Dictionary = raw_front
+					if str(fhq2.get("posture", "")) != "offensive":
+						continue
+					var switched: Dictionary = _send(session, "front-posture",
+						{"unitId": str(fhq2.get("id", "")), "posture": "regrouping"})
+					expect.call(switched.ok, "TFB 03 %s 在苏军增援阶段转为整编（%s）"
+						% [str(fhq2.get("ref", "")), switched.get("errorMessage", "")])
+					if not switched.ok:
+						return
+			if turn == 1 and not saw_soviet_gate:
+				var early: Dictionary = _send(session, "complete-phase")
+				expect.call(not early.ok and str(early.get("errorCode", "")) == "tfb:soviet-reinforcements-open",
+					"TFB 03 苏军增援阶段未放完 3 SP 补员前不得收口")
+				saw_soviet_gate = true
+			var sov_hqs: Array = session.view().state.get("sovietReinforcementHqs", [])
+			var sov_pick := str(sov_hqs[0]) if not sov_hqs.is_empty() else ""
+			if sov_hqs.has("B25.21"):
+				sov_pick = "B25.21"
+			var sov_opt: Dictionary = session.view().standardOptions.get("sovietReinforcement", {})
+			if int(sov_opt.get("remaining", 0)) > 0:
+				var placed_sp: Dictionary = _send(session, "tfb-reinforce-soviet-sp",
+					{"hex": sov_pick, "sp": int(sov_opt.get("remaining", 0))})
+				expect.call(placed_sp.ok, "TFB 03 第 %d 回合苏军补员 SP 放到 %s（%s）"
+					% [turn, sov_pick, placed_sp.get("errorMessage", "")])
+				if not placed_sp.ok:
+					return
+		if phase == "reinforcement" and actor == "axis":
+			var arrivals: Dictionary = session.view().standardOptions.get("arrivals", {})
+			for raw_e: Variant in arrivals.get("entries", []):
+				var entry: Dictionary = raw_e
+				var spots: Array = entry.get("hexes", []) if entry.get("hexes") is Array else []
+				var arr: Dictionary = _send(session, "tfb-arrival-place", {"ref": str(entry.get("ref", "")),
+					"hex": str(spots[0]) if not spots.is_empty() else ""})
+				expect.call(arr.ok, "TFB 03 第 %d 回合轴心到达表 %s 落盘（%s）"
+					% [turn, str(entry.get("ref", "")), arr.get("errorMessage", "")])
+				if not arr.ok:
+					return
+			var axis_view: Dictionary = session.view()
+			var status: Dictionary = TfbMatch._axis_reinforcement_status(axis_view.state)
+			var config: Dictionary = axis_view.state.axisReinforcementConfig
+			var ahqs: Array = axis_view.state.get("axisReinforcementHqs", [])
+			var hq := str(ahqs[0]) if not ahqs.is_empty() else ""
+			var left_sp := int(config.get("sp", 0)) - int(status.get("sp", 0))
+			if left_sp > 0:
+				var placed_a: Dictionary = _send(session, "tfb-reinforce-sp", {"hex": hq, "sp": left_sp})
+				expect.call(placed_a.ok, "TFB 03 第 %d 回合轴心 %d SP 放到 %s（%s）"
+					% [turn, left_sp, hq, placed_a.get("errorMessage", "")])
+				if not placed_a.ok:
+					return
+			var left_pax := int(config.get("pax", 0)) - int(status.get("pax", 0))
+			if left_pax > 0:
+				var placed_pax: Dictionary = _send(session, "tfb-reinforce-pax", {"hex": hq, "pax": left_pax})
+				expect.call(placed_pax.ok, "TFB 03 第 %d 回合轴心 %d Pax 放到 %s（%s）"
+					% [turn, left_pax, hq, placed_pax.get("errorMessage", "")])
+				if not placed_pax.ok:
+					return
+			if int(status.get("alerts", 0)) < int(config.get("alertDraws", 0)):
+				var drawn: Dictionary = _send(session, "tfb-reinforce-alert", {"hex": hq})
+				expect.call(drawn.ok, "TFB 03 第 %d 回合轴心抽 1 枚随机 Alert（%s）"
+					% [turn, drawn.get("errorMessage", "")])
+				if not drawn.ok:
+					return
+		if phase == "supply":
+			_tfb03_drive_supply(session, actor)
+		if phase == "movement":
+			_tfb03_relieve_stacking(session, actor)
+		var done: Dictionary = _send(session, "complete-phase")
+		expect.call(done.ok, "TFB 03 第 %d 回合 %s %s 阶段可收口（%s）"
+			% [turn, actor, phase, done.get("errorMessage", "")])
+		if not done.ok:
+			return
+		var after: Dictionary = session.view()
+		if actor == "axis" and phase == "reinforcement" and turn == 1:
+			expect.call(int((after.state.replacements.get("axis", {}) as Dictionary).get("pax", 0)) == 2
+				and (after.state.get("arrivalsPlaced", []) as Array).size() == 3
+				and (after.state.get("alertDraws", []) as Array).size() == 1,
+				"TFB 03 第 1 回合轴心三枚 Tiger Co 落盘、2 Pax 入补员池并抽 1 枚 Alert")
+		if actor == "soviet" and phase == "reinforcement" and turn == 1:
+			expect.call(int((after.state.get("sovietReinforcement", {}) as Dictionary).get("sp", 0)) == 3,
+				"TFB 03 第 1 回合苏军 3 SP 可变补员全部落盘")
+		if actor == "axis" and phase == "cleanup" and turn == 1:
+			var grants: Array = after.state.get("arrivalGrants", [])
+			expect.call(int(after.state.turn) == 2 and str(after.state.get("date", "")) == "1943-12-19"
+				and grants.size() == 1 and str((grants[0] as Dictionary).get("kind", "")) == "rp"
+				and str(after.state.weather.get("ground", "")) == "freeze"
+				and str(after.state.weather.get("flight", "")) == "limited",
+				"TFB 03 第 2 回合 1943-12-19 开局记入 Tiger Repl 到达补员并保持 Freeze/Limited Flight")
+		if actor == "axis" and phase == "cleanup" and turn == 4:
+			var wd_refs: Array = []
+			for raw_wd: Variant in after.state.get("withdrawals", []):
+				wd_refs.append(str((raw_wd as Dictionary).get("ref", "")))
+			var hq_left := false
+			for raw_unit: Variant in (after.state.units as Dictionary).values():
+				if raw_unit is Dictionary and str((raw_unit as Dictionary).get("ref", "")) == "Sov HQ 10th Gd Army":
+					hq_left = true
+					break
+			expect.call(int(after.state.turn) == 5 and str(after.state.get("date", "")) == "1943-12-29"
+				and (after.state.get("withdrawals", []) as Array).size() == 10
+				and wd_refs.has("Sov HQ 10th Gd Army") and not hq_left
+				and str(after.state.weather.get("ground", "")) == "deep-freeze"
+				and str(after.state.weather.get("flight", "")) == "none",
+				"TFB 03 第 5 回合 1943-12-29：十条撤编移出盘面，天气转 Deep Freeze / No Flight")
+	var fin: Dictionary = session.view()
+	var fin_state: Dictionary = fin.state
+	var fin_victory: Dictionary = fin_state.get("victory", {}) if fin_state.get("victory") is Dictionary else {}
+	expect.call(steps > 60 and bool(fin_state.get("ended", false)) and str(fin_state.get("outcome", "")) == "axis"
+		and int(fin.get("turn", 0)) == 6 and str(fin.get("date", "")) == "1944-01-01"
+		and str(fin_victory.get("level", "")) == "victory"
+		and (fin_victory.get("facts", {}) as Dictionary).get("axisOccupiesVitebsk", false) == true
+		and (fin_victory.get("facts", {}) as Dictionary).get("axisTraceWithoutKessel", false) == true,
+		"TFB 03 走完 6 回合终局：轴心占住维捷布斯克且处于无需 Kessel HQ 的追溯补给，判轴心胜利")
+	expect.call(saw_soviet_gate and saw_regroup_gate
+		and (fin_state.get("withdrawals", []) as Array).size() == 10
+		and (fin_state.get("arrivalGrants", []) as Array).size() == 1,
+		"TFB 03 全流程触发苏军补员闸门与第 6 回合强制整编闸门，撤离 10 条、到达补员记账 1 条")
+	var finish: Dictionary = session.view().standardOptions
+	expect.call(finish is Dictionary, "TFB 03 终局后标准选项仍可投影")
+
+
+static func _tfb03_bases(session: RefCounted, side: String) -> Array:
+	var features: Dictionary = session._game.data.setup.get("features", {})
+	var keys: Array = ["%s_level3_air_bases" % side, "%s_level2_air_bases" % side, "%s_level1_air_bases" % side] \
+		if side == "axis" else ["level3_air_bases", "level2_air_bases", "level1_air_bases"]
+	var out: Array = []
+	for key: String in keys:
+		for raw_hex: Variant in features.get(key, []):
+			if not out.has(str(raw_hex)):
+				out.append(str(raw_hex))
+	return out
+
+
+static func _tfb03_drive_supply(session: RefCounted, actor: String) -> void:
+	var guard := 0
+	while not bool((session.view().state.get("supplySummary", {}) as Dictionary).get("canClose", false)) and guard < 300:
+		guard += 1
+		var summary: Dictionary = session.view().state.get("supplySummary", {})
+		var pending: Dictionary = summary.get("pending", {}) if summary.get("pending") is Dictionary else {}
+		if not pending.is_empty():
+			var losses := {}
+			var need := int(pending.get("losses", 0))
+			for raw_row: Variant in pending.get("units", []):
+				if need <= 0:
+					break
+				var piece: Dictionary = raw_row
+				var take: int = mini(need, int(piece.get("steps", 0)))
+				if take > 0:
+					losses[str(piece.get("id", ""))] = take
+					need -= take
+			_send(session, "supply-assign", {"losses": losses})
+			continue
+		var groups: Array = summary.get("groups", []) if summary.get("groups") is Array else []
+		if groups.is_empty():
+			break
+		var group: Dictionary = groups[0]
+		var payments: Array = group.get("payments", []) if group.get("payments") is Array else []
+		var source := str((payments[0] as Dictionary).get("id", "")) if not payments.is_empty() else ""
+		_send(session, "supply-choose", {"hex": str(group.get("hex", "")), "source": source})
+
+
+## 测试侧 RE 口径（§4.6 印刷 RE 减步损，最低 0），只用于估算移动落点负载。
+static func _tfb03_re(unit: Dictionary) -> float:
+	return maxf(0.0, float(unit.get("printedRe", 0.0)) - int(unit.get("stepsLost", 0)))
+
+
+## 初设三处超堆叠（B16.29 / B17.24 / B25.21）在苏军移动阶段疏解：可动者移出，需加油者用本格补给。
+static func _tfb03_relieve_stacking(session: RefCounted, side: String) -> void:
+	var guard := 0
+	while guard < 12:
+		guard += 1
+		var overs: Array = Stacking.overstacked_hexes(session.view().state, side)
+		if overs.is_empty():
+			return
+		var fixed := false
+		var hex := str((overs[0] as Dictionary).get("hex", ""))
+		var sums := {}
+		for u: Dictionary in (session.view().state.units as Dictionary).values():
+			if str(u.get("side", "")) != side:
+				continue
+			sums[str(u.get("hex", ""))] = float(sums.get(str(u.get("hex", "")), 0.0)) + _tfb03_re(u)
+		for u: Dictionary in (session.view().state.units as Dictionary).values():
+			if str(u.get("side", "")) != side or str(u.get("hex", "")) != hex or not bool(u.get("combat", false)):
+				continue
+			var planned: Dictionary = session.dispatch({"kind": "plan-movement", "unitId": str(u.get("id", ""))})
+			if not planned.ok and str(planned.get("errorCode", "")) == "move:fuel":
+				for dk: Variant in (session.view().state.dumps as Dictionary):
+					var dump: Dictionary = session.view().state.dumps[dk]
+					if str(dump.get("side", "")) != side or str(dump.get("hex", "")) != hex \
+							or int(dump.get("tokens", 0)) < 1:
+						continue
+					var fueled: Dictionary = _send(session, "fuel-unit", {"unitId": str(u.get("id", "")),
+						"source": str(dk)})
+					if fueled.ok:
+						planned = session.dispatch({"kind": "plan-movement", "unitId": str(u.get("id", ""))})
+					break
+			if not planned.ok:
+				continue
+			for dest: Variant in (planned.value.paths as Dictionary).keys():
+				if float(sums.get(str(dest), 0.0)) + _tfb03_re(u) > float(Stacking.limit()):
+					continue
+				var moved: Dictionary = _send(session, "move-ground", {"unitId": str(u.get("id", "")),
+					"target": str(dest)})
+				if moved.ok:
+					fixed = true
+					break
+			if fixed:
+				break
+		if not fixed:
+			return

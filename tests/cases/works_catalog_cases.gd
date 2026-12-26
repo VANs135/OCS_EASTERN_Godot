@@ -33,7 +33,7 @@ static func run(ctx: Dictionary) -> void:
 				"%s 可查，未接会话时拒绝启动" % entry.scenarioId)
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7
-		and by_work.get("crimea", 0) == 7 and locked == 8, "其余三作登记全部数据包，8 项锁定只可查看")
+		and by_work.get("crimea", 0) == 7 and locked == 7, "其余三作登记全部数据包，7 项锁定只可查看")
 
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
@@ -45,8 +45,8 @@ static func run(ctx: Dictionary) -> void:
 	for work_id: String in ["tfb", "crimea"]:
 		expect.call(entry_modes.get(work_id, "") == "series-match",
 			"%s 作品层登记共享对局入口" % work_id)
-	for scenario_id: String in ["04-festung-kovel", "05-partisan-army", "03-eviction-notice",
-			"01-rite-of-passage", "02-tiger-by-the-tail"]:
+	for scenario_id: String in ["03-vitebsk-winter-siege", "04-festung-kovel", "05-partisan-army",
+			"03-eviction-notice", "01-rite-of-passage", "02-tiger-by-the-tail"]:
 		var playable := WorksCatalog.scenario(scenario_id)
 		expect.call(playable.get("status") == "playable"
 			and playable.get("scene") == "res://scripts/view/series_match.tscn"
@@ -62,6 +62,9 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(WorksCatalog.scenario("04-festung-kovel").get("note", "").contains("图外空军基地")
 		and WorksCatalog.scenario("04-festung-kovel").get("note", "").contains("终局"),
 		"TFB 04 目录备注标注图外基地与终局计分")
+	expect.call(WorksCatalog.scenario("03-vitebsk-winter-siege").get("note", "").contains("方面军")
+		and WorksCatalog.scenario("03-vitebsk-winter-siege").get("note", "").contains("终局"),
+		"TFB 03 目录备注标注双方面军与终局判定")
 
 	var dnepr := WorksCatalog.scenario("01-dnepr-battles")
 	expect.call(str(dnepr.get("dataPack", "")).begins_with("res://")
