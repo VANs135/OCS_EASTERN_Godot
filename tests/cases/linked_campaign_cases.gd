@@ -45,8 +45,10 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 	expect.call(state.weatherRolls.is_empty() and state.weatherByGroup["tfb"].flight == "normal"
 		and state.weatherByGroup["third-winter"].flight == "normal", "戈梅利–基辅首回合使用发行册的干燥与正常飞行")
 	var opening: Dictionary = state.openingData.record.state
-	expect.call(opening.units.size() == 281 and opening.aircraft.size() == 38
+	expect.call(opening.units.size() == 284 and opening.aircraft.size() == 38
 		and opening.airOffMap.size() == 5 and not state.openingData.reinforcements.is_empty()
+		and opening.deadPile.size() == 9 and opening.markers.size() == 2
+		and opening.partisanDraws.size() == 3 and opening.partisanPool.size() == 5
 		and opening.date == state.date and opening.rng == state.rng,
 		"联动会话装配戈梅利–基辅初设、专属增援和同一随机序列")
 	var unscheduled := Setup.prepare("tfb-ttw", "january", 4321)

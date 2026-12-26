@@ -4034,7 +4034,54 @@
         "formation": "20 PG Div"
       }
     ],
-    "raw": "1 Gd Tank Corps (15 Gd Tk Bde); 1 Mech Corps (219 Tk Bde); 9 Tank Corps (23 Tk Bde); 16 Tank Corps (164 Tk Bde). Axis: 4 Pz Div (II-35 Pz Bn); 5 Pz Div (I-31 Pz Bn); 8 Pz Div (I-10 Pz Bn); 12 Pz Div (I-29 Pz Bn); 20 PG Div (120 Aufk Bn)."
+    "raw": "1 Gd Tank Corps (15 Gd Tk Bde); 1 Mech Corps (219 Tk Bde); 9 Tank Corps (23 Tk Bde); 16 Tank Corps (164 Tk Bde). Axis: 4 Pz Div (II-35 Pz Bn); 5 Pz Div (I-31 Pz Bn); 8 Pz Div (I-10 Pz Bn); 12 Pz Div (I-29 Pz Bn); 20 PG Div (120 Aufk Bn).",
+    "units": [
+      {
+        "ref": "Sov 1.Gd Tk 15 Gd Tk Bde",
+        "side": "soviet",
+        "formation": "1 Gd Tank Corps"
+      },
+      {
+        "ref": "Sov 1.Mech 219 Tk Bde",
+        "side": "soviet",
+        "formation": "1 Mech Corps"
+      },
+      {
+        "ref": "Sov 9.Tk 23.Tk Bde",
+        "side": "soviet",
+        "formation": "9 Tank Corps"
+      },
+      {
+        "ref": "Sov 16.Tk 164 Tk Bde",
+        "side": "soviet",
+        "formation": "16 Tank Corps"
+      },
+      {
+        "ref": "Ge 4.Pz II-35 Pz Bn",
+        "side": "axis",
+        "formation": "4 Pz Div"
+      },
+      {
+        "ref": "Ge 5.Pz I-31 Pz Bn",
+        "side": "axis",
+        "formation": "5 Pz Div"
+      },
+      {
+        "ref": "Ge 8.Pz I-10 Pz Bn",
+        "side": "axis",
+        "formation": "8 Pz Div"
+      },
+      {
+        "ref": "Ge 12.Pz I-29 Pz Bn",
+        "side": "axis",
+        "formation": "12 Pz Div"
+      },
+      {
+        "ref": "Ge 20.PG 120 Aufk Bn",
+        "side": "axis",
+        "formation": "20 PG Div"
+      }
+    ]
   },
   "markers": {
     "partisans_hexes": [
@@ -4042,8 +4089,19 @@
       "D4.05",
       "D5.04"
     ],
+    "partisan_pool": [
+      "Sov 3-1-1 Partisan Bde",
+      "Sov 2-1-2 Partisan Bde",
+      "Sov 2-1-1 Partisan Bde",
+      "Sov 2-0-2 Partisan Bde",
+      "Sov 2-0-1 Partisan Bde",
+      "Sov 1-1-1 Partisan Bde",
+      "Sov 1-0-1 Partisan Bde",
+      "Sov 1-1-4 Partisan Cav Bde"
+    ],
     "partisans_face_down": true,
     "partisans_activate": "每个日期为奇数的回合可激活 1 个游击队（如 29 Sept、5 Oct）",
+    "partisans_activate_on": [],
     "railheads": [
       "B16.35",
       "B16.28",
@@ -4070,8 +4128,8 @@
       "D3.18"
     ],
     "air_army_markers": {
-      "B17.19": "2 Air Army",
-      "D19.09": "16 Air Army"
+      "2nd": "B17.19",
+      "16th": "D19.09"
     },
     "boundary_markers": {
       "B10.35": "1 Ukr Front boundary",
@@ -4154,48 +4212,52 @@
         "D3.18"
       ]
     },
-    "on_map_sp": [
-      {
-        "hex": "B12.26",
-        "sp": 6
-      },
-      {
-        "hex": "B11.30",
-        "sp": 1
-      },
-      {
-        "hex": "B9.22",
-        "sp": 1
-      },
-      {
-        "hex": "D15.03",
-        "sp": 4
-      },
-      {
-        "hex": "D19.09",
-        "sp": 1
-      },
-      {
-        "hex": "B4.23",
-        "sp": 1
-      },
-      {
-        "hex": "D16.15",
-        "sp": 1
-      },
-      {
-        "hex": "D12.14",
-        "sp": 1
-      },
-      {
-        "hex": "D11.10",
-        "sp": 1
-      },
-      {
-        "hex": "D4.09",
-        "sp": 2
-      }
-    ],
+    "on_map_sp": {
+      "soviet": [
+        {
+          "hex": "B12.26",
+          "sp": 6
+        },
+        {
+          "hex": "B11.30",
+          "sp": 1
+        },
+        {
+          "hex": "B9.22",
+          "sp": 1
+        },
+        {
+          "hex": "D15.03",
+          "sp": 4
+        },
+        {
+          "hex": "D19.09",
+          "sp": 1
+        }
+      ],
+      "axis": [
+        {
+          "hex": "B4.23",
+          "sp": 1
+        },
+        {
+          "hex": "D16.15",
+          "sp": 1
+        },
+        {
+          "hex": "D12.14",
+          "sp": 1
+        },
+        {
+          "hex": "D11.10",
+          "sp": 1
+        },
+        {
+          "hex": "D4.09",
+          "sp": 2
+        }
+      ]
+    },
     "transport": [
       {
         "side": "soviet",
@@ -4329,8 +4391,7 @@
       "B20.29",
       "D24.01",
       "D20.07",
-      "D15.03",
-      "B2.24"
+      "D15.03"
     ],
     "axis_level3_air_bases": [
       "B2.24"
@@ -4358,7 +4419,10 @@
       "D6.01"
     ],
     "hogs_level2": [],
-    "off_map_air_base": "Axis Off Map Airbase: 2x Ju.87D (4th Luftflotte, brown stripe); 2x He.111H (6th Luftflotte, yellow stripe); 1x Ju.87D (6th Luftflotte); refit at no cost, unlimited capacity, no air combat"
+    "off_map_air_base": "Axis Off Map Airbase: 2x Ju.87D (4th Luftflotte, brown stripe); 2x He.111H (6th Luftflotte, yellow stripe); 1x Ju.87D (6th Luftflotte); refit at no cost, unlimited capacity, no air combat",
+    "active_garrisons": [
+      "D16.15"
+    ]
   },
   "random_alerts": [
     {

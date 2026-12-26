@@ -1,0 +1,80 @@
+{
+ "weather": {"ground": "dry", "flight": "normal", "ice": false},
+ "weatherByDate": {
+  "1943-09-26": {"ground": "dry", "flight": "normal"}
+ },
+ "turnDates": [
+  "1943-09-26", "1943-09-29", "1943-10-01", "1943-10-05", "1943-10-08", "1943-10-12", "1943-10-15",
+  "1943-10-19", "1943-10-22", "1943-10-26", "1943-10-29", "1943-11-01", "1943-11-05"
+ ],
+ "bounds": {
+  "worldRect": {"minCol": 58, "maxCol": 95, "minRow": 52, "maxRow": 86},
+  "expectedHexes": 1330,
+  "printedCorners": ["D33.01", "D33.18", "B33.18", "B33.35", "A58.18", "A58.35", "C58.01", "C58.18"]
+ },
+ "victoryMode": "gomel-kiev",
+ "firstSide": "soviet",
+ "frontHqs": ["Sov HQ 1st Ukr Front", "Sov HQ 1st Belo Front"],
+ "frontHqMapGroup": {
+  "Sov HQ 1st Ukr Front": "third-winter",
+  "Sov HQ 1st Belo Front": "tfb"
+ },
+ "frontPostures": {
+  "Sov HQ 1st Ukr Front": {"posture": "offensive", "turns": 3},
+  "Sov HQ 1st Belo Front": {"posture": "offensive", "turns": 6}
+ },
+ "kiev": {"hexes": ["B3.24", "B4.23", "B4.24", "B5.24", "B6.23"], "work": "third-winter"},
+ "gomel": {"hex": "D16.15", "work": "tfb"},
+ "northwestObjective": {
+  "pripyatStart": "B6.33", "pripyatEnd": "C58.14",
+  "pripyatWorkStart": "third-winter", "pripyatWorkEnd": "tfb",
+  "northRow": 33, "northRowWorld": 67, "westEdgeColumn": 58, "expectedHexes": 97
+ },
+ "deadPile": {"panzerVpPer": 2, "exclude20Pg": true},
+ "exit": {"combatStepsPerVp": 8, "westEdgeColumn": 58},
+ "partisans": {"activationOnOddDates": true, "maxPerTurn": 1},
+ "barrage": {
+  "1st-ukrainian": {"initial": "ready"},
+  "1st-belorussian": {"initial": "track", "readyTurn": 6},
+  "reuseDelayTurns": 9
+ },
+ "reserve": {"soviet": 6, "axis": 5},
+ "railCap": {"soviet": 2, "axis": 3},
+ "supply": {
+  "soviet": {"diceByGroup": ["third-winter", "tfb"], "divisor": 3, "floor": true, "destination": "front-hq"},
+  "axis": {"diceByGroup": ["third-winter", "tfb"], "divisor": 4, "floor": true, "destination": "hq-or-kiev-gomel"}
+ },
+ "replacements": {
+  "soviet": {
+   "variablePerTurn": {"pax": 1, "eq": 1, "air": 1},
+   "specialTurns": [4, 8, 12],
+   "specialDates": ["1943-10-05", "1943-10-19", "1943-11-01"],
+   "rebuildAt": "front-hq",
+   "airAt": "any-air-base",
+   "eqAnyAr": true,
+   "rvgk": false,
+   "specialTableEncoded": false
+  },
+  "axis": {
+   "variableFromTurn": 2, "variableEveryTurns": 2,
+   "tableEncoded": false
+  }
+ },
+ "truckExtenders": {"soviet": 2, "axis": 0, "perGroup": 1},
+ "kesselHqs": {"count": 2, "perGroup": 1},
+ "kgMarkers": ["Von Sauc (TFB)", "Vorman (TTW)"],
+ "fortressUnits": {"count": 2, "use": "Kiev only"},
+ "axisOffMapAirBase": {
+  "distanceFromMapEdge": 20, "freeRefit": true, "unlimitedCapacity": true, "airCombat": false
+ },
+ "arrivalChannels": {
+  "Third Winter Corps HQ or west edge of Map A": {
+   "westEdgeMap": "A", "westEdgeWork": "third-winter", "westEdgeRow": [18, 35],
+   "corpsHqGroup": "third-winter"
+  },
+  "1 Ukr Front HQ": {"frontHq": "Sov HQ 1st Ukr Front"},
+  "1 Belo Front HQ": {"frontHq": "Sov HQ 1st Belo Front"},
+  "Any Soviet Air Base": {"airBaseSide": "soviet"}
+ },
+ "source": "TFB Scenario Book Scenario 6 The Gomel-Kiev Offensive pp.26–31；TFB 专规 1.7（补员）、3.4（方面军炮兵弹幕）、3.7（游击队）、4.1（联动）；openings.json gomel-kiev 特殊规则；TFB Soviet/Axis Booklet 替换表（尚未编码具体 2D6 转算子映射）。"
+}

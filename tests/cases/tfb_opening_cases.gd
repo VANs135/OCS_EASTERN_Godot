@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
 	if not linked.ok:
 		return
-	var counts := [708, 671, 233, 129, 46, 281, 174]
+	var counts := [708, 671, 233, 129, 46, 284, 174]
 	for entry: Dictionary in registry.value.document.scenarios:
 		var board: Dictionary = linked.value if entry.number == 6 else {}
 		var ready := Opening.create(entry.scenarioId, 1977, board)
@@ -81,10 +81,19 @@ static func run(ctx: Dictionary) -> void:
 			6:
 				expect.call(state.aircraft.size() == 38 and state.airOffMap.size() == 5
 					and state.airPending.is_empty(), "06 的固定飞机与离图飞机分开落位")
+				expect.call(state.partisanDraws.size() == 3 and state.partisanPool.size() == 5
+					and state.partisanDraws.all(func(draw: Dictionary) -> bool:
+						return not draw.has("activationDie") and draw.get("active", true) == false)
+					and (state.get("deadPile", []) as Array).size() == 9
+					and state.markers.size() == 2 and state.pendingMarkerPlacements.is_empty(),
+					"06 三枚游击队面朝下放置且不掷激活骰，五枚留池；初设死堆 9 枚与两枚空军集团军 HQ 标记落盘")
 				var ground: Array = state.units.values()
 				var air: Array = state.aircraft.values()
 				expect.call(data.board.snapshot.id == "tfb-ttw" and _correct_group(data.board, ground)
 					and _correct_group(data.board, air), "06 全部落子按印刷图组投影：A/B 第三冬、C/D TFB")
+				expect.call(state.markers["06-gomel-kiev-offensive:air-army-hq:2nd"].mapGroup == "third-winter"
+					and state.markers["06-gomel-kiev-offensive:air-army-hq:16th"].mapGroup == "tfb",
+					"06 两枚空军集团军 HQ 标记按各自图组落位")
 				var from_ttw: Dictionary = data.counters["Sov 33 Arty Bde"]
 				expect.call(from_ttw.sourceWork == "third-winter"
 					and data.counters["Ge 2.Pz KG Schmidthuber"].sourceWork == "tfb",
@@ -105,6 +114,10 @@ static func run(ctx: Dictionary) -> void:
 
 static func _correct_group(board: Dictionary, pieces: Array) -> bool:
 	for row: Dictionary in pieces:
+		if not row.has("at") or row.at == null:
+			if str(row.get("hex", "")) == "" or not board.hexes.has(row.hex):
+				return false
+			continue
 		var at: Dictionary = row.at
 		var group := "third-winter" if at.map in ["A", "B"] else "tfb"
 		var printed := "%s%d.%d" % [at.map, at.col, at.row]

@@ -428,7 +428,7 @@
             "solo"
           ],
           "dataPack": "works/tfb/scenarios/06-gomel-kiev-offensive/scenario.json",
-          "note": "联动初设已落到拼接地图，完整联动对局待接。"
+          "note": "联动初设与后端回合机已落到拼接地图（13 回合、到达、补给补员、撤编、游击队奇数日激活与终局计分），尚无共享动作链和 L3/UI 入口，保持锁定。"
         },
         {
           "scenarioId": "07-fighting-retreat",
