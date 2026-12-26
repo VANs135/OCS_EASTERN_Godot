@@ -19,7 +19,7 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(linked.ok, "戈梅利–基辅使用指定的联动地图")
 	if not linked.ok:
 		return
-	var counts := [702, 671, 233, 129, 46, 281, 174]
+	var counts := [708, 671, 233, 129, 46, 281, 174]
 	for entry: Dictionary in registry.value.document.scenarios:
 		var board: Dictionary = linked.value if entry.number == 6 else {}
 		var ready := Opening.create(entry.scenarioId, 1977, board)
@@ -43,6 +43,11 @@ static func run(ctx: Dictionary) -> void:
 			1:
 				expect.call(state.airPending.size() == 85 and state.airUnresolved.size() == 1,
 					"01 飞机候选与待补夜战算子分别保留")
+				expect.call(state.partisanDraws.size() == 6 and state.partisanPool.size() == 2
+					and state.partisanDraws.all(func(draw: Dictionary) -> bool:
+						return not draw.has("activationDie") and draw.get("active", true) == false)
+					and (state.get("deadPile", []) as Array).size() == 9,
+					"01 六枚游击队面朝下放置且不掷激活骰（activate_on 为空），两枚留池；初设死堆 9 枚落盘")
 				var dates := Opening.arrivals_on(data, "1943-09-26", "soviet")
 				expect.call(not dates.is_empty() and dates[0].entries[0].ref == "Sov 65 Tk Bn",
 					"按正式日期和阵营读取印刷增援")

@@ -127,12 +127,27 @@ static func create(scenario_id: String, seed: float, linked_board := {}, series_
 		"rng": partisans.value.rng, "units": units, "offMap": off_map,
 		"markers": air_markers.markers, "pendingMarkerPlacements": air_markers.pending,
 		"partisanDraws": partisans.value.draws, "partisanPool": partisans.value.remaining,
+		"deadPile": _initial_dead_pile(data),
 		"unresolved": unresolved, "aircraft": air.value.onMap, "airOffMap": air.value.offMap,
 		"airPending": air.value.pending,
 		"airUnresolved": data.setup.get("air_unresolved", []),
 		"seriesRules": series.value}
 	return Result.success({"record": CommandLog.create_record(opening), "data": data,
 		"series": series.value, "compiled": compiled.value})
+
+
+static func _initial_dead_pile(data: Dictionary) -> Array:
+	var raw: Variant = data.setup.get("dead_pile", {})
+	if not raw is Dictionary:
+		return []
+	var rows: Variant = (raw as Dictionary).get("units", [])
+	if not rows is Array:
+		return []
+	var out: Array = []
+	for row: Variant in (rows as Array):
+		if row is Dictionary:
+			out.append((row as Dictionary).duplicate(true))
+	return out
 
 
 static func _air_army_markers(data: Dictionary, scenario_id: String) -> Dictionary:
@@ -209,6 +224,8 @@ static func _draw_partisans(data: Dictionary, units: Dictionary, rng: Dictionary
 	var current_rng: Dictionary = draws.value.rng
 	var raw_activate: Variant = markers.get("partisans_activate_on", null)
 	var activate_on: Array = raw_activate if raw_activate is Array else [4, 5, 6]
+	## 01 设置空数组：初设面朝下但不掷骰，全部保持未激活（3.7a/b）。
+	var roll_activation: bool = not (raw_activate is Array and (raw_activate as Array).is_empty())
 	for index in sites.size():
 		var draw: Dictionary = draws.value.draws[index]
 		var ref: String = draw.item
@@ -222,7 +239,7 @@ static func _draw_partisans(data: Dictionary, units: Dictionary, rng: Dictionary
 			"sourceWork": counter.sourceWork, "side": "soviet", "hex": hex,
 			"mapGroup": _map_group(data, sites[index]), "active": active,
 			"reduced": false, "organic": false}
-		if face_down:
+		if face_down and roll_activation:
 			var rolled := Rng.roll_die(current_rng)
 			if not rolled.ok:
 				return rolled

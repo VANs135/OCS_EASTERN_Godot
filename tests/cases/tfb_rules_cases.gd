@@ -50,6 +50,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb03_vitebsk(expect)
 	_tfb02_liberation_offensive(expect)
 	_tfb07_fighting_retreat(expect)
+	_tfb01_red_army(expect)
 	_kampfgruppe(expect)
 	_front_posture(expect)
 	_front_barrage_marker(expect)
@@ -2457,3 +2458,228 @@ static func _tfb07_fighting_retreat(expect: Callable) -> void:
 		and str(score_rows[3].get("value", "")).contains("苏军最后占领 / 2 VP") \
 		and str(score_rows[4].get("value", "")).contains("2 个 / 1 VP"),
 		"07 终局投影：四城最后占领行、消灭德军 HQ 2 个/1 VP 与四城得分 5 VP")
+
+
+static func _tfb01_red_army(expect: Callable) -> void:
+	var opened: Dictionary = TfbMatch.open("01-red-army-resurgent", 5150)
+	expect.call(opened.ok, "01 红军再起用例可构建状态（%s）" % str(opened.get("errorMessage", "")))
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var state: Dictionary = game.record.state
+	var dates: Array = game.runtime.get("turnDates", []) if game.runtime.get("turnDates") is Array else []
+	expect.call(int(game.data.meta.get("turns", 0)) == 63 and dates.size() == 63 \
+		and str(dates[0]) == "1943-09-26" and str(dates[-1]) == "1944-04-26" \
+		and str(state.get("date", "")) == "1943-09-26" and int(state.get("turn", 0)) == 1,
+		"01 剧本 1943-09-26 至 1944-04-26 共 63 回合，runtime 日期表同长且首尾一致")
+	var weather0: Dictionary = state.get("weather", {})
+	expect.call(str(weather0.get("ground", "")) == "dry" and str(weather0.get("flight", "")) == "normal" \
+		and weather0.get("ice", false) == false \
+		and str(TfbMatch._weather_preset(game, "1943-09-26").get("ground", "")) == "dry" \
+		and TfbMatch._weather_preset(game, "1943-09-29").is_empty(),
+		"01 首回合 1.8a 预定天气：Dry / Normal / 无河冰，其后按天气表掷骰")
+	expect.call((state.get("units", {}) as Dictionary).size() == 726 \
+		and (state.get("openingAlertDraws", []) as Array).size() == 18 \
+		and (state.get("openingAlerts", []) as Array).is_empty() \
+		and (state.get("deadPile", []) as Array).size() == 9,
+		"01 开局 708 初设 + 18 预置警报落盘（共 726）；初设死堆 9 枚")
+	var dead_refs: Array = (state.get("deadPile", []) as Array).map(
+		func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(dead_refs.has("Ge 4.Pz II-35 Pz Bn") and dead_refs.has("Ge 5.Pz I-31 Pz Bn") \
+		and dead_refs.has("Ge 12.Pz I-29 Pz Bn") and dead_refs.has("Ge 20.Pz I-21 Pz Bn") \
+		and dead_refs.has("Ge 20.Pz 112 Mot Inf Rgt") and dead_refs.has("Sov 1.Gd Tk 15 Gd Tk Bde") \
+		and not dead_refs.has("Sov 3.Gd Cav 5 Gd Cav Div"),
+		"01 初设死堆 4 苏军 + 5 轴心；11 月增援才进死堆的 3.Gd Cav 5 Gd Cav Div 不在开局死堆")
+	expect.call((state.get("partisanDraws", []) as Array).size() == 6 \
+		and (state.get("partisanPool", []) as Array).size() == 2 \
+		and state.partisanDraws.all(func(draw: Dictionary) -> bool:
+			return not draw.has("activationDie") and draw.get("active", true) == false),
+		"01 六枚游击队面朝下开局且不掷激活骰（activate_on 为空），两枚留池")
+	var initial_markers: Dictionary = state.get("markerPositions", {})
+	expect.call(str(initial_markers.get("agn", "")) == TfbMatch._hex(game, "B25.35") \
+		and str(initial_markers.get("ags", "")) == TfbMatch._hex(game, "D8.01"),
+		"01 初设 AGN=B25.35、AGS=D8.01 标记位置入状态")
+	var supply: Dictionary = game.data.setup.get("supply", {})
+	expect.call((supply.get("axis_supply_sources", []) as Array).size() == 33 \
+		and (supply.get("soviet_supply_sources", []) as Array).size() == 21,
+		"01 补给源：轴心 33 格（AGN B25.35 物理线）、苏军 21 格（AGS D8.01 物理线）")
+	var fronts := {}
+	for raw_front: Variant in TfbMatch._front_hq_units(state, game):
+		var row: Dictionary = raw_front
+		fronts[str(row.get("ref", ""))] = row
+	var f_baltic: Dictionary = fronts.get("Sov HQ 1st Baltic Front", {})
+	var f_western: Dictionary = fronts.get("Sov HQ Western Front", {})
+	var f_belo2: Dictionary = fronts.get("Sov HQ 2nd Belo Front", {})
+	var f_belo1: Dictionary = fronts.get("Sov HQ 1st Belo Front", {})
+	expect.call(fronts.size() == 4 \
+		and str(f_baltic.get("posture", "")) == "regrouping" and int(f_baltic.get("turnsInPosture", -1)) == 3 \
+		and str(f_western.get("posture", "")) == "regrouping" and int(f_western.get("turnsInPosture", -1)) == 3 \
+		and str(f_belo2.get("posture", "")) == "offensive" and int(f_belo2.get("turnsInPosture", -1)) == 5 \
+		and str(f_belo1.get("posture", "")) == "offensive" and int(f_belo1.get("turnsInPosture", -1)) == 6,
+		"01 四面方面军初设姿态：1st Belo 进攻第 6 回合、2nd Belo 进攻第 5 回合、Western/1st Baltic 整编第 3 回合")
+	var moves: Dictionary = state.duplicate(true)
+	TfbMatch._apply_marker_moves(moves, game, "1943-10-01")
+	var ags_oct := str((moves.get("markerPositions", {}) as Dictionary).get("ags", ""))
+	TfbMatch._apply_marker_moves(moves, game, "1943-11-08")
+	var agn_nov := str((moves.get("markerPositions", {}) as Dictionary).get("agn", ""))
+	TfbMatch._apply_marker_moves(moves, game, "1943-12-01")
+	var ags_dec := str((moves.get("markerPositions", {}) as Dictionary).get("ags", ""))
+	TfbMatch._apply_marker_moves(moves, game, "1944-02-01")
+	var ags_feb := str((moves.get("markerPositions", {}) as Dictionary).get("ags", ""))
+	expect.call(ags_oct == TfbMatch._hex(game, "D4.01") and agn_nov == TfbMatch._hex(game, "B23.35") \
+		and ags_dec == TfbMatch._hex(game, "C54.01") and ags_feb == TfbMatch._hex(game, "C49.01"),
+		"01 轴心标记按日期移动：1 Oct AGS→D4.01、8 Nov AGN→B23.35、1 Dec AGS→C54.01、1 Feb AGS→C49.01")
+	var nov_sources: Dictionary = state.duplicate(true)
+	TfbMatch._apply_marker_moves(nov_sources, game, "1943-11-08")
+	var nov_sov_list: Array = TfbMatch._source_hexes(game, "soviet", nov_sources)
+	var nov_axis_list: Array = TfbMatch._source_hexes(game, "axis", nov_sources)
+	var nov_sov_net: RefCounted = TfbMatch._supply_network(nov_sources, "soviet", game)
+	nov_sov_net.connect_sources()
+	var nov_axis_net: RefCounted = TfbMatch._supply_network(nov_sources, "axis", game)
+	nov_axis_net.connect_sources()
+	expect.call(nov_sov_list.size() == 22 and nov_axis_list.size() == 32 \
+		and nov_sov_list.has("B23.35") and not nov_axis_list.has("B23.35") \
+		and (nov_sov_net._state["sources"] as Array).has("B23.35") \
+		and not (nov_axis_net._state["sources"] as Array).has("B23.35"),
+		"01 1943-11-08 AGN→B23.35 后该铁路格转为苏军补给源（苏 22 / 轴 32），双方补给网络输入同步")
+	var feb_sov_list: Array = TfbMatch._source_hexes(game, "soviet", moves)
+	var feb_axis_list: Array = TfbMatch._source_hexes(game, "axis", moves)
+	var feb_sov_net: RefCounted = TfbMatch._supply_network(moves, "soviet", game)
+	feb_sov_net.connect_sources()
+	var feb_axis_net: RefCounted = TfbMatch._supply_network(moves, "axis", game)
+	feb_axis_net.connect_sources()
+	expect.call(feb_sov_list.size() == 23 and feb_axis_list.size() == 31 \
+		and feb_sov_list.has("C50.0") and not feb_axis_list.has("C50.0") \
+		and (feb_sov_net._state["sources"] as Array).has("C50.0") \
+		and not (feb_axis_net._state["sources"] as Array).has("C50.0") \
+		and TfbMatch._front_rail_sources(game, moves).has("C50.0"),
+		"01 1944-02-01 AGS→C49.01 后 C50.0 转为苏军补给源（苏 23 / 轴 31），补给网络与方面军铁路源同步")
+	var wd: Dictionary = state.duplicate(true)
+	TfbMatch._apply_scheduled_withdrawals(wd, game, "1943-10-08")
+	var kg_left := 0
+	for raw_unit: Variant in (wd.units as Dictionary).values():
+		if raw_unit is Dictionary and str((raw_unit as Dictionary).get("ref", "")).begins_with("Ge 2.Pz KG"):
+			kg_left += 1
+	var wd_refs: Array = (wd.get("withdrawals", []) as Array).map(
+		func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(kg_left == 0 and wd_refs.has("Ge 2.Pz KG Buck") and wd_refs.has("Ge 2.Pz KG Schmidthuber") \
+		and (wd.get("withdrawals", []) as Array).size() == 2,
+		"01 1943-10-08 撤编：2.Pz 的 Buck / Schmidthuber 两个战斗群移出盘面")
+	var jan: Dictionary = state.duplicate(true)
+	TfbMatch._apply_scheduled_withdrawals(jan, game, "1944-01-19")
+	var pz12_left := 0
+	for raw_unit2: Variant in (jan.units as Dictionary).values():
+		if raw_unit2 is Dictionary \
+				and TfbMatch._ref_formation(game, str((raw_unit2 as Dictionary).get("ref", ""))) == "12.Pz":
+			pz12_left += 1
+	var pz12_dead_left := false
+	for raw_dead: Variant in (jan.get("deadPile", []) as Array):
+		if raw_dead is Dictionary and str((raw_dead as Dictionary).get("ref", "")) == "Ge 12.Pz I-29 Pz Bn":
+			pz12_dead_left = true
+	var pz12_row: Dictionary = {}
+	for raw_w: Variant in (jan.get("withdrawals", []) as Array):
+		if raw_w is Dictionary and str((raw_w as Dictionary).get("ref", "")) == "Ge 12.Pz Div":
+			pz12_row = raw_w
+	expect.call(pz12_left == 0 and not pz12_dead_left and (pz12_row.get("unitIds", []) as Array).size() == 7 \
+		and int(pz12_row.get("deadPileRemoved", 0)) == 1,
+		"01 1944-01-19 撤编按编制展开：12.Pz 全师 7 枚在盘算子与死堆内 I-29 Pz Bn 一并移出")
+	var nov_index := dates.find("1943-11-19")
+	var nov: Dictionary = state.duplicate(true)
+	nov["turn"] = nov_index + 1
+	var nov_end: Dictionary = TfbMatch._on_turn_end(nov, game)
+	var nov_added := false
+	for raw_d: Variant in (nov.get("deadPile", []) as Array):
+		if raw_d is Dictionary and str((raw_d as Dictionary).get("ref", "")) == "Sov 3.Gd Cav 5 Gd Cav Div":
+			nov_added = true
+	var nov_grant := false
+	for raw_g: Variant in (nov.get("arrivalGrants", []) as Array):
+		if raw_g is Dictionary and str((raw_g as Dictionary).get("kind", "")) == "dead-pile" \
+				and str((raw_g as Dictionary).get("note", "")).contains("3 Gd Cav Corps"):
+			nov_grant = true
+	expect.call(nov_index >= 0 and nov_end.ok and str(nov.get("date", "")) == "1943-11-19" \
+		and nov_added and nov_grant and (nov.get("deadPile", []) as Array).size() == 10,
+		"01 1943-11-19 增援：Sov 3.Gd Cav 5 Gd Cav Div 记入死堆（9→10）且不建在盘算子")
+	var dec_index := dates.find("1943-12-01")
+	var dec: Dictionary = state.duplicate(true)
+	dec["kind"] = "playing"
+	dec["turn"] = dec_index + 1
+	dec["date"] = "1943-12-01"
+	var dec_markers: Dictionary = (dec.get("markerPositions", {}) as Dictionary).duplicate(true)
+	dec_markers["agn"] = TfbMatch._hex(game, "B23.35")
+	dec["markerPositions"] = dec_markers
+	dec["cursor"] = {"turn": dec_index + 1, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var dec_pending: Array = TfbMatch._pending_arrivals(dec, game, "axis")
+	var dec_refs: Array = dec_pending.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(dec_index >= 0 and dec_refs.has("Ge HQ 1 Corps") and not dec_refs.has("Ge 32 Inf Div") \
+		and not dec_refs.has("Ge 81 Inf Div") and not dec_refs.has("Ge 132 Inf Div") \
+		and not dec_refs.has("Ge HQ 2 Lw Field Corps"),
+		"01 1943-12-01 轴心常态到达只含 HQ 1 Corps；北缘掷骰到达的 32/81/132 Inf Div 条件块不进常态，撤编组不进到达")
+	var dec_opts: Array = []
+	for raw_opt: Variant in TfbMatch._arrival_options(dec, "axis", game).get("entries", []):
+		if str((raw_opt as Dictionary).get("ref", "")) == "Ge HQ 1 Corps":
+			dec_opts = (raw_opt as Dictionary).get("hexes", [])
+	expect.call(not dec_opts.is_empty(),
+		"01 「Any north map-edge road hex west of the AGN marker」有候选北缘道路格（%s）" % str(dec_opts))
+	var bad_north: Dictionary = TfbMatch.apply(dec, "axis", {"type": "tfb-arrival-place",
+		"ref": "Ge HQ 1 Corps", "hex": "A51.7"}, game)
+	expect.call(not bad_north.ok and str(bad_north.get("errorCode", "")) == "tfb:arrival-hex",
+		"01 HQ 1 Corps 不能落到非北缘 AGN 以西道路格 A51.7")
+	if not dec_opts.is_empty():
+		var placed_north: Dictionary = TfbMatch.apply(dec, "axis", {"type": "tfb-arrival-place",
+			"ref": "Ge HQ 1 Corps", "hex": str(dec_opts[0])}, game)
+		var placed_ref := ""
+		var placed_hex := ""
+		for raw_unit3: Variant in (dec.units as Dictionary).values():
+			if raw_unit3 is Dictionary and str((raw_unit3 as Dictionary).get("ref", "")) == "Ge HQ 1 Corps":
+				placed_ref = str((raw_unit3 as Dictionary).get("ref", ""))
+				placed_hex = str((raw_unit3 as Dictionary).get("hex", ""))
+		expect.call(placed_north.ok and placed_ref == "Ge HQ 1 Corps" and placed_hex == str(dec_opts[0]),
+			"01 HQ 1 Corps 落到北缘 AGN 以西道路格并建算子入盘（%s，%s）" % [str(dec_opts[0]), str(placed_north.get("errorMessage", ""))])
+	var feb_index := dates.find("1944-02-05")
+	var feb: Dictionary = state.duplicate(true)
+	feb["kind"] = "playing"
+	feb["turn"] = feb_index + 1
+	feb["date"] = "1944-02-05"
+	feb["cursor"] = {"turn": feb_index + 1, "phasing": "soviet", "phase": "reinforcement", "first": "soviet"}
+	var feb_pending: Array = TfbMatch._pending_arrivals(feb, game, "soviet")
+	var feb_refs: Array = feb_pending.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(feb_index >= 0 and feb_refs.has("Sov 2.Gd Cav 1459 SU Bn") \
+		and feb_refs.has("Sov 7.Gd Cav 1816 SU Bn") \
+		and not feb_refs.has("Sov 2.Gd Cav Corps") and not feb_refs.has("Sov 7.Gd Cav Corps"),
+		"01 1944-02-05 苏军到达含 2.Gd Cav 1459 SU Bn / 7.Gd Cav 1816 SU Bn（按编制 Trace 落位），不再误列 2/7 Gd Cav Corps")
+	var feb_hexes_1459: Array = []
+	var feb_hexes_1816: Array = []
+	for raw_opt2: Variant in TfbMatch._arrival_options(feb, "soviet", game).get("entries", []):
+		var opt_row: Dictionary = raw_opt2
+		if str(opt_row.get("ref", "")) == "Sov 2.Gd Cav 1459 SU Bn":
+			feb_hexes_1459 = opt_row.get("hexes", [])
+		elif str(opt_row.get("ref", "")) == "Sov 7.Gd Cav 1816 SU Bn":
+			feb_hexes_1816 = opt_row.get("hexes", [])
+	expect.call(not feb_hexes_1459.is_empty() and not feb_hexes_1816.is_empty(),
+		"01 5 Feb 两个 SU Bn 均给出同编制单位所在且 Trace 的落点格（%s / %s）" % [str(feb_hexes_1459), str(feb_hexes_1816)])
+	if not feb_hexes_1459.is_empty():
+		var placed_1459: Dictionary = TfbMatch.apply(feb, "soviet", {"type": "tfb-arrival-place",
+			"ref": "Sov 2.Gd Cav 1459 SU Bn", "hex": str(feb_hexes_1459[0])}, game)
+		var after_refs: Array = TfbMatch._pending_arrivals(feb, game, "soviet").map(
+			func(row: Dictionary) -> String: return str(row.get("ref", "")))
+		expect.call(placed_1459.ok and not after_refs.has("Sov 2.Gd Cav 1459 SU Bn"),
+			"01 1459 SU Bn 落到同编制 Trace 格后从待放置清单移除（%s）" % str(placed_1459.get("errorMessage", "")))
+	var apr_index := dates.find("1944-04-08")
+	var apr: Dictionary = state.duplicate(true)
+	apr["kind"] = "playing"
+	apr["date"] = "1944-04-08"
+	apr["turn"] = apr_index + 1
+	apr["cursor"] = {"turn": apr_index + 1, "phasing": "axis", "phase": "reinforcement", "first": "soviet"}
+	var apr_pending: Array = TfbMatch._pending_arrivals(apr, game, "axis")
+	var apr_refs: Array = apr_pending.map(func(row: Dictionary) -> String: return str(row.get("ref", "")))
+	expect.call(apr_index >= 0 and apr_pending.size() == 1 and apr_refs[0] == "Ge 152 Repl Div" \
+		and not apr_refs.has("Ge 5.SS Pz KG Gille Pz") and not apr_refs.has("Ge He.177") \
+		and not apr_refs.has("Ge 21.Pz Div"),
+		"01 1944-04-08 轴心常态到达只留 Ge 152 Repl Div；2.1c 条件块（科韦利/紧急增援/西缘铁路）不进常态到达")
+	var term: Dictionary = state.duplicate(true)
+	var term_res: Dictionary = TfbMatch._settle_terminal(term, game)
+	var term_victory: Dictionary = term.get("victory", {})
+	expect.call(term_res.ok and str(term_victory.get("facts", {}).get("mode", "")) == "campaign" \
+		and str(term_victory.get("label", "")).contains("净 VP") \
+		and int(term_victory.get("facts", {}).get("eventVP", -1)) == 0,
+		"01 终局按 §5.0 campaign 计分（城市控制 + 德军集团军/集团军群 HQ 死堆，事件 VP 未接线恒 0）")

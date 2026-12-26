@@ -63,8 +63,11 @@ static func stavka(facts: Dictionary, calendar: Dictionary) -> Dictionary:
 ## 剧本到达表渠道。OCS 13.6b：可在敌方 ZOC 到达，但不得落在敌方战斗单位所在格。
 ## 04“Any detrainable hex”：剧本范围内可卸车格（城市或方面军 HQ）；
 ## 02“Any Front HQ”：方面军 HQ 所在格；“Any Army or Army Group HQ”：集团军/坦克集团军/集团军群 HQ 所在格；
-## “At any Air Base”：本方地图空军基地格；“A1.10 or A9.01”：点名印刷格（或关系）。
-## facts：inPlay（剧本范围内）、detrainable、enemyCombat、frontHq、armyHq、airBase、named（印刷格号规范形）。
+## “At any Air Base”：本方地图空军基地格；“A1.10 or A9.01”：点名印刷格（或关系）；
+## 01“Place with any unit of their formation in Trace supply”：同编制单位所在且 Trace 的格；
+## “Any north map-edge road hex west of the AGN marker”：北缘道路格中位于当前 AGN 标记以西者。
+## facts：inPlay（剧本范围内）、detrainable、enemyCombat、frontHq、armyHq、airBase、named（印刷格号规范形）、
+## formationUnit、inTrace、northEdgeRoadWestOfAgn。
 static func arrival_hex_allowed(channel: String, facts: Dictionary) -> bool:
 	var lowered := channel.strip_edges().to_lower()
 	if lowered == "any detrainable hex":
@@ -78,6 +81,10 @@ static func arrival_hex_allowed(channel: String, facts: Dictionary) -> bool:
 		return facts.get("armyHq") == true
 	if lowered == "at any air base":
 		return facts.get("airBase") == true
+	if lowered == "place with any unit of their formation in trace supply":
+		return facts.get("formationUnit") == true and facts.get("inTrace") == true
+	if lowered == "any north map-edge road hex west of the agn marker":
+		return facts.get("northEdgeRoadWestOfAgn") == true
 	var tokens := named_hex_tokens(channel)
 	if not tokens.is_empty():
 		return tokens.has(str(facts.get("named", "")))

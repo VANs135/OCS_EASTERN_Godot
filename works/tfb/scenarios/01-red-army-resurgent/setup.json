@@ -8232,7 +8232,66 @@
    "D33.31",
    "D38.31",
    "D39.24"
-  ]
+  ],
+  "axis_supply_sources": [
+   "A1.5",
+   "A1.8",
+   "A1.17",
+   "A1.19",
+   "A1.20",
+   "A1.23",
+   "A1.25",
+   "A1.27",
+   "A1.28",
+   "A1.31",
+   "A1.34",
+   "C1.9",
+   "C1.15",
+   "C1.28",
+   "C1.31",
+   "C46.0",
+   "C50.0",
+   "A5.35",
+   "A7.35",
+   "A8.35",
+   "A9.35",
+   "A26.35",
+   "A27.35",
+   "A36.35",
+   "A51.35",
+   "A52.35",
+   "A54.35",
+   "A55.35",
+   "B16.35",
+   "B17.35",
+   "B19.35",
+   "B21.35",
+   "B23.35"
+  ],
+  "soviet_supply_sources": [
+   "B62.9",
+   "B62.10",
+   "B62.15",
+   "D62.14",
+   "D62.30",
+   "D13.0",
+   "D14.0",
+   "D19.0",
+   "D24.0",
+   "D25.0",
+   "D35.0",
+   "D36.0",
+   "D40.0",
+   "D41.0",
+   "D42.0",
+   "D43.0",
+   "D55.0",
+   "B37.35",
+   "B39.35",
+   "B41.35",
+   "B42.35"
+  ],
+  "sources_note": "TFB 2.1a/3.1a 按初设 AGN B25.35、AGS D8.01 物理线推导：轴心 = A/C 图西缘铁路格 + C/D 图南缘 AGS 标记以西 + A/B 图北缘 AGN 标记以西；苏军 = B/D 图东缘铁路格 + C/D 图南缘 AGS 以东 + A/B 图北缘 AGN 以东。"
  },
  "features": {
   "level3_air_bases": [
@@ -8455,10 +8514,22 @@
    "Von Sauc",
    "Von Chol",
    "Gollw"
-  ]
+  ],
+  "partisan_pool": [
+   "Sov 3-1-1 Partisan Bde",
+   "Sov 2-1-2 Partisan Bde",
+   "Sov 2-1-1 Partisan Bde",
+   "Sov 2-0-2 Partisan Bde",
+   "Sov 2-0-1 Partisan Bde",
+   "Sov 1-1-1 Partisan Bde",
+   "Sov 1-0-1 Partisan Bde",
+   "Sov 1-1-4 Partisan Cav Bde"
+  ],
+  "partisans_face_down": true,
+  "partisans_activate_on": []
  },
  "dead_pile": {
-  "raw": "1 Gd Tank Corps (15 Gd Tk Bde) 2 Gd Tank Corps (4 Gd Tk Bde) 2 Gd Cav Corps (17 Gd Cav Div) 1 Tank Corps (89 Tk Bde)",
+  "raw": "Soviet: 1 Gd Tank Corps (15 Gd Tk Bde); 2 Gd Tank Corps (4 Gd Tk Bde); 2 Gd Cav Corps (17 Gd Cav Div); 1 Tank Corps (89 Tk Bde). Axis: 4 Pz Div (II-35 Pz Bn); 5 Pz Div (I-31 Pz Bn); 12 Pz Div (I-29 Pz Bn); 20 Pz Div (I-21 Pz Bn, 112 Mot Inf Rgt).",
   "units": [
    {
     "ref": "Sov 1.Gd Tk 15 Gd Tk Bde",
@@ -8479,6 +8550,31 @@
     "ref": "Sov 1.Tk 89 Tk Bde",
     "side": "soviet",
     "note": "1 Tank Corps 死亡堆"
+   },
+   {
+    "ref": "Ge 4.Pz II-35 Pz Bn",
+    "side": "axis",
+    "note": "4 Pz Div 死亡堆"
+   },
+   {
+    "ref": "Ge 5.Pz I-31 Pz Bn",
+    "side": "axis",
+    "note": "5 Pz Div 死亡堆"
+   },
+   {
+    "ref": "Ge 12.Pz I-29 Pz Bn",
+    "side": "axis",
+    "note": "12 Pz Div 死亡堆"
+   },
+   {
+    "ref": "Ge 20.Pz I-21 Pz Bn",
+    "side": "axis",
+    "note": "20 Pz Div 死亡堆"
+   },
+   {
+    "ref": "Ge 20.Pz 112 Mot Inf Rgt",
+    "side": "axis",
+    "note": "20 Pz Div 死亡堆"
    }
   ]
  },
@@ -8555,92 +8651,110 @@
   {
    "side": "axis",
    "hex": "B15.35",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B17.32",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B19.30",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B21.11",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "B23.33",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B24.34",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B28.01",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "B28.04",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D3.03",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D3.27",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D7.02",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D9.25",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D12.09",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D13.31",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   },
   {
    "side": "axis",
    "hex": "D17.17",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D28.33",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D29.27",
-   "src": "Random PG/AG Alert Unit"
+   "src": "Random PG/AG Alert Unit",
+   "kind": "pg_ag"
   },
   {
    "side": "axis",
    "hex": "D29.34",
-   "src": "Random Inf Alert Bn"
+   "src": "Random Inf Alert Bn",
+   "kind": "infantry"
   }
  ],
  "air_units": [

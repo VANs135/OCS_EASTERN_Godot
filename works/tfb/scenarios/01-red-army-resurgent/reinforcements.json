@@ -37,7 +37,8 @@
     "ref": "Sov 14 Gd Abn Div",
     "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
    }
-  ]
+  ],
+  "condition": "TFB 3.11 条件：仅当 Special Event 触发时部署（初设不放置）"
  },
  {
   "turn": 2,
@@ -123,7 +124,7 @@
  },
  {
   "turn": 5,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-10-08",
@@ -131,11 +132,13 @@
   "entries": [
    {
     "ref": "Ge 2.Pz KG Buck",
-    "note": "src: 4-5-7 Pz KG (Buc/2.Pz)"
+    "note": "src: 4-5-7 Pz KG (Buc/2.Pz)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 2.Pz KG Schmidthuber",
-    "note": "src: 4-4-6 PG KG (Sch/2.Pz)"
+    "note": "src: 4-4-6 PG KG (Sch/2.Pz)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -276,7 +279,7 @@
  },
  {
   "turn": 9,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-10-22",
@@ -284,21 +287,24 @@
   "entries": [
    {
     "ref": "Sov HQ 21st Army",
-    "note": "src: 21st Army HQ"
+    "note": "src: 21st Army HQ",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 13 Gd Tk Bn",
-    "note": "src: 4-4-8 Gd Tank Bn (13)"
+    "note": "src: 4-4-8 Gd Tank Bn (13)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 6 Gd AT Bde",
-    "note": "src: (4)-2-2 Gd AT Bde (6). Note, this unit"
+    "note": "src: (4)-2-2 Gd AT Bde (6). Note, this unit",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 10,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-10-26",
@@ -306,7 +312,8 @@
   "entries": [
    {
     "ref": "Ge 18.Pz KG",
-    "note": "src: 8-4-3 Mot Inf KG (18.Pz)"
+    "note": "src: 8-4-3 Mot Inf KG (18.Pz)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -457,7 +464,7 @@
  },
  {
   "turn": 14,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-11-08",
@@ -465,29 +472,34 @@
   "entries": [
    {
     "ref": "Sov HQ 68th Army",
-    "note": "src: 68th Army HQ"
+    "note": "src: 68th Army HQ",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 58 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (58)"
+    "note": "src: 12-2-2 Inf Div (58)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 140 NKVD Div",
-    "note": "src: 12-3-2 Inf Div (140 NKVD)"
+    "note": "src: 12-3-2 Inf Div (140 NKVD)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1536 SU Bn",
-    "note": "src: 4-3-5 SU Bn (1536, 1539)"
+    "note": "src: 4-3-5 SU Bn (1536, 1539)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1539 SU Bn",
-    "note": "src: 4-3-5 SU Bn (1536, 1539)"
+    "note": "src: 4-3-5 SU Bn (1536, 1539)",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 15,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-11-12",
@@ -495,27 +507,33 @@
   "entries": [
    {
     "ref": "Ge 601 Ost Bn",
-    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)"
+    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 602 Ost Bn",
-    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)"
+    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 603 Ost Bn",
-    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)"
+    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 604 Ost Bn",
-    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)"
+    "note": "src: (2)-1-1 Ost Bn (601, 602, 603, 604)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 736 Arty Bn",
-    "note": "src: 12-2-3 Mot Arty Bn (736)"
+    "note": "src: 12-2-3 Mot Arty Bn (736)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 740 Arty Bn",
-    "note": "src: 10-2-3 Arty Bn (II/63, 740)"
+    "note": "src: 10-2-3 Arty Bn (II/63, 740)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -540,7 +558,7 @@
  },
  {
   "turn": 16,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-11-15",
@@ -548,15 +566,18 @@
   "entries": [
    {
     "ref": "Sov HQ 11th Army",
-    "note": "src: 11th Army HQ"
+    "note": "src: 11th Army HQ",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 161 Tk Bn",
-    "note": "src: 4-3-6 Tank Bn (161, 187)"
+    "note": "src: 4-3-6 Tank Bn (161, 187)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 187 Tk Bn",
-    "note": "src: 4-3-6 Tank Bn (161, 187)"
+    "note": "src: 4-3-6 Tank Bn (161, 187)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -601,8 +622,9 @@
   "raw_date": "19 Nov 1943",
   "entries": [
    {
-    "ref": "Sov 3.Gd Cav Corps",
-    "note": "src: 3 Gd Cav Corps (5th Gd Cav Div)"
+    "ref": "Sov 3.Gd Cav 5 Gd Cav Div",
+    "note": "src: 3 Gd Cav Corps (5th Gd Cav Div)",
+    "kind": "dead-pile"
    }
   ]
  },
@@ -715,7 +737,7 @@
  },
  {
   "turn": 20,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-11-29",
@@ -723,30 +745,42 @@
   "entries": [
    {
     "ref": "Sov 23 Tk Bde Grp (9 Tk Corps)",
-    "note": "src: 6-3-6 Tank Bde Group (23, 95)"
+    "note": "src: 6-3-6 Tank Bde Group (23, 95)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 95 Tk Bde Grp (9 Tk Corps)",
-    "note": "src: 6-3-6 Tank Bde Group (23, 95)"
+    "note": "src: 6-3-6 Tank Bde Group (23, 95)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 31 Rifle Bde",
-    "note": "src: 4-3-2 Inf Bde (31)"
+    "note": "src: 4-3-2 Inf Bde (31)",
+    "kind": "withdraw"
    }
   ]
  },
  {
-  "turn": 21,
-  "phase": "reinforce",
-  "side": "axis",
-  "channel": "Any north map-edge road hex west of the AGN marker",
   "date": "1943-12-01",
-  "raw_date": "1 Dec 1943",
+  "turn": 21,
+  "side": "axis",
+  "phase": "reinforce",
+  "channel": "Any north map-edge road hex west of the AGN marker",
   "entries": [
    {
     "ref": "Ge HQ 1 Corps",
     "note": "src: 1st Corps HQ"
-   },
+   }
+  ]
+ },
+ {
+  "date": "1943-12-01",
+  "turn": 21,
+  "side": "axis",
+  "phase": "reinforce",
+  "channel": "Any north map-edge road hex west of the AGN marker",
+  "condition": "TFB OOA 条件：32/81/132 Inf Div 自 1 Dec 43 起每师每回合掷 1D6（1–4 到达、5–6 下回合重掷）；掷骰到达流程未接线",
+  "entries": [
    {
     "ref": "Ge 32 Inf Div",
     "note": "src: 16-4-3 Inf Div (32, 81, 132; all are -2 steps). The Corps HQ arrives normally"
@@ -763,7 +797,7 @@
  },
  {
   "turn": 21,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-12-01",
@@ -771,7 +805,8 @@
   "entries": [
    {
     "ref": "Ge HQ 2 Lw Field Corps",
-    "note": "src: 2nd Luftwaffe Corps HQ"
+    "note": "src: 2nd Luftwaffe Corps HQ",
+    "kind": "withdraw"
    }
   ]
  },
@@ -819,11 +854,12 @@
     "ref": "Ge 329 Inf Div",
     "note": "src: 14-3-3 Inf Div (329; -2 steps). Note: this"
    }
-  ]
+  ],
+  "condition": "TFB OOA 条件：14-3-3 Inf Div (329) 自 5 Dec 43 起每回合掷 1D6（1–4 到达、5–6 下回合重掷）；掷骰到达流程未接线"
  },
  {
   "turn": 22,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-12-05",
@@ -831,11 +867,13 @@
   "entries": [
    {
     "ref": "Sov 58 Gd Tk Bn",
-    "note": "src: 5-3-5 Gd Tank Bn (58, 64)"
+    "note": "src: 5-3-5 Gd Tank Bn (58, 64)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 64 Gd Tk Bn",
-    "note": "src: 5-3-5 Gd Tank Bn (58, 64)"
+    "note": "src: 5-3-5 Gd Tank Bn (58, 64)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -867,7 +905,7 @@
  },
  {
   "turn": 23,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-12-08",
@@ -875,11 +913,13 @@
   "entries": [
    {
     "ref": "Ge 203 Sec Div",
-    "note": "src: 8-3-2 Sec Div (203)"
+    "note": "src: 8-3-2 Sec Div (203)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 790 Todt Construction Bn",
-    "note": "src: (2)-1-3 Construction Bn (790)"
+    "note": "src: (2)-1-3 Construction Bn (790)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -895,7 +935,8 @@
     "ref": null,
     "note": "src: Random PG/AG Alert unit (in addition to any received from Repl Table)"
    }
-  ]
+  ],
+  "condition": "TFB OOA 条件：Random PG/AG Alert 按 1 Dec 43 同流程（每回合掷 1D6，1–4 到达、5–6 下回合重掷）；掷骰到达流程未接线"
  },
  {
   "turn": 23,
@@ -941,7 +982,8 @@
     "ref": "Ge 16.Pz Div",
     "note": "src: 16 Pz Div (16 Aufk Bn, I-2 Pz Bn, II-2 Pz Bn, 64 PG Rgt, 79 Mot Rgt, 16 PJ Bn, 16 Mot Arty Rgt, Organic Truck (full))"
    }
-  ]
+  ],
+  "condition": "TFB OOA 条件：可选增援，选择时苏军 +1 VP；可选增援机制未接线"
  },
  {
   "turn": 24,
@@ -990,7 +1032,7 @@
  },
  {
   "turn": 25,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-12-15",
@@ -998,23 +1040,28 @@
   "entries": [
    {
     "ref": "Sov 149 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (149, 359)"
+    "note": "src: 12-2-2 Inf Div (149, 359)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 359 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (149, 359)"
+    "note": "src: 12-2-2 Inf Div (149, 359)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1818 SU Bn",
-    "note": "src: 3-2-6 Su Bn (1818, 1820)"
+    "note": "src: 3-2-6 Su Bn (1818, 1820)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1820 SU Bn",
-    "note": "src: 3-2-6 Su Bn (1818, 1820)"
+    "note": "src: 3-2-6 Su Bn (1818, 1820)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1495 SU Bn",
-    "note": "src: 2-2-6 Su Bn (1495)"
+    "note": "src: 2-2-6 Su Bn (1495)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1106,7 +1153,8 @@
     "ref": "Ge Panther.2 Fort Bn",
     "note": "src: two 6-4 Panther Forts (Pan.1, Pan.2) per TFB 2.4g"
    }
-  ]
+  ],
+  "condition": "TFB 2.4g 条件：随机 Heinrici 防御基地与两枚黑豹要塞营部署规则未接线"
  },
  {
   "turn": 27,
@@ -1153,7 +1201,7 @@
  },
  {
   "turn": 28,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1943-12-26",
@@ -1161,13 +1209,14 @@
   "entries": [
    {
     "ref": "Sov 108 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (108)"
+    "note": "src: 12-2-2 Inf Div (108)",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 29,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1943-12-29",
@@ -1175,23 +1224,28 @@
   "entries": [
    {
     "ref": "Ge 58 Inf Div",
-    "note": "src: 16-4-3 Inf Div (58, 83)"
+    "note": "src: 16-4-3 Inf Div (58, 83)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 83 Inf Div",
-    "note": "src: 16-4-3 Inf Div (58, 83)"
+    "note": "src: 16-4-3 Inf Div (58, 83)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 205 Inf Div",
-    "note": "src: 12-3-3 Inf Div (205)"
+    "note": "src: 12-3-3 Inf Div (205)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge II/39 Arty Bn",
-    "note": "src: 10-2-3 Mot Arty Bn (II/39)"
+    "note": "src: 10-2-3 Mot Arty Bn (II/39)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 423 Arty Bn",
-    "note": "src: 5-2-3 Arty Bn (423)"
+    "note": "src: 5-2-3 Arty Bn (423)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1220,7 +1274,7 @@
  },
  {
   "turn": 30,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-01-01",
@@ -1228,91 +1282,113 @@
   "entries": [
    {
     "ref": "Sov HQ 10th Gd Army",
-    "note": "src: 10th Gd Army HQ"
+    "note": "src: 10th Gd Army HQ",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 6.Gd Cav Corps",
-    "note": "src: 6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 1813 SU Bn, 11 Gd Mort Rgt, Organic Truck)"
+    "note": "src: 6 Gd Cav Corps (8 Gd Cav Div, 13 Gd Cav Div, 8 Cav Div, 1813 SU Bn, 11 Gd Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 21 Gd Rifle Div",
-    "note": "src: 13-3-3 Gd Inf Div (21)"
+    "note": "src: 13-3-3 Gd Inf Div (21)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 28 Rifle Div",
-    "note": "src: 13-3-3 Inf Div (28)"
+    "note": "src: 13-3-3 Inf Div (28)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 29 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 30 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 56 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 65 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 85 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 119 Gd Rifle Div",
-    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)"
+    "note": "src: 12-2-2 Gd Inf Div (29, 30, 56, 65, 85, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 172 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 208 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 246 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 287 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 312 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 397 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)"
+    "note": "src: 12-2-2 Inf Div (172, 208, 246, 287, 312, 397)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 114 Rifle Bde",
-    "note": "src: 4-2-2 Inf Bde (114, 124, 145)"
+    "note": "src: 4-2-2 Inf Bde (114, 124, 145)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 124 Rifle Bde",
-    "note": "src: 4-2-2 Inf Bde (114, 124, 145)"
+    "note": "src: 4-2-2 Inf Bde (114, 124, 145)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 145 Rifle Bde",
-    "note": "src: 4-2-2 Inf Bde (114, 124, 145)"
+    "note": "src: 4-2-2 Inf Bde (114, 124, 145)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 118 UR Bde",
-    "note": "src: (5)-1-1 UR Bde (118)"
+    "note": "src: (5)-1-1 UR Bde (118)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 203 Tk Bn",
-    "note": "src: 4-3-6 Tank Bn (203, 221)"
+    "note": "src: 4-3-6 Tank Bn (203, 221)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 221 Tk Bn",
-    "note": "src: 4-3-6 Tank Bn (203, 221)"
+    "note": "src: 4-3-6 Tank Bn (203, 221)",
+    "kind": "withdraw"
    },
    {
     "ref": null,
@@ -1386,7 +1462,7 @@
  },
  {
   "turn": 32,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-01-08",
@@ -1394,31 +1470,38 @@
   "entries": [
    {
     "ref": "Sov 7 Estonian Div",
-    "note": "src: 13-3-3 Inf Div (7 Est)"
+    "note": "src: 13-3-3 Inf Div (7 Est)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 133 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (133, 358)"
+    "note": "src: 12-2-2 Inf Div (133, 358)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 358 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (133, 358)"
+    "note": "src: 12-2-2 Inf Div (133, 358)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 11 Gd Tk Bn",
-    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)"
+    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 14 Gd Tk Bn",
-    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)"
+    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 26 Gd Tk Bn",
-    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)"
+    "note": "src: 5-3-5 Gd Tank Bn (11, 14, 26)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1538 SU Bn",
-    "note": "src: 4-3-5 SU Bn (1538)"
+    "note": "src: 4-3-5 SU Bn (1538)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1494,7 +1577,7 @@
  },
  {
   "turn": 33,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-01-12",
@@ -1502,11 +1585,13 @@
   "entries": [
    {
     "ref": "Sov 40 Tk Bn",
-    "note": "src: 3-3-6 Tank Bn (40, 119)"
+    "note": "src: 3-3-6 Tank Bn (40, 119)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 119 Tk Bn",
-    "note": "src: 3-3-6 Tank Bn (40, 119)"
+    "note": "src: 3-3-6 Tank Bn (40, 119)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1546,7 +1631,7 @@
  },
  {
   "turn": 35,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-01-19",
@@ -1554,15 +1639,18 @@
   "entries": [
    {
     "ref": "Ge 12.Pz Div",
-    "note": "src: 12th Pz Div (12 Aukf Bn, I-29 Pz Bn, II- 29 Pz Bn, 5 Mot Inf Rgt, 25 Mot Inf Rgt, 2 PJ Bn, 2 Mot Arty Rgt, Organic Truck)"
+    "note": "src: 12th Pz Div (12 Aukf Bn, I-29 Pz Bn, II- 29 Pz Bn, 5 Mot Inf Rgt, 25 Mot Inf Rgt, 2 PJ Bn, 2 Mot Arty Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge FHH.PG Div",
-    "note": "src: FHH PG Div (Aufk Bn, Pz Bn, Gren Mot Rgt, Fus Mot Rgt, AG Bn, PJ Co, Mot Arty Rgt, Organic Truck)"
+    "note": "src: FHH PG Div (Aufk Bn, Pz Bn, Gren Mot Rgt, Fus Mot Rgt, AG Bn, PJ Co, Mot Arty Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge 23 Inf Div",
-    "note": "src: 14-3-3 Inf Div (23)"
+    "note": "src: 14-3-3 Inf Div (23)",
+    "kind": "withdraw"
    },
    {
     "ref": null,
@@ -1573,19 +1661,21 @@
  },
  {
   "turn": 35,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
-  "channel": "If deployed earlier, withdraw",
+  "channel": "Withdraw",
   "date": "1944-01-19",
   "raw_date": "19 Jan 1944",
   "entries": [
    {
     "ref": "Ge 21.Pz Div",
-    "note": "src: 21st Pz Div (21 Aukf Bn, I-100 Pz Bn, II-100 Pz Bn, 125 PG Rgt, 192 Mot Inf Rgt, 200 AG Bn, 200 PJ Bn, 155 Mot Arty Rgt, Organic Truck)"
+    "note": "src: 21st Pz Div (21 Aukf Bn, I-100 Pz Bn, II-100 Pz Bn, 125 PG Rgt, 192 Mot Inf Rgt, 200 AG Bn, 200 PJ Bn, 155 Mot Arty Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Ge HG.Pz Div",
-    "note": "src: Herman Goering LW Pz Div (HG Aukf Bn, I-HG Pz Bn, II-HG Pz Bn, 21 PG Rgt, 1 Mot Inf Rgt, III-HG AG Bn, HG PJ Bn, 1 Mot Arty Rgt)"
+    "note": "src: Herman Goering LW Pz Div (HG Aukf Bn, I-HG Pz Bn, II-HG Pz Bn, 21 PG Rgt, 1 Mot Inf Rgt, III-HG AG Bn, HG PJ Bn, 1 Mot Arty Rgt)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1667,7 +1757,7 @@
  },
  {
   "turn": 36,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-01-22",
@@ -1675,7 +1765,8 @@
   "entries": [
    {
     "ref": "Sov 60 Tk Bde",
-    "note": "src: 7-3-6 Tank Bde (60)"
+    "note": "src: 7-3-6 Tank Bde (60)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1696,7 +1787,7 @@
  },
  {
   "turn": 37,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-01-26",
@@ -1704,7 +1795,8 @@
   "entries": [
    {
     "ref": "Ge 1.SS Mot Inf Bde",
-    "note": "src: 10-5-3 SS Mot Inf Bde (1)"
+    "note": "src: 10-5-3 SS Mot Inf Bde (1)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1747,7 +1839,7 @@
  },
  {
   "turn": 37,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-01-26",
@@ -1755,31 +1847,38 @@
   "entries": [
    {
     "ref": "Sov 10.Gd Tk Corps",
-    "note": "src: 10 Gd Tank Corps (61 Gd Tank Bde, 62 Gd Tank Bde, 63 Gd Tank Bde, 29 Gd Mot Bde, 356 Gd SU Bn, 299 Gd Mort Rgt, Organic Truck)"
+    "note": "src: 10 Gd Tank Corps (61 Gd Tank Bde, 62 Gd Tank Bde, 63 Gd Tank Bde, 29 Gd Mot Bde, 356 Gd SU Bn, 299 Gd Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1.Tk Corps",
-    "note": "src: 1 Tank Corps (89 Tank Bde, 117 Tk Bde, 159 Tank Bde, 44 Mot Bde, 1437 SU Bn, 108 Mort Rgt, Organic Truck)"
+    "note": "src: 1 Tank Corps (89 Tank Bde, 117 Tk Bde, 159 Tank Bde, 44 Mot Bde, 1437 SU Bn, 108 Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 29 Rifle Div",
-    "note": "src: 13-3-3 Inf Div (29)"
+    "note": "src: 13-3-3 Inf Div (29)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 78 Tk Bde",
-    "note": "src: 7-3-6 Tank Bde (78, 196)"
+    "note": "src: 7-3-6 Tank Bde (78, 196)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 196 Tk Bde",
-    "note": "src: 7-3-6 Tank Bde (78, 196)"
+    "note": "src: 7-3-6 Tank Bde (78, 196)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 236 Tk Bde",
-    "note": "src: 6-3-6 Tank Bde (236)"
+    "note": "src: 6-3-6 Tank Bde (236)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 32 Tk Bn",
-    "note": "src: 3-2-5 Tank Bn (32)"
+    "note": "src: 3-2-5 Tank Bn (32)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1803,7 +1902,7 @@
  },
  {
   "turn": 39,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-02-01",
@@ -1811,13 +1910,14 @@
   "entries": [
    {
     "ref": "Ge 81 Inf Div",
-    "note": "src: 16-4-3 Inf Div (81)"
+    "note": "src: 16-4-3 Inf Div (81)",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 39,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-02-01",
@@ -1825,11 +1925,13 @@
   "entries": [
    {
     "ref": "Sov 2.Gd Tk Corps",
-    "note": "src: 2 Gd Tank Corps (4 Gd Tank Bde, 25 Gd Tank Bde, 26 Gd Tank Bde, 4 Gd Mot Bde, 1833 SU Bn, 1819 SU Bn, 273 Gd Mort Rgt, Organic Truck)"
+    "note": "src: 2 Gd Tank Corps (4 Gd Tank Bde, 25 Gd Tank Bde, 26 Gd Tank Bde, 4 Gd Mot Bde, 1833 SU Bn, 1819 SU Bn, 273 Gd Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 106 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (76, 106, 119)"
+    "note": "src: 12-2-2 Inf Div (76, 106, 119)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1866,13 +1968,22 @@
    {
     "ref": "Sov 1203 SU Bn",
     "note": "src: 2-2-6 SU Bn (1196, 1203)"
-   },
+   }
+  ]
+ },
+ {
+  "date": "1944-02-05",
+  "turn": 40,
+  "side": "soviet",
+  "phase": "reinforce",
+  "channel": "Place with any unit of their formation in Trace supply",
+  "entries": [
    {
-    "ref": "Sov 2.Gd Cav Corps",
+    "ref": "Sov 2.Gd Cav 1459 SU Bn",
     "note": "src: 2 Gd Cav Corps (1459 SU Bn)"
    },
    {
-    "ref": "Sov 7.Gd Cav Corps",
+    "ref": "Sov 7.Gd Cav 1816 SU Bn",
     "note": "src: 7 Gd Cav Corps (1816 SU Bn)"
    }
   ]
@@ -1893,7 +2004,7 @@
  },
  {
   "turn": 41,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-02-08",
@@ -1901,13 +2012,14 @@
   "entries": [
    {
     "ref": "Ge 329 Inf Div",
-    "note": "src: 14-3-3 Inf Div (329)"
+    "note": "src: 14-3-3 Inf Div (329)",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 41,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-02-08",
@@ -1915,7 +2027,8 @@
   "entries": [
    {
     "ref": "Sov HQ 63rd Army",
-    "note": "src: 63rd Army HQ"
+    "note": "src: 63rd Army HQ",
+    "kind": "withdraw"
    }
   ]
  },
@@ -1995,7 +2108,7 @@
  },
  {
   "turn": 43,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-02-15",
@@ -2003,7 +2116,8 @@
   "entries": [
    {
     "ref": "Sov 5.Tk Corps",
-    "note": "src: 5 Tank Corps (24 Tank Bde, 41 Tank Bde, 70 Tank Bde, 5 Mot Bde, 1261 SU Bn, 1515 SU Bn, 1546 SU Bn, 277 Mort Rgt, Organic Truck)"
+    "note": "src: 5 Tank Corps (24 Tank Bde, 41 Tank Bde, 70 Tank Bde, 5 Mot Bde, 1261 SU Bn, 1515 SU Bn, 1546 SU Bn, 277 Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2056,7 +2170,7 @@
   ]
  },
  {
-  "turn": 44,
+  "turn": 58,
   "phase": "reinforce",
   "side": "axis",
   "channel": "A1.10 or A9.01",
@@ -2067,7 +2181,8 @@
     "ref": "Ge 5.SS Pz KG Gille Pz",
     "note": "src: KG Gille (Pz KG, PG KG, PJ KG)"
    }
-  ]
+  ],
+  "condition": "TFB 2.1c 条件：仅当苏军战斗单位进入科韦利（C14.12）5 格内时，于下个轴心增援阶段到达"
  },
  {
   "turn": 45,
@@ -2150,7 +2265,7 @@
  },
  {
   "turn": 46,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-02-26",
@@ -2158,17 +2273,19 @@
   "entries": [
    {
     "ref": "Sov 2.Gd Cav Corps",
-    "note": "src: 2 Gd Cav Corps (3 Gd Cav Div, 4 Gd Cav Div, 17 Gd Cav Div, 1459 SU Bn, 1812 SU Bn, 10 Gd Mort Rgt, Organic Truck)"
+    "note": "src: 2 Gd Cav Corps (3 Gd Cav Div, 4 Gd Cav Div, 17 Gd Cav Div, 1459 SU Bn, 1812 SU Bn, 10 Gd Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 1537 SU Bn",
-    "note": "src: 4-3-5 SU Bn (1537)"
+    "note": "src: 4-3-5 SU Bn (1537)",
+    "kind": "withdraw"
    }
   ]
  },
  {
   "turn": 47,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-03-01",
@@ -2176,19 +2293,23 @@
   "entries": [
    {
     "ref": "Sov 6.Gd Mech Corps",
-    "note": "src: 6 Gd Mech Corps (16 Gd Mech Bde, 17 Gd Mech Bde, 49 Mech Bde, 29 Tank Bn, 56 Tank Bn, 1 Gd SU Bn, 52 Gd Arty Rgt, 240 Mort Rgt, Organic Truck)"
+    "note": "src: 6 Gd Mech Corps (16 Gd Mech Bde, 17 Gd Mech Bde, 49 Mech Bde, 29 Tank Bn, 56 Tank Bn, 1 Gd SU Bn, 52 Gd Arty Rgt, 240 Mort Rgt, Organic Truck)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 11 Gd Abn Div",
-    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 12 Gd Abn Div",
-    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 14 Gd Abn Div",
-    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)"
+    "note": "src: 13-3-3 Gd Abn Div (11, 12, 14)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2208,7 +2329,7 @@
  },
  {
   "turn": 48,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "soviet",
   "channel": "Withdraw",
   "date": "1944-03-05",
@@ -2216,11 +2337,13 @@
   "entries": [
    {
     "ref": "Sov 185 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (185, 273)"
+    "note": "src: 12-2-2 Inf Div (185, 273)",
+    "kind": "withdraw"
    },
    {
     "ref": "Sov 273 Rifle Div",
-    "note": "src: 12-2-2 Inf Div (185, 273)"
+    "note": "src: 12-2-2 Inf Div (185, 273)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2270,7 +2393,7 @@
  },
  {
   "turn": 50,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-03-12",
@@ -2278,7 +2401,8 @@
   "entries": [
    {
     "ref": "Ge 122 Inf Div",
-    "note": "src: 14-3-3 Inf Div (122)"
+    "note": "src: 14-3-3 Inf Div (122)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2480,7 +2604,7 @@
  },
  {
   "turn": 55,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-03-29",
@@ -2488,7 +2612,8 @@
   "entries": [
    {
     "ref": "Ge HQ 56 Pz Corps",
-    "note": "src: 56th Panzer Corps HQ"
+    "note": "src: 56th Panzer Corps HQ",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2522,7 +2647,7 @@
  },
  {
   "turn": 56,
-  "phase": "reinforce",
+  "phase": "withdraw",
   "side": "axis",
   "channel": "Withdraw",
   "date": "1944-04-01",
@@ -2530,7 +2655,8 @@
   "entries": [
    {
     "ref": "Ge 253 Inf Div",
-    "note": "src: 16-4-3 Inf Div (253)"
+    "note": "src: 16-4-3 Inf Div (253)",
+    "kind": "withdraw"
    }
   ]
  },
@@ -2613,7 +2739,8 @@
     "kind": "rp",
     "note": "src: Receive 2x Eq4 and 4x Pax in addition to the Repl roll for this turn"
    }
-  ]
+  ],
+  "condition": "TFB 2.1c 条件：仅当维捷布斯克（B18.18、B18.19）均被苏军占领后，轴心选择在增援阶段接收（苏军 +1 VP）"
  },
  {
   "turn": 58,
@@ -2639,7 +2766,8 @@
     "ref": "Ge Heer Pz Bn",
     "note": "src: 2x 5-5-8 Pz Bn (Heer)；原文别名已映射"
    }
-  ]
+  ],
+  "condition": "TFB 2.1c 条件：仅由 Special Event「德军西缘铁路增援」触发放置"
  },
  {
   "turn": 58,

@@ -91,6 +91,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	state["axisReinforcementConfig"] = game.runtime.get("axisReinforcement", {})
 	state["axisReinforcement"] = {"turn": -1, "sp": 0, "alerts": 0, "draws": []}
 	state["arrivalsPlaced"] = []
+	state["markerPositions"] = _initial_marker_positions(game)
 	## 03：苏军每回合可变补员（3 SP，可拆放到任意在 Trace 的集团军 HQ），投影层按此配置出按钮行。
 	state["sovietArrival"] = game.runtime.get("sovietArrival", {}) \
 		if game.runtime.get("sovietArrival", {}) is Dictionary else {}
@@ -970,15 +971,8 @@ static func _front_rail_action_context(state: Dictionary, side: String, game: Di
 		"normalizeHex": func(raw: String) -> String: return _hex(game, raw)}
 
 
-static func _front_rail_sources(game: Dictionary) -> Array:
-	var out: Array = []
-	var setup: Dictionary = game.data.get("setup", {}) if game.data.get("setup") is Dictionary else {}
-	var supply: Dictionary = setup.get("supply", {}) if setup.get("supply") is Dictionary else {}
-	for raw_printed: Variant in supply.get("soviet_supply_sources", []):
-		var hex := _hex(game, str(raw_printed))
-		if _in_play(game, hex) and not (hex in out):
-			out.append(hex)
-	return out
+static func _front_rail_sources(game: Dictionary, state: Variant = null) -> Array:
+	return _source_hexes(game, "soviet", state)
 
 
 ## 在追溯补给中的轴心战斗单位格（仅靠 Kessel HQ 取得追溯者除外，§3.3d-A）。
@@ -1057,7 +1051,7 @@ static func _front_rail_destinations(state: Dictionary, side: String, game: Dict
 	var start := str(unit.get("hex", ""))
 	if start == "" or not _in_play(game, start):
 		return []
-	var rail_hexes: Dictionary = _rail_reachable(game, board, _front_rail_sources(game))
+	var rail_hexes: Dictionary = _rail_reachable(game, board, _front_rail_sources(game, state))
 	var ctx := _front_rail_action_context(state, side, game)
 	ctx["isDetrainable"] = func(hex: String) -> bool:
 		return rail_hexes.has(hex) or _detrainable_hex(state, game, hex)
@@ -2048,9 +2042,42 @@ static func _on_turn_end(state: Dictionary, game: Dictionary) -> Dictionary:
 			and date >= release_date:
 		_release_restricted(state, "date")
 	## TFB 1.7c：点名撤编在撤编日期到来时立即移出；到达表补员类条目（kind=rp）同刻记账。
+	_apply_marker_moves(state, game, date)
 	_apply_scheduled_withdrawals(state, game, date)
 	_apply_arrival_grants(state, game, date)
 	return Result.success(null)
+
+
+## TFB 剧本 01：AGN/AGS 标记按 Axis Booklet OOA 注记逐日移动到印刷格（"markerMoves": [{date,marker,hex}]）。
+static func _initial_marker_positions(game: Dictionary) -> Dictionary:
+	var out := {}
+	var markers: Variant = game.data.setup.get("markers", {})
+	if not markers is Dictionary:
+		return out
+	for key: String in ["agn", "ags"]:
+		var raw := str((markers as Dictionary).get("%s_marker" % key, "")).strip_edges()
+		if raw != "":
+			out[key] = _hex(game, raw)
+	return out
+
+
+static func _apply_marker_moves(state: Dictionary, game: Dictionary, date: String) -> void:
+	var moves: Variant = game.runtime.get("markerMoves", [])
+	if not moves is Array:
+		return
+	var positions: Dictionary = state.get("markerPositions", {}) \
+		if state.get("markerPositions", {}) is Dictionary else {}
+	for raw: Variant in (moves as Array):
+		if not raw is Dictionary:
+			continue
+		var move: Dictionary = raw
+		if str(move.get("date", "")) != date:
+			continue
+		var key := str(move.get("marker", ""))
+		var hex := _hex(game, str(move.get("hex", "")))
+		if key != "" and game.data.board.hexes.has(hex):
+			positions[key] = hex
+	state["markerPositions"] = positions
 
 
 ## TFB 1.7c：撤编名单按 reinforcements.json 的 withdraw 组结算；不论在盘、死堆、减员或被围一律移出。
@@ -2074,9 +2101,16 @@ static func _apply_scheduled_withdrawals(state: Dictionary, game: Dictionary, da
 					continue
 				var ids: Array = []
 				var hexes: Array = []
+				var withdraw_formation := _ref_formation(game, ref)
 				for raw_id: Variant in units.keys():
 					var unit: Variant = units[raw_id]
-					if unit is Dictionary and str((unit as Dictionary).get("ref", "")) == ref:
+					if not unit is Dictionary:
+						continue
+					var unit_ref := str((unit as Dictionary).get("ref", ""))
+					var matches_ref := unit_ref == ref
+					if not matches_ref and withdraw_formation != "":
+						matches_ref = _unit_formation(unit, _unit_profile(game, unit)) == withdraw_formation
+					if matches_ref:
 						ids.append(str(raw_id))
 						if str((unit as Dictionary).get("hex", "")) != "":
 							hexes.append(str((unit as Dictionary).get("hex", "")))
@@ -2086,7 +2120,12 @@ static func _apply_scheduled_withdrawals(state: Dictionary, game: Dictionary, da
 				if dead is Array:
 					var kept: Array = []
 					for raw_dead: Variant in (dead as Array):
-						if raw_dead is Dictionary and str((raw_dead as Dictionary).get("ref", "")) == ref:
+						var dead_ref := str((raw_dead as Dictionary).get("ref", "")) \
+							if raw_dead is Dictionary else ""
+						var dead_matches := dead_ref == ref
+						if not dead_matches and withdraw_formation != "":
+							dead_matches = _ref_formation(game, dead_ref) == withdraw_formation
+						if dead_matches:
 							dead_removed += 1
 						else:
 							kept.append(raw_dead)
@@ -2125,6 +2164,19 @@ static func _apply_arrival_grants(state: Dictionary, game: Dictionary, date: Str
 				ledger.append({"key": key, "date": date, "side": side, "kind": entry_kind,
 					"note": str(entry.get("note", "")), "turn": int(state.get("turn", 1))})
 				seen[key] = true
+				## 01 剧本：Add to Dead Pile（3 Gd Cav Corps 5 Gd Cav Div）直接进死堆，不再上盘。
+				if entry_kind == "dead-pile":
+					var dead_ref := str(entry.get("ref", ""))
+					var dead: Array = state.get("deadPile", []) if state.get("deadPile") is Array else []
+					var exists := false
+					for raw_dead: Variant in dead:
+						if raw_dead is Dictionary and str((raw_dead as Dictionary).get("ref", "")) == dead_ref:
+							exists = true
+							break
+					if dead_ref != "" and not exists:
+						dead.append({"ref": dead_ref, "side": side, "note": str(entry.get("note", "")),
+							"reason": "scheduled"})
+					state["deadPile"] = dead
 	state["arrivalGrants"] = ledger
 
 
@@ -2569,7 +2621,17 @@ static func _pending_arrivals(state: Dictionary, game: Dictionary, side: String)
 
 
 ## 到达落点的盘面事实：剧本范围内、可卸车格、该格是否有敌方战斗单位；02 起另报抵达渠道所需的本方设施。
-static func _arrival_hex_facts(state: Dictionary, game: Dictionary, side: String, hex: String) -> Dictionary:
+## 01 起支持：同编制单位所在且单位自身在 Trace 的格（formationChannel）、AGN 标记以西的北缘道路格（northEdgeChannel）。
+const ARRIVAL_FORMATION_TRACE_CHANNEL := "place with any unit of their formation in trace supply"
+const ARRIVAL_NORTH_EDGE_WEST_AGN_CHANNEL := "any north map-edge road hex west of the agn marker"
+
+
+static func _arrival_hex_facts(state: Dictionary, game: Dictionary, side: String, hex: String,
+		ref: String = "", channel: String = "") -> Dictionary:
+	var lowered := channel.strip_edges().to_lower()
+	var formation := _ref_formation(game, ref) if lowered == ARRIVAL_FORMATION_TRACE_CHANNEL else ""
+	var formation_unit := false
+	var trace_unit: Dictionary = {}
 	var enemy_combat := false
 	var front_hq := false
 	var army_hq := false
@@ -2583,14 +2645,110 @@ static func _arrival_hex_facts(state: Dictionary, game: Dictionary, side: String
 			if bool(unit.get("combat", false)):
 				enemy_combat = true
 			continue
-		var kind := str(_unit_profile(game, unit).get("type", ""))
+		var profile := _unit_profile(game, unit)
+		var kind := str(profile.get("type", ""))
 		if kind == "Front":
 			front_hq = true
 		elif kind in ["Army", "Pz Army", "Army Group HQ"]:
 			army_hq = true
+		if formation != "" and _unit_formation(unit, profile) == formation and trace_unit.is_empty():
+			formation_unit = true
+			trace_unit = unit
+	var in_trace := false
+	if formation_unit:
+		in_trace = _supply_network(state, side, game).has_trace(hex, "wheel", trace_unit)
+	var north_edge_ok := false
+	if lowered == ARRIVAL_NORTH_EDGE_WEST_AGN_CHANNEL:
+		north_edge_ok = _north_edge_road_hexes_west_of_agn(state, game).has(hex)
 	return {"inPlay": _in_play(game, hex), "detrainable": _detrainable_hex(state, game, hex),
 		"enemyCombat": enemy_combat, "frontHq": front_hq, "armyHq": army_hq,
-		"airBase": _friendly_airbase_hexes(game, side).has(hex), "named": hex}
+		"airBase": _friendly_airbase_hexes(game, side).has(hex), "named": hex,
+		"formationUnit": formation_unit, "inTrace": in_trace, "northEdgeRoadWestOfAgn": north_edge_ok}
+
+
+static func _ref_formation(game: Dictionary, ref: String) -> String:
+	if ref == "":
+		return ""
+	var wrapper: Variant = game.data.counters.get(ref, {})
+	if not wrapper is Dictionary or not (wrapper as Dictionary).get("definition") is Dictionary:
+		return ""
+	var raw: Variant = ((wrapper as Dictionary).definition as Dictionary).get("formation", null)
+	return "" if raw == null else str(raw)
+
+
+static func _unit_formation(unit: Dictionary, profile: Dictionary) -> String:
+	var raw: Variant = unit.get("formation", null)
+	if raw != null and str(raw) != "":
+		return str(raw)
+	var profile_raw: Variant = profile.get("formation", null)
+	return "" if profile_raw == null else str(profile_raw)
+
+
+## 01 5 Feb：2 Gd Cav Corps / 7 Gd Cav Corps 的 1459 / 1816 SU Bn 落在同编制单位所在且 Trace 的格。
+static func _formation_arrival_hexes(state: Dictionary, game: Dictionary, side: String, ref: String) -> Array:
+	var formation := _ref_formation(game, ref)
+	if formation == "":
+		return []
+	var out: Array = []
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != side:
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or out.has(hex) or not _in_play(game, hex):
+			continue
+		if _unit_formation(unit, _unit_profile(game, unit)) == formation:
+			out.append(hex)
+	out.sort()
+	return out
+
+
+## 北缘（row 35）有道路的格；只算剧本范围内格，再筛 AGN 标记物理位置以西。
+static func _north_row_road_hexes(game: Dictionary) -> Array:
+	var cached: Variant = game.get("_northRowRoadHexes", null)
+	if cached is Array:
+		return cached
+	var board: Dictionary = game.data.board
+	var seen := {}
+	for raw_edge: Variant in (board.get("edges", {}) as Dictionary).values():
+		if not raw_edge is Dictionary or not bool((raw_edge as Dictionary).get("road_present", false)):
+			continue
+		var edge: Dictionary = raw_edge
+		for key: String in ["hex_a", "hex_b"]:
+			var hex := str(edge.get(key, ""))
+			if hex == "" or seen.has(hex):
+				continue
+			var row: Variant = (board.hexes.get(hex, {}) as Dictionary).get("row", -1)
+			if row != null and int(row) == 35:
+				seen[hex] = true
+	var out: Array = seen.keys()
+	out.sort()
+	game["_northRowRoadHexes"] = out
+	return out
+
+
+static func _north_edge_road_hexes_west_of_agn(state: Dictionary, game: Dictionary) -> Array:
+	var positions: Dictionary = state.get("markerPositions", {}) \
+		if state.get("markerPositions", {}) is Dictionary else {}
+	var marker_hex := str(positions.get("agn", ""))
+	var board: Dictionary = game.data.board
+	if marker_hex == "" or not board.hexes.has(marker_hex):
+		return []
+	var marker_px: Array = board.hexes[marker_hex].get("center_px", [])
+	if marker_px.size() < 1:
+		return []
+	var marker_x := float(marker_px[0])
+	var out: Array = []
+	for raw_hex: Variant in _north_row_road_hexes(game):
+		var hex := str(raw_hex)
+		if not _in_play(game, hex):
+			continue
+		var row_px: Array = (board.hexes.get(hex, {}) as Dictionary).get("center_px", [])
+		if row_px.size() >= 1 and float(row_px[0]) < marker_x:
+			out.append(hex)
+	return out
 
 
 ## 本方在盘的方面军/集团军级 HQ 所在格（02 到达表 “Any Front HQ” / “Any Army or Army Group HQ”）。
@@ -2626,6 +2784,10 @@ static func _arrival_hexes(state: Dictionary, game: Dictionary, side: String, ch
 		candidates = _friendly_airbase_hexes(game, side)
 	elif lowered == "any detrainable hex":
 		candidates = _detrainable_hexes(state, game)
+	elif lowered == ARRIVAL_FORMATION_TRACE_CHANNEL:
+		candidates = _formation_arrival_hexes(state, game, side, ref)
+	elif lowered == ARRIVAL_NORTH_EDGE_WEST_AGN_CHANNEL:
+		candidates = _north_edge_road_hexes_west_of_agn(state, game)
 	else:
 		for token: Variant in Reinforcements.named_hex_tokens(channel):
 			var hex := _hex(game, str(token))
@@ -2642,7 +2804,7 @@ static func _arrival_hexes(state: Dictionary, game: Dictionary, side: String, ch
 		if aircraft_entry and lowered == "at any air base" \
 				and not _airbase_capacity_ok(state, game, side, hex, maxi(1, count)):
 			continue
-		if Reinforcements.arrival_hex_allowed(channel, _arrival_hex_facts(state, game, side, hex)):
+		if Reinforcements.arrival_hex_allowed(channel, _arrival_hex_facts(state, game, side, hex, ref, channel)):
 			out.append(hex)
 	return out
 
@@ -2716,7 +2878,7 @@ static func _apply_tfb_arrival(state: Dictionary, side: String, action: Dictiona
 	var raw_hex := str(action.get("hex", "")).strip_edges()
 	var hex := raw_hex if _in_play(game, raw_hex) else _hex(game, raw_hex)
 	if not Reinforcements.arrival_hex_allowed(str(entry.get("channel", "")),
-			_arrival_hex_facts(state, game, side, hex)):
+			_arrival_hex_facts(state, game, side, hex, str(entry.get("ref", "")), str(entry.get("channel", "")))):
 		return Result.failure("tfb:arrival-hex", "到达落点不符合该条目的到达渠道：%s" % str(entry.get("channel", "")))
 	if str(entry.get("reward", "")) == "alert":
 		return _apply_alert_arrival(state, side, entry, hex, game)
@@ -3455,7 +3617,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				return 999.0
 			return float(value) if value is int or value is float or str(value).is_valid_float() else 1.0,
 		func(a: String, b: String) -> int: return HexGrid.distance(a, b),
-		func(hex: String, owner: String) -> bool: return _source_hexes(game, owner).has(hex))
+		func(hex: String, owner: String) -> bool: return _source_hexes(game, owner, state).has(hex))
 	var unit_stats := func(unit: Dictionary) -> Dictionary:
 		var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
 		var face: Dictionary = (def.get("factors", {}) as Dictionary).get(
@@ -3613,7 +3775,10 @@ static func _standard_definitions(game: Dictionary) -> Dictionary:
 	return definitions
 
 
-static func _source_hexes(game: Dictionary, side: String) -> Array:
+static func _source_hexes(game: Dictionary, side: String, state: Variant = null) -> Array:
+	var dynamic := _marker_split_supply_sources(game, state)
+	if dynamic.has(side):
+		return (dynamic[side] as Array).duplicate()
 	var result: Array = []
 	var supply: Dictionary = game.data.setup.get("supply", {}) if game.data.setup.get("supply") is Dictionary else {}
 	for raw_printed: Variant in supply.get("%s_supply_sources" % side, []):
@@ -3621,6 +3786,67 @@ static func _source_hexes(game: Dictionary, side: String) -> Array:
 		if _in_play(game, hex) and not result.has(hex):
 			result.append(hex)
 	return result
+
+
+## TFB 1.4/2.1a/3.1a：随 AGN/AGS 标记位置动态划分铁路边缘补给源。
+## 仅对带 markerMoves 的剧本启用；其余剧本继续使用 setup 中的静态列表。
+static func _marker_split_supply_sources(game: Dictionary, state: Variant) -> Dictionary:
+	if not state is Dictionary:
+		return {}
+	var moves: Variant = game.runtime.get("markerMoves", [])
+	if not moves is Array or (moves as Array).is_empty():
+		return {}
+	var positions: Variant = (state as Dictionary).get("markerPositions", {})
+	if not positions is Dictionary:
+		return {}
+	var board: Dictionary = game.data.board
+	var agn := str((positions as Dictionary).get("agn", ""))
+	var ags := str((positions as Dictionary).get("ags", ""))
+	if agn == "" or ags == "" or not board.hexes.has(agn) or not board.hexes.has(ags):
+		return {}
+	var agn_px: Variant = (board.hexes[agn] as Dictionary).get("center_px", [])
+	var ags_px: Variant = (board.hexes[ags] as Dictionary).get("center_px", [])
+	if not agn_px is Array or not ags_px is Array or (agn_px as Array).is_empty() or (ags_px as Array).is_empty():
+		return {}
+	var agn_x := float((agn_px as Array)[0])
+	var ags_x := float((ags_px as Array)[0])
+	var supply: Dictionary = game.data.setup.get("supply", {}) if game.data.setup.get("supply") is Dictionary else {}
+	var ordered: Array = []
+	var initial_side := {}
+	for key: String in ["axis_supply_sources", "soviet_supply_sources"]:
+		var raw_list: Variant = supply.get(key, [])
+		if not raw_list is Array:
+			continue
+		var side := "axis" if key.begins_with("axis") else "soviet"
+		for raw_hex: Variant in (raw_list as Array):
+			var hex := _hex(game, str(raw_hex))
+			if hex == "" or initial_side.has(hex) or not _in_play(game, hex):
+				continue
+			initial_side[hex] = side
+			ordered.append(hex)
+	var out := {"axis": [], "soviet": []}
+	for raw_hex2: Variant in ordered:
+		var hex2 := str(raw_hex2)
+		var info: Dictionary = board.hexes.get(hex2, {})
+		var px: Variant = info.get("center_px", [])
+		if not px is Array or (px as Array).is_empty():
+			continue
+		var x := float((px as Array)[0])
+		var panel := str(info.get("panel", ""))
+		var row := int(info.get("row", -1))
+		var col := int(info.get("col", -1))
+		var owner := str(initial_side.get(hex2, ""))
+		if panel in ["A", "C"] and col == 1:
+			owner = "axis"
+		elif panel in ["B", "D"] and col == 62:
+			owner = "soviet"
+		elif panel in ["A", "B"] and row == 35:
+			owner = "soviet" if x >= agn_x else "axis"
+		elif panel in ["C", "D"] and row == 0:
+			owner = "soviet" if x >= ags_x else "axis"
+		if owner == "axis" or owner == "soviet":
+			(out[owner] as Array).append(hex2)
+	return out
 
 
 static func _apply_supply(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
@@ -3757,12 +3983,7 @@ static func _hq_throw_range(profile: Dictionary, mode: String) -> int:
 
 static func _supply_network(state: Dictionary, side: String, game: Dictionary) -> RefCounted:
 	var board: Dictionary = game.data.board
-	var sources: Array = []
-	var supply: Dictionary = game.data.setup.get("supply", {}) if game.data.setup.get("supply") is Dictionary else {}
-	for raw_printed: Variant in supply.get("%s_supply_sources" % side, []):
-		var hex := _hex(game, str(raw_printed))
-		if _in_play(game, hex):
-			sources.append(hex)
+	var sources: Array = _source_hexes(game, side, state)
 	var hqs: Array = []
 	var fronts: Array = []
 	## 通规 §13.1a：DG 不影响 HQ 特殊功能（含投送、方面军指挥半径与接收增援），补给网络不按 DG 过滤 HQ。

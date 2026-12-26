@@ -333,12 +333,14 @@
           "turns": "63",
           "maps": "A–D 图",
           "kind": "战役",
-          "status": "locked",
+          "status": "playable",
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/tfb/scenarios/01-red-army-resurgent/scenario.json",
-          "note": "初设和增援已入库。一枚夜战飞机待核对，对局尚未开放。"
+          "note": "可从目录进入共享对局场景：A–D 四图 63 回合战役（1943-09-26 至 1944-04-26）；初设 708 单位（含 6 枚面朝下游击队 + 2 枚留池、18 条预置随机 Alert、9 枚初设死堆）、首回合 Dry / Normal 天气（次回合起按 1.8a 天气表掷骰）、双方补给源（初设轴心 33 / 苏军 21 格，随 AGN/AGS 标记移动按当前物理线动态划分）、四面方面军初设姿态（1st Belo 攻势第 6 回合、2nd Belo 攻势第 5 回合、Western 与 1st Baltic 整编第 3 回合）、AGN/AGS 标记按日期移动（11 次）、152 组增援/撤编（撤编按编制展开并移出死堆；1943-11-19 Add to Dead Pile；1944-02-05 2/7 Gd Cav SU Bn 按同编制 Trace 落位；1943-12-01 HQ 1 Corps 按北缘 AGN 以西道路落位）、5.0 战役终局计分（同 02：城市控制 + 死堆德军集团军/坦克集团军 HQ +1、集团军群 HQ +2，≥6 苏胜、≤3 轴胜）；未接线：双方补给/补员双骰表、特殊事件与每第三回合判定、STAVKA 呼吁 3.11、1 Dec/5 Dec/8 Dec 北缘掷骰到达流程（相关组条件排除）、16.Pz 花 1 VP 可选增援、1 Jan 44 苏 Rail Cap 9→12、2.4g Heinrici/Panther 部署、Gomel Garrison 可选激活、4 个方面军 Front Barrage 单账本关闭、RVGK-3 盒与 3rd Air Army/自由二级基地分配、初设 85 架 any_airbase 落位。"
         },
         {
           "scenarioId": "02-liberation-offensive",

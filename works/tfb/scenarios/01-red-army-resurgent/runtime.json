@@ -1,0 +1,43 @@
+{
+ "weather": {"ground": "dry", "flight": "normal", "ice": false},
+ "weatherByDate": {
+  "1943-09-26": {"ground": "dry", "flight": "normal"}
+ },
+ "turnDates": [
+ "1943-09-26", "1943-09-29", "1943-10-01", "1943-10-05", "1943-10-08", "1943-10-12", "1943-10-15", "1943-10-19", "1943-10-22", "1943-10-26",
+ "1943-10-29", "1943-11-01", "1943-11-05", "1943-11-08", "1943-11-12", "1943-11-15", "1943-11-19", "1943-11-22", "1943-11-26", "1943-11-29",
+ "1943-12-01", "1943-12-05", "1943-12-08", "1943-12-12", "1943-12-15", "1943-12-19", "1943-12-22", "1943-12-26", "1943-12-29", "1944-01-01",
+ "1944-01-05", "1944-01-08", "1944-01-12", "1944-01-15", "1944-01-19", "1944-01-22", "1944-01-26", "1944-01-29", "1944-02-01", "1944-02-05",
+ "1944-02-08", "1944-02-12", "1944-02-15", "1944-02-19", "1944-02-22", "1944-02-26", "1944-03-01", "1944-03-05", "1944-03-08", "1944-03-12",
+ "1944-03-15", "1944-03-19", "1944-03-22", "1944-03-26", "1944-03-29", "1944-04-01", "1944-04-05", "1944-04-08", "1944-04-12", "1944-04-15",
+ "1944-04-19", "1944-04-22", "1944-04-26"
+ ],
+ "bounds": {"panels": ["A", "B", "C", "D"]},
+ "victoryMode": "campaign",
+ "frontHqs": ["Sov HQ 1st Belo Front", "Sov HQ 1st Baltic Front", "Sov HQ 2nd Belo Front", "Sov HQ Western Front"],
+ "frontPostures": {
+  "Sov HQ 1st Belo Front": {"posture": "offensive", "turns": 6},
+  "Sov HQ 2nd Belo Front": {"posture": "offensive", "turns": 5},
+  "Sov HQ Western Front": {"posture": "regrouping", "turns": 3},
+  "Sov HQ 1st Baltic Front": {"posture": "regrouping", "turns": 3}
+ },
+ "postureDateLimit": "1944-03-01",
+ "sovietArrival": {},
+ "axisReinforcement": {},
+ "initialTokens": [],
+ "barrageMarker": {"available": false},
+ "markerMoves": [
+  {"date": "1943-10-01", "marker": "ags", "hex": "D4.01"},
+  {"date": "1943-11-01", "marker": "ags", "hex": "C59.01"},
+  {"date": "1943-11-08", "marker": "agn", "hex": "B23.35"},
+  {"date": "1943-12-01", "marker": "ags", "hex": "C54.01"},
+  {"date": "1943-12-05", "marker": "agn", "hex": "B21.35"},
+  {"date": "1943-12-15", "marker": "agn", "hex": "B18.34"},
+  {"date": "1943-12-29", "marker": "agn", "hex": "B14.34"},
+  {"date": "1944-01-22", "marker": "agn", "hex": "B15.35"},
+  {"date": "1944-02-01", "marker": "ags", "hex": "C49.01"},
+  {"date": "1944-03-01", "marker": "ags", "hex": "C25.01"},
+  {"date": "1944-04-01", "marker": "ags", "hex": "C20.01"}
+ ],
+ "source": "TFB Scenario Book Scenario 1 The Red Army Resurgent pp.1–9；TFB 专规 1.8a（天气）、2.1a–c（补给源/紧急增援）、2.4a/2.4g（守备队/部署）、3.1a–b、3.3–3.4（方面军姿态/炮击标记）、3.7（游击队）、3.11（STAVKA）、5.0（战役胜利）；Axis Booklet OOA 与标记移动注记。"
+}
