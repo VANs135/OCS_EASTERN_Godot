@@ -6,6 +6,7 @@
 
 1. **九个剧本逐个从正式开局验收到结局**（唯一延续下来的硬项）。
    阶段审计已 9/9 跑到 `ended`，但实盘的移动、战斗、增援、随机事件与中途存读档仍待补；只跑审计脚本不算数。建议先 01（最大盘面）与 07（无 RVGK、全程进攻姿态），再 08/09。
+   **2026-12-27 进度**：`tools/campaign-flow-audit.gd` 修好移动段 4.8a 超堆叠自选与补给小数 RE（02 审计越过原阻塞，但只跑 800 步到第 11 回合 `max-steps`，未到 `ended`）；`tools/turn-chain-walker.gd` 已补真实单步移动、一次宣告战斗并结算、中途存读档、09 脚本初设、08 `__apply` 初设与苏军方面军编入（02 试跑到增援段，未完成整局）；`08-scorpion.json` 黄金视图快照已按当前投影刷新并通过定向 392/392。**九剧本实盘跑到 `ended` 尚未完成**（本机慢，需后台长跑）；08 的 `ScorpionMatch` 移动/战斗/存读档注入仍待补。
 2. ~~07 与 09「不掷补员」没被执行~~（2026-12-13 **已结清** `4fbbfd9`，同日按阵营改正）。
    落地：新增 `campaign_scenario_flags.gd`（只读 `view.scenario`，`after_supply_segment()` 决定补给段后去补员段还是重建段）；补给段 4 处推进、`_complete`、`_skip`（含 `SKIP_SUPPLY` 分支）全走它；`_roll_main` 无表返回 `campaign_replacements_none`；视图不再给按钮；旧存档停在补员段时可直接放行。用例 `tests/cases/dnieper_no_replacements_cases.gd`。
    **口径按阵营，不是按剧本一刀切**（原文 p.49 苏军块 `There are no Replacements at all`、p.51 轴心块 `1 Pax and 1 Alert unit per turn`、p.52 增援 `5 Apr 44 … Roll a die to see how many AR5 Eq arrive`）：07 只有苏军无补员，轴心保留 `fixedPax: 1` 与 5 Apr 起的 AR5 Eq 单骰（1-2／3-4／5-6 = 一／二／三），双方都不掷 1.7a 主表、不用 RVGK；09 双方都无补员。包字段 `noReplacementSides: ["soviet"]`（兼容旧布尔 `noReplacements` = 双方挡）。

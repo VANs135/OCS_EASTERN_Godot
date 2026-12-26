@@ -389,25 +389,26 @@ static func _feed(state: Dictionary, side: String, window: Dictionary, action: D
 				return Result.failure(ERROR_FEEDING_UNMIGRATED, "受喂单位格式不正确")
 			var portion: Dictionary = item
 			var unit_id := str(portion.get("unitId", ""))
-			var re := int(portion.get("re", 0))
+			var re := float(portion.get("re", 0.0))
 			var unit: Variant = pos.units.get(unit_id)
 			if not unit is Dictionary:
 				return Result.failure(ERROR_FEEDING_UNMIGRATED, "受喂单位不在补给盘面：%s" % unit_id)
-			if re <= 0 or unit.strategic or (feeding.get("fed", []) as Array).has(unit_id) \
+			if re <= 0.0 or unit.strategic or (feeding.get("fed", []) as Array).has(unit_id) \
 					or has_trace(feeding, unit_id) or not can_use(pos, unit_id, key):
 				return Result.failure(ERROR_FEEDING_UNMIGRATED, "该单位不能用这个源喂食：%s" % unit_id)
-			by_unit[unit_id] = int(by_unit.get(unit_id, 0)) + re
-			by_source[key] = int(by_source.get(key, 0)) + re
+			by_unit[unit_id] = float(by_unit.get(unit_id, 0.0)) + re
+			by_source[key] = float(by_source.get(key, 0.0)) + re
+	# OCS 4.6：营/连与补员是 0.5 / 0.25 RE，喂食必须按小数 RE 覆盖全量并计费。
 	for unit_id: String in by_unit:
-		if int(by_unit[unit_id]) != int(pos.units[unit_id].re):
+		if absf(float(by_unit[unit_id]) - float(pos.units[unit_id].re)) > 0.0001:
 			return Result.failure(ERROR_FEEDING_UNMIGRATED, "必须覆盖该单位全部当前 RE：%s" % unit_id)
 	var re_by_source: Dictionary = (feeding.get("reBySource", {}) as Dictionary).duplicate()
 	var spending := {}
 	for key: String in by_source:
-		var already := int(re_by_source.get(key, 0))
-		var amount := int(by_source[key])
+		var already := float(re_by_source.get(key, 0.0))
+		var amount := float(by_source[key])
 		re_by_source[key] = already + amount
-		spending[key] = ceili(float(already + amount) / 2.0) - ceili(float(already) / 2.0)
+		spending[key] = ceili((already + amount) / 2.0) - ceili(already / 2.0)
 	if not _pay(state, side, pos, spending):
 		return Result.failure(ERROR_FEEDING_UNMIGRATED, "补给站不够支付这次喂食")
 	feeding["reBySource"] = re_by_source

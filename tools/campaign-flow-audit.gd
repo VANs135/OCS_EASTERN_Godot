@@ -17,6 +17,7 @@ const SupplyPhase := preload("res://works/third-winter/rules/campaign_supply_pha
 const SupplyStage := preload("res://works/third-winter/rules/campaign_supply_stage.gd")
 const CampaignPanzerLoss := preload("res://works/third-winter/rules/campaign_panzer_loss.gd")
 const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
+const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
 
 const DEFAULT_MAX_STEPS := 4000
@@ -196,6 +197,9 @@ static func _action(state: Dictionary, data: Dictionary, actor: String) -> Dicti
 			return {"type": "complete-campaign-breakout"}
 		if move_segment == "barrage":
 			return {"type": "complete-campaign-movement-phase"}
+		var discard := _overstack_action(state, actor)
+		if not discard.is_empty():
+			return discard
 		return {"type": "complete-campaign-ground-movement"}
 	if phase == "supply":
 		return _supply(state, data, actor)
@@ -216,6 +220,30 @@ static func _action(state: Dictionary, data: Dictionary, actor: String) -> Dicti
 	if phase == "cleanup":
 		return {"type": "complete-campaign-cleanup"}
 	return {}
+
+
+## OCS 4.8a：移动收口前把超堆叠格清到 10 RE 以内。审计只求合法推进，
+## 由拥有者自选摧毁格内 RE 最小的一枚（并列出同 RE 时按 unitId 稳定排序）。
+static func _overstack_action(state: Dictionary, actor: String) -> Dictionary:
+	var over: Dictionary = CampaignMovement.overstacked(state, actor)
+	if over.is_empty():
+		return {}
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var pick := ""
+	var pick_re := INF
+	for unit_id: String in units:
+		var unit: Dictionary = units[unit_id]
+		if str(unit.get("side", "")) != actor or unit.get("deadPile") == true or unit.get("combat") != true:
+			continue
+		if not over.has(str(unit.get("hex", ""))):
+			continue
+		var re: float = CampaignMovement.stack_re(unit)
+		if re < pick_re or (absf(re - pick_re) < 0.0001 and (pick == "" or unit_id < pick)):
+			pick = unit_id
+			pick_re = re
+	if pick == "":
+		return {}
+	return {"type": CampaignMovement.TYPE_DISCARD_OVERSTACK, "unitId": pick}
 
 
 ## 补给阶段：先开喂食，按第一个可走通的源把缺 trace 的单位喂饱，再结算损耗。
@@ -269,9 +297,9 @@ static func _feed_payments(state: Dictionary, data: Dictionary, actor: String,
 			if not SupplyStage.can_use(pos, unit_id, key):
 				continue
 			var source: Dictionary = pos.sources[key]
-			var before := int(used.get(key, 0))
-			var after := before + int(unit.re)
-			var cost := ceili(float(after) / 2.0) - ceili(float(before) / 2.0)
+			var before := float(used.get(key, 0.0))
+			var after := before + float(unit.re)
+			var cost := ceili(after / 2.0) - ceili(before / 2.0)
 			if str(source.kind) != "edge" and int(source.tokens) - int(spent.get(key, 0)) < cost:
 				continue
 			chosen = key
@@ -282,7 +310,7 @@ static func _feed_payments(state: Dictionary, data: Dictionary, actor: String,
 			continue
 		if not by_source.has(chosen):
 			by_source[chosen] = {"source": pos.sources[chosen], "portions": []}
-		by_source[chosen].portions.append({"unitId": unit_id, "re": int(unit.re)})
+		by_source[chosen].portions.append({"unitId": unit_id, "re": float(unit.re)})
 	var result := []
 	for key: String in by_source:
 		result.append(by_source[key])
