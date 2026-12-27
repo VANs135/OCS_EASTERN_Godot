@@ -102,7 +102,9 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 	var orders := _applicable_orders(state, data, side)
 	var base := Schedule.progress(orders, window, bindings(data), state.get("opening", {}).get("units", {}))
 	var supply := _supply_index(data)
-	var sites := _sites(state, data, side, _needs_airbase(orders))
+	# 空军基地 trace 覆盖很贵；只有真的遇到待结算的飞机到达单时才算一次，别让非飞机单白付。
+	var sites := _sites(state, data, side, false)
+	var sites_with_air: Variant = null
 	var enemy := _enemy_hexes(state, side)
 	var active := _active_aircraft(state)
 	var available := _available(data)
@@ -142,7 +144,12 @@ static func progress(state: Dictionary, data: Dictionary, side: String) -> Array
 					item["offMap"] = off_map
 					item["candidates"] = {}
 				else:
-					item["candidates"] = Arrivals.candidates(order, side, sites, enemy, active, available,
+					var candidate_sites: Array = sites
+					if str(order.get("counterKind", "")) == "aircraft":
+						if sites_with_air == null:
+							sites_with_air = _sites(state, data, side, true)
+						candidate_sites = sites_with_air
+					item["candidates"] = Arrivals.candidates(order, side, candidate_sites, enemy, active, available,
 						_graph(data))
 					var roll := Arrivals.variable_roll(order)
 					if not roll.is_empty():
@@ -426,13 +433,18 @@ static func _enter_rvgk(state: Dictionary, actor: String, action: Dictionary,
 
 
 ## 3.5c 的候选清单：在图的苏军单位里，距该盒标记 20 格内且战略模式可达的那些。
-static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: String) -> Array:
+static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: String,
+		shared: Variant = null) -> Array:
 	var marker := CampaignRvgk.marker_hex(state, data, box_id)
 	if marker == "":
 		return []
 	var result := []
+	var trace_cache: Dictionary = shared if shared is Dictionary else {}
 	# 阻挡格与标记格追溯在同一次扫描内只用算一遍：01 有上千个单位，逐单位重建补给网会卡死界面。
-	var ctx := CampaignRvgk.reach_context(state, data, "soviet", marker)
+	var ctx := CampaignRvgk.reach_context(state, data, "soviet", marker, trace_cache)
+	# 20 格候选范围只跟标记格与固定地图谱有关，同一轮扫描共用一次 BFS；不要逐单位重算。
+	var in_range: Dictionary = CampaignRvgk.reach(data, marker, CampaignRvgk.ENTER_RANGE)
+	var marker_panel := CampaignRvgk._panel(marker)
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != "soviet" or CampaignRvgk.in_box(unit):
@@ -440,8 +452,10 @@ static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: S
 		var hex := str(unit.get("hex", ""))
 		if hex == "":
 			continue
-		if not CampaignRvgk._within(data, marker, hex, CampaignRvgk.ENTER_RANGE):
-			continue
+		if not in_range.has(hex):
+			if marker_panel != CampaignRvgk._panel(hex) \
+					or CampaignRvgk._distance(marker, hex) > CampaignRvgk.ENTER_RANGE:
+				continue
 		if not CampaignRvgk.strat_reachable(state, data, hex, marker, "soviet", id, null, ctx):
 			continue
 		result.append(id)
@@ -450,8 +464,9 @@ static func rvgk_enter_candidates(state: Dictionary, data: Dictionary, box_id: S
 
 
 ## 入盒动作的成组方案：编队只有全部在图成员都够格才整编给出；独立单位逐个给出。
-static func rvgk_enter_groups(state: Dictionary, data: Dictionary, box_id: String) -> Array:
-	var candidates := rvgk_enter_candidates(state, data, box_id)
+static func rvgk_enter_groups(state: Dictionary, data: Dictionary, box_id: String,
+		shared: Variant = null) -> Array:
+	var candidates := rvgk_enter_candidates(state, data, box_id, shared)
 	if candidates.is_empty():
 		return []
 	var allowed := {}
@@ -570,15 +585,6 @@ static func _status_of(state: Dictionary, data: Dictionary, order: Dictionary, s
 	return base
 
 
-## 只有飞机到达才需要空军基地落点。没有飞机单时跳过 47–59 个空军基地的 trace 覆盖，
-## 避免每次打开增援面板都白算一遍全图轮式覆盖。
-static func _needs_airbase(orders: Array) -> bool:
-	for order: Variant in orders:
-		if order is Dictionary and str((order as Dictionary).get("counterKind", "")) == "aircraft":
-			return true
-	return false
-
-
 ## 落点表只服务当前行动方：`progress`/`_status_of` 都按 side 取单，
 ## 把对方空军基地也算进来会白建一份全图覆盖（01 每份约 0.8 秒）。
 static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airbase := true) -> Array:
@@ -611,10 +617,7 @@ static func _sites(state: Dictionary, data: Dictionary, owner: String, need_airb
 		if hex == "" or side == "" or side != owner:
 			continue
 		if network == null:
-			network = CampaignSupply.network_for(state, data, side)
-			# 逐空军基地问 has_trace 会每格重走 HQ/源头判定；先把该方的轮式覆盖算一遍，
-			# 之后全是字典查找。01 的轴心方 59 个空军基地原来要 1.8 秒。
-			(network as RefCounted).prepare_trace_coverage("wheel")
+			network = CampaignSupply.trace_network(state, data, side, "wheel")
 		sites.append({"kind": "airbase", "side": side, "hex": hex,
 			"level": int(airbase.get("level", 0)),
 			"inTrace": (network as RefCounted).has_trace(hex, "wheel")})

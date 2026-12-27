@@ -36,6 +36,11 @@ func intersects(within: Dictionary) -> bool:
 	return false
 
 
+## 全部已登记目标（按插入顺序），供预计算覆盖等批量消费方使用。
+func ids() -> Array:
+	return _ids.duplicate()
+
+
 func matching(within: Dictionary) -> Array:
 	var found := {}
 	for hex: String in within:

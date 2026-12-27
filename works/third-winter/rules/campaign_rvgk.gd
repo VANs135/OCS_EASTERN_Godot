@@ -836,8 +836,53 @@ static func strat_reachable(state: Dictionary, data: Dictionary, from_hex: Strin
 	var weather := str(ctx.get("weather", "dry"))
 	if weather == "thaw":
 		return false
-	return _reach_within(side, ctx.get("graph", {}), neighbors, blocked, mobility, weather, from_hex,
-		marker, budget, data, ctx.get("bridge", {}), ctx.get("definitions", {}))
+	var reverse: Dictionary = ctx.get("reverse", {})
+	if not reverse.has(mobility):
+		reverse[mobility] = _reverse_reach(data, ctx, side, mobility, weather)
+		ctx["reverse"] = reverse
+		var cache_key := str(ctx.get("cache_key", ""))
+		if cache_key != "" and not _reach_cache.has(cache_key):
+			if _reach_cache.size() >= 24:
+				_reach_cache.clear()
+			_reach_cache[cache_key] = reverse
+	var costs: Dictionary = reverse[mobility]
+	return costs.has(from_hex) and float(costs[from_hex]) <= budget + 0.0001
+
+
+## 从标记格反向做一次 Dijkstra：前向一步 prev→cur 的取费只进 cur 格，所以反向放松
+## 直接用同一 `step_cost(prev, cur)` 即可。同一渲染/同一次校验内按机动类型各算一次，
+## 供所有单位查表；避免 01 这种千单位盘面每单位重跑一次有界 Dijkstra 卡住界面。
+static func _reverse_reach(data: Dictionary, ctx: Dictionary, side: String, mobility: String,
+		weather: String) -> Dictionary:
+	var graph: Dictionary = ctx.get("graph", {})
+	var neighbors: Dictionary = ctx.get("neighbors", {})
+	var blocked: Dictionary = ctx.get("blocked", {})
+	var marker := str(ctx.get("marker", ""))
+	var best := {marker: 0.0}
+	if marker == "" or blocked.has(marker):
+		return best
+	var bridge_hexes: Dictionary = ctx.get("bridge", {})
+	var definitions: Dictionary = ctx.get("definitions", {})
+	var heap: Array = [[0.0, marker]]
+	while not heap.is_empty():
+		var top: Array = _heap_pop(heap)
+		var cur := str(top[1])
+		var spent := float(top[0])
+		if spent > float(best.get(cur, 1.0e9)):
+			continue
+		for raw: Variant in neighbors.get(cur, []):
+			var prev := str(raw)
+			if blocked.has(prev):
+				continue
+			var step: Variant = TerrainCost.step_cost(graph, prev, cur, mobility, weather, true, data,
+				CampaignBridges.overlay_from(bridge_hexes, graph, side, prev, cur, true, definitions))
+			if step == null or step is String:
+				continue
+			var total := spent + float(step)
+			if total < float(best.get(prev, 1.0e9)):
+				best[prev] = total
+				_heap_push(heap, [total, prev])
+	return best
 
 
 ## 同一条命令/同一次渲染内共用：阻挡格、邻接表、标记格追溯结果只算一遍。
@@ -850,17 +895,51 @@ static func reach_context(state: Dictionary, data: Dictionary, side: String, mar
 	if weather_state is Dictionary:
 		weather = str((weather_state as Dictionary).get("ground", "dry"))
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var blocked := _strat_blocked(state, neighbors, side)
+	var bridge := CampaignBridges.occupied(state, definitions)
+	var blocked_keys: Array = blocked.keys()
+	blocked_keys.sort()
+	# 无真实剧本数据（夹具）不缓存：避免不同 mapGraph 共用空 scenarioId/hexIds 时串表。
+	var scenario_id := str(data.get("scenarioId", ""))
+	var hex_ids: Variant = data.get("hexIds", [])
+	var cache_key := ""
+	if scenario_id != "" and hex_ids is Array and not (hex_ids as Array).is_empty():
+		cache_key = "%s|%s|%s|%s|%s|%s|%s" % [
+			scenario_id, data.get("hexIds", []).hash(), marker, side, weather,
+			",".join(blocked_keys), _bridge_signature(bridge, side, definitions)]
+	var reverse: Variant = _reach_cache.get(cache_key, null) if cache_key != "" else null
+	if not reverse is Dictionary:
+		reverse = {}
 	return {
 		"graph": graph,
 		"neighbors": neighbors,
-		"blocked": _strat_blocked(state, neighbors, side),
+		"blocked": blocked,
 		"marker": marker,
 		"weather": weather,
 		"trace": trace_cache if trace_cache is Dictionary else {},
 		# 5.8 战略模式并不限于沿路，仍按地形取费：13.8b 架桥与 1.5 舟桥照常降费。
-		"bridge": CampaignBridges.occupied(state, definitions),
+		"bridge": bridge,
 		"definitions": definitions,
+		"reverse": reverse,
+		"cache_key": cache_key,
 	}
+
+
+## 战略成本缓存只认会影响反向 Dijkstra 的事实（标记、天气、阻挡格、友方桥层）。
+## 苏军增援阶段逐条放置增援时敌方位置与桥层都不变，同一成本图可跨多次渲染复用。
+static var _reach_cache: Dictionary = {}
+
+
+static func _bridge_signature(by_hex: Dictionary, side: String, definitions: Dictionary) -> String:
+	var parts := []
+	for hex: Variant in by_hex:
+		var text := str(hex)
+		if CampaignBridges._has_pontoon(by_hex, side, text, definitions):
+			parts.append("p:" + text)
+		elif CampaignBridges._has_engineer(by_hex, side, text, definitions):
+			parts.append("e:" + text)
+	parts.sort()
+	return ",".join(parts)
 
 
 ## 战略模式走位：按地形取费做有界 Dijkstra，越出 MA 的一律不入堆，碰到标记格即返回。
@@ -940,11 +1019,20 @@ static func _marker_traced(state: Dictionary, data: Dictionary, side: String, ma
 	var listed: Variant = data.get("view", {}).get("supplySources", {}).get(side, [])
 	if not (listed is Array) or (listed as Array).is_empty():
 		return true
-	if cache is Dictionary and (cache as Dictionary).has(mobility):
-		return bool((cache as Dictionary)[mobility])
-	var ok: bool = CampaignSupply.network_for(state, data, side).has_trace(marker, mobility)
+	var key := "%s|%s" % [marker, mobility]
+	if cache is Dictionary and (cache as Dictionary).has(key):
+		return bool((cache as Dictionary)[key])
+	var entry: Dictionary = CampaignSupply.trace_network_entry(state, data, side)
+	CampaignSupply.trace_covers(entry, mobility)
+	var net: RefCounted = entry.net
+	var res: Dictionary = entry.get("res", {})
+	if not entry.has("res"):
+		entry["res"] = res
+	if not res.has(key):
+		res[key] = net.has_trace(marker, mobility)
+	var ok: bool = bool(res[key])
 	if cache is Dictionary:
-		(cache as Dictionary)[mobility] = ok
+		(cache as Dictionary)[key] = ok
 	return ok
 
 
@@ -1018,6 +1106,7 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 	if side != "soviet":
 		return []
 	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var turn := int(state.get("turn", 1))
 	var report := minimums(state, data)
 	var hq_allow := int(report[TANK_ARMY_HQ]["have"]) - int(report[TANK_ARMY_HQ]["need"])
 	if hq_allow <= 0:
@@ -1027,7 +1116,8 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 		var unit: Dictionary = state.opening.units[id]
 		if unit_class(definitions.get(str(unit.get("definition", "")), {})) != TANK_ARMY_HQ:
 			continue
-		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
+		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0 \
+				or int(unit.get("rvgkTurn", -1)) == turn:
 			continue
 		hq = id
 		break
@@ -1037,7 +1127,8 @@ static func independent_plans(state: Dictionary, data: Dictionary, box_id: Strin
 	var total_re := 0.0
 	for id: String in box_units(state, box_id):
 		var unit: Dictionary = state.opening.units[id]
-		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0:
+		if str(unit.get("side", "")) != side or int(unit.get("stepsLost", 0)) > 0 \
+				or int(unit.get("rvgkTurn", -1)) == turn:
 			continue
 		var definition: Dictionary = definitions.get(str(unit.get("definition", "")), {})
 		if unit_class(definition) != "" or _whole_unit(state, data, id):

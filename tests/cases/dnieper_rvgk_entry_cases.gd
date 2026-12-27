@@ -69,6 +69,21 @@ static func run(ctx: Dictionary) -> void:
 				"标记移动按 5 RE 扣运力")
 	var ind := _row_by_label(view, "随坦克集团军 HQ")
 	expect.call(not ind.is_empty(), "盒内独立单位给随 HQ 出盒行")
+	var current_turn := int(record.state.get("turn", 1))
+	var same_unit := record.duplicate(true)
+	same_unit.state.opening.units["x1"]["rvgkTurn"] = current_turn
+	expect.call(_independent_row_for_box(DnieperView.project(same_unit, {}, data, "soviet"), BOX).is_empty(),
+		"本回合进盒的独立单位不给出盒入口")
+	var same_hq := record.duplicate(true)
+	for same_id: Variant in same_hq.state.opening.units:
+		var same_counter: Variant = same_hq.state.opening.units[same_id]
+		if not same_counter is Dictionary or str((same_counter as Dictionary).get("rvgkBox", "")) != BOX:
+			continue
+		var same_def: Dictionary = definitions.get(str((same_counter as Dictionary).get("definition", "")), {})
+		if CampaignRvgk.unit_class(same_def) == CampaignRvgk.TANK_ARMY_HQ:
+			(same_counter as Dictionary)["rvgkTurn"] = current_turn
+	expect.call(_independent_row_for_box(DnieperView.project(same_hq, {}, data, "soviet"), BOX).is_empty(),
+		"本回合进盒的坦克集团军 HQ 不给出盒入口")
 	if not ind.is_empty():
 		var sent: Dictionary = Campaign.submit(record, "soviet",
 			{"id": "rvgk-independent", "expectedRevision": int(record.revision),
@@ -186,6 +201,16 @@ static func _row_by_label(view: Dictionary, needle: String) -> Dictionary:
 	for row: Variant in (view.get("actions", []) as Array):
 		if row is Dictionary and str((row as Dictionary).get("label", "")).contains(needle):
 			return row
+	return {}
+
+
+static func _independent_row_for_box(view: Dictionary, box_id: String) -> Dictionary:
+	for row: Variant in (view.get("actions", []) as Array):
+		if not row is Dictionary or not str((row as Dictionary).get("label", "")).contains("随坦克集团军 HQ"):
+			continue
+		for action: Variant in ((row as Dictionary).get("actions", []) as Array):
+			if action is Dictionary and str((action as Dictionary).get("boxId", "")) == box_id:
+				return row
 	return {}
 
 

@@ -412,11 +412,16 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 	if _board.get("incomingNeighbors") == null or _coverage.has(mobility):
 		return
 	connect_sources()
-	var targets := []
-	for source: String in _sources:
-		targets.append(source)
-		for near: String in _neighbors_of(source):
-			targets.append(near)
+	# 12.6a：沿公路/铁路不限长度，`_grow_line_network()` 把整条线网都登记进
+	# `_source_targets`；预计算必须覆盖这些目标及其邻格，不能只看 `_sources`，
+	# 否则准备后的 has_trace 会比直接的 trace()/has_trace 少判。
+	var target_hexes := {}
+	var target_ids: Array = _source_targets.ids()
+	for target: String in target_ids:
+		target_hexes[target] = true
+		for near: String in _neighbors_of(target):
+			target_hexes[near] = true
+	var targets: Array = target_hexes.keys()
 	var direct: Variant = TracePath.incoming_coverage(targets, 5,
 		Callable(self, "_incoming_of"),
 		func(hex: String) -> bool: return allows(hex, mobility),
@@ -424,6 +429,27 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 	if direct == null:
 		_coverage[mobility] = null
 		return
+	# 12.3c/12.3d：被未抵消敌方 ZOC 压制的轮式起点不能起算路径，只能从相邻格
+	# 直达源（matching_exact，不叠第二次相邻）。反向覆盖的 allows 会跳过这些格，
+	# 这里按 trace() 的受压制分支补回：相邻格 5MP 内能直达任一目标格即算覆盖。
+	if mobility == "wheel" and not _unnegated.is_empty():
+		var suppressed: Array = []
+		for hex: String in _unnegated.keys():
+			if eligible(hex):
+				suppressed.append(hex)
+		if not suppressed.is_empty():
+			var exact: Variant = TracePath.incoming_coverage(target_ids, 5,
+				Callable(self, "_incoming_of"),
+				func(hex: String) -> bool: return allows(hex, mobility),
+				func(from: String, to: String) -> Variant: return trace_cost(from, to, mobility))
+			if exact == null:
+				_coverage[mobility] = null
+				return
+			for hex: String in suppressed:
+				for near: String in _neighbors_of(hex):
+					if exact.has(near):
+						direct[hex] = 0.0
+						break
 	if _hq_coverage == null:
 		var supplied := {}
 		for hq: Dictionary in _headquarters:
@@ -440,10 +466,6 @@ func prepare_trace_coverage(mobility := "wheel") -> void:
 		_hq_coverage = supplied
 	for hex: String in _hq_coverage:
 		direct[hex] = 0.0
-	# 未抵消 ZOC 的格不能作为轮式追溯补给的端点（4.5a-B 只筛轮式；步行/履带不受影响）。
-	if _line_can.is_valid() and mobility == "wheel":
-		for hex: String in _unnegated.keys():
-			direct.erase(hex)
 	_coverage[mobility] = direct
 
 

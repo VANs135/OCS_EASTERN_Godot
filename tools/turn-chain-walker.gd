@@ -18,9 +18,15 @@ const NativeStore := preload("res://scripts/session/native_store.gd")
 const CampaignReinforcement := preload("res://works/third-winter/rules/campaign_reinforcement.gd")
 const CampaignMovement := preload("res://works/third-winter/rules/campaign_movement.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignPosture := preload("res://works/third-winter/rules/campaign_posture.gd")
 const CampaignCombat := preload("res://works/third-winter/rules/campaign_combat.gd")
 const CampaignCombatLosses := preload("res://works/third-winter/rules/campaign_combat_losses.gd")
+const CampaignFormationBounds := preload("res://works/third-winter/rules/campaign_formation_bounds.gd")
+const Combat := preload("res://works/third-winter/rules/combat.gd")
 const FrontBarrage := preload("res://works/third-winter/rules/campaign_front_barrage.gd")
+const FrontBoundary := preload("res://works/third-winter/rules/campaign_front_boundary.gd")
+const GroundMove := preload("res://works/third-winter/rules/ground_move.gd")
+const ScorpionView := preload("res://scripts/view/scorpion_view.gd")
 
 const DEFAULT_BUNDLE := "works/third-winter/data/packs/01-opening-data.json"
 const DEFAULT_SCENARIO := "01-dnepr-battles"
@@ -58,12 +64,15 @@ func _initialize() -> void:
 	var status := "max-steps"
 	while steps < max_steps:
 		var state: Dictionary = session.state()
-		var turn := int(state.get("turn", 1))
+		var turn := _turn_number(state)
 		var phase := str(state.get("cursor", {}).get("phase", ""))
 		if stop_turn > 0 and turn >= stop_turn:
 			status = "stop-turn"
 			break
 		if phase == END_PHASE:
+			status = "ended"
+			break
+		if _turn_step_kind(state) == "ended":
 			status = "ended"
 			break
 		# 09 的脚本初设：按 state.setup.steps 逐条落位/抽签/确认。
@@ -78,8 +87,93 @@ func _initialize() -> void:
 				break
 			steps += 1
 			continue
+		# 08 初设：按标准部署顺序落飞机 → 警戒营 → 二选一步损 → 确认本方部署。
+		# 不走视图的包装 action 索引，避免投影默认选中已部署飞机后反复改派同一架。
+		if _is_08(data) and str(state.get("kind", "")) == "setup":
+			var setup_action := _08_setup_action(state, data)
+			var scorpion_setup: Dictionary = session.dispatch({"kind": "command", "action": setup_action})
+			if not scorpion_setup.ok:
+				status = "setup-fail"
+				print("RESULT status=setup-fail bundle=", bundle_path, " steps=", steps,
+					" type=", str(setup_action.get("type", "")),
+					" err=", scorpion_setup.get("errorMessage", ""))
+				break
+			steps += 1
+			continue
+		# 08 重掷窗口：先由当前持有方答“保留/重掷”，否则增援/战斗投影动作会是空的。
+		if _is_08(data) and state.get("reroll") is Dictionary:
+			var reroll_holder := str(state.get("rerollHolder", ""))
+			var reroll_outcome := {}
+			if reroll_holder != "":
+				for raw_row: Variant in ScorpionView.menu_entries(state, reroll_holder, {}, data):
+					if not raw_row is Dictionary:
+						continue
+					for raw_action: Variant in (raw_row as Dictionary).get("actions", []):
+						if not raw_action is Dictionary \
+								or str((raw_action as Dictionary).get("type", "")) != "resolve-reroll":
+							continue
+						reroll_outcome = session.dispatch({"kind": "command", "seat": reroll_holder,
+							"action": (raw_action as Dictionary).duplicate(true)})
+						if reroll_outcome.ok:
+							break
+					if reroll_outcome.get("ok", false) == true:
+						break
+			if reroll_outcome.get("ok", false) != true:
+				status = "reroll-fail"
+				print("RESULT status=reroll-fail bundle=", bundle_path, " steps=", steps,
+					" err=", str(reroll_outcome.get("errorMessage", "没有重掷选项")))
+				break
+			steps += 1
+			continue
+		# 08 非 player-turn 步骤（主动权应答/选先手）：直接按回合步骤的应答方推进。
+		if _is_08(data) and str(state.get("kind", "")) == "playing" \
+				and _turn_step_kind(state) != "player-turn":
+			var initiative := _08_initiative_action(state)
+			if initiative.is_empty():
+				status = "initiative-stuck"
+				print("RESULT status=initiative-stuck bundle=", bundle_path, " steps=", steps,
+					" turn=", turn, " stepKind=", _turn_step_kind(state))
+				break
+			var initiative_request := {"kind": "command", "action": initiative.action}
+			if str(initiative.get("seat", "")) != "":
+				initiative_request["seat"] = str(initiative.seat)
+			var initiative_outcome: Dictionary = session.dispatch(initiative_request)
+			if not initiative_outcome.ok:
+				status = "initiative-fail"
+				print("RESULT status=initiative-fail bundle=", bundle_path, " steps=", steps,
+					" turn=", turn, " stepKind=", _turn_step_kind(state),
+					" err=", initiative_outcome.get("errorMessage", ""))
+				break
+			steps += 1
+			continue
+		# 08 飞机整备阶段没有通用投影动作：先整备可选飞机，整备完发出收口命令。
+		if _is_08(data) and phase == "aircraft-refit":
+			var refit_action := _08_refit_action(session, data, state)
+			if refit_action.is_empty():
+				refit_action = {"type": "complete-refit"}
+			var refit_outcome: Dictionary = session.dispatch({"kind": "command", "action": refit_action})
+			if not refit_outcome.ok:
+				status = "refit-fail"
+				print("RESULT status=refit-fail bundle=", bundle_path, " steps=", steps,
+					" turn=", turn, " type=", str(refit_action.get("type", "")),
+					" err=", refit_outcome.get("errorMessage", ""))
+				break
+			steps += 1
+			continue
+		# 强制方面军边界的剧本（07）首回合先由玩家拉一条边界线，后续回合默认沿用。
+		if phase == "reinforcement" and str(state.get("cursor", {}).get("phasing", "")) == "soviet" \
+				and CampaignFormationBounds.boundary_required(state, data) != "" \
+				and not FrontBoundary.configured(state):
+			var boundary := _draw_required_boundary(session, data)
+			if not boundary.ok:
+				status = "boundary-fail"
+				print("RESULT status=boundary-fail bundle=", bundle_path, " steps=", steps,
+					" turn=", turn, " err=", str(boundary.get("error", "")))
+				break
+			steps += 3
+			continue
 		# 苏军增援阶段：地图上每个集团军 HQ 都要编入一个方面军，缺的先补上再收口增援。
-		if phase == "reinforcement" and str(state.get("cursor", {}).get("phasing", "")) == "soviet":
+		if not _is_08(data) and phase == "reinforcement" and str(state.get("cursor", {}).get("phasing", "")) == "soviet":
 			var assign := _assignment_action(state, data)
 			if not assign.is_empty():
 				var assign_outcome: Dictionary = session.dispatch({"kind": "command", "action": assign})
@@ -90,12 +184,55 @@ func _initialize() -> void:
 					break
 				steps += 1
 				continue
+		# TTW 3.3e：Offensive 满 9 回合的方面军，在苏军增援阶段结束时必须切回 Regrouping，
+		# 否则关闭增援会被规则层拒绝。
+		if not _is_08(data) and phase == "reinforcement" \
+				and str(state.get("cursor", {}).get("phasing", "")) == "soviet" \
+				and not CampaignPosture.required(state).is_empty():
+			var posture_action := _required_posture_action(session)
+			if not posture_action.is_empty():
+				var posture_outcome: Dictionary = session.dispatch({"kind": "command", "action": posture_action})
+				if not posture_outcome.ok:
+					status = "posture-fail"
+					print("RESULT status=posture-fail bundle=", bundle_path, " steps=", steps,
+						" turn=", turn, " err=", posture_outcome.get("errorMessage", ""))
+					break
+				steps += 1
+				continue
+		# 强制方面军边界的剧本（07）：苏军移动阶段优先做一步让泥地最低编成仍成立的移动，
+		# 不受全局单步 flags.move 限制，也不让轴心先手移动把这次机会耗掉。
+		if state.get("combat") == null and phase == "movement" \
+				and CampaignFormationBounds.boundary_required(state, data) != "" \
+				and str(state.get("cursor", {}).get("phasing", "")) == "soviet":
+			var safe_key := "%d:movement:soviet" % turn
+			if str(flags.get("safeKey", "")) != safe_key \
+					and _try_boundary_safe_move(session, data, state, "soviet"):
+				flags["safeKey"] = safe_key
+				flags.move = true
+				steps += 1
+				continue
 		# 真实移动一步（只走一格合法路线）。
 		if not flags.move and state.get("combat") == null and phase == "movement":
 			if _try_move(session, data, state, str(state.get("cursor", {}).get("phasing", ""))):
 				flags.move = true
 				steps += 1
 				continue
+		# 移动阶段收口前若超堆叠，由拥有者自行选摧毁哪枚；walker 优先保 HQ，避免把后续
+		# 增援通道依赖的集团军/方面军 HQ 先消灭掉。
+		if state.get("combat") == null and phase == "movement" and not _is_08(data):
+			var overstack_unit := _overstack_discard_target(state,
+				str(state.get("cursor", {}).get("phasing", "")))
+			if overstack_unit != "":
+				var overstack_outcome: Dictionary = session.dispatch({"kind": "command", "action": {
+					"type": CampaignMovement.TYPE_DISCARD_OVERSTACK, "unitId": overstack_unit}})
+				if overstack_outcome.ok:
+					steps += 1
+					continue
+				status = "overstack-fail"
+				print("RESULT status=overstack-fail bundle=", bundle_path, " steps=", steps,
+					" turn=", turn, " err=", overstack_outcome.get("errorMessage", ""))
+				break
+		# 中途存读档一次
 		# 中途存读档一次：把当前会话写入磁盘，再从磁盘恢复并继续同一局。
 		if flags.move and not flags.save and state.get("combat") == null:
 			flags.save = true
@@ -128,6 +265,16 @@ func _initialize() -> void:
 			continue
 		# 战斗：宣告一场可打的战斗，然后按攻方→守方→进击把窗口打完。
 		if state.get("combat") is Dictionary:
+			if _is_08(data):
+				var scorpion_combat: Dictionary = _08_combat_menu_action(session, data, state)
+				if scorpion_combat.ok:
+					steps += 1
+					continue
+				status = "combat-fail"
+				print("RESULT status=combat-fail bundle=", bundle_path, " steps=", steps, " turn=", turn,
+					" step=", str((state.combat as Dictionary).get("step", "")),
+					" err=", str(scorpion_combat.get("errorMessage", "")))
+				break
 			var step_kind := str((state.combat as Dictionary).get("step", ""))
 			var combat_outcome: Dictionary = _combat_action(session, data, state, step_kind)
 			if combat_outcome.ok:
@@ -138,13 +285,20 @@ func _initialize() -> void:
 				" step=", step_kind, " err=", combat_outcome.get("errorMessage", ""))
 			break
 		if not flags.combat and phase in ["combat", "exploitation"]:
-			var combat_key := "%d:%s:%s" % [turn, phase, str(state.get("cursor", {}).get("phasing", ""))]
-			if str(flags.get("combatKey", "")) != combat_key:
-				flags["combatKey"] = combat_key
-				if _try_declare_combat(session, data, state, str(state.get("cursor", {}).get("phasing", ""))):
+			if _is_08(data):
+				if _try_declare_08_combat(session, data, state,
+						str(state.get("cursor", {}).get("phasing", ""))):
 					flags.combat = true
 					steps += 1
 					continue
+			else:
+				var combat_key := "%d:%s:%s" % [turn, phase, str(state.get("cursor", {}).get("phasing", ""))]
+				if str(flags.get("combatKey", "")) != combat_key:
+					flags["combatKey"] = combat_key
+					if _try_declare_combat(session, data, state, str(state.get("cursor", {}).get("phasing", ""))):
+						flags.combat = true
+						steps += 1
+						continue
 		var action := _next_action(session.view(), state)
 		if action.is_empty():
 			status = "stuck"
@@ -183,13 +337,254 @@ func _initialize() -> void:
 		steps += 1
 	var final_state: Dictionary = session.state()
 	print("RESULT status=", status, " bundle=", bundle_path, " steps=", steps,
-		" turn=", int(final_state.get("turn", 1)),
+		" turn=", _turn_number(final_state),
 		" date=", str((final_state.get("when", {}) as Dictionary).get("date", "")),
 		" phase=", str((final_state.get("cursor", {}) as Dictionary).get("phase", "")),
 		" placements=", placements, " withdrawals=", withdrawals,
 		" move=", flags.move, " combat=", flags.combat, " event=", flags.event,
 		" save=", flags.save, " resume=", flags.resume)
 	quit(0 if status == "ended" else 1)
+
+
+static func _is_08(data: Dictionary) -> bool:
+	return str(data.get("scenarioId", "")) == "08-korsun-pocket"
+
+
+static func _turn_number(state: Dictionary) -> int:
+	var turn: Variant = state.get("turn", 1)
+	if turn is Dictionary:
+		return int((turn as Dictionary).get("number", 1))
+	return int(turn)
+
+
+static func _turn_step_kind(state: Dictionary) -> String:
+	var turn: Variant = state.get("turn")
+	if not turn is Dictionary:
+		return ""
+	var step: Variant = (turn as Dictionary).get("step")
+	return str((step as Dictionary).get("kind", "")) if step is Dictionary else ""
+
+
+## 08 初设：部署方先把待部署飞机全部放进地图外空军盒，再落警戒营、选步损，最后确认。
+static func _08_setup_action(state: Dictionary, data: Dictionary) -> Dictionary:
+	var opening: Dictionary = state.get("opening", {})
+	var actor := str(opening.get("seat", ""))
+	if actor != "axis" and actor != "soviet":
+		return {"type": "confirm-setup"}
+	var units: Dictionary = opening.get("units", {})
+	var pieces: Array = opening.get("pieces", [])
+	for raw_piece: Variant in pieces:
+		if not raw_piece is Dictionary:
+			continue
+		var piece: Dictionary = raw_piece
+		var location: Variant = piece.get("location", {})
+		if str(piece.get("side", "")) == actor and str(piece.get("kind", "")) == "aircraft" \
+				and location is Dictionary and str((location as Dictionary).get("kind", "")) == "air-setup":
+			return {"type": "base-aircraft", "id": str(piece.get("id", "")),
+				"base": {"kind": "off-map-air"}}
+	if actor == "axis":
+		for raw_counter: Variant in opening.get("drawnAlerts", []):
+			if not raw_counter is Dictionary:
+				continue
+			var counter: Dictionary = raw_counter
+			if units.has(str(counter.get("id", ""))):
+				continue
+			var destinations: Array = []
+			for uid: Variant in units:
+				if not units[uid] is Dictionary:
+					continue
+				var unit: Dictionary = units[uid]
+				var hex := str(unit.get("hex", ""))
+				if str(unit.get("side", "")) == actor and str(uid).begins_with("setup:") \
+						and hex != "" and not destinations.has(hex):
+					destinations.append(hex)
+			var definition: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {}).get(
+				str(counter.get("definition", "")), {})
+			var re := float(definition.get("re", 0.0))
+			for raw_hex: Variant in destinations:
+				var total := re
+				for uid2: Variant in units:
+					if str(uid2) == str(counter.id) or not units[uid2] is Dictionary:
+						continue
+					var other: Dictionary = units[uid2]
+					if str(other.get("hex", "")) == str(raw_hex):
+						total += float(other.get("printedRe", 0.0)) - float(other.get("stepsLost", 0.0))
+				if total <= 10.0:
+					return {"type": "place-setup-alert", "id": str(counter.get("id", "")),
+						"hex": str(raw_hex)}
+	if actor == "soviet":
+		for raw_choice: Variant in opening.get("lossChoices", []):
+			if not raw_choice is Dictionary:
+				continue
+			var choice: Dictionary = raw_choice
+			var selected: Variant = choice.get("selected")
+			if selected is String and str(selected) != "":
+				continue
+			var candidates: Array = choice.get("candidates", [])
+			if not candidates.is_empty():
+				return {"type": "choose-setup-loss", "id": str(candidates[0])}
+	return {"type": "confirm-setup"}
+
+
+## 08 回合间主动权应答：retention 选择不付补给直接掷骰；平局时规则层保持 roll 步骤，下次调用重掷。
+static func _08_initiative_action(state: Dictionary) -> Dictionary:
+	var turn: Variant = state.get("turn")
+	if not turn is Dictionary:
+		return {}
+	var step: Variant = (turn as Dictionary).get("step")
+	if not step is Dictionary:
+		return {}
+	var kind := str((step as Dictionary).get("kind", ""))
+	var responder := str((step as Dictionary).get("responder", ""))
+	match kind:
+		"retention":
+			return {"seat": responder, "action": {"type": "roll-initiative"}}
+		"roll":
+			return {"action": {"type": "roll-initiative"}}
+		"choose-order":
+			return {"seat": responder, "action": {"type": "choose-first", "first": responder}}
+	return {}
+
+
+## 08 整备阶段：从视图菜单挑第一条合法整备动作；没有可整备飞机时由调用方发 complete-refit。
+static func _08_refit_action(session: RefCounted, data: Dictionary, state: Dictionary) -> Dictionary:
+	var view: Dictionary = session.view()
+	var actor := str(view.get("actor", ""))
+	if actor == "":
+		actor = str(state.get("cursor", {}).get("phasing", ""))
+	for raw_row: Variant in ScorpionView.menu_entries(state, actor, {}, data):
+		if not raw_row is Dictionary:
+			continue
+		for raw_action: Variant in (raw_row as Dictionary).get("actions", []):
+			if raw_action is Dictionary \
+					and str((raw_action as Dictionary).get("type", "")) == "refit-aircraft":
+				return (raw_action as Dictionary).duplicate(true)
+	return {}
+
+
+## 07 苏军增援首次划界：沿实测可用的 A28.1—A43.35 拉一条 1|2 边界线。
+## 后续回合规则按 inheritUntilRedrawn 默认沿用上回合边界，不再重画。
+static func _draw_required_boundary(session: RefCounted, data: Dictionary) -> Dictionary:
+	var view: Dictionary = session.view()
+	var control: Variant = view.get("frontBoundaryControl")
+	if not control is Dictionary or (control as Dictionary).is_empty():
+		return {"ok": false, "error": "视图没有方面军边界入口"}
+	var begun: Dictionary = session.dispatch({"kind": "apply",
+		"key": str((control as Dictionary).get("key", ""))})
+	if not begun.ok:
+		return {"ok": false, "error": "进入拉线态失败：" + str(begun.get("errorMessage", ""))}
+	var centers: Dictionary = data.get("view", {}).get("hexLayout", {}).get("hexes", {})
+	for raw_hex: Variant in ["A28.1", "A43.35"]:
+		var hex := str(raw_hex)
+		var point: Variant = centers.get(hex)
+		if not point is Array:
+			return {"ok": false, "error": "缺少边界端点格：" + hex}
+		var clicked: Dictionary = session.dispatch({"kind": "board-left",
+			"x": float(point[0]), "y": float(point[1]), "revision": int(session.revision())})
+		if not clicked.ok:
+			return {"ok": false, "error": "拉线点击 %s 失败：%s" % [hex, str(clicked.get("errorMessage", ""))]}
+	return {"ok": true}
+
+
+## 08 当前战斗窗口：菜单已经按步骤/应答方过滤好合法动作，逐条试到第一条成功的。
+static func _08_combat_menu_action(session: RefCounted, data: Dictionary, state: Dictionary) -> Dictionary:
+	var combat: Variant = state.get("combat")
+	if not combat is Dictionary:
+		return {"ok": false, "errorMessage": "08 没有待决战斗"}
+	var decision: Dictionary = Combat.decision(combat as Dictionary)
+	var seat := str(decision.get("actor", ""))
+	if state.get("reroll") is Dictionary:
+		seat = str(state.get("rerollHolder", ""))
+	if seat == "":
+		return {"ok": false, "errorMessage": "08 战斗窗口没有决策方"}
+	var last_error := {}
+	var rows: Array = ScorpionView.menu_entries(state, seat, {}, data)
+	for raw_row: Variant in rows:
+		if not raw_row is Dictionary:
+			continue
+		for raw_action: Variant in (raw_row as Dictionary).get("actions", []):
+			if not raw_action is Dictionary:
+				continue
+			var action: Dictionary = (raw_action as Dictionary).duplicate(true)
+			if str(action.get("type", "")) == "":
+				continue
+			var outcome: Dictionary = session.dispatch({"kind": "command", "seat": seat, "action": action})
+			if outcome.ok:
+				return outcome
+			last_error = outcome
+	return last_error if not last_error.is_empty() else {"ok": false, "errorMessage": "08 战斗窗口没有可用菜单动作"}
+
+
+## 08 宣告一场仗：从选中攻方算子出发，用视图菜单生成合法的 declare-combat 行（含补给支付）。
+static func _try_declare_08_combat(session: RefCounted, data: Dictionary, state: Dictionary,
+		actor: String) -> bool:
+	if actor != "axis" and actor != "soviet":
+		return false
+	var enemy := "soviet" if actor == "axis" else "axis"
+	var units: Dictionary = state.get("units", {})
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var enemy_hexes := {}
+	for id: Variant in units:
+		if not units[id] is Dictionary:
+			continue
+		var other: Dictionary = units[id]
+		if str(other.get("side", "")) == enemy and other.get("combat") == true \
+				and str(other.get("hex", "")) != "":
+			enemy_hexes[str(other.hex)] = true
+	var done: Array = state.get("combatAttackers", []) if state.get("combatAttackers") is Array else []
+	for id: Variant in units:
+		if not units[id] is Dictionary:
+			continue
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != actor or unit.get("attackCapable") != true:
+			continue
+		if done.has(str(id)):
+			continue
+		var from := str(unit.get("hex", ""))
+		if from == "":
+			continue
+		for target: Variant in neighbors.get(from, []):
+			if not enemy_hexes.has(str(target)):
+				continue
+			var menu: Array = ScorpionView.menu_entries(state, actor,
+				{"unitId": str(id), "hex": str(target)}, data)
+			for row: Variant in menu:
+				if not row is Dictionary:
+					continue
+				for raw_action: Variant in (row as Dictionary).get("actions", []):
+					if not raw_action is Dictionary \
+							or str((raw_action as Dictionary).get("type", "")) != "declare-combat":
+						continue
+					var outcome: Dictionary = session.dispatch({"kind": "command",
+						"action": (raw_action as Dictionary).duplicate(true)})
+					if outcome.ok:
+						return true
+	return false
+
+
+## 08 真实移动一步：只找 GroundMove.check 通过的邻格，不替规则层猜动态补给。
+static func _try_08_move(session: RefCounted, data: Dictionary, state: Dictionary, actor: String) -> bool:
+	var units: Dictionary = state.get("units", {})
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	for unit_id: Variant in units:
+		if not units[unit_id] is Dictionary:
+			continue
+		var unit: Dictionary = units[unit_id]
+		if str(unit.get("side", "")) != actor or unit.get("deadPile") == true:
+			continue
+		if str(unit.get("hex", "")) == "" or unit.get("extender") != null:
+			continue
+		var origin := str(unit.hex)
+		for raw_neighbor: Variant in neighbors.get(origin, []):
+			var path := [str(raw_neighbor)]
+			var checked := GroundMove.check(state, actor, str(unit_id), path, data)
+			if not checked.ok:
+				continue
+			var outcome: Dictionary = session.dispatch({"kind": "command",
+				"action": {"type": "ground-move", "unitId": str(unit_id), "path": path}})
+			if outcome.ok:
+				return true
+	return false
 
 
 ## 09 的脚本初设按 state.setup.steps 逐条推进。
@@ -256,13 +651,96 @@ static func _assignment_action(state: Dictionary, data: Dictionary) -> Dictionar
 	return {}
 
 
+## 07 等强制方面军边界的剧本：移动一步时优先选一枚炮兵/HQ，使下一回合泥地
+## 投送距离下仍能通过 3.3b-C 最低编成，避免普通随机移动把增援收口卡死。
+static func _try_boundary_safe_move(session: RefCounted, data: Dictionary, state: Dictionary,
+		actor: String) -> bool:
+	if actor != "soviet":
+		return false
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var ordered: Array = []
+	var hq_units: Array = []
+	for unit_id: Variant in units:
+		var unit: Variant = units[unit_id]
+		if not unit is Dictionary or str((unit as Dictionary).get("side", "")) != actor \
+				or (unit as Dictionary).get("combat") != true \
+				or bool((unit as Dictionary).get("deadPile", false)) \
+				or str((unit as Dictionary).get("hex", "")) == "":
+			continue
+		var definition: Variant = definitions.get(str((unit as Dictionary).get("definition", "")), {})
+		var name := str((definition as Dictionary).get("name", "")) if definition is Dictionary else ""
+		if name.contains("Arty") or name.contains("Katy"):
+			ordered.append(str(unit_id))
+		elif (unit as Dictionary).get("headquarters") is Dictionary:
+			hq_units.append(str(unit_id))
+	ordered.append_array(hq_units)
+	if ordered.is_empty():
+		return false
+	var probe: Dictionary = state.duplicate(true)
+	probe["weather"] = {"ground": "mud", "flight": "normal"}
+	if bool(FrontBoundary.validate_minimum(probe, data).get("ok", false)):
+		return false
+	for unit_id2: Variant in ordered:
+		var uid := str(unit_id2)
+		var origin := str(units[uid].get("hex", ""))
+		for neighbor: Variant in neighbors.get(origin, []):
+			var near := str(neighbor)
+			if not CampaignMovement.check(state, actor, uid, [near], data).get("ok", false):
+				continue
+			probe.opening.units[uid].hex = near
+			var valid: bool = bool(FrontBoundary.validate_minimum(probe, data).get("ok", false))
+			probe.opening.units[uid].hex = origin
+			if not valid:
+				continue
+			var outcome: Dictionary = session.dispatch({"kind": "command", "action": {
+				"type": CampaignMovement.TYPE_MOVE, "unitId": uid, "path": [near]}})
+			if outcome.ok:
+				return true
+	return false
+
+
+static func _overstack_discard_target(state: Dictionary, actor: String) -> String:
+	if actor != "axis" and actor != "soviet":
+		return ""
+	var over := CampaignMovement.overstacked(state, actor)
+	if over.is_empty():
+		return ""
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var best_id := ""
+	var best_score := INF
+	for unit_id: Variant in units:
+		var unit: Variant = units[unit_id]
+		if not unit is Dictionary or str((unit as Dictionary).get("side", "")) != actor \
+				or (unit as Dictionary).get("combat") != true \
+				or bool((unit as Dictionary).get("deadPile", false)):
+			continue
+		var hex := str((unit as Dictionary).get("hex", ""))
+		if not over.has(hex):
+			continue
+		var score := float((unit as Dictionary).get("currentRe", 1.0))
+		if str((unit as Dictionary).get("kind", "")) == "hq" \
+				or (unit as Dictionary).get("headquarters") is Dictionary:
+			score += 100.0
+		if score < best_score:
+			best_score = score
+			best_id = str(unit_id)
+	return best_id
+
+
 ## 真实移动一步：找一枚本方可战且仍有 MP 的单位，向相邻格走一格。
 static func _try_move(session: RefCounted, data: Dictionary, state: Dictionary, actor: String) -> bool:
 	if actor != "axis" and actor != "soviet":
 		return false
+	if _is_08(data):
+		return _try_08_move(session, data, state, actor)
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var nine := data.has("setup")
+	# 02 开局有近千枚算子：每枚候选都做一次完整 check 会把实盘拖到十几分钟。
+	# walker 只需真实走一步，因此按算子顺序最多试 64 枚候选，不走全量枚举。
+	var considered := 0
 	for unit_id: Variant in units:
 		var unit: Variant = units[unit_id]
 		if not unit is Dictionary:
@@ -272,6 +750,13 @@ static func _try_move(session: RefCounted, data: Dictionary, state: Dictionary, 
 			continue
 		if bool(unit_dict.get("deadPile", false)) or str(unit_dict.get("hex", "")) == "":
 			continue
+		# 战略模式单位的 check 要重建全图补给网络（一次约 2 秒）；walker 只为实盘走一步，
+		# 优先普通移动面单位，避免在 02 这种近千枚算子的开局里连扫几十枚战略单位。
+		if str(CampaignMovement.movement_profile(unit_dict, data).get("mode", "")) == "strat":
+			continue
+		considered += 1
+		if considered > 64:
+			break
 		var origin := str(unit_dict.hex)
 		for neighbor: Variant in neighbors.get(origin, []):
 			var path := [str(neighbor)]
@@ -391,6 +876,8 @@ static func _obligations(state: Dictionary, combat: Dictionary, ids_key: String,
 static func _dump_progress(state: Dictionary, data: Dictionary, side: String) -> void:
 	if side != "axis" and side != "soviet":
 		return
+	if _is_08(data):
+		return
 	for entry: Variant in CampaignReinforcement.progress(state, data, side):
 		if not entry is Dictionary:
 			continue
@@ -427,6 +914,28 @@ static func _placement(state: Dictionary, data: Dictionary, side: String, order_
 	return {}
 
 
+## 苏军增援阶段结束时视图会给出合法的「切回 Regrouping」动作；只取规则层允许的那几条。
+static func _required_posture_action(session: RefCounted) -> Dictionary:
+	var view: Dictionary = session.view()
+	for raw_row: Variant in (view.get("actions", []) as Array):
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = raw_row
+		var candidates: Array = []
+		if str(row.get("type", "")) != "":
+			candidates.append(row)
+		elif row.get("actions") is Array:
+			candidates = row.actions
+		for raw_action: Variant in candidates:
+			if not raw_action is Dictionary:
+				continue
+			var action: Dictionary = raw_action
+			if str(action.get("type", "")) == CampaignPosture.TYPE_CHANGE \
+					and str(action.get("posture", "")) == "regrouping":
+				return action.duplicate(true)
+	return {}
+
+
 ## 优先“完成/结束”类动作，其次第一个动作。
 ## 08 的初设动作是 `kind=command` 的包装行（只有 key + actionTypes，没有 type），用 `__apply` 交回会话执行整组。
 static func _next_action(frame: Dictionary, state: Dictionary = {}) -> Dictionary:
@@ -438,7 +947,9 @@ static func _next_action(frame: Dictionary, state: Dictionary = {}) -> Dictionar
 			continue
 		var row: Dictionary = act
 		if str(row.get("type", "")) != "":
-			all.append(row)
+			var direct: Dictionary = row.duplicate(true)
+			direct["_label"] = str((row as Dictionary).get("label", ""))
+			all.append(direct)
 			continue
 		var inner_actions: Array = row.get("actions", []) if row.get("actions") is Array else []
 		if not inner_actions.is_empty():
@@ -450,7 +961,9 @@ static func _next_action(frame: Dictionary, state: Dictionary = {}) -> Dictionar
 			if intercept or str(row.get("key", "")) == "" or not in_setup:
 				for inner2: Variant in inner_actions:
 					if inner2 is Dictionary and str((inner2 as Dictionary).get("type", "")) != "":
-						all.append(inner2)
+						var inner_action: Dictionary = (inner2 as Dictionary).duplicate(true)
+						inner_action["_label"] = str(row.get("label", ""))
+						all.append(inner_action)
 			else:
 				all.append({"__apply": str(row.key), "_label": str(row.get("label", ""))})
 			continue

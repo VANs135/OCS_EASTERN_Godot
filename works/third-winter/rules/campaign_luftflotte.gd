@@ -166,12 +166,13 @@ static func _soviet_threats(state: Dictionary, data: Dictionary) -> Array:
 	if (not opening is Dictionary) or not ((opening as Dictionary).get("units") is Dictionary):
 		probe = state.duplicate(true)
 		probe["opening"] = {"units": _units(state), "airBases": _air_bases(state)}
-	var network := CampaignSupply.network_for(probe, data, "soviet")
-	if network == null:
-		var fallback := []
-		for row: Dictionary in all_combat:
-			fallback.append(str(row.get("hex", "")))
-		return fallback
+	var entry: Dictionary = CampaignSupply.trace_network_entry(probe, data, "soviet")
+	var mobilities := {}
+	for row: Dictionary in all_combat:
+		mobilities[str(row.get("mobility", "leg"))] = true
+	for mobility: String in mobilities:
+		CampaignSupply.trace_covers(entry, mobility)
+	var network: RefCounted = entry.net
 	var result := []
 	for row: Dictionary in all_combat:
 		var hex := str(row.get("hex", ""))
@@ -258,8 +259,18 @@ static func enforce(state: Dictionary, data: Dictionary) -> void:
 	var units := _units(state)
 	if units.is_empty():
 		return
+	# 没有盘面上的轴心航空队 HQ 时没有需要检查的单位，先跳过后续扫描。
+	var any_luftflotte := false
+	for raw_id: Variant in units:
+		var probe: Dictionary = units[raw_id]
+		if str(probe.get("side", "")) == "axis" and str(probe.get("kind", "")) == KIND \
+				and str(probe.get("hex", "")) != "" and not bool(probe.get("deadPile", false)):
+			any_luftflotte = true
+			break
+	if not any_luftflotte:
+		return
 	var trigger_hexes := _all_soviet_combat_hexes(state)
-	var threats := _soviet_threats(state, data)
+	var threats_cache: Variant = null
 	for raw_id: Variant in units:
 		var unit: Dictionary = units[raw_id]
 		if str(unit.get("side", "")) != "axis" or str(unit.get("kind", "")) != KIND:
@@ -276,7 +287,12 @@ static func enforce(state: Dictionary, data: Dictionary) -> void:
 					break
 		if not must_move:
 			continue
-		var target := _relocation_hex(state, data, origin, threats)
+		# 只有真的要迁走时才建苏军补给网核对“有补给的苏军战斗单位”：
+		# 01 的航空队 HQ 整局多半距苏军远远超过 10 格，之前的全图 trace（每次 2–20 秒）
+		# 全是白算的。
+		if threats_cache == null:
+			threats_cache = _soviet_threats(state, data)
+		var target := _relocation_hex(state, data, origin, threats_cache)
 		if target == "":
 			var stuck: Array = (state.get("luftflotteStuck", []) as Array).duplicate(true)
 			stuck.append({"unit": str(raw_id), "hex": origin, "turn": int(state.get("turn", 1))})

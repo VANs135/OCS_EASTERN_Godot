@@ -39,6 +39,13 @@ static func _check_front_hq_detrainable(expect: Callable, data: Dictionary) -> v
 	expect.call(with_hq.has("A10.16"), "3.3a-B：战役当前盘面的 HQ 位置优先于初设")
 	expect.call(unload.has("B53.1") and not with_hq.has("B53.1"),
 		"3.3a-B：HQ 离开后旧格不再因 HQ 规则保留卸车资格")
+	var moved_state := data.duplicate(true)
+	moved_state.opening.units = moved
+	var moved_supply := CampaignSupply.facts(moved_state, "soviet")
+	expect.call((moved_supply.controlled as Array).has("A10.16"),
+		"3.3a-B：方面军 HQ 当前占据格必须按己方节点纳入 controlled")
+	expect.call(not (moved_supply.controlled as Array).has("B53.1"),
+		"3.3a-B：方面军 HQ 离开后不再把旧格当己方 controlled 节点")
 
 
 static func _check_trainbusting_owner(expect: Callable) -> void:

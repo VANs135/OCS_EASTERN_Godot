@@ -112,6 +112,16 @@ static func facts(data: Dictionary, side: String, units_override: Variant = null
 	for hex: String in _railhead_hexes(opening, side):
 		if not controlled.has(hex):
 			controlled.append(hex)
+	# TTW 3.3a-B：方面军 HQ 占据格视为可卸车格；HQ 自身属于该方，必须按该方节点处理，
+	# 否则位于非聚落格的方面军 HQ 会被 `_rail_node` 当成“不可控可卸车格”而误判己方铁路线。
+	for unit_id: String in units:
+		var hq_unit: Dictionary = units[unit_id]
+		if str(hq_unit.get("side", "")) != side or str(hq_unit.get("kind", "")) != "hq" \
+				or str(hq_unit.get("hqKind", "")) != "front" or bool(hq_unit.get("deadPile", false)):
+			continue
+		var hq_hex := str(hq_unit.get("hex", ""))
+		if hq_hex != "" and not controlled.has(hq_hex):
+			controlled.append(hq_hex)
 
 	return {
 		"sources": sources,
@@ -298,6 +308,51 @@ static func network_for(state: Dictionary, data: Dictionary, side: String, ice :
 		state.get("railGauge", {}), state)
 
 
+## 补给 trace 网络缓存：按会影响 trace 的事实（控制格、敌方战斗/ZOC、HQ、延补队、天气、
+## 轨距、方面军编属）做键。苏军增援阶段逐条放置增援时这些事实常常不变，但网络构建与
+## 逐机动覆盖准备很贵（01 全图一次约 2 秒），缓存后同回合的多次结算/渲染只查表。
+static var _trace_network_cache: Dictionary = {}
+
+
+static func trace_network_entry(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
+	# 夹具/无地图数据不缓存：它们常共用空 scenarioId 与空 hexIds，但 mapGraph 各不相同。
+	var scenario_id := str(data.get("scenarioId", ""))
+	var hex_ids: Variant = data.get("hexIds", [])
+	if scenario_id == "" or not hex_ids is Array or (hex_ids as Array).is_empty():
+		return {"net": network_for(state, data, side), "cov": {}}
+	var weather_value: Variant = state.get("weather")
+	var weather_ground := str((weather_value as Dictionary).get("ground", "")) if weather_value is Dictionary else ""
+	var facts_now: Dictionary = facts(data, side, state.get("opening", {}).get("units", {}), null, state)
+	var campaign: Dictionary = state.get("campaign", {})
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [
+		scenario_id, (hex_ids as Array).hash(), side, weather_ground,
+		str(state.get("railGauge", {})), str(campaign.get("frontAssignments", {})),
+		str(facts_now)]
+	var entry: Variant = _trace_network_cache.get(sig, null)
+	if entry is Dictionary:
+		return entry
+	if _trace_network_cache.size() >= 8:
+		_trace_network_cache.clear()
+	entry = {"net": network_for(state, data, side), "cov": {}}
+	_trace_network_cache[sig] = entry
+	return entry
+
+
+static func trace_network(state: Dictionary, data: Dictionary, side: String, mobility := "wheel") -> RefCounted:
+	var entry: Dictionary = trace_network_entry(state, data, side)
+	if mobility != "":
+		trace_covers(entry, mobility)
+	return entry.net
+
+
+static func trace_covers(entry: Dictionary, mobility: String) -> void:
+	var cov: Dictionary = entry.cov
+	if cov.has(mobility):
+		return
+	(entry.net as RefCounted).prepare_trace_coverage(mobility)
+	cov[mobility] = true
+
+
 ## 逐枚初设单位判定；返回 id → bool，供 oracle 对照与侧栏补给态势。
 static func trace_units(data: Dictionary, side: String, ice := false) -> Dictionary:
 	var net := network(data, side, ice)
@@ -419,7 +474,8 @@ static func _unit_by_id(state: Dictionary, id: String) -> Dictionary:
 static func kessel_only_units(state: Dictionary, side: String, data: Dictionary) -> Array:
 	if (data.get("view", {}).get("mapGraph", {}) as Dictionary).is_empty():
 		return []
-	var net := network_for(state, data, side)
+	var entry: Dictionary = trace_network_entry(state, data, side)
+	var net: RefCounted = entry.net
 	var result := []
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	for id: String in units:
@@ -432,6 +488,7 @@ static func kessel_only_units(state: Dictionary, side: String, data: Dictionary)
 		if hex == "":
 			continue
 		var mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
+		trace_covers(entry, mobility)
 		if _kessel_only(net, hex, mobility):
 			result.append(id)
 	return result

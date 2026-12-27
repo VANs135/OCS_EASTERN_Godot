@@ -1853,7 +1853,7 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 			and str(state.get("reinforcement", {}).get("window", {}).get("segment", "")) == "scheduled":
 		var side := str(cursor.get("phasing", ""))
 		var rows := []
-		if CampaignPanzerLoss.flag(data) and side == "axis":
+		if CampaignPanzerLoss.due(state, data, side):
 			if CampaignPanzerLoss.pending(state):
 				for choice: Dictionary in CampaignPanzerLoss.ledger(state).get("choices", []):
 					rows.append({"key": "action:%d:panzer-loss:%s" % [revision, str(choice.id)],
@@ -1881,8 +1881,9 @@ static func _actions(record: Dictionary, data: Dictionary, selection: Dictionary
 				"actions": [{"type": "begin-reinforcement-placement", "orderId": order_id}]})
 		# TTW 3.5c：苏军增援阶段可把标记 20 格内、战略模式走得到的在图单位整编放进盒。
 		if side == "soviet":
+			var rvgk_shared := {}
 			for box_id: String in CampaignRvgk.BOXES:
-				for ids: Array in CampaignReinforcement.rvgk_enter_groups(state, data, box_id):
+				for ids: Array in CampaignReinforcement.rvgk_enter_groups(state, data, box_id, rvgk_shared):
 					rows.append({"key": "action:%d:rvgk-enter-%s-%d" % [revision, box_id, rows.size()],
 						"label": "进 %s 盒 · %d 个单位（3.5c）" % [box_id, ids.size()],
 						"actions": [{"type": CampaignReinforcement.ENTER_RVGK, "boxId": box_id,

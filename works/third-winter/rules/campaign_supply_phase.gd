@@ -625,7 +625,7 @@ static func _axis_city_sites(state: Dictionary, data: Dictionary, side: String, 
 		sites: Dictionary) -> void:
 	var groups: Array = Reinforcement.view(data).get("axisSupplyCities", [])
 	var occupied := _occupancy(state)
-	var network := Supply.network_for(state, data, "axis")
+	var network := _network(state, data, "axis")
 	var available := []
 	for group: Variant in groups:
 		if not group is Dictionary:
@@ -668,7 +668,7 @@ static func _axis_hq_sites(state: Dictionary, data: Dictionary, side: String, to
 	# TTW 2.1b：补给表收到的 SP 可在 trace supply 中的任意多处轴心空军基地
 	# 各放 1T 或 2T；罗马尼亚空军盒（1.3）是同级的盒外空军基地。
 	if side == "axis":
-		var network := Supply.network_for(state, data, "axis")
+		var network := _network(state, data, "axis")
 		for raw: Variant in state.get("opening", {}).get("airBases", []):
 			if not raw is Dictionary:
 				continue
@@ -701,7 +701,7 @@ static func _soviet_sites(state: Dictionary, data: Dictionary, side: String, tok
 	if CampaignOffmapAir.configured(data) and CampaignOffmapAir.accepts_supply(data) \
 			and CampaignOffmapAir.usable({"kind": "off-map-air", "box": "east"}, side, data):
 		_add(sites, SOVIET_OFFMAP_AIR_BOX, side, 0, tokens, false, "")
-	var network := Supply.network_for(state, data, "soviet")
+	var network := _network(state, data, "soviet")
 	for id: String in state.get("opening", {}).get("units", {}):
 		var unit: Dictionary = state.opening.units[id]
 		if str(unit.get("side", "")) != side or str(unit.get("kind", "")) != "hq":
@@ -766,6 +766,14 @@ static func _occupancy(state: Dictionary) -> Dictionary:
 		if hex != "" and result.has(side):
 			result[side][hex] = true
 	return result
+
+
+## 补给落点与溢出裁剪共用同一份带缓存的补给网（含轮式覆盖），
+## 避免同一次结算里 _axis_city_sites / _axis_hq_sites / _soviet_sites 各建一遍网络。
+static func _network(state: Dictionary, data: Dictionary, side: String) -> RefCounted:
+	var entry: Dictionary = Supply.trace_network_entry(state, data, side)
+	Supply.trace_covers(entry, "wheel")
+	return entry.net
 
 
 static func _add(sites: Dictionary, hex: String, side: String, minimum: int, maximum: int,

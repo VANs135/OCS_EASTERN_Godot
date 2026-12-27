@@ -155,6 +155,9 @@ static func _check_loss(expect: Callable, data: Dictionary) -> void:
 	var turn_four := _record(data, 4.0)
 	turn_four.state.turn = 4
 	expect.call(not CampaignPanzerLoss.due(turn_four.state, data, "axis"), "2.4c 第 4 回合起不再检定")
+	var turn_four_view := DnieperView.project(turn_four, {}, data, "axis")
+	expect.call(not _has_action(turn_four_view.actions, "panzer-loss"),
+		"2.4c 第 4 回合后视图不再给出装甲损失检定入口")
 	var no_flag := {"view": {"scenario": {"panzerLoss": false}}}
 	expect.call(not CampaignPanzerLoss.flag(no_flag), "2.4c 未启用的剧本不检定")
 

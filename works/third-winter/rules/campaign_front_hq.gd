@@ -24,6 +24,9 @@ static func enforce(state: Dictionary, data: Dictionary) -> void:
 	var enemy_zoc := {}
 	for hex: Variant in SupplyPosition.enemy_zoc(units, "soviet", data):
 		enemy_zoc[str(hex)] = true
+	# 补给网络一次构建就够：位移 BFS 会对几十上百个候选格查铁路连通，逐格重建
+	# network_for 会让一次移动动作卡到数分钟。
+	var network: Variant = null
 	for raw_id: Variant in units:
 		var unit: Dictionary = units[raw_id]
 		if str(unit.get("side", "")) != "soviet" or str(unit.get("kind", "")) != "hq" \
@@ -33,10 +36,14 @@ static func enforce(state: Dictionary, data: Dictionary) -> void:
 		var origin := str(unit.get("hex", ""))
 		var must_move := _enemy_combat_at(units, origin)
 		if not must_move:
-			must_move = not rail_ok(state, data, origin)
+			if network == null:
+				network = CampaignSupply.network_for(state, data, "soviet")
+			must_move = not _rail_ok_with(network, origin)
 		if not must_move:
 			continue
-		var target := _displacement_hex(state, data, origin, enemy_zoc)
+		if network == null:
+			network = CampaignSupply.network_for(state, data, "soviet")
+		var target := _displacement_hex(state, data, origin, enemy_zoc, network)
 		if target == "":
 			# 规则要求“位移到能占据的格”；没有合法格时保持原位，不销毁。
 			continue
@@ -46,6 +53,7 @@ static func enforce(state: Dictionary, data: Dictionary) -> void:
 		log.append({"unit": str(raw_id), "from": origin, "to": target,
 			"turn": int(state.get("turn", 1))})
 		state["frontHqDisplacements"] = log
+		network = null
 
 
 static func _enemy_combat_at(units: Dictionary, hex: String) -> bool:
@@ -58,14 +66,19 @@ static func _enemy_combat_at(units: Dictionary, hex: String) -> bool:
 
 
 static func rail_ok(state: Dictionary, data: Dictionary, hex: String) -> bool:
-	var network := CampaignSupply.network_for(state, data, "soviet")
+	return _rail_ok_with(CampaignSupply.network_for(state, data, "soviet"), hex)
+
+
+static func _rail_ok_with(network: Variant, hex: String) -> bool:
 	if network == null or not network.has_method("has_connected_rail"):
 		return false
 	return bool(network.has_connected_rail(hex))
 
 
 static func _displacement_hex(state: Dictionary, data: Dictionary, origin: String,
-		enemy_zoc: Dictionary) -> String:
+		enemy_zoc: Dictionary, network: Variant = null) -> String:
+	if network == null:
+		network = CampaignSupply.network_for(state, data, "soviet")
 	var neighbors: Dictionary = data.get("view", {}).get("mapGraph", {}).get("neighbors", {})
 	var units: Dictionary = state.get("opening", {}).get("units", {})
 	var frontier := [[origin]]
@@ -87,7 +100,7 @@ static func _displacement_hex(state: Dictionary, data: Dictionary, origin: Strin
 					continue
 				if _enemy_combat_at(units, to) or enemy_zoc.has(to):
 					continue
-				if rail_ok(state, data, to):
+				if _rail_ok_with(network, to):
 					return to
 				next_frontier.append(candidate)
 		frontier = next_frontier

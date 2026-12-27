@@ -38,7 +38,9 @@ static func recovery_cost(unit: Dictionary) -> int:
 static func position(state: Dictionary, data: Dictionary, side: String) -> Dictionary:
 	var opening: Dictionary = state.get("opening", {})
 	var units_in: Dictionary = opening.get("units", {})
-	var net: RefCounted = Supply.network_for(state, data, side)
+	var entry: Dictionary = Supply.trace_network_entry(state, data, side)
+	var net: RefCounted = entry.net
+	var mobilities := {}
 	var kg_hexes := _kg_hexes(opening)
 	var units := {}
 	for id: String in units_in:
@@ -55,6 +57,8 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 		var re := Supply.current_re(unit)
 		if re <= 0:
 			continue
+		var unit_mobility := str(unit.get("traceDrawMobility", unit.get("mobility", "leg")))
+		mobilities[unit_mobility] = true
 		units[id] = {
 			"hex": hex,
 			"re": re,
@@ -63,7 +67,7 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 			"multiStep": printed_steps > 1,
 			"formation": unit.get("formation"),
 			"strategic": Modes.is_strategic(unit),
-			"mobility": str(unit.get("traceDrawMobility", unit.get("mobility", "leg"))),
+			"mobility": unit_mobility,
 			"internalStocks": unit.get("internalStocks"),
 			# TTW 2.4e：与 KG 标记同格的合格单位免 12.6f，可另选 trace 源。
 			"traceExempt": kg_hexes.has(hex) and CampaignKampfgruppe.eligible(unit, data),
@@ -71,6 +75,8 @@ static func position(state: Dictionary, data: Dictionary, side: String) -> Dicti
 			# 不计损耗点数，也不许被结算成损耗，否则会被 12.8 判死。
 			"lossable": can_lose_steps(unit),
 		}
+	for mobility: String in mobilities:
+		Supply.trace_covers(entry, mobility)
 	var sources := {}
 	var dumps: Dictionary = state.get("supplyDumps", {}).get(side, {})
 	for hex: String in dumps:

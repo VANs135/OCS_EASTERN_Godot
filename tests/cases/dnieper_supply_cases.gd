@@ -15,9 +15,10 @@ const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
 const AXIS_SOURCES := 59
 const SOVIET_SOURCES := 21
 # 随源库验收基线：初设控制格随地图库改动同步更新，不是规则常量。
-# 这里数的是 facts()["controlled"]：己方聚落 52 + 己方 Railhead 端头 6（1.2b/13.3c 卸车格资格），占领本身仍在 hexControl。
+# 这里数的是 facts()["controlled"]：己方聚落 52 + 己方 Railhead 端头 6（1.2b/13.3c 卸车格资格）
+# + 方面军 HQ 占据格 2（3.3a-B），占领本身仍在 hexControl。
 const AXIS_CONTROLLED := 159
-const SOVIET_CONTROLLED := 58
+const SOVIET_CONTROLLED := 60
 const AXIS_HQ := 27
 const SOVIET_HQ := 27
 # 3.3a-B 后：原 64 个城市/POI/铁路端头 + B53.1、B35.17 两个方面军 HQ 格。
@@ -35,6 +36,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_facts(expect, data)
 	_check_trace(expect, data)
 	_check_draw_mobility(expect, data)
+	_check_prepared_coverage(expect, data)
 
 
 static func _check_facts(expect: Callable, data: Dictionary) -> void:
@@ -56,6 +58,8 @@ static func _check_facts(expect: Callable, data: Dictionary) -> void:
 		"01 轴心初设控制 %d 格 · 实 %d" % [AXIS_CONTROLLED, axis_controlled.size()])
 	expect.call(soviet_controlled.size() == SOVIET_CONTROLLED,
 		"01 苏军初设控制 %d 格 · 实 %d" % [SOVIET_CONTROLLED, soviet_controlled.size()])
+	expect.call(soviet_controlled.has("B53.1") and soviet_controlled.has("B35.17"),
+		"3.3a-B：方面军 HQ 格按己方控制节点纳入 facts().controlled")
 	expect.call(axis_hq.size() == AXIS_HQ,
 		"01 轴心可投送 HQ %d · 实 %d" % [AXIS_HQ, axis_hq.size()])
 	expect.call(soviet_hq.size() == SOVIET_HQ,
@@ -192,6 +196,37 @@ static func _check_draw_mobility(expect: Callable, data: Dictionary) -> void:
 	var axis_net: RefCounted = CampaignSupply.network(data, "axis")
 	expect.call(str(axis_net.draw_mobility("campaign-setup:654", "wheel")) == "leg",
 		"12.3a 投递距离为步行的指挥部按步行计拖取距离")
+
+
+## 预计算覆盖必须与逐格 trace()/has_trace 同口径：`_source_targets` 含沿公路/铁路
+## 不限长度延伸出的线网目标，不能只从 `_sources` 反向覆盖；否则补给阶段把可用基地误判无 trace。
+static func _check_prepared_coverage(expect: Callable, data: Dictionary) -> void:
+	var state := {
+		"kind": "playing",
+		"opening": (data.get("opening", {}) as Dictionary).duplicate(true),
+		"weather": {"ground": "dry"},
+		"railGauge": (data.get("railGauge", {}) as Dictionary).duplicate(true),
+		"campaign": {},
+	}
+	var expected := {
+		"axis": ["D24.6", "B41.6", "C49.26", "C60.13", "C62.25", "D22.12"],
+		"soviet": ["B33.30", "B27.30"],
+	}
+	for side: String in ["axis", "soviet"]:
+		var direct: RefCounted = CampaignSupply.network_for(state, data, side)
+		var prepared: RefCounted = CampaignSupply.network_for(state, data, side)
+		prepared.prepare_trace_coverage("wheel")
+		for hex: String in expected[side]:
+			expect.call(direct.has_trace(hex, "wheel"),
+				"01 %s 直接 trace 认定 %s 有补给" % [side, hex])
+			expect.call(prepared.has_trace(hex, "wheel"),
+				"prepare_trace_coverage 不丢失线网格 %s 的 %s trace" % [side, hex])
+	var direct_soviet: RefCounted = CampaignSupply.network_for(state, data, "soviet")
+	var prepared_soviet: RefCounted = CampaignSupply.network_for(state, data, "soviet")
+	prepared_soviet.prepare_trace_coverage("leg")
+	expect.call(direct_soviet.has_trace("B10.12", "leg")
+		and prepared_soviet.has_trace("B10.12", "leg"),
+		"prepare_trace_coverage 对步行机动同样不丢失公路/铁路线网目标 B10.12")
 
 
 ## 深拷贝初设包并摘掉舟桥能力，用来把 12.3a 的计距口径与专规 1.5 的桥层分开验证。
