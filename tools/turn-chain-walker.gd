@@ -293,7 +293,8 @@ func _initialize() -> void:
 					continue
 			else:
 				var combat_key := "%d:%s:%s" % [turn, phase, str(state.get("cursor", {}).get("phasing", ""))]
-				if str(flags.get("combatKey", "")) != combat_key:
+				if str(flags.get("combatKey", "")) != combat_key \
+						and str(state.get("lateTurnSegment", "")) == "ground-combat":
 					flags["combatKey"] = combat_key
 					if _try_declare_combat(session, data, state, str(state.get("cursor", {}).get("phasing", ""))):
 						flags.combat = true

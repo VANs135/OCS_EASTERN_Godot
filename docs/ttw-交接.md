@@ -513,3 +513,11 @@ menu.tscn
 - **验证**：全量回归 `16374/16374` 通过、`SCRIPT ERROR` 0（`E:\OCS\工作文件\run_tests_after_repatch.log`）；`check-layers.ps1`、`tools/check-scenarios.ps1`、`tools/check-master-discipline.ps1` 通过，`tools/check-judgements.ps1` 仍是既有 1 条 `air_interception.sweep_segment`；实机截图核过 01（含 `soviet-off-map` 竖排两枚方面军、Ready/regrouping 印位）、08 与 09 的回合天气卡（`ui_capture_fix02_*`、`ui_capture_fix08_turn-weather.png`、`ui_capture_fix09_turn-weather.png`）。
 
 素材口径（2026-12-19）：`works/third-winter/assets/images` 只带 08 的卡图与少量素材；01–07/09 的算子/卡图放本机 `local_assets/third-winter/images`（已列入 `local_assets/.gitignore`，不随仓库推送）。`native_bridge._native_model` 生成 `imageDirectories` 候选链（包内目录 → `OCS_NATIVE_IMAGES`/`OCS_TTW_IMAGES` → `local_assets/third-winter/images` → 仓库内 images），`scripts/view/asset_paths.gd` 供地图与壳共用；缺图时盘面/格盒/堆叠/辅助卡画占位块，不再整盘跳过绘制。08 的盒轨和地图照常。
+
+## 15. 2026-12-27 批次6收尾：九剧本 walker 实盘到 `ended`
+
+- `tools/turn-chain-walker.gd`：campaign 战斗宣告只在 `lateTurnSegment == "ground-combat"` 时尝试，修掉旧逻辑在 `shooting` 段被 `CampaignCombat._declare_combat` 拒绝后仍记 `combatKey`、整回合不再宣告战斗的缺陷；01 `stop_turn=2` 复核 `RESULT status=stop-turn ... move=true combat=true ...`。
+- 九剧本从正式初设重跑（`max_steps=6000`，日志 `E:\OCS\工作文件\walker_final_20261227\walker_0*.log`，存档 `save_0*.json`）全部 `status=ended`，且全部 `move=true combat=true save=true resume=true`：
+  01 2604 步/39 回合/1944-02-01（placements=266 withdrawals=147，event=true）；02 1487/22/1944-04-08（151/120，event=true）；03 440/6/1944-04-26（42/1，event=true）；04 604/9/1944-01-22（78/12）；05 379/6/1944-04-26（20/13）；06 342/6/1944-04-26（24/1）；07 458/8/1944-04-15（37/7）；08 120/3/phase=cleanup（0/0）；09 198/5/1944-01-19（0/0）。04–09 本次路线未触发随机事件（`event=false`）；九份日志均零 `SCRIPT ERROR`/断言。
+- 08 走独立分支：初设 `__apply`，移动/战斗经显式 `ground-move` / `declare-combat` 命令进入 `ScorpionMatch.submit`，存读档经 `LocalSession.save_to` → `NativeStore.read/restore` → `LocalSession.resume`；`phase=cleanup` 为 3 回合短剧本正常终局。
+- 全量回归 `21441/21441`、`EXIT=0`、无 `SCRIPT ERROR`/断言失败（`E:\OCS\工作文件\full_tests_20261227_fix1.log`）；补给预计算覆盖修复及 8 个可用基地/`B10.12` 线网目标回归断言已随 `0b3f07b` 推送；门禁 check-layers / check-master-discipline / check-scenarios 通过。已同步 `docs/ttw-遗留TODO.md` 与 `docs/东线专规UI分层方案.md`。

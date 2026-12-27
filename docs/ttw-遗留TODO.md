@@ -4,9 +4,9 @@
 
 ## 一、仍开放
 
-1. **九个剧本逐个从正式开局验收到结局**（唯一延续下来的硬项）。
-   阶段审计已 9/9 跑到 `ended`，但实盘的移动、战斗、增援、随机事件与中途存读档仍待补；只跑审计脚本不算数。建议先 01（最大盘面）与 07（无 RVGK、全程进攻姿态），再 08/09。
-   **2026-12-27 进度**：`tools/campaign-flow-audit.gd` 修好移动段 4.8a 超堆叠自选与补给小数 RE（02 审计越过原阻塞，但只跑 800 步到第 11 回合 `max-steps`，未到 `ended`）；`tools/turn-chain-walker.gd` 已补真实单步移动、一次宣告战斗并结算、中途存读档、09 脚本初设、08 `__apply` 初设与苏军方面军编入（02 试跑到增援段，未完成整局）；`08-scorpion.json` 黄金视图快照已按当前投影刷新并通过定向 392/392。**九剧本实盘跑到 `ended` 尚未完成**（本机慢，需后台长跑）；08 的 `ScorpionMatch` 移动/战斗/存读档注入仍待补。
+1. ~~**九个剧本逐个从正式开局验收到结局**~~（2026-12-27 **已完成**）。
+   实盘验收以 `tools/turn-chain-walker.gd` 为准（`tools/campaign-flow-audit.gd` 仅作辅助阶段检查）。
+   **2026-12-27 收尾**：`tools/turn-chain-walker.gd` 的 campaign 战斗宣告只在 `lateTurnSegment == "ground-combat"` 时尝试，修掉旧逻辑在 `shooting` 段被规则拒绝后仍记下 `combatKey`、导致整回合不再宣告战斗的缺陷（01 `stop_turn=2` 复核 `combat=true`）。九剧本从初设重跑到 `status=ended`（`max_steps=6000`，日志在 `E:\OCS\工作文件\walker_final_20261227\walker_0*.log`）：01 2604 步/39 回合/1944-02-01、02 1487/22/1944-04-08、03 440/6/1944-04-26、04 604/9/1944-01-22、05 379/6/1944-04-26、06 342/6/1944-04-26、07 458/8/1944-04-15、08 120/3/phase=cleanup、09 198/5/1944-01-19。九本全部 `move=true combat=true save=true resume=true`；01–03 `event=true`（04–09 本次路线未触发随机事件，`event=false` 不记失败）；日志零 `SCRIPT ERROR`/断言。08 初设走 `__apply`，移动/战斗经显式 `ground-move`/`declare-combat` 命令进入 `ScorpionMatch.submit`，存读档走 `LocalSession.save_to` / `NativeStore.read/restore` / `LocalSession.resume`。`08-scorpion.json` 黄金视图快照已按当前投影刷新并通过定向 392/392。
 2. ~~07 与 09「不掷补员」没被执行~~（2026-12-13 **已结清** `4fbbfd9`，同日按阵营改正）。
    落地：新增 `campaign_scenario_flags.gd`（只读 `view.scenario`，`after_supply_segment()` 决定补给段后去补员段还是重建段）；补给段 4 处推进、`_complete`、`_skip`（含 `SKIP_SUPPLY` 分支）全走它；`_roll_main` 无表返回 `campaign_replacements_none`；视图不再给按钮；旧存档停在补员段时可直接放行。用例 `tests/cases/dnieper_no_replacements_cases.gd`。
    **口径按阵营，不是按剧本一刀切**（原文 p.49 苏军块 `There are no Replacements at all`、p.51 轴心块 `1 Pax and 1 Alert unit per turn`、p.52 增援 `5 Apr 44 … Roll a die to see how many AR5 Eq arrive`）：07 只有苏军无补员，轴心保留 `fixedPax: 1` 与 5 Apr 起的 AR5 Eq 单骰（1-2／3-4／5-6 = 一／二／三），双方都不掷 1.7a 主表、不用 RVGK；09 双方都无补员。包字段 `noReplacementSides: ["soviet"]`（兼容旧布尔 `noReplacements` = 双方挡）。
@@ -26,7 +26,7 @@
 
 ### 2026-12-20 初设自由项改造后遗留
 
-- **全量回归未最终收尾**：`44648d7` 已推送（01–03 初设右侧改为只列自由初设项 + `setupChoices`）。受影响 9 个用例模块共 538 项断言全绿；全量 runner 因耗时较长未完整跑完，下一次按 `run-tests.ps1`（设 `OCS_SAVE_TEST_DIR`）补跑后更新基线。直接无参跑 `tests/runner.gd` 时 `opening_data_cases` 会因缺 08 数据包参数变红，属调用方式问题。
+- ~~**全量回归未最终收尾**~~（2026-12-27 **已结清**）：已按 `run-tests.ps1`（设 `OCS_SAVE_TEST_DIR`）完整跑完，**21441/21441、EXIT=0、无 `SCRIPT ERROR`/断言失败**（日志 `E:\OCS\工作文件\full_tests_20261227_fix1.log`）；含 08 黄金视图快照基线与补给预计算覆盖新增断言（8 个可用空军基地及 `B10.12` 步行线网目标）。直接无参跑 `tests/runner.gd` 时 `opening_data_cases` 仍会因缺 08 数据包参数变红，属调用方式问题。
 - ~~**02/03 自由初设 UI 待实盘验收**~~（2026-12-24 **已完成**）：01 的苏 5 SP、轴心 2 SP / 5 Hedgehog / 12 Truck / 14 Wagon 已通过探针验证选格与落位；02（10 SP / 10 Truck / 10 Wagon）与 03（`Sov 76 AA Div`）已由 `tests/cases/third_winter_setup_choice_click_cases.gd` 25/25 覆盖真实点击落位（含点非候选格不落位/不推进修订、账本与盘面同源）。
 - ~~**01/02 要塞池是否进自由初设待确认**~~（2026-12-22 **已结清（口径确认）**）：按“剧本指定固定地点的警戒单位和要塞由系统自动抽取放置，只有剧本明确要求抽取后放到任意指定位置才由玩家手动放”的口径，01 的 `Rum Fortress` 与固定要塞已在 `opening.units` / 固定初设中自动落位；02 的 `Ge Fortress 1–8` + `Rum Fortress` 属 2.4b 宣布时才从 available 池取用的要塞池，不是剧本点名固定格初设，也不是抽取后自由指定位置，保持不放入 `setupChoices`。
 - **03 `Sov 76 AA Div`（`land:id:2456`）数据卫生**（2026-12-27 **已结清**）：已补入 03 catalog 与 `setupChoices`；`scenario_03_special_cases.gd::_test_setup_choice_catalog` 核对定义名称/阵营/源号、候选格在剧本格网内、不与固定初设重复及指纹有效，42/42 通过。
