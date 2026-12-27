@@ -149,3 +149,9 @@ static func activation_succeeds(block_data: Dictionary, roll: int) -> bool:
 ## 到达后第 N 回合（1 = 到场后那一回合）。用于「到场后」「到场后第二回合」两块的时间窗。
 static func due_turn(arrived_turn: int, offset: int) -> int:
 	return arrived_turn + offset
+
+
+## 入场第二回合起（到场后第 2 回合及以后）方面军处于 Regrouping Posture；
+## 到达骰与轴心进入乌克兰格的激活触发都只在此窗口内生效。
+static func in_regrouping_window(fu: Dictionary, turn: int) -> bool:
+	return bool(fu.get("arrived", false)) and turn >= int(fu.get("arrivedTurn", 0)) + 2

@@ -37,6 +37,9 @@ const Ports := preload("res://works/crimea/rules/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const Naval := preload("res://works/crimea/rules/naval.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
+const RailGauge := preload("res://works/crimea/rules/rail_gauge.gd")
+const Regions := preload("res://works/crimea/rules/regions.gd")
+const Supply := preload("res://works/crimea/rules/supply.gd")
 const Restricted := preload("res://works/crimea/rules/restricted.gd")
 const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
 const Convoy := preload("res://works/crimea/rules/convoy.gd")
@@ -50,6 +53,8 @@ const NavalActions := preload("res://scripts/rules/series/actions/naval_actions.
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
 const Sealift := preload("res://scripts/rules/series/naval/sealift.gd")
 const Verdict := preload("res://scripts/rules/series/naval_verdict.gd")
+## §3.1a：苏军铁路端头标记（06/07 初设 markers 同 ref；05 由 4th Ukr 到场/前推落子）。
+const RAILHEAD_MARKER_REF := "Railhead"
 
 
 static func open(scenario_id: String, seed: int, series_options: Dictionary = {},
@@ -119,6 +124,8 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 	if railhead is Dictionary:
 		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
 			"side": str((railhead as Dictionary).get("side", ""))}
+	## §3.1a / 06、07 初设：苏军铁路端头（Railhead）；05 随 4th Ukr 到场与前推更新。
+	state["railheads"] = RailGauge.normalize_heads(meta.get("railheads", meta.get("soviet_railheads", [])))
 	state["kerchLedger"] = Kerch.empty_ledger(int(state.get("turn", 1)))
 	state["convoyLedger"] = {"turn": int(state.get("turn", 1)), "usage": {}}
 	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0))
@@ -182,6 +189,10 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 					_tracked_control_hexes(game, chosen_state), _initial_control(game))
 				_sync_ports(chosen_state, game)
 				chosen_state["seaCap"] = _sea_cap_values(chosen_state, game)
+				## 05 专规：轴心进入乌克兰格的待触发激活，在下一个苏军玩家回合开始时落地。
+				var fu_started := _fourth_ukrainian_begin_turn(chosen_state, game)
+				if not fu_started.ok:
+					return fu_started
 			return chosen
 		return Result.failure("crimea:command", "当前窗口不能执行该命令")
 	if str(state.kind) != "playing":
@@ -254,6 +265,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		## 「even for a moment as an enemy stack moves past」：轴心战斗单位途经格的相邻苏军单位即激活。
 		_restricted_watch_move(state, game, str(action.get("unitId", "")),
 			move_path if move_path is Array else [])
+		## 05 专规：轴心地面单位进入任一乌克兰格（§1.1a）→ 下一个苏军玩家回合 4 Ukr 转进攻姿态。
+		var entered: Array = (move_path if move_path is Array else []).slice(1)
+		_note_ukraine_incursion(state, game, [str(action.get("unitId", ""))], entered)
 		return Result.success(state)
 	if action.type == "rail-transport":
 		var rail_refusal := _restricted_move_refusal(state, game, str(action.get("unitId", "")))
@@ -285,6 +299,8 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 					state["airBases"] = rail_bases
 		_sync_ports(state, game)
 		_restricted_watch_move(state, game, str(action.get("unitId", "")), rail_path)
+		## 05 专规：轴心地面单位乘铁路进入任一乌克兰格同样触发 4 Ukr 激活。
+		_note_ukraine_incursion(state, game, [str(action.get("unitId", ""))], rail_path.slice(1))
 		return Result.success(state)
 	if action.type == "place-beachhead" or action.type == "remove-beachhead" or action.type == "relocate-beachhead":
 		return _apply_beachhead(state, side, action, game)
@@ -332,6 +348,9 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 			_check_beachhead_capture(state)
 			if str(action.type) == "air-mission" and str(action.get("kind", "")) == "interdiction":
 				state["seaCap"] = _sea_cap_values(state, game)
+			## 05 专规：轴心地面单位攻击（含突袭）任一乌克兰格 → 下一个苏军玩家回合 4 Ukr 转进攻姿态。
+			if side == "axis" and str(action.type) in ["combat-roll", "overrun-roll"]:
+				_note_ukraine_combat_attack(state, game, action)
 		return handled
 	if action.type == "complete-phase":
 		if phase == Phase.MOVEMENT:
@@ -977,6 +996,9 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 			if str(s.cursor.get("phase", "")) == Phase.MOVEMENT:
 				s["movementFreeFuel"] = int(s.get("turn", 1)) == 1 \
 					and str(s.cursor.get("phasing", "")) == "axis" and game.runtime.axisFreeMovementFuel
+			## 05 专规：4th Ukr 的待触发激活在苏军玩家回合开始时落地（先手交接或回合内换手）。
+			if str(s.cursor.get("phase", "")) == Phase.AIRCRAFT_REFIT:
+				return _fourth_ukrainian_begin_turn(s, game)
 			return Result.success(null),
 	})
 	if not finished.ok:
@@ -985,6 +1007,8 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		_clear_immediate_replacements(state, side)
 	elif phase == Phase.CLEANUP:
 		_clear_convoy_interdiction(state, side, game)
+		## 05 专规：4th Ukr 的进攻姿态在玩家回合结束时回到 Regrouping（只认苏军玩家回合）。
+		_fourth_ukrainian_end_player_turn(state, game, side)
 	return Result.success(state)
 
 
@@ -1483,6 +1507,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 	_sync_ports(state, game)
 	state["seaCap"] = _sea_cap_values(state, game)
 	var state_for_actions := StandardContext.combat_state(state, normalize)
+	var rail_gauge_broad: Variant = _rail_gauge_broad(state, game)
 	var network_cache := {}
 	var payment_sources := func(unit: Dictionary, _amount: int = 1, _purpose: String = "combat") -> Array:
 		var who := str(unit.get("side", ""))
@@ -1505,7 +1530,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 					out = {"river": "major" if str(edge.get("river_class", "")) == "major" else "minor"}
 			if bool(edge.get("rail_present", false)):
 				out["rail"] = true
-				out["gauge"] = _initial_rail_gauge(from, to)
+				out["gauge"] = _rail_gauge_for(rail_gauge_broad, from, to)
 			return out,
 		func(from: String, to: String, mobility: String) -> Variant:
 			var value: Variant = Terrain.dry_movement_cost(game.map, from, to, mobility)
@@ -1518,7 +1543,7 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 				base += 1.0
 			return base,
 		func(a: String, b: String) -> int: return _hex_distance(game.map, a, b),
-		func(hex: String, owner: String) -> bool: return _supply_sources(game, owner).has(hex))
+		func(hex: String, owner: String) -> bool: return _supply_sources(state_for_actions, owner, game).has(hex))
 	var unit_stats := func(unit: Dictionary) -> Dictionary:
 		var def: Dictionary = definitions.get(str(unit.get("definitionId", "")), {})
 		var face: Dictionary = (def.get("factors", {}) as Dictionary).get(
@@ -3342,20 +3367,39 @@ static func _hq_throw_range(profile: Dictionary, mode: String) -> int:
 	return 0
 
 
-static func _supply_sources(game: Dictionary, side: String) -> Array:
-	var meta: Dictionary = game.scenario.setup.get("meta", {}) if game.scenario.setup.get("meta") is Dictionary else {}
+## 专规 §2.1a / §3.1a / §1.4b：有铁路端头剧本（05/06/07）按日期、4th Ukr 到场与控制格取固定补给源；
+## 其余剧本沿用印刷准入（meta.supply_source / 03 刻赤港）。
+static func _supply_sources(state: Dictionary, side: String, game: Dictionary) -> Array:
+	var meta: Dictionary = _merged_scenario_meta(game)
 	var sources: Array = []
-	if side == "axis":
-		var printed := str(meta.get("supply_source", ""))
-		if not printed.is_empty():
-			sources.append(MapData.normalize_hex(printed))
-		else:
-			sources.append_array(["36.35", "7.34"])
+	if RailGauge.meta_declares_railheads(meta):
+		var control: Variant = state.get("control", {})
+		var ice: Variant = state.get("ice", {})
+		var facts := {
+			"side": side,
+			"date": str(state.get("date", "")),
+			"fourthUkrainianFrontArrived": _axis_fourth_ukr_arrived(state, game),
+			"northByFrontArrival": FourthUkrainian.has_flow(game.scenario),
+			"controlsSevastopol": control is Dictionary and str((control as Dictionary).get("10.04", "")) == "axis",
+			"straitFrozen": ice is Dictionary and bool((ice as Dictionary).get("frozen", false)),
+			"tamanRailConnected": control is Dictionary \
+				and str((control as Dictionary).get("48.08", "")) == "axis" \
+				and (str((control as Dictionary).get("45.10", "")) == "axis" \
+					or str((control as Dictionary).get("44.09", "")) == "axis"),
+		}
+		sources = Supply.fixed_sources(_supply_calendar(game), facts)
 	else:
-		sources.append_array(["59.01", "62.02"])
-		## 03：图上苏方以刻赤港 F45.10 为追溯锚点（海运容量与港口修复归 P4）。
-		if int(meta.get("scenario", 0)) == 3:
-			sources.append(MapData.normalize_hex("F45.10"))
+		if side == "axis":
+			var printed := str(meta.get("supply_source", ""))
+			if not printed.is_empty():
+				sources.append(MapData.normalize_hex(printed))
+			else:
+				sources.append_array(["36.35", "7.34"])
+		else:
+			sources.append_array(["59.01", "62.02"])
+			## 03：图上苏方以刻赤港 F45.10 为追溯锚点（海运容量与港口修复归 P4）。
+			if int(meta.get("scenario", 0)) == 3:
+				sources.append(MapData.normalize_hex("F45.10"))
 	var extra: Variant = game.runtime.get("extraSupplySources", {})
 	if extra is Dictionary and (extra as Dictionary).get(side) is Array:
 		for raw_extra: Variant in (extra as Dictionary)[side]:
@@ -3366,6 +3410,19 @@ static func _supply_sources(game: Dictionary, side: String) -> Array:
 		if not hex.is_empty() and not result.has(hex):
 			result.append(hex)
 	return result
+
+
+static func _supply_calendar(game: Dictionary) -> Dictionary:
+	if game.has("_supplyCalendar"):
+		return game["_supplyCalendar"]
+	var rules := JsonFile.read(Catalog.ROOT + "data/rules.json")
+	var calendar: Dictionary = {}
+	if rules.ok:
+		var doc: Variant = rules.value.document
+		if doc is Dictionary and (doc as Dictionary).get("supplyCalendar") is Dictionary:
+			calendar = (doc["supplyCalendar"] as Dictionary).duplicate(true)
+	game["_supplyCalendar"] = calendar
+	return calendar
 
 
 ## 专规 §3.1a / §2.1a + §1.1d：按当前控制图与盘面事实列出可作为补给源的本方控制港口格。
@@ -3400,7 +3457,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 	if not sources_override.is_empty():
 		sources = sources_override
 	else:
-		sources = _supply_sources(game, side).duplicate()
+		sources = _supply_sources(state, side, game).duplicate()
 		## 克里米亚 3.1a / 2.1a（1.1d）：本方控制且符合专规门槛的港口格也是补给源。
 		for port_hex: String in _port_supply_sources(state, side, game):
 			if not sources.has(port_hex):
@@ -3429,6 +3486,7 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 			if str((control as Dictionary)[raw_hex]) == side \
 					and MapData.hex_at(map, hex).get("on_map", false):
 				controlled.append(hex)
+	var broad_gauge: Variant = _rail_gauge_broad(state, game)
 	var context := {
 		"state": state,
 		"side": side,
@@ -3442,9 +3500,9 @@ static func _supply_network(state: Dictionary, side: String, game: Dictionary,
 		"detrainable": func(hex: String) -> bool:
 			return _detrainable_hex(map, hex),
 		"roadCanTrace": func(from: String, to: String) -> bool:
-			return _edge_line_open(map, side, from, to, false),
+			return _edge_line_open(map, side, from, to, false, broad_gauge),
 		"railCanTrace": func(from: String, to: String) -> bool:
-			return _edge_line_open(map, side, from, to, true),
+			return _edge_line_open(map, side, from, to, true, broad_gauge),
 		"sources": sources,
 		"controlled": controlled,
 		"headquarters": hqs,
@@ -4200,7 +4258,23 @@ static func _initial_rail_gauge(from: String, to: String) -> String:
 	return "standard" if col_a < 34 and col_b < 34 else "broad"
 
 
-static func _edge_line_open(map: Dictionary, side: String, from: String, to: String, rail: bool) -> bool:
+## 05/06/07：苏军宽轨格集（自当前 Railheads 沿铁路不越轴心分界可达）；其余剧本返回 null 走印刷分界。
+static func _rail_gauge_broad(state: Dictionary, game: Dictionary) -> Variant:
+	var meta: Dictionary = _merged_scenario_meta(game)
+	if not RailGauge.meta_declares_railheads(meta):
+		return null
+	var map: Dictionary = game.map
+	return RailGauge.broad_hexes(map, RailGauge.heads_of(meta, state))
+
+
+static func _rail_gauge_for(broad: Variant, from: String, to: String) -> String:
+	if broad is Dictionary:
+		return RailGauge.edge_gauge(broad, from, to)
+	return _initial_rail_gauge(from, to)
+
+
+static func _edge_line_open(map: Dictionary, side: String, from: String, to: String, rail: bool,
+		broad: Variant = null) -> bool:
 	var edge := MapData.edge_at(map, from, to)
 	if edge.is_empty() or Terrain.edge_blocks_movement(edge, false):
 		return false
@@ -4212,6 +4286,9 @@ static func _edge_line_open(map: Dictionary, side: String, from: String, to: Str
 		return bool(edge.get("road_present", false))
 	if not bool(edge.get("rail_present", false)):
 		return false
+	if broad is Dictionary:
+		var gauge := RailGauge.edge_gauge(broad, from, to)
+		return gauge == ("broad" if side == "soviet" else "standard")
 	var col_a := int(MapData.normalize_hex(from).get_slice(".", 0))
 	var col_b := int(MapData.normalize_hex(to).get_slice(".", 0))
 	var axis_gauge := col_a < 34 and col_b < 34
@@ -4506,6 +4583,10 @@ static func _resolve_arrivals(state: Dictionary, side: String, action: Dictionar
 		if pax > 0:
 			_add_arrival_pax(next, side, pax)
 			rows.append({"label": "补员", "value": "Pax +%d" % pax})
+		## 05 第 30 回合：苏军铁路端头前推（F10.31→F13.29、F36.35→F27.25），轨距随之重算。
+		var advances: Variant = block.get("railhead_advance", [])
+		if advances is Array and not (advances as Array).is_empty():
+			rows.append_array(_advance_railheads(next, game, advances as Array))
 	logbook[key] = {"turn": int(next.get("turn", 1)), "date": date, "side": side, "rows": rows}
 	next["arrivalLog"] = logbook
 	_commit_state(state, next)
@@ -5426,10 +5507,14 @@ static func _axis_taman_ground(state: Dictionary, game: Dictionary) -> bool:
 	return false
 
 
-## 2.1b 轴心 -2 DRM：4th Ukrainian Front 已抵达，或与第三冬合用时克里米亚自乌克兰孤立。
+## 2.1b 轴心 -2 DRM / §2.1a F7.34 停源：4th Ukrainian Front 已抵达（含 05 OoA 掷骰到场
+## 的 fu.arrived），或与第三冬合用时克里米亚自乌克兰孤立。
 static func _axis_fourth_ukr_arrived(state: Dictionary, game: Dictionary) -> bool:
 	if bool(state.get("fourthUkrainianFrontArrived", false)) \
 			or bool(state.get("crimeaIsolatedFromUkraine", false)):
+		return true
+	var raw_fu: Variant = state.get("fourthUkrainian", {})
+	if raw_fu is Dictionary and bool((raw_fu as Dictionary).get("arrived", false)):
 		return true
 	for raw_unit: Variant in state.get("units", {}).values():
 		if not raw_unit is Dictionary:
@@ -6147,7 +6232,7 @@ static func _supply_table_destination(state: Dictionary, game: Dictionary, side:
 
 
 static func _map_edge_supply_source(state: Dictionary, game: Dictionary, side: String) -> String:
-	for raw: Variant in _supply_sources(game, side):
+	for raw: Variant in _supply_sources(state, side, game):
 		var hex := MapData.normalize_hex(str(raw))
 		if hex.is_empty():
 			continue
@@ -6239,7 +6324,8 @@ static func _special_rebuild_targets(state: Dictionary, game: Dictionary, side: 
 
 static func _fourth_ukrainian_initial() -> Dictionary:
 	return {"rolled": {}, "arrived": false, "arrivedTurn": 0, "placed": [],
-		"posture": "", "activationTurn": 0, "activations": 0, "hqs": [], "log": []}
+		"posture": "", "activationTurn": 0, "activations": 0, "hqs": [], "log": [],
+		"pendingActivation": false}
 
 
 static func _fourth_ukrainian_state(state: Dictionary) -> Dictionary:
@@ -6310,7 +6396,7 @@ static func _roll_fourth_ukrainian_activation(state: Dictionary, side: String, a
 	if not bool(fu.get("arrived", false)):
 		return Result.failure("crimea:fourth-ukrainian-not-arrived", "第 4 乌克兰方面军尚未到场")
 	var turn := int(next.get("turn", 1))
-	if turn < int(fu.get("arrivedTurn", 0)) + 2:
+	if not FourthUkrainian.in_regrouping_window(fu, turn):
 		return Result.failure("crimea:fourth-ukrainian-regrouping-pending",
 			"到场后第二回合起才处于 Regrouping，此时才能改姿态")
 	if str(fu.get("posture", "")) == "offensive" and int(fu.get("activationTurn", 0)) == turn:
@@ -6511,6 +6597,20 @@ static func _fourth_ukrainian_place(state: Dictionary, game: Dictionary, block: 
 		dump["tokens"] = int(dump.get("tokens", 0)) + int(supply.get("sp", 0)) * 4
 		dumps[key] = dump
 	state["dumps"] = dumps
+	## §3.1a：4th Ukr 到场块把 F10.31/F36.35 转为苏军铁路端头（并入 state.railheads 并落 Railhead 标记）。
+	var raw_heads: Variant = block.get("railheads", [])
+	if raw_heads is Array:
+		var heads: Array = RailGauge.heads_of(_merged_scenario_meta(game), state)
+		for raw_head: Variant in (raw_heads as Array):
+			var head_hex := MapData.normalize_hex(str(raw_head))
+			if head_hex.is_empty() or not MapData.hex_at(game.map, head_hex).get("on_map", false):
+				return Result.failure("crimea:fourth-ukrainian-railhead",
+					"第 4 乌克兰方面军的铁路端头不在图上：%s" % str(raw_head))
+			if not heads.has(head_hex):
+				heads.append(head_hex)
+			serial += 1
+			_append_railhead_marker(state, scenario_id, serial, head_hex)
+		state["railheads"] = RailGauge.normalize_heads(heads)
 	state["fourthUkrainianSerial"] = serial
 	var placed: Array = fu.get("placed", []) if fu.get("placed") is Array else []
 	placed.append(str(block.get("channel", "")))
@@ -6603,6 +6703,186 @@ static func _fourth_ukrainian_hq_ok(state: Dictionary, fu: Dictionary, hex: Stri
 		if MapData.normalize_hex(str(unit.get("hex", ""))) == hex:
 			return true
 	return false
+
+
+## §3.1a：落一枚苏军铁路端头 Railhead 标记（同格已有则跳过）。
+static func _append_railhead_marker(state: Dictionary, scenario_id: String, serial: int, hex: String) -> void:
+	var markers: Array = state.get("markers", []) if state.get("markers") is Array else []
+	for raw_marker: Variant in markers:
+		if not raw_marker is Dictionary:
+			continue
+		var marker: Dictionary = raw_marker
+		if str(marker.get("ref", "")) == RAILHEAD_MARKER_REF \
+				and MapData.normalize_hex(str(marker.get("hex", ""))) == hex:
+			return
+	markers.append({"id": "%s:fourth-ukrainian:%d" % [scenario_id, serial],
+		"group": "markers", "side": "soviet", "ref": RAILHEAD_MARKER_REF,
+		"hex": hex, "location": {"kind": "hex", "hex": hex}, "count": 1, "fourthUkrainian": true})
+	state["markers"] = markers
+
+
+## §3.1a：端头前推时把同格 Railhead 标记移到新格；无旧标记则补一枚新标记。
+static func _move_railhead_marker(state: Dictionary, from_hex: String, to_hex: String) -> void:
+	var markers: Array = state.get("markers", []) if state.get("markers") is Array else []
+	for raw_marker: Variant in markers:
+		if not raw_marker is Dictionary:
+			continue
+		var marker: Dictionary = raw_marker
+		if str(marker.get("ref", "")) != RAILHEAD_MARKER_REF:
+			continue
+		if MapData.normalize_hex(str(marker.get("hex", ""))) != from_hex:
+			continue
+		marker["hex"] = to_hex
+		marker["location"] = {"kind": "hex", "hex": to_hex}
+		return
+	var serial := int(state.get("fourthUkrainianSerial", 0)) + 1
+	state["fourthUkrainianSerial"] = serial
+	_append_railhead_marker(state, str(state.get("scenarioId", "")), serial, to_hex)
+
+
+## 05 第 30 回合：把印刷的端头前推对（from→to）落到 state.railheads 与 Railhead 标记上；返回日志行。
+static func _advance_railheads(state: Dictionary, game: Dictionary, pairs: Array) -> Array:
+	var rows: Array = []
+	var heads: Array = RailGauge.heads_of(_merged_scenario_meta(game), state)
+	for raw_pair: Variant in pairs:
+		if not raw_pair is Dictionary:
+			continue
+		var pair: Dictionary = raw_pair
+		var from_hex := MapData.normalize_hex(str(pair.get("from", "")))
+		var to_hex := MapData.normalize_hex(str(pair.get("to", "")))
+		if from_hex.is_empty() or to_hex.is_empty() \
+				or not MapData.hex_at(game.map, to_hex).get("on_map", false):
+			continue
+		var index := heads.find(from_hex)
+		if index < 0:
+			continue
+		heads[index] = to_hex
+		_move_railhead_marker(state, from_hex, to_hex)
+		rows.append({"label": "铁路端头前推", "value": "F%s → F%s" % [from_hex, to_hex]})
+	state["railheads"] = RailGauge.normalize_heads(heads)
+	return rows
+
+
+## §3.1a 05 专规：轴心地面单位进入/攻击任一乌克兰格（§1.1a）→ 标记待激活，
+## 于下一个苏军玩家回合开始时把 4th Ukr 转 Offensive Posture 并落「Any turn activated」块。
+static func _note_ukraine_incursion(state: Dictionary, game: Dictionary, actor_ids: Array,
+		entered_hexes: Array) -> void:
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario) or entered_hexes.is_empty():
+		return
+	var fu := _fourth_ukrainian_state(state)
+	var turn := int(state.get("turn", 1))
+	if not FourthUkrainian.in_regrouping_window(fu, turn) \
+			or bool(fu.get("pendingActivation", false)):
+		return
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var ukraine := Regions.ukraine_hexes(game.map)
+	for raw_id: Variant in actor_ids:
+		var raw_unit: Variant = units.get(str(raw_id), null)
+		if not raw_unit is Dictionary or not _is_axis_ground_unit(raw_unit as Dictionary):
+			continue
+		for raw_hex: Variant in entered_hexes:
+			var hex := MapData.normalize_hex(str(raw_hex))
+			if hex.is_empty() or not ukraine.has(hex):
+				continue
+			fu["pendingActivation"] = true
+			var log: Array = fu.get("log", []) if fu.get("log") is Array else []
+			log.append({"turn": turn, "ukraineIncursion": hex, "unitId": str(raw_id)})
+			fu["log"] = log
+			return
+
+
+## 战斗/突袭行动：从 action 取攻方单位与目标格，按同口径入账。
+static func _note_ukraine_combat_attack(state: Dictionary, game: Dictionary, action: Dictionary) -> void:
+	var hex := MapData.normalize_hex(str(action.get("hex", action.get("target", ""))))
+	if hex.is_empty():
+		return
+	var raw_ids: Variant = action.get("ids", action.get("attackers", []))
+	var ids: Array = raw_ids if raw_ids is Array else []
+	_note_ukraine_incursion(state, game, ids, [hex])
+
+
+static func _is_axis_ground_unit(unit: Dictionary) -> bool:
+	return str(unit.get("side", "")) == "axis" and _is_convoy_ground(unit)
+
+
+## 苏军玩家回合开始：若处于待激活状态则落地（只认对局进行中且 cursor 停在苏军 AIRCRAFT_REFIT 起点时）。
+## 回合终点先手选择窗口的占位 cursor（kind=opening-first）不算苏军玩家回合开始。
+static func _fourth_ukrainian_begin_turn(state: Dictionary, game: Dictionary) -> Dictionary:
+	if str(state.get("kind", "")) != "playing":
+		return Result.success(null)
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	if str(cursor.get("phase", "")) != Phase.AIRCRAFT_REFIT \
+			or str(cursor.get("phasing", "")) != "soviet":
+		return Result.success(null)
+	return _fourth_ukrainian_apply_pending(state, game)
+
+
+static func _fourth_ukrainian_apply_pending(state: Dictionary, game: Dictionary) -> Dictionary:
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario):
+		return Result.success(null)
+	var fu := _fourth_ukrainian_state(state)
+	if not bool(fu.get("pendingActivation", false)):
+		return Result.success(null)
+	## 深拷贝工作副本，全部成功后再提交；失败时不改原 state、待激活保留可重试。
+	var next: Dictionary = state.duplicate(true)
+	var next_fu := _fourth_ukrainian_state(next)
+	next_fu["pendingActivation"] = false
+	var turn := int(next.get("turn", 1))
+	if not FourthUkrainian.in_regrouping_window(next_fu, turn):
+		_commit_state(state, next)
+		return Result.success(null)
+	var any_block := FourthUkrainian.block(scenario, FourthUkrainian.CH_ANY_TURN_ACTIVATED)
+	var hq_hex := ""
+	if not any_block.is_empty():
+		hq_hex = _fourth_ukrainian_first_hq_hex(next, next_fu)
+		if hq_hex.is_empty():
+			return Result.failure("crimea:fourth-ukrainian-hq",
+				"未找到在场的第 4 乌克兰方面军 HQ 格，无法落入激活增援")
+		var placed := _fourth_ukrainian_place(next, game, any_block, next_fu, hq_hex)
+		if not placed.ok:
+			return placed
+	next_fu["activationTurn"] = turn
+	next_fu["activations"] = int(next_fu.get("activations", 0)) + 1
+	_fourth_ukrainian_set_posture(next, next_fu, "offensive")
+	((next_fu.get("log", []) as Array)).append({"turn": turn, "activationTrigger": "ukraine", "hex": hq_hex})
+	_commit_state(state, next)
+	return Result.success(null)
+
+
+## 在盘上找在场的 4th Ukr HQ（按 fu.hqs 的 ref），取 hex 最小者作为自动落点。
+static func _fourth_ukrainian_first_hq_hex(state: Dictionary, fu: Dictionary) -> String:
+	var hqs: Array = fu.get("hqs", []) if fu.get("hqs") is Array else []
+	if hqs.is_empty():
+		return ""
+	var hits: Array = []
+	for raw_unit: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != "soviet" or not hqs.has(str(unit.get("ref", ""))):
+			continue
+		var hex := MapData.normalize_hex(str(unit.get("hex", "")))
+		if not hex.is_empty():
+			hits.append(hex)
+	if hits.is_empty():
+		return ""
+	hits.sort()
+	return str(hits[0])
+
+
+## 05 专规：苏军玩家回合结束时 4th Ukr 由 Offensive 回到 Regrouping Posture。
+static func _fourth_ukrainian_end_player_turn(state: Dictionary, game: Dictionary, side: String) -> void:
+	if side != "soviet":
+		return
+	var scenario: Dictionary = game.scenario
+	if not FourthUkrainian.has_flow(scenario):
+		return
+	var fu := _fourth_ukrainian_state(state)
+	if str(fu.get("posture", "")) != "offensive":
+		return
+	_fourth_ukrainian_set_posture(state, fu, "regrouping")
 
 
 ## ── 01「通往克里米亚之门」专规：5.1 Phantom Threat & Group Batov、22 Inf Div Order of Arrival 释放 ──

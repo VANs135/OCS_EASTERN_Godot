@@ -1444,8 +1444,8 @@ static func _turn_end_advance(expect: Callable) -> void:
 			and not CrimeaMatch._outside_ground_bounds(sgame, "F22.10")
 			and not CrimeaMatch._outside_ground_bounds(sgame, "F12.04"),
 			"克里米亚 04 战斗范围限制在 F22.xx 以西且 xx.10 以南")
-		expect.call(CrimeaMatch._supply_sources(sgame, "soviet").has("10.04")
-			and CrimeaMatch._supply_sources(sgame, "axis").has("36.35"),
+		expect.call(CrimeaMatch._supply_sources(sgame.record.state, "soviet", sgame).has("10.04")
+			and CrimeaMatch._supply_sources(sgame.record.state, "axis", sgame).has("36.35"),
 			"克里米亚 04 苏军可向塞瓦斯托波尔港追溯、轴心保留北线补给源")
 		var BoardC := preload("res://scripts/rules/series/contracts/board.gd")
 		var CrimeaProj := preload("res://works/crimea/view/series_projection.gd")

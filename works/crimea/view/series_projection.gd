@@ -878,14 +878,33 @@ static func _rail(meta: Dictionary, state: Dictionary) -> Dictionary:
 				"value": str((values as Dictionary)[key])})
 		if head_text != "":
 			rows.append({"label": "铁路端点", "value": head_text})
+		var heads_text := _railheads_text(state)
+		if heads_text != "":
+			rows.append({"label": "苏军铁路端头", "value": heads_text})
 		return {"capacity": {"title": "铁路运力", "rows": rows, "options": []}}
 	var raw: Variant = meta.get("rail_cap", "")
 	if raw != null and str(raw) != "":
 		var lines: Array = [str(raw)]
 		if head_text != "":
 			lines.append("铁路端点：%s" % head_text)
+		var heads_line := _railheads_text(state)
+		if heads_line != "":
+			lines.append("苏军铁路端头：%s" % heads_line)
 		return {"capacity": {"title": "铁路运力", "lines": lines, "options": []}}
 	return {"capacity": {"title": "铁路运力", "options": []}}
+
+
+## §3.1a：05/06/07 苏军铁路端头（Railhead）列表投影；01–04 无该字段时不显示。
+static func _railheads_text(state: Dictionary) -> String:
+	var raw: Variant = state.get("railheads", [])
+	if not raw is Array:
+		return ""
+	var parts: Array = []
+	for raw_hex: Variant in (raw as Array):
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if not hex.is_empty():
+			parts.append("F" + hex)
+	return "、".join(parts)
 
 
 static func _logistics(state: Dictionary) -> Dictionary:
@@ -1614,6 +1633,9 @@ static func _fourth_ukrainian(state: Dictionary, data: Dictionary, phase: String
 		if posture == "offensive":
 			posture_label += "（第 %d 回合）" % int(fu.get("activationTurn", 0))
 		rows.append({"label": "4 Ukr 姿态", "value": posture_label})
+	if bool(fu.get("pendingActivation", false)):
+		rows.append({"label": "4 Ukr 待激活",
+			"value": "轴心进入/攻击乌克兰格——下一苏军玩家回合转 Offensive"})
 	var roll_dates: Array = rolled.keys()
 	roll_dates.sort()
 	for raw_date: Variant in roll_dates:

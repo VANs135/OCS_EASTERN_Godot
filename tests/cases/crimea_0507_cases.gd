@@ -17,6 +17,8 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
 const Airbase := preload("res://scripts/rules/series/airbase.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
+const RailGauge := preload("res://works/crimea/rules/rail_gauge.gd")
+const Regions := preload("res://works/crimea/rules/regions.gd")
 const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
 
 
@@ -46,6 +48,7 @@ static func run(ctx: Dictionary) -> void:
 	_fourth_ukrainian_cases(expect)
 	_convoy_cases(expect)
 	_interdiction_cases(expect)
+	_railheads_cases(expect)
 
 
 static func _runtime_cases(expect: Callable) -> void:
@@ -1229,6 +1232,377 @@ static func _fu_hq_hex(state: Dictionary) -> String:
 		if not hex.is_empty() and (found.is_empty() or hex < found):
 			found = hex
 	return found
+
+
+## 克里米亚 05/06/07 §1.2/§2.1a/§3.1a/§1.4b/§1.1a：Railheads 双端点、宽轨分界、补给源日历、
+## 4th Ukr 到场/端头前推与轴心进入乌克兰格的激活触发。
+static func _railheads_cases(expect: Callable) -> void:
+	var opened := Match.open("05-cross-of-iron", 20261228)
+	expect.call(opened.ok, "05 可开局（铁路端头用例）")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	expect.call(_complete_setup(game), "05 初设可完成（铁路端头用例）")
+	var state: Dictionary = game.record.state
+	var map: Dictionary = game.map
+	expect.call(state.get("railheads") == ["58.01", "62.02"], "05 初设苏军端头 F58.01/F62.02")
+	var broad0: Dictionary = Match._rail_gauge_broad(state, game)
+	expect.call(broad0.size() == 23 and broad0.has("48.08") and not broad0.has("10.31")
+		and not broad0.has("13.29") and not broad0.has("27.25") and not broad0.has("36.35"),
+		"05 开局宽轨仅塔曼 23 格（不含 F10.31/F13.29/F27.25/F36.35）")
+	expect.call(RailGauge.edge_gauge(broad0, "48.08", "49.08") == "broad"
+		and RailGauge.edge_gauge(broad0, "13.29", "14.28") == "standard",
+		"塔曼铁路边为苏军宽轨、北线端头外为德式标准轨")
+	# 补给源日历（§2.1a / §3.1a）：05 开局 09-26 轴心 36.35 仍有效、7.34 有效；09-30 起 36.35 失效。
+	var axis_start: Array = Match._supply_sources(state, "axis", game)
+	expect.call(axis_start.has("36.35") and axis_start.has("7.34"),
+		"05 开局 1943-09-26 轴心补给源含 F36.35 与 F7.34")
+	state["date"] = "1943-09-30"
+	var axis_oct: Array = Match._supply_sources(state, "axis", game)
+	expect.call(not axis_oct.has("36.35") and axis_oct.has("7.34"),
+		"05 1943-09-30 起轴心 F36.35 失效、F7.34 仍在")
+	var soviet_before: Array = Match._supply_sources(state, "soviet", game)
+	expect.call(soviet_before == ["59.01", "62.02"], "05 4 Ukr 未到场时苏军仅 F59.01/F62.02")
+	expect.call(Match._edge_line_open(map, "soviet", "58.01", "58.02", true, broad0)
+		and not Match._edge_line_open(map, "axis", "58.01", "58.02", true, broad0)
+		and Match._edge_line_open(map, "axis", "13.29", "14.28", true, broad0)
+		and not Match._edge_line_open(map, "soviet", "13.29", "14.28", true, broad0),
+		"轨距接线：F58.01→F58.02 仅苏军可走，F13.29→F14.28 仅轴心可走")
+	expect.call(Match._axis_fourth_ukr_arrived({"fourthUkrainian": {"arrived": true}, "units": {}}, game)
+		and not Match._axis_fourth_ukr_arrived({"fourthUkrainian": {"arrived": false}, "units": {}}, game),
+		"2.1b DRM 认 4 Ukr 的 fu.arrived（仅凭该标志即可）")
+	# 4 Ukr 到场（1943-11-12 自动档）：端头 F10.31/F36.35、Railhead 标记、宽轨 46 格。
+	state["turn"] = 15
+	state["date"] = "1943-11-12"
+	Match._fourth_ukrainian_turn_start(state, game)
+	expect.call(state.get("railheads") == ["58.01", "62.02", "10.31", "36.35"],
+		"4 Ukr 到场把 F10.31/F36.35 并入苏军铁路端头")
+	var rail_marker_hexes: Array = []
+	for raw_marker: Variant in (state.get("markers", []) as Array):
+		if raw_marker is Dictionary \
+				and str((raw_marker as Dictionary).get("ref", "")) == Match.RAILHEAD_MARKER_REF:
+			rail_marker_hexes.append(MapData.normalize_hex(str((raw_marker as Dictionary).get("hex", ""))))
+	expect.call(rail_marker_hexes.has("10.31") and rail_marker_hexes.has("36.35")
+		and rail_marker_hexes.size() == 2, "4 Ukr 到场落两枚 Railhead 标记（F10.31/F36.35）")
+	var broad1: Dictionary = Match._rail_gauge_broad(state, game)
+	expect.call(broad1.size() == 46 and broad1.has("10.31") and broad1.has("7.34")
+		and broad1.has("48.08") and broad1.has("36.35") and not broad1.has("12.29"),
+		"4 Ukr 到场后宽轨 46 格（北缘链与西支 F10.31→F7.34 转苏轨）")
+	expect.call(RailGauge.edge_gauge(broad1, "10.31", "11.32") == "broad"
+		and RailGauge.edge_gauge(broad1, "10.31", "11.31") == "standard"
+		and RailGauge.edge_gauge(broad1, "11.31", "11.30") == "standard"
+		and RailGauge.edge_gauge(broad1, "36.35", "36.34") == "standard",
+		"到场后轨距分界：F10.31→F11.32 苏轨，F10.31→F11.31、F11.31→F11.30 与 F36.35→F36.34 仍德轨")
+	var axis_arrived: Array = Match._supply_sources(state, "axis", game)
+	expect.call(not axis_arrived.has("7.34"), "4 Ukr 到场后轴心 F7.34 不再是补给源（§2.1a）")
+	var soviet_arrived: Array = Match._supply_sources(state, "soviet", game)
+	expect.call(soviet_arrived.has("36.35") and soviet_arrived.has("10.31"),
+		"4 Ukr 到场后苏军补给源新增 F36.35 与 F10.31（§3.1a）")
+	expect.call(Match._edge_line_open(map, "soviet", "10.31", "11.32", true, broad1)
+		and not Match._edge_line_open(map, "axis", "10.31", "11.32", true, broad1)
+		and Match._edge_line_open(map, "axis", "11.31", "11.30", true, broad1)
+		and not Match._edge_line_open(map, "soviet", "11.31", "11.30", true, broad1),
+		"轨距接线随端头更新：F10.31→F11.32 转苏轨，F11.31→F11.30 仍德轨")
+	# 投影：rail 模块显示苏军铁路端头。
+	var view := {"scenarioId": "05-cross-of-iron", "phase": "reinforcement",
+		"actor": "soviet", "date": str(state.get("date", "")), "turn": int(state.get("turn", 1))}
+	var projected := SeriesProjection.project(view, state, game)
+	var rail_module: Variant = (projected.get("modules", {}) as Dictionary).get("rail", {})
+	var rail_rows: Array = ((rail_module as Dictionary).get("capacity", {}) as Dictionary) \
+		.get("rows", []) if rail_module is Dictionary else []
+	var rail_text := ""
+	for raw_row: Variant in rail_rows:
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "苏军铁路端头":
+			rail_text = str((raw_row as Dictionary).get("value", ""))
+	expect.call(rail_text == "F58.01、F62.02、F10.31、F36.35",
+		"投影 rail 模块显示苏军铁路端头列表（%s）" % rail_text)
+	# §1.1a 区域几何：乌克兰格集含北线铁路格、排除克里米亚与塔曼。
+	var ukraine: Dictionary = Regions.ukraine_hexes(map)
+	var taman: Dictionary = Regions.taman_hexes(map)
+	expect.call(taman.size() == 149 and ukraine.size() == 469,
+		"§1.1a 区域划分：塔曼 149 格、乌克兰 469 格（%d/%d）" % [taman.size(), ukraine.size()])
+	expect.call(ukraine.has("10.31") and ukraine.has("36.35") and ukraine.has("13.29")
+		and ukraine.has("27.25") and ukraine.has("7.34") and ukraine.has("15.29")
+		and not ukraine.has("16.26") and not ukraine.has("23.18") and not ukraine.has("17.26")
+		and not ukraine.has("45.10") and not ukraine.has("48.08"),
+		"乌克兰格集含 F10.31/F36.35/F13.29/F27.25/F7.34/F15.29，不含 F16.26/F23.18/F17.26/F45.10/F48.08")
+	# 05 第 30 回合（1944-01-01）：resolve-arrivals 把端头前推到 F13.29/F27.25，宽轨 65 格。
+	state["turn"] = 30
+	state["date"] = "1944-01-01"
+	state["kind"] = "playing"
+	state["cursor"] = {"phase": Phase.REINFORCEMENT, "phasing": "soviet"}
+	var resolved := Match.apply(state, "soviet", {"type": "resolve-arrivals"}, game)
+	expect.call(resolved.ok, "05 第 30 回合苏军到达结算可执行（含铁路端头前推）")
+	if resolved.ok:
+		expect.call(state.get("railheads") == ["58.01", "62.02", "13.29", "27.25"],
+			"第 30 回合端头前推至 F13.29/F27.25")
+		expect.call(state.get("dumps", {}) is Dictionary and not _has_railhead_at(state, "10.31")
+			and not _has_railhead_at(state, "36.35")
+			and _has_railhead_at(state, "13.29") and _has_railhead_at(state, "27.25"),
+			"Railhead 标记随端头前移至 F13.29/F27.25")
+		var broad2: Dictionary = Match._rail_gauge_broad(state, game)
+		expect.call(broad2.size() == 65 and RailGauge.edge_gauge(broad2, "12.29", "13.29") == "broad"
+			and RailGauge.edge_gauge(broad2, "13.29", "14.28") == "standard"
+			and RailGauge.edge_gauge(broad2, "27.24", "27.25") == "standard"
+			and RailGauge.edge_gauge(broad2, "27.25", "28.25") == "broad"
+			and RailGauge.edge_gauge(broad2, "36.34", "36.35") == "broad",
+			"前推后宽轨 65 格：F13.29/F27.25 为端点，F36.35–F27.25 全线转苏轨")
+		var logbook: Dictionary = state.get("arrivalLog", {})
+		var row_text := ""
+		for raw_row: Variant in (logbook.get("1944-01-01:soviet", {}).get("rows", []) as Array):
+			if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "铁路端头前推":
+				row_text += str((raw_row as Dictionary).get("value", ""))
+		expect.call(row_text.contains("10.31 → F13.29") and row_text.contains("36.35 → F27.25"),
+			"到达结算日志记下两条端头前推")
+	# 07 开局同口径（F13.29/F27.25/F48.08，宽轨 65 格）。
+	var seven := Match.open("07-liberation-offensive", 20261228)
+	expect.call(seven.ok, "07 可开局（铁路端头用例）")
+	if seven.ok:
+		var seven_game: Dictionary = seven.value
+		var seven_state: Dictionary = seven_game.record.state
+		expect.call(seven_state.get("railheads") == ["13.29", "27.25", "48.08"],
+			"07 初设端头 F13.29/F27.25/F48.08")
+		var broad07: Dictionary = Match._rail_gauge_broad(seven_state, seven_game)
+		expect.call(broad07.size() == 65 and broad07.has("48.08") and broad07.has("13.29")
+			and broad07.has("27.25") and broad07.has("36.35") and not broad07.has("14.28"),
+			"07 开局宽轨 65 格与 05 第 30 回合一致")
+		var seven_soviet: Array = Match._supply_sources(seven_state, "soviet", seven_game)
+		expect.call(seven_soviet.has("36.35") and seven_soviet.has("10.31"),
+			"07 开局苏军补给源含 F36.35 与 F10.31（1944-01-26 起）")
+	# 05 轴心进入乌克兰格触发：仅在到场后第 2 回合起的 Regrouping 窗口生效，下一苏军玩家回合落地。
+	var fu_open := Match.open("05-cross-of-iron", 20261229)
+	expect.call(fu_open.ok, "05 可开局（乌克兰格触发用例）")
+	if not fu_open.ok:
+		return
+	var fu_game: Dictionary = fu_open.value
+	expect.call(_complete_setup(fu_game), "05 初设可完成（乌克兰格触发用例）")
+	var fu_state: Dictionary = fu_game.record.state
+	fu_state["kind"] = "playing"
+	fu_state["turn"] = 15
+	fu_state["date"] = "1943-11-12"
+	Match._fourth_ukrainian_turn_start(fu_state, fu_game)
+	expect.call(bool(fu_state.fourthUkrainian.get("arrived", false))
+		and int(fu_state.fourthUkrainian.get("arrivedTurn", 0)) == 15,
+		"触发用例：4 Ukr 于第 15 回合自动到场")
+	var axis_ground := ""
+	for raw_id: Variant in (fu_state.get("units", {}) as Dictionary).keys():
+		var raw_unit: Variant = (fu_state.get("units", {}) as Dictionary)[raw_id]
+		if raw_unit is Dictionary and Match._is_axis_ground_unit(raw_unit as Dictionary):
+			axis_ground = str(raw_id)
+			break
+	expect.call(not axis_ground.is_empty(), "可定位一支轴心地面单位")
+	# 到场后第 1 回合（第 16 回合）不属 Regrouping 窗口：进入乌克兰格不触发。
+	fu_state["turn"] = 16
+	Match._note_ukraine_incursion(fu_state, fu_game, [axis_ground], ["15.29"])
+	expect.call(not bool(fu_state.fourthUkrainian.get("pendingActivation", false)),
+		"到场后第 1 回合轴心进入乌克兰格不触发 4 Ukr 激活")
+	# 非乌克兰格（克里米亚 F16.26）不触发。
+	fu_state["turn"] = 17
+	Match._note_ukraine_incursion(fu_state, fu_game, [axis_ground], ["16.26"])
+	expect.call(not bool(fu_state.fourthUkrainian.get("pendingActivation", false)),
+		"轴心进入克里米亚格（F16.26）不触发")
+	# 第 17 回合（到场后第 2 回合）进入乌克兰格 F15.29：挂起，等下一苏军玩家回合。
+	Match._note_ukraine_incursion(fu_state, fu_game, [axis_ground], ["15.29"])
+	expect.call(bool(fu_state.fourthUkrainian.get("pendingActivation", false)),
+		"到场后第 2 回合轴心地面单位进入 F15.29 → 4 Ukr 待激活")
+	var log_before := (fu_state.fourthUkrainian.get("log", []) as Array).size()
+	Match._note_ukraine_incursion(fu_state, fu_game, [axis_ground], ["10.31"])
+	expect.call((fu_state.fourthUkrainian.get("log", []) as Array).size() == log_before,
+		"已挂起时不重复记触发日志")
+	var pending_view := {"scenarioId": "05-cross-of-iron", "phase": "reinforcement",
+		"actor": "soviet", "date": "1943-12-05", "turn": 17}
+	var pending_projected := SeriesProjection.project(pending_view, fu_state, fu_game)
+	var pending_module: Variant = (pending_projected.get("modules", {}) as Dictionary) \
+		.get("conditional_arrivals", {})
+	var pending_row := false
+	for raw_row: Variant in ((pending_module as Dictionary).get("rows", []) if pending_module is Dictionary else []):
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("label", "")) == "4 Ukr 待激活":
+			pending_row = true
+	expect.call(pending_row, "投影显示「4 Ukr 待激活」行")
+	# 下一苏军玩家回合开始（cursor 停在苏军 AIRCRAFT_REFIT 起点）：转进攻姿态并落「任何激活回合」块。
+	var hq_hex := _fu_hq_hex(fu_state)
+	var hq_before := int(_fu_ground(fu_state).get(hq_hex, 0))
+	var sp_before := int(_dump_tokens(fu_state, Board.dump_id("soviet", hq_hex)))
+	fu_state["cursor"] = {"phase": Phase.AIRCRAFT_REFIT, "phasing": "soviet"}
+	var began := Match._fourth_ukrainian_begin_turn(fu_state, fu_game)
+	expect.call(began.ok, "苏军玩家回合开始可落地待激活")
+	expect.call(str(fu_state.fourthUkrainian.get("posture", "")) == "offensive"
+		and not bool(fu_state.fourthUkrainian.get("pendingActivation", false))
+		and int(fu_state.fourthUkrainian.get("activations", 0)) == 1
+		and int(fu_state.fourthUkrainian.get("activationTurn", 0)) == 17,
+		"乌克兰格触发把 4 Ukr 转 Offensive（第 17 回合，激活计数 1）")
+	expect.call(int(_fu_ground(fu_state).get(hq_hex, 0)) == hq_before + 3
+		and int(_dump_tokens(fu_state, Board.dump_id("soviet", hq_hex))) == sp_before + 12,
+		"自动激活把 3 枚拆分单位与 3 SP 落到 4 Ukr HQ 格 F%s" % hq_hex)
+	expect.call(_fu_regrouping_planes(fu_state) == 0, "进攻姿态清掉 4 Ukr 飞机 regroup 标记")
+	# 非苏军玩家回合起点（轴心起点）不落地。
+	fu_state.fourthUkrainian["pendingActivation"] = true
+	fu_state["cursor"] = {"phase": Phase.AIRCRAFT_REFIT, "phasing": "axis"}
+	var axis_begin := Match._fourth_ukrainian_begin_turn(fu_state, fu_game)
+	expect.call(axis_begin.ok and bool(fu_state.fourthUkrainian.get("pendingActivation", false)),
+		"轴心玩家回合起点不消费待激活")
+	fu_state["cursor"] = {"phase": Phase.AIRCRAFT_REFIT, "phasing": "soviet"}
+	fu_state["turn"] = 18
+	fu_state.fourthUkrainian["pendingActivation"] = true
+	var again := Match._fourth_ukrainian_begin_turn(fu_state, fu_game)
+	expect.call(again.ok and str(fu_state.fourthUkrainian.get("posture", "")) == "offensive"
+		and int(fu_state.fourthUkrainian.get("activations", 0)) == 2,
+		"下个苏军回合再次触发可再激活（激活计数 2）")
+	# 玩家回合结束：4 Ukr 由 Offensive 回到 Regrouping（只在苏军玩家回合结束时复位）。
+	Match._fourth_ukrainian_end_player_turn(fu_state, fu_game, "axis")
+	expect.call(str(fu_state.fourthUkrainian.get("posture", "")) == "offensive",
+		"轴心方收口不把 4 Ukr 从 Offensive 复位")
+	Match._fourth_ukrainian_end_player_turn(fu_state, fu_game, "soviet")
+	expect.call(str(fu_state.fourthUkrainian.get("posture", "")) == "regrouping"
+		and _fu_regrouping_planes(fu_state) == 4,
+		"苏军玩家回合结束 4 Ukr 回到 Regrouping（飞机重新带 regroup 标记）")
+	Match._fourth_ukrainian_end_player_turn(fu_state, fu_game, "soviet")
+	expect.call(str(fu_state.fourthUkrainian.get("posture", "")) == "regrouping",
+		"回合结束复位幂等")
+	# 真实入口：回合终点先手窗口占位 cursor、choose-opening-first 选苏/轴先手、轴心清阶段交棒。
+	var flow: Dictionary = fu_state.duplicate(true)
+	flow["kind"] = "playing"
+	flow["turn"] = 17
+	flow["date"] = "1943-12-05"
+	flow["outcome"] = ""
+	flow["ice"] = {"turn": 17, "frozen": false, "streak": 0, "changeNextTurn": false}
+	flow.fourthUkrainian["pendingActivation"] = true
+	flow.fourthUkrainian["posture"] = "regrouping"
+	flow.fourthUkrainian["activations"] = 0
+	flow["cursor"] = {"first": "soviet", "phasing": "axis", "phase": Phase.CLEANUP}
+	var ended := Match.apply(flow, "axis", {"type": "complete-phase"}, fu_game)
+	expect.call(ended.ok and str(flow.get("kind", "")) == "opening-first"
+		and str(flow.get("firstChooser", "")) in ["axis", "soviet"]
+		and str(flow.cursor.get("phase", "")) == Phase.AIRCRAFT_REFIT
+		and str(flow.cursor.get("phasing", "")) == "soviet"
+		and bool(flow.fourthUkrainian.get("pendingActivation", false))
+		and str(flow.fourthUkrainian.get("posture", "")) == "regrouping"
+		and int(flow.fourthUkrainian.get("activations", 0)) == 0,
+		"回合终点 opening-first 占位 cursor 不提前落地 4 Ukr 待激活")
+	var chooser := str(flow.get("firstChooser", ""))
+	var pick_soviet := "second" if chooser == "axis" else "first"
+	var pick_axis := "first" if chooser == "axis" else "second"
+	var hq2 := _fu_hq_hex(flow)
+	var hq2_before := int(_fu_ground(flow).get(hq2, 0))
+	var sp2_before := int(_dump_tokens(flow, Board.dump_id("soviet", hq2)))
+	var chosen_s := Match.apply(flow, chooser, {"type": "choose-opening-first", "choice": pick_soviet}, fu_game)
+	expect.call(chosen_s.ok, "choose-opening-first 选苏军先手可执行")
+	if chosen_s.ok:
+		var chosen_state: Dictionary = chosen_s.value
+		expect.call(str(chosen_state.get("kind", "")) == "playing"
+			and str(chosen_state.cursor.get("phasing", "")) == "soviet"
+			and str(chosen_state.cursor.get("phase", "")) == Phase.AIRCRAFT_REFIT
+			and str(chosen_state.fourthUkrainian.get("posture", "")) == "offensive"
+			and not bool(chosen_state.fourthUkrainian.get("pendingActivation", false))
+			and int(chosen_state.fourthUkrainian.get("activations", 0)) == 1
+			and int(chosen_state.fourthUkrainian.get("activationTurn", 0)) == int(chosen_state.get("turn", 0)),
+			"choose-opening-first 选苏军先手：待激活在苏军回合起点落地转 Offensive")
+		expect.call(int(_fu_ground(chosen_state).get(hq2, 0)) == hq2_before + 3
+			and int(_dump_tokens(chosen_state, Board.dump_id("soviet", hq2))) == sp2_before + 12,
+			"真实入口落地 3 枚拆分单位与 3 SP 到 4 Ukr HQ 格 F%s" % hq2)
+	var picked_a := Match.apply(flow, chooser, {"type": "choose-opening-first", "choice": pick_axis}, fu_game)
+	expect.call(picked_a.ok, "choose-opening-first 选轴心先手可执行")
+	if picked_a.ok:
+		var axis_state: Dictionary = picked_a.value
+		expect.call(str(axis_state.get("kind", "")) == "playing"
+			and str(axis_state.cursor.get("phasing", "")) == "axis"
+			and bool(axis_state.fourthUkrainian.get("pendingActivation", false))
+			and str(axis_state.fourthUkrainian.get("posture", "")) == "regrouping"
+			and int(axis_state.fourthUkrainian.get("activations", 0)) == 0,
+			"轴心选先手：苏军回合未开始，待激活保留不落地")
+		axis_state["cursor"] = {"first": "axis", "phasing": "axis", "phase": Phase.CLEANUP}
+		var handoff := Match.apply(axis_state, "axis", {"type": "complete-phase"}, fu_game)
+		expect.call(handoff.ok and str(axis_state.cursor.get("phase", "")) == Phase.AIRCRAFT_REFIT
+			and str(axis_state.cursor.get("phasing", "")) == "soviet"
+			and str(axis_state.fourthUkrainian.get("posture", "")) == "offensive"
+			and not bool(axis_state.fourthUkrainian.get("pendingActivation", false))
+			and int(axis_state.fourthUkrainian.get("activations", 0)) == 1
+			and int(axis_state.fourthUkrainian.get("activationTurn", 0)) == int(axis_state.get("turn", 0)),
+			"轴心先手清理交棒苏军：待激活落地 Offensive 且不被轴心收口复位")
+	# 原子性：落地失败（无在场 HQ）不改原状态，待激活保留可重试。
+	var fail_state: Dictionary = flow.duplicate(true)
+	fail_state["kind"] = "playing"
+	fail_state["cursor"] = {"first": "soviet", "phasing": "soviet", "phase": Phase.AIRCRAFT_REFIT}
+	fail_state.fourthUkrainian["hqs"] = []
+	fail_state.fourthUkrainian["pendingActivation"] = true
+	fail_state.fourthUkrainian["posture"] = "regrouping"
+	fail_state.fourthUkrainian["activations"] = 0
+	var fail_before := _fu_ground_total(fail_state)
+	var failed := Match._fourth_ukrainian_begin_turn(fail_state, fu_game)
+	expect.call(not failed.ok
+		and bool(fail_state.fourthUkrainian.get("pendingActivation", false))
+		and str(fail_state.fourthUkrainian.get("posture", "")) == "regrouping"
+		and int(fail_state.fourthUkrainian.get("activations", 0)) == 0
+		and _fu_ground_total(fail_state) == fail_before,
+		"自动激活落地失败不半写：待激活保留、原状态不变")
+	# 真实动作：轴心地面单位 move-ground 进入乌克兰格 → 挂起待激活。
+	var move_state: Dictionary = fu_state.duplicate(true)
+	move_state["kind"] = "playing"
+	move_state["outcome"] = ""
+	move_state["cursor"] = {"first": "axis", "phasing": "axis", "phase": Phase.MOVEMENT}
+	move_state["spent"] = {}
+	move_state["attacked"] = {}
+	move_state["pending"] = {}
+	move_state.fourthUkrainian["pendingActivation"] = false
+	move_state.fourthUkrainian["posture"] = "regrouping"
+	var mover_id := ""
+	for uid: Variant in (move_state.units as Dictionary).keys():
+		var u: Dictionary = move_state.units[uid]
+		if str(u.get("ref", "")) == "Rum 9 Cav Div" and Match._is_axis_ground_unit(u):
+			mover_id = str(uid)
+			break
+	expect.call(mover_id != "", "可定位可移动的轴心地面单位 Rum 9 Cav Div")
+	if mover_id != "":
+		var occupied := {}
+		for raw_u: Variant in (move_state.units as Dictionary).values():
+			if raw_u is Dictionary:
+				occupied[str((raw_u as Dictionary).get("hex", ""))] = true
+		var m_src := ""
+		var m_dst := ""
+		for raw_hex: Variant in Regions.ukraine_hexes(fu_game.map).keys():
+			var h := str(raw_hex)
+			if occupied.has(h):
+				continue
+			var clear := true
+			for raw_n: Variant in MapData.neighbors_at(fu_game.map, h):
+				if occupied.has(str(raw_n)):
+					clear = false
+					break
+			if not clear:
+				continue
+			for raw_n2: Variant in MapData.neighbors_at(fu_game.map, h):
+				var nh := str(raw_n2)
+				if not Regions.is_ukraine_hex(fu_game.map, nh) or occupied.has(nh):
+					continue
+				var clear2 := true
+				for raw_n3: Variant in MapData.neighbors_at(fu_game.map, nh):
+					if occupied.has(str(raw_n3)):
+						clear2 = false
+						break
+				if clear2:
+					m_src = nh
+					m_dst = h
+					break
+			if m_dst != "":
+				break
+		expect.call(m_src != "" and m_dst != "", "可找到远离单位的相邻乌克兰格对")
+		if m_src != "" and m_dst != "":
+			move_state.units[mover_id]["hex"] = m_src
+			move_state.units[mover_id]["location"] = {"kind": "hex", "hex": m_src}
+			var moved := Match.apply(move_state, "axis",
+				{"type": "move-ground", "unitId": mover_id, "target": m_dst}, fu_game)
+			expect.call(moved.ok and str(move_state.units[mover_id].get("hex", "")) == m_dst
+				and bool(move_state.fourthUkrainian.get("pendingActivation", false)),
+				"真实 move-ground 进入乌克兰格 F%s → 4 Ukr 待激活" % m_dst)
+
+
+static func _has_railhead_at(state: Dictionary, hex: String) -> bool:
+	for raw_marker: Variant in (state.get("markers", []) as Array):
+		if raw_marker is Dictionary \
+				and str((raw_marker as Dictionary).get("ref", "")) == Match.RAILHEAD_MARKER_REF \
+				and MapData.normalize_hex(str((raw_marker as Dictionary).get("hex", ""))) == hex:
+			return true
+	return false
 
 
 ## 克里米亚 §1.6（1943–44）护航航线：Constanta 盒键归一、端点/阶段/模式/ZOC/撤离前置门禁、
