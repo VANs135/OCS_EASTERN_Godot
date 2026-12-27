@@ -33,7 +33,7 @@ static func run(ctx: Dictionary) -> void:
 				"%s 可查，未接会话时拒绝启动" % entry.scenarioId)
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7 \
-		and by_work.get("crimea", 0) == 7 and locked == 4, "其余三作登记全部数据包，4 项锁定只可查看")
+		and by_work.get("crimea", 0) == 7 and locked == 2, "其余三作登记全部数据包，2 项锁定只可查看")
 
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
@@ -47,17 +47,23 @@ static func run(ctx: Dictionary) -> void:
 			"%s 作品层登记共享对局入口" % work_id)
 	for scenario_id: String in ["01-red-army-resurgent", "02-liberation-offensive", "03-vitebsk-winter-siege", "04-festung-kovel",
 			"07-fighting-retreat", "05-partisan-army", "03-eviction-notice", "01-rite-of-passage",
-			"02-tiger-by-the-tail"]:
+			"02-tiger-by-the-tail", "05-cross-of-iron", "07-liberation-offensive"]:
 		var playable := WorksCatalog.scenario(scenario_id)
 		expect.call(playable.get("status") == "playable"
 			and playable.get("scene") == "res://scripts/view/series_match.tscn"
 			and ResourceLoader.exists(str(playable.get("scene", "")))
 			and OpeningRequest.validate(OpeningRequest.make(playable)).ok,
 			"%s 从目录进入共享对局场景可玩" % scenario_id)
-	for scenario_id: String in ["05-cross-of-iron", "06-sword-of-damocles", "07-liberation-offensive"]:
+	for scenario_id: String in ["06-sword-of-damocles"]:
 		expect.call(WorksCatalog.scenario(scenario_id).get("status") == "locked"
 			and WorksCatalog.scenario(scenario_id).get("note", "").contains("待接"),
 			"克里米亚 %s 保持锁定" % scenario_id)
+	expect.call(WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("护航")
+		and WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("未接线"),
+		"克里米亚 05 目录备注标注护航航线与未接线项")
+	expect.call(WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("护航")
+		and WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("撤离 RE"),
+		"克里米亚 07 目录备注标注护航航线与撤离 RE 分档")
 	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("终局"),
 		"TFB 05 目录备注标注全阶段与终局")
 	expect.call(WorksCatalog.scenario("04-festung-kovel").get("note", "").contains("图外空军基地")

@@ -39,6 +39,7 @@ const Naval := preload("res://works/crimea/rules/naval.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
 const Restricted := preload("res://works/crimea/rules/restricted.gd")
 const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
+const Convoy := preload("res://works/crimea/rules/convoy.gd")
 const RandomEvents := preload("res://works/crimea/rules/random_events.gd")
 const RailActions := preload("res://scripts/rules/series/actions/rail_actions.gd")
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
@@ -119,6 +120,7 @@ static func open(scenario_id: String, seed: int, series_options: Dictionary = {}
 		state["railhead"] = {"hex": MapData.normalize_hex(str((railhead as Dictionary).get("at", ""))),
 			"side": str((railhead as Dictionary).get("side", ""))}
 	state["kerchLedger"] = Kerch.empty_ledger(int(state.get("turn", 1)))
+	state["convoyLedger"] = {"turn": int(state.get("turn", 1)), "usage": {}}
 	state["optionalReinforcementSets"] = int(state.get("optionalReinforcementSets", 0))
 	state["optionalChosen"] = {"axis": [], "soviet": []}
 	state["optionalSerial"] = int(state.get("optionalSerial", 0))
@@ -205,6 +207,11 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		return _ferry_move(state, side, action, game)
 	if action.type == "odessa-sealift":
 		return _odessa_sealift(state, side, action, game)
+	if action.type == "convoy-sail":
+		var convoy_refusal := _restricted_move_refusal(state, game, str(action.get("unitId", "")))
+		if not convoy_refusal.is_empty():
+			return convoy_refusal
+		return _convoy_sail(state, side, action, game)
 	if phase == Phase.SUPPLY:
 		return _apply_supply(state, side, action, game)
 	if action.type == "choose-optional-reinforcement":
@@ -3789,6 +3796,291 @@ static func _ferry_blocked(state: Dictionary, game: Dictionary, side: String, he
 		if neighbors.has(unit_hex):
 			enemy_adjacent = true
 	return enemy_adjacent and not friendly_negates
+
+
+## ── §1.6（1943–44）：轴心护航航线 —— 塞瓦斯托波尔港 F10.04 ↔ Constanta Box ─────────────
+## 原文：经 F1.02 连接塞瓦斯托波尔与康斯坦察盒，仅轴心；容量每向 2 RE；仅轴心移动阶段；
+## 单位须移动模式、在端点开始且整阶段停移；塞瓦斯托波尔处于未抵消敌方 ZOC 则停运
+## （被抵消仍运作）；苏军地面单位进入 F10.04 相邻格前不得把地面单位从塞瓦斯托波尔撤往
+## 康斯坦察。判定在 rules/convoy.gd::sail，本段只做端点校验、落盘与台账记账。
+const CONVOY_TERMINUS := "10.04"
+const CONVOY_BOX := "constanta"
+const CONVOY_CAP := 2.0
+const CONVOY_NON_GROUND_KINDS := ["naval", "landingCraft", "dukw", "lst", "aircraft", "plane"]
+
+
+static func _convoy_ledger(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get("convoyLedger", null)
+	if raw is Dictionary and (raw as Dictionary).has("turn") and (raw as Dictionary).get("usage") is Dictionary:
+		return raw
+	return {"turn": 0, "usage": {}}
+
+
+## 投影/UI 与运行层共用：本回合每向已用 RE 与上限（换回合自动归零）。
+static func convoy_status(state: Dictionary) -> Dictionary:
+	var turn := int(state.get("turn", 1))
+	var ledger := _convoy_ledger(state)
+	var usage: Dictionary = {}
+	if int(ledger.get("turn", 0)) == turn and ledger.get("usage") is Dictionary:
+		usage = ledger["usage"]
+	return {"turn": turn, "cap": CONVOY_CAP,
+		"usedOut": float(usage.get("out-of-crimea", 0.0)),
+		"usedIn": float(usage.get("into-crimea", 0.0))}
+
+
+static func _is_convoy_ground(unit: Dictionary) -> bool:
+	if str(unit.get("carriedBy", "")) != "":
+		return false
+	if str(unit.get("navalKind", "")) != "" or str(unit.get("kind", "")) in CONVOY_NON_GROUND_KINDS:
+		return false
+	return true
+
+
+## §1.6：苏军地面单位（非空军/舰船）进入 F10.04 相邻格——解除出向地面单位限制的唯一条件。
+static func _soviet_ground_adjacent(state: Dictionary, game: Dictionary, hex: String) -> bool:
+	var zone: Array = []
+	for raw: Variant in MapData.neighbors_at(game.map, hex):
+		zone.append(MapData.normalize_hex(str(raw)))
+	for raw: Variant in (state.get("units", {}) as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != "soviet" or not _is_convoy_ground(unit):
+			continue
+		if zone.has(MapData.normalize_hex(str(unit.get("hex", "")))):
+			return true
+	return false
+
+
+## §1.6 路线当前状态：非停运原因（空串=可运作）。
+static func convoy_block_reason(state: Dictionary, game: Dictionary) -> String:
+	if Ports.era_of(str(state.get("date", ""))) != "1943-44":
+		return "仅 1943–44 年生效"
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	if str(control.get(CONVOY_TERMINUS, "")) != "axis":
+		return "塞瓦斯托波尔不在轴心控制下"
+	if _port_enemy_zoc(state, game, CONVOY_TERMINUS, "axis") \
+			and not _port_zoc_negated(state, game, CONVOY_TERMINUS, "axis"):
+		return "塞瓦斯托波尔处于未抵消敌方 ZOC"
+	return ""
+
+
+static func _convoy_unit_re(game: Dictionary, unit_id: String, piece: Dictionary) -> float:
+	return NavalActions._unit_re(_supply_unit(game, unit_id, piece))
+
+
+## §1.6 端点处可发运的补给点（出向=10.04 格堆，入向=Constanta 盒堆），供投影列按钮。
+static func convoy_supply_tokens(state: Dictionary, direction: String) -> int:
+	var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+	var key := Board.dump_id_off_map("axis", CONVOY_BOX) if direction == "into-crimea" \
+		else Board.dump_id("axis", CONVOY_TERMINUS)
+	var row: Variant = dumps.get(key, null)
+	return int((row as Dictionary).get("tokens", 0)) if row is Dictionary else 0
+
+
+## §1.6 可运载清单（供投影/UI 列按钮）：出向=F10.04 内 Move 面且本阶段未动的轴心地面单位；
+## 入向=Constanta 盒内轴心地面单位（本阶段刚出向入盒的件须等下一阶段，§1.6 耗整阶段）。
+## 能否真正发运仍由 _convoy_sail → Convoy.sail 判定。
+static func convoy_candidates(state: Dictionary, game: Dictionary, direction: String) -> Array:
+	var out: Array = []
+	var phase_key := "%s|%s|%s" % [str(state.get("turn", 1)),
+		str((state.get("cursor", {}) as Dictionary).get("phase", "movement")), "axis"]
+	## 本阶段经由护航出向入盒的件带 navalMovedPhase=本阶段键，不得再作入向候选。
+	if direction == "out-of-crimea":
+		var spent: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+		var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+		for raw_id: Variant in units:
+			var raw: Variant = units[raw_id]
+			if not raw is Dictionary:
+				continue
+			var unit: Dictionary = raw
+			if str(unit.get("side", "")) != "axis" or not _is_convoy_ground(unit):
+				continue
+			if MapData.normalize_hex(str(unit.get("hex", ""))) != CONVOY_TERMINUS:
+				continue
+			if str(unit.get("mode", "combat")) != "move" or spent.has(str(raw_id)) \
+					or str(unit.get("navalMovedPhase", "")) == phase_key:
+				continue
+			var re := _convoy_unit_re(game, str(raw_id), unit)
+			if re <= 0.0:
+				continue
+			out.append({"id": str(raw_id), "ref": str(unit.get("ref", unit.get("name", raw_id))), "re": re})
+		return out
+	var off_map: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	var pieces: Array = off_map.get(CONVOY_BOX, []) if off_map.get(CONVOY_BOX, []) is Array else []
+	for raw_piece: Variant in pieces:
+		if not raw_piece is Dictionary:
+			continue
+		var piece: Dictionary = raw_piece
+		if str(piece.get("side", "")) != "axis" or not _is_convoy_ground(piece):
+			continue
+		if str(piece.get("mode", "move")) != "move":
+			continue
+		if str(piece.get("navalMovedPhase", "")) == phase_key:
+			continue
+		var uid := str(piece.get("id", ""))
+		if uid.is_empty():
+			continue
+		var re := _convoy_unit_re(game, uid, piece)
+		if re <= 0.0:
+			continue
+		out.append({"id": uid, "ref": str(piece.get("ref", piece.get("name", uid))), "re": re})
+	return out
+
+
+static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, game: Dictionary) -> Dictionary:
+	if side != "axis":
+		return Result.failure("crimea:convoy-side", "护航航线仅对轴心国开放")
+	var cursor: Dictionary = state.get("cursor", {}) if state.get("cursor") is Dictionary else {}
+	var phase := str(cursor.get("phase", ""))
+	if phase != Phase.MOVEMENT:
+		return Result.failure("crimea:convoy-phase", "护航航线只能在轴心移动阶段使用")
+	var direction := str(action.get("direction", "out-of-crimea"))
+	if direction not in ["out-of-crimea", "into-crimea"]:
+		return Result.failure("crimea:convoy-direction", "护航方向无效")
+	var kind := str(action.get("kind", "unit"))
+	if kind not in ["unit", "supply"]:
+		return Result.failure("crimea:convoy-kind", "护航货载只支持单位或补给点")
+	var turn := int(state.get("turn", 1))
+	var phase_key := "%s|%s|%s" % [str(turn), phase, side]
+	var control: Dictionary = state.get("control", {}) if state.get("control") is Dictionary else {}
+	var facts := {
+		"direction": direction, "turn": turn, "side": side, "phase": phase,
+		"era": Ports.era_of(str(state.get("date", ""))), "operation": "transport",
+		"sevastopolControl": str(control.get(CONVOY_TERMINUS, "")),
+		"sevastopolEnemyZoc": _port_enemy_zoc(state, game, CONVOY_TERMINUS, side),
+		"sevastopolZocNegated": _port_zoc_negated(state, game, CONVOY_TERMINUS, side),
+		"sovietAdjacentSevastopol": _soviet_ground_adjacent(state, game, CONVOY_TERMINUS),
+	}
+	var ledger: Dictionary = _convoy_ledger(state).duplicate(true)
+	if kind == "supply":
+		var tokens := int(action.get("tokens", 0))
+		if tokens <= 0:
+			return Result.failure("crimea:convoy-cargo", "护航运送的补给点须为正整数 T")
+		var dumps: Dictionary = state.get("dumps", {}) if state.get("dumps") is Dictionary else {}
+		var from_key := Board.dump_id_off_map(side, CONVOY_BOX) if direction == "into-crimea" \
+			else Board.dump_id(side, CONVOY_TERMINUS)
+		var from_row: Dictionary = dumps.get(from_key, {}) if dumps.get(from_key) is Dictionary else {}
+		if int(from_row.get("tokens", 0)) < tokens:
+			return Result.failure("crimea:convoy-cargo", "%s 处补给点不足 %dT" % [
+				"Constanta Box" if direction == "into-crimea" else ("F" + CONVOY_TERMINUS), tokens])
+		facts["kind"] = "supply"
+		facts["tokens"] = tokens
+		facts["fromTerminusAtPhaseStart"] = true
+		var planned_supply := Convoy.sail(facts, ledger)
+		if not planned_supply.ok:
+			return planned_supply
+		var dumps_out: Dictionary = dumps.duplicate(true)
+		var left := int(from_row.get("tokens", 0)) - tokens
+		if left <= 0:
+			dumps_out.erase(from_key)
+		else:
+			var kept: Dictionary = from_row.duplicate(true)
+			kept["tokens"] = left
+			dumps_out[from_key] = kept
+		state["dumps"] = dumps_out
+		state["convoyLedger"] = planned_supply.value.ledger
+		var dest := {"kind": "box", "box": CONVOY_BOX} if direction == "out-of-crimea" \
+			else {"kind": "hex", "hex": CONVOY_TERMINUS}
+		_place_supply_tokens(state, side, dest, tokens)
+		return Result.success({"direction": direction, "kind": "supply", "tokens": tokens,
+			"ledger": state["convoyLedger"], "stopMovement": true})
+	## 单位：出向取 F10.04 上盘面件，入向取 Constanta 盒内件。
+	var unit_id := str(action.get("unitId", ""))
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var off_map: Dictionary = state.get("offMap", {}) if state.get("offMap") is Dictionary else {}
+	var box_pieces: Array = off_map.get(CONVOY_BOX, []) if off_map.get(CONVOY_BOX, []) is Array else []
+	var piece: Dictionary = {}
+	var box_index := -1
+	if direction == "out-of-crimea":
+		var raw_unit: Variant = units.get(unit_id, null)
+		if not raw_unit is Dictionary:
+			return Result.failure("crimea:convoy-unit",
+				"请选择塞瓦斯托波尔港 F%s 内的轴心地面单位" % CONVOY_TERMINUS)
+		piece = raw_unit
+		if str(piece.get("side", "")) != side:
+			return Result.failure("crimea:convoy-unit", "只能经护航航线运送轴心地面单位")
+		if not _is_convoy_ground(piece):
+			return Result.failure("crimea:convoy-unit", "护航航线只运送地面单位")
+		if MapData.normalize_hex(str(piece.get("hex", ""))) != CONVOY_TERMINUS:
+			return Result.failure("crimea:convoy-terminus",
+				"护航出向单位须位于塞瓦斯托波尔港 F%s" % CONVOY_TERMINUS)
+		var spent: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+		if spent.has(unit_id) or str(piece.get("navalMovedPhase", "")) == phase_key:
+			return Result.failure("crimea:convoy-moved", "单位须在阶段开始时位于端点且本阶段未移动")
+		facts["fromTerminusAtPhaseStart"] = true
+		facts["mode"] = str(piece.get("mode", "combat"))
+		facts["re"] = _convoy_unit_re(game, unit_id, piece)
+	else:
+		for index in box_pieces.size():
+			var raw_piece: Variant = box_pieces[index]
+			if raw_piece is Dictionary and str((raw_piece as Dictionary).get("id", "")) == unit_id:
+				piece = raw_piece
+				box_index = index
+				break
+		if piece.is_empty():
+			return Result.failure("crimea:convoy-unit", "Constanta Box 内没有该单位")
+		if str(piece.get("side", "")) != side:
+			return Result.failure("crimea:convoy-unit", "只能经护航航线运送轴心地面单位")
+		if not _is_convoy_ground(piece):
+			return Result.failure("crimea:convoy-unit", "护航航线只运送地面单位")
+		if str(piece.get("navalMovedPhase", "")) == phase_key:
+			return Result.failure("crimea:convoy-moved", "单位须在阶段开始时位于端点且本阶段未移动")
+		facts["fromTerminusAtPhaseStart"] = true
+		facts["mode"] = str(piece.get("mode", "move"))
+		facts["re"] = _convoy_unit_re(game, unit_id, piece)
+	facts["kind"] = "unit"
+	var planned := Convoy.sail(facts, ledger)
+	if not planned.ok:
+		return planned
+	## 校验全部通过后才落盘，失败不留半截状态。
+	state["convoyLedger"] = planned.value.ledger
+	if not cursor.has("turn"):
+		cursor["turn"] = turn
+	var ground := GroundActivity.activity_snapshot(state)
+	ground.spent[unit_id] = 1.0
+	state["groundActivity"] = ground
+	if direction == "out-of-crimea":
+		var boxed: Dictionary = piece.duplicate(true)
+		boxed.erase("hex")
+		boxed["location"] = {"kind": "box", "id": CONVOY_BOX}
+		boxed["convoyed"] = true
+		boxed["convoyedTurn"] = turn
+		boxed["navalMovedPhase"] = phase_key
+		units.erase(unit_id)
+		state["units"] = units
+		_append_offmap_piece(state, CONVOY_BOX, boxed)
+		var spent_map: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+		if spent_map.has(unit_id):
+			var spent_clean: Dictionary = spent_map.duplicate(true)
+			spent_clean.erase(unit_id)
+			state["spent"] = spent_clean
+		return Result.success({"direction": direction, "kind": "unit", "unitId": unit_id,
+			"re": float(facts.get("re", 0.0)), "box": CONVOY_BOX,
+			"ledger": state["convoyLedger"], "stopMovement": true})
+	var remaining: Array = box_pieces.duplicate()
+	remaining.remove_at(box_index)
+	var offmap_out: Dictionary = off_map.duplicate(true)
+	offmap_out[CONVOY_BOX] = remaining
+	state["offMap"] = offmap_out
+	var landed: Dictionary = piece.duplicate(true)
+	landed.erase("convoyed")
+	landed.erase("convoyedTurn")
+	landed["hex"] = CONVOY_TERMINUS
+	landed["location"] = {"kind": "hex", "hex": CONVOY_TERMINUS}
+	var profile := _unit_profile(game, landed)
+	var unit: Dictionary = _with_naval_fields(Counter.ground(landed, profile), profile)
+	unit = _supply_unit(game, unit_id, unit)
+	units[unit_id] = unit
+	state["units"] = units
+	_claim_detrainable(state, game, unit, CONVOY_TERMINUS)
+	var spent_out: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+	var spent_next: Dictionary = spent_out.duplicate(true)
+	spent_next[unit_id] = true
+	state["spent"] = spent_next
+	return Result.success({"direction": direction, "kind": "unit", "unitId": unit_id,
+		"re": float(facts.get("re", 0.0)), "hex": CONVOY_TERMINUS,
+		"ledger": state["convoyLedger"], "stopMovement": true})
 
 
 ## 剧本 03 专规：F34.09 及其以东（含 Taman）为苏军轨距，以西为轴心标准轨。

@@ -7,8 +7,10 @@ const Manifest := preload("res://scripts/rules/series/contracts/manifest.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const ROOT := "res://works/crimea/"
 const SIDES := ["axis", "soviet"]
+## 印刷盒名与剧本数据里的异体写法（Romania / Constantza / Constanta）统一归一为三个盒 id。
 const BOX_IDS := {"Novorossiysk Box": "novorossiysk", "Odessa Holding Box": "odessa",
-	"Odessa Box": "odessa", "Constanta Box": "constanta"}
+	"Odessa Box": "odessa", "Constanta Box": "constanta", "Constanta": "constanta",
+	"Constantza": "constanta", "Romania": "constanta"}
 
 
 static func load_catalog() -> Dictionary:

@@ -44,6 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	_chain_cases(expect)
 	_naval_l3_cases(expect)
 	_fourth_ukrainian_cases(expect)
+	_convoy_cases(expect)
 
 
 static func _runtime_cases(expect: Callable) -> void:
@@ -1227,3 +1228,306 @@ static func _fu_hq_hex(state: Dictionary) -> String:
 		if not hex.is_empty() and (found.is_empty() or hex < found):
 			found = hex
 	return found
+
+
+## 克里米亚 §1.6（1943–44）护航航线：Constanta 盒键归一、端点/阶段/模式/ZOC/撤离前置门禁、
+## 每向 2 RE 容量、单位与 SP 双向转运、撤离 RE 计入 07 胜负分档、投影状态与按钮。
+static func _convoy_cases(expect: Callable) -> void:
+	for scenario: String in ["07-liberation-offensive", "05-cross-of-iron"]:
+		var probe := Match.open(scenario, 41)
+		expect.call(probe.ok, "%s 护航盒键用例可开局" % scenario)
+		if not probe.ok:
+			continue
+		var probe_state: Dictionary = probe.value.record.state
+		var off_map: Dictionary = probe_state.get("offMap", {})
+		expect.call(off_map.has("constanta") and not off_map.has("romania") and not off_map.has("constantza"),
+			"%s Constanta 盒键归一到 constanta（无 romania/constantza 异体键）" % scenario)
+		expect.call(int((probe_state.get("convoyLedger", {}) as Dictionary).get("turn", 0))
+			== int(probe_state.get("turn", 1)), "%s 开局初始化护航台账" % scenario)
+	var seven := Match.open("07-liberation-offensive", 43)
+	expect.call(seven.ok, "07 护航航线用例可开局")
+	if not seven.ok:
+		return
+	var game: Dictionary = seven.value
+	_complete_setup(game)
+	var state: Dictionary = game.record.state
+	expect.call(str(state.get("kind", "")) == "playing", "07 护航用例完成初设进入对局")
+	var sec_bn := _axis_unit_at(state, "10.04", "Ge 755 Sec Bn")
+	var constr := _axis_unit_at(state, "10.04", "Ge KM Sevastopol Constr Rgt")
+	var fortress := _axis_unit_at(state, "10.04", "Ge Sevastopol Fortress Bde")
+	expect.call(sec_bn != "" and constr != "" and fortress != "",
+		"07 F10.04 内有 755 Sec Bn / KM Constr Rgt / Fortress Bde")
+	if sec_bn.is_empty() or constr.is_empty() or fortress.is_empty():
+		return
+	state["kind"] = "playing"
+	state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "soviet", "first": "soviet"}
+	var side_denied := Match.apply(state, "soviet",
+		{"type": "convoy-sail", "direction": "into-crimea", "unitId": sec_bn}, game)
+	expect.call(not side_denied.ok and str(side_denied.get("errorCode", "")) == "crimea:convoy-side",
+		"苏军不得使用仅轴心生效的护航航线")
+	state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	state.units[sec_bn]["mode"] = "move"
+	state.units[sec_bn]["moveMode"] = true
+	## 苏军地面单位尚未进入 F10.04 相邻格前，不得用出向撤出地面单位（SP 不受限，见 05 段）。
+	var early := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": sec_bn}, game)
+	expect.call(not early.ok and str(early.get("errorCode", "")) == "crimea:convoy-evacuation",
+		"无苏军邻接 F10.04 时护航出向拒运地面单位")
+	expect.call((state.offMap.constanta as Array).is_empty() and state.units.has(sec_bn),
+		"被拒的护航出向不改动盘面与 Constanta 盒")
+	## 须 Move 面：constr 仍是 Combat 面。
+	var combat_face := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": constr}, game)
+	expect.call(not combat_face.ok and str(combat_face.get("errorCode", "")) == "crimea:convoy-context",
+		"Combat 面单位不得走护航航线")
+	## 非移动阶段拒绝。
+	state["cursor"] = {"phase": Phase.COMBAT, "phasing": "axis", "first": "axis"}
+	var wrong_phase := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": sec_bn}, game)
+	expect.call(not wrong_phase.ok and str(wrong_phase.get("errorCode", "")) == "crimea:convoy-phase",
+		"非移动阶段不得使用护航航线")
+	state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	## 苏军地面战斗单位进入 F10.04 邻格（9.04）→ 解除出向限制；同格仍有轴心战斗单位抵消 ZOC，路线照常运作。
+	var soviet_mover := ""
+	for raw_id: Variant in state.units:
+		var mover_row: Dictionary = state.units[raw_id]
+		if str(mover_row.get("side", "")) == "soviet" and Match._is_ground_combat(mover_row) \
+				and str(mover_row.get("hex", "")) != "10.04":
+			soviet_mover = str(raw_id)
+			break
+	expect.call(soviet_mover != "", "07 初设有苏军地面战斗单位可移到 F10.04 邻格")
+	if soviet_mover.is_empty():
+		return
+	state.units[soviet_mover]["hex"] = "9.04"
+	expect.call(Match._soviet_ground_adjacent(state, game, "10.04"), "苏军地面单位进入 9.04 即认定邻接 F10.04")
+	expect.call(Match._port_enemy_zoc(state, game, "10.04", "axis")
+		and Match._port_zoc_negated(state, game, "10.04", "axis") and Match.convoy_block_reason(state, game) == "",
+		"塞瓦斯托波尔处于敌方 ZOC 但被同格友军抵消时护航航线仍运作")
+	var projected := SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": state.date, "turn": state.turn}, state, game)
+	var entry := {}
+	for raw_entry: Dictionary in projected.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) == "convoy-route":
+			entry = raw_entry
+	expect.call(not entry.is_empty() and str(entry.get("state", "")).contains("出 0/2")
+		and str(entry.get("state", "")).contains("入 0/2"), "07 投影显示护航航线每向运力 0/2")
+	var evac_option := false
+	var supply_option := false
+	for option: Dictionary in entry.get("options", []):
+		var act: Dictionary = option.get("action", {})
+		if str(act.get("type", "")) == "convoy-sail" and str(act.get("direction", "")) == "out-of-crimea" \
+				and str(act.get("unitId", "")) == sec_bn:
+			evac_option = true
+		if str(act.get("type", "")) == "convoy-sail" and str(act.get("kind", "")) == "supply" \
+				and str(act.get("direction", "")) == "out-of-crimea":
+			supply_option = true
+	expect.call(evac_option, "07 轴心移动阶段投影给出 755 Sec Bn 撤往 Constanta 按钮")
+	expect.call(supply_option, "07 投影给出 4SP 撤往 Constanta Box 按钮")
+	var soviet_view := SeriesProjection.project({"phase": "movement", "actor": "soviet",
+		"date": state.date, "turn": state.turn}, state, game)
+	var soviet_options := -1
+	for raw_entry: Dictionary in soviet_view.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) == "convoy-route":
+			soviet_options = (raw_entry.get("options", []) as Array).size()
+	expect.call(soviet_options == 0, "07 苏军视角不显示护航按钮")
+	## 第一次护航出向：755 Sec Bn（0.5 RE，Move 面）→ 落入 Constanta Box。
+	var sailed := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": sec_bn}, game)
+	expect.call(sailed.ok, "07 755 Sec Bn 可经护航航线撤往 Constanta Box")
+	if sailed.ok:
+		expect.call(not state.units.has(sec_bn) and (state.offMap.constanta as Array).size() == 1,
+			"护航出向后单位离盘并落入 offMap.constanta")
+		var boxed: Dictionary = state.offMap.constanta[0]
+		expect.call(str(boxed.get("id", "")) == sec_bn
+			and str(boxed.get("location", {}).get("id", "")) == "constanta"
+			and bool(boxed.get("combat", false)) and str(boxed.get("hex", "")) == "",
+			"Constanta 盒内件带盒落点、保留战斗属性且无地图格")
+		expect.call(is_equal_approx(float(state.convoyLedger.usage.get("out-of-crimea", 0.0)), 0.5),
+			"护航出向记账 0.5 RE")
+		expect.call(is_equal_approx(float(Match.convoy_status(state).usedOut), 0.5),
+			"护航状态投影出向已用 0.5 RE")
+		expect.call(is_equal_approx(Victory._evacuated_re(state, {}, "axis"), 0.5),
+			"07 撤离 RE 计入 Constanta 盒内轴心战斗单位 0.5")
+	## §1.6「耗整阶段」：本阶段刚出向入盒的件不得同阶段再入向回 F10.04，投影也不列为入向候选。
+	var immediate_back := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "into-crimea", "unitId": sec_bn}, game)
+	expect.call(not immediate_back.ok and str(immediate_back.get("errorCode", "")) == "crimea:convoy-moved",
+		"同阶段出向入盒的单位不得再经入向回 F10.04")
+	expect.call((state.offMap.constanta as Array).size() == 1
+		and str((state.offMap.constanta[0] as Dictionary).get("id", "")) == sec_bn
+		and is_equal_approx(float(state.convoyLedger.usage.get("into-crimea", 0.0)), 0.0),
+		"被拒的同阶段入向不改动 Constanta 盒与护航入向台账")
+	var after_out := SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": state.date, "turn": state.turn}, state, game)
+	var same_phase_inbound := false
+	for raw_entry: Dictionary in after_out.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) != "convoy-route":
+			continue
+		for option: Dictionary in raw_entry.get("options", []):
+			var act: Dictionary = option.get("action", {})
+			if str(act.get("type", "")) == "convoy-sail" and str(act.get("direction", "")) == "into-crimea" \
+					and str(act.get("unitId", "")) == sec_bn:
+				same_phase_inbound = true
+	expect.call(not same_phase_inbound, "同阶段出向后投影不再给出该件的入向按钮")
+	## 容量：已用 0.5；Fortress Bde 2.0 RE 超 2 RE 上限被拒；Constr Rgt 改 Move 面后 1.0 RE 通过。
+	state.units[fortress]["mode"] = "move"
+	state.units[fortress]["moveMode"] = true
+	var over_cap := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": fortress}, game)
+	expect.call(not over_cap.ok and str(over_cap.get("errorCode", "")) == "crimea:convoy-cap",
+		"出向已用 0.5 RE 时 2.0 RE 的 Fortress Bde 超出每向 2 RE 上限")
+	state.units[constr]["mode"] = "move"
+	state.units[constr]["moveMode"] = true
+	var second := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": constr}, game)
+	expect.call(second.ok and is_equal_approx(float(state.convoyLedger.usage.get("out-of-crimea", 0.0)), 1.5),
+		"第二单位 Constr Rgt（1.0 RE）出向累计 1.5 RE")
+	expect.call(is_equal_approx(Victory._evacuated_re(state, {}, "axis"), 1.5), "07 撤离 RE 累计 1.5")
+	## 本阶段已移动过的单位不得再走护航航线；不在端点的单位被拒。
+	var arty := _axis_unit_at(state, "10.04", "Ge KM Sevastopol 2 Arty Rgt")
+	expect.call(arty != "", "07 F10.04 内有 KM Sevastopol 2 Arty Rgt")
+	if arty != "":
+		state.units[arty]["mode"] = "move"
+		state.units[arty]["moveMode"] = true
+		if not state.get("spent") is Dictionary:
+			state["spent"] = {}
+		state["spent"][arty] = true
+		var moved_before := Match.apply(state, "axis",
+			{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": arty}, game)
+		expect.call(not moved_before.ok and str(moved_before.get("errorCode", "")) == "crimea:convoy-moved",
+			"本阶段已移动过的单位不得再走护航航线")
+		state["spent"].erase(arty)
+		state.units[arty]["hex"] = "11.05"
+		var elsewhere := Match.apply(state, "axis",
+			{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": arty}, game)
+		expect.call(not elsewhere.ok and str(elsewhere.get("errorCode", "")) == "crimea:convoy-terminus",
+			"不在塞瓦斯托波尔港的单位不得走护航出向")
+		state.units[arty]["hex"] = "10.04"
+	## 下一回合：把 755 Sec Bn 从 Constanta Box 运回 F10.04（0.5 RE），到达即本阶段停移。
+	state["turn"] = int(state.get("turn", 1)) + 1
+	var back := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "into-crimea", "unitId": sec_bn}, game)
+	expect.call(back.ok and state.units.has(sec_bn)
+		and str(state.units[sec_bn].get("hex", "")) == "10.04"
+		and str(state.units[sec_bn].get("location", {}).get("hex", "")) == "10.04",
+		"护航入向把盒内单位运抵 F10.04")
+	expect.call((state.offMap.constanta as Array).size() == 1
+		and str((state.offMap.constanta[0] as Dictionary).get("id", "")) == constr,
+		"护航入向后 Constanta 盒内该单位移除、仅余 Constr Rgt")
+	expect.call(bool(state.spent.get(sec_bn, false)), "护航运抵单位本阶段停移")
+	expect.call(is_equal_approx(float(state.convoyLedger.usage.get("into-crimea", 0.0)), 0.5),
+		"护航入向记账 0.5 RE")
+	expect.call(is_equal_approx(Victory._evacuated_re(state, {}, "axis"), 1.0),
+		"运回后撤离 RE 只余 Constr Rgt 1.0")
+	var again := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": sec_bn}, game)
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "crimea:convoy-moved",
+		"护航运抵单位同阶段不可再出运")
+	## 换回合：每向容量归零；Fortress Bde（2.0 RE）正好占满出向。
+	state["turn"] = int(state.get("turn", 1)) + 1
+	var status_next := Match.convoy_status(state)
+	expect.call(is_equal_approx(float(status_next.usedOut), 0.0) and is_equal_approx(float(status_next.usedIn), 0.0),
+		"新回合护航每向运力归零")
+	state.units[fortress]["mode"] = "move"
+	state.units[fortress]["moveMode"] = true
+	var full := Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": fortress}, game)
+	expect.call(full.ok and is_equal_approx(float(state.convoyLedger.usage.get("out-of-crimea", 0.0)), 2.0),
+		"新回合 2.0 RE 的 Fortress Bde 正好占满出向容量")
+	expect.call(is_equal_approx(Victory._evacuated_re(state, {}, "axis"), 3.0),
+		"07 撤离 RE 累计 Constr 1.0 + Fortress 2.0 = 3.0")
+	## 05：SP 经护航航线双向转运；未抵消敌方 ZOC 停运（被同格友军战斗单位抵消则仍运作）。
+	var five := Match.open("05-cross-of-iron", 47)
+	expect.call(five.ok, "05 护航航线用例可开局")
+	if not five.ok:
+		return
+	var fgame: Dictionary = five.value
+	_complete_setup(fgame)
+	var fstate: Dictionary = fgame.record.state
+	expect.call(str(fstate.get("kind", "")) == "playing", "05 护航用例完成初设进入对局")
+	fstate["kind"] = "playing"
+	fstate["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	expect.call(Match.convoy_supply_tokens(fstate, "out-of-crimea") == 4,
+		"05 F10.04 开局 4T 补给堆可测 SP 护航")
+	var fproj := SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": fstate.date, "turn": fstate.turn}, fstate, fgame)
+	var fentry := {}
+	for raw_entry: Dictionary in fproj.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) == "convoy-route":
+			fentry = raw_entry
+	expect.call(not fentry.is_empty() and str(fentry.get("detail", "")).contains("地面单位不可撤出"),
+		"05 苏军未邻接时投影注明地面单位不可撤出")
+	var f_supply_option := false
+	var f_unit_option := false
+	for option: Dictionary in fentry.get("options", []):
+		var fact: Dictionary = option.get("action", {})
+		if str(fact.get("type", "")) == "convoy-sail" and str(fact.get("kind", "")) == "supply" \
+				and str(fact.get("direction", "")) == "out-of-crimea":
+			f_supply_option = true
+		if str(fact.get("type", "")) == "convoy-sail" and str(fact.get("direction", "")) == "out-of-crimea" \
+				and str(fact.get("unitId", "")) != "":
+			f_unit_option = true
+	expect.call(f_supply_option and not f_unit_option, "05 未邻接时只给 SP 护航按钮，不给地面单位撤出按钮")
+	var sp_out := Match.apply(fstate, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "kind": "supply", "tokens": 4}, fgame)
+	expect.call(sp_out.ok and Match.convoy_supply_tokens(fstate, "out-of-crimea") == 0
+		and Match.convoy_supply_tokens(fstate, "into-crimea") == 4
+		and is_equal_approx(float(fstate.convoyLedger.usage.get("out-of-crimea", 0.0)), 1.0),
+		"05 4SP（1 RE）经护航出向从 F10.04 转入 Constanta Box，不受苏军邻接前置限制")
+	var sp_none := Match.apply(fstate, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "kind": "supply", "tokens": 4}, fgame)
+	expect.call(not sp_none.ok and str(sp_none.get("errorCode", "")) == "crimea:convoy-cargo",
+		"F10.04 堆无补给时拒运")
+	var sp_back := Match.apply(fstate, "axis",
+		{"type": "convoy-sail", "direction": "into-crimea", "kind": "supply", "tokens": 4}, fgame)
+	expect.call(sp_back.ok and Match.convoy_supply_tokens(fstate, "out-of-crimea") == 4
+		and Match.convoy_supply_tokens(fstate, "into-crimea") == 0
+		and is_equal_approx(float(fstate.convoyLedger.usage.get("into-crimea", 0.0)), 1.0),
+		"05 4SP 经护航入向从 Constanta Box 运回 F10.04")
+	## 未抵消敌方 ZOC：苏军地面战斗单位邻接 F10.04 且同格无轴心地面战斗单位 → 停运。
+	var f_soviet := ""
+	for raw_id: Variant in fstate.units:
+		var u: Dictionary = fstate.units[raw_id]
+		if str(u.get("side", "")) == "soviet" and Match._is_ground_combat(u):
+			f_soviet = str(raw_id)
+			break
+	expect.call(f_soviet != "", "05 初设有苏军地面战斗单位可移入邻格")
+	if f_soviet != "":
+		fstate.units[f_soviet]["hex"] = "9.04"
+		for raw_id: Variant in fstate.units.keys():
+			var u: Dictionary = fstate.units[raw_id]
+			if str(u.get("side", "")) == "axis" and str(u.get("hex", "")) == "10.04" \
+					and Match._is_ground_combat(u):
+				fstate.units.erase(raw_id)
+		var truck := _axis_unit_at(fstate, "10.04", "Axis Truck")
+		expect.call(truck != "", "05 F10.04 留非战斗车辆作护航候选")
+		if truck != "":
+			fstate.units[truck]["mode"] = "move"
+			fstate.units[truck]["moveMode"] = true
+			expect.call(Match.convoy_block_reason(fstate, fgame) == "塞瓦斯托波尔处于未抵消敌方 ZOC",
+				"F10.04 邻接苏军且无同格轴心战斗单位时判定未抵消敌方 ZOC 停运")
+			var zoc_denied := Match.apply(fstate, "axis",
+				{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": truck}, fgame)
+			expect.call(not zoc_denied.ok and str(zoc_denied.get("errorCode", "")) == "crimea:convoy-zoc",
+				"未抵消敌方 ZOC 下护航航线停运")
+			var zoc_proj := SeriesProjection.project({"phase": "movement", "actor": "axis",
+				"date": fstate.date, "turn": fstate.turn}, fstate, fgame)
+			var zoc_entry := {}
+			for raw_entry: Dictionary in zoc_proj.modules.crossing.entries:
+				if str(raw_entry.get("id", "")) == "convoy-route":
+					zoc_entry = raw_entry
+			expect.call(str(zoc_entry.get("detail", "")).contains("停运")
+				and (zoc_entry.get("options", []) as Array).is_empty(),
+				"未抵消敌方 ZOC 下投影标注停运且不出护航按钮")
+
+
+static func _axis_unit_at(state: Dictionary, hex: String, ref_name: String) -> String:
+	for raw_id: Variant in (state.get("units", {}) as Dictionary):
+		var raw: Variant = state.units[raw_id]
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) == "axis" and str(unit.get("ref", "")) == ref_name \
+				and MapData.normalize_hex(str(unit.get("hex", ""))) == hex:
+			return str(raw_id)
+	return ""

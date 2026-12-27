@@ -1319,6 +1319,8 @@ static func _crossing(meta: Dictionary, state: Dictionary, game: Dictionary = {}
 			entries.append({"id": "kerch-ferry", "title": "刻赤渡轮",
 				"state": "%d/2 · %d/2" % [used_kerch, used_kamysh],
 				"detail": "45.10 · 44.09（每航线每回合 2 单位）", "options": []})
+	if Ports.era_of(date) == "1943-44" and state.get("convoyLedger") is Dictionary:
+		entries.append(_convoy_entry(state, game, has_game, phase, actor))
 	var strait := str(meta.get("kerch_strait", ""))
 	if strait != "":
 		entries.append({"id": "kerch-strait", "title": "刻赤海峡", "state": strait, "options": []})
@@ -1428,6 +1430,53 @@ static func _crossing(meta: Dictionary, state: Dictionary, game: Dictionary = {}
 			"state": "已使用" if used else ("+2 DRM" if int(state.get("turn", 1)) == 1 else "+1 DRM"),
 			"options": []})
 	return {"entries": entries}
+
+
+## §1.6（1943–44）：塞瓦斯托波尔 F10.04 ↔ Constanta Box 护航航线状态与可运按钮（仅轴心移动阶段）。
+static func _convoy_entry(state: Dictionary, game: Dictionary, has_game: bool,
+		phase: String, actor: String) -> Dictionary:
+	var status: Dictionary = Match.convoy_status(state)
+	var used_text := "出 %s/2 · 入 %s/2" % [_sp_text(float(status.get("usedOut", 0.0))),
+		_sp_text(float(status.get("usedIn", 0.0)))]
+	var detail := "F10.04 ↔ Constanta Box，每向 2 RE，仅轴心移动阶段；单位须 Move 面在端点开始、整阶段停移"
+	var block := ""
+	var evac_allowed := false
+	if has_game:
+		block = Match.convoy_block_reason(state, game)
+		evac_allowed = Match._soviet_ground_adjacent(state, game, Match.CONVOY_TERMINUS)
+	if block != "":
+		detail += "；停运：" + block
+	elif has_game and not evac_allowed:
+		detail += "；苏军地面单位尚未进入 F10.04 相邻格，地面单位不可撤出"
+	else:
+		evac_allowed = true
+	var options: Array = []
+	if has_game and actor == "axis" and phase == "movement" and block == "":
+		if evac_allowed:
+			for cand: Dictionary in Match.convoy_candidates(state, game, "out-of-crimea"):
+				options.append({"label": "撤往 Constanta Box：%s（%s RE）" % [str(cand.get("ref", "")),
+					_sp_text(float(cand.get("re", 0.0)))],
+					"action": {"type": "convoy-sail", "direction": "out-of-crimea",
+						"unitId": str(cand.get("id", ""))},
+					"tooltip": "§1.6 护航出向：耗本回合出向运力，单位整阶段停移并落入 Constanta Box"})
+		for cand: Dictionary in Match.convoy_candidates(state, game, "into-crimea"):
+			options.append({"label": "运回 F10.04：%s（%s RE）" % [str(cand.get("ref", "")),
+				_sp_text(float(cand.get("re", 0.0)))],
+				"action": {"type": "convoy-sail", "direction": "into-crimea",
+					"unitId": str(cand.get("id", ""))},
+				"tooltip": "§1.6 护航入向：从 Constanta Box 运抵塞瓦斯托波尔港，本阶段停移"})
+		var out_room := float(status.get("usedOut", 0.0)) + 1.0 <= Match.CONVOY_CAP
+		var in_room := float(status.get("usedIn", 0.0)) + 1.0 <= Match.CONVOY_CAP
+		if out_room and Match.convoy_supply_tokens(state, "out-of-crimea") >= 4:
+			options.append({"label": "运 4SP 撤往 Constanta Box", "action": {"type": "convoy-sail",
+				"direction": "out-of-crimea", "kind": "supply", "tokens": 4},
+				"tooltip": "§1.6 补给经护航航线撤往 Constanta Box（4SP = 1 RE）"})
+		if in_room and Match.convoy_supply_tokens(state, "into-crimea") >= 4:
+			options.append({"label": "从 Constanta Box 运 4SP 入 F10.04", "action": {"type": "convoy-sail",
+				"direction": "into-crimea", "kind": "supply", "tokens": 4},
+				"tooltip": "§1.6 补给经护航航线运入塞瓦斯托波尔港（4SP = 1 RE）"})
+	return {"id": "convoy-route", "title": "护航航线", "state": used_text,
+		"detail": detail, "options": options}
 
 
 static func _sp_text(value: float) -> String:
