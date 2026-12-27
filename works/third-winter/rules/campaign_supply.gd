@@ -324,10 +324,10 @@ static func trace_network_entry(state: Dictionary, data: Dictionary, side: Strin
 	var weather_ground := str((weather_value as Dictionary).get("ground", "")) if weather_value is Dictionary else ""
 	var facts_now: Dictionary = facts(data, side, state.get("opening", {}).get("units", {}), null, state)
 	var campaign: Dictionary = state.get("campaign", {})
-	var sig := "%s|%s|%s|%s|%s|%s|%s" % [
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%s" % [
 		scenario_id, (hex_ids as Array).hash(), side, weather_ground,
 		str(state.get("railGauge", {})), str(campaign.get("frontAssignments", {})),
-		str(facts_now)]
+		str(facts_now), _bridge_signature(state, data)]
 	var entry: Variant = _trace_network_cache.get(sig, null)
 	if entry is Dictionary:
 		return entry
@@ -336,6 +336,26 @@ static func trace_network_entry(state: Dictionary, data: Dictionary, side: Strin
 	entry = {"net": network_for(state, data, side), "cov": {}}
 	_trace_network_cache[sig] = entry
 	return entry
+
+
+## 桥层只看单位面态与预备标记（13.8b 架桥、TTW 1.5 舟桥），这些字段不进 facts：
+## 舟桥切到移动面/进预备后桥就消失，缓存键若不变就会继续沿用旧桥。
+static func _bridge_signature(state: Dictionary, data: Dictionary) -> String:
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state.get("opening", {}).get("units", {})
+	var rows := []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("hex", "")) == "":
+			continue
+		if not CampaignBridges.has_engineering_ability(unit, definitions) \
+				and not CampaignBridges.unit_abilities(unit, definitions).has("pontoon"):
+			continue
+		rows.append("%s:%s:%s:%s:%s" % [id, str(unit.get("hex", "")),
+			str(unit.get("mode", "combat")), str(unit.get("moveMode", false)),
+			str(unit.get("reserve", false))])
+	rows.sort()
+	return "~".join(rows)
 
 
 static func trace_network(state: Dictionary, data: Dictionary, side: String, mobility := "wheel") -> RefCounted:

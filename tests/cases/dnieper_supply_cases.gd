@@ -8,6 +8,7 @@ extends RefCounted
 
 const ScorpionData := preload("res://scripts/data/scorpion_opening_data.gd")
 const CampaignSupply := preload("res://works/third-winter/rules/campaign_supply.gd")
+const CampaignBridges := preload("res://works/third-winter/rules/campaign_bridges.gd")
 
 const SCENARIO := "01-dnepr-battles"
 const BUNDLE_REL := "works/third-winter/data/packs/01-opening-data.json"
@@ -37,6 +38,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_trace(expect, data)
 	_check_draw_mobility(expect, data)
 	_check_prepared_coverage(expect, data)
+	_check_bridge_cache_key(expect, data)
 
 
 static func _check_facts(expect: Callable, data: Dictionary) -> void:
@@ -227,6 +229,50 @@ static func _check_prepared_coverage(expect: Callable, data: Dictionary) -> void
 	expect.call(direct_soviet.has_trace("B10.12", "leg")
 		and prepared_soviet.has_trace("B10.12", "leg"),
 		"prepare_trace_coverage 对步行机动同样不丢失公路/铁路线网目标 B10.12")
+
+
+## 缓存键必须覆盖桥面态：TTW 1.5 舟桥只在战斗面成桥，切到移动面后桥消失。
+## 这些字段不进 facts()，键里漏了就会复用旧桥，把已无 trace 的格判成有补给。
+static func _check_bridge_cache_key(expect: Callable, data: Dictionary) -> void:
+	var state := {
+		"kind": "playing",
+		"opening": (data.get("opening", {}) as Dictionary).duplicate(true),
+		"weather": {"ground": "dry"},
+		"railGauge": (data.get("railGauge", {}) as Dictionary).duplicate(true),
+		"campaign": {},
+	}
+	var definitions: Dictionary = data.get("view", {}).get("catalog", {}).get("definitions", {})
+	var units: Dictionary = state["opening"]["units"]
+	var pontoons := []
+	for id: String in units:
+		var unit: Dictionary = units[id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "":
+			continue
+		if CampaignBridges.unit_abilities(unit, definitions).has("pontoon") \
+				and CampaignBridges.unit_kind(unit, definitions) != "hq":
+			pontoons.append(id)
+	expect.call(pontoons.size() == 8, "01 苏军舟桥单位 8 枚 · 实 %d" % pontoons.size())
+	if pontoons.is_empty():
+		return
+	var bridged := ["B10.13", "B10.14", "B11.14", "B11.15"]
+	CampaignSupply._trace_network_cache.clear()
+	var before: RefCounted = CampaignSupply.trace_network(state, data, "soviet", "wheel")
+	for hex: String in bridged:
+		expect.call(before.has_trace(hex, "wheel"), "1.5 舟桥在战斗面时 %s 有 wheel trace" % hex)
+	for id: String in pontoons:
+		units[id]["mode"] = "move"
+	var after: RefCounted = CampaignSupply.trace_network(state, data, "soviet", "wheel")
+	expect.call(after != before, "舟桥切移动面后缓存键必须换网，不能复用旧桥")
+	for hex: String in bridged:
+		expect.call(not after.has_trace(hex, "wheel"),
+			"1.5 舟桥切移动面后 %s 失去 wheel trace" % hex)
+	var fresh: RefCounted = CampaignSupply.network_for(state, data, "soviet")
+	for hex: String in bridged:
+		expect.call(after.has_trace(hex, "wheel") == fresh.has_trace(hex, "wheel"),
+			"缓存网与新建网在 %s 上同口径" % hex)
+	for id: String in pontoons:
+		units[id].erase("mode")
+	CampaignSupply._trace_network_cache.clear()
 
 
 ## 深拷贝初设包并摘掉舟桥能力，用来把 12.3a 的计距口径与专规 1.5 的桥层分开验证。
