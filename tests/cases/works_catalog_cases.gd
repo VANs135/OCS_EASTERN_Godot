@@ -59,11 +59,15 @@ static func run(ctx: Dictionary) -> void:
 			and WorksCatalog.scenario(scenario_id).get("note", "").contains("待接"),
 			"克里米亚 %s 保持锁定" % scenario_id)
 	expect.call(WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("护航")
+		and WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("护航封锁")
+		and WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("TP 载货")
 		and WorksCatalog.scenario("05-cross-of-iron").get("note", "").contains("未接线"),
-		"克里米亚 05 目录备注标注护航航线与未接线项")
+		"克里米亚 05 目录备注标注护航航线、护航封锁/TP 与未接线项")
 	expect.call(WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("护航")
+		and WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("护航封锁")
+		and WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("TP 载货")
 		and WorksCatalog.scenario("07-liberation-offensive").get("note", "").contains("撤离 RE"),
-		"克里米亚 07 目录备注标注护航航线与撤离 RE 分档")
+		"克里米亚 07 目录备注标注护航航线、护航封锁/TP 与撤离 RE 分档")
 	expect.call(WorksCatalog.scenario("05-partisan-army").get("note", "").contains("终局"),
 		"TFB 05 目录备注标注全阶段与终局")
 	expect.call(WorksCatalog.scenario("04-festung-kovel").get("note", "").contains("图外空军基地")

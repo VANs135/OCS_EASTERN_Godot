@@ -4,6 +4,8 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_names.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
+## §1.6 / §1.9h：一方鱼雷机封锁的海上设施格（苏军 → F4.01 护航航线；轴军 → F47.01 海军释放点）。
+const INTERDICTION_HEXES := {"soviet": "4.01", "axis": "47.01"}
 
 
 static func sail(facts: Dictionary, ledger: Dictionary) -> Dictionary:
@@ -22,7 +24,9 @@ static func sail(facts: Dictionary, ledger: Dictionary) -> Dictionary:
 		return Result.failure("crimea:convoy-context", "护航运输须在轴方移动阶段从航线端点发运")
 	if facts.get("sevastopolEnemyZoc") == true and facts.get("sevastopolZocNegated") != true:
 		return Result.failure("crimea:convoy-zoc", "塞瓦斯托波尔处于未抵消的敌方 ZOC，护航路线不可运作")
-	if ground and direction == "out-of-crimea" and facts.get("sovietAdjacentSevastopol") != true:
+	## §1.6「任何地面单位」：单位与运输点（TP 是地面单位）在苏军邻接港口前都不得出向撤离；仅 SP 不受限。
+	if kind in ["unit", "transportPoint"] and direction == "out-of-crimea" \
+			and facts.get("sovietAdjacentSevastopol") != true:
 		return Result.failure("crimea:convoy-evacuation", "苏方单位邻接港口前不可用护航航线撤出地面单位")
 	var usage: Dictionary = ledger.get("usage", {}).duplicate() if int(ledger.get("turn", 0)) == turn else {}
 	var used := float(usage.get(direction, 0)) + re
@@ -42,6 +46,44 @@ static func interdiction_target(side: String, torpedo: bool, hex: String, within
 	if side == "axis" and cell == "47.01":
 		return "soviet-sea-cap"
 	return ""
+
+
+## §1.6 / §1.9h：该方鱼雷轰炸机唯一可封锁的海上设施格（无则空串）。
+static func interdiction_hex(side: String) -> String:
+	return str(INTERDICTION_HEXES.get(side, ""))
+
+
+## 盘面 state.markers 中该方封锁标志是否在场（kind=="interdiction"、side、hex 均匹配）。
+static func interdiction_active(markers: Variant, side: String) -> bool:
+	var hex := interdiction_hex(side)
+	if hex.is_empty() or not markers is Array:
+		return false
+	for raw: Variant in (markers as Array):
+		if not raw is Dictionary:
+			continue
+		var marker: Dictionary = raw
+		if str(marker.get("kind", "")) == "interdiction" and str(marker.get("side", "")) == side \
+				and MapData.normalize_hex(str(marker.get("hex", ""))) == hex:
+			return true
+	return false
+
+
+## §1.6 / §1.9h：封锁任务的专规拒绝（年代、鱼雷机、目标格）；非封锁任务返回 null。
+static func interdiction_refusal(facts: Dictionary) -> Variant:
+	if str(facts.get("kind", "")) != "interdiction":
+		return null
+	if str(facts.get("era", "")) != "1943-44":
+		return {"code": "crimea:convoy-interdiction", "message": "护航封锁只在 1943–44 年剧本可用"}
+	if facts.get("torpedo") != true:
+		return {"code": "crimea:convoy-interdiction", "message": "1.9h：只有鱼雷轰炸机可执行封锁任务"}
+	var side := str(facts.get("side", ""))
+	if side != "soviet" and side != "axis":
+		return {"code": "crimea:convoy-interdiction", "message": "封锁任务须由苏军或轴心国执行"}
+	if interdiction_target(side, true, str(facts.get("target", "")), true) == "":
+		var who := "苏联" if side == "soviet" else "德国"
+		return {"code": "crimea:convoy-interdiction",
+			"message": "1.6 / 1.9h：%s鱼雷轰炸机只能封锁 F%s" % [who, interdiction_hex(side)]}
+	return null
 
 
 static func losses(tokens: int, step_dice: Array, interdicted: bool) -> Dictionary:

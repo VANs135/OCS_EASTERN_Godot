@@ -13,6 +13,7 @@ const Modes := preload("res://scripts/rules/series/modes.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 const Match := preload("res://works/crimea/runtime/match.gd")
 const Ports := preload("res://works/crimea/rules/ports.gd")
+const Convoy := preload("res://works/crimea/rules/convoy.gd")
 const NavalPorts := preload("res://scripts/rules/series/naval/ports.gd")
 const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const FourthUkrainian := preload("res://works/crimea/rules/fourth_ukrainian.gd")
@@ -1305,6 +1306,8 @@ static func _crossing(meta: Dictionary, state: Dictionary, game: Dictionary = {}
 			var count := SeaCap.axis_halvings(facts)
 			if count > 0:
 				detail += "（轴心受 %d 项苏军条件减半）" % count
+		if Convoy.interdiction_active(state.get("markers", []), "axis"):
+			detail += "（轴军封锁 F47.01：苏军 Sea Cap 减半）"
 		entries.append({"id": "sea-cap", "title": "海上运力上限", "state": "当前",
 			"detail": detail, "options": []})
 	elif meta.has("sea_cap"):
@@ -1439,6 +1442,9 @@ static func _convoy_entry(state: Dictionary, game: Dictionary, has_game: bool,
 	var used_text := "出 %s/2 · 入 %s/2" % [_sp_text(float(status.get("usedOut", 0.0))),
 		_sp_text(float(status.get("usedIn", 0.0)))]
 	var detail := "F10.04 ↔ Constanta Box，每向 2 RE，仅轴心移动阶段；单位须 Move 面在端点开始、整阶段停移"
+	if Convoy.interdiction_active(state.get("markers", []), "soviet"):
+		used_text += " · 苏军封锁 F4.01"
+		detail += "；苏军封锁 F4.01 生效：海运 SP 损失一半（向上取整至 1T），海运战斗单位每步掷 1D6 1–2 损失一步"
 	var block := ""
 	var evac_allowed := false
 	if has_game:

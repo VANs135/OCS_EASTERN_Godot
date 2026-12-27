@@ -47,11 +47,14 @@ static func axis_halvings(facts: Dictionary) -> int:
 	return count
 
 
+## §1.9h：轴心鱼雷机封锁 F47.01 海军释放点期间，苏军 Sea Cap 减半（halve_soviet）。
 static func values(meta: Dictionary, date: String, halving_facts: Dictionary = {},
-		halve_axis: bool = false) -> Dictionary:
+		halve_axis: bool = false, halve_soviet: bool = false) -> Dictionary:
 	var out := base_values(meta, date)
 	if halve_axis:
 		var count := axis_halvings(halving_facts)
 		if count > 0:
 			out["axis"] = float(out.get("axis", 0.0)) / pow(2.0, float(count))
+	if halve_soviet:
+		out["soviet"] = float(out.get("soviet", 0.0)) / 2.0
 	return out

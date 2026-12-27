@@ -15,6 +15,7 @@ const AirBase := preload("res://scripts/rules/series/airbase.gd")
 ## §14.2e — 任务在哪个环节结算：轰炸类在轰炸环节，其余在移动环节。
 const MISSION_SEGMENTS := {
 	"barrage": "barrage", "strafing": PhaseNames.MOVEMENT, "trainbusting": "barrage",
+	"interdiction": "barrage",
 	"interception": PhaseNames.MOVEMENT, "fighter-sweep": PhaseNames.MOVEMENT, "hip-shoot": PhaseNames.MOVEMENT,
 	"base-transfer": PhaseNames.MOVEMENT, "transport": PhaseNames.MOVEMENT, "air-drop": PhaseNames.MOVEMENT,
 }
@@ -26,7 +27,7 @@ const PATROL_ZONE_RANGE := 10
 const FLAK_HIT_THRESHOLD := 11
 
 ## §14.4a — 始终受防空影响的任务（低空扫射在作品里叫 hip-shoot）。
-const FLAK_ALWAYS := ["barrage", "hip-shoot", "strafing", "trainbusting"]
+const FLAK_ALWAYS := ["barrage", "hip-shoot", "strafing", "trainbusting", "interdiction"]
 ## §14.4a — 只有在敌巡逻区内才受防空影响的任务。
 const FLAK_IN_PATROL_ZONE := ["transport", "air-drop", "base-transfer"]
 

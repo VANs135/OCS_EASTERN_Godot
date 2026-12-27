@@ -330,6 +330,8 @@ static func _apply_action(state: Dictionary, side: String, action: Dictionary, g
 		var handled := StandardPhaseActions.apply(state, side, action, _standard_context(state, side, game))
 		if handled.ok:
 			_check_beachhead_capture(state)
+			if str(action.type) == "air-mission" and str(action.get("kind", "")) == "interdiction":
+				state["seaCap"] = _sea_cap_values(state, game)
 		return handled
 	if action.type == "complete-phase":
 		if phase == Phase.MOVEMENT:
@@ -981,7 +983,28 @@ static func _complete_phase(state: Dictionary, side: String, game: Dictionary) -
 		return finished
 	if phase == Phase.REINFORCEMENT:
 		_clear_immediate_replacements(state, side)
+	elif phase == Phase.CLEANUP:
+		_clear_convoy_interdiction(state, side, game)
 	return Result.success(state)
+
+
+## §1.6 / §1.9h：封锁标志持续至对方下一次清理阶段；清理阶段完成时移除对方的封锁标志。
+static func _clear_convoy_interdiction(state: Dictionary, side: String, game: Dictionary) -> void:
+	var raw: Variant = state.get("markers", [])
+	if not raw is Array:
+		return
+	var kept: Array = []
+	var removed := false
+	for item: Variant in (raw as Array):
+		if item is Dictionary and str((item as Dictionary).get("kind", "")) == "interdiction" \
+				and str((item as Dictionary).get("side", "")) in ["soviet", "axis"] \
+				and str((item as Dictionary).get("side", "")) != side:
+			removed = true
+			continue
+		kept.append(item)
+	if removed:
+		state["markers"] = kept
+		state["seaCap"] = _sea_cap_values(state, game)
 
 
 ## 1.10a：Eq 与 Special 重建结果不可留存，只在本方增援阶段内有效。
@@ -1563,6 +1586,13 @@ static func _standard_context(state: Dictionary, side: String, game: Dictionary)
 			return Restricted.is_restricted(game.scenario, state, unit),
 		"missionRefusal": func(details: Dictionary) -> Variant:
 			return _air_mission_refusal(state, state_for_actions, game, details),
+		"airMissionTargets": func(kind: String, who: String) -> Array:
+			if kind != "interdiction":
+				return []
+			var hex := Convoy.interdiction_hex(who)
+			return [hex] if hex != "" else [],
+		"airMissionTargetAllowed": func(who: String, kind: String, target: String) -> bool:
+			return kind == "interdiction" and Convoy.interdiction_target(who, true, target, true) != "",
 		"combatModifier": func(setup: Dictionary) -> Variant:
 			return _combat_modifier(state, side, game, setup),
 	}
@@ -1737,8 +1767,9 @@ static func _sea_cap_values(state: Dictionary, game: Dictionary) -> Dictionary:
 	if game.scenario.setup.get("meta") is Dictionary:
 		meta.merge(game.scenario.setup.meta, true)
 	var halve_axis := bool(state.get("axisSeaCapHalving", false))
+	var halve_soviet: bool = Convoy.interdiction_active(state.get("markers", []), "axis")
 	var values := SeaCap.values(meta, str(state.get("date", "")),
-		_sea_cap_halving_facts(state, game), halve_axis)
+		_sea_cap_halving_facts(state, game), halve_axis, halve_soviet)
 	var turn := int(state.get("turn", 1))
 	if _event_timer_active(state, "sea_cap_halve", "soviet", turn):
 		values["soviet"] = float(values.get("soviet", 0.0)) * 0.5
@@ -2111,7 +2142,7 @@ static func _simulcast_forbidden(action: Dictionary) -> bool:
 		return true
 	if kind == "air-mission":
 		var mission := str(action.get("kind", action.get("mission", "")))
-		return mission in ["barrage", "trainbusting", "strafing", "hip-shoot", "fighter-sweep"]
+		return mission in ["barrage", "trainbusting", "interdiction", "strafing", "hip-shoot", "fighter-sweep"]
 	return false
 
 
@@ -3485,11 +3516,15 @@ static func _air_mission_refusal(state: Dictionary, state_for_actions: Dictionar
 	var nations: Array = []
 	var min_distance := INF
 	var regrouping := false
+	var torpedo := true
 	for raw_id: Variant in details.get("aircraftIds", []):
 		var plane: Dictionary = units.get(str(raw_id), {}) if units.get(str(raw_id)) is Dictionary else {}
 		var profile: Dictionary = _unit_profile(game, plane)
 		models.append(_aircraft_model(profile))
 		nations.append(str(profile.get("nation", "")))
+		var abilities: Variant = profile.get("abilities", [])
+		if not (abilities is Array and (abilities as Array).has("torpedo")):
+			torpedo = false
 		if bool(plane.get("regrouping", false)):
 			regrouping = true
 		var base_hex := str(plane.get("hex", ""))
@@ -3497,6 +3532,7 @@ static func _air_mission_refusal(state: Dictionary, state_for_actions: Dictionar
 			min_distance = minf(min_distance, float(_hex_distance(game.map, base_hex, target)))
 	facts["aircraftType"] = models[0] if models.size() == 1 else ("__mixed__" if not models.is_empty() else "")
 	facts["isGerman"] = not nations.is_empty() and nations.all(func(n: Variant) -> bool: return str(n) == "Ge")
+	facts["torpedo"] = torpedo and not models.is_empty()
 	facts["distanceFromBase"] = 0.0 if min_distance == INF else min_distance
 	facts["commandDistance"] = 0.0
 	facts["mixedAirArmies"] = false
@@ -3683,15 +3719,26 @@ static func _ferry_move(state: Dictionary, side: String, action: Dictionary, gam
 	var frozen: bool = ice is Dictionary and bool((ice as Dictionary).get("frozen", false))
 	var spent: Dictionary = state.get("spent", {}) if state.get("spent", {}) is Dictionary else {}
 	var line_enemy_zoc := _ferry_route_in_enemy_zoc(state, game, side, from, to)
+	## §1.4a：运输点（TP）恒为 Move 模式，可载货渡运；所载 SP 受接收港容量与单向限制。
+	var is_tp := _is_transport_point_piece(piece)
+	var cargo_t := int(piece.get("cargo", 0)) if is_tp else 0
+	var receiving_capacity_t := 0
+	if is_tp:
+		var port_row: Variant = (state.get("ports", {}) as Dictionary).get(to, {}) \
+			if state.get("ports", {}) is Dictionary else {}
+		if port_row is Dictionary and not (port_row as Dictionary).is_empty():
+			receiving_capacity_t = int(roundf(NavalPorts.port_capacity_t(port_row)))
 	var planned := Kerch.ferry({
 		"from": from, "to": to, "phase": str(state.cursor.phase), "operation": "transport",
 		"frozen": frozen, "blockedTerminus": _ferry_blocked(state, game, side, from)
 			or _ferry_blocked(state, game, side, to),
 		"startsAtTerminus": from == Kerch.TAMAN or Kerch.WEST_BANKS.has(from),
 		"movedBefore": spent.has(unit_id), "turn": turn,
-		"kind": "unit", "mode": str(piece.get("mode", "combat")),
+		"kind": "transportPoint" if is_tp else "unit",
+		"mode": "move" if is_tp else str(piece.get("mode", "combat")),
 		"frontHq": str(profile.get("type", "")) == "Front",
-		"receivingCapacityT": 0, "lineEnemyZoc": line_enemy_zoc,
+		"supplyT": cargo_t, "receivingCapacityT": receiving_capacity_t,
+		"lineEnemyZoc": line_enemy_zoc,
 	}, ledger)
 	if not planned.ok:
 		return planned
@@ -3706,12 +3753,19 @@ static func _ferry_move(state: Dictionary, side: String, action: Dictionary, gam
 	piece["hex"] = to
 	_claim_detrainable(state, game, piece, to)
 	var lost_step := 0
+	var lost_tokens := 0
 	var destroyed := false
 	if risk_roll >= 4:
-		var loss := Kerch.line_loss("unit", 0, risk_roll)
-		if loss.ok and int(loss.value.get("steps", 0)) > 0:
-			lost_step = 1
-			destroyed = _apply_ferry_step_loss(state, game, unit_id, piece)
+		if is_tp:
+			var tp_loss := Kerch.line_loss("transportPoint", cargo_t, risk_roll)
+			if tp_loss.ok and int(tp_loss.value.get("tokens", 0)) > 0:
+				lost_tokens = int(tp_loss.value.tokens)
+				piece["cargo"] = maxi(0, cargo_t - lost_tokens)
+		else:
+			var loss := Kerch.line_loss("unit", 0, risk_roll)
+			if loss.ok and int(loss.value.get("steps", 0)) > 0:
+				lost_step = 1
+				destroyed = _apply_ferry_step_loss(state, game, unit_id, piece)
 	if not (state.cursor as Dictionary).has("turn"):
 		state.cursor["turn"] = int(state.get("turn", 1))
 	var ground := GroundActivity.activity_snapshot(state)
@@ -3719,12 +3773,12 @@ static func _ferry_move(state: Dictionary, side: String, action: Dictionary, gam
 	state["groundActivity"] = ground
 	if destroyed:
 		return Result.success({"stopMovement": true, "from": from, "to": to, "riskRoll": risk_roll,
-			"lostStep": lost_step, "destroyed": true})
+			"lostStep": lost_step, "lostTokens": lost_tokens, "destroyed": true})
 	var spent_next: Dictionary = spent.duplicate()
 	spent_next[unit_id] = true
 	state["spent"] = spent_next
 	return Result.success({"stopMovement": true, "from": from, "to": to, "riskRoll": risk_roll,
-		"lostStep": lost_step, "destroyed": false})
+		"lostStep": lost_step, "lostTokens": lost_tokens, "destroyed": false})
 
 
 ## §1.4a：印刷渡轮虚线经过的中间格处于未抵消 EZOC 时，本次渡运须掷 1D6；端点格风险另由 _ferry_blocked 处理。
@@ -3865,7 +3919,14 @@ static func convoy_block_reason(state: Dictionary, game: Dictionary) -> String:
 	return ""
 
 
+## OCS §13.2：运输点（TP）恒为 Move 模式、按点数计 RE（无论是否载货）。
+static func _is_transport_point_piece(piece: Dictionary) -> bool:
+	return str(piece.get("kind", "")) == "transport" and int(piece.get("transportPoints", 0)) > 0
+
+
 static func _convoy_unit_re(game: Dictionary, unit_id: String, piece: Dictionary) -> float:
+	if _is_transport_point_piece(piece):
+		return float(piece.get("transportPoints", 0))
 	return NavalActions._unit_re(_supply_unit(game, unit_id, piece))
 
 
@@ -3898,8 +3959,8 @@ static func convoy_candidates(state: Dictionary, game: Dictionary, direction: St
 				continue
 			if MapData.normalize_hex(str(unit.get("hex", ""))) != CONVOY_TERMINUS:
 				continue
-			if str(unit.get("mode", "combat")) != "move" or spent.has(str(raw_id)) \
-					or str(unit.get("navalMovedPhase", "")) == phase_key:
+			if (str(unit.get("mode", "combat")) != "move" and not _is_transport_point_piece(unit)) \
+					or spent.has(str(raw_id)) or str(unit.get("navalMovedPhase", "")) == phase_key:
 				continue
 			var re := _convoy_unit_re(game, str(raw_id), unit)
 			if re <= 0.0:
@@ -3914,7 +3975,7 @@ static func convoy_candidates(state: Dictionary, game: Dictionary, direction: St
 		var piece: Dictionary = raw_piece
 		if str(piece.get("side", "")) != "axis" or not _is_convoy_ground(piece):
 			continue
-		if str(piece.get("mode", "move")) != "move":
+		if str(piece.get("mode", "move")) != "move" and not _is_transport_point_piece(piece):
 			continue
 		if str(piece.get("navalMovedPhase", "")) == phase_key:
 			continue
@@ -3953,6 +4014,7 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 		"sovietAdjacentSevastopol": _soviet_ground_adjacent(state, game, CONVOY_TERMINUS),
 	}
 	var ledger: Dictionary = _convoy_ledger(state).duplicate(true)
+	var interdicted: bool = Convoy.interdiction_active(state.get("markers", []), "soviet")
 	if kind == "supply":
 		var tokens := int(action.get("tokens", 0))
 		if tokens <= 0:
@@ -3970,6 +4032,12 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 		var planned_supply := Convoy.sail(facts, ledger)
 		if not planned_supply.ok:
 			return planned_supply
+		var tokens_lost := 0
+		if interdicted:
+			var supply_loss := Convoy.losses(tokens, [], true)
+			if not supply_loss.ok:
+				return supply_loss
+			tokens_lost = int(supply_loss.value.get("tokensLost", 0))
 		var dumps_out: Dictionary = dumps.duplicate(true)
 		var left := int(from_row.get("tokens", 0)) - tokens
 		if left <= 0:
@@ -3982,8 +4050,9 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 		state["convoyLedger"] = planned_supply.value.ledger
 		var dest := {"kind": "box", "box": CONVOY_BOX} if direction == "out-of-crimea" \
 			else {"kind": "hex", "hex": CONVOY_TERMINUS}
-		_place_supply_tokens(state, side, dest, tokens)
+		_place_supply_tokens(state, side, dest, tokens - tokens_lost)
 		return Result.success({"direction": direction, "kind": "supply", "tokens": tokens,
+			"tokensLost": tokens_lost, "interdicted": interdicted,
 			"ledger": state["convoyLedger"], "stopMovement": true})
 	## 单位：出向取 F10.04 上盘面件，入向取 Constanta 盒内件。
 	var unit_id := str(action.get("unitId", ""))
@@ -4009,7 +4078,7 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 		if spent.has(unit_id) or str(piece.get("navalMovedPhase", "")) == phase_key:
 			return Result.failure("crimea:convoy-moved", "单位须在阶段开始时位于端点且本阶段未移动")
 		facts["fromTerminusAtPhaseStart"] = true
-		facts["mode"] = str(piece.get("mode", "combat"))
+		facts["mode"] = "move" if _is_transport_point_piece(piece) else str(piece.get("mode", "combat"))
 		facts["re"] = _convoy_unit_re(game, unit_id, piece)
 	else:
 		for index in box_pieces.size():
@@ -4027,12 +4096,37 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 		if str(piece.get("navalMovedPhase", "")) == phase_key:
 			return Result.failure("crimea:convoy-moved", "单位须在阶段开始时位于端点且本阶段未移动")
 		facts["fromTerminusAtPhaseStart"] = true
-		facts["mode"] = str(piece.get("mode", "move"))
+		facts["mode"] = "move" if _is_transport_point_piece(piece) else str(piece.get("mode", "move"))
 		facts["re"] = _convoy_unit_re(game, unit_id, piece)
-	facts["kind"] = "unit"
+	facts["kind"] = "transportPoint" if _is_transport_point_piece(piece) else "unit"
 	var planned := Convoy.sail(facts, ledger)
 	if not planned.ok:
 		return planned
+	## §1.6 护航封锁生效时：SP 损一半（向上取整至 1T）；每个海运战斗单位按每步掷 1D6，1–2 损失一步；
+	## TP 只毁其所载 SP 的一半（TP 本身非战斗单位，不掷步损骰）。
+	var is_tp := _is_transport_point_piece(piece)
+	var dice: Array = []
+	var steps_lost := 0
+	var tokens_lost := 0
+	if interdicted and not is_tp and bool(piece.get("combat", false)):
+		var steps := int(_supply_unit(game, unit_id, piece).get("steps", 1))
+		var rng_now: Dictionary = state.rng
+		for _i in maxi(0, steps):
+			var rolled := Rng.roll_die(rng_now)
+			if not rolled.ok:
+				return rolled
+			dice.append(int(rolled.value.value))
+			rng_now = rolled.value.rng
+		var unit_loss := Convoy.losses(0, dice, true)
+		if not unit_loss.ok:
+			return unit_loss
+		steps_lost = int(unit_loss.value.get("stepsLost", 0))
+		state.rng = rng_now
+	elif is_tp and interdicted:
+		var cargo := int(piece.get("cargo", 0))
+		if cargo > 0:
+			tokens_lost = ceili(float(cargo) / 2.0)
+			piece["cargo"] = cargo - tokens_lost
 	## 校验全部通过后才落盘，失败不留半截状态。
 	state["convoyLedger"] = planned.value.ledger
 	if not cursor.has("turn"):
@@ -4041,6 +4135,12 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 	ground.spent[unit_id] = 1.0
 	state["groundActivity"] = ground
 	if direction == "out-of-crimea":
+		for _i in steps_lost:
+			if _apply_ferry_step_loss(state, game, unit_id, piece):
+				return Result.success({"direction": direction, "kind": str(facts.get("kind", "unit")),
+					"unitId": unit_id, "re": float(facts.get("re", 0.0)), "box": CONVOY_BOX,
+					"interdicted": true, "dice": dice, "stepsLost": steps_lost, "destroyed": true,
+					"ledger": state["convoyLedger"], "stopMovement": true})
 		var boxed: Dictionary = piece.duplicate(true)
 		boxed.erase("hex")
 		boxed["location"] = {"kind": "box", "id": CONVOY_BOX}
@@ -4055,8 +4155,10 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 			var spent_clean: Dictionary = spent_map.duplicate(true)
 			spent_clean.erase(unit_id)
 			state["spent"] = spent_clean
-		return Result.success({"direction": direction, "kind": "unit", "unitId": unit_id,
-			"re": float(facts.get("re", 0.0)), "box": CONVOY_BOX,
+		return Result.success({"direction": direction, "kind": str(facts.get("kind", "unit")),
+			"unitId": unit_id, "re": float(facts.get("re", 0.0)), "box": CONVOY_BOX,
+			"interdicted": interdicted, "dice": dice, "stepsLost": steps_lost,
+			"tokensLost": tokens_lost, "destroyed": false,
 			"ledger": state["convoyLedger"], "stopMovement": true})
 	var remaining: Array = box_pieces.duplicate()
 	remaining.remove_at(box_index)
@@ -4073,13 +4175,21 @@ static func _convoy_sail(state: Dictionary, side: String, action: Dictionary, ga
 	unit = _supply_unit(game, unit_id, unit)
 	units[unit_id] = unit
 	state["units"] = units
+	for _i in steps_lost:
+		if _apply_ferry_step_loss(state, game, unit_id, unit):
+			return Result.success({"direction": direction, "kind": str(facts.get("kind", "unit")),
+				"unitId": unit_id, "re": float(facts.get("re", 0.0)), "hex": CONVOY_TERMINUS,
+				"interdicted": true, "dice": dice, "stepsLost": steps_lost, "destroyed": true,
+				"ledger": state["convoyLedger"], "stopMovement": true})
 	_claim_detrainable(state, game, unit, CONVOY_TERMINUS)
 	var spent_out: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
 	var spent_next: Dictionary = spent_out.duplicate(true)
 	spent_next[unit_id] = true
 	state["spent"] = spent_next
-	return Result.success({"direction": direction, "kind": "unit", "unitId": unit_id,
-		"re": float(facts.get("re", 0.0)), "hex": CONVOY_TERMINUS,
+	return Result.success({"direction": direction, "kind": str(facts.get("kind", "unit")),
+		"unitId": unit_id, "re": float(facts.get("re", 0.0)), "hex": CONVOY_TERMINUS,
+		"interdicted": interdicted, "dice": dice, "stepsLost": steps_lost,
+		"tokensLost": tokens_lost, "destroyed": false,
 		"ledger": state["convoyLedger"], "stopMovement": true})
 
 

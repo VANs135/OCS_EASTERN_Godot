@@ -48,6 +48,7 @@ static func _test_stacking(expect: Callable) -> void:
 static func _test_segments(expect: Callable) -> void:
 	expect.call(SeriesAirMission.mission_segment("barrage") == "barrage", "轰炸在轰炸环节")
 	expect.call(SeriesAirMission.mission_segment("trainbusting") == "barrage", "运输破坏在轰炸环节")
+	expect.call(SeriesAirMission.mission_segment("interdiction") == "barrage", "封锁在轰炸环节")
 	expect.call(SeriesAirMission.mission_segment("strafing") == "movement", "低空扫射在移动环节（14.7d）")
 	expect.call(SeriesAirMission.mission_segment("transport") == "movement", "空运在移动环节")
 	expect.call(SeriesAirMission.mission_segment("air-drop") == "movement", "空投在移动环节")
@@ -62,6 +63,7 @@ static func _test_flak_scope(expect: Callable) -> void:
 	expect.call(SeriesAirMission.flak_affects("barrage", false), "轰炸永远受防空")
 	expect.call(SeriesAirMission.flak_affects("hip-shoot", false), "低空扫射永远受防空")
 	expect.call(SeriesAirMission.flak_affects("trainbusting", false), "运输破坏永远受防空")
+	expect.call(SeriesAirMission.flak_affects("interdiction", false), "封锁永远受防空")
 	expect.call(not SeriesAirMission.flak_affects("fighter-sweep", true), "战机扫荡永不受防空")
 	expect.call(not SeriesAirMission.flak_affects("interception", true), "拦截永不受防空")
 	expect.call(not SeriesAirMission.flak_affects("transport", false), "巡逻区外的空运不受防空")

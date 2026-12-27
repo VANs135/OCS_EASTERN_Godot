@@ -180,8 +180,11 @@ static func _fill_ferry(host: Variant, view: Dictionary, state: Dictionary) -> v
 		if not piece is Dictionary:
 			continue
 		var unit: Dictionary = piece
-		if str(unit.get("side", "")) != side or str(unit.get("mode", "combat")) != "move" \
-				or bool(unit.get("disorganized", false)) or spent.has(str(raw_id)):
+		if str(unit.get("side", "")) != side or bool(unit.get("disorganized", false)) or spent.has(str(raw_id)):
+			continue
+		var is_transport_point: bool = str(unit.get("kind", "")) == "transport" \
+			and int(unit.get("transportPoints", 0)) > 0
+		if str(unit.get("mode", "combat")) != "move" and not is_transport_point:
 			continue
 		var from := MapData.normalize_hex(str(unit.get("hex", "")))
 		var destinations: Array = []

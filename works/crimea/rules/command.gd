@@ -3,6 +3,7 @@ extends RefCounted
 ## Crimea v1.1 §§2.2–2.3、3.2–3.3。
 const Result := preload("res://scripts/core/result.gd")
 const Weather := preload("res://works/crimea/rules/weather.gd")
+const Convoy := preload("res://works/crimea/rules/convoy.gd")
 const Phase := preload("res://scripts/rules/series/phase_names.gd")
 const COMMAND_MISSIONS := ["fighter-sweep", "barrage", "facility-barrage", "trainbusting", "interdiction"]
 
@@ -27,6 +28,11 @@ static func mission_refusal(facts: Dictionary, soviet_exploitation_from := "") -
 			and (facts.get("isGerman", false) != true \
 				or (era == "1943-44" and facts.get("aircraftType") != "Ju.87D")))):
 		return {"code": "crimea:hip-shoot", "message": "此架飞机在当前年代不得低空扫射"}
+	# §1.6 / §1.9h：海上封锁任务（双方鱼雷机）先按专规校验机型与封锁格。
+	if kind == "interdiction" and facts.has("torpedo"):
+		var convoy_refusal: Variant = Convoy.interdiction_refusal(facts)
+		if convoy_refusal != null:
+			return convoy_refusal
 	if side != "soviet":
 		return null
 	if era == "1941-42":

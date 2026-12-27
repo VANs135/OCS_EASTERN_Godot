@@ -923,7 +923,8 @@ static func _transport_options(ctx: Dictionary, side: String) -> Array:
 
 
 const AIR_MISSION_LABELS := {"barrage": "轰炸", "hip-shoot": "低空扫射", "fighter-sweep": "战斗扫荡",
-	"trainbusting": "破坏铁路", "transport": "空运", "air-drop": "空投", "base-transfer": "转场"}
+	"trainbusting": "破坏铁路", "interdiction": "封锁", "transport": "空运", "air-drop": "空投",
+	"base-transfer": "转场"}
 
 
 ## 共享 UI 的空军任务菜单：只列通规规划器判定合法的（机型 × 航程内候选目标）；不判专规、不写作品名。
@@ -981,16 +982,24 @@ static func _air_mission_options(ctx: Dictionary, side: String) -> Array:
 	var out: Array = []
 	var definitions: Dictionary = ctx.get("aircraftDefinitions", {}) if ctx.get("aircraftDefinitions") is Dictionary else {}
 	var phase := str(current.get("phase", ""))
+	var interdiction_targets: Array = []
+	var targets_cb: Variant = ctx.get("airMissionTargets", null)
+	if targets_cb is Callable and (targets_cb as Callable).is_valid():
+		var listed: Variant = (targets_cb as Callable).call("interdiction", side)
+		if listed is Array:
+			interdiction_targets = (listed as Array).duplicate()
 	var candidate_targets := {
 		"barrage": _merge_keys(enemy_ground, enemy_bases),
 		"hip-shoot": enemy_ground.keys(),
 		"fighter-sweep": _merge_keys(enemy_planes, enemy_bases),
 		"trainbusting": rail_hexes.keys(),
+		"interdiction": interdiction_targets,
 		"air-drop": _merge_keys(friendly_bases, friendly_hexes),
 		"transport": friendly_bases.keys(),
 		"base-transfer": friendly_bases.keys(),
 	}
-	var kinds := ["barrage", "hip-shoot", "fighter-sweep", "trainbusting", "air-drop", "transport", "base-transfer"]
+	var kinds := ["barrage", "hip-shoot", "fighter-sweep", "trainbusting", "interdiction",
+		"air-drop", "transport", "base-transfer"]
 	for kind: String in kinds:
 		if kind == "hip-shoot" and phase != "movement":
 			continue
@@ -1006,7 +1015,7 @@ static func _air_mission_options(ctx: Dictionary, side: String) -> Array:
 			var abilities: Dictionary = def.get("airAbilities", {}) if def.get("airAbilities") is Dictionary else {}
 			var need: String = str({"barrage": "canBarrage", "hip-shoot": "canHipShoot",
 				"fighter-sweep": "canInitiateAirCombat", "trainbusting": "canBarrage",
-				"air-drop": "canAirDrop"}.get(kind, ""))
+				"interdiction": "canBarrage", "air-drop": "canAirDrop"}.get(kind, ""))
 			if need != "" and not bool(abilities.get(need, false)):
 				continue
 			if kind in ["air-drop", "transport"] and float(_plane_capacity(unit, def)) <= 0.0:

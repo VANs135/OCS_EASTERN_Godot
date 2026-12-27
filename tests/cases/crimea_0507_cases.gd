@@ -45,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_naval_l3_cases(expect)
 	_fourth_ukrainian_cases(expect)
 	_convoy_cases(expect)
+	_interdiction_cases(expect)
 
 
 static func _runtime_cases(expect: Callable) -> void:
@@ -1519,6 +1520,315 @@ static func _convoy_cases(expect: Callable) -> void:
 			expect.call(str(zoc_entry.get("detail", "")).contains("停运")
 				and (zoc_entry.get("options", []) as Array).is_empty(),
 				"未抵消敌方 ZOC 下投影标注停运且不出护航按钮")
+
+
+## §§1.6 / 1.9h：鱼雷机护航封锁运行层（标志、Sea Cap 减半、清理阶段移除）与 TP 载货护航/渡轮。
+static func _interdiction_cases(expect: Callable) -> void:
+	## --- A. 07 seed 44：苏军双鱼雷机封锁 F4.01 成功 → 护航受限
+	var opened := Match.open("07-liberation-offensive", 44)
+	expect.call(opened.ok, "07 封锁用例可开局（seed 44）")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	_complete_setup(game)
+	var state: Dictionary = game.record.state
+	state["kind"] = "playing"
+	state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "soviet", "first": "soviet"}
+	expect.call(is_equal_approx(float(state.seaCap.axis), 1.0) and is_equal_approx(float(state.seaCap.soviet), 3.0),
+		"07 开局 Sea Cap：轴心 1 / 苏军 3")
+	var options: Dictionary = Match.standard_options(state, "soviet", game)
+	var lock_rows: Array = []
+	for row: Variant in (options.get("airMissions", []) if options.get("airMissions", []) is Array else []):
+		if row is Dictionary and str((row as Dictionary).get("kind", "")) == "interdiction":
+			lock_rows.append(row)
+	var lock_shape_ok: bool = lock_rows.size() == 3
+	for row: Variant in lock_rows:
+		var row_info: Dictionary = row
+		if str(row_info.get("target", "")) != "4.01" or not str(row_info.get("label", "")).contains("封锁"):
+			lock_shape_ok = false
+	expect.call(lock_shape_ok, "07 苏军封锁候选 3 项（两单机 + 双机）且只指向 F4.01")
+	var axis_options: Dictionary = Match.standard_options(state, "axis", game)
+	var axis_has_lock := false
+	for row: Variant in (axis_options.get("airMissions", []) if axis_options.get("airMissions", []) is Array else []):
+		if row is Dictionary and str((row as Dictionary).get("kind", "")) == "interdiction":
+			axis_has_lock = true
+	expect.call(not axis_has_lock, "07 轴军初设无鱼雷轰炸机，不出现封锁候选")
+	expect.call(Match._simulcast_forbidden({"type": "air-mission", "kind": "interdiction"}),
+		"Simulcast 回合禁止封锁任务（OCS 2.4 不得进行任何战斗或轰炸）")
+	var locked: Dictionary = _lock_crimea_convoy(state, game)
+	expect.call(locked.ok, "07 苏军双鱼雷机可对 F4.01 宣布封锁（seed 44 防空未命中）")
+	if not locked.ok:
+		return
+	var outcome: Dictionary = state.get("airMissions", {}).get("soviet", {}).get("outcome", {})
+	expect.call(str(state.airMissions.soviet.get("kind", "")) == "interdiction"
+		and bool(outcome.get("success", false)) and is_equal_approx(float(outcome.get("strength", 0.0)), 17.0)
+		and int(outcome.get("column", -1)) == 4 and str(outcome.get("code", "")) == "1 S (4)",
+		"07 封锁按设施表结算：强度 17 命中 41–80 列，掷 6 得含星号结果")
+	var lock_markers: Array = _interdiction_markers(state)
+	expect.call(lock_markers.size() == 1 and str(lock_markers[0].get("hex", "")) == "4.01"
+		and str(lock_markers[0].get("side", "")) == "soviet" and str(lock_markers[0].get("cause", "")) == "airMission",
+		"封锁成功在 F4.01 放置苏军封锁标记")
+	expect.call(Match.Convoy.interdiction_active(state.get("markers", []), "soviet"), "封锁标记被识别为苏军护航封锁生效")
+	expect.call(is_equal_approx(float(state.seaCap.axis), 1.0) and is_equal_approx(float(state.seaCap.soviet), 3.0),
+		"苏军封锁 F4.01 不改变双方 Sea Cap")
+	expect.call(bool(state.aircraft["07-liberation-offensive:air:1"].get("active", true)) == false
+		and bool(state.aircraft["07-liberation-offensive:air:2"].get("active", true)) == false,
+		"执行封锁后两架鱼雷机转为非激活")
+	var projected: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": state.date, "turn": state.turn}, state, game)
+	var route: Dictionary = {}
+	for raw_entry: Dictionary in projected.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) == "convoy-route":
+			route = raw_entry
+	expect.call(not route.is_empty() and str(route.get("state", "")).contains("苏军封锁 F4.01")
+		and str(route.get("detail", "")).contains("封锁"), "投影在护航航线标注苏军封锁 F4.01")
+	state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	var sec_bn := _axis_unit_at(state, "10.04", "Ge 755 Sec Bn")
+	expect.call(sec_bn != "", "07 F10.04 有 755 Sec Bn 可测封锁下出向")
+	if sec_bn == "":
+		return
+	for raw_id: Variant in state.units:
+		var unit_row: Dictionary = state.units[raw_id]
+		if str(unit_row.get("side", "")) == "soviet" and Match._is_ground_combat(unit_row) \
+				and str(unit_row.get("hex", "")) != "10.04":
+			state.units[raw_id]["hex"] = "9.04"
+			break
+	state.units[sec_bn]["mode"] = "move"
+	state.units[sec_bn]["moveMode"] = true
+	var combat_sail: Dictionary = Match.apply(state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": sec_bn}, game)
+	expect.call(combat_sail.ok and bool(combat_sail.value.get("interdicted", false))
+		and int(combat_sail.value.get("stepsLost", -1)) == 0
+		and (combat_sail.value.get("dice", []) as Array) == [4],
+		"封锁下护航出向战斗单位掷 1D6（seed 44 掷 4）安全到达")
+	expect.call(not state.units.has(sec_bn) and (state.offMap.constanta as Array).size() == 1,
+		"封锁下安全到达的单位照常落入 Constanta Box")
+	## --- B. 07 seed 44：封锁下 SP 护航损失一半（向上取整至 T）
+	var supply_open := Match.open("07-liberation-offensive", 44)
+	expect.call(supply_open.ok, "07 封锁 SP 用例可开局")
+	if not supply_open.ok:
+		return
+	var supply_game: Dictionary = supply_open.value
+	_complete_setup(supply_game)
+	var supply_state: Dictionary = supply_game.record.state
+	supply_state["kind"] = "playing"
+	supply_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "soviet", "first": "soviet"}
+	expect.call(_lock_crimea_convoy(supply_state, supply_game).ok, "07 第二局封锁仍成功（seed 44 固定流）")
+	supply_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	expect.call(Match.convoy_supply_tokens(supply_state, "out-of-crimea") == 32
+		and Match.convoy_supply_tokens(supply_state, "into-crimea") == 0,
+		"07 F10.04 开局 32T 补给堆、Constanta Box 空")
+	var supply_sail: Dictionary = Match.apply(supply_state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "kind": "supply", "tokens": 4}, supply_game)
+	expect.call(supply_sail.ok and bool(supply_sail.value.get("interdicted", false))
+		and int(supply_sail.value.get("tokensLost", -1)) == 2,
+		"封锁下护航运 4T 损失一半（2T，向上取整）")
+	expect.call(Match.convoy_supply_tokens(supply_state, "out-of-crimea") == 28
+		and Match.convoy_supply_tokens(supply_state, "into-crimea") == 2,
+		"封锁下 SP 出向：F10.04 32T→28T，Constanta Box 只收到 2T")
+	## --- C. 07 seed 44：封锁下 TP 按运输点数计 RE 载货出向
+	var tp_open := Match.open("07-liberation-offensive", 44)
+	expect.call(tp_open.ok, "07 封锁 TP 用例可开局")
+	if not tp_open.ok:
+		return
+	var tp_game: Dictionary = tp_open.value
+	_complete_setup(tp_game)
+	var tp_state: Dictionary = tp_game.record.state
+	tp_state["kind"] = "playing"
+	tp_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "soviet", "first": "soviet"}
+	expect.call(_lock_crimea_convoy(tp_state, tp_game).ok, "07 第三局封锁仍成功（seed 44 固定流）")
+	tp_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	var tp_id := ""
+	for raw_id: Variant in tp_state.units:
+		var tp_row: Dictionary = tp_state.units[raw_id]
+		if str(tp_row.get("side", "")) == "axis" and str(tp_row.get("hex", "")) == "10.04" \
+				and str(tp_row.get("kind", "")) == "transport" and int(tp_row.get("transportPoints", 0)) == 2:
+			tp_id = str(raw_id)
+			break
+	expect.call(tp_id != "", "07 F10.04 有 2 点运输点（正面 Truck）可测载货护航")
+	if tp_id == "":
+		return
+	expect.call(str(tp_state.units[tp_id].get("mode", "")) == "combat", "TP 初设不经模式切换（无战斗面）")
+	## §1.6：TP 属地面单位，苏军尚未邻接 F10.04 时不得出向撤离。
+	tp_state.units[tp_id]["cargo"] = 3
+	var tp_early: Dictionary = Match.apply(tp_state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": tp_id}, tp_game)
+	expect.call(not tp_early.ok and str(tp_early.get("errorCode", "")) == "crimea:convoy-evacuation"
+		and tp_state.units.has(tp_id) and int(tp_state.units[tp_id].get("cargo", 0)) == 3,
+		"无苏军邻接 F10.04 时 TP 同样不得经护航出向撤离，载货不变")
+	var tp_mover := ""
+	for raw_id: Variant in tp_state.units:
+		var mover_row: Dictionary = tp_state.units[raw_id]
+		if str(mover_row.get("side", "")) == "soviet" and Match._is_ground_combat(mover_row) \
+				and str(mover_row.get("hex", "")) != "10.04":
+			tp_mover = str(raw_id)
+			break
+	expect.call(tp_mover != "", "07 初设有苏军地面战斗单位可移到 F10.04 邻格解除 TP 撤离限制")
+	if tp_mover == "":
+		return
+	tp_state.units[tp_mover]["hex"] = "9.04"
+	var tp_sail: Dictionary = Match.apply(tp_state, "axis",
+		{"type": "convoy-sail", "direction": "out-of-crimea", "unitId": tp_id}, tp_game)
+	expect.call(tp_sail.ok and bool(tp_sail.value.get("interdicted", false))
+		and is_equal_approx(float(tp_sail.value.get("re", 0.0)), 2.0)
+		and int(tp_sail.value.get("tokensLost", -1)) == 2 and int(tp_sail.value.get("stepsLost", -1)) == 0
+		and (tp_sail.value.get("dice", []) as Array).is_empty(),
+		"封锁下 2 点 TP 按 2 RE 出向、载货 3T 损失 2T，且不掷步损骰")
+	var boxed := {}
+	for raw: Variant in tp_state.offMap.constanta:
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == tp_id:
+			boxed = raw
+	expect.call(not boxed.is_empty() and int(boxed.get("cargo", -1)) == 1, "TP 入 Constanta Box 后保留剩余 1T 载货")
+	expect.call(is_equal_approx(float(tp_state.convoyLedger.usage.get("out-of-crimea", 0.0)), 2.0),
+		"TP 护航出向按 2 RE 记账并占满该向运力")
+	## 下一回合：TP 无 Move 面（入盒保持 combat），仍须与 Move 面单位同等列入入向候选并给出投影按钮。
+	tp_state["turn"] = int(tp_state.get("turn", 1)) + 1
+	var tp_in_ids: Array = []
+	for cand: Dictionary in Match.convoy_candidates(tp_state, tp_game, "into-crimea"):
+		tp_in_ids.append(str(cand.get("id", "")))
+	expect.call(tp_in_ids.has(tp_id), "TP 入 Constanta Box 后下一回合列入护航入向候选")
+	var tp_proj: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": tp_state.date, "turn": tp_state.turn}, tp_state, tp_game)
+	var tp_inbound_option := false
+	for raw_entry_tp: Dictionary in tp_proj.modules.crossing.entries:
+		if str(raw_entry_tp.get("id", "")) != "convoy-route":
+			continue
+		for option: Dictionary in raw_entry_tp.get("options", []):
+			var act: Dictionary = option.get("action", {})
+			if str(act.get("type", "")) == "convoy-sail" and str(act.get("direction", "")) == "into-crimea" \
+					and str(act.get("unitId", "")) == tp_id:
+				tp_inbound_option = true
+	expect.call(tp_inbound_option, "护航航线投影为盒内 TP 给出运回 F10.04 按钮")
+	var tp_back: Dictionary = Match.apply(tp_state, "axis",
+		{"type": "convoy-sail", "direction": "into-crimea", "unitId": tp_id}, tp_game)
+	expect.call(tp_back.ok and tp_state.units.has(tp_id)
+		and str(tp_state.units[tp_id].get("hex", "")) == "10.04",
+		"盒内 TP 可经护航入向运回 F10.04")
+	## --- D. 07 seed 44：轴军鱼雷机（crm_0350）封锁 F47.01 → 苏军 Sea Cap 减半
+	var axis_open := Match.open("07-liberation-offensive", 44)
+	expect.call(axis_open.ok, "07 轴军封锁用例可开局")
+	if not axis_open.ok:
+		return
+	var axis_game: Dictionary = axis_open.value
+	_complete_setup(axis_game)
+	var axis_state: Dictionary = axis_game.record.state
+	axis_state["kind"] = "playing"
+	axis_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	axis_state.aircraft["test:torp"] = {"id": "test:torp", "definitionId": "crm_0350", "ref": "Ge He.111H Torp",
+		"side": "axis", "hex": "10.04", "active": true, "steps": 1, "reduced": false}
+	var axis_opts: Dictionary = Match.standard_options(axis_state, "axis", axis_game)
+	var axis_lock_row: Dictionary = {}
+	for row: Variant in (axis_opts.get("airMissions", []) if axis_opts.get("airMissions", []) is Array else []):
+		if row is Dictionary and str((row as Dictionary).get("kind", "")) == "interdiction":
+			axis_lock_row = row
+	expect.call(str(axis_lock_row.get("target", "")) == "47.01"
+		and (axis_lock_row.get("aircraftIds", []) as Array) == ["test:torp"]
+		and str(axis_lock_row.get("label", "")).contains("封锁"),
+		"07 轴军鱼雷机（crm_0350）出现对 F47.01 的封锁候选")
+	var axis_locked: Dictionary = Match.apply(axis_state, "axis",
+		{"type": "air-mission", "kind": "interdiction", "aircraftIds": ["test:torp"], "target": "47.01"}, axis_game)
+	expect.call(axis_locked.ok, "07 轴军鱼雷机可对 F47.01 宣布封锁（seed 44 防空未命中）")
+	if not axis_locked.ok:
+		return
+	var axis_outcome: Dictionary = axis_state.get("airMissions", {}).get("axis", {}).get("outcome", {})
+	expect.call(bool(axis_outcome.get("success", false)) and is_equal_approx(float(axis_outcome.get("strength", 0.0)), 7.0)
+		and int(axis_outcome.get("column", -1)) == 3, "轴军封锁按设施表结算（强度 7 命中 5–10 列）")
+	var axis_markers: Array = _interdiction_markers(axis_state)
+	expect.call(axis_markers.size() == 1 and str(axis_markers[0].get("hex", "")) == "47.01"
+		and str(axis_markers[0].get("side", "")) == "axis", "轴军封锁成功在 F47.01 放置轴军封锁标记")
+	expect.call(is_equal_approx(float(axis_state.seaCap.soviet), 1.5) and is_equal_approx(float(axis_state.seaCap.axis), 1.0),
+		"F47.01 轴军封锁标记使苏军 Sea Cap 减半（3→1.5），轴军仍为 1")
+	var axis_projected: Dictionary = SeriesProjection.project({"phase": "movement", "actor": "axis",
+		"date": axis_state.date, "turn": axis_state.turn}, axis_state, axis_game)
+	var sea_detail := ""
+	for raw_entry: Dictionary in axis_projected.modules.crossing.entries:
+		if str(raw_entry.get("id", "")) == "sea-cap":
+			sea_detail = str(raw_entry.get("detail", ""))
+	expect.call(sea_detail.contains("F47.01") and sea_detail.contains("减半"),
+		"投影海上运力上限注明轴军封锁 F47.01 使苏军 Sea Cap 减半")
+	axis_state["cursor"] = {"phase": Phase.CLEANUP, "phasing": "axis", "first": "axis"}
+	var own_cleanup: Dictionary = Match.apply(axis_state, "axis", {"type": "complete-phase"}, axis_game)
+	expect.call(own_cleanup.ok and _interdiction_markers(axis_state).size() == 1
+		and is_equal_approx(float(axis_state.seaCap.soviet), 1.5),
+		"轴军清理阶段不移除本方封锁标记，苏军 Sea Cap 仍减半")
+	## --- E. 07 seed 44：苏军清理阶段移除轴军封锁标记并恢复苏军 Sea Cap
+	var clear_open := Match.open("07-liberation-offensive", 44)
+	expect.call(clear_open.ok, "07 清理阶段用例可开局")
+	if not clear_open.ok:
+		return
+	var clear_game: Dictionary = clear_open.value
+	_complete_setup(clear_game)
+	var clear_state: Dictionary = clear_game.record.state
+	clear_state["kind"] = "playing"
+	clear_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	clear_state.aircraft["test:torp"] = {"id": "test:torp", "definitionId": "crm_0350", "ref": "Ge He.111H Torp",
+		"side": "axis", "hex": "10.04", "active": true, "steps": 1, "reduced": false}
+	expect.call(Match.apply(clear_state, "axis",
+		{"type": "air-mission", "kind": "interdiction", "aircraftIds": ["test:torp"], "target": "47.01"}, clear_game).ok
+		and _interdiction_markers(clear_state).size() == 1, "07 第四局轴军封锁成功待清理")
+	clear_state["cursor"] = {"phase": Phase.CLEANUP, "phasing": "soviet", "first": "soviet"}
+	var soviet_cleanup: Dictionary = Match.apply(clear_state, "soviet", {"type": "complete-phase"}, clear_game)
+	expect.call(soviet_cleanup.ok and _interdiction_markers(clear_state).is_empty()
+		and is_equal_approx(float(clear_state.seaCap.soviet), 3.0),
+		"苏军清理阶段移除轴军封锁标记并恢复苏军 Sea Cap 3")
+	## --- F. 07：刻赤渡轮 TP 载货渡运（接收港容量、名额、接收港记账）
+	var ferry_open := Match.open("07-liberation-offensive", 44)
+	expect.call(ferry_open.ok, "07 渡轮 TP 用例可开局")
+	if not ferry_open.ok:
+		return
+	var ferry_game: Dictionary = ferry_open.value
+	_complete_setup(ferry_game)
+	var ferry_state: Dictionary = ferry_game.record.state
+	ferry_state["kind"] = "playing"
+	ferry_state["cursor"] = {"phase": Phase.MOVEMENT, "phasing": "axis", "first": "axis"}
+	for raw_id: Variant in (ferry_state.units as Dictionary).keys():
+		var row: Dictionary = ferry_state.units[raw_id]
+		if str(row.get("side", "")) == "soviet" and bool(row.get("combat", false)):
+			ferry_state.units.erase(raw_id)
+	var tp_west := _axis_unit_at(ferry_state, "45.10", "Axis Truck")
+	expect.call(tp_west != "", "07 F45.10 有运输点可测刻赤渡轮载货")
+	if tp_west == "":
+		return
+	expect.call(Match._ferry_blocked(ferry_state, ferry_game, "axis", "45.10") == false
+		and Match._ferry_blocked(ferry_state, ferry_game, "axis", "48.08") == false
+		and Match._ferry_route_in_enemy_zoc(ferry_state, ferry_game, "axis", "45.10", "48.08") == false,
+		"移走苏军战斗单位后刻赤渡轮端点与航线无阻")
+	ferry_state.units[tp_west]["cargo"] = 5
+	var over_cap: Dictionary = Match.apply(ferry_state, "axis",
+		{"type": "ferry-move", "unitId": tp_west, "to": "48.08"}, ferry_game)
+	expect.call(not over_cap.ok and str(over_cap.get("errorCode", "")) == "crimea:kerch-port-cap",
+		"TP 载货 5T 超过接收港 48.08 容量 4T 被拒")
+	ferry_state.units[tp_west]["cargo"] = 3
+	var ferried: Dictionary = Match.apply(ferry_state, "axis",
+		{"type": "ferry-move", "unitId": tp_west, "to": "48.08"}, ferry_game)
+	expect.call(ferried.ok and str(ferry_state.units[tp_west].get("hex", "")) == "48.08"
+		and int(ferry_state.units[tp_west].get("cargo", -1)) == 3
+		and int(((ferry_state.get("kerchLedger", {}) as Dictionary).get("supplyReceivedT", {}) as Dictionary).get("48.08", 0)) == 3,
+		"TP 载货 3T 经刻赤渡轮从 45.10 渡到 48.08 并记入接收港 3T")
+	var cav := _axis_unit_at(ferry_state, "45.10", "Rum 6 Cav Div")
+	expect.call(cav != "", "07 F45.10 有 Rum 6 Cav Div 可测同渡轮第二名额")
+	if cav != "":
+		ferry_state.units[cav]["mode"] = "move"
+		ferry_state.units[cav]["moveMode"] = true
+		var cav_ferried: Dictionary = Match.apply(ferry_state, "axis",
+			{"type": "ferry-move", "unitId": cav, "to": "48.08"}, ferry_game)
+		expect.call(cav_ferried.ok and str(ferry_state.units[cav].get("hex", "")) == "48.08",
+			"同渡轮第 2 个名额可渡普通单位")
+
+
+static func _lock_crimea_convoy(state: Dictionary, game: Dictionary) -> Dictionary:
+	return Match.apply(state, "soviet",
+		{"type": "air-mission", "kind": "interdiction",
+			"aircraftIds": ["07-liberation-offensive:air:1", "07-liberation-offensive:air:2"],
+			"target": "4.01"}, game)
+
+
+static func _interdiction_markers(state: Dictionary) -> Array:
+	var out: Array = []
+	for raw: Variant in (state.get("markers", []) as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "interdiction":
+			out.append(raw)
+	return out
 
 
 static func _axis_unit_at(state: Dictionary, hex: String, ref_name: String) -> String:

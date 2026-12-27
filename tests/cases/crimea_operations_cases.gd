@@ -4,6 +4,7 @@ const Crossings := preload("res://works/crimea/rules/crossings.gd")
 const Convoy := preload("res://works/crimea/rules/convoy.gd")
 const Naval := preload("res://works/crimea/rules/naval.gd")
 const Command := preload("res://works/crimea/rules/command.gd")
+const SeaCap := preload("res://works/crimea/rules/sea_cap.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const Rules := preload("res://works/crimea/rules/ruleset.gd")
 
@@ -15,6 +16,7 @@ static func run(ctx: Dictionary) -> void:
 	if not compiled.ok:
 		return
 	_air_operations(compiled.value, expect)
+	_interdiction_operations(expect)
 	var calendar: Dictionary = compiled.value.provides["crimea.operationsCalendar"].value
 	var next := {}
 	for turn: int in range(1, 12):
@@ -54,8 +56,11 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(Convoy.sail(sail.merged({"sevastopolEnemyZoc": true, "sevastopolZocNegated": true}), {}).ok,
 		"塞瓦斯托波尔敌 ZOC 被抵消时护航路线照常运作")
 	expect.call(Convoy.sail(sail.merged({"kind": "transportPoint", "re": 1.0, "tokens": 0,
-		"direction": "out-of-crimea", "mode": ""}, true), {}).ok,
+		"direction": "out-of-crimea", "mode": "", "sovietAdjacentSevastopol": true}, true), {}).ok,
 		"运输点可按 RE 经护航路线渡运，不要求移动模式")
+	expect.call(not Convoy.sail(sail.merged({"kind": "transportPoint", "re": 1.0, "tokens": 0,
+		"direction": "out-of-crimea", "mode": ""}, true), {}).ok,
+		"苏军邻接港口前运输点同样不得经护航航线出向撤离")
 	expect.call(not Naval.landing({"onlyNavalInfantry": false, "unitsAndSufficientTransportsInBox": true,
 		"completedInBox": 4}).value.ready, "含非海军步兵的登陆准备需五回合")
 	expect.call(Naval.landing({"onlyNavalInfantry": true, "unitsAndSufficientTransportsInBox": true,
@@ -89,3 +94,49 @@ static func _air_operations(compiled: Dictionary, expect: Callable) -> void:
 		{"kind": "interdiction", "commandDistance": 16}, true))
 	expect.call(beyond.ok and beyond.value is Dictionary and beyond.value.code == "crimea:air-command",
 		"克里米亚运输破坏仍受 15 格指挥距离限制")
+
+
+## §§1.6 / 1.9h：鱼雷机封锁只认本方海上设施格；Sea Cap 减半按轴军封锁标记单独作用。
+static func _interdiction_operations(expect: Callable) -> void:
+	expect.call(Convoy.interdiction_hex("soviet") == "4.01" and Convoy.interdiction_hex("axis") == "47.01"
+		and Convoy.interdiction_hex("other") == "", "鱼雷机封锁格：苏军 F4.01、轴军 F47.01")
+	var markers := [{"kind": "interdiction", "hex": "F4.01", "side": "soviet"},
+		{"kind": "trainbusting", "hex": "47.01", "side": "axis"}]
+	expect.call(Convoy.interdiction_active(markers, "soviet") and not Convoy.interdiction_active(markers, "axis"),
+		"封锁标记按 kind/side/hex 识别，运输破坏标记不算")
+	expect.call(not Convoy.interdiction_active([{"kind": "interdiction", "hex": "4.02", "side": "soviet"}], "soviet")
+		and not Convoy.interdiction_active("bad", "soviet") and not Convoy.interdiction_active(null, "axis"),
+		"异格或无标记数组不视为封锁生效")
+	expect.call(Convoy.interdiction_refusal({"kind": "barrage", "era": "1943-44"}) == null, "非封锁任务不走鱼雷机拒绝")
+	var base := {"kind": "interdiction", "era": "1943-44", "torpedo": true, "side": "soviet", "target": "F4.01",
+		"commandDistance": 0.0, "mixedAirArmies": false}
+	expect.call(Convoy.interdiction_refusal(base) == null, "苏军鱼雷机可封锁 F4.01")
+	expect.call(Convoy.interdiction_refusal(base.merged({"side": "axis", "target": "47.01"}, true)) == null,
+		"轴军鱼雷机可封锁 F47.01")
+	var cases := [
+		[{"era": "1941-42"}, "非 1943–44 年不适用封锁"],
+		[{"torpedo": false}, "非鱼雷轰炸机不得封锁"],
+		[{"side": "romania"}, "非双方的封锁方被拒"],
+		[{"target": "F47.01"}, "苏军封锁只认 F4.01"],
+		[{"side": "axis"}, "轴军封锁只认 F47.01"],
+	]
+	for entry: Variant in cases:
+		var facts: Dictionary = base.merged((entry as Array)[0], true)
+		var refused: Variant = Convoy.interdiction_refusal(facts)
+		expect.call(refused is Dictionary and str((refused as Dictionary).get("code", "")) == "crimea:convoy-interdiction",
+			"封锁专规拒绝：" + str((entry as Array)[1]))
+	expect.call(Command.mission_refusal(base) == null,
+		"苏军鱼雷机封锁 F4.01 通过指挥距离与守势限制校验（需带 torpedo 事实）")
+	expect.call(Command.mission_refusal(base.merged({"torpedo": false}, true)) is Dictionary,
+		"无鱼雷机事实的封锁任务被专规拒绝")
+	expect.call(Command.mission_refusal(base.merged({"side": "axis", "target": "47.01", "commandDistance": 0.0}, true)) == null,
+		"轴军鱼雷机封锁 F47.01 不受苏军 15 格指挥距离限制")
+	expect.call(Command.mission_refusal(base.merged({"target": "4.02"}, true)) is Dictionary,
+		"苏军封锁非 F4.01 格被拒")
+	var meta := {"sea_cap_values": {"soviet": 3, "axis": 2}}
+	var plain := SeaCap.values(meta, "1944-04-08")
+	var halved := SeaCap.values(meta, "1944-04-08", {}, false, true)
+	expect.call(is_equal_approx(float(plain.soviet), 3.0) and is_equal_approx(float(plain.axis), 2.0),
+		"07 Sea Cap 基础值：苏军 3 / 轴军 2")
+	expect.call(is_equal_approx(float(halved.soviet), 1.5) and is_equal_approx(float(halved.axis), 2.0),
+		"轴军封锁 F47.01 只把苏军 Sea Cap 减半，轴军不变")

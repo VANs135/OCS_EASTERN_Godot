@@ -546,7 +546,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/05-cross-of-iron/scenario.json",
-          "note": "可从目录进入共享对局场景：F 图 36 回合战役（1943-09-26 起）；固定初设与范围/任意格布设、§2.3 先手窗口、逐回合补给/补员印表（Sep 1943–May 1944 列，首回合跳过掷骰，轴心所得 SP 强制入 Constanta Box）、1943-44 轴心重建限德军且落 Constanta Box、Alert 池与 2.4b 回池、Air 恢复/重建、七个第 4 乌克兰方面军条件增援块（到达骰与 2D6 11–12 激活）、海军 L3（Sea Cap、港口容量/修理、滩头部署与移除、巡逻/登陆）、§1.6 护航航线（F10.04 ↔ Constanta Box，每向 2 RE，单位与 SP 双向转运）、五档终局胜负结算；未接线：Railheads 双端点（F10.31/F36.35 及 1944-01-01 前推）、第 4 乌克兰方面军激活骰的「轴心进入 Ukraine hex」几何触发（现只走 2D6 11–12）、5 Mar 1944 Withdraw 档（超 36 回合不可达）、TP 载货渡运。"
+          "note": "可从目录进入共享对局场景：F 图 36 回合战役（1943-09-26 起）；固定初设与范围/任意格布设、§2.3 先手窗口、逐回合补给/补员印表（Sep 1943–May 1944 列，首回合跳过掷骰，轴心所得 SP 强制入 Constanta Box）、1943-44 轴心重建限德军且落 Constanta Box、Alert 池与 2.4b 回池、Air 恢复/重建、七个第 4 乌克兰方面军条件增援块（到达骰与 2D6 11–12 激活）、海军 L3（Sea Cap、港口容量/修理、滩头部署与移除、巡逻/登陆）、§1.6 护航航线（F10.04 ↔ Constanta Box，每向 2 RE，单位/SP/TP 载货双向转运）、§1.6 护航封锁（苏军鱼雷机对 F4.01 的 Interdiction 使轴心航线 SP 损半并逐骰步损、TP 只损所载 SP 一半，轴军鱼雷机对 F47.01 封锁使苏军 Sea Cap 减半）、五档终局胜负结算；未接线：Railheads 双端点（F10.31/F36.35 及 1944-01-01 前推）、第 4 乌克兰方面军激活骰的「轴心进入 Ukraine hex」几何触发（现只走 2D6 11–12）、5 Mar 1944 Withdraw 档（超 36 回合不可达）。"
         },
         {
           "scenarioId": "06-sword-of-damocles",
@@ -580,7 +580,7 @@
           "entry": "scene",
           "scene": "res://scripts/view/series_match.tscn",
           "dataPack": "works/crimea/scenarios/07-liberation-offensive/scenario.json",
-          "note": "可从目录进入共享对局场景：F 图 11 回合战役（1944-04-08 至 1944-05-12）；固定初设（35 架 any_airbase 飞机落基地）、第 1 回合仅苏军行动、第 2 回合苏军自动先手、逐回合补给/补员印表（Apr 8–May 12 苏军单列，轴心所得 SP 强制入 Constanta Box）、1943-10-26 起轴心重建落 Constanta Box、Alert 池与 2.4b 回池、Air 恢复/重建、海军 L3（Sea Cap、12 港口容量、滩头 F47.11）、§1.6 护航航线（F10.04 ↔ Constanta Box，每向 2 RE，苏军地面单位进入 F10.04 相邻格后可用出向撤出地面单位，撤离 RE 计入 Constanta 盒并进入四档终局胜负）；未接线：TP 载货渡运、护航封锁（苏联鱼雷机对 F4.01 的 Interdiction 任务链）。"
+          "note": "可从目录进入共享对局场景：F 图 11 回合战役（1944-04-08 至 1944-05-12）；固定初设（35 架 any_airbase 飞机落基地）、第 1 回合仅苏军行动、第 2 回合苏军自动先手、逐回合补给/补员印表（Apr 8–May 12 苏军单列，轴心所得 SP 强制入 Constanta Box）、1943-10-26 起轴心重建落 Constanta Box、Alert 池与 2.4b 回池、Air 恢复/重建、海军 L3（Sea Cap、12 港口容量、滩头 F47.11）、§1.6 护航航线（F10.04 ↔ Constanta Box，每向 2 RE，苏军地面单位进入 F10.04 相邻格后可用出向撤出地面单位，撤离 RE 计入 Constanta 盒并进入四档终局胜负，TP 载货渡运）、§1.6 护航封锁（苏军鱼雷机对 F4.01 的 Interdiction 使轴心航线 SP 损半并逐骰步损、TP 只损所载 SP 一半，轴军鱼雷机对 F47.01 封锁使苏军 Sea Cap 减半，封锁标记在对方下一次清理阶段移除）。"
         }
       ]
     }

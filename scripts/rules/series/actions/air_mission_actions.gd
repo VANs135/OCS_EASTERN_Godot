@@ -15,7 +15,7 @@ const BarrageActions := preload("res://scripts/rules/series/actions/barrage_acti
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 
 const CAPABILITY := {"barrage": "canBarrage", "hip-shoot": "canHipShoot", "fighter-sweep": "canInitiateAirCombat",
-	"trainbusting": "canBarrage", "air-drop": "canAirDrop"}
+	"trainbusting": "canBarrage", "interdiction": "canBarrage", "air-drop": "canAirDrop"}
 
 
 static func plan(context: Dictionary, kind: String, plane_ids: Array, target: String) -> Dictionary:
@@ -158,6 +158,60 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 		return Result.success({"patch": patch, "result": report})
 	var outcome_obj: Variant = {}
 	var state_keys := ["airMissions"]
+	if kind == "interdiction":
+		var strength := 0.0
+		var definitions := _dict(context.get("aircraftDefinitions", {}))
+		for raw_id: Variant in plane_ids:
+			var id := str(raw_id)
+			var unit: Dictionary = Support.unit_by_id(state, id)
+			var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", "")), {}))
+			strength += float(definition.get("barrageStrengthBack", 0) if unit.get("reduced", false) \
+				else definition.get("barrageStrength", 0))
+		var table := _facility_table(context)
+		var columns: Array = _array(table.get("columns", []))
+		var column := BarrageResolution.match_row_index(columns, int(roundi(strength)))
+		if table.is_empty() or column < 0 or column >= columns.size():
+			return Result.failure(_code(context, "barrage-table"), "设施轰炸表缺少对应列")
+		var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 1)
+		if not rolled.ok:
+			return Result.failure(_code(context, "barrage-dice"), "无法掷骰")
+		var dice: Array = _array(_dict(rolled.value.get("value", {})).get("faces", []))
+		if dice.is_empty():
+			return Result.failure(_code(context, "barrage-dice"), "无法掷骰")
+		work["rng"] = rolled.value.get("rng", work.get("rng", {}))
+		var grid: Array = _array(table.get("grid", []))
+		var row_index := int(dice[0]) - 1
+		if row_index < 0 or row_index >= grid.size() or column >= _array(grid[row_index]).size():
+			return Result.failure(_code(context, "barrage-table"), "设施轰炸表缺少对应结果")
+		var code := str(_array(grid[row_index])[column]).strip_edges()
+		var succeeded := false
+		if code != "-":
+			var parsed := BarrageResolution.facility_code(code)
+			if not parsed.ok:
+				return parsed
+			succeeded = bool(parsed.value.get("trainbusting", false))
+		var report := {"code": code, "success": succeeded, "dice": dice, "column": column,
+			"strength": strength, "kind": kind}
+		state_keys.append("rng")
+		if succeeded:
+			var placed: Dictionary = {}
+			for raw_marker: Variant in _array(work.get("markers", [])):
+				if raw_marker is Dictionary and str((raw_marker as Dictionary).get("kind", "")) == "interdiction" \
+						and str((raw_marker as Dictionary).get("hex", "")) == target \
+						and str((raw_marker as Dictionary).get("side", "")) == side:
+					placed = raw_marker
+					break
+			if placed.is_empty():
+				var marker := {"id": "interdiction:%s:air" % target, "kind": "interdiction",
+					"hex": target, "side": side, "cause": "airMission"}
+				var markers: Array = _array(work.get("markers", [])).duplicate(true)
+				markers.append(marker)
+				work["markers"] = markers
+				state_keys.append("markers")
+				report["marker"] = str(marker.id)
+			else:
+				report["marker"] = str(placed.get("id", ""))
+		outcome_obj = report
 	if kind == "trainbusting":
 		if not Support.area_has(context, target):
 			return Result.failure(_code(context, "trainbusting-hex"), "无效目标格")
@@ -802,6 +856,15 @@ static func _barrage_table(context: Dictionary) -> Dictionary:
 	return table if table is Dictionary else {}
 
 
+## §14.8a — 设施轰炸表（封锁/运输破坏等对设施任务共用）；无表返回空字典。
+static func _facility_table(context: Dictionary) -> Dictionary:
+	var cb := _callable(context, "barrageTable")
+	if not cb.is_valid():
+		return {}
+	var table: Variant = cb.call("facility")
+	return table if table is Dictionary else {}
+
+
 static func _distance(context: Dictionary, unit: Dictionary, target: String) -> int:
 	var hex := str(unit.get("hex", ""))
 	if hex != "":
@@ -848,6 +911,9 @@ static func _has_correct_spotter(context: Dictionary, side: String, target: Stri
 
 
 static func _target_allowed(context: Dictionary, side: String, kind: String, target: String) -> bool:
+	if kind == "interdiction":
+		var hook := _callable(context, "airMissionTargetAllowed")
+		return hook.is_valid() and bool(hook.call(side, kind, target))
 	if not Support.area_has(context, target):
 		return false
 	var state := Support.state_of(context)

@@ -88,6 +88,7 @@ static func run(ctx: Dictionary) -> void:
 	_standard_phase_options(expect, compare)
 	_barrage_advanced(expect, compare)
 	_air_mission_execute(expect, compare)
+	_air_mission_interdiction(expect, compare)
 	_air_mission_flak_aftermath(expect, compare)
 	_ground_move(expect, compare)
 	_consolidation(expect, compare)
@@ -2666,6 +2667,99 @@ static func _air_mission_execute(expect: Callable, compare: Callable) -> void:
 		var au: Dictionary = airlift.value.patch.get("unitUpserts", {})
 		compare.call(str(au.get("p2", {}).get("hex", "")), "B", "通规动作 · 空运抵达目标基地")
 		compare.call(bool(au.get("p2", {}).get("active", true)), false, "通规动作 · 空运后飞机未激活")
+
+
+## §14.8a / §1.6：封锁任务走设施表 1D6；目标须由作品钩子放行；成功在目标格放本方封锁标记且不重复。
+static func _air_mission_interdiction(expect: Callable, compare: Callable) -> void:
+	var grid: Array = []
+	for index in range(6):
+		grid.append(["S (4)", "-"])
+	var facility := {"columns": ["1-3", "4-8"], "grid": grid}
+	var state := _base_state()
+	state["phase"] = "movement"
+	state["phasing"] = "axis"
+	state["weather"] = {"air": "clear"}
+	state["airBases"] = [{"side": "axis", "hex": "A", "level": 1}]
+	state["airMissions"] = {}
+	state["markers"] = []
+	state["rng"] = Rng.create_rng_state(11)
+	state["deadPile"] = []
+	state.units["p1"] = {"id": "p1", "definitionId": "torp", "name": "Torp", "kind": "aircraft",
+		"side": "axis", "hex": "A", "active": true, "steps": 2, "combat": false}
+	var context := _context(state)
+	context["aircraftDefinitions"] = {"torp": {"id": "torp", "aircraftType": "T", "rangeHexes": 8,
+		"airAbilities": {"canBarrage": true}, "barrageStrength": 2, "barrageStrengthBack": 1}}
+	context["airBoxDistance"] = func(_unit: Dictionary, _target: String) -> int: return 1
+	context["barrageTable"] = func(id: String) -> Dictionary: return facility if id == "facility" else {}
+	var no_hook := AirMissionActions.plan(context, "interdiction", ["p1"], "B")
+	expect.call(not no_hook.ok and str(no_hook.errorCode) == "series:air-target",
+		"通规动作 · 封锁目标须由作品钩子放行（无钩子被拒）")
+	context["airMissionTargets"] = func(kind: String, who: String) -> Array:
+		return ["B"] if kind == "interdiction" and who == "axis" else []
+	context["airMissionTargetAllowed"] = func(who: String, kind: String, target: String) -> bool:
+		return kind == "interdiction" and who == "axis" and target == "B"
+	var planned := AirMissionActions.plan(context, "interdiction", ["p1"], "B")
+	expect.call(planned.ok, "通规动作 · 封锁任务经钩子放行后可宣布 %s" % planned.get("errorMessage", ""))
+	var opts := StandardPhaseActions.options(state, "axis", context)
+	var listed := false
+	for row: Variant in (opts.get("airMissions", []) if opts.get("airMissions", []) is Array else []):
+		if row is Dictionary and str((row as Dictionary).get("kind", "")) == "interdiction" \
+				and str((row as Dictionary).get("target", "")) == "B" \
+				and str((row as Dictionary).get("label", "")).contains("封锁"):
+			listed = true
+	expect.call(listed, "通规动作 · 计划器把封锁目标列入 airMissions 选项")
+	var wrong_target := AirMissionActions.plan(context, "interdiction", ["p1"], "C")
+	expect.call(not wrong_target.ok and str(wrong_target.errorCode) == "series:air-target",
+		"通规动作 · 不在钩子放行范围的封锁目标被拒")
+	var before := state.duplicate(true)
+	var executed := AirMissionActions.execute(context, "interdiction", ["p1"], "B")
+	expect.call(executed.ok, "通规动作 · 封锁任务执行成功 %s" % executed.get("errorMessage", ""))
+	if executed.ok:
+		var outcome: Dictionary = executed.value.result.get("outcome", {})
+		compare.call(str(executed.value.result.get("kind", "")), "interdiction", "通规动作 · 封锁结果记录任务类型")
+		compare.call(bool(outcome.get("success", false)), true, "通规动作 · 设施表星号结果判封锁成功")
+		compare.call((outcome.get("dice", []) as Array).size(), 1, "通规动作 · 封锁按设施表掷 1D6")
+		compare.call(int(outcome.get("column", -1)), 0, "通规动作 · 强度 2 命中设施表 1–3 列")
+		var patch: Dictionary = executed.value.patch
+		var markers: Array = (patch.get("stateSets", {}) as Dictionary).get("markers", [])
+		var placed := false
+		for marker: Variant in markers:
+			if marker is Dictionary and str((marker as Dictionary).get("kind", "")) == "interdiction" \
+					and str((marker as Dictionary).get("hex", "")) == "B" \
+					and str((marker as Dictionary).get("side", "")) == "axis":
+				placed = true
+		expect.call(placed, "通规动作 · 封锁成功在目标格放置本方封锁标记")
+		if (patch.get("unitUpserts", {}) as Dictionary).has("p1"):
+			compare.call(bool(patch.unitUpserts.p1.get("active", true)), false, "通规动作 · 封锁任务后飞机转为未激活")
+		compare.call(JSON.stringify(state) == JSON.stringify(before), true, "通规动作 · 封锁执行不直接修改对局状态")
+		var after_state: Dictionary = state.duplicate(true)
+		ActionSupport.apply_patch_to_work(after_state, patch)
+		after_state.units["p1"]["active"] = true
+		context["state"] = after_state
+		var again := AirMissionActions.execute(context, "interdiction", ["p1"], "B")
+		expect.call(again.ok and str(again.value.result.get("outcome", {}).get("marker", "")) == "interdiction:B:air",
+			"通规动作 · 已有封锁标记时再次封锁复用原标记")
+		if again.ok:
+			expect.call(not (again.value.patch.get("stateSets", {}) as Dictionary).has("markers"),
+				"通规动作 · 已有同类封锁标记时不重复写入")
+			var after_again: Dictionary = after_state.duplicate(true)
+			ActionSupport.apply_patch_to_work(after_again, again.value.patch)
+			var total := 0
+			for marker: Variant in (after_again.get("markers", []) as Array):
+				if marker is Dictionary and str((marker as Dictionary).get("kind", "")) == "interdiction":
+					total += 1
+			compare.call(total, 1, "通规动作 · 同一格同类封锁标记保持一枚")
+		after_state["markers"] = []
+		after_state.units["p1"]["active"] = true
+		context["state"] = after_state
+		context["aircraftDefinitions"] = {"torp": {"id": "torp", "aircraftType": "T", "rangeHexes": 8,
+			"airAbilities": {"canBarrage": true}, "barrageStrength": 5, "barrageStrengthBack": 4}}
+		var failed := AirMissionActions.execute(context, "interdiction", ["p1"], "B")
+		expect.call(failed.ok and bool(failed.value.result.get("outcome", {}).get("success", true)) == false,
+			"通规动作 · 设施表短横结果判封锁失败")
+		if failed.ok:
+			expect.call(not (failed.value.patch.get("stateSets", {}) as Dictionary).has("markers"),
+				"通规动作 · 封锁失败不放置封锁标记")
 
 
 static func _air_mission_flak_aftermath(expect: Callable, compare: Callable) -> void:
