@@ -124,8 +124,8 @@ static func _crimea(state: Dictionary, expect: Callable) -> void:
 	var next := Setup.next_weather(state, "1944-01-29")
 	expect.call(next.ok and next.value.turn == 2 and next.value.weatherRolls[0].group == "third-winter"
 		and next.value.weatherRolls[-1].group == "crimea" and state.turn == 1, "次回合按组掷骰并保留原状态")
-	expect.call(not Crimea.kherson_source({"D10.03": "soviet", "D12.01": "soviet"})
-		and Crimea.kherson_source({"D10.03": "soviet"}), "赫尔松两侧均敌占时切断补给")
+	expect.call(not Crimea.kherson_source({"D10.3": "soviet", "D12.1": "soviet"})
+		and Crimea.kherson_source({"D10.3": "soviet"}), "赫尔松两侧均敌占时切断补给")
 	expect.call(not Crimea.edge_effect(true, true) and Crimea.edge_effect(true, false), "第四乌克兰方面军南面停用图缘效果")
 	expect.call(Setup.crimea_victory(5, 1).vp == 5 and Setup.crimea_victory(5, 2).vp == 7, "塞瓦斯托波尔两格同时控制才加分")
 	expect.call(Crimea.mandatory_transfer({"division": "111", "scheduled": true,

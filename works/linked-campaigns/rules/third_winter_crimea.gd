@@ -3,9 +3,9 @@ extends RefCounted
 ## Crimea v1.1 §4.1：第 17 集团军边界、乌克兰南缘接缝、撤运、塞瓦斯托波尔计分。
 const Result := preload("res://scripts/core/result.gd")
 const TRANSFER_DIVISIONS := ["73", "111", "336"]
-const KHERSON_NEAR := ["D9.03", "D10.03", "D11.03", "D12.03", "D13.03"]
-const KHERSON_FAR := ["D9.02", "D10.02", "D11.02", "D12.02", "D13.02", "D14.02",
-	"D10.01", "D11.01", "D12.01", "D13.01", "D14.01"]
+const KHERSON_NEAR := ["D9.3", "D10.3", "D11.3", "D12.3", "D13.3"]
+const KHERSON_FAR := ["D9.2", "D10.2", "D11.2", "D12.2", "D13.2", "D14.2",
+	"D10.1", "D11.1", "D12.1", "D13.1", "D14.1"]
 
 
 static func transfer_refusal(facts: Dictionary) -> Variant:

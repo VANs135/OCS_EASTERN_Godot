@@ -22,7 +22,7 @@
    HR-7：`barrage_resolution.volley_strength` 接受 `firingFactors`（1..印刷轰炸值的整数），未启用而传因子、或独立 RE 炮兵再叠因子一律拒绝；战报的 `batteries` 记 `{id,re,factors}`，`barrage.gd`（08）与 `campaign_combat` 炮击都透传；炮击菜单（`dnieper_menu`）给单门选中的炮兵加「本炮打 n/total 因子／恢复全 total 因子」两行。
    用例 `tests/cases/series_optional_rules_cases.gd`；缺省两开关关闭（`series_ruleset_cases` 断言三键缺省值）。
 5. ~~专规 4.0 整节都是可选规则~~（2026-12-14 核对原文后改写：4.1–4.4 已全部实现为开局前勾选、默认关）。4.1 Operation Margarethe（可选部队进场；部队真正上场时给苏军 +2 VP，Lvov 或西缘 10 格内；01/02/03/05 包内 `optional: "4.1"` 数据齐）、4.2 Jansen 1T 编队加油、4.3 第聂伯桥头堡（每回合 6 步兵 RE、跨伏尔加级「All」、战斗值 1/4）、4.4 山地单位 AR+1（`SpecialRules.mountain_ar_bonus` 接战役战斗）。4.2 的开关随 `opening.optionalRules` 带进 08/09 开局状态。剩下只有 4.5 指向的 21.2 / HR-7，并入第 4 项。
-6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续（含 `works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法）。
+6. **克里米亚与 TFB 的同类条目**：低优先，等第三冬收尾后再继续。~~`works/linked-campaigns/rules/third_winter_crimea.gd` 的 `KHERSON_NEAR/FAR` 两位行号写法~~（2026-12-27 **已修**：改为包内实际格号 `D9.3`/`D9.2` 等，用例同步，`linked_campaign_cases` 167/167）。
 
 ### 2026-12-20 初设自由项改造后遗留
 
