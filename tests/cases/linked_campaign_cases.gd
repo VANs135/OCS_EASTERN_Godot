@@ -24,6 +24,7 @@ static func run(ctx: Dictionary) -> void:
 		return
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
+	_merged_opening_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
 	_crimea_06_arrivals(crimea.value, expect)
@@ -51,9 +52,15 @@ static func _tfb(state: Dictionary, expect: Callable) -> void:
 		and opening.partisanDraws.size() == 3 and opening.partisanPool.size() == 5
 		and opening.date == state.date and opening.rng == state.rng,
 		"联动会话装配戈梅利–基辅初设、专属增援和同一随机序列")
-	var unscheduled := Setup.prepare("tfb-ttw", "january", 4321)
-	expect.call(unscheduled.ok and not Setup.next_weather(unscheduled.value, unscheduled.value.opening.start).ok,
-		"未核实战役首回合须显式提供剧本天气")
+	var january := Setup.prepare("tfb-ttw", "january", 4321)
+	expect.call(january.ok and january.value.weatherByGroup["tfb"].ground == "freeze"
+		and january.value.weatherByGroup["tfb"].flight == "none"
+		and bool(january.value.weatherByGroup["tfb"].ice)
+		and january.value.weatherByGroup["third-winter"].ground == "freeze"
+		and january.value.weatherByGroup["third-winter"].flight == "none"
+		and (january.value.weatherRolls as Array).is_empty()
+		and not Setup.weather("tfb-ttw", "1944-01-26", 1, {}, func(_reason: String, _group: String) -> int: return 1, {}).ok,
+		"1 月正式合并初设使用已核实的 Freeze / No Flight（TFB 河流结冰），缺首回合剧本天气仍拒绝")
 	var crossed := {"fromGroup": "tfb", "toGroup": "third-winter", "side": "soviet",
 		"isMultiUnitFormation": true, "crossedFormations": ["first"], "formationId": "second"}
 	expect.call(Compiled.veto(compiled, "linkTransfer", crossed).value.code == "sgo:cross-limit",
@@ -137,6 +144,283 @@ static func _crimea(state: Dictionary, expect: Callable) -> void:
 	if result.ok:
 		expect.call(not Crimea.evacuate(evacuation.merged({"unitId": "sample-two"}, true),
 			result.value.ledger, func(_reason): return 1).ok, "轴撤运上限按回合累计")
+
+
+static func _merged_opening_cases(expect: Callable) -> void:
+	var september := Setup.prepare("tfb-ttw", "september", 4321)
+	var january := Setup.prepare("tfb-ttw", "january", 4321)
+	var crimea_september := Setup.prepare("ttw-crimea", "september", 4321)
+	expect.call(september.ok and january.ok and crimea_september.ok,
+		"9 月/1 月 TFB-TTW 与 9 月 TTW-Crimea 正式合并初设均可装配")
+	if not (september.ok and january.ok and crimea_september.ok):
+		return
+	_merged_common(september.value, "tfb-ttw", "september", 1578, 86, 189, 3, 265, 2211, 303, 63, expect)
+	_merged_common(january.value, "tfb-ttw", "january", 1609, 75, 196, 4, 283, 1941, 120, 27, expect)
+	_merged_common(crimea_september.value, "ttw-crimea", "september", 1012, 86, 117, 3, 179, 1514, 174, 63, expect)
+	_merged_tfb_ttw(september.value, january.value, expect)
+	_merged_ttw_crimea(crimea_september.value, expect)
+
+
+static func _merged_common(state: Dictionary, map_id: String, opening_id: String,
+		units: int, boxed_units: int, air: int, air_on_map: int, markers: int, pieces: int,
+		arrivals: int, turns: int, expect: Callable) -> void:
+	var opening: Dictionary = state.opening
+	var od: Dictionary = state.openingData
+	var setup: Dictionary = od.setup
+	var board: Dictionary = state.board
+	var placed_units := 0
+	var boxed := 0
+	var placed_markers := 0
+	var off_board := 0
+	for raw: Variant in setup.units:
+		var row: Dictionary = raw
+		var box := str(row.get("rvgkBox", ""))
+		if box != "":
+			boxed += 1
+			if row.has("at") or row.has("hex") or row.has("worldHex") or box not in ["RVGK-1", "RVGK-2"]:
+				off_board += 1
+			continue
+		var world := str(row.get("worldHex", ""))
+		if world != "":
+			placed_units += 1
+			if not board.hexes.has(world) or board.hexes[world].get("on_map", true) != true:
+				off_board += 1
+	for raw: Variant in setup.markers:
+		var row: Dictionary = raw
+		var world := str(row.get("worldHex", ""))
+		if world != "":
+			placed_markers += 1
+			if not board.hexes.has(world) or board.hexes[world].get("on_map", true) != true:
+				off_board += 1
+	var placed_air := 0
+	var non_aircraft := 0
+	for raw: Variant in setup.air:
+		var row: Dictionary = raw
+		var piece: Dictionary = od.unitDefinitions.get(str(row.get("unitId", "")), {})
+		if str(piece.get("kind", "")) != "aircraft":
+			non_aircraft += 1
+		if str(row.get("worldHex", "")) != "":
+			placed_air += 1
+			if not board.hexes.has(str(row.worldHex)):
+				off_board += 1
+	var blocks := 0
+	var entries := 0
+	var unresolved := 0
+	for raw_block: Variant in od.arrivals:
+		var block: Dictionary = raw_block
+		blocks += 1
+		for raw_entry: Variant in block.get("entries", []):
+			var entry: Dictionary = raw_entry
+			if entry.has("ref") and entry.get("ref") != null and str(entry.ref) != "":
+				entries += 1
+				if str(entry.get("unitId", "")) == "" or not od.unitDefinitions.has(str(entry.unitId)):
+					unresolved += 1
+	var bad_synthetic := 0
+	for raw_piece: Variant in od.pieces.values():
+		var piece: Dictionary = raw_piece
+		var stats: Dictionary = piece.get("stats", {})
+		if bool(stats.get("synthetic", false)) and str(piece.get("kind", "")) != "marker":
+			bad_synthetic += 1
+	expect.call(int(state.turn) == 1 and str(state.date) == str(opening.start)
+		and (state.weatherRolls as Array).is_empty()
+		and setup.units.size() == units and boxed == boxed_units
+		and placed_units == units - boxed_units
+		and setup.air.size() == air and placed_air == air_on_map and non_aircraft == 0
+		and setup.markers.size() == markers and placed_markers == markers
+		and off_board == 0 and dp_blocks(od) == arrivals and blocks == arrivals
+		and od.pieces.size() == pieces and entries > 0 and unresolved == 0 and bad_synthetic == 0
+		and od.initialHexControl.size() == 211 and od.turnDates.size() == turns
+		and str(od.meta.get("id", "")) == map_id + "/" + opening_id,
+		"合并初设 %s/%s：单位 %d（盘面 %d / RVGK 盒 %d）、飞机 %d（落盘 %d）、标记 %d、算子定义 %d、到达块 %d / 条目引用全部解析且投影在封版内" % [
+			map_id, opening_id, units, units - boxed_units, boxed_units, air, air_on_map, markers, pieces, arrivals])
+
+
+static func dp_blocks(od: Dictionary) -> int:
+	var count := 0
+	for raw_date: Variant in od.arrivalsByDate:
+		count += (od.arrivalsByDate[raw_date] as Array).size()
+	return count
+
+
+static func _merged_unit(setup: Dictionary, source_db: String, ref: String) -> Dictionary:
+	for raw: Variant in setup.units:
+		var row: Dictionary = raw
+		if str(row.get("source_db", "")) == source_db and str(row.get("ref", "")) == ref:
+			return row
+	return {}
+
+
+static func _merged_air_row(setup: Dictionary, source_db: String, ref: String) -> Dictionary:
+	for raw: Variant in setup.air:
+		var row: Dictionary = raw
+		if str(row.get("source_db", "")) == source_db and str(row.get("ref", "")) == ref:
+			return row
+	return {}
+
+
+static func _merged_piece_for(od: Dictionary, row: Dictionary) -> Dictionary:
+	if row.is_empty():
+		return {}
+	return od.unitDefinitions.get(str(row.get("unitId", "")), {})
+
+
+static func _merged_tfb_ttw(september: Dictionary, january: Dictionary, expect: Callable) -> void:
+	var sep_weather: Dictionary = september.weatherByGroup
+	var jan_weather: Dictionary = january.weatherByGroup
+	expect.call(sep_weather["tfb"].ground == "dry" and sep_weather["tfb"].flight == "normal"
+		and not bool(sep_weather["tfb"].get("ice", false))
+		and sep_weather["third-winter"].ground == "dry" and sep_weather["third-winter"].flight == "normal"
+		and jan_weather["tfb"].ground == "freeze" and jan_weather["tfb"].flight == "none"
+		and bool(jan_weather["tfb"].ice)
+		and jan_weather["third-winter"].ground == "freeze" and jan_weather["third-winter"].flight == "none",
+		"TFB-TTW 9 月 Dry/Normal、1 月 Freeze/No Flight 且 TFB 河流结冰；两地图组首回合天气各自生效")
+	var sep_obj: Dictionary = september.openingData.objectives
+	var jan_obj: Dictionary = january.openingData.objectives
+	expect.call(str(sep_obj.get("result", "")) == "two-games" and int(sep_obj.terminal.turn) == 63
+		and not (sep_obj.thirdWinter as Dictionary).is_empty() and not (sep_obj.tfb as Dictionary).is_empty()
+		and str(jan_obj.get("result", "")) == "two-games" and int(jan_obj.terminal.turn) == 27
+		and not (jan_obj.thirdWinter as Dictionary).is_empty() and not (jan_obj.tfb as Dictionary).is_empty(),
+		"TFB-TTW 两开局终局回合为 63 / 27，各自携带 TFB 与第三冬胜负配置并分别结算")
+	var sep_board: Dictionary = september.board
+	var sep_ttw := _merged_unit(september.openingData.setup, "ttw", "Sov 42 AT Bde")
+	var sep_tfb := _merged_unit(september.openingData.setup, "tfb", "Sov 58 Rifle Div")
+	expect.call(not sep_ttw.is_empty() and sep_ttw.at == {"map": "D", "col": 53, "row": 35}
+		and sep_ttw.worldHex == Map.to_world(sep_board, "third-winter", "D53.35")
+		and not sep_tfb.is_empty() and sep_tfb.at == {"map": "D", "col": 30, "row": 35}
+		and sep_tfb.worldHex == Map.to_world(sep_board, "tfb", "D30.35"),
+		"TTW B53.1 与 TFB B30.1 接缝印刷格均归并到封版保留侧 D53.35 / D30.35 且世界格一致")
+	var jan_board: Dictionary = january.board
+	var jan_ttw := _merged_unit(january.openingData.setup, "ttw", "Sov 1 Gd Abn Div")
+	var jan_tfb := _merged_unit(january.openingData.setup, "tfb", "Sov 192 Rifle Div")
+	expect.call(not jan_ttw.is_empty() and jan_ttw.at == {"map": "D", "col": 19, "row": 34}
+		and jan_ttw.worldHex == Map.to_world(jan_board, "third-winter", "D19.34")
+		and not jan_tfb.is_empty() and jan_tfb.at == {"map": "D", "col": 22, "row": 35}
+		and jan_tfb.worldHex == Map.to_world(jan_board, "tfb", "D22.35"),
+		"1 月 TTW B19.0 与 TFB B22.1 接缝印刷格归并到 D19.34 / D22.35")
+	var sep_box := _merged_unit(september.openingData.setup, "ttw", "Sov 4.Gd Cav Corps")
+	var jan_box := _merged_unit(january.openingData.setup, "ttw", "Sov HQ 2nd Tank Army")
+	expect.call(not sep_box.is_empty() and str(sep_box.get("rvgkBox", "")) == "RVGK-1"
+		and not sep_box.has("at") and not sep_box.has("worldHex")
+		and not jan_box.is_empty() and str(jan_box.get("rvgkBox", "")) == "RVGK-1"
+		and not jan_box.has("at") and not jan_box.has("worldHex"),
+		"TTW 初设 RVGK 盒内单位保留 rvgkBox，不写入 at/worldHex")
+	var sep_air_row := _merged_air_row(september.openingData.setup, "tfb", "Sov La.5 18th Air Army")
+	var sep_air := _merged_piece_for(september.openingData, sep_air_row)
+	var sep_air_stats: Dictionary = sep_air.get("stats", {})
+	var sep_air_front: Dictionary = sep_air_stats.get("front", {})
+	var sep_air_back: Dictionary = sep_air_stats.get("back", {})
+	var sep_pj_row := _merged_unit(september.openingData.setup, "tfb", "Ge 474 PJ Bn")
+	var sep_pj := _merged_piece_for(september.openingData, sep_pj_row)
+	var sep_pj_stats: Dictionary = sep_pj.get("stats", {})
+	var jan_air_row := _merged_air_row(january.openingData.setup, "tfb", "Sov La.5 18th Air Army")
+	var jan_air := _merged_piece_for(january.openingData, jan_air_row)
+	var jan_air_stats: Dictionary = jan_air.get("stats", {})
+	expect.call(not sep_air.is_empty() and str(sep_air.get("kind", "")) == "aircraft"
+		and int(sep_air_stats.get("airCombat", -1)) == 4 and int(sep_air_stats.get("bombing", -1)) == 3
+		and str(sep_air_front.get("air_combat", "")) == "4" and str(sep_air_front.get("bombing", "")) == "3"
+		and str(sep_air_back.get("air_combat", "")) == "3" and str(sep_air_back.get("bombing", "")) == "2"
+		and not sep_pj.is_empty() and (sep_pj_stats.get("abilities", []) as Array).has("attack_only_defense")
+		and not jan_air.is_empty() and str(jan_air.get("kind", "")) == "aircraft"
+		and int(jan_air_stats.get("airCombat", -1)) == 4,
+		"TFB 快照飞机定义改为 aircraft 并保留空战/轰炸/背面值，带能力单位保留 abilities")
+	var sep_board_groups: Dictionary = september.openingData.weather.groups
+	expect.call(str(sep_board_groups.tfb.roll) == "separate" and str(sep_board_groups["third-winter"].roll) == "shared"
+		and int(sep_board_groups.size()) == 2 and not bool(sep_board_groups.tfb.initial.get("ice", false)),
+		"TFB-TTW 9 月天气元数据登记 TFB 独立掷骰、第三冬共用掷骰与各自首回合初始值")
+	_merged_tfb_setup_extra(september.openingData.setup, 3, 1, 18, 17, expect)
+	_merged_tfb_setup_extra(january.openingData.setup, 4, 0, 24, 12, expect)
+
+
+static func _merged_markers_of(setup: Dictionary, source_db: String, suffix: String) -> Array:
+	var rows: Array = []
+	for raw: Variant in setup.markers:
+		var row: Dictionary = raw
+		if str(row.get("source_db", "")) == source_db and str(row.get("ref", "")).ends_with(suffix):
+			rows.append(row)
+	return rows
+
+
+static func _merged_tfb_setup_extra(setup: Dictionary, air_markers: int, pending_air: int,
+		alerts: int, groups: int, expect: Callable) -> void:
+	var fixed := _merged_markers_of(setup, "tfb", "Air Army HQ Marker")
+	var placed := 0
+	for raw: Variant in fixed:
+		var row: Dictionary = raw
+		if str(row.get("kind", "")) == "air-army-hq" and str(row.get("worldHex", "")) != "":
+			placed += 1
+	var pending: Array = setup.get("tfbPendingAirMarkers", [])
+	expect.call(fixed.size() == air_markers and placed == air_markers
+		and pending.size() == pending_air
+		and (pending_air == 0 or (str(pending[0].army) == "3rd"
+			and str(pending[0].placement).contains("任选"))),
+		"TFB 初设空军集团军 HQ 标记：固定落盘 %d 枚、待玩家任选 %d 枚" % [air_markers, pending_air])
+	var alert_rows: Array = setup.get("tfbRandomAlerts", [])
+	var alert_placed := 0
+	for raw: Variant in alert_rows:
+		if str((raw as Dictionary).get("worldHex", "")) != "":
+			alert_placed += 1
+	var group_rows: Array = setup.get("tfbFormationGroups", [])
+	var group_placed := 0
+	for raw: Variant in group_rows:
+		if str((raw as Dictionary).get("worldHex", "")) != "":
+			group_placed += 1
+	expect.call(alert_rows.size() == alerts and alert_placed == alerts
+		and group_rows.size() == groups and group_placed == groups,
+		"TFB 初设随机 Alert %d 条与编成组 %d 条全部保留并投影到封版世界格" % [alerts, groups])
+
+
+static func _merged_ttw_crimea(state: Dictionary, expect: Callable) -> void:
+	var weather: Dictionary = state.weatherByGroup
+	expect.call(weather["third-winter"].ground == "dry" and weather["third-winter"].flight == "normal"
+		and weather.crimea.ground == "dry" and weather.crimea.flight == "normal"
+		and not bool(weather.crimea.get("ice", false)),
+		"TTW-Crimea 9 月首回合 A-D 与 F 图均为 Dry / Normal，F 图未冻结")
+	var od: Dictionary = state.openingData
+	var setup: Dictionary = od.setup
+	var choices: Array = od.meta.combinedChoices
+	expect.call(choices.size() == 1 and str(choices[0].kept.ref) == "Sov 6 Gd Tk Bde"
+		and str(choices[0].kept.hex) == "D47.14" and str(choices[0].dropped.ref) == "Sov 6 Gd Tk Bde (yellow)"
+		and str(choices[0].dropped.hex) == "F59.06",
+		"TTW-Crimea 9 月重复的近卫坦克营按 §4.1 二选一：保留 TTW 版 D47.14、删除 CRM 版 F59.06")
+	var yellow_on_map := false
+	for raw: Variant in setup.units:
+		if str((raw as Dictionary).get("ref", "")) == "Sov 6 Gd Tk Bde (yellow)":
+			yellow_on_map = true
+	var kept := _merged_unit(setup, "ttw", "Sov 6 Gd Tk Bde")
+	expect.call(not yellow_on_map and not kept.is_empty() and kept.at == {"map": "D", "col": 47, "row": 14},
+		"CRM 版黄色近卫坦克营不在盘面，TTW 版近卫坦克营留在 D47.14")
+	expect.call((od.transfers as Array).size() == 3
+		and str(od.transfers[0].division) == "73" and str(od.transfers[0].arrivalDate) == "1943-12-08"
+		and str(od.transfers[1].division) == "336" and str(od.transfers[1].arrivalDate) == "1944-01-12"
+		and str(od.transfers[2].division) == "111" and od.transfers[2].arrivalRef == null,
+		"TTW-Crimea 9 月登记 73 / 336 两师克里米亚到达与 111 师无独立到达条目的待裁决转隶")
+	expect.call(int(setup.ignoredCrimeaConditional.count) == 7 and od.transfers.size() == 3
+		and od.objectives.result == "third-winter-plus-sevastopol"
+		and int(od.objectives.crimeaBonus.vp) == 2
+		and (od.objectives.crimeaBonus.hexes as Array).has("F10.04")
+		and (od.objectives.crimeaBonus.hexes as Array).has("F11.05")
+		and od.has("ttwScoring") and not (od.ttwScoring as Dictionary).is_empty(),
+		"TTW-Crimea 9 月忽略 7 块 4th Ukrainian conditional，终局采用第三冬胜负并附加塞瓦斯托波尔双格 +2 VP")
+	var box_unit := _merged_unit(setup, "ttw", "Sov 4.Gd Cav Corps")
+	expect.call(not box_unit.is_empty() and str(box_unit.get("rvgkBox", "")) == "RVGK-1"
+		and not box_unit.has("at") and not box_unit.has("worldHex"),
+		"TTW-Crimea 9 月 TTW RVGK 盒内单位保留 rvgkBox，不落入盘面")
+	var fw_row := _merged_air_row(setup, "crimea", "Ge Fw.190A")
+	var fw := _merged_piece_for(od, fw_row)
+	var fw_stats: Dictionary = fw.get("stats", {})
+	var fw_front: Dictionary = fw_stats.get("front", {})
+	var fw_back: Dictionary = fw_stats.get("back", {})
+	var flak_row := _merged_unit(setup, "crimea", "Ge 86 Lw Flak Bn")
+	var flak := _merged_piece_for(od, flak_row)
+	var flak_stats: Dictionary = flak.get("stats", {})
+	expect.call(not fw_row.is_empty() and str(fw_row.get("side", "")) == "axis"
+		and not fw.is_empty() and str(fw.get("kind", "")) == "aircraft" and str(fw.get("side", "")) == "axis"
+		and int(fw_stats.get("airCombat", -1)) == 5 and int(fw_stats.get("bombing", -1)) == 1
+		and str(fw_front.get("air_combat", "")) == "5" and str(fw_front.get("bombing", "")) == "1"
+		and str(fw_back.get("air_combat", "")) == "4" and str(fw_back.get("bombing", "")) == "0"
+		and str(fw_stats.get("faction", "")) == "AXIS"
+		and not flak.is_empty() and str((flak_stats.get("back", {}) as Dictionary).get("A", "")) == "(2)",
+		"CRIMEA 快照飞机定义改为 aircraft 并补阵营/空战/轰炸/背面值，地面定义保留 back")
 
 
 static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:

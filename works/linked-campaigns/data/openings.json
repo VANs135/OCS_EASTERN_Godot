@@ -3,14 +3,43 @@
     {
       "id": "september",
       "start": "1943-09-26",
-      "status": "awaiting-verified-setup",
-      "source": "TFB Exclusive Rules §4.1"
+      "status": "data-loaded",
+      "source": "TFB §4.1; TFB 01 + TTW 01",
+      "dataPack": "tfb-ttw-september",
+      "end": "1944-04-26",
+      "turns": 63,
+      "firstSide": "soviet",
+      "firstWeather": {
+        "tfb": {
+          "ground": "dry",
+          "flight": "normal"
+        },
+        "third-winter": {
+          "ground": "dry",
+          "flight": "normal"
+        }
+      }
     },
     {
       "id": "january",
       "start": "1944-01-26",
-      "status": "awaiting-verified-setup",
-      "source": "TFB Exclusive Rules §4.1"
+      "status": "data-loaded",
+      "source": "TFB §4.1; TFB 02 + TTW 02",
+      "dataPack": "tfb-ttw-january",
+      "end": "1944-04-26",
+      "turns": 27,
+      "firstSide": "soviet",
+      "tfbStartsFrozen": true,
+      "firstWeather": {
+        "tfb": {
+          "ground": "freeze",
+          "flight": "none"
+        },
+        "third-winter": {
+          "ground": "freeze",
+          "flight": "none"
+        }
+      }
     },
     {
       "id": "gomel-kiev",
@@ -77,8 +106,25 @@
     {
       "id": "september",
       "start": "1943-09-26",
-      "status": "awaiting-verified-setup",
-      "source": "Crimea v1.1 §4.1"
+      "status": "data-loaded",
+      "scenarioId": "05-cross-of-iron",
+      "ttwScenarioId": "01-dnepr-battles",
+      "source": "Crimea v1.1 §4.1; CRM 05 + TTW 01",
+      "dataPack": "ttw-crimea-september",
+      "end": "1944-04-26",
+      "turns": 63,
+      "firstSide": "soviet",
+      "crimeaStartsFrozen": false,
+      "firstWeather": {
+        "third-winter": {
+          "ground": "dry",
+          "flight": "normal"
+        },
+        "crimea": {
+          "ground": "dry",
+          "flight": "normal"
+        }
+      }
     }
   ]
 }
