@@ -4,8 +4,12 @@ extends RefCounted
 ## 本文件只消费 `prepare` 已装载的合并初设快照，不另判规则、不改 L1/L2：
 ## - 装配盘面/盒内单位、飞机与池、标记、初始控制、算术定义与回合日历；
 ## - 跨图回合机沿用先手→后手→整回合→下一回合（天气回调返回新状态）口径；
-## - 当前日期的到达块按行动方列出待办（`arrival_blocks`），到达结算与动作链留待后续批次。
+## - 当前日期的到达块按行动方列出待办（`arrival_blocks`），并按印刷 channel 结算核心到达（`settle_arrivals`）；
+##   动作链、L3 投影与存档留待后续批次。
 const Result := preload("res://scripts/core/result.gd")
+const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
+const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
+const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
 const GROUPS := {
 	"tfb-ttw": ["tfb", "third-winter"],
@@ -17,6 +21,8 @@ const DATA_PACKS := {
 	"ttw-crimea": ["ttw-crimea-september"],
 }
 const MARKER_KINDS := ["marker", "air-army-hq", "luftflotte-hq"]
+const GROUND_KINDS := ["unit", "land", "hq", "transport"]
+const FORMATION_SUFFIXES := [" Div", " Corps", " Bde", " Brigade"]
 
 
 ## 在 `Linked.prepare(...)` 结果上装配正式合并初设回合状态。
@@ -114,10 +120,16 @@ static func build(prepared: Dictionary) -> Dictionary:
 	var built_units := _build_units(setup.get("units", []), defs, by_name)
 	var built_air := _build_air(setup.get("air", []), defs, by_name)
 	var built_markers := _build_markers(setup.get("markers", []), defs, by_name)
+	var setup_refs: Dictionary = built_units.setup_refs
+	for raw_plane: Variant in built_air.placed.values():
+		var plane: Dictionary = raw_plane
+		var plane_ref := str(plane.get("ref", ""))
+		if plane_ref != "":
+			setup_refs[plane_ref] = true
 	game["units"] = built_units.units
 	game["unitsByRef"] = built_units.by_ref
 	game["rvgkBoxes"] = built_units.rvgk_boxes
-	game["setupRefs"] = built_units.setup_refs
+	game["setupRefs"] = setup_refs
 	game["placedUnitCount"] = built_units.placed
 	game["boxedUnitCount"] = built_units.boxed
 	game["unplacedUnitCount"] = built_units.unplaced
@@ -126,7 +138,12 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["airPool"] = built_air.pool
 	game["markers"] = built_markers.on_map
 	game["markersByRef"] = built_markers.by_ref
+	game["airBases"] = _build_airbases(built_markers.on_map)
 	game["markerPool"] = []
+	game["reserveMarkers"] = {"soviet": 0, "axis": 0}
+	game["arrivalPool"] = []
+	game["withdrawn"] = []
+	game["arrivalGrants"] = []
 	game["hexControl"] = control.duplicate(true)
 	game["arrivalsByDate"] = (od.get("arrivalsByDate", {}) as Dictionary).duplicate(true) \
 		if od.get("arrivalsByDate") is Dictionary else {}
@@ -301,6 +318,28 @@ static func _build_markers(rows: Array, defs: Dictionary, by_name: Dictionary) -
 	return {"on_map": on_map, "by_ref": by_ref}
 
 
+## 从盘面 “Airbase Strength N” 标记装配本方空军基地索引（hex → side / level）；
+## 无格号（unplaced）的标记不入索引。同一格重复只保留首个（当前三快照无冲突）。
+static func _build_airbases(markers: Array) -> Dictionary:
+	var out := {}
+	for raw: Variant in markers:
+		if not raw is Dictionary:
+			continue
+		var marker: Dictionary = raw
+		var ref := _text(marker.get("ref", ""))
+		if not ref.begins_with("Airbase Strength "):
+			continue
+		var hex := _text(marker.get("hex", ""))
+		var level_text := ref.substr("Airbase Strength ".length()).strip_edges()
+		if hex == "" or not level_text.is_valid_int() or out.has(hex):
+			continue
+		var level := int(level_text)
+		if level > 0:
+			out[hex] = {"side": _text(marker.get("side", "")), "level": level,
+				"markerId": _text(marker.get("id", "")), "ref": ref}
+	return out
+
+
 static func _begin_game_turn(game: Dictionary) -> void:
 	game["activeSide"] = str(game.get("firstSide", "soviet"))
 	var date := str(game.get("date", ""))
@@ -332,7 +371,50 @@ static func _terminal_turn(game: Dictionary) -> int:
 	return turn
 
 
-## 当前日期 + 当前行动方的待办到达块（`arrivalLog` 已记的跳过）。本批只列队，不落盘。
+## 当前日期 + 当前行动方的待办到达块（`arrivalLog` 已记的跳过）。
+## 条目 `inPlay` 只认初设盘面已提供且当前仍有在场活跃单位的 ref（`setupRefs`，含已落盘飞机）；
+## 撤编/消灭后同 ref 再次到达不再被跳过。块 `conditional` / `placement` 由合并到达规则模块给出，
+## `needsChoice` 表示落盘需选格或盒。
+static func _unit_active(unit: Dictionary) -> bool:
+	if unit.is_empty():
+		return false
+	if str(unit.get("hex", "")) == "" or str(unit.get("status", "")) == "withdrawn":
+		return false
+	return not bool(unit.get("destroyed", false)) and not bool(unit.get("eliminated", false))
+
+
+static func _setup_ref_active(game: Dictionary, ref: String) -> bool:
+	if ref == "":
+		return false
+	var setup_refs: Dictionary = game.get("setupRefs", {}) if game.get("setupRefs") is Dictionary else {}
+	if not setup_refs.has(ref):
+		return false
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var by_ref: Dictionary = game.get("unitsByRef", {}) if game.get("unitsByRef") is Dictionary else {}
+	for raw_id: Variant in by_ref.get(ref, []):
+		var unit: Variant = units.get(str(raw_id))
+		if unit is Dictionary and _unit_active(unit):
+			return true
+	var aircraft: Dictionary = game.get("aircraft", {}) if game.get("aircraft") is Dictionary else {}
+	for raw_plane: Variant in aircraft.values():
+		if not raw_plane is Dictionary:
+			continue
+		var plane: Dictionary = raw_plane
+		if str(plane.get("ref", "")) == ref and str(plane.get("status", "")) != "withdrawn" \
+				and str(plane.get("hex", "")) != "":
+			return true
+	return false
+
+
+static func _prune_setup_ref(game: Dictionary, ref: String) -> void:
+	if ref == "" or not (game.get("setupRefs") is Dictionary):
+		return
+	if not (game.setupRefs as Dictionary).has(ref):
+		return
+	if not _setup_ref_active(game, ref):
+		(game.setupRefs as Dictionary).erase(ref)
+
+
 static func arrival_blocks(game: Dictionary, side: String = "") -> Array:
 	if bool(game.get("over", false)):
 		return []
@@ -351,6 +433,11 @@ static func arrival_blocks(game: Dictionary, side: String = "") -> Array:
 		var key := "%s|%s|%d" % [str(block.get("date", date)), str(block.get("side", actor)), index]
 		if log.has(key):
 			continue
+		var channel := _text(block.get("channel", ""))
+		var phase := _text(block.get("phase", ""))
+		var conditional := _text(block.get("condition", "")).strip_edges() != ""
+		var placement := MergedArrivals.placement_of(channel, phase, conditional)
+		var block_source := _text(block.get("source_db", ""))
 		var entries: Array = []
 		for raw_entry: Variant in block.get("entries", []):
 			var entry: Dictionary = raw_entry
@@ -364,12 +451,16 @@ static func arrival_blocks(game: Dictionary, side: String = "") -> Array:
 				"qty": _quantity(entry),
 				"kind": _entry_kind(definition, entry),
 				"definitionMissing": (uid != "" or ref != "") and definition.is_empty(),
+				"sourceDb": _text(entry.get("source_db", block_source)),
+				"inPlay": _setup_ref_active(game, ref),
+				"resource": Arrivals.is_resource(ref),
 			})
 		out.append({
 			"key": key, "index": index, "date": date, "side": actor,
-			"phase": _text(block.get("phase", "")),
-			"channel": _text(block.get("channel", "")),
-			"sourceDb": _text(block.get("source_db", "")),
+			"phase": phase, "channel": channel,
+			"sourceDb": block_source,
+			"conditional": conditional, "placement": placement,
+			"needsChoice": MergedArrivals.needs_choice(placement),
 			"entries": entries,
 		})
 	return out
@@ -470,3 +561,777 @@ static func end_player_turn(game: Dictionary, next_weather: Callable = Callable(
 	_log(next_game, "side-end", {"side": second, "next": first})
 	_begin_game_turn(next_game)
 	return Result.success(next_game)
+
+
+## 结算一个当前日期/当前行动方的待办到达块。choice：{"hex": 盘面格, "airHex": 空军基地格, "box": "RVGK-1" / "RVGK-2"}。
+## 落盘类别由 `MergedArrivals` 按印刷 channel 判定：withdraw / deadpile / available 无需选格；
+## rvgk 选盒后直接进 RVGK 盒；front-hq / army-hq / airbase / fixed-hex / detrainable 校验落点后落盘
+## （地面/标记进 `units`/`markers`，飞机进 `aircraft`，补给点/运输点进 `arrivalPool`，Pax/Eq/点数进 `arrivalGrants`）。
+## 条件块、variable、可选规则 4.1、Deploy、未接线 channel 与未登记空 channel 均显式拒绝；失败不改写任何状态。
+static func settle_arrivals(game: Dictionary, key: String, choice: Dictionary = {}) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束，不再结算到达")
+	var block: Dictionary = {}
+	for raw: Variant in arrival_blocks(game):
+		if str((raw as Dictionary).get("key", "")) == key:
+			block = raw
+			break
+	if block.is_empty():
+		return Result.failure("link:campaign-arrival-stale", "该到达块不在当前日期与行动方的待办队列")
+	var placement := str(block.get("placement", ""))
+	var channel := str(block.get("channel", ""))
+	var blocked: Variant = MergedArrivals.refusal(placement, channel)
+	if blocked != null:
+		return Result.failure(str(blocked.code), str(blocked.message))
+	var side := str(block.get("side", ""))
+	var source_db := str(block.get("sourceDb", ""))
+	var entries: Array = block.get("entries", []) if block.get("entries") is Array else []
+	var has_air := false
+	var has_real := false
+	for raw: Variant in entries:
+		var entry: Dictionary = raw
+		var bad: Variant = _arrival_entry_refusal(entry, placement)
+		if bad != null:
+			return Result.failure(str(bad.code), str(bad.message))
+		var kind := str(entry.get("kind", ""))
+		if kind == "formation" or _is_grant(entry) or _is_reserve_marker(entry):
+			continue
+		has_real = true
+		if kind == "air":
+			has_air = true
+	_ensure_arrival_ledgers(game)
+	var entry_log := {"key": key, "date": str(block.get("date", "")), "side": side,
+		"channel": channel, "sourceDb": source_db, "placement": placement,
+		"hex": "", "airHex": "", "placed": [], "skipped": [], "withdrawn": [],
+		"pooled": [], "grants": [], "applied": 0}
+	var applied := 0
+	if placement == "withdraw":
+		applied = _settle_withdraw(game, entry_log, entries, block, key)
+	elif placement == "deadpile":
+		applied = _settle_deadpile(game, entry_log, entries, block, key)
+	elif placement == "available":
+		applied = _settle_available(game, entry_log, entries, block, key)
+	elif placement == "rvgk":
+		var box := str(choice.get("box", ""))
+		if box not in ["RVGK-1", "RVGK-2"]:
+			return Result.failure("link:campaign-arrival-box", "RVGK 到达须指定 RVGK-1 或 RVGK-2")
+		for raw: Variant in entries:
+			var entry: Dictionary = raw
+			var kind := str(entry.get("kind", ""))
+			if kind == "formation":
+				continue
+			if not (kind in GROUND_KINDS):
+				return Result.failure("link:campaign-arrival-entry", "RVGK 到达仅支持地面单位：%s" % str(entry.get("ref", "")))
+		if not (game.rvgkBoxes as Dictionary).has(box):
+			(game.rvgkBoxes as Dictionary)[box] = []
+		for raw: Variant in entries:
+			var entry: Dictionary = raw
+			var ref := str(entry.get("ref", ""))
+			if str(entry.get("kind", "")) == "formation":
+				(entry_log.skipped as Array).append({"ref": ref, "reason": "not-a-counter"})
+				continue
+			if bool(entry.get("inPlay", false)):
+				(entry_log.skipped as Array).append({"ref": ref, "reason": "already-in-play"})
+				continue
+			for _n in int(entry.get("qty", 1)):
+				var id := _place_arrival_unit(game, entry, side, "", box, key)
+				if id == "":
+					continue
+				(entry_log.placed as Array).append({"ref": ref, "id": id, "box": box})
+				applied += 1
+	else:
+		var hex := str(choice.get("hex", "")).strip_edges()
+		var air_hex := str(choice.get("airHex", "")).strip_edges()
+		if has_real:
+			var refusal: Variant = null
+			if placement == "airbase":
+				if air_hex == "":
+					air_hex = hex
+				if hex == "":
+					hex = air_hex
+				refusal = _merged_hex_refusal(game, placement, air_hex, side, entries, channel, source_db, [])
+			else:
+				var panels := MergedArrivals.panels_for(channel, entries)
+				refusal = _merged_hex_refusal(game, placement, hex, side, entries, channel, source_db, panels)
+				if refusal == null and has_air:
+					if air_hex == "":
+						refusal = {"code": "link:campaign-arrival-airbase",
+							"message": "该到达块的飞机条目须另给本方空军基地格（airHex）"}
+					else:
+						refusal = _merged_hex_refusal(game, "airbase", air_hex, side, entries, channel, source_db, [])
+			if refusal != null:
+				return Result.failure(str(refusal.code), str(refusal.message))
+		entry_log["hex"] = hex
+		entry_log["airHex"] = air_hex
+		for raw: Variant in entries:
+			var entry: Dictionary = raw
+			var ref := str(entry.get("ref", ""))
+			var kind := str(entry.get("kind", ""))
+			if kind == "formation":
+				(entry_log.skipped as Array).append({"ref": ref, "reason": "not-a-counter"})
+				continue
+			if _is_grant(entry):
+				var grant := _grant_record(entry, side, block, key, hex)
+				(game.arrivalGrants as Array).append(grant)
+				(entry_log.grants as Array).append(grant)
+				applied += 1
+				continue
+			if bool(entry.get("resource", false)):
+				var qty := _resource_quantity(entry)
+				(game.arrivalPool as Array).append({"ref": ref, "side": side, "qty": qty,
+					"date": str(block.get("date", "")), "note": str(entry.get("note", "")),
+					"hex": hex, "source": source_db, "channel": channel, "key": key})
+				(entry_log.pooled as Array).append({"ref": ref, "qty": qty, "hex": hex, "reason": "resource"})
+				applied += 1
+				continue
+			if bool(entry.get("inPlay", false)) and Arrivals.skippable(placement):
+				(entry_log.skipped as Array).append({"ref": ref, "reason": "already-in-play"})
+				continue
+			for _n in int(entry.get("qty", 1)):
+				var id := ""
+				match kind:
+					"air":
+						id = _place_arrival_air(game, entry, side, air_hex, key)
+					"marker":
+						id = _place_arrival_marker(game, entry, side, hex, key)
+					_:
+						id = _place_arrival_unit(game, entry, side, hex, "", key)
+				if id == "":
+					continue
+				(entry_log.placed as Array).append({"ref": ref, "id": id})
+				applied += 1
+	if applied == 0 and (entry_log.skipped as Array).is_empty():
+		return Result.failure("link:campaign-arrival-empty", "该到达块没有任何可落盘条目")
+	entry_log["applied"] = applied
+	game.arrivalLog[key] = entry_log
+	_log(game, "arrivals", {"key": key, "date": str(entry_log.date), "side": side, "channel": channel,
+		"placement": placement, "applied": applied,
+		"placed": (entry_log.placed as Array).size(), "withdrawn": (entry_log.withdrawn as Array).size(),
+		"pooled": (entry_log.pooled as Array).size(), "grants": (entry_log.grants as Array).size()})
+	return Result.success(entry_log)
+
+
+static func _ensure_arrival_ledgers(game: Dictionary) -> void:
+	if not game.get("arrivalLog") is Dictionary:
+		game["arrivalLog"] = {}
+	if not game.get("arrivalGrants") is Array:
+		game["arrivalGrants"] = []
+	if not game.get("arrivalPool") is Array:
+		game["arrivalPool"] = []
+	if not game.get("withdrawn") is Array:
+		game["withdrawn"] = []
+	if not game.get("deadPile") is Array:
+		game["deadPile"] = []
+	if not game.get("reserveMarkers") is Dictionary:
+		game["reserveMarkers"] = {"soviet": 0, "axis": 0}
+	if not game.get("markers") is Array:
+		game["markers"] = []
+	if not game.get("airPool") is Array:
+		game["airPool"] = []
+	if not game.get("aircraft") is Dictionary:
+		game["aircraft"] = {}
+	if not game.get("units") is Dictionary:
+		game["units"] = {}
+	if not game.get("unitsByRef") is Dictionary:
+		game["unitsByRef"] = {}
+	if not game.get("rvgkBoxes") is Dictionary:
+		game["rvgkBoxes"] = {}
+	if not game.get("arrivalSeq") is int and not game.get("arrivalSeq") is float:
+		game["arrivalSeq"] = 0
+
+
+static func _is_grant(entry: Dictionary) -> bool:
+	if str(entry.get("ref", "")) != "":
+		return false
+	var kind := str(entry.get("kind", ""))
+	return kind in ["points", "rp"] or (kind in ["", "event"] and not _grant_of(entry).is_empty())
+
+
+## 预备队标记：TTW 为带 ref 的 marker；TFB 的无 ref 条目按印刷备注 “Reserve Marker” 识别（kind 常回退为 event）。
+static func _is_reserve_marker(entry: Dictionary) -> bool:
+	var ref := str(entry.get("ref", ""))
+	if ref in ["Sov Reserve", "Axis Reserve"]:
+		return true
+	if ref != "":
+		return false
+	return str(entry.get("note", "")).to_lower().contains("reserve marker")
+
+
+static func _arrival_entry_refusal(entry: Dictionary, placement: String) -> Variant:
+	var ref := str(entry.get("ref", ""))
+	var kind := str(entry.get("kind", ""))
+	var note := str(entry.get("note", ""))
+	var lower_note := note.to_lower()
+	if kind == "formation":
+		return null
+	if _is_reserve_marker(entry):
+		if placement != "available":
+			return {"code": "link:campaign-arrival-entry",
+				"message": "预备队标记到达只能出现在 Available 块"}
+		return null
+	if lower_note.contains("deploy") or lower_note.contains("heinrici"):
+		return {"code": "link:campaign-arrival-deploy",
+			"message": "Deploy / Heinrici 防御基地等部署到达规则尚未接线"}
+	if ref == "":
+		if _is_grant(entry):
+			if _grant_of(entry).is_empty():
+				return {"code": "link:campaign-arrival-entry", "message": "无 ref 补偿条目无法解析：%s" % note}
+			return null
+		if kind == "marker":
+			return {"code": "link:campaign-arrival-entry", "message": "无 ref 标记条目无法结算：%s" % note}
+		return {"code": "link:campaign-arrival-entry", "message": "无 ref 到达条目无法结算（%s）" % kind}
+	if bool(entry.get("definitionMissing", false)):
+		return {"code": "link:campaign-arrival-definition", "message": "到达条目缺少算子定义：%s" % ref}
+	if placement == "available" and not (kind == "marker" or bool(entry.get("resource", false))):
+		return {"code": "link:campaign-arrival-entry", "message": "Available 块仅支持标记类条目：%s" % ref}
+	if kind == "air" or kind == "marker" or kind in GROUND_KINDS:
+		return null
+	return {"code": "link:campaign-arrival-entry", "message": "到达条目类别不可落盘（%s）：%s" % [kind, ref]}
+
+
+## 无 ref 补偿条目（TFB 点数/补员）：truck/wagon points 与 Pax / Eq（AR4/AR5）逐条记账。混合多授予条目暂不解析。
+## 原始条目有时缺 counterKind / kind（回退为 event），故同时按备注中是否含点数/补员关键字识别。
+static func _grant_of(entry: Dictionary) -> Dictionary:
+	var kind := str(entry.get("kind", ""))
+	var note := str(entry.get("note", ""))
+	var lower := note.to_lower()
+	if kind in ["points", "rp"] or kind in ["", "event"]:
+		if lower.contains("pax") and lower.contains("eq"):
+			return {}
+		if lower.contains("truck point") or lower.contains("wagon point"):
+			var points := _first_int(note)
+			if points <= 0:
+				points = 1
+			return {"grant": "truck-points" if lower.contains("truck point") else "wagon-points",
+				"qty": points}
+		if kind == "points":
+			return {}
+		if lower.contains("pax"):
+			var pax := _first_int(note)
+			if pax <= 0:
+				pax = 1
+			return {"grant": "pax", "qty": pax}
+		if lower.contains("eq"):
+			var eq := _first_int(note)
+			if eq <= 0:
+				eq = 1
+			var armor := 0
+			if lower.contains("ar5") or lower.contains("eq5"):
+				armor = 5
+			elif lower.contains("ar4") or lower.contains("eq4"):
+				armor = 4
+			return {"grant": "equipment", "qty": eq, "armorRating": armor}
+	return {}
+
+
+static func _grant_record(entry: Dictionary, side: String, block: Dictionary, key: String, hex: String) -> Dictionary:
+	var parsed := _grant_of(entry)
+	var out := {"date": str(block.get("date", "")), "side": side,
+		"sourceDb": str(block.get("sourceDb", "")), "source": "link:campaign-arrival",
+		"key": key, "ref": str(entry.get("ref", "")), "note": str(entry.get("note", "")),
+		"grant": str(parsed.get("grant", "")), "qty": int(parsed.get("qty", 1))}
+	if hex != "":
+		out["hex"] = hex
+	if parsed.has("armorRating"):
+		out["armorRating"] = int(parsed.get("armorRating", 0))
+	return out
+
+
+static func _first_int(text: String) -> int:
+	var digits := ""
+	for index in text.length():
+		var ch := text.substr(index, 1)
+		if ch >= "0" and ch <= "9":
+			digits += ch
+		elif digits != "":
+			break
+	return int(digits) if digits != "" else 0
+
+
+## 从关键字左侧最近一段数字取数量（如 “2 Truck Points”“1 Wagon Point”“4 SP”）；找不到返回 0。
+static func _count_before(text: String, keyword: String) -> int:
+	var lower := text.to_lower()
+	var pos := lower.rfind(keyword)
+	if pos < 0:
+		return 0
+	var index := pos - 1
+	while index >= 0 and lower.substr(index, 1) == " ":
+		index -= 1
+	var end := index
+	while index >= 0:
+		var ch := lower.substr(index, 1)
+		if ch >= "0" and ch <= "9":
+			index -= 1
+		else:
+			break
+	if index == end:
+		return 0
+	return int(lower.substr(index + 1, end - index))
+
+
+static func _resource_quantity(entry: Dictionary) -> int:
+	var ref := str(entry.get("ref", ""))
+	var note := str(entry.get("note", ""))
+	var found := 0
+	if ref == "Supply Point":
+		found = _count_before(note, "sp")
+	elif ref.begins_with("Truck Points"):
+		found = _count_before(note, "truck point")
+	elif ref.begins_with("Wagon Points"):
+		found = _count_before(note, "wagon point")
+	if found > 0:
+		return found
+	return _quantity(entry)
+
+
+static func _settle_withdraw(game: Dictionary, entry_log: Dictionary, entries: Array,
+		block: Dictionary, key: String) -> int:
+	var date := str(block.get("date", ""))
+	var side := str(block.get("side", ""))
+	var source_db := str(block.get("sourceDb", ""))
+	var apply_expand := source_db == "tfb"
+	var applied := 0
+	var markers_changed := false
+	for raw: Variant in entries:
+		var entry: Dictionary = raw
+		var ref := str(entry.get("ref", ""))
+		var kind := str(entry.get("kind", ""))
+		var note := str(entry.get("note", ""))
+		if kind == "formation":
+			(entry_log.skipped as Array).append({"ref": ref, "reason": "not-a-counter"})
+			continue
+		if ref == "" and _is_grant(entry):
+			var parsed := _grant_of(entry)
+			var point_rec := {"kind": "grant", "grant": str(parsed.get("grant", "")),
+				"qty": int(parsed.get("qty", 1)), "note": note, "date": date, "side": side,
+				"key": key, "source": "link:campaign-arrival"}
+			if parsed.has("armorRating"):
+				point_rec["armorRating"] = int(parsed.get("armorRating", 0))
+			(game.withdrawn as Array).append(point_rec)
+			var point_log := {"ref": "", "note": note, "kind": "grant",
+				"grant": str(parsed.get("grant", "")), "qty": int(parsed.get("qty", 1))}
+			if parsed.has("armorRating"):
+				point_log["armorRating"] = int(parsed.get("armorRating", 0))
+			(entry_log.withdrawn as Array).append(point_log)
+			applied += 1
+			continue
+		var done := 0
+		match kind:
+			"marker":
+				var tiles: Array = game.markers
+				for index in range(tiles.size() - 1, -1, -1):
+					var tile: Dictionary = tiles[index]
+					if str(tile.get("ref", "")) != ref or str(tile.get("hex", "")) == "" \
+							or (side != "" and str(tile.get("side", "")) != side):
+						continue
+					var marker_id := str(tile.get("id", ""))
+					tiles.remove_at(index)
+					markers_changed = true
+					(game.withdrawn as Array).append({"ref": ref, "id": marker_id, "date": date,
+						"side": side, "source": "link:campaign-arrival", "kind": "marker", "key": key})
+					(entry_log.withdrawn as Array).append({"ref": ref, "id": marker_id, "kind": "marker"})
+					done += 1
+			"air":
+				var planes: Dictionary = game.aircraft
+				for raw_id: Variant in planes.keys():
+					var plane: Dictionary = planes[raw_id]
+					if str(plane.get("ref", "")) != ref or str(plane.get("hex", "")) == "" \
+							or str(plane.get("status", "")) == "withdrawn":
+						continue
+					if side != "" and str(plane.get("side", "")) != side:
+						continue
+					plane["hex"] = ""
+					plane["status"] = "withdrawn"
+					(game.withdrawn as Array).append({"ref": ref, "id": str(raw_id), "date": date,
+						"side": side, "source": "link:campaign-arrival", "kind": "air", "key": key})
+					(entry_log.withdrawn as Array).append({"ref": ref, "id": str(raw_id), "kind": "air"})
+					done += 1
+				var pool: Array = game.airPool
+				for index in range(pool.size() - 1, -1, -1):
+					var piece: Dictionary = pool[index]
+					if str(piece.get("ref", "")) != ref:
+						continue
+					if side != "" and str(piece.get("side", "")) != side:
+						continue
+					var pool_id := str(piece.get("id", ""))
+					pool.remove_at(index)
+					(game.withdrawn as Array).append({"ref": ref, "id": pool_id, "date": date,
+						"side": side, "source": "link:campaign-arrival", "kind": "air-pool", "key": key})
+					(entry_log.withdrawn as Array).append({"ref": ref, "id": pool_id, "kind": "air-pool"})
+					done += 1
+				_prune_setup_ref(game, ref)
+			_:
+				for id: String in _withdraw_unit_ids(game, ref, side, apply_expand):
+					var unit: Dictionary = (game.units as Dictionary)[id]
+					if not unit.is_empty() and str(unit.get("hex", "")) != "" and not bool(unit.get("destroyed", false)):
+						game["placedUnitCount"] = maxi(0, int(game.get("placedUnitCount", 0)) - 1)
+					unit["hex"] = ""
+					unit["status"] = "withdrawn"
+					(game.withdrawn as Array).append({"ref": ref, "id": id, "date": date, "side": side,
+						"source": "link:campaign-arrival", "kind": "ground", "key": key,
+						"unitRef": str(unit.get("ref", ""))})
+					(entry_log.withdrawn as Array).append({"ref": ref, "id": id, "kind": "ground",
+						"unitRef": str(unit.get("ref", ""))})
+					_prune_setup_ref(game, str(unit.get("ref", "")))
+					done += 1
+				if apply_expand:
+					done += _withdraw_dead_pile(game, entry_log, ref, side, date, key)
+		if done == 0:
+			(entry_log.skipped as Array).append({"ref": ref, "reason": "not-in-play"})
+			continue
+		applied += done
+	if markers_changed:
+		_rebuild_marker_index(game)
+	return applied
+
+
+static func _withdraw_unit_ids(game: Dictionary, ref: String, side: String, allow_expand: bool) -> Array:
+	var units: Dictionary = game.units
+	var by_ref: Dictionary = game.unitsByRef
+	var prefix := _formation_prefix(ref) if allow_expand else ""
+	var ids: Array = []
+	var seen := {}
+	var raw_exact: Variant = by_ref.get(ref, [])
+	for raw_id: Variant in raw_exact:
+		var id := str(raw_id)
+		var unit: Dictionary = units.get(id, {}) if units.get(id) is Dictionary else {}
+		if _unit_withdrawable(unit, side):
+			ids.append(id)
+			seen[id] = true
+	if prefix != "":
+		var match_ref := "%s " % prefix
+		for raw_id: Variant in units.keys():
+			var id := str(raw_id)
+			if seen.has(id):
+				continue
+			var unit: Dictionary = units[raw_id]
+			if not str(unit.get("ref", "")).begins_with(match_ref):
+				continue
+			if not _unit_withdrawable(unit, side):
+				continue
+			ids.append(id)
+			seen[id] = true
+	return ids
+
+
+static func _unit_withdrawable(unit: Dictionary, side: String) -> bool:
+	if unit.is_empty() or str(unit.get("hex", "")) == "" or bool(unit.get("destroyed", false)):
+		return false
+	if side != "" and str(unit.get("side", "")) != side:
+		return false
+	return true
+
+
+static func _formation_prefix(ref: String) -> String:
+	for suffix: String in FORMATION_SUFFIXES:
+		if ref.ends_with(suffix) and ref.length() > suffix.length():
+			return ref.substr(0, ref.length() - suffix.length())
+	return ""
+
+
+static func _withdraw_dead_pile(game: Dictionary, entry_log: Dictionary, ref: String, side: String,
+		date: String, key: String) -> int:
+	var dead: Array = game.deadPile
+	var prefix := _formation_prefix(ref)
+	var match_prefix := "%s " % prefix if prefix != "" else ""
+	var done := 0
+	for index in range(dead.size() - 1, -1, -1):
+		var row: Variant = dead[index]
+		if not row is Dictionary:
+			continue
+		var dead_ref := str((row as Dictionary).get("ref", ""))
+		var matched := dead_ref == ref or (match_prefix != "" and dead_ref.begins_with(match_prefix))
+		if not matched:
+			continue
+		if side != "" and not str((row as Dictionary).get("side", "")).is_empty() \
+				and str((row as Dictionary).get("side", "")) != side:
+			continue
+		dead.remove_at(index)
+		(game.withdrawn as Array).append({"ref": dead_ref, "date": date, "side": side,
+			"source": "link:campaign-arrival", "kind": "dead-pile", "forRef": ref, "key": key})
+		(entry_log.withdrawn as Array).append({"ref": dead_ref, "kind": "dead-pile"})
+		done += 1
+	return done
+
+
+static func _settle_deadpile(game: Dictionary, entry_log: Dictionary, entries: Array,
+		block: Dictionary, key: String) -> int:
+	var side := str(block.get("side", ""))
+	var date := str(block.get("date", ""))
+	var source_db := str(block.get("sourceDb", ""))
+	var applied := 0
+	for raw: Variant in entries:
+		var entry: Dictionary = raw
+		var ref := str(entry.get("ref", ""))
+		var kind := str(entry.get("kind", ""))
+		if kind == "formation":
+			(entry_log.skipped as Array).append({"ref": ref, "reason": "not-a-counter"})
+			continue
+		if _is_grant(entry):
+			var grant := _grant_record(entry, side, block, key, "")
+			(game.arrivalGrants as Array).append(grant)
+			(entry_log.grants as Array).append(grant)
+			applied += 1
+			continue
+		var qty := int(entry.get("qty", 1))
+		for _n in qty:
+			(game.deadPile as Array).append({"ref": ref, "side": side,
+				"note": str(entry.get("note", "")), "source_db": source_db,
+				"date": date, "source": "link:campaign-arrival", "key": key})
+		(entry_log.pooled as Array).append({"ref": ref, "qty": qty, "pile": "dead"})
+		applied += 1
+	return applied
+
+
+static func _settle_available(game: Dictionary, entry_log: Dictionary, entries: Array,
+		block: Dictionary, key: String) -> int:
+	var side := str(block.get("side", ""))
+	var date := str(block.get("date", ""))
+	var source_db := str(block.get("sourceDb", ""))
+	var channel := str(block.get("channel", ""))
+	var applied := 0
+	for raw: Variant in entries:
+		var entry: Dictionary = raw
+		var ref := str(entry.get("ref", ""))
+		var kind := str(entry.get("kind", ""))
+		var qty := int(entry.get("qty", 1))
+		if _is_reserve_marker(entry):
+			var bucket: Dictionary = game.reserveMarkers
+			bucket[side] = int(bucket.get(side, 0)) + qty
+			(entry_log.pooled as Array).append({"ref": ref, "qty": qty, "reserve": true})
+		else:
+			(game.arrivalPool as Array).append({"ref": ref, "side": side, "qty": qty,
+				"date": date, "note": str(entry.get("note", "")), "source": source_db,
+				"kind": kind, "channel": channel, "key": key})
+			(entry_log.pooled as Array).append({"ref": ref, "qty": qty, "reserve": false})
+		applied += 1
+	return applied
+
+
+## 落点校验：盘面格/敌方战斗单位（§13.6b）、HQ 格与 Hungarian A/B 图限定、空军基地与 §14.2a 容量、
+## 点名印刷格、可卸车格（城市格或方面军 HQ 格）。
+static func _merged_hex_refusal(game: Dictionary, placement: String, hex: String, side: String,
+		entries: Array, channel: String, source_db: String, panels: Array) -> Variant:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	if hex == "" or not hexes.has(hex):
+		return {"code": "link:campaign-arrival-hex", "message": "到达落点必须是盘面格"}
+	var cell: Dictionary = hexes[hex] if hexes[hex] is Dictionary else {}
+	if not bool(cell.get("on_map", true)):
+		return {"code": "link:campaign-arrival-hex", "message": "到达落点不在盘面内"}
+	if _enemy_combat_at(game, hex, side):
+		return {"code": "link:campaign-arrival-enemy-hex", "message": "到达落点不得有敌方战斗单位（§13.6b）"}
+	if placement == "front-hq" or placement == "army-hq":
+		if not panels.is_empty() and not Arrivals.hex_in_panels(board, hex, panels):
+			return {"code": "link:campaign-arrival-panel", "message": "该到达块限 A/B 图上的 HQ 格"}
+		if _hq_at(game, hex, side):
+			return null
+		return {"code": "link:campaign-arrival-hq",
+			"message": "到达落点须为苏军方面军级 HQ 格" if placement == "front-hq" else "到达落点须为轴心集团军/集团军群级 HQ 格"}
+	if placement == "airbase":
+		var bases: Dictionary = game.get("airBases", {}) if game.get("airBases") is Dictionary else {}
+		var base: Dictionary = bases.get(hex, {}) if bases.get(hex) is Dictionary else {}
+		if base.is_empty() or str(base.get("side", "")) != side:
+			return {"code": "link:campaign-arrival-airbase", "message": "到达落点须为本方空军基地格"}
+		var need := 0
+		for raw: Variant in entries:
+			var entry: Dictionary = raw
+			if str(entry.get("kind", "")) != "air":
+				continue
+			if bool(entry.get("inPlay", false)) and Arrivals.skippable(placement):
+				continue
+			need += int(entry.get("qty", 1))
+		var used := 0
+		for raw_plane: Variant in (game.aircraft as Dictionary).values():
+			if str((raw_plane as Dictionary).get("hex", "")) == hex:
+				used += 1
+		if used + need > Arrivals.airbase_capacity(int(base.get("level", 0))):
+			return {"code": "link:campaign-arrival-airbase-capacity",
+				"message": "空军基地活跃飞机超出 §14.2a 容量（等级 +4）"}
+		return null
+	if placement == "fixed-hex":
+		var allowed := _fixed_hexes(game, channel, source_db)
+		if allowed.is_empty():
+			return {"code": "link:campaign-arrival-fixed-hex", "message": "该到达渠道的点名格无法解析"}
+		if not allowed.has(hex):
+			return {"code": "link:campaign-arrival-fixed-hex", "message": "该到达块须落在点名格（%s）" % ", ".join(allowed)}
+		return null
+	if placement == "detrainable":
+		if not _detrainable_hex(game, hex):
+			return {"code": "link:campaign-arrival-detrainable",
+				"message": "到达落点须为可卸车格（城市格或方面军 HQ 格，§13.3h）"}
+		return null
+	return null
+
+
+static func _enemy_combat_at(game: Dictionary, hex: String, side: String) -> bool:
+	for raw: Variant in (game.units as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("hex", "")) != hex or str(unit.get("side", "")) == side:
+			continue
+		if bool(unit.get("combat", false)) and not bool(unit.get("destroyed", false)) \
+				and not bool(unit.get("eliminated", false)):
+			return true
+	return false
+
+
+static func _hq_at(game: Dictionary, hex: String, side: String) -> bool:
+	for raw: Variant in (game.units as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("hex", "")) != hex or str(unit.get("side", "")) != side:
+			continue
+		if bool(unit.get("destroyed", false)) or bool(unit.get("eliminated", false)):
+			continue
+		var ref := str(unit.get("ref", ""))
+		if ref.contains("HQ") and Arrivals.hq_site_ok(side, Arrivals.hq_level(ref)):
+			return true
+	return false
+
+
+static func _front_hq_at(game: Dictionary, hex: String) -> bool:
+	for raw: Variant in (game.units as Dictionary).values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("hex", "")) != hex:
+			continue
+		if bool(unit.get("destroyed", false)) or bool(unit.get("eliminated", false)):
+			continue
+		if Arrivals.hq_level(str(unit.get("ref", ""))) == "front":
+			return true
+	return false
+
+
+static func _detrainable_hex(game: Dictionary, hex: String) -> bool:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	if not hexes.has(hex):
+		return false
+	var cell: Dictionary = hexes[hex] if hexes[hex] is Dictionary else {}
+	if not bool(cell.get("on_map", true)):
+		return false
+	if str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"]:
+		return true
+	return _front_hq_at(game, hex)
+
+
+static func _fixed_hexes(game: Dictionary, channel: String, source_db: String) -> Array:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var work := _work_of(source_db)
+	var out: Array = []
+	for raw_token: Variant in MergedArrivals.fixed_hex_tokens(channel):
+		var token := str(raw_token)
+		var hex := LinkMap.to_world(board, work, token)
+		if hex == "" or not hexes.has(hex):
+			hex = ""
+			for raw_hex: Variant in hexes.keys():
+				var row: Dictionary = hexes[raw_hex] if hexes[raw_hex] is Dictionary else {}
+				for raw_src: Variant in row.get("sources", []):
+					if not raw_src is Dictionary:
+						continue
+					var src: Dictionary = raw_src
+					if str(src.get("hex", "")).to_upper() == token \
+							and (str(src.get("work", "")) == work or str(src.get("work", "")) == ""):
+						hex = str(raw_hex)
+						break
+				if hex != "":
+					break
+		if hex != "" and not out.has(hex):
+			out.append(hex)
+	return out
+
+
+static func _rebuild_marker_index(game: Dictionary) -> void:
+	var by_ref := {}
+	var tiles: Array = game.get("markers", []) if game.get("markers") is Array else []
+	for raw: Variant in tiles:
+		if not raw is Dictionary:
+			continue
+		var tile: Dictionary = raw
+		var ref := str(tile.get("ref", ""))
+		if ref == "" or str(tile.get("hex", "")) == "":
+			continue
+		if not by_ref.has(ref):
+			by_ref[ref] = []
+		(by_ref[ref] as Array).append(str(tile.get("id", "")))
+	game["markersByRef"] = by_ref
+
+
+static func _next_arrival_id(game: Dictionary, prefix: String) -> String:
+	var seq := int(game.get("arrivalSeq", 0)) + 1
+	game["arrivalSeq"] = seq
+	return "mc:%s:r:%d" % [prefix, seq]
+
+
+static func _place_arrival_unit(game: Dictionary, entry: Dictionary, side: String,
+		hex: String, box: String, key: String) -> String:
+	var uid := str(entry.get("unitId", ""))
+	var defs: Dictionary = game.get("openingUnitDefinitions", {}) if game.get("openingUnitDefinitions") is Dictionary else {}
+	var definition: Dictionary = defs.get(uid, {}) if uid != "" and defs.get(uid) is Dictionary else {}
+	if definition.is_empty() or str(entry.get("kind", "")) not in GROUND_KINDS:
+		return ""
+	var id := _next_arrival_id(game, "u")
+	var ref := str(entry.get("ref", ""))
+	_prune_setup_ref(game, ref)
+	var source_db := str(entry.get("sourceDb", ""))
+	var piece := {"id": id, "unitId": uid, "definitionId": uid, "ref": ref, "side": side,
+		"work": _work_of(source_db), "sourceDb": source_db, "group": "units", "hex": hex,
+		"status": "box" if box != "" else "on-map",
+		"hasProfile": definition.get("profile") is Dictionary,
+		"combat": bool(definition.get("combat", false)),
+		"re": float(definition.get("re", 0.0)),
+		"destroyed": false, "eliminated": false,
+		"source": "link:campaign-arrival", "arrivedOn": str(game.get("date", "")), "arrivalKey": key}
+	if box != "":
+		piece["rvgkBox"] = box
+	(game.units as Dictionary)[id] = piece
+	if not (game.unitsByRef as Dictionary).has(ref):
+		(game.unitsByRef as Dictionary)[ref] = []
+	(game.unitsByRef as Dictionary)[ref].append(id)
+	if box != "":
+		var boxes: Dictionary = game.rvgkBoxes
+		if not boxes.has(box):
+			boxes[box] = []
+		(boxes[box] as Array).append(id)
+		game["boxedUnitCount"] = int(game.get("boxedUnitCount", 0)) + 1
+	else:
+		game["placedUnitCount"] = int(game.get("placedUnitCount", 0)) + 1
+	return id
+
+
+static func _place_arrival_air(game: Dictionary, entry: Dictionary, side: String,
+		hex: String, key: String) -> String:
+	if str(entry.get("kind", "")) != "air":
+		return ""
+	var id := _next_arrival_id(game, "a")
+	var ref := str(entry.get("ref", ""))
+	_prune_setup_ref(game, ref)
+	var uid := str(entry.get("unitId", ""))
+	var defs: Dictionary = game.get("openingUnitDefinitions", {}) if game.get("openingUnitDefinitions") is Dictionary else {}
+	var definition: Dictionary = defs.get(uid, {}) if uid != "" and defs.get(uid) is Dictionary else {}
+	var source_db := str(entry.get("sourceDb", ""))
+	(game.aircraft as Dictionary)[id] = {"id": id, "unitId": uid, "definitionId": uid,
+		"ref": str(entry.get("ref", "")), "side": side, "work": _work_of(source_db),
+		"sourceDb": source_db, "group": "air", "hex": hex, "placement": "hex",
+		"status": "on-map", "hasProfile": definition.get("profile") is Dictionary,
+		"reduced": false, "source": "link:campaign-arrival",
+		"arrivedOn": str(game.get("date", "")), "arrivalKey": key}
+	return id
+
+
+static func _place_arrival_marker(game: Dictionary, entry: Dictionary, side: String,
+		hex: String, key: String) -> String:
+	var id := _next_arrival_id(game, "m")
+	var uid := str(entry.get("unitId", ""))
+	var source_db := str(entry.get("sourceDb", ""))
+	(game.markers as Array).append({"id": id, "unitId": uid, "definitionId": uid,
+		"ref": str(entry.get("ref", "")), "side": side, "work": _work_of(source_db),
+		"sourceDb": source_db, "group": "marker", "hex": hex, "status": "on-map",
+		"source": "link:campaign-arrival", "arrivedOn": str(game.get("date", "")), "arrivalKey": key})
+	_rebuild_marker_index(game)
+	return id

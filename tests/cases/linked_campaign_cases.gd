@@ -14,6 +14,7 @@ const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_vict
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 
@@ -28,6 +29,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
 	_merged_campaign_cases(expect)
+	_merged_arrival_settlement_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
 	_crimea_06_arrivals(crimea.value, expect)
@@ -1862,3 +1864,648 @@ static func _crimea_06_arrivals(state: Dictionary, expect: Callable) -> void:
 	expect.call(il2_unit_id != "" and il2_count == 6
 		and il2_at_base.get("errorCode", "") == "link:06-arrival-airbase-capacity",
 		"06 合成注入 6 架 IL.2 的 any airbase 块在已驻 5 架的 2 级基地超 §14.2a 容量被拒")
+
+
+static func _merged_scene(g: Dictionary, date: String, side: String) -> void:
+	g["date"] = date
+	g["activeSide"] = side
+
+
+static func _merged_block(g: Dictionary, date: String, side: String, placement: String = "",
+		contains_text: String = "") -> Dictionary:
+	_merged_scene(g, date, side)
+	for raw: Variant in MergedCampaign.arrival_blocks(g, side):
+		var block: Dictionary = raw
+		if placement != "" and str(block.get("placement", "")) != placement:
+			continue
+		if contains_text != "":
+			var hit := false
+			for raw_entry: Variant in block.get("entries", []):
+				var entry: Dictionary = raw_entry
+				if str(entry.get("ref", "")) == contains_text or str(entry.get("note", "")) == contains_text:
+					hit = true
+					break
+			if not hit:
+				continue
+		return block
+	return {}
+
+
+static func _merged_hq_hex(g: Dictionary, side: String, front: bool, want_qualified: bool,
+		want_panel: String = "") -> String:
+	var good := {}
+	var bad := {}
+	var board: Dictionary = g.board
+	for raw: Variant in (g.units as Dictionary).values():
+		var unit: Dictionary = raw
+		var hex := str(unit.get("hex", ""))
+		var ref := str(unit.get("ref", ""))
+		if hex == "" or str(unit.get("side", "")) != side or not ref.contains("HQ"):
+			continue
+		if MergedCampaign._enemy_combat_at(g, hex, side):
+			continue
+		var level := Arrivals.hq_level(ref)
+		var qualified := Arrivals.hq_site_ok(side, level) and (level == "front") == front
+		if qualified:
+			good[hex] = true
+		else:
+			bad[hex] = true
+	var pool: Dictionary = good if want_qualified else bad
+	var other: Dictionary = bad if want_qualified else good
+	for raw_hex: Variant in pool:
+		var hex := str(raw_hex)
+		if other.has(hex):
+			continue
+		if want_panel != "":
+			var in_ab := Arrivals.hex_in_panels(board, hex, ["A", "B"])
+			if (want_panel == "AB") != in_ab:
+				continue
+		return hex
+	return ""
+
+
+static func _merged_airbase_hex(g: Dictionary, side: String, prefer_empty: bool = false) -> String:
+	if not g.get("airBases") is Dictionary:
+		return ""
+	var bases: Dictionary = g.airBases
+	for raw_hex: Variant in bases:
+		var base: Dictionary = bases[raw_hex]
+		if str(base.get("side", "")) != side or int(base.get("level", 0)) <= 0:
+			continue
+		var used := 0
+		for raw_plane: Variant in (g.aircraft as Dictionary).values():
+			if str((raw_plane as Dictionary).get("hex", "")) == str(raw_hex):
+				used += 1
+		if used >= Arrivals.airbase_capacity(int(base.get("level", 0))):
+			continue
+		if prefer_empty and used > 0:
+			continue
+		return str(raw_hex)
+	return ""
+
+
+static func _merged_city_hex(g: Dictionary, side: String, exclude: String = "") -> String:
+	var board: Dictionary = g.board
+	for raw_hex: Variant in (board.hexes as Dictionary).keys():
+		var hex := str(raw_hex)
+		if hex == exclude:
+			continue
+		var cell: Dictionary = (board.hexes as Dictionary)[hex]
+		if not bool(cell.get("on_map", true)):
+			continue
+		if str(cell.get("city_level", "")) not in ["Village", "Minor City", "Major City"]:
+			continue
+		if MergedCampaign._enemy_combat_at(g, hex, side):
+			continue
+		return hex
+	return ""
+
+
+static func _merged_non_detrainable_hex(g: Dictionary, side: String) -> String:
+	var board: Dictionary = g.board
+	for raw_hex: Variant in (board.hexes as Dictionary).keys():
+		var hex := str(raw_hex)
+		var cell: Dictionary = (board.hexes as Dictionary)[hex]
+		if not bool(cell.get("on_map", true)):
+			continue
+		if str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"]:
+			continue
+		if MergedCampaign._enemy_combat_at(g, hex, side):
+			continue
+		if MergedCampaign._front_hq_at(g, hex):
+			continue
+		return hex
+	return ""
+
+
+static func _merged_enemy_combat_hex(g: Dictionary, side: String) -> String:
+	for raw: Variant in (g.units as Dictionary).values():
+		var unit: Dictionary = raw
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or str(unit.get("side", "")) == side:
+			continue
+		if bool(unit.get("combat", false)) and not bool(unit.get("destroyed", false)) \
+				and not bool(unit.get("eliminated", false)):
+			return hex
+	return ""
+
+
+static func _merged_refusal_code(placement: String) -> String:
+	var refusal: Variant = MergedArrivals.refusal(placement)
+	return str((refusal as Dictionary).get("code", "")) if refusal is Dictionary else ""
+
+
+static func _merged_arrival_settlement_cases(expect: Callable) -> void:
+	# ---- 规则模块：印刷 channel 分类、拒绝口径、点名格与 Hungarian A/B 图限定 ----
+	expect.call(MergedArrivals.placement_of("Any Front HQ") == "front-hq"
+		and MergedArrivals.placement_of("Any Army or Army Group HQ") == "army-hq"
+		and MergedArrivals.placement_of("Any Army or Army Group HQ (Hungarian units on maps A/B)") == "army-hq"
+		and MergedArrivals.placement_of("At any Air Base") == "airbase"
+		and MergedArrivals.placement_of("any airbase") == "airbase"
+		and MergedArrivals.placement_of("kherson d14.03") == "fixed-hex"
+		and MergedArrivals.placement_of("At any detrainable hex") == "detrainable"
+		and MergedArrivals.placement_of("rvgk 1 or 2") == "rvgk"
+		and MergedArrivals.placement_of("add to dead pile") == "deadpile"
+		and MergedArrivals.placement_of("available") == "available"
+		and MergedArrivals.placement_of("special arrival") == "variable"
+		and MergedArrivals.placement_of("Lviv or within 10 hexes of Lviv, western map edge (optional rule 4.1)") == "optional"
+		and MergedArrivals.placement_of("Deploy") == "deploy"
+		and MergedArrivals.placement_of("Any north map-edge road hex west of the AGN marker") == "unsupported"
+		and MergedArrivals.placement_of("Any Front HQ", "withdraw") == "withdraw"
+		and MergedArrivals.placement_of("variable", "reinforce", true) == "conditional"
+		and MergedArrivals.placement_of("unknown channel") == "",
+		"合并到达规则把三快照印刷 channel 大小写无关地归到核心落盘类别，撤编阶段与 condition 优先")
+	expect.call(MergedArrivals.needs_choice("front-hq") and MergedArrivals.needs_choice("army-hq")
+		and MergedArrivals.needs_choice("airbase") and MergedArrivals.needs_choice("fixed-hex")
+		and MergedArrivals.needs_choice("detrainable") and MergedArrivals.needs_choice("rvgk")
+		and not MergedArrivals.needs_choice("withdraw") and not MergedArrivals.needs_choice("deadpile")
+		and not MergedArrivals.needs_choice("available") and not MergedArrivals.needs_choice("variable"),
+		"合并到达规则区分需选格/选盒类别与免选择类别")
+	expect.call(_merged_refusal_code("") == "link:campaign-arrival-channel"
+		and _merged_refusal_code("conditional") == "link:campaign-arrival-conditional"
+		and _merged_refusal_code("variable") == "link:campaign-arrival-variable"
+		and _merged_refusal_code("optional") == "link:campaign-arrival-optional"
+		and _merged_refusal_code("deploy") == "link:campaign-arrival-deploy"
+		and _merged_refusal_code("unsupported") == "link:campaign-arrival-unsupported"
+		and MergedArrivals.refusal("army-hq") == null,
+		"合并到达规则对空 channel/条件块/variable/可选/Deploy/未接线渠道给出独立拒绝码，核心渠道放行")
+	expect.call(MergedArrivals.fixed_hex_tokens("kherson d14.03") == ["D14.03"]
+		and MergedArrivals.fixed_hex_tokens("A1.10 or A9.01") == ["A1.10", "A9.01"]
+		and MergedArrivals.panels_for("Any Army or Army Group HQ (Hungarian units on maps A/B)",
+			[{"ref": "Hun 2.Pz Div"}]) == ["A", "B"]
+		and MergedArrivals.panels_for("Any Army or Army Group HQ (Hungarian units on maps A/B)",
+			[{"ref": "Ge 8 Jg Bde"}]).is_empty(),
+		"合并到达规则解析点名格 token，且仅当 Hungarian 变体块内确有 Hun 条目时施加 A/B 图限定")
+
+	var g: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	var board: Dictionary = g.board
+	var ax_hq := _merged_hq_hex(g, "axis", false, true)
+	var ax_bad_hq := _merged_hq_hex(g, "axis", false, false)
+	var sov_hq := _merged_hq_hex(g, "soviet", true, true)
+	var sov_bad_hq := _merged_hq_hex(g, "soviet", true, false)
+	expect.call(ax_hq != "" and ax_bad_hq != "" and sov_hq != "" and sov_bad_hq != ""
+		and ax_hq != sov_hq, "9 月合并初设盘面可找到合格/不合格的双方 HQ 格用于落点校验")
+
+	# ---- 9/26 轴心 any army or army group hq：HQ 校验、sourceDb 落盘、重复结算拒绝 ----
+	var ax_block := _merged_block(g, "1943-09-26", "axis", "army-hq")
+	var ax_key := str(ax_block.get("key", ""))
+	var ax_units_before := (g.units as Dictionary).size()
+	var ax_placed_before := int(g.placedUnitCount)
+	var ax_bad_hex := MergedCampaign.settle_arrivals(g, ax_key, {"hex": "ZZ99.99"})
+	expect.call(not ax_block.is_empty() and str(ax_block.get("sourceDb", "")) == "ttw"
+		and str(ax_block.get("channel", "")) == "any army or army group hq"
+		and (ax_block.get("entries", []) as Array).size() == 2,
+		"9/26 轴心任何集团军/集团军群 HQ 到达块 2 条（1 个编制汇总 + 1 个可落盘营）")
+	expect.call(not ax_bad_hex.ok and ax_bad_hex.errorCode == "link:campaign-arrival-hex"
+		and str(g.date) == "1943-09-26" and (g.arrivalLog as Dictionary).is_empty(),
+		"落点不是盘面格时按 link:campaign-arrival-hex 拒绝且不改写状态")
+	var ax_wrong_hq := MergedCampaign.settle_arrivals(g, ax_key, {"hex": ax_bad_hq})
+	expect.call(not ax_wrong_hq.ok and ax_wrong_hq.errorCode == "link:campaign-arrival-hq"
+		and (g.units as Dictionary).size() == ax_units_before and int(g.placedUnitCount) == ax_placed_before
+		and (g.arrivalLog as Dictionary).is_empty(),
+		"9/26 轴心到达落到非集团军/集团军群级 HQ 格被拒且失败不落盘")
+	var ax_ok := MergedCampaign.settle_arrivals(g, ax_key, {"hex": ax_hq})
+	var ax_placed: Array = ax_ok.value.placed if ax_ok.ok else []
+	var ax_id := str((ax_placed[0] as Dictionary).get("id", "")) if ax_placed.size() == 1 else ""
+	var ax_unit: Dictionary = (g.units as Dictionary).get(ax_id, {}) if ax_id != "" else {}
+	var ax_last_log: Dictionary = (g.historyLog as Array)[-1] if (g.historyLog as Array).size() > 0 else {}
+	expect.call(ax_ok.ok and ax_placed.size() == 1 and (ax_ok.value.skipped as Array).size() == 1
+		and str((ax_placed[0] as Dictionary).get("ref", "")) == "Ge 2.Pz II-3 Pz Bn"
+		and str((ax_ok.value.skipped[0] as Dictionary).get("reason", "")) == "not-a-counter"
+		and str(ax_unit.get("hex", "")) == ax_hq and str(ax_unit.get("status", "")) == "on-map"
+		and str(ax_unit.get("source", "")) == "link:campaign-arrival"
+		and str(ax_unit.get("sourceDb", "")) == "ttw" and str(ax_unit.get("work", "")) == "third-winter"
+		and str(ax_unit.get("arrivedOn", "")) == "1943-09-26" and str(ax_unit.get("arrivalKey", "")) == ax_key
+		and (g.units as Dictionary).size() == ax_units_before + 1 and int(g.placedUnitCount) == ax_placed_before + 1
+		and (g.arrivalLog as Dictionary).has(ax_key)
+		and str(ax_last_log.get("event", "")) == "arrivals" and int((ax_ok.value as Dictionary).get("applied", 0)) == 1,
+		"9/26 轴心到达可在集团军 HQ 格落盘 1 个单位（编制汇总跳过），sourceDb/work/arrivalKey 落盘齐全并记账")
+	var ax_repeat := MergedCampaign.settle_arrivals(g, ax_key, {"hex": ax_hq})
+	expect.call(not ax_repeat.ok and ax_repeat.errorCode == "link:campaign-arrival-stale",
+		"已结算的到达块再次结算按 link:campaign-arrival-stale 拒绝")
+
+	# ---- 9/26 轴心 at any detrainable hex：敌方战斗单位格/非可卸车格拒绝、城市格落 Supply Point ----
+	var sp_block := _merged_block(g, "1943-09-26", "axis", "detrainable")
+	var sp_key := str(sp_block.get("key", ""))
+	var city_hex := _merged_city_hex(g, "axis")
+	var non_detrainable := _merged_non_detrainable_hex(g, "axis")
+	var enemy_hex := _merged_enemy_combat_hex(g, "axis")
+	expect.call(not sp_block.is_empty() and city_hex != "" and non_detrainable != "" and enemy_hex != ""
+		and city_hex != enemy_hex and non_detrainable != enemy_hex,
+		"9/26 轴心可卸车到达可用城市格/非可卸车格/敌战斗单位格用例格齐全")
+	var sp_pool_before := (g.arrivalPool as Array).size()
+	var sp_enemy := MergedCampaign.settle_arrivals(g, sp_key, {"hex": enemy_hex})
+	expect.call(not sp_enemy.ok and sp_enemy.errorCode == "link:campaign-arrival-enemy-hex"
+		and (g.arrivalPool as Array).size() == sp_pool_before and not (g.arrivalLog as Dictionary).has(sp_key),
+		"到达落点含敌方战斗单位时按 §13.6b link:campaign-arrival-enemy-hex 拒绝")
+	var sp_bad := MergedCampaign.settle_arrivals(g, sp_key, {"hex": non_detrainable})
+	expect.call(not sp_bad.ok and sp_bad.errorCode == "link:campaign-arrival-detrainable"
+		and (g.arrivalPool as Array).size() == sp_pool_before,
+		"at any detrainable hex 落到非城市且无方面军 HQ 的格被拒")
+	var sp_ok := MergedCampaign.settle_arrivals(g, sp_key, {"hex": city_hex})
+	var sp_pool_entry: Dictionary = (sp_ok.value.pooled[0] as Dictionary) if sp_ok.ok and (sp_ok.value.pooled as Array).size() == 1 else {}
+	expect.call(sp_ok.ok and (g.arrivalPool as Array).size() == sp_pool_before + 1
+		and str(sp_pool_entry.get("ref", "")) == "Supply Point" and int(sp_pool_entry.get("qty", -1)) == 4
+		and str(sp_pool_entry.get("hex", "")) == city_hex and str(sp_pool_entry.get("reason", "")) == "resource"
+		and str(((g.arrivalPool as Array)[-1] as Dictionary).get("ref", "")) == "Supply Point",
+		"at any detrainable hex 落到城市格后 Supply Point 按印刷 4 SP 记入 arrivalPool 而不进 units")
+
+	# ---- 9/26 苏军 Any Front HQ：方面军级 HQ 判据、TFB sourceDb、失败原子性 ----
+	var sf_block := _merged_block(g, "1943-09-26", "soviet", "front-hq")
+	var sf_key := str(sf_block.get("key", ""))
+	var sf_units_before := (g.units as Dictionary).size()
+	var sf_placed_before := int(g.placedUnitCount)
+	var sf_bad := MergedCampaign.settle_arrivals(g, sf_key, {"hex": sov_bad_hq})
+	expect.call(not sf_block.is_empty() and str(sf_block.get("sourceDb", "")) == "tfb"
+		and not sf_bad.ok and sf_bad.errorCode == "link:campaign-arrival-hq"
+		and (g.units as Dictionary).size() == sf_units_before and int(g.placedUnitCount) == sf_placed_before,
+		"9/26 苏军方面军 HQ 到达落到集团军级 HQ 格被拒且不落盘")
+	var sf_ok := MergedCampaign.settle_arrivals(g, sf_key, {"hex": sov_hq})
+	var sf_placed: Array = sf_ok.value.placed if sf_ok.ok else []
+	var sf_all_ok: bool = sf_ok.ok and sf_placed.size() == 2 and (sf_ok.value.skipped as Array).is_empty()
+	if sf_all_ok:
+		for raw: Variant in sf_placed:
+			var unit: Dictionary = (g.units as Dictionary).get(str((raw as Dictionary).get("id", "")), {})
+			if str(unit.get("hex", "")) != sov_hq or str(unit.get("sourceDb", "")) != "tfb" \
+					or str(unit.get("work", "")) != "tfb":
+				sf_all_ok = false
+	expect.call(sf_all_ok and (g.units as Dictionary).size() == sf_units_before + 2
+		and int(g.placedUnitCount) == sf_placed_before + 2,
+		"9/26 苏军 Any Front HQ 可在方面军 HQ 格落盘 2 个 TFB 单位并保留 sourceDb=tfb/work=tfb")
+
+	# ---- 条件块 / 无 ref 纯点数补偿块 / 补员解析 ----
+	var cond_block := _merged_block(g, "1943-09-26", "soviet", "conditional")
+	var cond_key := str(cond_block.get("key", ""))
+	var cond_res := MergedCampaign.settle_arrivals(g, cond_key, {"hex": sov_hq})
+	expect.call(not cond_block.is_empty() and not cond_res.ok
+		and cond_res.errorCode == "link:campaign-arrival-conditional"
+		and not (g.arrivalLog as Dictionary).has(cond_key),
+		"带 condition 的到达块按 link:campaign-arrival-conditional 显式拒绝且不记账")
+	var grant_block := _merged_block(g, "1943-10-12", "soviet", "front-hq", "src: 2 Truck Points")
+	var grant_key := str(grant_block.get("key", ""))
+	var grants_before := (g.arrivalGrants as Array).size()
+	var grant_ok := MergedCampaign.settle_arrivals(g, grant_key, {})
+	var grant_rec: Dictionary = (grant_ok.value.grants[0] as Dictionary) if grant_ok.ok and (grant_ok.value.grants as Array).size() == 1 else {}
+	expect.call(not grant_block.is_empty() and grant_ok.ok and (grant_block.get("entries", []) as Array).size() == 1
+		and (g.arrivalGrants as Array).size() == grants_before + 1
+		and str(grant_rec.get("grant", "")) == "truck-points" and int(grant_rec.get("qty", 0)) == 2
+		and str(grant_rec.get("side", "")) == "soviet" and str(grant_rec.get("sourceDb", "")) == "tfb"
+		and str(grant_rec.get("ref", "")) == "" and str((grant_ok.value as Dictionary).get("hex", "")).is_empty(),
+		"无 ref 的纯 Truck Points 补偿块无需选格，按 2 点记入 arrivalGrants 且不误报无落点")
+	var p_eq := MergedCampaign._grant_of({"kind": "rp", "note": "src: 1x AR5 Eq"})
+	var p_pax := MergedCampaign._grant_of({"kind": "rp", "note": "src: 2x Pax"})
+	var p_wagon := MergedCampaign._grant_of({"kind": "event", "note": "src: 3 Wagon Points"})
+	var p_mix := MergedCampaign._grant_of({"kind": "rp", "note": "src: Receive 2x Eq4 and 4x Pax"})
+	expect.call(str(p_eq.get("grant", "")) == "equipment" and int(p_eq.get("armorRating", 0)) == 5
+		and int(p_eq.get("qty", 0)) == 1 and str(p_pax.get("grant", "")) == "pax" and int(p_pax.get("qty", 0)) == 2
+		and str(p_wagon.get("grant", "")) == "wagon-points" and int(p_wagon.get("qty", 0)) == 3
+		and p_mix.is_empty(),
+		"无 ref 补偿解析覆盖 AR5 Eq / Pax / 无 kind 的 Wagon Points，混合 Pax+Eq 条目显式不解析")
+
+	# ---- 10/8 RVGK：缺盒/非法盒拒绝、盒内落盘不占盘面计数 ----
+	var rv_block := _merged_block(g, "1943-10-08", "soviet", "rvgk")
+	var rv_key := str(rv_block.get("key", ""))
+	var rv_units_before := (g.units as Dictionary).size()
+	var rv_placed_before := int(g.placedUnitCount)
+	var rv_boxed_before := int(g.boxedUnitCount)
+	var rv_missing := MergedCampaign.settle_arrivals(g, rv_key, {})
+	var rv_bad_box := MergedCampaign.settle_arrivals(g, rv_key, {"box": "RVGK-3"})
+	expect.call(not rv_block.is_empty() and not rv_missing.ok and rv_missing.errorCode == "link:campaign-arrival-box"
+		and not rv_bad_box.ok and rv_bad_box.errorCode == "link:campaign-arrival-box"
+		and (g.units as Dictionary).size() == rv_units_before
+		and not (g.rvgkBoxes as Dictionary).get("RVGK-3") is Array,
+		"RVGK 到达缺盒号或盒号非 RVGK-1/RVGK-2 被拒且不创建非法盒")
+	var rv_ok := MergedCampaign.settle_arrivals(g, rv_key, {"box": "RVGK-1"})
+	var rv_placed: Array = rv_ok.value.placed if rv_ok.ok else []
+	var rv_all_ok: bool = rv_ok.ok and rv_placed.size() == 6 and (rv_ok.value.skipped as Array).size() == 1
+	if rv_all_ok:
+		for raw: Variant in rv_placed:
+			var piece: Dictionary = (g.units as Dictionary).get(str((raw as Dictionary).get("id", "")), {})
+			if str(piece.get("status", "")) != "box" or str(piece.get("rvgkBox", "")) != "RVGK-1" \
+					or str(piece.get("hex", "")) != "" or str(piece.get("sourceDb", "")) != "ttw" \
+					or str(piece.get("work", "")) != "third-winter":
+				rv_all_ok = false
+	expect.call(rv_all_ok and (g.units as Dictionary).size() == rv_units_before + 6
+		and (g.rvgkBoxes["RVGK-1"] as Array).size() >= 6 and int(g.boxedUnitCount) == rv_boxed_before + 6
+		and int(g.placedUnitCount) == rv_placed_before and str((rv_ok.value.skipped[0] as Dictionary).get("reason", "")) == "not-a-counter",
+		"RVGK-1 到达 6 个地面单位入盒（status=box/hex 空/不增 placedUnitCount），编制汇总条目跳过")
+
+	# ---- 10/8 deadpile / 预备队 available / 其他标记池 ----
+	var dead_block := _merged_block(g, "1943-10-08", "axis", "deadpile")
+	var dead_before := (g.deadPile as Array).size()
+	var dead_units_before := (g.units as Dictionary).size()
+	var dead_ok := MergedCampaign.settle_arrivals(g, str(dead_block.get("key", "")), {})
+	var dead_last: Dictionary = (g.deadPile as Array)[-1] if dead_ok.ok and (g.deadPile as Array).size() > dead_before else {}
+	expect.call(dead_ok.ok and (g.deadPile as Array).size() == dead_before + 1
+		and str(dead_last.get("ref", "")) == "Ge 14.Pz II-36 Pz Bn" and str(dead_last.get("side", "")) == "axis"
+		and str(dead_last.get("source_db", "")) == "ttw" and (g.units as Dictionary).size() == dead_units_before
+		and (dead_ok.value.skipped as Array).size() == 1,
+		"add to dead pile 把 TTW 单位记入 deadPile（不进 units），编制汇总条目跳过")
+	var sov_res_block := _merged_block(g, "1943-12-15", "soviet", "available")
+	var res_before := int((g.reserveMarkers as Dictionary).get("soviet", 0))
+	var sov_res_ok := MergedCampaign.settle_arrivals(g, str(sov_res_block.get("key", "")), {})
+	expect.call(sov_res_ok.ok and int((g.reserveMarkers as Dictionary).get("soviet", 0)) == res_before + 1,
+		"TTW Available 块的 Sov Reserve 标记累加到 reserveMarkers.soviet")
+	var ax_res_block := _merged_block(g, "1943-12-22", "axis", "available")
+	var ax_res_before := int((g.reserveMarkers as Dictionary).get("axis", 0))
+	var ax_res_ok := MergedCampaign.settle_arrivals(g, str(ax_res_block.get("key", "")), {})
+	expect.call(ax_res_ok.ok and int((g.reserveMarkers as Dictionary).get("axis", 0)) == ax_res_before + 1
+		and str((ax_res_block.entries[0] as Dictionary).get("kind", "")) == "marker"
+		and str((ax_res_block.entries[0] as Dictionary).get("ref", "")) == "",
+		"TFB Available 块无 ref 的 Reserve marker 按备注识别并累加到 reserveMarkers.axis")
+	var ext_block := _merged_block(g, "1944-01-01", "soviet", "available", "Supply Extender - Truck 20MP")
+	var ext_pool_before := (g.arrivalPool as Array).size()
+	var ext_markers_before := (g.markers as Array).size()
+	var ext_ok := MergedCampaign.settle_arrivals(g, str(ext_block.get("key", "")), {})
+	var ext_last: Dictionary = (g.arrivalPool as Array)[-1] if ext_ok.ok and (g.arrivalPool as Array).size() > ext_pool_before else {}
+	expect.call(ext_ok.ok and (g.arrivalPool as Array).size() == ext_pool_before + 1
+		and (g.markers as Array).size() == ext_markers_before
+		and str(ext_last.get("ref", "")) == "Supply Extender - Truck 20MP" and str(ext_last.get("kind", "")) == "marker"
+		and str(ext_last.get("channel", "")) == "available",
+		"Available 非预备队标记（Supply Extender）记入 arrivalPool 而不落在盘面 markers")
+
+	# ---- 4/8 Hungarian A/B 图变体：非 A/B HQ 拒绝、A/B HQ 落盘 ----
+	var hun_block := _merged_block(g, "1944-04-08", "axis", "army-hq", "Hun 2.Pz Div")
+	var hun_key := str(hun_block.get("key", ""))
+	var hun_ab_hq := _merged_hq_hex(g, "axis", false, true, "AB")
+	var hun_non_hq := _merged_hq_hex(g, "axis", false, true, "NONAB")
+	var hun_units_before := (g.units as Dictionary).size()
+	var hun_wrong := MergedCampaign.settle_arrivals(g, hun_key, {"hex": hun_non_hq})
+	expect.call(not hun_block.is_empty() and (hun_block.entries as Array).size() == 8
+		and MergedArrivals.panels_for(str(hun_block.channel), hun_block.entries) == ["A", "B"]
+		and hun_ab_hq != "" and hun_non_hq != ""
+		and not hun_wrong.ok and hun_wrong.errorCode == "link:campaign-arrival-panel"
+		and (g.units as Dictionary).size() == hun_units_before,
+		"4/8 轴心 Hungarian A/B 变体落到非 A/B 图集团军 HQ 格被拒且不落盘")
+	var hun_ok := MergedCampaign.settle_arrivals(g, hun_key, {"hex": hun_ab_hq})
+	var hun_placed: Array = hun_ok.value.placed if hun_ok.ok else []
+	var hun_all_ok: bool = hun_ok.ok and hun_placed.size() + (hun_ok.value.skipped as Array).size() == 8
+	if hun_all_ok:
+		for raw: Variant in hun_placed:
+			var unit: Dictionary = (g.units as Dictionary).get(str((raw as Dictionary).get("id", "")), {})
+			if str(unit.get("hex", "")) != hun_ab_hq or str(unit.get("sourceDb", "")) != "ttw" \
+					or str(unit.get("work", "")) != "third-winter":
+				hun_all_ok = false
+	expect.call(hun_all_ok and (g.units as Dictionary).size() == hun_units_before + hun_placed.size(),
+		"4/8 Hungarian A/B 变体落到 A/B 图集团军 HQ 格后剩余条目落盘，编制汇总跳过")
+
+	# ---- 10/1 kherson d14.03 点名格 ----
+	var kh_block := _merged_block(g, "1943-10-01", "axis", "fixed-hex")
+	var kh_hex := Map.to_world(board, "third-winter", "D14.03")
+	var kh_wrong_hex := _merged_city_hex(g, "axis", kh_hex)
+	var kh_units_before := (g.units as Dictionary).size()
+	var kh_wrong := MergedCampaign.settle_arrivals(g, str(kh_block.get("key", "")), {"hex": kh_wrong_hex})
+	expect.call(not kh_block.is_empty() and kh_hex != "" and (board.hexes as Dictionary).has(kh_hex)
+		and kh_wrong_hex != "" and kh_wrong_hex != kh_hex
+		and not kh_wrong.ok and kh_wrong.errorCode == "link:campaign-arrival-fixed-hex"
+		and (g.units as Dictionary).size() == kh_units_before,
+		"kherson d14.03 到达落到非点名格（另一城市）被拒，落点投影到世界格 %s 一致" % kh_hex)
+	var kh_ok := MergedCampaign.settle_arrivals(g, str(kh_block.get("key", "")), {"hex": kh_hex})
+	var kh_placed: Array = kh_ok.value.placed if kh_ok.ok else []
+	var kh_all_ok: bool = kh_ok.ok and kh_placed.size() == 3
+	if kh_all_ok:
+		for raw: Variant in kh_placed:
+			var unit: Dictionary = (g.units as Dictionary).get(str((raw as Dictionary).get("id", "")), {})
+			if str(unit.get("hex", "")) != kh_hex:
+				kh_all_ok = false
+	expect.call(kh_all_ok and (g.units as Dictionary).size() == kh_units_before + 3,
+		"kherson d14.03 点名格解析为世界格 %s 后落盘 3 个地面单位" % kh_hex)
+
+	# ---- 1/22 轴心混合块：通道含飞机时另给 airHex，地面落 HQ、飞机落基地 ----
+	var mix_block := _merged_block(g, "1944-01-22", "axis", "army-hq", "Ge Fw.190F")
+	var mix_key := str(mix_block.get("key", ""))
+	var mix_hq := _merged_hq_hex(g, "axis", false, true)
+	var mix_base := _merged_airbase_hex(g, "axis")
+	var mix_units_before := (g.units as Dictionary).size()
+	var mix_air_before := (g.aircraft as Dictionary).size()
+	var mix_missing_air := MergedCampaign.settle_arrivals(g, mix_key, {"hex": mix_hq})
+	expect.call(not mix_block.is_empty() and (mix_block.entries as Array).size() == 3
+		and mix_hq != "" and mix_base != ""
+		and not mix_missing_air.ok and mix_missing_air.errorCode == "link:campaign-arrival-airbase"
+		and (g.units as Dictionary).size() == mix_units_before
+		and (g.aircraft as Dictionary).size() == mix_air_before
+		and not (g.arrivalLog as Dictionary).has(mix_key),
+		"1/22 轴心 any army or army group hq 混合块含 Fw.190F，缺 airHex 按 link:campaign-arrival-airbase 拒绝")
+	var mix_ok := MergedCampaign.settle_arrivals(g, mix_key, {"hex": mix_hq, "airHex": mix_base})
+	var mix_ground_ok: bool = mix_ok.ok and (g.units as Dictionary).size() == mix_units_before + 2
+	var mix_air_ok: bool = mix_ok.ok and (g.aircraft as Dictionary).size() == mix_air_before + 1
+	var mix_air_piece: Dictionary = {}
+	if mix_ok.ok:
+		for raw: Variant in (mix_ok.value.placed as Array):
+			var entry: Dictionary = raw
+			if str(entry.get("id", "")).begins_with("mc:a:r:"):
+				mix_air_piece = (g.aircraft as Dictionary).get(str(entry.get("id", "")), {})
+			else:
+				var unit: Dictionary = (g.units as Dictionary).get(str(entry.get("id", "")), {})
+				if str(unit.get("hex", "")) != mix_hq or str(unit.get("sourceDb", "")) != "ttw":
+					mix_ground_ok = false
+		if str(mix_air_piece.get("hex", "")) != mix_base or str(mix_air_piece.get("ref", "")) != "Ge Fw.190F" \
+				or str(mix_air_piece.get("placement", "")) != "hex" or str(mix_air_piece.get("status", "")) != "on-map" \
+				or str(mix_air_piece.get("sourceDb", "")) != "ttw" or str(mix_air_piece.get("work", "")) != "third-winter":
+			mix_air_ok = false
+	expect.call(mix_ground_ok and mix_air_ok
+		and str((mix_ok.value as Dictionary).get("hex", "")) == mix_hq
+		and str((mix_ok.value as Dictionary).get("airHex", "")) == mix_base
+		and (mix_ok.value.placed as Array).size() == 3,
+		"1/22 混合块给齐 hex/airHex 后 2 个地面单位落 HQ 格、Fw.190F 落基地并写入 aircraft")
+
+	# ---- 9 月 TFB 撤编 Ge 12.Pz Div 按编制前缀展开 + 无 ref Truck Points 撤编记账 ----
+	var exp_block := _merged_block(g, "1944-01-19", "axis", "withdraw", "Ge 12.Pz Div")
+	var exp_key := str(exp_block.get("key", ""))
+	var exp_refs: Array = []
+	for raw: Variant in (g.units as Dictionary).values():
+		var unit: Dictionary = raw
+		if str(unit.get("ref", "")).begins_with("Ge 12.Pz ") and str(unit.get("status", "")) == "on-map":
+			exp_refs.append(str(unit.get("id", "")))
+	var exp_ok := MergedCampaign.settle_arrivals(g, exp_key, {})
+	var exp_withdrawn_ok: bool = exp_ok.ok and exp_refs.size() >= 1
+	if exp_withdrawn_ok:
+		for id: String in exp_refs:
+			var unit: Dictionary = (g.units as Dictionary).get(id, {})
+			if str(unit.get("status", "")) != "withdrawn" or str(unit.get("hex", "")) != "":
+				exp_withdrawn_ok = false
+	var exp_point_ok := false
+	if exp_ok.ok:
+		for raw: Variant in (exp_ok.value.withdrawn as Array):
+			var rec: Dictionary = raw
+			if str(rec.get("ref", "")) == "" and str(rec.get("grant", "")) == "truck-points" \
+					and int(rec.get("qty", 0)) == 2:
+				exp_point_ok = true
+	expect.call(not exp_block.is_empty() and exp_withdrawn_ok and exp_point_ok,
+		"9 月 TFB withdraw 块按 Ge 12.Pz 编制前缀展开撤出子单位，并把无 ref 的 2 Truck Points 记入撤离台账")
+
+	# ---- 9 月 1/1 无 ref 的 3 Wagon Points 撤编条目 ----
+	var wp_block := _merged_block(g, "1944-01-01", "soviet", "withdraw", "src: 3 Wagon Points")
+	var wp_ok := MergedCampaign.settle_arrivals(g, str(wp_block.get("key", "")), {})
+	var wp_grant_ok := false
+	if wp_ok.ok:
+		for raw: Variant in (wp_ok.value.withdrawn as Array):
+			var rec: Dictionary = raw
+			if str(rec.get("ref", "")) == "" and str(rec.get("grant", "")) == "wagon-points" \
+					and int(rec.get("qty", 0)) == 3:
+				wp_grant_ok = true
+	expect.call(not wp_block.is_empty() and wp_ok.ok and wp_grant_ok,
+		"9/1/1 苏军 withdraw 块中无 kind 的 3 Wagon Points 条目按 grant 记入撤离台账而非整块拒绝")
+
+	# ---- 1 月 TTW 撤编精确同 ref、4/1 8th Air Army HQ Marker 不重复落盘、4/1 大撤编块 ----
+	var gj: Dictionary = Setup.open_merged("tfb-ttw", "january", 4321).value
+	var jan_block := _merged_block(gj, "1944-01-26", "soviet", "withdraw", "Sov 137 Rifle Div")
+	var jan_key := str(jan_block.get("key", ""))
+	var jan_placed_before := int(gj.placedUnitCount)
+	var jan_win_before := (gj.withdrawn as Array).size()
+	var jan_ok := MergedCampaign.settle_arrivals(gj, jan_key, {})
+	var jan_unit_ok := false
+	if jan_ok.ok:
+		for raw: Variant in (gj.units as Dictionary).values():
+			var unit: Dictionary = raw
+			if str(unit.get("ref", "")) == "Sov 137 Rifle Div":
+				jan_unit_ok = str(unit.get("status", "")) == "withdrawn" and str(unit.get("hex", "")) == ""
+	expect.call(not jan_block.is_empty() and str(jan_block.get("sourceDb", "")) == "ttw"
+		and jan_ok.ok and (jan_ok.value.withdrawn as Array).size() == 1
+		and (jan_ok.value.skipped as Array).size() == 10 and int(gj.placedUnitCount) == jan_placed_before - 1
+		and (gj.withdrawn as Array).size() == jan_win_before + 1 and jan_unit_ok,
+		"1 月 1/26 TTW withdraw 按精确 ref 撤出盘面 Sov 137 Rifle Div，其余 10 条记 not-in-play")
+	var mk_block := _merged_block(gj, "1944-04-01", "soviet", "withdraw", "8th Air Army HQ Marker")
+	var mk_key := str(mk_block.get("key", ""))
+	var mk_markers_before := (gj.markers as Array).size()
+	var mk_ok := MergedCampaign.settle_arrivals(gj, mk_key, {})
+	var mk_has_ref := false
+	for raw: Variant in (gj.markers as Array):
+		if str((raw as Dictionary).get("ref", "")) == "8th Air Army HQ Marker":
+			mk_has_ref = true
+	expect.call(not mk_block.is_empty() and mk_ok.ok and (mk_ok.value.placed as Array).is_empty()
+		and (mk_ok.value.withdrawn as Array).is_empty()
+		and (mk_ok.value.skipped as Array).size() == 1
+		and str((mk_ok.value.skipped[0] as Dictionary).get("reason", "")) == "not-in-play"
+		and (gj.markers as Array).size() == mk_markers_before and not mk_has_ref,
+		"4/1 withdraw 的 8th Air Army HQ Marker 不在盘面时记 not-in-play，不重复落盘或铸造新标记")
+	var large_block: Dictionary = {}
+	_merged_scene(gj, "1944-04-01", "soviet")
+	for raw: Variant in MergedCampaign.arrival_blocks(gj, "soviet"):
+		var block: Dictionary = raw
+		if str(block.get("placement", "")) == "withdraw" and str(block.get("sourceDb", "")) == "ttw" \
+				and (block.get("entries", []) as Array).size() > 30:
+			large_block = block
+			break
+	var large_ok := MergedCampaign.settle_arrivals(gj, str(large_block.get("key", "")), {})
+	var large_withdrawn := (large_ok.value.withdrawn as Array) if large_ok.ok else []
+	var large_units_gone: bool = large_ok.ok and large_withdrawn.size() > 0
+	if large_units_gone:
+		for raw: Variant in large_withdrawn:
+			var id := str((raw as Dictionary).get("id", ""))
+			var unit: Dictionary = (gj.units as Dictionary).get(id, {}) if id != "" else {}
+			if unit.is_empty():
+				# 标记或空军池条目不在地面单位字典中
+				continue
+			if str(unit.get("hex", "")) != "" and str(unit.get("status", "")) != "withdrawn":
+				large_units_gone = false
+	expect.call(not large_block.is_empty() and large_ok.ok and int((large_ok.value as Dictionary).get("applied", 0)) > 0
+		and large_withdrawn.size() > 0 and large_units_gone,
+		"1 月 4/1 TTW 大撤编块（%d 条）可整块结算，在盘条目撤除并记 withdrawn 台账" % (large_block.get("entries", []) as Array).size())
+
+	# ---- 显式拒绝：variable / 可选 4.1 / 未接线 / Deploy 混合备注 / 空 channel ----
+	var var_block := _merged_block(g, "1944-03-05", "axis", "variable")
+	var var_res := MergedCampaign.settle_arrivals(g, str(var_block.get("key", "")), {})
+	var opt_block := _merged_block(g, "1944-04-12", "axis", "optional")
+	var opt_res := MergedCampaign.settle_arrivals(g, str(opt_block.get("key", "")), {"hex": ax_hq})
+	var uns_block := _merged_block(g, "1943-12-01", "axis", "unsupported")
+	var uns_res := MergedCampaign.settle_arrivals(g, str(uns_block.get("key", "")), {"hex": ax_hq})
+	var dep_block := _merged_block(g, "1943-12-15", "axis", "army-hq", "src: Deploy 1x random Heinrici Defense base per TFB 2.4g")
+	var dep_res := MergedCampaign.settle_arrivals(g, str(dep_block.get("key", "")), {"hex": ax_hq})
+	expect.call(not var_block.is_empty() and var_res.errorCode == "link:campaign-arrival-variable"
+		and not opt_block.is_empty() and opt_res.errorCode == "link:campaign-arrival-optional"
+		and not uns_block.is_empty() and uns_res.errorCode == "link:campaign-arrival-unsupported"
+		and not dep_block.is_empty() and dep_res.errorCode == "link:campaign-arrival-deploy"
+		and not (g.arrivalLog as Dictionary).has(str(dep_block.get("key", ""))),
+		"variable、可选规则 4.1、AGN 道路未接线渠道与 HQ 块内 Deploy 混合备注均按各自拒绝码显式拒绝")
+	var gc: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value
+	var empty_block := _merged_block(gc, "1943-10-05", "soviet", "")
+	var empty_res := MergedCampaign.settle_arrivals(gc, str(empty_block.get("key", "")), {})
+	expect.call(not empty_block.is_empty() and str(empty_block.get("channel", "")) == ""
+		and empty_res.errorCode == "link:campaign-arrival-channel",
+		"克里米亚合并快照空 channel 块按 link:campaign-arrival-channel 显式拒绝")
+	var crm_hq := _merged_hq_hex(gc, "axis", false, true)
+	var crm_ax_block := _merged_block(gc, "1943-09-26", "axis", "army-hq")
+	var crm_ax_ok := MergedCampaign.settle_arrivals(gc, str(crm_ax_block.get("key", "")), {"hex": crm_hq})
+	var crm_wd_block := _merged_block(gc, "1943-10-08", "soviet", "withdraw")
+	var crm_wd_ok := MergedCampaign.settle_arrivals(gc, str(crm_wd_block.get("key", "")), {})
+	var crm_ax_placed: Dictionary = {}
+	if crm_ax_ok.ok and (crm_ax_ok.value.placed as Array).size() == 1:
+		crm_ax_placed = (gc.units as Dictionary).get(str((crm_ax_ok.value.placed[0] as Dictionary).get("id", "")), {})
+	expect.call(not crm_ax_block.is_empty() and crm_ax_ok.ok and not crm_ax_placed.is_empty()
+		and str(crm_ax_placed.get("sourceDb", "")) == "ttw" and str(crm_ax_placed.get("work", "")) == "third-winter"
+		and not crm_wd_block.is_empty() and crm_wd_ok.ok and (crm_wd_ok.value.withdrawn as Array).size() == 1,
+		"克里米亚合并快照 9/26 轴心 HQ 到达与 10/8 TTW withdraw 均可正常结算")
+
+	# ---- review 修正：初设单位撤编后再次到达不得被静态 setupRefs 误跳过 ----
+	var gwd: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value
+	var hq_ref := "Sov HQ 18th Army"
+	var hq_before_block := _merged_block(gwd, "1943-11-01", "soviet", "front-hq", hq_ref)
+	var hq_before_inplay := false
+	for raw: Variant in hq_before_block.get("entries", []):
+		if str((raw as Dictionary).get("ref", "")) == hq_ref:
+			hq_before_inplay = bool((raw as Dictionary).get("inPlay", false))
+	var hq_wd_block := _merged_block(gwd, "1943-10-22", "soviet", "withdraw", hq_ref)
+	var hq_wd_ok := MergedCampaign.settle_arrivals(gwd, str(hq_wd_block.get("key", "")), {})
+	var hq_withdrawn := false
+	if hq_wd_ok.ok:
+		for raw: Variant in (gwd.units as Dictionary).values():
+			var unit: Dictionary = raw
+			if str(unit.get("ref", "")) == hq_ref:
+				hq_withdrawn = str(unit.get("status", "")) == "withdrawn" and str(unit.get("hex", "")) == ""
+	var hq_arr_block := _merged_block(gwd, "1943-11-01", "soviet", "front-hq", hq_ref)
+	var hq_arr_inplay := true
+	for raw: Variant in hq_arr_block.get("entries", []):
+		if str((raw as Dictionary).get("ref", "")) == hq_ref:
+			hq_arr_inplay = bool((raw as Dictionary).get("inPlay", true))
+	var hq_front := _merged_hq_hex(gwd, "soviet", true, true)
+	var hq_arr_ok := MergedCampaign.settle_arrivals(gwd, str(hq_arr_block.get("key", "")), {"hex": hq_front})
+	var hq_placed := false
+	var hq_on_map := false
+	if hq_arr_ok.ok:
+		for raw: Variant in (hq_arr_ok.value.placed as Array):
+			var rec: Dictionary = raw
+			if str(rec.get("ref", "")) != hq_ref:
+				continue
+			hq_placed = true
+			var placed_hq: Dictionary = (gwd.units as Dictionary).get(str(rec.get("id", "")), {})
+			hq_on_map = MergedCampaign._unit_active(placed_hq) and str(placed_hq.get("hex", "")) == hq_front
+	expect.call(not hq_wd_block.is_empty() and hq_before_inplay and hq_wd_ok.ok and hq_withdrawn \
+		and not hq_arr_block.is_empty() and not hq_arr_inplay and hq_front != "" and hq_arr_ok.ok \
+		and hq_placed and hq_on_map,
+		"克里米亚 10/22 撤编 Sov HQ 18th Army 后 11/1 再次到达不再按静态 setupRefs 误跳过，落盘到合格方面军 HQ 格")
+
+	var gsep: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	var rifle_ref := "Sov 1 Gd Rifle Div"
+	var rifle_wd_block := _merged_block(gsep, "1943-10-01", "soviet", "withdraw", rifle_ref)
+	var rifle_wd_ok := MergedCampaign.settle_arrivals(gsep, str(rifle_wd_block.get("key", "")), {})
+	var rifle_arr_block := _merged_block(gsep, "1943-10-19", "soviet", "front-hq", rifle_ref)
+	var rifle_front := _merged_hq_hex(gsep, "soviet", true, true)
+	var rifle_arr_ok := MergedCampaign.settle_arrivals(gsep, str(rifle_arr_block.get("key", "")), {"hex": rifle_front})
+	var rifle_placed := false
+	if rifle_arr_ok.ok:
+		for raw: Variant in (rifle_arr_ok.value.placed as Array):
+			if str((raw as Dictionary).get("ref", "")) == rifle_ref:
+				rifle_placed = true
+	expect.call(not rifle_wd_block.is_empty() and rifle_wd_ok.ok and not rifle_arr_block.is_empty() \
+		and rifle_front != "" and rifle_arr_ok.ok and rifle_placed,
+		"TFB-TTW 9 月 10/1 撤编 Sov 1 Gd Rifle Div 后 10/19 再次到达正常落盘")
+
+	# ---- §14.2a 空军基地容量上限 ----
+	var gcap: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	var cap_block := _merged_block(gcap, "1943-10-12", "soviet", "airbase", "Sov Pe.2")
+	var cap_base := _merged_airbase_hex(gcap, "soviet", true)
+	var cap_level := int(((gcap.airBases as Dictionary).get(cap_base, {}) as Dictionary).get("level", 0)) if cap_base != "" else 0
+	var cap_need := Arrivals.airbase_capacity(cap_level)
+	var dummy_added := 0
+	if cap_base != "":
+		for i in cap_need:
+			(gcap.aircraft as Dictionary)["test:cap:%d" % i] = {"id": "test:cap:%d" % i, "hex": cap_base}
+			dummy_added += 1
+	var cap_before := int((gcap.aircraft as Dictionary).size())
+	var cap_res := MergedCampaign.settle_arrivals(gcap, str(cap_block.get("key", "")), {"hex": cap_base})
+	expect.call(not cap_block.is_empty() and cap_base != "" and cap_need == cap_level + 4 and dummy_added == cap_need
+		and not cap_res.ok and cap_res.errorCode == "link:campaign-arrival-airbase-capacity"
+		and int((gcap.aircraft as Dictionary).size()) == cap_before
+		and not (gcap.arrivalLog as Dictionary).has(str(cap_block.get("key", ""))),
+		"空军基地已驻满 §14.2a 等级 +4 容量时再落 1 架飞机按 link:campaign-arrival-airbase-capacity 拒绝且不落盘")
