@@ -15,6 +15,7 @@ const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd"
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
+const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 
 
@@ -30,6 +31,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_opening_cases(expect)
 	_merged_campaign_cases(expect)
 	_merged_phase_cases(expect)
+	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
@@ -909,6 +911,124 @@ static func _merged_phase_cases(expect: Callable) -> void:
 	expect.call(not after_terminal.ok
 		and str(after_terminal.get("errorCode", "")) == "link:campaign-over",
 		"阶段机终局后拒绝继续结束阶段")
+
+
+static func _merged_projection_cases(expect: Callable) -> void:
+	var cases := [
+		{"map": "tfb-ttw", "opening": "september"},
+		{"map": "tfb-ttw", "opening": "january"},
+		{"map": "ttw-crimea", "opening": "september"},
+	]
+	for raw: Variant in cases:
+		var spec: Dictionary = raw
+		var tail := "%s/%s" % [str(spec.map), str(spec.opening)]
+		var opened := Setup.open_merged(str(spec.map), str(spec.opening), 4321)
+		expect.call(opened.ok, "%s 投影前置：合并开场可装配" % tail)
+		if not opened.ok:
+			continue
+		var g: Dictionary = opened.value
+		var units_before := (g.units as Dictionary).size()
+		var aircraft_before := (g.aircraft as Dictionary).size()
+		var markers_before := (g.markers as Array).size()
+		var log_before := (g.historyLog as Array).size()
+		var arrivals_before := (g.arrivalLog as Dictionary).size()
+		var view := MergedProjection.project(g)
+		var checked := MergedProjection.validate(view)
+		expect.call(checked.ok, "%s 投影通过 L2 视图契约校验：%s" % [tail, str(checked.get("errors", []))])
+		expect.call(str(view.workId) == "linked-campaigns"
+			and str(view.header.campaignId) == str(g.campaignId)
+			and str(view.common.date) == str(g.date) and int(view.common.turn) == int(g.turn)
+			and str(view.common.phase) == "reinforcement" and str(view.common.actor) == "soviet"
+			and str(view.header.phaseLabel) == "增援"
+			and str(view.header.actorLabel) == "苏军"
+			and str(view.header.firstSide) == "soviet" and str(view.header.end) == str((g.turnDates as Array)[-1])
+			and int(view.header.turns) == (g.turnDates as Array).size(),
+			"%s 投影头字段（战役标识/回合/日期/阶段与行动方中文标签）与运行层一致" % tail)
+
+		var stack_units := 0
+		var stack_air := 0
+		var stack_markers := 0
+		var bad_hex := 0
+		var seen := {}
+		var board_hexes: Dictionary = g.board.hexes
+		for raw_stack: Variant in view.stacks:
+			var stack: Dictionary = raw_stack
+			var hex := str(stack.hex)
+			if seen.has(hex) or not board_hexes.has(hex) or not bool((board_hexes[hex] as Dictionary).on_map):
+				bad_hex += 1
+			seen[hex] = true
+			stack_units += (stack.units as Array).size()
+			stack_air += (stack.air as Array).size()
+			stack_markers += (stack.markers as Array).size()
+		expect.call(bad_hex == 0 and seen.size() == (view.stacks as Array).size()
+			and stack_units == int(g.placedUnitCount) and stack_air == aircraft_before
+			and stack_markers == markers_before,
+			"%s 投影堆叠：%d 格无重复且格号在封版地图内，地面 %d/飞机 %d/标记 %d 与运行层同数"
+				% [tail, seen.size(), stack_units, stack_air, stack_markers])
+		expect.call(seen.size() == (view.common.stacks as Array).size(),
+			"%s 公共字段 stacks 与投影 stacks 同源同数" % tail)
+
+		var pending: Array = MergedCampaign.arrival_blocks(g)
+		var pending_entries := 0
+		for raw_block: Variant in pending:
+			pending_entries += ((raw_block as Dictionary).entries as Array).size()
+		expect.call(int(view.arrivals.blocks.size()) == pending.size()
+			and int(view.arrivals.entries) == pending_entries and bool(view.arrivals.active)
+			and str(view.arrivals.side) == "soviet" and str(view.arrivals.sideLabel) == "苏军",
+			"%s 到达待办投影与运行层增援闸门同表：%d 块 / %d 条目"
+				% [tail, pending.size(), pending_entries])
+
+		var groups: Array = (g.groups as Array).duplicate()
+		groups.sort()
+		var weather_keys: Array = (view.weather as Dictionary).keys()
+		weather_keys.sort()
+		expect.call(weather_keys == groups,
+			"%s 双组天气按地图组全部投影（%s）" % [tail, str(weather_keys)])
+		for raw_group: Variant in weather_keys:
+			var row: Dictionary = view.weather[raw_group]
+			expect.call(str(row.get("ground", "")) == str((g.weatherByGroup[raw_group] as Dictionary).get("ground", ""))
+				and str(row.get("flight", "")) == str((g.weatherByGroup[raw_group] as Dictionary).get("flight", ""))
+				and str(row.get("groundLabel", "")) != "" and str(row.get("flightLabel", "")) != "",
+				"%s 地图组 %s 天气与标签一致" % [tail, str(raw_group)])
+
+		var rvgk_count := 0
+		for raw_box: Variant in (view.boxes.rvgk as Dictionary).keys():
+			rvgk_count += int(view.boxes.rvgk[raw_box])
+		expect.call(rvgk_count == int(g.boxedUnitCount) and int(view.boxes.airPool) == (g.airPool as Array).size(),
+			"%s 盒内计数与运行层一致（RVGK %d / 机池 %d）" % [tail, rvgk_count, int(view.boxes.airPool)])
+		expect.call(int(view.control.tracked) == (g.hexControl as Dictionary).size()
+			and int(view.control.bySide.soviet) + int(view.control.bySide.axis)
+				+ int(view.control.bySide.other) == int(view.control.tracked),
+			"%s 控制统计与初始控制格数一致（%d 格）" % [tail, int(view.control.tracked)])
+		var orphans: Dictionary = view.boxes.orphans
+		expect.call(int(orphans.get("units", -1)) == 0 and int(orphans.get("air", -1)) == 0
+			and int(orphans.get("markers", -1)) == 0,
+			"%s 投影无越界条目：判为在盘却不在封版地图格内的算子/飞机/标记计数全为 0" % tail)
+		expect.call((g.units as Dictionary).size() == units_before
+			and (g.aircraft as Dictionary).size() == aircraft_before
+			and (g.markers as Array).size() == markers_before
+			and (g.historyLog as Array).size() == log_before
+			and (g.arrivalLog as Dictionary).size() == arrivals_before
+			and str(g.phase) == "reinforcement" and int(g.turn) == 1,
+			"%s 投影只读：不增删算子/标记/日志/到达账本，也不动阶段游标" % tail)
+
+		var restarted := Setup.open_merged(str(spec.map), str(spec.opening), 4321)
+		expect.call(restarted.ok, "%s 反应阶段前置：合并开场可装配" % tail)
+		if not restarted.ok:
+			continue
+		var started: Dictionary = restarted.value
+		var guard := 0
+		while str(started.phase) != "reaction" and guard < 6:
+			var stepped := MergedCampaign.end_phase(started, str(started.actor))
+			if not stepped.ok:
+				break
+			guard += 1
+		var reacted := MergedProjection.project(started)
+		expect.call(str(started.phase) == "reaction" and str(reacted.common.actor) == "axis"
+			and str(reacted.header.actorLabel) == "德军" and str(reacted.header.phaseLabel) == "反应"
+			and (reacted.arrivals.blocks as Array).is_empty() and not bool(reacted.arrivals.active)
+			and int(reacted.arrivals.entries) == 0,
+			"%s 反应阶段投影按 §7.0 交给非行动方（德军），到达待办在非增援阶段为空" % tail)
 
 
 static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:
