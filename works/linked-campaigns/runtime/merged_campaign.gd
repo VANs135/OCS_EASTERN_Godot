@@ -12,6 +12,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
+const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
@@ -1282,7 +1283,9 @@ static func _settle_available(game: Dictionary, entry_log: Dictionary, entries: 
 
 ## 落点校验：盘面格/敌方战斗单位（§13.6b）、HQ 格与 Hungarian A/B 图限定、空军基地与 §14.2a 容量、
 ## 点名印刷格、塞瓦斯托波尔城格（CRM Playbook p.16 转隶到达）、可卸车格（城市格或方面军 HQ 格）。
-## 塞瓦斯托波尔到达不查控制方：合并快照的 `hexControl` 只有第三冬 211 格，F 图（克里米亚）没有记账。
+## 塞瓦斯托波尔到达按地图库 `city_name` 派生两城格，并要求该格由到达方控制（与 06 层同一口径）：
+## 控制方走 `merged_control.gd`（`hexControl` → 在场单位 → 初设归轴心），因此 9 月的轴心转隶到达
+## 在苏军夺城后会被拒，而不是把轴心师塞进敌方城格。
 static func _merged_hex_refusal(game: Dictionary, placement: String, hex: String, side: String,
 		entries: Array, channel: String, source_db: String, panels: Array) -> Variant:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
@@ -1323,12 +1326,16 @@ static func _merged_hex_refusal(game: Dictionary, placement: String, hex: String
 				"message": "空军基地活跃飞机超出 §14.2a 容量（等级 +4）"}
 		return null
 	if placement == "sevastopol":
-		var city := _printed_hexes(game, _work_of(source_db), MergedArrivals.sevastopol_hexes())
+		var city := _sevastopol_city_hexes(game, _work_of(source_db))
 		if city.is_empty():
 			return {"code": "link:campaign-arrival-sevastopol", "message": "塞瓦斯托波尔城格无法在封版地图解析"}
 		if not city.has(hex):
 			return {"code": "link:campaign-arrival-sevastopol",
-				"message": "塞瓦斯托波尔到达须落在 %s" % ", ".join(MergedArrivals.sevastopol_hexes())}
+				"message": "塞瓦斯托波尔到达须落在 %s" % ", ".join(city)}
+		var owner := MergedControl.control_of(game, hex)
+		if owner != side:
+			return {"code": "link:campaign-arrival-sevastopol",
+				"message": "塞瓦斯托波尔到达须落在本方控制的城格（当前 %s）" % owner}
 		return null
 	if placement == "fixed-hex":
 		var allowed := _fixed_hexes(game, channel, source_db)
@@ -1429,6 +1436,16 @@ static func _printed_hexes(game: Dictionary, work: String, tokens: Array) -> Arr
 		if hex != "" and not out.has(hex):
 			out.append(hex)
 	return out
+
+
+## 塞瓦斯托波尔城格：按合并盘面地图库 `city_name=Sevastopol` 派生（CRM 10.04 / 11.05 → M80.4 / M81.5，
+## 与 06 层同一口径）；盘面缺该地名时才回退 CRM 印刷格投影（`merged_arrivals.gd::sevastopol_hexes`）。
+static func _sevastopol_city_hexes(game: Dictionary, work: String) -> Array:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var city := MergedControl.city_hexes(board, work, "Sevastopol")
+	if city.is_empty():
+		city = _printed_hexes(game, work, MergedArrivals.sevastopol_hexes())
+	return city
 
 
 static func _rebuild_marker_index(game: Dictionary) -> void:

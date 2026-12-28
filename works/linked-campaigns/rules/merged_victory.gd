@@ -12,6 +12,7 @@ extends RefCounted
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const SwordOfDamocles := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
+const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
 
@@ -69,10 +70,11 @@ static func crimea_bonus(game: Dictionary) -> Dictionary:
 	return bonus if bonus is Dictionary else {}
 
 
-## CRM 05 塞港两城格（世界格）：按盘面 `city_name=Sevastopol` 派生，缺字段时回退 `crimeaBonus` 印刷格投影。
+## CRM 05 塞港两城格（世界格）：与到达闸门同一派生口径（`rules/merged_control.gd::city_hexes`，
+## 按盘面 `city_name=Sevastopol`），缺该地名时才回退 `crimeaBonus` 印刷格投影。
 static func sevastopol_world(game: Dictionary) -> Array:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
-	var out := JanuaryVictory.city_world_hexes(board, "Sevastopol")
+	var out: Array = MergedControl.city_hexes(board, "crimea", "Sevastopol")
 	if not out.is_empty():
 		return out
 	var bonus := crimea_bonus(game)

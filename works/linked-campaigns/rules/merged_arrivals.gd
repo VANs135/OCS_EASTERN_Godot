@@ -37,8 +37,9 @@ const CHANNELS := {
 	"placed at any west map edge rail hex": "unsupported",
 }
 
-## 塞瓦斯托波尔城格（CRM 地图库 `map_hexes.json` 的 city_name = Sevastopol：10.04 / 11.05）。
-## CRM Playbook p.16 的转隶到达写作 “appears in Sevastopol”，落点只认这两格。
+## 塞瓦斯托波尔城格的**回退**印刷格（CRM 地图库 `map_hexes.json` 的 city_name = Sevastopol：10.04 / 11.05）。
+## CRM Playbook p.16 的转隶到达写作 “appears in Sevastopol”。合并层按盘面 `city_name` 派生城格
+## （`merged_control.gd::city_hexes`），只有盘面缺该地名时才用这里的印刷格投影兜底。
 const SEVASTOPOL_HEXES := ["F10.04", "F11.05"]
 
 

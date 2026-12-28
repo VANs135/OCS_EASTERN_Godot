@@ -17,6 +17,7 @@ const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_cam
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
+const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 
@@ -3027,6 +3028,23 @@ static func _merged_arrival_settlement_cases(expect: Callable) -> void:
 		and t111_bad.errorCode == "link:campaign-arrival-sevastopol" and not t111_bad_logged
 		and t111_ok.ok and t111_on_map,
 		"111 师 1/5 撤出第三冬后 1/29 按 CRM Playbook p.16 落盘塞瓦斯托波尔城格并带减一阶标记；非城格按 link:campaign-arrival-sevastopol 拒绝且不改写状态")
+
+	# ---- 塞港城格按地图库派生 + 查本方控制（与 06 层统一口径）----
+	expect.call(MergedControl.city_hexes(g111.board, "crimea", "Sevastopol") == ["M80.4", "M81.5"],
+		"合并盘面按 city_name 派生塞瓦斯托波尔两城格（M80.4 / M81.5），印刷常量只在缺地名时兜底")
+	var gsev: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value
+	var sev_block := _merged_block(gsev, "1944-01-29", "axis", "sevastopol", "Ge 111 Inf Div")
+	var sev_derived := MergedControl.city_hexes(gsev.board, "crimea", "Sevastopol")
+	var sev_default := MergedControl.control_of(gsev, str(sev_derived[0])) if sev_derived.size() == 2 else ""
+	if sev_derived.size() == 2:
+		(gsev.hexControl as Dictionary)[str(sev_derived[0])] = "soviet"
+	var sev_enemy := MergedCampaign.settle_arrivals(gsev, str(sev_block.get("key", "")), {"hex": str(sev_derived[0])})
+	var sev_enemy_logged := (gsev.arrivalLog as Dictionary).has(str(sev_block.get("key", "")))
+	var sev_own := MergedCampaign.settle_arrivals(gsev, str(sev_block.get("key", "")), {"hex": str(sev_derived[1])})
+	var sev_own_owner := MergedControl.control_of(gsev, str(sev_derived[1]))
+	expect.call(sev_default == "axis" and str(sev_enemy.get("errorCode", "")) == "link:campaign-arrival-sevastopol"
+		and not sev_enemy_logged and sev_own.ok and sev_own_owner == "axis",
+		"塞港到达须落在本方控制的城格：初设归轴心，`hexControl` 改判苏军后轴心转隶按 link:campaign-arrival-sevastopol 拒绝且不改写状态")
 
 	# ---- review 修正：初设单位撤编后再次到达不得被静态 setupRefs 误跳过 ----
 	var gwd: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value

@@ -14,6 +14,7 @@ extends RefCounted
 ##   动作链接入前保持 0——初设死堆与撤编不算战果（它们发生在剧本开始之前）。
 const Result := preload("res://scripts/core/result.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
+const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 
 const WORK := "tfb"
 const SOVIET_WIN_AT_OR_ABOVE := 6
@@ -34,8 +35,6 @@ static func city_rules(game: Dictionary) -> Array:
 ## 城市表 → 世界格：印刷格经联动盘面别名投影；明斯克按 TFB 地图集上全部 `city_name=Minsk` 的格。
 static func city_hexes(board: Dictionary, rules: Array) -> Dictionary:
 	var out := {}
-	var rows: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
-	var regions: Dictionary = board.get("regions", {}) if board.get("regions") is Dictionary else {}
 	for raw: Variant in rules:
 		if not raw is Dictionary:
 			continue
@@ -43,12 +42,7 @@ static func city_hexes(board: Dictionary, rules: Array) -> Dictionary:
 		var label := str(rule.get("name", ""))
 		var hexes: Array = []
 		if rule.get("allMappedCityHexes") == true:
-			for hex: String in rows:
-				if not ((regions.get(hex, []) as Array) as Array).has(WORK):
-					continue
-				if str((rows[hex] as Dictionary).get("city_name", "")).nocasecmp_to(label) == 0:
-					hexes.append(hex)
-			hexes.sort()
+			hexes = MergedControl.city_hexes(board, WORK, label)
 		else:
 			for raw_printed: Variant in (rule.get("hexes", []) as Array):
 				var world := LinkMap.to_world(board, WORK, str(raw_printed))
@@ -60,35 +54,9 @@ static func city_hexes(board: Dictionary, rules: Array) -> Dictionary:
 	return out
 
 
-## 逐格控制方：`hexControl` 已有记录优先；否则按在场单位；双方同在记 `contested`；
-## 无单位的城格按 TFB 地图集初设归属轴心。
+## 逐格控制方（共用 `merged_control.gd` 口径：`hexControl` 优先 → 在场单位 → 初设归轴心）。
 static func control(game: Dictionary, tracked: Array) -> Dictionary:
-	var out := {}
-	var explicit: Dictionary = game.get("hexControl", {}) if game.get("hexControl") is Dictionary else {}
-	var census := {}
-	for raw: Variant in (game.get("units", {}) as Dictionary).values():
-		var unit: Dictionary = raw
-		var hex := str(unit.get("hex", ""))
-		if hex == "" or str(unit.get("status", "")) != "on-map":
-			continue
-		if not census.has(hex):
-			census[hex] = {}
-		(census[hex] as Dictionary)[str(unit.get("side", ""))] = true
-	for raw_hex: Variant in tracked:
-		var hex := str(raw_hex)
-		if hex == "":
-			continue
-		if explicit.has(hex):
-			out[hex] = str(explicit[hex])
-			continue
-		var sides: Dictionary = census.get(hex, {}) if census.get(hex) is Dictionary else {}
-		if sides.size() == 1:
-			out[hex] = str(sides.keys()[0])
-		elif sides.size() > 1:
-			out[hex] = "contested"
-		else:
-			out[hex] = "axis"
-	return out
+	return MergedControl.control_map(game, tracked)
 
 
 ## 城控折算：`cityVP` 与逐城 `held`（苏军须控制该城全部印刷格）。
