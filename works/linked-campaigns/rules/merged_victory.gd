@@ -4,8 +4,9 @@ extends RefCounted
 ## TFB §4.1「两作分别结算胜负」与 Crimea v1.1 §4.1「胜负沿用第三冬并加塞港两格 +2 VP」
 ## 都要求按作品分别出结论，所以 `outcome` 按 `components` 分栏。
 ## 已接第三冬 5.0a 台账与 5.0b 突然死亡（复用 `rules/january_victory.gd` 与
-## `rules/sword_of_damocles.gd`），以及 TFB 5.0 战役计分（`rules/merged_tfb_victory.gd` 把合并盘面
-## 折算成 TFB 作品层 `victory.gd` 认的 facts，计分口径与 11 城表仍在作品层，不复制表）；
+## `rules/sword_of_damocles.gd`），以及 TFB 5.0 战役计分（`rules/merged_tfb_victory.gd` 在合并盘面上
+## 折算城控并按 §5.0 加总定档；11 城表仍只有 `works/tfb/data/rules.json` 一份，由会话层随 `prepare`
+## 注入 `tfbScoring` 转交——作品之间不互相 preload，见 check-scenarios R8）；
 ## CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
 
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
