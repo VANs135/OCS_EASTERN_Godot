@@ -30,8 +30,16 @@ static func has_source(game: Dictionary, source_type: String) -> bool:
 	return not _source_row(game, source_type).is_empty()
 
 
+## 台账读的 objectives：合并层把第三冬 5.0a 摊平成 `ttwObjectives`，06 直接用 `objectives`。
+static func objectives_of(game: Dictionary) -> Dictionary:
+	var flat: Variant = game.get("ttwObjectives", null)
+	if flat is Dictionary:
+		return flat
+	return game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
+
+
 static func _source_row(game: Dictionary, source_type: String) -> Dictionary:
-	var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
+	var objectives := objectives_of(game)
 	var sources: Variant = objectives.get("vpSources", [])
 	if not sources is Array:
 		return {}
@@ -90,7 +98,7 @@ static func _sync_inputs(game: Dictionary) -> void:
 	game["victoryInputs"] = inputs
 
 
-## 苏军清整阶段：结算 1 Feb 时点条件与地图边缘军级 RE。
+## 苏军清整阶段：结算点名格（occupation）、1 Feb 时点条件与地图边缘军级 RE。
 static func settle_cleanup(game: Dictionary) -> void:
 	if bool(game.get("over", false)):
 		return
@@ -103,6 +111,18 @@ static func settle_cleanup(game: Dictionary) -> void:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
 	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
 	var date := str(game.get("date", ""))
+	for raw_row: Variant in scoring.get("occupation", []):
+		if not raw_row is Dictionary:
+			continue
+		var occupation: Dictionary = raw_row
+		if str(occupation.get("date", "")) != date:
+			continue
+		var hexes_v: Variant = occupation.get("hexes", [])
+		if not hexes_v is Array or (hexes_v as Array).is_empty():
+			continue
+		if units_at_print_hexes(board, units, hexes_v, "axis"):
+			credit(game, str(occupation.get("source", "occupation_timed")),
+				str(occupation.get("reference", "")), str(occupation.get("onceKey", "")))
 	var line: Dictionary = scoring.get("dnieprLine", {}) if scoring.get("dnieprLine") is Dictionary else {}
 	if not line.is_empty() and str(line.get("date", "")) == date and dniepr_line_held(board, units, line):
 		credit(game, str(line.get("source", "dniepr_line_timed")), str(line.get("reference", "")),
@@ -192,6 +212,26 @@ static func city_world_hexes(board: Dictionary, city: String) -> Array:
 			out.append(str(raw_hex))
 	out.sort()
 	return out
+
+
+## 5.0a 点名格条件（如 1943-10-05 波尔塔瓦）：任一指定方战斗单位在该组印刷格（投影为世界格）上即成立。
+static func units_at_print_hexes(board: Dictionary, units: Dictionary, printed_hexes: Array, side: String) -> bool:
+	var world := {}
+	for raw_hex: Variant in printed_hexes:
+		var hex := Map.to_world(board, "third-winter", str(raw_hex))
+		if hex != "":
+			world[hex] = true
+	if world.is_empty():
+		return false
+	for raw: Variant in units.values():
+		if not raw is Dictionary:
+			continue
+		var unit: Dictionary = raw
+		if str(unit.get("side", "")) != side or not _is_combat(unit):
+			continue
+		if world.has(str(unit.get("hex", ""))):
+			return true
+	return false
 
 
 static func _is_combat(unit: Dictionary) -> bool:

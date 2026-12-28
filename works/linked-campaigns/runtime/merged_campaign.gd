@@ -12,6 +12,7 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
+const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
 const GROUPS := {
@@ -43,6 +44,9 @@ static func build(prepared: Dictionary) -> Dictionary:
 	var pack := str(opening.get("dataPack", ""))
 	if not (DATA_PACKS.get(map_id, []) as Array).has(pack):
 		return Result.failure("link:campaign-opening", "该联动的初设不是正式合并快照：%s/%s" % [map_id, opening_id])
+	var scoring_v: Variant = od.get("ttwScoring", {})
+	if not scoring_v is Dictionary or (scoring_v as Dictionary).is_empty():
+		return Result.failure("link:campaign-scoring", "合并初设缺少第三冬 5.0a 计分配置：%s/%s" % [map_id, opening_id])
 	var first := str(opening.get("firstSide", "soviet"))
 	if first not in ["soviet", "axis"]:
 		return Result.failure("link:campaign-opening", "合并初设先手无效：%s" % first)
@@ -181,7 +185,9 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["tfbRvgkBoxes"] = _copy_dict(extras.get("tfbRvgkBoxes", {}))
 	game["crimeaPools"] = _copy_dict(extras.get("crimeaPools", {}))
 	game["ignoredCrimeaConditional"] = _copy_dict(extras.get("ignoredCrimeaConditional", {}))
+	game["ttwScoring"] = (scoring_v as Dictionary).duplicate(true)
 
+	MergedVictory.setup(game)
 	_begin_game_turn(game)
 	return Result.success(game)
 
@@ -581,6 +587,9 @@ static func _advance_phase(game: Dictionary, side: String, next_weather: Callabl
 		return Result.failure("link:campaign-phase-actor", "当前阶段须由 %s 结束" % actor)
 	if phase_name == Phase.CLEANUP and phasing == str(game.get("secondSide", "axis")):
 		return _finish_game_turn(game, side, next_weather)
+	# 第三冬 5.0a：苏军清整阶段末结时点条件（幂等，缺台账时无操作）。
+	if phase_name == Phase.CLEANUP and phasing == "soviet":
+		MergedVictory.settle_cleanup(game)
 	var advanced := Turn.advance_skipping(cursor, side, false, _skipped_phases())
 	if not advanced.ok:
 		return advanced
@@ -605,7 +614,7 @@ static func _advance_phase(game: Dictionary, side: String, next_weather: Callabl
 		"phasing": next_phasing, "actor": str(game.get("actor", "")), "turn": int(game.get("turn", 1))})
 
 
-## 后手清理阶段收口：终局就地标记 pending-scoring；非终局校验天气回调后返回下一回合新状态。
+## 后手清理阶段收口：终局就地按作品分栏结算（`merged_victory.settle_end`）；非终局校验天气回调后返回下一回合新状态。
 static func _finish_game_turn(game: Dictionary, side: String, next_weather: Callable) -> Dictionary:
 	var first := str(game.get("firstSide", "soviet"))
 	var second := str(game.get("secondSide", "axis"))
@@ -620,11 +629,12 @@ static func _finish_game_turn(game: Dictionary, side: String, next_weather: Call
 		_log(game, "side-end", {"side": second, "next": first})
 		_set_cursor(game, first, Phase.REINFORCEMENT)
 		game["terminalReached"] = true
+		# 第三冬 5.0a 台账收口在置 over 之前（january_victory 对终局自带闸门）；TFB/CRM 未接项在 components 里写明。
+		var outcome := MergedVictory.settle_end(game)
 		game["over"] = true
-		var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
-		game["outcome"] = {"status": "pending-scoring", "turn": turn, "date": str(game.get("date", "")),
-			"result": str(objectives.get("result", ""))}
-		_log(game, "terminal", {"turn": turn, "date": str(game.get("date", ""))})
+		game["victory"] = (outcome.get("components", {}) as Dictionary).get("thirdWinter", {})
+		_log(game, "terminal", {"turn": turn, "date": str(game.get("date", "")),
+			"status": str(outcome.get("status", ""))})
 		return Result.success({"kind": "turn-end", "state": game, "previous": Phase.CLEANUP,
 			"phase": Phase.REINFORCEMENT, "phasing": first, "actor": first, "turn": turn})
 	if next_weather.is_null() or not next_weather.is_valid():

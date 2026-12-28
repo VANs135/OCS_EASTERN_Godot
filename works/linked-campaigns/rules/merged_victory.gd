@@ -1,0 +1,145 @@
+extends RefCounted
+
+## L3（联动层）：正式合并初设的终局结算。
+## TFB §4.1「两作分别结算胜负」与 Crimea v1.1 §4.1「胜负沿用第三冬并加塞港两格 +2 VP」
+## 都要求按作品分别出结论，所以 `outcome` 按 `components` 分栏。
+## 本批只接第三冬 5.0a 台账（复用 `rules/january_victory.gd`，不跨作品 preload）；
+## TFB 5.0 战役计分与 CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
+
+const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
+const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
+
+
+## 合并初设的 `objectives.thirdWinter` → `january_victory` 认的扁平形状（`vp.start` / `vpSources`）。
+static func ttw_objectives(objectives: Dictionary) -> Dictionary:
+	var raw: Variant = objectives.get("thirdWinter", null)
+	if not raw is Dictionary or (raw as Dictionary).is_empty():
+		return {}
+	var row: Dictionary = raw
+	var terminal: Variant = row.get("terminal", {})
+	var terminal_row: Dictionary = terminal if terminal is Dictionary else {}
+	var bands_v: Variant = row.get("bands", [])
+	var sources_v: Variant = row.get("sources", [])
+	return {"vp": {"start": int(row.get("start", 0))},
+		"vpSources": (sources_v as Array).duplicate(true) if sources_v is Array else [],
+		"terminal": {"turn": int(terminal_row.get("turn", 0)),
+			"bands": (bands_v as Array).duplicate(true) if bands_v is Array else []}}
+
+
+## 装配期：注入第三冬 5.0a 台账。缺 `ttwScoring` 时不写账本，终局如实留在 `pending-scoring`。
+static func setup(game: Dictionary) -> void:
+	var scoring: Variant = game.get("ttwScoring", {})
+	if not scoring is Dictionary or (scoring as Dictionary).is_empty():
+		return
+	var objectives: Variant = game.get("objectives", {})
+	if not objectives is Dictionary:
+		return
+	var flat := ttw_objectives(objectives)
+	if flat.is_empty():
+		return
+	game["ttwObjectives"] = flat
+	var ledger := JanuaryVictory.initial(flat, scoring)
+	game["vpLedger"] = ledger
+	var start_vp := int(ledger.get("score", 0))
+	game["victoryInputs"] = {"thirdWinterVp": start_vp, "sevastopolHexes": 0}
+	game["victory"] = {"vp": start_vp, "sevastopolVP": 0, "winner": "", "reason": "pending"}
+
+
+## 苏军清整阶段末的 5.0a 时点条件（波尔塔瓦等点名格、第聂伯河线段、尼科波尔、地图边缘军级 RE）。
+## 按日期与 once key 幂等，重复调用不多记。
+static func settle_cleanup(game: Dictionary) -> Dictionary:
+	if not game.get("ttwObjectives") is Dictionary or bool(game.get("over", false)):
+		return {"settled": false}
+	JanuaryVictory.settle_cleanup(game)
+	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
+	return {"settled": true, "score": int(ledger.get("score", 0))}
+
+
+static func crimea_bonus(game: Dictionary) -> Dictionary:
+	var objectives: Variant = game.get("objectives", {})
+	if not objectives is Dictionary:
+		return {}
+	var bonus: Variant = (objectives as Dictionary).get("crimeaBonus", {})
+	return bonus if bonus is Dictionary else {}
+
+
+## CRM 05 塞港两城格（世界格）：按盘面 `city_name=Sevastopol` 派生，缺字段时回退 `crimeaBonus` 印刷格投影。
+static func sevastopol_world(game: Dictionary) -> Array:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var out := JanuaryVictory.city_world_hexes(board, "Sevastopol")
+	if not out.is_empty():
+		return out
+	var bonus := crimea_bonus(game)
+	var printed: Variant = bonus.get("hexes", [])
+	if printed is Array:
+		for raw: Variant in printed:
+			var world := LinkMap.to_world(board, "crimea", str(raw))
+			if world != "" and not out.has(world):
+				out.append(world)
+	out.sort()
+	return out
+
+
+## 终局收口：第三冬 5.0a 台账结算（含 CRM 追加的塞港 +2），返回按作品分栏的结果。
+## 必须在置 `over` 之前调用（台账自身对终局有闸门）。
+static func settle_end(game: Dictionary) -> Dictionary:
+	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
+	if ledger.is_empty() or bool(ledger.get("endSettled", false)):
+		var existing := outcome(game)
+		game["outcome"] = existing
+		return existing
+	var sevastopol: Array = [] if crimea_bonus(game).is_empty() else sevastopol_world(game)
+	JanuaryVictory.settle_end(game, sevastopol)
+	var settled := outcome(game)
+	game["outcome"] = settled
+	return settled
+
+
+static func outcome(game: Dictionary) -> Dictionary:
+	var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
+	var components := {}
+	var ledger_v: Variant = game.get("vpLedger", {})
+	if ledger_v is Dictionary and not (ledger_v as Dictionary).is_empty():
+		components["thirdWinter"] = _ttw_component(objectives, ledger_v)
+	else:
+		components["thirdWinter"] = {"status": "not-wired",
+			"note": "缺第三冬 5.0a 计分配置（ttwScoring）"}
+	var tfb: Variant = objectives.get("tfb", null)
+	if tfb is Dictionary and not (tfb as Dictionary).is_empty():
+		components["tfb"] = {"status": "not-wired",
+			"note": "TFB 5.0 战役计分（城市控制与死堆 HQ）尚未接线"}
+	var crimea: Variant = objectives.get("crimeaStandalone", null)
+	if crimea is Dictionary and not (crimea as Dictionary).is_empty():
+		components["crimea"] = {"status": "not-wired",
+			"note": "CRM 05 独立胜负（城市控制与追溯补给）尚未接线"}
+	var ttw_status := str((components.get("thirdWinter", {}) as Dictionary).get("status", ""))
+	return {"status": "scored" if ttw_status == "scored" else "pending-scoring",
+		"turn": int(game.get("turn", 1)), "date": str(game.get("date", "")),
+		"result": str(objectives.get("result", "")), "components": components}
+
+
+## 第三冬 5.0a 净分（含塞港 +2）按初设自带 band 定档；突然死亡（16 / −2）本批未接中途终止。
+static func _ttw_component(objectives: Dictionary, ledger: Dictionary) -> Dictionary:
+	var ttw: Variant = objectives.get("thirdWinter", {})
+	var row: Dictionary = ttw if ttw is Dictionary else {}
+	var base := int(ledger.get("score", 0))
+	var bonus := int(ledger.get("sevastopolVP", 0))
+	var vp := base + bonus
+	var out := {"status": "scored", "vp": vp, "baseVp": base, "sevastopolVP": bonus,
+		"sevastopolHexes": int(ledger.get("sevastopolHexes", 0)),
+		"winner": "", "level": null, "label": "", "reason": "final"}
+	var bands_v: Variant = row.get("bands", [])
+	if bands_v is Array:
+		for raw: Variant in bands_v:
+			if not raw is Dictionary:
+				continue
+			var net: Variant = (raw as Dictionary).get("net", [])
+			if not net is Array or (net as Array).size() < 2:
+				continue
+			if vp >= int(net[0]) and vp <= int(net[1]):
+				out["winner"] = str((raw as Dictionary).get("winner", ""))
+				out["level"] = (raw as Dictionary).get("level", null)
+				out["label"] = str((raw as Dictionary).get("label", ""))
+				return out
+	out["reason"] = "unbanded"
+	return out

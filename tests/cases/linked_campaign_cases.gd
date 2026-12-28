@@ -15,6 +15,7 @@ const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd"
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
+const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 
@@ -686,10 +687,11 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 	var term := MergedCampaign.end_player_turn(tg, probe_cb)
 	var term_outcome: Dictionary = tg.outcome if tg.outcome is Dictionary else {}
 	expect.call(term.ok and bool(tg.over) and bool(tg.terminalReached)
-		and str(term_outcome.get("status", "")) == "pending-scoring" and int(term_outcome.get("turn", 0)) == tt
+		and str(term_outcome.get("status", "")) == "scored" and int(term_outcome.get("turn", 0)) == tt
 		and str(term_outcome.get("result", "")) == str(spec.result) and not bool(called[0])
+		and _merged_components_ok(term_outcome, map_id)
 		and str(tg.activeSide) == "soviet",
-		"%s 第 %d 回合收口标记终局待结算（%s），不再调用天气回调" % [tail, tt, spec.result])
+		"%s 第 %d 回合收口结算终局（%s），第三冬档已出、TFB/CRM 未接项如实标注，不再调用天气回调" % [tail, tt, spec.result])
 	var after_over := MergedCampaign.end_player_turn(tg, probe_cb)
 	expect.call(not after_over.ok and str(after_over.get("errorCode", "")) == "link:campaign-over",
 		"%s 终局后拒绝继续结束玩家回合" % tail)
@@ -709,9 +711,73 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 	expect.call(loop_ok and guard == expected_calls and bool(loop_g.get("over", false))
 		and int(loop_g.turn) == int(spec.turns) and str(loop_g.date) == str(spec.end)
 		and str(loop_g.activeSide) == "soviet"
-		and str(loop_outcome.get("status", "")) == "pending-scoring"
-		and str(loop_outcome.get("result", "")) == str(spec.result),
-		"%s 确定性推进 %d 回合至 %s 终局（待结算）" % [tail, int(spec.turns), spec.end])
+		and str(loop_outcome.get("status", "")) == "scored"
+		and str(loop_outcome.get("result", "")) == str(spec.result)
+		and _merged_components_ok(loop_outcome, map_id),
+		"%s 确定性推进 %d 回合至 %s 终局（已按作品分栏结算）" % [tail, int(spec.turns), spec.end])
+
+	if map_id == "ttw-crimea" and opening_id == "september":
+		var sv_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		var sv_turn := int((sv_g.objectives as Dictionary).terminal.turn)
+		sv_g["turn"] = sv_turn
+		sv_g["date"] = str((sv_g.turnDates as Array)[sv_turn - 1])
+		sv_g["activeSide"] = str(sv_g.secondSide)
+		sv_g["phasing"] = str(sv_g.secondSide)
+		(sv_g.cursor as Dictionary)["phasing"] = str(sv_g.secondSide)
+		var sevastopol: Array = MergedVictory.sevastopol_world(sv_g)
+		var control: Dictionary = sv_g.hexControl if sv_g.get("hexControl") is Dictionary else {}
+		for raw_hex: Variant in sevastopol:
+			control[str(raw_hex)] = "soviet"
+		var base_vp := int((sv_g.vpLedger as Dictionary).get("score", 0))
+		var sv_term := MergedCampaign.end_player_turn(sv_g, weather_cb)
+		var sv_ttw: Dictionary = ((sv_g.outcome as Dictionary).get("components", {}) as Dictionary).get("thirdWinter", {})
+		expect.call(sv_term.ok and sevastopol.size() == 2
+			and int(sv_ttw.get("sevastopolHexes", 0)) == 2 and int(sv_ttw.get("sevastopolVP", 0)) == 2
+			and int(sv_ttw.get("baseVp", -1)) == base_vp and int(sv_ttw.get("vp", -1)) == base_vp + 2
+			and str(sv_ttw.get("winner", "")) in ["axis", "soviet", "draw"],
+			"%s 终局苏军控制塞港两格（%s）时按 CRM §4.1 追加 +2 VP 并入第三冬档" % [tail, str(sevastopol)])
+		var cl_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		cl_g["date"] = "1944-02-01"
+		var cl_first := MergedVictory.settle_cleanup(cl_g)
+		var cl_score := int((cl_g.vpLedger as Dictionary).get("score", 0))
+		var cl_entries: int = ((cl_g.vpLedger as Dictionary).get("entries", []) as Array).size()
+		MergedVictory.settle_cleanup(cl_g)
+		expect.call(bool(cl_first.get("settled", false))
+			and int((cl_g.vpLedger as Dictionary).get("score", -1)) == cl_score
+			and int(cl_first.get("score", -1)) == cl_score
+			and ((cl_g.vpLedger as Dictionary).get("entries", []) as Array).size() == cl_entries,
+			"%s 苏军清整时点结算幂等：重复结算不二次记分、不重复台账条目" % tail)
+		var oc_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		oc_g["date"] = "1943-10-05"
+		var oc_start := int((oc_g.vpLedger as Dictionary).get("score", 0))
+		var oc_first := MergedVictory.settle_cleanup(oc_g)
+		var oc_score := int((oc_g.vpLedger as Dictionary).get("score", 0))
+		var oc_entry := {}
+		for raw: Variant in ((oc_g.vpLedger as Dictionary).get("entries", []) as Array):
+			var e: Dictionary = raw
+			if str(e.get("source", "")) == "occupation_timed":
+				oc_entry = e
+		MergedVictory.settle_cleanup(oc_g)
+		expect.call(bool(oc_first.get("settled", false)) and oc_score == oc_start - 1
+			and str(oc_entry.get("key", "")) == "poltava-1943-10-05" and int(oc_entry.get("points", 0)) == -1
+			and int((oc_g.vpLedger as Dictionary).get("score", 0)) == oc_score,
+			"%s 1943-10-05 苏军清整按 5.0a 点名格记波尔塔瓦 −1（轴心仍在该两格时），重复结算不再记" % tail)
+
+
+static func _merged_components_ok(outcome: Dictionary, map_id: String) -> bool:
+	var comp: Dictionary = outcome.get("components", {}) if outcome.get("components") is Dictionary else {}
+	var ttw: Dictionary = comp.get("thirdWinter", {}) if comp.get("thirdWinter") is Dictionary else {}
+	if str(ttw.get("status", "")) != "scored" or str(ttw.get("label", "")) == "":
+		return false
+	if str(ttw.get("winner", "")) not in ["axis", "soviet", "draw"]:
+		return false
+	if int(ttw.get("vp", -999)) != int(ttw.get("baseVp", 0)) + int(ttw.get("sevastopolVP", 0)):
+		return false
+	if map_id == "tfb-ttw":
+		return str((comp.get("tfb", {}) as Dictionary).get("status", "")) == "not-wired" and not comp.has("crimea")
+	if map_id == "ttw-crimea":
+		return str((comp.get("crimea", {}) as Dictionary).get("status", "")) == "not-wired" and not comp.has("tfb")
+	return false
 
 
 static func _merged_entry_count(blocks: Variant) -> int:
@@ -905,10 +971,11 @@ static func _merged_phase_cases(expect: Callable) -> void:
 	var term_outcome: Dictionary = tg.outcome if tg.outcome is Dictionary else {}
 	expect.call(terminal.ok and str(terminal.value.kind) == "turn-end"
 		and bool(tg.over) and bool(tg.terminalReached)
-		and str(term_outcome.get("status", "")) == "pending-scoring"
+		and str(term_outcome.get("status", "")) == "scored"
+		and _merged_components_ok(term_outcome, "tfb-ttw")
 		and int(term_outcome.get("turn", 0)) == terminal_turn
 		and str(tg.activeSide) == "soviet" and not bool(called[0]),
-		"阶段机第 %d 回合轴心清理阶段收口标记终局待结算且不调天气回调" % terminal_turn)
+		"阶段机第 %d 回合轴心清理阶段收口结算终局（按作品分栏）且不调天气回调" % terminal_turn)
 	var after_terminal := MergedCampaign.end_phase(tg, "soviet")
 	expect.call(not after_terminal.ok
 		and str(after_terminal.get("errorCode", "")) == "link:campaign-over",
