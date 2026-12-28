@@ -3,10 +3,13 @@ extends RefCounted
 ## L3（东线联动层）：9 月/1 月正式合并初设的跨图回合状态装配与回合驱动。
 ## 本文件只消费 `prepare` 已装载的合并初设快照，不另判规则、不改 L1/L2：
 ## - 装配盘面/盒内单位、飞机与池、标记、初始控制、算术定义与回合日历；
-## - 跨图回合机沿用先手→后手→整回合→下一回合（天气回调返回新状态）口径；
-## - 当前日期的到达块按行动方列出待办（`arrival_blocks`），并按印刷 channel 结算核心到达（`settle_arrivals`）；
+## - 跨图回合机沿用先手→后手→整回合→下一回合（天气回调返回新状态）口径，并按 OCS §2.2 / §7.0
+##   维护阶段游标（航空整备在空军动作接入前自动跳过；反应阶段由非行动方结束）；
+## - 到达只在行动方增援阶段列出与结算（`arrival_blocks`/`settle_arrivals`），并按印刷 channel 结算核心到达；
 ##   动作链、L3 投影与存档留待后续批次。
 const Result := preload("res://scripts/core/result.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
@@ -340,8 +343,48 @@ static func _build_airbases(markers: Array) -> Dictionary:
 	return out
 
 
+static func _set_cursor(game: Dictionary, phasing: String, phase_name: String) -> void:
+	game["cursor"] = {"first": str(game.get("firstSide", "soviet")), "phasing": phasing,
+		"phase": phase_name, "turn": int(game.get("turn", 1))}
+	_sync_phase(game)
+
+
+static func _sync_phase(game: Dictionary) -> void:
+	var cursor_v: Variant = game.get("cursor", {})
+	if not cursor_v is Dictionary:
+		return
+	var cursor: Dictionary = cursor_v
+	var phasing := str(cursor.get("phasing", ""))
+	var phase_name := str(cursor.get("phase", ""))
+	game["phasing"] = phasing
+	game["phase"] = phase_name
+	if phasing != "":
+		game["activeSide"] = phasing
+	game["actor"] = Phase.conducted_by(phase_name, phasing) if Phase.is_phase(phase_name) else ""
+
+
+## 当前阶段行动方：反应阶段为非行动方，其余阶段为行动方（OCS §2.2/§7.0）。
+static func phase_actor(game: Dictionary) -> String:
+	if bool(game.get("over", false)):
+		return ""
+	var cursor_v: Variant = game.get("cursor", {})
+	if not cursor_v is Dictionary or (cursor_v as Dictionary).is_empty():
+		return ""
+	var cursor: Dictionary = cursor_v
+	var phase_name := str(cursor.get("phase", ""))
+	if not Phase.is_phase(phase_name):
+		return ""
+	return Phase.conducted_by(phase_name, str(cursor.get("phasing", "")))
+
+
+static func _skipped_phases() -> Array:
+	## 航空整备尚未接空军动作，阶段机在过渡期跳过该阶段（后续空军批次移除）。
+	return [Phase.AIRCRAFT_REFIT]
+
+
 static func _begin_game_turn(game: Dictionary) -> void:
-	game["activeSide"] = str(game.get("firstSide", "soviet"))
+	var first := str(game.get("firstSide", "soviet"))
+	_set_cursor(game, first, Phase.REINFORCEMENT)
 	var date := str(game.get("date", ""))
 	var blocks: Array = []
 	if game.get("arrivalsByDate") is Dictionary:
@@ -353,7 +396,8 @@ static func _begin_game_turn(game: Dictionary) -> void:
 		if raw_block is Dictionary:
 			entries += ((raw_block as Dictionary).get("entries", []) as Array).size()
 	game["turnArrivals"] = {"date": date, "turn": int(game.get("turn", 1)), "blocks": blocks, "entries": entries}
-	_log(game, "turn-begin", {"turn": int(game.get("turn", 1)), "date": date, "arrivals": entries})
+	_log(game, "turn-begin", {"turn": int(game.get("turn", 1)), "date": date, "arrivals": entries,
+		"phase": Phase.REINFORCEMENT})
 
 
 static func _log(game: Dictionary, event: String, data: Dictionary = {}) -> void:
@@ -417,6 +461,8 @@ static func _prune_setup_ref(game: Dictionary, ref: String) -> void:
 
 static func arrival_blocks(game: Dictionary, side: String = "") -> Array:
 	if bool(game.get("over", false)):
+		return []
+	if str(game.get("phase", "")) != Phase.REINFORCEMENT:
 		return []
 	var actor := side if side != "" else str(game.get("activeSide", ""))
 	var date := str(game.get("date", ""))
@@ -501,34 +547,75 @@ static func _quantity(entry: Dictionary) -> int:
 	return 1
 
 
-## 结束当前玩家回合：先手结束后轮到后手；后手结束后收整回合并调用天气回调进入下一回合。
-## 回调签名 fun(state, next_date) -> Result（返回 `Linked.next_weather` 的结果）。
-## 失败时不改写调用方状态；成功跨回合时返回新状态（与 `january_campaign.gd` 同口径）。
-static func end_player_turn(game: Dictionary, next_weather: Callable = Callable()) -> Dictionary:
+## 结束当前阶段（OCS §2.2/§7.0）。返回 Result，value = {kind, state, previous, phase, phasing, actor, turn}。
+## 阶段内推进/先手清理换手时原地更新 game（value.state == game）；后手清理跨回合成功时返回下一回合新状态，
+## 不改写旧状态；反应阶段须由非行动方结束；失败不改写任何状态。
+static func end_phase(game: Dictionary, side: String, next_weather: Callable = Callable()) -> Dictionary:
+	return _advance_phase(game, side, next_weather)
+
+
+static func _advance_phase(game: Dictionary, side: String, next_weather: Callable = Callable()) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
+	var cursor_v: Variant = game.get("cursor", {})
+	if not cursor_v is Dictionary or (cursor_v as Dictionary).is_empty():
+		return Result.failure("link:campaign-phase", "对局缺少阶段游标")
+	var cursor: Dictionary = cursor_v
+	var phase_name := str(cursor.get("phase", ""))
+	var phasing := str(cursor.get("phasing", ""))
+	if not Phase.is_phase(phase_name) or Phase.other_side(phasing).is_empty():
+		return Result.failure("link:campaign-phase", "当前阶段无效：%s" % phase_name)
+	var actor := Phase.conducted_by(phase_name, phasing)
+	if side != actor:
+		return Result.failure("link:campaign-phase-actor", "当前阶段须由 %s 结束" % actor)
+	if phase_name == Phase.CLEANUP and phasing == str(game.get("secondSide", "axis")):
+		return _finish_game_turn(game, side, next_weather)
+	var advanced := Turn.advance_skipping(cursor, side, false, _skipped_phases())
+	if not advanced.ok:
+		return advanced
+	var kind := str((advanced.value as Dictionary).get("kind", ""))
+	if kind == "turn-end":
+		return _finish_game_turn(game, side, next_weather)
+	var next_cursor_v: Variant = (advanced.value as Dictionary).get("cursor", {})
+	if not next_cursor_v is Dictionary or (next_cursor_v as Dictionary).is_empty():
+		return Result.failure("link:campaign-phase", "阶段推进缺少后继阶段")
+	var next_cursor: Dictionary = (next_cursor_v as Dictionary).duplicate(true)
+	next_cursor["turn"] = int(game.get("turn", 1))
+	game["cursor"] = next_cursor
+	_sync_phase(game)
+	var next_phase := str(game.get("phase", ""))
+	var next_phasing := str(game.get("phasing", ""))
+	var result_kind := "handoff" if next_phasing != phasing else "phase"
+	_log(game, "phase-end", {"side": side, "phase": phase_name, "next": next_phase,
+		"phasing": phasing, "nextPhasing": next_phasing, "actor": str(game.get("actor", ""))})
+	if next_phasing != phasing:
+		_log(game, "side-end", {"side": phasing, "next": next_phasing})
+	return Result.success({"kind": result_kind, "state": game, "previous": phase_name, "phase": next_phase,
+		"phasing": next_phasing, "actor": str(game.get("actor", "")), "turn": int(game.get("turn", 1))})
+
+
+## 后手清理阶段收口：终局就地标记 pending-scoring；非终局校验天气回调后返回下一回合新状态。
+static func _finish_game_turn(game: Dictionary, side: String, next_weather: Callable) -> Dictionary:
 	var first := str(game.get("firstSide", "soviet"))
 	var second := str(game.get("secondSide", "axis"))
-	var active := str(game.get("activeSide", first))
-	if active == first:
-		game["activeSide"] = second
-		_log(game, "side-end", {"side": first, "next": second})
-		return Result.success(game)
-	if active != second:
-		return Result.failure("link:campaign-side", "当前行动方无效：%s" % active)
+	if side != second:
+		return Result.failure("link:campaign-phase-actor", "当前阶段须由 %s 结束" % second)
 	var turn := int(game.get("turn", 1))
 	var terminal_turn := _terminal_turn(game)
 	var dates: Array = game.get("turnDates", []) if game.get("turnDates") is Array else []
 	if turn >= terminal_turn:
+		_log(game, "phase-end", {"side": side, "phase": Phase.CLEANUP, "next": "", "phasing": second,
+			"nextPhasing": first, "actor": first})
 		_log(game, "side-end", {"side": second, "next": first})
-		game["activeSide"] = first
+		_set_cursor(game, first, Phase.REINFORCEMENT)
 		game["terminalReached"] = true
 		game["over"] = true
 		var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
 		game["outcome"] = {"status": "pending-scoring", "turn": turn, "date": str(game.get("date", "")),
 			"result": str(objectives.get("result", ""))}
 		_log(game, "terminal", {"turn": turn, "date": str(game.get("date", ""))})
-		return Result.success(game)
+		return Result.success({"kind": "turn-end", "state": game, "previous": Phase.CLEANUP,
+			"phase": Phase.REINFORCEMENT, "phasing": first, "actor": first, "turn": turn})
 	if next_weather.is_null() or not next_weather.is_valid():
 		return Result.failure("link:campaign-weather-callback", "进入下一回合须提供天气推进回调")
 	if turn >= dates.size():
@@ -558,12 +645,63 @@ static func end_player_turn(game: Dictionary, next_weather: Callable = Callable(
 	next_game = next_game.duplicate(false)
 	var next_log: Variant = next_game.get("historyLog", [])
 	next_game["historyLog"] = (next_log as Array).duplicate(true) if next_log is Array else []
+	_log(next_game, "phase-end", {"side": side, "phase": Phase.CLEANUP, "next": Phase.REINFORCEMENT,
+		"phasing": second, "nextPhasing": first, "actor": first})
 	_log(next_game, "side-end", {"side": second, "next": first})
 	_begin_game_turn(next_game)
-	return Result.success(next_game)
+	return Result.success({"kind": "turn-end", "state": next_game, "previous": Phase.CLEANUP,
+		"phase": Phase.REINFORCEMENT, "phasing": first, "actor": first, "turn": turn + 1})
 
 
-## 结算一个当前日期/当前行动方的待办到达块。choice：{"hex": 盘面格, "airHex": 空军基地格, "box": "RVGK-1" / "RVGK-2"}。
+## 兼容整回合推进：从当前阶段起把行动方剩余阶段走完（逐段仍按 §2.2/§7.0 校验）。
+## 先手回合结束返回同一状态（已换手到后手增援阶段）；后手回合结束如跨回合返回新状态，
+## 终局则就地标记；失败不推进也不改写状态。
+static func end_player_turn(game: Dictionary, next_weather: Callable = Callable()) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var cursor_v: Variant = game.get("cursor", {})
+	if not cursor_v is Dictionary or (cursor_v as Dictionary).is_empty():
+		return Result.failure("link:campaign-phase", "对局缺少阶段游标")
+	var phasing := str((cursor_v as Dictionary).get("phasing", ""))
+	if phasing == str(game.get("secondSide", "axis")):
+		var work: Dictionary = game.duplicate(true)
+		var result := _run_player_turn(work, next_weather)
+		if not result.ok:
+			return result
+		if bool(work.get("over", false)):
+			_replace_state(game, work)
+			return Result.success(game)
+		return Result.success(result.value)
+	return _run_player_turn(game, next_weather)
+
+
+static func _run_player_turn(state: Dictionary, next_weather: Callable) -> Dictionary:
+	var cursor_v: Variant = state.get("cursor", {})
+	var start_phasing := str((cursor_v as Dictionary).get("phasing", "")) if cursor_v is Dictionary else ""
+	if start_phasing == "":
+		return Result.failure("link:campaign-phase", "对局缺少阶段游标")
+	for _step in 16:
+		var actor := phase_actor(state)
+		if actor == "":
+			return Result.failure("link:campaign-phase", "当前阶段没有合法行动方")
+		var result := _advance_phase(state, actor, next_weather)
+		if not result.ok:
+			return result
+		var kind := str((result.value as Dictionary).get("kind", ""))
+		if kind == "turn-end":
+			var next_state: Variant = (result.value as Dictionary).get("state", state)
+			return Result.success(next_state if next_state is Dictionary else state)
+		if str((result.value as Dictionary).get("phasing", "")) != start_phasing:
+			return Result.success(state)
+	return Result.failure("link:campaign-phase", "阶段推进超出上限")
+
+
+static func _replace_state(game: Dictionary, source: Dictionary) -> void:
+	game.clear()
+	game.merge(source, true)
+
+
+## 结算一个当前日期/当前行动方增援阶段的待办到达块。choice：{"hex": 盘面格, "airHex": 空军基地格, "box": "RVGK-1" / "RVGK-2"}。
 ## 落盘类别由 `MergedArrivals` 按印刷 channel 判定：withdraw / deadpile / available 无需选格；
 ## rvgk 选盒后直接进 RVGK 盒；front-hq / army-hq / airbase / fixed-hex / detrainable 校验落点后落盘
 ## （地面/标记进 `units`/`markers`，飞机进 `aircraft`，补给点/运输点进 `arrivalPool`，Pax/Eq/点数进 `arrivalGrants`）。
@@ -571,6 +709,8 @@ static func end_player_turn(game: Dictionary, next_weather: Callable = Callable(
 static func settle_arrivals(game: Dictionary, key: String, choice: Dictionary = {}) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束，不再结算到达")
+	if str(game.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("link:campaign-arrival-phase", "到达只能在本方增援阶段结算")
 	var block: Dictionary = {}
 	for raw: Variant in arrival_blocks(game):
 		if str((raw as Dictionary).get("key", "")) == key:

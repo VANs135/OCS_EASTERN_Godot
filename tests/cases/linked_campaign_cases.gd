@@ -29,6 +29,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
 	_merged_campaign_cases(expect)
+	_merged_phase_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
@@ -464,7 +465,7 @@ static func _merged_campaign_cases(expect: Callable) -> void:
 	var gomel := Setup.open_merged("tfb-ttw", "gomel-kiev", 4321)
 	expect.call(not gomel.ok and str(gomel.get("errorCode", "")) == "link:campaign-opening",
 		"戈梅利–基辅独立剧本不冒充正式合并快照开局")
-	var missing_game := {"over": false, "activeSide": "soviet", "date": "1943-09-26", "arrivalLog": {},
+	var missing_game := {"over": false, "phase": "reinforcement", "activeSide": "soviet", "date": "1943-09-26", "arrivalLog": {},
 		"arrivalsByDate": {"1943-09-26": [{"date": "1943-09-26", "side": "soviet", "phase": "reinforce",
 			"channel": "any", "source_db": "tfb", "entries": [
 				{"unitId": "mc:u:missing", "ref": "Ghost Unit", "note": "x", "kind": "unit"}]}]},
@@ -672,6 +673,8 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 	tg["turn"] = tt
 	tg["date"] = str((tg.turnDates as Array)[tt - 1])
 	tg["activeSide"] = str(tg.secondSide)
+	tg["phasing"] = str(tg.secondSide)
+	(tg.cursor as Dictionary)["phasing"] = str(tg.secondSide)
 	var called := [false]
 	var probe_cb := func(s: Dictionary, d: String) -> Dictionary:
 		called[0] = true
@@ -767,6 +770,145 @@ static func _merged_arrival_audit(g: Dictionary) -> Dictionary:
 						if bool(entry.get("definitionMissing", true)):
 							audit.bad_missing = int(audit.bad_missing) + 1
 	return audit
+
+
+static func _merged_phase_cases(expect: Callable) -> void:
+	var cases := [
+		{"map": "tfb-ttw", "opening": "september", "next": "1943-09-29", "axis_blocks": 2},
+		{"map": "tfb-ttw", "opening": "january", "next": "1944-01-29", "axis_blocks": 0},
+		{"map": "ttw-crimea", "opening": "september", "next": "1943-09-29", "axis_blocks": 2},
+	]
+	for raw: Variant in cases:
+		var spec: Dictionary = raw
+		var map_id := str(spec.map)
+		var opening_id := str(spec.opening)
+		var tail := "%s/%s" % [map_id, opening_id]
+		var opened: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		var g: Dictionary = opened
+		var start := str(g.date)
+		expect.call(str(g.phase) == "reinforcement" and str(g.phasing) == "soviet"
+			and str(g.actor) == "soviet" and str(g.activeSide) == "soviet"
+			and str(g.cursor.phase) == "reinforcement" and int(g.cursor.turn) == 1
+			and MergedCampaign.phase_actor(g) == "soviet",
+			"%s 阶段游标从增援阶段起步（航空整备过渡跳过），苏方为行动方/阶段行动方" % tail)
+		var first_pending := MergedCampaign.arrival_blocks(g)
+		var first_key := str((first_pending[0] as Dictionary).get("key", "")) if not first_pending.is_empty() else ""
+		var log_before := (g.historyLog as Array).size()
+		var wrong := MergedCampaign.end_phase(g, "axis")
+		expect.call(not first_pending.is_empty() and not wrong.ok
+			and str(wrong.get("errorCode", "")) == "link:campaign-phase-actor"
+			and str(g.phase) == "reinforcement" and (g.historyLog as Array).size() == log_before,
+			"%s 增援阶段拒绝非行动方结束阶段且不改游标/日志" % tail)
+		var to_movement := MergedCampaign.end_phase(g, "soviet")
+		expect.call(to_movement.ok and str(to_movement.value.kind) == "phase"
+			and str(to_movement.value.previous) == "reinforcement"
+			and str(to_movement.value.phase) == "movement"
+			and str(g.phase) == "movement" and str(g.phasing) == "soviet" and str(g.actor) == "soviet",
+			"%s 增援阶段结束后苏方进入移动阶段" % tail)
+		var gate_blocks := MergedCampaign.arrival_blocks(g)
+		var gate_explicit := MergedCampaign.arrival_blocks(g, "soviet")
+		var gate_settle := MergedCampaign.settle_arrivals(g, first_key, {})
+		expect.call(first_key != "" and gate_blocks.is_empty() and gate_explicit.is_empty()
+			and not gate_settle.ok and str(gate_settle.get("errorCode", "")) == "link:campaign-arrival-phase"
+			and not (g.arrivalLog as Dictionary).has(first_key),
+			"%s 离开增援阶段后到达待办为空，结算按 link:campaign-arrival-phase 拒绝" % tail)
+		MergedCampaign.end_phase(g, "soviet")
+		var to_reaction := MergedCampaign.end_phase(g, "soviet")
+		expect.call(to_reaction.ok and str(g.phase) == "reaction" and str(g.phasing) == "soviet"
+			and str(g.actor) == "axis" and str(g.activeSide) == "soviet"
+			and str(g.cursor.phasing) == "soviet",
+			"%s 补给阶段后进入反应阶段：阶段仍属苏方回合，阶段行动方为轴心" % tail)
+		var wrong_reaction := MergedCampaign.end_phase(g, "soviet")
+		expect.call(not wrong_reaction.ok
+			and str(wrong_reaction.get("errorCode", "")) == "link:campaign-phase-actor"
+			and str(g.phase) == "reaction",
+			"%s 反应阶段拒绝阶段方自行结束，须由非行动方轴心结束" % tail)
+		var reaction_blocks := MergedCampaign.arrival_blocks(g)
+		expect.call(reaction_blocks.is_empty(), "%s 反应阶段不开放到达待办" % tail)
+		var to_combat := MergedCampaign.end_phase(g, "axis")
+		expect.call(to_combat.ok and str(g.phase) == "combat" and str(g.phasing) == "soviet"
+			and str(g.actor) == "soviet",
+			"%s 轴心结束反应阶段后回到苏方战斗阶段" % tail)
+		MergedCampaign.end_phase(g, "soviet")
+		MergedCampaign.end_phase(g, "soviet")
+		expect.call(str(g.phase) == "cleanup" and str(g.actor) == "soviet",
+			"%s 战斗→进击→清理按固定顺序推进" % tail)
+		var handoff := MergedCampaign.end_phase(g, "soviet")
+		var handoff_logs := g.historyLog as Array
+		var last_log: Dictionary = handoff_logs[-1] if not handoff_logs.is_empty() else {}
+		var prev_log: Dictionary = handoff_logs[-2] if handoff_logs.size() >= 2 else {}
+		expect.call(handoff.ok and str(handoff.value.kind) == "handoff"
+			and str(g.phase) == "reinforcement" and str(g.phasing) == "axis"
+			and str(g.actor) == "axis" and str(g.activeSide) == "axis"
+			and int(g.turn) == 1 and str(g.date) == start
+			and str(last_log.get("event", "")) == "side-end"
+			and str((last_log.get("data", {}) as Dictionary).get("next", "")) == "axis"
+			and str(prev_log.get("event", "")) == "phase-end"
+			and str((prev_log.get("data", {}) as Dictionary).get("phase", "")) == "cleanup"
+			and str((prev_log.get("data", {}) as Dictionary).get("next", "")) == "reinforcement",
+			"%s 苏方清理阶段结束换手轴心增援阶段（跳过航空整备），回合号/日期不变并留痕" % tail)
+		var axis_pending := MergedCampaign.arrival_blocks(g)
+		var axis_side_ok := axis_pending.size() == int(spec.axis_blocks)
+		for raw_block: Variant in axis_pending:
+			if str((raw_block as Dictionary).get("side", "")) != "axis":
+				axis_side_ok = false
+		expect.call(axis_side_ok,
+			"%s 换手后轴心增援阶段重新开放到达待办且仅列轴心块" % tail)
+
+	# 逐阶段走完轴心玩家回合：清理阶段缺天气回调拒收且不改写状态，带回调返回下一回合新状态。
+	var fg: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	MergedCampaign.end_player_turn(fg)
+	for _step in 6:
+		var actor := MergedCampaign.phase_actor(fg)
+		var stepped := MergedCampaign.end_phase(fg, actor)
+		if not stepped.ok:
+			break
+	var cleanup_log_size := (fg.historyLog as Array).size()
+	var no_weather := MergedCampaign.end_phase(fg, "axis")
+	expect.call(str(fg.phase) == "cleanup" and str(fg.phasing) == "axis" and not no_weather.ok
+		and str(no_weather.get("errorCode", "")) == "link:campaign-weather-callback"
+		and int(fg.turn) == 1 and str(fg.date) == "1943-09-26"
+		and (fg.historyLog as Array).size() == cleanup_log_size,
+		"阶段机轴心清理阶段缺天气回调时拒绝进入下一回合且不改写状态")
+	var weather_cb := func(s: Dictionary, d: String) -> Dictionary:
+		return Setup.next_weather(s, d)
+	var next_phase_turn := MergedCampaign.end_phase(fg, "axis", weather_cb)
+	var after_state: Dictionary = (next_phase_turn.value as Dictionary).get("state", {}) if next_phase_turn.ok else {}
+	expect.call(next_phase_turn.ok and str(next_phase_turn.value.kind) == "turn-end"
+		and int(fg.turn) == 1 and str(fg.date) == "1943-09-26" and str(fg.phase) == "cleanup"
+		and (fg.historyLog as Array).size() == cleanup_log_size
+		and int(after_state.get("turn", 0)) == 2 and str(after_state.get("date", "")) == "1943-09-29"
+		and str(after_state.get("activeSide", "")) == "soviet"
+		and str(after_state.get("phase", "")) == "reinforcement"
+		and str(after_state.get("cursor", {}).get("phasing", "")) == "soviet",
+		"阶段机轴心清理阶段经天气回调返回第 2 回合新状态，旧回合清理态与日志不被改写")
+
+	var tg: Dictionary = Setup.open_merged("tfb-ttw", "january", 4321).value
+	var terminal_turn := int((tg.objectives as Dictionary).terminal.turn)
+	var terminal_date := str((tg.turnDates as Array)[terminal_turn - 1])
+	tg["turn"] = terminal_turn
+	tg["date"] = terminal_date
+	tg["cursor"] = {"first": "soviet", "phasing": "axis", "phase": "cleanup", "turn": terminal_turn}
+	tg["phasing"] = "axis"
+	tg["phase"] = "cleanup"
+	tg["activeSide"] = "axis"
+	tg["actor"] = "axis"
+	var called := [false]
+	var probe_cb := func(s: Dictionary, d: String) -> Dictionary:
+		called[0] = true
+		return Setup.next_weather(s, d)
+	var terminal := MergedCampaign.end_phase(tg, "axis", probe_cb)
+	var term_outcome: Dictionary = tg.outcome if tg.outcome is Dictionary else {}
+	expect.call(terminal.ok and str(terminal.value.kind) == "turn-end"
+		and bool(tg.over) and bool(tg.terminalReached)
+		and str(term_outcome.get("status", "")) == "pending-scoring"
+		and int(term_outcome.get("turn", 0)) == terminal_turn
+		and str(tg.activeSide) == "soviet" and not bool(called[0]),
+		"阶段机第 %d 回合轴心清理阶段收口标记终局待结算且不调天气回调" % terminal_turn)
+	var after_terminal := MergedCampaign.end_phase(tg, "soviet")
+	expect.call(not after_terminal.ok
+		and str(after_terminal.get("errorCode", "")) == "link:campaign-over",
+		"阶段机终局后拒绝继续结束阶段")
 
 
 static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:
