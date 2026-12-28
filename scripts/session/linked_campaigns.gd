@@ -182,6 +182,11 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 				if scoring.is_empty():
 					return Result.failure("link:scoring", "找不到第三冬战役计分配置：%s" % str(opening.ttwScenarioId))
 				setup.value["ttwScoring"] = scoring.duplicate(true)
+			if map_id == "tfb-ttw":
+				var tfb_scoring := tfb_scoring_data()
+				if tfb_scoring.is_empty():
+					return Result.failure("link:scoring", "找不到 TFB 5.0 城市表（works/tfb/data/rules.json）")
+				setup.value["tfbScoring"] = tfb_scoring
 			state["openingData"] = setup.value
 			if map_id == "ttw-crimea":
 				state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
@@ -206,6 +211,19 @@ static func open_merged(map_id: String, opening_id: String, seed: int) -> Dictio
 	if not prepared.ok:
 		return prepared
 	return MergedCampaign.build(prepared.value)
+
+
+## TFB §5.0 的 11 城表由会话层转交给联动层：作品之间不直接 preload（check-scenarios R8），
+## 联动层只消费注入的 `tfbScoring`（与 `ttwScoring` 同一转交口径）。
+static func tfb_scoring_data() -> Dictionary:
+	var loaded := JsonFile.read("res://works/tfb/data/rules.json")
+	if not loaded.ok:
+		return {}
+	var data: Variant = loaded.value.document
+	if not data is Dictionary or not (data as Dictionary).get("cities") is Array:
+		return {}
+	return {"cities": ((data as Dictionary).cities as Array).duplicate(true),
+		"source": "TFB 规则书 §5.0 Campaign Game Victory Conditions（works/tfb/data/rules.json）"}
 
 
 static func next_weather(state: Dictionary, date: String, prescribed: Dictionary = {}) -> Dictionary:

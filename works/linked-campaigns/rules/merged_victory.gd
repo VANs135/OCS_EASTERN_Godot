@@ -3,12 +3,14 @@ extends RefCounted
 ## L3（联动层）：正式合并初设的终局结算与第三冬 5.0/5.0b 突然死亡。
 ## TFB §4.1「两作分别结算胜负」与 Crimea v1.1 §4.1「胜负沿用第三冬并加塞港两格 +2 VP」
 ## 都要求按作品分别出结论，所以 `outcome` 按 `components` 分栏。
-## 本批只接第三冬 5.0a 台账与 5.0b 突然死亡（复用 `rules/january_victory.gd` 与
-## `rules/sword_of_damocles.gd`，不跨作品 preload）；
-## TFB 5.0 战役计分与 CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
+## 已接第三冬 5.0a 台账与 5.0b 突然死亡（复用 `rules/january_victory.gd` 与
+## `rules/sword_of_damocles.gd`），以及 TFB 5.0 战役计分（`rules/merged_tfb_victory.gd` 把合并盘面
+## 折算成 TFB 作品层 `victory.gd` 认的 facts，计分口径与 11 城表仍在作品层，不复制表）；
+## CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
 
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const SwordOfDamocles := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
+const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
 
@@ -149,8 +151,7 @@ static func outcome(game: Dictionary) -> Dictionary:
 			"note": "缺第三冬 5.0a 计分配置（ttwScoring）"}
 	var tfb: Variant = objectives.get("tfb", null)
 	if tfb is Dictionary and not (tfb as Dictionary).is_empty():
-		components["tfb"] = {"status": "not-wired",
-			"note": "TFB 5.0 战役计分（城市控制与死堆 HQ）尚未接线"}
+		components["tfb"] = MergedTFBVictory.component(game)
 	var crimea: Variant = objectives.get("crimeaStandalone", null)
 	if crimea is Dictionary and not (crimea as Dictionary).is_empty():
 		components["crimea"] = {"status": "not-wired",

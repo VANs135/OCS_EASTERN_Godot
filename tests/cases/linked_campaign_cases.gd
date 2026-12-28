@@ -16,6 +16,7 @@ const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
+const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 
@@ -31,6 +32,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
 	_merged_campaign_cases(expect)
+	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
@@ -856,6 +858,87 @@ static func _force_soviet_cleanup(game: Dictionary) -> void:
 	game["cursor"] = cursor
 
 
+## TFB 5.0 战役计分在合并层的接线（城控折算 + HQ/西缘/事件台账）。
+static func _merged_tfb_victory_cases(expect: Callable) -> void:
+	var sept: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	var sept_tfb: Dictionary = MergedTFBVictory.component(sept)
+	var sept_cities: Dictionary = sept_tfb.get("cities", {}) if sept_tfb.get("cities") is Dictionary else {}
+	var minsk: Dictionary = sept_cities.get("Minsk", {}) if sept_cities.get("Minsk") is Dictionary else {}
+	var gomel_sept: Dictionary = sept_cities.get("Gomel", {}) if sept_cities.get("Gomel") is Dictionary else {}
+	expect.call(str(sept_tfb.get("status", "")) == "scored" and int(sept_tfb.get("vp", -99)) == 0
+		and int(sept_tfb.get("cityVP", -1)) == 0 and str(sept_tfb.get("winner", "")) == "axis"
+		and str(sept_tfb.get("reason", "")) == "final"
+		and sept_cities.size() == 11 and ((minsk.get("hexes", []) as Array) as Array).size() == 4
+		and not bool(gomel_sept.get("held", true)),
+		"9 月合并盘面按 TFB 5.0 城控结算：11 城均轴心控制、净 VP 0 判轴心胜利（≤3），明斯克 4 格齐全")
+	var jan: Dictionary = Setup.open_merged("tfb-ttw", "january", 4321).value
+	var jan_tfb: Dictionary = MergedTFBVictory.component(jan)
+	var jan_start := int(((jan.objectives as Dictionary).tfb as Dictionary).vp.get("start", 0))
+	var jan_cities: Dictionary = jan_tfb.get("cities", {}) if jan_tfb.get("cities") is Dictionary else {}
+	var jan_gomel: Dictionary = jan_cities.get("Gomel", {}) if jan_cities.get("Gomel") is Dictionary else {}
+	expect.call(int(jan_tfb.get("cityVP", -1)) == 1 and int(jan_tfb.get("vp", -1)) == 1
+		and bool(jan_gomel.get("held", false))
+		and jan_start == int(jan_tfb.get("cityVP", -1)),
+		"1 月合并盘面按控制得戈梅利 1 分（与初设记录的 vp.start:1 同源、不重复累加）")
+	var cap: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	var resolved: Dictionary = MergedTFBVictory.breakdown(cap).value.get("hexes", {})
+	var control: Dictionary = cap.get("hexControl", {}) if cap.get("hexControl") is Dictionary else {}
+	cap["hexControl"] = control
+	for hex: Variant in ((resolved.get("Minsk", {}) as Dictionary).get("hexes", []) as Array):
+		control[str(hex)] = "soviet"
+	var minsk_only: Dictionary = MergedTFBVictory.component(cap)
+	expect.call(int(minsk_only.get("cityVP", -1)) == 3 and int(minsk_only.get("vp", -1)) == 3
+		and str(minsk_only.get("winner", "")) == "axis",
+		"合并层按 `hexControl` 取城控：苏军占明斯克 4 格得 3 VP，仍不够 6 分门槛（轴心胜利）")
+	for city: String in ["Vilnius", "Vitebsk", "Gomel"]:
+		for hex: Variant in ((resolved.get(city, {}) as Dictionary).get("hexes", []) as Array):
+			control[str(hex)] = "soviet"
+	var six: Dictionary = MergedTFBVictory.component(cap)
+	expect.call(int(six.get("vp", -1)) == 8 and int(six.get("cityVP", -1)) == 8
+		and str(six.get("winner", "")) == "soviet" and str(six.get("level", "")) == "soviet"
+		and str(six.get("label", "")).contains("苏联胜利"),
+		"占明斯克 + 维尔纽斯 + 维捷布斯克两格 + 戈梅利 得 8 VP，越过 ≥6 门槛判苏军胜利")
+	var army := MergedTFBVictory.record_hq_loss(cap, "Ge HQ 9 Army", "army")
+	var panzer := MergedTFBVictory.record_hq_loss(cap, "Ge HQ 3 Pz Army", "army")
+	var group := MergedTFBVictory.record_hq_loss(cap, "Ge AGC", "army-group")
+	var corps := MergedTFBVictory.record_hq_loss(cap, "Ge HQ 55 Corps", "corps")
+	var exit := MergedTFBVictory.record_west_exit(cap, "Sov 5 Gd Tk Corps", 4.0)
+	var weak := MergedTFBVictory.record_west_exit(cap, "Sov 1 Gd Cav Corps", 3.0)
+	var twice := MergedTFBVictory.record_west_exit(cap, "Sov 5 Gd Tk Corps", 5.5)
+	var event := MergedTFBVictory.add_event_vp(cap, -1)
+	var ledger: Dictionary = MergedTFBVictory.component(cap)
+	expect.call(army.ok and panzer.ok and group.ok and event.ok
+		and not corps.ok and str(corps.get("errorCode", "")) == "link:tfb-hq-loss"
+		and exit.ok and bool(exit.value.get("counted", false)) and not weak.ok
+		and str(weak.get("errorCode", "")) == "link:tfb-west-exit"
+		and twice.ok and not bool(twice.value.get("counted", true)),
+		"TFB 5.0 台账入口：HQ 级别只认 army/army-group、西缘退出须 ≥4RE 且同 ref 只记一次")
+	expect.call(int(ledger.get("armyHqLosses", -1)) == 2 and int(ledger.get("armyGroupHqLosses", -1)) == 1
+		and int(ledger.get("westExitCorps", -1)) == 1 and int(ledger.get("eventVP", 0)) == -1
+		and int(ledger.get("vp", -1)) == 12 and str(ledger.get("winner", "")) == "soviet",
+		"TFB 5.0 净 VP = 城控 8 + 集团军 HQ 2×1 + 集团军群 HQ 1×2 + 西缘军 1 + 事件 −1 = 12（苏军胜利）")
+	var out: Dictionary = MergedVictory.outcome(cap)
+	var out_tfb: Dictionary = (out.get("components", {}) as Dictionary).get("tfb", {}) \
+		if (out.get("components", {}) as Dictionary).get("tfb") is Dictionary else {}
+	expect.call(int(out_tfb.get("vp", -1)) == 12
+		and str(out.get("status", "")) == "scored" and str(out.get("result", "")) == "two-games",
+		"终局分栏同步 TFB 分：`outcome.components.tfb` 与台账一致，第三冬档仍独立计分")
+	var crimea: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value
+	expect.call(not ((MergedVictory.outcome(crimea).get("components", {}) as Dictionary).has("tfb")),
+		"TTW-Crimea 没有 TFB 目标，分栏不出现 tfb 组件")
+	expect.call(not (sept.get("tfbScoringInputs") is Dictionary)
+		or int(MergedTFBVictory.inputs(sept).get("armyHqLosses", 0)) == 0,
+		"未记账的合并开局 `tfbScoringInputs` 全为 0（初设死堆与撤编不算战果）")
+	var injected: Dictionary = sept.get("tfbScoring", {}) if sept.get("tfbScoring") is Dictionary else {}
+	expect.call(((injected.get("cities", []) as Array) as Array).size() == 11
+		and str(injected.get("source", "")).contains("§5.0"),
+		"TFB 5.0 城市表由会话层注入 `tfbScoring`（作品之间不互相 preload）")
+	var starved: Dictionary = Setup.open_merged("tfb-ttw", "september", 4321).value
+	starved["tfbScoring"] = {}
+	expect.call(str(MergedTFBVictory.component(starved).get("status", "")) == "unavailable",
+		"缺 `tfbScoring` 注入时 TFB 分栏如实留 unavailable，不猜分")
+
+
 static func _merged_components_ok(outcome: Dictionary, map_id: String) -> bool:
 	var comp: Dictionary = outcome.get("components", {}) if outcome.get("components") is Dictionary else {}
 	var ttw: Dictionary = comp.get("thirdWinter", {}) if comp.get("thirdWinter") is Dictionary else {}
@@ -866,7 +949,17 @@ static func _merged_components_ok(outcome: Dictionary, map_id: String) -> bool:
 	if int(ttw.get("vp", -999)) != int(ttw.get("baseVp", 0)) + int(ttw.get("sevastopolVP", 0)):
 		return false
 	if map_id == "tfb-ttw":
-		return str((comp.get("tfb", {}) as Dictionary).get("status", "")) == "not-wired" and not comp.has("crimea")
+		var tfb: Dictionary = comp.get("tfb", {}) if comp.get("tfb") is Dictionary else {}
+		if str(tfb.get("status", "")) != "scored" or str(tfb.get("label", "")) == "":
+			return false
+		if str(tfb.get("winner", "")) not in ["axis", "soviet", "draw"]:
+			return false
+		var tfb_sum := int(tfb.get("cityVP", 0)) + int(tfb.get("eventVP", 0)) \
+			+ int(tfb.get("armyHqLosses", 0)) + 2 * int(tfb.get("armyGroupHqLosses", 0)) \
+			+ int(tfb.get("westExitCorps", 0))
+		if int(tfb.get("vp", -999)) != tfb_sum:
+			return false
+		return not comp.has("crimea")
 	if map_id == "ttw-crimea":
 		return str((comp.get("crimea", {}) as Dictionary).get("status", "")) == "not-wired" and not comp.has("tfb")
 	return false
