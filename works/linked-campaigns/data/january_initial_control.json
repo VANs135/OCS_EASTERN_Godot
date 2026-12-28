@@ -214,5 +214,9 @@
     "D8.27": "axis",
     "D8.8": "axis",
     "D9.9": "axis"
-  }
+  },
+  "extraControl": [
+    {"work": "crimea", "hex": "F10.04", "side": "axis"},
+    {"work": "crimea", "hex": "F11.05", "side": "axis"}
+  ]
 }

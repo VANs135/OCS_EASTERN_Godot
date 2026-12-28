@@ -1124,12 +1124,13 @@ static func _crimea_06_runtime(state: Dictionary, expect: Callable) -> void:
 	expect.call(game.victoryInputs.thirdWinterVp == 2 and int(game.victory.vp) == 2
 		and str(game.victory.winner) == "" and not game.over,
 		"06 开局沿用第三冬 5.0 起始净分 2 VP")
-	var sevastopol: Array = [Map.to_world(game.board, "crimea", "F10.03"),
-		Map.to_world(game.board, "crimea", "F10.04")]
-	expect.call(str(sevastopol[0]) != "" and str(sevastopol[1]) != "" and sevastopol[0] != sevastopol[1]
+	var sevastopol: Array = JanuaryCampaign.sevastopol_world_hexes(game)
+	expect.call(sevastopol == ["M80.4", "M81.5"]
+		and str(game.hexControl.get("M80.4", "")) == "axis"
+		and str(game.hexControl.get("M81.5", "")) == "axis"
 		and JanuaryCampaign.sevastopol_control_count(game, {sevastopol[0]: "soviet", sevastopol[1]: "soviet"}) == 2
 		and JanuaryCampaign.sevastopol_control_count(game, {sevastopol[0]: "soviet"}) == 1,
-		"06 塞瓦斯托波尔两个城市格可由盘面控制制折算")
+		"06 塞瓦斯托波尔两城格按地图库 city_name 派生（M80.4/M81.5）且初设归轴心")
 	expect.call(not JanuaryCampaign.roll_allowed(game, "supply")
 		and not JanuaryCampaign.roll_allowed(game, "replacement")
 		and not Sword.first_turn_roll_allowed(1, "supply") and Sword.first_turn_roll_allowed(2, "supply"),
@@ -1370,8 +1371,8 @@ static func _crimea_06_vp_ledger(state: Dictionary, expect: Callable) -> void:
 	for raw_hex: Variant in odessa_world:
 		if str(base.hexControl.get(str(raw_hex), "")) != "axis":
 			odessa_axis = false
-	expect.call(base.hexControl.size() == 211 and kiev_soviet and odessa_axis,
-		"06 初始控制继承第三冬 02 的 211 格（基辅五格苏军、敖德萨三格轴心）")
+	expect.call(base.hexControl.size() == 213 and kiev_soviet and odessa_axis,
+		"06 初始控制为第三冬 02 的 211 格 + 塞瓦斯托波尔两城格 213 格（基辅五格苏军、敖德萨三格轴心）")
 	var inferred_formation := ""
 	var noted_formation := ""
 	var built_su_re := -1.0
@@ -1564,8 +1565,8 @@ static func _crimea_06_vp_ledger(state: Dictionary, expect: Callable) -> void:
 	for city: String in city_names:
 		for raw_hex: Variant in JanuaryVictory.city_world_hexes(board, city):
 			JanuaryCampaign.set_hex_control(cities_game, str(raw_hex), "soviet")
-	for printed: String in Sword.SEVASTOPOL_HEXES:
-		JanuaryCampaign.set_hex_control_printed(cities_game, "crimea", printed, "soviet")
+	for raw_world: Variant in JanuaryCampaign.sevastopol_world_hexes(cities_game):
+		JanuaryCampaign.set_hex_control(cities_game, str(raw_world), "soviet")
 	var final := JanuaryCampaign.finalize_victory(cities_game)
 	expect.call(int(cities_game.vpLedger.score) == 10 and int(cities_game.victoryInputs.thirdWinterVp) == 10
 		and int(cities_game.victoryInputs.sevastopolHexes) == 2
@@ -1933,13 +1934,29 @@ static func _crimea_06_arrivals(state: Dictionary, expect: Callable) -> void:
 		"06 异日同 ref 飞机再次到达按独立架次落盘（不再按已在场跳过）")
 	game["date"] = "1944-01-29"
 	game["activeSide"] = "axis"
-	var sevastopol_result: Dictionary = {}
+	var sevastopol_hexes: Array = JanuaryCampaign.sevastopol_world_hexes(game)
+	var sevastopol_block: Dictionary = {}
 	for raw: Variant in JanuaryCampaign.arrival_blocks(game):
 		if str((raw as Dictionary).get("placement", "")) == "sevastopol":
-			var target := Map.to_world(state.board, "crimea", str(Sword.SEVASTOPOL_HEXES[0]))
-			sevastopol_result = JanuaryCampaign.settle_arrivals(game, str((raw as Dictionary).get("key", "")), {"hex": target})
-	expect.call(sevastopol_result.get("errorCode", "") == "link:06-arrival-sevastopol-control",
-		"06 塞瓦斯托波尔到达须落在本方控制的 F10.03/F10.04，苏控时轴心到达被拒")
+			sevastopol_block = raw
+	var sevastopol_wrong: Dictionary = {}
+	if not sevastopol_block.is_empty():
+		sevastopol_wrong = JanuaryCampaign.settle_arrivals(game, str(sevastopol_block.get("key", "")),
+			{"hex": Map.to_world(state.board, "crimea", "F10.03")})
+	var sevastopol_result: Dictionary = {}
+	if not sevastopol_block.is_empty() and sevastopol_hexes.size() == 2:
+		sevastopol_result = JanuaryCampaign.settle_arrivals(game, str(sevastopol_block.get("key", "")),
+			{"hex": str(sevastopol_hexes[1])})
+	var landed_at := ""
+	if not sevastopol_result.is_empty() and sevastopol_result.ok:
+		for raw: Variant in (sevastopol_result.value.placed as Array):
+			var id := str((raw as Dictionary).get("id", ""))
+			if (game.units as Dictionary).has(id):
+				landed_at = str(((game.units as Dictionary)[id] as Dictionary).get("hex", ""))
+	expect.call(sevastopol_wrong.get("errorCode", "") == "link:06-arrival-sevastopol"
+		and sevastopol_result.get("ok", false) and (sevastopol_result.value.placed as Array).size() == 1
+		and landed_at == str(sevastopol_hexes[1]),
+		"06 塞瓦斯托波尔到达只认两个城格（F10.03 非城格被拒），111 师 1/29 按地图库城格落盘")
 	# ---- 1944-04-01 轴心 any army or army group hq：军级 HQ 格被拒，集团军级 HQ 格可结算 ----
 	game["date"] = "1944-04-01"
 	game["activeSide"] = "axis"

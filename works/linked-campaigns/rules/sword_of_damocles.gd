@@ -28,7 +28,9 @@ const SOVIET_SETUP := {
 const AXIS_SETUP := {
 	"railCapSP": 2.0, "seaCapSP": 1.0, "reserveMarkers": 2, "sevastopolPortDamage": 4,
 }
-const SEVASTOPOL_HEXES := ["F10.03", "F10.04"]
+## 塞瓦斯托波尔两个城市格的印刷号，只作盘面缺 `city_name` 时的投影回退；
+## 正常路径一律按盘面派生（CRM 地图库 city_name = Sevastopol：F10.04 / F11.05），不再写死城格。
+const SEVASTOPOL_PRINTED := ["F10.04", "F11.05"]
 const HEDGEHOG_CAP := 2
 
 
@@ -38,6 +40,22 @@ static func ur_bde_refs() -> Array:
 
 static func is_ur_bde(ref: String) -> bool:
 	return UR_STACKS.has(ref)
+
+
+static func sevastopol_printed() -> Array:
+	return (SEVASTOPOL_PRINTED as Array).duplicate()
+
+
+## 盘面上 `city_name` 为 Sevastopol 的世界格（升序）。盘面缺该字段时返回空表，由调用方回退印刷格投影。
+static func sevastopol_hexes(board: Dictionary) -> Array:
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var out: Array = []
+	for raw_hex: Variant in hexes.keys():
+		var cell: Dictionary = hexes[raw_hex] if hexes[raw_hex] is Dictionary else {}
+		if str(cell.get("city_name", "")) == "Sevastopol":
+			out.append(str(raw_hex))
+	out.sort()
+	return out
 
 
 ## 06 p10：双方首回合不掷补给或补员表。

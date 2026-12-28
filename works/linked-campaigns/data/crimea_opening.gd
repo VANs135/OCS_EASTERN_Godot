@@ -61,6 +61,21 @@ static func load_january(board: Dictionary, date: String) -> Dictionary:
 		if world.is_empty() or not board.hexes.has(world) or not bool(board.hexes[world].on_map):
 			return Result.failure("link:crimea-initial-control", "联动初始控制格不在封版地图：%s" % printed)
 		control[world] = side
+	var extra: Variant = control_data.get("extraControl", [])
+	if not extra is Array:
+		return Result.failure("link:crimea-initial-control", "1 月联动附加控制表格式无效")
+	for row: Variant in extra:
+		if not row is Dictionary:
+			return Result.failure("link:crimea-initial-control", "1 月联动附加控制条目无效")
+		var extra_work := str((row as Dictionary).get("work", ""))
+		var extra_printed := str((row as Dictionary).get("hex", ""))
+		var extra_side := str((row as Dictionary).get("side", ""))
+		if not (extra_work in ["crimea", "third-winter"]) or not (extra_side in ["axis", "soviet"]):
+			return Result.failure("link:crimea-initial-control", "1 月联动附加控制方或图无效：%s" % extra_printed)
+		var extra_world := Map.to_world(board, extra_work, extra_printed)
+		if extra_world.is_empty() or not board.hexes.has(extra_world) or not bool(board.hexes[extra_world].on_map):
+			return Result.failure("link:crimea-initial-control", "联动附加控制格不在封版地图：%s" % extra_printed)
+		control[extra_world] = extra_side
 	if control.is_empty():
 		return Result.failure("link:crimea-initial-control", "1 月联动初始控制表为空")
 	var setup := {}

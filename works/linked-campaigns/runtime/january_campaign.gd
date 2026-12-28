@@ -627,13 +627,7 @@ static func finalize_victory(game: Dictionary) -> Dictionary:
 		return Result.failure("link:06-over", "对局已结束")
 	var inputs: Dictionary = game.get("victoryInputs", {}) if game.get("victoryInputs") is Dictionary else {}
 	if not bool(inputs.get("manual", false)):
-		var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
-		var sevastopol_world: Array = []
-		for printed: String in Sword.SEVASTOPOL_HEXES:
-			var world := Map.to_world(board, "crimea", printed)
-			if world != "":
-				sevastopol_world.append(world)
-		JanuaryVictory.settle_end(game, sevastopol_world)
+		JanuaryVictory.settle_end(game, sevastopol_world_hexes(game))
 	var outcome := _score(game, false)
 	game["victory"] = outcome
 	if str(outcome.get("winner", "")) != "":
@@ -656,12 +650,25 @@ static func _apply_outcome(game: Dictionary, outcome: Dictionary) -> void:
 	_log(game, "game-over", applied)
 
 
-static func sevastopol_control_count(game: Dictionary, control: Dictionary) -> int:
+## 塞瓦斯托波尔两个城格（世界格）：先按盘面 `city_name = Sevastopol` 派生（CRM 地图库 10.04 / 11.05），
+## 盘面缺该字段时回退印刷格投影，避免常量与地图库再次漂移。
+static func sevastopol_world_hexes(game: Dictionary) -> Array:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var out: Array = Sword.sevastopol_hexes(board)
+	if not out.is_empty():
+		return out
+	for printed: Variant in Sword.sevastopol_printed():
+		var world := Map.to_world(board, "crimea", str(printed))
+		if world != "" and not out.has(world):
+			out.append(world)
+	out.sort()
+	return out
+
+
+static func sevastopol_control_count(game: Dictionary, control: Dictionary) -> int:
 	var count := 0
-	for printed: String in Sword.SEVASTOPOL_HEXES:
-		var world := Map.to_world(board, "crimea", printed)
-		if world != "" and str(control.get(world, "")) == "soviet":
+	for hex: Variant in sevastopol_world_hexes(game):
+		if str(control.get(str(hex), "")) == "soviet":
 			count += 1
 	return count
 
@@ -1001,13 +1008,11 @@ static func _arrival_hex_refusal(game: Dictionary, placement: String, hex: Strin
 				"message": "空军基地活跃飞机超出 §14.2a 容量（等级 +4）"}
 		return null
 	if placement == "sevastopol":
-		var allowed: Array = []
-		for printed: Variant in Sword.SEVASTOPOL_HEXES:
-			var target := Map.to_world(board, "crimea", str(printed))
-			if target != "":
-				allowed.append(target)
+		var allowed: Array = sevastopol_world_hexes(game)
+		if allowed.is_empty():
+			return {"code": "link:06-arrival-sevastopol", "message": "塞瓦斯托波尔城格无法在封版地图解析"}
 		if not (hex in allowed):
-			return {"code": "link:06-arrival-sevastopol", "message": "塞瓦斯托波尔到达须落在 F10.03 / F10.04"}
+			return {"code": "link:06-arrival-sevastopol", "message": "塞瓦斯托波尔到达须落在两个城格之一"}
 		var control: Dictionary = game.get("hexControl", {}) if game.get("hexControl") is Dictionary else {}
 		if str(control.get(hex, "")) != side:
 			return {"code": "link:06-arrival-sevastopol-control", "message": "塞瓦斯托波尔到达格须由本方控制"}
