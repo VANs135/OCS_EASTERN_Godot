@@ -590,6 +590,16 @@ static func _advance_phase(game: Dictionary, side: String, next_weather: Callabl
 	# 第三冬 5.0a：苏军清整阶段末结时点条件（幂等，缺台账时无操作）。
 	if phase_name == Phase.CLEANUP and phasing == "soviet":
 		MergedVictory.settle_cleanup(game)
+		# TTW 5.0/5.0b：记账后按当时分数判突然死亡（16 / −2），命中即中途终止本局。
+		var sudden := MergedVictory.screen_sudden(game)
+		if not sudden.is_empty():
+			game["over"] = true
+			game["endedEarly"] = true
+			_log(game, "terminal", {"turn": int(game.get("turn", 1)),
+				"date": str(game.get("date", "")),
+				"status": str((game.get("outcome", {}) as Dictionary).get("status", ""))})
+			return Result.success({"kind": "turn-end", "state": game, "previous": Phase.CLEANUP,
+				"phase": phase_name, "phasing": phasing, "actor": actor, "turn": int(game.get("turn", 1))})
 	var advanced := Turn.advance_skipping(cursor, side, false, _skipped_phases())
 	if not advanced.ok:
 		return advanced

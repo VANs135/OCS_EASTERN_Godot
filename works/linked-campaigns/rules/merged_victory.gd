@@ -1,12 +1,14 @@
 extends RefCounted
 
-## L3（联动层）：正式合并初设的终局结算。
+## L3（联动层）：正式合并初设的终局结算与第三冬 5.0/5.0b 突然死亡。
 ## TFB §4.1「两作分别结算胜负」与 Crimea v1.1 §4.1「胜负沿用第三冬并加塞港两格 +2 VP」
 ## 都要求按作品分别出结论，所以 `outcome` 按 `components` 分栏。
-## 本批只接第三冬 5.0a 台账（复用 `rules/january_victory.gd`，不跨作品 preload）；
+## 本批只接第三冬 5.0a 台账与 5.0b 突然死亡（复用 `rules/january_victory.gd` 与
+## `rules/sword_of_damocles.gd`，不跨作品 preload）；
 ## TFB 5.0 战役计分与 CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
 
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
+const SwordOfDamocles := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 
 
@@ -23,7 +25,8 @@ static func ttw_objectives(objectives: Dictionary) -> Dictionary:
 	return {"vp": {"start": int(row.get("start", 0))},
 		"vpSources": (sources_v as Array).duplicate(true) if sources_v is Array else [],
 		"terminal": {"turn": int(terminal_row.get("turn", 0)),
-			"bands": (bands_v as Array).duplicate(true) if bands_v is Array else []}}
+			"bands": (bands_v as Array).duplicate(true) if bands_v is Array else [],
+			"autoVictory": terminal_row.get("autoVictory", null)}}
 
 
 ## 装配期：注入第三冬 5.0a 台账。缺 `ttwScoring` 时不写账本，终局如实留在 `pending-scoring`。
@@ -80,14 +83,54 @@ static func sevastopol_world(game: Dictionary) -> Array:
 	return out
 
 
+## 第三冬 5.0 / 5.0b 突然死亡（VP ≥16 苏军、≤−2 轴心；阈值可由 `terminal.autoVictory` 覆盖，
+## 缺省值留在 `rules/sword_of_damocles.gd`）。与 06 层同口径：只看当时分数，
+## 终局城市分与塞港 +2 不参与中途判定。
+static func sudden_verdict(game: Dictionary) -> Dictionary:
+	var ledger_v: Variant = game.get("vpLedger", {})
+	if not ledger_v is Dictionary or (ledger_v as Dictionary).is_empty():
+		return {}
+	var inputs: Dictionary = game.get("victoryInputs", {}) if game.get("victoryInputs") is Dictionary else {}
+	if bool(inputs.get("manual", false)):
+		return {}
+	var flat: Dictionary = game.get("ttwObjectives", {}) if game.get("ttwObjectives") is Dictionary else {}
+	var terminal: Dictionary = flat.get("terminal", {}) if flat.get("terminal") is Dictionary else {}
+	return SwordOfDamocles.victory_outcome(int((ledger_v as Dictionary).get("score", 0)), 0,
+		terminal, int(game.get("turn", 1)), true)
+
+
+## 判定并落账：命中时写 `thirdWinterAuto`、`victory` 与 `outcome`，由调用方置 `over`。
+## 返回空字典表示未触发；重复调用返回已落账的判定，不重复改写。
+static func screen_sudden(game: Dictionary) -> Dictionary:
+	var stamped: Variant = game.get("thirdWinterAuto", null)
+	if stamped is Dictionary and not (stamped as Dictionary).is_empty():
+		return stamped
+	if bool(game.get("over", false)):
+		return {}
+	var verdict := sudden_verdict(game)
+	if str(verdict.get("winner", "")) == "":
+		return {}
+	game["thirdWinterAuto"] = verdict
+	game["victory"] = _ttw_component(game)
+	game["outcome"] = outcome(game)
+	return verdict
+
+
 ## 终局收口：第三冬 5.0a 台账结算（含 CRM 追加的塞港 +2），返回按作品分栏的结果。
-## 必须在置 `over` 之前调用（台账自身对终局有闸门）。
+## 必须在置 `over` 之前调用（台账自身对终局有闸门）。终局先按当时分数判突然死亡，
+## 命中则不再结算城市分（与第三冬 `complete-campaign-cleanup` 同序）。
 static func settle_end(game: Dictionary) -> Dictionary:
+	if game.get("thirdWinterAuto") is Dictionary:
+		var stamped := outcome(game)
+		game["outcome"] = stamped
+		return stamped
 	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
 	if ledger.is_empty() or bool(ledger.get("endSettled", false)):
 		var existing := outcome(game)
 		game["outcome"] = existing
 		return existing
+	if not screen_sudden(game).is_empty():
+		return game.get("outcome", {}) if game.get("outcome") is Dictionary else outcome(game)
 	var sevastopol: Array = [] if crimea_bonus(game).is_empty() else sevastopol_world(game)
 	JanuaryVictory.settle_end(game, sevastopol)
 	var settled := outcome(game)
@@ -100,7 +143,7 @@ static func outcome(game: Dictionary) -> Dictionary:
 	var components := {}
 	var ledger_v: Variant = game.get("vpLedger", {})
 	if ledger_v is Dictionary and not (ledger_v as Dictionary).is_empty():
-		components["thirdWinter"] = _ttw_component(objectives, ledger_v)
+		components["thirdWinter"] = _ttw_component(game)
 	else:
 		components["thirdWinter"] = {"status": "not-wired",
 			"note": "缺第三冬 5.0a 计分配置（ttwScoring）"}
@@ -118,8 +161,17 @@ static func outcome(game: Dictionary) -> Dictionary:
 		"result": str(objectives.get("result", "")), "components": components}
 
 
-## 第三冬 5.0a 净分（含塞港 +2）按初设自带 band 定档；突然死亡（16 / −2）本批未接中途终止。
-static func _ttw_component(objectives: Dictionary, ledger: Dictionary) -> Dictionary:
+## 第三冬 5.0a 净分（含塞港 +2）按初设自带 band 定档；已触发突然死亡时直接出 `reason="auto"`。
+static func _ttw_component(game: Dictionary) -> Dictionary:
+	var auto_v: Variant = game.get("thirdWinterAuto", null)
+	if auto_v is Dictionary and str((auto_v as Dictionary).get("winner", "")) != "":
+		var auto: Dictionary = auto_v
+		return {"status": "scored", "vp": int(auto.get("vp", 0)), "baseVp": int(auto.get("vp", 0)),
+			"sevastopolVP": int(auto.get("sevastopolVP", 0)), "sevastopolHexes": 0,
+			"winner": str(auto.get("winner", "")), "level": auto.get("level", null),
+			"label": str(auto.get("label", "")), "reason": "auto", "early": true}
+	var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
+	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
 	var ttw: Variant = objectives.get("thirdWinter", {})
 	var row: Dictionary = ttw if ttw is Dictionary else {}
 	var base := int(ledger.get("score", 0))

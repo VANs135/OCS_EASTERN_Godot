@@ -700,12 +700,16 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 	var guard := 0
 	var expected_calls := int(spec.turns) * 2
 	var loop_ok := true
+	var loop_start_vp := int((loop_g.vpLedger as Dictionary).get("score", 0))
 	while not bool(loop_g.get("over", false)) and guard < expected_calls + 4:
 		var step := MergedCampaign.end_player_turn(loop_g, weather_cb)
 		if not step.ok:
 			loop_ok = false
 			break
 		loop_g = step.value
+		# 本用例只验收回合机（阶段/换手/天气/终局收口）；5.0a 时点记账与 5.0b 突然死亡另有专案，
+		# 逐回合把净分钉回起始值，避免不移动的静态盘面在 1944-02-01 提前触发轴心突然死亡。
+		(loop_g.vpLedger as Dictionary)["score"] = loop_start_vp
 		guard += 1
 	var loop_outcome: Dictionary = loop_g.outcome if loop_g.get("outcome") is Dictionary else {}
 	expect.call(loop_ok and guard == expected_calls and bool(loop_g.get("over", false))
@@ -715,6 +719,81 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 		and str(loop_outcome.get("result", "")) == str(spec.result)
 		and _merged_components_ok(loop_outcome, map_id),
 		"%s 确定性推进 %d 回合至 %s 终局（已按作品分栏结算）" % [tail, int(spec.turns), spec.end])
+	if int(spec.turns) == 63:
+		# 静态盘面（尚无地面动作）按 5.0a 时点条件累计，1944-02-01 苏军清整到 −2 即按 5.0b 中途终止。
+		var drift_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		var drift_guard := 0
+		while not bool(drift_g.get("over", false)) and drift_guard < int(spec.turns) * 2 + 4:
+			var drift_step := MergedCampaign.end_player_turn(drift_g, weather_cb)
+			if not drift_step.ok:
+				break
+			drift_g = drift_step.value
+			drift_guard += 1
+		var drift_victory: Dictionary = drift_g.victory if drift_g.get("victory") is Dictionary else {}
+		expect.call(bool(drift_g.get("over", false)) and bool(drift_g.get("endedEarly", false))
+			and str(drift_g.get("date", "")) == "1944-02-01" and int(drift_g.get("turn", 0)) == 39
+			and str(drift_victory.get("winner", "")) == "axis" and int(drift_victory.get("vp", 0)) == -2,
+			"%s 无地面动作时 1944-02-01 苏军清整累计到 −2，当场判轴心突然死亡（第 39 回合中途终止）" % tail)
+
+	# 第三冬 5.0/5.0b 突然死亡：苏军清整记账后按当时分数判，命中即中途终止（不改 L1/L2）。
+	var sd_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	_force_soviet_cleanup(sd_g)
+	(sd_g.vpLedger as Dictionary)["score"] = 15
+	var below := MergedCampaign.end_phase(sd_g, "soviet", weather_cb)
+	expect.call(below.ok and not bool(sd_g.over) and str(sd_g.activeSide) == "axis",
+		"%s 净分 15 不触发突然死亡，苏军清整改常换手" % tail)
+	# 阈值覆盖路径：`ttwObjectives.terminal.autoVictory` 由初设透传，设成极端值后 16 分不再判胜。
+	var ov_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	var ov_terminal: Variant = (ov_g.ttwObjectives as Dictionary).get("terminal", {})
+	expect.call(ov_terminal is Dictionary and (ov_terminal as Dictionary).has("autoVictory"),
+		"%s 初设 terminal.autoVictory 透传到合并层 5.0 判据" % tail)
+	(ov_terminal as Dictionary)["autoVictory"] = {"soviet_win_at_or_above": 99, "axis_win_at_or_below": -99}
+	_force_soviet_cleanup(ov_g)
+	(ov_g.vpLedger as Dictionary)["score"] = 16
+	var ov := MergedCampaign.end_phase(ov_g, "soviet", weather_cb)
+	expect.call(ov.ok and not bool(ov_g.over) and str(ov_g.activeSide) == "axis",
+		"%s terminal.autoVictory 生效：阈值改成 99 / −99 后净分 16 不再判突然死亡" % tail)
+	var hi_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	_force_soviet_cleanup(hi_g)
+	(hi_g.vpLedger as Dictionary)["score"] = 16
+	var hi := MergedCampaign.end_phase(hi_g, "soviet", weather_cb)
+	var hi_victory: Dictionary = hi_g.victory if hi_g.get("victory") is Dictionary else {}
+	var hi_outcome: Dictionary = hi_g.outcome if hi_g.get("outcome") is Dictionary else {}
+	var hi_ttw: Dictionary = (hi_outcome.get("components", {}) as Dictionary).get("thirdWinter", {})
+	expect.call(hi.ok and bool(hi_g.over) and bool(hi_g.get("endedEarly", false))
+		and str(hi_victory.get("winner", "")) == "soviet" and str(hi_victory.get("reason", "")) == "auto"
+		and int(hi_victory.get("vp", 0)) == 16 and str(hi_outcome.get("status", "")) == "scored"
+		and str(hi_ttw.get("reason", "")) == "auto" and int(hi_ttw.get("vp", -1)) == 16,
+		"%s 苏军清整后净分达 16 立即判苏军突然死亡并中途终止（reason=auto）" % tail)
+	var after_sd := MergedCampaign.end_phase(hi_g, "soviet", weather_cb)
+	expect.call(not after_sd.ok and str(after_sd.get("errorCode", "")) == "link:campaign-over"
+		and not MergedCampaign.end_player_turn(hi_g, weather_cb).ok
+		and not MergedCampaign.settle_arrivals(hi_g, "missing-block", {}).ok,
+		"%s 突然死亡终止后不再接受阶段推进、整回合与到达结算" % tail)
+	var lo_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	_force_soviet_cleanup(lo_g)
+	(lo_g.vpLedger as Dictionary)["score"] = -2
+	var lo := MergedCampaign.end_phase(lo_g, "soviet", weather_cb)
+	var lo_victory: Dictionary = lo_g.victory if lo_g.get("victory") is Dictionary else {}
+	expect.call(lo.ok and bool(lo_g.over)
+		and str(lo_victory.get("winner", "")) == "axis" and str(lo_victory.get("reason", "")) == "auto"
+		and int(lo_victory.get("vp", 0)) == -2,
+		"%s 净分降到 −2 立即判轴心突然死亡" % tail)
+	# 终局先按当时分数判突然死亡，命中后不再结算城市分（与第三冬 `complete-campaign-cleanup` 同序）。
+	var fin_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	var fin_turn := int((fin_g.objectives as Dictionary).terminal.turn)
+	fin_g["turn"] = fin_turn
+	fin_g["date"] = str((fin_g.turnDates as Array)[fin_turn - 1])
+	fin_g["activeSide"] = str(fin_g.secondSide)
+	fin_g["phasing"] = str(fin_g.secondSide)
+	(fin_g.cursor as Dictionary)["phasing"] = str(fin_g.secondSide)
+	(fin_g.vpLedger as Dictionary)["score"] = 16
+	var fin := MergedCampaign.end_player_turn(fin_g, weather_cb)
+	var fin_victory: Dictionary = fin_g.victory if fin_g.get("victory") is Dictionary else {}
+	var fin_ledger: Dictionary = fin_g.vpLedger if fin_g.get("vpLedger") is Dictionary else {}
+	expect.call(fin.ok and bool(fin_g.over) and str(fin_victory.get("reason", "")) == "auto"
+		and int(fin_victory.get("vp", 0)) == 16 and not bool(fin_ledger.get("endSettled", false)),
+		"%s 第 %d 回合收口先判突然死亡，命中后不再结算城市分" % [tail, fin_turn])
 
 	if map_id == "ttw-crimea" and opening_id == "september":
 		var sv_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
@@ -762,6 +841,19 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 			and str(oc_entry.get("key", "")) == "poltava-1943-10-05" and int(oc_entry.get("points", 0)) == -1
 			and int((oc_g.vpLedger as Dictionary).get("score", 0)) == oc_score,
 			"%s 1943-10-05 苏军清整按 5.0a 点名格记波尔塔瓦 −1（轴心仍在该两格时），重复结算不再记" % tail)
+
+
+## 把合并回合机直接摆到「苏军清整阶段」，用于验收清整记账与突然死亡判定。
+static func _force_soviet_cleanup(game: Dictionary) -> void:
+	game["phase"] = "cleanup"
+	game["phasing"] = "soviet"
+	game["activeSide"] = "soviet"
+	game["actor"] = "soviet"
+	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	cursor["phase"] = "cleanup"
+	cursor["phasing"] = "soviet"
+	cursor["turn"] = int(game.get("turn", 1))
+	game["cursor"] = cursor
 
 
 static func _merged_components_ok(outcome: Dictionary, map_id: String) -> bool:
