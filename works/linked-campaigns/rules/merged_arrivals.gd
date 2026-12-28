@@ -8,7 +8,7 @@ const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 ## 印刷 channel（小写去首尾空格）→ 落盘类别。
 ## - withdraw / deadpile / available：无需选格或选盒；
 ## - rvgk：选 RVGK-1 / RVGK-2 盒后直接入盒；
-## - front-hq / army-hq / airbase / fixed-hex / detrainable：按落点规则校验后落盘；
+## - front-hq / army-hq / airbase / sevastopol / fixed-hex / detrainable：按落点规则校验后落盘；
 ## - variable / optional / deploy / unsupported：显式拒绝，不冒充已接线；
 ## - conditional：带剧本条件（`condition`）的块不进入常态结算。
 const CHANNELS := {
@@ -22,6 +22,7 @@ const CHANNELS := {
 	"any air base": "airbase",
 	"any airbase": "airbase",
 	"at any air base": "airbase",
+	"sevastopol": "sevastopol",
 	"kherson d14.03": "fixed-hex",
 	"a1.10 or a9.01": "fixed-hex",
 	"at any detrainable hex": "detrainable",
@@ -36,6 +37,10 @@ const CHANNELS := {
 	"placed at any west map edge rail hex": "unsupported",
 }
 
+## 塞瓦斯托波尔城格（CRM 地图库 `map_hexes.json` 的 city_name = Sevastopol：10.04 / 11.05）。
+## CRM Playbook p.16 的转隶到达写作 “appears in Sevastopol”，落点只认这两格。
+const SEVASTOPOL_HEXES := ["F10.04", "F11.05"]
+
 
 ## 合并块落盘类别：带 condition 的块优先归 conditional；撤编阶段一律走 withdraw。
 static func placement_of(channel: String, phase: String = "", conditional: bool = false) -> String:
@@ -47,7 +52,12 @@ static func placement_of(channel: String, phase: String = "", conditional: bool 
 
 
 static func needs_choice(placement: String) -> bool:
-	return placement in ["front-hq", "army-hq", "airbase", "fixed-hex", "detrainable", "rvgk"]
+	return placement in ["front-hq", "army-hq", "airbase", "sevastopol", "fixed-hex", "detrainable", "rvgk"]
+
+
+## 塞瓦斯托波尔到达的印刷格（调用方按合并封版地图投影成世界格）。
+static func sevastopol_hexes() -> Array:
+	return (SEVASTOPOL_HEXES as Array).duplicate()
 
 
 ## 拒绝口径：未登记/空 channel、条件块、variable、可选规则 4.1、Deploy、未接线渠道。

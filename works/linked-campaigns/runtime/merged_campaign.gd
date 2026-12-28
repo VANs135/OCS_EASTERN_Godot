@@ -495,6 +495,7 @@ static func arrival_blocks(game: Dictionary, side: String = "") -> Array:
 				"unitId": uid,
 				"note": _text(entry.get("note", "")),
 				"qty": _quantity(entry),
+				"stepsLost": _steps_lost(entry),
 				"kind": _entry_kind(definition, entry),
 				"definitionMissing": (uid != "" or ref != "") and definition.is_empty(),
 				"sourceDb": _text(entry.get("source_db", block_source)),
@@ -545,6 +546,16 @@ static func _quantity(entry: Dictionary) -> int:
 	if typeof(raw) == TYPE_STRING and str(raw).is_valid_int():
 		return maxi(1, int(str(raw)))
 	return 1
+
+
+## 印刷到达条目的减阶数（CRM Playbook p.16 的 “-1 step”）。合并运行层尚无步损面状态，只随待办透出。
+static func _steps_lost(entry: Dictionary) -> int:
+	var raw: Variant = entry.get("steps_lost", 0)
+	if typeof(raw) == TYPE_INT or typeof(raw) == TYPE_FLOAT:
+		return maxi(0, int(raw))
+	if typeof(raw) == TYPE_STRING and str(raw).is_valid_int():
+		return maxi(0, int(str(raw)))
+	return 0
 
 
 ## 结束当前阶段（OCS §2.2/§7.0）。返回 Result，value = {kind, state, previous, phase, phasing, actor, turn}。
@@ -703,7 +714,7 @@ static func _replace_state(game: Dictionary, source: Dictionary) -> void:
 
 ## 结算一个当前日期/当前行动方增援阶段的待办到达块。choice：{"hex": 盘面格, "airHex": 空军基地格, "box": "RVGK-1" / "RVGK-2"}。
 ## 落盘类别由 `MergedArrivals` 按印刷 channel 判定：withdraw / deadpile / available 无需选格；
-## rvgk 选盒后直接进 RVGK 盒；front-hq / army-hq / airbase / fixed-hex / detrainable 校验落点后落盘
+## rvgk 选盒后直接进 RVGK 盒；front-hq / army-hq / airbase / sevastopol / fixed-hex / detrainable 校验落点后落盘
 ## （地面/标记进 `units`/`markers`，飞机进 `aircraft`，补给点/运输点进 `arrivalPool`，Pax/Eq/点数进 `arrivalGrants`）。
 ## 条件块、variable、可选规则 4.1、Deploy、未接线 channel 与未登记空 channel 均显式拒绝；失败不改写任何状态。
 static func settle_arrivals(game: Dictionary, key: String, choice: Dictionary = {}) -> Dictionary:
@@ -1249,7 +1260,8 @@ static func _settle_available(game: Dictionary, entry_log: Dictionary, entries: 
 
 
 ## 落点校验：盘面格/敌方战斗单位（§13.6b）、HQ 格与 Hungarian A/B 图限定、空军基地与 §14.2a 容量、
-## 点名印刷格、可卸车格（城市格或方面军 HQ 格）。
+## 点名印刷格、塞瓦斯托波尔城格（CRM Playbook p.16 转隶到达）、可卸车格（城市格或方面军 HQ 格）。
+## 塞瓦斯托波尔到达不查控制方：合并快照的 `hexControl` 只有第三冬 211 格，F 图（克里米亚）没有记账。
 static func _merged_hex_refusal(game: Dictionary, placement: String, hex: String, side: String,
 		entries: Array, channel: String, source_db: String, panels: Array) -> Variant:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
@@ -1288,6 +1300,14 @@ static func _merged_hex_refusal(game: Dictionary, placement: String, hex: String
 		if used + need > Arrivals.airbase_capacity(int(base.get("level", 0))):
 			return {"code": "link:campaign-arrival-airbase-capacity",
 				"message": "空军基地活跃飞机超出 §14.2a 容量（等级 +4）"}
+		return null
+	if placement == "sevastopol":
+		var city := _printed_hexes(game, _work_of(source_db), MergedArrivals.sevastopol_hexes())
+		if city.is_empty():
+			return {"code": "link:campaign-arrival-sevastopol", "message": "塞瓦斯托波尔城格无法在封版地图解析"}
+		if not city.has(hex):
+			return {"code": "link:campaign-arrival-sevastopol",
+				"message": "塞瓦斯托波尔到达须落在 %s" % ", ".join(MergedArrivals.sevastopol_hexes())}
 		return null
 	if placement == "fixed-hex":
 		var allowed := _fixed_hexes(game, channel, source_db)
@@ -1360,11 +1380,15 @@ static func _detrainable_hex(game: Dictionary, hex: String) -> bool:
 
 
 static func _fixed_hexes(game: Dictionary, channel: String, source_db: String) -> Array:
+	return _printed_hexes(game, _work_of(source_db), MergedArrivals.fixed_hex_tokens(channel))
+
+
+## 印刷格 token（如 `D14.03`、`F10.04`）→ 合并封版地图世界格；先走 `LinkMap.to_world`，再按 `sources` 兜底。
+static func _printed_hexes(game: Dictionary, work: String, tokens: Array) -> Array:
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
 	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
-	var work := _work_of(source_db)
 	var out: Array = []
-	for raw_token: Variant in MergedArrivals.fixed_hex_tokens(channel):
+	for raw_token: Variant in tokens:
 		var token := str(raw_token)
 		var hex := LinkMap.to_world(board, work, token)
 		if hex == "" or not hexes.has(hex):

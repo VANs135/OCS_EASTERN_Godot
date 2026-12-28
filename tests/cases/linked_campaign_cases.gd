@@ -162,9 +162,9 @@ static func _merged_opening_cases(expect: Callable) -> void:
 		"9 月/1 月 TFB-TTW 与 9 月 TTW-Crimea 正式合并初设均可装配")
 	if not (september.ok and january.ok and crimea_september.ok):
 		return
-	_merged_common(september.value, "tfb-ttw", "september", 1578, 86, 189, 3, 265, 2211, 303, 63, expect)
-	_merged_common(january.value, "tfb-ttw", "january", 1609, 75, 196, 4, 283, 1941, 120, 27, expect)
-	_merged_common(crimea_september.value, "ttw-crimea", "september", 1012, 86, 117, 3, 179, 1514, 174, 63, expect)
+	_merged_common(september.value, "tfb-ttw", "september", 1578, 86, 189, 3, 265, 2211, 301, 63, expect)
+	_merged_common(january.value, "tfb-ttw", "january", 1609, 75, 196, 4, 283, 1941, 118, 27, expect)
+	_merged_common(crimea_september.value, "ttw-crimea", "september", 1012, 86, 117, 3, 179, 1515, 173, 63, expect)
 	_merged_tfb_ttw(september.value, january.value, expect)
 	_merged_ttw_crimea(crimea_september.value, expect)
 
@@ -400,8 +400,10 @@ static func _merged_ttw_crimea(state: Dictionary, expect: Callable) -> void:
 	expect.call((od.transfers as Array).size() == 3
 		and str(od.transfers[0].division) == "73" and str(od.transfers[0].arrivalDate) == "1943-12-08"
 		and str(od.transfers[1].division) == "336" and str(od.transfers[1].arrivalDate) == "1944-01-12"
-		and str(od.transfers[2].division) == "111" and od.transfers[2].arrivalRef == null,
-		"TTW-Crimea 9 月登记 73 / 336 两师克里米亚到达与 111 师无独立到达条目的待裁决转隶")
+		and str(od.transfers[2].division) == "111" and str(od.transfers[2].arrivalDate) == "1944-01-29"
+		and str(od.transfers[2].arrivalRef) == "Ge 111 Inf Div" and int(od.transfers[2].stepsLost) == 1
+		and str(od.transfers[2].withdrawalDate) == "1944-01-05",
+		"TTW-Crimea 9 月按 CRM Playbook p.16 登记 73/336/111 三师克里米亚到达（111 于 1944-01-29 抵达、减一阶，1944-01-05 从第三冬撤出）")
 	expect.call(int(setup.ignoredCrimeaConditional.count) == 7 and od.transfers.size() == 3
 		and od.objectives.result == "third-winter-plus-sevastopol"
 		and int(od.objectives.crimeaBonus.vp) == 2
@@ -437,7 +439,7 @@ static func _merged_campaign_cases(expect: Callable) -> void:
 		"units": 1578, "placed": 1492, "boxed": 86, "air": 189, "air_on_map": 3, "markers": 265,
 		"blocks1": 5, "entries1": 9, "soviet_blocks": 3, "soviet_entries": 6,
 		"axis_blocks": 2, "axis_entries": 3,
-		"all_blocks": 303, "all_entries": 969, "nonpiece_entries": 36,
+		"all_blocks": 301, "all_entries": 969, "nonpiece_entries": 36,
 		"empty_channels": 0, "empty_notes": 0,
 		"box_ref": "Sov 4.Gd Cav Corps", "onmap_ref": "Sov 50 Rifle Div", "result": "two-games",
 	}, expect)
@@ -446,7 +448,7 @@ static func _merged_campaign_cases(expect: Callable) -> void:
 		"units": 1609, "placed": 1534, "boxed": 75, "air": 196, "air_on_map": 4, "markers": 283,
 		"blocks1": 2, "entries1": 15, "soviet_blocks": 2, "soviet_entries": 15,
 		"axis_blocks": 0, "axis_entries": 0,
-		"all_blocks": 120, "all_entries": 437, "nonpiece_entries": 12,
+		"all_blocks": 118, "all_entries": 437, "nonpiece_entries": 12,
 		"empty_channels": 0, "empty_notes": 1,
 		"box_ref": "Sov HQ 2nd Tank Army", "onmap_ref": "Sov 192 Rifle Div", "result": "two-games",
 	}, expect)
@@ -455,7 +457,7 @@ static func _merged_campaign_cases(expect: Callable) -> void:
 		"units": 1012, "placed": 926, "boxed": 86, "air": 117, "air_on_map": 3, "markers": 179,
 		"blocks1": 3, "entries1": 4, "soviet_blocks": 1, "soviet_entries": 1,
 		"axis_blocks": 2, "axis_entries": 3,
-		"all_blocks": 174, "all_entries": 707, "nonpiece_entries": 0,
+		"all_blocks": 173, "all_entries": 708, "nonpiece_entries": 0,
 		"empty_channels": 23, "empty_notes": 0,
 		"box_ref": "Sov 4.Gd Cav Corps", "onmap_ref": "Sov 6 Gd Tk Bde", "result": "third-winter-plus-sevastopol",
 	}, expect)
@@ -2627,43 +2629,47 @@ static func _merged_arrival_settlement_cases(expect: Callable) -> void:
 		and (jan_ok.value.skipped as Array).size() == 10 and int(gj.placedUnitCount) == jan_placed_before - 1
 		and (gj.withdrawn as Array).size() == jan_win_before + 1 and jan_unit_ok,
 		"1 月 1/26 TTW withdraw 按精确 ref 撤出盘面 Sov 137 Rifle Div，其余 10 条记 not-in-play")
-	var mk_block := _merged_block(gj, "1944-04-01", "soviet", "withdraw", "8th Air Army HQ Marker")
-	var mk_key := str(mk_block.get("key", ""))
-	var mk_markers_before := (gj.markers as Array).size()
-	var mk_ok := MergedCampaign.settle_arrivals(gj, mk_key, {})
-	var mk_has_ref := false
+	# ---- 4/1 TTW 撤编块：第 8 航空军 HQ 标记与 13 架飞机按 TTW 01 OOA 撤出，与同日大撤编并块 ----
+	var apr_block := _merged_block(gj, "1944-04-01", "soviet", "withdraw", "8th Air Army HQ Marker")
+	var apr_key := str(apr_block.get("key", ""))
+	var apr_entries := (apr_block.get("entries", []) as Array).size()
+	var apr_pool_before := (gj.airPool as Array).size()
+	var apr_markers_before := (gj.markers as Array).size()
+	var apr_ok := MergedCampaign.settle_arrivals(gj, apr_key, {})
+	var apr_marker_skip := false
+	var apr_dup_skip := 0
+	var apr_air_pool := 0
+	var apr_units_gone: bool = apr_ok.ok
+	if apr_ok.ok:
+		for raw: Variant in (apr_ok.value.skipped as Array):
+			var skip: Dictionary = raw
+			var skip_ref := str(skip.get("ref", ""))
+			if skip_ref == "8th Air Army HQ Marker" and str(skip.get("reason", "")) == "not-in-play":
+				apr_marker_skip = true
+			elif skip_ref.ends_with(" 8th Air Army") and str(skip.get("reason", "")) == "not-in-play":
+				apr_dup_skip += 1
+		for raw: Variant in (apr_ok.value.withdrawn as Array):
+			var rec: Dictionary = raw
+			if str(rec.get("kind", "")) == "air-pool" and str(rec.get("ref", "")).ends_with(" 8th Air Army"):
+				apr_air_pool += 1
+			var id := str(rec.get("id", ""))
+			var unit: Dictionary = (gj.units as Dictionary).get(id, {}) if id != "" else {}
+			if not unit.is_empty() and str(unit.get("hex", "")) != "" and str(unit.get("status", "")) != "withdrawn":
+				apr_units_gone = false
+	var apr_pool_clear := true
+	for raw: Variant in (gj.airPool as Array):
+		if str((raw as Dictionary).get("ref", "")).ends_with(" 8th Air Army"):
+			apr_pool_clear = false
+	var apr_marker_free := true
 	for raw: Variant in (gj.markers as Array):
 		if str((raw as Dictionary).get("ref", "")) == "8th Air Army HQ Marker":
-			mk_has_ref = true
-	expect.call(not mk_block.is_empty() and mk_ok.ok and (mk_ok.value.placed as Array).is_empty()
-		and (mk_ok.value.withdrawn as Array).is_empty()
-		and (mk_ok.value.skipped as Array).size() == 1
-		and str((mk_ok.value.skipped[0] as Dictionary).get("reason", "")) == "not-in-play"
-		and (gj.markers as Array).size() == mk_markers_before and not mk_has_ref,
-		"4/1 withdraw 的 8th Air Army HQ Marker 不在盘面时记 not-in-play，不重复落盘或铸造新标记")
-	var large_block: Dictionary = {}
-	_merged_scene(gj, "1944-04-01", "soviet")
-	for raw: Variant in MergedCampaign.arrival_blocks(gj, "soviet"):
-		var block: Dictionary = raw
-		if str(block.get("placement", "")) == "withdraw" and str(block.get("sourceDb", "")) == "ttw" \
-				and (block.get("entries", []) as Array).size() > 30:
-			large_block = block
-			break
-	var large_ok := MergedCampaign.settle_arrivals(gj, str(large_block.get("key", "")), {})
-	var large_withdrawn := (large_ok.value.withdrawn as Array) if large_ok.ok else []
-	var large_units_gone: bool = large_ok.ok and large_withdrawn.size() > 0
-	if large_units_gone:
-		for raw: Variant in large_withdrawn:
-			var id := str((raw as Dictionary).get("id", ""))
-			var unit: Dictionary = (gj.units as Dictionary).get(id, {}) if id != "" else {}
-			if unit.is_empty():
-				# 标记或空军池条目不在地面单位字典中
-				continue
-			if str(unit.get("hex", "")) != "" and str(unit.get("status", "")) != "withdrawn":
-				large_units_gone = false
-	expect.call(not large_block.is_empty() and large_ok.ok and int((large_ok.value as Dictionary).get("applied", 0)) > 0
-		and large_withdrawn.size() > 0 and large_units_gone,
-		"1 月 4/1 TTW 大撤编块（%d 条）可整块结算，在盘条目撤除并记 withdrawn 台账" % (large_block.get("entries", []) as Array).size())
+			apr_marker_free = false
+	expect.call(not apr_block.is_empty() and apr_entries > 60 and apr_ok.ok and apr_units_gone
+		and int((apr_ok.value as Dictionary).get("applied", 0)) > 0
+		and apr_marker_skip and apr_marker_free and (gj.markers as Array).size() == apr_markers_before
+		and apr_air_pool == 11 and apr_dup_skip == 8 and apr_pool_clear
+		and (gj.airPool as Array).size() == apr_pool_before - 11,
+		"4/1 TTW 撤编块（%d 条）已并入第 8 航空军 HQ 标记与 13 架飞机撤出：在盒 11 架全撤、同 ref 重复条目记 not-in-play、不在盘面的标记不重复铸造" % apr_entries)
 
 	# ---- 显式拒绝：variable / 可选 4.1 / 未接线 / Deploy 混合备注 / 空 channel ----
 	var var_block := _merged_block(g, "1944-03-05", "axis", "variable")
@@ -2698,6 +2704,60 @@ static func _merged_arrival_settlement_cases(expect: Callable) -> void:
 		and str(crm_ax_placed.get("sourceDb", "")) == "ttw" and str(crm_ax_placed.get("work", "")) == "third-winter"
 		and not crm_wd_block.is_empty() and crm_wd_ok.ok and (crm_wd_ok.value.withdrawn as Array).size() == 1,
 		"克里米亚合并快照 9/26 轴心 HQ 到达与 10/8 TTW withdraw 均可正常结算")
+
+	# ---- CRM Playbook p.16：111 师 1944-01-05 撤出第三冬、1944-01-29 转隶抵达塞瓦斯托波尔（-1 step）----
+	expect.call(MergedArrivals.placement_of("Sevastopol") == "sevastopol"
+		and MergedArrivals.needs_choice("sevastopol")
+		and MergedArrivals.sevastopol_hexes() == ["F10.04", "F11.05"],
+		"合并到达规则把 Sevastopol 归为需选城格的 sevastopol 类别，城格取 CRM 地图库 10.04 / 11.05")
+	var g111: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value
+	var t111_wd := _merged_block(g111, "1944-01-05", "axis", "withdraw", "Ge 111 Inf Div")
+	var t111_wd_ok := MergedCampaign.settle_arrivals(g111, str(t111_wd.get("key", "")), {})
+	var t111_gone := false
+	if t111_wd_ok.ok:
+		for raw: Variant in (g111.units as Dictionary).values():
+			var unit: Dictionary = raw
+			if str(unit.get("ref", "")) == "Ge 111 Inf Div" and str(unit.get("sourceDb", "")) == "ttw":
+				t111_gone = str(unit.get("status", "")) == "withdrawn" and str(unit.get("hex", "")) == ""
+	var t111_block := _merged_block(g111, "1944-01-29", "axis", "sevastopol", "Ge 111 Inf Div")
+	var t111_inplay := true
+	var t111_steps := 0
+	for raw: Variant in t111_block.get("entries", []):
+		var entry: Dictionary = raw
+		if str(entry.get("ref", "")) == "Ge 111 Inf Div":
+			t111_inplay = bool(entry.get("inPlay", true))
+			t111_steps = int(entry.get("stepsLost", 0))
+	var sev_hexes: Array = []
+	for raw_token: Variant in MergedArrivals.sevastopol_hexes():
+		var world := str(Map.to_world(g111.board, "crimea", str(raw_token)))
+		if world != "" and not sev_hexes.has(world):
+			sev_hexes.append(world)
+	var wrong_hex := _merged_hq_hex(g111, "axis", false, true)
+	if wrong_hex == "" or sev_hexes.has(wrong_hex):
+		wrong_hex = ""
+		for raw_hex: Variant in (g111.board.hexes as Dictionary).keys():
+			if not sev_hexes.has(str(raw_hex)) and str((g111.board.hexes[raw_hex] as Dictionary).get("terrain", "")) != "":
+				wrong_hex = str(raw_hex)
+				break
+	var t111_bad := MergedCampaign.settle_arrivals(g111, str(t111_block.get("key", "")), {"hex": wrong_hex})
+	var t111_bad_logged := (g111.arrivalLog as Dictionary).has(str(t111_block.get("key", "")))
+	var t111_ok := MergedCampaign.settle_arrivals(g111, str(t111_block.get("key", "")), {"hex": str(sev_hexes[0])})
+	var t111_on_map := false
+	if t111_ok.ok:
+		for raw: Variant in (t111_ok.value.placed as Array):
+			var rec: Dictionary = raw
+			if str(rec.get("ref", "")) != "Ge 111 Inf Div":
+				continue
+			var placed: Dictionary = (g111.units as Dictionary).get(str(rec.get("id", "")), {})
+			t111_on_map = not placed.is_empty() and MergedCampaign._unit_active(placed) \
+				and str(placed.get("hex", "")) == str(sev_hexes[0]) \
+				and str(placed.get("sourceDb", "")) == "crimea"
+	expect.call(not t111_wd.is_empty() and t111_wd_ok.ok and t111_gone
+		and not t111_block.is_empty() and not t111_inplay and t111_steps == 1
+		and sev_hexes.size() == 2 and wrong_hex != ""
+		and t111_bad.errorCode == "link:campaign-arrival-sevastopol" and not t111_bad_logged
+		and t111_ok.ok and t111_on_map,
+		"111 师 1/5 撤出第三冬后 1/29 按 CRM Playbook p.16 落盘塞瓦斯托波尔城格并带减一阶标记；非城格按 link:campaign-arrival-sevastopol 拒绝且不改写状态")
 
 	# ---- review 修正：初设单位撤编后再次到达不得被静态 setupRefs 误跳过 ----
 	var gwd: Dictionary = Setup.open_merged("ttw-crimea", "september", 4321).value

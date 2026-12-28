@@ -720,6 +720,28 @@ def crm_arrivals(crm, lookup, pieces):
     return blocks
 
 
+def transfer_arrival_block(turn_dates, pieces, lookup, ref, side, date, raw_date, note, printed):
+    """合并规则造成的转隶到达块：原表记在他作，本作只记「何时抵达何处」。
+
+    channel 与 CRM 05/06 数据的塞瓦斯托波尔到达同为 `Sevastopol`，落点给印刷格 `at`（F 图），
+    结算时仍由玩家在塞瓦斯托波尔两格中选一格；`steps_lost` 记印刷表的减一阶。
+    """
+    if date not in turn_dates:
+        raise ValueError(f"转隶到达日期 {date} 不在回合日程：{ref}")
+    use_crm_ref(pieces, lookup, ref, side)
+    return {
+        "turn": turn_dates.index(date) + 1,
+        "phase": "reinforce",
+        "side": side,
+        "channel": "Sevastopol",
+        "date": date,
+        "raw_date": raw_date,
+        "entries": [{"ref": ref, "note": note, "steps_lost": 1}],
+        "source_db": "crimea",
+        "at": parse_hex(printed, f"转隶到达 {ref}", work="crimea"),
+    }
+
+
 def assemble(title, opening_id, map_id, start, end, turns, first_side, setup_order, turn_dates,
              units, air, markers, arrivals, pieces, pieces_obj, initial_control, objectives,
              weather, transfers, choices, notes, known_issues, extras, scenario_refs, first_weather_meta):
@@ -989,6 +1011,12 @@ def build_ttw_crimea_september():
     # Crimea 05 的 7 块 conditional 全为 4th Ukrainian arrival roll 流程，与 TTW 01 合用时按 §4.1 忽略
     ignored_conditional = crm["data"].get("conditional", [])
     arrivals = ttw_arrivals(ttw, pieces) + crm_arrivals(crm, lookup, pieces)
+    # CRM Playbook p.16：111 师 1944-01-05 从第三冬撤出（撤出条目在 TTW 01 OOA），
+    # 1944-01-29 抵达塞瓦斯托波尔并减一阶；CRM 05 数据没有这一块，只能在生成器里补。
+    arrivals.append(transfer_arrival_block(
+        tt_dates, pieces, lookup, "Ge 111 Inf Div", "axis", "1944-01-29", "29 Jan 1944",
+        "src: 16-4-3 Inf Div (111, -1 step), appears in Sevastopol. (Transfers from The Third Winter)",
+        "F10.04"))
     extras = ttw_extras(ttw)
     extras.update({
         "crimeaPools": crm_pools(crm, lookup, pieces),
@@ -1003,14 +1031,14 @@ def build_ttw_crimea_september():
     notes = [
         "Crimea §4.1：克里米亚地图置于 TTW 地图 D 下方；消除 4th Ukrainian 以南地图边缘效应。",
         "Crimea §4.1：两图间铁路移动用目的地图集运力；敖德萨盒停用；塞瓦斯托波尔轴占时为轴心补给源。",
-        "Crimea §4.1：73/111/336 师为 TTW 撤出单位，强制免费转隶克里米亚；73/336 的克里米亚到达见 transfers 与 CRM 05 到达表（-1 step）。",
+        "Crimea §4.1：73/111/336 师为 TTW 撤出单位，强制免费转隶克里米亚，三师均减一阶；到达日期按 CRM Playbook p.16：73 于 1943-12-08、336 于 1944-01-12、111 于 1944-01-29 抵达塞瓦斯托波尔（111 另在 TTW 01 OOA 1944-01-05 撤出）。",
         "Crimea §4.1：与 TTW 01 合用时忽略 CRM 05 的 4th Ukrainian Front arrival rolls 与 conditional（共 7 块），4th Ukrainian 按 TTW 01 OOA。",
         "Crimea §4.1：4-4-6 近卫坦克营(6) 在两游戏 1943-09-26 初设重复：本快照保留 TTW 版（D47.14），删除 CRM 05 版（F59.06）；二选一规则记入 combinedChoices。",
         "Crimea §4.1：胜利使用第三冬条件，另加苏军占领塞瓦斯托波尔两格（F10.04 / F11.05）+2 VP。",
         "Crimea §4.1：F 图单独掷天气，首回合 26 Sep 1943 为 Dry / Normal；与 TTW 天气分区独立。",
     ]
     known = [
-        "111 师在 TTW 01 OOA 1944-01-05 有撤出记录，但 CRM 05 数据没有独立到达块（仅 73 于 1943-12-08、336 于 1944-01-12 有到达）；保留原表并在 transfers 说明，不擅造条目。",
+        "111 师转隶按 CRM Playbook p.16 落 1944-01-29 抵达塞瓦斯托波尔（-1 step），撤出日 1944-01-05 只记在 TTW 01 OOA 撤出块与 transfers.withdrawalDate；三师的减一阶只写进到达条目 steps_lost 与 transfers.stepsLost，合并运行层尚无步损面状态，落盘不扣步。",
         "Crimea §4.1 的第 17 集团军区域限制、塞瓦斯托波尔撤运、Krim Luftflotte、5 个方面军 HQ/滨海方面军独立姿态与整编同步等由 rules/third_winter_crimea.gd 与后续回合驱动承接。",
         "CRM 05 的 1944-01-01 铁路端头前推与 4th Ukrainian 激活相关条件已由上一批 runtime/reinforcement 逻辑另行承接；本快照只存初始数据与到达表。",
     ]
@@ -1022,9 +1050,9 @@ def build_ttw_crimea_september():
          "movementCost": 0, "arrivalDate": "1944-01-12", "arrivalRef": "Ge 336 Inf Div",
          "stepsLost": 1, "note": "CRM 05 到达：14-3-3 Inf Div (336,-1 step) at Sevastopol"},
         {"division": "111", "fromGroup": "third-winter", "toGroup": "crimea", "mandatory": True,
-         "movementCost": 0, "arrivalDate": "1944-01-05", "arrivalRef": None,
-         "ttwWithdrawRef": "Ge 111 Inf Div",
-         "note": "TTW 01 OOA 1944-01-05 撤出；CRM 05 数据无独立到达条目，保留原表待后续裁决"},
+         "movementCost": 0, "arrivalDate": "1944-01-29", "arrivalRef": "Ge 111 Inf Div",
+         "stepsLost": 1, "withdrawalDate": "1944-01-05", "ttwWithdrawRef": "Ge 111 Inf Div",
+         "note": "CRM Playbook p.16：29 Jan 1944 16-4-3 Inf Div (111,-1 step), appears in Sevastopol. (Transfers from The Third Winter)；TTW 01 OOA 1944-01-05 撤出第三冬"},
     ]
     choices = [{
         "type": "duplicate-unit",

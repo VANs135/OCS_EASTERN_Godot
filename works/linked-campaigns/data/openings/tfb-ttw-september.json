@@ -28,7 +28,7 @@
       "air": 189,
       "markers": 265,
       "pieces": 2211,
-      "arrivalBlocks": 303
+      "arrivalBlocks": 301
     },
     "combinedChoices": [],
     "knownIssues": [
@@ -20998,7 +20998,7 @@
       "units": 1578,
       "air": 189,
       "markers": 265,
-      "arrivalBlocks": 303
+      "arrivalBlocks": 301
     },
     "ttwFortresses": [
       {
@@ -115522,103 +115522,6 @@
       "turn": 56,
       "phase": "reinforce",
       "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
-        {
-          "ref": "Sov IL.2 8th Air Army",
-          "note": "src: 6x IL.2；库内该机型为单条目，份数见 src",
-          "definition": "aircraft:id:2562",
-          "counterKind": "aircraft",
-          "status": "classified",
-          "operation": {
-            "kind": "arrival",
-            "channel": {
-              "kind": "airbase"
-            }
-          }
-        },
-        {
-          "ref": "Sov La.5 8th Air Army",
-          "note": "src: 2x La.5；库内该机型为单条目，份数见 src",
-          "definition": "aircraft:id:2558",
-          "counterKind": "aircraft",
-          "status": "classified",
-          "operation": {
-            "kind": "arrival",
-            "channel": {
-              "kind": "airbase"
-            }
-          }
-        },
-        {
-          "ref": "Sov Gd La.5 8th Air Army",
-          "note": "src: 1x La.5 Gd；库内该机型为单条目，份数见 src",
-          "definition": "aircraft:id:2559",
-          "counterKind": "aircraft",
-          "status": "classified",
-          "operation": {
-            "kind": "arrival",
-            "channel": {
-              "kind": "airbase"
-            }
-          }
-        },
-        {
-          "ref": "Sov Yak.7b 8th Air Army",
-          "note": "src: 3x Yak.7b；库内该机型为单条目，份数见 src",
-          "definition": "aircraft:id:2560",
-          "counterKind": "aircraft",
-          "status": "classified",
-          "operation": {
-            "kind": "arrival",
-            "channel": {
-              "kind": "airbase"
-            }
-          }
-        },
-        {
-          "ref": "Sov Yak.9 8th Air Army",
-          "note": "src: 1x Yak.9；库内该机型为单条目，份数见 src",
-          "definition": "aircraft:id:2561",
-          "counterKind": "aircraft",
-          "status": "classified",
-          "operation": {
-            "kind": "arrival",
-            "channel": {
-              "kind": "airbase"
-            }
-          }
-        }
-      ],
-      "source_db": "ttw"
-    },
-    {
-      "turn": 56,
-      "phase": "withdraw",
-      "side": "soviet",
-      "channel": "any airbase",
-      "date": "1944-04-01",
-      "raw_date": "Apr 1, 1944",
-      "entries": [
-        {
-          "ref": "8th Air Army HQ Marker",
-          "note": "src: 8th Air Army HQ Marker；库内该机型为单条目，份数见 src",
-          "status": "classified",
-          "counterKind": "air-army-hq",
-          "definition": "air-army-hq:id:4373",
-          "operation": {
-            "kind": "withdraw"
-          }
-        }
-      ],
-      "source_db": "ttw"
-    },
-    {
-      "turn": 56,
-      "phase": "reinforce",
-      "side": "soviet",
       "channel": "any front hq",
       "date": "1944-04-01",
       "raw_date": "Apr 1, 1944",
@@ -116287,6 +116190,66 @@
           "note": "src: (5)-1-1 AA Div (2, 15, 18, 76)",
           "definition": "land:id:2456",
           "counterKind": "land",
+          "status": "classified",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "8th Air Army HQ Marker",
+          "note": "src: 8th Air Army HQ Marker；库内该机型为单条目，份数见 src",
+          "status": "classified",
+          "counterKind": "air-army-hq",
+          "definition": "air-army-hq:id:4373",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "Sov IL.2 8th Air Army",
+          "note": "src: 6x IL.2；库内该机型为单条目，份数见 src",
+          "definition": "aircraft:id:2562",
+          "counterKind": "aircraft",
+          "status": "classified",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "Sov La.5 8th Air Army",
+          "note": "src: 2x La.5；库内该机型为单条目，份数见 src",
+          "definition": "aircraft:id:2558",
+          "counterKind": "aircraft",
+          "status": "classified",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "Sov Gd La.5 8th Air Army",
+          "note": "src: 1x La.5 Gd；库内该机型为单条目，份数见 src",
+          "definition": "aircraft:id:2559",
+          "counterKind": "aircraft",
+          "status": "classified",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "Sov Yak.7b 8th Air Army",
+          "note": "src: 3x Yak.7b；库内该机型为单条目，份数见 src",
+          "definition": "aircraft:id:2560",
+          "counterKind": "aircraft",
+          "status": "classified",
+          "operation": {
+            "kind": "withdraw"
+          }
+        },
+        {
+          "ref": "Sov Yak.9 8th Air Army",
+          "note": "src: 1x Yak.9；库内该机型为单条目，份数见 src",
+          "definition": "aircraft:id:2561",
+          "counterKind": "aircraft",
           "status": "classified",
           "operation": {
             "kind": "withdraw"
