@@ -13,6 +13,8 @@ const JanuaryCampaign := preload("res://works/linked-campaigns/runtime/january_c
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
+const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const Result := preload("res://scripts/core/result.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -25,6 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
+	_merged_campaign_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
 	_crimea_06_arrivals(crimea.value, expect)
@@ -421,6 +424,347 @@ static func _merged_ttw_crimea(state: Dictionary, expect: Callable) -> void:
 		and str(fw_stats.get("faction", "")) == "AXIS"
 		and not flak.is_empty() and str((flak_stats.get("back", {}) as Dictionary).get("A", "")) == "(2)",
 		"CRIMEA 快照飞机定义改为 aircraft 并补阵营/空战/轰炸/背面值，地面定义保留 back")
+
+
+static func _merged_campaign_cases(expect: Callable) -> void:
+	_merged_campaign_case("tfb-ttw", "september", {
+		"start": "1943-09-26", "next": "1943-09-29", "end": "1944-04-26", "turns": 63,
+		"units": 1578, "placed": 1492, "boxed": 86, "air": 189, "air_on_map": 3, "markers": 265,
+		"blocks1": 5, "entries1": 9, "soviet_blocks": 3, "soviet_entries": 6,
+		"axis_blocks": 2, "axis_entries": 3,
+		"all_blocks": 303, "all_entries": 969, "nonpiece_entries": 36,
+		"empty_channels": 0, "empty_notes": 0,
+		"box_ref": "Sov 4.Gd Cav Corps", "onmap_ref": "Sov 50 Rifle Div", "result": "two-games",
+	}, expect)
+	_merged_campaign_case("tfb-ttw", "january", {
+		"start": "1944-01-26", "next": "1944-01-29", "end": "1944-04-26", "turns": 27,
+		"units": 1609, "placed": 1534, "boxed": 75, "air": 196, "air_on_map": 4, "markers": 283,
+		"blocks1": 2, "entries1": 15, "soviet_blocks": 2, "soviet_entries": 15,
+		"axis_blocks": 0, "axis_entries": 0,
+		"all_blocks": 120, "all_entries": 437, "nonpiece_entries": 12,
+		"empty_channels": 0, "empty_notes": 1,
+		"box_ref": "Sov HQ 2nd Tank Army", "onmap_ref": "Sov 192 Rifle Div", "result": "two-games",
+	}, expect)
+	_merged_campaign_case("ttw-crimea", "september", {
+		"start": "1943-09-26", "next": "1943-09-29", "end": "1944-04-26", "turns": 63,
+		"units": 1012, "placed": 926, "boxed": 86, "air": 117, "air_on_map": 3, "markers": 179,
+		"blocks1": 3, "entries1": 4, "soviet_blocks": 1, "soviet_entries": 1,
+		"axis_blocks": 2, "axis_entries": 3,
+		"all_blocks": 174, "all_entries": 707, "nonpiece_entries": 0,
+		"empty_channels": 23, "empty_notes": 0,
+		"box_ref": "Sov 4.Gd Cav Corps", "onmap_ref": "Sov 6 Gd Tk Bde", "result": "third-winter-plus-sevastopol",
+	}, expect)
+	var jan_state := Setup.prepare("ttw-crimea", "january", 4321)
+	if jan_state.ok:
+		var rejected := MergedCampaign.build(jan_state.value)
+		expect.call(not rejected.ok and str(rejected.get("errorCode", "")) == "link:campaign-opening",
+			"1 月 06 联动不走正式合并快照回合机")
+	var gomel := Setup.open_merged("tfb-ttw", "gomel-kiev", 4321)
+	expect.call(not gomel.ok and str(gomel.get("errorCode", "")) == "link:campaign-opening",
+		"戈梅利–基辅独立剧本不冒充正式合并快照开局")
+	var missing_game := {"over": false, "activeSide": "soviet", "date": "1943-09-26", "arrivalLog": {},
+		"arrivalsByDate": {"1943-09-26": [{"date": "1943-09-26", "side": "soviet", "phase": "reinforce",
+			"channel": "any", "source_db": "tfb", "entries": [
+				{"unitId": "mc:u:missing", "ref": "Ghost Unit", "note": "x", "kind": "unit"}]}]},
+		"openingUnitDefinitions": {}}
+	var missing_queue := MergedCampaign.arrival_blocks(missing_game)
+	var missing_entry: Dictionary = (missing_queue[0] as Dictionary).entries[0] if missing_queue.size() == 1 else {}
+	expect.call(not missing_entry.is_empty() and bool(missing_entry.get("definitionMissing", false))
+		and str(missing_entry.get("kind", "")) == "unit",
+		"到达待办对带具体 ref/unitId 但缺定义的条目仍标 definitionMissing=true")
+
+
+static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dictionary, expect: Callable) -> void:
+	var opened := Setup.open_merged(map_id, opening_id, 4321)
+	expect.call(opened.ok, "合并回合机可装配 %s/%s" % [map_id, opening_id])
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var board: Dictionary = g.board
+	var groups: Array = ["tfb", "third-winter"] if map_id == "tfb-ttw" else ["third-winter", "crimea"]
+	var tail := "%s/%s" % [map_id, opening_id]
+	expect.call(str(g.campaignId) == tail and int(g.turn) == 1 and str(g.date) == str(spec.start)
+		and str(g.activeSide) == "soviet" and str(g.firstSide) == "soviet" and str(g.secondSide) == "axis"
+		and not bool(g.over) and not bool(g.terminalReached)
+		and (g.groups as Array) == groups and (g.turnDates as Array).size() == int(spec.turns)
+		and str((g.turnDates as Array)[-1]) == str(spec.end),
+		"%s 首回合从 %s 开始、苏方先手、地图组 %s 与 %d 回合日历齐全" % [tail, spec.start, str(groups), int(spec.turns)])
+	var boxed_seen := 0
+	var box_bad := 0
+	var rvgk_total := 0
+	var bad_hex := 0
+	for raw_box: Variant in g.rvgkBoxes:
+		rvgk_total += ((g.rvgkBoxes as Dictionary)[raw_box] as Array).size()
+	for raw: Variant in (g.units as Dictionary).values():
+		var unit: Dictionary = raw
+		var hex := str(unit.get("hex", ""))
+		if str(unit.get("status", "")) == "box":
+			boxed_seen += 1
+			if hex != "" or str(unit.get("rvgkBox", "")) not in ["RVGK-1", "RVGK-2"] \
+					or not (g.rvgkBoxes as Dictionary).has(str(unit.get("rvgkBox", ""))):
+				box_bad += 1
+		elif hex != "" and not (board.hexes as Dictionary).has(hex):
+			bad_hex += 1
+	for raw: Variant in (g.aircraft as Dictionary).values():
+		var plane: Dictionary = raw
+		if not (board.hexes as Dictionary).has(str(plane.get("hex", ""))):
+			bad_hex += 1
+	for raw: Variant in g.markers:
+		var marker: Dictionary = raw
+		if not (board.hexes as Dictionary).has(str(marker.get("hex", ""))):
+			bad_hex += 1
+	expect.call((g.units as Dictionary).size() == int(spec.units) and int(g.placedUnitCount) == int(spec.placed)
+		and int(g.boxedUnitCount) == int(spec.boxed) and int(g.unplacedUnitCount) == 0
+		and boxed_seen == int(spec.boxed) and rvgk_total == int(spec.boxed) and box_bad == 0
+		and int(g.unitMissingDefinitions) == 0 and bad_hex == 0,
+		"%s 装配 %d 地面单位（盘面 %d / RVGK 盒 %d / 未落位 0），盒内单位不落盘且定义无缺失" % [
+			tail, int(spec.units), int(spec.placed), int(spec.boxed)])
+	var pool_bad := 0
+	for raw: Variant in g.airPool:
+		var plane: Dictionary = raw
+		if str(plane.get("placement", "")) not in ["pool", "any_airbase"] or str(plane.get("hex", "")) != "":
+			pool_bad += 1
+	expect.call((g.aircraft as Dictionary).size() == int(spec.air_on_map)
+		and (g.airPool as Array).size() == int(spec.air) - int(spec.air_on_map)
+		and (g.aircraft as Dictionary).size() + (g.airPool as Array).size() == int(spec.air)
+		and pool_bad == 0 and (g.markers as Array).size() == int(spec.markers)
+		and (g.hexControl as Dictionary).size() == 211,
+		"%s 装配飞机 %d（落盘 %d / 池 %d）与标记 %d，初始控制 211 格" % [
+			tail, int(spec.air), int(spec.air_on_map), int(spec.air) - int(spec.air_on_map), int(spec.markers)])
+	expect.call(not (g.setupRefs as Dictionary).has(str(spec.box_ref))
+		and (g.setupRefs as Dictionary).has(str(spec.onmap_ref))
+		and not (g.rvgkBoxes as Dictionary).is_empty(),
+		"%s 初设已提供集合只含盘面单位（盒内 %s 不入集合、盘面 %s 入集合）" % [tail, spec.box_ref, spec.onmap_ref])
+	var expected_blocks1 := _merged_entry_count(g.arrivalsByDate.get(str(spec.start), []))
+	expect.call(int(g.turnArrivals.turn) == 1 and str(g.turnArrivals.date) == str(spec.start)
+		and (g.turnArrivals.blocks as Array).size() == int(spec.blocks1)
+		and int(g.turnArrivals.entries) == int(spec.entries1) and expected_blocks1 == int(spec.entries1),
+		"%s 首回合到达待办 %d 块 / %d 条" % [tail, int(spec.blocks1), int(spec.entries1)])
+	var pending := MergedCampaign.arrival_blocks(g)
+	var pending_entries := _merged_pending_entries(pending)
+	expect.call(pending.size() == int(spec.soviet_blocks) and pending_entries == int(spec.soviet_entries)
+		and _merged_pending_bad(pending, "soviet") == 0,
+		"%s 首回合苏方到达待办 %d 块 / %d 条，条目定义齐全且按行动方过滤" % [tail, int(spec.soviet_blocks), int(spec.soviet_entries)])
+	if not pending.is_empty():
+		var first_key := str((pending[0] as Dictionary).get("key", ""))
+		(g.arrivalLog as Dictionary)[first_key] = {"skipped": true}
+		expect.call(MergedCampaign.arrival_blocks(g).size() == pending.size() - 1,
+			"%s 已记 arrivalLog 的到达块从待办队列跳过" % tail)
+		(g.arrivalLog as Dictionary).erase(first_key)
+	var flip := MergedCampaign.end_player_turn(g)
+	expect.call(flip.ok and str(g.activeSide) == "axis" and int(g.turn) == 1 and str(g.date) == str(spec.start),
+		"%s 苏方结束后轮到轴心方且回合号/日期不变" % tail)
+	var axis_pending := MergedCampaign.arrival_blocks(g)
+	expect.call(axis_pending.size() == int(spec.axis_blocks) and _merged_pending_entries(axis_pending) == int(spec.axis_entries)
+		and _merged_pending_bad(axis_pending, "axis") == 0,
+		"%s 首回合轴心方到达待办 %d 块 / %d 条，条目定义齐全且按行动方过滤" % [tail, int(spec.axis_blocks), int(spec.axis_entries)])
+	var audit := _merged_arrival_audit(g)
+	expect.call(int(audit.blocks) == int(spec.all_blocks) and int(audit.entries) == int(spec.all_entries)
+		and int(audit.nonpiece) == int(spec.nonpiece_entries) and int(audit.empty_channels) == int(spec.empty_channels)
+		and int(audit.empty_notes) == int(spec.empty_notes) and int(audit.bad_text) == 0
+		and int(audit.bad_kind) == 0 and int(audit.bad_missing) == 0,
+		"%s 全回合到达块 %d / 条目 %d 无 <null>、空 kind 或非算子条目误报定义缺失（非算子 %d / 空 channel %d / 空 note %d）" % [
+			tail, int(spec.all_blocks), int(spec.all_entries), int(spec.nonpiece_entries),
+			int(spec.empty_channels), int(spec.empty_notes)])
+	if map_id == "tfb-ttw" and opening_id == "september":
+		var reach_cb := func(s: Dictionary, d: String) -> Dictionary:
+			return Setup.next_weather(s, d)
+		var reach_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+		var reach_guard := 0
+		while str(reach_g.date) != "1943-10-12" and reach_guard < 20:
+			var reach_step := MergedCampaign.end_player_turn(reach_g, reach_cb)
+			if not reach_step.ok:
+				break
+			reach_g = reach_step.value
+			reach_guard += 1
+		var points_ok := false
+		for raw_block: Variant in MergedCampaign.arrival_blocks(reach_g):
+			var block: Dictionary = raw_block
+			if str(block.get("key", "")) != "1943-10-12|soviet|2":
+				continue
+			for raw_entry: Variant in block.get("entries", []):
+				var entry: Dictionary = raw_entry
+				if str(entry.get("note", "")) == "src: 2 Truck Points":
+					points_ok = str(entry.get("ref", "")) == "" and str(entry.get("kind", "")) == "points" \
+						and not bool(entry.get("definitionMissing", true))
+		expect.call(points_ok,
+			"9 月联动推进到第 6 回合 1943-10-12，苏军到达待办 Truck Points 无 ref 条目 ref 空/kind=points/不误标定义缺失")
+	if map_id == "tfb-ttw" and opening_id == "january":
+		var jan_day: Dictionary = g.duplicate(false)
+		jan_day["date"] = "1944-04-05"
+		var equipment_ok := false
+		for raw_block: Variant in MergedCampaign.arrival_blocks(jan_day, "axis"):
+			for raw_entry: Variant in ((raw_block as Dictionary).get("entries", []) as Array):
+				var entry: Dictionary = raw_entry
+				if str(entry.get("kind", "")) == "equipment":
+					equipment_ok = str(entry.get("ref", "")) == "" and str(entry.get("note", "")) == "" \
+						and not bool(entry.get("definitionMissing", true))
+		expect.call(equipment_ok,
+			"1 月联动 1944-04-05 轴心 equipment 到达条目 ref/note 空值不输出 <null>、kind=counterKind 且不误标定义缺失")
+	if map_id == "ttw-crimea" and opening_id == "september":
+		var crm_day: Dictionary = g.duplicate(false)
+		crm_day["date"] = "1943-10-05"
+		var empty_channel_ok := false
+		for raw_block: Variant in MergedCampaign.arrival_blocks(crm_day, "soviet"):
+			var block: Dictionary = raw_block
+			if str(block.get("channel", "")) == "" and str(block.get("phase", "")) != "":
+				empty_channel_ok = true
+		expect.call(empty_channel_ok,
+			"克里米亚 9 月 1943-10-05 苏军到达块 channel 为 null 时输出空串而非 <null>")
+
+	var weather_cb := func(s: Dictionary, d: String) -> Dictionary:
+		return Setup.next_weather(s, d)
+	var wg: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	var reference := Setup.next_weather(wg, str(spec.next))
+	expect.call(reference.ok, "%s 第二回合双组天气参考推进可计算" % tail)
+	MergedCampaign.end_player_turn(wg)
+	var old_log_size := (wg.historyLog as Array).size()
+	var advanced := MergedCampaign.end_player_turn(wg, weather_cb)
+	expect.call(advanced.ok and int(wg.turn) == 1 and str(wg.date) == str(spec.start)
+		and (wg.historyLog as Array).size() == old_log_size,
+		"%s 完整回合推进返回新状态，不改写调用方旧回合字典/日志" % tail)
+	if advanced.ok and reference.ok:
+		var wnext: Dictionary = advanced.value
+		var weather_ok := true
+		for group: String in groups:
+			if not (wnext.weatherByGroup as Dictionary).has(group) or not wnext.weatherByGroup[group] is Dictionary:
+				weather_ok = false
+		var next_blocks: Array = wnext.arrivalsByDate.get(str(spec.next), []) if wnext.arrivalsByDate.has(str(spec.next)) else []
+		var wlog: Array = wnext.historyLog if wnext.get("historyLog") is Array else []
+		var last_log: Dictionary = wlog[-1] if not wlog.is_empty() and wlog[-1] is Dictionary else {}
+		expect.call(int(wnext.turn) == 2 and str(wnext.date) == str(spec.next) and str(wnext.activeSide) == "soviet"
+			and str(wnext.firstSide) == "soviet" and weather_ok
+			and wnext.weatherByGroup == reference.value.weatherByGroup
+			and wnext.weatherRolls == reference.value.weatherRolls
+			and str(wnext.turnArrivals.date) == str(spec.next)
+			and (wnext.turnArrivals.blocks as Array).size() == next_blocks.size()
+			and int(wnext.turnArrivals.entries) == _merged_entry_count(next_blocks)
+			and str(last_log.get("event", "")) == "turn-begin" and int(last_log.get("turn", 0)) == 2,
+			"%s 回合结束经天气回调进入 %s，双组天气/骰序与参考推进一致并刷新到达待办" % [tail, spec.next])
+	var mg: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	MergedCampaign.end_player_turn(mg)
+	var missing := MergedCampaign.end_player_turn(mg)
+	expect.call(not missing.ok and str(missing.get("errorCode", "")) == "link:campaign-weather-callback"
+		and int(mg.turn) == 1 and str(mg.date) == str(spec.start) and str(mg.activeSide) == "axis",
+		"%s 缺天气回调时拒绝进入下一回合，仍停在第 1 回合轴心方" % tail)
+	var bg: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	MergedCampaign.end_player_turn(bg)
+	var bad_cb := func(_s: Dictionary, _d: String) -> Dictionary:
+		return Result.failure("test:weather", "boom")
+	var bad := MergedCampaign.end_player_turn(bg, bad_cb)
+	expect.call(not bad.ok and str(bad.get("errorCode", "")) == "test:weather"
+		and int(bg.turn) == 1 and str(bg.date) == str(spec.start) and str(bg.activeSide) == "axis",
+		"%s 天气回调失败时不推进回合也不改写原状态" % tail)
+	var wg2: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	MergedCampaign.end_player_turn(wg2)
+	var wrong_cb := func(s: Dictionary, _d: String) -> Dictionary:
+		return Result.success({"campaignId": str(s.campaignId), "turn": 99, "date": "1900-01-01",
+			"weatherByGroup": s.weatherByGroup, "units": s.units, "hexControl": s.hexControl})
+	var wrong := MergedCampaign.end_player_turn(wg2, wrong_cb)
+	expect.call(not wrong.ok and str(wrong.get("errorCode", "")) == "link:campaign-weather"
+		and str(wg2.date) == str(spec.start) and str(wg2.activeSide) == "axis",
+		"%s 天气回调返回错日期/回合时按 link:campaign-weather 拒收" % tail)
+
+	var tg: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	var tt := int((tg.objectives as Dictionary).terminal.turn)
+	tg["turn"] = tt
+	tg["date"] = str((tg.turnDates as Array)[tt - 1])
+	tg["activeSide"] = str(tg.secondSide)
+	var called := [false]
+	var probe_cb := func(s: Dictionary, d: String) -> Dictionary:
+		called[0] = true
+		return Setup.next_weather(s, d)
+	var term := MergedCampaign.end_player_turn(tg, probe_cb)
+	var term_outcome: Dictionary = tg.outcome if tg.outcome is Dictionary else {}
+	expect.call(term.ok and bool(tg.over) and bool(tg.terminalReached)
+		and str(term_outcome.get("status", "")) == "pending-scoring" and int(term_outcome.get("turn", 0)) == tt
+		and str(term_outcome.get("result", "")) == str(spec.result) and not bool(called[0])
+		and str(tg.activeSide) == "soviet",
+		"%s 第 %d 回合收口标记终局待结算（%s），不再调用天气回调" % [tail, tt, spec.result])
+	var after_over := MergedCampaign.end_player_turn(tg, probe_cb)
+	expect.call(not after_over.ok and str(after_over.get("errorCode", "")) == "link:campaign-over",
+		"%s 终局后拒绝继续结束玩家回合" % tail)
+
+	var loop_g: Dictionary = Setup.open_merged(map_id, opening_id, 4321).value
+	var guard := 0
+	var expected_calls := int(spec.turns) * 2
+	var loop_ok := true
+	while not bool(loop_g.get("over", false)) and guard < expected_calls + 4:
+		var step := MergedCampaign.end_player_turn(loop_g, weather_cb)
+		if not step.ok:
+			loop_ok = false
+			break
+		loop_g = step.value
+		guard += 1
+	var loop_outcome: Dictionary = loop_g.outcome if loop_g.get("outcome") is Dictionary else {}
+	expect.call(loop_ok and guard == expected_calls and bool(loop_g.get("over", false))
+		and int(loop_g.turn) == int(spec.turns) and str(loop_g.date) == str(spec.end)
+		and str(loop_g.activeSide) == "soviet"
+		and str(loop_outcome.get("status", "")) == "pending-scoring"
+		and str(loop_outcome.get("result", "")) == str(spec.result),
+		"%s 确定性推进 %d 回合至 %s 终局（待结算）" % [tail, int(spec.turns), spec.end])
+
+
+static func _merged_entry_count(blocks: Variant) -> int:
+	var count := 0
+	if blocks is Array:
+		for raw: Variant in blocks:
+			if raw is Dictionary:
+				count += ((raw as Dictionary).get("entries", []) as Array).size()
+	return count
+
+
+static func _merged_pending_entries(pending: Array) -> int:
+	var count := 0
+	for raw: Variant in pending:
+		count += ((raw as Dictionary).get("entries", []) as Array).size()
+	return count
+
+
+static func _merged_pending_bad(pending: Array, side: String) -> int:
+	var bad := 0
+	for raw_block: Variant in pending:
+		var block: Dictionary = raw_block
+		if str(block.get("side", "")) != side:
+			bad += 1
+		for raw_entry: Variant in block.get("entries", []):
+			var entry: Dictionary = raw_entry
+			if bool(entry.get("definitionMissing", true)) or str(entry.get("kind", "")) == "":
+				bad += 1
+	return bad
+
+
+static func _merged_arrival_audit(g: Dictionary) -> Dictionary:
+	var audit := {"blocks": 0, "entries": 0, "nonpiece": 0, "bad_text": 0,
+		"bad_kind": 0, "bad_missing": 0, "empty_channels": 0, "empty_notes": 0}
+	for raw_date: Variant in (g.arrivalsByDate as Dictionary).keys():
+		var probe: Dictionary = g.duplicate(false)
+		probe["date"] = str(raw_date)
+		probe["over"] = false
+		for side in ["soviet", "axis"]:
+			for raw_block: Variant in MergedCampaign.arrival_blocks(probe, side):
+				var block: Dictionary = raw_block
+				audit.blocks = int(audit.blocks) + 1
+				if str(block.get("channel", "")) == "":
+					audit.empty_channels = int(audit.empty_channels) + 1
+				for field in ["phase", "channel", "sourceDb"]:
+					if str(block.get(field, "")).contains("<null>"):
+						audit.bad_text = int(audit.bad_text) + 1
+				for raw_entry: Variant in block.get("entries", []):
+					var entry: Dictionary = raw_entry
+					audit.entries = int(audit.entries) + 1
+					for field in ["ref", "unitId", "note", "kind"]:
+						if str(entry.get(field, "")).contains("<null>"):
+							audit.bad_text = int(audit.bad_text) + 1
+					if str(entry.get("kind", "")) == "":
+						audit.bad_kind = int(audit.bad_kind) + 1
+					if str(entry.get("note", "")) == "":
+						audit.empty_notes = int(audit.empty_notes) + 1
+					if str(entry.get("ref", "")) == "":
+						audit.nonpiece = int(audit.nonpiece) + 1
+						if bool(entry.get("definitionMissing", true)):
+							audit.bad_missing = int(audit.bad_missing) + 1
+	return audit
 
 
 static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:

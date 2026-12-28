@@ -15,6 +15,7 @@ const CrimeaCommand := preload("res://works/crimea/rules/command.gd")
 const CrimeaWeather := preload("res://works/crimea/rules/weather.gd")
 const CrimeaOpening := preload("res://works/linked-campaigns/data/crimea_opening.gd")
 const MergedOpening := preload("res://works/linked-campaigns/data/merged_opening.gd")
+const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const TfbLogistics := preload("res://works/tfb/rules/logistics.gd")
@@ -197,6 +198,14 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 			return next_weather(state, opening.start, opening.firstWeather)
 		return Result.success(state)
 	return Result.failure("link:opening-id", "找不到该联动日期的设置索引")
+
+
+## 正式合并初设的开局入口：prepare 后按 L3 合并回合机装配可推进状态。
+static func open_merged(map_id: String, opening_id: String, seed: int) -> Dictionary:
+	var prepared := prepare(map_id, opening_id, seed)
+	if not prepared.ok:
+		return prepared
+	return MergedCampaign.build(prepared.value)
 
 
 static func next_weather(state: Dictionary, date: String, prescribed: Dictionary = {}) -> Dictionary:
