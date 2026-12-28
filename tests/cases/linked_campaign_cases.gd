@@ -18,6 +18,7 @@ const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arriv
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
+const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 
@@ -37,6 +38,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_phase_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
+	_merged_save_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
 	_crimea_06_arrivals(crimea.value, expect)
@@ -1026,6 +1028,87 @@ static func _merged_arrival_audit(g: Dictionary) -> Dictionary:
 						if bool(entry.get("definitionMissing", true)):
 							audit.bad_missing = int(audit.bad_missing) + 1
 	return audit
+
+
+static func _merged_advance(game: Dictionary, steps: int) -> Dictionary:
+	var weather_cb := func(s: Dictionary, d: String) -> Dictionary:
+		return Setup.next_weather(s, d)
+	var cur: Dictionary = game
+	for i in steps:
+		var side := str(cur.get("actor", ""))
+		if side == "":
+			side = str(cur.get("phasing", "soviet"))
+		var r: Dictionary = MergedCampaign.end_phase(cur, side, weather_cb)
+		if not r.get("ok", false):
+			return cur
+		var st: Variant = (r.value as Dictionary).get("state", null)
+		cur = st if st is Dictionary else cur
+	return cur
+
+
+static func _merged_save_cases(expect: Callable) -> void:
+	var specs: Array = [["tfb-ttw", "september"], ["tfb-ttw", "january"], ["ttw-crimea", "september"]]
+	for raw: Variant in specs:
+		var spec: Array = raw
+		var map_id := str(spec[0])
+		var tail := "%s/%s" % [map_id, str(spec[1])]
+		var game: Dictionary = _merged_advance(Setup.open_merged(map_id, str(spec[1]), 4321).value, 5)
+		var text := MergedSave.to_text(game)
+		var snap: Dictionary = MergedSave.capture(game)
+		var snap_state: Dictionary = snap.get("state", {}) if snap.get("state") is Dictionary else {}
+		var base: Dictionary = Setup.open_merged(map_id, str(spec[1]), 4321).value
+		var restored := MergedSave.from_text(text, base)
+		var back: Dictionary = restored.value if restored.ok else {}
+		expect.call(restored.ok and not back.is_empty() and text.length() > 1048576
+			and snap_state.has("units") and not snap_state.has("board") and not snap_state.has("openingUnitDefinitions")
+			and type_string(typeof(back.get("turn", null))) == "int"
+			and MergedProjection.project(game) == MergedProjection.project(back)
+			and str(back.get("phase", "")) == str(game.get("phase", ""))
+			and str(back.get("date", "")) == str(game.get("date", ""))
+			and (back.get("units", {}) as Dictionary).size() == (game.get("units", {}) as Dictionary).size()
+			and (back.get("hexControl", {}) as Dictionary).size() == (game.get("hexControl", {}) as Dictionary).size(),
+			"%s 存档往返：整档状态存取（不含 board/算子定义表）、整数不被 JSON 化成浮点、投影逐字段等价" % tail)
+
+		var next_a := _merged_advance(game.duplicate(true), 2)
+		var next_b := _merged_advance(back, 2)
+		expect.call(str(next_a.get("phase", "")) == str(next_b.get("phase", ""))
+			and int(next_a.get("turn", 0)) == int(next_b.get("turn", 0))
+			and str(next_a.get("date", "")) == str(next_b.get("date", ""))
+			and MergedProjection.project(next_a) == MergedProjection.project(next_b),
+			"%s 存档续跑：载入后再推进两段阶段，回合/日期/阶段与投影与存档侧逐步一致" % tail)
+
+		var ver_snap: Dictionary = snap.duplicate(true)
+		ver_snap["version"] = 2
+		var ver_base: Dictionary = Setup.open_merged(map_id, str(spec[1]), 1).value
+		var ver_view_before := MergedProjection.project(ver_base)
+		var ver_bad: Dictionary = MergedSave.restore(ver_base, ver_snap)
+		expect.call(str(ver_bad.get("errorCode", "")) == "link:save-version"
+			and MergedProjection.project(ver_base) == ver_view_before,
+			"%s 版本不符的存档按 link:save-version 拒绝且不改写载入侧状态" % tail)
+
+		var fmt_bad: Dictionary = MergedSave.from_text("not-a-save", Setup.open_merged(map_id, str(spec[1]), 1).value)
+		var empty_snap: Dictionary = snap.duplicate(true)
+		empty_snap["state"] = {}
+		var empty_bad: Dictionary = MergedSave.restore(Setup.open_merged(map_id, str(spec[1]), 1).value, empty_snap)
+		expect.call(str(fmt_bad.get("errorCode", "")) == "link:save-format"
+			and str(empty_bad.get("errorCode", "")) == "link:save-format",
+			"%s 非法字面量与缺状态主体都按 link:save-format 拒绝" % tail)
+
+		var cut_snap: Dictionary = snap.duplicate(true)
+		(cut_snap["state"] as Dictionary).erase("cursor")
+		var cut_base: Dictionary = Setup.open_merged(map_id, str(spec[1]), 1).value
+		var cut_view_before := MergedProjection.project(cut_base)
+		var cut_bad: Dictionary = MergedSave.restore(cut_base, cut_snap)
+		expect.call(str(cut_bad.get("errorCode", "")) == "link:save-format"
+			and MergedProjection.project(cut_base) == cut_view_before,
+			"%s 缺状态键（删 cursor）的档按 link:save-format 拒绝且不改写载入侧，不让开局初值顶成 phase/游标混用的状态" % tail)
+
+		if map_id == "tfb-ttw":
+			var other := "january" if str(spec[1]) == "september" else "september"
+			var open_base: Dictionary = Setup.open_merged(map_id, str(spec[1]), 1).value
+			var open_bad: Dictionary = MergedSave.restore(open_base, MergedSave.capture(Setup.open_merged(map_id, other, 1).value))
+			expect.call(str(open_bad.get("errorCode", "")) == "link:save-opening",
+				"%s 把 %s 存档载入本开局按 link:save-opening 拒绝" % [tail, other])
 
 
 static func _merged_phase_cases(expect: Callable) -> void:
