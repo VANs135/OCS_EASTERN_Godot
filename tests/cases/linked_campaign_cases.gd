@@ -25,6 +25,7 @@ const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_mov
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
+const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -48,6 +49,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_movement_cases(expect)
 	_merged_overstack_cases(expect)
 	_merged_fuel_cases(expect)
+	_merged_hq_fuel_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2461,6 +2463,234 @@ static func _merged_fuel_cases(expect: Callable) -> void:
 		and (back.get("units", {}) as Dictionary).get(pick, {}).get("fueled") == true,
 		"合并供油：补给站点数与油戳随存档往返（%s 余 %dT）" % [dump_id,
 			int((back_dumps.get(dump_id, {}) as Dictionary).get("tokens", -1))])
+
+
+## §12.5c-B：司令部批量油（1 SP = 4T）与投送（独立单位、投送距离、本阶段同一 HQ 不许换格再投）。
+static func _merged_hq_fuel_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并司令部油：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var to_move := MergedMovement.complete_phase(g, "soviet")
+	expect.call(to_move.ok and str(g.cursor.get("phase", "")) == "movement",
+		"合并司令部油：增援阶段收口推进到移动阶段")
+	if not to_move.ok or str(g.cursor.get("phase", "")) != "movement":
+		return
+	var view := MergedMovement.state_view(g, "soviet")
+	# 挑一支印面有投送距离、本格又能拖到本方 SP 的苏军司令部。
+	var hq_total := 0
+	var buy_hq := ""
+	var buy_sources: Array = []
+	var hq_range := 0.0
+	for raw_unit: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_unit]
+		if str(unit.get("side", "")) != "soviet" or not unit.get("headquarters") is Dictionary:
+			continue
+		hq_total += 1
+		if buy_hq != "":
+			continue
+		var pend := MergedFuel.hq_buy_pending(g, view, "soviet", str(raw_unit))
+		if pend.ok and (pend.value.get("sources", []) as Array).size() > 0:
+			buy_hq = str(raw_unit)
+			buy_sources = pend.value.get("sources", [])
+			hq_range = float(pend.value.get("throwRange", 0.0))
+	expect.call(hq_total > 10 and buy_hq != "",
+		"合并司令部油：苏军 %d 支司令部按印面归一投送距离，其中一支本格可付油（range=%s，%d 站）"
+			% [hq_total, str(hq_range), buy_sources.size()])
+	if buy_hq == "":
+		return
+	var flag: Dictionary = (view.units as Dictionary)[buy_hq].get("headquarters", {})
+	expect.call(hq_range > 0.0 and str(flag.get("mobility", "")) != ""
+		and float(flag.get("throwRange", 0.0)) == hq_range,
+		"合并司令部油：视图 headquarters.throwRange/mobility 与买油清单同源（%s/%s）" % [
+			str(flag.get("throwRange", "")), str(flag.get("mobility", ""))])
+	var source_id := str((buy_sources[0] as Dictionary).get("id", ""))
+	var tokens_before := int((buy_sources[0] as Dictionary).get("tokens", 0))
+	var bought := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-headquarters", "headquartersId": buy_hq, "source": source_id})
+	var markers_now: Array = g.get("headquartersFuel", []) if g.get("headquartersFuel") is Array else []
+	expect.call(bought.ok and int(bought.value.get("tokens", 0)) == 4
+		and int((g.get("dumps", {}) as Dictionary).get(source_id, {}).get("tokens", -1)) == tokens_before - 4
+		and markers_now.size() == 1,
+		"合并司令部油：买批量油按 1 SP=4T 落账（%d→%d）并记一条司令部标记" % [tokens_before,
+			int((g.get("dumps", {}) as Dictionary).get(source_id, {}).get("tokens", -1))])
+	var again := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-headquarters", "headquartersId": buy_hq, "source": source_id})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "link:fuel-headquarters-active",
+		"合并司令部油：同一司令部本回合不能重复买（%s）" % str(again.get("errorCode", "ok")))
+
+	# 投送：先在真实盘面找「独立、需要油、在投送距离内」的件（判据全走 L1）。
+	view = MergedMovement.state_view(g, "soviet")
+	var env := MergedFuel.environment(g, view, "soviet")
+	var inside_id := ""
+	var outside_id := ""
+	var nonindep_id := ""
+	var tried := 0
+	for raw_unit: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_unit]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "":
+			continue
+		if not bool(unit.get("combat", false)):
+			continue
+		var mob := str(unit.get("mobility", ""))
+		if mob != "wheel" and mob != "track":
+			continue
+		if not Fuel.needs_fuel(unit, "soviet", view):
+			continue
+		if not Fuel.is_independent(unit):
+			if nonindep_id == "":
+				nonindep_id = str(raw_unit)
+			continue
+		if tried >= 40:
+			continue
+		tried += 1
+		var pend_unit := MergedFuel.hq_pending_with(env, g, view, "soviet", str(raw_unit))
+		if pend_unit.ok and (pend_unit.value.get("headquarters", []) as Array).size() > 0:
+			if inside_id == "":
+				inside_id = str(raw_unit)
+		elif outside_id == "":
+			outside_id = str(raw_unit)
+	expect.call(inside_id != "" and outside_id != "" and nonindep_id != "",
+		"合并司令部油：投送判据按独立单位/距离分流（范围内 %s、范围外 %s、非独立 %s）" % [
+			inside_id, outside_id, nonindep_id])
+	if inside_id == "":
+		return
+	var pending_in := MergedFuel.hq_pending(g, view, "soviet", inside_id)
+	var cand: Array = pending_in.value.get("headquarters", []) if pending_in.ok else []
+	expect.call(pending_in.ok and (cand as Array).size() > 0
+		and str((cand[0] as Dictionary).get("headquartersId", "")) == buy_hq,
+		"合并司令部油：投送待选列出买了批量油的司令部（%d 个）" % (cand as Array).size())
+
+	var delivered := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-headquarters-deliver", "unitId": inside_id, "headquartersId": buy_hq})
+	var after := MergedMovement.state_view(g, "soviet")
+	var fueled: Dictionary = (after.units as Dictionary).get(inside_id, {})
+	expect.call(delivered.ok and fueled.get("fueled") == true
+		and str(fueled.get("fueledPhase", "")) == "",
+		"合并司令部油：投送不再付费，单位标 fueled 且无阶段戳（12.5c-B 持续到清理阶段末）")
+	var dumps_after: Dictionary = g.get("dumps", {}) if g.get("dumps") is Dictionary else {}
+	expect.call(int((dumps_after.get(source_id, {}) as Dictionary).get("tokens", -1)) == tokens_before - 4,
+		"合并司令部油：投送本身不扣第二笔油（余 %dT）" % int(
+			(dumps_after.get(source_id, {}) as Dictionary).get("tokens", -1)))
+	var repeat := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-headquarters-deliver", "unitId": inside_id, "headquartersId": buy_hq})
+	expect.call(not repeat.ok and str(repeat.get("errorCode", "")) == "link:fuel-not-needed",
+		"合并司令部油：已投送单位不再重复投（%s）" % str(repeat.get("errorCode", "ok")))
+
+	# 12.5c(C) 的「同一 HQ 本阶段不能从另一格再投」：把投送格改成别格后必须回绝另一件。
+	var markers: Array = g.get("headquartersFuel", [])
+	var locked := false
+	if not markers.is_empty() and (markers[0] as Dictionary).get("used") is Dictionary:
+		var saved: Variant = (markers[0] as Dictionary).duplicate(true)
+		var used: Dictionary = (markers[0] as Dictionary).get("used", {}).duplicate(true)
+		used["hex"] = "A1.01"
+		(markers[0] as Dictionary)["used"] = used
+		if outside_id != "":
+			var blocked := MergedMovement.apply_action(g, "soviet",
+				{"type": "fuel-headquarters-deliver", "unitId": outside_id, "headquartersId": buy_hq})
+			locked = not blocked.ok
+		g["headquartersFuel"] = [saved]
+	expect.call(locked, "合并司令部油：同一 HQ 本阶段换格后不能再投（12.5c(C) 锁格）")
+
+	var non_deliver := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-headquarters-deliver", "unitId": nonindep_id, "headquartersId": buy_hq})
+	expect.call(str(non_deliver.get("errorCode", "")) == "link:fuel-independent",
+		"合并司令部油：非独立单位不能接受司令部投送（%s）" % str(non_deliver.get("errorCode", "ok")))
+	if outside_id != "":
+		var out_deliver := MergedMovement.apply_action(g, "soviet",
+			{"type": "fuel-headquarters-deliver", "unitId": outside_id, "headquartersId": buy_hq})
+		expect.call(str(out_deliver.get("errorCode", "")) == "link:fuel-headquarters-range",
+			"合并司令部油：投送范围外的单位回绝（%s）" % str(out_deliver.get("errorCode", "ok")))
+
+	# 名单标注：断油件同时给出「可拖取站数」与「可投送司令部数」。
+	var rows := MergedMovement.movable_units(g, "soviet")
+	var with_hq := 0
+	var unmarked := 0
+	for raw_row: Variant in rows:
+		var row: Dictionary = raw_row
+		if str(row.get("reason", "")) != "link:move-fuel":
+			continue
+		if not row.has("hqFuel"):
+			unmarked += 1
+		elif int(row.get("hqFuel", 0)) > 0:
+			with_hq += 1
+	expect.call(unmarked == 0 and with_hq > 0,
+		"合并司令部油：断油名单逐行标出可投送司令部数（%d 行有得投）" % with_hq)
+
+	# 司令部识别不能只认 `kind`：TFB/克里米亚的合并件只带 `combatCategory=="hq"`，
+	# 生成器已把印值搬进 `stats.dropRange/moveDropRange`，视图归一后必须进 §12.5c-B。
+	var tfb_on_board := 0
+	var tfb_sample := ""
+	var front_with_range := 0
+	for raw_tfb: Variant in (view.units as Dictionary).keys():
+		var tfb_unit: Dictionary = (view.units as Dictionary)[raw_tfb]
+		if str(tfb_unit.get("work", "")) != "tfb" or str(tfb_unit.get("side", "")) != "soviet":
+			continue
+		var tfb_stats: Dictionary = tfb_unit.get("stats", {}) \
+			if tfb_unit.get("stats") is Dictionary else {}
+		if str(tfb_stats.get("type", "")) == "Front":
+			if tfb_unit.get("headquarters") is Dictionary:
+				front_with_range += 1
+			continue
+		if not (tfb_unit.get("headquarters") is Dictionary):
+			continue
+		tfb_on_board += 1
+		if tfb_sample == "":
+			tfb_sample = str(raw_tfb)
+	expect.call(tfb_on_board > 10 and front_with_range == 0,
+		"合并司令部油：TFB 苏军 %d 支军/集团军级 HQ 带投送距离，方面军 HQ 不投（3.3a 指挥半径，%d 支越界）" % [
+			tfb_on_board, front_with_range])
+	if tfb_sample != "":
+		var tfb_pend := MergedFuel.hq_buy_pending(g, view, "soviet", tfb_sample)
+		expect.call(str(tfb_pend.get("errorCode", "")) != "link:fuel-headquarters",
+			"合并司令部油：TFB 司令部进 §12.5c-B（%s → %s）" % [tfb_sample,
+				str(tfb_pend.get("errorCode", "ok"))])
+	var crimea_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(crimea_open.ok, "合并司令部油：ttw-crimea/september 可开局")
+	if crimea_open.ok:
+		var crimea_g: Dictionary = crimea_open.value
+		var crimea_move := MergedMovement.complete_phase(crimea_g, "soviet")
+		var crimea_view := MergedMovement.state_view(crimea_g, "soviet")
+		var crimea_hq := 0
+		var crimea_sample := ""
+		for raw_crimea: Variant in (crimea_view.units as Dictionary).keys():
+			var crimea_unit: Dictionary = (crimea_view.units as Dictionary)[raw_crimea]
+			if str(crimea_unit.get("work", "")) != "crimea" or str(crimea_unit.get("side", "")) != "soviet":
+				continue
+			if not (crimea_unit.get("headquarters") is Dictionary):
+				continue
+			crimea_hq += 1
+			if crimea_sample == "":
+				crimea_sample = str(raw_crimea)
+		expect.call(crimea_move.ok and crimea_hq >= 4,
+			"合并司令部油：克里米亚来源 %d 支苏军司令部带印值（原先全被漏认）" % crimea_hq)
+		if crimea_sample != "":
+			var crimea_pend := MergedFuel.hq_buy_pending(crimea_g, crimea_view, "soviet", crimea_sample)
+			expect.call(str(crimea_pend.get("errorCode", "")) != "link:fuel-headquarters",
+				"合并司令部油：克里米亚司令部进 §12.5c-B（%s → %s）" % [crimea_sample,
+					str(crimea_pend.get("errorCode", "ok"))])
+
+	# 清理阶段末收回：批量油与本回合司令部标记都不能跨回合。
+	var steps := 0
+	while steps < 12 and str(g.cursor.get("phase", "")) != "cleanup":
+		var actor := MergedCampaign.phase_actor(g)
+		if actor == "":
+			break
+		var moved_on := MergedMovement.complete_phase(g, actor)
+		if not moved_on.ok:
+			break
+		steps += 1
+	var cleaned := Result.failure("link:action-actor", "无行动方")
+	var cleanup_actor := MergedCampaign.phase_actor(g)
+	if cleanup_actor != "":
+		cleaned = MergedMovement.complete_phase(g, cleanup_actor)
+	var after_clean := MergedMovement.state_view(g, "soviet")
+	var unit_after: Dictionary = (after_clean.units as Dictionary).get(inside_id, {})
+	expect.call(cleaned.ok and (g.get("headquartersFuel", []) as Array).is_empty()
+		and unit_after.get("fueled") != true,
+		"合并司令部油：清理阶段末收回批量油与司令部标记（%s 步，fueled=%s）" % [
+			str(steps), str(unit_after.get("fueled", false))])
 
 
 static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:

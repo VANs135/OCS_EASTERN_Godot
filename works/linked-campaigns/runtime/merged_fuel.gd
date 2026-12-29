@@ -1,24 +1,29 @@
 extends RefCounted
 
-## L3（联动层）：正式合并初设的共享动作链 —— §12.5c-C 单枚单位供油子链。
+## L3（联动层）：正式合并初设的共享动作链 —— §12.5c 供油子链（C 单枚 / B 司令部投送）。
 ##
-## 规则判定一律转交通规，本文件只做两件事：
+## 规则判定一律转交通规，本文件只做三件事：
 ##   1. 把「直接拖取」的距离判据装进 action context（§12.3a 轮式 5 MP 或相邻 / §12.3c
 ##      最后一格边不耗 MP / §12.3d 用正常天气取费、未抵消敌 ZOC 阻挡两端），
 ##      判由 `supply_network.gd::can_draw` 做，本层不复制；
 ##   2. 把 `actions/fuel_actions.gd::plan_fuel_unit` 的 patch 写回合并状态
-##      （`units[].fueled/fueledPhase`、`dumps[].tokens`、一条 `fuel` 日志）。
+##      （`units[].fueled/fueledPhase`、`dumps[].tokens`、一条 `fuel` 日志）；
+##   3. §12.5c-B：买「司令部批量油」1 SP（§12.1a：1 SP = 4T）记在 `game.headquartersFuel`，
+##      投送只查独立单位、投送距离与「本阶段同一 HQ 不能从另一格再投」，不再付油；
+##      清理阶段末由 `release_bulk_fuel` 收回。
 ##
 ## 状态视图由调用方（`merged_movement.gd`）给出，本文件只依赖 L1 + 同层数据装配，
 ## 避免与 `merged_movement.gd` 互相 preload。
 ##
 ## 尚未接线（按拒绝码显式挡住的相邻入口，本子链不猜规则）：
-##   12.5c-A 编队油 / 12.5c-B HQ 投送（`jansen_fuel.gd`，需编队标记与 HQ throw range 台账）、
-##   运输件/马车货舱付款（合并快照的运输件 `cargo` 未装配）、12.6 追溯补给（三快照无源表）。
+##   12.5c-A 编队油（合并快照缺编队油台账）、运输件/马车货舱付款（`cargo` 未装配）、
+##   12.6 追溯补给（三快照无源表）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Constants := preload("res://scripts/rules/series/constants.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
+const Hq := preload("res://scripts/rules/series/hq.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const SupplyBoard := preload("res://scripts/rules/series/supply_board.gd")
@@ -29,6 +34,12 @@ const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 
 const ACTIONS := ["fuel-unit", "fuel"]
+## §12.5c-B 的两个入口：先买司令部批量油，再向独立单位投送。
+const HQ_BUY := "fuel-headquarters"
+const HQ_DELIVER := "fuel-headquarters-deliver"
+const HQ_ACTIONS := [HQ_BUY, HQ_DELIVER]
+## 12.5c(B) 的买油台账：每条 `{side, id, used?}`，`used` 记「本阶段从哪格投过」。
+const HQ_MARKERS_KEY := "headquartersFuel"
 ## 12.5c-C 的单枚油「只在本阶段有效」，所以只在能动的三个阶段买。
 const FUEL_PHASES := [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION]
 ## 12.3a：直接拖取距离**一律按轮式 MP 计**（单位自身印的徒步/履带不参与计距）。
@@ -140,6 +151,332 @@ static func _phase_of(game: Dictionary, unit_id: String) -> String:
 	return str((units[unit_id] as Dictionary).get("fueledPhase", ""))
 
 
+# ---------- §12.5c-B：司令部批量油与投送 ----------
+
+## §12.5c-B 的买油价：`fuel.hqSp`（1 SP）× §12.1a 的 4T/SP。
+static func hq_tokens() -> int:
+	return int(Constants.value_of("fuel.hqSp")) * Supplies.SP_TOKENS
+
+
+## §12.5c(A–B)：批量油只能在移动/反应/进击段、非解冻、且无在结算战斗/轰炸时买；
+## 判据转交 `fuel.gd::bulk_window_open`，本层只提供合并回合机的事实（它就是玩家回合）。
+static func bulk_window(game: Dictionary, view: Dictionary, side: String) -> bool:
+	if bool(game.get("over", false)):
+		return false
+	var cursor: Dictionary = view.get("cursor", {}) if view.get("cursor") is Dictionary else {}
+	var targets: Variant = game.get("combatTargets", [])
+	return Fuel.bulk_window_open("playing", "player-turn", str(cursor.get("phasing", "")),
+		str(cursor.get("phase", "")), side, game.get("combat") != null, game.get("barrage") != null,
+		_ground_any(game), (targets as Array).size() if targets is Array else 0)
+
+
+## 三组天气各自独立：只要有一组处于解冻就算解冻（合并天气值域 dry/mud/freeze/ice，见 `_ground_weather`）。
+static func _ground_any(game: Dictionary) -> String:
+	var groups: Variant = game.get("groups", [])
+	if not groups is Array or (groups as Array).is_empty():
+		return DRAW_WEATHER
+	var first := ""
+	for raw_group: Variant in groups:
+		var value := _ground_weather(game, str(raw_group))
+		if value == "thaw":
+			return value
+		if first == "":
+			first = value
+	return first if first != "" else DRAW_WEATHER
+
+
+## §12.5c-B 买油待付款（只读）：这支司令部此刻能不能买、要付多少、有哪些可达来源。
+static func hq_buy_pending(game: Dictionary, view: Dictionary, side: String,
+		hq_id: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	if not bulk_window(game, view, side):
+		return Result.failure("link:fuel-window", "批量油只能在移动/反应/进击段、由行动方购买")
+	var units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	if not units.has(hq_id) or not units[hq_id] is Dictionary:
+		return Result.failure("link:action-unit", "合并盘面上没有该司令部：%s" % hq_id)
+	var hq: Dictionary = units[hq_id]
+	if str(hq.get("hex", "")) == "":
+		return Result.failure("link:action-unit", "该司令部不在盘面格上")
+	if str(hq.get("side", "")) != side or not Hq.can_throw(hq):
+		return Result.failure("link:fuel-headquarters", "请选择本方在盘面、非战略模式的司令部")
+	var flag: Variant = hq.get("headquarters")
+	if not flag is Dictionary:
+		return Result.failure("link:fuel-headquarters-range", "该司令部缺印面投送距离，不能投送")
+	if not _marker_of(_hq_markers(game), side, hq_id).is_empty():
+		return Result.failure("link:fuel-headquarters-active", "这支司令部本回合已买过批量油")
+	var amount := hq_tokens()
+	var env := environment(game, view, side)
+	var sources := FuelActions.payment_sources(
+		_source_context(env, view, side, str(hq.get("hex", ""))), hq, amount, "fuel")
+	return Result.success({"headquartersId": hq_id, "hex": str(hq.get("hex", "")),
+		"tokens": amount, "throwRange": float((flag as Dictionary).get("throwRange", 0.0)),
+		"sources": sources})
+
+
+## §12.5c-B 投送待选（只读）：本单位能否接受投送、哪些司令部此刻能投（已排除本阶段换格的锁）。
+static func hq_pending(game: Dictionary, view: Dictionary, side: String,
+		unit_id: String) -> Dictionary:
+	return hq_pending_with(environment(game, view, side), game, view, side, unit_id)
+
+
+static func hq_pending_with(env: Dictionary, game: Dictionary, view: Dictionary, side: String,
+		unit_id: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	if not units.has(unit_id) or not units[unit_id] is Dictionary:
+		return Result.failure("link:action-unit", "合并盘面上没有该算子：%s" % unit_id)
+	var unit: Dictionary = units[unit_id]
+	if str(unit.get("hex", "")) == "":
+		return Result.failure("link:action-unit", "该算子不在盘面格上")
+	if str(unit.get("side", "")) != side:
+		return Result.failure("link:action-unit", "只能给本方算子供油")
+	if not window_open(game, view, side):
+		return Result.failure("link:fuel-window", "供油只在移动/反应/进击阶段、由行动方执行")
+	if not Fuel.needs_fuel(unit, side, view):
+		return Result.failure("link:fuel-not-needed", "该算子此刻不需要再供油（§12.5a）")
+	if not Fuel.is_independent(unit):
+		return Result.failure("link:fuel-independent", "只有独立单位能接受司令部投送（§12.5c）")
+	var network: Variant = env.get("network")
+	var cursor: Dictionary = view.get("cursor", {}) if view.get("cursor") is Dictionary else {}
+	var rows: Array = []
+	for raw_marker: Variant in _hq_markers(game):
+		var marker: Dictionary = raw_marker
+		if str(marker.get("side", "")) != side:
+			continue
+		var hq_id := str(marker.get("id", ""))
+		if not units.has(hq_id) or not units[hq_id] is Dictionary:
+			continue
+		var hq: Dictionary = units[hq_id]
+		var hq_hex := str(hq.get("hex", ""))
+		if hq_hex == "":
+			continue
+		if Fuel.delivery_used_elsewhere(marker.get("used"), cursor, hq_hex):
+			continue
+		if not network.in_throw_range(hq_id, str(unit.get("hex", "")), unit):
+			continue
+		var flag: Variant = hq.get("headquarters")
+		var range_v := float((flag as Dictionary).get("throwRange", 0.0)) if flag is Dictionary else 0.0
+		rows.append({"headquartersId": hq_id, "hex": hq_hex, "throwRange": range_v})
+	return Result.success({"unitId": unit_id, "hex": str(unit.get("hex", "")), "tokens": 0,
+		"headquarters": rows})
+
+
+## 名单批量口径：`unit_id → 可投送的司令部数`（一次装好环境复用）。
+static func hq_source_counts(game: Dictionary, view: Dictionary, side: String,
+		unit_ids: Array) -> Dictionary:
+	var out := {}
+	if unit_ids.is_empty():
+		return out
+	var env := environment(game, view, side)
+	for raw_id: Variant in unit_ids:
+		var found := hq_pending_with(env, game, view, side, str(raw_id))
+		out[str(raw_id)] = (found.value.get("headquarters", []) as Array).size() if found.ok else 0
+	return out
+
+
+## 买 §12.5c-B 的司令部批量油：扣 4T、记 `headquartersFuel` 标记；投送阶段不再付费。
+static func apply_hq_buy(game: Dictionary, view: Dictionary, side: String,
+		action: Dictionary) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var actor := MergedCampaign.phase_actor(game)
+	if actor == "" or actor != side:
+		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
+	var hq_id := str(action.get("headquartersId", action.get("hq", action.get("unitId", ""))))
+	if hq_id == "":
+		return Result.failure("link:action-unit", "请选择要买批量油的司令部")
+	if not bulk_window(game, view, side):
+		return Result.failure("link:fuel-window", "批量油只能在移动/反应/进击段、由行动方购买")
+	var units_all: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	if not units_all.has(hq_id) or not units_all[hq_id] is Dictionary:
+		return Result.failure("link:action-unit", "合并盘面上没有该司令部：%s" % hq_id)
+	var hq: Dictionary = units_all[hq_id]
+	if str(hq.get("side", "")) != side or not Hq.can_throw(hq):
+		return Result.failure("link:fuel-headquarters", "请选择本方在盘面、非战略模式的司令部")
+	var hq_hex := str(hq.get("hex", ""))
+	if hq_hex == "":
+		return Result.failure("link:action-unit", "该司令部不在盘面格上")
+	var flag: Variant = hq.get("headquarters")
+	if not flag is Dictionary:
+		return Result.failure("link:fuel-headquarters-range", "该司令部缺印面投送距离，不能投送")
+	var markers := _hq_markers(game)
+	if not _marker_of(markers, side, hq_id).is_empty():
+		return Result.failure("link:fuel-headquarters-active", "这支司令部本回合已买过批量油")
+	var source := str(action.get("source", action.get("sourceId", action.get("dumpId", ""))))
+	if source == "":
+		var source_hex := str(action.get("sourceHex", ""))
+		if source_hex != "":
+			source = Supplies.dump_id(side, source_hex)
+	if source == "":
+		return Result.failure("link:fuel-source", "请选择要支取的补给站")
+	var dumps := _dumps_of(game)
+	if not dumps.has(source) or not dumps[source] is Dictionary:
+		return Result.failure("link:fuel-source", "该补给站不在台账里：%s" % source)
+	var dump: Dictionary = dumps[source]
+	if str(dump.get("side", "")) != side:
+		return Result.failure("link:fuel-source", "只能支取本方的补给站")
+	var amount := hq_tokens()
+	if int(dump.get("tokens", 0)) < amount:
+		return Result.failure("link:fuel-tokens", "该补给站只剩 %dT，买批量油要 %dT"
+			% [int(dump.get("tokens", 0)), amount])
+	var network: Variant = environment(game, view, side).get("network")
+	if not network.can_draw(hq_hex, str(dump.get("hex", "")), DRAW_MOBILITY):
+		return Result.failure("link:fuel-source-range", "所选油源不在司令部的抽取距离内")
+	var next: Dictionary = dump.duplicate(true)
+	next["tokens"] = int(dump.get("tokens", 0)) - amount
+	dumps[source] = next
+	game["dumps"] = dumps
+	markers.append({"side": side, "id": hq_id})
+	game[HQ_MARKERS_KEY] = markers
+	_log(game, "fuel-headquarters", {"side": side, "headquartersId": hq_id, "source": source,
+		"tokens": amount, "hex": hq_hex})
+	return Result.success({"headquartersId": hq_id, "hex": hq_hex, "source": source,
+		"tokens": amount, "state": game})
+
+
+## 投 §12.5c-B 的司令部批量油：独立单位、投送距离内、本阶段未被同一 HQ 从另一格投过；
+## 投送本身不再付油（4T 在买油时已付），只把单位标成 `fueled` 并锁 HQ 的投送格。
+static func apply_hq_deliver(game: Dictionary, view: Dictionary, side: String,
+		action: Dictionary) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var actor := MergedCampaign.phase_actor(game)
+	if actor == "" or actor != side:
+		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
+	var unit_id := str(action.get("unitId", action.get("unit_id", "")))
+	if unit_id == "":
+		return Result.failure("link:action-unit", "请选择要供油的算子")
+	var hq_id := str(action.get("headquartersId", action.get("hq", "")))
+	if hq_id == "":
+		return Result.failure("link:action-unit", "请选择投送批量油的司令部")
+	if not window_open(game, view, side):
+		return Result.failure("link:fuel-window", "供油只在移动/反应/进击阶段、由行动方执行")
+	var units_all: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	if not units_all.has(unit_id) or not units_all[unit_id] is Dictionary:
+		return Result.failure("link:action-unit", "合并盘面上没有该算子：%s" % unit_id)
+	var unit: Dictionary = units_all[unit_id]
+	if str(unit.get("hex", "")) == "":
+		return Result.failure("link:action-unit", "该算子不在盘面格上")
+	if str(unit.get("side", "")) != side:
+		return Result.failure("link:action-unit", "只能给本方算子供油")
+	if not Fuel.needs_fuel(unit, side, view):
+		return Result.failure("link:fuel-not-needed", "该算子此刻不需要再供油（§12.5a）")
+	if not Fuel.is_independent(unit):
+		return Result.failure("link:fuel-independent", "只有独立单位能接受司令部投送（§12.5c）")
+	var markers := _hq_markers(game)
+	var marker := _marker_of(markers, side, hq_id)
+	if marker.is_empty():
+		return Result.failure("link:fuel-headquarters-unfueled", "这支司令部还没有本回合的批量油标记")
+	if not units_all.has(hq_id) or not units_all[hq_id] is Dictionary:
+		return Result.failure("link:fuel-headquarters", "该司令部已不在盘面")
+	var hq: Dictionary = units_all[hq_id]
+	var hq_hex := str(hq.get("hex", ""))
+	if hq_hex == "":
+		return Result.failure("link:fuel-headquarters", "该司令部不在盘面格上")
+	var cursor: Dictionary = view.get("cursor", {}) if view.get("cursor") is Dictionary else {}
+	if Fuel.delivery_used_elsewhere(marker.get("used"), cursor, hq_hex):
+		return Result.failure("link:fuel-headquarters-phase", "这支司令部本阶段已从另一格投过油")
+	var network: Variant = environment(game, view, side).get("network")
+	if not network.in_throw_range(hq_id, str(unit.get("hex", "")), unit):
+		return Result.failure("link:fuel-headquarters-range", "该独立单位不在司令部投送距离内")
+	var used := {"turn": int(cursor.get("turn", view.get("turn", 0))),
+		"phasing": str(cursor.get("phasing", "")), "phase": str(cursor.get("phase", "")),
+		"hex": hq_hex}
+	var kept: Array = []
+	for raw_marker: Variant in markers:
+		var row: Dictionary = raw_marker
+		if str(row.get("side", "")) == side and str(row.get("id", "")) == hq_id:
+			var next: Dictionary = row.duplicate(true)
+			next["used"] = used
+			kept.append(next)
+		else:
+			kept.append(row)
+	game[HQ_MARKERS_KEY] = kept
+	var units_store: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	if units_store.has(unit_id) and units_store[unit_id] is Dictionary:
+		var target: Dictionary = units_store[unit_id]
+		target["fueled"] = true
+		target.erase("fueledPhase")
+	_log(game, "fuel-headquarters-deliver", {"side": side, "unitId": unit_id,
+		"headquartersId": hq_id, "hex": hq_hex, "used": used})
+	return Result.success({"unitId": unit_id, "headquartersId": hq_id, "tokens": 0,
+		"fueledPhase": _phase_of(game, unit_id), "state": game})
+
+
+## §12.5c(A–B)：批量油持续到本方清理阶段末。带阶段戳的单枚油由 `fuel.gd::has_phase_fuel`
+## 跨阶段自动失效，不清；这里只收回无戳的批量油与本期司令部标记。
+static func release_bulk_fuel(game: Dictionary, side: String) -> void:
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var released: Array = []
+	for raw_id: Variant in units.keys():
+		var row: Variant = units[raw_id]
+		if not row is Dictionary:
+			continue
+		var unit: Dictionary = row
+		if str(unit.get("side", "")) != side or unit.get("fueled") != true:
+			continue
+		if str(unit.get("fueledPhase", "")) != "":
+			continue
+		unit.erase("fueled")
+		released.append(str(raw_id))
+	var kept: Array = []
+	for raw_marker: Variant in _hq_markers(game):
+		var marker: Dictionary = raw_marker
+		if str(marker.get("side", "")) == side:
+			continue
+		kept.append(marker)
+	game[HQ_MARKERS_KEY] = kept
+	if not released.is_empty():
+		_log(game, "bulk-fuel-release", {"side": side, "units": released})
+
+
+static func _hq_markers(game: Dictionary) -> Array:
+	var rows: Variant = game.get(HQ_MARKERS_KEY, [])
+	if not rows is Array:
+		return []
+	var out: Array = []
+	for raw: Variant in rows:
+		if raw is Dictionary:
+			out.append((raw as Dictionary).duplicate(true))
+	return out
+
+
+static func _marker_of(markers: Array, side: String, hq_id: String) -> Dictionary:
+	for raw: Variant in markers:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		if str(row.get("side", "")) == side and str(row.get("id", "")) == hq_id:
+			return row
+	return {}
+
+
+## 付款枚举用的 action context：来源范围按「司令部所在格的直接拖取」判（§12.3a/§12.3c/§12.3d），
+## 与单枚供油共用同一张 `can_draw`，不复制距判据。
+static func _source_context(env: Dictionary, view: Dictionary, side: String,
+		origin_hex: String) -> Dictionary:
+	var network: Variant = env.get("network")
+	return {
+		"state": view,
+		"actor": side,
+		"canAct": func(unit: Dictionary) -> bool:
+			return bool(unit.get("combat", false)) and str(unit.get("hex", "")) != "",
+		"canUseSourceForUnit": func(_side: String, _unit_hex: String, source_hex: String,
+				_unit: Dictionary) -> bool:
+			return network.can_draw(origin_hex, source_hex, DRAW_MOBILITY),
+	}
+
+
+static func _dumps_of(game: Dictionary) -> Dictionary:
+	if game.get("dumps") is Dictionary:
+		return (game.get("dumps") as Dictionary).duplicate(true)
+	# 旧档/旧快照没有 dumps 键时按盘面标记重建，避免只写 upsert 项丢其余 SP。
+	var markers: Variant = game.get("markers", [])
+	return Supplies.dumps(markers if markers is Array else [])
+
+
 ## action context：距判据只给「单位格 ↔ 补给站格」这一对，付款枚举与 patch 归 L1。
 static func context(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
 	return context_with(environment(game, view, side), view, side)
@@ -214,10 +551,33 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		"controlled": controlled,
 		"enemyCombat": enemy_combat,
 		"unnegatedEnemyZoc": zoc,
-		"headquarters": [],
+		"headquarters": _headquarters(units, side),
 		"extenders": [],
 	})
 	return {"network": network, "hexes": hexes}
+
+
+## §13.1b / §12.5c-B：本方在盘面、非战略模式的司令部（形状同 `supply_network` 的 `_headquarters`）。
+## 投送距离由 `merged_movement.gd::unit_view` 按面归一进 `headquarters.throwRange`；缺印值的
+## 司令部不进场——宁缺不猜（合并快照里 4 个 HQ 没有 `dropRange`）。
+static func _headquarters(units: Dictionary, side: String) -> Array:
+	var rows: Array = []
+	for raw_id: Variant in units.keys():
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
+			continue
+		if not Hq.can_throw(unit):
+			continue
+		var flag: Variant = unit.get("headquarters")
+		if not flag is Dictionary:
+			continue
+		var range_v: Variant = (flag as Dictionary).get("throwRange")
+		if not (range_v is float or range_v is int):
+			continue
+		rows.append({"id": str(raw_id), "hex": str(unit.get("hex", "")),
+			"throwRange": float(range_v),
+			"mobility": str((flag as Dictionary).get("mobility", "wheel"))})
+	return rows
 
 
 ## 铁路事实：哪些格压在铁路上（§13.3c 的 detrainable 判据只认这个印面事实）、
@@ -277,12 +637,7 @@ static func _write_back(game: Dictionary, patch: Dictionary) -> void:
 		if patch.get("dumpUpserts") is Dictionary else {}
 	if dump_upserts.is_empty():
 		return
-	var dumps: Dictionary = (game.get("dumps", {}) as Dictionary).duplicate(true) \
-		if game.get("dumps") is Dictionary else {}
-	if game.get("dumps") is not Dictionary:
-		# 旧档/旧快照没有 dumps 键时不能只写 upsert 项，否则其余 SP 全丢账；按盘面标记重建。
-		var markers: Variant = game.get("markers", [])
-		dumps = Supplies.dumps(markers if markers is Array else [])
+	var dumps := _dumps_of(game)
 	for raw_dump: Variant in dump_upserts.keys():
 		var row: Variant = dump_upserts[raw_dump]
 		if row is Dictionary:

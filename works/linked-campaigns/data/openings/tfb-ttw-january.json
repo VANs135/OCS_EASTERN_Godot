@@ -35836,7 +35836,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35885,7 +35888,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35934,7 +35940,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -35983,7 +35992,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36032,7 +36044,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36081,7 +36096,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36130,7 +36148,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -36179,7 +36200,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36228,7 +36252,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -36277,7 +36304,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -36326,7 +36356,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -36375,7 +36408,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36424,7 +36460,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36473,7 +36512,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36522,7 +36564,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36571,7 +36616,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -36620,7 +36668,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36669,7 +36720,8 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq"
       }
     },
     {
@@ -36718,7 +36770,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36767,7 +36822,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -36816,7 +36874,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -36865,7 +36926,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 9,
+        "moveDropRange": 9
       }
     },
     {
@@ -36914,7 +36978,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 2,
+        "moveDropRange": 1
       }
     },
     {
@@ -40122,7 +40189,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 6,
+        "moveDropRange": 3
       }
     },
     {
@@ -40171,7 +40241,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 6,
+        "moveDropRange": 3
       }
     },
     {
@@ -56516,7 +56589,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -56565,7 +56641,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -56614,7 +56693,8 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq"
       }
     },
     {
@@ -56663,7 +56743,8 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq"
       }
     },
     {
@@ -56712,7 +56793,8 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq"
       }
     },
     {
@@ -56761,7 +56843,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -56810,7 +56895,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -56859,7 +56947,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -56908,7 +56999,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -56957,7 +57051,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 12,
+        "moveDropRange": 12
       }
     },
     {
@@ -57006,7 +57103,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57055,7 +57155,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57104,7 +57207,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57153,7 +57259,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 12,
+        "moveDropRange": 12
       }
     },
     {
@@ -57202,7 +57311,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57251,7 +57363,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57300,7 +57415,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57349,7 +57467,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57398,7 +57519,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57447,7 +57571,10 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 10
       }
     },
     {
@@ -57496,7 +57623,8 @@
         "air_group": null,
         "carry_sp": null,
         "capacity": null,
-        "sourceWork": "tfb"
+        "sourceWork": "tfb",
+        "kind": "hq"
       }
     },
     {
@@ -68658,7 +68786,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -68693,7 +68823,9 @@
           "kessel_supply",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 1
       }
     },
     {
@@ -68729,7 +68861,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -68765,7 +68899,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -68801,7 +68937,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -68837,7 +68975,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -68873,7 +69013,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -68909,7 +69051,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -68945,7 +69089,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -68981,7 +69127,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69017,7 +69165,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69088,7 +69238,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -69124,7 +69276,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69160,7 +69314,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69196,7 +69352,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69232,7 +69390,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69268,7 +69428,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69304,7 +69466,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69340,7 +69504,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69376,7 +69542,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69412,7 +69580,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69448,7 +69618,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69484,7 +69656,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -69520,7 +69694,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -69556,7 +69732,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -69592,7 +69770,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -69627,7 +69807,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 9,
+        "moveDropRange": 9
       }
     },
     {
@@ -69663,7 +69845,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 5
       }
     },
     {
@@ -71690,7 +71874,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -71726,7 +71912,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -71762,7 +71950,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -72835,7 +73025,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -72871,7 +73063,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -72907,7 +73101,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 2
       }
     },
     {
@@ -72943,7 +73139,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -72979,7 +73177,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 2
       }
     },
     {
@@ -73015,7 +73215,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -73051,7 +73253,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -73087,7 +73291,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -93281,7 +93487,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93317,7 +93525,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93354,7 +93564,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93390,7 +93602,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -93467,7 +93681,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93503,7 +93719,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93540,7 +93758,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93576,7 +93796,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -93653,7 +93875,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93689,7 +93913,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93726,7 +93952,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93763,7 +93991,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -93840,7 +94070,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93876,7 +94108,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93912,7 +94146,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93949,7 +94185,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -93985,7 +94223,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -94062,7 +94302,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94098,7 +94340,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94134,7 +94378,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94170,7 +94416,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94207,7 +94455,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94244,7 +94494,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -94280,7 +94532,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -94316,7 +94570,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94352,7 +94608,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94388,7 +94646,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -94425,7 +94685,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -94462,7 +94724,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {

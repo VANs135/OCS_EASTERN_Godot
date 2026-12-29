@@ -16881,7 +16881,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -16937,7 +16940,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 4
       }
     },
     {
@@ -16993,7 +16999,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -17038,7 +17047,8 @@
         "defensiveOnly": null,
         "hq_kind": null,
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq"
       }
     },
     {
@@ -19247,7 +19257,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 6,
+        "moveDropRange": 3
       }
     },
     {
@@ -19303,7 +19316,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 6,
+        "moveDropRange": 3
       }
     },
     {
@@ -21945,7 +21961,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -22001,7 +22020,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -22057,7 +22079,10 @@
         "defensiveOnly": null,
         "hq_kind": "army",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -22113,7 +22138,10 @@
         "defensiveOnly": null,
         "hq_kind": "front",
         "carry_sp": null,
-        "capacity": null
+        "capacity": null,
+        "kind": "hq",
+        "dropRange": null,
+        "moveDropRange": 7
       }
     },
     {
@@ -34725,7 +34753,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -34760,7 +34790,9 @@
           "kessel_supply",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 1
       }
     },
     {
@@ -34796,7 +34828,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -34832,7 +34866,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -34868,7 +34904,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -34904,7 +34942,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -34940,7 +34980,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -34976,7 +35018,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35012,7 +35056,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35048,7 +35094,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35084,7 +35132,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35155,7 +35205,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -35191,7 +35243,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35227,7 +35281,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35263,7 +35319,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35299,7 +35357,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35335,7 +35395,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35371,7 +35433,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35407,7 +35471,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35443,7 +35509,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35479,7 +35547,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35515,7 +35585,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35551,7 +35623,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -35587,7 +35661,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -35623,7 +35699,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 8,
+        "moveDropRange": 5
       }
     },
     {
@@ -35659,7 +35737,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 4,
+        "moveDropRange": 4
       }
     },
     {
@@ -35694,7 +35774,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 9,
+        "moveDropRange": 9
       }
     },
     {
@@ -35730,7 +35812,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 5
       }
     },
     {
@@ -37746,7 +37830,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -37782,7 +37868,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -37818,7 +37906,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -38923,7 +39013,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -38959,7 +39051,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -38995,7 +39089,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 2
       }
     },
     {
@@ -39031,7 +39127,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -39067,7 +39165,9 @@
           "rail_mobility",
           "rebuild",
           "supply_throw"
-        ]
+        ],
+        "dropRange": 2,
+        "moveDropRange": 2
       }
     },
     {
@@ -39103,7 +39203,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -39139,7 +39241,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -39175,7 +39279,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 6,
+        "moveDropRange": 4
       }
     },
     {
@@ -61896,7 +62002,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -61932,7 +62040,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -61968,7 +62078,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62005,7 +62117,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62041,7 +62155,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -62118,7 +62234,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62154,7 +62272,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62191,7 +62311,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62227,7 +62349,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -62304,7 +62428,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62340,7 +62466,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62377,7 +62505,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62414,7 +62544,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -62491,7 +62623,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62527,7 +62661,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62563,7 +62699,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62599,7 +62737,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62636,7 +62776,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62672,7 +62814,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -62749,7 +62893,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62785,7 +62931,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62821,7 +62969,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62857,7 +63007,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62894,7 +63046,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -62931,7 +63085,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -62967,7 +63123,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -63003,7 +63161,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -63039,7 +63199,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -63076,7 +63238,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -63112,7 +63276,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 12,
+        "moveDropRange": 8
       }
     },
     {
@@ -63149,7 +63315,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {
@@ -63186,7 +63354,9 @@
           "rebuild",
           "supply_throw",
           "supply_throw_big"
-        ]
+        ],
+        "dropRange": 10,
+        "moveDropRange": 7
       }
     },
     {

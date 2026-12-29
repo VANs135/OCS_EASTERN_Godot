@@ -18,7 +18,8 @@ extends RefCounted
 ##   `link:move-strategic`  战略模式（§5.8a 的入口 ZOC 之外还要 12.6e 的追溯补给落点，合并层补给网未建）；
 ##   `link:unit-mobility`   印面无机动类型（第三冬 4 个 combat 件、TFB/CRM 印刷白码缺色）；
 ##   `link:move-fuel`       机械/履带战斗单位未供油（§12.5）；供油动作走 `runtime/merged_fuel.gd`
-##                          （`fuel-unit`，§12.5c-C 单枚 1T 直接拖取），12.5c-A/B 的编队油与 HQ 投送未接。
+##                          （`fuel-unit` 单枚 1T 直接拖取；`fuel-headquarters` + `fuel-headquarters-deliver`
+##                          为 12.5c-B 司令部批量油与投送），12.5c-A 的编队油与 12.6 追溯网未接。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
@@ -160,7 +161,31 @@ static func unit_view(piece: Dictionary, definition: Dictionary = {},
 	unit["hex"] = str(unit.get("hex", ""))
 	unit["kind"] = str(unit.get("kind", "ground"))
 	unit["movementSupported"] = unit.get("movementSupported", true)
+	# §13.1b / §12.5c-B：司令部的投送距离是印刷值（战斗面 `dropRange`、移动面 `moveDropRange`）。
+	# 这里只把印面事实归一成通规形状 `headquarters.throwRange/mobility`，判定仍归 L1 `hq.gd`/`fuel.gd`。
+	# 司令部与该作印值同口径，不能只看 `kind`：合并件里第三冬写 `kind`，TFB/克里米亚只带 `combatCategory=="hq"`。
+	var is_hq := str(profile.get("kind", "")) == "hq" or str(profile.get("combatCategory", "")) == "hq"
+	if is_hq and str(profile.get("kind", "")) != "air-army-hq" and str(profile.get("kind", "")) != "luftflotte-hq":
+		var throw_v: Variant = _drop_range(profile, str(unit.get("mode", "combat")))
+		if throw_v != null:
+			var kessel := str(profile.get("hqKind", "")) == "kessel"
+			unit["headquarters"] = {"throwRange": float(throw_v),
+				"mobility": "leg" if kessel else "wheel", "kessel": kessel}
 	return unit
+
+
+## 印面投送距离按当前面取：移动面优先 `moveDropRange`，战斗面优先 `dropRange`；
+## 该面缺值时回落到另一面（只有一面有印值的司令部照样能投），两面都缺返回 null。
+static func _drop_range(profile: Dictionary, mode: String) -> Variant:
+	var combat_v: Variant = profile.get("dropRange")
+	var move_v: Variant = profile.get("moveDropRange")
+	var first: Variant = move_v if mode == "move" else combat_v
+	var second: Variant = combat_v if mode == "move" else move_v
+	if first is float or first is int:
+		return float(first)
+	if second is float or second is int:
+		return float(second)
+	return null
 
 
 ## 通规盘面状态视图（只读快照）：单位归一、`kind=playing`、游标原样、补给点/空军基地转通规形状。
@@ -193,6 +218,9 @@ static func state_view(game: Dictionary, side: String) -> Dictionary:
 		"groundMoves": (game.get("groundMoves", []) as Array).duplicate(true) \
 			if game.get("groundMoves") is Array else [],
 		"movementFreeFuel": bool(game.get("movementFreeFuel", false)),
+		# §12.5c-B：司令部批量油台账（`{side, id, used?}`），付款枚举与投送待选都读它。
+		"headquartersFuel": (game.get("headquartersFuel", []) as Array).duplicate(true) \
+			if game.get("headquartersFuel") is Array else [],
 	}
 	if game.get("groundActivity") is Dictionary:
 		view["groundActivity"] = (game.get("groundActivity") as Dictionary).duplicate(true)
@@ -394,6 +422,10 @@ static func complete_phase(game: Dictionary, side: String,
 					"re": float((raw as Dictionary).get("re", 0.0))})
 	var advanced := MergedCampaign.end_phase(game, side, next_weather)
 	if advanced.ok and advanced.value is Dictionary:
+		# §12.5c(A–B)：批量油（这里只有司令部批量油）持续到本方清理阶段末；行动方走完清理阶段
+		# 才收回标记，下一回合重新买。带阶段戳的单枚油由 `fuel.gd::has_phase_fuel` 自动失效。
+		if str(cursor.get("phase", "")) == Phase.CLEANUP:
+			MergedFuel.release_bulk_fuel(game, side)
 		if not overstack.is_empty():
 			_log(game, "overstack", {"side": side, "hexes": overstack.duplicate(true)})
 		(advanced.value as Dictionary)["overstack"] = overstack
@@ -411,6 +443,10 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 	if OVERSTACK_ACTIONS.has(kind):
 		return resolve_overstack(game, side, str(action.get("hex", "")),
 			action.get("unitIds", []) if action.get("unitIds") is Array else [])
+	if kind == MergedFuel.HQ_BUY:
+		return MergedFuel.apply_hq_buy(game, state_view(game, side), side, action)
+	if kind == MergedFuel.HQ_DELIVER:
+		return MergedFuel.apply_hq_deliver(game, state_view(game, side), side, action)
 	if FUEL_ACTIONS.has(kind):
 		return MergedFuel.apply(game, state_view(game, side), side, action)
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
@@ -440,8 +476,8 @@ static func resolve_overstack(game: Dictionary, side: String, hex: String,
 ## （合并盘面 1.7 万格，逐算子 BFS 会拖死界面），可达格由点选后的 `plan_movement` 现算。
 ## 名单同时把「在盘面、有 MP，但本层现有条件还不能动」的件按拒绝码列出来（`ready=false` + `reason`），
 ## 供共享 UI 直接显示断油/战略/缺机动色三张名单，不在界面层重复推断同一批判据：
-##   `link:move-fuel` 须先供油（§12.5，合并层尚无 SP/供油子系统）；`link:move-strategic` 战略模式待补给网；
-##   `link:unit-mobility` 印面缺机动类型（快照丢了 MA 底色且注入表也补不回）。
+##   `link:move-fuel` 须先供油（§12.5；`fuelSources` = 可拖取的补给站数、`hqFuel` = 可投送的司令部数）；
+##   `link:move-strategic` 战略模式待补给网；`link:unit-mobility` 印面缺机动类型（快照丢了 MA 底色且注入表也补不回）。
 static func movable_units(game: Dictionary, side: String) -> Array:
 	if bool(game.get("over", false)):
 		return []
@@ -483,10 +519,13 @@ static func movable_units(game: Dictionary, side: String) -> Array:
 			fuel_ids.append(str((raw_row as Dictionary).get("unitId", "")))
 	if not fuel_ids.is_empty():
 		var counts := MergedFuel.source_counts(game, view, side, fuel_ids)
+		# §12.5c-B：同一批断油件再标一次「本阶段能接受哪些司令部投送」。
+		var hq_counts := MergedFuel.hq_source_counts(game, view, side, fuel_ids)
 		for raw_row: Variant in rows:
 			if str((raw_row as Dictionary).get("reason", "")) == "link:move-fuel":
-				(raw_row as Dictionary)["fuelSources"] = int(counts.get(
-					str((raw_row as Dictionary).get("unitId", "")), 0))
+				var row_id := str((raw_row as Dictionary).get("unitId", ""))
+				(raw_row as Dictionary)["fuelSources"] = int(counts.get(row_id, 0))
+				(raw_row as Dictionary)["hqFuel"] = int(hq_counts.get(row_id, 0))
 	return rows
 
 

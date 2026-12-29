@@ -187,6 +187,28 @@ def ttw_catalog(pack):
     return defs, by_name
 
 
+def face_hq_range(face):
+    """印面投送范围：`hq_range` 的整数值或“8-0”形式的前半（作品层 `_hq_throw_range` 同口径）。"""
+    raw = str((face or {}).get("hq_range", "") or "").strip()
+    if raw.isdigit():
+        return int(raw)
+    if "-" in raw:
+        head = raw.split("-")[0].strip()
+        if head.isdigit():
+            return int(head)
+    return None
+
+
+def note_hq_range(face):
+    """移动面的投送范围只在 `note` 留成“背面 5-10”，取“背面”后的首数（TFB 作品层同口径）。"""
+    note = str((face or {}).get("note", "") or "")
+    mark = note.find("背面")
+    if mark < 0:
+        return None
+    head = note[mark + 2:].strip().split("-")[0].strip()
+    return int(head) if head.isdigit() else None
+
+
 def ttw_def_meta(def_id, defn, record=None):
     cs = defn.get("combatStats") or {}
     mv = defn.get("moveProfile") or {}
@@ -211,6 +233,13 @@ def ttw_def_meta(def_id, defn, record=None):
         "hqKind": defn.get("hqKind"),
         "abilities": defn.get("abilities", []),
     }
+    # §12.5c-B / §13.1b：司令部投送距离是印刷值，战斗面取 combatStats、移动面取 moveStats。
+    # 只给确有印值的件写这两个键，缺值留空让运行层判「无投送距离」，不给整库加 null 噪声。
+    drop_range = cs.get("dropRange")
+    move_drop_range = (defn.get("moveStats") or {}).get("dropRange")
+    if drop_range is not None or move_drop_range is not None:
+        stats["dropRange"] = drop_range
+        stats["moveDropRange"] = move_drop_range
     return stats, combat, re, defn.get("kind", "land")
 
 
@@ -418,6 +447,26 @@ def tfb_meta(counter):
         stats["bombingBack"] = parse_int_opt(back.get("bombing"))
     combat = (not air) and front.get("A") is not None
     re = 0.0 if air else parse_re(definition.get("RE"))
+    # §13.1b：司令部归一并补印面投送距离，口径与作品层 `works/tfb/runtime/match.gd::_hq_throw_range` 一致：
+    #   方面军（type=="Front"）的 `command_radius` 是 10 格指挥半径（3.3a），不是普通投送范围，故不给印值；
+    #   其余 HQ 战斗面取 `front.hq_range`、缺值回落 `command_radius`；移动面取 `back.hq_range`，
+    #   缺值再读 `back.note` 的“背面 N-…”首数，最后回落 `command_radius`。
+    if str(definition.get("combat_category", "")) == "hq":
+        stats["kind"] = "hq"
+        if str(definition.get("type", "")) != "Front":
+            radius = definition.get("command_radius")
+            fallback = int(radius) if isinstance(radius, (int, float)) and int(radius) > 0 else None
+            combat_range = face_hq_range(front)
+            if combat_range is None:
+                combat_range = fallback
+            move_range = face_hq_range(back)
+            if move_range is None:
+                move_range = note_hq_range(back)
+            if move_range is None:
+                move_range = fallback
+            if combat_range is not None or move_range is not None:
+                stats["dropRange"] = combat_range
+                stats["moveDropRange"] = move_range
     return stats, combat, re, "aircraft" if air else "unit"
 
 
@@ -620,6 +669,21 @@ def crm_meta(piece):
         stats["bombingBack"] = parse_int_opt(back.get("bombing"))
     combat = (not air) and front.get("A") is not None
     re = 0.0 if air else parse_re(profile.get("RE"))
+    # 司令部归一与投送印值，口径同作品层 `works/crimea/runtime/match.gd::_hq_throw_range`：
+    #   战斗面取 `front.hq_range`（形如“8-0”，取前半）、移动面取 `back.hq_range`，缺值回落 `command_radius`。
+    if str(stats.get("combatCategory") or "") == "hq":
+        stats["kind"] = "hq"
+        radius = profile.get("command_radius")
+        fallback = int(radius) if isinstance(radius, (int, float)) and int(radius) > 0 else None
+        combat_range = face_hq_range(front)
+        if combat_range is None:
+            combat_range = fallback
+        move_range = face_hq_range(back)
+        if move_range is None:
+            move_range = fallback
+        if combat_range is not None or move_range is not None:
+            stats["dropRange"] = combat_range
+            stats["moveDropRange"] = move_range
     return stats, combat, re, "aircraft" if air else "unit"
 
 
