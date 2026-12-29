@@ -19,6 +19,7 @@ const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victor
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
+const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
@@ -36,6 +37,7 @@ static func run(ctx: Dictionary) -> void:
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
 	_merged_board_cases(expect)
+	_merged_tec_cases(expect)
 	_merged_campaign_cases(expect)
 	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
@@ -488,6 +490,230 @@ static func _merged_board_step(tec: Dictionary, graph: Dictionary, key: String,
 	if key == "" or parts.size() != 2:
 		return null
 	return MergedBoard.step_cost(tec, graph, str(parts[0]), str(parts[1]), mobility, "dry")
+
+
+## 合并盘面取费（#199）：表由会话层注入（L3 不 preload 别作），按格印面归属换表，取费原语
+## 全走通规。这里钉四件事：注入与归一的行数、第三冬路线行反装（Road 泥地分档）、
+## 逐格归属（单源/`merge_weak_src` 弱方）、每作一条真实格边的手算值。
+static func _merged_tec_cases(expect: Callable) -> void:
+	var data: Dictionary = Setup.merged_tec_data()
+	var tables: Dictionary = MergedTec.charts(data)
+	var rows: Dictionary = tables.rows if tables.get("rows") is Dictionary else {}
+	expect.call((tables.issues as Array).is_empty() and rows.size() == 3
+		and (rows.get("tfb", {}) as Dictionary).size() == 12
+		and (rows.get("third-winter", {}) as Dictionary).size() == 14
+		and (rows.get("crimea", {}) as Dictionary).size() == 17,
+		"三作地形表经会话层注入并归一到通规图表：TFB 12 行 / 第三冬 14 行 / 克里米亚 17 行（fort 行不入表）")
+	expect.call(rows.has("crimea") and (rows["crimea"] as Dictionary).has("Dry Lake")
+		and not (rows["crimea"] as Dictionary).has("Sivash Fort"),
+		"克里米亚印刷表保留 `Dry Lake` 行、`Sivash Fort`（kind=fort）按附表略过")
+	var ttw_rows: Dictionary = rows.get("third-winter", {})
+	expect.call(ttw_rows.has("Road") and (ttw_rows["Road"].dry as Array) == [0.5, 0.5, 0.5]
+		and (ttw_rows["Road"].mud as Array) == [1.0, 2.0, 1.0]
+		and (ttw_rows["RR/Track"].dry as Array) == [1.0, 1.0, 1.0]
+		and (ttw_rows["RR/Track"].mud as Array) == [1.0, 4.0, 1.0],
+		"第三冬路线行反装：Road 干 [½,½,½] 泥 [1,2,1]、RR/Track 干 [1,1,1] 泥 [1,4,1]")
+	var empty := MergedTec.charts({})
+	expect.call((empty.issues as Array).size() == 3
+		and str(((empty.issues as Array)[0] as Dictionary).get("kind", "")) == "tec-table-missing",
+		"缺表时 `charts` 记三条 tec-table-missing，不填料")
+	var probe_board: Dictionary = {
+		"hexes": {
+			"A1.1": {"sources": [{"work": "tfb"}], "terrains_present": ["Open"]},
+			"A1.2": {"sources": [{"work": "tfb"}], "terrains_present": ["Open"]},
+		},
+		"edges": {"A1.1|A1.2": {"edge_key": "A1.1|A1.2", "hex_a": "A1.1", "hex_b": "A1.2",
+			"edge_terrain": "none"}},
+	}
+	# 先证明这条边本身可走（有表时是数字），再证明空表时同一对格返回 null——
+	# 否则「同格自边 + 空 edges」会让断言靠「这条边不存在」通过，缺表分支根本跑不到。
+	var probe_with_tables: Variant = MergedTec.step_cost(probe_board, tables, "A1.1", "A1.2", "leg", "dry")
+	expect.call((probe_with_tables is float or probe_with_tables is int)
+		and MergedTec.step_cost(probe_board, empty, "A1.1", "A1.2", "leg", "dry") == null,
+		"空表时单步取费按不可通行返回 null（同一边有表时取 %s，故 null 来自缺表门而非缺边）"
+			% str(probe_with_tables))
+	for map_id: String in ["tfb-ttw", "ttw-crimea"]:
+		var tail := map_id
+		var response := Map.load_map(tail)
+		if not response.ok:
+			expect.call(false, "%s 盘面可读（%s）" % [tail, str(response.error)])
+			continue
+		var board: Dictionary = response.value
+		expect.call((MergedTec.audit(board, tables) as Array).is_empty(),
+			"%s 盘面格名/路线行/河行在注入表里零缺口" % tail)
+		_merged_tec_ownership(board, tail, expect)
+		_merged_tec_edge_cases(board, tables, tail, expect)
+	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
+	var game: Dictionary = opened.value if opened.ok else {}
+	var injected: Dictionary = game.get("mergedTec", {})
+	expect.call(opened.ok and injected.has("third-winter") and injected.has("crimea")
+		and injected.has("tfb") and (injected.get("source", "") as String).length() > 0,
+		"合并开局把三作地形表带进运行层 `game[\"mergedTec\"]`")
+	expect.call((MergedSave.SKIP_KEYS as Array).size() == 3
+		and (MergedSave.SKIP_KEYS as Array).has("mergedTec"),
+		"存档跳过 `board`/`openingUnitDefinitions`/`mergedTec` 三项，载入时由 `prepare` 重新注入")
+
+
+## 逐格归属：单源格归该作；双源格按 `merge_weak_src` 弱方（TFB/TTW/Crimea 标签）。
+static func _merged_tec_ownership(board: Dictionary, tail: String, expect: Callable) -> void:
+	var hexes: Dictionary = board.get("hexes", {})
+	var bad := 0
+	var single := 0
+	var weak_seen := {}
+	var weak_bad := 0
+	for raw_hex: Variant in hexes.keys():
+		var cell: Dictionary = hexes[raw_hex]
+		var sources: Variant = cell.get("sources", [])
+		var works: Array = []
+		if sources is Array:
+			for raw: Variant in sources:
+				if raw is Dictionary:
+					var key := str((raw as Dictionary).get("work", ""))
+					if key != "" and not works.has(key):
+						works.append(key)
+		var weak: Variant = cell.get("merge_weak_src", [])
+		if weak is Array and not (weak as Array).is_empty():
+			for raw_label: Variant in weak:
+				weak_seen[str(raw_label)] = int(weak_seen.get(str(raw_label), 0)) + 1
+			var expected := "third-winter" if (weak as Array).has("TTW") else "crimea"
+			if MergedTec.work_of(cell) != expected:
+				weak_bad += 1
+		elif works.size() == 1:
+			single += 1
+			if MergedTec.work_of(cell) != str(works[0]):
+				bad += 1
+	expect.call(bad == 0 and single > 0,
+		"%s 单源格按印面归属取表：%d 格全部落到自己那一作" % [tail, single])
+	expect.call(weak_bad == 0,
+		"%s 双源格按 `merge_weak_src` 弱方取表：%s 全部命中" % [tail, str(weak_seen)])
+
+
+## 每作一条真实格边的手算值（表值全部来自注入包，断言只钉「按哪一行的哪一列」）。
+static func _merged_tec_edge_cases(board: Dictionary, tables: Dictionary, tail: String,
+		expect: Callable) -> void:
+	var hexes: Dictionary = board.get("hexes", {})
+	var edges: Dictionary = board.get("edges", {})
+	var ttw_track := ""
+	var ttw_mountain_road := ""
+	var ttw_minor := ""
+	var ttw_major := ""
+	var tfb_primary := ""
+	var tfb_minor := ""
+	var crm_road := ""
+	var crm_major := ""
+	var crm_blocked := ""
+	for raw_key: Variant in edges.keys():
+		var edge: Dictionary = edges[raw_key]
+		var a := str(edge.get("hex_a", ""))
+		var b := str(edge.get("hex_b", ""))
+		if b == "" or not hexes.has(a) or not hexes.has(b):
+			continue
+		var key := str(raw_key)
+		var river := str(edge.get("edge_terrain", "none"))
+		var subclass := str(edge.get("road_subclass", ""))
+		var bridged := bool(edge.get("bridge", false))
+		var names_b: Array = MergedTec.hex_names(hexes[b])
+		var names_a: Array = MergedTec.hex_names(hexes[a])
+		var open_open := names_b == ["Open"] and names_a == ["Open"]
+		match MergedTec.work_of(hexes[b]):
+			"third-winter":
+				if ttw_track == "" and river != "river" and subclass == "Track" \
+						and not bool(edge.get("rail_present", false)) and open_open:
+					ttw_track = key
+				if ttw_mountain_road == "" and river != "river" and subclass == "Secondary Road" \
+						and names_b.has("Mountain"):
+					ttw_mountain_road = key
+				if ttw_minor == "" and river == "river" and str(edge.get("river_class", "")) == "minor" \
+						and not bridged and open_open:
+					ttw_minor = key
+				if ttw_major == "" and river == "river" and str(edge.get("river_class", "")) == "major" \
+						and not bridged and names_b.has("Rough"):
+					ttw_major = key
+			"tfb":
+				if tfb_primary == "" and river != "river" and subclass == "Primary Road" and open_open:
+					tfb_primary = key
+				if tfb_minor == "" and river == "river" and str(edge.get("river_class", "")) == "minor" \
+						and not bridged and open_open:
+					tfb_minor = key
+			"crimea":
+				if crm_road == "" and river != "river" and subclass == "Secondary Road" and open_open:
+					crm_road = key
+				if crm_major == "" and river == "river" and str(edge.get("river_class", "")) == "major" \
+						and not bridged and names_b == ["Open"]:
+					crm_major = key
+				if crm_blocked == "" and names_b.has("Blocked") and river == "none":
+					crm_blocked = key
+	var ttw_track_cost: Variant = _merged_tec_step(board, tables, ttw_track, "leg", "dry")
+	expect.call(ttw_track != "" and ttw_track_cost == 1.0,
+		"%s 第三冬 Track 格边按 `RR/Track` 取 1.0，不按道路半价（%s → %s）"
+			% [tail, ttw_track, str(ttw_track_cost)])
+	var ttw_mountain_cost: Variant = _merged_tec_step(board, tables, ttw_mountain_road, "leg", "dry")
+	expect.call(ttw_mountain_road != "" and ttw_mountain_cost == 0.5,
+		"%s 第三冬沿路进 Mountain 格按路线替代 0.5（有路线即不按格内 all 拦；%s → %s）"
+			% [tail, ttw_mountain_road, str(ttw_mountain_cost)])
+	var ttw_minor_cost: Variant = _merged_tec_step(board, tables, ttw_minor, "leg", "dry")
+	var ttw_minor_bridged: Variant = _merged_tec_step(board, tables, ttw_minor, "leg", "dry",
+		{ttw_minor: {"bridge": true, "route": "road"}})
+	expect.call(ttw_minor != "" and ttw_minor_cost == 2.0 and ttw_minor_bridged == 0.5,
+		"%s 第三冬未开桥 minor 河段 1+1=2.0、overlay 架桥后按 Road 0.5（%s → %s/%s）"
+			% [tail, ttw_minor, str(ttw_minor_cost), str(ttw_minor_bridged)])
+	var ttw_major_freeze: Variant = _merged_tec_step(board, tables, ttw_major, "leg", "freeze")
+	var ttw_major_trace: Variant = MergedTec.trace_step_cost(board, tables, _merged_tec_from(ttw_major),
+		_merged_tec_to(ttw_major), "leg", "freeze")
+	expect.call(ttw_major != "" and ttw_major_freeze == 4.0 and ttw_major_trace == 4.0,
+		"%s 第三冬 major 河封冻步行 4.0：单步（干为 all）与 §17 追溯取常温/封冻较优者都得 4.0（%s → %s/%s）"
+			% [tail, ttw_major, str(ttw_major_freeze), str(ttw_major_trace)])
+	if tail == "ttw-crimea":
+		expect.call(tfb_primary == "" and tfb_minor == "",
+			"%s 克里米亚合并图无 TFB 归属格边，TFB 表不参与该盘取费" % tail)
+		var crm_road_dry: Variant = _merged_tec_step(board, tables, crm_road, "leg", "dry")
+		var crm_road_mud: Variant = _merged_tec_step(board, tables, crm_road, "leg", "mud")
+		var crm_road_mud_wheel: Variant = _merged_tec_step(board, tables, crm_road, "wheel", "mud")
+		expect.call(crm_road != "" and crm_road_dry == 0.5 and crm_road_mud == 1.0
+			and crm_road_mud_wheel == 2.0,
+			"%s 克里米亚 Road：干 ½、泥地步行 1、泥地轮式 2（%s → %s/%s/%s）"
+				% [tail, crm_road, str(crm_road_dry), str(crm_road_mud), str(crm_road_mud_wheel)])
+		var crm_major_leg: Variant = _merged_tec_step(board, tables, crm_major, "leg", "dry")
+		var crm_major_wheel: Variant = _merged_tec_step(board, tables, crm_major, "wheel", "dry")
+		expect.call(crm_major != "" and str(crm_major_leg) == "all" and crm_major_wheel == null,
+			"%s 克里米亚 major 河未开桥：步行 all、轮式不可通行（%s → %s/%s）"
+				% [tail, crm_major, str(crm_major_leg), str(crm_major_wheel)])
+		var crm_blocked_cost: Variant = _merged_tec_step(board, tables, crm_blocked, "leg", "dry")
+		expect.call(crm_blocked != "" and crm_blocked_cost == null,
+			"%s 克里米亚 `Blocked` 格无路线也不得进入（%s → %s）"
+				% [tail, crm_blocked, str(crm_blocked_cost)])
+	else:
+		var tfb_primary_cost: Variant = _merged_tec_step(board, tables, tfb_primary, "leg", "dry")
+		var tfb_primary_wheel: Variant = _merged_tec_step(board, tables, tfb_primary, "wheel", "dry")
+		var tfb_primary_wheel_ok: bool = tfb_primary_wheel is float \
+			and absf(float(tfb_primary_wheel) - 1.0 / 3.0) < 0.0001
+		expect.call(tfb_primary != "" and tfb_primary_cost == 0.5 and tfb_primary_wheel_ok,
+			"%s TFB Primary Road 干：步行 ½、轮式 ⅓（%s → %s/%s）"
+				% [tail, tfb_primary, str(tfb_primary_cost), str(tfb_primary_wheel)])
+		var tfb_minor_cost: Variant = _merged_tec_step(board, tables, tfb_minor, "leg", "freeze")
+		expect.call(tfb_minor != "" and tfb_minor_cost == 1.0,
+			"%s TFB minor 河封冻：`Minor River` 冻列步行 0 + `Open` 1 = 1.0（%s → %s）"
+				% [tail, tfb_minor, str(tfb_minor_cost)])
+		expect.call(crm_road == "" and crm_major == "" and crm_blocked == "",
+			"%s TFB 合并图无克里米亚归属格边，克里米亚表不参与该盘取费" % tail)
+
+
+static func _merged_tec_from(key: String) -> String:
+	var parts := key.split("|")
+	return str(parts[0]) if parts.size() == 2 else ""
+
+
+static func _merged_tec_to(key: String) -> String:
+	var parts := key.split("|")
+	return str(parts[1]) if parts.size() == 2 else ""
+
+
+static func _merged_tec_step(board: Dictionary, tables: Dictionary, key: String, mobility: String,
+		weather: String, overlay: Dictionary = {}) -> Variant:
+	if key == "":
+		return null
+	return MergedTec.step_cost(board, tables, _merged_tec_from(key), _merged_tec_to(key),
+		mobility, weather, overlay)
 
 
 static func _merged_unit(setup: Dictionary, source_db: String, ref: String) -> Dictionary:

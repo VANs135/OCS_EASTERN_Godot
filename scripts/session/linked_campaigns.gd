@@ -21,6 +21,7 @@ const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const TfbLogistics := preload("res://works/tfb/rules/logistics.gd")
 const TtwVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
+const TtwTerrain := preload("res://works/third-winter/rules/terrain_cost.gd")
 const OPENINGS := "res://works/linked-campaigns/data/openings.json"
 const SAVE_DIR := "user://saves/linked-campaigns"
 const SAVE_SUFFIX := ".sav"
@@ -191,6 +192,10 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 				if tfb_scoring.is_empty():
 					return Result.failure("link:scoring", "找不到 TFB 5.0 城市表（works/tfb/data/rules.json）")
 				setup.value["tfbScoring"] = tfb_scoring
+			var tec := merged_tec_data()
+			if tec.is_empty():
+				return Result.failure("link:tec", "找不到合并盘面取费要的三作地形表")
+			setup.value["mergedTec"] = tec
 			state["openingData"] = setup.value
 			if map_id == "ttw-crimea":
 				state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
@@ -338,6 +343,30 @@ static func tfb_scoring_data() -> Dictionary:
 		return {}
 	return {"cities": ((data as Dictionary).cities as Array).duplicate(true),
 		"source": "TFB 规则书 §5.0 Campaign Game Victory Conditions（works/tfb/data/rules.json）"}
+
+
+## 合并盘面取费要的三作地形表：TFB 的印刷 `rows`（字典）、克里米亚的印刷 `rows`（数组）、
+## 第三冬的 `TEC` 常量。三份表都留在各自作品目录里由本层（X）读取转交——联动层不得
+## preload 别的作品（`tools/check-scenarios.ps1` R8），L3 只把方言归一成通规形状再算。
+static func merged_tec_data() -> Dictionary:
+	var tfb := JsonFile.read("res://works/tfb/data/movement-tec.json")
+	if not tfb.ok:
+		return {}
+	var tfb_doc: Variant = tfb.value.document
+	if not tfb_doc is Dictionary or not (tfb_doc as Dictionary).get("rows") is Dictionary:
+		return {}
+	var crimea := JsonFile.read("res://works/crimea/data/map/tec_crimea.json")
+	if not crimea.ok:
+		return {}
+	var crimea_doc: Variant = crimea.value.document
+	if not crimea_doc is Dictionary or not (crimea_doc as Dictionary).get("rows") is Array:
+		return {}
+	return {
+		"tfb": ((tfb_doc as Dictionary).rows as Dictionary).duplicate(true),
+		"crimea": ((crimea_doc as Dictionary).rows as Array).duplicate(true),
+		"third-winter": TtwTerrain.TEC.duplicate(true),
+		"source": "TFB TEC（works/tfb/data/movement-tec.json）· 克里米亚 TEC（works/crimea/data/map/tec_crimea.json）· 第三冬 TEC（works/third-winter/rules/terrain_cost.gd）",
+	}
 
 
 static func next_weather(state: Dictionary, date: String, prescribed: Dictionary = {}) -> Dictionary:
