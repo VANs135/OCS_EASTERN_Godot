@@ -44,6 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
 	_merged_movement_cases(expect)
+	_merged_overstack_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2068,6 +2069,142 @@ static func _merged_movement_cases(expect: Callable) -> void:
 			mini_logged = true
 	expect.call(accepted.ok and mini_over_count == 1 and mini_logged,
 		"合并移动：推进成功后同一盘面才落超堆叠日志（%d 格）" % mini_over_count)
+
+
+static func _merged_overstack_cases(expect: Callable) -> void:
+	# §4.8a 超堆叠消灭窗：清单口径、选择校验、落盘（盘面/死堆/日志）与拒绝码。
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并超堆叠：九月合并开局可装配")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var pending := MergedMovement.overstack_pending(g, "soviet")
+	expect.call((pending as Array).size() == 3, "合并超堆叠：初设三格待裁决（%d 格）" % (pending as Array).size())
+	var village: Dictionary = {}
+	var second: Dictionary = {}
+	for raw: Variant in pending:
+		var row: Dictionary = raw
+		if str(row.get("hex", "")) == "M95.128":
+			village = row
+		elif second.is_empty():
+			second = row
+	expect.call(not village.is_empty() and float(village.get("limit", 0.0)) == 10.0
+		and float(village.get("re", 0.0)) > 10.0,
+		"合并超堆叠：M95.128 按通规上限 10 RE 报出（当前 %s RE）" % str(village.get("re", 0.0)))
+	var candidates: Array = village.get("units", []) as Array
+	var scene: Dictionary = (MergedMovement.state_view(g, "soviet").units as Dictionary)
+	var ordered := true
+	var all_match := true
+	var re_sum := 0.0
+	var prior := 1e9
+	for raw_unit: Variant in candidates:
+		var unit: Dictionary = raw_unit
+		if float(unit.get("re", 0.0)) > prior:
+			ordered = false
+		prior = float(unit.get("re", 0.0))
+		re_sum += float(unit.get("re", 0.0))
+		var shown: Dictionary = scene.get(str(unit.get("id", "")), {})
+		if str(shown.get("side", "")) != "soviet" or not bool(shown.get("combat", false)) \
+				or str(shown.get("hex", "")) != "M95.128":
+			all_match = false
+	expect.call((candidates as Array).size() >= 2 and ordered and all_match
+		and absf(re_sum - float(village.get("re", 0.0))) < 0.01,
+		"合并超堆叠：候选只列该格本方战斗单位、按 RE 降序且合计等于该格 RE（%d 枚 / %s RE）" % [
+			(candidates as Array).size(), str(re_sum)])
+
+	var wrong_hex := MergedMovement.resolve_overstack(g, "soviet", "M121.29",
+		[str((candidates[0] as Dictionary).get("id", ""))])
+	expect.call(not wrong_hex.ok and str(wrong_hex.get("errorCode", "")) == "link:overstack-hex",
+		"合并超堆叠：不在待裁决清单的格按 link:overstack-hex 拒")
+	var empty_pick := MergedMovement.resolve_overstack(g, "soviet", "M95.128", [])
+	expect.call(not empty_pick.ok and str(empty_pick.get("errorCode", "")) == "link:overstack-choice",
+		"合并超堆叠：空选择按 link:overstack-choice 拒")
+	var small_id := ""
+	for raw_unit: Variant in candidates:
+		if float((raw_unit as Dictionary).get("re", 0.0)) <= 2.0:
+			small_id = str((raw_unit as Dictionary).get("id", ""))
+			break
+	var dead_before := (g.deadPile as Array).size()
+	var logs_before := (g.historyLog as Array).size()
+	var too_few := MergedMovement.resolve_overstack(g, "soviet", "M95.128",
+		[small_id] if small_id != "" else [])
+	expect.call(small_id != "" and not too_few.ok
+		and str(too_few.get("errorCode", "")) == "link:overstack-choice"
+		and (g.deadPile as Array).size() == dead_before
+		and (g.historyLog as Array).size() == logs_before,
+		"合并超堆叠：选择不足以回到上限内即拒，且盘面/死堆/日志均不动")
+
+	# 异侧守卫（`merged_overstack.gd` 的 side 检查）：该格实测没有轴心件，靠「一枚苏军件摘不掉」
+	# 兜底也能得到同一个拒绝码，等于这条守卫没被测过；这里把一枚盘面轴心战斗件临时放进该格再试，
+	# 用完立即还原 hex，避免污染后续断言。
+	var axis_id := ""
+	var axis_hex := ""
+	var axis_piece: Dictionary = {}
+	for raw_id4: Variant in (g.units as Dictionary).keys():
+		var piece4: Dictionary = (g.units as Dictionary)[raw_id4]
+		if str(piece4.get("side", "")) != "axis" or not bool(piece4.get("combat", false)):
+			continue
+		if str(piece4.get("hex", "")) == "" or str(piece4.get("status", "")) != "on-map":
+			continue
+		axis_id = str(raw_id4)
+		axis_hex = str(piece4.get("hex", ""))
+		axis_piece = piece4
+		break
+	expect.call(axis_id != "", "合并超堆叠：盘面存在可用的轴心战斗件（异侧守卫用例前提，%s）" % axis_id)
+	var foreign_code := ""
+	var foreign_message := ""
+	var foreign_kept := false
+	if axis_id != "":
+		var dead_guard := (g.deadPile as Array).size()
+		var logs_guard := (g.historyLog as Array).size()
+		axis_piece["hex"] = "M95.128"
+		var foreign := MergedMovement.resolve_overstack(g, "soviet", "M95.128", [axis_id])
+		foreign_code = str(foreign.get("errorCode", ""))
+		foreign_message = str(foreign.get("errorMessage", ""))
+		foreign_kept = str(axis_piece.get("status", "")) == "on-map" \
+			and str(axis_piece.get("hex", "")) == "M95.128" \
+			and (g.deadPile as Array).size() == dead_guard \
+			and (g.historyLog as Array).size() == logs_guard
+		axis_piece["hex"] = axis_hex
+	expect.call(foreign_code == "link:overstack-choice"
+		and foreign_message.contains("只能消灭本方算子") and foreign_kept,
+		"合并超堆叠：异侧件按「只能消灭本方算子」拒且盘面/死堆/日志不动（code=%s）" % foreign_code)
+
+	var pick_ids: Array = []
+	var remaining := float(village.get("re", 0.0))
+	for raw_unit: Variant in candidates:
+		if remaining <= 10.0:
+			break
+		pick_ids.append(str((raw_unit as Dictionary).get("id", "")))
+		remaining -= float((raw_unit as Dictionary).get("re", 0.0))
+	var solved := MergedMovement.resolve_overstack(g, "soviet", "M95.128", pick_ids)
+	var all_dead: bool = solved.ok
+	var dead_ok := (g.deadPile as Array).size() == dead_before + pick_ids.size()
+	for raw_id5: Variant in pick_ids:
+		var piece5: Dictionary = (g.units as Dictionary).get(str(raw_id5), {})
+		if str(piece5.get("status", "")) != "dead" or str(piece5.get("hex", "")) != "":
+			all_dead = false
+	var logged := false
+	for raw_entry: Variant in (g.historyLog as Array):
+		if str((raw_entry as Dictionary).get("event", "")) == "overstack-eliminate":
+			logged = str(((raw_entry as Dictionary).get("data", {}) as Dictionary).get("hex", "")) == "M95.128"
+	expect.call(solved.ok and all_dead and dead_ok and logged,
+		"合并超堆叠：消灭到 10 RE 内落盘（盘面 %d 枚转 dead、死堆同数、日志记 overstack-eliminate）" % pick_ids.size())
+	var after := MergedMovement.overstack_pending(g, "soviet")
+	var still_listed := false
+	for raw: Variant in after:
+		if str((raw as Dictionary).get("hex", "")) == "M95.128":
+			still_listed = true
+	expect.call((after as Array).size() == 2 and not still_listed,
+		"合并超堆叠：裁决后该格退出清单，余下 %d 格仍待裁" % (after as Array).size())
+
+	var routed := MergedMovement.apply_action(g, "soviet",
+		{"type": "resolve-overstack", "hex": str(second.get("hex", "")),
+			"unitIds": [str((((second.get("units", []) as Array)[0]) as Dictionary).get("id", ""))]})
+	var routed_over: bool = not routed.ok and str(routed.get("errorCode", "")) == "link:overstack-choice"
+	expect.call(routed.ok or routed_over,
+		"合并超堆叠：动作入口把 resolve-overstack 转给同一校验（ok=%s code=%s）" % [
+			str(routed.ok), str(routed.get("errorCode", ""))])
 
 
 static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:

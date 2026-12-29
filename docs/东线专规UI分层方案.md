@@ -1059,3 +1059,14 @@ UiView.modules.<module_id>:
   - 验证：定向 `linked_campaign_cases` 517/517、EXIT=0（`E:\Temp\lcases_200e.log`，修正前 512/512 见 `lcases_200d.log`）；九道快速门禁全 exit=0（`E:\Temp\gate_200a_1..9.log`）。
   - 诚实遗留：合并层仍无供油子系统与补给网，轮式/履带战斗单位移动一律 `link:move-fuel`、战略模式一律 `link:move-strategic`（12.6e 需 `traceSupply`）；`modules` 仍空、无实盘 UI 入口，本批只交付动作 API；本批只接 `move-ground` 与 `complete-phase`，炮击/战斗/补给/空军/推进/撤退等子链仍按 `link:action` 回绝；地面步损/减阶仍未建模（`steps_lost` 只记账不扣步）；合并初设 3 个超堆叠格待生成链裁决（见上）。
 
+- 2026-12-29：批次 #201 合并层共享动作链第二子链——§4.8a 超堆叠消灭窗（L3 联动层新增 `runtime/merged_overstack.gd` 并把 `resolve-overstack` 接进共享动作入口；L1 通规、L2 共享专规/UIE 未改；未改数据）：
+  - 规则依据：OCS 通规 §4.8a —— 段/阶段末格内堆叠超出上限时，由**拥有方**自选算子消灭到上限内（增援阶段不查）。此前 #200 只把既有超堆叠记日志并透出，消灭这一步没有任何入口，等于 §4.8a 半条没落地。
+  - 层级判断：RE 口径与上限、哪些格算超堆叠全部在 L1 `scripts/rules/series/stacking.gd`（`unit_re`/`limit`/`overstacked_hexes`），本批只在 L3 做「候选清单 → 选择校验 → 落盘消灭/死堆登记/日志」，不复制任何判据、不在 L1 写作品名；`merged_overstack.gd` 只依赖 L1，状态视图由 `merged_movement.gd` 传入，避免同层反向 preload（GDScript 循环 preload 会挂）。
+  - L3 变更：新增 `runtime/merged_overstack.gd`——`pending(view, side)` 按 `Stacking.overstacked_hexes` 出格清单，逐格列本方战斗单位（按当前 RE 降序、再按 id 稳定排序，合计等于该格 RE）；`resolve(game, view, side, hex, unit_ids)` 校验「格在清单内 / 无空 id 与重复 / 件在盘面且属本方且在该格 on-map / 是该格战斗单位 / 消灭后该格 RE ≤ 上限（`link:overstack-choice` 带剩余 RE）」，通过后把算子移出盘面（`hex=""`、`status="dead"`）、逐件登记 `deadPile`（`source="link:overstack"`、带 `key`/`unitId`/`re`/`work`）、写一条 `overstack-eliminate` 日志；`merged_movement.gd` 增 `overstack_pending`/`resolve_overstack` 两个转发入口，`apply_action` 认 `resolve-overstack`/`overstack-resolve`。
+  - 阶段策略未动：初设 3 个超堆叠格仍是数据缺陷，是否在移动阶段末硬拦（把 `complete_phase` 改成清单非空即拒）取决于生成链裁决，本批只把窗口做实、保留 `link:move-overstack` 作为将来的硬闸门位置，不擅自让战役第一回合必须有算子被消灭。
+  - 实测（探针 `E:\OCS\工作文件\probe_ov201b.gd`，`tfb-ttw/september` seed 4321）：清单 3 格——`M95.128` 22.0 RE（12 枚候选，最大 `Sov HQ 4th Shock Army` 4.0，最小 `Sov 46 AA Div` 1.0）、`M96.110` 11.0、`M72.72` 12.0；不在清单格按 `link:overstack-hex` 拒；空选择与「只消灭 1 枚 2 RE」按 `link:overstack-choice` 拒且死堆/日志不动（开局 `deadPile` 9 条、`historyLog` 1 条为初设既有）；按 RE 降序摘 5 枚（12 RE）后 `ok=true`、死堆 9→14、日志 1→2、清单 4→2 格。
+  - 用例：517→529（新增 `_merged_overstack_cases` 12 项：清单三格、`M95.128` 上限 10 且当前超限、候选只含该格本方战斗单位且按 RE 降序合计等值、非清单格/空选择/选择不足三条拒绝码、异侧件拒绝且盘面不动、消灭落盘（盘面 dead+空格、死堆同数、日志与 hex 对位）、裁决后该格退出清单、动作入口转发同一校验）。
+  - review 修正（本批内，属 changed test）：`foreign` 那条原先在 `M95.128` 里找轴心件、找不到就退回「一枚苏军件」，实测该格轴心件恒为 0（三开局 `axis_at_M95.128=0`），两次都会落到「摘不掉 → 仍超限」而得到同一个 `link:overstack-choice`，等于 `merged_overstack.gd` 的 side 守卫从未被测；改为「临时把一枚盘面轴心战斗件的 `hex` 改写成该格 → 断言拒且 `errorMessage` 含『只能消灭本方算子』、该件仍 `on-map`、死堆/日志条数未变 → 用完还原 `hex`」，并用前提断言把「找不到轴心件就静默兜底」这条路堵死。红测：把守卫改成恒假后再跑，该用例 FAIL、528/529，还原后 529/529。
+  - 验证：定向 `linked_campaign_cases` 529/529、EXIT=0（`E:\Temp\lcases_201h.log` 修正前 528/528；红测 `lcases_201red.log`；还原后直调 529/529）。
+  - 诚实遗留：仍无阶段末硬闸门（见上）；消失的算子只落 `deadPile`，尚未接「死亡堆重建/补员消费」；`pending` 每次重算一份 `state_view`（1578 件全量归一，单次约 1-2 秒），UI 侧应缓存同阶段结果而非逐帧调用；超堆叠消灭不区分「段末」与「阶段末」，目前任何非结束状态都允许，等补给/战斗段接上后再按段收口。
+

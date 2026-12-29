@@ -11,7 +11,8 @@ extends RefCounted
 ##      的 VASSAL 方言 + 第三冬的平字段方言），只补通规字段，不改印值；
 ##   3. 接 `actions/ground_move_actions.gd::plan_move` 并把 patch 写回合并状态
 ##      （`units[].hex` / `groundActivity` / `groundMoves` / `hexControl` / `airBases` / `historyLog`）；
-##   4. 阶段末按 §3.5 做超堆叠断言后交回合机（`merged_campaign.gd::end_phase`）。
+##   4. 移动阶段末交回合机（`merged_campaign.gd::end_phase`）：既有超堆叠先收集、推进成功才记日志，
+##      §4.8a 的消灭窗口由 `runtime/merged_overstack.gd` 提供（本文件只转发，不代玩家选择）。
 ##
 ## 尚未接线、按拒绝码显式挡住的部分（不在本链里猜规则）：
 ##   `link:move-strategic`  战略模式（§5.8a 的入口 ZOC 之外还要 12.6e 的追溯补给落点，合并层补给网未建）；
@@ -31,8 +32,10 @@ const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const Counter := preload("res://scripts/data/counter_movement.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
 
 const MOVE_ACTIONS := ["move-ground", "ground-move"]
+const OVERSTACK_ACTIONS := ["resolve-overstack", "overstack-resolve"]
 const CITY_LEVELS := ["Village", "Minor City", "Major City"]
 
 
@@ -403,7 +406,24 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 		return apply_move(game, side, action)
 	if kind == "complete-phase":
 		return complete_phase(game, side, next_weather)
+	if OVERSTACK_ACTIONS.has(kind):
+		return resolve_overstack(game, side, str(action.get("hex", "")),
+			action.get("unitIds", []) if action.get("unitIds") is Array else [])
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
+
+
+## §4.8a 待裁决清单（只读）：初设既有超堆叠格与移动后新造成的超堆叠格都在这里报出，
+## 供堆叠消灭窗画候选（候选按 RE 降序，判据与上限取通规 `stacking.gd`）。
+static func overstack_pending(game: Dictionary, side: String) -> Array:
+	return MergedOverstack.pending(state_view(game, side), side)
+
+
+## §4.8a 玩家选择消灭：由**拥有方**指定该格要消灭的算子，校验与落盘在 `merged_overstack.gd`。
+static func resolve_overstack(game: Dictionary, side: String, hex: String,
+		unit_ids: Array) -> Dictionary:
+	if hex == "":
+		return Result.failure("link:overstack-hex", "未指定超堆叠格")
+	return MergedOverstack.resolve(game, state_view(game, side), side, hex, unit_ids)
 
 
 ## 当前阶段该方可动算子名单（只读）：只按通规 `available` 的同口径过滤，**不做逐格可达搜索**
