@@ -1134,6 +1134,18 @@ UiView.modules.<module_id>:
   - **[P2] 旧档工事/台账缺省**：`merged_save.restore` 尾部补默认形状（`hedgehogs` 缺则 `{}`，`barrageLedger` 三个子键齐全），读方不必再判空；`hedgehogs` 本体仍由 `prepare` 按 `markers` 装配，旧档不会归零。
   - **[P3]** `fire` 返回去掉整份 `state`（只回 `target`/`report`）；`barraged_hexes` 由 `size>=4` 收紧为 `size==4`；`history` 增记 `payment`（`shellsT/wasteT` 将来接缓存要用）；`barrageStackRefusal`/`facilityTargetError`/`barrageCostAdjust` 仍未接（炮兵堆叠限制/专规费用调整不在本链，已在遗留③④同段记录）。
   - 用例：616→624（新增 deferLosses 回归、`link:barrage-pending` 闸门、`link:barrage-supply` 拒码、返回不带 `state`、`allocatedBy` 标注、死堆形状、存档往返台账保留 8 条）。验证：定向 `linked_campaign_cases` **624/624** EXIT=0（`E:\Temp\lcases_206c.out`）；十一项门禁 1–9 `E:\Temp\gate_206R_1..9.log` 全 EXIT=0，gate10 `delegation-audit.ps1 -MissingOnly` EXIT=0、gate11 `check-judgements.ps1` EXIT=0（227 条零引用全在白名单）。
+- 2026-12-30：批次 #207 合并层 §10.0a 目标方选损窗（L3 只新增转发与回灌，判据仍全在 L1）：
+  - 起因：#206 的炮击步损只有两条路——目标方在 `losses` 里预先分配，或走 L1 `_auto_allocate` 轮流扣步；后者把 §10.0a 给目标方的选择权静默代劳（#206-R 的 P2 遗留）。L1 其实已有配套动作：`barrage_actions.gd::allocate_losses`（校验合计/单位归属/可用步，成功清 `pending`），缺的只是合并层的入口。
+  - 层级判断：`validate_losses`/`allocate_losses`/`_apply_allocations` 全在 L1，本批在 L3 只做三件事：把 `game.pending`（L1 `fire(deferLosses)` 写入）读成候选表、把目标方提交转给 `allocate_losses`、把 patch 按合并盘面回灌。L1 未改一行。
+  - L3 变更（`merged_barrage.gd`）：`_options(..., allow_defer)` 只在 `fire` 透传 `deferLosses`（`preview` 仍不带，避免预览路径产生状态）；`fire` 在 `report.awaitingAllocation` 为真时补 `canResolve`/`pending` 快照与提示语，为假且有步损时才标 `allocatedBy:"auto"`。新增 `losses_preview(game, view, side)`：按 L1 `available_target_steps` 同口径列出目标格 `side==enemy && combat` 的候选与 `required`（`mini(pending.required, 可用步合计)`），并给 `canAct`（仅目标方为真）。新增 `losses_resolve(game, view, side, allocations)`：校验 `kind`/目标方身份后转 `allocate_losses`，回灌并把这次分配写进 `barrageLedger.history`（`kind:"barrage-losses"`）。
+  - 阶段闸门（`merged_movement.gd::complete_phase`）：`game.pending` 非空一律 `link:pending` 挡住推进——否则挂起的步损永不落地、窗口也没有下一次机会（这是 #206 的 P1 根因，只改「不透传」是回避，真正闭合需要「可解 + 不可绕过」）。分派新增 `barrage-losses`/`barrage-resolve`，两者都取当前 `state_view`（旧快照会把 `fire` 后的步损倒回去）。
+  - 用例：624→**634**（新增 deferLosses 双结局（挂起/无步损不留悬空）、挂起期间禁再开炮、挂起期间禁推阶段、注入同形 pending 后的选损窗只读/目标方可作答、非目标方提交被拒、合计不符被拒且不清 pending、合法提交落地并扣步、落地后阶段不再被 pending 挡）。
+  - 实测（用例内，seed 1）：挂起的 `pending.required>=1`、`canResolve=true`；选损窗候选 1 个、`required=1`；合法提交后目标格步数 3→2、`pending` 清空、`complete_phase` 不再返回 `link:pending`。
+  - 诚实遗留：① 选损窗的候选表按「目标格当前战斗单位」算，不区分 `independentRe`/编队（§10.0a 原文不区分，按目标方自由分配）；② `losses` 预分配路径与选损窗并存，UI 需二选一（建议一律走 `deferLosses` + 窗，`losses` 留给脚本/回归）；③ 挂起期间除 `barrage-*` 外的其它动作仍只看阶段（`link:pending` 只挡阶段推进），是否要挡全部动作待与 UI 口径统一。
+  - **审查修正（#207-R）**：
+    - [P2] **选损窗候选步数读错源**：`losses_preview` 原按 `view.units[].steps` 取步数，但 `state_view` 不导出该键（只有被 patch 触及过的单位才带），未开火过的盘面一律 0 → `available=0`、`required=0`、无候选，玩家无从作答；配合本批新增的 `link:pending` 闸门即锁死对局。证据：`E:\Temp\probe_review207.out`（修前 `window canAct=true required=0 cands=0`、`ltarget=""`）对 `E:\Temp\probe_review207b.out`（修后 `required=1 cands=1`，且该单位 `has_steps_key=false`）。修：按 `state_for` 同一口径现算 `printedSteps=max(1,ceil(printedRe))` 再减 `stepsLost`；用例补「视图无 `steps` 键时按印刷 RE 现算」回归（新开 seed 7 局，不预开火）。
+    - [P3] `losses_preview`/`losses_resolve` 未校验 `game.over`（`fire`/`preview` 的 `_check` 都校验）：终局后仍能提交分配改步数（探针 `resolve(over=true)=ok`）。修：两处开头回 `link:campaign-over`，用例补一条终局后拒提交。
+    - 用例 634→**638**；定向 `linked_campaign_cases` 638/638 EXIT=0（`E:\Temp\lcases_207d.out`）。
 
 
 

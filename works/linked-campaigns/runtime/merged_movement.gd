@@ -42,6 +42,9 @@ const OVERSTACK_ACTIONS := ["resolve-overstack", "overstack-resolve"]
 const FUEL_ACTIONS := ["fuel-unit", "fuel"]
 const BARRAGE_PREVIEW := "barrage-preview"
 const BARRAGE_FIRE := "barrage-fire"
+# §10.0a 目标方选损窗：`barrage-losses` 只读列候选，`barrage-resolve` 提交分配（转 L1 `allocate_losses`）。
+const BARRAGE_LOSSES := "barrage-losses"
+const BARRAGE_RESOLVE := "barrage-resolve"
 const CITY_LEVELS := ["Village", "Minor City", "Major City"]
 
 
@@ -428,6 +431,12 @@ static func complete_phase(game: Dictionary, side: String,
 		next_weather: Callable = Callable()) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
+	# §10.0a 的挂起结算（`pending.kind == "barrage-losses"`）未作答前不得推进阶段：
+	# 否则步损永不落地，窗口也再没机会打开。
+	var waiting: Variant = game.get("pending", {})
+	if waiting is Dictionary and not (waiting as Dictionary).is_empty():
+		return Result.failure("link:pending",
+			"先完成待作答结算（%s）" % str((waiting as Dictionary).get("kind", "")))
 	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
 	var overstack: Array = []
 	if str(cursor.get("phase", "")) == Phase.MOVEMENT:
@@ -471,6 +480,12 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 		return MergedBarrage.preview(game, state_view(game, side), side, action)
 	if kind == BARRAGE_FIRE:
 		return MergedBarrage.fire(game, state_view(game, side), side, action)
+	if kind == BARRAGE_LOSSES:
+		return MergedBarrage.losses_preview(game, state_view(game, side), side)
+	if kind == BARRAGE_RESOLVE:
+		var raw_alloc: Variant = action.get("allocations", action.get("losses", []))
+		return MergedBarrage.losses_resolve(game, state_view(game, side), side,
+			raw_alloc if raw_alloc is Array else [])
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
 
 

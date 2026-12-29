@@ -2915,20 +2915,133 @@ static func _merged_barrage_cases(expect: Callable) -> void:
 		expect.call(pending_bad.get("errorCode", "") == "link:barrage-pending",
 			"合并炮击：有未完成结算时先拦住（%s）" % str(pending_bad.get("errorCode", "ok")))
 		rg["pending"] = keep_pending if keep_pending is Dictionary else {}
+		# §10.0a 选损窗：真实开火带 `deferLosses` 时只允许两种结局——步损挂进 `pending`（等目标方
+		# 提交），或本轮骰子没出步损（不留悬空 pending）。挂起期间既不许再开炮，也不许推进阶段。
 		var defer_fired: Dictionary = MergedMovement.apply_action(rg, "soviet",
 			{"type": "barrage-fire", "unitIds": [rgun], "target": rtarget, "deferLosses": true})
 		var drep: Dictionary = defer_fired.value.get("report", {}) \
 			if defer_fired.ok and defer_fired.value.get("report") is Dictionary else {}
 		var pending_after: Variant = rg.get("pending", {})
-		expect.call(defer_fired.ok and not bool(drep.get("awaitingAllocation", false)) \
-			and pending_after is Dictionary and (pending_after as Dictionary).is_empty(),
-			"合并炮击：deferLosses 不透传、不落待分配窗（%s / pending=%s）" % [
-				str(defer_fired.get("errorCode", "ok")), str(pending_after)])
+		var deferred: bool = defer_fired.ok and bool(drep.get("awaitingAllocation", false))
 		expect.call(defer_fired.ok and not (defer_fired.value as Dictionary).has("state"),
 			"合并炮击：开火返回不带整份 game（state 键）")
-		expect.call(int(drep.get("stepLosses", 0)) == 0 or str(drep.get("allocatedBy", "")) == "auto",
-			"合并炮击：自动分配步损时必须标注来源（stepLosses=%d / %s）" % [
-				int(drep.get("stepLosses", 0)), str(drep.get("allocatedBy", ""))])
+		expect.call(defer_fired.ok and (not deferred or (pending_after is Dictionary \
+			and str((pending_after as Dictionary).get("kind", "")) == "barrage-losses" \
+			and int((pending_after as Dictionary).get("required", 0)) >= 1 \
+			and bool(drep.get("canResolve", false)))),
+			"合并炮击：deferLosses 有步损时挂进 pending 并给出解题动作（%s / %s）" % [
+				str(defer_fired.get("errorCode", "ok")), str(pending_after)])
+		expect.call(defer_fired.ok and (deferred or (pending_after is Dictionary \
+			and (pending_after as Dictionary).is_empty())),
+			"合并炮击：deferLosses 无步损时不留悬空 pending（%s）" % str(pending_after))
+		if deferred:
+			var pending_bad2: Dictionary = MergedMovement.apply_action(rg, "soviet",
+				{"type": "barrage-preview", "unitIds": [rgun], "target": rtarget})
+			expect.call(pending_bad2.get("errorCode", "") == "link:barrage-pending",
+				"合并炮击：挂起期间不得再开炮（%s）" % str(pending_bad2.get("errorCode", "ok")))
+			var advance_bad: Dictionary = MergedMovement.complete_phase(rg, "soviet")
+			expect.call(advance_bad.get("errorCode", "") == "link:pending",
+				"合并炮击：挂起期间不得推进阶段（%s）" % str(advance_bad.get("errorCode", "ok")))
+			rg["pending"] = {}
+		# 选损窗本体（不依赖骰子）：注入一条与 L1 同形的挂起结算，走预览/错方/超额/合法分配。
+		var live := MergedMovement.state_view(rg, "axis")
+		var ltarget := ""
+		var lsteps_of := {}   # hex → 该格战斗单位按印刷 RE 现算的剩余步合计
+		for raw_u: Variant in (live.units as Dictionary).keys():
+			var uu: Dictionary = (live.units as Dictionary)[raw_u]
+			if str(uu.get("side", "")) != "axis" or not bool(uu.get("combat", false)) \
+					or str(uu.get("hex", "")) == "":
+				continue
+			var pr := float(uu.get("printedRe", 0.0))
+			var rem := maxi(0, MergedBarrage.printed_steps(pr) - int(uu.get("stepsLost", 0)))
+			var hx := str(uu.get("hex", ""))
+			lsteps_of[hx] = int(lsteps_of.get(hx, 0)) + rem
+			if ltarget == "" and rem >= 1:
+				ltarget = hx
+		expect.call(ltarget != "", "合并炮击：选损窗测试找得到仍有步数的轴心战斗单位")
+		if ltarget != "":
+			var before_steps := int(lsteps_of.get(ltarget, 0))
+			rg["pending"] = {"kind": "barrage-losses", "side": "axis", "target": ltarget,
+				"enemy": "axis", "required": 1, "code": "M1", "dg": false, "hexKey": ""}
+			var loss_side: Dictionary = MergedMovement.apply_action(rg, "soviet",
+				{"type": "barrage-losses"})
+			var loss_owner: Dictionary = MergedMovement.apply_action(rg, "axis",
+				{"type": "barrage-losses"})
+			var cands: Array = loss_owner.value.get("candidates", []) \
+				if loss_owner.ok and loss_owner.value.get("candidates") is Array else []
+			expect.call(loss_side.ok and not bool(loss_side.value.get("canAct", true)),
+				"合并炮击：非目标方打开选损窗只读不可作答")
+			expect.call(loss_owner.ok and bool(loss_owner.value.get("canAct", false)) \
+				and cands.size() >= 1 and int(loss_owner.value.get("required", 0)) == 1,
+				"合并炮击：目标方选损窗列出候选与所需步数（%d 个候选 / required=%d）" % [
+					cands.size(), int(loss_owner.value.get("required", 0)) if loss_owner.ok else -1])
+			var first_id := str((cands[0] as Dictionary).get("id", "")) if cands.size() >= 1 else ""
+			var wrong_resolve: Dictionary = MergedMovement.apply_action(rg, "soviet",
+				{"type": "barrage-resolve", "allocations": [{"unitId": first_id, "steps": 1}]})
+			expect.call(wrong_resolve.get("errorCode", "") == "link:barrage-losses-side",
+				"合并炮击：非目标方不得提交损失分配（%s）" % str(wrong_resolve.get("errorCode", "ok")))
+			var over_resolve: Dictionary = MergedMovement.apply_action(rg, "axis",
+				{"type": "barrage-resolve", "allocations": [{"unitId": first_id, "steps": 2}]})
+			expect.call(over_resolve.get("errorCode", "") != "" and rg.get("pending") is Dictionary \
+				and not (rg.get("pending") as Dictionary).is_empty(),
+				"合并炮击：分配合计不符时回绝且不清 pending（%s）" % str(over_resolve.get("errorCode", "ok")))
+			var resolved: Dictionary = MergedMovement.apply_action(rg, "axis",
+				{"type": "barrage-resolve", "allocations": [{"unitId": first_id, "steps": 1}]})
+			var after_view := MergedMovement.state_view(rg, "axis")
+			var after_steps := 0
+			for raw_u3: Variant in (after_view.units as Dictionary).keys():
+				var u3: Dictionary = (after_view.units as Dictionary)[raw_u3]
+				if str(u3.get("hex", "")) == ltarget and str(u3.get("side", "")) == "axis" \
+						and bool(u3.get("combat", false)):
+					after_steps += int(u3.get("steps", 0))
+			expect.call(resolved.ok and (rg.get("pending") as Dictionary).is_empty(),
+				"合并炮击：目标方提交合法分配后结算落地、pending 清空（%s / %s）" % [
+					str(resolved.get("errorCode", "ok")), str(rg.get("pending"))])
+			expect.call(after_steps == before_steps - 1,
+				"合并炮击：选损后目标格步数按分配扣减（%d → %d，应减 1）" % [before_steps, after_steps])
+			var advance_ok: Dictionary = MergedMovement.complete_phase(rg, "soviet")
+			expect.call(str(advance_ok.get("errorCode", "")) != "link:pending",
+				"合并炮击：选损落地后阶段不再被 pending 挡住（%s）" % str(advance_ok.get("errorCode", "ok")))
+		# 回归（review）：`state_view` 不导出 `steps`（只在被 patch 触及过的单位上有），所以候选
+		# 步数必须按印刷 RE 现算；否则未开火过的盘面会给出 required=0、玩家无从作答而死锁。
+		var fresh := Setup.open_merged("tfb-ttw", "september", 7)
+		if fresh.ok:
+			var fg: Dictionary = fresh.value
+			var fview := MergedMovement.state_view(fg, "axis")
+			var fhex := ""
+			var fid := ""
+			for raw_f: Variant in (fview.units as Dictionary).keys():
+				var fu: Dictionary = (fview.units as Dictionary)[raw_f]
+				if str(fu.get("side", "")) == "axis" and bool(fu.get("combat", false)) \
+						and str(fu.get("hex", "")) != "":
+					fhex = str(fu.get("hex", ""))
+					fid = str(raw_f)
+					break
+			expect.call(fhex != "" and fid != "", "合并炮击：未开火盘面找得到轴心战斗单位（%s）" % fhex)
+			if fhex != "" and fid != "":
+				var has_steps_key := bool(((fview.units as Dictionary)[fid] as Dictionary).has("steps"))
+				fg["pending"] = {"kind": "barrage-losses", "side": "axis", "target": fhex,
+					"enemy": "axis", "required": 1, "code": "M1", "dg": false, "hexKey": ""}
+				var fwin: Dictionary = MergedMovement.apply_action(fg, "axis", {"type": "barrage-losses"})
+				var fcands: Array = fwin.value.get("candidates", []) \
+					if fwin.ok and fwin.value.get("candidates") is Array else []
+				var fmax := 0
+				for raw_fc: Variant in fcands:
+					fmax = maxi(fmax, int((raw_fc as Dictionary).get("steps", 0)))
+				expect.call(not has_steps_key and fwin.ok \
+					and int(fwin.value.get("required", 0)) == 1 and fmax >= 1,
+					"合并炮击：视图无 steps 时按印刷 RE 现算候选（视图有 steps 键=%s / required=%d / 最大步 %d）" % [
+						str(has_steps_key), int(fwin.value.get("required", 0)) if fwin.ok else -1, fmax])
+				var fres: Dictionary = MergedMovement.apply_action(fg, "axis",
+					{"type": "barrage-resolve", "allocations": [{"unitId": fid, "steps": 1}]})
+				expect.call(fres.ok and (fg.get("pending") as Dictionary).is_empty(),
+					"合并炮击：未开火盘面也能提交分配（%s）" % str(fres.get("errorCode", "ok")))
+				var over_fresh: Dictionary = fg.duplicate(true)
+				over_fresh["over"] = true
+				var over_bad: Dictionary = MergedMovement.apply_action(over_fresh, "axis",
+					{"type": "barrage-resolve", "allocations": [{"unitId": fid, "steps": 1}]})
+				expect.call(over_bad.get("errorCode", "") == "link:campaign-over",
+					"合并炮击：终局后不得再提交损失分配（%s）" % str(over_bad.get("errorCode", "ok")))
 		var shape_ok := true
 		for raw_dead: Variant in (rg.get("deadPile", []) as Array):
 			if raw_dead is Dictionary and not (raw_dead as Dictionary).has("source"):

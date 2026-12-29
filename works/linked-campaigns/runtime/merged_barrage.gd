@@ -14,8 +14,9 @@ extends RefCounted
 ##
 ## 尚未接的部分（按拒绝码显式挡住，不猜规则）：
 ##   `link:barrage-target` 设施目标（机场/港口/运输破坏）——设施表与港口伤害台账未接；
-##   `link:barrage-allocate` 目标方手动选损窗——本批先走 L1 的轮流自动分配（`_auto_allocate`），
-##   选损窗与「目标方分配」留后续批；环形工事按盘面标记取级，缺标记即按无工事（0）。
+##   `link:barrage-supply` 补给缓存（§1.7/§21.10）——`supplyCaches` 台账未建。
+## §10.0a 目标方选损窗已接（#207）：`fire` 带 `deferLosses` 时把步损挂进 `game.pending`，
+## 由目标方走 `barrage-losses`（预览候选）与 `barrage-resolve`（提交分配，转 L1 `allocate_losses`）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Barrage := preload("res://scripts/rules/series/actions/barrage_actions.gd")
@@ -239,8 +240,8 @@ static func preview(game: Dictionary, view: Dictionary, side: String, action: Di
 	return planned
 
 
-## §10.0/§10.0a 开火：结算在当前工作副本上，patch 回灌合并状态。步损按 L1 轮流自动分配
-## （目标方手动选损窗留后续批）。
+## §10.0/§10.0a 开火：结算在当前工作副本上，patch 回灌合并状态。带 `deferLosses` 时步损挂进
+## `game.pending`，等目标方用 `barrage-resolve` 提交分配（§10.0a 选择权在目标方）。
 static func fire(game: Dictionary, view: Dictionary, side: String, action: Dictionary) -> Dictionary:
 	var checked := _check(game, side, action)
 	if not checked.ok:
@@ -252,16 +253,21 @@ static func fire(game: Dictionary, view: Dictionary, side: String, action: Dicti
 	var ids := _ids(action)
 	var source_id := str(action.get("source", action.get("sourceId", action.get("dumpId", ""))))
 	var fired := Barrage.fire(context(game, view, side), ids, target, source_id,
-		_options(action, target_kind))
+		_options(action, target_kind, true))
 	if not fired.ok:
 		return fired
 	var patch: Dictionary = fired.value.get("patch", {}) if fired.value.get("patch") is Dictionary else {}
 	_write_back(game, patch, target)
 	var report: Dictionary = fired.value.get("report", {}) if fired.value.get("report") is Dictionary else {}
-	# §10.0a 目标方对减损有选择权；合并层此批还没有分配窗，走 L1 轮流扣步，必须在结果里说清楚。
-	if int(report.get("stepLosses", 0)) > 0 and not bool(report.get("awaitingAllocation", false)):
+	# §10.0a：没有待分配时（含目标方在 `losses` 里已预先分配）记 `auto`，有 pending 时指向解题动作。
+	if bool(report.get("awaitingAllocation", false)):
+		report["canResolve"] = true
+		report["pending"] = (game.get("pending", {}) as Dictionary).duplicate(true) \
+			if game.get("pending") is Dictionary else {}
+		report["allocationNote"] = "步损已挂起，由目标方提交 barrage-resolve"
+	elif int(report.get("stepLosses", 0)) > 0:
 		report["allocatedBy"] = "auto"
-		report["allocationNote"] = "目标方选损窗未接，本批按 L1 轮流扣步"
+		report["allocationNote"] = "目标方未开选损窗，本批按 L1 轮流扣步"
 	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
 	var history: Array = ledger.get("history", []) if ledger.get("history") is Array else []
 	history.append({"turn": int(game.get("turn", 1)), "side": side, "target": target,
@@ -272,6 +278,78 @@ static func fire(game: Dictionary, view: Dictionary, side: String, action: Dicti
 		"stepLosses": int(report.get("stepLosses", 0)),
 		"payment": (report.get("payment", {}) as Dictionary).duplicate(true) \
 			if report.get("payment") is Dictionary else {},
+		"destroyed": (report.get("destroyed", []) as Array).duplicate()})
+	ledger["history"] = history
+	game[LEDGER_KEY] = ledger
+	return Result.success({"target": target, "report": report})
+
+
+## §10.0a 目标方选损窗（只读）：列出挂起的结算与目标格可承步的候选单位。
+## 候选与 `required` 的口径与 L1 `available_target_steps`/`validate_losses` 一致：
+## 目标格内 `side == enemy` 且 `combat == true` 的单位，按当前 `steps` 累加。
+## 调用方须传**当前**视图（`merged_movement.apply_action` 每次都取 `state_view`）。
+static func losses_preview(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	if str(pending.get("kind", "")) != "barrage-losses":
+		return Result.failure("link:barrage-losses-none", "没有待分配的炮击损失")
+	var target := str(pending.get("target", ""))
+	var owner := str(pending.get("side", ""))
+	var enemy := str(pending.get("enemy", owner))
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var view_units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	var candidates: Array = []
+	var available := 0
+	for raw_id: Variant in units.keys():
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("hex", "")) != target or str(unit.get("side", "")) != enemy:
+			continue
+		if not bool(unit.get("combat", false)):
+			continue
+		var shown: Dictionary = view_units.get(str(raw_id), {}) if view_units.get(str(raw_id)) is Dictionary else {}
+		# `steps` 只在被 patch 触及过的单位上存在（`state_view` 不做归一），所以按 `state_for`
+		# 同一口径现算：`printedSteps = max(1,ceil(printedRe))`，再减 `stepsLost`。
+		var printed_re := float(unit.get("printedRe", shown.get("printedRe", 0.0)))
+		if printed_re <= 0.0:
+			printed_re = 1.0
+		var steps_here: int = maxi(0, printed_steps(printed_re) \
+			- int(unit.get("stepsLost", shown.get("stepsLost", 0))))
+		available += steps_here
+		candidates.append({"id": str(raw_id), "ref": str(unit.get("ref", "")),
+			"name": str(unit.get("name", "")), "steps": steps_here,
+			"printedSteps": printed_steps(printed_re)})
+	return Result.success({"side": owner, "target": target, "enemy": enemy,
+		"required": mini(int(pending.get("required", 0)), available),
+		"requiredRaw": int(pending.get("required", 0)), "available": available,
+		"code": str(pending.get("code", "")), "dg": bool(pending.get("dg", false)),
+		"candidates": candidates, "canAct": owner != "" and side == owner})
+
+
+## §10.0a 目标方提交损失分配：转 L1 `allocate_losses`（校验合计/单位/可用步全在 L1），
+## 回灌后 `game.pending` 被清空，阶段可以继续推进。
+static func losses_resolve(game: Dictionary, view: Dictionary, side: String,
+		allocations: Array) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	if str(pending.get("kind", "")) != "barrage-losses":
+		return Result.failure("link:barrage-losses-none", "没有待分配的炮击损失")
+	var owner := str(pending.get("side", ""))
+	if owner != "" and side != owner:
+		return Result.failure("link:barrage-losses-side", "只有目标方（%s）可以分配炮击损失" % owner)
+	var target := str(pending.get("target", ""))
+	var applied: Dictionary = Barrage.allocate_losses(context(game, view, side), allocations, side)
+	if not applied.ok:
+		return applied
+	var patch: Dictionary = applied.value.get("patch", {}) if applied.value.get("patch") is Dictionary else {}
+	_write_back(game, patch, target)
+	var report: Dictionary = applied.value.get("report", {}) if applied.value.get("report") is Dictionary else {}
+	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
+	var history: Array = ledger.get("history", []) if ledger.get("history") is Array else []
+	history.append({"kind": "barrage-losses", "turn": int(game.get("turn", 1)), "side": side,
+		"target": target, "allocations": allocations.duplicate(true),
+		"stepLosses": int(report.get("stepLosses", 0)),
 		"destroyed": (report.get("destroyed", []) as Array).duplicate()})
 	ledger["history"] = history
 	game[LEDGER_KEY] = ledger
@@ -309,14 +387,16 @@ static func _ids(action: Dictionary) -> Array:
 	return [single] if single != "" else []
 
 
-## 透传给 L1 的选项。`deferLosses` 与 `shells` 一律不透传：
-##   前者会写 `state.pending = barrage-losses`，而合并层没有分配窗动作（放行会把对局锁死）；
-##   后者要 `supplyCaches` 台账（§1.7/§21.10），本层未建（在 `_check` 里按 `link:barrage-supply` 回绝）。
-static func _options(action: Dictionary, target_kind: String) -> Dictionary:
+## 透传给 L1 的选项。`shells` 一律不透传（要 `supplyCaches` 台账，§1.7/§21.10 未建，
+## 在 `_check` 里按 `link:barrage-supply` 回绝）；`deferLosses` 只给 `fire`，把步损挂进 `pending`
+## 交给目标方的选损窗（`barrage-losses`/`barrage-resolve`）。
+static func _options(action: Dictionary, target_kind: String, allow_defer := false) -> Dictionary:
 	var options: Dictionary = {"targetKind": target_kind}
 	for key: String in ["batteries", "artilleryFactors", "losses"]:
 		if action.has(key):
 			options[key] = action[key]
+	if allow_defer and bool(action.get("deferLosses", false)):
+		options["deferLosses"] = true
 	return options
 
 
