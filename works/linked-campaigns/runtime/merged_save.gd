@@ -44,6 +44,35 @@ static func to_text(game: Dictionary) -> String:
 	return var_to_str(capture(game))
 
 
+## 只读外层识别字段（`mapId`/`openingId`/`turn`/`date`/`phase`），用于存档列表与
+## 「先知道是哪个开局、再据此重建 `base`」的载入顺序。只做**廉价**校验：字面量是字典、版本相符、
+## `state` 主体存在且非空——三样任一不过都当场拒，免得列表把读不了的档当正常档展示；
+## 必备键（`REQUIRED_KEYS`）仍由 `restore` 校验，`peek` 不替代它。
+static func peek(text: String) -> Dictionary:
+	if text.strip_edges() == "":
+		return Result.failure("link:save-format", "存档内容为空")
+	var parsed: Variant = str_to_var(text)
+	if not parsed is Dictionary:
+		return Result.failure("link:save-format", "存档不是合法的状态字面量")
+	var snapshot: Dictionary = parsed
+	if int(snapshot.get("version", 0)) != VERSION:
+		return Result.failure("link:save-version",
+			"存档版本 %s 不受支持（当前 %d）" % [str(snapshot.get("version", "")), VERSION])
+	var raw_state: Variant = snapshot.get("state", null)
+	if not raw_state is Dictionary or (raw_state as Dictionary).is_empty():
+		return Result.failure("link:save-format", "存档缺少状态主体")
+	return Result.success({
+		"version": VERSION,
+		"mapId": str(snapshot.get("mapId", "")),
+		"campaignId": str(snapshot.get("campaignId", "")),
+		"openingId": str(snapshot.get("openingId", "")),
+		"turn": int(snapshot.get("turn", 1)),
+		"date": str(snapshot.get("date", "")),
+		"phase": str(snapshot.get("phase", "")),
+	})
+
+
+
 ## 把快照贴到 `base` 上（就地改写并返回 `base`）。`base` 必须是与存档同一开局重建出的 `game`：
 ## 存档不含 `board`/算子定义表，缺了它们任何落点/投影都无从解析。
 static func restore(base: Dictionary, snapshot: Dictionary) -> Dictionary:

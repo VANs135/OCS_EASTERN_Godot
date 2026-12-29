@@ -39,6 +39,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
+	_merged_slot_cases(expect)
 	_crimea_06_contract(crimea.value, expect)
 	_crimea_06_runtime(crimea.value, expect)
 	_crimea_06_arrivals(crimea.value, expect)
@@ -1109,6 +1110,78 @@ static func _merged_save_cases(expect: Callable) -> void:
 			var open_bad: Dictionary = MergedSave.restore(open_base, MergedSave.capture(Setup.open_merged(map_id, other, 1).value))
 			expect.call(str(open_bad.get("errorCode", "")) == "link:save-opening",
 				"%s 把 %s 存档载入本开局按 link:save-opening 拒绝" % [tail, other])
+
+
+static func _merged_slot_cases(expect: Callable) -> void:
+	var slot := "lc-test-slot"
+	Setup.delete_slot(slot)
+	var game: Dictionary = _merged_advance(Setup.open_merged("tfb-ttw", "september", 4321).value, 3)
+	var saved := Setup.save_slot(game, slot)
+	var header: Dictionary = saved.value.get("header", {}) if saved.ok and saved.value.get("header") is Dictionary else {}
+	var hit: Dictionary = {}
+	for raw: Variant in Setup.list_slots():
+		if raw is Dictionary and str(raw.get("slot", "")) == slot:
+			hit = raw
+	expect.call(saved.ok and FileAccess.file_exists(str(saved.value.get("path", "")))
+		and not hit.is_empty()
+		and str(header.get("mapId", "")) == "tfb-ttw"
+		and str(header.get("openingId", "")) == str(game.get("openingId", ""))
+		and str(header.get("campaignId", "")) == str(game.get("campaignId", ""))
+		and int(hit.get("turn", 0)) == int(game.get("turn", 0))
+		and str(hit.get("phase", "")) == str(game.get("phase", ""))
+		and int(hit.get("bytes", 0)) > 1048576,
+		"落盘存档可被 list_slots 列出，外层识别字段（mapId/openingId/campaignId/回合/阶段）与内存侧一致")
+
+	var loaded := Setup.load_slot(slot, 4321)
+	var back: Dictionary = loaded.value if loaded.ok else {}
+	expect.call(loaded.ok and not back.is_empty()
+		and MergedProjection.project(back) == MergedProjection.project(game)
+		and str(back.get("date", "")) == str(game.get("date", "")),
+		"读盘按存档自身 mapId/openingId 重建 base 再贴状态，投影与存档侧逐字段等价")
+
+	var bad_slots: Array = ["", "../escape", "Upper", "a b", "x".repeat(65)]
+	var bad_ok := true
+	for raw: Variant in bad_slots:
+		var r := Setup.save_slot(game, str(raw))
+		bad_ok = bad_ok and str(r.get("errorCode", "")) == "link:save-slot"
+	expect.call(bad_ok,
+		"非法槽名（空、含路径分隔符、大写、空格、超 64 长）一律 link:save-slot，不把路径带进 user://")
+
+	var miss_load := Setup.load_slot("lc-test-none")
+	var miss_del := Setup.delete_slot("lc-test-none")
+	expect.call(str(miss_load.get("errorCode", "")) == "link:save-missing"
+		and str(miss_del.get("errorCode", "")) == "link:save-missing",
+		"不存在的槽读/删都按 link:save-missing")
+
+	var non_merged := Setup.save_slot({}, "lc-test-empty")
+	expect.call(str(non_merged.get("errorCode", "")) == "link:save-format"
+		and not FileAccess.file_exists("%s/lc-test-empty.sav" % Setup.SAVE_DIR),
+		"非合并开局的状态（缺 mapId/openingId）按 link:save-format 拒绝且不落盘")
+
+	var broken_path := "%s/lc-test-broken.sav" % Setup.SAVE_DIR
+	DirAccess.make_dir_recursive_absolute(Setup.SAVE_DIR)
+	var broken_snap: Dictionary = MergedSave.capture(game).duplicate(true)
+	broken_snap.erase("state")
+	var broken_file := FileAccess.open(broken_path, FileAccess.WRITE)
+	broken_file.store_string(var_to_str(broken_snap))
+	broken_file.close()
+	var broken_entry: Dictionary = {}
+	for raw: Variant in Setup.list_slots():
+		if raw is Dictionary and str(raw.get("slot", "")) == "lc-test-broken":
+			broken_entry = raw
+	var broken_load := Setup.load_slot("lc-test-broken", 4321)
+	DirAccess.remove_absolute(broken_path)
+	expect.call(str(broken_entry.get("errorCode", "")) == "link:save-format"
+		and str(broken_load.get("errorCode", "")) == "link:save-format",
+		"外层字段完好但缺 state 主体的档在列表里带 errorCode=link:save-format、读档同样拒绝，不被当成可读档展示")
+
+	var removed := Setup.delete_slot(slot)
+	var gone := true
+	for raw: Variant in Setup.list_slots():
+		if raw is Dictionary and str(raw.get("slot", "")) == slot:
+			gone = false
+	expect.call(removed.ok and gone and str(Setup.load_slot(slot).get("errorCode", "")) == "link:save-missing",
+		"删除后列表不再列出该槽，再读按 link:save-missing")
 
 
 static func _merged_phase_cases(expect: Callable) -> void:

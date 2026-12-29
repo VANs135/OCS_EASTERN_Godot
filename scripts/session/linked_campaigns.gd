@@ -16,11 +16,15 @@ const CrimeaWeather := preload("res://works/crimea/rules/weather.gd")
 const CrimeaOpening := preload("res://works/linked-campaigns/data/crimea_opening.gd")
 const MergedOpening := preload("res://works/linked-campaigns/data/merged_opening.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const TfbLogistics := preload("res://works/tfb/rules/logistics.gd")
 const TtwVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const OPENINGS := "res://works/linked-campaigns/data/openings.json"
+const SAVE_DIR := "user://saves/linked-campaigns"
+const SAVE_SUFFIX := ".sav"
+const SAVE_SLOT_MAX := 64
 const SERIES_VERSION := "4.3"
 const PACKS := {
 	"tfb-ttw": {"groups": ["tfb", "third-winter"], "rule": "TFB §4.1"},
@@ -211,6 +215,116 @@ static func open_merged(map_id: String, opening_id: String, seed: int) -> Dictio
 	if not prepared.ok:
 		return prepared
 	return MergedCampaign.build(prepared.value)
+
+
+## ---- 合并层存档的落盘/读盘入口（X 会话层）----
+## L3 的 `merged_save.gd` 只管「状态 ↔ 字面量」，路径、槽位命名、目录与文件读写放在这里，
+## 免得联动层知道 `user://` 布局。载入顺序是刻意的：先用 `MergedSave.peek` 读外层识别字段，
+## 再用**同一个 mapId/openingId** 走 `open_merged` 重建 `base`，最后才贴状态
+## （存档不含 `board` 与算子定义表，缺了它们任何落点都无从解析）。
+static func save_slot(game: Dictionary, slot: String) -> Dictionary:
+	var bad: Variant = _slot_error(slot)
+	if bad != null:
+		return bad
+	if str(game.get("mapId", "")) == "" or str(game.get("openingId", "")) == "":
+		return Result.failure("link:save-format", "只有合并开局的状态可以落盘（缺 mapId/openingId）")
+	var dir := SAVE_DIR
+	var made := DirAccess.make_dir_recursive_absolute(dir)
+	if made != OK and made != ERR_ALREADY_EXISTS:
+		return Result.failure("link:save-io", "无法创建存档目录：%s" % dir)
+	var path: String = _slot_path(slot)
+	var text := MergedSave.to_text(game)
+	var bytes := text.to_utf8_buffer().size()
+	var pending := "%s/.%s-%d-%d.tmp" % [dir, slot, OS.get_process_id(), Time.get_ticks_usec()]
+	var file := FileAccess.open(pending, FileAccess.WRITE)
+	if file == null:
+		return Result.failure("link:save-io", "无法写入存档临时文件：%s" % pending)
+	file.store_string(text)
+	file.flush()
+	file.close()
+	if FileAccess.get_file_as_bytes(pending).size() != bytes:
+		DirAccess.remove_absolute(pending)
+		return Result.failure("link:save-io", "存档写入不完整：%s" % pending)
+	var renamed := DirAccess.rename_absolute(pending, path)
+	if renamed != OK:
+		DirAccess.remove_absolute(pending)
+		return Result.failure("link:save-io", "无法落盘存档：%s" % path)
+	var header := MergedSave.peek(text)
+	return Result.success({"path": path, "bytes": bytes, "header": header.value if header.ok else {}})
+
+
+## 读档：`seed` 用于按开局重建 `base` 的随机源，须与存档侧同一开局设置一致才有意义
+## （首回合天气与到达掷骰都在状态里，本参数只影响重建过程的初始随机源）。
+static func load_slot(slot: String, seed: int = 1) -> Dictionary:
+	var bad: Variant = _slot_error(slot)
+	if bad != null:
+		return bad
+	var path: String = _slot_path(slot)
+	if not FileAccess.file_exists(path):
+		return Result.failure("link:save-missing", "没有该存档：%s" % slot)
+	var text := FileAccess.get_file_as_string(path)
+	if text.strip_edges() == "":
+		return Result.failure("link:save-format", "存档内容为空：%s" % slot)
+	var head := MergedSave.peek(text)
+	if not head.ok:
+		return head
+	var header: Dictionary = head.value
+	var base := open_merged(str(header.mapId), str(header.openingId), seed)
+	if not base.ok:
+		return base
+	return MergedSave.from_text(text, base.value)
+
+
+## 存档列表：只读外层识别字段与前缀；字面量损坏的档也列出来并带错误码，
+## 让界面能提示「这一格读不了」而不是让它从列表里凭空消失。
+static func list_slots() -> Array:
+	var out: Array = []
+	if not DirAccess.dir_exists_absolute(SAVE_DIR):
+		return out
+	for name: String in DirAccess.get_files_at(SAVE_DIR):
+		if not name.ends_with(SAVE_SUFFIX):
+			continue
+		var path := "%s/%s" % [SAVE_DIR, name]
+		var bytes := FileAccess.get_file_as_bytes(path).size()
+		var entry := {"slot": name.trim_suffix(SAVE_SUFFIX), "path": path, "bytes": bytes}
+		var head := MergedSave.peek(FileAccess.get_file_as_string(path))
+		if head.ok:
+			entry.merge(head.value, true)
+		else:
+			entry["errorCode"] = str(head.get("errorCode", ""))
+			entry["errorMessage"] = str(head.get("errorMessage", ""))
+		out.append(entry)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.slot) < str(b.slot))
+	return out
+
+
+static func delete_slot(slot: String) -> Dictionary:
+	var bad: Variant = _slot_error(slot)
+	if bad != null:
+		return bad
+	var path: String = _slot_path(slot)
+	if not FileAccess.file_exists(path):
+		return Result.failure("link:save-missing", "没有该存档：%s" % slot)
+	var err := DirAccess.remove_absolute(path)
+	if err != OK:
+		return Result.failure("link:save-io", "无法删除存档：%s" % path)
+	return Result.success({"slot": slot})
+
+
+static func _slot_path(slot: String) -> String:
+	return "%s/%s%s" % [SAVE_DIR, slot, SAVE_SUFFIX]
+
+
+## 槽位名即文件名前缀，只认 `a-z 0-9 _ -` 与 1–64 长，避免把路径分隔符或大小写别名带进 `user://`。
+static func _slot_error(slot: String) -> Variant:
+	if slot.is_empty() or slot.length() > SAVE_SLOT_MAX:
+		return Result.failure("link:save-slot", "存档名须为 1–%d 个字符" % SAVE_SLOT_MAX)
+	for i in slot.length():
+		var c := slot.unicode_at(i)
+		var allowed := (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95 or c == 45
+		if not allowed:
+			return Result.failure("link:save-slot", "存档名只允许小写字母、数字、下划线与连字符：%s" % slot)
+	return null
 
 
 ## TFB §5.0 的 11 城表由会话层转交给联动层：作品之间不直接 preload（check-scenarios R8），
