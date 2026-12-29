@@ -1,0 +1,435 @@
+extends RefCounted
+
+## L3（联动层）：正式合并初设的共享动作链 —— 普通地面移动子链。
+## 条款：§3.1/§4.5/§4.5b/§4.8c-A/§5.7/§5.8a/§6.1d/§6.2/§12.5/§13.3h。
+##
+## 本文件只做四件事，规则判定全部转交通规（`scripts/rules/series/`）与已注入的表：
+##   1. 把合并封版盘面装成通规 `ground_movement.gd::plan` 要的 board
+##      （`inPlay`/`settlement`/`cost`/`neighbors`）；取费走 `rules/merged_tec.gd`
+##      （表值仍由会话层注入的 `mergedTec` 提供，按印面归属取表），天气按格所属地图组取；
+##   2. 把合并单位按两套印面方言归一成通规盘面字段（`scripts/data/counter_movement.gd`
+##      的 VASSAL 方言 + 第三冬的平字段方言），只补通规字段，不改印值；
+##   3. 接 `actions/ground_move_actions.gd::plan_move` 并把 patch 写回合并状态
+##      （`units[].hex` / `groundActivity` / `groundMoves` / `hexControl` / `airBases` / `historyLog`）；
+##   4. 阶段末按 §3.5 做超堆叠断言后交回合机（`merged_campaign.gd::end_phase`）。
+##
+## 尚未接线、按拒绝码显式挡住的部分（不在本链里猜规则）：
+##   `link:move-strategic`  战略模式（§5.8a 的入口 ZOC 之外还要 12.6e 的追溯补给落点，合并层补给网未建）；
+##   `link:unit-mobility`   印面无机动类型（第三冬 4 个 combat 件、TFB/CRM 印刷白码缺色）；
+##   `link:move-fuel`       机械/履带战斗单位未供油（§12.5；供油动作属后续批次，L1 的
+##                          `movementFreeFuel` 仍由状态原样透出）。
+
+const Result := preload("res://scripts/core/result.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Movement := preload("res://scripts/rules/series/ground_movement.gd")
+const GroundMove := preload("res://scripts/rules/series/actions/ground_move_actions.gd")
+const Stacking := preload("res://scripts/rules/series/stacking.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
+const Activity := preload("res://scripts/rules/series/ground_activity.gd")
+const Fuel := preload("res://scripts/rules/series/fuel.gd")
+const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
+const Counter := preload("res://scripts/data/counter_movement.gd")
+const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
+const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+
+const MOVE_ACTIONS := ["move-ground", "ground-move"]
+const CITY_LEVELS := ["Village", "Minor City", "Major City"]
+
+
+## 合并状态 → 通规盘面。`board` 取 `game.board`（`prepare` 装配的封版拓扑），
+## 取费按「进入格」所属作品的表与地图组天气；`settlement` 只认图库的聚落级（§13.3h）。
+static func board(game: Dictionary) -> Dictionary:
+	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = raw.get("hexes", {}) if raw.get("hexes") is Dictionary else {}
+	var neighbors: Dictionary = raw.get("neighbors", {}) if raw.get("neighbors") is Dictionary else {}
+	# 表只归一一次：一次可达搜索会对同一批格边调用 step_cost 成千上万次。
+	var tables: Dictionary = MergedTec.charts(
+		game.get("mergedTec", {}) if game.get("mergedTec") is Dictionary else {})
+	return {
+		"neighbors": neighbors,
+		"inPlay": func(hex: String) -> bool: return _on_map(hexes, hex),
+		"settlement": func(hex: String) -> bool: return _settlement_hex(hexes, hex),
+		"cost": func(_state: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
+			return _cost(game, tables, raw, hexes, unit, from, to),
+		"arena": raw,
+	}
+
+
+## 单步取费（一次成型，供用例/调试直调）：进入 `to` 用**该格**印面归属的行表
+## （`merged_tec.gd::work_of`），天气取该格所属地图组的当前地面天气（三组天气独立）。
+static func step_cost(game: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
+	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = raw.get("hexes", {}) if raw.get("hexes") is Dictionary else {}
+	var tables: Dictionary = MergedTec.charts(
+		game.get("mergedTec", {}) if game.get("mergedTec") is Dictionary else {})
+	return _cost(game, tables, raw, hexes, unit, from, to)
+
+
+static func _cost(game: Dictionary, tables: Dictionary, raw: Dictionary, hexes: Dictionary,
+		unit: Dictionary, from: String, to: String) -> Variant:
+	var mobility := UnitModel.normalize_mobility(unit.get("mobility", ""))
+	if not (UnitModel.MOBILITIES as Array).has(mobility):
+		return null
+	var cell: Variant = hexes.get(to, null)
+	if not cell is Dictionary:
+		return null
+	var work := MergedTec.work_of(cell)
+	if work == "":
+		return null
+	return MergedTec.step_cost(raw, tables, from, to, mobility, _ground_weather(game, work), {})
+
+
+static func _ground_weather(game: Dictionary, group: String) -> String:
+	var rows: Variant = game.get("weatherByGroup", {})
+	if not rows is Dictionary:
+		return "dry"
+	var row: Variant = (rows as Dictionary).get(group, {})
+	if not row is Dictionary:
+		return "dry"
+	var ground := str((row as Dictionary).get("ground", ""))
+	return ground if ground in ["dry", "mud", "freeze", "ice"] else "dry"
+
+
+## 印面字段可能是数字、数字串或缺省 null（第三冬的 HQ/空军件就有 null），统一成浮点。
+static func _num(value: Variant) -> float:
+	if value is int or value is float:
+		return float(value)
+	if value is String and (value as String).is_valid_float():
+		return float(value)
+	return 0.0
+
+
+static func _on_map(hexes: Dictionary, hex: String) -> bool:
+	var cell: Variant = hexes.get(hex, null)
+	return cell is Dictionary and bool((cell as Dictionary).get("on_map", false))
+
+
+## §13.3h：聚落格（村/小城/大城）进格换手；图库没有聚落级字段的格不算。
+static func _settlement_hex(hexes: Dictionary, hex: String) -> bool:
+	var cell: Variant = hexes.get(hex, null)
+	if not cell is Dictionary or not bool((cell as Dictionary).get("on_map", false)):
+		return false
+	return CITY_LEVELS.has(str((cell as Dictionary).get("city_level", "")))
+
+
+## 合并单位 → 通规盘面单位。印面两套方言：
+##   `stats.front/back`（TFB 与克里米亚的 VASSAL 印面）→ 走 `counter_movement.gd::ground`，
+##     机动类型由 MA 底色（白/黑/红/黄）折算，MA 取当前面；合并快照丢了底色，
+##     由会话层注入的 `mergedUnitColors`（按 `stats.id` 索引）补回，补不回就让 `mobility` 留空；
+##   平字段（第三冬的生成方言：`attack/move/mobility/allowance`）→ 直接落同名字段。
+static func unit_view(piece: Dictionary, definition: Dictionary = {},
+		colors: Dictionary = {}) -> Dictionary:
+	var unit: Dictionary = piece.duplicate(true)
+	var stats: Variant = definition.get("stats", piece.get("stats", {}))
+	var profile: Dictionary = stats if stats is Dictionary else {}
+	if not unit.get("stats") is Dictionary:
+		unit["stats"] = profile
+	if profile.has("front") or profile.has("back"):
+		var def_id := str(profile.get("id", ""))
+		var colored: Variant = colors.get(def_id, null)
+		if colored is Dictionary:
+			for face_name: String in ["front", "back"]:
+				var face: Variant = profile.get(face_name, null)
+				if not face is Dictionary or str((face as Dictionary).get("ma_color", "")) != "":
+					continue
+				var color := str((colored as Dictionary).get(face_name, ""))
+				if color != "":
+					(face as Dictionary)["ma_color"] = color
+		var merged := Counter.ground(unit, profile)
+		unit = merged
+		unit["mobility"] = str(unit.get("mobility", ""))
+	else:
+		unit["combat"] = bool(unit.get("combat", false))
+		unit["attackCapable"] = _num(profile.get("attack", 0)) > 0.0 and bool(unit.get("combat", false))
+		unit["mode"] = str(unit.get("mode", "combat"))
+		unit["moveMode"] = unit.get("mode") == "move"
+		unit["mobility"] = str(profile.get("mobility", ""))
+		unit["allowance"] = _num(profile.get("allowance", 0.0))
+		var printed := _num(unit.get("re", profile.get("RE", 0.0)))
+		if printed <= 0.0:
+			printed = _num(unit.get("printedRe", 1.0))
+		unit["printedRe"] = printed
+	unit["id"] = str(unit.get("id", ""))
+	unit["name"] = str(definition.get("name", unit.get("name", "")))
+	unit["side"] = str(unit.get("side", ""))
+	unit["hex"] = str(unit.get("hex", ""))
+	unit["kind"] = str(unit.get("kind", "ground"))
+	unit["movementSupported"] = unit.get("movementSupported", true)
+	return unit
+
+
+## 通规盘面状态视图（只读快照）：单位归一、`kind=playing`、游标原样、补给点/空军基地转通规形状。
+## 写回只认 `apply_patch` 的字段，视图本身不回灌。
+static func state_view(game: Dictionary, side: String) -> Dictionary:
+	var units := {}
+	var defs: Dictionary = game.get("openingUnitDefinitions", {}) \
+		if game.get("openingUnitDefinitions") is Dictionary else {}
+	var colors: Dictionary = game.get("mergedUnitColors", {}) \
+		if game.get("mergedUnitColors") is Dictionary else {}
+	for raw_id: Variant in (game.get("units", {}) if game.get("units") is Dictionary else {}).keys():
+		var piece: Variant = (game.get("units") as Dictionary)[raw_id]
+		if not piece is Dictionary:
+			continue
+		var definition: Variant = defs.get(str((piece as Dictionary).get("definitionId", "")), {})
+		var unit := unit_view(piece, definition if definition is Dictionary else {}, colors)
+		unit["id"] = str(raw_id)
+		units[str(raw_id)] = unit
+	var view := {
+		"kind": "over" if bool(game.get("over", false)) else "playing",
+		"side": side,
+		"turn": int(game.get("turn", 1)),
+		"date": str(game.get("date", "")),
+		"cursor": (game.get("cursor", {}) as Dictionary).duplicate(true) \
+			if game.get("cursor") is Dictionary else {},
+		"units": units,
+		"dumps": game.get("dumps", {}) if game.get("dumps") is Dictionary else {},
+		"airBases": _airbase_rows(game, side),
+		"openingAirbases": _opening_airbases(game),
+		"groundMoves": (game.get("groundMoves", []) as Array).duplicate(true) \
+			if game.get("groundMoves") is Array else [],
+		"movementFreeFuel": bool(game.get("movementFreeFuel", false)),
+	}
+	if game.get("groundActivity") is Dictionary:
+		view["groundActivity"] = (game.get("groundActivity") as Dictionary).duplicate(true)
+	if game.get("barrageHistory") is Array:
+		view["barrageHistory"] = (game.get("barrageHistory") as Array).duplicate(true)
+	if game.get("airHistory") is Array:
+		view["airHistory"] = (game.get("airHistory") as Array).duplicate(true)
+	return view
+
+
+## 通规移动判据只从 `state.openingAirbases` 建「敌方基地格」初表，`state.airBases` 数组
+## 仅更新初表里已存在的键（`ground_movement.gd:68–83`）；合并层基地归属是可变索引，
+## 这里按**当前**归属整表补进去，空归属（无主）不阻挡，交给 L1 统一判。
+static func _opening_airbases(game: Dictionary) -> Dictionary:
+	var rows: Dictionary = {}
+	var bases: Variant = game.get("airBases", {})
+	if not bases is Dictionary:
+		return rows
+	for raw_hex: Variant in (bases as Dictionary).keys():
+		var row: Variant = (bases as Dictionary)[raw_hex]
+		if not row is Dictionary:
+			continue
+		var owner := str((row as Dictionary).get("side", ""))
+		if owner == "":
+			continue
+		rows[str(raw_hex)] = {"side": owner}
+	return rows
+
+
+## 合并层空军基地是 `hex → {side, level}` 索引（由盘面 “Airbase Strength N” 标记装配）；
+## 通规移动判据按数组逐条读，这里只换形状，不改归属。
+static func _airbase_rows(game: Dictionary, side: String) -> Array:
+	var rows: Array = []
+	var bases: Variant = game.get("airBases", {})
+	if not bases is Dictionary:
+		return rows
+	for raw_hex: Variant in (bases as Dictionary).keys():
+		var row: Variant = (bases as Dictionary)[raw_hex]
+		if not row is Dictionary:
+			continue
+		var owner := str((row as Dictionary).get("side", ""))
+		if owner == "":
+			owner = side
+		rows.append({"hex": str(raw_hex), "side": owner,
+			"level": maxi(1, int((row as Dictionary).get("level", 1)))})
+	return rows
+
+
+## 规划一次普通地面移动（只读）：返回 `{ok, value: {from, paths, costs, blockedReason}}`，
+## 供共享 UI 画可达格（与提交走同一套 L1 判据）。
+static func plan_movement(game: Dictionary, side: String, unit_id: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var view := state_view(game, side)
+	var unit: Dictionary = (view.units as Dictionary).get(unit_id, {})
+	if Modes.is_strategic(unit):
+		return Result.failure("link:move-strategic", "合并层补给网未建，战略模式移动暂不接受")
+	var reach := Movement.plan(view, side, unit_id, board(game), str(view.cursor.get("phase", "")))
+	if not reach.ok:
+		return reach
+	if Fuel.needs_fuel(unit, side, view) and not bool(view.get("movementFreeFuel", false)):
+		return Result.failure("link:move-fuel", "该机动单位须先供油（§12.5）")
+	return reach
+
+
+## 提交一次普通地面移动：先拦本层未接项，再走 L1 `ground_move_actions.gd::plan_move`，
+## 成功后把 patch 写回合并状态（失败不改写任何状态）。
+static func apply_move(game: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	var actor := MergedCampaign.phase_actor(game)
+	if actor == "" or actor != side:
+		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
+	var unit_id := str(action.get("unitId", action.get("unit_id", "")))
+	if unit_id == "":
+		return Result.failure("link:action-unit", "请选择要移动的算子")
+	var target := str(action.get("target", action.get("hex", "")))
+	if target == "":
+		return Result.failure("link:action-target", "请选择目标格")
+	var view := state_view(game, side)
+	var units: Dictionary = view.units
+	if not units.has(unit_id):
+		return Result.failure("link:action-unit", "合并盘面上没有该算子：%s" % unit_id)
+	var unit: Dictionary = units[unit_id]
+	if str(unit.get("hex", "")) == "":
+		return Result.failure("link:action-unit", "该算子不在盘面格上")
+	var mobility := UnitModel.normalize_mobility(unit.get("mobility", ""))
+	if not (UnitModel.MOBILITIES as Array).has(mobility):
+		return Result.failure("link:unit-mobility", "该算子印面缺机动类型，无法判定移动取费")
+	if Modes.is_strategic(unit):
+		return Result.failure("link:move-strategic", "合并层补给网未建，战略模式移动暂不接受")
+	if Fuel.needs_fuel(unit, side, view) and not bool(view.get("movementFreeFuel", false)):
+		return Result.failure("link:move-fuel", "该机动单位须先供油（§12.5）")
+	var phase := str(cursor.get("phase", ""))
+	if phase != Phase.MOVEMENT:
+		return Result.failure("link:move-phase", "普通地面移动只在移动阶段")
+	var over := stacking_refusal(view, side, unit_id, target)
+	if not over.ok:
+		return over
+	var planned := GroundMove.plan_move(view, side, unit_id, target, board(game), phase)
+	if not planned.ok:
+		return planned
+	var value: Dictionary = planned.value
+	var patch: Dictionary = value.get("patch", {}) if value.get("patch") is Dictionary else {}
+	_write_back(game, side, unit_id, value, patch)
+	return Result.success({"unitId": unit_id, "target": target,
+		"path": (value.get("path", []) as Array).duplicate(), "cost": float(value.get("cost", 0.0)),
+		"state": game})
+
+
+static func _write_back(game: Dictionary, side: String, unit_id: String, value: Dictionary,
+		patch: Dictionary) -> void:
+	var target := str(value.get("target", ""))
+	var path: Array = value.get("path", []) if value.get("path") is Array else []
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	if units.has(unit_id) and units[unit_id] is Dictionary:
+		var piece: Dictionary = units[unit_id]
+		piece["hex"] = target
+		piece["status"] = "on-map"
+		piece.erase("rvgkBox")
+	var sets: Dictionary = patch.get("stateSets", {}) if patch.get("stateSets") is Dictionary else {}
+	if sets.get("groundActivity") is Dictionary:
+		game["groundActivity"] = (sets.get("groundActivity") as Dictionary).duplicate(true)
+	if sets.get("groundMoves") is Array:
+		game["groundMoves"] = (sets.get("groundMoves") as Array).duplicate(true)
+	if sets.get("control") is Dictionary:
+		var control: Dictionary = game.get("hexControl", {}) if game.get("hexControl") is Dictionary else {}
+		for raw_hex: Variant in (sets.get("control") as Dictionary).keys():
+			var changed: Variant = (sets.get("control") as Dictionary)[raw_hex]
+			if str(changed) == side:
+				control[str(raw_hex)] = side
+		game["hexControl"] = control
+	if sets.get("airBases") is Array:
+		var bases: Dictionary = game.get("airBases", {}) if game.get("airBases") is Dictionary else {}
+		for raw_base: Variant in (sets.get("airBases") as Array):
+			if not raw_base is Dictionary:
+				continue
+			var row: Dictionary = raw_base
+			var hex := str(row.get("hex", ""))
+			if hex == "" or not bases.has(hex) or not bases[hex] is Dictionary:
+				continue
+			if str((bases[hex] as Dictionary).get("side", "")) != str(row.get("side", "")):
+				(bases[hex] as Dictionary)["side"] = str(row.get("side", ""))
+		game["airBases"] = bases
+	_log(game, "move", {"side": side, "unitId": unit_id, "target": target,
+		"cost": float(value.get("cost", 0.0)), "path": path.duplicate()})
+
+
+## §4.8a：移动不得把本方战斗单位堆到目标格上限之上（RE 口径与上限都取通规 `stacking.gd`）。
+## 只拦「这一步造成的超堆叠」：初设里本来就超限的格由 `overstacked` 单独报出，
+## 本子链不改写初设数据，也不替玩家决定消灭哪枚算子（超堆叠消灭窗属后续批次）。
+static func stacking_refusal(view: Dictionary, side: String, unit_id: String, target: String) -> Dictionary:
+	var unit: Dictionary = (view.units as Dictionary).get(unit_id, {})
+	if not bool(unit.get("combat", false)):
+		return Result.success({})
+	var limit := Stacking.limit()
+	var total := Stacking.unit_re(unit)
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		if str(raw_id) == unit_id:
+			continue
+		var other: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(other.get("side", "")) != side or not bool(other.get("combat", false)):
+			continue
+		if str(other.get("hex", "")) != target:
+			continue
+		total += Stacking.unit_re(other)
+	if total > float(limit):
+		return Result.failure("link:move-stacking",
+			"目标格 %s 堆叠将达 %s RE，超过上限 %d RE" % [target, _re_label(total), limit])
+	return Result.success({})
+
+
+## 本方可动名单之外，还供共享 UI 报初设/盘面既有的超堆叠格（只读，不改状态）。
+static func overstacked(game: Dictionary, side: String) -> Array:
+	return Stacking.overstacked_hexes(state_view(game, side), side)
+
+
+static func _re_label(re_value: float) -> String:
+	return str(int(re_value)) if re_value == floorf(re_value) else str(re_value)
+
+
+## 阶段收口：移动阶段末把盘面既有的超堆叠记入日志（初设数据问题的可见化），
+## 再交回合机推进（`merged_campaign.gd::end_phase` 负责航空整备跳过、换手与跨回合）。
+## 日志只在推进成功后写：`end_phase` 的拒绝路径（非行动方 / 游标 / 天气回调）不改状态，
+## 提前落日志会在 `historyLog` 里留下一条永远不会兑现的超堆叠事件。
+## 阶段末的硬断言留给超堆叠消灭窗（§4.8a 拥有者自选消灭），本子链不在此代选。
+static func complete_phase(game: Dictionary, side: String,
+		next_weather: Callable = Callable()) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	var overstack: Array = []
+	if str(cursor.get("phase", "")) == Phase.MOVEMENT:
+		var rows := overstacked(game, side)
+		for raw: Variant in rows:
+			if raw is Dictionary:
+				overstack.append({"hex": str((raw as Dictionary).get("hex", "")),
+					"re": float((raw as Dictionary).get("re", 0.0))})
+	var advanced := MergedCampaign.end_phase(game, side, next_weather)
+	if advanced.ok and advanced.value is Dictionary:
+		if not overstack.is_empty():
+			_log(game, "overstack", {"side": side, "hexes": overstack.duplicate(true)})
+		(advanced.value as Dictionary)["overstack"] = overstack
+	return advanced
+
+
+## 共享动作入口：只接本子链，其余动作按拒绝码显式回绝（不静默落到别的窗口）。
+static func apply_action(game: Dictionary, side: String, action: Dictionary,
+		next_weather: Callable = Callable()) -> Dictionary:
+	var kind := str(action.get("type", ""))
+	if MOVE_ACTIONS.has(kind):
+		return apply_move(game, side, action)
+	if kind == "complete-phase":
+		return complete_phase(game, side, next_weather)
+	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
+
+
+## 当前阶段该方可动算子名单（只读）：只按通规 `available` 的同口径过滤，**不做逐格可达搜索**
+## （合并盘面 1.7 万格，逐算子 BFS 会拖死界面）；可达格由点选后的 `plan_movement` 现算。
+static func movable_units(game: Dictionary, side: String) -> Array:
+	var view := state_view(game, side)
+	var phase := str(view.cursor.get("phase", ""))
+	var rows: Array = []
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
+			continue
+		if not bool(unit.get("combat", false)) or not (UnitModel.MOBILITIES as Array).has(
+				UnitModel.normalize_mobility(unit.get("mobility", ""))):
+			continue
+		if float(Activity.allowance(unit, phase)) <= 0.0:
+			continue
+		if (Activity.activity(view).spent as Dictionary).has(str(raw_id)):
+			continue
+		rows.append({"unitId": str(raw_id), "hex": str(unit.get("hex", "")),
+			"mobility": str(unit.get("mobility", ""))})
+	return rows
+
+
+static func _log(game: Dictionary, event: String, data: Dictionary = {}) -> void:
+	if not game.get("historyLog") is Array:
+		game["historyLog"] = []
+	(game["historyLog"] as Array).append({"turn": int(game.get("turn", 1)), "event": event,
+		"data": data})

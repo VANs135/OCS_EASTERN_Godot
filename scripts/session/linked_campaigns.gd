@@ -196,6 +196,10 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 			if tec.is_empty():
 				return Result.failure("link:tec", "找不到合并盘面取费要的三作地形表")
 			setup.value["mergedTec"] = tec
+			var colors := merged_unit_colors()
+			if colors.is_empty():
+				return Result.failure("link:unit-colors", "找不到合并盘面单位印面机动色要的各作算子母库")
+			setup.value["mergedUnitColors"] = colors
 			state["openingData"] = setup.value
 			if map_id == "ttw-crimea":
 				state.history["crimea"] = CrimeaWeather.initial_ice(opening.get("crimeaStartsFrozen", false))
@@ -367,6 +371,47 @@ static func merged_tec_data() -> Dictionary:
 		"third-winter": TtwTerrain.TEC.duplicate(true),
 		"source": "TFB TEC（works/tfb/data/movement-tec.json）· 克里米亚 TEC（works/crimea/data/map/tec_crimea.json）· 第三冬 TEC（works/third-winter/rules/terrain_cost.gd）",
 	}
+
+
+## 合并盘面单位印面的 MA 底色（`ma_color`）：合并快照生成时只留了 A/AR/MA 字符串，底色被丢掉，
+## 而通规 `scripts/data/counter_movement.gd` 正是按底色折算机动类型（白/黑/红/黄 → 徒步/轮式/履带/履带）。
+## 因此由本层（X）按各作自己的算子母库补一张 `统计 id → {front, back}` 的色表：
+##   TFB `data/counters.json`（按印面名索引，内层 `definition.id` 才是定义 id，与快照 `stats.id` 同一套）；
+##   克里米亚 `data/source/units.json::pieces`（`pieces[].id` 即定义 id，色在 `profile.front/back`）。
+## 第三冬是平字段方言（`stats` 自带 `mobility`），不进这张表。取不到的件不补色，
+## 联动层据此按「印面缺机动类型」显式拒绝，而不是猜一个类型。
+static func merged_unit_colors() -> Dictionary:
+	var out := {}
+	var tfb := JsonFile.read("res://works/tfb/data/counters.json")
+	if tfb.ok and tfb.value.document is Dictionary:
+		var defs: Variant = (tfb.value.document as Dictionary).get("definitions", {})
+		if defs is Dictionary:
+			for raw_name: Variant in (defs as Dictionary).keys():
+				var entry: Variant = (defs as Dictionary)[raw_name]
+				if not entry is Dictionary or not (entry as Dictionary).get("definition") is Dictionary:
+					continue
+				var definition: Dictionary = (entry as Dictionary).definition
+				_add_unit_colors(out, str(definition.get("id", "")), definition)
+	var crimea := JsonFile.read("res://works/crimea/data/source/units.json")
+	if crimea.ok and crimea.value.document is Dictionary:
+		var pieces: Variant = (crimea.value.document as Dictionary).get("pieces", [])
+		if pieces is Array:
+			for raw: Variant in (pieces as Array):
+				if not raw is Dictionary or not (raw as Dictionary).get("profile") is Dictionary:
+					continue
+				_add_unit_colors(out, str((raw as Dictionary).get("id", "")),
+					(raw as Dictionary).profile)
+	return out
+
+
+static func _add_unit_colors(out: Dictionary, id: String, profile: Dictionary) -> void:
+	if id == "" or out.has(id):
+		return
+	var front: Variant = profile.get("front", {})
+	var back: Variant = profile.get("back", {})
+	var front_color := str((front as Dictionary).get("ma_color", "")) if front is Dictionary else ""
+	var back_color := str((back as Dictionary).get("ma_color", "")) if back is Dictionary else ""
+	out[id] = {"front": front_color, "back": back_color}
 
 
 static func next_weather(state: Dictionary, date: String, prescribed: Dictionary = {}) -> Dictionary:

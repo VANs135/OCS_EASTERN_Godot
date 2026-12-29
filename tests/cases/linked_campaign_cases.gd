@@ -21,6 +21,8 @@ const MergedControl := preload("res://works/linked-campaigns/rules/merged_contro
 const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
+const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
+const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -41,6 +43,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_campaign_cases(expect)
 	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
+	_merged_movement_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -549,9 +552,10 @@ static func _merged_tec_cases(expect: Callable) -> void:
 	expect.call(opened.ok and injected.has("third-winter") and injected.has("crimea")
 		and injected.has("tfb") and (injected.get("source", "") as String).length() > 0,
 		"合并开局把三作地形表带进运行层 `game[\"mergedTec\"]`")
-	expect.call((MergedSave.SKIP_KEYS as Array).size() == 3
-		and (MergedSave.SKIP_KEYS as Array).has("mergedTec"),
-		"存档跳过 `board`/`openingUnitDefinitions`/`mergedTec` 三项，载入时由 `prepare` 重新注入")
+	expect.call((MergedSave.SKIP_KEYS as Array).size() == 4
+		and (MergedSave.SKIP_KEYS as Array).has("mergedTec")
+		and (MergedSave.SKIP_KEYS as Array).has("mergedUnitColors"),
+		"存档跳过 `board`/`openingUnitDefinitions`/`mergedTec`/`mergedUnitColors` 四项，载入时由 `prepare` 重新注入")
 
 
 ## 逐格归属：单源格归该作；双源格按 `merge_weak_src` 弱方（TFB/TTW/Crimea 标签）。
@@ -1783,6 +1787,294 @@ static func _merged_phase_cases(expect: Callable) -> void:
 	expect.call(not after_terminal.ok
 		and str(after_terminal.get("errorCode", "")) == "link:campaign-over",
 		"阶段机终局后拒绝继续结束阶段")
+
+
+## #200 合并层共享动作链·地面移动子链：方言归一、盘面取费、提交落盘、阶段收口与显式拒绝。
+static func _merged_movement_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并移动：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var defs: Dictionary = g.openingUnitDefinitions
+	var colors := Setup.merged_unit_colors()
+	var red_seen := false
+	for raw_id: Variant in colors.keys():
+		if str((colors[raw_id] as Dictionary).get("front", "")) == "red":
+			red_seen = true
+			break
+	expect.call(colors.size() > 1000 and red_seen
+		and str((colors.get("tfb_soviet_0048", {}) as Dictionary).get("front", "")) == "white",
+		"合并移动：会话层按各作算子母库补出印面机动色表（%d 项，Sov 47 Rifle Div 白码）" % colors.size())
+
+	var units: Dictionary = g.units
+	var ttw_id := _merged_id_by_ref(g, "Sov 50 Rifle Div")
+	var inf_id := _merged_id_by_ref(g, "Sov 23 Rifle Bde")
+	var tank_id := _merged_id_by_ref(g, "Sov 5.Tk 24 Tk Bde")
+	var hq_id := _merged_id_by_ref(g, "Sov HQ 4th Shock Army")
+	expect.call(ttw_id != "" and inf_id != "" and tank_id != "" and hq_id != "",
+		"合并移动：第三冬/TFB 印面件与无印值 HQ 均能在合并盘面上按 ref 定位")
+	if ttw_id == "" or inf_id == "" or tank_id == "" or hq_id == "":
+		return
+	var ttw_view := MergedMovement.unit_view(units[ttw_id], defs[str((units[ttw_id] as Dictionary).definitionId)], colors)
+	var inf_view := MergedMovement.unit_view(units[inf_id], defs[str((units[inf_id] as Dictionary).definitionId)], colors)
+	var tank_view := MergedMovement.unit_view(units[tank_id], defs[str((units[tank_id] as Dictionary).definitionId)], colors)
+	var hq_view := MergedMovement.unit_view(units[hq_id], defs[str((units[hq_id] as Dictionary).definitionId)], colors)
+	expect.call(str(ttw_view.get("mobility", "")) == "leg" and float(ttw_view.get("allowance", 0.0)) == 3.0
+		and float(ttw_view.get("printedRe", 0.0)) == 3.0 and bool(ttw_view.get("combat", true)),
+		"合并移动：第三冬平字段方言归一为徒步 MA3 RE3 战斗单位（Sov 50 Rifle Div）")
+	expect.call(str(inf_view.get("mobility", "")) == "leg" and float(inf_view.get("allowance", 0.0)) == 2.0
+		and float(inf_view.get("printedRe", 0.0)) == 2.0,
+		"合并移动：TFB 印刷方言按 MA 底色归一为徒步 MA2 RE2（Sov 23 Rifle Bde）")
+	expect.call(str(tank_view.get("mobility", "")) == "track" and bool(tank_view.get("attackCapable", false)),
+		"合并移动：TFB 黄码坦克件归一为履带且可攻击（Sov 5.Tk 24 Tk Bde）")
+	expect.call(str(hq_view.get("mobility", "")) == "" and str(hq_view.get("name", "")) == "Sov HQ 4th Shock Army",
+		"合并移动：印面缺机动色的 HQ 保留名字并把 mobility 留空（不猜类型）")
+
+	var area := MergedMovement.board(g)
+	var in_play: Callable = area.inPlay
+	var settlement: Callable = area.settlement
+	var cost_fn: Callable = area.cost
+	var view_all := MergedMovement.state_view(g, "soviet")
+	var village := "M95.128"
+	var village_row: Dictionary = (g.board.hexes as Dictionary).get(village, {})
+	var plain := ""
+	for raw_hex2: Variant in (g.board.hexes as Dictionary).keys():
+		var row2: Dictionary = (g.board.hexes as Dictionary)[raw_hex2]
+		if bool(row2.get("on_map", false)) and str(row2.get("city_level", "")) == "":
+			plain = str(raw_hex2)
+			break
+	var neighbour := ""
+	for raw_n: Variant in (g.board.neighbors as Dictionary).get("M121.29", []):
+		neighbour = str(raw_n)
+		break
+	expect.call(bool(in_play.call("M121.29")) and not bool(in_play.call("MZZ.999"))
+		and bool(settlement.call(village)) and str(village_row.get("city_level", "")) == "Village"
+		and plain != "" and not bool(settlement.call(plain)),
+		"合并移动：盘面 inPlay 只认封版地图格，settlement 只认聚落格（%s=村，%s=无聚落）" % [village, plain])
+	var leg_probe: Dictionary = (view_all.units as Dictionary)[ttw_id]
+	var step_ok: Variant = cost_fn.call(view_all, leg_probe, "M121.29", neighbour)
+	var step_same: Variant = cost_fn.call(view_all, leg_probe, "M121.29", "M121.29")
+	var step_off: Variant = cost_fn.call(view_all, leg_probe, "M121.29", "MZZ.999")
+	expect.call(step_ok is float and float(step_ok) > 0.0 and step_same == null and step_off == null,
+		"合并移动：取费相邻格为数字（%s），自边与图外格为不可通行" % str(step_ok))
+
+	var moves_before := (g.get("groundMoves", []) as Array).size()
+	var logs_before := (g.historyLog as Array).size()
+	var early := MergedMovement.apply_move(g, "soviet", {"type": "move-ground", "unitId": ttw_id, "target": neighbour})
+	expect.call(not early.ok and str(early.get("errorCode", "")) == "link:move-phase",
+		"合并移动：增援阶段拒绝普通地面移动（link:move-phase）")
+	var wrong_actor := MergedMovement.apply_move(g, "axis", {"type": "move-ground", "unitId": ttw_id, "target": neighbour})
+	expect.call(not wrong_actor.ok and str(wrong_actor.get("errorCode", "")) == "link:action-actor",
+		"合并移动：非行动方提交被拒（link:action-actor）")
+	var no_unit := MergedMovement.apply_move(g, "soviet", {"type": "move-ground", "unitId": "mc:u:none", "target": neighbour})
+	expect.call(not no_unit.ok and str(no_unit.get("errorCode", "")) == "link:action-unit",
+		"合并移动：盘面没有的算子被拒（link:action-unit）")
+
+	var to_movement := MergedCampaign.end_phase(g, "soviet")
+	expect.call(to_movement.ok and str(g.phase) == "movement",
+		"合并移动：增援阶段结束后进入苏方移动阶段")
+	var fuel_try := MergedMovement.apply_move(g, "soviet",
+		{"type": "move-ground", "unitId": tank_id, "target": neighbour})
+	expect.call(not fuel_try.ok and str(fuel_try.get("errorCode", "")) == "link:move-fuel",
+		"合并移动：履带战斗单位未供油时拒绝移动（link:move-fuel）")
+	var hq_try := MergedMovement.apply_move(g, "soviet", {"type": "move-ground", "unitId": hq_id, "target": neighbour})
+	expect.call(not hq_try.ok and str(hq_try.get("errorCode", "")) == "link:unit-mobility",
+		"合并移动：印面缺机动色的单位按 link:unit-mobility 拒绝，不猜类型")
+
+	var pick_id := ""
+	var pick_target := ""
+	for raw_id: Variant in (view_all.units as Dictionary).keys():
+		var unit: Dictionary = (view_all.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "":
+			continue
+		if not bool(unit.get("combat", false)) or str(unit.get("mobility", "")) != "leg":
+			continue
+		var reach := MergedMovement.plan_movement(g, "soviet", str(raw_id))
+		if not reach.ok:
+			continue
+		var paths: Dictionary = reach.value.get("paths", {})
+		if paths.is_empty():
+			continue
+		pick_id = str(raw_id)
+		for raw_target: Variant in paths.keys():
+			pick_target = str(raw_target)
+			break
+		break
+	expect.call(pick_id != "" and pick_target != "", "合并移动：可找到一个有可达格的徒步单位作样本")
+	if pick_id == "" or pick_target == "":
+		return
+	var from_hex := str((units[pick_id] as Dictionary).get("hex", ""))
+	var moves_mid := (g.get("groundMoves", []) as Array).size()
+	var plan_read := MergedMovement.plan_movement(g, "soviet", pick_id)
+	expect.call(plan_read.ok and (g.get("groundMoves", []) as Array).size() == moves_mid
+		and str((units[pick_id] as Dictionary).get("hex", "")) == from_hex,
+		"合并移动：可达规划只读，不改算子上格与移动台账")
+	var logs_move := (g.historyLog as Array).size()
+	var moved := MergedMovement.apply_move(g, "soviet",
+		{"type": "move-ground", "unitId": pick_id, "target": pick_target})
+	var moved_path: Array = moved.value.get("path", []) if moved.ok else []
+	var moved_value: String = JSON.stringify(moved.value) if moved.ok else ""
+	expect.call(moved.ok and str((units[pick_id] as Dictionary).get("hex", "")) == pick_target
+		and str((units[pick_id] as Dictionary).get("status", "")) == "on-map"
+		and (g.get("groundMoves", []) as Array).size() == moves_mid + 1
+		and (g.historyLog as Array).size() == logs_move + 1
+		and not (g.get("groundActivity", {}) as Dictionary).is_empty()
+		and float(((g.groundActivity as Dictionary).spent as Dictionary).get(pick_id, 0.0)) > 0.0
+		and float(moved.value.get("cost", 0.0)) > 0.0
+		and moved_path.size() >= 2 and str(moved_path[0]) == from_hex and str(moved_path[-1]) == pick_target,
+		"%s 由 %s 移到 %s 落盘（MP 记账 + 移动台账 + 日志各一，路径首末正确）；value=%s" % [
+			pick_id, from_hex, pick_target, moved_value])
+	var again := MergedMovement.apply_move(g, "soviet", {"type": "move-ground", "unitId": pick_id, "target": from_hex})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "move:unit",
+		"合并移动：同一单位同阶段不能二次移动（move:unit）")
+
+	var fake_view := {"units": {
+		"a": {"id": "a", "side": "soviet", "combat": true, "hex": "H1", "printedRe": 8.0, "stepsLost": 0},
+		"b": {"id": "b", "side": "soviet", "combat": true, "hex": "H2", "printedRe": 3.0, "stepsLost": 0},
+		"c": {"id": "c", "side": "soviet", "combat": false, "hex": "H1", "printedRe": 0.0, "stepsLost": 0},
+	}}
+	var denied := MergedMovement.stacking_refusal(fake_view, "soviet", "b", "H1")
+	var allowed := MergedMovement.stacking_refusal(fake_view, "soviet", "b", "H3")
+	var free_move := MergedMovement.stacking_refusal(fake_view, "soviet", "c", "H1")
+	expect.call(not denied.ok and str(denied.get("errorCode", "")) == "link:move-stacking"
+		and allowed.ok and free_move.ok,
+		"合并移动：8+3 RE 进同格按 link:move-stacking 拒绝，空格与非战斗单位不受限")
+
+	var over_rows := MergedMovement.overstacked(g, "soviet")
+	var over_ok := not over_rows.is_empty()
+	for raw_row: Variant in over_rows:
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = raw_row
+		if str(row.get("hex", "")) == "" or float(row.get("re", 0.0)) <= float(row.get("limit", 0)):
+			over_ok = false
+	expect.call(over_ok,
+		"合并移动：超堆叠只读查询按通规上限报出 %d 格（初设数据缺陷可见化）" % over_rows.size())
+	var completed := MergedMovement.complete_phase(g, "soviet")
+	var over_logged := false
+	for raw_entry: Variant in (g.historyLog as Array):
+		if str((raw_entry as Dictionary).get("event", "")) == "overstack":
+			over_logged = true
+	expect.call(completed.ok and str(g.phase) == "supply"
+		and (completed.value.get("overstack", []) as Array).size() == over_rows.size()
+		and over_logged,
+		"合并移动：移动阶段收口推进到补给阶段并把既有超堆叠记入日志")
+	var unknown := MergedMovement.apply_action(g, "soviet", {"type": "barrage"})
+	expect.call(not unknown.ok and str(unknown.get("errorCode", "")) == "link:action",
+		"合并移动：未接线的动作按 link:action 显式回绝")
+	var movable := MergedMovement.movable_units(g, "soviet")
+	expect.call(not movable.is_empty() and (movable[0] as Dictionary).has("mobility"),
+		"合并移动：可动名单只按通规口径过滤，不含逐格可达搜索")
+
+	# review P2 回归：通规移动判据只按 `openingAirbases` 建敌方基地初表，
+	# `airBases` 数组仅更新既有键；合并层若给空表，§4.8c「非攻击型单位不得进敌方空军基地格」
+	# 的门会整体失效。这里按当前归属整表补出，并做「改归属才可达」的 A/B。
+	var gate_opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(gate_opened.ok, "合并移动：基地阻挡回归前置（九月合并开局可装配）")
+	if not gate_opened.ok:
+		return
+	var g2: Dictionary = gate_opened.value
+	var gate_view := MergedMovement.state_view(g2, "soviet")
+	var opening_rows: Variant = gate_view.get("openingAirbases", {})
+	var owned_bases := 0
+	var first_axis_base := ""
+	for raw_bh: Variant in (g2.airBases as Dictionary).keys():
+		var base_side := str(((g2.airBases as Dictionary)[raw_bh] as Dictionary).get("side", ""))
+		if base_side == "":
+			continue
+		owned_bases += 1
+		if base_side == "axis" and first_axis_base == "":
+			first_axis_base = str(raw_bh)
+	expect.call(owned_bases > 0 and opening_rows is Dictionary
+		and (opening_rows as Dictionary).size() == owned_bases
+		and str(((opening_rows as Dictionary).get(first_axis_base, {}) as Dictionary).get("side", "")) == "axis",
+		"合并移动：状态视图按当前归属整表补出 openingAirbases 初表（%d 格，%s=axis）" % [
+			(opening_rows as Dictionary).size() if opening_rows is Dictionary else -1, first_axis_base])
+	var gate_board := MergedMovement.board(g2)
+	var gate_ok := false
+	var gate_detail := ""
+	var walker_tried := 0
+	for raw_walker: Variant in (gate_view.units as Dictionary).keys():
+		if walker_tried >= 40:
+			break
+		var walker := str(raw_walker)
+		var unit_w: Dictionary = (gate_view.units as Dictionary)[walker]
+		if str(unit_w.get("side", "")) != "soviet" or str(unit_w.get("hex", "")) == "":
+			continue
+		if not bool(unit_w.get("combat", false)) or bool(unit_w.get("attackCapable", false)):
+			continue
+		if str(unit_w.get("mobility", "")) != "leg" or float(unit_w.get("allowance", 0.0)) <= 0.0:
+			continue
+		var stand := ""
+		for raw_near: Variant in (g2.board.neighbors as Dictionary).get(first_axis_base, []):
+			var near := str(raw_near)
+			var taken := false
+			for raw_id3: Variant in (gate_view.units as Dictionary).keys():
+				var other3: Dictionary = (gate_view.units as Dictionary)[raw_id3]
+				if str(other3.get("hex", "")) == near and bool(other3.get("combat", false)):
+					taken = true
+					break
+			if not taken:
+				stand = near
+				break
+		if stand == "":
+			continue
+		walker_tried += 1
+		var gated: Dictionary = gate_view.duplicate(true)
+		gated["cursor"] = {"first": "soviet", "phasing": "soviet", "phase": "movement", "turn": 1}
+		((gated.units as Dictionary)[walker] as Dictionary)["hex"] = stand
+		var blocked: Dictionary = GroundMovement.plan(gated, "soviet", walker, gate_board, "movement")
+		if not blocked.ok or ((blocked.value.get("paths", {}) as Dictionary)).has(first_axis_base):
+			continue
+		var flipped: Dictionary = gated.duplicate(true)
+		(flipped["openingAirbases"] as Dictionary)[first_axis_base] = {"side": "soviet"}
+		for raw_row: Variant in (flipped.get("airBases", []) as Array):
+			if raw_row is Dictionary and str((raw_row as Dictionary).get("hex", "")) == first_axis_base:
+				(raw_row as Dictionary)["side"] = "soviet"
+		var opened_gate: Dictionary = GroundMovement.plan(flipped, "soviet", walker, gate_board, "movement")
+		if not opened_gate.ok or not ((opened_gate.value.get("paths", {}) as Dictionary)).has(first_axis_base):
+			continue
+		gate_ok = true
+		gate_detail = "%s 由 %s 进 %s" % [walker, stand, first_axis_base]
+		break
+	expect.call(gate_ok,
+		"合并移动：非攻击型单位被敌方空军基地格阻挡，仅改基地归属后可达（%s）" % gate_detail)
+
+	# review P3 回归：`complete_phase` 的日志必须等阶段推进成功后才落。
+	# 用最小盘面造一个「同格 11 RE、苏方移动阶段、错方收口」的拒绝路径。
+	var mini := {
+		"over": false,
+		"turn": 1,
+		"date": "1943-09-26",
+		"cursor": {"first": "soviet", "phasing": "soviet", "phase": "movement", "turn": 1},
+		"phase": "movement",
+		"phasing": "soviet",
+		"units": {
+			"x1": {"id": "x1", "side": "soviet", "hex": "H1", "status": "on-map", "combat": true, "re": 8.0},
+			"x2": {"id": "x2", "side": "soviet", "hex": "H1", "status": "on-map", "combat": true, "re": 3.0},
+		},
+		"openingUnitDefinitions": {}, "mergedUnitColors": {}, "airBases": {}, "historyLog": [],
+	}
+	var refused := MergedMovement.complete_phase(mini, "axis")
+	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "link:campaign-phase-actor"
+		and (mini.historyLog as Array).is_empty() and str((mini.cursor as Dictionary).phase) == "movement",
+		"合并移动：错方收口被拒时不写超堆叠日志，游标不动")
+	var accepted := MergedMovement.complete_phase(mini, "soviet")
+	var mini_over_count := (accepted.value.get("overstack", []) as Array).size() if accepted.ok else -1
+	var mini_logged := false
+	for raw_entry: Variant in (mini.historyLog as Array):
+		if str((raw_entry as Dictionary).get("event", "")) == "overstack":
+			mini_logged = true
+	expect.call(accepted.ok and mini_over_count == 1 and mini_logged,
+		"合并移动：推进成功后同一盘面才落超堆叠日志（%d 格）" % mini_over_count)
+
+
+static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:
+	var rows: Variant = (g.unitsByRef as Dictionary).get(ref, [])
+	if rows is Array and not (rows as Array).is_empty():
+		return str((rows as Array)[0])
+	return ""
 
 
 static func _merged_projection_cases(expect: Callable) -> void:

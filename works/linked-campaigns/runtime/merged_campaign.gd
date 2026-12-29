@@ -190,6 +190,7 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["ttwScoring"] = (scoring_v as Dictionary).duplicate(true)
 	game["tfbScoring"] = _copy_dict(od.get("tfbScoring", {}))
 	game["mergedTec"] = _copy_dict(od.get("mergedTec", {}))
+	game["mergedUnitColors"] = _copy_dict(od.get("mergedUnitColors", {}))
 
 	MergedVictory.setup(game)
 	_begin_game_turn(game)

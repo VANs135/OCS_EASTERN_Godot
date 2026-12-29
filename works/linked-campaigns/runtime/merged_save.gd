@@ -4,9 +4,10 @@ extends RefCounted
 ## 只做「状态存档」：把 `merged_campaign.gd::build` 产出的 `game` 里可变的键整体拍下来，
 ## 载入时贴在**同一开局**重建出的 `game` 上。动作日志的逐步回放不在本模块，剧本/地图数据由开局重建提供。
 ##
-## 存档内容 = `game` 全部键，去掉三项由开局重建且体量大的数据：
-##   `board`（封版地图，约 12 MB）、`openingUnitDefinitions`（算子定义表）与
-##   `mergedTec`（三作地形表，载入时 `prepare` 会按同一开局重新注入）。
+## 存档内容 = `game` 全部键，去掉四项由开局重建且体量大的数据：
+##   `board`（封版地图，约 12 MB）、`openingUnitDefinitions`（算子定义表）、
+##   `mergedTec`（三作地形表）与 `mergedUnitColors`（各作印面机动色表），
+##   后三项在载入时 `prepare` 会按同一开局重新注入。
 ## 因此存档体积与开局无关地落在 3.5–5.5 MB（三开局实测），并保持「新增状态键自动进档」——
 ## 不靠白名单，后续批次加状态字段时不会漏存。
 ## 编码用 Godot 的 `var_to_str` / `str_to_var` 而不是 JSON：JSON 会把所有整数读成浮点，
@@ -17,7 +18,7 @@ const Result := preload("res://scripts/core/result.gd")
 ## 版本 1 的档里这些键不存在，载入后 `corps_re_on_edge` 会静默算回 0，与「续玩=接着打」冲突，
 ## 因此按 `link:save-version` 整体拒绝，而不是让旧档在新规则下悄悄失效。
 const VERSION := 2
-const SKIP_KEYS := ["board", "openingUnitDefinitions", "mergedTec"]
+const SKIP_KEYS := ["board", "openingUnitDefinitions", "mergedTec", "mergedUnitColors"]
 ## 状态主体的必备键：缺任一项说明档被截断/手改过，载入会让「存档里有的键」与「开局初值」混成一份
 ## 自相矛盾的状态（如 `phase=exploitation` 配开局 `cursor=reinforcement`），因此按格式错误整体拒绝，
 ## 而不是让 base 的初值静默顶上缺失的那部分。
