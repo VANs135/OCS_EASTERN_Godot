@@ -149,6 +149,13 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["markers"] = built_markers.on_map
 	game["markersByRef"] = built_markers.by_ref
 	game["airBases"] = _build_airbases(built_markers.on_map)
+	# §10.0 偏移表要「目标格环形工事等级」；合并层此前没有这张表，炮击只能按 0 算。
+	# 这里把盘面 `Hedgehog N` 标记读成 `hex → level`（只读盘面事实，判定仍归 L1 `barrage_resolution.gd`）。
+	game["hedgehogs"] = _build_hedgehogs(built_markers.on_map)
+	# §10.0a/§10.1b：炮击台账（本阶段已轰格、已用炮兵、历史）。形状与 L1 patch 的 `barraged`/`spent` 同名。
+	# 键名不复用 `barrage`：`merged_fuel.gd::bulk_window` 把 `game.barrage != null` 当「本阶段有炮击」传进
+	# L1 `fuel.gd::bulk_window_open` 的 `has_barrage`（为真即关批量油窗），台账占用该键会误关全部的油。
+	game["barrageLedger"] = {"spent": {}, "barraged": {}, "history": []}
 	# §12.1：盘面 Supply Point 标记落成补给站台账（点数按印面 `count` 计 SP ×4T）。
 	game["dumps"] = MergedSupply.dumps(built_markers.on_map)
 	game["markerPool"] = []
@@ -363,6 +370,29 @@ static func _build_airbases(markers: Array) -> Dictionary:
 		if level > 0:
 			out[hex] = {"side": _text(marker.get("side", "")), "level": level,
 				"markerId": _text(marker.get("id", "")), "ref": ref}
+	return out
+
+
+## 从盘面 “Hedgehog N” 标记装配环形工事台账（hex → level），供 §10.0 偏移表读工事等级；
+## 同一格多个标记取最高级（工事升级即换标记），非 `Hedgehog N` 形状的标记不入表。
+static func _build_hedgehogs(markers: Array) -> Dictionary:
+	var out := {}
+	for raw: Variant in markers:
+		if not raw is Dictionary:
+			continue
+		var marker: Dictionary = raw
+		var ref := _text(marker.get("ref", ""))
+		if not ref.begins_with("Hedgehog "):
+			continue
+		var hex := _text(marker.get("hex", ""))
+		var level_text := ref.substr("Hedgehog ".length()).strip_edges()
+		if hex == "" or not level_text.is_valid_int():
+			continue
+		var level := int(level_text)
+		if level <= 0:
+			continue
+		if level > int(out.get(hex, 0)):
+			out[hex] = level
 	return out
 
 

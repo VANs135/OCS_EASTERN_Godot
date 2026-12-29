@@ -35,10 +35,13 @@ const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
+const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
 
 const MOVE_ACTIONS := ["move-ground", "ground-move"]
 const OVERSTACK_ACTIONS := ["resolve-overstack", "overstack-resolve"]
 const FUEL_ACTIONS := ["fuel-unit", "fuel"]
+const BARRAGE_PREVIEW := "barrage-preview"
+const BARRAGE_FIRE := "barrage-fire"
 const CITY_LEVELS := ["Village", "Minor City", "Major City"]
 
 
@@ -226,7 +229,15 @@ static func state_view(game: Dictionary, side: String) -> Dictionary:
 		# §12.5c-A：编队油台账（`{side, formation, recipients, source|headquartersId}`）。
 		"formationFuel": (game.get("formationFuel", []) as Array).duplicate(true) \
 			if game.get("formationFuel") is Array else [],
+		# §10.0a/§10.1b：本阶段已轰炸格（共享 UI 据此置灰炮兵与目标格，口径由 L1 `hex_key` 反解）。
+		"barraged": MergedBarrage.barraged_hexes(game),
+		# §10.0：环形工事台账 `hex → level`（来自盘面 `Hedgehog N` 标记），偏移表与界面提示共读。
+		"hedgehogs": (game.get("hedgehogs", {}) as Dictionary).duplicate(true) \
+			if game.get("hedgehogs") is Dictionary else {},
 	}
+	if game.get("pending") is Dictionary and not (game.get("pending") as Dictionary).is_empty():
+		# 须玩家作答的结算（`barrage-losses` 等）：窗口据此开目标方分配，不让阶段硬过。
+		view["pending"] = (game.get("pending") as Dictionary).duplicate(true)
 	if game.get("groundActivity") is Dictionary:
 		view["groundActivity"] = (game.get("groundActivity") as Dictionary).duplicate(true)
 	if game.get("barrageHistory") is Array:
@@ -456,6 +467,10 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 		return MergedFuel.apply_formation_buy(game, state_view(game, side), side, action)
 	if FUEL_ACTIONS.has(kind):
 		return MergedFuel.apply(game, state_view(game, side), side, action)
+	if kind == BARRAGE_PREVIEW:
+		return MergedBarrage.preview(game, state_view(game, side), side, action)
+	if kind == BARRAGE_FIRE:
+		return MergedBarrage.fire(game, state_view(game, side), side, action)
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
 
 

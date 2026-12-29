@@ -23,12 +23,14 @@ const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
+const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -51,6 +53,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
 	_merged_formation_fuel_cases(expect)
+	_merged_barrage_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2696,6 +2699,279 @@ static func _merged_hq_fuel_cases(expect: Callable) -> void:
 
 ## §12.5c-A：编队油（1 SP = 4T，持续到本方清理阶段末）。编队键＝印面编队（注记 → `stats.formation`），
 ## 印面没写编队归属的件回落到 5.0a 的军级归一；两条同源路径＝直抽同一补给站、或由已买油的司令部投送。
+## #206 §10.0/§10.0a/§10.1b-A：合并层地面炮击子链（预览 / 开火 / 付款落账 / 台账 / 拒绝码）。
+static func _merged_barrage_cases(expect: Callable) -> void:
+	expect.call(MergedBarrage.printed_steps(0.5) == 1 and MergedBarrage.printed_steps(1.0) == 1
+		and MergedBarrage.printed_steps(2.0) == 2 and MergedBarrage.printed_steps(3.0) == 3,
+		"合并炮击：步数口径 printedSteps=max(1,ceil(RE))")
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并炮击：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var guard := 0
+	while guard < 8 and not (str(g.cursor.get("phase", "")) in ["combat", "exploitation"] \
+			and MergedCampaign.phase_actor(g) == "soviet"):
+		var actor := MergedCampaign.phase_actor(g)
+		var advanced := MergedMovement.complete_phase(g, actor if actor != "" else "soviet")
+		if not advanced.ok:
+			break
+		guard += 1
+	expect.call(str(g.cursor.get("phase", "")) == "combat" and MergedCampaign.phase_actor(g) == "soviet",
+		"合并炮击：推进到苏军战斗阶段（%s / %s）" % [str(g.cursor.get("phase", "")),
+			MergedCampaign.phase_actor(g)])
+	if str(g.cursor.get("phase", "")) != "combat":
+		return
+	var view := MergedMovement.state_view(g, "soviet")
+	expect.call(view.get("barraged") is Array and (view.get("barraged") as Array).is_empty()
+		and (view.get("hedgehogs") as Dictionary).size() > 0,
+		"合并炮击：视图导出炮击台账与环形工事表（已轰 %d 格、工事 %d 格）" % [
+			(view.get("barraged", []) as Array).size(), (view.get("hedgehogs", {}) as Dictionary).size()])
+	var guns: Array = []
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("combat", false)):
+			continue
+		var profile: Dictionary = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		if profile.get("barrage") == null or profile.get("range") == null:
+			continue
+		guns.append({"id": str(raw_id), "hex": str(unit.get("hex", "")),
+			"range": int(profile.get("range", 0)), "barrage": float(profile.get("barrage", 0.0))})
+	expect.call(guns.size() > 20,
+		"合并炮击：本方在盘炮兵 %d 门（印面 barrage/range 可读）" % guns.size())
+	if guns.is_empty():
+		return
+	var target := ""
+	var battery := ""
+	var battery_hex := ""
+	for gun: Dictionary in guns:
+		var hex := _barrage_target_for(g, str(gun.hex), int(gun.range), "")
+		if hex != "":
+			target = hex
+			battery = str(gun.id)
+			battery_hex = str(gun.hex)
+			break
+	expect.call(target != "", "合并炮击：至少一门炮的射程内有敌方战斗单位（目标 %s、炮 %s）" % [target, battery])
+	if target == "":
+		return
+	var pending := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-preview", "unitIds": [battery], "target": target})
+	expect.call(pending.ok and float(pending.value.get("strength", 0.0)) > 0.0
+		and int(pending.value.get("cost", 0)) > 0 and (pending.value.get("sources", []) as Array).size() > 0,
+		"合并炮击：预览报出轰炸值/偏移/费用与付款来源（%s）" % str(pending.get("errorCode", "ok")))
+	if not pending.ok:
+		return
+	var plan: Dictionary = pending.value
+	var hedgehog := int((view.get("hedgehogs") as Dictionary).get(target, 0))
+	expect.call(int((plan.get("shifts", {}) as Dictionary).get("hedgehog", 0)) <= 0
+		and (hedgehog == 0 or int((plan.get("shifts", {}) as Dictionary).get("hedgehog", 0)) < 0),
+		"合并炮击：偏移表的工事档取自盘面 Hedgehog 标记（目标格 %d 级 → %d 档）" % [hedgehog,
+			int((plan.get("shifts", {}) as Dictionary).get("hedgehog", 0))])
+	# 射程检查必须先于开火：同一格一旦入 `barraged`，`series:barrage-hex` 会先命中。
+	var far := ""
+	for gun: Dictionary in guns:
+		if str(gun.id) == battery:
+			continue
+		if _distance(str(gun.hex), target) > int(gun.range):
+			far = str(gun.id)
+			break
+	if far != "":
+		var out_of_range := MergedMovement.apply_action(g, "soviet",
+			{"type": "barrage-preview", "unitIds": [far], "target": target})
+		expect.call(str(out_of_range.get("errorCode", "")) == "series:barrage-range",
+			"合并炮击：超出射程的炮兵被回绝（%s）" % str(out_of_range.get("errorCode", "ok")))
+	var cost := int(plan.get("cost", 0))
+	var source_id := str(((plan.get("sources", []) as Array)[0] as Dictionary).get("id", ""))
+	var tokens_before := int((g.dumps as Dictionary).get(source_id, {}).get("tokens", 0))
+	var fired := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [battery], "target": target})
+	expect.call(fired.ok, "合并炮击：开火结算成功（%s）" % str(fired.get("errorCode", "ok")))
+	if not fired.ok:
+		return
+	var report: Dictionary = fired.value.get("report", {})
+	var tokens_after := int((g.dumps as Dictionary).get(source_id, {}).get("tokens", -1))
+	expect.call(str(report.get("code", "")) != "" and bool(report.get("awaitingAllocation", true)) == false,
+		"合并炮击：轰炸表结果码 %s、DG %s、本批无待分配窗" % [str(report.get("code", "")),
+			str(report.get("dg", false))])
+	expect.call(source_id != "" and tokens_after == tokens_before - cost,
+		"合并炮击：轰炸费用从补给站落账（%s %d→%d，费用 %d）" % [source_id, tokens_before, tokens_after, cost])
+	var ledger: Dictionary = g.get("barrageLedger", {})
+	expect.call((ledger.get("barraged", {}) as Dictionary).size() == 1
+		and (ledger.get("spent", {}) as Dictionary).has(battery)
+		and (ledger.get("history", []) as Array).size() == 1
+		and (view.get("barraged", []) as Array).is_empty(),
+		"合并炮击：已轰格与已行动炮兵入台账、历史留档")
+	expect.call((MergedMovement.state_view(g, "soviet").get("barraged") as Array).has(target),
+		"合并炮击：视图按格号报出本阶段已轰格（%s）" % target)
+	var again := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [battery], "target": target})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "series:barrage-hex",
+		"合并炮击：同一格本阶段不得重复轰炸（%s）" % str(again.get("errorCode", "ok")))
+	var other_hex := _barrage_target_for(g, battery_hex, 99, target)
+	var spent := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [battery], "target": other_hex})
+	expect.call(other_hex == "" or str(spent.get("errorCode", "")) == "series:barrage-spent",
+		"合并炮击：本阶段已行动的炮兵不得再打（%s → %s）" % [other_hex,
+			str(spent.get("errorCode", "ok"))])
+	var facility := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-preview", "unitIds": [battery], "target": target, "targetKind": "airbase"})
+	expect.call(not facility.ok and str(facility.get("errorCode", "")) == "link:barrage-target",
+		"合并炮击：设施目标按未接线回绝（%s）" % str(facility.get("errorCode", "ok")))
+	var wrong_side := MergedMovement.apply_action(g, "axis",
+		{"type": "barrage-fire", "unitIds": [battery], "target": target})
+	expect.call(str(wrong_side.get("errorCode", "")) == "link:action-actor",
+		"合并炮击：非本阶段行动方被回绝（%s）" % str(wrong_side.get("errorCode", "ok")))
+	var no_gun := MergedMovement.apply_action(g, "soviet", {"type": "barrage-fire", "target": target})
+	expect.call(str(no_gun.get("errorCode", "")) == "link:barrage-battery",
+		"合并炮击：未选炮兵回绝（%s）" % str(no_gun.get("errorCode", "ok")))
+	var no_target := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [battery]})
+	expect.call(str(no_target.get("errorCode", "")) == "link:barrage-target",
+		"合并炮击：未选目标格回绝（%s）" % str(no_target.get("errorCode", "ok")))
+	var unknown := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-dance", "unitIds": [battery], "target": target})
+	expect.call(str(unknown.get("errorCode", "")) == "link:action",
+		"合并炮击：其余动作仍按未接线回绝（%s）" % str(unknown.get("errorCode", "ok")))
+	# 另两个开局同形：炮与目标都找得到，preview 能报出方案（不参与开火，避免改写各自台账）。
+	for raw_case: Variant in [["tfb-ttw", "january"], ["ttw-crimea", "september"]]:
+		var pair: Array = raw_case
+		var other_opened := Setup.open_merged(str(pair[0]), str(pair[1]), 4321)
+		if not other_opened.ok:
+			expect.call(false, "合并炮击：%s/%s 可开局" % [str(pair[0]), str(pair[1])])
+			continue
+		var og: Dictionary = other_opened.value
+		var steps := 0
+		while steps < 8 and not (str(og.cursor.get("phase", "")) in ["combat", "exploitation"] \
+				and MergedCampaign.phase_actor(og) == "soviet"):
+			var who := MergedCampaign.phase_actor(og)
+			var adv2 := MergedMovement.complete_phase(og, who if who != "" else "soviet")
+			if not adv2.ok:
+				break
+			steps += 1
+		var ov := MergedMovement.state_view(og, "soviet")
+		var ogun := ""
+		var otarget := ""
+		for raw_id2: Variant in (ov.units as Dictionary).keys():
+			var ou: Dictionary = (ov.units as Dictionary)[raw_id2]
+			if str(ou.get("side", "")) != "soviet" or str(ou.get("hex", "")) == "" \
+					or not bool(ou.get("combat", false)):
+				continue
+			var op: Dictionary = ou.get("stats", {}) if ou.get("stats") is Dictionary else {}
+			if op.get("barrage") == null or op.get("range") == null:
+				continue
+			var ohex := _barrage_target_for(og, str(ou.get("hex", "")), int(op.get("range", 0)), "")
+			if ohex == "":
+				continue
+			ogun = str(raw_id2)
+			otarget = ohex
+			break
+		var oplan := MergedMovement.apply_action(og, "soviet",
+			{"type": "barrage-preview", "unitIds": [ogun], "target": otarget})
+		expect.call(ogun != "" and otarget != "" and oplan.ok
+			and float(oplan.value.get("strength", 0.0)) > 0.0,
+			"合并炮击：%s/%s 同形预览出方案（%s）" % [str(pair[0]), str(pair[1]),
+				str(oplan.get("errorCode", "ok"))])
+
+	# review 回归（#206-R）：`deferLosses` 不再透传，否则 L1 写 `pending=barrage-losses` 但合并层
+	# 没有分配窗动作，之后任何 `preview` 都被 `barrage-window` 挡回，对局锁死。
+	var gate_opened := Setup.open_merged("tfb-ttw", "september", 1)
+	expect.call(gate_opened.ok, "合并炮击：review 回归用 seed 1 可开局")
+	if gate_opened.ok:
+		var rg: Dictionary = gate_opened.value
+		var gsteps := 0
+		while gsteps < 8 and not (str(rg.cursor.get("phase", "")) in ["combat", "exploitation"] \
+				and MergedCampaign.phase_actor(rg) == "soviet"):
+			var gwho := MergedCampaign.phase_actor(rg)
+			var gadv := MergedMovement.complete_phase(rg, gwho if gwho != "" else "soviet")
+			if not gadv.ok:
+				break
+			gsteps += 1
+		var rview := MergedMovement.state_view(rg, "soviet")
+		var rgun := ""
+		var rtarget := ""
+		for raw_id3: Variant in (rview.units as Dictionary).keys():
+			var ru: Dictionary = (rview.units as Dictionary)[raw_id3]
+			if str(ru.get("side", "")) != "soviet" or str(ru.get("hex", "")) == "" \
+					or not bool(ru.get("combat", false)):
+				continue
+			var rp: Dictionary = ru.get("stats", {}) if ru.get("stats") is Dictionary else {}
+			if rp.get("barrage") == null or rp.get("range") == null:
+				continue
+			var rhex := _barrage_target_for(rg, str(ru.get("hex", "")), int(rp.get("range", 0)), "")
+			if rhex == "":
+				continue
+			rgun = str(raw_id3)
+			rtarget = rhex
+			break
+		var shells_bad: Dictionary = MergedMovement.apply_action(rg, "soviet",
+			{"type": "barrage-preview", "unitIds": [rgun], "target": rtarget, "shells": 2})
+		expect.call(shells_bad.get("errorCode", "") == "link:barrage-supply",
+			"合并炮击：带补给缓存按未接线回绝（%s）" % str(shells_bad.get("errorCode", "ok")))
+		var keep_pending: Variant = rg.get("pending", null)
+		rg["pending"] = {"kind": "barrage-losses", "source": "link:barrage"}
+		var pending_bad: Dictionary = MergedMovement.apply_action(rg, "soviet",
+			{"type": "barrage-preview", "unitIds": [rgun], "target": rtarget})
+		expect.call(pending_bad.get("errorCode", "") == "link:barrage-pending",
+			"合并炮击：有未完成结算时先拦住（%s）" % str(pending_bad.get("errorCode", "ok")))
+		rg["pending"] = keep_pending if keep_pending is Dictionary else {}
+		var defer_fired: Dictionary = MergedMovement.apply_action(rg, "soviet",
+			{"type": "barrage-fire", "unitIds": [rgun], "target": rtarget, "deferLosses": true})
+		var drep: Dictionary = defer_fired.value.get("report", {}) \
+			if defer_fired.ok and defer_fired.value.get("report") is Dictionary else {}
+		var pending_after: Variant = rg.get("pending", {})
+		expect.call(defer_fired.ok and not bool(drep.get("awaitingAllocation", false)) \
+			and pending_after is Dictionary and (pending_after as Dictionary).is_empty(),
+			"合并炮击：deferLosses 不透传、不落待分配窗（%s / pending=%s）" % [
+				str(defer_fired.get("errorCode", "ok")), str(pending_after)])
+		expect.call(defer_fired.ok and not (defer_fired.value as Dictionary).has("state"),
+			"合并炮击：开火返回不带整份 game（state 键）")
+		expect.call(int(drep.get("stepLosses", 0)) == 0 or str(drep.get("allocatedBy", "")) == "auto",
+			"合并炮击：自动分配步损时必须标注来源（stepLosses=%d / %s）" % [
+				int(drep.get("stepLosses", 0)), str(drep.get("allocatedBy", ""))])
+		var shape_ok := true
+		for raw_dead: Variant in (rg.get("deadPile", []) as Array):
+			if raw_dead is Dictionary and not (raw_dead as Dictionary).has("source"):
+				shape_ok = false
+		expect.call(shape_ok, "合并炮击：死堆条目带 source，与合并层其它入堆同形")
+		var rtext := MergedSave.to_text(rg)
+		var rbase_open := Setup.open_merged("tfb-ttw", "september", 1)
+		if rbase_open.ok:
+			var rrestored := MergedSave.from_text(rtext, rbase_open.value)
+			var rledger: Dictionary = rrestored.value.get("barrageLedger", {}) \
+				if rrestored.ok and rrestored.value.get("barrageLedger") is Dictionary else {}
+			var rhist: Variant = rledger.get("history", [])
+			var rbarred: Variant = rledger.get("barraged", {})
+			expect.call(rrestored.ok and rhist is Array and (rhist as Array).size() >= 1 \
+				and rbarred is Dictionary and not (rbarred as Dictionary).is_empty() \
+				and rrestored.value.get("hedgehogs") is Dictionary,
+				"合并炮击：存档往返保留炮击台账与工事表（%s）" % str(rrestored.get("errorCode", "ok")))
+
+
+## 该炮兵射程内、非 `skip` 格的第一处敌方战斗单位格（找不到回空串）。
+static func _barrage_target_for(g: Dictionary, gun_hex: String, reach: int, skip: String) -> String:
+	if gun_hex == "":
+		return ""
+	var best := ""
+	var best_distance := 999
+	for raw_id: Variant in (g.units as Dictionary).keys():
+		var enemy: Dictionary = (g.units as Dictionary)[raw_id]
+		if str(enemy.get("side", "")) != "axis" or not bool(enemy.get("combat", false)):
+			continue
+		var hex := str(enemy.get("hex", ""))
+		if hex == "" or hex == gun_hex or hex == skip:
+			continue
+		var distance := _distance(hex, gun_hex)
+		if distance <= reach and distance < best_distance:
+			best = hex
+			best_distance = distance
+	return best
+
+
+static func _distance(a: String, b: String) -> int:
+	return HexGrid.distance(a, b)
+
+
 static func _merged_formation_fuel_cases(expect: Callable) -> void:
 	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
 	expect.call(opened.ok, "合并编队油：tfb-ttw/september 可开局")

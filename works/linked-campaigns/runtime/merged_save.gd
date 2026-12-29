@@ -100,6 +100,17 @@ static func restore(base: Dictionary, snapshot: Dictionary) -> Dictionary:
 			continue
 		var value: Variant = state[key]
 		base[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+	# 旧档没有 #206 的两枚盘面台账：缺则补默认形状（工事表按开局装配的 `markers` 已在 base 里，
+	# 这里只保证 `barrageLedger` 三个子键齐全，读方不必再判空）。
+	if not base.get("hedgehogs") is Dictionary:
+		base["hedgehogs"] = {}
+	var ledger: Dictionary = base.get("barrageLedger", {}) if base.get("barrageLedger") is Dictionary else {}
+	for key: String in ["spent", "barraged"]:
+		if not ledger.get(key) is Dictionary:
+			ledger[key] = {}
+	if not ledger.get("history") is Array:
+		ledger["history"] = []
+	base["barrageLedger"] = ledger
 	return Result.success(base)
 
 

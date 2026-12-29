@@ -1,0 +1,407 @@
+extends RefCounted
+
+## L3（联动层）：正式合并初设的共享动作链 —— 地面炮击子链。
+## 条款：§10.0/§10.0a/§10.1b-A（判据与轰炸表全在 L1 `actions/barrage_actions.gd` 与
+## `scripts/rules/series/data/tables/`，本层不复制任何一条）。
+##
+## 本文件只做三件事：
+##   1. 把合并视图装成 L1 炮击规划器认的 state（步数/印刷 RE 归一、炮击台账、
+##      盘面空军基地与环形工事表——工事等级来自盘面 `Hedgehog N` 标记，已在 `merged_campaign` 装配）；
+##   2. 把合并封版盘面装成 `board`（cells/neighbors/area/distance），表格走
+##      `StandardContext.shared_barrage_table`（共享 §10.0 表），不认作品名；
+##   3. 转发 `preview`/`fire`，把 patch 按「合并盘面真实字段」回灌（`units[steps|mode|disorganized]`、
+##      `deadPile`、`dumps`、`barrage.spent|barraged|history`、`pending`、`rng`），派生字段不回写。
+##
+## 尚未接的部分（按拒绝码显式挡住，不猜规则）：
+##   `link:barrage-target` 设施目标（机场/港口/运输破坏）——设施表与港口伤害台账未接；
+##   `link:barrage-allocate` 目标方手动选损窗——本批先走 L1 的轮流自动分配（`_auto_allocate`），
+##   选损窗与「目标方分配」留后续批；环形工事按盘面标记取级，缺标记即按无工事（0）。
+
+const Result := preload("res://scripts/core/result.gd")
+const Barrage := preload("res://scripts/rules/series/actions/barrage_actions.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
+const Modes := preload("res://scripts/rules/series/modes.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
+const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
+const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
+const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
+
+const LEDGER_KEY := "barrageLedger"
+const BARRAGE_ACTIONS := ["barrage-preview", "barrage-fire"]
+const COMBAT_UNITS := "combat-units"
+# 本批只接地面战斗单位目标：设施目标要设施表与港口伤害台账，拒绝而不假装能打。
+const UNSUPPORTED_TARGETS := ["airbase", "port", "trainbusting"]
+
+## 印面步数口径与两作运行层一致（TFB `_supply_unit` / 克里米亚 `_supply_unit`）：
+## `printedSteps = max(1, ceil(printedRe))`，`steps = printedSteps - stepsLost`。
+static func printed_steps(printed_re: float) -> int:
+	return maxi(1, int(ceili(printed_re)))
+
+
+## 合并视图的 `stats` 是生成器归一过的方块（`tools/build-linked-openings.py::ttw_def_meta`）：
+## `attack`（战斗面 AR）/`artRange`（炮兵 AR）/`barrage`/`range`/`move`/`mobility`。
+## 老快照若仍是 TFB 的 `front|back` 方言，这里回落取同键，绝不按 mode 猜值。
+static func _stat(profile: Dictionary, key: String) -> Variant:
+	if profile.has(key):
+		return profile[key]
+	var front: Variant = profile.get("front", null)
+	if front is Dictionary and (front as Dictionary).has(key):
+		return (front as Dictionary)[key]
+	var back: Variant = profile.get("back", null)
+	if back is Dictionary and (back as Dictionary).has(key):
+		return (back as Dictionary)[key]
+	return null
+
+
+static func _num(value: Variant) -> float:
+	if value is int or value is float:
+		return float(value)
+	if value is String and (value as String).strip_edges().is_valid_float():
+		return float((value as String).strip_edges())
+	return 0.0
+
+
+## 合并视图 → L1 炮击认的 state。只补规划器要读的字段，不改印值。
+static func state_for(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
+	var units := {}
+	var raw_units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	for raw_id: Variant in raw_units.keys():
+		var id := str(raw_id)
+		var source: Variant = raw_units[raw_id]
+		if not source is Dictionary:
+			continue
+		var unit: Dictionary = (source as Dictionary).duplicate(true)
+		var profile: Dictionary = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		var printed_re := float(unit.get("printedRe", 0.0))
+		if printed_re <= 0.0:
+			printed_re = _num(profile.get("RE", 1.0))
+			if printed_re <= 0.0:
+				printed_re = 1.0
+		var steps := printed_steps(printed_re)
+		unit["printedRe"] = printed_re
+		unit["printedSteps"] = steps
+		unit["steps"] = maxi(0, steps - int(unit.get("stepsLost", 0)))
+		unit["usedRe"] = int(unit.get("usedRe", 0))
+		unit["independentRe"] = bool(unit.get("independentRe", false))
+		# §10.0 弹幕密度按编队归属分档；编队键与 §12.5c-A 同一名字空间。
+		unit["formation"] = str(unit.get("formation", unit.get("formationLabel", "")))
+		units[id] = unit
+	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
+	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	var bases: Array = []
+	var raw_bases: Variant = game.get("airBases", {})
+	if raw_bases is Dictionary:
+		for raw_hex: Variant in (raw_bases as Dictionary).keys():
+			var row: Variant = (raw_bases as Dictionary)[raw_hex]
+			if row is Dictionary:
+				bases.append({"hex": str(raw_hex), "side": str((row as Dictionary).get("side", "")),
+					"level": int((row as Dictionary).get("level", 1))})
+	return {
+		"units": units,
+		"dumps": _dumps_of(game),
+		"turn": int(game.get("turn", 1)),
+		"phase": str(cursor.get("phase", "")),
+		"phasing": str(cursor.get("phasing", side)),
+		"pending": (game.get("pending", {}) as Dictionary).duplicate(true) \
+			if game.get("pending") is Dictionary else {},
+		"spent": (ledger.get("spent", {}) as Dictionary).duplicate(true) \
+			if ledger.get("spent") is Dictionary else {},
+		"barraged": (ledger.get("barraged", {}) as Dictionary).duplicate(true) \
+			if ledger.get("barraged") is Dictionary else {},
+		"rng": (game.get("rng", {}) as Dictionary).duplicate(true) \
+			if game.get("rng") is Dictionary else {},
+		"deadPile": (game.get("deadPile", []) as Array).duplicate(true) \
+			if game.get("deadPile") is Array else [],
+		"airBases": bases,
+		"markers": game.get("markers", []) if game.get("markers") is Array else [],
+		"supplyCaches": {},
+		"portDamage": {},
+		"outcome": "" if not bool(game.get("over", false)) else "done",
+		"hedgehogs": game.get("hedgehogs", {}) if game.get("hedgehogs") is Dictionary else {},
+	}
+
+
+## 合并视图 → 通规炮击上下文（`barrage_actions.gd` 只认这些回调，判据全在 L1）。
+static func context(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
+	var state := state_for(game, view, side)
+	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = raw.get("hexes", {}) if raw.get("hexes") is Dictionary else {}
+	var neighbors: Dictionary = raw.get("neighbors", {}) if raw.get("neighbors") is Dictionary else {}
+	var env := MergedFuel.environment(game, view, side)
+	var network: Variant = env.get("network")
+	var area: Array = []
+	var cells := {}
+	for raw_hex: Variant in hexes.keys():
+		var hex := str(raw_hex)
+		var cell: Variant = hexes[raw_hex]
+		if not cell is Dictionary or not bool((cell as Dictionary).get("on_map", false)):
+			continue
+		area.append(hex)
+		var present: Variant = (cell as Dictionary).get("terrains_present", [])
+		var terrains: Array = present if present is Array else []
+		if terrains.is_empty():
+			terrains = [str((cell as Dictionary).get("terrain", "Open"))]
+		cells[hex] = {"terrainsPresent": terrains, "terrain": str((cell as Dictionary).get("terrain", "Open"))}
+	var hedgehogs: Dictionary = state.get("hedgehogs", {})
+	var defs: Dictionary = game.get("openingUnitDefinitions", {}) \
+		if game.get("openingUnitDefinitions") is Dictionary else {}
+	var stats_by_id := {}
+	var raw_units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	for raw_id: Variant in raw_units.keys():
+		var unit: Dictionary = raw_units[raw_id]
+		var definition: Variant = defs.get(str(unit.get("definitionId", "")), {})
+		var profile: Dictionary = (definition as Dictionary).get("stats", {}) \
+			if definition is Dictionary and (definition as Dictionary).get("stats") is Dictionary else {}
+		if profile.is_empty():
+			profile = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		var effect := Modes.ground_mode_effect(StandardContext.mode_state(unit))
+		var printed_re := float(unit.get("printedRe", 1.0))
+		if printed_re <= 0.0:
+			printed_re = _num(_stat(profile, "RE"))
+		if printed_re <= 0.0:
+			printed_re = 1.0
+		var steps := printed_steps(printed_re)
+		# 炮兵 AR 取印面 `artRange`，普通单位取战斗面 `attack`；两者都缺按 0（不猜）。
+		var ar_value: Variant = _stat(profile, "artRange")
+		if ar_value == null:
+			ar_value = _stat(profile, "attack")
+		var barrage_value: Variant = _stat(profile, "barrage")
+		stats_by_id[str(raw_id)] = {
+			"ar": int(round(_num(ar_value))),
+			"canAttack": ar_value != null,
+			"canBarrage": bool(effect.get("canBarrage", true)) and barrage_value != null,
+			"barrage": _num(barrage_value),
+			"range": int(_num(_stat(profile, "range"))),
+			"printedRe": printed_re,
+			"remainingSteps": maxi(0, steps - int(unit.get("stepsLost", 0))),
+			"usedRe": int(unit.get("usedRe", 0)),
+			"independentRe": bool(unit.get("independentRe", false)),
+			"barrageFactor": float(effect.get("barrageFactor", 1.0)),
+		}
+	var unit_stats := func(unit: Dictionary) -> Dictionary:
+		return stats_by_id.get(str(unit.get("id", "")), {})
+	var board_ctx := StandardContext.build_board(area, cells, neighbors,
+		{},
+		func(_from: String, _to: String) -> Dictionary: return {},
+		func(_from: String, _to: String, _mobility: String) -> Variant: return null,
+		func(a: String, b: String) -> int: return HexGrid.distance(a, b),
+		func(_hex: String, _owner: String) -> bool: return false)
+	return {
+		"state": state,
+		"actor": side,
+		"definitions": defs,
+		"board": board_ctx,
+		"unitStats": unit_stats,
+		"modeState": func(unit: Dictionary) -> Dictionary: return StandardContext.mode_state(unit),
+		"paymentSources": func(unit: Dictionary, amount: int, purpose: String = "barrage") -> Array:
+			return FuelActions.payment_sources(_payment_context(state, network), unit, amount, purpose),
+		"canUseSource": func(_side: String, unit_hex: String, source_hex: String) -> bool:
+			return network.can_draw(unit_hex, source_hex, MergedFuel.DRAW_MOBILITY),
+		"canUseSourceForUnit": func(_side: String, unit_hex: String, source_hex: String,
+				_unit: Dictionary) -> bool:
+			return network.can_draw(unit_hex, source_hex, MergedFuel.DRAW_MOBILITY),
+		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
+		"fortLevel": func(hex: String) -> int: return int(hedgehogs.get(hex, 0)),
+	}
+
+
+## 合并台账 `game.dumps` 是本层唯一真相（#203 起由盘面标记装配、随存档走）；
+## 台账为空时才回落到标记重装配。
+static func _dumps_of(game: Dictionary) -> Dictionary:
+	if game.get("dumps") is Dictionary:
+		return (game.get("dumps") as Dictionary).duplicate(true)
+	var markers: Variant = game.get("markers", [])
+	return MergedSupply.dumps(markers if markers is Array else [])
+
+
+static func _payment_context(state: Dictionary, network: Variant) -> Dictionary:
+	return {
+		"state": state,
+		"canUseSourceForUnit": func(_side: String, unit_hex: String, source_hex: String,
+				_unit: Dictionary) -> bool:
+			return network.can_draw(unit_hex, source_hex, MergedFuel.DRAW_MOBILITY),
+	}
+
+
+## §10.0/§10.1b-A 预览：只读，返回行/列/偏移/补给来源，不改任何状态。
+static func preview(game: Dictionary, view: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	var checked := _check(game, side, action)
+	if not checked.ok:
+		return checked
+	var target_kind := str(action.get("targetKind", COMBAT_UNITS))
+	if UNSUPPORTED_TARGETS.has(target_kind):
+		return Result.failure("link:barrage-target", "合并层尚未接入设施目标轰炸：%s" % target_kind)
+	var target := str(action.get("target", action.get("hex", "")))
+	var planned := Barrage.preview(context(game, view, side), _ids(action), target,
+		_options(action, target_kind))
+	return planned
+
+
+## §10.0/§10.0a 开火：结算在当前工作副本上，patch 回灌合并状态。步损按 L1 轮流自动分配
+## （目标方手动选损窗留后续批）。
+static func fire(game: Dictionary, view: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	var checked := _check(game, side, action)
+	if not checked.ok:
+		return checked
+	var target_kind := str(action.get("targetKind", COMBAT_UNITS))
+	if UNSUPPORTED_TARGETS.has(target_kind):
+		return Result.failure("link:barrage-target", "合并层尚未接入设施目标轰炸：%s" % target_kind)
+	var target := str(action.get("target", action.get("hex", "")))
+	var ids := _ids(action)
+	var source_id := str(action.get("source", action.get("sourceId", action.get("dumpId", ""))))
+	var fired := Barrage.fire(context(game, view, side), ids, target, source_id,
+		_options(action, target_kind))
+	if not fired.ok:
+		return fired
+	var patch: Dictionary = fired.value.get("patch", {}) if fired.value.get("patch") is Dictionary else {}
+	_write_back(game, patch, target)
+	var report: Dictionary = fired.value.get("report", {}) if fired.value.get("report") is Dictionary else {}
+	# §10.0a 目标方对减损有选择权；合并层此批还没有分配窗，走 L1 轮流扣步，必须在结果里说清楚。
+	if int(report.get("stepLosses", 0)) > 0 and not bool(report.get("awaitingAllocation", false)):
+		report["allocatedBy"] = "auto"
+		report["allocationNote"] = "目标方选损窗未接，本批按 L1 轮流扣步"
+	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
+	var history: Array = ledger.get("history", []) if ledger.get("history") is Array else []
+	history.append({"turn": int(game.get("turn", 1)), "side": side, "target": target,
+		"batteries": ids.duplicate(), "code": str(report.get("code", "")),
+		"dice": (report.get("dice", []) as Array).duplicate(), "column": int(report.get("column", 0)),
+		"strength": float(report.get("strength", 0.0)), "cost": int(report.get("cost", 0)),
+		"source": str(report.get("source", "")), "dg": bool(report.get("dg", false)),
+		"stepLosses": int(report.get("stepLosses", 0)),
+		"payment": (report.get("payment", {}) as Dictionary).duplicate(true) \
+			if report.get("payment") is Dictionary else {},
+		"destroyed": (report.get("destroyed", []) as Array).duplicate()})
+	ledger["history"] = history
+	game[LEDGER_KEY] = ledger
+	return Result.success({"target": target, "report": report})
+
+
+static func _check(game: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	var actor := MergedCampaign.phase_actor(game)
+	if actor == "" or actor != side:
+		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
+	# 有未完成结算就先拦住：合并层还没有 `barrage-losses` 的分配窗动作，放行会把对局锁死。
+	var waiting: Variant = game.get("pending", {})
+	if waiting is Dictionary and not (waiting as Dictionary).is_empty():
+		return Result.failure("link:barrage-pending", "先完成当前结算（%s）" % str((waiting as Dictionary).get("kind", "")))
+	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	if not (str(cursor.get("phase", "")) in [Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]):
+		return Result.failure("link:barrage-window", "炮击只在反应/战斗/进击阶段")
+	if int(action.get("shells", 0)) > 0:
+		# §1.7/§21.10 补给缓存在合并层没有台账台账，宁可回绝也不静默按 0 抵扣。
+		return Result.failure("link:barrage-supply", "补给缓存（§1.7/§21.10）台账未接线")
+	if _ids(action).is_empty():
+		return Result.failure("link:barrage-battery", "请选择本方炮兵")
+	if str(action.get("target", action.get("hex", ""))) == "":
+		return Result.failure("link:barrage-target", "请选择目标格")
+	return Result.success({})
+
+
+static func _ids(action: Dictionary) -> Array:
+	var raw: Variant = action.get("unitIds", action.get("batteries", []))
+	if raw is Array:
+		return (raw as Array).duplicate()
+	var single := str(action.get("unitId", ""))
+	return [single] if single != "" else []
+
+
+## 透传给 L1 的选项。`deferLosses` 与 `shells` 一律不透传：
+##   前者会写 `state.pending = barrage-losses`，而合并层没有分配窗动作（放行会把对局锁死）；
+##   后者要 `supplyCaches` 台账（§1.7/§21.10），本层未建（在 `_check` 里按 `link:barrage-supply` 回绝）。
+static func _options(action: Dictionary, target_kind: String) -> Dictionary:
+	var options: Dictionary = {"targetKind": target_kind}
+	for key: String in ["batteries", "artilleryFactors", "losses"]:
+		if action.has(key):
+			options[key] = action[key]
+	return options
+
+
+## patch → 合并状态。只写盘面真实字段：单位回灌 `steps/stepsLost/mode/disorganized/usedRe`，
+## 消灭件进 `deadPile` 并从 `units` 摘除；`dumps`/`pending`/`rng`/`deadPile` 走 stateSets；
+## `barraged`/`spent` 进 `barrage` 台账（与 L1 同名键）。
+static func _write_back(game: Dictionary, patch: Dictionary, target: String) -> void:
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var upserts: Dictionary = patch.get("unitUpserts", {}) if patch.get("unitUpserts") is Dictionary else {}
+	for raw_id: Variant in upserts.keys():
+		var id := str(raw_id)
+		if not units.has(id) or not units[id] is Dictionary:
+			continue
+		var row: Dictionary = upserts[raw_id]
+		var piece: Dictionary = units[id]
+		for key: String in ["steps", "stepsLost", "mode", "disorganized", "usedRe", "reduced"]:
+			if row.has(key):
+				piece[key] = row[key]
+		if row.get("disorganized") == true:
+			piece["exploit"] = false
+	var removes: Array = patch.get("unitRemoves", []) if patch.get("unitRemoves") is Array else []
+	for raw_id: Variant in removes:
+		units.erase(str(raw_id))
+	game["units"] = units
+	var sets: Dictionary = patch.get("stateSets", {}) if patch.get("stateSets") is Dictionary else {}
+	# §10.0 轰炸费用从补给站扣：L1 把扣账放在 `dumpUpserts`/`dumpRemoves`（不是 stateSets），
+	# 这里必须逐行回灌，否则付款不落账（同一站可无限次放炮）。
+	var dump_upserts: Dictionary = patch.get("dumpUpserts", {}) \
+		if patch.get("dumpUpserts") is Dictionary else {}
+	var dumps: Dictionary = game.get("dumps", {}) if game.get("dumps") is Dictionary else {}
+	for raw_id: Variant in dump_upserts.keys():
+		var id := str(raw_id)
+		var row: Dictionary = (dump_upserts[raw_id] as Dictionary).duplicate(true)
+		if dumps.has(id) and dumps[id] is Dictionary:
+			(dumps[id] as Dictionary).merge(row, true)
+		else:
+			dumps[id] = row
+	var dump_removes: Array = patch.get("dumpRemoves", []) if patch.get("dumpRemoves") is Array else []
+	for raw_id: Variant in dump_removes:
+		dumps.erase(str(raw_id))
+	game["dumps"] = dumps
+	if sets.get("dumps") is Dictionary:
+		game["dumps"] = (sets.get("dumps") as Dictionary).duplicate(true)
+	if sets.get("rng") is Dictionary:
+		game["rng"] = (sets.get("rng") as Dictionary).duplicate(true)
+	if sets.get("pending") is Dictionary:
+		game["pending"] = (sets.get("pending") as Dictionary).duplicate(true)
+	if sets.get("deadPile") is Array:
+		# 死堆条目要与合并层其它入堆路径同形（超堆叠/到达撤编都带 `source/date/note`），
+		# 否则按 `source` 分组的下游（投影、胜负台账）会漏掉炮击损失。
+		var normalized: Array = []
+		for raw_dead: Variant in (sets.get("deadPile") as Array):
+			if not raw_dead is Dictionary:
+				continue
+			var row: Dictionary = (raw_dead as Dictionary).duplicate(true)
+			if not row.has("source"):
+				row["source"] = "link:barrage"
+				row["note"] = "§10.0a 炮击损失"
+				row["date"] = str(game.get("date", ""))
+				row["hex"] = ""
+			normalized.append(row)
+		game["deadPile"] = normalized
+	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
+	if sets.get("barraged") is Dictionary:
+		ledger["barraged"] = (sets.get("barraged") as Dictionary).duplicate(true)
+	if sets.get("spent") is Dictionary:
+		ledger["spent"] = (sets.get("spent") as Dictionary).duplicate(true)
+	game[LEDGER_KEY] = ledger
+	var logs: Array = game.get("historyLog", []) if game.get("historyLog") is Array else []
+	var patch_logs: Array = patch.get("logs", []) if patch.get("logs") is Array else []
+	for raw: Variant in patch_logs:
+		logs.append({"turn": int(game.get("turn", 1)),
+			"phasing": str(game.get("cursor", {}).get("phasing", "") if game.get("cursor") is Dictionary else ""),
+			"phase": str(game.get("cursor", {}).get("phase", "") if game.get("cursor") is Dictionary else ""),
+			"kind": "barrage", "text": str(raw)})
+	game["historyLog"] = logs
+
+
+## 当前阶段已轰过的目标格（只读，供共享 UI 置灰）：键形同 L1 `barrage_actions.gd::hex_key`。
+static func barraged_hexes(game: Dictionary) -> Array:
+	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
+	var barraged: Dictionary = ledger.get("barraged", {}) if ledger.get("barraged") is Dictionary else {}
+	var out: Array = []
+	for raw_key: Variant in barraged.keys():
+		var parts := str(raw_key).split(":")
+		if parts.size() == 4:
+			out.append(parts[3])
+	return out
