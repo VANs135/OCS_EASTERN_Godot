@@ -18,6 +18,8 @@ const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arriv
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
+const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
+const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
@@ -33,6 +35,7 @@ static func run(ctx: Dictionary) -> void:
 	_tfb(tfb.value, expect)
 	_crimea(crimea.value, expect)
 	_merged_opening_cases(expect)
+	_merged_board_cases(expect)
 	_merged_campaign_cases(expect)
 	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
@@ -339,6 +342,152 @@ static func _merged_identity_cases(state: Dictionary, expect: Callable) -> void:
 		keys.append(str((raw as Dictionary).get("key", "")))
 	expect.call(on_edge == chosen_re and "map-edge-a" in keys and int(probe.vpLedger.score) == before + 2,
 		"合并层同一军 %s 全上地图边缘后按 %.1f RE 记 map_edge_corps_a +2 VP" % [chosen, on_edge])
+
+
+## 合并封版盘面 → 通规取费 graph 的名目对位：格内地形名数组、格边障碍档（none/minor/major/blocked）、
+## 路线档（Primary/Secondary Road → road、Track → track、铁路 → rail），以及 dnieper/lake 的专规标记。
+## 取费表值不在本层（印面归属的 TEC 由调用方传入），故这里只验收装配和印面判读的自洽。
+static func _merged_board_cases(expect: Callable) -> void:
+	for spec: Dictionary in [
+			{"id": "tfb-ttw", "hexes": 17112, "edges": 50813, "none": 43469, "minor": 6111,
+				"major": 700, "blocked": 533, "road": 3625, "track": 2162, "dnieper": 147,
+				"lake": 379},
+			{"id": "ttw-crimea", "hexes": 10709, "edges": 31559, "none": 26150, "minor": 3665,
+				"major": 457, "blocked": 1287, "road": 2312, "track": 685, "dnieper": 147,
+				"lake": 279}]:
+		var tail := str(spec.get("id", ""))
+		var response := Map.load_map(tail)
+		if not response.ok:
+			expect.call(false, "%s 盘面可读（%s）" % [tail, str(response.error)])
+			continue
+		var board: Dictionary = response.value
+		var graph: Dictionary = MergedBoard.graph(board)
+		expect.call(graph.terrains.size() == int(spec.get("hexes", -1))
+			and graph.terrains.size() == (board.hexes as Dictionary).size()
+			and graph.edges.size() == int(spec.get("edges", -1))
+			and graph.edges.size() == (board.edges as Dictionary).size(),
+			"%s 合并盘面装配成通规 graph：%d 格 / %d 条实边（方向边不进 graph）"
+				% [tail, graph.terrains.size(), graph.edges.size()])
+		expect.call((graph.issues as Array).is_empty(),
+			"%s 合并盘面装配无印面判读缺口（%d 条 issues）" % [tail, (graph.issues as Array).size()])
+		var by_barrier := {"none": 0, "minor": 0, "major": 0, "blocked": 0}
+		var by_route := {"road": 0, "track": 0, "rail": 0}
+		var dnieper := 0
+		var lake := 0
+		var unknown := 0
+		var empty_terrain := 0
+		for raw_hex: Variant in (graph.terrains as Dictionary).keys():
+			if ((graph.terrains as Dictionary)[raw_hex] as Array).is_empty():
+				empty_terrain += 1
+		for raw_key: Variant in (graph.edges as Dictionary).keys():
+			var edge: Dictionary = (graph.edges as Dictionary)[raw_key]
+			# 无河在 graph 里必须是 null（通规据此判「可走路线」），统计时归回 none 桶。
+			var barrier := "none" if edge.get("river") == null else str(edge.get("river"))
+			if by_barrier.has(barrier):
+				by_barrier[barrier] = int(by_barrier[barrier]) + 1
+			else:
+				unknown += 1
+			# 路线档在 graph 里按通规用语分两处记：`road` 键放 road/track，`rail` 键放铁路。
+			match str(edge.get("road", "")):
+				"road":
+					by_route["road"] = int(by_route["road"]) + 1
+				"track":
+					by_route["track"] = int(by_route["track"]) + 1
+			if str(edge.get("rail", "")) == "rail":
+				by_route["rail"] = int(by_route["rail"]) + 1
+			match str(edge.get("special", "")):
+				"dnieper":
+					dnieper += 1
+				"lake":
+					lake += 1
+				"unknown":
+					unknown += 1
+		expect.call(empty_terrain == 0 and unknown == 0
+			and int(by_barrier["none"]) == int(spec.get("none", -1))
+			and int(by_barrier["minor"]) == int(spec.get("minor", -1))
+			and int(by_barrier["major"]) == int(spec.get("major", -1))
+			and int(by_barrier["blocked"]) == int(spec.get("blocked", -1))
+			and dnieper == int(spec.get("dnieper", -1)) and lake == int(spec.get("lake", -1)),
+			"%s 格边障碍档按印面 river_class 对位：none %d / minor %d / major %d / blocked %d（第聂伯 %d、湖岸 %d）"
+				% [tail, int(by_barrier["none"]), int(by_barrier["minor"]), int(by_barrier["major"]),
+					int(by_barrier["blocked"]), dnieper, lake])
+		var road_rows := 0
+		var track_rows := 0
+		var rail_rows := 0
+		for raw_key: Variant in (board.edges as Dictionary).keys():
+			var row: Dictionary = (board.edges as Dictionary)[raw_key]
+			if bool(row.get("rail_present", false)):
+				rail_rows += 1
+			if not bool(row.get("road_present", false)):
+				continue
+			match str(row.get("road_subclass", "")):
+				"Primary Road", "Secondary Road":
+					road_rows += 1
+				"Track":
+					track_rows += 1
+		expect.call(int(by_route["road"]) == int(spec.get("road", -1))
+			and int(by_route["track"]) == int(spec.get("track", -1))
+			and int(by_route["road"]) == road_rows and int(by_route["track"]) == track_rows
+			and int(by_route["rail"]) == rail_rows,
+			"%s 路线档对位：道路 %d（Primary+Secondary）/ 车道 %d / 铁路 %d"
+				% [tail, int(by_route["road"]), int(by_route["track"]), int(by_route["rail"])])
+		_merged_board_cost_cases(graph, expect, tail)
+
+
+## 取费契约：`graph` 的「无河」必须是 null，否则通规 `step_cost` 的
+## `use_routes and (river == null or bridged)` 判为有河，§6.1d 路线替代整段失效
+## （非河格边按格内取费记路）。这里真调 `MergedBoard.step_cost`，用 TTW 印表 TEC
+## （roadDefault 0.5、otherDefault 1、minor dry leg 1、Rough dry leg 2）对三个样本取费。
+static func _merged_board_cost_cases(graph: Dictionary, expect: Callable, tail: String) -> void:
+	var tec: Dictionary = TtwTerrainCost.TEC
+	var road_edge := ""
+	var rail_edge := ""
+	var river_edge := ""
+	for raw_key: Variant in (graph.edges as Dictionary).keys():
+		var key := str(raw_key)
+		var parts := key.split("|")
+		if parts.size() != 2:
+			continue
+		var edge: Dictionary = (graph.edges as Dictionary)[raw_key]
+		var ta: Array = (graph.terrains as Dictionary).get(parts[0], [])
+		var tb: Array = (graph.terrains as Dictionary).get(parts[1], [])
+		if ta.is_empty() or tb.is_empty():
+			continue
+		var none_river: bool = edge.get("river") == null
+		var bridged: bool = edge.get("bridge") == true
+		if road_edge == "" and none_river and ta == ["Open"] and tb == ["Open"] \
+				and str(edge.get("road", "")) == "road":
+			road_edge = key
+		# 通规 `step_cost` 先取道路、道路为空才取铁路，故铁路样本必须「有铁路无道路」。
+		if rail_edge == "" and none_river and not bridged and str(edge.get("rail", "")) == "rail" \
+				and edge.get("road") == null and (ta.has("Rough") or tb.has("Rough")):
+			rail_edge = key
+		# 未开桥的 minor 河段：路线替代不生效，只算格内 + 格边加成。
+		if river_edge == "" and str(edge.get("river", "")) == "minor" and not bridged \
+				and ta == ["Open"] and tb == ["Open"]:
+			river_edge = key
+		if road_edge != "" and rail_edge != "" and river_edge != "":
+			break
+	var road_cost: Variant = _merged_board_step(tec, graph, road_edge, "leg")
+	expect.call(road_edge != "" and road_cost == 0.5,
+		"%s 非河有路格边按 §6.1d 路线替代取 0.5（%s → %s，TTW roadDefault）"
+			% [tail, road_edge, str(road_cost)])
+	var rail_cost: Variant = _merged_board_step(tec, graph, rail_edge, "leg")
+	expect.call(rail_edge != "" and rail_cost == 1.0,
+		"%s 非河铁路跨 Rough 按铁路档取 1.0（不按格内 Rough 的 2；%s → %s）"
+			% [tail, rail_edge, str(rail_cost)])
+	var river_cost: Variant = _merged_board_step(tec, graph, river_edge, "leg")
+	expect.call(river_edge != "" and river_cost == 2.0,
+		"%s 未开桥的 minor 河段仍按格内 1 + 格边加成 1 取 2.0（%s → %s）"
+			% [tail, river_edge, str(river_cost)])
+
+
+static func _merged_board_step(tec: Dictionary, graph: Dictionary, key: String,
+		mobility: String) -> Variant:
+	var parts := key.split("|")
+	if key == "" or parts.size() != 2:
+		return null
+	return MergedBoard.step_cost(tec, graph, str(parts[0]), str(parts[1]), mobility, "dry")
 
 
 static func _merged_unit(setup: Dictionary, source_db: String, ref: String) -> Dictionary:

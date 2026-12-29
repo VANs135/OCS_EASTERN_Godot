@@ -1009,3 +1009,19 @@ UiView.modules.<module_id>:
   - 存档版本：`runtime/merged_save.gd::VERSION` 1→2。单位新增 `formation`/`currentRe`/`printedRe` 后，版本 1 的档载入会缺这三键，`corps_re_on_edge` 静默算回 0（续玩等于把本批修好的记分来源又关掉），因此旧档按 `link:save-version` 整体拒绝而不是静默迁就；版本不符用例的样例版本号相应改为 3（当前 2）。
   - 验证：定向 `linked_campaign_cases` 446/446、EXIT=0（`E:\Temp\lcases_197c.log`；首轮 445/446 因样例 ref 选了只存在于全局 `pieces` 的 `Sov 10.Gd Tk 61 Gd Tk Bde`，探针 `probe_identity197{,b,c}.gd` 确认 9 月初设里没有该单位后改用真实在场单位）；九道快速门禁全 exit=0（`E:\Temp\gate_197_1..9.log`）。
   - 诚实遗留：增援到达条目的 `formation` 只在 ref 前缀可推时才有（TTW 增援表行不带编队字段，快照 `arrivals` 内无 `formation`），后到且 ref 无分队号的独立旅/团仍不算军；步损模型未接，`currentRe` 不扣步，减阶后边缘 RE 会偏高（与作品层同一口径）；TFB 侧单位编队同样只靠 ref 前缀，`setup.tfbFormationGroups` 的编队组仍未进单位字段。
+
+- 2026-12-29：批次 #198 合并盘面取费图装配（L3 联动层；L1 通规、L2 共享专规与 UIE 未改；未改数据、未重出地图）：
+  - 口径落定（用户裁决，三条，后续批次照此执行）：
+    1. 合并格内 TEC **按印面归属取表**——每格用它 `sources` 里所属作品的表，跨作重合格按 `merge_weak_src` 的弱方；
+    2. 印表 `road_mp`/`river_mp` 的 `+` 前缀语义为**叠加**（加到格内取费之上，与通规 `TerrainCost.ordinary_cost` 的 hexside 加成同义；路线列的 `1/2`、`1/3` 是路线替代值，不带 `+`，仍走 §6.1d 路线替代）；
+    3. TFB 5.0b 可选胜利方案**暂缓**，不入本阶段批次。
+  - 先纠正上一批的误判：合并封版地图**不缺判读字段**。`works/linked-campaigns/data/import_maps.py::EDGE_FIELDS` 一直导出 `river_class`（minor/major/dnieper）、`road_subclass`（Primary Road/Secondary Road/Track）、`rail_class`、`road_mp`、`river_mp`、`blocked_kind`、`spit`、`seam_edge`；先前抽样命中的前几行恰好全为 null，被 `pick()` 省掉才像是缺字段。按当前 `import_maps.py` 对两包干跑重导，与现库 **hex/edge 计数相同、sha256 相同、逐行零漂移**，故本批**不重出地图**（省掉 13.3 MB/8.4 MB 两份封版的重生成与复核）。
+  - L3 变更：新增 `rules/merged_board.gd`，把 `data/board.gd::load_map` 的盘面装成通规取费要的 `graph`（`{"terrains": {hex: 地形名数组}, "edges": {edge_key: {"river","bridge","road","rail","special"}}, "issues": [...]}`），并透出 `step_cost`/`trace_step_cost` 两个转发入口（表值仍由调用方按口径 1 传入，本层不写任何 TEC 数字）：
+    - 障碍档对位：`river_class` minor/major → `minor`/`major`；`edge_terrain=lake` → `blocked` 并标 `special="lake"`（非封冻不可越，冰封例外留给专规 overlay）；`blocked` → `blocked`；`none` → 无河，`graph` 里落成 `null`（不是字符串 `none`：通规 `step_cost` 的门是 `use_routes and (river == null or bridged)`，写 `"none"` 会被当成有河，道路/铁路路线替代整段失效）；`river_class=dnieper` → `blocked` 并标 `special="dnieper"`（印表标 `SPECIAL(dnieper)`，无桥/无渡不得越过，通规只认 minor/major/blocked，开桥走 overlay `{"bridge": true, "route": "track"}`）；河段缺 `river_class` → `blocked` + `special="unknown"` 并记 `issues`，不静默放行。
+    - 路线档对位：Primary/Secondary Road → `road`（通规道路 0.5／泥地 1），Track → `track`（走通规其它档 1），`rail_present` → `rail`；有 `road_present` 却无 `road_subclass` 记 `issues` 并按 `road` 兜底（封版库实测 0 行）。
+    - 方向边（只有 `hex_a`+`dir_*`、无 `hex_b`）不进 `graph`：它们已由 `board_topology` 收进 `exterior`，不是可走格边。
+  - 实测（`E:\OCS\工作文件\probe_board198.py`/`probe_board198b.py`）：两包实边 50813 / 31559 条（全库 51340 / 32214 减去方向边 527 / 655）；障碍档 tfb-ttw 为 none 43469 / minor 6111 / major 700 / blocked 533（其中第聂伯 147、湖岸 379）、ttw-crimea 为 none 26150 / minor 3665 / major 457 / blocked 1287（第聂伯 147、湖岸 279）；路线档 tfb-ttw 道路 3625 / 车道 2162 / 铁路 3475、ttw-crimea 道路 2312 / 车道 685 / 铁路 1959。`issues` 两包均为 0 条。
+  - 用例（`tests/cases/linked_campaign_cases.gd`）：446→454——`_merged_board_cases` 每包 4 项（graph 格数/实边数与封版计数一致；`issues` 为空；四档障碍计数与第聂伯/湖岸专项计数；路线三档计数与印面 `road_subclass`/`rail_present` 行数一致），改挂在 `run()` 里直接跑两套封版，不重建开局。首轮 448/454：期望值按全库（含方向边）统计导致 6 项偏差，且用例把 `track` 当成独立键读——`graph` 按通规用语把车道放在 `road` 键（值为 `track`），改按 `edge.road` 取值后钉死。
+  - 验证：定向 `linked_campaign_cases` 454/454、EXIT=0（`E:\Temp\lcases_198c.log`；首轮 448/454 记录 `E:\Temp\lcases_198b.log`）。
+  - 诚实遗留：TEC 表值的**注入**尚未接（印面归属需要三作各自的表：第三冬在 `works/third-winter/rules/terrain_cost.gd::TEC` 常量、TFB 在 `works/tfb/data/movement-tec.json` 的印刷 `rows`、克里米亚在 `works/crimea/data/map/tec_crimea.json` 的 `rows`，且 TFB/克里米亚那份是印刷表方言（`P`/`All`/`Light Woods`/`Heavy Woods`），要先归一成通规 `TEC` 形状才能算；L3 不能 preload 别作，需按 #193 `tfbScoring` 的既有口径由会话层注入）；`road_mp`/`river_mp` 的逐格取值本批只做对位不做核值（取费接线时按印表逐列核对）；非河格边上的 4 条（tfb-ttw）/3 条（ttw-crimea）`bridge=true` 数据来源未核，本批按原值透传不判；湖岸封冻例外、第聂伯开桥仍靠专规 overlay。
+
