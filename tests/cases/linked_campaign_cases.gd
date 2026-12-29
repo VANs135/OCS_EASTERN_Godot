@@ -1964,9 +1964,10 @@ static func _merged_movement_cases(expect: Callable) -> void:
 	var unknown := MergedMovement.apply_action(g, "soviet", {"type": "barrage"})
 	expect.call(not unknown.ok and str(unknown.get("errorCode", "")) == "link:action",
 		"合并移动：未接线的动作按 link:action 显式回绝")
+	# 阶段门：此时游标已推进到补给阶段，名单按通规 `available` 的同口径应为空。
 	var movable := MergedMovement.movable_units(g, "soviet")
-	expect.call(not movable.is_empty() and (movable[0] as Dictionary).has("mobility"),
-		"合并移动：可动名单只按通规口径过滤，不含逐格可达搜索")
+	expect.call((movable as Array).is_empty(),
+		"合并移动：补给阶段不再列可动名单（阶段门，%d 行）" % (movable as Array).size())
 
 	# review P2 回归：通规移动判据只按 `openingAirbases` 建敌方基地初表，
 	# `airBases` 数组仅更新既有键；合并层若给空表，§4.8c「非攻击型单位不得进敌方空军基地格」
@@ -2069,6 +2070,40 @@ static func _merged_movement_cases(expect: Callable) -> void:
 			mini_logged = true
 	expect.call(accepted.ok and mini_over_count == 1 and mini_logged,
 		"合并移动：推进成功后同一盘面才落超堆叠日志（%d 格）" % mini_over_count)
+
+	# #202 口径收口：可动名单与通规 `available` 同口径（未结束 + 本方行动 + 只在移动阶段 +
+	# 有机动色与剩余 MP），并把「有 MP、本层暂不可动」的件按拒绝码列出，供 UI 直接分栏显示。
+	var gate_rows := MergedMovement.movable_units(g2, "soviet")
+	expect.call((gate_rows as Array).is_empty(),
+		"合并移动：增援阶段不列可动名单（%d 行）" % (gate_rows as Array).size())
+	var mv_ready := MergedMovement.complete_phase(g2, "soviet")
+	expect.call(mv_ready.ok and str(g2.phase) == "movement",
+		"合并移动：可动名单前置（推进到移动阶段）")
+	expect.call((MergedMovement.movable_units(g2, "axis") as Array).is_empty(),
+		"合并移动：非行动方的可动名单为空")
+	var rows_sv := MergedMovement.movable_units(g2, "soviet")
+	var sv_view: Dictionary = MergedMovement.state_view(g2, "soviet")
+	var ready_rows := 0
+	var fuel_rows := 0
+	var strat_rows := 0
+	var bad_rows := 0
+	for raw_row: Variant in rows_sv:
+		var row: Dictionary = raw_row
+		var unit_r: Dictionary = (sv_view.units as Dictionary).get(str(row.get("unitId", "")), {})
+		if str(unit_r.get("side", "")) != "soviet" or str(unit_r.get("hex", "")) == "" \
+				or not bool(unit_r.get("combat", false)):
+			bad_rows += 1
+		if bool(row.get("ready", false)):
+			ready_rows += 1
+			if str(row.get("reason", "")) != "":
+				bad_rows += 1
+		elif str(row.get("reason", "")) == "link:move-fuel":
+			fuel_rows += 1
+		elif str(row.get("reason", "")) == "link:move-strategic":
+			strat_rows += 1
+	expect.call(bad_rows == 0 and ready_rows > 0 and fuel_rows > 0,
+		"合并移动：可动名单分类（可动 %d、断油 %d、战略 %d，全部为在盘本方战斗件）" % [
+			ready_rows, fuel_rows, strat_rows])
 
 
 static func _merged_overstack_cases(expect: Callable) -> void:

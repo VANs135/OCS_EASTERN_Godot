@@ -1070,3 +1070,13 @@ UiView.modules.<module_id>:
   - 验证：定向 `linked_campaign_cases` 529/529、EXIT=0（`E:\Temp\lcases_201h.log` 修正前 528/528；红测 `lcases_201red.log`；还原后直调 529/529）。
   - 诚实遗留：仍无阶段末硬闸门（见上）；消失的算子只落 `deadPile`，尚未接「死亡堆重建/补员消费」；`pending` 每次重算一份 `state_view`（1578 件全量归一，单次约 1-2 秒），UI 侧应缓存同阶段结果而非逐帧调用；超堆叠消灭不区分「段末」与「阶段末」，目前任何非结束状态都允许，等补给/战斗段接上后再按段收口。
 
+- 2026-12-29：批次 #202 合并层可动名单口径收口与「暂不可动」分类（只改 L3 `runtime/merged_movement.gd::movable_units` 与用例；L1 通规、L2 共享专规/UIE、X 会话层、数据均未改）：
+  - 起因：#200 遗留 P3——`movable_units` 的注释自称「与通规 `available` 同口径」，实测只过滤了「本方 / 在盘 / 战斗 / 有机动色 / 有剩余 MP」，缺「对局未结束」「本阶段由本方行动」「只在移动阶段」三道门，增援阶段仍会返回 735 行，唯一调用方还只是测试。这条名单将来是共享 UI 的「谁还能动」直接数据源，口径不齐会让界面在增援阶段就点亮一批待动算子。
+  - 层级判断：可动判定本身全在 L1（`ground_activity.gd::allowance`、`fuel.gd::needs_fuel`、`modes.gd::is_strategic`、`phase.gd`），本批只在 L3 把四道门拼齐并复用 L1 的拒绝码给「有 MP 但本层暂不可动」的件分类，不复制判据、不在 L1 写作品名；分类结果只供 UI 显示，不构成新的判定口径。
+  - L3 变更：`movable_units(game, side)` 现依次过「`game.over` → 空」「`MergedCampaign.phase_actor(game) != side` → 空」「`cursor.phase != movement` → 空」，再逐件要求本方 / 在盘 / 战斗 / `Activity.allowance > 0` / 本阶段未记账；通过的件按 `link:unit-mobility`（印面缺机动色）→ `link:move-strategic`（战略模式）→ `link:move-fuel`（须先供油且未 `movementFreeFuel`）分类，行形状由 `{unitId, hex, mobility}` 扩成 `{unitId, hex, mobility, ready, reason}`（`ready` 为假时 `reason` 即拒绝码，可动件 `reason=""`）。仍然不做逐格可达搜索。
+  - 实测（探针 `E:\OCS\工作文件\probe_mv202a.gd`，`tfb-ttw/september` seed 4321）：开局（增援阶段）`0` 行；一次 `complete_phase` 进移动阶段后，非行动方 `axis` `0` 行、苏方 `735` 行 = 可动 `488` + 断油 `247`（轮式/履带，合并层仍无供油子系统）+ 战略 `0`，无异常行，整表耗时 34 ms；把游标推到补给阶段后名单回到 `0` 行。
+  - 用例（`tests/cases/linked_campaign_cases.gd::_merged_movement_cases`）：529→533。原「`movable_units` 非空且含 `mobility`」那条改成「补给阶段名单为空（阶段门）」；另用同一 `gate_opened` 盘面新起四条：增援阶段 0 行、推进到移动阶段成功、非行动方 0 行、移动阶段分类（可动 > 0、断油 > 0、全部行都对应本方在盘战斗单位、可动件 `reason` 必须为空）。
+  - 验证：定向 `linked_campaign_cases` 533/533、EXIT=0（`E:\Temp\lcases_202b.log`；首次 `lcases_202a.log` 是测试文件里 `to_movement` 变量重名的 ParseError，已改名 `mv_ready`）；九道快速门禁与 `delegation-audit`/`check-judgements` 见本批日志 `E:\Temp\gate_202a_1..9.log`、`gate_202b_10/11.log`。
+  - 诚实遗留：`link:move-strategic` 现恒 0 行——合并快照的算子没有 `mode` 字段，L1 `modes.gd::is_strategic` 对合并视图恒假，这条分类要等战略模式（11.5）随补给网一起接入后才有行；名单不含「本阶段已记账（已动过）」的件，与通规 `available` 一致，UI 若要显示「已动」须另读 `groundActivity.spent`；名单仍是纯只读查询，无缓存，每次调用重建一份 `state_view`（约 1-2 秒），界面应按阶段缓存。
+
+

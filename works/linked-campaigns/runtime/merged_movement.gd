@@ -426,25 +426,46 @@ static func resolve_overstack(game: Dictionary, side: String, hex: String,
 	return MergedOverstack.resolve(game, state_view(game, side), side, hex, unit_ids)
 
 
-## 当前阶段该方可动算子名单（只读）：只按通规 `available` 的同口径过滤，**不做逐格可达搜索**
-## （合并盘面 1.7 万格，逐算子 BFS 会拖死界面）；可达格由点选后的 `plan_movement` 现算。
+## 当前阶段该方可动算子名单（只读）：口径与通规 `available` 对齐——对局未结束、本阶段由本方行动、
+## 只在移动阶段、算子在盘面、印面有可用机动类型、本阶段还有剩余 MP；**不做逐格可达搜索**
+## （合并盘面 1.7 万格，逐算子 BFS 会拖死界面），可达格由点选后的 `plan_movement` 现算。
+## 名单同时把「在盘面、有 MP，但本层现有条件还不能动」的件按拒绝码列出来（`ready=false` + `reason`），
+## 供共享 UI 直接显示断油/战略/缺机动色三张名单，不在界面层重复推断同一批判据：
+##   `link:move-fuel` 须先供油（§12.5，合并层尚无 SP/供油子系统）；`link:move-strategic` 战略模式待补给网；
+##   `link:unit-mobility` 印面缺机动类型（快照丢了 MA 底色且注入表也补不回）。
 static func movable_units(game: Dictionary, side: String) -> Array:
+	if bool(game.get("over", false)):
+		return []
+	var actor := MergedCampaign.phase_actor(game)
+	if actor == "" or actor != side:
+		return []
 	var view := state_view(game, side)
 	var phase := str(view.cursor.get("phase", ""))
+	if phase != Phase.MOVEMENT:
+		return []
+	var spent: Dictionary = Activity.activity(view).spent as Dictionary
+	var free_fuel := bool(view.get("movementFreeFuel", false))
 	var rows: Array = []
 	for raw_id: Variant in (view.units as Dictionary).keys():
 		var unit: Dictionary = (view.units as Dictionary)[raw_id]
 		if str(unit.get("side", "")) != side or str(unit.get("hex", "")) == "":
 			continue
-		if not bool(unit.get("combat", false)) or not (UnitModel.MOBILITIES as Array).has(
-				UnitModel.normalize_mobility(unit.get("mobility", ""))):
+		if not bool(unit.get("combat", false)):
 			continue
 		if float(Activity.allowance(unit, phase)) <= 0.0:
 			continue
-		if (Activity.activity(view).spent as Dictionary).has(str(raw_id)):
+		if spent.has(str(raw_id)):
 			continue
+		var mobility := UnitModel.normalize_mobility(unit.get("mobility", ""))
+		var reason := ""
+		if not (UnitModel.MOBILITIES as Array).has(mobility):
+			reason = "link:unit-mobility"
+		elif Modes.is_strategic(unit):
+			reason = "link:move-strategic"
+		elif Fuel.needs_fuel(unit, side, view) and not free_fuel:
+			reason = "link:move-fuel"
 		rows.append({"unitId": str(raw_id), "hex": str(unit.get("hex", "")),
-			"mobility": str(unit.get("mobility", ""))})
+			"mobility": str(unit.get("mobility", "")), "ready": reason == "", "reason": reason})
 	return rows
 
 
