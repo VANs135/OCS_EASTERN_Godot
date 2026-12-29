@@ -12,7 +12,10 @@ extends RefCounted
 ## 落盘再载入后 `re`/`combat` 等会从 `3` 变 `3.0`，投影与文案随之漂移；`var_to_str` 保原类型。
 const Result := preload("res://scripts/core/result.gd")
 
-const VERSION := 1
+## 版本 2：#197 起地面单位新增 `formation`/`currentRe`/`printedRe`（5.0a 地图边缘军级 RE 的判据输入）。
+## 版本 1 的档里这些键不存在，载入后 `corps_re_on_edge` 会静默算回 0，与「续玩=接着打」冲突，
+## 因此按 `link:save-version` 整体拒绝，而不是让旧档在新规则下悄悄失效。
+const VERSION := 2
 const SKIP_KEYS := ["board", "openingUnitDefinitions"]
 ## 状态主体的必备键：缺任一项说明档被截断/手改过，载入会让「存档里有的键」与「开局初值」混成一份
 ## 自相矛盾的状态（如 `phase=exploitation` 配开局 `cursor=reinforcement`），因此按格式错误整体拒绝，

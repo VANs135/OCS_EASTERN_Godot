@@ -15,6 +15,7 @@ const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arriv
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
+const UnitIdentity := preload("res://works/linked-campaigns/runtime/unit_identity.gd")
 
 const GROUPS := {
 	"tfb-ttw": ["tfb", "third-winter"],
@@ -247,13 +248,16 @@ static func _build_units(rows: Array, defs: Dictionary, by_name: Dictionary) -> 
 		var world := str(row.get("worldHex", ""))
 		var status := "box" if box != "" else ("on-map" if world != "" else "unplaced")
 		var piece := row.duplicate(true)
+		var current_re := float(definition.get("re", 0.0))
 		piece.merge({
 			"id": id, "unitId": uid, "definitionId": uid, "ref": ref,
 			"side": _row_side(row, definition), "work": _work_of(source_db), "sourceDb": source_db,
 			"group": "units", "hex": world, "status": status,
 			"hasProfile": definition.get("profile") is Dictionary,
 			"combat": bool(definition.get("combat", false)),
-			"re": float(definition.get("re", 0.0)),
+			"re": current_re,
+			"formation": UnitIdentity.formation_of(row),
+			"currentRe": current_re, "printedRe": current_re,
 			"destroyed": false, "eliminated": false,
 		}, true)
 		units[id] = piece
@@ -1481,12 +1485,15 @@ static func _place_arrival_unit(game: Dictionary, entry: Dictionary, side: Strin
 	var ref := str(entry.get("ref", ""))
 	_prune_setup_ref(game, ref)
 	var source_db := str(entry.get("sourceDb", ""))
+	var current_re := float(definition.get("re", 0.0))
 	var piece := {"id": id, "unitId": uid, "definitionId": uid, "ref": ref, "side": side,
 		"work": _work_of(source_db), "sourceDb": source_db, "group": "units", "hex": hex,
 		"status": "box" if box != "" else "on-map",
 		"hasProfile": definition.get("profile") is Dictionary,
 		"combat": bool(definition.get("combat", false)),
-		"re": float(definition.get("re", 0.0)),
+		"re": current_re,
+		"formation": UnitIdentity.formation_of(entry),
+		"currentRe": current_re, "printedRe": current_re,
 		"destroyed": false, "eliminated": false,
 		"source": "link:campaign-arrival", "arrivedOn": str(game.get("date", "")), "arrivalKey": key}
 	if box != "":

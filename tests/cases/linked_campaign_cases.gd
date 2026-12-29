@@ -257,6 +257,90 @@ static func dp_blocks(od: Dictionary) -> int:
 	return count
 
 
+## 合并层单位身份落盘：编队按「编队:」注记或 ref 前缀补全，当前 RE 按算子定义取；
+## 5.0a 地图边缘军级 RE 判据靠这两个字段按同一军合计，缺一个就恒 0。
+static func _merged_identity_cases(state: Dictionary, expect: Callable) -> void:
+	var ref_dirty := 0
+	var sample_formation := ""
+	var sample_re := -1.0
+	var sample_printed := -1.0
+	var note_formation := ""
+	var corps_covered := 0
+	for raw_unit: Variant in (state.units as Dictionary).values():
+		var unit: Dictionary = raw_unit
+		if float(unit.get("currentRe", -1.0)) != float(unit.get("re", -2.0)):
+			ref_dirty += 1
+		if str(unit.get("side", "")) != "soviet" or not bool(unit.get("combat", false)):
+			continue
+		var formation := str(unit.get("formation", ""))
+		if JanuaryVictory._corps_key(formation) != "":
+			corps_covered += 1
+		match str(unit.get("ref", "")):
+			"Sov 1.Gd Tk 16 Gd Tk Bde":
+				sample_formation = formation
+				sample_re = float(unit.get("currentRe", -1.0))
+				sample_printed = float(unit.get("printedRe", -1.0))
+			"Sov 5.Gd Cav 11 Gd Cav Div":
+				note_formation = formation
+	expect.call(ref_dirty == 0 and sample_formation == "1.Gd Tk" and sample_re == 2.0
+		and sample_printed == 2.0 and note_formation == "5.Gd Cav" and corps_covered >= 150,
+		"合并层单位按注记/ref 前缀落编队并以印刷 RE 作当前 RE（%d 个坦克/机械化军单位可判边缘 RE）" % corps_covered)
+	var board: Dictionary = state.board
+	var rule_a: Dictionary = state.ttwScoring.mapEdge[0]
+	var edge: Array = []
+	for raw_hex: Variant in (rule_a.get("hexes", []) as Array):
+		var world := Map.to_world(board, "third-winter", str(raw_hex))
+		if world != "":
+			edge.append(world)
+	var by_formation := {}
+	for raw_id: Variant in (state.units as Dictionary).keys():
+		var unit: Dictionary = state.units[raw_id]
+		if str(unit.get("side", "")) != "soviet" or not bool(unit.get("combat", false)):
+			continue
+		var formation := str(unit.get("formation", ""))
+		if JanuaryVictory._corps_key(formation) == "":
+			continue
+		if not by_formation.has(formation):
+			by_formation[formation] = []
+		(by_formation[formation] as Array).append(str(raw_id))
+	var chosen := ""
+	var chosen_ids: Array = []
+	var chosen_re := 0.0
+	for raw_formation: Variant in by_formation.keys():
+		var ids: Array = by_formation[raw_formation]
+		if ids.size() < 2 or ids.size() > edge.size():
+			continue
+		var total := 0.0
+		for raw_id: Variant in ids:
+			total += float((state.units[str(raw_id)] as Dictionary).get("currentRe", 0.0))
+		if total >= float(rule_a.get("minimumRe", 4.0)):
+			chosen = str(raw_formation)
+			chosen_ids = ids
+			chosen_re = total
+			break
+	expect.call(edge.size() == 18 and chosen != "",
+		"合并层 A1.18–A1.35 十八格可落，且初设里存在边缘 RE ≥ 4 的坦克/机械化军（%s:%.1f）" % [chosen, chosen_re])
+	if chosen == "":
+		return
+	var probe: Dictionary = state.duplicate(true)
+	var kept := {}
+	for index in chosen_ids.size():
+		var id := str(chosen_ids[index])
+		var unit: Dictionary = (probe.units[id] as Dictionary).duplicate(true)
+		unit["hex"] = str(edge[index])
+		kept[id] = unit
+	probe["units"] = kept
+	probe["date"] = "1944-02-01"
+	var before := int(probe.vpLedger.score)
+	var on_edge := JanuaryVictory.corps_re_on_edge(probe.board, kept, rule_a)
+	JanuaryVictory.settle_cleanup(probe)
+	var keys: Array = []
+	for raw: Variant in probe.vpLedger.entries:
+		keys.append(str((raw as Dictionary).get("key", "")))
+	expect.call(on_edge == chosen_re and "map-edge-a" in keys and int(probe.vpLedger.score) == before + 2,
+		"合并层同一军 %s 全上地图边缘后按 %.1f RE 记 map_edge_corps_a +2 VP" % [chosen, on_edge])
+
+
 static func _merged_unit(setup: Dictionary, source_db: String, ref: String) -> Dictionary:
 	for raw: Variant in setup.units:
 		var row: Dictionary = raw
@@ -847,6 +931,8 @@ static func _merged_campaign_case(map_id: String, opening_id: String, spec: Dict
 			and str(oc_entry.get("key", "")) == "poltava-1943-10-05" and int(oc_entry.get("points", 0)) == -1
 			and int((oc_g.vpLedger as Dictionary).get("score", 0)) == oc_score,
 			"%s 1943-10-05 苏军清整按 5.0a 点名格记波尔塔瓦 −1（轴心仍在该两格时），重复结算不再记" % tail)
+	if map_id == "tfb-ttw" and opening_id == "september":
+		_merged_identity_cases(g, expect)
 
 
 ## 把合并回合机直接摆到「苏军清整阶段」，用于验收清整记账与突然死亡判定。
@@ -1079,7 +1165,7 @@ static func _merged_save_cases(expect: Callable) -> void:
 			"%s 存档续跑：载入后再推进两段阶段，回合/日期/阶段与投影与存档侧逐步一致" % tail)
 
 		var ver_snap: Dictionary = snap.duplicate(true)
-		ver_snap["version"] = 2
+		ver_snap["version"] = 3
 		var ver_base: Dictionary = Setup.open_merged(map_id, str(spec[1]), 1).value
 		var ver_view_before := MergedProjection.project(ver_base)
 		var ver_bad: Dictionary = MergedSave.restore(ver_base, ver_snap)

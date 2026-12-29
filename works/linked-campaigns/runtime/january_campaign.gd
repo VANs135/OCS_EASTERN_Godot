@@ -7,6 +7,7 @@ const Map := preload("res://works/linked-campaigns/data/board.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
+const UnitIdentity := preload("res://works/linked-campaigns/runtime/unit_identity.gd")
 
 const CAMPAIGN_ID := "ttw-crimea/january"
 
@@ -148,64 +149,6 @@ static func _printed_at(row: Dictionary) -> String:
 	return str(row.get("hex", ""))
 
 
-static func _formation_from_note(row: Dictionary) -> String:
-	var note := str(row.get("note", ""))
-	var marker := "编队:"
-	var at := note.find(marker)
-	if at < 0:
-		return ""
-	var value := note.substr(at + marker.length()).strip_edges()
-	var stop := value.find("；")
-	if stop >= 0:
-		value = value.substr(0, stop).strip_edges()
-	return value
-
-
-## 初设行没有「编队:」时，从 `Sov <军号>.Tk 3 Tk Bde` / `Sov 5 Gd Tk 20 Gd Tk Bde`
-## 这类带下属分队号的 ref 前缀补出军级编队；独立旅/团（Tk Bde、Tk Bn 后无分队号）不算军。
-static func _formation_from_ref(ref: String) -> String:
-	var parts := ref.split(" ", false)
-	if parts.size() < 3 or parts[0] != "Sov":
-		return ""
-	var number := ""
-	var guards := false
-	var kind := ""
-	var index := 1
-	var first := parts[1]
-	var dot := first.find(".")
-	if dot > 0:
-		number = first.substr(0, dot)
-		var tail := first.substr(dot + 1).to_lower()
-		if tail == "gd":
-			guards = true
-			if index + 1 >= parts.size():
-				return ""
-			index += 1
-			kind = parts[index].to_lower()
-		else:
-			kind = tail
-	else:
-		if not first.is_valid_int():
-			return ""
-		number = first
-		index += 1
-		if index < parts.size() and parts[index].to_lower() == "gd":
-			guards = true
-			index += 1
-		if index >= parts.size():
-			return ""
-		kind = parts[index].to_lower()
-	if number == "" or kind not in ["tk", "tank", "mech"]:
-		return ""
-	if index + 1 >= parts.size():
-		return ""
-	var next := parts[index + 1]
-	if not next.is_valid_int() and next.to_lower() != "corps":
-		return ""
-	var label := "Tk" if kind in ["tk", "tank"] else "Mech"
-	return "%s.Gd %s" % [number, label] if guards else "%s.%s" % [number, label]
-
-
 static func _build_units(rows: Array, definitions: Dictionary) -> Dictionary:
 	var units := {}
 	var by_ref := {}
@@ -217,9 +160,7 @@ static func _build_units(rows: Array, definitions: Dictionary) -> Dictionary:
 		var definition: Dictionary = definitions.get(unit_id, {}) if definitions.get(unit_id) is Dictionary else {}
 		var piece := row.duplicate(true)
 		var current_re := float(definition.get("re", 0.0))
-		var formation := _formation_from_note(row)
-		if formation == "":
-			formation = _formation_from_ref(str(row.get("ref", "")))
+		var formation := UnitIdentity.formation_of(row)
 		piece.merge({"id": id, "unitId": unit_id, "definitionId": unit_id, "ref": ref,
 			"side": _side_of(row), "hex": str(row.get("worldHex", row.get("worldAnchor", ""))),
 			"group": "units", "hasProfile": definition.get("profile") is Dictionary,
@@ -1032,9 +973,7 @@ static func _place_arrival_unit(game: Dictionary, entry: Dictionary, side: Strin
 	var id := "jan:r:%d" % seq
 	var ref := str(entry.get("ref", ""))
 	var current_re := float(definition.get("re", 0.0))
-	var formation := _formation_from_note(entry)
-	if formation == "":
-		formation = _formation_from_ref(ref)
+	var formation := UnitIdentity.formation_of(entry)
 	(game.units as Dictionary)[id] = {"id": id, "unitId": unit_id, "definitionId": unit_id,
 		"ref": ref, "side": side, "hex": hex, "group": "units",
 		"hasProfile": definition.get("profile") is Dictionary,
