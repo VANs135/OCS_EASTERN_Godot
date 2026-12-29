@@ -17,8 +17,8 @@ extends RefCounted
 ## 尚未接线、按拒绝码显式挡住的部分（不在本链里猜规则）：
 ##   `link:move-strategic`  战略模式（§5.8a 的入口 ZOC 之外还要 12.6e 的追溯补给落点，合并层补给网未建）；
 ##   `link:unit-mobility`   印面无机动类型（第三冬 4 个 combat 件、TFB/CRM 印刷白码缺色）；
-##   `link:move-fuel`       机械/履带战斗单位未供油（§12.5；供油动作属后续批次，L1 的
-##                          `movementFreeFuel` 仍由状态原样透出）。
+##   `link:move-fuel`       机械/履带战斗单位未供油（§12.5）；供油动作走 `runtime/merged_fuel.gd`
+##                          （`fuel-unit`，§12.5c-C 单枚 1T 直接拖取），12.5c-A/B 的编队油与 HQ 投送未接。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
@@ -33,9 +33,11 @@ const Counter := preload("res://scripts/data/counter_movement.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
+const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 
 const MOVE_ACTIONS := ["move-ground", "ground-move"]
 const OVERSTACK_ACTIONS := ["resolve-overstack", "overstack-resolve"]
+const FUEL_ACTIONS := ["fuel-unit", "fuel"]
 const CITY_LEVELS := ["Village", "Minor City", "Major City"]
 
 
@@ -409,7 +411,14 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 	if OVERSTACK_ACTIONS.has(kind):
 		return resolve_overstack(game, side, str(action.get("hex", "")),
 			action.get("unitIds", []) if action.get("unitIds") is Array else [])
+	if FUEL_ACTIONS.has(kind):
+		return MergedFuel.apply(game, state_view(game, side), side, action)
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
+
+
+## §12.5c-C 待付款清单（只读）：该单位此刻可支取的补给站与单价（1T）。
+static func fuel_pending(game: Dictionary, side: String, unit_id: String) -> Dictionary:
+	return MergedFuel.pending(game, state_view(game, side), side, unit_id)
 
 
 ## §4.8a 待裁决清单（只读）：初设既有超堆叠格与移动后新造成的超堆叠格都在这里报出，
@@ -466,6 +475,18 @@ static func movable_units(game: Dictionary, side: String) -> Array:
 			reason = "link:move-fuel"
 		rows.append({"unitId": str(raw_id), "hex": str(unit.get("hex", "")),
 			"mobility": str(unit.get("mobility", "")), "ready": reason == "", "reason": reason})
+	# 断油件再标一次「本格能否就近取到 SP」（§12.5c-C 直接拖取），共享 UI 直接显示可加油件；
+	# 判据仍是同一个 `merged_fuel.gd` 环境，界面层不重复推断。
+	var fuel_ids: Array = []
+	for raw_row: Variant in rows:
+		if str((raw_row as Dictionary).get("reason", "")) == "link:move-fuel":
+			fuel_ids.append(str((raw_row as Dictionary).get("unitId", "")))
+	if not fuel_ids.is_empty():
+		var counts := MergedFuel.source_counts(game, view, side, fuel_ids)
+		for raw_row: Variant in rows:
+			if str((raw_row as Dictionary).get("reason", "")) == "link:move-fuel":
+				(raw_row as Dictionary)["fuelSources"] = int(counts.get(
+					str((raw_row as Dictionary).get("unitId", "")), 0))
 	return rows
 
 

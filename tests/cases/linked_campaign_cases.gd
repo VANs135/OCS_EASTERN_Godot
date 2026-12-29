@@ -22,6 +22,8 @@ const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
+const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
+const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
@@ -45,6 +47,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_phase_cases(expect)
 	_merged_movement_cases(expect)
 	_merged_overstack_cases(expect)
+	_merged_fuel_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2242,6 +2245,224 @@ static func _merged_overstack_cases(expect: Callable) -> void:
 			str(routed.ok), str(routed.get("errorCode", ""))])
 
 
+static func _merged_fuel_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并供油：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var dumps: Dictionary = g.get("dumps", {})
+	var sp: Dictionary = MergedSupply.sp_totals(dumps)
+	expect.call(dumps.size() > 0 and int(sp.get("axis", 0)) > 0 and int(sp.get("soviet", 0)) > 0,
+		"合并供油：盘面 Supply Point 标记落成补给站台账（%d 站，轴心 %d SP / 苏军 %d SP）" % [
+			dumps.size(), int(sp.get("axis", 0)), int(sp.get("soviet", 0))])
+	var shaped := true
+	var counted := 0
+	for raw_id: Variant in dumps.keys():
+		var row: Variant = dumps[raw_id]
+		if not row is Dictionary:
+			shaped = false
+			continue
+		counted += 1
+		if str((row as Dictionary).get("side", "")) == "" \
+				or str((row as Dictionary).get("hex", "")) == "" \
+				or str((row as Dictionary).get("location", "")) != "on-map" \
+				or int((row as Dictionary).get("tokens", 0)) <= 0 \
+				or not str(raw_id).begins_with("%s:hex:" % str((row as Dictionary).get("side", ""))):
+			shaped = false
+	expect.call(counted == dumps.size() and shaped,
+		"合并供油：每条台账都带 side/hex/on-map/正点数，键形为 side:hex:格号")
+
+	# 12.1c 的字母通用 dump（无 count）不落账：宁可缺账也不猜纸面点数。
+	var counted_keys := {}
+	for raw_marker: Variant in (g.markers as Array):
+		var marker: Dictionary = raw_marker
+		if MergedSupply.is_supply_marker(marker) and MergedSupply.sp_of(marker) > 0:
+			counted_keys[MergedSupply.dump_id(str(marker.get("side", "")), str(marker.get("hex", "")))] = true
+	var guessy := false
+	for raw_marker: Variant in (g.markers as Array):
+		var marker: Dictionary = raw_marker
+		if not MergedSupply.is_supply_marker(marker) or MergedSupply.sp_of(marker) > 0:
+			continue
+		var key := MergedSupply.dump_id(str(marker.get("side", "")), str(marker.get("hex", "")))
+		if dumps.has(key) and not counted_keys.has(key):
+			guessy = true
+	expect.call(not guessy, "合并供油：无 count 的通用补给站不落账（缺纸面点数时不猜）")
+
+	# 窗口门：增援阶段没有单枚供油（12.5c-C 只在本阶段有效，先要有可动的阶段）。
+	var first_fuel := ""
+	var view0 := MergedMovement.state_view(g, "soviet")
+	for raw_unit: Variant in (view0.units as Dictionary).keys():
+		var unit0: Dictionary = (view0.units as Dictionary)[raw_unit]
+		if str(unit0.get("side", "")) != "soviet" or not bool(unit0.get("combat", false)):
+			continue
+		var mob0 := str(unit0.get("mobility", ""))
+		if str(unit0.get("hex", "")) != "" and (mob0 == "wheel" or mob0 == "track"):
+			first_fuel = str(raw_unit)
+			break
+	var early := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-unit", "unitId": first_fuel, "source": "soviet:hex:M117.25"})
+	var early_pending := MergedMovement.fuel_pending(g, "soviet", first_fuel)
+	expect.call(first_fuel != "" and not early.ok
+		and str(early.get("errorCode", "")) == "link:fuel-window"
+		and not early_pending.ok and str(early_pending.get("errorCode", "")) == "link:fuel-window",
+		"合并供油：增援阶段按 link:fuel-window 拒绝单枚供油（窗口=移动/反应/进击）")
+
+	var advanced := MergedMovement.complete_phase(g, "soviet")
+	expect.call(advanced.ok and str(g.cursor.get("phase", "")) == "movement",
+		"合并供油：增援阶段收口推进到移动阶段")
+	if not advanced.ok or str(g.cursor.get("phase", "")) != "movement":
+		return
+
+	var view := MergedMovement.state_view(g, "soviet")
+	var fuel_ids: Array = []
+	for raw_unit: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_unit]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "":
+			continue
+		if not bool(unit.get("combat", false)):
+			continue
+		var mob := str(unit.get("mobility", ""))
+		if mob == "wheel" or mob == "track":
+			fuel_ids.append(str(raw_unit))
+	var counts := MergedFuel.source_counts(g, view, "soviet", fuel_ids)
+	var reachable: Array = []
+	for raw_id: Variant in fuel_ids:
+		if int(counts.get(str(raw_id), 0)) > 0:
+			reachable.append(str(raw_id))
+	expect.call(fuel_ids.size() > 100 and reachable.size() > 0,
+		"合并供油：机械件里有 %d/%d 件本格能就近取到 SP（§12.3a 轮式 5 MP / 相邻）" % [
+			reachable.size(), fuel_ids.size()])
+	if reachable.is_empty():
+		return
+
+	var pick := str(reachable[0])
+	var pend := MergedMovement.fuel_pending(g, "soviet", pick)
+	var sources: Array = pend.value.get("sources", []) if pend.ok else []
+	expect.call(pend.ok and (sources as Array).size() > 0 and int(pend.value.get("tokens", 0)) == 1,
+		"合并供油：待付款清单给出可达补给站与单价 1T（%d 站）" % (sources as Array).size())
+	if not pend.ok or (sources as Array).is_empty():
+		return
+	var source_row: Dictionary = (sources as Array)[0]
+	var dump_id := str(source_row.get("id", ""))
+	var tokens_before := int(source_row.get("tokens", 0))
+
+	var applied := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-unit", "unitId": pick, "source": dump_id})
+	var after_dumps: Dictionary = g.get("dumps", {})
+	expect.call(applied.ok and int(applied.value.get("tokens", 0)) == 1
+		and int((after_dumps.get(dump_id, {}) as Dictionary).get("tokens", -1)) == tokens_before - 1,
+		"合并供油：付 1T 落账（%d→%d）" % [tokens_before,
+			int((after_dumps.get(dump_id, {}) as Dictionary).get("tokens", -1))])
+
+	var after_view := MergedMovement.state_view(g, "soviet")
+	var fueled: Dictionary = (after_view.units as Dictionary).get(pick, {})
+	var stamp := str(fueled.get("fueledPhase", ""))
+	expect.call(fueled.get("fueled") == true and stamp == MergedFuel.phase_stamp(after_view),
+		"合并供油：油戳写回算子（fueled=true，fueledPhase=%s）" % stamp)
+	var again := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-unit", "unitId": pick, "source": dump_id})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "action:fuel-window",
+		"合并供油：同一阶段重复付款按通规 needs_fuel 拒（action:fuel-window，不重复扣点）")
+	expect.call(int((g.get("dumps", {}) as Dictionary).get(dump_id, {}).get("tokens", 0)) == tokens_before - 1,
+		"合并供油：被拒的第二次付款不改点数")
+
+	var logs_before := (g.historyLog as Array).size()
+	var fuelled_logged := false
+	for raw_entry: Variant in (g.historyLog as Array):
+		if str((raw_entry as Dictionary).get("event", "")) == "fuel" \
+				and str(((raw_entry as Dictionary).get("data", {}) as Dictionary).get("unitId", "")) == pick:
+			fuelled_logged = true
+	expect.call((g.historyLog as Array).size() == logs_before and fuelled_logged,
+		"合并供油：付款成功写一条 fuel 日志（被拒那次不写）")
+
+	# 供油后 §12.5 不再拦移动：这一件再走移动时只能按其它判据回绝。
+	var target := ""
+	for raw_near: Variant in (g.board.neighbors as Dictionary).get(str(fueled.get("hex", "")), []):
+		target = str(raw_near)
+		break
+	var moved := MergedMovement.apply_move(g, "soviet",
+		{"type": "move-ground", "unitId": pick, "target": target})
+	expect.call(target != "" and str(moved.get("errorCode", "")) != "link:move-fuel",
+		"合并供油：供油后移动不再按 link:move-fuel 回绝（code=%s）" % str(moved.get("errorCode", "ok")))
+
+	# 名单标注：断油件按同一判据标出可达补给站数，界面层不再自己推。
+	var rows := MergedMovement.movable_units(g, "soviet")
+	var fuel_rows := 0
+	var with_sources := 0
+	var without_sources := 0
+	var unmarked := 0
+	for raw_row: Variant in rows:
+		var row: Dictionary = raw_row
+		if str(row.get("reason", "")) != "link:move-fuel":
+			continue
+		fuel_rows += 1
+		if not row.has("fuelSources"):
+			unmarked += 1
+		elif int(row.get("fuelSources", 0)) > 0:
+			with_sources += 1
+		else:
+			without_sources += 1
+	expect.call(fuel_rows > 0 and unmarked == 0 and with_sources > 0 and without_sources > 0,
+		"合并供油：断油名单逐行标出可达补给站数（%d 行，可付 %d / 无源 %d）" % [
+			fuel_rows, with_sources, without_sources])
+
+	# 来源只认显式键：带通用 `hex`（单位所在格）而漏 `source` 时，不能把它当来源格扣油。
+	var by_hex: Dictionary = MergedFuel.apply(g, MergedMovement.state_view(g, "soviet"), "soviet",
+		{"unitId": pick, "hex": str((g.units as Dictionary).get(pick, {}).get("hex", ""))})
+	expect.call(str(by_hex.get("errorCode", "")) == "link:fuel-source",
+		"合并供油：只带通用 hex 不当作来源格（code=%s）" % str(by_hex.get("errorCode", "ok")))
+
+	# 只给本方算子供油：敌方战斗件一律按 link:action-unit 拒。
+	var enemy_id := ""
+	for raw_unit: Variant in (g.units as Dictionary).keys():
+		var enemy_unit: Dictionary = (g.units as Dictionary)[raw_unit]
+		if str(enemy_unit.get("side", "")) != "soviet" and bool(enemy_unit.get("combat", false)) \
+				and str(enemy_unit.get("hex", "")) != "":
+			enemy_id = str(raw_unit)
+			break
+	var enemy_res: Dictionary = MergedFuel.apply(g, MergedMovement.state_view(g, "soviet"), "soviet",
+		{"unitId": enemy_id, "source": dump_id})
+	expect.call(enemy_id != "" and str(enemy_res.get("errorCode", "")) == "link:action-unit",
+		"合并供油：敌方算子不能由行动方付款（%s）" % str(enemy_res.get("errorCode", "ok")))
+
+	# §12.3d：天气临时降低的成本仍可用——封冻回合的可达来源只增不减。
+	var sampled := ""
+	for raw_sample_row: Variant in rows:
+		var sample: Dictionary = raw_sample_row
+		if str(sample.get("reason", "")) == "link:move-fuel" \
+				and int(sample.get("fuelSources", 0)) > 0:
+			sampled = str(sample.get("unitId", ""))
+			break
+	var weather_rows: Dictionary = g.get("weatherByGroup", {}) \
+		if g.get("weatherByGroup") is Dictionary else {}
+	var tfb_weather: Variant = weather_rows.get("tfb", null)
+	var dry_n := 0
+	var freeze_n := 0
+	if sampled != "" and tfb_weather is Dictionary:
+		dry_n = int(MergedFuel.source_counts(g, MergedMovement.state_view(g, "soviet"), "soviet",
+			[sampled]).get(sampled, 0))
+		(tfb_weather as Dictionary)["ground"] = "freeze"
+		freeze_n = int(MergedFuel.source_counts(g, MergedMovement.state_view(g, "soviet"), "soviet",
+			[sampled]).get(sampled, 0))
+		(tfb_weather as Dictionary)["ground"] = "dry"
+	expect.call(sampled != "" and freeze_n >= dry_n,
+		"合并供油：封冻回合的天气减费不被漏掉（dry %d → freeze %d）" % [dry_n, freeze_n])
+
+	# 存档往返：点数与油戳都进存档，载入后同一件仍算已付油。
+	var text := MergedSave.to_text(g)
+	var base: Dictionary = Setup.open_merged("tfb-ttw", "september", 1).value
+	var restored := MergedSave.from_text(text, base)
+	var back: Dictionary = restored.value if restored.ok else {}
+	var back_dumps: Dictionary = back.get("dumps", {}) if back.get("dumps") is Dictionary else {}
+	var back_back := bool(back.get("over", false))
+	expect.call(restored.ok and not back_back
+		and int((back_dumps.get(dump_id, {}) as Dictionary).get("tokens", -1)) == tokens_before - 1
+		and (back.get("units", {}) as Dictionary).get(pick, {}).get("fueled") == true,
+		"合并供油：补给站点数与油戳随存档往返（%s 余 %dT）" % [dump_id,
+			int((back_dumps.get(dump_id, {}) as Dictionary).get("tokens", -1))])
+
+
 static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:
 	var rows: Variant = (g.unitsByRef as Dictionary).get(ref, [])
 	if rows is Array and not (rows as Array).is_empty():
@@ -4199,3 +4420,4 @@ static func _merged_arrival_settlement_cases(expect: Callable) -> void:
 		and int((gcap.aircraft as Dictionary).size()) == cap_before
 		and not (gcap.arrivalLog as Dictionary).has(str(cap_block.get("key", ""))),
 		"空军基地已驻满 §14.2a 等级 +4 容量时再落 1 架飞机按 link:campaign-arrival-airbase-capacity 拒绝且不落盘")
+

@@ -14,6 +14,7 @@ const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
+const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 const UnitIdentity := preload("res://works/linked-campaigns/runtime/unit_identity.gd")
 
@@ -148,6 +149,8 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["markers"] = built_markers.on_map
 	game["markersByRef"] = built_markers.by_ref
 	game["airBases"] = _build_airbases(built_markers.on_map)
+	# §12.1：盘面 Supply Point 标记落成补给站台账（点数按印面 `count` 计 SP ×4T）。
+	game["dumps"] = MergedSupply.dumps(built_markers.on_map)
 	game["markerPool"] = []
 	game["reserveMarkers"] = {"soviet": 0, "axis": 0}
 	game["arrivalPool"] = []
