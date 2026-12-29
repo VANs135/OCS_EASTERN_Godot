@@ -440,6 +440,10 @@ def tfb_meta(counter):
         "capacity": definition.get("capacity"),
         "sourceWork": counter.get("sourceWork", "tfb"),
     }
+    # §12.5c-A：编队归属是印面事实（TFB counter 定义带 formation），只给有归属的件写键。
+    formation = str(definition.get("formation", "") or "").strip()
+    if formation:
+        stats["formation"] = formation
     if air:
         stats["airCombat"] = parse_int_opt(front.get("air_combat"))
         stats["bombing"] = parse_int_opt(front.get("bombing"))
@@ -662,6 +666,10 @@ def crm_meta(piece):
         "carry_sp": profile.get("carry_sp"),
         "capacity": profile.get("capacity"),
     }
+    # §12.5c-A：编队归属（克里米亚源库只有 22.Pz / 19.Tk 两个编队带此字段）。
+    formation = str(profile.get("formation", "") or "").strip()
+    if formation:
+        stats["formation"] = formation
     if air:
         stats["airCombat"] = parse_int_opt(front.get("air_combat"))
         stats["bombing"] = parse_int_opt(front.get("bombing"))

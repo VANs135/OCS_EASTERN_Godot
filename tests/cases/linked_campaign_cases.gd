@@ -50,6 +50,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_overstack_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
+	_merged_formation_fuel_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2691,6 +2692,274 @@ static func _merged_hq_fuel_cases(expect: Callable) -> void:
 		and unit_after.get("fueled") != true,
 		"合并司令部油：清理阶段末收回批量油与司令部标记（%s 步，fueled=%s）" % [
 			str(steps), str(unit_after.get("fueled", false))])
+
+
+## §12.5c-A：编队油（1 SP = 4T，持续到本方清理阶段末）。编队键＝印面编队（注记 → `stats.formation`），
+## 印面没写编队归属的件回落到 5.0a 的军级归一；两条同源路径＝直抽同一补给站、或由已买油的司令部投送。
+static func _merged_formation_fuel_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并编队油：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var to_move := MergedMovement.complete_phase(g, "soviet")
+	expect.call(to_move.ok and str(g.cursor.get("phase", "")) == "movement",
+		"合并编队油：增援阶段收口推进到移动阶段")
+	if not to_move.ok or str(g.cursor.get("phase", "")) != "movement":
+		return
+	var view := MergedMovement.state_view(g, "soviet")
+	# 编队键的覆盖：凡带 5.0a 军级归一的苏军件，都必须同时拿到编队键（否则既不独立、又无编队可订阅）。
+	var groups := {}
+	var form_only := 0
+	for raw_unit: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_unit]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "":
+			continue
+		if not bool(unit.get("combat", true)):
+			continue
+		var form := str(unit.get("formation", ""))
+		var label := str(unit.get("formationLabel", ""))
+		if form != "" and label == "":
+			form_only += 1
+		if label == "":
+			continue
+		var rows: Array = groups.get(label, [])
+		rows.append(str(raw_unit))
+		groups[label] = rows
+	var multi := 0
+	for key: Variant in groups.keys():
+		if (groups[key] as Array).size() >= 2:
+			multi += 1
+	expect.call(form_only == 0 and groups.size() > 15 and multi > 15,
+		"合并编队油：编队键覆盖印面与军级归一（%d 支编队、%d 支可整队订阅、无键件 %d）" % [
+			groups.size(), multi, form_only])
+	var pick := ""
+	var pick_size := 0
+	var buy_pick := ""
+	var buy_size := 0
+	var buy_sources: Array = []
+	var buy_env := MergedFuel.environment(g, view, "soviet")
+	for key: Variant in groups.keys():
+		var size := (groups[key] as Array).size()
+		if size > pick_size:
+			pick_size = size
+			pick = str(key)
+		var cand := MergedFuel.formation_buy_pending_with(buy_env, g, view, "soviet", str(key))
+		if not cand.ok:
+			continue
+		var cand_sources: Array = cand.value.get("sources", [])
+		if cand_sources.is_empty():
+			continue
+		if size > buy_size:
+			buy_size = size
+			buy_pick = str(key)
+			buy_sources = cand_sources
+	expect.call(pick != "" and pick_size >= 4,
+		"合并编队油：最大编队 %s 有 %d 件" % [pick, pick_size])
+	# 同源是硬条件（12.6f/13.7a）：大编队常分散在多格，取交集后可能一站都剩不下，
+	# 因此直抽用例取「有同源来源的最大编队」，而不是无条件下拿最大那支。
+	expect.call(buy_pick != "",
+		"合并编队油：至少一支编队能整队从同一补给站取油（最大可买 %s %d 件、%d 站）" % [
+			buy_pick, buy_size, buy_sources.size()])
+	if pick == "" or buy_pick == "":
+		return
+	var members := MergedFuel.formation_members(view, "soviet", pick)
+	expect.call(members.size() == pick_size,
+		"合并编队油：`formation_members` 与视图编队分组同口径（%d 件）" % members.size())
+
+	var pending := MergedFuel.formation_buy_pending(g, view, "soviet", buy_pick)
+	var pend_sources: Array = pending.value.get("sources", []) if pending.ok else []
+	expect.call(pending.ok and int(pending.value.get("tokens", 0)) == 4 and pend_sources.size() > 0,
+		"合并编队油：待付款按 1 SP=4T 报出同源补给站 %d 个（%s）" % [pend_sources.size(),
+			str(pending.get("errorCode", "ok"))])
+	if not pending.ok or pend_sources.is_empty():
+		return
+	pick = buy_pick
+	members = MergedFuel.formation_members(view, "soviet", pick)
+	var source_id := str((pend_sources[0] as Dictionary).get("id", ""))
+	var tokens_before := int((pend_sources[0] as Dictionary).get("tokens", 0))
+	var bought := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-formation", "formation": pick, "source": source_id})
+	var after := MergedMovement.state_view(g, "soviet")
+	var fueled_all := true
+	for raw_member: Variant in members:
+		if not (after.units as Dictionary).has(str(raw_member)):
+			fueled_all = false
+			continue
+		var member: Dictionary = (after.units as Dictionary)[str(raw_member)]
+		if member.get("fueled") != true or str(member.get("fueledPhase", "")) != "":
+			fueled_all = false
+	var markers: Array = g.get("formationFuel", []) if g.get("formationFuel") is Array else []
+	expect.call(bought.ok and int(bought.value.get("tokens", 0)) == 4
+		and int((g.get("dumps", {}) as Dictionary).get(source_id, {}).get("tokens", -1)) == tokens_before - 4
+		and markers.size() == 1 and fueled_all,
+		"合并编队油：直抽同源扣 4T（%d→%d）、整队标 fueled 且无阶段戳（延续到清理阶段末）并记一条编队标记"
+			% [tokens_before, int((g.get("dumps", {}) as Dictionary).get(source_id, {})
+				.get("tokens", -1))])
+	var again := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-formation", "formation": pick, "source": source_id})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "link:fuel-formation-active",
+		"合并编队油：同一编队本阶段不能重复买（%s）" % str(again.get("errorCode", "ok")))
+	var unknown := MergedFuel.formation_buy_pending(g, after, "soviet", "NO.SUCH.FMT")
+	expect.call(str(unknown.get("errorCode", "")) == "link:fuel-formation-members",
+		"合并编队油：不存在的编队回绝（%s）" % str(unknown.get("errorCode", "ok")))
+	var empty := MergedFuel.formation_buy_pending(g, after, "soviet", "")
+	expect.call(str(empty.get("errorCode", "")) == "link:fuel-formation",
+		"合并编队油：未选编队回绝（%s）" % str(empty.get("errorCode", "ok")))
+	var other := ""
+	for key: Variant in groups.keys():
+		if str(key) != pick:
+			other = str(key)
+			break
+	# 未订阅的编队不给来源：必须按 `link:fuel-source` 回绝（不能靠「已订阅」这条先命中）。
+	var no_source := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-formation", "formation": other})
+	expect.call(other != "" and str(no_source.get("errorCode", "")) == "link:fuel-source",
+		"合并编队油：未订阅编队不给来源按缺来源回绝（%s → %s）" % [other,
+			str(no_source.get("errorCode", "ok"))])
+
+	# 第二条同源路径：由一支司令部把某一站的油中继投给整支编队——付款仍是 1 SP=4T
+	# （12.5c-A 的 `fuelCost(..., FORMATION)` 无条件 spend(1 SP)，作品层 buy_formation_fuel 同口径）。
+	var view_hq := MergedMovement.state_view(g, "soviet")
+	var scan_env := MergedFuel.environment(g, view_hq, "soviet")
+	var hq_id := ""
+	var relay_pick := ""
+	var relay_source := ""
+	var relay_members := 0
+	for key: Variant in groups.keys():
+		if str(key) == pick:
+			continue
+		var cand_pend := MergedFuel.formation_buy_pending_with(scan_env, g, view_hq, "soviet", str(key))
+		if not cand_pend.ok:
+			continue
+		for raw_row: Variant in (cand_pend.value.get("headquarters", []) as Array):
+			var row: Dictionary = raw_row
+			var srcs: Array = row.get("sources", [])
+			if srcs.is_empty():
+				continue
+			hq_id = str(row.get("headquartersId", ""))
+			relay_source = str((srcs[0] as Dictionary).get("id", ""))
+			relay_pick = str(key)
+			relay_members = (cand_pend.value.get("members", []) as Array).size()
+			break
+		if hq_id != "":
+			break
+	expect.call(hq_id != "" and relay_pick != "",
+		"合并编队油：有一支司令部能把整支 %s（%d 件）从其可抽的站投出去（%s ← %s）" % [relay_pick,
+			relay_members, relay_source, hq_id])
+	if hq_id == "":
+		return
+	# 中继路径不带来源：仍按缺来源回绝（HQ 不替代付款）。
+	var relay_no_source := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-formation", "formation": relay_pick, "headquartersId": hq_id})
+	expect.call(str(relay_no_source.get("errorCode", "")) == "link:fuel-source",
+		"合并编队油：司令部中继也必须指定付款站（%s）" % str(relay_no_source.get("errorCode", "ok")))
+	var relay_before := int((g.get("dumps", {}) as Dictionary).get(relay_source, {})
+		.get("tokens", 0))
+	var via_hq := MergedMovement.apply_action(g, "soviet",
+		{"type": "fuel-formation", "formation": relay_pick, "headquartersId": hq_id,
+			"source": relay_source})
+	expect.call(via_hq.ok and int(via_hq.value.get("tokens", -1)) == 4
+		and int((g.get("dumps", {}) as Dictionary).get(relay_source, {}).get("tokens", -1))
+			== relay_before - 4,
+		"合并编队油：司令部中继投送照付 4T（%d→%d）且整队订阅" % [relay_before,
+			int((g.get("dumps", {}) as Dictionary).get(relay_source, {}).get("tokens", -1))])
+	# 同一司令部再订阅第二支编队：必须再付一笔 4T（HQ 的 4T 不能免费覆盖多个编队）。
+	var second_pick := ""
+	var second_source := ""
+	for key: Variant in groups.keys():
+		if str(key) == pick or str(key) == relay_pick:
+			continue
+		var cand2 := MergedFuel.formation_buy_pending_with(scan_env, g, view_hq, "soviet", str(key))
+		if not cand2.ok:
+			continue
+		for raw_row: Variant in (cand2.value.get("headquarters", []) as Array):
+			var row: Dictionary = raw_row
+			if str(row.get("headquartersId", "")) != hq_id:
+				continue
+			var srcs2: Array = row.get("sources", [])
+			if srcs2.is_empty():
+				continue
+			second_pick = str(key)
+			second_source = str((srcs2[0] as Dictionary).get("id", ""))
+			break
+		if second_pick != "":
+			break
+	if second_pick != "":
+		var second_before := int((g.get("dumps", {}) as Dictionary).get(second_source, {})
+			.get("tokens", 0))
+		var second := MergedMovement.apply_action(g, "soviet",
+			{"type": "fuel-formation", "formation": second_pick, "headquartersId": hq_id,
+				"source": second_source})
+		expect.call(second.ok and int(second.value.get("tokens", -1)) == 4
+			and int((g.get("dumps", {}) as Dictionary).get(second_source, {}).get("tokens", -1))
+				== second_before - 4,
+			"合并编队油：同一司令部订阅第二支编队（%s）仍各付 4T（%d→%d）" % [second_pick,
+				second_before, int((g.get("dumps", {}) as Dictionary).get(second_source, {})
+					.get("tokens", -1))])
+
+	# 名单标注：断油行带编队键，供共享 UI 直接显示「这支件属哪支编队」。
+	var rows := MergedMovement.movable_units(g, "soviet")
+	var fuel_rows := 0
+	var labelled := 0
+	for raw_row: Variant in rows:
+		var row: Dictionary = raw_row
+		if str(row.get("reason", "")) != "link:move-fuel":
+			continue
+		fuel_rows += 1
+		if str(row.get("formation", "")) != "":
+			labelled += 1
+	expect.call(fuel_rows > 0 and labelled > 0,
+		"合并编队油：断油名单逐行标出编队键（%d/%d 行有编队）" % [labelled, fuel_rows])
+
+	# 清理阶段末收回编队油订阅；成员 fueled 一并撤销。
+	var steps := 0
+	while steps < 14 and str(g.cursor.get("phase", "")) != "cleanup":
+		var actor := MergedCampaign.phase_actor(g)
+		if actor == "":
+			break
+		if not MergedMovement.complete_phase(g, actor).ok:
+			break
+		steps += 1
+	var cleanup_actor := MergedCampaign.phase_actor(g)
+	var cleaned := MergedMovement.complete_phase(g, cleanup_actor) if cleanup_actor != "" \
+		else Result.failure("link:action-actor", "无行动方")
+	var final := MergedMovement.state_view(g, "soviet")
+	var still_fueled := 0
+	for raw_member: Variant in members:
+		if (final.units as Dictionary).get(str(raw_member), {}).get("fueled") == true:
+			still_fueled += 1
+	expect.call(cleaned.ok and (g.get("formationFuel", []) as Array).is_empty() and still_fueled == 0,
+		"合并编队油：清理阶段末收回编队订阅与 fueled（%s 步、残留 %d 件）" % [str(steps),
+			still_fueled])
+
+	# 克里米亚开局与第三冬共用编队键口径（其苏军件来自第三冬初设注记）。
+	var crimea := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(crimea.ok, "合并编队油：ttw-crimea/september 可开局")
+	if crimea.ok:
+		var cg: Dictionary = crimea.value
+		var cview := MergedMovement.state_view(cg, "soviet")
+		var cgroups := {}
+		for raw_unit: Variant in (cview.units as Dictionary).keys():
+			var unit: Dictionary = (cview.units as Dictionary)[raw_unit]
+			if str(unit.get("side", "")) != "soviet" or str(unit.get("formationLabel", "")) == "":
+				continue
+			var rows_c: Array = cgroups.get(str(unit.get("formationLabel", "")), [])
+			rows_c.append(str(raw_unit))
+			cgroups[str(unit.get("formationLabel", ""))] = rows_c
+		var c_pick := ""
+		var c_size := 0
+		for key: Variant in cgroups.keys():
+			var size := (cgroups[key] as Array).size()
+			if size > c_size:
+				c_size = size
+				c_pick = str(key)
+		var c_pend := MergedFuel.formation_buy_pending(cg, cview, "soviet", c_pick) if c_pick != "" \
+			else Result.failure("link:fuel-formation", "无编队")
+		expect.call(cgroups.size() > 15 and c_size >= 4
+			and str(c_pend.get("errorCode", "")) in ["ok", "link:fuel-window"],
+			"合并编队油：克里米亚苏军 %d 支编队、最大 %s %d 件（待付款 %s）" % [cgroups.size(), c_pick,
+				c_size, str(c_pend.get("errorCode", "ok"))])
 
 
 static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:

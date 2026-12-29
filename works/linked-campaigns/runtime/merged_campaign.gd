@@ -254,6 +254,11 @@ static func _build_units(rows: Array, defs: Dictionary, by_name: Dictionary) -> 
 		var status := "box" if box != "" else ("on-map" if world != "" else "unplaced")
 		var piece := row.duplicate(true)
 		var current_re := float(definition.get("re", 0.0))
+		var formation_key := UnitIdentity.formation_of(row)
+		# §12.5c-A：编队油的编队键＝印面编队（注记 → `stats.formation`）优先；印面没写编队归属的件
+		# 回落到 5.0a 的军级归一（同一套名字空间，同名即同编队），否则这类 RE>1 的旅/团既不能自付油
+		# 也进不了任何编队，12.5c 三步全走不通。
+		var formation_label := UnitIdentity.label_of(row)
 		piece.merge({
 			"id": id, "unitId": uid, "definitionId": uid, "ref": ref,
 			"side": _row_side(row, definition), "work": _work_of(source_db), "sourceDb": source_db,
@@ -261,7 +266,8 @@ static func _build_units(rows: Array, defs: Dictionary, by_name: Dictionary) -> 
 			"hasProfile": definition.get("profile") is Dictionary,
 			"combat": bool(definition.get("combat", false)),
 			"re": current_re,
-			"formation": UnitIdentity.formation_of(row),
+			"formation": formation_key,
+			"formationLabel": formation_label if formation_label != "" else formation_key,
 			"currentRe": current_re, "printedRe": current_re,
 			"destroyed": false, "eliminated": false,
 		}, true)
@@ -1491,13 +1497,16 @@ static func _place_arrival_unit(game: Dictionary, entry: Dictionary, side: Strin
 	_prune_setup_ref(game, ref)
 	var source_db := str(entry.get("sourceDb", ""))
 	var current_re := float(definition.get("re", 0.0))
+	var formation_key := UnitIdentity.formation_of(entry)
+	var formation_label := UnitIdentity.label_of(entry)
 	var piece := {"id": id, "unitId": uid, "definitionId": uid, "ref": ref, "side": side,
 		"work": _work_of(source_db), "sourceDb": source_db, "group": "units", "hex": hex,
 		"status": "box" if box != "" else "on-map",
 		"hasProfile": definition.get("profile") is Dictionary,
 		"combat": bool(definition.get("combat", false)),
 		"re": current_re,
-		"formation": UnitIdentity.formation_of(entry),
+		"formation": formation_key,
+		"formationLabel": formation_label if formation_label != "" else formation_key,
 		"currentRe": current_re, "printedRe": current_re,
 		"destroyed": false, "eliminated": false,
 		"source": "link:campaign-arrival", "arrivedOn": str(game.get("date", "")), "arrivalKey": key}

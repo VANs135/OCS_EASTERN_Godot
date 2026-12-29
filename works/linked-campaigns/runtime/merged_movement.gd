@@ -161,6 +161,8 @@ static func unit_view(piece: Dictionary, definition: Dictionary = {},
 	unit["hex"] = str(unit.get("hex", ""))
 	unit["kind"] = str(unit.get("kind", "ground"))
 	unit["movementSupported"] = unit.get("movementSupported", true)
+	# §12.5c-A：编队归属是印面事实，`Counter.ground` 归一后仍按 piece 原值带回（不用 ref 前缀猜）。
+	unit["formationLabel"] = str(piece.get("formationLabel", unit.get("formationLabel", "")))
 	# §13.1b / §12.5c-B：司令部的投送距离是印刷值（战斗面 `dropRange`、移动面 `moveDropRange`）。
 	# 这里只把印面事实归一成通规形状 `headquarters.throwRange/mobility`，判定仍归 L1 `hq.gd`/`fuel.gd`。
 	# 司令部与该作印值同口径，不能只看 `kind`：合并件里第三冬写 `kind`，TFB/克里米亚只带 `combatCategory=="hq"`。
@@ -221,6 +223,9 @@ static func state_view(game: Dictionary, side: String) -> Dictionary:
 		# §12.5c-B：司令部批量油台账（`{side, id, used?}`），付款枚举与投送待选都读它。
 		"headquartersFuel": (game.get("headquartersFuel", []) as Array).duplicate(true) \
 			if game.get("headquartersFuel") is Array else [],
+		# §12.5c-A：编队油台账（`{side, formation, recipients, source|headquartersId}`）。
+		"formationFuel": (game.get("formationFuel", []) as Array).duplicate(true) \
+			if game.get("formationFuel") is Array else [],
 	}
 	if game.get("groundActivity") is Dictionary:
 		view["groundActivity"] = (game.get("groundActivity") as Dictionary).duplicate(true)
@@ -447,6 +452,8 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 		return MergedFuel.apply_hq_buy(game, state_view(game, side), side, action)
 	if kind == MergedFuel.HQ_DELIVER:
 		return MergedFuel.apply_hq_deliver(game, state_view(game, side), side, action)
+	if kind == MergedFuel.FORMATION_BUY:
+		return MergedFuel.apply_formation_buy(game, state_view(game, side), side, action)
 	if FUEL_ACTIONS.has(kind):
 		return MergedFuel.apply(game, state_view(game, side), side, action)
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
@@ -510,7 +517,9 @@ static func movable_units(game: Dictionary, side: String) -> Array:
 		elif Fuel.needs_fuel(unit, side, view) and not free_fuel:
 			reason = "link:move-fuel"
 		rows.append({"unitId": str(raw_id), "hex": str(unit.get("hex", "")),
-			"mobility": str(unit.get("mobility", "")), "ready": reason == "", "reason": reason})
+			"mobility": str(unit.get("mobility", "")), "ready": reason == "", "reason": reason,
+			# §12.5c-A：印面编队归属（可空＝独立/无归属，只能走单枚法）。
+			"formation": str(unit.get("formationLabel", ""))})
 	# 断油件再标一次「本格能否就近取到 SP」（§12.5c-C 直接拖取），共享 UI 直接显示可加油件；
 	# 判据仍是同一个 `merged_fuel.gd` 环境，界面层不重复推断。
 	var fuel_ids: Array = []
@@ -522,10 +531,11 @@ static func movable_units(game: Dictionary, side: String) -> Array:
 		# §12.5c-B：同一批断油件再标一次「本阶段能接受哪些司令部投送」。
 		var hq_counts := MergedFuel.hq_source_counts(game, view, side, fuel_ids)
 		for raw_row: Variant in rows:
-			if str((raw_row as Dictionary).get("reason", "")) == "link:move-fuel":
-				var row_id := str((raw_row as Dictionary).get("unitId", ""))
-				(raw_row as Dictionary)["fuelSources"] = int(counts.get(row_id, 0))
-				(raw_row as Dictionary)["hqFuel"] = int(hq_counts.get(row_id, 0))
+			if str((raw_row as Dictionary).get("reason", "")) != "link:move-fuel":
+				continue
+			var row_id := str((raw_row as Dictionary).get("unitId", ""))
+			(raw_row as Dictionary)["fuelSources"] = int(counts.get(row_id, 0))
+			(raw_row as Dictionary)["hqFuel"] = int(hq_counts.get(row_id, 0))
 	return rows
 
 

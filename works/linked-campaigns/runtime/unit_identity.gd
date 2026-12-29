@@ -73,3 +73,17 @@ static func formation_of(row: Dictionary) -> String:
 	if formation == "":
 		formation = formation_from_ref(str(row.get("ref", "")))
 	return formation
+
+
+## §12.5c-A 编队油只认「印面写明的编队」：注记 → 生成器搬来的 `stats.formation`（TFB/克里米亚
+## 的 counter 定义带 `formation`）→ 空。**不按 ref 前缀推断**：ref 推断是 5.0a 军级 RE 计分的
+## 归一口径（`formation_of`），拿它当编队会凭空造出并不存在的编队燃料订阅。
+static func label_of(row: Dictionary) -> String:
+	var formation := formation_from_note(row)
+	if formation != "":
+		return formation
+	var stats: Variant = row.get("stats")
+	if stats is Dictionary:
+		return str((stats as Dictionary).get("formation", ""))
+	return ""
+
