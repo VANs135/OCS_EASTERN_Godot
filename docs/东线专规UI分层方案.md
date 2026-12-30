@@ -1147,5 +1147,20 @@ UiView.modules.<module_id>:
     - [P3] `losses_preview`/`losses_resolve` 未校验 `game.over`（`fire`/`preview` 的 `_check` 都校验）：终局后仍能提交分配改步数（探针 `resolve(over=true)=ok`）。修：两处开头回 `link:campaign-over`，用例补一条终局后拒提交。
     - 用例 634→**638**；定向 `linked_campaign_cases` 638/638 EXIT=0（`E:\Temp\lcases_207d.out`）。
 
+- 2026-12-30：批次 #208 合并层 §10.0c 设施轰炸 —— `airbase` 目标（L3 只做装配与回灌，判定与设施表全在 L1）：
+  - 起因：#206 起设施目标三类（`airbase`/`port`/`trainbusting`）一律被 L3 按 `link:barrage-target` 回绝，炮兵打敌方机场这条 §10.0c 正路走不通，只能改判成战斗单位目标。
+  - 规则核对（先读原文再动手）：
+    - `ocs-rules-v43` ch07（10.0c）：打设施用 **Barrage vs. Facility Table（10.0c）**，须预先宣布 Air Base / Port / Trainbusting；两张表不可一次同用；**设施表不受观察员影响**。`merged_tec.gd` 侧不用动，表走 `StandardContext.shared_barrage_table("facility")`（`scripts/rules/series/data/tables/ocs-v43-facility.json`，8 列 / 6 行 / 消耗 1T…8T）。
+    - 结果解释：`*` = 运输破坏成功放标记；`1`/`2` = 空军基地降 1/2 级（最低 Level-1）或港口 1/2 点伤害（最多 4）；`(#)` = 以空军基地为目标时对基地内**每架**飞机各投 1 骰；**Airstrip 永不被降级**。
+    - 10.0e：每格每阶段一次、一单位每阶段一次；Combat Phase 只有 artillery——炮兵打机场合法，无需新增阶段。
+    - §14.8（ch10）：**运输破坏是空中任务**，结果带 `*` 才放 marker；炮兵不得执行 → 合并层无空军任务子链之前必须挡住，不能借炮兵链放行。
+  - L3 变更（`merged_barrage.gd`，L1 未改一行）：
+    - `state_for` 的 `markers` 改深拷、`supplyCaches`/`portDamage` 改读合并台账（缺键时仍是 `{}`），为设施表读 `state.airBases`（`merged_campaign._build_airbases` 已按盘面 `Airbase Strength N` 装配 `{side, level, markerId, ref}`）铺路。
+    - 拒绝码按类别拆开：`AIR_MISSION_TARGETS=["trainbusting"]` → `link:barrage-air-mission`（§14.8 空中任务）；`NO_DATA_TARGETS=["port"]` → `link:barrage-target`（合并印面 `hexes` 无港口列，`context.facilityTargetError` 无从给出）；`airbase` 放行交 L1（目标格无敌方基地回 `series:barrage-target`）。
+    - `_write_back` 新增 `_write_facility_ledgers`：`airBases` 按 `hex` 并回 `game.airBases` 字典并保留 `markerId`/`ref`（整表替换会丢标记引用）；`markers`/`portDamage`/`supplyCaches` 直写。
+  - 用例：638→**655**（新增 `_merged_facility_cases`：盘面基地索引 94 格、战役开局 0 个敌方基地在炮火射程内 → 注入一格射程内敌方基地后预览出方案、设施表空偏移、开火出结果码并降级落回台账、`markerId` 保留、机场目标不产运输破坏标记、同格第二次 `series:barrage-hex`、另开一局验己方基地 `series:barrage-target`、port/trainbusting 两个拒绝码、存档往返保留降级等级与标记引用）。
+  - 实测：`tfb-ttw/september` seed 4321 苏军战斗阶段，`airBases=94`（苏 35 / 轴 59），苏军 42 门炮内 0 个轴心基地在射程内（战役开局实况）；注入后 `1 (5)` 结果码、基地 3→2。
+  - 诚实遗留：① **基地内逐机损失未接**——L1 的 `aircraftLostAt` 分支只扫 `state.units` 里 `kind=="aircraft"`，而合并层飞机在 `game.aircraft`（与 `units` 分离，移动/战斗链与会战投影都按此形状），故 `(#)` 目前只出空数组；要接需先把 `aircraft` 并入 `state_for.units` 或给 L1 开 aircraft 回调，涉及存档形状与多链影响，另批做。② 港口需先有印面港口列（或专规给定港口格表），再补 `facilityTargetError`。③ `portDamage`/`supplyCaches` 台账现在只是"可被回灌"的形状，写入方（港口伤害消费者、补给缓存来源）都还没建。
+
 
 

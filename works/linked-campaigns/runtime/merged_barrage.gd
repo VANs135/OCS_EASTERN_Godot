@@ -13,8 +13,16 @@ extends RefCounted
 ##      `deadPile`、`dumps`、`barrage.spent|barraged|history`、`pending`、`rng`），派生字段不回写。
 ##
 ## 尚未接的部分（按拒绝码显式挡住，不猜规则）：
-##   `link:barrage-target` 设施目标（机场/港口/运输破坏）——设施表与港口伤害台账未接；
+##   `link:barrage-air-mission` 运输破坏（§14.8 属**空中任务**，须空军任务子链；炮兵不得执行，
+##       §10.0c 表只提供 `*` 结果码，执行者是飞机）；
+##   `link:barrage-target` 港口目标——合并印面（`merge_assets` 导出字段）没有港口列，
+##       港口判定（`context.facilityTargetError`）无从给出；
 ##   `link:barrage-supply` 补给缓存（§1.7/§21.10）——`supplyCaches` 台账未建。
+## §10.0c 设施目标已接 `airbase`（#208）：炮兵打敌方空军基地，基地降级由 L1
+## `barrage_actions.gd::_apply_facility_to_work` 结算，本层只回灌 `airBases`/`markers`/`portDamage`。
+## **`(#)` 逐机损失暂不生效**：该分支只扫 `state.units` 里 `kind=="aircraft"`，而合并层飞机在
+## 独立键 `game.aircraft`（`merged_campaign.gd` 装配），`state_view.units` 不合并它，故
+## `report.aircraftLost` 恒空；要接需改 `state_for.units` 或给 L1 开 aircraft 回调（另批）。
 ## §10.0a 目标方选损窗已接（#207）：`fire` 带 `deferLosses` 时把步损挂进 `game.pending`，
 ## 由目标方走 `barrage-losses`（预览候选）与 `barrage-resolve`（提交分配，转 L1 `allocate_losses`）。
 
@@ -32,8 +40,10 @@ const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.
 const LEDGER_KEY := "barrageLedger"
 const BARRAGE_ACTIONS := ["barrage-preview", "barrage-fire"]
 const COMBAT_UNITS := "combat-units"
-# 本批只接地面战斗单位目标：设施目标要设施表与港口伤害台账，拒绝而不假装能打。
-const UNSUPPORTED_TARGETS := ["airbase", "port", "trainbusting"]
+# §10.0c 设施目标的三类里只有 airbase 归地面炮兵（Barrage Segment，10.0e）。
+# 运输破坏是 §14.8 的**空中任务**（炮兵不得执行），港口则缺印面判定字段——都按拒绝码挡住。
+const AIR_MISSION_TARGETS := ["trainbusting"]
+const NO_DATA_TARGETS := ["port"]
 
 ## 印面步数口径与两作运行层一致（TFB `_supply_unit` / 克里米亚 `_supply_unit`）：
 ## `printedSteps = max(1, ceil(printedRe))`，`steps = printedSteps - stepsLost`。
@@ -116,9 +126,12 @@ static func state_for(game: Dictionary, view: Dictionary, side: String) -> Dicti
 		"deadPile": (game.get("deadPile", []) as Array).duplicate(true) \
 			if game.get("deadPile") is Array else [],
 		"airBases": bases,
-		"markers": game.get("markers", []) if game.get("markers") is Array else [],
-		"supplyCaches": {},
-		"portDamage": {},
+		"markers": (game.get("markers", []) as Array).duplicate(true) \
+			if game.get("markers") is Array else [],
+		"supplyCaches": (game.get("supplyCaches", {}) as Dictionary).duplicate(true) \
+			if game.get("supplyCaches") is Dictionary else {},
+		"portDamage": (game.get("portDamage", {}) as Dictionary).duplicate(true) \
+			if game.get("portDamage") is Dictionary else {},
 		"outcome": "" if not bool(game.get("over", false)) else "done",
 		"hedgehogs": game.get("hedgehogs", {}) if game.get("hedgehogs") is Dictionary else {},
 	}
@@ -232,8 +245,9 @@ static func preview(game: Dictionary, view: Dictionary, side: String, action: Di
 	if not checked.ok:
 		return checked
 	var target_kind := str(action.get("targetKind", COMBAT_UNITS))
-	if UNSUPPORTED_TARGETS.has(target_kind):
-		return Result.failure("link:barrage-target", "合并层尚未接入设施目标轰炸：%s" % target_kind)
+	var blocked: Variant = _target_kind_refusal(target_kind)
+	if blocked != null:
+		return blocked
 	var target := str(action.get("target", action.get("hex", "")))
 	var planned := Barrage.preview(context(game, view, side), _ids(action), target,
 		_options(action, target_kind))
@@ -247,8 +261,9 @@ static func fire(game: Dictionary, view: Dictionary, side: String, action: Dicti
 	if not checked.ok:
 		return checked
 	var target_kind := str(action.get("targetKind", COMBAT_UNITS))
-	if UNSUPPORTED_TARGETS.has(target_kind):
-		return Result.failure("link:barrage-target", "合并层尚未接入设施目标轰炸：%s" % target_kind)
+	var blocked: Variant = _target_kind_refusal(target_kind)
+	if blocked != null:
+		return blocked
 	var target := str(action.get("target", action.get("hex", "")))
 	var ids := _ids(action)
 	var source_id := str(action.get("source", action.get("sourceId", action.get("dumpId", ""))))
@@ -370,13 +385,25 @@ static func _check(game: Dictionary, side: String, action: Dictionary) -> Dictio
 	if not (str(cursor.get("phase", "")) in [Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]):
 		return Result.failure("link:barrage-window", "炮击只在反应/战斗/进击阶段")
 	if int(action.get("shells", 0)) > 0:
-		# §1.7/§21.10 补给缓存在合并层没有台账台账，宁可回绝也不静默按 0 抵扣。
+		# §1.7/§21.10 补给缓存在合并层没有台账，宁可回绝也不静默按 0 抵扣。
 		return Result.failure("link:barrage-supply", "补给缓存（§1.7/§21.10）台账未接线")
 	if _ids(action).is_empty():
 		return Result.failure("link:barrage-battery", "请选择本方炮兵")
 	if str(action.get("target", action.get("hex", ""))) == "":
 		return Result.failure("link:barrage-target", "请选择目标格")
 	return Result.success({})
+
+
+## 设施目标按类别先挡：`trainbusting` 是 §14.8 的空中任务（炮兵不得执行），`port` 缺印面港口字段。
+## 其它类别（含 `airbase`）交给 L1 判（`series:barrage-target`）。
+static func _target_kind_refusal(target_kind: String) -> Variant:
+	if AIR_MISSION_TARGETS.has(target_kind):
+		return Result.failure("link:barrage-air-mission",
+			"运输破坏（§14.8）是空中任务，炮兵不得执行：合并层暂未接空军任务子链")
+	if NO_DATA_TARGETS.has(target_kind):
+		return Result.failure("link:barrage-target",
+			"合并印面没有港口字段，港口目标无法判定：%s" % target_kind)
+	return null
 
 
 static func _ids(action: Dictionary) -> Array:
@@ -459,6 +486,7 @@ static func _write_back(game: Dictionary, patch: Dictionary, target: String) -> 
 				row["hex"] = ""
 			normalized.append(row)
 		game["deadPile"] = normalized
+	_write_facility_ledgers(game, sets)
 	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
 	if sets.get("barraged") is Dictionary:
 		ledger["barraged"] = (sets.get("barraged") as Dictionary).duplicate(true)
@@ -473,6 +501,34 @@ static func _write_back(game: Dictionary, patch: Dictionary, target: String) -> 
 			"phase": str(game.get("cursor", {}).get("phase", "") if game.get("cursor") is Dictionary else ""),
 			"kind": "barrage", "text": str(raw)})
 	game["historyLog"] = logs
+
+
+## §10.0c 设施轰炸的台账回灌：L1 只产 `airBases`（摊平数组）/`markers`/`portDamage`/`supplyCaches`。
+## `airBases` 必须按 `hex` 并回 `game.airBases` 的字典条目，保留 `markerId`/`ref`（UI 与存档要）——
+## 直接整表替换会把标记引用丢光，同一基地再来一炮就找不到原标记。
+static func _write_facility_ledgers(game: Dictionary, sets: Dictionary) -> void:
+	if sets.get("airBases") is Array:
+		var merged := {}
+		var previous: Dictionary = game.get("airBases", {}) if game.get("airBases") is Dictionary else {}
+		for raw: Variant in (sets.get("airBases") as Array):
+			if not raw is Dictionary:
+				continue
+			var row: Dictionary = raw
+			var hex := str(row.get("hex", ""))
+			if hex == "":
+				continue
+			var prev: Dictionary = (previous.get(hex, {}) as Dictionary).duplicate(true) \
+				if previous.get(hex) is Dictionary else {}
+			prev["side"] = str(row.get("side", prev.get("side", "")))
+			prev["level"] = int(row.get("level", prev.get("level", 1)))
+			merged[hex] = prev
+		game["airBases"] = merged
+	if sets.get("markers") is Array:
+		game["markers"] = (sets.get("markers") as Array).duplicate(true)
+	if sets.get("portDamage") is Dictionary:
+		game["portDamage"] = (sets.get("portDamage") as Dictionary).duplicate(true)
+	if sets.get("supplyCaches") is Dictionary:
+		game["supplyCaches"] = (sets.get("supplyCaches") as Dictionary).duplicate(true)
 
 
 ## 当前阶段已轰过的目标格（只读，供共享 UI 置灰）：键形同 L1 `barrage_actions.gd::hex_key`。
