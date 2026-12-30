@@ -1312,3 +1312,10 @@ UiView.modules.<module_id>:
 - 用例：`_merged_supply_source_cases` 13 条，整跑 832 到 **846/846**（stderr 0）；下游 crimea_data 61 / naval_ports 44 / gomel_kiev 140 全绿；十一项门禁全 exit=0。
 - 两侧措辞分判：轴心 2.1a "any type of road or railroad" 不含 track，苏军 3.1a "road, track or railroad" 含 track，故轴心侧用 `road_or_rail_hexes`、苏军侧用 `route_hexes`，Track-only 边缘格单列 `detail.ttw.trackOnly`（9 月 axis 7 / soviet 0）。
 - 诚实遗留：① TFB 表按初设 AGN/AGS 线固定，OOA 推进未接；② 源到格的 trace 路径、火车卸货格、延补队未接，CRM 05 ②档仍 `pending-trace`（`merged_crimea_victory.gd` 注释与本批同步改写）；③「道路进图」按「该格有 road/track/rail 边」放宽，被挡下的无路边缘格计数单列（9 月 170/84）。
+## 2026-12-31：批次 #223 §12.6 追溯补给网接线
+
+- L3 新增 `rules/merged_trace.gd`：只回答「哪些格是这一方的补给源」——`edge_sources(game, side, date)` 按方取 #222 源表（方名大小写无关、未知方给空）、`usable(hexes, zoc)` 按 §12.6b 剔除源格内未抵消敌 ZOC（字典/格数组两种入参）、`merge_sources(base, extra)` 去重且不改入参。路径与「离路 5 MP」一律交 L1 `supply_network`，本文件不复制算法、不写状态。
+- L3 改动 `runtime/merged_fuel.gd::environment`：① `_rail_sets` 边键解析改按行内 `hex_a`/`hex_b`（合并库是 `hex_a|hex_b`，旧代码按 `-` 拆会整库读空），事实集扩成 `{hexes, edges, roads}`（`roads` 只收印了公路的边，2451 条纯铁路边不并入，免得 `road_ok` 绕开 §13.3h 的人控约束）；② 补 `roadCanTrace` 接 `roads`，修掉 `_line_can` 空 Callable 让 `_grow_line_network()` 直接返回的问题（§13.3h 的铁路控制约束仍由 L1 `_rail_node` 把住）；③ `sources` 并入 `edge_sources` 按 §12.6b 筛后的格集，并把边缘源按「初始归属不中立」并入 `controlled`（否则 §13.3c 会丢掉 68 个合法源）；④ 返回体新增 `edgeSources` 与 `date`。
+- 实测：9 月轴心源 110（111 减 `M108.0` 被 ZOC 压）/ 溯源目标 5425 格 / 60 个战斗单位空 0；苏军 53 / 1976 / 0；1 月轴心 81 / 1（`M79.9` 断补）、苏军 80 / 0（`game.date=1944-01-26`）；TTW-CRM 轴心 75 + 14 港 = 89 / 0、苏军 31 / 0。修前 9 月轴心同类单位 60 个里 53 个取不到追溯。
+- 用例：`_merged_trace_cases` 7 条；`_merged_port_supply_cases` 两处改随 `sources` 全集语义；整跑 846 到 **853/853**（stderr 0）。
+- 诚实遗留：火车卸货格未单独枚举核对、延补队（§12.7）未接、§12.6c 吃图上补给与 §12.6e/6f/6g 未接、CRM 05 ②档 `pending-trace` 未回填、`hexControl` 只装初设（源格日后易手需进控制台账）。

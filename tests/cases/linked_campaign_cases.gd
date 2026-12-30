@@ -29,6 +29,7 @@ const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd
 const MergedSealift := preload("res://works/linked-campaigns/runtime/merged_sealift.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const MergedSources := preload("res://works/linked-campaigns/rules/merged_supply_sources.gd")
+const MergedTrace := preload("res://works/linked-campaigns/rules/merged_trace.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
@@ -574,6 +575,7 @@ static func _merged_tec_cases(expect: Callable) -> void:
 		_merged_tec_edge_cases(board, tables, tail, expect)
 	_merged_printed_edge_cases(expect)
 	_merged_supply_source_cases(expect)
+	_merged_trace_cases(expect)
 	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
 	var game: Dictionary = opened.value if opened.ok else {}
 	var injected: Dictionary = game.get("mergedTec", {})
@@ -923,6 +925,69 @@ static func _merged_supply_source_cases(expect: Callable) -> void:
 		and (crm_table["axis"] as Array).size() == 77
 		and (crm_table["soviet"] as Array).size() == 31,
 		"TTW-CRM 档没有 TFB 图幅，TFB 源表为空（0/0），轴心/苏军只来自 TTW 派生 77/31")
+
+## §12.6 追溯补给的源集装配。#223：把 #222 源表接进合并层环境，按 §12.6b 剔除源格内未抵消敌 ZOC，
+## 并修掉 `_rail_sets` 按 `-` 拆边键导致的「铁路/公路事实集全空」——那是自 #220 起沿路扩网从未生效的根因。
+static func _merged_trace_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	if not sept.ok:
+		expect.call(false, "追溯补给：9 月合并档可读（%s）" % str(sept.error))
+		return
+	var game: Dictionary = sept.value
+	var date := str(game.get("date", ""))
+	expect.call(MergedTrace.edge_sources(game, "axis", date).size() == 111
+		and MergedTrace.edge_sources(game, "soviet", date).size() == 53
+		and MergedTrace.edge_sources(game, "AXIS", date).size() == 111
+		and MergedTrace.edge_sources(game, "", date).is_empty(),
+		"§12.6a①：边缘/点名源按方取（9 月 111 轴心 / 53 苏军），方名大小写无关，未知方返回空")
+	var filtered := MergedTrace.usable(["M11.33", "M98.25", "M90.32"], {"M11.33": true, "M90.32": true})
+	var filtered_arr := MergedTrace.usable(["M11.33", "M98.25", "M90.32"], ["M11.33", "M90.32"])
+	expect.call((filtered["kept"] as Array) == ["M98.25"]
+		and (filtered["blocked"] as Array) == ["M11.33", "M90.32"]
+		and int(filtered["declared"]) == 3
+		and (filtered_arr["kept"] as Array) == ["M98.25"],
+		"§12.6b：源格内有未抵消敌 ZOC 即不可用（字典与格数组两种入参同口径，blocked 保持输入顺序）")
+	var base := ["A", "B"]
+	var merged := MergedTrace.merge_sources(base, ["B", "C", ""])
+	expect.call(merged == ["A", "B", "C"] and base == ["A", "B"],
+		"源集并入：去重、忽略空值、不改调用方数组")
+
+	var env: Dictionary = MergedFuel.environment(game, MergedMovement.state_view(game, "axis"), "axis")
+	var edge: Dictionary = env["edgeSources"]
+	expect.call((edge["kept"] as Array).size() == 110
+		and (edge["blocked"] as Array) == ["M108.0"]
+		and (env["sources"] as Array).size() == 110
+		and str(env.get("date", "")) == date,
+		"§12.6a①+§12.6b 实盘装配：9 月轴心 111 个边缘/点名源里 1 个（M108.0）在未抵消敌 ZOC 下不可用，可供追溯的源 110 个，日期取 game.date")
+	var net: RefCounted = env["network"]
+	var traced: Array = []
+	for want: String in ["M11.33", "M90.32", "M98.25"]:
+		traced.append((net.call("trace", want, "wheel", {}) as Array).size() > 0)
+	expect.call(traced == [true, true, true],
+		"§12.6 线网生效：9 月轴心三个远离源格的格（M11.33 / M90.32 / M98.25）都能追溯补给——修边键前的旧装配在这三格全为空")
+
+	var jan := Setup.open_merged("tfb-ttw", "january", 4321)
+	if jan.ok:
+		var jan_game: Dictionary = jan.value
+		var jan_date := str(jan_game.get("date", ""))
+		expect.call(jan_date == "1944-01-26"
+			and MergedTrace.edge_sources(jan_game, "axis", jan_date).size() == 84
+			and MergedTrace.edge_sources(jan_game, "soviet", jan_date).size() == 81,
+			"日期闸门取开局日：1 月档 game.date=%s 的源表 84/81（不是 #222 用例里 1944-01-05 那档的 95/68）" % jan_date)
+	else:
+		expect.call(false, "追溯补给：1 月合并档可读（%s）" % str(jan.error))
+
+	var crimea := Setup.open_merged("ttw-crimea", "september", 4321)
+	if crimea.ok:
+		var crm_env: Dictionary = MergedFuel.environment(crimea.value,
+			MergedMovement.state_view(crimea.value, "axis"), "axis")
+		var crm_edge: Dictionary = crm_env["edgeSources"]
+		expect.call((crm_edge["kept"] as Array).size() == 75
+			and (crm_edge["blocked"] as Array) == ["M108.31", "M109.31"]
+			and (crm_env["sources"] as Array).size() == 89,
+			"CRM 档同时装两路源：§12.6a① 边缘源 77 减 2 个 ZOC 压制的（M108.31 / M109.31）= 75，加上 §19.0e/CRM 1.1d 的 14 个可用港口源，共 89 格")
+	else:
+		expect.call(false, "追溯补给：TTW-CRM 档可读（%s）" % str(crimea.error))
 
 
 static func _merged_tec_from(key: String) -> String:
@@ -2919,16 +2984,22 @@ static func _merged_port_supply_cases(expect: Callable) -> void:
 	var env_axis := MergedFuel.environment(g, view_axis, "axis")
 	var axis_env_sources: Array = env_axis.get("sources", [])
 	var net_axis: RefCounted = env_axis.get("network")
-	expect.call(axis_env_sources.size() >= 13 and axis_env_sources.size() <= axis_src.size(),
-		"港口补给源：可用港口装进补给网 sources（%d 格，源集 %d 格；差额按 §13.3c 可卸车格须本方控制扣）" % [
-			axis_env_sources.size(), axis_src.size()])
+	var axis_ports_in := 0
+	for hex: String in axis_src:
+		if axis_env_sources.has(hex):
+			axis_ports_in += 1
+	expect.call(axis_ports_in >= 13 and axis_ports_in <= axis_src.size(),
+		("港口补给源：可用港口装进补给网 sources（%d/%d 格；差额按 §13.3c 可卸车格须本方控制扣）。"
+		+ "§12.6a① 起 sources 是「印面符号 + 港口 + 边缘/点名源」全集（当前 %d 格）") % [
+			axis_ports_in, axis_src.size(), axis_env_sources.size()])
 	expect.call(bool(net_axis.call("has_trace", "M80.4", "wheel")),
 		"港口补给源：塞瓦斯托波尔成为追溯补给锚（has_trace=true）")
 	var env_soviet := MergedFuel.environment(g, MergedMovement.state_view(g, "soviet"), "soviet")
 	var net_soviet: RefCounted = env_soviet.get("network")
-	expect.call((env_soviet.get("sources", []) as Array).is_empty()
+	var soviet_sources: Array = env_soviet.get("sources", [])
+	expect.call(not soviet_sources.has("M80.4")
 		and not bool(net_soviet.call("has_trace", "M80.4", "wheel")),
-		"港口补给源：苏军方向无源，同一格也取不到追溯")
+		"港口补给源：苏军方向没有任何克里米亚港口源（sources 只来自 §12.6a① 边缘/点名源），同一格也取不到追溯")
 	var tfb := Setup.open_merged("tfb-ttw", "september", 4321)
 	if tfb.ok:
 		var tfb_rows := MergedPorts.supply_source_rows(tfb.value, "axis")

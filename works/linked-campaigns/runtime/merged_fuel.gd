@@ -31,6 +31,7 @@ const Supplies := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
+const MergedTrace := preload("res://works/linked-campaigns/rules/merged_trace.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 
 const ACTIONS := ["fuel-unit", "fuel"]
@@ -793,10 +794,25 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 	for hex: String in MergedPorts.supply_source_hexes(game, side, {"zoc": zoc, "friendly": own_hexes}):
 		if not sources.has(hex):
 			sources.append(hex)
+	## §12.6a①：地图边缘铁路格 + 专规点名格（#222 源表），按 §12.6b 剔除源格内的未抵消敌 ZOC。
+	## ② 火车卸货格由 L1 `connect_sources` 沿铁路派生，③ 延补队未接。
+	## 边缘入场格是剧本给本方的入场区，按「初始归属不中立」的口径计入本方控制——
+	## 否则 §13.3h 的「配置源若为可卸车格须本方控制」会把这些合法源全丢掉。
+	var edge := MergedTrace.usable(
+		MergedTrace.edge_sources(game, side, str(game.get("date", ""))), zoc)
+	for raw_hex: Variant in (edge["kept"] as Array):
+		var owned := str(raw_hex)
+		if not controlled.has(owned):
+			controlled.append(owned)
+	sources = MergedTrace.merge_sources(sources, edge["kept"] as Array)
 	var board := SupplyBoard.board(graph, {
 		"detrainable": func(hex: String) -> bool: return rails.hexes.has(hex),
 		"railCanTrace": func(from: String, to: String) -> bool:
 			return rails.edges.has(_pair(from, to)),
+		## §12.6a/§13.3c：线网从源沿「公路或铁路」扩展，本层只回答该格边是不是路；
+		## 铁路侧的「只能进出本方控制的可卸车格」（§13.3h）由 L1 另行把住。
+		"roadCanTrace": func(from: String, to: String) -> bool:
+			return rails.roads.has(_pair(from, to)),
 		"traceCost": func(from: String, to: String, mobility: String) -> Variant:
 			var work := str(work_by_hex.get(to, ""))
 			return MergedTec.trace_step_cost(raw, tables, from, to, mobility,
@@ -810,7 +826,8 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		"extenders": [],
 		"sources": sources,
 	})
-	return {"network": network, "hexes": hexes, "sources": sources}
+	return {"network": network, "hexes": hexes, "sources": sources,
+		"edgeSources": edge, "date": str(game.get("date", ""))}
 
 
 ## §13.1b / §12.5c-B：本方在盘面、非战略模式的司令部（形状同 `supply_network` 的 `_headquarters`）。
@@ -836,24 +853,43 @@ static func _headquarters(units: Dictionary, side: String) -> Array:
 	return rows
 
 
-## 铁路事实：哪些格压在铁路上（§13.3c 的 detrainable 判据只认这个印面事实）、
-## 哪些格边是铁路（§13.3h 的铁路路径）。
+## 铁路/公路事实：哪些格压在铁路上（§13.3c 的 detrainable 判据只认这个印面事实）、
+## 哪些格边是铁路（§13.3h 的铁路路径）、哪些格边印了公路（§12.6a 沿路扩网里不受 §13.3h 人控约束的那一路）。
+## 合并库的边键是 `hex_a|hex_b`（不是 `a-b`），所以按行内字段取值，回退再拆键——
+## 只按 `-` 拆会把整库边集读空，铁路网退化成「源格孤岛」。
 static func _rail_sets(raw: Dictionary) -> Dictionary:
 	var hexes := {}
 	var edges := {}
+	var roads := {}
 	var rows: Dictionary = raw.get("edges", {}) if raw.get("edges") is Dictionary else {}
 	for raw_key: Variant in rows.keys():
 		var row: Variant = rows[raw_key]
-		if not row is Dictionary or not bool((row as Dictionary).get("rail_present", false)):
+		if not row is Dictionary:
 			continue
-		var key := str(raw_key)
-		var split := key.split("-")
-		if split.size() != 2:
-			continue
-		hexes[split[0]] = true
-		hexes[split[1]] = true
-		edges[_pair(split[0], split[1])] = true
-	return {"hexes": hexes, "edges": edges}
+		var cell: Dictionary = row
+		var from := str(cell.get("hex_a", ""))
+		var to := str(cell.get("hex_b", ""))
+		if from == "" or to == "":
+			var split := str(raw_key).split("|")
+			if split.size() != 2:
+				split = str(raw_key).split("-")
+			if split.size() != 2:
+				continue
+			from = str(split[0])
+			to = str(split[1])
+		var rail: bool = cell.get("rail_present", false) == true
+		var road_v: Variant = cell.get("road_present", false)
+		var road: bool = road_v == true or (road_v is String and str(road_v) != "")
+		if rail:
+			hexes[from] = true
+			hexes[to] = true
+			edges[_pair(from, to)] = true
+		## 只收**印了公路**的格边：铁路边单独由 `railCanTrace` + §13.3h 的「须本方控制的可卸车格」
+		## 把住。若把纯铁路边也塞进这里，L1 `_grow_line_network` 的 `road_ok` 分支会绕开那道人控约束
+		## 一路铺到敌后（封版库有 2451 条纯铁路边）。
+		if road:
+			roads[_pair(from, to)] = true
+	return {"hexes": hexes, "edges": edges, "roads": roads}
 
 
 ## 格边键与方向无关（合并库按印刷方向存 `from-to`，查询两边都试）。
