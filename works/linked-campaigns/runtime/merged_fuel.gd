@@ -30,6 +30,7 @@ const SupplyNetwork := preload("res://scripts/rules/series/supply_network.gd")
 const Supplies := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
+const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 
 const ACTIONS := ["fuel-unit", "fuel"]
@@ -774,9 +775,24 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 	var zoc := Zoc.unnegated(Zoc.enemy_zoc(units, side, neighbors), own_hexes)
 	var controlled: Array = []
 	var control: Dictionary = game.get("hexControl", {}) if game.get("hexControl") is Dictionary else {}
+	# §19.0e：印面补给源符号（`supply_source`）与港口补给源是两类源，一次循环同时收齐印面那类。
+	# 三库当前 `supply_source` 字段 0 命中（地图判读没录该符号），通路保留、如实为空。
+	var printed_sources: Array = []
 	for raw_hex: Variant in control.keys():
-		if str(control[raw_hex]) == side:
-			controlled.append(str(raw_hex))
+		if str(control[raw_hex]) != side:
+			continue
+		var owned := str(raw_hex)
+		controlled.append(owned)
+		var cell: Variant = hexes.get(owned)
+		if not cell is Dictionary:
+			continue
+		var flag: Variant = (cell as Dictionary).get("supply_source", false)
+		if flag == true or (flag is String and str(flag) == side):
+			printed_sources.append(owned)
+	var sources: Array = printed_sources
+	for hex: String in MergedPorts.supply_source_hexes(game, side, {"zoc": zoc, "friendly": own_hexes}):
+		if not sources.has(hex):
+			sources.append(hex)
 	var board := SupplyBoard.board(graph, {
 		"detrainable": func(hex: String) -> bool: return rails.hexes.has(hex),
 		"railCanTrace": func(from: String, to: String) -> bool:
@@ -792,8 +808,9 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		"unnegatedEnemyZoc": zoc,
 		"headquarters": _headquarters(units, side),
 		"extenders": [],
+		"sources": sources,
 	})
-	return {"network": network, "hexes": hexes}
+	return {"network": network, "hexes": hexes, "sources": sources}
 
 
 ## §13.1b / §12.5c-B：本方在盘面、非战略模式的司令部（形状同 `supply_network` 的 `_headquarters`）。

@@ -255,3 +255,118 @@ static func ports_of(game: Dictionary, side: String = "", facts: Dictionary = {}
 				row[key] = str((marks as Dictionary).get(key, ""))
 		out.append(row)
 	return out
+
+
+## §19.0e「港口和追溯补给」的专规裁定（#220）。通规原文：**游戏专属规则规定哪些港口
+## 是补给源；港口的容量降到小于 1SP 的水平时，本可作为补给源的港口失去该能力。**
+## 三作专规逐条核过：
+##   - TFB 2.1a / 3.1a 与 TTW 2.1a / 3.1a 只把「地图边沿带道路或铁轨的格」定为补给源
+##     （按 AGS/AGN 标记与日期分方），**没有把任何港口列为补给源**；
+##   - CRM 1.1d 才把港口定为补给源，并分方给档位：轴心——容量跌破 1SP 即不再是补给源；
+##     苏联——仍是「有限补给源」，每 1T 当前容量可供 2RE 单位追溯（2T 港 → 4RE）。
+##     1.1d 另有两条子条：黑海港口「轴心须控制塞瓦斯托波尔才可用」、亚述海港口「须控制
+##     刻赤海峡两岸且状态非 Ice，德方还须控塞港」，苏军侧「随时可用」。
+## 故本层按格的工作归属判：只有 crimea 属的港口参与港口补给源，其余作品的港口如实不作源
+## （不把 CRM 专规外推到 TFB/TTW，也不因此把它们的港口踢出 §19.0a 装卸容量）。
+const WORK_CRIMEA := "crimea"
+## CRM 1.1d：苏联方有限档的换算率——每 1T 当前容量供 2RE。
+const SOVIET_RE_PER_T := 2.0
+## §19.0e 的失效门槛：1SP = 4T（§4.7a）。
+const MIN_SOURCE_T := 4.0
+
+
+## 塞瓦斯托波尔在 CRM 地图库里的城名（1.1d 的港口可用门按此派生两城格）。
+const SEVASTOPOL_CITY := "Sevastopol"
+
+
+## CRM 1.1d 两条子条里轴心共用的前提：**轴心必须控制塞瓦斯托波尔**——黑海港口才可用，
+## 亚述海港口德方也「还要」控塞港；苏军侧不受此门（`Russians can always use them`）。
+## 塞港两城格由地图库 `city_name` 派生，与到达结算、胜负结算同一口径；两格须都归轴心。
+static func _sevastopol_held(game: Dictionary) -> bool:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes := MergedControl.city_hexes(board, WORK_CRIMEA, SEVASTOPOL_CITY)
+	if hexes.is_empty():
+		# 该拓扑下没有塞港城格（如 TFB＋第三冬封版）：按未控处理，不静默放宽。
+		return false
+	var controls := MergedControl.control_map(game, hexes)
+	for raw: Variant in hexes:
+		if str(controls.get(str(raw), "")) != "axis":
+			return false
+	return true
+
+
+static func _crimea_cell(cell: Dictionary) -> bool:
+	var sources: Variant = cell.get("sources", [])
+	if not sources is Array:
+		return false
+	for raw: Variant in sources:
+		if raw is Dictionary and str((raw as Dictionary).get("work", "")) == WORK_CRIMEA:
+			return true
+	return false
+
+
+## §19.0e 逐港判定（只读）。`facts` 形状与 `ports_of` 一致（`zoc` / `friendly`）。
+## 判序按规则原文：① 港口须本方控制（控制方才有补给源）；② 未抵消的敌方 ZOC 使港口停运
+## （§19.0a，追溯补给可用己方单位抵消，故这里取抵消后的 `portSupplyT`）；③ 只有专规
+## 指定的港口才是源；④ 轴心侧先过塞港门（CRM 1.1d）、再按容量档分方。
+## 每行给 `supplySource`（能否作源）、`limited`（苏军低容量有限档）、`reLimit`（有限档
+## 可供给的 RE 上限，非有限档为 0）、`supplyT`（抵消后港口补给容量）、`reason`、
+## `sevGate`（轴心侧塞港门判果 `held`/`lost`，苏军与非克里米亚港口为 `n/a`）。
+## `seaScope` 恒为 `"azov-not-wired"`：黑海/亚述海的分组需要格级海域归属（三库无该字段），
+## 亚述海的「控刻赤海峡两岸 + 非 Ice」也未判；已判的只有两类港口共有的塞港门（见上）。
+static func supply_source_rows(game: Dictionary, side: String, facts: Dictionary = {}) -> Array:
+	var out: Array = []
+	var sev_held: Variant = null
+	for raw: Variant in ports_of(game, side, facts):
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		var cell: Variant = _hexes(game).get(hex)
+		var is_crimea := _crimea_cell(cell) if cell is Dictionary else false
+		var cap_t := float(row.get("capacityT", 0.0))
+		var supply_t := float(row.get("portSupplyT", 0.0))
+		var entry := {
+			"hex": hex, "city": str(row.get("city", "")), "control": str(row.get("control", "")),
+			"capacityT": cap_t, "supplyT": supply_t, "supplySp": supply_t / SP_T,
+			"mine": bool(row.get("mine", false)), "shutdown": bool(row.get("shutdown", false)),
+			"crimeaPort": is_crimea,
+			"supplySource": false, "limited": false, "reLimit": 0.0, "reason": "",
+			"sevGate": "n/a",
+			"seaScope": "azov-not-wired",
+		}
+		if not bool(entry["mine"]):
+			entry["reason"] = "link:port-owner"
+		elif bool(entry["shutdown"]):
+			entry["reason"] = "naval:19.0a-zoc"
+		elif not is_crimea:
+			entry["reason"] = "spec:port-not-source"
+		elif side == "axis":
+			# 塞港门排在容量档之前：塞港失守时轴心全部 CRM 港口都不可用，与容量无关。
+			if sev_held == null:
+				sev_held = _sevastopol_held(game)
+			entry["sevGate"] = "held" if bool(sev_held) else "lost"
+			if not bool(sev_held):
+				entry["reason"] = "spec:19.0e-no-sevastopol"
+			elif cap_t < MIN_SOURCE_T:
+				entry["reason"] = "spec:19.0e-capacity"
+			else:
+				entry["supplySource"] = true
+		elif supply_t <= 0.0:
+			entry["reason"] = "spec:19.0e-capacity"
+		elif cap_t < MIN_SOURCE_T:
+			entry["supplySource"] = true
+			entry["limited"] = true
+			entry["reLimit"] = supply_t * SOVIET_RE_PER_T
+		else:
+			entry["supplySource"] = true
+		out.append(entry)
+	return out
+
+
+## 只读：能作补给源的港口格（按格号排序），供 `supply_network.gd` 的 `sources` 直接消费。
+static func supply_source_hexes(game: Dictionary, side: String, facts: Dictionary = {}) -> Array:
+	var out: Array = []
+	for raw: Variant in supply_source_rows(game, side, facts):
+		if bool((raw as Dictionary).get("supplySource", false)):
+			out.append(str((raw as Dictionary).get("hex", "")))
+	out.sort()
+	return out

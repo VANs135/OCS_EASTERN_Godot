@@ -59,6 +59,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_overstack_cases(expect)
 	_merged_stacking_gate_cases(expect)
 	_merged_overstack_close_cases(expect)
+	_merged_port_supply_cases(expect)
 	_merged_sealift_cases(expect)
 	_merged_crimea_victory_cases(expect)
 	_merged_fuel_cases(expect)
@@ -2680,6 +2681,147 @@ static func _crimea_move_one(game: Dictionary, side: String, hex: String, attack
 		u.erase("attackCapable")
 		return str(raw_id)
 	return ""
+
+
+## §19.0e 港口作补给源（含 CRM 1.1d 分方档位）。#220。
+## 通规：专属规则规定哪些港口是补给源；容量跌破 1SP 则失去该能力。
+## 三作专规逐条核过：TFB 2.1a/3.1a 与 TTW 2.1a/3.1a 只把地图边沿带道路或铁轨的格定为补给源，
+## 未把任何港口列为补给源；只有 CRM 1.1d 把港口定为源并分方给档（轴心跌破 1SP 即失源，
+## 苏联仍是 1T 供 2RE 的有限源）。本组用例同时验「不把 CRM 专规外推到 TFB/TTW」。
+static func _merged_port_supply_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(opened.ok, "港口补给源：ttw-crimea/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var axis_rows := MergedPorts.supply_source_rows(g, "axis")
+	var soviet_rows := MergedPorts.supply_source_rows(g, "soviet")
+	expect.call((axis_rows as Array).size() == 18 and (soviet_rows as Array).size() == 18,
+		"港口补给源：两方向各报 18 个印面港口（%d/%d）" % [
+			(axis_rows as Array).size(), (soviet_rows as Array).size()])
+	var axis_src := _supply_hexes(axis_rows)
+	var small: Array = []
+	var foreign: Array = []
+	for raw: Variant in axis_rows:
+		var row: Dictionary = raw
+		match str(row.get("reason", "")):
+			"spec:19.0e-capacity":
+				small.append(str(row.get("hex", "")))
+			"spec:port-not-source":
+				foreign.append(str(row.get("hex", "")))
+	expect.call(axis_src.size() == 15 and small.size() == 2 and foreign.size() == 1,
+		"港口补给源：轴心 1943-09 开局 15 港可作源、2 港容量不足 1SP、1 港非克里米亚属（%d/%d/%d）" % [
+			axis_src.size(), small.size(), foreign.size()])
+	expect.call(small.has("M114.9") and small.has("M116.10") and foreign == ["M55.36"],
+		"港口补给源：容量不足的是 2T 的卡米什布伦与 1T 的科隆卡，非克里米亚属的是第三冬图的敖德萨")
+	expect.call(_supply_hexes(soviet_rows).is_empty()
+		and _reason_count(soviet_rows, "link:port-owner") == 18,
+		"港口补给源：苏军在敌方控制的港口一无所得（18 港全 link:port-owner）")
+	var view_axis := MergedMovement.state_view(g, "axis")
+	var env_axis := MergedFuel.environment(g, view_axis, "axis")
+	var axis_env_sources: Array = env_axis.get("sources", [])
+	var net_axis: RefCounted = env_axis.get("network")
+	expect.call(axis_env_sources.size() >= 13 and axis_env_sources.size() <= axis_src.size(),
+		"港口补给源：可用港口装进补给网 sources（%d 格，源集 %d 格；差额按 §13.3c 可卸车格须本方控制扣）" % [
+			axis_env_sources.size(), axis_src.size()])
+	expect.call(bool(net_axis.call("has_trace", "M80.4", "wheel")),
+		"港口补给源：塞瓦斯托波尔成为追溯补给锚（has_trace=true）")
+	var env_soviet := MergedFuel.environment(g, MergedMovement.state_view(g, "soviet"), "soviet")
+	var net_soviet: RefCounted = env_soviet.get("network")
+	expect.call((env_soviet.get("sources", []) as Array).is_empty()
+		and not bool(net_soviet.call("has_trace", "M80.4", "wheel")),
+		"港口补给源：苏军方向无源，同一格也取不到追溯")
+	var tfb := Setup.open_merged("tfb-ttw", "september", 4321)
+	if tfb.ok:
+		var tfb_rows := MergedPorts.supply_source_rows(tfb.value, "axis")
+		expect.call((tfb_rows as Array).size() == 2 and _supply_hexes(tfb_rows).is_empty()
+			and _reason_count(tfb_rows, "spec:port-not-source") == 2,
+			"港口补给源：第三冬图的港口按 TTW 2.1a 不是补给源（%d 港全 spec:port-not-source）"
+				% (tfb_rows as Array).size())
+	# 容量档：12T 的赫尔松吃 4 点命中 → 1T（<1SP），轴心按 §19.0e 失源。
+	var damaged: Dictionary = g.duplicate(true)
+	damaged["portDamage"] = {"M76.34": 4}
+	var damaged_rows := MergedPorts.supply_source_rows(damaged, "axis")
+	expect.call(_reason_count(damaged_rows, "spec:19.0e-capacity") == 3
+		and not _supply_hexes(damaged_rows).has("M76.34"),
+		"港口补给源：4 点命中的赫尔松（12T→1T）按 §19.0e 失去补给源能力（容量不足档 %d 港）"
+			% _reason_count(damaged_rows, "spec:19.0e-capacity"))
+	# 分方档：塞港改由苏军控制并吃 4 点命中（8T→2T）→ 苏军是有限源（2T×2RE=4RE），轴心则失源。
+	var flipped: Dictionary = g.duplicate(true)
+	flipped["hexControl"] = {"M80.4": "soviet"}
+	flipped["portDamage"] = {"M80.4": 4}
+	var flipped_rows := MergedPorts.supply_source_rows(flipped, "soviet")
+	var sev_soviet := _supply_row(flipped_rows, "M80.4")
+	expect.call(not sev_soviet.is_empty() and bool(sev_soviet.get("limited", false))
+		and is_equal_approx(float(sev_soviet.get("reLimit", 0.0)), 4.0),
+		"港口补给源：CRM 1.1d 苏军有限档——2T 当前容量的塞港供 4RE 追溯（reLimit=%.1f）"
+			% float(sev_soviet.get("reLimit", 0.0)))
+	var axis_flipped := _supply_row(MergedPorts.supply_source_rows(flipped, "axis"), "M80.4")
+	expect.call(not axis_flipped.is_empty() and not bool(axis_flipped.get("supplySource", false))
+		and str(axis_flipped.get("reason", "")) == "link:port-owner",
+		"港口补给源：同一格换轴心看是她方港口，不作本方源")
+	# §19.0a/§4.5a：未抵消敌 ZOC 关停港口；己方单位抵消后恢复作源。
+	var zoc_rows := MergedPorts.supply_source_rows(g, "axis", {"zoc": ["M80.4"], "friendly": {}})
+	expect.call(_reason_count(zoc_rows, "naval:19.0a-zoc") == 1
+		and not _supply_hexes(zoc_rows).has("M80.4"),
+		"港口补给源：未抵消敌 ZOC 关停塞港，容量够也不作源（§19.0a）")
+	var negated_rows := MergedPorts.supply_source_rows(g, "axis",
+		{"zoc": ["M80.4"], "friendly": {"M80.4": true}})
+	expect.call(_supply_hexes(negated_rows).has("M80.4"),
+		"港口补给源：己方单位抵消 ZOC 后港口恢复作源（§4.5a 追溯补给可抵消）")
+	var listed := MergedPorts.supply_source_hexes(g, "axis")
+	expect.call(listed == axis_src and not (listed as Array).is_empty(),
+		"港口补给源：只读入口 supply_source_hexes 与逐港行的源集一致且已排序（%d）"
+			% (listed as Array).size())
+	# CRM 1.1d：轴心两类港口共有的前提——控塞港；苏军侧不受此门。
+	var sev_row := _supply_row(axis_rows, "M80.4")
+	expect.call(str(sev_row.get("sevGate", "")) == "held"
+		and _reason_count(axis_rows, "spec:19.0e-no-sevastopol") == 0,
+		"港口补给源：1943-09 开局轴心控塞港，塞港门为 held、无港口因失塞港失源")
+	var sev_lost: Dictionary = g.duplicate(true)
+	var hc: Dictionary = (sev_lost.get("hexControl", {}) as Dictionary).duplicate()
+	hc["M80.4"] = "soviet"
+	hc["M81.5"] = "soviet"
+	sev_lost["hexControl"] = hc
+	# 塞港两城里只有 M80.4 带港口列（M81.5 是城格），故翻给苏军后轴心侧少的那一格变「她方港口」，
+	# 其余 16 个仍在轴心手里的克里米亚港口（含原本 2 个容量不足档）全锁在塞港门上。
+	var lost_rows := MergedPorts.supply_source_rows(sev_lost, "axis")
+	expect.call(_supply_hexes(lost_rows).is_empty()
+		and _reason_count(lost_rows, "spec:19.0e-no-sevastopol") == 16
+		and _reason_count(lost_rows, "link:port-owner") == 1
+		and _reason_count(lost_rows, "spec:port-not-source") == 1,
+		"港口补给源：塞港翻给苏军后轴心 16 个克里米亚港口全失源（含容量够的与容量不足的）、塞港格归她方、1 港非本作（%d 失源 / %d 她方 / %d 非本作）"
+			% [_reason_count(lost_rows, "spec:19.0e-no-sevastopol"),
+				_reason_count(lost_rows, "link:port-owner"),
+				_reason_count(lost_rows, "spec:port-not-source")])
+	var lost_soviet := MergedPorts.supply_source_rows(sev_lost, "soviet")
+	expect.call(_supply_hexes(lost_soviet).has("M80.4")
+		and str(_supply_row(lost_soviet, "M80.4").get("sevGate", "")) == "n/a",
+		"港口补给源：苏军侧不受塞港门（同一状态下塞港归苏军即作源，sevGate=n/a）")
+
+
+static func _supply_hexes(rows: Array) -> Array:
+	var out: Array = []
+	for raw: Variant in rows:
+		if bool((raw as Dictionary).get("supplySource", false)):
+			out.append(str((raw as Dictionary).get("hex", "")))
+	out.sort()
+	return out
+
+
+static func _reason_count(rows: Array, reason: String) -> int:
+	var total := 0
+	for raw: Variant in rows:
+		if str((raw as Dictionary).get("reason", "")) == reason:
+			total += 1
+	return total
+
+
+static func _supply_row(rows: Array, hex: String) -> Dictionary:
+	for raw: Variant in rows:
+		if str((raw as Dictionary).get("hex", "")) == hex:
+			return raw
+	return {}
 
 
 ## §19.0f 海运（Sea Cap）+ §19.0a 装卸容量台账。#217。
