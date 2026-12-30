@@ -3934,6 +3934,7 @@ static func _merged_port_cases(expect: Callable) -> void:
 		expect.call(restored.ok and int(saved.get(port_hex, 0)) == damage,
 			"港口目标：存档往返保留 portDamage（%d）" % int(saved.get(port_hex, 0)))
 	_port_work_cases(expect)
+	_merged_port_usage_cases(expect)
 
 
 ## §19.0c 降容 / §19.0d 修理（#214）：合并层只装配与回灌，判据全在 L1 `naval_actions.gd::plan_port_work`。
@@ -4248,6 +4249,163 @@ static func _port_work_cases(expect: Callable) -> void:
 			expect.call(not wrong_phase.ok and str(wrong_phase.get("errorCode", "")) == "naval:19.0c",
 				"港口作业：非移动阶段的港口作业被拒（%s / %s）" % [
 					str(wrong_phase.get("errorCode", "")), str(wrong_phase.get("errorMessage", ""))])
+
+
+## §19.0a/§4.5a 港口「谁控制、谁能用」（#215）：控制方闸门 + 敌方 ZOC 两档（海运不可抵消、
+## 港口补给抵消后恢复），判据全在 L1 `ports.gd`，L3 只把事实表与 viewpoint 传进去。
+static func _merged_port_usage_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(opened.ok, "港口可用性：ttw-crimea/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var axis_rows: Array = MergedMovement.state_view(g, "axis").get("ports", []) as Array
+	var soviet_rows: Array = MergedMovement.state_view(g, "soviet").get("ports", []) as Array
+	expect.call(axis_rows.size() == 18 and soviet_rows.size() == 18,
+		"港口可用性：双方视角的港口台账同集（%d / %d）" % [axis_rows.size(), soviet_rows.size()])
+	var axis_mine := 0
+	var axis_usable := 0
+	var shutdown_rows: Array = []
+	for raw: Variant in axis_rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		if bool(row.get("mine", false)):
+			axis_mine += 1
+		if bool(row.get("usable", false)):
+			axis_usable += 1
+		if bool(row.get("shutdown", false)):
+			shutdown_rows.append(row)
+	expect.call(axis_mine == 18 and axis_usable > 0,
+		"港口可用性：1943-09 开局 18 港全归轴心方（mine %d、可用 %d）" % [axis_mine, axis_usable])
+	# 关停档：原始敌方 ZOC 未抵消 → 港口关停、海运与港口补给两档都为 0。
+	var shutdown_ok := true
+	for raw_row: Variant in shutdown_rows:
+		var r: Dictionary = raw_row
+		if not (bool(r.get("enemyZoc", false)) and not bool(r.get("zocNegated", false)) \
+				and float(r.get("sealiftT", 0.0)) <= 0.0 and float(r.get("portSupplyT", 0.0)) <= 0.0 \
+				and not bool(r.get("usable", false)) and str(r.get("usageReason", "")) == "naval:19.0a"):
+			shutdown_ok = false
+	expect.call(shutdown_ok,
+		"港口可用性：敌方 ZOC 未抵消的港口关停且两档容量归零（关停格 %d）" % shutdown_rows.size())
+	var soviet_mine := 0
+	var soviet_usable := 0
+	var owner_reason := 0
+	for raw_s: Variant in soviet_rows:
+		if not raw_s is Dictionary:
+			continue
+		var rs: Dictionary = raw_s
+		if bool(rs.get("mine", false)):
+			soviet_mine += 1
+		if bool(rs.get("usable", false)):
+			soviet_usable += 1
+		if str(rs.get("usageReason", "")) == "link:port-owner":
+			owner_reason += 1
+	expect.call(soviet_mine == 0 and soviet_usable == 0 and owner_reason == 18,
+		"港口可用性：苏军视角 18 港全非本方控制、全不可用（mine %d / 可用 %d / 拒因 %d）" % [
+			soviet_mine, soviet_usable, owner_reason])
+	# 批量口径自洽：`ports_of(game, side, facts)` 与 `state_view().ports` 逐格同值（防两处漂移）。
+	var neighbors: Dictionary = MergedMovement._board_neighbors(g)
+	var direct: Array = MergedPorts.ports_of(g, "axis",
+		MergedPorts.zoc_facts(MergedMovement.state_view(g, "axis").units, "axis", neighbors))
+	var drift := 0
+	var by_hex := {}
+	for raw_d: Variant in direct:
+		if raw_d is Dictionary:
+			by_hex[str((raw_d as Dictionary).get("hex", ""))] = raw_d
+	for raw_v: Variant in axis_rows:
+		if not raw_v is Dictionary:
+			continue
+		var rv: Dictionary = raw_v
+		var other: Variant = by_hex.get(str(rv.get("hex", "")))
+		if not other is Dictionary:
+			drift += 1
+			continue
+		for key: String in ["control", "capacityT", "sealiftT", "portSupplyT", "usable", "shutdown"]:
+			if str(rv.get(key, "")) != str((other as Dictionary).get(key, "")):
+				drift += 1
+				break
+	expect.call(drift == 0, "港口可用性：批量取表与视图逐格同值（漂移 %d）" % drift)
+	# 注入未抵消：把一名苏军可攻击战斗单位放到某港相邻格 → 该港关停、两档归零。
+	var units: Dictionary = g.get("units", {}) if g.get("units") is Dictionary else {}
+	var avatar: Dictionary = MergedMovement.state_view(g, "axis")
+	var pick := ""
+	var near := ""
+	var axis_combat_hexes := {}
+	for raw_u: Variant in (avatar.get("units", {}) as Dictionary).keys():
+		var au: Dictionary = (avatar.get("units") as Dictionary)[raw_u]
+		if str(au.get("side", "")) == "axis" and bool(au.get("combat", false)) \
+				and str(au.get("hex", "")) != "":
+			axis_combat_hexes[str(au.get("hex", ""))] = true
+	for raw_p: Variant in axis_rows:
+		if not raw_p is Dictionary:
+			continue
+		var rp: Dictionary = raw_p
+		if not bool(rp.get("usable", false)) or bool(rp.get("zocNegated", false)):
+			continue
+		var cand: Array = neighbors.get(str(rp.get("hex", "")), []) \
+			if neighbors.get(str(rp.get("hex", ""))) is Array else []
+		# 邻格必须没有本方战斗单位：否则注入苏军后该港被抵消，断言就不是「未抵消关停」。
+		var empty_near := ""
+		for raw_n: Variant in cand:
+			if not axis_combat_hexes.has(str(raw_n)):
+				empty_near = str(raw_n)
+				break
+		if empty_near == "":
+			continue
+		pick = str(rp.get("hex", ""))
+		near = empty_near
+		break
+	var soviet_mover := ""
+	var axis_holder := ""
+	if pick != "":
+		for raw_id: Variant in (avatar.get("units", {}) as Dictionary).keys():
+			var pu: Dictionary = (avatar.get("units") as Dictionary)[raw_id]
+			var hex := str(pu.get("hex", ""))
+			if hex == "" or not bool(pu.get("combat", false)):
+				continue
+			if str(pu.get("side", "")) == "soviet" and bool(pu.get("attackCapable", false)) \
+					and soviet_mover == "":
+				soviet_mover = str(raw_id)
+			elif str(pu.get("side", "")) == "axis" and hex != pick and axis_holder == "":
+				axis_holder = str(raw_id)
+	expect.call(pick != "" and soviet_mover != "",
+		"港口可用性：找到可注入的港格与苏军可攻击单位（%s / %s）" % [pick, soviet_mover])
+	if pick == "" or soviet_mover == "":
+		return
+	(units[soviet_mover] as Dictionary)["hex"] = near
+	(units[soviet_mover] as Dictionary)["mode"] = "combat"
+	(units[soviet_mover] as Dictionary)["fueled"] = true
+	(units[soviet_mover] as Dictionary)["fueledPhase"] = str(g.get("cursor", {}).get("phase", ""))
+	g["units"] = units
+	var raw_shut := _port_row_of(g, "axis", pick)
+	expect.call(bool(raw_shut.get("enemyZoc", false)) and not bool(raw_shut.get("zocNegated", false)) \
+		and bool(raw_shut.get("shutdown", false)) and float(raw_shut.get("sealiftT", 0.0)) <= 0.0 \
+		and float(raw_shut.get("portSupplyT", 0.0)) <= 0.0 and not bool(raw_shut.get("usable", false)),
+		"港口可用性：注入敌 ZOC 未抵消后该港关停、两档归零（%s）" % pick)
+	if axis_holder == "":
+		return
+	# 抵消：格内放一名本方战斗单位 → 关停解除、海运仍 0、港口补给按折档容量恢复。
+	(units[axis_holder] as Dictionary)["hex"] = pick
+	(units[axis_holder] as Dictionary)["mode"] = "combat"
+	(units[axis_holder] as Dictionary)["fueled"] = true
+	(units[axis_holder] as Dictionary)["fueledPhase"] = str(g.get("cursor", {}).get("phase", ""))
+	g["units"] = units
+	var raw_neg := _port_row_of(g, "axis", pick)
+	var capacity := float(raw_neg.get("capacityT", 0.0))
+	expect.call(bool(raw_neg.get("enemyZoc", false)) and bool(raw_neg.get("zocNegated", false)) \
+		and not bool(raw_neg.get("shutdown", false)) \
+		and float(raw_neg.get("sealiftT", 0.0)) <= 0.0 \
+		and is_equal_approx(float(raw_neg.get("portSupplyT", 0.0)), capacity),
+		"港口可用性：抵消后海运仍为 0、港口补给恢复满档（%s cap=%.1f lift=%.1f sup=%.1f）" % [
+			pick, capacity, float(raw_neg.get("sealiftT", 0.0)), float(raw_neg.get("portSupplyT", 0.0))])
+
+
+static func _port_row_of(game: Dictionary, side: String, hex: String) -> Dictionary:
+	for raw: Variant in (MergedMovement.state_view(game, side).get("ports", []) as Array):
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == hex:
+			return raw
+	return {}
 
 
 static func _merged_formation_fuel_cases(expect: Callable) -> void:

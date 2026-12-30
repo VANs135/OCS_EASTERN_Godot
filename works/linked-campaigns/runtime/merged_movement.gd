@@ -92,6 +92,13 @@ static func _walk_cost(game: Dictionary, from: String, to: String, mobility: Str
 	return step_cost(game, {"mobility": mobility, "moveMode": mobility != "leg"}, from, to)
 
 
+## 邻接表直取（封版库已装好 `game.board.neighbors`）：只要邻接、不要 cost 闭包时用它，
+## 免得为了 ZOC 事实重建一份盘面。
+static func _board_neighbors(game: Dictionary) -> Dictionary:
+	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	return raw.get("neighbors", {}) if raw.get("neighbors") is Dictionary else {}
+
+
 ## 单步取费（一次成型，供用例/调试直调）：进入 `to` 用**该格**印面归属的行表
 ## （`merged_tec.gd::work_of`），天气取该格所属地图组的当前地面天气（三组天气独立）。
 static func step_cost(game: Dictionary, unit: Dictionary, from: String, to: String) -> Variant:
@@ -268,7 +275,9 @@ static func state_view(game: Dictionary, side: String) -> Dictionary:
 		"hedgehogs": (game.get("hedgehogs", {}) as Dictionary).duplicate(true) \
 			if game.get("hedgehogs") is Dictionary else {},
 		# §19.0a：港口台账（印值、命中、折档后容量、年代档），炮击台账与将来的海运/装卸/补给源共读。
-		"ports": MergedPorts.ports_of(game),
+		# `side` + ZOC 事实带出「谁控制、谁能用」（本方控制 / 敌方 ZOC / 抵消 / 海运与补给两条容量）。
+		"ports": MergedPorts.ports_of(game, side, MergedPorts.zoc_facts(
+			units, side, _board_neighbors(game))),
 		# §19.0c/d：港口作业台账（本回合已降容/已修理），按钮置灰与 L1「每港每回合一次」同源。
 		"portOps": (game.get(MergedPorts.OPS_KEY, {}) as Dictionary).duplicate(true) \
 			if game.get(MergedPorts.OPS_KEY) is Dictionary else {},

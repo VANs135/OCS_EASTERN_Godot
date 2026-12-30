@@ -17,6 +17,7 @@ extends RefCounted
 ## 逐港单独查会让 `ports_of` 变成 N 次全盘普查——批量装配时改用 `control_map` 一次算完。
 
 const Ports := preload("res://scripts/rules/series/naval/ports.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 
 const ERA_1941 := "1941-42"
@@ -139,11 +140,30 @@ static func port_row(game: Dictionary, hex: String, control_override: String = "
 	return _row_from(port, row, era_key(str(game.get("date", ""))))
 
 
+## §4.5a 港口可用性的事实表：原始敌方 ZOC 格集 + 本方战斗单位所在格集。
+## 由视图侧提供（那里已有归一后的单位表），rules 层不再自己走一次全单位普查。
+static func zoc_facts(units: Dictionary, side: String, neighbors: Dictionary) -> Dictionary:
+	var friendly := {}
+	for raw_id: Variant in units.keys():
+		var unit: Variant = units[raw_id]
+		if not unit is Dictionary:
+			continue
+		if str((unit as Dictionary).get("side", "")) != side:
+			continue
+		var hex := str((unit as Dictionary).get("hex", ""))
+		if hex != "" and bool((unit as Dictionary).get("combat", false)):
+			friendly[hex] = true
+	return {"zoc": Zoc.enemy_zoc(units, side, neighbors), "friendly": friendly}
+
+
 ## 由已装好的港口字典与格行出台账行（`ports_of` 批量路径复用）。
-static func _row_from(port: Dictionary, cell: Dictionary, era: String) -> Dictionary:
+## `side` 非空时按 §19.0a/§4.5a 补「谁控制、谁能用」四档：本方控制、原始敌方 ZOC、
+## 抵消情形、海运/港口补给两条容量（海运即使被友军抵消也归零，港口补给抵消后恢复）。
+static func _row_from(port: Dictionary, cell: Dictionary, era: String, side: String = "",
+		facts: Dictionary = {}) -> Dictionary:
 	var printed_sp := float(port.get("printedCapacitySp", 0.0))
 	var capacity := Ports.port_capacity_t(port)
-	return {
+	var row := {
 		"hex": str(port.get("hex", "")),
 		"control": str(port.get("control", "")),
 		"city": str(cell.get("city_name", "")),
@@ -157,10 +177,48 @@ static func _row_from(port: Dictionary, cell: Dictionary, era: String) -> Dictio
 		"track": damage_track(cell),
 		"bombardable": Ports.port_is_bombardable(port),
 	}
+	if side == "":
+		return row
+	var hex := str(port.get("hex", ""))
+	var raw_zoc: Array = facts.get("zoc", []) if facts.get("zoc") is Array else []
+	var friendly: Dictionary = facts.get("friendly", {}) if facts.get("friendly") is Dictionary else {}
+	var enemy_zoc := raw_zoc.has(hex)
+	var negated := bool(friendly.get(hex, false))
+	var sealift := Ports.port_capacity_for_action({
+		"port": port, "enemyZoc": enemy_zoc, "zocNegatedByFriendly": negated,
+		"action": "sealift",
+	})
+	var supply := Ports.port_capacity_for_action({
+		"port": port, "enemyZoc": enemy_zoc, "zocNegatedByFriendly": negated,
+		"action": "portSupply",
+	})
+	var mine := str(port.get("control", "")) == side
+	row["mine"] = mine
+	row["enemyZoc"] = enemy_zoc
+	row["zocNegated"] = negated
+	row["sealiftT"] = sealift
+	row["portSupplyT"] = supply
+	# §19.0a 海运装卸与海运同走 L1 的 `shipping` 策略（`naval_actions` 的 sealift 起讫港都传
+	# `action="sealift"`），海运即使在敌 ZOC 被友军抵消后仍归零；港口补给另有一档可抵消（`portSupplyT`）。
+	# 故「可用」按最严档取：本方控制且海运容量 > 0。
+	# 注意边界：两栖卸载（`naval_actions:214`）与登陆船装卸（`naval_actions:581`）属 §18.5/§18.6 链，
+	# L1 传 `sealift_direction=false`，抵消后仍可恢复容量；那不是 §19.0a 港口容量主体，本层不表达。
+	row["usable"] = mine and sealift > 0.0
+	row["shutdown"] = enemy_zoc and not negated
+	row["sealiftUsable"] = mine and sealift > 0.0
+	row["portSupplyUsable"] = mine and supply > 0.0
+	var reason := ""
+	if not mine:
+		reason = "link:port-owner"
+	elif sealift <= 0.0:
+		reason = "naval:19.0a"
+	row["usageReason"] = reason
+	return row
 
 
 ## 全部港口格（按格号排序）。供视图/投影与将来的海运、装卸、补给源消费者取表。
-static func ports_of(game: Dictionary) -> Array:
+## `side` 与 `facts`（`zoc_facts` 的产物）非空时，每行额外带可用性四档。
+static func ports_of(game: Dictionary, side: String = "", facts: Dictionary = {}) -> Array:
 	var hexes := _hexes(game)
 	var era := era_key(str(game.get("date", "")))
 	var candidates: Array = []
@@ -189,7 +247,7 @@ static func ports_of(game: Dictionary) -> Array:
 		var port := _port_from(game, hex, cell, era, owner)
 		if port.is_empty():
 			continue
-		var row := _row_from(port, cell, era)
+		var row := _row_from(port, cell, era, side, facts)
 		# §19.0c/d 本回合已降容/已修理（共享 UI 据此置灰按钮，判据仍归 L1）。
 		var marks: Variant = ops.get(hex)
 		if marks is Dictionary:
