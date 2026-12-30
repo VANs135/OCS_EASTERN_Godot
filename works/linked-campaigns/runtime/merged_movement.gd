@@ -556,10 +556,25 @@ static func fuel_pending(game: Dictionary, side: String, unit_id: String) -> Dic
 	return MergedFuel.pending(game, state_view(game, side), side, unit_id)
 
 
-## §4.8a 待裁决清单（只读）：初设既有超堆叠格与移动后新造成的超堆叠格都在这里报出，
-## 供堆叠消灭窗画候选（候选按 RE 降序，判据与上限取通规 `stacking.gd`）。
+## §4.8a 待裁决清单（只读）：初设既有超堆叠格与移动后新造成的超堆叠格都在这里报出（全量诊断口径），
+## 供核对「盘面此刻有多少格超限」。**画消灭窗不要用这个**——它含被基线宽免的初设格；
+## 用下面的 `overstack_window`（与阶段闸门同口径）。
 static func overstack_pending(game: Dictionary, side: String) -> Array:
 	return MergedOverstack.pending(state_view(game, side), side)
+
+
+## §4.8a 消灭窗候选（只读）：与 `MergedCampaign.overstack_gate` 同一份口径——排除初设基线
+## `openingOverstack[side]` 内的格，每格附本方战斗单位明细（按 RE 降序）。
+## 与阶段闸门拒绝体里的 `window`/`hexes` 完全同源，两处可以互相替代。
+static func overstack_window(game: Dictionary, side: String, view: Dictionary = {}) -> Array:
+	var pool: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	if pool.is_empty():
+		pool = state_view(game, side).get("units", {})
+	var baseline := {}
+	var raw_all: Variant = game.get("openingOverstack", {})
+	if raw_all is Dictionary and (raw_all as Dictionary).get(side) is Dictionary:
+		baseline = (raw_all as Dictionary)[side]
+	return MergedOverstack.window({"units": pool}, side, baseline)
 
 
 ## §4.8a 玩家选择消灭：由**拥有方**指定该格要消灭的算子，校验与落盘在 `merged_overstack.gd`。

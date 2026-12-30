@@ -42,8 +42,23 @@ static func pending(view: Dictionary, side: String) -> Array:
 	return out
 
 
-## 玩家选择消灭：`unit_ids` 必须全是该格本方战斗单位，且消灭后该格 RE ≤ 上限（§4.8a）。
-## 成功时把这些单位移出盘面（`hex=""`、`status="dead"`）并逐件登记死堆、写一条日志。
+## 与阶段闸门（`merged_campaign.gd::overstack_gate`）**同口径**的待裁决窗口：
+## 在 `pending` 之上排除初设基线 `openingOverstack[side]` 内的格——那几格是生成链留下的
+## 初设固有超堆叠，闸门按基线宽免放行，窗口也不该要求玩家去消灭（否则玩家一消灭，
+## 下一阶段基线不再成立，反而把初设缺口变成新的拦截点）。
+## `pending` 仍是「全量清单」（含基线格），用于诊断与可见化；画消灭窗要用本函数。
+static func window(view: Dictionary, side: String, baseline: Dictionary = {}) -> Array:
+	var out: Array = []
+	for raw: Variant in pending(view, side):
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		if baseline.has(hex) and float(row.get("re", 0.0)) <= float(baseline[hex]) + 0.0001:
+			continue
+		out.append(row)
+	return out
+
+
+## 玩家选择消灭：`unit_ids` 必须全是该格本方战斗单位，且消灭后该格 RE ≤ 上限（§4.8a）。## 成功时把这些单位移出盘面（`hex=""`、`status="dead"`）并逐件登记死堆、写一条日志。
 static func resolve(game: Dictionary, view: Dictionary, side: String, hex: String,
 		unit_ids: Array) -> Dictionary:
 	if bool(game.get("over", false)):

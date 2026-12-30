@@ -20,6 +20,7 @@ const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_cri
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 const UnitIdentity := preload("res://works/linked-campaigns/runtime/unit_identity.gd")
+const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
 
 const GROUPS := {
 	"tfb-ttw": ["tfb", "third-winter"],
@@ -254,16 +255,9 @@ static func overstack_gate(game: Dictionary, side: String, units: Dictionary = {
 	var baseline: Dictionary = {}
 	if (raw_all as Dictionary).get(side) is Dictionary:
 		baseline = (raw_all as Dictionary)[side]
-	var blocked: Array = []
-	for raw: Variant in Stacking.overstacked_hexes({"units": pool}, side):
-		if not raw is Dictionary:
-			continue
-		var row: Dictionary = raw
-		var hex := str(row.get("hex", ""))
-		var re := float(row.get("re", 0.0))
-		if baseline.has(hex) and re <= float(baseline[hex]) + 0.0001:
-			continue
-		blocked.append(row)
+	# 待裁决窗口与「拒绝体里给出的格」是同一份数据：`merged_overstack.window` 过滤基线内格，
+	# 并逐格附候选明细（RE 降序），UI 拿到拒绝体即可直接开消灭窗，不必再自己算一次清单。
+	var blocked: Array = MergedOverstack.window({"units": pool}, side, baseline)
 	if blocked.is_empty():
 		return Result.success({})
 	var first: Dictionary = blocked[0]
@@ -272,6 +266,7 @@ static func overstack_gate(game: Dictionary, side: String, units: Dictionary = {
 			str(first.get("hex", "")), _stack_re_label(float(first.get("re", 0.0))),
 			int(first.get("limit", Stacking.limit())), blocked.size()])
 	refused["hexes"] = blocked
+	refused["window"] = blocked
 	return refused
 
 

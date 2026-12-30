@@ -1275,3 +1275,10 @@ UiView.modules.<module_id>:
   - 实测（`E:\OCS\工作文件\probe_crimea_victory_218b.gd`，`ttw-crimea/september` seed 4321 turn 1）：开局四格全 axis、苏军 10 格内 0 单位 → axis operational；两城格写 soviet → soviet strategic；单格不算；苏军 combat 件进 M80.4 → `pending-trace`（`units=1`、`nearestDistance=0`）；改 `combat=false` → 落回 axis operational；苏拿 Feodosiya + 轴控 Kerch → axis strategic；再拿 Kerch → draw。
   - 用例：778→**793**（`_merged_crimea_victory_cases`，15 条），并把 `_merged_components_ok` 的 CRM 断言由「必须 not-wired」改为「scored + winner 合法 + 五档齐全」；`E:\Temp\lcases_218.out` = `TOTAL 793/793`，stderr 0。
   - 诚实遗留：① ②档补给未判（12.6 未建）；② 只出结论结构，实盘胜负屏未接（`merged_projection.modules` 空）；③ 塞港两格按 `city_name=Sevastopol` 派生，缺地名回退 `crimeaBonus`。
+
+- 2026-12-31：批次 #219 §4.8a 消灭窗与阶段闸门同口径 —— 起因：#216 的闸门拒绝体只给 `hexes`，UI 开消灭窗只能去调 `merged_movement.overstack_pending`，而那是**全量清单**（含 `openingOverstack` 基线宽免的初设 3+3 格）；照它开窗会诱导玩家消灭初设件，下一阶段该格 RE 落到基线以下、宽免失效，把生成链的初设缺口变成新的拦截点。
+  - 变更（L3 `runtime/merged_overstack.gd`）：新增 `window(view, side, baseline)`——在 `pending` 之上排除基线内格（`re <= baseline[hex] + 1e-4` 才跳过，与闸门同一判据），逐格保留 `units` 候选明细（RE 降序）；`pending` 保留全量语义（诊断/可见化，注释明示画窗不要用它）。
+  - 变更（L3 `runtime/merged_campaign.gd`）：新增 preload `merged_overstack`（只依赖 L1，不成环）；`overstack_gate` 改用 `MergedOverstack.window` 算待裁决格，拒绝体同时给 `hexes` 与 `window`（同数组、逐格带候选），`link:overstack` 一拿到就能开窗。
+  - 变更（L3 `runtime/merged_movement.gd`）：新增只读入口 `overstack_window(game, side, view := {})`，与闸门拒绝体同源可互替；`overstack_pending` 注释改为「全量诊断口径」。
+  - 用例：793→**804**（`_merged_overstack_close_cases`，11 条：全量 3 格 vs 窗口 0 格、增援阶段放行、注入 4 RE 件造成 >10 RE 被拒、拒绝体 window 与 hexes 同格同候选、独立入口同源、贪心消灭后窗口清空、重试同一 `complete_phase` 放行到 supply、已解格再提交 `link:overstack-hex`、全量清单仍 3 格）；`E:\Temp\lcases_219.out` = `TOTAL 804/804`，stderr 0。
+  - 诚实遗留：① 消灭窗仍只是接口，实盘点击入口未接（`merged_projection.modules` 空）；② 闸门仍只覆盖 phase 末，段末（战斗/进击各 segment）要等 combat 子链接入；③ 窗口候选 RE 与闸门池同源，`end_player_turn` 走原始盘面池时两者一致回落到原始 RE（更粗但同口径）。

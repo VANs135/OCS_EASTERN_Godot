@@ -58,6 +58,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_view_purity_cases(expect)
 	_merged_overstack_cases(expect)
 	_merged_stacking_gate_cases(expect)
+	_merged_overstack_close_cases(expect)
 	_merged_sealift_cases(expect)
 	_merged_crimea_victory_cases(expect)
 	_merged_fuel_cases(expect)
@@ -2478,6 +2479,100 @@ static func _merged_stacking_gate_cases(expect: Callable) -> void:
 	var raw_step := MergedCampaign.end_phase(jan_g, "soviet")
 	expect.call(raw_step.ok,
 		"堆叠闸门：兼容接口退回原始盘面也不误拦初设格（%s）" % str(raw_step.get("errorCode", "ok")))
+
+
+## §4.8a 消灭窗与阶段闸门同口径：窗口排除基线格、拒绝体直接可开窗、消灭后重试放行。#219。
+static func _merged_overstack_close_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(sept.ok, "消灭窗：九月合并开局可装配")
+	if not sept.ok:
+		return
+	var g: Dictionary = sept.value
+	# 全量清单含初设 3 格（诊断口径），窗口为 0（闸门口径）：这一差异就是「基线宽免」。
+	var all_rows := MergedMovement.overstack_pending(g, "soviet")
+	var win_rows := MergedMovement.overstack_window(g, "soviet")
+	expect.call((all_rows as Array).size() == 3 and (win_rows as Array).is_empty(),
+		"消灭窗：全量清单报 3 格初设超堆叠，窗口按基线宽免为空（画窗必须用窗口，否则会逼玩家消灭初设件）")
+	# 增援阶段不查（§4.8a），放到移动阶段末再制造新超堆叠。
+	var rein := MergedMovement.complete_phase(g, "soviet")
+	expect.call(rein.ok, "消灭窗：增援阶段末放行到移动阶段（%s）" % str(rein.get("errorCode", "ok")))
+	var view := MergedMovement.state_view(g, "soviet")
+	var baseline: Dictionary = {}
+	var base_all: Variant = g.get("openingOverstack", {})
+	if base_all is Dictionary and (base_all as Dictionary).get("soviet") is Dictionary:
+		baseline = (base_all as Dictionary)["soviet"]
+	var per_hex := {}
+	var ids := {}
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var u: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(u.get("side", "")) != "soviet" or not bool(u.get("combat", false)):
+			continue
+		var at := str(u.get("hex", ""))
+		if at == "" or baseline.has(at):
+			continue
+		per_hex[at] = float(per_hex.get(at, 0.0)) + float(u.get("re", 0.0))
+		if not ids.has(at):
+			ids[at] = []
+		(ids[at] as Array).append(str(raw_id))
+	var target := ""
+	var donor := ""
+	for raw_at: Variant in per_hex.keys():
+		if float(per_hex[raw_at]) >= 6.0 and float(per_hex[raw_at]) <= 10.0:
+			target = str(raw_at)
+			break
+	if target != "":
+		for raw_at2: Variant in ids.keys():
+			if str(raw_at2) == target:
+				continue
+			for raw_id2: Variant in (ids[raw_at2] as Array):
+				if float((view.units as Dictionary)[raw_id2].get("re", 0.0)) >= 4.0:
+					donor = str(raw_id2)
+					break
+			if donor != "":
+				break
+	expect.call(target != "" and donor != "",
+		"消灭窗：找到注入位（%s 起步 %s RE + %s）" % [target, str(per_hex.get(target, 0.0)), donor])
+	if target == "" or donor == "":
+		return
+	(g["units"] as Dictionary)[donor]["hex"] = target
+	var refused := MergedMovement.complete_phase(g, "soviet")
+	var hexes: Array = refused.get("hexes", []) as Array
+	var window: Array = refused.get("window", []) as Array
+	var refused_row: Dictionary = window[0] as Dictionary if not window.is_empty() else {}
+	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "link:overstack"
+		and (hexes as Array).size() == 1 and str((hexes[0] as Dictionary).get("hex", "")) == target,
+		"消灭窗：移动阶段末新造成的超堆叠按 link:overstack 拒，拒绝体给出该格")
+	expect.call(not refused_row.is_empty() and str(refused_row.get("hex", "")) == target
+		and (refused_row.get("units", []) as Array).size() >= 2,
+		"消灭窗：拒绝体里的 window 直接带候选明细（%d 枚），UI 无需自己再算清单" % \
+			((refused_row.get("units", []) as Array) as Array).size())
+	var standalone := MergedMovement.overstack_window(g, "soviet")
+	expect.call((standalone as Array).size() == 1
+		and str((standalone[0] as Dictionary).get("hex", "")) == target
+		and (standalone[0] as Dictionary).get("units", []) == refused_row.get("units", []),
+		"消灭窗：独立入口 overstack_window 与闸门拒绝体同源（同格、同候选）")
+	# 按候选 RE 从大到小贪心选择，直到该格 RE 落到上限内（判据与上限仍由 L1 校验）。
+	var limit := float(refused_row.get("limit", 10.0))
+	var rest := float(refused_row.get("re", 0.0))
+	var picks: Array = []
+	for raw_unit: Variant in (refused_row.get("units", []) as Array):
+		if rest <= limit:
+			break
+		picks.append(str((raw_unit as Dictionary).get("id", "")))
+		rest -= float((raw_unit as Dictionary).get("re", 0.0))
+	var settled := MergedMovement.resolve_overstack(g, "soviet", target, picks)
+	expect.call(settled.ok and (MergedMovement.overstack_window(g, "soviet") as Array).is_empty(),
+		"消灭窗：按窗口候选消灭到上限内后窗口清空（消灭 %d 枚，余 %s RE）" % [
+			(picks as Array).size(), str(rest)])
+	var retried := MergedMovement.complete_phase(g, "soviet")
+	expect.call(retried.ok and str((g.get("cursor", {}) as Dictionary).get("phase", "")) == "supply",
+		"消灭窗：消灭后重试同一次阶段推进即放行（阶段未回退，%s）" % str(retried.get("errorCode", "ok")))
+	var again := MergedMovement.resolve_overstack(g, "soviet", target,
+		[str((picks[0]) if not picks.is_empty() else "")])
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "link:overstack-hex",
+		"消灭窗：已解格再次提交按 link:overstack-hex 拒（清单不再含该格）")
+	expect.call((MergedMovement.overstack_pending(g, "soviet") as Array).size() == 3,
+		"消灭窗：全量清单仍报初设 3 格（诊断口径不受窗口过滤影响）")
 
 
 ## CRM 05「铁十字」独立胜负（控制档接线 + 追溯补给如实留待 12.6）。#218。
