@@ -458,19 +458,21 @@ static func stacking_refusal(view: Dictionary, side: String, unit_id: String, ta
 
 
 ## 本方可动名单之外，还供共享 UI 报初设/盘面既有的超堆叠格（只读，不改状态）。
-static func overstacked(game: Dictionary, side: String) -> Array:
-	return Stacking.overstacked_hexes(state_view(game, side), side)
+## `view` 可选：调用方已建好归一视图时直接复用，省一次 `state_view`。
+static func overstacked(game: Dictionary, side: String, view: Dictionary = {}) -> Array:
+	var pool: Dictionary = view if not view.is_empty() else state_view(game, side)
+	return Stacking.overstacked_hexes(pool, side)
 
 
 static func _re_label(re_value: float) -> String:
 	return str(int(re_value)) if re_value == floorf(re_value) else str(re_value)
 
 
-## 阶段收口：移动阶段末把盘面既有的超堆叠记入日志（初设数据问题的可见化），
-## 再交回合机推进（`merged_campaign.gd::end_phase` 负责航空整备跳过、换手与跨回合）。
-## 日志只在推进成功后写：`end_phase` 的拒绝路径（非行动方 / 游标 / 天气回调）不改状态，
+## 阶段收口：§4.8a 段/阶段末超堆叠闸门在 `merged_campaign.gd::_advance_phase` 内（本层与
+## `end_player_turn` 共用同一条判据，见 `overstack_gate`），这里只把「移动阶段末盘面既有的超堆叠」
+## 记进日志与返回体（初设数据问题的可见化，含被基线宽免的初设格）。
+## 日志只在推进成功后写：`end_phase` 的拒绝路径（非行动方 / 游标 / 天气回调 / 堆叠闸门）不改状态，
 ## 提前落日志会在 `historyLog` 里留下一条永远不会兑现的超堆叠事件。
-## 阶段末的硬断言留给超堆叠消灭窗（§4.8a 拥有者自选消灭），本子链不在此代选。
 static func complete_phase(game: Dictionary, side: String,
 		next_weather: Callable = Callable()) -> Dictionary:
 	if bool(game.get("over", false)):
@@ -482,18 +484,26 @@ static func complete_phase(game: Dictionary, side: String,
 		return Result.failure("link:pending",
 			"先完成待作答结算（%s）" % str((waiting as Dictionary).get("kind", "")))
 	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
+	var phase_name := str(cursor.get("phase", ""))
+	# 视图只在该阶段真要判堆叠时建：移动阶段末（记日志）或非增援阶段（闸门要归一 RE）。
+	# 增援阶段既不记日志也不查堆叠，省一次 `state_view`。
+	var view: Dictionary = {}
+	if phase_name == Phase.MOVEMENT \
+			or (phase_name != Phase.REINFORCEMENT and MergedCampaign.phase_actor(game) == side):
+		view = state_view(game, side)
 	var overstack: Array = []
-	if str(cursor.get("phase", "")) == Phase.MOVEMENT:
-		var rows := overstacked(game, side)
+	if phase_name == Phase.MOVEMENT:
+		var rows := overstacked(game, side, view)
 		for raw: Variant in rows:
 			if raw is Dictionary:
 				overstack.append({"hex": str((raw as Dictionary).get("hex", "")),
 					"re": float((raw as Dictionary).get("re", 0.0))})
-	var advanced := MergedCampaign.end_phase(game, side, next_weather)
+	var view_units: Dictionary = view.get("units", {}) if view.get("units") is Dictionary else {}
+	var advanced := MergedCampaign.end_phase(game, side, next_weather, view_units)
 	if advanced.ok and advanced.value is Dictionary:
 		# §12.5c(A–B)：批量油（这里只有司令部批量油）持续到本方清理阶段末；行动方走完清理阶段
 		# 才收回标记，下一回合重新买。带阶段戳的单枚油由 `fuel.gd::has_phase_fuel` 自动失效。
-		if str(cursor.get("phase", "")) == Phase.CLEANUP:
+		if phase_name == Phase.CLEANUP:
 			MergedFuel.release_bulk_fuel(game, side)
 		if not overstack.is_empty():
 			_log(game, "overstack", {"side": side, "hexes": overstack.duplicate(true)})

@@ -9,6 +9,7 @@ extends RefCounted
 ##   动作链、L3 投影与存档留待后续批次。
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Stacking := preload("res://scripts/rules/series/stacking.gd")
 const Turn := preload("res://scripts/rules/series/turn_machine.gd")
 const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
@@ -137,6 +138,9 @@ static func build(prepared: Dictionary) -> Dictionary:
 		if plane_ref != "":
 			setup_refs[plane_ref] = true
 	game["units"] = built_units.units
+	# §4.8a 的初设超堆叠基线（`openingOverstack`）由 X 会话层在 `open_merged` 里按**归一视图**写入：
+	# 合并盘面有印值缺 RE / 归一后 RE 变大的件（`Counter.ground` 口径），必须与闸门同源才算得准，
+	# 而本层不能 preload `merged_movement.gd`（后者已 preload 本层，会成环）。
 	game["unitsByRef"] = built_units.by_ref
 	game["rvgkBoxes"] = built_units.rvgk_boxes
 	game["setupRefs"] = setup_refs
@@ -209,6 +213,51 @@ static func build(prepared: Dictionary) -> Dictionary:
 
 static func _copy_array(value: Variant) -> Array:
 	return (value as Array).duplicate(true) if value is Array else []
+
+
+## §4.8a 段/阶段末堆叠闸门：本侧当前超上限、且不在初设基线内或已被加剧的格存在即拒
+## （拒码 `link:overstack`，`hexes` 带逐格 RE 供 UI 直接开消灭窗）。判据全走 L1 `stacking.gd`。
+## `units` 优先用调用方给的**归一视图**(`state_view().units`)：合并盘面里有印值缺 RE 的件
+## （`re=0`，`Counter.ground` 归一后按算子面补成 1）与归一后 RE 变大的件，用原始盘面会漏拦
+## （实测 `tfb-ttw/january` 原始 7/8/11 RE、视图 12/14/11 RE）；只有拿不到视图的兼容接口
+## （`end_player_turn`）才退回原始盘面。
+## 基线 `openingOverstack = {side: {hex: re}}` 由 X 会话层 `linked_campaigns.gd::open_merged`
+## 按同一归一视图写入（本层不能 preload `merged_movement.gd`，会成环），本层只读。
+## 盘面没有该键（最小测试盘面 / 旧存档）时降级为放行——没有可信基线时宁可漏拦，
+## 也不把无法判定来源的格算到玩家头上。
+static func overstack_gate(game: Dictionary, side: String, units: Dictionary = {}) -> Dictionary:
+	var raw_all: Variant = game.get("openingOverstack", null)
+	if not raw_all is Dictionary:
+		return Result.success({})
+	var pool: Dictionary = units
+	if pool.is_empty():
+		pool = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var baseline: Dictionary = {}
+	if (raw_all as Dictionary).get(side) is Dictionary:
+		baseline = (raw_all as Dictionary)[side]
+	var blocked: Array = []
+	for raw: Variant in Stacking.overstacked_hexes({"units": pool}, side):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		var re := float(row.get("re", 0.0))
+		if baseline.has(hex) and re <= float(baseline[hex]) + 0.0001:
+			continue
+		blocked.append(row)
+	if blocked.is_empty():
+		return Result.success({})
+	var first: Dictionary = blocked[0]
+	var refused := Result.failure("link:overstack",
+		"§4.8a：%s 本方堆叠 %s RE，超过上限 %d RE，须由拥有方先消灭（待解 %d 格）" % [
+			str(first.get("hex", "")), _stack_re_label(float(first.get("re", 0.0))),
+			int(first.get("limit", Stacking.limit())), blocked.size()])
+	refused["hexes"] = blocked
+	return refused
+
+
+static func _stack_re_label(re_value: float) -> String:
+	return str(int(re_value)) if re_value == floorf(re_value) else str(re_value)
 
 
 static func _copy_dict(value: Variant) -> Dictionary:
@@ -614,11 +663,15 @@ static func _steps_lost(entry: Dictionary) -> int:
 ## 结束当前阶段（OCS §2.2/§7.0）。返回 Result，value = {kind, state, previous, phase, phasing, actor, turn}。
 ## 阶段内推进/先手清理换手时原地更新 game（value.state == game）；后手清理跨回合成功时返回下一回合新状态，
 ## 不改写旧状态；反应阶段须由非行动方结束；失败不改写任何状态。
-static func end_phase(game: Dictionary, side: String, next_weather: Callable = Callable()) -> Dictionary:
-	return _advance_phase(game, side, next_weather)
+## `view_units` = 调用方已有的**归一视图**（`state_view().units`），用于 §4.8a 堆叠闸门；
+## 不传时闸门退回原始盘面（兼容接口口径，见 `overstack_gate`）。
+static func end_phase(game: Dictionary, side: String, next_weather: Callable = Callable(),
+		view_units: Dictionary = {}) -> Dictionary:
+	return _advance_phase(game, side, next_weather, view_units)
 
 
-static func _advance_phase(game: Dictionary, side: String, next_weather: Callable = Callable()) -> Dictionary:
+static func _advance_phase(game: Dictionary, side: String, next_weather: Callable = Callable(),
+		view_units: Dictionary = {}) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
 	var cursor_v: Variant = game.get("cursor", {})
@@ -632,6 +685,12 @@ static func _advance_phase(game: Dictionary, side: String, next_weather: Callabl
 	var actor := Phase.conducted_by(phase_name, phasing)
 	if side != actor:
 		return Result.failure("link:campaign-phase-actor", "当前阶段须由 %s 结束" % actor)
+	# §4.8a：段/阶段末堆叠硬闸门（增援阶段不查）。放在行动方校验之后、所有推进分支之前，
+	# 使 `complete_phase`、`end_player_turn`（整回合兼容接口）与反应阶段换手走同一条判据。
+	if phase_name != Phase.REINFORCEMENT:
+		var stacking_gate := overstack_gate(game, side, view_units)
+		if not stacking_gate.ok:
+			return stacking_gate
 	if phase_name == Phase.CLEANUP and phasing == str(game.get("secondSide", "axis")):
 		return _finish_game_turn(game, side, next_weather)
 	# 第三冬 5.0a：苏军清整阶段末结时点条件（幂等，缺台账时无操作）。

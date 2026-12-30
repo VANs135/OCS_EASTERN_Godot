@@ -16,6 +16,7 @@ const CrimeaWeather := preload("res://works/crimea/rules/weather.gd")
 const CrimeaOpening := preload("res://works/linked-campaigns/data/crimea_opening.gd")
 const MergedOpening := preload("res://works/linked-campaigns/data/merged_opening.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -223,7 +224,30 @@ static func open_merged(map_id: String, opening_id: String, seed: int) -> Dictio
 	var prepared := prepare(map_id, opening_id, seed)
 	if not prepared.ok:
 		return prepared
-	return MergedCampaign.build(prepared.value)
+	var built := MergedCampaign.build(prepared.value)
+	if built.ok and built.value is Dictionary:
+		_stamp_opening_overstack(built.value)
+	return built
+
+
+## §4.8a：开局时按**归一视图**记一份各侧超堆叠基线（`{side: {hex: re}}`），供
+## `MergedCampaign.overstack_gate` 区分「初设固有」与「本阶段新造成/加剧」。基线口径必须与闸门
+## 判据同源（合并盘面有印值缺 RE 的件、归一后 RE 变大的件），所以在这里算而不在
+## `MergedCampaign.build` 里——后者不能 preload `merged_movement.gd`（会成环）。
+static func _stamp_opening_overstack(game: Dictionary) -> void:
+	# 两个 side 共用一份视图：`state_view` 一次约 30–35 ms（`ttw-crimea` 实测），
+	# 开局装配各建一次等于白花一倍。
+	var view := MergedMovement.state_view(game, "soviet")
+	var out := {}
+	for side: String in ["soviet", "axis"]:
+		var rows := {}
+		for raw: Variant in MergedMovement.overstacked(game, side, view):
+			if raw is Dictionary:
+				var hex := str((raw as Dictionary).get("hex", ""))
+				if hex != "":
+					rows[hex] = float((raw as Dictionary).get("re", 0.0))
+		out[side] = rows
+	game["openingOverstack"] = out
 
 
 ## ---- 合并层存档的落盘/读盘入口（X 会话层）----

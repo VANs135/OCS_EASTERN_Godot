@@ -55,6 +55,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_movement_cases(expect)
 	_merged_view_purity_cases(expect)
 	_merged_overstack_cases(expect)
+	_merged_stacking_gate_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
 	_merged_formation_fuel_cases(expect)
@@ -2364,6 +2365,111 @@ static func _merged_overstack_cases(expect: Callable) -> void:
 	expect.call(routed.ok or routed_over,
 		"合并超堆叠：动作入口把 resolve-overstack 转给同一校验（ok=%s code=%s）" % [
 			str(routed.ok), str(routed.get("errorCode", ""))])
+
+
+## §4.8a 段/阶段末硬闸门（#216）：基线按归一视图记、增援阶段不查、初设格宽免、新造成/加剧即拒。
+static func _merged_stacking_gate_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	var jan := Setup.open_merged("tfb-ttw", "january", 4321)
+	expect.call(sept.ok and jan.ok, "堆叠闸门：九月/一月合并开局可装配")
+	if not sept.ok or not jan.ok:
+		return
+	var g: Dictionary = sept.value
+	var sept_all: Variant = g.get("openingOverstack", {})
+	var sept_map: Dictionary = sept_all if sept_all is Dictionary else {}
+	var sept_hexes: Dictionary = {}
+	if sept_map.get("soviet") is Dictionary:
+		sept_hexes = sept_map["soviet"]
+	expect.call((sept_hexes as Dictionary).size() == 3 and sept_hexes.has("M95.128")
+		and sept_hexes.has("M96.110") and sept_hexes.has("M72.72"),
+		"堆叠闸门：九月初设基线记 3 格（%d）" % (sept_hexes as Dictionary).size())
+	# 基线必须与闸门同源（归一视图）：一月两格原始盘面只有 7/8 RE、归一后 12/14 RE，
+	# 只用原始盘面会把这两格漏在基线外，等于把初设数据缺口算成玩家新造成的超堆叠。
+	var jan_g: Dictionary = jan.value
+	var jan_all: Variant = jan_g.get("openingOverstack", {})
+	var jan_map: Dictionary = jan_all if jan_all is Dictionary else {}
+	var jan_hexes: Dictionary = {}
+	if jan_map.get("soviet") is Dictionary:
+		jan_hexes = jan_map["soviet"]
+	expect.call((jan_hexes as Dictionary).size() == 3 and jan_hexes.has("M80.136")
+		and jan_hexes.has("M95.113") and jan_hexes.has("M78.128"),
+		"堆叠闸门：一月基线按归一视图记 3 格（原始盘面只记得到 1 格）")
+	expect.call(absf(float(jan_hexes.get("M80.136", 0.0)) - 12.0) < 0.01
+		and absf(float(jan_hexes.get("M95.113", 0.0)) - 14.0) < 0.01,
+		"堆叠闸门：一月基线 RE 取视图口径（12.0 / 14.0）")
+	# 增援阶段不查（§4.8a：Reinforcement Phase 不检查）。
+	var rein := MergedMovement.complete_phase(g, "soviet")
+	expect.call(rein.ok and str((g.get("cursor", {}) as Dictionary).get("phase", "")) == "movement",
+		"堆叠闸门：增援阶段末不查超堆叠（reinforcement → movement 放行）")
+	# 初设固有格宽免：一月过完移动阶段末，3 个初设格仍超限也必须放行（日志照报）。
+	var jan_rein := MergedMovement.complete_phase(jan_g, "soviet")
+	var jan_move := MergedMovement.complete_phase(jan_g, "soviet")
+	var jan_rows: Array = (jan_move.value as Dictionary).get("overstack", []) \
+		if jan_move.value is Dictionary else []
+	expect.call(jan_rein.ok and jan_move.ok and (jan_rows as Array).size() == 3
+		and str((jan_g.get("cursor", {}) as Dictionary).get("phase", "")) == "supply",
+		"堆叠闸门：初设固有 3 格按基线宽免放行，日志照报 3 格")
+	# 新造成/加剧即拒：把一支 4 RE 级本方战斗件临时挪进一个 6–10 RE 的格（合计 12 RE），
+	# 移动阶段末必须按 link:overstack 拒，且阶段原地不动（方便 UI 就着这格开消灭窗）。
+	var view := MergedMovement.state_view(g, "soviet")
+	var target := ""
+	var donor := ""
+	var per_hex := {}
+	var ids := {}
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var u: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(u.get("side", "")) != "soviet" or not bool(u.get("combat", false)):
+			continue
+		var at := str(u.get("hex", ""))
+		if at == "" or (sept_hexes as Dictionary).has(at):
+			continue
+		per_hex[at] = float(per_hex.get(at, 0.0)) + float(u.get("re", 0.0))
+		if not ids.has(at):
+			ids[at] = []
+		(ids[at] as Array).append(str(raw_id))
+	for raw_at: Variant in per_hex.keys():
+		if float(per_hex[raw_at]) >= 6.0 and float(per_hex[raw_at]) <= 10.0:
+			target = str(raw_at)
+			break
+	if target != "":
+		for raw_at2: Variant in ids.keys():
+			if str(raw_at2) == target:
+				continue
+			for raw_id2: Variant in (ids[raw_at2] as Array):
+				var u2: Dictionary = (view.units as Dictionary)[raw_id2]
+				if float(u2.get("re", 0.0)) >= 4.0:
+					donor = str(raw_id2)
+					break
+			if donor != "":
+				break
+	expect.call(target != "" and donor != "",
+		"堆叠闸门：找到注入位（%s 起步 %s RE + %s）" % [target,
+			str(per_hex.get(target, 0.0)), donor])
+	if target == "" or donor == "":
+		return
+	(g["units"] as Dictionary)[donor]["hex"] = target
+	var refused := MergedMovement.complete_phase(g, "soviet")
+	var hexes: Array = refused.get("hexes", []) as Array
+	expect.call(not refused.ok and str(refused.get("errorCode", "")) == "link:overstack"
+		and (hexes as Array).size() == 1
+		and str((hexes[0] as Dictionary).get("hex", "")) == target
+		and float((hexes[0] as Dictionary).get("re", 0.0)) > 10.0
+		and str((g.get("cursor", {}) as Dictionary).get("phase", "")) == "movement",
+		"堆叠闸门：移动阶段末新造成的超堆叠格按 link:overstack 拒，阶段原地不动")
+	# 同一格写进基线（等于承认是初设固有）后应放行：基线读的是同一口径。
+	var base_now_v: Variant = g.get("openingOverstack", {})
+	var base_now: Dictionary = base_now_v if base_now_v is Dictionary else {}
+	if not (base_now.get("soviet") is Dictionary):
+		base_now["soviet"] = {}
+	(base_now["soviet"] as Dictionary)[target] = float(per_hex[target]) + 4.0
+	var waived := MergedMovement.complete_phase(g, "soviet")
+	expect.call(waived.ok and str((g.get("cursor", {}) as Dictionary).get("phase", "")) == "supply",
+		"堆叠闸门：同格写进基线后放行（基线/闸门同一 RE 口径）")
+	# 兼容整回合接口（`MergedCampaign.end_phase` 直调，拿不到视图）走同一闸门：
+	# 一月三个初设格在原始盘面是 7/8/11 RE，只有 M78.128 超限且在基线内，因此不能误拦。
+	var raw_step := MergedCampaign.end_phase(jan_g, "soviet")
+	expect.call(raw_step.ok,
+		"堆叠闸门：兼容接口退回原始盘面也不误拦初设格（%s）" % str(raw_step.get("errorCode", "ok")))
 
 
 static func _merged_fuel_cases(expect: Callable) -> void:
