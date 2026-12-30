@@ -16,6 +16,7 @@ const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
+const MergedCrimeaVictory := preload("res://works/linked-campaigns/rules/merged_crimea_victory.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd")
@@ -58,6 +59,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_overstack_cases(expect)
 	_merged_stacking_gate_cases(expect)
 	_merged_sealift_cases(expect)
+	_merged_crimea_victory_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
 	_merged_formation_fuel_cases(expect)
@@ -1451,7 +1453,11 @@ static func _merged_components_ok(outcome: Dictionary, map_id: String) -> bool:
 			return false
 		return not comp.has("crimea")
 	if map_id == "ttw-crimea":
-		return str((comp.get("crimea", {}) as Dictionary).get("status", "")) == "not-wired" and not comp.has("tfb")
+		var crm: Dictionary = comp.get("crimea", {}) if comp.get("crimea") is Dictionary else {}
+		return str(crm.get("status", "")) == "scored" \
+			and str(crm.get("winner", "")) in ["soviet", "axis", "draw"] \
+			and (crm.get("bands", []) as Array).size() == 5 \
+			and not comp.has("tfb")
 	return false
 
 
@@ -2472,6 +2478,113 @@ static func _merged_stacking_gate_cases(expect: Callable) -> void:
 	var raw_step := MergedCampaign.end_phase(jan_g, "soviet")
 	expect.call(raw_step.ok,
 		"堆叠闸门：兼容接口退回原始盘面也不误拦初设格（%s）" % str(raw_step.get("errorCode", "ok")))
+
+
+## CRM 05「铁十字」独立胜负（控制档接线 + 追溯补给如实留待 12.6）。#218。
+static func _merged_crimea_victory_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(sept.ok, "CRM 05 胜负：铁十字合并开局可装配")
+	if not sept.ok:
+		return
+	var game: Dictionary = sept.value
+	var comp := MergedCrimeaVictory.component(game)
+	var bands: Array = comp.get("bands", [])
+	expect.call(str(comp.get("status", "")) == "scored" and str(comp.get("winner", "")) == "axis"
+		and str(comp.get("level", "")) == "operational" and str(comp.get("reason", "")) == "final",
+		"CRM 05 开局：塞港两城格与刻赤均初设轴心，Feodosiya 档命中判轴心战役级胜利（原文顺序自上而下）")
+	expect.call(bands.size() == 5 and str((bands[4] as Dictionary).get("winner", "")) == "draw",
+		"CRM 05 五档全列（含末档「其余为平局」），命中档之外仍逐条给出供界面显示")
+	var control: Dictionary = comp.get("control", {})
+	var sev: Array = comp.get("sevastopol", [])
+	expect.call(str((control.get("F10.04", {}) as Dictionary).get("world", "")) == "M80.4"
+		and str((control.get("F11.05", {}) as Dictionary).get("world", "")) == "M81.5"
+		and str((control.get("F33.08", {}) as Dictionary).get("world", "")) == "M103.8"
+		and str((control.get("F45.10", {}) as Dictionary).get("world", "")) == "M115.10"
+		and sev.size() == 2 and str(sev[0]) == "M80.4" and str(sev[1]) == "M81.5",
+		"CRM 05 印刷格经 `LinkMap.to_world` 投影成世界格，塞港两格取自地图地名派生")
+	var trace: Dictionary = comp.get("trace", {})
+	expect.call(str(trace.get("status", "")) == "not-wired", "CRM 05 追溯补给档如实标 not-wired（12.6 未建）")
+
+	# 苏军控制塞港两城格 → 战略档，优先于 Feodosiya 的战役级。
+	var g2: Dictionary = game.duplicate(true)
+	var hexes2: Dictionary = g2.get("hexControl", {}) if g2.get("hexControl") is Dictionary else {}
+	hexes2["M80.4"] = "soviet"
+	hexes2["M81.5"] = "soviet"
+	g2["hexControl"] = hexes2
+	var comp2 := MergedCrimeaVictory.component(g2)
+	expect.call(str(comp2.get("status", "")) == "scored" and str(comp2.get("winner", "")) == "soviet"
+		and str(comp2.get("level", "")) == "strategic",
+		"CRM 05 苏军控制塞港两格 → 苏军战略级（控制档优先于轴心 Feodosiya 档）")
+
+	# 只控一格不算（原文要求两个城市格）。
+	var g3: Dictionary = game.duplicate(true)
+	var hexes3: Dictionary = g3.get("hexControl", {}) if g3.get("hexControl") is Dictionary else {}
+	hexes3["M80.4"] = "soviet"
+	g3["hexControl"] = hexes3
+	var comp3 := MergedCrimeaVictory.component(g3)
+	expect.call(str(comp3.get("winner", "")) == "axis" and str(comp3.get("level", "")) == "operational",
+		"CRM 05 只控塞港一格不成立苏军战略档，落回 Feodosiya 战役级")
+
+	# 苏军陆战单位进入塞港 10 格内：位置命中但补给未判 → 不冒充已结算。
+	var anchor := str((control.get("F10.04", {}) as Dictionary).get("world", ""))
+	var g4: Dictionary = game.duplicate(true)
+	var moved := _crimea_move_one(g4, "soviet", anchor, true)
+	expect.call(moved != "", "CRM 05 用例：能把一个苏军单位挪到塞港附近（%s）" % anchor)
+	var comp4 := MergedCrimeaVictory.component(g4)
+	expect.call(str(comp4.get("status", "")) == "pending-trace" and str(comp4.get("winner", "")) == ""
+		and (comp4.get("blockedBy", []) as Array).has("trace_within"),
+		"CRM 05 苏军战斗单位在塞港 10 格内：该档补给未判，结论未定如实标 pending-trace 且不给 winner")
+	var facts4: Dictionary = ((((comp4.get("bands", []) as Array)[1] as Dictionary)
+		.get("conditions", []) as Array)[0] as Dictionary).get("facts", {})
+	expect.call(int(facts4.get("units", 0)) == 1 and int(facts4.get("nearestDistance", -1)) == 0,
+		"CRM 05 位置档事实：命中单位数 1、最近距离 0（距离走 `HexGrid.distance`）")
+
+	# 换成非战斗单位 → 不满足 Attack-Capable，直接落回 Feodosiya 档。
+	var g5: Dictionary = game.duplicate(true)
+	_crimea_move_one(g5, "soviet", anchor, false)
+	var comp5 := MergedCrimeaVictory.component(g5)
+	expect.call(str(comp5.get("status", "")) == "scored" and str(comp5.get("winner", "")) == "axis",
+		"CRM 05 非 Attack-Capable 单位不算位置档，直接判 Feodosiya 战役级")
+
+	# 苏军拿 Feodosiya、轴心拿刻赤 → 轴心战略档优先于平局。
+	var g6: Dictionary = game.duplicate(true)
+	var hexes6: Dictionary = g6.get("hexControl", {}) if g6.get("hexControl") is Dictionary else {}
+	hexes6["M103.8"] = "soviet"
+	g6["hexControl"] = hexes6
+	var comp6 := MergedCrimeaVictory.component(g6)
+	expect.call(str(comp6.get("winner", "")) == "axis" and str(comp6.get("level", "")) == "strategic",
+		"CRM 05 苏军拿 Feodosiya、轴心控刻赤 → 轴心战略级（先于平局档）")
+	var hexes7: Dictionary = g6.get("hexControl", {}) if g6.get("hexControl") is Dictionary else {}
+	hexes7["M115.10"] = "soviet"
+	g6["hexControl"] = hexes7
+	var comp7 := MergedCrimeaVictory.component(g6)
+	expect.call(str(comp7.get("winner", "")) == "draw" and str(comp7.get("level", "")) == "draw",
+		"CRM 05 四格都不在原文档上 → 平局档")
+
+	# 无该表的联动包不硬塞组件。
+	var tfb_sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	var empty := MergedCrimeaVictory.component(tfb_sept.value)
+	expect.call(str(empty.get("status", "")) == "not-wired" and not empty.has("bands"),
+		"CRM 05 缺独立胜负表的开局（TFB-TTW）返回 not-wired，不凭控制猜结果")
+	var out := MergedVictory.outcome(game)
+	var out_crm: Dictionary = (out.get("components", {}) as Dictionary).get("crimea", {}) \
+		if (out.get("components", {}) as Dictionary).get("crimea") is Dictionary else {}
+	expect.call(str(out_crm.get("status", "")) == "scored" and str(out_crm.get("winner", "")) == "axis",
+		"终局分栏的 crimea 组件已接线（不再是 not-wired）")
+
+
+## 把一个单位挪到 `hex`（`combat` 由 `attack` 决定），返回被挪的 id（无合适单位返回空）。
+static func _crimea_move_one(game: Dictionary, side: String, hex: String, attack: bool) -> String:
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	for raw_id: Variant in units.keys():
+		var u: Dictionary = units[raw_id]
+		if str(u.get("side", "")) != side or str(u.get("status", "")) != "on-map":
+			continue
+		u["hex"] = hex
+		u["combat"] = attack
+		u.erase("attackCapable")
+		return str(raw_id)
+	return ""
 
 
 ## §19.0f 海运（Sea Cap）+ §19.0a 装卸容量台账。#217。

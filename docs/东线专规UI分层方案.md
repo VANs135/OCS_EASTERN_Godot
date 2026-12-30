@@ -1265,3 +1265,13 @@ UiView.modules.<module_id>:
   - 用例：756→**778**（`_merged_sealift_cases`，22 条：三档底值与铁十字 `data.json` 的 `sea_cap_values` 逐项对表、底值按联动包分档（九月档空表）、港/货/候选就绪、装运成功与三本账、容量字段与 L1 report 同源（折档/ZOC 后实际容量）、只回灌三字段、已动/ZOC/额度/无数据/阶段/行动方六道拒）。
   - 接口语义：`apply(game, view, side, action)` 要求 `view` 是**当前**视图（`state_of` 从 `view.units` 取货件；陈旧视图会读到旧的 `hex`/`navalMovedPhase` 而放行二次装运），与本仓其它 L3 动作链一致，实盘每次动作后须重建视图。
   - 诚实遗留：① 实盘动作入口未接（`merged_projection.modules` 仍空）；② 两港是否须属同一海区，L1 本就不查（19.0f 是抽象海运力），本层不另立判据；③ `tfb-ttw/september` 的 Sea Cap 印值缺数据（TFB/第三冬剧本无此字段），要启用该档海运须先补作品剧本数据；④ `options` 逐候选跑一次 `plan_sealift`（每候选含两次容量台账校验），货多时线性成本，实盘 UI 接入时再考虑缓存。
+
+- 2026-12-31：批次 #218 CRM 05「铁十字」独立胜负接控制档 —— 起因：`merged_victory.outcome` 的 crimea 分栏自 #205 起一律 `not-wired`，而 `objectives.crimeaStandalone` 早已含原文五档（单作 36 回合、合并盘面 63 回合）。
+  - 规则依据（原文）：`openings/ttw-crimea-september.json::objectives.crimeaStandalone._doc` —— Soviet Strategic = 控制塞港两个城市格；Soviet Operational = 至少 1 个 Attack-Capable 苏军单位处于塞港 F10.04 10 格内的 trace supply；Axis Operational = 控制 Feodosiya F33.08（历史结果）；Axis Strategic = 控制 Kerch F45.10；其余平局。判定自上而下、命中即止。
+  - 变更（新建 L3 `rules/merged_crimea_victory.gd`）：`data`/`component`/`condition`/`sevastopol_world`/`attack_capable`/`trace_block`；五档全判（`satisfied`/`pending`/`conditions[].facts`），命中档记 `decisive`，其后各档照列不改判。
+  - 变更（L3 `rules/merged_victory.gd`）：preload `merged_crimea_victory`；`sevastopol_world` 改为委托（单一实现）；`outcome.components.crimea` 改调 `MergedCrimeaVictory.component`；删掉不再使用的 `MergedControl`/`LinkMap` preload。
+  - 取数口径：控制判据走 `merged_control.control_of`（默认归属用 axis 地理口径，传条件方当默认值会把缺数据格判成条件方控制）；印刷格走 `data/board.gd::to_world`；距离走 L1 `hex_grid.distance`；Attack-Capable 按 `combat` 归一（有 `attackCapable` 优先）。
+  - 诚实边界：②档「追溯补给」依赖 12.6 补给网（补给源表归属待裁决），本层只判位置与 Attack-Capable，补给标 `trace.status=not-wired`；只剩补给未判时返回 `pending-trace` 且不给 winner（②档优先于③④⑤，不能拿 Feodosiya/Kerch 冒充已结算）。
+  - 实测（`E:\OCS\工作文件\probe_crimea_victory_218b.gd`，`ttw-crimea/september` seed 4321 turn 1）：开局四格全 axis、苏军 10 格内 0 单位 → axis operational；两城格写 soviet → soviet strategic；单格不算；苏军 combat 件进 M80.4 → `pending-trace`（`units=1`、`nearestDistance=0`）；改 `combat=false` → 落回 axis operational；苏拿 Feodosiya + 轴控 Kerch → axis strategic；再拿 Kerch → draw。
+  - 用例：778→**793**（`_merged_crimea_victory_cases`，15 条），并把 `_merged_components_ok` 的 CRM 断言由「必须 not-wired」改为「scored + winner 合法 + 五档齐全」；`E:\Temp\lcases_218.out` = `TOTAL 793/793`，stderr 0。
+  - 诚实遗留：① ②档补给未判（12.6 未建）；② 只出结论结构，实盘胜负屏未接（`merged_projection.modules` 空）；③ 塞港两格按 `city_name=Sevastopol` 派生，缺地名回退 `crimeaBonus`。

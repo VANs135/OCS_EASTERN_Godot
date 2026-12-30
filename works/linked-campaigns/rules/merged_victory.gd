@@ -4,16 +4,16 @@ extends RefCounted
 ## TFB §4.1「两作分别结算胜负」与 Crimea v1.1 §4.1「胜负沿用第三冬并加塞港两格 +2 VP」
 ## 都要求按作品分别出结论，所以 `outcome` 按 `components` 分栏。
 ## 已接第三冬 5.0a 台账与 5.0b 突然死亡（复用 `rules/january_victory.gd` 与
-## `rules/sword_of_damocles.gd`），以及 TFB 5.0 战役计分（`rules/merged_tfb_victory.gd` 在合并盘面上
+## `rules/sword_of_damocles.gd`），TFB 5.0 战役计分（`rules/merged_tfb_victory.gd` 在合并盘面上
 ## 折算城控并按 §5.0 加总定档；11 城表仍只有 `works/tfb/data/rules.json` 一份，由会话层随 `prepare`
-## 注入 `tfbScoring` 转交——作品之间不互相 preload，见 check-scenarios R8）；
-## CRM 05 独立胜负显式标 `not-wired`，不冒充已结算。
+## 注入 `tfbScoring` 转交——作品之间不互相 preload，见 check-scenarios R8），
+## 以及 CRM 05「铁十字」独立胜负（`rules/merged_crimea_victory.gd`：#218 起接控制档，
+## 「追溯补给」档因 12.6 补给网未建如实标 `pending-trace`，不冒充已结算）。
 
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const SwordOfDamocles := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
-const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
-const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
+const MergedCrimeaVictory := preload("res://works/linked-campaigns/rules/merged_crimea_victory.gd")
 
 
 ## 合并初设的 `objectives.thirdWinter` → `january_victory` 认的扁平形状（`vp.start` / `vpSources`）。
@@ -70,22 +70,10 @@ static func crimea_bonus(game: Dictionary) -> Dictionary:
 	return bonus if bonus is Dictionary else {}
 
 
-## CRM 05 塞港两城格（世界格）：与到达闸门同一派生口径（`rules/merged_control.gd::city_hexes`，
-## 按盘面 `city_name=Sevastopol`），缺该地名时才回退 `crimeaBonus` 印刷格投影。
+## CRM 05 塞港两城格（世界格）：与到达闸门同一派生口径（`rules/merged_crimea_victory.gd`，
+## 按盘面 `city_name=Sevastopol`，缺该地名时才回退 `crimeaBonus` 印刷格投影）。
 static func sevastopol_world(game: Dictionary) -> Array:
-	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
-	var out: Array = MergedControl.city_hexes(board, "crimea", "Sevastopol")
-	if not out.is_empty():
-		return out
-	var bonus := crimea_bonus(game)
-	var printed: Variant = bonus.get("hexes", [])
-	if printed is Array:
-		for raw: Variant in printed:
-			var world := LinkMap.to_world(board, "crimea", str(raw))
-			if world != "" and not out.has(world):
-				out.append(world)
-	out.sort()
-	return out
+	return MergedCrimeaVictory.sevastopol_world(game)
 
 
 ## 第三冬 5.0 / 5.0b 突然死亡（VP ≥16 苏军、≤−2 轴心；阈值可由 `terminal.autoVictory` 覆盖，
@@ -157,8 +145,7 @@ static func outcome(game: Dictionary) -> Dictionary:
 		components["tfb"] = MergedTFBVictory.component(game)
 	var crimea: Variant = objectives.get("crimeaStandalone", null)
 	if crimea is Dictionary and not (crimea as Dictionary).is_empty():
-		components["crimea"] = {"status": "not-wired",
-			"note": "CRM 05 独立胜负（城市控制与追溯补给）尚未接线"}
+		components["crimea"] = MergedCrimeaVictory.component(game)
 	var ttw_status := str((components.get("thirdWinter", {}) as Dictionary).get("status", ""))
 	return {"status": "scored" if ttw_status == "scored" else "pending-scoring",
 		"turn": int(game.get("turn", 1)), "date": str(game.get("date", "")),
