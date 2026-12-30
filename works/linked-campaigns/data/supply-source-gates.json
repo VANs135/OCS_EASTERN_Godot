@@ -1,0 +1,24 @@
+{
+  "snapshot": {
+    "id": "supply-source-gates",
+    "version": "v1-20261231",
+    "note": "§12.6a 补给源表的日期闸门与列分界（TTW 2.1a / TTW 3.1a 原文）。规则代码只解释本表，日期不进 .gd（母版纪律 R7a）。"
+  },
+  "ttw": {
+    "b235ToSoviet": "1943-10-08",
+    "korostenToSoviet": "1944-01-01",
+    "dSouthToSoviet": "1944-01-08",
+    "rovnoToSoviet": "1944-02-05",
+    "aNorthKorostenCol": 50,
+    "aNorthRovnoCol": 25,
+    "bNorthCol": 16,
+    "points": {
+      "B2.35": "b235ToSoviet",
+      "A50.34": "korostenToSoviet",
+      "A50.35": "korostenToSoviet",
+      "A25.35": "rovnoToSoviet",
+      "A38.35": "rovnoToSoviet",
+      "A42.35": "rovnoToSoviet"
+    }
+  }
+}

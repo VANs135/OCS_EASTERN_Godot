@@ -28,6 +28,7 @@ const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barr
 const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
 const MergedSealift := preload("res://works/linked-campaigns/runtime/merged_sealift.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
+const MergedSources := preload("res://works/linked-campaigns/rules/merged_supply_sources.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
@@ -572,6 +573,7 @@ static func _merged_tec_cases(expect: Callable) -> void:
 		_merged_tec_ownership(board, tail, expect)
 		_merged_tec_edge_cases(board, tables, tail, expect)
 	_merged_printed_edge_cases(expect)
+	_merged_supply_source_cases(expect)
 	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
 	var game: Dictionary = opened.value if opened.ok else {}
 	var injected: Dictionary = game.get("mergedTec", {})
@@ -823,6 +825,104 @@ static func _printed_edge_value(row: Dictionary, key: String) -> Dictionary:
 	var parsed: Dictionary = Map.edge_costs(row)
 	var value: Variant = parsed.get(key, {})
 	return value if value is Dictionary else {}
+
+
+## §12.6a 补给源表：TFB 边沿源消费 + TTW 2.1a/3.1a 派生 + 日期闸门 + 叠格冲突。
+static func _merged_supply_source_cases(expect: Callable) -> void:
+	expect.call(MergedSources.printed_address("A50.34") == {"panel": "A", "col": 50, "row": 34}
+		and MergedSources.printed_address("F10.04") == {"panel": "F", "col": 10, "row": 4}
+		and MergedSources.printed_address("C1.00") == {"panel": "C", "col": 1, "row": 0}
+		and (MergedSources.printed_address("nonsense") as Dictionary).is_empty(),
+		"印刷格号解析：A50.34 / F10.04 / C1.00（两位行）都拆出 panel/col/row，非格号返回空")
+	var gate_table: Dictionary = MergedSources.gates()
+	var gate_ttw: Dictionary = gate_table.get("ttw", {}) if gate_table.get("ttw") is Dictionary else {}
+	expect.call(bool(gate_table.get("ok", false))
+		and (gate_ttw.get("points", {}) as Dictionary).size() == 6
+		and int(gate_ttw.get("aNorthKorostenCol", 0)) == 50
+		and int(gate_ttw.get("aNorthRovnoCol", 0)) == 25
+		and int(gate_ttw.get("bNorthCol", 0)) == 16,
+		"日期闸门与列分界住在数据层 `data/supply-source-gates.json`（6 个点名格、Korosten col 50、Rovno col 25、B 北缘 col 16），规则代码不含日期字面")
+
+	var sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	if not sept.ok:
+		expect.call(false, "9 月合并档可读（%s）" % str(sept.error))
+		return
+	var game: Dictionary = sept.value
+	var board: Dictionary = game["board"]
+	var sept_table: Dictionary = MergedSources.sources(game, "1943-09-26")
+	var sept_detail: Dictionary = sept_table["detail"]
+	var sept_ttw: Dictionary = sept_detail["ttw"]
+	var sept_tfb: Dictionary = sept_detail["tfb"]
+	expect.call((sept_tfb["axis"] as Dictionary).get("count", -1) == 33
+		and (sept_tfb["soviet"] as Dictionary).get("count", -1) == 21
+		and (sept_tfb["axis"] as Dictionary).get("unresolved", []).is_empty()
+		and (sept_tfb["soviet"] as Dictionary).get("unresolved", []).is_empty(),
+		"TFB 2.1a/3.1a 边沿源表按数据层 `tfbSupply` 投影：9 月 33 轴心 / 21 苏军，印刷格全部可投影")
+	expect.call((sept_table["axis"] as Array).size() == 111
+		and (sept_table["soviet"] as Array).size() == 53
+		and (sept_table["conflicts"] as Array).is_empty()
+		and (MergedSources.audit(game, "1943-09-26").issues as Array).is_empty(),
+		"9 月合并源表 111 轴心 / 53 苏军、无叠格冲突、audit 无 issue")
+	expect.call(int((sept_ttw["edge"] as Dictionary).get("axis", -1)) == 78
+		and int((sept_ttw["edge"] as Dictionary).get("soviet", -1)) == 32
+		and int((sept_ttw["points"] as Dictionary).get("soviet", -1)) == 0
+		and (sept_ttw["deferred"] as Array).size() == 6,
+		"TTW 2.1a/3.1a 边沿派生 78/32，点名格 6 条在 9 月全未激活（deferred 6）")
+	expect.call(int((sept_ttw["noRoad"] as Dictionary).get("axis", -1)) == 170
+		and int((sept_ttw["noRoad"] as Dictionary).get("soviet", -1)) == 84,
+		"边缘格但无 road/track/rail 的格分别 170/84 条被挡在源表外（原文总起句「with any type of road or railroad that enters the map」）")
+	expect.call(int((sept_ttw["trackOnly"] as Dictionary).get("axis", -1)) == 7
+		and int((sept_ttw["trackOnly"] as Dictionary).get("soviet", -1)) == 0
+		and not (sept_table["axis"] as Array).has(Map.to_world(board, "third-winter", "C25.00"))
+		and not (sept_table["axis"] as Array).has(Map.to_world(board, "third-winter", "A28.35")),
+		"轴心侧 2.1a 只认 road or railroad（苏军侧 3.1a 才写 road/track/railroad）：7 个「只印 Track 进图」的边缘格"
+		+ "（C25.00 / C28.00 / C34.00 / D10.00 / D17.00 / A28.35 / A36.35）不计入轴心源，单列 trackOnly 计数，9 月轴心 118→111")
+
+	var b235 := Map.to_world(board, "third-winter", "B2.35")
+	expect.call(b235 == "M64.69" and (sept_table["axis"] as Array).has(b235)
+		and not (sept_table["soviet"] as Array).has(b235),
+		"TTW 2.1a：B2.35 在 9 月是轴心源（世界格 %s），不是苏军源" % b235)
+	var oct := MergedSources.sources(game, "1943-10-08")
+	expect.call(not (oct["axis"] as Array).has(b235) and (oct["soviet"] as Array).has(b235),
+		"TTW 2.1a/3.1a：B2.35 自 1943-10-08 起转苏军源（轴心同时失去）")
+
+	var jan := Setup.open_merged("tfb-ttw", "january", 4321)
+	if not jan.ok:
+		expect.call(false, "1 月合并档可读（%s）" % str(jan.error))
+		return
+	var jan_game: Dictionary = jan.value
+	var jan_table: Dictionary = MergedSources.sources(jan_game, "1944-01-05")
+	var korosten := Map.to_world(board, "third-winter", "A50.34")
+	expect.call(korosten == "M50.68" and (jan_table["conflicts"] as Array).has(korosten)
+		and not (jan_table["axis"] as Array).has(korosten)
+		and not (jan_table["soviet"] as Array).has(korosten),
+		"两作图幅叠格（TFB C50.0 轴心源 / TTW A50.34 1944-01-01 起苏军源：%s）从双方表都摘掉、单列 conflicts" % korosten)
+	expect.call((jan_table["axis"] as Array).size() == 95
+		and (jan_table["soviet"] as Array).size() == 68,
+		"1 月源表 95 轴心 / 68 苏军（TFB 表随 AGS/AGN 初设线换成 21/33）")
+	var jan_ttw: Dictionary = jan_table["detail"]["ttw"]
+	expect.call(int((jan_ttw["points"] as Dictionary).get("soviet", -1)) == 1
+		and (jan_table["soviet"] as Array).has(Map.to_world(board, "third-winter", "A50.35"))
+		and (jan_ttw["deferred"] as Array).size() == 3,
+		"TTW 点名格 1944-01-05：Korosten 只带 1 个新增源（A50.34 与 TFB C50.0 叠格、A50.35 已由 A 图北缘边沿规则覆盖），Rovno 三格仍在 deferred（3）")
+	var rovno := Map.to_world(board, "third-winter", "A25.35")
+	var feb := MergedSources.sources(jan_game, "1944-02-09")
+	expect.call(rovno == "M25.69" and not (jan_table["soviet"] as Array).has(rovno)
+		and (feb["soviet"] as Array).has(rovno)
+		and (jan_ttw["deferred"] as Array).size() == 3,
+		"TTW 3.1a：A25.35（Rovno，%s）自 1944-02-05 起才转苏军源" % rovno)
+
+	var crimea := Setup.open_merged("ttw-crimea", "september", 4321)
+	if not crimea.ok:
+		expect.call(false, "TTW-CRM 9 月合并档可读（%s）" % str(crimea.error))
+		return
+	var crm_table: Dictionary = MergedSources.sources(crimea.value, "1943-09-26")
+	var crm_tfb: Dictionary = crm_table["detail"]["tfb"]
+	expect.call((crm_tfb["axis"] as Dictionary).get("count", -1) == 0
+		and (crm_tfb["soviet"] as Dictionary).get("count", -1) == 0
+		and (crm_table["axis"] as Array).size() == 77
+		and (crm_table["soviet"] as Array).size() == 31,
+		"TTW-CRM 档没有 TFB 图幅，TFB 源表为空（0/0），轴心/苏军只来自 TTW 派生 77/31")
 
 
 static func _merged_tec_from(key: String) -> String:

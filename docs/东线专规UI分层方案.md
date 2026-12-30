@@ -1300,3 +1300,15 @@ UiView.modules.<module_id>:
   - 用例：822→**832**（`_merged_printed_edge_cases` 10 条：拆列、`SPECIAL` 不入消耗值、Track 假边印面 `2` 读 2.0 / 无印面读表 1.0、minor 河边印面 `+5` 读 6.0 / 无印面读表 2.0、架桥后回格内 1.0、`graph` 真挂 `riverAdd`、两包体检 11978/0 与 0/0），stderr 0；下游 `crimea_data_cases` 61/61、`naval_ports_cases` 44/44、`gomel_kiev_campaign_cases` 140/140 无回归；十一项门禁全 exit=0（11 号仍打印「判据接线检查通过：227 条零引用全部在白名单内」）。
   - R 修正（review 后，同一提交）：① L1 `ordinary_cost` 的印面路线值加数值过滤——`chart_cost` 返回 `null`/`all`（禁行）时不进 `route_costs`，否则 `GroundTerrain.select_cost` 的 `minf(best, float(null))` 会把「印面禁行」读成 0 MP 免费通行（与 `merged_tec` 同名逻辑对齐）；② `printed_edge_audit` 去掉 `table_road != null` 前置——表禁行与印面通行也是差异，前置会把这类不一致永久吞掉；③ 印面值与归属自洽才采信：路线值要求 `road_present` 为真（与 `route_of` 同一判据）、河加成要求 `edge_terrain == "river"`，不自洽的边跳过印面值，否则「录了 `road_mp` 而 `road_present` 未录」的边会在取费层凭空多出一条路（`M1.69|M2.68` 接入前后都是格内 3.0）；④ 体检新增 `issues` 两类引线矛盾并实测计数：`edge-road-presence` 2 条（`M1.69|M2.68`、`M2.68|M3.68`）、`edge-river-presence` 3 条（`M29.46|M29.47`、`M64.118|M65.119`、`M64.119|M65.119`），缺口交源库补录；⑤ 用例补 2 条（矛盾边不采信印面、`issues` 计数）→ 832/832，下游 61/44/140 与十一项门禁重跑全绿。
   - 诚实遗留：① 本批不改任何取费结果，是接线与护栏而非纠错；② `road_mp` 的 `mud` 列与表 `mud` 行同值，表缺 `freeze` 列时靠 `chart_cost` 回落 dry，未单独校验「该边封冻是否真不受影响」；③ 克里米亚单图库仍缺 `road_mp`/`river_mp`，补入后同一路径自动生效；④ `lake`/`dnieper` 仍失败关闭，逐边消耗值不参与该类判定；⑤ 实盘地面动作链接入后才是第一个生产消费者（`merged_projection.modules` 仍空）。
+## 2026-12-31：批次 #222 §12.6a 补给源表（TFB 边沿源消费 + TTW 2.1a/3.1a 派生）
+
+- 起因：合并层长期缺「谁有哪些补给源」，CRM 05 ②档「追溯补给」只能标 `pending-trace`。本批按规则文字把①类源（地图边缘铁路/道路格 + 专规点名格）落地，不改状态、不写 L1。
+- 口径：通规 §12.6a 只认三类源（① 边缘铁路格 + 专规源、② 火车卸货格 §13.3c、③ 延补队 §12.7）；**补给站（dump）不是补给源**（dump 走 §12.3a 直接拖取与 §12.6c 吃图上补给），故不拿 `game.dumps` 当源。本批只落①类，②③ 留后续。
+- 数据层新增 `data/supply-source-gates.json`（`snapshot.version=v1-20261231`）：日期闸门与列分界（B2.35/Korosten/D 南缘/Rovno 四个日期 + col 50/25/16 + 6 个点名格键名）住在数据层，规则代码只解释本表、不写具体日期（母版纪律 R7a）；改日期只改这张 JSON。
+- L3 新增 `rules/merged_supply_sources.gd`：`printed_address` / `panel_bounds`（由盘面印刷地址派生图幅列行极值，不手填尺寸）/ `route_hexes` / `tfb_sources`（消费数据层 `setup.tfbSupply` 的双方印刷格表，只投影）/ `ttw_sources`（按 2.1a、3.1a 逐条 + 日期闸门）/ `sources`（合并 + 叠格冲突互斥）/ `audit`（只读体检）。
+- 日期闸门（逐条对原文）：B2.35 1943-10-08 转苏；Korosten A50.34/A50.35 1944-01-01；D 图南缘 1944-01-08；Rovno A25.35/A38.35/A42.35 1944-02-05；A 图北缘「及其以东」按 col 50 / 25 同步收窄；D 图南缘轴心侧另有「D17.01 被苏军夺取即提前失效」特例。
+- 实测：9 月 111 轴心 / 53 苏军（TFB 33/21 + TTW 78/32，轴心侧另有 7 个 Track-only 边缘格按 2.1a 措辞不计入）、1 月 95 / 68（TFB 21/33 + TTW 75/35 + 点名格 1 − 叠格 1）、1944-02-09 75 / 92（A 北缘 col 25-49 收窄生效）；TTW-CRM 档无 TFB 图幅，TFB 表为 0/0，只用 TTW 派生 77/31。
+- 叠格冲突：TFB C50.0（轴心）与 TTW A50.34（1944-01-01 起苏军）叠在 `M50.68`，两作源表口径不同步，本层从双方表摘掉并单列 `conflicts`，不裁决印面归属。
+- 用例：`_merged_supply_source_cases` 13 条，整跑 832 到 **846/846**（stderr 0）；下游 crimea_data 61 / naval_ports 44 / gomel_kiev 140 全绿；十一项门禁全 exit=0。
+- 两侧措辞分判：轴心 2.1a "any type of road or railroad" 不含 track，苏军 3.1a "road, track or railroad" 含 track，故轴心侧用 `road_or_rail_hexes`、苏军侧用 `route_hexes`，Track-only 边缘格单列 `detail.ttw.trackOnly`（9 月 axis 7 / soviet 0）。
+- 诚实遗留：① TFB 表按初设 AGN/AGS 线固定，OOA 推进未接；② 源到格的 trace 路径、火车卸货格、延补队未接，CRM 05 ②档仍 `pending-trace`（`merged_crimea_victory.gd` 注释与本批同步改写）；③「道路进图」按「该格有 road/track/rail 边」放宽，被挡下的无路边缘格计数单列（9 月 170/84）。

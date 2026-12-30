@@ -11,8 +11,10 @@ extends RefCounted
 ## 分工：控制判据走 `merged_control.gd::control_of`（`hexControl` 优先、否则按盘面单位普查），
 ## 印刷格经 `data/board.gd::to_world` 投影成世界格；距离走 L1 `hex_grid.gd::distance`。
 ##
-## **诚实边界**：②档的「追溯补给」依赖 12.6 补给网，合并层尚未建（补给源表归属仍待裁决），
-## 因此本组件对②档只判**位置与 Attack-Capable**，补给一律标 `not-wired`。当②档只剩补给未判时，
+## **诚实边界**：②档的「追溯补给」依赖 12.6 补给网。补给**源表**已按 §12.6a 落地
+## （`merged_supply_sources.gd`：TFB 2.1a/3.1a 边沿源 + TTW 2.1a/3.1a 派生与日期闸门），
+## 但源到格的 trace 路径（沿公路/铁路不限长度、离路 5 MP、ZOC 阻挡）尚未装配，
+## 因此本组件对②档仍只判**位置与 Attack-Capable**，补给一律标 `not-wired`。当②档只剩补给未判时，
 ## 组件返回 `pending-trace` 且**不给 winner**——因为②档优先于③④⑤，此时结论无法确定，
 ## 不能拿③④的结果冒充已结算。
 ##
@@ -90,7 +92,7 @@ static func component(game: Dictionary) -> Dictionary:
 ## ②档补给未判的统一说明块（不复制 12.6 判据，只声明缺口）。
 static func trace_block() -> Dictionary:
 	return {"status": TRACE_STATUS,
-		"note": "12.6 追溯补给网未建（补给源表归属待裁决）：本档只判位置与 Attack-Capable，补给未判"}
+		"note": "12.6 trace 路径未建（源表已按 §12.6a 落地，源到格的路径与 5 MP 出网未接）：本档只判位置与 Attack-Capable，补给未判"}
 
 
 ## 塞港两格（世界格）：与到达闸门同口径（`merged_control.city_hexes`，按盘面 `city_name=Sevastopol`），
