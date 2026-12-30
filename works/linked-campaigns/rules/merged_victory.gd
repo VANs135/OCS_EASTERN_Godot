@@ -109,6 +109,11 @@ static func screen_sudden(game: Dictionary, trace: Dictionary = {}) -> Dictionar
 		return {}
 	game["thirdWinterAuto"] = verdict
 	game["victory"] = _ttw_component(game)
+	# 中途突然死亡同样是终局：调用方随即置 `over`，之后一律 `link:campaign-over`，
+	# 不会再进 `settle_end`。这条出口若沿用未注入的 trace，②档就会停在中局口径（`not-wired`），
+	# 与 `settle_end` 出口给出两套结论——所以命中时在这里补装一次网（未命中上面已早退，不建网）。
+	if trace.is_empty():
+		trace = crimea_trace(game)
 	game["outcome"] = outcome(game, trace)
 	return verdict
 

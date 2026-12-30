@@ -1328,3 +1328,12 @@ UiView.modules.<module_id>:
 - 实测（`ttw-crimea/september`）：苏军源 31；9 月初设塞港 10 格内无苏军 Attack-Capable 单位（候选 0）→ 落到③轴心战役级；把一名苏军战斗单位挪到 `M80.5` → 候选 1、可追溯 0（苏军源都在 `M100.100` 一带）→ ②档确定不成立；注入 `any=true` → 判苏军战役级。
 - 用例：`_merged_crimea_trace_cases` 13 条，整跑 853 到 **866/866**（stderr 0）。
 - 诚实遗留：① 9 月初设无候选，②档在该档判不出分歧，wired 通路只由「有位置无补给」与注入数据覆盖；② 缺 MA 底色的件 `mobility` 留空、`has_trace` 回退 `wheel`；③ 司令部投送 / 延补队（§12.7）等特例未接，只按普通追溯判；④ 中局 `outcome` 仍标 `not-wired`，只有终局那次有结论；⑤ 建网 3–5 秒只在终局发生，日后每阶段刷新须先做缓存。
+
+## 2026-12-31：批次 #225 突然死亡出口补装追溯网（#224 review 修正）
+
+- 问题（#224 review P2）：`merged_victory.screen_sudden` 的 `trace` 参数在 `merged_campaign.gd` 苏军清整阶段末那次调用里没有实参，而中途突然死亡同样是终局——命中后调用方立刻置 `over`，之后一律 `link:campaign-over`，不会再到 `settle_end`。于是同一终局出现两条口径：`settle_end` 出口 crimea 组件 trace 块 `wired`，突然死亡出口仍 `not-wired`；若中局已有塞港 10 格内的苏军 Attack-Capable 单位，该出口还会给 `pending-trace` 且不给 winner。
+- 修正：`screen_sudden` 在确认命中（`winner != ""`）后、写 `outcome` 之前，若 `trace` 为空就自己调一次 `crimea_trace(game)`。未命中时函数早已返回空，因此每回合的苏军清整阶段不建网，3–5 秒建网仍只在真正命中那一次发生；`settle_end` 传入非空 trace 时不重复建网。
+- 实测（`ttw-crimea/september`，`vpLedger.score=-2` 后调 `screen_sudden`）：修前 `winner=axis` 但 crimea trace 块 `not-wired`；修后同路径 `wired`，与 `settle_end` 出口一致。
+- 用例：`_merged_crimea_trace_cases` 13 → 14 条（新增「`score=-2` 走 `screen_sudden` → `winner=axis` 且 crimea trace 块 `wired`」）。
+- 文案修正：`merged_fuel.gd` 头注「12.7 延补队（无印面算子）」→「工程数据未见此类算子」（原判断只有导入数据 0 命中作依据）。
+- 遗留不变：① 9 月初设无候选、wired 为真的真实盘面仍未实测；② 缺 MA 底色件 `mobility` 回退 `wheel`；③ 司令部投送 / §12.7 延补队特例未接；④ 中局 `outcome` 仍不装网（界面中局仍是「未判」）；⑤ `hexControl` 与 §13.3h 控制台账的完整性未补（铁路侧源与可卸车格会偏严）。

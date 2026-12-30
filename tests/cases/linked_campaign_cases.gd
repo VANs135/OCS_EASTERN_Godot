@@ -3004,6 +3004,22 @@ static func _merged_crimea_trace_cases(expect: Callable) -> void:
 	expect.call(str((lazy_crimea.get("trace", {}) as Dictionary).get("status", "")) == "not-wired",
 		"CRM 05 追溯：`outcome` 不带 trace 时不装网，crimea 组件的 trace 如实 not-wired")
 
+	# 中途突然死亡也是终局（`merged_campaign.gd` 苏军清整阶段末调 `screen_sudden`，不经过 `settle_end`）：
+	# 这条出口同样要装网，否则②档在真实自动回归路径上仍停在中局口径（not-wired）。
+	var sd_g: Dictionary = game.duplicate(true)
+	(sd_g.get("vpLedger", {}) as Dictionary)["score"] = -2
+	var sd_verdict := MergedVictory.screen_sudden(sd_g)
+	var sd_out_v: Variant = sd_g.get("outcome", {})
+	var sd_out: Dictionary = sd_out_v if sd_out_v is Dictionary else {}
+	var sd_comps_v: Variant = sd_out.get("components", {})
+	var sd_comps: Dictionary = sd_comps_v if sd_comps_v is Dictionary else {}
+	var sd_crimea_v: Variant = sd_comps.get("crimea", {})
+	var sd_crimea: Dictionary = sd_crimea_v if sd_crimea_v is Dictionary else {}
+	expect.call(str(sd_verdict.get("winner", "")) == "axis"
+		and str((sd_crimea.get("trace", {}) as Dictionary).get("status", "")) == "wired"
+		and bool(sd_g.get("over", false)) == false,
+		"CRM 05 追溯：中途突然死亡（screen_sudden，不经 settle_end）也装网，②档 trace 块为 wired")
+
 ## 把一个单位挪到 `hex`（`combat` 由 `attack` 决定），返回被挪的 id（无合适单位返回空）。
 static func _crimea_move_one(game: Dictionary, side: String, hex: String, attack: bool) -> String:
 	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}

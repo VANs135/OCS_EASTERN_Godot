@@ -20,7 +20,7 @@ extends RefCounted
 ## 尚未接线（按拒绝码显式挡住的相邻入口，本子链不猜规则）：
 ##   运输件/马车货舱付款（`cargo` 未装配）、12.6c 吃图上补给与 12.6e/6f/6g
 ##   （源表与路径已在 `rules/merged_trace.gd` + 本文件 `environment` 里，这三类仍未接）、
-##   12.7 延补队（无印面算子）。
+##   12.7 延补队（工程数据未见此类算子，未接）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
