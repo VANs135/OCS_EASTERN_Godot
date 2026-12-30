@@ -15,11 +15,13 @@ extends RefCounted
 ## 尚未接的部分（按拒绝码显式挡住，不猜规则）：
 ##   `link:barrage-air-mission` 运输破坏（§14.8 属**空中任务**，须空军任务子链；炮兵不得执行，
 ##       §10.0c 表只提供 `*` 结果码，执行者是飞机）；
-##   `link:barrage-target` 港口目标——合并印面（`merge_assets` 导出字段）没有港口列，
-##       港口判定（`context.facilityTargetError`）无从给出；
 ##   `link:barrage-supply` 补给缓存（§1.7/§21.10）——`supplyCaches` 台账未建。
 ## §10.0c 设施目标已接 `airbase`（#208）：炮兵打敌方空军基地，基地降级由 L1
 ## `barrage_actions.gd::_apply_facility_to_work` 结算，本层只回灌 `airBases`/`markers`/`portDamage`。
+## §10.0c 港口目标已接（#211）：封版库自 2026-12-30 起带印面港口列（`port_hex`/`port_capacity_t`
+## 与年代容量），本层只给 L1 那条 `context.facilityTargetError` 回调判「目标格有印面港口且控制方不是本方」；
+## 伤害累计（`1`/`2` 结果码，上限 4 点，§10.0c 结果解释）由 L1 落，回灌进 `game.portDamage`。
+## 港口容量随伤害下降（§4.7a 每 4 点降一档）与海运/护航链的消费者仍未接，见 README 遗留。
 ## **`(#)` 逐机损失已接（#209）**：`state_for` 把 `game.aircraft` 的在盘飞机并进 `state.units`
 ## （`kind="aircraft"`、`combat=false`、§14.1b 两步），L1 逐机掷骰后按 `unitUpserts`/`unitRemoves`
 ## 回灌 `game.aircraft` 的 `steps/stepsLost/reduced`（翻面即 `reduced=true`，第二次损失入 `deadPile`）。
@@ -36,14 +38,17 @@ const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
+const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 
 const LEDGER_KEY := "barrageLedger"
 const BARRAGE_ACTIONS := ["barrage-preview", "barrage-fire"]
 const COMBAT_UNITS := "combat-units"
-# §10.0c 设施目标的三类里只有 airbase 归地面炮兵（Barrage Segment，10.0e）。
-# 运输破坏是 §14.8 的**空中任务**（炮兵不得执行），港口则缺印面判定字段——都按拒绝码挡住。
+# §10.0c 设施目标三类：airbase 与 port 归地面炮兵（Barrage Segment，10.0e）；
+# 运输破坏是 §14.8 的**空中任务**（炮兵不得执行），按拒绝码挡住。
 const AIR_MISSION_TARGETS := ["trainbusting"]
-const NO_DATA_TARGETS := ["port"]
+const TARGET_PORT := "port"
+## §10.0c 结果解释：港口承受 1/2 点伤害，最多累计 4 点。
+const PORT_MAX_DAMAGE := 4
 ## §14.1b：每架飞机 2 步（翻面 = 1 步），第二次损失入死堆。
 const AIRCRAFT_STEPS := 2
 
@@ -261,7 +266,34 @@ static func context(game: Dictionary, view: Dictionary, side: String) -> Diction
 			return network.can_draw(unit_hex, source_hex, MergedFuel.DRAW_MOBILITY),
 		"barrageTable": func(id: String) -> Dictionary: return StandardContext.shared_barrage_table(id),
 		"fortLevel": func(hex: String) -> int: return int(hedgehogs.get(hex, 0)),
+		"facilityTargetError": func(target_kind: String, target: String, actor: String) -> Variant:
+			return _port_target_error(game, target_kind, target, actor),
 	}
+
+
+## §10.0c 港口目标：目标格须有印面港口（`port_hex` 或 `port_capacity_t > 0`），且控制方不是本方。
+## 控制方沿用 `merged_control.gd` 口径（`hexControl` → 在场地面单位 → 初设归轴心），
+## `contested` 放行——双方同在的港格仍属可炮击设施。只读 `game`，绝不改判面数据。
+static func _port_target_error(game: Dictionary, target_kind: String, target: String,
+		actor: String) -> Variant:
+	if target_kind != TARGET_PORT:
+		return null
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var cell: Variant = hexes.get(target) if hexes.has(target) else null
+	if not cell is Dictionary:
+		return {"ok": false, "message": "目标格不在合并盘面：%s" % target}
+	var row: Dictionary = cell
+	var capacity := 0.0
+	var raw_capacity: Variant = row.get("port_capacity_t")
+	if raw_capacity != null:
+		capacity = float(raw_capacity)
+	if not bool(row.get("port_hex", false)) and capacity <= 0.0:
+		return {"ok": false, "message": "目标格没有印面港口：%s" % target}
+	var owner := MergedControl.control_of(game, target)
+	if owner != "contested" and owner == actor:
+		return {"ok": false, "message": "目标格港口属于本方，不得作为设施目标：%s" % target}
+	return null
 
 
 ## 合并台账 `game.dumps` 是本层唯一真相（#203 起由盘面标记装配、随存档走）；
@@ -437,15 +469,13 @@ static func _check(game: Dictionary, side: String, action: Dictionary) -> Dictio
 	return Result.success({})
 
 
-## 设施目标按类别先挡：`trainbusting` 是 §14.8 的空中任务（炮兵不得执行），`port` 缺印面港口字段。
-## 其它类别（含 `airbase`）交给 L1 判（`series:barrage-target`）。
+## 设施目标按类别先挡：`trainbusting` 是 §14.8 的空中任务（炮兵不得执行）。
+## 其它类别（`airbase`/`port`）交给 L1 判（`series:barrage-target`）；港口另经
+## `context.facilityTargetError` 回调确认印面港口与控制方（见 `_port_target_error`）。
 static func _target_kind_refusal(target_kind: String) -> Variant:
 	if AIR_MISSION_TARGETS.has(target_kind):
 		return Result.failure("link:barrage-air-mission",
 			"运输破坏（§14.8）是空中任务，炮兵不得执行：合并层暂未接空军任务子链")
-	if NO_DATA_TARGETS.has(target_kind):
-		return Result.failure("link:barrage-target",
-			"合并印面没有港口字段，港口目标无法判定：%s" % target_kind)
 	return null
 
 

@@ -1,4 +1,4 @@
-{"snapshot":{"id":"tfb","source":"OCS被遗忘的战役/地图判读/out","version":"v1.10-20261130","sha256":{"hexes":"a1862c199dc66f811679b628839dcc7ad4da7987c116a9f47b134821124d5ee6","edges":"dffed5ca6d5fd226ca47fc7b0a4cdc1c2a83e3ec81b73913be783738d26ab35f"},"hexCount":8928,"edgeCount":27347},
+{"snapshot":{"id":"tfb","source":"OCS被遗忘的战役/地图判读/out","version":"v1.11-20261230","sha256":{"hexes":"dd10846d937ce1cae1c6e6ecf3579e61ac82d2b1cbcd19599a381d3fe6dafa58","edges":"dffed5ca6d5fd226ca47fc7b0a4cdc1c2a83e3ec81b73913be783738d26ab35f"},"hexCount":8928,"edgeCount":27347},
 "hexes":[
 {"hex_id":"A1.0","panel":"A","col":1,"row":0,"center_px":[86.2,3914.4],"on_map":false,"state":"outside","seam_twin":"C1.34","terrains_present":["Open"],"terrain":"Open","movement_terrain":"Open","printed_facility":[]},
 {"hex_id":"A1.1","panel":"A","col":1,"row":1,"center_px":[86.2,3804.8],"on_map":false,"state":"outside","seam_twin":"C1.35","terrains_present":["Open"],"terrain":"Open","movement_terrain":"Open","printed_facility":[]},

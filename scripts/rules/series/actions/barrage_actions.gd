@@ -645,9 +645,13 @@ static func _facility_target_error(context: Dictionary, state: Dictionary, side:
 	return ""
 
 
+## 回调可以返回 null / false（放行）、字符串（拒绝理由）或 `{ok:false, message}` 字典（#211 港口判定）。
+## 这里先按类型分流：字典与 bool 直接比较会抛运行时错误，导致拒绝理由被吞成放行。
 static func _facility_refusal(value: Variant) -> String:
-	if value == null or value == false:
+	if value == null:
 		return ""
+	if value is bool:
+		return "" if not (value as bool) else "true"
 	if value is Dictionary:
 		return str((value as Dictionary).get("message", "")) if not bool((value as Dictionary).get("ok", false)) else ""
 	return str(value)

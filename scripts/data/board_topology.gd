@@ -58,7 +58,9 @@ static func load_snapshot(path: String, id: String) -> Dictionary:
 			neighbors[from].append(to)
 			neighbors[to].append(from)
 	return Result.success({"snapshot": snapshot, "hexes": hexes, "aliases": aliases,
-		"regions": regions, "edges": edges, "exterior": exterior, "neighbors": neighbors})
+		"regions": regions, "edges": edges, "exterior": exterior, "neighbors": neighbors,
+		"ferry_routes": data.get("ferry_routes", []) if data.get("ferry_routes") is Array else [],
+		"sea_marks": data.get("sea_marks", []) if data.get("sea_marks") is Array else []})
 
 
 static func to_world(board: Dictionary, work: String, printed_hex: String) -> String:

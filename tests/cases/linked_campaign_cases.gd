@@ -60,6 +60,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_barrage_cases(expect)
 	_merged_facility_cases(expect)
 	_merged_aircraft_barrage_cases(expect)
+	_merged_port_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -2929,8 +2930,8 @@ static func _merged_barrage_cases(expect: Callable) -> void:
 			str(spent.get("errorCode", "ok"))])
 	var facility := MergedMovement.apply_action(g, "soviet",
 		{"type": "barrage-preview", "unitIds": [battery], "target": target, "targetKind": "port"})
-	expect.call(not facility.ok and str(facility.get("errorCode", "")) == "link:barrage-target",
-		"合并炮击：港口目标按缺印面字段回绝（%s）" % str(facility.get("errorCode", "ok")))
+	expect.call(not facility.ok and str(facility.get("errorCode", "")) == "series:barrage-hex",
+		"合并炮击：港口目标同样受 §10.0e 每格每阶段一次限制（%s）" % str(facility.get("errorCode", "ok")))
 	var air_mission := MergedMovement.apply_action(g, "soviet",
 		{"type": "barrage-preview", "unitIds": [battery], "target": target, "targetKind": "trainbusting"})
 	expect.call(not air_mission.ok and str(air_mission.get("errorCode", "")) == "link:barrage-air-mission",
@@ -3202,8 +3203,8 @@ static func _distance(a: String, b: String) -> int:
 	return HexGrid.distance(a, b)
 
 
-## #208：§10.0c 设施轰炸。炮兵打**敌方空军基地**（10.0c 表降级，最低 Level-1），
-## 港口缺印面字段、运输破坏属 §14.8 空中任务（炮兵不得执行）——两者按拒绝码挡住。
+## #208：§10.0c 设施轰炸。炮兵打**敌方空军基地**（10.0c 表降级，最低 Level-1）；
+## 运输破坏属 §14.8 空中任务（炮兵不得执行）按拒绝码挡住；港口目标自 #211 起接入（见 `_merged_port_cases`）。
 static func _merged_facility_cases(expect: Callable) -> void:
 	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
 	expect.call(opened.ok, "设施轰炸：tfb-ttw/september 可开局")
@@ -3351,8 +3352,8 @@ static func _merged_facility_cases(expect: Callable) -> void:
 				"设施轰炸：己方空军基地不是目标（%s）" % str(friendly.get("errorCode", "ok")))
 	var port := MergedMovement.apply_action(g, "soviet",
 		{"type": "barrage-preview", "unitIds": [gun_id], "target": probe_hex, "targetKind": "port"})
-	expect.call(str(port.get("errorCode", "")) == "link:barrage-target",
-		"设施轰炸：港口按缺印面港口字段回绝（%s）" % str(port.get("errorCode", "ok")))
+	expect.call(str(port.get("errorCode", "")) == "series:barrage-hex",
+		"设施轰炸：港口目标同样受 §10.0e 每格每阶段一次限制（%s）" % str(port.get("errorCode", "ok")))
 	var trainbusting := MergedMovement.apply_action(g, "soviet",
 		{"type": "barrage-preview", "unitIds": [gun_id], "target": probe_hex,
 			"targetKind": "trainbusting"})
@@ -3589,6 +3590,277 @@ static func _merged_aircraft_barrage_cases(expect: Callable) -> void:
 		and str(dead_row.get("status", "")) == "dead" and not dead_row.has("printedSteps"),
 		"机场逐机损失：被摧毁飞机入死堆且只留印面字段（%d → %d / %s）" % [
 			dead_before2, fdead.size(), JSON.stringify(dead_row).substr(0, 160)])
+
+
+## §10.0c 港口目标（#211）：封版库自 2026-12-30 起带印面港口列（`port_hex`/`port_capacity_t`
+## 与 1941-42/1943-44 年代容量），炮兵可用 `targetKind="port"` 走设施表；
+## `1`/`2` 结果码的伤害由 L1 累计进 `state.portDamage`（上限 4 点），本层回灌 `game.portDamage`。
+## 港口格判定由 `merged_barrage.gd::_port_target_error` 给 L1 的 `facilityTargetError` 回调。
+static func _merged_port_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(opened.ok, "港口目标：ttw-crimea/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var board: Dictionary = g.get("board", {}) if g.get("board") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var sev: Dictionary = hexes.get("M80.4", {}) if hexes.get("M80.4") is Dictionary else {}
+	expect.call(int(sev.get("port_capacity_t", 0)) == 32 and float(sev.get("port_capacity_sp", 0.0)) == 8.0,
+		"港口目标：封版库带塞瓦斯托波尔港容量（%dT / %.1fSP）" % [
+			int(sev.get("port_capacity_t", 0)), float(sev.get("port_capacity_sp", 0.0))])
+	var era: Dictionary = sev.get("port_capacity_t_by_era", {}) if sev.get("port_capacity_t_by_era") is Dictionary else {}
+	expect.call(int(era.get("1943-44", 0)) == 8 and int(era.get("1941-42", 0)) == 32,
+		"港口目标：封版库带塞港分年代容量（1941-42 %dT / 1943-44 %dT）" % [
+			int(era.get("1941-42", 0)), int(era.get("1943-44", 0))])
+	var kherson: Dictionary = hexes.get("M76.34", {}) if hexes.get("M76.34") is Dictionary else {}
+	expect.call(str(kherson.get("ferry_pair", "")) == "M77.34" and int(kherson.get("port_capacity_t", 0)) == 12,
+		"港口目标：封版库带赫尔松港与渡轮成对（12T / pair=%s）" % str(kherson.get("ferry_pair", "")))
+	expect.call((board.get("ferry_routes", []) as Array).size() == 2,
+		"港口目标：封版库顶层带刻赤两条渡口航线（%d）" % (board.get("ferry_routes", []) as Array).size())
+	var mark_count := 0
+	var aep := 0
+	var nrp := 0
+	for raw_hex: Variant in hexes.keys():
+		var mark := str((hexes[raw_hex] as Dictionary).get("sea_mark", ""))
+		if mark == "":
+			continue
+		mark_count += 1
+		if mark == "AEP":
+			aep += 1
+		elif mark == "NRP":
+			nrp += 1
+	expect.call(mark_count == 5 and aep == 3 and nrp == 2,
+		"港口目标：封版库带场点标记 5 枚（AEP %d / NRP %d）" % [aep, nrp])
+	# 推进到苏军战斗阶段，找一门有射程的炮。
+	var guard := 0
+	while guard < 12 and not (str(g.cursor.get("phase", "")) == "combat" \
+			and MergedCampaign.phase_actor(g) == "soviet"):
+		var actor := MergedCampaign.phase_actor(g)
+		var advanced := MergedMovement.complete_phase(g, actor if actor != "" else "soviet")
+		if not advanced.ok:
+			break
+		guard += 1
+	expect.call(str(g.cursor.get("phase", "")) == "combat" and MergedCampaign.phase_actor(g) == "soviet",
+		"港口目标：推进到苏军战斗阶段（%s）" % str(g.cursor.get("phase", "")))
+	if str(g.cursor.get("phase", "")) != "combat":
+		return
+	var view := MergedMovement.state_view(g, "soviet")
+	var gun_id := ""
+	var gun_hex := ""
+	var gun_range := 0
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("combat", false)):
+			continue
+		var profile: Dictionary = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		if profile.get("barrage") == null or int(profile.get("range", 0)) <= 0:
+			continue
+		gun_id = str(raw_id)
+		gun_hex = str(unit.get("hex", ""))
+		gun_range = int(profile.get("range", 0))
+		break
+	expect.call(gun_id != "", "港口目标：找得到有射程的苏军炮兵（%s @ %s r%d）" % [gun_id, gun_hex, gun_range])
+	if gun_id == "":
+		return
+	# 优先打真实印面港口：射程内且控制方不是苏军的港格。
+	var real_port := ""
+	for raw_hex2: Variant in hexes.keys():
+		var hex2 := str(raw_hex2)
+		var row2: Dictionary = hexes[raw_hex2]
+		if not bool(row2.get("on_map", false)) or not bool(row2.get("port_hex", false)):
+			continue
+		var d2 := _distance(gun_hex, hex2)
+		if d2 < 1 or d2 > gun_range:
+			continue
+		if MergedControl.control_of(g, hex2) == "soviet":
+			continue
+		real_port = hex2
+		break
+	# 射程内没有真实港就地注入一格（只改内存盘面，board 不入档）。
+	var port_hex := real_port
+	if port_hex == "":
+		for raw_hex3: Variant in hexes.keys():
+			var hex3 := str(raw_hex3)
+			var row3: Dictionary = hexes[raw_hex3]
+			if not bool(row3.get("on_map", false)) or bool(row3.get("port_hex", false)):
+				continue
+			var d3 := _distance(gun_hex, hex3)
+			if d3 < 1 or d3 > gun_range:
+				continue
+			if MergedControl.control_of(g, hex3) == "soviet":
+				continue
+			row3["port_hex"] = true
+			row3["port_capacity_t"] = 4
+			row3["port_capacity_sp"] = 1.0
+			port_hex = hex3
+			break
+	expect.call(port_hex != "", "港口目标：射程内有可炮击的港格（真实港 %s / 注入 %s）" % [real_port, port_hex])
+	if port_hex == "":
+		return
+	var plan := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-preview", "unitIds": [gun_id], "target": port_hex, "targetKind": "port"})
+	expect.call(plan.ok and bool(plan.value.get("facility", false)) and int(plan.value.get("cost", 0)) > 0,
+		"港口目标：预览报出港口设施方案（%s / 费用 %d）" % [
+			str(plan.get("errorCode", "ok")), int(plan.value.get("cost", 0)) if plan.ok else -1])
+	if not plan.ok:
+		return
+	var fired := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [gun_id], "target": port_hex, "targetKind": "port"})
+	var report: Dictionary = fired.value.get("report", {}) \
+		if fired.ok and fired.value.get("report") is Dictionary else {}
+	var ledger: Dictionary = g.get("portDamage", {}) if g.get("portDamage") is Dictionary else {}
+	var damage := int(ledger.get(port_hex, 0))
+	expect.call(fired.ok and damage >= 1 and damage <= 4,
+		"港口目标：开火把结果码累计进 portDamage（%s → %d）" % [
+			str(fired.get("errorCode", "ok")), damage])
+	var reported: Variant = report.get("portDamage")
+	var note := "港口目标：报告里的 portDamage 与台账一致（%d）" % damage \
+		if reported != null else "港口目标：报告未给 portDamage"
+	expect.call(reported != null and int(reported) == damage, note)
+	# 伤害上限 4 点：另开一局把台账先置 4，再打同一格仍为 4（§10.0c 结果解释「最多 4 点」）。
+	var cap_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if cap_open.ok:
+		var cg: Dictionary = cap_open.value
+		var csteps := 0
+		while csteps < 12 and not (str(cg.cursor.get("phase", "")) == "combat" \
+				and MergedCampaign.phase_actor(cg) == "soviet"):
+			var cwho := MergedCampaign.phase_actor(cg)
+			var cadv := MergedMovement.complete_phase(cg, cwho if cwho != "" else "soviet")
+			if not cadv.ok:
+				break
+			csteps += 1
+		var cboard: Dictionary = cg.get("board", {}) if cg.get("board") is Dictionary else {}
+		var chexes: Dictionary = cboard.get("hexes", {}) if cboard.get("hexes") is Dictionary else {}
+		var cview := MergedMovement.state_view(cg, "soviet")
+		var cgun := ""
+		var cgun_hex := ""
+		var crange := 0
+		for raw_cid: Variant in (cview.units as Dictionary).keys():
+			var cu: Dictionary = (cview.units as Dictionary)[raw_cid]
+			if str(cu.get("side", "")) != "soviet" or str(cu.get("hex", "")) == "" \
+					or not bool(cu.get("combat", false)):
+				continue
+			var cp: Dictionary = cu.get("stats", {}) if cu.get("stats") is Dictionary else {}
+			if cp.get("barrage") == null or int(cp.get("range", 0)) <= 0:
+				continue
+			cgun = str(raw_cid)
+			cgun_hex = str(cu.get("hex", ""))
+			crange = int(cp.get("range", 0))
+			break
+		var cap_hex := ""
+		if cgun != "":
+			for raw_ch: Variant in chexes.keys():
+				var ch := str(raw_ch)
+				var crow: Dictionary = chexes[raw_ch]
+				if not bool(crow.get("on_map", false)):
+					continue
+				var cd := _distance(cgun_hex, ch)
+				if cd < 1 or cd > crange or MergedControl.control_of(cg, ch) == "soviet":
+					continue
+				crow["port_hex"] = true
+				crow["port_capacity_t"] = 8
+				crow["port_capacity_sp"] = 2.0
+				cap_hex = ch
+				break
+		if cgun != "" and cap_hex != "":
+			cg["portDamage"] = {cap_hex: 4}
+			var capped := MergedMovement.apply_action(cg, "soviet",
+				{"type": "barrage-fire", "unitIds": [cgun], "target": cap_hex, "targetKind": "port"})
+			var creport: Dictionary = capped.value.get("report", {}) \
+				if capped.ok and capped.value.get("report") is Dictionary else {}
+			expect.call(capped.ok and int((cg.get("portDamage", {}) as Dictionary).get(cap_hex, 0)) == 4,
+				"港口目标：伤害封顶 4 点（%s → %d）" % [
+					str(capped.get("errorCode", "ok")),
+					int((cg.get("portDamage", {}) as Dictionary).get(cap_hex, 0))])
+			expect.call(creport.get("portDamage") != null and int(creport.get("portDamage", -1)) == 4,
+				"港口目标：封顶时报告也报 4（%d）" % int(creport.get("portDamage", -1)))
+	# 己方港口不是设施目标：`hexControl` 记本方即拒。
+	var own_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if own_open.ok:
+		var og: Dictionary = own_open.value
+		var osteps := 0
+		while osteps < 12 and not (str(og.cursor.get("phase", "")) == "combat" \
+				and MergedCampaign.phase_actor(og) == "soviet"):
+			var owho := MergedCampaign.phase_actor(og)
+			var oadv := MergedMovement.complete_phase(og, owho if owho != "" else "soviet")
+			if not oadv.ok:
+				break
+			osteps += 1
+		var oboard: Dictionary = og.get("board", {}) if og.get("board") is Dictionary else {}
+		var ohexes: Dictionary = oboard.get("hexes", {}) if oboard.get("hexes") is Dictionary else {}
+		var oview := MergedMovement.state_view(og, "soviet")
+		var ogun := ""
+		var ogun_hex := ""
+		var orange := 0
+		for raw_oid: Variant in (oview.units as Dictionary).keys():
+			var ou: Dictionary = (oview.units as Dictionary)[raw_oid]
+			if str(ou.get("side", "")) != "soviet" or str(ou.get("hex", "")) == "" \
+					or not bool(ou.get("combat", false)):
+				continue
+			var op: Dictionary = ou.get("stats", {}) if ou.get("stats") is Dictionary else {}
+			if op.get("barrage") == null or int(op.get("range", 0)) <= 0:
+				continue
+			ogun = str(raw_oid)
+			ogun_hex = str(ou.get("hex", ""))
+			orange = int(op.get("range", 0))
+			break
+		# 本局未开火，同一门炮可以连续预览：先验「无印面港口的格」被回绝，再验「本方港口」被回绝。
+		var empty_hex := ""
+		if ogun != "":
+			for raw_eh: Variant in ohexes.keys():
+				var eh := str(raw_eh)
+				var erow: Dictionary = ohexes[raw_eh]
+				if not bool(erow.get("on_map", false)) or bool(erow.get("port_hex", false)):
+					continue
+				var ed := _distance(ogun_hex, eh)
+				if ed < 1 or ed > orange:
+					continue
+				if MergedControl.control_of(og, eh) == "soviet":
+					continue
+				empty_hex = eh
+				break
+		if ogun != "" and empty_hex != "":
+			var no_port := MergedMovement.apply_action(og, "soviet",
+				{"type": "barrage-preview", "unitIds": [ogun], "target": empty_hex, "targetKind": "port"})
+			expect.call(str(no_port.get("errorCode", "")) == "series:barrage-target",
+				"港口目标：无印面港口的格被回绝（%s @ %s）" % [
+					str(no_port.get("errorCode", "ok")), empty_hex])
+		var own_hex := ""
+		if ogun != "":
+			for raw_oh: Variant in ohexes.keys():
+				var oh := str(raw_oh)
+				var orow: Dictionary = ohexes[raw_oh]
+				if not bool(orow.get("on_map", false)) or bool(orow.get("port_hex", false)):
+					continue
+				var od := _distance(ogun_hex, oh)
+				if od < 1 or od > orange:
+					continue
+				orow["port_hex"] = true
+				orow["port_capacity_t"] = 4
+				orow["port_capacity_sp"] = 1.0
+				own_hex = oh
+				break
+		if ogun != "" and own_hex != "":
+			var control: Dictionary = og.get("hexControl", {}) if og.get("hexControl") is Dictionary else {}
+			control[own_hex] = "soviet"
+			og["hexControl"] = control
+			var friendly := MergedMovement.apply_action(og, "soviet",
+				{"type": "barrage-preview", "unitIds": [ogun], "target": own_hex, "targetKind": "port"})
+			expect.call(str(friendly.get("errorCode", "")) == "series:barrage-target" \
+				and str(friendly.get("errorMessage", "")).contains("本方"),
+				"港口目标：本方控制港口不是设施目标（%s @ %s / %s）" % [
+					str(friendly.get("errorCode", "ok")), own_hex,
+					str(friendly.get("errorMessage", ""))])
+	# 存档往返：`portDamage` 随档走。
+	var text := MergedSave.to_text(g)
+	var base_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if base_open.ok:
+		var restored := MergedSave.from_text(text, base_open.value)
+		var saved: Dictionary = restored.value.get("portDamage", {}) \
+			if restored.ok and restored.value.get("portDamage") is Dictionary else {}
+		expect.call(restored.ok and int(saved.get(port_hex, 0)) == damage,
+			"港口目标：存档往返保留 portDamage（%d）" % int(saved.get(port_hex, 0)))
 
 
 static func _merged_formation_fuel_cases(expect: Callable) -> void:
