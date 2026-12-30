@@ -481,7 +481,8 @@
   "pano_sync_202611301009": {
    "from": "v1.8-20261130",
    "cells_changed": 2
-  }
+  },
+  "pano_portferry_sync_202612301600": "2026-12-30 同步源库格内要素：港口/渡轮/海标字段与 ferry_routes 由全景库 e31 回灌后的单库 out 补齐；仓库侧既有字段（含 coastal_land_terrain）保持不变，未改任何格的地形"
  },
  "items": [
   {
@@ -543480,7 +543481,13 @@
    },
    "city_group": "Odessa",
    "city_group_size": 3,
-   "city_group_basis": "same_city_name_20261115|同名多格视为同一城市（接缝重复格不计数）"
+   "city_group_basis": "same_city_name_20261115|同名多格视为同一城市（接缝重复格不计数）",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 10.0,
+   "port_capacity_t": 40,
+   "port_hex": true,
+   "port_pano": "M55.36",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "C55.06",
@@ -605969,7 +605976,18 @@
    "supply_source": null,
    "entry_letter": null,
    "printed_facility": [],
-   "city_name_basis": "printed_name_read|图面印刷地名 1:1 裁块读得"
+   "city_name_basis": "printed_name_read|图面印刷地名 1:1 裁块读得",
+   "ferry_basis": "全景 ferry_hex M76.34 ↔ M77.34（TTW 1.4d 赫尔松两格成对）",
+   "ferry_hex": true,
+   "ferry_pair": "D15.03",
+   "ferry_pano": "M76.34",
+   "ferry_status": "pano_sync_portferry_202612301518",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 3.0,
+   "port_capacity_t": 12,
+   "port_hex": true,
+   "port_pano": "M76.34",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "D14.04",
@@ -609041,7 +609059,12 @@
      "city_hex": true,
      "city_name": "Tsyurupinsk"
     }
-   }
+   },
+   "ferry_basis": "全景 ferry_hex M77.34 ↔ M76.34（TTW 1.4d 赫尔松两格成对）",
+   "ferry_hex": true,
+   "ferry_pair": "D14.03",
+   "ferry_pano": "M77.34",
+   "ferry_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "D15.04",

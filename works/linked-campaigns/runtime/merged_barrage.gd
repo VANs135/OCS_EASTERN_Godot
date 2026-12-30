@@ -39,6 +39,8 @@ const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_cam
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
+const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
+const Ports := preload("res://scripts/rules/series/naval/ports.gd")
 
 const LEDGER_KEY := "barrageLedger"
 const BARRAGE_ACTIONS := ["barrage-preview", "barrage-fire"]
@@ -274,6 +276,7 @@ static func context(game: Dictionary, view: Dictionary, side: String) -> Diction
 ## §10.0c 港口目标：目标格须有印面港口（`port_hex` 或 `port_capacity_t > 0`），且控制方不是本方。
 ## 控制方沿用 `merged_control.gd` 口径（`hexControl` → 在场地面单位 → 初设归轴心），
 ## `contested` 放行——双方同在的港格仍属可炮击设施。只读 `game`，绝不改判面数据。
+## §18.4f：LST 港口不可被轰炸（盘面暂无 `lstPort` 数据，判据先接在链上）。
 static func _port_target_error(game: Dictionary, target_kind: String, target: String,
 		actor: String) -> Variant:
 	if target_kind != TARGET_PORT:
@@ -283,14 +286,13 @@ static func _port_target_error(game: Dictionary, target_kind: String, target: St
 	var cell: Variant = hexes.get(target) if hexes.has(target) else null
 	if not cell is Dictionary:
 		return {"ok": false, "message": "目标格不在合并盘面：%s" % target}
-	var row: Dictionary = cell
-	var capacity := 0.0
-	var raw_capacity: Variant = row.get("port_capacity_t")
-	if raw_capacity != null:
-		capacity = float(raw_capacity)
-	if not bool(row.get("port_hex", false)) and capacity <= 0.0:
+	# 港口装配一次算完（含控制方），别再单独 `control_of` 走第二遍全单位普查。
+	var port := MergedPorts.port_input(game, target)
+	if port.is_empty():
 		return {"ok": false, "message": "目标格没有印面港口：%s" % target}
-	var owner := MergedControl.control_of(game, target)
+	if not Ports.port_is_bombardable(port):
+		return {"ok": false, "message": "LST 港口不可被轰炸（§18.4f）：%s" % target}
+	var owner := str(port.get("control", ""))
 	if owner != "contested" and owner == actor:
 		return {"ok": false, "message": "目标格港口属于本方，不得作为设施目标：%s" % target}
 	return null
@@ -360,7 +362,7 @@ static func fire(game: Dictionary, view: Dictionary, side: String, action: Dicti
 		report["allocationNote"] = "目标方未开选损窗，本批按 L1 轮流扣步"
 	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
 	var history: Array = ledger.get("history", []) if ledger.get("history") is Array else []
-	history.append({"turn": int(game.get("turn", 1)), "side": side, "target": target,
+	var entry := {"turn": int(game.get("turn", 1)), "side": side, "target": target,
 		"batteries": ids.duplicate(), "code": str(report.get("code", "")),
 		"dice": (report.get("dice", []) as Array).duplicate(), "column": int(report.get("column", 0)),
 		"strength": float(report.get("strength", 0.0)), "cost": int(report.get("cost", 0)),
@@ -368,7 +370,18 @@ static func fire(game: Dictionary, view: Dictionary, side: String, action: Dicti
 		"stepLosses": int(report.get("stepLosses", 0)),
 		"payment": (report.get("payment", {}) as Dictionary).duplicate(true) \
 			if report.get("payment") is Dictionary else {},
-		"destroyed": (report.get("destroyed", []) as Array).duplicate()})
+		"destroyed": (report.get("destroyed", []) as Array).duplicate()}
+	# §19.0a：港口挨打后当场记下命中与折档容量（`game.portDamage` 已在 `_write_back` 落盘），
+	# 台账与报告一致；容量消费者（海运/装卸/补给源）尚未接，先让台账可查。
+	var port_after := MergedPorts.port_row(game, target)
+	if not port_after.is_empty():
+		entry["portHits"] = int(port_after.get("hits", 0))
+		entry["portCapacityT"] = float(port_after.get("capacityT", 0.0))
+		entry["portCapacitySp"] = float(port_after.get("capacitySp", 0.0))
+		report["portHits"] = int(port_after.get("hits", 0))
+		report["portCapacityT"] = float(port_after.get("capacityT", 0.0))
+		report["portCapacitySp"] = float(port_after.get("capacitySp", 0.0))
+	history.append(entry)
 	ledger["history"] = history
 	game[LEDGER_KEY] = ledger
 	return Result.success({"target": target, "report": report})

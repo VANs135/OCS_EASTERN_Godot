@@ -1523,7 +1523,8 @@
   "pano_sync_202611301009": {
    "from": "v1.8-20261130",
    "cells_changed": 2
-  }
+  },
+  "pano_portferry_sync_202612301600": "2026-12-30 同步源库格内要素：港口/渡轮/海标字段与 ferry_routes 由全景库 e31 回灌后的单库 out 补齐；仓库侧既有字段（含 coastal_land_terrain）保持不变，未改任何格的地形"
  },
  "items": [
   {
@@ -1756,7 +1757,13 @@
    "city_level_status": null,
    "settle_candidate": null,
    "blocked_kind": "sea_box",
-   "foreign_label": "swamp"
+   "foreign_label": "swamp",
+   "sea_mark": "AEP",
+   "sea_mark_basis": "用户 2026-12-30 裁定：按印面菱形标记入库（AEP 1.03 / Constanta Box）",
+   "sea_mark_box": "Constanta",
+   "sea_mark_mileage": 85,
+   "sea_mark_rule": "Crimea 1.3b 空军入场点（Constanta Box）；箱面印『85 hexes from the AEP in F1.03』",
+   "sea_mark_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "1.04",
@@ -3024,7 +3031,13 @@
    "city_level_status": null,
    "settle_candidate": null,
    "blocked_kind": "sea_box",
-   "foreign_label": "hills"
+   "foreign_label": "hills",
+   "sea_mark": "AEP",
+   "sea_mark_basis": "用户 2026-12-30 裁定：按印面菱形标记入库（AEP 1.25 / Odessa Box）",
+   "sea_mark_box": "Odessa",
+   "sea_mark_mileage": 16,
+   "sea_mark_rule": "Crimea 1.3b 空军入场点（Odessa Box）；箱面印『16 hexes from the AEP in F1.25』",
+   "sea_mark_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "1.26",
@@ -3204,7 +3217,13 @@
     "city_level": "Minor City",
     "city_name": "Zheleznyy",
     "stamp": "202611181157"
-   }
+   },
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M71.28",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "1.29",
@@ -13762,7 +13781,18 @@
    "blocked_kind": null,
    "foreign_label": "open",
    "city_name": "Kherson",
-   "city_name_source": "ocr_c27"
+   "city_name_source": "ocr_c27",
+   "ferry_basis": "全景 ferry_hex M76.34 ↔ M77.34（TTW 1.4d 赫尔松两格成对）",
+   "ferry_hex": true,
+   "ferry_pair": "7.34",
+   "ferry_pano": "M76.34",
+   "ferry_status": "pano_sync_portferry_202612301518",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 3.0,
+   "port_capacity_t": 12,
+   "port_hex": true,
+   "port_pano": "M76.34",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "7.00",
@@ -15809,7 +15839,12 @@
      "city_hex": true,
      "city_name": "Tsyurupinsk"
     }
-   }
+   },
+   "ferry_basis": "全景 ferry_hex M77.34 ↔ M76.34（TTW 1.4d 赫尔松两格成对）",
+   "ferry_hex": true,
+   "ferry_pair": "6.34",
+   "ferry_pano": "M77.34",
+   "ferry_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "8.00",
@@ -20249,7 +20284,21 @@
      "city_hex": true,
      "city_name": "Sevastopol"
     }
-   }
+   },
+   "port_basis": "印面 Sevastopol F10.04 港表 8SP 轨（3 命中 4、4 命中 2）+ 「always 4 [hits] in 1943-44」",
+   "port_capacity_sp": 8.0,
+   "port_capacity_sp_by_era": {
+    "1941-42": 8.0,
+    "1943-44": 2.0
+   },
+   "port_capacity_t": 32,
+   "port_capacity_t_by_era": {
+    "1941-42": 32,
+    "1943-44": 8
+   },
+   "port_hex": true,
+   "port_pano": "M80.4",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "10.05",
@@ -20771,7 +20820,13 @@
     "city_name": null,
     "stamp": "202611181132"
    },
-   "city_name_source": "ocr_c37_dist96"
+   "city_name_source": "ocr_c37_dist96",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M80.13",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "10.14",
@@ -25711,7 +25766,13 @@
     "city_level": "Minor City",
     "city_name": "Khorly",
     "stamp": "202611181241"
-   }
+   },
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M82.25",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "12.26",
@@ -34840,7 +34901,13 @@
     "city_name": null,
     "stamp": "202611181132"
    },
-   "city_name_source": "ocr_c39_dist93"
+   "city_name_source": "ocr_c39_dist93",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M87.2",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "17.03",
@@ -36817,7 +36884,13 @@
    "city_level_status": null,
    "settle_candidate": null,
    "blocked_kind": "sea",
-   "foreign_label": "water"
+   "foreign_label": "water",
+   "sea_mark": "NRP",
+   "sea_mark_basis": "用户 2026-12-30 裁定：按印面菱形标记入库（NRP 18.00，亚尔塔以南一格海面）",
+   "sea_mark_box": "Novorossiysk",
+   "sea_mark_mileage": null,
+   "sea_mark_rule": "Crimea 3.5d 舰船入场点（Naval Release Point＝舰船的 AEP；仅苏方、接 Novorossiysk 箱；进出不耗 MP、同阶段只能单向、两 NRP 不得直接互转）",
+   "sea_mark_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "18.01",
@@ -43522,7 +43595,21 @@
      "city_hex": true,
      "city_name": "Alushta"
     }
-   }
+   },
+   "port_basis": "印面 Alushta F21.05「Port Cap: 1941-42: 1T / 1943-44: 1」",
+   "port_capacity_sp": 1.0,
+   "port_capacity_sp_by_era": {
+    "1941-42": 0.25,
+    "1943-44": 1.0
+   },
+   "port_capacity_t": 4,
+   "port_capacity_t_by_era": {
+    "1941-42": 1,
+    "1943-44": 4
+   },
+   "port_hex": true,
+   "port_pano": "M91.5",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "21.06",
@@ -58791,7 +58878,21 @@
      "city_hex": true,
      "city_name": "Sudak"
     }
-   }
+   },
+   "port_basis": "印面 Sudak F28.06「Port Cap: 1941-42: 1T / 1943-44: 1」",
+   "port_capacity_sp": 1.0,
+   "port_capacity_sp_by_era": {
+    "1941-42": 0.25,
+    "1943-44": 1.0
+   },
+   "port_capacity_t": 4,
+   "port_capacity_t_by_era": {
+    "1941-42": 1,
+    "1943-44": 4
+   },
+   "port_hex": true,
+   "port_pano": "M98.6",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "28.07",
@@ -69714,7 +69815,13 @@
      "city_hex": true,
      "city_name": "Feodosiya"
     }
-   }
+   },
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M103.8",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "33.09",
@@ -92117,7 +92224,13 @@
     "city_name": null,
     "stamp": "202611181157"
    },
-   "city_name_source": "ocr_c37_dist126"
+   "city_name_source": "ocr_c37_dist126",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 0.5,
+   "port_capacity_t": 2,
+   "port_hex": true,
+   "port_pano": "M114.9",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "44.10",
@@ -94204,7 +94317,13 @@
    "blocked_kind": null,
    "foreign_label": "urban",
    "city_name": "Kerch",
-   "city_name_source": "ocr_c27"
+   "city_name_source": "ocr_c27",
+   "port_basis": "印面 Kerch F45.10「Port Cap: 2」裸数字=2SP=8T（user 补丁写成 2T，与 F44.09 的「2T」混淆）",
+   "port_capacity_sp": 2.0,
+   "port_capacity_t": 8,
+   "port_hex": true,
+   "port_pano": "M115.10",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "45.11",
@@ -96228,7 +96347,13 @@
     "stamp": "202611181157"
    },
    "terrain_prev_by_settle_fix": "Kerch Strait",
-   "city_name_source": "ocr_c37_dist108"
+   "city_name_source": "ocr_c37_dist108",
+   "port_basis": "印面 Kolonka F46.10「Port Cap: 1T」=1T（user 补丁写成 8T，与 F45.10 的 2SP 混淆）",
+   "port_capacity_sp": 0.25,
+   "port_capacity_t": 1,
+   "port_hex": true,
+   "port_pano": "M116.10",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "46.11",
@@ -97729,7 +97854,13 @@
    "city_level_status": null,
    "settle_candidate": null,
    "blocked_kind": "sea",
-   "foreign_label": "swamp"
+   "foreign_label": "swamp",
+   "sea_mark": "NRP",
+   "sea_mark_basis": "用户 2026-12-30 裁定：按印面菱形标记入库（NRP 47.01，塔曼外海）",
+   "sea_mark_box": "Novorossiysk",
+   "sea_mark_mileage": null,
+   "sea_mark_rule": "Crimea 3.5d 舰船入场点；1.9h 德鱼雷机可对该 NRP 做拦截，该格有拦截标记时苏 Sea Cap 减半",
+   "sea_mark_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "47.02",
@@ -100182,7 +100313,13 @@
     "city_name": null,
     "stamp": "202611181157"
    },
-   "city_name_source": "ocr_c37_dist81"
+   "city_name_source": "ocr_c37_dist81",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M118.8",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "48.09",
@@ -109530,7 +109667,13 @@
     "city_level": "Minor City",
     "city_name": "Osypenko",
     "stamp": "202611181157"
-   }
+   },
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M122.29",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "52.30",
@@ -111906,7 +112049,13 @@
    "city_level_status": null,
    "settle_candidate": null,
    "blocked_kind": "sea",
-   "foreign_label": "water"
+   "foreign_label": "water",
+   "sea_mark": "AEP",
+   "sea_mark_basis": "用户 2026-12-30 裁定：按印面菱形标记入库（AEP 54.00 / Novorossiysk Box）",
+   "sea_mark_box": "Novorossiysk",
+   "sea_mark_mileage": 6,
+   "sea_mark_rule": "Crimea 1.3b/1.3c 空军入场点（Novorossiysk Box，箱本身 Port Cap 3）；箱面印『6 hexes from the AEP in F54.00』",
+   "sea_mark_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "54.01",
@@ -114110,7 +114259,21 @@
     "Hills",
     "Village"
    ],
-   "terrain_prev_by_mtn": "Mountain"
+   "terrain_prev_by_mtn": "Mountain",
+   "port_basis": "印面 Anapa F55.03「Port Cap: 1941-42: 2T / 1943-44: 2」",
+   "port_capacity_sp": 2.0,
+   "port_capacity_sp_by_era": {
+    "1941-42": 0.5,
+    "1943-44": 2.0
+   },
+   "port_capacity_t": 8,
+   "port_capacity_t_by_era": {
+    "1941-42": 2,
+    "1943-44": 8
+   },
+   "port_hex": true,
+   "port_pano": "M125.3",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "55.04",
@@ -114468,7 +114631,13 @@
     "city_level": "Village",
     "city_name": "Vyshestebliyevskaya",
     "stamp": "202611181241"
-   }
+   },
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 1.0,
+   "port_capacity_t": 4,
+   "port_hex": true,
+   "port_pano": "M125.9",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "55.10",
@@ -128203,7 +128372,13 @@
     "city_name": null,
     "stamp": "202611181157"
    },
-   "city_name_source": "manual_evidence_61.34"
+   "city_name_source": "manual_evidence_61.34",
+   "port_basis": "用户编辑器补丁 202612300617",
+   "port_capacity_sp": 2.0,
+   "port_capacity_t": 8,
+   "port_hex": true,
+   "port_pano": "M131.34",
+   "port_status": "pano_sync_portferry_202612301518"
   },
   {
    "hex_id": "62.00",
@@ -137548,6 +137723,45 @@
    "settle_candidate": null,
    "blocked_kind": null,
    "foreign_label": null
+  }
+ ],
+ "ferry_routes": [
+  {
+   "route_id": "FR-48.08-45.10",
+   "kind": "permanent_ferry",
+   "rule": "Crimea 1.4a 永久刻赤渡口（Taman F48.08 ↔ Kerch F45.10 / Kamysh Burun F44.09）",
+   "from": "48.08",
+   "to": "45.10",
+   "via": [
+    "47.09",
+    "46.09"
+   ],
+   "units_per_turn": 2,
+   "phase": "movement",
+   "counts_port_cap": false,
+   "bidirectional": true,
+   "status": "pano_sync_portferry_202612301518",
+   "basis": "克里米亚 1.4a：Taman F48.08 ↔ Kerch F45.10；via 取印面渡轮虚线经过的中间格 47.09/46.09（=全景 M117.9/M116.9），与引擎 works/crimea/rules/kerch.gd::ROUTE_HEXES 一致；由全景库回灌（e31 202612301518）",
+   "pano_route_id": "FR-M118.8-M115.10"
+  },
+  {
+   "route_id": "FR-48.08-44.09",
+   "kind": "permanent_ferry",
+   "rule": "Crimea 1.4a 永久刻赤渡口（Taman F48.08 ↔ Kerch F45.10 / Kamysh Burun F44.09）",
+   "from": "48.08",
+   "to": "44.09",
+   "via": [
+    "47.09",
+    "46.08",
+    "45.09"
+   ],
+   "units_per_turn": 2,
+   "phase": "movement",
+   "counts_port_cap": false,
+   "bidirectional": true,
+   "status": "pano_sync_portferry_202612301518",
+   "basis": "克里米亚 1.4a：Taman F48.08 ↔ Kamysh Burun F44.09；via 取印面渡轮虚线经过的中间格 47.09/46.08/45.09（=全景 M117.9/M116.8/M115.9），与引擎 kerch.gd::ROUTE_HEXES 一致（直线会擦过 46.09 的角，但印面航线不经过该格）；由全景库回灌（e31 202612301518）",
+   "pano_route_id": "FR-M118.8-M114.9"
   }
  ]
 }

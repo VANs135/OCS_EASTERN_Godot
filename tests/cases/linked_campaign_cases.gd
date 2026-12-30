@@ -24,6 +24,7 @@ const TtwTerrainCost := preload("res://works/third-winter/rules/terrain_cost.gd"
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
+const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
@@ -3631,6 +3632,11 @@ static func _merged_port_cases(expect: Callable) -> void:
 			nrp += 1
 	expect.call(mark_count == 5 and aep == 3 and nrp == 2,
 		"港口目标：封版库带场点标记 5 枚（AEP %d / NRP %d）" % [aep, nrp])
+	var port_cells := 0
+	for raw_ph: Variant in hexes.keys():
+		if bool((hexes[raw_ph] as Dictionary).get("port_hex", false)):
+			port_cells += 1
+	expect.call(port_cells == 18, "港口目标：封版库带 18 个印面港口格（实测 %d）" % port_cells)
 	# 推进到苏军战斗阶段，找一门有射程的炮。
 	var guard := 0
 	while guard < 12 and not (str(g.cursor.get("phase", "")) == "combat" \
@@ -3718,6 +3724,72 @@ static func _merged_port_cases(expect: Callable) -> void:
 	var note := "港口目标：报告里的 portDamage 与台账一致（%d）" % damage \
 		if reported != null else "港口目标：报告未给 portDamage"
 	expect.call(reported != null and int(reported) == damage, note)
+	# §19.0a：容量随命中折档（1 点 80% / 2 点 60% / 3 点 40% / 4 点 20%，取整到最近 T）。
+	expect.call(MergedPorts.era_key("1944-02-01") == "1943-44" \
+		and MergedPorts.era_key("1942-09-01") == "1941-42" and MergedPorts.era_key("") == "",
+		"港口容量：年代档按作战日期切（%s / %s / 空日期 %s）" % [
+			MergedPorts.era_key("1944-02-01"), MergedPorts.era_key("1942-09-01"),
+			MergedPorts.era_key("")])
+	var sev_row := MergedPorts.port_row(g, "M80.4")
+	expect.call(int(sev_row.get("printedT", 0)) == 8 and int(sev_row.get("hits", 0)) == 0 \
+		and is_equal_approx(float(sev_row.get("capacityT", 0.0)), 8.0),
+		"港口容量：塞港 1943-44 印值 8T、未损 8T（%s / %s）" % [
+			str(sev_row.get("printedT", "-")), str(sev_row.get("capacityT", "-"))])
+	# 逐档摆命中读容量（只读 game，不改盘面）；印值 2SP 的 80/60/40/20% = 6.4/4.8/3.2/1.6 → 6/5/3/2T
+	var saved_damage: Dictionary = (g.get("portDamage", {}) as Dictionary).duplicate(true) \
+		if g.get("portDamage") is Dictionary else {}
+	var ladder := [{"hits": 0, "t": 8.0}, {"hits": 1, "t": 6.0}, {"hits": 2, "t": 5.0},
+		{"hits": 3, "t": 3.0}, {"hits": 4, "t": 2.0}]
+	for step: Dictionary in ladder:
+		var ledge: Dictionary = (g.get("portDamage", {}) as Dictionary).duplicate(true) \
+			if g.get("portDamage") is Dictionary else {}
+		ledge["M80.4"] = int(step.get("hits", 0))
+		g["portDamage"] = ledge
+		var got_t := MergedPorts.capacity_t(g, "M80.4")
+		expect.call(is_equal_approx(got_t, float(step.get("t", 0.0))),
+			"港口容量：塞港 %d 点伤害 → %sT（实测 %sT）" % [
+				int(step.get("hits", 0)), str(step.get("t", 0.0)), str(got_t)])
+	# 印面有专属伤害轨的港口按轨道值（塞港印面「3 命中 4、4 命中 2」，盘面尚未带轨道列 → 内存注入验通道）
+	var sev_cell: Dictionary = hexes.get("M80.4", {}) if hexes.get("M80.4") is Dictionary else {}
+	var track_backup: Variant = sev_cell.get("port_damage_track")
+	sev_cell["port_damage_track"] = [8.0, 7.0, 6.0, 4.0, 2.0]
+	var track_ledge: Dictionary = (g.get("portDamage", {}) as Dictionary).duplicate(true) \
+		if g.get("portDamage") is Dictionary else {}
+	track_ledge["M80.4"] = 3
+	g["portDamage"] = track_ledge
+	var track_t := MergedPorts.capacity_t(g, "M80.4")
+	expect.call(is_equal_approx(track_t, 4.0),
+		"港口容量：有专属伤害轨按轨道值（3 点 → 4T，实测 %sT）" % str(track_t))
+	if track_backup == null:
+		sev_cell.erase("port_damage_track")
+	else:
+		sev_cell["port_damage_track"] = track_backup
+	g["portDamage"] = saved_damage
+	# 开火报告与台账带折档后容量
+	var cap_in_report: Variant = report.get("portCapacityT")
+	var hits_in_report: Variant = report.get("portHits")
+	expect.call(cap_in_report != null and hits_in_report != null \
+		and is_equal_approx(float(cap_in_report), MergedPorts.capacity_t(g, port_hex)) \
+		and int(hits_in_report) == damage,
+		"港口容量：开火报告带命中与折档容量（%sT / %d）" % [
+			str(cap_in_report), int(hits_in_report) if hits_in_report != null else -1])
+	var last_history: Dictionary = {}
+	var hist: Array = (g.get("barrageLedger", {}) as Dictionary).get("history", []) \
+		if g.get("barrageLedger") is Dictionary else []
+	if not hist.is_empty() and hist[hist.size() - 1] is Dictionary:
+		last_history = hist[hist.size() - 1]
+	expect.call(last_history.get("portCapacityT") != null \
+		and is_equal_approx(float(last_history.get("portCapacityT", -1)), MergedPorts.capacity_t(g, port_hex)),
+		"港口容量：炮击台账末条记同口径容量（%s）" % str(last_history.get("portCapacityT", "-")))
+	# 视图台账：港口行供投影/海运共读
+	var view_ports: Array = MergedMovement.state_view(g, "soviet").get("ports", [])
+	var saw_sevastopol := false
+	for row: Variant in view_ports:
+		if row is Dictionary and str((row as Dictionary).get("hex", "")) == "M80.4":
+			saw_sevastopol = true
+			break
+	expect.call(view_ports.size() >= 18 and saw_sevastopol,
+		"港口容量：视图导出港口台账且含塞港（%d 行）" % view_ports.size())
 	# 伤害上限 4 点：另开一局把台账先置 4，再打同一格仍为 4（§10.0c 结果解释「最多 4 点」）。
 	var cap_open := Setup.open_merged("ttw-crimea", "september", 4321)
 	if cap_open.ok:
@@ -3861,6 +3933,321 @@ static func _merged_port_cases(expect: Callable) -> void:
 			if restored.ok and restored.value.get("portDamage") is Dictionary else {}
 		expect.call(restored.ok and int(saved.get(port_hex, 0)) == damage,
 			"港口目标：存档往返保留 portDamage（%d）" % int(saved.get(port_hex, 0)))
+	_port_work_cases(expect)
+
+
+## §19.0c 降容 / §19.0d 修理（#214）：合并层只装配与回灌，判据全在 L1 `naval_actions.gd::plan_port_work`。
+static func _port_work_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(opened.ok, "港口作业：ttw-crimea/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var steps := 0
+	while steps < 12 and not (str(g.cursor.get("phase", "")) == "movement" \
+			and MergedCampaign.phase_actor(g) == "axis"):
+		var who := MergedCampaign.phase_actor(g)
+		var advanced := MergedMovement.complete_phase(g, who if who != "" else "axis")
+		if not advanced.ok:
+			break
+		steps += 1
+	expect.call(str(g.cursor.get("phase", "")) == "movement" and MergedCampaign.phase_actor(g) == "axis",
+		"港口作业：推进到轴心方移动阶段（%s / %s）" % [
+			str(g.cursor.get("phase", "")), MergedCampaign.phase_actor(g)])
+	if str(g.cursor.get("phase", "")) != "movement":
+		return
+	var view := MergedMovement.state_view(g, "axis")
+	var defs: Dictionary = g.get("openingUnitDefinitions", {}) if g.get("openingUnitDefinitions") is Dictionary else {}
+	var engineer_id := ""
+	var engineer_hex := ""
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != "axis" or str(unit.get("status", "")) != "on-map":
+			continue
+		var definition: Variant = defs.get(str(unit.get("definitionId", "")))
+		if not definition is Dictionary:
+			continue
+		var stats: Dictionary = (definition as Dictionary).get("stats", {}) if (definition as Dictionary).get("stats") is Dictionary else {}
+		var abilities: Variant = stats.get("abilities", [])
+		if not (abilities is Array) or not (abilities as Array).has("engineering"):
+			continue
+		engineer_id = str(raw_id)
+		engineer_hex = str(unit.get("hex", ""))
+		break
+	expect.call(engineer_id != "", "港口作业：找得到轴心方工兵（%s @ %s）" % [engineer_id, engineer_hex])
+	if engineer_id == "":
+		return
+	# 印面写的是 `engineering`（不是 `engineer`），L3 必须把 `stats.abilities` 提成顶层才能被 L1 认出。
+	var port_hex := ""
+	var control: Dictionary = g.get("hexControl", {}) if g.get("hexControl") is Dictionary else {}
+	var hexes: Dictionary = (g.get("board", {}) as Dictionary).get("hexes", {}) \
+		if g.get("board") is Dictionary else {}
+	for raw_hex: Variant in hexes.keys():
+		var cell: Dictionary = hexes[raw_hex]
+		if not bool(cell.get("port_hex", false)) or not bool(cell.get("on_map", false)):
+			continue
+		if MergedControl.control_of(g, str(raw_hex)) == "axis":
+			port_hex = str(raw_hex)
+			break
+	expect.call(port_hex != "", "港口作业：找得到轴心方控制的港口（%s）" % port_hex)
+	if port_hex == "":
+		return
+	var dump_id := ""
+	for raw_dump: Variant in (g.get("dumps", {}) if g.get("dumps") is Dictionary else {}).keys():
+		var row: Variant = (g.get("dumps") as Dictionary)[raw_dump]
+		if row is Dictionary and str((row as Dictionary).get("side", "")) == "axis" \
+				and float((row as Dictionary).get("tokens", 0.0)) >= 4.0:
+			dump_id = str(raw_dump)
+			break
+	expect.call(dump_id != "", "港口作业：找得到轴心方 1SP 以上补给堆（%s）" % dump_id)
+	if dump_id == "":
+		return
+	# 只改内存盘面：命中置 2、工兵挪到港格（单位位置本来就是存档内状态）。
+	var damage_rows: Dictionary = (g.get("portDamage", {}) as Dictionary).duplicate(true) \
+		if g.get("portDamage") is Dictionary else {}
+	damage_rows[port_hex] = 2
+	g["portDamage"] = damage_rows
+	var pieces: Dictionary = g.get("units", {}) if g.get("units") is Dictionary else {}
+	(pieces[engineer_id] as Dictionary)["hex"] = port_hex
+	g["units"] = pieces
+	var tokens_before := float(((g.get("dumps") as Dictionary)[dump_id] as Dictionary).get("tokens", 0.0))
+	var options := MergedMovement.port_options(g, "axis", port_hex)
+	var repair_units: Array = (options.get("repair", {}) as Dictionary).get("unitIds", [])
+	var reduce_units: Array = (options.get("reduce", {}) as Dictionary).get("unitIds", [])
+	expect.call(repair_units.has(engineer_id) and reduce_units.has(engineer_id),
+		"港口作业：候选列出可修/可降的工兵（修 %d / 降 %d）" % [repair_units.size(), reduce_units.size()])
+	var repaired := MergedMovement.apply_action(g, "axis",
+		{"type": "port-repair", "hex": port_hex, "unitId": engineer_id, "dumpId": dump_id})
+	var repair_report: Dictionary = repaired.value.get("report", {}) \
+		if repaired.ok and repaired.value.get("report") is Dictionary else {}
+	var ledger_after: Dictionary = g.get("portDamage", {}) if g.get("portDamage") is Dictionary else {}
+	var ops_after: Dictionary = g.get("portOps", {}) if g.get("portOps") is Dictionary else {}
+	var tokens_after := float(((g.get("dumps") as Dictionary)[dump_id] as Dictionary).get("tokens", 0.0))
+	expect.call(repaired.ok and int(ledger_after.get(port_hex, -1)) == 1 \
+		and int(repair_report.get("hits", -1)) == 1,
+		"港口作业：修理把命中 2 降到 1（%s / %d）" % [
+			str(repaired.get("errorCode", "ok")), int(ledger_after.get(port_hex, -1))])
+	expect.call(is_equal_approx(tokens_before - tokens_after, 4.0),
+		"港口作业：修理从补给堆扣 1SP（%sT → %sT）" % [str(tokens_before), str(tokens_after)])
+	expect.call(str((ops_after.get(port_hex, {}) as Dictionary).get("repairedTurn", "")) == str(g.get("turn", "")),
+		"港口作业：修理记本回合标记（%s）" % str((ops_after.get(port_hex, {}) as Dictionary).get("repairedTurn", "")))
+	var again := MergedMovement.apply_action(g, "axis",
+		{"type": "port-repair", "hex": port_hex, "unitId": engineer_id, "dumpId": dump_id})
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "naval:19.0d",
+		"港口作业：同回合第二次修理被拒（%s / %s）" % [
+			str(again.get("errorCode", "")), str(again.get("errorMessage", ""))])
+	var reduced := MergedMovement.apply_action(g, "axis",
+		{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+	var reduce_report: Dictionary = reduced.value.get("report", {}) \
+		if reduced.ok and reduced.value.get("report") is Dictionary else {}
+	var ops_reduce: Dictionary = g.get("portOps", {}) if g.get("portOps") is Dictionary else {}
+	expect.call(reduced.ok and int((g.get("portDamage") as Dictionary).get(port_hex, -1)) == 2 \
+		and str((ops_reduce.get(port_hex, {}) as Dictionary).get("reducedTurn", "")) == str(g.get("turn", "")),
+		"港口作业：降容把命中 1 加到 2 并记回合（%s / %d）" % [
+			str(reduced.get("errorCode", "ok")), int((g.get("portDamage") as Dictionary).get(port_hex, -1))])
+	expect.call(is_equal_approx(float(reduce_report.get("capacityT", 0.0)),
+		MergedPorts.capacity_t(g, port_hex)),
+		"港口作业：降容报告容量与台账同口径（%sT）" % str(reduce_report.get("capacityT", "-")))
+	var reduce_again := MergedMovement.apply_action(g, "axis",
+		{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+	expect.call(not reduce_again.ok and str(reduce_again.get("errorCode", "")) == "naval:19.0c",
+		"港口作业：同回合第二次降容被拒（%s / %s）" % [
+			str(reduce_again.get("errorCode", "")), str(reduce_again.get("errorMessage", ""))])
+	# 视图与存档：港口行带作业标记，`portOps` 随档往返。
+	var view_rows: Array = MergedMovement.state_view(g, "axis").get("ports", [])
+	var saw_marks := false
+	for raw_row: Variant in view_rows:
+		if raw_row is Dictionary and str((raw_row as Dictionary).get("hex", "")) == port_hex:
+			saw_marks = str((raw_row as Dictionary).get("repairedTurn", "")) != "" \
+				and str((raw_row as Dictionary).get("reducedTurn", "")) != ""
+			break
+	expect.call(saw_marks, "港口作业：视图港口行带本回合已修/已降标记（%s）" % port_hex)
+	var saved_text := MergedSave.to_text(g)
+	var base_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if base_open.ok:
+		var restored := MergedSave.from_text(saved_text, base_open.value)
+		var saved_ops: Dictionary = restored.value.get("portOps", {}) \
+			if restored.ok and restored.value.get("portOps") is Dictionary else {}
+		expect.call(restored.ok \
+			and str((saved_ops.get(port_hex, {}) as Dictionary).get("repairedTurn", "")) == str(g.get("turn", "")),
+			"港口作业：存档往返保留 portOps（%s）" % str((saved_ops.get(port_hex, {}) as Dictionary).get("repairedTurn", "")))
+	# 旧档（#214 之前）没有两本港口台账：`restore` 须补空表，不能把「档里没这键」留成缺键。
+	var legacy: Dictionary = MergedSave.capture(g)
+	if legacy.get("state") is Dictionary:
+		(legacy["state"] as Dictionary).erase("portOps")
+		(legacy["state"] as Dictionary).erase("portDamage")
+		var legacy_base := Setup.open_merged("ttw-crimea", "september", 4321)
+		if legacy_base.ok:
+			var legacy_loaded := MergedSave.restore(legacy_base.value, legacy)
+			var legacy_ops: Variant = legacy_loaded.value.get("portOps", null) if legacy_loaded.ok else null
+			expect.call(legacy_loaded.ok and legacy_ops is Dictionary \
+				and (legacy_ops as Dictionary).is_empty(),
+				"港口作业：旧档缺 portOps/portDamage 时补空表（%s）" % str(legacy_loaded.get("errorCode", "ok")))
+	# 干净局验拒绝路径：无损伤不可修、非工兵不可修、补给不足不可修、三格步行外不可降。
+	var clean_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if clean_open.ok:
+		var cg: Dictionary = clean_open.value
+		var csteps := 0
+		while csteps < 12 and not (str(cg.cursor.get("phase", "")) == "movement" \
+				and MergedCampaign.phase_actor(cg) == "axis"):
+			var cwho := MergedCampaign.phase_actor(cg)
+			var cadv := MergedMovement.complete_phase(cg, cwho if cwho != "" else "axis")
+			if not cadv.ok:
+				break
+			csteps += 1
+		var cpieces: Dictionary = cg.get("units", {}) if cg.get("units") is Dictionary else {}
+		var cdefs: Dictionary = cg.get("openingUnitDefinitions", {}) if cg.get("openingUnitDefinitions") is Dictionary else {}
+		# 工兵先挪到港格：后面「无损伤」「补给不足」两例都要先过位置判据，才轮到各自的拒绝理由。
+		if cpieces.get(engineer_id) is Dictionary:
+			(cpieces[engineer_id] as Dictionary)["hex"] = port_hex
+			cg["units"] = cpieces
+		var infantry_id := ""
+		for raw_cid: Variant in cpieces.keys():
+			var cu: Dictionary = cpieces[raw_cid]
+			if str(cu.get("side", "")) != "axis" or str(cu.get("status", "")) != "on-map":
+				continue
+			if not bool(cu.get("combat", false)):
+				continue
+			var cd: Variant = cdefs.get(str(cu.get("definitionId", "")))
+			if not cd is Dictionary:
+				continue
+			var cstats: Dictionary = (cd as Dictionary).get("stats", {}) if (cd as Dictionary).get("stats") is Dictionary else {}
+			var cab: Variant = cstats.get("abilities", [])
+			if cab is Array and (cab as Array).has("engineering"):
+				continue
+			infantry_id = str(raw_cid)
+			break
+		# 非工兵修港：先给 2 点命中，否则会被「无损伤」拦在前面（`plan_port_work` 先判 hits）。
+		cg["portDamage"] = {port_hex: 2}
+		if infantry_id != "":
+			(cpieces[infantry_id] as Dictionary)["hex"] = port_hex
+			cg["units"] = cpieces
+			var plain := MergedMovement.apply_action(cg, "axis",
+				{"type": "port-repair", "hex": port_hex, "unitId": infantry_id, "dumpId": dump_id})
+			expect.call(not plain.ok and str(plain.get("errorCode", "")) == "naval:19.0d",
+				"港口作业：非工兵修港被拒（%s / %s）" % [
+					str(plain.get("errorCode", "")), str(plain.get("errorMessage", ""))])
+		cg["portDamage"] = {}
+		var no_damage := MergedMovement.apply_action(cg, "axis",
+			{"type": "port-repair", "hex": port_hex, "unitId": engineer_id, "dumpId": dump_id})
+		expect.call(not no_damage.ok and str(no_damage.get("errorCode", "")) == "naval:port-work",
+			"港口作业：无损伤港口不可修（%s / %s）" % [
+				str(no_damage.get("errorCode", "")), str(no_damage.get("errorMessage", ""))])
+		var short_damage: Dictionary = {port_hex: 1}
+		cg["portDamage"] = short_damage
+		var thin: Dictionary = (cg.get("dumps", {}) as Dictionary).duplicate(true) \
+			if cg.get("dumps") is Dictionary else {}
+		if thin.get(dump_id) is Dictionary:
+			(thin[dump_id] as Dictionary)["tokens"] = 3.0
+			cg["dumps"] = thin
+			var broke := MergedMovement.apply_action(cg, "axis",
+				{"type": "port-repair", "hex": port_hex, "unitId": engineer_id, "dumpId": dump_id})
+			expect.call(not broke.ok and str(broke.get("errorCode", "")) == "naval:port-work",
+				"港口作业：补给不足拒修（%s / %s）" % [
+					str(broke.get("errorCode", "")), str(broke.get("errorMessage", ""))])
+		# 三格步行外：把工兵挪到港格 3 跳外的格，降容仍须「港格或两格步行内」（13.8d）。
+		var near := {}
+		var neighbors: Dictionary = (MergedMovement.walk_board(cg).get("neighbors", {})) \
+			if MergedMovement.walk_board(cg).get("neighbors") is Dictionary else {}
+		var frontier: Array = [port_hex]
+		near[port_hex] = true
+		for _ring in 2:
+			var next: Array = []
+			for raw_h: Variant in frontier:
+				for raw_nb: Variant in (neighbors.get(str(raw_h), []) if neighbors.get(str(raw_h), []) is Array else []):
+					var nb := str(raw_nb)
+					if near.has(nb):
+						continue
+					near[nb] = true
+					next.append(nb)
+			frontier = next
+		var far_hex := ""
+		for raw_fh: Variant in neighbors.keys():
+			if not near.has(str(raw_fh)):
+				far_hex = str(raw_fh)
+				break
+		if far_hex != "":
+			var fpieces: Dictionary = cg.get("units", {}) if cg.get("units") is Dictionary else {}
+			(fpieces[engineer_id] as Dictionary)["hex"] = far_hex
+			cg["units"] = fpieces
+			cg["portDamage"] = {port_hex: 1}
+			var far := MergedMovement.apply_action(cg, "axis",
+				{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+			expect.call(not far.ok and str(far.get("errorCode", "")) == "naval:port-work",
+				"港口作业：工兵在港格两格步行外不可降容（%s @ %s / %s）" % [
+					str(far.get("errorCode", "")), far_hex, str(far.get("errorMessage", ""))])
+		# 行动方闸门：非行动方（soviet）在 axis 移动阶段提交港口作业须被拒，且不改台账。
+		var before_damage: Dictionary = (cg.get("portDamage", {}) as Dictionary).duplicate(true) \
+			if cg.get("portDamage") is Dictionary else {}
+		var before_ops: Dictionary = (cg.get("portOps", {}) as Dictionary).duplicate(true) \
+			if cg.get("portOps") is Dictionary else {}
+		var outsider := MergedMovement.apply_action(cg, "soviet",
+			{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+		var after_damage: Dictionary = cg.get("portDamage", {}) if cg.get("portDamage") is Dictionary else {}
+		var after_ops: Dictionary = cg.get("portOps", {}) if cg.get("portOps") is Dictionary else {}
+		expect.call(not outsider.ok and str(outsider.get("errorCode", "")) == "link:action-actor" \
+			and after_damage == before_damage and after_ops == before_ops,
+			"港口作业：非行动方提交被拒且不改台账（%s / %s）" % [
+				str(outsider.get("errorCode", "")), str(outsider.get("errorMessage", ""))])
+		# 目标闸门：敌方控制的港口不可被本方作业（降容＝自毁本方港口，修理＝修本方设施）。
+		var ctrl_rows: Dictionary = (cg.get("hexControl", {}) as Dictionary).duplicate(true) \
+			if cg.get("hexControl") is Dictionary else {}
+		var ctrl_backup: Variant = ctrl_rows.get(port_hex)
+		ctrl_rows[port_hex] = "soviet"
+		cg["hexControl"] = ctrl_rows
+		var cupieces2: Dictionary = cg.get("units", {}) if cg.get("units") is Dictionary else {}
+		(cupieces2[engineer_id] as Dictionary)["hex"] = port_hex
+		cg["units"] = cupieces2
+		cg["portDamage"] = {port_hex: 1}
+		var enemy_port := MergedMovement.apply_action(cg, "axis",
+			{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+		expect.call(not enemy_port.ok and str(enemy_port.get("errorCode", "")) == "link:port-owner" \
+			and int((cg.get("portDamage", {}) as Dictionary).get(port_hex, -1)) == 1,
+			"港口作业：敌方港口不可作业（%s / %s）" % [
+				str(enemy_port.get("errorCode", "")), str(enemy_port.get("errorMessage", ""))])
+		var ctrl_live: Dictionary = cg.get("hexControl", {}) if cg.get("hexControl") is Dictionary else {}
+		if ctrl_backup == null:
+			ctrl_live.erase(port_hex)
+		else:
+			ctrl_live[port_hex] = ctrl_backup
+		cg["hexControl"] = ctrl_live
+		# 命中上限：已满 4 点仍提交降容须被拒，且不占「本回合已降容」额度。
+		cg["portDamage"] = {port_hex: 4}
+		cg["portOps"] = {}
+		var capped := MergedMovement.apply_action(cg, "axis",
+			{"type": "port-reduce", "hex": port_hex, "unitId": engineer_id})
+		var capped_ops: Dictionary = cg.get("portOps", {}) if cg.get("portOps") is Dictionary else {}
+		expect.call(not capped.ok and str(capped.get("errorCode", "")) == "naval:port-work" \
+			and not capped_ops.has(port_hex),
+			"港口作业：命中已满时降容被拒（%s / %s）" % [
+				str(capped.get("errorCode", "")), str(capped.get("errorMessage", ""))])
+	# 阶段不对：在增援阶段提交降容被拒（19.0c 只在移动阶段）。
+	var phase_open := Setup.open_merged("ttw-crimea", "september", 4321)
+	if phase_open.ok and str(phase_open.value.cursor.get("phase", "")) != "movement":
+		var pg: Dictionary = phase_open.value
+		pg["portDamage"] = {port_hex: 2}
+		var pctrl: Dictionary = (pg.get("hexControl", {}) as Dictionary).duplicate(true) \
+			if pg.get("hexControl") is Dictionary else {}
+		pctrl[port_hex] = "soviet"
+		pg["hexControl"] = pctrl
+		var pview := MergedMovement.state_view(pg, "soviet")
+		var pwho := ""
+		for raw_pid: Variant in (pview.units as Dictionary).keys():
+			var pu: Dictionary = (pview.units as Dictionary)[raw_pid]
+			if str(pu.get("side", "")) == "soviet" and str(pu.get("status", "")) == "on-map":
+				pwho = str(raw_pid)
+				break
+		if pwho != "":
+			# 把该件挪进港格：L1 判据里「非工程兵须与港口同格」先于「移动阶段」，
+			# 不同格会先在位置上被拒，验不到本条的阶段判据。
+			var pgpieces: Dictionary = pg.get("units", {}) if pg.get("units") is Dictionary else {}
+			(pgpieces[pwho] as Dictionary)["hex"] = port_hex
+			pg["units"] = pgpieces
+			var wrong_phase := MergedMovement.apply_action(pg, "soviet",
+				{"type": "port-reduce", "hex": port_hex, "unitId": pwho})
+			expect.call(not wrong_phase.ok and str(wrong_phase.get("errorCode", "")) == "naval:19.0c",
+				"港口作业：非移动阶段的港口作业被拒（%s / %s）" % [
+					str(wrong_phase.get("errorCode", "")), str(wrong_phase.get("errorMessage", ""))])
 
 
 static func _merged_formation_fuel_cases(expect: Callable) -> void:

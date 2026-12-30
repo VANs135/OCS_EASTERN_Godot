@@ -36,10 +36,14 @@ const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_cam
 const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
+const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
+const MergedPortOps := preload("res://works/linked-campaigns/runtime/merged_port_ops.gd")
+const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const MOVE_ACTIONS := ["move-ground", "ground-move"]
 const OVERSTACK_ACTIONS := ["resolve-overstack", "overstack-resolve"]
 const FUEL_ACTIONS := ["fuel-unit", "fuel"]
+const PORT_ACTIONS := ["port-work", "port-repair", "port-reduce"]
 const BARRAGE_PREVIEW := "barrage-preview"
 const BARRAGE_FIRE := "barrage-fire"
 # §10.0a 目标方选损窗：`barrage-losses` 只读列候选，`barrage-resolve` 提交分配（转 L1 `allocate_losses`）。
@@ -65,6 +69,27 @@ static func board(game: Dictionary) -> Dictionary:
 			return _cost(game, tables, raw, hexes, unit, from, to),
 		"arena": raw,
 	}
+
+
+## L1 步行判据专用的盘面形状：`hedgehog_actions.gd::walking_distance` 读 `board.cost(from,to,mobility)`
+## （三参）、`board.area`（字典 has）与 `board.distance`——而本层 `board()` 的 `cost` 是
+## `(state, unit, from, to)` 四参（L1 地面移动用）。这里只换形状：取费仍走 `step_cost`
+## （印面归属 + 地图组天气），不另写一份费用逻辑。
+static func walk_board(game: Dictionary) -> Dictionary:
+	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var hexes: Dictionary = raw.get("hexes", {}) if raw.get("hexes") is Dictionary else {}
+	var plain := board(game)
+	return {
+		"neighbors": plain.get("neighbors", {}),
+		"area": hexes,
+		"distance": func(a: String, b: String) -> int: return HexGrid.distance(a, b),
+		"cost": func(from: String, to: String, mobility: String) -> Variant:
+			return _walk_cost(game, from, to, mobility),
+	}
+
+
+static func _walk_cost(game: Dictionary, from: String, to: String, mobility: String) -> Variant:
+	return step_cost(game, {"mobility": mobility, "moveMode": mobility != "leg"}, from, to)
 
 
 ## 单步取费（一次成型，供用例/调试直调）：进入 `to` 用**该格**印面归属的行表
@@ -242,6 +267,11 @@ static func state_view(game: Dictionary, side: String) -> Dictionary:
 		# §10.0：环形工事台账 `hex → level`（来自盘面 `Hedgehog N` 标记），偏移表与界面提示共读。
 		"hedgehogs": (game.get("hedgehogs", {}) as Dictionary).duplicate(true) \
 			if game.get("hedgehogs") is Dictionary else {},
+		# §19.0a：港口台账（印值、命中、折档后容量、年代档），炮击台账与将来的海运/装卸/补给源共读。
+		"ports": MergedPorts.ports_of(game),
+		# §19.0c/d：港口作业台账（本回合已降容/已修理），按钮置灰与 L1「每港每回合一次」同源。
+		"portOps": (game.get(MergedPorts.OPS_KEY, {}) as Dictionary).duplicate(true) \
+			if game.get(MergedPorts.OPS_KEY) is Dictionary else {},
 	}
 	if game.get("pending") is Dictionary and not (game.get("pending") as Dictionary).is_empty():
 		# 须玩家作答的结算（`barrage-losses` 等）：窗口据此开目标方分配，不让阶段硬过。
@@ -491,7 +521,15 @@ static func apply_action(game: Dictionary, side: String, action: Dictionary,
 		var raw_alloc: Variant = action.get("allocations", action.get("losses", []))
 		return MergedBarrage.losses_resolve(game, state_view(game, side), side,
 			raw_alloc if raw_alloc is Array else [])
+	if PORT_ACTIONS.has(kind):
+		return MergedPortOps.apply(game, state_view(game, side), side, action, walk_board(game))
 	return Result.failure("link:action", "合并层尚未接入该动作：%s" % kind)
+
+
+## §19.0c/d 港口作业候选（只读）：该港此刻可降容/可修理的单位与可付账的补给堆。
+## 判据逐单位走 L1 `plan_port_work` 试算，本层不复制规则；点开港口才调，别在整表视图里扫。
+static func port_options(game: Dictionary, side: String, hex: String) -> Dictionary:
+	return MergedPortOps.options(game, state_view(game, side), side, hex, walk_board(game))
 
 
 ## §12.5c-C 待付款清单（只读）：该单位此刻可支取的补给站与单价（1T）。

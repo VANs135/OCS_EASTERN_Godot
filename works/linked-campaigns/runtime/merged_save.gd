@@ -111,6 +111,12 @@ static func restore(base: Dictionary, snapshot: Dictionary) -> Dictionary:
 	if not ledger.get("history") is Array:
 		ledger["history"] = []
 	base["barrageLedger"] = ledger
+	# 旧档没有 #212/#214 的两本港口台账：缺则补 `{}`（读方 `merged_ports.gd` 已按空表容错，
+	# 这里只保证键存在，免得「档里没有的键」与「开局默认值」在写回时混用两个字典）。
+	if not base.get("portDamage") is Dictionary:
+		base["portDamage"] = {}
+	if not base.get("portOps") is Dictionary:
+		base["portOps"] = {}
 	return Result.success(base)
 
 
