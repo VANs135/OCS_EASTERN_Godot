@@ -133,7 +133,12 @@ static func unit_view(piece: Dictionary, definition: Dictionary = {},
 		colors: Dictionary = {}) -> Dictionary:
 	var unit: Dictionary = piece.duplicate(true)
 	var stats: Variant = definition.get("stats", piece.get("stats", {}))
-	var profile: Dictionary = stats if stats is Dictionary else {}
+	# 视图是只读契约（`state_view` 本身不回灌）：`openingUnitDefinitions[*].stats` 与
+	# `openingData` 里的同一批 stats 是共享引用，而 `openingData` 会随存档落盘
+	# （`merged_save.gd::SKIP_KEYS` 只剔 `openingUnitDefinitions`），所以补 `ma_color` 必须在副本上做。
+	# 直接写共享字典会把注入色写进存档（实测 1293 面、+56 KB），并把 `mergedUnitColors`
+	# 变成「先到先得」——注入表日后修正色值也不再生效。
+	var profile: Dictionary = (stats as Dictionary).duplicate(true) if stats is Dictionary else {}
 	if not unit.get("stats") is Dictionary:
 		unit["stats"] = profile
 	if profile.has("front") or profile.has("back"):

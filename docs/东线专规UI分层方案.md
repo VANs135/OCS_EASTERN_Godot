@@ -1179,3 +1179,15 @@ UiView.modules.<module_id>:
 
 
 
+
+- 2026-12-30：批次 #210 合并层视图纯净性修正 —— `unit_view` 补注入色不得改写合并状态（只改 L3 `runtime/merged_movement.gd` 与用例/文档；L1 通规、L2 共享专规/UIE、X 会话层、数据均未改）：
+  - 问题（真缺陷，探针实证）：`unit_view` 把会话层注入的印面机动色写进 `profile` 的 `front/back`，而 `profile` 取自 `definition.get("stats", piece.get("stats", {}))` —— 是 `game.openingUnitDefinitions[*].stats` 的**同一份引用**；`build` 时该表由 `openingData` 派生，而 `merged_save.gd::SKIP_KEYS` 只剔 `openingUnitDefinitions`、**`openingData` 仍整份进档**，写它就等于写档案。实测（`E:\OCS\工作文件\probe_color210.gd`、修前 `E:\Temp\probe_color210.out`；携带键见 `probe_review210b.gd`、`E:\Temp\rev210_capture.out`）：开局定义表带色 0 面 → 一次 `state_view` 后 **1293 面**被写；存档文本 5,199,832 → 5,255,916 字节（+56,084），`var_to_str(capture(game).state.openingData)` 里出现 **2586 处 `ma_color`**（1293 面 × 键与值各一处）。`game.units[*]` 本身不带 `stats` 键（1578 件全无），污染不经单位条目。危害有两层：① 注入值绕过 `mergedUnitColors` 的 `SKIP_KEYS` 口径（本意不入档、载入由 `prepare` 重注入）经 `openingData` 潜入档案；② 一旦写过，`unit_view` 的「印面自带底色才跳过」判断会把注入值当成印面事实，`mergedUnitColors` 变成**先到先得**——注入表日后修正色值也不再生效。
+  - 层级判断：`unit_view` 是 L3 的盘面装配/视图函数，`state_view` 的契约注释本就写着「视图本身不回灌、写回只认 `apply_patch` 的字段」。修补只是把归一用的 `stats` 换成副本，不涉判据、不涉注入格式、不需 L1/L2/X 配合。
+  - 变更：`merged_movement.gd::unit_view` 的 `profile` 由 `stats`（共享引用）改为 `(stats as Dictionary).duplicate(true)`，注释写明「stats 与 `openingData` 共享且会进档，补色必须在副本上做」。归一后的 `unit` 本来就走 `piece.duplicate(true)`，缺口只在这一处。
+  - 用例：671→**684**（新增 `_merged_view_purity_cases` 与 `_tinted_faces`/`_stats_bearing` 两个 helper，13 条断言 + 2 条前置）：开局定义表 0 面带色；用 `_stats_bearing(defs) > 1000` 与 `_stats_bearing(units) == 0` 对照（stats 只在定义表、单位条目不自带）；找到一件「有 `stats.front`、印面无底色、注入表有该 `stats.id`」的方言件（本批实测 `mc:u:877`），单件归一后注入色生效（`mobility=leg`）而定义与单位条目逐字节未变；全量 `state_view` 后定义表仍 0 面带色；`MergedSave.to_text` 不含 `ma_color`；同状态两次归一逐件 `mobility` 无漂移。
+  - 红测：把 `duplicate(true)` 临时去掉再跑，用例按预期 FAIL 3 条（单件改写定义、全量改写定义表 1293 面、存档含注入色）：断言改写前 680/683（`E:\Temp\lcases_210red.out`）、改写后 681/684（`E:\Temp\lcases_210d.out`）；还原后 684/684（`E:\Temp\lcases_210e.out`）。
+  - 实测（修后 `E:\Temp\probe_color210c.out`、`E:\Temp\rev210_probe.out`）：定义表带色 0 面、`game.units` 无 `stats` 键、存档 5,199,832 字节（与未归一同）、`def polluted=false`；`state_view` 导出仍带注入色（`view-tinted=1367`，逐件 `mobility` 与修前同），即修复不牺牲视图色；`state_view` 单次 29/28/35 ms，临时改回共享引用为 24/23/26 ms（1578 件新增约 5–9 ms、每件 ~4 µs），无延迟契约被突破。
+  - 审查修正（#210-R）：
+    - [P3] **断言恒真**：`全量归一如实不改写单位表` 原写成 `_tinted_faces(units) == 0`，而合并件 `units[*]` 根本不带 `stats`（实测 1578 件全无），该断言在任何实现下都是 0、红测时也没 FAIL —— 属「因错误原因通过」。改为形状对照 `_stats_bearing(defs) > 1000` / `_stats_bearing(units) == 0`，证明 stats 在定义表、不在单位条目；红测仍只报原有的 3 条。
+    - [文档] **携带键写错**：初版把污染说成「写进 `game.units`（存档每件多一个字段）」，复核发现 `game.units` 不带 `stats`，实际携带者是 `openingData`（2586 处）。代码注释、用例注释与 docs/README 已按实测更正。
+  - 诚实遗留：本批只修「注入色写回」这一条路径；`mergedTec`/`mergedUnitColors`/`board`/`openingUnitDefinitions` 仍走 `SKIP_KEYS`（载入由 `prepare` 重建），若将来另有视图函数在共享字典上补派生字段，同样要按副本处理而不是就地写；`unit_view` 仍对每件做整份 `duplicate(true)`（1578 件，视图单次约 1-2 秒），本次修复不改变耗时量级；`Counter.ground` 返回的 `merged` 内 `stats` 指向的是本批的副本，写它不再影响状态，但该函数仍不在本层契约内。

@@ -52,6 +52,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_tfb_victory_cases(expect)
 	_merged_phase_cases(expect)
 	_merged_movement_cases(expect)
+	_merged_view_purity_cases(expect)
 	_merged_overstack_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
@@ -2118,6 +2119,113 @@ static func _merged_movement_cases(expect: Callable) -> void:
 	expect.call(bad_rows == 0 and ready_rows > 0 and fuel_rows > 0,
 		"合并移动：可动名单分类（可动 %d、断油 %d、战略 %d，全部为在盘本方战斗件）" % [
 			ready_rows, fuel_rows, strat_rows])
+
+
+static func _tinted_faces(rows: Dictionary) -> int:
+	# 数 `stats.front/back.ma_color` 非空的件；定义表与单位表同形，共用本函数。
+	var n := 0
+	for raw_id: Variant in rows.keys():
+		var row: Variant = rows[raw_id]
+		if not row is Dictionary:
+			continue
+		var stats: Variant = (row as Dictionary).get("stats", {})
+		if not stats is Dictionary:
+			continue
+		for face_name: String in ["front", "back"]:
+			var face: Variant = (stats as Dictionary).get(face_name, null)
+			if face is Dictionary and str((face as Dictionary).get("ma_color", "")) != "":
+				n += 1
+	return n
+
+
+static func _stats_bearing(rows: Dictionary) -> int:
+	# 数自带 `stats` 键的件（合并件的 stats 只在 `openingUnitDefinitions`，单位条目本身不带）。
+	var n := 0
+	for raw_id: Variant in rows.keys():
+		var row: Variant = rows[raw_id]
+		if row is Dictionary and (row as Dictionary).has("stats"):
+			n += 1
+	return n
+
+
+static func _merged_view_purity_cases(expect: Callable) -> void:
+	# 视图只读契约：`unit_view` 补注入的印面机动色时不得改写 `game` 里的字典。
+	# `openingUnitDefinitions[*].stats` 与 `openingData` 里的同一批 stats 是共享引用，而
+	# `openingData` 会随存档落盘（`SKIP_KEYS` 只剔 `openingUnitDefinitions`），写进去的注入色
+	# 会落进档案，并让 `mergedUnitColors` 变成「先到先得」的旧值。
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "合并视图纯净性：九月合并开局可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+	var defs: Dictionary = game.get("openingUnitDefinitions", {}) \
+		if game.get("openingUnitDefinitions") is Dictionary else {}
+	var colors: Dictionary = game.get("mergedUnitColors", {}) \
+		if game.get("mergedUnitColors") is Dictionary else {}
+	expect.call(defs.size() > 1000 and colors.size() > 1000,
+		"合并视图纯净性：定义表与注入色表非空（%d/%d）" % [defs.size(), colors.size()])
+	expect.call(_tinted_faces(defs) == 0,
+		"合并视图纯净性：开局定义表无注入色（%d 面）" % _tinted_faces(defs))
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	# 探针件：TFB/克里米亚方言（有 `stats.front`）、印面本身无底色、注入色表里有它的 `stats.id`。
+	var probe_id := ""
+	var probe_def: Dictionary = {}
+	for raw_id: Variant in units.keys():
+		var piece: Variant = units[raw_id]
+		if not piece is Dictionary:
+			continue
+		var definition: Variant = defs.get(str((piece as Dictionary).get("definitionId", "")), {})
+		if not definition is Dictionary:
+			continue
+		var stats: Variant = (definition as Dictionary).get("stats", {})
+		if not stats is Dictionary or not (stats as Dictionary).has("front"):
+			continue
+		var sid := str((stats as Dictionary).get("id", ""))
+		var colored: Variant = colors.get(sid, null)
+		if not colored is Dictionary or str((colored as Dictionary).get("front", "")) == "":
+			continue
+		var printed: Variant = (stats as Dictionary).get("front", {})
+		if printed is Dictionary and str((printed as Dictionary).get("ma_color", "")) != "":
+			continue
+		probe_id = str(raw_id)
+		probe_def = definition
+		break
+	expect.call(probe_id != "", "合并视图纯净性：找到可验注入色的方言件（%s）" % probe_id)
+	if probe_id == "":
+		return
+	var before_def := JSON.stringify((probe_def.get("stats", {}) as Dictionary).get("front", {}))
+	var before_piece := JSON.stringify((units[probe_id] as Dictionary).get("stats", {}))
+	var unit := MergedMovement.unit_view(units[probe_id] as Dictionary, probe_def, colors)
+	expect.call(str(unit.get("mobility", "")) != "",
+		"合并视图纯净性：注入色生效（%s mobility=%s）" % [probe_id, str(unit.get("mobility", ""))])
+	expect.call(JSON.stringify((probe_def.get("stats", {}) as Dictionary).get("front", {})) == before_def,
+		"合并视图纯净性：单件归一如实不改写定义（%s）" % probe_id)
+	expect.call(JSON.stringify((units[probe_id] as Dictionary).get("stats", {})) == before_piece,
+		"合并视图纯净性：单件归一如实不改写单位")
+	var view := MergedMovement.state_view(game, "soviet")
+	expect.call((view.get("units", {}) as Dictionary).size() > 1000, "合并视图纯净性：全量视图单位数 >1000")
+	expect.call(_tinted_faces(defs) == 0,
+		"合并视图纯净性：全量归一如实不改写定义表（%d 面）" % _tinted_faces(defs))
+	# 单位条目本身不带 `stats`（归一的唯一来源是 `openingUnitDefinitions[*].stats`）。
+	# 这两条钉的是实际形状：写成 `_tinted_faces(units) == 0` 会恒真（`units` 里没有 stats），
+	# 等于什么都没测；对照定义表件数才能证明「stats 在定义表、不在单位条目」。
+	var defs_with_stats := _stats_bearing(defs)
+	var units_with_stats := _stats_bearing(units)
+	expect.call(defs_with_stats > 1000,
+		"合并视图纯净性：归一来源是定义表（%d 件带 stats）" % defs_with_stats)
+	expect.call(units_with_stats == 0,
+		"合并视图纯净性：单位条目不自带 stats（%d 件带）" % units_with_stats)
+	var text := MergedSave.to_text(game)
+	expect.call(text.find("ma_color") < 0, "合并视图纯净性：存档文本不含注入色")
+	var second := MergedMovement.state_view(game, "soviet")
+	var drift := 0
+	for raw_id: Variant in (view.get("units", {}) as Dictionary).keys():
+		var first_unit: Dictionary = (view.get("units") as Dictionary)[raw_id]
+		var again: Variant = (second.get("units", {}) as Dictionary).get(raw_id, null)
+		if not again is Dictionary \
+				or str((again as Dictionary).get("mobility", "")) != str(first_unit.get("mobility", "")):
+			drift += 1
+	expect.call(drift == 0, "合并视图纯净性：重复归一结果稳定（漂移 %d 件）" % drift)
 
 
 static func _merged_overstack_cases(expect: Callable) -> void:
