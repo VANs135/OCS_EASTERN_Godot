@@ -42,6 +42,19 @@ static func _any_soviet(control: Dictionary, hexes: Array) -> bool:
 	return false
 
 
+## §19.0f 海运力（Sea Cap）底值：按成员作品剧本印值，`{side: SP}`。
+## 本联动包的克里米亚档固定映射到 05「铁十字」剧本（映射归联动包数据，代码里不比较剧本号，
+## 母版纪律 R7b）；该剧本 `meta.sea_cap_values` = 苏军 1943 年 2 SP / 1944 年 3 SP、轴心 2 SP
+## （`works/crimea/scenarios/05-cross-of-iron/data.json`，Crimea v1.1 §1.1d）；用例与该文件逐项对表。
+const SEA_CAP_05 := {"soviet1943": 2.0, "soviet1944": 3.0, "axis": 2.0}
+
+
+static func sea_cap_values(date: String) -> Dictionary:
+	var year := int(date.substr(0, 4)) if date.length() >= 4 and date.substr(0, 4).is_valid_int() else 0
+	var soviet := float(SEA_CAP_05["soviet1944"] if year >= 1944 else SEA_CAP_05["soviet1943"])
+	return {"soviet": soviet, "axis": float(SEA_CAP_05["axis"])}
+
+
 static func port_available(port: String, group: String) -> bool:
 	return port != "odessa-box" and (group != "third-winter" or port not in ["odessa", "kherson"])
 

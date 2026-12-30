@@ -25,6 +25,7 @@ const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_mov
 const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
 const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
+const MergedSealift := preload("res://works/linked-campaigns/runtime/merged_sealift.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
@@ -56,6 +57,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_view_purity_cases(expect)
 	_merged_overstack_cases(expect)
 	_merged_stacking_gate_cases(expect)
+	_merged_sealift_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
 	_merged_formation_fuel_cases(expect)
@@ -2470,6 +2472,182 @@ static func _merged_stacking_gate_cases(expect: Callable) -> void:
 	var raw_step := MergedCampaign.end_phase(jan_g, "soviet")
 	expect.call(raw_step.ok,
 		"堆叠闸门：兼容接口退回原始盘面也不误拦初设格（%s）" % str(raw_step.get("errorCode", "ok")))
+
+
+## §19.0f 海运（Sea Cap）+ §19.0a 装卸容量台账。#217。
+static func _merged_sealift_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("ttw-crimea", "september", 4321)
+	var jan := Setup.open_merged("tfb-ttw", "january", 4321)
+	var tfb_sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(sept.ok and jan.ok and tfb_sept.ok, "海运：三档合并开局可装配")
+	if not sept.ok or not jan.ok or not tfb_sept.ok:
+		return
+	# ① 底值查表：只抄成员作品剧本印值；缺数据的档给空表（海运按 0 拒，不拿别档顶替）。
+	var cap_sept_v: Variant = (sept.value as Dictionary).get("seaCap", {})
+	var cap_jan_v: Variant = (jan.value as Dictionary).get("seaCap", {})
+	var cap_tfb_v: Variant = (tfb_sept.value as Dictionary).get("seaCap", {})
+	var cap_sept: Dictionary = cap_sept_v if cap_sept_v is Dictionary else {}
+	var cap_jan: Dictionary = cap_jan_v if cap_jan_v is Dictionary else {}
+	var cap_tfb: Dictionary = cap_tfb_v if cap_tfb_v is Dictionary else {}
+	expect.call(absf(float(cap_sept.get("soviet", 0.0)) - 2.0) < 0.01
+		and absf(float(cap_sept.get("axis", 0.0)) - 2.0) < 0.01,
+		"海运：铁十字 1943 苏军 2 SP / 轴心 2 SP")
+	expect.call(absf(float(cap_jan.get("soviet", 0.0)) - 3.0) < 0.01
+		and absf(float(cap_jan.get("axis", 0.0)) - 1.0) < 0.01,
+		"海运：一月档沿用达摩克利斯之剑套装 3 SP / 1 SP")
+	expect.call(cap_tfb.is_empty(), "海运：tfb-ttw 九月档剧本无 Sea Cap 印值 → 空表")
+	# ② 硬编码底值不得与作品剧本数据漂开：逐项对表铁十字 `meta.sea_cap_values`
+	# （`JsonFile.read` 给的是 `{ok, value:{document:…}}`，正文在 `value.document` 里）。
+	var read: Dictionary = JsonFile.read("res://works/crimea/scenarios/05-cross-of-iron/data.json")
+	var outer_v: Variant = read.get("value", {})
+	var doc_v: Variant = (outer_v as Dictionary).get("document", {}) if outer_v is Dictionary else {}
+	var data: Dictionary = doc_v if doc_v is Dictionary else {}
+	var meta_v: Variant = data.get("meta", {})
+	var values_v: Variant = (meta_v as Dictionary).get("sea_cap_values", {}) if meta_v is Dictionary else {}
+	var values: Dictionary = values_v if values_v is Dictionary else {}
+	var rules_1943: Dictionary = Crimea.sea_cap_values("1943-09-26")
+	var rules_1944: Dictionary = Crimea.sea_cap_values("1944-01-01")
+	expect.call(not values.is_empty()
+		and absf(float(values.get("soviet_1943", 0.0)) - float(rules_1943.get("soviet", 0.0))) < 0.01
+		and absf(float(values.get("soviet_1944", 0.0)) - float(rules_1944.get("soviet", 0.0))) < 0.01
+		and absf(float(values.get("axis", 0.0)) - float(rules_1944.get("axis", 0.0))) < 0.01
+		and absf(float(rules_1944.get("soviet", 0.0)) - 3.0) < 0.01,
+		"海运：L3 底值与铁十字剧本 data.json 的 sea_cap_values 一致（1943 苏 2 / 1944 苏 3 / 轴 2）")
+	expect.call(MergedCampaign._sea_cap_table("tfb-ttw", "september", {}, "1944-01-01").is_empty()
+		and MergedCampaign._sea_cap_table("tfb-ttw", "january", {}, "1944-01-26").size() == 2,
+		"海运：底值按联动包分档（九月档空表 → 海运按 0 拒，一月档给套装值）")
+	# ③ 轴向构造态：轴心移动阶段，M103.8 → M98.6 装运一件 Move Mode 地面件。
+	var g: Dictionary = sept.value
+	g["seaCap"] = {"soviet": 2.0, "axis": 2.0}
+	var cursor_v: Variant = g.get("cursor", {})
+	var cursor: Dictionary = cursor_v if cursor_v is Dictionary else {}
+	cursor["phasing"] = "axis"
+	cursor["phase"] = "movement"
+	g["cursor"] = cursor
+	var view := MergedMovement.state_view(g, "axis")
+	var ports: Array = MergedPorts.ports_of(g, "axis", MergedSealift.zoc_facts(g, view, "axis"))
+	var origin := ""
+	var destination := ""
+	var shutdown := ""
+	for raw: Variant in ports:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		if bool(row.get("shutdown", false)):
+			shutdown = str(row.get("hex", ""))
+			continue
+		if not bool(row.get("usable", false)):
+			continue
+		if origin == "":
+			origin = str(row.get("hex", ""))
+		elif str(row.get("hex", "")) != origin and destination == "":
+			destination = str(row.get("hex", ""))
+	expect.call(origin != "" and destination != "" and shutdown != "",
+		"海运：轴心可用港 / 到达港 / 被苏军 ZOC 关停港就绪（%s）" % shutdown)
+	if origin == "" or destination == "" or shutdown == "":
+		return
+	var unit_id := ""
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var u: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(u.get("side", "")) != "axis" or str(u.get("hex", "")) != origin:
+			continue
+		if str(u.get("status", "")) != "on-map" or not bool(u.get("combat", false)):
+			continue
+		unit_id = str(raw_id)
+		break
+	expect.call(unit_id != "", "海运：出发港有轴心地面件可作货（%s）" % unit_id)
+	if unit_id == "":
+		return
+	# §19.0f-A：被运单位须 Move Mode（合并初设轴心地面件多为 Combat 面）。
+	(g["units"] as Dictionary)[unit_id]["mode"] = "move"
+	var before_v: Variant = (g["units"] as Dictionary)[unit_id]
+	var before: Dictionary = (before_v as Dictionary).duplicate(true) if before_v is Dictionary else {}
+	view = MergedMovement.state_view(g, "axis")
+	var opts := MergedSealift.options(g, view, "axis", origin, destination)
+	expect.call((opts.get("units", []) as Array).has(unit_id),
+		"海运：候选只给同港本方 Move Mode 且未行动的货（%d 件）" % (opts.get("units", []) as Array).size())
+	var applied := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	var report_v: Variant = (applied.value as Dictionary).get("report", {}) \
+		if applied.ok and applied.value is Dictionary else {}
+	var report: Dictionary = report_v if report_v is Dictionary else {}
+	var cost := float(report.get("cost", 0.0))
+	expect.call(applied.ok and cost > 0.0,
+		"海运：轴心移动阶段两港装运成功（%s → %s，货载 %.2f SP）" % [origin, destination, cost])
+	if not applied.ok:
+		return
+	var piece: Dictionary = (g["units"] as Dictionary)[unit_id]
+	expect.call(str(piece.get("hex", "")) == destination
+		and str(piece.get("navalMovedPhase", "")) != "" and piece.get("sealifted", false) == true,
+		"海运：货到到达港并记 navalMovedPhase / sealifted")
+	# 三本账：Sea Cap 阶段键、起讫两港容量台账、载货单位本阶段 MP。
+	var used_v: Variant = g.get("sealiftUsed", {})
+	var used: Dictionary = used_v if used_v is Dictionary else {}
+	expect.call(used.size() == 1 and absf(float(used.values()[0]) - cost) < 0.01,
+		"海运：Sea Cap 台账按 turn|phase|side 记一次（%.2f）" % float(used.values()[0] if used.size() > 0 else 0.0))
+	var ledgers_v: Variant = g.get("portLedgers", {})
+	var ledgers: Dictionary = ledgers_v if ledgers_v is Dictionary else {}
+	expect.call(ledgers.size() == 2,
+		"海运：起讫两港各扣一次装载/卸载容量（%d 键）" % ledgers.size())
+	var activity_v: Variant = g.get("groundActivity", {})
+	var spent_v: Variant = (activity_v as Dictionary).get("spent", {}) if activity_v is Dictionary else {}
+	var spent: Dictionary = spent_v if spent_v is Dictionary else {}
+	expect.call(spent.has(unit_id), "海运：载货单位本阶段 MP 已用尽并写回 groundActivity")
+	# 视图归一字段不得落原始件：除三个 L1 字段外，原始件逐键不变。
+	var after_v: Variant = (g["units"] as Dictionary)[unit_id]
+	var after: Dictionary = (after_v as Dictionary).duplicate(true) if after_v is Dictionary else {}
+	for key: String in ["hex", "navalMovedPhase", "sealifted"]:
+		before.erase(key)
+		after.erase(key)
+	expect.call(JSON.stringify(before) == JSON.stringify(after),
+		"海运：只回灌 hex/navalMovedPhase/sealifted，归一视图字段不落原始件")
+	# ④ 已动 / ZOC / 额度 / 阶段 / 行动方五道拒。
+	piece["hex"] = origin
+	view = MergedMovement.state_view(g, "axis")
+	var moved_again := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	expect.call(not moved_again.ok,
+		"海运：同一单位本阶段已动，再装运被拒（%s）" % str(moved_again.get("errorCode", "")))
+	piece.erase("navalMovedPhase")
+	piece.erase("sealifted")
+	if activity_v is Dictionary:
+		var spent_now_v: Variant = (activity_v as Dictionary).get("spent", {})
+		if spent_now_v is Dictionary:
+			(spent_now_v as Dictionary).erase(unit_id)
+	g.erase("sealiftUsed")
+	g.erase("portLedgers")
+	view = MergedMovement.state_view(g, "axis")
+	var zoc_bad := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": shutdown})
+	expect.call(not zoc_bad.ok and str(zoc_bad.get("errorCode", "")) == "naval:19.0a",
+		"海运：到达港被敌方 ZOC 关停即拒（19.0f-E / 19.0a）")
+	g["seaCap"] = {"soviet": 2.0, "axis": 0.3}
+	view = MergedMovement.state_view(g, "axis")
+	var low_cap := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	expect.call(not low_cap.ok and str(low_cap.get("errorCode", "")) == "naval:19.0f-E",
+		"海运：超过本阶段剩余海运力即拒（%s）" % str(low_cap.get("errorCode", "")))
+	g.erase("seaCap")
+	view = MergedMovement.state_view(g, "axis")
+	var no_cap := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	expect.call(not no_cap.ok, "海运：盘面无 Sea Cap 数据时按 0 拒（不猜数）")
+	g["seaCap"] = {"soviet": 2.0, "axis": 2.0}
+	cursor["phase"] = "reinforcement"
+	g["cursor"] = cursor
+	view = MergedMovement.state_view(g, "axis")
+	var wrong_phase := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	expect.call(not wrong_phase.ok and str(wrong_phase.get("errorCode", "")).begins_with("naval:"),
+		"海运：仅 Movement Phase 可做（增援阶段按 L1 拒：%s）" % str(wrong_phase.get("errorCode", "")))
+	cursor["phase"] = "movement"
+	cursor["phasing"] = "soviet"
+	g["cursor"] = cursor
+	view = MergedMovement.state_view(g, "axis")
+	var wrong_actor := MergedSealift.apply(g, view, "axis",
+		{"unitIds": [unit_id], "origin": origin, "destination": destination})
+	expect.call(not wrong_actor.ok and str(wrong_actor.get("errorCode", "")) == "link:action-actor",
+		"海运：非行动方调用被行动方闸门拒")
 
 
 static func _merged_fuel_cases(expect: Callable) -> void:

@@ -38,6 +38,12 @@ static func ur_bde_refs() -> Array:
 	return UR_STACKS.keys()
 
 
+## §19.0f 海运力（Sea Cap）底值：06「达摩克利斯之剑」剧本套装印值，`{side: SP}`。
+## 苏军 3 SP、轴心 1 SP（Playbook p10–p12 §5.6；`january_campaign` 的 `seaCapRemaining` 同源）。
+static func sea_cap_values() -> Dictionary:
+	return {"soviet": float(SOVIET_SETUP["seaCapSP"]), "axis": float(AXIS_SETUP["seaCapSP"])}
+
+
 static func is_ur_bde(ref: String) -> bool:
 	return UR_STACKS.has(ref)
 

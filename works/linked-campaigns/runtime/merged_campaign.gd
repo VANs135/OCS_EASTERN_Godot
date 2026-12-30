@@ -16,6 +16,8 @@ const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arriv
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
+const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
+const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
 const UnitIdentity := preload("res://works/linked-campaigns/runtime/unit_identity.gd")
 
@@ -100,6 +102,9 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["turnDates"] = dates.duplicate(true)
 	game["objectives"] = objectives.duplicate(true)
 	game["groups"] = (GROUPS[map_id] as Array).duplicate()
+	# §19.0f：海运力底值 `{side: SP}`。只抄成员作品剧本印值（不猜、不跨档顶替），
+	# 缺数据的档给空表 —— 海运整链按 0 拒（`merged_sealift.sea_cap_of`）。
+	game["seaCap"] = _sea_cap_table(map_id, opening_id, meta, str(prepared.get("date", "")))
 	game["over"] = false
 	game["terminalReached"] = false
 	game["outcome"] = {}
@@ -213,6 +218,20 @@ static func build(prepared: Dictionary) -> Dictionary:
 
 static func _copy_array(value: Variant) -> Array:
 	return (value as Array).duplicate(true) if value is Array else []
+
+
+## §19.0f 海运力底值查表：`{side: SP}`，数据来自成员作品剧本印值（L3 rules 常量，用例与作品
+## 剧本 `data.json` 逐项对表）。两档 tfb-ttw 的 TFB/TTW 剧本本身没有 Sea Cap 印值，属数据缺口，
+## 只有 1 月档沿用「达摩克利斯之剑」套装值（与 `january_campaign.gd::seaCapRemaining` 同源）；
+## 没有数据的档返回空表，海运按 0 拒，不拿别的作品或别的年代档顶替。
+## 剧本归属（克里米亚档 = 铁十字）由联动包映射数据保证，这里只按联动包 id 分档，不比较剧本号（R7b）。
+static func _sea_cap_table(map_id: String, opening_id: String, _meta: Dictionary,
+		date: String) -> Dictionary:
+	if map_id == "ttw-crimea":
+		return CrimeaLink.sea_cap_values(date)
+	if map_id == "tfb-ttw" and opening_id == "january":
+		return Sword.sea_cap_values()
+	return {}
 
 
 ## §4.8a 段/阶段末堆叠闸门：本侧当前超上限、且不在初设基线内或已被加剧的格存在即拒
