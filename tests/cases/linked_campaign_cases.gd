@@ -2576,6 +2576,10 @@ static func _merged_sealift_cases(expect: Callable) -> void:
 		"海运：轴心移动阶段两港装运成功（%s → %s，货载 %.2f SP）" % [origin, destination, cost])
 	if not applied.ok:
 		return
+	expect.call(absf(float(opts.get("originCapacityT", 0.0)) - float(report.get("originCapacityT", 0.0))) < 0.01
+		and absf(float(opts.get("destinationCapacityT", 0.0))
+			- float(report.get("destinationCapacityT", 0.0))) < 0.01,
+		"海运：候选容量与 L1 report 同源（折档/ZOC 后的实际容量，不用印值 ×4 自算）")
 	var piece: Dictionary = (g["units"] as Dictionary)[unit_id]
 	expect.call(str(piece.get("hex", "")) == destination
 		and str(piece.get("navalMovedPhase", "")) != "" and piece.get("sealifted", false) == true,

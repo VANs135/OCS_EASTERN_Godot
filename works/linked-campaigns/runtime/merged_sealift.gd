@@ -172,6 +172,8 @@ static func write_back(game: Dictionary, side: String, planned: Dictionary) -> D
 
 ## 本港此刻可海运的货（只读，供共享 UI 画按钮）：逐单位拿 L1 `plan_sealift` 试算。
 ## 目的地由界面另选，故候选按「已指定起讫港」给（`plan_sealift` 两港齐判，本层不复制判据）。
+## 容量字段取 L1 report 的 `originCapacityT`/`destinationCapacityT`（已含命中折档、ZOC 归零与
+## ratios），**不要**用印值 ×4 自算——那会把被折档或 ZOC 关停的港显示成满容量；全候选被拒时给 0。
 static func options(game: Dictionary, view: Dictionary, side: String, origin: String,
 		destination: String) -> Dictionary:
 	var facts := zoc_facts(game, view, side)
@@ -202,6 +204,8 @@ static func options(game: Dictionary, view: Dictionary, side: String, origin: St
 		candidates.append(str(raw_id))
 	var out: Array = []
 	var costs := {}
+	var origin_capacity_t := 0.0
+	var destination_capacity_t := 0.0
 	for raw_id: Variant in candidates:
 		var unit_id := str(raw_id)
 		var action := {"unitIds": [unit_id], "origin": origin, "destination": destination}
@@ -214,6 +218,9 @@ static func options(game: Dictionary, view: Dictionary, side: String, origin: St
 		var report: Dictionary = report_v if report_v is Dictionary else {}
 		out.append(unit_id)
 		costs[unit_id] = float(report.get("cost", 0.0))
+		if origin_capacity_t <= 0.0:
+			origin_capacity_t = float(report.get("originCapacityT", 0.0))
+			destination_capacity_t = float(report.get("destinationCapacityT", 0.0))
 	return {
 		"origin": origin,
 		"destination": destination,
@@ -221,8 +228,8 @@ static func options(game: Dictionary, view: Dictionary, side: String, origin: St
 		"costs": costs,
 		"seaCap": sea_cap_of(game, side),
 		"used": _used_of(game, view, side),
-		"originCapacityT": float((ports[origin] as Dictionary).get("printedCapacitySp", 0.0)) * 4.0,
-		"destinationCapacityT": float((ports[destination] as Dictionary).get("printedCapacitySp", 0.0)) * 4.0,
+		"originCapacityT": origin_capacity_t,
+		"destinationCapacityT": destination_capacity_t,
 	}
 
 
