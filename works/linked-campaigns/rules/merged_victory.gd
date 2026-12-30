@@ -8,12 +8,16 @@ extends RefCounted
 ## 折算城控并按 §5.0 加总定档；11 城表仍只有 `works/tfb/data/rules.json` 一份，由会话层随 `prepare`
 ## 注入 `tfbScoring` 转交——作品之间不互相 preload，见 check-scenarios R8），
 ## 以及 CRM 05「铁十字」独立胜负（`rules/merged_crimea_victory.gd`：#218 起接控制档，
-## 「追溯补给」档因 12.6 补给网未建如实标 `pending-trace`，不冒充已结算）。
+## #224 起「追溯补给」档接到 §12.6 网（终局由 `crimea_trace` 装一次网、结果以纯数据回传），
+## 未注入时如实标 `pending-trace`，不冒充已结算）。
 
 const JanuaryVictory := preload("res://works/linked-campaigns/rules/january_victory.gd")
 const SwordOfDamocles := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const MergedTFBVictory := preload("res://works/linked-campaigns/rules/merged_tfb_victory.gd")
 const MergedCrimeaVictory := preload("res://works/linked-campaigns/rules/merged_crimea_victory.gd")
+const MergedUnitView := preload("res://works/linked-campaigns/rules/merged_unit_view.gd")
+## #224：CRM 05 ②档的追溯网由 runtime 侧一次装好（与燃料判据同一张网），本层只消费纯数据。
+const MergedFuel := preload("res://works/linked-campaigns/runtime/merged_fuel.gd")
 
 
 ## 合并初设的 `objectives.thirdWinter` → `january_victory` 认的扁平形状（`vp.start` / `vpSources`）。
@@ -94,7 +98,7 @@ static func sudden_verdict(game: Dictionary) -> Dictionary:
 
 ## 判定并落账：命中时写 `thirdWinterAuto`、`victory` 与 `outcome`，由调用方置 `over`。
 ## 返回空字典表示未触发；重复调用返回已落账的判定，不重复改写。
-static func screen_sudden(game: Dictionary) -> Dictionary:
+static func screen_sudden(game: Dictionary, trace: Dictionary = {}) -> Dictionary:
 	var stamped: Variant = game.get("thirdWinterAuto", null)
 	if stamped is Dictionary and not (stamped as Dictionary).is_empty():
 		return stamped
@@ -105,7 +109,7 @@ static func screen_sudden(game: Dictionary) -> Dictionary:
 		return {}
 	game["thirdWinterAuto"] = verdict
 	game["victory"] = _ttw_component(game)
-	game["outcome"] = outcome(game)
+	game["outcome"] = outcome(game, trace)
 	return verdict
 
 
@@ -113,25 +117,40 @@ static func screen_sudden(game: Dictionary) -> Dictionary:
 ## 必须在置 `over` 之前调用（台账自身对终局有闸门）。终局先按当时分数判突然死亡，
 ## 命中则不再结算城市分（与第三冬 `complete-campaign-cleanup` 同序）。
 static func settle_end(game: Dictionary) -> Dictionary:
+	# §12.6 网只装一次：②档的追溯补给与燃料判据共用同一张网，终局前装配、结果以纯数据往下传。
+	var trace := crimea_trace(game)
 	if game.get("thirdWinterAuto") is Dictionary:
-		var stamped := outcome(game)
+		var stamped := outcome(game, trace)
 		game["outcome"] = stamped
 		return stamped
 	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
 	if ledger.is_empty() or bool(ledger.get("endSettled", false)):
-		var existing := outcome(game)
+		var existing := outcome(game, trace)
 		game["outcome"] = existing
 		return existing
-	if not screen_sudden(game).is_empty():
-		return game.get("outcome", {}) if game.get("outcome") is Dictionary else outcome(game)
+	if not screen_sudden(game, trace).is_empty():
+		return game.get("outcome", {}) if game.get("outcome") is Dictionary else outcome(game, trace)
 	var sevastopol: Array = [] if crimea_bonus(game).is_empty() else sevastopol_world(game)
 	JanuaryVictory.settle_end(game, sevastopol)
-	var settled := outcome(game)
+	var settled := outcome(game, trace)
 	game["outcome"] = settled
 	return settled
 
 
-static func outcome(game: Dictionary) -> Dictionary:
+## CRM 05 ②档的追溯补给（§12.6）：按终局盘面装一次网，把「塞港 10 格内 Attack-Capable 苏军单位
+## 各自有无追溯补给」算成纯数据（见 `merged_crimea_victory.gd::evaluate_trace`）。
+## 缺 CRM 05 表或锚点投影不出来时返回空字典（组件如实标 `not-wired`）。
+static func crimea_trace(game: Dictionary) -> Dictionary:
+	var objectives_v: Variant = game.get("objectives", {})
+	if not objectives_v is Dictionary or not (objectives_v as Dictionary).has("crimeaStandalone"):
+		return {}
+	var units := MergedUnitView.units_of(game)
+	var env := MergedFuel.environment(game, {"units": units}, "soviet")
+	var net: Variant = env.get("network", null)
+	return MergedCrimeaVictory.evaluate_trace(game, net, units)
+
+
+static func outcome(game: Dictionary, trace: Dictionary = {}) -> Dictionary:
 	var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
 	var components := {}
 	var ledger_v: Variant = game.get("vpLedger", {})
@@ -145,7 +164,7 @@ static func outcome(game: Dictionary) -> Dictionary:
 		components["tfb"] = MergedTFBVictory.component(game)
 	var crimea: Variant = objectives.get("crimeaStandalone", null)
 	if crimea is Dictionary and not (crimea as Dictionary).is_empty():
-		components["crimea"] = MergedCrimeaVictory.component(game)
+		components["crimea"] = MergedCrimeaVictory.component(game, trace)
 	var ttw_status := str((components.get("thirdWinter", {}) as Dictionary).get("status", ""))
 	return {"status": "scored" if ttw_status == "scored" else "pending-scoring",
 		"turn": int(game.get("turn", 1)), "date": str(game.get("date", "")),

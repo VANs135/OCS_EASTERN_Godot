@@ -11,12 +11,12 @@ extends RefCounted
 ## 分工：控制判据走 `merged_control.gd::control_of`（`hexControl` 优先、否则按盘面单位普查），
 ## 印刷格经 `data/board.gd::to_world` 投影成世界格；距离走 L1 `hex_grid.gd::distance`。
 ##
-## **诚实边界**：②档的「追溯补给」依赖 12.6 补给网。补给**源表**已按 §12.6a 落地
-## （`merged_supply_sources.gd`：TFB 2.1a/3.1a 边沿源 + TTW 2.1a/3.1a 派生与日期闸门），
-## 但源到格的 trace 路径（沿公路/铁路不限长度、离路 5 MP、ZOC 阻挡）尚未装配，
-## 因此本组件对②档仍只判**位置与 Attack-Capable**，补给一律标 `not-wired`。当②档只剩补给未判时，
-## 组件返回 `pending-trace` 且**不给 winner**——因为②档优先于③④⑤，此时结论无法确定，
-## 不能拿③④的结果冒充已结算。
+## **②档的追溯补给（#224 接线）**：§12.6a 源表与 §12.6b ZOC 剔除由 `merged_trace.gd` 给出，
+## 源到格的路径由 L1 `supply_network.gd::has_trace` 给出（沿公/铁路不限长度、离路 5 MP、
+## 源格敌 ZOC 阻挡）。装配在 runtime 侧一次做完（`merged_fuel.gd::environment`，与燃料判据同一张网），
+## 结果以**纯数据**经 `evaluate_trace` 交回本组件——本文件不 preload 任何 runtime 模块，
+## 避免 `movement → campaign → victory → crimea_victory → movement` 的 preload 环。
+## 未注入（中局展示、单测直调）时如实标 `not-wired`，不拿位置事实冒充已判补给。
 ##
 ## 时点：CRM 05 单作是 36 回合，合并盘面把两作时间线接成 63 回合（1943-09-26 → 1944-04-26），
 ## 本组件按**合并终局盘面**判（调用方在终局前取），不复用单作的回合数。
@@ -27,6 +27,7 @@ const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 
 const WORK := "crimea"
 const TRACE_STATUS := "not-wired"
+const TRACE_WIRED := "wired"
 
 
 ## 本联动包注入的 CRM 05 独立胜负表（`objectives.crimeaStandalone`），缺项返回空字典。
@@ -40,7 +41,8 @@ static func data(game: Dictionary) -> Dictionary:
 
 ## 逐档判定并给出组件结果。返回形状：
 ## `{status, winner, level, label, reason, bands[], control{}, sevastopol[], trace{}}`。
-static func component(game: Dictionary) -> Dictionary:
+## `trace` 为空字典表示调用方没注入追溯网（`not-wired`，②档挂 pending）。
+static func component(game: Dictionary, trace: Dictionary = {}) -> Dictionary:
 	var sa := data(game)
 	if sa.is_empty():
 		return {"status": "not-wired", "note": "缺 CRM 05 独立胜负表（objectives.crimeaStandalone）"}
@@ -51,7 +53,7 @@ static func component(game: Dictionary) -> Dictionary:
 	var out := {
 		"status": "unbanded",
 		"winner": "", "level": null, "label": "", "reason": "unbanded",
-		"bands": [], "control": {}, "sevastopol": [], "trace": trace_block(),
+		"bands": [], "control": {}, "sevastopol": [], "trace": trace_block(trace),
 	}
 	var control_seen := {}
 	var detail: Array = []
@@ -60,7 +62,7 @@ static func component(game: Dictionary) -> Dictionary:
 		if not raw is Dictionary:
 			continue
 		var band: Dictionary = raw
-		var row := _band_row(game, band, control_seen)
+		var row := _band_row(game, band, control_seen, trace)
 		detail.append(row)
 		if decided:
 			# 结论已定：后续各档仍逐条判出、供界面显示原文全序，但不再改判。
@@ -89,10 +91,17 @@ static func component(game: Dictionary) -> Dictionary:
 	return out
 
 
-## ②档补给未判的统一说明块（不复制 12.6 判据，只声明缺口）。
-static func trace_block() -> Dictionary:
+## ②档追溯网的说明块：注入时给「判了多少格、多少通」，未注入时如实声明缺口。
+static func trace_block(trace: Dictionary = {}) -> Dictionary:
+	if str(trace.get("status", "")) == TRACE_WIRED:
+		return {"status": TRACE_WIRED,
+			"note": "§12.6 追溯网已装配（§12.6a 三类源 + §12.6b 源格 ZOC 剔除，路径走 L1 `has_trace`）",
+			"side": str(trace.get("side", "")), "from": str(trace.get("from", "")),
+			"radius": int(trace.get("radius", 0)),
+			"candidates": (trace.get("candidates", []) as Array).size(),
+			"traced": int(trace.get("tracedCount", 0)), "any": bool(trace.get("any", false))}
 	return {"status": TRACE_STATUS,
-		"note": "12.6 trace 路径未建（源表已按 §12.6a 落地，源到格的路径与 5 MP 出网未接）：本档只判位置与 Attack-Capable，补给未判"}
+		"note": "12.6 trace 路径未注入（源表已按 §12.6a 落地，本档只判位置与 Attack-Capable，补给未判）"}
 
 
 ## 塞港两格（世界格）：与到达闸门同口径（`merged_control.city_hexes`，按盘面 `city_name=Sevastopol`），
@@ -116,9 +125,80 @@ static func sevastopol_world(game: Dictionary) -> Array:
 	return out
 
 
+## ②档的 `trace_within` 条件原文（`objectives.crimeaStandalone.terminal.bands[*].conditions`），
+## 找不到返回空字典（缺表时 `evaluate_trace` 什么都不判）。
+static func trace_condition_of(game: Dictionary) -> Dictionary:
+	var sa := data(game)
+	if sa.is_empty():
+		return {}
+	var terminal_v: Variant = sa.get("terminal", {})
+	var terminal: Dictionary = terminal_v if terminal_v is Dictionary else {}
+	var bands_v: Variant = terminal.get("bands", [])
+	if not bands_v is Array:
+		return {}
+	for raw_band: Variant in bands_v:
+		if not raw_band is Dictionary:
+			continue
+		var conds_v: Variant = (raw_band as Dictionary).get("conditions", [])
+		if not conds_v is Array:
+			continue
+		for raw_cond: Variant in conds_v:
+			if not raw_cond is Dictionary:
+				continue
+			if str((raw_cond as Dictionary).get("type", "")) == "trace_within":
+				return raw_cond
+	return {}
+
+
+## runtime 侧装配好补给网后调这里：把「②档的候选单位里，哪些有追溯补给」算成纯数据回传。
+## `net` 是 L1 `supply_network.gd` 实例（本文件只调 `has_trace`，不关心它是怎么装出来的）；
+## `units` 是**归一视图**（`rules/merged_unit_view.gd::units_of`），与 env 的 ZOC / 司令部同口径。
+static func evaluate_trace(game: Dictionary, net: Variant, units: Dictionary) -> Dictionary:
+	var cond := trace_condition_of(game)
+	if cond.is_empty() or net == null:
+		return {}
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var side := str(cond.get("side", ""))
+	var from := LinkMap.to_world(board, WORK, str(cond.get("from", "")))
+	var radius := int(cond.get("radius", 0))
+	var want_attack := bool(cond.get("attackCapable", false))
+	if from == "":
+		# 锚点投影不出来：不猜距离（与 `_trace_condition` 同口径），交回空字典如实 not-wired。
+		return {}
+	var candidates: Array = []
+	var traced := {}
+	var traced_count := 0
+	for raw_id: Variant in units.keys():
+		var u_v: Variant = units[raw_id]
+		if not u_v is Dictionary:
+			continue
+		var unit: Dictionary = u_v
+		if str(unit.get("side", "")) != side or str(unit.get("status", "")) != "on-map":
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		if want_attack and not attack_capable(unit):
+			continue
+		var dist := HexGrid.distance(hex, from)
+		if dist > radius:
+			continue
+		var mobility := str(unit.get("mobility", ""))
+		var ok := bool(net.has_trace(hex, mobility if mobility != "" else "wheel", unit))
+		candidates.append({"id": str(raw_id), "hex": hex, "distance": dist, "mobility": mobility,
+			"trace": ok})
+		traced[str(raw_id)] = ok
+		if ok:
+			traced_count += 1
+	return {"status": TRACE_WIRED, "side": side, "from": from, "radius": radius,
+		"attackCapable": want_attack, "candidates": candidates, "traced": traced,
+		"tracedCount": traced_count, "any": traced_count > 0}
+
+
 ## 单档：`satisfied`（全部条件为真）、`pending`（除未接判据外全真）、`pendingConditions`。
 ## `control_seen` 累积印刷格 → `{world, control}`，供 UI 显示与用例核对。
-static func _band_row(game: Dictionary, band: Dictionary, control_seen: Dictionary) -> Dictionary:
+static func _band_row(game: Dictionary, band: Dictionary, control_seen: Dictionary,
+		trace: Dictionary = {}) -> Dictionary:
 	var conds_v: Variant = band.get("conditions", [])
 	var conds: Array = conds_v if conds_v is Array else []
 	var rows: Array = []
@@ -128,7 +208,7 @@ static func _band_row(game: Dictionary, band: Dictionary, control_seen: Dictiona
 		if not raw is Dictionary:
 			continue
 		var cond: Dictionary = raw
-		var verdict := condition(game, cond, control_seen)
+		var verdict := condition(game, cond, control_seen, trace)
 		var row := {"type": str(cond.get("type", "")), "ok": bool(verdict.get("ok", false)),
 			"pending": bool(verdict.get("pending", false)), "facts": verdict.get("facts", {})}
 		rows.append(row)
@@ -153,13 +233,14 @@ static func _band_row(game: Dictionary, band: Dictionary, control_seen: Dictiona
 
 
 ## 单条件判定：`control` / `trace_within` / `always`（未知类型按不成立并记 `unknown`）。
-static func condition(game: Dictionary, cond: Dictionary, control_seen: Dictionary) -> Dictionary:
+static func condition(game: Dictionary, cond: Dictionary, control_seen: Dictionary,
+		trace: Dictionary = {}) -> Dictionary:
 	var kind := str(cond.get("type", ""))
 	match kind:
 		"control":
 			return _control_condition(game, cond, control_seen)
 		"trace_within":
-			return _trace_condition(game, cond)
+			return _trace_condition(game, cond, trace)
 		"always":
 			return {"ok": true, "pending": false, "facts": {}}
 	var facts := {"unknown": kind}
@@ -188,9 +269,10 @@ static func _control_condition(game: Dictionary, cond: Dictionary, control_seen:
 	return {"ok": ok, "pending": false, "facts": {"side": side, "hexes": cells}}
 
 
-## 位置条件：该方 on-map 的 Attack-Capable 单位中，有任一距 `from` ≤ `radius`。
-## 补给未接 → 只给位置事实，`pending=true` 由调用方决定是否用它否掉整档。
-static func _trace_condition(game: Dictionary, cond: Dictionary) -> Dictionary:
+## 位置 + 补给条件：该方 on-map 的 Attack-Capable 单位中，有任一距 `from` ≤ `radius` **且有追溯补给**。
+## 注入 `trace`（`evaluate_trace` 的产物）后给确定结论；未注入时只给位置事实，
+## `pending=true` 由调用方决定是否用它否掉整档（不拿位置冒充补给）。
+static func _trace_condition(game: Dictionary, cond: Dictionary, trace: Dictionary = {}) -> Dictionary:
 	var side := str(cond.get("side", ""))
 	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
 	var from := LinkMap.to_world(board, WORK, str(cond.get("from", "")))
@@ -202,6 +284,16 @@ static func _trace_condition(game: Dictionary, cond: Dictionary) -> Dictionary:
 		return {"ok": false, "pending": false,
 			"facts": {"side": side, "from": "", "radius": radius, "attackCapable": want_attack,
 				"error": "anchor-unprojected", "printed": str(cond.get("from", "")), "trace": TRACE_STATUS}}
+	# 注入的 trace 只对应原文那一条 `trace_within` 条件；side/from/radius 对不上就按未注入处理，
+	# 免得把别的档的判定套到本条上。
+	if str(trace.get("status", "")) == TRACE_WIRED and str(trace.get("side", "")) == side \
+			and str(trace.get("from", "")) == from and int(trace.get("radius", -1)) == radius:
+		var any := bool(trace.get("any", false))
+		return {"ok": any, "pending": false,
+			"facts": {"side": side, "from": from, "radius": radius, "attackCapable": want_attack,
+				"units": (trace.get("candidates", []) as Array).size(),
+				"traced": int(trace.get("tracedCount", 0)), "any": any,
+				"trace": TRACE_WIRED}}
 	var units_v: Variant = game.get("units", {})
 	var units: Dictionary = units_v if units_v is Dictionary else {}
 	var nearest := ""

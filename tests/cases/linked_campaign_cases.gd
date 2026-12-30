@@ -64,6 +64,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_port_supply_cases(expect)
 	_merged_sealift_cases(expect)
 	_merged_crimea_victory_cases(expect)
+	_merged_crimea_trace_cases(expect)
 	_merged_fuel_cases(expect)
 	_merged_hq_fuel_cases(expect)
 	_merged_formation_fuel_cases(expect)
@@ -2931,6 +2932,77 @@ static func _merged_crimea_victory_cases(expect: Callable) -> void:
 	expect.call(str(out_crm.get("status", "")) == "scored" and str(out_crm.get("winner", "")) == "axis",
 		"终局分栏的 crimea 组件已接线（不再是 not-wired）")
 
+
+## CRM 05 ②档的追溯补给接线（§12.6 + #223 源表）。#224。
+## 终局由 `merged_victory.crimea_trace` 装一次网、把「候选单位各自有无追溯补给」算成纯数据，
+## 组件只消费数据；未传时仍如实 `not-wired`（中局展示不装网、不冒充已判）。
+static func _merged_crimea_trace_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("ttw-crimea", "september", 4321)
+	expect.call(sept.ok, "CRM 05 追溯：ttw-crimea/september 可开局")
+	if not sept.ok:
+		return
+	var game: Dictionary = sept.value
+	var trace := MergedVictory.crimea_trace(game)
+	expect.call(str(trace.get("status", "")) == "wired" and str(trace.get("side", "")) == "soviet"
+		and str(trace.get("from", "")) == "M80.4" and int(trace.get("radius", 0)) == 10,
+		"CRM 05 追溯：网按原文条件装（soviet / F10.04→M80.4 / 10 格），%s" % str(trace))
+	expect.call((trace.get("candidates", []) as Array).is_empty() and int(trace.get("tracedCount", -1)) == 0
+		and not bool(trace.get("any", true)),
+		"CRM 05 追溯：9 月初设塞港 10 格内无苏军 Attack-Capable 单位，②档按位置即不成立")
+	var comp := MergedCrimeaVictory.component(game, trace)
+	expect.call(str((comp.get("trace", {}) as Dictionary).get("status", "")) == "wired"
+		and str(comp.get("status", "")) == "scored" and str(comp.get("winner", "")) == "axis"
+		and str(comp.get("level", "")) == "operational",
+		"CRM 05 追溯：注入网后②档给确定结论（不挂 pending-trace），落到 Feodosiya 战役级")
+	expect.call(not (comp.get("blockedBy", []) as Array).has("trace_within"),
+		"CRM 05 追溯：注入网后 blockedBy 不再含 trace_within")
+
+	# 位置命中但该格无追溯补给（1943-09 苏军源在半岛外）→ ②档确定不成立，而不是未判。
+	var near: Dictionary = game.duplicate(true)
+	var anchor_hex := str(trace.get("from", ""))
+	expect.call(_crimea_move_one(near, "soviet", "M80.5", true) != "",
+		"CRM 05 追溯用例：能把一个苏军战斗单位挪到 M80.5")
+	var near_trace := MergedVictory.crimea_trace(near)
+	expect.call((near_trace.get("candidates", []) as Array).size() == 1
+		and int(near_trace.get("tracedCount", -1)) == 0 and not bool(near_trace.get("any", true)),
+		"CRM 05 追溯：塞港相邻格的苏军战斗单位在 1943-09 无追溯补给（%s）" % str(near_trace.get("candidates", [])))
+	var near_comp := MergedCrimeaVictory.component(near, near_trace)
+	expect.call(str(near_comp.get("status", "")) == "scored" and str(near_comp.get("winner", "")) == "axis",
+		"CRM 05 追溯：有位置、无补给 → ②档确定不成立（不写成 pending-trace）")
+	var facts_near: Dictionary = ((((near_comp.get("bands", []) as Array)[1] as Dictionary)
+		.get("conditions", []) as Array)[0] as Dictionary).get("facts", {})
+	expect.call(int(facts_near.get("units", -1)) == 1 and int(facts_near.get("traced", -1)) == 0
+		and str(facts_near.get("trace", "")) == "wired",
+		"CRM 05 追溯：②档事实带出候选数 1、可追溯 0、trace=wired")
+
+	# 有追溯补给 → ②档成立并优先于③④⑤（用注入数据，避免依赖某档盘面是否真打得到半岛）。
+	var wired := {"status": "wired", "side": "soviet", "from": anchor_hex, "radius": 10,
+		"attackCapable": true,
+		"candidates": [{"id": "probe", "hex": anchor_hex, "distance": 0, "mobility": "leg", "trace": true}],
+		"traced": {"probe": true}, "tracedCount": 1, "any": true}
+	var ok_comp := MergedCrimeaVictory.component(game, wired)
+	expect.call(str(ok_comp.get("status", "")) == "scored" and str(ok_comp.get("winner", "")) == "soviet"
+		and str(ok_comp.get("level", "")) == "operational" and str(ok_comp.get("reason", "")) == "final",
+		"CRM 05 追溯：有追溯补给时②档成立，判苏军战役级（优先于轴心 Feodosiya 档）")
+	expect.call(int((ok_comp.get("trace", {}) as Dictionary).get("candidates", -1)) == 1
+		and int((ok_comp.get("trace", {}) as Dictionary).get("traced", -1)) == 1,
+		"CRM 05 追溯：trace 块带出候选数与被判通的格数")
+
+	# 串档防护：注入的 trace 与本条条件 side/from/radius 对不上时按未注入处理。
+	var mismatched := {"status": "wired", "side": "soviet", "from": "M999.999", "radius": 10,
+		"candidates": [], "traced": {}, "tracedCount": 0, "any": false}
+	var moved_g: Dictionary = game.duplicate(true)
+	_crimea_move_one(moved_g, "soviet", anchor_hex, true)
+	var mm_comp := MergedCrimeaVictory.component(moved_g, mismatched)
+	expect.call(str(mm_comp.get("status", "")) == "pending-trace"
+		and (mm_comp.get("blockedBy", []) as Array).has("trace_within"),
+		"CRM 05 追溯：注入的 trace 与原文条件锚点不一致 → 按未注入处理，仍挂 pending-trace")
+
+	# 中局展示：不给 trace 就绝不装网（不冒充已判、也不拖慢每帧）。
+	var lazy := MergedVictory.outcome(game)
+	var lazy_crimea: Dictionary = (lazy.get("components", {}) as Dictionary).get("crimea", {})
+	expect.call(str((lazy_crimea.get("trace", {}) as Dictionary).get("status", "")) == "not-wired",
+		"CRM 05 追溯：`outcome` 不带 trace 时不装网，crimea 组件的 trace 如实 not-wired")
 
 ## 把一个单位挪到 `hex`（`combat` 由 `attack` 决定），返回被挪的 id（无合适单位返回空）。
 static func _crimea_move_one(game: Dictionary, side: String, hex: String, attack: bool) -> String:

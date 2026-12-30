@@ -15,6 +15,7 @@ const Arrivals := preload("res://works/linked-campaigns/rules/arrivals.gd")
 const MergedArrivals := preload("res://works/linked-campaigns/rules/merged_arrivals.gd")
 const MergedControl := preload("res://works/linked-campaigns/rules/merged_control.gd")
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
+const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
@@ -480,17 +481,10 @@ static func _sync_phase(game: Dictionary) -> void:
 
 
 ## 当前阶段行动方：反应阶段为非行动方，其余阶段为行动方（OCS §2.2/§7.0）。
+## 实现已下移到 `rules/merged_phase.gd`（#224：`merged_fuel.gd` 也要按行动方取判据，
+## 若本文件被它 preload 就没法反过来用燃料网），这里保留同名入口给本文件与视图侧转调。
 static func phase_actor(game: Dictionary) -> String:
-	if bool(game.get("over", false)):
-		return ""
-	var cursor_v: Variant = game.get("cursor", {})
-	if not cursor_v is Dictionary or (cursor_v as Dictionary).is_empty():
-		return ""
-	var cursor: Dictionary = cursor_v
-	var phase_name := str(cursor.get("phase", ""))
-	if not Phase.is_phase(phase_name):
-		return ""
-	return Phase.conducted_by(phase_name, str(cursor.get("phasing", "")))
+	return MergedPhase.actor(game)
 
 
 static func _skipped_phases() -> Array:

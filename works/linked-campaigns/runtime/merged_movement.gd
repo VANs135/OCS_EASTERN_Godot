@@ -31,6 +31,7 @@ const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const UnitModel := preload("res://scripts/rules/series/contracts/unit_model.gd")
 const Counter := preload("res://scripts/data/counter_movement.gd")
+const MergedUnitView := preload("res://works/linked-campaigns/rules/merged_unit_view.gd")
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedOverstack := preload("res://works/linked-campaigns/runtime/merged_overstack.gd")
@@ -134,14 +135,6 @@ static func _ground_weather(game: Dictionary, group: String) -> String:
 	return ground if ground in ["dry", "mud", "freeze", "ice"] else "dry"
 
 
-## 印面字段可能是数字、数字串或缺省 null（第三冬的 HQ/空军件就有 null），统一成浮点。
-static func _num(value: Variant) -> float:
-	if value is int or value is float:
-		return float(value)
-	if value is String and (value as String).is_valid_float():
-		return float(value)
-	return 0.0
-
 
 static func _on_map(hexes: Dictionary, hex: String) -> bool:
 	var cell: Variant = hexes.get(hex, null)
@@ -156,99 +149,18 @@ static func _settlement_hex(hexes: Dictionary, hex: String) -> bool:
 	return CITY_LEVELS.has(str((cell as Dictionary).get("city_level", "")))
 
 
-## 合并单位 → 通规盘面单位。印面两套方言：
-##   `stats.front/back`（TFB 与克里米亚的 VASSAL 印面）→ 走 `counter_movement.gd::ground`，
-##     机动类型由 MA 底色（白/黑/红/黄）折算，MA 取当前面；合并快照丢了底色，
-##     由会话层注入的 `mergedUnitColors`（按 `stats.id` 索引）补回，补不回就让 `mobility` 留空；
-##   平字段（第三冬的生成方言：`attack/move/mobility/allowance`）→ 直接落同名字段。
+## 合并单位 → 通规盘面单位。实现已下移到 `rules/merged_unit_view.gd`（#224：rules 侧判追溯补给
+## 要用同一套归一），这里保留同名入口给本文件的规划/写下调用。
 static func unit_view(piece: Dictionary, definition: Dictionary = {},
 		colors: Dictionary = {}) -> Dictionary:
-	var unit: Dictionary = piece.duplicate(true)
-	var stats: Variant = definition.get("stats", piece.get("stats", {}))
-	# 视图是只读契约（`state_view` 本身不回灌）：`openingUnitDefinitions[*].stats` 与
-	# `openingData` 里的同一批 stats 是共享引用，而 `openingData` 会随存档落盘
-	# （`merged_save.gd::SKIP_KEYS` 只剔 `openingUnitDefinitions`），所以补 `ma_color` 必须在副本上做。
-	# 直接写共享字典会把注入色写进存档（实测 1293 面、+56 KB），并把 `mergedUnitColors`
-	# 变成「先到先得」——注入表日后修正色值也不再生效。
-	var profile: Dictionary = (stats as Dictionary).duplicate(true) if stats is Dictionary else {}
-	if not unit.get("stats") is Dictionary:
-		unit["stats"] = profile
-	if profile.has("front") or profile.has("back"):
-		var def_id := str(profile.get("id", ""))
-		var colored: Variant = colors.get(def_id, null)
-		if colored is Dictionary:
-			for face_name: String in ["front", "back"]:
-				var face: Variant = profile.get(face_name, null)
-				if not face is Dictionary or str((face as Dictionary).get("ma_color", "")) != "":
-					continue
-				var color := str((colored as Dictionary).get(face_name, ""))
-				if color != "":
-					(face as Dictionary)["ma_color"] = color
-		var merged := Counter.ground(unit, profile)
-		unit = merged
-		unit["mobility"] = str(unit.get("mobility", ""))
-	else:
-		unit["combat"] = bool(unit.get("combat", false))
-		unit["attackCapable"] = _num(profile.get("attack", 0)) > 0.0 and bool(unit.get("combat", false))
-		unit["mode"] = str(unit.get("mode", "combat"))
-		unit["moveMode"] = unit.get("mode") == "move"
-		unit["mobility"] = str(profile.get("mobility", ""))
-		unit["allowance"] = _num(profile.get("allowance", 0.0))
-		var printed := _num(unit.get("re", profile.get("RE", 0.0)))
-		if printed <= 0.0:
-			printed = _num(unit.get("printedRe", 1.0))
-		unit["printedRe"] = printed
-	unit["id"] = str(unit.get("id", ""))
-	unit["name"] = str(definition.get("name", unit.get("name", "")))
-	unit["side"] = str(unit.get("side", ""))
-	unit["hex"] = str(unit.get("hex", ""))
-	unit["kind"] = str(unit.get("kind", "ground"))
-	unit["movementSupported"] = unit.get("movementSupported", true)
-	# §12.5c-A：编队归属是印面事实，`Counter.ground` 归一后仍按 piece 原值带回（不用 ref 前缀猜）。
-	unit["formationLabel"] = str(piece.get("formationLabel", unit.get("formationLabel", "")))
-	# §13.1b / §12.5c-B：司令部的投送距离是印刷值（战斗面 `dropRange`、移动面 `moveDropRange`）。
-	# 这里只把印面事实归一成通规形状 `headquarters.throwRange/mobility`，判定仍归 L1 `hq.gd`/`fuel.gd`。
-	# 司令部与该作印值同口径，不能只看 `kind`：合并件里第三冬写 `kind`，TFB/克里米亚只带 `combatCategory=="hq"`。
-	var is_hq := str(profile.get("kind", "")) == "hq" or str(profile.get("combatCategory", "")) == "hq"
-	if is_hq and str(profile.get("kind", "")) != "air-army-hq" and str(profile.get("kind", "")) != "luftflotte-hq":
-		var throw_v: Variant = _drop_range(profile, str(unit.get("mode", "combat")))
-		if throw_v != null:
-			var kessel := str(profile.get("hqKind", "")) == "kessel"
-			unit["headquarters"] = {"throwRange": float(throw_v),
-				"mobility": "leg" if kessel else "wheel", "kessel": kessel}
-	return unit
+	return MergedUnitView.unit_view(piece, definition, colors)
 
-
-## 印面投送距离按当前面取：移动面优先 `moveDropRange`，战斗面优先 `dropRange`；
-## 该面缺值时回落到另一面（只有一面有印值的司令部照样能投），两面都缺返回 null。
-static func _drop_range(profile: Dictionary, mode: String) -> Variant:
-	var combat_v: Variant = profile.get("dropRange")
-	var move_v: Variant = profile.get("moveDropRange")
-	var first: Variant = move_v if mode == "move" else combat_v
-	var second: Variant = combat_v if mode == "move" else move_v
-	if first is float or first is int:
-		return float(first)
-	if second is float or second is int:
-		return float(second)
-	return null
 
 
 ## 通规盘面状态视图（只读快照）：单位归一、`kind=playing`、游标原样、补给点/空军基地转通规形状。
 ## 写回只认 `apply_patch` 的字段，视图本身不回灌。
 static func state_view(game: Dictionary, side: String) -> Dictionary:
-	var units := {}
-	var defs: Dictionary = game.get("openingUnitDefinitions", {}) \
-		if game.get("openingUnitDefinitions") is Dictionary else {}
-	var colors: Dictionary = game.get("mergedUnitColors", {}) \
-		if game.get("mergedUnitColors") is Dictionary else {}
-	for raw_id: Variant in (game.get("units", {}) if game.get("units") is Dictionary else {}).keys():
-		var piece: Variant = (game.get("units") as Dictionary)[raw_id]
-		if not piece is Dictionary:
-			continue
-		var definition: Variant = defs.get(str((piece as Dictionary).get("definitionId", "")), {})
-		var unit := unit_view(piece, definition if definition is Dictionary else {}, colors)
-		unit["id"] = str(raw_id)
-		units[str(raw_id)] = unit
+	var units := MergedUnitView.units_of(game)
 	var view := {
 		"kind": "over" if bool(game.get("over", false)) else "playing",
 		"side": side,

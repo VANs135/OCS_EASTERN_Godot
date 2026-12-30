@@ -12,11 +12,15 @@ extends RefCounted
 ##      投送只查独立单位、投送距离与「本阶段同一 HQ 不能从另一格再投」，不再付油；
 ##      清理阶段末由 `release_bulk_fuel` 收回。
 ##
-## 状态视图由调用方（`merged_movement.gd`）给出，本文件只依赖 L1 + 同层数据装配，
-## 避免与 `merged_movement.gd` 互相 preload。
+## 状态视图由调用方（`merged_movement.gd`）给出，本文件只依赖 L1 + 同层数据装配。
+## #224 起本文件不再 preload `merged_campaign.gd`（「按游标取行动方」已下移到 `rules/merged_phase.gd`），
+## 因此 `merged_victory.gd` 与 `merged_campaign.gd` 可以反向使用本文件的 `environment`
+## （CRM 05 ②档的追溯补给判据走的就是这张网，见 `rules/merged_victory.gd::crimea_trace`）。
 ##
 ## 尚未接线（按拒绝码显式挡住的相邻入口，本子链不猜规则）：
-##   运输件/马车货舱付款（`cargo` 未装配）、12.6 追溯补给（三快照无源表）。
+##   运输件/马车货舱付款（`cargo` 未装配）、12.6c 吃图上补给与 12.6e/6f/6g
+##   （源表与路径已在 `rules/merged_trace.gd` + 本文件 `environment` 里，这三类仍未接）、
+##   12.7 延补队（无印面算子）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
@@ -32,7 +36,7 @@ const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
 const MergedTrace := preload("res://works/linked-campaigns/rules/merged_trace.gd")
-const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
 
 const ACTIONS := ["fuel-unit", "fuel"]
 ## §12.5c-B 的两个入口：先买司令部批量油，再向独立单位投送。
@@ -67,7 +71,7 @@ static func window_open(game: Dictionary, view: Dictionary, side: String) -> boo
 	var cursor: Dictionary = view.get("cursor", {}) if view.get("cursor") is Dictionary else {}
 	if not FUEL_PHASES.has(str(cursor.get("phase", ""))):
 		return false
-	var actor := MergedCampaign.phase_actor(game)
+	var actor := MergedPhase.actor(game)
 	return actor != "" and actor == side
 
 
@@ -116,7 +120,7 @@ static func source_counts(game: Dictionary, view: Dictionary, side: String,
 static func apply(game: Dictionary, view: Dictionary, side: String, action: Dictionary) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
-	var actor := MergedCampaign.phase_actor(game)
+	var actor := MergedPhase.actor(game)
 	if actor == "" or actor != side:
 		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
 	var unit_id := str(action.get("unitId", action.get("unit_id", "")))
@@ -287,7 +291,7 @@ static func apply_hq_buy(game: Dictionary, view: Dictionary, side: String,
 		action: Dictionary) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
-	var actor := MergedCampaign.phase_actor(game)
+	var actor := MergedPhase.actor(game)
 	if actor == "" or actor != side:
 		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
 	var hq_id := str(action.get("headquartersId", action.get("hq", action.get("unitId", ""))))
@@ -348,7 +352,7 @@ static func apply_hq_deliver(game: Dictionary, view: Dictionary, side: String,
 		action: Dictionary) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
-	var actor := MergedCampaign.phase_actor(game)
+	var actor := MergedPhase.actor(game)
 	if actor == "" or actor != side:
 		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
 	var unit_id := str(action.get("unitId", action.get("unit_id", "")))
@@ -539,7 +543,7 @@ static func apply_formation_buy(game: Dictionary, view: Dictionary, side: String
 		action: Dictionary) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
-	var actor := MergedCampaign.phase_actor(game)
+	var actor := MergedPhase.actor(game)
 	if actor == "" or actor != side:
 		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
 	var label := str(action.get("formation", action.get("formationId", ""))).strip_edges()

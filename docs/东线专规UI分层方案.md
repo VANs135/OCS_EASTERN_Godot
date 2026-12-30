@@ -1319,3 +1319,12 @@ UiView.modules.<module_id>:
 - 实测：9 月轴心源 110（111 减 `M108.0` 被 ZOC 压）/ 溯源目标 5425 格 / 60 个战斗单位空 0；苏军 53 / 1976 / 0；1 月轴心 81 / 1（`M79.9` 断补）、苏军 80 / 0（`game.date=1944-01-26`）；TTW-CRM 轴心 75 + 14 港 = 89 / 0、苏军 31 / 0。修前 9 月轴心同类单位 60 个里 53 个取不到追溯。
 - 用例：`_merged_trace_cases` 7 条；`_merged_port_supply_cases` 两处改随 `sources` 全集语义；整跑 846 到 **853/853**（stderr 0）。
 - 诚实遗留：火车卸货格未单独枚举核对、延补队（§12.7）未接、§12.6c 吃图上补给与 §12.6e/6f/6g 未接、CRM 05 ②档 `pending-trace` 未回填、`hexControl` 只装初设（源格日后易手需进控制台账）。
+
+## 2026-12-31：批次 #224 CRM 05 ②档追溯补给回填
+
+- 前置（破 preload 环）：`runtime/merged_fuel.gd` 原先 preload `runtime/merged_campaign.gd` 只为 5 处 `phase_actor`，这条边使 `merged_campaign` 无法反向使用燃料网；把「按游标取行动方」下移到 L2 `rules/merged_phase.gd::actor`（只依赖 L1 `phase_order.gd`），`merged_campaign.phase_actor` 保留同名转调。②档要按**归一单位**判 ZOC / 司令部投送（与燃料判据同口径），而 `unit_view` 在 `runtime/merged_movement.gd`；`merged_crimea_victory`(rules) 直接 preload 它会成环，故把 `unit_view`/`_num`/`_drop_range` 与新增 `units_of` 下移到 L2 `rules/merged_unit_view.gd`，`merged_movement.unit_view` 与 `state_view` 改调该模块（逐字等价，全量用例兜底）。
+- 接线：`merged_victory.settle_end` 终局先调 `crimea_trace(game)` 装一次网（`MergedFuel.environment(game, {units: 归一单位}, "soviet")`），`merged_crimea_victory.evaluate_trace(game, net, units)` 按原文条件（`soviet` / `F10.04`→`M80.4` / 10 格 / `attackCapable`）筛候选、逐单位 `net.has_trace(hex, mobility, unit)`，产出纯数据 `{status, side, from, radius, candidates[], traced{}, tracedCount, any}`；`component(game, trace)` 消费该数据——wired 时②档 `ok=any`、`pending=false`，未注入时保持 `not-wired` + `pending-trace`（中局不装网）。
+- 串档防护：注入 trace 的 `side/from/radius` 与原文该条 `trace_within` 不一致时按未注入处理，仍挂 `pending-trace`。
+- 实测（`ttw-crimea/september`）：苏军源 31；9 月初设塞港 10 格内无苏军 Attack-Capable 单位（候选 0）→ 落到③轴心战役级；把一名苏军战斗单位挪到 `M80.5` → 候选 1、可追溯 0（苏军源都在 `M100.100` 一带）→ ②档确定不成立；注入 `any=true` → 判苏军战役级。
+- 用例：`_merged_crimea_trace_cases` 13 条，整跑 853 到 **866/866**（stderr 0）。
+- 诚实遗留：① 9 月初设无候选，②档在该档判不出分歧，wired 通路只由「有位置无补给」与注入数据覆盖；② 缺 MA 底色的件 `mobility` 留空、`has_trace` 回退 `wheel`；③ 司令部投送 / 延补队（§12.7）等特例未接，只按普通追溯判；④ 中局 `outcome` 仍标 `not-wired`，只有终局那次有结论；⑤ 建网 3–5 秒只在终局发生，日后每阶段刷新须先做缓存。
