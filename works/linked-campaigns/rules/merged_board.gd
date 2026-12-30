@@ -25,6 +25,8 @@ extends RefCounted
 ##   `lake`    — 湖岸格边：非封冻不可越过（§13.8b 的 ice 例外由专规/oracle overlay 处理）。
 ##   `unknown` — 河段缺 `river_class`：按 blocked 兜底并记进 `issues`，不静默放行。
 
+## 印面逐格边消耗的解析住在数据层（`data/board.gd::edge_costs`），这里只把它挂到通规 edge 上。
+const Board := preload("res://works/linked-campaigns/data/board.gd")
 const TerrainCost := preload("res://scripts/rules/series/terrain_cost.gd")
 
 const ROUTE_ROAD := "road"
@@ -64,14 +66,27 @@ static func graph(board: Dictionary) -> Dictionary:
 		var row: Dictionary = rows[raw_key]
 		var barrier := barrier_of(row, issues)
 		var barrier_name := str(barrier.get("barrier", BARRIER_NONE))
-		edges[key] = {
+		var item := {
 			"river": null if barrier_name == BARRIER_NONE else barrier_name,
 			"bridge": bool(row.get("bridge", false)),
 			"road": route_of(row, issues),
 			"rail": ROUTE_RAIL if bool(row.get("rail_present", false)) else null,
 			"special": str(barrier.get("special", "")),
 		}
+		var costs := edge_costs(row)
+		if costs.has("roadCost"):
+			item["roadCost"] = costs["roadCost"]
+		if costs.has("riverAdd"):
+			item["riverAdd"] = costs["riverAdd"]
+		edges[key] = item
 	return {"terrains": terrains, "edges": edges, "issues": issues}
+
+
+## 印面逐格边消耗（`road_mp` / `river_mp`）：语义见 `data/board.gd::edge_costs`。
+## 通规不认这两个键，故选装时才挂上去——**有印面值的边以印面为准**，没有的（如克里米亚
+## 单图无此字段）回落作品 TEC 的两档常数，未提供者行为完全不变。
+static func edge_costs(row: Dictionary) -> Dictionary:
+	return Board.edge_costs(row)
 
 
 ## 格边障碍档：通规只认 none/minor/major/blocked（`ordinary_cost` 的 hexside 表）；

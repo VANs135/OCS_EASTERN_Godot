@@ -52,22 +52,39 @@ static func cell_cost(tec: Dictionary, terrains: Array, mobility: String, ground
 
 
 ## §6.1d — 格边与路线：可用路线替代格内取费；否则格内 + 格边，被不可通行封顶。
+## `edge_values` 是**印面逐格边消耗**（可选）：`{"roadCost": {weather: [三列]}, "riverAdd": {...}}`，
+## 形状与 `GroundTerrain.chart_cost` 的印刷行一致（三列 = 履带/轮式/步行）。
+## 印表把格边消耗逐条印出来，作品 TEC 的「小河/大河」两档只是它的缺省汇总；
+## 故有印面值时以印面为准，缺省时才回落两档常数（不含任何作品字面量，未提供者行为不变）。
 static func ordinary_cost(tec: Dictionary, terrains: Array, barrier: String, routes: Array,
-		mobility: String, ground: String, data: Dictionary = {}) -> Variant:
+		mobility: String, ground: String, data: Dictionary = {},
+		edge_values: Dictionary = {}) -> Variant:
 	var index := _mobility_index(tec, mobility)
 	if index < 0:
 		return null
 	var canonical := UnitModel.normalize_mobility(mobility)
+	var printed_river: Variant = edge_values.get("riverAdd", null)
+	var printed_road: Variant = edge_values.get("roadCost", null)
 	var hexside: Variant = 0
-	if barrier == "minor":
+	if barrier == "blocked":
+		hexside = null
+	elif printed_river is Dictionary and barrier != "none" and barrier != "":
+		# 河被降档/架桥后 `barrier` 已是 none，此时不得再叠印面 `+n`。
+		hexside = GroundTerrain.chart_cost(printed_river, ground, mobility)
+	elif barrier == "minor":
 		hexside = (tec.hexside.minorFreeze if ground == "freeze" else tec.hexside.minorDry)[index]
 	elif barrier == "major":
 		hexside = (tec.hexside.majorFreeze if ground == "freeze" else tec.hexside.majorDry)[index]
-	elif barrier == "blocked":
-		hexside = null
 	var route_costs: Array = []
 	for route: String in routes:
-		if route == "road":
+		if printed_road is Dictionary and (route == "road" or route == "track"):
+			# 路线替代（§6.1d）：用印表这条边印的 MP，而非作品 TEC 的两档常数。
+			# 印面写 `P`/`All`（禁行）时不进候选：路线不可用，退回「格内 + 格边」，
+			# 不能让 `GroundTerrain.select_cost` 的 `float(null)` 把它读成 0 MP 免费通行。
+			var printed_cost: Variant = GroundTerrain.chart_cost(printed_road, ground, mobility)
+			if printed_cost is float or printed_cost is int:
+				route_costs.append(printed_cost)
+		elif route == "road":
 			if ground == "mud":
 				route_costs.append(tec.route.roadMudWheel if canonical == "wheel" else tec.route.roadMud)
 			else:
@@ -113,7 +130,13 @@ static func step_cost(tec: Dictionary, graph: Dictionary, from: String, to: Stri
 	if route == null and cell_cost(tec, a, mobility, weather, data) == null:
 		return null
 	var routes: Array = [] if route == null else [route]
-	return ordinary_cost(tec, b, "none" if river == null else str(river), routes, mobility, weather, data)
+	var edge_values := {}
+	if edge.get("riverAdd") is Dictionary:
+		edge_values["riverAdd"] = edge.get("riverAdd")
+	if edge.get("roadCost") is Dictionary:
+		edge_values["roadCost"] = edge.get("roadCost")
+	return ordinary_cost(tec, b, "none" if river == null else str(river), routes, mobility, weather,
+		data, edge_values)
 
 
 ## §17 天气窗口 — 冰冻时格边取常温与冰冻两列中较优者。

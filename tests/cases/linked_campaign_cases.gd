@@ -571,6 +571,7 @@ static func _merged_tec_cases(expect: Callable) -> void:
 			"%s 盘面格名/路线行/河行在注入表里零缺口" % tail)
 		_merged_tec_ownership(board, tail, expect)
 		_merged_tec_edge_cases(board, tables, tail, expect)
+	_merged_printed_edge_cases(expect)
 	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
 	var game: Dictionary = opened.value if opened.ok else {}
 	var injected: Dictionary = game.get("mergedTec", {})
@@ -725,6 +726,103 @@ static func _merged_tec_edge_cases(board: Dictionary, tables: Dictionary, tail: 
 				% [tail, tfb_minor, str(tfb_minor_cost)])
 		expect.call(crm_road == "" and crm_major == "" and crm_blocked == "",
 			"%s TFB 合并图无克里米亚归属格边，克里米亚表不参与该盘取费" % tail)
+
+
+## §6.1d 逐格边印面值（`road_mp`/`river_mp`）接入取费。#221。
+## 两件事分别钉死：①印面值真的被消费（造一条「表值≠印面值」的假格边，读数跟印面走）；
+## ②合并封版库上印面值与三作表值现在的读数完全一致（`printed_edge_audit` 零差异），
+## 于是接入不改变任何既有取费结果；克里米亚单图库无此字段，回落表值的路径照旧。
+static func _merged_printed_edge_cases(expect: Callable) -> void:
+	var data: Dictionary = Setup.merged_tec_data()
+	var tables: Dictionary = MergedTec.charts(data)
+	var pa := "X1.1"
+	var pb := "X1.2"
+	var key := Map.edge_key(pa, pb)
+	var hexes := {
+		pa: {"sources": [{"work": "tfb"}], "terrains_present": ["Open"]},
+		pb: {"sources": [{"work": "tfb"}], "terrains_present": ["Open"]},
+	}
+	var plain_road := {"edge_key": key, "hex_a": pa, "hex_b": pb, "edge_terrain": "none",
+		"road_present": true, "road_subclass": "Track"}
+	var printed_road: Dictionary = plain_road.duplicate(true)
+	printed_road["road_mp"] = {"dry": "2,2,2", "mud": "2,2,2"}
+	var plain_river := {"edge_key": key, "hex_a": pa, "hex_b": pb, "edge_terrain": "river",
+		"river_class": "minor"}
+	var printed_river: Dictionary = plain_river.duplicate(true)
+	printed_river["river_mp"] = {"dry": "+5,+5,+5", "freeze": "+5,+5,+5", "mud": "+5,+5,+5"}
+	expect.call(_printed_edge_value(printed_road, "roadCost").get("dry") == ["2", "2", "2"]
+		and _printed_edge_value(printed_river, "riverAdd").get("dry") == ["+5", "+5", "+5"],
+		"印面逐格边值解析成三列行表：`1/2,1/2,1/2` 拆成履带/轮式/步行、`+5` 原样留给 chart_cost 认叠加")
+	expect.call(_printed_edge_value({"river_mp": "SPECIAL(dnieper)"}, "riverAdd").is_empty()
+		and _printed_edge_value({}, "roadCost").is_empty(),
+		"`SPECIAL(dnieper)` 这类非字典值不进消耗值（归格边障碍判读），缺字段返回空表")
+	var road_table: Variant = MergedTec.step_cost({"hexes": hexes, "edges": {key: plain_road}},
+		tables, pa, pb, "leg", "dry")
+	var road_printed: Variant = MergedTec.step_cost({"hexes": hexes, "edges": {key: printed_road}},
+		tables, pa, pb, "leg", "dry")
+	expect.call(road_table == 1.0 and road_printed == 2.0,
+		"同一 Track 格边：无印面值时按表 `Track` 1.0，印面写 2 时读数跟印面 2.0（§6.1d 路线替代以印面为准，%s/%s）"
+			% [str(road_table), str(road_printed)])
+	var river_table: Variant = MergedTec.step_cost({"hexes": hexes, "edges": {key: plain_river}},
+		tables, pa, pb, "leg", "dry")
+	var river_printed: Variant = MergedTec.step_cost({"hexes": hexes, "edges": {key: printed_river}},
+		tables, pa, pb, "leg", "dry")
+	expect.call(river_table == 2.0 and river_printed == 6.0,
+		"同一 minor 河格边未架桥：表列 `Minor River` +1（格内 1 → 2.0），印面写 +5 时读 6.0（印面加成取代两档，%s/%s）"
+			% [str(river_table), str(river_printed)])
+	var bridged_printed: Variant = MergedTec.step_cost({"hexes": hexes, "edges": {key: printed_river}},
+		tables, pa, pb, "leg", "dry", {key: {"bridge": true, "route": "track"}})
+	expect.call(bridged_printed == 1.0,
+		"架桥后不再叠印面 `+n`（读数回到格内 1.0，河被降档即不吃加成）：%s" % str(bridged_printed))
+	var graph_data: Dictionary = MergedBoard.graph({"hexes": hexes, "edges": {key: printed_river}})
+	var graph_edge: Dictionary = graph_data.get("edges", {}).get(key, {})
+	expect.call((graph_edge.get("riverAdd", {}) as Dictionary).get("dry") == ["+5", "+5", "+5"]
+		and (graph_data.get("edges", {}) as Dictionary).has(key),
+		"`MergedBoard.graph` 把印面 `+n` 一并挂到通规 edge 上（通规取费路径同一份数据）")
+	for map_id: String in ["tfb-ttw", "ttw-crimea"]:
+		var response := Map.load_map(map_id)
+		if not response.ok:
+			expect.call(false, "%s 盘面可读（%s）" % [map_id, str(response.error)])
+			continue
+		var board: Dictionary = response.value
+		var report: Dictionary = MergedTec.printed_edge_audit(board, tables)
+		var checked := int(report.get("checked", 0))
+		var mismatch: Array = report.get("mismatch", [])
+		var issues: Array = report.get("issues", [])
+		var road_issues := 0
+		var river_issues := 0
+		for raw: Variant in issues:
+			match str((raw as Dictionary).get("kind", "")):
+				"edge-road-presence":
+					road_issues += 1
+				"edge-river-presence":
+					river_issues += 1
+		var heads: Array = []
+		for raw: Variant in mismatch.slice(0, 3):
+			heads.append(str(raw))
+		if map_id == "tfb-ttw":
+			expect.call(checked == 11978 and mismatch.is_empty(),
+				"tfb-ttw 封版库 11978 条带印面值的格边：印面与三作表逐列同读数、零差异（%d 条 / %d 差异 %s）"
+					% [checked, mismatch.size(), str(heads)])
+			expect.call(road_issues == 2 and river_issues == 3,
+				"tfb-ttw 引线自相矛盾如实上报：2 条边录了 `road_mp` 但 `road_present` 未录、3 条录了 `river_mp` 但 `edge_terrain` 不是 river（%d/%d）"
+					% [road_issues, river_issues])
+			var contradiction := "M1.69|M2.68"
+			var row: Dictionary = (board.get("edges", {}) as Dictionary).get(contradiction, {})
+			var leg_dry: Variant = MergedTec.step_cost(board, tables, "M1.69", "M2.68", "leg", "dry")
+			expect.call(not row.is_empty() and not bool(row.get("road_present", false))
+				and leg_dry == 3.0,
+				"路线值与 `road_present` 不自洽时不采信印面：Swamp/Open 格边按格内取最贵（沼泽步行 3.0）、不按印面 ½ 走（%s）"
+					% str(leg_dry))
+		else:
+			expect.call(checked == 0 and mismatch.is_empty() and issues.is_empty(),
+				"ttw-crimea 单图库无 `road_mp`/`river_mp` 字段：体检 0 条、取费全走表值回落（%d 条）" % checked)
+
+
+static func _printed_edge_value(row: Dictionary, key: String) -> Dictionary:
+	var parsed: Dictionary = Map.edge_costs(row)
+	var value: Variant = parsed.get(key, {})
+	return value if value is Dictionary else {}
 
 
 static func _merged_tec_from(key: String) -> String:

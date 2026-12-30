@@ -276,6 +276,15 @@ static func blocked_hex(work: String, cell: Dictionary) -> bool:
 ## 也照样按路线过——不能提前无条件拦掉，否则沿路穿过山口/沼泽整段失效。
 ## 表里没有这一行、或印面禁入，一律按不可通行（null）返回，不猜值；
 ## `overlay` 与通规同形：`{edge_key: {"bridge": true, "route": "track"|"road"}}`（架桥/浮桥）。
+##
+## §6.1d 的取费值有两处来源，**逐边印面值优先**：
+##   路线替代 — 这条边印的 `road_mp`（`data/board.gd::edge_costs().roadCost`）就是沿路走的 MP，
+##              比按 `road_subclass` 去表里找行更准（Primary Road 印 `1/3`、表里两档常数表达不出）；
+##   格边加成 — 这条边印的 `river_mp`（`riverAdd`）是过河 `+n` 本身，取代表里 minor/major 两档。
+## 两者缺一才回落作品表（克里米亚单图库无此字段，行为与接入前一致）。
+## 印面值与归属必须自洽才采信：路线值要求 `road_present` 为真（与 `route_of` 同一判据），
+## 河加成要求 `edge_terrain == "river"`；不自洽的边（印面录了值、归属没录）按「不猜」跳过印面值，
+## 由 `printed_edge_audit` 的 `issues` 报给源库补录，不在取费层替数据做主。
 static func step_cost(board: Dictionary, tables: Dictionary, from: String, to: String,
 		mobility: String, weather: String, overlay: Dictionary = {}) -> Variant:
 	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
@@ -294,6 +303,9 @@ static func step_cost(board: Dictionary, tables: Dictionary, from: String, to: S
 		return null
 	if blocked_hex(work, cell):
 		return null
+	var printed := Board.edge_costs(edge)
+	var printed_road: Variant = printed.get("roadCost", null)
+	var printed_river: Variant = printed.get("riverAdd", null)
 	var bridged := bool(edge.get("bridge", false))
 	var forced: Variant = null
 	var patch: Variant = overlay.get(str(edge.get("edge_key", "")), null)
@@ -319,12 +331,20 @@ static func step_cost(board: Dictionary, tables: Dictionary, from: String, to: S
 				return null
 	var costs: Array = []
 	if terrain != "river" or bridged:
-		for row_name: String in route_rows(work, edge):
-			if not rows.has(row_name):
-				continue
-			var cost: Variant = Ground.chart_cost(rows[row_name], weather, mobility)
-			if cost is float or cost is int:
-				costs.append(float(cost))
+		if printed_road is Dictionary and bool(edge.get("road_present", false)):
+			# 路线替代：印面给出的就是这条边沿路走的 MP，不再去表里按行名找（§6.1d）。
+			# 必须与 `route_of` 同一判据（`road_present` 为真才算有路），否则「印面录了
+			# `road_mp` 而 `road_present` 未录」的边会在取费层凭空多出一条路。
+			var printed_cost: Variant = Ground.chart_cost(printed_road, weather, mobility)
+			if printed_cost is float or printed_cost is int:
+				costs.append(float(printed_cost))
+		else:
+			for row_name: String in route_rows(work, edge):
+				if not rows.has(row_name):
+					continue
+				var cost: Variant = Ground.chart_cost(rows[row_name], weather, mobility)
+				if cost is float or cost is int:
+					costs.append(float(cost))
 	if costs.is_empty() and forced != null:
 		var forced_name := forced_row(work, str(forced))
 		if rows.has(forced_name):
@@ -337,9 +357,13 @@ static func step_cost(board: Dictionary, tables: Dictionary, from: String, to: S
 			return null
 	var crossing: Variant = 0
 	if crossing_row != "":
-		if not rows.has(crossing_row):
+		if printed_river is Dictionary:
+			# 格边加成：印面 `+n`（`P`/`All` 由 `chart_cost` 落成禁行），取代 minor/major 两档。
+			crossing = Ground.chart_cost(printed_river, weather, mobility)
+		elif not rows.has(crossing_row):
 			return null
-		crossing = Ground.chart_cost(rows[crossing_row], weather, mobility)
+		else:
+			crossing = Ground.chart_cost(rows[crossing_row], weather, mobility)
 	return Ground.select_cost(cell_cost(tables, cell, mobility, weather), crossing, costs)
 
 
@@ -412,3 +436,101 @@ static func audit(board: Dictionary, tables: Dictionary) -> Array:
 					issues.append({"kind": "edge-route-row", "edge_key": str(raw_key), "work": work,
 						"name": row_name})
 	return issues
+
+
+## 只读体检：**印面逐格边值**（`road_mp`/`river_mp`）与**作品表值**是否同一读数。
+## `step_cost` 已改成「印面优先、表为缺省」，所以两者不一致时结果跟印面走；这里把不一致
+## 逐条列出来，用例据此钉死当前为零——地图重导或某作改表后不再一致会立刻显形，
+## 而不是静默换口径。只比真正会被消费的组合（路线值只在不沿河或已架桥时读，河加成只在
+## 未架桥过河时读）。表里没这一行时不算差异（那是 `audit` 的 `edge-river-row`/`edge-route-row`）。
+## 返回 `{checked, mismatch: [{edge_key, work, kind, weather, mobility, printed, table}], issues}`。
+## `issues` 收「引线自相矛盾」的边：印面录了消耗值、而障碍/路线归属没录（或反之）——
+## 这类不是取费口径差，是数据判读缺口，取费层按「不猜」跳过印面值（与 `route_of`/`barrier_of`
+## 同一判据），缺口交源库补录。
+static func printed_edge_audit(board: Dictionary, tables: Dictionary) -> Dictionary:
+	var mismatch: Array = []
+	var issues: Array = []
+	var checked := 0
+	var rows_all: Dictionary = tables.get("rows", {}) if tables.get("rows") is Dictionary else {}
+	var hexes: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var edges: Dictionary = board.get("edges", {}) if board.get("edges") is Dictionary else {}
+	for raw_key: Variant in edges.keys():
+		var edge: Dictionary = edges[raw_key]
+		if str(edge.get("hex_b", "")) == "":
+			continue
+		var printed := Board.edge_costs(edge)
+		if printed.is_empty():
+			continue
+		checked += 1
+		var terrain := str(edge.get("edge_terrain", "none"))
+		var road_present := bool(edge.get("road_present", false))
+		if printed.has("roadCost") and not road_present:
+			issues.append({"kind": "edge-road-presence", "edge_key": str(raw_key),
+				"road_subclass": str(edge.get("road_subclass", ""))})
+		if printed.has("riverAdd") and terrain != "river":
+			issues.append({"kind": "edge-river-presence", "edge_key": str(raw_key),
+				"edge_terrain": terrain})
+		var works: Array = []
+		for hex: String in [str(edge.get("hex_a", "")), str(edge.get("hex_b", ""))]:
+			var cell: Variant = hexes.get(hex, null)
+			if not cell is Dictionary:
+				continue
+			var key := work_of(cell)
+			if key != "" and not works.has(key):
+				works.append(key)
+		var bridged := bool(edge.get("bridge", false))
+		var cls := str(edge.get("river_class", ""))
+		var river_row := ""
+		if terrain == "river" and not bridged and cls in ["minor", "major"]:
+			river_row = "Minor River" if cls == "minor" else "Major River"
+		for work: String in works:
+			if not rows_all.has(work):
+				continue
+			var rows: Dictionary = rows_all[work]
+			for weather: String in ["dry", "freeze", "mud"]:
+				for mobility: String in COLUMNS:
+					if printed.has("roadCost") and road_present and (terrain != "river" or bridged):
+						var table_road: Variant = _cheapest_row(rows, route_rows(work, edge), weather, mobility)
+						var printed_road: Variant = Ground.chart_cost(printed["roadCost"], weather, mobility)
+						# 表禁行（`null`/`all`）与印面通行也是差异，不能用 `!= null` 前置跳过，
+						# 否则这类不一致永远进不了 `mismatch`，护栏会静默失效。
+						if _label(table_road) != _label(printed_road):
+							mismatch.append({"edge_key": str(raw_key), "work": work, "kind": "road",
+								"weather": weather, "mobility": mobility,
+								"printed": _label(printed_road), "table": _label(table_road)})
+					if printed.has("riverAdd") and river_row != "":
+						if not rows.has(river_row):
+							continue
+						var table_river: Variant = Ground.chart_cost(rows[river_row], weather, mobility)
+						var printed_river: Variant = Ground.chart_cost(printed["riverAdd"], weather, mobility)
+						if _label(table_river) != _label(printed_river):
+							mismatch.append({"edge_key": str(raw_key), "work": work, "kind": "river",
+								"weather": weather, "mobility": mobility,
+								"printed": _label(printed_river), "table": _label(table_river)})
+	if not (board.get("edges") is Dictionary):
+		issues.append({"kind": "board-edges-missing"})
+	return {"checked": checked, "mismatch": mismatch, "issues": issues}
+
+
+## 一组路线行里取最便宜的一条（§6.1d 通规 `select_cost` 取 min），全不可行则禁行。
+static func _cheapest_row(rows: Dictionary, names: Array, weather: String, mobility: String) -> Variant:
+	var best: Variant = null
+	for row_name: String in names:
+		if not rows.has(row_name):
+			continue
+		var cost: Variant = Ground.chart_cost(rows[row_name], weather, mobility)
+		if cost is float or cost is int:
+			if not (best is float or best is int) or float(cost) < float(best):
+				best = cost
+	return best
+
+
+## 取费读数的归一标签：`null`（印面 `P`）与 `"all"` 都表示禁行，数值按三位小数比。
+static func _label(value: Variant) -> String:
+	if value == null:
+		return "blocked"
+	if value is String:
+		return "blocked" if str(value) == "all" else str(value)
+	if value is float or value is int:
+		return "%.3f" % float(value)
+	return str(value)
