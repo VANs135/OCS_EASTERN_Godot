@@ -31,6 +31,9 @@ const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Result := preload("res://scripts/core/result.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
+const Rng := preload("res://scripts/core/rng.gd")
+const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
+const BarrageResolution := preload("res://scripts/rules/series/barrage_resolution.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -55,6 +58,7 @@ static func run(ctx: Dictionary) -> void:
 	_merged_formation_fuel_cases(expect)
 	_merged_barrage_cases(expect)
 	_merged_facility_cases(expect)
+	_merged_aircraft_barrage_cases(expect)
 	_merged_projection_cases(expect)
 	_merged_arrival_settlement_cases(expect)
 	_merged_save_cases(expect)
@@ -3256,6 +3260,227 @@ static func _merged_facility_cases(expect: Callable) -> void:
 			and int((saved[probe_hex] as Dictionary).get("level", -1)) == int(after.get("level", -2)) \
 			and str((saved[probe_hex] as Dictionary).get("markerId", "")) == "probe:airbase",
 			"设施轰炸：存档往返保留降级后的基地与标记引用（%s）" % str(restored.get("errorCode", "ok")))
+
+
+## 机场轰炸用例的公共前置：找一个有射程的苏军炮兵，以及它射程内一个尚无基地的空闲格。
+static func _merged_airbase_spot(g: Dictionary, view: Dictionary) -> Dictionary:
+	var gun_id := ""
+	var gun_hex := ""
+	var gun_range := 0
+	for raw_id: Variant in (view.units as Dictionary).keys():
+		var unit: Dictionary = (view.units as Dictionary)[raw_id]
+		if str(unit.get("side", "")) != "soviet" or str(unit.get("hex", "")) == "" \
+				or not bool(unit.get("combat", false)):
+			continue
+		var profile: Dictionary = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		if profile.get("barrage") == null or int(profile.get("range", 0)) <= 0:
+			continue
+		gun_id = str(raw_id)
+		gun_hex = str(unit.get("hex", ""))
+		gun_range = int(profile.get("range", 0))
+		break
+	if gun_id == "":
+		return {}
+	var bases: Dictionary = g.get("airBases", {}) if g.get("airBases") is Dictionary else {}
+	var hexes: Dictionary = (g.get("board", {}) as Dictionary).get("hexes", {})
+	for raw_hex: Variant in hexes.keys():
+		var hex := str(raw_hex)
+		if not bool((hexes[raw_hex] as Dictionary).get("on_map", false)) or bases.has(hex):
+			continue
+		var d := _distance(gun_hex, hex)
+		if d < 1 or d > gun_range:
+			continue
+		return {"gun": gun_id, "gun_hex": gun_hex, "range": gun_range, "probe": hex}
+	return {}
+
+
+static func _probe_plane(id: String, hex: String, reduced: bool) -> Dictionary:
+	return {"id": id, "unitId": "%s-def" % id.replace(":", "-"), "ref": "Ju 87d",
+		"side": "axis", "hex": hex, "status": "on-map", "group": "air", "reduced": reduced}
+
+
+## §10.0c `(#)` 的确定性骰序：L1 `_apply_facility_to_work` 先掷 1 骰定设施表行，再对基地内每架
+## 飞机各掷 1 骰（≥ # 才受损）。用 mulberry32 搜种子，用例不依赖随机，也不改 L1 掷骰顺序。
+static func _facility_aircraft_seed(column: int, planes: int) -> Dictionary:
+	var matrix: Array = StandardContext.shared_barrage_table("facility").get("matrix", [])
+	var want := 1 + planes
+	for seed in range(1, 20001):
+		var rolled := Rng.roll_dice(Rng.create_rng_state(float(seed)), want)
+		if not rolled.ok:
+			continue
+		var faces: Array = (rolled.value.value as Dictionary).get("faces", [])
+		if faces.size() != want:
+			continue
+		var row := int(faces[0]) - 1
+		if row < 0 or row >= matrix.size() or column < 0 \
+				or column >= (matrix[row] as Array).size():
+			continue
+		var code := str((matrix[row] as Array)[column])
+		var parsed := BarrageResolution.facility_code(code)
+		if not parsed.ok:
+			continue
+		var threshold := int((parsed.value as Dictionary).get("aircraftLossAt", 0))
+		if threshold <= 0:
+			continue
+		var all_hit := true
+		for index in range(1, faces.size()):
+			if int(faces[index]) < threshold:
+				all_hit = false
+				break
+		if all_hit:
+			return {"seed": seed, "code": code, "threshold": threshold, "faces": faces}
+	return {}
+
+
+## §10.0c `(#)` 逐机损失（#209）：`state_for` 把在盘飞机并入 `state.units` 后，L1 的逐机掷骰
+## 结果按 `unitUpserts`/`unitRemoves` 回灌 `game.aircraft`（翻面 → `reduced`，第二次损失入死堆）。
+static func _merged_aircraft_barrage_cases(expect: Callable) -> void:
+	var opened := Setup.open_merged("tfb-ttw", "september", 4321)
+	expect.call(opened.ok, "机场逐机损失：tfb-ttw/september 可开局")
+	if not opened.ok:
+		return
+	var g: Dictionary = opened.value
+	var guard := 0
+	while guard < 10 and not (str(g.cursor.get("phase", "")) in ["combat", "exploitation"] \
+			and MergedCampaign.phase_actor(g) == "soviet"):
+		var actor := MergedCampaign.phase_actor(g)
+		var advanced := MergedMovement.complete_phase(g, actor if actor != "" else "soviet")
+		if not advanced.ok:
+			break
+		guard += 1
+	if str(g.cursor.get("phase", "")) != "combat":
+		expect.call(false, "机场逐机损失：推进到苏军战斗阶段（%s）" % str(g.cursor.get("phase", "")))
+		return
+	var view := MergedMovement.state_view(g, "soviet")
+	var spot := _merged_airbase_spot(g, view)
+	expect.call(not spot.is_empty(), "机场逐机损失：找得到射程内空闲格充当机场（%s）" % str(spot.get("probe", "")))
+	if spot.is_empty():
+		return
+	var probe_hex := str(spot.get("probe", ""))
+	var gun_id := str(spot.get("gun", ""))
+	(g.get("airBases", {}) as Dictionary)[probe_hex] = {"side": "axis", "level": 3,
+		"markerId": "probe:airbase", "ref": "Airbase Strength 3"}
+	var aircraft: Dictionary = g.get("aircraft", {}) if g.get("aircraft") is Dictionary else {}
+	aircraft["probe:a:1"] = _probe_plane("probe:a:1", probe_hex, false)
+	aircraft["probe:a:2"] = _probe_plane("probe:a:2", probe_hex, false)
+	aircraft["probe:a:3"] = {"id": "probe:a:3", "unitId": "probe-ac3-def", "ref": "Ju 87d",
+		"side": "axis", "hex": "", "status": "pool", "group": "air", "reduced": false}
+	g["aircraft"] = aircraft
+	var state := MergedBarrage.state_for(g, view, "soviet")
+	var state_units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	expect.call(state_units.has("probe:a:1") and state_units.has("probe:a:2"),
+		"机场逐机损失：在盘飞机并入炮击 state（%d 件）" % state_units.size())
+	var plane: Dictionary = {}
+	if state_units.get("probe:a:1") is Dictionary:
+		plane = state_units.get("probe:a:1")
+	expect.call(str(plane.get("kind", "")) == "aircraft" and plane.get("combat") == false \
+		and int(plane.get("steps", 0)) == 2 and int(plane.get("printedSteps", 0)) == 2,
+		"机场逐机损失：飞机按 §14.1b 两步并入且不进地面战斗（kind=%s steps=%d combat=%s）" % [
+			str(plane.get("kind", "")), int(plane.get("steps", -1)), str(plane.get("combat", true))])
+	expect.call(not state_units.has("probe:a:3"),
+		"机场逐机损失：池内飞机（无格号）不并入炮击 state")
+	var plan := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-preview", "unitIds": [gun_id], "target": probe_hex, "targetKind": "airbase"})
+	expect.call(plan.ok, "机场逐机损失：设施预览可用（%s）" % str(plan.get("errorCode", "ok")))
+	if not plan.ok:
+		return
+	var column := int(plan.value.get("column", -1))
+	var dice_plan := _facility_aircraft_seed(column, 2)
+	expect.call(not dice_plan.is_empty(),
+		"机场逐机损失：设施表第 %d 列可搜到两机全中的确定性种子（%s / 阈值 %d）" % [
+			column, str(dice_plan.get("code", "")), int(dice_plan.get("threshold", 0))])
+	if dice_plan.is_empty():
+		return
+	g["rng"] = Rng.create_rng_state(float(dice_plan.get("seed", 1)))
+	var dead_before := (g.get("deadPile", []) as Array).size()
+	var fired := MergedMovement.apply_action(g, "soviet",
+		{"type": "barrage-fire", "unitIds": [gun_id], "target": probe_hex, "targetKind": "airbase"})
+	var report: Dictionary = fired.value.get("report", {}) \
+		if fired.ok and fired.value.get("report") is Dictionary else {}
+	var lost: Array = report.get("aircraftLost", []) if report.get("aircraftLost") is Array else []
+	expect.call(fired.ok and lost.has("probe:a:1") and lost.has("probe:a:2"),
+		"机场逐机损失：逐机掷骰命中并列出受损机（%s / %s）" % [
+			str(fired.get("errorCode", "ok")), JSON.stringify(lost)])
+	var faces: Array = dice_plan.get("faces", []) if dice_plan.get("faces") is Array else []
+	var dice: Dictionary = report.get("aircraftDice", {}) \
+		if report.get("aircraftDice") is Dictionary else {}
+	expect.call(dice.size() == 2 and faces.size() == 3 \
+		and int(dice.get("probe:a:1", -1)) == int(faces[1]) \
+		and int(dice.get("probe:a:2", -1)) == int(faces[2]),
+		"机场逐机损失：逐机骰值与确定性种子一致（%s）" % JSON.stringify(dice))
+	var aircraft_now: Dictionary = g.get("aircraft", {}) if g.get("aircraft") is Dictionary else {}
+	var after1: Dictionary = aircraft_now.get("probe:a:1", {}) \
+		if aircraft_now.get("probe:a:1") is Dictionary else {}
+	var after2: Dictionary = aircraft_now.get("probe:a:2", {}) \
+		if aircraft_now.get("probe:a:2") is Dictionary else {}
+	expect.call(int(after1.get("stepsLost", 0)) == 1 and bool(after1.get("reduced", false)) \
+		and int(after1.get("steps", -1)) == 1 and int(after2.get("stepsLost", 0)) == 1,
+		"机场逐机损失：损失回灌飞机台账（steps=%d stepsLost=%d reduced=%s）" % [
+			int(after1.get("steps", -1)), int(after1.get("stepsLost", -1)), str(after1.get("reduced", false))])
+	expect.call(not (g.get("units", {}) as Dictionary).has("probe:a:1"),
+		"机场逐机损失：飞机不进地面单位表 `game.units`")
+	expect.call((g.get("deadPile", []) as Array).size() == dead_before,
+		"机场逐机损失：单步损失不入死堆（%d → %d）" % [
+			dead_before, (g.get("deadPile", []) as Array).size()])
+	var restored := MergedSave.from_text(MergedSave.to_text(g), opened.value)
+	var saved_plane: Dictionary = {}
+	if restored.ok and restored.value.get("aircraft") is Dictionary \
+			and (restored.value.get("aircraft") as Dictionary).get("probe:a:1") is Dictionary:
+		saved_plane = (restored.value.get("aircraft") as Dictionary)["probe:a:1"]
+	expect.call(restored.ok and bool(saved_plane.get("reduced", false)) \
+		and int(saved_plane.get("stepsLost", 0)) == 1,
+		"机场逐机损失：存档往返保留受损飞机（%s）" % str(restored.get("errorCode", "ok")))
+	# 已翻面（steps=1）的飞机再被命中 → 入死堆并从台账移除（§14.1b 第二次损失即消灭）。
+	var fresh := Setup.open_merged("tfb-ttw", "september", 4321)
+	if not fresh.ok:
+		expect.call(false, "机场逐机损失：摧毁路径需另开一局")
+		return
+	var fg: Dictionary = fresh.value
+	var fguard := 0
+	while fguard < 10 and not (str(fg.cursor.get("phase", "")) in ["combat", "exploitation"] \
+			and MergedCampaign.phase_actor(fg) == "soviet"):
+		var fwho := MergedCampaign.phase_actor(fg)
+		var fadv := MergedMovement.complete_phase(fg, fwho if fwho != "" else "soviet")
+		if not fadv.ok:
+			break
+		fguard += 1
+	var fview := MergedMovement.state_view(fg, "soviet")
+	var fspot := _merged_airbase_spot(fg, fview)
+	if fspot.is_empty() or str(fg.cursor.get("phase", "")) != "combat":
+		expect.call(false, "机场逐机损失：摧毁路径开局前置不满足（%s）" % str(fg.cursor.get("phase", "")))
+		return
+	var fhex := str(fspot.get("probe", ""))
+	var fgun := str(fspot.get("gun", ""))
+	(fg.get("airBases", {}) as Dictionary)[fhex] = {"side": "axis", "level": 3,
+		"markerId": "probe:airbase", "ref": "Airbase Strength 3"}
+	var f_aircraft: Dictionary = fg.get("aircraft", {}) if fg.get("aircraft") is Dictionary else {}
+	f_aircraft["probe:a:9"] = _probe_plane("probe:a:9", fhex, true)
+	fg["aircraft"] = f_aircraft
+	var fplan := MergedMovement.apply_action(fg, "soviet",
+		{"type": "barrage-preview", "unitIds": [fgun], "target": fhex, "targetKind": "airbase"})
+	if not fplan.ok:
+		expect.call(false, "机场逐机损失：摧毁路径预览失败（%s）" % str(fplan.get("errorCode", "")))
+		return
+	var fseed := _facility_aircraft_seed(int(fplan.value.get("column", -1)), 1)
+	expect.call(not fseed.is_empty(),
+		"机场逐机损失：单机命中的确定性种子可搜（%s / 阈值 %d）" % [
+			str(fseed.get("code", "")), int(fseed.get("threshold", 0))])
+	if fseed.is_empty():
+		return
+	fg["rng"] = Rng.create_rng_state(float(fseed.get("seed", 1)))
+	var dead_before2 := (fg.get("deadPile", []) as Array).size()
+	var ffired := MergedMovement.apply_action(fg, "soviet",
+		{"type": "barrage-fire", "unitIds": [fgun], "target": fhex, "targetKind": "airbase"})
+	var fdead: Array = fg.get("deadPile", []) if fg.get("deadPile") is Array else []
+	var dead_row: Dictionary = {}
+	if not fdead.is_empty() and fdead[fdead.size() - 1] is Dictionary:
+		dead_row = fdead[fdead.size() - 1]
+	expect.call(ffired.ok and not (fg.get("aircraft", {}) as Dictionary).has("probe:a:9"),
+		"机场逐机损失：翻面飞机再中弹即从台账移除（%s）" % str(ffired.get("errorCode", "ok")))
+	expect.call(fdead.size() == dead_before2 + 1 and str(dead_row.get("ref", "")) == "Ju 87d" \
+		and str(dead_row.get("status", "")) == "dead" and not dead_row.has("printedSteps"),
+		"机场逐机损失：被摧毁飞机入死堆且只留印面字段（%d → %d / %s）" % [
+			dead_before2, fdead.size(), JSON.stringify(dead_row).substr(0, 160)])
 
 
 static func _merged_formation_fuel_cases(expect: Callable) -> void:

@@ -20,9 +20,9 @@ extends RefCounted
 ##   `link:barrage-supply` 补给缓存（§1.7/§21.10）——`supplyCaches` 台账未建。
 ## §10.0c 设施目标已接 `airbase`（#208）：炮兵打敌方空军基地，基地降级由 L1
 ## `barrage_actions.gd::_apply_facility_to_work` 结算，本层只回灌 `airBases`/`markers`/`portDamage`。
-## **`(#)` 逐机损失暂不生效**：该分支只扫 `state.units` 里 `kind=="aircraft"`，而合并层飞机在
-## 独立键 `game.aircraft`（`merged_campaign.gd` 装配），`state_view.units` 不合并它，故
-## `report.aircraftLost` 恒空；要接需改 `state_for.units` 或给 L1 开 aircraft 回调（另批）。
+## **`(#)` 逐机损失已接（#209）**：`state_for` 把 `game.aircraft` 的在盘飞机并进 `state.units`
+## （`kind="aircraft"`、`combat=false`、§14.1b 两步），L1 逐机掷骰后按 `unitUpserts`/`unitRemoves`
+## 回灌 `game.aircraft` 的 `steps/stepsLost/reduced`（翻面即 `reduced=true`，第二次损失入 `deadPile`）。
 ## §10.0a 目标方选损窗已接（#207）：`fire` 带 `deferLosses` 时把步损挂进 `game.pending`，
 ## 由目标方走 `barrage-losses`（预览候选）与 `barrage-resolve`（提交分配，转 L1 `allocate_losses`）。
 
@@ -44,6 +44,8 @@ const COMBAT_UNITS := "combat-units"
 # 运输破坏是 §14.8 的**空中任务**（炮兵不得执行），港口则缺印面判定字段——都按拒绝码挡住。
 const AIR_MISSION_TARGETS := ["trainbusting"]
 const NO_DATA_TARGETS := ["port"]
+## §14.1b：每架飞机 2 步（翻面 = 1 步），第二次损失入死堆。
+const AIRCRAFT_STEPS := 2
 
 ## 印面步数口径与两作运行层一致（TFB `_supply_unit` / 克里米亚 `_supply_unit`）：
 ## `printedSteps = max(1, ceil(printedRe))`，`steps = printedSteps - stepsLost`。
@@ -99,6 +101,7 @@ static func state_for(game: Dictionary, view: Dictionary, side: String) -> Dicti
 		# §10.0 弹幕密度按编队归属分档；编队键与 §12.5c-A 同一名字空间。
 		unit["formation"] = str(unit.get("formation", unit.get("formationLabel", "")))
 		units[id] = unit
+	_merge_aircraft_units(game, units)
 	var ledger: Dictionary = game.get(LEDGER_KEY, {}) if game.get(LEDGER_KEY) is Dictionary else {}
 	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
 	var bases: Array = []
@@ -135,6 +138,46 @@ static func state_for(game: Dictionary, view: Dictionary, side: String) -> Dicti
 		"outcome": "" if not bool(game.get("over", false)) else "done",
 		"hedgehogs": game.get("hedgehogs", {}) if game.get("hedgehogs") is Dictionary else {},
 	}
+
+
+## §10.0c 的 `(#)` 逐机损失要扫 `state.units` 里 `kind=="aircraft"` 的条目（L1
+## `barrage_actions.gd::_apply_facility_to_work` 只看这一处），而合并层飞机在独立键
+## `game.aircraft`（`merged_campaign.gd::_build_air` 装配），`state_view.units` 不合并它。
+## 这里把在盘飞机并进 state：标 `kind="aircraft"`、`combat=false`（不进地面战斗与选损候选），
+## 步数按 §14.1b **每架飞机 2 步**——`reduced`（翻面）即已损 1 步，第二次损失即入死堆。
+## 这些派生字段只活在 state 里，回灌只写白名单键（见 `_write_back`）。
+static func _merge_aircraft_units(game: Dictionary, units: Dictionary) -> void:
+	var aircraft: Variant = game.get("aircraft", {})
+	if not (aircraft is Dictionary):
+		return
+	for raw_plane: Variant in (aircraft as Dictionary).keys():
+		var plane_id := str(raw_plane)
+		if units.has(plane_id):
+			continue
+		var raw_row: Variant = (aircraft as Dictionary)[raw_plane]
+		if not (raw_row is Dictionary):
+			continue
+		var plane: Dictionary = (raw_row as Dictionary).duplicate(true)
+		if str(plane.get("hex", "")) == "" or str(plane.get("status", "on-map")) != "on-map":
+			continue
+		var lost := int(plane.get("stepsLost", -1))
+		if lost < 0:
+			lost = 1 if bool(plane.get("reduced", false)) else 0
+		var steps := int(plane.get("steps", -1))
+		if steps < 0:
+			steps = clampi(AIRCRAFT_STEPS - lost, 0, AIRCRAFT_STEPS)
+		if steps <= 0:
+			continue
+		plane["kind"] = str(plane.get("kind", "aircraft"))
+		plane["combat"] = false
+		plane["printedRe"] = 1.0
+		plane["printedSteps"] = AIRCRAFT_STEPS
+		plane["steps"] = steps
+		plane["stepsLost"] = lost
+		plane["usedRe"] = int(plane.get("usedRe", 0))
+		plane["independentRe"] = bool(plane.get("independentRe", false))
+		plane["formation"] = str(plane.get("formation", plane.get("formationLabel", "")))
+		units[plane_id] = plane
 
 
 ## 合并视图 → 通规炮击上下文（`barrage_actions.gd` 只认这些回调，判据全在 L1）。
@@ -430,24 +473,37 @@ static func _options(action: Dictionary, target_kind: String, allow_defer := fal
 ## patch → 合并状态。只写盘面真实字段：单位回灌 `steps/stepsLost/mode/disorganized/usedRe`，
 ## 消灭件进 `deadPile` 并从 `units` 摘除；`dumps`/`pending`/`rng`/`deadPile` 走 stateSets；
 ## `barraged`/`spent` 进 `barrage` 台账（与 L1 同名键）。
+## 飞机不在 `game.units`（在 `game.aircraft`），按 §14.1b 只回灌 `steps/stepsLost/reduced` 三键，
+## 不把 `state_for` 补的 `kind/combat/printedRe/printedSteps` 等派生字段写进存档。
 static func _write_back(game: Dictionary, patch: Dictionary, target: String) -> void:
 	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var aircraft: Dictionary = game.get("aircraft", {}) if game.get("aircraft") is Dictionary else {}
 	var upserts: Dictionary = patch.get("unitUpserts", {}) if patch.get("unitUpserts") is Dictionary else {}
 	for raw_id: Variant in upserts.keys():
 		var id := str(raw_id)
-		if not units.has(id) or not units[id] is Dictionary:
-			continue
 		var row: Dictionary = upserts[raw_id]
-		var piece: Dictionary = units[id]
-		for key: String in ["steps", "stepsLost", "mode", "disorganized", "usedRe", "reduced"]:
-			if row.has(key):
-				piece[key] = row[key]
-		if row.get("disorganized") == true:
-			piece["exploit"] = false
+		if units.has(id) and units[id] is Dictionary:
+			var piece: Dictionary = units[id]
+			for key: String in ["steps", "stepsLost", "mode", "disorganized", "usedRe", "reduced"]:
+				if row.has(key):
+					piece[key] = row[key]
+			if row.get("disorganized") == true:
+				piece["exploit"] = false
+			continue
+		if aircraft.has(id) and aircraft[id] is Dictionary:
+			var plane: Dictionary = aircraft[id]
+			for key: String in ["steps", "stepsLost", "reduced"]:
+				if row.has(key):
+					plane[key] = row[key]
 	var removes: Array = patch.get("unitRemoves", []) if patch.get("unitRemoves") is Array else []
 	for raw_id: Variant in removes:
-		units.erase(str(raw_id))
+		var killed := str(raw_id)
+		if units.has(killed):
+			units.erase(killed)
+		elif aircraft.has(killed):
+			aircraft.erase(killed)
 	game["units"] = units
+	game["aircraft"] = aircraft
 	var sets: Dictionary = patch.get("stateSets", {}) if patch.get("stateSets") is Dictionary else {}
 	# §10.0 轰炸费用从补给站扣：L1 把扣账放在 `dumpUpserts`/`dumpRemoves`（不是 stateSets），
 	# 这里必须逐行回灌，否则付款不落账（同一站可无限次放炮）。
@@ -484,6 +540,13 @@ static func _write_back(game: Dictionary, patch: Dictionary, target: String) -> 
 				row["note"] = "§10.0a 炮击损失"
 				row["date"] = str(game.get("date", ""))
 				row["hex"] = ""
+			if str(row.get("kind", "")) == "aircraft":
+				# 飞机入堆同样只留印面字段：`_merge_aircraft_units` 补的派生键是 state 用的，
+				# 写进存档会与其它入堆路径的条目形状打架（`status` 也要从 on-map 改成 dead）。
+				row["status"] = "dead"
+				for key: String in ["combat", "printedRe", "printedSteps", "usedRe",
+						"independentRe", "formation"]:
+					row.erase(key)
 			normalized.append(row)
 		game["deadPile"] = normalized
 	_write_facility_ledgers(game, sets)

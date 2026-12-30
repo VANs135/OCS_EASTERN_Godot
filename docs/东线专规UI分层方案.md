@@ -1162,5 +1162,20 @@ UiView.modules.<module_id>:
   - 实测：`tfb-ttw/september` seed 4321 苏军战斗阶段，`airBases=94`（苏 35 / 轴 59），苏军 42 门炮内 0 个轴心基地在射程内（战役开局实况）；注入后 `1 (5)` 结果码、基地 3→2。
   - 诚实遗留：① **基地内逐机损失未接**——L1 的 `aircraftLostAt` 分支只扫 `state.units` 里 `kind=="aircraft"`，而合并层飞机在 `game.aircraft`（与 `units` 分离，移动/战斗链与会战投影都按此形状），故 `(#)` 目前只出空数组；要接需先把 `aircraft` 并入 `state_for.units` 或给 L1 开 aircraft 回调，涉及存档形状与多链影响，另批做。② 港口需先有印面港口列（或专规给定港口格表），再补 `facilityTargetError`。③ `portDamage`/`supplyCaches` 台账现在只是"可被回灌"的形状，写入方（港口伤害消费者、补给缓存来源）都还没建。
 
+- 2026-12-30：批次 #209 合并层 §10.0c `(#)` 逐机损失（L3 只做装配与回灌，骰序与判定仍在 L1）：
+  - 起因：#208 把 `airbase` 目标接通后，设施表结果里的 `(#)`（基地内逐机掷骰）仍恒为空数组——L1 的 `_apply_facility_to_work` 只扫 `state.units` 里 `kind=="aircraft"` 的条目，而合并层飞机在独立键 `game.aircraft`（`merged_campaign.gd::_build_air` 装配，`state_view.units` 不合并它）。
+  - 规则核对（先读原文再动手）：
+    - `ocs-rules-v43` ch07（10.0c 结果解释）：`(#)` = 以空军基地为目标时，对该基地中**每个**飞机单位分别投 1 骰，**≥ # 则该机承受损失**；结果码同时仍带 `1`/`2` 的基地降级。
+    - ch10（14.1b Aircraft Step）：**每架飞机 2 步**；翻面表示 1 步损失，第二次损失即入 Dead Pile。故 `reduced=true` 的飞机只有 1 步，再中一次即消灭。
+    - ch10（15.0c/15.2）：Air Base 下限 Level-1、Air Strip 永不被降级——这两条仍由 L1 `_apply_facility_to_work` 判，本批不碰。
+  - L3 变更（`merged_barrage.gd`，L1 未改一行）：
+    - 新常量 `AIRCRAFT_STEPS := 2`（§14.1b 两步）。
+    - 新 `_merge_aircraft_units(game, units)`：把 `game.aircraft` 里 `hex != ""` 且 `status=="on-map"` 的飞机并进 `state.units`，补 `kind="aircraft"`、`combat=false`（不进地面战斗与 §10.0a 选损候选）、`printedRe=1.0`、`printedSteps=2`、`steps/stepsLost`（缺键时按 `reduced` 回落：翻面即已损 1 步）、`usedRe/independentRe/formation`。`steps<=0` 的残留件、池内（无格号）飞机一律不并入——`(#)` 只打「基地里」的飞机。
+    - `_write_back` 支持飞机：upserts 时 id 若不在 `game.units` 而在 `game.aircraft`，**只回灌 `steps/stepsLost/reduced` 三键**（`state_for` 补的 `kind/combat/printedRe/printedSteps` 等派生字段是 state 用的，不写进存档）；removes 时先摘 `units`、否则摘 `aircraft`。
+    - 死堆归一为 `kind=="aircraft"` 的条目补 `status="dead"` 并删掉派生键（`combat/printedRe/printedSteps/usedRe/independentRe/formation`），与超堆叠/到达撤编入堆条目同形。
+  - 用例：655→**671**（新增 `_merged_aircraft_barrage_cases`）：`state_for` 并入在盘飞机且 `kind/steps/combat` 正确、池内飞机不并入；用 mulberry32 确定性种子（`_facility_aircraft_seed` 按「1 骰定行 + 每机 1 骰」搜种子，不改 L1 掷骰顺序）打出 `(#)` 两机全中——`aircraftLost` 列出两机、`aircraftDice` 与种子预演值逐机一致、回灌 `steps=1/stepsLost=1/reduced=true`、飞机不进 `game.units`、单步损失不入死堆、存档往返保留受损飞机；另开一局把已翻面飞机再打一发 → 从 `game.aircraft` 移除、入死堆且条目 `ref` 保留、`status=="dead"`、不带 `printedSteps`。
+  - 实测（`tfb-ttw/september` seed 4321 苏军战斗阶段，注入射程内基地 level 3 + 2 架轴心机）：炮 `mc:u:32`（`M111.6`，射程 3，强度 90 → 设施表第 7 列），种子 1 出 `1 (4)`，逐机骰 4/6 全中，基地 3→2、两机翻面；摧毁路径种子 1 出 `1 (4)`，`Ju 87d` 入死堆、`game.aircraft` 清空该 id。
+  - 诚实遗留：① 合并层飞机条目原本没有 `steps/stepsLost` 键，本批起被回灌后才带上（旧存档读到缺键时按 `reduced` 推 1 步，行为正确但字段不齐）；② 死堆里的飞机条目仍带 `destroyedByEnemy` 与 `reduced`（L1 原始字段），未再行裁剪；③ `(#)` 只打 `hex==目标格` 的飞机，`placement=="any_airbase"` 的初设飞机必须先经到达结算落到具体基地格才有格号；④ `_facility_aircraft_seed` 的骰序假设「1 骰定行 → 逐机 1 骰」，若 L1 改掷骰顺序，用例需同步；⑤ 基地被降级后 §14.2a 容量（等级 +4）与 Active 堆叠上限的消费者（Refit/卸载/堆叠校验）仍未接；⑥ `supplyCaches`（§1.7/§21.10 可选规则）与港口目标仍按拒绝码挡住。
+
 
 
