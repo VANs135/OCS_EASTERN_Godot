@@ -1,9 +1,9 @@
 extends VBoxContainer
 
 ## 合并盘面「行动」面板（#228）：把已就绪的合并层动作链接进联动初设视图。
-## 本文件只做「选单位 → 列可达格 → 提交」与「断油 → 列来源 → 供油」这两条链的界面接线，
-## 判据一律来自合并层与通规层：可达格取 `merged_movement.gd::plan_movement`，供油来源取
-## `merged_fuel.gd::pending`，提交走 `merged_movement.gd::apply_action` 的统一分派。
+## 本文件只做界面接线，判据一律来自合并层与通规层：可达格取 `merged_movement.gd::plan_movement`，
+## 供油来源取 `merged_fuel.gd::pending`，提交走 `merged_movement.gd::apply_action` 的统一分派；
+## 战斗取 `merged_combat.gd`（目标格/预判、§9.5 `attack_sources`、§9.11/§9.13a `pending_task`）。
 ## 面板不改写盘面状态：提交成功后把返回体交回宿主，由宿主写回并重投影。
 
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
@@ -29,6 +29,10 @@ var _filter := ""
 var _loss_hex := ""                                                    ## 正在选战果的那一格
 var _loss_view: Dictionary = {}                                         ## 掷骰返回体（选项清单就在里面）
 var _losses := {"attacker": 0, "defender": 0}                            ## 当前选的选项损失步数
+var _target_hex := ""                                                    ## 预判中的目标格（§9.5 补给源按格保留）
+var _attack_source := ""                                                 ## §9.5 点名的攻方战斗补给源（空 = 内部库存）
+var _pending_unit := ""                                                  ## §9.11 正在选撤退路线的件
+var _advance_pick: Array = []                                            ## §9.13a 战后推进已勾选的件
 
 var _hint: Label
 var _rows: VBoxContainer
@@ -58,13 +62,32 @@ func _ready() -> void:
 	scroll.add_child(_rows)
 
 
-## 宿主每轮投影后调用：换新盘面引用并复位选择。
+## 盘上挂着战果待办时，凡会清行区另出列表的入口（列可动件 / 列目标格 / 筛选重列）都先弹回待办，
+## 免得待办行被普通列表冲掉后无处可回。返回真表示已改排待办、调用方应直接收手。
+func _pending_first() -> bool:
+	if _pending_task().is_empty():
+		return false
+	_show_pending()
+	_hint.text += "（待办未清，先选一项）"
+	return true
+
+
+## 宿主每轮投影后调用：换新盘面引用并复位选择；盘上还挂着战果待办（§9.11 撤退路线 /
+## §9.13a 战后推进）就直接把那一步摊开，玩家不必再点任何按钮。
 func bind(game: Dictionary) -> void:
 	_game = game
 	_side = MergedCampaign.phase_actor(game) if not game.is_empty() else ""
 	_pick = ""
+	_loss_hex = ""
+	_loss_view = {}
+	_target_hex = ""
+	_attack_source = ""
+	_pending_unit = ""
+	_advance_pick = []
 	_clear_rows()
 	_hint.text = ""
+	if not _pending_task().is_empty():
+		_show_pending()
 
 ## 本阶段行动方（宿主判按钮可用性时用；空串表示当前阶段无合法行动方）。
 func side() -> String:
@@ -103,6 +126,8 @@ func _matches(text: String) -> bool:
 ## §6/§12.5：本阶段可动名单。名单本身由合并层算（含断油/战略/缺机动色的分类与可加油件数），
 ## 界面不重复推断判据，只按 `ready` / `reason` 出两种行。
 func list_units() -> void:
+	if _pending_first():
+		return
 	_clear_rows()
 	_pick = ""
 	if _game.is_empty() or _side == "":
@@ -148,8 +173,12 @@ func list_units() -> void:
 ## §9.1/§9.2：本阶段可打的目标格（只读）。目标格与可参战攻方件都由 `merged_combat.gd` 判，
 ## 界面只把「守几件 / 攻几件」显示出来；点行做预判，不改盘面。
 func list_targets() -> void:
+	if _pending_first():
+		return
 	_clear_rows()
 	_pick = ""
+	_target_hex = ""
+	_attack_source = ""
 	if _game.is_empty() or _side == "":
 		_hint.text = "当前阶段没有合法行动方。"
 		return
@@ -176,10 +205,13 @@ func list_targets() -> void:
 		"" if hidden == 0 else "（列表已截断，另有 %d 格请用筛选）" % hidden]
 
 
-## 宣告步预判（战雾：只给战力比与地形/取费，不给战果列）。
+## 宣告步预判（战雾：只给战力比与地形/取费，不给战果列）；§9.5 顺带把可点的攻击战斗补给源列出来。
 func preview_battle(hex: String) -> void:
 	_clear_rows()
 	_pick = ""
+	if _target_hex != hex:
+		_target_hex = hex
+		_attack_source = ""
 	var ids: Array = MergedCombat.candidates(_game, _side, hex)
 	if ids.is_empty():
 		_hint.text = "%s 此刻没有可参战的攻方件（可能已断油或本阶段已攻）。" % hex
@@ -189,22 +221,74 @@ func preview_battle(hex: String) -> void:
 		_hint.text = "%s：%s" % [hex, str(previewed.get("errorMessage", "预判被拒绝"))]
 		return
 	var value: Dictionary = previewed.value if previewed.value is Dictionary else {}
-	_hint.text = "%s 预判：攻 %s / 守 %s · %s · 攻费 %d 守费 %d · 参战 %d 件" % [hex,
+	var supplied := MergedCombat.attack_sources(_game, _side, hex, ids)
+	var sources: Array = []
+	if supplied.ok and supplied.value is Dictionary:
+		var sv: Dictionary = supplied.value
+		sources = sv.get("attackSources", []) if sv.get("attackSources") is Array else []
+	# 点名的源已不在清单里（盘面变了 / 库存花光了）就退回内部库存，免得静默拿错源掷骰。
+	if _attack_source != "" and not _has_source(sources, _attack_source):
+		_attack_source = ""
+	_hint.text = "%s 预判：攻 %s / 守 %s · %s · 攻费 %d 守费 %d · 参战 %d 件 · 补给：%s" % [hex,
 		_number_label(value.get("attack")), _number_label(value.get("defense")),
 		str(value.get("category", "")), int(value.get("attackCost", 0)),
-		int(value.get("defenseCost", 0)), ids.size()]
-	# 预判之下给「解算」：宣告→选地形→掷骰→结算一步走完（战果选项与补给付款先用缺省口径）。
+		int(value.get("defenseCost", 0)), ids.size(),
+		"内部库存" if _attack_source == "" else _source_label(sources, _attack_source)]
+	# 预判之下给「解算」：宣告→选地形→掷骰→结算一步走完（战果选项走缺省；撤退/推进的待办
+	# 由 `_show_pending` 接续）。撤退路线一律留给玩家点。
 	_row("解算 %s（掷骰 + 结算）" % hex, resolve_battle.bind(hex), true,
 		{"op": "resolve", "target": hex})
 	_row("掷骰后逐项选战果（%s）" % hex, roll_and_choose.bind(hex), false,
 		{"op": "roll", "target": hex})
+	# §9.5：指定攻方战斗补给源（掷骰认 `attackSource`）。不点时各参战件先用内部库存，
+	# 内部库存不够才按缺省取清单首个源。
+	_row("攻击补给：内部库存（缺省）%s" % ("  ✓" if _attack_source == "" else ""),
+		_pick_source.bind(""), _attack_source == "", {"op": "source", "source": ""})
+	for raw: Variant in sources:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var id := str(row.get("id", ""))
+		_row("攻击补给：%s · 库存 %dT%s" % [str(row.get("hex", "")), int(row.get("tokens", 0)),
+			"  ✓" if _attack_source == id else ""], _pick_source.bind(id),
+			_attack_source == id, {"op": "source", "source": id, "hex": str(row.get("hex", ""))})
+
+
+## §9.5 点选攻方战斗补给源（空串 = 内部库存）；只改下一次掷骰的付款口径，不动盘面。
+func _pick_source(source_id: String) -> void:
+	_attack_source = source_id
+	if _target_hex != "":
+		preview_battle(_target_hex)
+
+
+## 掷骰 / 解算共用的面板选项：撤退路线一律交玩家点；点了补给源就带上 `attackSource`。
+func _battle_options() -> Dictionary:
+	var options := {"chooseRetreat": true}
+	if _attack_source != "":
+		options["attackSource"] = _attack_source
+	return options
+
+
+func _has_source(sources: Array, source_id: String) -> bool:
+	for raw: Variant in sources:
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == source_id:
+			return true
+	return false
+
+
+func _source_label(sources: Array, source_id: String) -> String:
+	for raw: Variant in sources:
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == source_id:
+			var row: Dictionary = raw
+			return "%s（库存 %dT）" % [str(row.get("hex", "")), int(row.get("tokens", 0))]
+	return source_id
 
 
 ## 解算一条战斗：整链在 `merged_combat.gd::resolve` 里走完，面板只把结果与提示交回宿主。
 ## 被拒时停在某一步并把拒绝原文写进提示，不猜规则、不吞错。
 func resolve_battle(hex: String) -> void:
 	_clear_rows()
-	var resolved := MergedCombat.resolve(_game, _side, hex)
+	var resolved := MergedCombat.resolve(_game, _side, hex, _battle_options())
 	if not resolved.ok:
 		_hint.text = "%s 解算停在「%s」：%s" % [hex, str(resolved.get("step", "")),
 			str(resolved.get("errorMessage", "被拒绝"))]
@@ -227,7 +311,7 @@ func resolve_battle(hex: String) -> void:
 ## （`roll_only` / `finish`），面板不自己算义务、也不替玩家决定吃损。
 func roll_and_choose(hex: String) -> void:
 	_clear_rows()
-	var rolled := MergedCombat.roll_only(_game, _side, hex)
+	var rolled := MergedCombat.roll_only(_game, _side, hex, _battle_options())
 	if not rolled.ok:
 		_hint.text = "%s 掷骰停在「%s」：%s" % [hex, str(rolled.get("step", "")),
 			str(rolled.get("errorMessage", "被拒绝"))]
@@ -270,10 +354,12 @@ func _choose_loss(key: String, n: int) -> void:
 func _finish_losses(hex: String) -> void:
 	_clear_rows()
 	# `finish` 认的是 `attackingLosses`/`defendingLosses`，面板内部键是 `attacker`/`defender`，
-	# 落盘前做一次映射；直接传内部键会让选的吃损步数被读成 0。
-	var losses := {"attackingLosses": int(_losses["attacker"]),
-		"defendingLosses": int(_losses["defender"])}
-	var settled := MergedCombat.finish(_game, _side, hex, losses)
+	# 落盘前做一次映射；直接传内部键会让选的吃损步数被读成 0。`chooseRetreat` 恒为真：
+	# 只要有件要撤，就停在 §9.11 待办等玩家点路线，不替玩家默认取第一条。
+	var action := _battle_options()
+	action["attackingLosses"] = int(_losses["attacker"])
+	action["defendingLosses"] = int(_losses["defender"])
+	var settled := MergedCombat.finish(_game, _side, hex, action)
 	if not settled.ok:
 		_hint.text = "%s 结算停在「%s」：%s" % [hex, str(settled.get("step", "")),
 			str(settled.get("errorMessage", "被拒绝"))]
@@ -286,6 +372,132 @@ func _finish_losses(hex: String) -> void:
 		"" if not bool(value.get("retreat", false)) else " · 守方需选撤退路线"]
 	_hint.text = text
 	submitted.emit({"state": _game, "target": hex, "notice": text})
+
+
+## 盘上挂着的战果待办（归一形状由 `merged_combat.gd::pending_task` 给，判据不在界面）。
+func _pending_task() -> Dictionary:
+	if _game.is_empty():
+		return {}
+	return MergedCombat.pending_task(_game)
+
+
+## §9.11 / §9.13a 的战果待办入口：撤退路线逐件点，全落完（或本来就不用撤）再摊战后推进。
+func _show_pending() -> void:
+	var task := _pending_task()
+	if task.is_empty():
+		return
+	match str(task.get("kind", "")):
+		"retreat":
+			_show_retreat(task)
+		"advance":
+			_show_advance(task)
+
+
+## §9.11：撤退件可选路线全在 `task.routes`（每条含起点、依次相邻、末格为落点），点一条即落位；
+## 队列里还有下一件就继续摊下一件的路线。
+func _show_retreat(task: Dictionary) -> void:
+	_clear_rows()
+	_pending_unit = str(task.get("unitId", ""))
+	var hex := str(task.get("hex", ""))
+	var routes: Array = task.get("routes", []) if task.get("routes") is Array else []
+	var remaining := int(task.get("remaining", 0))
+	if routes.is_empty():
+		_hint.text = "撤退（§9.11）：%s 自 %s 没有可用路线。" % [_short_id(_pending_unit), hex]
+		return
+	var shown := 0
+	for raw: Variant in routes:
+		if not raw is Array or (raw as Array).is_empty():
+			continue
+		if shown >= ROW_LIMIT:
+			break
+		shown += 1
+		var path: Array = raw
+		_row("撤退 · %s：%s（%d 格）" % [_short_id(_pending_unit), _path_text(path), path.size() - 1],
+			_choose_retreat.bind(path), shown == 1,
+			{"op": "retreat", "unitId": _pending_unit, "path": path})
+	_hint.text = "撤退（§9.11）：%s 自 %s 可选 %d 条路线%s%s · 点一条落位" % [_short_id(_pending_unit),
+		hex, routes.size(), "" if routes.size() <= ROW_LIMIT else "（只列前 %d 条）" % ROW_LIMIT,
+		"" if remaining <= 1 else " · 另有 %d 件待选" % (remaining - 1)]
+
+
+func _choose_retreat(path: Array) -> void:
+	_clear_rows()
+	var result := MergedCombat.choose_retreat_path(_game, _side, {"path": path})
+	if not result.ok:
+		_hint.text = "撤退（§9.11）：%s" % str(result.get("errorMessage", "被拒绝"))
+		return
+	var dest := str(path[path.size() - 1]) if path.size() > 0 else ""
+	var text := "撤退：%s 退至 %s" % [_short_id(_pending_unit), dest]
+	_hint.text = text
+	submitted.emit({"state": _game, "notice": text})
+
+
+## §9.13a：战后推进。可推进件全可勾（默认全不勾，要玩家自己点）；确认只带已勾的件，
+## 「不推进」带空名单清掉待办，两条路都把这一格的一次战斗收尾。
+func _show_advance(task: Dictionary) -> void:
+	_clear_rows()
+	var ids: Array = task.get("unitIds", []) if task.get("unitIds") is Array else []
+	var hex := str(task.get("hex", ""))
+	var units: Dictionary = _game.get("units", {}) if _game.get("units") is Dictionary else {}
+	var picked := 0
+	for raw: Variant in ids:
+		if _advance_pick.has(str(raw)):
+			picked += 1
+	_row("确认推进（已选 %d / 可推进 %d）" % [picked, ids.size()], _confirm_advance, true,
+		{"op": "advance-confirm", "count": picked})
+	_row("不推进（结束战后推进）", _decline_advance, false, {"op": "advance-decline"})
+	for raw: Variant in ids:
+		var id := str(raw)
+		var unit: Dictionary = units.get(id, {}) if units.get(id) is Dictionary else {}
+		_row("推进 · %s 自 %s → %s（%s）" % [_short_id(id), str(unit.get("hex", "")), hex,
+			"✓ 已选" if _advance_pick.has(id) else "未选"], _toggle_advance.bind(id), false,
+			{"op": "advance", "unitId": id})
+	_hint.text = "战后推进（§9.13a）：%s 可推进 %d 件 · 点行勾选，再点确认" % [hex, ids.size()]
+
+
+func _toggle_advance(unit_id: String) -> void:
+	if _advance_pick.has(unit_id):
+		_advance_pick.erase(unit_id)
+	else:
+		_advance_pick.append(unit_id)
+	_show_pending()
+
+
+func _confirm_advance() -> void:
+	_advance_into(_advance_pick.duplicate())
+
+
+func _decline_advance() -> void:
+	_advance_into([])
+
+
+func _advance_into(ids: Array) -> void:
+	var task := _pending_task()
+	if task.is_empty() or str(task.get("kind", "")) != "advance":
+		return
+	var hex := str(task.get("hex", ""))
+	_clear_rows()
+	var result := MergedCombat.advance(_game, _side, {"unitIds": ids})
+	if not result.ok:
+		_hint.text = "战后推进（§9.13a）：%s" % str(result.get("errorMessage", "被拒绝"))
+		return
+	_advance_pick = []
+	var text := "放弃战后推进（%s）" % hex
+	if not ids.is_empty():
+		var names := PackedStringArray()
+		for raw: Variant in ids:
+			names.append(_short_id(str(raw)))
+		text = "战后推进：%s 进入 %s" % ["、".join(names), hex]
+	_hint.text = text
+	submitted.emit({"state": _game, "notice": text})
+
+
+func _path_text(path: Array) -> String:
+	var out := PackedStringArray()
+	for raw: Variant in path:
+		out.append(str(raw))
+	return " → ".join(out)
+
 
 ## 点一枚算子：本层先算可达格；被断油拦下时改列供油来源（供完再回来走子）。
 func _pick_unit(unit_id: String) -> void:

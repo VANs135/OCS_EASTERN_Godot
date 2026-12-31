@@ -187,7 +187,7 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 实测（`tfb-ttw` 9/26，战斗阶段 84 个目标格）：`M69.69` 解算得 `AL2`（列 4 / 行 1）、攻 17 / 守 10 / 地形 `Light Woods`、`attacked` 记 `combat:M69.69`、`pending` 只剩推进待办、同格第二次解算被拒；GUI 截图 `E:/Temp/shot_link_resolved.png`。用例 `linked_combat_cases` 62 → 69。
 
-**遗留**：守方地形与主位仍走缺省（格内地形 / 首件）；§9.9 选项损失已由 #243 交给玩家选，§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进三处窗仍未做，接上时 `resolve`/`finish` 的 `options` 就是入口。
+**遗留**：守方地形与主位仍走缺省（格内地形 / 首件）；§9.9 选项损失由 #243 交给玩家选，§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进三处窗由 #245 接齐（见下节）。
 
 ## #243 战果选项两段（§9.9 选项损失交给玩家）
 
@@ -202,6 +202,22 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 实测（`M69.69`，结果码 `AL2` 无 o#）：选项行只出「攻方吃 0 步（强制 2 / 可用 5）」「守方吃 0 步（强制 0 / 可用 5）」，结算得「结算：AL2（列 4 / 行 1）· 攻 17 守 10 · 吃损 攻 0 守 0」；GUI 截图 `E:/Temp/shot_loss_options.png`、`shot_loss_settled.png`。用例 `linked_combat_cases` 69 → 79（新增 `_check_losses` 10 条、`_drain` 收尾）、`linked_action_panel_cases` 32 → 36。
 
-**遗留**：§9.5 指定补给源（`roll_only` 已认 `attackSource`，面板还没给清单）、§9.11 撤退路线（`pending.routes` 已枚举、面板未接）、§9.13a 战后推进（`pending.advance` 同）。
+**遗留**：§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进三处窗由 #245 接齐（见下节）；守方地形/主位选择窗仍未做。
+
+## #245 战斗三处交互窗（§9.5 补给源 / §9.11 撤退路线 / §9.13a 战后推进）
+
+合并层只加两个只读入口（判据仍在 L1，界面不自己算）：
+
+- `merged_combat.gd::attack_sources(game, side, target, ids=[])` → `{attackCost, attackSources:[{id, hex, tokens}]}`，直通 `Combat.declare` 的攻方补给源交集（全体攻方都够得着、余额够付本次攻方补给点数的站/车）。**实测 9/26 开局 84 个目标格全是空清单**（南线攻方件够不着苏军补给站），只有同格有补给站/车时才出源；清单空 = 只能各件自付内部库存。
+- `merged_combat.gd::pending_task(game)` → `{}` 或 `{kind:"retreat", unitId, hex, routes:[路径(含起点)], remaining:<队列件数>}`（§9.11）或 `{kind:"advance", hex, unitIds}`（§9.13a）；掷骰后未结算的战果（pending 带 attacker/defender）不算待办。
+
+面板 `scripts/view/linked_action_panel.gd`：
+
+- **§9.5**：`preview_battle(hex)` 预判后列「攻击补给：内部库存（缺省）  ✓」+ 每个源一行「攻击补给：<格> · 库存 nT  ✓」；点源只改下一次掷骰的付款口径（`.meta.action.op == "source"`，`= ""` 回内部库存）。点名的源不在当前清单（盘面变了/花完了）自动退回内部库存。`resolve_battle` / `roll_and_choose` 都带 `_battle_options()`：有源带 `attackSource`，恒带 `chooseRetreat: true`。
+- **§9.11**：`bind()` 时若 `pending_task` 非空就直接摊开待办，不用先点任何按钮。撤退待办逐条列「撤退 · <件>：<起点> → … → <终点>（n 格）」（上限 60 条，超出在提示里注记条数），点一条 `choose_retreat_path` 落一件；队列多件靠宿主下一轮 `bind()` 自动再摊下一件。`_finish_losses` 也恒带 `chooseRetreat: true` → 有任何件要撤都停在待办等玩家点路线，不再默认取第一条。
+- **待办优先**：盘上还挂着战果待办时，面板顶部「列出本阶段可动算子」「列出可打目标格」（以及筛选框触发的重列）都先 `_pending_first()` 弹回待办并提示「待办未清，先选一项」，不再把待办行冲成普通列表（否则 L1 既拒绝再开战也拒绝推进阶段，面板内无路可回）。探针 `probe_review_pending_lost.gd`：`bind` 摊出 23 条撤退路线后连点列目标格 / 列可动件，行仍全是 `op=="retreat"` 且 `pending_kind=retreat`。
+- **§9.13a**：推进待办列「确认推进（已选 x / 可推进 y）」「不推进（结束战后推进）」与逐件行「推进 · <件> 自 <格> → <目标格>（✓ 已选 / 未选）」，点行勾选（`_toggle_advance` 原地重排），确认走 `advance` 只带已勾件，「不推进」带空名单清待办。
+
+实测（headless 面板探针 `E:/OCS/工作文件/probe_panel_dialogs.gd`，tfb-ttw 9/26 战斗阶段 84 个目标）：同格注入 16T 苏军补给站后预判出 2 条源行，点 `M70.69` 源后提示变「补给：M70.69（库存 16T）」，解算 `AL2` 后该站 16 → 11T（攻费 5）；真实战斗摊出推进待办 `M69.70 / [mc:u:996]`，勾选后确认 `996 进入 M69.70`（原 `M70.70`）待办清空；撤退待办 `mc:u:1509` 自 `M69.72` 列 21 条路线，点首条得「撤退：1509 退至 M66.70」；下一场推进待办点「不推进」得「放弃战后推进（M69.72）」待办清空。用例 `linked_combat_cases` 79 → 103（新增 `_check_dialogs` 24 条）。
 
 **联动对局界面迁到通用壳（东线方案 §7-26 欠账清零）**：`scripts/view/linked_match.gd` 原先自己搭 顶栏+左列+盘面 三列布局，现在骨架全走 `scripts/view/series_ui/series_shell.gd`——顶栏 band 给 返回 / 日期+阶段页签 / 设置（齿轮菜单放 存档·读档·退出对局），缩小·全图·放大用壳自带的缩放按钮，底行显示 日期 | 阶段·行动方 | 提示（拒绝原因、结算回显同显于底行），抽屉 `dock` 贴左上；抽屉是联动唯一操作面，点 × 只临时收起，点顶栏日期+阶段页签（`phase` → `_show_drawer`）重开并按当前工作区重算贴边。联动专规只有一块常驻 VBox（`LinkedPanel`）在 `_ready` 里 `add_child` 进 `_shell.content` 一次（`reset_drawer` 会清 content/actions，不能再走它）：摘要、天气、控制记账、存档/读档、推进阶段、结束整回合、消息、到达面板、行动面板、盘面堆叠、最近事件照旧，重投影只改文本与按钮状态、不重建节点；到达/行动两块面板互斥显隐（`_actions.visible = phase != REINFORCEMENT`）不变。抽屉刚挂上树时工作区还是 0 尺寸，`position_drawer("dock")` 要等 `resized` / `workspace.resized` 落定后补摆一次，否则高度会被钳到 78px。`tools/check-entry-gate.ps1` 增一条：`linked_match.gd` 必须引用 `series_shell.gd` 且专规面板挂 `_shell.content`。GUI 截图 `E:/Temp/shot_tfb-ttw.png`（进场态）、`shot_link_resolved.png`（战斗结算回显落在底行与面板）；`linked_board_cases` 58、`linked_combat_cases` 79、`linked_action_panel_cases` 36、`linked_arrival_cases` 49 全过，八项门禁 exit=0。

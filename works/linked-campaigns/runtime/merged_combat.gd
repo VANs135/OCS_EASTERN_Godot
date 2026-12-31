@@ -542,6 +542,53 @@ static func _roll_stage(game: Dictionary, side: String, target: String, options:
 	return Result.success({"ids": ids.duplicate(), "terrain": terrain, "notes": notes, "ctx": ctx})
 
 
+## §9.5 攻击战斗补给源清单（只读）：全体攻方参战件都够得着、且余额够付本次攻方补给点数的
+## 盘上补给源（`Combat.declare` 的 `attackSources` 交集）。每行 `{id, hex, tokens}`；空清单
+## 表示只能各件自付内部库存。`attackCost` 为本次攻方战斗补给点数之和。
+static func attack_sources(game: Dictionary, side: String, target: String, ids: Array = []) -> Dictionary:
+	var picked: Array = ids if not ids.is_empty() else candidates(game, side, target)
+	if picked.is_empty():
+		return Result.failure("link:combat-target", "该格没有可参战的攻方单位")
+	var declared := Combat.declare(context(game, side), picked, target)
+	if not declared.ok:
+		return declared
+	var setup: Dictionary = declared.value if declared.value is Dictionary else {}
+	var rows: Array = []
+	for raw: Variant in _array(setup.get("attackSources", [])):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		rows.append({"id": str(row.get("id", "")), "hex": str(row.get("hex", "")),
+			"tokens": int(row.get("tokens", 0))})
+	return Result.success({"attackCost": int(setup.get("attackCost", 0)), "attackSources": rows})
+
+
+## 战果待办（§9.11 撤退路线 / §9.13a 战后推进）：把 `game.pending` 归成面板好列的形状，
+## 判据与合法清单全在 L1，本函数只读不改。
+##   `{kind:"retreat", unitId, hex, routes:[路径(含起点)], remaining:<队列件数>}`
+##   `{kind:"advance", hex, unitIds:[...]}`
+## 掷骰后尚未结算的战果（pending 带 attacker/defender）与会话无关的 pending 一律回空字典。
+static func pending_task(game: Dictionary) -> Dictionary:
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	if pending.is_empty():
+		return {}
+	if str(pending.get("kind", "")) == "retreat":
+		var routes: Array = []
+		for raw: Variant in _array(pending.get("routes", [])):
+			if raw is Array and not (raw as Array).is_empty():
+				routes.append((raw as Array).duplicate())
+		if routes.is_empty():
+			return {}
+		var resolution: Dictionary = _dict(pending.get("resolution", {}))
+		return {"kind": "retreat", "unitId": str(pending.get("unitId", "")),
+			"hex": str(pending.get("hex", "")), "routes": routes,
+			"remaining": _array(resolution.get("queue", [])).size()}
+	if pending.get("advance") is Array and not (pending.get("advance") as Array).is_empty():
+		return {"kind": "advance", "hex": str(pending.get("hex", "")),
+			"unitIds": _array(pending.get("advance", [])).duplicate()}
+	return {}
+
+
 ## 掷骰段的结果码与 §9.9 选项清单（战雾外的公开入口：面板要靠它列「吃几步」。
 ## 只掷骰不结算——这一步之后 `pending` 已写、`attacked` 已记，必须接着调 `finish` 收口。
 static func roll_only(game: Dictionary, side: String, target: String, options: Dictionary = {}) -> Dictionary:

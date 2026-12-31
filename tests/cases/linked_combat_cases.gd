@@ -42,6 +42,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_window(expect, game, engagement)
 	_check_losses(expect, game)
 	_check_resolve(expect, game)
+	_check_dialogs(expect, game)
 	_check_save(expect, game)
 
 
@@ -132,6 +133,124 @@ static func _check_resolve(expect: Callable, game: Dictionary) -> void:
 	var again := Combat.resolve(game, side, target)
 	expect.call(not again.ok, "同格同阶段重复解算被拒（§9.1 一格一阶段一次）")
 	_drain(game, side)
+
+
+## §9.5 / §9.11 / §9.13a 三处战斗交互窗依赖的只读接口与待办形状（面板只按这些形状出行）：
+## ① `attack_sources` 列攻方战斗补给源（同格注入 16T 补给站后能列出，按源掷骰真从该站扣 T）；
+## ② `pending_task` 把 `pending` 归成 retreat / advance 两种待办，撤退路线沿 `choose_retreat_path` 落位；
+## ③ 战后推进按勾选件落格并清空待办。
+static func _check_dialogs(expect: Callable, game: Dictionary) -> void:
+	var side := "soviet"
+	Campaign._set_cursor(game, side, Phase.COMBAT)
+	_drain(game, side)
+	var rows := Combat.targets(game, side)
+	if rows.is_empty():
+		expect.call(false, "交互窗检查前应有可打目标格")
+		return
+	var target := str((rows[0] as Dictionary).get("hex", ""))
+	var ids := Combat.candidates(game, side, target)
+	expect.call(not ids.is_empty(), "交互窗检查目标有可参战攻方件")
+	if ids.is_empty():
+		return
+
+	# ① §9.5：清单形状先立住；同格注入一座 16T 补给站，它必须进清单且按它掷骰会真扣 T。
+	var plain := Combat.attack_sources(game, side, target, ids)
+	expect.call(plain.ok, "攻击补给源清单可算（%s）" % str(plain.get("errorMessage", "")))
+	expect.call(plain.ok and plain.value.get("attackSources") is Array, "清单带 attackSources 数组")
+	var origin := str((game.units[str(ids[0])] as Dictionary).get("hex", ""))
+	var dumps: Dictionary = game.get("dumps", {}) if game.get("dumps") is Dictionary else {}
+	dumps["soviet:test:dialog"] = {"side": "soviet", "hex": origin, "tokens": 16}
+	game["dumps"] = dumps
+	var listed := Combat.attack_sources(game, side, target, ids)
+	var sources: Array = listed.value.get("attackSources", []) if listed.ok and listed.value is Dictionary else []
+	var probe_src := {}
+	for raw: Variant in sources:
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == "soviet:test:dialog":
+			probe_src = raw
+	expect.call(not probe_src.is_empty(), "同格 16T 补给站进入攻方补给源清单")
+	for key: String in ["id", "hex", "tokens"]:
+		expect.call(probe_src.has(key), "补给源行带 %s" % key)
+	var cost := int((listed.value as Dictionary).get("attackCost", 0)) if listed.ok and listed.value is Dictionary else 0
+	expect.call(cost > 0, "攻方补给点数 > 0（%d）" % cost)
+	var rolled := Combat.roll_only(game, side, target, {"attackSource": "soviet:test:dialog"})
+	expect.call(rolled.ok, "按指定补给源掷骰可解（%s）" % str(rolled.get("errorMessage", "")))
+	if rolled.ok:
+		var left := int((game.dumps["soviet:test:dialog"] as Dictionary).get("tokens", -1))
+		expect.call(left == 16 - cost, "指定补给源真的扣 T（16 → %d，应为 %d）" % [left, 16 - cost])
+		var fin := Combat.finish(game, side, target, {"chooseRetreat": true})
+		expect.call(fin.ok, "按源掷骰后的结算可落（%s）" % str(fin.get("errorMessage", "")))
+
+	# ② ③ 多打几场，两种待办都要真的摊得出来并按待办落位；只认 `chooseRetreat: true`（面板口径）。
+	var saw_retreat := false
+	var saw_advance := false
+	var saw_decline := false
+	for _attempt in range(25):
+		_drain(game, side)
+		var list := Combat.targets(game, side)
+		if list.is_empty():
+			break
+		var hex := str((list[0] as Dictionary).get("hex", ""))
+		var rolled2 := Combat.roll_only(game, side, hex)
+		if not rolled2.ok:
+			continue
+		var settled := Combat.finish(game, side, hex, {"chooseRetreat": true})
+		if not settled.ok:
+			continue
+		var guard := 0
+		while guard < 12:
+			guard += 1
+			var task := Combat.pending_task(game)
+			if task.is_empty():
+				break
+			if str(task.get("kind", "")) == "retreat":
+				if not saw_retreat:
+					saw_retreat = true
+					expect.call(str(task.get("unitId", "")) != "" and task.get("routes") is Array
+						and not (task.get("routes") as Array).is_empty(), "撤退待办带 unitId / routes")
+					expect.call(int(task.get("remaining", 0)) >= 1, "撤退待办带 remaining（队列件数）")
+					var first: Array = (task.get("routes") as Array)[0]
+					expect.call(first.size() >= 2 and str(first[0]) == str(task.get("hex", "")),
+						"撤退路线含起点且至少走一格（%s）" % str(first))
+					var unit_before := str(task.get("unitId", ""))
+					var dest := str(first[first.size() - 1])
+					var chosen := Combat.choose_retreat_path(game, side, {"path": first})
+					expect.call(chosen.ok, "点选撤退路线可落（%s）" % str(chosen.get("errorMessage", "")))
+					if chosen.ok:
+						var piece: Dictionary = game.units.get(unit_before, {}) if game.units.has(unit_before) else {}
+						expect.call(str(piece.get("hex", "")) == dest, "撤退件落到所选路线终点 %s" % dest)
+					continue
+				var route: Array = (task.get("routes") as Array)[0]
+				Combat.choose_retreat_path(game, side, {"path": route})
+				continue
+			if str(task.get("kind", "")) == "advance":
+				var adv_ids: Array = task.get("unitIds", []) if task.get("unitIds") is Array else []
+				var adv_hex := str(task.get("hex", ""))
+				if saw_advance and not saw_decline:
+					# 第二条推进待办走「不推进」：空名单要能清掉待办。
+					saw_decline = true
+					var skipped := Combat.advance(game, side, {"unitIds": []})
+					expect.call(skipped.ok, "不推进（空名单）可清掉推进待办（%s）" % str(skipped.get("errorMessage", "")))
+					expect.call(Combat.pending_task(game).is_empty(), "不推进后待办清空")
+					continue
+				if saw_advance:
+					Combat.advance(game, side, {"unitIds": [str(adv_ids[0])]})
+					continue
+				saw_advance = true
+				expect.call(not adv_ids.is_empty() and adv_hex != "", "推进待办带 hex / unitIds")
+				var adv_unit := str(adv_ids[0])
+				var moved := Combat.advance(game, side, {"unitIds": [adv_unit]})
+				expect.call(moved.ok, "按勾选件推进可落（%s）" % str(moved.get("errorMessage", "")))
+				if moved.ok:
+					var piece2: Dictionary = game.units.get(adv_unit, {}) if game.units.has(adv_unit) else {}
+					expect.call(str(piece2.get("hex", "")) == adv_hex, "推进件进入目标格 %s" % adv_hex)
+					expect.call(Combat.pending_task(game).is_empty(), "推进落完后待办清空")
+				continue
+			break
+		if saw_retreat and saw_advance and saw_decline:
+			break
+	_drain(game, side)
+	expect.call(saw_retreat, "真实战斗里摊得出 §9.11 撤退待办")
+	expect.call(saw_advance, "真实战斗里摊得出 §9.13a 战后推进待办")
 
 
 ## 视图入口那条只读链：可打目标格列表 → 点格预判 → 已攻格从列表消失（§9.1）。
