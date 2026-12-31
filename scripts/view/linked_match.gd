@@ -2,7 +2,8 @@ extends Control
 
 ## 联动作品（L3 合并初设）的盘面视图宿主。
 ## 只读 `merged_projection.gd` 的 UiView 投影，并把「推进阶段 / 结束整回合 / 存档 / 读档」回传给
-## 合并层与联动会话层；本文件不判规则、不改盘面状态、不渲染单格地图，规则判定仍在合并层与通规层。
+## 合并层与联动会话层；本文件不判规则、不改盘面状态，盘面只把合并层的格与堆叠交给共享六角格控件
+## （`series_match_board.gd`），不画底图位图、不做地形判读。规则判定仍在合并层与通规层。
 ## 入口由 `data/catalog/works.json` 的剧本 scene 指向，剧本键只从开局请求与作品登记读取，不写字面。
 
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
@@ -12,6 +13,8 @@ const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_cam
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedView := preload("res://works/linked-campaigns/view/merged_projection.gd")
+const BoardModel := preload("res://works/linked-campaigns/view/merged_board_model.gd")
+const BoardView := preload("res://scripts/view/series_match_board.gd")
 const ActionPanel := preload("res://scripts/view/linked_action_panel.gd")
 const ArrivalPanel := preload("res://scripts/view/linked_arrival_panel.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
@@ -48,6 +51,8 @@ var _cursor: Label
 var _summary: Label
 var _weather: Label
 var _board: Label
+var _map: Control
+var _board_fitted := false
 var _stack_label: Label
 var _log_label: Label
 var _message: Label
@@ -93,14 +98,14 @@ func _ready() -> void:
 	layout.add_child(_cursor)
 
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 18)
+	body.add_theme_constant_override("separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(body)
 
 	# 左列内容会随面板增多变长（摘要 / 推阶段 / 到达 / 行动），套一层纵向滚动，
 	# 免得窗口不够高时把最底下的按钮裁掉；横向禁用，宽度仍由列宽决定。
 	var left_scroll := ScrollContainer.new()
-	left_scroll.custom_minimum_size = Vector2(348, 0)
+	left_scroll.custom_minimum_size = Vector2(300, 0)
 	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(left_scroll)
 	var left := VBoxContainer.new()
@@ -137,8 +142,15 @@ func _ready() -> void:
 	_actions.submitted.connect(_on_action_submitted)
 	_actions.notice.connect(_on_action_notice)
 
+	# 六角格盘面（#236）：合并地图的世界格按 `center_px` 画成矢量格，算子按堆叠贴 label；
+	# 盘面自己带拖拽与滚轮缩放，宿主只给模型。
+	_map = BoardView.new()
+	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_map)
+
 	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size = Vector2(260, 0)
 	right.add_theme_constant_override("separation", 6)
 	body.add_child(right)
 	right.add_child(Style.label("盘面堆叠", Style.TEXT, 14))
@@ -225,6 +237,7 @@ func _fail(message: String) -> void:
 	_message.text = message
 	_summary.text = ""
 	_cursor.text = ""
+	_map.set_model({})
 	_phase_btn.disabled = true
 	_turn_btn.disabled = true
 	_save_btn.disabled = true
@@ -260,6 +273,11 @@ func _render() -> void:
 	# 两块面板互斥显示，左列在 900 高窗口里不用滚就能看完当前该做的事。
 	_actions.visible = str(_game.get("phase", "")) != Phase.REINFORCEMENT
 	_actions.bind(_game)
+	_map.set_model(BoardModel.build(_game, view), _board_fitted)
+	# 首次装配把镜头拉近到能辨认算子的倍率；之后重投影保留玩家自己调过的缩放与平移。
+	if not _board_fitted and int(_map.call("hex_count")) > 0:
+		_map.call("zoom_by", 4.0)
+		_board_fitted = true
 
 
 ## 到达面板结算成功：`settle_arrivals` 是原地改 `_game`，所以只重投影、不写回状态。

@@ -31,7 +31,10 @@ func _ready() -> void:
 	resized.connect(queue_redraw)
 
 
-func set_model(model: Dictionary) -> void:
+## `keep_view` 只给「每次重投影都重设模型」的宿主用（联动合并盘面）：保留玩家已调好的缩放与平移，
+## 否则走子一步、推一个阶段，镜头就跳回全图。默认 false，单作对局壳行为不变。
+func set_model(model: Dictionary, keep_view: bool = false) -> void:
+	var keep := keep_view and not _hexes.is_empty()
 	_hexes = []
 	_by_id = {}
 	_units = []
@@ -56,8 +59,9 @@ func set_model(model: Dictionary) -> void:
 			_dumps.append((raw as Dictionary).duplicate(true))
 	_bounds = _compute_bounds()
 	_radius = _compute_radius()
-	_zoom = 1.0
-	_pan = Vector2.ZERO
+	if not keep:
+		_zoom = 1.0
+		_pan = Vector2.ZERO
 	queue_redraw()
 
 
