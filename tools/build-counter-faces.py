@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""构建联动盘面算子印面贴图索引。
+"""构建三作（单作 + 联动）盘面算子印面贴图索引。
 
 来源（全部在仓库内，不读源库）：
 - 第三冬：works/third-winter/data/packs/*-opening-data.json → view.catalog.definitions[*].faces
@@ -7,7 +7,7 @@
 - CRM  ：works/crimea/data/source/units.json → pieces[*].image / .back
 
 键：`<source_db>|<印面名>`（编队/单位名在各自作品内唯一，merged_opening 已按组校验重名）。
-输出：works/linked-campaigns/data/counter-faces.json
+输出：data/counter-faces.json
 
 用法：python tools/build-counter-faces.py
 """
@@ -17,7 +17,7 @@ import glob
 import collections
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(REPO, "works", "linked-campaigns", "data", "counter-faces.json")
+OUT = os.path.join(REPO, "data", "counter-faces.json")
 
 
 def jload(path):
@@ -103,7 +103,7 @@ def main():
     by_work = collections.Counter(key.split("|", 1)[0] for key in faces)
     doc = {
         "version": 1,
-        "note": "联动盘面算子印面贴图索引：键 <source_db>|<印面名>，值 combat/move 面文件名；"
+        "note": "三作盘面算子印面贴图索引（单作盘面与联动盘面共用）：键 <source_db>|<印面名>，值 combat/move 面文件名；"
                 "贴图本体放 local_assets/<work>/images（gitignore）。由 tools/build-counter-faces.py 生成。",
         "counts": dict(by_work),
         "faces": dict(sorted(faces.items())),

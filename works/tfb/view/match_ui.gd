@@ -5,8 +5,19 @@ extends RefCounted
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
+const BoardBase := preload("res://scripts/view/series_board_base.gd")
+const Faces := preload("res://scripts/data/counter_faces.gd")
 const ROOT := "res://works/tfb/"
+const WORK := "tfb"
 const HEX_ORIENTATION := "flat-top"
+## 印面格半径（世界像素）：地图印刷格 列距 95.0、行距 109.6 = √3·63.33，与联动底图同一口径。
+const HEX_RADIUS := 63.33
+## 扫描底图 = 源库四拼整图 TFB-Composite-102324.png（11867×7619）的半尺寸 5933×3809 版，
+## 贴图像素 = center_px × scale；剧本只用到其中几幅（03/04/05/07）时由 `BoardBase.cropped` 裁子图。
+const BASE := {"path": "res://works/tfb/assets/maps/tfb-composite-half.jpg",
+	"x0": 0.0, "y0": 0.0, "scale": 0.499958, "width": 5933.0, "height": 3809.0}
+## 算子印面扫描图目录（gitignore，由 tools/sync-counter-art.ps1 同步）；缺目录就退回色条。
+const IMAGE_DIRS := ["res://local_assets/tfb/images"]
 const FALLBACK_TERRAIN_FILL := Color("#2d332d")
 const TERRAIN_FILL := {
 	"Open": Color("#313b32"), "Light Woods": Color("#2c4032"), "Heavy Woods": Color("#22372a"),
@@ -33,15 +44,19 @@ static func board_model(view: Dictionary) -> Dictionary:
 			var unit: Dictionary = raw
 			var hex := str(unit.get("hex", ""))
 			if present.has(hex):
+				var name := str(unit.get("ref", ""))
 				units.append({"hex": hex, "side": str(unit.get("side", "")),
-					"label": str(unit.get("ref", unit.get("id", "")))})
+					"label": str(unit.get("ref", unit.get("id", ""))),
+					"moveFace": str(unit.get("mode", "combat")) == "move",
+					"asset": Faces.face(WORK, name, str(unit.get("mode", "combat")) == "move")})
 	for raw: Variant in (state.get("aircraft", {}) as Dictionary).values():
 		if raw is Dictionary:
 			var plane: Dictionary = raw
 			var hex := str(plane.get("hex", ""))
 			if present.has(hex):
 				units.append({"hex": hex, "side": str(plane.get("side", "")),
-					"label": str(plane.get("ref", plane.get("id", "")))})
+					"label": str(plane.get("ref", plane.get("id", ""))),
+					"asset": Faces.face(WORK, str(plane.get("ref", "")))})
 	var dumps: Array = []
 	for raw: Variant in (state.get("dumps", {}) as Dictionary).values():
 		if raw is Dictionary:
@@ -50,7 +65,10 @@ static func board_model(view: Dictionary) -> Dictionary:
 			var tokens := int(dump.get("tokens", 0))
 			if present.has(hex) and tokens > 0:
 				dumps.append({"hex": hex, "side": str(dump.get("side", "")), "tokens": tokens})
-	return {"hexOrientation": HEX_ORIENTATION, "hexes": hexes, "units": units, "dumps": dumps}
+	return {"hexOrientation": HEX_ORIENTATION, "hexRadius": HEX_RADIUS, "hexes": hexes,
+		"units": units, "dumps": dumps,
+		"imageDirectories": BoardBase.existing_dirs(IMAGE_DIRS),
+		"base": BoardBase.cropped(BASE, hexes, HEX_RADIUS * 2.0)}
 
 
 static func fill(host: Variant, view: Dictionary) -> void:

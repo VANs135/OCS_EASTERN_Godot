@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "联动盘面算子印面贴图索引：键 <source_db>|<印面名>，值 combat/move 面文件名；贴图本体放 local_assets/<work>/images（gitignore）。由 tools/build-counter-faces.py 生成。",
+ "note": "三作盘面算子印面贴图索引（单作盘面与联动盘面共用）：键 <source_db>|<印面名>，值 combat/move 面文件名；贴图本体放 local_assets/<work>/images（gitignore）。由 tools/build-counter-faces.py 生成。",
  "counts": {
   "ttw": 1466,
   "tfb": 1115,

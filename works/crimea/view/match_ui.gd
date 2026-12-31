@@ -6,8 +6,19 @@ extends RefCounted
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const MapData := preload("res://works/crimea/data/map_data.gd")
 const OdessaBox := preload("res://works/crimea/rules/odessa_box.gd")
+const BoardBase := preload("res://scripts/view/series_board_base.gd")
+const Faces := preload("res://scripts/data/counter_faces.gd")
 const ROOT := "res://works/crimea/"
+const WORK := "crimea"
 const HEX_ORIENTATION := "flat-top"
+## 印面格半径（世界像素）：与联动底图同一口径（列距 95.0、行距 109.6 = √3·63.33）。
+const HEX_RADIUS := 63.33
+## 扫描底图 = 源库 Map-F-Crimea-Map-240105-corrected.png（5994×3894）的半尺寸 2997×1947 版，
+## 贴图像素 = center_px × 0.5；剧本只划到部分地图（03/04）时由 `BoardBase.cropped` 裁子图。
+const BASE := {"path": "res://works/crimea/assets/maps/crimea-map-half.jpg",
+	"x0": 0.0, "y0": 0.0, "scale": 0.5, "width": 2997.0, "height": 1947.0}
+## 算子印面扫描图目录（gitignore，由 tools/sync-counter-art.ps1 同步）；缺目录就退回色条。
+const IMAGE_DIRS := ["res://local_assets/crimea/images"]
 const FALLBACK_TERRAIN_FILL := Color("#2d332d")
 const TERRAIN_FILL := {
 	"Open": Color("#313b32"), "Light Woods": Color("#2c4032"), "Hills": Color("#4b4434"),
@@ -42,15 +53,18 @@ static func board_model(view: Dictionary) -> Dictionary:
 			var unit: Dictionary = raw
 			var hex := MapData.normalize_hex(str(unit.get("hex", "")))
 			if present.has(hex):
+				var name := str(unit.get("ref", unit.get("unitId", unit.get("id", ""))))
+				var moving := str(unit.get("mode", "combat")) == "move"
 				units.append({"hex": hex, "side": str(unit.get("side", "")),
-					"label": str(unit.get("ref", unit.get("unitId", unit.get("id", ""))))})
+					"label": name, "moveFace": moving, "asset": Faces.face(WORK, name, moving)})
 	for raw: Variant in (state.get("aircraft", {}) as Dictionary).values():
 		if raw is Dictionary:
 			var plane: Dictionary = raw
 			var hex := MapData.normalize_hex(str(plane.get("hex", "")))
 			if present.has(hex):
 				units.append({"hex": hex, "side": str(plane.get("side", "")),
-					"label": str(plane.get("ref", plane.get("id", "")))})
+					"label": str(plane.get("ref", plane.get("id", ""))),
+					"asset": Faces.face(WORK, str(plane.get("ref", "")))})
 	var dumps: Array = []
 	for raw: Variant in (state.get("dumps", {}) as Dictionary).values():
 		if raw is Dictionary:
@@ -59,7 +73,10 @@ static func board_model(view: Dictionary) -> Dictionary:
 			var tokens := int(dump.get("tokens", 0))
 			if present.has(hex) and tokens > 0:
 				dumps.append({"hex": hex, "side": str(dump.get("side", "")), "tokens": tokens})
-	return {"hexOrientation": HEX_ORIENTATION, "hexes": hexes, "units": units, "dumps": dumps}
+	return {"hexOrientation": HEX_ORIENTATION, "hexRadius": HEX_RADIUS, "hexes": hexes,
+		"units": units, "dumps": dumps,
+		"imageDirectories": BoardBase.existing_dirs(IMAGE_DIRS),
+		"base": BoardBase.cropped(BASE, hexes, HEX_RADIUS * 2.0)}
 
 
 static func fill(host: Variant, view: Dictionary) -> void:

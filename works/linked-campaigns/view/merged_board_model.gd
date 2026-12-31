@@ -12,7 +12,7 @@ extends RefCounted
 
 const MergedView := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const BoardData := preload("res://works/linked-campaigns/data/board.gd")
-const Faces := preload("res://works/linked-campaigns/data/counter_faces.gd")
+const Faces := preload("res://scripts/data/counter_faces.gd")
 
 const HEX_ORIENTATION := "flat-top"
 ## 算子印面贴图的查找目录，按此顺序铺（盘面自会跳过不存在的目录）：

@@ -3,10 +3,12 @@ extends Control
 ## 通规集共享对局场景的六角格盘面：只消费作品层给出的展示模型，不读规则、不认作品。
 ## 模型：{hexOrientation:"flat-top"|"pointy-top", hexRadius?:float,
 ##   hexes:[{id,x,y,fill,city}], units:[{hex,side,label,asset?}], dumps:[{hex,side,tokens}],
-##   base?:{path,x0,y0,scale,width,height}, imageDirectories?:[String]}
+##   base?:{path,x0,y0,scale,width,height,crop?:{x,y,w,h}}, imageDirectories?:[String]}
 ## 具体地图几何、地形色表由作品层 match_ui 投影，本控件只按模型绘制。
 ## `base` 是作品层给出的扫描拼接底图：先按 `(x0,y0)`/`scale` 把图铺在 `center_px` 同一坐标系里，
-## 再把矢量格画成半透明叠层。`hexRadius` 同理由作品层给（世界像素），不给时按最近邻反推。
+## 再把矢量格画成半透明叠层。`crop`（贴图像素，左上原点）只画整图里的一块子图，取景框跟着缩到
+## 这块子图对应的世界矩形（多幅拼接图只用到几幅的剧本靠它贴合图幅）。
+## `hexRadius` 同理由作品层给（世界像素），不给时按最近邻反推。
 ## `units[].asset` 是印面算子贴图文件名，`imageDirectories` 是它的查找目录；
 ## 找得到图就画印面图（外加阵营色描边），找不到退回色条+代号，不会因为素材没装而空盘。
 
@@ -124,12 +126,28 @@ func base_texture() -> Texture2D:
 
 
 ## 底图在世界像素里的矩形（`center_px` 坐标系）；无底图时返回空矩形。
+## 带 `crop` 时只算子图对应的世界矩形（左上角随子图平移，尺寸随子图缩放）。
 func base_rect() -> Rect2:
 	if _base.is_empty():
 		return Rect2()
 	var scale_value := maxf(float(_base.get("scale", 1.0)), 0.0001)
-	return Rect2(float(_base.get("x0", 0.0)), float(_base.get("y0", 0.0)),
-		float(_base.get("width", 0.0)) / scale_value, float(_base.get("height", 0.0)) / scale_value)
+	var origin := Vector2(float(_base.get("x0", 0.0)), float(_base.get("y0", 0.0)))
+	var size_value := Vector2(float(_base.get("width", 0.0)), float(_base.get("height", 0.0)))
+	var crop := _base_crop()
+	if crop.size.x > 0.0 and crop.size.y > 0.0:
+		origin += crop.position / scale_value
+		size_value = crop.size
+	return Rect2(origin, size_value / scale_value)
+
+
+## 底图的子图矩形（贴图像素）；没给 `crop` 或给得不合法时返回空矩形（画整幅）。
+func _base_crop() -> Rect2:
+	var raw: Variant = _base.get("crop", null)
+	if not raw is Dictionary:
+		return Rect2()
+	var crop: Dictionary = raw
+	return Rect2(float(crop.get("x", 0.0)), float(crop.get("y", 0.0)),
+		float(crop.get("w", 0.0)), float(crop.get("h", 0.0)))
 
 
 func hex_radius() -> float:
@@ -321,7 +339,12 @@ func _draw_base(detail: bool) -> Texture2D:
 		return null
 	var rect := base_rect()
 	var tint := Color(1.0, 1.0, 1.0, 1.0) if detail else Color(1.0, 1.0, 1.0, 0.35)
-	draw_texture_rect(texture, Rect2(_to_screen(rect.position), rect.size * _screen_scale()), false, tint)
+	var target := Rect2(_to_screen(rect.position), rect.size * _screen_scale())
+	var crop := _base_crop()
+	if crop.size.x > 0.0 and crop.size.y > 0.0:
+		draw_texture_rect_region(texture, target, crop, tint)
+	else:
+		draw_texture_rect(texture, target, false, tint)
 	return texture
 
 

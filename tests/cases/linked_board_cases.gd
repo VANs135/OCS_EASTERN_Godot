@@ -177,7 +177,7 @@ static func run(ctx: Dictionary) -> void:
 ## 索引与图名来自仓库数据（必过），纹理解码只在本地 `local_assets` 装了扫描图时验，
 ## 免得没装素材的机器上用例恒红。
 static func _expect_counter_art(expect: Callable, panel: Control, model: Dictionary) -> void:
-	var faces := load("res://works/linked-campaigns/data/counter_faces.gd")
+	var faces := load("res://scripts/data/counter_faces.gd")
 	expect.call(int(faces.call("count")) > 3000, "贴图索引覆盖三作（%d 条）" % int(faces.call("count")))
 	expect.call(not str(faces.call("face", "ttw", "Sov 309 Rifle Div", false)).is_empty(),
 		"第三冬件能查到战斗面文件名")

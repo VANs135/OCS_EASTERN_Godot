@@ -113,7 +113,7 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
   - 诚实遗留：① 这是盘面**视图**，不是可玩动作链——移动/供油/战斗/到达落点选择仍要走后端接口，界面只显示投影与推阶段；② `merged_projection.modules` 仍为空，L2 各模块面板未挂（联动层还没有 `series_projection.gd`，本批不走共享对局场景，`works.json` 也不声明 `entryMode: series-match`）；③ 到达待办只显示块数/条数，落点选择与 `settle_arrivals` 的逐块提交尚未接按钮；④ 存档只在本视图内按 `mapId-openingId` 单一槽位存取，未并入菜单「读取存档」页。
 - 联动盘面算子印面贴图（#238，只动 L3 数据/视图与共享盘面控件；L1/L2 规则层未改）：#236 让盘面画出六角格与堆叠、#237 铺上扫描拼接底图，但算子仍是 `ref` 文本色条（合并层多数只有 `SOV`/`GER` 笼统代号），而三作 VASSAL 图集里的印面扫描图其实一直在源库。本批三件事：
   - 贴图索引：新增 `tools/build-counter-faces.py`，从仓库内三份数据取每个件的印面文件名——第三冬 `works/third-winter/data/packs/*-opening-data.json` 的 `view.catalog.definitions[*].faces`（`combat`/`move`）与 `view.catalog.markers[*].combat`（机场强度等标记）、TFB `works/tfb/data/counters.json` 的 `definitions[*].definition.front.file`/`back.file`、克里米亚 `works/crimea/data/source/units.json` 的 `pieces[*].image`/`back`——汇总成 `data/counter-faces.json`（键 `<source_db>|<印面名>`，3,064 条 / 321 KB，TTW 1,466 / TFB 1,115 / CRM 483）。
-  - 索引查表：新增 `data/counter_faces.gd`（`face(db, name, move_face)` / `db_of(work)` / `has` / `count`，静态缓存，读不到索引就返回空串）。
+  - 索引查表：`scripts/data/counter_faces.gd`（三作共用，已从 `works/linked-campaigns/data/` 迁到共享层）（`face(db, name, move_face)` / `db_of(work)` / `has` / `count`，静态缓存，读不到索引就返回空串）。
   - 素材同步：新增 `tools/sync-counter-art.ps1`，把源库 VASSAL 图集按作品拷到 `local_assets/<work>/images`（TTW 3,231 / TFB 2,362 / CRM 1,593 张，约 60 MB；`local_assets` 在 `.gitignore` 里，扫描图仍不入库）。克里米亚图集拆在 `素材/Crimea 1_8_0/images` 与 `assets/vmod/images` 两处，脚本按「先到先拷、后到补缺」合并，缺件因此归零。
   - 视图侧：`view/merged_board_model.gd` 给每条 `units[]` 补 `work`/`moveFace`/`asset`（移动模式或移动面取 `move`），模型另给 `imageDirectories`（`res://works/third-winter/assets/images` + `local_assets/{third-winter,tfb,crimea}/images`，只列真实存在的目录）；共享控件 `scripts/view/series_match_board.gd` 按 `units[].asset` 画印面图（边长 `格半径 × 1.78`、阵营色描边、多件错层 + `×n`），取不到图才退回原色条+代号，全图视角（每格不足 3px）不画图。
   - 实测（探针 `E:\OCS\工作文件\probe_linked_board_shot.gd`，两套地图）：`tfb-ttw` 上场 1,495 件里 1,494 件带图名、1,494 张全部解码成功；`ttw-crimea` 929 / 929 全解；GUI 截图里基辅—切尔尼戈夫、克列缅丘格—尼科波尔一线的算子已换成印面扫描图。`tests/cases/linked_board_cases.gd` 49 → 58（新增索引覆盖、面名、目录存在、八成算子带图名、真实纹理解码、缺图不崩），`linked_campaign_cases` 867/867、`linked_action_panel_cases` 27/27、`linked_arrival_cases` 49/49，十一项门禁全 exit=0。
@@ -187,4 +187,19 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 实测（`tfb-ttw` 9/26，战斗阶段 84 个目标格）：`M69.69` 解算得 `AL2`（列 4 / 行 1）、攻 17 / 守 10 / 地形 `Light Woods`、`attacked` 记 `combat:M69.69`、`pending` 只剩推进待办、同格第二次解算被拒；GUI 截图 `E:/Temp/shot_link_resolved.png`。用例 `linked_combat_cases` 62 → 69。
 
-**遗留**：解算走缺省口径，四类交互仍未做——§9.9 额外损失（挑战果选项）、§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进。这四项要各自的小窗与二次点击，接上时 `resolve` 的 `options` 就是入口。
+**遗留**：守方地形与主位仍走缺省（格内地形 / 首件）；§9.9 选项损失已由 #243 交给玩家选，§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进三处窗仍未做，接上时 `resolve`/`finish` 的 `options` 就是入口。
+
+## #243 战果选项两段（§9.9 选项损失交给玩家）
+
+`resolve` 拆成两段，两段与 `resolve` 共用同一条链：
+
+- `roll_only(game, side, target, options)`：宣告 → 选地形 → 掷骰 + 战斗补给付款。成功时战果已写进 `pending`、该格已记 `attacked`，返回体带结果码、CRT 列/行、地形与 `options` 清单。
+- `finish(game, side, target, options)`：只消费 `pending` 里的战果，按 `attackingLosses`/`defendingLosses` 结算（§9.9 选项损失 + §9.10 强制损失 + §9.11b 撤退排队）。
+
+`options.attacker` / `options.defender` 每项给 `{option, mandatory, available, max, retreat}`：`option` 是印面 `o#`、`mandatory` 是掷骰表的强制损失、`available` 是参战件当前步数之和、`max` 是这次最多能吃几步（= min(o#, 可用−强制)，与 L1 `combat_outcome.gd::obligations` 同式）。吃不满的选项点数按 §9.11b 折成撤退格数，缺省 0 就是「双方都不吃、该撤就撤」。
+
+面板（`linked_action_panel.gd`）：预判之下多一行「掷骰后逐项选战果」，点它之后列「结算（攻吃 x / 守吃 y）」与双方各自的「吃 N 步（强制 a / 可用 b）」行；点数字改选择、面板当场重排，点结算才真正落盘，结果同时写进宿主消息区。
+
+实测（`M69.69`，结果码 `AL2` 无 o#）：选项行只出「攻方吃 0 步（强制 2 / 可用 5）」「守方吃 0 步（强制 0 / 可用 5）」，结算得「结算：AL2（列 4 / 行 1）· 攻 17 守 10 · 吃损 攻 0 守 0」；GUI 截图 `E:/Temp/shot_loss_options.png`、`shot_loss_settled.png`。用例 `linked_combat_cases` 69 → 79（新增 `_check_losses` 10 条、`_drain` 收尾）、`linked_action_panel_cases` 32 → 36。
+
+**遗留**：§9.5 指定补给源（`roll_only` 已认 `attackSource`，面板还没给清单）、§9.11 撤退路线（`pending.routes` 已枚举、面板未接）、§9.13a 战后推进（`pending.advance` 同）。

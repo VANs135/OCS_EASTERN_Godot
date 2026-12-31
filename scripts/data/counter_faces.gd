@@ -1,13 +1,14 @@
 extends RefCounted
 
-## L3（东线联动层）：算子印面贴图索引，键 `<source_db>|<印面名>`，值 `{combat, move}` 面文件名。
-## 索引由 `tools/build-counter-faces.py` 从三作仓库内数据（第三冬 packs 的 `catalog.definitions/markers`、
-## TFB `counters.json`、CRM `data/source/units.json`）生成；贴图本体不入库，放在 `local_assets/<work>/images`
-## （见 `tools/sync-counter-art.ps1`）。本层只做「名字 → 文件名」查表，不加载纹理、不判规则。
+## L3（三作共用）：算子印面贴图索引，键 `<source_db>|<印面名>`，值 `{combat, move}` 面文件名。
+## TFB/克里米亚单作盘面与东线联动盘面都查这一份。索引由 `tools/build-counter-faces.py` 从三作仓库内数据
+## （第三冬 packs 的 `catalog.definitions/markers`、TFB `counters.json`、CRM `data/source/units.json`）生成；
+## 贴图本体不入库，放在 `local_assets/<work>/images`（见 `tools/sync-counter-art.ps1`）。
+## 本层只做「名字 → 文件名」查表，不加载纹理、不判规则。
 
 const JsonFile := preload("res://scripts/data/json_file.gd")
 
-const PATH := "res://works/linked-campaigns/data/counter-faces.json"
+const PATH := "res://data/counter-faces.json"
 ## 作品 id → 数据里的来源库代号（合并快照的 `source_db`）。
 const DB_OF_WORK := {"third-winter": "ttw", "tfb": "tfb", "crimea": "crimea"}
 

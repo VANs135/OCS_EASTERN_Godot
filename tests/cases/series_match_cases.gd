@@ -10,6 +10,7 @@ const Board := preload("res://scripts/view/series_match_board.gd")
 const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
 const TfbUi := preload("res://works/tfb/view/match_ui.gd")
 const CrimeaUi := preload("res://works/crimea/view/match_ui.gd")
+const BoardBase := preload("res://scripts/view/series_board_base.gd")
 
 
 class PartisanHost:
@@ -55,6 +56,7 @@ static func run(ctx: Dictionary) -> void:
 	var compare: Callable = ctx.compare
 	_shared_scene_boundary(expect)
 	_board_geometry(expect)
+	_board_base_crop(expect)
 	_tfb_board(expect, compare)
 	_tfb_partisan_ui(expect)
 	_crimea_board(expect, compare)
@@ -95,6 +97,36 @@ static func _board_geometry(expect: Callable) -> void:
 		"pointy-top 六角格首顶点从 -90 度起")
 	expect.call(is_equal_approx(Board.vertex_angle("pointy-top", 1), -PI / 6.0),
 		"pointy-top 六角格按 60 度递增")
+
+
+static func _board_base_crop(expect: Callable) -> void:
+	var base := {"path": "res://works/tfb/assets/maps/tfb-composite-half.jpg",
+		"x0": 0.0, "y0": 0.0, "scale": 0.5, "width": 5933.0, "height": 3809.0}
+	var partial: Dictionary = BoardBase.cropped(base,
+		[{"x": 1000.0, "y": 1000.0}, {"x": 2000.0, "y": 1500.0}], 100.0)
+	expect.call(partial.get("crop") is Dictionary, "底图按剧本格集裁子图（不全图取景）")
+	if partial.get("crop") is Dictionary:
+		var crop: Dictionary = partial.crop
+		expect.call(int(crop.x) == 450 and int(crop.y) == 450 and int(crop.w) == 600 and int(crop.h) == 350,
+			"子图矩形 = 格集包围盒外扩 pad 后按 scale 折成贴图像素")
+		expect.call(not partial.has("missing"), "盘上有图时底图不标 missing")
+	var whole := [{"x": 100.0, "y": 100.0}, {"x": 11800.0, "y": 7590.0}]
+	expect.call(not BoardBase.cropped(base, whole, 400.0).has("crop"), "整幅都用得上时不带 crop")
+	var lost: Dictionary = BoardBase.cropped(
+		{"path": "res://works/tfb/assets/maps/no-such-map.jpg", "scale": 0.5, "width": 10.0, "height": 10.0},
+		[{"x": 1.0, "y": 1.0}], 1.0)
+	expect.call(lost.get("missing", false) == true, "底图文件不在盘上时标 missing")
+
+	var board: Control = Board.new()
+	board.set_model({"hexOrientation": "flat-top",
+		"hexes": [{"id": "A1", "x": 100.0, "y": 100.0}, {"id": "A2", "x": 195.0, "y": 100.0}],
+		"base": {"path": str(base.path), "x0": 10.0, "y0": 20.0, "scale": 0.5,
+			"width": 5933.0, "height": 3809.0, "crop": {"x": 40.0, "y": 50.0, "w": 200.0, "h": 120.0}}})
+	expect.call(board.has_base(), "带 crop 的底图仍算有底图")
+	var rect: Rect2 = board.base_rect()
+	expect.call(rect.is_equal_approx(Rect2(90.0, 120.0, 400.0, 240.0)),
+		"盘面底图矩形按 crop 折回世界坐标（原点随子图平移）")
+	board.free()
 
 
 static func _tfb_partisan_ui(expect: Callable) -> void:
@@ -158,6 +190,17 @@ static func _tfb_board(expect: Callable, compare: Callable) -> void:
 	expect.call((model.get("hexes", []) as Array).size() > 100, "TFB 盘面模型覆盖 C 图东段格")
 	expect.call((model.get("units", []) as Array).size() >= 40, "TFB 盘面模型带出初设算子")
 	compare.call(model.get("hexOrientation", ""), "flat-top", "TFB 作品层声明本作地图为 flat-top")
+	var base: Dictionary = model.get("base", {})
+	expect.call(FileAccess.file_exists(str(base.get("path", ""))), "TFB 盘面带扫描底图（仓内半尺寸四拼图）")
+	expect.call(base.get("missing", false) != true and base.get("crop") is Dictionary,
+		"TFB 05 只用 C 图一段，底图裁到剧本图幅")
+	for raw_dir: Variant in model.get("imageDirectories", []):
+		expect.call(DirAccess.dir_exists_absolute(str(raw_dir)), "TFB 贴图目录若给出必须真实存在")
+	var face_units := 0
+	for face_row: Dictionary in model.units:
+		if not str(face_row.get("asset", "")).is_empty():
+			face_units += 1
+	expect.call(face_units >= 40, "TFB 盘面算子带印面贴图文件名（查共享 counter_faces 索引）")
 	expect.call(TfbUi.terrain_fill("Heavy Woods") != TfbUi.FALLBACK_TERRAIN_FILL,
 		"TFB 地图色表覆盖 Heavy Woods")
 	var ids := {}
@@ -186,6 +229,17 @@ static func _crimea_board(expect: Callable, compare: Callable) -> void:
 	expect.call((model.get("hexes", []) as Array).size() > 100, "克里米亚盘面模型覆盖 F 图相关格")
 	expect.call((model.get("units", []) as Array).size() > 0, "克里米亚盘面模型带出初设算子")
 	compare.call(model.get("hexOrientation", ""), "flat-top", "克里米亚作品层声明本作地图为 flat-top")
+	var base: Dictionary = model.get("base", {})
+	expect.call(FileAccess.file_exists(str(base.get("path", ""))), "克里米亚盘面带扫描底图（仓内半尺寸 F 图）")
+	expect.call(base.get("missing", false) != true and base.get("crop") is Dictionary,
+		"克里米亚 03 只用 F 图一段，底图裁到剧本图幅")
+	for raw_dir: Variant in model.get("imageDirectories", []):
+		expect.call(DirAccess.dir_exists_absolute(str(raw_dir)), "克里米亚贴图目录若给出必须真实存在")
+	var face_units := 0
+	for face_row: Dictionary in model.units:
+		if not str(face_row.get("asset", "")).is_empty():
+			face_units += 1
+	expect.call(face_units > 0, "克里米亚盘面算子带印面贴图文件名（查共享 counter_faces 索引）")
 	expect.call(CrimeaUi.terrain_fill("Spit") != CrimeaUi.FALLBACK_TERRAIN_FILL,
 		"克里米亚地图色表覆盖 Spit")
 	var sivash_rows := 0
@@ -200,6 +254,8 @@ static func _crimea_board(expect: Callable, compare: Callable) -> void:
 	var board: Control = Board.new()
 	board.set_model(model)
 	compare.call(board.orientation(), "flat-top", "共享盘面消费克里米亚的地图朝向")
+	expect.call(board.has_base() and board.base_rect().size.x < 5994.0,
+		"克里米亚共享盘面底图按 crop 收窄取景")
 	expect.call(board.hex_fill("30.12") == CrimeaUi.terrain_fill("Sivash"),
 		"共享盘面消费克里米亚 Sivash 填色")
 	board.free()
