@@ -168,4 +168,23 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 用例：`linked_combat_cases` 57 → 62（目标格列表非空、行形状、点格预判攻 > 0、已攻格置灰）；`linked_action_panel_cases` 27 → 32（战斗段返回形状、空参战名单的预判被拒）。
 
-**遗留**：掷骰与结算还没接面板——要补「战果选项（§9.9 额外损失/撤退）」与「攻击补给付款（§9.5 `sp`/`attackInternal`）」两处窗；`targets` 每次点击重建一次 context（含燃料网约 0.9s），目标格多时首次点击有秒级停顿。
+**遗留**：掷骰与结算在 #242 接成一键解算（见下节）；`targets` 每次点击重建一次 context（含燃料网约 0.9s），目标格多时首次点击有秒级停顿。
+
+## #242 战斗一键解算（#230 剩余后半）
+
+`merged_combat.gd::resolve(game, side, target, options)` 把「宣告 → 选地形 → 掷骰 → 结算」串成一条链，面板在预判之下给「解算此格」按钮，结果显示进宿主消息区（`linked_match.gd::_on_action_submitted` 现在读返回体的 `notice`）。
+
+四处默认口径（都能被 `options` 覆盖）：
+
+1. **守方地形**从目标格的 `terrainsPresent` 里取，优先取与 CRT 类别同名的一项、否则取清单首项。印面类别是 `Close` 而地形名是 `Light Woods`，直接拿类别当地形名会被 L1 以「守方地形须为防御格内地形」拒绝（实测踩到）。
+2. **§9.4b 每条攻方来向也要二选一**：缺省各来向都选与守方同一项格内地形（等价于没跨河）；不给映射会被拒「每支攻方来向都须在格内地形与所跨格边河流中二选一」。
+3. **§9.2 主位**（AR 提供方）缺省取首个参战件、守方取首个守军；可用 `attackerLead`/`defenderLead` 改。
+4. **§9.5 补给**默认让参战件各自吃内部库存（`attackInternal` = 全部参战件）；只有拒绝码含 `combat-supply` 时才退回 `declare` 给的 `attackSources[0]`，并把这件事记进返回体 `notes`，不静默换源。
+
+性能：掷骰用战前上下文，结算前重建一次（结算要看刚写的 `pending`），一次点击两次建上下文约 2s；不逐步重建是因为 `context` 内含燃料网扫描（约 0.9s/次），五步各建一次会把点击拖到秒级。
+
+被拒时返回 `Result.failure` 并带 `step`（`candidates`/`declare`/`choose_terrain`/`roll`/`settle`），面板原样显示停在哪一步与拒绝原文，不猜规则、不吞错。
+
+实测（`tfb-ttw` 9/26，战斗阶段 84 个目标格）：`M69.69` 解算得 `AL2`（列 4 / 行 1）、攻 17 / 守 10 / 地形 `Light Woods`、`attacked` 记 `combat:M69.69`、`pending` 只剩推进待办、同格第二次解算被拒；GUI 截图 `E:/Temp/shot_link_resolved.png`。用例 `linked_combat_cases` 62 → 69。
+
+**遗留**：解算走缺省口径，四类交互仍未做——§9.9 额外损失（挑战果选项）、§9.5 指定补给源、§9.11 撤退路线、§9.13a 战后推进。这四项要各自的小窗与二次点击，接上时 `resolve` 的 `options` 就是入口。

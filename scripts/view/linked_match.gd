@@ -315,7 +315,10 @@ func _on_arrival_settled(value: Variant) -> void:
 ## 行动面板提交成功：写回盘面并整屏重投影（含面板复位到「待选」）。
 func _on_action_submitted(value: Variant) -> void:
 	_adopt_state(value)
-	_message.text = ""
+	var notice := ""
+	if value is Dictionary and (value as Dictionary).get("notice") is String:
+		notice = str((value as Dictionary).get("notice", ""))
+	_message.text = notice
 	_render()
 
 

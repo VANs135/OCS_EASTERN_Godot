@@ -190,6 +190,31 @@ func preview_battle(hex: String) -> void:
 		_number_label(value.get("attack")), _number_label(value.get("defense")),
 		str(value.get("category", "")), int(value.get("attackCost", 0)),
 		int(value.get("defenseCost", 0)), ids.size()]
+	# 预判之下给「解算」：宣告→选地形→掷骰→结算一步走完（战果选项与补给付款先用缺省口径）。
+	_row("解算 %s（掷骰 + 结算）" % hex, resolve_battle.bind(hex), true,
+		{"op": "resolve", "target": hex})
+
+
+## 解算一条战斗：整链在 `merged_combat.gd::resolve` 里走完，面板只把结果与提示交回宿主。
+## 被拒时停在某一步并把拒绝原文写进提示，不猜规则、不吞错。
+func resolve_battle(hex: String) -> void:
+	_clear_rows()
+	var resolved := MergedCombat.resolve(_game, _side, hex)
+	if not resolved.ok:
+		_hint.text = "%s 解算停在「%s」：%s" % [hex, str(resolved.get("step", "")),
+			str(resolved.get("errorMessage", "被拒绝"))]
+		return
+	var value: Dictionary = resolved.value if resolved.value is Dictionary else {}
+	var notes: Array = value.get("notes", []) if value.get("notes") is Array else []
+	var text := "%s 解算：%s（列 %d / 行 %d）· 攻 %s 守 %s · 地形 %s%s" % [hex,
+		str(value.get("code", "")), int(value.get("column", 0)), int(value.get("row", 0)),
+		_number_label(value.get("attack")), _number_label(value.get("defense")),
+		str(value.get("terrain", "")),
+		"" if notes.is_empty() else " · " + "、".join(notes)]
+	if bool(value.get("retreat", false)):
+		text += " · 守方需选撤退路线"
+	_hint.text = text
+	submitted.emit({"state": _game, "target": hex, "notice": text})
 
 
 ## 点一枚算子：本层先算可达格；被断油拦下时改列供油来源（供完再回来走子）。

@@ -464,6 +464,110 @@ static func advance(game: Dictionary, side: String, action: Dictionary,
 	return Result.success(true)
 
 
+## 一步打完一场地面战斗（视图入口的「解算」按钮）：宣告 → 选地形 → 掷骰 → 结算。
+## 每个阶段复用同一个上下文（建一次 `board`+燃料网约 0.9s，逐步重建会把一次点击拖到秒级）：
+## 掷骰前用 ctx1（盘面还是战前态），掷骰写回后重建 ctx2（要带 `pending`）再结算。
+## options 键：`unitIds`（缺省取该格全部可参战件）、`defenderTerrain`（缺省按格内地形与 CRT 类别配）、
+## `attackingLosses`/`defendingLosses`（§9.9 选项损失）、`chooseRetreat`（缺省按守方必损）。
+## 返回 `{code, column, row, attack, defense, retreat}`；被拒时 `Result.failure` 并带 `step`。
+static func resolve(game: Dictionary, side: String, target: String, options: Dictionary = {}) -> Dictionary:
+	var ids: Array = options.get("unitIds", []) if options.get("unitIds") is Array else []
+	if ids.is_empty():
+		ids = candidates(game, side, target)
+	if ids.is_empty():
+		var empty := Result.failure("link:combat-target", "该格没有可参战的攻方单位")
+		empty["step"] = "candidates"
+		return empty
+	var ctx := context(game, side)
+	var declared := Combat.declare(ctx, ids, target)
+	if not declared.ok:
+		declared["step"] = "declare"
+		return declared
+	var setup: Dictionary = declared.value if declared.value is Dictionary else {}
+	var previewed := Combat.preview(ctx, ids, target, bool(options.get("defenseSupplied", false)))
+	var seen: Dictionary = previewed.value if previewed.ok and previewed.value is Dictionary else {}
+	var terrain := str(options.get("defenderTerrain", ""))
+	if terrain == "":
+		terrain = _pick_terrain(_terrains_at(ctx, target), str(seen.get("category", "")))
+	# §9.4b 每条攻方来向也要二选一：默认各来向都选守方那一项格内地形（等于没跨河）。
+	var attacker_map := {}
+	for raw: Variant in (setup.get("attackers", []) if setup.get("attackers") is Array else []):
+		if not raw is Dictionary:
+			continue
+		var origin := str((raw as Dictionary).get("hex", ""))
+		if origin != "":
+			attacker_map[origin] = terrain
+	var chosen := Combat.choose_terrain(ctx, ids, target, bool(options.get("defenseSupplied", false)),
+		terrain, attacker_map)
+	if not chosen.ok:
+		chosen["step"] = "choose_terrain"
+		return chosen
+	# 补给：先让参战件各自吃内部库存（§9.5 允许），拿不到就退回第一条可支取的战斗补给源。
+	# 主位（AR 提供方）缺省取首个参战件；§9.2 只要求「行动值由参战单位提供」，具体取谁由玩家挑。
+	var attacker_lead := str(options.get("attackerLead", str(ids[0])))
+	var defenders: Array = setup.get("defenders", []) if setup.get("defenders") is Array else []
+	var defender_lead := str(options.get("defenderLead", ""))
+	if defender_lead == "" and not defenders.is_empty() and defenders[0] is Dictionary:
+		defender_lead = str((defenders[0] as Dictionary).get("id", ""))
+	var internal: Array = ids.duplicate() if bool(options.get("useInternal", true)) else []
+	var rolled := Combat.roll(ctx, ids, target, "", "", attacker_lead, defender_lead, [], internal, [], [],
+		false, terrain, attacker_map)
+	var notes: Array = []
+	if not rolled.ok and str(rolled.get("errorCode", "")).contains("combat-supply"):
+		var sources: Array = setup.get("attackSources", []) if setup.get("attackSources") is Array else []
+		if sources.is_empty():
+			rolled["step"] = "roll"
+			return rolled
+		notes.append("内部库存不足，改用战斗补给源 %s" % str(sources[0]))
+		rolled = Combat.roll(ctx, ids, target, str(sources[0]), "", attacker_lead, defender_lead, [], [], [], [],
+			false, terrain, attacker_map)
+	if not rolled.ok:
+		rolled["step"] = "roll"
+		return rolled
+	_write_back(game, rolled.value.patch, target)
+	_mark_attacked(game, ctx, target)
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	var defender_loss := int((pending.get("defender", {}) as Dictionary).get("loss", 0)) \
+		if pending.get("defender") is Dictionary else 0
+	# 结算要看到刚写的 `pending`，因此重建成后态上下文。
+	var after := context(game, side)
+	var settled := Combat.settle(after, int(options.get("attackingLosses", 0)),
+		int(options.get("defendingLosses", 0)),
+		bool(options.get("chooseRetreat", defender_loss > 0)))
+	if not settled.ok:
+		settled["step"] = "settle"
+		return settled
+	_write_back(game, settled.value.patch, target)
+	var left: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	var routes: Array = left.get("routes", []) if left.get("routes") is Array else []
+	return Result.success({"code": str(pending.get("code", "")), "column": int(pending.get("column", 0)),
+		"row": int(pending.get("row", 0)), "attack": float(pending.get("attack", 0.0)),
+		"defense": float(pending.get("defense", 0.0)), "terrain": terrain,
+		"retreat": not routes.is_empty(), "notes": notes})
+
+
+## 目标格的格内地形清单（§9.4b 守方只在这一组里选）。
+static func _terrains_at(ctx: Dictionary, hex: String) -> Array:
+	var board: Dictionary = ctx.get("board", {}) if ctx.get("board") is Dictionary else {}
+	var cells: Dictionary = board.get("cells", {}) if board.get("cells") is Dictionary else {}
+	var cell: Dictionary = cells.get(hex, {}) if cells.get(hex) is Dictionary else {}
+	var list: Variant = cell.get("terrainsPresent", [])
+	return list if list is Array else []
+
+
+## 守方选格内地形：优先取与 CRT 类别同名的行（`Open`↔`Open`），否则取清单第一个。
+## 两作印面把林地写成 `Light Woods`/`Heavy Woods`，类别却是 `Close`，所以不能直接拿类别当地形名。
+static func _pick_terrain(terrains: Array, category: String) -> String:
+	if terrains.is_empty():
+		return category
+	if category != "" and terrains.has(category):
+		return category
+	for raw: Variant in terrains:
+		if str(raw) != "":
+			return str(raw)
+	return category
+
+
 ## §8.1 突袭：先看能不能打（只读）。
 static func overrun_options(game: Dictionary, side: String, action: Dictionary,
 		features: Dictionary = {}) -> Dictionary:

@@ -40,7 +40,39 @@ static func run(ctx: Dictionary) -> void:
 	_check_targets(expect, game, engagement)
 	_check_full_chain(expect, game, engagement)
 	_check_window(expect, game, engagement)
+	_check_resolve(expect, game)
 	_check_save(expect, game)
+
+
+## 「解算」按钮那条整链（#242）：宣告 → 选地形 → 掷骰 → 结算一步走完，落盘且 §9.1 生效。
+static func _check_resolve(expect: Callable, game: Dictionary) -> void:
+	var side := Campaign.phase_actor(game)
+	if side == "":
+		expect.call(false, "解算前应有合法行动方")
+		return
+	var rows := Combat.targets(game, side)
+	if rows.is_empty():
+		expect.call(false, "解算前应有可打目标格")
+		return
+	var target := str((rows[0] as Dictionary).get("hex", ""))
+	var before_units := (game.get("units", {}) as Dictionary).size()
+	var resolved := Combat.resolve(game, side, target)
+	expect.call(resolved.ok, "一键解算跑通整链（%s）" % str(resolved.get("errorMessage", "")))
+	if not resolved.ok:
+		return
+	var value: Dictionary = resolved.value if resolved.value is Dictionary else {}
+	expect.call(str(value.get("code", "")) != "" and int(value.get("column", -1)) >= 0,
+		"解算返回战果码与 CRT 列（%s）" % str(value.get("code", "")))
+	expect.call(str(value.get("terrain", "")) != "", "解算记下守方选的格内地形")
+	var attacked: Dictionary = game.get("attacked", {}) if game.get("attacked") is Dictionary else {}
+	expect.call(attacked.has(Phase.COMBAT + ":" + target), "解算后该格记入 attacked（§9.1）")
+	var left: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	expect.call(left.is_empty() or left.has("routes") or left.has("advance"),
+		"解算后 pending 只剩撤退/推进待办（现有键：%s）" % str(left.keys()))
+	expect.call((game.get("units", {}) as Dictionary).size() <= before_units,
+		"解算只会摘除全灭件，不会凭空增加单位")
+	var again := Combat.resolve(game, side, target)
+	expect.call(not again.ok, "同格同阶段重复解算被拒（§9.1 一格一阶段一次）")
 
 
 ## 视图入口那条只读链：可打目标格列表 → 点格预判 → 已攻格从列表消失（§9.1）。
