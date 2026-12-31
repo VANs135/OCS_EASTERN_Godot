@@ -121,6 +121,18 @@ if (Test-Path -LiteralPath $sharedMatchHost -PathType Leaf) {
     }
 }
 
+# 联动对局宿主同样只准挂通用壳（东线方案 §7-26），不得回到自建三列布局。
+$linkedHost = Join-Path $root 'scripts/view/linked_match.gd'
+if (Test-Path -LiteralPath $linkedHost -PathType Leaf) {
+    $linkedText = Get-Content -LiteralPath $linkedHost -Raw -Encoding UTF8
+    if ($linkedText -notmatch 'series_shell\.gd') {
+        $violations.Add('scripts/view/linked_match.gd 必须复用通规共享壳 series_shell.gd')
+    }
+    if ($linkedText -notmatch '_shell\.content') {
+        $violations.Add('scripts/view/linked_match.gd 专规面板必须挂进共享壳槽位 _shell.content')
+    }
+}
+
 # 共享对局盘面只做通用绘制：地图朝向与地形填色由作品层插件投影，不得内置作品地形色表。
 $sharedBoard = Join-Path $root 'scripts/view/series_match_board.gd'
 if (-not (Test-Path -LiteralPath $sharedBoard -PathType Leaf)) {

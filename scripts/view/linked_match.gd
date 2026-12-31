@@ -2,8 +2,11 @@ extends Control
 
 ## 联动作品（L3 合并初设）的盘面视图宿主。
 ## 只读 `merged_projection.gd` 的 UiView 投影，并把「推进阶段 / 结束整回合 / 存档 / 读档」回传给
-## 合并层与联动会话层；本文件不判规则、不改盘面状态，盘面只把合并层的格与堆叠交给共享六角格控件
-## （`series_match_board.gd`），不画底图位图、不做地形判读。规则判定仍在合并层与通规层。
+## 合并层与联动会话层；本文件不判规则、不改盘面状态。
+## 界面骨架走通用壳 `series_ui/series_shell.gd`（顶栏带 + 地图视口 + 右侧抽屉 + 底行 + 设置菜单）与共享
+## 六角格盘面 `series_match_board.gd`，符合《东线方案》§7-26「通用壳 + 专规控件」；联动自己的东西只做
+## 一块常驻专规面板 `_panel` 挂进 `_shell.content`（有状态面板只 add_child 一次，重投影只改文本与显隐，
+## 不走 `reset_drawer`，免得把面板清掉）。
 ## 入口由 `data/catalog/works.json` 的剧本 scene 指向，剧本键只从开局请求与作品登记读取，不写字面。
 
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
@@ -18,6 +21,7 @@ const BoardView := preload("res://scripts/view/series_match_board.gd")
 const ActionPanel := preload("res://scripts/view/linked_action_panel.gd")
 const ArrivalPanel := preload("res://scripts/view/linked_arrival_panel.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
+const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 
 const REGISTRY_PATH := "res://works/%s/scenarios/registry.json"
@@ -45,8 +49,11 @@ var _map_id := ""
 var _opening_id := ""
 var _scenario_id := ""
 var _work_id := ""
+var _title_text := ""
+var _header: Dictionary = {}
 
-var _title: Label
+var _shell: Control
+var _panel: VBoxContainer
 var _cursor: Label
 var _summary: Label
 var _weather: Label
@@ -72,102 +79,145 @@ func _ready() -> void:
 	background.color = Style.BACK
 	add_child(background)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var margin := Style.margin(24, 14, 12)
-	add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 8)
-	margin.add_child(layout)
+	# 六角格盘面（#236）：合并地图的世界格按 `center_px` 画成矢量格，叠扫描底图与算子印面；
+	# 盘面自己带拖拽与滚轮缩放，宿主只给模型。
+	_map = BoardView.new()
+	_map.name = "LinkedBoard"
+	_shell = Shell.new()
+	_shell.name = "SharedShell"
+	add_child(_shell)
+	_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shell.build(_map, {"band": _band_entries(), "gearItems": [
+		{"label": "存档", "action": "save"},
+		{"label": "读档", "action": "load"},
+		{"label": "退出对局", "action": "exit"},
+	]})
+	_shell.requested.connect(_on_shell_action)
+	_build_panel()
+	_shell.finish_drawer()
+	resized.connect(_on_resized)
+	_shell.workspace.resized.connect(_reposition_dock)
+	_open()
 
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 10)
-	layout.add_child(header)
-	header.add_child(Style.button("返回菜单", _back, false))
-	_title = Style.label("联动初设", Style.TITLE, 20)
-	header.add_child(_title)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(spacer)
-	_save_btn = Style.button("存档", _save, false)
-	header.add_child(_save_btn)
-	_load_btn = Style.button("读档", _load_save, false)
-	header.add_child(_load_btn)
 
-	layout.add_child(Style.divider())
-	_cursor = Style.label("", Style.DIM, 15)
-	layout.add_child(_cursor)
-
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(body)
-
-	# 左列内容会随面板增多变长（摘要 / 推阶段 / 到达 / 行动），套一层纵向滚动，
-	# 免得窗口不够高时把最底下的按钮裁掉；横向禁用，宽度仍由列宽决定。
-	var left_scroll := ScrollContainer.new()
-	left_scroll.custom_minimum_size = Vector2(300, 0)
-	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(left_scroll)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 8)
-	left_scroll.add_child(left)
+## 联动专规面板：一块常驻 VBox 挂进通用壳抽屉的 `content`。
+## 抽屉 `content`/`actions` 会被 `reset_drawer` 清空，所以本面板只在装配时 add_child 一次，
+## 之后重投影只改文本、按钮可用性与子面板显隐。
+func _build_panel() -> void:
+	_panel = VBoxContainer.new()
+	_panel.name = "LinkedPanel"
+	_panel.add_theme_constant_override("separation", 8)
+	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shell.content.add_child(_panel)
+	_cursor = Style.label("", Style.DIM, 14)
+	_cursor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_panel.add_child(_cursor)
 	_summary = Style.label("正在装配合并初设…", Style.TEXT, 14)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_summary)
+	_panel.add_child(_summary)
 	_weather = Style.label("", Style.DIM, 13)
 	_weather.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_weather)
+	_panel.add_child(_weather)
 	_board = Style.label("", Style.DIM, 13)
 	_board.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_board)
-	left.add_child(Style.divider())
+	_panel.add_child(_board)
+	var save_row := HBoxContainer.new()
+	save_row.add_theme_constant_override("separation", 6)
+	_panel.add_child(save_row)
+	_save_btn = Style.button("存档", _save, false)
+	_save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_row.add_child(_save_btn)
+	_load_btn = Style.button("读档", _load_save, false)
+	_load_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_row.add_child(_load_btn)
+	_panel.add_child(Style.divider())
 	_phase_btn = Style.button("推进阶段", _advance_phase, true)
-	left.add_child(_phase_btn)
+	_panel.add_child(_phase_btn)
 	_turn_btn = Style.button("结束整回合", _end_turn, false)
-	left.add_child(_turn_btn)
+	_panel.add_child(_turn_btn)
 	_message = Style.label("", Style.ALERT, 14)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_message)
+	_panel.add_child(_message)
 
 	# 到达面板（#229）：增援阶段才显示，落点候选由合并层给；结算原地改 `_game`，所以直接重投影。
 	_arrivals = ArrivalPanel.new()
-	left.add_child(_arrivals)
+	_panel.add_child(_arrivals)
 	_arrivals.settled.connect(_on_arrival_settled)
 	_arrivals.notice.connect(_on_action_notice)
 
-	# 行动面板：走子与供油两条链（#228）。面板自己按行动方判可用性，宿主只转交结果。
+	# 行动面板：走子、供油与战斗链（#228 起）。面板自己按行动方判可用性，宿主只转交结果。
 	_actions = ActionPanel.new()
-	left.add_child(_actions)
+	_panel.add_child(_actions)
 	_actions.submitted.connect(_on_action_submitted)
 	_actions.notice.connect(_on_action_notice)
 
-	# 六角格盘面（#236）：合并地图的世界格按 `center_px` 画成矢量格，算子按堆叠贴 label；
-	# 盘面自己带拖拽与滚轮缩放，宿主只给模型。
-	_map = BoardView.new()
-	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(_map)
-
-	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(260, 0)
-	right.add_theme_constant_override("separation", 6)
-	body.add_child(right)
-	right.add_child(Style.label("盘面堆叠", Style.TEXT, 14))
-	var stack_scroll := ScrollContainer.new()
-	stack_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(stack_scroll)
+	_panel.add_child(Style.divider())
+	_panel.add_child(Style.label("盘面堆叠", Style.TEXT, 14))
 	_stack_label = Style.label("", Style.TEXT, 13)
-	_stack_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stack_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stack_scroll.add_child(_stack_label)
-	right.add_child(Style.label("最近事件", Style.TEXT, 14))
+	_panel.add_child(_stack_label)
+	_panel.add_child(Style.label("最近事件", Style.TEXT, 14))
 	_log_label = Style.label("", Style.MUTED, 12)
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(_log_label)
+	_panel.add_child(_log_label)
 
-	_open()
+
+## 顶栏声明式条目：返回 / 日期+阶段页签 / 设置。盘面缩放（缩小·全图·放大）由壳自带按钮回传。
+func _band_entries() -> Array:
+	var entries: Array = [
+		{"kind": "back", "label": "返回", "action": "back"},
+		{"kind": "divider"},
+	]
+	if not _header.is_empty():
+		entries.append({"kind": "tab", "title": str(_header.get("date", "")),
+			"subtitle": str(_header.get("phaseLabel", "")), "selected": true,
+			"action": "phase", "width": 68})
+		entries.append({"kind": "divider"})
+	entries.append({"kind": "spacer"})
+	entries.append({"kind": "settings"})
+	return entries
+
+
+func _on_resized() -> void:
+	_reposition_dock.call_deferred()
+
+
+## 抽屉贴边按壳的工作区尺寸算；视图刚挂上树时工作区还是 0 尺寸，必须等布局落定再摆一次。
+func _reposition_dock() -> void:
+	if _shell != null and _shell.drawer != null and _shell.drawer.visible:
+		_shell.position_drawer("dock")
+
+
+## 壳回传的动作：只认通用动作（返回/退出/缩放/收起/设置）与顶栏日期页签的展开；联动自身动作走面板按钮。
+func _on_shell_action(action: String) -> void:
+	match action:
+		"back", "exit":
+			_back()
+		"minus":
+			_map.zoom_by(1.0 / 1.15)
+		"plus":
+			_map.zoom_by(1.15)
+		"fit":
+			_map.fit_view()
+		"close":
+			_shell.drawer.hide()
+		"phase":
+			# 抽屉是联动唯一的操作面：点 × 只是临时收起，点顶栏日期+阶段页签再展开。
+			_show_drawer()
+		"settings":
+			_shell.show_gear_menu()
+		"save":
+			_save()
+		"load":
+			_load_save()
+
+
+## 展开抽屉并按当前工作区尺寸重算贴边（隐藏期间窗口可能已改大小）。
+func _show_drawer() -> void:
+	if _shell == null or _shell.drawer == null:
+		return
+	_shell.drawer.visible = true
+	_shell.position_drawer("dock")
 
 
 func _back() -> void:
@@ -190,7 +240,7 @@ func _open() -> void:
 		_fail("剧本 %s 尚未开放入口。" % _scenario_id)
 		return
 	_work_id = str(entry.get("workId", ""))
-	_title.text = "%s · %s" % [str(entry.get("workTitle", "")), str(entry.get("title", ""))]
+	_title_text = "%s · %s" % [str(entry.get("workTitle", "")), str(entry.get("title", ""))]
 	var ref := _opening_ref(_work_id, _scenario_id)
 	if ref.is_empty():
 		_fail("作品登记里没有这个剧本的联动设置索引。")
@@ -237,7 +287,14 @@ func _fail(message: String) -> void:
 	_message.text = message
 	_summary.text = ""
 	_cursor.text = ""
+	_header = {}
+	_shell.rebuild_band(_band_entries())
 	_map.set_model({})
+	_shell.title.text = _title_text if _title_text != "" else "联动初设"
+	_shell.tag.text = ""
+	_shell.update_footer("", "", _message.text, "", "", true)
+	_shell.drawer.visible = true
+	_shell.position_drawer("dock")
 	_phase_btn.disabled = true
 	_turn_btn.disabled = true
 	_save_btn.disabled = true
@@ -248,8 +305,10 @@ func _render() -> void:
 	if _game.is_empty():
 		return
 	var view := MergedView.project(_game)
-	var header: Dictionary = view.get("header", {})
+	var header: Dictionary = view.get("header", {}) if view.get("header") is Dictionary else {}
+	_header = header
 	var over := bool(header.get("over", false))
+	_shell.rebuild_band(_band_entries())
 	_cursor.text = "%s    第 %d / %d 回合    %s · 行动方 %s" % [
 		str(header.get("date", "")), int(header.get("turn", 1)), int(header.get("turns", 0)),
 		str(header.get("phaseLabel", "")), str(header.get("actorLabel", ""))]
@@ -268,9 +327,15 @@ func _render() -> void:
 	else:
 		_phase_btn.disabled = false
 		_turn_btn.disabled = false
+	_shell.title.text = _title_text if _title_text != "" else "联动初设"
+	_shell.tag.text = "第 %d / %d 回合 · 行动方 %s" % [
+		int(header.get("turn", 1)), int(header.get("turns", 0)), str(header.get("actorLabel", ""))]
+	_refresh_footer()
+	_shell.drawer.visible = true
+	_shell.position_drawer("dock")
 	_arrivals.bind(_game)
 	# 增援阶段先做到达（移动只能在该阶段之后的移动阶段操作，行动区此刻列不出东西）；
-	# 两块面板互斥显示，左列在 900 高窗口里不用滚就能看完当前该做的事。
+	# 两块面板互斥显示，抽屉里不用翻就能看完当前该做的事。
 	_actions.visible = str(_game.get("phase", "")) != Phase.REINFORCEMENT
 	_actions.bind(_game)
 	var model := BoardModel.build(_game, view)
@@ -323,7 +388,7 @@ func _on_action_submitted(value: Variant) -> void:
 
 
 func _on_action_notice(text: String) -> void:
-	_message.text = text
+	_set_message(text)
 
 
 func _summary_text(header: Dictionary, view: Dictionary) -> String:
@@ -423,6 +488,21 @@ func _log_text(log: Variant) -> String:
 	return "\n".join(lines)
 
 
+## 底行（日期 / 阶段·行动方 / 提示 / 锁推进）按当前投影重刷；只改文本，不碰壳骨架。
+func _refresh_footer() -> void:
+	if _shell == null:
+		return
+	_shell.update_footer(str(_header.get("date", "")),
+		"%s · %s" % [str(_header.get("phaseLabel", "")), str(_header.get("actorLabel", ""))],
+		_message.text, "", "", true)
+
+
+## 写提示并同步底行提示条（不触发重投影的拒绝 / 存档回执走这里）。
+func _set_message(text: String) -> void:
+	_message.text = text
+	_refresh_footer()
+
+
 func _side_label(side: String) -> String:
 	return str(MergedView.SIDE_LABELS.get(side, side))
 
@@ -441,13 +521,13 @@ func _advance_phase() -> void:
 		return
 	var actor := MergedCampaign.phase_actor(_game)
 	if actor == "":
-		_message.text = "当前阶段没有合法行动方，不能推进。"
+		_set_message("当前阶段没有合法行动方，不能推进。")
 		return
 	# 走合并层动作入口而不是直接 `end_phase`：阶段末的 §4.8a 日志、清理阶段的批量油收回、
 	# 以及「有挂起结算未作答不得推进」的闸门都在 `complete_phase` 里。
 	var result := MergedMovement.complete_phase(_game, actor, _weather_cb())
 	if not result.ok:
-		_message.text = str(result.get("errorMessage", "推进被拒绝"))
+		_set_message(str(result.get("errorMessage", "推进被拒绝")))
 		return
 	_adopt_state(result.value)
 	_message.text = ""
@@ -471,7 +551,7 @@ func _end_turn() -> void:
 		return
 	var result := MergedCampaign.end_player_turn(_game, _weather_cb())
 	if not result.ok:
-		_message.text = str(result.get("errorMessage", "结束回合被拒绝"))
+		_set_message(str(result.get("errorMessage", "结束回合被拒绝")))
 		return
 	_adopt_state(result.value)
 	_message.text = ""
@@ -487,9 +567,9 @@ func _save() -> void:
 		return
 	var saved := Linked.save_slot(_game, _slot())
 	if not saved.ok:
-		_message.text = str(saved.get("errorMessage", "存档失败"))
+		_set_message(str(saved.get("errorMessage", "存档失败")))
 		return
-	_message.text = "已存档：%s（%d 字节）" % [_slot(), int(saved.value.get("bytes", 0))]
+	_set_message("已存档：%s（%d 字节）" % [_slot(), int(saved.value.get("bytes", 0))])
 
 
 func _load_save() -> void:
@@ -497,7 +577,7 @@ func _load_save() -> void:
 		return
 	var loaded := Linked.load_slot(_slot(), 0)
 	if not loaded.ok:
-		_message.text = str(loaded.get("errorMessage", "读档失败"))
+		_set_message(str(loaded.get("errorMessage", "读档失败")))
 		return
 	_game = loaded.value
 	_message.text = ""
