@@ -40,9 +40,67 @@ static func run(ctx: Dictionary) -> void:
 	_check_targets(expect, game, engagement)
 	_check_full_chain(expect, game, engagement)
 	_check_window(expect, game, engagement)
+	_check_losses(expect, game)
 	_check_resolve(expect, game)
 	_check_save(expect, game)
 
+
+## 把残留的撤退/推进待办按合法动作收尾：L1 在有未完成战果流程时拒绝再宣布新战斗，
+## 用例连着打两场就必须先把上一场收干净。撤退路线取 `pending.routes` 首条、推进按空名单结束。
+static func _drain(game: Dictionary, side: String) -> void:
+	for _guard in range(8):
+		var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+		if pending.is_empty():
+			return
+		var routes: Array = pending.get("routes", []) if pending.get("routes") is Array else []
+		if not routes.is_empty():
+			Combat.choose_retreat_path(game, side, {"path": routes[0]})
+			continue
+		if pending.has("advance"):
+			Combat.advance(game, side, {"unitIds": []})
+			continue
+		return
+
+## 战果选项两段（#243）：`roll_only` 只掷骰、把 §9.9 的 o# 清单交出来，`finish` 只结算。
+## 这是面板「掷骰后逐项选战果」的地基：玩家先看结果码，再决定双方各吃几步选项损失。
+static func _check_losses(expect: Callable, game: Dictionary) -> void:
+	var side := Campaign.phase_actor(game)
+	if side == "":
+		expect.call(false, "选项损失检查前应有合法行动方")
+		return
+	var rows := Combat.targets(game, side)
+	if rows.is_empty():
+		expect.call(false, "选项损失检查前应有可打目标格")
+		return
+	var target := str((rows[0] as Dictionary).get("hex", ""))
+	var rolled := Combat.roll_only(game, side, target)
+	expect.call(rolled.ok, "掷骰段单独跑通（%s）" % str(rolled.get("errorMessage", "")))
+	if not rolled.ok:
+		return
+	var value: Dictionary = rolled.value if rolled.value is Dictionary else {}
+	var options: Dictionary = value.get("options", {}) if value.get("options") is Dictionary else {}
+	var atk: Dictionary = options.get("attacker", {}) if options.get("attacker") is Dictionary else {}
+	var dfn: Dictionary = options.get("defender", {}) if options.get("defender") is Dictionary else {}
+	expect.call(str(value.get("code", "")) != "", "掷骰段返回战果码（%s）" % str(value.get("code", "")))
+	expect.call(atk.has("max") and dfn.has("max"), "掷骰段返回双方选项上限（§9.9）")
+	expect.call(int(atk.get("max", -1)) <= int(atk.get("option", 0)),
+		"攻方选项上限不超过印面 o#（o%d / max %d）" % [int(atk.get("option", 0)), int(atk.get("max", -1))])
+	expect.call(int(dfn.get("max", -1)) <= int(dfn.get("option", 0)),
+		"守方选项上限不超过印面 o#（o%d / max %d）" % [int(dfn.get("option", 0)), int(dfn.get("max", -1))])
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	expect.call(pending.has("attacker") and pending.has("defender") and not pending.has("routes"),
+		"掷骰段只留战果、不排撤退队列")
+	var over := Combat.finish(game, side, target, {"attackingLosses": int(atk.get("option", 0)) + 5})
+	expect.call(not over.ok, "选项损失超上限被拒（%s）" % str(over.get("errorCode", "")))
+	var zero := Combat.finish(game, side, target, {})
+	expect.call(zero.ok, "结算段对已掷出的战果收口（%s）" % str(zero.get("errorMessage", "")))
+	if not zero.ok:
+		return
+	var after: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	expect.call(not after.has("attacker"), "结算后战果从 pending 摘除")
+	var empty := Combat.finish(game, side, target, {})
+	expect.call(not empty.ok, "无战果时结算段被拒，不静默成功")
+	_drain(game, side)
 
 ## 「解算」按钮那条整链（#242）：宣告 → 选地形 → 掷骰 → 结算一步走完，落盘且 §9.1 生效。
 static func _check_resolve(expect: Callable, game: Dictionary) -> void:
@@ -73,6 +131,7 @@ static func _check_resolve(expect: Callable, game: Dictionary) -> void:
 		"解算只会摘除全灭件，不会凭空增加单位")
 	var again := Combat.resolve(game, side, target)
 	expect.call(not again.ok, "同格同阶段重复解算被拒（§9.1 一格一阶段一次）")
+	_drain(game, side)
 
 
 ## 视图入口那条只读链：可打目标格列表 → 点格预判 → 已攻格从列表消失（§9.1）。

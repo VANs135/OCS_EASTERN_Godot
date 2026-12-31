@@ -465,12 +465,22 @@ static func advance(game: Dictionary, side: String, action: Dictionary,
 
 
 ## 一步打完一场地面战斗（视图入口的「解算」按钮）：宣告 → 选地形 → 掷骰 → 结算。
-## 每个阶段复用同一个上下文（建一次 `board`+燃料网约 0.9s，逐步重建会把一次点击拖到秒级）：
-## 掷骰前用 ctx1（盘面还是战前态），掷骰写回后重建 ctx2（要带 `pending`）再结算。
-## options 键：`unitIds`（缺省取该格全部可参战件）、`defenderTerrain`（缺省按格内地形与 CRT 类别配）、
-## `attackingLosses`/`defendingLosses`（§9.9 选项损失）、`chooseRetreat`（缺省按守方必损）。
-## 返回 `{code, column, row, attack, defense, retreat}`；被拒时 `Result.failure` 并带 `step`。
+## 掷骰用战前态上下文，写回后重建一次（结算要看到刚写的 `pending`）再结算。
+## options 见 `_roll_stage` 与 `finish`。
 static func resolve(game: Dictionary, side: String, target: String, options: Dictionary = {}) -> Dictionary:
+	var staged := _roll_stage(game, side, target, options)
+	if not staged.ok:
+		return staged
+	return finish(game, side, target, options)
+
+
+## 掷骰段（宣告 → 选地形 → 掷骰 + 战斗补给付款）。成功时战果已写回 `game.pending`、已记 `attacked`。
+## 单独成段是为了让面板能「先掷骰、把结果码亮出来，再决定 §9.9 选项损失吃多少」：
+## `roll_only` / `finish` 两段与 `resolve` 共用同一条链，免得宣告与补给写两份口径。
+## options 键：`unitIds`（缺省该格全部可参战件）、`defenderTerrain`（缺省按格内地形与 CRT 类别配）、
+## `defenseSupplied`、`attackerLead`/`defenderLead`（缺省首件）、`useInternal`（缺省真）、
+## `attackSource`（指定战斗补给源；指定后不再先试内部库存）。
+static func _roll_stage(game: Dictionary, side: String, target: String, options: Dictionary) -> Dictionary:
 	var ids: Array = options.get("unitIds", []) if options.get("unitIds") is Array else []
 	if ids.is_empty():
 		ids = candidates(game, side, target)
@@ -502,18 +512,21 @@ static func resolve(game: Dictionary, side: String, target: String, options: Dic
 	if not chosen.ok:
 		chosen["step"] = "choose_terrain"
 		return chosen
-	# 补给：先让参战件各自吃内部库存（§9.5 允许），拿不到就退回第一条可支取的战斗补给源。
-	# 主位（AR 提供方）缺省取首个参战件；§9.2 只要求「行动值由参战单位提供」，具体取谁由玩家挑。
+	# 补给（§9.5）：缺省让参战件各自吃内部库存，拿不到再退回第一条可支取的战斗补给源；
+	# 玩家用 `attackSource` 点名补给源时不再先试内部库存。主位（AR 提供方）缺省取首个参战件。
 	var attacker_lead := str(options.get("attackerLead", str(ids[0])))
 	var defenders: Array = setup.get("defenders", []) if setup.get("defenders") is Array else []
 	var defender_lead := str(options.get("defenderLead", ""))
 	if defender_lead == "" and not defenders.is_empty() and defenders[0] is Dictionary:
 		defender_lead = str((defenders[0] as Dictionary).get("id", ""))
-	var internal: Array = ids.duplicate() if bool(options.get("useInternal", true)) else []
-	var rolled := Combat.roll(ctx, ids, target, "", "", attacker_lead, defender_lead, [], internal, [], [],
-		false, terrain, attacker_map)
+	var forced_sp := str(options.get("attackSource", ""))
+	var internal: Array = []
+	if forced_sp == "" and bool(options.get("useInternal", true)):
+		internal = ids.duplicate()
+	var rolled := Combat.roll(ctx, ids, target, forced_sp, "", attacker_lead, defender_lead, [], internal,
+		[], [], false, terrain, attacker_map)
 	var notes: Array = []
-	if not rolled.ok and str(rolled.get("errorCode", "")).contains("combat-supply"):
+	if not rolled.ok and forced_sp == "" and str(rolled.get("errorCode", "")).contains("combat-supply"):
 		var sources: Array = setup.get("attackSources", []) if setup.get("attackSources") is Array else []
 		if sources.is_empty():
 			rolled["step"] = "roll"
@@ -526,24 +539,73 @@ static func resolve(game: Dictionary, side: String, target: String, options: Dic
 		return rolled
 	_write_back(game, rolled.value.patch, target)
 	_mark_attacked(game, ctx, target)
+	return Result.success({"ids": ids.duplicate(), "terrain": terrain, "notes": notes, "ctx": ctx})
+
+
+## 掷骰段的结果码与 §9.9 选项清单（战雾外的公开入口：面板要靠它列「吃几步」。
+## 只掷骰不结算——这一步之后 `pending` 已写、`attacked` 已记，必须接着调 `finish` 收口。
+static func roll_only(game: Dictionary, side: String, target: String, options: Dictionary = {}) -> Dictionary:
+	var staged := _roll_stage(game, side, target, options)
+	if not staged.ok:
+		return staged
+	var value: Dictionary = staged.value if staged.value is Dictionary else {}
+	var ctx: Dictionary = value.get("ctx", {}) if value.get("ctx") is Dictionary else {}
+	var notes: Array = value.get("notes", []) if value.get("notes") is Array else []
 	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
-	var defender_loss := int((pending.get("defender", {}) as Dictionary).get("loss", 0)) \
-		if pending.get("defender") is Dictionary else 0
+	return Result.success(_report(pending, str(value.get("terrain", "")), notes,
+		_loss_options(ctx, pending), false))
+
+
+## 结算段（§9.9 选项损失 + §9.10 强制损失 + §9.11b 撤退排队），只消费 `pending` 里已有的战果。
+## options 键：`attackingLosses`/`defendingLosses`（选项损失步数，缺省 0 = 双方都不吃、该撤就撤）、
+## `chooseRetreat`（缺省按守方是否有强制损失）。
+static func finish(game: Dictionary, side: String, target: String, options: Dictionary = {}) -> Dictionary:
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	if not pending.has("attacker") or not pending.has("defender"):
+		var none := Result.failure("link:combat-result", "没有待结算的战果")
+		none["step"] = "settle"
+		return none
+	var terrain := str(pending.get("defenderTerrain", ""))
+	var defender_loss := int(_dict(pending.get("defender", {})).get("loss", 0))
 	# 结算要看到刚写的 `pending`，因此重建成后态上下文。
-	var after := context(game, side)
-	var settled := Combat.settle(after, int(options.get("attackingLosses", 0)),
-		int(options.get("defendingLosses", 0)),
-		bool(options.get("chooseRetreat", defender_loss > 0)))
+	var settle_ctx := context(game, side)
+	var settled := Combat.settle(settle_ctx, int(options.get("attackingLosses", 0)),
+		int(options.get("defendingLosses", 0)), bool(options.get("chooseRetreat", defender_loss > 0)))
 	if not settled.ok:
 		settled["step"] = "settle"
 		return settled
 	_write_back(game, settled.value.patch, target)
 	var left: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
 	var routes: Array = left.get("routes", []) if left.get("routes") is Array else []
-	return Result.success({"code": str(pending.get("code", "")), "column": int(pending.get("column", 0)),
+	return Result.success(_report(pending, terrain, [], _loss_options(settle_ctx, pending),
+		not routes.is_empty()))
+
+
+## §9.9/§9.10 选项损失清单：双方各自「选项 o#、强制损失、可用步数、这次最多能吃几步」。
+## 可用步数取参战件当前 `steps` 之和（`_take_steps_work` 扣的就是它）。
+static func _loss_options(ctx: Dictionary, pending: Dictionary) -> Dictionary:
+	var units: Dictionary = _dict(_dict(ctx.get("state", {})).get("units", {}))
+	var out := {}
+	for key: String in ["attacker", "defender"]:
+		var row: Dictionary = _dict(pending.get(key, {}))
+		var ids: Array = _array(pending.get("attackers" if key == "attacker" else "defenders", []))
+		var available := 0
+		for raw_id: Variant in ids:
+			available += int(_dict(units.get(str(raw_id), {})).get("steps", 0))
+		var mandatory := mini(available, int(row.get("loss", 0)))
+		var option := int(row.get("option", 0))
+		out[key] = {"option": option, "mandatory": mandatory, "available": available,
+			"max": maxi(0, mini(option, available - mandatory)), "retreat": int(row.get("retreat", 0))}
+	return out
+
+
+## 返回体：面板只认这几个键（`options` 是 §9.9 清单，`retreat` 表示还要给守方选撤退路线）。
+static func _report(pending: Dictionary, terrain: String, notes: Array, options: Dictionary,
+		retreat: bool) -> Dictionary:
+	return {"code": str(pending.get("code", "")), "column": int(pending.get("column", 0)),
 		"row": int(pending.get("row", 0)), "attack": float(pending.get("attack", 0.0)),
-		"defense": float(pending.get("defense", 0.0)), "terrain": terrain,
-		"retreat": not routes.is_empty(), "notes": notes})
+		"defense": float(pending.get("defense", 0.0)), "terrain": terrain, "retreat": retreat,
+		"notes": notes, "options": options}
 
 
 ## 目标格的格内地形清单（§9.4b 守方只在这一组里选）。

@@ -130,3 +130,10 @@ static func run(ctx: Dictionary) -> void:
 		break
 	var refused := MergedCombat.preview(game, side, {"unitIds": [], "hex": "Z99.99"})
 	expect.call(not refused.ok, "空参战名单的预判被拒绝，不静默成功")
+	# 5) 战果选项两段（#243）：掷骰段与结算段在没有战果时都要明确回绝，不静默成功。
+	var no_roll := MergedCombat.roll_only(game, side, "Z99.99")
+	expect.call(not no_roll.ok, "无参战件的掷骰段被拒绝")
+	expect.call(str(no_roll.get("step", "")) == "candidates", "掷骰段拒绝停在 candidates 步")
+	var no_settle := MergedCombat.finish(game, side, "Z99.99", {})
+	expect.call(not no_settle.ok, "无战果时的结算段被拒绝")
+	expect.call(str(no_settle.get("step", "")) == "settle", "结算段拒绝停在 settle 步")

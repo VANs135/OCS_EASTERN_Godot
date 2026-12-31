@@ -26,6 +26,9 @@ var _game: Dictionary = {}
 var _side := ""
 var _pick := ""
 var _filter := ""
+var _loss_hex := ""                                                    ## 正在选战果的那一格
+var _loss_view: Dictionary = {}                                         ## 掷骰返回体（选项清单就在里面）
+var _losses := {"attacker": 0, "defender": 0}                            ## 当前选的选项损失步数
 
 var _hint: Label
 var _rows: VBoxContainer
@@ -193,6 +196,8 @@ func preview_battle(hex: String) -> void:
 	# 预判之下给「解算」：宣告→选地形→掷骰→结算一步走完（战果选项与补给付款先用缺省口径）。
 	_row("解算 %s（掷骰 + 结算）" % hex, resolve_battle.bind(hex), true,
 		{"op": "resolve", "target": hex})
+	_row("掷骰后逐项选战果（%s）" % hex, roll_and_choose.bind(hex), false,
+		{"op": "roll", "target": hex})
 
 
 ## 解算一条战斗：整链在 `merged_combat.gd::resolve` 里走完，面板只把结果与提示交回宿主。
@@ -216,6 +221,71 @@ func resolve_battle(hex: String) -> void:
 	_hint.text = text
 	submitted.emit({"state": _game, "target": hex, "notice": text})
 
+
+## 掷骰后逐项选战果（§9.9 选项损失）：先把结果码亮出来，再让玩家点双方各吃几步，最后点「结算」。
+## 缺省都不吃 = 该撤就撤（§9.11b 未吃满的选项点数折成撤退格数）。两步都走 `merged_combat.gd`
+## （`roll_only` / `finish`），面板不自己算义务、也不替玩家决定吃损。
+func roll_and_choose(hex: String) -> void:
+	_clear_rows()
+	var rolled := MergedCombat.roll_only(_game, _side, hex)
+	if not rolled.ok:
+		_hint.text = "%s 掷骰停在「%s」：%s" % [hex, str(rolled.get("step", "")),
+			str(rolled.get("errorMessage", "被拒绝"))]
+		return
+	_loss_hex = hex
+	_losses = {"attacker": 0, "defender": 0}
+	_loss_view = rolled.value if rolled.value is Dictionary else {}
+	_show_loss_rows()
+
+
+func _show_loss_rows() -> void:
+	_clear_rows()
+	var options: Dictionary = _loss_view.get("options", {}) if _loss_view.get("options") is Dictionary else {}
+	var atk: Dictionary = options.get("attacker", {}) if options.get("attacker") is Dictionary else {}
+	var dfn: Dictionary = options.get("defender", {}) if options.get("defender") is Dictionary else {}
+	var notes: Array = _loss_view.get("notes", []) if _loss_view.get("notes") is Array else []
+	_hint.text = "%s 掷骰：%s（列 %d / 行 %d）· 攻 %s 守 %s · 攻 o%d（吃 0..%d）· 守 o%d（吃 0..%d）%s" % [
+		_loss_hex, str(_loss_view.get("code", "")), int(_loss_view.get("column", 0)),
+		int(_loss_view.get("row", 0)), _number_label(_loss_view.get("attack")),
+		_number_label(_loss_view.get("defense")), int(atk.get("option", 0)), int(atk.get("max", 0)),
+		int(dfn.get("option", 0)), int(dfn.get("max", 0)),
+		"" if notes.is_empty() else " · " + "、".join(notes)]
+	_row("结算（攻吃 %d / 守吃 %d）" % [int(_losses["attacker"]), int(_losses["defender"])],
+		_finish_losses.bind(_loss_hex), true, {"op": "settle", "target": _loss_hex})
+	for n in range(int(atk.get("max", 0)) + 1):
+		_row("攻方吃 %d 步（强制 %d / 可用 %d）" % [n, int(atk.get("mandatory", 0)),
+			int(atk.get("available", 0))], _choose_loss.bind("attacker", n), false,
+			{"op": "loss", "side": "attacker", "n": n})
+	for n in range(int(dfn.get("max", 0)) + 1):
+		_row("守方吃 %d 步（强制 %d / 可用 %d）" % [n, int(dfn.get("mandatory", 0)),
+			int(dfn.get("available", 0))], _choose_loss.bind("defender", n), false,
+			{"op": "loss", "side": "defender", "n": n})
+
+
+func _choose_loss(key: String, n: int) -> void:
+	_losses[key] = n
+	_show_loss_rows()
+
+
+func _finish_losses(hex: String) -> void:
+	_clear_rows()
+	# `finish` 认的是 `attackingLosses`/`defendingLosses`，面板内部键是 `attacker`/`defender`，
+	# 落盘前做一次映射；直接传内部键会让选的吃损步数被读成 0。
+	var losses := {"attackingLosses": int(_losses["attacker"]),
+		"defendingLosses": int(_losses["defender"])}
+	var settled := MergedCombat.finish(_game, _side, hex, losses)
+	if not settled.ok:
+		_hint.text = "%s 结算停在「%s」：%s" % [hex, str(settled.get("step", "")),
+			str(settled.get("errorMessage", "被拒绝"))]
+		return
+	var value: Dictionary = settled.value if settled.value is Dictionary else {}
+	var text := "%s 结算：%s（列 %d / 行 %d）· 攻 %s 守 %s · 吃损 攻 %d 守 %d%s" % [hex,
+		str(value.get("code", "")), int(value.get("column", 0)), int(value.get("row", 0)),
+		_number_label(value.get("attack")), _number_label(value.get("defense")),
+		int(_losses["attacker"]), int(_losses["defender"]),
+		"" if not bool(value.get("retreat", false)) else " · 守方需选撤退路线"]
+	_hint.text = text
+	submitted.emit({"state": _game, "target": hex, "notice": text})
 
 ## 点一枚算子：本层先算可达格；被断油拦下时改列供油来源（供完再回来走子）。
 func _pick_unit(unit_id: String) -> void:
