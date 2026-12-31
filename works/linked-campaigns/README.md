@@ -152,6 +152,20 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 **实测**（`tfb-ttw` 9/26）：`units=1578`、`attackCapable=548`、`features` 21 行、`board.cells=17,112`、`definitions=2211`。攻 `mc:u:877`+`mc:u:878`（M85.132）→ 守 M84.131 三件：`attack=18.0` / `defense=9.0` / `category=Open`、`attackCost=6` / `defenseCost=2`、`defenseOptions` 5 组；roll 得 `AL2`（column 1 / row 3、surprise [1,2]、shift −4）；settle 后 `stepsLost=2`、`lastAttack=combat`、`pending` 清空、`deadPile=9`、`historyLog` 3 条；逐件 `ar` 抽查 `mc:u:877`（TFB `tfb:0713`，`stats.front.A`）→ `ar=13, canAttack=true`。用例 `tests/cases/linked_combat_cases.gd` 57/57。
 
-**遗留**：① 战斗的视图入口（行动面板宣告/结算/选阵/撤退推进）还没接，接口层可用、盘面还点不出来；② 撤退/推进两条链在真实开局里没跑出（该次 roll 守方 `loss=0`，无撤退线），只做了拒绝路径覆盖；③ 突袭三入口暂无实战记录（需 §8.1 突袭窗口的视图入口一起做）。
+**遗留**：① 战斗的视图入口只接出「列出可打目标格 + 点格只读预判」（#241），宣告/掷骰/结算/选阵/撤退推进的按钮还没接，接口层可用、盘面还点不出来；② 撤退/推进两条链在真实开局里没跑出（该次 roll 守方 `loss=0`，无撤退线），只做了拒绝路径覆盖；③ 突袭三入口暂无实战记录（需 §8.1 突袭窗口的视图入口一起做）。
 
 
+
+## #241 战斗视图入口（#230 剩余前半）
+
+行动面板加一个按钮「列出可打目标格（战斗/进击）」，把 #240 的接口层第一次接到盘面上。
+
+- `merged_combat.gd::targets(game, side)`：先按「我方 `attackCapable` 件所在格 + 一环邻格」收窄候选，再逐格跑 `candidates_with` 过滤，最后按格号排序；每行 `{hex, defenders, candidates}`。已攻格按 `attacked` 的 `阶段:格号` 跳过（§9.1 一格一阶段只能打一次）。
+- 点行调 `preview` 做只读预判，文案按战雾口径：只给战力比、格内地形、攻/守取费与参战件数，不给战果列。
+- 面板沿用既有约定：判据全在合并层，界面只按返回形状出行；列表 `ROW_LIMIT=60` 截断并提示用筛选框。
+
+实测（`tfb-ttw` 9/26，GUI 截图 `E:/Temp/shot_link_targets.png` / `shot_link_preview.png`）：战斗阶段可打 84 格（截断 60 行），首行 `M69.69 · 守 2 / 攻 2`，预判「攻 17 / 守 10 · Close · 攻费 5 守费 2 · 参战 2 件」。
+
+用例：`linked_combat_cases` 57 → 62（目标格列表非空、行形状、点格预判攻 > 0、已攻格置灰）；`linked_action_panel_cases` 27 → 32（战斗段返回形状、空参战名单的预判被拒）。
+
+**遗留**：掷骰与结算还没接面板——要补「战果选项（§9.9 额外损失/撤退）」与「攻击补给付款（§9.5 `sp`/`attackInternal`）」两处窗；`targets` 每次点击重建一次 context（含燃料网约 0.9s），目标格多时首次点击有秒级停顿。

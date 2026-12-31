@@ -9,6 +9,7 @@ extends RefCounted
 const Setup := preload("res://scripts/session/linked_campaigns.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
+const MergedCombat := preload("res://works/linked-campaigns/runtime/merged_combat.gd")
 
 const MAP_ID := "tfb-ttw"
 const OPENING_ID := "september"
@@ -115,3 +116,17 @@ static func run(ctx: Dictionary) -> void:
 	var unknown := MergedMovement.apply_action(game, side, {"type": "no-such-action"})
 	expect.call(not unknown.ok, "未接动作被拒绝")
 	expect.call(str(unknown.get("errorCode", "")) == "link:action", "拒绝码为 link:action")
+
+	# 4) 战斗段（#241）：面板「列出可打目标格 → 点格预判」只依赖这两处返回形状。
+	#    移动阶段本就不可打，列表为空是正常结果；要紧的是形状稳定、空列表不崩。
+	var fight_rows := MergedCombat.targets(game, side)
+	expect.call(fight_rows is Array, "可打目标格返回数组（不可打时为空列表，不崩）")
+	for raw: Variant in fight_rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		for key: String in ["hex", "defenders", "candidates"]:
+			expect.call(row.has(key), "目标格行带 %s" % key)
+		break
+	var refused := MergedCombat.preview(game, side, {"unitIds": [], "hex": "Z99.99"})
+	expect.call(not refused.ok, "空参战名单的预判被拒绝，不静默成功")

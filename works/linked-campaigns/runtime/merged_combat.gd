@@ -317,6 +317,58 @@ static func candidates_with(ctx: Dictionary, target: String) -> Array:
 	return out
 
 
+## 本阶段可打的目标格（视图入口用，只读）：先按「我方可参战件所在格 + 一环」收窄候选格，
+## 再对每格跑一次 `candidates_with` 过滤，最后按格号排序。每行 `{hex, defenders, candidates}`
+## （守方件数 / 可参战攻方件数）；已攻格（§9.1 一格一阶段只能打一次）不进列表。
+static func targets(game: Dictionary, side: String, features: Dictionary = {}) -> Array:
+	var ctx := context(game, side, features)
+	var board: Dictionary = ctx.get("board", {}) if ctx.get("board") is Dictionary else {}
+	var state: Dictionary = ctx.get("state", {}) if ctx.get("state") is Dictionary else {}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var ours := {}
+	for raw_id: Variant in units.keys():
+		var raw_unit: Variant = units[raw_id]
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) != side or not bool(unit.get("attackCapable", false)):
+			continue
+		var from := str(unit.get("hex", ""))
+		if from == "":
+			continue
+		ours[from] = true
+		for raw_near: Variant in _ring_of(board, from):
+			ours[str(raw_near)] = true
+	var done := {}
+	for raw_done: Variant in attacked_hexes(game):
+		done[str(raw_done)] = true
+	var out: Array = []
+	for raw_hex: Variant in ours.keys():
+		var hex := str(raw_hex)
+		if done.has(hex):
+			continue
+		var defenders := 0
+		for raw_other: Variant in units.keys():
+			var other: Variant = units[raw_other]
+			if not other is Dictionary:
+				continue
+			if str((other as Dictionary).get("side", "")) == side:
+				continue
+			if str((other as Dictionary).get("hex", "")) != hex:
+				continue
+			if bool((other as Dictionary).get("combat", false)):
+				defenders += 1
+		if defenders == 0:
+			continue
+		var ids := candidates_with(ctx, hex)
+		if ids.is_empty():
+			continue
+		out.append({"hex": hex, "defenders": defenders, "candidates": ids.size()})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("hex", "")) < str(b.get("hex", "")))
+	return out
+
+
 ## 一环邻格：`StandardContext.build_board` 收到的 `neighbors` 是「hex → 数组」字典，
 ## 但共用契约也允许传回调，两种都要认。
 static func _ring_of(board: Dictionary, hex: String) -> Array:

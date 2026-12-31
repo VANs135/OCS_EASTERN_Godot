@@ -37,9 +37,49 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(not engagement.is_empty(), "9/26 开局能找到一条真实接线的交战")
 	if engagement.is_empty():
 		return
+	_check_targets(expect, game, engagement)
 	_check_full_chain(expect, game, engagement)
 	_check_window(expect, game, engagement)
 	_check_save(expect, game)
+
+
+## 视图入口那条只读链：可打目标格列表 → 点格预判 → 已攻格从列表消失（§9.1）。
+## 面板只调这三处，判据都在 `merged_combat.gd`，所以这里锁的是「列表与预判对得上真实接线」。
+static func _check_targets(expect: Callable, game: Dictionary, engagement: Dictionary) -> void:
+	var rows := Combat.targets(game, "soviet")
+	expect.call(rows is Array and not (rows as Array).is_empty(),
+		"视图入口能列出本阶段可打目标格（%d 格）" % ((rows as Array).size() if rows is Array else 0))
+	if not rows is Array or (rows as Array).is_empty():
+		return
+	var target := str(engagement.get("hex", ""))
+	var listed := false
+	for raw: Variant in rows:
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == target:
+			listed = true
+	expect.call(listed, "真实交战格在目标格列表里（%s）" % target)
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		expect.call(str(row.get("hex", "")) != "" and int(row.get("defenders", 0)) > 0
+			and int(row.get("candidates", 0)) > 0,
+			"目标格行带格号、守方件数与可参战件数（%s）" % str(row.get("hex", "")))
+		break
+	var ids: Array = Combat.candidates(game, "soviet", target)
+	var previewed := Combat.preview(game, "soviet", {"unitIds": ids, "hex": target})
+	var shown := 0.0
+	if previewed.ok and previewed.value is Dictionary:
+		shown = float((previewed.value as Dictionary).get("attack", 0.0))
+	expect.call(previewed.ok and shown > 0.0, "点格预判给得出战力比（攻 %s）" % str(shown))
+	# 已攻格置灰：不动真盘面，拿一份深拷贝注入 `attacked` 再看列表。
+	var probe: Dictionary = game.duplicate(true)
+	probe["attacked"] = {Phase.COMBAT + ":" + target: true}
+	var after := Combat.targets(probe, "soviet")
+	var still := false
+	for raw: Variant in after:
+		if raw is Dictionary and str((raw as Dictionary).get("hex", "")) == target:
+			still = true
+	expect.call(not still, "本阶段已攻过的格不再进目标格列表（§9.1 一格一阶段一次）")
 
 
 static func _check_injection(expect: Callable, game: Dictionary) -> void:

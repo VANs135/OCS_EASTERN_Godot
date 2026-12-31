@@ -8,6 +8,7 @@ extends VBoxContainer
 
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
+const MergedCombat := preload("res://works/linked-campaigns/runtime/merged_combat.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 
 const ROW_LIMIT := 60
@@ -39,6 +40,7 @@ func _ready() -> void:
 	_filter_edit.text_changed.connect(_on_filter)
 	add_child(_filter_edit)
 	add_child(Style.button("列出本阶段可动算子", list_units, false))
+	add_child(Style.button("列出可打目标格（战斗/进击）", list_targets, false))
 	# 提示紧贴按钮、在列表之上：行数少时列表区会留白，提示若压在留白下方就离操作点太远。
 	_hint = Style.label("", Style.DIM, 12)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -138,6 +140,56 @@ func list_units() -> void:
 			_pick_unit.bind(unit_id), false, meta)
 	_hint.text = "可动 %d 件%s" % [rows.size(),
 		"" if hidden == 0 else "（列表已截断，另有 %d 件请用筛选）" % hidden]
+
+
+## §9.1/§9.2：本阶段可打的目标格（只读）。目标格与可参战攻方件都由 `merged_combat.gd` 判，
+## 界面只把「守几件 / 攻几件」显示出来；点行做预判，不改盘面。
+func list_targets() -> void:
+	_clear_rows()
+	_pick = ""
+	if _game.is_empty() or _side == "":
+		_hint.text = "当前阶段没有合法行动方。"
+		return
+	var rows: Array = MergedCombat.targets(_game, _side)
+	if rows.is_empty():
+		_hint.text = "本阶段没有可打的目标格（要在战斗/进击阶段，且我方参战件邻接敌军）。"
+		return
+	var shown := 0
+	var hidden := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		if not _matches(hex):
+			continue
+		if shown >= ROW_LIMIT:
+			hidden += 1
+			continue
+		shown += 1
+		_row("%s · 守 %d / 攻 %d" % [hex, int(row.get("defenders", 0)), int(row.get("candidates", 0))],
+			preview_battle.bind(hex), false, {"op": "target", "target": hex})
+	_hint.text = "可打 %d 格%s · 点格看预判" % [rows.size(),
+		"" if hidden == 0 else "（列表已截断，另有 %d 格请用筛选）" % hidden]
+
+
+## 宣告步预判（战雾：只给战力比与地形/取费，不给战果列）。
+func preview_battle(hex: String) -> void:
+	_clear_rows()
+	_pick = ""
+	var ids: Array = MergedCombat.candidates(_game, _side, hex)
+	if ids.is_empty():
+		_hint.text = "%s 此刻没有可参战的攻方件（可能已断油或本阶段已攻）。" % hex
+		return
+	var previewed := MergedCombat.preview(_game, _side, {"unitIds": ids, "hex": hex})
+	if not previewed.ok:
+		_hint.text = "%s：%s" % [hex, str(previewed.get("errorMessage", "预判被拒绝"))]
+		return
+	var value: Dictionary = previewed.value if previewed.value is Dictionary else {}
+	_hint.text = "%s 预判：攻 %s / 守 %s · %s · 攻费 %d 守费 %d · 参战 %d 件" % [hex,
+		_number_label(value.get("attack")), _number_label(value.get("defense")),
+		str(value.get("category", "")), int(value.get("attackCost", 0)),
+		int(value.get("defenseCost", 0)), ids.size()]
 
 
 ## 点一枚算子：本层先算可达格；被断油拦下时改列供油来源（供完再回来走子）。
@@ -247,3 +299,11 @@ func _cost_label(raw: Variant) -> String:
 		return "—"
 	var value := float(raw)
 	return str(int(value)) if value == floorf(value) else str(value)
+
+
+## 战力比之类的小数：整数不拖小数点，其余保留一位。
+func _number_label(raw: Variant) -> String:
+	if not (raw is float or raw is int):
+		return "—"
+	var value := float(raw)
+	return str(int(value)) if value == floorf(value) else "%.1f" % value
