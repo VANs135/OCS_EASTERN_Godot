@@ -1,3 +1,7 @@
+# 本地素材（VASSAL 扫描图集等），体积大、版权归原作，不入库。
+# 由 tools/sync-counter-art.ps1 从 D:\war game\OCS各作数据库 同步。
 /music/
 /smolensk/
 /third-winter/
+/tfb/
+/crimea/

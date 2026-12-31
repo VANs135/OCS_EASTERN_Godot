@@ -5,7 +5,7 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
 
 - **位置**：`E:\godot\OCS_EASTERN`，用 Godot 4.7.2 打开 `project.godot`
 - **方案与口径**：全部在 `docs/东线方案.md`（本文只留运行与目录）
-- **规模（2026-12-31）**：956 个跟踪文件；679 个 GDScript / 183,726 行；241 个用例文件 / 10,340 条断言；
+- **规模（2026-12-31）**：962 个跟踪文件；680 个 GDScript / 184,114 行；241 个用例文件 / 10,367 条断言；
   6 个作品、34 个剧本（playable 31 / trial 1 / locked 2）；十一项门禁全绿
 
 ## 目录
@@ -123,8 +123,12 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
   编队油、HQ 油仍只能从接口层调用。这是当前第一优先缺口（`docs/东线方案.md` §8.1）。
 - 增援到达里未接线的印刷 channel（`variable` / 可选规则 4.1 / Deploy / AGN 标记类）只显示拒绝原文，
   不冒充已接线；`merged_projection.modules` 恒空，L2 模块面板未挂。
-- 联动盘面只有矢量格，没有扫描底图；算子贴的是合并层的 `ref`（多数是 `SOV`/`GER` 笼统代号），
-  没有印面算子图。
+- 联动盘面已铺源库的扫描拼接底图（`works/linked-campaigns/assets/maps/`，两套各 5–7 MB），
+  矢量格与算子叠在同一套 `center_px` 上；`tfb-ttw` 底图在 TTW 的 C/D 面板边有一条面板白边（源库未消）。
+- 联动盘面的算子画的是**印面扫描图**（`data/counter-faces.json` 索引 3,064 条 + `local_assets/<work>/images`
+  图集，由 `tools/sync-counter-art.ps1` 从源库 VASSAL 图集同步，约 60 MB、不入库）：
+  `tfb-ttw` 上场 1,495 件与其 1,494 张图全通、`ttw-crimea` 929/929。
+  未装图集的机器上自动退回色条+代号；印面面别只按 `mode` 分战斗/移动面，掉阶仍显示战斗面。
 - 联机 PVP / 联机多人 PVP / 单机 PVE / 联机 PVE 只保留入口与状态，没有网络房间或 AI 对手。
 - `AppState` 不持久化；重启客户端回到默认「单机 SOLO」。
 - 同格多页算子只画第一页；分页按钮未接。

@@ -9,6 +9,44 @@ const MAPS := {
 	"ttw-crimea": "res://works/linked-campaigns/data/ttw-crimea-map.json",
 }
 
+## 合并盘拼接底图（源库 `地图判读/out` 出的扫描拼接帧）。像素换算式与源库编辑器同一组常量：
+##   `px = (center_px - (x0, y0)) * scale`
+## 即底图左上角落在世界像素 `(x0, y0)`，图幅在世界坐标里宽 `width / scale`、高 `height / scale`。
+## TFB 单库没有拼接帧（源库只出单幅原图），故缺项时模型不带底图。
+const BASES := {
+	"tfb-ttw": {
+		"path": "res://works/linked-campaigns/assets/maps/tfb-ttw-base.jpg",
+		"x0": -8.8, "y0": -29.8, "scale": 0.35, "width": 4153, "height": 5332,
+	},
+	"ttw-crimea": {
+		"path": "res://works/linked-campaigns/assets/maps/ttw-crimea-base.jpg",
+		"x0": 20.0, "y0": 7400.0, "scale": 0.4, "width": 5072, "height": 4444,
+	},
+}
+
+
+## 缺图时返回带 `missing` 的元数据而不是空字典：盘面据此跳过绘制，几何仍可算。
+static func base_of(id: String) -> Dictionary:
+	if not BASES.has(id):
+		return {}
+	var row: Dictionary = (BASES[id] as Dictionary).duplicate(true)
+	if not FileAccess.file_exists(str(row.get("path", ""))):
+		row["missing"] = true
+	return row
+
+
+## 底图在世界像素里的矩形：`{x, y, w, h}`。盘面按这个矩形贴图，逐格按 `center_px` 叠加。
+static func base_world_rect(base: Dictionary) -> Dictionary:
+	if base.is_empty():
+		return {}
+	var scale_value := maxf(float(base.get("scale", 1.0)), 0.0001)
+	return {
+		"x": float(base.get("x0", 0.0)),
+		"y": float(base.get("y0", 0.0)),
+		"w": float(base.get("width", 0.0)) / scale_value,
+		"h": float(base.get("height", 0.0)) / scale_value,
+	}
+
 
 static func load_map(id: String) -> Dictionary:
 	if not MAPS.has(id):

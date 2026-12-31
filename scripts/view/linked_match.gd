@@ -273,11 +273,36 @@ func _render() -> void:
 	# 两块面板互斥显示，左列在 900 高窗口里不用滚就能看完当前该做的事。
 	_actions.visible = str(_game.get("phase", "")) != Phase.REINFORCEMENT
 	_actions.bind(_game)
-	_map.set_model(BoardModel.build(_game, view), _board_fitted)
-	# 首次装配把镜头拉近到能辨认算子的倍率；之后重投影保留玩家自己调过的缩放与平移。
+	var model := BoardModel.build(_game, view)
+	_map.set_model(model, _board_fitted)
+	# 首次装配把镜头拉近到能辨认算子的倍率，并对准本方算子重心；之后重投影保留玩家自己调过的缩放与平移。
+	# 不对准时 9 月 26 日苏军都在 TTW 北沿，镜头停在盘心就只看见空地。
 	if not _board_fitted and int(_map.call("hex_count")) > 0:
 		_map.call("zoom_by", 4.0)
+		var anchor := _unit_anchor(model)
+		if anchor != Vector2.ZERO:
+			_map.call("focus_on", anchor)
 		_board_fitted = true
+
+
+## 盘上算子重心（`center_px` 坐标）。算子是初设摆上去的，按它开场比按几何中心靠谱。
+func _unit_anchor(model: Dictionary) -> Vector2:
+	var positions := {}
+	for raw: Variant in model.get("hexes", []):
+		if raw is Dictionary:
+			var row: Dictionary = raw
+			positions[str(row.get("id", ""))] = Vector2(float(row.get("x", 0.0)), float(row.get("y", 0.0)))
+	var sum := Vector2.ZERO
+	var count := 0
+	for raw: Variant in model.get("units", []):
+		if raw is Dictionary:
+			var key := str((raw as Dictionary).get("hex", ""))
+			if positions.has(key):
+				sum += positions[key] as Vector2
+				count += 1
+	if count == 0:
+		return Vector2.ZERO
+	return sum / float(count)
 
 
 ## 到达面板结算成功：`settle_arrivals` 是原地改 `_game`，所以只重投影、不写回状态。

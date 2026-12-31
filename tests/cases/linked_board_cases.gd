@@ -8,6 +8,7 @@ extends RefCounted
 const Setup := preload("res://scripts/session/linked_campaigns.gd")
 const MergedView := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const Model := preload("res://works/linked-campaigns/view/merged_board_model.gd")
+const BoardData := preload("res://works/linked-campaigns/data/board.gd")
 
 const MAP_ID := "tfb-ttw"
 const OPENING_ID := "september"
@@ -139,3 +140,112 @@ static func run(ctx: Dictionary) -> void:
 		var crimea_hexes: Array = crimea_model.get("hexes", [])
 		expect.call(crimea_hexes.size() > 9000, "ttw-crimea 盘上格数上万（%d）" % crimea_hexes.size())
 		expect.call(crimea_hexes.size() != hexes.size(), "两套地图格数不同，几何按包走")
+		_expect_base(expect, crimea_model, crimea_hexes, "ttw-crimea",
+			{"x0": 20.0, "y0": 7400.0, "scale": 0.4, "width": 5072, "height": 4444})
+
+	# 印面格半径是世界几何量，盘面靠它和底图印刷格线贴合；反推（最近邻/√3）会偏小一圈。
+	expect.call(is_equal_approx(float(model.get("hexRadius", 0.0)), 63.33),
+		"模型给出印面格半径（%s）" % str(model.get("hexRadius", null)))
+	_expect_base(expect, model, hexes, "tfb-ttw",
+		{"x0": -8.8, "y0": -29.8, "scale": 0.35, "width": 4153, "height": 5332})
+
+	# TFB 单库（map.json）没有拼接帧：`base_of` 必须给空，盘面退回纯矢量，不能报错。
+	expect.call(BoardData.base_of("tfb").is_empty(), "TFB 单库无拼接底图")
+	expect.call(BoardData.base_world_rect({}).is_empty(), "空底图不算世界矩形")
+
+	# 盘面控件侧：认到模型里的底图、算出同一块世界矩形、纹理真能解码。
+	var panel: Control = (load("res://scripts/view/series_match_board.gd") as Script).new()
+	panel.set_model(model)
+	expect.call(panel.call("has_base"), "盘面认到拼接底图")
+	var panel_rect: Rect2 = panel.call("base_rect")
+	expect.call(is_equal_approx(panel_rect.position.x, -8.8) and is_equal_approx(panel_rect.position.y, -29.8),
+		"盘面底图左上 = (%s, %s)" % [panel_rect.position.x, panel_rect.position.y])
+	expect.call(is_equal_approx(panel_rect.size.x, 4153.0 / 0.35), "盘面底图世界宽 = 像素 / 缩放")
+	expect.call(is_equal_approx(float(panel.call("hex_radius")), 63.33), "盘面用模型给的格半径")
+	expect.call(panel.call("base_texture") != null, "底图纹理解码成功")
+	_expect_counter_art(expect, panel, model)
+	panel.free()
+	# 没底图的模型（如单作盘面）不能因为缺段就崩。
+	var plain: Control = (load("res://scripts/view/series_match_board.gd") as Script).new()
+	plain.set_model({"hexes": []})
+	expect.call(not plain.call("has_base"), "模型缺 base 段时盘面不带底图")
+	expect.call(plain.call("base_texture") == null, "无底图时不产纹理")
+	plain.free()
+
+
+## 印面算子贴图：模型给 `asset` + `imageDirectories`，盘面据此画印面图。
+## 索引与图名来自仓库数据（必过），纹理解码只在本地 `local_assets` 装了扫描图时验，
+## 免得没装素材的机器上用例恒红。
+static func _expect_counter_art(expect: Callable, panel: Control, model: Dictionary) -> void:
+	var faces := load("res://works/linked-campaigns/data/counter_faces.gd")
+	expect.call(int(faces.call("count")) > 3000, "贴图索引覆盖三作（%d 条）" % int(faces.call("count")))
+	expect.call(not str(faces.call("face", "ttw", "Sov 309 Rifle Div", false)).is_empty(),
+		"第三冬件能查到战斗面文件名")
+	expect.call(str(faces.call("face", "ttw", "Sov 309 Rifle Div", false)).ends_with(".png"),
+		"面文件名是印面图文件名")
+	expect.call(str(faces.call("face", "ttw", "不存在的件", false)).is_empty(), "查不到时给空串让盘面占位")
+
+	var dirs: Array = model.get("imageDirectories", [])
+	expect.call(not dirs.is_empty(), "模型带算子贴图目录")
+	var bad_dir := 0
+	for raw: Variant in dirs:
+		if not DirAccess.dir_exists_absolute(str(raw)):
+			bad_dir += 1
+	expect.call(bad_dir == 0, "贴图目录都真实存在（坏 %d）" % bad_dir)
+
+	var asset_paths := load("res://scripts/view/asset_paths.gd")
+	var with_asset := 0
+	var found := 0
+	var first_with_file := ""
+	for raw: Variant in model.get("units", []):
+		var unit: Dictionary = raw
+		var asset := str(unit.get("asset", ""))
+		if asset.is_empty():
+			continue
+		with_asset += 1
+		if str(asset_paths.call("find_asset", asset, dirs)) != "":
+			found += 1
+			if first_with_file.is_empty():
+				first_with_file = asset
+	var total: int = (model.get("units", []) as Array).size()
+	expect.call(total > 0 and with_asset * 10 >= total * 8, "八成以上算子带印面图名（%d / %d）" % [with_asset, total])
+	if found > 0:
+		var texture: Variant = panel.call("_item_art", first_with_file)
+		expect.call(texture != null, "印面图能解码成纹理（%s）" % first_with_file)
+		if texture != null:
+			expect.call((texture as Texture2D).get_width() > 8, "印面图宽度是扫描件量级")
+	else:
+		expect.call(panel.call("_item_art", "") == null, "没装素材时缺图不崩")
+
+
+## 底图元数据 → 几何 → 覆盖：三件事一起验，任一套地图都要过。
+static func _expect_base(expect: Callable, model: Dictionary, hexes: Array, map_id: String,
+		want: Dictionary) -> void:
+	var base: Variant = model.get("base", {})
+	expect.call(base is Dictionary and not (base as Dictionary).is_empty(), "%s 模型带拼接底图" % map_id)
+	if not base is Dictionary or (base as Dictionary).is_empty():
+		return
+	var row: Dictionary = base
+	expect.call(is_equal_approx(float(row.get("x0", 0.0)), float(want.x0))
+		and is_equal_approx(float(row.get("y0", 0.0)), float(want.y0)),
+		"%s 底图原点与源库编辑器一致（%s, %s）" % [map_id, row.get("x0"), row.get("y0")])
+	expect.call(is_equal_approx(float(row.get("scale", 0.0)), float(want.scale)),
+		"%s 底图缩放 %s" % [map_id, want.scale])
+	expect.call(int(row.get("width", 0)) == int(want.width) and int(row.get("height", 0)) == int(want.height),
+		"%s 底图像素 %d×%d" % [map_id, int(want.width), int(want.height)])
+	expect.call(row.get("missing", false) != true and FileAccess.file_exists(str(row.get("path", ""))),
+		"%s 底图文件在仓库里" % map_id)
+	var rect := BoardData.base_world_rect(row)
+	var scale_value := float(want.scale)
+	expect.call(is_equal_approx(float(rect.get("w", 0.0)), float(want.width) / scale_value)
+		and is_equal_approx(float(rect.get("h", 0.0)), float(want.height) / scale_value),
+		"%s 世界矩形 = 像素 / 缩放" % map_id)
+	# 覆盖：每个盘上格的中心按 `px = (center - 原点) * 缩放` 换算后都要落在图内。
+	var outside := 0
+	for raw: Variant in hexes:
+		var cell: Dictionary = raw
+		var img_x := (float(cell.get("x", 0.0)) - float(want.x0)) * scale_value
+		var img_y := (float(cell.get("y", 0.0)) - float(want.y0)) * scale_value
+		if img_x < 0.0 or img_y < 0.0 or img_x > float(want.width) or img_y > float(want.height):
+			outside += 1
+	expect.call(outside == 0, "%s 全部盘上格中心落在底图内（图外 %d）" % [map_id, outside])
