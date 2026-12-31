@@ -16,7 +16,8 @@ static func run(ctx: Dictionary) -> void:
 		return
 	var works: Array = catalog.value.works
 	var scenarios: Array = catalog.value.scenarios
-	expect.call(works.size() == 4 and scenarios.size() == 31, "目录登记四作共 31 个剧本")
+	# 六作 = 四个单作壳（第三冬 / 斯摩棱斯克 / TFB / 克里米亚）+ 两个联动作品（#226 开放入口）。
+	expect.call(works.size() == 6 and scenarios.size() == 34, "目录登记六作（四作 + 两个联动）共 34 个剧本")
 
 	var keys := {}
 	for entry: Dictionary in scenarios:

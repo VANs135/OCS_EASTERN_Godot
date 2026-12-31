@@ -747,9 +747,14 @@ static func _strength(context: Dictionary, unit: Dictionary, feature: String, he
 				_dict(features.get(terrain_choice, {})).get("attack", {})).get(combat_class, {}))), true)
 	else:
 		# §9.4b：未提供来向选择时只取防御格格内地形，绝不与格边河流倍率累计。
+		# §9.4d：守方读 Defense 列，表里没有 defense 列就是 ×1（单列印面的作品即此形）。
 		var feature_row: Dictionary = _dict(features.get(feature, {}))
 		var attack_table: Dictionary = _dict(feature_row.get("attack", {}))
-		var row: Dictionary = _dict(attack_table.get(combat_class, {}))
+		var defense_table: Dictionary = _dict(feature_row.get("defense", {}))
+		var column: Dictionary = attack_table
+		if not attacking and not defense_table.is_empty():
+			column = defense_table
+		var row: Dictionary = _dict(column.get(combat_class, {}))
 		terrain_mult = _multiplier(row, attacking)
 	if attacking:
 		terrain_mult = CombatTerrain.anti_tank_factor(terrain_mult, _anti_tank(context, unit), defender_at)

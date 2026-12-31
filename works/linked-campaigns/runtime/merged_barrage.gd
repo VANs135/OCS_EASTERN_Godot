@@ -188,7 +188,9 @@ static func _merge_aircraft_units(game: Dictionary, units: Dictionary) -> void:
 
 
 ## 合并视图 → 通规炮击上下文（`barrage_actions.gd` 只认这些回调，判据全在 L1）。
-static func context(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
+## `options` 供同源的战斗链（`merged_combat.gd`）复用同一套装配：炮击不读 `features` 与取费、
+## 撤退与推进也不用，因此缺省时**行为与本批之前完全一致**（空地形表、取费返回 null）。
+static func context(game: Dictionary, view: Dictionary, side: String, options: Dictionary = {}) -> Dictionary:
 	var state := state_for(game, view, side)
 	var raw: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
 	var hexes: Dictionary = raw.get("hexes", {}) if raw.get("hexes") is Dictionary else {}
@@ -246,12 +248,23 @@ static func context(game: Dictionary, view: Dictionary, side: String) -> Diction
 		}
 	var unit_stats := func(unit: Dictionary) -> Dictionary:
 		return stats_by_id.get(str(unit.get("id", "")), {})
-	var board_ctx := StandardContext.build_board(area, cells, neighbors,
-		{},
-		func(_from: String, _to: String) -> Dictionary: return {},
-		func(_from: String, _to: String, _mobility: String) -> Variant: return null,
+	var features: Dictionary = options.get("features", {}) if options.get("features") is Dictionary else {}
+	var edge_cb: Variant = options.get("edgeOf", null)
+	var cost_cb: Variant = options.get("cost", null)
+	var source_cb: Variant = options.get("isSource", null)
+	var edge_of: Callable = func(_from: String, _to: String) -> Dictionary: return {}
+	if edge_cb is Callable:
+		edge_of = edge_cb
+	var cost: Callable = func(_from: String, _to: String, _mobility: String) -> Variant: return null
+	if cost_cb is Callable:
+		cost = cost_cb
+	var is_source: Callable = func(_hex: String, _owner: String) -> bool: return false
+	if source_cb is Callable:
+		is_source = source_cb
+	var board_ctx := StandardContext.build_board(area, cells, neighbors, features,
+		edge_of, cost,
 		func(a: String, b: String) -> int: return HexGrid.distance(a, b),
-		func(_hex: String, _owner: String) -> bool: return false)
+		is_source)
 	return {
 		"state": state,
 		"actor": side,

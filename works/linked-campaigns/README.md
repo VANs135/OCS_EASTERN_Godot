@@ -118,3 +118,20 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
   - 视图侧：`view/merged_board_model.gd` 给每条 `units[]` 补 `work`/`moveFace`/`asset`（移动模式或移动面取 `move`），模型另给 `imageDirectories`（`res://works/third-winter/assets/images` + `local_assets/{third-winter,tfb,crimea}/images`，只列真实存在的目录）；共享控件 `scripts/view/series_match_board.gd` 按 `units[].asset` 画印面图（边长 `格半径 × 1.78`、阵营色描边、多件错层 + `×n`），取不到图才退回原色条+代号，全图视角（每格不足 3px）不画图。
   - 实测（探针 `E:\OCS\工作文件\probe_linked_board_shot.gd`，两套地图）：`tfb-ttw` 上场 1,495 件里 1,494 件带图名、1,494 张全部解码成功；`ttw-crimea` 929 / 929 全解；GUI 截图里基辅—切尔尼戈夫、克列缅丘格—尼科波尔一线的算子已换成印面扫描图。`tests/cases/linked_board_cases.gd` 49 → 58（新增索引覆盖、面名、目录存在、八成算子带图名、真实纹理解码、缺图不崩），`linked_campaign_cases` 867/867、`linked_action_panel_cases` 27/27、`linked_arrival_cases` 49/49，十一项门禁全 exit=0。
   - 诚实遗留：① 印面面别只按 `mode == "move"` 分战斗/移动面，2 阶单位掉 1 阶仍显示战斗面（合并快照没带 `printedSteps`，按 `steps<=1` 判会把单阶件全判成背面）；② 盘面 `units` 只取 `units`+`air` 两栏，盘面标记与补给点仍画成小标记、没贴印面图；③ 图集未装的机器上（新克隆缺 `local_assets`）算子退回色条，需跑一次 `tools/sync-counter-art.ps1`。
+
+## #239 三作战斗地形表归一（#230 前半）
+
+合并层缺三作共用的战斗地形表：第三冬有结构化 `works/third-winter/rules/combat_terrain.gd::TERRAIN_COMBAT`（`crt` + `attack[armor,mech,other]` + 可选 `defense` 列），克里米亚只有印面字符串（`tec_crimea.json` 的 `rows[].combat`，`(x2)` / `x1/2` / `x1/3*` / `ot` / `P`，挡次写 `note`），TFB 仓库内没有战斗列。
+
+新增 `rules/merged_combat_terrain.gd`（`TABLE_ORDER = ["third-winter","crimea","tfb"]`，TTW 数值最全先取、CRM 补它没有的行；`ALIASES` 把作内名映射到封版地形名，如 TTW `Woods→Light Woods`、`Forest→Heavy Woods`），输出 `{features, issues, sources, unverifiedWorks}`，`features[name] = {combatLine, attack:{...}, defense?:{...}}`，每格倍率带 `{kind:"multiplier", mult:[num,den], attackerOnly}`。导出 `line_of(features, terrain)` 与 `river_rows(features)`。
+
+印面解析的三个坑：① 脚注 `*`/`°` 印在括号外面（`(x1/4)*`），先去标记再判括号，否则 `Major River`/`Blocked`/`Sivash`/CRM `Mountain` 的机步列全部解析失败；② 括号是逐列的（CRM `Mountain` 一行里 `x1/3*` 无括号、`(x1/2)*` 有），按整行记会误报「括号不一致」；③ 两作用「attack+defense 双列」与「单列+括号」两种写法表达同一效果，判冲突先折成 `{attack, defense}` 有效倍率表再比，否则 `Open`/`Swamp`/`Minor City` 被误报冲突。
+
+实测 21 行：`Open` 装甲/机步攻方 ×2、`Mountain` 攻方装甲 ×1/3 机步 ×1/2 且守方装甲 ×1/3、`Major River` 装甲 ×1/4、`Blocked` 全列 ×1/4 并另补 `Lake/Blocked` 键（通规 `_river_multiplier` 只认这个名）。`issues` 只剩 `tfb` 缺表一条，`unverifiedWorks = ["tfb"]`，属数据缺口不是代码缺口。
+
+同期改动：① 会话层 `scripts/session/linked_campaigns.gd` 加 `merged_combat_terrain_data()`（`{"third-winter": TERRAIN_COMBAT, "crimea": rows 数组, "#source": ...}`，不含 tfb 键），`prepare` 注入 `mergedCombatTerrain`，失败码 `link:combat-terrain`；② L1 `scripts/rules/series/actions/combat_actions.gd::_strength` 守方原来也只读 `attack` 列，按 §9.4d 改为读 `defense` 列、没有 `defense` 列时才回退（斯摩棱斯克数据无此键，行为不变）；③ `runtime/merged_barrage.gd::context` 加第四参 `options`（`features` / `edgeOf` / `cost` / `isSource` 四个可选回调，缺省时行为与 #238 一致）。
+
+用例 `tests/cases/linked_combat_terrain_cases.gd` 39/39（含两套合并图逐格地形都落进表：`BoardData.load_map("tfb-ttw")` 15 种 + `load_map("ttw-crimea")`）。十一项门禁全 exit=0。
+
+遗留：① TFB 印面战斗列仍未录入，合并层借同名列另两作值兜底并记 `unverifiedWorks`；② 战斗九步的 L3 包装 `merged_combat.gd` 仍不存在（#240），合并层也没有 `attacked` / `phaseStartOrigins` 状态键。
+

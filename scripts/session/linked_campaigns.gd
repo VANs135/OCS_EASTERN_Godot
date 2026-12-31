@@ -23,6 +23,7 @@ const JsonFile := preload("res://scripts/data/json_file.gd")
 const TfbLogistics := preload("res://works/tfb/rules/logistics.gd")
 const TtwVictory := preload("res://works/third-winter/rules/campaign_victory.gd")
 const TtwTerrain := preload("res://works/third-winter/rules/terrain_cost.gd")
+const TtwCombatTerrain := preload("res://works/third-winter/rules/combat_terrain.gd")
 const OPENINGS := "res://works/linked-campaigns/data/openings.json"
 const SAVE_DIR := "user://saves/linked-campaigns"
 const SAVE_SUFFIX := ".sav"
@@ -197,6 +198,10 @@ static func prepare(map_id: String, opening_id: String, seed: int) -> Dictionary
 			if tec.is_empty():
 				return Result.failure("link:tec", "找不到合并盘面取费要的三作地形表")
 			setup.value["mergedTec"] = tec
+			var combat_terrain := merged_combat_terrain_data()
+			if combat_terrain.is_empty():
+				return Result.failure("link:combat-terrain", "找不到合并盘面地面战斗要的三作战斗地形表")
+			setup.value["mergedCombatTerrain"] = combat_terrain
 			var colors := merged_unit_colors()
 			if colors.is_empty():
 				return Result.failure("link:unit-colors", "找不到合并盘面单位印面机动色要的各作算子母库")
@@ -394,6 +399,24 @@ static func merged_tec_data() -> Dictionary:
 		"crimea": ((crimea_doc as Dictionary).rows as Array).duplicate(true),
 		"third-winter": TtwTerrain.TEC.duplicate(true),
 		"source": "TFB TEC（works/tfb/data/movement-tec.json）· 克里米亚 TEC（works/crimea/data/map/tec_crimea.json）· 第三冬 TEC（works/third-winter/rules/terrain_cost.gd）",
+	}
+
+
+## 合并盘面**地面战斗地形表**：第三冬的 `TERRAIN_COMBAT` 常量、克里米亚 TEC 的印面 `combat` 列
+## 与 `note` 里的 CRT 地形线。TFB 的印面战斗列仓库内没有（`data/movement-tec.json` 只印移动列），
+## 这里如实给空表，由 L3 记 `unverifiedWorks` 并借同名列的另两作值——不现编一张 TFB 表。
+## 转交口径同 `merged_tec_data`：作品之间不得 preload（check-scenarios R8），本层（X）读。
+static func merged_combat_terrain_data() -> Dictionary:
+	var crimea := JsonFile.read("res://works/crimea/data/map/tec_crimea.json")
+	if not crimea.ok:
+		return {}
+	var crimea_doc: Variant = crimea.value.document
+	if not crimea_doc is Dictionary or not (crimea_doc as Dictionary).get("rows") is Array:
+		return {}
+	return {
+		"third-winter": TtwCombatTerrain.TERRAIN_COMBAT.duplicate(true),
+		"crimea": ((crimea_doc as Dictionary).rows as Array).duplicate(true),
+		"#source": "第三冬战斗地形表（works/third-winter/rules/combat_terrain.gd::TERRAIN_COMBAT，Axis Player Booklet TEC 战斗列）· 克里米亚 TEC 印面 combat 列与 note 的 CRT 线（works/crimea/data/map/tec_crimea.json）· TFB 印面战斗列未录入（data/movement-tec.json 只印移动列）",
 	}
 
 
