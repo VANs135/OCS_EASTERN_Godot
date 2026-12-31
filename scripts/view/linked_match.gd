@@ -9,7 +9,9 @@ const OpeningRequest := preload("res://scripts/session/opening_request.gd")
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const Linked := preload("res://scripts/session/linked_campaigns.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedView := preload("res://works/linked-campaigns/view/merged_projection.gd")
+const ActionPanel := preload("res://scripts/view/linked_action_panel.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 
@@ -17,8 +19,20 @@ const REGISTRY_PATH := "res://works/%s/scenarios/registry.json"
 const BACK_SCENE := "res://menu.tscn"
 const STACK_LIMIT := 80
 const SIDE_SHORT := {"soviet": "苏", "axis": "德"}
+## 合并层 `historyLog` 的事件名（写入侧共 31 种）逐条给中文标签，另留 `arrival` 旧名兼容；
+## 缺项回落原键，避免把内部事件名直接端给玩家。
 const EVENT_LABELS := {
 	"phase-end": "阶段结束", "side-end": "换手", "terminal": "终局", "arrival": "到达",
+	"turn-begin": "回合开始", "game-over": "对局结束", "arrivals": "到达窗口",
+	"arrival-settle": "到达落位", "move": "移动", "unit-move": "单位移动",
+	"hex-control": "控制变更", "overstack": "超堆叠", "overstack-eliminate": "超堆叠消灭",
+	"fuel": "单枚供油", "fuel-formation": "编队油", "fuel-headquarters": "司令部购油",
+	"fuel-headquarters-deliver": "司令部投送", "bulk-fuel-release": "批量油收回",
+	"barrage-use": "炮击", "dead-pile": "入死堆", "withdraw": "撤编",
+	"west-exit": "西线撤出", "supply-roll": "补给掷骰", "special-replacement": "特殊补员",
+	"port-work": "港口作业", "sealift": "海运", "partisan-activate": "游击队启用",
+	"front-posture": "方面军姿态", "front-boundary-shift": "方面军边界",
+	"ur-aux-place": "苏军辅助落位", "ur-aux-remove": "苏军辅助移除", "ur-destroyed": "苏军辅助被毁",
 }
 
 var _game: Dictionary = {}
@@ -39,6 +53,7 @@ var _phase_btn: Button
 var _turn_btn: Button
 var _save_btn: Button
 var _load_btn: Button
+var _actions: VBoxContainer
 
 
 func _ready() -> void:
@@ -100,6 +115,12 @@ func _ready() -> void:
 	_message = Style.label("", Style.ALERT, 14)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_message)
+
+	# 行动面板：走子与供油两条链（#228）。面板自己按行动方判可用性，宿主只转交结果。
+	_actions = ActionPanel.new()
+	left.add_child(_actions)
+	_actions.submitted.connect(_on_action_submitted)
+	_actions.notice.connect(_on_action_notice)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -219,6 +240,18 @@ func _render() -> void:
 	else:
 		_phase_btn.disabled = false
 		_turn_btn.disabled = false
+	_actions.bind(_game)
+
+
+## 行动面板提交成功：写回盘面并整屏重投影（含面板复位到「待选」）。
+func _on_action_submitted(value: Variant) -> void:
+	_adopt_state(value)
+	_message.text = ""
+	_render()
+
+
+func _on_action_notice(text: String) -> void:
+	_message.text = text
 
 
 func _summary_text(header: Dictionary, view: Dictionary) -> String:
@@ -338,7 +371,9 @@ func _advance_phase() -> void:
 	if actor == "":
 		_message.text = "当前阶段没有合法行动方，不能推进。"
 		return
-	var result := MergedCampaign.end_phase(_game, actor, _weather_cb())
+	# 走合并层动作入口而不是直接 `end_phase`：阶段末的 §4.8a 日志、清理阶段的批量油收回、
+	# 以及「有挂起结算未作答不得推进」的闸门都在 `complete_phase` 里。
+	var result := MergedMovement.complete_phase(_game, actor, _weather_cb())
 	if not result.ok:
 		_message.text = str(result.get("errorMessage", "推进被拒绝"))
 		return

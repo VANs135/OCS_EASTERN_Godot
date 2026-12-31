@@ -1,0 +1,249 @@
+extends VBoxContainer
+
+## 合并盘面「行动」面板（#228）：把已就绪的合并层动作链接进联动初设视图。
+## 本文件只做「选单位 → 列可达格 → 提交」与「断油 → 列来源 → 供油」这两条链的界面接线，
+## 判据一律来自合并层与通规层：可达格取 `merged_movement.gd::plan_movement`，供油来源取
+## `merged_fuel.gd::pending`，提交走 `merged_movement.gd::apply_action` 的统一分派。
+## 面板不改写盘面状态：提交成功后把返回体交回宿主，由宿主写回并重投影。
+
+const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
+const Style := preload("res://scripts/view/series_ui/series_theme.gd")
+
+const ROW_LIMIT := 60
+const SIDE_SHORT := {"soviet": "苏", "axis": "德"}
+const REASON_LABELS := {
+	"link:move-fuel": "断油",
+	"link:move-strategic": "战略模式",
+	"link:unit-mobility": "缺机动色",
+}
+
+signal submitted(value)      ## 提交成功，带后端返回体（宿主负责写回与重投影）
+signal notice(text)          ## 拒绝原因或提示文案
+
+var _game: Dictionary = {}
+var _side := ""
+var _pick := ""
+var _filter := ""
+
+var _hint: Label
+var _rows: VBoxContainer
+var _filter_edit: LineEdit
+
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 6)
+	add_child(Style.label("行动", Style.TEXT, 14))
+	_filter_edit = LineEdit.new()
+	_filter_edit.placeholder_text = "按格号 / 算子筛选"
+	_filter_edit.text_changed.connect(_on_filter)
+	add_child(_filter_edit)
+	add_child(Style.button("列出本阶段可动算子", list_units, false))
+	# 提示紧贴按钮、在列表之上：行数少时列表区会留白，提示若压在留白下方就离操作点太远。
+	_hint = Style.label("", Style.DIM, 12)
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_hint)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 190)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_rows = VBoxContainer.new()
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", 2)
+	scroll.add_child(_rows)
+
+
+## 宿主每轮投影后调用：换新盘面引用并复位选择。
+func bind(game: Dictionary) -> void:
+	_game = game
+	_side = MergedCampaign.phase_actor(game) if not game.is_empty() else ""
+	_pick = ""
+	_clear_rows()
+	_hint.text = ""
+
+## 本阶段行动方（宿主判按钮可用性时用；空串表示当前阶段无合法行动方）。
+func side() -> String:
+	return _side
+
+
+func _on_filter(text: String) -> void:
+	_filter = text.strip_edges()
+	if not _pick.is_empty():
+		_pick_unit(_pick)
+		return
+	if _rows.get_child_count() > 0:
+		list_units()
+
+
+func _clear_rows() -> void:
+	for child: Node in _rows.get_children():
+		_rows.remove_child(child)
+		child.queue_free()
+
+
+func _row(text: String, action: Callable, primary := false, meta: Dictionary = {}) -> void:
+	var button := Style.button(text, action, primary)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_font_size_override("font_size", 12)
+	# 行携带自己代表的动作（调试与探针按 `action` 元数据核对点击结果，不解析显示文本）。
+	if not meta.is_empty():
+		button.set_meta("action", meta)
+	_rows.add_child(button)
+
+
+func _matches(text: String) -> bool:
+	return _filter.is_empty() or text.to_lower().contains(_filter.to_lower())
+
+
+## §6/§12.5：本阶段可动名单。名单本身由合并层算（含断油/战略/缺机动色的分类与可加油件数），
+## 界面不重复推断判据，只按 `ready` / `reason` 出两种行。
+func list_units() -> void:
+	_clear_rows()
+	_pick = ""
+	if _game.is_empty() or _side == "":
+		_hint.text = "当前阶段没有合法行动方。"
+		return
+	var rows: Array = MergedMovement.movable_units(_game, _side)
+	if rows.is_empty():
+		_hint.text = "本阶段没有可动的地面算子（移动只在移动阶段、由行动方操作）。"
+		return
+	var shown := 0
+	var hidden := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		var unit_id := str(row.get("unitId", ""))
+		if not _matches("%s %s" % [hex, unit_id]):
+			continue
+		if shown >= ROW_LIMIT:
+			hidden += 1
+			continue
+		shown += 1
+		var ready := bool(row.get("ready", false))
+		var reason := str(row.get("reason", ""))
+		var text := "%s %s · %s" % [hex, _short_id(unit_id), str(row.get("mobility", ""))]
+		var meta := {"op": "pick", "unitId": unit_id, "hex": hex}
+		if ready:
+			_row("%s · 可动" % text, _pick_unit.bind(unit_id), true, meta)
+			continue
+		if reason == "link:move-fuel":
+			var sources := int(row.get("fuelSources", 0))
+			var hq := int(row.get("hqFuel", 0))
+			_row("%s · 断油（可取 %d 处 / 司令部 %d）" % [text, sources, hq],
+				_pick_unit.bind(unit_id), false, meta)
+			continue
+		_row("%s · %s" % [text, str(REASON_LABELS.get(reason, reason))],
+			_pick_unit.bind(unit_id), false, meta)
+	_hint.text = "可动 %d 件%s" % [rows.size(),
+		"" if hidden == 0 else "（列表已截断，另有 %d 件请用筛选）" % hidden]
+
+
+## 点一枚算子：本层先算可达格；被断油拦下时改列供油来源（供完再回来走子）。
+func _pick_unit(unit_id: String) -> void:
+	_clear_rows()
+	_pick = unit_id
+	if _game.is_empty() or _side == "":
+		return
+	var planned := MergedMovement.plan_movement(_game, _side, unit_id)
+	if planned.ok:
+		_list_reach(unit_id, planned.value)
+		return
+	var code := str(planned.get("errorCode", ""))
+	# 断油有两处口子：合并层自己的 `link:move-fuel` 与 L1 `ground_movement.gd` 的 `move:fuel`
+	# （可达搜索先返回后者），两者都按「先供油」处理，不把玩家堵在提示里。
+	if code == "link:move-fuel" or code == "move:fuel":
+		_list_fuel(unit_id)
+		return
+	_hint.text = "%s：%s" % [_short_id(unit_id), str(planned.get("errorMessage", "不可移动"))]
+
+
+## 可达格逐行；格按路径代价升序，便于先看最近的一圈。
+func _list_reach(unit_id: String, value: Dictionary) -> void:
+	var paths: Dictionary = value.get("paths", {}) if value.get("paths") is Dictionary else {}
+	var costs: Dictionary = value.get("costs", {}) if value.get("costs") is Dictionary else {}
+	if paths.is_empty():
+		_hint.text = "%s 此刻没有可达格。" % _short_id(unit_id)
+		return
+	var hexes: Array = paths.keys()
+	hexes.sort_custom(func(a: Variant, b: Variant) -> bool:
+		return float(costs.get(a, 0.0)) < float(costs.get(b, 0.0)))
+	var shown := 0
+	var hidden := 0
+	for raw_hex: Variant in hexes:
+		var hex := str(raw_hex)
+		if not _matches(hex):
+			continue
+		if shown >= ROW_LIMIT:
+			hidden += 1
+			continue
+		shown += 1
+		_row("→ %s · %s MP" % [hex, _cost_label(costs.get(raw_hex, 0.0))],
+			move_to.bind(hex), shown == 1, {"op": "move", "target": hex, "unitId": unit_id})
+	if shown == 0:
+		_hint.text = "没有符合筛选的可达格。"
+		return
+	_hint.text = "%s 可达 %d 格%s · 点格落子" % [_short_id(unit_id), hexes.size(),
+		"" if hidden == 0 else "（已截断 %d 格，请用筛选）" % hidden]
+
+
+## §12.5c-C：断油时的付款来源（只列合并层判过可支取的站/车），点一处即付 1T。
+func _list_fuel(unit_id: String) -> void:
+	var pending := MergedMovement.fuel_pending(_game, _side, unit_id)
+	if not pending.ok:
+		_hint.text = "%s：%s" % [_short_id(unit_id), str(pending.get("errorMessage", "无法供油"))]
+		return
+	var value: Dictionary = pending.value if pending.value is Dictionary else {}
+	var sources: Array = value.get("sources", []) if value.get("sources") is Array else []
+	if sources.is_empty():
+		_hint.text = "%s 断油，且本阶段取不到可支取的补给。" % _short_id(unit_id)
+		return
+	for raw: Variant in sources:
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = raw
+		_row("加油 · %s（库存 %dT）" % [str(source.get("hex", "")), int(source.get("tokens", 0))],
+			_pay_fuel.bind(unit_id + "|" + str(source.get("id", ""))), false,
+			{"op": "fuel", "unitId": unit_id, "source": str(source.get("id", ""))})
+	_hint.text = "%s 断油（§12.5）：选一处补给付 %dT，付完即可走子。" % [_short_id(unit_id),
+		int(value.get("tokens", 1))]
+
+
+func move_to(hex: String) -> void:
+	if _pick.is_empty():
+		return
+	var result := MergedMovement.apply_action(_game, _side,
+		{"type": "move-ground", "unitId": _pick, "target": hex})
+	if not result.ok:
+		notice.emit(str(result.get("errorMessage", "移动被拒绝")))
+		return
+	_pick = ""
+	submitted.emit(result.value)
+
+
+func _pay_fuel(encoded: String) -> void:
+	var parts := encoded.split("|", true, 1)
+	if parts.size() < 2:
+		return
+	var unit_id := str(parts[0])
+	var result := MergedMovement.apply_action(_game, _side,
+		{"type": "fuel-unit", "unitId": unit_id, "source": str(parts[1])})
+	if not result.ok:
+		notice.emit(str(result.get("errorMessage", "供油被拒绝")))
+		return
+	submitted.emit(result.value)
+
+
+func _short_id(unit_id: String) -> String:
+	var parts := unit_id.split(":")
+	if parts.size() <= 2:
+		return unit_id
+	return str(parts[parts.size() - 1])
+
+
+func _cost_label(raw: Variant) -> String:
+	if not (raw is float or raw is int):
+		return "—"
+	var value := float(raw)
+	return str(int(value)) if value == floorf(value) else str(value)
