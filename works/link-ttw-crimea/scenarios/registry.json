@@ -1,0 +1,13 @@
+{
+  "workId": "link-ttw-crimea",
+  "scenarios": [
+    {
+      "scenarioId": "ttw-crimea-september-opening",
+      "number": 1,
+      "status": "data-ready",
+      "playable": true,
+      "mapId": "ttw-crimea",
+      "openingId": "september"
+    }
+  ]
+}

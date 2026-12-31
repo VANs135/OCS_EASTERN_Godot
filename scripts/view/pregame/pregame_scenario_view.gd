@@ -116,12 +116,14 @@ func _add_card(list: VBoxContainer, card_data: Dictionary) -> void:
 	Kit.label(row, str(card_data.get("numberText", "")), Vector2(9, 7), 11,
 		Kit.TEXT_MUTED, true)
 	Kit.label(row, str(card_data.get("title", "")), Vector2(36, 6), 12, ink)
-	Kit.label_box(row, str(card_data.get("dateText", "")), Rect2(190, 8, 104, 15), 10,
+	# 日期列放得下「1943.09.26–1944.04.26」这种首末回合区间（21 字符约 116px）：列宽被裁时
+	# 右对齐会把首个字符推到框外，看起来像年份少了开头一位。
+	Kit.label_box(row, str(card_data.get("dateText", "")), Rect2(186, 8, 126, 15), 10,
 		Kit.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	Kit.label_box(row, str(card_data.get("turnsText", "")), Rect2(300, 8, 58, 15), 10,
+	Kit.label_box(row, str(card_data.get("turnsText", "")), Rect2(316, 8, 56, 15), 10,
 		Kit.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 	var tag_text := "未开放" if locked else str(card_data.get("tag", ""))
-	Kit.label_box(row, tag_text, Rect2(362, 8, 96, 15), 10,
+	Kit.label_box(row, tag_text, Rect2(376, 8, 80, 15), 10,
 		Kit.WARN if locked else Kit.TEXT_2, HORIZONTAL_ALIGNMENT_RIGHT)
 	Kit.label_box(row, "✓" if selected else "", Rect2(460, 6, 16, 16), 11,
 		Kit.TEXT_2, HORIZONTAL_ALIGNMENT_RIGHT)

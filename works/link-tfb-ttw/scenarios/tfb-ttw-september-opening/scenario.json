@@ -1,0 +1,25 @@
+{
+  "scenarioId": "tfb-ttw-september-opening",
+  "workId": "link-tfb-ttw",
+  "name": "TFB ＋ 第三冬 · 9 月开局",
+  "status": "data-ready",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "phase.reaction"
+  ],
+  "provides": [
+    "opening",
+    "reinforcements",
+    "victory"
+  ],
+  "board": {
+    "id": "tfb-ttw",
+    "sources": {
+      "A": "third-winter",
+      "B": "third-winter",
+      "C": "tfb",
+      "D": "tfb"
+    }
+  }
+}

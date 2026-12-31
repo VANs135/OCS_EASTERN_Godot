@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "note": "联动初设的开局前数据：只给菜单卡片与详情页显示的事实，不含可选规则（合并层尚未接可选规则解析）。",
+  "options": {
+    "title": "",
+    "code": "",
+    "items": []
+  },
+  "scenarios": {
+    "tfb-ttw-september-opening": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1943-09-26",
+      "lastTurn": "1944-04-26",
+      "turns": 63,
+      "turnsLabel": "63 回合",
+      "setupLabel": "双方按合并快照落位",
+      "weatherLabel": "干燥 / 正常飞行"
+    },
+    "tfb-ttw-january-opening": {
+      "firstPlayer": "soviet",
+      "firstPlayerLabel": "苏军",
+      "firstTurn": "1944-01-26",
+      "lastTurn": "1944-04-26",
+      "turns": 27,
+      "turnsLabel": "27 回合",
+      "setupLabel": "双方按合并快照落位（TFB 组冻结开局）",
+      "weatherLabel": "冻结 / 禁飞"
+    }
+  }
+}

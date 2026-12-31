@@ -1,0 +1,26 @@
+{
+  "scenarioId": "ttw-crimea-september-opening",
+  "workId": "link-ttw-crimea",
+  "name": "第三冬 ＋ 克里米亚 · 9 月开局",
+  "status": "data-ready",
+  "seriesVersion": "4.3",
+  "implementationVersion": 1,
+  "requiredSeriesRules": [
+    "phase.reaction"
+  ],
+  "provides": [
+    "opening",
+    "reinforcements",
+    "victory"
+  ],
+  "board": {
+    "id": "ttw-crimea",
+    "sources": {
+      "A": "third-winter",
+      "B": "third-winter",
+      "C": "third-winter",
+      "D": "third-winter",
+      "F": "crimea"
+    }
+  }
+}

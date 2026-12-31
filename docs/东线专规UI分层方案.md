@@ -1337,3 +1337,20 @@ UiView.modules.<module_id>:
 - 用例：`_merged_crimea_trace_cases` 13 → 14 条（新增「`score=-2` 走 `screen_sudden` → `winner=axis` 且 crimea trace 块 `wired`」）。
 - 文案修正：`merged_fuel.gd` 头注「12.7 延补队（无印面算子）」→「工程数据未见此类算子」（原判断只有导入数据 0 命中作依据）。
 - 遗留不变：① 9 月初设无候选、wired 为真的真实盘面仍未实测；② 缺 MA 底色件 `mobility` 回退 `wheel`；③ 司令部投送 / §12.7 延补队特例未接；④ 中局 `outcome` 仍不装网（界面中局仍是「未判」）；⑤ `hexControl` 与 §13.3h 控制台账的完整性未补（铁路侧源与可卸车格会偏严）。
+
+## 2026-12-31：批次 #226 联动初设开放入口（L3 视图宿主 + 目录登记）
+
+- 问题：三个正式合并初设只由 `LinkedCampaigns.open_merged` 在后端装配，菜单里看不到——`data/catalog/works.json` 没有联动作品条目，`SeriesSession.open` 不认联动作品，联动层也没有 `view/series_projection.gd`（`merged_projection.project(game)` 的签名不同），两个「拼接战役」行仍是 `kind: "link"` 占位。
+- 目录（L3）：新增作品 `link-tfb-ttw`（`tfb-ttw-september-opening` / `tfb-ttw-january-opening`）与 `link-ttw-crimea`（`ttw-crimea-september-opening`），各自有 `scenarios/registry.json`、同名 `scenario.json` 与 `data/pregame.json`；剧本 `entry: "scene"`、`scene: "res://linked_match.tscn"`、`status: "playable"`。登记表另带 `mapId`/`openingId`，视图按它取联动设置索引。
+- 命名：剧本号加 `-opening` 后缀。`merged_campaign.gd::DATA_PACKS` 的快照名（`tfb-ttw-september` 等）此前是合法数据字面，若剧本号与它同字面，`check-master-discipline` R7b 会把既有代码判成「写了剧本号」。
+- 视图（X）：`scripts/view/linked_match.gd` + `linked_match.tscn`，只读投影、只回传 `end_phase` / `end_player_turn` / 存档；跨回合天气回调转交 `LinkedCampaigns.next_weather`。
+- 菜单（X）：两个拼接战役行 `kind: "link"` → `"ready"`，进入各自的联动作品剧本页。
+- 实测：三个初设装配 0.9–1.5 秒，投影全过契约；阶段推进与整回合（含跨回合天气）成功；存档 3.4 MB 往返一致；视图渲染与推阶段无脚本错误。
+- 遗留：盘面视图不等于动作链（移动/战斗/到达落点未接）；`modules` 仍空、L2 面板未挂；未声明 `entryMode: series-match`，因此不走共享对局场景；存档未并入菜单存档页。
+
+### #226 review 修正（三处）
+
+- 按钮未挂树：`series_theme.button()` 只 new 并返回，不 add_child。首版 `linked_match.gd` 的返回菜单/存档/读档/推进阶段/结束整回合五个按钮全部只赋给变量或丢弃返回值，界面上根本没有按钮；UI 探针直接 `pressed.emit()` 所以「通过」。改为逐一 `add_child`（header 三个、左列两个），探针加 `BTN_IN_TREE phase/turn/save/load` 断言。
+- 状态形状两种：`MergedCampaign.end_phase` 回 `{kind, state, phase, ...}`（`state` 是眼下盘面），`end_player_turn` 在第二方清理阶段走 `duplicate(true)` 副本、只把结果通过返回值写回，回的**就是状态本身**。首版「推进阶段」只认 `value.state`、「结束整回合」只认 `value` 本身，结果结束整回合后界面停在旧盘面（实测卡在「第 1 回合 增援 · 德军」24 次点击不动）。新增 `_adopt_state(value)`：有 `state` 键取之，否则若含 `cursor` 就当状态本身；两处按钮共用。
+- 菜单文案：两行 desc 原写「戈梅利–基辅的正式初设待核对」，改成「已开放」会让人以为该接缝也开了。补回「戈梅利–基辅仍锁定」（TFB 06 在 `works.json` 里仍是 `locked`）与「1 月开局尚未登记」。
+- 复测：三初设渲染 + 交替点「推进阶段 / 结束整回合」到回合 +1 无错误；存档 5,223,094 / 4,457,762 / 3,434,495 字节，读档回同一回合且堆叠仍 82 行。探针产生的三个存档槽已从 `user://saves/linked-campaigns/` 删除。

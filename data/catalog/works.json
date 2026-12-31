@@ -583,6 +583,75 @@
           "note": "可从目录进入共享对局场景：F 图 11 回合战役（1944-04-08 至 1944-05-12）；固定初设（35 架 any_airbase 飞机落基地）、第 1 回合仅苏军行动、第 2 回合苏军自动先手、逐回合补给/补员印表（Apr 8–May 12 苏军单列，轴心所得 SP 强制入 Constanta Box）、1943-10-26 起轴心重建落 Constanta Box、Alert 池与 2.4b 回池、Air 恢复/重建、海军 L3（Sea Cap、12 港口容量、滩头 F47.11）、§1.6 护航航线（F10.04 ↔ Constanta Box，每向 2 RE，苏军地面单位进入 F10.04 相邻格后可用出向撤出地面单位，撤离 RE 计入 Constanta 盒并进入四档终局胜负，TP 载货渡运）、§1.6 护航封锁（苏军鱼雷机对 F4.01 的 Interdiction 使轴心航线 SP 损半并逐骰步损、TP 只损所载 SP 一半，轴军鱼雷机对 F47.01 封锁使苏军 Sea Cap 减半，封锁标记在对方下一次清理阶段移除）。"
         }
       ]
+    },
+    {
+      "workId": "link-tfb-ttw",
+      "title": "TFB ＋ 第三冬",
+      "subtitle": "THE FORGOTTEN BATTLES / THE THIRD WINTER",
+      "registry": "res://works/link-tfb-ttw/scenarios/registry.json",
+      "pregameData": "res://works/link-tfb-ttw/data/pregame.json",
+      "scenarios": [
+        {
+          "scenarioId": "tfb-ttw-september-opening",
+          "number": 1,
+          "title": "9 月 26 日开局",
+          "titleEn": "September Start",
+          "date": "1943-09-26",
+          "turns": "63",
+          "maps": "TFB C/D、第三冬 A/B",
+          "kind": "联动初设",
+          "status": "playable",
+          "modes": [
+            "solo"
+          ],
+          "entry": "scene",
+          "scene": "res://linked_match.tscn",
+          "note": "TFB §4.1 拼接战役的正式合并初设：63 回合，合并快照直接装配到合并地盘面；从目录进入合并盘面视图，可看初设盘面、堆叠与到达待办，并按阶段推进。"
+        },
+        {
+          "scenarioId": "tfb-ttw-january-opening",
+          "number": 2,
+          "title": "1 月 26 日开局",
+          "titleEn": "January Start",
+          "date": "1944-01-26",
+          "turns": "27",
+          "maps": "TFB C/D、第三冬 A/B",
+          "kind": "联动初设",
+          "status": "playable",
+          "modes": [
+            "solo"
+          ],
+          "entry": "scene",
+          "scene": "res://linked_match.tscn",
+          "note": "TFB §4.1 拼接战役的 1 月开局（TFB 组冻结开局）：27 回合，合并快照直接装配到合并地盘面；从目录进入合并盘面视图，可看初设盘面、堆叠与到达待办，并按阶段推进。"
+        }
+      ]
+    },
+    {
+      "workId": "link-ttw-crimea",
+      "title": "第三冬 ＋ 克里米亚",
+      "subtitle": "THE THIRD WINTER / CRIMEA",
+      "registry": "res://works/link-ttw-crimea/scenarios/registry.json",
+      "pregameData": "res://works/link-ttw-crimea/data/pregame.json",
+      "scenarios": [
+        {
+          "scenarioId": "ttw-crimea-september-opening",
+          "number": 1,
+          "title": "9 月 26 日开局",
+          "titleEn": "September Start",
+          "date": "1943-09-26",
+          "turns": "63",
+          "maps": "第三冬 A–D、克里米亚 F",
+          "kind": "联动初设",
+          "status": "playable",
+          "modes": [
+            "solo"
+          ],
+          "entry": "scene",
+          "scene": "res://linked_match.tscn",
+          "note": "Crimea v1.1 §4.1 拼接战役的正式合并初设：63 回合，合并快照直接装配到合并地盘面；从目录进入合并盘面视图，可看初设盘面、堆叠与到达待办，并按阶段推进。"
+        }
+      ]
     }
   ]
 }

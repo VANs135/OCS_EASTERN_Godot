@@ -1,0 +1,21 @@
+{
+  "workId": "link-tfb-ttw",
+  "scenarios": [
+    {
+      "scenarioId": "tfb-ttw-september-opening",
+      "number": 1,
+      "status": "data-ready",
+      "playable": true,
+      "mapId": "tfb-ttw",
+      "openingId": "september"
+    },
+    {
+      "scenarioId": "tfb-ttw-january-opening",
+      "number": 2,
+      "status": "data-ready",
+      "playable": true,
+      "mapId": "tfb-ttw",
+      "openingId": "january"
+    }
+  ]
+}

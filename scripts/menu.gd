@@ -36,15 +36,15 @@ const WORK_ROWS := [
 		"desc": ["从克里米亚半岛到刻赤海峡。", "Map F 已就绪，单位、增援与剧本初设待核对。"],
 	},
 	{
-		"id": "link-tfb-ttw", "label": "TFB ＋ 第三冬", "years": "", "year_x": 0, "kind": "link",
+		"id": "link-tfb-ttw", "label": "TFB ＋ 第三冬", "years": "", "year_x": 0, "kind": "ready",
 		"title": "TFB ＋ 第三冬", "subtitle": "The Forgotten Battles / The Third Winter",
-		"desc": ["TFB 与第三冬的地图已拼接。", "9 月开局、1 月开局及戈梅利–基辅的正式初设待核对。"],
+		"desc": ["TFB 与第三冬的地图已拼接。", "9 月 26 日、1 月 26 日两个正式合并初设已开放；戈梅利–基辅仍锁定。"],
 		"left": "TFB", "right": "第三冬", "seam": "接缝 M10.69",
 	},
 	{
-		"id": "link-ttw-crimea", "label": "第三冬 ＋ 克里米亚", "years": "", "year_x": 0, "kind": "link",
+		"id": "link-ttw-crimea", "label": "第三冬 ＋ 克里米亚", "years": "", "year_x": 0, "kind": "ready",
 		"title": "第三冬 ＋ 克里米亚", "subtitle": "The Third Winter / Crimea",
-		"desc": ["第三冬与克里米亚经赫尔松接合。", "1 月 26 日与 9 月 26 日开局的正式初设待核对。"],
+		"desc": ["第三冬与克里米亚经赫尔松接合。", "9 月 26 日开局的正式合并初设已开放；1 月开局尚未登记。"],
 		"left": "第三冬", "right": "克里米亚", "seam": "赫尔松 · M76.34",
 	},
 ]
