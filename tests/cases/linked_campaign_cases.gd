@@ -583,10 +583,11 @@ static func _merged_tec_cases(expect: Callable) -> void:
 	expect.call(opened.ok and injected.has("third-winter") and injected.has("crimea")
 		and injected.has("tfb") and (injected.get("source", "") as String).length() > 0,
 		"合并开局把三作地形表带进运行层 `game[\"mergedTec\"]`")
-	expect.call((MergedSave.SKIP_KEYS as Array).size() == 4
+	expect.call((MergedSave.SKIP_KEYS as Array).size() == 5
 		and (MergedSave.SKIP_KEYS as Array).has("mergedTec")
-		and (MergedSave.SKIP_KEYS as Array).has("mergedUnitColors"),
-		"存档跳过 `board`/`openingUnitDefinitions`/`mergedTec`/`mergedUnitColors` 四项，载入时由 `prepare` 重新注入")
+		and (MergedSave.SKIP_KEYS as Array).has("mergedUnitColors")
+		and (MergedSave.SKIP_KEYS as Array).has("mergedCombatTerrain"),
+		"存档跳过 `board`/`openingUnitDefinitions`/`mergedTec`/`mergedUnitColors`/`mergedCombatTerrain` 五项，载入时由 `prepare` 重新注入")
 
 
 ## 逐格归属：单源格归该作；双源格按 `merge_weak_src` 弱方（TFB/TTW/Crimea 标签）。

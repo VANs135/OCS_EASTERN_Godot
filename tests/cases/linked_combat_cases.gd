@@ -1,0 +1,312 @@
+extends RefCounted
+
+## #240 联动盘面地面战斗链（§9 九步 / §8.1 突袭）的用例。
+##
+## 断言只锁「合并层组装是否与 L1 判据对得上」，不复刻 L1 的九步算法（那些在 L1 用例里）：
+## ① 三作战斗地形注入包与定义表真的到了运行层、并且不进存档；
+## ② 印面两方言（第三冬扁平 / TFB 与克里米亚 `front.A`）都能算出战力，炮兵与 HQ 不作攻方；
+## ③ 宣布→预览→选地形→掷骰→结算整链在真实接线上跑通，且 `attacked`/`lastAttack`/`pending`
+##    这些「阶段窗口」状态真的落到合并盘面上；
+## ④ 同格同阶段不能打第二次，换阶段窗口重开；
+## ⑤ 存档只存小状态（战斗地形表随开局重注入）。
+
+const Setup := preload("res://scripts/session/linked_campaigns.gd")
+const Combat := preload("res://works/linked-campaigns/runtime/merged_combat.gd")
+const Campaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const Support := preload("res://scripts/rules/series/actions/action_support.gd")
+const Save := preload("res://works/linked-campaigns/runtime/merged_save.gd")
+const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
+
+const MAP_ID := "tfb-ttw"
+const OPENING_ID := "september"
+const SEED := 4321
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var opened := Setup.open_merged(MAP_ID, OPENING_ID, SEED)
+	expect.call(opened.ok, "合并初设可装配")
+	if not opened.ok:
+		return
+	var game: Dictionary = opened.value
+
+	_check_injection(expect, game)
+	_check_printed_faces(expect, game)
+	var engagement := _find_engagement(game)
+	expect.call(not engagement.is_empty(), "9/26 开局能找到一条真实接线的交战")
+	if engagement.is_empty():
+		return
+	_check_full_chain(expect, game, engagement)
+	_check_window(expect, game, engagement)
+	_check_save(expect, game)
+
+
+static func _check_injection(expect: Callable, game: Dictionary) -> void:
+	var injected: Variant = game.get("mergedCombatTerrain", null)
+	expect.call(injected is Dictionary and not (injected as Dictionary).is_empty(),
+		"运行层带三作战斗地形注入包（#240 起 `merged_campaign` 会铺这个键）")
+	expect.call((Save.SKIP_KEYS as Array).has("mergedCombatTerrain"),
+		"战斗地形注入包与 `mergedTec` 同口径不进存档")
+	var features := Combat.features_of(game)
+	expect.call(features.size() >= 15, "战斗地形表归一后成表（%d 行）" % features.size())
+	expect.call(features.has("Open") and features.has("Major River"),
+		"表里同时有格内地形行与格边河行")
+	var definitions := Combat.definitions_of(game)
+	expect.call(definitions.size() > 1000, "定义表补到全部在册算子（%d 条）" % definitions.size())
+	var sample := {}
+	for raw_id: Variant in definitions.keys():
+		var def: Dictionary = definitions[raw_id]
+		if def.get("factors") is Dictionary and def.get("classes") is Dictionary:
+			sample = def
+			break
+	expect.call(sample.get("classes", {}).get("combatClass", "") != "",
+		"定义带 `classes.combatClass`（§9.4 选列要它）")
+	var combat_face: Dictionary = (sample.get("factors", {}) as Dictionary).get("combat", {}) \
+		if (sample.get("factors", {}) as Dictionary).get("combat") is Dictionary else {}
+	expect.call(combat_face.has("attack") and combat_face.has("ar"),
+		"定义带 `factors.combat.attack/ar`（§9.3 印面战力）")
+
+
+## 印面两方言：第三冬扁平 `stats.attack`、TFB/克里米亚 `stats.front.A`；括号值只防不攻。
+static func _check_printed_faces(expect: Callable, game: Dictionary) -> void:
+	Campaign._set_cursor(game, "soviet", Phase.COMBAT)
+	var context := Combat.context(game, "soviet")
+	var units: Dictionary = context.get("state", {}).get("units", {})
+	var flat := 0
+	var front := 0
+	var artillery := 0
+	var hq := 0
+	var hq_attack_capable := 0
+	var artillery_attack_capable := 0
+	var printed_attack := 0
+	for raw_id: Variant in units.keys():
+		var unit: Dictionary = units[raw_id]
+		var stats: Dictionary = unit.get("stats", {}) if unit.get("stats") is Dictionary else {}
+		var printed := Combat.printed_values(unit)
+		var face: Dictionary = printed.get("combatFace", {})
+		if stats.get("front") is Dictionary:
+			front += 1
+		else:
+			flat += 1
+		if float(face.get("barrage", 0)) > 0.0:
+			artillery += 1
+			if unit.get("attackCapable") == true:
+				artillery_attack_capable += 1
+		if Combat._is_hq(unit):
+			hq += 1
+			if unit.get("attackCapable") == true:
+				hq_attack_capable += 1
+		if float(face.get("ar", 0)) > 0.0:
+			printed_attack += 1
+	expect.call(flat > 0 and front > 0, "盘上同时有扁平方言与印面方言件（%d / %d）" % [flat, front])
+	expect.call(printed_attack > 300, "能读出战斗面 A 值的件在上百量级（%d）" % printed_attack)
+	expect.call(artillery > 0, "盘上有炮兵件（%d）" % artillery)
+	expect.call(artillery_attack_capable == 0, "炮兵不作攻方参战（§9.1）")
+	expect.call(hq > 0, "盘上有 HQ 件（%d）" % hq)
+	expect.call(hq_attack_capable == 0, "HQ 不计入攻方战力（§9.2）")
+	var gold := ""
+	for raw_id: Variant in units.keys():
+		var unit: Dictionary = units[raw_id]
+		var face: Dictionary = Combat.printed_values(unit).get("combatFace", {})
+		if float(face.get("ar", 0)) > 0.0 and _printed_bracketed(unit) == false:
+			gold = str(raw_id)
+			break
+	if gold != "":
+		var stats := Combat.unit_stats_of(units[gold])
+		expect.call(int(stats.get("ar", 0)) > 0, "印面件的 AR 归一进 `unitStats`（%s → %d）"
+			% [gold, int(stats.get("ar", 0))])
+		expect.call(bool(stats.get("canAttack", false)), "有 A 值的印面件可攻击")
+
+
+static func _printed_bracketed(unit: Dictionary) -> bool:
+	return bool(Combat.printed_values(unit).get("defensiveOnly", false))
+
+
+## 找一条真实接线：苏军可攻单位 + 其邻格有轴心战斗单位，且 `candidates` 判得出来。
+static func _find_engagement(game: Dictionary) -> Dictionary:
+	Campaign._set_cursor(game, "soviet", Phase.COMBAT)
+	var context := Combat.context(game, "soviet")
+	var state: Dictionary = context.get("state", {})
+	var units: Dictionary = state.get("units", {})
+	var tried := 0
+	for raw_id: Variant in units.keys():
+		var unit: Dictionary = units[raw_id]
+		if str(unit.get("side", "")) != "soviet" or unit.get("attackCapable") != true:
+			continue
+		tried += 1
+		if tried > 500:
+			break
+		for raw_nb: Variant in Support.neighbors_of(context, str(unit.get("hex", ""))):
+			var target := str(raw_nb)
+			var hostile := false
+			for occupant: Variant in Support.units_at(state, target):
+				var occ: Dictionary = occupant
+				if str(occ.get("side", "")) != "soviet" and occ.get("combat", false):
+					hostile = true
+			if not hostile:
+				continue
+			var ids := Combat.candidates_with(context, target)
+			if ids.size() > 0:
+				return {"hex": target, "ids": ids}
+	return {}
+
+
+static func _check_full_chain(expect: Callable, game: Dictionary, engagement: Dictionary) -> void:
+	var hex := str(engagement.get("hex", ""))
+	var ids: Array = engagement.get("ids", [])
+	var declared := Combat.declare(game, "soviet", {"unitIds": ids, "hex": hex})
+	expect.call(declared.get("ok", false), "宣布地面战斗（%d 支攻方 → %s）" % [ids.size(), hex])
+	if not declared.get("ok", false):
+		return
+	var setup: Dictionary = declared.get("value", {})
+	expect.call((setup.get("defenders", []) as Array).size() > 0, "守方名单非空")
+	expect.call(int(setup.get("attackCost", 0)) >= 0 and int(setup.get("defenseCost", 0)) >= 0,
+		"攻守补给成本按 §9.5 给出（%d / %d）" % [int(setup.get("attackCost", 0)),
+			int(setup.get("defenseCost", 0))])
+	expect.call((setup.get("defenseOptions", []) as Array).size() > 0, "守方有 §9.9 选项可挑")
+	expect.call(str((setup.get("flow", {}) as Dictionary).get("rule", "")) != "",
+		"宣布步带出九步流程节点")
+
+	var preview := Combat.preview(game, "soviet", {"unitIds": ids, "hex": hex})
+	expect.call(preview.get("ok", false), "预览可算")
+	var shown: Dictionary = preview.get("value", {}) if preview.get("ok", false) else {}
+	expect.call(float(shown.get("attack", 0.0)) > 0.0, "攻方战力非 0（%s）" % str(shown.get("attack", 0)))
+	expect.call(float(shown.get("defense", 0.0)) > 0.0, "守方战力非 0（%s）" % str(shown.get("defense", 0)))
+	expect.call(str(shown.get("category", "")) != "", "预览给出 §9.4 战斗地形类别（%s）"
+		% str(shown.get("category", "")))
+
+	# §9.4b：不给守方地形必被拒，且给出 combat-terrain 拒绝码。
+	var empty_terrain := Combat.choose_terrain(game, "soviet", {"unitIds": ids, "hex": hex})
+	expect.call(not empty_terrain.get("ok", true), "不选地形时拒绝宣布战斗（§9.4b）")
+	expect.call(str(empty_terrain.get("errorCode", "")).ends_with("combat-terrain"),
+		"拒绝码是 combat-terrain（%s）" % str(empty_terrain.get("errorCode", "")))
+
+	var context := Combat.context(game, "soviet")
+	var cells: Dictionary = (context.get("board", {}) as Dictionary).get("cells", {})
+	var cell: Dictionary = cells.get(hex, {}) if cells.get(hex) is Dictionary else {}
+	var present: Array = cell.get("terrainsPresent", []) if cell.get("terrainsPresent") is Array else []
+	var pick := str(present[0]) if present.size() > 0 else "Open"
+	var state_units: Dictionary = (context.get("state", {}) as Dictionary).get("units", {})
+	var origins := {}
+	for raw_id: Variant in ids:
+		var unit: Dictionary = state_units[str(raw_id)] if state_units.get(str(raw_id)) is Dictionary else {}
+		origins[str(unit.get("hex", ""))] = pick
+	var chosen := Combat.choose_terrain(game, "soviet", {"unitIds": ids, "hex": hex,
+		"defenderTerrain": pick, "attackerTerrains": origins})
+	expect.call(chosen.get("ok", false), "按格内 %s 选地形后可算战力" % pick)
+	if not chosen.get("ok", false):
+		return
+	var chosen_value: Dictionary = chosen.get("value", {})
+	expect.call(float(chosen_value.get("attack", 0.0)) > 0.0, "选地形后的攻方战力非 0")
+
+	var defenders: Array = setup.get("defenders", [])
+	var roll_action := {"unitIds": ids, "hex": hex,
+		"attackerLead": str(ids[0]),
+		"defenderLead": str((defenders[0] as Dictionary).get("id", "")) if defenders.size() > 0 else "",
+		"defenderTerrain": pick, "attackerTerrains": origins,
+		"attackInternal": ids}
+	var rolled := Combat.roll(game, "soviet", roll_action)
+	expect.call(rolled.get("ok", false), "掷骰与战斗补给付款可解")
+	if not rolled.get("ok", false):
+		return
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	expect.call(not pending.is_empty(), "掷骰后 `game.pending` 挂上待结算战果")
+	for key: String in ["column", "attacker", "defender", "attackers", "defenders"]:
+		expect.call(pending.has(key), "待结算战果带 `%s`" % key)
+	expect.call(int((pending.get("attacker", {}) as Dictionary).get("loss", -1)) >= 0,
+		"待结算战果带攻方损失档")
+	expect.call((game.get("attacked", {}) as Dictionary).has("%s:%s" % [Phase.COMBAT, hex]),
+		"§9.1：本阶段该格记入已攻名单")
+
+	var attacker_ids: Array = (pending.get("attackers", []) as Array).duplicate()
+	var steps_before := {}
+	for raw_id: Variant in attacker_ids:
+		var before: Dictionary = (game.get("units", {}) as Dictionary).get(str(raw_id), {})
+		steps_before[str(raw_id)] = {"steps": int(before.get("stepsLost", 0)),
+			"stepsLeft": int(before.get("steps", -1))}
+
+	var settle_action := {"unitIds": ids, "hex": hex, "attackingLosses": 0, "defendingLosses": 0,
+		"chooseRetreat": int((pending.get("defender", {}) as Dictionary).get("loss", 0)) > 0}
+	var settled := Combat.settle(game, "soviet", settle_action)
+	expect.call(settled.get("ok", false), "战果结算可落（吃损/撤退/推进）")
+	if not settled.get("ok", false):
+		return
+	var left: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	expect.call(left.is_empty() or left.has("routes") or left.has("advance"),
+		"结算后 `pending` 只剩撤退/推进待办")
+
+	# §9.10：强制损失落到存活件的 `stepsLost`；`lastAttack` 在结算步才写（不是掷骰步）。
+	var marked := 0
+	var gone := 0
+	var lost := 0
+	for raw_id: Variant in attacker_ids:
+		var id := str(raw_id)
+		if not (game.get("units", {}) as Dictionary).has(id):
+			gone += 1
+			continue
+		var row: Dictionary = (game.get("units") as Dictionary)[id]
+		if str(row.get("lastAttack", "")) == Phase.COMBAT:
+			marked += 1
+		var before: Dictionary = steps_before.get(id, {})
+		if int(row.get("stepsLost", 0)) > int(before.get("steps", 0)) \
+				or (int(row.get("steps", -1)) >= 0 and int(before.get("stepsLeft", -1)) > int(row.get("steps", -1))):
+			lost += 1
+	expect.call(marked + gone == attacker_ids.size() and marked > 0,
+		"结算后存活攻方记 `lastAttack=combat`（%d 记 / %d 摘除）" % [marked, gone])
+	expect.call(lost + gone > 0, "§9.10：强制损失扣到存活件的步数（%d 件掉步 / %d 件消灭）" % [lost, gone])
+	var log: Array = game.get("historyLog", [])
+	var combat_logs := 0
+	for raw: Variant in log:
+		if raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "combat":
+			combat_logs += 1
+	expect.call(combat_logs > 0, "战报写进 `historyLog`（%d 条战斗记录）" % combat_logs)
+
+
+static func _check_window(expect: Callable, game: Dictionary, engagement: Dictionary) -> void:
+	var hex := str(engagement.get("hex", ""))
+	var ids: Array = engagement.get("ids", [])
+	var again := Combat.declare(game, "soviet", {"unitIds": ids, "hex": hex})
+	expect.call(not again.get("ok", true), "§9.1：同阶段同一格不能打第二次")
+	expect.call(str(again.get("errorCode", "")).ends_with("combat-target"),
+		"拒绝码是 combat-target（%s）" % str(again.get("errorCode", "")))
+
+	game["attacked"] = {"combat:B1.01": true}
+	MergedPhase.begin_combat_window(game)
+	expect.call((game.get("attacked", {}) as Dictionary).is_empty(),
+		"换阶段时清空已攻名单（`begin_combat_window`）")
+	var origins: Dictionary = game.get("phaseStartOrigins", {})
+	expect.call(origins.size() > 1000, "换阶段时重记各单位起点格（%d 条）" % origins.size())
+	var on_map := 0
+	for raw_id: Variant in (game.get("units", {}) as Dictionary).keys():
+		var unit: Dictionary = game.get("units")[raw_id]
+		if str(unit.get("hex", "")) != "":
+			on_map += 1
+	expect.call(origins.size() == on_map, "起点格覆盖全部在盘件（%d / %d）" % [origins.size(), on_map])
+
+	# 换阶段后同一格可以再宣布（窗口已重开）。
+	Campaign._set_cursor(game, "soviet", Phase.COMBAT)
+	var reopened := Combat.declare(game, "soviet", {"unitIds": ids, "hex": hex})
+	expect.call(reopened.get("ok", false) or str(reopened.get("errorCode", "")).ends_with("combat-attacker"),
+		"窗口重开后该格不再因 `attacked` 被拒")
+
+
+static func _check_save(expect: Callable, game: Dictionary) -> void:
+	var snapshot := Save.capture(game)
+	var state: Dictionary = snapshot.get("state", {})
+	expect.call(state.has("attacked"), "存档带已攻名单")
+	expect.call(state.has("phaseStartOrigins"), "存档带阶段起点格")
+	expect.call(not state.has("mergedCombatTerrain"),
+		"存档不带战斗地形注入包（载入时由 `prepare` 重注入）")
+	var text := Save.to_text(game)
+	expect.call(text.length() > 1000, "存档可序列化成文本（%d 字符）" % text.length())
+	var peeked := Save.peek(text)
+	expect.call(peeked.get("ok", false), "存档可只读识别")
+	var rebuilt := Setup.open_merged(MAP_ID, OPENING_ID, SEED)
+	if rebuilt.ok:
+		var restored := Save.from_text(text, rebuilt.value)
+		expect.call(restored.get("ok", false), "存档可贴回同一开局重建的状态")
+		if restored.get("ok", false):
+			var base: Dictionary = restored.get("value", {})
+			expect.call(base.get("attacked") is Dictionary and base.get("phaseStartOrigins") is Dictionary,
+				"载入后两个战斗窗口键齐备")

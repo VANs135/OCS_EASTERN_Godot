@@ -133,5 +133,25 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 
 用例 `tests/cases/linked_combat_terrain_cases.gd` 39/39（含两套合并图逐格地形都落进表：`BoardData.load_map("tfb-ttw")` 15 种 + `load_map("ttw-crimea")`）。十一项门禁全 exit=0。
 
-遗留：① TFB 印面战斗列仍未录入，合并层借同名列另两作值兜底并记 `unverifiedWorks`；② 战斗九步的 L3 包装 `merged_combat.gd` 仍不存在（#240），合并层也没有 `attacked` / `phaseStartOrigins` 状态键。
+遗留：① TFB 印面战斗列仍未录入，合并层借同名列另两作值兜底并记 `unverifiedWorks`；② 战斗九步的 L3 包装与两个阶段状态键已在 #240 补齐（见下节）。
+## #240 合并盘面地面战斗（#230 后半）
+
+新增 `runtime/merged_combat.gd`：把合并层接进 L1 `CombatActions`（§9 地面战斗九步）与 `OverrunActions`（§9.11 突袭），合并层不再只有移动/供油/落位三条动作链。
+
+**上下文组装**：`context(game, side, features)` 给 L1 备齐 `state`/`board`/`unitStats`/`definitions`/`modeState`/`paymentSources`。`board.features` 取 #239 的 `mergedCombatTerrain.features`（缓存），`neighbors` 用 `BoardData` 邻格表，`cost`/`edgeOf` 走合并取费与 `_edge_river`（只认 `minor`/`major`/`lake` 三个河键），`isSurface`/`isSource` 由合并层给。
+
+**两方言归一**：合并件的 `stats` 有两种形状——第三冬扁平（`attack`/`artRange`/`barrage`/`range`），TFB/CRM 印面（`front.A`/`front.AR`/`front.barrage`/`front.range`）。`definitions_of` 用 `StandardProfiles.definition`把印面 profile 折成 L1 定义并补 `factors`/`classes`（`openingUnitDefinitions` 本身没有这两块，不补则 `_strength` 恒 0、`can_attack` 全 false）；`unit_stats_of` 按 `printedRe` 与 `bracketed` 给 `_unit_stats` 要的字段；`ATTACK_CAPABLE_KINDS` 之外的 HQ（`hq`/`air-army-hq`/`luftflotte-hq`）不标 `attackCapable`。
+
+**入口**：`declare`/`preview`/`choose_terrain`/`roll`/`settle`/`choose_retreat_path`/`advance` 透传 L1，`overrun_options`/`overrun_declare`/`overrun_roll` 接突袭；另给 `candidates`/`candidates_with`/`candidate`/`attacked_hexes`四个只读入口（`candidates_with` 复用同一 ctx，逐个目标重建 context 会因燃料网扫描把一次探测拖到分钟级）。
+
+**回灌**：`_write_back` 只认白名单 `hex/steps/stepsLost/mode/disorganized/exploit/released/lastAttack/usedRe/reduced`，外加 `deadPile`、`attacked`、`phaseStartOrigins` 三张表；`_write_airbases`/`_write_dumps` 分别回写机场与补给堆。
+
+**阶段窗口**：`MergedPhase.begin_combat_window(game)` 每次进战斗阶段清 `attacked` 并按 `phaseStartOrigins` 现状重建原点，由 `merged_campaign._set_cursor` 调用；`mergedCombatTerrain` 进 `merged_save.SKIP_KEYS`（现五项），`restore` 补 `attacked`/`phaseStartOrigins` 空表默认值，旧档仍可读。
+
+**踩到的坑（已修）**：① 单位必须用 `MergedBarrage.state_for` 那一份（它按印面 RE 补 `printedSteps`/`steps`），换成 `units_of` 的原始件会让 §9.10 强制损失静默扣 0 步（`_take_steps_work` 只在 `steps` 上扣）；② `context` 里 `state.attacked`/`phaseStartOrigins` 必须深拷贝，否则 patch 比较基准同源、`stateSets` 永不进 patch；③ `lastAttack` 是结算步 `_finish_work` 写的，掷骰步只有 `pending`——用例断言位置要放在 settle 之后。
+
+**实测**（`tfb-ttw` 9/26）：`units=1578`、`attackCapable=548`、`features` 21 行、`board.cells=17,112`、`definitions=2211`。攻 `mc:u:877`+`mc:u:878`（M85.132）→ 守 M84.131 三件：`attack=18.0` / `defense=9.0` / `category=Open`、`attackCost=6` / `defenseCost=2`、`defenseOptions` 5 组；roll 得 `AL2`（column 1 / row 3、surprise [1,2]、shift −4）；settle 后 `stepsLost=2`、`lastAttack=combat`、`pending` 清空、`deadPile=9`、`historyLog` 3 条；逐件 `ar` 抽查 `mc:u:877`（TFB `tfb:0713`，`stats.front.A`）→ `ar=13, canAttack=true`。用例 `tests/cases/linked_combat_cases.gd` 57/57。
+
+**遗留**：① 战斗的视图入口（行动面板宣告/结算/选阵/撤退推进）还没接，接口层可用、盘面还点不出来；② 撤退/推进两条链在真实开局里没跑出（该次 roll 守方 `loss=0`，无撤退线），只做了拒绝路径覆盖；③ 突袭三入口暂无实战记录（需 §8.1 突袭窗口的视图入口一起做）。
+
 

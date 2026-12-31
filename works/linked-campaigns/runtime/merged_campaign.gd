@@ -211,6 +211,9 @@ static func build(prepared: Dictionary) -> Dictionary:
 	game["ttwScoring"] = (scoring_v as Dictionary).duplicate(true)
 	game["tfbScoring"] = _copy_dict(od.get("tfbScoring", {}))
 	game["mergedTec"] = _copy_dict(od.get("mergedTec", {}))
+	# #240：地面战斗需要 `#239` 归一后的战斗地形表，注入包随开局带进运行层
+	# （与 `mergedTec` 同一条路：`prepare` 注入、存档不存、载入时重注入）。
+	game["mergedCombatTerrain"] = _copy_dict(od.get("mergedCombatTerrain", {}))
 	game["mergedUnitColors"] = _copy_dict(od.get("mergedUnitColors", {}))
 
 	MergedVictory.setup(game)
@@ -464,6 +467,8 @@ static func _set_cursor(game: Dictionary, phasing: String, phase_name: String) -
 	game["cursor"] = {"first": str(game.get("firstSide", "soviet")), "phasing": phasing,
 		"phase": phase_name, "turn": int(game.get("turn", 1))}
 	_sync_phase(game)
+	# #240：每换阶段重开战斗窗口（§9.1 每格每阶段一次、§8.1 突袭同堆判据）。
+	MergedPhase.begin_combat_window(game)
 
 
 static func _sync_phase(game: Dictionary) -> void:
