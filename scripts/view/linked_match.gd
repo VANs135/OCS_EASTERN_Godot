@@ -9,9 +9,11 @@ const OpeningRequest := preload("res://scripts/session/opening_request.gd")
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const Linked := preload("res://scripts/session/linked_campaigns.gd")
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedView := preload("res://works/linked-campaigns/view/merged_projection.gd")
 const ActionPanel := preload("res://scripts/view/linked_action_panel.gd")
+const ArrivalPanel := preload("res://scripts/view/linked_arrival_panel.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 
@@ -54,6 +56,7 @@ var _turn_btn: Button
 var _save_btn: Button
 var _load_btn: Button
 var _actions: VBoxContainer
+var _arrivals: VBoxContainer
 
 
 func _ready() -> void:
@@ -94,10 +97,16 @@ func _ready() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(body)
 
+	# 左列内容会随面板增多变长（摘要 / 推阶段 / 到达 / 行动），套一层纵向滚动，
+	# 免得窗口不够高时把最底下的按钮裁掉；横向禁用，宽度仍由列宽决定。
+	var left_scroll := ScrollContainer.new()
+	left_scroll.custom_minimum_size = Vector2(348, 0)
+	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(left_scroll)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size = Vector2(330, 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 8)
-	body.add_child(left)
+	left_scroll.add_child(left)
 	_summary = Style.label("正在装配合并初设…", Style.TEXT, 14)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_summary)
@@ -115,6 +124,12 @@ func _ready() -> void:
 	_message = Style.label("", Style.ALERT, 14)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_message)
+
+	# 到达面板（#229）：增援阶段才显示，落点候选由合并层给；结算原地改 `_game`，所以直接重投影。
+	_arrivals = ArrivalPanel.new()
+	left.add_child(_arrivals)
+	_arrivals.settled.connect(_on_arrival_settled)
+	_arrivals.notice.connect(_on_action_notice)
 
 	# 行动面板：走子与供油两条链（#228）。面板自己按行动方判可用性，宿主只转交结果。
 	_actions = ActionPanel.new()
@@ -240,7 +255,18 @@ func _render() -> void:
 	else:
 		_phase_btn.disabled = false
 		_turn_btn.disabled = false
+	_arrivals.bind(_game)
+	# 增援阶段先做到达（移动只能在该阶段之后的移动阶段操作，行动区此刻列不出东西）；
+	# 两块面板互斥显示，左列在 900 高窗口里不用滚就能看完当前该做的事。
+	_actions.visible = str(_game.get("phase", "")) != Phase.REINFORCEMENT
 	_actions.bind(_game)
+
+
+## 到达面板结算成功：`settle_arrivals` 是原地改 `_game`，所以只重投影、不写回状态。
+func _on_arrival_settled(value: Variant) -> void:
+	var log: Dictionary = value if value is Dictionary else {}
+	_message.text = "到达已结算：%s · %d 件" % [str(log.get("channel", "")), int(log.get("applied", 0))]
+	_render()
 
 
 ## 行动面板提交成功：写回盘面并整屏重投影（含面板复位到「待选」）。

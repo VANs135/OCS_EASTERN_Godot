@@ -846,6 +846,117 @@ static func _replace_state(game: Dictionary, source: Dictionary) -> void:
 	game.merge(source, true)
 
 
+## 只读：某个待办到达块在当前盘面可用的落点（视图据此出行，不另写规则判据）。
+## 返回 `{key, placement, channel, needsChoice, boxes, hexes, note}`：
+## - `boxes` 只在 rvgk 块给（RVGK-1 / RVGK-2）；
+## - `hexes` 与 `settle_arrivals` 内部 `_merged_hex_refusal` 同一套判据逐候选校验，
+##   因此界面出的格就是能落的格，点了不会再被同一原因拒；
+## - 未接线 / 条件 / 可选 / Deploy / 空 channel 块 `note` 给拒绝原文，`hexes` 为空。
+static func arrival_options(game: Dictionary, key: String) -> Dictionary:
+	if bool(game.get("over", false)):
+		return Result.failure("link:campaign-over", "对局已结束")
+	if str(game.get("phase", "")) != Phase.REINFORCEMENT:
+		return Result.failure("link:campaign-arrival-phase", "到达只能在本方增援阶段结算")
+	var block: Dictionary = {}
+	for raw: Variant in arrival_blocks(game):
+		if str((raw as Dictionary).get("key", "")) == key:
+			block = raw
+			break
+	if block.is_empty():
+		return Result.failure("link:campaign-arrival-stale", "该到达块不在当前日期与行动方的待办队列")
+	var placement := str(block.get("placement", ""))
+	var channel := str(block.get("channel", ""))
+	var side := str(block.get("side", ""))
+	var source_db := str(block.get("sourceDb", ""))
+	var entries: Array = block.get("entries", []) if block.get("entries") is Array else []
+	var options := {"key": key, "placement": placement, "channel": channel,
+		"needsChoice": MergedArrivals.needs_choice(placement), "boxes": [], "hexes": [], "note": ""}
+	var blocked: Variant = MergedArrivals.refusal(placement, channel)
+	if blocked != null:
+		options["note"] = str(blocked.message)
+		return Result.success(options)
+	var work := _work_of(source_db)
+	match placement:
+		"rvgk":
+			options["boxes"] = ["RVGK-1", "RVGK-2"]
+		"withdraw", "deadpile":
+			options["note"] = "按印刷 channel 撤出/入死堆，无需选格"
+		"available":
+			options["note"] = "进 Available 池，无需选格"
+		"fixed-hex":
+			options["hexes"] = _fixed_hexes(game, channel, source_db)
+		"sevastopol":
+			var hex_list: Array = []
+			for raw_hex: Variant in _sevastopol_city_hexes(game, work):
+				var hex := str(raw_hex)
+				if MergedControl.control_of(game, hex) == side and not hex_list.has(hex):
+					hex_list.append(hex)
+			options["hexes"] = hex_list
+		_:
+			var panels := MergedArrivals.panels_for(channel, entries)
+			options["hexes"] = _arrival_hex_candidates(game, placement, side, entries, channel, source_db, panels)
+	if (options["hexes"] as Array).is_empty() and str(options["note"]) == "":
+		options["note"] = "盘面上找不到满足该块的落点"
+	return Result.success(options)
+
+
+## `arrival_options` 的候选格：先按落盘类别的结构条件收窄（HQ 格 / 空基格 / 可卸车格），
+## 再用 `_merged_hex_refusal` 逐候选复核 —— 与 `settle_arrivals` 的校验是同一条路径。
+static func _arrival_hex_candidates(game: Dictionary, placement: String, side: String,
+		entries: Array, channel: String, source_db: String, panels: Array) -> Array:
+	var board: Dictionary = game.get("board", {}) if game.get("board") is Dictionary else {}
+	var cells: Dictionary = board.get("hexes", {}) if board.get("hexes") is Dictionary else {}
+	var seeds: Array = []
+	if placement == "front-hq" or placement == "army-hq":
+		for raw_unit: Variant in (game.units as Dictionary).values():
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			var hex := str(unit.get("hex", ""))
+			if hex == "" or str(unit.get("side", "")) != side or not cells.has(hex):
+				continue
+			if bool(unit.get("destroyed", false)) or bool(unit.get("eliminated", false)):
+				continue
+			if not str(unit.get("ref", "")).contains("HQ"):
+				continue
+			if not seeds.has(hex):
+				seeds.append(hex)
+	elif placement == "airbase":
+		var bases: Dictionary = game.get("airBases", {}) if game.get("airBases") is Dictionary else {}
+		for raw_hex: Variant in bases.keys():
+			var hex := str(raw_hex)
+			var base: Dictionary = bases[raw_hex] if bases[raw_hex] is Dictionary else {}
+			if str(base.get("side", "")) == side and not seeds.has(hex):
+				seeds.append(hex)
+	else:
+		# detrainable：§13.3h 判「城市格或方面军 HQ 格」。城市格按 cell 属性直接收（与
+		# `_detrainable_hex` 的 city_level 判据同一条）；非城市的前指 HQ 格另靠 `_front_hq_at` 收。
+		for raw_hex: Variant in cells.keys():
+			var cell: Dictionary = cells[raw_hex] if cells[raw_hex] is Dictionary else {}
+			if not bool(cell.get("on_map", true)):
+				continue
+			if str(cell.get("city_level", "")) in ["Village", "Minor City", "Major City"]:
+				seeds.append(str(raw_hex))
+		for raw_unit: Variant in (game.units as Dictionary).values():
+			if not raw_unit is Dictionary:
+				continue
+			var unit: Dictionary = raw_unit
+			var hex := str(unit.get("hex", ""))
+			if hex == "" or str(unit.get("side", "")) != side or not cells.has(hex):
+				continue
+			var cell_row: Dictionary = cells[hex] if cells[hex] is Dictionary else {}
+			if str(cell_row.get("city_level", "")) in ["Village", "Minor City", "Major City"]:
+				continue
+			if _front_hq_at(game, hex) and not seeds.has(hex):
+				seeds.append(hex)
+	var out: Array = []
+	for raw_seed: Variant in seeds:
+		var hex := str(raw_seed)
+		if _merged_hex_refusal(game, placement, hex, side, entries, channel, source_db, panels) == null:
+			out.append(hex)
+	return out
+
+
 ## 结算一个当前日期/当前行动方增援阶段的待办到达块。choice：{"hex": 盘面格, "airHex": 空军基地格, "box": "RVGK-1" / "RVGK-2"}。
 ## 落盘类别由 `MergedArrivals` 按印刷 channel 判定：withdraw / deadpile / available 无需选格；
 ## rvgk 选盒后直接进 RVGK 盒；front-hq / army-hq / airbase / sevastopol / fixed-hex / detrainable 校验落点后落盘
