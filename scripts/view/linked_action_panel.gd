@@ -4,11 +4,13 @@ extends VBoxContainer
 ## 本文件只做界面接线，判据一律来自合并层与通规层：可达格取 `merged_movement.gd::plan_movement`，
 ## 供油来源取 `merged_fuel.gd::pending`，提交走 `merged_movement.gd::apply_action` 的统一分派；
 ## 战斗取 `merged_combat.gd`（目标格/预判、§9.5 `attack_sources`、§9.11/§9.13a `pending_task`）。
+## 炮击取 `merged_barrage.gd`（§10.0 炮兵清单 `batteries`、§10.1a 目标格 `targets`、§10.0a 目标方选损窗）。
 ## 面板不改写盘面状态：提交成功后把返回体交回宿主，由宿主写回并重投影。
 
 const MergedCampaign := preload("res://works/linked-campaigns/runtime/merged_campaign.gd")
 const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 const MergedCombat := preload("res://works/linked-campaigns/runtime/merged_combat.gd")
+const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 
 const ROW_LIMIT := 60
@@ -18,6 +20,12 @@ const REASON_LABELS := {
 	"link:move-strategic": "战略模式",
 	"link:unit-mobility": "缺机动色",
 }
+const BARRAGE_REASON_LABELS := {
+	"link:barrage-spent": "本阶段已行动",
+	"link:barrage-battery": "当前模式不可炮击",
+	"link:barrage-range": "没有射程",
+}
+const BARRAGE_KIND_LABELS := {"combat-units": "战斗单位", "airbase": "机场", "port": "港口"}
 
 signal submitted(value)      ## 提交成功，带后端返回体（宿主负责写回与重投影）
 signal notice(text)          ## 拒绝原因或提示文案
@@ -33,6 +41,13 @@ var _target_hex := ""                                                    ## 预�
 var _attack_source := ""                                                 ## §9.5 点名的攻方战斗补给源（空 = 内部库存）
 var _pending_unit := ""                                                  ## §9.11 正在选撤退路线的件
 var _advance_pick: Array = []                                            ## §9.13a 战后推进已勾选的件
+var _barrage_ids: Array = []                                             ## §10.0 选中的本方炮兵
+var _barrage_hex := ""                                                   ## §10.1a 预判中的炮击目标格
+var _barrage_kind := "combat-units"                                      ## §10.0d 目标类别
+var _barrage_source := ""                                                ## §10.1b 点名的炮击付款来源（空 = 首个可用来源）
+var _barrage_loss_alloc: Dictionary = {}                                 ## §10.0a 目标方步损分配（unitId → 步数）
+var _barrage_loss_view: Dictionary = {}                                  ## `losses_preview` 返回体
+var _list_mode := ""                                                     ## 行区当前列表（筛选重列按它回到同一张表）
 
 var _hint: Label
 var _rows: VBoxContainer
@@ -48,6 +63,7 @@ func _ready() -> void:
 	add_child(_filter_edit)
 	add_child(Style.button("列出本阶段可动算子", list_units, false))
 	add_child(Style.button("列出可打目标格（战斗/进击）", list_targets, false))
+	add_child(Style.button("列出本方炮兵（炮击）", list_barrage_batteries, false))
 	# 提示紧贴按钮、在列表之上：行数少时列表区会留白，提示若压在留白下方就离操作点太远。
 	_hint = Style.label("", Style.DIM, 12)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -62,18 +78,23 @@ func _ready() -> void:
 	scroll.add_child(_rows)
 
 
-## 盘上挂着战果待办时，凡会清行区另出列表的入口（列可动件 / 列目标格 / 筛选重列）都先弹回待办，
-## 免得待办行被普通列表冲掉后无处可回。返回真表示已改排待办、调用方应直接收手。
+## 盘上挂着待作答的结算时，凡会清行区另出列表的入口（列可动件 / 列目标格 / 列炮兵 / 筛选重列）
+## 都先弹回答题窗（§9.11 撤退路线 / §9.13a 战后推进 / §10.0a 炮击选损），免得待办行被普通列表冲掉后无处可回。
+## 返回真表示已改排待办、调用方应直接收手。
 func _pending_first() -> bool:
-	if _pending_task().is_empty():
-		return false
-	_show_pending()
-	_hint.text += "（待办未清，先选一项）"
-	return true
+	if not _pending_task().is_empty():
+		_show_pending()
+		_hint.text += "（待办未清，先选一项）"
+		return true
+	if not _barrage_loss_pending().is_empty():
+		_show_barrage_loss()
+		_hint.text += "（炮击步损待分配）"
+		return true
+	return false
 
 
-## 宿主每轮投影后调用：换新盘面引用并复位选择；盘上还挂着战果待办（§9.11 撤退路线 /
-## §9.13a 战后推进）就直接把那一步摊开，玩家不必再点任何按钮。
+## 宿主每轮投影后调用：换新盘面引用并复位选择；盘上还挂着待作答的结算（§9.11 撤退路线 /
+## §9.13a 战后推进 / §10.0a 炮击选损）就直接把那一步摊开，玩家不必再点任何按钮。
 func bind(game: Dictionary) -> void:
 	_game = game
 	_side = MergedCampaign.phase_actor(game) if not game.is_empty() else ""
@@ -84,10 +105,18 @@ func bind(game: Dictionary) -> void:
 	_attack_source = ""
 	_pending_unit = ""
 	_advance_pick = []
+	_barrage_ids = []
+	_barrage_hex = ""
+	_barrage_kind = "combat-units"
+	_barrage_source = ""
+	_barrage_loss_alloc = {}
+	_barrage_loss_view = {}
 	_clear_rows()
 	_hint.text = ""
 	if not _pending_task().is_empty():
 		_show_pending()
+	elif not _barrage_loss_pending().is_empty():
+		_show_barrage_loss()
 
 ## 本阶段行动方（宿主判按钮可用性时用；空串表示当前阶段无合法行动方）。
 func side() -> String:
@@ -98,6 +127,12 @@ func _on_filter(text: String) -> void:
 	_filter = text.strip_edges()
 	if not _pick.is_empty():
 		_pick_unit(_pick)
+		return
+	if _list_mode == "barrage":
+		list_barrage_batteries()
+		return
+	if _list_mode == "barrage-targets" and not _barrage_ids.is_empty():
+		_pick_barrage_battery(str(_barrage_ids[0]))
 		return
 	if _rows.get_child_count() > 0:
 		list_units()
@@ -128,6 +163,7 @@ func _matches(text: String) -> bool:
 func list_units() -> void:
 	if _pending_first():
 		return
+	_list_mode = "units"
 	_clear_rows()
 	_pick = ""
 	if _game.is_empty() or _side == "":
@@ -175,6 +211,7 @@ func list_units() -> void:
 func list_targets() -> void:
 	if _pending_first():
 		return
+	_list_mode = "targets"
 	_clear_rows()
 	_pick = ""
 	_target_hex = ""
@@ -490,6 +527,309 @@ func _advance_into(ids: Array) -> void:
 		text = "战后推进：%s 进入 %s" % ["、".join(names), hex]
 	_hint.text = text
 	submitted.emit({"state": _game, "notice": text})
+
+
+## 本阶段视图快照（合并层 `state_view` 的薄封装；炮击链的预览/开火都要它）。
+func _view(side: String) -> Dictionary:
+	if _game.is_empty():
+		return {}
+	return MergedMovement.state_view(_game, side)
+
+
+## §10.0/§10.1a：本阶段本方炮兵清单（只读）。名单与「能否开火」由 `merged_barrage.gd::batteries`
+## 判，界面只把印面轰炸值/射程与不能开火的原因标出来；点一门进入目标格选择。
+func list_barrage_batteries() -> void:
+	if _pending_first():
+		return
+	_list_mode = "barrage"
+	_clear_rows()
+	_pick = ""
+	_barrage_ids = []
+	_barrage_hex = ""
+	_barrage_source = ""
+	if _game.is_empty() or _side == "":
+		_hint.text = "当前阶段没有合法行动方。"
+		return
+	var listed := MergedBarrage.batteries(_game, _view(_side), _side)
+	if not listed.ok:
+		_hint.text = "炮击（§10.0）：%s" % str(listed.get("errorMessage", "当前不可炮击"))
+		return
+	var value: Dictionary = listed.value if listed.value is Dictionary else {}
+	var rows: Array = value.get("batteries", []) if value.get("batteries") is Array else []
+	if rows.is_empty():
+		_hint.text = "本方盘上没有带轰炸值的炮兵。"
+		return
+	var shown := 0
+	var hidden := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var id := str(row.get("id", ""))
+		var hex := str(row.get("hex", ""))
+		if not _matches("%s %s %s" % [hex, id, str(row.get("name", ""))]):
+			continue
+		if shown >= ROW_LIMIT:
+			hidden += 1
+			continue
+		shown += 1
+		var text := "%s %s · 轰炸 %s · 射程 %d" % [hex, _short_id(id),
+			_number_label(row.get("barrage")), int(row.get("range", 0))]
+		var meta := {"op": "barrage-battery", "unitId": id, "hex": hex}
+		if bool(row.get("ready", false)):
+			_row("%s · 可炮击" % text, _pick_barrage_battery.bind(id), shown == 1, meta)
+			continue
+		_row("%s · %s" % [text, str(BARRAGE_REASON_LABELS.get(str(row.get("reason", "")),
+			str(row.get("message", "不可炮击"))))], _pick_barrage_battery.bind(id), false, meta)
+	_hint.text = "本方炮兵 %d 门%s · 点一门列射程内目标" % [rows.size(),
+		"" if hidden == 0 else "（列表已截断，另有 %d 门请用筛选）" % hidden]
+
+
+## §10.1a：选定炮兵后列射程内可炮击的目标格（只读；判据是 `merged_barrage.gd::targets` 的 L1 预判）。
+func _pick_barrage_battery(unit_id: String) -> void:
+	_clear_rows()
+	_list_mode = "barrage-targets"
+	_barrage_ids = [unit_id]
+	_barrage_hex = ""
+	_barrage_source = ""
+	var listed := MergedBarrage.targets(_game, _view(_side), _side, _barrage_ids)
+	if not listed.ok:
+		_hint.text = "炮击（§10.0）：%s" % str(listed.get("errorMessage", "该炮兵此刻不可炮击"))
+		return
+	var value: Dictionary = listed.value if listed.value is Dictionary else {}
+	var rows: Array = value.get("targets", []) if value.get("targets") is Array else []
+	if rows.is_empty():
+		_hint.text = "%s 射程内没有可炮击的目标格（或本阶段已轰，或拿不到轰炸费用补给）。" % _short_id(unit_id)
+		return
+	var shown := 0
+	var hidden := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var hex := str(row.get("hex", ""))
+		var kind := str(row.get("kind", "combat-units"))
+		if not _matches("%s %s" % [hex, kind]):
+			continue
+		if shown >= ROW_LIMIT:
+			hidden += 1
+			continue
+		shown += 1
+		_row("%s · %s" % [hex, _barrage_target_text(row)], preview_barrage.bind(hex, kind), shown == 1,
+			{"op": "barrage-target", "hex": hex, "kind": kind})
+	_hint.text = "射程内可炮击目标 %d 个%s · 点格看预判" % [rows.size(),
+		"" if hidden == 0 else "（列表已截断，另有 %d 个请用筛选）" % hidden]
+
+
+func _barrage_target_text(row: Dictionary) -> String:
+	var kind := str(row.get("kind", "combat-units"))
+	var label := str(BARRAGE_KIND_LABELS.get(kind, kind))
+	if kind == "combat-units":
+		label += " %d 件" % int(row.get("defenders", 0))
+	return "%s · 轰炸 %s · 列 %d→%d · 费 %dT" % [label, _number_label(row.get("strength")),
+		int(row.get("initialColumn", 0)), int(row.get("column", 0)), int(row.get("cost", 0))]
+
+
+## §10.0/§10.1b：炮击预判（只读，不动盘面）。给两种开火方式与付款源行：
+## 「开火（步损交目标方选）」走 §10.0a 选损窗，「开火并当场扣步」不留 pending。
+func preview_barrage(hex: String, kind: String) -> void:
+	_clear_rows()
+	if _barrage_hex != hex or _barrage_kind != kind:
+		_barrage_source = ""
+	_barrage_hex = hex
+	_barrage_kind = kind
+	var planned := MergedBarrage.preview(_game, _view(_side), _side,
+		{"unitIds": _barrage_ids, "target": hex, "targetKind": kind})
+	if not planned.ok:
+		_hint.text = "%s 炮击预判：%s" % [hex, str(planned.get("errorMessage", "被拒绝"))]
+		return
+	var value: Dictionary = planned.value if planned.value is Dictionary else {}
+	var sources: Array = value.get("sources", []) if value.get("sources") is Array else []
+	if _barrage_source != "" and not _has_source(sources, _barrage_source):
+		_barrage_source = ""
+	var spotter := ""
+	if kind == "combat-units":
+		spotter = " · 正确观察员 ✓" if bool(value.get("hasSpotter", false)) else " · 无正确观察员"
+	_hint.text = "%s 炮击预判：%s · 轰炸值 %s · 列 %d→%d（偏移 %s）· 费 %dT · 补给来源 %d 处%s" % [hex,
+		str(BARRAGE_KIND_LABELS.get(kind, kind)), _number_label(value.get("strength")),
+		int(value.get("initialColumn", 0)), int(value.get("column", 0)),
+		_signed_label(int(value.get("shiftSum", 0))), int(value.get("cost", 0)), sources.size(), spotter]
+	_row("开火（步损交目标方选 §10.0a）", _fire_barrage.bind(true), true,
+		{"op": "barrage-fire", "defer": true, "target": hex, "kind": kind})
+	_row("开火并当场扣步（不留待办）", _fire_barrage.bind(false), false,
+		{"op": "barrage-fire", "defer": false, "target": hex, "kind": kind})
+	_row("炮击补给：首个可用来源（缺省）%s" % ("  ✓" if _barrage_source == "" else ""),
+		_pick_barrage_source.bind(""), _barrage_source == "", {"op": "barrage-source", "source": ""})
+	for raw: Variant in sources:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var id := str(row.get("id", ""))
+		_row("炮击补给：%s · 库存 %dT%s" % [str(row.get("hex", "")), int(row.get("tokens", 0)),
+			"  ✓" if _barrage_source == id else ""], _pick_barrage_source.bind(id),
+			_barrage_source == id, {"op": "barrage-source", "source": id, "hex": str(row.get("hex", ""))})
+
+
+## §10.1b 点选炮击付款来源（空串 = 首个可用来源，由 L1 `pay_work` 取 `sources[0]`）；只改下一次开火的付款口径。
+func _pick_barrage_source(source_id: String) -> void:
+	_barrage_source = source_id
+	if _barrage_hex != "":
+		preview_barrage(_barrage_hex, _barrage_kind)
+
+
+## §10.0/§10.0a 开火：整链在 `merged_barrage.gd::fire`（内含 L1 预判/掷骰/结算/扣款），
+## 面板只把 report 交回宿主；带步损时 bind 会接 §10.0a 选损窗。
+func _fire_barrage(defer: bool) -> void:
+	if _barrage_hex == "" or _barrage_ids.is_empty():
+		return
+	_clear_rows()
+	var hex := _barrage_hex
+	var action := {"unitIds": _barrage_ids.duplicate(), "target": hex, "targetKind": _barrage_kind,
+		"deferLosses": defer}
+	if _barrage_source != "":
+		action["source"] = _barrage_source
+	var fired := MergedBarrage.fire(_game, _view(_side), _side, action)
+	if not fired.ok:
+		_hint.text = "%s 炮击被拒：%s" % [hex, str(fired.get("errorMessage", "被拒绝"))]
+		return
+	var value: Dictionary = fired.value if fired.value is Dictionary else {}
+	var report: Dictionary = value.get("report", {}) if value.get("report") is Dictionary else {}
+	var dice: Array = report.get("dice", []) if report.get("dice") is Array else []
+	var text := "%s 炮击：%s（骰 %s）· 轰炸值 %s · 列 %d · 费 %dT · 来源 %s%s" % [hex,
+		str(report.get("code", "")), _dice_text(dice), _number_label(report.get("strength")),
+		int(report.get("column", 0)), int(report.get("cost", 0)),
+		_short_id(str(report.get("source", ""))), " · DG 全格混乱" if bool(report.get("dg", false)) else ""]
+	if bool(report.get("awaitingAllocation", false)):
+		text += " · 步损 %d 步待目标方分配" % int(report.get("lossRequired", 0))
+	elif int(report.get("stepLosses", 0)) > 0:
+		text += " · 步损 %d 步（当场扣）" % int(report.get("stepLosses", 0))
+	var destroyed: Array = report.get("destroyed", []) if report.get("destroyed") is Array else []
+	if not destroyed.is_empty():
+		text += " · 消灭 %d 件" % destroyed.size()
+	_hint.text = text
+	submitted.emit({"state": _game, "notice": text})
+
+
+## §10.0a 挂起的炮击步损结算（目标方分配窗）；无挂起返回空字典。
+func _barrage_loss_pending() -> Dictionary:
+	if _game.is_empty():
+		return {}
+	var pending: Variant = _game.get("pending", {})
+	if pending is Dictionary and str((pending as Dictionary).get("kind", "")) == "barrage-losses":
+		return pending
+	return {}
+
+
+## §10.0a 目标方选损窗：候选与所需步数由 `merged_barrage.gd::losses_preview` 给（L1 同口径），
+## 点「＋/－」在候选单位间摊步数，凑满 `required` 后「提交」走 `losses_resolve`（仅目标方可提交）。
+func _show_barrage_loss() -> void:
+	_clear_rows()
+	var pending := _barrage_loss_pending()
+	if pending.is_empty():
+		return
+	var owner := str(pending.get("side", ""))
+	var previewed := MergedBarrage.losses_preview(_game, _view(owner), owner)
+	if not previewed.ok:
+		_hint.text = "炮击选损（§10.0a）：%s" % str(previewed.get("errorMessage", "无法列损失候选"))
+		return
+	_barrage_loss_view = previewed.value if previewed.value is Dictionary else {}
+	var candidates: Array = _barrage_loss_view.get("candidates", []) \
+		if _barrage_loss_view.get("candidates") is Array else []
+	var required := int(_barrage_loss_view.get("required", 0))
+	var target := str(_barrage_loss_view.get("target", ""))
+	# 候选变了（盘面换了 / 单位已灭）就清掉不在名单里的分配。
+	var valid := {}
+	for raw: Variant in candidates:
+		if raw is Dictionary:
+			valid[str((raw as Dictionary).get("id", ""))] = true
+	for raw_id: Variant in _barrage_loss_alloc.keys():
+		if not valid.has(str(raw_id)):
+			_barrage_loss_alloc.erase(raw_id)
+	var total := _barrage_loss_total(candidates)
+	_row("提交炮击损失（已分 %d / 需 %d）" % [total, required], _submit_barrage_loss, total == required,
+		{"op": "barrage-loss-submit", "total": total, "required": required})
+	for raw: Variant in candidates:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var id := str(row.get("id", ""))
+		var avail := int(row.get("steps", 0))
+		var alloc := int(_barrage_loss_alloc.get(id, 0))
+		var label := "%s · %s" % [_short_id(id), str(row.get("ref", ""))]
+		_row("＋ 分摊 %s（已分 %d / 可用 %d）" % [label, alloc, avail],
+			_bump_barrage_loss.bind(id, 1), false, {"op": "barrage-loss-add", "unitId": id, "steps": alloc})
+		_row("－ 分摊 %s（已分 %d）" % [label, alloc],
+			_bump_barrage_loss.bind(id, -1), false, {"op": "barrage-loss-sub", "unitId": id, "steps": alloc})
+	_hint.text = "炮击选损（§10.0a）：%s 结果 %s%s · 需 %d 步 · 由%s分配（已分 %d）%s" % [target,
+		str(_barrage_loss_view.get("code", "")), " · DG" if bool(_barrage_loss_view.get("dg", false)) else "",
+		required, str(SIDE_SHORT.get(owner, owner)), total,
+		" · 点提交落盘" if total == required else (" · 超出所需步数，请先减回去" if total > required else " · 凑满所需步数再提交")]
+
+
+func _barrage_loss_total(candidates: Array) -> int:
+	var total := 0
+	for raw: Variant in candidates:
+		if raw is Dictionary:
+			total += int(_barrage_loss_alloc.get(str((raw as Dictionary).get("id", "")), 0))
+	return total
+
+
+func _bump_barrage_loss(unit_id: String, delta: int) -> void:
+	var avail := 0
+	var candidates: Array = _barrage_loss_view.get("candidates", []) \
+		if _barrage_loss_view.get("candidates") is Array else []
+	for raw: Variant in candidates:
+		if raw is Dictionary and str((raw as Dictionary).get("id", "")) == unit_id:
+			avail = int((raw as Dictionary).get("steps", 0))
+			break
+	var next := clampi(int(_barrage_loss_alloc.get(unit_id, 0)) + delta, 0, avail)
+	if next <= 0:
+		_barrage_loss_alloc.erase(unit_id)
+	else:
+		_barrage_loss_alloc[unit_id] = next
+	_show_barrage_loss()
+
+
+func _submit_barrage_loss() -> void:
+	var pending := _barrage_loss_pending()
+	if pending.is_empty():
+		return
+	var owner := str(pending.get("side", ""))
+	var target := str(_barrage_loss_view.get("target", pending.get("target", "")))
+	var candidates: Array = _barrage_loss_view.get("candidates", []) \
+		if _barrage_loss_view.get("candidates") is Array else []
+	var allocations: Array = []
+	for raw: Variant in candidates:
+		if not raw is Dictionary:
+			continue
+		var id := str((raw as Dictionary).get("id", ""))
+		var steps := int(_barrage_loss_alloc.get(id, 0))
+		if steps > 0:
+			allocations.append({"unitId": id, "steps": steps})
+	_clear_rows()
+	var resolved := MergedBarrage.losses_resolve(_game, _view(owner), owner, allocations)
+	if not resolved.ok:
+		_hint.text = "炮击选损（§10.0a）：%s" % str(resolved.get("errorMessage", "被拒绝"))
+		return
+	var value: Dictionary = resolved.value if resolved.value is Dictionary else {}
+	var report: Dictionary = value.get("report", {}) if value.get("report") is Dictionary else {}
+	var destroyed: Array = report.get("destroyed", []) if report.get("destroyed") is Array else []
+	_barrage_loss_alloc = {}
+	var text := "炮击损失分配（%s）：%s 扣 %d 步%s" % [target, str(SIDE_SHORT.get(owner, owner)),
+		int(report.get("stepLosses", 0)), "" if destroyed.is_empty() else " · 消灭 %d 件" % destroyed.size()]
+	_hint.text = text
+	submitted.emit({"state": _game, "notice": text})
+
+
+func _signed_label(n: int) -> String:
+	return str(n) if n <= 0 else "+%d" % n
+
+
+func _dice_text(dice: Array) -> String:
+	var out := PackedStringArray()
+	for raw: Variant in dice:
+		out.append(str(raw))
+	return "、".join(out) if not out.is_empty() else "—"
 
 
 func _path_text(path: Array) -> String:

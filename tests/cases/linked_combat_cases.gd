@@ -17,6 +17,8 @@ const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Support := preload("res://scripts/rules/series/actions/action_support.gd")
 const Save := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
+const MergedBarrage := preload("res://works/linked-campaigns/runtime/merged_barrage.gd")
+const MergedMovement := preload("res://works/linked-campaigns/runtime/merged_movement.gd")
 
 const MAP_ID := "tfb-ttw"
 const OPENING_ID := "september"
@@ -43,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_losses(expect, game)
 	_check_resolve(expect, game)
 	_check_dialogs(expect, game)
+	_check_barrage(expect, game)
 	_check_save(expect, game)
 
 
@@ -251,6 +254,152 @@ static func _check_dialogs(expect: Callable, game: Dictionary) -> void:
 	_drain(game, side)
 	expect.call(saw_retreat, "真实战斗里摊得出 §9.11 撤退待办")
 	expect.call(saw_advance, "真实战斗里摊得出 §9.13a 战后推进待办")
+
+
+## #246 炮击交互地基（§10.0 炮兵清单 / §10.1a 目标格 / §10.0a 目标方选损窗）：
+## 只锁「合并层只读入口与 L1 预览/开火、选损对得上真实接线」，炮击判据本身在 L1 与 linked_campaign_cases。
+static func _check_barrage(expect: Callable, game: Dictionary) -> void:
+	var side := "soviet"
+	Campaign._set_cursor(game, side, Phase.COMBAT)
+	_drain(game, side)
+	game["pending"] = {}
+	var view := MergedMovement.state_view(game, side)
+	# ① §10.0 炮兵清单：只列本方在盘、印面有轰炸值的炮兵；每行带能否开火与原因。
+	var listed := MergedBarrage.batteries(game, view, side)
+	expect.call(listed.ok, "炮击清单：可算（%s）" % str(listed.get("errorMessage", "")))
+	if not listed.ok:
+		return
+	var rows: Array = listed.value.get("batteries", []) if listed.value.get("batteries") is Array else []
+	expect.call(rows.size() > 20, "炮击清单：本方带轰炸值的炮兵全员在列（%d 门）" % rows.size())
+	var shape_ok := true
+	var screen_ok := true
+	var ready_count := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			shape_ok = false
+			continue
+		var row: Dictionary = raw
+		for key: String in ["id", "hex", "barrage", "range", "ready", "reason"]:
+			if not row.has(key):
+				shape_ok = false
+		if str(row.get("hex", "")) == "" or float(row.get("barrage", 0.0)) <= 0.0:
+			screen_ok = false
+		if bool(row.get("ready", false)):
+			ready_count += 1
+	expect.call(shape_ok and screen_ok, "炮击清单：每行带 id/hex/barrage/range/ready/reason，只列在盘且轰炸值 > 0 的本方炮兵")
+	expect.call(ready_count > 0, "炮击清单：有可炮击的炮兵（%d 门）" % ready_count)
+	var wrong_side := MergedBarrage.batteries(game, view, "axis")
+	expect.call(not wrong_side.ok and str(wrong_side.get("errorCode", "")) == "link:action-actor",
+		"炮击清单：非本阶段行动方被拒（%s）" % str(wrong_side.get("errorCode", "ok")))
+	var no_gun := MergedBarrage.targets(game, view, side, [])
+	expect.call(not no_gun.ok and str(no_gun.get("errorCode", "")) == "link:barrage-battery",
+		"炮击目标：未选炮兵被拒（%s）" % str(no_gun.get("errorCode", "ok")))
+	var junk := MergedBarrage.targets(game, view, side, ["no-such-gun"])
+	expect.call(not junk.ok and str(junk.get("errorCode", "")) == "link:barrage-battery",
+		"炮击目标：未知炮兵被拒（%s）" % str(junk.get("errorCode", "ok")))
+	# ② §10.1a 目标格：逐门试到第一门有真目标的（每门一次预筛，最多试 15 门免得整跑变慢）。
+	var picked := {}
+	var targets: Array = []
+	var tried := 0
+	for raw: Variant in rows:
+		if not raw is Dictionary or not bool((raw as Dictionary).get("ready", false)):
+			continue
+		if tried >= 15:
+			break
+		tried += 1
+		var bay := MergedBarrage.targets(game, view, side, [str((raw as Dictionary).get("id", ""))])
+		if bay.ok and bay.value.get("targets") is Array and not (bay.value.get("targets") as Array).is_empty():
+			picked = raw
+			targets = bay.value.get("targets")
+			break
+	expect.call(not picked.is_empty() and not targets.is_empty(),
+		"炮击目标：试 %d 门可炮击炮兵后找到射程内、拿得到轰炸费用补给的目标格" % tried)
+	if picked.is_empty():
+		return
+	var gun := str(picked.get("id", ""))
+	var t0: Dictionary = targets[0] if targets[0] is Dictionary else {}
+	var tshape := true
+	for key: String in ["hex", "kind", "strength", "initialColumn", "column", "cost", "sources"]:
+		if not t0.has(key):
+			tshape = false
+	expect.call(tshape and int(t0.get("sources", 0)) >= 1 and float(t0.get("strength", 0.0)) >= 1.0
+		and int(t0.get("cost", 0)) > 0,
+		"炮击目标：行带 hex/kind/strength/列/费/来源，来源 ≥1、轰炸值 ≥1、费用 > 0（%s）" % str(t0.get("hex", "")))
+	var hex := str(t0.get("hex", ""))
+	var kind := str(t0.get("kind", "combat-units"))
+	# ③ 预判与目标行一致 → 开火按点名来源扣款 → 清单/目标入口立刻反映本阶段已行动。
+	var previewed := MergedBarrage.preview(game, view, side, {"unitIds": [gun], "target": hex, "targetKind": kind})
+	expect.call(previewed.ok and previewed.value is Dictionary
+		and int((previewed.value as Dictionary).get("cost", -1)) == int(t0.get("cost", 0))
+		and int((previewed.value as Dictionary).get("column", -1)) == int(t0.get("column", 0)),
+		"炮击预判：费用/终列与目标行一致（%s）" % str(previewed.get("errorMessage", "ok")))
+	if not previewed.ok:
+		return
+	var sources: Array = (previewed.value as Dictionary).get("sources", []) \
+		if (previewed.value as Dictionary).get("sources") is Array else []
+	var src_id := str((sources[0] as Dictionary).get("id", "")) if not sources.is_empty() else ""
+	var cost := int((previewed.value as Dictionary).get("cost", 0))
+	var before := -1
+	if (game.get("dumps", {}) as Dictionary).has(src_id):
+		before = int(((game.get("dumps", {}) as Dictionary)[src_id] as Dictionary).get("tokens", -1))
+	elif (game.get("units", {}) as Dictionary).has(src_id):
+		before = int(((game.get("units", {}) as Dictionary)[src_id] as Dictionary).get("cargo", -1))
+	var fired := MergedBarrage.fire(game, view, side,
+		{"unitIds": [gun], "target": hex, "targetKind": kind, "source": src_id})
+	expect.call(fired.ok, "炮击开火：按目标行可开火（%s）" % str(fired.get("errorMessage", "ok")))
+	if not fired.ok:
+		return
+	var report: Dictionary = fired.value.get("report", {}) if fired.value.get("report") is Dictionary else {}
+	var after := -1
+	if (game.get("dumps", {}) as Dictionary).has(src_id):
+		after = int(((game.get("dumps", {}) as Dictionary)[src_id] as Dictionary).get("tokens", -1))
+	elif (game.get("units", {}) as Dictionary).has(src_id):
+		after = int(((game.get("units", {}) as Dictionary)[src_id] as Dictionary).get("cargo", -1))
+	expect.call(src_id != "" and before > 0 and after == before - cost
+		and str(report.get("source", "")) == src_id and int(report.get("cost", -1)) == cost,
+		"炮击开火：费用从点名来源扣除（%s %d→%d，费 %d）" % [src_id, before, after, cost])
+	var again := MergedBarrage.targets(game, view, side, [gun])
+	expect.call(not again.ok and str(again.get("errorCode", "")) == "link:barrage-spent",
+		"炮击目标：已行动的炮兵再列目标被拒（%s）" % str(again.get("errorCode", "ok")))
+	var listed_after := MergedBarrage.batteries(game, view, side)
+	var spent_flag := false
+	if listed_after.ok and listed_after.value.get("batteries") is Array:
+		for raw: Variant in listed_after.value.get("batteries"):
+			if raw is Dictionary and str((raw as Dictionary).get("id", "")) == gun:
+				spent_flag = str((raw as Dictionary).get("reason", "")) == "link:barrage-spent" \
+					and not bool((raw as Dictionary).get("ready", true))
+	expect.call(spent_flag, "炮击清单：开火后该门标成「本阶段已行动」且 ready=false")
+	# ④ §10.0a 目标方选损窗：注入同形挂起，走 losses_preview / losses_resolve（仅目标方可提交）。
+	var enemy_id := ""
+	var enemy_hex := ""
+	for raw_id: Variant in (game.get("units", {}) as Dictionary).keys():
+		var u: Variant = (game.get("units") as Dictionary)[raw_id]
+		if u is Dictionary and str((u as Dictionary).get("side", "")) == "axis" \
+				and bool((u as Dictionary).get("combat", false)) and str((u as Dictionary).get("hex", "")) != "":
+			enemy_id = str(raw_id)
+			enemy_hex = str((u as Dictionary).get("hex", ""))
+			break
+	expect.call(enemy_id != "", "炮击选损：盘上有可承损的德方战斗单位（%s @ %s）" % [enemy_id, enemy_hex])
+	if enemy_id == "":
+		return
+	game["pending"] = {"kind": "barrage-losses", "side": "axis", "target": enemy_hex, "enemy": "axis",
+		"required": 1, "code": "1*", "dg": false}
+	var lp := MergedBarrage.losses_preview(game, MergedMovement.state_view(game, "axis"), "axis")
+	expect.call(lp.ok and lp.value is Dictionary and int((lp.value as Dictionary).get("required", 0)) == 1
+		and ((lp.value as Dictionary).get("candidates", []) as Array).size() >= 1,
+		"炮击选损：挂起后预览给出所需步数 1 与承损候选（%s）" % str(lp.get("errorMessage", "ok")))
+	var wrong_res := MergedBarrage.losses_resolve(game, MergedMovement.state_view(game, "soviet"), "soviet",
+		[{"unitId": enemy_id, "steps": 1}])
+	expect.call(not wrong_res.ok, "炮击选损：非目标方提交被拒（%s）" % str(wrong_res.get("errorCode", "ok")))
+	var blocked := MergedBarrage.batteries(game, MergedMovement.state_view(game, side), side)
+	expect.call(not blocked.ok and str(blocked.get("errorCode", "")) == "link:barrage-pending",
+		"炮击清单：挂起结算期间不得再列炮击（%s）" % str(blocked.get("errorCode", "ok")))
+	var cand: Dictionary = (lp.value.get("candidates", []) as Array)[0] if lp.ok else {}
+	var resolved := MergedBarrage.losses_resolve(game, MergedMovement.state_view(game, "axis"), "axis",
+		[{"unitId": str(cand.get("id", enemy_id)), "steps": 1}])
+	expect.call(resolved.ok and (game.get("pending", {}) as Dictionary).is_empty(),
+		"炮击选损：目标方提交后 pending 清空（%s）" % str(resolved.get("errorMessage", "ok")))
+	game["pending"] = {}
 
 
 ## 视图入口那条只读链：可打目标格列表 → 点格预判 → 已攻格从列表消失（§9.1）。

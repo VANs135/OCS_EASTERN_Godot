@@ -49,6 +49,7 @@ const COMBAT_UNITS := "combat-units"
 # 运输破坏是 §14.8 的**空中任务**（炮兵不得执行），按拒绝码挡住。
 const AIR_MISSION_TARGETS := ["trainbusting"]
 const TARGET_PORT := "port"
+const TARGET_AIRBASE := "airbase"
 ## §10.0c 结果解释：港口承受 1/2 点伤害，最多累计 4 点。
 const PORT_MAX_DAMAGE := 4
 ## §14.1b：每架飞机 2 步（翻面 = 1 步），第二次损失入死堆。
@@ -472,19 +473,27 @@ static func losses_resolve(game: Dictionary, view: Dictionary, side: String,
 	return Result.success({"target": target, "report": report})
 
 
-static func _check(game: Dictionary, side: String, action: Dictionary) -> Dictionary:
+## 炮击窗口检查（阶段 / 行动方 / 挂起结算），`_check` 与只读清单入口共用同一口径。
+static func _window_check(game: Dictionary, side: String) -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:campaign-over", "对局已结束")
 	var actor := MergedCampaign.phase_actor(game)
 	if actor == "" or actor != side:
 		return Result.failure("link:action-actor", "当前阶段须由 %s 行动" % (actor if actor != "" else "行动方"))
-	# 有未完成结算就先拦住：合并层还没有 `barrage-losses` 的分配窗动作，放行会把对局锁死。
+	# 有未完成结算（如 `barrage-losses`，由 §10.0a 选损窗 `losses_resolve` 清掉）就先拦住，先清待办再开火。
 	var waiting: Variant = game.get("pending", {})
 	if waiting is Dictionary and not (waiting as Dictionary).is_empty():
 		return Result.failure("link:barrage-pending", "先完成当前结算（%s）" % str((waiting as Dictionary).get("kind", "")))
 	var cursor: Dictionary = game.get("cursor", {}) if game.get("cursor") is Dictionary else {}
 	if not (str(cursor.get("phase", "")) in [Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION]):
 		return Result.failure("link:barrage-window", "炮击只在反应/战斗/进击阶段")
+	return Result.success({})
+
+
+static func _check(game: Dictionary, side: String, action: Dictionary) -> Dictionary:
+	var window := _window_check(game, side)
+	if not window.ok:
+		return window
 	if int(action.get("shells", 0)) > 0:
 		# §1.7/§21.10 补给缓存在合并层没有台账，宁可回绝也不静默按 0 抵扣。
 		return Result.failure("link:barrage-supply", "补给缓存（§1.7/§21.10）台账未接线")
@@ -660,3 +669,173 @@ static func barraged_hexes(game: Dictionary) -> Array:
 		if parts.size() == 4:
 			out.append(parts[3])
 	return out
+
+
+## §10.0/§10.1a 炮兵可选清单（只读，视图入口用）：本方在盘、印面有轰炸值（`barrage > 0`）的炮兵逐门列出，
+## 按「本阶段已行动 / 当前模式不可炮击 / 没有射程」标出不能开火的原因，`ready=true` 的可直接选来炮击。
+## 每行 `{id, hex, ref, name, barrage, range, ready, reason, message}`。窗口判定与 `preview`/`fire` 同口径。
+static func batteries(game: Dictionary, view: Dictionary, side: String) -> Dictionary:
+	var window := _window_check(game, side)
+	if not window.ok:
+		return window
+	var ctx := context(game, view, side)
+	return Result.success({"side": side, "batteries": _battery_rows(ctx, side)})
+
+
+## 炮兵清单本体：判据取自 `context` 的 `unitStats`（与 L1 `_battery_plan` 同一份 `barrage`/`range`/`canBarrage`），
+## 台帐 `spent` 与 L1 同键；非炮兵（无轰炸值）不进清单。
+static func _battery_rows(ctx: Dictionary, side: String) -> Array:
+	var state: Dictionary = ctx.get("state", {}) if ctx.get("state") is Dictionary else {}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	var spent: Dictionary = state.get("spent", {}) if state.get("spent") is Dictionary else {}
+	var stats_cb: Variant = ctx.get("unitStats", null)
+	var out: Array = []
+	for raw_id: Variant in units.keys():
+		var raw_unit: Variant = units[raw_id]
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var id := str(raw_id)
+		if str(unit.get("side", "")) != side or not bool(unit.get("combat", false)) \
+				or str(unit.get("hex", "")) == "":
+			continue
+		var stats: Dictionary = {}
+		if stats_cb is Callable and (stats_cb as Callable).is_valid():
+			var got: Variant = (stats_cb as Callable).call(unit)
+			if got is Dictionary:
+				stats = got
+		var printed := float(stats.get("barrage", 0.0))
+		if printed <= 0.0:
+			continue
+		var reach := int(stats.get("range", 0))
+		var reason := ""
+		var message := ""
+		if spent.has(id):
+			reason = "link:barrage-spent"
+			message = "本阶段已行动"
+		elif not bool(stats.get("canBarrage", true)):
+			reason = "link:barrage-battery"
+			message = "当前模式不可炮击"
+		elif reach < 1:
+			reason = "link:barrage-range"
+			message = "没有射程"
+		out.append({"id": id, "hex": str(unit.get("hex", "")), "ref": str(unit.get("ref", "")),
+			"name": str(unit.get("name", "")), "barrage": printed, "range": reach,
+			"ready": reason == "", "reason": reason, "message": message})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if str(a.get("hex", "")) != str(b.get("hex", "")):
+			return str(a.get("hex", "")) < str(b.get("hex", ""))
+		return str(a.get("id", "")) < str(b.get("id", "")))
+	return out
+
+
+## §10.0/§10.0c/§10.1a 炮击目标格（只读）：给定本方炮兵，列出射程内且 `Barrage.preview` 判过可打的敌方格——
+## 战斗单位格（combat-units）、敌方空军基地（airbase）、敌方/争夺中港口（port）。每行
+## `{hex, kind, defenders?, strength, initialColumn, column, cost, sources, hasSpotter, facility}`；
+## 判据全在 L1 `preview`，本函数只做射程预筛与去重（已轰格由 L1 `barrage-hex` 回绝，不进清单；
+## 费用 > 0 却拿不到付款来源的也不进——开火必被 `barrage-supply` 拒）。
+static func targets(game: Dictionary, view: Dictionary, side: String, ids: Array) -> Dictionary:
+	var window := _window_check(game, side)
+	if not window.ok:
+		return window
+	if ids.is_empty():
+		return Result.failure("link:barrage-battery", "请选择本方炮兵")
+	var ctx := context(game, view, side)
+	var state: Dictionary = ctx.get("state", {}) if ctx.get("state") is Dictionary else {}
+	var rows := _battery_rows(ctx, side)
+	var ready := {}
+	for raw: Variant in rows:
+		if raw is Dictionary and bool((raw as Dictionary).get("ready", false)):
+			ready[str((raw as Dictionary).get("id", ""))] = raw
+	# 先验参战炮兵：不可开火的按清单同一原因拒绝（不静默给空表）。
+	var reach_by_hex := {}
+	for raw_id: Variant in ids:
+		var id := str(raw_id)
+		if not ready.has(id):
+			for raw: Variant in rows:
+				if raw is Dictionary and str((raw as Dictionary).get("id", "")) == id:
+					return Result.failure(str((raw as Dictionary).get("reason", "link:barrage-battery")),
+						str((raw as Dictionary).get("message", "该炮兵此刻不可炮击")))
+			return Result.failure("link:barrage-battery", "只能选择本方在盘的炮兵：%s" % id)
+		var row: Dictionary = ready[id]
+		var at_hex := str(row.get("hex", ""))
+		var range_value := int(row.get("range", 0))
+		if not reach_by_hex.has(at_hex) or int(reach_by_hex[at_hex]) < range_value:
+			reach_by_hex[at_hex] = range_value
+	var in_reach := func(hex: String) -> bool:
+		for raw_hex: Variant in reach_by_hex.keys():
+			var distance := HexGrid.distance(str(raw_hex), hex)
+			if distance >= 0 and distance <= int(reach_by_hex[raw_hex]):
+				return true
+		return false
+	var candidates: Array = []
+	var seen := {}
+	var enemy_at := {}
+	var units: Dictionary = state.get("units", {}) if state.get("units") is Dictionary else {}
+	for raw_id: Variant in units.keys():
+		var raw_unit: Variant = units[raw_id]
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		if str(unit.get("side", "")) == side or not bool(unit.get("combat", false)):
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "" or not in_reach.call(hex):
+			continue
+		enemy_at[hex] = int(enemy_at.get(hex, 0)) + 1
+		if not seen.has("combat-units|" + hex):
+			seen["combat-units|" + hex] = true
+			candidates.append({"hex": hex, "kind": COMBAT_UNITS})
+	var bases: Array = state.get("airBases", []) if state.get("airBases") is Array else []
+	for raw_base: Variant in bases:
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		var hex := str(base.get("hex", ""))
+		if str(base.get("side", "")) == side or int(base.get("level", 0)) <= 0:
+			continue
+		if hex == "" or not in_reach.call(hex) or seen.has("airbase|" + hex):
+			continue
+		seen["airbase|" + hex] = true
+		candidates.append({"hex": hex, "kind": TARGET_AIRBASE})
+	for raw_port: Variant in MergedPorts.ports_of(game):
+		if not raw_port is Dictionary:
+			continue
+		var port: Dictionary = raw_port
+		var hex := str(port.get("hex", ""))
+		if hex == "" or str(port.get("control", "")) == side or not bool(port.get("bombardable", false)):
+			continue
+		if not in_reach.call(hex) or seen.has("port|" + hex):
+			continue
+		seen["port|" + hex] = true
+		candidates.append({"hex": hex, "kind": TARGET_PORT})
+	var out: Array = []
+	for raw_cand: Variant in candidates:
+		var cand: Dictionary = raw_cand
+		var hex := str(cand.get("hex", ""))
+		var kind := str(cand.get("kind", COMBAT_UNITS))
+		var planned: Dictionary = Barrage.preview(ctx, ids, hex, {"targetKind": kind})
+		if not planned.ok:
+			continue
+		var value: Dictionary = planned.value if planned.value is Dictionary else {}
+		var source_rows: Array = value.get("sources", []) if value.get("sources") is Array else []
+		# 费用 > 0 却没有可用付款来源时开火必被 `barrage-supply` 拒，不算可炮击目标（费用 0 不需要来源）。
+		if int(value.get("cost", 0)) > 0 and source_rows.is_empty():
+			continue
+		var row := {"hex": hex, "kind": kind,
+			"strength": float(value.get("strength", 0.0)),
+			"initialColumn": int(value.get("initialColumn", 0)),
+			"column": int(value.get("column", 0)),
+			"shiftSum": int(value.get("shiftSum", 0)),
+			"cost": int(value.get("cost", 0)),
+			"sources": source_rows.size(),
+			"hasSpotter": bool(value.get("hasSpotter", false)),
+			"facility": bool(value.get("facility", false))}
+		if kind == COMBAT_UNITS:
+			row["defenders"] = int(enemy_at.get(hex, 0))
+		out.append(row)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if str(a.get("hex", "")) != str(b.get("hex", "")):
+			return str(a.get("hex", "")) < str(b.get("hex", ""))
+		return str(a.get("kind", "")) < str(b.get("kind", "")))
+	return Result.success({"side": side, "targets": out})
