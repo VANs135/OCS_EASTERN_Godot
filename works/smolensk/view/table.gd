@@ -81,6 +81,8 @@ var _setup_unit := ""
 var _setup_multi := false
 var _setup_extra: Array = []
 var _march: Array = []
+var _hover_plan := {}
+var _highlight_formation := ""
 var _roll_panel: PanelContainer
 var _context_panel: PanelContainer
 var _context_hex := ""
@@ -178,6 +180,7 @@ func _ready() -> void:
 	_map.hex_double_clicked.connect(_double_click_hex)
 	_map.inspect_requested.connect(_context_requested)
 	_map.hovered.connect(_hover_hex)
+	_map.counters_selected.connect(_select_hexes)
 	for arg: String in OS.get_cmdline_user_args():
 		if arg == "--smolensk-open-board":
 			_briefing = false
@@ -187,6 +190,11 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _game == null:
+		return
+	if event is InputEventKey and _counter_shortcut(event):
+		get_viewport().set_input_as_handled()
+		return
 	var command := Hotkeys.command_for(event)
 	if command == "":
 		return
@@ -214,11 +222,120 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func _can_select_counters() -> bool:
+	return not _briefing and _game.state.outcome == "" and _game.state.pending.is_empty() \
+		and _moving().is_empty() and _action in ["", "unit"] and (_game.is_setup_open() \
+		or _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION])
+
+
+func _counter_shortcut(key: InputEventKey) -> bool:
+	if not key.pressed or key.echo or key.meta_pressed or key.shift_pressed or _hud.menu_open() \
+			or _context_panel != null or _briefing or _action not in ["", "unit"] \
+			or not _game.state.pending.is_empty() or _game.state.outcome != "":
+		return false
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return false
+	if key.alt_pressed and not key.ctrl_pressed and key.keycode == KEY_A:
+		_toggle_formation()
+		return true
+	if not key.ctrl_pressed or key.alt_pressed or not _can_select_counters():
+		return false
+	if key.keycode == KEY_F:
+		_flip_selected()
+		return true
+	if key.keycode == KEY_U and not _game.is_setup_open():
+		_supply_selected()
+		return true
+	return false
+
+
+func _toggle_formation() -> void:
+	var id := _setup_unit if _game.is_setup_open() else _unit_id
+	var unit: Dictionary = _game.state.units.get(id, {})
+	var group := str(unit.get("formation", "")) if unit.get("side") == _game.actor() else ""
+	_highlight_formation = "" if _highlight_formation == group else group
+	_notice = "编队高亮 · " + group if _highlight_formation != "" else ""
+	if group == "":
+		_notice = "请先选择有编队的本方算子"
+	_render()
+
+
+func _clear_selection() -> void:
+	_march.clear()
+	_setup_extra.clear()
+	_setup_unit = ""
+	_unit_id = ""
+	_inspect_id = ""
+	_selected_hex = ""
+	_highlight_formation = ""
+	_target = ""
+	_notice = ""
+	_show("")
+
+
+func _select_hexes(hexes: Array, append: bool, toggle: bool) -> void:
+	if not _can_select_counters() or _hud.menu_open():
+		return
+	_close_context()
+	var setup: bool = _game.is_setup_open()
+	var ids := _setup_ids() if setup else _march_ids()
+	if not (append or toggle) or (not setup and _game.state.units.get(_unit_id, {}).get("kind") == "aircraft"):
+		ids = []
+	var area := {}
+	for hex: String in hexes:
+		if _game.board.area.has(hex):
+			area[hex] = true
+	var candidates: Array = _setup_units(_game.actor(), _setup_tab) if setup else _game.state.units.values()
+	for unit: Dictionary in candidates:
+		if unit.side != _game.actor() or not area.has(unit.hex) or (not setup and unit.kind == "aircraft"):
+			continue
+		if not ids.has(unit.id):
+			ids.append(unit.id)
+		elif toggle:
+			ids.erase(unit.id)
+	if ids.is_empty():
+		_clear_selection()
+		return
+	_notice = ""
+	_target = ""
+	if setup:
+		_setup_unit = ids[0]
+		_setup_extra = ids.slice(1)
+		_setup_box_only = false
+		_selected_hex = SetupPlacement.piece(_game, _setup_unit).hex
+		_render()
+		return
+	_unit_id = ids[0]
+	_inspect_id = _unit_id
+	_selected_hex = _game.state.units[_unit_id].hex
+	_march = ids if ids.size() > 1 else []
+	_show("unit")
+
+
+func _flip_selected() -> void:
+	if not _can_select_counters():
+		return
+	var setup: bool = _game.is_setup_open()
+	var ids := _setup_ids() if setup else _march_ids()
+	var targets := ids.filter(func(id: String): return _game.state.units.get(id, {}).get("combat", false))
+	if targets.is_empty():
+		_notice = "请选择可翻面的战斗单位"
+	else:
+		var result := _dispatch({"type": "setup-flip" if setup else "flip", "unitIds": targets})
+		_notice = "已翻面 %d 枚战斗单位" % targets.size() if result.ok else result.errorMessage
+	_render()
+
+
 func _handle_cancel() -> void:
 	if _hud.menu_open():
 		_hud.close_menu()
 	elif _context_panel != null:
 		_close_context()
+	elif _map.cancel_box():
+		return
+	elif _can_select_counters():
+		_clear_selection()
 	elif not _briefing:
 		if _action != "" and _action not in INSPECT_ACTIONS:
 			_dismiss()
@@ -271,6 +388,7 @@ func _command(action: String) -> void:
 				_clear_rolls()
 				_setup_unit = ""
 				_march.clear()
+				_highlight_formation = ""
 				_setup_extra.clear()
 				_setup_box_only = false
 				_refit_ids = []
@@ -442,6 +560,10 @@ func _pick_hex(hex: String) -> void:
 		return
 	if _action == "combat":
 		return
+	if _cross_hex_selection():
+		_notice = "跨格选择可批量翻面或供油。一起移动须同格，Esc 取消选择。"
+		_render()
+		return
 	if _unit_id != "" and _game.state.phase == Phase.COMBAT and not _battle_ids(hex, _unit_id).is_empty():
 		_begin_battle(hex, _unit_id)
 		return
@@ -475,6 +597,13 @@ func _march_ids() -> Array:
 	return _march.duplicate() if _march.has(_unit_id) else [_unit_id]
 
 
+func _cross_hex_selection() -> bool:
+	if _march.size() < 2:
+		return false
+	var origin: String = _game.state.units.get(_march[0], {}).get("hex", "")
+	return _march.any(func(id: String): return _game.state.units.get(id, {}).get("hex") != origin)
+
+
 func _begin_march(id: String) -> void:
 	_close_context()
 	_unit_id = id
@@ -485,7 +614,7 @@ func _begin_march(id: String) -> void:
 	_show("unit")
 
 
-## 底栏、单位详情两处都能按住 Shift 加选同格算子。
+## 选中未供油单位也可以批量操作，行军资格仍由 StackMovement 单独裁决。
 func _extend_march(id: String) -> bool:
 	if not _march.is_empty():
 		_toggle_march(id)
@@ -498,7 +627,7 @@ func _extend_march(id: String) -> bool:
 	var unit: Dictionary = _game.state.units.get(id, {})
 	if unit.get("side") != _game.actor() or unit.get("kind") == "aircraft":
 		return false
-	if _unit_id == "" or _unit_id == id or not _game.state.units.has(_unit_id):
+	if _unit_id == "" or _unit_id == id or _game.state.units.get(_unit_id, {}).get("kind", "aircraft") == "aircraft":
 		_begin_march(id)
 		return true
 	_march = [_unit_id]
@@ -510,20 +639,17 @@ func _extend_march(id: String) -> bool:
 func _toggle_march(id: String) -> void:
 	if _march.has(id):
 		if _march.size() == 1:
-			_march.clear()
+			_clear_selection()
+			return
 		else:
 			_march.erase(id)
 			_unit_id = _march[0]
 			_inspect_id = _unit_id
+			_selected_hex = _game.state.units[_unit_id].hex
 	else:
 		var unit: Dictionary = _game.state.units.get(id, {})
-		if unit.is_empty() or unit.hex != _game.state.units[_unit_id].hex:
-			_notice = "请选择同格算子"
-			_render()
-			return
-		var plan := StackMovement.plan(_game, _march + [id])
-		if not plan.ok or plan.value.paths.is_empty():
-			_notice = "没有共同可达格" if plan.ok else plan.errorMessage
+		if unit.get("side") != _game.actor() or unit.kind == "aircraft":
+			_notice = "请选择本方地面算子"
 			_render()
 			return
 		_march.append(id)
@@ -552,27 +678,39 @@ func _move_to(hex: String) -> void:
 func _march_panel(stack: Array) -> void:
 	var moving := not _moving().is_empty()
 	var ids := _march_ids()
-	_heading("移动中" if moving else "同堆移动", "6.1 · %d 枚" % ids.size())
+	var cross_hex := _cross_hex_selection()
+	var title := "跨格多选" if cross_hex else "同堆移动"
+	_heading("移动中" if moving else title, "6.1 · %d 枚" % ids.size())
 	_plot_reach()
 	if not moving:
-		_row("点选同格算子加选或取消，再点击高亮格一起移动。")
+		if cross_hex:
+			_row("跨格选择仅供批量操作，点算子可移出。")
+			stack = ids.map(func(id: String): return _game.state.units[id])
+		elif _map.reach.is_empty():
+			_row("暂无共同可达格，请检查供油、行动状态或调整选择。", Style32.ALERT)
+		else:
+			_row("点选算子增减选择，悬停预览路线，点击高亮格一起移动。")
 		var grid := _grid()
 		for u: Dictionary in stack:
 			if u.side == _game.actor() and u.kind != "aircraft":
 				_tile(grid, u, ids.has(u.id), _toggle_march.bind(u.id))
+		var combat := ids.filter(func(id: String): return _game.state.units[id].get("combat", false))
+		if not combat.is_empty():
+			_hud.content.add_child(Style32.button("翻面 %d 枚 · Ctrl+F" % combat.size(), _flip_selected))
+		var need := _fuel_targets()
+		if not need.is_empty():
+			_hud.content.add_child(Style32.button("逐枚供油 %d 枚 · Ctrl+U" % need.size(), _supply_selected))
+		if _game.state.units[_unit_id].get("formation", "") != "":
+			_hud.content.add_child(Style32.button("编队高亮 · Alt+A", _toggle_formation))
 	for id: String in ids:
 		var u: Dictionary = _game.state.units[id]
-		_kv(u.name, "剩 %s MP" % _num(StackMovement.remaining(_game, u)))
-	_target_buttons(_unit_id)
+		_kv(u.name, "%s · 剩 %s MP" % [u.hex, _num(StackMovement.remaining(_game, u))])
+	if not cross_hex:
+		_target_buttons(_unit_id)
 	if moving:
 		_add_action("结束移动", _finish_march, true)
 	else:
-		_add_action("取消多选", _cancel_march)
-
-
-func _cancel_march() -> void:
-	_march.clear()
-	_render()
+		_add_action("取消多选 · Esc", _clear_selection)
 
 
 func _battle_ids(hex: String, first := "") -> Array:
@@ -592,6 +730,8 @@ func _battle_ids(hex: String, first := "") -> Array:
 
 func _attack_markers() -> Dictionary:
 	var marks := {}
+	if _cross_hex_selection():
+		return marks
 	if _briefing or _game.is_setup_open() or _game.state.outcome != "" or not _game.state.pending.is_empty() \
 			or _action not in ["", "unit"]:
 		return marks
@@ -1062,7 +1202,32 @@ func _on_context_picked(_label: String, item: Dictionary) -> void:
 
 func _hover_hex(hex: String) -> void:
 	_hover = hex
+	_preview_route()
 	_update_hex_box()
+
+
+## 悬停只读上次渲染的计划。整堆的 costs 是比例，实际 MP 须分别从 members 取。
+func _preview_route() -> void:
+	if _hover_plan.is_empty():
+		return
+	var path: Array = _hover_plan.paths.get(_hover, [])
+	_map.preview = path
+	_map.preview_text = ""
+	if not path.is_empty():
+		var costs: Array = []
+		var left: Array = []
+		for id: String in _hover_plan.members:
+			var cost: float = _hover_plan.members[id].costs[_hover]
+			costs.append(cost)
+			left.append(StackMovement.remaining(_game, _game.state.units[id]) - cost)
+		_map.preview_text = "%d 格 · 耗 %s MP · 剩 %s MP" % [path.size() - 1, _range_text(costs), _range_text(left)]
+	_map.queue_redraw()
+
+
+func _range_text(values: Array) -> String:
+	var low: float = values.min()
+	var high: float = values.max()
+	return _num(low) if is_equal_approx(low, high) else "%s–%s" % [_num(low), _num(high)]
 
 
 func _show(action: String) -> void:
@@ -1120,6 +1285,7 @@ func _next_phase() -> void:
 		return
 	var result := _dispatch({"type": "advance"})
 	if result.ok:
+		_highlight_formation = ""
 		_unit_id = ""
 		_selected_hex = ""
 		_hover = ""
@@ -1240,6 +1406,11 @@ func _render() -> void:
 	_map.selected = _selected_hex if _target == "" else _target
 	_map.focused_unit = _setup_unit if setup_open else _unit_id
 	_map.visible_side = _game.actor() if setup_open and not _briefing else ""
+	_map.box_enabled = _can_select_counters()
+	_map.selected_ids = _setup_ids() if setup_open else _march_ids()
+	_map.formation = _highlight_formation
+	_hover_plan = {}
+	_map.preview_text = ""
 	_map.preview = []
 	_map.reach = {}
 	_map.attack_markers = _attack_markers()
@@ -1321,6 +1492,8 @@ func _render() -> void:
 			"": _plot_reach()
 			_: _inspection_drawer()
 	_hud.finish_drawer()
+	_map.preview_obstacle = _hud.drawer.get_rect() if _hud.drawer.visible else Rect2()
+	_preview_route()
 	_hud.set_drawer_locked(_briefing or setup_open or _game.state.outcome != "" or not pending.is_empty())
 	_hud.show_band_selection(_action)
 	_hud.update_tray(stack, _game.catalog.groundUnits, _setup_unit if setup_open and not inspection else ("" if inspection else _unit_id),
@@ -1388,6 +1561,8 @@ func _update_status() -> void:
 	var message := _notice
 	if message == "" and not _map.attack_markers.is_empty():
 		message = "右键标「突」的敌格发起突袭" if _map.attack_markers.values().has("突") else "右键标「战」的敌格发起战斗"
+	if message == "" and _map.box_enabled:
+		message = "左拖框选 · 中/右拖平移 · Ctrl+F 翻面 · Alt+A 编队" + ("" if setup_open else " · Ctrl+U 供油")
 	_hud.update_footer(when, flow, message, score, hint, not state.pending.is_empty() or state.outcome != "")
 
 
@@ -1478,7 +1653,9 @@ func _setup_drawer() -> void:
 		_row("待部署 %d 项 · 单位和 SP 均须落位" % remaining, Style32.ALERT)
 	var list := _setup_units(actor, _setup_tab)
 	if not list.is_empty():
-		var caption := ("多选中 · 已选 %d 枚" % _setup_ids().size()) if _setup_multi else "批量选择"
+		var caption := "多选中" if _setup_multi else "批量选择"
+		if _setup_multi or not _setup_extra.is_empty():
+			caption += " · 已选 %d 枚" % _setup_ids().size()
 		_hud.content.add_child(Style32.button(caption, _toggle_setup_multi, _setup_multi))
 	if _setup_tab == "air":
 		_setup_air_drawer(list)
@@ -1508,17 +1685,18 @@ func _setup_drawer() -> void:
 		cancel.add_theme_font_size_override("font_size", 11)
 		cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(cancel)
-		if _setup_extra.is_empty() and unit.hex != "" and unit.get("combat", false):
-			var flip := Style32.button("翻面", _setup_command.bind({"type": "setup-flip", "unitId": unit.id}))
+		if unit.hex != "" and unit.get("combat", false):
+			var flip := Style32.button("翻面" if _setup_extra.is_empty() else "批量翻面", _flip_selected)
 			flip.custom_minimum_size.y = 24
 			flip.add_theme_font_size_override("font_size", 11)
 			flip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(flip)
-			var reserve := Style32.button("预备", _setup_command.bind({"type": "setup-reserve", "unitId": unit.id}))
-			reserve.custom_minimum_size.y = 24
-			reserve.add_theme_font_size_override("font_size", 11)
-			reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(reserve)
+			if _setup_extra.is_empty():
+				var reserve := Style32.button("预备", _setup_command.bind({"type": "setup-reserve", "unitId": unit.id}))
+				reserve.custom_minimum_size.y = 24
+				reserve.add_theme_font_size_override("font_size", 11)
+				reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				row.add_child(reserve)
 		_rule()
 	for placed: bool in [false, true]:
 		var group := list.filter(func(u: Dictionary): return (u.hex != "") == placed)
@@ -1614,6 +1792,7 @@ func _setup_cancel() -> void:
 func _dispatch_and_render(action: Dictionary) -> void:
 	var result := _dispatch(action)
 	if result.ok:
+		_highlight_formation = ""
 		_setup_unit = ""
 		_setup_multi = false
 		_setup_box_only = false
@@ -3463,10 +3642,11 @@ func _arrival_map() -> void:
 
 
 func _plot_reach() -> void:
-	if _unit_id == "":
+	if _unit_id == "" or _cross_hex_selection() or _game.state.phase not in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION]:
 		return
 	var plan := StackMovement.plan(_game, _march_ids())
 	if plan.ok:
+		_hover_plan = plan.value
 		_map.reach = plan.value.costs
 
 
@@ -3625,7 +3805,58 @@ func _confirm_move() -> void:
 	_move_to(_target)
 
 
+func _fuel_targets() -> Array:
+	return _march_ids().filter(func(id: String) -> bool:
+		var u: Dictionary = _game.state.units.get(id, {})
+		return Fuel.needs_fuel(u, _game.actor(), _game.state) and _game._can_move(u))
+
+
+func _supply_selected() -> void:
+	if not _can_select_counters() or _game.is_setup_open():
+		return
+	var ids := _fuel_targets()
+	if ids.is_empty():
+		_notice = "所选单位当前无需或不能逐枚供油"
+		_render()
+	elif _march_ids().size() == 1:
+		_open_fuel(ids[0])
+	else:
+		_open_fuel(_unit_id, "batch")
+
+
+func _batch_fuel_drawer() -> void:
+	var ids := _fuel_targets()
+	var cost := Fuel.single_unit_tokens() * ids.size()
+	_heading("批量供油", "12.5c")
+	_row("已选 %d 枚 · 仅为下列 %d 枚逐枚供油，每枚 1T" % [_march_ids().size(), ids.size()])
+	var sources: Array = []
+	for id: String in ids:
+		var unit: Dictionary = _game.state.units[id]
+		_kv(unit.name, unit.hex)
+		# 同一来源必须足额，而且能向每枚算子投送（包括编队卡车限制）。
+		if id == ids[0]:
+			sources = _game.payment_sources(unit, cost, "fuel")
+		elif not sources.is_empty():
+			var allowed: Array = _game.payment_sources(unit, cost, "fuel").map(func(s: Dictionary): return s.id)
+			sources = sources.filter(func(s: Dictionary): return allowed.has(s.id))
+	_payment_lines(sources, cost)
+	if sources.is_empty():
+		_row("没有共同足额来源，可缩小选择或改用编队供油。", Style32.MUTED)
+	if not ids.is_empty():
+		var lead: Dictionary = _game.state.units[ids[0]]
+		if BulkFuel.method_for(_game, lead) == "formation" and ids.all(func(id: String):
+				return _game.state.units[id].get("formation") == lead.formation):
+			_hud.content.add_child(Style32.button("改用整编队 1 SP · 查看覆盖", _open_fuel.bind(lead.id, "formation")))
+	_add_action("取消", _show.bind("unit"))
+	var confirm := _add_action("支付 %d T" % cost, func():
+		_submit({"type": "fuel", "unitIds": ids, "source": _payment_selected}, "unit"), true)
+	confirm.disabled = ids.is_empty() or _payment_selected == ""
+
+
 func _fuel_drawer() -> void:
+	if _fuel_method == "batch":
+		_batch_fuel_drawer()
+		return
 	var unit: Dictionary = _game.state.units[_unit_id]
 	var bulk := _fuel_method != "single"
 	var cost := BulkFuel.COST if bulk else Fuel.single_unit_tokens()

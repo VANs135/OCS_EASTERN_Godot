@@ -132,6 +132,8 @@ func _run(action: Dictionary) -> Dictionary:
 		var allowed := ["move", "finish-move", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat"]
 		if not allowed.has(action.type):
 			return StackMovement.blocked()
+	if action.has("unitIds") and action.type in ["flip", "setup-flip", "fuel"]:
+		return _counter_batch(action)
 	match str(action.type):
 		"advance":
 			return _game.advance()
@@ -365,6 +367,33 @@ func _run(action: Dictionary) -> Dictionary:
 				var rebuild_kind := str(action.get("rebuildChoice", "")) if action.get("rebuildChoice", "") is String else ""
 				return _game.claim_frontal_reserve(str(action.get("hex", "")), rebuild_kind, rebuild_hex)
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
+
+
+## 同一条命令在 CommandLog 的局面副本上逐枚裁决。任一失败时整组丢弃，成功只记一次撤回。
+func _counter_batch(action: Dictionary) -> Dictionary:
+	if not _is_string_list(action.unitIds) or action.unitIds.is_empty() or action.has("unitId"):
+		return Result.failure("counter:ids", "请选择有效的算子")
+	if _game.is_setup_open() != (action.type == "setup-flip") or not _game.state.pending.is_empty() \
+			or _game.state.outcome != "":
+		return Result.failure("counter:window", "当前不能批量操作")
+	if action.type == "fuel" and action.get("method", "single") != "single":
+		return Result.failure("counter:fuel", "批量逐枚供油不能同时使用编队或指挥部供油")
+	var seen := {}
+	for id: String in action.unitIds:
+		var unit: Dictionary = _game.state.units.get(id, {})
+		if seen.has(id) or unit.get("side") != _game.actor() or not unit.get("combat", false):
+			return Result.failure("counter:ids", "所选算子重复或不属于本方战斗单位")
+		seen[id] = true
+	for id: String in action.unitIds:
+		var result: Dictionary
+		match action.type:
+			"setup-flip": result = _game.setup_flip_unit(id)
+			"flip": result = _game.flip_unit(id)
+			"fuel": result = _game.fuel_unit(id, str(action.get("source", "")))
+		if not result.ok:
+			_game.clear_caches()
+			return Result.failure(result.errorCode, "%s · %s" % [_game.state.units[id].name, result.errorMessage])
+	return Result.success(true)
 
 
 static func _is_string_list(value: Variant) -> bool:
