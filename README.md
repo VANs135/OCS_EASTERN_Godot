@@ -146,8 +146,12 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
   L1 内部库存扣减（`low` → `exhausted`）写回合并盘面并随存档持久化、耗尽后以内部库存支付被拒；
   CRM 06 按合并终局第 27 回合（1944-04-26）判三档（原版无独立终点，不采用 CRM 05 单作 36 回合），
   `record_hq_loss` 按 5.0a「可多次计分」不去重（同 reference 每次记一笔）。
+- 联动 L2 专规模块面板已挂（#250）：`merged_projection.modules` 填 `weather_victory`（双组天气 +
+  5.0a 比分/三档/终局分栏）、`reserve_box`（TTW RVGK 1/2 + TFB RVGK-3）、`offmap_air`（双方机池）、
+  `logistics`（双方盘面补给堆）四项只读模块，其余七项关闭；`linked_match.gd` 挂共享
+  `series_l2_panel.gd` 右上角浮窗，顶栏「专规」页签开关（无动作选项）。
 - 增援到达里未接线的印刷 channel（`variable` / 可选规则 4.1 / Deploy / AGN 标记类）只显示拒绝原文，
-  不冒充已接线；`merged_projection.modules` 恒空，L2 模块面板未挂。
+  不冒充已接线。
 - **TFB / CRM 单作共享盘面已接扫描底图与算子贴图**：两作 `works/<work>/view/match_ui.gd::board_model`
   给出 `base`（仓内半尺寸底图 `works/<work>/assets/maps/*.jpg`，按剧本格集裁 `crop` 贴合图幅）、
   `imageDirectories`（`local_assets/<work>/images`）与 `units[].asset`（查共享 `scripts/data/counter_faces.gd`

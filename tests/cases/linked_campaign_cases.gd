@@ -36,6 +36,8 @@ const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
 const MergedProjection := preload("res://works/linked-campaigns/view/merged_projection.gd")
+const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
+const L2Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd")
 const Result := preload("res://scripts/core/result.gd")
 const HexGrid := preload("res://scripts/rules/series/hex_grid.gd")
 const Rng := preload("res://scripts/core/rng.gd")
@@ -5860,6 +5862,12 @@ static func _merged_id_by_ref(g: Dictionary, ref: String) -> String:
 
 
 static func _merged_projection_cases(expect: Callable) -> void:
+	var linked_source := FileAccess.get_file_as_string("res://scripts/view/linked_match.gd")
+	expect.call(not linked_source.is_empty()
+		and linked_source.contains("series_l2_ui/series_l2_panel.gd")
+		and linked_source.contains("_ensure_l2_panel")
+		and linked_source.contains("toggle-l2"),
+		"联动对局视图在通用壳宿主里挂 L2 共享专规面板，并用顶栏「专规」页签开关")
 	var cases := [
 		{"map": "tfb-ttw", "opening": "september"},
 		{"map": "tfb-ttw", "opening": "january"},
@@ -5937,6 +5945,94 @@ static func _merged_projection_cases(expect: Callable) -> void:
 				and str(row.get("groundLabel", "")) != "" and str(row.get("flightLabel", "")) != "",
 				"%s 地图组 %s 天气与标签一致" % [tail, str(raw_group)])
 
+		var enabled_modules: Array = []
+		var missing_content: Array = []
+		for module_id: String in L2Contract.MODULE_ORDER:
+			if not L2Contract.module_enabled(view, module_id):
+				continue
+			enabled_modules.append(module_id)
+			if not L2Panel.module_has_content(module_id, L2Contract.module_model(view, module_id)):
+				missing_content.append(module_id)
+		expect.call(enabled_modules == ["logistics", "offmap_air", "weather_victory", "reserve_box"]
+			and missing_content.is_empty(),
+			"%s L2 专规模块只开有数据的四项（后勤/离图空军/天气与胜利/预备队盒）且都有内容" % tail)
+		var w_rows: Array = view.modules.weather_victory.weather.get("rows", [])
+		var wv_bands: Array = view.modules.weather_victory.victory.get("bands", [])
+		var active_bands := 0
+		for raw_band: Variant in wv_bands:
+			if raw_band is Dictionary and bool((raw_band as Dictionary).get("active", false)):
+				active_bands += 1
+		var ledger: Dictionary = g.get("vpLedger", {}) if g.get("vpLedger") is Dictionary else {}
+		var base_vp := int(ledger.get("score", 0))
+		var expected_score := base_vp + int(ledger.get("sevastopolVP", 0))
+		expect.call(w_rows.size() == groups.size() + 1 and str((w_rows[-1] as Dictionary).label) == "回合"
+			and wv_bands.size() == 3 and active_bands == 1
+			and str(view.modules.weather_victory.victory.scoreText) == "%d VP" % expected_score
+			and str((view.modules.weather_victory.victory.rows[0] as Dictionary).value) == "%d VP" % base_vp,
+			"%s 天气与胜利模块：双组天气+回合行、当前比分 %d VP 与 5.0a 台账一致、三档仅一亮档"
+				% [tail, expected_score])
+		var reserve_boxes: Array = view.modules.reserve_box.boxes
+		var reserve_items := 0
+		for raw_box: Variant in reserve_boxes:
+			if raw_box is Dictionary and (raw_box as Dictionary).get("items") is Array:
+				reserve_items += ((raw_box as Dictionary).get("items") as Array).size()
+		var rvgk_items := 0
+		for raw_rows: Variant in (g.rvgkBoxes as Dictionary).values():
+			if raw_rows is Array:
+				rvgk_items += (raw_rows as Array).size()
+		var tfb_expected := 0
+		var tfb_boxes: Variant = g.get("tfbRvgkBoxes", {})
+		if tfb_boxes is Dictionary:
+			for key: String in ["ready", "rebuilding", "ready_trucks", "rebuilding_trucks"]:
+				var tfb_rows: Variant = (tfb_boxes as Dictionary).get(key, [])
+				if tfb_rows is Array:
+					tfb_expected += (tfb_rows as Array).size()
+		expect.call(reserve_boxes.size() == (2 if tfb_expected == 0 else 3)
+			and reserve_items == rvgk_items + tfb_expected,
+			"%s 预备队盒模块：TTW RVGK 两盒 + TFB 盒共 %d 枚与运行层盒内账一致" % [tail, reserve_items])
+		var air_boxes: Array = view.modules.offmap_air.boxes
+		var air_count := 0
+		for raw_box: Variant in air_boxes:
+			if raw_box is Dictionary and (raw_box as Dictionary).get("counters") is Array:
+				air_count += ((raw_box as Dictionary).get("counters") as Array).size()
+		expect.call(air_boxes.size() == 2 and air_count == (g.airPool as Array).size(),
+			"%s 离图空军模块：双方机池共 %d 架与 airPool 同数" % [tail, air_count])
+		var dump_tokens := {"axis": 0, "soviet": 0}
+		var dump_sites := {"axis": 0, "soviet": 0}
+		for raw_dump: Variant in (g.dumps as Dictionary).values():
+			if not raw_dump is Dictionary or str((raw_dump as Dictionary).get("location", "")) != "on-map":
+				continue
+			var dump_side := str((raw_dump as Dictionary).get("side", ""))
+			if dump_tokens.has(dump_side):
+				dump_tokens[dump_side] = int(dump_tokens[dump_side]) + int((raw_dump as Dictionary).get("tokens", 0))
+				dump_sites[dump_side] = int(dump_sites[dump_side]) + 1
+		var logistics_counters: Array = view.modules.logistics.counters
+		expect.call(logistics_counters.size() == 2
+			and str((logistics_counters[0] as Dictionary).value) \
+				== "%dT / %d 处" % [int(dump_tokens["axis"]), int(dump_sites["axis"])]
+			and str((logistics_counters[1] as Dictionary).value) \
+				== "%dT / %d 处" % [int(dump_tokens["soviet"]), int(dump_sites["soviet"])],
+			"%s 后勤盘点模块：双方盘面补给吨数与处数同 dumps 账一致" % tail)
+		var panel: Control = L2Panel.new()
+		panel.set_l2({}, view)
+		var panel_texts: Array = []
+		_collect_label_texts(panel, panel_texts)
+		expect.call(panel_texts.has("天气与胜利") and panel_texts.has("预备队盒")
+			and panel_texts.has("图外空军") and panel_texts.has("后勤盘点")
+			and not panel_texts.has("阵线姿态") and not panel_texts.has("补员窗口"),
+			"%s L2 共享面板按视图渲染四个有数据的模块，未接模块不出现空段" % tail)
+		panel.free()
+		var ended := g.duplicate(false)
+		ended["outcome"] = {"status": "scored", "components": {
+			"thirdWinter": {"status": "scored", "vp": expected_score, "winner": "soviet",
+				"label": "苏军战术胜利"}}}
+		var ended_view := MergedProjection.project(ended)
+		var ended_labels: Array = []
+		for raw_row: Variant in ended_view.modules.weather_victory.victory.rows:
+			ended_labels.append(str((raw_row as Dictionary).get("label", "")))
+		expect.call(ended_labels.has("第三个冬天") and not ended_labels.has("thirdWinter"),
+			"%s 终局分栏：第三冬组件用中文标题「第三个冬天」，不下发内部键 thirdWinter" % tail)
+
 		var rvgk_count := 0
 		for raw_box: Variant in (view.boxes.rvgk as Dictionary).keys():
 			rvgk_count += int(view.boxes.rvgk[raw_box])
@@ -5975,6 +6071,13 @@ static func _merged_projection_cases(expect: Callable) -> void:
 			and (reacted.arrivals.blocks as Array).is_empty() and not bool(reacted.arrivals.active)
 			and int(reacted.arrivals.entries) == 0,
 			"%s 反应阶段投影按 §7.0 交给非行动方（德军），到达待办在非增援阶段为空" % tail)
+
+
+static func _collect_label_texts(node: Node, out: Array) -> void:
+	if node is Label and (node as Label).text != "":
+		out.append((node as Label).text)
+	for child: Node in node.get_children():
+		_collect_label_texts(child, out)
 
 
 static func _crimea_06_contract(state: Dictionary, expect: Callable) -> void:

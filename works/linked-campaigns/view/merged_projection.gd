@@ -34,15 +34,17 @@ static func project(game: Dictionary) -> Dictionary:
 		"hex": {"id": ""},
 		"stacks": stacks.duplicate(true),
 	}
+	var weather := _weather(game)
+	var modules := _modules(game, weather)
 	return {
 		"workId": WORK_ID,
 		"campaignId": str(game.get("campaignId", "")),
 		"openingId": str(game.get("openingId", "")),
 		"title": str(game.get("title", "")),
 		"common": common,
-		"modules": {},
+		"modules": modules,
 		"header": _header(game),
-		"weather": _weather(game),
+		"weather": weather,
 		"stacks": stacks,
 		"airbases": _airbases(game),
 		"arrivals": _arrivals(game),
@@ -309,3 +311,199 @@ static func _log_tail(game: Dictionary) -> Array:
 			"data": ((row as Dictionary).get("data", {}) as Dictionary).duplicate(true) \
 				if (row as Dictionary).get("data") is Dictionary else {}})
 	return out
+
+
+## ---- L2 专规模块（#234）----
+## 只读合并盘面已有事实：双组天气 + 第三冬 5.0a 台账/终局分栏、RVGK 盒（TTW 编号盒 + TFB 盒）、
+## 离图机池、盘面补给堆。没有规则挂接的模块一律 enabled=false，不摆空面板。
+static func _module(enabled: bool, fields: Dictionary = {}) -> Dictionary:
+	var out := fields.duplicate(true)
+	out["enabled"] = enabled
+	return out
+
+
+static func _modules(game: Dictionary, weather: Dictionary) -> Dictionary:
+	var modules := {}
+	for module_id: String in Contract.MODULE_ORDER:
+		modules[module_id] = _module(false)
+	modules["weather_victory"] = _weather_victory_module(game, weather)
+	modules["reserve_box"] = _reserve_box_module(game)
+	modules["offmap_air"] = _offmap_air_module(game)
+	modules["logistics"] = _logistics_module(game)
+	return modules
+
+
+static func _weather_victory_module(game: Dictionary, weather: Dictionary) -> Dictionary:
+	var rows: Array = []
+	var groups: Array = weather.keys()
+	groups.sort()
+	for raw_group: Variant in groups:
+		var row: Variant = weather[raw_group]
+		if not row is Dictionary:
+			continue
+		rows.append({
+			"label": str((row as Dictionary).get("work", str(raw_group))),
+			"value": "地面 %s · 飞行 %s" % [str((row as Dictionary).get("groundLabel", "")),
+				str((row as Dictionary).get("flightLabel", ""))],
+		})
+	var dates: Array = game.get("turnDates", []) if game.get("turnDates") is Array else []
+	rows.append({"label": "回合", "value": "%d / %d" % [int(game.get("turn", 1)), dates.size()]})
+	var ledger: Dictionary = game.get("vpLedger", {}) if game.get("vpLedger") is Dictionary else {}
+	var victory: Dictionary = game.get("victory", {}) if game.get("victory") is Dictionary else {}
+	var base_vp := int(victory.get("vp", 0))
+	var sevastopol_vp := int(victory.get("sevastopolVP", 0))
+	if not ledger.is_empty():
+		base_vp = int(ledger.get("score", base_vp))
+		sevastopol_vp = int(ledger.get("sevastopolVP", sevastopol_vp))
+	var score := base_vp + sevastopol_vp
+	var objectives: Dictionary = game.get("objectives", {}) if game.get("objectives") is Dictionary else {}
+	var ttw: Dictionary = objectives.get("thirdWinter", {}) if objectives.get("thirdWinter") is Dictionary else {}
+	var bands: Array = []
+	for raw_band: Variant in ttw.get("bands", []):
+		if not raw_band is Dictionary:
+			continue
+		var band: Dictionary = raw_band
+		var net: Variant = band.get("net", [])
+		if not net is Array or (net as Array).size() < 2:
+			continue
+		var low := int((net as Array)[0])
+		var high := int((net as Array)[1])
+		bands.append({"range": "%d–%d" % [low, high],
+			"label": str(band.get("label", "")), "active": score >= low and score <= high})
+	var vrows: Array = [{"label": "第三冬基础分", "value": "%d VP" % base_vp}]
+	if sevastopol_vp != 0:
+		vrows.append({"label": "塞瓦斯托波尔", "value": "+%d VP" % sevastopol_vp})
+	var outcome: Dictionary = game.get("outcome", {}) if game.get("outcome") is Dictionary else {}
+	var status := ""
+	if not outcome.is_empty():
+		var outcome_status := str(outcome.get("status", ""))
+		status = "终局结算" if outcome_status == "scored" else outcome_status
+		var components: Dictionary = outcome.get("components", {}) \
+			if outcome.get("components") is Dictionary else {}
+		for key: String in ["thirdWinter", "tfb", "crimea"]:
+			if components.get(key) is Dictionary:
+				var label_key := "third-winter" if key == "thirdWinter" else key
+				vrows.append({"label": str(WORK_LABELS.get(label_key, key)),
+					"value": _component_text(components[key] as Dictionary)})
+	else:
+		var winner := str(victory.get("winner", ""))
+		if winner != "":
+			var label := str(victory.get("label", ""))
+			status = "胜负：%s" % (label if label != "" else _result_label(winner))
+	return _module(true, {
+		"weather": {"title": "天气", "rows": rows},
+		"victory": {"scoreText": "%d VP" % score, "rows": vrows, "bands": bands, "status": status},
+	})
+
+
+static func _component_text(comp: Dictionary) -> String:
+	var status := str(comp.get("status", ""))
+	if status != "scored":
+		var note := str(comp.get("note", ""))
+		return note if note != "" else status
+	var label := str(comp.get("label", ""))
+	if label == "":
+		label = _result_label(str(comp.get("winner", "")))
+	if comp.has("vp"):
+		return "%s（%d VP）" % [label if label != "" else "已判", int(comp.get("vp", 0))]
+	return label if label != "" else status
+
+
+static func _result_label(winner: String) -> String:
+	return str({"axis": "德军", "soviet": "苏军", "draw": "平局"}.get(winner, winner))
+
+
+static func _reserve_box_module(game: Dictionary) -> Dictionary:
+	var boxes: Array = []
+	var rvgk: Dictionary = game.get("rvgkBoxes", {}) if game.get("rvgkBoxes") is Dictionary else {}
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var box_ids: Array = rvgk.keys()
+	box_ids.sort()
+	for raw_box: Variant in box_ids:
+		var box_id := str(raw_box)
+		var rows: Variant = rvgk[raw_box]
+		var items: Array = []
+		if rows is Array:
+			for raw_row: Variant in rows:
+				var unit_id := str(raw_row)
+				var unit_row: Variant = units.get(unit_id)
+				var unit: Dictionary = unit_row if unit_row is Dictionary else {}
+				var label := str(unit.get("ref", unit.get("name", unit_id)))
+				var note := str(unit.get("note", ""))
+				var state := "就绪" if note.contains("Ready") else "盒内"
+				items.append({"id": unit_id, "label": label if label != "" else unit_id, "state": state})
+		boxes.append({"id": box_id, "title": "方面军预备队盒 %s" % box_id,
+			"countText": "%d 枚" % items.size(), "items": items})
+	var tfb: Dictionary = game.get("tfbRvgkBoxes", {}) if game.get("tfbRvgkBoxes") is Dictionary else {}
+	if not tfb.is_empty():
+		var tfb_items: Array = []
+		for key: String in ["ready", "rebuilding", "ready_trucks", "rebuilding_trucks"]:
+			var rows: Variant = tfb.get(key, [])
+			if not rows is Array:
+				continue
+			for raw: Variant in rows:
+				var ref := ""
+				if raw is Dictionary:
+					ref = str((raw as Dictionary).get("ref", (raw as Dictionary).get("unitId", "")))
+				else:
+					ref = str(raw)
+				if ref == "":
+					continue
+				var state := "就绪" if key.begins_with("ready") else "重建中"
+				if key.ends_with("trucks"):
+					state = "卡车 · " + state
+				tfb_items.append({"id": ref, "label": ref, "state": state})
+		if not tfb_items.is_empty():
+			boxes.append({"id": "rvgk-tfb", "title": "方面军预备队盒 RVGK-3",
+				"countText": "%d 枚" % tfb_items.size(), "items": tfb_items})
+	return _module(true, {"boxes": boxes})
+
+
+static func _offmap_air_module(game: Dictionary) -> Dictionary:
+	var grouped := {"axis": [], "soviet": []}
+	var pool: Variant = game.get("airPool", [])
+	if pool is Array:
+		for raw: Variant in pool:
+			if not raw is Dictionary:
+				continue
+			var plane: Dictionary = raw
+			var side := str(plane.get("side", ""))
+			if not grouped.has(side):
+				continue
+			var id := str(plane.get("id", ""))
+			var label := str(plane.get("ref", plane.get("name", id)))
+			var detail := "已减面" if bool(plane.get("reduced", false)) else "可用"
+			(grouped[side] as Array).append({"id": id, "label": label, "detail": detail})
+	var boxes: Array = []
+	for side: String in ["axis", "soviet"]:
+		var counters: Array = grouped[side] if grouped[side] is Array else []
+		if counters.is_empty():
+			continue
+		boxes.append({"id": "offmap-%s" % side,
+			"title": "离图空军 · %s" % str(SIDE_LABELS.get(side, side)),
+			"countText": "%d 架" % counters.size(), "counters": counters})
+	return _module(true, {"boxes": boxes})
+
+
+static func _logistics_module(game: Dictionary) -> Dictionary:
+	var tokens := {"axis": 0, "soviet": 0}
+	var sites := {"axis": 0, "soviet": 0}
+	var dumps: Dictionary = game.get("dumps", {}) if game.get("dumps") is Dictionary else {}
+	for raw: Variant in dumps.values():
+		if not raw is Dictionary:
+			continue
+		var dump: Dictionary = raw
+		var side := str(dump.get("side", ""))
+		if not tokens.has(side):
+			continue
+		if str(dump.get("location", "")) != "on-map":
+			continue
+		tokens[side] = int(tokens[side]) + int(dump.get("tokens", 0))
+		sites[side] = int(sites[side]) + 1
+	var counters: Array = [
+		{"id": "dumps-axis", "label": "德军盘面补给堆",
+			"value": "%dT / %d 处" % [int(tokens["axis"]), int(sites["axis"])]},
+		{"id": "dumps-soviet", "label": "苏军盘面补给堆",
+			"value": "%dT / %d 处" % [int(tokens["soviet"]), int(sites["soviet"])]},
+	]
+	return _module(true, {"counters": counters})

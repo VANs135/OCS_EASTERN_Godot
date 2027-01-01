@@ -293,3 +293,15 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 - CRM 06 `record_hq_loss` 不去重：按 5.0a 原文「可多次计分」，同一 reference 每次调用记一笔（与 TTW `campaign_victory.gd::credit` per=each 同口径）；`january_campaign.gd::record_hq_loss` 补口径注释，用例断言同 ref 两次 HQ 歼灭 +1+1、两次 AG South +2+2。
 - 文档：`docs/东线方案.md` §7 新增第 27–29 条已裁决口径，§8.2/§8.4 删去这三项待拍板，§9 #233 行与附录 A 记 #249。
 - 用例：`linked_combat_cases` 122 → 131/131；`linked_campaign_cases` 879 → 881/881。
+
+#250 `modules` 模块面板挂接（路线图 #234）
+
+- `view/merged_projection.gd` 新增 `_modules(game, weather)`：11 个 L2 模块键全部给出，其中 4 项 `enabled=true` 且只用合并盘面现有事实：
+  - `weather_victory`：双组天气（各地图组一行 + 回合行）与 `victory`（当前比分 = 5.0a 台账基础分 + 塞港分、基础分/塞港分栏、三档带亮档；`outcome` 已落时补三作分栏文本）；
+  - `reserve_box`：TTW `rvgkBoxes` 的 RVGK-1/2（按单位 `ref` 列枚数与就绪态）+ TFB `tfbRvgkBoxes` 的 RVGK-3（ready/rebuilding/卡车）；
+  - `offmap_air`：`airPool` 按阵营分盒，逐架 `ref` + 可用/已减面；
+  - `logistics`：盘面 `dumps` 双方「吨 / 处」两行。
+  其余 7 项（front_posture/fortification/replacement/rail/crossing/airdrop/conditional_arrivals）`enabled=false`，不摆空段。
+- `scripts/view/linked_match.gd`：挂共享 `series_l2_ui/series_l2_panel.gd` 右上角浮窗（`LinkedL2`，只读，无动作选项），顶栏加「专规」页签 `toggle-l2` 开关；`_fail` 时收起并撤页签，与共享对局 `series_match.gd` 同一形制；通用层不写作品名。
+- 文档：`docs/东线方案.md` 顶部现状、§4.2、§6.4 备注、§8.1 第 3 项、§9 #234 行与附录 A 记 #250。
+- 用例：`linked_campaign_cases` 881 → 903/903（三开局逐一校验四项启用模块有内容、天气行/比分/档位、终局分栏标题、预备队盒枚数、机池架数、补给吨/处数，并用 L2Panel 实渲确认四段出现且未接模块不出现空段；联动视图源码含共享 L2 面板与 toggle-l2）。

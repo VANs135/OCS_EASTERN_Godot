@@ -6,7 +6,8 @@ extends Control
 ## 界面骨架走通用壳 `series_ui/series_shell.gd`（顶栏带 + 地图视口 + 右侧抽屉 + 底行 + 设置菜单）与共享
 ## 六角格盘面 `series_match_board.gd`，符合《东线方案》§7-26「通用壳 + 专规控件」；联动自己的东西只做
 ## 一块常驻专规面板 `_panel` 挂进 `_shell.content`（有状态面板只 add_child 一次，重投影只改文本与显隐，
-## 不走 `reset_drawer`，免得把面板清掉）。
+## 不走 `reset_drawer`，免得把面板清掉）；盘面专规模块走 L2 共享面板 `series_l2_panel.gd`，由顶栏
+## 「专规」页签开关，只读渲染投影里的 `modules`。
 ## 入口由 `data/catalog/works.json` 的剧本 scene 指向，剧本键只从开局请求与作品登记读取，不写字面。
 
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
@@ -20,6 +21,8 @@ const BoardModel := preload("res://works/linked-campaigns/view/merged_board_mode
 const BoardView := preload("res://scripts/view/series_match_board.gd")
 const ActionPanel := preload("res://scripts/view/linked_action_panel.gd")
 const ArrivalPanel := preload("res://scripts/view/linked_arrival_panel.gd")
+const L2Panel := preload("res://scripts/view/series_l2_ui/series_l2_panel.gd")
+const L2Contract := preload("res://scripts/view/series_l2_ui/series_l2_contract.gd")
 const Style := preload("res://scripts/view/series_ui/series_theme.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
@@ -53,6 +56,8 @@ var _title_text := ""
 var _header: Dictionary = {}
 
 var _shell: Control
+var _l2_panel: Control
+var _has_l2 := false
 var _panel: VBoxContainer
 var _cursor: Label
 var _summary: Label
@@ -173,9 +178,48 @@ func _band_entries() -> Array:
 			"subtitle": str(_header.get("phaseLabel", "")), "selected": true,
 			"action": "phase", "width": 68})
 		entries.append({"kind": "divider"})
+		if _has_l2:
+			entries.append({"kind": "tab", "title": "专规", "subtitle": "联动",
+				"action": "toggle-l2", "width": 44})
 	entries.append({"kind": "spacer"})
 	entries.append({"kind": "settings"})
 	return entries
+
+
+## L2 专规面板（#234）：投影里有内容才挂右上角浮窗（与共享对局同一个 series_l2_panel），
+## 只读展示合并盘面的天气/胜负、预备队盒、离图机池与补给堆；没有可执行动作。
+func _ensure_l2_panel(view: Dictionary) -> void:
+	_has_l2 = _l2_has_content(view)
+	if not _has_l2:
+		if _l2_panel != null:
+			_l2_panel.visible = false
+		return
+	if _l2_panel == null:
+		_l2_panel = L2Panel.new()
+		_l2_panel.name = "LinkedL2"
+		add_child(_l2_panel)
+		_l2_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_l2_panel.offset_left = -L2Panel.PANEL_WIDTH
+		_l2_panel.offset_right = 0
+		_l2_panel.action_requested.connect(_on_l2_action)
+		_l2_panel.place_below(float(Style.TOP_HEIGHT) + 6.0, 8.0)
+	_l2_panel.set_l2({}, view)
+
+
+static func _l2_has_content(projected: Dictionary) -> bool:
+	if projected.is_empty():
+		return false
+	for module_id: String in L2Contract.MODULE_ORDER:
+		if not L2Contract.module_enabled(projected, module_id):
+			continue
+		if L2Panel.module_has_content(module_id, L2Contract.module_model(projected, module_id)):
+			return true
+	return false
+
+
+func _on_l2_action(_action: Dictionary) -> void:
+	# 本轮专规模块只读展示；面板若回传动作，如实提示动作链尚未接入。
+	_set_message("专规面板当前只读，动作链尚未接入。")
 
 
 func _on_resized() -> void:
@@ -204,6 +248,11 @@ func _on_shell_action(action: String) -> void:
 		"phase":
 			# 抽屉是联动唯一的操作面：点 × 只是临时收起，点顶栏日期+阶段页签再展开。
 			_show_drawer()
+		"toggle-l2":
+			if _l2_panel != null:
+				_l2_panel.visible = not _l2_panel.visible
+				if _l2_panel.visible:
+					_l2_panel.move_to_front()
 		"settings":
 			_shell.show_gear_menu()
 		"save":
@@ -300,6 +349,9 @@ func _fail(message: String) -> void:
 	_summary.text = ""
 	_cursor.text = ""
 	_header = {}
+	_has_l2 = false
+	if _l2_panel != null:
+		_l2_panel.visible = false
 	_shell.rebuild_band(_band_entries())
 	_map.set_model({})
 	_shell.title.text = _title_text if _title_text != "" else "联动初设"
@@ -320,6 +372,7 @@ func _render() -> void:
 	var header: Dictionary = view.get("header", {}) if view.get("header") is Dictionary else {}
 	_header = header
 	var over := bool(header.get("over", false))
+	_ensure_l2_panel(view)
 	_shell.rebuild_band(_band_entries())
 	_cursor.text = "%s    第 %d / %d 回合    %s · 行动方 %s" % [
 		str(header.get("date", "")), int(header.get("turn", 1)), int(header.get("turns", 0)),
