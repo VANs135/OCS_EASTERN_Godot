@@ -6304,6 +6304,13 @@ static func _crimea_06_vp_ledger(state: Dictionary, expect: Callable) -> void:
 		and int(base.vpLedger.score) == 2 and base.ttwScoring.endCities.precredited == ["Kiev"]
 		and base.vpLedger.entries.size() == 1 and str(base.vpLedger.entries[0].source) == "start_tally",
 		"06 VP 台账载入 14 条来源、5.0 起始 2 VP 且预记基辅")
+	var terminal: Dictionary = base.objectives.get("terminal", {}) if base.get("objectives") is Dictionary else {}
+	var dates: Array = base.get("turnDates", []) if base.get("turnDates") is Array else []
+	expect.call(int(terminal.get("turn", 0)) == 27 and dates.size() == 27
+		and str(dates[dates.size() - 1]) == "1944-04-26"
+		and str(Sword.victory_outcome(10, 0, terminal, 26, false).get("winner", "")) == ""
+		and str(Sword.victory_outcome(10, 0, terminal, 27, false).get("reason", "")) == "final",
+		"06 判档口径（#233）：原版无独立终点，按合并终局第 27 回合（1944-04-26）判三档，不采用 CRM 05 单作 36 回合日程")
 	var board: Dictionary = base.board
 	var kiev_world := JanuaryVictory.city_world_hexes(board, "Kiev")
 	var odessa_world := JanuaryVictory.city_world_hexes(board, "Odessa")
@@ -6580,6 +6587,15 @@ static func _crimea_06_vp_ledger(state: Dictionary, expect: Callable) -> void:
 		and optional.ok and optional.value.credited and not bool(repeat_opt.value.credited)
 		and int(events.vpLedger.score) == 12 and int(events.victoryInputs.thirdWinterVp) == 12,
 		"06 HQ 歼灭/AG South 摧毁逐次计分，罗马尼亚投降与 58 装甲军各一次共 12 VP")
+	var dupe_ref: Dictionary = JanuaryCampaign.build(state).value
+	var d1 := JanuaryCampaign.record_hq_loss(dupe_ref, "hq_eliminated", "same-hq")
+	var d2 := JanuaryCampaign.record_hq_loss(dupe_ref, "hq_eliminated", "same-hq")
+	var a1 := JanuaryCampaign.record_hq_loss(dupe_ref, "ag_south_hq_destroyed", "same-ag")
+	var a2 := JanuaryCampaign.record_hq_loss(dupe_ref, "ag_south_hq_destroyed", "same-ag")
+	expect.call(d1.ok and d2.ok and bool(d1.value.credited) and bool(d2.value.credited)
+		and a1.ok and a2.ok and bool(a1.value.credited) and bool(a2.value.credited)
+		and int(dupe_ref.vpLedger.score) == 8,
+		"06 5.0a 可多次计分：同一 reference 的 HQ 歼灭/AG South 摧毁每次记账不去重（同 ref 两次 +1+1+2+2，总分 8）")
 	var invalid_opt := JanuaryCampaign.record_optional_deployment(events, "unknown-option")
 	var invalid_hq := JanuaryCampaign.record_hq_loss(events, "bad-kind", "x")
 	var invalid_control := JanuaryCampaign.set_hex_control(events, "not-a-hex", "soviet")

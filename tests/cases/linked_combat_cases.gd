@@ -45,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_check_losses(expect, game)
 	_check_resolve(expect, game)
 	_check_dialogs(expect, game)
+	_check_internal_stocks(expect, game)
 	_check_barrage(expect, game)
 	_check_save(expect, game)
 
@@ -254,6 +255,78 @@ static func _check_dialogs(expect: Callable, game: Dictionary) -> void:
 	_drain(game, side)
 	expect.call(saw_retreat, "真实战斗里摊得出 §9.11 撤退待办")
 	expect.call(saw_advance, "真实战斗里摊得出 §9.13a 战后推进待办")
+
+
+## #233 §12.10 内部储备收口：合并战斗以内部库存支付时，L1 把攻方副本置 low→exhausted，
+## 合并盘面必须随 unitUpserts 写回（否则可无限吃 + 存档丢级）；耗尽后以内部库存支付的掷骰被拒。
+static func _check_internal_stocks(expect: Callable, game: Dictionary) -> void:
+	var side := Campaign.phase_actor(game)
+	expect.call(side != "", "内部储备检查前应有合法行动方")
+	if side == "":
+		return
+	Campaign._set_cursor(game, side, Phase.COMBAT)
+	_drain(game, side)
+	var rows := Combat.targets(game, side)
+	expect.call(not rows.is_empty(), "内部储备检查前应有可打目标格")
+	if rows.is_empty():
+		return
+	var target := str((rows[0] as Dictionary).get("hex", ""))
+	var ids := Combat.candidates(game, side, target)
+	expect.call(not ids.is_empty(), "内部储备检查目标有可参战攻方件")
+	if ids.is_empty():
+		return
+	# 内部库存只在「盘上取不到足够战斗补给」时才可动（§12.10）：暂清盘上补给堆，逼出内部库存路径。
+	var dumps_backup: Variant = game.get("dumps", {})
+	game["dumps"] = {}
+	var first := Combat.roll_only(game, side, target, {"unitIds": ids})
+	expect.call(first.ok, "首次以内部库存支付的战斗掷骰可解（%s）" % str(first.get("errorMessage", "")))
+	if not first.ok:
+		game["dumps"] = dumps_backup
+		return
+	var units: Dictionary = game.get("units", {}) if game.get("units") is Dictionary else {}
+	var pending: Dictionary = game.get("pending", {}) if game.get("pending") is Dictionary else {}
+	var attackers: Array = pending.get("attackers", []) if pending.get("attackers") is Array else []
+	var low := 0
+	var watched: Array = []
+	for raw: Variant in attackers:
+		var id := str(raw)
+		var unit: Variant = units.get(id)
+		if unit is Dictionary:
+			watched.append(id)
+			if str((unit as Dictionary).get("internalStocks", "")) == "low":
+				low += 1
+	expect.call(watched.size() == attackers.size() and low > 0 and low == attackers.size(),
+		"§12.10 内部储备：首次支付后合并盘面全部攻方 internalStocks 落为 low（%d/%d 件）" % [low, attackers.size()])
+	# 清掉本次待办与已攻格，模拟同一窗口再打一次（同两件攻方，此时印面已是 low）。
+	game["pending"] = {}
+	game["attacked"] = {}
+	var second := Combat.roll_only(game, side, target, {"unitIds": ids})
+	expect.call(second.ok, "内部储备为 low 时第二次战斗仍可掷骰（%s）" % str(second.get("errorMessage", "")))
+	if not second.ok:
+		game["dumps"] = dumps_backup
+		return
+	var exhausted := 0
+	for id: Variant in watched:
+		var unit: Variant = units.get(str(id))
+		if unit is Dictionary and str((unit as Dictionary).get("internalStocks", "")) == "exhausted":
+			exhausted += 1
+	expect.call(watched.size() > 0 and exhausted == watched.size(),
+		"§12.10 内部储备：第二次支付后合并盘面攻方 internalStocks 落为 exhausted（%d/%d 件）" % [exhausted, watched.size()])
+	var saved := Save.capture(game)
+	var saved_units: Dictionary = saved.get("state", {}).get("units", {}) if saved.get("state") is Dictionary else {}
+	var saved_exhausted := 0
+	for id: Variant in watched:
+		var unit: Variant = saved_units.get(str(id))
+		if unit is Dictionary and str((unit as Dictionary).get("internalStocks", "")) == "exhausted":
+			saved_exhausted += 1
+	expect.call(watched.size() > 0 and saved_exhausted == watched.size(),
+		"§12.10 内部储备：存档快照保留攻方 internalStocks=exhausted（%d/%d 件）" % [saved_exhausted, watched.size()])
+	game["pending"] = {}
+	game["attacked"] = {}
+	var third := Combat.roll_only(game, side, target, {"unitIds": ids})
+	expect.call(not third.ok and str(third.get("errorCode", "")) == "internal_stocks_exhausted",
+		"§12.10 内部储备：exhausted 后第三次以内部库存支付的掷骰被拒（%s）" % str(third.get("errorCode", "")))
+	game["dumps"] = dumps_backup
 
 
 ## #246 炮击交互地基（§10.0 炮兵清单 / §10.1a 目标格 / §10.0a 目标方选损窗）：

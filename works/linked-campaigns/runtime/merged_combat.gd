@@ -43,8 +43,10 @@ const RESOLUTION_KEYS := ["pending", "attacked", "deadPile", "control", "dumps",
 	"airBases", "hedgehogs"]
 ## 战斗可以改动的盘面单位字段：恰好是「印面状态」那一层，`state_for` 补的派生键（`printedSteps`、
 ## `attackCapable`、`stats` 副本…）一律不写回，免得存档膨胀并与其它路径的条目形状打架。
+## `internalStocks`（§12.10 战斗内部库存）也属盘面状态：L1 扣减后把单位置 `low`/`exhausted`，
+## 必须随合并盘面写回，否则下一场战斗仍按满库存放行、存档也丢等级。
 const UNIT_WRITE_KEYS := ["hex", "steps", "stepsLost", "mode", "disorganized", "exploit",
-	"released", "lastAttack", "usedRe", "reduced"]
+	"released", "lastAttack", "usedRe", "reduced", "internalStocks"]
 ## 不作攻方参战的编制档（§9.1：炮兵只炮击；§9.2：HQ 不计入攻方战力）。
 const NON_ATTACK_KINDS := ["hq", "air-army-hq", "luftflotte-hq"]
 const GROUND_WEATHER := ["dry", "mud", "freeze", "ice"]

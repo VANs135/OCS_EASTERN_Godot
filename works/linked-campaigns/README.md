@@ -285,3 +285,11 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 - 用例：`tests/cases/linked_campaign_cases.gd` 新增 `_merged_logistics_cases`（方面军 HQ 不误认空军司令部、节点=城市∪HQ 逐格核对、非节点压铁路格不是卸货格、`environment.board.detrainable` 已换判据、卸货格台账字段与可卸表一致、运输点台账含快照点数、注入 extender 后台账/links/`network._extenders`/`connect_sources` 成源、1 月档与克里米亚档同口径）；`linked_campaign_cases` 869 → 879/879。
 
 **遗留**：12.7d 运输点翻面成延补队的动作与 TTW 3.6 特殊卡车延补队池子尚未接，台账只汇总已在盘的 `extender`；`merged_campaign.gd::_detrainable_hex`（到达落点）用任意方在盘方面军 HQ，`detrainable_nodes`（补给节点）用本方，二者口径差已在此注明；`extender` 的 STE 面（TTW 20MP 卡车）暂无在盘数据进表。
+
+#249 CRM 06 判档与 `internal_stocks` 收口（路线图 #233）
+
+- `runtime/merged_combat.gd::UNIT_WRITE_KEYS` 补 `internalStocks`：L1 `combat_supply.gd::_draw_internal` 在内部库存支付时把单位副本置 `low`→`exhausted`，原先被写回白名单滤掉，导致合并盘面可无限吃储备且存档丢级；现在随 `unitUpserts` 写回 `game.units`，`merged_save` 整字典持久化。用例锁「首次掷骰后盘面全攻方 `low` → 第二次 `exhausted` → 存档快照保留 `exhausted` → 第三次以内部库存支付被拒 `internal_stocks_exhausted`」（为逼出内部库存路径，用例临时清空盘上补给堆再恢复）。
+- CRM 06 判档：原版无独立终点（36 回合是 CRM 05 单作日程），按合并终局 `objectives.terminal.turn`（1 月开局第 27 回合 / 1944-04-26）判三档，突然死亡 5.0b 随时生效；`january_campaign.gd::_score` 补口径注释，用例显式断言第 26 回合 pending、第 27 回合 final。
+- CRM 06 `record_hq_loss` 不去重：按 5.0a 原文「可多次计分」，同一 reference 每次调用记一笔（与 TTW `campaign_victory.gd::credit` per=each 同口径）；`january_campaign.gd::record_hq_loss` 补口径注释，用例断言同 ref 两次 HQ 歼灭 +1+1、两次 AG South +2+2。
+- 文档：`docs/东线方案.md` §7 新增第 27–29 条已裁决口径，§8.2/§8.4 删去这三项待拍板，§9 #233 行与附录 A 记 #249。
+- 用例：`linked_combat_cases` 122 → 131/131；`linked_campaign_cases` 879 → 881/881。

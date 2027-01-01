@@ -142,6 +142,10 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
   ∪ 本方在盘方面军 HQ 格；`merged_fuel.gd::environment` 的 `detrainable` 已接节点判定（不再把每个压铁路格
   都当卸货格）、`extenders` 已接在盘带 `extender` 事实的件。运输点翻面成延补队的动作（12.7d）与
   TTW 3.6 特殊卡车池尚未接，台账先如实汇总；合并快照补回了印刷运输点数 `transportPoints`。
+- CRM 06 判档与 §12.10 内部储备收口（#249）：合并战斗 `UNIT_WRITE_KEYS` 补 `internalStocks`，
+  L1 内部库存扣减（`low` → `exhausted`）写回合并盘面并随存档持久化、耗尽后以内部库存支付被拒；
+  CRM 06 按合并终局第 27 回合（1944-04-26）判三档（原版无独立终点，不采用 CRM 05 单作 36 回合），
+  `record_hq_loss` 按 5.0a「可多次计分」不去重（同 reference 每次记一笔）。
 - 增援到达里未接线的印刷 channel（`variable` / 可选规则 4.1 / Deploy / AGN 标记类）只显示拒绝原文，
   不冒充已接线；`merged_projection.modules` 恒空，L2 模块面板未挂。
 - **TFB / CRM 单作共享盘面已接扫描底图与算子贴图**：两作 `works/<work>/view/match_ui.gd::board_model`

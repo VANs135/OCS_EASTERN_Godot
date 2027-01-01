@@ -509,6 +509,8 @@ static func settle_soviet_cleanup(game: Dictionary) -> Dictionary:
 
 
 ## 5.0a 可多次计分的 HQ 歼灭：kind 为 hq_eliminated（每个轴心集团军 HQ +1）或 ag_south_hq_destroyed（每个 +2）。
+## 口径（按原文「可多次计分」）：**不按 reference 去重**——每调用一次记一笔，同一 HQ 重建后再被歼也照记；
+## reference 仅作台账来源标记。与 TTW 单作 `campaign_victory.gd::credit`（per=each 时 onceKey 为空）同口径。
 static func record_hq_loss(game: Dictionary, kind: String, reference: String = "") -> Dictionary:
 	if bool(game.get("over", false)):
 		return Result.failure("link:06-over", "对局已结束")
@@ -576,6 +578,8 @@ static func finalize_victory(game: Dictionary) -> Dictionary:
 	return outcome
 
 
+## 06 判档口径：CRM 06 原版无独立终点（CRM 05 单作才是 36 回合日程），联动版按合并终局
+## `objectives.terminal.turn`（1 月开局 27 回合 / 1944-04-26）判三档；突然死亡 5.0b 随时生效。
 static func _score(game: Dictionary, auto_only: bool) -> Dictionary:
 	var inputs: Dictionary = game.get("victoryInputs", {}) if game.get("victoryInputs") is Dictionary else {}
 	var terminal: Dictionary = game.objectives.get("terminal", {}) if game.get("objectives") is Dictionary else {}
