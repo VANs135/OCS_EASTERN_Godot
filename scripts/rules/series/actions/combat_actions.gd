@@ -55,7 +55,8 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 	if phase not in allowed or not pending_empty:
 		return Result.failure(_code(context, "combat-window"), "当前不可宣布地面战斗")
 	var attacked: Dictionary = _dict(state.get("attacked", {}))
-	if not Support.area_has(context, hex) or attacked.has(phase + ":" + hex):
+	var mobile_overrun: bool = overrun and context.get("mobileOverrun", false)
+	if not Support.area_has(context, hex) or (not mobile_overrun and attacked.has(phase + ":" + hex)):
 		return Result.failure(_code(context, "combat-target"), "该格在活动范围外或本阶段已被攻击")
 	var actor := _actor(context)
 	var units: Dictionary = _dict(state.get("units", {}))
@@ -87,7 +88,7 @@ static func declare(context: Dictionary, ids: Array, hex: String, overrun := fal
 			var origin := str(unit.get("hex", ""))
 			if overrun_first_id == "":
 				overrun_first_id = id
-			if Overrun.origins_missing(origins, id) or str(origins.get(id, "")) != origin \
+			if Overrun.origins_missing(origins, id) or (not mobile_overrun and str(origins.get(id, "")) != origin) \
 					or Overrun.stack_start_refusal(origins, id, overrun_first_id) != "":
 				return Result.failure(_code(context, "combat-overrun-stack"),
 					"8.1：一起突袭的攻方须本阶段开始时就同堆")
@@ -526,8 +527,10 @@ static func _finish_work(context: Dictionary, work: Dictionary, battle: Dictiona
 	var origins: Array = []
 	var exploit_candidates: Array = []
 	var phase := str(work.get("phase", ""))
+	var mobile_overrun: bool = battle.get("overrun", false) and context.get("mobileOverrun", false)
 	for unit: Dictionary in remaining:
-		unit["lastAttack"] = phase
+		if not mobile_overrun:
+			unit["lastAttack"] = phase
 		touched[str(unit.get("id", ""))] = true
 		if not origins.has(unit.get("hex", "")):
 			origins.append(unit.get("hex", ""))
@@ -545,12 +548,13 @@ static func _finish_work(context: Dictionary, work: Dictionary, battle: Dictiona
 			(units[id] as Dictionary)["exploit"] = true
 			touched[id] = true
 	var attacked: Dictionary = _dict(work.get("attacked", {})).duplicate(true)
-	attacked[phase + ":" + battle_hex] = true
+	if not mobile_overrun:
+		attacked[phase + ":" + battle_hex] = true
 	work["attacked"] = attacked
 	var advance_ids: Array = []
 	var overrun_battle := bool(battle.get("overrun", false))
 	var can_advance := overrun_battle or Retreat.may_advance({"spentCombatSupply": true, "attackerChoseRetreat": has_attacker_retreat})
-	if can_advance and not Support.combat_hexes(work, defender_side).has(battle_hex) \
+	if can_advance and not (mobile_overrun and has_attacker_retreat) and not Support.combat_hexes(work, defender_side).has(battle_hex) \
 			and not Support.is_source(context, battle_hex, defender_side):
 		for unit: Dictionary in _survivors(work, battle.get("attackers", [])):
 			var from := str(unit.get("hex", ""))

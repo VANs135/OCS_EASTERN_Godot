@@ -13,6 +13,23 @@ func _draw() -> void:
 		return
 	draw_face(self, get_theme_font("font"), Rect2(Vector2(2, 2), size - Vector2(4, 4)),
 		piece, definition, selected or is_hovered())
+	if is_dg(piece):
+		draw_dg(self, get_theme_font("font"), Vector2(1, 1), size.x)
+
+
+static func is_dg(unit: Dictionary) -> bool:
+	return bool(unit.get("disorganized", unit.get("dg", false)))
+
+
+## 状态标记与算子底图分离，地图按堆叠、底栏按单枚显示。
+static func draw_dg(surface: CanvasItem, font: Font, at: Vector2, width: float) -> void:
+	var font_size := clampi(roundi(width * 0.27), 10, 14)
+	var badge := Rect2(at.round(), Vector2(font_size * 2.0 + 3, font_size + 5))
+	surface.draw_rect(badge.grow(1), Color("#33130e"))
+	surface.draw_rect(badge, Color("#9b291e"))
+	surface.draw_rect(badge, Color("#ffbc72"), false, 1.0)
+	surface.draw_string(font, badge.position + Vector2(0, font_size + 1), "DG",
+		HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, font_size, Color("#fff2cd"))
 
 
 ## 棋面由实际单位字段排版，地图和堆叠栏共用。

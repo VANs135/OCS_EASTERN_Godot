@@ -3,6 +3,7 @@ extends RefCounted
 const Result := preload("res://scripts/core/result.gd")
 const CombatActions := preload("res://scripts/rules/series/actions/combat_actions.gd")
 const OverrunActions := preload("res://scripts/rules/series/actions/overrun_actions.gd")
+const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const BreakoutActions := preload("res://scripts/rules/series/actions/breakout_actions.gd")
 
 
@@ -34,8 +35,14 @@ static func overrun_roll(game: RefCounted, ids: Array, target: String, attack_sp
 		defender_terrain, attacker_terrains)
 	if not planned.ok:
 		return planned
+	var origin: String = game.state.units[ids[0]].hex
+	for id: String in StackMovement.active(game):
+		if not ids.has(id) and not game.is_transport_point(game.state.units[id]):
+			game.state.stopped[id] = true
+	game.state["overrunOrigin"] = origin
+	game.state["moving"] = ids.duplicate()
 	game._apply_action_patch(planned.value.patch)
-	if game.state.phase == "movement":
+	if game.state.phase == "movement" and game.actor() == "axis":
 		game.state["axisUnitMoved"] = true
 	game._sync_breakdown_window()
 	return Result.success(game.state.pending)
@@ -93,7 +100,7 @@ static func settle(game: RefCounted, attacking_losses: int, defending_losses: in
 	_destroy_construction_entries(game, planned.value)
 	_destroy_construction_changed(game, before_hexes)
 	game._sync_breakdown_window()
-	return Result.success(true)
+	return _resume_overrun(game)
 
 
 static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
@@ -103,6 +110,29 @@ static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
 	game._apply_action_patch(planned.value.patch)
 	_destroy_construction_entries(game, planned.value)
 	game._sync_breakdown_window()
+	return _resume_overrun(game)
+
+
+## 8.0 / 8.1f：撤退结束移动，守方让出目标后参突者全部免费推进。
+static func _resume_overrun(game: RefCounted) -> Dictionary:
+	if not game.state.has("overrunOrigin") or game.state.pending.has("routes"):
+		return Result.success(true)
+	var origin: String = game.state.overrunOrigin
+	var survivors: Array = []
+	for id: String in StackMovement.active(game):
+		var unit: Dictionary = game.state.units.get(id, {})
+		if unit.is_empty():
+			continue
+		if unit.hex != origin:
+			game.state.stopped[id] = true
+		else:
+			survivors.append(id)
+	if game.state.pending.has("advance"):
+		var advanced := advance_after_combat(game, game.state.pending.advance.duplicate())
+		if not advanced.ok:
+			return advanced
+	game.state.erase("overrunOrigin")
+	StackMovement.update(game, survivors)
 	return Result.success(true)
 
 

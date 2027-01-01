@@ -2,6 +2,7 @@ extends RefCounted
 
 ## 斯摩棱斯克空军任务宣布薄封装：通用任务规则在 L1 `air_mission_actions.gd`。
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const MapRules := preload("res://works/smolensk/rules/map_rules.gd")
 const SovietRules := preload("res://works/smolensk/rules/soviet_rules.gd")
 
@@ -12,7 +13,11 @@ static func context(game: RefCounted) -> Dictionary:
 		"actor": game.actor(),
 		"compiled": game.compiled,
 		"errorNamespace": "smolensk",
+		"freeAirMissions": true,
 		"aircraftDefinitions": game.catalog.aircraft,
+		"airBoxTarget": AirBasing.BOX,
+		"transferLanding": func(side: String, target: String, active: int) -> Dictionary:
+			return AirBasing.check(game, side, target, active),
 		"board": {
 			"area": game.board.area,
 			"cells": game.board.cells,

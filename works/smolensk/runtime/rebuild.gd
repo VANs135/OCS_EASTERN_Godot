@@ -7,6 +7,8 @@ extends RefCounted
 ## 13.5e：卡车仅在敌方行动摧毁/夺取时以 1 Eq 重建；13.5f/1.6：飞机仅 Ftr/Tac 补 1 步并在友方基地激活抵达。
 
 const Result := preload("res://scripts/core/result.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
+const Opening := preload("res://works/smolensk/runtime/opening.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 
@@ -293,7 +295,7 @@ static func hexes(game: RefCounted, side: String, key: String) -> Array:
 	if candidate.aircraft:
 		var out: Array = []
 		for base: Dictionary in game.state.airBases:
-			if str(base.get("side", "")) == side and str(base.get("kind", "hex")) == "hex":
+			if AirBasing.check(game, side, str(base.get("hex", "")), 1).ok:
 				out.append(str(base.get("hex", "")))
 		return out.filter(func(hex: String) -> bool: return hex != "")
 	if not bool(candidate.inDeadPile):
@@ -413,11 +415,10 @@ static func plan(game: RefCounted, side: String, key: String, repl_hex: String,
 	if not _can_afford(holdings, cost):
 		return Result.failure("13.5", "补员不足：需 %s" % _cost_text(cost))
 	if aircraft:
-		var base_hexes := hexes(game, side, key)
-		if base_hexes.is_empty():
-			return Result.failure("13.5f", "没有友方空军基地可供飞机重建（13.5f）")
-		if repl_hex == "" or not base_hexes.has(repl_hex):
-			return Result.failure("13.5f", "请选择友方空军基地作为飞机重建落点（13.5f）")
+		if repl_hex != AirBasing.BOX:
+			var landing := AirBasing.check(game, side, repl_hex, 1)
+			if not landing.ok:
+				return landing
 	else:
 		if repl_hex == "":
 			return Result.failure("13.5a", "请选择重建落点（13.5a）")
@@ -451,17 +452,17 @@ static func commit(game: RefCounted, side: String, key: String, repl_hex: String
 		holdings[resource] = int(holdings.get(resource, 0)) - int(info.cost[resource])
 	var steps_after := int(info.stepsAfter)
 	var printed := int(candidate.printedSteps)
+	var id := str(key).trim_prefix("map:")
 	if str(key).begins_with("dead:"):
 		var index := int(str(key).trim_prefix("dead:"))
 		if index >= 0 and index < game.state.deadPile.size():
 			game.state.deadPile.remove_at(index)
 		unit["definitionId"] = _def_id(unit)
-		unit["kind"] = "aircraft" if bool(info.aircraft) else "ground"
 		if str(unit.get("name", "")) == "":
 			var definition: Dictionary = game.catalog.aircraft.get(str(unit.definitionId), {}) if bool(info.aircraft) \
 				else game.catalog.groundUnits.get(str(unit.definitionId), {})
 			unit["name"] = str(definition.get("vassalName", definition.get("name", unit.definitionId)))
-		var id := str(unit.get("id", ""))
+		id = str(unit.get("id", ""))
 		if id == "" or game.state.units.has(id):
 			var counter := 1300
 			while game.state.units.has("rb-%d" % counter):
@@ -469,28 +470,33 @@ static func commit(game: RefCounted, side: String, key: String, repl_hex: String
 			id = "rb-%d" % counter
 			unit["id"] = id
 		unit["side"] = side
-		unit["hex"] = repl_hex
+		unit["hex"] = "" if repl_hex == AirBasing.BOX else repl_hex
 		unit["steps"] = steps_after
 		unit["printedSteps"] = printed
 		unit["stepsLost"] = maxi(0, printed - steps_after)
 		unit["mode"] = "combat" if bool(info.aircraft) else str(mode)
 		unit["moveMode"] = unit["mode"] == "move"
 		if bool(info.aircraft):
+			unit["kind"] = "aircraft"
 			unit["active"] = true
-			unit["box"] = ""
+			unit["box"] = "air" if repl_hex == AirBasing.BOX else ""
 		else:
+			# 初设死亡堆只有简表。用与初设相同的算子数据补全战斗属性，保留剧本编队名。
+			var base := Opening.ground_unit(game.catalog.groundUnits[unit.definitionId], repl_hex,
+				{"side": side, "setupMode": mode}, id)
+			unit.merge(base)
+			unit["kind"] = base.kind
 			unit["reserve"] = false
 			unit["disorganized"] = false
 		game.state.units[id] = unit
 	else:
-		var id := str(key).trim_prefix("map:")
 		var target: Dictionary = game.state.units[id]
 		target["steps"] = steps_after
 		target["stepsLost"] = maxi(0, printed - steps_after)
 		target["mode"] = str(mode)
 		target["moveMode"] = str(mode) == "move"
 	var detail := "13.5 重建：%s 于 %s（耗 %s；补回 %d 步）" % [
-		str(candidate.name), repl_hex, _cost_text(info.cost), int(info.stepsRebuilt)]
+		str(candidate.name), "图外机场" if repl_hex == AirBasing.BOX else repl_hex, _cost_text(info.cost), int(info.stepsRebuilt)]
 	game._log(detail)
 	return Result.success({"detail": detail, "cost": info.cost, "hex": repl_hex,
-		"key": key, "stepsAfter": steps_after})
+		"key": key, "unitId": id, "stepsAfter": steps_after})

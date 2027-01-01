@@ -57,6 +57,8 @@ static func plan(context: Dictionary, kind: String, plane_ids: Array, target: St
 	var definitions: Dictionary = _dict(context.get("aircraftDefinitions", {}))
 	var units: Dictionary = _dict(state.get("units", {}))
 	var legs := {}
+	var transfer_active := 0
+	var to_box := _box_target(context, target)
 	for raw_id: Variant in plane_ids:
 		var id := str(raw_id)
 		var unit: Dictionary = _dict(units.get(id, {}))
@@ -79,6 +81,18 @@ static func plan(context: Dictionary, kind: String, plane_ids: Array, target: St
 			return Result.failure(_code(context, "air-range"),
 				"%s 超出航程（%d / %d）" % [str(unit.get("name", id)), used, maximum])
 		legs[id] = {"distance": used, "maximum": maximum}
+		if kind == "base-transfer":
+			var fighter := str(definition.get("aircraftType", "")).contains("F")
+			var active := Aircraft.transfer_keeps_active(fighter, used <= normal)
+			legs[id]["activeOnArrival"] = active
+			if active and str(unit.get("hex", "")) != target:
+				transfer_active += 1
+	# 14.2a / 14.11：按整批到达后的状态检查，在防空掷骰和修改飞机之前拒绝超限。
+	var landing := _callable(context, "transferLanding")
+	if kind == "base-transfer" and not to_box and landing.is_valid():
+		var verified: Dictionary = landing.call(side, target, transfer_active)
+		if not verified.ok:
+			return verified
 	return Result.success({"aircraft": legs, "target": target, "kind": kind, "segment": segment})
 
 
@@ -117,14 +131,16 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 		var column := BarrageResolution.match_row_index(columns, int(roundi(strength)))
 		if table.is_empty() or column < 0 or column >= columns.size():
 			return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应列")
-		var costs: Array = _array(table.get("cost", []))
-		if column >= costs.size():
-			return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应列")
-		var cost := int(costs[column]) + Missions.bombing_supply_cost()
-		var payer_hex := str(Support.unit_by_id(state, str(plane_ids[0])).get("hex", target))
-		var paid := BarrageActions.pay_work(context, work, cost, payer_hex, "", source_id, touched)
-		if not paid.ok:
-			return paid
+		var cost := 0
+		if not context.get("freeAirMissions", false):
+			var costs: Array = _array(table.get("cost", []))
+			if column >= costs.size():
+				return Result.failure(_code(context, "barrage-table"), "轰炸表缺少对应列")
+			cost = int(costs[column]) + Missions.bombing_supply_cost()
+			var payer_hex := str(Support.unit_by_id(state, str(plane_ids[0])).get("hex", target))
+			var paid := BarrageActions.pay_work(context, work, cost, payer_hex, "", source_id, touched)
+			if not paid.ok:
+				return paid
 		var rolled := Rng.roll_dice(_dict(work.get("rng", {})), 2)
 		if not rolled.ok:
 			return Result.failure(_code(context, "barrage-dice"), "无法掷骰")
@@ -267,20 +283,17 @@ static func execute(context: Dictionary, kind: String, plane_ids: Array, target:
 		outcome_obj = combat
 		state_keys.append("deadPile")
 	elif kind in ["base-transfer", "transport"]:
-		var definitions := _dict(context.get("aircraftDefinitions", {}))
+		var to_box := _box_target(context, target)
 		for raw_id: Variant in plane_ids:
 			var id := str(raw_id)
 			var unit: Dictionary = Support.unit_by_id(work, id)
-			var definition: Dictionary = _dict(definitions.get(str(unit.get("definitionId", "")), {}))
-			var distance := int(Support.distance_between(context, str(unit.get("hex", "")), target))
-			var normal := int(definition.get("rangeHexes", 0))
-			unit["hex"] = target
-			unit["box"] = ""
+			var leg: Dictionary = planned.value.aircraft[id]
+			unit["hex"] = "" if to_box else target
+			unit["box"] = "air" if to_box else ""
 			touched[id] = true
 			if kind == "base-transfer":
-				var fighter: bool = str(definition.get("aircraftType", "")).contains("F")
-				unit["active"] = Aircraft.transfer_keeps_active(fighter, distance <= normal)
-			outcome_obj = {"movedTo": target, "distance": distance}
+				unit["active"] = leg.activeOnArrival
+			outcome_obj = {"movedTo": target, "distance": leg.distance}
 		if kind == "transport":
 			if not cargo.is_empty():
 				var carried := _deploy_cargo(context, work, cargo, target, side, touched, options, true)
@@ -865,8 +878,15 @@ static func _facility_table(context: Dictionary) -> Dictionary:
 	return table if table is Dictionary else {}
 
 
+static func _box_target(context: Dictionary, target: String) -> bool:
+	return target != "" and target == str(context.get("airBoxTarget", ""))
+
+
 static func _distance(context: Dictionary, unit: Dictionary, target: String) -> int:
 	var hex := str(unit.get("hex", ""))
+	if _box_target(context, target):
+		var to_box := _callable(context, "airBoxDistance")
+		return int(to_box.call(unit, hex)) if hex != "" and to_box.is_valid() else -1
 	if hex != "":
 		return Support.distance_between(context, hex, target)
 	if str(unit.get("box", "")) == "":
@@ -911,6 +931,8 @@ static func _has_correct_spotter(context: Dictionary, side: String, target: Stri
 
 
 static func _target_allowed(context: Dictionary, side: String, kind: String, target: String) -> bool:
+	if _box_target(context, target):
+		return kind == "base-transfer"
 	if kind == "interdiction":
 		var hook := _callable(context, "airMissionTargetAllowed")
 		return hook.is_valid() and bool(hook.call(side, kind, target))

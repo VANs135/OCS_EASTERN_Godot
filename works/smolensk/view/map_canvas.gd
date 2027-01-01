@@ -4,6 +4,7 @@ signal hex_selected(hex: String)
 signal hex_double_clicked(hex: String)
 signal inspect_requested(hex: String)
 signal hovered(hex: String)
+signal counters_selected(hexes: Array, append: bool, toggle: bool)
 
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
@@ -20,10 +21,17 @@ const BACK := Color("#292915")
 var game: RefCounted
 var selected := ""
 var preview: Array = []
+var preview_text := ""
+var preview_obstacle := Rect2()
+var selected_ids: Array = []
+var formation := ""
+var box_enabled := false
 var coverage := {}
 var reach := {}
 var focused_unit := ""
 var payment_hexes := {}
+var sources: Array = []
+var attack_markers := {}
 var show_image := true
 var show_grid := false
 var show_labels := true
@@ -39,6 +47,11 @@ var _bounds := Rect2()
 var _press := Vector2.ZERO
 var _drag := false
 var _mouse_down := false
+var _button := 0
+var _boxing := false
+var _box_end := Vector2.ZERO
+var _append := false
+var _toggle := false
 var _font: Font
 var _map_scan: Texture2D
 var _scan_rect := Rect2()
@@ -47,6 +60,7 @@ var _scan_rect := Rect2()
 func configure(source: RefCounted, font: Font) -> void:
 	game = source
 	_font = font
+	mouse_exited.connect(_clear_hover)
 	_map_scan = Assets.map_texture()
 	if _map_scan != null:
 		var calibration: Dictionary = game.catalog.documents.mapConfig.geometry
@@ -69,6 +83,7 @@ func configure(source: RefCounted, font: Font) -> void:
 
 
 func fit() -> void:
+	_clear_hover()
 	if _bounds.size.x <= 0 or size.x <= 0:
 		return
 	var viewport := size
@@ -78,6 +93,7 @@ func fit() -> void:
 
 
 func zoom_by(factor: float, around: Vector2) -> void:
+	_clear_hover()
 	var before := _zoom
 	_zoom = clampf(_zoom * factor, 0.25, 3.5)
 	_offset = around - (around - _offset) * (_zoom / before)
@@ -91,6 +107,7 @@ func reveal(hex: String, limit: float) -> void:
 	var margin := RADIUS * _zoom + 20
 	if p.x > limit - margin:
 		_offset.x -= p.x - (limit - margin)
+		_clear_hover()
 
 
 func _center(id: String) -> Vector2:
@@ -163,8 +180,6 @@ func _draw() -> void:
 		var outline := _polygon(_center(selected), RADIUS * _zoom - 2.0)
 		outline.append(outline[0])
 		draw_polyline(outline, GLOW, 2.0, true)
-	for index: int in range(1, preview.size()):
-		draw_line(_center(preview[index - 1]), _center(preview[index]), Color("#a3c99e"), 3.0, true)
 	for dump: Dictionary in game.state.dumps.values():
 		if visible_side != "" and dump.side != visible_side:
 			continue
@@ -180,6 +195,24 @@ func _draw() -> void:
 			piles[unit.hex].append(unit)
 	for hex: String in piles:
 		_draw_pile(_center(hex), piles[hex])
+	for hex: String in attack_markers:
+		if not drawn.has(hex):
+			continue
+		var outline := _polygon(_center(hex), RADIUS * _zoom - 1.0)
+		outline.append(outline[0])
+		var color := Color("#ffb45c") if attack_markers[hex] == "突" else Color("#ff7663")
+		draw_polyline(outline, color, 2.5, true)
+		var badge := _center(hex) + Vector2(RADIUS * _zoom * 0.52, -RADIUS * _zoom * 0.52)
+		draw_circle(badge, 10, Color("#492016"))
+		draw_arc(badge, 10, 0, TAU, 24, color, 1.5, true)
+		draw_string(_font, badge + Vector2(-6, 4), attack_markers[hex], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	for hex: String in sources:
+		if not drawn.has(hex):
+			continue
+		var p := _center(hex) + Vector2(0, -RADIUS * _zoom * 0.65)
+		draw_circle(p, 10, Color("#0e4039"))
+		draw_arc(p, 10, 0, TAU, 24, Color("#9fefd6"), 1.5, true)
+		draw_string(_font, p + Vector2(-6, 4), "源", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	for marker: Dictionary in game.state.get("markers", []):
 		if marker.get("kind", "") != "trainbusting" or not drawn.has(str(marker.get("hex", ""))):
 			continue
@@ -229,6 +262,41 @@ func _draw() -> void:
 		draw_circle(head_pos, head_radius, Color("#d9c27a"))
 		draw_string(_font, head_pos + Vector2(-head_radius * 0.62, head_radius * 0.45), "端",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, int(maxf(8, 10 * _zoom)), Color("#141512"))
+	if preview.size() > 1:
+		_draw_route()
+	if _boxing and _drag:
+		var box := Rect2(_press, _box_end - _press).abs()
+		draw_rect(box, Color("#68dbe52b"))
+		draw_rect(box, Color("#8ceaf2"), false, 2)
+
+
+func _draw_route() -> void:
+	var points := PackedVector2Array()
+	for hex: String in preview:
+		points.append(_center(hex))
+	draw_polyline(points, Color("#101d22c0"), 5.0, true)
+	draw_polyline(points, Color("#b0f5cc"), 2.5, true)
+	for point: Vector2 in points:
+		draw_circle(point, 3.0, Color("#d7ffe4"))
+	if preview_text == "":
+		return
+	var end := points[points.size() - 1]
+	var width := _font.get_string_size(preview_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 20
+	var box := _route_label_box(end, width)
+	draw_rect(box, Color("#122323f5"))
+	draw_string(_font, box.position + Vector2(10, 19), preview_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#c6fada"))
+
+
+func _route_label_box(end: Vector2, width: float) -> Rect2:
+	var offset_y := -55.0 if end.y > 58 else 23.0
+	var at := Vector2(clampf(end.x - width / 2, 3, maxf(3, size.x - width - 3)), end.y + offset_y)
+	var box := Rect2(at, Vector2(width, 28))
+	if box.intersects(preview_obstacle):
+		if end.x > preview_obstacle.end.x and preview_obstacle.end.x + width + 6 < size.x:
+			box.position.x = preview_obstacle.end.x + 3
+		else:
+			box.position.y = maxf(end.y + 23, preview_obstacle.end.y + 3)
+	return box
 
 
 func _draw_schematic_features(drawn: Dictionary) -> void:
@@ -282,10 +350,18 @@ func _draw_pile(at: Vector2, pile: Array) -> void:
 	var w := clampf(43 * _zoom, 20.0, 66.0)
 	var rect := Rect2(at - Vector2(w, w) / 2.0, Vector2(w, w))
 	var unit: Dictionary = pile[0]
+	var highlighted := false
+	var picked := false
 	for item: Dictionary in pile:
-		if item.id == focused_unit:
+		var member: bool = formation != "" and item.side == game.actor() and item.get("formation") == formation
+		var chosen := selected_ids.has(item.id)
+		if item.id == focused_unit or (unit.id != focused_unit and (chosen or (member and not picked))):
 			unit = item
-			break
+		highlighted = highlighted or member
+		picked = picked or chosen
+	if highlighted:
+		draw_rect(rect.grow(5), Color("#190e00da"), false, 6)
+		draw_rect(rect.grow(5), Color("#ffbb44"), false, 3)
 	for index: int in range(mini(pile.size(), 3) - 1, 0, -1):
 		var back := Rect2(rect.position + Vector2(2, -3) * index, rect.size)
 		draw_rect(back, Color("#7d795d"))
@@ -293,6 +369,10 @@ func _draw_pile(at: Vector2, pile: Array) -> void:
 	var definitions: Dictionary = game.catalog.aircraft if unit.kind == "aircraft" else game.catalog.groundUnits
 	Face.draw_face(self, _font, rect, unit, definitions.get(unit.get("definitionId", ""), {}),
 		unit.id == focused_unit or unit.hex == selected)
+	if picked and selected_ids.size() > 1:
+		draw_rect(rect.grow(1), Color("#66edff"), false, 2)
+	if pile.any(Face.is_dg):
+		Face.draw_dg(self, _font, rect.position - Vector2(6, 6), w)
 	if pile.size() > 1:
 		var chip := Rect2(rect.end - Vector2(10, 10), Vector2(15, 14))
 		draw_rect(chip, UI.PANEL)
@@ -319,15 +399,44 @@ func _pick(point: Vector2) -> String:
 	return found
 
 
+func _clear_hover() -> void:
+	if _hovered != "":
+		_hovered = ""
+		hovered.emit("")
+
+
+func cancel_box() -> bool:
+	if not _boxing:
+		return false
+	_mouse_down = false
+	_boxing = false
+	_drag = false
+	queue_redraw()
+	return true
+
+
+func _box_hexes(end: Vector2) -> Array:
+	var box := Rect2(_press, end - _press).abs().grow(0.01)
+	var result: Array = []
+	for hex: String in game.board.area:
+		if box.has_point(_center(hex)):
+			result.append(hex)
+	return result
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			if _mouse_down:
+				accept_event()
+				return
 			zoom_by(1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.16, event.position)
 			accept_event()
 			return
 		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			if event.pressed:
-				if event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+				if event.button_index == MOUSE_BUTTON_LEFT and event.double_click \
+						and not (event.ctrl_pressed or event.shift_pressed):
 					var double_hex := _pick(event.position)
 					if double_hex != "":
 						hex_double_clicked.emit(double_hex)
@@ -336,9 +445,19 @@ func _gui_input(event: InputEvent) -> void:
 				_mouse_down = true
 				_drag = false
 				_press = event.position
-			elif _mouse_down:
+				_button = event.button_index
+				_boxing = box_enabled and _button == MOUSE_BUTTON_LEFT
+				_append = event.shift_pressed
+				_toggle = event.ctrl_pressed
+			elif _mouse_down and _button == event.button_index:
 				_mouse_down = false
-				if not _drag:
+				var select := _boxing and box_enabled and (_drag or _append or _toggle)
+				_boxing = false
+				if select:
+					var hexes := _box_hexes(event.position) if _drag else [_pick(event.position)]
+					counters_selected.emit(hexes, _append, _toggle)
+					queue_redraw()
+				elif not _drag:
 					var hex := _pick(event.position)
 					if hex != "":
 						if event.button_index == MOUSE_BUTTON_LEFT:
@@ -355,6 +474,10 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		if _drag or event.position.distance_to(_press) > 6.0:
 			_drag = true
-			_offset += event.relative
+			_clear_hover()
+			if _boxing:
+				_box_end = event.position
+			else:
+				_offset += event.relative
 			queue_redraw()
 			accept_event()

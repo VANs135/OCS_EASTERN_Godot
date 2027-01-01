@@ -6,9 +6,11 @@ extends RefCounted
 const Match := preload("res://works/smolensk/runtime/match.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
+const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
+const RollFeedback := preload("res://works/smolensk/runtime/roll_feedback.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
-const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
+const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
 	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
@@ -73,11 +75,24 @@ func dispatch(request: Dictionary) -> Dictionary:
 	var command := {"id": request.get("id", "local:%d" % revision()),
 		"expectedRevision": request.get("revision", revision()), "action": action}
 	var before: Dictionary = _game.state.duplicate(true)
+	var feedback := {}
 	var accepted := CommandLog.accept_command(_record, "local", command,
 		func(next: Dictionary, _seat: String, order: Dictionary) -> Dictionary:
 			_game.state = next
+			next.rng["_dice"] = []
 			var result := _run(order)
-			return Result.success(_game.state) if result.ok else result)
+			var groups: Array = _game.state.rng.get("_dice", [])
+			_game.state.rng.erase("_dice")
+			if not result.ok:
+				return result
+			var report: Dictionary = result.value if result.get("value") is Dictionary else {}
+			if order.type in ["air-mission", "artillery-barrage", "air-interception", "rebuild"]:
+				feedback["report"] = report.duplicate(true)
+			if not groups.is_empty():
+				var rolls := RollFeedback.describe(order, report, groups)
+				feedback["rolls"] = rolls
+				_game.state.history.append(RollFeedback.history_line(rolls))
+			return Result.success(_game.state))
 	if not accepted.ok:
 		_game.state = _record.state
 		return accepted
@@ -89,7 +104,10 @@ func dispatch(request: Dictionary) -> Dictionary:
 		if _undo_states.size() > 30:
 			_undo_states.pop_front()
 	_shown = project()
-	return Result.success(view())
+	# 单次回执不进入静态投影，刷新、撤回或重发命令不会重复弹出旧骰组。
+	var response := view()
+	response.merge(feedback)
+	return Result.success(response)
 
 
 func can_undo() -> bool:
@@ -110,10 +128,20 @@ func undo() -> bool:
 
 func _run(action: Dictionary) -> Dictionary:
 	var unit_id := str(action.get("unitId", ""))
+	if not StackMovement.active(_game).is_empty():
+		var allowed := ["move", "finish-move", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat"]
+		if not allowed.has(action.type):
+			return StackMovement.blocked()
+	if action.has("unitIds") and action.type in ["flip", "setup-flip", "fuel"]:
+		return _counter_batch(action)
 	match str(action.type):
 		"advance":
 			return _game.advance()
 		"setup-move":
+			if action.has("unitIds"):
+				if not _is_string_list(action.unitIds):
+					return Result.failure("setup:ids", "初设名单有误")
+				return _game.setup_move_group(action.unitIds, str(action.get("target", "")))
 			return _game.setup_move_unit(unit_id, str(action.get("target", "")))
 		"setup-flip":
 			return _game.setup_flip_unit(unit_id)
@@ -124,9 +152,15 @@ func _run(action: Dictionary) -> Dictionary:
 		"reserve-release":
 			return _game.release_reserve(unit_id)
 		"fuel":
-			return _game.fuel_unit(unit_id, str(action.get("source", "")))
+			return _game.fuel_unit(unit_id, str(action.get("source", "")), str(action.get("method", "single")))
 		"move":
+			if action.has("unitIds"):
+				if not _is_string_list(action.unitIds):
+					return Result.failure("move:ids", "移动名单有误")
+				return StackMovement.move(_game, action.unitIds, str(action.get("target", "")))
 			return _game.move_unit(unit_id, str(action.get("target", "")))
+		"finish-move":
+			return StackMovement.finish(_game)
 		"supply-choose":
 			return Supply.choose(_game, str(action.get("hex", "")), str(action.get("source", "")))
 		"supply-forage":
@@ -335,6 +369,33 @@ func _run(action: Dictionary) -> Dictionary:
 	return Result.failure("invalid_command_action", "无法识别此操作或缺少必要参数")
 
 
+## 同一条命令在 CommandLog 的局面副本上逐枚裁决。任一失败时整组丢弃，成功只记一次撤回。
+func _counter_batch(action: Dictionary) -> Dictionary:
+	if not _is_string_list(action.unitIds) or action.unitIds.is_empty() or action.has("unitId"):
+		return Result.failure("counter:ids", "请选择有效的算子")
+	if _game.is_setup_open() != (action.type == "setup-flip") or not _game.state.pending.is_empty() \
+			or _game.state.outcome != "":
+		return Result.failure("counter:window", "当前不能批量操作")
+	if action.type == "fuel" and action.get("method", "single") != "single":
+		return Result.failure("counter:fuel", "批量逐枚供油不能同时使用编队或指挥部供油")
+	var seen := {}
+	for id: String in action.unitIds:
+		var unit: Dictionary = _game.state.units.get(id, {})
+		if seen.has(id) or unit.get("side") != _game.actor() or not unit.get("combat", false):
+			return Result.failure("counter:ids", "所选算子重复或不属于本方战斗单位")
+		seen[id] = true
+	for id: String in action.unitIds:
+		var result: Dictionary
+		match action.type:
+			"setup-flip": result = _game.setup_flip_unit(id)
+			"flip": result = _game.flip_unit(id)
+			"fuel": result = _game.fuel_unit(id, str(action.get("source", "")))
+		if not result.ok:
+			_game.clear_caches()
+			return Result.failure(result.errorCode, "%s · %s" % [_game.state.units[id].name, result.errorMessage])
+	return Result.success(true)
+
+
 static func _is_string_list(value: Variant) -> bool:
 	return value is Array and value.all(func(item: Variant) -> bool: return item is String)
 
@@ -367,6 +428,7 @@ func project() -> Dictionary:
 			"exploit": bool(unit.get("exploit", false))})
 	return {
 		"session": "smolensk", "scenarioId": str(_game.scenario.get("scenarioId", "")),
+		"moving": state.get("moving", []).duplicate(), "stopped": state.get("stopped", {}).duplicate(),
 		"revision": revision(), "phase": str(state.phase), "phasing": str(state.phasing),
 		"actor": _game.actor(), "turn": int(state.get("turn", 1)), "date": str(_game.board.date),
 		"outcome": str(state.outcome), "pending": state.pending.duplicate(true),
