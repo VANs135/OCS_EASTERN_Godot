@@ -54,6 +54,19 @@ static func scenario(scenario_id: String) -> Dictionary:
 	return {}
 
 
+## 联动存档按外层 mapId/openingId 反查目录剧本：菜单读档页把联动档挂回对应开局入口。
+static func scenario_for_linked(map_id: String, opening_id: String) -> Dictionary:
+	if map_id.is_empty() or opening_id.is_empty():
+		return {}
+	var catalog := entries()
+	if not catalog.ok:
+		return {}
+	for entry: Dictionary in catalog.value.scenarios:
+		if str(entry.get("mapId", "")) == map_id and str(entry.get("openingId", "")) == opening_id:
+			return entry
+	return {}
+
+
 static func _work(raw: Variant, seen_works: Dictionary, seen_scenarios: Dictionary) -> Dictionary:
 	if not raw is Dictionary:
 		return Result.failure("catalog:work", "作品条目须为对象")
@@ -93,6 +106,7 @@ static func _scenario(raw: Variant, work: Dictionary, registry: Dictionary, seen
 	if not registry.has(scenario_id):
 		return Result.failure("catalog:scenario", "%s 的剧本 %s 未在作品登记中声明" % [work_id, scenario_id])
 	seen[scenario_id] = true
+	var reg_row: Dictionary = registry.get(scenario_id, {})
 	for field: String in ["title", "date", "turns", "maps", "kind", "status"]:
 		if str(row.get(field, "")).is_empty():
 			return Result.failure("catalog:scenario", "剧本 %s 缺少 %s" % [scenario_id, field])
@@ -129,6 +143,7 @@ static func _scenario(raw: Variant, work: Dictionary, registry: Dictionary, seen
 		"date": str(row.date), "turns": str(row.turns), "maps": str(row.maps), "kind": str(row.kind),
 		"status": status, "modes": (modes as Array).duplicate(),
 		"dataPack": data_pack, "scene": scene, "save": save, "entry": entry, "note": str(row.get("note", "")),
+		"mapId": str(reg_row.get("mapId", "")), "openingId": str(reg_row.get("openingId", "")),
 	})
 
 
@@ -144,8 +159,8 @@ static func _registry(path: String, work_id: String) -> Dictionary:
 	var rows: Variant = document.get("scenarios")
 	if not rows is Array:
 		return Result.failure("catalog:registry", "作品 %s 的登记表没有剧本数组" % work_id)
-	var ids := {}
+	var rows_by_id := {}
 	for row: Variant in rows:
 		if row is Dictionary and not str((row as Dictionary).get("scenarioId", "")).is_empty():
-			ids[str((row as Dictionary).scenarioId)] = true
-	return Result.success(ids)
+			rows_by_id[str((row as Dictionary).scenarioId)] = (row as Dictionary).duplicate(true)
+	return Result.success(rows_by_id)

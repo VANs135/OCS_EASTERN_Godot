@@ -287,6 +287,7 @@ static func save_slot(game: Dictionary, slot: String) -> Dictionary:
 	if renamed != OK:
 		DirAccess.remove_absolute(pending)
 		return Result.failure("link:save-io", "无法落盘存档：%s" % path)
+	_slot_cache.erase(path)
 	var header := MergedSave.peek(text)
 	return Result.success({"path": path, "bytes": bytes, "header": header.value if header.ok else {}})
 
@@ -315,6 +316,11 @@ static func load_slot(slot: String, seed: int = 1) -> Dictionary:
 
 ## 存档列表：只读外层识别字段与前缀；字面量损坏的档也列出来并带错误码，
 ## 让界面能提示「这一格读不了」而不是让它从列表里凭空消失。
+## 菜单每次渲染读档页都会调本函数，而单份合并存档 3.4–5.3 MB（整份 str_to_var 实测 ~0.22 s/份），
+## 故按「路径 + 修改时间 + 字节数」缓存外层结果（`save_slot`/`delete_slot` 落盘即失效）：
+## 返回的每项都是缓存副本，调用方加字段不会污染缓存。
+static var _slot_cache: Dictionary = {}
+
 static func list_slots() -> Array:
 	var out: Array = []
 	if not DirAccess.dir_exists_absolute(SAVE_DIR):
@@ -323,14 +329,25 @@ static func list_slots() -> Array:
 		if not name.ends_with(SAVE_SUFFIX):
 			continue
 		var path := "%s/%s" % [SAVE_DIR, name]
-		var bytes := FileAccess.get_file_as_bytes(path).size()
-		var entry := {"slot": name.trim_suffix(SAVE_SUFFIX), "path": path, "bytes": bytes}
+		var mtime := FileAccess.get_modified_time(path)
+		var file := FileAccess.open(path, FileAccess.READ)
+		var bytes := file.get_length() if file != null else 0
+		if file != null:
+			file.close()
+		var cached: Dictionary = _slot_cache.get(path, {})
+		if not cached.is_empty() and int(cached.get("mtime", -1)) == mtime \
+				and int(cached.get("bytes", -1)) == bytes:
+			out.append((cached.get("entry", {}) as Dictionary).duplicate(true))
+			continue
+		var entry := {"slot": name.trim_suffix(SAVE_SUFFIX), "path": path, "bytes": bytes,
+			"savedAt": mtime}
 		var head := MergedSave.peek(FileAccess.get_file_as_string(path))
 		if head.ok:
 			entry.merge(head.value, true)
 		else:
 			entry["errorCode"] = str(head.get("errorCode", ""))
 			entry["errorMessage"] = str(head.get("errorMessage", ""))
+		_slot_cache[path] = {"mtime": mtime, "bytes": bytes, "entry": entry.duplicate(true)}
 		out.append(entry)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.slot) < str(b.slot))
 	return out
@@ -346,6 +363,7 @@ static func delete_slot(slot: String) -> Dictionary:
 	var err := DirAccess.remove_absolute(path)
 	if err != OK:
 		return Result.failure("link:save-io", "无法删除存档：%s" % path)
+	_slot_cache.erase(path)
 	return Result.success({"slot": slot})
 
 

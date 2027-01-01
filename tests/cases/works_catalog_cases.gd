@@ -36,6 +36,18 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7 \
 		and by_work.get("crimea", 0) == 7 and locked == 2, "其余三作登记全部数据包，2 项锁定只可查看")
 
+	for scenario_id in ["tfb-ttw-september-opening", "tfb-ttw-january-opening", "ttw-crimea-september-opening"]:
+		var linked_entry := WorksCatalog.scenario(scenario_id)
+		expect.call(not linked_entry.is_empty() and not str(linked_entry.get("mapId", "")).is_empty() \
+			and not str(linked_entry.get("openingId", "")).is_empty(),
+			"%s 目录条目带联动地图组与开局键" % scenario_id)
+	var linked_match := WorksCatalog.scenario_for_linked("tfb-ttw", "september")
+	expect.call(str(linked_match.get("scenarioId", "")) == "tfb-ttw-september-opening",
+		"联动存档按 mapId/openingId 反查到对应剧本入口")
+	expect.call(WorksCatalog.scenario_for_linked("tfb-ttw", "nope").is_empty() \
+		and WorksCatalog.scenario_for_linked("", "september").is_empty(),
+		"不匹配或缺键的联动反查返回空")
+
 	var vitebsk := WorksCatalog.scenario("00-vitebsk")
 	expect.call(str(vitebsk.get("status", "")) == "trial", "维捷布斯克按试跑标注")
 	expect.call(str(vitebsk.get("scene", "")).ends_with("table.tscn")

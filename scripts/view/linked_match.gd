@@ -241,6 +241,18 @@ func _open() -> void:
 		return
 	_work_id = str(entry.get("workId", ""))
 	_title_text = "%s · %s" % [str(entry.get("workTitle", "")), str(entry.get("title", ""))]
+	var resume_slot := str(request.get("resumePath", ""))
+	if not resume_slot.is_empty():
+		var loaded := Linked.load_slot(resume_slot, int(request.get("seed", 0)))
+		if not loaded.ok:
+			_fail(str(loaded.get("errorMessage", "联动续档失败")))
+			return
+		_game = loaded.value
+		_map_id = str(_game.get("mapId", ""))
+		_opening_id = str(_game.get("openingId", ""))
+		_message.text = ""
+		_render()
+		return
 	var ref := _opening_ref(_work_id, _scenario_id)
 	if ref.is_empty():
 		_fail("作品登记里没有这个剧本的联动设置索引。")

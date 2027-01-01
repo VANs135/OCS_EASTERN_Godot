@@ -6,6 +6,7 @@ extends Control
 const NativeStore := preload("res://scripts/session/native_store.gd")
 const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const OpeningRequest := preload("res://scripts/session/opening_request.gd")
+const Linked := preload("res://scripts/session/linked_campaigns.gd")
 const PregameData := preload("res://scripts/session/pregame_data.gd")
 const Kit := preload("res://scripts/view/pregame/pregame_kit.gd")
 const PregameModel := preload("res://scripts/view/pregame/pregame_setup_model.gd")
@@ -13,6 +14,17 @@ const PregameView := preload("res://scripts/view/pregame/pregame_scenario_view.g
 
 const DESIGN_SIZE := Vector2(896, 414)
 const SETTINGS_PATH := "user://pregame_settings.cfg"
+
+## 联动存档外层 `phase` 是内部段键，读档卡按中文段名显示（表同联动作 view 的 PHASE_LABELS；
+## menu 属 X 层，不跨层 preload works 下的表）。
+const LINKED_PHASE_LABELS := {
+	"aircraft-refit": "航空整备", "reinforcement": "增援", "movement": "移动", "supply": "补给",
+	"reaction": "反应", "combat": "战斗", "exploitation": "进击", "cleanup": "清理",
+}
+
+static func _phase_label(phase: String) -> String:
+	return str(LINKED_PHASE_LABELS.get(phase, phase))
+
 
 const WORK_ROWS := [
 	{
@@ -841,7 +853,7 @@ func _build_saves() -> void:
 	scroll.add_child(list)
 	for index in _saves.size():
 		var slot: Dictionary = _saves[index]
-		var scenario := _scenario_for_save(str(slot.get("name", "")))
+		var scenario := _scenario_for_slot(slot)
 		var selected := index == _selected_save
 		var row := Panel.new()
 		row.custom_minimum_size = Vector2(225, 48)
@@ -857,8 +869,13 @@ func _build_saves() -> void:
 			indicator.size = Vector2(3, 48)
 			indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(indicator)
-		Kit.label(row, "%02d" % int(scenario.get("number", 0)), Vector2(12, 16), 11, Kit.TEXT_MUTED, true)
-		var title_label := Kit.label_box(row, str(scenario.get("title", "")), Rect2(49, 13, 152, 22), 14, Kit.TEXT if selected else Kit.TEXT_MAIN)
+		Kit.label(row, "%02d" % int(scenario.get("number", 0)) if not scenario.is_empty() else "!!", Vector2(12, 16), 11, Kit.TEXT_MUTED, true)
+		var row_title := str(scenario.get("title", ""))
+		if scenario.is_empty():
+			row_title = str(slot.get("slot", slot.get("name", "存档")))
+		elif str(slot.get("kind", "native")) == "linked":
+			row_title = "%s · %s" % [str(scenario.get("workTitle", "")), row_title]
+		var title_label := Kit.label_box(row, row_title, Rect2(49, 13, 152, 22), 14, Kit.TEXT if selected else Kit.TEXT_MAIN)
 		title_label.clip_text = true
 		title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		Kit.label(row, "›", Vector2(207, 12), 18, Kit.TEXT_MUTED)
@@ -867,24 +884,49 @@ func _build_saves() -> void:
 	back.pressed.connect(_go_home)
 
 	var slot: Dictionary = _saves[_selected_save]
-	var scenario := _scenario_for_save(str(slot.get("name", "")))
+	var scenario := _scenario_for_slot(slot)
 	var card := Kit.panel(_page_root, Vector2(291, 72), Vector2(581, 326), Kit.PANEL_DEEP, Kit.BORDER, 3)
 	if not scenario.is_empty():
+		var linked := str(slot.get("kind", "native")) == "linked"
 		Kit.label(card, "%s / %02d" % [str(scenario.get("workTitle", "")), int(scenario.get("number", 0))], Vector2(22, 18), 12, Kit.TEXT_2)
 		Kit.label(card, str(scenario.get("title", "")), Vector2(20, 40), 32, Kit.TEXT)
-		Kit.label(card, "修订 %d" % int(slot.get("revision", 0)), Vector2(23, 94), 12, Kit.TEXT_2)
+		if linked:
+			Kit.label(card, "回合 %d · 阶段 %s" % [int(slot.get("turn", 0)), _phase_label(str(slot.get("phase", "")))], Vector2(23, 94), 12, Kit.TEXT_2)
+		else:
+			Kit.label(card, "修订 %d" % int(slot.get("revision", 0)), Vector2(23, 94), 12, Kit.TEXT_2)
 		var stats := Kit.panel(card, Vector2(22, 128), Vector2(537, 39), Color("1b211c"), Color("38433a"), 2)
 		Kit.vline(stats, Vector2(179, 0), 39, Color("38433a"))
 		Kit.vline(stats, Vector2(358, 0), 39, Color("38433a"))
 		Kit.label(stats, "开局", Vector2(10, 11), 11, Kit.TEXT_MUTED)
 		Kit.label(stats, _dotted_date(str(scenario.get("date", ""))), Vector2(45, 10), 13, Kit.TEXT_MAIN, true)
 		Kit.label(stats, "进度", Vector2(189, 11), 11, Kit.TEXT_MUTED)
-		Kit.label(stats, "修订 %d" % int(slot.get("revision", 0)), Vector2(224, 10), 13, Kit.TEXT_MAIN)
+		if linked:
+			Kit.label(stats, "第 %d 回合" % int(slot.get("turn", 0)), Vector2(224, 10), 13, Kit.TEXT_MAIN)
+		else:
+			Kit.label(stats, "修订 %d" % int(slot.get("revision", 0)), Vector2(224, 10), 13, Kit.TEXT_MAIN)
 		Kit.label(stats, "时间", Vector2(368, 11), 11, Kit.TEXT_MUTED)
 		Kit.label(stats, _local_time(int(slot.get("savedAt", 0))), Vector2(403, 10), 12, Kit.TEXT_MAIN, true)
 		Kit.line(card, Vector2(22, 258), 537, Color("38433a"))
 		var resume := Kit.button(card, "继续对局", Vector2(22, 272), 146, 44, "primary", 14, true, false)
-		resume.pressed.connect(_resume_slot.bind(slot))
+		var blocked := linked and not str(slot.get("errorCode", "")).is_empty()
+		resume.disabled = blocked
+		if linked:
+			resume.pressed.connect(_resume_linked_slot.bind(slot))
+		else:
+			resume.pressed.connect(_resume_slot.bind(slot))
+	else:
+		var raw_name := str(slot.get("slot", slot.get("name", "存档")))
+		Kit.label(card, "未识别的存档", Vector2(22, 18), 12, Kit.TEXT_2)
+		var raw_label := Kit.label_box(card, raw_name, Rect2(20, 40, 537, 34), 26, Kit.TEXT)
+		raw_label.clip_text = true
+		raw_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var hint := str(slot.get("errorMessage", ""))
+		if hint.is_empty():
+			hint = "目录里没有对应的剧本入口，或存档头损坏，无法继续。"
+		Kit.label_box(card, hint, Rect2(23, 94, 535, 60), 12, Kit.TEXT_2)
+		Kit.line(card, Vector2(22, 258), 537, Color("38433a"))
+		var resume_bad := Kit.button(card, "继续对局", Vector2(22, 272), 146, 44, "primary", 14, true, false)
+		resume_bad.disabled = true
 
 
 # ── 设置 / 音乐 / 可选规则 / 可选规则等弹窗 ─────────────────────────────────
@@ -1756,7 +1798,6 @@ func _select_scenario(id: String, _teaching: bool = false) -> void:
 
 
 func _go_saves() -> void:
-	_saves = _save_slots()
 	_page = "saves"
 	_modal = ""
 	_selected_save = 0
@@ -1839,8 +1880,20 @@ func _save_slots() -> Array:
 	var rows: Array = []
 	for slot: Dictionary in NativeStore.slots(dir):
 		if not _scenario_for_save(str(slot.get("name", ""))).is_empty():
+			slot["kind"] = "native"
 			rows.append(slot)
+	for slot: Dictionary in Linked.list_slots():
+		if slot.is_empty():
+			continue
+		slot["kind"] = "linked"
+		rows.append(slot)
 	return rows
+
+
+func _scenario_for_slot(slot: Dictionary) -> Dictionary:
+	if str(slot.get("kind", "native")) == "linked":
+		return WorksCatalog.scenario_for_linked(str(slot.get("mapId", "")), str(slot.get("openingId", "")))
+	return _scenario_for_save(str(slot.get("name", "")))
 
 
 func _scenario_for_save(name: String) -> Dictionary:
@@ -1848,6 +1901,28 @@ func _scenario_for_save(name: String) -> Dictionary:
 		if str(entry.get("save", "")).trim_prefix("user://") == name:
 			return entry
 	return {}
+
+
+## 联动档续档：目录按 mapId/openingId 反查剧本，开局请求把槽名带给联动对局宿主由其读盘。
+func _resume_linked_slot(slot: Dictionary) -> void:
+	var scenario := WorksCatalog.scenario_for_linked(str(slot.get("mapId", "")), str(slot.get("openingId", "")))
+	if scenario.is_empty() or not str(slot.get("errorCode", "")).is_empty():
+		return
+	var request := OpeningRequest.make(scenario, "solo", "", 0, str(slot.get("slot", "")), _selected_optional_rules())
+	var checked := OpeningRequest.validate(request)
+	if not checked.ok:
+		return
+	var state := get_node_or_null("/root/AppState")
+	OpeningRequest.apply(state, request)
+	if state != null:
+		state.mode_label = MODE_SOLO_TITLE
+	var scene := str(scenario.get("scene", ""))
+	if scene.is_empty():
+		return
+	OS.unset_environment("OCS_NATIVE_DATA")
+	OS.unset_environment("OCS_NATIVE_SAVE")
+	OS.unset_environment("OCS_NATIVE_RESUME")
+	get_tree().change_scene_to_file(scene)
 
 
 static func _local_time(unix: int) -> String:

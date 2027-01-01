@@ -6,6 +6,7 @@ const Tfb := preload("res://works/linked-campaigns/rules/tfb_third_winter.gd")
 const Crimea := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
 const OpeningRules := preload("res://works/linked-campaigns/rules/opening_rules.gd")
 const Setup := preload("res://scripts/session/linked_campaigns.gd")
+const WorksCatalog := preload("res://scripts/session/works_catalog.gd")
 const Compiled := preload("res://scripts/rules/series/contracts/compiled_ruleset.gd")
 const JsonFile := preload("res://scripts/data/json_file.gd")
 const CrimeaOpening := preload("res://works/crimea/runtime/opening.gd")
@@ -1888,8 +1889,23 @@ static func _merged_slot_cases(expect: Callable) -> void:
 		and str(header.get("campaignId", "")) == str(game.get("campaignId", ""))
 		and int(hit.get("turn", 0)) == int(game.get("turn", 0))
 		and str(hit.get("phase", "")) == str(game.get("phase", ""))
-		and int(hit.get("bytes", 0)) > 1048576,
-		"落盘存档可被 list_slots 列出，外层识别字段（mapId/openingId/campaignId/回合/阶段）与内存侧一致")
+		and int(hit.get("bytes", 0)) > 1048576
+		and int(hit.get("savedAt", 0)) > 0,
+		"落盘存档可被 list_slots 列出，外层识别字段（mapId/openingId/campaignId/回合/阶段）与内存侧一致，并带文件修改时间 savedAt")
+
+	var newer: Dictionary = _merged_advance(game, 1)
+	Setup.save_slot(newer, slot)
+	var hit2: Dictionary = {}
+	for raw: Variant in Setup.list_slots():
+		if raw is Dictionary and str(raw.get("slot", "")) == slot:
+			hit2 = raw
+	expect.call(int(hit2.get("turn", 0)) == int(newer.get("turn", 0)),
+		"同一存档槽重写后 list_slots 立即反映新回合（列表缓存随落盘失效）")
+	game = newer
+
+	var matched := WorksCatalog.scenario_for_linked(str(header.get("mapId", "")), str(header.get("openingId", "")))
+	expect.call(not matched.is_empty() and str(matched.get("scene", "")).ends_with("linked_match.tscn"),
+		"联动档按 mapId/openingId 能反查到目录里的联动剧本入口")
 
 	var loaded := Setup.load_slot(slot, 4321)
 	var back: Dictionary = loaded.value if loaded.ok else {}
