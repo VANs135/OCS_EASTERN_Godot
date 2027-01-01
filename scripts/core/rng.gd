@@ -25,7 +25,11 @@ static func next_uint32(rng: Dictionary) -> Dictionary:
 	var next := (int(rng.state) + STATE_INCREMENT) & UINT32_MASK
 	var t := _multiply_uint32(next ^ (next >> 15), 1 | next)
 	t = ((t + _multiply_uint32(t ^ (t >> 7), 61 | t)) ^ t) & UINT32_MASK
-	return _draw(_state(rng.seed, next, rng.drawCount + 1), t ^ (t >> 14))
+	var updated := _state(rng.seed, next, rng.drawCount + 1)
+	# 仅在会话请求回显时携带本次命令的骰组，抽签等普通随机操作不记作投骰。
+	if rng.has("_dice"):
+		updated["_dice"] = rng._dice
+	return _draw(updated, t ^ (t >> 14))
 
 
 static func next_float(rng: Dictionary) -> Dictionary:
@@ -36,6 +40,13 @@ static func next_float(rng: Dictionary) -> Dictionary:
 
 
 static func roll_die(rng: Dictionary) -> Dictionary:
+	var result := _die(rng)
+	if result.ok and rng.has("_dice"):
+		result.value.rng["_dice"] = rng._dice + [[result.value.value]]
+	return result
+
+
+static func _die(rng: Dictionary) -> Dictionary:
 	var draw := pick_index(rng, DIE_FACES)
 	if not draw.ok:
 		return draw
@@ -49,13 +60,15 @@ static func roll_dice(rng: Dictionary, count: int) -> Dictionary:
 	var faces: Array[int] = []
 	var total := 0
 	for index in count:
-		var draw := roll_die(current)
+		var draw := _die(current)
 		if not draw.ok:
 			return draw
 		var face: int = draw.value.value
 		current = draw.value.rng
 		faces.append(face)
 		total += face
+	if rng.has("_dice"):
+		current["_dice"] = rng._dice + [faces.duplicate()]
 	return _draw(current, {"count": count, "faces": faces, "total": total})
 
 

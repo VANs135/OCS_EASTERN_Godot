@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog := preload("res://works/smolensk/data/catalog.gd")
 const Opening := preload("res://works/smolensk/runtime/opening.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const Board := preload("res://works/smolensk/runtime/board.gd")
 const Rules := preload("res://works/smolensk/rules/ruleset.gd")
 const Options := preload("res://works/smolensk/rules/options.gd")
@@ -15,6 +16,9 @@ const Activity := preload("res://scripts/rules/series/ground_activity.gd")
 const Modes := preload("res://scripts/rules/series/modes.gd")
 const StandardContext := preload("res://scripts/rules/series/standard_context.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
+const BulkFuel := preload("res://works/smolensk/runtime/bulk_fuel.gd")
+const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
+const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
 const Stacking := preload("res://scripts/rules/series/stacking.gd")
@@ -82,6 +86,8 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	game.compiled = judges.value
 	game.board = Board.new(data.value, intro.value, game.rule_data())
 	game.state = opening.value
+	game.state["moving"] = []
+	game.state["stopped"] = {}
 	var initial_caches := int(setup.get("supplyCache", game.rule_data().map.initialSupplyCaches))
 	game.state["supplyCaches"] = {"axis": initial_caches, "soviet": initial_caches}
 	var campaign: bool = not bool(intro.value.scenario.get("singlePlayerTurn", false))
@@ -171,6 +177,8 @@ func move_budget(unit: Dictionary) -> float:
 
 
 func move_plan(id: String) -> Dictionary:
+	if not StackMovement.active(self).is_empty() and not StackMovement.active(self).has(id):
+		return StackMovement.blocked()
 	if _range_cache.has(id):
 		return _range_cache[id]
 	var planned := MovementActions.plan_move(_action_context(), id)
@@ -185,19 +193,7 @@ func _can_move(unit: Dictionary) -> bool:
 
 
 func move_unit(id: String, target: String) -> Dictionary:
-	var planned := MovementActions.plan_move_unit(_action_context(), id, target)
-	if not planned.ok:
-		return planned
-	_run_action(planned)
-	if str(_breakdown_window().get("timing", "")) == "startMove":
-		_close_breakdown_window()
-	if state.phase == Phase.MOVEMENT and actor() == "axis":
-		state["axisUnitMoved"] = true
-	var moved: Dictionary = state.units.get(id, {})
-	if not moved.is_empty():
-		destroy_construction_on_entry(moved, target)
-	clear_caches()
-	return Result.success(true)
+	return StackMovement.move(self, [id], target)
 
 
 func _enemy_facility_at(hex: String, enemy: String) -> bool:
@@ -224,7 +220,9 @@ func spend(id: String, amount: int) -> void:
 		state.units[id].cargo -= amount
 
 
-func fuel_unit(id: String, source: String) -> Dictionary:
+func fuel_unit(id: String, source: String, method := "single") -> Dictionary:
+	if method != "single":
+		return BulkFuel.pay(self, id, source, method)
 	return _run_action_bool(FuelActions.plan_fuel_unit(_action_context(), id, source))
 
 
@@ -247,6 +245,8 @@ func refit_payment_sources(base_hex: String) -> Array:
 
 
 func refit_base(base_hex: String, aircraft_ids: Array = [], source: String = "") -> Dictionary:
+	if is_setup_open():
+		return Result.failure("setup:refit", "完成双方初设后才能整备")
 	var planned := AirRefitActions.plan_base(_action_context(), base_hex, aircraft_ids, source)
 	if not planned.ok:
 		return planned
@@ -256,6 +256,8 @@ func refit_base(base_hex: String, aircraft_ids: Array = [], source: String = "")
 
 ## §1.4a：地图外空军盒可免费整备任意架数，不占基地整备额度。
 func refit_air_box(aircraft_ids: Array = []) -> Dictionary:
+	if is_setup_open():
+		return Result.failure("setup:refit", "完成双方初设后才能整备")
 	var planned := AirRefitActions.plan_air_box(_action_context(), aircraft_ids)
 	if not planned.ok:
 		return planned
@@ -268,14 +270,38 @@ func flip_unit(id: String) -> Dictionary:
 
 
 func setup_move_unit(id: String, hex: String) -> Dictionary:
-	return _run_action_bool(ModeActions.plan_setup_move(_action_context(), id, hex))
+	var unit: Dictionary = state.units.get(id, {})
+	if unit.get("kind") == "aircraft":
+		return _run_action_bool(AirBasing.setup_move(self, unit, hex))
+	return SetupPlacement.move(self, id, hex)
+
+
+func setup_move_group(ids: Array, hex: String) -> Dictionary:
+	if ids.is_empty():
+		return Result.failure("setup:empty", "请选择初设算子")
+	var before: Dictionary = state.duplicate(true)
+	var seen := {}
+	for id: String in ids:
+		if seen.has(id):
+			state = before
+			return Result.failure("setup:duplicate", "初设名单中有重复算子")
+		seen[id] = true
+		var placed := setup_move_unit(id, hex)
+		if not placed.ok:
+			state = before
+			return placed
+	return Result.success(true)
 
 
 func setup_flip_unit(id: String) -> Dictionary:
+	if not state.units.get(id, {}).has("setupRule"):
+		return Result.failure("setup:fixed", "剧本固定初设不可翻面")
 	return _run_action_bool(ModeActions.plan_setup_flip(_action_context(), id))
 
 
 func setup_toggle_reserve(id: String) -> Dictionary:
+	if not state.units.get(id, {}).has("setupRule"):
+		return Result.failure("setup:fixed", "剧本固定初设不可改为预备")
 	return _run_action_bool(ModeActions.plan_setup_toggle_reserve(_action_context(), id))
 
 
@@ -313,6 +339,12 @@ func confirm_setup() -> Dictionary:
 	var confirmed: Array = state.get("setupConfirmed", [])
 	if side in confirmed:
 		return Result.failure("setup:actor", "本方已确认初设")
+	var ground := SetupPlacement.validate(self, side)
+	if not ground.ok:
+		return ground
+	var placement := AirBasing.validate_setup(self, side)
+	if not placement.ok:
+		return placement
 	confirmed.append(side)
 	state["setupConfirmed"] = confirmed
 	var other := Phase.other_side(side)
@@ -322,6 +354,10 @@ func confirm_setup() -> Dictionary:
 		return Result.success(true)
 	state["setupFinished"] = true
 	state["setupSide"] = ""
+	state.control = Opening.initial_control(catalog, state.units, state.setupScheme)
+	state.erase("setupSp")
+	for unit: Dictionary in state.units.values():
+		unit.erase("setupRule")
 	_apply_setup_effects()
 	var first := str(scenario.manifest.setup.first)
 	state["phase"] = Phase.AIRCRAFT_REFIT
@@ -453,7 +489,8 @@ func _swap_formation_aufk(formation: String) -> void:
 	var hex: String = victim.hex
 	state.deadPile.remove_at(dead_index)
 	state.units.erase(victim.id)
-	state.deadPile.append({"name": victim.name, "unitId": victim.definitionId, "side": victim.side})
+	state.deadPile.append({"name": victim.name, "unitId": victim.definitionId, "side": victim.side,
+		"formation": formation})
 	var id := "%s-reinstate-%d" % [dead.unitId, state.units.size()]
 	var face: String = "combat" if definition.get("factors", {}).has("combat") else "move"
 	var combat: bool = definition.has("attackCapable") or definition.has("attack")
@@ -527,11 +564,13 @@ func _formation_subunit_to_dead_pile(formation: String, token: String) -> void:
 				break
 		if not exists:
 			state.deadPile.append({"name": str(unit.get("name", definition.get("vassalName", ""))),
-				"unitId": str(unit.get("definitionId", "")), "side": "axis"})
+				"unitId": str(unit.get("definitionId", "")), "side": "axis", "formation": formation})
 		return
 
 
 func advance() -> Dictionary:
+	if not StackMovement.active(self).is_empty():
+		return StackMovement.blocked()
 	if is_setup_open():
 		return confirm_setup()
 	if state.outcome != "" or not state.pending.is_empty():
@@ -642,6 +681,7 @@ func advance() -> Dictionary:
 		state.phasing = transition.value.cursor.phasing
 		state.spent = {}
 		state["stopped"] = {}
+	BulkFuel.expire(state, actor() if state.phase == Phase.CLEANUP else "")
 	# 通规 5.7b：已释放预备只在释放当阶段保有 released 旗标，换段/换方/换回合即失效。
 	for id: String in state.units:
 		var released_unit: Dictionary = state.units[id]
@@ -699,6 +739,8 @@ func _log(message: String) -> void:
 ## ── 空军任务与炮兵轰炸（Smolensk §§2.2/2.3d；OCS 10.0）──
 
 func air_mission_plan(kind: String, plane_ids: Array, target: String) -> Dictionary:
+	if not StackMovement.active(self).is_empty():
+		return StackMovement.blocked()
 	return AirPlanning.plan(self, kind, plane_ids, target)
 
 
@@ -773,6 +815,8 @@ func airdrop_ready(target: String, unit_id: String = "") -> bool:
 
 
 func execute_air_mission(kind: String, plane_ids: Array, target: String, options := {}) -> Dictionary:
+	if not StackMovement.active(self).is_empty():
+		return StackMovement.blocked()
 	var context := AirPlanning.context(self)
 	context.merge(_action_context(), true)
 	var declared := AirMissionActions.plan(context, kind, plane_ids, target)
@@ -1796,6 +1840,9 @@ func _action_context(extra: Dictionary = {}) -> Dictionary:
 			return SovietRules.mobilization_refusal({"locked": bool(unit.get("locked", false)),
 				"operation": "breakdown"}),
 		"phaseStartOrigins": state.get("phaseStartOrigins", {}),
+		"mobileOverrun": true,
+		"overrunRefusal": func(unit: Dictionary, target: String) -> bool:
+			return StackMovement.overrun_refused(self, unit, target),
 		"offMapBox": Callable(self, "_aircraft_offmap_box_escape"),
 		"facilityTargetError": Callable(self, "_facility_target_error"),
 		"board": {
@@ -2502,7 +2549,7 @@ func frontal_reserve_airbases() -> Array:
 		var base_hex := str(base.get("hex", ""))
 		if base_hex == "" or not board.area.has(base_hex):
 			continue
-		if network.has_trace(base_hex) and not out.has(base_hex):
+		if AirBasing.check(self, "soviet", base_hex, 1).ok and network.has_trace(base_hex) and not out.has(base_hex):
 			out.append(base_hex)
 	out.sort()
 	return out

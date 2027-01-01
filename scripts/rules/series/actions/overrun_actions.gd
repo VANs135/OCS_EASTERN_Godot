@@ -74,7 +74,7 @@ static func options(context: Dictionary, target: String) -> Dictionary:
 		if Overrun.origins_missing(origins, id):
 			continue
 		var start_origin := str(origins.get(id, ""))
-		if start_origin != origin:
+		if start_origin != origin and not context.get("mobileOverrun", false):
 			continue
 		if stack_starts.has(origin) and str(stack_starts[origin]) != start_origin:
 			continue

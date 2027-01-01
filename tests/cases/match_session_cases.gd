@@ -83,8 +83,12 @@ static func run(ctx: Dictionary) -> void:
 				landed = str(unit.hex)
 		compare.call(landed, str(plan.value.paths.keys()[0]), "会话适配 · 投影与实盘落位一致")
 		compare.call(int(moved.value.revision), session.revision(), "会话适配 · 投影修订与会话一致")
+		if not moved.value.moving.is_empty():
+			expect.call(session.dispatch({"kind": "command", "action": {"type": "finish-move"}}).ok,
+				"会话适配 · 主动结束移动后可执行其他指令")
 
 	session._game.state.phase = Phase.REACTION
+	session._game.state.stopped = {}
 	session._game.state.phasing = "soviet"
 	session._game.state.pending = {}
 	session._game.state.outcome = ""

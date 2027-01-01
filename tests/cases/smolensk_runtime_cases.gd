@@ -60,6 +60,8 @@ static func run(ctx: Dictionary) -> void:
 	compare.call(game.state.units[id].hex, destination, "斯摩棱斯克运行 · 实际目的地")
 	compare.call(game.state.spent[id], options.value.costs[destination], "斯摩棱斯克运行 · 已耗 MP 与路线预览一致")
 	expect.call(not game.flip_unit(id).ok, "斯摩棱斯克运行 · 移动后不能翻面")
+	expect.call(not game.advance().ok, "斯摩棱斯克运行 · 先结束当前移动")
+	expect.call(game.StackMovement.finish(game).ok, "斯摩棱斯克运行 · 结束移动")
 	expect.call(game.advance().ok and game.state.phase == Phase.SUPPLY, "斯摩棱斯克运行 · 正常进入补给")
 	expect.call(not game.trace_rows("axis").is_empty(), "斯摩棱斯克运行 · 从数据图查追溯")
 	for row: Dictionary in Supply.groups(game):
@@ -1181,6 +1183,8 @@ static func _logistics_rail(expect: Callable, compare: Callable) -> void:
 				and not (game.state.convertedRailHexesThisPhase as Array).is_empty(),
 				"斯摩棱斯克运行 · 普通移动进入铁路格自动换轨并记单位/格账")
 			compare.call(game.state.railRepairLeapfrog.has(rr.id), false, "斯摩棱斯克运行 · 普通移动换轨不触发 13.3g-A 接力限制")
+		if not game.state.moving.is_empty():
+			expect.call(game.StackMovement.finish(game).ok, "铁路修理单位结束移动")
 		game.state.units.erase(rr.id)
 		var left_movement: Dictionary = game.advance()
 		expect.call(left_movement.ok, "斯摩棱斯克运行 · 清空单位后可离开移动阶段验证换轨账清零")

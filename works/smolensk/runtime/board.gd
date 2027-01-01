@@ -77,6 +77,21 @@ func neighbors_of(hex: String) -> Array:
 	return neighbors.get(hex, [])
 
 
+func source_hexes(side: String) -> Array:
+	var sources: Array = []
+	for raw: String in supply_sources.get(side + "Live", []):
+		var hex := MapData.normalize_hex(raw)
+		if is_source(hex, side):
+			sources.append(hex)
+	return sources
+
+
+func active_source_hexes(state: Dictionary, side: String) -> Array:
+	var network := supply_network(state, side)
+	return source_hexes(side).filter(func(hex: String) -> bool:
+		return area.has(hex) and network.has_connected_rail(hex))
+
+
 func is_source(hex: String, side: String) -> bool:
 	var raw: Array = supply_sources.get(side + "Live", [])
 	var cell: Dictionary = cells.get(hex, {})
@@ -107,11 +122,7 @@ func supply_network(state: Dictionary, side: String) -> RefCounted:
 	for hex: String in state.control:
 		if state.control[hex] == side:
 			controlled.append(hex)
-	var sources: Array = []
-	for raw: String in supply_sources.get(side + "Live", []):
-		var hex := MapData.normalize_hex(raw)
-		if is_source(hex, side):
-			sources.append(hex)
+	var sources := source_hexes(side)
 	var extenders: Array = []
 	var converted: Dictionary = state.get("convertedRailEdges", {})
 	for unit: Dictionary in state.units.values():

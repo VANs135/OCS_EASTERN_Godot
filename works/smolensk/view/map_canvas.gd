@@ -24,6 +24,8 @@ var coverage := {}
 var reach := {}
 var focused_unit := ""
 var payment_hexes := {}
+var sources: Array = []
+var attack_markers := {}
 var show_image := true
 var show_grid := false
 var show_labels := true
@@ -180,6 +182,24 @@ func _draw() -> void:
 			piles[unit.hex].append(unit)
 	for hex: String in piles:
 		_draw_pile(_center(hex), piles[hex])
+	for hex: String in attack_markers:
+		if not drawn.has(hex):
+			continue
+		var outline := _polygon(_center(hex), RADIUS * _zoom - 1.0)
+		outline.append(outline[0])
+		var color := Color("#ffb45c") if attack_markers[hex] == "突" else Color("#ff7663")
+		draw_polyline(outline, color, 2.5, true)
+		var badge := _center(hex) + Vector2(RADIUS * _zoom * 0.52, -RADIUS * _zoom * 0.52)
+		draw_circle(badge, 10, Color("#492016"))
+		draw_arc(badge, 10, 0, TAU, 24, color, 1.5, true)
+		draw_string(_font, badge + Vector2(-6, 4), attack_markers[hex], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+	for hex: String in sources:
+		if not drawn.has(hex):
+			continue
+		var p := _center(hex) + Vector2(0, -RADIUS * _zoom * 0.65)
+		draw_circle(p, 10, Color("#0e4039"))
+		draw_arc(p, 10, 0, TAU, 24, Color("#9fefd6"), 1.5, true)
+		draw_string(_font, p + Vector2(-6, 4), "源", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
 	for marker: Dictionary in game.state.get("markers", []):
 		if marker.get("kind", "") != "trainbusting" or not drawn.has(str(marker.get("hex", ""))):
 			continue
@@ -293,6 +313,8 @@ func _draw_pile(at: Vector2, pile: Array) -> void:
 	var definitions: Dictionary = game.catalog.aircraft if unit.kind == "aircraft" else game.catalog.groundUnits
 	Face.draw_face(self, _font, rect, unit, definitions.get(unit.get("definitionId", ""), {}),
 		unit.id == focused_unit or unit.hex == selected)
+	if pile.any(Face.is_dg):
+		Face.draw_dg(self, _font, rect.position - Vector2(6, 6), w)
 	if pile.size() > 1:
 		var chip := Rect2(rect.end - Vector2(10, 10), Vector2(15, 14))
 		draw_rect(chip, UI.PANEL)

@@ -3,9 +3,10 @@ extends RefCounted
 ## 剧本初设落盘（专规 1.2 剧本页 / 1.4 / 1.7 / 13.3 / 15.1）。
 ## 固定格、多点位（each）、条件放置（w/i N hexes of X、任一指挥部同格）、
 ## 空军基地部署与死亡堆按 Web 数据字段 locationKind 处理。无法归位的条目直接报错，
-## 不做静默丢弃；玩家仍可在初设窗右键调整落入盘面的单位。
+## 固定初设锁定，条件初设留待本方确认前完成。
 
 const Result := preload("res://scripts/core/result.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const MapData := preload("res://works/smolensk/data/map_data.gd")
 const PhaseOrder := preload("res://scripts/rules/series/phase_order.gd")
 const Board := preload("res://scripts/rules/series/contracts/board.gd")
@@ -21,20 +22,7 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 	var dead_pile: Array = []
 	var side_first: String = scenario.manifest.setup.first
 	var setup: Dictionary = scenario.get("effectiveSetup", scenario.scenario.get("setup", {}))
-	var area: Array = scenario.playArea
-	var fixed_airbase_hexes := {}
-	var fixed_hq_hexes := {}
-	for entry: Dictionary in scenario.setupEntries:
-		if str(entry.get("locationKind", "hex")) == "hex" or entry.get("locationKind", "") == "":
-			var hexes := _hexes(entry)
-			if entry.kind == "airbase":
-				for hex: String in hexes:
-					if _in_area(area, hex):
-						fixed_airbase_hexes[hex] = true
-			elif entry.kind == "hq":
-				for hex: String in hexes:
-					if _in_area(area, hex):
-						fixed_hq_hexes[hex] = true
+	var setup_sp := {}
 	# 先落固定格（含多点位 each），保证空军基地/HQ 已存在。
 	for entry: Dictionary in scenario.setupEntries:
 		if _is_special_location(entry):
@@ -51,52 +39,26 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		if kind == "dead_pile":
 			_record_dead_pile(entry, dead_pile)
 			continue
-		var targets: Array = []
-		if entry.kind == "aircraft" and kind == "air_box":
-			targets = [""]
-		elif entry.kind == "aircraft":
-			var bases := _airbase_targets(airbases, fixed_airbase_hexes, area, str(entry.side))
-			if not bases.is_empty():
-				targets = [bases[0]]
-		elif kind == "relative_hex":
-			var anchor := _first_ref(entry)
-			if _in_area(area, anchor):
-				targets = [anchor]
-		elif kind == "any_hq":
-			var hqs := _hq_targets(fixed_hq_hexes, area, str(entry.side))
-			if not hqs.is_empty():
-				targets = [hqs[0]]
-		if targets.is_empty():
-			targets = _fallback_targets(area, str(entry.side))
-		if targets.is_empty():
-			return Result.failure("smolensk:opening-location", "无法为 %s 找到合法落点" % entry.get("raw", ""))
+		if entry.kind == "sp":
+			# 逐 SP 放置，允许把同一组分配给不同的己方指挥部。
+			for index in range(int(entry.count)):
+				var id := "setup-sp-%d" % setup_sp.size()
+				setup_sp[id] = {"id": id, "side": entry.side, "kind": "sp", "name": "1 SP",
+					"hex": "", "tokens": 4, "setupRule": _placement_rule(entry, "")}
+			continue
 		var placed := _place_entry(catalog, scenario, setup, units, dumps, airbases, dead_pile,
-			entry, targets)
+			entry, [""])
 		if not placed.ok:
 			return placed
-	var cities := {}
-	for hex: String in catalog.map.cells:
-		if catalog.map.cells[hex].has("city"):
-			cities[hex] = true
-	var controlling := {}
-	for id: String in units:
-		if units[id].get("attackCapable", false):
-			controlling[id] = units[id]
-	var explicit := {}
-	for hex: String in _objective_hexes(catalog):
-		explicit[hex] = "soviet"
-	var initial_control: Dictionary = setup.get("initialVictoryControl", {})
-	for raw_hex: Variant in initial_control.get("axisOwned", []):
-		var hex := MapData.normalize_hex(str(raw_hex))
-		if hex != "":
-			explicit[hex] = "axis"
 	_apply_air_setup(units, setup, dead_pile)
+	_deploy_aircraft(units, airbases)
 	return Result.success({"units": units, "dumps": dumps, "airBases": airbases, "deadPile": dead_pile,
 		"turn": 1, "phasing": side_first, "phase": PhaseOrder.AIRCRAFT_REFIT, "outcome": "",
-		"control": HexControl.seed(catalog.map, controlling, cities.keys(), explicit),
+		"control": initial_control(catalog, units, setup),
 		"weather": scenario.manifest.setup.firstWeather.duplicate(), "rng": Rng.create_rng_state(seed),
 		"spent": {}, "barraged": {}, "attacked": {}, "history": [], "pending": {}, "markers": [],
 		"setupScheme": setup.duplicate(true),
+		"setupSp": setup_sp,
 		"railCap": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
 			"soviet": int(setup.get("railCap", {}).get("soviet", 0))},
 		"railCapRemaining": {"axis": int(setup.get("railCap", {}).get("axis", 0)),
@@ -111,6 +73,26 @@ static func create(catalog: Dictionary, scenario: Dictionary, seed: int) -> Dict
 		"trainbusting": setup.get("trainbusting", {}).duplicate(true) if setup.has("trainbusting") else {},
 		"extenders": [],
 		"constructionMarkers": int(setup.get("constructionMarkers", 0))})
+
+
+static func initial_control(catalog: Dictionary, units: Dictionary, setup: Dictionary) -> Dictionary:
+	var cities := {}
+	for hex: String in catalog.map.cells:
+		if catalog.map.cells[hex].has("city"):
+			cities[hex] = true
+	var controlling := {}
+	for id: String in units:
+		if units[id].get("attackCapable", false) and units[id].hex != "":
+			controlling[id] = units[id]
+	var explicit := {}
+	for hex: String in _objective_hexes(catalog):
+		explicit[hex] = "soviet"
+	var owners: Dictionary = setup.get("initialVictoryControl", {})
+	for raw_hex: Variant in owners.get("axisOwned", []):
+		var hex := MapData.normalize_hex(str(raw_hex))
+		if hex != "":
+			explicit[hex] = "axis"
+	return HexControl.seed(catalog.map, controlling, cities.keys(), explicit)
 
 
 static func _converted_rail_edges(board: Dictionary, runs: Array, side: String) -> Dictionary:
@@ -178,40 +160,41 @@ static func _hexes(entry: Dictionary) -> Array:
 	return out
 
 
-static func _first_ref(entry: Dictionary) -> String:
-	var hexes := _hexes(entry)
-	return str(hexes[0]) if not hexes.is_empty() else ""
+static func _placement_rule(entry: Dictionary, hex: String) -> Dictionary:
+	var kind := str(entry.get("locationKind", "hex"))
+	if kind == "any_hq":
+		return {"type": kind, "label": "与己方指挥部同格"}
+	if kind == "relative_hex":
+		var anchors := _hexes(entry)
+		var radius := int(str(entry.location).split(" ")[1])
+		return {"type": kind, "anchors": anchors, "radius": radius,
+			"label": "%s 周围 %d 格内" % [" / ".join(anchors), radius]}
+	if entry.has("placementTolerance"):
+		return {"type": "tolerant", "anchors": [hex], "radius": 1, "label": "† %s 周围 1 格内" % hex}
+	return {}
 
 
 static func _in_area(area: Array, hex: String) -> bool:
 	return hex != "" and area.has(hex)
 
 
-static func _fallback_targets(area: Array, side: String) -> Array:
-	if area.is_empty():
-		return []
-	return [str(area[0]) if side == "axis" else str(area[area.size() - 1])]
-
-
-static func _airbase_targets(airbases: Array, fixed: Dictionary, area: Array, side: String) -> Array:
-	var out: Array = []
+## 保留指定落点。任选基地的飞机按剧本顺序填充本方机场，余机进图外盒。
+static func _deploy_aircraft(units: Dictionary, airbases: Array) -> void:
+	var free := {}
 	for base: Dictionary in airbases:
-		if base.side == side and _in_area(area, str(base.hex)) and not out.has(base.hex):
-			out.append(str(base.hex))
-	if not out.is_empty():
-		return out
-	for hex: String in fixed:
-		if _in_area(area, hex) and not out.has(hex):
-			out.append(hex)
-	return out
-
-
-static func _hq_targets(fixed_hq_hexes: Dictionary, area: Array, _side: String) -> Array:
-	var out: Array = []
-	for hex: String in fixed_hq_hexes:
-		if _in_area(area, hex):
-			out.append(hex)
-	return out
+		free[base.hex] = AirBasing.limit(base) - AirBasing.active_at(units, base.hex)
+	for plane: Dictionary in units.values():
+		if plane.kind != "aircraft" or plane.hex != "" or plane.box != "":
+			continue
+		for base: Dictionary in airbases:
+			if base.side != plane.side or (plane.active and free[base.hex] <= 0):
+				continue
+			plane.hex = base.hex
+			if plane.active:
+				free[base.hex] -= 1
+			break
+		if plane.hex == "":
+			plane.box = "air"
 
 
 static func _objective_hexes(catalog: Dictionary) -> Array:
@@ -250,15 +233,16 @@ static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dicti
 	var area: Array = scenario.playArea
 	if hexes.is_empty():
 		return Result.failure("smolensk:opening-location", "此开局需要另行部署 %s" % entry.get("raw", ""))
-	if entry.kind != "aircraft":
+	if not _is_special_location(entry):
 		for hex: String in hexes:
 			if not _in_area(area, hex):
 				return Result.failure("smolensk:opening-location", "条目 %s 落图格 %s 不在活动区" % [entry.get("raw", ""), hex])
 	for hex: String in hexes:
+		var first := units.size()
 		match entry.kind:
 			"formation":
 				for sub: Dictionary in entry.subordinates:
-					var unit := _ground(catalog.groundUnits.get(sub.get("unitId"), {}), hex, entry, units.size())
+					var unit := ground_unit(catalog.groundUnits.get(sub.get("unitId"), {}), hex, entry, "land-%d" % units.size())
 					if unit.is_empty():
 						return Result.failure("smolensk:opening-unit", "缺少编队单位 %s" % sub.get("name", ""))
 					if sub.get("isOrganicTruck") and setup.get("organicTrucks", {}).get("mode", "") == "all_loaded":
@@ -267,7 +251,7 @@ static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dicti
 					units[unit.id] = unit
 			"unit", "hq", "extender":
 				for index: int in range(maxi(1, int(entry.get("count", 1)))):
-					var unit := _ground(catalog.groundUnits.get(entry.get("unitId"), {}), hex, entry, units.size())
+					var unit := ground_unit(catalog.groundUnits.get(entry.get("unitId"), {}), hex, entry, "land-%d" % units.size())
 					if unit.is_empty():
 						return Result.failure("smolensk:opening-unit", "缺少单位 %s" % entry.get("raw", ""))
 					if entry.kind == "hq":
@@ -280,7 +264,8 @@ static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dicti
 				for index: int in range(maxi(1, int(entry.get("count", 1)))):
 					var id := "plane-%d" % units.size()
 					units[id] = {"id": id, "definitionId": definition.aircraftId, "name": definition.name,
-						"kind": "aircraft", "side": side, "hex": hex, "box": "" if hex != "" else str(entry.get("location", "")), "active": true,
+						"kind": "aircraft", "side": side, "hex": hex, "active": true,
+						"box": "air" if entry.get("locationKind") == "air_box" else "",
 						"steps": SovietRules.aircraft_steps(side, definition.get("specialAbilities", []), int(definition.steps))}
 			"airbase":
 				airbases.append({"side": side, "kind": "hex", "hex": hex, "level": int(entry.get("count", 1))})
@@ -305,6 +290,10 @@ static func _place_entry(catalog: Dictionary, scenario: Dictionary, setup: Dicti
 					"transportKind": transport_kind, "combat": false, "fueled": true, "mode": "combat"}
 			_:
 				return Result.failure("smolensk:opening-kind", "未处理的初设条目 %s" % entry.kind)
+		var rule := _placement_rule(entry, hex)
+		if not rule.is_empty():
+			for id: String in units.keys().slice(first):
+				units[id]["setupRule"] = rule
 	return Result.success(true)
 
 
@@ -349,7 +338,7 @@ static func _norm_type(value: String) -> String:
 	return value.to_lower().replace(".", "").replace("-", "").replace("_", "").replace(" ", "")
 
 
-static func _ground(definition: Dictionary, hex: String, entry: Dictionary, index: int) -> Dictionary:
+static func ground_unit(definition: Dictionary, hex: String, entry: Dictionary, id: String) -> Dictionary:
 	if definition.is_empty():
 		return {}
 	var mode := str(entry.get("setupMode", "combat"))
@@ -360,7 +349,7 @@ static func _ground(definition: Dictionary, hex: String, entry: Dictionary, inde
 	var loss := int(entry.get("stepPenalty", 0))
 	var steps := maxi(1, printed_steps - loss)
 	var combat: bool = definition.get("isCombat", false)
-	return {"id": "land-%d" % index, "definitionId": definition.id, "name": definition.vassalName,
+	return {"id": id, "definitionId": definition.id, "name": definition.vassalName,
 		"side": entry.side, "hex": hex, "kind": "ground" if combat else "transport",
 		"combat": combat, "attackCapable": definition.get("attackCapable", false),
 		"bracketed": definition.get("attackValueBracketed", false), "mode": face, "moveMode": face == "move",

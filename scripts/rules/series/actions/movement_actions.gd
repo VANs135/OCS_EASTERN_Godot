@@ -86,12 +86,17 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 	var plan := plan_move(context, unit_id)
 	if not plan.ok:
 		return plan
+	return apply_move_plan(context, unit_id, target, plan.value)
+
+
+## 输入来自单枚或整堆寻路器的已验证路径，不从客户端读取路径或耗点。
+static func apply_move_plan(context: Dictionary, unit_id: String, target: String, plan: Dictionary) -> Dictionary:
 	var state := Support.state_of(context)
 	var unit := Support.unit_by_id(state, unit_id)
-	var costs: Dictionary = _dict(plan.value.get("costs", {}))
+	var costs: Dictionary = _dict(plan.get("costs", {}))
 	if not costs.has(target):
 		return Result.failure(_code(context, "move-unreachable"), "目的格当前不可达")
-	var path: Array = _array(plan.value.get("paths", {}).get(target, []))
+	var path: Array = _array(plan.get("paths", {}).get(target, []))
 	var work_unit: Dictionary = unit.duplicate(true)
 	var work := _work(state)
 	for raw_hex: Variant in path.slice(1):
@@ -102,7 +107,7 @@ static func plan_move_unit(context: Dictionary, unit_id: String, target: String)
 	var cost := float(costs[target])
 	spent[unit_id] = float(spent.get(unit_id, 0.0)) + cost
 	sets["spent"] = spent
-	var stops: Array = _array(plan.value.get("stops", []))
+	var stops: Array = _array(plan.get("stops", []))
 	var stopped: Dictionary = _dict(work.get("stopped", state.get("stopped", {}))).duplicate(true)
 	var stopped_changed: bool = bool(work.get("stoppedDirty", false))
 	if stops.has(target):

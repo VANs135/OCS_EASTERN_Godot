@@ -4,6 +4,7 @@ extends RefCounted
 ## 数据源：arrivals-axis.json / arrivals-soviet.json；地图事实取自 Board / map-config。
 
 const Result := preload("res://scripts/core/result.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const MapData := preload("res://works/smolensk/data/map_data.gd")
 
 const MONTHS := ["january", "february", "march", "april", "may", "june", "july",
@@ -662,6 +663,8 @@ static func place(game: RefCounted, index: int, hex: String, record_id := "", in
 	if not plan_data.removals.all(func(row: Dictionary) -> bool: return row.done):
 		return Result.failure("1.6a", "先执行本日强制移除（1.6a）")
 	if str(demand.kind) == "aircraft" and in_air_box:
+		if not air_box_available(game, side, demand):
+			return Result.failure("13.6", "该增援条目未允许图外机场")
 		return _place_aircraft(game, side, demand, index, "", record_id, true)
 	if not game.board.area.has(hex):
 		return Result.failure("13.6", "落点不在图上")
@@ -684,17 +687,9 @@ static func _place_aircraft(game: RefCounted, side: String, demand: Dictionary, 
 	if definition.is_empty():
 		return Result.failure("13.6", "飞机型号不存在")
 	if not in_box:
-		var limit := 4
-		var active := 0
-		for base: Dictionary in game.state.airBases:
-			if base.get("side") == side and str(base.get("hex", "")) == hex:
-				limit = 4 + int(base.get("level", 1))
-		for unit: Dictionary in game.state.units.values():
-			if unit.get("kind") == "aircraft" and unit.get("side") == side and unit.get("hex") == hex \
-					and unit.get("active", false):
-				active += 1
-		if active + int(demand.copies) > limit:
-			return Result.failure("14.2a", "基地激活飞机堆叠超过上限（14.2a）")
+		var landing := AirBasing.check(game, side, hex, int(demand.copies))
+		if not landing.ok:
+			return landing
 	var created: Array = []
 	for n in int(demand.copies):
 		var id := "arr-air-%d" % (game.state.units.size() + 1)
