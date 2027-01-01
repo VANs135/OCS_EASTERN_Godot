@@ -18,7 +18,7 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
 | `works/tfb` | 作品（L2/L3） | 被遗忘的战役：15 个专规模块、7 个剧本（06 锁定） |
 | `works/crimea` | 作品（L2/L3） | 克里米亚：22 个专规模块、7 个剧本（06 锁定） |
 | `works/smolensk` | 作品（L2/L3） | 斯摩棱斯克：独作壳 `view/table.tscn`，8 个剧本（含 1 个试跑） |
-| `works/linked-campaigns` | 作品（L2） | 三作接缝的合并层：21 个规则模块 + 11 个运行时模块 |
+| `works/linked-campaigns` | 作品（L2） | 三作接缝的合并层：22 个规则模块 + 11 个运行时模块 |
 | `works/link-tfb-ttw`、`works/link-ttw-crimea` | 剧本（L3，纯数据） | 3 个正式联动合并初设 |
 | `scripts/view/series_ui`、`pregame`、`series_l2_ui` | X | 通规共享 UI 零件（12 个文件）、开局前剧本页、东线家族专规零件 |
 | `scripts/view` | X | 各作视图壳（`dnieper_view` / `kirovograd_view` / `scorpion_view` / `linked_match` 等） |
@@ -137,6 +137,11 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
   反查剧本入口续档；对局内自带的存/读档按钮保留为快捷入口。联动档卡片显示中文段名与存档时间
   （`savedAt` 取文件修改时间），行标题带作品名前缀；响应慢的整档 `str_to_var` 按文件 mtime+字节缓存。
   菜单未提供联动档删除入口。
+- §12.7 延补队 / §13.3c 火车卸货格已出合并层台账（#248，`works/linked-campaigns/rules/merged_logistics.gd`）：
+  方面军 HQ 只认印面（TTW `hqKind=front` / TFB `type=Front` / CRM `HQ … Front`），可卸车节点=在盘城市格
+  ∪ 本方在盘方面军 HQ 格；`merged_fuel.gd::environment` 的 `detrainable` 已接节点判定（不再把每个压铁路格
+  都当卸货格）、`extenders` 已接在盘带 `extender` 事实的件。运输点翻面成延补队的动作（12.7d）与
+  TTW 3.6 特殊卡车池尚未接，台账先如实汇总；合并快照补回了印刷运输点数 `transportPoints`。
 - 增援到达里未接线的印刷 channel（`variable` / 可选规则 4.1 / Deploy / AGN 标记类）只显示拒绝原文，
   不冒充已接线；`merged_projection.modules` 恒空，L2 模块面板未挂。
 - **TFB / CRM 单作共享盘面已接扫描底图与算子贴图**：两作 `works/<work>/view/match_ui.gd::board_model`

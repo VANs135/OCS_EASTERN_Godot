@@ -95513,7 +95513,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     }
   ],

@@ -17,6 +17,7 @@ const MergedControl := preload("res://works/linked-campaigns/rules/merged_contro
 const MergedVictory := preload("res://works/linked-campaigns/rules/merged_victory.gd")
 const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
+const MergedLogistics := preload("res://works/linked-campaigns/rules/merged_logistics.gd")
 const CrimeaLink := preload("res://works/linked-campaigns/rules/third_winter_crimea.gd")
 const Sword := preload("res://works/linked-campaigns/rules/sword_of_damocles.gd")
 const LinkMap := preload("res://works/linked-campaigns/data/board.gd")
@@ -1609,17 +1610,7 @@ static func _hq_at(game: Dictionary, hex: String, side: String) -> bool:
 
 
 static func _front_hq_at(game: Dictionary, hex: String) -> bool:
-	for raw: Variant in (game.units as Dictionary).values():
-		if not raw is Dictionary:
-			continue
-		var unit: Dictionary = raw
-		if str(unit.get("hex", "")) != hex:
-			continue
-		if bool(unit.get("destroyed", false)) or bool(unit.get("eliminated", false)):
-			continue
-		if Arrivals.hq_level(str(unit.get("ref", ""))) == "front":
-			return true
-	return false
+	return MergedLogistics.front_hq_at(game, hex)
 
 
 static func _detrainable_hex(game: Dictionary, hex: String) -> bool:

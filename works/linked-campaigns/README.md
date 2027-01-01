@@ -265,3 +265,23 @@ python works/linked-campaigns/data/import_maps.py 'D:/war game/OCS各作数据�
 用例：`works_catalog_cases` 38 → 43（联动三开局条目带 `mapId/openingId`、`scenario_for_linked` 命中与不匹配/缺键返空）；`linked_campaign_cases` 867 → 869（落盘存档按两键能反查到联动剧本入口；`list_slots` 带 `savedAt`；同槽重写后列表立即可见新回合）。门禁 `check-layers` 与七项 `tools/check-*.ps1` 全 exit=0。
 
 **遗留**：菜单未提供联动档删除入口（删除仍待对局内或后续批次）；续档不经过 `native_bridge`，原生存档环境变量在切场景前已显式清除；存档列表缓存命中时不做内容校验（外部同秒改写且字节数不变才可能旧值，正常落盘走 `save_slot` 已主动失效）。
+
+#248 §12.7 延补队 / §13.3c 火车卸货格（路线图 #232）
+
+- 新建 `rules/merged_logistics.gd`：
+
+  - `is_front_hq` 只认印刷定义：第三冬 `hqKind == "front"` 或 `abilities` 含 `front_hq`/`creates_detrainable`，TFB `type == "Front"`，克里米亚 `type` 为 `HQ … Front`（`HQ Coastal Front`）。不再退回番号文字（旧 `_front_hq_at` 按 `Arrivals.hq_level` 判 `ref` 含 `Front`，会把「Sov 3 Ukr Front - 17th Air Army」等空军司令部错当方面军 HQ）。`merged_campaign.gd::_front_hq_at` 改调 `MergedLogistics.front_hq_at`，到达落点与台账同源。
+
+  - `detrainable_nodes` = 在盘城市格（Village/Minor/Major）∪ 本方在盘方面军 HQ 格；`train_unload_ledger` / `train_unload_hexes` 按节点 ∧ 压铁路出表，`controlled`/`unload` 分列（unload = 节点 ∧ 压轨 ∧ 本方控制），13.3h 的连回源与 ZOC 仍由 L1 `supply_network.gd` 判。
+
+  - `extender_ledger` / `extender_links` 汇总在盘带 `extender` 事实（`{range, kind|mobility, ste?}`）的件，links 形状 `{id, hex, range, mobility}` 直接喂给 L1 `supply_network.gd`；`transport_point_ledger` 列印面含 `extender_capable` 的在盘件（mobility/allowance/points/extenderRange/organic/flippable）。
+
+- `runtime/merged_fuel.gd::environment` 接线：`board.detrainable` 从 `rails.hexes`（每个压铁路格都当卸货格，导致每个受控铁路格都成源、13.3h 约束套全铁路）改为 `detrainable_nodes` 判定；`state.extenders` 从 `[]` 改为 `extender_links(game, side)`。
+
+- 数据层：`tools/build-linked-openings.py` 的 `ttw_catalog` 合并 `works/third-winter/data/transport.json` 的 `transport`/`extenderProfile`，`ttw_def_meta` 写出 `transportPoints`/`extenderRange`；三份合并快照重建后新增 5 处 `transportPoints: 1`（合并初设只引用了 1 点件，5 点件未到场故无 `extenderRange`）。
+
+- 实盘台账（9 月 tfb-ttw）：苏军方面军 HQ 8 格（TTW 4 + TFB 4）、节点 579、压轨节点 436 行（可卸 59）、运输点 12 件；轴心 HQ 0、节点 575、台账 432（可卸 377）、运输点 3 件。ttw-crimea：苏军 HQ 5 格（含 `HQ Coastal Front` M132.2）、节点 271、台账 200（可卸 46）、运输点 12；轴心台账 197（可卸 154）、运输点 3。
+
+- 用例：`tests/cases/linked_campaign_cases.gd` 新增 `_merged_logistics_cases`（方面军 HQ 不误认空军司令部、节点=城市∪HQ 逐格核对、非节点压铁路格不是卸货格、`environment.board.detrainable` 已换判据、卸货格台账字段与可卸表一致、运输点台账含快照点数、注入 extender 后台账/links/`network._extenders`/`connect_sources` 成源、1 月档与克里米亚档同口径）；`linked_campaign_cases` 869 → 879/879。
+
+**遗留**：12.7d 运输点翻面成延补队的动作与 TTW 3.6 特殊卡车延补队池子尚未接，台账只汇总已在盘的 `extender`；`merged_campaign.gd::_detrainable_hex`（到达落点）用任意方在盘方面军 HQ，`detrainable_nodes`（补给节点）用本方，二者口径差已在此注明；`extender` 的 STE 面（TTW 20MP 卡车）暂无在盘数据进表。

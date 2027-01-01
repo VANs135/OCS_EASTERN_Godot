@@ -20,7 +20,8 @@ extends RefCounted
 ## 尚未接线（按拒绝码显式挡住的相邻入口，本子链不猜规则）：
 ##   运输件/马车货舱付款（`cargo` 未装配）、12.6c 吃图上补给与 12.6e/6f/6g
 ##   （源表与路径已在 `rules/merged_trace.gd` + 本文件 `environment` 里，这三类仍未接）、
-##   12.7 延补队（工程数据未见此类算子，未接）。
+##   12.7 延补队的**生成/解散/崩溃**动作（运输点数翻面、TTW 3.6 STE 池子尚未接；
+##   台账与在盘延补队 links 已由 `rules/merged_logistics.gd` 汇出并接进本文件 `environment`）。
 
 const Result := preload("res://scripts/core/result.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
@@ -36,6 +37,7 @@ const MergedBoard := preload("res://works/linked-campaigns/rules/merged_board.gd
 const MergedTec := preload("res://works/linked-campaigns/rules/merged_tec.gd")
 const MergedPorts := preload("res://works/linked-campaigns/rules/merged_ports.gd")
 const MergedTrace := preload("res://works/linked-campaigns/rules/merged_trace.gd")
+const MergedLogistics := preload("res://works/linked-campaigns/rules/merged_logistics.gd")
 const MergedPhase := preload("res://works/linked-campaigns/rules/merged_phase.gd")
 
 const ACTIONS := ["fuel-unit", "fuel"]
@@ -799,7 +801,10 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		if not sources.has(hex):
 			sources.append(hex)
 	## §12.6a①：地图边缘铁路格 + 专规点名格（#222 源表），按 §12.6b 剔除源格内的未抵消敌 ZOC。
-	## ② 火车卸货格由 L1 `connect_sources` 沿铁路派生，③ 延补队未接。
+	## ② 火车卸货格 = §13.3c 节点（城市格/本方在盘方面军 HQ 所在格，`MergedLogistics.detrainable_nodes`）
+	##    由 L1 `connect_sources` 沿铁路派生；此前这里把「压铁路的格」都当可卸车格（`rails.hexes`），
+	##    既把每个受控铁路格都变成源，又让 13.3h 的人控约束套到全部铁路格上。
+	## ③ 延补队 links 由 `MergedLogistics.extender_links` 取在盘带 `extender` 事实的件（§12.7a–c）。
 	## 边缘入场格是剧本给本方的入场区，按「初始归属不中立」的口径计入本方控制——
 	## 否则 §13.3h 的「配置源若为可卸车格须本方控制」会把这些合法源全丢掉。
 	var edge := MergedTrace.usable(
@@ -809,8 +814,9 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		if not controlled.has(owned):
 			controlled.append(owned)
 	sources = MergedTrace.merge_sources(sources, edge["kept"] as Array)
+	var detrainable_nodes: Dictionary = MergedLogistics.detrainable_nodes(game, side)
 	var board := SupplyBoard.board(graph, {
-		"detrainable": func(hex: String) -> bool: return rails.hexes.has(hex),
+		"detrainable": func(hex: String) -> bool: return detrainable_nodes.has(hex),
 		"railCanTrace": func(from: String, to: String) -> bool:
 			return rails.edges.has(_pair(from, to)),
 		## §12.6a/§13.3c：线网从源沿「公路或铁路」扩展，本层只回答该格边是不是路；
@@ -827,7 +833,7 @@ static func environment(game: Dictionary, view: Dictionary, side: String) -> Dic
 		"enemyCombat": enemy_combat,
 		"unnegatedEnemyZoc": zoc,
 		"headquarters": _headquarters(units, side),
-		"extenders": [],
+		"extenders": MergedLogistics.extender_links(game, side),
 		"sources": sources,
 	})
 	return {"network": network, "hexes": hexes, "sources": sources,

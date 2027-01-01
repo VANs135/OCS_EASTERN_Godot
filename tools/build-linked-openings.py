@@ -177,6 +177,16 @@ class Pieces:
 
 def ttw_catalog(pack):
     defs = dict(pack["view"]["catalog"]["definitions"])
+    # 剧本包里的目录定义是精简版：运输件少了印刷点数（`transport`）与延补队面（`extenderProfile`），
+    # 从作品运输库按同一 def_id 补回（§12.7a/d / §13.3c 合并层台账要读的印刷值）。
+    transport_path = ROOT / "works/third-winter/data/transport.json"
+    if transport_path.exists():
+        for def_id, defn in (read(transport_path).get("definitions") or {}).items():
+            if def_id not in defs:
+                continue
+            for key in ("transport", "extenderProfile"):
+                if key in defn and key not in defs[def_id]:
+                    defs[def_id][key] = defn[key]
     rvgk_path = ROOT / "works/third-winter/data/rvgk-units.json"
     if rvgk_path.exists():
         for def_id, defn in read(rvgk_path).get("definitions", {}).items():
@@ -240,6 +250,16 @@ def ttw_def_meta(def_id, defn, record=None):
     if drop_range is not None or move_drop_range is not None:
         stats["dropRange"] = drop_range
         stats["moveDropRange"] = move_drop_range
+    # §12.7a/d / §13.3c 合并层台账：运输点数印刷面额与延补队面投递距离（只有 5 点件印了延补队面）。
+    # 原样抄印刷值；缺值不补 0，运行层按「无延补队面」处理。
+    points = defn.get("transport")
+    if isinstance(points, int) and points > 0:
+        stats["transportPoints"] = points
+    extender = defn.get("extenderProfile")
+    if isinstance(extender, dict):
+        reach = extender.get("range")
+        if isinstance(reach, (int, float)) and reach > 0:
+            stats["extenderRange"] = int(reach)
     return stats, combat, re, defn.get("kind", "land")
 
 

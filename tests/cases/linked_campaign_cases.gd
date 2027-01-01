@@ -31,6 +31,7 @@ const MergedSealift := preload("res://works/linked-campaigns/runtime/merged_seal
 const MergedSupply := preload("res://works/linked-campaigns/rules/merged_supply.gd")
 const MergedSources := preload("res://works/linked-campaigns/rules/merged_supply_sources.gd")
 const MergedTrace := preload("res://works/linked-campaigns/rules/merged_trace.gd")
+const MergedLogistics := preload("res://works/linked-campaigns/rules/merged_logistics.gd")
 const GroundMovement := preload("res://scripts/rules/series/ground_movement.gd")
 const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const MergedSave := preload("res://works/linked-campaigns/runtime/merged_save.gd")
@@ -578,6 +579,7 @@ static func _merged_tec_cases(expect: Callable) -> void:
 	_merged_printed_edge_cases(expect)
 	_merged_supply_source_cases(expect)
 	_merged_trace_cases(expect)
+	_merged_logistics_cases(expect)
 	var opened := Setup.open_merged("ttw-crimea", "september", 4321)
 	var game: Dictionary = opened.value if opened.ok else {}
 	var injected: Dictionary = game.get("mergedTec", {})
@@ -991,6 +993,170 @@ static func _merged_trace_cases(expect: Callable) -> void:
 			"CRM 档同时装两路源：§12.6a① 边缘源 77 减 2 个 ZOC 压制的（M108.31 / M109.31）= 75，加上 §19.0e/CRM 1.1d 的 14 个可用港口源，共 89 格")
 	else:
 		expect.call(false, "追溯补给：TTW-CRM 档可读（%s）" % str(crimea.error))
+
+
+static func _merged_logistics_cases(expect: Callable) -> void:
+	var sept := Setup.open_merged("tfb-ttw", "september", 4321)
+	if not sept.ok:
+		expect.call(false, "物流台账：9 月合并档可读（%s）" % str(sept.error))
+		return
+	var game: Dictionary = sept.value
+	var board: Dictionary = game.get("board", {})
+	var hexes: Dictionary = (board.get("hexes", {}) as Dictionary)
+	var sov_hq: Dictionary = MergedLogistics.front_hq_hexes(game, "soviet")
+	var axis_hq: Dictionary = MergedLogistics.front_hq_hexes(game, "axis")
+	expect.call(sov_hq.size() == 8 and axis_hq.is_empty()
+		and sov_hq.has("M115.35") and sov_hq.has("M97.133")
+		and not sov_hq.has("M121.29") and not sov_hq.has("M94.50"),
+		"§13.3c 方面军 HQ 只认印面（第三冬 hqKind=front 4 枚 + TFB type=Front 4 枚 = 8 格）：9 月苏军含 3rd Ukr Front(M115.35) 与 1st Baltic Front(M97.133)，不含番号带 Front 的空军司令部格 M121.29/M94.50；轴心无方面军 HQ")
+
+	var city_count := 0
+	for raw_hex: Variant in hexes.keys():
+		var cell: Variant = hexes[raw_hex]
+		if not cell is Dictionary or not bool((cell as Dictionary).get("on_map", true)):
+			continue
+		if str((cell as Dictionary).get("city_level", "")) in MergedLogistics.CITY_LEVELS:
+			city_count += 1
+	var nodes: Dictionary = MergedLogistics.detrainable_nodes(game, "soviet")
+	var nodes_ok := true
+	for raw_hex: Variant in hexes.keys():
+		var cell: Variant = hexes[raw_hex]
+		if not cell is Dictionary or not bool((cell as Dictionary).get("on_map", true)):
+			continue
+		var city: bool = str((cell as Dictionary).get("city_level", "")) in MergedLogistics.CITY_LEVELS
+		var hq: bool = sov_hq.has(str(raw_hex))
+		if nodes.has(str(raw_hex)) != (city or hq):
+			nodes_ok = false
+			break
+	expect.call(nodes_ok and nodes.size() == city_count + 8 - _merged_logistics_overlap(hexes, sov_hq),
+		"§13.3c 可卸车节点 = 在盘城市格(%d) ∪ 本方在盘方面军 HQ 格(8)，逐格核对无多无少（共 %d 格）"
+			% [city_count, nodes.size()])
+	var rail: Dictionary = MergedLogistics.rail_hexes(game)
+	var rail_only := ""
+	for raw_hex: Variant in rail.keys():
+		var hex := str(raw_hex)
+		if hexes.has(hex) and not nodes.has(hex):
+			rail_only = hex
+			break
+	expect.call(rail_only != "" and not MergedLogistics.is_detrainable_node(game, rail_only, "soviet"),
+		"§13.3c 只压铁路的非城市非 HQ 格（%s）不是可卸车节点——修前把每个压铁路格都当卸货格" % rail_only)
+
+	var env: Dictionary = MergedFuel.environment(game, MergedMovement.state_view(game, "soviet"), "soviet")
+	var net: RefCounted = env["network"]
+	var board_fn: Dictionary = net.get("_board") if net.get("_board") is Dictionary else {}
+	var detrain: Callable = board_fn.get("detrainable", Callable())
+	expect.call(detrain.is_valid() and rail_only != ""
+		and not bool(detrain.call(rail_only))
+		and bool(detrain.call("M115.35"))
+		and bool(detrain.call("M97.133")),
+		"merged_fuel.environment 的 board.detrainable 已接节点判定：压铁路非节点(%s)为假，方面军 HQ 格 M115.35 / M97.133 为真" % rail_only)
+
+	var sov_rows: Array = MergedLogistics.train_unload_ledger(game, "soviet")
+	var axis_rows: Array = MergedLogistics.train_unload_ledger(game, "axis")
+	var sov_unload: Array = MergedLogistics.train_unload_hexes(game, "soviet")
+	var ledger_ok := sov_rows.size() == 436 and sov_unload.size() == 59
+	var unload_from_rows: Array = []
+	var front_rows := 0
+	for raw_row: Variant in sov_rows:
+		var row: Dictionary = raw_row
+		var hex := str(row.get("hex", ""))
+		if not rail.has(hex) or not nodes.has(hex):
+			ledger_ok = false
+			break
+		if bool(row.get("unload", false)) != (bool(row.get("controlled", false)) and str(row.get("owner", "")) == "soviet"):
+			ledger_ok = false
+			break
+		if bool(row.get("controlled", false)) != (str(row.get("owner", "")) == "soviet"):
+			ledger_ok = false
+			break
+		if bool(row.get("frontHq", false)):
+			front_rows += 1
+		if bool(row.get("unload", false)):
+			unload_from_rows.append(hex)
+	expect.call(ledger_ok and unload_from_rows == sov_unload and front_rows >= 8
+		and axis_rows.size() == 432 and (MergedLogistics.train_unload_hexes(game, "axis") as Array).size() == 377,
+		"§13.3c 火车卸货格台账：9 月苏军压轨节点 436 行（其中本方控制可卸 59 格，含 %d 个方面军 HQ 行），轴心 432 行（可卸 377）；unload 恒等于 controlled，未受控节点保留在表里但不进可卸格表" % front_rows)
+
+	var sov_tp: Array = MergedLogistics.transport_point_ledger(game, "soviet")
+	var axis_tp: Array = MergedLogistics.transport_point_ledger(game, "axis")
+	var tp_ok: bool = sov_tp.size() == 12 and axis_tp.size() == 3
+	var tp_refs := {}
+	for raw_row: Variant in sov_tp:
+		var row: Dictionary = raw_row
+		tp_refs[str(row.get("ref", ""))] = true
+		if int(row.get("points", 0)) != 1 or float(row.get("extenderRange", -1.0)) != 0.0 \
+				or bool(row.get("flippable", true)) or bool(row.get("organic", true)) \
+				or str(row.get("mobility", "")) == "":
+			tp_ok = false
+	for raw_row: Variant in axis_tp:
+		var row: Dictionary = raw_row
+		tp_refs[str(row.get("ref", ""))] = true
+		if int(row.get("points", 0)) != 1 or float(row.get("extenderRange", -1.0)) != 0.0:
+			tp_ok = false
+	expect.call(tp_ok and tp_refs.has("Sov Truck") and tp_refs.has("Sov Wagon") and tp_refs.has("Axis Wagon"),
+		"§12.7a 运输点数台账：9 月在盘 12 苏军 + 3 轴心件，合并快照已补回印刷点数（均 1 点、非编内卡车、无延补队面故 flippable=false、extenderRange=0）")
+	expect.call((MergedLogistics.extender_ledger(game, "soviet") as Array).is_empty()
+		and (MergedLogistics.extender_links(game, "soviet") as Array).is_empty()
+		and (net.get("_extenders") as Array).is_empty(),
+		"§12.7 无在盘带 extender 事实的件时，台账/links/network._extenders 全为空（12.7d 翻面动作未接）")
+
+	var uid := str((sov_tp[0] as Dictionary).get("id", ""))
+	var tp_hex := str((sov_tp[0] as Dictionary).get("hex", ""))
+	var tp_unit: Dictionary = (game.units as Dictionary).get(uid, {})
+	tp_unit["extender"] = {"range": 20, "kind": "wheel"}
+	var links: Array = MergedLogistics.extender_links(game, "soviet")
+	var led: Array = MergedLogistics.extender_ledger(game, "soviet")
+	var env2: Dictionary = MergedFuel.environment(game, MergedMovement.state_view(game, "soviet"), "soviet")
+	var net2: RefCounted = env2["network"]
+	var net_ext: Array = net2.get("_extenders") if net2.get("_extenders") is Array else []
+	net2.call("connect_sources")
+	var src2: Variant = net2.get("_sources")
+	var src_has: bool = src2 is Dictionary and (src2 as Dictionary).has(tp_hex)
+	expect.call(led.size() == 1 and str((led[0] as Dictionary).get("mobility", "")) == "wheel"
+		and float((led[0] as Dictionary).get("range", 0.0)) == 20.0
+		and bool((led[0] as Dictionary).get("ste", true)) == false
+		and links == [{"id": uid, "hex": tp_hex, "range": 20.0, "mobility": "wheel"}]
+		and net_ext == links and src_has,
+		"§12.7a–c 延补队接线：给在盘运输点(%s@%s)注入 extender {range:20,kind:wheel} 后，台账/links/network._extenders 同步出一项，connect_sources 后该格成为补给源" % [uid, tp_hex])
+	tp_unit.erase("extender")
+
+	var jan := Setup.open_merged("tfb-ttw", "january", 4321)
+	if jan.ok:
+		var jg: Dictionary = jan.value
+		expect.call(MergedLogistics.front_hq_hexes(jg, "soviet").size() == 8
+			and (MergedLogistics.detrainable_nodes(jg, "soviet") as Dictionary).size() == 578
+			and (MergedLogistics.train_unload_ledger(jg, "soviet") as Array).size() == 435
+			and (MergedLogistics.train_unload_hexes(jg, "soviet") as Array).size() == 95
+			and (MergedLogistics.transport_point_ledger(jg, "soviet") as Array).is_empty(),
+			"1 月档同口径：苏军节点 578、台账 435 行（可卸 95）、运输点尚未到场故台账 0 件")
+	else:
+		expect.call(false, "物流台账：1 月合并档可读（%s）" % str(jan.error))
+
+	var crm := Setup.open_merged("ttw-crimea", "september", 4321)
+	if crm.ok:
+		var cg: Dictionary = crm.value
+		var crm_hq: Dictionary = MergedLogistics.front_hq_hexes(cg, "soviet")
+		expect.call(crm_hq.size() == 5 and crm_hq.has("M132.2") and not crm_hq.has("M132.9")
+			and (MergedLogistics.detrainable_nodes(cg, "soviet") as Dictionary).size() == 271
+			and (MergedLogistics.train_unload_ledger(cg, "soviet") as Array).size() == 200
+			and (MergedLogistics.train_unload_hexes(cg, "soviet") as Array).size() == 46
+			and (MergedLogistics.train_unload_ledger(cg, "axis") as Array).size() == 197
+			and (MergedLogistics.train_unload_hexes(cg, "axis") as Array).size() == 154
+			and (MergedLogistics.transport_point_ledger(cg, "soviet") as Array).size() == 12
+			and (MergedLogistics.transport_point_ledger(cg, "axis") as Array).size() == 3,
+			"克里米亚档：方面军 HQ 认印面 HQ Coastal Front(M132.2) 1 枚（+第三冬 4 枚=5 格），不含空军标记 M132.9；苏军节点 271/台账 200（可卸 46）、轴心 197（可卸 154）、运输点 12/3")
+	else:
+		expect.call(false, "物流台账：TTW-CRM 档可读（%s）" % str(crm.error))
+
+
+## 城市格与方面军 HQ 格重叠计数（节点数 = 城市 ∪ HQ = 城市 + HQ − 重叠）。
+static func _merged_logistics_overlap(hexes: Dictionary, hq_hexes: Dictionary) -> int:
+	var n := 0
+	for raw_hex: Variant in hq_hexes.keys():
+		var cell: Variant = hexes.get(str(raw_hex))
+		if cell is Dictionary and str((cell as Dictionary).get("city_level", "")) in MergedLogistics.CITY_LEVELS:
+			n += 1
+	return n
 
 
 static func _merged_tec_from(key: String) -> String:

@@ -64580,7 +64580,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     },
     {
@@ -105435,7 +105436,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     },
     {
@@ -105467,7 +105469,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     },
     {
@@ -105771,7 +105774,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     },
     {
@@ -105803,7 +105807,8 @@
         "abilities": [
           "extender_capable",
           "transport_points"
-        ]
+        ],
+        "transportPoints": 1
       }
     }
   ],
