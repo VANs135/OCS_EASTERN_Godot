@@ -102,8 +102,8 @@ OCS v4.3 通规的 GDScript 实现工程，并装了**东线三作**（第三冬
 ## 已实现
 
 - **单作对局**：TFB 6 个、CRM 6 个正式剧本走共享对局壳 `scripts/view/series_match.tscn`；斯摩棱斯克 7 个走
-  独作壳 `works/smolensk/view/table.tscn`；第三冬 9 个仍走老的原生/桥接入口（08 为 `bridge-default`），
-  迁到共享壳仍是待办。
+  独作壳 `works/smolensk/view/table.tscn`；第三冬 01–07、09 以 `entry:"scene"` 走本品
+  `works/third-winter/view/table.tscn`（复用共享 `series_shell` 作品宿主），08 为显式 `bridge-default`。
 - **联动合并初设**：3 个正式初设（`tfb-ttw` 9/26、`tfb-ttw` 1/26、`ttw-crimea` 9/26）从菜单可选、
   可进盘面、可推阶段、可走子、可加油、增援可按候选格落位、可存读档；合并层含取费、阶段、补给、
   港口、海运、三组胜负。盘面是矢量六角格地图（`merged_board_model.gd` → `series_match_board.gd`，

@@ -35,6 +35,25 @@ static func run(ctx: Dictionary) -> void:
 	expect.call(by_work.get("third-winter", 0) == 9, "第三冬九个剧本全部在目录里")
 	expect.call(by_work.get("smolensk", 0) == 8 and by_work.get("tfb", 0) == 7 \
 		and by_work.get("crimea", 0) == 7 and locked == 2, "其余三作登记全部数据包，2 项锁定只可查看")
+	var third_winter_scene := "res://works/third-winter/view/table.tscn"
+	expect.call(ResourceLoader.exists(third_winter_scene), "第三冬对局场景文件存在")
+	for scenario_id: String in ["01-dnepr-battles", "02-gotterdammerung", "03-red-thunder",
+			"04-mansteins-fire-brigade", "05-ii-ss-pz-corps-strike", "06-rumanian-finish",
+			"07-hubes-pocket", "09-kirovograd-armor-defense"]:
+		var third_winter_entry := WorksCatalog.scenario(scenario_id)
+		expect.call(str(third_winter_entry.get("entry", "")) == "scene"
+			and str(third_winter_entry.get("scene", "")) == third_winter_scene,
+			"%s 以 entry=scene 指向第三冬对局场景" % scenario_id)
+	expect.call(str(WorksCatalog.scenario("08-korsun-pocket").get("entry", "")) == "bridge-default",
+		"08 保留显式 bridge-default 入口")
+	var entry_less := 0
+	for entry: Dictionary in scenarios:
+		if str(entry.get("status", "")) != "locked" and str(entry.get("entry", "")) == "":
+			entry_less += 1
+	expect.call(entry_less == 0, "目录不再有无 entry 走旧分支的剧本")
+	var menu_source := FileAccess.get_file_as_string("res://scripts/menu.gd")
+	expect.call(menu_source.contains("change_scene_to_file(scene if scene != \"\" else \"res://main-native.tscn\")"),
+		"菜单续档按目录 scene 打开，无 scene 时回落原生桥")
 
 	for scenario_id in ["tfb-ttw-september-opening", "tfb-ttw-january-opening", "ttw-crimea-september-opening"]:
 		var linked_entry := WorksCatalog.scenario(scenario_id)

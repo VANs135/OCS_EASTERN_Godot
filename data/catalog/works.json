@@ -22,6 +22,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/01-opening-data.json",
           "save": "user://dnieper-01.json",
           "note": "01 初设盘面由原生地图进入；战役阶段、胜负与清整已接同一套战役引擎。"
@@ -39,6 +41,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/02-opening-data.json",
           "save": "user://gotterdammerung-02.json",
           "note": "02 与 01 共用战役引擎；初设、首回合跳表与胜利阈值已接原生 GDScript。"
@@ -56,6 +60,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/03-opening-data.json",
           "save": "user://red-thunder-03.json",
           "note": "03 与 01/02 共用战役引擎；初设、首回合泥泞与胜利阈值已接原生 GDScript。"
@@ -73,6 +79,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/04-opening-data.json",
           "save": "user://manstein-04.json",
           "note": "04 与 01/02/03 共用战役引擎；初设、首回合冻结、无 Front HQ 与无随机事件已接原生 GDScript。"
@@ -90,6 +98,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/05-opening-data.json",
           "save": "user://ii-ss-05.json",
           "note": "05 与 01–04 共用战役引擎；初设、首回合泥泞、双方面军进攻姿态与无随机事件已接原生 GDScript。"
@@ -107,6 +117,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/06-opening-data.json",
           "save": "user://rumanian-06.json",
           "note": "06 与 01–05 共用战役引擎；初设、首回合泥泞、第 2/3 方面军进攻姿态与无随机事件已接原生 GDScript。"
@@ -124,6 +136,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/07-opening-data.json",
           "save": "user://hube-07.json",
           "note": "07 与 01–06 共用战役引擎；初设、首回合冻结、第 1/2 方面军全程进攻与无随机事件已接原生 GDScript。"
@@ -158,6 +172,8 @@
           "modes": [
             "solo"
           ],
+          "entry": "scene",
+          "scene": "res://works/third-winter/view/table.tscn",
           "dataPack": "works/third-winter/data/packs/09-opening-data.json",
           "save": "user://kirovograd-09.json",
           "note": "09 开局与前半回合由原生 GDScript 结算；后半回合共用战役阶段。"

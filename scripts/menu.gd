@@ -1854,8 +1854,9 @@ func _launch_selected_solo() -> void:
 
 func _resume_slot(slot: Dictionary) -> void:
 	var scenario := _scenario_for_save(str(slot.get("name", "")))
-	if scenario.is_empty() or str(scenario.get("scene", "")) != "":
+	if scenario.is_empty():
 		return
+	var scene := str(scenario.get("scene", ""))
 	var request := OpeningRequest.make(scenario, "solo", "", 0, str(slot.get("path", "")),
 		_selected_optional_rules())
 	var checked := OpeningRequest.validate(request)
@@ -1872,7 +1873,7 @@ func _resume_slot(slot: Dictionary) -> void:
 		OS.set_environment("OCS_NATIVE_DATA", data_pack)
 	OS.set_environment("OCS_NATIVE_SAVE", str(slot.get("path", "")))
 	OS.set_environment("OCS_NATIVE_RESUME", "1")
-	get_tree().change_scene_to_file("res://main-native.tscn")
+	get_tree().change_scene_to_file(scene if scene != "" else "res://main-native.tscn")
 
 
 func _save_slots() -> Array:
