@@ -10,13 +10,14 @@ const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const RollFeedback := preload("res://works/smolensk/runtime/roll_feedback.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
-const COMMANDS := ["advance", "setup-move", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
+const COMMANDS := ["advance", "setup-move", "setup-air-batch", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "stop", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
 	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
 var _shown: Dictionary = {}
 var _undo_states: Array = []
+var _last_move: Dictionary = {}
 
 
 static func open(seed: int, scenario_id := "", options := {}) -> Dictionary:
@@ -76,6 +77,19 @@ func dispatch(request: Dictionary) -> Dictionary:
 		"expectedRevision": request.get("revision", revision()), "action": action}
 	var before: Dictionary = _game.state.duplicate(true)
 	var feedback := {}
+	var move_path: Array = []
+	var move_ids: Array = []
+	if str(action.get("type", "")) == "move":
+		if action.get("unitIds") is Array:
+			for raw_id: Variant in action.unitIds:
+				move_ids.append(str(raw_id))
+		elif action.get("unitId", "") is String and str(action.get("unitId", "")) != "":
+			move_ids = [str(action.get("unitId", ""))]
+		var target := str(action.get("target", ""))
+		var planned: Dictionary = StackMovement.plan(_game, move_ids) if not move_ids.is_empty() \
+			else {"ok": false}
+		if planned.ok and planned.value.paths.has(target):
+			move_path = (planned.value.paths[target] as Array).duplicate()
 	var accepted := CommandLog.accept_command(_record, "local", command,
 		func(next: Dictionary, _seat: String, order: Dictionary) -> Dictionary:
 			_game.state = next
@@ -103,6 +117,11 @@ func dispatch(request: Dictionary) -> Dictionary:
 		_undo_states.append(before)
 		if _undo_states.size() > 30:
 			_undo_states.pop_front()
+		if str(action.get("type", "")) == "move" and not move_path.is_empty():
+			_last_move = {"before": before, "unitId": str(move_ids[0]) if not move_ids.is_empty() else "",
+				"unitIds": move_ids, "path": move_path, "phase": str(_game.state.get("phase", ""))}
+		else:
+			_last_move = {}
 	_shown = project()
 	# 单次回执不进入静态投影，刷新、撤回或重发命令不会重复弹出旧骰组。
 	var response := view()
@@ -118,6 +137,7 @@ func can_undo() -> bool:
 func undo() -> bool:
 	if _undo_states.is_empty():
 		return false
+	_last_move = {}
 	_game.state = _undo_states.pop_back()
 	if _game.has_method("clear_caches"):
 		_game.clear_caches()
@@ -126,10 +146,54 @@ func undo() -> bool:
 	return true
 
 
+## 逐步撤销：仅当最近一条命令是移动且尚未掷骰/结算/推进时可用。
+## 有路径记录时退回路径上一格（在移动前局面上重放前缀，保持骰序一致）；回到起点后可取消改选。
+func can_undo_step() -> bool:
+	if _last_move.is_empty() or str(_last_move.get("phase", "")) != str(_game.state.get("phase", "")):
+		return false
+	var pending: Variant = _game.state.get("pending", {})
+	return pending is Dictionary and (pending as Dictionary).is_empty()
+
+
+func undo_step() -> Dictionary:
+	if not can_undo_step():
+		return Result.failure("move-undo-sealed", "已封账或没有可撤回的移动")
+	var before: Dictionary = (_last_move.get("before", {}) as Dictionary).duplicate(true)
+	var path: Array = (_last_move.get("path", []) as Array).duplicate()
+	var unit_id := str(_last_move.get("unitId", ""))
+	var move_ids: Array = _last_move.get("unitIds", [unit_id])
+	if move_ids.is_empty():
+		move_ids = [unit_id]
+	var origin := str(path[0]) if not path.is_empty() else ""
+	if path.size() <= 2:
+		_game.state = before
+		if _game.has_method("clear_caches"):
+			_game.clear_caches()
+		_record = CommandLog.create_record(_game.state.duplicate(true))
+		_shown = project()
+		_last_move = {}
+		return Result.success({"hex": origin, "atOrigin": true, "unitId": unit_id})
+	var target := str(path[path.size() - 2])
+	_game.state = before
+	if _game.has_method("clear_caches"):
+		_game.clear_caches()
+	var replayed: Dictionary = StackMovement.move(_game, move_ids, target) if move_ids.size() > 1 \
+		else _game.move_unit(unit_id, target)
+	if not replayed.ok:
+		_game.state = (_record.state as Dictionary).duplicate(true) if _record.has("state") else before
+		return Result.failure(str(replayed.get("errorCode", "move-undo-replay")),
+			str(replayed.get("errorMessage", "无法退回上一格")))
+	_last_move["path"] = path.slice(0, path.size() - 1)
+	_last_move["phase"] = str(_game.state.get("phase", ""))
+	_record = CommandLog.create_record(_game.state.duplicate(true))
+	_shown = project()
+	return Result.success({"hex": target, "atOrigin": false, "unitId": unit_id})
+
+
 func _run(action: Dictionary) -> Dictionary:
 	var unit_id := str(action.get("unitId", ""))
 	if not StackMovement.active(_game).is_empty():
-		var allowed := ["move", "finish-move", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat"]
+		var allowed := ["move", "finish-move", "stop", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat"]
 		if not allowed.has(action.type):
 			return StackMovement.blocked()
 	if action.has("unitIds") and action.type in ["flip", "setup-flip", "fuel"]:
@@ -143,6 +207,9 @@ func _run(action: Dictionary) -> Dictionary:
 					return Result.failure("setup:ids", "初设名单有误")
 				return _game.setup_move_group(action.unitIds, str(action.get("target", "")))
 			return _game.setup_move_unit(unit_id, str(action.get("target", "")))
+		"setup-air-batch":
+			if action.get("unitIds", []) is Array and action.get("hex", "") is String:
+				return _game.setup_move_units(action.unitIds, str(action.get("hex", "")))
 		"setup-flip":
 			return _game.setup_flip_unit(unit_id)
 		"setup-reserve":
@@ -161,6 +228,9 @@ func _run(action: Dictionary) -> Dictionary:
 			return _game.move_unit(unit_id, str(action.get("target", "")))
 		"finish-move":
 			return StackMovement.finish(_game)
+		"stop":
+			if action.get("unitId", "") is String:
+				return _game.stop_unit(str(action.get("unitId", "")))
 		"supply-choose":
 			return Supply.choose(_game, str(action.get("hex", "")), str(action.get("source", "")))
 		"supply-forage":

@@ -192,6 +192,19 @@ func _can_move(unit: Dictionary) -> bool:
 		and not state.get("stopped", {}).has(unit.id)
 
 
+## 单枚停车 / 运输点暂停：在移动组内只移除这一枚，不改组内其它单位的移动资格。
+func stop_unit(id: String) -> Dictionary:
+	if not StackMovement.active(self).is_empty():
+		var member := StackMovement.stop_member(self, id)
+		if member.ok:
+			clear_caches()
+		return member
+	var result := _run_action_bool(MovementActions.plan_stop(_action_context(), id))
+	if result.ok:
+		clear_caches()
+	return result
+
+
 func move_unit(id: String, target: String) -> Dictionary:
 	return StackMovement.move(self, [id], target)
 
@@ -291,6 +304,10 @@ func setup_move_group(ids: Array, hex: String) -> Dictionary:
 			state = before
 			return placed
 	return Result.success(true)
+
+
+func setup_move_units(ids: Array, hex: String) -> Dictionary:
+	return setup_move_group(ids, hex)
 
 
 func setup_flip_unit(id: String) -> Dictionary:

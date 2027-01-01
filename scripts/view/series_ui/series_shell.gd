@@ -27,7 +27,9 @@ var _hex_control: Label
 var _hex_stack: Label
 var _hex_fort: Label
 var _tray: PanelContainer
+var _tray_scroll: ScrollContainer
 var _tray_row: HBoxContainer
+var _tray_ids: Array = []
 var _date: Label
 var _flow: Label
 var _notice: Label
@@ -39,6 +41,14 @@ var _menu_panel: PanelContainer
 var _menu_box: VBoxContainer
 var _band_bar: PanelContainer
 var _band_strip: HBoxContainer
+var _drawer_header: PanelContainer
+var _drawer_scroll: ScrollContainer
+var _drawer_mode := "sheet"
+var _drawer_collapsed := false
+var _drawer_dragging := false
+var _drawer_drag_last := Vector2.ZERO
+var _drawer_expanded_rect := Rect2()
+var collapse_button: Button
 var _sides: Array = []
 var _band: Array = []
 var _gear_items: Array = []
@@ -293,14 +303,30 @@ func _build_tray() -> void:
 	workspace.add_child(_tray)
 	_tray.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_tray.offset_top = -Style32.TRAY_HEIGHT
-	var scroll := ScrollContainer.new()
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_tray.add_child(scroll)
+	_tray_scroll = ScrollContainer.new()
+	_tray_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tray_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_tray_scroll.gui_input.connect(_tray_scroll_input)
+	_tray.add_child(_tray_scroll)
 	_tray_row = HBoxContainer.new()
 	_tray_row.add_theme_constant_override("separation", 4)
-	scroll.add_child(_tray_row)
+	_tray_scroll.add_child(_tray_row)
 	_tray.hide()
+
+
+## 底栏横向滚动：滚轮上下/左右都能翻到第 13 枚以后的棋子格，不改变选择语义。
+func _tray_scroll_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or not (event as InputEventMouseButton).pressed:
+		return
+	var button := event as InputEventMouseButton
+	var delta := 0
+	if button.button_index == MOUSE_BUTTON_WHEEL_DOWN or button.button_index == MOUSE_BUTTON_WHEEL_RIGHT:
+		delta = 56
+	elif button.button_index == MOUSE_BUTTON_WHEEL_UP or button.button_index == MOUSE_BUTTON_WHEEL_LEFT:
+		delta = -56
+	if delta != 0 and _tray_scroll != null:
+		_tray_scroll.scroll_horizontal = maxi(0, _tray_scroll.scroll_horizontal + delta)
+		_tray_scroll.accept_event()
 
 
 func _build_zoom() -> void:
@@ -322,29 +348,43 @@ func _build_drawer() -> void:
 	_drawer_stack = VBoxContainer.new()
 	_drawer_stack.add_theme_constant_override("separation", 0)
 	drawer.add_child(_drawer_stack)
-	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", Style32.box(Color(0.082, 0.094, 0.082, 0.82), Style32.HAIR, 9))
-	bar.custom_minimum_size.y = Style32.HEAD_HEIGHT
-	_drawer_stack.add_child(bar)
+	_drawer_header = PanelContainer.new()
+	_drawer_header.add_theme_stylebox_override("panel", Style32.box(Color(0.082, 0.094, 0.082, 0.82), Style32.HAIR, 9))
+	_drawer_header.custom_minimum_size.y = Style32.HEAD_HEIGHT
+	_drawer_header.mouse_filter = Control.MOUSE_FILTER_STOP
+	_drawer_header.gui_input.connect(_drawer_header_input)
+	_drawer_stack.add_child(_drawer_header)
 	var row := HBoxContainer.new()
-	bar.add_child(row)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_drawer_header.add_child(row)
 	title = Style32.label("", Style32.TITLE, Style32.HEAD_SIZE)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(title)
 	tag = Style32.label("", Style32.MUTED, 11)
 	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(tag)
+	collapse_button = Button.new()
+	collapse_button.text = "▾"
+	collapse_button.flat = true
+	collapse_button.focus_mode = Control.FOCUS_NONE
+	collapse_button.tooltip_text = "折叠窗口"
+	collapse_button.custom_minimum_size = Vector2(22, 22)
+	collapse_button.add_theme_font_size_override("font_size", 12)
+	collapse_button.pressed.connect(func() -> void: set_drawer_collapsed(not _drawer_collapsed))
+	row.add_child(collapse_button)
 	close_button = Style32.icon("close", "关闭", _request.bind("close"), Style32.MUTED, false, true)
 	row.add_child(close_button)
 	tabs = HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 0)
 	_drawer_stack.add_child(tabs)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_drawer_stack.add_child(scroll)
+	_drawer_scroll = ScrollContainer.new()
+	_drawer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_drawer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_drawer_stack.add_child(_drawer_scroll)
 	var body := Style32.margin(9, 6, 8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(body)
+	_drawer_scroll.add_child(body)
 	content = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 5)
 	body.add_child(content)
@@ -417,10 +457,12 @@ static func _default_tray_tile(unit: Dictionary, _definition: Dictionary, select
 
 func update_tray(units: Array, definitions: Dictionary, chosen: String, sheet: bool) -> void:
 	_clear(_tray_row)
+	_tray_ids = []
 	_tray.visible = not units.is_empty()
 	_tray.offset_right = -drawer.size.x if sheet else 0
 	for unit: Dictionary in units:
 		var unit_id := str(unit.get("id", ""))
+		_tray_ids.append(unit_id)
 		var definition: Dictionary = definitions.get(unit.get("definitionId", ""), {})
 		var selected := chosen == unit_id
 		var tile: Control = _tile_factory.call(unit, definition, selected) if _tile_factory.is_valid() \
@@ -437,6 +479,17 @@ func update_tray(units: Array, definitions: Dictionary, chosen: String, sheet: b
 				stack_context_requested.emit(unit_id)
 				tile.accept_event())
 		_tray_row.add_child(tile)
+	if chosen != "":
+		call_deferred("_scroll_tray_to", chosen)
+
+
+func _scroll_tray_to(unit_id: String) -> void:
+	var index := _tray_ids.find(unit_id)
+	if index < 0 or _tray_scroll == null or index >= _tray_row.get_child_count():
+		return
+	var tile := _tray_row.get_child(index) as Control
+	if tile != null:
+		_tray_scroll.ensure_control_visible(tile)
 
 
 func reset_drawer(show: bool, mode: String) -> void:
@@ -446,20 +499,101 @@ func reset_drawer(show: bool, mode: String) -> void:
 	note.text = ""
 	drawer_note.hide()
 	drawer.visible = show
+	_drawer_collapsed = false
 	position_drawer(mode)
 
 
+## 标题栏拖动、双击复位与折叠：折叠只隐藏内容区，保留 content/actions 内数据。
+func _drawer_header_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index == MOUSE_BUTTON_LEFT and button.pressed and button.double_click:
+			reset_drawer_position()
+			drawer.accept_event()
+			return
+		if button.button_index == MOUSE_BUTTON_LEFT and not button.pressed and _drawer_dragging:
+			_drawer_dragging = false
+			drawer.accept_event()
+			return
+		if button.button_index == MOUSE_BUTTON_LEFT and button.pressed:
+			_drawer_dragging = true
+			_drawer_drag_last = drawer.get_global_mouse_position()
+			_pin_drawer_rect()
+			drawer.accept_event()
+	elif event is InputEventMouseMotion and _drawer_dragging:
+		var current := drawer.get_global_mouse_position()
+		var delta := current - _drawer_drag_last
+		_drawer_drag_last = current
+		var bounds := Rect2(Vector2.ZERO, workspace.size)
+		var next := _clamp_drawer_position(drawer.position + delta, bounds)
+		drawer.position = next
+		drawer.accept_event()
+
+
+func _pin_drawer_rect() -> void:
+	var rect := drawer.get_rect()
+	drawer.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	drawer.position = rect.position
+	drawer.size = rect.size
+
+
+func _clamp_drawer_position(pos: Vector2, bounds: Rect2) -> Vector2:
+	var max_x := maxf(bounds.position.x, bounds.end.x - drawer.size.x)
+	var max_y := maxf(bounds.position.y, bounds.end.y - minf(drawer.size.y, Style32.HEAD_HEIGHT))
+	return Vector2(clampf(pos.x, bounds.position.x, max_x), clampf(pos.y, bounds.position.y, max_y))
+
+
+func reset_drawer_position() -> void:
+	_drawer_collapsed = false
+	_drawer_expanded_rect = Rect2()
+	position_drawer(_drawer_mode)
+	_apply_drawer_collapsed()
+	drawer.reset_size()
+
+
+func set_drawer_collapsed(collapsed: bool) -> void:
+	if collapsed == _drawer_collapsed:
+		return
+	if collapsed:
+		_pin_drawer_rect()
+		_drawer_expanded_rect = Rect2(drawer.position, drawer.size)
+	else:
+		_pin_drawer_rect()
+	_drawer_collapsed = collapsed
+	_apply_drawer_collapsed()
+	if collapsed:
+		drawer.size.y = Style32.HEAD_HEIGHT
+	elif _drawer_expanded_rect.size.x > 0.0:
+		drawer.position = _drawer_expanded_rect.position
+		drawer.size = _drawer_expanded_rect.size
+
+
+func drawer_collapsed() -> bool:
+	return _drawer_collapsed
+
+
+func _apply_drawer_collapsed() -> void:
+	if _drawer_scroll == null:
+		return
+	_drawer_scroll.visible = not _drawer_collapsed
+	tabs.visible = not _drawer_collapsed and tabs.get_child_count() > 0
+	drawer_note.visible = not _drawer_collapsed and note.text != ""
+	actions.get_parent().visible = not _drawer_collapsed and actions.get_child_count() > 0
+	if collapse_button != null:
+		collapse_button.text = "▸" if _drawer_collapsed else "▾"
+		collapse_button.tooltip_text = "展开窗口" if _drawer_collapsed else "折叠窗口"
+
+
 func position_drawer(mode: String) -> void:
+	_drawer_mode = mode
 	var view_w := maxf(workspace.size.x, 320.0)
 	var view_h := maxf(workspace.size.y, 120.0)
 	if mode == "move" or mode == "unit":
-		drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		drawer.offset_left = 12
-		drawer.offset_top = 10
-		drawer.offset_right = minf(Style32.FLOAT_WIDTH + 12, view_w - 12)
-		drawer.offset_bottom = minf(212, view_h - 8)
+		_place_left_float(view_w, view_h, minf(212, view_h - 8))
+	elif mode == "combat":
+		_place_left_float(view_w, view_h, minf(view_h * 0.72, view_h - 8))
 	elif mode == "dock" or mode == "dock-right":
-		var width := minf(Style32.FLOAT_WIDTH, maxf(view_w - 16.0, 260.0))
+		var width := minf(Style32.FLOAT_WIDTH, maxf(view_w - 16.0, 120.0))
 		if mode == "dock":
 			drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 			drawer.offset_left = 8
@@ -475,10 +609,18 @@ func position_drawer(mode: String) -> void:
 		if mode == "supply":
 			width = Style32.SUPPLY_WIDTH
 		drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-		drawer.offset_left = -minf(width, maxf(220, view_w * 0.88))
+		drawer.offset_left = -minf(width, maxf(view_w - 8.0, 120.0))
 		drawer.offset_right = 0
 		drawer.offset_top = 0
 		drawer.offset_bottom = 0
+
+
+func _place_left_float(view_w: float, view_h: float, height: float) -> void:
+	drawer.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	drawer.offset_left = 12
+	drawer.offset_top = 10
+	drawer.offset_right = minf(Style32.FLOAT_WIDTH + 12, view_w - 12)
+	drawer.offset_bottom = minf(height, view_h - 8)
 
 
 func set_drawer_locked(locked: bool) -> void:
@@ -487,9 +629,9 @@ func set_drawer_locked(locked: bool) -> void:
 
 
 func finish_drawer() -> void:
-	actions.get_parent().visible = actions.get_child_count() > 0
-	tabs.visible = tabs.get_child_count() > 0
-	drawer_note.visible = note.text != ""
+	actions.get_parent().visible = not _drawer_collapsed and actions.get_child_count() > 0
+	tabs.visible = not _drawer_collapsed and tabs.get_child_count() > 0
+	drawer_note.visible = not _drawer_collapsed and note.text != ""
 
 
 func set_steps(names: Array, index: int) -> void:

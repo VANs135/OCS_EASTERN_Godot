@@ -151,6 +151,29 @@ static func update(game: RefCounted, ids: Array) -> void:
 	game.clear_caches()
 
 
+## 行军逐枚停车/运输点暂停：只把该枚移出当前移动组；最后一枚停下自动收窗。
+## 战斗单位停车写 stopped，运输点只暂停（不写 stopped，之后可再分段移动）。
+static func stop_member(game: RefCounted, id: String) -> Dictionary:
+	var current := active(game)
+	if current.is_empty() or not current.has(id):
+		return Result.failure("move:member", "该单位不在移动中")
+	var unit: Dictionary = game.state.units.get(id, {})
+	if unit.is_empty():
+		return Result.failure("move:member", "找不到单位")
+	var rest: Array = current.filter(func(other: Variant) -> bool: return str(other) != id)
+	var transport: bool = game.is_transport_point(unit)
+	if transport:
+		game.state.moving = rest
+		update(game, rest)
+		game._log("%s 暂停移动" % str(unit.get("name", id)))
+	else:
+		game.state.stopped[id] = true
+		update(game, rest)
+		game._log("%s 停车" % str(unit.get("name", id)))
+	game.clear_caches()
+	return Result.success(true)
+
+
 static func finish(game: RefCounted) -> Dictionary:
 	if active(game).is_empty() or not game.state.pending.is_empty():
 		return Result.failure("move:finish", "当前没有可结束的移动")

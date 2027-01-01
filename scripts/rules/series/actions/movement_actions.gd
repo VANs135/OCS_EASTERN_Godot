@@ -82,6 +82,38 @@ static func plan_move(context: Dictionary, unit_id: String) -> Dictionary:
 	return Result.success({"costs": costs, "paths": paths, "stops": stops})
 
 
+## 单枚停车/运输点暂停：把该枚记入本阶段 stopped，其它同组单位仍可继续移动或突袭。
+## 不消耗 MP、不改位置；已停车再点按幂等成功返回，供界面重复点击不报错。
+static func plan_stop(context: Dictionary, unit_id: String) -> Dictionary:
+	var state := Support.state_of(context)
+	var unit := Support.unit_by_id(state, unit_id)
+	if unit.is_empty():
+		return Result.failure(_code(context, "stop-unit"), "请选择要停车的单位")
+	var actor := str(context.get("actor", state.get("phasing", "")))
+	if str(unit.get("side", "")) != actor:
+		return Result.failure(_code(context, "stop-owner"), "只能让本方单位停车")
+	if str(state.get("outcome", "")) != "":
+		return Result.failure(_code(context, "stop-outcome"), "对局已结束")
+	var pending: Variant = state.get("pending", {})
+	if pending is Dictionary and not (pending as Dictionary).is_empty():
+		return Result.failure(_code(context, "stop-pending"), "先完成当前结算")
+	var phase := str(state.get("phase", ""))
+	if phase not in [PhaseOrder.MOVEMENT, PhaseOrder.REACTION, PhaseOrder.EXPLOITATION]:
+		return Result.failure(_code(context, "stop-phase"), "当前阶段不能停车")
+	if str(unit.get("hex", "")) == "":
+		return Result.failure(_code(context, "stop-hex"), "不在盘面上的单位不能停车")
+	var stopped: Dictionary = _dict(state.get("stopped", {})).duplicate(true)
+	if bool(stopped.get(unit_id, false)):
+		return Result.success({"patch": Support.base_patch(), "unitId": unit_id, "stopped": true,
+			"alreadyStopped": true})
+	stopped[unit_id] = true
+	var patch := Support.base_patch()
+	patch.stateSets = {"stopped": stopped}
+	patch.logs = ["%s 停车" % str(unit.get("name", unit_id))]
+	return Result.success({"patch": patch, "unitId": unit_id, "stopped": true,
+		"alreadyStopped": false})
+
+
 static func plan_move_unit(context: Dictionary, unit_id: String, target: String) -> Dictionary:
 	var plan := plan_move(context, unit_id)
 	if not plan.ok:

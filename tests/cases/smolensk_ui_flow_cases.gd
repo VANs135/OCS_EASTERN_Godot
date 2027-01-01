@@ -1,0 +1,581 @@
+extends RefCounted
+
+## 斯摩棱斯克真实接入回归：单枚停车/逐步撤销、初设飞机容量与盒位、四题界面接线守卫。
+
+const Match := preload("res://works/smolensk/runtime/match.gd")
+const MatchSession := preload("res://scripts/session/match_session.gd")
+const Phase := preload("res://scripts/rules/series/phase_order.gd")
+const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
+const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
+const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
+const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
+const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
+const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
+const Table := preload("res://works/smolensk/view/table.gd")
+
+
+static func run(ctx: Dictionary) -> void:
+	var expect: Callable = ctx.expect
+	var compare: Callable = ctx.compare
+	_stop_and_session(expect, compare)
+	_wagon_stop(expect, compare)
+	_stack_stop(expect, compare)
+	_undo_step(expect, compare)
+	_setup_air(expect, compare)
+	_fixed_setup(expect, compare)
+	_combat_fixed(expect, compare)
+	_overrun_fixed(expect, compare)
+	_source_guards(expect)
+
+
+static func _movement_game() -> RefCounted:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	if game.state.phase == Phase.AIRCRAFT_REFIT:
+		game.advance()
+	return game
+
+
+static func _stop_and_session(expect: Callable, compare: Callable) -> void:
+	var game := _movement_game()
+	if game == null:
+		expect.call(false, "停车回归 · 开局面可用")
+		return
+	compare.call(game.state.phase, Phase.MOVEMENT, "停车回归 · 已到移动阶段")
+	var motor := ""
+	for unit: Dictionary in game.state.units.values():
+		if unit.side == "axis" and unit.kind == "ground" and unit.hex != "" and str(unit.get("definitionId", "")).contains("motorized"):
+			motor = str(unit.id)
+			break
+	expect.call(motor != "", "停车回归 · 有轴心机动单位")
+	if motor == "":
+		return
+	var other := ""
+	for unit: Dictionary in game.state.units.values():
+		if str(unit.id) != motor and unit.side == "axis" and unit.kind == "ground" and unit.hex != "":
+			other = str(unit.id)
+			break
+	expect.call(other != "", "停车回归 · 有另一枚本方单位作对照")
+	var session: RefCounted = MatchSession.from_match(game)
+	var stopped: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "stop", "unitId": motor}})
+	expect.call(stopped.ok, "停车回归 · 会话 stop 命令成功 %s" % str(stopped.get("errorMessage", "")))
+	expect.call(bool(game.state.stopped.get(motor, false)), "停车回归 · 停车写入段内状态")
+	expect.call(not game.state.stopped.has(other), "停车回归 · 只停该枚不牵连同堆其它枚")
+	var denied: Dictionary = game.move_plan(motor)
+	expect.call(not denied.ok, "停车回归 · 停车后该枚不能再移动")
+	game.clear_caches()
+	var again: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "stop", "unitId": motor}})
+	expect.call(again.ok and str(session.view().get("phase", "")) == "movement", "停车回归 · 重复停车幂等")
+	var enemy := ""
+	for unit: Dictionary in game.state.units.values():
+		if unit.side == "soviet" and unit.hex != "":
+			enemy = str(unit.id)
+			break
+	if enemy != "":
+		var bad: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+			"action": {"type": "stop", "unitId": enemy}})
+		expect.call(not bad.ok and str(bad.get("errorCode", "")) == "smolensk:stop-owner",
+			"停车回归 · 不能替对方单位停车")
+
+
+
+static func _stack_stop(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "00-vitebsk")
+	expect.call(loaded.ok, "堆叠停车 · 开局面可用")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.advance()
+	var session: RefCounted = MatchSession.from_match(game)
+	var ids := ["land-39", "land-40"]
+	var destination := "15.27"
+	var moved: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "move", "unitIds": ids, "target": destination}})
+	expect.call(moved.ok and game.state.moving == ids, "堆叠停车 · 两枚走一格后保持移动组")
+	if not moved.ok:
+		return
+	# 底栏选中 A：只停 A，B 仍可继续移动；A 留在原地不动。
+	var table := Table.new()
+	table._game = game
+	table._session = session
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	table._unit_id = ids[0]
+	table._selected_hex = destination
+	table._action = "unit"
+	table._select_unit(ids[0])
+	expect.call(bool(game.state.stopped.get(ids[0], false)), "堆叠停车 · 点底栏 A 只停 A")
+	expect.call(not game.state.stopped.has(ids[1]), "堆叠停车 · 同组 B 未被牵连")
+	expect.call(game.state.units[ids[0]].hex == destination, "堆叠停车 · A 留在原地")
+	expect.call(game.state.moving == [ids[1]] and game.move_plan(ids[1]).ok,
+		"堆叠停车 · B 仍可继续移动")
+	expect.call(not game.move_plan(ids[0]).ok, "堆叠停车 · A 不能再走")
+	# 再点 B：最后一枚停下才收窗。
+	table._select_unit(ids[1])
+	expect.call(game.state.moving.is_empty() and bool(game.state.stopped.get(ids[1], false)),
+		"堆叠停车 · 最后一枚停下收窗")
+	expect.call(table._unit_id == "" and table._action == "", "堆叠停车 · 最后一枚停后关闭窗口")
+	table.free()
+	# 逐步撤销：两枚一起移动后退回一格（单格路径即退回起点）。
+	var loaded2 := Match.start(1977, "00-vitebsk")
+	var game2: RefCounted = loaded2.value
+	game2.advance()
+	var session2: RefCounted = MatchSession.from_match(game2)
+	var plan: Dictionary = StackMovement.plan(game2, ids)
+	expect.call(plan.ok and plan.value.paths.has(destination), "堆叠停车 · 堆叠路径可规划")
+	var before_hexes := {}
+	for id: String in ids:
+		before_hexes[id] = game2.state.units[id].hex
+	expect.call(session2.dispatch({"kind": "command", "revision": session2.revision(),
+		"action": {"type": "move", "unitIds": ids, "target": destination}}).ok, "堆叠停车 · 堆叠移动成功")
+	expect.call(session2.can_undo_step(), "堆叠停车 · 堆叠移动后可撤销一步")
+	var undone: Dictionary = session2.undo_step()
+	expect.call(undone.ok and bool(undone.value.get("atOrigin", false)), "堆叠停车 · 单格移动撤回退至起点")
+	for id: String in ids:
+		compare.call(game2.state.units[id].hex, str(before_hexes[id]), "堆叠停车 · 撤销后 %s 回起点" % id)
+	expect.call(session2.can_undo_step() == false, "堆叠停车 · 起点后不再提供撤销")
+	expect.call(session2.dispatch({"kind": "command", "revision": session2.revision(),
+		"action": {"type": "move", "unitIds": ids, "target": destination}}).ok,
+		"堆叠停车 · 退至起点可重走")
+
+static func _undo_step(expect: Callable, compare: Callable) -> void:
+	var game := _movement_game()
+	if game == null:
+		expect.call(false, "撤销回归 · 开局面可用")
+		return
+	var motor := ""
+	for unit: Dictionary in game.units_at("14.27"):
+		if str(unit.get("definitionId", "")) == "ax-motorized-ge-20-mtr-76-mot-inf":
+			motor = str(unit.id)
+			break
+	expect.call(motor != "", "撤销回归 · 找到可移动单位")
+	if motor == "":
+		return
+	game.flip_unit(motor)
+	var motor_unit: Dictionary = game.state.units[motor]
+	var sources: Array = game.payment_sources(motor_unit, 1)
+	expect.call(not sources.is_empty(), "撤销回归 · 有供油来源")
+	if sources.is_empty():
+		return
+	expect.call(game.fuel_unit(motor, str(sources[0].id)).ok, "撤销回归 · 供油后开拔")
+	game.clear_caches()
+	var plan: Dictionary = game.move_plan(motor)
+	expect.call(plan.ok, "撤销回归 · 移动规划成功")
+	if not plan.ok:
+		return
+	var origin := str(game.state.units[motor].hex)
+	var target := ""
+	var target_path: Array = []
+	for hex: Variant in plan.value.paths:
+		var path: Array = plan.value.paths[hex]
+		if path.size() >= 3:
+			target = str(hex)
+			target_path = path.duplicate()
+			break
+	expect.call(target != "" and target_path.size() >= 3, "撤销回归 · 存在至少两格路径")
+	if target == "":
+		return
+	var session: RefCounted = MatchSession.from_match(game)
+	var moved: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "move", "unitId": motor, "target": target}})
+	expect.call(moved.ok, "撤销回归 · 会话移动成功 %s" % str(moved.get("errorMessage", "")))
+	if not moved.ok:
+		return
+	compare.call(str(game.state.units[motor].hex), target, "撤销回归 · 已到目的地")
+	expect.call(session.can_undo_step(), "撤销回归 · 未封账可逐步撤销")
+	var once: Dictionary = session.undo_step()
+	expect.call(once.ok and not bool(once.value.atOrigin), "撤销回归 · 撤回一次退最后一格")
+	compare.call(str(game.state.units[motor].hex), str(target_path[target_path.size() - 2]),
+		"撤销回归 · 落在路径倒数第二格")
+	expect.call(session.can_undo_step(), "撤销回归 · 仍可继续撤到起点")
+	while session.can_undo_step():
+		var step: Dictionary = session.undo_step()
+		if not step.ok:
+			break
+	compare.call(str(game.state.units[motor].hex), origin, "撤销回归 · 撤至起点")
+	expect.call(not session.can_undo_step(), "撤销回归 · 起点处无更多步可撤")
+	# 重新移动后执行其它命令即封账，不可再越界回到上一格。
+	var again: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "move", "unitId": motor, "target": str(target_path[1])}})
+	if again.ok:
+		expect.call(session.can_undo_step(), "撤销回归 · 再次移动后可撤一步")
+		var parked: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+			"action": {"type": "stop", "unitId": motor}})
+		expect.call(parked.ok, "撤销回归 · 停车使移动封账")
+		expect.call(not session.can_undo_step(), "撤销回归 · 封账后不再提供逐步撤销")
+		var sealed: Dictionary = session.undo_step()
+		expect.call(not sealed.ok and str(sealed.get("errorCode", "")) == "move-undo-sealed",
+			"撤销回归 · 封账后撤销被拒")
+	else:
+		expect.call(false, "撤销回归 · 起点可重新移动 %s" % str(again.get("errorMessage", "")))
+
+
+static func _air_unit(id: String, hex: String, active: bool, steps := 2) -> Dictionary:
+	return {"id": id, "side": "axis", "kind": "aircraft", "hex": hex, "box": "" if hex != "" else "air",
+		"active": active, "steps": steps, "printedSteps": 2, "stepsLost": 2 - steps,
+		"definitionId": "fixture-air", "name": id, "reduced": steps < 2}
+
+
+static func _setup_air(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "初设飞机 · 战役剧本可开局")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	expect.call(game.is_setup_open() and game.actor() == "axis", "初设飞机 · 开局在轴心初设")
+	var base_hex := ""
+	for base: Dictionary in game.state.airBases:
+		if str(base.get("side", "")) == "axis" and game.board.area.has(str(base.get("hex", ""))):
+			base_hex = str(base.hex)
+			base["level"] = 3
+			base["airstrip"] = false
+			break
+	expect.call(base_hex != "", "初设飞机 · 有轴心基地作三级测试格")
+	if base_hex == "":
+		return
+	var units := {}
+	for index: int in range(7):
+		var id := "fixture-active-%d" % index
+		units[id] = _air_unit(id, base_hex, true)
+	units["fixture-box-active"] = _air_unit("fixture-box-active", "", true)
+	units["fixture-box-active2"] = _air_unit("fixture-box-active2", "", true)
+	units["fixture-box-inactive"] = _air_unit("fixture-box-inactive", "", false)
+	game.state["units"] = units
+	game.clear_caches()
+	compare.call(SetupUI.sole_active_count(units.values(), base_hex), 7, "初设飞机 · 三级基地已满 7 架激活")
+	var eighth: Dictionary = game.setup_move_unit("fixture-box-active", base_hex)
+	expect.call(not eighth.ok and str(eighth.get("errorCode", "")) == "14.2a",
+		"初设飞机 · 三级机场 7 架后拒绝第 8 架")
+	expect.call(str(game.state.units["fixture-box-active"].hex) == "", "初设飞机 · 拒绝后飞机仍留在盒内")
+	var inactive: Dictionary = game.setup_move_unit("fixture-box-inactive", base_hex)
+	expect.call(inactive.ok and str(game.state.units["fixture-box-inactive"].hex) == base_hex,
+		"初设飞机 · 非激活不占机位可落位")
+	var non_base := ""
+	for hex: Variant in game.board.area:
+		if str(hex) == base_hex:
+			continue
+		var has_base := false
+		for base: Dictionary in game.state.airBases:
+			if str(base.get("hex", "")) == str(hex):
+				has_base = true
+				break
+		if not has_base:
+			non_base = str(hex)
+			break
+	if non_base != "":
+		var bad_place: Dictionary = game.setup_move_unit("fixture-box-active", non_base)
+		expect.call(not bad_place.ok and str(bad_place.get("errorCode", "")) == "setup:airbase",
+			"初设飞机 · 非机场格拒绝飞机落位")
+		expect.call(str(game.state.units["fixture-box-active"].hex) == "", "初设飞机 · 非机场拒绝不改变位置")
+	var batch_full: Dictionary = game.setup_move_units(["fixture-box-active", "fixture-box-active2"], base_hex)
+	expect.call(not batch_full.ok and str(batch_full.get("errorCode", "")) == "14.2a",
+		"初设飞机 · 批量超容量整批拒绝")
+	expect.call(str(game.state.units["fixture-box-active"].hex) == ""
+		and str(game.state.units["fixture-box-active2"].hex) == "",
+		"初设飞机 · 批量拒绝不做部分落位")
+	var boxed: Dictionary = game.setup_move_unit("fixture-active-0", AirBasing.BOX)
+	expect.call(boxed.ok and str(game.state.units["fixture-active-0"].hex) == ""
+		and str(game.state.units["fixture-active-0"].get("box", "")) == "air",
+		"初设飞机 · 激活飞机可收入图外空军盒")
+	expect.call(game.setup_move_unit("fixture-active-1", AirBasing.BOX).ok, "初设飞机 · 再腾出一个机位")
+	game.clear_caches()
+	var batch_ok: Dictionary = game.setup_move_units(["fixture-box-active", "fixture-box-active2"], base_hex)
+	expect.call(batch_ok.ok and str(game.state.units["fixture-box-active"].hex) == base_hex
+		and str(game.state.units["fixture-box-active2"].hex) == base_hex,
+		"初设飞机 · 批量容量内整批落位")
+	var session: RefCounted = MatchSession.from_match(game)
+	var via_session: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "setup-air-batch", "unitIds": ["fixture-active-0", "fixture-active-1"], "hex": base_hex}})
+	expect.call(not via_session.ok and str(via_session.get("errorCode", "")) == "14.2a",
+		"初设飞机 · 会话批量命令整批校验")
+	expect.call(str(game.state.units["fixture-active-0"].hex) == "", "初设飞机 · 会话批量拒绝不改盘面")
+
+
+
+static func _wagon_stop(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "马车停车 · 战役开局可用")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.clear_caches()
+	var wagon := ""
+	for unit: Dictionary in game.units_at("05.27"):
+		if unit.kind == "transport" and int(unit.get("transportPoints", 0)) == 3:
+			wagon = str(unit.id)
+			break
+	expect.call(wagon != "", "马车停车 · Lepel 05.27 有 3 点马车")
+	if wagon == "":
+		return
+	var plan: Dictionary = game.move_plan(wagon)
+	expect.call(plan.ok, "马车停车 · 马车可规划移动")
+	if not plan.ok:
+		return
+	var destination := ""
+	var friendly_id := ""
+	for raw_hex: Variant in plan.value.paths:
+		var hex := str(raw_hex)
+		var path: Array = plan.value.paths[hex]
+		if path.size() < 2:
+			continue
+		for unit: Dictionary in game.units_at(hex):
+			if unit.side == "axis" and str(unit.id) != wagon and game.move_plan(str(unit.id)).ok:
+				destination = hex
+				friendly_id = str(unit.id)
+				break
+		if destination != "":
+			break
+	expect.call(destination != "" and friendly_id != "", "马车停车 · 存在进友军格的路线")
+	if destination == "":
+		return
+	var session: RefCounted = MatchSession.from_match(game)
+	var moved: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "move", "unitId": wagon, "target": destination}})
+	expect.call(moved.ok and str(game.state.units[wagon].hex) == destination, "马车停车 · 进入有友军的格")
+	expect.call(not game.state.stopped.has(wagon), "马车停车 · 到达友军格后尚未停车")
+	var tray_state := {"moving": [wagon, friendly_id], "actor": "axis", "phase": "movement",
+		"units": {wagon: game.state.units[wagon], friendly_id: game.state.units[friendly_id]}}
+	var clicked: Dictionary = MoveUI.tray_click(tray_state, wagon)
+	expect.call(clicked.action == "stop" and clicked.command == {"type": "stop", "unitId": wagon}
+		and not clicked.close, "马车停车 · 底栏点马车只停该枚")
+	var stopped: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": clicked.command})
+	expect.call(stopped.ok and bool(game.state.stopped.get(wagon, false)), "马车停车 · 停车命令落盘")
+	expect.call(not game.state.stopped.has(friendly_id), "马车停车 · 同堆友军未被牵连")
+	game.clear_caches()
+	expect.call(not game.move_plan(wagon).ok, "马车停车 · 停车后该枚不能再走")
+	expect.call(game.move_plan(friendly_id).ok, "马车停车 · 同堆友军仍可继续行动")
+
+
+static func _fixed_setup(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "固定初设 · 开局可用")
+		return
+	var game: RefCounted = loaded.value
+	var unit := _air_unit("fixture-fixed", "05.27", false)
+	unit["side"] = "axis"
+	unit["kind"] = "ground"
+	unit["compliant"] = true
+	unit["combat"] = true
+	unit["setupFixed"] = true
+	unit["mode"] = "combat"
+	unit["moveMode"] = false
+	unit["reserve"] = false
+	game.state.units[unit.id] = unit
+	game.clear_caches()
+	var moved: Dictionary = game.setup_move_unit("fixture-fixed", "05.28")
+	expect.call(not moved.ok and str(moved.get("errorCode", "")) == "setup:fixed",
+		"固定初设 · 移动被拒绝")
+	var flipped: Dictionary = game.setup_flip_unit("fixture-fixed")
+	expect.call(not flipped.ok and str(flipped.get("errorCode", "")) == "setup:fixed",
+		"固定初设 · 翻面被拒绝")
+	var reserved: Dictionary = game.setup_toggle_reserve("fixture-fixed")
+	expect.call(not reserved.ok and str(reserved.get("errorCode", "")) == "setup:fixed",
+		"固定初设 · 预备标记调整被拒绝")
+	var batch: Dictionary = game.setup_move_units(["fixture-fixed"], "05.28")
+	expect.call(not batch.ok and str(batch.get("errorCode", "")) == "setup:fixed",
+		"固定初设 · 批量移动整批拒绝")
+
+
+static func _combat_fixed(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		expect.call(false, "固定战斗 · 开局可用")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.COMBAT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	var motor: Dictionary = {}
+	for unit: Dictionary in game.units_at("14.27"):
+		if str(unit.get("definitionId", "")) == "ax-motorized-ge-20-mtr-76-mot-inf":
+			motor = unit
+			break
+	expect.call(not motor.is_empty(), "固定战斗 · 找到攻方")
+	if motor.is_empty():
+		return
+	motor.hex = "19.29"
+	motor["steps"] = 2
+	motor["stepsLost"] = 0
+	game.state.dumps["axis:hex:19.29"] = {"side": "axis", "location": "hex", "hex": "19.29", "tokens": 10}
+	game.clear_caches()
+	var initial: Dictionary = game.state.duplicate(true)
+	var declaration: Dictionary = game.state.duplicate(true)
+	var before_rng: Dictionary = game.state.rng.duplicate(true)
+	var declared: Dictionary = LandCombat.declare(game, [motor.id], "19.28")
+	expect.call(declared.ok, "固定战斗 · 宣布战斗成功 %s" % str(declared.get("errorMessage", "")))
+	if not declared.ok:
+		return
+	var defender_id := str(declared.value.defenders[0].id)
+	var first: Dictionary = LandCombat.roll(game, [motor.id], "19.28", "axis:hex:19.29", "",
+		str(motor.id), defender_id)
+	expect.call(first.ok, "固定战斗 · 第一次掷骰成功 %s" % str(first.get("errorMessage", "")))
+	if not first.ok:
+		return
+	var report_first: Dictionary = game.state.pending.duplicate(true)
+	var rng_first: Dictionary = game.state.rng.duplicate(true)
+	compare.call(report_first.get("code", ""), "AL1o1", "固定战斗 · 固定骰流战果码")
+	compare.call(report_first.get("combatDice", []), [4, 1], "固定战斗 · 固定骰流骰面")
+	var tokens_first := int(game.state.dumps["axis:hex:19.29"].tokens)
+	var decision: Dictionary = CombatUI.first_decision(report_first, {
+		"attacker": _steps(game, report_first.get("attackers", [])),
+		"defender": _steps(game, report_first.get("defenders", []))})
+	var lines: Array = CombatUI.report_lines(report_first)
+	expect.call(not lines.is_empty() and decision.stop, "固定战斗 · 结果展示与停点不改骰序")
+	expect.call(CombatUI.action_guard(CombatUI.report_signature(report_first),
+		CombatUI.report_signature(report_first), "roll").allow == false,
+		"固定战斗 · 重复点击不重复掷骰")
+	# 同一固定局面与骰流，经过界面分类/展示后重放，战果与骰序一致。
+	game.state = initial.duplicate(true)
+	game.clear_caches()
+	compare.call(game.state.rng, before_rng, "固定战斗 · 重放前骰序一致")
+	var redeclared: Dictionary = LandCombat.declare(game, [motor.id], "19.28")
+	expect.call(redeclared.ok, "固定战斗 · 重放宣布成功")
+	var second: Dictionary = LandCombat.roll(game, [motor.id], "19.28", "axis:hex:19.29", "",
+		str(motor.id), str(redeclared.value.defenders[0].id))
+	expect.call(second.ok, "固定战斗 · 重放掷骰成功")
+	var report_second: Dictionary = game.state.pending.duplicate(true)
+	for key: String in ["code", "combatDice", "surpriseDice", "shift", "initialColumn", "column",
+			"row", "attack", "defense", "attacker", "defender"]:
+		compare.call(report_second.get(key), report_first.get(key), "固定战斗 · 调整前后一致 " + key)
+	compare.call(game.state.rng, rng_first, "固定战斗 · 调整前后骰序一致")
+	compare.call(int(game.state.dumps["axis:hex:19.29"].tokens), tokens_first,
+		"固定战斗 · 不重复扣补给")
+	var before_tokens := int(game.state.dumps["axis:hex:19.29"].tokens)
+	var again: Dictionary = LandCombat.roll(game, [motor.id], "19.28", "axis:hex:19.29", "",
+		str(motor.id), defender_id)
+	expect.call(not again.ok and int(game.state.dumps["axis:hex:19.29"].tokens) == before_tokens,
+		"固定战斗 · 待结算时重复点击不重扣补给不重掷")
+	var report: Dictionary = game.state.pending
+	var a := mini(int(report.attacker.option), maxi(0, _steps(game, report.attackers) - int(report.attacker.loss)))
+	var d := mini(int(report.defender.option), maxi(0, _steps(game, report.defenders) - int(report.defender.loss)))
+	var settled: Dictionary = LandCombat.settle(game, a, d, true)
+	expect.call(settled.ok, "固定战斗 · 应用战果进入后续窗口")
+	expect.call(CombatUI.next_window(game.state.pending) == _window_of(game.state.pending),
+		"固定战斗 · 提交后进入正确撤退或推进窗口")
+	compare.call(CombatUI.classify_scenario("no-loss", {"attacker": 2, "defender": 2}).autoSettle,
+		true, "固定战斗 · 无损模型自动结算")
+
+
+static func _steps(game: RefCounted, ids: Variant) -> int:
+	var total := 0
+	if not ids is Array:
+		return 0
+	for raw: Variant in ids:
+		var id := str(raw)
+		if game.state.units.has(id):
+			total += int(game.state.units[id].get("steps", 0))
+	return total
+
+
+static func _window_of(pending: Dictionary) -> String:
+	if str(pending.get("kind", "")) == "retreat":
+		return "retreat"
+	if pending.has("advance"):
+		return "advance"
+	return "closed"
+
+
+static func _overrun_fixed(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		expect.call(false, "突袭入口 · 开局可用")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state["weather"] = {"ground": "good", "air": "normal"}
+	game.state["phaseStartOrigins"] = {}
+	var motor: Dictionary = {}
+	for unit: Dictionary in game.units_at("14.27"):
+		if str(unit.get("definitionId", "")) == "ax-motorized-ge-20-mtr-76-mot-inf":
+			motor = unit
+			break
+	expect.call(not motor.is_empty(), "突袭入口 · 找到攻方")
+	if motor.is_empty():
+		return
+	motor.hex = "19.29"
+	motor["fueled"] = true
+	motor["allowance"] = 8.0
+	game.state.dumps["axis:hex:19.29"] = {"side": "axis", "location": "hex", "hex": "19.29", "tokens": 10}
+	game.state["phaseStartOrigins"] = {str(motor.id): "19.29"}
+	game.clear_caches()
+	var options: Dictionary = LandCombat.overrun_options(game, "19.28")
+	expect.call(options.ok, "突袭入口 · 相邻敌格可突袭 %s" % str(options.get("errorMessage", "")))
+	if not options.ok:
+		return
+	var ids: Array = []
+	for row: Dictionary in options.value.byOrigin.get("19.29", []):
+		ids.append(str(row.id))
+	expect.call(ids.has(str(motor.id)), "突袭入口 · 攻方进入突袭名单")
+	var declared: Dictionary = LandCombat.overrun_declare(game, ids, "19.28")
+	expect.call(declared.ok, "突袭入口 · 宣布突袭成功 %s" % str(declared.get("errorMessage", "")))
+	if not declared.ok:
+		return
+	var defender_id := str(declared.value.defenders[0].id)
+	var rolled: Dictionary = LandCombat.overrun_roll(game, ids, "19.28", "axis:hex:19.29", "",
+		str(motor.id), defender_id)
+	expect.call(rolled.ok and bool(game.state.pending.get("overrun", false)),
+		"突袭入口 · 突袭结算进入战果 %s" % str(rolled.get("errorMessage", "")))
+	if not rolled.ok:
+		return
+	var pending: Dictionary = game.state.pending
+	expect.call(not CombatUI.report_lines(pending).is_empty(), "突袭入口 · 结果窗可展示奇袭与战果")
+	var decision: Dictionary = CombatUI.first_decision(pending, {
+		"attacker": _steps(game, pending.get("attackers", [])),
+		"defender": _steps(game, pending.get("defenders", []))})
+	expect.call(str(decision.get("stage", "")) != "idle", "突袭入口 · 首停点可判定")
+	var a := mini(int(pending.attacker.option), maxi(0, _steps(game, pending.attackers) - int(pending.attacker.loss)))
+	var d := mini(int(pending.defender.option), maxi(0, _steps(game, pending.defenders) - int(pending.defender.loss)))
+	var settled: Dictionary = LandCombat.settle(game, a, d, true)
+	expect.call(settled.ok and _window_of(game.state.pending) in ["advance", "closed"],
+		"突袭入口 · 提交后可进入推进或结束")
+
+static func _source_guards(expect: Callable) -> void:
+	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
+	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
+	expect.call(table.contains("SetupUI.group_aircraft") and table.contains("本栏没有飞机"),
+		"接入守卫 · 初设窗走共享飞机四态分组且空段不摆空按钮")
+	expect.call(table.contains("CombatUI.after_terrain_confirmed") and table.contains("CombatUI.first_decision"),
+		"接入守卫 · 战斗确认地形后自动滚骰并只停决策点")
+	expect.call(table.contains("MoveUI.window_actions") and table.contains("_session.undo_step()"),
+		"接入守卫 · 移动窗接共享撤销一步与暂停")
+	expect.call(table.contains("func _stop_moving_member")
+		and table.contains("_stop_moving_member(id)") and table.contains("_stop_moving_member.bind(id)"),
+		"接入守卫 · 地图与底栏共用单枚停车入口")
+	expect.call(not table.contains('_add_action("结束移动"'), "接入守卫 · 不设独立结束移动键")
+	expect.call(table.contains('_add_action("撤销一步"') and table.contains('_add_action("暂停"'),
+		"接入守卫 · 移动窗按需提供撤销一步与运输点暂停")
+	expect.call(table.contains("setupFixed") and table.contains("固定不可调整"),
+		"接入守卫 · 固定初设在初设窗与运行时均不可误动")
+	expect.call(table.contains("MatchHost.new") and table.contains("set_task_window"),
+		"接入守卫 · 斯摩棱斯克接入公共宿主契约")
+	expect.call(table.contains("set_advance_visible(not _briefing and not setup_open"),
+		"接入守卫 · 初设隐藏顶栏推进、正常对局恢复")
+	expect.call(shell.contains("func set_drawer_collapsed") and shell.contains("func reset_drawer_position"),
+		"接入守卫 · 共享壳浮窗可折叠与双击复位")
