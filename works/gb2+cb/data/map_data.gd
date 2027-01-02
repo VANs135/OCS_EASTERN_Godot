@@ -42,6 +42,13 @@ static func build_index(config: Dictionary, layers: Dictionary, layout_id: Strin
 		by_print[row.printedHex] = key
 		neighbors[key] = []
 
+	for alias: String in config.get("printedHexAliases", {}):
+		var canonical: String = config.printedHexAliases[alias]
+		if by_print.has(canonical):
+			if by_print.has(alias):
+				return Result.failure("gb2cb:duplicate", "重叠区格号冲突 " + alias)
+			by_print[alias] = by_print[canonical]
+
 	var edges := {}
 	var printed := {}
 	var changed := {}

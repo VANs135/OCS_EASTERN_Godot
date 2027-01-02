@@ -164,7 +164,63 @@ def terrain_name(key):
     return key.strip("_").replace("_", " ").title()
 
 
-def layers(out, harness, boards, atlas, stats, review):
+def review_edges(edges, coords, effective, changed, checked, stats):
+    from startup.atlas_build import Weights
+
+    weights = Weights(MODULE, "dry")
+    missing = {(e["a"], e["b"]): e for e in checked["edges"]}
+    approx = {(e["a"], e["b"]): e for e in checked["approximateEdges"]}
+    require(len(missing) == len(checked["edges"]) and len(approx) == len(checked["approximateEdges"]),
+            "Duplicate edge review")
+    result = []
+    repriced = 0
+    for a, b, e in edges:
+        pair = a.split("/", 1)[1], b.split("/", 1)[1]
+        lines, basis = e["lines"], None
+        prices = {d: costs(e, d) for d in ("ab", "ba")}
+        unpriced = any(None in c.values() for c in prices.values())
+        if unpriced:
+            patch = missing.pop(pair)
+            lines = patch["lines"]
+            original = list(lines)
+            if "field" in patch:
+                original[("sides", "roads").index(patch["field"])] = None
+            require(e["dir"] == patch["dir"] and e["lines"] == original, "Recheck lines " + str(pair))
+            require(all(v is None for c in prices.values() for v in c.values()), "Already priced " + str(pair))
+            basis = patch.get("basis", "vmod_original")
+        elif e.get("approximate"):
+            patch = approx.pop(pair)
+            require(e["dir"] == patch["dir"] and e["lines"] == patch["atlas"], str(pair))
+            lines = patch["lines"]
+            basis = "vmod_line_review"
+        elif a in changed or b in changed:
+            basis = "vmod_terrain_review"
+
+        local = e
+        if unpriced or a in changed or b in changed or lines != e["lines"]:
+            require(not e["verified"] and "reverse_lines" not in e, "Protected edge " + str(pair))
+            local = dict(e, lines=lines)
+            for d, left, right in (("ab", a, b), ("ba", b, a)):
+                local.pop(d + "_all", None)
+                local[d] = weights.direction(effective[left], effective[right], *lines)
+            weights.pair(local)
+        rec = edge_record(a, b, local, coords, "/" in e["a"])
+        if basis:
+            rec["reviewBasis"] = basis
+            if rec.pop("approximate", False):
+                rec["atlasApproximate"] = True
+            if not unpriced and any(prices[d] != rec[d] for d in prices):
+                rec["atlasCosts"] = prices
+                repriced += sum(prices[d] != rec[d] for d in prices)
+        require(all(None not in rec[d].values() for d in prices), "Unpriced " + str(pair))
+        result.append(rec)
+    require(not missing and not approx, "Unused edge review")
+    stats["correctedCostDirections"] = repriced
+    stats["correctedLineReadings"] = sum(r["atlas"] != r["lines"] for r in checked["approximateEdges"])
+    return result
+
+
+def layers(out, harness, boards, atlas, stats, review, checked):
     folder = harness / "maplib/atlas"
     idx = atlas.index(folder)
     tiles = {i.get("board", i.get("layout")): i for group in ("boards", "layouts")
@@ -191,20 +247,47 @@ def layers(out, harness, boards, atlas, stats, review):
     require(len(cells) == len(by_print), "Printed hex collision")
     hexes, hogs, victory = [], [], []
     readings = load(ROOT / "data/terrain-readings.json")
+    require(not readings.keys() & checked["terrain"].keys(), "Duplicate terrain reading")
+    readings.update(checked["terrain"])
+    features = {r["hex"]: r for r in checked["features"]}
+    require(len(features) == len(checked["features"]), "Duplicate feature review")
+    estimates = {r["hex"]: r for r in checked["estimatedTerrain"]}
+    require(len(estimates) == len(checked["estimatedTerrain"]), "Duplicate estimate review")
+    effective, objectives, changed = {}, {}, set()
     # SMO uses a single primary movement terrain. Atlas ab/ba takes precedence
     # for mixed land/water cells, weather conditions and road movement.
     order = ["mountain", "swamp", "heavy_woods",
-             "rough", "hills", "light_woods", "dry_lake", "open", "kerch_strait", "lake", "_water", "major_city", "minor_city", "village"]
+             "rough", "hills", "light_woods", "dry_lake", "open", "kerch_strait", "lake", "_water", "_void", "major_city", "minor_city", "village"]
     for k in sorted(cells, key=coords.get):
         cell = cells[k]
         board, printed = k.split("/", 1)
         feat = cell.get("features", {})
-        known = feat.get("value", []) if feat.get("status") == "verified" else []
+        if printed in features:
+            check = features.pop(printed)
+            require(feat.get("candidate") == check["candidate"] and feat["status"] != "verified"
+                    and cell.get("names", []) == check["names"], "Recheck " + printed)
+            feat = dict(status="reviewed", basis="vmod_original", value=check["value"])
+            if "symbolAtVertex" in check:
+                feat["symbolAtVertex"] = check["symbolAtVertex"]
+            if "correctedNames" in check:
+                cell = dict(cell, names=check["correctedNames"])
         raw = cell.get("terrain") or []
+        if cell["source"] == "estimated" and printed not in readings:
+            check = estimates.pop(printed)
+            require(check["atlas"] == raw and check["terrain"], "Recheck estimate " + printed)
+            if check["terrain"] != raw:
+                changed.add(k)
+                raw = check["terrain"]
+            if check.get("features"):
+                require(not feat and not cell.get("names"), "Existing feature " + printed)
+                feat = dict(status="reviewed", basis="vmod_original", value=check["features"])
+                cell = dict(cell, names=[check["name"]])
+        known = feat.get("value", []) if feat.get("status") in ("verified", "reviewed") else []
         if printed in readings:
             require(not raw, "Atlas now covers " + printed)
             raw = readings[printed]
-            require(all(k in order for k in raw), printed)
+        require(all(key in order for key in raw), printed)
+        effective[k] = dict(terrain=raw, movement_closed=cell.get("movement_closed", False))
         terrain = [terrain_name(key) for key in order if key in raw or key in known]
         primary = terrain_name(raw[0]) if printed in readings else (terrain[0] if raw else None)
         entry = dict(**point(coords[k]), printedHex=printed, board=board, zone=cell.get("zone"),
@@ -216,32 +299,53 @@ def layers(out, harness, boards, atlas, stats, review):
         if printed in readings:
             entry.update(source="local_read", atlasSource=cell["source"])
             review["localTerrainReadings"].append(printed)
+        if cell["source"] == "estimated" and printed not in readings:
+            entry.update(source="vmod_review", atlasSource="estimated")
+            if entry.pop("approximate", False):
+                entry["atlasApproximate"] = True
         if not raw:
             review["terrainMissing"].append(printed)
         if feat:
-            entry["features"] = {s: feat[s] for s in ("status", "basis", "value", "candidate") if s in feat}
-            if feat["status"] != "verified":
+            entry["features"] = {s: feat[s] for s in ("status", "basis", "value", "candidate", "symbolAtVertex") if s in feat}
+            if feat["status"] not in ("verified", "reviewed"):
                 review["featureCandidates"].append(printed)
         for item in known:
             feature, _, val = item.partition("=")
-            if feature in ("major_city", "minor_city", "village"):
+            if feature in ("major_city", "minor_city", "village") and "city" not in entry:
                 entry["city"] = dict(name=cell.get("names", [None])[0], level=terrain_name(feature))
             elif feature == "hedgehog":
                 hogs.append(dict(**point(coords[k]), level=int(val), permanent=True))
             elif feature == "victory_points":
-                victory.append(dict(**point(coords[k]), printedHex=printed, points=int(val)))
+                # A printed objective can span several hexes (e.g. the seven Moscow hexes).
+                name = cell["names"][0]
+                if name not in objectives:
+                    objectives[name] = dict(**point(coords[k]), printedHex=printed, points=int(val),
+                                            name=name, hexes=[])
+                    victory.append(objectives[name])
+                require(objectives[name]["points"] == int(val), printed)
+                objectives[name]["hexes"].append(printed)
             elif feature == "port":
-                entry["port"] = val
+                entry["port"] = val or True
         hexes.append(entry)
 
     require(len(review["localTerrainReadings"]) == len(readings), "Unknown local hex")
-    edge_rows = [edge_record(a, b, e, coords, "/" in e["a"]) for a, b, e in edges]
+    require(not features and not estimates, "Unused cell review")
+    edge_rows = review_edges(edges, coords, effective, changed, checked, stats)
+    seam_checks = {tuple(p) for p in checked["crimeaSeams"]}
     full_seams = {(e["a"], e["b"]): e for e in full["edges"]}
     overrides = []
     for e in small["edges"]:
         pair = e["a"], e["b"]
         if full_seams[pair] != e:
-            overrides.append(edge_record(*pair, e, coords, True))
+            # Same two CB panels, same seam. Only the full atlas contains both rulings.
+            seam_checks.remove(tuple(k.split("/", 1)[1] for k in pair))
+            full_edge = full_seams[pair]
+            require(e["dir"] == full_edge["dir"] and all(None in costs(e, d).values()
+                    and None not in costs(full_edge, d).values() for d in ("ab", "ba")), str(pair))
+            rec = edge_record(*pair, full_edge, coords, True)
+            rec.update(source=e["source"], verified=e["verified"], reviewBasis="vmod_and_full_seam")
+            overrides.append(rec)
+    require(not seam_checks, "Unused Crimea seam review")
     layouts, scenario_boards = [], {}
     for layout in boards["layouts"]["Main Map"]:
         ids = [names[i[0]] for i in layout["boards"]]
@@ -254,15 +358,20 @@ def layers(out, harness, boards, atlas, stats, review):
     bounds = dict(colStart=1, colEnd=max(p[0] for p in coords.values()),
                   rowStart=1, rowEnd=max(p[1] for p in coords.values()))
     grid = parts[0]["zones"][0]["hex"]
-    origin = ["harness startup.atlas", "maplib/" + MODULE + "/boards.json", "data/terrain-readings.json"]
+    origin = ["harness startup.atlas", "maplib/" + MODULE + "/boards.json",
+              "data/terrain-readings.json", "data/vmod-review.json"]
     out.source("map-config", origin, orientation="flat", offset="even-q", bounds=bounds,
                geometry=dict(hexWidthPx=grid["dx"], hexHeightPx=grid["dy"],
                              originX=grid["dx"], originY=grid["dy"] * bounds["rowEnd"]),
                rowDecode={}, boards=parts, layouts=layouts, defaultLayout="layout-2",
-               victoryLocations=victory, isolatedHexes=[k.split("/")[1] for k in isolated])
+               printedHexAliases=checked["aliases"], victoryLocations=victory, isolatedHexes=[k.split("/")[1] for k in isolated])
     out.source("map-layers", origin, hexes=hexes, edges=edge_rows, printedHedgehogs=hogs,
                costCondition="dry", layoutOverrides={"layout-1": dict(edges=overrides, cells=small["cells"])})
     stats.update(hexes=len(cells), edges=len(edges), boards=len(parts), seams=len(full["edges"]),
+                 reviewedFeatureCandidates=len(checked["features"]), pricedEdges=len(checked["edges"]),
+                 reviewedEstimates=len(checked["estimatedTerrain"]), correctedTerrain=len(changed),
+                 reviewedApproximateEdges=len(checked["approximateEdges"]),
+                 crimeaSeamReviews=len(overrides), victoryLocations=len(victory),
                  terrainSources=Counter(c["source"] for c in hexes),
                  missingTerrain=len(review["terrainMissing"]), candidates=len(review["featureCandidates"]),
                  unknownCostDirections=sum(None in row[d].values() for row in edge_rows for d in ("ab", "ba")),
@@ -327,6 +436,52 @@ def branch(slot, d):
     return "infantry" if re.search(r"\b(ID|RD|Inf|Jager|Rifle|Ost|Naval|Fld|Terr|School|Training|Student|Penal|Landesschutzen)\b", name) else "unclassified"
 
 
+GUNS = {"1115", "1121", "1124", "1126", "1128", "3037", "3726", "3727"}
+RAIL_HQ = "3709"
+
+
+def rail_details(rec):
+    slot = rec["slot"]
+    require(rec["mobilityByFace"]["move"] == "rail" and rec["factors"]["move"]["ma"] is None, slot)
+    rec.update(status="reviewed_special", printedMA={"combat": "0" if slot == RAIL_HQ else "-", "move": "rr"})
+    if slot == RAIL_HQ:
+        rec["railRules"] = {"crimea": dict(rule="2.3a", railCapRE=1, useAllIfOnly2T=True,
+                                          detrainableEndpointsRequired=False, destroyedOnRetreat=True)}
+        return
+    rec["canBarrageByFace"] = dict(combat=True, move=False)
+    cb = dict(rule="1.12g", railCapRE=0, friendlyRailOnly=True, regularMovementOnly=True,
+              unlimitedRailDistance=True, destroyedOnRetreat=True, combatFlip="cleanup")
+    crm = dict(rule="1.9b", railCapRE=0, detrainableEndpointsRequired=False, destroyedOnRetreat=True)
+    if slot == "1124":
+        rec["specialBarrage"] = dict(column=[69, 116], shiftsAllowed=False, phase="combat")
+        cb.update(rule="1.12h", railCapRE=1, combatFlip="setup", detrainableSetup=True,
+                  setupTurns=4, setupSP=1, setupUnit="German RR battalion in combat mode")
+        crm = dict(rule="1.9c", canMove=False, combineBarrage=False)
+    if slot in ("3726", "3727"):
+        rec["railRules"] = {"crimea": crm}
+    else:
+        rec["railRules"] = {"cb": cb, "crimea": crm}
+
+
+def ship_details(rec, numbers):
+    slot = rec["slot"]
+    require(slot in ("3755", "3756", "3757"), slot)
+    rec.update(status="reviewed_special", rules=["OCS 4.3 §18", "Crimea 3.5c/e"],
+               seaOfAzovAllowed=False, factors={})
+    if slot == "3755":
+        rec.update(shipType="transport", backMeaning="quantity")
+        for face, (cargo, flak) in zip(("front", "back"), numbers):
+            rec["factors"][face] = dict(cargo=cargo, flak=flak, ma=20)
+    else:
+        rec.update(shipType="battleship" if slot == "3756" else "light_cruiser", backMeaning="damaged")
+        for face, values in zip(("front", "back"), numbers):
+            barrage, flak, distance, *printed = values
+            # OCS 18.1f: a damaged single ship slows down. A cruiser group does not.
+            speed = 10 if face == "back" and slot == "3756" else 20
+            rec["factors"][face] = dict(barrage=barrage, flak=flak, range=distance, ma=speed,
+                                        protection=printed[0] if printed else 1, printedProtection=bool(printed))
+
+
 def combat_unit(x, d, rec):
     code = branch(x, d)
     n = x.get("steps", 1)
@@ -371,7 +526,9 @@ def combat_unit(x, d, rec):
         rec["printedBarrage"] = d["railPrint"]
     if "at" in d:
         rec["antiTank"] = d["at"]
-    if code == "unclassified" or re_size is None or cc == "unknown" or any(
+    if x["slot"] in GUNS or x["slot"] == RAIL_HQ:
+        rail_details(rec)
+    elif code == "unclassified" or re_size is None or cc == "unknown" or any(
             i["ma"] is None or i.get("barrage", 0) is None for i in factors.values()):
         rec["status"] = "partial"
 
@@ -473,7 +630,8 @@ def counters(out, slots, labels, stats, review, extra_cards):
                 aircraft.append(rec)
             elif kind == "ship":
                 family = "ship"
-                rec.update(id=uid, name=name, printedNumbers=vals["printedNumbers"], status="partial")
+                rec.update(id=uid, name=name, printedNumbers=vals["printedNumbers"])
+                ship_details(rec, vals["printedNumbers"])
                 naval.append(rec)
             else:
                 family = "marker"
@@ -491,6 +649,8 @@ def counters(out, slots, labels, stats, review, extra_cards):
             links[slot, idx] = (uid, family, rec)
         links[slot, None] = links[slot, default]
 
+    review["reviewedRailSlots"] = sorted(GUNS | {RAIL_HQ})
+    review["reviewedShipSlots"] = sorted(v["slot"] for v in naval)
     origins = ["harness E05", "data/annotations.json"]
     for side, entries in units.items():
         out.source("units-" + side, origins, side=side, units=entries)
@@ -506,7 +666,7 @@ def counters(out, slots, labels, stats, review, extra_cards):
     return links, forms
 
 
-def make_setup(out, build, slots, links, forms, by_print, layouts, library, stats, review):
+def make_setup(out, build, slots, links, forms, by_print, layouts, library, stats, review, aliases):
     e2 = build / "E02/boards"
     e5 = build / "E05/pieces"
     by_slot = {s["slot"]: s for s in slots}
@@ -552,7 +712,8 @@ def make_setup(out, build, slots, links, forms, by_print, layouts, library, stat
             pos_x, pos_y, stack = xy.pop(instance)
             printed, sheet = r["hex"], r["map"]
             place = r["place"]
-            key = by_print.get(printed) if place == "hex" else None
+            canonical = aliases.get(printed, printed) if place == "hex" else printed
+            key = by_print.get(canonical) if place == "hex" else None
             area = library.sheet_of(sheet)
             if place == "hex":
                 where = "hex" if key else "unresolved_hex"
@@ -575,6 +736,11 @@ def make_setup(out, build, slots, links, forms, by_print, layouts, library, stat
                 entry["overHex"] = True
             if printed:
                 entry["printedHex"] = printed
+            if canonical != printed:
+                require(slot == "5145" and key and printed not in by_print, "Unexpected alias " + printed)
+                entry["canonicalPrintedHex"] = canonical
+                review["boundaryMarkers"].append(dict(scenarioId=sid, printedHex=printed,
+                                                       canonicalPrintedHex=canonical, at=entry["at"]))
             if stack:
                 entry.update(stackId=stack, stackIndex=stacks[stack].index(instance))
             if key:
@@ -604,9 +770,10 @@ def make_setup(out, build, slots, links, forms, by_print, layouts, library, stat
         registry.append(dict(scenarioId=sid, number=len(registry), title=name, setupSourceId=sid,
                              playable=False, dataStatus="data-pack", status="data_only"))
     require(len(layouts) == len({s["id"] for s in scenarios}) == len(scenarios), "Setup registry mismatch")
+    require(len(review["boundaryMarkers"]) == 3, "Boundary markers changed")
     origin = ["harness E02/boards", "harness E05/pieces"]
     out.source("scenarios", origin, scenarios=scenarios)
-    out.source("scenario-setup", origin, entries=entries)
+    out.source("scenario-setup", origin + ["data/vmod-review.json"], entries=entries)
     out.source("formations", origin, formations=list(forms.values()))
     for side, groups in arrivals.items():
         blocks = [dict(scenarioId=sid, sheet=sheet, date=None, groups=[dict(label=sheet, units=group)])
@@ -704,6 +871,7 @@ def main():
     args = parser.parse_args()
     harness = args.harness.resolve()
     sys.path.insert(0, str(harness))
+    sys.path.insert(0, str(harness / "maplib"))
     from startup import atlas, library_pieces
 
     build = harness / ".ocs-library/build" / args.batch
@@ -728,9 +896,11 @@ def main():
             reference = labels[lab["referenceSlot"]]["values"]
             for face in ("front", "back"):
                 require(lab["values"].get(face) == reference.get(face), "Recheck factor group " + i)
+    checked = load(ROOT / "data/vmod-review.json")
+    require(checked["module"] == SHA, "Review belongs to another VMOD")
     out = Output(args.out)
     if args.out.resolve() != ROOT:
-        for path in (annotations, ROOT / "data/terrain-readings.json"):
+        for path in (annotations, ROOT / "data/terrain-readings.json", ROOT / "data/vmod-review.json"):
             target = args.out / "data" / path.name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(path.read_bytes())
@@ -738,9 +908,12 @@ def main():
     extra_cards = read_cards(harness / ".ocs-library" / module["vmod_file"], boards)
     links, forms = counters(out, slots, labels, stats, review, extra_cards)
     effects(out, harness, boards, library_pieces, stats)
-    by_print, layouts = layers(out, harness, boards, atlas, stats, review)
-    make_setup(out, build, slots, links, forms, by_print, layouts, library_pieces, stats, review)
+    by_print, layouts = layers(out, harness, boards, atlas, stats, review, checked)
+    make_setup(out, build, slots, links, forms, by_print, layouts, library_pieces, stats, review, checked["aliases"])
+    for key in ("partialGroundSlots", "unresolvedPlacements", "featureCandidates", "terrainMissing"):
+        require(not review[key], "Unexpected review item " + key + ": " + str(review[key][:3]))
     out.save("data/review.json", dict(review))
+    out.hashes["data/vmod-review.json"] = digest(ROOT / "data/vmod-review.json")
     out.hashes["data/annotations.json"] = digest(annotations)
     out.hashes["data/terrain-readings.json"] = digest(ROOT / "data/terrain-readings.json")
     hashes = dict(sorted(out.hashes.items()))

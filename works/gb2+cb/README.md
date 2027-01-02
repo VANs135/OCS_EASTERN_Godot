@@ -30,16 +30,25 @@
 
 用 [catalog.gd](data/catalog.gd) 的 `load_catalog()` 取得合图。调用 `scenario_data(catalog, "gbii-7-1")` 可获得指定初设及对应布局。可用 `board.byPrintedHex["GB C15.28"]` 查全局格号。Crimea 双板保留独立的接缝修正，裁切时全局坐标不变。
 
-[map_data.gd](data/map_data.gd) 只挂接实际存在的格边，保留 4 个孤格。多地形格的 `terrain` 为展示主地形，细项见 `terrainKeys` 和 `features`。移动应按对应布局及方向查 `movement_cost(board, a, b, mode)`，模式为 `leg`、`track` 或 `wheel`。当前使用图集的干燥天气静态费用。数字为 MP，`all` 表示全移动力，`blocked` 表示禁止，`null` 表示费用未知或无连边。不可将未知费用视为零。
+[map_data.gd](data/map_data.gd) 只挂接实际存在的格边，保留 4 个孤格。多地形格的 `terrain` 为展示主地形，细项见 `terrainKeys` 和 `features`。移动应按对应布局及方向查 `movement_cost(board, a, b, mode)`，模式为 `leg`、`track` 或 `wheel`。当前使用图集的干燥天气静态费用。数字为 MP，`all` 表示全移动力，`blocked` 表示禁止，已收录的格边在五种布局下都具有三类双向费用。不存在的格边或未知模式返回 `null`。行军时仍需按当前单位与阶段检查剩余移动力、敌军、天气及临时桥梁等动态条件。
 
-## 复核范围
+## 6.25.0 原图复核
 
-[待核清单](data/review.json) 和[补读地形](data/terrain-readings.json) 保留了具体格号及槽位。
+[复核结果](data/review.json) 记录缺项、特殊算子和初设重叠区。[逐格记录](data/vmod-review.json) 用印刷格号或有序两端格号定位，绑定本版 VMOD 的 SHA-256。原图只在本机通过 harness 的 `startup.library_reading.tiles.crop` 和 `startup.piece_reading.draw` 核读。图板拼接依据 `startup.atlas_seams` 的板间偏移。图集的 `verified` 等级和本次复核分别存放。
 
-- 原图集的 66 个地形空值中，已单次补读 63 格。GB C0.01、CB F62.00、GB F27.02 因图框或接缝遮挡保留为空。没有初设单位占用这三格。
-- 图集仅对 9,372 格和 14,610 条格边标为 verified。其余保留原有来源等级。435 格的附加要素只有候选读数。合图有 1,114 个移动方向至少一项费用未知。补读地形不改写费用。
-- GBII 5.1、5.2、5.3 各有一个 Boundary 标记位于图集未收录格号。保留原始格号和像素，`locationKind=unresolved_hex`。所有地面、空中和舰船实例的格号均可解析。
-- 8 门铁路炮和 1 个铁路移动司令部保留特殊移动、炮击记号，状态为 `partial`。3 个舰船槽位只收录正反面印刷数字，未转为海战规则。
+- [旧补读表](data/terrain-readings.json) 的 63 格与新增的 3 格合计覆盖 66 个原始地形空值。GB C0.01 露出开阔地，CB F62.00 可见丘陵、崎岖地和水面。GB F27.02 在图框外，按 harness 读图约定标为 `_void`，不能作为合图通道。
+- `features` 按格保留 435 条候选和核读结果。跨格目标在 `victoryLocations` 中按地点合并，七个莫斯科格共用 50 分。Novaya Zbur'yevka 的图符压在三格交点，`symbolAtVertex` 标出共用图符的三格。塞瓦斯托波尔只见港口符号，`port: true` 表示图上没有标明容量。
+- `edges` 覆盖合图原先缺费的 557 条格边，其中 238 条补读格边地物或道路，合计补齐 1,114 个方向。Crimea 双板另有两条接缝采用同一对图板在合图上的完整读数。EatG E22.33 附近两段河流被厂标遮挡，根据露出的河岸和相邻格边推定。CB G62.14 一带小路接近格顶点，按连续走向归入 CB H1.14。这些判断在 `basis` 中单独标出。
+- `estimatedTerrain` 覆盖图集原先的 1,007 个估算格，修订其中 482 格的地形组合。`approximateEdges` 记录 604 条近似格边，修订 307 条。复核时按同板已确认地形的配色、山脊轮廓、格线与河岸走向识别，并补入里海沿岸两处港口。图集的原估计见 `atlas`，已修正的旧费用见 `atlasCosts`。合图有 2,043 个原有方向的费用因此变化，原图集已验证的格边费用保持不变。其他仅有一次读数的地形仍标为 `one_reader`。
+- 导入器使用 harness 的 `Weights.direction` 分别按目标格、格边地物和路网取数，再用 `Weights.pair` 处理双向通行限制。保留 `all` 和 `blocked`，不为特殊费用指定数字。运行时无需 Python。
+- GBII 5.1、5.2、5.3 的三个 Boundary 标记保留原始格号和像素。重叠区 GB C57.01 对应 EatG A49.35，GB B51.35 对应 GB A51.01。用 `canonicalPrintedHex` 查看合图格号，两个名称均可在对应布局中查找。
+
+### 特殊算子
+
+8 门铁路炮、德军第 11 集团军司令部和 [3 个舰船槽位](data/source/ships.json) 标为 `reviewed_special`。以下字段提供规则数据，尚未接入推演逻辑。
+
+- `printedMA` 与 `printedBarrage` 保留横线、星号、数字 0 和 rr 的区别。铁路移动没有常规 MP，`ma` 留空并由 `railRules` 说明。1126、1128、3037 的移动面射程为横线。CB 1.12g/h 和 Crimea 1.9b/c、2.3a 分开登记，特别是多拉炮在 CB 需占铁路运力和架设，在 Crimea 不可移动。
+- 依据 OCS 4.3 第 18 节与 Crimea 3.5c/e，运输船背面改变数量，战列舰和轻巡洋舰背面表示受损。速度以每阶段可移动的海格数记录。战列舰受损后减速，巡洋舰群仍保持原速。
 
 ## 重建与验证
 
@@ -51,4 +60,4 @@ python -B 'works/gb2+cb/tests/verify_harness.py' --harness '../../ocs-decision-h
 & '../Godot_v4.7.2-stable_win64_console.exe' --headless --path . --script 'res://works/gb2+cb/tests/verify.gd'
 ```
 
-Python 检查 5 种布局的全部双向费用、图面引用、初设逐项对应关系和增援索引。Godot 检查目录、文件校验值、实例引用、编队、数量层、孤格和接缝费用。大表每条记录占一行，便于按格号或槽位查找。
+Python 对 5 种布局逐方向核对原费用，并通过 `ma_cost.Costs.step_kind` 重算复核项。还会用模组内的图片字节校验 6,082 条 SHA-256，检查特殊算子、初设和增援索引。Godot 检查目录、文件校验值、实例引用、编队、数量层、孤格和接缝费用。大表每条记录占一行，便于按格号或槽位查找。

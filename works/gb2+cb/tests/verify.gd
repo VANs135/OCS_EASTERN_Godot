@@ -14,8 +14,9 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var problem := verify(result.value)
-	if not problem.is_empty():
-		push_error(problem)
+	# A script error can abort a typed function with its default empty String.
+	if problem != "verified":
+		push_error(problem if not problem.is_empty() else "校验未完成")
 		quit(1)
 		return
 	print("GB2+CB OK   3118 slots   5 layouts   36 setups   67935 instances")
@@ -35,7 +36,7 @@ func verify(c: Dictionary) -> String:
 				return id
 	var layouts := {"layout-2": c.map}
 	var count := 0
-	var missing := 0
+	var aliases := 0
 	var quantity_checked := false
 	for item: Dictionary in c.registry:
 		var sid: String = item.scenarioId
@@ -62,25 +63,54 @@ func verify(c: Dictionary) -> String:
 					return "马车数量映射错误"
 				quantity_checked = true
 			if row.locationKind == "unresolved_hex":
-				if row.slot != "5145" or not row.locationHexes.is_empty():
-					return "未解析的非边界标记 " + id
-				missing += 1
+				return "无法定位 " + id
 			elif row.locationKind == "hex":
+				if row.has("canonicalPrintedHex"):
+					if row.slot != "5145" or board.byPrintedHex.get(row.canonicalPrintedHex) != row.locationHexes[0]:
+						return "边界标记映射错误 " + id
+					aliases += 1
 				if board.byPrintedHex.get(row.printedHex) != row.locationHexes[0]:
 					return "格号映射错误 " + sid + " " + row.printedHex
 		if seen.size() != c.scenarios[sid].pieces:
 			return "初设实例数量不符 " + sid
 		count += seen.size()
-	if count != 67935 or missing != 3 or layouts.size() != 5 or not quantity_checked:
+	if count != 67935 or aliases != 3 or layouts.size() != 5 or not quantity_checked:
 		return "未覆盖全部初设、布局或马车"
+	for grid: Dictionary in layouts.values():
+		for edge: Dictionary in grid.edges.values():
+			for mode: String in ["leg", "track", "wheel"]:
+				if edge.ab.get(mode) == null or edge.ba.get(mode) == null:
+					return "格边缺少费用 " + grid.layoutId
 	var a: String = c.map.byPrintedHex["GB A1.01"]
 	var b: String = c.map.byPrintedHex["GB A1.02"]
 	if MapData.movement_cost(c.map, a, b, "wheel") != 1 or MapData.movement_cost(c.map, b, a, "wheel") != 4:
 		return "双向移动费用错误"
 	a = c.map.byPrintedHex["CB F19.28"]
 	b = c.map.byPrintedHex["CB F19.27"]
-	if MapData.movement_cost(layouts["layout-1"], a, b, "leg") != null or MapData.movement_cost(c.map, a, b, "leg") != 1:
+	if MapData.movement_cost(layouts["layout-1"], a, b, "leg") != 1 or MapData.movement_cost(c.map, a, b, "leg") != 1:
 		return "双板接缝费用错误"
+	a = c.map.byPrintedHex["CB G28.27"]
+	b = c.map.byPrintedHex["CB G27.27"]
+	if not layouts["layout-1"].printedEdges[MapData.edge_key(a, b)].rail:
+		return "双板拼接铁路缺失"
+	a = c.map.byPrintedHex["GB F27.02"]
+	b = c.map.byPrintedHex["EatG C19.35"]
+	if MapData.movement_cost(c.map, a, b, "leg") != "blocked":
+		return "图框外格被错误开放"
+	if MapData.movement_cost(c.map, a, a, "leg") != null:
+		return "无格边不应返回费用"
+	a = c.map.byPrintedHex["CB J27.15"]
+	b = c.map.byPrintedHex["CB J28.15"]
+	if [MapData.movement_cost(c.map, a, b, "leg"), MapData.movement_cost(c.map, b, a, "leg")] != ["all", 2]:
+		return "山地双向移动费用错误"
+	a = c.map.byPrintedHex["CB J43.26"]
+	b = c.map.byPrintedHex["CB J44.26"]
+	if MapData.movement_cost(c.map, a, b, "wheel") != 5:
+		return "崎岖地轮式移动费用错误"
+	a = c.map.byPrintedHex["CB J51.14"]
+	b = c.map.byPrintedHex["CB J52.14"]
+	if MapData.movement_cost(c.map, a, b, "wheel") != "blocked":
+		return "山地不应允许车辆通行"
 	for printed: String in c.documents.mapConfig.isolatedHexes:
 		if not c.map.neighbors[c.map.byPrintedHex[printed]].is_empty():
 			return "孤格新增了连边 " + printed
@@ -90,4 +120,4 @@ func verify(c: Dictionary) -> String:
 	for file: String in c.source.additionalFiles:
 		if FileAccess.get_sha256(Catalog.ROOT + file) != c.source.additionalFiles[file]:
 			return "文件校验失败 " + file
-	return ""
+	return "verified"
