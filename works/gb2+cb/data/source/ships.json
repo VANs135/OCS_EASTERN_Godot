@@ -1,0 +1,8 @@
+{
+"meta":{"version":"0.1.0","workId":"gb2+cb","module":"case-blue-gb-ii-6.25.0","source":["harness E05","data/annotations.json"]},
+"ships":[
+{"side":"soviet","slot":"3755","images":{"front":"Crimea S1-R13-C01B.png","back":"Crimea S1-R13-C01.png"},"status":"partial","basis":"read","id":"su-ship-3755","name":"Sv Naval Transport","printedNumbers":[[1,1],[2,2]]},
+{"side":"soviet","slot":"3756","images":{"front":"Crimea S2-R11-C13.png","back":"Crimea S2-R11-C13B.png"},"status":"partial","basis":"read","id":"su-ship-3756","name":"Sv BB Sevastopol","printedNumbers":[[24,2,4,2],[12,1,4,2]]},
+{"side":"soviet","slot":"3757","images":{"front":"Crimea S2-R11-C14.png","back":"Crimea S2-R11-C14B.png"},"status":"partial","basis":"read","id":"su-ship-3757","name":"Sv Light Cruisers","printedNumbers":[[12,1,3],[6,0,3]]}
+]
+}
