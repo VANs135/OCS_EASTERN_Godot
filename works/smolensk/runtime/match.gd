@@ -408,6 +408,214 @@ func payment_sources(unit: Dictionary, amount: int, purpose := "other") -> Array
 	return FuelActions.payment_sources(_action_context(), unit, amount, purpose)
 
 
+## ── §12 补给阶段只读投影（共享补给 UI 的权威输入）──
+## 是否断补、可支付来源与费用、待恢复清单、可吃缓存项、损耗待办与账本都在这里由运行时判定；
+## 共享层只消费本投影，不重算规则、不写权威状态。
+func _supply_unit_rows(ids: Variant) -> Array:
+	var out: Array = []
+	if not ids is Array:
+		return out
+	for raw_id: Variant in ids:
+		var unit: Dictionary = state.units.get(str(raw_id), {}) if state.units.get(str(raw_id), {}) is Dictionary else {}
+		if unit.is_empty():
+			continue
+		out.append({"id": str(unit.get("id", "")), "name": str(unit.get("name", "")),
+			"hex": str(unit.get("hex", "")), "steps": int(unit.get("steps", 0)),
+			"stepsLost": int(unit.get("stepsLost", 0)),
+			"re": maxf(0.0, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0)))})
+	return out
+
+
+func _supply_payment_rows(payments: Variant, default_cost: int) -> Array:
+	var raw_rows: Array = payments if payments is Array else []
+	var counts: Dictionary = {}
+	var staged: Array = []
+	for raw_row: Variant in raw_rows:
+		if not raw_row is Dictionary:
+			continue
+		var source: Dictionary = (raw_row as Dictionary).duplicate(true)
+		var sid := str(source.get("id", ""))
+		var hex := str(source.get("hex", ""))
+		counts[hex] = int(counts.get(hex, 0)) + 1
+		var cost := int(source.get("cost", default_cost))
+		if cost < 0:
+			cost = default_cost
+		var tokens := int(source.get("tokens", 0))
+		var subject := str(source.get("subject", ""))
+		if subject == "":
+			if state.dumps.has(sid):
+				subject = "补给站"
+			elif state.units.has(sid):
+				subject = str((state.units[sid] as Dictionary).get("name", "运输载货"))
+			else:
+				subject = "补给来源"
+		staged.append({"id": sid, "hex": hex, "tokens": tokens, "cost": cost,
+			"subject": subject, "affordable": tokens >= cost})
+	var slots: Dictionary = {}
+	var out: Array = []
+	for raw_source: Variant in staged:
+		var source: Dictionary = raw_source
+		var hex := str(source.get("hex", ""))
+		var slot := int(slots.get(hex, 0)) + 1
+		slots[hex] = slot
+		var tokens := int(source.get("tokens", 0))
+		var subject := str(source.get("subject", ""))
+		var label := "%s · %s · %dT" % [hex, subject, tokens]
+		if hex == "":
+			label = "%s · %dT" % [subject, tokens]
+		elif int(counts.get(hex, 0)) > 1:
+			label = "%s · %s #%d · %dT" % [hex, subject, slot, tokens]
+		source["slot"] = slot
+		source["sameHexCount"] = int(counts.get(hex, 0))
+		source["sameHex"] = int(counts.get(hex, 0)) > 1
+		source["label"] = label
+		out.append(source)
+	return out
+
+
+func _supply_ledger_snapshot() -> Dictionary:
+	var caches: Dictionary = state.get("supplyCaches", {}) if state.get("supplyCaches", {}) is Dictionary else {}
+	var dumps: Array = []
+	for raw_id: Variant in state.dumps:
+		var dump: Dictionary = state.dumps[raw_id] if state.dumps[raw_id] is Dictionary else {}
+		if dump.is_empty():
+			continue
+		dumps.append({"id": str(raw_id), "side": str(dump.get("side", "")),
+			"hex": str(dump.get("hex", "")), "tokens": int(dump.get("tokens", 0))})
+	dumps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if str(a.side) != str(b.side):
+			return str(a.side) < str(b.side)
+		if str(a.hex) != str(b.hex):
+			return str(a.hex) < str(b.hex)
+		return str(a.id) < str(b.id))
+	var sides: Array = [
+		{"id": "axis", "label": "轴心"},
+		{"id": "soviet", "label": "苏军"},
+	]
+	var pending: Dictionary = state.get("pending", {}) if state.get("pending", {}) is Dictionary else {}
+	var can_open := str(state.get("phase", "")) == Phase.SUPPLY and str(state.get("outcome", "")) == "" \
+		and StackMovement.active(self).is_empty() and pending.is_empty()
+	return {"title": "补给账本", "rule": "12.6", "readOnly": true, "sides": sides,
+		"caches": {"axis": int(caches.get("axis", 0)), "soviet": int(caches.get("soviet", 0))},
+		"dumps": dumps,
+		"recoveryDone": bool(state.get("supplyRecoveryDone", false)),
+		"canOpenPhase": can_open}
+
+
+func supply_phase_projection() -> Dictionary:
+	var side := actor()
+	var pending: Dictionary = state.get("pending", {}) if state.get("pending", {}) is Dictionary else {}
+	var pending_attrition: Dictionary = {}
+	if str(pending.get("kind", "")) == "attrition":
+		pending_attrition = pending.duplicate(true)
+		pending_attrition["unitRows"] = _supply_unit_rows(pending.get("units", []))
+	var duties: Array = Supply.recovery_duties(self)
+	var recovery_done := bool(state.get("supplyRecoveryDone", false)) or duties.is_empty()
+	var rows: Array = []
+	var pending_by_hex: Dictionary = {}
+	for raw_row: Variant in Supply.groups(self):
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = (raw_row as Dictionary).duplicate(true)
+		if row.has("unitIds"):
+			var cost := int(row.get("cost", 1))
+			var payments := _supply_payment_rows(row.get("payments", []), cost)
+			row["payments"] = payments
+			row["pending"] = true
+			row["payable"] = not payments.is_empty()
+			row["needsLoss"] = payments.is_empty()
+			row["canFeed"] = not payments.is_empty()
+			row["canAccept"] = true
+			row["modes"] = ["feed", "accept"] if not payments.is_empty() else ["accept"]
+			row["kind"] = "payable" if not payments.is_empty() else "attrition"
+			row["unitRows"] = _supply_unit_rows(row.get("unitIds", []))
+			pending_by_hex[str(row.get("hex", ""))] = row
+		else:
+			row["pending"] = false
+			row["payable"] = false
+			row["needsLoss"] = false
+			row["canFeed"] = false
+			row["canAccept"] = false
+			row["modes"] = []
+			row["unitRows"] = []
+			if str(row.get("decision", "")) == "fed":
+				row["kind"] = "fed"
+			elif str(row.get("decision", "")) == "cut":
+				row["kind"] = "cut"
+			elif not (row.get("trace", []) as Array).is_empty():
+				row["kind"] = "trace"
+			else:
+				row["kind"] = "done"
+		rows.append(row)
+	var assessments: Array = []
+	for raw_assess: Variant in Supply.assess(self):
+		if not raw_assess is Dictionary:
+			continue
+		var assess: Dictionary = (raw_assess as Dictionary).duplicate(true)
+		var hex := str(assess.get("hex", ""))
+		var unit_id := str(assess.get("unitId", ""))
+		var source_status := str(assess.get("status", ""))
+		var row: Dictionary = pending_by_hex.get(hex, {}) if pending_by_hex.get(hex, {}) is Dictionary else {}
+		var flow := source_status
+		if source_status == "inSupply":
+			flow = "inSupply"
+		elif not row.is_empty() and (row.get("unitIds", []) as Array).has(unit_id):
+			flow = "payable" if bool(row.get("payable", false)) else "attrition"
+		elif source_status == "canEatOffTheMap":
+			flow = "payable"
+		elif source_status == "outOfSupply":
+			flow = "attrition"
+		assess["flow"] = flow
+		if not row.is_empty() and flow in ["payable", "attrition"]:
+			assess["groupCost"] = int(row.get("cost", 0))
+			assess["payable"] = flow == "payable"
+		assessments.append(assess)
+	var capabilities := {"recovery": true, "attrition": true, "supplyCache": true}
+	var forage_options: Array = Supply.forage_options(self) if bool(capabilities.get("supplyCache", false)) else []
+	var fed_re: Dictionary = state.get("supplyFedReBySource", {}) if state.get("supplyFedReBySource", {}) is Dictionary else {}
+	var ledger := _supply_ledger_snapshot()
+	ledger["pendingCount"] = pending_by_hex.size()
+	ledger["recoveryDuties"] = duties.size()
+	return {"phase": str(state.get("phase", "")), "actor": side,
+		"capabilities": capabilities,
+		"recoveryDone": recovery_done,
+		"recoveryDuties": duties,
+		"recovery": (state.get("supplyRecovery", {}) as Dictionary).duplicate(true) if state.get("supplyRecovery", {}) is Dictionary else {},
+		"groups": rows, "assessments": assessments,
+		"forageOptions": forage_options,
+		"pendingAttrition": pending_attrition,
+		"fedReBySource": fed_re.duplicate(true),
+		"ledger": ledger}
+
+
+## 逐单位吃地图的运行时报价：仅用于界面在选中子集时显示数量，不写状态。
+func supply_eat_quote(unit_ids: Array, source: String) -> Dictionary:
+	if str(state.get("phase", "")) != Phase.SUPPLY or not (state.get("pending", {}) as Dictionary).is_empty():
+		return {"ok": false, "message": "当前不能吃地图供养", "costT": 0, "tokens": 0, "affordable": false}
+	var equivalents := 0.0
+	var clean: Array = []
+	for raw_id: Variant in unit_ids:
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id, {}) is Dictionary else {}
+		if unit.is_empty() or str(unit.get("side", "")) != actor() or not bool(unit.get("combat", false)) \
+				or str(unit.get("hex", "")) == "":
+			return {"ok": false, "message": "只能选择场上本方战斗单位", "costT": 0, "tokens": 0, "affordable": false}
+		equivalents += maxf(0.0, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0)))
+		if not clean.has(id):
+			clean.append(id)
+	if clean.is_empty():
+		return {"ok": false, "message": "未选择供养单位", "costT": 0, "tokens": 0, "affordable": false}
+	var fed_map: Dictionary = state.get("supplyFedReBySource", {}) if state.get("supplyFedReBySource", {}) is Dictionary else {}
+	var cost := Supply.feeding_cost(float(fed_map.get(source, 0.0)), equivalents)
+	var available := 0
+	if state.dumps.has(source):
+		available = int((state.dumps[source] as Dictionary).get("tokens", 0))
+	elif state.units.has(source):
+		available = int((state.units[source] as Dictionary).get("cargo", 0))
+	return {"ok": true, "unitIds": clean, "costT": cost, "tokens": available,
+		"affordable": cost <= available, "equivalents": equivalents, "source": source}
+
+
 func spend(id: String, amount: int) -> void:
 	if state.dumps.has(id):
 		state.dumps[id].tokens -= amount

@@ -16,6 +16,7 @@ const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
 const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
+const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
@@ -23,7 +24,7 @@ const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
 	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
 	"series_save_ui.gd", "series_air_ui.gd", "series_rail_ui.gd", "series_help_ui.gd",
-	"series_hotkeys.gd"]
+	"series_hotkeys.gd", "series_supply_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -43,6 +44,7 @@ static func run(ctx: Dictionary) -> void:
 	_save_flow(expect, compare)
 	_air_flow(expect, compare)
 	_rail_hotkey_help_flow(expect, compare)
+	_supply_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -1865,6 +1867,295 @@ static func _rail_hotkey_help_flow(expect: Callable, compare: Callable) -> void:
 	(seen_buttons["HelpCloseAction"] as Button).pressed.emit()
 	compare.call(close_calls, ["close"], "帮助窗 · 关闭回传宿主")
 	help_window.free()
+
+
+static func _supply_projection(include_cache := false) -> Dictionary:
+	return {
+		"phase": "supply", "actor": "north",
+		"capabilities": {"recovery": true, "attrition": true, "supplyCache": include_cache},
+		"recoveryDone": true, "recoveryDuties": [],
+		"groups": [
+			{"hex": "A1", "kind": "payable", "pending": true, "payable": true, "needsLoss": false,
+				"cost": 2, "equivalents": 3.0, "steps": 2, "rating": 4,
+				"unitIds": ["n1", "n2"],
+				"unitRows": [
+					{"id": "n1", "name": "北一", "hex": "A1", "steps": 2, "re": 1.0},
+					{"id": "n2", "name": "北二", "hex": "A1", "steps": 2, "re": 2.0},
+				],
+				"payments": [
+					{"id": "m1", "hex": "S1", "tokens": 5, "cost": 2, "subject": "补给站",
+						"affordable": true, "label": "S1 · 补给站 · 5T"},
+					{"id": "m2", "hex": "S2", "tokens": 2, "cost": 2, "subject": "补给站",
+						"affordable": true, "label": "S2 · 补给站 · 2T"},
+				], "trace": []},
+			{"hex": "B2", "kind": "attrition", "pending": true, "payable": false, "needsLoss": true,
+				"cost": 1, "equivalents": 1.0, "steps": 1, "rating": 3,
+				"unitIds": ["n3"],
+				"unitRows": [{"id": "n3", "name": "北三", "hex": "B2", "steps": 2, "re": 1.0}],
+				"payments": [], "trace": []},
+		],
+		"assessments": [
+			{"unitId": "n1", "name": "北一", "hex": "A1", "re": 1.0, "steps": 2,
+				"status": "canEatOffTheMap", "flow": "payable", "sources": ["m1", "m2"],
+				"groupCost": 2, "payable": true, "level": "ready"},
+			{"unitId": "n2", "name": "北二", "hex": "A1", "re": 2.0, "steps": 2,
+				"status": "canEatOffTheMap", "flow": "payable", "sources": ["m1", "m2"],
+				"groupCost": 2, "payable": true, "level": "ready"},
+			{"unitId": "n3", "name": "北三", "hex": "B2", "re": 1.0, "steps": 2,
+				"status": "outOfSupply", "flow": "attrition", "sources": [], "level": "ready"},
+			{"unitId": "n4", "name": "北四", "hex": "R9", "re": 1.0, "steps": 1,
+				"status": "inSupply", "flow": "inSupply", "trace": true, "sources": [],
+				"level": "low"},
+		],
+		"forageOptions": [{"hqId": "hq1", "name": "HQ 1", "hex": "H1", "unitIds": ["n1"]}],
+		"pendingAttrition": {},
+		"ledger": {
+			"title": "补给账本", "rule": "12.6",
+			"sides": [{"id": "north", "label": "北军"}, {"id": "south", "label": "南军"}],
+			"caches": {"north": 2, "south": 1},
+			"dumps": [{"id": "d1", "side": "north", "hex": "S1", "tokens": 5}],
+			"canOpenPhase": true,
+		},
+	}
+
+
+static func _supply_attrition_projection(base: Dictionary) -> Dictionary:
+	var projection := base.duplicate(true)
+	projection["pendingAttrition"] = {"kind": "attrition", "hex": "B2", "dice": [3, 5],
+		"losses": 3, "units": ["n3", "n1"],
+		"unitRows": [
+			{"id": "n3", "name": "北三", "hex": "B2", "steps": 2},
+			{"id": "n1", "name": "北一", "hex": "B2", "steps": 2},
+		]}
+	return projection
+
+
+static func _supply_flow(expect: Callable, compare: Callable) -> void:
+	# 一、无缓存能力的通用作品投影：不出现缓存专规选项，账本不列缓存，只读且保留待办。
+	var base := _supply_projection(false)
+	var state: Dictionary = SupplyUI.create(base)
+	var summary: Dictionary = SupplyUI.summary(state)
+	compare.call(summary.step, "check", "补给共享 · 恢复完成后停在补给检定")
+	compare.call(summary.counts, {"inSupply": 1, "payable": 2, "attrition": 1, "done": 0, "notRequired": 0},
+		"补给共享 · 区分有补给/可支付/需损耗/已处理")
+	compare.call(SupplyUI.forage_options(state), [], "补给共享 · 无缓存能力不返回任何缓存选项")
+	expect.call(not bool(summary.forage.visible) and not bool(summary.canForage),
+		"补给共享 · 无缓存能力隐藏整段缓存入口")
+	var forbidden_forage: Dictionary = SupplyUI.forage_command(state, "hq1")
+	expect.call(not bool(forbidden_forage.ok) and str(forbidden_forage.errorCode) == "supply:forage-unavailable",
+		"补给共享 · 无缓存能力拒绝缓存命令")
+	var ledger: Dictionary = SupplyUI.ledger_summary(state)
+	compare.call(ledger.cacheLines, [], "补给共享 · 无缓存作品账本不列缓存项")
+	expect.call(bool(ledger.readOnly) and (ledger.sides as Array).size() == 2,
+		"补给共享 · 账本只读且侧别来自投影")
+	compare.call((ledger.dumpLines[0] as Dictionary).label, "北军 · S1", "补给共享 · 账本补给站按投影侧别名")
+	compare.call((ledger.extraLines[0] as Dictionary).value, "2", "补给共享 · 账本待处理堆叠数")
+	# 有缓存能力的另一套投影才显示缓存入口。
+	var cached := _supply_projection(true)
+	var cached_state: Dictionary = SupplyUI.create(cached)
+	var cached_summary: Dictionary = SupplyUI.summary(cached_state)
+	expect.call(bool(cached_summary.forage.visible) and (cached_summary.forage.options as Array).size() == 1,
+		"补给共享 · 有缓存能力显示缓存选项")
+	var cached_ledger: Dictionary = SupplyUI.ledger_summary(cached_state)
+	expect.call((cached_ledger.cacheLines as Array).size() == 2
+		and str((cached_ledger.cacheLines[0] as Dictionary).value) == "2",
+		"补给共享 · 有缓存能力账本列缓存数量")
+	var forage_cmd: Dictionary = SupplyUI.forage_command(cached_state, "hq1")
+	expect.call(bool(forage_cmd.ok) and str(forage_cmd.command.type) == "supply-forage"
+		and str(forage_cmd.command.unitId) == "hq1", "补给共享 · 缓存命令只带 HQ")
+	# 二、从待处置项定位地图 + 地图选站 / 清单改选 / 取消不扣费。
+	var locate_check: Dictionary = SupplyUI.select_unit(state, "n4")
+	expect.call(bool(locate_check.ok) and str(locate_check.hex) == "R9"
+		and str(locate_check.mode) == "overview" and str(SupplyUI.selected_unit(state)) == "n4",
+		"补给共享 · 点有补给项定位地图但不进处置")
+	compare.call(SupplyUI.ledger_summary(state).readOnly, true, "补给共享 · 账本始终只读")
+	var locate_row: Dictionary = SupplyUI.click_hex(state, "A1")
+	expect.call(bool(locate_row.consumed) and str(locate_row.action) == "open-dispose"
+		and SupplyUI.mode_of(state) == "dispose" and SupplyUI.selected_hex(state) == "A1",
+		"补给共享 · 点待处置格定位并进入处置")
+	var dispose: Dictionary = SupplyUI.summary(state).disposition
+	expect.call(bool(dispose.open) and bool(dispose.payable) and str(dispose.disposition) == "feed"
+		and str(dispose.sourceId) == "m1" and bool(dispose.canConfirm)
+		and str(dispose.confirmLabel) == "确认支付 2 T",
+		"补给共享 · 可支付堆默认吃图上补给并预选首个可付来源")
+	var marks: Dictionary = SupplyUI.map_marks(state)
+	compare.call(marks.candidates, ["S1", "S2"], "补给共享 · 处置铺出候选来源格")
+	compare.call(marks.marks, {"S1": true, "S2": false}, "补给共享 · 标记当前选中来源格")
+	var choose_map: Dictionary = SupplyUI.click_hex(state, "S2")
+	expect.call(bool(choose_map.consumed) and str(choose_map.action) == "select"
+		and str(SupplyUI.selected_source(state)) == "m2",
+		"补给共享 · 地图点另一座来源改选不扣费")
+	var bad_map: Dictionary = SupplyUI.click_hex(state, "Z9")
+	expect.call(bool(bad_map.consumed) and str(bad_map.action) == "reject"
+		and str(SupplyUI.selected_source(state)) == "m2" and str(bad_map.notice) != "",
+		"补给共享 · 非候选格被拒且保留已选来源")
+	var no_charge_back: Dictionary = SupplyUI.back(state)
+	expect.call(bool(no_charge_back.ok) and SupplyUI.mode_of(state) == "overview"
+		and not bool(no_charge_back.charged) and str(no_charge_back.command) == "<null>",
+		"补给共享 · 返回总览不扣费不发命令")
+	SupplyUI.select_entry(state, "A1")
+	var accept_switch: Dictionary = SupplyUI.set_disposition(state, "accept")
+	expect.call(bool(accept_switch.ok) and not bool(accept_switch.charged)
+		and SupplyUI.sources(state).is_empty(), "补给共享 · 改选接受断补不扣费且不列来源")
+	var accept_plan: Dictionary = SupplyUI.confirm_command(state)
+	expect.call(bool(accept_plan.ok) and str(accept_plan.action) == "roll"
+		and str(accept_plan.command.type) == "supply-choose" and str(accept_plan.command.source) == ""
+		and int(accept_plan.cost) == 0, "补给共享 · 接受断补产出掷损耗命令且不付款")
+	var feed_switch: Dictionary = SupplyUI.set_disposition(state, "feed")
+	expect.call(bool(feed_switch.ok) and str(SupplyUI.selected_source(state)) == "m1"
+		and not bool(feed_switch.charged), "补给共享 · 切回吃图上补给恢复来源未扣费")
+	var cancel_plan: Dictionary = SupplyUI.cancel(state)
+	expect.call(bool(cancel_plan.ok) and not bool(cancel_plan.charged)
+		and SupplyUI.mode_of(state) == "overview" and SupplyUI.selected_hex(state) == "",
+		"补给共享 · 取消处置清空本地选择且不扣费")
+	# 子集供养只产出逐单位命令；来源与整堆支付同一次确认。
+	SupplyUI.select_entry(state, "A1")
+	var pick: Dictionary = SupplyUI.toggle_unit(state, "n1")
+	expect.call(bool(pick.ok) and SupplyUI.selected_units(state) == ["n1"],
+		"补给共享 · 勾选子集供养单位")
+	var subset_plan: Dictionary = SupplyUI.confirm_command(state)
+	expect.call(bool(subset_plan.ok) and str(subset_plan.command.type) == "supply-eat"
+		and subset_plan.command.unitIds == ["n1"] and str(subset_plan.command.source) == "m1"
+		and not bool(subset_plan.costKnown),
+		"补给共享 · 子集走逐单位吃地图命令")
+	SupplyUI.toggle_unit(state, "n1")
+	var full_plan: Dictionary = SupplyUI.confirm_command(state)
+	expect.call(bool(full_plan.ok) and str(full_plan.command.type) == "supply-choose"
+		and str(full_plan.command.hex) == "A1" and str(full_plan.command.source) == "m1"
+		and int(full_plan.cost) == 2 and bool(full_plan.costKnown)
+		and not bool(full_plan.charged),
+		"补给共享 · 整堆确认在同一条命令里带格号与来源")
+	# 同格多来源：地图点击不默认取第一条，须清单明确选择。
+	var multi := base.duplicate(true)
+	var multi_row: Dictionary = multi.groups[0]
+	multi_row.payments = [
+		{"id": "d1", "hex": "S1", "tokens": 5, "cost": 2, "subject": "补给站", "affordable": true},
+		{"id": "d2", "hex": "S1", "tokens": 4, "cost": 2, "subject": "补给站", "affordable": true},
+	]
+	var multi_state: Dictionary = SupplyUI.create(multi)
+	SupplyUI.select_entry(multi_state, "A1")
+	var multi_sources: Array = SupplyUI.sources(multi_state)
+	expect.call(multi_sources.size() == 2 and str(multi_sources[0].label).contains("#1")
+		and str(multi_sources[1].label).contains("#2"), "补给共享 · 同格多来源按槽位区分")
+	var before_multi := str(SupplyUI.selected_source(multi_state))
+	var multi_click: Dictionary = SupplyUI.click_hex(multi_state, "S1")
+	expect.call(bool(multi_click.consumed) and str(multi_click.action) == "choose"
+		and str(SupplyUI.selected_source(multi_state)) == before_multi,
+		"补给共享 · 同格多来源地图点击要求显式选清单")
+	var pick_second: Dictionary = SupplyUI.select_source(multi_state, "d2")
+	expect.call(bool(pick_second.ok) and str(SupplyUI.selected_source(multi_state)) == "d2"
+		and not bool(pick_second.charged), "补给共享 · 同格清单可选第二条来源且未扣费")
+	# 三、待分配损耗：未分完不能推进；加减行/清空草稿；合法完成移到下一项。
+	var attr_proj := _supply_attrition_projection(base)
+	SupplyUI.sync(state, attr_proj)
+	var attr_state: Dictionary = SupplyUI.summary(state).attrition
+	expect.call(bool(attr_state.active) and SupplyUI.mode_of(state) == "attrition"
+		and SupplyUI.selected_hex(state) == "B2" and int(attr_state.losses) == 3
+		and int(attr_state.allocated) == 0 and not bool(attr_state.canConfirm)
+		and str(attr_state.diceText) == "3 + 5 = 8",
+		"补给共享 · 出现损耗待办进入分配步骤并显示骰点")
+	var blocked_finish: Dictionary = SupplyUI.finish_command(state)
+	expect.call(not bool(blocked_finish.ok) and str(blocked_finish.errorCode) == "supply:blocked"
+		and not bool(SupplyUI.advance_summary(state).canFinish),
+		"补给共享 · 损耗未分配完不能结束阶段")
+	var incomplete: Dictionary = SupplyUI.confirm_command(state)
+	expect.call(not bool(incomplete.ok) and str(incomplete.errorCode) == "supply:attrition-incomplete",
+		"补给共享 · 损耗未分完确认被拒")
+	compare.call(SupplyUI.add_loss(state, "n3"), {"ok": true, "unitId": "n3", "alloc": 1, "changed": true,
+		"allocated": 1, "remaining": 2, "canConfirm": false}, "补给共享 · 逐次选损")
+	compare.call(SupplyUI.add_loss(state, "n3").get("alloc"), 2, "补给共享 · 同一单位可继续选损")
+	var over_unit: Dictionary = SupplyUI.add_loss(state, "n3")
+	expect.call(not bool(over_unit.ok) and str(over_unit.errorCode) == "supply:attrition-unit",
+		"补给共享 · 超过单位现有军力被拒")
+	SupplyUI.add_loss(state, "n1")
+	var over_loss: Dictionary = SupplyUI.add_loss(state, "n1")
+	expect.call(not bool(over_loss.ok) and str(over_loss.errorCode) == "supply:attrition-over",
+		"补给共享 · 超过须分配步数被拒")
+	compare.call(SupplyUI.remove_loss(state, "n1").get("alloc"), 0, "补给共享 · 可减少某单位分配")
+	SupplyUI.add_loss(state, "n1")
+	expect.call(bool(SupplyUI.summary(state).attrition.canConfirm),
+		"补给共享 · 分满后允许确认")
+	var assign_plan: Dictionary = SupplyUI.confirm_command(state)
+	expect.call(bool(assign_plan.ok) and str(assign_plan.command.type) == "supply-assign-losses"
+		and assign_plan.command.losses == {"n3": 2, "n1": 1} and not bool(assign_plan.charged),
+		"补给共享 · 确认产出整批损耗分配命令")
+	# 合法完成后移到下一项：新投影仍有另一待处置堆叠。
+	var after_proj := base.duplicate(true)
+	after_proj.groups[0] = {"hex": "A1", "kind": "fed", "pending": false, "payable": false,
+		"needsLoss": false, "unitIds": [], "unitRows": [], "payments": [], "decision": "fed", "trace": []}
+	after_proj.groups[1] = {"hex": "C3", "kind": "payable", "pending": true, "payable": true,
+		"needsLoss": false, "cost": 1, "equivalents": 1.0, "steps": 1, "rating": 3,
+		"unitIds": ["n5"], "unitRows": [{"id": "n5", "name": "北五", "hex": "C3", "steps": 1, "re": 1.0}],
+		"payments": [{"id": "m3", "hex": "S3", "tokens": 4, "cost": 1, "subject": "补给站",
+			"affordable": true, "label": "S3 · 补给站 · 4T"}], "trace": []}
+	after_proj.pendingAttrition = {}
+	var moved: Dictionary = SupplyUI.sync(state, after_proj)
+	expect.call(bool(moved.advanced) and bool(moved.finished) and str(moved.next) == "C3"
+		and SupplyUI.mode_of(state) == "dispose" and SupplyUI.selected_hex(state) == "C3"
+		and _supply_list_empty(state.get("attrition_alloc", {"x": 1})),
+		"补给共享 · 损耗合法完成后自动移到下一项并清空旧草稿")
+	# 全部处理完：回总览且可结束阶段。
+	var done_proj := after_proj.duplicate(true)
+	done_proj.groups[1] = {"hex": "C3", "kind": "fed", "pending": false, "payable": false,
+		"needsLoss": false, "unitIds": [], "unitRows": [], "payments": [], "decision": "fed", "trace": []}
+	done_proj.assessments = []
+	var done_sync: Dictionary = SupplyUI.sync(state, done_proj)
+	expect.call(str(done_sync.mode) == "overview" and str(done_sync.selectedHex) == ""
+		and bool(SupplyUI.advance_summary(state).canFinish)
+		and bool(SupplyUI.finish_command(state).ok)
+		and str(SupplyUI.finish_command(state).command.type) == "advance",
+		"补给共享 · 全部处理完可结束补给阶段")
+	# 四、账本打开/关闭与同步不丢当前待办与选损草稿。
+	var pending_state: Dictionary = SupplyUI.create(base)
+	SupplyUI.select_entry(pending_state, "A1")
+	SupplyUI.toggle_unit(pending_state, "n1")
+	var open_ledger: Dictionary = SupplyUI.open_ledger(pending_state)
+	expect.call(bool(open_ledger.ok) and bool(SupplyUI.ledger_summary(pending_state).open)
+		and bool(SupplyUI.ledger_summary(pending_state).readOnly),
+		"补给共享 · 打开只读账本")
+	var ledger_while := SupplyUI.summary(pending_state)
+	expect.call(ledger_while.mode == "dispose" and ledger_while.selectedHex == "A1"
+		and ledger_while.selectedUnitIds == ["n1"], "补给共享 · 账本打开时保留当前处置与勾选")
+	var close_ledger: Dictionary = SupplyUI.close_ledger(pending_state)
+	expect.call(bool(close_ledger.ok) and str(close_ledger.mode) == "dispose"
+		and str(close_ledger.selectedHex) == "A1" and int(close_ledger.pendingCount) == 2,
+		"补给共享 · 关闭账本回到原待办且待办数不变")
+	SupplyUI.sync(pending_state, base)
+	expect.call(SupplyUI.mode_of(pending_state) == "dispose"
+		and SupplyUI.selected_hex(pending_state) == "A1"
+		and SupplyUI.selected_units(pending_state) == ["n1"],
+		"补给共享 · 重绘同步不丢当前处置与勾选")
+	var draft_state: Dictionary = SupplyUI.create(_supply_attrition_projection(base))
+	SupplyUI.add_loss(draft_state, "n3")
+	SupplyUI.open_ledger(draft_state)
+	SupplyUI.close_ledger(draft_state)
+	SupplyUI.sync(draft_state, _supply_attrition_projection(base))
+	compare.call(SupplyUI.attrition_summary(draft_state).rows[0].alloc, 1,
+		"补给共享 · 打开关闭账本与同步保留选损草稿")
+	# 五、恢复步骤与损耗完成后的命令形状。
+	var rec_proj := base.duplicate(true)
+	rec_proj.recoveryDone = false
+	rec_proj.recoveryDuties = [{"unitId": "n1", "name": "北一", "hex": "A1", "level": "low",
+		"fullCost": 2, "lowCost": 2, "multiStep": false, "canDraw": true, "currentRe": 1.0}]
+	var rec_state: Dictionary = SupplyUI.create(rec_proj)
+	expect.call(bool(SupplyUI.recovery_pending(rec_state))
+		and str(SupplyUI.summary(rec_state).step) == "recovery"
+		and bool(SupplyUI.recovery_command(rec_state).ok)
+		and str(SupplyUI.recovery_command(rec_state).command.type) == "supply-recover",
+		"补给共享 · 恢复未结算时优先停恢复步骤")
+	var rec_after := base.duplicate(true)
+	SupplyUI.sync(rec_state, rec_after)
+	expect.call(not bool(SupplyUI.recovery_pending(rec_state))
+		and str(SupplyUI.summary(rec_state).step) == "check",
+		"补给共享 · 恢复结算后进入补给检定")
+
+
+static func _supply_list_empty(value: Variant) -> bool:
+	if value is Dictionary:
+		return (value as Dictionary).is_empty()
+	if value is Array:
+		return (value as Array).is_empty()
+	return value == null
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:

@@ -20,6 +20,7 @@ const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
 const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
+const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
@@ -76,14 +77,11 @@ var _defend_lead := ""
 var _combat_loss_key := ""
 var _combat_loss := {"attacker": 0, "defender": 0}
 var _combat_loss_touched := {}
-var _attrition_hex := ""
-var _attrition_alloc := {}
+var _supply_state: Dictionary = {}
 var _retreat_state: Dictionary = {}
 var _retreat_plan_signature := ""
 var _retreat_plan_value: Dictionary = {}
 var _inspect_id := ""
-var _supply_hex := ""
-var _supply_pick: Array = []
 var _dump_blow_hex := ""
 var _consolidate_keep := ""
 var _result_step := 0
@@ -435,11 +433,15 @@ func _handle_cancel() -> void:
 		_close_context()
 	elif _map != null and _map.cancel_box():
 		return
+	elif _supply_cancel_step():
+		return
 	elif _can_select_counters():
 		_clear_selection()
 	elif not _briefing:
 		if _action != "" and _action not in INSPECT_ACTIONS:
 			_dismiss()
+		elif _action == "supplyledger":
+			_close_supply_ledger()
 		elif _action in INSPECT_ACTIONS:
 			_show("")
 		elif _setup_unit != "":
@@ -512,6 +514,7 @@ func _host_reject(payload: Dictionary) -> void:
 func _command(action: String) -> void:
 	match action:
 		"advance": _next_phase()
+		"supplyledger": _open_supply_ledger()
 		"minus": _map.zoom_by(0.86, _map.size / 2.0)
 		"plus": _map.zoom_by(1.16, _map.size / 2.0)
 		"fit": _map.fit()
@@ -624,6 +627,8 @@ func _pick_hex(hex: String) -> void:
 		return
 	if _game.is_setup_open():
 		_pick_setup_hex(hex)
+		return
+	if _supply_map_click(hex):
 		return
 	if _action == "air-refit" and not _refit_state.is_empty():
 		var pay_click: Dictionary = PaymentUI.click_hex(_refit_state, hex)
@@ -1638,14 +1643,18 @@ func _show(action: String) -> void:
 	if action != "frontal-reserve":
 		_frontal_hex = ""
 		_frontal_choice = ""
+	if action not in ["supply", "supply-pay", "supplyledger"]:
+		_supply_state = {}
 	_action = action
-	_supply_pick = []
 	_notice = ""
 	_hud.close_menu()
 	_render()
 
 
 func _dismiss() -> void:
+	if _action == "supplyledger":
+		_close_supply_ledger()
+		return
 	if _action in INSPECT_ACTIONS:
 		_show("")
 		return
@@ -1653,7 +1662,6 @@ func _dismiss() -> void:
 		return
 	_target = ""
 	_payment_selected = ""
-	_supply_pick = []
 	_refit_hex = ""
 	_refit_ids = []
 	_refit_source = ""
@@ -1740,7 +1748,8 @@ func _show_rolls(rolls: Dictionary) -> void:
 	timer.one_shot = true
 	panel.add_child(timer)
 	timer.timeout.connect(_clear_rolls)
-	timer.start(8.0)
+	if panel.is_inside_tree():
+		timer.start(8.0)
 
 
 func _submit(command: Dictionary, panel: String) -> void:
@@ -1756,8 +1765,6 @@ func _apply(result: Dictionary, action: String) -> void:
 			_selected_hex = _game.state.units[_unit_id].hex
 		_target = ""
 		_payment_selected = ""
-		if action != "supply-pay":
-			_supply_pick = []
 		_action = action
 		if action != "move":
 			_move_group = []
@@ -1825,6 +1832,11 @@ func _render() -> void:
 			mode = "supply"
 		if not pending.is_empty() or _briefing or _game.state.outcome != "":
 			mode = "supply" if pending.get("kind") == "attrition" else "sheet"
+	if _game.state.phase != Phase.SUPPLY:
+		_supply_state = {}
+	elif mode == "supply" or _action in ["supply", "supply-pay", "supplyledger"] \
+			or pending.get("kind") == "attrition":
+		_supply_sync(true)
 	var show := mode != "" or setup_open
 	_fog = _game.fog_projection(_game.actor())
 	_sync_rail_projection()
@@ -1868,6 +1880,18 @@ func _render() -> void:
 		var refit_selected_hex := PaymentUI.selected_hex(_refit_state)
 		if refit_selected_hex != "":
 			_map.selected = refit_selected_hex
+	if _game.state.phase == Phase.SUPPLY and not _supply_state.is_empty():
+		if _action != "supplyledger":
+			var supply_marks: Dictionary = SupplyUI.map_marks(_supply_state)
+			if bool(supply_marks.get("active", false)):
+				for raw_hex: Variant in (supply_marks.get("candidates", []) as Array):
+					_map.reach[str(raw_hex)] = true
+				var supply_mark_map: Dictionary = supply_marks.get("marks", {})
+				for raw_hex: Variant in supply_mark_map:
+					_map.payment_hexes[str(raw_hex)] = bool(supply_mark_map[raw_hex])
+		var supply_focus := SupplyUI.selected_hex(_supply_state)
+		if supply_focus != "":
+			_map.selected = supply_focus
 	_map.sources = _game.board.active_source_hexes(_game.state, _game.actor()) if _game.state.phase == Phase.SUPPLY else []
 	if _action == "barrage" and _barrage_preview.is_empty() and not _barrage_units.is_empty():
 		for candidate: String in _barrage_target_hexes():
@@ -1926,7 +1950,7 @@ func _render() -> void:
 	elif pending.has("advance"):
 		_advance_drawer(pending)
 	elif pending.get("kind") == "attrition":
-		_attrition_drawer(pending)
+		_supply_drawer()
 	elif pending.get("kind") == "retreat":
 		_retreat_drawer(pending)
 	elif pending.get("kind") == "barrage-losses":
@@ -1970,6 +1994,11 @@ func _render() -> void:
 			show and mode not in ["unit", "move", "view-settings"] and (not pending.is_empty() or _payment_selected != "")):
 		var focus: String = pending.get("hex", _map.selected)
 		_map.reveal(focus, _hud.drawer.position.x)
+	if _game.state.phase == Phase.SUPPLY and not _supply_state.is_empty() \
+			and _action in ["supply", "supply-pay"]:
+		var supply_focus := SupplyUI.selected_hex(_supply_state)
+		if supply_focus != "":
+			_map.reveal(supply_focus, _hud.drawer.position.x)
 	if _session != null:
 		_session.autosave_if_boundary()
 	_map.queue_redraw()
@@ -2016,8 +2045,14 @@ func _update_status() -> void:
 	var step := "开局" if _briefing else ""
 	if _action == "move":
 		step = "模式与移动"
-	elif _action.begins_with("supply"):
-		step = "补给检查"
+	elif _action.begins_with("supply") or (
+			str(state.pending.get("kind", "")) == "attrition" and not _briefing \
+			and not _supply_state.is_empty()):
+		if not _supply_state.is_empty():
+			var supply_info: Dictionary = SupplyUI.summary(_supply_state)
+			step = str(supply_info.get("stepLabel", "补给检查"))
+		else:
+			step = "补给检查"
 	elif _action == "combat" or not state.pending.is_empty():
 		step = "待确认"
 	elif state.phase == Phase.REINFORCEMENT and not _briefing:
@@ -2545,25 +2580,27 @@ func _reinforcement_status_view() -> void:
 
 
 func _supply_ledger_view() -> void:
-	_heading("补给账本", "12.6")
-	var caches: Dictionary = _game.state.get("supplyCaches", {})
-	_kv("缓存 · 轴心", str(int(caches.get("axis", 0))))
-	_kv("缓存 · 苏军", str(int(caches.get("soviet", 0))))
+	if _supply_state.is_empty():
+		_supply_sync(false)
+	if _supply_state.is_empty():
+		_supply_state = SupplyUI.create(_game.supply_phase_projection())
+	var info: Dictionary = SupplyUI.ledger_summary(_supply_state)
+	_heading(str(info.get("title", "补给账本")), str(info.get("rule", "12.6")))
+	_row("只读账本 · 不改当前待办、不扣费、不掷骰", Style32.MUTED)
+	for raw: Variant in (info.get("cacheLines", []) as Array):
+		if raw is Dictionary:
+			_kv(str((raw as Dictionary).get("label", "")), str((raw as Dictionary).get("value", "")))
+	for raw: Variant in (info.get("dumpLines", []) as Array):
+		if raw is Dictionary:
+			_kv(str((raw as Dictionary).get("label", "")), str((raw as Dictionary).get("value", "")))
 	_rule()
-	for side: String in ["axis", "soviet"]:
-		for dump: Dictionary in _game.state.dumps.values():
-			if dump.side == side and int(dump.tokens) > 0:
-				_kv("%s · %s" % [_side(side), dump.hex], "%d T" % int(dump.tokens))
-	var rows: Array = Supply.groups(_game)
-	if not rows.is_empty():
-		_rule()
-		var unresolved := 0
-		for row: Dictionary in rows:
-			if row.has("unitIds"):
-				unresolved += 1
-		_kv("待处理堆叠", str(unresolved))
-	if _game.state.phase == Phase.SUPPLY and _game.state.pending.is_empty() and _game.state.outcome == "":
-		_add_action("补给阶段", _show.bind("supply"), true)
+	for raw: Variant in (info.get("extraLines", []) as Array):
+		if raw is Dictionary:
+			_kv(str((raw as Dictionary).get("label", "")), str((raw as Dictionary).get("value", "")))
+	if bool(info.get("canOpenPhase", false)):
+		_add_action("返回补给阶段", _close_supply_ledger, true)
+	else:
+		_add_action("关闭", _close_supply_ledger)
 
 
 func _victory_view() -> void:
@@ -5742,177 +5779,482 @@ func _confirm_consolidate(command: Dictionary) -> void:
 		_render()
 
 
+func _supply_sync(auto_advance := true) -> Dictionary:
+	if _game == null:
+		_supply_state = {}
+		return {}
+	if _game.state.phase != Phase.SUPPLY:
+		_supply_state = {}
+		return {}
+	var projection: Dictionary = _game.supply_phase_projection()
+	if _supply_state.is_empty():
+		_supply_state = SupplyUI.create(projection)
+	else:
+		SupplyUI.sync(_supply_state, projection, auto_advance)
+	return _supply_state
+
+
+func _open_supply_ledger() -> void:
+	_close_context()
+	_hud.close_menu()
+	_action = "supplyledger"
+	_notice = ""
+	if _supply_state.is_empty():
+		_supply_sync(false)
+	if _supply_state.is_empty():
+		_supply_state = SupplyUI.create(_game.supply_phase_projection())
+	SupplyUI.open_ledger(_supply_state)
+	_render()
+
+
+func _close_supply_ledger() -> void:
+	if not _supply_state.is_empty():
+		SupplyUI.close_ledger(_supply_state)
+	if _game.state.phase == Phase.SUPPLY and not _briefing and _game.state.outcome == "":
+		_action = "supply"
+		_notice = ""
+		_render()
+	else:
+		_show("")
+
+
+func _supply_map_click(hex: String) -> bool:
+	if _briefing or _game.state.phase != Phase.SUPPLY or _action not in ["supply", "supply-pay", ""]:
+		return false
+	var pending: Dictionary = _game.state.pending
+	if _action == "" and str(pending.get("kind", "")) != "attrition":
+		return false
+	if _supply_state.is_empty():
+		_supply_sync(true)
+	if _supply_state.is_empty():
+		return false
+	var click: Dictionary = SupplyUI.click_hex(_supply_state, hex)
+	if not bool(click.get("consumed", false)):
+		return false
+	_notice = str(click.get("notice", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+	return true
+
+
+func _supply_cancel_step() -> bool:
+	if _action not in ["supply", "supply-pay"] or _supply_state.is_empty():
+		return false
+	if SupplyUI.mode_of(_supply_state) != SupplyUI.MODE_DISPOSE:
+		return false
+	var cancelled: Dictionary = SupplyUI.back(_supply_state)
+	if not bool(cancelled.get("ok", false)):
+		return false
+	_notice = ""
+	SupplyUI.set_feedback(_supply_state, "")
+	_render()
+	return true
+
+
+func _submit_supply(command: Dictionary, kind: String) -> void:
+	var result := _dispatch(command)
+	if result.ok:
+		_supply_after_dispatch(kind)
+		return
+	_notice = str(result.get("errorMessage", "补给操作失败"))
+	_supply_sync(false)
+	if not _supply_state.is_empty():
+		SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_after_dispatch(kind: String) -> void:
+	var history: Array = _game.state.history
+	var detail := str(history[-1]) if not history.is_empty() else ""
+	_supply_sync(true)
+	if _supply_state.is_empty():
+		_notice = detail
+		_render()
+		return
+	var info := SupplyUI.summary(_supply_state)
+	var hint := ""
+	var attrition: Dictionary = info.get("attrition", {})
+	if bool(attrition.get("active", false)):
+		hint = "待分配 %d 步（已选 %d）" % [int(attrition.get("losses", 0)),
+			int(attrition.get("allocated", 0))]
+	elif bool((info.get("advance", {}) as Dictionary).get("canFinish", false)):
+		hint = "全部处理完毕，可结束补给阶段"
+	elif str(info.get("mode", "")) == SupplyUI.MODE_DISPOSE:
+		hint = "下一项 → %s" % str(info.get("selectedHex", ""))
+	if detail == "":
+		match kind:
+			"recover":
+				detail = "部队储备恢复完成"
+			"forage":
+				detail = "已使用补给缓存"
+			"assign":
+				detail = "断补损耗已分配"
+			"roll":
+				detail = "断补处置已结算"
+			"feed", "eat":
+				detail = "图上补给已支付"
+			_:
+				detail = "补给处置已结算"
+	if hint != "":
+		detail = "%s · %s" % [detail, hint]
+	_notice = detail
+	SupplyUI.set_feedback(_supply_state, detail)
+	_render()
+
+
+func _supply_select_entry(hex: String) -> void:
+	if _supply_state.is_empty():
+		_supply_sync(false)
+	var result: Dictionary = SupplyUI.select_entry(_supply_state, hex)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_select_unit(unit_id: String) -> void:
+	if _supply_state.is_empty():
+		_supply_sync(false)
+	var result: Dictionary = SupplyUI.select_unit(_supply_state, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_select_source(source_id: String) -> void:
+	var result: Dictionary = SupplyUI.select_source(_supply_state, source_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_set_disposition(disposition: String) -> void:
+	var result: Dictionary = SupplyUI.set_disposition(_supply_state, disposition)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_toggle_unit(unit_id: String) -> void:
+	var result: Dictionary = SupplyUI.toggle_unit(_supply_state, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_back() -> void:
+	var result: Dictionary = SupplyUI.back(_supply_state)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_recover() -> void:
+	var plan: Dictionary = SupplyUI.recovery_command(_supply_state)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "当前不能结算恢复"))
+		SupplyUI.set_feedback(_supply_state, _notice)
+		_render()
+		return
+	_submit_supply(plan.command, "recover")
+
+
+func _supply_forage(hq_id: String) -> void:
+	var plan: Dictionary = SupplyUI.forage_command(_supply_state, hq_id)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "当前不能使用补给缓存"))
+		SupplyUI.set_feedback(_supply_state, _notice)
+		_render()
+		return
+	_submit_supply(plan.command, "forage")
+
+
+func _supply_confirm() -> void:
+	var plan: Dictionary = SupplyUI.confirm_command(_supply_state)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "当前无法确认补给处置"))
+		SupplyUI.set_feedback(_supply_state, _notice)
+		_render()
+		return
+	var action := str(plan.get("action", "feed"))
+	var kind := "feed"
+	if action == "roll":
+		kind = "roll"
+	elif action == "eat":
+		kind = "eat"
+	elif action == "assign":
+		kind = "assign"
+	_submit_supply(plan.command, kind)
+
+
+func _supply_attrition_add(unit_id: String) -> void:
+	var result: Dictionary = SupplyUI.add_loss(_supply_state, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_attrition_remove(unit_id: String) -> void:
+	var result: Dictionary = SupplyUI.remove_loss(_supply_state, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_attrition_clear() -> void:
+	var result: Dictionary = SupplyUI.clear_attrition(_supply_state)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	SupplyUI.set_feedback(_supply_state, _notice)
+	_render()
+
+
+func _supply_finish() -> void:
+	var plan: Dictionary = SupplyUI.finish_command(_supply_state)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "当前不能结束补给阶段"))
+		SupplyUI.set_feedback(_supply_state, _notice)
+		_render()
+		return
+	_next_phase()
+
+
+func _supply_feedback_row(info: Dictionary) -> void:
+	var message := str(info.get("feedback", ""))
+	if message == "":
+		message = _notice
+	if message != "":
+		_row(message, Style32.ALERT)
+
+
+func _supply_quote_text(disposition: Dictionary) -> String:
+	var selected: Array = disposition.get("selectedUnits", [])
+	var all_units: Array = disposition.get("unitIds", [])
+	var source_id := str(disposition.get("sourceId", ""))
+	if selected.is_empty() or selected.size() >= all_units.size():
+		return "整堆 %d 单位 · %d T" % [all_units.size(), int(disposition.get("cost", 0))]
+	var quote: Dictionary = _game.supply_eat_quote(selected, source_id)
+	if not bool(quote.get("ok", false)):
+		return str(quote.get("message", "—"))
+	return "选中 %d 单位 · %.1f RE · 本批 %d T" % [selected.size(),
+		float(quote.get("equivalents", 0.0)), int(quote.get("costT", 0))]
+
+
 func _supply_drawer() -> void:
-	var rows: Array = Supply.groups(_game)
-	var paying := _action == "supply-pay"
-	if not paying:
-		_row("地图「源」 · 可用补给源 " + ("无" if _map.sources.is_empty() else "、".join(_map.sources)), Style32.MUTED)
-	var duties: Array = Supply.recovery_duties(_game)
-	var recovered: bool = bool(_game.state.get("supplyRecoveryDone", false)) or duties.is_empty()
-	if not recovered and not paying:
-		_heading("补给阶段", "12.10e  ·  1/3")
-		_hud.set_steps(["恢复", "选堆叠", "付补给"], 0)
-		for duty: Dictionary in duties:
-			_row(ActionUI.supply_recovery_label(duty))
-		_hud.note.text = "待恢复 %s 单位" % duties.size()
-		_add_action("结算恢复", func(): _submit(ActionUI.supply_recovery_command(), "supply"), true)
+	_supply_sync(true)
+	if _supply_state.is_empty():
+		_heading("补给阶段", "12.6")
+		_row("当前不在补给阶段", Style32.MUTED)
 		return
-	_heading("补给阶段", "12.6c  ·  %s/3" % (3 if paying else 2))
-	_hud.set_steps(["恢复", "选堆叠", "付补给"], 2 if paying else 1)
-	if paying:
-		for row: Dictionary in rows:
-			if row.hex == _supply_hex and row.has("unitIds"):
-				_k_plain(row)
-				_payment_lines(row.payments, int(row.cost))
-				_hud.note.text = "待处理 %s 堆" % _pending_supply_count(rows)
-				_add_action("返回", _show.bind("supply"))
-				if _supply_pick.is_empty():
-					var confirm := _add_action("支付完成", func(): _submit({"type": "supply-choose",
-						"hex": _supply_hex, "source": _payment_selected}, "supply"), true)
-					confirm.disabled = _payment_selected == ""
-				else:
-					_kv("供养选中", "%d 单位 · %.1f RE" % [_supply_pick.size(), _supply_pick_re()])
-					var eat := _add_action("供养选中", func(): _submit({"type": "supply-eat",
-						"unitIds": _supply_pick.duplicate(), "source": _payment_selected}, "supply"), true)
-					eat.disabled = _payment_selected == ""
-				return
-		_kv("状态", "已处理")
-		_add_action("返回", _show.bind("supply"))
-		return
-	var unresolved := 0
-	for choice: Dictionary in Supply.forage_options(_game):
-		_add_action("用缓存 · %s · %s 单位" % [choice.name, choice.unitIds.size()], _forage.bind(choice.hqId))
-	for row: Dictionary in rows:
-		var traced: bool = not row.trace.is_empty() or row.decision in ["fed", "forage"]
-		_map.coverage[row.hex] = traced
-		if not row.has("unitIds"):
-			_kv(row.hex, "可追溯" if traced else "损耗已结算")
-			continue
-		unresolved += 1
+	var info: Dictionary = SupplyUI.summary(_supply_state)
+	_hud.set_steps(info.get("steps", SupplyUI.STEP_LABELS), int(info.get("stepIndex", 0)))
+	var step := str(info.get("step", ""))
+	if step == "recovery" or bool((info.get("recovery", {}) as Dictionary).get("pending", false)):
+		_supply_recovery_drawer(info)
+	elif bool((info.get("attrition", {}) as Dictionary).get("active", false)):
+		_supply_attrition_drawer(info)
+	elif str(info.get("mode", "")) == SupplyUI.MODE_DISPOSE:
+		_supply_dispose_drawer(info)
+	else:
+		_supply_overview_drawer(info)
+
+
+func _supply_recovery_drawer(info: Dictionary) -> void:
+	_heading("补给阶段", "12.10e · 恢复部队储备")
+	var recovery: Dictionary = info.get("recovery", {})
+	var duties: Array = recovery.get("duties", [])
+	_hud.note.text = "待恢复 %d 单位" % duties.size()
+	for raw: Variant in duties:
+		if raw is Dictionary:
+			_row(ActionUI.supply_recovery_label(raw))
+	_rule()
+	_row("恢复优先于吃图上补给（12.10e-A）；不足全额时耗尽现有 T 并如实记浪费。", Style32.MUTED)
+	_supply_feedback_row(info)
+	var button := _add_action("结算恢复", _supply_recover, true)
+	button.disabled = not bool(recovery.get("canRecover", false))
+
+
+func _supply_overview_drawer(info: Dictionary) -> void:
+	_heading("补给阶段", "12.6 · 补给检定")
+	_hud.note.text = "待处置 %d 堆" % int(info.get("pendingCount", 0))
+	var counts: Dictionary = info.get("counts", {})
+	_row("判定：有补给 %d · 可支付 %d · 需损耗 %d" % [int(counts.get("inSupply", 0)),
+		int(counts.get("payable", 0)), int(counts.get("attrition", 0))], Style32.TITLE)
+	var rows: Array = info.get("rows", [])
+	var pending_rows: Array = []
+	for raw: Variant in rows:
+		if raw is Dictionary and bool((raw as Dictionary).get("pending", false)):
+			pending_rows.append(raw)
+	if bool((info.get("forage", {}) as Dictionary).get("visible", false)):
 		_rule()
-		_kv(row.hex + "  ·  断补", "%s 单位" % row.unitIds.size())
+		_row("补给缓存（21.10）", Style32.TITLE)
+		for raw: Variant in (info.get("forage", {}) as Dictionary).get("options", []):
+			if not raw is Dictionary:
+				continue
+			var option: Dictionary = raw
+			var chip := Style32.button("用缓存 · %s · %d 单位" % [str(option.get("name", "")),
+				(option.get("unitIds", []) as Array).size()], _supply_forage.bind(str(option.get("id", ""))))
+			_hud.content.add_child(chip)
+	if not pending_rows.is_empty():
+		_rule()
+		_row("待处置项（点选定位地图并处置）", Style32.TITLE)
+		for raw: Variant in pending_rows:
+			var row: Dictionary = raw
+			var text := "%s · %s" % [str(row.get("hex", "")), str(row.get("text", ""))]
+			var button := Style32.button(text, _supply_select_entry.bind(str(row.get("hex", ""))),
+				bool(row.get("selected", false)))
+			button.custom_minimum_size.y = 24
+			_hud.content.add_child(button)
+			var grid := _grid()
+			for raw_unit: Variant in (row.get("units", []) if row.get("units", []) is Array else []):
+				if not raw_unit is Dictionary:
+					continue
+				var unit_id := str((raw_unit as Dictionary).get("id", ""))
+				var unit: Dictionary = _game.state.units.get(unit_id, {})
+				if not unit.is_empty():
+					_tile(grid, unit, bool(row.get("selected", false)),
+						_supply_select_unit.bind(unit_id))
+	else:
+		_rule()
+		_row("全部断补已处理，可结束补给阶段", Style32.MUTED)
+	var assessments: Array = info.get("assessments", [])
+	if not assessments.is_empty():
+		_rule()
+		_row("逐单位判定（点选定位地图）", Style32.TITLE)
+		for raw: Variant in assessments:
+			if not raw is Dictionary:
+				continue
+			var assess: Dictionary = raw
+			var label := "%s · %s · %s" % [str(assess.get("name", "")), str(assess.get("hex", "")),
+				str(assess.get("flowLabel", ""))]
+			if str(assess.get("detail", "")) != "":
+				label += " · " + str(assess.get("detail", ""))
+			var button := Style32.button(label, _supply_select_unit.bind(str(assess.get("unitId", ""))),
+				bool(assess.get("selectedUnit", false)) or bool(assess.get("selected", false)))
+			button.custom_minimum_size.y = 22
+			button.tooltip_text = label
+			_hud.content.add_child(button)
+	_supply_feedback_row(info)
+	var advance: Dictionary = info.get("advance", {})
+	var finish := _add_action("结束补给阶段", _supply_finish, true)
+	finish.disabled = not bool(advance.get("canFinish", false))
+	finish.tooltip_text = str(advance.get("message", ""))
+	if not bool(advance.get("canFinish", false)) and str(advance.get("message", "")) != "":
+		_row(str(advance.get("message", "")), Style32.MUTED)
+
+
+func _supply_dispose_drawer(info: Dictionary) -> void:
+	var disposition: Dictionary = info.get("disposition", {})
+	_heading("补给阶段", "12.6c · 断补处置")
+	_hud.note.text = "待处理 %d 堆" % int(info.get("pendingCount", 0))
+	_kv("堆叠", str(disposition.get("hex", "")))
+	_kv("判定", "可支付" if bool(disposition.get("payable", false)) else "需损耗")
+	_kv("单位", "%d 单位 · %.1f RE" % [(disposition.get("unitRows", []) as Array).size(),
+		float(disposition.get("equivalents", 0.0))])
+	var options: Array = []
+	if bool(disposition.get("canFeed", false)):
+		options.append({"id": "feed", "label": "吃图上补给（%d T）" % int(disposition.get("cost", 0))})
+	options.append({"id": "accept", "label": "接受断补（掷损耗）"})
+	_ui.chips(_hud.content, options, _supply_set_disposition, str(disposition.get("disposition", "")))
+	if str(disposition.get("disposition", "")) == "feed" and bool(disposition.get("payable", false)):
+		_rule()
+		_row("付款来源（地图高亮格或清单，改选不扣费）", Style32.TITLE)
+		var source_chips: Array = []
+		for raw: Variant in (disposition.get("sources", []) as Array):
+			if raw is Dictionary:
+				source_chips.append({"id": str((raw as Dictionary).get("id", "")),
+					"label": str((raw as Dictionary).get("label", ""))})
+		if source_chips.is_empty():
+			_row("无可支付的补给来源", Style32.ALERT)
+		else:
+			_ui.chips(_hud.content, source_chips, _supply_select_source,
+				str(disposition.get("sourceId", "")))
+		var source: Dictionary = disposition.get("source", {})
+		if not source.is_empty():
+			var cost := int(source.get("cost", 0))
+			var tokens := int(source.get("tokens", 0))
+			_kv("需付", "%d T" % cost)
+			_kv("付后", "%d T → %d T" % [tokens, tokens - cost])
+		_rule()
+		_row("供养单位（点选子集逐单位吃地图；不选 / 全选 = 整堆）", Style32.MUTED)
 		var grid := _grid()
-		for id: String in row.unitIds:
-			_tile(grid, _game.state.units[id], false, _select_supply.bind(row.hex))
-		var buttons := HBoxContainer.new()
-		_hud.content.add_child(buttons)
-		var feed := Style32.button("付补给", _select_supply.bind(row.hex), not row.payments.is_empty())
-		feed.disabled = row.payments.is_empty()
-		buttons.add_child(feed)
-		buttons.add_child(Style32.button("掷损耗", _roll_supply.bind(row.hex)))
-	_hud.note.text = "待处理 %s 堆" % unresolved
-	if unresolved == 0:
-		_add_action("结束补给阶段", _next_phase, true)
+		var selected_units: Array = disposition.get("selectedUnits", [])
+		for raw: Variant in (disposition.get("unitRows", []) as Array):
+			if not raw is Dictionary:
+				continue
+			var unit_id := str((raw as Dictionary).get("id", ""))
+			var unit: Dictionary = _game.state.units.get(unit_id, {})
+			if not unit.is_empty():
+				_tile(grid, unit, selected_units.has(unit_id), _supply_toggle_unit.bind(unit_id))
+		_kv("本批", _supply_quote_text(disposition))
+	else:
+		_row("接受断补（12.6d）：确认后按 12.8 掷损耗；若有须分配步数将停在损耗步骤。", Style32.MUTED)
+		_row("选择来源和实际支付在同一次确认提交；改选 / 取消不扣费。", Style32.MUTED)
+	_supply_feedback_row(info)
+	_add_action("返回", _supply_back)
+	var confirm := _add_action(str(disposition.get("confirmLabel", "确认")), _supply_confirm, true)
+	confirm.disabled = not bool(disposition.get("canConfirm", false))
+	confirm.tooltip_text = str(disposition.get("message", ""))
 
 
-## 付款抽屉的堆叠区：算子塔可点选/取消，选中子集后改走逐单位吃地图（12.6c）。
-func _k_plain(row: Dictionary) -> void:
-	_kv("堆叠", "%s  ·  %s 单位" % [row.hex, row.unitIds.size()])
+func _supply_attrition_drawer(info: Dictionary) -> void:
+	var attrition: Dictionary = info.get("attrition", {})
+	_heading("补给阶段", "12.8b · 断补损耗")
+	_hud.note.text = "待分配 %d 步" % int(attrition.get("losses", 0))
+	_kv("堆叠", str(attrition.get("hex", "")))
+	_kv("骰点", str(attrition.get("diceText", "")))
+	_kv("须分配", "%d 步" % int(attrition.get("losses", 0)))
+	_kv("已分配", "%d / %d" % [int(attrition.get("allocated", 0)), int(attrition.get("losses", 0))])
+	_rule()
 	var grid := _grid()
-	for id: String in row.unitIds:
-		_tile(grid, _game.state.units[id], _supply_pick.has(id), _toggle_supply_pick.bind(id))
-	var eq := 0.0
-	for id: String in _supply_pick:
-		eq += _unit_re(_game.state.units.get(id, {}))
-	if not _supply_pick.is_empty():
-		_kv("选中", "%d 单位 · %.1f RE" % [_supply_pick.size(), eq])
-		var fed_map: Dictionary = _game.state.get("supplyFedReBySource", {})
-		var cost := Supply.feeding_cost(float(fed_map.get(_payment_selected, 0.0)), eq)
-		if int(cost) != int(row.cost):
-			_kv("本批需付", "%d T（整堆 %d T）" % [cost, int(row.cost)])
+	var rows: Array = attrition.get("rows", [])
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var unit_id := str(row.get("id", ""))
+		var unit: Dictionary = _game.state.units.get(unit_id, {})
+		if not unit.is_empty():
+			_tile(grid, unit, int(row.get("alloc", 0)) > 0, _supply_attrition_add.bind(unit_id))
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var unit_id := str(row.get("id", ""))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 6)
+		_hud.content.add_child(line)
+		var label := Style32.label("%s · %d/%d 步 · 已选 %d" % [str(row.get("name", unit_id)),
+			int(row.get("alloc", 0)), int(row.get("steps", 0)), int(row.get("alloc", 0))],
+			Style32.TEXT if int(row.get("alloc", 0)) > 0 else Style32.DIM, Style32.BODY_SIZE)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(label)
+		var minus := Style32.button("−1", _supply_attrition_remove.bind(unit_id))
+		minus.disabled = int(row.get("alloc", 0)) <= 0
+		line.add_child(minus)
+		var plus := Style32.button("+1", _supply_attrition_add.bind(unit_id))
+		plus.disabled = int(row.get("alloc", 0)) >= int(row.get("steps", 0))
+		line.add_child(plus)
+	if int(attrition.get("allocated", 0)) > 0:
+		_add_action("清空", _supply_attrition_clear)
+	_supply_feedback_row(info)
+	if not bool(attrition.get("canConfirm", false)) and str(attrition.get("message", "")) != "":
+		_row(str(attrition.get("message", "")), Style32.MUTED)
+	var confirm := _add_action("确认损耗", _supply_confirm, true)
+	confirm.disabled = not bool(attrition.get("canConfirm", false))
+	confirm.tooltip_text = str(attrition.get("message", ""))
 
 
+## 供独立预览/测试沿用：按当前单位投影折算 RE（不做规则落盘）。
 func _supply_pick_re() -> float:
-	var eq := 0.0
-	for id: Variant in _supply_pick:
-		eq += _unit_re(_game.state.units.get(str(id), {}))
-	return eq
+	var total := 0.0
+	for raw_id: Variant in SupplyUI.selected_units(_supply_state):
+		total += _unit_re(_game.state.units.get(str(raw_id), {}))
+	return total
 
 
 func _unit_re(unit: Dictionary) -> float:
 	if unit.is_empty():
 		return 0.0
 	return maxf(0.0, float(unit.get("printedRe", 0.0)) - float(unit.get("stepsLost", 0)))
-
-
-func _toggle_supply_pick(id: String) -> void:
-	if _supply_pick.has(id):
-		_supply_pick.erase(id)
-	else:
-		_supply_pick.append(id)
-	_render()
-
-
-func _forage(id: String) -> void:
-	_submit({"type": "supply-forage", "unitId": id}, "supply")
-
-
-func _pending_supply_count(rows: Array) -> int:
-	return rows.filter(func(row: Dictionary): return row.has("unitIds")).size()
-
-
-func _select_supply(hex: String) -> void:
-	_supply_hex = hex
-	_payment_selected = ""
-	_supply_pick = []
-	_show("supply-pay")
-
-
-func _roll_supply(hex: String) -> void:
-	_submit({"type": "supply-choose", "hex": hex}, "supply")
-
-
-func _attrition_drawer(pending: Dictionary) -> void:
-	var key := "%s:%s:%s" % [pending.hex, pending.dice, pending.losses]
-	if _attrition_hex != key:
-		_attrition_hex = key
-		_attrition_alloc = {}
-	_heading("补给阶段", "12.8 · 断补损耗")
-	_kv("堆叠", pending.hex)
-	_kv("骰点", str(pending.dice))
-	_kv("须分配", "%d 步" % pending.losses)
-	var used := 0
-	for id: String in _attrition_alloc:
-		used += int(_attrition_alloc[id])
-	_kv("已分配", "%d / %d" % [used, pending.losses])
-	_rule()
-	var grid := _grid()
-	for id: String in pending.units:
-		if _game.state.units.has(id):
-			_tile(grid, _game.state.units[id], int(_attrition_alloc.get(id, 0)) > 0,
-				_add_attrition_loss.bind(id))
-	var parts: Array = []
-	for id: String in pending.units:
-		var amount := int(_attrition_alloc.get(id, 0))
-		if amount > 0 and _game.state.units.has(id):
-			parts.append("%s −%d" % [str(_game.state.units[id].name), amount])
-	if not parts.is_empty():
-		_row(" · ".join(parts), Style32.DIM)
-	if used > 0:
-		_add_action("清空", _clear_attrition)
-	var confirm := _add_action("确认损耗", func():
-		_submit({"type": "supply-assign-losses", "losses": _attrition_alloc.duplicate()}, "supply"), true)
-	confirm.disabled = used != int(pending.losses)
-
-
-func _add_attrition_loss(id: String) -> void:
-	var pending: Dictionary = _game.state.pending
-	var unit: Dictionary = _game.state.units.get(id, {})
-	if unit.is_empty():
-		return
-	var used := 0
-	for key: String in _attrition_alloc:
-		used += int(_attrition_alloc[key])
-	var total := int(pending.get("losses", 0))
-	if used >= total or int(_attrition_alloc.get(id, 0)) >= int(unit.get("steps", 0)):
-		return
-	_attrition_alloc[id] = int(_attrition_alloc.get(id, 0)) + 1
-	_render()
-
-
-func _clear_attrition() -> void:
-	_attrition_alloc = {}
-	_render()
 
 
 func _combat_drawer() -> void:
@@ -7169,14 +7511,11 @@ func _reset_after_load() -> void:
 	_combat_loss_key = ""
 	_combat_loss = {"attacker": 0, "defender": 0}
 	_combat_loss_touched = {}
-	_attrition_hex = ""
-	_attrition_alloc = {}
+	_supply_state = {}
 	_retreat_state = {}
 	_retreat_plan_signature = ""
 	_retreat_plan_value = {}
 	_inspect_id = ""
-	_supply_hex = ""
-	_supply_pick = []
 	_dump_blow_hex = ""
 	_consolidate_keep = ""
 	_result_step = 0

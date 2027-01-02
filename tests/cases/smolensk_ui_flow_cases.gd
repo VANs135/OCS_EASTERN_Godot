@@ -20,6 +20,8 @@ const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
+const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
+const SupplyRuntime := preload("res://works/smolensk/runtime/supply.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -54,6 +56,7 @@ static func run(ctx: Dictionary) -> void:
 	_air_transfer_capacity(expect, compare)
 	_rail_status_help_flow(expect, compare)
 	_fog_projection_flow(expect, compare)
+	_supply_phase_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -2739,6 +2742,276 @@ static func _fog_projection_flow(expect: Callable, compare: Callable) -> void:
 	table.free()
 
 
+static func _supply_fixture(with_recovery := true, with_extra_far := true) -> RefCounted:
+	var loaded := Match.start(2)
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.SUPPLY
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.airBases.clear()
+	game.state["supplyCaches"] = {"axis": 2, "soviet": 2}
+	game.state["supplyDecisions"] = {}
+	game.state["forageUnits"] = {}
+	game.state["foragedHqs"] = {}
+	game.state["supplyFedUnits"] = {}
+	game.state["supplyFedReBySource"] = {}
+	game.state["supplyRecovery"] = {}
+	game.state["supplyRecoveryDone"] = not with_recovery
+	var definition_id := "ax-motorized-ge-900-mot-inf-bde"
+	game.state.dumps["axis:hex:05.27"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 8}
+	game.state.dumps["axis:hex:05.28"] = {"side": "axis", "location": "hex", "hex": "05.28", "tokens": 3}
+	game.state.dumps["axis:hex:05.27b"] = {"side": "axis", "location": "hex", "hex": "05.27", "tokens": 3}
+	for row: Array in [["u1", "02.27"], ["u2", "02.27"], ["far", "19.28"]]:
+		game.state.units[str(row[0])] = _fog_unit(str(row[0]), "axis", str(row[1]), definition_id)
+		game.state.units[str(row[0])]["printedSteps"] = 1
+		game.state.units[str(row[0])]["steps"] = 1
+		game.state.units[str(row[0])]["printedRe"] = 1.0
+		game.state.units[str(row[0])]["stepsLost"] = 0
+	if with_extra_far:
+		game.state.units["far2"] = _fog_unit("far2", "axis", "30.30", definition_id)
+		game.state.units["far2"]["printedSteps"] = 1
+		game.state.units["far2"]["steps"] = 1
+		game.state.units["far2"]["printedRe"] = 1.0
+		game.state.units["far2"]["stepsLost"] = 0
+	if with_recovery:
+		game.state.units["r1"] = _fog_unit("r1", "axis", "05.27", definition_id)
+		game.state.units["r1"]["printedSteps"] = 1
+		game.state.units["r1"]["steps"] = 1
+		game.state.units["r1"]["printedRe"] = 1.0
+		game.state.units["r1"]["stepsLost"] = 0
+		game.state.units["r1"]["internalStocks"] = "exhausted"
+	game.clear_caches()
+	SupplyRuntime.open(game)
+	return game
+
+
+static func _supply_phase_flow(expect: Callable, compare: Callable) -> void:
+	var game := _supply_fixture(true, true)
+	expect.call(game != null, "补给接入 · 真实补给夹具可用")
+	if game == null:
+		return
+	var table := _built_table(game)
+	table._show("supply")
+	var model: Dictionary = table._supply_state
+	expect.call(not model.is_empty() and SupplyUI.mode_of(model) == "overview"
+			and str(SupplyUI.summary(model).step) == "recovery",
+		"补给接入 · 进入补给阶段先停部队储备恢复")
+	compare.call(str(table._hud.title.text), "补给阶段", "补给接入 · 补给窗标题")
+	# ① 恢复：点击结算扣一次补给站，重绘不重复扣。
+	var rev0: int = table._session.revision()
+	var draws0 := int(game.state.rng.drawCount)
+	table._supply_recover()
+	expect.call(table._session.revision() == rev0 + 1
+			and int(game.state.dumps["axis:hex:05.27"].tokens) == 4
+			and not game.state.units["r1"].has("internalStocks")
+			and bool(game.state.get("supplyRecoveryDone", false))
+			and str(SupplyUI.summary(model).step) == "check"
+			and str(table._notice).contains("储备恢复"),
+		"补给接入 · 恢复结算扣 4T 并进入补给检定")
+	table._render()
+	table._render()
+	expect.call(table._session.revision() == rev0 + 1
+			and int(game.state.dumps["axis:hex:05.27"].tokens) == 4
+			and int(game.state.rng.drawCount) == draws0,
+		"补给接入 · 重绘不重复扣恢复费不掷骰")
+	var summary: Dictionary = SupplyUI.summary(model)
+	expect.call(int(summary.counts.inSupply) == 1 and int(summary.counts.payable) == 2
+			and int(summary.counts.attrition) == 2,
+		"补给接入 · 逐单位区分有补给/可支付/需损耗")
+	# ② 从待处置项定位地图，处置态同格多源不默认取第一条，改选 / 取消不扣费。
+	table._supply_select_unit("r1")
+	expect.call(SupplyUI.mode_of(model) == "overview" and SupplyUI.selected_hex(model) == "05.27"
+			and SupplyUI.selected_unit(model) == "r1" and table._map.selected == "05.27",
+		"补给接入 · 点有补给单位/判定行定位地图而不进处置")
+	table._supply_select_entry("02.27")
+	expect.call(SupplyUI.mode_of(model) == "dispose" and SupplyUI.selected_hex(model) == "02.27"
+			and table._map.selected == "02.27"
+			and table._session.revision() == rev0 + 1,
+		"补给接入 · 点待处置项高亮并定位地图，定位不消耗修订")
+	table._handle_cancel()
+	table._pick_hex("02.27")
+	expect.call(SupplyUI.mode_of(model) == "dispose" and SupplyUI.selected_hex(model) == "02.27"
+			and SupplyUI.selected_source(model) == "axis:hex:05.27"
+			and table._map.selected == "02.27",
+		"补给接入 · 点待处置堆叠定位地图并进入处置")
+	var marks: Dictionary = SupplyUI.map_marks(model)
+	expect.call(marks.candidates.has("05.27") and marks.candidates.has("05.28")
+			and bool(marks.marks.get("05.27", false)),
+		"补给接入 · 地图高亮全部候选来源格并标出选中格")
+	var rev1: int = table._session.revision()
+	table._pick_hex("05.27")
+	expect.call(str(table._notice).contains("2 个来源")
+			and SupplyUI.selected_source(model) == "axis:hex:05.27"
+			and table._session.revision() == rev1
+			and int(game.state.dumps["axis:hex:05.27"].tokens) == 4,
+		"补给接入 · 同格两座补给站须显式选清单且不扣费")
+	table._pick_hex("05.28")
+	expect.call(SupplyUI.selected_source(model) == "axis:hex:05.28"
+			and table._session.revision() == rev1
+			and int(game.state.dumps["axis:hex:05.28"].tokens) == 3
+			and int(game.state.dumps["axis:hex:05.27"].tokens) == 4,
+		"补给接入 · 地图改选另一座来源不扣费不推进修订")
+	table._supply_toggle_unit("u1")
+	compare.call(SupplyUI.selected_units(model), ["u1"], "补给接入 · 可勾选供养子集")
+	table._handle_cancel()
+	expect.call(SupplyUI.mode_of(model) == "overview" and SupplyUI.selected_hex(model) == ""
+			and SupplyUI.selected_units(model).is_empty()
+			and table._session.revision() == rev1
+			and int(game.state.dumps["axis:hex:05.28"].tokens) == 3,
+		"补给接入 · 取消处置返回总览且不扣费不撤销待办")
+	# ③ 付款：来源选择与实际支付同一确认，只扣一次并移到下一项。
+	table._pick_hex("02.27")
+	table._pick_hex("05.28")
+	var rev2: int = table._session.revision()
+	table._supply_confirm()
+	expect.call(table._session.revision() == rev2 + 1
+			and int(game.state.dumps["axis:hex:05.28"].tokens) == 2
+			and int(game.state.dumps["axis:hex:05.27"].tokens) == 4
+			and int(game.state.dumps["axis:hex:05.27b"].tokens) == 3
+			and str(game.state.supplyDecisions.get("02.27", "")) == "fed"
+			and SupplyUI.mode_of(model) == "dispose"
+			and SupplyUI.selected_hex(model) == "19.28"
+			and str(table._notice).contains("下一项 → 19.28"),
+		"补给接入 · 确认支付只扣所选来源一次并自动移到下一待处置项")
+	var rev_feed: int = table._session.revision()
+	var draws_feed := int(game.state.rng.drawCount)
+	table._render()
+	table._render()
+	table._render()
+	expect.call(table._session.revision() == rev_feed
+			and int(game.state.rng.drawCount) == draws_feed
+			and int(game.state.dumps["axis:hex:05.28"].tokens) == 2
+			and SupplyUI.selected_hex(model) == "19.28",
+		"补给接入 · 付款后重绘不重复扣费不丢下一项")
+	# ④ 账本只读；打开与关闭不丢当前待办。
+	table._command("supplyledger")
+	expect.call(table._action == "supplyledger" and str(table._hud.title.text) == "补给账本"
+			and SupplyUI.mode_of(model) == "dispose" and SupplyUI.selected_hex(model) == "19.28",
+		"补给接入 · 战况补给账本只读打开且不改当前待办")
+	var ledger_labels: Array = []
+	_ui_labels(table._hud.content, ledger_labels)
+	var ledger_text := "\n".join(PackedStringArray(ledger_labels))
+	expect.call(ledger_text.contains("只读账本") and ledger_text.contains("待处理堆叠")
+			and ledger_text.contains("05.27"),
+		"补给接入 · 补给账本展示只读说明与库存")
+	var ledger_buttons := _ui_button_texts(table._hud.actions)
+	compare.call(ledger_buttons, ["返回补给阶段"], "补给接入 · 账本只提供返回入口无编辑动作")
+	table._handle_cancel()
+	expect.call(table._action == "supply" and SupplyUI.mode_of(model) == "dispose"
+			and SupplyUI.selected_hex(model) == "19.28"
+			and table._session.revision() == rev_feed
+			and int(game.state.dumps["axis:hex:05.28"].tokens) == 2,
+		"补给接入 · 关闭账本回到原待办且不扣费")
+	# ⑤ 需损耗堆叠：接受断补掷骰，停在损耗分配；未分完不能跳阶段，重绘不重掷。
+	table._supply_confirm()
+	var pending: Dictionary = game.state.pending
+	var rev3: int = table._session.revision()
+	var draws3 := int(game.state.rng.drawCount)
+	expect.call(str(pending.get("kind", "")) == "attrition" and str(pending.get("hex", "")) == "19.28"
+			and int(pending.get("losses", 0)) > 0 and rev3 == rev_feed + 1
+			and draws3 > draws_feed and SupplyUI.mode_of(model) == "attrition"
+			and str(SupplyUI.summary(model).step) == "attrition",
+		"补给接入 · 接受断补掷一次损耗骰并进入分配步骤")
+	var pending_dice: Array = (pending.get("dice", []) as Array).duplicate()
+	table._render()
+	table._render()
+	table._render()
+	expect.call(table._session.revision() == rev3 and int(game.state.rng.drawCount) == draws3
+			and game.state.pending.get("dice", []) == pending_dice
+			and str(game.state.pending.get("hex", "")) == "19.28",
+		"补给接入 · 损耗步骤重绘不重掷骰不重复结算")
+	table._next_phase()
+	var blocked_advance: Dictionary = table._session.dispatch({"kind": "command",
+		"revision": table._session.revision(), "action": {"type": "advance"}})
+	expect.call(not blocked_advance.ok
+			and str(blocked_advance.get("errorCode", "")) == "smolensk:phase-pending"
+			and str(game.state.phase) == Phase.SUPPLY
+			and table._session.revision() == rev3,
+		"补给接入 · 损耗未分配完运行时拒绝跳阶段")
+	var incomplete_finish: Dictionary = SupplyUI.finish_command(model)
+	expect.call(not bool(incomplete_finish.ok)
+			and str(incomplete_finish.errorCode) == "supply:blocked",
+		"补给接入 · 共享门禁也拒绝未分完就结束")
+	table._supply_confirm()
+	expect.call(table._session.revision() == rev3 and int(game.state.rng.drawCount) == draws3
+			and str(table._notice).contains("尚未分配完")
+			and not game.state.pending.is_empty(),
+		"补给接入 · 未分完点确认不发命令不扣费不重掷")
+	# 选损草稿：打开关闭账本保持草稿；分满后提交并移到下一项。
+	var unit_id := str((game.state.pending.get("units", []) as Array)[0])
+	var required := int(game.state.pending.get("losses", 0))
+	table._supply_attrition_add(unit_id)
+	expect.call(int((table._supply_state.attrition_alloc as Dictionary).get(unit_id, 0)) == 1
+			and table._session.revision() == rev3 and int(game.state.rng.drawCount) == draws3,
+		"补给接入 · 选损只改本地草稿不推进修订不掷骰")
+	table._command("supplyledger")
+	table._handle_cancel()
+	expect.call(SupplyUI.mode_of(model) == "attrition"
+			and int((table._supply_state.attrition_alloc as Dictionary).get(unit_id, 0)) == 1
+			and game.state.pending.get("dice", []) == pending_dice
+			and int(game.state.rng.drawCount) == draws3,
+		"补给接入 · 账本打开关闭保留待分配骰面与选损草稿")
+	var guard := 0
+	while int(SupplyUI.summary(model).attrition.allocated) < required and guard < 8:
+		var added: Dictionary = SupplyUI.add_loss(model, unit_id)
+		if not bool(added.get("ok", false)):
+			var other_units: Array = game.state.pending.get("units", [])
+			var moved_alloc := false
+			for raw_id: Variant in other_units:
+				if str(raw_id) != unit_id and bool(SupplyUI.add_loss(model, str(raw_id)).get("ok", false)):
+					moved_alloc = true
+					break
+			if not moved_alloc:
+				break
+		guard += 1
+	table._supply_confirm()
+	expect.call(table._session.revision() == rev3 + 1 and game.state.pending.is_empty()
+			and SupplyUI.mode_of(model) == "dispose"
+			and SupplyUI.selected_hex(model) == "30.30"
+			and str(table._notice).contains("下一项 → 30.30"),
+		"补给接入 · 合法分配损耗后落盘并移到下一项")
+	# 第二处断补：继续跑完（可能无需分配），随后结束补给阶段。
+	var rev4: int = table._session.revision()
+	table._supply_confirm()
+	if str(game.state.pending.get("kind", "")) == "attrition":
+		var second_units: Array = game.state.pending.get("units", [])
+		var second_required := int(game.state.pending.get("losses", 0))
+		var second_guard := 0
+		while int(SupplyUI.summary(model).attrition.allocated) < second_required and second_guard < 8:
+			var progressed := false
+			for raw_id: Variant in second_units:
+				if bool(SupplyUI.add_loss(model, str(raw_id)).get("ok", false)):
+					progressed = true
+					break
+			if not progressed:
+				break
+			second_guard += 1
+		table._supply_confirm()
+	expect.call(table._session.revision() > rev4 and game.state.pending.is_empty()
+			and bool(SupplyUI.advance_summary(model).canFinish),
+		"补给接入 · 第二处断补合法完成后可结束补给阶段")
+	var rev_done: int = table._session.revision()
+	table._render()
+	table._render()
+	expect.call(table._session.revision() == rev_done
+			and int(SupplyUI.summary(model).advance.pendingCount) == 0,
+		"补给接入 · 结束后重绘不复用旧草稿")
+	table._supply_finish()
+	expect.call(table._session.revision() == rev_done + 1 and str(game.state.phase) != Phase.SUPPLY,
+		"补给接入 · 合法完成后结束补给阶段并进入下一阶段")
+	table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -2853,3 +3126,32 @@ static func _source_guards(expect: Callable) -> void:
 	expect.call(not payment_shared.contains("res://works/")
 		and not payment_shared.contains("scripts/session"),
 		"接入守卫 · 共享付款模型不引用作品或会话")
+	expect.call(table.contains("SupplyUI.create") and table.contains("SupplyUI.sync")
+		and table.contains("SupplyUI.select_entry") and table.contains("SupplyUI.select_unit")
+		and table.contains("SupplyUI.click_hex") and table.contains("SupplyUI.confirm_command")
+		and table.contains("SupplyUI.add_loss") and table.contains("SupplyUI.remove_loss")
+		and table.contains("SupplyUI.clear_attrition")
+		and table.contains("SupplyUI.ledger_summary") and table.contains("SupplyUI.forage_command")
+		and table.contains("SupplyUI.finish_command"),
+		"接入守卫 · 补给阶段走共享投影/定位/选站/损耗/账本/门禁模型")
+	expect.call(table.contains("_supply_map_click") and table.contains("_supply_select_entry")
+		and table.contains("_supply_select_source") and table.contains("_supply_sync")
+		and table.contains("_close_supply_ledger"),
+		"接入守卫 · 斯摩棱斯克接地图选站、待处置定位与账本返回")
+	expect.call(not table.contains("func _attrition_drawer") and not table.contains("_attrition_alloc")
+		and not table.contains("_supply_pick =") and not table.contains("_supply_hex"),
+		"接入守卫 · 旧补给窗/损耗草稿局部状态已移除")
+	var supply_shared := FileAccess.get_file_as_string(
+		"res://scripts/view/series_ui/series_supply_ui.gd")
+	expect.call(supply_shared.contains("supplyCache") and supply_shared.contains("capabilities")
+		and supply_shared.contains("supply:attrition-incomplete")
+		and supply_shared.contains("readOnly") and supply_shared.contains("open_ledger"),
+		"接入守卫 · 共享补给模型按能力隐藏缓存并含只读账本与损耗门禁")
+	expect.call(not supply_shared.contains("res://works/")
+		and not supply_shared.contains("scripts/session")
+		and not supply_shared.contains("Smolensk"),
+		"接入守卫 · 共享补给模型不引用作品或会话")
+	expect.call(match_src.contains("func supply_phase_projection")
+		and match_src.contains("func supply_eat_quote")
+		and match_src.contains("func _supply_payment_rows"),
+		"接入守卫 · 运行时提供补给阶段只读投影与逐单位报价")
