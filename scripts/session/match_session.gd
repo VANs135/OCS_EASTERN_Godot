@@ -11,7 +11,7 @@ const RollFeedback := preload("res://works/smolensk/runtime/roll_feedback.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-air-batch", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "stop", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -193,7 +193,7 @@ func undo_step() -> Dictionary:
 func _run(action: Dictionary) -> Dictionary:
 	var unit_id := str(action.get("unitId", ""))
 	if not StackMovement.active(_game).is_empty():
-		var allowed := ["move", "finish-move", "stop", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat"]
+		var allowed := ["move", "finish-move", "stop", "overrun-roll"] if _game.state.pending.is_empty() else ["combat-settle", "combat-retreat", "combat-retreat-paths"]
 		if not allowed.has(action.type):
 			return StackMovement.blocked()
 	if action.has("unitIds") and action.type in ["flip", "setup-flip", "fuel"]:
@@ -286,6 +286,9 @@ func _run(action: Dictionary) -> Dictionary:
 		"combat-retreat":
 			if _is_string_list(action.get("path")):
 				return LandCombat.choose_retreat_path(_game, action.path)
+		"combat-retreat-paths":
+			if action.get("paths", {}) is Dictionary:
+				return LandCombat.retreat_paths(_game, action.paths)
 		"combat-advance":
 			if _is_string_list(action.get("units")):
 				return LandCombat.advance_after_combat(_game, action.units)

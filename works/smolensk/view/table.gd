@@ -11,6 +11,7 @@ const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
 const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
+const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -69,8 +70,9 @@ var _combat_loss := {"attacker": 0, "defender": 0}
 var _combat_loss_touched := {}
 var _attrition_hex := ""
 var _attrition_alloc := {}
-var _retreat_unit := ""
-var _retreat_index := 0
+var _retreat_state: Dictionary = {}
+var _retreat_plan_signature := ""
+var _retreat_plan_value: Dictionary = {}
 var _inspect_id := ""
 var _supply_hex := ""
 var _supply_pick: Array = []
@@ -583,6 +585,9 @@ func _pick_hex(hex: String) -> void:
 	var pending: Dictionary = _game.state.pending
 	if pending.has("advance"):
 		_advance_map_click(hex, pending)
+		return
+	if str(pending.get("kind", "")) == "retreat":
+		_retreat_map_click(hex, pending)
 		return
 	if not pending.is_empty():
 		return
@@ -1295,6 +1300,10 @@ func _hover_hex(hex: String) -> void:
 
 ## 悬停只读上次渲染的计划。整堆的 costs 是比例，实际 MP 须分别从 members 取。
 func _preview_route() -> void:
+	if _game != null and str(_game.state.pending.get("kind", "")) == "retreat":
+		_retreat_sync_map(_game.state.pending)
+		_map.queue_redraw()
+		return
 	if _hover_plan.is_empty():
 		return
 	var path: Array = _hover_plan.paths.get(_hover, [])
@@ -1462,6 +1471,10 @@ func _render() -> void:
 	if _action not in ["rebuild", "rebuild-place"]:
 		_rebuild_key = ""
 	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat" and not _retreat_state.is_empty():
+		_retreat_state = {}
+		_retreat_plan_signature = ""
+		_retreat_plan_value = {}
 	if _setup_unit == "":
 		_setup_extra.clear()
 	if not _march.has(_unit_id) or not _moving().is_empty():
@@ -1500,6 +1513,8 @@ func _render() -> void:
 	if pending.has("advance"):
 		var advance_model := _advance_model(pending)
 		_map.selected_ids = AdvanceUI.ring_ids(advance_model, _advance_defenders_present(pending))
+	elif str(pending.get("kind", "")) == "retreat":
+		_map.selected_ids = RetreatUI.focus_ids(_retreat_model(pending))
 	elif setup_open:
 		_map.selected_ids = _setup_ids()
 	else:
@@ -1509,6 +1524,7 @@ func _render() -> void:
 	_map.preview_text = ""
 	_map.preview = []
 	_map.reach = {}
+	_map.retreat_marks = {}
 	_map.attack_markers = _attack_markers()
 	_map.coverage = {}
 	_map.payment_hexes = {}
@@ -4773,6 +4789,9 @@ func _clear_combat_state() -> void:
 	_last_auto_combat = ""
 	_advance_state = {}
 	_advance_closed_key = ""
+	_retreat_state = {}
+	_retreat_plan_signature = ""
+	_retreat_plan_value = {}
 	_combat_step = 0
 	_combat_overrun = false
 	_combat_terrain = ""
@@ -4926,33 +4945,181 @@ func _pick_loss(side: String, amount: int) -> void:
 	_render()
 
 
+func _retreat_pending_signature(pending: Dictionary) -> String:
+	var resolution: Variant = pending.get("resolution", {})
+	var resolution_row: Dictionary = resolution if resolution is Dictionary else {}
+	var queue_ids: Array = []
+	var queue: Variant = resolution_row.get("queue", [])
+	if queue is Array:
+		for raw: Variant in queue:
+			if raw is Dictionary:
+				queue_ids.append(str((raw as Dictionary).get("id", "")))
+	var routes: Array = pending.get("routes", []) if pending.get("routes", []) is Array else []
+	var route_texts: Array = []
+	for raw: Variant in routes:
+		route_texts.append(",".join(raw) if raw is Array else str(raw))
+	return "%s|%s|%s|%s|%s" % [str(pending.get("unitId", "")), str(pending.get("hex", "")),
+		">".join(queue_ids), ">".join(route_texts),
+		str((resolution_row.get("battle", {}) as Dictionary).get("hex", "")) if resolution_row.get("battle", {}) is Dictionary else ""]
+
+
+func _retreat_plan_for(pending: Dictionary) -> Dictionary:
+	var signature := _retreat_pending_signature(pending)
+	if signature != _retreat_plan_signature or _retreat_plan_value.is_empty():
+		var planned: Dictionary = LandCombat.retreat_plan(_game)
+		_retreat_plan_signature = signature
+		_retreat_plan_value = planned.value if bool(planned.get("ok", false)) and planned.value is Dictionary else {}
+	return _retreat_plan_value
+
+
+func _retreat_model(pending: Dictionary) -> Dictionary:
+	if str(pending.get("kind", "")) != "retreat":
+		return {}
+	var plan: Dictionary = _retreat_plan_for(pending)
+	if plan.is_empty():
+		return {}
+	if _retreat_state.is_empty() or RetreatUI.is_closed(_retreat_state) \
+			or str(_retreat_state.get("side", "")) != str(plan.get("side", "")):
+		_retreat_state = RetreatUI.create(plan)
+	elif str(_retreat_state.get("key", "")) != RetreatUI.plan_key(plan):
+		var refreshed: Dictionary = RetreatUI.refresh(_retreat_state, plan)
+		if not (refreshed.get("stale", []) as Array).is_empty():
+			_notice = "所选撤退落点已失效，请重新选择"
+	return _retreat_state
+
+
+## 地图高亮只铺当前单位的候选；悬停候选格预览该落点路径与引擎后果。
+func _retreat_sync_map(pending: Dictionary) -> void:
+	var model := _retreat_model(pending)
+	if model.is_empty():
+		return
+	_map.retreat_marks = RetreatUI.marks(model)
+	_map.selected_ids = RetreatUI.focus_ids(model)
+	var current := RetreatUI.current_id(model)
+	if current != "" and _game.state.units.has(current):
+		_map.selected = str(_game.state.units[current].get("hex", _map.selected))
+	elif str(pending.get("hex", "")) != "":
+		_map.selected = str(pending.get("hex", ""))
+	var hover_dest: Dictionary = {}
+	if _hover != "":
+		hover_dest = RetreatUI.destination_at(model, _hover)
+	if not hover_dest.is_empty():
+		_map.preview = hover_dest.get("path", [])
+		_map.preview_text = RetreatUI.outcome_text(hover_dest.get("outcome", {}))
+	else:
+		_map.preview = RetreatUI.preview_path(model)
+		_map.preview_text = RetreatUI.preview_text(model)
+
+
+func _retreat_map_click(hex: String, pending: Dictionary) -> void:
+	var model := _retreat_model(pending)
+	if model.is_empty():
+		_render()
+		return
+	var result: Dictionary = RetreatUI.click_hex(model, hex, _game.state.units)
+	if not bool(result.get("handled", false)):
+		_notice = ""
+	elif str(result.get("action", "")) == "rejected":
+		_notice = str(result.get("message", "该格不是当前单位的合法撤退落点"))
+	elif str(result.get("action", "")) in ["select", "reselect"]:
+		var name_text := str(_game.state.units.get(str(result.get("unitId", "")), {}).get("name", ""))
+		_notice = "%s 撤退至 %s · %s" % [name_text, hex, str(result.get("label", ""))]
+		if str(result.get("next", "")) == "":
+			_notice += " · 已选齐，可确认撤退"
+	else:
+		_notice = ""
+	_render()
+
+
+func _retreat_pick_unit(id: String) -> void:
+	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat":
+		return
+	var model := _retreat_model(pending)
+	var result: Dictionary = RetreatUI.set_current(model, id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", "无法切换撤退单位"))
+	_render()
+
+
 func _retreat_drawer(pending: Dictionary) -> void:
+	var model := _retreat_model(pending)
 	_heading("撤退", "%s · 8/9" % CombatSteps.nine_rule("options"))
 	_hud.set_steps(ActionUI.combat_steps(), 7)
-	if _retreat_unit != pending.unitId:
-		_retreat_unit = pending.unitId
-		_retreat_index = 0
-	_retreat_index = clampi(_retreat_index, 0, maxi(0, pending.routes.size() - 1))
-	var unit: Dictionary = _game.state.units[pending.unitId]
-	var grid := _grid()
-	_tile(grid, unit, true)
-	_kv("单位", unit.name)
-	_map.preview = pending.routes[_retreat_index]
-	_map.selected = pending.hex
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 3)
-	flow.add_theme_constant_override("v_separation", 3)
-	_hud.content.add_child(flow)
-	for index in pending.routes.size():
-		flow.add_child(Style32.button(" → ".join(pending.routes[index]),
-			_choose_retreat.bind(index), index == _retreat_index))
-	_add_action("确认撤退", func(): _submit({"type": "combat-retreat",
-		"path": pending.routes[_retreat_index]}, ""), true)
+	if model.is_empty():
+		_row("撤退路线无法预演，请检查盘面。", Style32.ALERT)
+		return
+	var info: Dictionary = RetreatUI.summary(model)
+	var side_label := "攻方" if str(info.get("side", "")) == "attacker" else "守方"
+	_kv("撤退方", "%s · 满 %d 格" % [side_label, int(info.get("distance", 0))])
+	var current := RetreatUI.current_id(model)
+	if current != "" and _game.state.units.has(current):
+		var current_unit: Dictionary = _game.state.units[current]
+		_kv("当前", str(current_unit.get("name", current)))
+		var grid := _grid()
+		_tile(grid, current_unit, true)
+	_row("绿＝绕开敌方 ZOC · 橙＝DG/额外损失 · 暗红＝被消灭", Style32.MUTED)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 3)
+	_hud.content.add_child(list)
+	for row: Dictionary in RetreatUI.rows_view(model, _game.state.units):
+		var text := "%s @ %s → %s" % [str(row.get("label", row.get("id", ""))), str(row.get("from", "")),
+			str(row.get("chosenHex", "")) if bool(row.get("selected", false)) else "（未选）"]
+		if bool(row.get("selected", false)):
+			text += " · " + str(row.get("outcomeText", ""))
+		if str(row.get("warning", "")) != "":
+			text += " · " + str(row.get("warning", ""))
+		if bool(row.get("stale", false)):
+			text += " · 落点已失效"
+		var prefix := "▶ " if bool(row.get("current", false)) else ""
+		var line := Style32.button(prefix + text, _retreat_pick_unit.bind(str(row.get("id", ""))),
+			bool(row.get("current", false)))
+		line.disabled = not bool(row.get("canPick", false))
+		line.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		list.add_child(line)
+	_row(str(info.get("hint", "")), Style32.MUTED)
+	_hud.note.text = "已选 %d / 需选 %d 枚 · 无落点 %d 枚" % [int(info.get("selectedCount", 0)),
+		int(info.get("totalCount", 0)), int(info.get("noLandingCount", 0))]
+	var confirm := _add_action("确认撤退", _confirm_retreat, true)
+	confirm.disabled = not bool(info.get("canConfirm", false))
 
 
-func _choose_retreat(index: int) -> void:
-	_retreat_index = index
-	_render()
+func _confirm_retreat() -> void:
+	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat":
+		return
+	var model := _retreat_model(pending)
+	var plan: Dictionary = RetreatUI.confirm_command(model, _game.state.units)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "无法确认撤退"))
+		var stale_ids: Variant = plan.get("staleIds", [])
+		if stale_ids is Array and not (stale_ids as Array).is_empty():
+			RetreatUI.set_current(model, str((stale_ids as Array)[0]))
+		_render()
+		return
+	if RetreatUI.is_closed(model):
+		return
+	var result := _dispatch(plan.command)
+	if not result.ok:
+		_notice = str(result.get("errorMessage", "撤退失败"))
+		_render()
+		return
+	RetreatUI.close(model)
+	_retreat_state = {}
+	_retreat_plan_signature = ""
+	_retreat_plan_value = {}
+	if _map != null:
+		_map.retreat_marks = {}
+		_map.preview = []
+		_map.preview_text = ""
+		_map.selected_ids = []
+		_map.selected = ""
+	_unit_id = ""
+	_inspect_id = ""
+	_target = ""
+	_action = ""
+	_attackers = []
+	_march.clear()
+	_apply(result, "")
 
 
 func _advance_defenders_present(pending: Dictionary) -> bool:

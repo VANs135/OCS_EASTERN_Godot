@@ -103,6 +103,22 @@ static func settle(game: RefCounted, attacking_losses: int, defending_losses: in
 	return _resume_overrun(game)
 
 
+## 9.12 整方撤退预演（只读）：当前待撤方每个单位的起点、合法落点与逐落点后果。
+static func retreat_plan(game: RefCounted) -> Dictionary:
+	return CombatActions.retreat_plan(game._action_context())
+
+
+## 9.12 按方提交撤退：整方先一次校验再落盘；任一未选齐或候选失效整方不生效。
+static func retreat_paths(game: RefCounted, paths: Dictionary) -> Dictionary:
+	var planned := CombatActions.retreat_commit(game._action_context(), paths)
+	if not planned.ok:
+		return planned
+	game._apply_action_patch(planned.value.patch)
+	_destroy_construction_entries(game, planned.value)
+	game._sync_breakdown_window()
+	return _resume_overrun(game)
+
+
 static func choose_retreat_path(game: RefCounted, path: Array) -> Dictionary:
 	var planned := CombatActions.choose_retreat_path(game._action_context(), path)
 	if not planned.ok:

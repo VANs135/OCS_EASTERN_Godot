@@ -8,11 +8,13 @@ const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
+const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
-const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd"]
+const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
+	"series_advance_ui.gd", "series_retreat_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -25,6 +27,7 @@ static func run(ctx: Dictionary) -> void:
 	_setup_flow(expect, compare)
 	_combat_flow(expect, compare)
 	_advance_flow(expect, compare)
+	_retreat_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -447,6 +450,162 @@ static func _advance_flow(expect: Callable, compare: Callable) -> void:
 		AdvanceUI.pending_key({"advance": ["A", "B"], "hex": "05.27"}), "推进选择 · 同一局面键稳定")
 	expect.call(AdvanceUI.pending_key({"advance": ["A"], "hex": "05.27"}, true)
 		!= AdvanceUI.pending_key({"advance": ["A"], "hex": "05.27"}, false), "推进选择 · 强制标志进入局面键")
+
+static func _retreat_plan(unit_a_dests: Array = []) -> Dictionary:
+	var safe := {"hex": "05.29", "path": ["05.27", "05.28", "05.29"],
+		"outcome": {"destroyed": false, "dg": false, "dgGained": false, "stepsLost": 0, "zocEntries": 0}}
+	var zoc := {"hex": "06.28", "path": ["05.27", "06.27", "06.28"],
+		"outcome": {"destroyed": false, "dg": true, "dgGained": true, "stepsLost": 1, "zocEntries": 1}}
+	var doomed := {"hex": "07.27", "path": ["05.27", "06.27", "07.27"],
+		"outcome": {"destroyed": true, "dg": false, "dgGained": false, "stepsLost": 0, "zocEntries": 0}}
+	var a_dests: Array = unit_a_dests if not unit_a_dests.is_empty() else [safe, zoc, doomed]
+	return {"key": "plan-1", "side": "defender", "distance": 2, "hex": "05.27", "units": [
+		{"id": "A", "from": "05.27", "destinations": a_dests},
+		{"id": "B", "from": "05.29", "destinations": [
+			{"hex": "05.31", "path": ["05.29", "05.30", "05.31"],
+				"outcome": {"destroyed": false, "dg": false, "dgGained": false, "stepsLost": 0, "zocEntries": 0}}]},
+	]}
+
+
+static func _retreat_flow(expect: Callable, compare: Callable) -> void:
+	var plan := _retreat_plan()
+	var state: Dictionary = RetreatUI.create(plan)
+	compare.call(RetreatUI.current_id(state), "A", "撤退落点 · 初始当前单位为第一枚")
+	compare.call(RetreatUI.missing_ids(state), ["A", "B"], "撤退落点 · 未选名单")
+	compare.call(RetreatUI.focus_ids(state), ["A"], "撤退落点 · 选中环只给当前单位")
+	var marks: Dictionary = RetreatUI.marks(state)
+	compare.call(marks.keys(), ["05.29", "06.28", "07.27"], "撤退落点 · 只高亮当前单位候选")
+	compare.call(marks["05.29"], "safe", "撤退落点 · 绕开 ZOC 分类")
+	compare.call(marks["06.28"], "zoc", "撤退落点 · 进 ZOC/再损分类")
+	compare.call(marks["07.27"], "doomed", "撤退落点 · 被消灭分类")
+	expect.call(not marks.has("05.31"), "撤退落点 · 不泄漏下一枚单位的候选")
+	compare.call(RetreatUI.outcome_text(plan.units[0].destinations[0].outcome), "结果：绕开 ZOC",
+		"撤退落点 · 安全后果文字")
+	compare.call(RetreatUI.outcome_text(plan.units[0].destinations[1].outcome),
+		"结果：进 ZOC·DG · 堆叠再损 1 点", "撤退落点 · DG 与额外损失后果文字")
+	compare.call(RetreatUI.outcome_text(plan.units[0].destinations[2].outcome), "结果：被消灭",
+		"撤退落点 · 消灭后果文字")
+	var initial: Dictionary = RetreatUI.summary(state)
+	expect.call(not bool(initial.canConfirm) and initial.missingCount == 2 and initial.totalCount == 2,
+		"撤退落点 · 未选齐不可确认")
+	expect.call(not bool(RetreatUI.confirm_command(state).ok)
+		and RetreatUI.confirm_command(state).errorCode == "retreat-incomplete",
+		"撤退落点 · 未选齐确认返回拒绝码")
+	# 点当前单位候选：暂选并自动转下一枚。
+	var clicked: Dictionary = RetreatUI.click_hex(state, "05.29")
+	expect.call(bool(clicked.handled) and clicked.action == "select" and clicked.unitId == "A"
+		and clicked.next == "B", "撤退落点 · 点落点记暂选并转下一枚")
+	compare.call(RetreatUI.staged_hex(state, "A"), "05.29", "撤退落点 · 暂选落点")
+	compare.call(RetreatUI.preview_path(state), ["05.27", "05.28", "05.29"], "撤退落点 · 点后更新预览路径")
+	compare.call(RetreatUI.preview_text(state), "结果：绕开 ZOC", "撤退落点 · 预览显示引擎后果")
+	compare.call(RetreatUI.current_id(state), "B", "撤退落点 · 自动转下一枚未选")
+	compare.call(RetreatUI.marks(state).keys(), ["05.31"], "撤退落点 · 高亮切到新当前单位候选")
+	compare.call(RetreatUI.focus_ids(state), ["B"], "撤退落点 · 选中环跟随当前单位")
+	# 点别枚的候选：拒绝并给反馈，不改选择与高亮。
+	var wrong: Dictionary = RetreatUI.click_hex(state, "05.29")
+	expect.call(bool(wrong.handled) and wrong.action == "rejected"
+		and wrong.reason == "not-current-candidate" and str(wrong.message).contains("B"),
+		"撤退落点 · 点别枚候选给对应反馈")
+	compare.call(RetreatUI.staged_hex(state, "A"), "05.29", "撤退落点 · 拒绝不改已选")
+	compare.call(RetreatUI.current_id(state), "B", "撤退落点 · 拒绝不切换当前")
+	var empty_click: Dictionary = RetreatUI.click_hex(state, "09.99")
+	expect.call(not bool(empty_click.handled) and empty_click.reason == "empty",
+		"撤退落点 · 空点不抢普通地图点击")
+	# 选齐并确认：只产出命令，不改权威状态。
+	var last: Dictionary = RetreatUI.click_hex(state, "05.31")
+	expect.call(last.action == "select" and last.next == "" and bool(last.complete),
+		"撤退落点 · 选齐最后一枚")
+	compare.call(RetreatUI.focus_ids(state), [], "撤退落点 · 选齐后当前单位清空")
+	var summary: Dictionary = RetreatUI.summary(state)
+	expect.call(bool(summary.complete) and bool(summary.canConfirm), "撤退落点 · 选齐可确认")
+	var confirmed: Dictionary = RetreatUI.confirm_command(state)
+	expect.call(bool(confirmed.ok) and confirmed.command.type == "combat-retreat-paths"
+		and confirmed.command.paths == {"A": ["05.27", "05.28", "05.29"],
+			"B": ["05.29", "05.30", "05.31"]}, "撤退落点 · 确认命令带整方暂选路径")
+	compare.call(RetreatUI.confirm_command(state), confirmed, "撤退落点 · 重复确认结果一致")
+	# 回选改点：点面板行切回 A，改选有 DG/再损的落点。
+	var reselect: Dictionary = RetreatUI.create(plan)
+	RetreatUI.click_hex(reselect, "05.29")
+	var picked: Dictionary = RetreatUI.set_current(reselect, "A")
+	expect.call(bool(picked.ok) and RetreatUI.current_id(reselect) == "A", "撤退落点 · 可回选已选单位")
+	var changed: Dictionary = RetreatUI.click_hex(reselect, "06.28")
+	expect.call(changed.action == "reselect" and changed.hex == "06.28"
+		and str(changed.label).contains("再损"), "撤退落点 · 回选改点更新暂选与后果")
+	compare.call(RetreatUI.preview_path(reselect), ["05.27", "06.27", "06.28"],
+		"撤退落点 · 改点后预览同步")
+	compare.call(RetreatUI.current_id(reselect), "B", "撤退落点 · 改点后再转下一枚")
+	var wrong_unit: Dictionary = RetreatUI.set_current(reselect, "ZZ")
+	expect.call(not bool(wrong_unit.ok) and wrong_unit.errorCode == "retreat-unit",
+		"撤退落点 · 未知单位回选被拒")
+	# 只有必死落点的提示与无落点单位。
+	var doomed_plan := _retreat_plan([_retreat_plan().units[0].destinations[2]])
+	doomed_plan.units.append({"id": "C", "from": "05.27", "destinations": []})
+	var doomed_state: Dictionary = RetreatUI.create(doomed_plan)
+	var rows: Array = RetreatUI.rows_view(doomed_state, {"A": {"name": "甲"}, "B": {"name": "乙"},
+		"C": {"name": "丙"}})
+	compare.call(rows.size(), 3, "撤退落点 · 面板逐枚成行")
+	expect.call(rows[0].label == "甲" and rows[0].current and str(rows[0].warning).contains("只有必被消灭"),
+		"撤退落点 · 必死落点明示后果")
+	expect.call(str(rows[2].warning).contains("无合法落点") and not bool(rows[2].canPick),
+		"撤退落点 · 无落点单位明示消灭且不可点选")
+	expect.call(not RetreatUI.missing_ids(doomed_state).has("C"), "撤退落点 · 无落点单位不计入未选")
+	var doomed_confirm: Dictionary = RetreatUI.summary(doomed_state)
+	expect.call(int(doomed_confirm.noLandingCount) == 1, "撤退落点 · 摘要统计无落点单位")
+	RetreatUI.click_hex(doomed_state, "07.27")
+	var doomed_rows_after: Array = RetreatUI.rows_view(doomed_state, {"A": {"name": "甲"}, "C": {"name": "丙"}})
+	expect.call(str(doomed_rows_after[0].outcomeText) == "结果：被消灭", "撤退落点 · 行显示被消灭后果")
+	expect.call(str(doomed_rows_after[0].warning).contains("只有必被消灭"),
+		"撤退落点 · 选中必死落点仍保留提示")
+	# B 的候选尚未选，确认应提示缺 B（C 无需选择；B 仍待选）。
+	var doomed_cmd: Dictionary = RetreatUI.confirm_command(doomed_state)
+	expect.call(not bool(doomed_cmd.ok) and doomed_cmd.errorCode == "retreat-incomplete"
+		and doomed_cmd.missing == ["B"], "撤退落点 · 仅无落点单位免选")
+	RetreatUI.click_hex(doomed_state, "05.31")
+	var doomed_ok: Dictionary = RetreatUI.confirm_command(doomed_state)
+	expect.call(bool(doomed_ok.ok) and not doomed_ok.command.paths.has("C")
+		and doomed_ok.command.paths.has("A") and doomed_ok.command.paths.has("B"),
+		"撤退落点 · 确认只提交已选单位（无落点由规则层消灭）")
+	# 候选失效：新预演删掉原暂选落点（或改路径）后失效。
+	var stale_state: Dictionary = RetreatUI.create(plan)
+	RetreatUI.click_hex(stale_state, "05.29")
+	var refreshed: Dictionary = RetreatUI.refresh(stale_state, _retreat_plan([_retreat_plan().units[0].destinations[1]]))
+	expect.call(bool(refreshed.ok) and (refreshed.stale as Array).has("A")
+		and (refreshed.staleIds as Array).has("A"), "撤退落点 · 刷新预演标记候选失效")
+	compare.call(RetreatUI.staged_hex(stale_state, "A"), "", "撤退落点 · 失效暂选被移出")
+	compare.call(RetreatUI.current_id(stale_state), "A", "撤退落点 · 自动聚焦失效单位重选")
+	expect.call(bool(RetreatUI.summary(stale_state).stale.has("A")), "撤退落点 · 摘要暴露失效状态")
+	var stale_confirm: Dictionary = RetreatUI.confirm_command(stale_state)
+	expect.call(not bool(stale_confirm.ok) and stale_confirm.errorCode == "retreat-stale"
+		and (stale_confirm.staleIds as Array).has("A"), "撤退落点 · 候选失效确认被拒且不落部分状态")
+	var reclicked: Dictionary = RetreatUI.click_hex(stale_state, "06.28")
+	expect.call(bool(reclicked.handled) and reclicked.action == "select"
+		and not RetreatUI.summary(stale_state).stale.has("A"), "撤退落点 · 重选有效落点清除失效标记")
+	RetreatUI.click_hex(stale_state, "05.31")
+	var ok_after: Dictionary = RetreatUI.confirm_command(stale_state)
+	expect.call(bool(ok_after.ok) and ok_after.command.paths.A == ["05.27", "06.27", "06.28"],
+		"撤退落点 · 重选后可按新预演确认")
+	# 同预演刷新保留有效暂选。
+	var keep_state: Dictionary = RetreatUI.create(plan)
+	RetreatUI.click_hex(keep_state, "05.29")
+	var kept: Dictionary = RetreatUI.refresh(keep_state, _retreat_plan())
+	expect.call(bool(kept.ok) and (kept.stale as Array).is_empty()
+		and RetreatUI.staged_hex(keep_state, "A") == "05.29", "撤退落点 · 刷新保留仍有效的暂选")
+	# 关闭后不再高亮、不再收点击或确认。
+	RetreatUI.close(keep_state)
+	compare.call(RetreatUI.focus_ids(keep_state), [], "撤退落点 · 关闭后无选中环")
+	compare.call(RetreatUI.marks(keep_state), {}, "撤退落点 · 关闭后无候选高亮")
+	expect.call(not bool(RetreatUI.confirm_command(keep_state).ok)
+		and RetreatUI.confirm_command(keep_state).errorCode == "retreat-closed",
+		"撤退落点 · 关闭后确认被拒")
+	expect.call(RetreatUI.click_hex(keep_state, "05.30").action == "closed",
+		"撤退落点 · 关闭后点图不再重开旧战斗")
+	# 空预演不给确认。
+	var empty_state: Dictionary = RetreatUI.create({"side": "attacker", "distance": 0, "units": []})
+	expect.call(not bool(RetreatUI.confirm_command(empty_state).ok)
+		and RetreatUI.confirm_command(empty_state).errorCode == "retreat-empty",
+		"撤退落点 · 无待撤单位时拒绝确认")
+	compare.call(RetreatUI.plan_key(plan), RetreatUI.plan_key(_retreat_plan()), "撤退落点 · 同预演键稳定")
+
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:
 	var shell := Shell.new()

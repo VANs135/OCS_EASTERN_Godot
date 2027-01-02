@@ -13,6 +13,8 @@ const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const Table := preload("res://works/smolensk/view/table.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
+const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
+const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -27,6 +29,12 @@ static func run(ctx: Dictionary) -> void:
 	_combat_fixed(expect, compare)
 	_overrun_fixed(expect, compare)
 	_advance_flow(expect, compare)
+	_retreat_attacker_multi(expect, compare)
+	_retreat_both_sides(expect, compare)
+	_retreat_defender_multi(expect, compare)
+	_retreat_rule_atomic(expect, compare)
+	_retreat_unable(expect, compare)
+	_retreat_stale_feedback(expect, compare)
 	_source_guards(expect)
 
 
@@ -666,6 +674,368 @@ static func _advance_flow(expect: Callable, compare: Callable) -> void:
 	expect.call(table2._advance_ids.is_empty(), "战后推进 · 不推进后清理预选")
 	table2.free()
 
+static func _retreat_unit(id: String, side: String, hex: String, label: String) -> Dictionary:
+	return {"id": id, "definitionId": "", "name": label, "kind": "ground", "side": side,
+		"hex": hex, "combat": true, "attackCapable": true, "mode": "combat", "moveMode": false,
+		"disorganized": false, "fueled": true, "allowance": 4.0, "mobility": "leg",
+		"printedRe": 4.0, "printedSteps": 4, "steps": 4, "stepsLost": 0}
+
+
+static func _retreat_battle(attackers: Array, defenders: Array, attacker_option: int,
+		defender_option: int, defending_losses: int) -> Dictionary:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		return {}
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.COMBAT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	var atk_ids: Array = []
+	var def_ids: Array = []
+	for index: int in range(attackers.size()):
+		var id := "atk-%d" % (index + 1)
+		game.state.units[id] = _retreat_unit(id, "axis", str(attackers[index]), "Attack%d" % index)
+		atk_ids.append(id)
+	for index: int in range(defenders.size()):
+		var id := "def-%d" % (index + 1)
+		game.state.units[id] = _retreat_unit(id, "soviet", str(defenders[index]), "Defend%d" % index)
+		def_ids.append(id)
+	game.state.pending = {"attacker": {"loss": 0, "option": attacker_option, "exploit": null},
+		"defender": {"loss": 0, "option": defender_option}, "code": "Do2", "hex": str(defenders[0]),
+		"attackers": atk_ids, "defenders": def_ids, "attackerLead": atk_ids[0],
+		"defenderLead": def_ids[0], "disorganize": false, "exploit": null}
+	var settled: Dictionary = LandCombat.settle(game, 0, defending_losses, true)
+	return {"game": game, "settled": settled, "attackers": atk_ids, "defenders": def_ids}
+
+
+static func _retreat_table(game: RefCounted) -> Dictionary:
+	var session: RefCounted = MatchSession.from_match(game)
+	var table := Table.new()
+	table._game = game
+	table._session = session
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	return {"table": table, "session": session}
+
+
+static func _dest_hexes(plan_unit: Dictionary) -> Array:
+	var out: Array = []
+	for raw: Variant in plan_unit.get("destinations", []):
+		out.append(str((raw as Dictionary).get("hex", "")))
+	return out
+
+
+static func _retreat_attacker_multi(expect: Callable, compare: Callable) -> void:
+	var setup := _retreat_battle(["02.01", "02.00"], ["01.01"], 2, 0, 0)
+	expect.call(not setup.is_empty() and bool(setup.settled.ok), "撤退接入 · 攻方多单位可进入撤退")
+	if setup.is_empty() or not bool(setup.settled.ok):
+		return
+	var game: RefCounted = setup.game
+	compare.call(str(game.state.pending.get("kind", "")), "retreat", "撤退接入 · 待办为撤退")
+	var planned: Dictionary = LandCombat.retreat_plan(game)
+	expect.call(bool(planned.ok) and planned.value.side == "axis" and planned.value.units.size() == 2,
+		"撤退接入 · 攻方整方预演含两枚单位")
+	if not planned.ok:
+		return
+	var plan: Dictionary = planned.value
+	var atk1_dests := _dest_hexes(plan.units[0])
+	var atk2_dests := _dest_hexes(plan.units[1])
+	expect.call(not atk1_dests.is_empty() and not atk2_dests.is_empty() and atk1_dests != atk2_dests,
+		"撤退接入 · 两枚攻方候选不同以便验证只亮当前枚")
+	var bind := _retreat_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var map := Canvas.new()
+	table._map = map
+	var rev: int = session.revision()
+	var before_rng: Dictionary = session.state().rng.duplicate(true)
+	var pending_before: Dictionary = game.state.pending.duplicate(true)
+	var orig_a := str(game.state.units["atk-1"].hex)
+	var orig_b := str(game.state.units["atk-2"].hex)
+	table._retreat_sync_map(game.state.pending)
+	var model: Dictionary = table._retreat_model(game.state.pending)
+	compare.call(RetreatUI.current_id(model), "atk-1", "撤退接入 · 当前单位为第一枚")
+	compare.call(map.retreat_marks.keys(), atk1_dests, "撤退接入 · 地图只高亮当前枚候选")
+	expect.call(not map.retreat_marks.has(atk2_dests[0]), "撤退接入 · 不亮别枚单位候选")
+	compare.call(map.selected_ids, ["atk-1"], "撤退接入 · 选中环只给当前枚")
+	var d1: Dictionary = plan.units[0].destinations[0]
+	table._map = null
+	table._pick_hex(str(d1.hex))
+	compare.call(RetreatUI.current_id(table._retreat_state), "atk-2", "撤退接入 · 点落点后转下一枚")
+	compare.call(RetreatUI.staged_hex(table._retreat_state, "atk-1"), str(d1.hex),
+		"撤退接入 · 暂选记下第一枚落点")
+	expect.call(str(table._notice).contains("撤退至") and str(table._notice).contains("结果："),
+		"撤退接入 · 提示落点与引擎后果")
+	table._map = map
+	table._retreat_sync_map(game.state.pending)
+	compare.call(map.retreat_marks.keys(), atk2_dests, "撤退接入 · 高亮切到第二枚候选")
+	compare.call(map.preview, d1.path, "撤退接入 · 预览为最近点选路径")
+	table._map = null
+	expect.call(session.revision() == rev and session.state().pending == pending_before
+		and session.state().rng == before_rng, "撤退接入 · 暂选不改权威状态/修订/骰序")
+	expect.call(str(game.state.units["atk-1"].hex) == orig_a and str(game.state.units["atk-2"].hex) == orig_b,
+		"撤退接入 · 确认前位置不变")
+	# 未选齐：UI 拒绝并给反馈，无部分生效。
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("还有 1 枚单位未选"), "撤退接入 · 未选齐给出对应反馈")
+	expect.call(session.revision() == rev and str(game.state.units["atk-1"].hex) == orig_a
+		and str(game.state.units["atk-2"].hex) == orig_b, "撤退接入 · 未选齐不落盘不部分生效")
+	# 回选改点第一枚。
+	table._retreat_pick_unit("atk-1")
+	compare.call(RetreatUI.current_id(table._retreat_state), "atk-1", "撤退接入 · 面板回选已选单位")
+	var d1b: Dictionary = plan.units[0].destinations[mini(1, plan.units[0].destinations.size() - 1)]
+	table._pick_hex(str(d1b.hex))
+	compare.call(RetreatUI.staged_hex(table._retreat_state, "atk-1"), str(d1b.hex),
+		"撤退接入 · 回选改点更新暂选")
+	expect.call(session.revision() == rev and str(game.state.units["atk-1"].hex) == orig_a,
+		"撤退接入 · 改点仍不改权威状态")
+	var d2: Dictionary = plan.units[1].destinations[0]
+	table._pick_hex(str(d2.hex))
+	expect.call(RetreatUI.all_selected(table._retreat_state), "撤退接入 · 两枚选齐")
+	expect.call(session.revision() == rev and str(game.state.units["atk-1"].hex) == orig_a,
+		"撤退接入 · 选齐后确认前仍不落盘")
+	var old_model: Dictionary = table._retreat_state
+	table._confirm_retreat()
+	expect.call(session.revision() == rev + 1, "撤退接入 · 确认只产生一次修订")
+	compare.call(str(game.state.units["atk-1"].hex), str(d1b.path.back()), "撤退接入 · 第一枚落到改选落点")
+	compare.call(str(game.state.units["atk-2"].hex), str(d2.path.back()), "撤退接入 · 第二枚落到暂选落点")
+	expect.call(RetreatUI.is_closed(old_model) and RetreatUI.marks(old_model).is_empty()
+		and RetreatUI.focus_ids(old_model).is_empty(), "撤退接入 · 确认后旧模型关闭且清高亮")
+	expect.call(table._retreat_state.is_empty() and table._retreat_plan_value.is_empty()
+		and RetreatUI.marks(old_model).is_empty(), "撤退接入 · 确认后清本地暂选与旧候选缓存")
+	expect.call(not game.state.pending.has("advance") and game.state.pending.is_empty(),
+		"撤退接入 · 攻方撤退后不产生推进待办")
+	var rev_after: int = session.revision()
+	table._pick_hex(str(d1.hex))
+	expect.call(session.revision() == rev_after and game.state.pending.is_empty(),
+		"撤退接入 · 结束后点图不重开旧战斗")
+	map.free()
+	table.free()
+
+
+static func _retreat_both_sides(expect: Callable, compare: Callable) -> void:
+	var setup := _retreat_battle(["02.01", "02.00"], ["01.01"], 2, 2, 1)
+	expect.call(not setup.is_empty() and bool(setup.settled.ok), "撤退接入 · 双方撤退可结算")
+	if setup.is_empty() or not bool(setup.settled.ok):
+		return
+	var game: RefCounted = setup.game
+	compare.call(str(game.state.pending.get("unitId", "")), "atk-1", "撤退接入 · 攻方先撤")
+	var bind := _retreat_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var plan1: Dictionary = LandCombat.retreat_plan(game).value
+	expect.call(plan1.side == "axis" and plan1.units.size() == 2, "撤退接入 · 整方先给攻方两枚")
+	var d1: Dictionary = plan1.units[0].destinations[0]
+	var d2: Dictionary = plan1.units[1].destinations[0]
+	table._pick_hex(str(d1.hex))
+	table._pick_hex(str(d2.hex))
+	var old_model: Dictionary = table._retreat_state
+	table._confirm_retreat()
+	expect.call(RetreatUI.is_closed(old_model) and RetreatUI.marks(old_model).is_empty(),
+		"撤退接入 · 攻方确认后关闭旧高亮")
+	compare.call(str(game.state.pending.get("kind", "")), "retreat", "撤退接入 · 转入下一方撤退")
+	compare.call(str(game.state.pending.get("unitId", "")), "def-1", "撤退接入 · 后继决定为守方撤退")
+	var plan2: Dictionary = LandCombat.retreat_plan(game).value
+	expect.call(plan2.side == "soviet" and not plan2.units.is_empty(),
+		"撤退接入 · 守方得到自己的整方预演")
+	if plan2.side != "soviet" or plan2.units.is_empty():
+		return
+	var model2: Dictionary = table._retreat_model(game.state.pending)
+	compare.call(RetreatUI.current_id(model2), "def-1", "撤退接入 · 新方从第一枚守方开始")
+	expect.call(table._retreat_state != old_model, "撤退接入 · 新方重建本地暂选态")
+	var def_dests := _dest_hexes(plan2.units[0])
+	compare.call(RetreatUI.marks(model2).keys(), def_dests, "撤退接入 · 高亮切到守方当前枚候选")
+	var rev: int = session.revision()
+	for index: int in range(plan2.units.size()):
+		var row: Dictionary = plan2.units[index]
+		if bool(row.get("noLanding", false)):
+			continue
+		table._retreat_pick_unit(str(row.id))
+		table._pick_hex(str(row.destinations[0].hex))
+	expect.call(RetreatUI.all_selected(table._retreat_state), "撤退接入 · 守方整方选齐")
+	expect.call(session.revision() == rev, "撤退接入 · 守方暂选不改修订")
+	table._confirm_retreat()
+	expect.call(session.revision() == rev + 1, "撤退接入 · 守方确认只产生一次修订")
+	expect.call(game.state.pending.is_empty(), "撤退接入 · 双方撤退完成后待办清空")
+	table.free()
+
+
+static func _retreat_defender_multi(expect: Callable, compare: Callable) -> void:
+	var setup := _retreat_battle(["02.01"], ["01.01", "01.01"], 0, 2, 0)
+	expect.call(not setup.is_empty() and bool(setup.settled.ok), "撤退接入 · 守方多单位可进入撤退")
+	if setup.is_empty() or not bool(setup.settled.ok):
+		return
+	var game: RefCounted = setup.game
+	var planned: Dictionary = LandCombat.retreat_plan(game)
+	expect.call(bool(planned.ok) and planned.value.side == "soviet" and planned.value.units.size() == 2,
+		"撤退接入 · 守方整方预演含两枚")
+	if not planned.ok:
+		return
+	var plan: Dictionary = planned.value
+	var bind := _retreat_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var rev: int = session.revision()
+	var d1: Dictionary = plan.units[0].destinations[0]
+	var second_dests: Array = plan.units[1].destinations
+	var d2: Dictionary = second_dests[mini(1, second_dests.size() - 1)]
+	table._pick_hex(str(d1.hex))
+	expect.call(RetreatUI.staged_hex(table._retreat_state, "def-1") != ""
+		and RetreatUI.current_id(table._retreat_state) == "def-2", "撤退接入 · 守方选第一枚后转第二枚")
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("还有 1 枚单位未选"), "撤退接入 · 守方未选齐被拒")
+	expect.call(session.revision() == rev and str(game.state.units["def-1"].hex) == "01.01"
+		and str(game.state.units["def-2"].hex) == "01.01", "撤退接入 · 守方未选齐不部分移动")
+	table._pick_hex(str(d2.hex))
+	var old_model: Dictionary = table._retreat_state
+	table._confirm_retreat()
+	expect.call(session.revision() == rev + 1, "撤退接入 · 守方确认一次只记一条命令")
+	compare.call(str(game.state.units["def-1"].hex), str(d1.path.back()), "撤退接入 · 守方第一枚落点")
+	compare.call(str(game.state.units["def-2"].hex), str(d2.path.back()), "撤退接入 · 守方第二枚落点")
+	expect.call(RetreatUI.is_closed(old_model) and table._retreat_state.is_empty(),
+		"撤退接入 · 守方确认后关闭旧高亮")
+	expect.call(game.state.pending.has("advance") and (game.state.pending.advance as Array).has("atk-1"),
+		"撤退接入 · 守方撤走后开放攻方推进后继决定")
+	table.free()
+
+
+static func _retreat_rule_atomic(expect: Callable, compare: Callable) -> void:
+	var setup := _retreat_battle(["02.01", "02.00"], ["01.01"], 2, 0, 0)
+	if setup.is_empty() or not bool(setup.settled.ok):
+		expect.call(false, "撤退接入 · 原子提交夹具可用")
+		return
+	var game: RefCounted = setup.game
+	var session: RefCounted = MatchSession.from_match(game)
+	var plan: Dictionary = LandCombat.retreat_plan(game).value
+	var rev: int = session.revision()
+	var before: Dictionary = session.state()
+	var p1: Array = plan.units[0].destinations[0].path
+	var p2: Array = plan.units[1].destinations[0].path
+	# 只给第一枚：运行时整方拒绝且不落部分。
+	var partial: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": {"atk-1": p1}}})
+	expect.call(not partial.ok and str(partial.get("errorCode", "")) == "smolensk:retreat-incomplete",
+		"撤退接入 · 运行时整方未选齐拒绝")
+	expect.call(session.revision() == rev and session.state().pending == before.pending
+		and session.state().units == before.units, "撤退接入 · 整方未选齐不留部分生效状态")
+	# 非法路径与未知单位：整方拒绝。
+	var bad_path: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": {"atk-1": ["02.01", "09.99"], "atk-2": p2}}})
+	expect.call(not bad_path.ok and str(bad_path.get("errorCode", "")) == "smolensk:retreat-path",
+		"撤退接入 · 失效路线整方拒绝")
+	expect.call(session.revision() == rev and session.state().units == before.units,
+		"撤退接入 · 失效路线不部分落盘")
+	var unknown: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": {"atk-1": p1, "atk-2": p2, "ghost": p1}}})
+	expect.call(not unknown.ok and str(unknown.get("errorCode", "")) == "smolensk:retreat-path",
+		"撤退接入 · 名单外单位整方拒绝")
+	expect.call(session.revision() == rev and session.state().units == before.units,
+		"撤退接入 · 名单外单位不部分落盘")
+	# 整方合法：一条命令一次落盘。
+	var ok: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": {"atk-1": p1, "atk-2": p2}}})
+	expect.call(ok.ok and session.revision() == rev + 1, "撤退接入 · 整方合法一次提交")
+	compare.call(str(game.state.units["atk-1"].hex), str(p1.back()), "撤退接入 · 运行时第一枚落点")
+	compare.call(str(game.state.units["atk-2"].hex), str(p2.back()), "撤退接入 · 运行时第二枚落点")
+
+
+static func _retreat_unable(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	expect.call(loaded.ok, "撤退接入 · 无落点夹具开局可用")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.COMBAT
+	game.state.phasing = "axis"
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.units["def-lost"] = _retreat_unit("def-lost", "soviet", "01.01", "Lost")
+	game.state.pending = {"kind": "retreat", "hex": "01.01", "unitId": "def-lost",
+		"routes": [], "resolution": {"queue": []}}
+	var planned: Dictionary = LandCombat.retreat_plan(game)
+	expect.call(bool(planned.ok) and planned.value.units.size() == 1
+		and bool(planned.value.units[0].get("noLanding", false)), "撤退接入 · 无合法落点由规则层标明")
+	if not bool(planned.ok):
+		return
+	var model: Dictionary = RetreatUI.create(planned.value)
+	var info: Dictionary = RetreatUI.summary(model)
+	expect.call(int(info.noLandingCount) == 1 and bool(info.canConfirm)
+		and str(info.hint).contains("消灭"), "撤退接入 · 无落点单位不需要选点但确认时明示消灭")
+	var rows: Array = RetreatUI.rows_view(model, game.state.units)
+	expect.call(rows.size() == 1 and str(rows[0].warning).contains("无合法落点")
+		and str(rows[0].warning).contains("消灭"), "撤退接入 · 无落点行明示确认后被消灭")
+	# 规则层确认：空路径不触发未选齐（无落点免选），该单位按 9.12 消灭并清待办。
+	var check: Dictionary = RetreatUI.confirm_command(model)
+	expect.call(bool(check.ok) and check.command.paths.is_empty(), "撤退接入 · 无落点无需路径即可确认")
+	var session: RefCounted = MatchSession.from_match(game)
+	var rev: int = session.revision()
+	var committed: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": check.command})
+	expect.call(committed.ok and session.revision() == rev + 1, "撤退接入 · 无落点确认落盘")
+	expect.call(not game.state.units.has("def-lost"), "撤退接入 · 无合法落点单位被消灭")
+	expect.call(game.state.pending.is_empty(), "撤退接入 · 无落点消灭后待办清空")
+	expect.call((game.state.get("deadPile", []) as Array).size() >= 1, "撤退接入 · 被消灭单位进入阵亡堆")
+
+
+static func _retreat_stale_feedback(expect: Callable, compare: Callable) -> void:
+	var setup := _retreat_battle(["02.01"], ["01.01"], 2, 0, 0)
+	if setup.is_empty() or not bool(setup.settled.ok):
+		expect.call(false, "撤退接入 · 候选失效夹具可用")
+		return
+	var game: RefCounted = setup.game
+	var bind := _retreat_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var plan: Dictionary = LandCombat.retreat_plan(game).value
+	var dests: Array = plan.units[0].destinations
+	var first: Dictionary = dests[0]
+	table._pick_hex(str(first.hex))
+	compare.call(RetreatUI.staged_hex(table._retreat_state, "atk-1"), str(first.hex),
+		"撤退接入 · 失效前已暂选")
+	var trimmed: Dictionary = plan.duplicate(true)
+	var kept: Array = []
+	for raw: Variant in dests:
+		if str((raw as Dictionary).get("hex", "")) != str(first.hex):
+			kept.append(raw)
+	trimmed.units[0].destinations = kept
+	trimmed["key"] = "trimmed-plan"
+	var refreshed: Dictionary = RetreatUI.refresh(table._retreat_state, trimmed)
+	expect.call(bool(refreshed.ok) and (refreshed.stale as Array).has("atk-1"),
+		"撤退接入 · 预演刷新标出候选失效")
+	var rev: int = session.revision()
+	var pending_before: Dictionary = game.state.pending.duplicate(true)
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("失效"), "撤退接入 · 候选失效确认给出对应反馈")
+	expect.call(session.revision() == rev and game.state.pending == pending_before
+		and str(game.state.units["atk-1"].hex) == "02.01", "撤退接入 · 候选失效不落盘不留部分状态")
+	compare.call(RetreatUI.current_id(table._retreat_state), "atk-1", "撤退接入 · 失效自动聚焦该单位重选")
+	# 重选有效落点后清除失效标记并可确认。
+	table._pick_hex(str(first.hex))
+	expect.call(RetreatUI.all_selected(table._retreat_state)
+		and (RetreatUI.summary(table._retreat_state).stale as Array).is_empty(),
+		"撤退接入 · 重选有效落点清除失效标记")
+	table._confirm_retreat()
+	expect.call(session.revision() == rev + 1
+		and str(game.state.units["atk-1"].hex) == str(first.path.back()),
+		"撤退接入 · 重选后确认落盘")
+	table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -694,3 +1064,17 @@ static func _source_guards(expect: Callable) -> void:
 		"接入守卫 · 初设隐藏顶栏推进、正常对局恢复")
 	expect.call(shell.contains("func set_drawer_collapsed") and shell.contains("func reset_drawer_position"),
 		"接入守卫 · 共享壳浮窗可折叠与双击复位")
+	expect.call(table.contains("RetreatUI.click_hex") and table.contains("RetreatUI.confirm_command")
+		and table.contains("RetreatUI.marks") and table.contains("RetreatUI.focus_ids")
+		and table.contains("RetreatUI.refresh"), "接入守卫 · 撤退落点走共享预选模型与失效刷新")
+	expect.call(table.contains("LandCombat.retreat_plan") and not table.contains("pending.routes[_retreat_index]"),
+		"接入守卫 · 撤退不再用路线按钮列表，改地图预演")
+	var canvas := FileAccess.get_file_as_string("res://works/smolensk/view/map_canvas.gd")
+	expect.call(canvas.contains("retreat_marks") and canvas.contains("\"doomed\""),
+		"接入守卫 · 地图按三色绘制当前单位撤退候选")
+	var session_src := FileAccess.get_file_as_string("res://scripts/session/match_session.gd")
+	expect.call(session_src.contains("combat-retreat-paths") and session_src.contains("LandCombat.retreat_paths"),
+		"接入守卫 · 会话按方提交撤退命令")
+	var actions := FileAccess.get_file_as_string("res://scripts/rules/series/actions/combat_actions.gd")
+	expect.call(actions.contains("static func retreat_plan") and actions.contains("static func retreat_commit"),
+		"接入守卫 · 规则层提供整方撤退预演与原子提交")

@@ -28,6 +28,7 @@ var formation := ""
 var box_enabled := false
 var coverage := {}
 var reach := {}
+var retreat_marks := {}
 var focused_unit := ""
 var payment_hexes := {}
 var sources: Array = []
@@ -146,13 +147,20 @@ func _draw() -> void:
 			color = color.lerp(Color("#899a68") if coverage[hex] else Color("#8d5d49"), 0.68)
 		elif reach.has(hex):
 			color = color.lerp(Color("#90a378"), 0.38)
+		var mark := str(retreat_marks.get(hex, ""))
+		if mark == "safe":
+			color = color.lerp(Color("#5fa88c"), 0.55)
+		elif mark == "zoc":
+			color = color.lerp(Color("#c98a4b"), 0.55)
+		elif mark == "doomed":
+			color = color.lerp(Color("#a2483c"), 0.62)
 		var corners := _polygon(p, RADIUS * _zoom)
 		if not raster:
 			draw_colored_polygon(corners, color)
 			corners.append(corners[0])
 			draw_polyline(corners, GRID, 1.0, true)
 		else:
-			if not game.board.area.has(hex) or coverage.has(hex) or reach.has(hex):
+			if not game.board.area.has(hex) or coverage.has(hex) or reach.has(hex) or retreat_marks.has(hex):
 				draw_colored_polygon(corners, Color(color, 0.52 if not game.board.area.has(hex) else 0.38))
 			if show_grid:
 				corners.append(corners[0])
@@ -162,6 +170,12 @@ func _draw() -> void:
 			var zoc_ring := _polygon(p, RADIUS * _zoom - 2.5)
 			zoc_ring.append(zoc_ring[0])
 			draw_polyline(zoc_ring, Color("#c56656"), 1.5, true)
+		if mark != "":
+			var mark_color: Color = {"safe": Color("#78d3b0"), "zoc": Color("#e2aa68"),
+				"doomed": Color("#d87060")}.get(mark, Color("#78d3b0"))
+			var mark_ring := _polygon(p, RADIUS * _zoom - 3.0)
+			mark_ring.append(mark_ring[0])
+			draw_polyline(mark_ring, mark_color, 2.2, true)
 		if show_labels and raster and _zoom >= 0.42:
 			draw_string(_font, p + Vector2(-RADIUS * _zoom * 0.42, RADIUS * _zoom * 0.62), hex,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, int(clampf(9.0 * _zoom, 7.0, 12.0)), Color(PAPER, 0.86))
