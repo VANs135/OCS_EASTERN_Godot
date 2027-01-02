@@ -6,6 +6,7 @@ extends RefCounted
 const SeriesAir := preload("res://scripts/rules/series/air.gd")
 const SeriesAirMission := preload("res://scripts/rules/series/air_mission.gd")
 const SeriesRules := preload("res://scripts/rules/series/ruleset.gd")
+const AirMissionFlow := preload("res://scripts/rules/series/actions/air_mission_flow.gd")
 
 const AIR_PATH := "res://scripts/rules/series/air.gd"
 const AIR_MISSION_PATH := "res://scripts/rules/series/air_mission.gd"
@@ -21,6 +22,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_combat_eligibility(expect)
 	_test_cargo_capacity(expect)
 	_test_bombing_rules(expect)
+	_test_flow_primitives(expect)
 
 
 static func _test_registration(expect: Callable) -> void:
@@ -124,3 +126,51 @@ static func _test_bombing_rules(expect: Callable) -> void:
 	expect.call(SeriesAirMission.bombing_hex_limit_per_phase("hip-shoot") == -1, "低空扫射不限次数")
 	expect.call(SeriesAirMission.air_barrage_deactivates_after(), "轰炸后飞机立即非激活")
 	expect.call(SeriesAirMission.air_barrage_preceded_by_interception_and_flak(), "轰炸前先吃拦截与防空")
+
+
+static func _test_flow_primitives(expect: Callable) -> void:
+	expect.call(AirMissionFlow.kinds_for_segment("movement") ==
+		["hip-shoot", "transport", "air-drop", "fighter-sweep"], "14.2e 移动环节任务种类")
+	expect.call(AirMissionFlow.kinds_for_segment("barrage") == ["barrage", "trainbusting"],
+		"14.2e 轰炸环节任务种类")
+	expect.call(AirMissionFlow.kind_allowed("barrage", "barrage")
+		and not AirMissionFlow.kind_allowed("hip-shoot", "barrage")
+		and AirMissionFlow.kind_allowed("hip-shoot", "movement")
+		and not AirMissionFlow.kind_allowed("barrage", "movement"),
+		"14.2e 环节互斥：移动不出轰炸、轰炸不出低空扫射")
+	expect.call(not AirMissionFlow.kind_allowed("base-transfer", "movement")
+		and not AirMissionFlow.kind_allowed("interception", "movement"),
+		"14.2e 转场/拦截走专用入口，不进入任务类型菜单")
+	expect.call(AirMissionFlow.plane_limit("barrage") == 4
+		and AirMissionFlow.plane_limit("hip-shoot") == 1
+		and AirMissionFlow.plane_limit("fighter-sweep") == 1,
+		"14.2a / 14.7d 任务机数上限")
+	var state := {"phase": "movement", "airSegment": "movement"}
+	expect.call(AirMissionFlow.segment_of(state) == "movement", "14.2e 缺省位于移动环节")
+	state["airSegment"] = "barrage"
+	expect.call(AirMissionFlow.segment_of(state) == "barrage", "14.2e 当前环节记在 airSegment")
+	state["phase"] = "combat"
+	expect.call(AirMissionFlow.segment_of(state) == "", "14.2e 战斗阶段不开放空军任务环节")
+	state["phase"] = "movement"
+	state["airSegment"] = "movement"
+	var context := {
+		"state": {
+			"phase": "movement", "phasing": "axis",
+			"airBases": [{"side": "soviet", "hex": "H2", "level": 1}],
+			"units": {
+				"p1": {"id": "p1", "side": "axis", "kind": "aircraft", "hex": "H1",
+					"definitionId": "f", "active": true, "steps": 2},
+				"e1": {"id": "e1", "side": "soviet", "kind": "aircraft", "hex": "H2",
+					"definitionId": "f", "active": true, "steps": 2},
+			},
+		},
+		"aircraftDefinitions": {"f": {"aircraftType": "F", "airCombatRating": 4,
+			"airCombatRatingBack": 2}},
+	}
+	var preview := AirMissionFlow.combat_preview(context, "axis", ["p1"], "H2")
+	expect.call(bool(preview.occurs) and str(preview.attackerSide) == "axis"
+		and str(preview.defenderSide) == "soviet", "14.3 敌方基地与双方激活机同格才发生空战")
+	context.state.units.e1.active = false
+	var no_combat := AirMissionFlow.combat_preview(context, "axis", ["p1"], "H2")
+	expect.call(not bool(no_combat.occurs) and not bool(no_combat.enemyCanInitiate),
+		"14.3 无敌方激活机不发生空战")

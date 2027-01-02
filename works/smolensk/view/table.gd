@@ -15,6 +15,7 @@ const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
+const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -109,12 +110,17 @@ var _refit_state: Dictionary = {}
 var _box_units: Array = []
 var _air_planes: Array = []
 var _air_target := ""
-var _air_kind := "barrage"
+var _air_kind := ""
 var _air_cargo: Array = []
 var _air_interceptor := ""
 var _air_defender := ""
 var _air_stage := 0
 var _airdrop_unit := ""
+var _air_mode := "mission"
+var _air_return_state: Dictionary = {}
+var _air_return_sig := ""
+var _air_interceptor_choice := ""
+var _air_defender_choice := ""
 var _barrage_units: Array = []
 var _barrage_target := ""
 var _barrage_preview: Dictionary = {}
@@ -509,6 +515,17 @@ func _command(action: String) -> void:
 			_hud.show_gear_menu()
 		"save-load":
 			_open_save_window()
+		"air-segment-toggle":
+			var next_segment := "barrage" if _game.air_segment() == "movement" else "movement"
+			var segment_result := _dispatch({"type": "air-segment", "segment": next_segment})
+			if segment_result.ok:
+				_notice = "已进入%s" % AirUI.segment_label(next_segment)
+				if _action == "air":
+					_reset_air_ui()
+					_action = ""
+			else:
+				_notice = str(segment_result.errorMessage)
+			_render()
 		_:
 			if action in INSPECT_ACTIONS:
 				_show(action)
@@ -565,6 +582,12 @@ func _pick_hex(hex: String) -> void:
 		_apply(moved, "")
 		return
 	if _action == "air":
+		if not _game.air_mission_flow().is_empty():
+			_air_flow_map_click(hex)
+			return
+		if _air_mode in ["mission", "transfer"]:
+			_air_selection_map_click(hex)
+			return
 		_air_target = hex
 		_air_interceptor = ""
 		_air_defender = ""
@@ -999,6 +1022,12 @@ func _context_requested(hex: String, tray_id := "", anchor: Variant = null) -> v
 	_context_hex = hex
 	_selected_hex = hex
 	var items: Array = []
+	var air_flow_now: Dictionary = _game.air_mission_flow()
+	if not air_flow_now.is_empty():
+		items.append({"label": "空军任务 · 继续当前任务（%s）" % AirUI.kind_label(str(air_flow_now.get("kind", ""))),
+			"action": _open_air_flow})
+		_show_context(items, anchor)
+		return
 	if not _moving().is_empty():
 		if not _assault_ids(hex, _moving()[0]).is_empty():
 			items.append({"label": "突袭（3 MP）", "action": _start_overrun.bind(hex)})
@@ -1153,7 +1182,11 @@ func _context_requested(hex: String, tray_id := "", anchor: Variant = null) -> v
 				has_active_air = true
 				break
 		if has_active_air and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION]:
-			items.append({"label": "空军任务", "action": _open_air.bind(hex)})
+			for raw_item: Variant in AirUI.menu_items(_game.air_menu_kinds(hex)):
+				var menu_item: Dictionary = raw_item if raw_item is Dictionary else {}
+				items.append({"label": str(menu_item.get("label", "")),
+					"action": _open_air.bind(hex, str(menu_item.get("kind", "")))})
+			items.append({"label": "空军转场（14.11）", "action": _open_air_transfer.bind(hex)})
 		if not stack.is_empty() or not _game.state.airBases.is_empty():
 			items.append({"label": "查看堆叠", "action": _inspect_hex.bind(hex, true)})
 		if _game.state.phase == Phase.REINFORCEMENT:
@@ -1357,6 +1390,8 @@ func _range_text(values: Array) -> String:
 
 
 func _show(action: String) -> void:
+	if action != "air":
+		_reset_air_ui()
 	if action == "":
 		_refit_hex = ""
 		_refit_ids = []
@@ -1407,11 +1442,7 @@ func _dismiss() -> void:
 	_barrage_kind = "combat-units"
 	_barrage_re = {}
 	_barrage_shells = 0
-	_air_planes = []
-	_air_target = ""
-	_air_interceptor = ""
-	_air_defender = ""
-	_air_stage = 0
+	_reset_air_ui()
 	_special_return = ""
 	_frontal_hex = ""
 	_frontal_choice = ""
@@ -1616,10 +1647,27 @@ func _render() -> void:
 		for candidate: String in _barrage_target_hexes():
 			_map.reach[candidate] = true
 	if _action == "air":
-		_map.selected = _air_target if _air_target != "" else _selected_hex
-		if not _air_planes.is_empty():
-			for candidate: String in _air_target_hexes():
-				_map.reach[candidate] = true
+		var render_flow: Dictionary = _game.air_mission_flow()
+		if not render_flow.is_empty():
+			_map.selected = str(render_flow.get("target", _selected_hex))
+			if str(render_flow.get("step", "")) == "returnToBase":
+				if _air_return_state.is_empty() or _air_return_sig != _air_flow_sig(render_flow):
+					_sync_air_return_state(render_flow)
+				for candidate: Variant in AirUI.return_candidate_hexes(_air_return_state):
+					_map.reach[str(candidate)] = true
+			else:
+				_air_return_state = {}
+				_air_return_sig = ""
+		else:
+			_air_return_state = {}
+			_air_return_sig = ""
+			_map.selected = _air_target if (_air_target != "" and _air_target != AirBasing.BOX) else _selected_hex
+			if _air_mode == "transfer":
+				for candidate: String in _air_transfer_targets():
+					_map.reach[candidate] = true
+			elif _air_mode == "mission" and not _air_planes.is_empty():
+				for candidate: String in _air_target_hexes():
+					_map.reach[candidate] = true
 	_payment = []
 	var stack: Array = _game.units_at(_selected_hex)
 	if _action == "variable-supply":
@@ -1772,6 +1820,11 @@ func _status_menu_items() -> Array:
 	]
 	if _game.state.phase == Phase.SUPPLY:
 		items.append({"label": "补给账本", "action": "supplyledger"})
+	if not _game.is_setup_open() and _game.state.outcome == "" \
+			and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION] \
+			and _game.air_mission_flow().is_empty():
+		items.append({"label": "进入轰炸环节（10.0）" if _game.air_segment() == "movement"
+			else "返回移动环节", "action": "air-segment-toggle"})
 	items.append({"label": "胜利条件", "action": "victory"})
 	return items
 
@@ -2977,46 +3030,196 @@ func _clear_barrage_loss() -> void:
 	_render()
 
 
-func _transfer_to_box() -> void:
-	if _action != "air" or _air_kind != "base-transfer":
-		_air_planes = []
-	_air_target = AirBasing.BOX
-	_air_kind = "base-transfer"
+func _reset_air_ui() -> void:
+	_air_planes = []
+	_air_target = ""
+	_air_kind = ""
+	_air_cargo = []
 	_air_interceptor = ""
 	_air_defender = ""
 	_air_stage = 0
-	_air_cargo = []
-	_show("air")
-
-
-func _open_air(hex: String) -> void:
-	_air_target = hex
-	_air_kind = "air-drop" if _game.state.phase == Phase.AIRCRAFT_REFIT else _default_air_kind(hex)
-	_air_planes = []
 	_airdrop_unit = ""
+	_air_mode = "mission"
+	_air_return_state = {}
+	_air_return_sig = ""
+	_air_interceptor_choice = ""
+	_air_defender_choice = ""
+
+
+func _air_flow_sig(flow: Dictionary) -> String:
+	var returning: Array = []
+	var raw_returning: Variant = flow.get("returning", [])
+	if raw_returning is Array:
+		for raw_id: Variant in (raw_returning as Array):
+			returning.append(str(raw_id))
+	return "%s|%s|%s|%s" % [str(flow.get("kind", "")), str(flow.get("target", "")),
+		str(flow.get("side", "")), ",".join(PackedStringArray(returning))]
+
+
+func _sync_air_return_state(flow: Dictionary) -> void:
+	_air_return_state = AirUI.create_return(_game.air_return_options())
+	AirUI.return_default_all(_air_return_state)
+	_air_return_sig = _air_flow_sig(flow)
+
+
+func _open_air_flow() -> void:
+	if _game.air_mission_flow().is_empty():
+		return
+	_close_context()
+	_hud.close_menu()
+	_action = "air"
+	_air_mode = "mission"
+	_notice = ""
+	_render()
+
+
+func _open_air(hex: String, kind := "") -> void:
+	if not _game.air_mission_flow().is_empty():
+		_open_air_flow()
+		return
+	_close_context()
+	_hud.close_menu()
+	_air_planes = []
+	_air_cargo = []
+	_air_interceptor = ""
+	_air_defender = ""
+	_air_stage = 0
+	_air_return_state = {}
+	_air_return_sig = ""
+	_air_interceptor_choice = ""
+	_air_defender_choice = ""
+	_notice = ""
+	if _game.state.phase == Phase.AIRCRAFT_REFIT:
+		_air_mode = "airdrop-plan"
+		_air_kind = "air-drop"
+		_air_target = hex
+		_airdrop_unit = ""
+		_show("air")
+		return
+	_air_mode = "mission"
+	_air_target = hex
+	var allowed: Array = _game.air_menu_kinds(hex)
+	var picked := kind
+	if picked != "" and not allowed.has(picked):
+		_air_kind = ""
+		_show("air")
+		_notice = "该任务类型不属于当前环节或该目标不可用（14.2e）"
+		_render()
+		return
+	if picked == "":
+		picked = str(allowed[0]) if not allowed.is_empty() else ""
+	_air_kind = picked
+	_show("air")
+	if picked == "":
+		_notice = "当前环节该格没有可执行的空军任务（14.2e）"
+		_render()
+
+
+func _open_air_transfer(hex: String) -> void:
+	if not _game.air_mission_flow().is_empty():
+		_open_air_flow()
+		return
+	_close_context()
+	_hud.close_menu()
+	_air_mode = "transfer"
+	_air_kind = "base-transfer"
+	_air_target = hex
+	_air_planes = []
+	_air_cargo = []
+	_air_interceptor = ""
+	_air_defender = ""
+	_air_stage = 0
+	_air_return_state = {}
+	_air_return_sig = ""
+	_air_interceptor_choice = ""
+	_air_defender_choice = ""
 	_notice = ""
 	_show("air")
 
 
-func _default_air_kind(hex: String) -> String:
-	var side: String = _game.actor()
-	var base := _base_at(hex)
-	if not base.is_empty() and base.get("side") == side:
-		return "base-transfer"
-	var enemy_ground := false
-	var enemy_plane := false
-	for unit: Dictionary in _game.units_at(hex):
-		if unit.side != side:
-			enemy_ground = enemy_ground or unit.get("combat", false)
-			enemy_plane = enemy_plane or (unit.kind == "aircraft" and unit.get("active", false))
-	if enemy_ground:
-		return "barrage"
-	if not base.is_empty() and base.get("side") != side:
-		return "fighter-sweep" if enemy_plane else "barrage"
-	for neighbor: String in _game.board.neighbors_of(hex):
-		if _game.board.edge_of(hex, neighbor).get("rail") == true:
-			return "trainbusting"
-	return "air-drop"
+func _transfer_to_box() -> void:
+	if _action != "air" or _air_mode != "transfer":
+		return
+	_air_target = AirBasing.BOX
+	_air_planes = []
+	_notice = ""
+	_render()
+
+
+func _air_transfer_targets() -> Array:
+	var rows: Array = []
+	for raw_base: Variant in _game.state.airBases:
+		if not raw_base is Dictionary:
+			continue
+		var base: Dictionary = raw_base
+		if str(base.get("kind", "hex")) != "hex" or str(base.get("side", "")) != _game.actor():
+			continue
+		var hex := str(base.get("hex", ""))
+		if hex != "" and _game.board.area.has(hex) and not rows.has(hex):
+			rows.append(hex)
+	return rows
+
+
+func _air_flow_map_click(hex: String) -> void:
+	var flow: Dictionary = _game.air_mission_flow()
+	if flow.is_empty():
+		return
+	var step := str(flow.get("step", ""))
+	if step == "returnToBase":
+		if _air_return_state.is_empty() or _air_return_sig != _air_flow_sig(flow):
+			_sync_air_return_state(flow)
+		var picked: Dictionary = AirUI.return_click_hex(_air_return_state, hex)
+		_notice = "" if bool(picked.get("changed", false)) else str(picked.get("message", ""))
+		_render()
+		return
+	# 任务宣布后：空战/拦截/结算决策点只消费地图点击，绝不改写已宣布任务的目标或类型。
+	_air_return_state = {}
+	_air_return_sig = ""
+	match step:
+		"airCombat":
+			_notice = "先结算空战并继续（14.3）"
+		"interception":
+			_notice = "先给出拦截应答（14.5）"
+		"resolveMission":
+			_notice = "先结算任务（14.2f-F）"
+		_:
+			_notice = ""
+	_render()
+
+
+func _air_selection_map_click(hex: String) -> void:
+	if _air_mode == "transfer":
+		if _air_transfer_targets().has(hex):
+			_air_target = hex
+			_notice = ""
+		else:
+			_notice = "转场目标须为本方空军基地（14.11）"
+		_render()
+		return
+	if _air_mode != "mission":
+		_air_target = hex
+		_notice = ""
+		_render()
+		return
+	if _air_kind == "":
+		_notice = "当前环节没有可执行的空军任务（14.2e）"
+		_render()
+		return
+	if _air_planes.is_empty():
+		if _game.air_menu_kinds(hex).has(_air_kind) or _air_target_type_ok(hex, str(_game.actor())):
+			_air_target = hex
+			_notice = ""
+		else:
+			_notice = "该格不是当前任务的合法目标（14.2f-B）"
+		_render()
+		return
+	var planned: Dictionary = _game.air_mission_plan(_air_kind, _air_planes, hex)
+	if planned.ok:
+		_air_target = hex
+		_notice = ""
+	else:
+		_notice = str(planned.get("errorMessage", "该格不是合法目标（14.2f-B）"))
+	_render()
 
 
 func _active_planes() -> Array:
@@ -3028,157 +3231,482 @@ func _active_planes() -> Array:
 	return rows
 
 
-func _set_air_kind(kind: String) -> void:
-	if _air_kind == kind:
+func _air_drawer() -> void:
+	if not _game.air_mission_flow().is_empty():
+		_air_flow_drawer()
 		return
+	if _game.state.phase == Phase.AIRCRAFT_REFIT or _air_mode == "airdrop-plan":
+		_airdrop_refit_drawer()
+		return
+	if _air_mode == "transfer":
+		_air_transfer_drawer()
+		return
+	_air_mission_select_drawer()
+
+
+func _air_cargo_section() -> void:
+	var cargo_choices := _air_cargo_choices()
+	if cargo_choices.is_empty():
+		return
+	_kv("载货", "%d 件" % _air_cargo.size())
+	_ui.chips(_hud.content, cargo_choices, func(id: String) -> void:
+		var picked: Dictionary = {}
+		for choice: Dictionary in cargo_choices:
+			if str(choice.get("id", "")) == id:
+				picked = (choice.get("cargo", {}) as Dictionary).duplicate(true)
+				break
+		if picked.is_empty():
+			return
+		var existing := -1
+		for index in _air_cargo.size():
+			var row: Dictionary = _air_cargo[index]
+			if picked.has("tokens") and row.has("tokens"):
+				existing = index
+				break
+			if picked.has("unitId") and str(row.get("unitId", "")) == str(picked.get("unitId", "")):
+				existing = index
+				break
+		if existing >= 0:
+			var same: bool = JSON.stringify(_air_cargo[existing]) == JSON.stringify(picked)
+			_air_cargo.remove_at(existing)
+			if not same:
+				_air_cargo.append(picked)
+		else:
+			_air_cargo.append(picked)
+		_render(), "")
+
+
+func _air_plan_preview(kind: String, target: String) -> Dictionary:
+	if _air_planes.is_empty() or target == "":
+		return {"ok": false, "message": ""}
+	var plan: Dictionary = _game.air_mission_plan(kind, _air_planes, target)
+	if not plan.ok:
+		return {"ok": false, "message": str(plan.get("errorMessage", "当前不可执行"))}
+	var legs: Dictionary = plan.value.get("aircraft", {}) if plan.value.get("aircraft", {}) is Dictionary else {}
+	var used := 0
+	var maximum := 0
+	for raw_id: Variant in legs:
+		var leg: Dictionary = legs[raw_id] if legs[raw_id] is Dictionary else {}
+		used = maxi(used, int(leg.get("distance", 0)))
+		maximum = maxi(maximum, int(leg.get("maximum", 0)))
+	var info := {"ok": true, "used": used, "maximum": maximum, "message": ""}
+	if kind == "barrage":
+		var strength := 0.0
+		for id: String in _air_planes:
+			var plane: Dictionary = _game.state.units.get(id, {})
+			var definition: Dictionary = _game.catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+			strength += float(definition.get("barrageStrengthBack", 0) if plane.get("reduced", false) \
+				else definition.get("barrageStrength", 0))
+		info["strength"] = strength
+	return info
+
+
+func _air_mission_select_drawer() -> void:
+	_heading("空军任务", "14.2f")
+	if _air_kind == "":
+		_row(_notice if _notice != "" else "当前环节没有可执行的空军任务（14.2e）", Style32.ALERT)
+		_add_action("取消", _dismiss)
+		return
+	var segment: String = _game.air_segment()
+	_hud.set_steps(AirUI.STEP_BAR_LABELS, 0)
+	_kv("任务类型", AirUI.kind_label(_air_kind))
+	_kv("环节", AirUI.segment_label(segment))
+	_row("任务类型由右键确定；不同环节在战况菜单切换（14.2e / 10.0）", Style32.MUTED)
+	var selection := {"kind": _air_kind, "target": _air_target, "planes": _air_planes.duplicate(),
+		"locked": false}
+	var summary: Dictionary = AirUI.selection_summary(selection, AirBasing.BOX)
+	_kv("目标", str(summary.get("targetLabel", "未选")))
+	_rule()
+	var roster: Array = []
+	for unit: Dictionary in _active_planes():
+		roster.append({"id": str(unit.get("id", "")), "label": str(unit.get("name", "")),
+			"hex": str(unit.get("hex", ""))})
+	var rows: Array = AirUI.roster_rows(roster, _air_planes)
+	var grid := _grid()
+	for raw_row: Variant in rows:
+		var row: Dictionary = raw_row
+		var unit: Dictionary = _game.state.units.get(str(row.get("id", "")), {})
+		if unit.is_empty():
+			continue
+		var tile: Control = _ui.tile(grid, unit,
+			_game.catalog.aircraft.get(str(unit.get("definitionId", "")), {}),
+			bool(row.get("selected", false)), _toggle_air.bind(str(row.get("id", ""))))
+		tile.tooltip_text = "%s · %s" % [str(row.get("label", "")),
+			"图外机场" if str(unit.get("hex", "")) == "" else str(unit.get("hex", ""))]
+	if rows.is_empty():
+		_row("无激活飞机", Style32.MUTED)
+	_rule()
+	_kv("已选", "%d 架" % _air_planes.size())
+	if _air_kind in ["transport", "air-drop"]:
+		_air_cargo_section()
+		if _air_kind == "air-drop" and _air_target != "":
+			var combat_ids: Array = []
+			for raw_item: Variant in _air_cargo:
+				if raw_item is Dictionary and (raw_item as Dictionary).has("unitId"):
+					combat_ids.append(str((raw_item as Dictionary).get("unitId", "")))
+			if not combat_ids.is_empty():
+				var all_ready := true
+				for uid: String in combat_ids:
+					if not _game.airdrop_ready(_air_target, uid):
+						all_ready = false
+						break
+				_kv("空投计划", "已就绪" if all_ready else "未就绪（整备阶段登记）")
+	var info: Dictionary = _air_plan_preview(_air_kind, _air_target)
+	if not bool(info.get("ok", false)):
+		if str(info.get("message", "")) != "":
+			_row(str(info.get("message", "")), Style32.ALERT)
+	elif _air_kind != "base-transfer":
+		_kv("航程", "%d / %d" % [int(info.get("used", 0)), int(info.get("maximum", 0))])
+		if info.has("strength"):
+			_kv("强度", _number_text(float(info.get("strength", 0.0))))
+	if _air_planes.is_empty():
+		_row("先选参战飞机，再点地图高亮目标格（14.2f-B）", Style32.MUTED)
+	if _notice != "":
+		_row(_notice, Style32.ALERT)
+	_add_action("取消", _dismiss)
+	var fire := _add_action("发起任务", _confirm_air, true)
+	fire.disabled = not bool(info.get("ok", false))
+
+
+func _air_transfer_drawer() -> void:
+	_heading("空军转场", "14.11")
+	var target_text := "未选"
 	if _air_target == AirBasing.BOX:
-		_air_target = ""
-	_air_kind = kind
+		target_text = "图外机场"
+	elif _air_target != "":
+		target_text = _air_target
+	_kv("任务类型", AirUI.kind_label("base-transfer"))
+	_kv("目标", target_text)
+	var to_box := Style32.button("目标 · 本方图外机场（无上限）", _transfer_to_box,
+		_air_target == AirBasing.BOX)
+	_hud.content.add_child(to_box)
+	_rule()
+	var grid := _grid()
+	for unit: Dictionary in _active_planes():
+		var tile: Control = _ui.tile(grid, unit,
+			_game.catalog.aircraft.get(str(unit.get("definitionId", "")), {}),
+			unit.id in _air_planes, _toggle_air.bind(str(unit.id)))
+		tile.tooltip_text = "%s · %s" % [unit.name, "图外机场" if unit.hex == "" else unit.hex]
+		if _air_target == AirBasing.BOX and unit.hex == "" and unit.id not in _air_planes:
+			(tile as Button).disabled = true
+	_rule()
+	_kv("已选", "%d 架" % _air_planes.size())
+	var info: Dictionary = _air_plan_preview("base-transfer", _air_target)
+	if not bool(info.get("ok", false)) and str(info.get("message", "")) != "":
+		_row(str(info.get("message", "")), Style32.ALERT)
+	elif bool(info.get("ok", false)):
+		_kv("航程", "%d / %d" % [int(info.get("used", 0)), int(info.get("maximum", 0))])
+	_row("超容量整组拒绝（14.2a）", Style32.MUTED)
+	if _notice != "":
+		_row(_notice, Style32.ALERT)
+	_add_action("取消", _dismiss)
+	var fire := _add_action("确认转场", _confirm_air, true)
+	fire.disabled = not bool(info.get("ok", false))
+
+
+func _air_flow_drawer() -> void:
+	var flow: Dictionary = _game.air_mission_flow()
+	if flow.is_empty():
+		_reset_air_ui()
+		_action = ""
+		_render()
+		return
+	var view: Dictionary = AirUI.step_view(flow)
+	_heading("空军任务 · %s" % str(view.get("kindLabel", "")), "14.2f")
+	_hud.set_steps(view.get("labels", AirUI.STEP_BAR_LABELS), int(view.get("index", 0)))
+	_kv("任务类型", str(view.get("kindLabel", "")))
+	_kv("目标", str(view.get("target", "")))
+	_kv("环节", AirUI.segment_label(_game.air_segment()))
+	var flying: Array = flow.get("flying", []) if flow.get("flying", []) is Array else []
+	_kv("在飞", "%d 架" % flying.size())
+	if str(view.get("hint", "")) != "":
+		_row(str(view.get("hint", "")), Style32.MUTED)
+	for raw_line: Variant in AirUI.report_lines(flow):
+		if raw_line is Dictionary and str((raw_line as Dictionary).get("text", "")) != "":
+			_row(str((raw_line as Dictionary).get("text", "")), Style32.TEXT)
+	var step := str(flow.get("step", ""))
+	if step == "airCombat":
+		_add_action("关闭", _dismiss)
+		_add_action("结算空战并继续", _air_flow_continue, true)
+		return
+	if step == "interception":
+		var intercept_view: Dictionary = AirUI.interception_view(flow)
+		var candidates: Array = intercept_view.get("candidates", []) if intercept_view.get("candidates", []) is Array else []
+		if candidates.is_empty():
+			_row("无可用拦截机（14.5）", Style32.MUTED)
+		else:
+			var candidate_ids: Array = []
+			var candidate_chips: Array = []
+			for raw_row: Variant in candidates:
+				var row: Dictionary = raw_row if raw_row is Dictionary else {}
+				candidate_ids.append(str(row.get("id", "")))
+				candidate_chips.append({"id": str(row.get("id", "")),
+					"label": "%s · 空战 %d" % [str(row.get("name", "")), int(row.get("rating", 0))]})
+			if _air_interceptor_choice == "" or not candidate_ids.has(_air_interceptor_choice):
+				_air_interceptor_choice = str(candidate_ids[0])
+			_row("对方可拦截机（选一架）", Style32.MUTED)
+			_ui.chips(_hud.content, candidate_chips, func(id: String) -> void:
+				_air_interceptor_choice = id
+				_render(), _air_interceptor_choice)
+			var defenders: Array = intercept_view.get("defenders", []) if intercept_view.get("defenders", []) is Array else []
+			if not defenders.is_empty():
+				var defender_ids: Array = []
+				var defender_chips: Array = []
+				var best_id := ""
+				var best_rating := -1
+				for raw_row: Variant in defenders:
+					var row: Dictionary = raw_row if raw_row is Dictionary else {}
+					defender_ids.append(str(row.get("id", "")))
+					defender_chips.append({"id": str(row.get("id", "")),
+						"label": "%s · 空战 %d" % [str(row.get("name", "")), int(row.get("rating", 0))]})
+					if int(row.get("rating", 0)) > best_rating:
+						best_rating = int(row.get("rating", 0))
+						best_id = str(row.get("id", ""))
+				if _air_defender_choice == "" or not defender_ids.has(_air_defender_choice):
+					_air_defender_choice = best_id
+				_row("被拦截机（任务机应战）", Style32.MUTED)
+				_ui.chips(_hud.content, defender_chips, func(id: String) -> void:
+					_air_defender_choice = id
+					_render(), _air_defender_choice)
+		if _notice != "":
+			_row(_notice, Style32.ALERT)
+		_add_action("关闭", _dismiss)
+		_add_action("不拦截并继续", func() -> void: _air_flow_respond(false))
+		var intercept_button := _add_action("拦截并继续", func() -> void: _air_flow_respond(true), true)
+		intercept_button.disabled = candidates.is_empty()
+		return
+	if step == "resolveMission":
+		if bool(flow.get("aborted", false)) or flying.is_empty():
+			_row("任务中止：没有可执行任务的飞机（14.2f-E）", Style32.ALERT)
+		if _notice != "":
+			_row(_notice, Style32.ALERT)
+		_add_action("关闭", _dismiss)
+		_add_action("结算任务", _air_flow_settle, true)
+		return
+	if step == "returnToBase":
+		if _air_return_state.is_empty() or _air_return_sig != _air_flow_sig(flow):
+			_sync_air_return_state(flow)
+		var return_rows: Array = AirUI.return_rows(_air_return_state)
+		for raw_row: Variant in return_rows:
+			var row: Dictionary = raw_row if raw_row is Dictionary else {}
+			var marker := "▶ " if bool(row.get("current", false)) else "  "
+			_row("%s%s → %s" % [marker, str(row.get("name", "")),
+				str(row.get("choiceLabel", "未选"))],
+				Style32.TITLE if bool(row.get("current", false)) else Style32.TEXT)
+			if not bool(row.get("current", false)):
+				var pick := Style32.button("选此机", _air_return_pick.bind(str(row.get("id", ""))), false)
+				_hud.content.add_child(pick)
+		var current_id := str(_air_return_state.get("current", ""))
+		if current_id != "":
+			var current_row: Dictionary = {}
+			for raw_row: Variant in return_rows:
+				if raw_row is Dictionary and str((raw_row as Dictionary).get("id", "")) == current_id:
+					current_row = raw_row
+					break
+			if not current_row.is_empty():
+				_rule()
+				_kv("当前返航机", str(current_row.get("name", current_id)))
+				var entries: Array = []
+				for raw_base: Variant in (current_row.get("bases", []) if current_row.get("bases", []) is Array else []):
+					if raw_base is Dictionary:
+						var base: Dictionary = raw_base
+						entries.append({"id": str(base.get("hex", "")),
+							"label": "%s%s" % [str(base.get("hex", "")),
+								"（出发基地）" if bool(base.get("departure", false)) else ""]})
+				if bool(current_row.get("canBox", false)):
+					entries.append({"id": "__box__", "label": "图外机场"})
+				var chosen_id := "__box__" if bool(current_row.get("offMapBox", false)) 					else str(current_row.get("baseHex", ""))
+				if not entries.is_empty():
+					_row("点下方基地按钮或地图高亮基地改选返航点（14.1c）", Style32.MUTED)
+					_ui.chips(_hud.content, entries, _air_return_choice.bind(current_id), chosen_id)
+			var summary: Dictionary = AirUI.return_summary(_air_return_state)
+			_kv("已选", "%d / %d 架" % [int(summary.get("chosenCount", 0)),
+				int(summary.get("total", 0))])
+		if _notice != "":
+			_row(_notice, Style32.ALERT)
+		_add_action("关闭", _dismiss)
+		var confirm := _add_action("确认返航", _air_flow_return, true)
+		confirm.disabled = not bool(AirUI.return_summary(_air_return_state).get("canConfirm", false))
+		return
+	_add_action("关闭", _dismiss)
+
+
+func _toggle_air(id: String) -> void:
+	var roster_ids: Array = []
+	for unit: Dictionary in _active_planes():
+		roster_ids.append(str(unit.get("id", "")))
+	var model := {"planes": _air_planes.duplicate(), "locked": false,
+		"maxAircraft": maxi(4, int(_game.air_mission_plane_limit(_air_kind)))}
+	var result: Dictionary = AirUI.toggle_plane(model, id, roster_ids,
+		int(_game.air_mission_plane_limit(_air_kind)))
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", ""))
+	else:
+		_air_planes = model.planes.duplicate()
+		_notice = ""
+	_render()
+
+
+func _confirm_air() -> void:
+	if not _game.air_mission_flow().is_empty():
+		return
+	if _air_mode == "transfer":
+		var transfer_result := _dispatch({"type": "air-mission", "kind": "base-transfer",
+			"planeIds": _air_planes.duplicate(), "target": _air_target})
+		if transfer_result.ok:
+			_reset_air_ui()
+			_action = ""
+			_notice = "空军转场完成"
+		else:
+			_notice = str(transfer_result.errorMessage)
+		_render()
+		return
+	if _air_kind == "" or _air_target == "":
+		_notice = "请先选择任务类型与目标格（14.2f-B）"
+		_render()
+		return
+	var options: Dictionary = {}
+	if _air_kind in ["transport", "air-drop"] and not _air_cargo.is_empty():
+		options["cargo"] = _air_cargo.duplicate(true)
+	var selection := {"kind": _air_kind, "target": _air_target,
+		"planes": _air_planes.duplicate(), "locked": false}
+	var announced: Dictionary = AirUI.announce_command(selection, options)
+	if not bool(announced.get("ok", false)):
+		_notice = str(announced.get("message", "当前无法发起任务"))
+		_render()
+		return
+	var result := _dispatch(announced.get("command", {}))
+	if not result.ok:
+		_notice = str(result.errorMessage)
+		_render()
+		return
 	_air_planes = []
 	_air_cargo = []
+	_air_return_state = {}
+	_air_return_sig = ""
+	_action = "air"
+	_air_mode = "mission"
+	var flow: Dictionary = _game.air_mission_flow()
+	_air_target = str(flow.get("target", _air_target))
+	_air_kind = str(flow.get("kind", _air_kind))
+	_notice = "任务已宣布：%s → %s" % [AirUI.kind_label(_air_kind), _air_target]
+	_render()
+
+
+func _air_flow_continue() -> void:
+	if _game.air_mission_flow().is_empty():
+		return
+	var result := _dispatch(AirUI.continue_command())
+	if not result.ok:
+		_notice = str(result.errorMessage)
+	else:
+		_notice = ""
+		_air_return_state = {}
+		_air_return_sig = ""
+	_render()
+
+
+func _air_flow_respond(declared: bool) -> void:
+	var flow: Dictionary = _game.air_mission_flow()
+	if flow.is_empty():
+		return
+	var interceptor := ""
+	var defender := ""
+	if declared:
+		var view: Dictionary = AirUI.interception_view(flow)
+		var candidates: Array = view.get("candidates", []) if view.get("candidates", []) is Array else []
+		var defenders: Array = view.get("defenders", []) if view.get("defenders", []) is Array else []
+		var candidate_ids: Array = []
+		for raw_row: Variant in candidates:
+			if raw_row is Dictionary:
+				candidate_ids.append(str((raw_row as Dictionary).get("id", "")))
+		interceptor = _air_interceptor_choice
+		if interceptor == "" or not candidate_ids.has(interceptor):
+			interceptor = str(candidate_ids[0]) if not candidate_ids.is_empty() else ""
+		var defender_ids: Array = []
+		var best_id := ""
+		var best_rating := -1
+		for raw_row: Variant in defenders:
+			if raw_row is Dictionary:
+				var row: Dictionary = raw_row
+				defender_ids.append(str(row.get("id", "")))
+				if int(row.get("rating", 0)) > best_rating:
+					best_rating = int(row.get("rating", 0))
+					best_id = str(row.get("id", ""))
+		defender = _air_defender_choice
+		if defender == "" or not defender_ids.has(defender):
+			defender = best_id
+	var result := _dispatch(AirUI.interception_command(declared, interceptor, defender))
+	if not result.ok:
+		_notice = str(result.errorMessage)
+	else:
+		_notice = ""
+		_air_return_state = {}
+		_air_return_sig = ""
+		_air_interceptor_choice = ""
+		_air_defender_choice = ""
+	_render()
+
+
+func _air_flow_settle() -> void:
+	if _game.air_mission_flow().is_empty():
+		return
+	var result := _dispatch(AirUI.settle_command())
+	if not result.ok:
+		_notice = str(result.errorMessage)
+		_render()
+		return
+	var flow: Dictionary = _game.air_mission_flow()
+	if flow.is_empty():
+		_reset_air_ui()
+		_action = ""
+		_notice = "空军任务已结束"
+		_render()
+		return
+	_sync_air_return_state(flow)
 	_notice = ""
 	_render()
 
 
-func _air_drawer() -> void:
-	if _game.state.phase == Phase.AIRCRAFT_REFIT:
-		_airdrop_refit_drawer()
+func _air_return_pick(id: String) -> void:
+	if _air_return_state.is_empty():
 		return
-	var target_name := "图外机场" if _air_target == AirBasing.BOX else _air_target
-	_heading("空军任务", target_name)
-	_hud.set_steps(ActionUI.air_steps(), clampi(_air_stage, 0, 2))
-	var entries: Array = []
-	for entry: Array in AIR_KINDS:
-		entries.append({"id": str(entry[0]), "label": str(entry[1])})
-	_ui.chips(_hud.content, entries, _set_air_kind, _air_kind)
-	if _air_kind == "base-transfer":
-		var to_box := Style32.button("目标 · 本方图外机场（无上限）", _transfer_to_box, _air_target == AirBasing.BOX)
-		_hud.content.add_child(to_box)
-	_rule()
-	var planes: Array = _active_planes()
-	var grid := _grid()
-	for unit: Dictionary in planes:
-		var tile: Control = _ui.tile(grid, unit, _game.catalog.aircraft.get(unit.definitionId, {}),
-			unit.id in _air_planes, _toggle_air.bind(unit.id))
-		tile.tooltip_text = "%s · %s" % [unit.name, "图外机场" if unit.hex == "" else unit.hex]
-		if _air_target == AirBasing.BOX and unit.hex == "" and unit.id not in _air_planes:
-			(tile as Button).disabled = true
-	if planes.is_empty():
-		_row("无激活飞机", Style32.MUTED)
-	_rule()
-	_kv("目标", target_name)
-	_kv("已选", "%d 架" % _air_planes.size())
-	if _air_kind in ["transport", "air-drop"]:
-		var cargo_choices := _air_cargo_choices()
-		if not cargo_choices.is_empty():
-			_kv("载货", "%d 件" % _air_cargo.size())
-			_ui.chips(_hud.content, cargo_choices, func(id: String) -> void:
-				var picked: Dictionary = {}
-				for choice: Dictionary in cargo_choices:
-					if str(choice.get("id", "")) == id:
-						picked = (choice.get("cargo", {}) as Dictionary).duplicate(true)
-						break
-				if picked.is_empty():
-					return
-				var existing := -1
-				for index in _air_cargo.size():
-					var row: Dictionary = _air_cargo[index]
-					if picked.has("tokens") and row.has("tokens"):
-						existing = index
-						break
-					if picked.has("unitId") and str(row.get("unitId", "")) == str(picked.get("unitId", "")):
-						existing = index
-						break
-				if existing >= 0:
-					var same: bool = JSON.stringify(_air_cargo[existing]) == JSON.stringify(picked)
-					_air_cargo.remove_at(existing)
-					if not same:
-						_air_cargo.append(picked)
-				else:
-					_air_cargo.append(picked)
-				_render(), "")
-	var intercept_choices: Array = []
-	var defender_choices: Array = []
-	var plan_ok := false
-	if not _air_planes.is_empty() and _air_target != "":
-		var plan: Dictionary = _game.air_mission_plan(_air_kind, _air_planes, _air_target)
-		if not plan.ok:
-			_row(str(plan.errorMessage), Style32.ALERT)
-		else:
-			plan_ok = true
-			var legs: Dictionary = plan.value.get("aircraft", {})
-			var used := 0
-			var maximum := 0
-			for id: Variant in legs:
-				var leg: Dictionary = legs[id]
-				used = maxi(used, int(leg.get("distance", 0)))
-				maximum = maxi(maximum, int(leg.get("maximum", 0)))
-			_kv("航程", "%d / %d" % [used, maximum])
-			if _air_kind == "barrage":
-				var strength := 0.0
-				for id: String in _air_planes:
-					var plane: Dictionary = _game.state.units.get(id, {})
-					var definition: Dictionary = _game.catalog.aircraft.get(plane.definitionId, {})
-					strength += float(definition.get("barrageStrengthBack", 0) if plane.get("reduced", false) else definition.get("barrageStrength", 0))
-				_kv("强度", _number_text(strength))
-			var intercept: Dictionary = _game.air_interception_options(_air_kind, _air_planes, _air_target)
-			var interceptors: Array = intercept.get("interceptors", [])
-			for row: Dictionary in interceptors:
-				intercept_choices.append({"id": str(row.get("id", "")),
-					"label": "%s(%s)" % [str(row.get("name", "")), str(row.get("hex", ""))]})
-			if not intercept_choices.is_empty():
-				_kv("可拦截", "%d 架" % intercept_choices.size())
-				_ui.chips(_hud.content, intercept_choices, func(id: String) -> void:
-					_air_interceptor = id
-					_air_stage = 1
-					_render(), _air_interceptor)
-				for row: Dictionary in intercept.get("defenders", []):
-					defender_choices.append({"id": str(row.get("id", "")),
-						"label": "%s · 空战 %s" % [str(row.get("name", "")), str(row.get("rating", 0))]})
-				if not defender_choices.is_empty():
-					_kv("护航指派", "被拦截机")
-					_ui.chips(_hud.content, defender_choices, func(id: String) -> void:
-						_air_defender = id
-						_render(), _air_defender)
-	if _air_interceptor != "":
-		var kept := false
-		for row: Dictionary in intercept_choices:
-			if str(row.get("id", "")) == _air_interceptor:
-				kept = true
-				break
-		if not kept:
-			_air_interceptor = ""
-			_air_stage = 0
-	if _air_defender != "":
-		var kept_defender := false
-		for row: Dictionary in defender_choices:
-			if str(row.get("id", "")) == _air_defender:
-				kept_defender = true
-				break
-		if not kept_defender:
-			_air_defender = ""
-	if defender_choices.size() == 1 and _air_defender == "":
-		_air_defender = str(defender_choices[0].get("id", ""))
-	if _air_kind == "air-drop" and _air_target != "":
-		var combat_ids: Array = []
-		for raw_item: Variant in _air_cargo:
-			if raw_item is Dictionary and (raw_item as Dictionary).has("unitId"):
-				combat_ids.append(str((raw_item as Dictionary).get("unitId", "")))
-		if combat_ids.is_empty():
-			_kv("空投计划", "补给空投免计划")
-		else:
-			var all_ready := true
-			for uid: String in combat_ids:
-				if not _game.airdrop_ready(_air_target, uid):
-					all_ready = false
-					break
-			_kv("空投计划", "已就绪" if all_ready else "未就绪（整备阶段登记）")
-	_add_action("取消", _dismiss)
-	if plan_ok and not intercept_choices.is_empty():
-		var intercept_button := _add_action("拦截", _air_intercept, false)
-		intercept_button.disabled = _air_interceptor == "" or _air_defender == ""
-	var fire := _add_action("轰炸" if _air_kind == "barrage" else "出击", _confirm_air, true)
-	fire.disabled = not plan_ok
+	var picked: Dictionary = AirUI.return_set_current(_air_return_state, id)
+	_notice = "" if bool(picked.get("ok", false)) else str(picked.get("message", ""))
+	_render()
+
+
+func _air_return_choice(current_id: String, value: String) -> void:
+	if _air_return_state.is_empty():
+		return
+	var picked: Dictionary
+	if value == "__box__":
+		picked = AirUI.return_choose_box(_air_return_state, current_id)
+	else:
+		picked = AirUI.return_choose_base(_air_return_state, value, current_id)
+	_notice = "" if bool(picked.get("ok", false)) else str(picked.get("message", ""))
+	_render()
+
+
+func _air_flow_return() -> void:
+	if _game.air_mission_flow().is_empty():
+		return
+	if _air_return_state.is_empty():
+		_sync_air_return_state(_game.air_mission_flow())
+	var planned: Dictionary = AirUI.return_command(_air_return_state)
+	if not bool(planned.get("ok", false)):
+		_notice = str(planned.get("message", "请先选择全部返航落点"))
+		_render()
+		return
+	var result := _dispatch(planned.get("command", {}))
+	if not result.ok:
+		_notice = str(result.errorMessage)
+		_render()
+		return
+	_reset_air_ui()
+	_action = ""
+	_notice = "返航完成（14.1c）"
+	_render()
 
 
 func _airdrop_refit_drawer() -> void:
@@ -3263,32 +3791,6 @@ func _cancel_airdrop(unit_id: String) -> void:
 func _delay_airdrop(unit_id: String) -> void:
 	var result := _dispatch({"type": "airdrop-delay", "unitId": unit_id})
 	_notice = "空投计划已推迟" if result.ok else str(result.errorMessage)
-	_render()
-
-
-func _air_intercept() -> void:
-	var intercept: Dictionary = _game.air_interception_options(_air_kind, _air_planes, _air_target)
-	var interceptors: Array = intercept.get("interceptors", [])
-	var defenders: Array = intercept.get("defenders", [])
-	var chosen_id := _air_interceptor
-	if chosen_id == "" and interceptors.size() == 1:
-		chosen_id = str(interceptors[0].get("id", ""))
-	var defender_id := _air_defender
-	if defender_id == "" and defenders.size() == 1:
-		defender_id = str(defenders[0].get("id", ""))
-	if chosen_id == "" or defender_id == "" or defenders.is_empty():
-		_notice = "须选定拦截机与被拦截机"
-		_render()
-		return
-	var result := _dispatch({"type": "air-interception", "interceptorId": chosen_id,
-		"defenderId": defender_id, "missionSide": str(intercept.get("missionSide", _game.actor())),
-		"kind": _air_kind, "planeIds": _air_planes.duplicate(), "target": _air_target})
-	if result.ok:
-		var report: Dictionary = result.value.get("report", {})
-		_notice = "拦截：%s" % ("拦截机胜" if bool(report.get("interceptorWon", false)) else "拦截机返航")
-		_air_stage = 2
-	else:
-		_notice = str(result.errorMessage)
 	_render()
 
 
@@ -3396,48 +3898,8 @@ func _air_target_hexes() -> Array:
 	return rows
 
 
-func _toggle_air(id: String) -> void:
-	if id in _air_planes:
-		_air_planes.erase(id)
-	else:
-		_air_planes.append(id)
-	_notice = ""
-	_render()
-
-
-func _confirm_air() -> void:
-	var payload: Dictionary = {"type": "air-mission", "kind": _air_kind, "planeIds": _air_planes, "target": _air_target}
-	if _air_kind in ["transport", "air-drop"] and not _air_cargo.is_empty():
-		payload["options"] = {"cargo": _air_cargo.duplicate(true)}
-	var result := _dispatch(payload)
-	if result.ok:
-		var report: Dictionary = result.value.get("report", {})
-		if _air_kind in ["barrage", "hip-shoot"]:
-			_notice = "%s %s · %s" % [_air_label(_air_kind), _air_target, str(report.get("code", ""))]
-		else:
-			_notice = "空军任务 %s → %s" % [_air_label(_air_kind), "图外机场" if _air_target == AirBasing.BOX else _air_target]
-		var flak: Dictionary = report.get("flak", {})
-		if not flak.is_empty():
-			_notice += ActionUI.flak_report_suffix(flak)
-		_air_planes = []
-		_air_cargo = []
-		_air_interceptor = ""
-		_air_defender = ""
-		_air_stage = 0
-		_air_target = ""
-		_dump_blow_hex = ""
-		_action = ""
-		_render()
-	else:
-		_notice = str(result.errorMessage)
-		_render()
-
-
 func _air_label(kind: String) -> String:
-	for entry: Array in AIR_KINDS:
-		if entry[0] == kind:
-			return str(entry[1])
-	return kind
+	return AirUI.kind_label(kind)
 
 
 func _roll_variable_repl() -> void:
@@ -6424,14 +6886,7 @@ func _reset_after_load() -> void:
 	_refit_source = ""
 	_refit_state = {}
 	_box_units = []
-	_air_planes = []
-	_air_target = ""
-	_air_kind = "barrage"
-	_air_cargo = []
-	_air_interceptor = ""
-	_air_defender = ""
-	_air_stage = 0
-	_airdrop_unit = ""
+	_reset_air_ui()
 	_barrage_units = []
 	_barrage_target = ""
 	_barrage_preview = {}

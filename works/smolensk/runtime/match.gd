@@ -41,6 +41,7 @@ const DumpBlowActions := preload("res://scripts/rules/series/actions/dump_blow_a
 const AirRefitActions := preload("res://scripts/rules/series/actions/air_refit_actions.gd")
 const BarrageActions := preload("res://scripts/rules/series/actions/barrage_actions.gd")
 const AirMissionActions := preload("res://scripts/rules/series/actions/air_mission_actions.gd")
+const AirMissionFlow := preload("res://scripts/rules/series/actions/air_mission_flow.gd")
 const AirInterception := preload("res://scripts/rules/series/air_interception.gd")
 const ModeActions := preload("res://scripts/rules/series/actions/mode_actions.gd")
 const FuelActions := preload("res://scripts/rules/series/actions/fuel_actions.gd")
@@ -98,6 +99,8 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 		game.state["setupEffectsApplied"] = true
 	game.state["refittedBases"] = {}
 	game.state["airMissions"] = {}
+	game.state["airSegment"] = "movement"
+	game.state["airMissionFlow"] = {}
 	game.state["replHoldings"] = {
 		"axis": {"ftr": 0, "tac": 0, "pax": 0, "eq": 0},
 		"soviet": {"ftr": 0, "tac": 0, "pax": 0, "eq": 0},
@@ -616,6 +619,8 @@ func advance() -> Dictionary:
 		return confirm_setup()
 	if state.outcome != "" or not state.pending.is_empty():
 		return Result.failure("smolensk:phase-pending", "先完成当前结算")
+	if not _air_flow().is_empty():
+		return Result.failure("smolensk:air-mission-active", "先完成当前空军任务（14.2f）")
 	var single_turn := bool(scenario.scenario.get("singlePlayerTurn", false))
 	var leaving_phase: String = state.phase
 	var leaving_actor: String = actor()
@@ -754,6 +759,10 @@ func advance() -> Dictionary:
 	if state.phase == Phase.SUPPLY:
 		Supply.open(self)
 	_close_breakdown_window()
+	if state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION]:
+		state["airSegment"] = "movement"
+	else:
+		state["airSegment"] = ""
 	if state.phase == Phase.MOVEMENT:
 		_open_breakdown_window("startMove", actor())
 	_snapshot_phase_origins()
@@ -952,9 +961,11 @@ func air_interception_options(kind: String, plane_ids: Array, target: String) ->
 	var options: Array = []
 	for plane: Dictionary in interceptors:
 		var definition: Dictionary = catalog.aircraft.get(str(plane.get("definitionId", "")), {})
+		var rating := int(plane.get("airCombatRating", 0))
+		if rating <= 0:
+			rating = int(definition.get("airCombatRatingBack", definition.get("airCombatRating", 0)) if plane.get("reduced", false) else definition.get("airCombatRating", 0))
 		options.append({"id": str(plane.get("id", "")), "name": str(plane.get("name", plane.get("definitionId", ""))),
-			"hex": str(plane.get("hex", "")),
-			"rating": int(definition.get("airCombatRatingBack", definition.get("airCombatRating", 0)) if plane.get("reduced", false) else definition.get("airCombatRating", 0))})
+			"hex": str(plane.get("hex", "")), "rating": rating})
 	return {"interceptors": options, "defenders": defenders, "missionSide": actor(), "interceptSide": enemy,
 		"inPatrolZone": target in AirInterception.patrol_zone_hexes(context, enemy)}
 
@@ -969,6 +980,476 @@ func execute_air_interception(interceptor_id: String, defender_id: String, missi
 		return planned
 	_apply_action_patch(planned.value.patch)
 	return Result.success(planned.value.report)
+
+
+## ── 14.2f 空军任务分步流程（界面接入；原子 execute_air_mission 保留兼容）──
+
+func _air_flow() -> Dictionary:
+	var raw: Variant = state.get("airMissionFlow", {})
+	return raw if raw is Dictionary else {}
+
+
+func air_mission_flow() -> Dictionary:
+	var flow := _air_flow()
+	return flow.duplicate(true) if not flow.is_empty() else {}
+
+
+func air_segment() -> String:
+	return AirMissionFlow.segment_of(state)
+
+
+func air_mission_plane_limit(kind: String) -> int:
+	return AirMissionFlow.plane_limit(kind)
+
+
+## 在移动/反应/进击阶段切换环节（14.2e / 10.0）：移动环节只出移动类任务，轰炸环节只出轰炸类任务。
+func set_air_segment(segment: String) -> Dictionary:
+	if is_setup_open():
+		return Result.failure("smolensk:air-segment-setup", "先完成初设")
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	if not state.pending.is_empty():
+		return Result.failure("smolensk:air-segment-pending", "先完成当前结算")
+	if not _air_flow().is_empty():
+		return Result.failure("smolensk:air-mission-active", "先完成当前空军任务（14.2f）")
+	if not StackMovement.active(self).is_empty():
+		return StackMovement.blocked()
+	if not segment in ["movement", "barrage"]:
+		return Result.failure("smolensk:air-segment-value", "未知环节：%s" % segment)
+	if not state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION]:
+		return Result.failure("smolensk:air-segment-phase", "当前阶段没有轰炸环节")
+	state["airSegment"] = segment
+	clear_caches()
+	_log("环节切换：%s" % ("轰炸环节" if segment == "barrage" else "移动环节"))
+	return Result.success({"segment": segment})
+
+
+## 右键菜单候选：当前环节允许且至少一架激活飞机能对目标格执行的任务类型。
+func air_menu_kinds(hex: String) -> Array:
+	if hex == "" or is_setup_open() or state.outcome != "" or not state.pending.is_empty():
+		return []
+	if not StackMovement.active(self).is_empty():
+		return []
+	var segment := air_segment()
+	if segment == "":
+		return []
+	var out: Array = []
+	for kind: String in AirMissionFlow.kinds_for_segment(segment):
+		var possible := false
+		for raw_unit: Variant in state.units.values():
+			var unit: Dictionary = raw_unit if raw_unit is Dictionary else {}
+			if str(unit.get("kind", "")) != "aircraft" or str(unit.get("side", "")) != actor() \
+					or not bool(unit.get("active", false)) or int(unit.get("steps", 0)) <= 0:
+				continue
+			var planned := AirPlanning.plan(self, kind, [str(unit.get("id", ""))], hex)
+			if planned.ok:
+				possible = true
+				break
+		if possible:
+			out.append(kind)
+	return out
+
+
+func _alive_plane_ids(raw_ids: Variant) -> Array:
+	var out: Array = []
+	if not raw_ids is Array:
+		return out
+	for raw_id: Variant in raw_ids:
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id) is Dictionary else {}
+		if unit.is_empty() or str(unit.get("kind", "")) != "aircraft" or int(unit.get("steps", 0)) <= 0:
+			continue
+		if not bool(unit.get("active", false)):
+			continue
+		if not out.has(id):
+			out.append(id)
+	return out
+
+
+func _surviving_plane_ids(raw_ids: Variant) -> Array:
+	var out: Array = []
+	if not raw_ids is Array:
+		return out
+	for raw_id: Variant in raw_ids:
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id) is Dictionary else {}
+		if unit.is_empty() or str(unit.get("kind", "")) != "aircraft" or int(unit.get("steps", 0)) <= 0:
+			continue
+		if not out.has(id):
+			out.append(id)
+	return out
+
+
+func air_mission_begin(kind: String, plane_ids: Array, target: String, options := {}) -> Dictionary:
+	if not _air_flow().is_empty():
+		return Result.failure("smolensk:air-mission-active", "已有空军任务待完成（14.2f）")
+	if is_setup_open():
+		return Result.failure("smolensk:air-setup", "先完成初设")
+	if state.outcome != "":
+		return Result.failure("smolensk:outcome", "对局已结束")
+	if not state.pending.is_empty():
+		return Result.failure("smolensk:air-pending", "先完成当前结算")
+	if not StackMovement.active(self).is_empty():
+		return StackMovement.blocked()
+	if not kind in AirMissionFlow.main_kinds():
+		return Result.failure("smolensk:air-kind", "该任务走专用入口（14.11 / 14.5）")
+	if not AirMissionFlow.kind_allowed(kind, air_segment()):
+		return Result.failure("smolensk:air-segment", "该任务类型不属于当前环节（14.2e）")
+	var planned := AirPlanning.plan(self, kind, plane_ids, target)
+	if not planned.ok:
+		return planned
+	var before: Dictionary = state.duplicate(true)
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var built := AirMissionFlow.new_flow(context, kind, plane_ids, target, options)
+	if not built.ok:
+		return built
+	var flow: Dictionary = built.value
+	state["airMissionFlow"] = flow
+	_log("宣布空军任务：%s → %s（%d 架，14.2f）" % [kind, target, (flow.get("planes", []) as Array).size()])
+	if str(flow.get("step", "")) == "airCombat":
+		return Result.success({"flow": air_mission_flow(), "step": "airCombat", "kind": kind, "target": target})
+	var after := _air_flow_after_combat(flow, {})
+	if not after.ok:
+		state = before
+		clear_caches()
+		return after
+	return Result.success({"flow": air_mission_flow(), "step": str(_air_flow().get("step", "")),
+		"kind": kind, "target": target})
+
+
+func air_mission_continue(action := {}) -> Dictionary:
+	var flow := _air_flow()
+	if flow.is_empty():
+		return Result.failure("smolensk:air-mission", "没有进行中的空军任务")
+	var step := str(flow.get("step", ""))
+	var before: Dictionary = state.duplicate(true)
+	if step == "airCombat":
+		var context := AirPlanning.context(self)
+		context.merge(_action_context(), true)
+		var resolved := AirMissionFlow.resolve_air_combat(context, flow)
+		if not resolved.ok:
+			return resolved
+		_apply_action_patch(resolved.value.patch)
+		var next_flow: Dictionary = (resolved.value.get("flow", {}) as Dictionary).duplicate(true)
+		next_flow["step"] = "interception"
+		state["airMissionFlow"] = next_flow
+		var after := _air_flow_after_combat(next_flow, {})
+		if not after.ok:
+			state = before
+			clear_caches()
+			return after
+		return Result.success({"flow": air_mission_flow(), "step": str(_air_flow().get("step", "")),
+			"kind": str(next_flow.get("kind", "")), "target": str(next_flow.get("target", "")),
+			"report": resolved.value.get("report", {})})
+	if step == "interception":
+		if not action.has("declared"):
+			return Result.failure("smolensk:air-intercept-response", "请先给出拦截应答（14.5）")
+		var after := _air_flow_after_combat(flow, action)
+		if not after.ok:
+			state = before
+			clear_caches()
+			return after
+		return Result.success({"flow": air_mission_flow(), "step": str(_air_flow().get("step", "")),
+			"kind": str(flow.get("kind", "")), "target": str(flow.get("target", ""))})
+	return Result.failure("smolensk:air-step", "当前没有待处理的空战或拦截决策点")
+
+
+func _air_flow_after_combat(flow: Dictionary, action: Dictionary) -> Dictionary:
+	var current: Dictionary = flow.duplicate(true)
+	var kind := str(current.get("kind", ""))
+	var target := str(current.get("target", ""))
+	if bool(current.get("aborted", false)) or _alive_plane_ids(current.get("flying", [])).is_empty():
+		current["flying"] = []
+		current["aborted"] = true
+		current["step"] = "resolveMission"
+		state["airMissionFlow"] = current
+		return Result.success(true)
+	var flying: Array = _alive_plane_ids(current.get("flying", []))
+	var intercept := air_interception_options(kind, flying, target)
+	var interceptors: Array = intercept.get("interceptors", []) if intercept.get("interceptors", []) is Array else []
+	var candidates: Array = []
+	for raw_row: Variant in interceptors:
+		if raw_row is Dictionary:
+			var row: Dictionary = raw_row
+			candidates.append({"id": str(row.get("id", "")), "name": str(row.get("name", "")),
+				"hex": str(row.get("hex", "")), "rating": int(row.get("rating", 0))})
+	var defenders: Array = []
+	for raw_row: Variant in (intercept.get("defenders", []) if intercept.get("defenders", []) is Array else []):
+		if raw_row is Dictionary:
+			var row: Dictionary = raw_row
+			defenders.append({"id": str(row.get("id", "")), "name": str(row.get("name", "")),
+				"rating": int(row.get("rating", 0))})
+	if not candidates.is_empty():
+		if not action.has("declared"):
+			current["step"] = "interception"
+			current["interception"] = {"eligible": true, "candidates": candidates,
+				"defenders": defenders, "declared": false, "interceptorId": "", "combat": {}}
+			state["airMissionFlow"] = current
+			return Result.success(true)
+		if bool(action.get("declared", false)):
+			var interceptor_id := str(action.get("interceptorId", ""))
+			var valid_ids: Array = candidates.map(func(row: Dictionary) -> String: return str(row.get("id", "")))
+			if interceptor_id == "" or not valid_ids.has(interceptor_id):
+				return Result.failure("smolensk:air-interceptor", "请选择具备资格的拦截机（14.5）")
+			var defender_id := str(action.get("defenderId", ""))
+			var defender_ids: Array = defenders.map(func(row: Dictionary) -> String: return str(row.get("id", "")))
+			if defender_id == "":
+				var best := ""
+				var best_rating := -1
+				for row: Dictionary in defenders:
+					if int(row.get("rating", 0)) > best_rating:
+						best_rating = int(row.get("rating", 0))
+						best = str(row.get("id", ""))
+				defender_id = best
+			if not defender_ids.has(defender_id):
+				return Result.failure("smolensk:air-defender", "请选择任务飞机中一架应战（14.3e-B）")
+			var inter := execute_air_interception(interceptor_id, defender_id,
+				str(current.get("side", actor())), kind, flying, target)
+			if not inter.ok:
+				return inter
+			var inter_report: Dictionary = inter.value.get("report", {}) if inter.value.get("report") is Dictionary else {}
+			current["interception"] = {"eligible": true, "candidates": candidates,
+				"defenders": defenders, "declared": true, "interceptorId": interceptor_id,
+				"defenderId": defender_id, "combat": inter_report}
+			if bool(inter_report.get("missionAborted", false)):
+				current["aborted"] = true
+				current["flying"] = []
+				current["step"] = "resolveMission"
+				state["airMissionFlow"] = current
+				return Result.success(true)
+		else:
+			current["interception"] = {"eligible": true, "candidates": candidates,
+				"defenders": defenders, "declared": false, "interceptorId": "", "combat": {}}
+		state["airMissionFlow"] = current
+	elif action.has("declared") and bool(action.get("declared", false)):
+		return Result.failure("smolensk:air-interceptor", "没有可用的拦截机（14.5）")
+	return _air_flow_resolve_flak(current)
+
+
+func _air_flow_resolve_flak(flow: Dictionary) -> Dictionary:
+	var current: Dictionary = flow.duplicate(true)
+	var kind := str(current.get("kind", ""))
+	var target := str(current.get("target", ""))
+	var flying: Array = _alive_plane_ids(current.get("flying", []))
+	if flying.is_empty():
+		current["aborted"] = true
+		current["flying"] = []
+		current["step"] = "resolveMission"
+		state["airMissionFlow"] = current
+		return Result.success(true)
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var options: Dictionary = current.get("options", {}) if current.get("options", {}) is Dictionary else {}
+	var flak := AirMissionActions.resolve_flak(context, kind, flying, target, options)
+	if not flak.ok:
+		return flak
+	var report: Dictionary = flak.value.get("report", {}) if flak.value.get("report") is Dictionary else {}
+	var patch: Dictionary = flak.value.get("patch", {}) if flak.value.get("patch") is Dictionary else {}
+	if not patch.is_empty():
+		_apply_action_patch(patch)
+	flying = _alive_plane_ids(flying)
+	current["flak"] = report
+	current["flying"] = flying
+	if flying.is_empty():
+		current["aborted"] = true
+	current["step"] = "resolveMission"
+	state["airMissionFlow"] = current
+	return Result.success(true)
+
+
+func air_mission_settle() -> Dictionary:
+	var flow := _air_flow()
+	if flow.is_empty():
+		return Result.failure("smolensk:air-mission", "没有进行中的空军任务")
+	if str(flow.get("step", "")) != "resolveMission":
+		return Result.failure("smolensk:air-step", "当前不在任务结算决策点")
+	var kind := str(flow.get("kind", ""))
+	var target := str(flow.get("target", ""))
+	var flying: Array = _alive_plane_ids(flow.get("flying", []))
+	if bool(flow.get("aborted", false)) or flying.is_empty():
+		var aborted_outcome := {"aborted": true, "detail": "任务中止：没有可执行任务或返航的飞机"}
+		flow["outcome"] = aborted_outcome
+		flow["returning"] = []
+		state.erase("airMissionFlow")
+		clear_caches()
+		_log("空军任务中止：%s → %s（14.2f-E）" % [kind, target])
+		return Result.success({"finished": true, "outcome": aborted_outcome, "kind": kind,
+			"target": target, "flow": flow})
+	flow["flying"] = flying
+	var outcome: Dictionary = {}
+	var returning: Array = []
+	if kind == "fighter-sweep":
+		var missions: Dictionary = state.get("airMissions", {}) if state.get("airMissions", {}) is Dictionary else {}
+		var mission_copy: Dictionary = (missions as Dictionary).duplicate(true)
+		mission_copy[str(flow.get("side", ""))] = {"kind": kind, "planes": flying.duplicate(),
+			"target": target, "outcome": (flow.get("airCombat", {}) as Dictionary).duplicate(true)}
+		state["airMissions"] = mission_copy
+		var combat_report: Dictionary = flow.get("airCombat", {}) if flow.get("airCombat", {}) is Dictionary else {}
+		outcome = {"kind": kind, "target": target, "outcome": combat_report.duplicate(true),
+			"detail": str(combat_report.get("detail", "空战已结算"))}
+		returning = _surviving_plane_ids(flying)
+		_log("空军任务结算：%s → %s（14.2f-F）" % [kind, target])
+	else:
+		var context := AirPlanning.context(self)
+		context.merge(_action_context(), true)
+		var options: Dictionary = (flow.get("options", {}) as Dictionary).duplicate(true) if flow.get("options", {}) is Dictionary else {}
+		var flak: Dictionary = flow.get("flak", {}) if flow.get("flak", {}) is Dictionary else {}
+		if bool(flak.get("applies", false)) and bool(flak.get("hit", false)):
+			options["afterFlak"] = true
+		var executed := AirMissionActions.execute(context, kind, flying, target, "", options)
+		if not executed.ok:
+			return executed
+		_apply_action_patch(executed.value.patch)
+		outcome = executed.value.get("result", {}) if executed.value.get("result") is Dictionary else {}
+		returning = _surviving_plane_ids(flying)
+		_log("空军任务结算：%s → %s（14.2f-F）" % [kind, target])
+	if returning.is_empty():
+		flow["outcome"] = outcome
+		flow["returning"] = []
+		state.erase("airMissionFlow")
+		clear_caches()
+		_log("空军任务结束：无可返航飞机")
+		return Result.success({"finished": true, "outcome": outcome, "kind": kind,
+			"target": target, "flow": flow})
+	flow["outcome"] = outcome
+	flow["returning"] = returning
+	flow["step"] = "returnToBase"
+	state["airMissionFlow"] = flow
+	return Result.success({"flow": air_mission_flow(), "step": "returnToBase", "outcome": outcome,
+		"kind": kind, "target": target})
+
+
+## 当前返航步骤的逐机候选（基地与图外机场均由规则层按航程筛好）；共享 UI 只展示与选点。
+func air_return_options() -> Array:
+	var flow := _air_flow()
+	if flow.is_empty() or str(flow.get("step", "")) != "returnToBase":
+		return []
+	var side := str(flow.get("side", ""))
+	var target := str(flow.get("target", ""))
+	var origins: Dictionary = flow.get("origins", {}) if flow.get("origins", {}) is Dictionary else {}
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var box_cb: Variant = context.get("airBoxDistance", null)
+	var rows: Array = []
+	for raw_id: Variant in (flow.get("returning", []) if flow.get("returning", []) is Array else []):
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id) is Dictionary else {}
+		if unit.is_empty() or int(unit.get("steps", 0)) <= 0:
+			continue
+		var definition: Dictionary = catalog.aircraft.get(str(unit.get("definitionId", "")), {})
+		var range_max := int(definition.get("rangeHexes", 0))
+		var origin := str(origins.get(id, ""))
+		var bases: Array = []
+		for raw_base: Variant in state.airBases:
+			if not raw_base is Dictionary:
+				continue
+			var base: Dictionary = raw_base
+			if str(base.get("side", "")) != side or str(base.get("kind", "hex")) != "hex":
+				continue
+			var hex := str(base.get("hex", ""))
+			if hex == "" or not board.area.has(hex):
+				continue
+			var dist := int(board.distance(target, hex))
+			if dist >= 0 and dist <= range_max:
+				bases.append({"hex": hex, "label": hex, "departure": hex == origin})
+		var box_available := origin == ""
+		if not box_available and box_cb is Callable and (box_cb as Callable).is_valid():
+			var box_dist := int((box_cb as Callable).call(unit, target))
+			box_available = box_dist >= 0 and box_dist <= range_max
+		rows.append({"id": id, "name": str(unit.get("name", id)), "origin": origin,
+			"departure": origin, "fromBox": origin == "", "bases": bases,
+			"boxAvailable": box_available})
+	return rows
+
+
+func air_mission_return(returns := []) -> Dictionary:
+	var flow := _air_flow()
+	if flow.is_empty():
+		return Result.failure("smolensk:air-mission", "没有进行中的空军任务")
+	if str(flow.get("step", "")) != "returnToBase":
+		return Result.failure("smolensk:air-step", "当前不在返航步骤")
+	var side := str(flow.get("side", ""))
+	var target := str(flow.get("target", ""))
+	var origins: Dictionary = flow.get("origins", {}) if flow.get("origins", {}) is Dictionary else {}
+	var chosen: Dictionary = {}
+	if returns is Array:
+		for raw_row: Variant in (returns as Array):
+			if raw_row is Dictionary:
+				var row: Dictionary = raw_row
+				var id := str(row.get("aircraftId", row.get("unitId", "")))
+				if id != "":
+					chosen[id] = row
+	var context := AirPlanning.context(self)
+	context.merge(_action_context(), true)
+	var box_cb: Variant = context.get("airBoxDistance", null)
+	var plans: Array = []
+	for raw_id: Variant in (flow.get("returning", []) if flow.get("returning", []) is Array else []):
+		var id := str(raw_id)
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id) is Dictionary else {}
+		if unit.is_empty() or int(unit.get("steps", 0)) <= 0:
+			continue
+		var definition: Dictionary = catalog.aircraft.get(str(unit.get("definitionId", "")), {})
+		var range_max := int(definition.get("rangeHexes", 0))
+		var origin := str(origins.get(id, ""))
+		var row: Dictionary = chosen.get(id, {}) if chosen.get(id, {}) is Dictionary else {}
+		var off_box := bool(row.get("offMapBox", false))
+		var base_hex := str(row.get("baseHex", ""))
+		if row.is_empty() or (not off_box and base_hex == ""):
+			if origin == "":
+				off_box = true
+			else:
+				base_hex = origin
+		var plane_name := str(unit.get("name", id))
+		if off_box:
+			if origin != "":
+				if not (box_cb is Callable and (box_cb as Callable).is_valid()):
+					return Result.failure("smolensk:air-return-range", "无法计算图外机场返航距离")
+				var box_dist := int((box_cb as Callable).call(unit, target))
+				if box_dist < 0 or box_dist > range_max:
+					return Result.failure("smolensk:air-return-range",
+						"%s 返航图外机场超出航程（%d / %d）" % [plane_name, box_dist, range_max])
+			plans.append({"id": id, "offMapBox": true, "baseHex": ""})
+		else:
+			if base_hex == "":
+				return Result.failure("smolensk:air-return-base", "%s 未选返航基地（14.1c）" % plane_name)
+			var base_ok := false
+			for raw_base: Variant in state.airBases:
+				if raw_base is Dictionary:
+					var base: Dictionary = raw_base
+					if str(base.get("side", "")) == side and str(base.get("hex", "")) == base_hex \
+							and str(base.get("kind", "hex")) == "hex":
+						base_ok = true
+						break
+			if not base_ok:
+				return Result.failure("smolensk:air-return-base",
+					"%s 的返航点不是本方空军基地（14.1c）" % plane_name)
+			var dist := int(board.distance(target, base_hex))
+			if dist < 0 or dist > range_max:
+				return Result.failure("smolensk:air-return-range",
+					"%s 返航基地超出航程（%d / %d）" % [plane_name, dist, range_max])
+			plans.append({"id": id, "offMapBox": false, "baseHex": base_hex})
+	var returned: Array = []
+	for row: Dictionary in plans:
+		var id := str(row.get("id", ""))
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id) is Dictionary else {}
+		if unit.is_empty():
+			continue
+		if bool(row.get("offMapBox", false)):
+			unit["hex"] = ""
+			unit["box"] = "air"
+		else:
+			unit["hex"] = str(row.get("baseHex", ""))
+			unit["box"] = ""
+		unit["active"] = false
+		state.units[id] = unit
+		returned.append({"aircraftId": id, "offMapBox": bool(row.get("offMapBox", false)),
+			"baseHex": str(row.get("baseHex", ""))})
+	state.erase("airMissionFlow")
+	clear_caches()
+	_log("空军任务返航（14.1c）：%d 架返回并转非激活" % returned.size())
+	return Result.success({"finished": true, "returns": returned, "kind": str(flow.get("kind", "")),
+		"target": target, "flow": flow})
 
 
 func artillery_candidates() -> Array:

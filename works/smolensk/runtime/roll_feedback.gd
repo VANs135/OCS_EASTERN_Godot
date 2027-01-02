@@ -44,6 +44,38 @@ static func describe(action: Dictionary, report: Dictionary, groups: Array) -> D
 	var labels: Array = []
 	var flak: Dictionary = report.get("flak", {})
 	var notes := {}
+	if type in ["air-mission-begin", "air-mission-continue", "air-mission-settle", "air-mission-return"]:
+		var flow: Dictionary = report.get("flow", {}) if report.get("flow", {}) is Dictionary else {}
+		var staged_kind := str(action.get("kind", flow.get("kind", report.get("kind", ""))))
+		target = str(action.get("target", flow.get("target", target)))
+		if flow.get("flak", null) is Dictionary and (flow.get("flak", {}) as Dictionary).get("applies", false):
+			flak = flow.get("flak", {})
+		title = str(MISSIONS.get(staged_kind, "空军任务"))
+		var staged_rounds: Variant = report.get("rounds", null)
+		if not staged_rounds is Array and report.get("report", null) is Dictionary:
+			staged_rounds = (report.get("report", {}) as Dictionary).get("rounds", null)
+		if staged_rounds is Array and not (staged_rounds as Array).is_empty():
+			for index in range(groups.size()):
+				labels.append("空战" if groups.size() == 1 else "空战 %d" % (index + 1))
+		elif flak.get("applies", false):
+			labels.append("防空")
+			var staged_modifier := int(flak.get("drm", 0))
+			notes[0] = ("%+d 修正  " % staged_modifier if staged_modifier else "") + (
+				"命中" if flak.get("hit", false) else "未命中")
+			if int(flak.get("lossDie", 0)) > 0:
+				labels.append("防空损失")
+		else:
+			labels.append(title)
+		var staged_rows: Array = []
+		for index in range(groups.size()):
+			var label := str(labels[index]) if index < labels.size() else (
+				"投骰" if groups.size() == 1 else "第 %d 组" % (index + 1))
+			var line := "%s    %s" % [label, _numbers(groups[index])]
+			if notes.has(index):
+				line += "    " + str(notes[index])
+			staged_rows.append(line)
+		return {"title": (title + "  " + target).strip_edges(), "rows": staged_rows,
+			"faces": groups, "outcome": _outcome(report)}
 	if type == "air-mission":
 		title = str(MISSIONS.get(action.get("kind", ""), "空军任务"))
 		if flak.get("applies", false):

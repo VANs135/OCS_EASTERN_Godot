@@ -19,7 +19,7 @@ const PHASE_LABELS := {"aircraft-refit": "飞机整备", "reinforcement": "增�
 const FORM_LABELS := {"setup": "初设中（尚未建立会话）", "advancing": "可推进",
 	"awaiting": "待结算", "terminated": "已终止"}
 const COMMANDS := ["advance", "setup-move", "setup-air-batch", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "stop", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "mobilization-submit", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-mission-begin", "air-mission-continue", "air-mission-settle", "air-mission-return", "air-segment", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "mobilization-submit", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -663,7 +663,9 @@ func dispatch(request: Dictionary) -> Dictionary:
 			if not result.ok:
 				return result
 			var report: Dictionary = result.value if result.get("value") is Dictionary else {}
-			if order.type in ["air-mission", "artillery-barrage", "air-interception", "rebuild"]:
+			if order.type in ["air-mission", "air-mission-begin", "air-mission-continue",
+					"air-mission-settle", "air-mission-return", "air-segment",
+					"artillery-barrage", "air-interception", "rebuild"]:
 				feedback["report"] = report.duplicate(true)
 			if not groups.is_empty():
 				var rolls := RollFeedback.describe(order, report, groups)
@@ -873,6 +875,28 @@ func _run(action: Dictionary) -> Dictionary:
 			if _is_string_list(action.get("planeIds", [])):
 				var air_options: Dictionary = action.get("options", {}) if action.get("options", {}) is Dictionary else {}
 				return _game.execute_air_mission(str(action.get("kind", "barrage")), action.get("planeIds", []), str(action.get("target", "")), air_options)
+		"air-mission-begin":
+			if _is_string_list(action.get("planeIds", [])):
+				var begin_options: Dictionary = action.get("options", {}) if action.get("options", {}) is Dictionary else {}
+				return _game.air_mission_begin(str(action.get("kind", "")), action.get("planeIds", []),
+					str(action.get("target", "")), begin_options)
+		"air-mission-continue":
+			var continue_payload: Dictionary = {}
+			if action.has("declared"):
+				continue_payload["declared"] = bool(action.get("declared", false))
+			if action.get("interceptorId", "") is String:
+				continue_payload["interceptorId"] = str(action.get("interceptorId", ""))
+			if action.get("defenderId", "") is String:
+				continue_payload["defenderId"] = str(action.get("defenderId", ""))
+			return _game.air_mission_continue(continue_payload)
+		"air-mission-settle":
+			return _game.air_mission_settle()
+		"air-mission-return":
+			if action.get("returns", []) is Array:
+				return _game.air_mission_return(action.get("returns", []))
+		"air-segment":
+			if action.get("segment", "") is String:
+				return _game.set_air_segment(str(action.get("segment", "")))
 		"air-interception":
 			if _is_string_list(action.get("planeIds", [])):
 				return _game.execute_air_interception(str(action.get("interceptorId", "")), str(action.get("defenderId", "")),

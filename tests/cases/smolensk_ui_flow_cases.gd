@@ -17,6 +17,8 @@ const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
+const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
+const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 
 
@@ -46,6 +48,10 @@ static func run(ctx: Dictionary) -> void:
 	_reinforcement_slow_flow(expect, compare)
 	_reinforcement_rebuild_flow(expect, compare)
 	_refit_payment_flow(expect, compare)
+	_air_flow_no_combat(expect, compare)
+	_air_flow_combat(expect, compare)
+	_air_flow_interception(expect, compare)
+	_air_transfer_capacity(expect, compare)
 	_source_guards(expect)
 
 
@@ -1989,6 +1995,361 @@ static func _refit_payment_flow(expect: Callable, compare: Callable) -> void:
 	table6.free()
 
 
+static func _air_plane(id: String, definition_id: String, hex: String, side := "axis",
+		active := true, steps := 2, reduced := false, definition_name := "") -> Dictionary:
+	return {"id": id, "definitionId": definition_id, "name": definition_name if definition_name != "" else id,
+		"kind": "aircraft", "side": side, "hex": hex, "active": active, "steps": steps,
+		"stepsLost": 2 - steps, "reduced": reduced, "box": "", "mode": "combat"}
+
+
+static func _air_fixture(mode := "ground_only") -> RefCounted:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.control.clear()
+	game.state["airSegment"] = "movement"
+	game.state["airMissionFlow"] = {}
+	game.state["airMissions"] = {}
+	game.state["weather"] = {"ground": "good", "air": "normal", "die": 6}
+	game.catalog.aircraft["probe-bomber"] = {"id": "probe-bomber", "name": "Probe Bomber",
+		"aircraftType": "B", "rangeHexes": 60, "barrageStrength": 3.0, "barrageStrengthBack": 2.0,
+		"airCombatRating": 0, "airCombatRatingBack": 0, "transportCapacity": 0,
+		"airAbilities": {"canBarrage": true, "canHipShoot": true}}
+	game.catalog.aircraft["probe-fighter"] = {"id": "probe-fighter", "name": "Probe Fighter",
+		"aircraftType": "F", "rangeHexes": 60, "barrageStrength": 2.0, "barrageStrengthBack": 1.0,
+		"airCombatRating": 4, "airCombatRatingBack": 2, "transportCapacity": 0,
+		"airAbilities": {"canBarrage": true, "canInitiateAirCombat": true, "canPatrolZone": true}}
+	game.catalog.aircraft["probe-transport"] = {"id": "probe-transport", "name": "Probe Transport",
+		"aircraftType": "T", "rangeHexes": 60, "barrageStrength": 0, "barrageStrengthBack": 0,
+		"airCombatRating": 0, "airCombatRatingBack": 0, "transportCapacity": 1,
+		"airAbilities": {"canAirDrop": true}}
+	game.catalog.aircraft["enemy-transport"] = {"id": "enemy-transport", "name": "Enemy Transport",
+		"aircraftType": "T", "rangeHexes": 60, "barrageStrength": 0, "airCombatRating": 0,
+		"airCombatRatingBack": 0, "transportCapacity": 0, "airAbilities": {}}
+	game.catalog.aircraft["enemy-fighter"] = {"id": "enemy-fighter", "name": "Enemy Fighter",
+		"aircraftType": "F", "rangeHexes": 60, "barrageStrength": 2.0, "barrageStrengthBack": 1.0,
+		"airCombatRating": 4, "airCombatRatingBack": 2, "transportCapacity": 0,
+		"airAbilities": {"canInitiateAirCombat": true, "canPatrolZone": true}}
+	game.state.airBases = [
+		{"side": "axis", "kind": "hex", "hex": "05.27", "level": 2},
+		{"side": "axis", "kind": "hex", "hex": "05.28", "level": 1},
+	]
+	if mode in ["enemy_transport", "enemy_fighter"]:
+		game.state.airBases.append({"side": "soviet", "kind": "hex", "hex": "19.28", "level": 2})
+	game.state.units = {
+		"pb1": _air_plane("pb1", "probe-bomber", "05.27", "axis", true, 2, false, "Probe Bomber"),
+		"pf1": _air_plane("pf1", "probe-fighter", "05.27", "axis", true, 2, false, "Probe Fighter"),
+		"eg1": {"id": "eg1", "definitionId": "", "name": "Enemy Inf", "kind": "ground",
+			"side": "soviet", "hex": "19.28", "combat": true, "attackCapable": true,
+			"mode": "combat", "steps": 2, "stepsLost": 0, "printedRe": 1.0},
+		"eg2": {"id": "eg2", "definitionId": "", "name": "Enemy Inf 2", "kind": "ground",
+			"side": "soviet", "hex": "20.28", "combat": true, "attackCapable": true,
+			"mode": "combat", "steps": 2, "stepsLost": 0, "printedRe": 1.0},
+		"spot": {"id": "spot", "definitionId": "", "name": "Spotter", "kind": "ground",
+			"side": "axis", "hex": "19.27", "combat": true, "attackCapable": true,
+			"mode": "combat", "steps": 2, "stepsLost": 0, "printedRe": 1.0},
+	}
+	if mode == "enemy_transport":
+		game.state.units["et1"] = _air_plane("et1", "enemy-transport", "19.28", "soviet", true, 2, false, "Enemy Transport")
+	if mode == "enemy_fighter":
+		game.state.units["ef1"] = _air_plane("ef1", "enemy-fighter", "19.28", "soviet", true, 2, false, "Enemy Fighter")
+	game.clear_caches()
+	return game
+
+
+static func _air_table(game: RefCounted) -> Dictionary:
+	var table := Table.new()
+	table._game = game
+	table._session = MatchSession.from_match(game)
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	return {"table": table, "session": table._session}
+
+
+static func _air_context_labels(table: Control, hex: String) -> Array:
+	table._context_requested(hex)
+	var labels: Array = []
+	if table._context_panel != null:
+		var rows: Variant = table._context_panel.get_meta("rows", null)
+		if rows != null and rows is Node:
+			for child: Node in (rows as Node).get_children():
+				if child is Button:
+					labels.append(str((child as Button).text))
+	table._close_context()
+	return labels
+
+
+static func _air_flow_no_combat(expect: Callable, compare: Callable) -> void:
+	var game := _air_fixture("ground_only")
+	expect.call(game != null, "空军接入 · 真实战役夹具可用")
+	if game == null:
+		return
+	var bind := _air_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	table._ui = ActionUI.new(table._hud, ThemeDB.fallback_font, Callable(), null, Callable())
+	# ① 环节菜单：移动环节只出移动类任务，轰炸环节只出轰炸类任务。
+	var move_menu_labels := _air_context_labels(table, "19.28")
+	expect.call(move_menu_labels.has("空军任务 · 低空扫射")
+		and not move_menu_labels.has("空军任务 · 轰炸")
+		and move_menu_labels.has("空军转场（14.11）"),
+		"空军接入 · 右键移动环节菜单有低空扫射、无普通轰炸且转场走专用入口")
+	var move_kinds: Array = game.air_menu_kinds("19.28")
+	expect.call(move_kinds.has("hip-shoot") and not move_kinds.has("barrage")
+		and not move_kinds.has("base-transfer") and not move_kinds.has("interception"),
+		"空军接入 · 移动环节菜单有低空扫射且无普通轰炸/专用入口")
+	var move_labels: Array = AirUI.menu_items(move_kinds).map(
+		func(row: Dictionary) -> String: return str(row.get("label", "")))
+	expect.call(move_labels.has("空军任务 · 低空扫射") and not move_labels.has("空军任务 · 轰炸"),
+		"空军接入 · 移动环节菜单文案按共享模型")
+	var seg_result: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "air-segment", "segment": "barrage"}})
+	expect.call(seg_result.ok and game.air_segment() == "barrage", "空军接入 · 会话可切到轰炸环节")
+	var barrage_menu_labels := _air_context_labels(table, "19.28")
+	expect.call(barrage_menu_labels.has("空军任务 · 轰炸")
+		and not barrage_menu_labels.has("空军任务 · 低空扫射"),
+		"空军接入 · 右键轰炸环节菜单有普通轰炸且无低空扫射")
+	var barrage_kinds: Array = game.air_menu_kinds("19.28")
+	expect.call(barrage_kinds.has("barrage") and not barrage_kinds.has("hip-shoot"),
+		"空军接入 · 轰炸环节菜单有普通轰炸且无低空扫射")
+	var bad_begin: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "air-mission-begin", "kind": "hip-shoot", "planeIds": ["pb1"], "target": "19.28"}})
+	expect.call(not bad_begin.ok and str(bad_begin.get("errorCode", "")) == "smolensk:air-segment",
+		"空军接入 · 轰炸环节绕过菜单宣布低空扫射被 14.2e 拒")
+	# ② 选机后在地图改目标；宣布后点图不改写任务。
+	table._open_air("19.28", "barrage")
+	expect.call(table._air_kind == "barrage" and table._air_target == "19.28"
+		and table._action == "air" and table._air_planes.is_empty(),
+		"空军接入 · 右键选任务类型后窗口固定类型并进入选机")
+	table._toggle_air("pb1")
+	compare.call(table._air_planes, ["pb1"], "空军接入 · 选机面板勾选任务机")
+	table._pick_hex("20.28")
+	expect.call(table._air_target == "20.28" and str(table._notice) == "",
+		"空军接入 · 选机后在地图改合法目标格")
+	table._pick_hex("05.27")
+	expect.call(table._air_target == "20.28" and str(table._notice) != "",
+		"空军接入 · 非法目标被拒且保留已选目标")
+	table._pick_hex("19.28")
+	expect.call(table._air_target == "19.28", "空军接入 · 改回原目标")
+	var draws_before := int(game.state.rng.get("drawCount", 0))
+	var rev_before: int = session.revision()
+	table._confirm_air()
+	var flow: Dictionary = game.air_mission_flow()
+	expect.call(table._action == "air" and not flow.is_empty()
+		and str(flow.get("step", "")) == "resolveMission"
+		and str(flow.get("kind", "")) == "barrage" and str(flow.get("target", "")) == "19.28"
+		and session.revision() == rev_before + 1,
+		"空军接入 · 无空战任务自动防空后停在任务结算")
+	expect.call(int(game.state.rng.get("drawCount", 0)) > draws_before
+		and (flow.get("flak", {}) as Dictionary).has("dice")
+		and (flow.get("airCombat", {}) as Dictionary).is_empty(),
+		"空军接入 · 防空已自动掷骰且未发生空战")
+	table._pick_hex("05.28")
+	flow = game.air_mission_flow()
+	expect.call(str(flow.get("target", "")) == "19.28" and table._air_target == "19.28"
+		and table._action == "air"
+		and (flow.get("airCombat", {}) as Dictionary).is_empty()
+		and str(flow.get("step", "")) == "resolveMission",
+		"空军接入 · 任务宣布后普通选格不改写任务目标")
+	# ③ 结算任务后选返航基地/图外盒，已选状态清楚，确认后清掉旧任务。
+	table._air_flow_settle()
+	flow = game.air_mission_flow()
+	expect.call(str(flow.get("step", "")) == "returnToBase"
+		and (flow.get("returning", []) as Array).has("pb1")
+		and not table._air_return_state.is_empty(),
+		"空军接入 · 结算任务后进入返航并建立逐机候选")
+	var rows: Array = AirUI.return_rows(table._air_return_state)
+	expect.call(rows.size() == 1 and bool(rows[0].chosen)
+		and str(rows[0].choiceLabel).contains("05.27"),
+		"空军接入 · 返航默认选中出发基地且已选状态可见")
+	var other_base_ok := false
+	for raw_base: Variant in (rows[0].bases as Array):
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("hex", "")) == "05.28":
+			other_base_ok = true
+	expect.call(other_base_ok, "空军接入 · 返航候选含另一座本方基地")
+	table._air_return_choice("pb1", "05.28")
+	rows = AirUI.return_rows(table._air_return_state)
+	expect.call(str(rows[0].baseHex) == "05.28" and str(rows[0].choiceLabel) == "基地 05.28",
+		"空军接入 · 可改选其它本方基地并显示已选")
+	table._air_return_choice("pb1", "__box__")
+	rows = AirUI.return_rows(table._air_return_state)
+	expect.call(bool(rows[0].offMapBox) and str(rows[0].choiceLabel) == "图外机场",
+		"空军接入 · 可改选图外机场并显示已选")
+	table._pick_hex("19.27")
+	rows = AirUI.return_rows(table._air_return_state)
+	expect.call(bool(rows[0].offMapBox) and str(table._notice) != "",
+		"空军接入 · 返航点非法格不改已选图外机场")
+	table._pick_hex("05.28")
+	rows = AirUI.return_rows(table._air_return_state)
+	expect.call(not bool(rows[0].offMapBox) and str(rows[0].baseHex) == "05.28",
+		"空军接入 · 地图点合法基地改选当前返航机")
+	table._air_return_choice("pb1", "__box__")
+	var rev_return: int = session.revision()
+	table._air_flow_return()
+	expect.call(game.air_mission_flow().is_empty() and table._action == ""
+		and table._air_return_state.is_empty() and session.revision() == rev_return + 1,
+		"空军接入 · 确认返航后清空旧任务并消耗一次修订")
+	var pb1: Dictionary = game.state.units.get("pb1", {})
+	expect.call(str(pb1.get("hex", "x")) == "" and str(pb1.get("box", "")) == "air"
+		and not bool(pb1.get("active", true)) and str(table._notice).contains("返航"),
+		"空军接入 · 图外返航落盒并转非激活")
+	table._pick_hex("19.28")
+	expect.call(table._action == "" and game.air_mission_flow().is_empty()
+		and table._selected_hex == "19.28",
+		"空军接入 · 任务结束后点图按普通选格处理，不恢复旧任务")
+	table.free()
+
+
+static func _air_flow_combat(expect: Callable, compare: Callable) -> void:
+	var game := _air_fixture("enemy_transport")
+	expect.call(game != null, "空军接入 · 空战夹具可用")
+	if game == null:
+		return
+	var bind := _air_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "air-segment", "segment": "barrage"}})
+	table._open_air("19.28", "barrage")
+	table._toggle_air("pb1")
+	table._toggle_air("pf1")
+	compare.call(table._air_planes, ["pb1", "pf1"], "空军接入 · 空战任务选两架")
+	var draws_before := int(game.state.rng.get("drawCount", 0))
+	var rev_before: int = session.revision()
+	table._confirm_air()
+	var flow: Dictionary = game.air_mission_flow()
+	expect.call(str(flow.get("step", "")) == "airCombat"
+		and bool((flow.get("combat", {}) as Dictionary).get("occurs", false))
+		and (flow.get("airCombat", {}) as Dictionary).is_empty()
+		and int(game.state.rng.get("drawCount", 0)) == draws_before
+		and session.revision() == rev_before + 1,
+		"空军接入 · 有空战任务宣布后先停在空战决策点且不掷骰")
+	table._pick_hex("20.28")
+	flow = game.air_mission_flow()
+	expect.call(str(flow.get("target", "")) == "19.28" and table._action == "air"
+		and bool((flow.get("combat", {}) as Dictionary).get("occurs", false)),
+		"空军接入 · 等待空战时普通选格不改写任务")
+	table._air_flow_continue()
+	flow = game.air_mission_flow()
+	var combat: Dictionary = flow.get("airCombat", {}) if flow.get("airCombat", {}) is Dictionary else {}
+	expect.call(not combat.is_empty() and (combat.get("rounds", []) as Array).size() > 0
+		and int(game.state.rng.get("drawCount", 0)) > draws_before
+		and str(flow.get("step", "")) == "resolveMission",
+		"空军接入 · 点结算空战并继续后逐轮掷骰并推进到任务结算")
+	expect.call((flow.get("flak", {}) as Dictionary).has("dice")
+		and (flow.get("flying", []) as Array).size() > 0,
+		"空军接入 · 空战后续接防空掷骰并保留在飞任务机")
+	table._air_flow_settle()
+	flow = game.air_mission_flow()
+	if str(flow.get("step", "")) == "returnToBase":
+		expect.call((flow.get("outcome", {}) as Dictionary).has("kind")
+			or (flow.get("outcome", {}) as Dictionary).has("code")
+			or not (flow.get("outcome", {}) as Dictionary).is_empty(),
+			"空军接入 · 空战任务结算后保留战果并进入返航")
+		table._air_flow_return()
+	expect.call(game.air_mission_flow().is_empty() and table._action == "",
+		"空军接入 · 空战任务返航完成后收窗")
+	table.free()
+
+
+static func _air_flow_interception(expect: Callable, compare: Callable) -> void:
+	var game := _air_fixture("enemy_fighter")
+	expect.call(game != null, "空军接入 · 拦截夹具可用")
+	if game == null:
+		return
+	var bind := _air_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "air-segment", "segment": "barrage"}})
+	table._open_air("19.28", "barrage")
+	table._toggle_air("pb1")
+	table._toggle_air("pf1")
+	table._confirm_air()
+	table._air_flow_continue()
+	var flow: Dictionary = game.air_mission_flow()
+	if str(flow.get("step", "")) == "interception":
+		var view: Dictionary = AirUI.interception_view(flow)
+		expect.call(bool(view.get("eligible", false)) and (view.get("candidates", []) as Array).size() > 0,
+			"空军接入 · 空战后有合格拦截机时停在拦截应答")
+		var cand: Array = view.get("candidates", [])
+		table._air_interceptor_choice = str((cand[0] as Dictionary).get("id", ""))
+		table._air_flow_respond(false)
+		flow = game.air_mission_flow()
+		expect.call(str(flow.get("step", "")) == "resolveMission"
+			and (flow.get("flak", {}) as Dictionary).has("dice"),
+			"空军接入 · 不拦截并继续后自动防空并停在任务结算")
+		table._air_flow_settle()
+		table._air_flow_return()
+		expect.call(game.air_mission_flow().is_empty() and table._action == "",
+			"空军接入 · 拦截应答分支可完成返航收窗")
+	else:
+		# 固定种子下空战若已直接推进到任务结算，同样满足不悬挂。
+		expect.call(str(flow.get("step", "")) == "resolveMission",
+			"空军接入 · 空战后续推进到任务结算或拦截应答")
+		table._air_flow_settle()
+		table._air_flow_return()
+	table.free()
+
+
+static func _air_transfer_capacity(expect: Callable, compare: Callable) -> void:
+	var game := _air_fixture("ground_only")
+	if game == null:
+		expect.call(false, "空军转场 · 夹具可用")
+		return
+	for index in range(3):
+		var id := "cap%d" % index
+		game.state.units[id] = _air_plane(id, "probe-fighter", "05.27", "axis", true, 2, false, "Cap %d" % index)
+	game.state.units["tf1"] = _air_plane("tf1", "probe-fighter", "05.28", "axis", true, 2, false, "Transfer 1")
+	game.state.units["tf2"] = _air_plane("tf2", "probe-fighter", "05.28", "axis", true, 2, false, "Transfer 2")
+	game.clear_caches()
+	var bind := _air_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	table._open_air_transfer("05.27")
+	expect.call(table._air_mode == "transfer" and table._air_kind == "base-transfer"
+		and table._air_target == "05.27" and table._action == "air",
+		"空军转场 · 专用入口固定转场类型与目标基地")
+	table._toggle_air("tf1")
+	table._toggle_air("tf2")
+	compare.call(table._air_planes, ["tf1", "tf2"], "空军转场 · 选两架转场机")
+	var rev_before: int = session.revision()
+	var draws_before := int(game.state.rng.get("drawCount", 0))
+	table._confirm_air()
+	expect.call(session.revision() == rev_before
+		and int(game.state.rng.get("drawCount", 0)) == draws_before
+		and str(game.state.units["tf1"].hex) == "05.28"
+		and str(game.state.units["tf2"].hex) == "05.28"
+		and table._action == "air" and str(table._notice).contains("14.2a"),
+		"空军转场 · 超容量整组拒绝且两架都不动、不掷骰")
+	table._toggle_air("tf2")
+	compare.call(table._air_planes, ["tf1"], "空军转场 · 去掉一架后只余单机")
+	var rev_ok: int = session.revision()
+	table._confirm_air()
+	expect.call(session.revision() == rev_ok + 1
+		and str(game.state.units["tf1"].hex) == "05.27"
+		and bool(game.state.units["tf1"].active)
+		and str(game.state.units["tf2"].hex) == "05.28"
+		and table._action == "" and table._air_planes.is_empty()
+		and str(table._notice).contains("转场"),
+		"空军转场 · 容量内的单机转场成功并清窗")
+	table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -2008,6 +2369,36 @@ static func _source_guards(expect: Callable) -> void:
 		"接入守卫 · 固定初设在初设窗与运行时均不可误动")
 	expect.call(table.contains("MatchHost.new") and table.contains("set_task_window"),
 		"接入守卫 · 斯摩棱斯克接入公共宿主契约")
+	expect.call(table.contains("AirUI.menu_items") and table.contains("AirUI.step_view")
+		and table.contains("AirUI.report_lines") and table.contains("AirUI.interception_view")
+		and table.contains("AirUI.return_rows") and table.contains("AirUI.return_command")
+		and table.contains("AirUI.selection_summary") and table.contains("AirUI.announce_command"),
+		"接入守卫 · 空军任务菜单/分步/报告/拦截/返航走共享模型")
+	expect.call(not table.contains("_set_air_kind") and not table.contains("_air_intercept()"),
+		"接入守卫 · 空军窗不再窗内切任务类型或预置独立拦截按钮")
+	expect.call(table.contains("air_menu_kinds") and table.contains("_air_flow_map_click")
+		and table.contains("_air_selection_map_click") and table.contains("_sync_air_return_state")
+		and table.contains("进入轰炸环节（10.0）") and table.contains("返回移动环节")
+		and table.contains("air-segment-toggle"),
+		"接入守卫 · 右键按环节列任务、宣布后地图点击不改写任务且战况菜单可切环节")
+	expect.call(table.contains("AirUI.continue_command") and table.contains("AirUI.settle_command")
+		and table.contains("AirUI.return_command") and table.contains("AirUI.interception_command")
+		and table.contains("_open_air_transfer") and table.contains("air_menu_kinds"),
+		"接入守卫 · 斯摩棱斯克接分步命令与转场专用入口")
+	var air_session_src := FileAccess.get_file_as_string("res://scripts/session/match_session.gd")
+	expect.call(air_session_src.contains("air-mission-begin") and air_session_src.contains("air-mission-continue")
+		and air_session_src.contains("air-mission-settle") and air_session_src.contains("air-mission-return")
+		and air_session_src.contains("air-segment"),
+		"接入守卫 · 会话接入空军分步命令与环节切换")
+	var air_flow_src := FileAccess.get_file_as_string("res://scripts/rules/series/actions/air_mission_flow.gd")
+	expect.call(air_flow_src.contains("MOVEMENT_KINDS") and air_flow_src.contains("BARRAGE_KINDS")
+		and air_flow_src.contains("combat_preview") and air_flow_src.contains("resolve_air_combat"),
+		"接入守卫 · 规则层提供分环节任务种类与空战逐轮结算")
+	var match_air_src := FileAccess.get_file_as_string("res://works/smolensk/runtime/match.gd")
+	expect.call(match_air_src.contains("func air_mission_begin") and match_air_src.contains("func air_mission_continue")
+		and match_air_src.contains("func air_mission_settle") and match_air_src.contains("func air_mission_return")
+		and match_air_src.contains("func set_air_segment") and match_air_src.contains("func air_return_options"),
+		"接入守卫 · 运行时提供空军分步流程与返航候选")
 	expect.call(table.contains("AdvanceUI.click_hex") and table.contains("AdvanceUI.confirm_command")
 		and table.contains("AdvanceUI.decline_command") and table.contains("AdvanceUI.ring_ids"),
 		"接入守卫 · 战后推进走共享预选/确认模型")

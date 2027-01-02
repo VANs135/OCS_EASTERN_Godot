@@ -12,13 +12,14 @@ const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
+const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
 	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
-	"series_save_ui.gd"]
+	"series_save_ui.gd", "series_air_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -36,6 +37,7 @@ static func run(ctx: Dictionary) -> void:
 	_reinforcement_flow(expect, compare)
 	_payment_flow(expect, compare)
 	_save_flow(expect, compare)
+	_air_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -1509,6 +1511,175 @@ static func _save_flow(expect: Callable, compare: Callable) -> void:
 	expect.call(corrupt_text.contains("文件不是 JSON") and corrupt_text.contains("可清空槽后重新保存"),
 		"存读档窗 · 损坏档展示原因与建议")
 	corrupt_window.free()
+
+
+static func _air_flow(expect: Callable, compare: Callable) -> void:
+	# 一、可用菜单：只由规则层给的本环节类型构成，可按目标不可用剔除。
+	var menu: Array = AirUI.menu_items(["hip-shoot", "transport", "air-drop", "fighter-sweep"],
+		{"transport": false})
+	compare.call(menu.map(func(row: Dictionary) -> String: return str(row.kind)),
+		["hip-shoot", "air-drop", "fighter-sweep"], "空军共享 · 菜单只列可用任务")
+	compare.call(str(menu[0].label), "空军任务 · 低空扫射", "空军共享 · 菜单项文案带任务名")
+	compare.call(AirUI.kind_label("barrage"), "轰炸", "空军共享 · 任务名映射")
+	compare.call(AirUI.segment_label("barrage"), "轰炸环节", "空军共享 · 环节名映射")
+	# 二、任务分配：选机上限、单机任务、锁定后地图点击不改目标、宣布命令形状。
+	var select: Dictionary = AirUI.create_selection("barrage", "H1", "axis")
+	var roster := ["p1", "p2", "p3", "p4", "p5"]
+	for id: String in ["p1", "p2", "p3", "p4"]:
+		expect.call(bool(AirUI.toggle_plane(select, id, roster).ok), "空军共享 · 可选第 %s 架" % id)
+	var over: Dictionary = AirUI.toggle_plane(select, "p5", roster)
+	expect.call(not bool(over.ok) and str(over.errorCode) == "air-limit"
+		and AirUI.selection_planes(select) == ["p1", "p2", "p3", "p4"], "空军共享 · 超过四架拒绝")
+	expect.call(bool(AirUI.toggle_plane(select, "p2", roster).ok)
+		and AirUI.selection_planes(select) == ["p1", "p3", "p4"], "空军共享 · 再点取消选机")
+	var single: Dictionary = AirUI.create_selection("hip-shoot", "H1", "axis")
+	expect.call(bool(AirUI.toggle_plane(single, "p1", roster, 1).ok), "空军共享 · 扫射可选一架")
+	expect.call(not bool(AirUI.toggle_plane(single, "p2", roster, 1).ok), "空军共享 · 扫射仅限一架")
+	compare.call(AirUI.set_target(select, "H2", ["H1", "H2"]), {"ok": true, "target": "H2"},
+		"空军共享 · 选机后可在地图改合法目标")
+	var bad_target: Dictionary = AirUI.click_selection_map(select, "H9", ["H1", "H2"])
+	expect.call(bool(bad_target.handled) and not bool(bad_target.changed)
+		and str(select.target) == "H2", "空军共享 · 非法目标不改已选目标")
+	var summary: Dictionary = AirUI.selection_summary(select)
+	expect.call(bool(summary.canAnnounce) and str(summary.targetLabel) == "H2"
+		and int(summary.planeCount) == 3, "空军共享 · 分配摘要可宣布")
+	var announce: Dictionary = AirUI.announce_command(select, {"cargo": [{"tokens": 1}]})
+	expect.call(bool(announce.ok) and str(announce.command.type) == "air-mission-begin"
+		and announce.command.kind == "barrage" and announce.command.target == "H2"
+		and arrive_count(announce.command.planeIds) == 3 and announce.command.options.cargo.size() == 1,
+		"空军共享 · 宣布命令带类型/目标/参战机")
+	AirUI.lock(select)
+	var locked_click: Dictionary = AirUI.click_selection_map(select, "H1", ["H1", "H2"])
+	expect.call(bool(locked_click.handled) and not bool(locked_click.changed)
+		and str(locked_click.action) == "locked" and str(select.target) == "H2"
+		and not bool(AirUI.set_target(select, "H1", []).ok)
+		and not bool(AirUI.toggle_plane(select, "p5", roster).ok),
+		"空军共享 · 宣布后地图点击与改目标均被锁定")
+	var empty: Dictionary = AirUI.create_selection("barrage", "", "axis")
+	expect.call(not bool(AirUI.announce_command(empty).ok), "空军共享 · 空分配不可宣布")
+	# 三、分步流程：无空战经防空停任务结算；空战先等待，再给出逐轮战果；拦截应答与战果展示。
+	var flow := {
+		"step": "resolveMission", "kind": "barrage", "target": "H2", "side": "axis",
+		"combat": {"occurs": false, "detail": "目标格无敌方空军基地，不发生空战"},
+		"airCombat": {}, "interception": {}, "outcome": {}, "aborted": false,
+		"flying": ["p1", "p3"], "planes": ["p1", "p3"],
+		"flak": {"applies": true, "dice": [5, 6], "drm": 1, "hit": true, "lossAircraftId": "p1"},
+	}
+	var step_view: Dictionary = AirUI.step_view(flow)
+	expect.call(int(step_view.index) == 4 and str(step_view.step) == "resolveMission"
+		and (step_view.labels as Array).size() == 6, "空军共享 · 无空战防空后停在任务结算步")
+	var flak_lines: Array = AirUI.flak_lines(flow)
+	expect.call(flak_lines.size() == 2 and str(flak_lines[0].text).contains("5+6")
+		and str(flak_lines[0].text).contains("命中") and str(flak_lines[1].text).contains("p1"),
+		"空军共享 · 防空行展示骰值/修正/命中与损失机")
+	var actions: Array = AirUI.step_actions(flow)
+	expect.call(actions.size() == 1 and str((actions[0] as Dictionary).id) == "settle"
+		and str(AirUI.settle_command().type) == "air-mission-settle", "空军共享 · 任务结算唯一决定")
+	var combat_flow := {
+		"step": "airCombat", "kind": "barrage", "target": "H2", "side": "axis",
+		"combat": {"occurs": true, "detail": "发生空战：任务方为攻方，敌方为守方"},
+		"airCombat": {}, "interception": {}, "outcome": {}, "flak": {},
+		"flying": ["p1", "p2"], "planes": ["p1", "p2"],
+	}
+	expect.call(int(AirUI.step_view(combat_flow).index) == 1
+		and str((AirUI.step_actions(combat_flow)[0] as Dictionary).label) == "结算空战并继续",
+		"空军共享 · 发生空战停在空战决策点")
+	var combat_text := "\n".join(PackedStringArray(AirUI.combat_lines(combat_flow).map(
+		func(row: Dictionary) -> String: return str(row.text))))
+	expect.call(combat_text.contains("发生空战") and combat_text.contains("攻方"), "空军共享 · 空战前展示双方角色")
+	var resolved_flow := combat_flow.duplicate(true)
+	resolved_flow["step"] = "resolveMission"
+	resolved_flow["airCombat"] = {"rounds": [{"round": 1, "detail": "第 1 轮：p1 对 e1 ⇒ 修正骰 9 ⇒ 守方返航"}],
+		"detail": "空战 1 轮；一方成为该格唯一一方"}
+	resolved_flow["interception"] = {"eligible": true, "declared": true, "interceptorId": "e1",
+		"candidates": [{"id": "e1", "name": "E1", "rating": 4}],
+		"defenders": [{"id": "p1", "name": "P1", "rating": 4}],
+		"combat": {"interceptorWon": true, "detail": "拦截空战：修正骰 9 ⇒ 任务机返航"}}
+	var report_text := "\n".join(PackedStringArray(AirUI.report_lines(resolved_flow).map(
+		func(row: Dictionary) -> String: return str(row.text))))
+	expect.call(report_text.contains("第 1 轮") and report_text.contains("拦截")
+		and report_text.contains("拦截机胜"), "空军共享 · 报告行展示空战逐轮与拦截结论")
+	var intercept_flow := {
+		"step": "interception", "kind": "barrage", "target": "H2", "side": "axis",
+		"combat": {"occurs": false}, "airCombat": {}, "flak": {}, "outcome": {},
+		"interception": {"eligible": true, "declared": false,
+			"candidates": [{"id": "e1", "name": "E1", "rating": 4}],
+			"defenders": [{"id": "p1", "name": "P1", "rating": 4}], "combat": {}},
+	}
+	var intercept_view: Dictionary = AirUI.interception_view(intercept_flow)
+	expect.call(bool(intercept_view.eligible) and (intercept_view.candidates as Array).size() == 1
+		and (intercept_view.defenders as Array).size() == 1, "空军共享 · 拦截决策点展示对方应答候选")
+	var intercept_cmd: Dictionary = AirUI.interception_command(true, "e1", "p1")
+	expect.call(intercept_cmd.type == "air-mission-continue" and bool(intercept_cmd.declared)
+		and intercept_cmd.interceptorId == "e1" and intercept_cmd.defenderId == "p1",
+		"空军共享 · 拦截应答命令形状")
+	var decline_cmd: Dictionary = AirUI.interception_command(false)
+	expect.call(decline_cmd.type == "air-mission-continue" and not bool(decline_cmd.declared)
+		and str(decline_cmd.interceptorId) == "", "空军共享 · 不拦截命令形状")
+	var outcome_flow := {
+		"step": "returnToBase", "kind": "barrage", "target": "H2", "side": "axis",
+		"outcome": {"code": "DG", "dice": [3, 4], "detail": "目标 DG"}, "flak": {}, "combat": {},
+		"airCombat": {}, "interception": {},
+	}
+	var outcome_text := "\n".join(PackedStringArray(AirUI.outcome_lines(outcome_flow).map(
+		func(row: Dictionary) -> String: return str(row.text))))
+	expect.call(outcome_text.contains("DG") and outcome_text.contains("3+4")
+		and outcome_text.contains("目标 DG"), "空军共享 · 任务结算战果行")
+	# 四、返航：逐机选出发基地/图外机场/其他基地，已选状态可见；未选齐不能确认。
+	var options := [
+		{"id": "p1", "name": "P1", "origin": "H1", "departure": "H1", "fromBox": false,
+			"boxAvailable": true, "bases": [{"hex": "H1", "label": "H1", "departure": true},
+				{"hex": "H3", "label": "H3", "departure": false}]},
+		{"id": "p2", "name": "P2", "origin": "", "departure": "", "fromBox": true,
+			"boxAvailable": true, "bases": [{"hex": "H1", "label": "H1", "departure": false}]},
+	]
+	var ret: Dictionary = AirUI.create_return(options)
+	var initial_rows: Array = AirUI.return_rows(ret)
+	expect.call(initial_rows.size() == 2 and not bool((initial_rows[0] as Dictionary).chosen)
+		and str((initial_rows[0] as Dictionary).choiceLabel) == "未选"
+		and not bool(AirUI.return_command(ret).ok)
+		and str(AirUI.return_command(ret).errorCode) == "air-return-incomplete",
+		"空军共享 · 返航初始未选且未选齐不可确认")
+	var changed_defaults: Array = AirUI.return_default_all(ret)
+	expect.call(changed_defaults.size() == 2, "空军共享 · 默认补齐返航落点")
+	var default_rows: Array = AirUI.return_rows(ret)
+	expect.call(bool((default_rows[0] as Dictionary).chosen)
+		and str((default_rows[0] as Dictionary).choiceLabel) == "基地 H1（出发基地）"
+		and bool((default_rows[1] as Dictionary).chosen)
+		and str((default_rows[1] as Dictionary).choiceLabel) == "图外机场",
+		"空军共享 · 已选出发基地与图外机场可区分")
+	compare.call(AirUI.return_candidate_hexes(ret), ["H1", "H3"], "空军共享 · 当前机返航候选格")
+	expect.call(bool(AirUI.return_choose_base(ret, "H3", "p1").ok), "空军共享 · 可改选其它己方基地")
+	compare.call(str((AirUI.return_rows(ret)[0] as Dictionary).choiceLabel), "基地 H3", "空军共享 · 已选其它基地文案")
+	var rejected_hex: Dictionary = AirUI.return_click_hex(ret, "H9")
+	expect.call(bool(rejected_hex.handled) and not bool(rejected_hex.changed)
+		and str((AirUI.return_rows(ret)[0] as Dictionary).baseHex) == "H3",
+		"空军共享 · 非法返航格被拒且保留已选")
+	expect.call(bool(AirUI.return_click_hex(ret, "H1").changed)
+		and str((AirUI.return_rows(ret)[0] as Dictionary).baseHex) == "H1",
+		"空军共享 · 地图点合法基地改选当前返航机")
+	expect.call(bool(AirUI.return_set_current(ret, "p2").ok)
+		and bool(AirUI.return_choose_base(ret, "H1", "p2").ok),
+		"空军共享 · 切到另一架并改选基地")
+	AirUI.return_set_current(ret, "p1")
+	expect.call(bool(AirUI.return_choose_box(ret, "p1").ok)
+		and str((AirUI.return_rows(ret)[0] as Dictionary).choiceLabel) == "图外机场",
+		"空军共享 · 图上起飞也可选图外机场返航")
+	var ret_summary: Dictionary = AirUI.return_summary(ret)
+	expect.call(bool(ret_summary.allChosen) and int(ret_summary.chosenCount) == 2,
+		"空军共享 · 返航已选齐摘要")
+	var ret_cmd: Dictionary = AirUI.return_command(ret)
+	var returns: Array = ret_cmd.command.returns if ret_cmd.has("command") else []
+	expect.call(bool(ret_cmd.ok) and str(ret_cmd.command.type) == "air-mission-return"
+		and returns.size() == 2, "空军共享 · 返航命令形状")
+	var p1_dest: Dictionary = returns[0] if returns.size() > 0 else {}
+	var p2_dest: Dictionary = returns[1] if returns.size() > 1 else {}
+	expect.call(bool(p1_dest.get("offMapBox", false)) and str(p2_dest.get("baseHex", "")) == "H1",
+		"空军共享 · 返航命令区分图外盒与地图基地")
+
+
+static func arrive_count(value: Variant) -> int:
+	return (value as Array).size() if value is Array else 0
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:
