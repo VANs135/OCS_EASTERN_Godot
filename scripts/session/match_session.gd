@@ -288,7 +288,10 @@ func _run(action: Dictionary) -> Dictionary:
 				return LandCombat.choose_retreat_path(_game, action.path)
 		"combat-retreat-paths":
 			if action.get("paths", {}) is Dictionary:
-				return LandCombat.retreat_paths(_game, action.paths)
+				var tagalongs: Variant = action.get("tagalongs", [])
+				var takers: Variant = action.get("extraLossTakers", {})
+				if tagalongs is Array and takers is Dictionary:
+					return LandCombat.retreat_paths(_game, action.paths, tagalongs, takers)
 		"combat-advance":
 			if _is_string_list(action.get("units")):
 				return LandCombat.advance_after_combat(_game, action.units)

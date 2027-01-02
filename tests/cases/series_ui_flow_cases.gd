@@ -28,6 +28,7 @@ static func run(ctx: Dictionary) -> void:
 	_combat_flow(expect, compare)
 	_advance_flow(expect, compare)
 	_retreat_flow(expect, compare)
+	_retreat_followers_extra(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -605,6 +606,193 @@ static func _retreat_flow(expect: Callable, compare: Callable) -> void:
 		and RetreatUI.confirm_command(empty_state).errorCode == "retreat-empty",
 		"撤退落点 · 无待撤单位时拒绝确认")
 	compare.call(RetreatUI.plan_key(plan), RetreatUI.plan_key(_retreat_plan()), "撤退落点 · 同预演键稳定")
+
+
+static func _retreat_plan_10(follower_two_joinable := true, follower_one_path := ["05.27", "05.28", "05.29"]) -> Dictionary:
+	var safe_a := {"hex": "05.29", "path": follower_one_path,
+		"outcome": {"destroyed": false, "dg": false, "dgGained": false, "extraLoss": false,
+			"stepsLost": 0, "zocEntries": 0}}
+	var risk_a := {"hex": "06.28", "path": ["05.27", "06.27", "06.28"],
+		"outcome": {"destroyed": false, "dg": true, "dgGained": true, "extraLoss": true,
+			"stepsLost": 0, "zocEntries": 2}}
+	var dest_b := {"hex": "05.31", "path": ["05.29", "05.30", "05.31"],
+		"outcome": {"destroyed": false, "dg": false, "dgGained": false, "extraLoss": false,
+			"stepsLost": 0, "zocEntries": 0}}
+	var f1_dests := [{"hex": "05.29", "path": follower_one_path,
+		"outcome": {"destroyed": false, "dg": false, "dgGained": false, "extraLoss": false,
+			"stepsLost": 0, "zocEntries": 0}},
+		{"hex": "06.28", "path": ["05.27", "06.27", "06.28"],
+			"outcome": {"destroyed": false, "dg": true, "dgGained": true, "extraLoss": true,
+				"stepsLost": 0, "zocEntries": 2}}]
+	var f2_dests := [{"hex": "05.30", "path": ["05.27", "05.28", "05.30"],
+		"outcome": {"destroyed": false, "dg": false, "dgGained": false, "extraLoss": false,
+			"stepsLost": 0, "zocEntries": 0}},
+		{"hex": "06.27", "path": ["05.27", "06.26", "06.27"],
+			"outcome": {"destroyed": false, "dg": true, "dgGained": true, "extraLoss": true,
+				"stepsLost": 0, "zocEntries": 1}}]
+	var followers: Array = [
+		{"id": "F1", "from": "05.27", "joinable": true, "destinations": f1_dests},
+		{"id": "F2", "from": "05.27", "joinable": follower_two_joinable,
+			"destinations": f2_dests if follower_two_joinable else []},
+		{"id": "F3", "from": "05.27", "joinable": false, "destinations": []},
+	]
+	return {"key": "plan-10-" + ("1" if follower_two_joinable else "0"), "side": "defender",
+		"distance": 2, "hex": "05.27", "units": [
+			{"id": "A", "from": "05.27", "destinations": [safe_a, risk_a]},
+			{"id": "B", "from": "05.29", "destinations": [dest_b]},
+		], "followers": followers}
+
+
+static func _retreat_followers_extra(expect: Callable, compare: Callable) -> void:
+	var units := {"A": {"name": "甲"}, "B": {"name": "乙"}, "F1": {"name": "跟随一"},
+		"F2": {"name": "跟随二"}, "F3": {"name": "跟随三"}}
+	var plan := _retreat_plan_10()
+	var state: Dictionary = RetreatUI.create(plan)
+	var cands: Array = RetreatUI.follower_candidates(state, units)
+	compare.call(cands.size(), 3, "撤退跟随 · 候选按规则层给出")
+	compare.call(cands[0].label, "跟随一", "撤退跟随 · 候选带名称")
+	compare.call(cands[2].joinable, false, "撤退跟随 · 无合法落点不可加入")
+	expect.call(not bool(RetreatUI.toggle_follower(state, "ZZ").ok), "撤退跟随 · 名单外单位不能跟随")
+	var bad_join: Dictionary = RetreatUI.toggle_follower(state, "F3")
+	expect.call(not bool(bad_join.ok) and bad_join.errorCode == "retreat-follower"
+		and str(bad_join.message).contains("无合法撤退落点"), "撤退跟随 · 无落点加入被拒并给反馈")
+	compare.call(RetreatUI.joined_ids(state), [], "撤退跟随 · 拒绝后不进入跟随名单")
+	# 加入 F1：立即成为当前单位，只高亮它的候选。
+	var join1: Dictionary = RetreatUI.toggle_follower(state, "F1")
+	expect.call(bool(join1.ok) and bool(join1.joined) and join1.current == "F1",
+		"撤退跟随 · 加入跟随者并切为当前选点对象")
+	compare.call(RetreatUI.joined_ids(state), ["F1"], "撤退跟随 · 跟随名单记录")
+	compare.call(RetreatUI.current_id(state), "F1", "撤退跟随 · 当前单位为跟随者")
+	compare.call(RetreatUI.marks(state).keys(), ["05.29", "06.28"], "撤退跟随 · 只高亮当前跟随者候选")
+	var after_a: Dictionary = RetreatUI.click_hex(state, "06.28")
+	expect.call(after_a.action == "select" and after_a.unitId == "F1", "撤退跟随 · 给跟随者选带额外损失落点")
+	compare.call(RetreatUI.staged_hex(state, "F1"), "06.28", "撤退跟随 · 跟随者落点独立记录")
+	compare.call(RetreatUI.current_id(state), "A", "撤退跟随 · 选完跟随者转下一枚未选")
+	# 加入 F2 并选与 F1 不同的落点。
+	var join2: Dictionary = RetreatUI.toggle_follower(state, "F2")
+	expect.call(bool(join2.ok) and bool(join2.joined), "撤退跟随 · 第二名跟随者可加入")
+	var after_f2: Dictionary = RetreatUI.click_hex(state, "05.30")
+	expect.call(after_f2.unitId == "F2" and RetreatUI.staged_hex(state, "F2") == "05.30",
+		"撤退跟随 · 两名跟随者走不同落点")
+	compare.call(RetreatUI.current_id(state), "A", "撤退跟随 · 两跟随者选完回参战单位")
+	# 完成参战单位选择，确认命令带跟随名单与各自不同路径。
+	RetreatUI.click_hex(state, "05.29")
+	RetreatUI.set_current(state, "B")
+	RetreatUI.click_hex(state, "05.31")
+	expect.call(RetreatUI.all_selected(state), "撤退跟随 · 参战与跟随者全部选齐")
+	var rows: Array = RetreatUI.rows_view(state, units)
+	expect.call(rows.size() == 4 and rows[2].tagalong and rows[2].label == "跟随一",
+		"撤退跟随 · 面板逐枚含跟随者标记")
+	var confirm: Dictionary = RetreatUI.confirm_command(state, units)
+	expect.call(bool(confirm.ok) and confirm.command.tagalongs == ["F1", "F2"]
+		and confirm.command.paths.F1 == ["05.27", "06.27", "06.28"]
+		and confirm.command.paths.F2 == ["05.27", "05.28", "05.30"],
+		"撤退跟随 · 确认命令带跟随名单与各自路径")
+	# 退出跟随：移出名单与暂选，不再要求它选落点。
+	var leave: Dictionary = RetreatUI.toggle_follower(state, "F1")
+	expect.call(bool(leave.ok) and not bool(leave.joined), "撤退跟随 · 可退出跟随")
+	compare.call(RetreatUI.joined_ids(state), ["F2"], "撤退跟随 · 退出后名单更新")
+	compare.call(RetreatUI.staged_hex(state, "F1"), "", "撤退跟随 · 退出后清暂选")
+	var rows_after: Array = RetreatUI.rows_view(state, units)
+	expect.call(rows_after.size() == 3, "撤退跟随 · 退出后面板行移除")
+	var confirm_after: Dictionary = RetreatUI.confirm_command(state, units)
+	expect.call(bool(confirm_after.ok) and confirm_after.command.tagalongs == ["F2"]
+		and not confirm_after.command.paths.has("F1"), "撤退跟随 · 退出后确认不再带该跟随者")
+	# 刷新预演：跟随者不再可加入→移出并回报；路径变化→暂选失效重选。
+	var join_state: Dictionary = RetreatUI.create(plan)
+	RetreatUI.toggle_follower(join_state, "F1")
+	RetreatUI.click_hex(join_state, "05.29")
+	RetreatUI.toggle_follower(join_state, "F2")
+	RetreatUI.click_hex(join_state, "05.30")
+	var refreshed: Dictionary = RetreatUI.refresh(join_state, _retreat_plan_10(false))
+	expect.call((refreshed.droppedFollowers as Array).has("F2"), "撤退跟随 · 刷新移除失效跟随者并回报")
+	compare.call(RetreatUI.joined_ids(join_state), ["F1"], "撤退跟随 · 有效跟随者保留")
+	compare.call(RetreatUI.staged_hex(join_state, "F2"), "", "撤退跟随 · 移除跟随者暂选清除")
+	compare.call(RetreatUI.staged_hex(join_state, "F1"), "05.29", "撤退跟随 · 有效暂选保留")
+	var changed_plan := _retreat_plan_10(true, ["05.27", "06.27", "05.29"])
+	var refreshed2: Dictionary = RetreatUI.refresh(join_state, changed_plan)
+	expect.call((refreshed2.stale as Array).has("F1"), "撤退跟随 · 跟随者路径变化触发候选失效")
+	expect.call(not bool(RetreatUI.confirm_command(join_state).ok)
+		and RetreatUI.confirm_command(join_state).errorCode == "retreat-stale",
+		"撤退跟随 · 失效候选不得提交")
+	compare.call(RetreatUI.current_id(join_state), "F1", "撤退跟随 · 失效自动聚焦跟随者重选")
+	RetreatUI.click_hex(join_state, "06.28")
+	RetreatUI.toggle_follower(join_state, "F2")
+	RetreatUI.click_hex(join_state, "05.30")
+	RetreatUI.set_current(join_state, "A")
+	RetreatUI.click_hex(join_state, "05.29")
+	RetreatUI.set_current(join_state, "B")
+	RetreatUI.click_hex(join_state, "05.31")
+	expect.call(RetreatUI.all_selected(join_state), "撤退跟随 · 刷新后重新选齐")
+	# 9.12e 两堆触发：各自列承受者，未选齐不得提交，禁用首枚隐式选择。
+	var extra_state: Dictionary = RetreatUI.create(plan)
+	RetreatUI.toggle_follower(extra_state, "F1")
+	RetreatUI.click_hex(extra_state, "06.28")
+	RetreatUI.toggle_follower(extra_state, "F2")
+	RetreatUI.click_hex(extra_state, "06.27")
+	RetreatUI.set_current(extra_state, "A")
+	RetreatUI.click_hex(extra_state, "06.28")
+	RetreatUI.set_current(extra_state, "B")
+	RetreatUI.click_hex(extra_state, "05.31")
+	expect.call(RetreatUI.all_selected(extra_state), "撤退额外 · 两堆触发前选齐")
+	var set: Dictionary = RetreatUI.set_extra_loss(extra_state, [
+		{"hex": "05.27", "unitIds": ["A", "F1"]},
+		{"hex": "05.29", "unitIds": ["B"]},
+	])
+	expect.call(bool(set.ok) and int(set.points) == 2, "撤退额外 · 两堆各自成组")
+	var extra_summary: Dictionary = RetreatUI.summary(extra_state)
+	expect.call(int(extra_summary.extraPoints) == 2 and int(extra_summary.extraWaiting) == 2
+		and not bool(extra_summary.canConfirm), "撤退额外 · 未选承受者不可确认")
+	var blocked: Dictionary = RetreatUI.confirm_command(extra_state, units)
+	expect.call(not bool(blocked.ok) and blocked.errorCode == "retreat-extra-loss"
+		and blocked.unpicked.size() == 2 and str(blocked.message).contains("2"),
+		"撤退额外 · 未选齐返回拒绝码且不隐式取首枚")
+	var wrong: Dictionary = RetreatUI.choose_extra_taker(extra_state, "ZZ")
+	expect.call(not bool(wrong.ok) and wrong.errorCode == "retreat-extra-loss",
+		"撤退额外 · 错误方/非候选承受者被拒")
+	expect.call(RetreatUI.choose_extra_taker(extra_state, "A").ok, "撤退额外 · 第一堆选择承受者")
+	var rows_extra: Array = RetreatUI.extra_rows(extra_state, units)
+	expect.call(rows_extra.size() == 2 and bool(rows_extra[0].picked) and not bool(rows_extra[1].picked),
+		"撤退额外 · 逐堆显示已选/待选")
+	compare.call(rows_extra[0].choices[0].selected, true, "撤退额外 · 已选承受者高亮")
+	var one_waiting: Dictionary = RetreatUI.summary(extra_state)
+	expect.call(int(one_waiting.extraWaiting) == 1 and not bool(one_waiting.canConfirm),
+		"撤退额外 · 剩一堆未选仍不可确认")
+	var blocked_one: Dictionary = RetreatUI.confirm_command(extra_state, units)
+	expect.call(not bool(blocked_one.ok) and blocked_one.unpicked == ["05.29"],
+		"撤退额外 · 只报未选的那一堆")
+	expect.call(RetreatUI.choose_extra_taker(extra_state, "B").ok, "撤退额外 · 第二堆选择承受者")
+	var extra_ok: Dictionary = RetreatUI.summary(extra_state)
+	expect.call(bool(extra_ok.canConfirm) and int(extra_ok.extraPicked) == 2,
+		"撤退额外 · 两堆均选后可确认")
+	var extra_cmd: Dictionary = RetreatUI.confirm_command(extra_state, units)
+	expect.call(bool(extra_cmd.ok)
+		and extra_cmd.command.extraLossTakers == {"05.27": "A", "05.29": "B"},
+		"撤退额外 · 确认命令带逐堆承受者")
+	compare.call(RetreatUI.confirm_command(extra_state, units), extra_cmd,
+		"撤退额外 · 重复确认不改变选择")
+	# 改选后重新校验：新预演里原承受者不再合格→清除并回到待选，不得多扣。
+	var revalidate: Dictionary = RetreatUI.set_extra_loss(extra_state, [
+		{"hex": "05.27", "unitIds": ["F1"]},
+		{"hex": "05.29", "unitIds": ["B"]},
+	])
+	expect.call((revalidate.cleared as Array).has("05.27"), "撤退额外 · 改选后失效承受者被清除")
+	compare.call(RetreatUI.summary(extra_state).extraWaiting, 1, "撤退额外 · 清除后回到待选")
+	expect.call(not bool(RetreatUI.confirm_command(extra_state, units).ok),
+		"撤退额外 · 失效承受者存在时不得提交")
+	expect.call(RetreatUI.choose_extra_taker(extra_state, "F1").ok, "撤退额外 · 重选合格承受者")
+	compare.call(RetreatUI.confirm_command(extra_state, units).command.extraLossTakers,
+		{"05.27": "F1", "05.29": "B"}, "撤退额外 · 重选后更新承受者")
+	# 无触发时整段跳过且不要求选择。
+	var cleared_all: Dictionary = RetreatUI.set_extra_loss(extra_state, [])
+	expect.call(bool(cleared_all.ok) and int(cleared_all.points) == 0
+		and RetreatUI.extra_rows(extra_state, units).is_empty(), "撤退额外 · 无触发时跳过整段")
+	var no_extra_cmd: Dictionary = RetreatUI.confirm_command(extra_state, units)
+	expect.call(bool(no_extra_cmd.ok) and not no_extra_cmd.command.has("extraLossTakers"),
+		"撤退额外 · 无触发时确认不带承受者")
+	compare.call(RetreatUI.outcome_text({"dgGained": true, "extraLoss": true, "zocEntries": 0}),
+		"结果：触发 DG · 堆叠再损 1 点", "撤退额外 · 后果文字含额外损失")
+	compare.call(RetreatUI.category({"extraLoss": true}), "zoc", "撤退额外 · 触发额外损失归入风险格")
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:

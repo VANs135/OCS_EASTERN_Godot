@@ -4985,7 +4985,63 @@ func _retreat_model(pending: Dictionary) -> Dictionary:
 		var refreshed: Dictionary = RetreatUI.refresh(_retreat_state, plan)
 		if not (refreshed.get("stale", []) as Array).is_empty():
 			_notice = "所选撤退落点已失效，请重新选择"
+		elif not (refreshed.get("droppedFollowers", []) as Array).is_empty():
+			_notice = "跟随单位已失效，已移出撤退名单"
 	return _retreat_state
+
+
+## 9.12e：整方选齐后向规则层要逐堆额外损失候选并同步给共享模型；改选后自动清除失效承受者。
+func _retreat_sync_extra(model: Dictionary) -> Array:
+	if model.is_empty() or RetreatUI.is_closed(model):
+		return []
+	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat":
+		return []
+	var info: Dictionary = RetreatUI.summary(model)
+	var stale: Array = info.get("stale", []) if info.get("stale", []) is Array else []
+	if not RetreatUI.all_selected(model) or not stale.is_empty():
+		RetreatUI.set_extra_loss(model, [])
+		return []
+	var planned: Dictionary = LandCombat.retreat_extra_loss(_game, RetreatUI.selected_paths(model),
+		RetreatUI.joined_ids(model))
+	var groups: Array = []
+	if bool(planned.get("ok", false)) and planned.value is Dictionary:
+		var value: Dictionary = planned.value
+		if value.get("groups", []) is Array:
+			groups = value.get("groups", [])
+	var result: Dictionary = RetreatUI.set_extra_loss(model, groups)
+	return result.get("cleared", []) if result.get("cleared", []) is Array else []
+
+
+func _retreat_toggle_follower(id: String) -> void:
+	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat":
+		return
+	var model := _retreat_model(pending)
+	var result: Dictionary = RetreatUI.toggle_follower(model, id)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "该单位不能跟随撤退"))
+		_render()
+		return
+	var name_text := str(_game.state.units.get(id, {}).get("name", id))
+	if bool(result.get("joined", false)):
+		_notice = "%s 加入撤退（9.12d），请选择落点" % name_text
+	else:
+		_notice = "%s 留在原格" % name_text
+	var cleared := _retreat_sync_extra(model)
+	if not cleared.is_empty():
+		_notice += " · 9.12e 承受者已失效，请重新选择"
+	_render()
+
+
+func _retreat_pick_taker(unit_id: String) -> void:
+	var pending: Dictionary = _game.state.pending
+	if str(pending.get("kind", "")) != "retreat":
+		return
+	var model := _retreat_model(pending)
+	var result: Dictionary = RetreatUI.choose_extra_taker(model, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", "无法选择额外损失承受者"))
+	_render()
 
 
 ## 地图高亮只铺当前单位的候选；悬停候选格预览该落点路径与引擎后果。
@@ -5026,6 +5082,9 @@ func _retreat_map_click(hex: String, pending: Dictionary) -> void:
 		_notice = "%s 撤退至 %s · %s" % [name_text, hex, str(result.get("label", ""))]
 		if str(result.get("next", "")) == "":
 			_notice += " · 已选齐，可确认撤退"
+		var cleared := _retreat_sync_extra(model)
+		if not cleared.is_empty():
+			_notice += " · 9.12e 承受者已失效，请重新选择"
 	else:
 		_notice = ""
 	_render()
@@ -5048,6 +5107,9 @@ func _retreat_drawer(pending: Dictionary) -> void:
 	if model.is_empty():
 		_row("撤退路线无法预演，请检查盘面。", Style32.ALERT)
 		return
+	var cleared := _retreat_sync_extra(model)
+	if not cleared.is_empty() and not str(_notice).contains("失效"):
+		_notice = "9.12e 额外损失承受者已失效，请重新选择"
 	var info: Dictionary = RetreatUI.summary(model)
 	var side_label := "攻方" if str(info.get("side", "")) == "attacker" else "守方"
 	_kv("撤退方", "%s · 满 %d 格" % [side_label, int(info.get("distance", 0))])
@@ -5062,7 +5124,8 @@ func _retreat_drawer(pending: Dictionary) -> void:
 	list.add_theme_constant_override("separation", 3)
 	_hud.content.add_child(list)
 	for row: Dictionary in RetreatUI.rows_view(model, _game.state.units):
-		var text := "%s @ %s → %s" % [str(row.get("label", row.get("id", ""))), str(row.get("from", "")),
+		var text := "%s%s @ %s → %s" % [str(row.get("label", row.get("id", ""))),
+			"（跟随）" if bool(row.get("tagalong", false)) else "", str(row.get("from", "")),
 			str(row.get("chosenHex", "")) if bool(row.get("selected", false)) else "（未选）"]
 		if bool(row.get("selected", false)):
 			text += " · " + str(row.get("outcomeText", ""))
@@ -5076,9 +5139,49 @@ func _retreat_drawer(pending: Dictionary) -> void:
 		line.disabled = not bool(row.get("canPick", false))
 		line.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		list.add_child(line)
+	var followers: Array = RetreatUI.follower_candidates(model, _game.state.units)
+	if not followers.is_empty():
+		_rule()
+		_row("9.12d 可跟随单位（未参战战斗单位 / 编内卡车）", Style32.TITLE)
+		var follower_flow := HFlowContainer.new()
+		follower_flow.add_theme_constant_override("h_separation", 3)
+		follower_flow.add_theme_constant_override("v_separation", 3)
+		_hud.content.add_child(follower_flow)
+		for candidate: Dictionary in followers:
+			var label_text := ("✓ " if bool(candidate.get("joined", false)) else "") \
+				+ str(candidate.get("label", candidate.get("id", "")))
+			if not bool(candidate.get("joinable", false)):
+				label_text += " · 无合法落点"
+			var toggle := Style32.button(label_text,
+				_retreat_toggle_follower.bind(str(candidate.get("id", ""))),
+				bool(candidate.get("joined", false)))
+			toggle.disabled = not bool(candidate.get("joinable", false)) \
+				and not bool(candidate.get("joined", false))
+			toggle.tooltip_text = str(candidate.get("warning", ""))
+			follower_flow.add_child(toggle)
+	var extra_rows: Array = RetreatUI.extra_rows(model, _game.state.units)
+	if not extra_rows.is_empty():
+		_rule()
+		_row("9.12e 额外损失：每个触发堆叠各损 1 点，须由拥有者从撤退中的 DG 单位中选择承受者", Style32.ALERT)
+		for group: Dictionary in extra_rows:
+			var hex_text := str(group.get("hex", ""))
+			_kv("堆叠 %s" % hex_text, "已选" if bool(group.get("picked", false)) else "未选（必答）")
+			var choice_flow := HFlowContainer.new()
+			choice_flow.add_theme_constant_override("h_separation", 3)
+			choice_flow.add_theme_constant_override("v_separation", 3)
+			_hud.content.add_child(choice_flow)
+			for choice: Dictionary in group.get("choices", []):
+				var choice_button := Style32.button(
+					("✓ " if bool(choice.get("selected", false)) else "")
+						+ str(choice.get("label", choice.get("id", ""))),
+					_retreat_pick_taker.bind(str(choice.get("id", ""))),
+					bool(choice.get("selected", false)))
+				choice_flow.add_child(choice_button)
 	_row(str(info.get("hint", "")), Style32.MUTED)
-	_hud.note.text = "已选 %d / 需选 %d 枚 · 无落点 %d 枚" % [int(info.get("selectedCount", 0)),
-		int(info.get("totalCount", 0)), int(info.get("noLandingCount", 0))]
+	_hud.note.text = "已选 %d / 需选 %d 枚 · 无落点 %d 枚 · 跟随 %d 枚 · 额外损失 %d/%d" % [
+		int(info.get("selectedCount", 0)), int(info.get("totalCount", 0)),
+		int(info.get("noLandingCount", 0)), int(info.get("joinedCount", 0)),
+		int(info.get("extraPicked", 0)), int(info.get("extraPoints", 0))]
 	var confirm := _add_action("确认撤退", _confirm_retreat, true)
 	confirm.disabled = not bool(info.get("canConfirm", false))
 

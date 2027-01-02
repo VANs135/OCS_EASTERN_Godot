@@ -1,7 +1,8 @@
 extends RefCounted
 
-## 9.12 撤退落点共享交互模型：当前单位、候选落点与逐格后果、暂选结果、回选与按方确认。
-## 只读规则层给出的整方预演（起点、落点、路径、后果）；输出选择态与命令形状。
+## 9.12 / 9.12d / 9.12e 撤退落点共享交互模型：
+## 当前单位、候选落点与逐格后果、暂选结果、跟随者加入/退出、逐堆额外损失承受者与按方确认。
+## 只读规则层给出的整方预演与逐堆候选；输出选择态和命令形状。
 ## 选择与提交分离：暂选只改本地 state，不写权威状态、不消耗修订或骰序。
 
 static func plan_key(plan: Dictionary) -> String:
@@ -17,10 +18,17 @@ static func plan_key(plan: Dictionary) -> String:
 		dests.sort()
 		parts.append("%s@%s=%s" % [str(row.get("id", "")), str(row.get("from", "")), ";".join(dests)])
 	parts.sort()
-	return "%s|%d|%s" % [str(plan.get("side", "")), int(plan.get("distance", 0)), "/".join(parts)]
+	var follower_parts: Array = []
+	for raw_follower: Variant in _array(plan.get("followers", [])):
+		var follower: Dictionary = raw_follower if raw_follower is Dictionary else {}
+		follower_parts.append("%s@%s:%s" % [str(follower.get("id", "")),
+			str(follower.get("from", "")), "1" if bool(follower.get("joinable", false)) else "0"])
+	follower_parts.sort()
+	return "%s|%d|%s|%s" % [str(plan.get("side", "")), int(plan.get("distance", 0)),
+		"/".join(parts), ";".join(follower_parts)]
 
 
-## 从规则层整方预演建立暂选态。初始不预选；当前单位取名单里第一枚需选的单位。
+## 从规则层整方预演建立暂选态。初始不预选、不加入跟随者；当前单位取名单里第一枚需选的单位。
 static func create(plan: Dictionary) -> Dictionary:
 	var order: Array = []
 	var rows := {}
@@ -29,21 +37,28 @@ static func create(plan: Dictionary) -> Dictionary:
 		var id := str(source.get("id", ""))
 		if id == "" or rows.has(id):
 			continue
-		var dests: Array = []
-		for raw_dest: Variant in _array(source.get("destinations", [])):
-			var dest: Dictionary = raw_dest if raw_dest is Dictionary else {}
-			if str(dest.get("hex", "")) == "":
-				continue
-			dests.append({"hex": str(dest.get("hex", "")),
-				"path": _array(dest.get("path", [])).duplicate(),
-				"outcome": _outcome(dest.get("outcome", {}))})
+		var dests := _parse_destinations(source.get("destinations", []))
 		order.append(id)
 		rows[id] = {"id": id, "from": str(source.get("from", "")), "destinations": dests,
-			"noLanding": dests.is_empty()}
+			"noLanding": dests.is_empty(), "tagalong": false}
+	var follower_order: Array = []
+	var follower_defs := {}
+	for raw: Variant in _array(plan.get("followers", [])):
+		var source: Dictionary = raw if raw is Dictionary else {}
+		var id := str(source.get("id", ""))
+		if id == "" or rows.has(id) or follower_defs.has(id):
+			continue
+		var dests := _parse_destinations(source.get("destinations", []))
+		var joinable := bool(source.get("joinable", not dests.is_empty())) and not dests.is_empty()
+		follower_order.append(id)
+		follower_defs[id] = {"id": id, "from": str(source.get("from", "")), "destinations": dests,
+			"noLanding": false, "tagalong": true, "joinable": joinable}
 	var state := {"key": plan_key(plan), "side": str(plan.get("side", "")),
 		"distance": int(plan.get("distance", 0)), "hex": str(plan.get("hex", "")),
 		"order": order, "rows": rows, "current": "", "staged": {}, "lastPath": [],
-		"lastOutcome": {}, "stale": [], "closed": false}
+		"lastOutcome": {}, "stale": [], "closed": false,
+		"follower_order": follower_order, "follower_defs": follower_defs, "joined": [],
+		"extra_groups": [], "extra_picks": {}}
 	state["current"] = _next_unstaged(state, "")
 	return state
 
@@ -58,23 +73,40 @@ static func close(state: Dictionary) -> Dictionary:
 	return state
 
 
-## 用规则层新预演刷新候选：暂选仍在（落点与路径不变）则保留；失效的移出并登记为
-## 候选失效待重选，同时把当前单位聚焦到第一枚失效单位，供重新点选。
+## 用规则层新预演刷新候选：仍在且路径未变的暂选保留；失效的移出并登记为候选失效待重选；
+## 已加入的跟随者若不再合格/不可加入则移出（回报 droppedFollowers）。同时重校验额外损失承受者。
 static func refresh(state: Dictionary, plan: Dictionary) -> Dictionary:
 	if is_closed(state):
-		return {"ok": false, "errorCode": "retreat-closed", "stale": [], "staleIds": []}
+		return {"ok": false, "errorCode": "retreat-closed", "stale": [], "staleIds": [],
+			"droppedFollowers": []}
 	var fresh := create(plan)
-	var new_rows: Dictionary = fresh.rows
-	var new_order: Array = fresh.order
-	var staged: Dictionary = state.get("staged", {})
-	var previous_stale: Array = _array(state.get("stale", []))
-	var stale: Array = []
-	for raw_id: Variant in staged.keys():
+	var old_joined: Array = _array(state.get("joined", []))
+	var new_joined: Array = []
+	var dropped: Array = []
+	for raw_id: Variant in old_joined:
 		var id := str(raw_id)
-		var chosen: Dictionary = staged[raw_id]
-		var row: Dictionary = new_rows.get(id, {})
+		var definition: Dictionary = _dict((fresh.get("follower_defs", {}) as Dictionary).get(id, {}))
+		if definition.is_empty() or not bool(definition.get("joinable", false)):
+			dropped.append(id)
+			continue
+		new_joined.append(id)
+	var new_order: Array = _array(fresh.get("order", [])).duplicate()
+	var new_rows: Dictionary = _dict(fresh.get("rows", {})).duplicate(true)
+	for raw_id: Variant in new_joined:
+		var id := str(raw_id)
+		new_order.append(id)
+		new_rows[id] = _dict((fresh.get("follower_defs", {}) as Dictionary)[id]).duplicate(true)
+	var old_staged: Dictionary = state.get("staged", {})
+	var new_staged := {}
+	var stale: Array = []
+	for raw_id: Variant in old_staged.keys():
+		var id := str(raw_id)
+		var chosen: Dictionary = old_staged[raw_id] if old_staged[raw_id] is Dictionary else {}
+		if not new_rows.has(id):
+			continue
 		var found: Dictionary = {}
-		for dest: Dictionary in _array(row.get("destinations", [])):
+		for raw_dest: Variant in _array(_dict(new_rows[id]).get("destinations", [])):
+			var dest: Dictionary = raw_dest if raw_dest is Dictionary else {}
 			if str(dest.get("hex", "")) == str(chosen.get("hex", "")) \
 					and _same_path(_array(dest.get("path", [])), _array(chosen.get("path", []))):
 				found = dest
@@ -82,33 +114,38 @@ static func refresh(state: Dictionary, plan: Dictionary) -> Dictionary:
 		if found.is_empty():
 			stale.append(id)
 		else:
-			staged[id] = found
-	for id: String in stale:
-		staged.erase(id)
+			new_staged[id] = found.duplicate(true)
+	var previous_stale: Array = _array(state.get("stale", []))
 	var stale_ids: Array = stale.duplicate()
 	for raw_id: Variant in previous_stale:
 		var id := str(raw_id)
-		if not new_rows.has(id) or staged.has(id) or stale_ids.has(id):
+		if not new_rows.has(id) or new_staged.has(id) or stale_ids.has(id):
 			continue
 		stale_ids.append(id)
-	var changed := str(state.get("key", "")) != str(fresh.key) or not stale.is_empty()
-	state["key"] = str(fresh.key)
-	state["side"] = str(fresh.side)
-	state["distance"] = int(fresh.distance)
-	state["hex"] = str(fresh.hex)
+	var changed := str(state.get("key", "")) != str(fresh.get("key", "")) \
+		or not stale.is_empty() or not dropped.is_empty()
+	state["key"] = str(fresh.get("key", ""))
+	state["side"] = str(fresh.get("side", ""))
+	state["distance"] = int(fresh.get("distance", 0))
+	state["hex"] = str(fresh.get("hex", ""))
 	state["order"] = new_order
 	state["rows"] = new_rows
-	state["staged"] = staged
+	state["staged"] = new_staged
 	state["stale"] = stale_ids
+	state["follower_order"] = _array(fresh.get("follower_order", [])).duplicate()
+	state["follower_defs"] = _dict(fresh.get("follower_defs", {})).duplicate(true)
+	state["joined"] = new_joined
 	var current := str(state.get("current", ""))
 	if not stale_ids.is_empty():
 		current = str(stale_ids[0]) if new_rows.has(str(stale_ids[0])) else ""
-	elif not new_rows.has(current) or staged.has(current):
+	elif not new_rows.has(current) or new_staged.has(current):
 		current = ""
 	if current == "":
 		current = _next_unstaged(state, "")
 	state["current"] = current
-	return {"ok": true, "stale": stale, "staleIds": stale_ids.duplicate(), "changed": changed}
+	_prune_extra_picks(state)
+	return {"ok": true, "stale": stale, "staleIds": stale_ids.duplicate(),
+		"droppedFollowers": dropped.duplicate(), "changed": changed}
 
 
 static func current_id(state: Dictionary) -> String:
@@ -119,7 +156,7 @@ static func current_id(state: Dictionary) -> String:
 	return current if rows.has(current) else ""
 
 
-## 回选/切换当前单位：点面板行即可改回已选或未选的单位重新选落点。
+## 回选/切换当前单位：点面板行即可改回已选或未选的单位（含已加入的跟随者）重新选落点。
 static func set_current(state: Dictionary, unit_id: String) -> Dictionary:
 	if is_closed(state):
 		return {"ok": false, "errorCode": "retreat-closed", "message": "本场撤退已结束"}
@@ -178,7 +215,7 @@ static func category(outcome: Variant) -> String:
 	if bool(data.get("destroyed", false)):
 		return "doomed"
 	if int(data.get("zocEntries", 0)) > 0 or bool(data.get("dgGained", false)) \
-			or int(data.get("stepsLost", 0)) > 0:
+			or int(data.get("stepsLost", 0)) > 0 or bool(data.get("extraLoss", false)):
 		return "zoc"
 	return "safe"
 
@@ -193,7 +230,7 @@ static func outcome_text(outcome: Variant) -> String:
 		parts.append("进 ZOC·DG")
 	elif bool(data.get("dgGained", false)):
 		parts.append("触发 DG")
-	if int(data.get("stepsLost", 0)) > 0:
+	if int(data.get("stepsLost", 0)) > 0 or bool(data.get("extraLoss", false)):
 		parts.append("堆叠再损 1 点")
 	if parts.is_empty():
 		parts.append("绕开 ZOC")
@@ -325,7 +362,7 @@ static func all_selected(state: Dictionary) -> bool:
 	return not order.is_empty() and missing_ids(state).is_empty()
 
 
-## 校验：已关闭 / 候选失效 / 未选齐 / 无待撤单位 / 暂选路径已失效 都给出对应反馈。
+## 校验：已关闭 / 候选失效 / 未选齐 / 额外损失未选承受者 / 无待撤单位 都给出对应反馈。
 static func validate(state: Dictionary) -> Dictionary:
 	if is_closed(state):
 		return {"ok": false, "errorCode": "retreat-closed", "message": "本场撤退已结束"}
@@ -339,10 +376,9 @@ static func validate(state: Dictionary) -> Dictionary:
 		var id := str(raw_id)
 		if rows.has(id) and not staged.has(id) and not active_stale.has(id):
 			active_stale.append(id)
-	var stale: Array = active_stale
-	if not stale.is_empty():
+	if not active_stale.is_empty():
 		return {"ok": false, "errorCode": "retreat-stale",
-			"message": "所选撤退落点已失效，请重新选择", "staleIds": stale}
+			"message": "所选撤退落点已失效，请重新选择", "staleIds": active_stale}
 	for raw_id: Variant in staged.keys():
 		var id := str(raw_id)
 		var chosen: Dictionary = staged[raw_id] if staged[raw_id] is Dictionary else {}
@@ -361,25 +397,55 @@ static func validate(state: Dictionary) -> Dictionary:
 	if not missing.is_empty():
 		return {"ok": false, "errorCode": "retreat-incomplete",
 			"message": "还有 %d 枚单位未选撤退落点" % missing.size(), "missing": missing}
+	var groups: Array = _array(state.get("extra_groups", []))
+	var picks: Dictionary = state.get("extra_picks", {})
+	var unpicked: Array = []
+	for raw_group: Variant in groups:
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		var ids: Array = _array(group.get("unitIds", []))
+		var pick := str(picks.get(hex, ""))
+		if pick == "" or not ids.has(pick):
+			unpicked.append(hex)
+	if not unpicked.is_empty():
+		return {"ok": false, "errorCode": "retreat-extra-loss",
+			"message": "9.12e：还有 %d 个撤退堆叠未选择额外损失承受者" % unpicked.size(),
+			"unpicked": unpicked}
 	return {"ok": true}
 
 
-## 按方确认命令：只提交整方暂选路径；未选齐/失效时返回拒绝码，不产生部分生效状态。
+## 按方确认命令：只提交整方暂选路径（含已加入跟随者），并带额外损失承受者选择；
+## 未选齐/失效/未选承受者时返回拒绝码，不产生部分生效状态。
 static func confirm_command(state: Dictionary, _units_by_id: Dictionary = {}) -> Dictionary:
 	var check := validate(state)
 	if not bool(check.get("ok", false)):
 		return {"ok": false, "errorCode": str(check.get("errorCode", "")),
 			"message": str(check.get("message", "")),
-			"staleIds": check.get("staleIds", []), "missing": check.get("missing", [])}
+			"staleIds": check.get("staleIds", []), "missing": check.get("missing", []),
+			"unpicked": check.get("unpicked", [])}
 	var paths := {}
 	var staged: Dictionary = state.get("staged", {})
 	for raw_id: Variant in _array(state.get("order", [])):
 		var id := str(raw_id)
 		if staged.has(id) and staged[id] is Dictionary:
 			paths[id] = _array((staged[id] as Dictionary).get("path", [])).duplicate()
-	return {"ok": true, "command": {"type": "combat-retreat-paths", "paths": paths},
-		"paths": paths.duplicate(true), "side": str(state.get("side", "")),
-		"distance": int(state.get("distance", 0))}
+	var joined := joined_ids(state)
+	var picks := {}
+	var picks_state: Dictionary = state.get("extra_picks", {})
+	for raw_group: Variant in _array(state.get("extra_groups", [])):
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		var pick := str(picks_state.get(hex, ""))
+		if pick != "" and _array(group.get("unitIds", [])).has(pick):
+			picks[hex] = pick
+	var command := {"type": "combat-retreat-paths", "paths": paths}
+	if not joined.is_empty():
+		command["tagalongs"] = joined.duplicate()
+	if not picks.is_empty():
+		command["extraLossTakers"] = picks.duplicate()
+	return {"ok": true, "command": command, "paths": paths.duplicate(true),
+		"tagalongs": joined.duplicate(), "extraLossTakers": picks.duplicate(),
+		"side": str(state.get("side", "")), "distance": int(state.get("distance", 0))}
 
 
 static func summary(state: Dictionary) -> Dictionary:
@@ -394,28 +460,47 @@ static func summary(state: Dictionary) -> Dictionary:
 			selectable += 1
 	var no_landing := 0
 	for raw_id: Variant in order:
-		if bool((rows.get(str(raw_id), {}) as Dictionary).get("noLanding", false)):
+		var row: Dictionary = rows.get(str(raw_id), {})
+		if bool(row.get("noLanding", false)):
 			no_landing += 1
 	var stale: Array = _array(state.get("stale", []))
+	var groups: Array = _array(state.get("extra_groups", []))
+	var picks_state: Dictionary = state.get("extra_picks", {})
+	var extra_picked := 0
+	for raw_group: Variant in groups:
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		var pick := str(picks_state.get(hex, ""))
+		if pick != "" and _array(group.get("unitIds", [])).has(pick):
+			extra_picked += 1
+	var extra_waiting := groups.size() - extra_picked
 	var hint := "点地图高亮格为当前单位选落点，点面板行可回选"
 	if is_closed(state):
 		hint = "本场撤退已结束"
 	elif not stale.is_empty():
 		hint = "所选撤退落点已失效，请重新选择"
-	elif missing.is_empty():
-		hint = "已选齐，可确认撤退" if selectable > 0 else "无合法落点，确认后按 9.12 消灭"
-	elif no_landing > 0:
-		hint = "点地图高亮格选落点；无合法落点的单位确认后被消灭"
+	elif not missing.is_empty():
+		hint = "点地图高亮格选落点；" + ("无合法落点的单位确认后被消灭" if no_landing > 0 else "可回选已选单位改点")
+	elif extra_waiting > 0:
+		hint = "9.12e：为每个触发额外损失的堆叠选择承受者"
+	elif groups.size() > 0:
+		hint = "额外损失承受者已选齐，可确认撤退"
+	elif selectable == 0 and no_landing > 0:
+		hint = "无合法落点，确认后按 9.12 消灭"
+	else:
+		hint = "已选齐，可确认撤退"
 	var check := validate(state)
 	return {"side": str(state.get("side", "")), "distance": int(state.get("distance", 0)),
 		"current": current_id(state), "selectedCount": staged.size(),
 		"totalCount": selectable, "missingCount": missing.size(), "missing": missing,
 		"noLandingCount": no_landing, "stale": stale.duplicate(),
-		"complete": all_selected(state), "canConfirm": bool(check.get("ok", false)),
-		"closed": is_closed(state), "hint": hint}
+		"joinedCount": _array(state.get("joined", [])).size(),
+		"extraPoints": groups.size(), "extraPicked": extra_picked,
+		"extraWaiting": extra_waiting, "complete": all_selected(state),
+		"canConfirm": bool(check.get("ok", false)), "closed": is_closed(state), "hint": hint}
 
 
-## 面板逐枚行：当前单位、已选落点与引擎后果文字、无落点/必死提示。
+## 面板逐枚行：当前单位、已选落点与引擎后果文字、无落点/必死提示；跟随者带 tagalong 标记。
 static func rows_view(state: Dictionary, units_by_id: Dictionary = {}) -> Array:
 	var out: Array = []
 	var rows: Dictionary = state.get("rows", {})
@@ -444,7 +529,150 @@ static func rows_view(state: Dictionary, units_by_id: Dictionary = {}) -> Array:
 			"outcomeText": outcome_text(chosen.get("outcome", {})) if not chosen.is_empty() else "",
 			"selected": not chosen.is_empty(), "noLanding": bool(row.get("noLanding", false)),
 			"warning": warning, "current": id == current and not is_closed(state),
+			"tagalong": bool(row.get("tagalong", false)),
 			"stale": stale.has(id), "canPick": not bool(row.get("noLanding", false)) and not is_closed(state)})
+	return out
+
+
+## 9.12d 跟随者名单：可加入/已加入与是否可加入（无合法落点不能加入）。
+static func follower_candidates(state: Dictionary, units_by_id: Dictionary = {}) -> Array:
+	var out: Array = []
+	var joined: Array = _array(state.get("joined", []))
+	var defs: Dictionary = state.get("follower_defs", {})
+	for raw_id: Variant in _array(state.get("follower_order", [])):
+		var id := str(raw_id)
+		var definition: Dictionary = _dict(defs.get(id, {}))
+		if definition.is_empty():
+			continue
+		var unit: Dictionary = units_by_id.get(id, {}) if units_by_id.get(id, {}) is Dictionary else {}
+		var joinable := bool(definition.get("joinable", false))
+		out.append({"id": id, "label": str(unit.get("name", id)),
+			"from": str(definition.get("from", "")), "joinable": joinable,
+			"joined": joined.has(id),
+			"destinationCount": _array(definition.get("destinations", [])).size(),
+			"warning": "" if joinable else "无合法撤退落点，不能加入"})
+	return out
+
+
+static func joined_ids(state: Dictionary) -> Array:
+	return _array(state.get("joined", [])).duplicate()
+
+
+## 9.12d 加入/退出跟随：不可跟随或无合法落点的单位拒绝并给出反馈；
+## 加入后当前单位切到该跟随者，由玩家在规则允许的落点间选自己的路线。
+static func toggle_follower(state: Dictionary, unit_id: String) -> Dictionary:
+	if is_closed(state):
+		return {"ok": false, "errorCode": "retreat-closed", "message": "本场撤退已结束"}
+	var id := str(unit_id)
+	var joined: Array = _array(state.get("joined", []))
+	var order: Array = _array(state.get("order", []))
+	var rows: Dictionary = state.get("rows", {})
+	var staged: Dictionary = state.get("staged", {})
+	if joined.has(id):
+		joined.erase(id)
+		order.erase(id)
+		rows.erase(id)
+		staged.erase(id)
+		var stale: Array = _array(state.get("stale", []))
+		stale.erase(id)
+		state["joined"] = joined
+		state["order"] = order
+		state["rows"] = rows
+		state["staged"] = staged
+		state["stale"] = stale
+		var current := str(state.get("current", ""))
+		if current == id or not rows.has(current):
+			state["current"] = _next_unstaged(state, "")
+		return {"ok": true, "joined": false, "unitId": id,
+			"current": str(state.get("current", "")), "needsDestination": false}
+	var definitions: Dictionary = state.get("follower_defs", {})
+	var definition: Dictionary = _dict(definitions.get(id, {}))
+	if definition.is_empty():
+		return {"ok": false, "errorCode": "retreat-follower",
+			"message": "该单位不能跟随撤退（9.12d：仅未参战战斗单位与编内卡车可加入）"}
+	if not bool(definition.get("joinable", false)):
+		return {"ok": false, "errorCode": "retreat-follower",
+			"message": "该单位无合法撤退落点，不能加入"}
+	joined.append(id)
+	rows[id] = definition.duplicate(true)
+	order.append(id)
+	state["joined"] = joined
+	state["order"] = order
+	state["rows"] = rows
+	state["current"] = id
+	return {"ok": true, "joined": true, "unitId": id, "current": id, "needsDestination": true}
+
+
+## 9.12e 更新逐堆额外损失候选：保留仍有效的承受者选择，失效的清除并回报（宿主据此重校验提示）。
+## groups 为空表示当前无触发（界面跳过整段，不要求选择）。
+static func set_extra_loss(state: Dictionary, groups: Variant) -> Dictionary:
+	if is_closed(state):
+		return {"ok": false, "errorCode": "retreat-closed", "points": 0, "groups": [], "cleared": []}
+	var normalized: Array = []
+	var valid := {}
+	for raw_group: Variant in _array(groups):
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		if hex == "":
+			continue
+		var ids: Array = []
+		for raw_id: Variant in _array(group.get("unitIds", [])):
+			var id := str(raw_id)
+			if id != "" and not ids.has(id):
+				ids.append(id)
+		if ids.is_empty():
+			continue
+		normalized.append({"hex": hex, "unitIds": ids})
+		valid[hex] = ids
+	var picks: Dictionary = state.get("extra_picks", {})
+	var cleared: Array = []
+	for raw_key: Variant in picks.keys():
+		var hex := str(raw_key)
+		var pick := str(picks[raw_key])
+		if not valid.has(hex) or not (valid[hex] as Array).has(pick):
+			picks.erase(raw_key)
+			if not cleared.has(hex):
+				cleared.append(hex)
+	state["extra_groups"] = normalized
+	state["extra_picks"] = picks
+	return {"ok": true, "points": normalized.size(), "groups": normalized.duplicate(true),
+		"cleared": cleared}
+
+
+## 9.12e 点选承受者：必须是当前触发堆叠的合格候选（错误方/非 DG/非本堆均拒绝，不多扣）。
+static func choose_extra_taker(state: Dictionary, unit_id: String) -> Dictionary:
+	if is_closed(state):
+		return {"ok": false, "errorCode": "retreat-closed", "message": "本场撤退已结束"}
+	var id := str(unit_id)
+	for raw_group: Variant in _array(state.get("extra_groups", [])):
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		if _array(group.get("unitIds", [])).has(id):
+			var picks: Dictionary = state.get("extra_picks", {})
+			picks[hex] = id
+			state["extra_picks"] = picks
+			return {"ok": true, "hex": hex, "unitId": id}
+	return {"ok": false, "errorCode": "retreat-extra-loss",
+		"message": "该单位不是当前撤退堆叠的合格承受者"}
+
+
+## 9.12e 面板投影：逐堆列出承受者候选与是否已选（未选不得提交）。
+static func extra_rows(state: Dictionary, units_by_id: Dictionary = {}) -> Array:
+	var out: Array = []
+	var picks: Dictionary = state.get("extra_picks", {})
+	for raw_group: Variant in _array(state.get("extra_groups", [])):
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		var hex := str(group.get("hex", ""))
+		var ids: Array = _array(group.get("unitIds", []))
+		var pick := str(picks.get(hex, ""))
+		var picked := pick != "" and ids.has(pick)
+		var choices: Array = []
+		for raw_id: Variant in ids:
+			var id := str(raw_id)
+			var unit: Dictionary = units_by_id.get(id, {}) if units_by_id.get(id, {}) is Dictionary else {}
+			choices.append({"id": id, "label": str(unit.get("name", id)),
+				"selected": picked and id == pick})
+		out.append({"hex": hex, "picked": picked, "waiting": not picked, "choices": choices})
 	return out
 
 
@@ -457,6 +685,32 @@ static func selected_paths(state: Dictionary) -> Dictionary:
 		if staged.has(id) and staged[id] is Dictionary:
 			out[id] = _array((staged[id] as Dictionary).get("path", [])).duplicate()
 	return out
+
+
+static func _prune_extra_picks(state: Dictionary) -> void:
+	var picks: Dictionary = state.get("extra_picks", {})
+	var valid := {}
+	for raw_group: Variant in _array(state.get("extra_groups", [])):
+		var group: Dictionary = raw_group if raw_group is Dictionary else {}
+		valid[str(group.get("hex", ""))] = _array(group.get("unitIds", []))
+	for raw_key: Variant in picks.keys():
+		var hex := str(raw_key)
+		var pick := str(picks[raw_key])
+		if not valid.has(hex) or not (valid[hex] as Array).has(pick):
+			picks.erase(raw_key)
+	state["extra_picks"] = picks
+
+
+static func _parse_destinations(raw: Variant) -> Array:
+	var dests: Array = []
+	for raw_dest: Variant in _array(raw):
+		var dest: Dictionary = raw_dest if raw_dest is Dictionary else {}
+		var hex := str(dest.get("hex", ""))
+		if hex == "":
+			continue
+		dests.append({"hex": hex, "path": _array(dest.get("path", [])).duplicate(),
+			"outcome": _outcome(dest.get("outcome", {}))})
+	return dests
 
 
 static func _next_unstaged(state: Dictionary, after_id: String) -> String:
@@ -501,6 +755,7 @@ static func _outcome(raw: Variant) -> Dictionary:
 	var data: Dictionary = raw if raw is Dictionary else {}
 	return {"destroyed": bool(data.get("destroyed", false)),
 		"dg": bool(data.get("dg", false)), "dgGained": bool(data.get("dgGained", false)),
+		"extraLoss": bool(data.get("extraLoss", false)),
 		"stepsLost": int(data.get("stepsLost", 0)), "zocEntries": int(data.get("zocEntries", 0))}
 
 
@@ -517,3 +772,7 @@ static func _same_path(a: Variant, b: Variant) -> bool:
 
 static func _array(value: Variant) -> Array:
 	return value if value is Array else []
+
+
+static func _dict(value: Variant) -> Dictionary:
+	return value if value is Dictionary else {}

@@ -108,9 +108,16 @@ static func retreat_plan(game: RefCounted) -> Dictionary:
 	return CombatActions.retreat_plan(game._action_context())
 
 
-## 9.12 按方提交撤退：整方先一次校验再落盘；任一未选齐或候选失效整方不生效。
-static func retreat_paths(game: RefCounted, paths: Dictionary) -> Dictionary:
-	var planned := CombatActions.retreat_commit(game._action_context(), paths)
+## 9.12e 额外损失预演：按当前暂选路径给出触发堆叠与可承受的撤退中 DG 单位（只读）。
+static func retreat_extra_loss(game: RefCounted, paths: Dictionary, tagalongs: Array = []) -> Dictionary:
+	return CombatActions.retreat_extra_loss(game._action_context(), paths, tagalongs)
+
+
+## 9.12 按方提交撤退：整方（含 9.12d 跟随者与 9.12e 承受者选择）先一次校验再落盘；
+## 任一未选齐、候选失效或触发堆叠未选承受者整方不生效。
+static func retreat_paths(game: RefCounted, paths: Dictionary, tagalongs: Array = [],
+		extra_loss_takers: Dictionary = {}) -> Dictionary:
+	var planned := CombatActions.retreat_commit(game._action_context(), paths, tagalongs, extra_loss_takers)
 	if not planned.ok:
 		return planned
 	game._apply_action_patch(planned.value.patch)

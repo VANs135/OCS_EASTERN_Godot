@@ -457,6 +457,7 @@ static func choose_retreat_path(context: Dictionary, path: Array) -> Dictionary:
 
 ## 9.12 撤退整方预演：返回当前待撤方每个单位的起点、合法落点与逐落点引擎后果。
 ## 只读：不写状态、不推进队列；地图高亮、面板提示与按方确认共用这一份。
+## 另列 9.12d 可跟随候选（未参战战斗单位 / 编内卡车，与可走的主撤退单位同格）。
 static func retreat_plan(context: Dictionary) -> Dictionary:
 	var state := Support.state_of(context)
 	var pending: Dictionary = _dict(state.get("pending", {}))
@@ -464,61 +465,161 @@ static func retreat_plan(context: Dictionary) -> Dictionary:
 		return Result.failure(_code(context, "retreat-plan"), "当前没有待撤退单位")
 	var work: Dictionary = state.duplicate(true)
 	var work_pending: Dictionary = _dict(work.get("pending", {}))
-	var resolution: Dictionary = _dict(work_pending.get("resolution", {})).duplicate(true)
-	var queue: Array = _array(resolution.get("queue", [])).duplicate(true)
-	var lead_id := str(work_pending.get("unitId", ""))
+	var staged := _retreat_stage(context, work, work_pending, {}, [], false)
+	if not staged.ok:
+		return staged
+	var info: Dictionary = staged.value if staged.value is Dictionary else {}
+	var tasks: Array = _array(info.get("tasks", []))
 	var units: Dictionary = _dict(work.get("units", {}))
-	var lead: Dictionary = _dict(units.get(lead_id, {}))
-	var side := str(lead.get("side", ""))
-	var tasks: Array = _retreat_side_tasks(work, queue, side)
-	if tasks.is_empty() and not lead.is_empty():
-		tasks = [_fallback_retreat_task(work_pending, lead_id)]
+	var participant_rows: Array = []
+	for raw_row: Variant in _array(info.get("rows", [])):
+		var row: Dictionary = _dict(raw_row)
+		if bool(row.get("participant", false)):
+			participant_rows.append(row)
 	var plans: Array = []
 	var distance := 0
 	for raw_task: Variant in tasks:
-		var task: Dictionary = raw_task if raw_task is Dictionary else {}
-		var unit_id := str(task.get("id", ""))
-		var unit: Dictionary = _dict(units.get(unit_id, {}))
-		if unit.is_empty():
-			continue
-		var origin := str(unit.get("hex", ""))
-		distance = maxi(distance, int(task.get("count", 0)))
-		var all_routes: Array = _retreat_task_routes(context, unit, origin, task)
-		var best := {}
-		var order: Array = []
-		for raw_route: Variant in all_routes:
-			var route: Array = _array(raw_route)
-			if route.size() < 2:
-				continue
-			var dest_hex := str(route.back())
-			var outcome := _retreat_route_outcome(context, work, unit_id, route)
-			if not best.has(dest_hex):
-				order.append(dest_hex)
-				best[dest_hex] = {"hex": dest_hex, "path": route.duplicate(), "outcome": outcome}
-			elif _retreat_outcome_rank(outcome) < _retreat_outcome_rank(_dict(best[dest_hex].get("outcome", {}))):
-				best[dest_hex] = {"hex": dest_hex, "path": route.duplicate(), "outcome": outcome}
-		var destinations: Array = []
-		for hex: String in order:
-			destinations.append(best[hex])
+		distance = maxi(distance, int(_dict(raw_task).get("count", 0)))
+	for raw_row: Variant in participant_rows:
+		var row: Dictionary = _dict(raw_row)
+		var unit_id := str(row.get("id", ""))
+		var origin := str(row.get("from", ""))
+		var routes: Array = _array(row.get("routes", []))
+		var destinations := _retreat_destinations(context, work, unit_id, origin, routes)
 		plans.append({"id": unit_id, "from": origin, "destinations": destinations,
 			"noLanding": destinations.is_empty()})
-	return Result.success({"key": _retreat_plan_key(work_pending, side, tasks), "side": side,
-		"distance": distance, "hex": str(lead.get("hex", pending.get("hex", ""))),
-		"units": plans})
+	var side := str(info.get("side", ""))
+	var follower_entries := _retreat_follower_entries(context, work, side, tasks)
+	var followers: Array = []
+	for raw_entry: Variant in follower_entries:
+		var entry: Dictionary = _dict(raw_entry)
+		followers.append({"id": str(entry.get("id", "")), "from": str(entry.get("from", "")),
+			"joinable": bool(entry.get("joinable", false)),
+			"destinations": _array(entry.get("destinations", [])).duplicate(true)})
+	var lead := _dict(units.get(str(work_pending.get("unitId", "")), {}))
+	return Result.success({"key": _retreat_plan_key(work_pending, side, tasks, followers),
+		"side": side, "distance": distance,
+		"hex": str(lead.get("hex", pending.get("hex", ""))),
+		"units": plans, "followers": followers})
 
 
-## 9.12 按方提交撤退：整方所有待撤单位的选择先一次校验，任一未选/候选失效整方都不落盘；
-## 校验通过后按队列顺序逐枚落位并继续到下一方（或后继推进/收束）。
-static func retreat_commit(context: Dictionary, paths: Dictionary) -> Dictionary:
+## 9.12e 额外损失预演：按当前暂选路径计算哪些起始堆触发、每堆哪些撤退中的 DG 单位可承受。
+## 只读；不隐式选承受者。返回 groups 按堆叠起始格区分（空格则无触发，界面跳过）。
+static func retreat_extra_loss(context: Dictionary, paths: Dictionary, tagalongs: Array = []) -> Dictionary:
+	var state := Support.state_of(context)
+	var pending: Dictionary = _dict(state.get("pending", {}))
+	if str(pending.get("kind", "")) != "retreat":
+		return Result.failure(_code(context, "retreat-plan"), "当前没有待撤退单位")
+	var work: Dictionary = state.duplicate(true)
+	var work_pending: Dictionary = _dict(work.get("pending", {}))
+	var staged := _retreat_stage(context, work, work_pending, paths, tagalongs, false)
+	if not staged.ok:
+		return staged
+	var info: Dictionary = staged.value if staged.value is Dictionary else {}
+	var groups: Array = _array(info.get("groups", [])).duplicate(true)
+	return Result.success({"points": groups.size(), "groups": groups})
+
+
+## 9.12 按方提交撤退：整方待撤单位（含 9.12d 加入的跟随者）先一次校验；
+## 任一未选齐、路线/跟随失效或 9.12e 额外损失未在触发堆叠选定额外承受者，整方都不落盘。
+## 校验通过后逐枚落位；每堆额外损失只扣 1 步且只扣到拥有方明确选定的承受者。
+static func retreat_commit(context: Dictionary, paths: Dictionary, tagalongs: Array = [],
+		extra_loss_takers: Dictionary = {}) -> Dictionary:
 	var state := Support.state_of(context)
 	var pending: Dictionary = _dict(state.get("pending", {}))
 	if str(pending.get("kind", "")) != "retreat":
 		return Result.failure(_code(context, "retreat-commit"), "当前没有待撤退单位")
-	var chosen_paths := {}
-	for raw_key: Variant in paths.keys():
-		chosen_paths[str(raw_key)] = paths[raw_key]
 	var work: Dictionary = state.duplicate(true)
 	var work_pending: Dictionary = _dict(work.get("pending", {}))
+	var staged := _retreat_stage(context, work, work_pending, paths, tagalongs, true)
+	if not staged.ok:
+		return staged
+	var info: Dictionary = staged.value if staged.value is Dictionary else {}
+	var resolution: Dictionary = _dict(info.get("resolution", {})).duplicate(true)
+	var queue: Array = _array(info.get("queue", [])).duplicate(true)
+	var fallback: bool = bool(info.get("fallback", false))
+	var rows: Array = _array(info.get("rows", []))
+	var row_paths: Dictionary = _dict(info.get("row_paths", {}))
+	var groups: Array = _array(info.get("groups", []))
+	var normalized_takers := {}
+	for raw_key: Variant in extra_loss_takers.keys():
+		normalized_takers[str(raw_key)] = extra_loss_takers[raw_key]
+	var chosen_takers := {}
+	var missing_groups := 0
+	for raw_group: Variant in groups:
+		var group: Dictionary = _dict(raw_group)
+		var hex := str(group.get("hex", ""))
+		var ids: Array = _array(group.get("unitIds", []))
+		if not normalized_takers.has(hex):
+			missing_groups += 1
+			continue
+		var pick: Variant = normalized_takers[hex]
+		if not pick is String or str(pick) == "":
+			missing_groups += 1
+			continue
+		if not ids.has(str(pick)):
+			return Result.failure(_code(context, "retreat-extra-loss"),
+				"额外损失承受者须从该堆叠撤退中的 DG 单位中选择")
+		chosen_takers[hex] = str(pick)
+	if missing_groups > 0:
+		return Result.failure(_code(context, "retreat-extra-loss"),
+			"9.12e：还有 %d 个撤退堆叠未选择额外损失承受者" % missing_groups)
+	var touched := {}
+	var logs: Array = []
+	var entry_events: Array = []
+	var work_units: Dictionary = _dict(work.get("units", {}))
+	for raw_row: Variant in rows:
+		var row: Dictionary = _dict(raw_row)
+		var unit_id := str(row.get("id", ""))
+		var participant: bool = bool(row.get("participant", false))
+		var tagalong: bool = bool(row.get("tagalong", false))
+		var routes: Array = _array(row.get("routes", []))
+		var unit: Dictionary = _dict(work_units.get(unit_id, {}))
+		if unit.is_empty():
+			if participant and not fallback:
+				queue.pop_front()
+			continue
+		if row_paths.has(unit_id):
+			var path: Array = _array(row_paths[unit_id])
+			var applied := _apply_retreat_work(context, work, unit_id, path, touched, entry_events, {}, true)
+			if not applied.ok:
+				return applied
+			if participant and not fallback:
+				queue.pop_front()
+			logs.append("%s%s至 %s" % [str(unit.get("name", unit_id)),
+				"跟随撤退" if tagalong else "撤退", str(path.back())])
+		elif participant and routes.is_empty():
+			unit["destroyedByEnemy"] = true
+			_append_dead(work, unit)
+			work_units.erase(unit_id)
+			touched[unit_id] = true
+			if not fallback:
+				queue.pop_front()
+			logs.append("%s 无合法撤退落点，被消灭" % str(unit.get("name", unit_id)))
+		elif participant and not fallback:
+			queue.pop_front()
+	for raw_group: Variant in groups:
+		var group: Dictionary = _dict(raw_group)
+		var hex := str(group.get("hex", ""))
+		var taker_id := str(chosen_takers.get(hex, ""))
+		var taker: Dictionary = _dict(_dict(work.get("units", {})).get(taker_id, {}))
+		if taker.is_empty():
+			continue
+		_take_steps_work(work, [taker], taker_id, 1, touched)
+		logs.append("%s 额外损失 1 步（9.12e · 堆叠 %s）" % [str(taker.get("name", taker_id)), hex])
+	resolution["queue"] = queue
+	var next := _next_retreat_work(context, work, resolution, true, touched, logs, entry_events)
+	if not next.ok:
+		return next
+	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
+	patch.logs = logs
+	return Result.success({"patch": patch, "entryEvents": entry_events})
+
+
+## 内部整方输入校验：生成当前方参战行 + 已加入跟随者行、路线校验与 9.12e 触发组。
+## require_complete 为真时，所有需选路线的单位必须给出合法路径且路径在合法路线内。
+static func _retreat_stage(context: Dictionary, work: Dictionary, work_pending: Dictionary,
+		paths: Dictionary, tagalongs: Array, require_complete: bool) -> Dictionary:
 	var resolution: Dictionary = _dict(work_pending.get("resolution", {})).duplicate(true)
 	var queue: Array = _array(resolution.get("queue", [])).duplicate(true)
 	var lead_id := str(work_pending.get("unitId", ""))
@@ -530,69 +631,177 @@ static func retreat_commit(context: Dictionary, paths: Dictionary) -> Dictionary
 	if tasks.is_empty() and not lead.is_empty():
 		fallback = true
 		tasks = [_fallback_retreat_task(work_pending, lead_id)]
-	var routes_by_id := {}
-	var selected_by_id := {}
-	var missing: Array = []
+	var rows: Array = []
+	var participant_ids := {}
 	for raw_task: Variant in tasks:
-		var task: Dictionary = raw_task if raw_task is Dictionary else {}
+		var task: Dictionary = _dict(raw_task)
 		var unit_id := str(task.get("id", ""))
 		var unit: Dictionary = _dict(units.get(unit_id, {}))
 		if unit.is_empty():
 			continue
-		var routes: Array = _retreat_task_routes(context, unit, str(unit.get("hex", "")), task)
-		routes_by_id[unit_id] = routes
-		if routes.is_empty():
-			continue
-		if not chosen_paths.has(unit_id):
-			missing.append(unit_id)
-			continue
-		var chosen: Variant = chosen_paths[unit_id]
-		if not chosen is Array or not routes.has(chosen):
-			return Result.failure(_code(context, "retreat-path"), "须从当前合法撤退路线中选择")
-		selected_by_id[unit_id] = chosen
+		participant_ids[unit_id] = true
+		var origin := str(unit.get("hex", ""))
+		rows.append({"id": unit_id, "from": origin,
+			"routes": _retreat_task_routes(context, unit, origin, task),
+			"participant": true, "tagalong": false})
+	var joined: Array = []
+	for raw_id: Variant in tagalongs:
+		var id := str(raw_id)
+		if id != "" and not joined.has(id):
+			joined.append(id)
+	if not joined.is_empty():
+		var follower_map := {}
+		for raw_entry: Variant in _retreat_follower_entries(context, work, side, tasks):
+			var entry: Dictionary = _dict(raw_entry)
+			follower_map[str(entry.get("id", ""))] = entry
+		for id: String in joined:
+			if participant_ids.has(id) or not follower_map.has(id):
+				return Result.failure(_code(context, "retreat-follower"),
+					"该单位不能跟随撤退（9.12d：仅未参战战斗单位与编内卡车可加入）")
+			var entry: Dictionary = _dict(follower_map[id])
+			if not bool(entry.get("joinable", false)):
+				return Result.failure(_code(context, "retreat-follower"),
+					"跟随单位无合法撤退落点，不能加入")
+			rows.append({"id": id, "from": str(entry.get("from", "")),
+				"routes": _array(entry.get("routes", [])),
+				"participant": false, "tagalong": true})
+	var chosen_paths := {}
+	for raw_key: Variant in paths.keys():
+		chosen_paths[str(raw_key)] = paths[raw_key]
+	var rows_by_id := {}
+	for raw_row: Variant in rows:
+		rows_by_id[str(_dict(raw_row).get("id", ""))] = _dict(raw_row)
 	for raw_key: Variant in chosen_paths.keys():
-		var id := str(raw_key)
-		if not routes_by_id.has(id) or _array(routes_by_id[id]).is_empty():
+		if not rows_by_id.has(str(raw_key)):
 			return Result.failure(_code(context, "retreat-path"), "该单位不在当前撤退名单")
-	if not missing.is_empty():
+	var row_paths := {}
+	var outcomes := {}
+	var missing: Array = []
+	for raw_row: Variant in rows:
+		var row: Dictionary = _dict(raw_row)
+		var unit_id := str(row.get("id", ""))
+		var routes: Array = _array(row.get("routes", []))
+		if chosen_paths.has(unit_id):
+			var chosen: Variant = chosen_paths[unit_id]
+			if not chosen is Array or not routes.has(chosen):
+				return Result.failure(_code(context, "retreat-path"), "须从当前合法撤退路线中选择")
+			row_paths[unit_id] = chosen
+			outcomes[unit_id] = _retreat_route_outcome(context, work, unit_id, chosen)
+		elif require_complete:
+			if bool(row.get("tagalong", false)) or not routes.is_empty():
+				missing.append(unit_id)
+	if require_complete and not missing.is_empty():
 		return Result.failure(_code(context, "retreat-incomplete"),
 			"还有 %d 枚单位未选撤退落点" % missing.size())
-	var touched := {}
-	var logs: Array = []
-	var entry_events: Array = []
-	var work_units: Dictionary = _dict(work.get("units", {}))
+	var origin_order: Array = []
+	var rows_by_origin := {}
+	for raw_row: Variant in rows:
+		var row: Dictionary = _dict(raw_row)
+		var origin := str(row.get("from", ""))
+		if not rows_by_origin.has(origin):
+			rows_by_origin[origin] = []
+			origin_order.append(origin)
+		(rows_by_origin[origin] as Array).append(row)
+	var groups: Array = []
+	for origin: String in origin_order:
+		var trigger := false
+		for raw_row: Variant in rows_by_origin[origin]:
+			var id := str(_dict(raw_row).get("id", ""))
+			if outcomes.has(id) and bool(_dict(outcomes[id]).get("extraLoss", false)):
+				trigger = true
+				break
+		if not trigger:
+			continue
+		var takers: Array = []
+		for raw_row: Variant in rows_by_origin[origin]:
+			var id := str(_dict(raw_row).get("id", ""))
+			if not outcomes.has(id):
+				continue
+			var outcome: Dictionary = _dict(outcomes[id])
+			if not bool(outcome.get("destroyed", false)) and bool(outcome.get("dg", false)):
+				takers.append(id)
+		if not takers.is_empty():
+			groups.append({"hex": origin, "unitIds": takers})
+	return Result.success({"side": side, "tasks": tasks, "fallback": fallback, "queue": queue,
+		"resolution": resolution, "rows": rows, "row_paths": row_paths, "outcomes": outcomes,
+		"groups": groups, "joined": joined})
+
+
+## 9.12d 可跟随候选：未参战战斗单位 / 编内卡车，与某一仍能走路的参战撤退单位同格。
+## 跟随者按同堆主撤退单位的满撤退距离与禁入判据算自己的合法落点。
+static func _retreat_follower_entries(context: Dictionary, work: Dictionary, side: String,
+		tasks: Array) -> Array:
+	var units: Dictionary = _dict(work.get("units", {}))
+	var participant_ids := {}
+	var host_by_origin := {}
 	for raw_task: Variant in tasks:
-		var task: Dictionary = raw_task if raw_task is Dictionary else {}
+		var task: Dictionary = _dict(raw_task)
 		var unit_id := str(task.get("id", ""))
-		var unit: Dictionary = _dict(work_units.get(unit_id, {}))
+		var unit: Dictionary = _dict(units.get(unit_id, {}))
 		if unit.is_empty():
-			if not fallback:
-				queue.pop_front()
 			continue
-		var routes: Array = _array(routes_by_id.get(unit_id, []))
-		if routes.is_empty():
-			unit["destroyedByEnemy"] = true
-			_append_dead(work, unit)
-			work_units.erase(unit_id)
-			touched[unit_id] = true
-			if not fallback:
-				queue.pop_front()
-			logs.append("%s 无合法撤退落点，被消灭" % str(unit.get("name", unit_id)))
+		participant_ids[unit_id] = true
+		var origin := str(unit.get("hex", ""))
+		if origin == "" or host_by_origin.has(origin):
 			continue
-		var path: Array = _array(selected_by_id.get(unit_id, []))
-		var applied := _apply_retreat_work(context, work, unit_id, path, touched, entry_events)
-		if not applied.ok:
-			return applied
-		if not fallback:
-			queue.pop_front()
-		logs.append("%s 撤退至 %s" % [str(unit.get("name", unit_id)), str(path.back())])
-	resolution["queue"] = queue
-	var next := _next_retreat_work(context, work, resolution, true, touched, logs, entry_events)
-	if not next.ok:
-		return next
-	var patch := Support.patch_from_work(state, work, touched, RESOLUTION_STATE_KEYS)
-	patch.logs = logs
-	return Result.success({"patch": patch, "entryEvents": entry_events})
+		if not _retreat_task_routes(context, unit, origin, task).is_empty():
+			host_by_origin[origin] = task
+	var entries: Array = []
+	var ids: Array = units.keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var unit_id := str(raw_id)
+		if participant_ids.has(unit_id) or not units[raw_id] is Dictionary:
+			continue
+		var unit: Dictionary = _dict(units[raw_id])
+		if str(unit.get("side", "")) != side or str(unit.get("kind", "")) == "aircraft":
+			continue
+		if int(unit.get("steps", 1)) <= 0:
+			continue
+		var origin := str(unit.get("hex", ""))
+		if origin == "" or not host_by_origin.has(origin):
+			continue
+		var organic: bool = Support.is_organic_truck(context, unit)
+		if not Retreat.may_follow({"participated": false, "combat": bool(unit.get("combat", false)),
+				"isOrganicTruck": organic}):
+			continue
+		if organic:
+			var has_combat := false
+			for raw_other: Variant in units:
+				var other: Dictionary = _dict(units[raw_other])
+				if str(other.get("side", "")) == side and str(other.get("hex", "")) == origin \
+						and bool(other.get("combat", false)) and int(other.get("steps", 1)) > 0:
+					has_combat = true
+					break
+			if Retreat.truck_alone_illegal(true, has_combat):
+				continue
+		var host_task: Dictionary = _dict(host_by_origin[origin])
+		var routes := _retreat_task_routes(context, unit, origin, host_task)
+		var destinations := _retreat_destinations(context, work, unit_id, origin, routes)
+		entries.append({"id": unit_id, "from": origin, "joinable": not destinations.is_empty(),
+			"destinations": destinations, "routes": routes})
+	return entries
+
+
+static func _retreat_destinations(context: Dictionary, work: Dictionary, unit_id: String,
+		origin: String, routes: Array) -> Array:
+	var best := {}
+	var order: Array = []
+	for raw_route: Variant in routes:
+		var route: Array = _array(raw_route)
+		if route.size() < 2:
+			continue
+		var dest_hex := str(route.back())
+		var outcome := _retreat_route_outcome(context, work, unit_id, route)
+		if not best.has(dest_hex):
+			order.append(dest_hex)
+			best[dest_hex] = {"hex": dest_hex, "path": route.duplicate(), "outcome": outcome}
+		elif _retreat_outcome_rank(outcome) < _retreat_outcome_rank(_dict(best[dest_hex].get("outcome", {}))):
+			best[dest_hex] = {"hex": dest_hex, "path": route.duplicate(), "outcome": outcome}
+	var out: Array = []
+	for hex: String in order:
+		out.append(best[hex])
+	return out
 
 
 static func _retreat_side_tasks(work: Dictionary, queue: Array, side: String) -> Array:
@@ -626,32 +835,37 @@ static func _retreat_task_routes(context: Dictionary, unit: Dictionary, origin: 
 	return routes
 
 
-## 逐个候选路径在状态副本上按同一条撤退结算链试走，得到引擎口径的后果。
+## 逐个候选路径在状态副本上按同一条撤退结算链试走（延后额外损失，由堆叠选择承受者），
+## 得到引擎口径的后果：destroyed / dg（结束时 DG）/ dgGained / extraLoss（本路径触发 9.12e）/
+## stepsLost / zocEntries。
 static func _retreat_route_outcome(context: Dictionary, work: Dictionary, unit_id: String, route: Array) -> Dictionary:
 	var trial: Dictionary = work.duplicate(true)
 	var touched := {}
 	var stats := {}
 	var before: Dictionary = _dict(_dict(trial.get("units", {})).get(unit_id, {}))
-	var applied := _apply_retreat_work(context, trial, unit_id, route, touched, [], stats)
+	var applied := _apply_retreat_work(context, trial, unit_id, route, touched, [], stats, true)
 	if not applied.ok:
-		return {"destroyed": true, "dg": false, "dgGained": false, "stepsLost": 0, "zocEntries": 0}
+		return {"destroyed": true, "dg": false, "dgGained": false, "extraLoss": false,
+			"stepsLost": 0, "zocEntries": 0}
 	var after: Dictionary = _dict(_dict(trial.get("units", {})).get(unit_id, {}))
 	var destroyed: bool = after.is_empty() or int(after.get("steps", 0)) <= 0
 	var lost: int = maxi(0, int(before.get("steps", 0)) - int(after.get("steps", 0)))
 	var dg_gained: bool = not destroyed and bool(after.get("disorganized", false)) \
 		and not bool(before.get("disorganized", false))
 	return {"destroyed": destroyed, "dg": bool(after.get("disorganized", false)),
-		"dgGained": dg_gained, "stepsLost": lost, "zocEntries": int(stats.get("zocEntries", 0))}
+		"dgGained": dg_gained, "extraLoss": bool(stats.get("extraLossTrigger", false)),
+		"stepsLost": lost, "zocEntries": int(stats.get("zocEntries", 0))}
 
 
 static func _retreat_outcome_rank(outcome: Dictionary) -> int:
-	return (1000 if bool(outcome.get("destroyed", false)) else 0) \
-		+ int(outcome.get("stepsLost", 0)) * 100 \
-		+ (10 if bool(outcome.get("dgGained", false)) else 0) \
+	return (10000 if bool(outcome.get("destroyed", false)) else 0) \
+		+ (1000 if bool(outcome.get("extraLoss", false)) else 0) \
+		+ int(outcome.get("stepsLost", 0)) * 500 \
+		+ (100 if bool(outcome.get("dgGained", false)) else 0) \
 		+ int(outcome.get("zocEntries", 0))
 
 
-static func _retreat_plan_key(pending: Dictionary, side: String, tasks: Array) -> String:
+static func _retreat_plan_key(pending: Dictionary, side: String, tasks: Array, followers: Array = []) -> String:
 	var ids: Array = []
 	for raw: Variant in tasks:
 		var task: Dictionary = raw if raw is Dictionary else {}
@@ -660,7 +874,20 @@ static func _retreat_plan_key(pending: Dictionary, side: String, tasks: Array) -
 	var route_texts: Array = []
 	for raw: Variant in routes:
 		route_texts.append(",".join(_array(raw)))
-	return "%s|%s|%s" % [side, ">".join(ids), "|".join(route_texts)]
+	var follower_parts: Array = []
+	for raw_follower: Variant in followers:
+		var follower: Dictionary = _dict(raw_follower)
+		var dests: Array = []
+		for raw_dest: Variant in _array(follower.get("destinations", [])):
+			var dest: Dictionary = _dict(raw_dest)
+			var outcome: Dictionary = _dict(dest.get("outcome", {}))
+			dests.append("%s:%s:%s" % [str(dest.get("hex", "")),
+				"1" if bool(outcome.get("extraLoss", false)) else "0",
+				"1" if bool(outcome.get("destroyed", false)) else "0"])
+		follower_parts.append("%s@%s:%s:%s" % [str(follower.get("id", "")),
+			str(follower.get("from", "")), "1" if bool(follower.get("joinable", false)) else "0",
+			",".join(dests)])
+	return "%s|%s|%s|%s" % [side, ">".join(ids), "|".join(route_texts), ";".join(follower_parts)]
 
 
 static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
@@ -839,7 +1066,8 @@ static func _arrive_work(context: Dictionary, work: Dictionary, unit_id: String,
 
 
 static func _apply_retreat_work(context: Dictionary, work: Dictionary, unit_id: String, route: Array,
-		touched: Dictionary, entry_events: Array = [], stats: Dictionary = {}) -> Dictionary:
+		touched: Dictionary, entry_events: Array = [], stats: Dictionary = {},
+		defer_extra_loss := false) -> Dictionary:
 	var neighbors: Dictionary = _dict(Support.board_of(context).get("neighbors", {}))
 	for index: int in range(1, route.size()):
 		var to := str(route[index])
@@ -857,9 +1085,12 @@ static func _apply_retreat_work(context: Dictionary, work: Dictionary, unit_id: 
 		if unit.is_empty():
 			break
 		var enters: bool = enemy_zoc.has(to)
+		var pre_dg: bool = bool(unit.get("disorganized", false))
 		if stats != null:
 			stats["zocEntries"] = int(stats.get("zocEntries", 0)) + (1 if enters else 0)
-		if Retreat.ezoc_stack_loses_step(enters, unit.get("disorganized", false)):
+			if enters and pre_dg:
+				stats["extraLossTrigger"] = true
+		if Retreat.ezoc_stack_loses_step(enters, pre_dg) and not defer_extra_loss:
 			_take_steps_work(work, [unit], unit_id, 1, touched)
 		if Retreat.hex_takes_dg(enters, index - 1, true):
 			_disorganize_work(work, to, str(unit.get("side", "")), touched)

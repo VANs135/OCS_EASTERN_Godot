@@ -35,6 +35,8 @@ static func run(ctx: Dictionary) -> void:
 	_retreat_rule_atomic(expect, compare)
 	_retreat_unable(expect, compare)
 	_retreat_stale_feedback(expect, compare)
+	_retreat_followers_flow(expect, compare)
+	_retreat_extra_two_stacks(expect, compare)
 	_source_guards(expect)
 
 
@@ -682,7 +684,8 @@ static func _retreat_unit(id: String, side: String, hex: String, label: String) 
 
 
 static func _retreat_battle(attackers: Array, defenders: Array, attacker_option: int,
-		defender_option: int, defending_losses: int) -> Dictionary:
+		defender_option: int, defending_losses: int, extras: Dictionary = {},
+		attacker_fields: Dictionary = {}, defender_fields: Dictionary = {}) -> Dictionary:
 	var loaded := Match.start(1977, "01-smolensk-campaign")
 	if not loaded.ok:
 		return {}
@@ -702,12 +705,22 @@ static func _retreat_battle(attackers: Array, defenders: Array, attacker_option:
 	var def_ids: Array = []
 	for index: int in range(attackers.size()):
 		var id := "atk-%d" % (index + 1)
-		game.state.units[id] = _retreat_unit(id, "axis", str(attackers[index]), "Attack%d" % index)
+		var atk := _retreat_unit(id, "axis", str(attackers[index]), "Attack%d" % index)
+		for key: Variant in attacker_fields:
+			atk[str(key)] = attacker_fields[key]
+		game.state.units[id] = atk
 		atk_ids.append(id)
 	for index: int in range(defenders.size()):
 		var id := "def-%d" % (index + 1)
-		game.state.units[id] = _retreat_unit(id, "soviet", str(defenders[index]), "Defend%d" % index)
+		var dfn := _retreat_unit(id, "soviet", str(defenders[index]), "Defend%d" % index)
+		for key: Variant in defender_fields:
+			dfn[str(key)] = defender_fields[key]
+		game.state.units[id] = dfn
 		def_ids.append(id)
+	for key: Variant in extras:
+		var extra: Variant = extras[key]
+		if extra is Dictionary:
+			game.state.units[str(key)] = (extra as Dictionary).duplicate(true)
 	game.state.pending = {"attacker": {"loss": 0, "option": attacker_option, "exploit": null},
 		"defender": {"loss": 0, "option": defender_option}, "code": "Do2", "hex": str(defenders[0]),
 		"attackers": atk_ids, "defenders": def_ids, "attackerLead": atk_ids[0],
@@ -801,6 +814,12 @@ static func _retreat_attacker_multi(expect: Callable, compare: Callable) -> void
 	var d2: Dictionary = plan.units[1].destinations[0]
 	table._pick_hex(str(d2.hex))
 	expect.call(RetreatUI.all_selected(table._retreat_state), "撤退接入 · 两枚选齐")
+	var no_extra: Dictionary = RetreatUI.summary(table._retreat_state)
+	expect.call(int(no_extra.extraPoints) == 0
+		and RetreatUI.extra_rows(table._retreat_state, game.state.units).is_empty(),
+		"撤退接入 · 无触发时跳过额外损失段")
+	expect.call(not RetreatUI.confirm_command(table._retreat_state, game.state.units).command.has("extraLossTakers"),
+		"撤退接入 · 无触发命令不带承受者")
 	expect.call(session.revision() == rev and str(game.state.units["atk-1"].hex) == orig_a,
 		"撤退接入 · 选齐后确认前仍不落盘")
 	var old_model: Dictionary = table._retreat_state
@@ -896,16 +915,54 @@ static func _retreat_defender_multi(expect: Callable, compare: Callable) -> void
 	expect.call(session.revision() == rev and str(game.state.units["def-1"].hex) == "01.01"
 		and str(game.state.units["def-2"].hex) == "01.01", "撤退接入 · 守方未选齐不部分移动")
 	table._pick_hex(str(d2.hex))
+	expect.call(RetreatUI.all_selected(table._retreat_state), "撤退接入 · 守方两枚选齐")
+	var extra_info: Dictionary = RetreatUI.summary(table._retreat_state)
+	if int(extra_info.extraPoints) > 0:
+		expect.call(int(extra_info.extraWaiting) == int(extra_info.extraPoints)
+			and not bool(extra_info.canConfirm), "撤退接入 · 9.12e 触发堆叠需先选承受者")
+		var extra_rows: Array = RetreatUI.extra_rows(table._retreat_state, game.state.units)
+		expect.call(extra_rows.size() == 1 and (extra_rows[0].choices as Array).size() >= 1,
+			"撤退接入 · 单堆触发列出合格承受者")
+		table._confirm_retreat()
+		expect.call(str(table._notice).contains("未选择额外损失承受者")
+			and session.revision() == rev, "撤退接入 · 未选承受者不得提交且不落盘")
+		table._retreat_pick_taker("atk-1")
+		expect.call(str(table._notice).contains("不是当前撤退堆叠的合格承受者")
+			and int(RetreatUI.summary(table._retreat_state).extraWaiting) == 1,
+			"撤退接入 · 错误方/非候选承受者被拒且不落盘")
+		var pick_id := str((extra_rows[0].choices as Array)[0].id)
+		table._retreat_pick_taker(pick_id)
+		compare.call(RetreatUI.summary(table._retreat_state).extraWaiting, 0,
+			"撤退接入 · 点选承受者后额外损失就绪")
+	else:
+		expect.call(RetreatUI.extra_rows(table._retreat_state, game.state.units).is_empty(),
+			"撤退接入 · 未触发时无额外损失段")
+	expect.call(session.revision() == rev, "撤退接入 · 选承受者不改修订/不落盘")
 	var old_model: Dictionary = table._retreat_state
+	var chosen_taker := ""
+	if int(extra_info.extraPoints) > 0:
+		var picked_rows: Array = RetreatUI.extra_rows(table._retreat_state, game.state.units)
+		for choice: Dictionary in picked_rows[0].choices:
+			if bool(choice.selected):
+				chosen_taker = str(choice.id)
+	var before_steps := {"def-1": int(game.state.units["def-1"].steps),
+		"def-2": int(game.state.units["def-2"].steps)}
 	table._confirm_retreat()
 	expect.call(session.revision() == rev + 1, "撤退接入 · 守方确认一次只记一条命令")
 	compare.call(str(game.state.units["def-1"].hex), str(d1.path.back()), "撤退接入 · 守方第一枚落点")
 	compare.call(str(game.state.units["def-2"].hex), str(d2.path.back()), "撤退接入 · 守方第二枚落点")
+	if chosen_taker != "":
+		compare.call(int(game.state.units[chosen_taker].steps), int(before_steps[chosen_taker]) - 1,
+			"撤退接入 · 额外损失只扣所选承受者 1 步")
+		var other_taker := "def-2" if chosen_taker == "def-1" else "def-1"
+		compare.call(int(game.state.units[other_taker].steps), int(before_steps[other_taker]),
+			"撤退接入 · 同堆其它合格者不扣步")
 	expect.call(RetreatUI.is_closed(old_model) and table._retreat_state.is_empty(),
 		"撤退接入 · 守方确认后关闭旧高亮")
 	expect.call(game.state.pending.has("advance") and (game.state.pending.advance as Array).has("atk-1"),
 		"撤退接入 · 守方撤走后开放攻方推进后继决定")
 	table.free()
+
 
 
 static func _retreat_rule_atomic(expect: Callable, compare: Callable) -> void:
@@ -1036,6 +1093,314 @@ static func _retreat_stale_feedback(expect: Callable, compare: Callable) -> void
 	table.free()
 
 
+static func _extra_destination(unit_rows: Array) -> Dictionary:
+	for raw: Variant in unit_rows:
+		var dest: Dictionary = raw if raw is Dictionary else {}
+		if bool(_dict_outcome(dest.get("outcome", {})).get("extraLoss", false)):
+			return dest
+	return {}
+
+
+static func _dict_outcome(value: Variant) -> Dictionary:
+	return value if value is Dictionary else {}
+
+
+static func _retreat_followers_flow(expect: Callable, compare: Callable) -> void:
+	var extras := {
+		"fol-1": _retreat_unit("fol-1", "soviet", "01.01", "Follow1"),
+		"fol-2": _retreat_unit("fol-2", "soviet", "01.01", "Follow2"),
+		"truck-1": _retreat_unit("truck-1", "soviet", "01.01", "OrganicTruck"),
+		"other-1": _retreat_unit("other-1", "soviet", "01.01", "TransportPoint"),
+	}
+	extras["truck-1"]["kind"] = "transport"
+	extras["truck-1"]["combat"] = false
+	extras["truck-1"]["attackCapable"] = false
+	extras["truck-1"]["noncombatKind"] = "organic_truck"
+	extras["truck-1"]["transportPoints"] = 0
+	extras["other-1"]["kind"] = "transport"
+	extras["other-1"]["combat"] = false
+	extras["other-1"]["attackCapable"] = false
+	extras["other-1"]["noncombatKind"] = "transport_point"
+	extras["other-1"]["transportPoints"] = 1
+	var setup := _retreat_battle(["02.01"], ["01.01"], 0, 2, 0, extras)
+	expect.call(not setup.is_empty() and bool(setup.settled.ok), "撤退跟随 · 真实战斗可进入撤退")
+	if setup.is_empty() or not bool(setup.settled.ok):
+		return
+	var game: RefCounted = setup.game
+	var planned: Dictionary = LandCombat.retreat_plan(game)
+	expect.call(bool(planned.ok) and planned.value.followers.size() == 3,
+		"撤退跟随 · 规则层只列未参战战斗单位与编内卡车（排除运输点）")
+	if not planned.ok:
+		return
+	var plan: Dictionary = planned.value
+	var follower_ids: Array = []
+	for raw_follower: Variant in plan.followers:
+		follower_ids.append(str((raw_follower as Dictionary).get("id", "")))
+	expect.call(follower_ids.has("fol-1") and follower_ids.has("fol-2") and follower_ids.has("truck-1")
+		and not follower_ids.has("other-1"), "撤退跟随 · 候选成员与规则层一致")
+	var bind := _retreat_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var rev: int = session.revision()
+	var pending_before: Dictionary = game.state.pending.duplicate(true)
+	table._pick_hex(str(plan.units[0].destinations[0].hex))
+	var model: Dictionary = table._retreat_state
+	compare.call(RetreatUI.joined_ids(model), [], "撤退跟随 · 初始不自动加入跟随者")
+	table._retreat_toggle_follower("other-1")
+	expect.call(str(table._notice).contains("不能跟随撤退")
+		and RetreatUI.joined_ids(model).is_empty(), "撤退跟随 · 名单外/非战斗单位加入被拒")
+	table._retreat_toggle_follower("fol-1")
+	expect.call(RetreatUI.joined_ids(model) == ["fol-1"] and RetreatUI.current_id(model) == "fol-1",
+		"撤退跟随 · 加入第一枚跟随者并切当前")
+	var fol1_dest: Dictionary = _extra_destination(plan.followers[0].destinations)
+	if fol1_dest.is_empty():
+		fol1_dest = plan.followers[0].destinations[0]
+	table._pick_hex(str(fol1_dest.hex))
+	compare.call(RetreatUI.staged_hex(model, "fol-1"), str(fol1_dest.hex), "撤退跟随 · 跟随者选定落点")
+	table._retreat_toggle_follower("fol-2")
+	expect.call(RetreatUI.joined_ids(model) == ["fol-1", "fol-2"], "撤退跟随 · 加入第二枚跟随者")
+	var fol2_dest: Dictionary = {}
+	for raw: Variant in plan.followers[1].destinations:
+		var dest: Dictionary = raw
+		if str(dest.hex) != str(fol1_dest.hex) and bool(_dict_outcome(dest.outcome).get("extraLoss", false)):
+			fol2_dest = dest
+			break
+	if fol2_dest.is_empty():
+		for raw: Variant in plan.followers[1].destinations:
+			if str((raw as Dictionary).hex) != str(fol1_dest.hex):
+				fol2_dest = raw
+				break
+	if not fol2_dest.is_empty():
+		table._pick_hex(str(fol2_dest.hex))
+	expect.call(RetreatUI.staged_hex(model, "fol-2") != ""
+		and RetreatUI.staged_hex(model, "fol-2") != RetreatUI.staged_hex(model, "fol-1"),
+		"撤退跟随 · 两名可跟随对象走不同落点")
+	table._retreat_toggle_follower("truck-1")
+	expect.call(RetreatUI.joined_ids(model).has("truck-1"), "撤退跟随 · 编内卡车可加入且单独选落点")
+	var truck_dest: Dictionary = {}
+	for raw: Variant in plan.followers[2].destinations:
+		if str((raw as Dictionary).hex) != str(RetreatUI.staged_hex(model, "fol-2")):
+			truck_dest = raw
+			break
+	if truck_dest.is_empty():
+		truck_dest = plan.followers[2].destinations[0]
+	table._pick_hex(str(truck_dest.hex))
+	expect.call(RetreatUI.all_selected(model), "撤退跟随 · 跟随者全部选完参战单位已选齐")
+	var rows: Array = RetreatUI.rows_view(model, game.state.units)
+	var tag_rows := rows.filter(func(row: Dictionary) -> bool: return bool(row.tagalong))
+	expect.call(tag_rows.size() == 3 and rows.size() == 4, "撤退跟随 · 面板逐枚含三枚跟随者")
+	var info: Dictionary = RetreatUI.summary(model)
+	expect.call(int(info.joinedCount) == 3, "撤退跟随 · 摘要统计跟随者")
+	expect.call(int(info.extraPoints) == 1 and int(info.extraWaiting) == 1
+		and not bool(info.canConfirm), "撤退跟随 · 触发单堆额外损失须先选承受者")
+	var extra_rows: Array = RetreatUI.extra_rows(model, game.state.units)
+	expect.call(extra_rows.size() == 1, "撤退跟随 · 逐堆列出额外损失")
+	var choice_ids: Array = []
+	for choice: Dictionary in extra_rows[0].choices:
+		choice_ids.append(str(choice.id))
+	expect.call(choice_ids.has("def-1") and choice_ids.has("fol-1") and choice_ids.has("fol-2")
+		and not choice_ids.has("truck-1") and not choice_ids.has("other-1"),
+		"撤退跟随 · 承受者只含该堆撤退中 DG 单位")
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("未选择额外损失承受者")
+		and session.revision() == rev and session.state().pending == pending_before,
+		"撤退跟随 · 未选承受者整方不落盘")
+	table._retreat_pick_taker("truck-1")
+	expect.call(str(table._notice).contains("不是当前撤退堆叠的合格承受者")
+		and int(RetreatUI.summary(model).extraWaiting) == 1, "撤退跟随 · 非 DG/错误单位不能当承受者")
+	table._retreat_pick_taker("fol-1")
+	expect.call(int(RetreatUI.summary(model).extraWaiting) == 0, "撤退跟随 · 点选合格承受者")
+	var steps_before := {}
+	for id: String in ["def-1", "fol-1", "fol-2", "truck-1", "other-1"]:
+		steps_before[id] = int(game.state.units[id].steps)
+	var confirm: Dictionary = RetreatUI.confirm_command(model, game.state.units)
+	expect.call(bool(confirm.ok) and confirm.command.tagalongs == ["fol-1", "fol-2", "truck-1"]
+		and confirm.command.extraLossTakers == {"01.01": "fol-1"},
+		"撤退跟随 · 确认命令带跟随名单与逐堆承受者")
+	table._confirm_retreat()
+	expect.call(session.revision() == rev + 1, "撤退跟随 · 整方确认只记一次修订")
+	compare.call(str(game.state.units["def-1"].hex), str(plan.units[0].destinations[0].hex),
+		"撤退跟随 · 参战单位按所选落点撤离")
+	compare.call(str(game.state.units["fol-1"].hex), str(fol1_dest.hex), "撤退跟随 · 跟随者一落到自己的落点")
+	if not fol2_dest.is_empty():
+		compare.call(str(game.state.units["fol-2"].hex), str(fol2_dest.hex),
+			"撤退跟随 · 跟随者二落到与一不同的落点")
+	compare.call(str(game.state.units["truck-1"].hex), str(truck_dest.hex), "撤退跟随 · 编内卡车跟到所选落点")
+	compare.call(str(game.state.units["other-1"].hex), "01.01", "撤退跟随 · 运输点必须留在原格")
+	compare.call(int(game.state.units["fol-1"].steps), int(steps_before["fol-1"]) - 1,
+		"撤退跟随 · 额外损失只扣所选承受者 1 步")
+	compare.call(int(game.state.units["def-1"].steps), int(steps_before["def-1"]),
+		"撤退跟随 · 同堆未选者不扣步")
+	compare.call(int(game.state.units["truck-1"].steps), int(steps_before["truck-1"]),
+		"撤退跟随 · 卡车不承担额外损失")
+	table.free()
+	# 宿主改选（移出已选承受者的跟随者）后重新校验：清除失效承受者，不部分落盘。
+	var setup2 := _retreat_battle(["02.01"], ["01.01"], 0, 2, 0, extras)
+	var game2: RefCounted = setup2.game
+	var plan2: Dictionary = LandCombat.retreat_plan(game2).value
+	var bind2 := _retreat_table(game2)
+	var table2: Control = bind2.table
+	var session2: RefCounted = bind2.session
+	var rev2: int = session2.revision()
+	table2._pick_hex(str(plan2.units[0].destinations[0].hex))
+	var model2: Dictionary = table2._retreat_state
+	table2._retreat_toggle_follower("fol-1")
+	var f1_dest: Dictionary = _extra_destination(plan2.followers[0].destinations)
+	if f1_dest.is_empty():
+		f1_dest = plan2.followers[0].destinations[0]
+	table2._pick_hex(str(f1_dest.hex))
+	expect.call(RetreatUI.all_selected(model2), "撤退跟随 · 改选前先选齐")
+	table2._retreat_pick_taker("fol-1")
+	compare.call(int(RetreatUI.summary(model2).extraWaiting), 0, "撤退跟随 · 改选前已选承受者")
+	table2._retreat_toggle_follower("fol-1")
+	expect.call(str(table2._notice).contains("承受者已失效"),
+		"撤退跟随 · 宿主移出跟随者后提示承受者已失效")
+	expect.call(int(RetreatUI.summary(model2).extraWaiting) == 1
+		and not bool(RetreatUI.summary(model2).canConfirm),
+		"撤退跟随 · 改选后重新校验回到待选")
+	table2._confirm_retreat()
+	expect.call(str(table2._notice).contains("未选择额外损失承受者")
+		and session2.revision() == rev2 and str(game2.state.units["def-1"].hex) == "01.01",
+		"撤退跟随 · 改选失效后确认不落盘")
+	table2._retreat_pick_taker("def-1")
+	table2._confirm_retreat()
+	expect.call(session2.revision() == rev2 + 1, "撤退跟随 · 重选承受者后可确认")
+	compare.call(str(game2.state.units["fol-1"].hex), "01.01", "撤退跟随 · 退出跟随者留在原格")
+	compare.call(int(game2.state.units["def-1"].steps), 3, "撤退跟随 · 改选后新承受者扣 1 步")
+	compare.call(int(game2.state.units["fol-1"].steps), 4, "撤退跟随 · 退出跟随者不扣步")
+	table2.free()
+
+
+static func _retreat_extra_two_stacks(expect: Callable, compare: Callable) -> void:
+	var extras := {
+		"zoc-1": _retreat_unit("zoc-1", "soviet", "03.02", "ZocSource"),
+		"af-1": _retreat_unit("af-1", "axis", "02.01", "FollowA1"),
+		"af-2": _retreat_unit("af-2", "axis", "02.01", "FollowA2"),
+	}
+	var setup := _retreat_battle(["02.01", "02.00"], ["01.01"], 2, 0, 0, extras,
+		{"disorganized": true})
+	expect.call(not setup.is_empty() and bool(setup.settled.ok), "撤退额外 · 两堆夹具可进入撤退")
+	if setup.is_empty() or not bool(setup.settled.ok):
+		return
+	var game: RefCounted = setup.game
+	var planned: Dictionary = LandCombat.retreat_plan(game)
+	expect.call(bool(planned.ok) and planned.value.side == "axis"
+		and planned.value.units.size() == 2 and planned.value.followers.size() == 2,
+		"撤退额外 · 攻方两堆与两名跟随候选")
+	if not planned.ok:
+		return
+	var plan: Dictionary = planned.value
+	var atk1_dest: Dictionary = _extra_destination(plan.units[0].destinations)
+	var atk2_dest: Dictionary = _extra_destination(plan.units[1].destinations)
+	var af1_dest: Dictionary = _extra_destination(plan.followers[0].destinations)
+	var af2_dest: Dictionary = _extra_destination(plan.followers[1].destinations)
+	expect.call(not atk1_dest.is_empty() and not atk2_dest.is_empty()
+		and not af1_dest.is_empty() and not af2_dest.is_empty(),
+		"撤退额外 · 两堆夹具存在触发额外损失的落点")
+	if atk1_dest.is_empty() or atk2_dest.is_empty() or af1_dest.is_empty() or af2_dest.is_empty():
+		return
+	# 规则层预演：两起始堆各自成组，同堆多名合格者可承受。
+	var probe_paths := {"atk-1": atk1_dest.path, "atk-2": atk2_dest.path,
+		"af-1": af1_dest.path, "af-2": af2_dest.path}
+	var preview: Dictionary = LandCombat.retreat_extra_loss(game, probe_paths, ["af-1", "af-2"])
+	expect.call(bool(preview.ok) and int(preview.value.points) == 2,
+		"撤退额外 · 规则层按起始堆叠分两组")
+	if not preview.ok:
+		table_free_none()
+		return
+	var groups: Array = preview.value.groups
+	expect.call(groups.size() == 2 and str(groups[0].hex) == "02.01" and str(groups[1].hex) == "02.00",
+		"撤退额外 · 两组按起始格区分")
+	expect.call((groups[0].unitIds as Array).has("atk-1") and (groups[0].unitIds as Array).has("af-1")
+		and (groups[0].unitIds as Array).has("af-2"), "撤退额外 · 第一堆含多名合格承受者")
+	expect.call(groups[1].unitIds == ["atk-2"], "撤退额外 · 第二堆承受者")
+	# 运行时原子校验：缺承受者/错误方/多余承受者都整方拒绝；成功只扣所选者一次。
+	var session: RefCounted = MatchSession.from_match(game)
+	var rev: int = session.revision()
+	var before: Dictionary = session.state()
+	var missing: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": probe_paths,
+			"tagalongs": ["af-1", "af-2"]}})
+	expect.call(not missing.ok and str(missing.get("errorCode", "")) == "smolensk:retreat-extra-loss",
+		"撤退额外 · 缺承受者运行时整方拒绝")
+	expect.call(session.revision() == rev and session.state().units == before.units,
+		"撤退额外 · 缺承受者不留部分生效状态")
+	var wrong: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": probe_paths,
+			"tagalongs": ["af-1", "af-2"], "extraLossTakers": {"02.01": "zoc-1", "02.00": "atk-2"}}})
+	expect.call(not wrong.ok and str(wrong.get("errorCode", "")) == "smolensk:retreat-extra-loss",
+		"撤退额外 · 错误方承受者整方拒绝")
+	expect.call(session.revision() == rev and session.state().units == before.units,
+		"撤退额外 · 错误方不留部分生效状态")
+	var ok: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "combat-retreat-paths", "paths": probe_paths,
+			"tagalongs": ["af-1", "af-2"],
+			"extraLossTakers": {"02.01": "af-1", "02.00": "atk-2"}}})
+	expect.call(ok.ok and session.revision() == rev + 1, "撤退额外 · 选齐承受者后按方一次提交")
+	compare.call(int(game.state.units["af-1"].steps), 3, "撤退额外 · 第一堆承受者扣 1 步")
+	compare.call(int(game.state.units["atk-1"].steps), 4, "撤退额外 · 同堆未选者不扣步")
+	compare.call(int(game.state.units["atk-2"].steps), 3, "撤退额外 · 第二堆承受者扣 1 步")
+	compare.call(int(game.state.units["zoc-1"].steps), 4, "撤退额外 · 非承受者不扣步")
+	var again: Dictionary = session.dispatch({"kind": "command", "revision": session.revision(),
+		"action": {"type": "combat-retreat-paths", "paths": probe_paths,
+			"tagalongs": ["af-1", "af-2"],
+			"extraLossTakers": {"02.01": "af-1", "02.00": "atk-2"}}})
+	expect.call(not again.ok, "撤退额外 · 重复确认被拒")
+	compare.call(int(game.state.units["af-1"].steps), 3, "撤退额外 · 重复确认不多扣步")
+	compare.call(int(game.state.units["atk-2"].steps), 3, "撤退额外 · 重复确认不多扣第二堆")
+	# 真实界面接入：两堆各自列承受者、同堆多人点选、未选齐不可提交。
+	var setup2 := _retreat_battle(["02.01", "02.00"], ["01.01"], 2, 0, 0, extras,
+		{"disorganized": true})
+	var game2: RefCounted = setup2.game
+	var plan2: Dictionary = LandCombat.retreat_plan(game2).value
+	var bind := _retreat_table(game2)
+	var table: Control = bind.table
+	var session2: RefCounted = bind.session
+	var rev2: int = session2.revision()
+	var d1: Dictionary = _extra_destination(plan2.units[0].destinations)
+	var d2: Dictionary = _extra_destination(plan2.units[1].destinations)
+	var f1: Dictionary = _extra_destination(plan2.followers[0].destinations)
+	var f2: Dictionary = _extra_destination(plan2.followers[1].destinations)
+	table._pick_hex(str(d1.hex))
+	table._pick_hex(str(d2.hex))
+	table._retreat_toggle_follower("af-1")
+	table._pick_hex(str(f1.hex))
+	table._retreat_toggle_follower("af-2")
+	table._pick_hex(str(f2.hex))
+	var model: Dictionary = table._retreat_state
+	expect.call(RetreatUI.all_selected(model), "撤退额外 · 两堆攻方与跟随者选齐")
+	var ui_rows: Array = RetreatUI.extra_rows(model, game2.state.units)
+	expect.call(ui_rows.size() == 2, "撤退额外 · 界面逐堆列出承受者")
+	var first_choices: Array = ui_rows[0].choices
+	expect.call(first_choices.size() >= 3 and ui_rows[1].choices.size() == 1,
+		"撤退额外 · 同堆多候选与另一堆单候选分别成行")
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("未选择额外损失承受者")
+		and session2.revision() == rev2, "撤退额外 · 两堆未选齐均不得提交")
+	table._retreat_pick_taker("af-1")
+	expect.call(int(RetreatUI.summary(model).extraWaiting) == 1
+		and not bool(RetreatUI.summary(model).canConfirm), "撤退额外 · 只选一堆仍不可提交")
+	table._confirm_retreat()
+	expect.call(str(table._notice).contains("1 个撤退堆叠未选择")
+		and session2.revision() == rev2, "撤退额外 · 另一堆未选时给出数量反馈")
+	table._retreat_pick_taker("atk-2")
+	expect.call(int(RetreatUI.summary(model).extraWaiting) == 0
+		and bool(RetreatUI.summary(model).canConfirm), "撤退额外 · 两堆选齐可提交")
+	var command: Dictionary = RetreatUI.confirm_command(model, game2.state.units).command
+	expect.call(command.extraLossTakers == {"02.01": "af-1", "02.00": "atk-2"},
+		"撤退额外 · 界面命令带逐堆承受者")
+	table._confirm_retreat()
+	expect.call(session2.revision() == rev2 + 1, "撤退额外 · 界面确认一次落盘")
+	compare.call(int(game2.state.units["af-1"].steps), 3, "撤退额外 · 界面所选第一堆承受者扣 1 步")
+	compare.call(int(game2.state.units["atk-2"].steps), 3, "撤退额外 · 界面所选第二堆承受者扣 1 步")
+	compare.call(str(game2.state.units["af-1"].hex), str(f1.hex), "撤退额外 · 跟随者按自己的落点撤离")
+	table.free()
+
+
+static func table_free_none() -> void:
+	pass
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -1078,3 +1443,12 @@ static func _source_guards(expect: Callable) -> void:
 	var actions := FileAccess.get_file_as_string("res://scripts/rules/series/actions/combat_actions.gd")
 	expect.call(actions.contains("static func retreat_plan") and actions.contains("static func retreat_commit"),
 		"接入守卫 · 规则层提供整方撤退预演与原子提交")
+	expect.call(actions.contains("static func retreat_extra_loss") and actions.contains("_retreat_follower_entries")
+		and actions.contains("retreat-extra-loss"), "接入守卫 · 规则层提供跟随候选与逐堆额外损失判据")
+	expect.call(table.contains("RetreatUI.toggle_follower") and table.contains("RetreatUI.choose_extra_taker")
+		and table.contains("RetreatUI.extra_rows") and table.contains("LandCombat.retreat_extra_loss"),
+		"接入守卫 · 斯摩棱斯克接跟随者开关与逐堆承受者选择")
+	expect.call(table.contains("9.12d 可跟随单位") and table.contains("9.12e 额外损失"),
+		"接入守卫 · 撤退窗按组呈现跟随与必答额外损失")
+	expect.call(session_src.contains("extraLossTakers") and session_src.contains("tagalongs"),
+		"接入守卫 · 会话透传跟随名单与逐堆承受者")
