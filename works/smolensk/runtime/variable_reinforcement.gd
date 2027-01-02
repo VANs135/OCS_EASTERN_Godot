@@ -11,7 +11,7 @@ static func context(game: RefCounted) -> Dictionary:
 	var data: Dictionary = game.rule_data().get("reinforcement", {}).duplicate(true)
 	var docs: Dictionary = game.catalog.get("documents", {})
 	var constants: Dictionary = docs.get("rulesConstants", {}).get("smolensk", {})
-	var axis_arrivals: Dictionary = docs.get("arrivalsAxis", {})
+	var axis_arrivals: Dictionary = docs.get("axisArrivals", docs.get("arrivalsAxis", {}))
 	data["lateFrom"] = str(data.get("lateFrom", constants.get("variableExitStart", "")))
 	data["specialUntil"] = str(data.get("specialUntil", constants.get("specialReplEndDate", "")))
 	data["variableExitFrom"] = str(constants.get("variableExitStart", ""))

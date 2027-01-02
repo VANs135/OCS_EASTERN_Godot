@@ -9,12 +9,13 @@ const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
+const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
-	"series_advance_ui.gd", "series_retreat_ui.gd"]
+	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -29,6 +30,7 @@ static func run(ctx: Dictionary) -> void:
 	_advance_flow(expect, compare)
 	_retreat_flow(expect, compare)
 	_retreat_followers_extra(expect, compare)
+	_reinforcement_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -793,6 +795,239 @@ static func _retreat_followers_extra(expect: Callable, compare: Callable) -> voi
 	compare.call(RetreatUI.outcome_text({"dgGained": true, "extraLoss": true, "zocEntries": 0}),
 		"结果：触发 DG · 堆叠再损 1 点", "撤退额外 · 后果文字含额外损失")
 	compare.call(RetreatUI.category({"extraLoss": true}), "zoc", "撤退额外 · 触发额外损失归入风险格")
+
+
+static func _reinforcement_flow(expect: Callable, compare: Callable) -> void:
+	# 分屏：不可见/空步骤不留；换屏只切屏不结束阶段。
+	var projection := [
+		{"id": "arrival", "label": "到达投放", "visible": true},
+		{"id": "roll", "label": "掷骰与落位", "visible": true},
+		{"id": "slow", "label": "慢动员", "visible": false},
+		{"id": "rebuild", "label": "重建", "visible": true, "empty": false},
+	]
+	var flow: Dictionary = ReinfUI.screen_create(projection)
+	compare.call(ReinfUI.screen_step_ids(flow), ["arrival", "roll", "rebuild"],
+		"增援分屏 · 无慢动员模型不留空步骤")
+	compare.call(ReinfUI.screen_current(flow), "arrival", "增援分屏 · 初始第一屏")
+	var blocked_step: Dictionary = ReinfUI.screen_next(flow, {"blocked": true,
+		"errorCode": "arrival-pending", "message": "还有 1 项到达未投放"})
+	expect.call(not bool(blocked_step.ok) and blocked_step.errorCode == "arrival-pending"
+		and ReinfUI.screen_current(flow) == "arrival" and not bool(blocked_step.endedPhase),
+		"增援分屏 · 未完成第一屏不得换屏")
+	var to_roll: Dictionary = ReinfUI.screen_next(flow)
+	expect.call(bool(to_roll.ok) and bool(to_roll.changed) and to_roll.to == "roll"
+		and not bool(to_roll.endedPhase), "增援分屏 · 第一屏完成只换屏不结束阶段")
+	expect.call(not bool(to_roll.endedPhase), "增援分屏 · 换屏回执恒 endedPhase=false")
+	compare.call(ReinfUI.screen_next(flow).to, "rebuild", "增援分屏 · 无慢动员直接到重建")
+	expect.call(ReinfUI.screen_at_end(flow), "增援分屏 · 末屏标记")
+	var at_end: Dictionary = ReinfUI.screen_next(flow)
+	expect.call(bool(at_end.ok) and not bool(at_end.changed) and bool(at_end.atEnd)
+		and not bool(at_end.endedPhase), "增援分屏 · 末屏不自动结束阶段")
+	compare.call(ReinfUI.screen_back(flow).to, "roll", "增援分屏 · 可返回上一屏")
+	var with_slow: Dictionary = ReinfUI.screen_refresh(flow, [
+		{"id": "arrival", "label": "到达投放", "visible": true},
+		{"id": "roll", "label": "掷骰与落位", "visible": true},
+		{"id": "slow", "label": "慢动员", "visible": true},
+		{"id": "rebuild", "label": "重建", "visible": true},
+	])
+	expect.call((with_slow.current as String) == "roll"
+		and ReinfUI.screen_step_ids(flow) == ["arrival", "roll", "slow", "rebuild"],
+		"增援分屏 · 出现慢动员时插在重建前")
+	compare.call(ReinfUI.screen_next(flow).to, "slow", "增援分屏 · 掷骰屏后进入慢动员")
+	var gone: Dictionary = ReinfUI.screen_refresh(flow, projection)
+	expect.call(bool(gone.removed) and gone.current == "rebuild"
+		and ReinfUI.screen_step_ids(flow) == ["arrival", "roll", "rebuild"],
+		"增援分屏 · 慢动员无待办后自动收到重建、不留空屏")
+	expect.call(not bool(ReinfUI.screen_goto(flow, "slow").ok), "增援分屏 · 不可跳到隐藏步骤")
+	# 到达清单：移除先行、选库、地图落点、剩余与拒绝同步。
+	var plan := {
+		"demands": [
+			{"index": 0, "label": "2x Div", "kind": "unit", "placed": false,
+				"candidates": ["01.01", "01.02"], "needsRecord": true, "recordId": ""},
+			{"index": 1, "label": "HQ", "kind": "hq", "placed": false,
+				"candidates": ["02.01"], "recordId": "hq1"},
+			{"index": 2, "label": "Reserve Marker", "kind": "marker", "placed": false},
+			{"index": 3, "label": "Transport", "kind": "transportPoint", "placed": true,
+				"candidates": ["03.01"], "recordId": "tr1"},
+		],
+		"removals": [{"index": 0, "label": "Remove 9th Corps", "done": false}],
+		"notes": ["1.6a 先移除"],
+	}
+	var arrival: Dictionary = ReinfUI.arrival_create(plan)
+	var arrival_stats: Dictionary = ReinfUI.arrival_stats(arrival)
+	compare.call([arrival_stats.remaining, arrival_stats.placed, arrival_stats.removalsPending,
+		arrival_stats.canContinue], [2, 1, 1, false], "增援清单 · 剩余/已放/移除/可继续统计")
+	var arrival_view: Dictionary = ReinfUI.arrival_view(arrival)
+	expect.call(arrival_view.rows.size() == 4 and bool(arrival_view.rows[2].manual)
+		and bool(arrival_view.rows[3].placed) and str(arrival_view.hint).contains("强制移除"),
+		"增援清单 · 手动条目与已放条目不误计待办")
+	var first_select: Dictionary = ReinfUI.arrival_select(arrival, 0)
+	expect.call(not bool(first_select.ok) and first_select.errorCode == "arrival-removals-first",
+		"增援清单 · 强制移除未完成不得选条目")
+	plan["removals"][0]["done"] = true
+	ReinfUI.arrival_sync(arrival, plan)
+	expect.call(ReinfUI.arrival_select(arrival, 2).errorCode == "arrival-not-actionable",
+		"增援清单 · 非可投放条目拒绝选择")
+	expect.call(ReinfUI.arrival_select(arrival, 3).errorCode == "arrival-placed",
+		"增援清单 · 已投放条目拒绝再选")
+	var picked: Dictionary = ReinfUI.arrival_select(arrival, 0)
+	expect.call(bool(picked.ok) and bool(picked.needsRecord) and bool(arrival.library_open),
+		"增援清单 · 需选型号的条目自动打开选库")
+	var no_record: Dictionary = ReinfUI.arrival_click_hex(arrival, "01.01")
+	expect.call(not bool(no_record.ok) and no_record.errorCode == "arrival-record",
+		"增援清单 · 未选型号不得落点")
+	var records := [{"id": "r1", "label": "Rifle Div"}, {"id": "r2", "label": "Panzer Div"}]
+	compare.call(ReinfUI.arrival_library_rows(arrival, records).size(), 2, "增援选库 · 无过滤列出全部")
+	ReinfUI.arrival_set_filter(arrival, "rif")
+	compare.call(ReinfUI.arrival_library_rows(arrival, records).size(), 1, "增援选库 · 名称过滤")
+	expect.call(ReinfUI.arrival_pick_record(arrival, "r1").ok and not bool(arrival.library_open),
+		"增援选库 · 选定型号关闭选库")
+	var bad_hex: Dictionary = ReinfUI.arrival_click_hex(arrival, "09.09")
+	expect.call(not bool(bad_hex.ok) and bad_hex.errorCode == "arrival-hex"
+		and int(ReinfUI.arrival_stats(arrival).remaining) == 2, "增援清单 · 非入场格拒绝且剩余不变")
+	var placed_first: Dictionary = ReinfUI.arrival_click_hex(arrival, "01.01")
+	expect.call(bool(placed_first.ok) and placed_first.placement == {"index": 0, "hex": "01.01",
+		"recordId": "r1", "airBox": false}, "增援清单 · 合法落点返回投放命令")
+	plan["demands"][0]["placed"] = true
+	ReinfUI.arrival_sync(arrival, plan)
+	expect.call(int(ReinfUI.arrival_stats(arrival).remaining) == 1
+		and ReinfUI.arrival_stats(arrival).selected == -1, "增援清单 · 落位后剩余同步且清选择")
+	expect.call(ReinfUI.arrival_finish(arrival).errorCode == "arrival-pending",
+		"增援清单 · 尚有未投放时完成被拒")
+	ReinfUI.arrival_select(arrival, 1)
+	var placed_second: Dictionary = ReinfUI.arrival_click_hex(arrival, "02.01")
+	expect.call(bool(placed_second.ok) and placed_second.placement.recordId == "hq1",
+		"增援清单 · 无需选库条目用自带型号")
+	plan["demands"][1]["placed"] = true
+	ReinfUI.arrival_sync(arrival, plan)
+	var stats_done: Dictionary = ReinfUI.arrival_stats(arrival)
+	expect.call(bool(stats_done.canContinue) and stats_done.remaining == 0
+		and stats_done.placed == 3, "增援清单 · 全部落位后可继续")
+	var finish_ok: Dictionary = ReinfUI.arrival_finish(arrival)
+	expect.call(bool(finish_ok.ok) and not bool(finish_ok.endedPhase),
+		"增援清单 · 完成到达只允许换屏不结束阶段")
+	# 空军盒与无选择拒绝。
+	var air_plan := {"demands": [
+		{"index": 0, "label": "2x Yak", "kind": "aircraft", "placed": false,
+			"candidates": [], "airBox": true, "recordId": "yak1"},
+		{"index": 1, "label": "2x Bomber", "kind": "aircraft", "placed": false,
+			"candidates": ["10.01"], "airBox": false, "recordId": "b1"},
+	]}
+	var air_state: Dictionary = ReinfUI.arrival_create(air_plan)
+	expect.call(ReinfUI.arrival_click_hex(air_state, "10.01").errorCode == "arrival-select",
+		"增援清单 · 未选条目点图拒绝")
+	expect.call(ReinfUI.arrival_select(air_state, 0).ok
+		and not ReinfUI.arrival_candidate_hexes(air_state).size(), "增援清单 · 空军盒条目无图格候选")
+	var boxed: Dictionary = ReinfUI.arrival_place_box(air_state)
+	expect.call(bool(boxed.ok) and bool(boxed.placement.airBox) and boxed.placement.hex == "",
+		"增援清单 · 允许的条目可落图外空军盒")
+	ReinfUI.arrival_select(air_state, 1)
+	expect.call(ReinfUI.arrival_place_box(air_state).errorCode == "arrival-no-airbox",
+		"增援清单 · 未允许图外机场的条目拒绝入盒")
+	# 掷骰与落位同窗：结果与随机事件同屏，未掷/待放不可继续。
+	var roll: Dictionary = ReinfUI.roll_create({"rolled": false, "required": true,
+		"rows": [{"label": "补给", "value": "7"}, {"label": "补员", "value": "Pax 2 · Eq 1"}],
+		"eventRows": [{"label": "3.6 随机事件", "value": "补给列车 +2 SP"}],
+		"pending": [{"id": "sp", "label": "待放 SP", "remaining": 2}], "blockers": []})
+	var roll_stats: Dictionary = ReinfUI.roll_stats(roll)
+	expect.call(bool(roll_stats.needRoll) and roll_stats.pendingRemaining == 2
+		and not bool(roll_stats.canContinue), "增援掷骰 · 未掷且有待放不可继续")
+	compare.call(ReinfUI.roll_finish(roll).errorCode, "roll-not-made", "增援掷骰 · 未掷骰拒绝换屏")
+	expect.call(ReinfUI.roll_rows(roll).size() == 2 and ReinfUI.roll_event_rows(roll).size() == 1,
+		"增援掷骰 · 补员结果与随机事件同窗展示")
+	ReinfUI.roll_sync(roll, {"rolled": true, "required": true,
+		"rows": [{"label": "补给", "value": "7"}, {"label": "补员", "value": "Pax 2 · Eq 1"}],
+		"eventRows": [{"label": "3.6 随机事件", "value": "补给列车 +2 SP"}],
+		"pending": [{"id": "sp", "label": "待放 SP", "remaining": 2}], "blockers": []})
+	expect.call(ReinfUI.roll_finish(roll).errorCode == "roll-pending",
+		"增援掷骰 · 待放未清拒绝换屏")
+	ReinfUI.roll_sync(roll, {"rolled": true, "required": true,
+		"rows": [{"label": "补给", "value": "7"}], "eventRows": [{"label": "3.6", "value": "无"}],
+		"pending": [{"id": "sp", "label": "待放 SP", "remaining": 0}],
+		"blockers": ["1.6c：先选择特殊补员第二项"]})
+	expect.call(ReinfUI.roll_finish(roll).errorCode == "roll-blocked",
+		"增援掷骰 · 有阻塞项拒绝换屏")
+	ReinfUI.roll_sync(roll, {"rolled": true, "required": true,
+		"rows": [{"label": "补给", "value": "7"}], "eventRows": [{"label": "3.6", "value": "无"}],
+		"pending": [], "blockers": []})
+	var roll_done: Dictionary = ReinfUI.roll_finish(roll)
+	expect.call(bool(roll_done.ok) and not bool(roll_done.endedPhase),
+		"增援掷骰 · 掷过且落位清空后可换屏且不结束阶段")
+	# 分组配额：多集团军一次提交；返回不重置选择。
+	var slow: Dictionary = ReinfUI.groups_create([
+		{"id": "30th", "label": "30th", "quota": 2, "required": 2,
+			"candidates": [{"id": "u1", "label": "U1"}, {"id": "u2", "label": "U2"},
+				{"id": "u3", "label": "U3"}]},
+		{"id": "28th", "label": "28th", "quota": 1, "required": 1,
+			"candidates": [{"id": "u4", "label": "U4"}]},
+		{"id": "24th", "label": "24th", "quota": 0, "required": 0, "candidates": []},
+	])
+	compare.call(ReinfUI.groups_view(slow).size(), 2, "增援配额 · 无配额组不出现空组")
+	expect.call(ReinfUI.groups_toggle(slow, "30th", "u1").ok
+		and ReinfUI.groups_toggle(slow, "30th", "u2").ok, "增援配额 · 选满第一组")
+	expect.call(ReinfUI.groups_toggle(slow, "30th", "u3").errorCode == "groups-quota",
+		"增援配额 · 超当日配额被拒")
+	expect.call(ReinfUI.groups_submit_command(slow).errorCode == "groups-incomplete",
+		"增援配额 · 尚有组未选满整批拒绝")
+	expect.call(ReinfUI.groups_toggle(slow, "28th", "u4").ok, "增援配额 · 选第二组")
+	var submit: Dictionary = ReinfUI.groups_submit_command(slow)
+	expect.call(bool(submit.ok) and submit.command.type == "mobilization-submit"
+		and submit.command.groups == {"30th": ["u1", "u2"], "28th": ["u4"]},
+		"增援配额 · 多集团军合成一条提交命令")
+	# 返回/换屏不改配额选择；同步后保留仍有效选择并按 required 截断。
+	var keep: Dictionary = ReinfUI.screen_create([{"id": "slow", "visible": true}])
+	ReinfUI.screen_next(keep, {})
+	ReinfUI.screen_back(keep)
+	compare.call(ReinfUI.groups_view(slow)[0].selectedCount, 2, "增援配额 · 换屏返回不重置配额选择")
+	ReinfUI.groups_sync(slow, [{"id": "30th", "label": "30th", "quota": 2, "required": 1,
+		"candidates": [{"id": "u1", "label": "U1"}, {"id": "u2", "label": "U2"}]}])
+	var synced: Array = ReinfUI.groups_view(slow)
+	expect.call(synced.size() == 1 and int(synced[0].selectedCount) == 1
+		and str((synced[0].candidates[0] as Dictionary).id) == "u1",
+		"增援配额 · 同步保留有效选择并按新配额截断")
+	# 重建：选合格对象、报价付款、落位；非法格/取消不产生命令不扣费。
+	var rebuild: Dictionary = ReinfUI.rebuild_create([
+		{"key": "dead:0", "label": "Rifle Div", "suggestedType": "Infantry Div step",
+			"types": ["Infantry Div step", "Infantry Rgt"], "hexes": ["04.07", "04.08"]},
+		{"key": "dead:1", "label": "IL.2", "suggestedType": "Aircraft", "types": ["Aircraft"],
+			"aircraft": true, "hexes": ["19.28"], "boxHex": "air_box"},
+	])
+	expect.call(ReinfUI.rebuild_click_hex(rebuild, "04.07").errorCode == "rebuild-select",
+		"重建流程 · 未选对象不得落位")
+	ReinfUI.rebuild_select(rebuild, "dead:0")
+	expect.call(ReinfUI.rebuild_click_hex(rebuild, "04.07").errorCode == "rebuild-quote",
+		"重建流程 · 未核算费用不得落位")
+	ReinfUI.rebuild_set_quote(rebuild, {"ok": false, "errorCode": "13.5",
+		"message": "补员不足：需 1 Pax + 1 Eq"})
+	expect.call(not ReinfUI.rebuild_can_place(rebuild)
+		and ReinfUI.rebuild_click_hex(rebuild, "04.07").errorCode == "13.5",
+		"重建流程 · 补员不足拒绝落位")
+	expect.call(ReinfUI.rebuild_set_type(rebuild, "Infantry Rgt").ok
+		and ReinfUI.rebuild_set_mode(rebuild, "move").ok, "重建流程 · 选表行与模式")
+	ReinfUI.rebuild_set_quote(rebuild, {"ok": true, "cost": {"pax": 1, "eq": 1},
+		"costText": "1 Pax + 1 Eq"})
+	expect.call(ReinfUI.rebuild_can_place(rebuild)
+		and str(ReinfUI.rebuild_view(rebuild, {"pax": 1, "eq": 1}).selected.costText) == "1 Pax + 1 Eq",
+		"重建流程 · 报价可落位并显示费用")
+	expect.call(ReinfUI.rebuild_click_hex(rebuild, "09.09").errorCode == "rebuild-hex",
+		"重建流程 · 非高亮落点拒绝且不产生命令")
+	var rebuild_cmd: Dictionary = ReinfUI.rebuild_click_hex(rebuild, "04.07")
+	expect.call(bool(rebuild_cmd.ok) and rebuild_cmd.command == {"type": "rebuild", "key": "dead:0",
+		"hex": "04.07", "steps": 0, "rebuildType": "Infantry Rgt", "mode": "move"},
+		"重建流程 · 合法落点只产出重建命令")
+	var cancelled: Dictionary = ReinfUI.rebuild_cancel(rebuild)
+	expect.call(bool(cancelled.ok) and bool(cancelled.cancelled) and not bool(cancelled.charged)
+		and (cancelled.command as Dictionary).is_empty()
+		and str(rebuild.selected) == "" and not ReinfUI.rebuild_can_place(rebuild),
+		"重建流程 · 取消清选择且不扣费")
+	ReinfUI.rebuild_select(rebuild, "dead:1")
+	ReinfUI.rebuild_set_quote(rebuild, {"ok": true, "cost": {"tac": 1}, "costText": "1 Tac"})
+	var boxed_rebuild: Dictionary = ReinfUI.rebuild_place_box(rebuild)
+	expect.call(bool(boxed_rebuild.ok) and boxed_rebuild.command.hex == "air_box",
+		"重建流程 · 飞机可重建至图外机场")
+	ReinfUI.rebuild_after_commit(rebuild)
+	expect.call(str(rebuild.selected) == "" and not ReinfUI.rebuild_can_place(rebuild),
+		"重建流程 · 落位完成后清选择")
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:

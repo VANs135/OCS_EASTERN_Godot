@@ -11,7 +11,7 @@ const RollFeedback := preload("res://works/smolensk/runtime/roll_feedback.gd")
 const Result := preload("res://scripts/core/result.gd")
 const CommandLog := preload("res://scripts/core/command_log.gd")
 const COMMANDS := ["advance", "setup-move", "setup-air-batch", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "stop", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "mobilization-submit", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -374,6 +374,9 @@ func _run(action: Dictionary) -> Dictionary:
 		"mobilization-batch":
 			if action.get("army", "") is String and action.get("ids", []) is Array:
 				return _game.unlock_mobilization_batch(str(action.get("army", "")), action.get("ids", []))
+		"mobilization-submit":
+			if action.get("groups", {}) is Dictionary:
+				return _game.mobilization_submit(action.groups)
 		"transport-load":
 			if action.get("unitId", "") is String:
 				return _game.transport_load(str(action.get("unitId", "")))

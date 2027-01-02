@@ -15,6 +15,8 @@ const Table := preload("res://works/smolensk/view/table.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
+const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
+const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -37,6 +39,11 @@ static func run(ctx: Dictionary) -> void:
 	_retreat_stale_feedback(expect, compare)
 	_retreat_followers_flow(expect, compare)
 	_retreat_extra_two_stacks(expect, compare)
+	_reinforcement_screens(expect, compare)
+	_reinforcement_arrival_flow(expect, compare)
+	_reinforcement_roll_same_window(expect, compare)
+	_reinforcement_slow_flow(expect, compare)
+	_reinforcement_rebuild_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -1401,6 +1408,323 @@ static func table_free_none() -> void:
 	pass
 
 
+static func _reinforcement_game(side: String, turn: int, date: String) -> RefCounted:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.setupConfirmed = ["axis", "soviet"]
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.phasing = side
+	game.state.turn = turn
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.deadPile = []
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.control.clear()
+	game.board.date = date
+	game.state["date"] = date
+	game.state["variableRepl"] = {}
+	game.state["replSupplyPending"] = {"axis": 0, "soviet": 0}
+	game.state["supplyTrainPending"] = {"axis": 0, "soviet": 0}
+	game.state["replHoldings"] = {"axis": {"pax": 0, "eq": 0, "ftr": 0, "tac": 0},
+		"soviet": {"pax": 0, "eq": 0, "ftr": 0, "tac": 0}}
+	game.state["specialReplDone"] = {}
+	game.state["specialReplChoice"] = {}
+	game.state["specialReplPending"] = {"axis": [], "soviet": []}
+	game.state["specialReplResult"] = {}
+	game.state["mobilizationUnlocked"] = {}
+	game.state["arrivalPlaced"] = {}
+	game.state["arrivalRemovals"] = {}
+	return game
+
+
+static func _reinf_table(game: RefCounted) -> Control:
+	var table := Table.new()
+	table._game = game
+	table._session = MatchSession.from_match(game)
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	return table
+
+
+static func _mark_arrivals_complete(game: RefCounted, side: String, date: String) -> void:
+	var plan: Dictionary = game.arrival_plan(side, date)
+	var ledger: Dictionary = game.state.get("arrivalPlaced", {})
+	var key := side + "|" + date
+	if not ledger.has(key):
+		ledger[key] = {}
+	for raw: Variant in plan.demands:
+		var demand: Dictionary = raw
+		var kind := str(demand.get("kind", ""))
+		if kind in ["unit", "hq", "transportPoint", "aircraft"] and not bool(demand.get("placed", false)):
+			ledger[key][int(demand.get("index", 0))] = {"slots": [], "units": []}
+	game.state["arrivalPlaced"] = ledger
+	var removals: Dictionary = game.state.get("arrivalRemovals", {})
+	for raw: Variant in plan.removals:
+		var removal: Dictionary = raw
+		removals[side + "|" + date + "|" + str(removal.get("kind", "")) + "|" + str(removal.get("raw", ""))] = true
+	game.state["arrivalRemovals"] = removals
+
+
+static func _mark_removals_done(game: RefCounted, side: String, date: String) -> void:
+	var plan: Dictionary = game.arrival_plan(side, date)
+	var removals: Dictionary = game.state.get("arrivalRemovals", {})
+	for raw: Variant in plan.removals:
+		var removal: Dictionary = raw
+		removals[side + "|" + date + "|" + str(removal.get("kind", "")) + "|" + str(removal.get("raw", ""))] = true
+	game.state["arrivalRemovals"] = removals
+
+
+static func _locked_division(id: String, side: String, army: String, label: String) -> Dictionary:
+	return {"id": id, "definitionId": "su-infantry-ru-5-inf-div", "name": label, "side": side,
+		"hex": "05.27", "kind": "ground", "combat": true, "attackCapable": true, "mode": "combat",
+		"moveMode": false, "disorganized": false, "locked": true, "slowMobilizationArmy": army,
+		"steps": 4, "printedSteps": 4, "printedRe": 4.0, "allowance": 4.0, "mobility": "leg"}
+
+
+static func _reinforcement_screens(expect: Callable, compare: Callable) -> void:
+	# 苏方 7 月 8 日无慢动员。
+	var game1 := _reinforcement_game("soviet", 1, "1941-07-08")
+	var table1 := _reinf_table(game1)
+	compare.call(ReinfUI.screen_step_ids(table1._reinf_screen_model()), ["arrival", "roll", "rebuild"],
+		"增援分屏 · 苏方 7/8 无慢动员不留空步骤")
+	compare.call(table1._action if table1._action != "" else "arrival", "arrival", "增援分屏 · 初始到达屏")
+	var rev1: int = table1._session.revision()
+	table1._finish_arrival_screen()
+	expect.call(str(game1.state.phase) == Phase.REINFORCEMENT and table1._session.revision() == rev1,
+		"增援分屏 · 第一屏完成不提前结束阶段")
+	compare.call(table1._action, "repl", "增援分屏 · 第一屏完成换到掷骰屏")
+	compare.call(str(table1._notice), "", "增援分屏 · 7/8 到达无需落子可直接换屏")
+	table1.free()
+	# 苏方 7/15：有锁定师与配额时慢动员出现在重建前。
+	var game2 := _reinforcement_game("soviet", 3, "1941-07-15")
+	game2.state.units["locked-30"] = _locked_division("locked-30", "soviet", "30th", "30th Div")
+	game2.state.units["locked-28"] = _locked_division("locked-28", "soviet", "28th", "28th Div")
+	game2.state.units["locked-24"] = _locked_division("locked-24", "soviet", "24th", "24th Div")
+	var table2 := _reinf_table(game2)
+	var ids2: Array = ReinfUI.screen_step_ids(table2._reinf_screen_model())
+	compare.call(ids2, ["arrival", "roll", "slow", "rebuild"], "增援分屏 · 慢动员在重建前出现")
+	expect.call(ids2.find("slow") < ids2.find("rebuild"), "增援分屏 · 慢动员序位早于重建")
+	# 轴方不显示慢动员（即使错标轴方算子带 30th 归属）。
+	var game3 := _reinforcement_game("axis", 3, "1941-07-15")
+	game3.state.units["ax-slow"] = _locked_division("ax-slow", "axis", "30th", "German 30th")
+	var table3 := _reinf_table(game3)
+	compare.call(ReinfUI.screen_step_ids(table3._reinf_screen_model()),
+		["arrival", "roll", "rebuild"], "增援分屏 · 轴方不显示慢动员")
+	expect.call(not bool(table3._reinforcement_slow_visible()), "增援分屏 · 轴方慢动员不可见")
+	table2.free()
+	table3.free()
+
+
+static func _reinforcement_arrival_flow(expect: Callable, compare: Callable) -> void:
+	var game := _reinforcement_game("axis", 2, "1941-07-12")
+	_mark_removals_done(game, "axis", "1941-07-12")
+	var table := _reinf_table(game)
+	table._show("arrival")
+	var model: Dictionary = table._arrival_model()
+	var before: Dictionary = ReinfUI.arrival_stats(model)
+	expect.call(int(before.remaining) > 0 and int(before.removalsPending) == 0,
+		"增援到达 · 移除完成后仍有待投放条目")
+	var plan: Dictionary = game.arrival_plan("axis", "1941-07-12")
+	var target_index := -1
+	var target_hex := ""
+	for raw: Variant in plan.demands:
+		var demand: Dictionary = raw
+		if bool(demand.get("placed", false)) or not str(demand.get("kind", "")) in ["unit", "hq", "transportPoint"]:
+			continue
+		if str(demand.get("recordId", "")) == "" or (demand.get("candidates", []) as Array).is_empty():
+			continue
+		target_index = int(demand.index)
+		target_hex = str((demand.candidates as Array)[0])
+		break
+	expect.call(target_index >= 0, "增援到达 · 夹具存在可直接投放的条目")
+	if target_index < 0:
+		table.free()
+		return
+	table._select_arrival(target_index)
+	compare.call(table._arrival_index, target_index, "增援到达 · 选择条目同步当前项")
+	compare.call(int(ReinfUI.arrival_stats(table._arrival_ui).selected), target_index,
+		"增援到达 · 共享模型记录当前项")
+	var rev: int = table._session.revision()
+	var remaining_before := int(before.remaining)
+	table._pick_hex("00.00")
+	expect.call(str(table._notice).contains("入场格") and table._session.revision() == rev
+		and int(ReinfUI.arrival_stats(table._arrival_ui).remaining) == remaining_before,
+		"增援到达 · 非入场格拒绝且剩余与修订不变")
+	table._pick_hex(target_hex)
+	expect.call(table._session.revision() == rev + 1 and str(table._notice).contains("增援到达"),
+		"增援到达 · 合法落点投放落盘并提示")
+	expect.call(int(ReinfUI.arrival_stats(table._arrival_ui).remaining) == remaining_before - 1,
+		"增援到达 · 投放后剩余同步减一")
+	table._finish_arrival_screen()
+	expect.call(table._action == "arrival" and str(table._notice).contains("到达未投放")
+		and str(game.state.phase) == Phase.REINFORCEMENT,
+		"增援到达 · 尚有未投放时换屏被拒且阶段不结束")
+	_mark_arrivals_complete(game, "axis", "1941-07-12")
+	table._finish_arrival_screen()
+	expect.call(table._action == "repl" and str(game.state.phase) == Phase.REINFORCEMENT,
+		"增援到达 · 全部投放后换到掷骰屏且不结束阶段")
+	compare.call(table._session.revision(), rev + 1, "增援到达 · 换屏不产生额外修订")
+	table.free()
+
+
+static func _reinforcement_roll_same_window(expect: Callable, compare: Callable) -> void:
+	var game := _reinforcement_game("axis", 4, "1941-07-19")
+	_mark_arrivals_complete(game, "axis", "1941-07-19")
+	var table := _reinf_table(game)
+	table._show("arrival")
+	table._finish_arrival_screen()
+	compare.call(table._action, "repl", "增援掷骰 · 第一屏完成后同窗换屏")
+	var model: Dictionary = table._roll_screen_model()
+	var before_stats: Dictionary = ReinfUI.roll_stats(model)
+	expect.call(bool(before_stats.needRoll), "增援掷骰 · 首屏未掷骰")
+	table._finish_roll_screen()
+	expect.call(table._action == "repl" and str(table._notice).contains("先掷骰检定"),
+		"增援掷骰 · 未掷骰不得换屏")
+	var rev: int = table._session.revision()
+	table._roll_reinforcement_check()
+	expect.call(table._session.revision() > rev, "增援掷骰 · 掷骰检定落盘")
+	var record: Dictionary = game.variable_reinforcement_record("axis")
+	expect.call(not record.is_empty(), "增援掷骰 · 本回合记录已生成")
+	table._roll_screen_model()
+	var rows: Array = ReinfUI.roll_rows(table._roll_ui)
+	var events: Array = ReinfUI.roll_event_rows(table._roll_ui)
+	var row_labels: Array = []
+	for raw: Variant in rows:
+		row_labels.append(str((raw as Dictionary).get("label", "")))
+	var has_event := false
+	for raw: Variant in events:
+		if str((raw as Dictionary).get("label", "")).contains("3.6 随机事件"):
+			has_event = true
+	expect.call(row_labels.has("1.6b 补给表") and row_labels.has("1.6b 补员表") and has_event,
+		"增援掷骰 · 当日援军与随机事件结果同窗显示")
+	if record.get("randomEvent", null) is Dictionary and not (record.get("randomEvent", {}) as Dictionary).is_empty():
+		var event_text := ""
+		for raw: Variant in events:
+			if str((raw as Dictionary).get("label", "")).contains("3.6 随机事件"):
+				event_text = str((raw as Dictionary).get("value", ""))
+		expect.call(event_text != "本日无随机事件", "增援掷骰 · 随机事件结果进入同窗行")
+	# 返回第一屏再回掷骰屏：不重掷、结果与 RNG 不变。
+	var rng_before: Dictionary = game.state.rng.duplicate(true)
+	var record_before: Dictionary = record.duplicate(true)
+	table._reinforcement_prev_screen()
+	compare.call(table._action, "arrival", "增援掷骰 · 可返回到达屏")
+	table._show("repl")
+	compare.call(game.variable_reinforcement_record("axis").get("detail", ""), record_before.get("detail", ""),
+		"增援掷骰 · 往返不改本回合记录")
+	compare.call(game.state.rng, rng_before, "增援掷骰 · 往返不重掷骰")
+	table._roll_reinforcement_check()
+	compare.call(game.state.rng, rng_before, "增援掷骰 · 已掷后再次检定不重掷")
+	table.free()
+
+
+static func _reinforcement_slow_flow(expect: Callable, compare: Callable) -> void:
+	# 运行时原子提交：缺组拒绝、整方一次提交。
+	var game := _reinforcement_game("soviet", 3, "1941-07-15")
+	for pair: Array in [["locked-30", "30th"], ["locked-28", "28th"], ["locked-24", "24th"]]:
+		game.state.units[str(pair[0])] = _locked_division(str(pair[0]), "soviet",
+			str(pair[1]), str(pair[1]) + " Div")
+	var session: RefCounted = MatchSession.from_match(game)
+	var rev: int = session.revision()
+	var incomplete: Dictionary = session.dispatch({"kind": "command", "revision": rev,
+		"action": {"type": "mobilization-submit", "groups": {"30th": ["locked-30"]}}})
+	expect.call(not incomplete.ok and str(incomplete.get("errorCode", "")) == "smolensk:mobilization-incomplete",
+		"慢动员 · 运行时缺组整批拒绝")
+	expect.call(session.revision() == rev and bool(game.state.units["locked-30"].locked)
+		and bool(game.state.units["locked-28"].locked),
+		"慢动员 · 缺组拒绝不留部分解锁")
+	# 共享模型 + 界面：返回不重置配额选择；一次提交三组。
+	var table := _reinf_table(game)
+	table._show("slow")
+	var model: Dictionary = table._slow_screen_model()
+	compare.call(ReinfUI.groups_view(model).size(), 3, "慢动员 · 三支集团军同窗成组")
+	table._toggle_slow_pick("30th", "locked-30")
+	expect.call(ReinfUI.groups_view(model)[0].selectedCount == 1, "慢动员 · 点选算子记入配额")
+	table._toggle_slow_pick("30th", "locked-30")
+	expect.call(ReinfUI.groups_view(model)[0].selectedCount == 0, "慢动员 · 再点取消选择")
+	table._toggle_slow_pick("30th", "locked-30")
+	table._reinforcement_prev_screen()
+	expect.call(table._action != "slow", "慢动员 · 返回上一屏")
+	table._show("slow")
+	compare.call(ReinfUI.groups_view(table._slow_screen_model())[0].selectedCount, 1,
+		"慢动员 · 返回不重置配额选择")
+	table._submit_slow_mobilization()
+	expect.call(str(table._notice).contains("还有 2 个集团军未选满配额")
+		and table._session.revision() == rev, "慢动员 · 未选齐提交被拒且不落盘")
+	table._toggle_slow_pick("28th", "locked-28")
+	table._toggle_slow_pick("24th", "locked-24")
+	table._submit_slow_mobilization()
+	expect.call(table._session.revision() == rev + 1, "慢动员 · 多集团军一次提交只记一条命令")
+	expect.call(not bool(game.state.units["locked-30"].locked)
+		and not bool(game.state.units["locked-28"].locked)
+		and not bool(game.state.units["locked-24"].locked), "慢动员 · 三支集团军全部解锁")
+	expect.call(not table._reinforcement_slow_visible(), "慢动员 · 提交后当日无待解锁步骤")
+	compare.call(ReinfUI.screen_step_ids(table._reinf_screen_model()), ["arrival", "roll", "rebuild"],
+		"慢动员 · 提交完成后自动收束到重建前")
+	compare.call(table._action, "rebuild", "慢动员 · 自动进入重建屏")
+	var again: Dictionary = session.dispatch({"kind": "command", "revision": rev + 1,
+		"action": {"type": "mobilization-submit",
+			"groups": {"30th": ["locked-30"], "28th": ["locked-28"], "24th": ["locked-24"]}}})
+	expect.call(not again.ok, "慢动员 · 重复提交不再获配额")
+	# 轴方拒绝。
+	var axis_game := _reinforcement_game("axis", 3, "1941-07-15")
+	var axis_session: RefCounted = MatchSession.from_match(axis_game)
+	var axis_submit: Dictionary = axis_session.dispatch({"kind": "command",
+		"revision": axis_session.revision(),
+		"action": {"type": "mobilization-submit", "groups": {}}})
+	expect.call(not axis_submit.ok, "慢动员 · 轴方运行时拒绝")
+	table.free()
+
+
+static func _reinforcement_rebuild_flow(expect: Callable, compare: Callable) -> void:
+	var game: RefCounted = Match.start(5, "01-smolensk-campaign").value
+	game.confirm_setup()
+	for item: Dictionary in SetupPlacement.items(game, game.actor()):
+		if item.hex == "":
+			game.setup_move_unit(item.id, SetupPlacement.candidates(game, item).keys()[0])
+	expect.call(game.confirm_setup().ok, "重建流程 · 完成初设夹具")
+	game.state.phase = Phase.REINFORCEMENT
+	game.state.replHoldings.axis = {"pax": 1, "eq": 3, "ftr": 0, "tac": 0}
+	var table := _reinf_table(game)
+	table._show("rebuild")
+	var target_key := ""
+	for candidate: Dictionary in game.rebuild_candidates("axis"):
+		if str(candidate.get("definitionId", "")) == "ax-armor_pz-ge-7-pz-6-mot-inf":
+			target_key = str(candidate.get("key", ""))
+			break
+	expect.call(target_key != "", "重建流程 · 找到合格对象")
+	if target_key == "":
+		table.free()
+		return
+	var rev: int = table._session.revision()
+	table._select_rebuild(target_key)
+	expect.call(table._action == "rebuild-place" and table._rebuild_key == target_key,
+		"重建流程 · 选中合格对象进入落点")
+	var detail: Dictionary = ReinfUI.rebuild_view(table._rebuild_ui, game.state.replHoldings.axis).selected
+	expect.call(bool(detail.get("quoteOk", false)) and str(detail.get("costText", "")).contains("Pax"),
+		"重建流程 · 报价显示费用并判定可付款")
+	table._cancel_rebuild()
+	expect.call(table._session.revision() == rev and table._action == "rebuild"
+		and table._rebuild_key == "" and int(game.state.replHoldings.axis.pax) == 1
+		and int(game.state.replHoldings.axis.eq) == 3 and str(table._notice).contains("未付款"),
+		"重建流程 · 取消重建不扣费不改盘面")
+	table._select_rebuild(target_key)
+	table._pick_hex("04.07")
+	expect.call(table._session.revision() == rev + 1 and table._action == "rebuild"
+		and table._rebuild_key == "" and int(game.state.replHoldings.axis.pax) == 0
+		and int(game.state.replHoldings.axis.eq) == 2,
+		"重建流程 · 付款并落位成功")
+	table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -1452,3 +1776,20 @@ static func _source_guards(expect: Callable) -> void:
 		"接入守卫 · 撤退窗按组呈现跟随与必答额外损失")
 	expect.call(session_src.contains("extraLossTakers") and session_src.contains("tagalongs"),
 		"接入守卫 · 会话透传跟随名单与逐堆承受者")
+	expect.call(table.contains("ReinfUI.screen_create") and table.contains("ReinfUI.arrival_create")
+		and table.contains("ReinfUI.roll_create") and table.contains("ReinfUI.groups_create")
+		and table.contains("ReinfUI.rebuild_create"), "接入守卫 · 增援窗走共享分屏/清单/配额/重建模型")
+	expect.call(not table.contains("func _reinforcement_tabs") and table.contains("_open_reinforcement_window"),
+		"接入守卫 · 不再常列五个切换项，改按环节显示")
+	expect.call(table.contains("ReinfUI.groups_submit_command") and table.contains("取消重建")
+		and table.contains("重建至图外机场"), "接入守卫 · 多集团军一次提交与重建取消接入")
+	var reinf_shared := FileAccess.get_file_as_string(
+		"res://scripts/view/series_ui/series_reinforcement_ui.gd")
+	expect.call(reinf_shared.contains("mobilization-submit"), "接入守卫 · 共享配额模型产出整批提交命令")
+	expect.call(table.contains("func _cancel_rebuild") and table.contains("rebuild_quote"),
+		"接入守卫 · 重建报价与取消不扣费")
+	var match_src := FileAccess.get_file_as_string("res://works/smolensk/runtime/match.gd")
+	expect.call(match_src.contains("func mobilization_submit") and match_src.contains("func rebuild_quote"),
+		"接入守卫 · 运行时提供慢动员一次提交与重建报价")
+	expect.call(session_src.contains("mobilization-submit") and session_src.contains("mobilization_submit"),
+		"接入守卫 · 会话接入慢动员整批提交")

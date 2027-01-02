@@ -1432,6 +1432,67 @@ func unlock_mobilization_batch(army: String, ids: Array) -> Dictionary:
 	return Result.success({"army": army, "unlockedIds": unlocked, "required": required})
 
 
+## 专规 2.4：慢动员整方提交（多集团军一次提交，先全量校验再原子落盘）。
+func mobilization_submit(groups: Dictionary) -> Dictionary:
+	if state.outcome != "":
+		return Result.failure("smolensk:mobilization-phase", "对局已结束")
+	if state.phase != Phase.REINFORCEMENT:
+		return Result.failure("smolensk:mobilization-phase", "慢动员解锁只在增援阶段进行（2.4）")
+	if actor() != "soviet":
+		return Result.failure("smolensk:mobilization-side", "只有苏军可解锁慢动员师（2.4）")
+	var status: Dictionary = mobilization_status("soviet")
+	var required_groups := {}
+	for army: String in status:
+		if int((status[army] as Dictionary).get("required", 0)) > 0:
+			required_groups[army] = status[army]
+	if required_groups.is_empty():
+		return Result.failure("smolensk:mobilization-none", "该集团军本回合没有待解锁的师")
+	var normalized := {}
+	for raw_army: Variant in groups.keys():
+		var army := str(raw_army)
+		if not required_groups.has(army):
+			return Result.failure("smolensk:mobilization-army", "今日该集团军没有解锁配额（2.4）")
+		var raw_ids: Variant = groups[raw_army]
+		if not raw_ids is Array:
+			return Result.failure("smolensk:mobilization-unit", "只能选择该集团军仍锁定的不同师")
+		var group: Dictionary = required_groups[army]
+		var locked_ids: Array = group.get("lockedIds", [])
+		var seen: Dictionary = {}
+		var ids: Array = []
+		for raw_id: Variant in raw_ids:
+			var unit_id := str(raw_id)
+			if seen.has(unit_id) or not locked_ids.has(unit_id):
+				return Result.failure("smolensk:mobilization-unit", "只能选择该集团军仍锁定的不同师")
+			seen[unit_id] = true
+			ids.append(unit_id)
+		var required := int(group.get("required", 0))
+		if ids.size() != required:
+			return Result.failure("smolensk:mobilization-fill", "须等额选择 %d 个师" % required)
+		normalized[army] = ids
+	if normalized.size() != required_groups.size():
+		return Result.failure("smolensk:mobilization-incomplete",
+			"还有 %d 个集团军未选满配额" % (required_groups.size() - normalized.size()))
+	if not state.has("mobilizationUnlocked"):
+		state["mobilizationUnlocked"] = {}
+	var unlocked: Array = []
+	var summary := {}
+	for raw_army: Variant in normalized.keys():
+		var army := str(raw_army)
+		var ids: Array = normalized[raw_army]
+		for unit_id: String in ids:
+			var unit: Dictionary = state.units.get(unit_id, {})
+			if unit.is_empty():
+				continue
+			unit["locked"] = false
+			unlocked.append(unit_id)
+		var key := _mobilization_key(army)
+		state.mobilizationUnlocked[key] = _mobilization_unlocked_this_turn(army) + ids.size()
+		var remaining := maxi(0, mobilization_quota_for(army) - _mobilization_unlocked_this_turn(army))
+		summary[army] = {"unlockedIds": ids.duplicate(), "remaining": remaining}
+		_log("%s 集团军整批解锁 %d 个师（2.4，剩余 %d）" % [army, ids.size(), remaining])
+	return Result.success({"groups": summary, "unlockedIds": unlocked})
+
+
 ## 通规 10.0c / 14.8c：空军运输破坏任务成功后在目标格放本方的运输破坏标记。
 func place_air_trainbusting(target: String, side: String) -> Dictionary:
 	if not board.area.has(target):
@@ -1789,6 +1850,11 @@ func rebuild_table_rows(side := "") -> Array:
 
 func rebuild_plan(key: String, hex: String, steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:
 	return Rebuild.plan(self, actor(), key, hex, steps_to_restore, rebuild_type, mode)
+
+
+## 13.5 重建报价（只读、不落位不扣费）：选对象/表行/模式后给费用与不足原因。
+func rebuild_quote(key: String, steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:
+	return Rebuild.plan(self, actor(), key, "", steps_to_restore, rebuild_type, mode, true)
 
 
 func rebuild_unit(key: String, hex: String, steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:

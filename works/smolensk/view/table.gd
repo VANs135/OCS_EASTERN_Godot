@@ -12,6 +12,7 @@ const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
+const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -129,8 +130,11 @@ var _frontal_choice := ""
 var _rebuild_key := ""
 var _rebuild_type := ""
 var _rebuild_mode := "combat"
-var _slow_picks := {}
-var _slow_notice := ""
+var _reinf_screen: Dictionary = {}
+var _arrival_ui: Dictionary = {}
+var _roll_ui: Dictionary = {}
+var _slow_ui: Dictionary = {}
+var _rebuild_ui: Dictionary = {}
 var _start_seed := 0
 var _start_scenario := ""
 var _option_labels: Dictionary = {}
@@ -545,13 +549,17 @@ func _pick_hex(hex: String) -> void:
 		_notice = ""
 		_render()
 		return
-	if _action == "arrival" and _arrival_index >= 0:
-		_arrival_place(hex, false)
+	if _action == "arrival":
+		_arrival_map_click(hex)
 		return
 	if _action == "variable-supply":
 		var placed := _dispatch({"type": "variable-supply", "hex": hex})
 		if placed.ok:
 			_notice = "SP 落到 %s，剩余 %d" % [hex, int((placed.value as Dictionary).get("remaining", 0))]
+			if int((placed.value as Dictionary).get("remaining", 0)) <= 0:
+				_action = "repl"
+		else:
+			_notice = str(placed.errorMessage)
 		_render()
 		return
 	if _action == "special-place" and _special_return != "":
@@ -559,6 +567,7 @@ func _pick_hex(hex: String) -> void:
 		if placed.ok:
 			_notice = "返场到 %s" % hex
 			_special_return = ""
+			_action = "repl"
 		else:
 			_notice = placed.errorMessage
 		_render()
@@ -1123,11 +1132,7 @@ func _context_requested(hex: String, tray_id := "", anchor: Variant = null) -> v
 		if not stack.is_empty() or not _game.state.airBases.is_empty():
 			items.append({"label": "查看堆叠", "action": _inspect_hex.bind(hex, true)})
 		if _game.state.phase == Phase.REINFORCEMENT:
-			items.append({"label": "可变增援", "action": _show.bind("repl")})
-			items.append({"label": "慢动员", "action": _show.bind("slow")})
-			items.append({"label": "特殊补员", "action": _show.bind("special")})
-			items.append({"label": "重建", "action": _show.bind("rebuild")})
-			items.append({"label": "增援到达", "action": _open_arrival})
+			items.append({"label": "增援窗口", "action": _open_reinforcement_window})
 		if _game._panzer_rules_active():
 			items.append({"label": "装甲义务（3.4）", "action": _show.bind("panzer")})
 			var dump: Dictionary = _game.state.dumps.get("axis:hex:%s" % hex, {})
@@ -1329,6 +1334,19 @@ func _range_text(values: Array) -> String:
 func _show(action: String) -> void:
 	if action == "":
 		_refit_ids = []
+	if _game != null and _game.state.phase == Phase.REINFORCEMENT and action != "" \
+			and not action in INSPECT_ACTIONS:
+		var mapped_step := _reinf_step_for_action(action)
+		if mapped_step != "":
+			var screen_model := _reinf_screen_model()
+			if not screen_model.is_empty():
+				if not ReinfUI.screen_step_ids(screen_model).has(mapped_step):
+					mapped_step = _reinf_step_for_action(
+						_reinf_default_action(ReinfUI.screen_current(screen_model)))
+				if mapped_step != "":
+					ReinfUI.screen_goto(screen_model, mapped_step)
+					if mapped_step != "arrival" and not _arrival_ui.is_empty():
+						ReinfUI.arrival_clear(_arrival_ui)
 	if action != "combat":
 		_clear_combat_state()
 	if action != "frontal-reserve":
@@ -1387,7 +1405,9 @@ func _next_phase() -> void:
 		_selected_hex = ""
 		_hover = ""
 		_target = ""
-	var action := "supply" if _game.state.phase == Phase.SUPPLY else ("arrival" if _game.state.phase == Phase.REINFORCEMENT else "")
+	var action := "supply" if _game.state.phase == Phase.SUPPLY else ""
+	if _game.state.phase == Phase.REINFORCEMENT:
+		action = _reinf_default_action(ReinfUI.screen_current(_reinf_screen_model()))
 	if not result.ok and action != "":
 		_action = action
 	_apply(result, action)
@@ -1411,6 +1431,8 @@ func _clear_rolls() -> void:
 
 
 func _show_rolls(rolls: Dictionary) -> void:
+	if _hud == null or _hud.workspace == null:
+		return
 	_clear_rolls()
 	var panel := PanelContainer.new()
 	_roll_panel = panel
@@ -1467,9 +1489,16 @@ func _render() -> void:
 	if _map == null:
 		return
 	_close_context()
+	if _game.state.phase != Phase.REINFORCEMENT:
+		_reinf_screen = {}
+		_arrival_ui = {}
+		_roll_ui = {}
+		_slow_ui = {}
+		_rebuild_ui = {}
 	# 死亡堆的候选键包含下标，离开重建或撤回时不能沿用上次的选择。
 	if _action not in ["rebuild", "rebuild-place"]:
 		_rebuild_key = ""
+		_rebuild_ui = {}
 	var pending: Dictionary = _game.state.pending
 	if str(pending.get("kind", "")) != "retreat" and not _retreat_state.is_empty():
 		_retreat_state = {}
@@ -1489,6 +1518,16 @@ func _render() -> void:
 		_selected_hex = _game.state.units[_unit_id].hex
 	var setup_open: bool = _game.is_setup_open()
 	var inspection: bool = _action in INSPECT_ACTIONS
+	if not inspection and _game.state.phase == Phase.REINFORCEMENT and not _briefing \
+			and _game.state.outcome == "" and pending.is_empty():
+		var screen_model := _reinf_screen_model()
+		var mapped := _reinf_step_for_action(_action)
+		if _action == "":
+			mapped = _reinf_default_action(ReinfUI.screen_current(screen_model))
+			if mapped != "":
+				_action = mapped
+		if mapped != "" and ReinfUI.screen_current(screen_model) != mapped:
+			ReinfUI.screen_goto(screen_model, mapped)
 	var mode := _action
 	if setup_open and not inspection:
 		mode = "setup"
@@ -1542,11 +1581,9 @@ func _render() -> void:
 	if _action == "variable-supply":
 		for candidate: String in _game.variable_supply_candidates():
 			_map.reach[candidate] = true
-	if _action == "arrival" and _arrival_index >= 0:
-		var data: Dictionary = _game.arrival_plan()
-		if _arrival_index < data.demands.size():
-			for candidate: Variant in data.demands[_arrival_index].candidates:
-				_map.reach[str(candidate)] = true
+	if _action == "arrival":
+		for candidate: Variant in ReinfUI.arrival_candidate_hexes(_arrival_model()):
+			_map.reach[str(candidate)] = true
 	if _action == "special-place" and _special_return != "":
 		for candidate: String in _game.special_return_candidates():
 			_map.reach[candidate] = true
@@ -1592,8 +1629,7 @@ func _render() -> void:
 			"air": _air_drawer()
 			"arrival": _arrival_drawer()
 			"panzer": _panzer_drawer()
-			"repl", "variable-supply": _variable_drawer()
-			"special", "special-place": _special_drawer()
+			"repl", "variable-supply", "special", "special-place": _roll_screen_drawer()
 			"breakout-place": _breakout_drawer()
 			"slow": _slow_drawer()
 			"rebuild", "rebuild-place": _rebuild_drawer()
@@ -1655,6 +1691,10 @@ func _update_status() -> void:
 		step = "补给检查"
 	elif _action == "combat" or not state.pending.is_empty():
 		step = "待确认"
+	elif state.phase == Phase.REINFORCEMENT and not _briefing:
+		var reinf_step := ReinfUI.screen_current(_reinf_screen_model())
+		if reinf_step != "":
+			step = _reinforcement_step_label(reinf_step)
 	if step != "" and not _action in INSPECT_ACTIONS:
 		flow += " · " + step
 	var date_parts: PackedStringArray = _game.board.date.split("-")
@@ -2172,9 +2212,7 @@ func _reinforcement_status_view() -> void:
 		_rule()
 		_row(str(record.get("detail", "")))
 	if _game.state.phase == Phase.REINFORCEMENT and _game.state.pending.is_empty() and _game.state.outcome == "":
-		_add_action("增援表", _show.bind("repl"), true)
-		_add_action("到达投放", _open_arrival)
-		_add_action("重建", _show.bind("rebuild"))
+		_add_action("增援窗口", _open_reinforcement_window, true)
 
 
 func _supply_ledger_view() -> void:
@@ -3238,21 +3276,476 @@ func _roll_variable_repl() -> void:
 	_render()
 
 
-func _reinforcement_tabs(active: String) -> void:
-	var entries: Array = [
-		["增援表", "repl", _show.bind("repl")],
-		["到达投放", "arrival", _open_arrival],
-		["特殊补员", "special", _show.bind("special")],
-		["重建", "rebuild", _show.bind("rebuild")],
-		["慢动员", "slow", _show.bind("slow")],
+func _reinf_step_for_action(action: String) -> String:
+	match action:
+		"arrival":
+			return "arrival"
+		"repl", "variable-supply", "special", "special-place":
+			return "roll"
+		"slow":
+			return "slow"
+		"rebuild", "rebuild-place":
+			return "rebuild"
+	return ""
+
+
+func _reinf_default_action(step_id: String) -> String:
+	match step_id:
+		"arrival":
+			return "arrival"
+		"roll":
+			return "repl"
+		"slow":
+			return "slow"
+		"rebuild":
+			return "rebuild"
+	return ""
+
+
+func _reinforcement_slow_visible() -> bool:
+	if _game == null or _game.state.phase != Phase.REINFORCEMENT or _game.actor() != "soviet":
+		return false
+	var status: Dictionary = _game.mobilization_status("soviet")
+	for army: String in status:
+		if int((status[army] as Dictionary).get("required", 0)) > 0:
+			return true
+	return false
+
+
+func _reinforcement_projection() -> Array:
+	return [
+		{"id": "arrival", "label": "到达投放", "visible": true},
+		{"id": "roll", "label": "掷骰与落位", "visible": true},
+		{"id": "slow", "label": "慢动员", "visible": _reinforcement_slow_visible()},
+		{"id": "rebuild", "label": "重建", "visible": true},
 	]
-	for entry: Array in entries:
-		var key := str(entry[1])
-		var button := Style32.button(str(entry[0]), entry[2], key == active)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 26
-		button.add_theme_font_size_override("font_size", 10)
-		_hud.tabs.add_child(button)
+
+
+func _reinf_screen_model() -> Dictionary:
+	if _game == null or _game.state.phase != Phase.REINFORCEMENT:
+		_reinf_screen = {}
+		return {}
+	var projection := _reinforcement_projection()
+	if _reinf_screen.is_empty():
+		_reinf_screen = ReinfUI.screen_create(projection)
+	else:
+		ReinfUI.screen_refresh(_reinf_screen, projection)
+	return _reinf_screen
+
+
+func _reinforcement_enter_current() -> void:
+	var model := _reinf_screen_model()
+	_reinf_enter_step(ReinfUI.screen_current(model))
+
+
+func _reinf_enter_step(step_id: String) -> void:
+	var action := _reinf_default_action(step_id)
+	if action == "":
+		return
+	_action = action
+	if step_id != "arrival":
+		if not _arrival_ui.is_empty():
+			ReinfUI.arrival_clear(_arrival_ui)
+		_arrival_index = -1
+		_arrival_record = ""
+		_arrival_pick = false
+	if step_id != "roll":
+		_special_return = ""
+	if step_id != "rebuild":
+		_rebuild_key = ""
+		_rebuild_type = ""
+		_rebuild_ui = {}
+
+
+func _reinforcement_step_label(step_id: String) -> String:
+	match step_id:
+		"arrival":
+			return "到达投放"
+		"roll":
+			return "掷骰与落位"
+		"slow":
+			return "慢动员"
+		"rebuild":
+			return "重建"
+	return step_id
+
+
+func _reinforcement_header(step_id: String, title: String, rule_text: String) -> void:
+	var model := _reinf_screen_model()
+	var ids := ReinfUI.screen_step_ids(model)
+	var position := ids.find(step_id) + 1
+	if position <= 0:
+		position = 1
+	var labels: Array = []
+	for raw_id: Variant in ids:
+		var label := _reinforcement_step_label(str(raw_id))
+		labels.append(("▶ " + label) if str(raw_id) == step_id else label)
+	_heading(title, "%s  ·  %d/%d" % [rule_text, position, maxi(1, ids.size())])
+	if not labels.is_empty():
+		_row("  /  ".join(PackedStringArray(labels)), Style32.DIM)
+
+
+func _reinforcement_next_screen(facts: Dictionary = {}) -> void:
+	var model := _reinf_screen_model()
+	if model.is_empty():
+		return
+	var result: Dictionary = ReinfUI.screen_next(model, facts)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "当前环节尚未完成"))
+		_render()
+		return
+	if not bool(result.get("changed", false)):
+		_notice = "已在最后一屏"
+		_render()
+		return
+	_notice = ""
+	_reinf_enter_step(ReinfUI.screen_current(model))
+	_render()
+
+
+func _reinforcement_prev_screen() -> void:
+	var model := _reinf_screen_model()
+	if model.is_empty():
+		return
+	var result: Dictionary = ReinfUI.screen_back(model)
+	if not bool(result.get("changed", false)):
+		return
+	_notice = ""
+	_reinf_enter_step(ReinfUI.screen_current(model))
+	_render()
+
+
+func _open_reinforcement_window() -> void:
+	var model := _reinf_screen_model()
+	var step := ReinfUI.screen_current(model)
+	if step == "":
+		step = "arrival"
+	_reinf_enter_step(step)
+	_render()
+
+
+# ── 增援到达模型接入 ──
+
+func _arrival_plan_projection(plan: Dictionary) -> Dictionary:
+	var demands: Array = []
+	var raw_demands: Array = plan.get("demands", []) if plan.get("demands", []) is Array else []
+	for position in range(raw_demands.size()):
+		var raw: Variant = raw_demands[position]
+		var demand: Dictionary = raw if raw is Dictionary else {}
+		var index := int(demand.get("index", position))
+		var kind := str(demand.get("kind", ""))
+		var record_id := str(demand.get("recordId", ""))
+		var record: Variant = demand.get("record", {})
+		var has_record: bool = record is Dictionary and not (record as Dictionary).is_empty()
+		var named: Array = demand.get("namedCopies", []) if demand.get("namedCopies", []) is Array else []
+		var needs := false
+		if kind == "aircraft":
+			needs = record_id == ""
+		elif kind in ["unit", "hq", "transportPoint"]:
+			needs = record_id == "" and not has_record and named.is_empty()
+		demands.append({"index": index,
+			"label": str(demand.get("raw", demand.get("name", str(index)))),
+			"kind": kind, "placed": bool(demand.get("placed", false)),
+			"candidates": demand.get("candidates", []) if demand.get("candidates", []) is Array else [],
+			"airBox": bool(demand.get("airBox", false)),
+			"recordId": record_id, "needsRecord": needs})
+	var removals: Array = []
+	var raw_removals: Array = plan.get("removals", []) if plan.get("removals", []) is Array else []
+	for position in range(raw_removals.size()):
+		var raw: Variant = raw_removals[position]
+		var removal: Dictionary = raw if raw is Dictionary else {}
+		removals.append({"index": int(removal.get("index", position)),
+			"label": str(removal.get("raw", removal.get("kind", str(position)))),
+			"done": bool(removal.get("done", false))})
+	var notes: Array = []
+	for item: Variant in (plan.get("notes", []) if plan.get("notes", []) is Array else []):
+		notes.append(str(item))
+	return {"demands": demands, "removals": removals, "notes": notes}
+
+
+func _arrival_model() -> Dictionary:
+	var plan: Dictionary = _game.arrival_plan(_game.actor())
+	var projected := _arrival_plan_projection(plan)
+	if _arrival_ui.is_empty():
+		_arrival_ui = ReinfUI.arrival_create(projected)
+	else:
+		ReinfUI.arrival_sync(_arrival_ui, projected)
+	_arrival_sync_legacy(_arrival_ui)
+	return _arrival_ui
+
+
+func _arrival_sync_legacy(model: Dictionary) -> void:
+	var selected := int(model.get("selected", -1))
+	_arrival_index = selected if selected >= 0 else -1
+	_arrival_pick = bool(model.get("library_open", false)) if selected >= 0 else false
+	_arrival_record = str(model.get("selected_record", "")) if selected >= 0 else ""
+
+
+func _arrival_runtime_demand(plan: Dictionary, index: int) -> Dictionary:
+	var raw_demands: Array = plan.get("demands", []) if plan.get("demands", []) is Array else []
+	for raw: Variant in raw_demands:
+		var demand: Dictionary = raw if raw is Dictionary else {}
+		if int(demand.get("index", -1)) == index:
+			return demand
+	return {}
+
+
+func _arrival_map_click(hex: String) -> void:
+	var model := _arrival_model()
+	var result: Dictionary = ReinfUI.arrival_click_hex(model, hex)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "无法投放"))
+		_render()
+		return
+	var placement: Dictionary = result.placement
+	var dispatched := _dispatch({"type": "arrival-place", "index": int(placement.index),
+		"hex": str(placement.hex), "recordId": str(placement.recordId),
+		"airBox": bool(placement.airBox)})
+	if dispatched.ok:
+		_notice = "增援到达 %s" % hex
+	else:
+		_notice = str(dispatched.errorMessage)
+	_arrival_sync_legacy(_arrival_model())
+	_render()
+
+
+func _clear_arrival_selection() -> void:
+	if not _arrival_ui.is_empty():
+		ReinfUI.arrival_clear(_arrival_ui)
+	_arrival_index = -1
+	_arrival_record = ""
+	_arrival_pick = false
+	_notice = ""
+	_render()
+
+
+func _finish_arrival_screen() -> void:
+	var model := _arrival_model()
+	var result: Dictionary = ReinfUI.arrival_finish(model)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "到达尚未完成"))
+		_render()
+		return
+	if not _game.breakout_return_pending().is_empty() and not _game.breakout_return_candidates().is_empty():
+		_notice = "先放置 12.8e 突围返场单位"
+		_render()
+		return
+	_notice = ""
+	_reinforcement_next_screen({})
+
+
+# ── 掷骰与落位同窗模型接入 ──
+
+func _roll_data() -> Dictionary:
+	var side: String = _game.actor()
+	var record: Dictionary = _game.variable_reinforcement_record(side)
+	var rolled := not record.is_empty()
+	var rows: Array = []
+	var events: Array = []
+	if rolled:
+		var repl: Dictionary = record.get("replacements", {}) if record.get("replacements", {}) is Dictionary else {}
+		rows.append({"label": "1.6b 补给表", "value": "%d SP" % int(record.get("sp", 0))})
+		rows.append({"label": "1.6b 补员表", "value": "Ftr %d / Tac %d / Pax %d / Eq %d" % [
+			int(repl.get("ftr", 0)), int(repl.get("tac", 0)), int(repl.get("pax", 0)), int(repl.get("eq", 0))]})
+		var exit: Variant = record.get("variableExit")
+		if exit is Dictionary and not (exit as Dictionary).is_empty():
+			var exit_row: Dictionary = exit
+			var exit_text := ("移除 %s" % str(exit_row.get("formation", ""))) if bool(exit_row.get("resolved", false)) else "下回合再掷"
+			rows.append({"label": "3.3c 可变撤离", "value": exit_text})
+		var event: Variant = record.get("randomEvent")
+		if event is Dictionary and not (event as Dictionary).is_empty():
+			var event_row: Dictionary = event
+			if str(event_row.get("kind", "")) == "supply_train":
+				events.append({"label": "3.6 随机事件", "value": "Supply Train +%d SP（不用铁路容量）" % int(event_row.get("sp", 2))})
+			else:
+				events.append({"label": "3.6 随机事件", "value": "%s 全部转非激活" % str(event_row.get("aircraft", ""))})
+		else:
+			events.append({"label": "3.6 随机事件", "value": "本日无随机事件"})
+	else:
+		rows.append({"label": "1.6b 可变增援", "value": "未掷骰"})
+		events.append({"label": "3.6 随机事件", "value": "未掷骰"})
+	var single := bool(_game.scenario.scenario.get("singlePlayerTurn", false))
+	var pending: Array = []
+	var sp_pending := int((_game.state.get("replSupplyPending", {}) as Dictionary).get(side, 0))
+	if sp_pending > 0:
+		pending.append({"id": "sp", "label": "待放 SP", "remaining": sp_pending})
+	var special: Dictionary = _game.special_replacement_status(side)
+	var returns: Array = special.get("returns", []) if special.get("returns", []) is Array else []
+	if not returns.is_empty():
+		pending.append({"id": "special-return", "label": "特殊补员返场", "remaining": returns.size()})
+	var blockers: Array = []
+	if not single:
+		var choice: Variant = special.get("choice", {})
+		if choice is Dictionary and not (choice as Dictionary).is_empty():
+			blockers.append("1.6c：先选定特殊补员第二项")
+		elif not bool(special.get("stopped", false)) and not bool(special.get("done", false)):
+			blockers.append("1.6c：先掷特殊补员表")
+	return {"rolled": rolled, "required": not single, "rows": rows, "eventRows": events,
+		"pending": pending, "blockers": blockers}
+
+
+func _roll_screen_model() -> Dictionary:
+	var data := _roll_data()
+	if _roll_ui.is_empty():
+		_roll_ui = ReinfUI.roll_create(data)
+	else:
+		ReinfUI.roll_sync(_roll_ui, data)
+	return _roll_ui
+
+
+func _roll_check_label() -> String:
+	var side: String = _game.actor()
+	if bool(_game.scenario.scenario.get("singlePlayerTurn", false)):
+		return ""
+	if _game.variable_reinforcement_record(side).is_empty():
+		return "掷骰检定"
+	if bool(_game.special_replacement_status(side).get("due", false)):
+		return "掷特殊补员"
+	return ""
+
+
+func _roll_reinforcement_check() -> void:
+	var side: String = _game.actor()
+	if bool(_game.scenario.scenario.get("singlePlayerTurn", false)):
+		_render()
+		return
+	var did := false
+	if _game.variable_reinforcement_record(side).is_empty():
+		var first := _dispatch({"type": "variable-repl"})
+		if not first.ok:
+			_notice = str(first.errorMessage)
+			_render()
+			return
+		did = true
+	if bool(_game.special_replacement_status(side).get("due", false)):
+		var second := _dispatch({"type": "special-repl"})
+		if not second.ok:
+			_notice = str(second.errorMessage)
+			_render()
+			return
+		did = true
+	_notice = "" if did else "本回合增援检定已完成"
+	_render()
+
+
+func _finish_roll_screen() -> void:
+	var model := _roll_screen_model()
+	var result: Dictionary = ReinfUI.roll_finish(model)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "先完成掷骰与落位"))
+		_render()
+		return
+	_notice = ""
+	_reinforcement_next_screen({})
+
+
+# ── 慢动员分组配额模型接入 ──
+
+func _slow_raw_groups() -> Array:
+	var groups: Array = []
+	if _game.actor() != "soviet":
+		return groups
+	var status: Dictionary = _game.mobilization_status("soviet")
+	for army: String in ["30th", "28th", "24th"]:
+		if not status.has(army):
+			continue
+		var group: Dictionary = status[army]
+		var required := int(group.get("required", 0))
+		if required <= 0:
+			continue
+		var candidates: Array = []
+		for raw_id: Variant in group.get("lockedIds", []):
+			var unit_id := str(raw_id)
+			var unit: Dictionary = _game.state.units.get(unit_id, {})
+			if unit.is_empty():
+				continue
+			candidates.append({"id": unit_id, "label": str(unit.get("name", unit_id))})
+		groups.append({"id": army, "label": "%s 集团军" % army,
+			"quota": int(group.get("quota", 0)), "required": required, "candidates": candidates})
+	return groups
+
+
+func _slow_screen_model() -> Dictionary:
+	var raw := _slow_raw_groups()
+	if _slow_ui.is_empty():
+		_slow_ui = ReinfUI.groups_create(raw)
+	else:
+		ReinfUI.groups_sync(_slow_ui, raw)
+	return _slow_ui
+
+
+# ── 重建模型接入（选择/报价/落位/取消）──
+
+func _rebuild_raw_candidates() -> Array:
+	var side: String = _game.actor()
+	var definitions: Array = _game.rebuild_table_rows(side)
+	var out: Array = []
+	for raw: Variant in _game.rebuild_candidates(side):
+		var cand: Dictionary = raw if raw is Dictionary else {}
+		var key := str(cand.get("key", ""))
+		var types: Array = []
+		if str(cand.get("suggestedType", "")) == "":
+			for row: Dictionary in definitions:
+				if str(row.get("rebuild", {}).get("kind", "")) == "normal":
+					types.append(str(row.get("unitType", "")))
+		out.append({"key": key, "label": str(cand.get("name", key)),
+			"suggestedType": str(cand.get("suggestedType", "")), "types": types,
+			"aircraft": bool(cand.get("aircraft", false)),
+			"hexes": _game.rebuild_hexes(key),
+			"boxHex": AirBasing.BOX if bool(cand.get("aircraft", false)) else ""})
+	return out
+
+
+func _rebuild_model() -> Dictionary:
+	var raw := _rebuild_raw_candidates()
+	if _rebuild_ui.is_empty():
+		_rebuild_ui = ReinfUI.rebuild_create(raw)
+	else:
+		ReinfUI.rebuild_sync(_rebuild_ui, raw)
+	return _rebuild_ui
+
+
+func _rebuild_sync_from_fields() -> Dictionary:
+	var model := _rebuild_model()
+	if _rebuild_key == "":
+		if str(model.get("selected", "")) != "":
+			ReinfUI.rebuild_after_commit(model)
+		return model
+	if str(model.get("selected", "")) != _rebuild_key:
+		var selected: Dictionary = ReinfUI.rebuild_select(model, _rebuild_key)
+		if not bool(selected.get("ok", false)):
+			return model
+	if str(model.get("rebuild_type", "")) != _rebuild_type and _rebuild_type != "":
+		ReinfUI.rebuild_set_type(model, _rebuild_type)
+	if str(model.get("mode", "combat")) != _rebuild_mode:
+		ReinfUI.rebuild_set_mode(model, _rebuild_mode)
+	var quote_data := {"ok": false, "errorCode": "rebuild-quote", "message": "尚未核算重建费用"}
+	if str(model.get("selected", "")) != "":
+		var planned: Dictionary = _game.rebuild_quote(str(model.selected), 0,
+			str(model.get("rebuild_type", "")), str(model.get("mode", "combat")))
+		if bool(planned.get("ok", false)) and planned.value is Dictionary:
+			var value: Dictionary = planned.value
+			quote_data = {"ok": true, "cost": value.get("cost", {}), "costText": str(value.get("costText", ""))}
+		else:
+			quote_data = {"ok": false, "errorCode": str(planned.get("errorCode", "13.5")),
+				"message": str(planned.get("errorMessage", "补员不足"))}
+	ReinfUI.rebuild_set_quote(model, quote_data)
+	return model
+
+
+func _rebuild_refresh_quote() -> void:
+	_rebuild_sync_from_fields()
+
+
+func _cancel_rebuild() -> void:
+	var model := _rebuild_model()
+	ReinfUI.rebuild_cancel(model)
+	_rebuild_key = ""
+	_rebuild_type = ""
+	_rebuild_mode = "combat"
+	_action = "rebuild"
+	_notice = "已取消重建（未付款）"
+	_render()
 
 
 func _panzer_drawer() -> void:
@@ -3272,28 +3765,87 @@ func _panzer_drawer() -> void:
 	_add_action("本阶段", _show.bind(""), false)
 
 
-func _variable_drawer() -> void:
+func _roll_screen_drawer() -> void:
 	var side: String = _game.actor()
-	_heading("增援与编制", "1.6 / 13.5")
-	_reinforcement_tabs("repl")
+	var model := _roll_screen_model()
+	var stats: Dictionary = ReinfUI.roll_stats(model)
+	_reinforcement_header("roll", "增援与编制", "1.6b / 3.6")
 	_kv("执行方", _side(side))
-	var record: Dictionary = _game.variable_reinforcement_record(side)
+	for raw_row: Variant in ReinfUI.roll_rows(model):
+		var row: Dictionary = raw_row
+		_kv(str(row.get("label", "")), str(row.get("value", "")))
+	for raw_row: Variant in ReinfUI.roll_event_rows(model):
+		var row: Dictionary = raw_row
+		_kv(str(row.get("label", "")), str(row.get("value", "")))
 	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(side, {})
-	if record.is_empty():
-		_add_action("掷表", _roll_variable_repl, true)
-	else:
-		_row(str(record.get("detail", "")))
+	_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
+	_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
+	var sp_pending := int((_game.state.get("replSupplyPending", {}) as Dictionary).get(side, 0))
+	if sp_pending > 0:
+		_kv("待放 SP", str(sp_pending))
+		if _action != "variable-supply":
+			_add_action("放置 SP", _show.bind("variable-supply"), true)
+		else:
+			_add_action("返回", _show.bind("repl"))
+	_rule()
+	_roll_special_section(side)
+	var check_label := _roll_check_label()
+	if _action == "special-place":
+		_add_action("返回", _show.bind("repl"))
+	_rule()
+	_row(_roll_hint(stats), Style32.MUTED)
+	if _hud != null:
+		_hud.note.text = "待落 %d 项 · 掷骰 %s" % [int(stats.get("pendingRemaining", 0)),
+			"已掷" if bool(stats.get("rolled", false)) else "未掷"]
+	if ReinfUI.screen_index(_reinf_screen_model()) > 0:
+		_add_action("上一屏", _reinforcement_prev_screen)
+	if check_label != "":
+		_add_action(check_label, _roll_reinforcement_check, true)
+	_add_action("下一屏", _finish_roll_screen, true)
+
+
+func _roll_hint(stats: Dictionary) -> String:
+	if bool(stats.get("needRoll", false)):
+		return "先掷骰检定（1.6b）；随机事件与补员结果同屏显示"
+	if int(stats.get("pendingRemaining", 0)) > 0:
+		return "还有 %d 项落位未完成" % int(stats.get("pendingRemaining", 0))
+	if not (stats.get("blockedBy", []) as Array).is_empty():
+		return "还有必答项未完成（特殊补员选择/返场）"
+	return "掷骰与落位已完成，可进入下一屏"
+
+
+func _roll_special_section(side: String) -> void:
+	var status: Dictionary = _game.special_replacement_status(side)
+	var choice: Dictionary = status.get("choice", {}) if status.get("choice", {}) is Dictionary else {}
+	if not choice.is_empty():
+		_row("1.6c 特殊补员 · 选择第二项", Style32.TITLE)
+		var ids: Array = choice.get("candidateIds", []) if choice.get("candidateIds", []) is Array else []
+		var grid := _grid()
+		for view: Dictionary in _game.special_replacement_candidates(str(choice.get("secondKind", ""))):
+			if not ids.has(str(view.get("id", ""))):
+				continue
+			var unit := {"id": str(view.id), "definitionId": str(view.definitionId), "side": side,
+				"name": str(view.name), "steps": int(view.steps), "kind": "ground"}
+			_tile(grid, _unit_piece(unit), false, _pick_special.bind(str(view.id)))
+	elif bool(status.get("due", false)):
+		_row("1.6c 特殊补员：待掷骰", Style32.DIM)
+	elif bool(status.get("done", false)) and not (status.get("result", {}) as Dictionary).is_empty():
+		_row("1.6c 特殊补员：" + str((status.get("result", {}) as Dictionary).get("detail", "")), Style32.TEXT)
+	elif bool(status.get("stopped", false)):
+		var stop_date := str(status.get("stopDate", ""))
+		_row("1.6c 特殊补员：" + (("%s 起停止" % stop_date) if stop_date != "" else "已停止"), Style32.DIM)
+	var returns: Array = status.get("returns", []) if status.get("returns", []) is Array else []
+	if not returns.is_empty():
 		_rule()
-		_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
-		_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
-		var pending := int(_game.state.get("replSupplyPending", {}).get(side, 0))
-		if pending > 0:
-			_kv("待放 SP", str(pending))
-			if _action == "variable-supply":
-				_add_action("返回", _show.bind("repl"))
-			else:
-				_add_action("放置 SP", _show.bind("variable-supply"), true)
-	_add_action("本阶段", _show.bind(""), false)
+		_kv("1.6c 待返场", str(returns.size()))
+		var grid := _grid()
+		for unit: Dictionary in returns:
+			_tile(grid, _unit_piece(unit), str(unit.get("id", "")) == _special_return,
+				_select_special_return.bind(str(unit.get("id", ""))))
+		if _action == "special-place":
+			pass
+		elif _special_return != "":
+			_add_action("选择落点", _special_map, true)
 
 
 func _unit_piece(unit: Dictionary) -> Dictionary:
@@ -3308,44 +3860,6 @@ func _unit_piece(unit: Dictionary) -> Dictionary:
 		"name": str(unit.get("name", definition.get("vassalName", definition.get("name", "")))),
 		"mode": str(unit.get("mode", "combat")), "combat": bool(definition.get("isCombat", false)),
 		"steps": maxi(1, int(unit.get("steps", total))), "reduced": bool(unit.get("reduced", false))}
-
-
-func _special_drawer() -> void:
-	var side: String = _game.actor()
-	_heading("增援与编制", "1.6c")
-	_reinforcement_tabs("special")
-	var status: Dictionary = _game.special_replacement_status(side)
-	var choice: Dictionary = status.choice
-	if not choice.is_empty():
-		_row("第二项")
-		var ids: Array = choice.get("candidateIds", [])
-		var grid := _grid()
-		for view: Dictionary in _game.special_replacement_candidates(str(choice.get("secondKind", ""))):
-			if not ids.has(str(view.get("id", ""))):
-				continue
-			var unit := {"id": str(view.id), "definitionId": str(view.definitionId), "side": side,
-				"name": str(view.name), "steps": int(view.steps), "kind": "ground"}
-			_tile(grid, _unit_piece(unit), false, _pick_special.bind(str(view.id)))
-	elif bool(status.due):
-		_add_action("掷表", _roll_special_repl, true)
-	elif bool(status.done) and not status.result.is_empty():
-		_row(str(status.result.get("detail", "")))
-	elif bool(status.stopped):
-		var stop_date := str(status.get("stopDate", ""))
-		_row(("%s 起停止" % stop_date) if stop_date != "" else "已停止", Style32.DIM)
-	var returns: Array = status.returns
-	if not returns.is_empty():
-		_rule()
-		_kv("待返场", str(returns.size()))
-		var grid := _grid()
-		for unit: Dictionary in returns:
-			_tile(grid, _unit_piece(unit), str(unit.get("id", "")) == _special_return,
-				_select_special_return.bind(str(unit.get("id", ""))))
-		if _action == "special-place":
-			_add_action("返回", _show.bind("special"))
-		elif _special_return != "":
-			_add_action("选择落点", _special_map, true)
-	_add_action("返回", _show.bind("repl"))
 
 
 func _roll_special_repl() -> void:
@@ -3391,168 +3905,210 @@ func _special_map() -> void:
 
 
 func _slow_drawer() -> void:
-	_heading("增援与编制", "2.4")
-	_reinforcement_tabs("slow")
-	var status: Dictionary = _game.mobilization_status("soviet")
-	var has_group := false
-	for army: String in ["30th", "28th", "24th"]:
-		if not status.has(army):
-			continue
-		var group: Dictionary = status[army]
-		var required := int(group.get("required", 0))
-		if required <= 0:
-			continue
-		has_group = true
-		if not _slow_picks.has(army):
-			_slow_picks[army] = []
-		var picks: Array = _slow_picks[army]
-		picks = picks.filter(func(id: String) -> bool: return group.get("lockedIds", []).has(id))
-		_slow_picks[army] = picks
-		_row("%s 集团军" % army, Style32.TITLE)
-		_kv("配额 / 应解锁 / 已选", "%d / %d / %d" % [int(group.get("quota", 0)), required, picks.size()])
+	var model := _slow_screen_model()
+	_reinforcement_header("slow", "增援与编制", "2.4")
+	var view: Array = ReinfUI.groups_view(model)
+	if view.is_empty():
+		_row("本回合无需解锁", Style32.MUTED)
+	for raw_group: Variant in view:
+		var group: Dictionary = raw_group
+		_row(str(group.get("label", group.get("id", ""))), Style32.TITLE)
+		_kv("配额 / 应解锁 / 已选", "%d / %d / %d" % [int(group.get("quota", 0)),
+			int(group.get("required", 0)), int(group.get("selectedCount", 0))])
 		var grid := _grid()
-		for unit_id: String in group.get("lockedIds", []):
-			var unit: Dictionary = _game.state.units.get(unit_id, {})
+		for raw_candidate: Variant in group.get("candidates", []):
+			var candidate: Dictionary = raw_candidate
+			var unit: Dictionary = _game.state.units.get(str(candidate.get("id", "")), {})
 			if unit.is_empty():
 				continue
-			_tile(grid, _unit_piece(unit), picks.has(unit_id), _toggle_slow_pick.bind(army, unit_id))
-	if not has_group:
-		_row("本回合无需解锁", Style32.MUTED)
-	if _slow_notice != "":
-		_row(_slow_notice, Style32.ALERT)
-	if has_group:
-		_rule()
-		_add_action("提交", _submit_slow_mobilization, true)
-	_add_action("返回", _show.bind("repl"))
+			_tile(grid, _unit_piece(unit), bool(candidate.get("selected", false)),
+				_toggle_slow_pick.bind(str(group.get("id", "")), str(candidate.get("id", ""))))
+	var stats: Dictionary = ReinfUI.groups_stats(model)
+	if int(stats.get("outstandingCount", 0)) > 0:
+		_row("待选满 %d 个集团军" % int(stats.get("outstandingCount", 0)), Style32.MUTED)
+	if ReinfUI.screen_index(_reinf_screen_model()) > 0:
+		_add_action("上一屏", _reinforcement_prev_screen)
+	_rule()
+	if not view.is_empty():
+		_add_action("提交全部", _submit_slow_mobilization, true)
+	_add_action("下一屏", _finish_slow_screen, true)
 
 
 func _toggle_slow_pick(army: String, unit_id: String) -> void:
-	_slow_notice = ""
-	if not _slow_picks.has(army):
-		_slow_picks[army] = []
-	var picks: Array = _slow_picks[army]
-	if picks.has(unit_id):
-		picks.erase(unit_id)
-	else:
-		var status: Dictionary = _game.mobilization_status("soviet")
-		var quota := int(status.get(army, {}).get("remaining", 0))
-		if picks.size() >= quota:
-			_slow_notice = "本回合该集团军最多选择 %d 个师" % quota
-			_render()
-			return
-		picks.append(unit_id)
+	var model := _slow_screen_model()
+	var result: Dictionary = ReinfUI.groups_toggle(model, army, unit_id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", "无法选择该师"))
 	_render()
+
+
+func _finish_slow_screen() -> void:
+	var model := _slow_screen_model()
+	var stats: Dictionary = ReinfUI.groups_stats(model)
+	if int(stats.get("outstandingCount", 0)) > 0:
+		_notice = "还有 %d 个集团军未选满配额（2.4）" % int(stats.get("outstandingCount", 0))
+		_render()
+		return
+	_reinforcement_next_screen({})
 
 
 func _submit_slow_mobilization() -> void:
-	_slow_notice = ""
-	var status: Dictionary = _game.mobilization_status("soviet")
-	for army: String in ["30th", "28th", "24th"]:
-		if not status.has(army):
-			continue
-		var required := int(status[army].get("required", 0))
-		if required <= 0:
-			continue
-		var picks: Array = _slow_picks.get(army, [])
-		if picks.size() != required:
-			_slow_notice = "%s 集团军须等额选择 %d 个师（已选 %d）" % [army, required, picks.size()]
-			_render()
-			return
-		var result := _dispatch({"type": "mobilization-batch", "army": army, "ids": picks.duplicate()})
-		if not result.ok:
-			_slow_notice = result.errorMessage
-			_render()
-			return
-		_slow_picks[army] = []
+	var model := _slow_screen_model()
+	var planned: Dictionary = ReinfUI.groups_submit_command(model)
+	if not bool(planned.get("ok", false)):
+		_notice = str(planned.get("message", "还有集团军未选满配额"))
+		_render()
+		return
+	var result := _dispatch(planned.command)
+	if not result.ok:
+		_notice = str(result.errorMessage)
+		_render()
+		return
+	_notice = ""
+	_slow_ui = {}
+	_reinf_screen_model()
+	var current := ReinfUI.screen_current(_reinf_screen)
+	if current == "":
+		current = "rebuild"
+	_reinf_enter_step(current)
 	_render()
+
+
+func _rebuild_candidate_runtime(key: String) -> Dictionary:
+	for raw: Variant in _game.rebuild_candidates(_game.actor()):
+		var candidate: Dictionary = raw if raw is Dictionary else {}
+		if str(candidate.get("key", "")) == key:
+			return candidate
+	return {}
 
 
 func _rebuild_drawer() -> void:
 	var side: String = _game.actor()
-	_heading("增援与编制", "13.5")
-	_reinforcement_tabs("rebuild")
+	var model := _rebuild_sync_from_fields()
 	var holdings: Dictionary = _game.state.get("replHoldings", {}).get(side, {})
+	var view: Dictionary = ReinfUI.rebuild_view(model, holdings)
+	_reinforcement_header("rebuild", "增援与编制", "13.5")
 	_kv("Ftr / Tac", "%d / %d" % [int(holdings.get("ftr", 0)), int(holdings.get("tac", 0))])
 	_kv("Pax / Eq", "%d / %d" % [int(holdings.get("pax", 0)), int(holdings.get("eq", 0))])
-	var candidates: Array = _game.rebuild_candidates(side)
-	var selected: Dictionary = {}
 	var grid := _grid()
-	for candidate: Dictionary in candidates:
-		if str(candidate.key) == _rebuild_key:
-			selected = candidate
-		var piece := {"id": str(candidate.key), "definitionId": str(candidate.definitionId),
-			"kind": "aircraft" if bool(candidate.aircraft) else "ground", "side": side,
-			"name": str(candidate.name), "mode": "combat",
-			"combat": bool(_game.catalog.groundUnits.get(str(candidate.definitionId), {}).get("isCombat", false)),
-			"steps": int(candidate.steps), "reduced": int(candidate.steps) < int(candidate.printedSteps)}
-		_tile(grid, piece, str(candidate.key) == _rebuild_key, _select_rebuild.bind(str(candidate.key)))
-	if selected.is_empty():
+	for raw_row: Variant in view.get("candidates", []):
+		var row: Dictionary = raw_row
+		var key := str(row.get("key", ""))
+		var candidate := _rebuild_candidate_runtime(key)
+		if candidate.is_empty():
+			continue
+		var piece := {"id": key, "definitionId": str(candidate.get("definitionId", "")),
+			"kind": "aircraft" if bool(candidate.get("aircraft", false)) else "ground", "side": side,
+			"name": str(candidate.get("name", key)), "mode": "combat",
+			"combat": bool(_game.catalog.groundUnits.get(str(candidate.get("definitionId", "")), {}).get("isCombat", false)),
+			"steps": int(candidate.get("steps", 1)),
+			"reduced": int(candidate.get("steps", 1)) < int(candidate.get("printedSteps", 1))}
+		_tile(grid, piece, bool(row.get("selected", false)), _select_rebuild.bind(key))
+	var detail: Dictionary = view.get("selected", {}) if view.get("selected", {}) is Dictionary else {}
+	if detail.is_empty():
 		_rebuild_key = ""
-		_hud.note.text = "选择算子，再点击高亮格重建" if not candidates.is_empty() else "没有待重建算子"
-	elif str(selected.suggestedType) != "":
-		_rebuild_type = str(selected.suggestedType)
-	if not selected.is_empty():
+		_hud.note.text = "选择算子，再点击高亮格重建" if not (view.get("candidates", []) as Array).is_empty() else "没有待重建算子"
+	else:
+		var key := str(detail.get("key", _rebuild_key))
+		var candidate := _rebuild_candidate_runtime(key)
 		_hud.note.text = "点击高亮格重建" if _notice == "" else _notice
 		_rule()
-		_kv("单位", "%s  %d/%d" % [str(selected.name), int(selected.steps), int(selected.printedSteps)])
-		if str(selected.suggestedType) == "":
-			var options: Array = []
-			for row: Dictionary in _game.rebuild_table_rows(side):
-				if str(row.get("rebuild", {}).get("kind", "")) == "normal":
-					options.append(str(row.unitType))
-			if _rebuild_type == "" and not options.is_empty():
-				_rebuild_type = options[0]
-			var types := HFlowContainer.new()
-			types.add_theme_constant_override("h_separation", 3)
-			types.add_theme_constant_override("v_separation", 3)
-			_hud.content.add_child(types)
-			for option: String in options:
-				types.add_child(Style32.button(option, _set_rebuild_type.bind(option), option == _rebuild_type))
-		else:
+		_kv("单位", "%s  %d/%d" % [str(candidate.get("name", key)),
+			int(candidate.get("steps", 1)), int(candidate.get("printedSteps", 1))])
+		var types: Array = detail.get("types", []) if detail.get("types", []) is Array else []
+		if not types.is_empty():
+			var type_flow := HFlowContainer.new()
+			type_flow.add_theme_constant_override("h_separation", 3)
+			type_flow.add_theme_constant_override("v_separation", 3)
+			_hud.content.add_child(type_flow)
+			for option: Variant in types:
+				var option_text := str(option)
+				type_flow.add_child(Style32.button(option_text, _set_rebuild_type.bind(option_text),
+					option_text == _rebuild_type))
+		elif _rebuild_type != "":
 			_kv("重建表行", _rebuild_type)
-		if selected.aircraft:
-			_add_action("重建至图外机场", _place_rebuild.bind(AirBasing.BOX))
+		if bool(detail.get("aircraft", false)):
+			if bool(detail.get("boxAvailable", false)):
+				_add_action("重建至图外机场", _place_rebuild.bind(AirBasing.BOX))
 		else:
 			_kv("模式", "战斗面" if _rebuild_mode == "combat" else "移动面")
 			_add_action("战斗面", _set_rebuild_mode.bind("combat"))
 			_add_action("移动面", _set_rebuild_mode.bind("move"))
+		if str(detail.get("costText", "")) != "":
+			_kv("费用", str(detail.get("costText", "")))
+		if str(detail.get("message", "")) != "" and not bool(detail.get("quoteOk", false)):
+			_row(str(detail.get("message", "")), Style32.ALERT)
 		_add_action("选择落点", _rebuild_map, true)
-	_add_action("返回", _show.bind("repl"))
+		_add_action("取消重建", _cancel_rebuild)
+	if str(view.get("feedback", "")) != "" and _notice == "":
+		_row(str(view.get("feedback", "")), Style32.MUTED)
+	if ReinfUI.screen_index(_reinf_screen_model()) > 0:
+		_add_action("上一屏", _reinforcement_prev_screen)
+	_add_action("结束增援阶段", _next_phase)
 
 
 func _place_rebuild(hex: String) -> void:
-	var rebuilt := _dispatch({"type": "rebuild", "key": _rebuild_key, "hex": hex,
-		"steps": 0, "rebuildType": _rebuild_type, "mode": _rebuild_mode})
+	_rebuild_sync_from_fields()
+	var model := _rebuild_model()
+	var planned: Dictionary = ReinfUI.rebuild_place_box(model) if hex == AirBasing.BOX \
+		else ReinfUI.rebuild_click_hex(model, hex)
+	if not bool(planned.get("ok", false)):
+		_notice = str(planned.get("message", "无法重建"))
+		_render()
+		return
+	var rebuilt := _dispatch(planned.command)
 	if rebuilt.ok:
-		var report: Dictionary = rebuilt.value.report
-		_notice = report.detail
+		var report: Dictionary = {}
+		if rebuilt.value is Dictionary and (rebuilt.value as Dictionary).get("report", {}) is Dictionary:
+			report = (rebuilt.value as Dictionary).get("report", {})
+		_notice = str(report.get("detail", "重建完成"))
 		_target = ""
 		_selected_hex = "" if hex == AirBasing.BOX else hex
-		_unit_id = "" if _selected_hex == "" else str(report.unitId)
+		_unit_id = "" if _selected_hex == "" else str(report.get("unitId", ""))
 		_inspect_id = _unit_id
 		_rebuild_key = ""
 		_rebuild_type = ""
+		ReinfUI.rebuild_after_commit(model)
 		_action = "rebuild"
 	else:
-		_notice = rebuilt.errorMessage
+		_notice = str(rebuilt.errorMessage)
 	_render()
 
 
 func _select_rebuild(key: String) -> void:
+	_rebuild_model()
+	var selected: Dictionary = ReinfUI.rebuild_select(_rebuild_ui, key)
+	if not bool(selected.get("ok", false)):
+		_notice = str(selected.get("message", "无法选择重建对象"))
+		_render()
+		return
 	_rebuild_key = key
-	_rebuild_type = ""
+	_rebuild_type = str(selected.get("suggestedType", ""))
 	_rebuild_mode = "combat"
+	_notice = ""
+	_rebuild_refresh_quote()
 	# 每次选人都进入落点选择，否则上一枚完成后再次点击地图只会查看堆叠。
 	_rebuild_map()
 
 
 func _set_rebuild_type(kind: String) -> void:
-	_rebuild_type = kind
+	_rebuild_model()
+	var result: Dictionary = ReinfUI.rebuild_set_type(_rebuild_ui, kind)
+	if bool(result.get("ok", false)):
+		_rebuild_type = kind
+		_rebuild_refresh_quote()
+	else:
+		_notice = str(result.get("message", "无法选择重建表行"))
 	_render()
 
 
 func _set_rebuild_mode(mode: String) -> void:
-	_rebuild_mode = mode
+	_rebuild_model()
+	var result: Dictionary = ReinfUI.rebuild_set_mode(_rebuild_ui, mode)
+	if bool(result.get("ok", false)):
+		_rebuild_mode = mode
+		_rebuild_refresh_quote()
+	else:
+		_notice = str(result.get("message", "无法选择重建模式"))
 	_render()
 
 
@@ -3565,6 +4121,8 @@ func _rebuild_map() -> void:
 
 
 func _open_arrival() -> void:
+	if not _arrival_ui.is_empty():
+		ReinfUI.arrival_clear(_arrival_ui)
 	_arrival_index = -1
 	_arrival_record = ""
 	_arrival_pick = false
@@ -3572,42 +4130,58 @@ func _open_arrival() -> void:
 
 
 func _select_arrival(index: int) -> void:
-	_arrival_index = index
-	_arrival_record = ""
-	_arrival_pick = false
-	var data: Dictionary = _game.arrival_plan()
-	if index >= 0 and index < data.demands.size():
-		var demand: Dictionary = data.demands[index]
-		_arrival_pick = str(demand.get("recordId", "")) == "" and str(demand.kind) in ["unit", "hq", "transportPoint", "aircraft"]
+	var model := _arrival_model()
+	var result: Dictionary = ReinfUI.arrival_select(model, index)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "无法选择到达条目"))
+	else:
+		_notice = ""
+	_arrival_sync_legacy(model)
 	_render()
 
 
 func _choose_arrival_record(id: String) -> void:
-	_arrival_record = id
-	_arrival_pick = false
+	var model := _arrival_model()
+	var result: Dictionary = ReinfUI.arrival_pick_record(model, id)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "无法选择型号"))
+	else:
+		_notice = ""
+	_arrival_sync_legacy(model)
 	_render()
 
 
 func _arrival_place(hex: String, in_box: bool) -> void:
-	var result := _dispatch({"type": "arrival-place", "index": _arrival_index, "hex": hex,
-		"recordId": _arrival_record, "airBox": in_box})
-	if result.ok:
-		_notice = "增援 %s 到达 %s" % ["盒" if in_box else "图", hex if not in_box else "盒"]
-		_arrival_index = -1
-		_arrival_record = ""
-		_arrival_pick = false
-	else:
-		_notice = result.errorMessage
-	_render()
+	if in_box:
+		_arrival_place_box()
+		return
+	_arrival_map_click(hex)
 
 
 func _arrival_place_box() -> void:
-	_arrival_place("", true)
+	var model := _arrival_model()
+	var result: Dictionary = ReinfUI.arrival_place_box(model)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", "无法投放至空军盒"))
+		_render()
+		return
+	var placement: Dictionary = result.placement
+	var dispatched := _dispatch({"type": "arrival-place", "index": int(placement.index),
+		"hex": "", "recordId": str(placement.recordId), "airBox": true})
+	if dispatched.ok:
+		_notice = "增援到达 空军盒"
+	else:
+		_notice = str(dispatched.errorMessage)
+	_arrival_sync_legacy(_arrival_model())
+	_render()
 
 
 func _arrival_remove(index: int) -> void:
 	var result := _dispatch({"type": "arrival-remove", "index": index})
-	_notice = "" if result.ok else result.errorMessage
+	_notice = "" if result.ok else str(result.errorMessage)
+	if not _arrival_ui.is_empty():
+		ReinfUI.arrival_sync(_arrival_ui, _arrival_plan_projection(_game.arrival_plan()))
+	_arrival_sync_legacy(_arrival_ui)
 	_render()
 
 
@@ -3660,9 +4234,11 @@ func _arrival_filter(demand: Dictionary) -> String:
 
 
 func _arrival_drawer() -> void:
-	var data: Dictionary = _game.arrival_plan()
-	_heading("增援与编制", "到达投放  ·  " + str(data.date))
-	_reinforcement_tabs("arrival")
+	var plan: Dictionary = _game.arrival_plan()
+	var model := _arrival_model()
+	var view: Dictionary = ReinfUI.arrival_view(model)
+	var stats: Dictionary = view.stats
+	_reinforcement_header("arrival", "到达投放", "13.6  ·  %s" % str(plan.get("date", "")))
 	if not _game.breakout_return_pending().is_empty():
 		_kv("突围返场", "%d 枚待落位（12.8e）" % _game.breakout_return_pending().size())
 		_add_action("放置突围返场", _open_breakout_place)
@@ -3674,54 +4250,101 @@ func _arrival_drawer() -> void:
 			var names: Array = item.get("formations", [])
 			_row("%s：%s" % [str(group.get("label", "")), "、".join(PackedStringArray(names))])
 		_rule()
+	_kv("到达", "剩余 %d / 共 %d  ·  已放 %d" % [int(stats.get("remaining", 0)),
+		int(stats.get("total", 0)), int(stats.get("placed", 0))])
+	_kv("强制移除", "待执行 %d 项" % int(stats.get("removalsPending", 0)))
+	for note: Variant in view.get("notes", []):
+		_row(str(note), Style32.DIM)
+	var removals: Array = plan.get("removals", []) if plan.get("removals", []) is Array else []
 	var undone: Array = []
-	for index in data.removals.size():
-		if not data.removals[index].done:
+	for index in range(removals.size()):
+		if not bool((removals[index] as Dictionary).get("done", false)):
 			undone.append(index)
+	if not undone.is_empty():
+		var rgrid := _grid()
+		for index: int in undone:
+			var raw := str((removals[index] as Dictionary).get("raw", ""))
+			var unit: Dictionary = _arrival_removal_piece(raw)
+			if not unit.is_empty():
+				_tile(rgrid, unit, false, _arrival_remove.bind(index))
+			else:
+				var button := Style32.button(str(index + 1), _arrival_remove.bind(index))
+				button.tooltip_text = raw
+				rgrid.add_child(button)
+	var demands: Array = plan.get("demands", []) if plan.get("demands", []) is Array else []
+	var rows_by_index := {}
+	for raw_row: Variant in view.get("rows", []):
+		var row: Dictionary = raw_row
+		rows_by_index[int(row.get("index", -1))] = row
 	var grid := _grid()
-	for index: int in undone:
-		var raw := str(data.removals[index].raw)
-		var unit: Dictionary = _arrival_removal_piece(raw)
-		if not unit.is_empty():
-			_tile(grid, unit, false, _arrival_remove.bind(index))
-		else:
-			var button := Style32.button(str(index + 1), _arrival_remove.bind(index))
-			button.tooltip_text = raw
-			grid.add_child(button)
-	grid = _grid()
-	var placeable: Array = []
-	for demand: Dictionary in data.demands:
-		if bool(demand.get("placed", false)) or not str(demand.kind) in ["unit", "hq", "transportPoint", "aircraft"]:
+	for raw_demand: Variant in demands:
+		var demand: Dictionary = raw_demand if raw_demand is Dictionary else {}
+		var index := int(demand.get("index", 0))
+		var row: Dictionary = rows_by_index.get(index, {})
+		if not bool(row.get("placeable", false)):
+			if not bool(demand.get("placed", false)):
+				_kv(str(row.get("label", demand.get("raw", ""))), "到达卡记账项（不落子）")
 			continue
-		placeable.append(demand)
-		_tile(grid, _arrival_piece(demand), int(demand.index) == _arrival_index, _select_arrival.bind(int(demand.index)))
-	var selected: Dictionary = {}
-	for demand: Dictionary in data.demands:
-		if int(demand.index) == _arrival_index:
-			selected = demand
-			break
-	if _arrival_pick and not selected.is_empty():
-		grid = _grid()
-		if str(selected.kind) == "aircraft":
-			for aircraft: Dictionary in _game.arrival_aircraft_library(_game.actor()):
-				var piece := {"id": "arrival-option-" + str(aircraft.aircraftId), "definitionId": str(aircraft.aircraftId),
-					"kind": "aircraft", "side": _game.actor(), "name": str(aircraft.get("name", "")), "mode": "combat"}
-				_tile(grid, piece, str(aircraft.aircraftId) == _arrival_record, _choose_arrival_record.bind(str(aircraft.aircraftId)))
-		else:
-			var options: Array = _game.arrival_library(_game.actor(), _arrival_filter(selected))
-			if options.is_empty():
-				options = _game.arrival_library(_game.actor(), "")
-			for record: Dictionary in options:
-				var piece := {"id": "arrival-option-" + str(record.id), "definitionId": str(record.id), "kind": "ground",
-					"side": _game.actor(), "name": str(record.get("vassalName", "")), "mode": "combat",
-					"combat": bool(record.get("isCombat", false)), "steps": 1, "reduced": false}
-				_tile(grid, piece, str(record.id) == _arrival_record, _choose_arrival_record.bind(str(record.id)))
+		if bool(demand.get("placed", false)):
+			_kv(str(row.get("label", demand.get("raw", ""))), "已投放")
+			continue
+		_tile(grid, _arrival_piece(demand), index == int(stats.get("selected", -1)),
+			_select_arrival.bind(index))
+	var selected := int(stats.get("selected", -1))
+	if selected >= 0:
+		var selected_demand := _arrival_runtime_demand(plan, selected)
+		if not selected_demand.is_empty():
+			_rule()
+			_kv("已选", str(selected_demand.get("raw", "")))
+			if bool(stats.get("libraryOpen", false)):
+				_row("单位库选型", Style32.TITLE)
+				var side: String = _game.actor()
+				var kind := str(selected_demand.get("kind", ""))
+				var records: Array = []
+				var by_id := {}
+				if kind == "aircraft":
+					for raw_aircraft: Variant in _game.arrival_aircraft_library(side):
+						var aircraft: Dictionary = raw_aircraft if raw_aircraft is Dictionary else {}
+						var aid := str(aircraft.get("aircraftId", ""))
+						if aid == "":
+							continue
+						records.append({"id": aid, "label": str(aircraft.get("name", aid))})
+						by_id[aid] = aircraft
+				else:
+					var options: Array = _game.arrival_library(side, _arrival_filter(selected_demand))
+					if options.is_empty():
+						options = _game.arrival_library(side, "")
+					for raw_record: Variant in options:
+						var record: Dictionary = raw_record if raw_record is Dictionary else {}
+						var rid := str(record.get("id", ""))
+						records.append({"id": rid, "label": str(record.get("vassalName", record.get("name", rid)))})
+						by_id[rid] = record
+				var lib_rows: Array = ReinfUI.arrival_library_rows(model, records)
+				var lib_grid := _grid()
+				for raw_row: Variant in lib_rows:
+					var lib_row: Dictionary = raw_row
+					var rid := str(lib_row.get("id", ""))
+					var piece := {}
+					if kind == "aircraft":
+						var aircraft: Dictionary = by_id.get(rid, {})
+						piece = {"id": "arrival-option-" + rid, "definitionId": rid, "kind": "aircraft",
+							"side": side, "name": str(aircraft.get("name", rid)), "mode": "combat"}
+					else:
+						var record: Dictionary = by_id.get(rid, {})
+						piece = {"id": "arrival-option-" + rid, "definitionId": rid, "kind": "ground",
+							"side": side, "name": str(record.get("vassalName", "")), "mode": "combat",
+							"combat": bool(record.get("isCombat", false)), "steps": 1, "reduced": false}
+					_tile(lib_grid, piece, bool(lib_row.get("selected", false)), _choose_arrival_record.bind(rid))
+				if lib_rows.is_empty():
+					_row("单位库没有匹配项", Style32.MUTED)
+			if bool(selected_demand.get("airBox", false)):
+				_add_action("空军盒", _arrival_place_box)
+			_add_action("取消选择", _clear_arrival_selection)
 	_rule()
-	_kv("已选", "—" if selected.is_empty() else str(selected.raw))
-	if not selected.is_empty() and bool(selected.get("airBox", false)):
-		_add_action("空军盒", _arrival_place_box)
-	_add_action("取消", _dismiss)
-	_add_action("选择落点", _arrival_map, true)
+	_row(str(view.get("hint", "")), Style32.MUTED)
+	_hud.note.text = "剩余 %d · 已放 %d · 待移除 %d" % [int(stats.get("remaining", 0)),
+		int(stats.get("placed", 0)), int(stats.get("removalsPending", 0))]
+	_add_action("完成到达 · 下一屏", _finish_arrival_screen, true)
 
 
 func _open_breakout_place() -> void:
@@ -3759,11 +4382,15 @@ func _arm_breakout(unit_id: String) -> void:
 
 
 func _arrival_map() -> void:
-	if _arrival_index < 0:
+	var model := _arrival_model()
+	var selected := int(model.get("selected", -1))
+	if selected < 0:
+		_notice = "先选择到达条目"
+		_render()
 		return
-	var data: Dictionary = _game.arrival_plan()
-	var demand: Dictionary = data.demands[_arrival_index]
-	if demand.candidates.is_empty() and not bool(demand.get("airBox", false)):
+	var demand := _arrival_runtime_demand(_game.arrival_plan(), selected)
+	var candidates: Array = demand.get("candidates", []) if demand.get("candidates", []) is Array else []
+	if demand.is_empty() or (candidates.is_empty() and not bool(demand.get("airBox", false))):
 		_notice = "没有合法落点（13.6）"
 		_render()
 		return

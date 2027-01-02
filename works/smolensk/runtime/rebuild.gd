@@ -368,7 +368,7 @@ static func _restored(candidate: Dictionary, steps_to_restore: int, is_aircraft:
 
 
 static func plan(game: RefCounted, side: String, key: String, repl_hex: String,
-		steps_to_restore := 0, rebuild_type := "", mode := "combat") -> Dictionary:
+		steps_to_restore := 0, rebuild_type := "", mode := "combat", quote_only := false) -> Dictionary:
 	var candidate := _find_candidate(game, side, key)
 	if candidate.is_empty():
 		return Result.failure("13.5", "重建候选不存在")
@@ -414,6 +414,13 @@ static func plan(game: RefCounted, side: String, key: String, repl_hex: String,
 			return Result.failure("13.5", "重建表该行没有可支付的常规费用")
 	if not _can_afford(holdings, cost):
 		return Result.failure("13.5", "补员不足：需 %s" % _cost_text(cost))
+	if quote_only:
+		if mode not in ["combat", "move"]:
+			return Result.failure("13.5b", "重建后的模式只能选战斗面或移动面（13.5b）")
+		return Result.success({"side": side, "key": key, "candidate": candidate, "unitType": rebuild_type,
+			"cost": cost, "costText": _cost_text(cost), "hex": repl_hex, "stepsAfter": steps_after,
+			"aircraft": aircraft, "mode": mode, "stepsRebuilt": steps_rebuilt,
+			"rule": "13.5f" if aircraft else "13.5", "quote": true})
 	if aircraft:
 		if repl_hex != AirBasing.BOX:
 			var landing := AirBasing.check(game, side, repl_hex, 1)
