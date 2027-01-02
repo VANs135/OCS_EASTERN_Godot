@@ -467,6 +467,8 @@ static func advance_after_combat(context: Dictionary, ids: Array) -> Dictionary:
 		if not advance.has(id):
 			return Result.failure(_code(context, "combat-advance"), "所选单位无推进资格")
 		normalized.append(id)
+	if normalized.is_empty() and bool(pending.get("advanceRequired", false)):
+		return Result.failure(_code(context, "combat-advance"), "当前战斗结果必须推进")
 	var work: Dictionary = state.duplicate(true)
 	var touched := {}
 	for id: String in normalized:
@@ -563,7 +565,8 @@ static func _finish_work(context: Dictionary, work: Dictionary, battle: Dictiona
 				advance_ids.append(str(unit.get("id", "")))
 	work["pending"] = {}
 	if not advance_ids.is_empty():
-		work["pending"] = {"advance": advance_ids, "hex": battle_hex}
+		work["pending"] = {"advance": advance_ids, "hex": battle_hex,
+			"advanceRequired": Retreat.advance_required(overrun_battle)}
 	logs.append("应用战果 %s" % str(battle.get("code", "")))
 	return Result.success({})
 

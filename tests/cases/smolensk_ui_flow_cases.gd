@@ -12,6 +12,7 @@ const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const AirBasing := preload("res://works/smolensk/runtime/air_basing.gd")
 const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const Table := preload("res://works/smolensk/view/table.gd")
+const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 
 
 static func run(ctx: Dictionary) -> void:
@@ -25,6 +26,7 @@ static func run(ctx: Dictionary) -> void:
 	_fixed_setup(expect, compare)
 	_combat_fixed(expect, compare)
 	_overrun_fixed(expect, compare)
+	_advance_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -556,6 +558,114 @@ static func _overrun_fixed(expect: Callable, compare: Callable) -> void:
 	expect.call(settled.ok and _window_of(game.state.pending) in ["advance", "closed"],
 		"突袭入口 · 提交后可进入推进或结束")
 
+
+static func _advance_flow(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "00-vitebsk")
+	expect.call(loaded.ok, "战后推进 · 开局面可用")
+	if not loaded.ok:
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.COMBAT
+	game.state.phasing = "axis"
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.units["land-39"].hex = "14.27"
+	game.state.units["land-40"].hex = "15.27"
+	game.state.pending = {"advance": ["land-39", "land-40"], "hex": "19.29",
+		"advanceRequired": true}
+	game.clear_caches()
+	var session: RefCounted = MatchSession.from_match(game)
+	var revision: int = session.revision()
+	var before_state: Dictionary = session.state()
+	var before_rng: Dictionary = before_state.rng.duplicate(true)
+	# 强制推进时运行时拒绝空名单。
+	var forced_decline: Dictionary = session.dispatch({"kind": "command", "revision": revision,
+		"action": {"type": "combat-advance", "units": []}})
+	expect.call(not forced_decline.ok
+		and str(forced_decline.get("errorCode", "")) == "smolensk:combat-advance",
+		"战后推进 · 强制时运行时拒绝不推进")
+	expect.call(session.revision() == revision and session.state().pending.has("advance"),
+		"战后推进 · 拒绝不改变修订与待办")
+	var table := Table.new()
+	table._game = game
+	table._session = session
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	# 点防御格全选，预选不改变位置/修订/骰序。
+	table._pick_hex("19.29")
+	compare.call(table._advance_ids, ["land-39", "land-40"], "战后推进 · 点防御格全选可推进者")
+	expect.call(session.revision() == revision, "战后推进 · 预选不推进修订")
+	expect.call(session.state().units["land-39"].hex == "14.27"
+		and session.state().units["land-40"].hex == "15.27", "战后推进 · 预选不改变位置")
+	compare.call(session.state().rng, before_rng, "战后推进 · 预选不改变骰序")
+	compare.call(session.state().pending, before_state.pending, "战后推进 · 预选不改变待办")
+	# 面板取消一枚后再点格恢复全选。
+	table._mark_advance("land-39")
+	compare.call(table._advance_ids, ["land-40"], "战后推进 · 面板逐枚取消")
+	table._pick_hex("19.29")
+	compare.call(table._advance_ids, ["land-39", "land-40"], "战后推进 · 再点防御格恢复全选")
+	# 点图逐枚增减；不可推进单位不入预选。
+	table._pick_hex("14.27")
+	compare.call(table._advance_ids, ["land-40"], "战后推进 · 点图逐枚取消该格可推进者")
+	game.state.units["land-41"].hex = "16.27"
+	table._pick_hex("16.27")
+	compare.call(table._advance_ids, ["land-40"], "战后推进 · 不可推进单位不入预选")
+	expect.call(str(table._notice).contains("不可战后推进"), "战后推进 · 不可推进给出拒绝原因")
+	compare.call(session.revision(), revision, "战后推进 · 点图选择不消耗修订")
+	# 强制时不可放弃。
+	table._decline_advance()
+	expect.call(session.state().pending.has("advance") and session.revision() == revision,
+		"战后推进 · 强制时面板不推进被运行时拒绝")
+	# 确认只推进选中者一次。
+	var confirm: Dictionary = AdvanceUI.confirm_command(table._advance_state)
+	expect.call(bool(confirm.ok) and confirm.command.units == ["land-40"],
+		"战后推进 · 确认命令只带选中者")
+	table._confirm_advance()
+	var after: Dictionary = session.state()
+	expect.call(not after.pending.has("advance") and after.units["land-40"].hex == "19.29"
+		and after.units["land-39"].hex == "14.27", "战后推进 · 只推进选中者一次")
+	compare.call(session.revision(), revision + 1, "战后推进 · 确认只产生一次修订")
+	expect.call(table._advance_ids.is_empty() and table._unit_id == "" and table._action == "",
+		"战后推进 · 结束后清理预选与旧战斗选择")
+	var rev_after: int = session.revision()
+	table._pick_hex("19.29")
+	expect.call(session.revision() == rev_after and not session.state().pending.has("advance"),
+		"战后推进 · 结束后点图不重开旧战斗")
+	table.free()
+	# 可选推进：不推进允许并清掉待办，不移动任何单位。
+	var loaded2 := Match.start(1977, "00-vitebsk")
+	var game2: RefCounted = loaded2.value
+	game2.state.setupFinished = true
+	game2.state.setupSide = ""
+	game2.state.phase = Phase.COMBAT
+	game2.state.phasing = "axis"
+	game2.state.outcome = ""
+	game2.state.spent = {}
+	game2.state["stopped"] = {}
+	game2.state.units["land-39"].hex = "14.27"
+	game2.state.pending = {"advance": ["land-39"], "hex": "19.29", "advanceRequired": false}
+	game2.clear_caches()
+	var session2: RefCounted = MatchSession.from_match(game2)
+	var rev2: int = session2.revision()
+	var table2 := Table.new()
+	table2._game = game2
+	table2._session = session2
+	table2._hud = Table.Hud.new()
+	table2.add_child(table2._hud)
+	table2._briefing = false
+	table2._pick_hex("19.29")
+	compare.call(table2._advance_ids, ["land-39"], "战后推进 · 可选局面预选")
+	table2._decline_advance()
+	expect.call(not session2.state().pending.has("advance")
+		and session2.state().units["land-39"].hex == "14.27", "战后推进 · 可选时可不推进结束")
+	compare.call(session2.revision(), rev2 + 1, "战后推进 · 不推进只记一次命令")
+	expect.call(table2._advance_ids.is_empty(), "战后推进 · 不推进后清理预选")
+	table2.free()
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -575,6 +685,11 @@ static func _source_guards(expect: Callable) -> void:
 		"接入守卫 · 固定初设在初设窗与运行时均不可误动")
 	expect.call(table.contains("MatchHost.new") and table.contains("set_task_window"),
 		"接入守卫 · 斯摩棱斯克接入公共宿主契约")
+	expect.call(table.contains("AdvanceUI.click_hex") and table.contains("AdvanceUI.confirm_command")
+		and table.contains("AdvanceUI.decline_command") and table.contains("AdvanceUI.ring_ids"),
+		"接入守卫 · 战后推进走共享预选/确认模型")
+	expect.call(not table.contains("hex == pending.hex and not _advance_ids.is_empty()"),
+		"接入守卫 · 点防御格不再直接提交推进")
 	expect.call(table.contains("set_advance_visible(not _briefing and not setup_open"),
 		"接入守卫 · 初设隐藏顶栏推进、正常对局恢复")
 	expect.call(shell.contains("func set_drawer_collapsed") and shell.contains("func reset_drawer_position"),

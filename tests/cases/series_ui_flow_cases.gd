@@ -7,6 +7,7 @@ const Host := preload("res://scripts/view/series_ui/series_match_host.gd")
 const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
+const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
@@ -23,6 +24,7 @@ static func run(ctx: Dictionary) -> void:
 	_move_flow(expect, compare)
 	_setup_flow(expect, compare)
 	_combat_flow(expect, compare)
+	_advance_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -379,6 +381,72 @@ static func _combat_flow(expect: Callable, compare: Callable) -> void:
 	expect.call(bool(CombatUI.first_decision(overrun, {"attacker": 2, "defender": 2}).autoSettle),
 		"战斗交互 · 突袭无决策项同样自动结算")
 
+
+
+static func _advance_flow(expect: Callable, compare: Callable) -> void:
+	var pending := {"advance": ["A", "B", "C"], "hex": "05.27"}
+	var state: Dictionary = AdvanceUI.create(pending)
+	compare.call(AdvanceUI.eligible_ids(state), ["A", "B", "C"], "推进选择 · 可推进名单")
+	compare.call(AdvanceUI.selected_ids(state), [], "推进选择 · 初始不预选")
+	var initial: Dictionary = AdvanceUI.summary(state)
+	expect.call(not bool(initial.canConfirm) and bool(initial.canDecline), "推进选择 · 空选择不可确认可放弃")
+	var all: Dictionary = AdvanceUI.click_hex(state, "05.27", [], false)
+	expect.call(all.action == "select-all" and AdvanceUI.selected_ids(state) == ["A", "B", "C"]
+		and bool(all.highlight), "推进选择 · 点防御格全选可推进者")
+	var off: Dictionary = AdvanceUI.toggle_unit(state, "B")
+	expect.call(off.action == "deselect" and AdvanceUI.selected_ids(state) == ["A", "C"],
+		"推进选择 · 取消其中一枚")
+	AdvanceUI.click_hex(state, "05.27", [], false)
+	compare.call(AdvanceUI.selected_ids(state), ["A", "B", "C"], "推进选择 · 再点防御格恢复全选")
+	var bad_unit: Dictionary = AdvanceUI.toggle_unit(state, "X")
+	expect.call(not bool(bad_unit.handled) and bad_unit.reason == "not-eligible"
+		and AdvanceUI.selected_ids(state) == ["A", "B", "C"], "推进选择 · 不可推进单位不入预选")
+	var blocked: Dictionary = AdvanceUI.click_hex(state, "05.27", [], true)
+	expect.call(blocked.action == "blocked" and not bool(blocked.highlight)
+		and AdvanceUI.selected_ids(state) == ["A", "B", "C"], "推进选择 · 守方尚在时不高亮不改选择")
+	var hex_toggle: Dictionary = AdvanceUI.click_hex(state, "05.28",
+		[{"id": "A"}, {"id": "B"}, {"id": "X"}], false)
+	expect.call(hex_toggle.action == "toggle-hex" and hex_toggle.unitIds == ["A", "B"]
+		and AdvanceUI.selected_ids(state) == ["C"], "推进选择 · 点图逐枚增减并忽略不可推进者")
+	AdvanceUI.click_hex(state, "05.28", [{"id": "A"}, {"id": "B"}], false)
+	compare.call(AdvanceUI.selected_ids(state), ["C", "A", "B"], "推进选择 · 再点攻击格恢复")
+	var empty_click: Dictionary = AdvanceUI.click_hex(state, "09.09", [], false)
+	expect.call(not bool(empty_click.handled) and AdvanceUI.selected_ids(state) == ["C", "A", "B"],
+		"推进选择 · 空点不抢普通选格")
+	AdvanceUI.toggle_unit(state, "B")
+	AdvanceUI.toggle_unit(state, "C")
+	compare.call(AdvanceUI.selected_ids(state), ["A"], "推进选择 · 逐枚切换至单枚")
+	var rings: Array = AdvanceUI.ring_ids(state)
+	compare.call(rings, ["A"], "推进选择 · 选中环与选择一致")
+	compare.call(AdvanceUI.ring_ids(state, true), [], "推进选择 · 守方尚在时无选中环")
+	var confirm: Dictionary = AdvanceUI.confirm_command(state)
+	expect.call(bool(confirm.ok) and confirm.command == {"type": "combat-advance", "units": ["A"]},
+		"推进选择 · 确认只提交选中者")
+	AdvanceUI.toggle_unit(state, "A")
+	var refused: Dictionary = AdvanceUI.confirm_command(state)
+	expect.call(not bool(refused.ok) and refused.errorCode == "advance-empty",
+		"推进选择 · 空选择确认被拒")
+	var decline: Dictionary = AdvanceUI.decline_command(state)
+	expect.call(bool(decline.ok) and decline.command == {"type": "combat-advance", "units": []},
+		"推进选择 · 允许放弃时可不推进结束")
+	var forced: Dictionary = AdvanceUI.create(pending, true)
+	AdvanceUI.select_all(forced)
+	var forced_decline: Dictionary = AdvanceUI.decline_command(forced)
+	expect.call(not bool(forced_decline.ok) and forced_decline.errorCode == "advance-required"
+		and not bool(AdvanceUI.summary(forced).canDecline), "推进选择 · 强制时不可放弃")
+	var rows: Array = AdvanceUI.panel_rows(state, {"A": {"name": "甲"}, "B": {"name": "乙"},
+		"C": {"name": "丙"}})
+	expect.call(rows.size() == 3 and rows[0].label == "甲" and rows[0].selected == false,
+		"推进选择 · 面板逐枚行与勾选态一致")
+	AdvanceUI.close(state)
+	expect.call(AdvanceUI.is_closed(state) and AdvanceUI.ring_ids(state).is_empty()
+		and AdvanceUI.click_hex(state, "05.27", [], false).action == "closed"
+		and not bool(AdvanceUI.confirm_command(state).ok
+		or AdvanceUI.decline_command(state).ok), "推进选择 · 结束后点图不重开旧战斗")
+	compare.call(AdvanceUI.pending_key({"advance": ["B", "A"], "hex": "05.27"}),
+		AdvanceUI.pending_key({"advance": ["A", "B"], "hex": "05.27"}), "推进选择 · 同一局面键稳定")
+	expect.call(AdvanceUI.pending_key({"advance": ["A"], "hex": "05.27"}, true)
+		!= AdvanceUI.pending_key({"advance": ["A"], "hex": "05.27"}, false), "推进选择 · 强制标志进入局面键")
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:
 	var shell := Shell.new()

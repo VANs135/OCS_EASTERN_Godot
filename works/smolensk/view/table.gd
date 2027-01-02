@@ -10,6 +10,7 @@ const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const SetupUI := preload("res://scripts/view/series_ui/series_setup_ui.gd")
 const MoveUI := preload("res://scripts/view/series_ui/series_move_ui.gd")
 const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
+const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -77,6 +78,8 @@ var _dump_blow_hex := ""
 var _consolidate_keep := ""
 var _result_step := 0
 var _advance_ids: Array = []
+var _advance_state: Dictionary = {}
+var _advance_closed_key := ""
 var _briefing := true
 var _font: SystemFont
 var _setup_tab := "units"
@@ -578,8 +581,9 @@ func _pick_hex(hex: String) -> void:
 			_render()
 		return
 	var pending: Dictionary = _game.state.pending
-	if pending.has("advance") and hex == pending.hex and not _advance_ids.is_empty():
-		_submit({"type": "combat-advance", "units": _advance_ids}, "")
+	if pending.has("advance"):
+		_advance_map_click(hex, pending)
+		return
 	if not pending.is_empty():
 		return
 	if _action == "frontal-reserve" and _frontal_hex != "":
@@ -1493,7 +1497,13 @@ func _render() -> void:
 	_map.focused_unit = _setup_unit if setup_open else _unit_id
 	_map.visible_side = _game.actor() if setup_open and not _briefing else ""
 	_map.box_enabled = _can_select_counters()
-	_map.selected_ids = _setup_ids() if setup_open else _march_ids()
+	if pending.has("advance"):
+		var advance_model := _advance_model(pending)
+		_map.selected_ids = AdvanceUI.ring_ids(advance_model, _advance_defenders_present(pending))
+	elif setup_open:
+		_map.selected_ids = _setup_ids()
+	else:
+		_map.selected_ids = _march_ids()
 	_map.formation = _highlight_formation
 	_hover_plan = {}
 	_map.preview_text = ""
@@ -4761,6 +4771,8 @@ func _reset_combat_payment() -> void:
 
 func _clear_combat_state() -> void:
 	_last_auto_combat = ""
+	_advance_state = {}
+	_advance_closed_key = ""
 	_combat_step = 0
 	_combat_overrun = false
 	_combat_terrain = ""
@@ -4943,26 +4955,143 @@ func _choose_retreat(index: int) -> void:
 	_render()
 
 
+func _advance_defenders_present(pending: Dictionary) -> bool:
+	var hex := str(pending.get("hex", ""))
+	for unit: Dictionary in _game.units_at(hex):
+		if unit.side != _game.actor() and unit.get("combat", false):
+			return true
+	return false
+
+
+func _advance_model(pending: Dictionary) -> Dictionary:
+	var forced := bool(pending.get("advanceRequired", false)) or bool(pending.get("overrun", false))
+	var key := AdvanceUI.pending_key(pending, forced)
+	if _advance_state.is_empty() or str(_advance_state.get("key", "")) != key:
+		_advance_state = AdvanceUI.create(pending, forced)
+		_advance_ids = []
+	if _advance_closed_key == key and not AdvanceUI.is_closed(_advance_state):
+		AdvanceUI.close(_advance_state)
+	_advance_ids = AdvanceUI.selected_ids(_advance_state)
+	return _advance_state
+
+
+func _advance_sync() -> void:
+	if not _advance_state.is_empty():
+		_advance_ids = AdvanceUI.selected_ids(_advance_state)
+
+
+func _advance_map_click(hex: String, pending: Dictionary) -> void:
+	var model := _advance_model(pending)
+	var result: Dictionary = AdvanceUI.click_hex(model, hex, _game.units_at(hex),
+		_advance_defenders_present(pending))
+	_advance_sync()
+	if not bool(result.get("handled", false)):
+		return
+	if str(result.get("action", "")) in ["select-all", "toggle-hex"]:
+		_notice = ""
+	elif str(result.get("reason", "")) == "not-eligible":
+		_notice = str(result.get("message", "该单位不可战后推进"))
+	elif str(result.get("reason", "")) == "defenders-present":
+		_notice = ""
+	_render()
+
+
 func _advance_drawer(pending: Dictionary) -> void:
+	var model := _advance_model(pending)
+	var info: Dictionary = AdvanceUI.summary(model)
 	_heading("战斗结算", "%s · 9/9" % CombatSteps.nine_rule("advance"))
 	_hud.set_steps(ActionUI.combat_steps(), 8)
 	_kv("推进", pending.hex)
+	if bool(info.forced):
+		_row("成功突袭必须推进", Style32.ALERT)
 	var grid := _grid()
-	for id: String in pending.advance:
-		_tile(grid, _game.state.units[id], _advance_ids.has(id), _mark_advance.bind(id))
-	_map.selected = pending.hex
-	_hud.note.text = "已选 %s 枚  ·  点防御格推进" % _advance_ids.size()
-	_add_action("不推进", func(): _submit({"type": "combat-advance", "units": []}, ""))
-	var confirm := _add_action("确认推进", func(): _submit({"type": "combat-advance", "units": _advance_ids}, ""), true)
-	confirm.disabled = _advance_ids.is_empty()
+	for row: Dictionary in AdvanceUI.panel_rows(model, _game.state.units):
+		var id := str(row.id)
+		if _game.state.units.has(id):
+			_tile(grid, _game.state.units[id], bool(row.selected), _mark_advance.bind(id))
+	if not _advance_defenders_present(pending):
+		_map.selected = pending.hex
+	else:
+		_map.selected = ""
+	_hud.note.text = "已选 %d / 可推进 %d 枚  ·  %s" % [int(info.selectedCount),
+		int(info.eligibleCount), str(info.hint)]
+	var decline := _add_action("不推进", _decline_advance)
+	decline.disabled = not bool(info.canDecline)
+	var confirm := _add_action("确认推进", _confirm_advance, true)
+	confirm.disabled = not bool(info.canConfirm)
 
 
 func _mark_advance(id: String) -> void:
-	if _advance_ids.has(id):
-		_advance_ids.erase(id)
-	else:
-		_advance_ids.append(id)
+	var pending: Dictionary = _game.state.pending
+	if not pending.has("advance"):
+		return
+	var model := _advance_model(pending)
+	var result: Dictionary = AdvanceUI.toggle_unit(model, id)
+	_advance_sync()
+	_notice = str(result.get("message", "")) if not bool(result.get("handled", false)) else ""
 	_render()
+
+
+func _confirm_advance() -> void:
+	var pending: Dictionary = _game.state.pending
+	if not pending.has("advance"):
+		return
+	var model := _advance_model(pending)
+	var plan: Dictionary = AdvanceUI.confirm_command(model)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "无法确认推进"))
+		_render()
+		return
+	var key := str(model.get("key", ""))
+	if AdvanceUI.is_closed(model):
+		return
+	var result := _dispatch(plan.command)
+	if not result.ok:
+		_notice = str(result.get("errorMessage", "推进失败"))
+		_render()
+		return
+	AdvanceUI.close(model)
+	_advance_closed_key = key
+	_advance_state = {}
+	_advance_ids = []
+	_unit_id = ""
+	_inspect_id = ""
+	_action = ""
+	_target = ""
+	_attackers = []
+	_march.clear()
+	_apply(result, "")
+
+
+func _decline_advance() -> void:
+	var pending: Dictionary = _game.state.pending
+	if not pending.has("advance"):
+		return
+	var model := _advance_model(pending)
+	var plan: Dictionary = AdvanceUI.decline_command(model)
+	if not bool(plan.get("ok", false)):
+		_notice = str(plan.get("message", "当前不能放弃推进"))
+		_render()
+		return
+	var key := str(model.get("key", ""))
+	if AdvanceUI.is_closed(model):
+		return
+	var result := _dispatch(plan.command)
+	if not result.ok:
+		_notice = str(result.get("errorMessage", "放弃推进失败"))
+		_render()
+		return
+	AdvanceUI.close(model)
+	_advance_closed_key = key
+	_advance_state = {}
+	_advance_ids = []
+	_unit_id = ""
+	_inspect_id = ""
+	_action = ""
+	_target = ""
+	_attackers = []
+	_march.clear()
+	_apply(result, "")
 
 
 func _heading(value: String, rule: String = "") -> void:
