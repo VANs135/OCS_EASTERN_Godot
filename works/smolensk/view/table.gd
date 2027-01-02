@@ -122,15 +122,8 @@ var _air_return_state: Dictionary = {}
 var _air_return_sig := ""
 var _air_interceptor_choice := ""
 var _air_defender_choice := ""
-var _barrage_units: Array = []
-var _barrage_target := ""
-var _barrage_preview: Dictionary = {}
-var _barrage_source := ""
-var _barrage_kind := "combat-units"
-var _barrage_re: Dictionary = {}
-var _barrage_shells := 0
-var _barrage_alloc: Dictionary = {}
-var _barrage_alloc_key := ""
+var _barrage_state: Dictionary = {}
+var _barrage_loss_state: Dictionary = {}
 var _arrival_index := -1
 var _arrival_record := ""
 var _arrival_pick := false
@@ -554,12 +547,8 @@ func _command(action: String) -> void:
 				_inspect_id = ""
 				_frontal_hex = ""
 				_frontal_choice = ""
-				_barrage_units = []
-				_barrage_target = ""
-				_barrage_preview = {}
-				_barrage_kind = "combat-units"
-				_barrage_re = {}
-				_barrage_shells = 0
+				_barrage_state = {}
+				_barrage_loss_state = {}
 				_air_planes = []
 				_air_target = ""
 				_notice = "已撤回上一步"
@@ -699,20 +688,22 @@ func _pick_hex(hex: String) -> void:
 		_place_rebuild(hex)
 		return
 	if _action == "barrage":
-		if _barrage_units.is_empty():
+		if _barrage_state.is_empty():
 			return
-		var preview: Dictionary = _game.artillery_barrage_preview(_barrage_units, hex, _barrage_options())
-		if preview.ok:
-			_barrage_target = hex
-			_barrage_preview = preview.value
-			var sources: Array = _barrage_preview.get("sources", [])
-			_barrage_source = str(sources[0].get("id", "")) if sources.size() == 1 else ""
-			_barrage_shells = 0
-			_notice = ""
+		if not BarrageUI.is_declared(_barrage_state):
+			if BarrageUI.selected_ids(_barrage_state).is_empty():
+				_notice = "请先选择参炸单位"
+				_render()
+				return
+			var projection: Dictionary = _game.barrage_projection(
+				BarrageUI.selected_ids(_barrage_state), hex, _barrage_preview_options())
+			var declared: Dictionary = BarrageUI.declare_target(_barrage_state, hex, projection)
+			_notice = "" if bool(declared.get("ok", false)) else str(declared.get("message", ""))
 			_render()
-		else:
-			_notice = preview.errorMessage
-			_render()
+			return
+		var clicked: Dictionary = BarrageUI.click_hex(_barrage_state, hex)
+		_notice = str(clicked.get("notice", ""))
+		_render()
 		return
 	var pending: Dictionary = _game.state.pending
 	if pending.has("advance"):
@@ -1331,7 +1322,10 @@ func _context_requested(hex: String, tray_id := "", anchor: Variant = null) -> v
 			if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] and not _game.state.spent.has(own.id) and _game.move_plan(own.id).ok:
 				items.append({"label": "%s · 移动" % short, "action": _select_from_context.bind(own.id, hex)})
 			var own_stats: Dictionary = _game.unit_stats(own) if own.get("combat", false) else {}
-			if float(own_stats.get("barrage", 0)) >= 1.0 and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION] and not _game.state.spent.has(own.id):
+			if float(own_stats.get("barrage", 0)) >= 1.0 and float(own_stats.get("range", 0)) >= 1.0 \
+					and str(own.get("kind", "")) != "aircraft" \
+					and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.COMBAT, Phase.EXPLOITATION] \
+					and not _game.state.spent.has(own.id):
 				items.append({"label": "%s · 炮击" % short, "action": _start_barrage.bind(own.id)})
 			if _game.state.phase == Phase.MOVEMENT and not _game.state.spent.has(own.id) and own.get("combat", false):
 				items.append({"label": "%s · 翻面" % short, "action": _play_command.bind({"type": "flip", "unitId": own.id})})
@@ -1747,13 +1741,10 @@ func _dismiss() -> void:
 	_refit_ids = []
 	_refit_source = ""
 	_refit_state = {}
-	_barrage_units = []
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_kind = "combat-units"
-	_barrage_re = {}
-	_barrage_shells = 0
+	if not _barrage_state.is_empty():
+		BarrageUI.cancel(_barrage_state)
+		_barrage_state = {}
+	_barrage_loss_state = {}
 	_reset_air_ui()
 	_special_return = ""
 	_frontal_hex = ""
@@ -1877,6 +1868,12 @@ func _render() -> void:
 		_rebuild_key = ""
 		_rebuild_ui = {}
 	var pending: Dictionary = _game.state.pending
+	if _action != "barrage" and not _barrage_state.is_empty():
+		_barrage_state = {}
+	if str(pending.get("kind", "")) == "barrage-losses":
+		pass
+	elif not _barrage_loss_state.is_empty():
+		_barrage_loss_state = {}
 	if str(pending.get("kind", "")) != "retreat" and not _retreat_state.is_empty():
 		_retreat_state = {}
 		_retreat_plan_signature = ""
@@ -1984,9 +1981,22 @@ func _render() -> void:
 		if supply_focus != "":
 			_map.selected = supply_focus
 	_map.sources = _game.board.active_source_hexes(_game.state, _game.actor()) if _game.state.phase == Phase.SUPPLY else []
-	if _action == "barrage" and _barrage_preview.is_empty() and not _barrage_units.is_empty():
-		for candidate: String in _barrage_target_hexes():
-			_map.reach[candidate] = true
+	if _action == "barrage" and not _barrage_state.is_empty():
+		if BarrageUI.is_declared(_barrage_state):
+			var barrage_marks: Dictionary = BarrageUI.map_marks(_barrage_state)
+			for raw_hex: Variant in barrage_marks:
+				_map.reach[str(raw_hex)] = true
+				_map.payment_hexes[str(raw_hex)] = bool(barrage_marks[raw_hex])
+			var barrage_source := BarrageUI.selected_source(_barrage_state)
+			for raw_row: Variant in BarrageUI.sources(_barrage_state):
+				if raw_row is Dictionary and str((raw_row as Dictionary).get("id", "")) == barrage_source:
+					var source_hex := str((raw_row as Dictionary).get("hex", ""))
+					if source_hex != "":
+						_map.selected = source_hex
+					break
+		else:
+			for candidate: String in _barrage_target_hexes():
+				_map.reach[candidate] = true
 	if _action == "air":
 		var render_flow: Dictionary = _game.air_mission_flow()
 		if not render_flow.is_empty():
@@ -3020,31 +3030,41 @@ func _refit_air_box() -> void:
 
 
 func _start_barrage(id: String) -> void:
-	_barrage_units = [id]
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_kind = "combat-units"
-	_barrage_re = {}
-	_barrage_shells = 0
+	_close_context()
+	var candidates: Array = _game.artillery_candidates()
+	var found := false
+	for unit: Dictionary in candidates:
+		if str(unit.get("id", "")) == id:
+			found = true
+			break
+	if not found:
+		_barrage_state = {}
+		_notice = "该单位当前不能执行炮击"
+		_render()
+		return
+	_barrage_state = BarrageUI.create({
+		"batteries": candidates,
+		"selected": [id],
+		"targetKinds": _game.barrage_target_kinds(),
+		"targetKind": "combat-units",
+		"options": {"deferLosses": true},
+	})
+	_barrage_loss_state = {}
 	_air_target = ""
 	_show("barrage")
 
 
-## 通规 §10.0d：开火前宣布目标类别；batteries 逐炮给实射 RE，shells 为补给缓存枚数（专规 1.7/21.10）。
-func _barrage_options(defer := false) -> Dictionary:
-	var options := {"targetKind": _barrage_kind}
+## 预览选项（规则链只读）：目标类别与逐炮改选的发射 RE；弹药缓存只随开火命令给出。
+func _barrage_preview_options() -> Dictionary:
+	var options: Dictionary = {"targetKind": BarrageUI.target_kind_of(_barrage_state)}
 	var batteries: Array = []
-	for raw_id: Variant in _barrage_units:
+	var overrides: Dictionary = _barrage_state.get("re", {})
+	for raw_id: Variant in BarrageUI.selected_ids(_barrage_state):
 		var id := str(raw_id)
-		if _barrage_re.has(id):
-			batteries.append({"id": id, "firingRe": int(_barrage_re[id])})
+		if overrides.has(id):
+			batteries.append({"id": id, "firingRe": int(overrides[id])})
 	if not batteries.is_empty():
 		options["batteries"] = batteries
-	if _barrage_shells > 0:
-		options["shells"] = _barrage_shells
-	if defer and _barrage_kind == "combat-units":
-		options["deferLosses"] = true
 	return options
 
 
@@ -3052,7 +3072,11 @@ func _barrage_target_hexes() -> Array:
 	var seen := {}
 	var rows: Array = []
 	var candidates: Array = []
-	match _barrage_kind:
+	var selected: Array = BarrageUI.selected_ids(_barrage_state)
+	if selected.is_empty():
+		return rows
+	var options := _barrage_preview_options()
+	match BarrageUI.target_kind_of(_barrage_state):
 		"airbase":
 			for base: Dictionary in _game.state.get("airBases", []):
 				if str(base.get("side", "")) != _game.actor() and int(base.get("level", 0)) > 0:
@@ -3072,15 +3096,21 @@ func _barrage_target_hexes() -> Array:
 			for unit: Dictionary in _game.state.units.values():
 				if unit.get("side") == _game.actor() or unit.get("combat", false) != true:
 					continue
+				if str(unit.get("kind", "")) == "aircraft":
+					continue
 				candidates.append(str(unit.get("hex", "")))
 	for raw: Variant in candidates:
 		var hex := str(raw)
 		if hex == "" or seen.has(hex):
 			continue
 		seen[hex] = true
-		if _game.artillery_barrage_preview(_barrage_units, hex, _barrage_options()).ok:
+		if _game.artillery_barrage_preview(selected, hex, options).ok:
 			rows.append(hex)
 	return rows
+
+
+func _number_text(value: float) -> String:
+	return str(int(roundi(value))) if is_equal_approx(value, roundf(value)) else str(snappedf(value, 0.01))
 
 
 func _has_rail_edge(hex: String) -> bool:
@@ -3111,286 +3141,170 @@ func _barrage_tile(parent: Control, piece: Dictionary, selected: bool, handler: 
 	_tile(parent, piece, selected, handler)
 
 
-func _barrage_kind_ids() -> Array:
-	var kinds: Array = ["combat-units"]
-	if not _game.state.airBases.is_empty():
-		kinds.append("airbase")
-	for hex: String in _game.board.cells:
-		if bool(_game.board.cells[hex].get("port", false)) \
-				or _game.state.get("portDamage", {}).has(hex):
-			kinds.append("port")
-			break
-	for hex: String in _game.board.cells:
-		var has_rail := false
-		for neighbor: String in _game.board.neighbors_of(hex):
-			if _game.board.edge_of(hex, neighbor).get("rail") == true:
-				has_rail = true
-				break
-		if has_rail:
-			kinds.append("trainbusting")
-			break
-	return kinds
-
-
 func _barrage_drawer() -> void:
-	var model := {"stage": "select", "title": "炮兵炮击", "rule": "10.0",
-		"batteries": _game.artillery_candidates(), "selected": _barrage_units,
-		"kind": _barrage_kind, "kinds": _barrage_kind_ids(), "selectedCount": _barrage_units.size()}
-	if not _barrage_preview.is_empty():
-		model = _barrage_pay_model()
-	_barrage_window().draw(model)
+	if _barrage_state.is_empty():
+		_row("当前无法炮击", Style32.ALERT)
+		_add_action("取消", _dismiss)
+		return
+	if BarrageUI.is_declared(_barrage_state):
+		_barrage_window().draw(BarrageUI.pay_model(_barrage_state))
+	else:
+		_barrage_window().draw(BarrageUI.select_model(_barrage_state))
 
 
 func _choose_barrage_kind(value: String) -> void:
-	_barrage_kind = value
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_shells = 0
+	if _barrage_state.is_empty():
+		return
+	var result: Dictionary = BarrageUI.set_target_kind(_barrage_state, value)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
-
-
-func _is_independent_artillery(unit: Dictionary) -> bool:
-	var stats: Dictionary = _game.unit_stats(unit)
-	return unit.get("independentRe", false) == true or stats.get("independentRe", false) == true
-
-
-func _barrage_max_re(unit: Dictionary) -> int:
-	var stats: Dictionary = _game.unit_stats(unit)
-	var printed := int(unit.get("printedRe", stats.get("printedRe", 1)))
-	return maxi(1, mini(printed, int(unit.get("steps", 1))))
-
-
-func _barrage_pay_model() -> Dictionary:
-	var kind := _barrage_kind
-	var batteries: Array = []
-	for id: String in _barrage_units:
-		if _game.state.units.has(id):
-			batteries.append(_game.state.units[id])
-	var columns: Array = _game.barrage_table("barrage-vs-facility" if _barrage_preview.get("facility", false) == true else "barrage").get("columns", [])
-	var facility: bool = _barrage_preview.get("facility", false) == true
-	var shifts: Array = []
-	if not facility:
-		var raw_shifts: Dictionary = _barrage_preview.get("shifts", {})
-		for key: String in ["density", "terrain", "hedgehog", "spotter", "strategicTarget", "shortRange"]:
-			var amount := float(raw_shifts.get(key, 0))
-			if not is_zero_approx(amount):
-				shifts.append({"label": _shift_label(key), "value": "%+d" % int(roundi(amount))})
-	var re_choices: Array = []
-	for unit: Dictionary in batteries:
-		if not _is_independent_artillery(unit):
-			continue
-		var id := str(unit.id)
-		var max_re := _barrage_max_re(unit)
-		var entries: Array = []
-		for re_value: int in range(1, max_re + 1):
-			entries.append({"id": str(re_value), "label": str(re_value)})
-		var chosen := int(_barrage_re.get(id, max_re))
-		re_choices.append({"unitId": id, "entries": entries, "chosen": str(chosen)})
-	var cost := int(_barrage_preview.get("cost", 0))
-	var held := int(_game.state.get("supplyCaches", {}).get(_game.actor(), 0))
-	var shell_choices := {"visible": false, "entries": [], "chosen": str(_barrage_shells)}
-	if cost > 0 and held > 0:
-		var max_shells := mini(held, (cost + 1) / 2)
-		var shell_entries: Array = []
-		for count: int in range(0, max_shells + 1):
-			shell_entries.append({"id": str(count), "label": "缓存×%d" % count})
-		shell_choices = {"visible": true, "entries": shell_entries, "chosen": str(_barrage_shells)}
-	var sources: Array = []
-	for entry: Dictionary in _barrage_preview.get("sources", []):
-		sources.append({"id": str(entry.get("id", "")),
-			"label": "%s · %dT" % [str(entry.get("hex", "")), int(entry.get("tokens", 0))]})
-	var base: Dictionary = _barrage_preview.get("airbase", {})
-	var remaining := _barrage_remaining_cost()
-	var base_text := ""
-	if not base.is_empty():
-		base_text = "%s 级" % str(base.get("level", 1))
-	var port_text := ""
-	if kind == "port":
-		port_text = str(int(_game.state.get("portDamage", {}).get(_barrage_target, 0)))
-	return {"stage": "pay", "title": "炮兵炮击", "rule": "10.0", "batteries": batteries,
-		"target": _barrage_target, "kind": kind, "kindLabel": BarrageUI.kind_label(kind),
-		"strength": _number_text(float(_barrage_preview.get("strength", 0))), "columns": columns,
-		"initialColumn": int(_barrage_preview.get("initialColumn", 0)),
-		"column": int(_barrage_preview.get("column", 0)), "cost": "%dT" % cost,
-		"facility": facility, "baseText": base_text, "portDamageText": port_text,
-		"spotter": _barrage_preview.get("hasSpotter", false) == true, "shifts": shifts,
-		"reChoices": re_choices, "shellChoices": shell_choices, "remaining": remaining,
-		"sources": sources, "sourceChosen": _barrage_source,
-		"canFire": not (remaining > 0 and _barrage_source == "")}
-
-
-func _barrage_remaining_cost() -> int:
-	var cost := int(_barrage_preview.get("cost", 0))
-	return maxi(0, cost - _barrage_shells * 2)
 
 
 func _choose_barrage_re(value: String, unit_id: String) -> void:
-	_barrage_re[unit_id] = int(value)
-	_rerun_barrage_preview()
+	if _barrage_state.is_empty():
+		return
+	var result: Dictionary = BarrageUI.set_re(_barrage_state, unit_id, value)
+	if not bool(result.get("ok", false)):
+		_notice = str(result.get("message", ""))
+		_render()
+		return
+	_barrage_refresh_projection()
+
+
+func _barrage_refresh_projection() -> void:
+	if _barrage_state.is_empty() or not BarrageUI.is_declared(_barrage_state):
+		return
+	var projection: Dictionary = _game.barrage_projection(
+		BarrageUI.selected_ids(_barrage_state), BarrageUI.target_of(_barrage_state),
+		_barrage_preview_options())
+	var refreshed: Dictionary = BarrageUI.refresh_projection(_barrage_state, projection)
+	_notice = "" if bool(refreshed.get("ok", false)) else str(refreshed.get("message", ""))
+	_render()
 
 
 func _choose_barrage_shells(value: String) -> void:
-	_barrage_shells = int(value)
-	_render()
-
-
-func _rerun_barrage_preview() -> void:
-	if _barrage_target == "":
-		_render()
+	if _barrage_state.is_empty():
 		return
-	var preview: Dictionary = _game.artillery_barrage_preview(_barrage_units, _barrage_target, _barrage_options())
-	if preview.ok:
-		_barrage_preview = preview.value
-		_notice = ""
-	else:
-		_notice = preview.errorMessage
+	var result: Dictionary = BarrageUI.set_shells(_barrage_state, value)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
-
-
-func _shift_label(key: String) -> String:
-	match key:
-		"density": return "密度"
-		"terrain": return "地形"
-		"hedgehog": return "环形工事"
-		"spotter": return "缺观察员"
-		"strategicTarget": return "战略目标"
-		"shortRange": return "近距空袭"
-	return key
-
-
-func _number_text(value: float) -> String:
-	return str(int(roundi(value))) if is_equal_approx(value, roundf(value)) else str(snappedf(value, 0.01))
 
 
 func _choose_barrage_source(id: String) -> void:
-	_barrage_source = id
+	if _barrage_state.is_empty():
+		return
+	var result: Dictionary = BarrageUI.select_source(_barrage_state, id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
 func _barrage_back() -> void:
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_shells = 0
-	_render()
+	_dismiss()
 
 
 func _barrage_fire() -> void:
-	var source := _barrage_source
-	if _barrage_remaining_cost() <= 0:
-		source = ""
-	var result: Dictionary = _dispatch(BarrageUI.fire_command(_barrage_units, _barrage_target, source, _barrage_options(true)))
+	if _barrage_state.is_empty():
+		return
+	var order: Dictionary = BarrageUI.fire_order(_barrage_state)
+	if not bool(order.get("ok", false)):
+		_notice = str(order.get("message", "当前无法开火"))
+		_render()
+		return
+	var target := BarrageUI.target_of(_barrage_state)
+	var result: Dictionary = _dispatch(order.get("command", {}))
 	if not result.ok:
+		BarrageUI.reopen(_barrage_state)
 		_notice = result.errorMessage
 		_render()
 		return
-	var report: Dictionary = result.value.get("report", {})
+	var report: Dictionary = result.value.get("report", {}) if result.value is Dictionary else {}
 	var code := str(report.get("code", ""))
 	if code == "":
 		var damage := int(report.get("damage", 0))
 		code = "设施 %d" % damage if damage > 0 else "设施"
 	if bool(report.get("awaitingAllocation", false)):
 		code = "等待分配 %d 步" % int(report.get("lossRequired", 0))
-	_notice = "炮击 %s：%s" % [_barrage_target, code]
-	_barrage_units = []
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_re = {}
-	_barrage_shells = 0
+	var notice := "炮击 %s：%s" % [target, code]
+	_barrage_state = {}
+	_barrage_loss_state = {}
 	if _game.state.pending.is_empty():
 		_dismiss()
+		_notice = notice
+		_render()
 	else:
+		_notice = notice
 		_action = ""
 		_render()
 
 
 func _toggle_barrage(id: String) -> void:
-	if id in _barrage_units:
-		_barrage_units.erase(id)
-		_barrage_re.erase(id)
-	else:
-		_barrage_units.append(id)
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_shells = 0
+	if _barrage_state.is_empty():
+		return
+	var result: Dictionary = BarrageUI.toggle_unit(_barrage_state, id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
-## 通规 §10.0a：目标方分配炮击步损；非目标方只看等待状态，不显示单位与提交按钮。
-func _barrage_loss_drawer(pending: Dictionary) -> void:
-	var side := str(pending.get("side", ""))
-	var target := str(pending.get("target", ""))
-	var available := 0
-	var target_units: Array = []
-	for unit: Dictionary in _game.units_at(target):
-		if str(unit.get("side", "")) == side and unit.get("combat", false) == true:
-			target_units.append(unit)
-			available += maxi(0, int(unit.get("steps", 0)))
-	var required := mini(int(pending.get("required", 0)), available)
-	var waiting: bool = _game.actor() != side
-	var loss := {"target": target, "required": required, "waiting": waiting,
-		"waitingText": "等待目标方分配损失"}
-	if not waiting:
-		var key := "%s:%s:%d" % [target, side, required]
-		if _barrage_alloc_key != key:
-			_barrage_alloc_key = key
-			_barrage_alloc = {}
-		var used := 0
-		for id: String in _barrage_alloc:
-			used += int(_barrage_alloc[id])
-		var units: Array = []
-		var parts: Array = []
-		for unit: Dictionary in target_units:
-			units.append(unit)
-			var amount := int(_barrage_alloc.get(unit.id, 0))
-			if amount > 0:
-				parts.append("%s −%d" % [str(unit.name), amount])
-		loss["used"] = used
-		loss["units"] = units
-		loss["alloc"] = _barrage_alloc
-		loss["summary"] = " · ".join(parts)
-		loss["clearable"] = used > 0
-		loss["canConfirm"] = used == required
-		loss["side"] = side
-	_barrage_window().draw({"stage": "loss", "title": "炮击损失", "rule": "10.0a", "loss": loss})
+## 通规 §10.0a：目标方（pending.side）分配炮击步损；交付共享选损模型，未分满不可提交。
+func _barrage_loss_drawer(_pending: Dictionary) -> void:
+	var projection: Dictionary = _game.barrage_loss_projection()
+	if not bool(projection.get("ok", false)):
+		_row(str(projection.get("message", "没有待分配的炮击损失")), Style32.ALERT)
+		return
+	var key := str(projection.get("pairKey", ""))
+	if _barrage_loss_state.is_empty() or BarrageUI.loss_key(_barrage_loss_state) != key:
+		_barrage_loss_state = BarrageUI.create_loss(projection)
+	var model: Dictionary = BarrageUI.loss_model(_barrage_loss_state)
+	var loss_info: Dictionary = model.get("loss", {}) if model.get("loss", {}) is Dictionary else {}
+	var rich_units: Array = []
+	for raw: Variant in (loss_info.get("units", []) if loss_info.get("units", []) is Array else []):
+		if not raw is Dictionary:
+			continue
+		var unit_id := str((raw as Dictionary).get("id", ""))
+		var actual: Dictionary = _game.state.units.get(unit_id, {})
+		if not actual.is_empty():
+			rich_units.append(actual)
+		else:
+			var fallback: Dictionary = (raw as Dictionary).duplicate(true)
+			fallback["kind"] = "ground"
+			fallback["definitionId"] = ""
+			rich_units.append(fallback)
+	loss_info["units"] = rich_units
+	model["loss"] = loss_info
+	_barrage_window().draw(model)
 
 
 func _confirm_barrage_loss() -> void:
-	var pending: Dictionary = _game.state.pending
-	var side := str(pending.get("side", ""))
-	var losses: Array = []
-	for id: String in _barrage_alloc:
-		if int(_barrage_alloc[id]) > 0:
-			losses.append({"unitId": id, "steps": int(_barrage_alloc[id])})
-	_barrage_alloc_key = ""
-	_barrage_alloc = {}
-	_submit(BarrageUI.loss_command(losses, side), "")
+	if _barrage_loss_state.is_empty():
+		return
+	var confirmed: Dictionary = BarrageUI.loss_confirm(_barrage_loss_state)
+	if not bool(confirmed.get("ok", false)):
+		_notice = str(confirmed.get("message", "当前无法提交损失"))
+		_render()
+		return
+	var result: Dictionary = _dispatch(confirmed.get("command", {}))
+	if not result.ok:
+		BarrageUI.loss_reopen(_barrage_loss_state)
+		_notice = result.errorMessage
+		_render()
+		return
+	_barrage_loss_state = {}
+	_apply(result, "")
 
 
 func _add_barrage_loss(id: String) -> void:
-	var pending: Dictionary = _game.state.pending
-	var unit: Dictionary = _game.state.units.get(id, {})
-	if unit.is_empty():
+	if _barrage_loss_state.is_empty():
 		return
-	var used := 0
-	for key: String in _barrage_alloc:
-		used += int(_barrage_alloc[key])
-	var limit := 0
-	for row: Dictionary in _game.units_at(str(pending.get("target", ""))):
-		if str(row.get("side", "")) == str(pending.get("side", "")) and row.get("combat", false) == true:
-			limit += maxi(0, int(row.get("steps", 0)))
-	limit = mini(int(pending.get("required", 0)), limit)
-	if used >= limit or int(_barrage_alloc.get(id, 0)) >= int(unit.get("steps", 0)):
-		return
-	_barrage_alloc[id] = int(_barrage_alloc.get(id, 0)) + 1
+	var result: Dictionary = BarrageUI.loss_add(_barrage_loss_state, id)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
 func _clear_barrage_loss() -> void:
-	_barrage_alloc = {}
+	if _barrage_loss_state.is_empty():
+		return
+	var result: Dictionary = BarrageUI.loss_clear(_barrage_loss_state)
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
@@ -7634,15 +7548,8 @@ func _reset_after_load() -> void:
 	_refit_state = {}
 	_box_units = []
 	_reset_air_ui()
-	_barrage_units = []
-	_barrage_target = ""
-	_barrage_preview = {}
-	_barrage_source = ""
-	_barrage_kind = "combat-units"
-	_barrage_re = {}
-	_barrage_shells = 0
-	_barrage_alloc = {}
-	_barrage_alloc_key = ""
+	_barrage_state = {}
+	_barrage_loss_state = {}
 	_arrival_index = -1
 	_arrival_record = ""
 	_arrival_pick = false

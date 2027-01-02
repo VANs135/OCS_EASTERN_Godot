@@ -22,6 +22,8 @@ const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
 const FuelUI := preload("res://scripts/view/series_ui/series_fuel_ui.gd")
+const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
+const Rng := preload("res://scripts/core/rng.gd")
 const SupplyRuntime := preload("res://works/smolensk/runtime/supply.gd")
 
 
@@ -59,6 +61,7 @@ static func run(ctx: Dictionary) -> void:
 	_fog_projection_flow(expect, compare)
 	_supply_phase_flow(expect, compare)
 	_fuel_three_paths_flow(expect, compare)
+	_barrage_ui_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -3388,6 +3391,332 @@ static func _fuel_three_paths_flow(expect: Callable, compare: Callable) -> void:
 	batch_table.free()
 
 
+static func _barrage_fixture() -> RefCounted:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	if game.state.phase == Phase.AIRCRAFT_REFIT:
+		if not game.advance().ok:
+			return null
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.COMBAT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.dumps["axis:hex:05.27b"] = {"side": "axis", "location": "hex",
+		"hex": "05.27", "tokens": 6}
+	var target: Dictionary = game.state.units["land-0"]
+	target["hex"] = "11.32"
+	var mate: Dictionary = target.duplicate(true)
+	mate["id"] = "sov-2"
+	mate["name"] = "Ru 2nd"
+	mate["steps"] = 2
+	mate["printedSteps"] = 2
+	mate["stepsLost"] = 0
+	game.state.units["sov-2"] = mate
+	game.state.airBases.append({"side": "soviet", "kind": "hex", "hex": "12.31", "level": 2})
+	game.state.units["enemy-plane"] = {"id": "enemy-plane", "definitionId": "",
+		"name": "Enemy Plane", "kind": "aircraft", "side": "soviet", "hex": "12.31",
+		"active": true, "steps": 2, "stepsLost": 0, "printedSteps": 2}
+	game.clear_caches()
+	return game
+
+
+static func _rng_for_roll(faces: Array) -> Dictionary:
+	for seed: int in range(1, 500):
+		var rng: Dictionary = Rng.create_rng_state(seed)
+		var rolled: Dictionary = Rng.roll_dice(rng, faces.size())
+		if rolled.ok and rolled.value.value.faces == faces:
+			return rng
+	return Rng.create_rng_state(1)
+
+
+static func _barrage_ui_flow(expect: Callable, compare: Callable) -> void:
+	var game := _barrage_fixture()
+	expect.call(game != null, "炮击接入 · 真实战役夹具可用")
+	if game == null:
+		return
+	# ① 入口、选子与取消：只有本作炮兵候选；选/取消改清单；取消整次不付款；重复单位/目标按运行时反馈。
+	var aircraft_id := ""
+	var candidates_no_air := true
+	for raw_id: Variant in game.state.units:
+		var item: Dictionary = game.state.units[raw_id]
+		if str(item.get("kind", "")) == "aircraft" and aircraft_id == "":
+			aircraft_id = str(item.get("id", ""))
+	for unit: Dictionary in game.artillery_candidates():
+		if str(unit.get("kind", "")) == "aircraft":
+			candidates_no_air = false
+	expect.call(game.barrage_target_kinds().has("combat-units")
+		and game.barrage_target_kinds().has("airbase")
+		and not game.barrage_target_kinds().has("port") and candidates_no_air
+		and aircraft_id != "",
+		"炮击接入 · 目标类别由运行时注入且候选只含地面炮兵（不含空军）")
+	var dup_preview: Dictionary = game.artillery_barrage_preview(["land-28", "land-28"], "11.32", {})
+	expect.call(not dup_preview.ok and str(dup_preview.errorCode) == "smolensk:barrage-battery"
+		and str(dup_preview.errorMessage).contains("重复"),
+		"炮击接入 · 重复参炸单位由运行时拒绝并反馈")
+	var table := _built_table(game)
+	var session: RefCounted = table._session
+	var rev0: int = session.revision()
+	var tokens_a := int(game.state.dumps["axis:hex:05.27"].tokens)
+	var tokens_b := int(game.state.dumps["axis:hex:05.27b"].tokens)
+	table._start_barrage(aircraft_id)
+	expect.call(table._barrage_state.is_empty() and str(table._notice).contains("不能执行炮击"),
+		"炮击接入 · 空军单位不能从普通炮兵窗发起炮击")
+	table._start_barrage("land-28")
+	expect.call(table._action == "barrage" and not table._barrage_state.is_empty()
+		and str(BarrageUI.stage_of(table._barrage_state)) == "select"
+		and BarrageUI.selected_ids(table._barrage_state) == ["land-28"]
+		and str(table._hud.title.text) == "炮兵炮击"
+		and bool(table._map.reach.get("11.32", false)),
+		"炮击接入 · 选中一门炮并在地图高亮合法目标格")
+	table._toggle_barrage("land-18")
+	expect.call(BarrageUI.selected_ids(table._barrage_state) == ["land-28", "land-18"]
+		and int(BarrageUI.summary(table._barrage_state).selectedCount) == 2,
+		"炮击接入 · 未宣布时加选一门炮清单同步变化")
+	table._toggle_barrage("land-18")
+	table._toggle_barrage("land-28")
+	expect.call(BarrageUI.selected_ids(table._barrage_state) == [],
+		"炮击接入 · 取消选中的炮清单同步清空")
+	table._pick_hex("11.32")
+	expect.call(not BarrageUI.is_declared(table._barrage_state)
+		and str(table._notice).contains("先选择参炸单位"),
+		"炮击接入 · 清单为空时不能宣布目标")
+	table._toggle_barrage("land-28")
+	table._dismiss()
+	expect.call(table._barrage_state.is_empty() and str(table._action) == ""
+		and session.revision() == rev0
+		and int(game.state.dumps["axis:hex:05.27"].tokens) == tokens_a
+		and int(game.state.dumps["axis:hex:05.27b"].tokens) == tokens_b
+		and not game.state.spent.has("land-28") and game.state.barraged.is_empty(),
+		"炮击接入 · 取消整次选择不付款不占额")
+	# ② 宣布后同窗进入付款并锁定：地图点其他格不改写目标；来源/同格多源/弹药档同窗切换。
+	table._start_barrage("land-28")
+	table._pick_hex("11.32")
+	var declared_summary: Dictionary = BarrageUI.summary(table._barrage_state)
+	expect.call(table._action == "barrage" and BarrageUI.is_declared(table._barrage_state)
+		and BarrageUI.target_of(table._barrage_state) == "11.32"
+		and str(table._hud.title.text) == "炮兵炮击" and bool(declared_summary.declared)
+		and str(declared_summary.stage) == "pay" and not bool(declared_summary.canFire)
+		and str(declared_summary.blocked) == "no-selection"
+		and bool(table._map.payment_hexes.has("05.27"))
+		and bool(table._map.payment_hexes.has("10.29")),
+		"炮击接入 · 宣布后同窗进入付款并高亮候选补给站")
+	table._toggle_barrage("land-18")
+	table._choose_barrage_kind("airbase")
+	table._pick_hex("12.31")
+	expect.call(table._action == "barrage"
+		and BarrageUI.selected_ids(table._barrage_state) == ["land-28"]
+		and BarrageUI.target_kind_of(table._barrage_state) == "combat-units"
+		and BarrageUI.target_of(table._barrage_state) == "11.32"
+		and str(table._notice).contains("锁定"),
+		"炮击接入 · 宣布后改参炸单位/类别/点其他目标格均不能改写")
+	table._pick_hex("05.27")
+	expect.call(str(table._notice).contains("2 个来源")
+		and BarrageUI.selected_source(table._barrage_state) == ""
+		and BarrageUI.target_of(table._barrage_state) == "11.32",
+		"炮击接入 · 同格双补给站不默认取第一条且不改目标")
+	table._choose_barrage_source("axis:hex:05.27b")
+	var source_summary: Dictionary = BarrageUI.summary(table._barrage_state)
+	expect.call(BarrageUI.selected_source(table._barrage_state) == "axis:hex:05.27b"
+		and str(source_summary.sourceChosen) == "axis:hex:05.27b"
+		and bool(table._map.payment_hexes.get("05.27", false)),
+		"炮击接入 · 清单可精确选定同格第二份来源并更新地图高亮")
+	table._pick_hex("10.29")
+	expect.call(BarrageUI.selected_source(table._barrage_state) == "land-29"
+		and bool(table._map.payment_hexes.get("10.29", false))
+		and not bool(table._map.payment_hexes.get("05.27", true)),
+		"炮击接入 · 点地图单站格切换付款来源")
+	table._choose_barrage_shells("1")
+	var shell_summary: Dictionary = BarrageUI.summary(table._barrage_state)
+	expect.call(int(shell_summary.shells) == 1 and int(shell_summary.remaining) == 1
+		and BarrageUI.selected_source(table._barrage_state) == "land-29"
+		and int(table._session.revision()) == rev0,
+		"炮击接入 · 改弹药缓存档同步剩余费用并保留合法来源")
+	table._choose_barrage_shells("2")
+	var free_summary: Dictionary = BarrageUI.summary(table._barrage_state)
+	expect.call(int(free_summary.remaining) == 0 and bool(free_summary.canFire)
+		and BarrageUI.map_marks(table._barrage_state).is_empty(),
+		"炮击接入 · 弹药缓存抵满后无需来源即可开火")
+	table._pick_hex("12.31")
+	expect.call(BarrageUI.target_of(table._barrage_state) == "11.32"
+		and str(table._notice).contains("目标已锁定"),
+		"炮击接入 · 免费档点击地图仍不能改写已宣布目标")
+	table._choose_barrage_shells("0")
+	table._choose_barrage_source("axis:hex:05.27b")
+	# 过期选择：运行时状态漂移后刷新失败只标失效，不改写目标；再次投影可恢复。
+	var key: String = str(game._barrage_hex_key("11.32"))
+	game.state.barraged[key] = true
+	game.clear_caches()
+	table._barrage_refresh_projection()
+	var stale_summary: Dictionary = BarrageUI.summary(table._barrage_state)
+	expect.call(bool(stale_summary.stale) and str(table._notice).contains("已轰炸")
+		and BarrageUI.target_of(table._barrage_state) == "11.32"
+		and bool(table._action == "barrage"),
+		"炮击接入 · 过期配置刷新失败只标失效且保留已宣布目标")
+	table._pick_hex("12.31")
+	expect.call(BarrageUI.target_of(table._barrage_state) == "11.32"
+		and str(table._notice).contains("已轰炸"),
+		"炮击接入 · 失效状态下点击地图仍不能改写目标")
+	game.state.barraged.erase(key)
+	game.clear_caches()
+	table._barrage_refresh_projection()
+	expect.call(not bool(BarrageUI.summary(table._barrage_state).stale)
+		and BarrageUI.target_of(table._barrage_state) == "11.32"
+		and str(BarrageUI.summary(table._barrage_state).blocked) == "no-selection",
+		"炮击接入 · 恢复投影后目标保持且可继续选源")
+	table._dismiss()
+	expect.call(table._barrage_state.is_empty() and str(table._action) == ""
+		and table._session.revision() == rev0
+		and int(game.state.dumps["axis:hex:05.27"].tokens) == tokens_a,
+		"炮击接入 · 宣布后开火前取消仍不扣费")
+	table.free()
+	# ③ 开火与目标方选损：真实掷骰出步损→挂起目标方分配→选不足拒绝→只结算一次；重复目标由运行时拒。
+	var loss_game := _barrage_fixture()
+	var loss_table := _built_table(loss_game)
+	var loss_session: RefCounted = loss_table._session
+	var loss_dump_before := int(loss_game.state.dumps["axis:hex:05.27"].tokens)
+	var loss_rev: int = loss_session.revision()
+	loss_table._start_barrage("land-28")
+	loss_table._pick_hex("11.32")
+	loss_table._choose_barrage_source("axis:hex:05.27")
+	loss_game.state.rng = _rng_for_roll([6, 6])
+	loss_table._barrage_fire()
+	var loss_pending: Dictionary = loss_game.state.pending
+	expect.call(loss_session.revision() == loss_rev + 1
+		and str(loss_pending.get("kind", "")) == "barrage-losses"
+		and str(loss_pending.get("side", "")) == "soviet"
+		and str(loss_pending.get("target", "")) == "11.32"
+		and loss_game.state.barraged.has(loss_game._barrage_hex_key("11.32"))
+		and loss_game.state.spent.has("land-28")
+		and int(loss_game.state.dumps["axis:hex:05.27"].tokens) == loss_dump_before - 3
+		and loss_table._barrage_state.is_empty() and str(loss_table._action) == ""
+		and not loss_table._barrage_loss_state.is_empty()
+		and str(loss_table._hud.title.text) == "炮击损失",
+		"炮击接入 · 战斗单位目标开火扣费并挂起目标方步损窗（不同时显示炮兵窗）")
+	var loss_summary: Dictionary = BarrageUI.loss_summary(loss_table._barrage_loss_state)
+	expect.call(int(loss_summary.required) == 1 and str(loss_summary.side) == "soviet"
+		and int((loss_summary.units as Array).size()) == 2
+		and not bool(loss_summary.canConfirm),
+		"炮击接入 · 目标方选损候选来自目标格敌方战斗单位且未分不可确认")
+	var wrong_side: Dictionary = loss_game.barrage_allocate_losses([
+		{"unitId": "land-0", "steps": 1}], "axis")
+	expect.call(not wrong_side.ok and not loss_game.state.pending.is_empty(),
+		"炮击接入 · 非目标方运行时分损被拒且挂起保留")
+	var rev_before_loss: int = loss_session.revision()
+	var confirm_early: Dictionary = loss_session.dispatch({"kind": "command",
+		"revision": loss_session.revision(),
+		"action": {"type": "barrage-allocate", "losses": [], "side": "soviet"}})
+	expect.call(not confirm_early.ok and loss_session.revision() == rev_before_loss
+		and not loss_game.state.pending.is_empty(),
+		"炮击接入 · 未分满前直接提交被运行时拒绝且不结算")
+	loss_table._confirm_barrage_loss()
+	expect.call(loss_session.revision() == rev_before_loss
+		and str(loss_table._notice).contains("还需分配")
+		and not loss_game.state.pending.is_empty(),
+		"炮击接入 · 选损未分满时确认按钮被共享模型拒绝")
+	loss_table._add_barrage_loss("sov-2")
+	expect.call(bool(BarrageUI.loss_summary(loss_table._barrage_loss_state).canConfirm)
+		and int(BarrageUI.loss_summary(loss_table._barrage_loss_state).used) == 1,
+		"炮击接入 · 逐点分配步损达到要求后可确认")
+	loss_table._add_barrage_loss("land-0")
+	expect.call(int(BarrageUI.loss_summary(loss_table._barrage_loss_state).used) == 1
+		and str(loss_table._notice).contains("分足"),
+		"炮击接入 · 分满后不能再加损")
+	loss_table._clear_barrage_loss()
+	expect.call(int(BarrageUI.loss_summary(loss_table._barrage_loss_state).used) == 0,
+		"炮击接入 · 清空选损草稿")
+	loss_table._add_barrage_loss("sov-2")
+	var sov_before: int = int(loss_game.state.units["sov-2"].steps)
+	var land_before: int = int(loss_game.state.units["land-0"].steps)
+	loss_table._confirm_barrage_loss()
+	var settled_rev: int = loss_session.revision()
+	var sov_after: int = int(loss_game.state.units["sov-2"].steps) \
+		if loss_game.state.units.has("sov-2") else 0
+	expect.call(settled_rev == rev_before_loss + 1
+		and loss_game.state.pending.is_empty()
+		and sov_after == sov_before - 1
+		and int(loss_game.state.units["land-0"].steps) == land_before
+		and loss_table._barrage_loss_state.is_empty()
+		and str(loss_table._hud.tag.text) != "炮击损失",
+		"炮击接入 · 目标方足额确认只结算一次并落步损")
+	loss_table._confirm_barrage_loss()
+	expect.call(loss_session.revision() == settled_rev
+		and int(loss_game.state.units["sov-2"].steps) == sov_after,
+		"炮击接入 · 结算完成后重复确认不再结算")
+	var repeat_target: Dictionary = loss_game.artillery_barrage_preview(["land-28"], "11.32", {})
+	expect.call(not repeat_target.ok and str(repeat_target.errorCode) == "smolensk:barrage-hex",
+		"炮击接入 · 重复目标格由运行时账本拒绝")
+	loss_table.free()
+	# ④ 设施目标（空军基地）：投影给基地说明、开火走设施结果、不进入选损窗。
+	var fac_game := _barrage_fixture()
+	var fac_table := _built_table(fac_game)
+	var fac_session: RefCounted = fac_table._session
+	var fac_rev: int = fac_session.revision()
+	var fac_tokens := int(fac_game.state.dumps["axis:hex:05.27"].tokens)
+	fac_table._start_barrage("land-28")
+	fac_table._choose_barrage_kind("airbase")
+	expect.call(BarrageUI.target_kind_of(fac_table._barrage_state) == "airbase"
+		and bool(fac_table._map.reach.get("12.31", false)),
+		"炮击接入 · 切设施目标后地图只高亮敌方空军基地")
+	fac_table._pick_hex("12.31")
+	var fac_summary: Dictionary = BarrageUI.summary(fac_table._barrage_state)
+	expect.call(BarrageUI.is_declared(fac_table._barrage_state)
+		and bool(fac_summary.preview.get("facility", false))
+		and str((fac_summary.projection as Dictionary).get("baseText", "")) == "2 级"
+		and int(fac_summary.cost) == 2,
+		"炮击接入 · 设施目标投影给基地等级与设施表费用")
+	fac_table._choose_barrage_source("axis:hex:05.27")
+	fac_game.state.rng = _rng_for_roll([6])
+	fac_table._barrage_fire()
+	var fac_base_level := 0
+	for base: Dictionary in fac_game.state.airBases:
+		if str(base.get("hex", "")) == "12.31" and str(base.get("side", "")) == "soviet":
+			fac_base_level = int(base.get("level", 0))
+	expect.call(fac_session.revision() == fac_rev + 1
+		and fac_game.state.pending.is_empty()
+		and int(fac_game.state.dumps["axis:hex:05.27"].tokens) == fac_tokens - 2
+		and fac_base_level == 1 and fac_table._barrage_state.is_empty()
+		and fac_table._barrage_loss_state.is_empty()
+		and str(fac_table._notice).contains("12.31"),
+		"炮击接入 · 设施目标结算扣费并降基地等级，不进入步损窗")
+	fac_table.free()
+	# ⑤ 空军轰炸结果只出现在所属空军任务，普通炮兵窗不混入空军操作。
+	var air_game := _air_fixture("ground_only")
+	var air_bind := _air_table(air_game)
+	var air_table: Control = air_bind.table
+	var air_session: RefCounted = air_bind.session
+	air_table._ui = ActionUI.new(air_table._hud, ThemeDB.fallback_font, Callable(), null, Callable())
+	var seg_to_barrage: Dictionary = air_session.dispatch({"kind": "command",
+		"revision": air_session.revision(), "action": {"type": "air-segment", "segment": "barrage"}})
+	expect.call(seg_to_barrage.ok and air_game.air_segment() == "barrage",
+		"炮击接入 · 空军任务切换到轰炸环节")
+	air_table._open_air("19.28", "barrage")
+	air_table._toggle_air("pb1")
+	air_table._confirm_air()
+	var air_begin_flow: Dictionary = air_game.air_mission_flow()
+	expect.call(air_table._action == "air" and not air_begin_flow.is_empty()
+		and air_table._barrage_state.is_empty(),
+		"炮击接入 · 空军轰炸走所属任务而非炮兵窗")
+	air_table._air_flow_settle()
+	var air_flow: Dictionary = air_game.air_mission_flow()
+	var air_outcome: Dictionary = air_flow.get("outcome", {}) \
+		if air_flow.get("outcome", {}) is Dictionary else {}
+	var air_lines: Array = AirUI.outcome_lines(air_flow)
+	expect.call(str(air_flow.get("step", "")) == "returnToBase"
+		and str(air_outcome.get("code", "")) != ""
+		and not air_lines.is_empty()
+		and air_table._barrage_state.is_empty()
+		and air_table._barrage_loss_state.is_empty()
+		and str(air_table._action) == "air",
+		"炮击接入 · 航空轰炸结果留在所属任务流与结果行，不进入炮兵窗")
+	air_table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -3560,3 +3889,35 @@ static func _source_guards(expect: Callable) -> void:
 		and match_src.contains("func _fuel_single_ready")
 		and match_src.contains("func _fuel_paid"),
 		"接入守卫 · 运行时提供加油方式/单枚/批量投影与已付款判据")
+	expect.call(table.contains("BarrageUI.create") and table.contains("BarrageUI.toggle_unit")
+		and table.contains("BarrageUI.declare_target") and table.contains("BarrageUI.click_hex")
+		and table.contains("BarrageUI.select_source") and table.contains("BarrageUI.fire_order")
+		and table.contains("BarrageUI.loss_confirm") and table.contains("BarrageUI.loss_add")
+		and table.contains("BarrageUI.set_target_kind")
+		and table.contains("barrage_projection") and table.contains("barrage_loss_projection")
+		and not table.contains("var _barrage_units") and not table.contains("var _barrage_preview")
+		and not table.contains("var _barrage_alloc") and not table.contains("_barrage_alloc_key"),
+		"接入守卫 · 炮击选择/宣布/付款/目标方选损走共享模型并移除旧私有状态")
+	var barrage_shared := FileAccess.get_file_as_string(
+		"res://scripts/view/series_ui/series_barrage_ui.gd")
+	expect.call(barrage_shared.contains("static func create") and barrage_shared.contains("static func declare_target")
+		and barrage_shared.contains("static func click_hex") and barrage_shared.contains("static func fire_order")
+		and barrage_shared.contains("static func create_loss") and barrage_shared.contains("static func loss_confirm")
+		and barrage_shared.contains("PaymentUI.click_hex") and barrage_shared.contains("barrage:declared")
+		and barrage_shared.contains("barrage:loss-incomplete"),
+		"接入守卫 · 共享炮击模型处理选子/锁定/选站付款/防重与选损")
+	expect.call(not barrage_shared.contains("res://works/")
+		and not barrage_shared.contains("scripts/session")
+		and not barrage_shared.contains("Smolensk")
+		and not barrage_shared.contains("AirUI"),
+		"接入守卫 · 共享炮击模型不引用作品/会话且不混入空军操作")
+	expect.call(match_src.contains("func barrage_projection")
+		and match_src.contains("func barrage_loss_projection")
+		and match_src.contains("func barrage_target_kinds"),
+		"接入守卫 · 运行时提供炮击预览/弹药来源/目标类别与目标方选损投影")
+	var barrage_rules := FileAccess.get_file_as_string(
+		"res://scripts/rules/series/actions/barrage_actions.gd")
+	expect.call(barrage_rules.contains("参炸单位重复")
+		and barrage_rules.contains("static func payment_sources_for")
+		and barrage_rules.contains("static func has_friendly_hq"),
+		"接入守卫 · 规则层拒绝重复参炸单位并提供只读来源/弹药投影")

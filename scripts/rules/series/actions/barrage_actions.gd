@@ -575,8 +575,12 @@ static func _battery_plan(context: Dictionary, unit_ids: Array, target: String, 
 	var allow_factors := bool(options.get("artilleryFactors", context.get("artilleryFactors", false)))
 	var batteries: Array = []
 	var hexes: Array = []
+	var seen_ids := {}
 	for raw_id: Variant in unit_ids:
 		var id := str(raw_id)
+		if seen_ids.has(id):
+			return Result.failure(_code(context, "barrage-battery"), "参炸单位重复")
+		seen_ids[id] = true
 		var unit := Support.unit_by_id(state, id)
 		if unit.is_empty() or str(unit.get("side", "")) != side or unit.get("combat", false) != true \
 				or str(unit.get("hex", "")) == "":
@@ -796,6 +800,24 @@ static func _facility_table(context: Dictionary) -> Dictionary:
 		if table is Dictionary and not (table as Dictionary).is_empty():
 			return table
 	return {}
+
+
+## 供 UI 投影使用：参炸单位共同可达且足额的来源（只读，不扣款）。
+static func payment_sources_for(context: Dictionary, unit_ids: Array, amount: int) -> Array:
+	var state := Support.state_of(context)
+	var side := str(context.get("actor", state.get("phasing", "")))
+	return _common_sources(context, state, unit_ids, amount, side).duplicate(true)
+
+
+## 供 UI 投影使用：当前阵营地图上是否有可用作 21.10 弹药消费的友方指挥部。
+static func has_friendly_hq(context: Dictionary, side: String) -> bool:
+	return _has_friendly_hq(Support.state_of(context), side)
+
+
+## 供 UI 投影使用的成本修正（§10 专规；只读）。
+static func adjusted_cost(context: Dictionary, side: String, target_kind: String,
+		base_cost: int, target: String) -> int:
+	return int(_adjust_cost(context, side, target_kind, base_cost, target).get("cost", base_cost))
 
 
 static func _payment_sources(context: Dictionary, unit: Dictionary, amount: int) -> Array:

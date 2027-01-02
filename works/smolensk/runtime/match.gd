@@ -1978,6 +1978,8 @@ func artillery_candidates() -> Array:
 	for unit: Dictionary in state.units.values():
 		if unit.get("side") != side or unit.get("combat", false) != true or unit.get("hex", "") == "":
 			continue
+		if str(unit.get("kind", "")) == "aircraft":
+			continue
 		var stats := unit_stats(unit)
 		if float(stats.get("barrage", 0)) >= 1.0 and float(stats.get("range", 0)) >= 1.0:
 			rows.append(unit)
@@ -1992,6 +1994,182 @@ func _barrage_hex_key(target: String) -> String:
 ## options 可带 targetKind（combat-units/airbase/port/trainbusting）、batteries（逐炮发射计划）。
 func artillery_barrage_preview(unit_ids: Array, target: String, options: Dictionary = {}) -> Dictionary:
 	return BarrageActions.preview(_action_context(), unit_ids, target, options)
+
+
+## §10.0d / §10.0c：作品注入给共享炮击窗的可选整体目标类别（只列当前盘面实际可打的对象）。
+func barrage_target_kinds() -> Array:
+	var side := actor()
+	var kinds: Array = ["combat-units"]
+	for raw_base: Variant in state.get("airBases", []):
+		if raw_base is Dictionary and str((raw_base as Dictionary).get("side", "")) != side \
+				and int((raw_base as Dictionary).get("level", 0)) > 0:
+			if not kinds.has("airbase"):
+				kinds.append("airbase")
+			break
+	for hex: String in board.cells:
+		var cell: Dictionary = board.cells[hex]
+		if bool(cell.get("port", false)):
+			var owner := str(cell.get("portOwner", cell.get("side", "")))
+			if owner != "" and owner != side:
+				if not kinds.has("port"):
+					kinds.append("port")
+				break
+	for hex: String in board.cells:
+		var has_rail := false
+		for neighbor: String in board.neighbors_of(hex):
+			if bool(board.edge_of(hex, neighbor).get("rail", false)):
+				has_rail = true
+				break
+		if has_rail:
+			if not kinds.has("trainbusting"):
+				kinds.append("trainbusting")
+			break
+	return kinds
+
+
+func _barrage_shift_label(key: String) -> String:
+	match key:
+		"density": return "密度"
+		"terrain": return "地形"
+		"hedgehog": return "环形工事"
+		"spotter": return "缺观察员"
+		"strategicTarget": return "战略目标"
+		"shortRange": return "近距空袭"
+	return key
+
+
+func _barrage_number_text(value: float) -> String:
+	return str(int(roundi(value))) if is_equal_approx(value, roundf(value)) else str(snappedf(value, 0.01))
+
+
+func _barrage_independent(unit: Dictionary) -> bool:
+	var stats: Dictionary = unit_stats(unit)
+	return unit.get("independentRe", false) == true or stats.get("independentRe", false) == true
+
+
+func _barrage_max_re(unit: Dictionary) -> int:
+	var stats: Dictionary = unit_stats(unit)
+	var printed := int(unit.get("printedRe", stats.get("printedRe", 1)))
+	return maxi(1, mini(printed, int(unit.get("steps", 1))))
+
+
+func _barrage_source_rows(unit_ids: Array, amount: int) -> Array:
+	var rows: Array = []
+	if amount <= 0:
+		return rows
+	for raw: Variant in BarrageActions.payment_sources_for(_action_context(), unit_ids, amount):
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw
+		var id := str(row.get("id", ""))
+		if id == "":
+			continue
+		var subject := "补给站"
+		if state.units.has(id) and state.units[id] is Dictionary:
+			subject = str((state.units[id] as Dictionary).get("name", subject))
+		rows.append({"id": id, "hex": str(row.get("hex", "")),
+			"tokens": int(row.get("tokens", 0)), "subject": subject})
+	return rows
+
+
+## §10.0–§10.1b 炮击窗体只读投影：预览 + 可选目标列/横移/独立 RE 选项 + 21.10 弹药缓存选项
+## （每档给出付后余额与共同足额来源）。查表、费用、弹药与来源判据全部留在规则/运行时。
+func barrage_projection(unit_ids: Array, target: String, options: Dictionary = {}) -> Dictionary:
+	var preview_res := BarrageActions.preview(_action_context(), unit_ids, target, options)
+	if not preview_res.ok:
+		return {"ok": false, "errorCode": str(preview_res.get("errorCode", "smolensk:barrage")),
+			"message": str(preview_res.get("errorMessage", "当前不能炮击"))}
+	var plan: Dictionary = preview_res.value
+	var target_kind := str(plan.get("targetKind", options.get("targetKind", "combat-units")))
+	var facility := bool(plan.get("facility", false))
+	var table_raw: Dictionary = barrage_table("barrage-vs-facility" if facility else "barrage")
+	var cols_raw: Variant = table_raw.get("columns", [])
+	var columns: Array = (cols_raw as Array).duplicate(true) if cols_raw is Array else []
+	var shifts: Array = []
+	if not facility:
+		var raw_shifts: Variant = plan.get("shifts", {})
+		if raw_shifts is Dictionary:
+			for key: String in ["density", "terrain", "hedgehog", "spotter", "strategicTarget", "shortRange"]:
+				var amount := float((raw_shifts as Dictionary).get(key, 0))
+				if not is_zero_approx(amount):
+					shifts.append({"label": _barrage_shift_label(key),
+						"value": "%+d" % int(roundi(amount))})
+	var overrides := {}
+	var raw_bats: Variant = options.get("batteries", [])
+	if raw_bats is Array:
+		for raw: Variant in (raw_bats as Array):
+			if raw is Dictionary and str((raw as Dictionary).get("id", "")) != "":
+				overrides[str((raw as Dictionary).get("id", ""))] = int((raw as Dictionary).get("firingRe", 0))
+	var re_choices: Array = []
+	var seen_ids := {}
+	for raw_id: Variant in unit_ids:
+		var id := str(raw_id)
+		if id == "" or seen_ids.has(id):
+			continue
+		seen_ids[id] = true
+		var unit: Dictionary = state.units.get(id, {}) if state.units.get(id, {}) is Dictionary else {}
+		if unit.is_empty() or not _barrage_independent(unit):
+			continue
+		var max_re := _barrage_max_re(unit)
+		var chosen := max_re
+		if overrides.has(id) and int(overrides[id]) >= 1:
+			chosen = clampi(int(overrides[id]), 1, max_re)
+		var entries: Array = []
+		for value: int in range(1, max_re + 1):
+			entries.append({"id": str(value), "label": str(value)})
+		re_choices.append({"unitId": id, "entries": entries, "chosen": str(chosen)})
+	var cost := int(plan.get("cost", 0))
+	var side := actor()
+	var held := 0
+	var caches_raw: Variant = state.get("supplyCaches", {})
+	if caches_raw is Dictionary:
+		held = int((caches_raw as Dictionary).get(side, 0))
+	var can_shells := cost > 0 and held > 0 and BarrageActions.has_friendly_hq(_action_context(), side)
+	var max_shells := mini(held, (cost + 1) / 2) if can_shells else 0
+	var shell_options: Array = []
+	for count: int in range(0, max_shells + 1):
+		var remaining := maxi(0, cost - mini(count * 2, cost))
+		var source_rows: Array = _barrage_source_rows(unit_ids, remaining) if remaining > 0 else []
+		shell_options.append({"id": str(count), "count": count, "label": "缓存×%d" % count,
+			"remaining": remaining, "sources": source_rows})
+	var base_text := ""
+	var base_raw: Variant = plan.get("airbase", {})
+	if base_raw is Dictionary and not (base_raw as Dictionary).is_empty():
+		base_text = "%s 级" % str((base_raw as Dictionary).get("level", 1))
+	var port_text := ""
+	if target_kind == "port":
+		var pd_raw: Variant = state.get("portDamage", {})
+		if pd_raw is Dictionary:
+			port_text = str(int((pd_raw as Dictionary).get(target, 0)))
+	return {"ok": true, "preview": plan.duplicate(true), "facility": facility,
+		"columns": columns, "shifts": shifts, "reChoices": re_choices,
+		"shellOptions": shell_options, "baseText": base_text, "portDamageText": port_text,
+		"cost": cost, "strengthText": _barrage_number_text(float(plan.get("strength", 0.0)))}
+
+
+## §10.0a 目标方挂起选损只读投影：候选取目标格内目标方战斗单位，required 以可用步数封顶。
+func barrage_loss_projection() -> Dictionary:
+	var pending_raw: Variant = state.get("pending", {})
+	var pending: Dictionary = pending_raw if pending_raw is Dictionary else {}
+	if str(pending.get("kind", "")) != "barrage-losses":
+		return {"ok": false, "errorCode": "smolensk:barrage-loss", "message": "没有待分配的炮击损失"}
+	var side := str(pending.get("side", ""))
+	var target := str(pending.get("target", ""))
+	var units: Array = []
+	var available := 0
+	for unit: Dictionary in units_at(target):
+		if str(unit.get("side", "")) != side or not bool(unit.get("combat", false)):
+			continue
+		var steps := maxi(0, int(unit.get("steps", 0)))
+		units.append({"id": str(unit.get("id", "")), "name": str(unit.get("name", unit.get("id", ""))),
+			"hex": str(unit.get("hex", "")), "steps": steps})
+		available += steps
+	var required := mini(maxi(0, int(pending.get("required", 0))), available)
+	return {"ok": true, "pairKey": "%s:%s:%d:%s" % [target, side, required, str(pending.get("code", ""))],
+		"target": target, "side": side, "enemy": side, "required": required, "available": available,
+		"units": units, "code": str(pending.get("code", "")), "dg": bool(pending.get("dg", false))}
+
+
 
 
 ## §10.0a/§10.0c：开火；options 可带 losses/deferLosses/shells 与 preview 的选项。

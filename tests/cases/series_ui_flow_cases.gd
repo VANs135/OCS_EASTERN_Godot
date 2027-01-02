@@ -18,6 +18,7 @@ const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
 const FuelUI := preload("res://scripts/view/series_ui/series_fuel_ui.gd")
+const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
@@ -25,7 +26,7 @@ const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
 	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
 	"series_save_ui.gd", "series_air_ui.gd", "series_rail_ui.gd", "series_help_ui.gd",
-	"series_hotkeys.gd", "series_supply_ui.gd", "series_fuel_ui.gd"]
+	"series_hotkeys.gd", "series_supply_ui.gd", "series_fuel_ui.gd", "series_barrage_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -47,6 +48,7 @@ static func run(ctx: Dictionary) -> void:
 	_rail_hotkey_help_flow(expect, compare)
 	_supply_flow(expect, compare)
 	_fuel_flow(expect, compare)
+	_barrage_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -2422,6 +2424,318 @@ static func _fuel_flow(expect: Callable, compare: Callable) -> void:
 	expect.call(bool(batch_confirm.ok)
 		and batch_confirm.command == {"type": "fuel", "unitIds": ["obj-1", "obj-2"], "source": "depot-a"},
 		"燃料共享 · 批量确认命令保持逐枚名单形状")
+
+
+static func _barrage_projection(cost := 3) -> Dictionary:
+	return {
+		"ok": true,
+		"preview": {"target": "T1.01", "cost": cost, "strength": 12.0,
+			"initialColumn": 3, "column": 2, "hasSpotter": true, "facility": false,
+			"shifts": {"density": -1.0, "terrain": -1.0}},
+		"facility": false,
+		"columns": ["1 or less", "2", "3-4", "5-7", "8-11"],
+		"shifts": [{"label": "密度", "value": "-1"}, {"label": "地形", "value": "-1"}],
+		"reChoices": [{"unitId": "b1",
+			"entries": [{"id": "1", "label": "1"}, {"id": "2", "label": "2"}], "chosen": "2"}],
+		"shellOptions": [
+			{"id": "0", "count": 0, "label": "缓存×0", "remaining": cost,
+				"sources": [
+					{"id": "d1", "hex": "D1.01", "tokens": 5, "subject": "站点甲"},
+					{"id": "d2", "hex": "D1.02", "tokens": 4, "subject": "站点乙"},
+					{"id": "d3", "hex": "D1.01", "tokens": 6, "subject": "站点丙"},
+				]},
+			{"id": "1", "count": 1, "label": "缓存×1", "remaining": maxi(0, cost - 2),
+				"sources": [
+					{"id": "d1", "hex": "D1.01", "tokens": 5, "subject": "站点甲"},
+					{"id": "d2", "hex": "D1.02", "tokens": 4, "subject": "站点乙"},
+				]},
+		],
+		"baseText": "", "portDamageText": "",
+	}
+
+
+static func _barrage_flow(expect: Callable, compare: Callable) -> void:
+	# 一、选子与清单同步：未宣布时选/取消一枚炮实时改名单；取消整次不付款。
+	var model := BarrageUI.create({
+		"batteries": [{"id": "b1", "name": "炮一", "hex": "F1.01"},
+			{"id": "b2", "name": "炮二", "hex": "F1.02"}],
+		"selected": ["b1"],
+		"targetKinds": ["combat-units", "airbase"],
+		"options": {"deferLosses": true},
+	})
+	var start: Dictionary = BarrageUI.summary(model)
+	expect.call(str(start.stage) == "select" and start.selected == ["b1"]
+		and int(start.selectedCount) == 1
+		and str((start.selectedBatteries as Array)[0].name) == "炮一"
+		and bool(start.canDeclare) and not bool(start.canFire)
+		and str(start.blocked) == "no-target",
+		"炮击共享 · 未宣布时列出已选清单且尚未可开火")
+	var off: Dictionary = BarrageUI.toggle_unit(model, "b1")
+	var empty_summary: Dictionary = BarrageUI.summary(model)
+	expect.call(bool(off.ok) and str(off.action) == "deselect" and off.selected == []
+		and not bool(empty_summary.canDeclare) and str(empty_summary.blocked) == "no-unit",
+		"炮击共享 · 取消一枚炮清单同步清空")
+	var on: Dictionary = BarrageUI.toggle_unit(model, "b1")
+	var add: Dictionary = BarrageUI.toggle_unit(model, "b2")
+	expect.call(bool(on.ok) and str(on.action) == "select"
+		and bool(add.ok) and add.selected == ["b1", "b2"]
+		and int(BarrageUI.summary(model).selectedCount) == 2,
+		"炮击共享 · 再选两枚炮清单同步增加")
+	var outside: Dictionary = BarrageUI.toggle_unit(model, "b9")
+	expect.call(not bool(outside.ok) and str(outside.errorCode) == "barrage:unit"
+		and BarrageUI.selected_ids(model) == ["b1", "b2"],
+		"炮击共享 · 候选外单位不能进清单")
+	var synced: Dictionary = BarrageUI.set_selection(model, ["b2", "b1", "b2", "b9"])
+	expect.call(bool(synced.ok) and bool(synced.changed)
+		and synced.selected == ["b2", "b1"] and BarrageUI.selected_ids(model) == ["b2", "b1"],
+		"炮击共享 · 同步名单剔除重复与候选外 id")
+	var kind_swap: Dictionary = BarrageUI.set_target_kind(model, "airbase")
+	expect.call(bool(kind_swap.ok) and bool(kind_swap.changed)
+		and BarrageUI.target_kind_of(model) == "airbase", "炮击共享 · 宣布前可切整体目标类别")
+	var kind_bad: Dictionary = BarrageUI.set_target_kind(model, "port")
+	expect.call(not bool(kind_bad.ok) and str(kind_bad.errorCode) == "barrage:target-kind"
+		and BarrageUI.target_kind_of(model) == "airbase", "炮击共享 · 作品未注入的目标类别被拒")
+	BarrageUI.set_target_kind(model, "combat-units")
+	# 二、宣布：预览失败不宣布；成功则同窗进入付款并锁定目标/参炸单位（过期配置不能改写目标）。
+	var failed_declare: Dictionary = BarrageUI.declare_target(model, "T2.02",
+		{"ok": false, "errorCode": "smolensk:barrage-hex", "message": "本阶段该格已轰炸"})
+	expect.call(not bool(failed_declare.ok) and str(failed_declare.errorCode) == "barrage:preview"
+		and str(failed_declare.message).contains("已轰炸")
+		and not BarrageUI.is_declared(model) and BarrageUI.target_of(model) == "",
+		"炮击共享 · 预览被运行时拒绝时保持未宣布且记录原因")
+	var declared: Dictionary = BarrageUI.declare_target(model, "T1.01", _barrage_projection())
+	expect.call(bool(declared.ok) and bool(declared.declared)
+		and BarrageUI.is_declared(model) and BarrageUI.target_of(model) == "T1.01"
+		and str(BarrageUI.stage_of(model)) == "pay" and int(declared.remaining) == 3
+		and BarrageUI.selected_source(model) == "",
+		"炮击共享 · 宣布后同窗进入付款且目标锁定")
+	var locked_toggle: Dictionary = BarrageUI.toggle_unit(model, "b2")
+	var locked_kind: Dictionary = BarrageUI.set_target_kind(model, "airbase")
+	var locked_declare: Dictionary = BarrageUI.declare_target(model, "T2.02", _barrage_projection())
+	expect.call(not bool(locked_toggle.ok) and str(locked_toggle.errorCode) == "barrage:declared"
+		and not bool(locked_kind.ok) and str(locked_kind.errorCode) == "barrage:declared"
+		and not bool(locked_declare.ok) and str(locked_declare.errorCode) == "barrage:declared"
+		and BarrageUI.selected_ids(model) == ["b2", "b1"]
+		and BarrageUI.target_kind_of(model) == "combat-units"
+		and BarrageUI.target_of(model) == "T1.01",
+		"炮击共享 · 宣布后改写参炸单位/类别/目标均被拒")
+	# 三、地图点击只服务选来源；点其它目标格不改写已宣布目标；同格多源可区分。
+	var other_click: Dictionary = BarrageUI.click_hex(model, "T2.02")
+	expect.call(bool(other_click.consumed) and bool(other_click.changed) == false
+		and str(other_click.target) == "T1.01"
+		and BarrageUI.target_of(model) == "T1.01"
+		and str(other_click.notice).contains("目标已锁定"),
+		"炮击共享 · 宣布后点其它目标格只提示锁定而不改写目标")
+	var rows: Array = BarrageUI.sources(model)
+	expect.call(rows.size() == 3 and str(rows[0].hex) == "D1.01" and str(rows[2].hex) == "D1.01"
+		and str(rows[0].label) != str(rows[2].label)
+		and str(rows[0].label).contains("#") and str(rows[2].label).contains("#"),
+		"炮击共享 · 来源清单区分同格多站")
+	var same_hex: Dictionary = BarrageUI.click_hex(model, "D1.01")
+	expect.call(bool(same_hex.consumed) and str(same_hex.action) == "choose"
+		and str(same_hex.reason) == "multiple"
+		and str(same_hex.notice).contains("2 个来源")
+		and BarrageUI.selected_source(model) == "" and str(same_hex.target) == "T1.01",
+		"炮击共享 · 点同格多源不默认取第一条")
+	var pick_second: Dictionary = BarrageUI.select_source(model, "d3")
+	expect.call(bool(pick_second.ok) and bool(pick_second.changed)
+		and BarrageUI.selected_source(model) == "d3"
+		and str(BarrageUI.summary(model).sourceChosen) == "d3",
+		"炮击共享 · 清单可精确选定同格第二份来源")
+	var pick_bad: Dictionary = BarrageUI.select_source(model, "d9")
+	expect.call(not bool(pick_bad.ok) and str(pick_bad.errorCode) == "barrage:source"
+		and BarrageUI.selected_source(model) == "d3", "炮击共享 · 清单外来源被拒且不改选择")
+	var pick_map: Dictionary = BarrageUI.click_hex(model, "D1.02")
+	expect.call(bool(pick_map.consumed) and str(pick_map.action) == "select"
+		and BarrageUI.selected_source(model) == "d2"
+		and bool((BarrageUI.map_marks(model) as Dictionary).get("D1.02", false))
+		and not bool((BarrageUI.map_marks(model) as Dictionary).get("D1.01", true)),
+		"炮击共享 · 点地图单站格切换来源并同步高亮")
+	# 四、弹药缓存改档同步余额与来源；先付后选/免费档可开火；改 RE 后过期配置锁定。
+	var shells_one: Dictionary = BarrageUI.set_shells(model, "1")
+	expect.call(bool(shells_one.ok) and int(shells_one.remaining) == 1
+		and int(shells_one.shells) == 1 and BarrageUI.selected_source(model) == "d2"
+		and int(BarrageUI.shells_of(model)) == 1,
+		"炮击共享 · 改弹药缓存档同步余额并尽量保留合法来源")
+	var shell_bad: Dictionary = BarrageUI.set_shells(model, "9")
+	expect.call(not bool(shell_bad.ok) and str(shell_bad.errorCode) == "barrage:shell",
+		"炮击共享 · 未注入的缓存档被拒")
+	var re_choice: Dictionary = BarrageUI.set_re(model, "b1", "1")
+	expect.call(bool(re_choice.ok) and bool(re_choice.changed)
+		and bool(BarrageUI.summary(model).needsRefresh)
+		and not bool(BarrageUI.fire_order(model).ok),
+		"炮击共享 · 改发射 RE 后进入待刷新状态且不能直接开火")
+	var refresh_bad: Dictionary = BarrageUI.refresh_projection(model,
+		{"ok": false, "errorCode": "smolensk:barrage-hex", "message": "本阶段该格已轰炸"})
+	expect.call(not bool(refresh_bad.ok) and str(refresh_bad.errorCode) == "barrage:stale"
+		and BarrageUI.target_of(model) == "T1.01" and bool(BarrageUI.summary(model).stale)
+		and str(BarrageUI.click_hex(model, "T2.02").get("action", "")) == "locked"
+		and BarrageUI.target_of(model) == "T1.01",
+		"炮击共享 · 过期选择只标失效且仍不能改写目标")
+	var refresh_ok: Dictionary = BarrageUI.refresh_projection(model, _barrage_projection())
+	expect.call(bool(refresh_ok.ok) and not bool(BarrageUI.summary(model).stale)
+		and BarrageUI.target_of(model) == "T1.01"
+		and str(BarrageUI.summary(model).reChoices[0].chosen) == "1"
+		and str(BarrageUI.summary(model).blocked) == "no-selection",
+		"炮击共享 · 重新投影恢复合法状态且目标不因失效改写")
+	BarrageUI.select_source(model, "d2")
+	var free_shells: Dictionary = BarrageUI.set_shells(model, "1")
+	BarrageUI.select_source(model, "d2")
+	BarrageUI.refresh_projection(model, {
+		"ok": true, "preview": {"cost": 2, "strength": 12.0, "initialColumn": 3, "column": 2,
+			"hasSpotter": true},
+		"facility": false, "columns": ["1", "2", "3"], "shifts": [],
+		"reChoices": [{"unitId": "b1", "entries": [{"id": "1", "label": "1"}, {"id": "2", "label": "2"}],
+			"chosen": "1"}],
+		"shellOptions": [
+			{"id": "0", "count": 0, "label": "缓存×0", "remaining": 2,
+				"sources": [{"id": "d2", "hex": "D1.02", "tokens": 4, "subject": "站点乙"}]},
+			{"id": "1", "count": 1, "label": "缓存×1", "remaining": 0, "sources": []},
+		],
+		"baseText": "", "portDamageText": "",
+	})
+	var free_pick: Dictionary = BarrageUI.set_shells(model, "1")
+	expect.call(bool(free_pick.ok) and int(free_pick.remaining) == 0
+		and BarrageUI.selected_source(model) == ""
+		and bool(BarrageUI.summary(model).canFire)
+		and BarrageUI.map_marks(model).is_empty(),
+		"炮击共享 · 弹药缓存覆盖全额后无需来源也可开火")
+	var free_click: Dictionary = BarrageUI.click_hex(model, "T2.02")
+	expect.call(bool(free_click.consumed) and str(free_click.action) == "locked"
+		and BarrageUI.target_of(model) == "T1.01", "炮击共享 · 免费档仍锁定已宣布目标")
+	var order: Dictionary = BarrageUI.fire_order(model)
+	var cmd: Dictionary = order.command if order.get("command") is Dictionary else {}
+	var cmd_opts: Dictionary = cmd.get("options", {}) if cmd.get("options") is Dictionary else {}
+	var bats: Array = cmd_opts.get("batteries", []) if cmd_opts.get("batteries") is Array else []
+	expect.call(bool(order.ok) and str(order.source) == ""
+		and cmd.type == "artillery-barrage" and cmd.units == ["b2", "b1"]
+		and str(cmd.target) == "T1.01" and str(cmd.source) == ""
+		and str(cmd_opts.get("targetKind", "")) == "combat-units"
+		and int(cmd_opts.get("shells", 0)) == 1 and bool(cmd_opts.get("deferLosses", false))
+		and bats.size() == 1 and str(bats[0].id) == "b1" and int(bats[0].firingRe) == 1,
+		"炮击共享 · 开火命令带锁定目标/参炸单位/弹药/RE 与透传选项")
+	var double_fire: Dictionary = BarrageUI.fire_order(model)
+	expect.call(not bool(double_fire.ok) and str(double_fire.errorCode) == "barrage:done"
+		and not double_fire.has("command"),
+		"炮击共享 · 合法确认只产出一次开火命令")
+	BarrageUI.reopen(model)
+	var again: Dictionary = BarrageUI.fire_order(model)
+	expect.call(bool(again.ok) and str(again.command.target) == "T1.01",
+		"炮击共享 · 运行时拒绝后可回滚再确认一次")
+	# 五、取消整次选择：不付款、不产命令，清空名单与目标。
+	var cancel_model := BarrageUI.create({
+		"batteries": [{"id": "b1", "name": "炮一"}], "selected": ["b1"],
+		"targetKinds": ["combat-units"], "options": {"deferLosses": true},
+	})
+	var cancelled: Dictionary = BarrageUI.cancel(cancel_model)
+	expect.call(bool(cancelled.ok) and bool(cancelled.cancelled)
+		and not bool(cancelled.charged) and cancelled.command == null
+		and BarrageUI.selected_ids(cancel_model) == []
+		and BarrageUI.is_closed(cancel_model)
+		and not bool(BarrageUI.declare_target(cancel_model, "T1.01", _barrage_projection()).ok),
+		"炮击共享 · 取消整次选择不付款不产命令并关闭窗口")
+	var no_src_model := BarrageUI.create({
+		"batteries": [{"id": "b1", "name": "炮一"}], "selected": ["b1"],
+		"targetKinds": ["combat-units"], "options": {"deferLosses": true},
+	})
+	var no_src_proj := _barrage_projection()
+	no_src_proj["shellOptions"] = [{"id": "0", "count": 0, "label": "缓存×0",
+		"remaining": 3, "sources": []}]
+	BarrageUI.declare_target(no_src_model, "T1.01", no_src_proj)
+	expect.call(str(BarrageUI.summary(no_src_model).blocked) == "no-source"
+		and not bool(BarrageUI.fire_order(no_src_model).ok)
+		and BarrageUI.map_marks(no_src_model).is_empty(),
+		"炮击共享 · 无合法来源标注阻挡且不可开火")
+	# 六、设施目标：无横移、投影直出基地说明；开火命令带 airbase 类别。
+	var facility_model := BarrageUI.create({
+		"batteries": [{"id": "b1", "name": "炮一"}], "selected": ["b1"],
+		"targetKinds": ["combat-units", "airbase"], "options": {"deferLosses": true},
+	})
+	BarrageUI.set_target_kind(facility_model, "airbase")
+	var facility_proj := {
+		"ok": true, "preview": {"cost": 2, "strength": 20.0, "initialColumn": 4, "column": 4,
+			"hasSpotter": false, "facility": true},
+		"facility": true, "columns": ["1", "2", "3"], "shifts": [],
+		"reChoices": [],
+		"shellOptions": [{"id": "0", "count": 0, "label": "缓存×0", "remaining": 2,
+			"sources": [{"id": "d1", "hex": "D1.01", "tokens": 5, "subject": "站点甲"}]}],
+		"baseText": "2 级", "portDamageText": "",
+	}
+	BarrageUI.declare_target(facility_model, "T3.03", facility_proj)
+	BarrageUI.select_source(facility_model, "d1")
+	var facility_summary: Dictionary = BarrageUI.summary(facility_model)
+	var facility_pay_model: Dictionary = BarrageUI.pay_model(facility_model)
+	var facility_order: Dictionary = BarrageUI.fire_order(facility_model)
+	var fc: Dictionary = facility_order.command if facility_order.get("command") is Dictionary else {}
+	var fopts: Dictionary = fc.get("options", {}) if fc.get("options") is Dictionary else {}
+	expect.call(str(facility_summary.targetKind) == "airbase"
+		and str(facility_summary.projection.get("baseText", "")) == "2 级"
+		and bool(facility_pay_model.facility) and str(facility_pay_model.baseText) == "2 级"
+		and str(facility_pay_model.kindLabel) == "机场"
+		and bool(facility_order.ok) and str(fopts.get("targetKind", "")) == "airbase",
+		"炮击共享 · 设施目标只显示基地/设施信息且命令带设施类别")
+	# 七、目标方选损：候选来自投影；未分满不可提交；足额只结算一次；等待方不可代答。
+	var loss_proj := {"pairKey": "T1.01:soviet:2:1", "target": "T1.01", "side": "soviet",
+		"enemy": "soviet", "required": 2, "available": 3, "code": "1", "dg": true,
+		"units": [{"id": "e1", "name": "敌甲", "hex": "T1.01", "steps": 1},
+			{"id": "e2", "name": "敌乙", "hex": "T1.01", "steps": 2}]}
+	var loss := BarrageUI.create_loss(loss_proj)
+	var loss_start: Dictionary = BarrageUI.loss_summary(loss)
+	expect.call(int(loss_start.required) == 2 and int(loss_start.available) == 3
+		and str(loss_start.side) == "soviet" and int(loss_start.used) == 0
+		and not bool(loss_start.canConfirm), "炮击共享 · 选损按目标方投影建立候选")
+	var early_loss: Dictionary = BarrageUI.loss_confirm(loss)
+	expect.call(not bool(early_loss.ok) and str(early_loss.errorCode) == "barrage:loss-incomplete",
+		"炮击共享 · 步损选不足不可提交")
+	var bad_unit: Dictionary = BarrageUI.loss_add(loss, "e9")
+	expect.call(not bool(bad_unit.ok) and str(bad_unit.errorCode) == "barrage:unit",
+		"炮击共享 · 候选外单位不能分损")
+	var over_max: Dictionary = BarrageUI.loss_add(loss, "e1")
+	BarrageUI.loss_add(loss, "e1")
+	expect.call(bool(over_max.ok) and not bool(BarrageUI.loss_add(loss, "e1").ok)
+		and int(BarrageUI.loss_summary(loss).alloc.get("e1", 0)) == 1,
+		"炮击共享 · 不能超过该单位可用步数")
+	BarrageUI.loss_clear(loss)
+	BarrageUI.loss_add(loss, "e1")
+	BarrageUI.loss_add(loss, "e2")
+	var ready_loss: Dictionary = BarrageUI.loss_summary(loss)
+	expect.call(bool(ready_loss.canConfirm) and int(ready_loss.used) == 2
+		and str(ready_loss.summary).contains("敌甲 −1") and str(ready_loss.summary).contains("敌乙 −1"),
+		"炮击共享 · 分满后显示进度与摘要")
+	var loss_cmd_res: Dictionary = BarrageUI.loss_confirm(loss)
+	expect.call(bool(loss_cmd_res.ok)
+		and loss_cmd_res.command == {"type": "barrage-allocate",
+			"losses": [{"unitId": "e1", "steps": 1}, {"unitId": "e2", "steps": 1}],
+			"side": "soviet"}
+		and str(loss_cmd_res.side) == "soviet",
+		"炮击共享 · 可损确认生成目标方侧别的分配命令")
+	var loss_twice: Dictionary = BarrageUI.loss_confirm(loss)
+	expect.call(not bool(loss_twice.ok) and str(loss_twice.errorCode) == "barrage:done"
+		and not loss_twice.has("command"), "炮击共享 · 合法确认只结算一次")
+	var waiting_loss := BarrageUI.create_loss(loss_proj, {"waiting": true,
+		"waitingText": "等待目标方分配损失"})
+	var wait_summary: Dictionary = BarrageUI.loss_summary(waiting_loss)
+	var wait_cmd: Dictionary = BarrageUI.loss_confirm(waiting_loss)
+	var wait_add: Dictionary = BarrageUI.loss_add(waiting_loss, "e1")
+	expect.call(bool(wait_summary.waiting) and not bool(wait_summary.canConfirm)
+		and not bool(wait_cmd.ok) and str(wait_cmd.errorCode) == "barrage:waiting"
+		and not bool(wait_add.ok) and str(wait_add.errorCode) == "barrage:waiting",
+		"炮击共享 · 等待方只看等待状态不可代答")
+	var loss_model: Dictionary = BarrageUI.loss_model(waiting_loss)
+	expect.call(str(loss_model.stage) == "loss" and str(loss_model.title) == "炮击损失"
+		and int(loss_model.loss.required) == 2 and bool(loss_model.loss.waiting)
+		and str(loss_model.loss.side) == "soviet" and str(loss_model.loss.sideLabel) == "苏军",
+		"炮击共享 · 选损渲染模型带目标方侧别与等待状态")
+	BarrageUI.loss_reopen(loss)
+	var loss_again: Dictionary = BarrageUI.loss_confirm(loss)
+	expect.call(bool(loss_again.ok), "炮击共享 · 选损运行时拒绝后可回滚再确认")
+	# 八、金额封顶：投影 required 超过可用步数时按可用步数封顶。
+	var capped := BarrageUI.create_loss({"target": "T1.01", "side": "axis", "required": 9,
+		"units": [{"id": "u1", "steps": 1}, {"id": "u1", "steps": 3}]})
+	expect.call(int(BarrageUI.loss_summary(capped).required) == 1
+		and int(BarrageUI.loss_summary(capped).available) == 1
+		and (BarrageUI.loss_summary(capped).units as Array).size() == 1,
+		"炮击共享 · 选损候选去重且所需步数按可用步数封顶")
 
 
 static func _boundary(expect: Callable) -> void:
