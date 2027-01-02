@@ -408,6 +408,163 @@ func payment_sources(unit: Dictionary, amount: int, purpose := "other") -> Array
 	return FuelActions.payment_sources(_action_context(), unit, amount, purpose)
 
 
+## §12.5c 燃料 UI 只读投影：右键可用方式与各方式的可付来源/覆盖对象/费用全部由运行时判定；
+## 共享层只消费这份投影做选站与确认意图，不重算资格、费用或油标有效期。
+func _fuel_object(unit: Dictionary) -> Dictionary:
+	return {"id": str(unit.get("id", "")), "name": str(unit.get("name", unit.get("id", ""))),
+		"hex": str(unit.get("hex", ""))}
+
+
+## 单一方式单枚供油资格：本阶段需油、可移动且尚未行动；批量方式仍按 BulkFuel 窗口判。
+func _fuel_single_ready(unit: Dictionary) -> bool:
+	if unit.is_empty() or state.outcome != "" or not (state.get("pending", {}) as Dictionary).is_empty():
+		return false
+	if state.get("spent", {}).has(str(unit.get("id", ""))):
+		return false
+	if not Fuel.needs_fuel(unit, actor(), state):
+		return false
+	return _can_move(unit)
+
+
+func _fuel_paid(unit: Dictionary, method: String) -> bool:
+	if unit.is_empty():
+		return false
+	match method:
+		"formation":
+			return str(unit.get("bulkFuel", "")) == "formation"
+		"hq":
+			return bool(unit.get("hqFuelPaid", false)) or str(unit.get("bulkFuel", "")) == "hq"
+		"single":
+			return str(unit.get("bulkFuel", "")) == "" and Fuel.has_phase_fuel(state, unit)
+	return false
+
+
+func _fuel_method_available(unit: Dictionary, method: String) -> bool:
+	if unit.is_empty() or unit.side != actor():
+		return false
+	match method:
+		"single":
+			return _fuel_single_ready(unit)
+		"formation", "hq":
+			return BulkFuel.method_for(self, unit) == method
+	return false
+
+
+## 右键菜单只列此刻真正可用的方式：需油单位才有方式；单单位法要与可移动资格一致；
+## 编队/指挥部法沿用 BulkFuel 窗口与一次支付口径。
+func fuel_methods(unit_id: String) -> Array:
+	var unit: Dictionary = state.units.get(unit_id, {})
+	if unit.is_empty() or unit.side != actor():
+		return []
+	if not Fuel.needs_fuel(unit, actor(), state):
+		return []
+	var out: Array = []
+	if _fuel_method_available(unit, "single") and not _fuel_paid(unit, "single"):
+		out.append("single")
+	var bulk := BulkFuel.method_for(self, unit)
+	if bulk != "" and not _fuel_paid(unit, bulk):
+		out.append(bulk)
+	return out
+
+
+## 单枚/编队/指挥部投影。source 每项带 id/hex/tokens/subject/covered（覆盖对象由运行时算定）；
+## paid=true 表示该方式已经完成扣费，共享层据此显示已付款并禁止重复确认。
+func fuel_projection(unit_id: String, method: String) -> Dictionary:
+	var unit: Dictionary = state.units.get(unit_id, {})
+	if unit.is_empty() or unit.side != actor():
+		return {"ok": false, "errorCode": "smolensk:fuel-unit", "message": "只能为本方单位加油"}
+	if not ["single", "formation", "hq"].has(method):
+		return {"ok": false, "errorCode": "smolensk:fuel-method", "message": "未知的加油方式"}
+	var paid := _fuel_paid(unit, method)
+	if not paid and not _fuel_method_available(unit, method):
+		return {"ok": false, "errorCode": "smolensk:fuel-method", "message": "当前不能执行这项加油操作"}
+	var bulk := method != "single"
+	var cost := BulkFuel.COST if bulk else Fuel.single_unit_tokens()
+	var unit_label := "SP" if bulk else "T"
+	var subject := _fuel_object(unit)
+	var sources: Array = []
+	if not paid:
+		for raw: Variant in payment_sources(unit, cost, "fuel"):
+			if not raw is Dictionary:
+				continue
+			var row: Dictionary = raw
+			var hex := str(row.get("hex", ""))
+			var covered: Array = []
+			if bulk:
+				for id: String in BulkFuel.coverage(self, unit, method, hex):
+					var member: Dictionary = state.units.get(id, {})
+					if not member.is_empty():
+						covered.append(_fuel_object(member))
+			else:
+				covered.append(subject.duplicate(true))
+			var subject_name := "补给站"
+			var carrier: Dictionary = state.units.get(str(row.get("id", "")), {})
+			if not carrier.is_empty():
+				subject_name = str(carrier.get("name", subject_name))
+			sources.append({"id": str(row.get("id", "")), "hex": hex,
+				"tokens": int(row.get("tokens", 0)), "subject": subject_name, "covered": covered})
+	return {"ok": true, "method": method, "rule": "12.5c", "cost": cost,
+		"costLabel": "%d %s" % [cost, unit_label], "unitLabel": unit_label,
+		"subject": subject, "targets": [subject.duplicate(true)], "sources": sources, "paid": paid}
+
+
+func fuel_batch_targets(unit_ids: Variant) -> Array:
+	var out: Array = []
+	if not unit_ids is Array:
+		return out
+	for raw: Variant in (unit_ids as Array):
+		var id := str(raw)
+		if id == "" or out.has(id):
+			continue
+		if _fuel_single_ready(state.units.get(id, {})):
+			out.append(id)
+	return out
+
+
+## 批量供油（Ctrl+U）：仅收当前需要且可逐枚供油的单位；同一来源须对每一枚都足额可达，
+## 覆盖对象为整批受供单位。逐枚扣 1T 的落盘仍由会话逐条走单枚规则链。
+func fuel_batch_projection(unit_ids: Variant) -> Dictionary:
+	var targets: Array = fuel_batch_targets(unit_ids)
+	if targets.is_empty():
+		return {"ok": false, "errorCode": "smolensk:fuel-target", "message": "所选单位当前无需或不能逐枚供油"}
+	var objects: Array = []
+	for id: String in targets:
+		objects.append(_fuel_object(state.units[id]))
+	var cost := Fuel.single_unit_tokens() * targets.size()
+	var common: Dictionary = {}
+	var order: Array = []
+	for index: int in range(targets.size()):
+		var rows: Array = payment_sources(state.units[targets[index]], cost, "fuel")
+		var allowed := {}
+		for raw: Variant in rows:
+			if not raw is Dictionary:
+				continue
+			var row: Dictionary = raw
+			var id := str(row.get("id", ""))
+			allowed[id] = true
+			if index == 0:
+				common[id] = row
+		if index == 0:
+			for raw: Variant in rows:
+				if raw is Dictionary:
+					order.append(str((raw as Dictionary).get("id", "")))
+		else:
+			order = order.filter(func(id: String) -> bool: return allowed.has(id))
+	var sources: Array = []
+	for id: String in order:
+		var row: Dictionary = common.get(id, {})
+		var subject_name := "补给站"
+		var carrier: Dictionary = state.units.get(id, {})
+		if not carrier.is_empty():
+			subject_name = str(carrier.get("name", subject_name))
+		sources.append({"id": id, "hex": str(row.get("hex", "")),
+			"tokens": int(row.get("tokens", 0)), "subject": subject_name,
+			"covered": objects.duplicate(true)})
+	return {"ok": true, "method": "batch", "rule": "12.5c", "cost": cost,
+		"costLabel": "%d T" % cost, "unitLabel": "T", "subject": {},
+		"targets": objects, "targetIds": targets, "sources": sources, "paid": false}
+
+
 ## ── §12 补给阶段只读投影（共享补给 UI 的权威输入）──
 ## 是否断补、可支付来源与费用、待恢复清单、可吃缓存项、损耗待办与账本都在这里由运行时判定；
 ## 共享层只消费本投影，不重算规则、不写权威状态。

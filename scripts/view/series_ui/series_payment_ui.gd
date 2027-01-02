@@ -18,6 +18,8 @@ const STEP_PAY := "pay"
 ##   selected: 初始来源 id（无效或付不出时回退到首个可付来源）
 ##   free: 图外/免费整备，无需来源
 ##   commandType / commandExtra: 确认命令的种类与附加字段
+##   autoSelect: 进入付款时是否自动选中首个可付来源（缺省 true；燃料等模式传 false）
+##   commandMode: "payment"（缺省，确认命令带基地/飞机/来源）| "custom"（只带 commandExtra + 来源）
 static func create(context: Dictionary = {}) -> Dictionary:
 	var step := str(context.get("step", STEP_PAY))
 	if step != STEP_SELECT and step != STEP_PAY:
@@ -47,6 +49,8 @@ static func create(context: Dictionary = {}) -> Dictionary:
 		"charged": false,
 		"commandType": str(context.get("commandType", "refit-base")),
 		"commandExtra": _dict(context.get("commandExtra", {})).duplicate(true),
+		"autoSelect": bool(context.get("autoSelect", true)),
+		"commandMode": str(context.get("commandMode", "payment")),
 	}
 	_sync_selection(state)
 	return state
@@ -340,9 +344,11 @@ static func confirm_command(state: Dictionary) -> Dictionary:
 	var command: Dictionary = _dict(state.get("commandExtra", {})).duplicate(true)
 	command["type"] = str(state.get("commandType", "refit-base"))
 	var base := str(state.get("base", ""))
-	if base != "":
-		command["hex"] = base
-	command["aircraftIds"] = _array(state.get("aircraft", [])).duplicate()
+	var custom := str(state.get("commandMode", "payment")) == "custom"
+	if not custom:
+		if base != "":
+			command["hex"] = base
+		command["aircraftIds"] = _array(state.get("aircraft", [])).duplicate()
 	if not free:
 		command["source"] = selected
 	state["confirmed"] = true
@@ -504,7 +510,7 @@ static func _sync_selection(state: Dictionary) -> void:
 		keep = not row.is_empty() and bool(row.get("affordable", false))
 	if not keep:
 		selected = ""
-		if step == STEP_PAY and not free:
+		if step == STEP_PAY and not free and bool(state.get("autoSelect", true)):
 			for raw: Variant in _array(state.get("sources", [])):
 				var row: Dictionary = raw if raw is Dictionary else {}
 				if bool(row.get("affordable", false)):

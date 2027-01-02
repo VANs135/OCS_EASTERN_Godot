@@ -21,14 +21,13 @@ const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
 const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
 const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
+const FuelUI := preload("res://scripts/view/series_ui/series_fuel_ui.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
 const LandCombat := preload("res://works/smolensk/runtime/land_combat.gd")
 const Supply := preload("res://works/smolensk/runtime/supply.gd")
-const Fuel := preload("res://scripts/rules/series/fuel.gd")
 const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
-const BulkFuel := preload("res://works/smolensk/runtime/bulk_fuel.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 const Phase := preload("res://scripts/rules/series/phase_order.gd")
 const CombatSteps := preload("res://scripts/rules/series/combat_steps.gd")
@@ -61,7 +60,7 @@ var _action := ""
 var _notice := ""
 var _payment: Array = []
 var _payment_selected := ""
-var _fuel_method := "single"
+var _fuel_state: Dictionary = {}
 var _tray_click := Vector2.ZERO
 var _attackers: Array = []
 var _combat_pay := {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
@@ -546,6 +545,7 @@ func _command(action: String) -> void:
 				_attack_lead = ""
 				_defend_lead = ""
 				_payment_selected = ""
+				_fuel_state = {}
 				_attack_internal = []
 				_combat_defense_option = -1
 				_combat_terrain = ""
@@ -636,6 +636,9 @@ func _pick_hex(hex: String) -> void:
 			_refit_sync()
 			_notice = str(pay_click.get("notice", ""))
 			_render()
+			return
+	if _action == "fuel" and not _fuel_state.is_empty():
+		if _fuel_map_click(hex):
 			return
 	if _action == "move" and not _move_group.is_empty() and _game.state.pending.is_empty():
 		for member: Dictionary in _game.units_at(hex):
@@ -748,7 +751,7 @@ func _pick_hex(hex: String) -> void:
 			_notice = placed.errorMessage
 		_render()
 		return
-	if _action == "fuel" or _action == "supply-pay" or (_action == "combat" and _combat_step == 1):
+	if _action == "supply-pay" or (_action == "combat" and _combat_step == 1):
 		var sources := _payment.filter(func(entry: Dictionary): return entry.hex == hex)
 		if not sources.is_empty():
 			if sources.size() == 1:
@@ -1198,6 +1201,7 @@ func _inspect_hex(hex: String, open_panel: bool) -> void:
 	_refit_ids = []
 	_refit_source = ""
 	_refit_state = {}
+	_fuel_state = {}
 	_unit_id = ""
 	_inspect_id = ""
 	if _game.is_setup_open():
@@ -1331,11 +1335,8 @@ func _context_requested(hex: String, tray_id := "", anchor: Variant = null) -> v
 				items.append({"label": "%s · 炮击" % short, "action": _start_barrage.bind(own.id)})
 			if _game.state.phase == Phase.MOVEMENT and not _game.state.spent.has(own.id) and own.get("combat", false):
 				items.append({"label": "%s · 翻面" % short, "action": _play_command.bind({"type": "flip", "unitId": own.id})})
-				if Fuel.needs_fuel(own, _game.actor()):
-					items.append({"label": "%s · 供油 1T" % short, "action": _open_fuel.bind(own.id)})
-			var method := BulkFuel.method_for(_game, own)
-			if method != "":
-				items.append({"label": "%s · %s 1SP" % [short, _fuel_label(method)],
+			for method: String in _game.fuel_methods(own.id):
+				items.append({"label": "%s · %s" % [short, FuelUI.menu_label(method)],
 					"action": _open_fuel.bind(own.id, method)})
 			for release_row: Dictionary in _game.reserve_release_options(hex):
 				var release_unit: Dictionary = _game.state.units.get(str(release_row.unitId), own)
@@ -1549,15 +1550,90 @@ func _start_rail(id: String) -> void:
 
 
 func _fuel_label(method: String) -> String:
-	return "编队加油" if method == "formation" else ("指挥部加油" if method == "hq" else "供油")
+	return FuelUI.method_label(method)
+
+
+func _fuel_context_from_projection(projection: Dictionary, command: Dictionary) -> Dictionary:
+	return FuelUI.create({
+		"method": str(projection.get("method", "single")),
+		"rule": str(projection.get("rule", "12.5c")),
+		"cost": int(projection.get("cost", 1)),
+		"costUnit": str(projection.get("unitLabel", "T")),
+		"subject": projection.get("subject", {}),
+		"targets": projection.get("targets", []),
+		"sources": projection.get("sources", []),
+		"paid": bool(projection.get("paid", false)),
+		"command": command,
+	})
 
 
 func _open_fuel(id: String, method := "single") -> void:
 	_close_context()
+	if method == "batch":
+		_open_batch_fuel(_march_ids())
+		return
 	_unit_id = id
-	_fuel_method = method
-	_payment_selected = ""
+	var projection: Dictionary = _game.fuel_projection(id, method)
+	if not bool(projection.get("ok", false)):
+		_fuel_state = {}
+		_notice = str(projection.get("message", "当前不能执行这项加油操作"))
+		_render()
+		return
+	_fuel_state = _fuel_context_from_projection(projection,
+		{"type": "fuel", "method": method, "unitId": id})
+	_notice = ""
 	_show("fuel")
+
+
+func _open_batch_fuel(ids: Array) -> void:
+	_close_context()
+	var projection: Dictionary = _game.fuel_batch_projection(ids)
+	if not bool(projection.get("ok", false)):
+		_fuel_state = {}
+		_notice = str(projection.get("message", "所选单位当前无需或不能逐枚供油"))
+		_render()
+		return
+	_fuel_state = _fuel_context_from_projection(projection,
+		{"type": "fuel", "unitIds": (projection.get("targetIds", []) as Array).duplicate()})
+	_notice = ""
+	_show("fuel")
+
+
+func _fuel_map_click(hex: String) -> bool:
+	if _action != "fuel" or _fuel_state.is_empty():
+		return false
+	var clicked: Dictionary = FuelUI.click_hex(_fuel_state, hex)
+	if not bool(clicked.get("consumed", false)):
+		return false
+	_notice = str(clicked.get("notice", ""))
+	_render()
+	return true
+
+
+func _fuel_select_source(id: String) -> void:
+	if _fuel_state.is_empty():
+		return
+	var picked: Dictionary = FuelUI.select_source(_fuel_state, id)
+	_notice = "" if bool(picked.get("ok", false)) else str(picked.get("message", ""))
+	_render()
+
+
+func _confirm_fuel_pay() -> void:
+	if _fuel_state.is_empty():
+		return
+	var confirmed: Dictionary = FuelUI.confirm_command(_fuel_state)
+	if not bool(confirmed.get("ok", false)):
+		_notice = str(confirmed.get("message", "当前无法确认加油"))
+		_render()
+		return
+	var result: Dictionary = _dispatch(confirmed.get("command", {}))
+	if not result.ok:
+		FuelUI.reopen(_fuel_state)
+		_notice = result.errorMessage
+		_render()
+		return
+	_fuel_state = {}
+	_apply(result, "unit")
 
 
 func _close_context() -> void:
@@ -1645,6 +1721,8 @@ func _show(action: String) -> void:
 		_frontal_choice = ""
 	if action not in ["supply", "supply-pay", "supplyledger"]:
 		_supply_state = {}
+	if action != "fuel":
+		_fuel_state = {}
 	_action = action
 	_notice = ""
 	_hud.close_menu()
@@ -1655,6 +1733,9 @@ func _dismiss() -> void:
 	if _action == "supplyledger":
 		_close_supply_ledger()
 		return
+	if not _fuel_state.is_empty():
+		FuelUI.cancel(_fuel_state)
+		_fuel_state = {}
 	if _action in INSPECT_ACTIONS:
 		_show("")
 		return
@@ -1880,6 +1961,16 @@ func _render() -> void:
 		var refit_selected_hex := PaymentUI.selected_hex(_refit_state)
 		if refit_selected_hex != "":
 			_map.selected = refit_selected_hex
+	if _action == "fuel" and not _fuel_state.is_empty():
+		var fuel_marks: Dictionary = FuelUI.map_marks(_fuel_state)
+		for marked: Variant in fuel_marks:
+			_map.reach[str(marked)] = true
+			_map.payment_hexes[str(marked)] = bool(fuel_marks[marked])
+		var fuel_selected_hex := FuelUI.selected_hex(_fuel_state)
+		if fuel_selected_hex != "":
+			_map.selected = fuel_selected_hex
+	elif not _fuel_state.is_empty():
+		_fuel_state = {}
 	if _game.state.phase == Phase.SUPPLY and not _supply_state.is_empty():
 		if _action != "supplyledger":
 			var supply_marks: Dictionary = SupplyUI.map_marks(_supply_state)
@@ -1991,7 +2082,9 @@ func _render() -> void:
 	_update_hex_box()
 	_update_status()
 	if show and mode not in ["unit", "move", "view-settings"] and _action == "combat" or (
-			show and mode not in ["unit", "move", "view-settings"] and (not pending.is_empty() or _payment_selected != "")):
+			show and mode not in ["unit", "move", "view-settings"]
+			and (not pending.is_empty() or _payment_selected != ""
+				or FuelUI.selected_hex(_fuel_state) != "")):
 		var focus: String = pending.get("hex", _map.selected)
 		_map.reveal(focus, _hud.drawer.position.x)
 	if _game.state.phase == Phase.SUPPLY and not _supply_state.is_empty() \
@@ -5369,17 +5462,14 @@ func _unit_drawer() -> void:
 	_plot_reach()
 	if _game.state.phase == Phase.MOVEMENT and not _game.state.spent.has(_unit_id) and focus.get("combat", false):
 		_add_action("翻面", func(): _submit({"type": "flip", "unitId": _unit_id}, "unit"))
-		if Fuel.needs_fuel(focus, _game.actor()):
-			_add_action("供油 1T", _open_fuel.bind(_unit_id), true)
+	for method: String in _game.fuel_methods(_unit_id):
+		_add_action(FuelUI.menu_label(method), _open_fuel.bind(_unit_id, method), true)
 	if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION] and _session.can_undo_step():
 		_add_action("撤销一步", _undo_move_step)
 	if _game.state.phase in [Phase.MOVEMENT, Phase.REACTION] and _game.is_transport_point(focus):
 		_add_action("暂停", _pause_transport)
 	if focus.has("bulkFuel"):
 		_kv("燃料", _fuel_label(focus.bulkFuel) + " · 已供油")
-	var method := BulkFuel.method_for(_game, focus)
-	if method != "":
-		_add_action(_fuel_label(method) + " 1SP", _open_fuel.bind(_unit_id, method), true)
 	for artillery: Dictionary in _game.artillery_candidates():
 		if artillery.id == _unit_id:
 			_add_action("炮击", _start_barrage.bind(_unit_id), true)
@@ -5584,9 +5674,7 @@ func _confirm_move() -> void:
 
 
 func _fuel_targets() -> Array:
-	return _march_ids().filter(func(id: String) -> bool:
-		var u: Dictionary = _game.state.units.get(id, {})
-		return Fuel.needs_fuel(u, _game.actor(), _game.state) and _game._can_move(u))
+	return _game.fuel_batch_targets(_march_ids())
 
 
 func _supply_selected() -> void:
@@ -5599,63 +5687,69 @@ func _supply_selected() -> void:
 	elif _march_ids().size() == 1:
 		_open_fuel(ids[0])
 	else:
-		_open_fuel(_unit_id, "batch")
-
-
-func _batch_fuel_drawer() -> void:
-	var ids := _fuel_targets()
-	var cost := Fuel.single_unit_tokens() * ids.size()
-	_heading("批量供油", "12.5c")
-	_row("已选 %d 枚 · 仅为下列 %d 枚逐枚供油，每枚 1T" % [_march_ids().size(), ids.size()])
-	var sources: Array = []
-	for id: String in ids:
-		var unit: Dictionary = _game.state.units[id]
-		_kv(unit.name, unit.hex)
-		# 同一来源必须足额，而且能向每枚算子投送（包括编队卡车限制）。
-		if id == ids[0]:
-			sources = _game.payment_sources(unit, cost, "fuel")
-		elif not sources.is_empty():
-			var allowed: Array = _game.payment_sources(unit, cost, "fuel").map(func(s: Dictionary): return s.id)
-			sources = sources.filter(func(s: Dictionary): return allowed.has(s.id))
-	_payment_lines(sources, cost)
-	if sources.is_empty():
-		_row("没有共同足额来源，可缩小选择或改用编队供油。", Style32.MUTED)
-	if not ids.is_empty():
-		var lead: Dictionary = _game.state.units[ids[0]]
-		if BulkFuel.method_for(_game, lead) == "formation" and ids.all(func(id: String):
-				return _game.state.units[id].get("formation") == lead.formation):
-			_hud.content.add_child(Style32.button("改用整编队 1 SP · 查看覆盖", _open_fuel.bind(lead.id, "formation")))
-	_add_action("取消", _show.bind("unit"))
-	var confirm := _add_action("支付 %d T" % cost, func():
-		_submit({"type": "fuel", "unitIds": ids, "source": _payment_selected}, "unit"), true)
-	confirm.disabled = ids.is_empty() or _payment_selected == ""
+		_open_batch_fuel(ids)
 
 
 func _fuel_drawer() -> void:
-	if _fuel_method == "batch":
-		_batch_fuel_drawer()
+	if _fuel_state.is_empty():
+		_row(_notice if _notice != "" else "当前无法加油", Style32.ALERT)
+		_add_action("取消", _dismiss)
 		return
-	var unit: Dictionary = _game.state.units[_unit_id]
-	var bulk := _fuel_method != "single"
-	var cost := BulkFuel.COST if bulk else Fuel.single_unit_tokens()
-	_heading(_fuel_label(_fuel_method), "12.5c")
-	var grid := _grid()
-	_tile(grid, unit, true)
-	_kv("单位", unit.name)
-	if bulk:
-		_row("1 SP · 覆盖投送范围内的独立单位" if _fuel_method == "hq" else "1 SP · 同一来源可供油的编队成员")
-	_payment_lines(_game.payment_sources(unit, cost, "fuel"), cost)
-	if bulk and _payment_selected != "":
-		for stock: Dictionary in _payment:
-			if stock.id == _payment_selected:
-				var targets := BulkFuel.coverage(_game, unit, _fuel_method, stock.hex)
-				_kv("覆盖", "%d 枚" % targets.size())
-				for id: String in targets:
-					_row(_game.state.units[id].name, Style32.MUTED)
-	_add_action("取消", _show.bind("unit"))
-	var confirm := _add_action("支付完成", func():
-		_submit({"type": "fuel", "method": _fuel_method, "unitId": _unit_id, "source": _payment_selected}, "unit"), true)
-	confirm.disabled = _payment_selected == ""
+	var summary: Dictionary = FuelUI.summary(_fuel_state)
+	var method := str(summary.get("method", "single"))
+	_heading(str(summary.get("methodLabel", "供油")), str(summary.get("rule", "12.5c")))
+	if method == "batch":
+		var batch_grid := _grid()
+		for raw: Variant in summary.get("targets", []):
+			var item: Dictionary = raw
+			var target_unit: Dictionary = _game.state.units.get(str(item.get("id", "")), {})
+			if not target_unit.is_empty():
+				_tile(batch_grid, target_unit, true)
+		_kv("受供", "%d 枚" % (summary.get("targets", []) as Array).size())
+	else:
+		var subject: Dictionary = summary.get("subject", {})
+		var unit: Dictionary = _game.state.units.get(str(subject.get("id", "")), {})
+		if not unit.is_empty():
+			var grid := _grid()
+			_tile(grid, unit, true)
+		_kv("单位", str(subject.get("name", "")))
+	_kv("费用", str(summary.get("costLabel", "")))
+	var note := str(summary.get("note", ""))
+	if note != "":
+		_row(note, Style32.MUTED)
+	if bool(summary.get("paid", false)):
+		_row("已支付完成 · 请勿重复支付", Style32.TITLE)
+		if _notice != "":
+			_row(_notice, Style32.ALERT)
+		_add_action("完成", _dismiss, true)
+		return
+	if _notice != "":
+		_row(_notice, Style32.ALERT)
+	_rule()
+	var sources: Array = summary.get("sources", [])
+	if sources.is_empty():
+		_row(str(summary.get("blockedMessage", "无可达且足额的补给来源")), Style32.ALERT)
+	else:
+		_row("点地图高亮补给站切换付款来源；同格多来源请在下方选定", Style32.MUTED)
+		for raw: Variant in sources:
+			var row: Dictionary = raw
+			var button := Style32.button(str(row.get("label", "")),
+				_fuel_select_source.bind(str(row.get("id", ""))), bool(row.get("selected", false)))
+			button.disabled = not bool(row.get("affordable", true))
+			_hud.content.add_child(button)
+		var selected := str(summary.get("selected", ""))
+		_kv("来源", "—" if selected == "" else str(summary.get("selectedLabel", "")))
+		if selected != "":
+			_kv("付后", "%d T" % int(summary.get("afterTokens", 0)))
+			if method != "single":
+				_kv("覆盖", "%d 枚" % int(summary.get("coverageCount", 0)))
+				for raw: Variant in summary.get("coverage", []):
+					var covered: Dictionary = raw
+					_row(str(covered.get("name", covered.get("id", ""))), Style32.MUTED)
+	_add_action("取消", _dismiss)
+	var confirm_label := "支付 %d T" % int(summary.get("cost", 0)) if method == "batch" else "支付完成"
+	var confirm := _add_action(confirm_label, _confirm_fuel_pay, true)
+	confirm.disabled = not bool(summary.get("canConfirm", false))
 
 
 func _payment_lines(sources: Array, cost: int) -> void:
@@ -7495,7 +7589,7 @@ func _reset_after_load() -> void:
 	_notice = ""
 	_payment = []
 	_payment_selected = ""
-	_fuel_method = "single"
+	_fuel_state = {}
 	_tray_click = Vector2.ZERO
 	_attackers = []
 	_combat_pay = {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}

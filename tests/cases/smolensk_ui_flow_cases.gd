@@ -21,6 +21,7 @@ const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const ActionUI := preload("res://scripts/view/series_ui/series_action_ui.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
+const FuelUI := preload("res://scripts/view/series_ui/series_fuel_ui.gd")
 const SupplyRuntime := preload("res://works/smolensk/runtime/supply.gd")
 
 
@@ -57,6 +58,7 @@ static func run(ctx: Dictionary) -> void:
 	_rail_status_help_flow(expect, compare)
 	_fog_projection_flow(expect, compare)
 	_supply_phase_flow(expect, compare)
+	_fuel_three_paths_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -3012,6 +3014,380 @@ static func _supply_phase_flow(expect: Callable, compare: Callable) -> void:
 	table.free()
 
 
+static func _fuel_fixture() -> RefCounted:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	if not game.advance().ok:
+		return null
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.dumps["axis:hex:05.27b"] = {"side": "axis", "location": "hex",
+		"hex": "05.27", "tokens": 6}
+	var base: Dictionary = game.state.units["land-13"].duplicate(true)
+	base["id"] = "ind-1"
+	base["name"] = "Indep 1"
+	base["hex"] = "05.27"
+	base["formation"] = ""
+	base["printedRe"] = 1.0
+	game.state.units["ind-1"] = base
+	var attached: Dictionary = game.state.units["land-13"].duplicate(true)
+	attached["id"] = "att-1"
+	attached["name"] = "Attached 1"
+	attached["hex"] = "05.27"
+	attached["formation"] = "9 Pz Div"
+	attached["printedRe"] = 1.0
+	game.state.units["att-1"] = attached
+	game.clear_caches()
+	return game
+
+
+static func _fuel_context_labels(table: Control, hex: String, tray_id: String) -> Array:
+	var previous_anchor: Callable = table._ui.anchor_provider
+	table._ui.anchor_provider = Callable()
+	table._context_requested(hex, tray_id)
+	var labels: Array = []
+	if table._context_panel != null:
+		var rows: Variant = table._context_panel.get_meta("rows", null)
+		if rows != null and rows is Node:
+			for child: Node in (rows as Node).get_children():
+				if child is Button:
+					labels.append(str((child as Button).text))
+	table._close_context()
+	table._ui.anchor_provider = previous_anchor
+	return labels
+
+
+static func _fuel_three_paths_flow(expect: Callable, compare: Callable) -> void:
+	var game := _fuel_fixture()
+	expect.call(game != null, "燃料接入 · 真实战役夹具可用")
+	if game == null:
+		return
+	# ① 运行时投影：只有合法方式进入菜单；来源带可付额与覆盖对象；无来源/已付状态可投影。
+	compare.call(game.fuel_methods("land-13"), ["single", "formation"],
+		"燃料接入 · 编队战斗单位菜单只列单单位与编队法")
+	compare.call(game.fuel_methods("land-20"), ["single", "hq"],
+		"燃料接入 · 指挥部菜单只列单单位与指挥部法")
+	compare.call(game.fuel_methods("ind-1"), ["single"],
+		"燃料接入 · 独立无编队单位只列单单位法")
+	compare.call(game.fuel_methods("att-1"), ["single"],
+		"燃料接入 · 单枚编队单位无同编队伙伴只列单单位法")
+	compare.call(game.fuel_methods("land-19"), [],
+		"燃料接入 · 非战斗运输队不出现在加油方式菜单")
+	var single_proj: Dictionary = game.fuel_projection("land-13", "single")
+	expect.call(bool(single_proj.ok) and int(single_proj.cost) == 1
+		and str(single_proj.costLabel) == "1 T"
+		and (single_proj.sources as Array).size() == 3
+		and str((single_proj.sources as Array)[0].id) == "axis:hex:05.27"
+		and str((single_proj.sources as Array)[1].id) == "axis:hex:05.27b"
+		and (single_proj.sources as Array)[0].covered.size() == 1,
+		"燃料接入 · 单单位投影给出三种可付来源与单枚覆盖")
+	var formation_proj: Dictionary = game.fuel_projection("land-13", "formation")
+	var form_source: Dictionary = (formation_proj.sources as Array)[0]
+	var form_covered: Array = form_source.get("covered", [])
+	var form_has_subject := false
+	var form_has_outsider := false
+	for raw_item: Variant in form_covered:
+		var covered_id := str((raw_item as Dictionary).get("id", ""))
+		if covered_id == "land-13":
+			form_has_subject = true
+		if covered_id in ["att-1", "ind-1"]:
+			form_has_outsider = true
+	expect.call(bool(formation_proj.ok) and int(formation_proj.cost) == 4
+		and str(formation_proj.costLabel) == "4 SP"
+		and not bool(formation_proj.paid)
+		and str(form_source.hex) == "05.27"
+		and form_covered.size() >= 2
+		and form_has_subject and not form_has_outsider,
+		"燃料接入 · 编队法投影按运行时算定覆盖对象")
+	var hq_proj: Dictionary = game.fuel_projection("land-20", "hq")
+	var hq_source: Dictionary = (hq_proj.sources as Array)[0]
+	var hq_covered: Array = hq_source.get("covered", [])
+	var hq_ids: Array = hq_covered.map(func(item: Dictionary) -> String: return str(item.id))
+	expect.call(bool(hq_proj.ok) and int(hq_proj.cost) == 4
+		and str(hq_proj.costLabel) == "4 SP"
+		and (hq_proj.sources as Array).size() == 2
+		and hq_ids.has("land-20") and hq_ids.has("ind-1")
+		and not hq_ids.has("att-1"),
+		"燃料接入 · 指挥部投影覆盖指挥部与投送距离内独立单位")
+	var batch_proj: Dictionary = game.fuel_batch_projection(["land-13", "land-14"])
+	expect.call(bool(batch_proj.ok) and str(batch_proj.method) == "batch"
+		and int(batch_proj.cost) == 2 and str(batch_proj.costLabel) == "2 T"
+		and batch_proj.targetIds == ["land-13", "land-14"]
+		and (batch_proj.sources as Array).size() == 3
+		and (batch_proj.sources as Array)[0].covered.size() == 2,
+		"燃料接入 · 批量投影按共同足额来源与整批覆盖")
+	var reaction_game := _fuel_fixture()
+	reaction_game.state.phase = Phase.REACTION
+	reaction_game.state.phasing = "axis"
+	reaction_game.clear_caches()
+	expect.call(reaction_game.fuel_methods("land-13").is_empty(),
+		"燃料接入 · 非行动方在反应阶段不出现在右键加油方式")
+	# ② 单单位路径：右键→只此一法窗口；地图选站/同格多源；改选/取消不扣费；付款后不可重复。
+	var single_game := _fuel_fixture()
+	var single_table := _built_table(single_game)
+	var single_session: RefCounted = single_table._session
+	var rev0: int = single_session.revision()
+	var base_tokens := int(single_game.state.dumps["axis:hex:05.27"].tokens)
+	var alt_tokens := int(single_game.state.dumps["axis:hex:05.27b"].tokens)
+	var truck_cargo := int(single_game.state.units["land-19"].cargo)
+	var menu_labels: Array = _fuel_context_labels(single_table, "03.25", "land-13")
+	var land_short := ActionUI.short_name(single_game.state.units["land-13"])
+	expect.call(menu_labels.has("%s · 供油 1T" % land_short)
+		and menu_labels.has("%s · 编队加油 1SP" % land_short)
+		and not menu_labels.has("%s · 指挥部加油 1SP" % land_short),
+		"燃料接入 · 编队单位右键只列可用方式且不含指挥部法")
+	single_table._open_fuel("land-13", "single")
+	var single_summary: Dictionary = FuelUI.summary(single_table._fuel_state)
+	expect.call(single_table._action == "fuel" and str(single_table._hud.title.text) == "供油"
+		and str(single_summary.methodLabel) == "供油" and str(single_summary.costLabel) == "1 T"
+		and (single_summary.sources as Array).size() == 3
+		and str(single_summary.selected) == "" and str(single_summary.blocked) == "no-selection"
+		and not bool(single_summary.canConfirm),
+		"燃料接入 · 单单位窗专注本方式且初始不默认选来源")
+	expect.call(single_table._map.payment_hexes.has("05.27")
+		and single_table._map.payment_hexes.has("03.25")
+		and bool(single_table._map.reach.get("05.27", false)),
+		"燃料接入 · 单单位窗地图高亮候选补给格")
+	single_table._pick_hex("05.27")
+	var multi_notice := str(single_table._notice)
+	expect.call(multi_notice.contains("2 个来源")
+		and FuelUI.selected_source(single_table._fuel_state) == ""
+		and single_session.revision() == rev0,
+		"燃料接入 · 点同格多源不默认取第一条且不改修订")
+	single_table._fuel_select_source("land-19")
+	single_summary = FuelUI.summary(single_table._fuel_state)
+	expect.call(FuelUI.selected_source(single_table._fuel_state) == "land-19"
+		and int(single_summary.afterTokens) == truck_cargo - 1
+		and str(single_summary.selectedLabel).contains("Truck")
+		and bool(single_summary.canConfirm),
+		"燃料接入 · 改选编队卡车来源同步余额")
+	single_table._fuel_select_source("axis:hex:05.27b")
+	single_summary = FuelUI.summary(single_table._fuel_state)
+	expect.call(FuelUI.selected_source(single_table._fuel_state) == "axis:hex:05.27b"
+		and int(single_summary.afterTokens) == alt_tokens - 1
+		and str(single_summary.selectedLabel).contains("#2")
+		and bool(single_table._map.payment_hexes.get("05.27", false)),
+		"燃料接入 · 改选同格第二份来源同步余额与地图选中")
+	single_table._dismiss()
+	expect.call(single_table._fuel_state.is_empty() and str(single_table._action) == ""
+		and single_session.revision() == rev0
+		and int(single_game.state.dumps["axis:hex:05.27"].tokens) == base_tokens
+		and int(single_game.state.dumps["axis:hex:05.27b"].tokens) == alt_tokens
+		and int(single_game.state.units["land-19"].cargo) == truck_cargo
+		and not bool(single_game.state.units["land-13"].fueled),
+		"燃料接入 · 付款前取消不扣费不消耗修订")
+	single_table._open_fuel("land-13", "single")
+	single_table._fuel_select_source("axis:hex:05.27b")
+	single_table._confirm_fuel_pay()
+	expect.call(single_session.revision() == rev0 + 1
+		and int(single_game.state.dumps["axis:hex:05.27b"].tokens) == alt_tokens - 1
+		and int(single_game.state.dumps["axis:hex:05.27"].tokens) == base_tokens
+		and int(single_game.state.units["land-19"].cargo) == truck_cargo
+		and bool(single_game.state.units["land-13"].fueled)
+		and str(single_game.state.units["land-13"].get("fueledPhase", "")) != ""
+		and single_table._fuel_state.is_empty() and str(single_table._action) == "unit",
+		"燃料接入 · 单单位确认只扣精确选中的来源并加阶段油标")
+	expect.call(single_game.fuel_methods("land-13").is_empty(),
+		"燃料接入 · 单单位付款后右键不再出加油方式")
+	single_table._confirm_fuel_pay()
+	var repeat_single: Dictionary = single_session.dispatch({"kind": "command",
+		"revision": single_session.revision(),
+		"action": {"type": "fuel", "method": "single", "unitId": "land-13",
+			"source": "axis:hex:05.27b"}})
+	expect.call(single_session.revision() == rev0 + 1
+		and not repeat_single.ok
+		and int(single_game.state.dumps["axis:hex:05.27b"].tokens) == alt_tokens - 1,
+		"燃料接入 · 单单位付款后重复确认/重复命令都不再扣费")
+	expect.call(single_session.undo() and int(single_game.state.dumps["axis:hex:05.27b"].tokens) == alt_tokens
+		and not bool(single_game.state.units["land-13"].fueled),
+		"燃料接入 · 撤回恢复单单位油料与油标")
+	single_table.free()
+	# ③ 编队路径：右键→编队法窗；地图/清单改选同步覆盖与余额；确认覆盖整个编队。
+	var form_game := _fuel_fixture()
+	var form_table := _built_table(form_game)
+	var form_session: RefCounted = form_table._session
+	var form_rev: int = form_session.revision()
+	var d1_before := int(form_game.state.dumps["axis:hex:05.27"].tokens)
+	var d2_before := int(form_game.state.dumps["axis:hex:05.27b"].tokens)
+	var truck_before := int(form_game.state.units["land-19"].cargo)
+	form_table._open_fuel("land-13", "formation")
+	var form_summary: Dictionary = FuelUI.summary(form_table._fuel_state)
+	expect.call(form_table._action == "fuel" and str(form_table._hud.title.text) == "编队加油"
+		and str(form_summary.methodLabel) == "编队加油"
+		and str(form_summary.rule) == "12.5c"
+		and str(form_summary.costLabel) == "4 SP"
+		and (form_summary.sources as Array).size() == 3
+		and str(form_summary.selected) == "",
+		"燃料接入 · 编队法窗专注编队方式与 1SP 费用")
+	form_table._pick_hex("05.27")
+	expect.call(str(form_table._notice).contains("2 个来源")
+		and FuelUI.selected_source(form_table._fuel_state) == "",
+		"燃料接入 · 编队法点同格多源要求显式选择")
+	form_table._fuel_select_source("axis:hex:05.27")
+	form_summary = FuelUI.summary(form_table._fuel_state)
+	var cov_count := int(form_summary.coverageCount)
+	expect.call(cov_count >= 2 and int(form_summary.afterTokens) == d1_before - 4
+		and str(form_summary.coverageLabel).contains("Ge 12.Pz")
+		and str(form_summary.selectedLabel).contains("#1"),
+		"燃料接入 · 编队法选中来源显示覆盖名单与付后余额")
+	form_table._fuel_select_source("axis:hex:05.27b")
+	form_summary = FuelUI.summary(form_table._fuel_state)
+	expect.call(FuelUI.selected_source(form_table._fuel_state) == "axis:hex:05.27b"
+		and int(form_summary.afterTokens) == d2_before - 4
+		and int(form_summary.coverageCount) == cov_count
+		and form_session.revision() == form_rev,
+		"燃料接入 · 编队法改选同格来源同步余额且不扣费")
+	form_table._confirm_fuel_pay()
+	var all_bulk := true
+	for raw_item: Variant in form_covered:
+		var covered_id := str((raw_item as Dictionary).get("id", ""))
+		var member: Dictionary = form_game.state.units.get(covered_id, {})
+		if str(member.get("bulkFuel", "")) != "formation" or not bool(member.get("fueled", false)):
+			all_bulk = false
+	expect.call(form_session.revision() == form_rev + 1
+		and int(form_game.state.dumps["axis:hex:05.27b"].tokens) == d2_before - 4
+		and int(form_game.state.dumps["axis:hex:05.27"].tokens) == d1_before
+		and int(form_game.state.units["land-19"].cargo) == truck_before
+		and all_bulk
+		and not bool(form_game.state.units["att-1"].fueled)
+		and form_table._fuel_state.is_empty() and str(form_table._action) == "unit",
+		"燃料接入 · 编队法一次扣 1SP 并给覆盖内整编队加编队油标")
+	expect.call(form_game.fuel_methods("land-13").is_empty(),
+		"燃料接入 · 编队法付款后右键不再提供加油方式")
+	var repeat_formation: Dictionary = form_session.dispatch({"kind": "command",
+		"revision": form_session.revision(),
+		"action": {"type": "fuel", "method": "formation", "unitId": "land-13",
+			"source": "axis:hex:05.27b"}})
+	expect.call(not repeat_formation.ok
+		and int(form_game.state.dumps["axis:hex:05.27b"].tokens) == d2_before - 4,
+		"燃料接入 · 编队法付款后重复命令被拒且不扣费")
+	form_table._open_fuel("land-13", "formation")
+	var paid_form: Dictionary = FuelUI.summary(form_table._fuel_state)
+	expect.call(not form_table._fuel_state.is_empty() and bool(paid_form.paid)
+		and not bool(paid_form.canConfirm) and str(form_table._hud.title.text) == "编队加油",
+		"燃料接入 · 已付编队再次打开共享窗只显示已付款状态")
+	form_table._dismiss()
+	form_table.free()
+	# ④ 指挥部路径：右键→指挥部法窗；只覆盖独立单位；改选/确认与重复支付。
+	var hq_game := _fuel_fixture()
+	var hq_table := _built_table(hq_game)
+	var hq_session: RefCounted = hq_table._session
+	var hq_rev: int = hq_session.revision()
+	var hq_labels: Array = _fuel_context_labels(hq_table, "05.27", "land-20")
+	var hq_short := ActionUI.short_name(hq_game.state.units["land-20"])
+	expect.call(hq_labels.has("%s · 供油 1T" % hq_short)
+		and hq_labels.has("%s · 指挥部加油 1SP" % hq_short)
+		and not hq_labels.has("%s · 编队加油 1SP" % hq_short),
+		"燃料接入 · 指挥部右键只列单单位与指挥部法")
+	var hq_d1 := int(hq_game.state.dumps["axis:hex:05.27"].tokens)
+	var hq_d2 := int(hq_game.state.dumps["axis:hex:05.27b"].tokens)
+	hq_table._open_fuel("land-20", "hq")
+	var hq_summary: Dictionary = FuelUI.summary(hq_table._fuel_state)
+	expect.call(hq_table._action == "fuel" and str(hq_table._hud.title.text) == "指挥部加油"
+		and str(hq_summary.methodLabel) == "指挥部加油"
+		and str(hq_summary.costLabel) == "4 SP"
+		and (hq_summary.sources as Array).size() == 2
+		and str(hq_summary.selected) == "",
+		"燃料接入 · 指挥部法窗专注指挥部方式与 1SP 费用")
+	hq_table._pick_hex("05.27")
+	expect.call(str(hq_table._notice).contains("2 个来源")
+		and FuelUI.selected_source(hq_table._fuel_state) == "",
+		"燃料接入 · 指挥部法同格双站要求显式选择")
+	hq_table._fuel_select_source("axis:hex:05.27b")
+	hq_summary = FuelUI.summary(hq_table._fuel_state)
+	var hq_cov_label := str(hq_summary.coverageLabel)
+	expect.call(str(hq_summary.selectedLabel).contains("#2")
+		and int(hq_summary.afterTokens) == hq_d2 - 4
+		and hq_cov_label.contains("Indep 1")
+		and hq_cov_label.contains("Ge HQ 39th Corps")
+		and not hq_cov_label.contains("Attached 1"),
+		"燃料接入 · 指挥部覆盖预览含独立单位且不含编队单位")
+	hq_table._fuel_select_source("axis:hex:05.27")
+	hq_summary = FuelUI.summary(hq_table._fuel_state)
+	expect.call(str(hq_summary.selectedLabel).contains("#1")
+		and int(hq_summary.afterTokens) == hq_d1 - 4
+		and hq_session.revision() == hq_rev,
+		"燃料接入 · 指挥部法改选来源同步余额且不扣费")
+	hq_table._confirm_fuel_pay()
+	expect.call(hq_session.revision() == hq_rev + 1
+		and int(hq_game.state.dumps["axis:hex:05.27"].tokens) == hq_d1 - 4
+		and int(hq_game.state.dumps["axis:hex:05.27b"].tokens) == hq_d2
+		and bool(hq_game.state.units["land-20"].fueled)
+		and bool(hq_game.state.units["land-20"].hqFuelPaid)
+		and bool(hq_game.state.units["ind-1"].fueled)
+		and not bool(hq_game.state.units["att-1"].fueled)
+		and hq_table._fuel_state.is_empty() and str(hq_table._action) == "unit",
+		"燃料接入 · 指挥部付款覆盖指挥部及独立单位且不覆盖编队单位")
+	expect.call(hq_game.fuel_methods("land-20").is_empty()
+		and hq_game.fuel_methods("ind-1").is_empty()
+		and hq_game.fuel_methods("att-1") == ["single"],
+		"燃料接入 · 指挥部付款后仅未覆盖的编队单位仍需单单位法")
+	var repeat_hq: Dictionary = hq_session.dispatch({"kind": "command",
+		"revision": hq_session.revision(),
+		"action": {"type": "fuel", "method": "hq", "unitId": "land-20",
+			"source": "axis:hex:05.27"}})
+	expect.call(not repeat_hq.ok
+		and int(hq_game.state.dumps["axis:hex:05.27"].tokens) == hq_d1 - 4,
+		"燃料接入 · 指挥部付款后重复命令被拒且不扣费")
+	hq_table.free()
+	# ⑤ 批量入口与已有撤销：逐枚供油列表/共同来源/同格多源/确认扣费/撤回恢复。
+	var batch_game := _fuel_fixture()
+	var batch_table := _built_table(batch_game)
+	var batch_session: RefCounted = batch_table._session
+	var batch_rev: int = batch_session.revision()
+	batch_table._march = ["land-13", "land-14"]
+	batch_table._unit_id = "land-13"
+	batch_table._inspect_id = "land-13"
+	batch_table._supply_selected()
+	expect.call(batch_table._action == "fuel" and not batch_table._fuel_state.is_empty()
+		and str(FuelUI.method_of(batch_table._fuel_state)) == "batch"
+		and str(FuelUI.summary(batch_table._fuel_state).methodLabel) == "批量供油",
+		"燃料接入 · 多选逐枚供油打开批量共享窗")
+	var batch_summary: Dictionary = FuelUI.summary(batch_table._fuel_state)
+	expect.call(str(batch_summary.costLabel) == "2 T" and int(batch_summary.coverageCount) == 0
+		and (batch_summary.targets as Array).size() == 2
+		and (batch_summary.sources as Array).size() == 3
+		and str(batch_summary.selected) == "",
+		"燃料接入 · 批量窗按两枚计 2T 并列出共同足额来源")
+	batch_table._pick_hex("03.25")
+	expect.call(FuelUI.selected_source(batch_table._fuel_state) == "land-19"
+		and int(FuelUI.summary(batch_table._fuel_state).afterTokens)
+			== int(batch_game.state.units["land-19"].cargo) - 2,
+		"燃料接入 · 批量窗点单站格直接选定并显示整批余额")
+	batch_table._fuel_select_source("axis:hex:05.27b")
+	expect.call(FuelUI.selected_source(batch_table._fuel_state) == "axis:hex:05.27b"
+		and int(FuelUI.summary(batch_table._fuel_state).coverageCount) == 2,
+		"燃料接入 · 批量窗改选后整批覆盖与余额同步")
+	batch_table._dismiss()
+	expect.call(batch_table._fuel_state.is_empty() and batch_session.revision() == batch_rev
+		and str(batch_game.state.units["land-13"].get("fueledPhase", "")) == ""
+		and not bool(batch_game.state.units["land-13"].fueled),
+		"燃料接入 · 批量窗取消不扣费")
+	batch_table._open_batch_fuel(["land-13", "land-14"])
+	batch_table._fuel_select_source("axis:hex:05.27")
+	batch_table._confirm_fuel_pay()
+	expect.call(batch_session.revision() == batch_rev + 1
+		and int(batch_game.state.dumps["axis:hex:05.27"].tokens) == 18
+		and bool(batch_game.state.units["land-13"].fueled)
+		and bool(batch_game.state.units["land-14"].fueled)
+		and str(batch_game.state.units["land-13"].get("fueledPhase", "")) != ""
+		and batch_table._fuel_state.is_empty() and str(batch_table._action) == "unit",
+		"燃料接入 · 批量确认一次扣 2T 并给两枚加单阶段油标")
+	expect.call(batch_session.undo() and int(batch_game.state.dumps["axis:hex:05.27"].tokens) == 20
+		and not bool(batch_game.state.units["land-13"].fueled)
+		and not bool(batch_game.state.units["land-14"].fueled),
+		"燃料接入 · 批量供油撤回恢复库存与两枚油标")
+	batch_table.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -3155,3 +3531,32 @@ static func _source_guards(expect: Callable) -> void:
 		and match_src.contains("func supply_eat_quote")
 		and match_src.contains("func _supply_payment_rows"),
 		"接入守卫 · 运行时提供补给阶段只读投影与逐单位报价")
+	expect.call(table.contains("FuelUI.create") and table.contains("_fuel_map_click")
+		and table.contains("FuelUI.click_hex") and table.contains("FuelUI.select_source")
+		and table.contains("FuelUI.confirm_command") and table.contains("FuelUI.map_marks")
+		and table.contains("_open_batch_fuel") and table.contains("_confirm_fuel_pay")
+		and table.contains("FuelUI.menu_label") and table.contains("fuel_methods"),
+		"接入守卫 · 三种燃料方式接入共享选站付款模型并按运行时方式列菜单")
+	expect.call(table.contains("FuelUI.method_label") and table.contains("_fuel_select_source")
+		and table.contains("_fuel_context_from_projection")
+		and not table.contains("func _batch_fuel_drawer") and not table.contains("_fuel_method"),
+		"接入守卫 · 旧燃料局部选择态与批量私有抽屉已移除")
+	var fuel_shared := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_fuel_ui.gd")
+	expect.call(fuel_shared.contains("static func create") and fuel_shared.contains("static func click_hex")
+		and fuel_shared.contains("static func select_source")
+		and fuel_shared.contains("static func confirm_command")
+		and fuel_shared.contains("static func same_hex_groups")
+		and fuel_shared.contains("static func summary")
+		and fuel_shared.contains("fuel:paid") and fuel_shared.contains("no-coverage")
+		and fuel_shared.contains("PaymentUI.click_hex") and fuel_shared.contains("PaymentUI.confirm_command"),
+		"接入守卫 · 共享燃料模型处理同格/无来源/已付款并复用付款交互")
+	expect.call(not fuel_shared.contains("res://works/")
+		and not fuel_shared.contains("scripts/session")
+		and not fuel_shared.contains("Smolensk"),
+		"接入守卫 · 共享燃料模型不引用作品或会话")
+	expect.call(match_src.contains("func fuel_methods") and match_src.contains("func fuel_projection")
+		and match_src.contains("func fuel_batch_targets")
+		and match_src.contains("func fuel_batch_projection")
+		and match_src.contains("func _fuel_single_ready")
+		and match_src.contains("func _fuel_paid"),
+		"接入守卫 · 运行时提供加油方式/单枚/批量投影与已付款判据")

@@ -22,10 +22,19 @@ static func method_for(game: RefCounted, unit: Dictionary) -> String:
 		return "" if unit.get("hqFuelPaid", false) else "hq"
 	var formation := str(unit.get("formation", ""))
 	if formation != "" and (unit.get("combat", false) or unit.get("transportPoints", 0) > 0):
+		# 12.5c-A：一次编队法覆盖整个编队；已有编内单位获得编队油后，
+		# 其余单位只能走单独单位法（不得再用另一来源重复支付编队法）。
+		var has_mate := false
 		for other: Dictionary in state.units.values():
-			if other.side == unit.side and other.get("formation") == formation \
-					and other.get("combat", false) and other.hex != "" and not other.has("bulkFuel"):
-				return "formation"
+			if other.side != unit.side or other.get("formation") != formation \
+					or not other.get("combat", false) or other.hex == "":
+				continue
+			if other.has("bulkFuel"):
+				return ""
+			if str(other.id) != str(unit.id):
+				has_mate = true
+		if has_mate:
+			return "formation"
 	return ""
 
 

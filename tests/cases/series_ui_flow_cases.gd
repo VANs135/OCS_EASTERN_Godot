@@ -17,6 +17,7 @@ const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
 const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const SupplyUI := preload("res://scripts/view/series_ui/series_supply_ui.gd")
+const FuelUI := preload("res://scripts/view/series_ui/series_fuel_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
@@ -24,7 +25,7 @@ const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
 	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
 	"series_save_ui.gd", "series_air_ui.gd", "series_rail_ui.gd", "series_help_ui.gd",
-	"series_hotkeys.gd", "series_supply_ui.gd"]
+	"series_hotkeys.gd", "series_supply_ui.gd", "series_fuel_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -45,6 +46,7 @@ static func run(ctx: Dictionary) -> void:
 	_air_flow(expect, compare)
 	_rail_hotkey_help_flow(expect, compare)
 	_supply_flow(expect, compare)
+	_fuel_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -2211,6 +2213,215 @@ static func _shell_window(expect: Callable, compare: Callable) -> void:
 	window.set_collapsed(false)
 	expect.call(not window.is_collapsed() and window._scroll.visible, "窗口零件 · 展开恢复")
 	window.free()
+
+
+static func _fuel_flow(expect: Callable, compare: Callable) -> void:
+	# 一、第二套来源模型（编队）：输入来源 ID/格号/可付额/覆盖对象与费用，不引用任何作品名。
+	var covered := [{"id": "obj-1", "name": "受供甲", "hex": "K1.01"},
+		{"id": "obj-2", "name": "受供乙", "hex": "K1.02"}]
+	var model := FuelUI.create({
+		"method": "formation", "cost": 4, "costUnit": "SP",
+		"subject": {"id": "obj-alpha", "name": "甲部", "hex": "K1.01"},
+		"targets": covered,
+		"sources": [
+			{"id": "depot-a", "hex": "K1.01", "tokens": 9, "subject": "站点甲", "covered": covered},
+			{"id": "depot-b", "hex": "K1.01", "tokens": 6, "subject": "站点乙", "covered": covered},
+			{"id": "depot-short", "hex": "K2.02", "tokens": 2, "subject": "薄站", "covered": covered},
+			{"id": "depot-blind", "hex": "K3.03", "tokens": 8, "subject": "远站", "covered": []},
+		],
+		"command": {"type": "fuel", "method": "formation", "unitId": "obj-alpha"},
+	})
+	compare.call(FuelUI.method_label("single"), "供油", "燃料共享 · 单单位法标题")
+	compare.call(FuelUI.menu_label("single"), "供油 1T", "燃料共享 · 单单位法菜单")
+	compare.call(FuelUI.menu_label("formation"), "编队加油 1SP", "燃料共享 · 编队法菜单")
+	compare.call(FuelUI.menu_label("hq"), "指挥部加油 1SP", "燃料共享 · 指挥部法菜单")
+	compare.call(FuelUI.menu_label("batch"), "批量供油", "燃料共享 · 批量入口")
+	var summary: Dictionary = FuelUI.summary(model)
+	expect.call(str(summary.method) == "formation" and str(summary.methodLabel) == "编队加油"
+		and str(summary.rule) == "12.5c" and int(summary.cost) == 4
+		and str(summary.costLabel) == "4 SP" and str(summary.note).contains("编队"),
+		"燃料共享 · 方式/费用/说明取自输入投影")
+	expect.call((summary.sources as Array).size() == 2 and int(summary.sourceCount) == 4
+		and int(summary.usableCount) == 2, "燃料共享 · 只保留足额且有覆盖的可用来源")
+	var rows: Array = summary.sources
+	expect.call(str(rows[0].label).contains("站点甲") and str(rows[0].label).contains("#1")
+		and str(rows[1].label).contains("站点乙") and str(rows[1].label).contains("#2")
+		and bool(rows[0].sameHex) and bool(rows[1].sameHex)
+		and int(rows[0].coverageCount) == 2 and int(rows[1].afterTokens) == 2,
+		"燃料共享 · 同格多源标签带槽位、每源带覆盖与付后余额")
+	var groups: Array = summary.sameHexGroups
+	expect.call(groups.size() == 1 and bool(groups[0].multiple) and int(groups[0].count) == 2
+		and groups[0].ids == ["depot-a", "depot-b"], "燃料共享 · 同格多源分组")
+	expect.call(str(summary.selected) == "" and str(summary.blocked) == "no-selection"
+		and not bool(summary.canConfirm) and FuelUI.highlight_hexes(model) == ["K1.01"]
+		and bool(FuelUI.map_marks(model).has("K1.01")),
+		"燃料共享 · 初始不默认替玩家选来源，只高亮候选格")
+	var early: Dictionary = FuelUI.confirm_command(model)
+	expect.call(not bool(early.ok) and str(early.errorCode) == "fuel:no-selection"
+		and str(early.message).contains("来源"), "燃料共享 · 未选来源不能确认")
+	var non_candidate: Dictionary = FuelUI.click_hex(model, "K9.99")
+	expect.call(bool(non_candidate.consumed) and str(non_candidate.action) == "reject"
+		and str(non_candidate.reason) == "not-candidate"
+		and str(non_candidate.notice).contains("高亮")
+		and FuelUI.selected_source(model) == "",
+		"燃料共享 · 点非候选格消费点击且不改选择")
+	var multi_click: Dictionary = FuelUI.click_hex(model, "K1.01")
+	expect.call(bool(multi_click.consumed) and str(multi_click.action) == "choose"
+		and str(multi_click.reason) == "multiple"
+		and int(multi_click.ids.size()) == 2 and str(multi_click.notice).contains("2 个来源")
+		and FuelUI.selected_source(model) == "",
+		"燃料共享 · 点同格多源要求显式选定而非默认取第一条")
+	var short_pick: Dictionary = FuelUI.select_source(model, "depot-short")
+	expect.call(not bool(short_pick.ok) and str(short_pick.errorCode) == "fuel:insufficient",
+		"燃料共享 · 余额不足来源不能选定")
+	var blind_pick: Dictionary = FuelUI.select_source(model, "depot-blind")
+	expect.call(not bool(blind_pick.ok) and str(blind_pick.errorCode) == "fuel:coverage",
+		"燃料共享 · 无覆盖来源不能选定")
+	var missing_pick: Dictionary = FuelUI.select_source(model, "depot-x")
+	expect.call(not bool(missing_pick.ok) and str(missing_pick.errorCode) == "fuel:source",
+		"燃料共享 · 清单外来源拒绝")
+	var short_click: Dictionary = FuelUI.click_hex(model, "K2.02")
+	expect.call(bool(short_click.consumed) and str(short_click.reason) == "insufficient"
+		and str(short_click.notice).contains("余额不足"), "燃料共享 · 点余额不足格给出原因")
+	var blind_click: Dictionary = FuelUI.click_hex(model, "K3.03")
+	expect.call(bool(blind_click.consumed) and str(blind_click.reason) == "no-coverage"
+		and str(blind_click.notice).contains("覆盖"), "燃料共享 · 点无覆盖格给出原因")
+	# 改选同步更新覆盖与余额；精确选定同格第二份来源。
+	var pick_b: Dictionary = FuelUI.select_source(model, "depot-b")
+	expect.call(bool(pick_b.ok) and bool(pick_b.changed) and int(pick_b.tokens) == 6
+		and int(pick_b.afterTokens) == 2, "燃料共享 · 改选同步返回余额")
+	summary = FuelUI.summary(model)
+	expect.call(str(summary.selected) == "depot-b" and str(summary.selectedHex) == "K1.01"
+		and str(summary.selectedLabel).contains("站点乙") and str(summary.selectedLabel).contains("#2")
+		and int(summary.afterTokens) == 2 and int(summary.coverageCount) == 2
+		and str(summary.coverageLabel).contains("受供甲") and str(summary.coverageLabel).contains("受供乙")
+		and bool(summary.canConfirm) and FuelUI.map_marks(model) == {"K1.01": true},
+		"燃料共享 · 改选后覆盖对象与余额同步")
+	var pick_a: Dictionary = FuelUI.select_source(model, "depot-a")
+	summary = FuelUI.summary(model)
+	expect.call(bool(pick_a.ok) and bool(pick_a.changed) and str(summary.selected) == "depot-a"
+		and int(summary.afterTokens) == 5 and str(summary.selectedLabel).contains("站点甲")
+		and str(summary.selectedLabel).contains("#1"), "燃料共享 · 再改选回第一份来源")
+	# 确认只产出一次命令且只回传意图，不带多余字段。
+	var confirmed: Dictionary = FuelUI.confirm_command(model)
+	var command: Dictionary = confirmed.command
+	expect.call(bool(confirmed.ok) and bool(confirmed.charged) and int(confirmed.cost) == 4
+		and int(confirmed.coverageCount) == 2 and str(confirmed.source) == "depot-a",
+		"燃料共享 · 确认返回已选来源与覆盖")
+	expect.call(str(command.type) == "fuel" and str(command.method) == "formation"
+		and str(command.unitId) == "obj-alpha" and str(command.source) == "depot-a"
+		and not command.has("aircraftIds") and not command.has("hex"),
+		"燃料共享 · 自定义确认命令只带基础字段与来源")
+	summary = FuelUI.summary(model)
+	expect.call(bool(summary.paid) and bool(summary.confirmed) and not bool(summary.canConfirm)
+		and str(summary.selected) == "" and FuelUI.map_marks(model).is_empty(),
+		"燃料共享 · 确认后进入已付款状态且退出地图高亮")
+	expect.call(not bool(FuelUI.click_hex(model, "K1.01").consumed)
+		and not bool(FuelUI.select_source(model, "depot-a").ok),
+		"燃料共享 · 已付款后地图点击与改选都不再生效")
+	var repeat: Dictionary = FuelUI.confirm_command(model)
+	expect.call(not bool(repeat.ok) and str(repeat.errorCode) == "fuel:paid",
+		"燃料共享 · 已付款后不能重复支付")
+	# 运行时拒绝回滚确认标记后可再次确认。
+	FuelUI.reopen(model)
+	expect.call(not bool(FuelUI.summary(model).paid)
+		and FuelUI.selected_source(model) == "depot-a"
+		and bool(FuelUI.summary(model).canConfirm), "燃料共享 · 回滚确认保留来源")
+	var reconfirmed: Dictionary = FuelUI.confirm_command(model)
+	expect.call(bool(reconfirmed.ok) and str(reconfirmed.command.source) == "depot-a",
+		"燃料共享 · 回滚后可再次确认一次")
+	# 二、第二套来源模型（单单位）：取消不扣费、退出接管、已取消不能再确认。
+	var cancel_model := FuelUI.create({
+		"method": "single", "cost": 1, "costUnit": "T",
+		"subject": {"id": "bolt-9", "name": "螺栓九", "hex": "T7.07"},
+		"sources": [
+			{"id": "well-north", "hex": "T7.07", "tokens": 3, "subject": "北库",
+				"covered": [{"id": "bolt-9", "name": "螺栓九", "hex": "T7.07"}]},
+			{"id": "well-south", "hex": "T8.08", "tokens": 2, "subject": "南库",
+				"covered": [{"id": "bolt-9", "name": "螺栓九", "hex": "T7.07"}]},
+		],
+		"command": {"type": "fuel", "method": "single", "unitId": "bolt-9"},
+	})
+	var south_click: Dictionary = FuelUI.click_hex(cancel_model, "T8.08")
+	expect.call(bool(south_click.consumed) and str(south_click.action) == "select"
+		and str(FuelUI.selected_source(cancel_model)) == "well-south",
+		"燃料共享 · 单站格点击直接切换来源")
+	var cancelled: Dictionary = FuelUI.cancel(cancel_model)
+	expect.call(bool(cancelled.ok) and bool(cancelled.cancelled)
+		and not bool(cancelled.charged) and cancelled.command == null
+		and FuelUI.is_closed(cancel_model) and not FuelUI.is_active(cancel_model),
+		"燃料共享 · 付款前取消不扣费不产命令")
+	expect.call(not bool(FuelUI.click_hex(cancel_model, "T7.07").consumed)
+		and not bool(FuelUI.confirm_command(cancel_model).ok)
+		and FuelUI.map_marks(cancel_model).is_empty(),
+		"燃料共享 · 取消后退出地图接管且不能再确认")
+	# 三、无来源、仅余额不足、仅无覆盖：同一组件给出阻挡与点击处理。
+	var no_source := FuelUI.create({
+		"method": "single", "cost": 1, "costUnit": "T",
+		"subject": {"id": "u0", "name": "零号", "hex": "N1.01"}, "sources": [],
+		"command": {"type": "fuel", "method": "single", "unitId": "u0"},
+	})
+	var no_summary: Dictionary = FuelUI.summary(no_source)
+	expect.call(str(no_summary.blocked) == "no-source"
+		and str(no_summary.blockedMessage).contains("来源") and not bool(no_summary.canConfirm)
+		and not bool(FuelUI.confirm_command(no_source).ok), "燃料共享 · 无来源阻挡且不可确认")
+	var no_click: Dictionary = FuelUI.click_hex(no_source, "N1.01")
+	expect.call(bool(no_click.consumed) and str(no_click.reason) == "no-source",
+		"燃料共享 · 无来源时点击由同一组件消费")
+	var poor_model := FuelUI.create({
+		"method": "formation", "cost": 4, "costUnit": "SP",
+		"subject": {"id": "p1", "name": "甲", "hex": "P1.01"},
+		"sources": [{"id": "thin", "hex": "P1.01", "tokens": 1, "subject": "薄库",
+			"covered": [{"id": "p1", "name": "甲", "hex": "P1.01"}]}],
+		"command": {"type": "fuel", "method": "formation", "unitId": "p1"},
+	})
+	expect.call(str(FuelUI.summary(poor_model).blocked) == "insufficient"
+		and str(FuelUI.summary(poor_model).blockedMessage).contains("余额不足"),
+		"燃料共享 · 仅余额不足标注 insufficient")
+	var empty_cover := FuelUI.create({
+		"method": "formation", "cost": 4, "costUnit": "SP",
+		"subject": {"id": "c1", "name": "丙", "hex": "C1.01"},
+		"sources": [{"id": "lonely", "hex": "C1.01", "tokens": 8, "subject": "孤库",
+			"covered": []}],
+		"command": {"type": "fuel", "method": "formation", "unitId": "c1"},
+	})
+	expect.call(str(FuelUI.summary(empty_cover).blocked) == "no-coverage"
+		and str(FuelUI.summary(empty_cover).blockedMessage).contains("覆盖"),
+		"燃料共享 · 仅无覆盖标注 no-coverage")
+	# 四、运行时已付款：同一组件直接呈已付款且拒绝重复支付。
+	var paid_model := FuelUI.create({
+		"method": "hq", "cost": 4, "costUnit": "SP",
+		"subject": {"id": "hq-1", "name": "群部", "hex": "Q1.01"},
+		"sources": [{"id": "dep-a", "hex": "Q1.01", "tokens": 12, "subject": "仓甲",
+			"covered": [{"id": "hq-1", "name": "群部", "hex": "Q1.01"}]}],
+		"paid": true,
+		"command": {"type": "fuel", "method": "hq", "unitId": "hq-1"},
+	})
+	var paid_summary: Dictionary = FuelUI.summary(paid_model)
+	expect.call(bool(paid_summary.paid) and not bool(paid_summary.canConfirm)
+		and str(paid_summary.blocked) == "" and FuelUI.map_marks(paid_model).is_empty()
+		and not bool(FuelUI.click_hex(paid_model, "Q1.01").consumed),
+		"燃料共享 · 已付款输入直接显示完成且不接管地图")
+	var paid_again: Dictionary = FuelUI.confirm_command(paid_model)
+	expect.call(not bool(paid_again.ok) and str(paid_again.errorCode) == "fuel:paid",
+		"燃料共享 · 已付款状态不能重复确认")
+	# 五、批量入口：多枚受供对象 + 同一来源共同足额。
+	var batch_model := FuelUI.create({
+		"method": "batch", "cost": 2, "costUnit": "T", "subject": {},
+		"targets": covered,
+		"sources": [{"id": "depot-a", "hex": "K1.01", "tokens": 9, "subject": "站点甲",
+			"covered": covered}],
+		"command": {"type": "fuel", "unitIds": ["obj-1", "obj-2"]},
+	})
+	var batch_pick: Dictionary = FuelUI.click_hex(batch_model, "K1.01")
+	var batch_summary: Dictionary = FuelUI.summary(batch_model)
+	expect.call(bool(batch_pick.consumed) and str(FuelUI.selected_source(batch_model)) == "depot-a"
+		and str(batch_summary.costLabel) == "2 T" and int(batch_summary.coverageCount) == 2
+		and int(batch_summary.afterTokens) == 7, "燃料共享 · 批量入口选站同步覆盖与余额")
+	var batch_confirm: Dictionary = FuelUI.confirm_command(batch_model)
+	expect.call(bool(batch_confirm.ok)
+		and batch_confirm.command == {"type": "fuel", "unitIds": ["obj-1", "obj-2"], "source": "depot-a"},
+		"燃料共享 · 批量确认命令保持逐枚名单形状")
 
 
 static func _boundary(expect: Callable) -> void:
