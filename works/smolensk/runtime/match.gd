@@ -21,6 +21,7 @@ const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd
 const StackMovement := preload("res://works/smolensk/runtime/stack_movement.gd")
 const Rng := preload("res://scripts/core/rng.gd")
 const Zoc := preload("res://scripts/rules/series/zoc.gd")
+const Fog := preload("res://scripts/rules/series/fog_of_war.gd")
 const Stacking := preload("res://scripts/rules/series/stacking.gd")
 const AirPlanning := preload("res://works/smolensk/runtime/air_planning.gd")
 const Arrivals := preload("res://works/smolensk/runtime/arrivals.gd")
@@ -171,6 +172,160 @@ func actor() -> String:
 	if is_setup_open():
 		return str(state.get("setupSide", ""))
 	return Phase.conducted_by(state.phase, state.phasing)
+
+
+## ── 4.9a–e 战雾投影（界面只消费这份投影；绘制层不决定敌情）──
+
+## 把盘面按观察方折算成可显示投影：本方格全见；敌方格仅公开顶牌/激活飞机/设施。
+## 返回 {viewer, units: [可见算子], visibleIds, hexes: {hex: {mode, stackSizeHidden, ...}},
+##       stackSizeHidden: {hex: true}}；不透露隐藏枚数。
+func fog_projection(viewer: Variant = null) -> Dictionary:
+	var side := str(viewer) if viewer is String and str(viewer) != "" else actor()
+	var groups: Dictionary = {}
+	var order: Array = []
+	for raw_unit: Variant in state.units.values():
+		if not raw_unit is Dictionary:
+			continue
+		var unit: Dictionary = raw_unit
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		if not groups.has(hex):
+			groups[hex] = []
+			order.append(hex)
+		(groups[hex] as Array).append(unit)
+	var visible_units: Array = []
+	var visible_ids: Array = []
+	var hexes: Dictionary = {}
+	var stack_size_hidden: Dictionary = {}
+	for hex: String in order:
+		var rows: Array = groups[hex]
+		var views: Array = Fog.units_view(rows)
+		var display: Dictionary = Fog.hex_display({"viewer": side, "hex": hex, "units": views,
+			"facts": {"enemyGroundUnitAdjacent": false}})
+		var ids: Array = Fog.visible_unit_ids({"viewer": side, "units": views})
+		hexes[hex] = {
+			"mode": str(display.get("mode", "full")),
+			"stackSizeHidden": bool(display.get("stackSizeHidden", false)),
+			"hasZoc": bool(display.get("hasZoc", false)),
+			"hedgehog": bool(display.get("hedgehog", false)),
+			"visibleIds": ids.duplicate(),
+		}
+		if bool(display.get("stackSizeHidden", false)):
+			stack_size_hidden[hex] = true
+		for index: int in range(rows.size()):
+			var row: Dictionary = rows[index]
+			var uid := str(row.get("id", ""))
+			if ids.has(uid):
+				visible_units.append(row)
+				if not visible_ids.has(uid):
+					visible_ids.append(uid)
+	return {"viewer": side, "units": visible_units, "visibleIds": visible_ids,
+		"hexes": hexes, "stackSizeHidden": stack_size_hidden,
+		"hiddenStacks": stack_size_hidden.keys()}
+
+
+## 整叠 DG 前记下该方该格的公开顶牌；叠失去 ZOC 后仍由该顶牌充当公开可见层（4.9a）。
+func _public_top_id(rows: Array) -> String:
+	if rows.is_empty():
+		return ""
+	var views: Array = Fog.units_view(rows)
+	var top: Variant = Fog.top_combat_unit_of(views)
+	if top is Dictionary:
+		return str((top as Dictionary).get("id", ""))
+	var plane: Variant = Fog.top_active_plane_of(views)
+	if plane is Dictionary:
+		return str((plane as Dictionary).get("id", ""))
+	return ""
+
+
+func _sync_dg_tops(before_units: Dictionary) -> void:
+	var after: Dictionary = state.units
+	var after_stacks: Dictionary = {}
+	var order: Array = []
+	for raw_id: Variant in after:
+		var unit: Dictionary = after[raw_id] if after[raw_id] is Dictionary else {}
+		if unit.is_empty():
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		var key := "%s|%s" % [str(unit.get("side", "")), hex]
+		if not after_stacks.has(key):
+			after_stacks[key] = []
+			order.append(key)
+		(after_stacks[key] as Array).append(unit)
+	var before_stacks: Dictionary = {}
+	for raw_id: Variant in before_units:
+		var unit: Dictionary = before_units[raw_id] if before_units[raw_id] is Dictionary else {}
+		if unit.is_empty():
+			continue
+		var hex := str(unit.get("hex", ""))
+		if hex == "":
+			continue
+		var key := "%s|%s" % [str(unit.get("side", "")), hex]
+		if not before_stacks.has(key):
+			before_stacks[key] = []
+		(before_stacks[key] as Array).append(unit)
+	for key: String in order:
+		var hex := key.get_slice("|", 1)
+		var rows: Array = after_stacks[key]
+		var any_dg := false
+		for unit: Dictionary in rows:
+			if unit.get("disorganized", false) == true:
+				any_dg = true
+				break
+		if not any_dg:
+			continue
+		var before_rows: Array = before_stacks.get(key, [])
+		var was_dg := false
+		for unit: Dictionary in before_rows:
+			if unit.get("disorganized", false) == true:
+				was_dg = true
+				break
+		if was_dg:
+			var has_top := false
+			for unit: Dictionary in rows:
+				if unit.get("disorganized", false) == true and str(unit.get("dgTopHex", "")) == hex:
+					has_top = true
+					break
+			if has_top:
+				continue
+		var top_id := _public_top_id(before_rows if not before_rows.is_empty() else rows)
+		if top_id == "":
+			top_id = _public_top_id(rows)
+		if top_id == "":
+			continue
+		for unit: Dictionary in rows:
+			if unit.get("disorganized", false) == true:
+				if str(unit.get("id", "")) == top_id:
+					unit["dgTopHex"] = hex
+				else:
+					unit.erase("dgTopHex")
+	for raw_id: Variant in after:
+		var unit: Dictionary = after[raw_id] if after[raw_id] is Dictionary else {}
+		if unit.is_empty():
+			continue
+		if unit.get("disorganized", false) != true and unit.has("dgTopHex"):
+			unit.erase("dgTopHex")
+
+
+## 手动切方（热键 T）：只翻行动方，不改状态机进度；有待决/初设/移动中拒绝。
+func switch_actor() -> Dictionary:
+	if is_setup_open():
+		return Result.failure("smolensk:switch-setup", "初设阶段不能手动切方")
+	if str(state.outcome) != "":
+		return Result.failure("smolensk:switch-outcome", "对局已结束")
+	if not (state.pending as Dictionary).is_empty():
+		return Result.failure("smolensk:switch-pending", "先完成当前结算")
+	if not StackMovement.active(self).is_empty():
+		return Result.failure("smolensk:switch-moving", "先结束当前移动")
+	var before := actor()
+	state.phasing = "soviet" if state.phasing == "axis" else "axis"
+	clear_caches()
+	_log("切方：%s → %s" % ["轴心" if before == "axis" else "苏军",
+		"轴心" if actor() == "axis" else "苏军"])
+	return Result.success({"actor": actor(), "previous": before})
 
 
 func units_at(hex: String) -> Array:
@@ -1751,7 +1906,9 @@ func apply_panzer_dg(unit_id: String) -> Dictionary:
 		if obligation.unitIds.has(unit_id):
 			if not state.units.has(unit_id):
 				return Result.failure("smolensk:panzer-unit", "单位不在场")
+			var before_units: Dictionary = state.units.duplicate(true)
 			state.units[unit_id]["disorganized"] = true
+			_sync_dg_tops(before_units)
 			state.panzerDgResolved[str(obligation.group)] = unit_id
 			_log("%s 投 DG：%s（3.4a %s）" % [str(obligation.group), state.units[unit_id].get("name", unit_id), obligation.reason])
 			return Result.success(true)
@@ -2663,6 +2820,9 @@ func _apply_action_patch(patch: Dictionary) -> void:
 		if (state_sets as Dictionary).has("convertedRailEdges"):
 			state["railHeads"] = RailActions.derive_rail_heads(_action_context(), "axis")
 	var upserts: Variant = patch.get("unitUpserts", {})
+	var before_units: Dictionary = {}
+	if upserts is Dictionary and not (upserts as Dictionary).is_empty():
+		before_units = state.units.duplicate(true)
 	if upserts is Dictionary:
 		for id: Variant in upserts:
 			var row: Dictionary = (upserts as Dictionary)[id]
@@ -2676,6 +2836,10 @@ func _apply_action_patch(patch: Dictionary) -> void:
 	if removes is Array:
 		for id: Variant in removes:
 			state.units.erase(str(id))
+	if before_units.is_empty() and removes is Array and not (removes as Array).is_empty():
+		before_units = {}
+	if not before_units.is_empty():
+		_sync_dg_tops(before_units)
 	var dump_upserts: Variant = patch.get("dumpUpserts", {})
 	if dump_upserts is Dictionary:
 		for id: Variant in dump_upserts:

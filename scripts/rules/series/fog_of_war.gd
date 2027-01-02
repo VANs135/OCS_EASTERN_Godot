@@ -6,6 +6,7 @@ extends RefCounted
 ## 第三冬的格号、算子来源与界面投影片留在作品层。
 
 const Modes := preload("res://scripts/rules/series/modes.gd")
+const Zoc := preload("res://scripts/rules/series/zoc.gd")
 
 const FOG_RULE := "4.9a"
 const STACK_ORDER_RULE := "4.8b"
@@ -29,6 +30,52 @@ static func side_label(side: String) -> String:
 	return "轴心国" if side == "axis" else "苏联"
 
 
+## 把作品盘面算子折算成战雾视图（§4.9a–e）：只映射字段，不自行裁决策略。
+## 缺省字段按「无 ZOC、无 DG、非设施」处理，不臆造隐藏信息。
+static func unit_view(unit: Dictionary) -> Dictionary:
+	var raw_kind := str(unit.get("kind", ""))
+	var is_air := raw_kind in ["air", "aircraft"]
+	var face := str(unit.get("mode", "combat"))
+	var dg: bool = unit.get("disorganized", false) == true or unit.get("dg", false) == true
+	var strat := Modes.is_strategic(unit)
+	var reserve := Modes.has_reserve_marker(unit)
+	var in_combat_mode: bool = face == "combat" and not dg and not strat and not reserve
+	var hex := str(unit.get("hex", ""))
+	var dg_top_hex := str(unit.get("dgTopHex", ""))
+	var attack_capable: bool = unit.get("attackCapable", false) == true \
+		and not bool(unit.get("bracketed", false))
+	var facility: bool = unit.get("isFacility", false) == true \
+		or raw_kind in ["facility", "sp", "airbase", "hedgehog"]
+	return {
+		"id": str(unit.get("id", "")),
+		"side": str(unit.get("side", "")),
+		"name": str(unit.get("name", "")),
+		"kind": "air" if is_air else "ground",
+		"isCombat": unit.get("combat", false) == true or unit.get("isCombat", false) == true,
+		"attackCapable": attack_capable,
+		"inCombatMode": in_combat_mode,
+		"projectsZoc": false if is_air else Zoc.projects_zoc(unit),
+		"airStatus": ("active" if bool(unit.get("active", false)) else "inactive") if is_air else null,
+		"isFacility": facility,
+		"isHedgehog": unit.get("isHedgehog", false) == true or raw_kind == "hedgehog",
+		"mode": "strat" if strat else face,
+		"dg": dg,
+		"dgStackTop": dg and dg_top_hex != "" and dg_top_hex == hex,
+		"outOfSupply": unit.get("outOfSupply", false) == true,
+		"steps": int(unit.get("steps", 0)),
+		"printedSteps": int(unit.get("printedSteps", 0)),
+		"internalStocks": unit.get("internalStocks", null),
+	}
+
+
+static func units_view(units: Array) -> Array:
+	var rows: Array = []
+	for raw_unit: Variant in units:
+		if raw_unit is Dictionary:
+			rows.append(unit_view(raw_unit))
+	return rows
+
+
 ## 4.9a：最上方战斗模式的可攻击单位；若全堆叠无 ZOC，则退为最上方战斗单位。
 ## 堆叠顺序取调用方给出的数组顺序（所有者的实际摆放），本模块不重排。
 static func top_combat_unit_of(units: Array) -> Variant:
@@ -47,6 +94,16 @@ static func top_combat_unit_of(units: Array) -> Variant:
 		for unit: Dictionary in ground:
 			if unit.get("inCombatMode", false) == true and unit.get("attackCapable", false) == true:
 				return unit
+		# 有 ZOC 单位但没有任何「战斗模式的可攻击单位」⇒ 退回最上方战斗单位（4.9a 括号内规则）
+	# 4.9a：整叠失去 ZOC 后，原公开顶牌若仍在原格，不因回退到数组首项而额外翻出一枚。
+	var retained: Variant = null
+	for unit: Dictionary in ground:
+		if unit.get("isCombat", false) == true and unit.get("dg", false) == true \
+				and unit.get("dgStackTop", false) == true:
+			retained = unit
+			break
+	if retained != null:
+		return retained
 	for unit: Dictionary in ground:
 		if unit.get("isCombat", false) == true:
 			return unit

@@ -11,7 +11,8 @@ const SERIES_FILES := ["series_theme.gd", "series_icon.gd", "series_shell.gd", "
 	"series_barrage_ui.gd", "series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd",
 	"series_combat_ui.gd", "series_advance_ui.gd", "series_retreat_ui.gd",
 	"series_reinforcement_ui.gd", "series_payment_ui.gd", "series_save_ui.gd",
-	"series_air_ui.gd", "series_window.gd"]
+	"series_air_ui.gd", "series_rail_ui.gd", "series_help_ui.gd", "series_hotkeys.gd",
+	"series_window.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -581,7 +582,7 @@ static func _shared_boundary(expect: Callable, compare: Callable) -> void:
 		expect.call(not text.contains("scripts/session"), "通规 UI 不引用会话外壳 · " + name)
 	var shell_text := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
 	expect.call(shell_text.contains("default_sides") and shell_text.contains("tileFactory"), "壳暴露双方与棋子工厂注入点")
-	compare.call(SERIES_FILES.size(), 16, "共享层文件数")
+	compare.call(SERIES_FILES.size(), 19, "共享层文件数")
 
 
 static func _shared_parts(expect: Callable, compare: Callable) -> void:

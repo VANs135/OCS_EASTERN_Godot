@@ -19,7 +19,7 @@ const PHASE_LABELS := {"aircraft-refit": "飞机整备", "reinforcement": "增�
 const FORM_LABELS := {"setup": "初设中（尚未建立会话）", "advancing": "可推进",
 	"awaiting": "待结算", "terminated": "已终止"}
 const COMMANDS := ["advance", "setup-move", "setup-air-batch", "setup-flip", "setup-reserve", "flip", "reserve-release", "fuel", "move", "finish-move", "stop", "supply-choose", "supply-forage", "supply-recover", "supply-eat",
-	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-mission-begin", "air-mission-continue", "air-mission-settle", "air-mission-return", "air-segment", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "mobilization-submit", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
+	"supply-assign-losses", "combat-roll", "combat-terrain", "combat-settle", "combat-retreat", "combat-retreat-paths", "combat-advance", "overrun-roll", "breakout", "breakout-return", "refit-base", "refit-air-box", "air-mission", "air-mission-begin", "air-mission-continue", "air-mission-settle", "air-mission-return", "air-segment", "side-next", "air-interception", "airdrop-plan", "airdrop-cancel", "airdrop-delay", "artillery-barrage", "barrage-allocate", "arrival-place", "arrival-remove", "variable-repl", "variable-supply", "special-repl", "special-pick", "special-return", "rebuild", "security-place", "security-remove", "panzer-dg", "dump-panzer", "mobilization-unlock", "mobilization-batch", "mobilization-submit", "transport-load", "transport-unload", "transport-merge", "transport-split", "extender-convert", "extender-split", "extender-collapse", "rail-transport", "rail-convert", "airbase-work", "hedgehog-work", "dump-blow", "consolidate", "breakdown-create", "breakdown-absorb", "construction-marker", "frontal-reserve"]
 
 var _game: RefCounted
 var _record: Dictionary
@@ -771,6 +771,8 @@ func _run(action: Dictionary) -> Dictionary:
 	match str(action.type):
 		"advance":
 			return _game.advance()
+		"side-next":
+			return _game.switch_actor()
 		"setup-move":
 			if action.has("unitIds"):
 				if not _is_string_list(action.unitIds):
@@ -1087,8 +1089,10 @@ static func _is_loss_list(value: Variant) -> bool:
 func project() -> Dictionary:
 	var state: Dictionary = _game.state
 	var units: Array = []
-	for id: String in state.units:
-		var unit: Dictionary = state.units[id]
+	# 隐藏信息在投影阶段过滤：界面只拿得到观察方可见的算子（4.9a），不再事后裁剪绘制层。
+	var fog: Dictionary = _game.fog_projection(_game.actor())
+	for unit: Dictionary in fog.get("units", []):
+		var id := str(unit.get("id", ""))
 		units.append({"id": id, "name": str(unit.get("name", "")), "side": str(unit.get("side", "")),
 			"definitionId": str(unit.get("definitionId", "")),
 			"hex": str(unit.get("hex", "")), "kind": str(unit.get("kind", "")),
@@ -1104,6 +1108,9 @@ func project() -> Dictionary:
 		"actor": _game.actor(), "turn": int(state.get("turn", 1)), "date": str(_game.board.date),
 		"outcome": str(state.outcome), "pending": state.pending.duplicate(true),
 		"units": units, "dumps": state.dumps.duplicate(true),
+		"fog": {"viewer": str(fog.get("viewer", "")),
+			"visibleIds": (fog.get("visibleIds", []) as Array).duplicate(),
+			"stackSizeHidden": (fog.get("stackSizeHidden", {}) as Dictionary).duplicate(true)},
 		"supplyCaches": state.get("supplyCaches", {}).duplicate(true),
 		"history": state.history.slice(maxi(0, state.history.size() - 20)),
 		"commands": COMMANDS.duplicate(),

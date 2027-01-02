@@ -52,6 +52,8 @@ static func run(ctx: Dictionary) -> void:
 	_air_flow_combat(expect, compare)
 	_air_flow_interception(expect, compare)
 	_air_transfer_capacity(expect, compare)
+	_rail_status_help_flow(expect, compare)
+	_fog_projection_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -2347,6 +2349,393 @@ static func _air_transfer_capacity(expect: Callable, compare: Callable) -> void:
 		and table._action == "" and table._air_planes.is_empty()
 		and str(table._notice).contains("转场"),
 		"空军转场 · 容量内的单机转场成功并清窗")
+	table.free()
+
+
+static func _temp_save() -> String:
+	return OS.get_temp_dir().path_join("ocs_issue15_%d.json" % Time.get_ticks_usec())
+
+
+static func _built_table(game: RefCounted, save_path := "") -> Control:
+	var table := Table.new()
+	table._game = game
+	table._session = MatchSession.from_match(game, save_path)
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._map = Canvas.new()
+	table._map.size = Vector2(1200, 800)
+	table._briefing = false
+	table._hud.build(table._map, {
+		"tileFactory": Callable(table, "_tray_tile"),
+		"gearItems": table._gear_items(),
+	})
+	table._ui = ActionUI.new(table._hud, ThemeDB.fallback_font, Callable(table, "_tile_factory"),
+		table, Callable(table._map, "screen_center"))
+	table._hud.requested.connect(Callable(table, "_command"))
+	table._build_save_layer()
+	table._build_help_layer()
+	table._render()
+	return table
+
+
+static func _ui_button_texts(node: Node) -> Array:
+	var out: Array = []
+	for child: Node in node.get_children():
+		if child is Button:
+			out.append(str((child as Button).text))
+	return out
+
+
+static func _ui_labels(node: Node, out: Array) -> void:
+	if node is Label:
+		out.append(str((node as Label).text))
+	for child: Node in node.get_children():
+		_ui_labels(child, out)
+
+
+static func _hotkey(code: int, ctrl := false) -> InputEventKey:
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = code
+	key.ctrl_pressed = ctrl
+	return key
+
+
+static func _rail_status_help_flow(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "顶栏接入 · 战役可开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["airSegment"] = "movement"
+	game.state["airMissionFlow"] = {}
+	game.clear_caches()
+	var save_path := _temp_save()
+	var table := _built_table(game, save_path)
+	# ① 顶栏按决策方只列三枚盒：死人堆 / 地图外空军盒 / 地图外盒。
+	compare.call(table._hud._side_buttons.keys(), ["axis"], "顶栏接入 · 只建决策方盒组")
+	var axis_buttons: Array = table._hud._side_buttons["axis"]
+	compare.call(axis_buttons.size(), 3, "顶栏接入 · 决策方三枚盒")
+	var axis_tips: Array = []
+	var axis_names: Array = []
+	for button: Button in axis_buttons:
+		axis_tips.append(button.tooltip_text)
+		axis_names.append(button.name)
+	compare.call(axis_tips, ["死人堆 · 轴", "地图外空军盒 · 轴", "地图外盒 · 轴"],
+		"顶栏接入 · 盒组顺序与方短名")
+	for action: String in ["track", "status", "log", "undo", "settings"]:
+		expect.call(table._hud._inspector_buttons.has(action), "顶栏接入 · 保留入口 " + action)
+	var track_button: Button = table._hud._inspector_buttons["track"]
+	var log_button: Button = table._hud._inspector_buttons["log"]
+	var undo_button: Button = table._hud._inspector_buttons["undo"]
+	var settings_button: Button = table._hud._inspector_buttons["settings"]
+	compare.call(track_button.tooltip_text, "容量轨", "顶栏接入 · 容量轨入口")
+	compare.call(log_button.tooltip_text, "战报", "顶栏接入 · 战报入口")
+	expect.call(str(undo_button.tooltip_text).begins_with("撤回"), "顶栏接入 · 撤回入口")
+	compare.call(undo_button.disabled, true, "顶栏接入 · 无步可撤时撤回禁用")
+	compare.call(settings_button.tooltip_text, "设置与菜单", "顶栏接入 · 设置齿轮入口")
+	# 点盒开对应抽屉：死亡堆 / 空军盒 / 地图外盒都走决策方。
+	axis_buttons[0].pressed.emit()
+	expect.call(str(table._action) == "dead-axis" and str(table._hud.title.text).contains("死亡堆"),
+		"顶栏接入 · 点死人堆开决策方死亡堆抽屉")
+	axis_buttons[1].pressed.emit()
+	expect.call(str(table._action) == "air-axis" and str(table._hud.title.text).contains("图外机场"),
+		"顶栏接入 · 点空军盒开图外机场抽屉")
+	axis_buttons[2].pressed.emit()
+	expect.call(str(table._action) == "offmap-axis" and str(table._hud.title.text).contains("地图外盒"),
+		"顶栏接入 · 点地图外盒开地图外盒抽屉")
+	# 对手盒不能从决策方界面打开（不泄露敌方盒内容）。
+	table._command("dead-soviet")
+	expect.call(str(table._action) == "dead-soviet"
+		and str(table._hud.title.text).contains("仅决策方")
+		and str(table._notice) == "" and table._box_units.is_empty(),
+		"顶栏接入 · 对手盒拒绝查看且不列算子")
+	table._command("log")
+	expect.call(str(table._action) == "log" and table._hud.title.text == "战报",
+		"顶栏接入 · 点战报开战报抽屉")
+	table._command("track")
+	expect.call(str(table._action) == "track" and table._hud.title.text == "容量轨",
+		"顶栏接入 · 点容量轨开容量轨抽屉")
+	table._command("settings")
+	expect.call(table._hud.menu_open(), "顶栏接入 · 齿轮打开菜单")
+	compare.call(_ui_button_texts(table._hud._menu_box), ["设置", "表", "存读档", "退出对局"],
+		"顶栏接入 · 齿轮内为设置/表/存读档/退出对局")
+	table._hud.close_menu()
+	# ② 战况菜单固定四项，仅补给阶段插入补给账本。
+	table._clear_selection()
+	table._command("status")
+	compare.call(_ui_button_texts(table._hud._menu_box), ["操作反馈", "记录轨与盒", "增援", "胜利条件"],
+		"战况接入 · 非补给阶段四项")
+	table._command("status")
+	game.state.phase = Phase.SUPPLY
+	table._command("status")
+	compare.call(_ui_button_texts(table._hud._menu_box), ["操作反馈", "记录轨与盒", "增援", "补给账本", "胜利条件"],
+		"战况接入 · 补给阶段插入补给账本")
+	table._handle_cancel()
+	expect.call(not table._hud.menu_open(), "战况接入 · Esc 收起战况菜单")
+	game.state.phase = Phase.MOVEMENT
+	# ③ 终局窗。
+	table._clear_selection()
+	game.state.outcome = "axis"
+	table._render()
+	expect.call(table._hud.drawer.visible and table._hud.tag.text.strip_edges() == "终局"
+		and str(table._hud.title.text) == table._scenario_title(),
+		"终局接入 · 终局窗标题与“终局”标记")
+	var end_labels: Array = []
+	_ui_labels(table._hud.content, end_labels)
+	expect.call(end_labels.has("结果") and end_labels.any(func(text: String) -> bool:
+		return text == "轴心方胜") and end_labels.any(func(text: String) -> bool:
+		return text.contains("回合")),
+		"终局接入 · 终局窗展示结果与回合")
+	game.state.outcome = ""
+	table._render()
+	# ④ 问号帮助：图标打开、Esc 只退一层、输入框焦点不触发。
+	table._command("log")
+	table._handle_hotkey_event(_hotkey(KEY_QUESTION), null)
+	expect.call(table._help_window_open() and table._help_window.title_label.text == "快捷键说明",
+		"帮助接入 · 问号打开快捷键说明窗")
+	var help_labels: Array = []
+	_ui_labels(table._help_window, help_labels)
+	var help_text := "\n".join(PackedStringArray(help_labels))
+	expect.call(help_text.contains("1 / M") and help_text.contains("Ctrl + S")
+		and help_text.contains("?"), "帮助接入 · 说明窗列出按键与说明")
+	table._handle_cancel()
+	expect.call(not table._help_window_open() and str(table._action) == "log",
+		"帮助接入 · Esc 先关帮助且不误关下层动作")
+	table._handle_cancel()
+	expect.call(str(table._action) == "", "帮助接入 · 再按 Esc 才关下层动作")
+	var edit := LineEdit.new()
+	table._handle_hotkey_event(_hotkey(KEY_QUESTION), edit)
+	expect.call(not table._help_window_open(), "帮助接入 · 输入框聚焦时问号不触发帮助")
+	edit.free()
+	# ⑤ Ctrl+S 打开存读档；Esc 关上；T 切方后顶栏与盒组跟决策方；H 折叠抽屉。
+	table._handle_hotkey_event(_hotkey(KEY_S, true), null)
+	expect.call(table._save_window_open(), "热键接入 · Ctrl+S 打开存读档窗")
+	table._handle_cancel()
+	expect.call(not table._save_window_open(), "热键接入 · Esc 关存读档窗")
+	table._handle_hotkey_event(_hotkey(KEY_T), null)
+	expect.call(str(game.actor()) == "soviet", "热键接入 · T 只翻行动方")
+	table._render()
+	compare.call(table._hud._side_buttons.keys(), ["soviet"], "热键接入 · 切方后顶栏只列苏方盒组")
+	var soviet_tips: Array = []
+	for button: Button in table._hud._side_buttons.get("soviet", []):
+		soviet_tips.append(button.tooltip_text)
+	compare.call(soviet_tips, ["死人堆 · 苏", "地图外空军盒 · 苏", "地图外盒 · 苏"],
+		"热键接入 · 切方后盒组换方短名")
+	table._command("log")
+	expect.call(table._hud.drawer.visible, "热键接入 · 先开抽屉以便折叠")
+	table._handle_hotkey_event(_hotkey(KEY_H), null)
+	expect.call(table._hud.drawer_collapsed(), "热键接入 · H 折叠抽屉")
+	table._handle_hotkey_event(_hotkey(KEY_H), null)
+	expect.call(not table._hud.drawer_collapsed(), "热键接入 · H 再展开抽屉")
+	table._command("log")
+	table.free()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	# ⑥ 整堆叠 S 与工具键 1/2、Enter 结束移动/推进守卫。
+	var loaded2 := Match.start(1977, "01-smolensk-campaign")
+	if loaded2.ok:
+		var game2: RefCounted = loaded2.value
+		game2.state.setupFinished = true
+		game2.state.setupSide = ""
+		game2.state.phase = Phase.MOVEMENT
+		game2.state.phasing = "axis"
+		game2.state.pending = {}
+		game2.state.outcome = ""
+		game2.state.spent = {}
+		game2.clear_caches()
+		var stack_hex := ""
+		var stack_ids: Array = []
+		var by_hex := {}
+		for unit: Dictionary in game2.state.units.values():
+			if unit.side == "axis" and unit.kind != "aircraft" and str(unit.hex) != "":
+				if not by_hex.has(str(unit.hex)):
+					by_hex[str(unit.hex)] = []
+				(by_hex[str(unit.hex)] as Array).append(str(unit.id))
+		for hex: String in by_hex:
+			if (by_hex[hex] as Array).size() >= 2:
+				stack_hex = hex
+				stack_ids = by_hex[hex]
+				break
+		expect.call(stack_hex != "", "热键接入 · 开局存在可整堆叠的己方堆叠")
+		var table2 := _built_table(game2)
+		if stack_hex != "":
+			table2._unit_id = str(stack_ids[0])
+			table2._inspect_id = str(stack_ids[0])
+			table2._selected_hex = stack_hex
+			table2._march = []
+			table2._render()
+			table2._handle_hotkey_event(_hotkey(KEY_S), null)
+			compare.call(table2._march.size(), stack_ids.size(), "热键接入 · S 整堆叠选中同格本方地面单位")
+			expect.call(str(table2._notice).contains("整堆叠"), "热键接入 · S 给整堆叠反馈")
+			table2._handle_hotkey_event(_hotkey(KEY_S), null)
+			compare.call(table2._march.size(), 0, "热键接入 · S 再按关闭整堆叠")
+			table2._handle_hotkey_event(_hotkey(KEY_M), null)
+			expect.call(str(table2._action) == "move", "热键接入 · M 对选中己方单位进入移动")
+			table2._clear_selection()
+			table2._handle_hotkey_event(_hotkey(KEY_B), null)
+			compare.call(table2._action, "", "热键接入 · 未选单位按 B 不误入战斗")
+			expect.call(str(table2._notice).contains("先选"), "热键接入 · 未选单位按 B 给出提示")
+			var rev_before: int = table2._session.revision()
+			var phase_before := str(game2.state.phase)
+			table2._handle_move_end()
+			expect.call(table2._session.revision() > rev_before and str(game2.state.phase) != phase_before,
+				"热键接入 · 无待决时 Enter 进入下一阶段")
+		table2.free()
+	# ⑦ 源码守卫：热键入口先判输入框/控件焦点；顶栏经投影模型；战况/帮助走共享。
+	var table_src := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
+	expect.call(table_src.contains("Hotkeys.is_typing_owner(focus)")
+		and table_src.contains("Hotkeys.control_owns_key(event, focus)"),
+		"接入守卫 · 热键先放行输入框与控件自有键")
+	expect.call(table_src.contains("RailUI") and table_src.contains("_sync_rail_projection")
+		and table_src.contains("rebuild_rail") and table_src.contains("boxKind"),
+		"接入守卫 · 顶栏盒组由作品投影驱动并交共享模型建条")
+	expect.call(table_src.contains("HelpUI") and table_src.contains("_toggle_help")
+		and table_src.contains("_handle_cancel"), "接入守卫 · 问号帮助接共享窗并纳入 Esc 链")
+	expect.call(table_src.contains("_status_menu_items()") and table_src.contains("show_status_menu"),
+		"接入守卫 · 战况菜单仍走统一入口")
+
+
+static func _fog_unit(id: String, side: String, hex: String, definition_id: String) -> Dictionary:
+	return {"id": id, "definitionId": definition_id, "name": id, "side": side, "hex": hex,
+		"kind": "ground", "combat": true, "attackCapable": true, "bracketed": false,
+		"mode": "combat", "moveMode": false, "reserve": false, "fueled": true,
+		"formation": "", "ability": [], "abilities": [], "printedRe": 1.0,
+		"printedSteps": 2, "steps": 2, "stepsLost": 0, "allowance": 6.0,
+		"mobility": "leg", "transportPoints": 0, "cargo": 0}
+
+
+static func _fog_plane(id: String, side: String, hex: String, active: bool) -> Dictionary:
+	return {"id": id, "definitionId": "", "name": id, "side": side, "hex": hex,
+		"kind": "aircraft", "active": active, "steps": 2, "stepsLost": 0, "reduced": false,
+		"mode": "combat", "ability": [], "abilities": []}
+
+
+static func _fog_ids(rows: Array) -> Array:
+	var out: Array = []
+	for raw: Variant in rows:
+		if raw is Dictionary:
+			out.append(str((raw as Dictionary).get("id", "")))
+	out.sort()
+	return out
+
+
+static func _fog_projection_flow(expect: Callable, compare: Callable) -> void:
+	var loaded := Match.start(1977, "01-smolensk-campaign")
+	if not loaded.ok:
+		expect.call(false, "战雾接入 · 战役可开局")
+		return
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.MOVEMENT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state.units.clear()
+	game.state.dumps.clear()
+	game.state.airBases.clear()
+	game.state.markers.clear()
+	var definition_id := ""
+	for key: Variant in game.catalog.groundUnits.keys():
+		definition_id = str(key)
+		break
+	expect.call(definition_id != "", "战雾接入 · 有可用的地面单位定义")
+	var hexes: Array = game.board.area.keys()
+	expect.call(hexes.size() > 2, "战雾接入 · 地图有可用格")
+	var own_hex := str(hexes[0])
+	var enemy_hex := str(hexes[1])
+	game.state.units = {
+		"own1": _fog_unit("own1", "axis", own_hex, definition_id),
+		"own2": _fog_unit("own2", "axis", own_hex, definition_id),
+		"e1": _fog_unit("e1", "soviet", enemy_hex, definition_id),
+		"e2": _fog_unit("e2", "soviet", enemy_hex, definition_id),
+		"eplane": _fog_plane("eplane", "soviet", enemy_hex, true),
+		"eplane2": _fog_plane("eplane2", "soviet", enemy_hex, false),
+	}
+	game.clear_caches()
+	var table := Table.new()
+	table._game = game
+	table._session = MatchSession.from_match(game)
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._map = Canvas.new()
+	table._map.size = Vector2(1200, 800)
+	table._briefing = false
+	table._hud.build(table._map, {"tileFactory": Callable(table, "_tray_tile"),
+		"gearItems": table._gear_items()})
+	table._ui = ActionUI.new(table._hud, ThemeDB.fallback_font, Callable(table, "_tile_factory"),
+		table, Callable(table._map, "screen_center"))
+	table._render()
+	# ① 观察方=决策方：己方全见；敌方格只见公开顶牌 + 最上方激活飞机。
+	var fog: Dictionary = table._fog
+	compare.call(str(fog.viewer), "axis", "战雾接入 · 投影观察方为决策方")
+	compare.call(_fog_ids(fog.units), ["e1", "eplane", "own1", "own2"],
+		"战雾接入 · 敌方只投影顶牌与激活飞机，己方全见")
+	expect.call(not _fog_ids(fog.units).has("e2") and not _fog_ids(fog.units).has("eplane2"),
+		"战雾接入 · 隐藏算子与未激活飞机不进入投影")
+	expect.call(_fog_ids(table._map.display_units) == _fog_ids(fog.units),
+		"战雾接入 · 地图只画投影算子而非自行筛敌情")
+	expect.call(bool(table._map.stack_size_hidden.get(enemy_hex, false)),
+		"战雾接入 · 敌方堆叠格不画枚数角标")
+	var cell: Dictionary = fog.hexes.get(enemy_hex, {})
+	expect.call(str(cell.get("mode", "")) == "topOnly" and bool(cell.get("stackSizeHidden", false))
+		and bool(cell.get("hasZoc", false)), "战雾接入 · 敌方格投影题为 topOnly/隐藏枚数/有 ZOC")
+	compare.call(str((fog.hexes.get(own_hex, {}) as Dictionary).get("mode", "")), "full",
+		"战雾接入 · 己方格全见")
+	# 底栏/抽屉不泄露敌方隐藏算子。
+	table._pick_hex(enemy_hex)
+	table._render()
+	compare.call(_fog_ids(table._visible_stack(enemy_hex)), ["e1", "eplane"],
+		"战雾接入 · 底栏/抽屉只见可见顶牌与激活飞机")
+	expect.call(table._hud._tray_row.get_child_count() <= 2, "战雾接入 · 底栏不列敌方隐藏算子")
+	compare.call(str(table._hud._hex_stack.text), "2", "战雾接入 · 格信息盒堆叠数按可见算子")
+	expect.call(table._session.view().units.size() <= 4, "战雾接入 · 会话投影已按观察方过滤")
+	# ② 整叠 DG：公开顶牌仍在场；新进入的 ZOC 单位优先。
+	var dg_e1 := _fog_unit("e1", "soviet", enemy_hex, definition_id)
+	dg_e1["disorganized"] = true
+	var dg_e2 := _fog_unit("e2", "soviet", enemy_hex, definition_id)
+	dg_e2["disorganized"] = true
+	game._apply_action_patch({"unitUpserts": {"e1": dg_e1, "e2": dg_e2}})
+	expect.call(str(game.state.units["e1"].get("dgTopHex", "")) == enemy_hex
+		and not game.state.units["e2"].has("dgTopHex"),
+		"战雾接入 · 整叠 DG 只在原公开顶牌记保留格")
+	table._render()
+	fog = table._fog
+	expect.call(_fog_ids(fog.units).has("e1") and not _fog_ids(fog.units).has("e2"),
+		"战雾接入 · 整叠 DG 后仍只公开原顶牌")
+	expect.call(not bool((fog.hexes.get(enemy_hex, {}) as Dictionary).get("hasZoc", true)),
+		"战雾接入 · 整叠 DG 无 ZOC 且顶牌不换人")
+	game._apply_action_patch({"unitUpserts": {
+		"e3": _fog_unit("e3", "soviet", enemy_hex, definition_id),
+	}})
+	table._render()
+	fog = table._fog
+	expect.call(_fog_ids(fog.units).has("e3") and not _fog_ids(fog.units).has("e1")
+		and _fog_ids(fog.units).has("eplane"),
+		"战雾接入 · 新进入 ZOC 单位优先公开并替换旧顶牌")
+	# ③ 切方：行动方改苏军，投影与地图立刻改用苏方视角，不泄露旧视角隐藏单位。
+	var switched: Dictionary = table._dispatch({"type": "side-next"})
+	expect.call(switched.ok and str(game.actor()) == "soviet", "战雾接入 · 会话切方成功")
+	table._render()
+	fog = table._fog
+	compare.call(str(fog.viewer), "soviet", "战雾接入 · 切方后投影观察方随行动方")
+	var soviet_ids := _fog_ids(fog.units)
+	expect.call(soviet_ids.has("e2") and soviet_ids.has("e1") and soviet_ids.has("e3")
+		and soviet_ids.has("own1") and not soviet_ids.has("own2"),
+		"战雾接入 · 切方后苏方全见己方、只给原轴方公开顶牌（不泄露 own2）")
+	expect.call(_fog_ids(table._map.display_units) == soviet_ids,
+		"战雾接入 · 切方后地图投影同步，不残留旧视角算子")
+	expect.call(not _fog_ids(table._session.view().units).has("own2"),
+		"战雾接入 · 切方后会话投影不泄露旧视角隐藏单位")
 	table.free()
 
 

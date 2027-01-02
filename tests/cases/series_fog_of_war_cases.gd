@@ -18,6 +18,7 @@ static func run(ctx: Dictionary) -> void:
 	_test_combat_reveal(expect)
 	_test_policy(expect)
 	_test_helpers(expect)
+	_test_dg_public_top(expect)
 
 
 static func _unit(overrides: Dictionary = {}) -> Dictionary:
@@ -144,3 +145,48 @@ static func _test_helpers(expect: Callable) -> void:
 		"2.2 切方辅助：另一方")
 	expect.call(Fog.side_label("axis") == "轴心国" and Fog.side_label("soviet") == "苏联",
 		"2.2 切方辅助：方名")
+
+
+static func _test_dg_public_top(expect: Callable) -> void:
+	# 对照 Web fog.test.ts：整叠 DG 只保留仍在原格的公开顶牌，新进入的 ZOC 单位照常优先。
+	var other := _unit({"id": "other", "dg": true, "inCombatMode": false, "projectsZoc": false})
+	var previous := _unit({"id": "previous", "dg": true, "dgStackTop": true,
+		"inCombatMode": false, "projectsZoc": false})
+	expect.call(str(Fog.top_combat_unit_of([other, previous]).get("id", "")) == "previous",
+		"4.9a 整叠 DG 保留仍在场的公开顶牌")
+	expect.call(str(Fog.top_combat_unit_of([other, previous, _unit({"id": "new"})]).get("id", "")) == "new",
+		"4.9a 新进入的 ZOC 单位优先于整叠 DG 的保留顶牌")
+	var recovered: Dictionary = previous.duplicate(true)
+	recovered["dg"] = false
+	expect.call(str(Fog.top_combat_unit_of([other, recovered]).get("id", "")) == "other",
+		"4.9a 原顶牌摆脱 DG 后按最上方战斗单位回退")
+	expect.call(str(Fog.top_combat_unit_of([other]).get("id", "")) == "other",
+		"4.9a 仅余整叠 DG 时回退最上方战斗单位")
+	var display: Dictionary = Fog.hex_display({"viewer": "soviet", "hex": {}, "units": [other, previous],
+		"facts": NO_ENEMY_ADJACENT})
+	expect.call(str(display.mode) == "topOnly" and str(display.top.get("id", "")) == "previous"
+		and bool(display.stackSizeHidden) and not bool(display.hasZoc),
+		"4.9a 敌方格整叠 DG 只给保留顶牌、不露枚数且无 ZOC")
+	# 作品算子字段 → 战雾视图：DG / 保留顶牌 / 激活飞机 / ZOC 投射换算。
+	var raw := {"id": "u1", "side": "axis", "kind": "ground", "combat": true, "attackCapable": true,
+		"mode": "combat", "hex": "H1", "disorganized": true, "dgTopHex": "H1"}
+	var view: Dictionary = Fog.unit_view(raw)
+	expect.call(view.kind == "ground" and bool(view.dg) and bool(view.dgStackTop)
+		and not bool(view.inCombatMode) and not bool(view.projectsZoc),
+		"4.9a 单位视图 · DG 且在原格保留顶牌、无 ZOC")
+	raw["disorganized"] = false
+	view = Fog.unit_view(raw)
+	expect.call(not bool(view.dg) and not bool(view.dgStackTop) and bool(view.inCombatMode)
+		and bool(view.projectsZoc), "4.9a 单位视图 · 恢复战斗面后投射 ZOC 且不再保留顶牌")
+	raw["hex"] = "H2"
+	raw["disorganized"] = true
+	view = Fog.unit_view(raw)
+	expect.call(bool(view.dg) and not bool(view.dgStackTop),
+		"4.9a 单位视图 · 离开原格后公开顶牌不再保留")
+	var plane := Fog.unit_view({"id": "p1", "side": "axis", "kind": "aircraft", "active": true,
+		"hex": "H1", "mode": "combat"})
+	expect.call(plane.kind == "air" and str(plane.airStatus) == "active",
+		"4.9a 单位视图 · 激活飞机映射为 air/active")
+	var inactive := Fog.unit_view({"id": "p2", "side": "axis", "kind": "aircraft", "active": false,
+		"hex": "H1", "mode": "combat"})
+	expect.call(str(inactive.airStatus) == "inactive", "4.9a 单位视图 · 非激活飞机映射为 inactive")

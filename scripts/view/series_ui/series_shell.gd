@@ -8,6 +8,7 @@ signal stack_picked(id: String)
 signal stack_context_requested(id: String)
 
 const Style32 := preload("res://scripts/view/series_ui/series_theme.gd")
+const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
 
 var workspace: Control
 var advance: Button
@@ -51,14 +52,25 @@ var _drawer_expanded_rect := Rect2()
 var collapse_button: Button
 var _sides: Array = []
 var _band: Array = []
+var _rail_projection: Dictionary = {}
 var _gear_items: Array = []
 var _tile_factory: Callable = Callable()
 
 
+static func _default_box_specs() -> Array:
+	return [
+		{"kind": "dead", "glyph": "dead", "label": "死人堆"},
+		{"kind": "air", "glyph": "air", "label": "地图外空军盒"},
+		{"kind": "offmap", "glyph": "offmap", "label": "地图外盒"},
+	]
+
+
 static func default_sides() -> Array:
 	return [
-		{"id": "axis", "label": "轴心", "color": Style32.AXIS},
-		{"id": "soviet", "label": "苏军", "color": Style32.SOVIET},
+		{"id": "axis", "label": "轴心", "short": "轴", "color": Style32.AXIS,
+			"boxes": _default_box_specs()},
+		{"id": "soviet", "label": "苏军", "short": "苏", "color": Style32.SOVIET,
+			"boxes": _default_box_specs()},
 	]
 
 
@@ -71,35 +83,40 @@ static func default_gear_items() -> Array:
 
 
 static func _default_side_buttons(side: Dictionary) -> Array:
-	var id := str(side.get("id", ""))
-	var label := str(side.get("label", id))
-	return [
-		{"glyph": "dead", "label": label + "死亡堆", "action": "dead-" + id},
-		{"glyph": "air", "label": label + "空军盒", "action": "air-" + id},
-		{"glyph": "offmap", "label": label + "地图外盒", "action": "offmap-" + id},
-	]
+	var spec: Dictionary = side.duplicate()
+	if not spec.has("boxes") and not spec.has("buttons"):
+		spec["boxes"] = _default_box_specs()
+	if spec.has("buttons") and not spec.has("boxes"):
+		var id := str(spec.get("id", ""))
+		var rows: Array = []
+		for raw: Variant in (spec.get("buttons", []) as Array):
+			if raw is Dictionary:
+				var row: Dictionary = raw
+				var copy := row.duplicate()
+				rows.append(copy)
+		return rows
+	return RailUI.box_buttons(spec)
+
+
+func _default_projection(back_label: String) -> Dictionary:
+	var sides: Array = []
+	for side: Dictionary in _sides:
+		var spec: Dictionary = side.duplicate(true)
+		if not spec.has("boxes"):
+			spec["boxes"] = _default_box_specs()
+		sides.append(spec)
+	return {
+		"viewer": "",
+		"showAllSides": true,
+		"sides": sides,
+		"backLabel": back_label,
+		"capacity": {"glyph": "track", "label": "容量轨", "action": "track"},
+		"actions": {"status": "status", "log": "log", "undo": "undo", "settings": "settings"},
+	}
 
 
 func _default_band(back_label: String) -> Array:
-	var rows: Array = [{"kind": "advance"}, {"kind": "back", "label": back_label}, {"kind": "divider"}]
-	for side: Dictionary in _sides:
-		var spec: Dictionary = side.duplicate()
-		if not spec.has("buttons"):
-			spec["buttons"] = _default_side_buttons(side)
-		rows.append({"kind": "side", "id": str(spec.get("id", "")), "color": spec.get("color", Style32.TEXT),
-			"buttons": spec.get("buttons", [])})
-		rows.append({"kind": "divider"})
-	rows.append_array([
-		{"kind": "icon", "glyph": "track", "label": "容量轨", "action": "track"},
-		{"kind": "divider"},
-		{"kind": "icon", "glyph": "status", "label": "战况", "action": "status"},
-		{"kind": "icon", "glyph": "log", "label": "战报", "action": "log"},
-		{"kind": "divider"},
-		{"kind": "undo"},
-		{"kind": "spacer"},
-		{"kind": "settings"},
-	])
-	return rows
+	return RailUI.band_entries(_default_projection(back_label))
 
 
 ## config 可选项：
@@ -113,7 +130,15 @@ func build(map: Control, config: Dictionary = {}) -> void:
 	_tile_factory = config.get("tileFactory", Callable())
 	_gear_items = config.get("gearItems", default_gear_items())
 	var band: Array = config.get("band", [])
-	_band = band if not band.is_empty() else _default_band(str(config.get("backLabel", "开始台")))
+	var rail: Variant = config.get("rail", null)
+	if rail is Dictionary:
+		_rail_projection = (rail as Dictionary).duplicate(true)
+	if not band.is_empty():
+		_band = band
+	elif not _rail_projection.is_empty():
+		_band = RailUI.band_entries(_rail_projection)
+	else:
+		_band = _default_band(str(config.get("backLabel", "开始台")))
 	add_theme_constant_override("separation", 0)
 	_build_band()
 	workspace = Control.new()
@@ -155,6 +180,16 @@ func rebuild_band(entries: Array) -> void:
 		_build_band_entry(_band_strip, entry)
 
 
+## 用最新顶栏投影重建盒组与次要素（决策方/盒数量/动作都由投影决定，不写死阵营或盒数）。
+func rebuild_rail(projection: Dictionary) -> void:
+	_rail_projection = projection.duplicate(true)
+	rebuild_band(RailUI.band_entries(projection))
+
+
+func rail_projection() -> Dictionary:
+	return _rail_projection.duplicate(true)
+
+
 func _build_band_entry(strip: HBoxContainer, entry: Dictionary) -> void:
 	match str(entry.get("kind", "")):
 		"advance":
@@ -183,7 +218,10 @@ func _build_band_entry(strip: HBoxContainer, entry: Dictionary) -> void:
 		"tab":
 			_build_band_tab(strip, entry)
 		"undo":
-			var button := _band_icon(strip, "undo", str(entry.get("label", "撤回 · 当前无可撤操作")), "undo")
+			var undo_label := str(entry.get("label", "撤回"))
+			if not entry.has("label"):
+				undo_label = "撤回 · 当前无可撤操作"
+			var button := _band_icon(strip, "undo", undo_label, "undo")
 			button.disabled = true
 		"spacer":
 			var spacer := Control.new()

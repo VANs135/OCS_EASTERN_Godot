@@ -18,6 +18,8 @@ const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
 const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
+const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
+const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
 const Face := preload("res://works/smolensk/view/counter_face.gd")
 const Assets := preload("res://works/smolensk/view/assets.gd")
@@ -41,6 +43,8 @@ const CHART_SCREENS := [["crt", "CRT"], ["supply", "补给与补员"], ["tec", "
 const LAYER_OPTIONS := [["image", "扫描图"], ["grid", "网格"], ["labels", "格号"], ["edges", "河 / 路 / 铁"], ["control", "控制标记"], ["zoc", "ZOC"]]
 const AIR_KINDS := [["barrage", "轰炸"], ["hip-shoot", "低空扫射"], ["fighter-sweep", "战斗扫荡"],
 	["trainbusting", "铁路破坏"], ["air-drop", "空投"], ["transport", "空运"], ["base-transfer", "转场"]]
+const BOX_DEFS := {"dead_pile": ["dead", "死人堆"], "air_box": ["air", "地图外空军盒"],
+	"offboard": ["offmap", "地图外盒"]}
 
 var _game: RefCounted
 var _session: RefCounted
@@ -153,6 +157,12 @@ var _save_layer: Control
 var _save_backdrop: ColorRect
 var _save_window: PanelContainer
 var _save_state: Dictionary = {}
+var _help_layer: Control
+var _help_backdrop: ColorRect
+var _help_window: PanelContainer
+var _help_state: Dictionary = {}
+var _fog: Dictionary = {}
+var _rail_sig := ""
 
 
 func _ready() -> void:
@@ -204,6 +214,7 @@ func _ready() -> void:
 	})
 	_ui = ActionUI.new(_hud, _font, Callable(self, "_tile_factory"), self, Callable(_map, "screen_center"))
 	_build_save_layer()
+	_build_help_layer()
 	_host = MatchHost.new()
 	_host.configure({
 		"model": func() -> Dictionary: return _host_model(),
@@ -237,34 +248,75 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _game == null:
 		return
+	var viewport := get_viewport()
 	if event is InputEventKey and _counter_shortcut(event):
-		get_viewport().set_input_as_handled()
+		if viewport != null:
+			viewport.set_input_as_handled()
 		return
+	var focus: Control = null
+	if viewport != null:
+		focus = viewport.gui_get_focus_owner()
+	if _handle_hotkey_event(event, focus) and viewport != null:
+		viewport.set_input_as_handled()
+
+
+## 热键事件处理（返回是否消费）：输入框/控件自有键先放行，再按共享映射派发命令。
+func _handle_hotkey_event(event: InputEvent, focus: Control) -> bool:
+	if _game == null:
+		return false
+	if Hotkeys.is_typing_owner(focus):
+		return false
+	if Hotkeys.control_owns_key(event, focus):
+		return false
 	var command := Hotkeys.command_for(event)
 	if command == "":
-		return
+		return false
 	if command == "cancel":
 		_handle_cancel()
-		get_viewport().set_input_as_handled()
-		return
-	if _save_window_open() or _hud.menu_open() or _context_panel != null:
-		return
+		return true
+	if command == "help-toggle":
+		_toggle_help()
+		return true
+	if command == "save-open":
+		if _help_window_open() or _save_window_open() or _hud.menu_open():
+			return false
+		return _open_save_window()
+	if _save_window_open() or _help_window_open() or _hud.menu_open() or _context_panel != null:
+		return false
 	match command:
+		"move-end":
+			return _handle_move_end()
 		"advance":
 			_command("advance")
-			get_viewport().set_input_as_handled()
+			return true
 		"undo":
 			_command("undo")
-			get_viewport().set_input_as_handled()
+			return true
 		"zoom-in":
 			_command("plus")
-			get_viewport().set_input_as_handled()
+			return true
 		"zoom-out":
 			_command("minus")
-			get_viewport().set_input_as_handled()
+			return true
 		"fit":
 			_command("fit")
-			get_viewport().set_input_as_handled()
+			return true
+		"side-next":
+			_command("side-next")
+			return true
+		"panel-toggle":
+			_command("panel-toggle")
+			return true
+		"stack-toggle":
+			_command("stack-toggle")
+			return true
+		"tool-move":
+			_command("tool-move")
+			return true
+		"tool-battle":
+			_command("tool-battle")
+			return true
+	return false
 
 
 func _can_select_counters() -> bool:
@@ -375,11 +427,13 @@ func _flip_selected() -> void:
 func _handle_cancel() -> void:
 	if _save_window_open():
 		_close_save_window()
+	elif _help_window_open():
+		_close_help()
 	elif _hud.menu_open():
 		_hud.close_menu()
 	elif _context_panel != null:
 		_close_context()
-	elif _map.cancel_box():
+	elif _map != null and _map.cancel_box():
 		return
 	elif _can_select_counters():
 		_clear_selection()
@@ -513,8 +567,23 @@ func _command(action: String) -> void:
 			get_tree().change_scene_to_file("res://menu.tscn")
 		"settings":
 			_hud.show_gear_menu()
-		"save-load":
+		"save-load", "save-open":
 			_open_save_window()
+		"help", "help-toggle":
+			_toggle_help()
+		"side-next":
+			_switch_actor_command()
+		"panel-toggle":
+			if _hud != null and _hud.drawer != null and _hud.drawer.visible:
+				_hud.set_drawer_collapsed(not _hud.drawer_collapsed())
+		"stack-toggle":
+			_toggle_stack_march()
+		"tool-move":
+			_tool_move()
+		"tool-battle":
+			_tool_battle()
+		"move-end":
+			_handle_move_end()
 		"air-segment-toggle":
 			var next_segment := "barrage" if _game.air_segment() == "movement" else "movement"
 			var segment_result := _dispatch({"type": "air-segment", "segment": next_segment})
@@ -799,6 +868,160 @@ func _finish_march() -> void:
 		_inspect_id = ""
 		_march.clear()
 	_apply(result, "")
+
+
+func _handle_move_end() -> bool:
+	if not _moving().is_empty():
+		_finish_march()
+		return true
+	if _briefing or _game.is_setup_open() or _game.state.outcome != "" \
+			or not _game.state.pending.is_empty() or _action != "":
+		return false
+	_command("advance")
+	return true
+
+
+func _switch_actor_command() -> void:
+	if _briefing or _game.is_setup_open() or _game.state.outcome != "" \
+			or not _game.state.pending.is_empty() or not _moving().is_empty():
+		_notice = "当前不能切方"
+		_render()
+		return
+	var result := _dispatch({"type": "side-next"})
+	if result.ok:
+		_notice = "已切到 " + _side(_game.actor())
+		_unit_id = ""
+		_inspect_id = ""
+		_march.clear()
+		_selected_hex = ""
+		_target = ""
+		_action = ""
+	else:
+		_notice = str(result.errorMessage)
+	_render()
+
+
+func _toggle_stack_march() -> void:
+	if _briefing or _game.is_setup_open() or _game.state.outcome != "" \
+			or not _game.state.pending.is_empty() or _action not in ["", "unit"]:
+		return
+	if not _march.is_empty():
+		_march.clear()
+		_notice = "整堆叠已关闭"
+		_render()
+		return
+	var lead := _unit_id
+	if lead == "" and _selected_hex != "":
+		for unit: Dictionary in _game.units_at(_selected_hex):
+			if unit.side == _game.actor() and unit.kind != "aircraft":
+				lead = str(unit.get("id", ""))
+				break
+	if lead == "":
+		_notice = "先选一枚己方地面单位"
+		_render()
+		return
+	var origin := str(_game.state.units.get(lead, {}).get("hex", ""))
+	var ids: Array = []
+	for unit: Dictionary in _game.units_at(origin):
+		if unit.side == _game.actor() and unit.kind != "aircraft":
+			ids.append(str(unit.get("id", "")))
+	if ids.size() <= 1:
+		_notice = "该格本方仅一枚单位，无需整堆叠"
+		_render()
+		return
+	_unit_id = lead
+	_inspect_id = lead
+	_selected_hex = origin
+	_march = ids
+	_notice = "整堆叠 · 同格 %d 枚" % ids.size()
+	_render()
+
+
+func _tool_move() -> void:
+	if _briefing or _game.is_setup_open() or _game.state.outcome != "" \
+			or not _game.state.pending.is_empty() or not _moving().is_empty():
+		return
+	var unit: Dictionary = _game.state.units.get(_unit_id, {})
+	if unit.is_empty() or unit.side != _game.actor() or unit.kind == "aircraft" \
+			or str(unit.get("hex", "")) == "":
+		_notice = "先选一枚可移动的己方地面单位（6.1）"
+		_render()
+		return
+	_notice = ""
+	_show("move")
+
+
+func _tool_battle() -> void:
+	if _briefing or _game.is_setup_open() or _game.state.outcome != "" \
+			or not _game.state.pending.is_empty() or not _moving().is_empty():
+		return
+	var unit_id := _unit_id if _unit_id != "" else _inspect_id
+	if unit_id == "":
+		_notice = "先选一枚己方单位，再点敌格发起战斗（9.0）"
+		_render()
+		return
+	if _attack_markers().is_empty():
+		_notice = "当前选中单位没有可攻击目标"
+	else:
+		_notice = "右键标「突」敌格发起突袭，或标「战」敌格发起战斗"
+	_render()
+
+
+func _rail_projection() -> Dictionary:
+	var cards: Array = []
+	var docs: Variant = _game.catalog.get("documents", {})
+	if docs is Dictionary:
+		var aux: Variant = (docs as Dictionary).get("auxCards", {})
+		if aux is Dictionary:
+			var raw_cards: Variant = (aux as Dictionary).get("cards", [])
+			if raw_cards is Array:
+				cards = raw_cards
+	var side_defs: Array = [
+		{"id": "axis", "label": "轴心", "short": "轴", "color": Style32.AXIS},
+		{"id": "soviet", "label": "苏军", "short": "苏", "color": Style32.SOVIET},
+	]
+	var sides: Array = []
+	for raw_side: Variant in side_defs:
+		var side: Dictionary = raw_side
+		var boxes: Array = []
+		for box_kind: String in ["dead_pile", "air_box", "offboard"]:
+			var card: Dictionary = {}
+			for raw_card: Variant in cards:
+				if raw_card is Dictionary and str((raw_card as Dictionary).get("side", "")) == str(side.get("id", "")) \
+						and str((raw_card as Dictionary).get("boxKind", "")) == box_kind:
+					card = raw_card
+					break
+			if card.is_empty() or not BOX_DEFS.has(box_kind):
+				continue
+			var glyph := str(BOX_DEFS[box_kind][0])
+			var caption := str(BOX_DEFS[box_kind][1])
+			boxes.append({"kind": glyph, "glyph": glyph, "label": caption,
+				"action": "%s-%s" % [glyph, str(side.get("id", ""))]})
+		var spec: Dictionary = side.duplicate()
+		spec["boxes"] = boxes
+		sides.append(spec)
+	return {
+		"viewer": "" if _briefing else _game.actor(),
+		"sides": sides,
+		"capacity": {"glyph": "track", "label": "容量轨", "action": "track"},
+		"actions": {"status": "status", "log": "log", "undo": "undo", "settings": "settings"},
+		"backLabel": "开始台",
+	}
+
+
+func _rail_signature(projection: Dictionary) -> String:
+	return "%s|%s" % [str(projection.get("viewer", "")), str(projection.get("sides", []))]
+
+
+func _sync_rail_projection() -> void:
+	if _hud == null:
+		return
+	var projection := _rail_projection()
+	var sig := _rail_signature(projection)
+	if sig == _rail_sig:
+		return
+	_rail_sig = sig
+	_hud.rebuild_rail(projection)
 
 
 func _move_to(hex: String) -> void:
@@ -1603,6 +1826,8 @@ func _render() -> void:
 		if not pending.is_empty() or _briefing or _game.state.outcome != "":
 			mode = "supply" if pending.get("kind") == "attrition" else "sheet"
 	var show := mode != "" or setup_open
+	_fog = _game.fog_projection(_game.actor())
+	_sync_rail_projection()
 	_hud.set_band_side("" if _briefing else _game.actor())
 	_hud.reset_drawer(show, mode)
 	_map.show_image = bool(_layers.image)
@@ -1611,6 +1836,7 @@ func _render() -> void:
 	_map.show_edges = bool(_layers.edges)
 	_map.show_control = bool(_layers.control)
 	_map.show_zoc = bool(_layers.zoc)
+	_map.set_projection(_fog)
 	_map.selected = _selected_hex if _target == "" else _target
 	_map.focused_unit = _setup_unit if setup_open else _unit_id
 	_map.visible_side = _game.actor() if setup_open and not _briefing else ""
@@ -1669,7 +1895,7 @@ func _render() -> void:
 				for candidate: String in _air_target_hexes():
 					_map.reach[candidate] = true
 	_payment = []
-	var stack: Array = _game.units_at(_selected_hex)
+	var stack: Array = _visible_stack(_selected_hex)
 	if _action == "variable-supply":
 		for candidate: String in _game.variable_supply_candidates():
 			_map.reach[candidate] = true
@@ -1749,6 +1975,16 @@ func _render() -> void:
 	_map.queue_redraw()
 
 
+## 界面可见堆叠：只取战雾投影放行的算子（4.9a），不在抽屉/底栏另行展示隐藏算子。
+func _visible_stack(hex: String) -> Array:
+	var rows: Array = _game.units_at(hex)
+	if _fog.is_empty():
+		return rows
+	var visible_ids: Array = _fog.get("visibleIds", [])
+	return rows.filter(func(unit: Dictionary) -> bool:
+		return visible_ids.has(str(unit.get("id", ""))))
+
+
 func _update_hex_box() -> void:
 	if _game == null:
 		return
@@ -1760,8 +1996,7 @@ func _update_hex_box() -> void:
 	var terrain: String = cell.get("city", {}).get("level", cell.terrain)
 	var owner: String = _game.state.control.get(hex, "")
 	_hud.update_hex("%s  %s" % [hex, TERRAIN_NAMES.get(terrain, TERRAIN_NAMES.get(cell.terrain, terrain))],
-		"—" if owner == "" else _side(owner), _game.units_at(hex).size(),
-		_game.fort_level(hex))
+		"—" if owner == "" else _side(owner), _visible_stack(hex).size(), _game.fort_level(hex))
 
 
 func _update_status() -> void:
@@ -1820,11 +2055,6 @@ func _status_menu_items() -> Array:
 	]
 	if _game.state.phase == Phase.SUPPLY:
 		items.append({"label": "补给账本", "action": "supplyledger"})
-	if not _game.is_setup_open() and _game.state.outcome == "" \
-			and _game.state.phase in [Phase.MOVEMENT, Phase.REACTION, Phase.EXPLOITATION] \
-			and _game.air_mission_flow().is_empty():
-		items.append({"label": "进入轰炸环节（10.0）" if _game.air_segment() == "movement"
-			else "返回移动环节", "action": "air-segment-toggle"})
 	items.append({"label": "胜利条件", "action": "victory"})
 	return items
 
@@ -2386,6 +2616,10 @@ func _victory_view() -> void:
 func _boxes_drawer() -> void:
 	var kind := _action.get_slice("-", 0)
 	var side := _action.get_slice("-", 1)
+	if side != _game.actor():
+		_heading("盒 · 仅决策方")
+		_row("仅可查看决策方的盒（4.9a / 1.4）", Style32.MUTED)
+		return
 	var labels := {"air": "图外机场", "dead": "死亡堆", "offmap": "地图外盒"}
 	_heading(_side(side) + labels[kind], "1.4" if kind != "dead" else "")
 	var box_kind: String = str({"air": "air_box", "dead": "dead_pile", "offmap": "offboard"}.get(kind, ""))
@@ -3363,9 +3597,15 @@ func _air_mission_select_drawer() -> void:
 		_row("先选参战飞机，再点地图高亮目标格（14.2f-B）", Style32.MUTED)
 	if _notice != "":
 		_row(_notice, Style32.ALERT)
+	_add_action("进入轰炸环节（10.0）" if _game.air_segment() == "movement" else "返回移动环节",
+		_air_segment_toggle)
 	_add_action("取消", _dismiss)
 	var fire := _add_action("发起任务", _confirm_air, true)
 	fire.disabled = not bool(info.get("ok", false))
+
+
+func _air_segment_toggle() -> void:
+	_command("air-segment-toggle")
 
 
 func _air_transfer_drawer() -> void:
@@ -5042,7 +5282,7 @@ func _plot_reach() -> void:
 
 func _unit_drawer() -> void:
 	_heading("单位", _selected_hex)
-	var stack: Array = _game.units_at(_selected_hex)
+	var stack: Array = _visible_stack(_selected_hex)
 	if not _moving().is_empty() or not _march.is_empty():
 		_march_panel(stack)
 		return
@@ -6737,15 +6977,18 @@ func _save_window_open() -> bool:
 	return _save_layer != null and _save_layer.visible
 
 
-func _open_save_window() -> void:
+func _open_save_window() -> bool:
 	if _session == null or not _session.has_save_storage():
-		return
+		return false
+	if _save_layer == null or _save_window == null:
+		return false
 	_hud.close_menu()
 	_close_context()
 	_save_state = SaveUI.create(_save_context())
 	_save_layer.visible = true
 	_save_window.visible = true
 	_render_save_window()
+	return true
 
 
 func _close_save_window() -> void:
@@ -6754,6 +6997,74 @@ func _close_save_window() -> void:
 	if _save_window != null:
 		_save_window.visible = false
 	_save_state = {}
+
+
+func _build_help_layer() -> void:
+	if _hud == null or _hud.workspace == null:
+		return
+	_help_layer = Control.new()
+	_help_layer.name = "HelpLayer"
+	_help_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_layer.visible = false
+	_hud.workspace.add_child(_help_layer)
+	_help_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_help_backdrop = ColorRect.new()
+	_help_backdrop.color = Color(0, 0, 0, 0.55)
+	_help_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_help_layer.add_child(_help_backdrop)
+	_help_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_help_window = HelpUI.new_window()
+	_help_window.name = "HelpWindow"
+	_help_window.visible = false
+	_help_window.close_requested.connect(_close_help)
+	_help_layer.add_child(_help_window)
+	_hud.workspace.resized.connect(_layout_help_window)
+
+
+func _layout_help_window() -> void:
+	if _help_window == null or _hud == null or _hud.workspace == null:
+		return
+	var view: Vector2 = _hud.workspace.size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return
+	var width := minf(560.0, maxf(320.0, view.x - 24.0))
+	var height := minf(620.0, maxf(280.0, view.y - 24.0))
+	_help_window.size = Vector2(width, height)
+	_help_window.position = Vector2(maxf(0.0, (view.x - width) / 2.0),
+		maxf(0.0, (view.y - height) / 2.0))
+
+
+func _help_window_open() -> bool:
+	return _help_layer != null and _help_layer.visible
+
+
+func _open_help() -> bool:
+	if _help_layer == null or _help_window == null or _save_window_open():
+		return false
+	_hud.close_menu()
+	_close_context()
+	_help_state = HelpUI.create()
+	HelpUI.open(_help_state)
+	_help_layer.visible = true
+	_help_window.visible = true
+	HelpUI.render_window(_help_window, _help_state, {"close": _close_help})
+	_layout_help_window()
+	return true
+
+
+func _close_help() -> void:
+	if _help_layer != null:
+		_help_layer.visible = false
+	if _help_window != null:
+		_help_window.visible = false
+	_help_state = {}
+
+
+func _toggle_help() -> void:
+	if _help_window_open():
+		_close_help()
+	else:
+		_open_help()
 
 
 func _save_context() -> Dictionary:
@@ -6829,7 +7140,10 @@ func _save_intent_clear() -> Dictionary:
 
 func _reset_after_load() -> void:
 	_close_context()
+	_close_help()
 	_clear_rolls()
+	_fog = {}
+	_rail_sig = ""
 	_briefing = false
 	_unit_id = ""
 	_selected_hex = ""

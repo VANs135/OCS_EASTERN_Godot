@@ -41,6 +41,9 @@ var show_control := true
 var show_zoc := false
 var _hovered := ""
 var visible_side := ""
+var display_units: Array = []
+var stack_size_hidden: Dictionary = {}
+var _has_projection := false
 var _zoom := 1.0
 var _offset := Vector2.ZERO
 var _centers := {}
@@ -82,6 +85,14 @@ func configure(source: RefCounted, font: Font) -> void:
 			first = false
 	_bounds = _bounds.grow(RADIUS)
 	fit.call_deferred()
+
+
+## 接收作品层交来的可见投影：地图只画投影里的算子，不自行判断敌情（4.9a 在投影阶段裁剪）。
+func set_projection(projection: Dictionary) -> void:
+	display_units = projection.get("units", []) if projection.get("units", []) is Array else []
+	stack_size_hidden = projection.get("stackSizeHidden", {}) if projection.get("stackSizeHidden", {}) is Dictionary else {}
+	_has_projection = true
+	queue_redraw()
 
 
 func fit() -> void:
@@ -201,15 +212,17 @@ func _draw() -> void:
 		if drawn.has(dump.hex) and dump.tokens > 0:
 			_draw_stock(dump)
 	var piles := {}
-	for unit: Dictionary in game.state.units.values():
-		if visible_side != "" and unit.side != visible_side:
+	var shown_units: Array = display_units if _has_projection else game.state.units.values()
+	for raw_unit: Variant in shown_units:
+		if not raw_unit is Dictionary:
 			continue
+		var unit: Dictionary = raw_unit
 		if drawn.has(unit.hex):
 			if not piles.has(unit.hex):
 				piles[unit.hex] = []
 			piles[unit.hex].append(unit)
 	for hex: String in piles:
-		_draw_pile(_center(hex), piles[hex])
+		_draw_pile(_center(hex), piles[hex], bool(stack_size_hidden.get(hex, false)))
 	for hex: String in attack_markers:
 		if not drawn.has(hex):
 			continue
@@ -361,7 +374,7 @@ func _draw_stock(dump: Dictionary) -> void:
 		10, Color("#25251e"))
 
 
-func _draw_pile(at: Vector2, pile: Array) -> void:
+func _draw_pile(at: Vector2, pile: Array, hide_count := false) -> void:
 	var w := clampf(43 * _zoom, 20.0, 66.0)
 	var rect := Rect2(at - Vector2(w, w) / 2.0, Vector2(w, w))
 	var unit: Dictionary = pile[0]
@@ -388,7 +401,7 @@ func _draw_pile(at: Vector2, pile: Array) -> void:
 		draw_rect(rect.grow(1), Color("#66edff"), false, 2)
 	if pile.any(Face.is_dg):
 		Face.draw_dg(self, _font, rect.position - Vector2(6, 6), w)
-	if pile.size() > 1:
+	if pile.size() > 1 and not hide_count:
 		var chip := Rect2(rect.end - Vector2(10, 10), Vector2(15, 14))
 		draw_rect(chip, UI.PANEL)
 		draw_rect(chip, GLOW, false)

@@ -146,9 +146,9 @@ static func _test_hotkeys(expect: Callable, compare: Callable) -> void:
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.keycode = KEY_ENTER
-	compare.call(Hotkeys.command_for(key), "advance", "热键 · Enter 推进/确认")
+	compare.call(Hotkeys.command_for(key), "move-end", "热键 · Enter 结束移动/推进")
 	key.keycode = KEY_KP_ENTER
-	compare.call(Hotkeys.command_for(key), "advance", "热键 · 小键盘 Enter")
+	compare.call(Hotkeys.command_for(key), "move-end", "热键 · 小键盘 Enter")
 	key.keycode = KEY_U
 	compare.call(Hotkeys.command_for(key), "undo", "热键 · U 撤销")
 	key.keycode = KEY_ESCAPE

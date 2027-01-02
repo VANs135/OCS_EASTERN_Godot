@@ -13,13 +13,17 @@ const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.g
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
 const AirUI := preload("res://scripts/view/series_ui/series_air_ui.gd")
+const RailUI := preload("res://scripts/view/series_ui/series_rail_ui.gd")
+const HelpUI := preload("res://scripts/view/series_ui/series_help_ui.gd")
+const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
 	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
-	"series_save_ui.gd", "series_air_ui.gd"]
+	"series_save_ui.gd", "series_air_ui.gd", "series_rail_ui.gd", "series_help_ui.gd",
+	"series_hotkeys.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -38,6 +42,7 @@ static func run(ctx: Dictionary) -> void:
 	_payment_flow(expect, compare)
 	_save_flow(expect, compare)
 	_air_flow(expect, compare)
+	_rail_hotkey_help_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -1680,6 +1685,186 @@ static func _air_flow(expect: Callable, compare: Callable) -> void:
 
 static func arrive_count(value: Variant) -> int:
 	return (value as Array).size() if value is Array else 0
+
+
+static func _hotkey_event(keycode: int, modifiers := {}) -> InputEventKey:
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = keycode
+	for name: String in modifiers:
+		key.set(name, bool(modifiers[name]))
+	return key
+
+
+static func _rail_hotkey_help_flow(expect: Callable, compare: Callable) -> void:
+	# 一、顶栏投影：只列观察方盒组；盒数量、文案后缀、动作全由投影决定（不写死阵营或盒数）。
+	var projection := {
+		"viewer": "blue",
+		"sides": [
+			{"id": "blue", "label": "蓝军", "short": "蓝", "boxes": [
+				{"kind": "dead", "glyph": "dead", "label": "死人堆"},
+				{"kind": "supply", "glyph": "track", "label": "补给盒", "action": "supply-blue"},
+			]},
+			{"id": "red", "label": "红军", "short": "红", "boxes": [
+				{"kind": "dead", "label": "死人堆"},
+				{"kind": "air", "label": "地图外空军盒"},
+				{"kind": "offmap", "label": "地图外盒"},
+				{"kind": "extra", "label": "额外盒", "action": "extra-red"},
+			]},
+			{"id": "green", "label": "绿军", "short": "绿", "boxes": [
+				{"kind": "dead", "label": "死人堆"},
+			]},
+		],
+		"capacity": {"glyph": "track", "label": "容量轨", "action": "track"},
+		"actions": {"status": "status", "log": "log", "undo": "undo", "settings": "settings"},
+	}
+	var summary: Dictionary = RailUI.summary(projection)
+	compare.call(summary.sideIds, ["blue"], "顶栏投影 · 只列决策方")
+	compare.call(int(summary.boxCount), 2, "顶栏投影 · 盒数量随投影（非固定三枚）")
+	compare.call((summary.boxes as Array).map(func(row: Dictionary) -> String: return str(row.label)),
+		["死人堆 · 蓝", "补给盒 · 蓝"], "顶栏投影 · 盒名带方短名")
+	compare.call((summary.boxes as Array).map(func(row: Dictionary) -> String: return str(row.action)),
+		["dead-blue", "supply-blue"], "顶栏投影 · 盒动作来自投影")
+	var entries: Array = summary.entries
+	var side_rows: Array = []
+	var entry_actions: Array = []
+	var entry_kinds: Array = []
+	for raw_entry: Variant in entries:
+		var entry: Dictionary = raw_entry
+		entry_actions.append(str(entry.get("action", "")))
+		entry_kinds.append(str(entry.get("kind", "")))
+		if str(entry.get("kind", "")) == "side":
+			side_rows.append(entry)
+	expect.call(side_rows.size() == 1 and str(side_rows[0].get("id", "")) == "blue"
+		and (side_rows[0].get("buttons", []) as Array).size() == 2,
+		"顶栏投影 · 只建决策方盒组条目")
+	expect.call(entry_actions.has("status") and entry_actions.has("log")
+		and entry_kinds.has("undo") and entry_actions.has("settings"),
+		"顶栏投影 · 容量轨/战况/战报/撤回/设置保留")
+	# 另一套盒数量与动作的投影，同一壳可重建。
+	var shell := Shell.new()
+	shell.build(Control.new(), {"rail": projection})
+	var fired: Array = []
+	shell.requested.connect(func(action: String) -> void: fired.append(action))
+	compare.call(shell._side_buttons.keys(), ["blue"], "顶栏投影 · 壳只建一个阵营商")
+	compare.call((shell._side_buttons["blue"] as Array).size(), 2, "顶栏投影 · 壳按投影建两枚盒")
+	var blue_tips: Array = []
+	for button: Button in shell._side_buttons["blue"]:
+		blue_tips.append(button.tooltip_text)
+	compare.call(blue_tips, ["死人堆 · 蓝", "补给盒 · 蓝"], "顶栏投影 · 按钮提示带方短名")
+	(shell._side_buttons["blue"][1] as Button).pressed.emit()
+	compare.call(fired, ["supply-blue"], "顶栏投影 · 自定义盒动作回传")
+	for action: String in ["track", "status", "log", "undo", "settings"]:
+		expect.call(shell._inspector_buttons.has(action), "顶栏投影 · 保留入口 " + action)
+	var red_projection := projection.duplicate(true)
+	red_projection["viewer"] = "red"
+	shell.rebuild_rail(red_projection)
+	compare.call(shell._side_buttons.keys(), ["red"], "顶栏投影 · 换方后只建另一方盒组")
+	compare.call((shell._side_buttons["red"] as Array).size(), 4, "顶栏投影 · 另一套四枚盒正常显示")
+	var red_actions: Array = []
+	for button: Button in shell._side_buttons["red"]:
+		red_actions.append(button.tooltip_text)
+	compare.call(red_actions, ["死人堆 · 红", "地图外空军盒 · 红", "地图外盒 · 红", "额外盒 · 红"],
+		"顶栏投影 · 各盒各自名称与短名")
+	(shell._side_buttons["red"][3] as Button).pressed.emit()
+	compare.call(fired, ["supply-blue", "extra-red"], "顶栏投影 · 重建后动作改用新投影")
+	var all_projection := red_projection.duplicate(true)
+	all_projection["showAllSides"] = true
+	shell.rebuild_rail(all_projection)
+	compare.call(shell._side_buttons.keys(), ["blue", "red", "green"], "顶栏投影 · 裁判全显列三方")
+	compare.call((shell._side_buttons["blue"] as Array).size() + (shell._side_buttons["red"] as Array).size()
+		+ (shell._side_buttons["green"] as Array).size(), 7, "顶栏投影 · 全显时盒数按各方投影合计")
+	var hidden_projection := red_projection.duplicate(true)
+	hidden_projection["viewer"] = "nobody"
+	shell.rebuild_rail(hidden_projection)
+	compare.call(shell._side_buttons.size(), 0, "顶栏投影 · 未知观察方不建盒组")
+	shell.free()
+
+	# 二、快捷键纯函数：按键 → 动作、修饰键、输入框与控件放行、说明表全覆盖。
+	var key := InputEventKey.new()
+	key.pressed = true
+	var pairs := [
+		[KEY_1, "tool-move"], [KEY_M, "tool-move"], [KEY_2, "tool-battle"], [KEY_B, "tool-battle"],
+		[KEY_F, "tool-battle"], [KEY_S, "stack-toggle"], [KEY_ENTER, "move-end"],
+		[KEY_KP_ENTER, "move-end"], [KEY_BACKSPACE, "undo"], [KEY_U, "undo"],
+		[KEY_ESCAPE, "cancel"], [KEY_T, "side-next"], [KEY_PLUS, "zoom-in"], [KEY_EQUAL, "zoom-in"],
+		[KEY_KP_ADD, "zoom-in"], [KEY_MINUS, "zoom-out"], [KEY_UNDERSCORE, "zoom-out"],
+		[KEY_KP_SUBTRACT, "zoom-out"], [KEY_0, "fit"], [KEY_KP_0, "fit"], [KEY_H, "panel-toggle"],
+		[KEY_QUESTION, "help-toggle"],
+	]
+	for pair: Array in pairs:
+		key.keycode = int(pair[0])
+		compare.call(Hotkeys.command_for(key), str(pair[1]), "热键映射 · %s" % str(pair[1]))
+	for unbound: int in [KEY_3, KEY_P, KEY_TAB, KEY_F5, KEY_Z, KEY_SLASH]:
+		key.keycode = unbound
+		compare.call(Hotkeys.command_for(key), "", "热键映射 · 未绑定键不触发 %d" % unbound)
+	key.keycode = KEY_S
+	key.ctrl_pressed = true
+	compare.call(Hotkeys.command_for(key), "save-open", "热键映射 · Ctrl+S 存档")
+	key.ctrl_pressed = false
+	key.meta_pressed = true
+	compare.call(Hotkeys.command_for(key), "save-open", "热键映射 · Meta+S 存档")
+	key.meta_pressed = false
+	key.keycode = KEY_U
+	key.ctrl_pressed = true
+	compare.call(Hotkeys.command_for(key), "", "热键映射 · Ctrl+U 放行")
+	key.ctrl_pressed = false
+	key.alt_pressed = true
+	key.keycode = KEY_M
+	compare.call(Hotkeys.command_for(key), "", "热键映射 · Alt+M 放行")
+	key.alt_pressed = false
+	key.keycode = KEY_ENTER
+	key.echo = true
+	compare.call(Hotkeys.command_for(key), "", "热键映射 · 长按重复不触发")
+	key.echo = false
+	key.pressed = false
+	compare.call(Hotkeys.command_for(key), "", "热键映射 · 松开不触发")
+	expect.call(Hotkeys.command_for(InputEventMouseButton.new()) == "", "热键映射 · 非键盘事件忽略")
+	compare.call(Hotkeys.is_typing_owner(LineEdit.new()), true, "焦点 · 单行输入框视为打字")
+	compare.call(Hotkeys.is_typing_owner(TextEdit.new()), true, "焦点 · 多行输入框视为打字")
+	compare.call(Hotkeys.is_typing_owner(Button.new()), false, "焦点 · 按钮不算打字")
+	compare.call(Hotkeys.is_typing_owner(null), false, "焦点 · 无焦点不算打字")
+	var enter := _hotkey_event(KEY_ENTER)
+	var space := _hotkey_event(KEY_SPACE)
+	var btn := Button.new()
+	compare.call(Hotkeys.control_owns_key(enter, btn), true, "控件放行 · 按钮回车归按钮")
+	compare.call(Hotkeys.control_owns_key(space, btn), true, "控件放行 · 按钮空格归按钮")
+	compare.call(Hotkeys.control_owns_key(_hotkey_event(KEY_S), btn), false, "控件放行 · 按钮上 S 仍走热键")
+	compare.call(Hotkeys.control_owns_key(enter, null), false, "控件放行 · 无焦点回车照常映射")
+	btn.free()
+	# 说明表覆盖全部动作且每条有按键、说明与条款号。
+	var docs: Array = Hotkeys.docs()
+	var doc_actions := {}
+	for raw_doc: Variant in docs:
+		var doc: Dictionary = raw_doc
+		doc_actions[str(doc.get("action", ""))] = true
+		expect.call(str(doc.get("keys", "")) != "" and str(doc.get("label", "")) != ""
+			and str(doc.get("rule", "")) != "", "热键说明 · 每条有按键/说明/条款")
+	for action: String in Hotkeys.ACTIONS:
+		expect.call(doc_actions.has(action), "热键说明 · 覆盖动作 " + action)
+	compare.call(docs.size(), Hotkeys.ACTIONS.size(), "热键说明 · 每条动作一条说明")
+
+	# 三、共享帮助窗：开/关/切换状态 + 渲染文档行 + 关闭回调。
+	var help_state: Dictionary = HelpUI.create()
+	expect.call(not bool(HelpUI.summary(help_state).open), "帮助共享 · 初始关闭")
+	expect.call(bool(HelpUI.toggle(help_state)) and HelpUI.is_open(help_state), "帮助共享 · 切换打开")
+	expect.call(not bool(HelpUI.toggle(help_state)) and not HelpUI.is_open(help_state), "帮助共享 · 再切关闭")
+	HelpUI.open(help_state)
+	compare.call(int(HelpUI.summary(help_state).rowCount), docs.size(), "帮助共享 · 摘要列出全部说明行")
+	var help_window: PanelContainer = HelpUI.new_window()
+	var close_calls: Array = []
+	HelpUI.render_window(help_window, help_state, {"close": func() -> void: close_calls.append("close")})
+	var seen_text: Array = []
+	var seen_buttons := {}
+	_collect_controls(help_window, seen_text, seen_buttons)
+	var text := "\n".join(PackedStringArray(seen_text))
+	expect.call(text.contains("1 / M") and text.contains("Ctrl + S") and text.contains("?")
+		and text.contains("输入框里打字不触发快捷键"),
+		"帮助窗 · 渲染按键/说明/输入框纪律")
+	expect.call(seen_buttons.has("HelpCloseAction"), "帮助窗 · 关闭按钮存在")
+	(seen_buttons["HelpCloseAction"] as Button).pressed.emit()
+	compare.call(close_calls, ["close"], "帮助窗 · 关闭回传宿主")
+	help_window.free()
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:
