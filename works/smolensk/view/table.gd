@@ -13,6 +13,7 @@ const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
+const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -103,6 +104,7 @@ var _context_hex := ""
 var _refit_hex := ""
 var _refit_ids: Array = []
 var _refit_source := ""
+var _refit_state: Dictionary = {}
 var _box_units: Array = []
 var _air_planes: Array = []
 var _air_target := ""
@@ -458,6 +460,9 @@ func _command(action: String) -> void:
 				_setup_extra.clear()
 				_setup_box_only = false
 				_refit_ids = []
+				_refit_hex = ""
+				_refit_source = ""
+				_refit_state = {}
 				_unit_id = ""
 				_selected_hex = ""
 				_target = ""
@@ -523,6 +528,13 @@ func _pick_hex(hex: String) -> void:
 	if _game.is_setup_open():
 		_pick_setup_hex(hex)
 		return
+	if _action == "air-refit" and not _refit_state.is_empty():
+		var pay_click: Dictionary = PaymentUI.click_hex(_refit_state, hex)
+		if bool(pay_click.get("consumed", false)):
+			_refit_sync()
+			_notice = str(pay_click.get("notice", ""))
+			_render()
+			return
 	if _action == "move" and not _move_group.is_empty() and _game.state.pending.is_empty():
 		for member: Dictionary in _game.units_at(hex):
 			var member_id := str(member.get("id", ""))
@@ -922,6 +934,8 @@ func _inspect_hex(hex: String, open_panel: bool) -> void:
 	_target = ""
 	_refit_hex = ""
 	_refit_ids = []
+	_refit_source = ""
+	_refit_state = {}
 	_unit_id = ""
 	_inspect_id = ""
 	if _game.is_setup_open():
@@ -1333,7 +1347,10 @@ func _range_text(values: Array) -> String:
 
 func _show(action: String) -> void:
 	if action == "":
+		_refit_hex = ""
 		_refit_ids = []
+		_refit_source = ""
+		_refit_state = {}
 	if _game != null and _game.state.phase == Phase.REINFORCEMENT and action != "" \
 			and not action in INSPECT_ACTIONS:
 		var mapped_step := _reinf_step_for_action(action)
@@ -1370,6 +1387,8 @@ func _dismiss() -> void:
 	_supply_pick = []
 	_refit_hex = ""
 	_refit_ids = []
+	_refit_source = ""
+	_refit_state = {}
 	_barrage_units = []
 	_barrage_target = ""
 	_barrage_preview = {}
@@ -1486,6 +1505,11 @@ func _apply(result: Dictionary, action: String) -> void:
 
 
 func _render() -> void:
+	if _action != "air-refit" and not _refit_state.is_empty():
+		_refit_hex = ""
+		_refit_ids = []
+		_refit_source = ""
+		_refit_state = {}
 	if _map == null:
 		return
 	_close_context()
@@ -1567,6 +1591,15 @@ func _render() -> void:
 	_map.attack_markers = _attack_markers()
 	_map.coverage = {}
 	_map.payment_hexes = {}
+	if _action == "air-refit" and not _refit_state.is_empty():
+		for marked: Variant in PaymentUI.highlight_hexes(_refit_state):
+			_map.reach[str(marked)] = true
+		var refit_marks: Dictionary = PaymentUI.map_marks(_refit_state)
+		for marked: Variant in refit_marks:
+			_map.payment_hexes[str(marked)] = bool(refit_marks[marked])
+		var refit_selected_hex := PaymentUI.selected_hex(_refit_state)
+		if refit_selected_hex != "":
+			_map.selected = refit_selected_hex
 	_map.sources = _game.board.active_source_hexes(_game.state, _game.actor()) if _game.state.phase == Phase.SUPPLY else []
 	if _action == "barrage" and _barrage_preview.is_empty() and not _barrage_units.is_empty():
 		for candidate: String in _barrage_target_hexes():
@@ -2357,58 +2390,174 @@ func _select_from_context(id: String, hex: String) -> void:
 	_show("unit")
 
 
+func _refit_sources(hex: String) -> Array:
+	var rows: Array = []
+	for raw: Variant in _game.refit_payment_sources(hex):
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = (raw as Dictionary).duplicate(true)
+		if not source.has("subject"):
+			var item: Dictionary = _game.state.units.get(str(source.get("id", "")), {})
+			source["subject"] = str(item.get("name", "")) if not item.is_empty() else "补给站"
+		rows.append(source)
+	return rows
+
+
+func _refit_sync() -> void:
+	if _refit_state.is_empty():
+		_refit_ids = []
+		_refit_source = ""
+		return
+	_refit_ids = PaymentUI.aircraft_ids(_refit_state)
+	_refit_source = PaymentUI.selected_source(_refit_state)
+
+
 func _open_refit(hex: String) -> void:
 	_close_context()
 	var reason: String = _game.refit_block_reason(hex)
 	_refit_hex = hex
 	_refit_source = ""
+	_refit_ids = []
 	if reason != "":
-		_refit_ids = []
+		_refit_state = {}
 		_action = "air-refit"
 		_notice = reason
 		_render()
 		return
-	_refit_ids = _game.refit_candidates(hex).map(func(unit: Dictionary) -> String: return unit.id)
-	var sources: Array = _game.refit_payment_sources(hex)
-	if not sources.is_empty():
-		_refit_source = str(sources[0].id)
+	_refit_state = PaymentUI.create({
+		"step": PaymentUI.STEP_SELECT,
+		"base": hex,
+		"aircraft": [],
+		"capacity": _game.refit_capacity(hex),
+		"sources": _refit_sources(hex),
+		"cost": 1,
+		"free": false,
+		"commandType": "refit-base",
+	})
+	_refit_sync()
 	_show("air-refit")
 
 
 func _toggle_refit(id: String) -> void:
-	if id in _refit_ids:
-		_refit_ids.erase(id)
-	else:
-		_refit_ids.append(id)
+	if _refit_state.is_empty():
+		return
+	var candidates: Array = _game.refit_candidates(_refit_hex).map(
+		func(unit: Dictionary) -> String: return str(unit.id))
+	var result: Dictionary = PaymentUI.toggle_aircraft(_refit_state, id, candidates)
+	_refit_sync()
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
 func _choose_refit_source(id: String) -> void:
-	_refit_source = id
+	if _refit_state.is_empty():
+		return
+	var result: Dictionary = PaymentUI.select_source(_refit_state, id)
+	_refit_sync()
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
 	_render()
 
 
+## 选机步骤确认：进入付款步骤，不改盘面、不扣费。
 func _confirm_refit() -> void:
-	_submit({"type": "refit-base", "hex": _refit_hex, "aircraftIds": _refit_ids.duplicate(), "source": _refit_source}, "air-refit")
+	if _refit_state.is_empty():
+		return
+	var result: Dictionary = PaymentUI.enter_pay(_refit_state)
+	_refit_sync()
+	_notice = "" if bool(result.get("ok", false)) else str(result.get("message", ""))
+	_render()
+
+
+## 付款步骤返回选机：清来源选择、退出地图付款接管。
+func _refit_back() -> void:
+	if _refit_state.is_empty():
+		return
+	PaymentUI.back_to_select(_refit_state)
+	_refit_sync()
+	_notice = ""
+	_render()
+
+
+## 付款步骤确认：同一状态只放行一次；成功后刷新整备状态并关闭窗口。
+func _confirm_refit_pay() -> void:
+	if _refit_state.is_empty():
+		return
+	var confirmed: Dictionary = PaymentUI.confirm_command(_refit_state)
+	if not bool(confirmed.get("ok", false)):
+		_notice = str(confirmed.get("message", "当前无法确认整备"))
+		_render()
+		return
+	var command: Dictionary = confirmed.get("command", {})
+	var result: Dictionary = _dispatch(command)
+	if not result.ok:
+		PaymentUI.reopen(_refit_state)
+		_notice = result.errorMessage
+		_render()
+		return
+	_refit_state = {}
+	_refit_hex = ""
+	_refit_ids = []
+	_refit_source = ""
+	_action = ""
+	_notice = "整备完成"
+	_render()
 
 
 func _refit_drawer() -> void:
 	_heading("整备基地", "15.1")
+	if _refit_state.is_empty():
+		_row(_notice if _notice != "" else "当前无法整备", Style32.ALERT)
+		_add_action("取消", _dismiss)
+		return
+	var summary: Dictionary = PaymentUI.summary(_refit_state)
+	var step := str(summary.get("step", PaymentUI.STEP_SELECT))
+	_hud.set_steps(["选机", "付款"], 1 if step == PaymentUI.STEP_PAY else 0)
 	var base := _base_at(_refit_hex)
 	_kv(_refit_hex, "等级 %d" % int(base.get("level", 1)))
 	var candidates: Array = _game.refit_candidates(_refit_hex)
 	_kv("待整备", "%d 架 / 容量 %d" % [candidates.size(), _game.refit_capacity(_refit_hex)])
-	var grid := _grid()
+	if step != PaymentUI.STEP_PAY:
+		var grid := _grid()
+		for unit: Dictionary in candidates:
+			_tile(grid, unit, unit.id in _refit_ids, _toggle_refit.bind(unit.id))
+		_kv("已选", "%d 架" % _refit_ids.size())
+		if str(summary.get("blocked", "")) in ["no-source", "insufficient", "capacity"]:
+			_row(str(summary.get("blockedMessage", "")), Style32.ALERT)
+		_add_action("取消", _dismiss)
+		var next := _add_action("确认整备", _confirm_refit, true)
+		next.disabled = not bool(summary.get("canEnterPay", false))
+		return
+	var picked := _grid()
 	for unit: Dictionary in candidates:
-		_tile(grid, unit, unit.id in _refit_ids, _toggle_refit.bind(unit.id))
+		if unit.id in _refit_ids:
+			_tile(picked, unit, true)
+	_kv("已选", "%d 架" % _refit_ids.size())
 	_rule()
-	var sources: Array = _game.refit_payment_sources(_refit_hex)
-	for source: Dictionary in sources:
-		var active: bool = str(source.id) == _refit_source
-		var button := Style32.button("%s · %dT" % [source.hex, int(source.tokens)], _choose_refit_source.bind(str(source.id)), active)
-		_hud.content.add_child(button)
+	if bool(summary.get("free", false)):
+		_row("图外整备免费，无需支付", Style32.MUTED)
+	else:
+		var cost := int(summary.get("cost", 1))
+		_kv("费用", "%dT" % cost)
+		var rows: Array = summary.get("sources", [])
+		if rows.is_empty():
+			_row("没有可用的补给来源", Style32.ALERT)
+		else:
+			_row("点地图高亮补给站切换付款来源；同格多来源请在下方选定", Style32.MUTED)
+			for raw: Variant in rows:
+				var row: Dictionary = raw
+				var button := Style32.button(str(row.get("label", row.get("id", ""))),
+					_choose_refit_source.bind(str(row.get("id", ""))), bool(row.get("selected", false)))
+				button.disabled = not bool(row.get("affordable", true))
+				_hud.content.add_child(button)
+			_kv("来源", "—" if _refit_source == "" else str(summary.get("selectedLabel", "")))
+			if _refit_source != "":
+				_kv("付后", "%dT" % int(summary.get("afterTokens", 0)))
+	_add_action("返回选机", _refit_back)
 	_add_action("取消", _dismiss)
-	_add_action("确认整备 1T", _confirm_refit, true)
+	var pay_label := "确认整备" if bool(summary.get("free", false)) \
+		else "确认支付 %dT" % int(summary.get("cost", 1))
+	var pay := _add_action(pay_label, _confirm_refit_pay, true)
+	pay.disabled = not bool(summary.get("canConfirm", false))
 
 
 func _toggle_box_air(id: String) -> void:
@@ -2425,7 +2574,16 @@ func _refit_air_box() -> void:
 		return not unit.is_empty() and unit.kind == "aircraft" and unit.hex == "" and unit.side == _game.actor() and unit.get("active", false) != true)
 	if ids.is_empty():
 		return
-	var result := _dispatch({"type": "refit-air-box", "aircraftIds": ids})
+	var free_model: Dictionary = PaymentUI.create({
+		"step": PaymentUI.STEP_PAY, "base": "", "aircraft": ids, "capacity": 0,
+		"sources": [], "cost": 0, "free": true, "commandType": "refit-air-box",
+	})
+	var confirmed: Dictionary = PaymentUI.confirm_command(free_model)
+	if not bool(confirmed.get("ok", false)):
+		_notice = str(confirmed.get("message", "当前无法整备"))
+		_render()
+		return
+	var result := _dispatch(confirmed.get("command", {}))
 	if result.ok:
 		_refit_ids = []
 	_apply(result, "air-" + _game.actor())

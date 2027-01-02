@@ -10,12 +10,13 @@ const CombatUI := preload("res://scripts/view/series_ui/series_combat_ui.gd")
 const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
+const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
-	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd"]
+	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -31,6 +32,7 @@ static func run(ctx: Dictionary) -> void:
 	_retreat_flow(expect, compare)
 	_retreat_followers_extra(expect, compare)
 	_reinforcement_flow(expect, compare)
+	_payment_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -1028,6 +1030,285 @@ static func _reinforcement_flow(expect: Callable, compare: Callable) -> void:
 	ReinfUI.rebuild_after_commit(rebuild)
 	expect.call(str(rebuild.selected) == "" and not ReinfUI.rebuild_can_place(rebuild),
 		"重建流程 · 落位完成后清选择")
+
+
+static func _payment_flow(expect: Callable, compare: Callable) -> void:
+	# 一、选机与容量：上限内可选可退，超容量/名单外拒绝且不改选择。
+	var model: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-A", "baseLabel": "基地甲",
+		"aircraft": [], "capacity": 2, "cost": 1, "free": false,
+		"sources": [
+			{"id": "depot-1", "hex": "H1.01", "tokens": 2, "subject": "站点甲"},
+			{"id": "depot-2", "hex": "H1.02", "tokens": 3, "subject": "站点乙"},
+		],
+		"commandType": "refit-base",
+	})
+	compare.call(PaymentUI.step_of(model), "select", "付款共享 · 初始为选机步骤")
+	var start: Dictionary = PaymentUI.summary(model)
+	expect.call(not bool(start.canEnterPay) and str(start.blocked) == "no-aircraft",
+		"付款共享 · 未选飞机不可进入付款")
+	var early: Dictionary = PaymentUI.enter_pay(model)
+	expect.call(not bool(early.ok) and str(early.errorCode) == "payment:no-aircraft",
+		"付款共享 · 未选飞机进入付款被拒")
+	var t1: Dictionary = PaymentUI.toggle_aircraft(model, "obj-1", ["obj-1", "obj-2", "obj-3"])
+	expect.call(bool(t1.ok) and t1.action == "select" and PaymentUI.aircraft_ids(model) == ["obj-1"],
+		"付款共享 · 勾选第一架")
+	var t2: Dictionary = PaymentUI.toggle_aircraft(model, "obj-2", ["obj-1", "obj-2", "obj-3"])
+	expect.call(bool(t2.ok) and PaymentUI.aircraft_ids(model) == ["obj-1", "obj-2"],
+		"付款共享 · 勾选第二架")
+	var over_air: Dictionary = PaymentUI.toggle_aircraft(model, "obj-3", ["obj-1", "obj-2", "obj-3"])
+	expect.call(not bool(over_air.ok) and str(over_air.errorCode) == "payment:capacity"
+		and PaymentUI.aircraft_ids(model) == ["obj-1", "obj-2"],
+		"付款共享 · 超容量勾选被拒且不改名单")
+	expect.call(str(over_air.message).contains("容量"), "付款共享 · 超容量给出原因")
+	var outside: Dictionary = PaymentUI.toggle_aircraft(model, "obj-9", ["obj-1", "obj-2", "obj-3"])
+	expect.call(not bool(outside.ok) and str(outside.errorCode) == "payment:aircraft"
+		and PaymentUI.aircraft_ids(model) == ["obj-1", "obj-2"],
+		"付款共享 · 名单外飞机不能勾选")
+	var untoggle: Dictionary = PaymentUI.toggle_aircraft(model, "obj-1", ["obj-1", "obj-2", "obj-3"])
+	expect.call(bool(untoggle.ok) and untoggle.action == "deselect"
+		and PaymentUI.aircraft_ids(model) == ["obj-2"], "付款共享 · 再点取消勾选")
+	PaymentUI.toggle_aircraft(model, "obj-1", ["obj-1", "obj-2", "obj-3"])
+	compare.call(PaymentUI.aircraft_ids(model), ["obj-2", "obj-1"], "付款共享 · 恢复两架")
+	var ready: Dictionary = PaymentUI.summary(model)
+	expect.call(bool(ready.canEnterPay) and int(ready.aircraftCount) == 2
+		and int(ready.capacity) == 2 and not bool(ready.overCapacity),
+		"付款共享 · 容量内可确认进入付款")
+	compare.call(PaymentUI.aircraft_ids(model), ["obj-2", "obj-1"], "付款共享 · 选机名单保持")
+	# 二、进入付款：默认首个可付来源；地图点单站只改来源，基地与已选机不动。
+	var entered: Dictionary = PaymentUI.enter_pay(model)
+	expect.call(bool(entered.ok) and str(entered.selected) == "depot-1",
+		"付款共享 · 进入付款并默认首个来源")
+	compare.call(PaymentUI.step_of(model), "pay", "付款共享 · 步骤到付款")
+	compare.call(PaymentUI.sources_view(model)[0].label, "H1.01 · 站点甲 · 2T",
+		"付款共享 · 来源标签带格号主题与吨数")
+	compare.call(PaymentUI.map_marks(model), {"H1.01": true, "H1.02": false},
+		"付款共享 · 地图高亮全部候选并标出选中格")
+	compare.call(PaymentUI.highlight_hexes(model).size(), 2, "付款共享 · 高亮格数量")
+	compare.call(PaymentUI.selected_hex(model), "H1.01", "付款共享 · 选中来源格号")
+	var clicked: Dictionary = PaymentUI.click_hex(model, "H1.02")
+	expect.call(bool(clicked.consumed) and clicked.action == "select"
+		and str(clicked.sourceId) == "depot-2" and bool(clicked.changed),
+		"付款共享 · 点单站格切换来源并消费点击")
+	compare.call(PaymentUI.selected_source(model), "depot-2", "付款共享 · 选中来源已切换")
+	compare.call(PaymentUI.base_of(model), "base-A", "付款共享 · 点来源格不改基地")
+	compare.call(PaymentUI.aircraft_ids(model), ["obj-2", "obj-1"], "付款共享 · 点来源格不改已选机")
+	compare.call(PaymentUI.map_marks(model), {"H1.01": false, "H1.02": true},
+		"付款共享 · 高亮随选中来源切换")
+	compare.call(PaymentUI.selected_hex(model), "H1.02", "付款共享 · 选中来源格号随点击切换")
+	var miss: Dictionary = PaymentUI.click_hex(model, "H9.99")
+	expect.call(bool(miss.consumed) and miss.action == "reject"
+		and PaymentUI.selected_source(model) == "depot-2",
+		"付款共享 · 付款中点非候选仍消费且不改来源")
+	expect.call(str(miss.notice).contains("补给站") and str(miss.notice).contains("高亮"),
+		"付款共享 · 非候选给出点高亮提示")
+	var confirmed: Dictionary = PaymentUI.confirm_command(model)
+	expect.call(bool(confirmed.ok) and confirmed.command == {
+		"type": "refit-base", "hex": "base-A",
+		"aircraftIds": ["obj-2", "obj-1"], "source": "depot-2"},
+		"付款共享 · 确认命令带基地/飞机/来源")
+	expect.call(bool(confirmed.charged) and not bool(confirmed.free)
+		and int(confirmed.cost) == 1, "付款共享 · 付费确认标记扣费一次")
+	var repeated: Dictionary = PaymentUI.confirm_command(model)
+	expect.call(not bool(repeated.ok) and str(repeated.errorCode) == "payment:done",
+		"付款共享 · 重复确认被拒防重复扣费")
+	expect.call(not bool(PaymentUI.click_hex(model, "H1.01").consumed),
+		"付款共享 · 确认后退出付款不再接管地图点击")
+	# 三、取消/返回选机：退出付款后恢复普通选格，不扣费。
+	var cancel_model: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-A", "aircraft": [], "capacity": 2, "cost": 1,
+		"sources": [{"id": "depot-1", "hex": "H1.01", "tokens": 2}], "commandType": "refit-base",
+	})
+	PaymentUI.toggle_aircraft(cancel_model, "obj-1")
+	PaymentUI.enter_pay(cancel_model)
+	var cancelled: Dictionary = PaymentUI.cancel(cancel_model)
+	expect.call(bool(cancelled.ok) and bool(cancelled.cancelled) and not bool(cancelled.charged)
+		and cancelled.command == null and PaymentUI.step_of(cancel_model) == ""
+		and not bool(PaymentUI.is_payment_active(cancel_model)),
+		"付款共享 · 取消清步骤且不扣费不产命令")
+	expect.call(not bool(PaymentUI.click_hex(cancel_model, "H1.01").consumed),
+		"付款共享 · 取消后同格恢复普通点击")
+	var back_model: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-A", "aircraft": [], "capacity": 2, "cost": 1,
+		"sources": [{"id": "depot-1", "hex": "H1.01", "tokens": 2}], "commandType": "refit-base",
+	})
+	PaymentUI.toggle_aircraft(back_model, "obj-1")
+	PaymentUI.enter_pay(back_model)
+	var backed: Dictionary = PaymentUI.back_to_select(back_model)
+	expect.call(bool(backed.ok) and not bool(backed.charged)
+		and PaymentUI.step_of(back_model) == "select"
+		and PaymentUI.selected_source(back_model) == ""
+		and PaymentUI.map_marks(back_model).is_empty()
+		and not bool(PaymentUI.click_hex(back_model, "H1.01").consumed),
+		"付款共享 · 返回选机退出付款接管并清来源")
+	# 四、同格多站：列表明细可区分，地图点格不默认取第一条，须在清单选定。
+	var multi: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-M", "aircraft": ["m-1"], "capacity": 2, "cost": 1,
+		"sources": [
+			{"id": "m-a", "hex": "M1.01", "tokens": 2, "subject": "站点一"},
+			{"id": "m-b", "hex": "M1.01", "tokens": 1, "subject": "站点二"},
+			{"id": "m-c", "hex": "M1.02", "tokens": 0, "subject": "空站"},
+		],
+		"commandType": "refit-base",
+	})
+	var multi_enter: Dictionary = PaymentUI.enter_pay(multi)
+	expect.call(bool(multi_enter.ok) and PaymentUI.selected_source(multi) == "m-a",
+		"付款共享 · 同格多站默认首个可付来源")
+	var rows: Array = PaymentUI.sources_view(multi)
+	expect.call(rows.size() == 3 and str(rows[0].label) != str(rows[1].label)
+		and str(rows[0].label).contains("#1") and str(rows[1].label).contains("#2")
+		and bool(rows[0].sameHex) and bool(rows[1].sameHex) and not bool(rows[2].sameHex),
+		"付款共享 · 同格多站标签与槽位可区分")
+	var groups: Array = PaymentUI.same_hex_groups(multi)
+	expect.call(groups.size() == 2 and bool(groups[0].multiple)
+		and int(groups[0].count) == 2 and groups[0].ids == ["m-a", "m-b"]
+		and str(groups[0].selectedId) == "m-a" and not bool(groups[1].multiple)
+		and int(groups[1].count) == 1, "付款共享 · 同格分组区分两份来源")
+	var multi_click: Dictionary = PaymentUI.click_hex(multi, "M1.01")
+	expect.call(bool(multi_click.consumed) and multi_click.action == "choose"
+		and multi_click.reason == "multiple" and PaymentUI.selected_source(multi) == "m-a"
+		and payment_rows_ids(multi_click.ids) == ["m-a", "m-b"]
+		and str(multi_click.notice).contains("2 个来源"),
+		"付款共享 · 点同格多站不默认取第一条而要求显式选")
+	compare.call(PaymentUI.base_of(multi), "base-M", "付款共享 · 同格多点不改基地")
+	compare.call(PaymentUI.aircraft_ids(multi), ["m-1"], "付款共享 · 同格多点不改已选机")
+	var pick_second: Dictionary = PaymentUI.select_source(multi, "m-b")
+	expect.call(bool(pick_second.ok) and bool(pick_second.changed)
+		and PaymentUI.selected_source(multi) == "m-b",
+		"付款共享 · 按 id 精确选定同格第二份来源")
+	expect.call(str(PaymentUI.summary(multi).selectedLabel).contains("站点二")
+		and str(PaymentUI.summary(multi).selectedLabel).contains("#2"),
+		"付款共享 · 选中显示精确到同格槽位")
+	var pick_empty: Dictionary = PaymentUI.select_source(multi, "m-c")
+	expect.call(not bool(pick_empty.ok) and str(pick_empty.errorCode) == "payment:insufficient"
+		and PaymentUI.selected_source(multi) == "m-b", "付款共享 · 不足来源不能选定")
+	var pick_missing: Dictionary = PaymentUI.select_source(multi, "m-zzz")
+	expect.call(not bool(pick_missing.ok) and str(pick_missing.errorCode) == "payment:source",
+		"付款共享 · 清单外来源拒绝")
+	var poor_click: Dictionary = PaymentUI.click_hex(multi, "M1.02")
+	expect.call(bool(poor_click.consumed) and poor_click.action == "reject"
+		and poor_click.reason == "insufficient"
+		and PaymentUI.selected_source(multi) == "m-b",
+		"付款共享 · 点不足站消费点击并给拒绝反馈")
+	var multi_confirm: Dictionary = PaymentUI.confirm_command(multi)
+	expect.call(bool(multi_confirm.ok) and str(multi_confirm.command.source) == "m-b"
+		and multi_confirm.aircraft == ["m-1"], "付款共享 · 确认只带精确选中的来源")
+	# 五、无来源、容量不足、付费不足。
+	var none: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-E", "aircraft": [], "capacity": 2, "cost": 1,
+		"sources": [], "free": false, "commandType": "refit-base",
+	})
+	PaymentUI.toggle_aircraft(none, "e-1")
+	var none_summary: Dictionary = PaymentUI.summary(none)
+	expect.call(str(none_summary.blocked) == "no-source" and not bool(none_summary.canEnterPay),
+		"付款共享 · 无来源标注阻挡且不可进入付款")
+	var none_enter: Dictionary = PaymentUI.enter_pay(none)
+	expect.call(not bool(none_enter.ok) and str(none_enter.errorCode) == "payment:no-source"
+		and str(none_enter.message).contains("来源"),
+		"付款共享 · 无来源进入付款被拒并说明原因")
+	var none_pay: Dictionary = PaymentUI.create({
+		"step": "pay", "base": "base-E", "aircraft": ["e-1"], "capacity": 2, "cost": 1,
+		"sources": [], "free": false, "commandType": "refit-base",
+	})
+	var none_pay_summary: Dictionary = PaymentUI.summary(none_pay)
+	expect.call(str(none_pay_summary.blocked) == "no-source"
+		and not bool(none_pay_summary.canConfirm)
+		and not bool(PaymentUI.confirm_command(none_pay).ok),
+		"付款共享 · 无来源时付款确认不可用")
+	var capped: Dictionary = PaymentUI.create({
+		"step": "select", "base": "base-C", "aircraft": ["c-1", "c-2"], "capacity": 1, "cost": 1,
+		"sources": [{"id": "c-d", "hex": "C1.01", "tokens": 2}], "condition": "",
+		"commandType": "refit-base",
+	})
+	var capped_summary: Dictionary = PaymentUI.summary(capped)
+	expect.call(bool(capped_summary.overCapacity) and str(capped_summary.blocked) == "capacity"
+		and not bool(capped_summary.canEnterPay),
+		"付款共享 · 超容量标注阻挡")
+	var capped_enter: Dictionary = PaymentUI.enter_pay(capped)
+	expect.call(not bool(capped_enter.ok) and str(capped_enter.errorCode) == "payment:capacity",
+		"付款共享 · 超容量进入付款被拒")
+	var poor: Dictionary = PaymentUI.create({
+		"step": "pay", "base": "base-P", "aircraft": ["p-1"], "capacity": 2, "cost": 1,
+		"sources": [{"id": "p-d", "hex": "P1.01", "tokens": 0}], "free": false,
+		"commandType": "refit-base",
+	})
+	var poor_summary: Dictionary = PaymentUI.summary(poor)
+	expect.call(str(poor_summary.blocked) == "insufficient" and not bool(poor_summary.canConfirm),
+		"付款共享 · 来源不足标注阻挡")
+	var poor_confirm: Dictionary = PaymentUI.confirm_command(poor)
+	expect.call(not bool(poor_confirm.ok) and str(poor_confirm.errorCode) == "payment:insufficient",
+		"付款共享 · 来源不足确认被拒")
+	# 六、图外免费整备：无需来源、不高亮地图、不消费地图点击、不计费。
+	var free_model: Dictionary = PaymentUI.create({
+		"step": "select", "base": "", "aircraft": [], "capacity": 0, "cost": 0,
+		"sources": [], "free": true, "commandType": "refit-air-box",
+	})
+	var free_pick: Dictionary = PaymentUI.toggle_aircraft(free_model, "box-1")
+	expect.call(bool(free_pick.ok) and PaymentUI.aircraft_ids(free_model) == ["box-1"],
+		"付款共享 · 图外免费仍可勾选飞机")
+	var free_ready: Dictionary = PaymentUI.summary(free_model)
+	expect.call(bool(free_ready.free) and bool(free_ready.canEnterPay)
+		and str(free_ready.blocked) == "", "付款共享 · 图外免费无来源也可确认")
+	var free_enter: Dictionary = PaymentUI.enter_pay(free_model)
+	expect.call(bool(free_enter.ok) and PaymentUI.step_of(free_model) == "pay",
+		"付款共享 · 图外免费进入确认步骤")
+	expect.call(PaymentUI.map_marks(free_model).is_empty()
+		and PaymentUI.highlight_hexes(free_model).is_empty(),
+		"付款共享 · 图外免费不铺付款高亮")
+	expect.call(not bool(PaymentUI.click_hex(free_model, "H1.01").consumed),
+		"付款共享 · 图外免费不接管地图点击")
+	var free_confirm: Dictionary = PaymentUI.confirm_command(free_model)
+	expect.call(bool(free_confirm.ok) and bool(free_confirm.free)
+		and not bool(free_confirm.charged) and int(free_confirm.cost) == 0
+		and free_confirm.command == {"type": "refit-air-box", "aircraftIds": ["box-1"]},
+		"付款共享 · 图外免费确认不产付款字段且不计费")
+	var free_again: Dictionary = PaymentUI.confirm_command(free_model)
+	expect.call(not bool(free_again.ok) and str(free_again.errorCode) == "payment:done",
+		"付款共享 · 图外免费同样防重复确认")
+	# 七、来源模型通用：两套夹具的不同阵营/名称/任意基地标识与来源编号皆可复用，无需知道基地编号。
+	for dataset: Dictionary in Fixtures.datasets():
+		var side := str((dataset.sides as Array)[0].id)
+		var title := str((dataset.units as Array)[0].name)
+		var base_id := "site-" + side
+		var stock_id := "stock:" + side
+		var other: Dictionary = PaymentUI.create({
+			"step": "select", "base": base_id, "aircraft": ["air-" + side], "capacity": 1,
+			"cost": 1, "sources": [{"id": stock_id, "hex": "Z9.09", "tokens": 2, "subject": title}],
+			"commandType": "refit-base",
+		})
+		var other_enter: Dictionary = PaymentUI.enter_pay(other)
+		expect.call(bool(other_enter.ok) and PaymentUI.selected_source(other) == stock_id
+			and str(PaymentUI.summary(other).selectedLabel).contains(title),
+			"付款共享 · 通用来源模型复用 %s 夹具" % str(dataset.id))
+		var other_click: Dictionary = PaymentUI.click_hex(other, "Z9.09")
+		expect.call(bool(other_click.consumed) and other_click.action == "select"
+			and PaymentUI.base_of(other) == base_id,
+			"付款共享 · 来源只按格号匹配不解析基地编号 %s" % str(dataset.id))
+		var other_confirm: Dictionary = PaymentUI.confirm_command(other)
+		expect.call(bool(other_confirm.ok) and str(other_confirm.command.hex) == base_id
+			and str(other_confirm.command.source) == stock_id,
+			"付款共享 · 通用确认命令保留调用方基地标识 %s" % str(dataset.id))
+	# 八、刷新投影：仍合法保留、失效回退首个可付来源，基地/飞机不变。
+	var refreshed: Dictionary = PaymentUI.create({
+		"step": "pay", "base": "base-R", "aircraft": ["r-1"], "capacity": 2, "cost": 1,
+		"sources": [{"id": "r-old", "hex": "R1.01", "tokens": 2}],
+		"selected": "r-old", "commandType": "refit-base",
+	})
+	var kept: Dictionary = PaymentUI.refresh(refreshed, {
+		"sources": [{"id": "r-old", "hex": "R1.01", "tokens": 2},
+			{"id": "r-new", "hex": "R1.02", "tokens": 3}]})
+	expect.call(bool(kept.ok) and str(refreshed.selected) == "r-old" and not bool(kept.changed),
+		"付款共享 · 刷新保留仍合法的已选来源")
+	var dropped: Dictionary = PaymentUI.refresh(refreshed, {
+		"sources": [{"id": "r-new", "hex": "R1.02", "tokens": 3}]})
+	expect.call(bool(dropped.ok) and str(refreshed.selected) == "r-new" and bool(dropped.changed)
+		and PaymentUI.base_of(refreshed) == "base-R"
+		and PaymentUI.aircraft_ids(refreshed) == ["r-1"],
+		"付款共享 · 刷新对失效来源回退且不改基地/飞机")
+
+
+static func payment_rows_ids(ids: Variant) -> Array:
+	return ids.duplicate() if ids is Array else []
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:

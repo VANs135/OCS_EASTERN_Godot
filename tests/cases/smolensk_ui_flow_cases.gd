@@ -16,6 +16,7 @@ const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const Canvas := preload("res://works/smolensk/view/map_canvas.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
+const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
 const SetupPlacement := preload("res://works/smolensk/runtime/setup_placement.gd")
 
 
@@ -44,6 +45,7 @@ static func run(ctx: Dictionary) -> void:
 	_reinforcement_roll_same_window(expect, compare)
 	_reinforcement_slow_flow(expect, compare)
 	_reinforcement_rebuild_flow(expect, compare)
+	_refit_payment_flow(expect, compare)
 	_source_guards(expect)
 
 
@@ -1725,6 +1727,268 @@ static func _reinforcement_rebuild_flow(expect: Callable, compare: Callable) -> 
 	table.free()
 
 
+static func _refit_air(id: String, hex: String, active := false) -> Dictionary:
+	return {"id": id, "side": "axis", "kind": "aircraft", "hex": hex,
+		"box": "air" if hex == "" else "", "active": active,
+		"steps": 2, "printedSteps": 2, "stepsLost": 0 if active else 2,
+		"definitionId": "fixture-air", "name": id, "reduced": false}
+
+
+static func _refit_game(multi := false) -> RefCounted:
+	var loaded := Match.start(1977, "00-vitebsk")
+	if not loaded.ok:
+		return null
+	var game: RefCounted = loaded.value
+	game.state.setupFinished = true
+	game.state.setupSide = ""
+	game.state.phase = Phase.AIRCRAFT_REFIT
+	game.state.phasing = "axis"
+	game.state.pending = {}
+	game.state.outcome = ""
+	game.state.spent = {}
+	game.state["stopped"] = {}
+	game.state.units.clear()
+	game.state.airBases.clear()
+	game.state.dumps.clear()
+	game.state.markers.clear()
+	game.state.control.clear()
+	game.state["refittedBases"] = {}
+	game.state.airBases = [
+		{"side": "axis", "kind": "hex", "hex": "05.28", "level": 1},
+		{"side": "axis", "kind": "hex", "hex": "05.27", "level": 1},
+	]
+	game.state.dumps = {
+		"axis:dA": {"id": "axis:dA", "side": "axis", "location": "hex", "hex": "05.28", "tokens": 2},
+		"axis:dB": {"id": "axis:dB", "side": "axis", "location": "hex", "hex": "05.27", "tokens": 3},
+	}
+	if multi:
+		game.state.dumps["axis:dB2"] = {"id": "axis:dB2", "side": "axis", "location": "hex",
+			"hex": "05.27", "tokens": 1}
+	game.state.units = {
+		"refit-a1": _refit_air("refit-a1", "05.28"),
+		"refit-a2": _refit_air("refit-a2", "05.28"),
+		"refit-a3": _refit_air("refit-a3", "05.28"),
+		"refit-b1": _refit_air("refit-b1", "05.27"),
+		"refit-box": _refit_air("refit-box", ""),
+	}
+	game.clear_caches()
+	return game
+
+
+static func _refit_table(game: RefCounted) -> Dictionary:
+	var table := Table.new()
+	table._game = game
+	table._session = MatchSession.from_match(game)
+	table._hud = Table.Hud.new()
+	table.add_child(table._hud)
+	table._briefing = false
+	return {"table": table, "session": table._session}
+
+
+static func _refit_payment_flow(expect: Callable, compare: Callable) -> void:
+	# ① 打开基地 A 整备并选机；付款时点含基地 B 的合法补给站，只换付款来源。
+	var game := _refit_game(false)
+	expect.call(game != null, "整备付款 · 真实战役夹具可用")
+	if game == null:
+		return
+	var bind := _refit_table(game)
+	var table: Control = bind.table
+	var session: RefCounted = bind.session
+	var rev: int = session.revision()
+	table._open_refit("05.28")
+	expect.call(table._refit_hex == "05.28" and not table._refit_state.is_empty()
+		and PaymentUI.step_of(table._refit_state) == "select",
+		"整备付款 · 打开基地 A 的整备进入选机")
+	table._toggle_refit("refit-a1")
+	compare.call(table._refit_ids, ["refit-a1"], "整备付款 · 勾选基地 A 的待整备飞机")
+	table._confirm_refit()
+	expect.call(PaymentUI.step_of(table._refit_state) == "pay"
+		and table._refit_source != "" and session.revision() == rev,
+		"整备付款 · 确认选机进入付款且不消耗修订")
+	table._choose_refit_source("axis:dA")
+	compare.call(table._refit_source, "axis:dA", "整备付款 · 来源清单可选 A 格来源")
+	table._pick_hex("05.27")
+	compare.call(table._refit_source, "axis:dB", "整备付款 · 点含基地 B 的合法补给站只换付款来源")
+	compare.call(table._refit_hex, "05.28", "整备付款 · 点基地 B 所在补给格不改整备基地 A")
+	compare.call(table._refit_ids, ["refit-a1"], "整备付款 · 点基地 B 所在补给格不改已选机")
+	compare.call(table._action, "air-refit", "整备付款 · 点基地 B 所在格不弹 B 的整备/菜单")
+	compare.call(PaymentUI.base_of(table._refit_state), "05.28", "整备付款 · 共享状态基地保持 A")
+	compare.call(PaymentUI.aircraft_ids(table._refit_state), ["refit-a1"], "整备付款 · 共享状态飞机保持")
+	compare.call(str(table._notice), "", "整备付款 · 切换来源不产生多余提示")
+	var rev_before_pay: int = session.revision()
+	var d_a_before := int(game.state.dumps["axis:dA"].tokens)
+	var d_b_before := int(game.state.dumps["axis:dB"].tokens)
+	table._confirm_refit_pay()
+	expect.call(session.revision() == rev_before_pay + 1
+		and bool(game.state.units["refit-a1"].active),
+		"整备付款 · 确认支付只记一次修订并激活飞机")
+	expect.call(int(game.state.dumps["axis:dB"].tokens) == d_b_before - 1
+		and int(game.state.dumps["axis:dA"].tokens) == d_a_before,
+		"整备付款 · 确认只扣选中的 B 格来源 1T，未选来源不动")
+	expect.call(table._refit_state.is_empty() and table._action == ""
+		and table._refit_hex == "" and table._refit_ids.is_empty(),
+		"整备付款 · 确认后刷新整备状态并关闭窗口")
+	expect.call(game.state.refittedBases.has("05.28")
+		and game.refit_block_reason("05.28").contains("15.1A"),
+		"整备付款 · 刷新后该基地本阶段不可再整备")
+	table._confirm_refit_pay()
+	expect.call(session.revision() == rev_before_pay + 1
+		and int(game.state.dumps["axis:dB"].tokens) == d_b_before - 1,
+		"整备付款 · 重复确认不产生第二次扣费或修订")
+	table._open_refit("05.28")
+	expect.call(table._refit_state.is_empty() and str(table._notice).contains("15.1A"),
+		"整备付款 · 已整备基地再开只显示拒绝原因")
+	table.free()
+
+	# ② 同格多站可区分：地图点击不默认取第一条，清单可选精确某一份；确认只扣该份一次。
+	var game2 := _refit_game(true)
+	var bind2 := _refit_table(game2)
+	var table2: Control = bind2.table
+	var session2: RefCounted = bind2.session
+	table2._open_refit("05.28")
+	table2._toggle_refit("refit-a1")
+	table2._confirm_refit()
+	table2._choose_refit_source("axis:dB")
+	compare.call(table2._refit_source, "axis:dB", "整备付款 · 同格多站先选第一份")
+	var at_b: Array = PaymentUI.sources_view(table2._refit_state).filter(
+		func(row: Dictionary) -> bool: return str(row.get("hex", "")) == "05.27")
+	expect.call(at_b.size() == 2 and str(at_b[0].id) != str(at_b[1].id)
+		and str(at_b[0].label) != str(at_b[1].label)
+		and str(at_b[0].label).contains("#") and str(at_b[1].label).contains("#"),
+		"整备付款 · 同格多站清单行可区分")
+	table2._pick_hex("05.27")
+	expect.call(table2._refit_source == "axis:dB"
+		and str(table2._notice).contains("2 个来源")
+		and table2._refit_hex == "05.28"
+		and table2._refit_ids == ["refit-a1"]
+		and table2._action == "air-refit",
+		"整备付款 · 点同格多站不默认取第一条且不改基地/飞机")
+	table2._choose_refit_source("axis:dB2")
+	compare.call(table2._refit_source, "axis:dB2", "整备付款 · 同格多站可在清单精确改选第二份")
+	var rev2: int = session2.revision()
+	var db_before := int(game2.state.dumps["axis:dB"].tokens)
+	var db2_before := int(game2.state.dumps["axis:dB2"].tokens)
+	var da2_before := int(game2.state.dumps["axis:dA"].tokens)
+	table2._confirm_refit_pay()
+	expect.call(session2.revision() == rev2 + 1
+		and int(game2.state.dumps["axis:dB2"].tokens) == db2_before - 1
+		and int(game2.state.dumps["axis:dB"].tokens) == db_before
+		and int(game2.state.dumps["axis:dA"].tokens) == da2_before
+		and bool(game2.state.units["refit-a1"].active),
+		"整备付款 · 同格改选后只从精确选中的那份来源扣 1T")
+	table2.free()
+
+	# ③ 取消/返回选机：取消不扣费；退出付款后同格恢复普通选格/普通基地。
+	var game3 := _refit_game(false)
+	var bind3 := _refit_table(game3)
+	var table3: Control = bind3.table
+	var session3: RefCounted = bind3.session
+	var rev3: int = session3.revision()
+	table3._open_refit("05.28")
+	table3._toggle_refit("refit-a1")
+	table3._confirm_refit()
+	table3._pick_hex("05.27")
+	compare.call(table3._refit_source, "axis:dB", "整备付款 · 取消前先切到 B 格来源")
+	table3._dismiss()
+	expect.call(table3._refit_state.is_empty() and table3._action == ""
+		and table3._refit_hex == "" and table3._refit_source == ""
+		and session3.revision() == rev3
+		and int(game3.state.dumps["axis:dA"].tokens) == 2
+		and int(game3.state.dumps["axis:dB"].tokens) == 3
+		and not bool(game3.state.units["refit-a1"].active),
+		"整备付款 · 取消退出不扣费不消耗修订")
+	table3._pick_hex("05.27")
+	expect.call(table3._selected_hex == "05.27"
+		and table3._refit_state.is_empty() and table3._refit_source == ""
+		and session3.revision() == rev3,
+		"整备付款 · 退出付款后同格按普通选格处理")
+	table3._open_refit("05.28")
+	table3._toggle_refit("refit-a1")
+	table3._confirm_refit()
+	table3._refit_back()
+	expect.call(PaymentUI.step_of(table3._refit_state) == "select"
+		and table3._refit_source == "" and table3._action == "air-refit",
+		"整备付款 · 返回选机退出付款并清来源")
+	table3._pick_hex("05.27")
+	expect.call(table3._refit_hex == "05.27"
+		and PaymentUI.base_of(table3._refit_state) == "05.27"
+		and table3._refit_ids.is_empty(),
+		"整备付款 · 返回选机后点同格基地 B 按普通基地处理切到 B")
+	table3.free()
+
+	# ④ 无来源：进入付款被拒，不扣费不改盘面；运行时同样拒绝。
+	var game4 := _refit_game(false)
+	game4.state.dumps.clear()
+	game4.clear_caches()
+	var bind4 := _refit_table(game4)
+	var table4: Control = bind4.table
+	var session4: RefCounted = bind4.session
+	var rev4: int = session4.revision()
+	table4._open_refit("05.28")
+	table4._toggle_refit("refit-a1")
+	expect.call(PaymentUI.step_of(table4._refit_state) == "select"
+		and str(PaymentUI.summary(table4._refit_state).blocked) == "no-source",
+		"整备付款 · 无来源在选机摘要标注阻挡")
+	table4._confirm_refit()
+	expect.call(PaymentUI.step_of(table4._refit_state) == "select"
+		and str(table4._notice).contains("来源")
+		and session4.revision() == rev4
+		and not bool(game4.state.units["refit-a1"].active),
+		"整备付款 · 无来源不能进入付款也不改盘面")
+	var runtime_none: Dictionary = game4.refit_base("05.28", ["refit-a1"], "")
+	expect.call(not runtime_none.ok
+		and str(runtime_none.get("errorCode", "")) == "smolensk:refit-supply",
+		"整备付款 · 运行时无来源拒绝整备")
+	table4.free()
+
+	# ⑤ 容量不足：选机上限拦住第 3 架，运行时超容量拒绝；激活堆叠满时入口直接拒绝。
+	var game5 := _refit_game(false)
+	var bind5 := _refit_table(game5)
+	var table5: Control = bind5.table
+	table5._open_refit("05.28")
+	table5._toggle_refit("refit-a1")
+	table5._toggle_refit("refit-a2")
+	table5._toggle_refit("refit-a3")
+	expect.call(table5._refit_ids == ["refit-a1", "refit-a2"]
+		and str(table5._notice).contains("容量"),
+		"整备付款 · 一级基地容量 2 架，第三架被拒")
+	var too_many: Dictionary = game5.refit_base("05.28",
+		["refit-a1", "refit-a2", "refit-a3"], "axis:dA")
+	expect.call(not too_many.ok
+		and str(too_many.get("errorCode", "")) == "smolensk:refit-limit",
+		"整备付款 · 运行时超容量拒绝整备")
+	game5.state.units.clear()
+	for index: int in range(5):
+		game5.state.units["full-%d" % index] = _refit_air("full-%d" % index, "05.28", true)
+	game5.state.units["refit-a1"] = _refit_air("refit-a1", "05.28")
+	game5.clear_caches()
+	table5._open_refit("05.28")
+	expect.call(table5._refit_state.is_empty()
+		and str(table5._notice).contains("容量") and str(table5._notice).contains("满"),
+		"整备付款 · 激活堆叠已满时打开整备直接拒绝")
+	table5.free()
+
+	# ⑥ 图外免费整备：不选来源、不扣任何补给，飞机转为激活。
+	var game6 := _refit_game(false)
+	var bind6 := _refit_table(game6)
+	var table6: Control = bind6.table
+	var session6: RefCounted = bind6.session
+	var rev6: int = session6.revision()
+	var tokens_before: Dictionary = {}
+	for raw_id: Variant in game6.state.dumps:
+		tokens_before[str(raw_id)] = int((game6.state.dumps[raw_id] as Dictionary).tokens)
+	table6._refit_ids = ["refit-box"]
+	table6._refit_air_box()
+	expect.call(bool(game6.state.units["refit-box"].active)
+		and session6.revision() == rev6 + 1,
+		"整备付款 · 图外空军盒免费整备成功")
+	var unchanged := true
+	for raw_id: Variant in tokens_before:
+		unchanged = unchanged and int((game6.state.dumps[raw_id] as Dictionary).tokens) == int(tokens_before[raw_id])
+	expect.call(unchanged, "整备付款 · 图外免费整备不扣任何来源")
+	table6.free()
+
+
 static func _source_guards(expect: Callable) -> void:
 	var table := FileAccess.get_file_as_string("res://works/smolensk/view/table.gd")
 	var shell := FileAccess.get_file_as_string("res://scripts/view/series_ui/series_shell.gd")
@@ -1793,3 +2057,19 @@ static func _source_guards(expect: Callable) -> void:
 		"接入守卫 · 运行时提供慢动员一次提交与重建报价")
 	expect.call(session_src.contains("mobilization-submit") and session_src.contains("mobilization_submit"),
 		"接入守卫 · 会话接入慢动员整批提交")
+	expect.call(table.contains("PaymentUI.create") and table.contains("PaymentUI.click_hex")
+		and table.contains("PaymentUI.enter_pay") and table.contains("PaymentUI.confirm_command")
+		and table.contains("PaymentUI.map_marks") and table.contains("PaymentUI.select_source"),
+		"接入守卫 · 整备付款接入共享地图付款选择模型")
+	expect.call(table.contains("_refit_state") and table.contains("_confirm_refit_pay")
+		and table.contains("_refit_back"), "接入守卫 · 整备选机/付款步骤与取消返回接入")
+	var payment_shared := FileAccess.get_file_as_string(
+		"res://scripts/view/series_ui/series_payment_ui.gd")
+	expect.call(payment_shared.contains("static func click_hex")
+		and payment_shared.contains("static func map_marks")
+		and payment_shared.contains("static func same_hex_groups")
+		and payment_shared.contains("static func confirm_command"),
+		"接入守卫 · 共享付款模型处理候选/高亮/同格/事件消费")
+	expect.call(not payment_shared.contains("res://works/")
+		and not payment_shared.contains("scripts/session"),
+		"接入守卫 · 共享付款模型不引用作品或会话")
