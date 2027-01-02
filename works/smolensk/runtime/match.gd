@@ -132,6 +132,30 @@ static func start(seed: int, scenario_id := "", options := {}) -> Dictionary:
 	return Result.success(game)
 
 
+## 续档：按存档的剧本、种子与选项重建对局骨架，再替入已校验的权威状态（不重掷开局骰）。
+static func restore_saved(meta: Dictionary, saved_state: Dictionary) -> Dictionary:
+	var seed_value := int(meta.get("seed", 0))
+	var scenario_id := str(meta.get("scenarioId", ""))
+	var options: Variant = meta.get("options", {})
+	if not options is Dictionary:
+		return Result.failure("save_state", "存档缺少规则选项")
+	var opened := start(seed_value, scenario_id, {"resolved": options})
+	if not opened.ok:
+		if str(opened.get("errorCode", "")) == "smolensk:unknown-scenario":
+			return Result.failure("save_scenario", "存档的剧本不在本机库内")
+		return Result.failure("save_state", "无法按存档剧本与选项建立对局：%s" % str(opened.get("errorMessage", "")))
+	var game: RefCounted = opened.value
+	game.state = saved_state.duplicate(true)
+	game.board.date = str(meta.get("date", game.board.date))
+	game.board.construction_bridges = {}
+	for raw: Variant in game.state.get("constructionPlacements", []):
+		if raw is Dictionary and str((raw as Dictionary).get("kind", "")) == "bridge":
+			game.board.construction_bridges[str((raw as Dictionary).get("hex", ""))] = true
+	game._panzer_path = []
+	game.clear_caches()
+	return Result.success(game)
+
+
 func is_setup_open() -> bool:
 	return not bool(state.get("setupFinished", true))
 

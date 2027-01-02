@@ -14,6 +14,7 @@ const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
+const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
 const MatchHost := preload("res://scripts/view/series_ui/series_match_host.gd")
 const Hotkeys := preload("res://scripts/view/series_ui/series_hotkeys.gd")
 const BarrageUI := preload("res://scripts/view/series_ui/series_barrage_ui.gd")
@@ -142,6 +143,10 @@ var _start_scenario := ""
 var _option_labels: Dictionary = {}
 var _chart_screen := "crt"
 var _layers := {"image": true, "grid": false, "labels": true, "edges": true, "control": true, "zoc": false}
+var _save_layer: Control
+var _save_backdrop: ColorRect
+var _save_window: PanelContainer
+var _save_state: Dictionary = {}
 
 
 func _ready() -> void:
@@ -172,7 +177,7 @@ func _ready() -> void:
 		error.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		return
 	_game = opened.value
-	_session = MatchSession.from_match(_game)
+	_session = MatchSession.from_match(_game, MatchSession.DEFAULT_SAVE_PATH)
 	_starting_units = _game.state.units.duplicate(true)
 	if bool(request.get("skipBriefing", false)):
 		_briefing = false
@@ -189,8 +194,10 @@ func _ready() -> void:
 			{"id": "soviet", "label": "苏军", "color": Style32.SOVIET},
 		],
 		"tileFactory": Callable(self, "_tray_tile"),
+		"gearItems": _gear_items(),
 	})
 	_ui = ActionUI.new(_hud, _font, Callable(self, "_tile_factory"), self, Callable(_map, "screen_center"))
+	_build_save_layer()
 	_host = MatchHost.new()
 	_host.configure({
 		"model": func() -> Dictionary: return _host_model(),
@@ -234,7 +241,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_handle_cancel()
 		get_viewport().set_input_as_handled()
 		return
-	if _hud.menu_open() or _context_panel != null:
+	if _save_window_open() or _hud.menu_open() or _context_panel != null:
 		return
 	match command:
 		"advance":
@@ -360,7 +367,9 @@ func _flip_selected() -> void:
 
 
 func _handle_cancel() -> void:
-	if _hud.menu_open():
+	if _save_window_open():
+		_close_save_window()
+	elif _hud.menu_open():
 		_hud.close_menu()
 	elif _context_panel != null:
 		_close_context()
@@ -498,6 +507,8 @@ func _command(action: String) -> void:
 			get_tree().change_scene_to_file("res://menu.tscn")
 		"settings":
 			_hud.show_gear_menu()
+		"save-load":
+			_open_save_window()
 		_:
 			if action in INSPECT_ACTIONS:
 				_show(action)
@@ -1685,6 +1696,8 @@ func _render() -> void:
 			show and mode not in ["unit", "move", "view-settings"] and (not pending.is_empty() or _payment_selected != "")):
 		var focus: String = pending.get("hex", _map.selected)
 		_map.reveal(focus, _hud.drawer.position.x)
+	if _session != null:
+		_session.autosave_if_boundary()
 	_map.queue_redraw()
 
 
@@ -6212,6 +6225,256 @@ func _side(side: String) -> String:
 
 func _num(value: float) -> String:
 	return str(int(value)) if is_equal_approx(value, roundf(value)) else str(value)
+
+
+## 齿轮菜单条目：无存储能力的宿主不显示「存读档」空入口。
+func _gear_items() -> Array:
+	var items: Array = [{"label": "设置", "action": "view-settings"}, {"label": "表", "action": "tables"}]
+	if _session != null and _session.has_save_storage():
+		items.append({"label": "存读档", "action": "save-load"})
+	items.append({"label": "退出对局", "action": "exit"})
+	return items
+
+
+func _build_save_layer() -> void:
+	if _hud == null or _hud.workspace == null:
+		return
+	_save_layer = Control.new()
+	_save_layer.name = "SaveLayer"
+	_save_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_layer.visible = false
+	_hud.workspace.add_child(_save_layer)
+	_save_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_save_backdrop = ColorRect.new()
+	_save_backdrop.color = Color(0, 0, 0, 0.55)
+	_save_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_save_layer.add_child(_save_backdrop)
+	_save_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_save_window = SaveUI.new_window()
+	_save_window.name = "SaveWindow"
+	_save_window.visible = false
+	_save_window.close_requested.connect(_close_save_window)
+	_save_layer.add_child(_save_window)
+	_hud.workspace.resized.connect(_layout_save_window)
+
+
+func _layout_save_window() -> void:
+	if _save_window == null or _hud == null or _hud.workspace == null:
+		return
+	var view: Vector2 = _hud.workspace.size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return
+	var width := minf(540.0, maxf(320.0, view.x - 24.0))
+	var height := minf(620.0, maxf(280.0, view.y - 24.0))
+	_save_window.size = Vector2(width, height)
+	_save_window.position = Vector2(maxf(0.0, (view.x - width) / 2.0),
+		maxf(0.0, (view.y - height) / 2.0))
+
+
+func _save_window_open() -> bool:
+	return _save_layer != null and _save_layer.visible
+
+
+func _open_save_window() -> void:
+	if _session == null or not _session.has_save_storage():
+		return
+	_hud.close_menu()
+	_close_context()
+	_save_state = SaveUI.create(_save_context())
+	_save_layer.visible = true
+	_save_window.visible = true
+	_render_save_window()
+
+
+func _close_save_window() -> void:
+	if _save_layer != null:
+		_save_layer.visible = false
+	if _save_window != null:
+		_save_window.visible = false
+	_save_state = {}
+
+
+func _save_context() -> Dictionary:
+	if _session == null:
+		return {"storage": false, "canSave": false, "blocked": "noSession",
+			"blockedText": "没有可保存的对局", "sessionPresent": false, "sessionLabel": "",
+			"slot": {}, "lastAutosaveAt": 0, "versionRows": []}
+	var status: Dictionary = _session.save_status()
+	return {
+		"storage": bool(status.get("storage", false)),
+		"canSave": bool(status.get("canSave", false)),
+		"blocked": str(status.get("reason", "")),
+		"blockedText": str(status.get("message", "")),
+		"sessionPresent": _game != null and not _game.is_setup_open(),
+		"sessionLabel": _session.form_label(),
+		"slot": _session.slot_summary(),
+		"lastAutosaveAt": _session.last_autosave_at(),
+		"versionRows": _session.save_version_rows(),
+	}
+
+
+func _save_host() -> Dictionary:
+	return {"save": Callable(self, "_save_intent_save"), "load": Callable(self, "_save_intent_load"),
+		"clear": Callable(self, "_save_intent_clear"), "refresh": Callable(self, "_save_context")}
+
+
+func _render_save_window() -> void:
+	if _save_window == null or _save_state.is_empty():
+		return
+	SaveUI.render_window(_save_window, _save_state, {
+		"save": _save_action.bind("save"),
+		"load": _save_action.bind("load"),
+		"clear": _save_action.bind("clear"),
+		"close": _close_save_window,
+	})
+	_layout_save_window()
+
+
+func _save_action(action: String) -> void:
+	if _save_state.is_empty():
+		return
+	var result: Dictionary = SaveUI.request(_save_state, action, _save_host())
+	if action == "load" and bool(result.get("ok", false)):
+		_apply_loaded_session()
+		return
+	_render_save_window()
+
+
+func _save_intent_save() -> Dictionary:
+	if _session == null:
+		return {"ok": false, "errorCode": "noSessionToSave", "message": "没有可保存的对局"}
+	var result: Dictionary = _session.save_slot()
+	return {"ok": bool(result.get("ok", false)), "errorCode": str(result.get("errorCode", "")),
+		"message": "已保存到槽" if bool(result.get("ok", false)) else str(result.get("errorMessage", "保存失败"))}
+
+
+func _save_intent_load() -> Dictionary:
+	if _session == null:
+		return {"ok": false, "errorCode": "noSessionToSave", "message": "没有可读取的对局"}
+	var result: Dictionary = _session.load_slot()
+	return {"ok": bool(result.get("ok", false)), "errorCode": str(result.get("errorCode", "")),
+		"message": "已从槽读档" if bool(result.get("ok", false)) else str(result.get("errorMessage", "读档被拒"))}
+
+
+func _save_intent_clear() -> Dictionary:
+	if _session == null:
+		return {"ok": false, "errorCode": "storageUnavailable", "message": "本地存储不可用"}
+	var result: Dictionary = _session.clear_slot()
+	return {"ok": bool(result.get("ok", false)), "errorCode": str(result.get("errorCode", "")),
+		"message": "存档槽已清空（当前对局未受影响）" if bool(result.get("ok", false)) \
+			else str(result.get("errorMessage", "清空失败"))}
+
+
+func _reset_after_load() -> void:
+	_close_context()
+	_clear_rolls()
+	_briefing = false
+	_unit_id = ""
+	_selected_hex = ""
+	_hover = ""
+	_target = ""
+	_action = ""
+	_notice = ""
+	_payment = []
+	_payment_selected = ""
+	_fuel_method = "single"
+	_tray_click = Vector2.ZERO
+	_attackers = []
+	_combat_pay = {"attacker": "", "defender": "", "defensePayments": [], "defenseInternal": []}
+	_attack_internal = []
+	_combat_defense_option = -1
+	_combat_step = 0
+	_combat_overrun = false
+	_combat_terrain = ""
+	_combat_attacker_terrains = {}
+	_attack_lead = ""
+	_declaring_defender = false
+	_defend_lead = ""
+	_combat_loss_key = ""
+	_combat_loss = {"attacker": 0, "defender": 0}
+	_combat_loss_touched = {}
+	_attrition_hex = ""
+	_attrition_alloc = {}
+	_retreat_state = {}
+	_retreat_plan_signature = ""
+	_retreat_plan_value = {}
+	_inspect_id = ""
+	_supply_hex = ""
+	_supply_pick = []
+	_dump_blow_hex = ""
+	_consolidate_keep = ""
+	_result_step = 0
+	_advance_ids = []
+	_advance_state = {}
+	_advance_closed_key = ""
+	_setup_tab = "units"
+	_setup_box_only = false
+	_setup_unit = ""
+	_setup_multi = false
+	_setup_extra = []
+	_march = []
+	_hover_plan = {}
+	_highlight_formation = ""
+	_setup_actor = ""
+	_move_group = []
+	_last_auto_combat = ""
+	_context_hex = ""
+	_refit_hex = ""
+	_refit_ids = []
+	_refit_source = ""
+	_refit_state = {}
+	_box_units = []
+	_air_planes = []
+	_air_target = ""
+	_air_kind = "barrage"
+	_air_cargo = []
+	_air_interceptor = ""
+	_air_defender = ""
+	_air_stage = 0
+	_airdrop_unit = ""
+	_barrage_units = []
+	_barrage_target = ""
+	_barrage_preview = {}
+	_barrage_source = ""
+	_barrage_kind = "combat-units"
+	_barrage_re = {}
+	_barrage_shells = 0
+	_barrage_alloc = {}
+	_barrage_alloc_key = ""
+	_arrival_index = -1
+	_arrival_record = ""
+	_arrival_pick = false
+	_special_return = ""
+	_frontal_hex = ""
+	_frontal_choice = ""
+	_rebuild_key = ""
+	_rebuild_type = ""
+	_rebuild_mode = "combat"
+	_reinf_screen = {}
+	_arrival_ui = {}
+	_roll_ui = {}
+	_slow_ui = {}
+	_rebuild_ui = {}
+	if _host != null:
+		_host.clear_task_window()
+	if _hud != null:
+		_hud.close_menu()
+
+
+func _apply_loaded_session() -> void:
+	if _session == null:
+		return
+	_close_save_window()
+	_game = _session.game()
+	_reset_after_load()
+	_starting_units = _game.state.units.duplicate(true)
+	var manifest: Dictionary = _game.scenario.get("manifest", {}) if _game.scenario.get("manifest", {}) is Dictionary else {}
+	_start_scenario = str(manifest.get("scenarioId", ""))
+	_start_seed = int(_game.state.rng.seed)
+	if _map != null:
+		_map.configure(_game, _font)
+	_notice = "已读档"
+	_render()
 
 
 func _capture(path: String) -> void:

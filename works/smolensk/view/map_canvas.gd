@@ -61,7 +61,8 @@ var _scan_rect := Rect2()
 func configure(source: RefCounted, font: Font) -> void:
 	game = source
 	_font = font
-	mouse_exited.connect(_clear_hover)
+	if not mouse_exited.is_connected(_clear_hover):
+		mouse_exited.connect(_clear_hover)
 	_map_scan = Assets.map_texture()
 	if _map_scan != null:
 		var calibration: Dictionary = game.catalog.documents.mapConfig.geometry

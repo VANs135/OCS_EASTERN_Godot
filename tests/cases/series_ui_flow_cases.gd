@@ -11,12 +11,14 @@ const AdvanceUI := preload("res://scripts/view/series_ui/series_advance_ui.gd")
 const RetreatUI := preload("res://scripts/view/series_ui/series_retreat_ui.gd")
 const ReinfUI := preload("res://scripts/view/series_ui/series_reinforcement_ui.gd")
 const PaymentUI := preload("res://scripts/view/series_ui/series_payment_ui.gd")
+const SaveUI := preload("res://scripts/view/series_ui/series_save_ui.gd")
 const Shell := preload("res://scripts/view/series_ui/series_shell.gd")
 const SeriesWindow := preload("res://scripts/view/series_ui/series_window.gd")
 const Theme32 := preload("res://scripts/view/series_ui/series_theme.gd")
 const Fixtures := preload("res://tests/fixtures/series_ui_fixtures.gd")
 const FLOW_FILES := ["series_match_host.gd", "series_move_ui.gd", "series_setup_ui.gd", "series_combat_ui.gd",
-	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd"]
+	"series_advance_ui.gd", "series_retreat_ui.gd", "series_reinforcement_ui.gd", "series_payment_ui.gd",
+	"series_save_ui.gd"]
 
 
 static func run(ctx: Dictionary) -> void:
@@ -33,6 +35,7 @@ static func run(ctx: Dictionary) -> void:
 	_retreat_followers_extra(expect, compare)
 	_reinforcement_flow(expect, compare)
 	_payment_flow(expect, compare)
+	_save_flow(expect, compare)
 	_shell_window(expect, compare)
 	_boundary(expect)
 
@@ -1309,6 +1312,203 @@ static func _payment_flow(expect: Callable, compare: Callable) -> void:
 
 static func payment_rows_ids(ids: Variant) -> Array:
 	return ids.duplicate() if ids is Array else []
+
+
+static func _collect_controls(node: Node, labels: Array, buttons: Dictionary) -> void:
+	if node is Label:
+		labels.append(str((node as Label).text))
+	elif node is Button:
+		buttons[str((node as Button).name)] = node
+	for child: Node in node.get_children():
+		_collect_controls(child, labels, buttons)
+
+
+static func _save_slot_ready() -> Dictionary:
+	return {"exists": true, "usable": true, "scenarioId": "scenario-1",
+		"scenarioName": "北境演习", "savedAt": 1700000000,
+		"savedAtText": "2023-11-14 22:13:20", "turn": 2, "phase": "movement",
+		"phaseLabel": "移动", "form": "advancing", "formLabel": "可推进",
+		"seed": 42, "drawCount": 3, "logEntries": 5, "revision": 7,
+		"termination": "", "error": {}}
+
+
+static func _save_flow(expect: Callable, compare: Callable) -> void:
+	# 一、初设未确认 / 阻塞：不提供保存动作，也不调用宿主保存意图。
+	var blocked_ctx := {"storage": true, "canSave": false, "blocked": "setup",
+		"blockedText": "初设未确认 · 暂不能存档", "sessionPresent": false,
+		"sessionLabel": "", "slot": {}, "lastAutosaveAt": 0,
+		"versionRows": [{"label": "存档格式", "value": "v1"}]}
+	var state: Dictionary = SaveUI.create(blocked_ctx)
+	var info: Dictionary = SaveUI.summary(state)
+	expect.call(bool(info.storage) and bool(info.showEntry), "存读档共享 · 有存储时显示入口")
+	expect.call(bool(info.sessionPresent) == false and str(info.sessionLabel).contains("初设"),
+		"存读档共享 · 未确认初设显示未建立会话")
+	expect.call(not bool(info.canSave) and not bool(info.canLoad) and not bool(info.canClear),
+		"存读档共享 · 阻塞时不提供非法保存")
+	expect.call((info.actions as Array).is_empty(), "存读档共享 · 阻塞时动作清单为空")
+	expect.call(str(info.hint).contains("初设未确认"), "存读档共享 · 阻塞提示说明初设原因")
+	var called := []
+	var host := {"save": func() -> Dictionary: called.append("save"); return {"ok": true}}
+	var rejected: Dictionary = SaveUI.request(state, "save", host)
+	expect.call(not bool(rejected.ok) and called.is_empty()
+		and str(rejected.errorCode) == "save_blocked"
+		and str(state.feedback.kind) == "error", "存读档共享 · 阻塞时保存被拒且不调宿主")
+	var bad_action: Dictionary = SaveUI.request(state, "nope", host)
+	expect.call(not bool(bad_action.ok) and str(bad_action.errorCode) == "ui_save_action",
+		"存读档共享 · 未知动作拒绝")
+	var no_load: Dictionary = SaveUI.request(state, "load", host)
+	expect.call(not bool(no_load.ok) and str(no_load.errorCode) == "load_unavailable"
+		and called.is_empty(), "存读档共享 · 无档读档被拒")
+	var no_clear: Dictionary = SaveUI.request(state, "clear", host)
+	expect.call(not bool(no_clear.ok) and str(no_clear.errorCode) == "clear_empty",
+		"存读档共享 · 无档清空被拒")
+	# 结算阻塞（已有会话但不可保存）。
+	var settling: Dictionary = SaveUI.create({"storage": true, "canSave": false,
+		"blocked": "settlement", "blockedText": "结算未完成 · 暂不能存档",
+		"sessionPresent": true, "sessionLabel": "待结算", "slot": _save_slot_ready(),
+		"lastAutosaveAt": 0, "versionRows": []})
+	var settling_info: Dictionary = SaveUI.summary(settling)
+	expect.call(not bool(settling_info.canSave) and bool(settling_info.canLoad)
+		and bool(settling_info.canClear), "存读档共享 · 结算阻塞仍可读档/清空")
+	var settle_labels: Array = []
+	var settle_buttons := {}
+	var settle_window: PanelContainer = SaveUI.new_window()
+	SaveUI.render_window(settle_window, settling, {})
+	_collect_controls(settle_window, settle_labels, settle_buttons)
+	expect.call(not settle_buttons.has("SaveAction"), "存读档窗 · 阻塞时无保存按钮")
+	expect.call(settle_buttons.has("LoadAction") and settle_buttons.has("ClearAction"),
+		"存读档窗 · 槽可用时展示读档与清空")
+	var settle_text := "\n".join(PackedStringArray(settle_labels))
+	expect.call(settle_text.contains("结算未完成 · 暂不能存档"), "存读档窗 · 展示阻塞原因")
+	settle_window.free()
+	# 二、无存储能力：不显示空入口，保存/读档/清空均拒绝。
+	var no_storage: Dictionary = SaveUI.create({"storage": false, "canSave": false,
+		"blocked": "storageUnavailable", "sessionPresent": true, "sessionLabel": "可推进"})
+	var no_storage_info: Dictionary = SaveUI.summary(no_storage)
+	expect.call(not bool(no_storage_info.showEntry) and not bool(no_storage_info.storage),
+		"存读档共享 · 无存储能力不显示入口")
+	expect.call(not bool(no_storage_info.canSave)
+		and (str(no_storage_info.hint).contains("本地存储不可用")
+			or str(no_storage_info.hint).contains("无存储")),
+		"存读档共享 · 无存储能力提示不可用")
+	# 三、槽可用：可保存/读档/清空，宿主回调按意图调用；反馈保留到刷新。
+	var slot_ready := _save_slot_ready()
+	var usable: Dictionary = SaveUI.create({"storage": true, "canSave": true,
+		"blocked": "", "blockedText": "", "sessionPresent": true, "sessionLabel": "可推进",
+		"slot": slot_ready, "lastAutosaveAt": 1700000001, "versionRows": [
+			{"label": "存档格式", "value": "v1"}, {"label": "会话容器", "value": "v1"}]})
+	var usable_info: Dictionary = SaveUI.summary(usable)
+	expect.call(bool(usable_info.canSave) and bool(usable_info.canLoad) and bool(usable_info.canClear),
+		"存读档共享 · 槽可用时保存/读档/清空均可用")
+	compare.call((usable_info.actions as Array).map(func(row: Dictionary) -> String: return str(row.id)),
+		["save", "load", "clear"], "存读档共享 · 动作顺序与可用性")
+	compare.call(str((usable_info.actions as Array)[0]["label"]), "保存到槽",
+		"存读档共享 · 保存按钮文案")
+	expect.call(str(usable_info.hint) == "", "存读档共享 · 可用时无阻塞提示")
+	expect.call(str(usable_info.lastAutosaveText).length() > 0, "存读档共享 · 上次自动存档时间格式")
+	var calls := []
+	var refreshed := {"storage": true, "canSave": true, "sessionPresent": true,
+		"sessionLabel": "可推进", "slot": _save_slot_ready(), "lastAutosaveAt": 1700000002}
+	var host2 := {
+		"save": func() -> Dictionary: calls.append("save"); return {"ok": true, "message": "已保存到槽"},
+		"load": func() -> Dictionary: calls.append("load"); return {"ok": true, "message": "已从槽读档"},
+		"clear": func() -> Dictionary:
+			calls.append("clear"); refreshed["slot"] = {}
+			return {"ok": true, "message": "存档槽已清空（当前对局未受影响）"},
+		"refresh": func() -> Dictionary: return refreshed,
+	}
+	var save_res: Dictionary = SaveUI.request(usable, "save", host2)
+	expect.call(bool(save_res.ok) and calls == ["save"] and str(save_res.message) == "已保存到槽"
+		and str(usable.feedback.kind) == "success", "存读档共享 · 保存意图转交宿主并回执")
+	var load_res: Dictionary = SaveUI.request(usable, "load", host2)
+	expect.call(bool(load_res.ok) and calls == ["save", "load"]
+		and str(usable.feedback.message) == "已从槽读档", "存读档共享 · 读档意图转交宿主并回执")
+	var clear_res: Dictionary = SaveUI.request(usable, "clear", host2)
+	expect.call(bool(clear_res.ok) and calls == ["save", "load", "clear"]
+		and str(clear_res.message).contains("当前对局未受影响"),
+		"存读档共享 · 清空意图转交宿主并回执")
+	expect.call(not bool(SaveUI.summary(usable).slotExists)
+		and not bool(SaveUI.summary(usable).canLoad), "存读档共享 · 清空后刷新槽为空")
+	# sync 保留反馈并更新可用性
+	var synced: Dictionary = SaveUI.sync(usable, {"storage": true, "canSave": false,
+		"blocked": "settlement", "blockedText": "结算未完成 · 暂不能存档",
+		"sessionPresent": true, "sessionLabel": "待结算", "slot": _save_slot_ready()})
+	expect.call(not bool(synced.canSave)
+		and str(synced.feedbackText) != "", "存读档共享 · sync 更新状态并保留反馈")
+	# 操作失败反馈
+	var failing_state: Dictionary = SaveUI.create({"storage": true, "canSave": true,
+		"sessionPresent": true, "sessionLabel": "可推进", "slot": _save_slot_ready()})
+	var failed: Dictionary = SaveUI.request(failing_state, "save", {
+		"save": func() -> Dictionary: return {"ok": false, "errorCode": "save_io", "errorMessage": "磁盘写入失败"}})
+	expect.call(not bool(failed.ok) and str(failed.message) == "磁盘写入失败"
+		and str(failing_state.feedback.kind) == "error", "存读档共享 · 宿主失败回执进入反馈")
+	var no_host: Dictionary = SaveUI.request(failing_state, "save", {})
+	expect.call(not bool(no_host.ok) and str(no_host.errorCode) == "ui_save_host",
+		"存读档共享 · 缺宿主回调时拒绝")
+	# 四、损坏/版本不符：读档被拒并展示分层原因，清空仍可用；渲染动作与回调。
+	var mismatch_slot := {"exists": true, "usable": false, "error": {
+		"kind": "versionMismatch", "label": "版本不匹配", "layer": "存档格式",
+		"expected": 1, "actual": 99, "detail": "存档格式版本不符（期望 1，实际 99）",
+		"hint": "请清空槽后以当前版本重新保存。", "reason": "save_version"}}
+	var mismatch: Dictionary = SaveUI.create({"storage": true, "canSave": true,
+		"sessionPresent": true, "sessionLabel": "可推进", "slot": mismatch_slot})
+	var mismatch_info: Dictionary = SaveUI.summary(mismatch)
+	expect.call(not bool(mismatch_info.canLoad) and bool(mismatch_info.canClear)
+		and str(mismatch_info.errorKind) == "versionMismatch"
+		and str(mismatch_info.errorLabel) == "版本不匹配", "存读档共享 · 版本不符不可读但可清空")
+	var refused: Dictionary = SaveUI.request(mismatch, "load", host2)
+	expect.call(not bool(refused.ok) and str(refused.errorCode) == "load_unavailable"
+		and str(refused.message).contains("版本不符"), "存读档共享 · 版本不符读档在 UI 层被拒")
+	var mm_labels: Array = []
+	var mm_buttons := {}
+	var mm_window: PanelContainer = SaveUI.new_window()
+	var mm_hooks := {"save": func() -> void: calls.append("ui-save"),
+		"load": func() -> void: calls.append("ui-load"),
+		"clear": func() -> void: calls.append("ui-clear"),
+		"close": func() -> void: calls.append("ui-close")}
+	SaveUI.render_window(mm_window, mismatch, mm_hooks)
+	_collect_controls(mm_window, mm_labels, mm_buttons)
+	var mm_text := "\n".join(PackedStringArray(mm_labels))
+	expect.call(mm_text.contains("版本不匹配") and mm_text.contains("涉及层：存档格式")
+		and mm_text.contains("期望 1 / 实际 99") and mm_text.contains("怎么办："),
+		"存读档窗 · 版本不符展示涉及层/期望实际/建议")
+	expect.call(mm_buttons.has("SaveAction") and not mm_buttons.has("LoadAction")
+		and mm_buttons.has("ClearAction") and mm_buttons.has("CloseAction"),
+		"存读档窗 · 版本不符隐藏读档但保留保存/清空/关闭")
+	(mm_buttons["ClearAction"] as Button).pressed.emit()
+	(mm_buttons["CloseAction"] as Button).pressed.emit()
+	expect.call(calls.has("ui-clear") and calls.has("ui-close"), "存读档窗 · 按钮回调宿主意图")
+	mm_window.free()
+	# 可用槽窗：展示摘要字段与全部动作；损坏类错误展示通用标签。
+	var ready_labels: Array = []
+	var ready_buttons := {}
+	var ready_window: PanelContainer = SaveUI.new_window()
+	SaveUI.render_window(ready_window, SaveUI.create({"storage": true, "canSave": true,
+		"sessionPresent": true, "sessionLabel": "可推进", "slot": _save_slot_ready(),
+		"lastAutosaveAt": 1700000001, "versionRows": [{"label": "存档格式", "value": "v1"}]}), mm_hooks)
+	_collect_controls(ready_window, ready_labels, ready_buttons)
+	var ready_text := "\n".join(PackedStringArray(ready_labels))
+	expect.call(ready_text.contains("scenario-1 · 北境演习") and ready_text.contains("第 2 回合 · 移动")
+		and ready_text.contains("已掷 3 次") and ready_text.contains("自动存档："),
+		"存读档窗 · 槽摘要展示剧本/回合阶段/掷骰游标/自动存档说明")
+	expect.call(ready_text.contains("存档格式  v1"), "存读档窗 · 展示版本行")
+	expect.call(ready_buttons.has("SaveAction") and ready_buttons.has("LoadAction")
+		and ready_buttons.has("ClearAction"), "存读档窗 · 槽可用展示保存/读档/清空")
+	ready_window.free()
+	var corrupt_slot := {"exists": true, "usable": false, "error": {
+		"kind": "notJson", "label": "文件不是 JSON", "detail": "存档文件不是合法 JSON",
+		"hint": "可清空槽后重新保存。"}}
+	var corrupt_state: Dictionary = SaveUI.create({"storage": true, "canSave": true,
+		"sessionPresent": true, "sessionLabel": "可推进", "slot": corrupt_slot})
+	var corrupt_labels: Array = []
+	var corrupt_buttons := {}
+	var corrupt_window: PanelContainer = SaveUI.new_window()
+	SaveUI.render_window(corrupt_window, corrupt_state, {})
+	_collect_controls(corrupt_window, corrupt_labels, corrupt_buttons)
+	var corrupt_text := "\n".join(PackedStringArray(corrupt_labels))
+	expect.call(corrupt_text.contains("文件不是 JSON") and corrupt_text.contains("可清空槽后重新保存"),
+		"存读档窗 · 损坏档展示原因与建议")
+	corrupt_window.free()
 
 
 static func _shell_window(expect: Callable, compare: Callable) -> void:
